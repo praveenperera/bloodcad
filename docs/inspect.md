@@ -124,8 +124,8 @@ For a single answer, `cad.interference(base, lid)? is .Touching { .. }` is enoug
 
 `Solid.print_problems(rules)` lists what is wrong for a printer: too large for the
 bed, not on the bed, a small first layer, steep overhangs, thin walls, narrow gaps,
-several bodies, and a surface that passes through itself. Each check has a function
-of its own too:
+more or fewer bodies than the `bodies` of the rules, which is 1 unless you say so, and a
+surface that passes through itself. Each check has a function of its own too:
 
 - `thinnest_wall` and `narrowest_gap` give an `Option` of a `Span`, with its `size` in mm and the points
   `from` and `to` at its ends. They measure from every point of every face straight
