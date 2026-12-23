@@ -8,6 +8,9 @@ pub struct PartOptions {
     /// Turns the part from the way it was modeled to the way it prints. Its height does not matter, since the
     /// lowest point always goes to the bed
     pub print: cad.Affine = cad.Affine.identity()
+    /// The flat face that lies on the bed, by its name from `cad.Solid.named`, in place of `print`. Nothing of the part may
+    /// reach below it
+    pub bed: Option<cad.FaceName> = .None
     /// Moves the part from where it was modeled to its place in the finished object
     pub place: cad.Affine = cad.Affine.identity()
     /// Where the origin of the part goes on its plate, seen from the middle of the bed. It is on plate 1, unless
@@ -111,13 +114,15 @@ fails { Error, cad.ShapeError } {
     if options.bodies == 0 || !(options.least_contact >= 0.0) || options.most_overhang is .Some(most) && !(most >= 0.0) {
         fail problem(.BadModel, id, "it has a limit below zero, or no bodies")
     }
+    if options.bed.is_some() && !leaves_all(options.print) { fail problem(.BadModel, id, "give `print` or `bed`, as each says which way the part prints") }
+    let print_turn = if options.bed is .Some(name) { laid_on(id, solid, name)? } else { options.print }
     for map in [options.print, options.place] {
         let _ = pose(map) catch { print.Error { .. } => fail problem(.BadModel, id, "`print` and `place` may only turn and move. To mirror or stretch, use `Solid.moved` first") }
     }
-    let turned = solid.moved(options.print)?
+    let turned = solid.moved(print_turn)?
     let drop = cad.Affine.shift(cad.v3(0.0, 0.0, -turned.bounds().low.z))
     let whole = turned.moved(drop)?
-    let to_bed = options.print.then(drop)
+    let to_bed = print_turn.then(drop)
     let assemble = pose(undone(to_bed).then(options.place)) catch { print.Error { reason, .. } => fail problem(.BadModel, id, reason) }
     let (layer, inset) = d.printer.first_layer()
     let relief: Option<f64> = match options.relief {
