@@ -66,7 +66,7 @@ of this repository. Errors of the compiler are in [blood.md](blood.md).
 | `FAIL bodies` | Solids that should be one do not overlap. Let them reach into each other |
 | `FAIL body-gap`, `WARN first-layer` | Two bodies of a part that prints in one piece may stick together. The message gives both bodies, the gap, and the place. Move them apart there, or bevel their edges on the bed |
 | `FAIL closed`, `FAIL crossing` | Surfaces touch along an edge, or a wall is thinner than the file can hold. The message gives the place |
-| `FAIL contact` | The part stands on a point or an edge. Turn it with `print` |
+| `FAIL contact` | The part stands on a point or an edge. Turn it with `print`. If it has to print that way, give it `supports: .Some(.Everywhere)` and `least_contact: 0.0` |
 | `FAIL overlap`, `FAIL clearance` | Two parts interfere, or their gap does not match the required size. The message gives the place. Inspect it with `--zoom` |
 | `FAIL side-gap` | The gap on one side is wrong, so the part does not sit in the middle. The message gives the side, the gap there and the place. Move the part by half the difference between two opposite sides: [models.md](models.md#fits) |
 | `FAIL rests-on` | The part hangs in the air above the one it should lie on, or nothing is below it. The message gives how far it would drop. Move it down by that much, or make one of them longer: [models.md](models.md#fits) |

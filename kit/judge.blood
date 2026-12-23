@@ -287,7 +287,7 @@ fn Laid.check_lying(l: Laid, there: cad.Solid, printer: Printer, mut checks: Vec
     let contact = settled(p.lying.bed_contact())
     checks.push(Check {
         kind: .Contact, outcome: if contact >= p.least_contact { .Passed } else { .Failed }, parts: name.clone(), measured: .Some(contact),
-        at_least: .Some(p.least_contact), at_most: .None, unit: "mm2", text: "lies on the bed. `print` turns a part onto a flat side",
+        at_least: .Some(p.least_contact), at_most: .None, unit: "mm2", text: "lies on the bed. `print` turns a part onto a flat side. One that stands on `supports` can set `least_contact: 0.0`",
     })
     if p.check_standing()? is .Some(c) { checks.push(c) }
     let hanging = settled(p.whole.overhang(OVERHANG_DEGREES)?)
