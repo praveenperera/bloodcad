@@ -92,6 +92,17 @@ fn End.name(e: End) -> str {
     "as given"
 }
 
+/// Whether both have the same fault of the same parts, and ask for the same cure. The `foot` check has two reasons with units of their
+/// own, and a brim that was enough before may be too narrow now
+fn Check.is_like(a: Check, b: Check) -> bool {
+    a.kind == b.kind && a.outcome == b.outcome && a.parts == b.parts && a.unit == b.unit && code_in(a.text) == code_in(b.text)
+}
+/// What a text has between backticks
+fn code_in(text: str) -> Vec<str> {
+    let all = text.split("`")
+    [all[i].clone() for i in 0..all.len() if i % 2 == 1]
+}
+
 /// One line, and one for each check that did not pass. What `known` has got its words already
 fn End.text(e: End, known: [Check]) -> str {
     match e.result {
@@ -100,7 +111,7 @@ fn End.text(e: End, known: [Check]) -> str {
         .Built { passed, open, tally } => {
             let out = "  ${if !passed { "FAIL" } else if open.is_empty() { "ok  " } else { "WARN" }} ${e.name()}: $tally\n"
             for c in open {
-                let is_known = known.to_vec().any { k => k.kind == c.kind && k.outcome == c.outcome && k.parts == c.parts }
+                let is_known = known.any { k => k.is_like(c) }
                 out.push("     ${if is_known { "${c.short_line()}, as above\n" } else { c.line() }}")
             }
             out
