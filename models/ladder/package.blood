@@ -1,4 +1,4 @@
-/// `ladder`: harder parts of docs/ladder.md, made with BloodCAD
+/// `ladder`: the parts of docs/ladder.md, made with BloodCAD
 Package {
     name: "ladder"
     entry: "ladder.main"

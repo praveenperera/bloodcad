@@ -38,7 +38,7 @@ fn knob(font: cad.Font, name: str, size: f64) -> cad.Solid
 fails { KnobError, cad.DetailError, cad.DrawingError, cad.FontError, cad.TextError, cad.ShapeError } {
     let nozzle = cad.Nozzle.standard()
     let letters = font.draw(name, .{ size, align: .Center })?.centered()?
-    let readable = nozzle.legibility(letters.profiles())?
+    let readable = nozzle.legibility(letters)?
     let relief = nozzle.relief(RAISED, .Upright)
     if !(readable.strokes_hold && readable.gaps_hold) { fail .Unreadable }
     if !(relief.depth_shows && relief.ledges_hold) { fail .Unprintable }

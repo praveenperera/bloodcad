@@ -205,6 +205,8 @@ fn attempt(chosen: Chosen, printer: Printer) -> Attempt needs { Builder } {
         cad.MateFailure.Unanchored { nodes } => .Stopped(told(cad.MateFailure.Unanchored { nodes }))
         cad.MateFailure.OwnChild { stays, moves } => .Stopped(told(cad.MateFailure.OwnChild { stays, moves }))
         cad.MateFailure.Conflict { stays, moves, miss } => .Stopped(told(cad.MateFailure.Conflict { stays, moves, miss }))
+        cad.ImplicitError.Shape(e) => .Stopped(told(cad.ImplicitError.Shape(e)))
+        cad.ImplicitError.Apart => .Stopped(told(cad.ImplicitError.Apart))
         cad.ImplicitError.BadSize => .Stopped(told(cad.ImplicitError.BadSize))
         cad.ImplicitError.BadRange => .Stopped(told(cad.ImplicitError.BadRange))
         cad.ImplicitError.BadSpine => .Stopped(told(cad.ImplicitError.BadSpine))

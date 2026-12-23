@@ -11,21 +11,26 @@ namespace kit
 }
 
 /// Draws a model that passed, as PNG files: the finished object, every plate on its bed, and every part
-fn pictures(m: Made, project: print.Project) -> Vec<print.File> needs { std.tasks.Tasks } fails { Error } {
+///
+/// Also gives what the pictures say is wrong, for the person who runs the program. It changes no result, as `checks`
+/// alone decide that. A pressed pair, for one, shows as a collision
+fn pictures(m: Made, project: print.Project) -> (Vec<print.File>, Vec<str>) needs { std.tasks.Tasks } fails { Error } {
     let scenes: Vec<Scene> = [.Assembled]
     for i in 0..project.plates().len() { scenes.push(.Plate(i)) }
     for i in 0..m.pieces.len() { scenes.push(.Single(i)) }
     // drawing takes longer than all checks, and no picture needs another one
     let drawn = std.tasks.par_map(scenes, { s => try s.draw(m, project) })
-    let out: Vec<print.File> = []
+    let (out, notes): (Vec<print.File>, Vec<str>) = ([], [])
     for d in move drawn {
-        let (path, bytes) = d?
+        let (path, bytes, problems) = d?
+        for p in problems { notes.push("$path: $p") }
         out.push(print.File.new(path, bytes) catch { print.Error { kind, subject, reason } => fail from_print(print.Error { kind, subject, reason }) })
     }
-    out
+    (out, notes)
 }
 
-fn Scene.draw(s: Scene, m: Made, project: print.Project) -> (str, Vec<u8>) fails { Error } {
+/// The path and bytes of the picture, and its problems
+fn Scene.draw(s: Scene, m: Made, project: print.Project) -> (str, Vec<u8>, Vec<str>) fails { Error } {
     let (name, sheet) = match s {
         .Assembled => {
             let parts: Vec<view.Part> = []
@@ -45,7 +50,7 @@ fn Scene.draw(s: Scene, m: Made, project: print.Project) -> (str, Vec<u8>) fails
         }
     }
     let drawing = sheet.draw() catch { e => fail problem(.NoShape, project.id(), "its picture cannot be drawn: view.$e") }
-    ("pictures/$name.png", drawing.picture.to_png())
+    ("pictures/$name.png", drawing.picture.to_png(), drawing.problems)
 }
 
 /// The check counts the angle from level, and a picture counts it from upright

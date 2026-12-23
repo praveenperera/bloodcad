@@ -134,7 +134,7 @@ To read 3MF, SVG or PNG files, add `bloodcad/files` in the same way and run
 | `models/starter/` | A box with a lid, to copy for a new model |
 | `models/nameplate/` | A plate with your text, raised or engraved, from a font file |
 | `models/calibration/` | A plate that measures the fits and allowances of a printer |
-| `models/ladder/` | Harder parts of `docs/ladder.md`, such as a hinge and a gearbox that print in one go |
+| `models/ladder/` | 30 parts of `docs/ladder.md`, from a wall plate to a gearbox that prints in one go |
 | `stress/` | Tries the Booleans and drawings on random hard shapes, and gears and joints of many sizes |
 | `view/` | Draws pictures of parts |
 | `examples/bracket/` | The part above |
@@ -217,7 +217,7 @@ tests in Blood. [docs/parity.md](docs/parity.md) lists the whole API of
 brepjs and how much of it works here.
 
 In 48,000 pairs of shapes chosen to break Booleans, every result was right. In
-268 of them the STL writer refused a wall or gap too thin for the file, nearly
+133 of them the STL writer refused a wall or gap too thin for the file, nearly
 all from a shape and its own slightly moved copy. In 40,000 parts made in many
 steps, with pockets and posts flush with earlier cuts, volume, area and the
 number of surfaces were right too.

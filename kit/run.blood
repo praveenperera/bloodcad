@@ -68,22 +68,22 @@ fn in_variant(e: Error, variant: Option<str>) -> Error {
 
 /// Writes each variant into a folder of its own, or the only set of values into `folder` itself
 fn export(id: str, all: [Made], folder: str) needs { std.sys.Stdio, std.sys.Fs, std.tasks.Tasks } fails { Error } {
-    let work: Vec<(str, Vec<print.File>)> = []
+    let work: Vec<(str, Vec<print.File>, Vec<str>)> = []
     for m in all {
         let .Good { project, .. } = m.verdict else { fail problem(.BadModel, id, "it did not pass its checks") }
         let to = folder_of(folder, m.variant)
         let order = check_order(to, listed(m.pieces))?
-        let out = files(id, m, project) catch {
+        let (out, notes) = files(id, m, project) catch {
             Error { kind, subject, reason } => fail Error { kind, subject, reason }
             print.Error { kind, subject, reason } => fail from_print(print.Error { kind, subject, reason })
         }
         out.push(order.file() catch { print.Error { kind, subject, reason } => fail from_print(print.Error { kind, subject, reason }) })
         // a file that may not be replaced in the last folder keeps the first one from changing too
         print.check_save(to, out) catch { print.Error { kind, subject, reason } => fail from_print(print.Error { kind, subject, reason }) }
-        work.push((to, out))
+        work.push((to, out, notes))
     }
     let done: Vec<str> = []
-    for (to, files) in work {
+    for (to, files, notes) in work {
         let saved = print.save(to, files) catch { print.Error { kind, subject, reason } => {
             let before = if done.is_empty() { "" } else { ". ${std.text.join(done, ", ")} already has the new files, so export again" }
             fail from_print(print.Error { kind, subject, reason: "$reason$before" })
@@ -92,17 +92,19 @@ fn export(id: str, all: [Made], folder: str) needs { std.sys.Stdio, std.sys.Fs, 
         for path in saved.written { std.sys.Stdio.eprintln("wrote $to/$path") }
         for path in saved.unchanged { std.sys.Stdio.eprintln("unchanged $to/$path") }
         for path in saved.leftover { std.sys.Stdio.eprintln("left over from an earlier run: $to/$path") }
+        for note in notes { std.sys.Stdio.eprintln("look at $to/$note") }
     }
 }
 
 /// Everything that one variant writes. Other kinds of files about a checked model belong in this
-/// list, so that `print.save` protects them too
-fn files(id: str, m: Made, project: print.Project) -> Vec<print.File> needs { std.tasks.Tasks } fails { Error, print.Error } {
+/// list, so that `print.save` protects them too. Also gives what the pictures say is wrong
+fn files(id: str, m: Made, project: print.Project) -> (Vec<print.File>, Vec<str>) needs { std.tasks.Tasks } fails { Error, print.Error } {
     let out = project.threemf_files()?
     for file in move project.parts_files()? { out.push(file) }
     out.push(print.File.new("report.json", std.bytes.of_str(report_json(id, [m.clone()])))?)
-    for file in move pictures(m, project)? { out.push(file) }
-    out
+    let (drawn, notes) = pictures(m, project)?
+    for file in move drawn { out.push(file) }
+    (out, notes)
 }
 
 /// The file that remembers every part that a folder ever had, also those that a later version left out

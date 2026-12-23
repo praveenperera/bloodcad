@@ -210,11 +210,14 @@ const NOZZLE_MOST_LOST: f64 = 0.1
 /// What becomes of an outline when a round nozzle draws it
 ///
 /// The line reaches every place where a circle as wide as the line fits
-@derive(Copy, Eq) pub struct Legibility {
+pub struct Legibility {
     /// Letters and parts of letters stay whole. They lose tips of two lines at most
     pub strokes_hold: bool
     /// Holes and gaps stay open. Slits and notches fill up by five lines at most
     pub gaps_hold: bool
+    /// How wide the strokes, gaps and holes are, and where the narrowest ones lie. These are the widths of the
+    /// drawing, before the line rounds it
+    pub widths: DrawingWidths
 }
 
 /// Tells whether the line can draw the strokes of a drawing and the gaps in it and between its areas
@@ -224,11 +227,10 @@ const NOZZLE_MOST_LOST: f64 = 0.1
 ///
 /// It looks at a picture with cells of an eighth of the line, so a stroke needs up to an eighth more to
 /// pass. On an upright face the layers are finer than that, so there it asks for a little too much. Fails
-/// with `TooFine` when the drawing is too large for the picture
-pub fn Nozzle.legibility(n: Nozzle, drawing: [Profile]) -> Legibility fails { DetailError, ShapeError } {
-    if drawing.is_empty() { fail ShapeError.Nothing }
+/// with `TooFine` when the drawing is too large for the picture, or has too many lines for `Drawing.widths`
+pub fn Nozzle.legibility(n: Nozzle, drawing: Drawing) -> Legibility fails { DetailError, ShapeError } {
     let loops: Vec<NozzleLoop> = []
-    for p in drawing {
+    for p in drawing.profiles {
         let inked = true
         for l in p.region(Tolerance { chord: 0.02 * n.line, step: Tolerance.standard().step })?.loops {
             loops.push(NozzleLoop { points: l.clone(), inked })
@@ -237,7 +239,7 @@ pub fn Nozzle.legibility(n: Nozzle, drawing: [Profile]) -> Legibility fails { De
         }
     }
     let picture = NozzlePicture.of(move loops, n.line / NOZZLE_CELLS.to_f64())?
-    Legibility { strokes_hold: picture.survives(true), gaps_hold: picture.survives(false) }
+    Legibility { strokes_hold: picture.survives(true), gaps_hold: picture.survives(false), widths: drawing.widths()? }
 }
 
 /// A closed line, and whether ink or paper lies right inside of it

@@ -29,7 +29,7 @@ fn letters(font: cad.Font, words: str, size: f64) -> cad.Drawing fails { LabelEr
     let outline = font.draw(words, .{ size, align: .Center })?.centered()?
     let (low, high) = (outline.bounds().low(), outline.bounds().high())
     if (high.x - low.x).max(high.y - low.y) + 2.0 * MARGIN > LONGEST { fail LabelError.TooLarge }
-    let found = cad.Nozzle.standard().legibility(outline.profiles())?
+    let found = cad.Nozzle.standard().legibility(outline)?
     if !found.strokes_hold { fail .ThinStrokes }
     if !found.gaps_hold { fail .NarrowGaps }
     outline

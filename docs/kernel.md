@@ -48,8 +48,7 @@ three operations on each pair. Every result is judged four ways:
   right side. This uses solid angles, not the kernel's own test
 - The mesh must be closed when it is rebuilt from bare triangles
 - `check` reads the STL file and looks for open edges, crossing triangles, and
-  folds, where two triangles that share an edge lie on each other. Triangles lower
-  than 0.00003 mm do not count as folds, because rounding to 32 bits turns them
+  folds, where a surface lies on itself
 
 `stress all 10000 3000` and `stress all 20000 3000` give the counts below. "Too
 thin" is a sound solid that `to_stl` refuses, because rounding to 32 bits would
@@ -60,12 +59,27 @@ surface under the number of another face.
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
 | `mixed` | Random shapes at random angles | 6,000 | 0 | 0 | 0 | 0 |
 | `turned-grid` | Blocks on one grid, turned so nothing is exact | 6,000 | 0 | 0 | 0 | 0 |
-| `nearly-flush` | Faces 1e-3 to 1e-13 mm apart | 6,000 | 0 | 0 | 0 | 0 |
+| `nearly-flush` | Faces 1e-3 to 1e-13 mm apart | 6,000 | 0 | 0 | 6 | 0 |
 | `touching` | Contact at a corner, an edge, a face or a curve | 6,000 | 0 | 0 | 0 | 0 |
 | `thin` | Needles, sheets and wedges down to a micron | 6,000 | 0 | 0 | 0 | 0 |
 | `curved` | Round shapes that share an axis, a radius or a center | 6,000 | 0 | 0 | 1 | 0 |
-| `echo` | A shape and its own copy, moved or turned by almost nothing | 6,000 | 0 | 0 | 82 | 0 |
+| `echo` | A shape and its own copy, moved or turned by almost nothing | 6,000 | 0 | 0 | 126 | 0 |
 | `scale` | Tiny and huge shapes, and shapes far from the origin | 6,000 | 0 | 0 | 0 | 0 |
+
+**Too thin for a file.** STL and 3MF files have 32-bit numbers, with steps up to
+0.00006 mm within one meter of the origin. Rounding to them can close a thin wall,
+gap or wedge, and a slicer then loses it or fills the wrong side. So `to_stl` and
+`print` refuse a surface that lies on itself:
+
+- Two triangles fold onto each other at the edge that they share
+- Two faces lie on each other back to back in places that are together more than
+  0.01 mm wide. They need not be neighbors
+- Rounding can turn a triangle lower than 0.00003 mm any way. Such a needle can
+  look like a fold in a sound part, so it only counts if the surface also comes
+  that close to itself, again over more than 0.01 mm
+
+A wedge below 0.1 degrees can pass or not, depending on its triangles. Most of the
+refused results are a `cut` of a shape and its almost equal copy, which leaves a film. `check` finds folds by the same rule in its own code.
 
 **A damaged result is an error, not a solid.** After each operation the kernel
 looks for triangles that pass through each other or fold back onto a neighbor,
