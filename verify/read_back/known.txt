@@ -34,15 +34,19 @@ scale-ring/part 3MF: 1 built, 2 read, 1 the same
 scale-ring/part STL: 1 built, 2 read, 1 the same
 
 # The corners of the leaning walls are parts of cones, and those of the loft lie within 0.005 mm of one. The built part
-# calls both free. Two arcs of the blower are three facets wide, and the blend at the foot of the posts of the case hides
-# their ends
+# calls both free. Two arcs of the blower are three facets wide
 blower/cover 3MF: 13 built, 12 read, 12 the same
 blower/cover STL: 13 built, 12 read, 12 the same
 blower/housing 3MF: 18 built, 24 read, 17 the same
 blower/housing STL: 18 built, 25 read, 17 the same
-meter-case/case 3MF: 18 built, 16 read, 14 the same
-meter-case/case STL: 18 built, 16 read, 14 the same
-meter-case/lid 3MF: 33 built, 37 read, 29 the same
+
+# The inside corners of the case are cones that lean by 3 degrees. `blend` leaves its walls free in the built part, and the
+# file shows them within 0.003 mm of the drawn ones. A post counts from its other end there. Four short arcs beside the slots are
+# found in the STL and not in the 3MF. The corners of the lid count as arcs in the file and as rounds in the built part, and
+# only the file shows the rounds at the corners of its top
+meter-case/case 3MF: 20 built, 20 read, 14 the same
+meter-case/case STL: 20 built, 24 read, 19 the same
+meter-case/lid 3MF: 33 built, 36 read, 29 the same
 meter-case/lid STL: 33 built, 37 read, 29 the same
 
 # The corners of the inside lie up to 0.006 mm beside the rounds that the shell gives them, too far for a file
@@ -51,8 +55,6 @@ sensor-housing/housing STL: 34 built, 25 read, 25 the same
 
 # Rounds that the built part calls free, and the file shows. A sliver at the end of an arc makes it a little longer or shorter
 marble-track/lower 3MF: 8 built, 8 read, 7 the same
-vented-shell/part 3MF: 19 built, 23 read, 18 the same
-vented-shell/part STL: 19 built, 23 read, 17 the same
 
 # The stem stands between the foot and the clamp, and in the file it counts from the other end
 tube-holder/holder 3MF: 13 built, 12 read, 11 the same
