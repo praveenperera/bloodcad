@@ -12,7 +12,8 @@ namespace files
 /// The shapes of an SVG file, in millimeters and with y up
 pub struct Svg {
     pub shapes: Vec<SvgShape>
-    /// Kinds of elements that were left out although they show something, such as `text` and `use`
+    /// Kinds of elements that were left out although they matter, such as `text` and `use`, which show
+    /// something, and `style`, whose rules may hide shapes or change what is filled
     pub skipped: Vec<(str, u64)>
 }
 
@@ -59,7 +60,8 @@ fn svg_lists(words: [str], word: str) -> bool {
 /// Transforms of the elements and the groups around them apply, but one inside a `style` attribute is
 /// refused. `display: none` hides an element, and so does `visibility: hidden`, unless one inside is
 /// visible again. Fill rules count from attributes and `style` attributes, but not from style sheets.
-/// Text, images and copies made with `use` are counted in `skipped`. Fails when nothing is left
+/// Those are counted in `skipped`, and so are text, images and copies made with `use`. Fails when nothing
+/// is left
 ///
 /// In a file with a real size, the left upper corner of the page is the origin, so everything lies below
 /// it. Otherwise shapes stay at the numbers of the file, apart from the scale and the turned y
@@ -72,10 +74,14 @@ pub fn read_svg(data: [u8], scale: SvgScale = .FromFile) -> Svg fails { cad.Impo
     let curves: u64 = 0
     // the depth of an element whose content is not drawn
     let hidden: Option<u64> = .None
+    // the last element was a style sheet, which counts wherever it stands
+    let sheet = false
     loop {
         let t = match w.next()? {
             .Open(t) => t
             .Close => {
+                if sheet && w.said { skipped.insert("style", (skipped.lookup("style") ?? 0) + 1) }
+                sheet = false
                 states.truncate(w.open.len())
                 if hidden is .Some(depth) && w.open.len() < depth { hidden = .None }
                 continue
@@ -84,6 +90,7 @@ pub fn read_svg(data: [u8], scale: SvgScale = .FromFile) -> Svg fails { cad.Impo
         }
         let depth = w.open.len()
         let name = w.open[depth - 1].clone()
+        sheet = name == "style"
         if depth == 1 {
             if name != "svg" { fail .BadSyntax(w.line) }
             // its middle is the middle of the window of a browser, which a file does not have
