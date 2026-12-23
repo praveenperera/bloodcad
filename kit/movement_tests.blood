@@ -131,6 +131,27 @@ test "the nearest place is found where parts first come from far away, and not b
     }
 }
 
+test "a wheel far inside a ring passes, though the search for their smallest gap gives up" {
+    provide { std.tasks.PoolTasks } {
+        // with so many facets and so small an error, the search for the smallest gap of ring and wheel runs out of effort
+        let fine = cad.Tolerance.new(0.002, 1.0)?
+        let design = Design.new(Printer.unmeasured())
+        let around = cad.cut(cad.cylinder(32.0, 6.0, .{ centered: true, tolerance: fine })?, cad.cylinder(28.0, 10.0, .{ centered: true, tolerance: fine })?)?
+        let ring = design.part("ring", around)?
+        let plate = design.part("plate", walls((-10.0, 10.0), (-10.0, 10.0), (-8.0, -3.5))?)?
+        let wheel = design.part("wheel", cad.cylinder(12.0, 6.0, .{ centered: true, tolerance: fine })?)?
+        let turning = design.movement("turning", .Degrees(0.0, 360.0), .{ gap: 0.02 })?
+        turning.holds(ring)?
+        turning.holds(plate)?
+        turning.moves(wheel, [.Turn { around: cad.Axis {}, ratio: 1.0 }])?
+        turning.skips_rest("only the gaps matter here")
+        design.moves(turning)?
+        let moving = of_kind(checks_of(design)?, .Movement)
+        assert moving.len() == 1 && moving[0].outcome == .Passed && moving[0].measured == .Some(0.5)
+        assert std.text.join(moving[0].parts, " ") == "plate wheel"
+    }
+}
+
 test "a movement can ask for a gap, and a part with nothing under it falls" {
     provide { std.tasks.PoolTasks } {
         let loose = checks_of(passer(0.25, false)?)?
