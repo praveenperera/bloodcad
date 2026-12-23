@@ -64,6 +64,8 @@ pub struct MeshPart {
 pub const IMPORT_BYTES: u64 = 536_870_912
 /// Most triangles of all parts together
 pub const IMPORT_TRIANGLES: u64 = 4_000_000
+/// Most separate surfaces in one mesh
+pub const IMPORT_SURFACES: u64 = 50_000
 
 /// Refuses files beyond `IMPORT_BYTES`
 pub fn import_length(data: [u8]) fails { ImportError } {
@@ -122,6 +124,7 @@ pub fn Mesh.to_solids(m: Mesh) -> Vec<Solid> fails { ImportError } {
     let pair = try { mesh_pairs(points, corners)? } catch { e => fail .Shape(e) }
     let all = Solid.from_sides(points, corners, move pair)
     let (shell, count) = all.shells()
+    if count > IMPORT_SURFACES { fail .TooMany(IMPORT_SURFACES) }
     let pieces = all.split_shells(shell, count)
     let outer: Vec<u64> = []
     let volumes = [p.volume() for p in pieces]
@@ -130,24 +133,27 @@ pub fn Mesh.to_solids(m: Mesh) -> Vec<Solid> fails { ImportError } {
         if volumes[i] > 0.0 { outer.push(i) }
     }
     let boxes = [p.bounds() for p in pieces]
-    // the innermost body around a cavity is the smallest one
+    // the innermost body around a cavity is the smallest one, so the search starts with the small ones
+    let by_size = outer.clone()
+    by_size.sort_by { a, b => if volumes[a] < volumes[b] { Ordering.Less } else if volumes[a] > volumes[b] { Ordering.Greater } else { a.cmp(b) } }
     let home: Vec<u64> = Vec.from_fn<u64>(count) { i => i }
     for i in 0..count {
         if volumes[i] > 0.0 { continue }
         let p = pieces[i].points[0]
         let best = count
-        for o in outer {
-            if best < count && volumes[o] >= volumes[best] || !boxes[o].holds(boxes[i]) { continue }
-            if pieces[o].winding_at(p) > 0.5 { best = o }
+        for o in by_size {
+            if !boxes[o].holds(boxes[i]) || pieces[o].winding_at(p) <= 0.5 { continue }
+            best = o
+            break
         }
         if best == count { fail .Shape(.InsideOut) }
         home[i] = best
     }
+    let mine: Vec<Vec<u64>> = Vec.from_fn<Vec<u64>>(count) { _ => [] }
+    for t in 0..shell.len() { mine[home[shell[t]]].push(t) }
     let out: Vec<Solid> = []
     for o in outer {
-        let mine: Vec<u64> = []
-        for t in 0..shell.len() { if home[shell[t]] == o { mine.push(t) } }
-        let body = Solid.part_of(all, mine)
+        let body = Solid.part_of(all, mine[o])
         if body.crosses_itself() { fail .CrossesItself }
         out.push(move body)
     }

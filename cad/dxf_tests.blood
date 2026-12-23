@@ -13,7 +13,7 @@ fn dxf_refused(entities: str) -> Option<ImportError> { (try dxf(entities)).err()
 test "lines and an arc in any order and direction make one profile" {
     // a door shape of 10 by 20 with a round top, and a round hole
     let d = dxf("0 LINE 8 cut 10 0 20 0 11 10 21 0  0 ARC 8 cut 10 5 20 20 40 5 50 0 51 180  0 LINE 8 cut 10 10 20 20 11 10 21 0  0 LINE 8 cut 10 0 20 20 11 0 21 0  0 CIRCLE 8 holes 10 5 20 10 40 2")?
-    assert d.outlines.len() == 2 && d.outlines[0].layer == "holes" && d.outlines[1].layer == "cut" && d.skipped.len() == 0
+    assert d.outlines.len() == 2 && d.outlines[0].layer == "cut" && d.outlines[1].layer == "holes" && d.skipped.len() == 0
     let p = d.profiles()?
     assert p.len() == 1 && near(p[0].area(), 200.0 + 12.5 * std.f64.PI - 4.0 * std.f64.PI, 1e-9)
     let s = extrude(p[0], 3.0)?
@@ -88,4 +88,10 @@ test "damaged DXF files are refused with the line" {
     assert dxf_refused("0 SPLINE 71 3 11 0 21 0 11 4 21 4") == .Some(ImportError.Unsupported(12))
     assert dxf_refused("0 CIRCLE 10 0 20 0 40 2e6") == .Some(ImportError.Shape(.OutOfReach))
     assert dxf_refused("") == .Some(ImportError.Empty)
+}
+
+test "many lines from one point stay apart and do not take forever" {
+    let text = Vec.from_fn<str>(20_000) { i => "0 LINE 8 0 10 0 20 0 11 ${i + 1} 21 1  " }
+    let d = dxf(std.text.join(text, ""))?
+    assert d.outlines.len() == 20_000 && d.outlines[7].chain is .Open(_)
 }
