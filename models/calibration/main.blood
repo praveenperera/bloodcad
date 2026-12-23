@@ -27,8 +27,11 @@ impl kit.Model for Gauge {
     fn read(mut d: kit.Dimensions) -> Gauge {
         Gauge { rod: d.length("rod", .{ default: 5.0, min: 3.0, max: 8.0, about: "diameter of a drill bit or metal rod, as a caliper reads it" }) }
     }
+}
 
-    fn build(g: Gauge, printer: kit.Printer) -> kit.Design fails { kit.Error, cad.ShapeError } {
+layer Build: kit.Builder {
+    fn build(chosen: kit.Chosen, printer: kit.Printer) -> kit.Design fails { kit.Error, cad.ShapeError } {
+        let g = chosen.read<Gauge>()?
         let holes: Vec<cad.Loop> = []
         let tools: Vec<cad.Solid> = []
         for i in 0..(2 * COLUMNS) {
@@ -108,11 +111,11 @@ fn together(solids: [cad.Solid]) -> cad.Solid fails { cad.ShapeError } {
 }
 
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError } {
-    provide { std.tasks.PoolTasks } { kit.run<Gauge>(std.os.args())? }
+    provide { std.tasks.PoolTasks, Build } { kit.run<Gauge>(std.os.args())? }
 }
 
 test "every slot, hole and foot has the size that its number says" {
-    provide { std.tasks.PoolTasks } {
+    provide { std.tasks.PoolTasks, Build } {
         // the smallest and the largest rod of the range, on a bed no larger than a plate of 120 mm
         let bed = kit.Printer.parse("{\"format\": \"kit-printer\", \"version\": 1, \"bed_mm\": {\"width\": 120, \"depth\": 120, \"height\": 100}}")?
         for rod in [3.0f64, 5.0, 8.0] {

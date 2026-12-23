@@ -16,7 +16,9 @@ namespace kit
     BadCombination
     /// The program of the model is wrong, such as a part id used twice
     BadModel
-    /// A step of the model gave no solid
+    /// A file that the model needs is missing or cannot be read
+    ModelFile
+    /// A step of the model gave no shape
     NoShape
     /// The folder holds an earlier version with its parts in another order
     OrderChanged
@@ -36,6 +38,7 @@ fn ErrorKind.name(k: ErrorKind) -> str {
         .OutOfRange => "out-of-range"
         .BadCombination => "bad-combination"
         .BadModel => "bad-model"
+        .ModelFile => "model-file"
         .NoShape => "no-shape"
         .OrderChanged => "order-changed"
         .NotOurs => "not-ours"
@@ -46,7 +49,7 @@ fn ErrorKind.name(k: ErrorKind) -> str {
 /// Whether other input from the caller would help, which the exit status tells apart
 fn ErrorKind.is_input(k: ErrorKind) -> bool {
     match k {
-        .Usage | .BadFile | .UnknownDimension | .WrongValue | .OutOfRange | .BadCombination => true
+        .Usage | .BadFile | .UnknownDimension | .WrongValue | .OutOfRange | .BadCombination | .ModelFile => true
         _ => false
     }
 }
@@ -70,12 +73,12 @@ fn problem(kind: ErrorKind, subject: str, reason: str) -> Error {
     Error { kind, subject: subject.clone(), reason: reason.clone() }
 }
 
-/// Refuses values that are each in range but do not fit together, for use in `Model.build`
+/// Refuses values that are each in range but do not fit together, for use in `Builder.build`
 ///
 /// `dimension` names the one that should change
 pub fn bad_combination(dimension: str, reason: str) -> Error { problem(.BadCombination, dimension, reason) }
 
-/// Passes on an error of a step that `Model.build` cannot name, such as one of `cad.SketchError`
+/// Passes on an error of a step that `Builder.build` cannot name, such as one of `cad.SketchError`
 pub fn no_shape(step: str, reason: str) -> Error { problem(.NoShape, step, reason) }
 
 fn from_print(e: print.Error) -> Error {

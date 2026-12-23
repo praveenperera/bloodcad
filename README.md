@@ -131,6 +131,7 @@ To read 3MF or SVG files, add `bloodcad/files` in the same way and run
 | `print/` | Writes named parts as 3MF files |
 | `kit/` | Dimensions, parts and checks of a model behind one command |
 | `models/starter/` | A box with a lid, to copy for a new model |
+| `models/nameplate/` | A plate with raised letters from a font file |
 | `models/calibration/` | A plate that measures the fits and allowances of a printer |
 | `stress/` | Tries the Booleans and drawings on random hard shapes, and gears of many sizes |
 | `view/` | Draws pictures of parts |

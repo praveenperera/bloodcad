@@ -23,7 +23,16 @@ blood build mybox.main --dev -o mybox
 # the program in the guide is the starter
 sed -n "/^namespace starter/,/^\`\`\`\$/p" "$root/docs/models.md" | sed "\$d" > told
 sed "/^test /,\$d" models/starter/main.blood | sed "\$d" | cmp - told || { echo "FAIL docs/models.md shows another starter"; exit 1; }
-# and its printer profile is the one that the files below are made for
+# the layers in it are those of the starter and the nameplate
+layer() { sed -n '/^layer Build: kit.Builder {$/,/^}$/p' "$@"; }
+layer "$root/docs/models.md" > told
+layer models/starter/main.blood "$root/models/nameplate/main.blood" | cmp - told || { echo "FAIL docs/models.md shows another layer"; exit 1; }
+# a model can hand on every error of cad. Only files have the other two, which kit writes itself
+for name in $(sed -n 's/.*pub enum \([A-Za-z]*Error\) .*/\1/p' cad/*.blood); do
+  case $name in StlError | NameError) continue ;; esac
+  grep -q "cad\.$name\b" kit/model.blood || { echo "FAIL a model cannot hand on cad.$name. Add it to Builder in kit/model.blood and to kit/attempt.blood"; exit 1; }
+done
+# and the printer profile is the one that the files below are made for
 sed -n '/^{$/,/^}$/p' "$root/docs/printers.md" > printer.json
 
 # base: 80 x 40 x 25 less 76 x 36 x 23. lid: 80 x 40 x 2 and a lip of 75.5 x 35.5 x 4, since

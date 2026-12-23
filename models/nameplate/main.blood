@@ -1,0 +1,79 @@
+namespace nameplate
+
+/// A plate with a word on it
+struct Plate { size: f64, raise: f64, font: kit.File }
+
+const TEXT: str = "Workshop"
+/// From the folder of this model
+const FONT: str = "../../fonts/inter/Inter-Bold-subset.ttf"
+/// Free space around the letters
+const MARGIN: f64 = 5.0
+/// Thickness of the plate
+const THICK: f64 = 2.4
+
+impl kit.Model for Plate {
+    fn id() -> str { "nameplate" }
+    fn about() -> str { "a plate with raised letters" }
+    fn folder() -> str { "models/nameplate" }
+
+    fn read(mut d: kit.Dimensions) -> Plate {
+        Plate {
+            size: d.length("size", .{ default: 14.0, min: 8.0, max: 40.0, about: "of the font. Capitals are about 0.7 of it" }),
+            raise: d.length("raise", .{ default: 0.8, min: 0.4, max: 3.0, about: "how far the letters stand out" }),
+            font: d.file(FONT),
+        }
+    }
+}
+
+layer Build: kit.Builder {
+    fn build(chosen: kit.Chosen, printer: kit.Printer) -> kit.Design
+    fails { kit.Error, cad.ShapeError, cad.FontError, cad.TextError } {
+        let p = chosen.read<Plate>()?
+        // this message helps more than the bare error. The other errors go on as they are
+        let words = letters(p.font, p.size) catch {
+            cad.FontError.NotAFont => fail kit.no_shape("letters", "the file is not a TTF or OTF font")
+            _ => ?
+        }
+        let (low, high) = words.bounds()
+        let outline = cad.Loop.rounded_rectangle(high.x - low.x + 2.0 * MARGIN, high.y - low.y + 2.0 * MARGIN, 3.0)?
+        let plate = cad.extrude(cad.Profile.new(outline)?, THICK)?
+        // the letters start inside of the plate, so that both become one body
+        let raised = words.extrude(p.raise + THICK / 2.0)?.moved(cad.Affine.shift(cad.v3(0.0, 0.0, THICK / 2.0)))?
+        let design = kit.Design.new(printer)
+        let _ = design.part("plate", cad.union(plate, raised)?)?
+        design
+    }
+}
+
+/// The word around the origin
+fn letters(font: kit.File, size: f64) -> cad.TextOutline fails { cad.ShapeError, cad.FontError, cad.TextError } {
+    cad.Font.parse(font.bytes())?.draw(TEXT, .{ size, align: .Center })?.centered()?
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError } {
+    provide { std.tasks.PoolTasks, Build } { kit.run<Plate>(std.os.args())? }
+}
+
+test "the letters stand on the plate and grow with the font" {
+    provide { std.sys.Host, std.tasks.PoolTasks, Build } {
+        let files = kit.files_of<Plate>()?
+        let low = kit.make<Plate>([], .unmeasured(), files)?
+        let high = kit.make<Plate>(["raise=1.6"], .unmeasured(), files)?
+        assert low.passed() && high.passed()
+        let (low, high) = (low.parts()[0].clone(), high.parts()[0].clone())
+        assert (low.size.z - 3.2).abs() < 1e-9 && (high.size.z - 4.0).abs() < 1e-9
+        // the area of the letters by the font alone, times the 0.8 mm that they grow
+        let word = cad.Font.parse(files[0].bytes())?.draw(TEXT, .{ size: 14.0 })?
+        assert (high.volume - low.volume - 0.8 * word.area()).abs() < 1e-3
+    }
+}
+
+test "a file that is no font is refused by name" {
+    provide { std.tasks.PoolTasks, Build } {
+        let told = try { kit.make<Plate>([], .unmeasured(), [kit.File.new(FONT, [1, 2, 3])])?; "built" } catch {
+            kit.Error { subject, reason, .. } => "$subject: $reason"
+            _ => ?
+        }
+        std.test.assert_eq("told", told, "letters: the file is not a TTF or OTF font. All dimensions have their defaults, so the model is wrong")
+    }
+}
