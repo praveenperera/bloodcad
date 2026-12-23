@@ -102,7 +102,7 @@ test "the rod joins the crank to the slider at every angle" {
     for degrees in [0.0f64, 37.0, 90.0, 180.0, 271.0] {
         let there = c.rod_at(degrees)
         let (sin, cos) = cad.sin_cos_degrees(degrees)
-        assert there.point(cad.v3(15.0, 0.0, 0.0)).minus(cad.v3(15.0 * cos, 15.0 * sin, 0.0)).len() < 1e-9
-        assert there.point(cad.v3(65.0, 0.0, 0.0)).minus(cad.v3(c.reach(degrees), 0.0, 0.0)).len() < 1e-9
+        assert there.point(cad.v3(15.0, 0.0, 0.0)).distance_to(cad.v3(15.0 * cos, 15.0 * sin, 0.0)) < 1e-9
+        assert there.point(cad.v3(65.0, 0.0, 0.0)).distance_to(cad.v3(c.reach(degrees), 0.0, 0.0)) < 1e-9
     }
 }

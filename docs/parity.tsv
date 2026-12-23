@@ -41,12 +41,12 @@ foundation	later	withKernelVec	core/kernelBoundary	n/a			converts JavaScript val
 foundation	later	kernelCall	core/kernelCall	n/a			wraps raw WebAssembly kernel calls for JavaScript errors
 foundation	later	kernelCallRaw	core/kernelCall	n/a			wraps raw WebAssembly kernel calls for JavaScript errors
 foundation	later	kernelCallScoped	core/kernelCall	n/a			wraps raw WebAssembly kernel calls for JavaScript errors
-foundation	printing	createNamedPlane	core/planeOps	partial	cad.Plane.named; cad.PlaneName	case:foundation/named-planes	every name and an offset along the normal; a free origin is missing, and needs `cad.Plane.new` with all directions
+foundation	printing	createNamedPlane	core/planeOps	done	cad.Plane.named; cad.PlaneName; cad.Plane.at	case:foundation/named-planes; case:foundation/moved-planes	a number moves it along its normal, and `Plane.at` gives it a free origin
 foundation	printing	createPlane	core/planeOps	done	cad.Plane.new; cad.Plane.facing	case:foundation/free-planes; case:foundation/plane-with-parallel-axes	without an x direction it is Plane.facing; parallel axes are refused, where brepjs returns a flat plane
-foundation	printing	makePlane	core/planeOps	partial	cad.Plane.named; cad.PlaneName	case:foundation/named-planes	every name and an offset along the normal; a free origin is missing, and needs `cad.Plane.new` with all directions
-foundation	printing	pivotPlane	core/planeOps	missing			no function moves or turns a plane; `cad.Plane.new` makes another one from an origin and directions
-foundation	printing	resolvePlane	core/planeOps	partial	cad.Plane.named; cad.PlaneName	case:foundation/named-planes	every name and an offset along the normal; a free origin is missing, and needs `cad.Plane.new` with all directions
-foundation	printing	translatePlane	core/planeOps	missing			no function moves or turns a plane; `cad.Plane.new` makes another one from an origin and directions
+foundation	printing	makePlane	core/planeOps	done	cad.Plane.named; cad.PlaneName; cad.Plane.at	case:foundation/named-planes; case:foundation/moved-planes	a number moves it along its normal, and `Plane.at` gives it a free origin. A plane needs no copy
+foundation	printing	pivotPlane	core/planeOps	done	cad.Plane.moved; cad.Affine.turn	case:foundation/moved-planes; cad.a plane goes along with the face that it lies on	around any line. brepjs always turns it around its own origin, which `cad.Axis { through: plane.origin(), direction }` does
+foundation	printing	resolvePlane	core/planeOps	done	cad.Plane.named; cad.PlaneName; cad.Plane.at	case:foundation/named-planes; case:foundation/moved-planes	a number moves it along its normal, and `Plane.at` gives it a free origin. A function takes a Plane, never a name
+foundation	printing	translatePlane	core/planeOps	done	cad.Plane.moved; cad.Affine.shift	case:foundation/moved-planes; cad.a plane goes along with the face that it lies on	
 foundation	later	OK	core/result	n/a			adds typed errors to JavaScript; Blood has them built in as `fails`, Result and Option
 foundation	later	ResultPipeline.then	core/result	n/a			adds typed errors to JavaScript; Blood has them built in as `fails`, Result and Option
 foundation	later	all	core/result	n/a			adds typed errors to JavaScript; Blood has them built in as `fails`, Result and Option
@@ -112,18 +112,18 @@ foundation	printing	planarFace	core/validityTypes	partial	cad.Face.surface; cad.
 foundation	printing	planarWire	core/validityTypes	partial	cad.Wire.sheet	case:foundation/checked-shapes; case:curves-2d/bent-face	`Wire.sheet` gives a flat closed wire as a sheet, and tells flat from closed when it refuses one. A check of open wires is missing
 foundation	printing	validSolid	core/validityTypes	done	cad.Mesh.to_solid	case:foundation/checked-shapes; case:topology/open-surface-as-a-solid; cad.open, inward and broken meshes are refused	from a mesh. A Solid needs no proof
 foundation	printing	vecAdd	core/vecOps	done	cad.V3.plus	case:foundation/vector-arithmetic	
-foundation	printing	vecAngle	core/vecOps	missing			no function for the angle between two vectors
+foundation	printing	vecAngle	core/vecOps	missing			left out, as no model or guide needs the angle between two vectors. `std.f64.atan2(a.cross(b).len(), a.dot(b))` gives it in radians
 foundation	printing	vecCross	core/vecOps	done	cad.V3.cross	case:foundation/vector-arithmetic	
-foundation	printing	vecDistance	core/vecOps	missing			no function; V3.minus and then V3.len give it
+foundation	printing	vecDistance	core/vecOps	done	cad.V3.distance_to	case:foundation/vector-arithmetic	
 foundation	printing	vecDot	core/vecOps	done	cad.V3.dot	case:foundation/vector-arithmetic	
-foundation	printing	vecEquals	core/vecOps	missing			no comparison with a tolerance
-foundation	printing	vecIsZero	core/vecOps	missing			no test for a zero vector
+foundation	printing	vecEquals	core/vecOps	missing			left out, as `a.distance_to(b) < 0.001` is as short and shows the tolerance
+foundation	printing	vecIsZero	core/vecOps	missing			left out, as `a.len() < 0.001` is as short and shows the tolerance. `Direction.new` refuses a vector without length
 foundation	printing	vecLength	core/vecOps	done	cad.V3.len	case:foundation/vector-arithmetic	
-foundation	printing	vecLengthSq	core/vecOps	missing			no function; V3.dot with itself gives it
-foundation	printing	vecNegate	core/vecOps	missing			no function; V3.times(-1.0) gives it
+foundation	printing	vecLengthSq	core/vecOps	missing			left out, as `a.dot(a)` is as short
+foundation	printing	vecNegate	core/vecOps	missing			left out, as `a.times(-1.0)` is as short. A Direction has `reversed`
 foundation	printing	vecNormalize	core/vecOps	done	cad.Direction.new; cad.Direction.vector	case:foundation/vector-arithmetic; case:foundation/direction-of-nothing	a vector without length is refused, where brepjs returns it
-foundation	printing	vecProjectToPlane	core/vecOps	missing			no function; cad.Plane.to_local and then cad.Plane.to_world give it
-foundation	printing	vecRepr	core/vecOps	missing			no text form
+foundation	printing	vecProjectToPlane	core/vecOps	missing			left out, as no model or guide needs it. `plane.to_world(plane.to_local(p))` gives it
+foundation	printing	vecRepr	core/vecOps	done	cad.V3	cad.a plane goes along with the face that it lies on	a V3 in a text shows its three numbers with all digits, where brepjs rounds to three decimals
 foundation	printing	vecRotate	core/vecOps	done	cad.Affine.turn; cad.Affine.vector	case:foundation/vector-arithmetic	in degrees
 foundation	printing	vecScale	core/vecOps	done	cad.V3.times	case:foundation/vector-arithmetic	
 foundation	printing	vecSub	core/vecOps	done	cad.V3.minus	case:foundation/vector-arithmetic	

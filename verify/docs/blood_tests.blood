@@ -25,5 +25,5 @@ test "the forms that docs/blood.md gives work" {
     let closest = cad.closest_points(parts[0], cad.box(1.0, 1.0, 1.0, .Corner(cad.v3(0.0, 0.0, 3.0)))?)
     assert dbg(closest.distance) == 2.0
     let (a, b) = (cad.v3(1.0, 0.0, 0.0), cad.v3(0.0, 1.0, 0.0))
-    assert a.plus(b).minus(b).times(2.0).x == 2.0 && a.dot(b) == 0.0 && a.cross(b).z == 1.0 && a.len() == 1.0 && a.unit().x == 1.0
+    assert a.plus(b).minus(b).times(2.0).x == 2.0 && a.dot(b) == 0.0 && a.cross(b).z == 1.0 && a.len() == 1.0 && a.unit().x == 1.0 && a.distance_to(b) == 2.0f64.sqrt()
 }
