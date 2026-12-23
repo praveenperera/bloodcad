@@ -1,0 +1,235 @@
+namespace cad
+
+/// A solid without some rounds, and the middle of each piece of the edges that came back
+struct Sharpened { solid: Solid, edges: Vec<V3> }
+
+/// Takes strips between faces away and lets the faces beside them meet again
+///
+/// `gone` marks the triangles of the strips: rounds, chamfers and the corners where several meet. Each point of their rims
+/// moves to the place where the surfaces beside the strip meet. The other triangles only get longer, so nothing is cut.
+/// Fails with `BadEdge` when these surfaces do not meet nearby, or when something else than such strips is marked
+fn Topology.sharpened(t: Topology, gone: [bool]) -> Sharpened fails { FeatureError } {
+    let s = t.solid
+    let sides = t.sides_of_strips(gone)?
+    let slack = 1e-6 * (1.0 + s.bounds().size().len()) + 4.0 * s.rounding()
+    // the faces that each point of a rim has to lie on
+    let on: Vec<Vec<u64>> = Vec.from_fn<Vec<u64>>(s.points.len()) { _ => [] }
+    // those that it may have to lie on, where one strip runs along several edges
+    let maybe: Vec<Vec<u64>> = on.clone()
+    let rim: Vec<bool> = Vec.filled(s.points.len(), false)
+    for h in 0..s.corners.len() { if gone[h / 3] { rim[s.corners[h]] = true } }
+    for h in 0..s.corners.len() {
+        let v = s.corners[h]
+        if !rim[v] { continue }
+        let f = t.face_of[h / 3]
+        let beside: Vec<u64> = if gone[h / 3] { sides[f].faces.clone() } else { Vec.filled(1, f) }
+        for a in beside {
+            if gone[h / 3] && !sides[f].sure {
+                if !maybe[v].any({ b => a == b }) { maybe[v].push(a) }
+            } else if !on[v].any({ b => a == b || t.faces[a].surface.is_flush_with(t.faces[b].surface) }) { on[v].push(a) }
+        }
+    }
+    let places: Vec<V3> = s.points.clone()
+    let number: Vec<u64> = Vec.from_fn<u64>(s.points.len()) { i => i }
+    let ends: Vec<u64> = []
+    for h in 0..s.corners.len() {
+        if gone[h / 3] || !gone[s.pair[h] / 3] { continue }
+        for v in [s.corners[h], s.corners[after(h)]] {
+            if number[v] != v || ends.contains(v) { continue }
+            let to = t.nearest_meeting(mut on, maybe[v], v, slack)?
+            // both rims of a strip come to the same places
+            let same = ends.find({ e => places[e].minus(to).len() <= 2.0 * slack })
+            if same is .Some(e) { number[v] = e } else { ends.push(v); places[v] = to }
+        }
+    }
+    let joined = SharpEdges { number, places, ends, on }
+    joined.closed(t, gone, slack)?
+}
+
+/// The faces beside one that goes away. `sure` when they are the two sides of a strip along one edge, and else some of them
+/// are beside each point
+struct StripSides { faces: Vec<u64>, sure: bool }
+
+/// The faces beside each marked face, where faces that go away too count as those beside them
+fn Topology.sides_of_strips(t: Topology, gone: [bool]) -> Vec<StripSides> fails { FeatureError } {
+    let rims = t.rims()
+    let leaves: Vec<bool> = [f.triangles.any({ k => gone[k] }) for f in t.faces]
+    for f in 0..t.faces.len() { if leaves[f] && t.faces[f].triangles.any({ k => !gone[k] }) { fail .BadEdge } }
+    let out: Vec<StripSides> = Vec.from_fn<StripSides>(t.faces.len()) { _ => StripSides { faces: [], sure: false } }
+    for f in 0..leaves.len() {
+        if !leaves[f] { continue }
+        let beside: Vec<FaceRim> = [r for r in rims.of[f] if !leaves[r.other]]
+        beside.sort_by { a, b => by_key((-t.edges[a.edge].length, a.edge), (-t.edges[b.edge].length, b.edge)) }
+        for i in 0..beside.len() { for k in i + 1..beside.len() {
+            if !out[f].sure && t.are_sides(f, beside[i], beside[k]) { out[f] = StripSides { faces: [beside[i].other, beside[k].other], sure: true } }
+        } }
+        for r in beside { if !out[f].sure && !out[f].faces.contains(r.other) { out[f].faces.push(r.other) } }
+    }
+    // corners, long strips over several edges, and pieces that nobody knows
+    let grew = true
+    while grew {
+        grew = false
+        for f in 0..leaves.len() {
+            if !leaves[f] || out[f].sure { continue }
+            for r in rims.of[f] { for a in out[r.other].faces.clone() { if leaves[r.other] && !out[f].faces.contains(a) { out[f].faces.push(a); grew = true } } }
+        }
+    }
+    out
+}
+
+/// Whether two rims of a face lie on opposite sides of it, along the edge that it replaced
+fn Topology.are_sides(t: Topology, f: u64, a: FaceRim, b: FaceRim) -> bool {
+    if a.other == b.other { return false }
+    let (one, two) = (t.edges[a.edge].kind, t.edges[b.edge].kind)
+    match t.faces[f].surface {
+        // the end of a cylinder goes around it
+        .Cylinder { axis, .. } => a.smooth && b.smooth && one.runs_with(axis.direction) && two.runs_with(axis.direction)
+        .Torus { .. } => a.smooth && b.smooth
+        .Cone { .. } => !(one is .Straight(_)) && !(two is .Straight(_))
+        .Flat { .. } => {
+            let .Straight(way) = one else { return false }
+            let .Straight(other) = two else { return false }
+            // the ends of a short strip can be longer than its sides, but they never meet
+            let level = match (t.faces[a.other].surface, t.faces[b.other].surface) {
+                (.Flat { outward, .. }, .Flat { outward: next, .. }) => outward.v.cross(next.v).len() < 1e-3
+                _ => false
+            }
+            way.v.dot(other.v).abs() > 0.9999 && !level
+        }
+        _ => false
+    }
+}
+
+fn EdgeKind.runs_with(k: EdgeKind, way: Direction) -> bool { k is .Straight(along) && along.v.dot(way.v).abs() > 0.99 }
+
+/// Where a point of a rim goes, and adds the nearest of the faces that it may lie on to those that it has to
+fn Topology.nearest_meeting(t: Topology, mut on: Vec<Vec<u64>>, maybe: [u64], v: u64, slack: f64) -> V3 fails { FeatureError } {
+    let from = t.solid.points[v]
+    let sure: Vec<Surface> = [t.faces[f].surface.clone() for f in on[v]]
+    let more = [f for f in maybe if !sure.any({ s => s.is_flush_with(t.faces[f].surface) })]
+    if sure.len() >= 2 || more.is_empty() { return meeting(sure, from, slack)? }
+    let found: Vec<(f64, u64)> = []
+    for f in more {
+        let with = sure.clone()
+        with.push(t.faces[f].surface.clone())
+        let to = try meeting(with, from, slack)
+        if to is .Ok(p) { found.push((p.minus(from).len(), f)) }
+    }
+    found.sort_by { a, b => by_key(a, b) }
+    if found.is_empty() { fail .BadEdge }
+    // the point where two rounds meet lies equally far from both edges
+    for x in found { if x.0 <= found[0].0 * 1.001 + slack { on[v].push(x.1); sure.push(t.faces[x.1].surface.clone()) } }
+    meeting(sure, from, slack)?
+}
+
+/// The place near `from` that lies on all of the surfaces
+fn meeting(surfaces: [Surface], from: V3, slack: f64) -> V3 fails { FeatureError } {
+    if surfaces.len() < 2 || surfaces.any({ s => s is .Free | .Unknown { .. } | .Turned { .. } }) { fail .BadEdge }
+    let p = from
+    for _ in 0..60 {
+        let pull = Moments.zero()
+        let right = ORIGIN
+        let off: f64 = 0.0
+        for s in surfaces {
+            let (gap, slope) = s.round_gap(p)
+            pull.add(slope, 1.0)
+            right = right.minus(slope.times(gap))
+            off = off.max(gap.abs())
+        }
+        if off <= 1e-12 * (1.0 + p.len()) { break }
+        // a little weight on staying keeps the point from sliding along the edge
+        for w in [X_AXIS.v, Y_AXIS.v, Z_AXIS.v] { pull.add(w, 1e-6) }
+        let .Some(step) = pull.solve(right) else { fail .BadEdge }
+        p = p.plus(step)
+        if !p.in_reach() { fail .BadEdge }
+    }
+    for s in surfaces { if !(s.round_gap(p).0.abs() <= slack) { fail .BadEdge } }
+    p
+}
+
+/// Where the points of the rims went: the number that each point has now, and the places of all numbers
+struct SharpEdges { number: Vec<u64>, places: Vec<V3>, ends: Vec<u64>, on: Vec<Vec<u64>> }
+
+/// The points that lie on the new edge between two of them, in order
+///
+/// The rims of a strip need not have their points opposite to each other. A new edge gets those of both
+fn SharpEdges.between(e: SharpEdges, a: u64, b: u64, slack: f64) -> Vec<u64> {
+    let way = e.places[b].minus(e.places[a])
+    let found: Vec<(f64, u64)> = []
+    for v in e.ends {
+        if v == a || v == b { continue }
+        let to = e.places[v].minus(e.places[a])
+        let along = to.dot(way) / way.dot(way)
+        if !(along > 0.0 && along < 1.0) || to.minus(way.times(along)).len() > slack + 0.2 * way.len() { continue }
+        // on a curve the points of the other side lie beside the straight line, but on the same two faces
+        if ![f for f in e.on[a] if e.on[b].contains(f)].all({ f => e.on[v].contains(f) }) { continue }
+        found.push((along, v))
+    }
+    found.sort_by { x, y => by_key(x, y) }
+    [x.1 for x in found]
+}
+
+fn SharpEdges.closed(e: SharpEdges, t: Topology, gone: [bool], slack: f64) -> Sharpened fails { FeatureError } {
+    let s = t.solid
+    let corners: Vec<u64> = []
+    let of: Vec<FaceNumber> = []
+    let edges: Vec<V3> = []
+    for k in 0..gone.len() {
+        if gone[k] { continue }
+        let c = [e.number[s.corners[h]] for h in (3 * k)..(3 * k + 3)]
+        // the triangle as a polygon, with the points that its rims got
+        let row: Vec<u64> = []
+        for i in 0..3u64 {
+            let (a, b) = (c[i], c[(i + 1) % 3])
+            if a == b { continue }
+            row.push(a)
+            if !gone[s.pair[3 * k + i] / 3] { continue }
+            let more = e.between(a, b, slack)
+            let last = a
+            for v in more { row.push(v); edges.push(e.places[last].plus(e.places[v]).times(0.5)); last = v }
+            edges.push(e.places[last].plus(e.places[b]).times(0.5))
+        }
+        if row.len() < 3 { continue }
+        let before = s.normal(k)
+        for (x, y, z) in e.cut_up(row, before) {
+            let n = e.places[y].minus(e.places[x]).cross(e.places[z].minus(e.places[x]))
+            if n.dot(before) < -slack * before.len().sqrt() * n.len().sqrt() { fail .BadEdge }
+            for v in [x, y, z] { corners.push(v) }
+            of.push(s.faces.of[k])
+        }
+    }
+    let lost: Vec<bool> = Vec.filled(s.face_count(), false)
+    for k in 0..gone.len() { if gone[k] { lost[s.faces.of[k].index] = true } }
+    let tidy: Vec<V3> = []
+    let fresh: Vec<u64> = Vec.filled(e.places.len(), e.places.len())
+    for c in mut corners {
+        if fresh[c] == e.places.len() { fresh[c] = tidy.len(); tidy.push(e.places[c]) }
+        c = fresh[c]
+    }
+    let raw = try Solid.from_triangles(move tidy, move corners, .Some(Faces { names: s.rows_without(lost), ..s.faces.clone() }.with_triangles(of)))
+    // what does not close was no strip
+    let .Ok(whole) = raw else { fail .BadEdge }
+    let solid = (whole.with_names_measured().cleaned(SPECK) ?? fail .Shape(.Nothing)).proven()?
+    Sharpened { solid, edges }
+}
+
+/// Triangles that fill a triangle whose sides have more points
+fn SharpEdges.cut_up(e: SharpEdges, row: [u64], normal: V3) -> Vec<(u64, u64, u64)> {
+    let left = row.to_vec()
+    let out: Vec<(u64, u64, u64)> = []
+    while left.len() > 3 {
+        // the corner with the widest triangle first, so that none is left without area
+        let (best, most, n) = (0u64, -std.f64.INFINITY, left.len())
+        for i in 0..n {
+            let (a, b, c) = (e.places[left[i]], e.places[left[(i + 1) % n]], e.places[left[(i + 2) % n]])
+            let long = c.minus(a).len().max(b.minus(a).len()).max(c.minus(b).len())
+            let wide = b.minus(a).cross(c.minus(a)).dot(normal) / (long * long)
+            if wide > most { best = i; most = wide }
+        }
+        let cut = (best + 1) % n
+        out.push((left[best], left[cut], left[(best + 2) % n]))
+        left = [left[i] for i in 0..n if i != cut]
+    }
+    out.push((left[0], left[1], left[2]))
+    out
+}

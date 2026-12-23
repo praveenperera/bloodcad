@@ -1,0 +1,38 @@
+namespace cad
+
+/// The part without its rounds and chamfers
+fn unrounded(s: Solid) -> Solid fails { InspectError, FeatureError } {
+    let t = s.topology()?
+    let gone: Vec<bool> = [s.surface_at(3 * k) is .Free | .Unknown { .. } for k in 0..s.triangle_count()]
+    for f in t.features() { if f.kind() is .Round { .. } | .Chamfer { .. } { for k in core(try f.faces().triangles_on(s))? { gone[k] = true } } }
+    t.sharpened(gone)?.solid
+}
+
+test "rounds and chamfers go away, and the edges are sharp again" {
+    let block = box(30.0, 20.0, 10.0)?
+    let bossed = union(block, cylinder(5.0, 8.0, .{ at: v3(12.0, 10.0, 9.0) })?)?
+    let drilled = drill(block, .{ at: v3(12.0, 10.0, 10.0), axis: Z_AXIS.reversed(), radius: 3.0 })?
+    let edge = [v3(15.0, 0.0, 10.0)]
+    let upright = [v3(0.0, 0.0, 5.0), v3(30.0, 0.0, 5.0), v3(0.0, 20.0, 5.0), v3(30.0, 20.0, 5.0)]
+    let rim = [v3(15.0, 0.0, 10.0), v3(15.0, 20.0, 10.0), v3(0.0, 10.0, 10.0), v3(30.0, 10.0, 10.0)]
+    let n: u64 = 0
+    for (sharp, made) in [
+        (block.clone(), fillet(block, block.edges_at(edge)?, 2.0)?),
+        (block.clone(), chamfer(block, block.edges_at(edge)?, .Even(1.5))?),
+        (block.clone(), fillet(block, block.edges_at(upright)?, 3.0)?),
+        (block.clone(), fillet(block, block.edges_at(rim)?, 2.0)?),
+        (block.clone(), fillet(block, block.edges_at([rim[0], upright[0], rim[2]])?, 2.0)?),
+        (bossed.clone(), fillet(bossed, bossed.edges_at([v3(17.0, 10.0, 10.0)])?, 1.5)?),
+        (bossed.clone(), fillet(bossed, bossed.edges_at([v3(17.0, 10.0, 17.0)])?, 1.5)?),
+        (drilled.clone(), fillet(drilled, drilled.edges_at([v3(15.0, 10.0, 10.0)])?, 1.0)?),
+        (drilled.clone(), chamfer(drilled, drilled.edges_at([v3(15.0, 10.0, 10.0)])?, .Even(1.0))?),
+    ] {
+        n += 1
+        let read = read_stl(made.to_stl()?)?.to_solid()?.with_surfaces_found()?
+        for (i, part) in [(0u64, made.clone()), (1, read)] {
+            let told: Option<Solid> = try unrounded(part)
+            let _ = dbg("$n $i ${match told { .Some(b) => "${b.volume()} of ${sharp.volume()} triangles ${b.triangle_count()} of ${sharp.triangle_count()}", _ => "FAIL" }} ${[f.in_words() for f in part.topology()?.features()]}")
+        }
+    }
+    assert false
+}
