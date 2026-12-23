@@ -152,13 +152,16 @@ fn Rings.solid(r: Rings, ends: RingEnds) -> Solid fails { FeatureError } {
         let row: Vec<u64> = []
         let start: u64 = 0
         for n in r.outline {
+            // the last points of a loop can share the place of its first one, all in a row
+            let tail = n
+            while tail > 1 && r.places[k][start + tail - 1].minus(r.places[k][start]).len() <= JOIN { tail -= 1 }
             for i in 0..n {
                 let p = r.places[k][start + i]
                 if !p.in_reach() { fail .Shape(.OutOfReach) }
                 let same: Option<u64> = .None
                 if k > 0 && soup.points[ids[k - 1][start + i]].minus(p).len() <= JOIN { same = .Some(ids[k - 1][start + i]) }
                 if i > 0 && soup.points[row[start + i - 1]].minus(p).len() <= JOIN { same = .Some(row[start + i - 1]) }
-                if i + 1 == n && n > 1 && soup.points[row[start]].minus(p).len() <= JOIN { same = .Some(row[start]) }
+                if i > 0 && i >= tail { same = .Some(row[start]) }
                 row.push(same ?? soup.points.len())
                 if same is .None { soup.points.push(p) }
             }
@@ -197,7 +200,7 @@ fn Rings.solid(r: Rings, ends: RingEnds) -> Solid fails { FeatureError } {
     move soup.solid()?
 }
 
-/// Two shares of the path at which the walls pass through each other, if a search finds such a place
+/// Two shares of the path at which the walls pass through each other or fold back, if a search finds such a place
 fn Rings.meeting(r: Rings, stops: [Station]) -> Option<(f64, f64)> {
     let count: u64 = 0
     for n in r.outline { count += n }
@@ -231,6 +234,19 @@ fn Rings.meeting(r: Rings, stops: [Station]) -> Option<(f64, f64)> {
                 let (k, m) = (gaps[t], gaps[o])
                 let (p, q) = ((stops[k].share + stops[k + 1].share) / 2.0, (stops[m].share + stops[m + 1].share) / 2.0)
                 return .Some((p.min(q), p.max(q)))
+            }
+        }
+    }
+    for t in 0..facets.len() {
+        found.clear()
+        tree.collect(tree.boxes[t], mut stack, mut found)
+        for o in found {
+            let (a, b) = (facets[t].at, facets[o].at)
+            let shared: u64 = 0
+            for p in a { for q in b { if p.minus(q).len() <= JOIN { shared += 1 } } }
+            if o < t && shared == 2 && are_folded(a, b, SPECK) {
+                let at = (stops[gaps[t]].share + stops[gaps[t] + 1].share) / 2.0
+                return .Some((at, at))
             }
         }
     }

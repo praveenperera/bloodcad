@@ -1,17 +1,5 @@
 namespace stress
 
-/// What `check` finds wrong with a solid, or nothing
-fn faults_of(name: str, size: f64, made: Result<cad.Solid, cad.FeatureError>) -> Vec<str> fails { cad.ShapeError } {
-    let s = match made { .Ok(s) => s.clone(), .Err(e) => return ["$name at $size: $e"] }
-    // 32-bit numbers are finest near zero
-    let near = s.moved(cad.Affine.shift(s.bounds().center().times(-1.0)))?
-    let .Ok(bytes) = (try near.to_stl()) else { return ["$name at $size: no file"] }
-    let .Ok(mesh) = (try check.Mesh.parse(bytes)) else { return ["$name at $size: no mesh"] }
-    let r = mesh.report_here()
-    if r.is_clean() && (r.volume - s.volume()).abs() <= 1e-4 * s.volume() { return [] }
-    ["$name at $size: ${r.bad_edges} open, ${r.flat} flat, ${r.crossing} crossing, ${r.folded} folded"]
-}
-
 /// What a round or bevel moves at a rim: the area between edge and tool, once around at its middle
 ///
 /// `side` is 1 where that area lies outside of the rim, and -1 inside

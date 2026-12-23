@@ -1,0 +1,22 @@
+namespace stress
+
+/// Runs random sweeps of which at least `least` have to work, and gives what is wrong with any
+fn sweeps_hold(first: u64, count: u64, least: u64) -> str needs { std.tasks.Tasks } {
+    let done = sweep_run(first, count)
+    if done.made < least { return "only ${done.made} were built" }
+    std.text.join(done.wrong, "\n")
+}
+
+test "random sweeps are right or refused with a place" { provide { std.tasks.PoolTasks } { assert sweeps_hold(1, 24, 14) == "" } }
+test "more random sweeps are right or refused with a place" { provide { std.tasks.PoolTasks } { assert sweeps_hold(25, 24, 14) == "" } }
+test "even more random sweeps are right or refused with a place" { provide { std.tasks.PoolTasks } { assert sweeps_hold(49, 24, 14) == "" } }
+
+test "sweeps that left points in one place stay right" {
+    provide { std.tasks.PoolTasks } { for seed in [187u64, 248, 855] { assert sweeps_hold(seed, 1, 0) == "" } }
+}
+test "a wall that was too thick beside a vanished round stays right" {
+    provide { std.tasks.PoolTasks } { assert sweeps_hold(335, 1, 0) == "" }
+}
+test "sweeps that were refused without a place stay right" {
+    provide { std.tasks.PoolTasks } { for seed in [293u64, 423, 493] { assert sweeps_hold(seed, 1, 0) == "" } }
+}

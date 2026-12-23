@@ -21,6 +21,12 @@ const WALL_SLACK: f64 = 0.01
 /// Two sides that turn by less than this stand for one curve, as a cosine
 const WALL_SMOOTH: f64 = 0.966
 
+/// The least cosine of a side against the path for which its lean alone gives the first guess
+const WALL_LEANING: f64 = 0.9
+
+/// How much thicker the wall may be beside a round that has no room left behind it, as a share of the wall
+const WALL_FILLED: f64 = 0.05
+
 /// Most pieces that one side is cut into, so that a wall can follow its twist
 const WALL_PIECES: f64 = 100.0
 
@@ -55,7 +61,8 @@ fails { FeatureError } {
     let n = rows[0].len()
     let last = rows.len() - 1
     let wall = thickness.abs()
-    let skin = WallSkin.around(rows, wall, shift is .Some(_))
+    let along = [s.share * length for s in stops]
+    let skin = WallSkin.around(rows, along, wall, shift is .Some(_))
     let slack = WALL_SLACK + tolerance.chord
     let out: Vec<Vec<V3>> = []
     // points beside which the wall may be thicker
@@ -66,8 +73,8 @@ fails { FeatureError } {
         let turns = stops[k].is_corner()
         let (row, normal) = level_ring(rows[k], stops[k])
         let leans = wall_leans(rows, stops, shift, k)
-        // two for each side, at its start and its end
-        let factors: Vec<f64> = Vec.filled(2 * n, 1.0)
+        // two for each side, at its start and its end. A side that leans a lot is curved, and would go too far
+        let factors = [(l / WALL_LEANING).min(1.0) for l in leans]
         let corners = [wall_corner(row, i, normal, thickness) for i in 0..n]
         let best: Option<MovedRing> = .None
         // the first guess holds for a flat wall. A curved one needs a step or two more
@@ -88,7 +95,9 @@ fails { FeatureError } {
                         factors[e] = factors[2 * a + 1]
                         continue
                     }
-                    let gap = skin.gap(ring.points[i], skin.part[e / 2])
+                    // around the outside of a sharp corner the wall is measured straight out from the old corner
+                    let p = if c.sharp && c.opens { row[i].plus(normal.cross(if e == 2 * i { row[(i + 1) % n].minus(row[i]) } else { row[i].minus(row[a]) }).unit().times(far[e])) } else { ring.points[i] }
+                    let gap = skin.gap(p, e / 2, k)
                     worst = worst.max((gap / c.further - wall).abs())
                     factors[e] = std.f64.clamp(factors[e] * wall * c.further / gap.max(1e-9), 0.3, 3.0)
                 }
@@ -106,9 +115,10 @@ fails { FeatureError } {
             let j = (i + 1) % n
             let side = ring.points[j].minus(ring.points[i])
             if ring.gone[i] || side.len() <= SPECK { continue }
-            let miss = skin.gap(ring.points[i].plus(ring.points[j]).times(0.5), skin.part[i]) - wall
-            let around = turns || ring.gone[(i + n - 1) % n] || ring.gone[j] || corners[i].sharp && corners[i].opens || corners[j].sharp && corners[j].opens
-            if miss < -slack || miss > slack + 0.01 * wall && !around { fail .UnevenWall { along: sweep_mm(stops[k].share * length), wall } }
+            let miss = skin.gap(ring.points[i].plus(ring.points[j]).times(0.5), i, k) - wall
+            let around = turns || corners[i].sharp && corners[i].opens || corners[j].sharp && corners[j].opens
+            let beside = ring.gone[(i + n - 1) % n] || ring.gone[j]
+            if miss < -slack || miss > slack + (if beside { WALL_FILLED } else { 0.01 }) * wall && !around { fail .UnevenWall { along: sweep_mm(stops[k].share * length), wall } }
         }
         out.push(ring.points.clone())
         loose.push([turns || ring.gone[i] || ring.gone[(i + n - 1) % n] || corners[i].sharp && corners[i].opens for i in 0..n])
@@ -121,9 +131,14 @@ fails { FeatureError } {
     for k in 1..out.len() {
         let far = false
         for i in 0..n {
-            let miss = skin.gap(out[k - 1][i].plus(out[k][i]).times(0.5), skin.part[i]) - wall
-            let side = skin.gap(out[k - 1][i].plus(out[k][i]).times(0.5), skin.part[(i + n - 1) % n]) - wall
-            if miss.min(side) < -slack || miss.min(side) > slack + 0.01 * wall && !(loose[k - 1][i] || loose[k][i]) { far = true }
+            let j = (i + 1) % n
+            let (a, b, c, d) = (out[k - 1][i], out[k - 1][j], out[k][j], out[k][i])
+            let calm = !(loose[k - 1][i] || loose[k][i] || loose[k - 1][j] || loose[k][j])
+            let short = a.minus(c).len() <= b.minus(d).len()
+            for p in [a.plus(if short { c } else { b }).plus(d), c.plus(if short { a } else { d }).plus(b)] {
+                let miss = skin.gap(p.times(1.0 / 3.0), i, k) - wall
+                if miss < -slack || miss > slack + 0.01 * wall && calm { far = true }
+            }
         }
         coarse.push(far)
     }
@@ -207,15 +222,26 @@ fn wall_leans(rows: [Vec<V3>], stops: [Station], shift: Option<u64>, k: u64) -> 
 /// The old surface as triangles, with both open ends drawn out a little
 ///
 /// Each run of sides between two sharp corners has a tree of its own, since the wall behind one face can be close
-/// to another one. `part` gives the tree of each side
-struct WallSkin { triangles: Vec<Vec<[V3; 3]>>, trees: Vec<BoxTree>, part: Vec<u64> }
+/// to another one. `part` gives the tree of each side, `places` how far along the path each triangle is, and
+/// `rings` the same for each ring. A path that comes back beside itself is another surface further than `near`
+/// along it
+struct WallSkin {
+    triangles: Vec<Vec<[V3; 3]>>
+    places: Vec<Vec<f64>>
+    trees: Vec<BoxTree>
+    part: Vec<u64>
+    rings: Vec<f64>
+    near: f64
+    closed: bool
+}
 
-fn WallSkin.around(rows: [Vec<V3>], thickness: f64, closed: bool) -> WallSkin {
+fn WallSkin.around(rows: [Vec<V3>], rings: [f64], thickness: f64, closed: bool) -> WallSkin {
     let n = rows[0].len()
     let last = rows.len() - 1
     // at an end the foot of the wall can lie past the end plane
     let all: Vec<Vec<V3>> = if closed { [] } else { wall_beyond(rows[1], rows[0], thickness) }
     all.reverse()
+    let first = all.len()
     for r in rows { all.push(r.clone()) }
     if !closed { for r in wall_beyond(rows[last - 1], rows[last], thickness) { all.push(r.clone()) } }
     // a corner that is sharp in any ring parts two faces
@@ -237,8 +263,13 @@ fn WallSkin.around(rows: [Vec<V3>], thickness: f64, closed: bool) -> WallSkin {
     }
     let parts = if sharp.len() == 0 { 1 } else { sharp.len() }
     let triangles: Vec<Vec<[V3; 3]>> = Vec.from_fn<Vec<[V3; 3]>>(parts) { _ => [] }
+    let places: Vec<Vec<f64>> = Vec.from_fn<Vec<f64>>(parts) { _ => [] }
+    let wide: f64 = 0.0
+    for r in rows { for i in 0..n { wide = wide.max(r[i].minus(r[(i + n / 2) % n]).len()) } }
     for k in 1..all.len() { for i in 0..n {
         let j = (i + 1) % n
+        let place = rings[if k < first { 0 } else if k > first + last { last } else { k - first }]
+        for _ in 0u64..2 { places[part[i]].push(place) }
         let (a, b, c, d) = (all[k - 1][i], all[k - 1][j], all[k][j], all[k][i])
         if a.minus(c).len() <= b.minus(d).len() {
             triangles[part[i]].push([a, b, c])
@@ -250,7 +281,7 @@ fn WallSkin.around(rows: [Vec<V3>], thickness: f64, closed: bool) -> WallSkin {
     } }
     let trees: Vec<BoxTree> = []
     for own in triangles { trees.push(BoxTree.new([Bounds.of([t[0], t[1], t[2]]) for t in own])) }
-    WallSkin { triangles, trees, part }
+    WallSkin { triangles, places, trees, part, rings: rings.to_vec(), near: 1.5 * wide + 4.0 * thickness, closed }
 }
 
 /// Goes straight on from one ring to the next and beyond, in steps as long as the last one
@@ -264,9 +295,12 @@ fn wall_beyond(from: [V3], to: [V3], thickness: f64) -> Vec<Vec<V3>> {
     out
 }
 
-/// The distance from a point to one part of the surface
-fn WallSkin.gap(s: WallSkin, p: V3, part: u64) -> f64 {
+/// The distance from a point beside ring `k` to the face that a side belongs to
+fn WallSkin.gap(s: WallSkin, p: V3, side: u64, k: u64) -> f64 {
+    let part = s.part[side]
     let tree = s.trees[part]
+    let places = s.places[part]
+    let length = s.rings[s.rings.len() - 1]
     let triangles = s.triangles[part]
     let probe = Bounds { low: p, high: p }
     let best = std.f64.INFINITY
@@ -275,8 +309,10 @@ fn WallSkin.gap(s: WallSkin, p: V3, part: u64) -> f64 {
         let node = tree.nodes[i]
         if node.bounds.gap2(probe) >= best { continue }
         match node.kind {
-            .Leaf { first, count } => for k in first..(first + count) {
-                let t = triangles[tree.order[k]]
+            .Leaf { first, count } => for m in first..(first + count) {
+                let along = (places[tree.order[m]] - s.rings[k]).abs()
+                if (if s.closed { along.min(length - along) } else { along }) > s.near { continue }
+                let t = triangles[tree.order[m]]
                 best = best.min(point_gap2(p, t[0], t[1], t[2]))
             }
             .Branch { right } => {

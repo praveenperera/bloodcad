@@ -282,7 +282,11 @@ fn SweepOutline.swept(s: SweepOutline, path: Wire, o: SweepOptions) -> Solid fai
     match move made {
         .Ok(solid) => solid
         .Err(e) => {
-            if e == .Tangled { if rings.meeting(stops) is .Some(m) { fail .MeetsItself { along: sweep_mm(m.0 * length), other: sweep_mm(m.1 * length) } } }
+            if e == .Tangled { if rings.meeting(stops) is .Some(m) {
+                // the inside of a wall that crosses itself in one place has no room there
+                if thickness != 0.0 && (m.1 - m.0) * length <= thickness.abs() { fail .UnevenWall { along: sweep_mm(m.0 * length), wall: thickness.abs() } }
+                fail .MeetsItself { along: sweep_mm(m.0 * length), other: sweep_mm(m.1 * length) }
+            } }
             fail e
         }
     }
