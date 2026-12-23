@@ -81,8 +81,8 @@ fn Tree.has_other_near(t: Tree, p: Point, reach: f64, pieces: [u64], own: u64) -
     false
 }
 
-/// What there is between triangle `i` and those after it. `surface` tells which triangles are connected
-fn Tree.contacts(t: Tree, i: u64, surface: [u64]) -> Contacts {
+/// The triangles after number `i` whose boxes meet its own, or nearly
+fn Tree.beside(t: Tree, i: u64) -> Vec<u64> {
     let a = t.triangles[i]
     // the two sides of a flat wall do not reach into each other's boxes. How far apart they may be depends on
     // the larger triangle, and that one can come first or second
@@ -90,12 +90,11 @@ fn Tree.contacts(t: Tree, i: u64, surface: [u64]) -> Contacts {
     let reach = grain_of([whole.low, whole.high])
     let low = Point { x: a.low.x - reach, y: a.low.y - reach, z: a.low.z - reach }
     let high = Point { x: a.high.x + reach, y: a.high.y + reach, z: a.high.z + reach }
-    let out = Contacts.none()
+    let out: Vec<u64> = []
     let stack: Vec<u64> = [0]
     while stack.try_pop() is .Some(at) {
         let c = t.cells[at]
-        if low.x > c.high.x || c.low.x > high.x || low.y > c.high.y || c.low.y > high.y
-            || low.z > c.high.z || c.low.z > high.z { continue }
+        if !boxes_meet(low, high, c.low, c.high) { continue }
         if c.right != 0 {
             stack.push(c.right)
             stack.push(at + 1)
@@ -103,13 +102,24 @@ fn Tree.contacts(t: Tree, i: u64, surface: [u64]) -> Contacts {
         }
         for k in c.first..c.end {
             let j = t.order[k]
-            if j <= i { continue }
-            let b = t.triangles[j]
-            if low.x > b.high.x || b.low.x > high.x || low.y > b.high.y || b.low.y > high.y
-                || low.z > b.high.z || b.low.z > high.z { continue }
-            let deep = a.grain(b)
-            if a.pierced_by(b, deep) || b.pierced_by(a, deep) { out.crossing += 1 }
-            if surface[i] == surface[j] { out = out.with(a.contact(b, deep)) }
+            if j > i && boxes_meet(low, high, t.triangles[j].low, t.triangles[j].high) { out.push(j) }
+        }
+    }
+    out
+}
+
+/// What there is between triangle `i` and those after it. `surface` tells which triangles are connected
+fn Tree.contacts(t: Tree, i: u64, surface: [u64]) -> Contacts {
+    let a = t.triangles[i]
+    let out = Contacts.none()
+    for j in t.beside(i) {
+        let b = t.triangles[j]
+        let deep = a.grain(b)
+        if a.pierced_by(b, deep) || b.pierced_by(a, deep) { out.crossing += 1 }
+        if surface[i] == surface[j] { out = out.with(a.contact(b, deep)) }
+        else if t.skin(a, b, deep) is .Some(p) {
+            out.skins += 1
+            out.skin = out.skin.plus(p)
         }
     }
     out

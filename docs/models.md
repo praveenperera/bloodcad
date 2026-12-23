@@ -545,7 +545,7 @@ of dovetails look at the pieces before that.
 | Check | Measures | Limit | Otherwise |
 | --- | --- | --- | --- |
 | `closed` | Open edges and flat triangles, as in the file | 0 | fails |
-| `crossing` | Triangles that pass through each other or lie folded together | 0 | fails |
+| `crossing` | Triangles that pass through each other or lie folded together, and walls without thickness | 0 | fails |
 | `bodies` | Separate bodies in a part | `bodies` | fails |
 | `bed` | How far the part sticks out of the printer's space, in mm | 0 | fails |
 | `contact` | Area on the bed in mm² | at least `least_contact` | fails |
