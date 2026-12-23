@@ -78,6 +78,10 @@ test "walls go around corners, fill small rounds and close on themselves" {
 }
 
 test "walls without room or without an outline of their own are refused" {
+    // a wall below zero is no wall on the other side
+    for wall in [SweepWall.Inside(-1.0), .Outside(-1.0), .Inside(0.0), .Outside(std.f64.INFINITY)] {
+        assert declined(try sweep(Profile.new(Loop.rectangle(10.0, 10.0)?)?, Wire.line(ORIGIN, v3(0.0, 0.0, 20.0))?, .{ wall })) == .Some(.BadSize)
+    }
     let up = Wire.lines([ORIGIN, v3(0.0, 0.0, 10.0)])?
     let narrow = law_bar(20.0, 6.0)?
     assert declined(try sweep(narrow, up, .{ wall: .Inside(3.5) })) == .Some(.NoRoom { along: 0.0, wall: 3.5 })
