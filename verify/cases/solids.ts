@@ -130,6 +130,14 @@ export default {
     const size = (e: Edge) => sizes.find(([is]) => is(e))?.[1];
     return unwrap(fillet(s, getEdges(s).filter((e) => size(e) !== undefined), (e) => size(e) ?? 0));
   }),
+  "fillet-the-foot-of-a-six-sided-post": single(() => {
+    const around = Array.from({ length: 6 }, (_, k): [number, number] => [10 * Math.cos((k * Math.PI) / 3), 10 * Math.sin((k * Math.PI) / 3)]);
+    const post = sketchExtrude(sketch(around.slice(1).reduce((d, p) => d.lineTo(p), draw(around[0]!)).close(), "XY", 0), 10) as any;
+    const s = unwrap(fuse(box(40, 40, 5, { at: [0, 0, -2.5], centered: true }), post)) as any;
+    const ways = around.map((p, k) => middle([(p[0] + around[(k + 1) % 6]![0]) / 2, (p[1] + around[(k + 1) % 6]![1]) / 2, 0]));
+    const size = (e: Edge) => { const k = ways.findIndex((is) => is(e)); return k < 0 ? 0 : k % 2 ? 1 : 3; };
+    return unwrap(fillet(s, getEdges(s).filter((e: Edge) => size(e) > 0), (e: Edge) => size(e)));
+  }),
   "fillet-crossed-bars": single(() => {
     const bar = (z: number) => box(30, 10, 6, { at: [0, 0, z], centered: true });
     return unwrap(fillet(unwrap(fuse(bar(0), rotate(bar(6), 60, { axis: [0, 0, 1] }))), 1));

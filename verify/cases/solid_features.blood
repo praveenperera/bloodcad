@@ -12,6 +12,7 @@ fn add_features(mut r: Report) {
     r.case("fillet-with-a-radius-for-each-edge", try feature_fillet_with_a_radius_for_each_edge())
     r.case("fillet-the-foot-of-a-post", try feature_fillet_the_foot_of_a_post())
     r.case("fillet-the-foot-of-a-sharp-post", try feature_fillet_the_foot_of_a_sharp_post())
+    r.case("fillet-the-foot-of-a-six-sided-post", try feature_fillet_the_foot_of_a_six_sided_post())
     r.case("fillet-crossed-bars", try feature_fillet_crossed_bars())
     r.case("fillet-that-grows", try feature_fillet_that_grows())
     r.case("chamfer-every-edge", try feature_chamfer_every_edge())
@@ -190,6 +191,19 @@ fn feature_fillet_the_foot_of_a_sharp_post() -> Found fails { Refused } {
         cad.EdgeRound { edges: edges(s, [cad.v3(21.0, 15.0, 8.0), cad.v3(15.0, 21.0, 8.0)])?, radius: 3.0 },
         cad.EdgeRound { edges: edges(s, [cad.v3(15.0, 9.0, 8.0)])?, radius: 2.0 },
     ]))?)?
+}
+fn feature_fillet_the_foot_of_a_six_sided_post() -> Found fails { Refused } {
+    let around = [cad.v3(10.0 * std.f64.cos(k.to_f64() * std.f64.PI / 3.0), 10.0 * std.f64.sin(k.to_f64() * std.f64.PI / 3.0), 0.0) for k in 0u64..6]
+    let points: Vec<cad.V3> = []
+    for p in around {
+        points.push(p)
+        points.push(p.plus(cad.v3(0.0, 0.0, 10.0)))
+    }
+    let slab = need(try cad.box(40.0, 40.0, 5.0, .Center(cad.v3(0.0, 0.0, -2.5))))?
+    let s = need(try cad.union(slab, need(try cad.hull_points(points))?))?
+    let rounds: Vec<cad.EdgeRound> = []
+    for k in 0u64..6 { rounds.push(cad.EdgeRound { edges: edges(s, [around[k].plus(around[(k + 1) % 6]).times(0.5)])?, radius: if k % 2 == 1 { 1.0 } else { 3.0 } }) }
+    one(need(try cad.fillet_each(s, rounds))?)?
 }
 fn feature_fillet_crossed_bars() -> Found fails { Refused } {
     let bar = block(30.0, 10.0, 6.0)?

@@ -76,16 +76,17 @@ fn round_lid() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
 }
 ```
 
-Refused: a fillet that does not fit on its faces, or has a second wall or part
-within 0.1 mm behind them (`TooLarge`); two radii on one edge, also if one is 0, which includes a rim that
-goes on smoothly around its bends (`BadEdge`); and a chamfer at a corner with two inner and
-two outer edges (`BadEdge`). Where very different sizes meet between inner and outer edges, as
-at the foot of a post, a fillet can fail with `TooLarge` although it would fit. More similar
-sizes work. There is no setback at corners.
-A fillet is also `TooLarge` in the narrow side of a crotch, where a ball of that size
-would cut back into its own fillet. On a 24 mm pipe with an 18 mm arm leaning
-45 degrees, 5 mm fits and 7 mm does not. In a still narrower crotch, a large fillet can
-fail with `TooLarge` although the ball fits, and a smaller one works.
+Refused: fillets of different sizes around the outer corner between a curved wall and a
+flat one that meet at another angle than 90 degrees (`BadEdge`); a fillet that does not
+fit on its faces, or has a second wall or part within 0.1 mm behind them (`TooLarge`); two
+radii on one edge, also if one is 0, which includes a rim that goes on smoothly around its
+bends (`BadEdge`); and a chamfer at a corner with two inner and two outer edges
+(`BadEdge`). Where very different sizes meet between inner and outer edges, as at the foot
+of a post, a fillet can fail with `TooLarge` although it would fit. More similar sizes
+work. There is no setback at corners. A fillet is also `TooLarge` in the narrow side of a
+crotch, where a ball of that size would cut back into its own fillet. On a 24 mm pipe with
+an 18 mm arm leaning 45 degrees, 5 mm fits and 7 mm does not. In a still narrower crotch,
+a large fillet can fail with `TooLarge` although the ball fits, and a smaller one works.
 
 ## Walls
 
@@ -618,5 +619,5 @@ fn pipe_tee() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
 }
 ```
 
-`verify/` compares 65 of these cases with brepjs. `stress/features_tests.blood` runs them
+`verify/` compares 66 of these cases with brepjs. `stress/features_tests.blood` runs them
 on parts from 1 to 400 mm with walls down to 0.4 mm and reads every result with `check`.

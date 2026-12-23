@@ -68,3 +68,73 @@ test "rounds at faces that lean differently go around their corner" {
         assert sound(m) && sound(n) && near(m.volume() - s.volume(), n.volume() - t.volume(), 0.05)
     }
 }
+
+/// A prism between two outlines in the same order, 20 mm high
+fn slanted_prism(low: [V2], high: [V2]) -> Solid fails { FeatureError } {
+    let points = [v3(p.x, p.y, 0.0) for p in low]
+    for p in high { points.push(v3(p.x, p.y, 20.0)) }
+    hull_points(points)?
+}
+
+test "rounds that leave nothing of a face are refused" {
+    // a triangle whose sides are 3.46 mm from its middle, upright and with sides that lean out by up to 0.02 mm
+    for lean in [0.0f64, 0.01] {
+        let (low, high): (Vec<V2>, Vec<V2>) = ([], [])
+        for k in 0u64..3 {
+            // sides at 3.464 mm in three directions, each moved out by its own lean at the top
+            let (a, b) = (120.0 * k.to_f64() * std.f64.PI / 180.0, 120.0 * (k.to_f64() + 1.0) * std.f64.PI / 180.0)
+            for (out, own) in [(0.0f64, true), (lean, false)] {
+                let (p, q) = (3.464 + out * k.to_f64(), 3.464 + out * ((k + 1) % 3).to_f64())
+                let sin = std.f64.sin(b - a)
+                let at = v2((p * std.f64.sin(b) - q * std.f64.sin(a)) / sin, (q * std.f64.cos(a) - p * std.f64.cos(b)) / sin)
+                if own { low.push(at) } else { high.push(at) }
+            }
+        }
+        let s = slanted_prism(low, high)?
+        let rim: Vec<V3> = [midway(v3(high[k].x, high[k].y, 20.0), v3(high[(k + 1) % 3].x, high[(k + 1) % 3].y, 20.0)) for k in 0u64..3]
+        assert sound(fillet(s, s.edges_at(rim)?, 3.0)?)
+        for r in [4.0f64, 8.0] {
+            assert declined(try fillet(s, s.edges_at(rim)?, r)) == .Some(.TooLarge)
+            assert declined(try chamfer(s, s.edges_at(rim)?, .Even(r))) == .Some(.TooLarge)
+        }
+        let room = match fillet_room(s, s.edges_at(rim)?, 8.0)? { .Limited { radius, at: _ } => radius, .Enough => 0.0 }
+        assert (room - 3.45).abs() < 0.08
+    }
+}
+
+test "one unlike corner does not spoil a loop of edges" {
+    // an L on a slab, with one wall beside the inward corner that leans by a hair
+    for lean in [0.0f64, 0.0001, 1.0] {
+        let wide = box(30.0, 12.0, 20.0, .Corner(v3(0.0, 0.0, 0.0)))?
+        let tall = slanted_prism([v2(0.0, 0.0), v2(12.0 + lean, 0.0), v2(12.0 + lean, 30.0), v2(0.0, 30.0)], [v2(0.0, 0.0), v2(12.0, 0.0), v2(12.0, 30.0), v2(0.0, 30.0)])?
+        let post = union(wide, tall)?
+        let s = union(box(60.0, 60.0, 8.0, .Corner(v3(-15.0, -15.0, -8.0)))?, post)?
+        let foot = [v3(15.0, 0.0, 0.0), v3(30.0, 6.0, 0.0), v3(21.0, 12.0, 0.0), v3(12.0 + lean, 21.0, 0.0), v3(6.0, 30.0, 0.0), v3(0.0, 15.0, 0.0)]
+        let made = fillet(s, s.edges_at(foot)?, 2.0, Tolerance.new(0.001, 3.0)?)?
+        // 120 mm of quarter circles, with 0.767 more at each of five outer corners and as much less at the inner one
+        let more = 120.0 * 4.0 * (1.0 - std.f64.PI / 4.0) + 4.0 * 0.767
+        assert sound(made) && near(made.volume() - s.volume(), more, if lean < 0.5 { 0.3 } else { 3.0 })
+        assert sound(chamfer(s, s.edges_at(foot)?, .Even(2.0))?)
+        let rounds: Vec<EdgeRound> = []
+        for i in 0u64..6 { rounds.push(EdgeRound { edges: s.edges_at([foot[i]])?, radius: if i < 3 { 2.0 } else { 1.0 } }) }
+        let two = fillet_each(s, rounds)?
+        assert sound(two) && two.volume() < made.volume()
+        let rim = [v3(15.0, 0.0, 20.0), v3(30.0, 6.0, 20.0), v3(21.0, 12.0, 20.0), v3(12.0, 21.0, 20.0), v3(6.0, 30.0, 20.0), v3(0.0, 15.0, 20.0)]
+        assert sound(fillet(s, s.edges_at(rim)?, 2.0)?)
+    }
+}
+
+test "unlike rounds on a curved and a flat wall" {
+    // a round post cut off beside its axis, through it and past it
+    let t = Tolerance.new(0.002, 3.0)?
+    for (at, flat, arc, more) in [(-5.0f64, 2.0f64, 2.0f64, 36.182f64), (0.0, 3.0, 1.0, 46.229), (0.0, 1.0, 3.0, 69.885), (5.0, 2.0, 2.0, 53.312), (5.0, 3.0, 1.0, 0.0), (-5.0, 1.0, 3.0, 0.0)] {
+        let post = cut(cylinder(10.0, 10.0, .{ tolerance: t })?, box(30.0, 30.0, 30.0, .Corner(v3(at, -15.0, -5.0)))?)?
+        let s = union(box(50.0, 50.0, 5.0, .Corner(v3(-25.0, -25.0, -5.0)))?, post)?
+        let rounds = [EdgeRound { edges: s.edges_at([v3(at, 0.0, 0.0)])?, radius: flat }, EdgeRound { edges: s.edges_at([v3(-10.0, 0.0, 0.0)])?, radius: arc }]
+        match (try fillet_each(s, rounds, t)) {
+            // `more` is from brepjs
+            .Ok(made) => { assert more > 0.0 && sound(made) && near(made.volume() - s.volume(), more, 0.4) }
+            .Err(e) => { assert more == 0.0 && e == .BadEdge }
+        }
+    }
+}

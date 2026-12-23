@@ -268,7 +268,7 @@ fn worked_edges(s: Solid, sides: [u64], form: EdgeForm, tolerance: Tolerance) ->
         }
         let own = if form is .Rounds(_) { EdgeForm.Rounds(made.radii_on(found, step)) } else { form.clone() }
         let work = EdgeWork { solid: made.clone(), chosen: marks, leads, form: own, tolerance, mixed: corners.clone(), least }
-        for part in work.parts()? { made = part.apply(made)? }
+        made = work.apply()?
         changed = true
     }
     made

@@ -425,92 +425,20 @@ fn EdgeWork.most_facets(w: EdgeWork) -> u64 {
     most
 }
 
-/// The work in parts that can be done one after the other, each as if the others were not there
+/// Whether the sections of two edges that leave the same corner meet in the plane half way between them
 ///
-/// Two edges with different radii, or between faces that lean differently, that meet at a corner alone, beside a sharp
-/// edge, get a tool each. What both leave crosses in a line, which has no place among the sections of either
-fn EdgeWork.parts(w: EdgeWork) -> Vec<EdgeWork> fails { FeatureError } {
+/// This holds only if they have the same radius, and the faces that they do not share lean the same way. Otherwise their
+/// rounds or flats cross in a line that is in no such plane
+fn EdgeWork.meets_halfway(w: EdgeWork, h: u64, k: u64) -> bool {
     let s = w.solid
-    let apart: Vec<(u64, u64)> = []
-    // the lowest side of each group that has to stay together
-    let group: Vec<u64> = [h for h in 0..s.corners.len()]
-    for h in 0..s.corners.len() {
-        if !w.chosen[h] { continue }
-        join_groups(mut group, h, s.pair[h])
-        for k in s.fan(h) {
-            if k == h || !w.chosen[k] { continue }
-            // one smooth edge cannot jump from a radius to another
-            if w.differs_in_radius(h, k) && w.degree(h) == 2 && s.along(h).dot(s.along(k)) < -SAME_FACE { fail .BadEdge }
-            if w.degree(h) == 2 && w.meeting(h, k) is .Crossing { apart.push((h, k)) } else { join_groups(mut group, h, k) }
-        }
-    }
-    if apart.len() == 0 { return [w.clone()] }
-    // the part that each group goes to
-    let part: Vec<u64> = Vec.filled(s.corners.len(), 0u64)
-    let count: u64 = 0
-    for h in 0..s.corners.len() {
-        if !w.chosen[h] || group_of(group, h) != h { continue }
-        let own: u64 = 0
-        loop {
-            let is_taken = false
-            for (a, b) in apart {
-                let (x, y) = (group_of(group, a), group_of(group, b))
-                if x == y { fail .BadEdge }
-                if x == h && y < h && part[y] == own { is_taken = true }
-            }
-            if !is_taken { break }
-            own += 1
-        }
-        part[h] = own
-        if own >= count { count = own + 1 }
-    }
-    let of = [part[group_of(group, h)] for h in 0..s.corners.len()]
-    [EdgeWork { chosen: [w.chosen[h] && of[h] == i for h in 0..of.len()], leads: [w.leads[h] && of[h] == i for h in 0..of.len()], ..w.clone() } for i in 0..count]
-}
-
-/// How the rounds or flats on two edges meet at a corner that has no third one
-enum EdgeMeeting {
-    /// In the plane half way between them
-    Halfway
-    /// In a line that is in no such plane, on a face whose corner goes out. Each takes away what it takes alone
-    Crossing
-    /// In such a line on a face whose corner goes in, so both have to go on around it
-    Around
-}
-
-/// How the work on two edges that leave the same corner meets there
-///
-/// The plane half way between them holds only if they have the same radius, and the faces that they do not share lean
-/// the same way
-fn EdgeWork.meeting(w: EdgeWork, h: u64, k: u64) -> EdgeMeeting {
-    let s = w.solid
-    let differs = w.differs_in_radius(h, k)
-    if w.form is .Round(stops) { for x in stops { if x.1 != stops[0].1 { return .Halfway } } }
-    let is_flat = ![h, s.pair[h], k, s.pair[k]].any({ side => s.surface_at(side).is_round() })
+    if w.form is .Rounds(radii) { if radii[h] != 0.0 && radii[k] != 0.0 && radii[h] != radii[k] { return false } }
+    // stops count along the whole chain, so it stays in one piece
+    if w.form is .Round(stops) { for x in stops { if x.1 != stops[0].1 { return true } } }
     for (a, b) in [(h, k), (k, h)] {
         // the shared face lies to the left of `a` and to the right of `b`
         let (up, own) = (s.normal(a / 3).unit(), s.normal(s.pair[b] / 3).unit())
         if up.minus(own).len() > 1e-6 { continue }
-        let (one, other) = (up.dot(s.normal(s.pair[a] / 3).unit()), up.dot(s.normal(b / 3).unit()))
-        // the facets of one curved face lean differently as well, but its edge goes on
-        if !differs && !(is_flat && (one - other).abs() > 1e-6 && s.turns_sharply(s.pair[h], k)) { return .Halfway }
-        return if up.dot(s.along(a).cross(s.along(b))) > 0.0 { .Crossing } else { .Around }
+        return (up.dot(s.normal(s.pair[a] / 3).unit()) - up.dot(s.normal(b / 3).unit())).abs() < 1e-6
     }
-    if differs { .Crossing } else { .Halfway }
-}
-
-fn EdgeWork.differs_in_radius(w: EdgeWork, h: u64, k: u64) -> bool {
-    let .Rounds(radii) = w.form else { return false }
-    radii[h] != 0.0 && radii[k] != 0.0 && radii[h] != radii[k]
-}
-
-fn group_of(group: [u64], h: u64) -> u64 {
-    let k = h
-    while group[k] != k { k = group[k] }
-    k
-}
-
-fn join_groups(mut group: Vec<u64>, a: u64, b: u64) {
-    let (x, y) = (group_of(group, a), group_of(group, b))
-    if x < y { group[y] = x } else { group[x] = y }
+    true
 }

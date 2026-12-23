@@ -113,7 +113,12 @@ fn EdgeTool.ball_patch(mut t: EdgeTool, left: [u64], right: [u64], base: [u64], 
 }
 
 /// The tool for all chosen edges, and the places that must stay on the finished surface
-struct EdgeMade { tool: Solid, touches: Vec<V3>, lids: Vec<[V3; 3]> }
+///
+/// `contacts` has the lines where the rounds touch the faces beside miters. The rounds there may take a part of each other
+struct EdgeMade { tool: Solid, touches: Vec<V3>, contacts: Vec<ContactLine> = [], lids: Vec<[V3; 3]> }
+
+/// Points of the line where a round touches a face. On a flat face they are exact
+struct ContactLine { points: Vec<V3>, is_flat: bool }
 
 /// What the tool is built from: the patches at corners, and for each chain its sections and its ends
 struct EdgePlan { corners: Vec<EdgeCorner>, rows: Vec<Vec<EdgeCut>>, ends: Vec<(ChainEnd, ChainEnd)>, facets: u64 }
@@ -953,10 +958,11 @@ fn EdgeCorner.reaches(c: EdgeCorner, p: V3) -> bool {
 /// Whether a point lies at any mixed corner
 fn EdgeWork.is_at_corner(w: EdgeWork, p: V3) -> bool { w.mixed.any({ c => c.reaches(p) }) }
 
+/// How far a point on a flat face may be off the result, in mm. A round that has gone past it by 0.02 mm is so far away
+const FLAT_CONTACT: f64 = 1e-4
+
 /// Cuts away or fills the chosen edges, which all bulge the same way
-///
-/// `onto` is the solid of the work, or that with another part of the same work done
-fn EdgeWork.apply(w: EdgeWork, onto: Solid) -> Solid fails { FeatureError } {
+fn EdgeWork.apply(w: EdgeWork) -> Solid fails { FeatureError } {
     let whole = w.chains()?
     let turns = whole[0].turns
     for c in whole { if c.turns != turns { fail .BadEdge } }
@@ -964,16 +970,16 @@ fn EdgeWork.apply(w: EdgeWork, onto: Solid) -> Solid fails { FeatureError } {
     if whole.any({ c => c.closed }) && w.form is .Round(stops) { for stop in stops { if stop.1 != stops[0].1 { fail .BadEdge } } }
     let miters: Vec<EdgeMiter> = []
     let chains = w.mitered(whole, mut miters)?
-    let EdgeMade { tool: made, touches, lids } = w.tool(chains, miters, turns)?
+    let EdgeMade { tool: made, touches, contacts, lids } = w.tool(chains, miters, turns)?
     // the tool reaches a little past the faces, where there may be a second wall or another part
+    let solid_tree = w.solid.tree(0.0)
     let change = if turns > 0.0 { try intersect(w.solid, made) } else { try cut(made, w.solid) }
     // only its pieces count here, so it may hold a film that folds. The result is proven below
     if !(change is .Err(.Nothing)) {
         let (shell, count) = w.solid.shells()
-        let tree = w.solid.tree(0.0)
         for piece in core(move change)?.bodies() {
             let .Some(own) = w.home_of(piece, chains, shell) else { fail .TooLarge }
-            if count > 1 && w.meets_other(piece, own, shell, tree) { fail .TooLarge }
+            if count > 1 && w.meets_other(piece, own, shell, solid_tree) { fail .TooLarge }
         }
     }
     let result = if turns > 0.0 { core(try cut(w.solid, made))? } else { core(try union(w.solid, made))? }
@@ -983,11 +989,15 @@ fn EdgeWork.apply(w: EdgeWork, onto: Solid) -> Solid fails { FeatureError } {
     let slack = 2.0 * w.tolerance.chord + 1e-3
     for p in touches {
         // where an edge ends at a slanted face, the contact at its end may lie beyond that face
-        if !tree.touches(result, p, slack) && w.solid.tree(0.0).touches(w.solid, p, slack) { fail .TooLarge }
+        if !tree.touches(result, p, slack) && solid_tree.touches(w.solid, p, slack) { fail .TooLarge }
     }
-    if w.solid.points == onto.points { return result.proven_near(w.solid, made.bounds())? }
-    let both = if turns > 0.0 { core(try cut(onto, made))? } else { core(try union(onto, made))? }
-    w.without_slivers(w.without_chips(both, lids, chains)?, chains)?.proven_near(onto, made.bounds())?
+    // of every line where a round touches a face, something has to be left
+    for line in contacts {
+        let off = if line.is_flat { FLAT_CONTACT } else { slack }
+        let old = [p for p in line.points if solid_tree.touches(w.solid, p, off)]
+        if old.len() > 0 && !old.any({ p => tree.touches(result, p, off) }) { fail .TooLarge }
+    }
+    result.proven_near(w.solid, made.bounds())?
 }
 
 /// Whether a point lies within `slack` of the surface that the tree is made of
