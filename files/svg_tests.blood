@@ -1,0 +1,124 @@
+namespace files
+
+fn path_area(d: str) -> f64 fails { cad.ImportError } {
+    let sum: f64 = 0.0
+    for l in cad.closed_loops(read_svg_path(d)?)? { sum += l.area() }
+    sum
+}
+fn path_refused(d: str) -> Option<cad.ImportError> { (try read_svg_path(d)).err() }
+fn svg(body: str, head: str = "") -> Svg fails { cad.ImportError } {
+    read_svg(std.bytes.of_str("<?xml version=\"1.0\"?>\n<svg xmlns=\"http://www.w3.org/2000/svg\" $head>\n$body\n</svg>"))?
+}
+fn svg_refused(body: str, head: str = "") -> Option<cad.ImportError> { (try svg(body, head)).err() }
+const PI: f64 = 3.141592653589793
+
+test "every path command draws its curve, with y turned up" {
+    // clockwise on the screen is clockwise with y up as well, since the page turns over once
+    assert path_area("M0 0L10 0L10 10L0 10Z")? == -100.0
+    assert path_area("m0 0h10v10h-10z")? == -100.0
+    assert path_area("M 0,0 10,0 10,10 0,10 z m 20 0 h 2 v 2 h -2 z")? == -104.0
+    let b = read_svg_path("M0 0H10V-5H0Z", 2.0)?
+    assert b[0] is .Closed(l) && l.curves()[1].to_point().y == 10.0 && l.curves()[1].to_point().x == 20.0
+    // a parabola over a chord of 12 with its control point 6 off covers two thirds of the triangle
+    assert near(path_area("M0 0Q6 6 12 0Z")?, 24.0, 0.02)
+    assert near(path_area("M0 0Q6 6 12 0T24 0Z")?, 0.0, 0.04)
+    assert near(path_area("M0 0q3 3 6 0t6 0t6 0Z")?, 6.0, 0.03)
+    // a hump of a cubic has 0.6 times the area of its hull with straight sides
+    assert near(path_area("M0 0C0 6 12 6 12 0Z")?, 0.6 * 12.0 * 6.0, 0.03)
+    assert near(path_area("M0 0C0 6 12 6 12 0S24 -6 24 0Z")?, 0.0, 0.06)
+}
+
+test "arcs choose the side and size that their flags ask for" {
+    // from (0, 0) to (6, 0) with radius 5: a small part of 0.6435 rad each side of the middle
+    let half = std.f64.asin(0.6)
+    let small = 25.0 * half - 12.0
+    let large = 25.0 * PI - small
+    // on the page, positive turns clockwise and bulges up here, so y up sees it above the chord
+    assert near(path_area("M0 0A5 5 0 0 1 6 0Z")?, -small, 1e-9)
+    assert near(path_area("M0 0A5 5 0 0 0 6 0Z")?, small, 1e-9)
+    assert near(path_area("M0 0A5 5 0 1 1 6 0Z")?, -large, 1e-9)
+    assert near(path_area("M0 0a5 5 0 106 0Z")?, large, 1e-9)
+    // radii that are too short grow to half a circle over the distance
+    assert near(path_area("M0 0A1 1 0 0 1 6 0Z")?, -4.5 * PI, 1e-9)
+    // half an ellipse turned by a quarter
+    assert near(path_area("M0 0A2 3 90 0 1 6 0Z")?, -3.0 * PI, 1e-9)
+    assert path_area("M0 0A0 5 0 0 1 6 0V6Z")? == -18.0
+    // an arc to its own start is no arc
+    assert path_area("M0 0A5 5 0 1 1 0 0H6V6Z")? == -18.0
+}
+
+test "damaged paths are refused" {
+    assert path_refused("L 5 5") == .Some(cad.ImportError.BadSyntax(1))
+    assert path_refused("M 0 0 L 5") == .Some(cad.ImportError.BadNumber(1))
+    assert path_refused("M 0 0 L 5 1e999") == .Some(cad.ImportError.BadNumber(1))
+    assert path_refused("M 0 0 A 5 5 0 2 1 6 0") == .Some(cad.ImportError.BadNumber(1))
+    assert path_refused("M 0 0 B 5 5") == .Some(cad.ImportError.BadSyntax(1))
+    assert path_refused("M 0 0 L 5 5 # 3") == .Some(cad.ImportError.BadSyntax(1))
+    assert path_refused("") == .Some(cad.ImportError.Empty)
+    assert path_refused("M 3 3") == .Some(cad.ImportError.Empty)
+    assert path_refused("M 0 0 L 2e6 0") == .Some(cad.ImportError.Shape(cad.ShapeError.OutOfReach))
+}
+
+test "basic shapes, groups and transforms land in place" {
+    let s = svg("<g transform=\"translate(10 20) scale(2)\"><rect id=\"plate\" width=\"8\" height=\"4\" rx=\"1\"/><g transform=\"rotate(90 1,1)\"><circle cx=\"2\" cy=\"1\" r=\".5\"/></g></g><ellipse cx=\"-9\" rx=\"3\" ry=\"2\"/><polygon points=\"50,0 54,0 54,3\"/><line x2=\"5\"/>")?
+    assert s.shapes.len() == 5 && s.shapes[0].id == "plate" && s.skipped.len() == 0
+    assert near(s.shapes[0].profiles()?[0].area(), 4.0 * (32.0 - (4.0 - PI)), 1e-9)
+    // the circle turns from (2, 1) to (1, 2), then goes to (12, 24) on the page
+    let c = s.shapes[1].profiles()?
+    assert near(c[0].area(), PI, 1e-9)
+    let b = cad.extrude(c[0], 1.0)?.bounds()
+    assert near(b.high.x + b.low.x, 24.0, 1e-9) && near(b.high.y + b.low.y, -48.0, 1e-9)
+    assert near(s.shapes[2].profiles()?[0].area(), 6.0 * PI, 1e-9) && near(s.shapes[3].profiles()?[0].area(), 6.0, 1e-12)
+    assert s.shapes[4].chains[0] is .Open(_)
+    assert (try s.shapes[4].profiles()).err() == .Some(cad.ImportError.OpenOutline)
+}
+
+test "fill rules and separate shapes make holes" {
+    let rings = "M0 0H10V10H0Z M2 2H8V8H2Z"
+    // both squares run the same way
+    let s = svg("<path d=\"$rings\"/><path fill-rule=\"nonzero\" style=\"fill:red; fill-rule: evenodd\" transform=\"translate(20)\" d=\"$rings\"/>")?
+    assert near(s.shapes[0].profiles()?[0].area(), 100.0, 1e-12) && near(s.shapes[1].profiles()?[0].area(), 64.0, 1e-12)
+    let plan = svg("<circle r=\"9\"/><circle r=\"4\"/>")?.profiles()?
+    assert plan.len() == 1 && near(plan[0].area(), 65.0 * PI, 1e-9)
+    assert near(cad.extrude(plan[0], 0.4)?.volume(), 26.0 * PI, 0.3)
+    assert (try svg("<circle r=\"9\"/><circle r=\"4\" cx=\"6\"/>")?.profiles()).err() == .Some(cad.ImportError.OutlinesMeet)
+}
+
+test "the size of the page sets the scale" {
+    let square = "<rect width=\"10\" height=\"10\"/>"
+    assert near(side(svg(square)?)?, 10.0, 1e-12)
+    assert near(side(svg(square, "width=\"300px\" viewBox=\"0 0 100 100\"")?)?, 10.0, 1e-12)
+    assert near(side(svg(square, "width=\"5in\" height=\"5in\" viewBox=\"0 0 100 100\"")?)?, 12.7, 1e-9)
+    // the drawing keeps its form and fits the shorter side
+    assert near(side(svg(square, "width=\"40mm\" height=\"20mm\" viewBox=\"0 0 100 100\"")?)?, 2.0, 1e-12)
+    assert near(side(svg(square, "width=\"96mm\"")?)?, 254.0 / 96.0, 1e-12)
+    assert near(side(svg("<rect width=\"1in\" height=\"25.4mm\"/>")?)?, 96.0, 1e-9)
+    let fixed = read_svg(std.bytes.of_str("<svg width=\"5in\" viewBox=\"0 0 9 9\">$square</svg>"), .Millimeters(0.5))?
+    assert near(side(fixed)?, 5.0, 1e-12)
+}
+
+/// The side of the only square
+fn side(s: Svg) -> f64 fails { cad.ImportError } { s.profiles()?[0].area().sqrt() }
+
+test "hidden content is left out, and what the reader does not know is counted" {
+    let s = svg("<!-- c --><defs><circle r=\"1\"/></defs><g display=\"none\"><circle r=\"2\"/></g><circle r=\"3\"/><text>a</text><use href=\"#a\"/><text>b</text><clipPath><rect width=\"1\" height=\"1\"/></clipPath>")?
+    assert s.shapes.len() == 1 && s.skipped.len() == 2 && s.skipped[0].0 == "text" && s.skipped[0].1 == 2
+}
+
+test "damaged SVG files are refused with the line" {
+    assert svg_refused("<circle r=\"three\"/>") == .Some(cad.ImportError.BadNumber(3))
+    assert svg_refused("<circle r=\"3\"") is .Some(_)
+    assert svg_refused("<g><circle r=\"3\"/>") is .Some(.BadSyntax(_))
+    assert svg_refused("<circle r=\"-3\"/>") == .Some(cad.ImportError.BadNumber(3))
+    assert svg_refused("<circle r=\"3\" transform=\"spin(3)\"/>") == .Some(cad.ImportError.BadSyntax(3))
+    assert svg_refused("<circle r=\"3\" transform=\"scale(0)\"/>") == .Some(cad.ImportError.Shape(cad.ShapeError.Singular))
+    assert svg_refused("<svg x=\"5\"><circle r=\"3\"/></svg>") == .Some(cad.ImportError.Unsupported(3))
+    assert svg_refused("<circle r=\"3\"/>", "width=\"3furlong\"") == .Some(cad.ImportError.BadUnit(2))
+    assert svg_refused("<rect width=\"50%\" height=\"3\"/>") == .Some(cad.ImportError.Unsupported(3))
+    assert svg_refused("<text>only words</text>") == .Some(cad.ImportError.Empty)
+    let deep = ""
+    for _ in 0..300 { deep.push("<g>") }
+    assert svg_refused(deep) == .Some(cad.ImportError.TooDeep(200))
+    assert (try read_svg(std.bytes.of_str("<html/>"))).err() == .Some(cad.ImportError.BadSyntax(1))
+    assert (try read_svg(std.bytes.of_str(""))).err() == .Some(cad.ImportError.Empty)
+}
