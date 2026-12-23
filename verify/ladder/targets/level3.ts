@@ -140,8 +140,8 @@ export const level3: Target[] = [
       line("both legs", [-65, 5, 10], [65, 5, 10], [LEG, 96 - LEG, LEG], 0.13, "part", "The line meets the oval at a slant, which stretches the 0.05 mm of flat pieces on each side."), ...[-48, 48].map((x) => line(`width of the leg at x = ${x}`, [x + 3, -15, 10], [x + 3, 15, 10], [12.8], 0.13, "part", "The line meets the oval at a slant, which stretches the 0.05 mm of flat pieces on each side.")),
       line("thickness in the bend", [-32 - 25 * Math.SQRT1_2, 0, 14 + 25 * Math.SQRT1_2], [-32 - 5 * Math.SQRT1_2, 0, 14 + 5 * Math.SQRT1_2], [10], 0.1, "part", ROUND, 4),
       points("round bends", [[-43.3, 0, 25.3], [43.3, 0, 25.3]], [[-49.5, 0, 31.5], [49.5, 0, 31.5], [-39, 0, 21], [39, 0, 21], [0, 0, 24.5]], "A square corner or a wider bend would cross one of these points. Each is at least 0.5 mm from the true surface."),
-      starts("part", [{ what: "patch", count: 2, height: [13.9, 14.1], length: 3.6 }, { what: "patch", count: 2, height: [24.6, 25.4], length: 75 }],
-        "The flat ends of the screw holes are bridges 3.4 mm long. The underside of the grip rests on supports."),
+      starts("part", [{ what: "patch", count: 2, height: [13.9, 14.1], length: 3.6 }, { what: "patch", count: 2, height: [24.6, 25.4], length: 75 }, { what: "edge", count: 2, height: [24.6, 25.4], length: 75 }],
+        "The flat ends of the screw holes are bridges 3.4 mm long. The underside of the grip rests on supports, and coarse flat pieces may meet there in an edge."),
     ],
   },
   {

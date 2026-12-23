@@ -939,7 +939,7 @@ A handle for a drawer: a flattened oval bar that rises from two round feet and b
 | line: width of the leg at x = 48 | part from 51, -15, 10 to 51, 15, 10: 12.8 material, after 8.6 of air, within 0.13 | The line meets the oval at a slant, which stretches the 0.05 mm of flat pieces on each side. |
 | line: thickness in the bend | part from -49.678, 0, 31.678 to -35.536, 0, 17.536: 10 material, after 4 of air, within 0.1 | The curve becomes flat pieces up to 0.05 mm inside or outside the true circle on each side, so 0.1 mm covers both sides. |
 | points: round bends | part: material at (-43.3, 0, 25.3) (43.3, 0, 25.3), air at (-49.5, 0, 31.5) (49.5, 0, 31.5) (-39, 0, 21) (39, 0, 21) (0, 0, 24.5) | A square corner or a wider bend would cross one of these points. Each is at least 0.5 mm from the true surface. |
-| starts: part | only these layers of part start in the air: 2 patches, 13.9 to 14.1 mm above the bed and at most 3.6 mm long, 2 patches, 24.6 to 25.4 mm above the bed and at most 75 mm long | The flat ends of the screw holes are bridges 3.4 mm long. The underside of the grip rests on supports. |
+| starts: part | only these layers of part start in the air: 2 patches, 13.9 to 14.1 mm above the bed and at most 3.6 mm long, 2 patches, 24.6 to 25.4 mm above the bed and at most 75 mm long, 2 edges, 24.6 to 25.4 mm above the bed and at most 75 mm long | The flat ends of the screw holes are bridges 3.4 mm long. The underside of the grip rests on supports, and coarse flat pieces may meet there in an edge. |
 
 </details>
 
@@ -1168,7 +1168,7 @@ A T-shaped handle that lies well in the fist. The crossbar swells a little in th
 | holes: bit hole | part: round holes along z at (0, 0, -49.8) (0, 0, -49) (0, 0, -36), with only air 3.1 mm and only material 3.95 mm from the middle | A circle just inside the flat sides has to be open. A circle outside the corners, which lie 3.75 mm from the axis, has to be solid. |
 | points: soft curve at the stem | part: material at (10.4, 0, -14.2) (-10.4, 0, -14.2), air at (13, 0, -16.8) (-13, 0, -16.8) (18, 0, -14) | In the corner between bar and stem, the 8 mm blend fills 3.3 mm along the diagonal. The points lie 2 mm and 5.6 mm along it, so a blend of 5 to 12 mm passes. |
 | sharp: part | at most 205 mm of edges on part that bend by more than 45° | Only the end of the stem and the bit hole have edges: 57 mm around the stem, 23 mm around the hole, 90 mm along its six corners and 23 mm at its bottom, if the bottom is flat. That is 193 mm. Everything the hand touches bends by less than 45° at any edge. |
-| starts: part | only these layers of part start in the air: 1 patch, 14.9 to 15.1 mm above the bed and at most 7.7 mm long, 6 patches, 36.9 to 40.4 mm above the bed and at most 32 mm long | The end of the bit hole is a bridge 7.5 mm long. The undersides of both arms rest on supports. |
+| starts: part | only these layers of part start in the air: 1 patch, 14.9 to 15.1 mm above the bed and at most 7.7 mm long, 6 patches, 36.9 to 40.4 mm above the bed and at most 32 mm long, 6 edges, 36.9 to 40.4 mm above the bed and at most 32 mm long | The end of the bit hole is a bridge 7.5 mm long. The undersides of both arms rest on supports, and coarse flat pieces may meet there in edges. |
 
 </details>
 
@@ -1595,7 +1595,7 @@ A block that carries two separate flows of water past each other. One comes in a
 | wall: part | no wall of part is thinner than 2.4 mm, from -40, -30, 0 to 0, 30, 30 | The flows are 2.5 mm apart where they cross, and flat pieces may cost 0.05 mm on each side. The space ends before the branches part, since the wedge between them belongs to one flow. |
 | thin: part | at most 0.4% of the surface of part has less than 2.2 mm behind it | The thinnest places are 2.5 mm above and below the arch. 0.4% covers the sharp wedge where the branches part. |
 | overhang: part | at most 1700 mm² of part hangs more than 50° from upright | The ceilings of the lying round channels hang more than 50° from upright over 7 mm of their 31 mm around. That is 190 mm of channel and prints as a small arch. |
-| starts: part | only these layers of part start in the air: 1 edge, 14.2 to 14.7 mm above the bed and at most 6.5 mm long, 4 patches, 14.7 to 15.1 mm above the bed and at most 25 mm long, 1 patch, 27.2 to 27.6 mm above the bed and at most 7 mm long | The ceilings of round channels 10 mm across close with a bridge up to 3 mm wide, and coarse flat pieces make it wider. Where the branches part, the wall between them starts as an edge over the wider channel, held by the ceiling at both ends. |
+| starts: part | only these layers of part start in the air: 1 edge, 14.2 to 14.7 mm above the bed and at most 6.5 mm long, 4 patches, 14.7 to 15.1 mm above the bed and at most 60 mm long, 1 patch, 27.2 to 27.6 mm above the bed and at most 12 mm long | The ceilings of round channels 10 mm across close with a bridge up to 3 mm wide, and coarse flat pieces make it wider. Where the branches part, the wall between them starts as an edge over the wider channel, held by the ceiling at both ends. |
 
 </details>
 

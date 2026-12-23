@@ -86,6 +86,7 @@ export const level5 = {
       const part = cut(cut(block([-40, -30, 0], [40, 30, 30]), first), arch);
       return { part: flaw === "narrow channels" ? join(part, lip(5, [-40, 0, 10], [1, 0, 0]), lip(5, [29.044, 13.852, 10], [0.9285, 0.3714, 0])) : part };
     },
+    coarse: { off: 0.1, turn: 0.5 },
     flaws: { "narrow channels": { what: "the inlet and one branch are too narrow at one place", caughtBy: ["holes: inlet", "holes: second arc of the branch toward +y"] }, "low arch": { what: "the arch is 0.3 mm too low, so 2.2 mm stay between the flows", caughtBy: ["line: both flows where they cross", "holes: top of the arch", "holes: arcs of the arch *", "wall: part"] }, leak: { what: "the arch is too low, so the flows meet", caughtBy: ["tunnels: part", "line: both flows where they cross", "points: arched channel", "holes: top of the arch", "holes: turning point of the arch at *", "holes: arcs of the arch *", "wall: part"] }, "blocked branch": { what: "one branch is blocked", caughtBy: ["tunnels: part", "holes: second arc of the branch toward -y"] } },
   }),
   "crank-slider": model<"tall post" | "short rod" | "loose slider" | "wide rails">({

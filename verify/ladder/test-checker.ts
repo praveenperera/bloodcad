@@ -149,9 +149,25 @@ function ridge(rise: number): Triangles {
   const whole = [1, 2, 3, 4].map((i) => [end[0], end[i], end[i + 1]]);
   return Float64Array.from([...tube(end, 0, 2), ...tube(beam, 2, 8), ...tube(end, 8, 10), ...cap(0, whole, true), ...cap(2, open, false), ...cap(8, open, true), ...cap(10, whole, false)].flat());
 }
+const kinds = (mesh: Triangles) => startsOf(readStl(file("kinds", mesh))).map((s) => `${s.what} ${s.height.toFixed(1)} ${s.length.toFixed(1)}`).join(", ");
 const small = (mesh: Triangles) => mesh.map((x) => x / 2);
 say(alone("blunt", small(ridge(0.5))) === "an edge 2 mm above the bed, 3 mm long", "a blunt edge between two walls is found");
 say(only("bridge", small(ridge(0)), "patch", 2, 5), "a flat bridge between two walls is found");
+const upright = ridge(1).map((x, i, all) => (i % 3 === 1 ? x - all[i + 1] + 4 : x));
+say(only("upright", upright, "edge", 4, 6), "an edge with one upright side is found");
+/** A beam between two posts that begins and ends with a flat underside, each a triangle 3 mm long, and is a ridge of 10 mm between them */
+const pads = (() => {
+  const places = [[2, 2, 6], [5, 4, 4], [15, 4, 4], [18, 2, 6]], across = ([x, a, b]: number[]): Vec[] => [[x, a, 4], [x, b, 4], [x, 8, 8], [x, 8, 12], [x, 0, 12], [x, 0, 8]];
+  const beam = places.slice(1).flatMap((place, k) => { const p = across(places[k]), q = across(place); return p.flatMap((a, i) => { const j = (i + 1) % 6; return [a, q[i], q[j], a, q[j], p[j]]; }).reverse(); });
+  const post = (from: number, out: number, turned: boolean) => {
+    const [a, b, c, d, e, f] = across(places[from]), low: Vec[] = [[a[0], 0, 0], [a[0], 8, 0]], away = ([, y, z]: Vec): Vec => [out, y, z], rim = [low[0], low[1], c, d, e, f];
+    const inner = [low[0], low[1], b, low[1], c, b, low[0], b, a, low[0], a, f], far = [1, 2, 3, 4].flatMap((i) => [rim[0], rim[i + 1], rim[i]].map(away));
+    const all = [...inner, ...far, ...rim.flatMap((p, i) => { const q = rim[(i + 1) % 6]; return [p, away(p), away(q), p, away(q), q]; })];
+    return turned ? all : all.reverse();
+  };
+  return Float64Array.from([...beam, ...post(0, 0, true), ...post(3, 20, false)].flat());
+})();
+say(solidOf(pads).openEdges === 0 && solidOf(pads).bodies[0].volume > 0 && kinds(pads) === "patch 4.0 4.0, patch 4.0 4.0, edge 4.0 10.0", "flat undersides at both ends of an edge do not hide it");
 /** A post with a flat ledge on one side that reaches out by so much. `dip` is how far the middle of its underside hangs down */
 function ledge(reach: number, dip = 0): Triangles {
   const outline = [[2, 4], ...(dip ? [[2 + reach / 2, 4 - dip]] : []), [2 + reach, 4], [2 + reach, 8], [0, 8], [0, 0], [2, 0]], count = outline.length;
@@ -160,7 +176,6 @@ function ledge(reach: number, dip = 0): Triangles {
   return Float64Array.from([...ends, ...outline.flatMap((_, i) => [at(i, 0), at(i, 6), at(i + 1, 6), at(i, 0), at(i + 1, 6), at(i + 1, 0)])].flat());
 }
 say(alone("narrow", ledge(1)) === "none" && only("wide", ledge(1.5), "patch", 4, Math.hypot(1.5, 6)), "a ledge may reach out 1 mm");
-const kinds = (mesh: Triangles) => startsOf(readStl(file("kinds", mesh))).map((s) => `${s.what} ${s.height.toFixed(1)} ${s.length.toFixed(1)}`).join(", ");
 say(kinds(ledge(6, 0.2)) === "edge 3.8 6.0, patch 3.9 6.7, patch 3.9 6.7", "a low edge does not hide the flat undersides on both sides of it");
 say(kinds(ledge(2, 0.1)) === "edge 3.9 6.0", "a low edge holds what is within 1 mm of it");
 const wedges = file("wedges", all(post, hanging(square, [[6, 0], [6, 0], [6, 8], [6, 8]], 4), hanging([[2, 20], [10, 20], [10, 23], [2, 23]], [[6, 20], [6, 20], [6, 23], [6, 23]], 4)));
@@ -173,6 +188,8 @@ const hoop = Float64Array.from(Array.from({ length: 48 }, (_, i) => {
 }).flat(2));
 say(solidOf(hoop).openEdges === 0 && only("hoop", all(post, hoop), "edge", 4, 96 * 6 * Math.sin(Math.PI / 48)), "a bent edge counts with its whole length");
 say(solidOf(ridge(1)).openEdges === 0 && alone("ridge", ridge(1)) === "an edge 4 mm above the bed, 6 mm long", "an edge that hangs between two walls is found");
+const tip = target(["part"], [starts("part", [{ what: "point", count: 1, height: [3.9, 4.1] }], "")]);
+say(failures(tip, file("tip", all(post, hanging(square, [[5.9, 4], [6.1, 4], [6.1, 4], [5.9, 4]], 4)))) === "", "a tip that is not quite sharp is still an allowed point");
 const allows = (count: number, length: number) => failures(target(["part"], [starts("part", [{ what: "edge", count, height: [3.9, 4.1], length }], "")]), `${folder}ridge.stl`);
 const named = target(["part"], [starts("part", [{ what: "edge", count: 1, height: [3.9, 4.1], length: 7 }], "")]);
 say(check(named, readDelivery(named, `${folder}ridge.stl`)).find((r) => r.id === "starts: part")!.measured === "allowed: an edge 4 mm above the bed, 6 mm long", "an allowed place is still told with its height and length");

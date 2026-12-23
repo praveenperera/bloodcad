@@ -64,7 +64,7 @@ export type Fact = { id: string; why: string } & (
   /** The area that may hang more than `degrees` from upright when printed */
   | { kind: "overhang"; file: string; degrees: number; area: number }
   /** No layer starts in the air when printed, except at these places. Heights count from the bed, and a length is the most allowed */
-  | { kind: "starts"; file: string; allowed: { what: Start["what"]; count: number; height: Range; length: number }[] }
+  | { kind: "starts"; file: string; allowed: ({ count: number; height: Range } & ({ what: "point" } | { what: "edge" | "patch"; length: number }))[] }
   | { kind: "bed"; file: string; area: number }
   /** The smallest distance between two pieces that stand still */
   | { kind: "gap"; between: [string, string]; range: Range; pose?: Pose }
@@ -356,7 +356,7 @@ export function check(target: Target, delivery: Delivery, effort: Effort = QUICK
         const users: (Start | undefined)[] = allowed.map(() => undefined);
         // whoever holds an allowance makes room if another one fits it too, so their order does not matter
         const allow = (s: Start, asked: Set<number>): boolean => allowed.some((a, i) => {
-          if (asked.has(i) || a.what !== s.what || !within(s.height, a.height) || s.length > a.length) return false;
+          if (asked.has(i) || a.what !== s.what || !within(s.height, a.height) || (a.what !== "point" && s.length > a.length)) return false;
           asked.add(i);
           const user = users[i];
           if (user && !allow(user, asked)) return false;

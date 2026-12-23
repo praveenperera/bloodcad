@@ -94,8 +94,8 @@ export const level4: Target[] = [
       { ...holes("bit hole", 6.5, "z", at([-49.8, -49, -36], [[0, 0]])), material: 3.95, why: "A circle just inside the flat sides has to be open. A circle outside the corners, which lie 3.75 mm from the axis, has to be solid." },
       points("soft curve at the stem", [[10.4, 0, -14.2], [-10.4, 0, -14.2]], [[13, 0, -16.8], [-13, 0, -16.8], [18, 0, -14]], "In the corner between bar and stem, the 8 mm blend fills 3.3 mm along the diagonal. The points lie 2 mm and 5.6 mm along it, so a blend of 5 to 12 mm passes."),
       sharp(205, "Only the end of the stem and the bit hole have edges: 57 mm around the stem, 23 mm around the hole, 90 mm along its six corners and 23 mm at its bottom, if the bottom is flat. That is 193 mm. Everything the hand touches bends by less than 45° at any edge."),
-      starts("part", [{ what: "patch", count: 1, height: [14.9, 15.1], length: 7.7 }, { what: "patch", count: 6, height: [36.9, 40.4], length: 32 }],
-        "The end of the bit hole is a bridge 7.5 mm long. The undersides of both arms rest on supports."),
+      starts("part", [{ what: "patch", count: 1, height: [14.9, 15.1], length: 7.7 }, { what: "patch", count: 6, height: [36.9, 40.4], length: 32 }, { what: "edge", count: 6, height: [36.9, 40.4], length: 32 }],
+        "The end of the bit hole is a bridge 7.5 mm long. The undersides of both arms rest on supports, and coarse flat pieces may meet there in edges."),
     ],
   },
   {
