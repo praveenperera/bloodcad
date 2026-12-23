@@ -239,6 +239,79 @@ round faces to those, and takes the known surfaces of all others.
 collects them: call `soup.begin(surface)` before the triangles of each face.
 Without them the faces are found by angle.
 
-Still open: a selection carries a digest and ends with the next change. Finding
-the same face or edge after a change is the next step. It will name a face by its
-number and an edge by the numbers on its two sides.
+A selection carries a digest and ends with the next change. To find a face again after a change, give it a
+[name](#names-for-features).
+
+## Names for features
+
+A number says "wall 3". It stays right while one solid is edited, but not when the program runs again with other
+sizes: one more hole shifts the numbers behind it, and `Loop.rounded_rectangle` has 8 sides, or 4 when its radius
+is 0. A name says "the top of the boss" and gives that face or an error, never another face:
+
+```blood
+let plate = cad.box(width, 40.0, 4.0)?.named("plate")?
+let boss = cad.cylinder(6.0, 14.0, .{ at: cad.v3(20.0, 20.0, 2.0) })?.named("boss")?
+let part = cad.union(plate, boss)?
+let foot = part.edges_between(cad.feature("boss").side(0, 1), cad.feature("plate").end())?
+let round = cad.fillet(part, foot, 2.0)?.with_new_faces_named("foot", part)?
+let seat = round.named_face(cad.feature("boss").end())?
+```
+
+**What gets a name.** A feature, which is the solid of one step before it is joined to others or cut out of them:
+
+| Call | Names |
+| --- | --- |
+| `solid.named("boss")` | All faces of the solid. On a sweep or primitive that nothing has changed but moves, also its parts: `start()`, `end()` and `side(n, of)` |
+| `solid.with_new_faces_named("foot", before)` | The faces that a step such as `fillet`, `shell` or `drill` added to `before`. Refused when the step did not begin with `before` |
+| `solid.with_faces_named("seat", chosen)` | Chosen faces. For places that no step made on its own |
+
+`side(n, of)` says how many sides the outline has. When a size changes that count, the answer is `OtherSides` and not a
+neighbor. The parts `start`, `end` and `side` belong to one step. A feature that was put together before it got its name has
+none, and asking for one fails with `NoParts`.
+
+Names add up. A face can have several, such as `bore` and `left hinge`, and a finder asks for both:
+`face_finder().named(cad.feature("bore")).named(cad.feature("left hinge"))`.
+
+**How names travel.** They are in the `Faces` of the solid, as rows with a name, a part and a face number. So they go
+wherever the numbers go, and no operation needs a second version for named solids:
+
+| Step | Names |
+| --- | --- |
+| Moves, turns, mirrors | Stay. `start` stays the start, also upside down |
+| Booleans, `drill`, `pocket`, `boss`, `fillet`, `chamfer`, `shell`, `hollow` | Those of both solids. In a cut, the names of the tool go to the walls that it leaves, so `end()` of a drill is the floor of its hole |
+| `move_faces`, `draft`, `remove_faces`, `stretch` | Stay. The slab that `stretch` puts in has the names of the walls that it continues |
+| Patterns, `mirror_join` | Every copy has them all. Name the copies apart before joining them, or ask for all |
+| Splitting into halves or bodies | Every piece knows all names, and those of the faces that it lacks are gone |
+| `offset`, `thicken`, `shell_around` | All are gone, as the faces are new |
+| Files, fields, `hull` | None |
+
+**What it costs.** A solid without names pays nothing. A name takes one row for each face number, whatever the number of
+triangles, and a Boolean copies the rows as it copies the surfaces. A plate with 1,000 named holes has 3,000 rows beside
+tens of thousands of triangles. `named_face` and `edges_between` group the triangles into faces once per call, so ask a
+`Topology` instead when there are many questions about one solid. It has the same calls.
+
+**What an answer is.** `named_face` gives one whole face of the solid, or fails. `choose_named` gives the triangles that
+came from the feature, in any number of pieces, for a color, a shell or a detail:
+
+| What became of the face | `named_face(name)` | `choose_named(name)` |
+| --- | --- | --- |
+| It is there, smaller or larger | The face | Its triangles |
+| A slot splits it, or copies share the name | `Several { pieces }` | All pieces |
+| It is flush with a neighbor and forms one face with it | `Joined { with }` | Its own triangles. `Joined` when the line between both is gone, as after `with_flush_faces_joined` |
+| Nothing is left of it | `Gone` | `Gone` |
+| Nobody gave the name | `Unknown { known }` | `Unknown { known }` |
+
+`edges_between(a, b)` gives the edges where two named faces meet, and fails with `Apart` when both are there and do not
+meet. That is the only name of an edge. All kinds are in `cad.NameError`, each with the name that was asked for.
+
+A blind hole shows why `Gone` matters. `cad.feature("bore").end()` is the floor of the hole. When the plate gets thinner
+than the hole is deep, there is no floor, and the model stops. A search for "the flat face that looks up near this point" would
+give the top of the plate.
+
+**In a model.** `build` names each feature as it makes it, and asks where it needs a face. `kit` reports a `NameError` like
+every failed step, so it also says which dimension to put back. `PartOptions.bed` takes a name and lays that face on the
+bed, in place of a turn worked out by hand.
+
+**What names do not promise.** The same name on another feature is another face: names follow the program, not the
+shape. The sides of an outline are counted, so an outline that keeps its count but starts at another corner moves them.
+Name such a side with `with_faces_named` and a finder on the simple solid, before anything else is joined to it.
