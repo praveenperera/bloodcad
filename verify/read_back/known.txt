@@ -30,9 +30,9 @@ scalloped-knob/part STL: 26 built, 20 read, 19 the same
 name-tag/part 3MF: 14 built, 5 read, 5 the same
 name-tag/part STL: 14 built, 5 read, 5 the same
 
-# Bands of a scaled turned part, cut into short pieces by the scales, pass as cones
-scale-ring/part 3MF: 1 built, 5 read, 1 the same
-scale-ring/part STL: 1 built, 5 read, 1 the same
+# The numbers of the scale cut one band of the bulge off from those beside it, so it passes as a cone
+scale-ring/part 3MF: 1 built, 2 read, 1 the same
+scale-ring/part STL: 1 built, 2 read, 1 the same
 
 # The corners of the leaning walls are parts of cones, and those of the loft lie within 0.005 mm of one. The built part
 # calls both free. Two arcs of the blower are three facets wide, the ring of its cover is a narrow strip, and the blend at

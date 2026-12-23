@@ -246,19 +246,14 @@ fn FeatureSearch.add_cones(mut s: FeatureSearch, t: Topology) {
         if s.owner[f.id].is_some() { continue }
         let (small, large) = s.cone_ends(t, f.id, axis)
         let faces: Vec<u64> = [f.id]
-        // a rib or a slit cuts one side into pieces, and each piece that is taken can reach the next one
-        let grown = true
-        while grown {
-            grown = false
-            for g in t.faces {
-                let .Cone { hollow: theirs, .. } = g.surface else { continue }
-                if theirs != hollow || s.owner[g.id].is_some() || faces.contains(g.id) || !t.goes_on(g.id, axis, small, large) { continue }
-                let (low, high) = s.cone_ends(t, g.id, axis)
-                if low.1 < small.1 { small = low }
-                if high.1 > large.1 { large = high }
-                faces.push(g.id)
-                grown = true
-            }
+        // ribs, slits and letters cut one side into pieces
+        for g in t.faces {
+            let .Cone { hollow: theirs, .. } = g.surface else { continue }
+            if theirs != hollow || g.id == f.id || s.owner[g.id].is_some() || !t.goes_on(f.id, g.id) { continue }
+            let (low, high) = s.cone_ends(t, g.id, axis)
+            if low.1 < small.1 { small = low }
+            if high.1 > large.1 { large = high }
+            faces.push(g.id)
         }
         s.add(FeatureFind {
             kind: .Cone { from: large.0, to: small.0, height: large.1 - small.1, around: t.covered_around(faces, axis), hollow },
@@ -267,16 +262,14 @@ fn FeatureSearch.add_cones(mut s: FeatureSearch, t: Topology) {
     }
 }
 
-/// Whether a face lies on the cone through two circles and begins no higher than that ends. Circles are given by their
-/// radius and their place along the axis
-fn Topology.goes_on(t: Topology, f: u64, axis: Axis, small: (f64, f64), large: (f64, f64)) -> bool {
-    let rise = (large.0 - small.0) / (large.1 - small.1)
-    for k in t.faces[f].triangles { for h in (3 * k)..(3 * k + 3) {
-        let at = axis.view(t.solid.corner(h))
-        if !((at.out - small.0 - rise * (at.along - small.1)).abs() <= 0.01) { return false }
+/// Whether the surface of one face goes on in another one. A corner can lie on a flat facet, below both surfaces
+fn Topology.goes_on(t: Topology, f: u64, other: u64) -> bool {
+    let (one, two) = (t.faces[f].surface, t.faces[other].surface)
+    for k in t.faces[other].triangles { for h in (3 * k)..(3 * k + 3) {
+        let p = t.solid.corner(h)
+        if (one.round_gap(p).0 - two.round_gap(p).0).abs() > 0.01 { return false }
     } }
-    let (low, high) = t.reach_along([f], axis)
-    low < large.1 + 1e-3 && high > small.1 - 1e-3
+    true
 }
 
 fn FeatureSearch.add_rest(mut s: FeatureSearch, t: Topology) {
