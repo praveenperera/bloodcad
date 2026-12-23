@@ -1,0 +1,83 @@
+namespace sensorbox
+
+struct Sizes { width: f64, depth: f64, height: f64, wall: f64, corner: f64, screw: f64, vents: u64, label: str, font: kit.File }
+
+impl kit.Model for Sizes {
+    fn id() -> str { "sensorbox" }
+    fn about() -> str { "an open box for a circuit board, screwed to a wall" }
+    fn folder() -> str { "models/sensorbox" }
+
+    fn sizes(mut d: kit.Dimensions) -> Sizes {
+        Sizes {
+            width: d.length("width", .{ default: 70.0, min: 60.0, max: 200.0, about: "outside, along x" }),
+            depth: d.length("depth", .{ default: 50.0, min: 40.0, max: 200.0, about: "outside, along y" }),
+            height: d.length("height", .{ default: 20.0, min: 15.0, max: 100.0, about: "outside" }),
+            wall: d.length("wall", .{ default: 2.0, min: 2.0, max: 4.0, about: "sides and floor" }),
+            corner: d.length("corner", .{ default: 5.0, min: 2.5, max: 10.0, about: "upright edges" }),
+            screw: d.length("screw", .{ default: 2.5, min: 2.0, max: 4.0, about: "holes in the posts" }),
+            vents: d.count("vents", .{ default: 4, min: 1, max: 5, about: "slots in the floor" }),
+            label: d.text("label", .{ default: "BOX 1", max_len: 5, about: "on the floor" }),
+            font: d.file("../../fonts/inter/Inter-Bold-subset.ttf"),
+        }
+    }
+}
+
+layer Build: kit.Builder {
+    fn build(chosen: kit.Chosen, printer: kit.Printer) -> kit.Design
+    fails { kit.Error, cad.ShapeError, cad.DrawingError, cad.FeatureError, cad.FontError, cad.TextError } {
+        let s = chosen.read<Sizes>()?
+        let front = -s.depth / 2.0
+        // the outline rounds the upright edges, so each rim is smooth and one point on it picks all of it
+        let block = cad.Loop.rounded_rectangle(s.width, s.depth, s.corner)?.drawing()?.extrude(s.height)?
+        let block = cad.chamfer(block, block.edges_at([cad.v3(0.0, front, 0.0)])?, .Even(0.8))?
+        let body = cad.shell(block, block.faces_at([cad.v3(0.0, 0.0, s.height)])?, s.wall)?
+        body = cad.fillet(body, body.edges_at([cad.v3(0.0, front, s.height)])?, 0.8)?
+
+        // four posts as one drawing. They start inside of the floor, so that all is one body
+        let (x, y) = (s.width / 2.0 - s.wall - 6.0, s.depth / 2.0 - s.wall - 6.0)
+        let corners: Vec<cad.Affine2> = [cad.Affine2.shift(i * x, j * y) for (i, j) in [(-1.0f64, -1.0f64), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)]]
+        let post = circle(s.screw / 2.0 + 2.0)?.cut(circle(printer.hole(s.screw) / 2.0)?)?
+        body = cad.union(body, post.copies(corners)?.extrude(8.0)?.moved(up(s.wall / 2.0))?)?
+
+        // screw holes from above, each with a cone for the head
+        for x in [-s.width / 4.0, s.width / 4.0] {
+            body = cad.drill(body, .{ at: cad.v3(x, 0.0, s.wall), axis: cad.Z_AXIS.reversed(), radius: 2.0, mouth: .Countersink { radius: 3.0, degrees: 90.0 } })?
+        }
+
+        // slots around the middle, cut from 1 mm below the floor to 1 mm above it
+        let slot = cad.Loop.rounded_rectangle(2.0, 10.0, 1.0)?.drawing()?
+        let row: Vec<cad.Affine2> = [cad.Affine2.shift((i.to_f64() - (s.vents - 1).to_f64() / 2.0) * 4.0, 0.0) for i in 0..s.vents]
+        body = cad.cut(body, slot.copies(row)?.extrude(s.wall + 2.0)?.moved(up(-1.0))?)?
+
+        // a notch in the front. On this plane x is x, y is z, and it faces -y, where the cut comes from
+        let notch = cad.Loop.rounded_rectangle(8.0, 12.0, 4.0)?.drawing()?.centered(cad.v2(0.0, s.height))?
+        body = body.punch(notch.on(cad.Plane.named(.Xz, -front)?), .{ depth: .Some(s.wall + 1.0) })?
+
+        // letters on the floor, 0.8 mm high
+        let words = cad.Font.parse(s.font.bytes())?.draw(s.label, .{ size: 10.0 })?.centered(cad.v2(0.0, front / 2.0))?
+        body = cad.union(body, words.extrude(1.8)?.moved(up(s.wall - 1.0))?)?
+
+        let design = kit.Design.new(printer)
+        let _ = design.part("box", body)?
+        design
+    }
+}
+
+fn circle(radius: f64) -> cad.Drawing fails { cad.ShapeError } { cad.Loop.circle(radius)?.drawing()? }
+fn up(z: f64) -> cad.Affine { cad.Affine.shift(cad.v3(0.0, 0.0, z)) }
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError } {
+    provide { std.tasks.PoolTasks, Build } { kit.run<Sizes>(std.os.args())? }
+}
+
+test "the box has its size, its walls and all of its holes" {
+    provide { std.sys.Host, std.tasks.PoolTasks, Build } {
+        let made = kit.make<Sizes>(["vents=5"], .unmeasured(), kit.files_of<Sizes>()?)?
+        let part = made.parts()[0].clone()
+        assert made.passed() && (part.size.x - 70.0).abs() < 0.01 && (part.size.z - 20.0).abs() < 0.01
+        // the floor beside its holes, in a slot, in a screw hole, and the notch
+        let box = made.solid("box")?
+        assert box.contains(cad.v3(2.0, 0.0, 1.0)) && !box.contains(cad.v3(4.0, 0.0, 1.0))
+        assert !box.contains(cad.v3(17.5, 0.0, 1.0)) && !box.contains(cad.v3(0.0, -24.0, 18.0))
+    }
+}

@@ -13,6 +13,7 @@ trait_names() { ./scripts/test-names.sh; }
 shown_types() { ./scripts/test-show.sh; }
 passed_errors() { ./scripts/test-errors.sh; }
 clean_marks() { ./scripts/test-rest.sh; }
+quick_page() { $node verify/quick.ts; }
 markers() { ! grep -rnE "^(<{7}|\|{7}|>{7})( |$)" --exclude-dir=node_modules README.md docs scripts cad files check print view kit models stress examples verify workspace.blood; }
 # the limit is there to stop a test that hangs, and a busy or slow machine needs more than the usual 30 s
 units() { BLOOD_TEST_TIMEOUT_MS=120000 blood test; }
@@ -25,6 +26,7 @@ print_files() { ./scripts/test-print.sh; }
 pictures() { ./scripts/test-view.sh; }
 kit_starter() { ./scripts/test-kit.sh; }
 agents_guide() { ./scripts/test-guide.sh; }
+quick_guide() { ./scripts/test-quick.sh; }
 # checks the files of one bassinet with code that does not use the library
 bassinet() {
   ./build/bassinet "out/bassinet-$1" --rim-width "$1" && ./build/check parts "out/bassinet-$1" &&
@@ -68,15 +70,15 @@ run() {
 all=
 # the checks of a part, which the report below expects
 expect() { all="$all $*"; }
-if [ "$library" ]; then expect compiler trait_names shown_types passed_errors clean_marks units markers joint_examples; fi
+if [ "$library" ]; then expect compiler trait_names quick_page shown_types passed_errors clean_marks units markers joint_examples; fi
 if [ "$programs" ]; then
-  expect build_cases programs print_programs view_programs package_outside print_files pictures kit_starter agents_guide
+  expect build_cases programs print_programs view_programs package_outside print_files pictures kit_starter agents_guide quick_guide
   expect guide_examples bassinet_160 bassinet_170 bassinet_revisions bassinet_brepjs types cases_mechanisms cases_others ledger faults
 fi
 if [ "$ladder" ]; then expect ladder_program ladder_types ladder ladder_models; fi
 
 # commands on one workspace cancel each other, so these take turns
-if [ "$library" ]; then run compiler trait_names; fi
+if [ "$library" ]; then run compiler trait_names quick_page; fi
 if [ "$programs" ]; then run build_cases programs print_programs view_programs; fi
 if [ "$ladder" ]; then run ladder_program; fi
 # only checks without the compiler run beside the tests, and at most four of them, because other
@@ -85,7 +87,7 @@ if [ "$library" ]; then run units markers shown_types passed_errors clean_marks 
 if [ "$programs" ]; then
   run bassinet_170 pictures bassinet_brepjs types kit_starter &
   run bassinet_160 print_files cases_others &
-  run cases_mechanisms &
+  run cases_mechanisms quick_guide &
   run package_outside guide_examples ledger faults agents_guide &
 fi
 wait

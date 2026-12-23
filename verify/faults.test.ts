@@ -11,6 +11,7 @@ import type { Area } from "./areas.ts";
 import { compareAll, loadCases, refuses, type Cases } from "./harness.ts";
 import { checkLedger, countTable, docs, readWorld, withTable } from "./ledger.ts";
 import { linesOf, missing } from "./docs.ts";
+import { callOf, says, typeOf } from "./quick.ts";
 import { difference, distance, count } from "./measure.ts";
 import { readStl, type Triangle, type Vec } from "./mesh.ts";
 
@@ -303,4 +304,24 @@ describe("the check of the examples in the guides", () => {
   test("names the line of an example whose call changed", () => assert.deepEqual(missing(page, [linesOf(built.replace("f(a)", "g(a)"))]), [3]));
   test("refuses an example with a line in between", () => assert.deepEqual(missing(page, [linesOf(built.replace("let b", "a += 1\nlet b"))]), [3]));
   test("refuses a block without an end", () => assert.throws(() => missing("```blood\nlet a = 1", [])));
+});
+
+describe("the page of calls", () => {
+  const tolerance = ", tolerance: Tolerance = Tolerance.standard()";
+  test("shortens a function, a method and a pair", () => {
+    assert.deepEqual(callOf("cad.cone", `pub fn cone(r: f64, sides: u64, o: Options = Options {}${tolerance}) -> Solid fails { ShapeError }`), { call: "cad.cone(r, sides: u64, o: Options = .{})", fails: "cad.ShapeError" });
+    assert.deepEqual(callOf("cad.Path.line_to", "pub fn Path.line_to(mut p: Path, to: V2) fails { ShapeError, DrawingError }"), { call: "path.line_to(to: V2) -> ()", fails: "cad.ShapeError, cad.DrawingError" });
+    assert.deepEqual(callOf("cad.ends", "pub fn ends(at: (f64, f64)) -> (f64, f64)"), { call: "cad.ends(at: (f64, f64)) -> (f64, f64)", fails: "nothing" });
+  });
+  test("reads a struct and an enum", () => {
+    assert.equal(typeOf("Ring", "// cad.Ring  cad/a.blood\n1 | namespace cad;\n2 | /// A ring\n3 | @derive(Copy) pub struct Ring {\n4 |     /// Its middle\n5 |     pub at: V3 = ORIGIN\n6 |     pub radius: f64\n7 |     pub tolerance: Tolerance = Tolerance.standard()\n8 | }"), "Ring { at: V3 = ORIGIN, radius }");
+    assert.equal(typeOf("Size", "1 | pub enum Size { Even(f64), Uneven { on: f64, across: f64 } }"), "Size { Even(f64), Uneven { on, across } }");
+  });
+  test("notices another default, and takes only a true start before two dots", () => {
+    assert.ok(says("cad.revolve(p: Profile, degrees = 360.0)", "cad.revolve(p: Profile, degrees = 360.0)"));
+    assert.ok(!says("cad.revolve(p: Profile, degrees = 180.0)", "cad.revolve(p: Profile, degrees = 360.0)"));
+    assert.ok(says("cad.chamfer(s: Solid, ..)", "cad.chamfer(s: Solid, size, other)"));
+    assert.ok(!says("cad.chamfer(s: Mesh, ..)", "cad.chamfer(s: Solid, size, other)"));
+    assert.ok(says("Size { Even(f64), .. }", "Size { Even(f64), Uneven { on, across } }"));
+  });
 });

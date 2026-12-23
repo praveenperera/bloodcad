@@ -14,8 +14,9 @@ unless you ask for something else. There are no exact curved solids and no STEP
 files. The roadmap focuses on the [brepjs](https://github.com/andymai/brepjs)
 features needed to design, check and export printable parts.
 
-**Agents start with [docs/agents.md](docs/agents.md).** It goes from an empty machine to a
-checked file for OrcaSlicer, and says what to open for each task.
+**Agents start with [docs/quick.md](docs/quick.md)**, one page that is enough for most parts.
+[docs/agents.md](docs/agents.md) goes from an empty machine to a checked file for OrcaSlicer, and says
+what to open for each task.
 
 This wall bracket has a rounded inside corner, two countersunk screw holes and
 a chamfer. It is in `examples/bracket/`:
