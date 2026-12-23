@@ -17,10 +17,27 @@ namespace cad
 /// around, turned so that the walls are as short as possible, and keep all of their corners. All sections need the same
 /// number of holes, in the same order. `loft` is the plain form for matching outlines
 pub fn loft_shaped(sections: [Section], options: LoftOptions = LoftOptions {}) -> Solid fails { FeatureError } {
+    loft_joined(sections, plain_walls(sections)?, options)?
+}
+
+/// Walls from edge to edge wherever the edges are of the same kinds, for every loop from each section to the next
+fn plain_walls(sections: [Section]) -> Vec<Vec<LoftWalls>> fails { FeatureError } {
+    if sections.is_empty() { fail .Mismatch }
+    let loops = sections[0].profile.loops().len()
+    for s in sections { if s.profile.loops().len() != loops { fail .Mismatch } }
+    let walls: Vec<Vec<LoftWalls>> = []
+    for i in 0..loops {
+        walls.push([if same_edges(sections[k].profile.loops[i], sections[k - 1].profile.loops[i]) { LoftWalls.Edges } else { LoftWalls.Shares } for k in 1..sections.len()])
+    }
+    walls
+}
+
+/// The same with the walls of every loop from each section to the next
+fn loft_joined(sections: [Section], walls: [Vec<LoftWalls>], options: LoftOptions) -> Solid fails { FeatureError } {
     let tips = (if options.start_point is .Some(_) { 1u64 } else { 0 }) + (if options.end_point is .Some(_) { 1u64 } else { 0 })
-    if sections.len() == 0 || sections.len() + tips < 2 { fail .Mismatch }
+    if sections.len() + tips < 2 { fail .Mismatch }
     for p in [options.start_point, options.end_point] { if p is .Some(p) { if !p.in_reach() { fail .Shape(.OutOfReach) } } }
-    let (outline, rows, flats) = matched_rings(sections, options.tolerance)?
+    let (outline, rows, flats) = matched_rings(sections, walls, options.tolerance)?
     if options.start_point is .Some(p) {
         let all: Vec<Vec<V3>> = [Vec.filled(rows[0].len(), p)]
         for r in move rows { all.push(r) }
@@ -39,7 +56,7 @@ pub fn loft_shaped(sections: [Section], options: LoftOptions = LoftOptions {}) -
 
 /// Samples every section with the same number of points per loop. Returns the points per loop, the
 /// placed rings and the same rings in their sketch planes
-fn matched_rings(sections: [Section], tolerance: Tolerance) -> (Vec<u64>, Vec<Vec<V3>>, Vec<Region>)
+fn matched_rings(sections: [Section], walls: [Vec<LoftWalls>], tolerance: Tolerance) -> (Vec<u64>, Vec<Vec<V3>>, Vec<Region>)
 fails { FeatureError } {
     let loops = sections[0].profile.loops().len()
     for s in sections {
@@ -51,7 +68,7 @@ fails { FeatureError } {
     let flats: Vec<Vec<Vec<V2>>> = [[] for _ in sections]
     for i in 0..loops {
         let chain = [s.profile.loops[i].clone() for s in sections]
-        let same = matched_loops(chain, places, tolerances)
+        let same = matched_loops(chain, walls[i], places, tolerances)
         for k in 0..sections.len() { flats[k].push(same[k].clone()) }
     }
     let outline = [l.len() for l in flats[0]]

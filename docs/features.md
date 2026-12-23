@@ -108,8 +108,10 @@ fn duct() -> cad.Solid fails { cad.ShapeError } {
 The 2 mm are measured level. Square to a slanted wall it is thinner, here 1.9 mm.
 
 - `Sheet.loft` joins [drawings](drawings.md) on planes, whatever their outlines look
-  like. Every hole goes to the one at its place, and the outlines turn to where they fit,
-  so it does not matter how they were drawn:
+  like. Every hole goes to the one at its place, and the outlines turn to where they fit.
+  So it does not matter where or which way a drawing begins, or in which order its holes
+  come. Points in the middle of an edge do count, as walls run from edge to edge where
+  both outlines have as many:
 
 ```blood
 /// An adapter from a flat nozzle, 60 x 30 mm, to a hose of 35 mm, 40 mm high with a wall of 2 mm
@@ -123,8 +125,8 @@ fn adapter() -> cad.Solid fails { cad.ShapeError, cad.DrawingError, cad.FeatureE
 }
 ```
 
-Outlines with different edges join by their share of the way around, at the turn with the
-shortest walls. So a wall between them is not quite even, here 1.99 to 2.1 mm measured
+Outlines with different edges, or with edges that fit badly, join by their share of the
+way around, at the turn with the shortest walls. So a wall between them is not quite even, here 1.99 to 2.1 mm measured
 level. Use the same edges at both ends, as in the duct, where the wall counts. Options
 make the walls smooth through three or more drawings, or end them in a point.
 
