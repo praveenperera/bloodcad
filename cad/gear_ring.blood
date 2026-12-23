@@ -1,0 +1,117 @@
+namespace cad
+
+/// What gives way if teeth of full height would press the tips of a ring on the feet of the gear inside
+@derive(Copy, Eq) pub enum GivesWay {
+    /// The teeth of the ring get shorter by the `GearMesh.tip_cut`
+    RingTips
+    /// All teeth keep their height, and the feet of the gear inside are hollowed by the `GearMesh.foot_relief`
+    InnerFeet
+}
+
+/// How far a gear and the ring around it stay apart, in a cut across their axes
+///
+/// The gear sits at the origin with a tooth on x, and the axis of the ring lies `distance` behind it
+@derive(Copy) struct GearRingFit { gear: GearGeometry, ring: GearGeometry, distance: f64 }
+
+/// Points on a foot, and on the way of a tip past it. Both errors stay below `GEAR_SLIP`
+const GEAR_FOOT_POINTS: u64 = 128
+const GEAR_WAY_POINTS: u64 = 256
+/// The part of a module that a tip may come closer to a foot than to a flank, for the points above
+const GEAR_SLIP: f64 = 1e-4
+/// The most thousandths of a module that a foot gives way. No rack reaches that deep
+const GEAR_MOST_RELIEF: u64 = 1500
+const GEAR_STRIDE: u64 = 50
+
+/// Half the room between the flanks on both sides of a tooth, square to them
+fn GearRingFit.flank_gap(f: GearRingFit) -> f64 {
+    let (g, r) = (f.gear, f.ring)
+    // both flanks unwind along the line that touches the base circles
+    let lean = std.f64.acos(((r.base - g.base) / f.distance).min(1.0))
+    r.base * (r.half_angle(0.0) + lean) - g.base * (g.half_angle(0.0) + lean) - f.distance * std.f64.sin(lean)
+}
+
+/// Whether the corners of the ring teeth pass the feet of the gear with as much room as the flanks have, or as the
+/// tips have above the root circle if that is less
+fn GearRingFit.clears(f: GearRingFit) -> bool {
+    let (g, r) = (f.gear, f.ring)
+    let wanted = f.flank_gap().min(r.tip - f.distance - g.root) - GEAR_SLIP * g.spec.module_size
+    let foot = g.foot_line()
+    // a corner lies at this angle from the middle of the space, and meets the gear while it is inside its tip circle
+    let corner = r.half_angle(r.flank_start)
+    let reach = ((r.tip * r.tip + f.distance * f.distance - g.tip * g.tip) / (2.0 * r.tip * f.distance)).max(-1.0)
+    if reach >= 1.0 { return true }
+    let most = std.f64.acos(reach)
+    let ratio = r.spec.teeth.to_f64() / g.spec.teeth.to_f64()
+    for i in 0..=GEAR_WAY_POINTS {
+        let at = most * (2.0 * i.to_f64() / GEAR_WAY_POINTS.to_f64() - 1.0)
+        let p = gear_polar(r.tip, at).minus(v2(f.distance, 0.0))
+        // the gear has turned further than the ring, and seen from it the corner has turned back
+        let angle = std.f64.atan2(p.y, p.x) - (at - corner) * ratio
+        if g.side_gap(foot, p.len(), angle) < wanted { return false }
+    }
+    true
+}
+
+/// Points on the foot of the tooth on x from the inside out, where its flank begins
+fn GearGeometry.foot_line(g: GearGeometry) -> Vec<V2> {
+    match g.foot {
+        .Cut(c) => [{
+            let p = c.seen(c.mark(c.first + (c.last - c.first) * k.to_f64() / GEAR_FOOT_POINTS.to_f64()).at)
+            gear_polar(p.x, p.y)
+        } for k in 0..=GEAR_FOOT_POINTS]
+        .Rounded { .. } | .Bare => [gear_polar(g.base / std.f64.cos(g.flank_start), g.half_angle(g.flank_start))]
+    }
+}
+
+/// How far a place lies from the side of the tooth on x, or minus how deep it is inside. Infinite beyond the tip
+fn GearGeometry.side_gap(g: GearGeometry, foot: [V2], radius: f64, angle: f64) -> f64 {
+    let (start, end) = (std.f64.tan(g.flank_start), std.f64.tan(g.flank_end))
+    if radius >= g.base {
+        // the shortest way to an involute runs along the string that unwinds from the base circle
+        let string = (radius * radius / (g.base * g.base) - 1.0).max(0.0).sqrt()
+        let turned = angle + string - std.f64.atan(string) - g.half_angle(0.0)
+        if string - turned > end { return std.f64.INFINITY }
+        if string - turned >= start { return g.base * turned }
+    }
+    let p = gear_polar(radius, angle)
+    let nearest = p.minus(foot[0]).len()
+    let inside = radius <= foot[0].len()
+    for k in 1..foot.len() {
+        let (a, b) = (foot[k - 1], foot[k])
+        nearest = nearest.min(segment_gap(p, a, b))
+        // the foot turns from the tooth towards the space on its way in
+        if b.len() >= radius && a.len() < radius { inside = b.minus(a).cross(p.minus(a)) < 0.0 }
+    }
+    if inside { -nearest } else { nearest }
+}
+
+/// How many modules shorter the teeth of the ring must be, or 0 if they pass the feet as they are
+///
+/// Teeth that end where the involute of the gear starts still touch all of it. The foot below is not as steep as the
+/// flank, which costs a wide gap about 2% there
+fn GearRingFit.tip_cut(f: GearRingFit) -> f64 {
+    let lean = std.f64.acos(((f.ring.base - f.gear.base) / f.distance).min(1.0))
+    let needed = std.f64.hypot(f.ring.base, f.distance * std.f64.sin(lean) + f.gear.base * std.f64.tan(f.gear.flank_start))
+    let cut = (needed - f.ring.tip) / f.gear.spec.module_size
+    if cut <= 0.0 || f.clears() { 0.0 } else { cut }
+}
+
+/// The least `foot_relief` that the gear needs beside its own, if there is one that makes enough room
+fn GearRingFit.foot_relief(f: GearRingFit) -> Option<f64> {
+    if f.clears() { return .Some(0.0) }
+    let k = GEAR_STRIDE
+    while k <= GEAR_MOST_RELIEF && !f.clears_with(k) { k += GEAR_STRIDE }
+    // deeper feet always leave more room, up to where the teeth fall off
+    for less in (k - GEAR_STRIDE + 1)..=k { if f.clears_with(less) { return .Some(gear_step(less)) } }
+    .None
+}
+/// Whether a relief of this many steps makes a gear that clears the ring
+fn GearRingFit.clears_with(f: GearRingFit, relief: u64) -> bool {
+    let spec = f.gear.spec
+    let made = try gear_geometry(GearSpec { foot_relief: spec.foot_relief + gear_step(relief), ..spec })
+    let .Ok(gear) = made else { return false }
+    let hollowed = GearRingFit { gear, ..f }
+    hollowed.clears()
+}
+/// Thousandths in modules
+fn gear_step(k: u64) -> f64 { k.to_f64() / 1000.0 }

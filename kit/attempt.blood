@@ -98,6 +98,7 @@ fn attempt(chosen: Chosen, printer: Printer) -> Attempt needs { Builder } {
         cad.GearError.BadShift => .Stopped(told(cad.GearError.BadShift))
         cad.GearError.BadClearance => .Stopped(told(cad.GearError.BadClearance))
         cad.GearError.BadTipCut => .Stopped(told(cad.GearError.BadTipCut))
+        cad.GearError.BadFootRelief => .Stopped(told(cad.GearError.BadFootRelief))
         cad.GearError.BadBacklash => .Stopped(told(cad.GearError.BadBacklash))
         cad.GearError.BadThickness => .Stopped(told(cad.GearError.BadThickness))
         cad.GearError.BadBore => .Stopped(told(cad.GearError.BadBore))

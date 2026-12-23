@@ -1,0 +1,48 @@
+namespace cad
+
+test "hollow feet let ring teeth keep their height" {
+    // the relief that these need follows from their thinning too, as the tips keep the gap that the flanks have
+    for (teeth, around, least, most) in [(9u64, 27u64, 0.4f64, 0.6f64), (15, 48, 0.2, 0.3), (40, 60, 0.15, 0.25), (100, 200, 0.03, 0.1)] {
+        let spec = GearSpec { teeth, module_size: 2.0, flank_thinning: 0.1 }
+        let ring = gear_geometry(GearSpec { teeth: around, ..spec }, .Internal)?
+        let before = mesh_gears(gear_geometry(spec)?, ring, 3.0)?
+        assert before.tip_cut > 0.03
+        let relief = before.foot_relief ?? { assert false; return }
+        assert relief > least && relief < most
+        let hollow = GearSpec { foot_relief: relief, ..spec }
+        let gear = external_gear(hollow, 3.0)?
+        let (plain, g) = (gear_geometry(spec)?, gear.geometry)
+        // only the feet change
+        assert g.tip_radius() == plain.tip_radius() && g.root_radius() == plain.root_radius() && g.tooth_thickness() == plain.tooth_thickness()
+        assert sound(gear.solid) && gear.solid.volume() < external_gear(spec, 3.0)?.solid.volume()
+        let after = mesh_gears(g, ring, 3.0)?
+        assert after.tip_cut == 0.0 && after.foot_relief == .Some(0.0)
+        // a little less is too little
+        let less = gear_geometry(GearSpec { foot_relief: relief - 0.002, ..spec })?
+        let fit = GearRingFit { gear: less, ring, distance: before.center_distance }
+        assert !fit.clears()
+    }
+}
+
+test "the hollow of a foot ends at the root circle" {
+    let spec = GearSpec { teeth: 15, module_size: 1.25, foot_relief: 0.3 }
+    let g = gear_geometry(spec)?
+    let least = std.f64.INFINITY
+    for p in Profile.new(g.outline()?)?.region(Tolerance.standard())?.loops[0] { least = least.min(p.len()) }
+    // 15 x 1.25 / 2 less 1.25 modules, and a facet of the root
+    assert near(g.root_radius(), 7.8125, 1e-12) && least > 7.8 && least <= 7.8125 + 1e-9
+    // a rack that goes far below the root of a large gear leaves the involute down to the root circle
+    let deep = gear_geometry(GearSpec { teeth: 80, module_size: 1.0, clearance: 0.0, foot_relief: 0.6 })?
+    assert near(deep.flank_radius(), 39.0, 1e-9) && external_gear(deep.spec(), 2.0)?.solid.euler() == 2
+}
+
+test "no foot helps a ring with too few teeth" {
+    let spec = GearSpec { teeth: 20, module_size: 2.0 }
+    let mesh = mesh_gears(gear_geometry(spec)?, gear_geometry(GearSpec { teeth: 28, ..spec }, .Internal)?, 3.0)?
+    assert mesh.foot_relief is .None && mesh.tip_cut > 0.2
+    // gears side by side never need it
+    let beside = mesh_gears(gear_geometry(spec)?, gear_geometry(spec)?, 3.0)?
+    assert beside.foot_relief == .Some(0.0) && beside.tip_cut == 0.0
+    let refused = [(try gear_geometry(GearSpec { foot_relief: x, ..spec }, kind)).err() for (x, kind) in [(-0.1f64, GearKind.External), (std.f64.NAN, .External), (0.1, .Internal)]]
+    assert refused == [.Some(.BadFootRelief), .Some(.BadFootRelief), .Some(.BadFootRelief)]
+}

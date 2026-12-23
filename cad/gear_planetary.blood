@@ -181,7 +181,8 @@ pub fn planetary_gear(options: PlanetaryGearOptions) -> PlanetaryGear fails { Ge
     // the sun decides where the planets sit, also when the shift of the ring asks for another place
     let working = planet.geometry.working_angle(options.ring_shift - train.planet_shift, (train.sun_teeth + train.planet_teeth).to_f64())?
     let across = layout.center_distance * std.f64.sin(working)
-    let tip_cut = planet.geometry.ring_tip_cut(gear_geometry(ring_size, .Internal)?, across)
+    let fit = GearRingFit { gear: planet.geometry, ring: gear_geometry(ring_size, .Internal)?, distance: layout.center_distance }
+    let tip_cut = fit.tip_cut()
     let ring = internal_gear(GearSpec { tip_cut, ..ring_size }, thickness, .{ wall: options.ring_wall, tolerance })?
     let sun_contact = mesh_gears(sun.geometry, planet.geometry, thickness)?.contact
     let line = planet.geometry.contact_length(ring.geometry, across)

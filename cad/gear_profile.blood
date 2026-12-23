@@ -15,6 +15,7 @@ pub fn GearGeometry.outline(g: GearGeometry, tolerance: Tolerance = Tolerance.st
     let (foot, head) = match g.foot {
         .Cut(cutter) => (cutter.foot(), g.half_angle(g.flank_end))
         .Rounded { angle, .. } => (g.half_angle(g.flank_start), angle)
+        .Bare => (g.half_angle(g.flank_start), g.half_angle(g.flank_end))
     }
     let flank = g.flank(tolerance)?
     if flank.len() * g.spec.teeth > MOST_POINTS { fail .TooFine }
@@ -42,6 +43,7 @@ fn GearGeometry.flank(g: GearGeometry, tolerance: Tolerance) -> Vec<V2> fails { 
         .Cut(cutter) => cutter.corners(tolerance)?
         // below its base circle, a ring tooth goes straight to the center
         .Rounded { .. } => if g.base > g.tip { [v2(g.base, g.half_angle(0.0))] } else { [] }
+        .Bare => []
     }
     // after unwinding by the angle t, an involute heads in the direction t and bends with the radius base t
     let (from, to) = (std.f64.tan(g.flank_start), std.f64.tan(g.flank_end))

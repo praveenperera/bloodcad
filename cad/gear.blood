@@ -18,6 +18,8 @@ namespace cad
     BadClearance
     /// A tip cut below 0 modules
     BadTipCut
+    /// A foot relief below 0 modules, or one for a ring, whose teeth have no feet to hollow
+    BadFootRelief
     /// A thinning that is not finite, a backlash below 0, or a gap below 0.2 mm in a set that prints in place
     BadBacklash
     /// A thickness that is not above 0
@@ -103,6 +105,9 @@ namespace cad
     pub flank_thinning: f64 = 0.0
     /// How much shorter the teeth are at the tip in modules. A ring needs it when `GearMesh.tip_cut` says so
     pub tip_cut: f64 = 0.0
+    /// How much deeper the feet of the teeth are hollowed in modules, for the tips of ring teeth around this gear. The
+    /// tips and the core at the root circle keep their size. A gear needs it when `GearMesh.foot_relief` says so
+    pub foot_relief: f64 = 0.0
     pub lean: Teeth = .Straight
 }
 
@@ -150,6 +155,7 @@ pub fn gear_geometry(spec: GearSpec, kind: GearKind = .External) -> GearGeometry
     if !(spec.clearance >= 0.0 && std.f64.is_finite(spec.clearance)) { fail .BadClearance }
     if !std.f64.is_finite(spec.flank_thinning) { fail .BadBacklash }
     if !(spec.tip_cut >= 0.0 && std.f64.is_finite(spec.tip_cut)) { fail .BadTipCut }
+    if !(spec.foot_relief >= 0.0 && spec.foot_relief <= REACH) || (kind == .Internal && spec.foot_relief > 0.0) { fail .BadFootRelief }
     let helix = spec.lean.helix()?
     let z = spec.teeth.to_f64()
     let given = gear_radians(spec.pressure_angle)
@@ -231,14 +237,6 @@ pub fn GearGeometry.undercut(g: GearGeometry) -> f64 {
     let .Cut(cutter) = g.foot else { return 0.0 }
     let sine = std.f64.sin(g.angle)
     ((cutter.straight(g.square) - g.pitch * sine * sine) / g.spec.module_size).max(0.0)
-}
-
-/// How many modules shorter the teeth of a ring must be to end where the involute of this gear starts
-///
-/// Longer ones could not touch the flank there, but would run into the root
-fn GearGeometry.ring_tip_cut(g: GearGeometry, ring: GearGeometry, across: f64) -> f64 {
-    let needed = std.f64.hypot(ring.base, across + g.base * std.f64.tan(g.flank_start))
-    ((needed - ring.tip) / g.spec.module_size).max(0.0)
 }
 
 /// How far the teeth touch along the line of contact, in a cut across the axes
