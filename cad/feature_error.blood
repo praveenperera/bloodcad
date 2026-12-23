@@ -4,6 +4,8 @@ namespace cad
 @derive(Copy, Eq, std.Show) pub enum FeatureError {
     /// The core refused an outline, a size, a transform or a Boolean
     Shape(ShapeError)
+    /// Outlines that make no drawing
+    Outline(DrawingError)
     /// A length, radius or count that is not a usable number
     BadSize
     /// An angle outside the range of the operation
@@ -34,4 +36,15 @@ namespace cad
 fn core<T>(move r: Result<T, ShapeError>) -> T fails { FeatureError } {
     // both areas have a name for a surface that passes through itself, and callers look for one
     match move r { .Ok(v) => v, .Err(e) => if e == .Tangled { fail .Tangled } else { fail .Shape(e) } }
+}
+
+/// Turns a refusal of the drawings into one of this area
+fn drawn<T>(move r: Result<T, DrawingError>) -> T fails { FeatureError } {
+    match move r {
+        .Ok(v) => v
+        .Err(e) => {
+            if e is .Shape(e) { if e == .Tangled { fail .Tangled } else { fail .Shape(e) } }
+            fail .Outline(e)
+        }
+    }
 }

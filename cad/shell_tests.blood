@@ -47,10 +47,10 @@ test "walls thicker than a round still come out right" {
     assert sound(cup) && cup.euler() == 2
     // halfway up the wall is 2 mm wide everywhere, and the floor is as thick
     let at = cup.bounds().low.z
-    let low = cup.section(Plane.named(.Xy, at + 6.0)?)?
-    assert low.len() == 1 && near(soft.section(Plane.named(.Xy, at + 6.0)?)?[0].area() - low[0].area(), 16.0 * 12.0, 1e-3)
-    assert cup.section(Plane.named(.Xy, at + 1.99)?)?[0].loops().len() == 1
-    assert cup.section(Plane.named(.Xy, at + 2.01)?)?[0].loops().len() == 2
+    let low = cup.section(Plane.named(.Xy, at + 6.0)?)?.drawing()
+    assert low.profiles().len() == 1 && near(soft.section(Plane.named(.Xy, at + 6.0)?)?.drawing().area() - low.area(), 16.0 * 12.0, 1e-3)
+    assert cup.section(Plane.named(.Xy, at + 1.99)?)?.drawing().loops().len() == 1
+    assert cup.section(Plane.named(.Xy, at + 2.01)?)?.drawing().loops().len() == 2
 }
 
 test "offsets grow with rounds and shrink with corners" {

@@ -181,7 +181,8 @@ pub fn stretch(s: Solid, at: Plane, distance: f64) -> Solid fails { FeatureError
         return core(try union(rest, core(try front.moved(Affine.shift(normal.times(distance))))?))?.proven()?
     }
     let parts: Vec<Solid> = [back, core(try front.moved(Affine.shift(normal.times(distance))))?]
-    for a in s.section(at)? { parts.push(core(try face_tool(a, -LEVEL, distance + LEVEL, Tolerance.standard())?.moved(Affine.onto(at)))?) }
+    let below = core(try Plane.new(at.origin().minus(normal.times(LEVEL)), at.x(), at.normal()))?
+    parts.push(core(try s.section(at)?.drawing().on(below).extrude(distance + 2.0 * LEVEL))?)
     join_all(parts)?
 }
 

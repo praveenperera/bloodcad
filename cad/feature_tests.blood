@@ -48,14 +48,14 @@ test "planes halve and section a solid" {
     let .Some(back) = halves.back else { return }
     assert near(front.volume(), block.volume() / 3.0, 1e-9) && near(back.volume(), block.volume() * 2.0 / 3.0, 1e-9)
     assert front.bounds().low.z == 1.0 && back.bounds().high.z == 1.0
-    let cuts = block.section(on)?
-    assert cuts.len() == 1 && cuts[0].loops().len() == 2 && near(cuts[0].area(), block.volume() / 6.0, 1e-9)
+    let cuts = block.section(on)?.drawing()
+    assert cuts.profiles().len() == 1 && cuts.loops().len() == 2 && near(cuts.area(), block.volume() / 6.0, 1e-9)
     // through the hole lie two separate areas, where brepjs takes one of them for a hole
-    let upright = block.section(Plane.named(.Xz)?)?
+    let upright = block.section(Plane.named(.Xz)?)?.drawing().profiles().to_vec()
     assert upright.len() == 2 && near(upright[0].area(), 18.0, 1e-9) && near(upright[1].area(), 18.0, 1e-9)
     // a slanted plane has its own sketch coordinates
     let slanted = Plane.facing(v3(0.0, 0.0, 0.0), Direction.new(v3(0.0, 1.0, 1.0))?)?
-    assert near(centered(10.0, 8.0, 6.0)?.section(slanted)?[0].area(), 10.0 * 6.0 * 2.0f64.sqrt(), 1e-9)
+    assert near(centered(10.0, 8.0, 6.0)?.section(slanted)?.drawing().area(), 10.0 * 6.0 * 2.0f64.sqrt(), 1e-9)
     assert block.sections([on, Plane.named(.Xy, 2.0)?])?.len() == 2
     let miss = block.halved(Plane.named(.Xy, 9.0)?)?
     assert miss.front is .None && miss.back is .Some(_)
@@ -127,7 +127,7 @@ test "stretching adds and removes a straight middle" {
     assert declined(try stretch(cone(5.0, 1.0, 8.0)?, Plane.named(.Xy, 4.0)?, 2.0)) == .Some(.NotFlat)
     assert declined(try stretch(ell, Plane.named(.Yz, 80.0)?, 2.0)) == .Some(.Missed)
     // every level of a leaning block has the same area, but its walls do not run upright
-    let leaning = extrude_section(Section.at_height(Profile.new(Loop.rectangle(10.0, 10.0)?)?, 0.0), v3(5.0, 0.0, 10.0))?
+    let leaning = Loop.rectangle(10.0, 10.0)?.drawing()?.on(Plane.named(.Xy)?).extrude_by(v3(5.0, 0.0, 10.0))?
     assert declined(try stretch(leaning, Plane.named(.Xy, 5.0)?, 2.0)) == .Some(.NotFlat)
     assert declined(try stretch(leaning, Plane.named(.Xy, 5.0)?, -2.0)) == .Some(.NotFlat)
 }

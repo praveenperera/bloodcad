@@ -203,8 +203,8 @@ fn feature_cut_in_half() -> Found fails { Refused } {
     Found.new().part("front", front)?.part("back", back)?
 }
 fn feature_section_of_a_plate() -> Found fails { Refused } {
-    let cuts = need(try holed()?.section(need(try cad.Plane.named(.Xy, 0.3))?))?
-    Found.new().value("area", .Area(cuts[0].area())).value("loops", .Count(cuts[0].loops().len().to_i64()))
+    let cuts = need(try holed()?.section(need(try cad.Plane.named(.Xy, 0.3))?))?.drawing()
+    Found.new().value("area", .Area(cuts.area())).value("loops", .Count(cuts.loops().len().to_i64()))
 }
 fn feature_stretch() -> Found fails { Refused } {
     one(need(try cad.stretch(holed_block()?, need(try cad.Plane.named(.Yz, 1.5))?, 2.0))?)?
@@ -223,7 +223,7 @@ fn feature_extrude_to_half_size() -> Found fails { Refused } {
     one(need(try cad.extrude_shaped(outline(square(-1.0, 1.0)?)?, 4.0, .{ end_scale: 0.5 }))?)?
 }
 fn feature_extrude_aslant() -> Found fails { Refused } {
-    one(need(try cad.extrude_section(section(tee()?, 0.0)?, cad.v3(1.0, 0.5, 2.0)))?)?
+    one(need(try outline(tee()?)?.drawing().on(need(try cad.Plane.named(.Xy))?).extrude_by(cad.v3(1.0, 0.5, 2.0)))?)?
 }
 fn feature_sweep_around_a_bend() -> Found fails { Refused } {
     let bend = need(try cad.Wire.arc_through(cad.v3(0.0, 0.0, 5.0), cad.v3(3.0 - 3.0 * 0.5f64.sqrt(), 0.0, 5.0 + 3.0 * 0.5f64.sqrt()), cad.v3(3.0, 0.0, 8.0)))?
@@ -283,8 +283,8 @@ fn feature_offset_a_cylinder() -> Found fails { Refused } {
     one(need(try cad.offset(rod(2.0, 3.0)?, 0.5))?)?
 }
 fn feature_revolve_around_an_axis_in_space() -> Found fails { Refused } {
-    let on = cad.Section { profile: outline(square(1.0, 2.0)?)?, place: cad.Affine.identity() }
-    one(need(try cad.revolve_section(on, cad.Axis { through: cad.ORIGIN, direction: cad.Y_AXIS }, 200.0))?)?
+    let on = outline(square(1.0, 2.0)?)?.drawing().on(need(try cad.Plane.named(.Xy))?)
+    one(need(try on.revolve(cad.Axis { through: cad.ORIGIN, direction: cad.Y_AXIS }, 200.0))?)?
 }
 fn feature_draft_four_sides() -> Found fails { Refused } {
     let s = need(try cad.box(6.0, 5.0, 4.0))?

@@ -92,7 +92,7 @@ test "radii and distances may differ along and across an edge" {
     // the radius grows from 1 to 2 over 6 mm, so its mean square is 7/3
     assert near(480.0 - grown.volume(), 6.0 * 7.0 / 3.0 * (1.0 - std.f64.PI / 4.0), 0.01) && sound(grown)
     // the thick end is where z is greatest
-    assert grown.section(Plane.named(.Xy, b.bounds().low.z + 0.5)?)?[0].area() > grown.section(Plane.named(.Xy, b.bounds().low.z + 5.5)?)?[0].area() + 0.3
+    assert grown.section(Plane.named(.Xy, b.bounds().low.z + 0.5)?)?.drawing().area() > grown.section(Plane.named(.Xy, b.bounds().low.z + 5.5)?)?.drawing().area() + 0.3
     let face: Vec<u64> = []
     for t in 0..b.triangle_count() { if b.normal(t).unit().x > 0.9 { face.push(t) } }
     let side = b.choose_faces(face)?
@@ -112,8 +112,8 @@ test "a radius that swells between the ends of an edge" {
     let stops = [FilletStop { share: 0.0, radius: 1.0 }, FilletStop { share: 0.5, radius: 5.0 }, FilletStop { share: 1.0, radius: 1.0 }]
     let swollen = fillet_varying(b, edge, stops, Tolerance.new(0.0005, 2.0)?)?
     let gone = 1.0 - std.f64.PI / 4.0
-    assert near(swollen.section(Plane.named(.Xy, 15.0)?)?[0].area(), 900.0 - 25.0 * gone, 0.01)
-    assert near(swollen.section(Plane.named(.Xy, 7.5)?)?[0].area(), 900.0 - 9.0 * gone, 0.01)
+    assert near(swollen.section(Plane.named(.Xy, 15.0)?)?.drawing().area(), 900.0 - 25.0 * gone, 0.01)
+    assert near(swollen.section(Plane.named(.Xy, 7.5)?)?.drawing().area(), 900.0 - 9.0 * gone, 0.01)
     // the mean square of a radius that runs evenly from 1 to 5 is 31/3
     assert near(27000.0 - swollen.volume(), 30.0 * 31.0 / 3.0 * gone, 0.1) && sound(swollen)
     // a rim has no start where the first radius could be

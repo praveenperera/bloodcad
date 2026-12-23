@@ -166,11 +166,11 @@ pub fn Solid.split_by(s: Solid, tools: [Solid]) -> Vec<Solid> fails { FeatureErr
     out
 }
 
-/// The flat outline of a solid on a plane, as one profile per separate area, in the sketch
-/// coordinates of the plane
+/// The flat outline of a solid on a plane, as a drawing on that plane with one profile per
+/// separate area
 ///
 /// Fails with `Missed` when the plane passes beside the solid or only touches it
-pub fn Solid.section(s: Solid, on: Plane) -> Vec<Profile> fails { FeatureError } {
+pub fn Solid.section(s: Solid, on: Plane) -> Sheet fails { FeatureError } {
     let .Some(half) = beyond(try intersect(s, half_space(s, on)?))? else { fail .Missed }
     let down = on.normal().vector().times(-1.0)
     let lies: Vec<bool> = []
@@ -181,13 +181,18 @@ pub fn Solid.section(s: Solid, on: Plane) -> Vec<Profile> fails { FeatureError }
     }
     if !lies.contains(true) { fail .Missed }
     // seen against the normal of the cut face the outlines run the other way round, and mirror back
-    let loops: Vec<Vec<V2>> = []
-    for ring in half.rims(lies) { loops.push([on.to_local(p) for p in ring]) }
-    section_profiles(loops)?
+    let loops: Vec<Loop> = []
+    for ring in half.rims(lies) {
+        let points = [on.to_local(p) for p in ring]
+        let sides: Vec<Curve> = [Curve.Line { from: points[i], to: points[(i + 1) % points.len()] } for i in 0..points.len()]
+        let curves = tidy_curves(sides)
+        if curves.len() >= 3 { loops.push(Loop { curves }) }
+    }
+    drawn(try Drawing.from_loops(loops))?.on(on)
 }
 
 /// Sections at several planes, in the order of the planes. brepjs calls this `slice`
-pub fn Solid.sections(s: Solid, on: [Plane]) -> Vec<Vec<Profile>> fails { FeatureError } { [s.section(p)? for p in on] }
+pub fn Solid.sections(s: Solid, on: [Plane]) -> Vec<Sheet> fails { FeatureError } { [s.section(p)? for p in on] }
 
 /// The loops around the marked triangles, each with the marked side on its left seen from outside
 fn Solid.rims(s: Solid, marked: [bool]) -> Vec<Vec<V3>> {
@@ -206,52 +211,6 @@ fn Solid.rims(s: Solid, marked: [bool]) -> Vec<Vec<V3>> {
             if h == start { break }
         }
         out.push(ring)
-    }
-    out
-}
-
-/// Sorts loops into outlines and the holes inside of each. The direction of the loops does not matter
-fn section_profiles(loops: [Vec<V2>]) -> Vec<Profile> fails { FeatureError } {
-    let tidy: Vec<Vec<V2>> = []
-    for l in loops {
-        let straight = straightened(l)
-        if straight.len() >= 3 && polygon_area(straight).abs() > SPECK * SPECK { tidy.push(straight) }
-    }
-    let n = tidy.len()
-    let depth = [tidy_depth(tidy, i) for i in 0..n]
-    let out: Vec<Profile> = []
-    for i in 0..n {
-        if depth[i] % 2 == 1 { continue }
-        let holes: Vec<Loop> = []
-        for j in 0..n { if depth[j] == depth[i] + 1 && encloses(tidy[i], tidy[j][0]) { holes.push(core(try Loop.polygon(tidy[j]))?) } }
-        out.push(core(try Profile.with_holes(core(try Loop.polygon(tidy[i]))?, holes))?)
-    }
-    out
-}
-
-fn tidy_depth(loops: [Vec<V2>], i: u64) -> u64 {
-    let depth: u64 = 0
-    for j in 0..loops.len() { if j != i && encloses(loops[j], loops[i][0]) { depth += 1 } }
-    depth
-}
-
-/// Leaves out points on straight lines, and points that lie on each other
-fn straightened(points: [V2]) -> Vec<V2> {
-    let out = points.to_vec()
-    for _ in 0..4 {
-        let kept: Vec<V2> = []
-        let n = out.len()
-        if n < 3 { break }
-        for i in 0..n {
-            let a = if kept.len() > 0 { kept[kept.len() - 1] } else { out[(i + n - 1) % n] }
-            let b = out[i]
-            let c = out[(i + 1) % n]
-            if b.minus(a).len() <= SPECK || c.minus(b).dot(b.minus(a)) > 0.0 && left_of(a, c, b).abs() <= LEVEL { continue }
-            kept.push(b)
-        }
-        let done = kept.len() == n
-        out = move kept
-        if done { break }
     }
     out
 }

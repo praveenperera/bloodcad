@@ -51,8 +51,7 @@ an opening can fail with `Tangled`. Another thickness or radius helps.
 ## Sweeps
 
 - `extrude_shaped` twists, tapers and scales, up and down from the sketch.
-  `extrude_section` goes in any direction, and `revolve_section` turns around any
-  axis in the plane of the outline
+  [Sheets](drawings.md) go up along any way and turn around any axis in their plane
 - `loft_shaped` joins outlines with different edges, straight or smooth, and can
   start or end in a point. It takes no rails, and no faces to leave in a given
   direction

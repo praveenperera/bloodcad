@@ -177,13 +177,13 @@ fn Region.reach(r: Region) -> f64 {
     far
 }
 
-/// Facet counts with every line cut into pieces no longer than `most`
+/// Facet counts with every curve cut into pieces no longer than `most`
 fn Profile.facets_split(p: Profile, tolerance: Tolerance, most: f64) -> Vec<Vec<u64>> {
     let counts = p.facets(tolerance)
     for i in 0..counts.len() {
         let curves = p.loops[i].curves()
         for k in 0..curves.len() {
-            let length = curves[k].to_point().minus(curves[k].from_point()).len()
+            let length = curves[k].length()
             let pieces = std.f64.ceil(length / most - 1e-9)
             // too many come out as more than every caller accepts
             let n = if !(pieces <= MOST_POINTS.to_f64()) { MOST_POINTS + 1 } else if pieces >= 1.0 { pieces.to_u64() } else { 1 }

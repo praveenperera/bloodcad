@@ -540,10 +540,10 @@ solids	printing	modifiers	ns/modifiers	missing			a group of functions that have 
 solids	printing	patterns	ns/patterns	missing			a group of functions that have rows of their own; the package has one namespace for everything
 solids	printing	primitives	ns/primitives	missing			a group of functions that have rows of their own; the package has one namespace for everything
 solids	printing	transforms	ns/transforms	missing			a group of functions that have rows of their own; the package has one namespace for everything
-solids	printing	RevolveOptions{angle at axis}	operations/api	done	cad.revolve_section; cad.Axis	case:solids/revolve-around-an-axis-in-space; case:solids/revolve-partly	angle in degrees; the axis must lie in the plane of the outline
-solids	printing	extrude	operations/api	done	cad.extrude; cad.extrude_section	case:solids/extrude-down; case:solids/extrude-sideways; case:solids/extrude-by-nothing; case:solids/extrude-aslant	takes an outline and a placement instead of a face
+solids	printing	RevolveOptions{angle at axis}	operations/api	done	cad.Sheet.revolve; cad.Axis	case:solids/revolve-around-an-axis-in-space; case:solids/revolve-partly	angle in degrees; the axis must lie in the plane of the outline
+solids	printing	extrude	operations/api	done	cad.extrude; cad.Sheet.extrude_by	case:solids/extrude-down; case:solids/extrude-sideways; case:solids/extrude-by-nothing; case:solids/extrude-aslant	takes an outline and a placement instead of a face
 solids	printing	loft	operations/api	done	cad.loft_shaped	case:solids/straight-loft; case:solids/round-loft; case:solids/loft-one-section; cad.lofts join different outlines, end in tips and run smoothly	a smooth loft runs through the same sections, but between them it is a different curve
-solids	printing	revolve	operations/api	done	cad.revolve; cad.revolve_section	case:solids/revolve; case:solids/revolve-partly; case:solids/revolve-around-an-axis-in-space	
+solids	printing	revolve	operations/api	done	cad.revolve; cad.Sheet.revolve	case:solids/revolve; case:solids/revolve-partly; case:solids/revolve-around-an-axis-in-space	
 solids	printing	boss	operations/compoundOpsFns	done	cad.boss	case:solids/boss; cad.pockets and bosses sit on the middle of a face	
 solids	printing	drill	operations/compoundOpsFns	done	cad.drill	case:solids/drill-to-a-depth; case:solids/drill-through; case:solids/drill-without-a-radius; cad.holes with plain, stepped and cone mouths	also makes counterbores and countersinks
 solids	printing	mirrorJoin	operations/compoundOpsFns	done	cad.mirror_join	case:solids/mirror-join	
@@ -735,9 +735,9 @@ solids	printing	Wrapped3D.slice	topology/wrapperFns	done	cad.Solid.sections	cad.
 solids	printing	Wrapped3D.slice(options){approximation planeSize}	topology/wrapperFns	missing			planeSize has no meaning, because the plane has no end. approximation is missing: outlines consist of facets
 solids	printing	Wrapped3D.split	topology/wrapperFns	done	cad.Solid.split_by; cad.Solid.halved	case:solids/cut-in-half; case:solids/two-solids-from-one-cut; cad.tools split a solid into all of its pieces	the tools are planes and solids; a function of its own, without the wrapper
 solids	printing	WrappedCurve.sweep	topology/wrapperFns	done	cad.sweep	case:solids/sweep-around-a-bend; cad.pipes along bends have the volume that Pappus gives; cad.sweeps refuse tight bends, paths that turn back and open seams	a function of its own, without the wrapper
-solids	printing	WrappedFace.extrude	topology/wrapperFns	done	cad.extrude; cad.extrude_section	case:solids/extrude-aslant	a function of its own, without the wrapper
-solids	printing	WrappedFace.revolve	topology/wrapperFns	done	cad.revolve_section	case:solids/revolve-around-an-axis-in-space	a function of its own, without the wrapper
-solids	printing	WrappedFace.revolve(options){angle at axis}	topology/wrapperFns	done	cad.revolve_section; cad.Axis	case:solids/revolve-around-an-axis-in-space	a function of its own, without the wrapper
+solids	printing	WrappedFace.extrude	topology/wrapperFns	done	cad.extrude; cad.Sheet.extrude_by	case:solids/extrude-aslant	a function of its own, without the wrapper
+solids	printing	WrappedFace.revolve	topology/wrapperFns	done	cad.Sheet.revolve	case:solids/revolve-around-an-axis-in-space	a function of its own, without the wrapper
+solids	printing	WrappedFace.revolve(options){angle at axis}	topology/wrapperFns	done	cad.Sheet.revolve; cad.Axis	case:solids/revolve-around-an-axis-in-space	a function of its own, without the wrapper
 solids	printing	shape	topology/wrapperFns	missing			no wrapper; functions and methods are called one by one
 solids	printing	shape(sketchOrFace){face}	topology/wrapperFns	missing			no wrapper; functions and methods are called one by one
 solids	later	BrepWrapperError(brepError){code kind message metadata suggestion}	topology/wrapperFns	n/a			JavaScript exception thrown by shape(); Blood functions declare `fails` instead

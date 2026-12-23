@@ -29,9 +29,9 @@ test "extrusion runs both ways, down and along a slant" {
     assert both.euler() == 0
     let down = extrude_shaped(ring, -4.0, .{ twist: 30.0 })?
     assert down.bounds().low.z == -4.0 && down.bounds().high.z == 0.0 && sound(down)
-    let slant = extrude_section(Section.at_height(ring.clone(), 1.0), v3(3.0, 0.0, 4.0))?
+    let slant = ring.drawing().on(Plane.named(.Xy, 1.0)?).extrude_by(v3(3.0, 0.0, 4.0))?
     assert near(slant.volume(), 4.0 * disc, 1e-9) && near(slant.bounds().high.x, 8.0, 1e-9)
-    let back = extrude_section(Section.at_height(ring.clone(), 1.0), v3(3.0, 0.0, -4.0))?
+    let back = ring.drawing().on(Plane.named(.Xy, 1.0)?).extrude_by(v3(3.0, 0.0, -4.0))?
     assert near(back.volume(), 4.0 * disc, 1e-9) && near(back.bounds().low.z, -3.0, 1e-9)
 }
 
@@ -42,7 +42,13 @@ test "shaped extrusions refuse sizes without a solid" {
     assert declined(try extrude_shaped(square, 5.0, .{ end_scale: 0.0 })) == .Some(.BadSize)
     assert declined(try extrude_shaped(square, 5.0, .{ taper: 90.0 })) == .Some(.BadAngle)
     assert declined(try extrude_shaped(square, 5.0, .{ taper: 45.0 })) == .Some(.Shape(.BadInset))
-    assert declined(try extrude_section(Section.at_height(square.clone(), 0.0), v3(1.0, 2.0, 0.0))) == .Some(.Flat)
+    // an outline that is one curve from end to end is cut as finely as one made of quarters
+    let quarters = Profile.new(Loop.ellipse(10.0, 2.0)?)?
+    let whole = Profile.new(Loop.from_curves([Curve.ellipse_arc(v2(0.0, 0.0), 10.0, 2.0, 0.0, 360.0)?])?)?
+    let fine = Tolerance.new(0.005, 30.0)?
+    let want = extrude_shaped(quarters, 10.0, .{ twist: 180.0, tolerance: fine })?
+    let made = extrude_shaped(whole, 10.0, .{ twist: 180.0, tolerance: fine })?
+    assert made.triangle_count() * 10 >= want.triangle_count() * 9 && near(made.volume(), want.volume(), 1.0)
     // a turn never makes a shape run through itself, as every height holds the profile once
     let bar = Profile.new(Loop.rectangle(10.0, 0.5)?.moved(Affine2.shift(20.0, 0.0))?)?
     assert near(extrude_shaped(bar, 0.2, .{ twist: 720.0 })?.volume(), 1.0, 0.02)
@@ -55,14 +61,14 @@ test "revolution around a leaning axis equals an upright one" {
     let plane = Plane.new(v3(3.0, 1.0, -2.0), Direction.new(v3(2.0, -1.0, 0.0))?, Direction.new(v3(2.0, 4.0, -5.0))?)?
     // sketch y of this plane runs along the axis
     assert near(plane.y().vector().dot(up.vector()).abs(), 1.0, 1e-12)
-    let leaning = revolve_section(Section { profile: blade.clone(), place: Affine.onto(plane) }, Axis { through: plane.origin(), direction: up }, 120.0)?
+    let leaning = blade.drawing().on(plane).revolve(Axis { through: plane.origin(), direction: up }, 120.0)?
     assert near(leaning.volume(), upright.volume(), 1e-9) && near(leaning.area(), upright.area(), 1e-9) && sound(leaning)
     // the same with the profile on the other side
     let left = blade.moved(Affine2.shift(-12.0, 0.0))?
-    let other = revolve_section(Section { profile: left, place: Affine.onto(plane) }, Axis { through: plane.origin(), direction: up }, 120.0)?
+    let other = left.drawing().on(plane).revolve(Axis { through: plane.origin(), direction: up }, 120.0)?
     assert near(other.volume(), upright.volume(), 1e-9)
     // an axis that leaves the plane of the profile
-    assert declined(try revolve_section(Section.at_height(blade.clone(), 0.0), Axis {})) == .Some(.Missed)
+    assert (try blade.drawing().on(Plane.named(.Xy)?).revolve(Axis {})).err() == .Some(ShapeError.CrossesAxis)
 }
 
 test "lofts join different outlines, end in tips and run smoothly" {
