@@ -231,3 +231,65 @@ test "only the mouth of a hole with two countersinks changes" {
     assert (gain - low).abs() < 0.01 * low || (gain - high).abs() < 0.01 * high
     assert sharp.topology()?.find_feature(feature_finder().hole())?.kind() is .Hole { mouth: .Countersink { .. }, floor: .Open, .. }
 }
+
+test "a blind hole needs a wall all around at its new place" {
+    let block = box(60.0, 40.0, 20.0)?
+    let step = cut(block, box(40.0, 60.0, 20.0, .Corner(v3(35.0, -10.0, 14.0)))?)?
+    for depth in [5.0f64, 5.2, 5.5, 6.0, 8.0] {
+        let whole = drill(step, .{ at: v3(12.0, 20.0, 20.0), axis: Z_AXIS.reversed(), radius: 2.5, depth: .Some(depth) })?
+        for part in both_ways(whole)? {
+            let hole = part.topology()?.find_feature(feature_finder().hole())?
+            assert (try move_feature(part, hole, v3(33.0, 0.0, 0.0))).is_err()
+            assert (move_feature(part, hole, v3(8.0, 4.0, 0.0))?.volume() - part.volume()).abs() < 1e-3
+        }
+    }
+    let rod = cylinder(10.0, 60.0, .{ axis: X_AXIS, tolerance: Tolerance.new(0.01, 6.0)? })?
+    let dented = cut(rod, cylinder(1.0, 20.0, .{ at: v3(30.0, 0.0, 7.0) })?)?
+    for part in both_ways(dented)? {
+        let hole = part.topology()?.find_feature(feature_finder().hole())?
+        for by in [8.0f64, 8.9] { assert (try move_feature(part, hole, v3(0.0, by, 0.0))).is_err() }
+        assert (move_feature(part, hole, v3(9.0, 3.0, 0.0))?.volume() - part.volume()).abs() < 2.0
+    }
+}
+
+test "a side hole of a tube never comes out of its other side" {
+    let rod = cylinder(10.0, 60.0, .{ axis: X_AXIS })?
+    let bored = cut(rod, cylinder(6.0, 30.0, .{ at: v3(-5.0, 0.0, 0.0), axis: X_AXIS })?)?
+    let part = cut(bored, cylinder(1.5, 20.0, .{ at: v3(12.0, 0.0, 0.0) })?)?
+    let oil = part.topology()?.find_feature(feature_finder().hole().with_radius(1.5))?
+    assert (try move_feature(part, oil, v3(25.0, 0.0, 0.0))).is_err()
+    for by in [7.6f64, 8.0] { assert (try move_feature(part, oil, v3(0.0, by, 0.0))).is_err() }
+    assert (move_feature(part, oil, v3(5.0, 0.0, 0.0))?.volume() - part.volume()).abs() < 0.5
+}
+
+test "a hole into a tunnel that closes makes no new opening" {
+    let tunnel = cut(box(60.0, 40.0, 20.0)?, box(80.0, 10.0, 5.0, .Corner(v3(-10.0, 15.0, 5.0)))?)?
+    let walls = [v3(10.0, 15.0, 7.0), v3(10.0, 25.0, 7.0), v3(10.0, 20.0, 5.0), v3(10.0, 20.0, 10.0)]
+    for part in both_ways(cut(tunnel, cylinder(2.0, 20.0, .{ at: v3(30.0, 20.0, 7.0) })?)?)? {
+        assert (try remove_faces(part, part.faces_at(walls, false)?)).is_err()
+    }
+    // one that goes on behind the tunnel runs through afterwards
+    let through = cut(tunnel, cylinder(2.0, 40.0, .{ at: v3(30.0, 20.0, -7.0) })?)?
+    for part in both_ways(through)? {
+        let closed = remove_faces(part, part.faces_at(walls, false)?)?
+        assert (closed.volume() - (48000.0 - 80.0 * std.f64.PI)).abs() < 2.0
+        assert closed.topology()?.find_feature(feature_finder().hole())?.kind().goes_through() == .Some(true)
+    }
+}
+
+test "a round that a file shows in pieces goes as a whole" {
+    let sharp = union(box(60.0, 40.0, 12.0, .Corner(v3(-20.0, -20.0, 0.0)))?, cylinder(5.0, 9.0, .{ at: v3(1.0, 2.0, 10.0) })?)?
+    let made = fillet(sharp, sharp.edges_at([v3(6.0, 2.0, 12.0)])?, 1.3)?
+    let edge = made.topology()?.find_feature(feature_finder().rounded())?
+    let part = text_file(made, 4)?
+    let pieces: u64 = 0
+    for piece in part.topology()?.features() {
+        if !(piece.kind() is .Round { .. }) { continue }
+        pieces += 1
+        assert (change_edge(part, piece, .Sharp)?.volume() - sharp.volume()).abs() < 0.1
+        for shape in [EdgeShape.Round { radius: 0.8 }, EdgeShape.Bevel { size: 0.8 }] {
+            assert (change_edge(part, piece, shape)?.volume() - change_edge(made, edge, shape)?.volume()).abs() < 0.2
+        }
+    }
+    assert pieces > 0
+}

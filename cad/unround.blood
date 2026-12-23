@@ -50,11 +50,26 @@ fn Topology.sharpened(t: Topology, gone: [bool]) -> Sharpened fails { FeatureErr
 /// are beside each point
 struct StripSides { faces: Vec<u64>, sure: bool }
 
+/// Whether two round faces are pieces of one round. In a file each piece can have a slightly different fit
+fn Surface.is_band_with(a: Surface, b: Surface) -> bool {
+    match (a, b) {
+        (.Cylinder { axis, radius, hollow }, .Cylinder { axis: line, radius: size, hollow: inside }) => hollow == inside && (radius - size).abs() <= 0.02 * radius && axis.is_near(line, 0.02 * radius)
+        (.Sphere { center, radius, hollow }, .Sphere { center: middle, radius: size, hollow: inside }) => hollow == inside && (radius - size).abs() <= 0.02 * radius && center.minus(middle).len() <= 0.02 * radius
+        (.Torus { axis, ring_radius, tube_radius, hollow }, .Torus { axis: line, ring_radius: ring, tube_radius: tube, hollow: inside }) =>
+            hollow == inside && (tube_radius - tube).abs() <= 0.02 * tube_radius && (ring_radius - ring).abs() <= 0.02 * tube_radius
+                && axis.is_near(line, 0.02 * tube_radius) && line.through.minus(axis.through).len() <= 0.02 * tube_radius
+        _ => false
+    }
+}
+
 /// The faces beside each marked face, where faces that go away too count as those beside them
 fn Topology.sides_of_strips(t: Topology, gone: [bool]) -> Vec<StripSides> fails { FeatureError } {
     let rims = t.rims()
     let leaves: Vec<bool> = [f.triangles.any({ k => gone[k] }) for f in t.faces]
     for f in 0..t.faces.len() { if leaves[f] && t.faces[f].triangles.any({ k => !gone[k] }) { fail .BadEdge } }
+    // the rest of a round is no wall beside it
+    let going = [t.faces[f].surface for f in 0..leaves.len() if leaves[f]]
+    for f in 0..leaves.len() { if leaves[f] && rims.of[f].any({ r => !leaves[r.other] && going.any({ s => s.is_band_with(t.faces[r.other].surface) }) }) { fail .BadEdge } }
     let out: Vec<StripSides> = Vec.from_fn<StripSides>(t.faces.len()) { _ => StripSides { faces: [], sure: false } }
     for f in 0..leaves.len() {
         if !leaves[f] { continue }

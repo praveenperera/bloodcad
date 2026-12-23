@@ -1,7 +1,7 @@
 namespace cad
 
 /// Where a line goes through the surface of a solid, in order. `into` tells whether it enters the material there
-@derive(Copy) struct Crossing { place: f64, into: bool }
+@derive(Copy) struct Crossing { place: f64, into: bool, triangle: u64 }
 
 fn Solid.crossings(s: Solid, from: V3, way: V3) -> Vec<Crossing> {
     let out: Vec<Crossing> = []
@@ -11,7 +11,7 @@ fn Solid.crossings(s: Solid, from: V3, way: V3) -> Vec<Crossing> {
         if !(sides.all({ x => x >= 0.0 }) || sides.all({ x => x < 0.0 })) { continue }
         let slope = s.normal(k).dot(way)
         if slope == 0.0 { continue }
-        out.push(Crossing { place: corners[0].dot(s.normal(k)) / slope, into: slope < 0.0 })
+        out.push(Crossing { place: corners[0].dot(s.normal(k)) / slope, into: slope < 0.0, triangle: k })
     }
     out.sort_by { a, b => if a.place < b.place { Ordering.Less } else if a.place > b.place { Ordering.Greater } else { Ordering.Equal } }
     out
@@ -20,8 +20,9 @@ fn Solid.crossings(s: Solid, from: V3, way: V3) -> Vec<Crossing> {
 /// Cuts a hole of the kind of a feature into a part where that hole is closed, at another place or with another radius
 ///
 /// The drill comes out of the wall around the mouth on all sides, also where that is round, and does not touch what stands
-/// behind the hole or before it
-fn Solid.drilled_like(s: Solid, feature: Feature, at: V3, radius: f64) -> Solid fails { FeatureError } {
+/// behind the hole or before it. It starts and ends only in the faces of `ends`, and a blind hole needs walls all around and
+/// material below its floor. Fails with `TooLarge` where that is not so
+fn Solid.drilled_like(s: Solid, feature: Feature, at: V3, radius: f64, ends: HoleEnds) -> Solid fails { FeatureError } {
     let .Hole { depth, mouth, floor, .. } = feature.kind() else { fail .Mismatch }
     let .Some(axis) = feature.axis() else { fail .Mismatch }
     let head: (f64, f64) = match mouth {
@@ -31,8 +32,21 @@ fn Solid.drilled_like(s: Solid, feature: Feature, at: V3, radius: f64) -> Solid 
         _ => fail .BadEdge
     }
     if head.0 < radius || head.1 >= depth { fail .TooLarge }
-    let start = s.clear_end(at, axis.reversed(), 0.0, head.0)?
-    let deep = if floor is .Open { s.clear_end(at, axis, depth, radius)? } else { depth }
+    let tip = match floor { .Pointed { degrees } => radius / std.f64.tan(degrees * std.f64.PI / 360.0), .Ball => radius, _ => 0.0 }
+    let (above, below) = (FarSide.none(), FarSide.none())
+    for i in 0..DRILL_LINES + 1 {
+        let (.Some(m), .Some(w)) = (s.drill_line(at, axis, 1.0003 * head.0, i), s.drill_line(at, axis, 1.0003 * radius, i)) else { fail .Missed }
+        if !is_marked(ends.mouth, s.faces.of[m.enter.triangle].index) { fail .TooLarge }
+        let fits = if floor is .Open { is_marked(ends.end, s.faces.of[w.leave.triangle].index) && w.leave.place > head.1 + SPECK } else {
+            w.enter.place < depth - SPECK && w.leave.place > depth + SPECK + if i == DRILL_LINES { tip } else { 0.0 }
+        }
+        // a head that ends above the wall would leave a plain hole
+        if !fits || i == DRILL_LINES && head.1 > 0.0 && w.enter.place > head.1 - SPECK { fail .TooLarge }
+        above.add(-m.enter.place, -m.before)
+        below.add(w.leave.place, w.next)
+    }
+    let start = above.beyond()?
+    let deep = if floor is .Open { below.beyond()? } else { depth }
     let bit = core(try cylinder(radius, start + deep, .{ at: v3(0.0, 0.0, -start) }))?
     // the parts of the tool are joined upright, where faces at one height match exactly
     if head.1 > 0.0 { bit = core(try union(bit, core(try cylinder(head.0, start + if mouth is .Counterbore { .. } { head.1 } else { 0.0 }, .{ at: v3(0.0, 0.0, -start) }))?))? }
@@ -45,25 +59,83 @@ fn Solid.drilled_like(s: Solid, feature: Feature, at: V3, radius: f64) -> Solid 
         _ => fail .BadEdge
     }
     let place = Affine.onto(core(try Plane.facing(at, axis))?)
-    core(try cut(s, core(try bit.moved(place))?))?.proven()?
+    let done = core(try cut(s, core(try bit.moved(place))?))?.proven()?
+    let (before, after) = (s.areas_by_number(), done.areas_by_number())
+    for i in 0..before.len() { if !is_marked(ends.mouth, i) && !is_marked(ends.end, i) && (before[i] - after[i]).abs() > 1e-6 * (1.0 + before[i]) { fail .TooLarge } }
+    done
 }
 
-/// How far beyond a point on an axis a drill of some radius has left the wall whose surface is about `near` away
-fn Solid.clear_end(s: Solid, at: V3, axis: Direction, near: f64, radius: f64) -> f64 fails { FeatureError } {
+/// Where the lines of a drill leave a wall: the last of these places, and the first at which something else comes
+struct FarSide { last: f64, next: f64 }
+
+fn FarSide.none() -> FarSide { FarSide { last: -std.f64.INFINITY, next: std.f64.INFINITY } }
+
+fn FarSide.add(mut f: FarSide, place: f64, next: f64) -> () {
+    f.last = f.last.max(place)
+    f.next = f.next.min(next)
+}
+
+/// How far a drill goes to be 1 mm beyond the wall on all lines, or halfway to what comes next
+fn FarSide.beyond(f: FarSide) -> f64 fails { FeatureError } {
+    if f.next <= f.last { fail .TooLarge }
+    f.last + (0.5 * (f.next - f.last)).min(1.0)
+}
+
+/// How many lines around a drill tell where it meets a wall. One more runs in its middle
+const DRILL_LINES: u64 = 48
+
+/// Where a line enters a wall and leaves it again, and the places of the crossings before and after that
+@derive(Copy) struct DrillLine { enter: Crossing, leave: Crossing, before: f64, next: f64 }
+
+/// Line `i` of a drill through the wall that starts nearest to `at`
+fn Solid.drill_line(s: Solid, at: V3, axis: Direction, radius: f64, i: u64) -> Option<DrillLine> {
     let (x, y) = axis.sides()
-    let (far, next) = (-std.f64.INFINITY, std.f64.INFINITY)
-    for i in 0..49u64 {
-        // angles and a radius that meet no ridge by chance, and the middle
-        let turn = 0.0123 + std.f64.TAU * i.to_f64() / 48.0
-        let out = if i == 48 { 1e-3 } else { 1.0003 } * radius
-        let from = at.plus(x.times(out * std.f64.cos(turn))).plus(y.times(out * std.f64.sin(turn)))
-        let found = s.crossings(from, axis.v)
-        let best: Option<u64> = .None
-        for k in 0..found.len() { if !found[k].into && (best is .None || best is .Some(b) && (found[k].place - near).abs() < (found[b].place - near).abs()) { best = .Some(k) } }
-        let .Some(b) = best else { fail .Missed }
-        far = far.max(found[b].place)
-        if b + 1 < found.len() { next = next.min(found[b + 1].place) }
+    // angles that meet no ridge by chance
+    let turn = 0.0123 + std.f64.TAU * i.to_f64() / DRILL_LINES.to_f64()
+    let out = if i == DRILL_LINES { 1e-3 * radius } else { radius }
+    let found = s.crossings(at.plus(x.times(out * std.f64.cos(turn))).plus(y.times(out * std.f64.sin(turn))), axis.v)
+    let best: Option<u64> = .None
+    for k in 0..found.len() { if found[k].into && (best is .None || best is .Some(b) && found[k].place.abs() < found[b].place.abs()) { best = .Some(k) } }
+    let .Some(b) = best else { return .None }
+    if b + 1 >= found.len() { return .None }
+    .Some(DrillLine {
+        enter: found[b], leave: found[b + 1]
+        before: if b > 0 { found[b - 1].place } else { -std.f64.INFINITY }
+        next: if b + 2 < found.len() { found[b + 2].place } else { std.f64.INFINITY }
+    })
+}
+
+/// Whether two features have one and the same axis, whichever way it runs
+fn Feature.is_in_line_with(a: Feature, b: Feature) -> bool {
+    let (.Some(way), .Some(other)) = (a.axis(), b.axis()) else { return false }
+    (Axis { through: a.at(), direction: way }).is_near(Axis { through: b.at(), direction: other }, 1e-3)
+}
+
+/// The faces that a hole starts in and those that it ends in, by the numbers that the solid has for them
+struct HoleEnds { mouth: Vec<bool>, end: Vec<bool> }
+
+/// Whether a face number is marked. One that an earlier hole added is not
+fn is_marked(faces: [bool], number: u64) -> bool { number < faces.len() && faces[number] }
+
+/// The same by the faces of a topology, before anything closes
+fn Topology.hole_ends(t: Topology, hole: Feature) -> HoleEnds fails { FeatureError } {
+    let (.Hole { radius, mouth, floor, .. }, .Some(axis)) = (hole.kind(), hole.axis()) else { fail .Mismatch }
+    let wide = match mouth { .Counterbore { radius, .. } | .Countersink { radius, .. } => radius, _ => radius }
+    let own: Vec<bool> = Vec.filled(t.faces.len(), false)
+    for k in hole.triangles { own[t.face_of[k]] = true }
+    let out = HoleEnds { mouth: Vec.filled(t.faces.len(), false), end: Vec.filled(t.faces.len(), false) }
+    // clear of the facets of the hole itself
+    for i in 0..DRILL_LINES {
+        if t.solid.drill_line(hole.at(), axis, 1.01 * wide, i) is .Some(m) { let f = t.face_of[m.enter.triangle]; if !own[f] { out.mouth[f] = true } }
+        if !(floor is .Open) { continue }
+        if t.solid.drill_line(hole.at(), axis, 1.01 * radius, i) is .Some(w) { let f = t.face_of[w.leave.triangle]; if !own[f] { out.end[f] = true } }
     }
-    if next <= far { fail .TooLarge }
-    far + (0.5 * (next - far)).min(1.0)
+    out
+}
+
+/// The numbers that a solid has for some faces of its topology
+fn Topology.numbers_of(t: Topology, faces: [bool]) -> Vec<bool> {
+    let out = Vec.filled(t.solid.face_count(), false)
+    for k in 0..t.face_of.len() { if faces[t.face_of[k]] { out[t.solid.faces.of[k].index] = true } }
+    out
 }

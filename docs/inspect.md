@@ -146,7 +146,7 @@ After a change, find the next feature in the new part. The old ones belong to th
 An edit that cannot give a clean solid fails, and the part stays as it was:
 
 - `BadEdge`: a face beside the feature cannot follow, such as a round wall that another one runs into. Holes in round walls work
-- `TooLarge`: the feature would run over an edge or into another one
+- `TooLarge`: the feature would run over an edge or into another one, or a hole would start or end in another face than before
 - `Mismatch`: that kind of feature has no such size
 
 One chamfer of several that meet in a corner cannot change alone. Choose the faces of all of them and use `remove_faces`,

@@ -103,21 +103,15 @@ fn Topology.end_ball(t: Topology, feature: Feature) -> Option<u64> {
 }
 
 /// Closes a hole, and drills it again at another place or with another radius. All other faces stay, so where rounds or
-/// other channels start in the hole, that fails. So it does with `TooLarge` when the new hole meets a face that the old one
-/// does not end in, such as another hole
+/// other channels start in the hole, that fails. So it does with `TooLarge` when the new hole starts or ends in another face
+/// than the old one, or meets another hole
 fn Topology.drilled_again(t: Topology, feature: Feature, at: V3, radius: f64) -> Solid fails { FeatureError } {
     let gone: Vec<bool> = Vec.filled(t.solid.triangle_count(), false)
     for k in core(try feature.faces().triangles_on(t.solid))? { gone[k] = true }
     let s = t.solid
     let closed = s.capped(gone, t.view_of_faces())?
-    let done = closed.drilled_like(feature, at, radius)?
-    let around: Vec<bool> = Vec.filled(t.faces.len(), false)
-    for h in 0..s.corners.len() { if gone[h / 3] { around[t.face_of[s.pair[h] / 3]] = true } }
-    let open = Vec.filled(s.face_count(), false)
-    for k in 0..gone.len() { if around[t.face_of[k]] { open[s.faces.of[k].index] = true } }
-    let (before, after) = (closed.areas_by_number(), done.areas_by_number())
-    for i in 0..open.len() { if !open[i] && (before[i] - after[i]).abs() > 1e-6 * (1.0 + before[i]) { fail .TooLarge } }
-    done
+    let ends = t.hole_ends(feature)?
+    closed.drilled_like(feature, at, radius, HoleEnds { mouth: t.numbers_of(ends.mouth), end: t.numbers_of(ends.end) })?
 }
 
 /// Gives a round hole or boss another diameter. Its place, depth, floor and head stay, and so do the rounds at its ends
@@ -176,9 +170,15 @@ pub fn change_edge(s: Solid, feature: Feature, shape: EdgeShape) -> Solid fails 
     let t = s.known_topology()?
     let gone: Vec<bool> = Vec.filled(s.triangle_count(), false)
     for k in core(try feature.faces().triangles_on(s))? { gone[k] = !headed || t.cone_down(t.face_of[k], feature) is .Some(down) && down < 0.5 }
-    let alone = try t.sharpened(gone)
+    let own: Vec<Surface> = [f.surface for f in t.faces if gone[f.triangles[0]]]
+    let band: Vec<bool> = [own.any({ o => o.is_band_with(f.surface) }) for f in t.faces]
+    let round = s.spread_over(gone, { h => band[t.face_of[s.pair[h] / 3]] })
+    let alone = try t.sharpened(round)
     // pieces of the round that nobody could prove go with the others
-    let bare = if alone is .Ok(done) { done.clone() } else { t.sharpened(s.spread_over(gone, { h => s.is_smooth(h) && t.faces[t.face_of[s.pair[h] / 3]].surface is .Free | .Unknown { .. } }))? }
+    let bare = if alone is .Ok(done) { done.clone() } else {
+        let piece: Vec<bool> = [band[f.id] || f.surface is .Free | .Unknown { .. } for f in t.faces]
+        t.sharpened(s.spread_over(round, { h => s.is_smooth(h) && piece[t.face_of[s.pair[h] / 3]] }))?
+    }
     if shape == .Sharp { return bare.solid }
     // a round beside a wall follows the wall, which a file does not tell
     let clean = if bare.solid.faces.surfaces.any({ f => f is .Unknown { .. } }) { core(try bare.solid.with_surfaces_found())? } else { bare.solid.clone() }
