@@ -47,10 +47,12 @@ pub fn Mesh.triangle_count(m: Mesh) -> u64 { m.corners.len() / 3 }
 /// Proves that the triangles enclose a volume
 ///
 /// Every edge must join exactly two triangles in opposite directions, and the surface must face
-/// outward. Triangles that pass through each other are not searched for
+/// outward without passing through itself
 pub fn Mesh.to_solid(move m: Mesh) -> Solid fails { ShapeError } {
     let Mesh { points, corners } = move m
-    Solid.from_triangles(move points, move corners)?
+    let s = Solid.from_triangles(move points, move corners)?
+    if s.is_tangled() { fail .Tangled }
+    s
 }
 
 /// The triangles of a solid, to edit or repair

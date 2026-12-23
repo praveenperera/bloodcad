@@ -239,17 +239,17 @@ fn Triangle.pierced_by(a: Triangle, b: Triangle, deep: f64) -> bool {
 /// their far corners are more than `deep` apart
 fn Triangle.folds_onto(a: Triangle, b: Triangle, deep: f64) -> bool {
     let shared: u64 = 0
-    let tip = b.at[0]
-    for j in 0..3 {
-        let found = false
-        for i in a.ids { if i == b.ids[j] { found = true } }
-        if found { shared += 1 } else { tip = b.at[j] }
-    }
+    for i in a.ids { for j in b.ids { if i == j { shared += 1 } } }
     if shared < 2 { return false }
     if shared == 3 { return true }
     let n = a.at[1].minus(a.at[0]).cross(a.at[2].minus(a.at[0]))
     let m = b.at[1].minus(b.at[0]).cross(b.at[2].minus(b.at[0]))
-    n.dot(m) < 0.0 && tip.minus(a.at[0]).dot(n).abs() <= deep * n.len()
+    if n.dot(m) >= 0.0 { return false }
+    // the smaller triangle is measured against the plane of the larger, which rounding tilts less
+    let (up, on, other) = if n.len() >= m.len() { (n, a, b) } else { (m, b, a) }
+    let farthest: f64 = 0.0
+    for p in other.at { farthest = farthest.max(p.minus(on.at[0]).dot(up).abs() / up.len()) }
+    farthest <= deep
 }
 
 @derive(Copy) pub struct Deviation { pub samples: u64, pub mean: f64, pub largest: f64, pub at: Point }

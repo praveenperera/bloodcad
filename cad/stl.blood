@@ -8,6 +8,9 @@ namespace cad
     TooLarge
     /// A triangle that has no area once coordinates are rounded to 32 bits
     FlatTriangle
+    /// Two triangles that lie folded onto each other once coordinates are rounded to 32 bits. The shape
+    /// has a wall, a gap or an edge too thin for the file
+    FoldedTriangles
     /// Surfaces that touch, so an edge no longer has exactly two triangles in the file
     TouchingSurfaces
 }
@@ -15,10 +18,12 @@ namespace cad
 /// Rounds one coordinate to 32 bits. Adding zero turns -0 into 0, so equal places get equal bits
 fn round32(x: f64) -> f32 { x.to_f32() + 0.0f32 }
 
+fn wide(p: [f32; 3]) -> V3 { v3(p[0].to_f64(), p[1].to_f64(), p[2].to_f64()) }
+
 /// Binary STL in millimeters
 ///
 /// Checks the triangles the way a slicer reads them, by rounded position. Fails when rounding or
-/// touching surfaces would leave an open, doubled or flat triangle in the file
+/// touching surfaces would leave an open edge, or a doubled, flat or folded triangle in the file
 pub fn Solid.to_stl(s: Solid) -> Vec<u8> fails { StlError } { stl_file([s.clone()])? }
 
 /// Several solids in one binary STL, for a view of a whole plate or assembly
@@ -30,8 +35,11 @@ pub fn stl_file(solids: [Solid]) -> Vec<u8> fails { StlError } {
     let ids: Vec<u64> = []
     let rounded: Vec<[f32; 3]> = []
     let corners: Vec<u64> = []
+    let pair: Vec<u64> = []
+    let far: f64 = 0.0
     for s in solids {
         let first = rounded.len()
+        for h in s.pair { pair.push(corners.len() + h) }
         for p in s.points {
             let r = [round32(p.x), round32(p.y), round32(p.z)]
             let key = (r[0].to_bits().to_u64() << 32 | r[1].to_bits().to_u64(), r[2].to_bits())
@@ -39,6 +47,7 @@ pub fn stl_file(solids: [Solid]) -> Vec<u8> fails { StlError } {
             seen.insert(key, id)
             ids.push(id)
             rounded.push(r)
+            far = far.max(p.x.abs()).max(p.y.abs()).max(p.z.abs())
         }
         for c in s.corners { corners.push(first + c) }
     }
@@ -52,19 +61,24 @@ pub fn stl_file(solids: [Solid]) -> Vec<u8> fails { StlError } {
         if from == to { fail .FlatTriangle }
         if !edges.insert((from, to)) { fail .TouchingSurfaces }
     }
+    // a 32-bit number has 23 bits after the first, so far from the origin the steps are coarser
+    let limit = SPECK.max(far / 8_388_608.0)
+    let places = [[wide(rounded[corners[3 * t]]), wide(rounded[corners[3 * t + 1]]), wide(rounded[corners[3 * t + 2]])] for t in 0..count]
+    for h in 0..corners.len() {
+        if h < pair[h] && are_folded(places[h / 3], places[pair[h] / 3], limit) { fail .FoldedTriangles }
+    }
     let out = std.bytes.Bytes.with_capacity(84 + 50 * count)
     let title = "BloodCAD, millimeters"
     out.push_str(title)
     for _ in title.len()..80 { out.push_byte(0) }
     out.push_u32_le(count.to_u32())
     for t in 0..count {
-        let at = [rounded[corners[3 * t]], rounded[corners[3 * t + 1]], rounded[corners[3 * t + 2]]]
-        let p = [v3(c[0].to_f64(), c[1].to_f64(), c[2].to_f64()) for c in at]
+        let p = places[t]
         let n = p[1].minus(p[0]).cross(p[2].minus(p[0]))
         if n.len() == 0.0 { fail .FlatTriangle }
         let n = n.unit()
         for x in [n.x, n.y, n.z] { out.push_u32_le(round32(x).to_bits()) }
-        for c in at { for x in c { out.push_u32_le(x.to_bits()) } }
+        for c in 0..3 { for x in rounded[corners[3 * t + c]] { out.push_u32_le(x.to_bits()) } }
         out.push_u16_le(0)
     }
     std.bytes.Bytes.into_vec(move out)

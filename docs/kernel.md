@@ -23,26 +23,31 @@ three operations on each pair. Every result is judged four ways:
 - `check` reads the STL file and looks for open edges, crossing triangles, and
   folds, where two triangles that share an edge lie on each other
 
-`stress all 10000 3000` and `stress all 20000 3000` give the seeds below. They
-were not used to find the faults fixed so far.
+`stress all 10000 3000` and `stress all 20000 3000` give the counts below. "Too
+thin" is a sound solid that `to_stl` refuses, because rounding to 32 bits would
+fold a wall, a gap or an edge.
 
-| Family | Shapes | Pairs | Faulty |
-| --- | --- | ---: | ---: |
-| `mixed` | Blocks, cylinders, balls, rings at random angles | 6,000 | 2 |
-| `turned-grid` | Blocks with shared faces, turned so nothing is exact | 6,000 | 0 |
-| `nearly-flush` | Shared faces that miss by 1e-13 to 1e-3 mm | 6,000 | 5 |
-| `touching` | Contact at a corner, an edge, a face or a tangent | 6,000 | 0 |
-| `thin` | Slabs, rods and wedges down to 0.001 mm | 6,000 | 1 |
-| `curved` | Equal cylinders, balls and rings on or through each other | 6,000 | 2 |
-| `echo` | A shape and its copy, turned by up to 1 degree and moved by up to 0.1 mm | 6,000 | 250 |
-| `scale` | Sizes from 0.1 to 300 times, up to about 10 m from the origin | 6,000 | 1 |
+| Family | Shapes | Pairs | Faulty | Refused | Too thin |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `mixed` | Blocks, cylinders, balls, rings at random angles | 6,000 | 0 | 0 | 2 |
+| `turned-grid` | Blocks with shared faces, turned so nothing is exact | 6,000 | 0 | 0 | 0 |
+| `nearly-flush` | Shared faces that miss by 1e-13 to 1e-3 mm | 6,000 | 1 | 0 | 1 |
+| `touching` | Contact at a corner, an edge, a face or a tangent | 6,000 | 0 | 0 | 0 |
+| `thin` | Slabs, rods and wedges down to 0.001 mm | 6,000 | 0 | 0 | 1 |
+| `curved` | Equal cylinders, balls and rings on or through each other | 6,000 | 0 | 0 | 2 |
+| `echo` | A shape and its copy, turned by up to 1 degree and moved by up to 0.1 mm | 6,000 | 0 | 19 | 193 |
+| `scale` | Sizes from 0.1 to 300 times, up to about 10 m from the origin | 6,000 | 0 | 0 | 2 |
 
-**A Boolean can return a damaged solid without an error.** That happened in 258
-of these 48,000 pairs, about 1 in 190. 255 have folds only, and 3 also have
-crossing triangles. In 3 more pairs the STL writer refused the result because of
-a flat triangle. No result had a wrong volume, a point on the wrong side or an
-open mesh. The pairs are built to be hard, so ordinary parts should do better,
-but that rate has not been measured.
+**A damaged result is an error, not a solid.** After each operation the kernel
+looks for triangles that pass through each other or fold back onto a neighbor,
+and fails with `Tangled`. That takes about 30% of the time of the Boolean. In
+the runs above it refused no result that the judge calls sound.
+
+One faulty result got through: its triangles cross by about 0.00002 mm, the size
+below which the test does not look. A finer test would refuse sound solids. No
+result had a wrong volume, a point on the wrong side or an open mesh. The pairs
+are built to be hard, so ordinary parts should do better, but that rate has not
+been measured.
 
 Run `check FILE.stl` on every part before printing it.
 
@@ -51,26 +56,27 @@ Run `check FILE.stl` on every part before printing it.
 - **Curves are facets.** The default is within 0.01 mm. There are no exact
   curved solids, no NURBS and no STEP
 - **Details below 0.00002 mm are removed.** Walls and gaps close to that size
-  can come out folded, which is what most `echo` faults are
+  are what `Tangled` and `FoldedTriangles` refuse most often
 - **Coordinates end at 1 km from the origin.** Stay far below. An STL file holds
   32-bit numbers, so at 1 m a coordinate moves in steps of 0.00006 mm
 - **A result that touches itself** along an edge or at a point is a valid solid
   here, but `to_stl` refuses it, because the file cannot express it. That
-  happened for 1,832 results above, mostly for `curved`
+  happened for 573 results above, mostly for `turned-grid`
 - **Holes that nearly touch** are compared as facets. Curves that cross by less
   than the chord can pass in a `Profile`. A sweep with a finer tolerance then
   fails with `SelfCrossing`
 - **Flat ellipses** turn faster than the tolerance says at their two tips. The
   chord holds everywhere
 - **`loft`** needs the same number of edges in every section and refuses
-  sections in the wrong order. A strongly twisted loft can still cross itself
-  without an error
+  sections in the wrong order. A loft twisted until its walls pass through each
+  other fails with `Tangled`
 - **`chamfer_edge` and `fillet_edge`** handle one straight convex edge between
   two flat faces
 - **`Loop.inset`** moves lines and circular arcs, and refuses when an edge would
   vanish or a sharp corner touches an arc
 - **`Sketch`** solves up to a few dozen points numerically, starting from a guess
-- **`Mesh.to_solid`** does not search for triangles that pass through each other
+- **The test for crossings** misses surfaces that cross at nothing but edges and
+  corners, and crossings below 0.00002 mm
 - **`check`** does not report overlaps along shared planes in a single file.
   `check parts` does, for named parts, by looking 0.0002 mm below seven spots of
   every triangle. A thinner overlap, or one that misses all spots, stays unseen

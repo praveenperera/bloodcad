@@ -35,6 +35,8 @@ needs { std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
     let unbuilt: u64 = 0
     let samples: u64 = 0
     let touching: u64 = 0
+    let refused: u64 = 0
+    let too_thin: u64 = 0
     for o in outcomes {
         let .Some(v) = o.verdict else {
             unbuilt += 1
@@ -42,12 +44,14 @@ needs { std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
         }
         samples += v.samples
         touching += v.touching
+        if v.refused > 0 { refused += 1 }
+        if v.too_thin > 0 { too_thin += 1 }
         if v.faults.len() == 0 { continue }
         bad += 1
         let list = std.text.join([" ${f.0}:${label(f.1)}" for f in v.faults], "")
         if bad <= 12 { std.sys.Stdio.write_out("  $name ${o.seed}$list\n")? }
     }
-    std.sys.Stdio.write_out("$name: $count cases, $bad faulty, $unbuilt not built, $samples points checked, $touching results touch themselves\n")?
+    std.sys.Stdio.write_out("$name: $count cases, $bad faulty, $refused refused, $too_thin too thin for a file, $unbuilt not built, $samples points checked, $touching results touch themselves\n")?
     bad
 }
 

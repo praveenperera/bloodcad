@@ -41,7 +41,7 @@ fn Soup.quad(mut s: Soup, a: u64, b: u64, c: u64, d: u64) {
 ///
 /// All sections need the same edges in the same order. Edge `i` of one section joins edge `i` of
 /// the next, so circular corners of different radius make cone-like bands. Each section must lie on
-/// one side of its neighbors' planes. Bands of twisted sections may still cross themselves unnoticed
+/// one side of its neighbors' planes. Fails with `Tangled` when a twist pulls the bands through each other
 pub fn loft(sections: [Section], tolerance: Tolerance = Tolerance.standard()) -> Solid fails { ShapeError } {
     if sections.len() < 2 { fail .Mismatch }
     // every section gets the facet count that its roundest partner needs
@@ -100,7 +100,10 @@ pub fn loft(sections: [Section], tolerance: Tolerance = Tolerance.standard()) ->
     }
     if !forward { flip_corners(mut soup.corners) }
     let Soup { points, corners } = move soup
-    Solid.from_triangles(move points, move corners)?
+    let s = Solid.from_triangles(move points, move corners)?
+    // sections that turn too far against each other pull the walls through each other
+    if s.is_tangled() { fail .Tangled }
+    s
 }
 
 fn flip_corners(mut corners: Vec<u64>) {

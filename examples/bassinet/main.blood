@@ -92,7 +92,8 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } {
         DesignError.FramesTouch => complain("the two frames touch on their plate", 1)
         cad.ShapeError.BadTolerance => complain("chord must be from 0.00002 to 10 mm", 2)
         std.sys.IoError { .. } => complain("could not write the files", 1)
-        cad.StlError.Empty | cad.StlError.TouchingSurfaces | cad.StlError.FlatTriangle | cad.StlError.TooLarge =>
+        cad.StlError.Empty | cad.StlError.TouchingSurfaces | cad.StlError.FlatTriangle
+        | cad.StlError.FoldedTriangles | cad.StlError.TooLarge =>
             complain("a part is not a clean solid at STL precision", 1)
         other => complain("these sizes give an impossible shape: $other", 1)
     }

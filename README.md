@@ -119,10 +119,11 @@ tests in Blood. [docs/parity.md](docs/parity.md) lists the whole API of
 brepjs and how much of it works here.
 
 In 48,000 pairs of shapes chosen to break Booleans, no result had a wrong
-volume or an open surface. But 258 pairs gave a solid with folded or crossing
-triangles and no error. Most of them came from cutting a shape with its own
-slightly moved copy. [docs/kernel.md](docs/kernel.md) has the details and the
-other limits.
+volume or an open surface. One pair gave a solid with crossing triangles, by
+about 0.00002 mm. In 19 pairs the Boolean failed with an error, and in 201 the
+STL writer refused a wall or gap too thin for the file. Most of these came from
+a shape and its own slightly moved copy. [docs/kernel.md](docs/kernel.md) has
+the details and the other limits.
 
 The bassinet is also built in brepjs, which has exact curves:
 

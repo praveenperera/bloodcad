@@ -1,0 +1,81 @@
+namespace cad
+
+/// Crossings up to this depth stay unseen, in mm
+///
+/// Just above what cleaning may move, so a sound result that was cleaned is never refused
+const DEEP: f64 = 1.1 * SPECK
+
+/// Two faces count as folded onto each other when they are this close at an edge, in mm
+const CREASE: f64 = 1e-5
+
+/// A triangle lower than this may be a leftover of rounding, and its direction says nothing about a fold
+const NEEDLE: f64 = 1.5 * SPECK
+
+/// A triangle with its unit normal and smallest height. The normal is zero when it has no area
+@derive(Copy) struct Facet { at: [V3; 3], normal: V3, height: f64 }
+
+/// Whether the surface passes through itself, or folds back onto itself at an edge
+///
+/// Refusing a sound solid is worse than missing a flaw too small to see, so damage near the size of a
+/// speck passes. A solid that touches itself passes too. The search looks for edges that go through
+/// the inside of a triangle, so it misses surfaces that cross at nothing but edges and corners
+fn Solid.is_tangled(s: Solid) -> bool {
+    let facets: Vec<Facet> = Vec.with_capacity<Facet>(s.triangle_count())
+    for t in 0..s.triangle_count() {
+        let at = s.triangle(t)
+        let (height, normal) = height_and_normal(at[0], at[1], at[2])
+        facets.push(Facet { at, normal, height })
+    }
+    for h in 0..s.corners.len() {
+        let (a, b) = (facets[h / 3], facets[s.pair[h] / 3])
+        if s.leads(h) && a.height >= NEEDLE && b.height >= NEEDLE && are_folded(a.at, b.at, CREASE) { return true }
+    }
+    let tree = s.tree(0.0)
+    let stack: Vec<u64> = []
+    let found: Vec<u64> = []
+    for t in 0..facets.len() {
+        found.clear()
+        tree.collect(tree.boxes[t], mut stack, mut found)
+        for other in found {
+            if other <= t { continue }
+            if facets[t].is_pierced_by(facets[other]) || facets[other].is_pierced_by(facets[t]) { return true }
+        }
+    }
+    false
+}
+
+/// Whether two triangles that share an edge face opposite ways and lie within `limit` of each other
+fn are_folded(a: [V3; 3], b: [V3; 3], limit: f64) -> bool {
+    let n = a[1].minus(a[0]).cross(a[2].minus(a[0]))
+    let m = b[1].minus(b[0]).cross(b[2].minus(b[0]))
+    if n.dot(m) >= 0.0 { return false }
+    // the larger triangle gives the more reliable plane
+    let (up, on, other) = if n.len() >= m.len() { (n, a, b) } else { (m, b, a) }
+    for p in other { if p.minus(on[0]).dot(up).abs() > limit * up.len() { return false } }
+    true
+}
+
+/// Height of a point over the plane of the triangle
+fn Facet.over(a: Facet, p: V3) -> f64 { p.minus(a.at[0]).dot(a.normal) }
+
+/// Whether an edge of `b` goes through the inside of `a`
+fn Facet.is_pierced_by(a: Facet, b: Facet) -> bool {
+    let height = [a.over(b.at[0]), a.over(b.at[1]), a.over(b.at[2])]
+    for k in 0..3 {
+        let p = height[k]
+        let q = height[(k + 1) % 3]
+        if !(p > DEEP && q < -DEEP || p < -DEEP && q > DEEP) { continue }
+        let from = b.at[k]
+        if a.holds(from.plus(b.at[(k + 1) % 3].minus(from).times(p / (p - q)))) { return true }
+    }
+    false
+}
+
+/// Whether a point of the plane lies deeper than `DEEP` inside all three edges
+fn Facet.holds(a: Facet, x: V3) -> bool {
+    for e in 0..3 {
+        let side = a.at[(e + 1) % 3].minus(a.at[e])
+        if side.cross(x.minus(a.at[e])).dot(a.normal) <= DEEP * side.len() { return false }
+    }
+    true
+}

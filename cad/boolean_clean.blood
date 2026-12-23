@@ -40,7 +40,7 @@ fn Workshop.repair(mut w: Workshop) -> bool {
     for h in 0..w.corners.len() {
         if w.gone[h / 3] { continue }
         let done = if w.edge(h).len() <= SPECK { w.merge(h, true) }
-            else if w.is_sliver(h) { w.turn(h) }
+            else if w.is_sliver(h) { w.turn(h) || w.pinch(h) }
             else { w.unfold(h) || w.merge(h, false) }
         if done { changed = true }
     }
@@ -119,19 +119,32 @@ fn Workshop.merge(mut w: Workshop, h: u64, speck: bool) -> bool {
         if shared != 2 || w.fan(before(h)).len() <= 3 || w.fan(before(g)).len() <= 3 { return false }
     }
     let end = w.corners[after(h)]
-    let ring = w.corners[h] == end
     for k in fan { w.corners[k] = end }
-    let la = w.pair[after(h)]
-    let lb = w.pair[before(h)]
-    w.link(la, lb)
-    let ra = w.pair[after(g)]
-    let rb = w.pair[before(g)]
-    w.link(ra, rb)
     w.gone[h / 3] = true
     w.gone[g / 3] = true
-    // the edge ran around a neck that has no width, so the surface parts there
-    if ring && !w.gone[lb / 3] && !w.gone[rb / 3] && !w.fan(lb).contains(rb) { w.renumber(rb) }
-    if speck { for k in [la, lb, ra, rb] { w.untangle(k, SPECK) } }
+    // the two other sides of a flat triangle lie on each other. The triangles may share more than
+    // one edge, so follow each live side through them until the next live one. Every step uses up
+    // one of the four dead sides, so this ends
+    let live: Vec<u64> = []
+    for k in [after(h), before(h), after(g), before(g)] { if !w.gone[w.pair[k] / 3] { live.push(w.pair[k]) } }
+    let across: Vec<u64> = []
+    for k in live {
+        let far = w.pair[k]
+        while w.gone[far / 3] {
+            let base = if far / 3 == h / 3 { h } else { g }
+            far = w.pair[if far == after(base) { before(base) } else { after(base) }]
+        }
+        across.push(far)
+    }
+    for i in 0..live.len() { w.pair[live[i]] = across[i] }
+    // an edge around a neck that has no width leaves two fans at the point, so the surface parts there
+    let around: Vec<u64> = []
+    for k in live {
+        let from = if w.corners[k] == end { k } else { after(k) }
+        if around.len() == 0 { around = w.fan(from) }
+        if w.corners[from] == end && !around.contains(from) { w.renumber(from) }
+    }
+    if speck { for k in live { w.untangle(k, SPECK) } }
     true
 }
 
@@ -191,8 +204,8 @@ fn Workshop.turn(mut w: Workshop, h: u64) -> bool {
     let c = w.at(before(h))
     let d = w.at(before(g))
     let (height, normal) = height_and_normal(b, a, d)
-    // the neighbor has to be a real triangle, or two slivers could turn forever
-    if height <= SPECK { return false }
+    // two slivers side by side have no direction to keep, only a shorter edge to gain
+    if height <= SPECK { return d.minus(c).len() < 0.9 * b.minus(a).len() && w.swap_edge(h) }
     // slivers could also chase each other around a point. That cannot happen while the two angles
     // across the edge add up to more than a half turn, as in a Delaunay flip
     let across = a.minus(c).cross(b.minus(c)).len() * a.minus(d).dot(b.minus(d))
@@ -200,6 +213,15 @@ fn Workshop.turn(mut w: Workshop, h: u64) -> bool {
     if across >= 0.0 { return false }
     if height_and_normal(a, d, c).1.dot(normal) <= 0.0 || height_and_normal(d, b, c).1.dot(normal) <= 0.0 { return false }
     w.swap_edge(h)
+}
+
+/// Closes the short side of a sliver whose tip lies beside one end of the long side `h`
+///
+/// Turning the long side would only make another sliver there
+fn Workshop.pinch(mut w: Workshop, h: u64) -> bool {
+    let short = if w.edge(after(h)).len() < w.edge(before(h)).len() { after(h) } else { before(h) }
+    if w.edge(short).len() > 2.0 * SPECK { return false }
+    w.merge(short, true) || w.merge(w.pair[short], true)
 }
 
 /// Swaps the edge between two triangles that lie on each other, if that takes away overlap
