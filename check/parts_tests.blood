@@ -201,6 +201,62 @@ test "bodies on a wall without thickness do not hide the rest of it" {
     }
 }
 
+/// Whether a lid of 34 x 34 squares with a window has one there
+priv fn lid_covers(window: u64, i: u64, j: u64) -> bool { i < 34 && j < 34 && !(i >= 21 && i < 21 + window && j >= 21 && j < 21 + window) }
+
+test "a body of many small triangles with a window shows the wall in the window" {
+    let all = block_at([10.0, 10.0, 10.0], 0.0, 0.0, 0.0)
+    for p in block_at([8.0, 8.0, 8.0], 1.0, 1.0, 2.0, true) { all.push(p) }
+    // a lid of 0.25 mm squares, whose corners are none of the cavity, with a window of 1 x 1 mm or none
+    for wide in [4u64, 0] {
+        let covered = all.clone()
+        for i in 0..34u64 { for j in 0..34u64 {
+            if !lid_covers(wide, i, j) { continue }
+            let (x, y) = (0.625 + 0.25 * i.to_f64(), 0.625 + 0.25 * j.to_f64())
+            let p = block_at([0.25, 0.25, 2.0], x, y, 10.0)
+            for t in 0..(p.len() / 3) {
+                let (a, b, c) = (p[3 * t], p[3 * t + 1], p[3 * t + 2])
+                // the sides between two squares are left out
+                let on_x = a.x == b.x && a.x == c.x && if a.x > x { lid_covers(wide, i + 1, j) } else { i > 0 && lid_covers(wide, i - 1, j) }
+                let on_y = a.y == b.y && a.y == c.y && if a.y > y { lid_covers(wide, i, j + 1) } else { j > 0 && lid_covers(wide, i, j - 1) }
+                if !on_x && !on_y { for q in [a, b, c] { covered.push(q) } }
+            }
+        } }
+        provide { std.tasks.PoolTasks } {
+            let r = Mesh.parse(cube_file(covered))?.report()
+            assert r.bad_edges == 0 && r.crossing == 0 && r.folded == 0 && r.parts == 3 && r.is_clean() == (wide == 0)
+            match r.skin_at {
+                .Some(p) => assert wide == 4 && p.x > 5.875 && p.x < 6.875 && p.y > 5.875 && p.y < 6.875 && p.z == 10.0
+                .None => assert wide == 0
+            }
+        }
+    }
+}
+
+priv fn on_rim(i: f64, sides: u64, z: f64) -> Point {
+    let turn = 2.0 * std.f64.PI * i / sides.to_f64()
+    Point { x: 30.0 * std.f64.cos(turn), y: 30.0 * std.f64.sin(turn), z }
+}
+
+test "round bodies whose triangles all meet in the middle are compared quickly" {
+    // two cylinders on one axis that touch. With every pair at the middle cut into pieces, this took minutes
+    let sides: u64 = 256
+    let all: Vec<Point> = []
+    // the second one is turned by half a side, so that the two share no edge
+    for (low, high, turn) in [(0.0f64, 10.0f64, 0.0f64), (10.0, 20.0, 0.5)] {
+        let (under, over) = (Point { x: 0.0, y: 0.0, z: low }, Point { x: 0.0, y: 0.0, z: high })
+        for i in 0..sides {
+            let (from, to) = (i.to_f64() + turn, ((i + 1) % sides).to_f64() + turn)
+            let (a, b, c, d) = (on_rim(from, sides, low), on_rim(to, sides, low), on_rim(to, sides, high), on_rim(from, sides, high))
+            for p in [under, b, a, over, d, c, a, b, c, a, c, d] { all.push(p) }
+        }
+    }
+    provide { std.tasks.PoolTasks } {
+        let r = Mesh.parse(cube_file(all))?.report()
+        assert r.triangles == 8 * sides && r.skins == 0 && r.crossing == 0 && r.folded == 0
+    }
+}
+
 test "a wall without thickness counts in narrow triangles too" {
     // far from the origin, where files round to 0.004 mm, a ceiling in strips of 0.008 mm
     let (from, count) = (32768.0f64, 512u64)

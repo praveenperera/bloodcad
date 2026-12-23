@@ -85,8 +85,8 @@ refused results are a `cut` of a shape and its almost equal copy, which leaves a
 reaches the outer face of a part, and names its place. Two bodies that touch look the same
 at the faces themselves. So it looks a little farther: nothing on both sides is such a
 wall, and material on both sides is contact, which is fine. Where other bodies cover a
-part of such a wall, the rest still counts. A body thinner than 0.0001 mm that touches
-another one is taken for a wall without thickness too.
+part of such a wall, the rest still counts. Two bodies that touch and are both thinner
+than about 0.0001 mm are taken for a wall without thickness too.
 
 **A damaged result is an error, not a solid.** After each operation the kernel
 looks for triangles that pass through each other or fold back onto a neighbor,

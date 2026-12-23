@@ -77,12 +77,14 @@ fn Contacts.folded(c: Contacts) -> u64 {
 /// Where two triangles of different surfaces are the two sides of a wall without thickness
 ///
 /// Two bodies that touch look the same there. So this looks a little beyond both triangles: a wall has nothing on
-/// either side, and bodies in contact have material on both. Bodies thinner than that look are taken for a wall
+/// either side, and bodies in contact have material on both. Two bodies that are both thinner than that look are taken
+/// for a wall
 fn Tree.skin(t: Tree, a: Triangle, b: Triangle, deep: f64) -> Option<Patch> {
     match a.contact(b, deep) { .Apart | .Fold => return .None, _ => {} }
     let n = b.at[1].minus(b.at[0]).cross(b.at[2].minus(b.at[0]))
     let m = a.at[1].minus(a.at[0]).cross(a.at[2].minus(a.at[0]))
     let whole = if n.len() >= m.len() { b.shade(a, n, deep) } else { a.shade(b, m, deep) }
+    if Patch.of(whole).area <= SPECK_OF_WALL { return .None }
     let up = Point { x: 0.0, y: 0.0, z: 0.0 }.along(n, 1.0 / n.len())
     // just far enough that rounding cannot put a face there. What counts is the rounding across the wall, which is
     // small for a flat wall at z = 10 even when x is large
@@ -110,16 +112,17 @@ fn Triangle.height_over(t: Triangle, p: Point, up: Point) -> f64 {
     t.at[0].minus(p).dot(n) / up.dot(n)
 }
 
-/// Into how many pieces the place between two triangles is cut at most. The rest is judged as it is
-const MOST_PIECES: u64 = 500
+/// Smaller places say nothing about a wall, in mm2. Triangles that meet at a corner only share about that much
+const SPECK_OF_WALL: f64 = 1e-12
 
 /// Cuts a flat outline along every other triangle that lies on it. What is above and below is the same all over
 /// each piece then, while a body on a part of a wall would hide the rest of it
+///
+/// A piece takes along only the triangles that still lie on it. So a body of many small ones costs about as much time as
+/// it has triangles there, and no limit has to leave a part of the wall out
 fn Tree.pieces_under(t: Tree, move whole: Vec<Point>, a: Triangle, b: Triangle, up: Point, deep: f64) -> Vec<Vec<Point>> {
-    if whole.is_empty() { return [] }
     let (low, high) = bounds(whole)
-    let whole_at = whole[0]
-    let all: Vec<Vec<Point>> = [whole]
+    let on: Vec<u64> = []
     let stack: Vec<u64> = [0]
     while stack.try_pop() is .Some(at) {
         let c = t.cells[at]
@@ -131,27 +134,48 @@ fn Tree.pieces_under(t: Tree, move whole: Vec<Point>, a: Triangle, b: Triangle, 
         }
         for k in c.first..c.end {
             let o = t.triangles[t.order[k]]
-            if o.ids == a.ids || o.ids == b.ids || all.len() > MOST_PIECES { continue }
+            if o.ids == a.ids || o.ids == b.ids { continue }
             let n = o.at[1].minus(o.at[0]).cross(o.at[2].minus(o.at[0]))
-            if n.dot(up).abs() < 0.99 * n.len() || o.gap_to(whole_at, up) > deep { continue }
-            let next: Vec<Vec<Point>> = []
-            for piece in all {
-                let rest = piece.clone()
-                let outside: Vec<Vec<Point>> = []
-                for side in 0..3 {
-                    let way = n.cross(o.at[(side + 1) % 3].minus(o.at[side]))
-                    outside.push(kept_side(rest, o.at[side], way, -1.0))
-                    rest = kept_side(rest, o.at[side], way, 1.0)
-                }
-                // a triangle beside the piece leaves it whole
-                if Patch.of(rest).area <= 1e-9 * Patch.of(piece).area { next.push(piece.clone()); continue }
-                next.push(rest)
-                for x in outside { if x.len() > 2 { next.push(x.clone()) } }
-            }
-            all = next
+            if n.dot(up).abs() < 0.99 * n.len() || o.gap_to(whole[0], up) > deep { continue }
+            on.push(t.order[k])
         }
     }
-    all
+    let done: Vec<Vec<Point>> = []
+    let open: Vec<(Vec<Point>, Vec<u64>)> = [(whole, on)]
+    while open.try_pop() is .Some((piece, others)) {
+        let there = [i for i in others if t.triangles[i].covers_some(piece)]
+        if there.is_empty() { done.push(piece); continue }
+        // one from the middle of the list, as neighbors in it lie next to each other, leaves about half on each side
+        let k = there.len() / 2
+        let o = t.triangles[there[k]]
+        let left = [i for i in there if i != there[k]]
+        let n = o.at[1].minus(o.at[0]).cross(o.at[2].minus(o.at[0]))
+        let rest = piece
+        for side in 0..3 {
+            let way = n.cross(o.at[(side + 1) % 3].minus(o.at[side]))
+            let outside = kept_side(rest, o.at[side], way, -1.0)
+            if Patch.of(outside).area > SPECK_OF_WALL { open.push((outside, left.clone())) }
+            rest = kept_side(rest, o.at[side], way, 1.0)
+        }
+        open.push((rest, left))
+    }
+    done
+}
+
+/// Whether a triangle lies on more than a speck of a flat outline in about the same plane
+fn Triangle.covers_some(t: Triangle, outline: [Point]) -> bool {
+    let (low, high) = bounds(outline)
+    let (from, to) = bounds(t.at)
+    // a plane that is not along an axis may have the other box beside it by rounding
+    let near = 1e-3
+    if from.x > high.x + near || to.x < low.x - near || from.y > high.y + near || to.y < low.y - near || from.z > high.z + near || to.z < low.z - near { return false }
+    let n = t.at[1].minus(t.at[0]).cross(t.at[2].minus(t.at[0]))
+    let rest = outline.to_vec()
+    for side in 0..3 {
+        rest = kept_side(rest, t.at[side], n.cross(t.at[(side + 1) % 3].minus(t.at[side])), 1.0)
+        if rest.len() < 3 { return false }
+    }
+    Patch.of(rest).area > SPECK_OF_WALL
 }
 
 /// How far the closest corner is from a plane with a unit normal
