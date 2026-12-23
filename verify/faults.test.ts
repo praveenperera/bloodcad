@@ -13,7 +13,7 @@ import { checkLedger, countTable, docs, readWorld, withTable } from "./ledger.ts
 import { linesOf, missing } from "./docs.ts";
 import { difference, distance, count } from "./measure.ts";
 import { readStl, type Triangle, type Vec } from "./mesh.ts";
-import { parseZip } from "./threemf.ts";
+import { parse3mf, parseZip, tags } from "./threemf.ts";
 import { draw, leftOut, readObjects, rowsThrough, type Layer, type Placed } from "./orca/gcode.ts";
 
 const out = fileURLToPath(new URL("../out/", import.meta.url));
@@ -342,6 +342,29 @@ describe("the reader of archives", () => {
     spoil?.(tail);
     return Buffer.concat([...bodies, directory, tail]);
   };
+  /** A file with one triangle, whose parts can be replaced */
+  const model = (change: Record<string, string> = {}) => wide({
+    "[Content_Types].xml": `<Types><Default Extension="rels" ContentType="r"/><Override PartName="/3D/3dmodel.model" ContentType="m"/></Types>`,
+    "_rels/.rels": `<Relationships><Relationship Target="3D/3dmodel.model" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>`,
+    "3D/3dmodel.model": `<model><resources><object id="1"><mesh><vertices><vertex x="0" y="0" z="0"/><vertex x="1" y="0" z="0"/><vertex x="0" y="1" z="0"/></vertices><triangles><triangle v1="0" v2="1" v3="2"/></triangles></mesh></object></resources><build><item objectid="1"/></build></model>`,
+    ...change,
+  });
+  test("reads the forms of XML that are legal, and refuses broken ones", () => {
+    const names = (xml: string) => tags(xml).filter(({ open }) => open).map(({ name, attributes }) => [name, attributes.n]);
+    for (const head of ["", '<?xml version="1.0"?>\n', "\uFEFF<?xml version='1.0' encoding='utf-8' standalone='yes'?>", "<!-- a > b -->"]) {
+      assert.deepEqual(names(`${head}<a n='1 "x"'><b n="&lt;&amp;lt;&#65;&#x42;&apos;"/></a>`), [["a", '1 "x"'], ["b", "<&lt;AB'"]]);
+    }
+    for (const broken of ['<?xml version="1.0" encoding="utf-16"?><a/>', "<a><b></a></b>", "<a", '<a n="1/>']) assert.throws(() => tags(broken), broken);
+  });
+  test("reads a model at a path without a slash, with its type for itself, and without a name or a unit", () => {
+    const { objects, unit, untyped } = parse3mf(model(), "x");
+    assert.deepEqual([objects.get("1")!.name, objects.get("1")!.mesh!.triangles, unit, untyped], [undefined, [[0, 1, 2]], undefined, []]);
+  });
+  test("refuses an entry without a type unless asked not to", () => {
+    const file = model({ "Metadata/a.config": "" });
+    assert.throws(() => parse3mf(file, "x"), /^Error: Metadata\/a\.config has no content type$/);
+    assert.deepEqual(parse3mf(file, "x", true).untyped, ["Metadata/a.config"]);
+  });
   test("reads the ZIP64 form that OpenSCAD writes", () => {
     const read = parseZip(wide({ "a.txt": "first", "b/c.txt": "the second" }), "x");
     assert.deepEqual([...read].map(([name, data]) => [name, data.toString()]), [["a.txt", "first"], ["b/c.txt", "the second"]]);

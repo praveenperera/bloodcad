@@ -7,8 +7,8 @@ export type Mesh = { points: Point[]; triangles: [number, number, number][] };
 export type Material = { name: string; color: string };
 /** Triangles that name a base material of their own, or carry the brush strokes of OrcaSlicer, by their number */
 export type Faces = Map<number, { material?: Material; brush?: string }>;
-/** An object, with the base material that it names */
-export type ThreeMfObject = { name: string; material?: Material; mesh?: Mesh; faces: Faces; components: { id: string; transform: number[] }[] };
+/** An object, with the base material that it names. The standard does not ask for a name */
+export type ThreeMfObject = { name?: string; material?: Material; mesh?: Mesh; faces: Faces; components: { id: string; transform: number[] }[] };
 export type ThreeMf = {
   names: string[];
   parts: Map<string, string>;
@@ -64,20 +64,25 @@ export function parseZip(data: Buffer, path: string): Map<string, Buffer> {
   return entries;
 }
 
+const marks: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
+/** Puts back the characters that XML writes as `&amp;` and the like */
+export const unescaped = (text: string): string => text.replace(/&(?:(amp|lt|gt|quot|apos)|#(\d+)|#x([\da-f]+));/gi, (_, name, decimal, hex) =>
+  name ? marks[name.toLowerCase()] : String.fromCodePoint(decimal ? Number(decimal) : parseInt(hex, 16)));
+
 type Tag = { name: string; attributes: Record<string, string>; close: boolean; open: boolean; text: string };
 /** Splits plain XML, as 3MF files have it, and fails for tags that do not nest */
 export function tags(xml: string): Tag[] {
   const found: Tag[] = [];
   const stack: string[] = [];
-  const body = xml.replace(/^<\?xml version=(["'])1\.0\1 encoding=(["'])utf-8\2\?>\s*/i, "");
+  const body = xml.replace(/^\uFEFF?<\?xml version=(["'])1\.0\1(?:\s+encoding=(["'])utf-8\2)?(?:\s+standalone=(["'])(?:yes|no)\3)?\s*\?>\s*/i, "").replace(/<!--[\s\S]*?-->\s*/g, "");
   let last = 0;
-  for (const match of body.matchAll(/<(\/?)([\w:]+)((?:\s+[\w:]+="[^"<]*")*)\s*(\/?)>([^<]*)/g)) {
+  for (const match of body.matchAll(/<(\/?)([\w:]+)((?:\s+[\w:.-]+=(?:"[^"<]*"|'[^'<]*'))*)\s*(\/?)>([^<]*)/g)) {
     if (match.index !== last) throw new Error(`XML is broken near ${body.slice(last, last + 40)}`);
     last = match.index + match[0].length;
     const [, close, name, list, single, text] = match;
     if (close && stack.pop() !== name) throw new Error(`</${name}> closes nothing`);
     if (!close && !single) stack.push(name);
-    const attributes = Object.fromEntries([...list.matchAll(/([\w:]+)="([^"]*)"/g)].map((a) => [a[1], a[2]]));
+    const attributes = Object.fromEntries([...list.matchAll(/([\w:.-]+)=(?:"([^"]*)"|'([^']*)')/g)].map((a) => [a[1], unescaped(a[2] ?? a[3])]));
     found.push({ name, attributes, close: !!close, open: !close, text: text.trim() });
   }
   if (last !== body.length || stack.length) throw new Error("XML ends early");
@@ -91,22 +96,27 @@ const number = (text: string) => {
 };
 const still = [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0];
 const transform = (text?: string) => {
-  const values = text === undefined ? still : text.split(" ").map(number);
+  const values = text === undefined ? still : text.trim().split(/\s+/).map(number);
   if (values.length !== 12) throw new Error("a transform needs 12 numbers");
   return values;
 };
 
-/** Reads a 3MF file. Positions are rounded to single precision, as in slicers. Entries without a content type are refused unless `lenient` */
+/**
+ * Reads a 3MF file. Positions are rounded to single precision, as in slicers. Entries without a content type and colors that are not
+ * base materials are refused unless `lenient`
+ */
 export const read3mf = (path: string, lenient = false): ThreeMf => parse3mf(readFileSync(path), path, lenient);
 /** Reads a 3MF file from memory. `path` is for messages */
 export function parse3mf(data: Buffer, path: string, lenient = false): ThreeMf {
   const entries = parseZip(data, path);
   const text = new Map([...entries].map(([name, bytes]) => [name, bytes.toString("utf8")]));
   const relation = tags(text.get("_rels/.rels") ?? "").find((t) => t.attributes.Type === "http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel");
-  const model = text.get(relation?.attributes.Target?.slice(1) ?? "");
+  const model = text.get(relation?.attributes.Target?.replace(/^\.?\//, "") ?? "");
   if (!model) throw new Error(`${path} has no model`);
-  const types = tags(text.get("[Content_Types].xml") ?? "").filter((t) => t.name === "Default" && t.open).map((t) => t.attributes.Extension);
-  const untyped = [...entries.keys()].filter((name) => name !== "[Content_Types].xml" && !types.includes(name.split(".").pop()!));
+  const listed = tags(text.get("[Content_Types].xml") ?? "").filter(({ open }) => open);
+  const typed = (tag: string, key: string) => new Set(listed.filter(({ name }) => name === tag).map(({ attributes }) => (attributes[key] ?? "").toLowerCase()));
+  const [endings, places] = [typed("Default", "Extension"), typed("Override", "PartName")];
+  const untyped = [...entries.keys()].filter((name) => name !== "[Content_Types].xml" && !endings.has(name.split(".").pop()!.toLowerCase()) && !places.has(`/${name.toLowerCase()}`));
   if (untyped.length && !lenient) throw new Error(`${untyped[0]} has no content type`);
   const result: ThreeMf = { names: [...entries.keys()], parts: text, metadata: new Map(), materials: new Map(), objects: new Map(), items: [], untyped };
   let object: ThreeMfObject | undefined, list: Material[] | undefined;
@@ -121,16 +131,16 @@ export function parse3mf(data: Buffer, path: string, lenient = false): ThreeMf {
     if (name === "base") list!.push({ name: a.name, color: a.displaycolor });
     if (name === "object") {
       // the standard asks for a list that comes first
-      const material = a.pid === undefined ? undefined : result.materials.get(a.pid)?.[number(a.pindex)];
-      if (a.pid !== undefined && !material) throw new Error(`object ${a.id} has a material that does not exist`);
-      result.objects.set(a.id, (object = { name: a.name, material, faces: new Map(), components: [] }));
+      const material = a.pid === undefined ? undefined : result.materials.get(a.pid)?.[Number(a.pindex)];
+      if (a.pid !== undefined && !material && !lenient) throw new Error(`object ${a.id} has a material that does not exist`);
+      result.objects.set(a.id, (object = { name: a.name || undefined, material, faces: new Map(), components: [] }));
     }
     if (name === "mesh") object!.mesh = { points: [], triangles: [] };
     if (name === "vertex") object!.mesh!.points.push([a.x, a.y, a.z].map((x) => Math.fround(number(x))) as Point);
     if (name === "triangle") {
-      const material = a.pid === undefined ? undefined : result.materials.get(a.pid)?.[number(a.p1)];
+      const material = a.pid === undefined ? undefined : result.materials.get(a.pid)?.[Number(a.p1)];
       // the standard wants a material for the whole object too, for the triangles without one
-      if (a.pid !== undefined && !(material && object!.material)) throw new Error(`a triangle names a material that does not exist, or its object has none`);
+      if (a.pid !== undefined && !(material && object!.material) && !lenient) throw new Error(`a triangle names a material that does not exist, or its object has none`);
       if (material || a.paint_color) object!.faces.set(object!.mesh!.triangles.length, { material, brush: a.paint_color });
       object!.mesh!.triangles.push([number(a.v1), number(a.v2), number(a.v3)]);
     }
