@@ -1,0 +1,333 @@
+namespace cad
+
+fn mate_face(x: f64, y: f64, z: f64, normal: Direction) -> Plane { Plane { origin: v3(x, y, z), x: mate_square(normal), normal } }
+fn mate_face_at(at: V3, normal: Direction) -> Plane { mate_face(at.x, at.y, at.z, normal) }
+fn mate_line(through: V3, direction: Direction) -> Axis { Axis { through, direction } }
+
+fn mate_nodes(names: [str]) -> Mates fails { AssemblyError } {
+    let root = AssemblyNode.new("root")?
+    for name in names { root = root.add_child(AssemblyNode.new(name)?)? }
+    root.mates()
+}
+fn mate_pair_of(rule: MateRule) -> MateSolution fails { AssemblyError, MateError, MateFailure } {
+    mate_nodes(["a", "b"])?.fix("a")?.add_mate("a", "b", rule)?.solve_assembly()?
+}
+fn mate_place_of(rule: MateRule) -> Affine fails { AssemblyError, MateError, MateFailure } {
+    mate_pair_of(rule)?.pose("b")?.map()
+}
+
+test "mates pin a box face to face" {
+    // the lower box is 10 by 10 by 10 at the origin, the upper one has its own corner at the origin
+    let stack = mate_nodes(["lower", "upper"])?.fix("lower")?
+        .add_mate("lower", "upper", .Coincident { pair: .PlanePlane { stays: mate_face(5.0, 5.0, 10.0, Z_AXIS), moves: mate_face(5.0, 5.0, 0.0, Z_AXIS.reversed()) } })?
+    let loose = stack.solve_assembly()?
+    assert same_place(loose.pose("upper")?.map(), Affine.shift(v3(0.0, 0.0, 10.0)), 0.0)
+    // a box on a table still slides both ways and turns
+    assert loose.freedom_of("upper")? == 3 && loose.freedom_of("lower")? == 0
+    let pinned = stack
+        .add_mate("lower", "upper", .Coincident { pair: .PlanePlane { stays: mate_face(10.0, 5.0, 5.0, X_AXIS), moves: mate_face(4.0, 1.0, 1.0, X_AXIS) } })?
+        .add_mate("lower", "upper", .Distance { pair: .PlanePlane { stays: mate_face(5.0, 0.0, 5.0, Y_AXIS.reversed()), moves: mate_face(1.0, 0.0, 1.0, Y_AXIS.reversed()) }, gap: 2.0 })?
+        .solve_assembly()?
+    assert same_place(pinned.pose("upper")?.map(), Affine.shift(v3(6.0, -2.0, 10.0)), 1e-12)
+    assert pinned.degrees_of_freedom() == 0
+    assert same_place(pinned.pose("root")?.map(), Affine.shift(v3(0.0, 0.0, 0.0)), 0.0)
+    assert (try pinned.pose("lid")) is .Err(.NoSuchNode { .. }) && (try pinned.freedom_of("lid")) is .Err(.NoSuchNode { .. })
+}
+
+test "a tilted face turns flat against its partner" {
+    let tilt = Affine.turn_x(20.0).then(Affine.turn_z(35.0)).then(Affine.shift(v3(1.0, 2.0, 3.0)))
+    let slope = mate_face_at(ORIGIN, Z_AXIS).carried(tilt)
+    let place = mate_place_of(.Distance { pair: .PlanePlane { stays: mate_face(0.0, 0.0, 5.0, Z_AXIS), moves: slope }, gap: 1.5 })?
+    assert close_to(mate_pointed(slope.normal, place).vector(), v3(0.0, 0.0, 1.0), 1e-12)
+    assert near(place.point(slope.origin).z, 6.5, 1e-12)
+}
+
+test "every pair of geometry lands where brepjs puts it" {
+    let pin = mate_line(v3(1.0, 0.0, 0.0), Z_AXIS)
+    let post = mate_line(v3(3.0, 4.0, 5.0), Z_AXIS)
+    let rail = mate_line(ORIGIN, Z_AXIS)
+    assert close_to(mate_place_of(.Coincident { pair: .PointPoint { stays: v3(0.0, 0.0, 10.0), moves: ORIGIN } })?.point(ORIGIN), v3(0.0, 0.0, 10.0), 0.0)
+    // the gap keeps the direction in which the points were apart
+    assert close_to(mate_place_of(.Distance { pair: .PointPoint { stays: ORIGIN, moves: v3(0.0, 3.0, 4.0) }, gap: 10.0 })?.point(v3(0.0, 3.0, 4.0)), v3(0.0, 6.0, 8.0), 1e-12)
+    assert close_to(mate_place_of(.Distance { pair: .PointPoint { stays: ORIGIN, moves: ORIGIN }, gap: 2.0 })?.point(ORIGIN), v3(2.0, 0.0, 0.0), 1e-12)
+    assert close_to(mate_place_of(.Coincident { pair: .PlanePoint { stays: mate_face(0.0, 0.0, 10.0, Z_AXIS), moves: v3(1.0, 2.0, 3.0) } })?.point(ORIGIN), v3(0.0, 0.0, 7.0), 1e-12)
+    assert close_to(mate_place_of(.Distance { pair: .PointPlane { stays: v3(0.0, 0.0, 10.0), moves: mate_face(0.0, 0.0, 2.0, Z_AXIS) }, gap: 3.0 })?.point(ORIGIN), v3(0.0, 0.0, 5.0), 1e-12)
+    assert close_to(mate_place_of(.Coincident { pair: .AxisPoint { stays: rail, moves: v3(3.0, 4.0, 5.0) } })?.point(ORIGIN), v3(-3.0, -4.0, 0.0), 1e-12)
+    assert close_to(mate_place_of(.Distance { pair: .AxisPoint { stays: rail, moves: v3(3.0, 4.0, 5.0) }, gap: 10.0 })?.point(ORIGIN), v3(3.0, 4.0, 0.0), 1e-12)
+    assert close_to(mate_place_of(.Distance { pair: .PointAxis { stays: ORIGIN, moves: post }, gap: 10.0 })?.point(ORIGIN), v3(3.0, 4.0, 0.0), 1e-12)
+    assert close_to(mate_place_of(.Concentric { stays: rail, moves: pin })?.point(ORIGIN), v3(-1.0, 0.0, 0.0), 1e-12)
+    assert close_to(mate_place_of(.Distance { pair: .AxisAxis { stays: rail, moves: pin }, gap: 5.0 })?.point(ORIGIN), v3(4.0, 0.0, 0.0), 1e-12)
+    // axes that point against each other still end up in the same direction
+    let down = mate_line(v3(0.0, 0.0, 2.0), Z_AXIS.reversed())
+    assert close_to(mate_pointed(down.direction, mate_place_of(.Concentric { stays: rail, moves: down })?).vector(), v3(0.0, 0.0, 1.0), 1e-12)
+}
+
+test "an angle mate leaves the asked angle" {
+    let up = mate_face(0.0, 0.0, 0.0, Z_AXIS)
+    for (degrees, want) in [(45.0f64, 45.0f64), (0.0, 0.0), (180.0, 180.0), (90.0, 90.0), (270.0, 90.0), (-30.0, 30.0)] {
+        let place = mate_place_of(.Angle { stays: up, moves: mate_face(0.0, 0.0, 0.0, X_AXIS), degrees })?
+        let normal = mate_pointed(X_AXIS, place).vector()
+        assert near(std.f64.atan2(std.f64.hypot(normal.x, normal.y), normal.z) * 180.0 / std.f64.PI, want, 1e-9)
+        assert close_to(place.point(ORIGIN), ORIGIN, 0.0)
+    }
+    assert mate_pair_of(.Angle { stays: up, moves: up, degrees: 45.0 })?.freedom_of("b")? == 5
+}
+
+test "a shaft in a bore with a shoulder and a key has no freedom left" {
+    let bore = Affine.turn_y(30.0).then(Affine.turn_z(50.0)).then(Affine.shift(v3(7.0, -2.0, 4.0)))
+    let shoulder = mate_face_at(v3(8.0, 0.0, 20.0), Z_AXIS).carried(bore)
+    let base = mate_nodes(["housing", "shaft"])?.fix("housing")?
+        .add_mate("housing", "shaft", .Concentric { stays: mate_axis_by(mate_line(ORIGIN, Z_AXIS), bore), moves: mate_line(v3(0.0, 1.0, 0.0), X_AXIS) })?
+        .add_mate("housing", "shaft", .Coincident { pair: .PlanePlane { stays: shoulder, moves: mate_face(3.0, 0.0, 0.0, X_AXIS) } })?
+    let turning = base.solve_assembly()?
+    assert turning.freedom_of("shaft")? == 1
+    let place = turning.pose("shaft")?.map()
+    assert close_to(place.point(v3(3.0, 1.0, 0.0)), bore.point(v3(0.0, 0.0, 20.0)), 1e-9)
+    let key = mate_face_at(ORIGIN, Y_AXIS).carried(bore)
+    let keyed = base.add_mate("housing", "shaft", .Angle { stays: key, moves: mate_face(0.0, 0.0, 0.0, Y_AXIS), degrees: 0.0 })?.solve_assembly()?
+    assert keyed.degrees_of_freedom() == 0
+    assert close_to(mate_pointed(Y_AXIS, keyed.pose("shaft")?.map()).vector(), key.normal.vector(), 1e-6)
+}
+
+test "a chain solves whatever the order of its mates" {
+    let up = Z_AXIS
+    let floor = mate_face(0.0, 0.0, 0.0, up.reversed())
+    let solved = mate_nodes(["base", "mid", "top"])?
+        .add_mate("mid", "top", .Distance { pair: .PlanePlane { stays: mate_face(0.0, 0.0, 5.0, up), moves: floor }, gap: 3.0 })?
+        .add_mate("base", "mid", .Coincident { pair: .PlanePlane { stays: mate_face(0.0, 0.0, 10.0, up), moves: floor } })?
+        .solve_assembly()?
+    assert near(solved.pose("mid")?.map().point(ORIGIN).z, 10.0, 1e-12)
+    assert near(solved.pose("top")?.map().point(ORIGIN).z, 18.0, 1e-12)
+}
+
+fn mate_touch(stays: V3, moves: V3) -> MateRule { .Coincident { pair: .PointPoint { stays, moves } } }
+
+test "a later mate moves earlier parts again" {
+    let up = mate_face(0.0, 0.0, 0.0, Z_AXIS)
+    // b slides on a until c, which hangs on both of them, pulls it along
+    let solved = mate_nodes(["a", "b", "c"])?.fix("a")?
+        .add_mate("a", "b", .Coincident { pair: .PlanePlane { stays: up, moves: up } })?
+        .add_mate("b", "c", mate_touch(ORIGIN, ORIGIN))?
+        .add_mate("a", "c", mate_touch(v3(10.0, 0.0, 0.0), ORIGIN))?
+        .solve_assembly()?
+    assert close_to(solved.pose("b")?.map().point(ORIGIN), v3(10.0, 0.0, 0.0), 1e-9)
+    assert close_to(solved.pose("c")?.map().point(ORIGIN), v3(10.0, 0.0, 0.0), 1e-9)
+    // b turns around z and c around every axis
+    assert solved.freedom_of("b")? == 1 && solved.freedom_of("c")? == 3 && solved.degrees_of_freedom() == 4
+}
+
+test "a loop of parts closes" {
+    let loop_of = mate_nodes(["a", "b", "c"])?.fix("a")?
+        .add_mate("a", "b", mate_touch(v3(1.0, 0.0, 0.0), ORIGIN))?.add_mate("b", "c", mate_touch(ORIGIN, ORIGIN))?.add_mate("c", "b", mate_touch(ORIGIN, ORIGIN))?
+        .solve_assembly()?
+    assert close_to(loop_of.pose("c")?.map().point(ORIGIN), v3(1.0, 0.0, 0.0), 1e-9)
+
+    // a crank of 3, a rod of 7 and a rocker of 6 between pins 8 apart start in one line
+    let linkage = mate_four_bar(3.0, 7.0, 6.0, 8.0)?.solve_assembly()?
+    assert mate_closes(linkage, 3.0, 7.0, 6.0, 8.0)?
+    // one turn of the crank, and each of the three links slides along its pins
+    assert linkage.degrees_of_freedom() == 4
+    // this one only closes almost stretched out
+    assert mate_closes(mate_four_bar(65.0, 96.0, 13.0, 20.0)?.solve_assembly()?, 65.0, 96.0, 13.0, 20.0)?
+}
+
+fn mate_pin(x: f64) -> Axis { mate_line(v3(x, 0.0, 0.0), Z_AXIS) }
+/// Three links between two pins of a frame, all along x
+fn mate_four_bar(crank: f64, rod: f64, rocker: f64, apart: f64) -> Mates fails { AssemblyError, MateError } {
+    mate_nodes(["frame", "crank", "rod", "rocker"])?.fix("frame")?
+        .add_mate("frame", "crank", .Concentric { stays: mate_pin(0.0), moves: mate_pin(0.0) })?
+        .add_mate("crank", "rod", .Concentric { stays: mate_pin(crank), moves: mate_pin(0.0) })?
+        .add_mate("rod", "rocker", .Concentric { stays: mate_pin(rod), moves: mate_pin(rocker) })?
+        .add_mate("frame", "rocker", .Concentric { stays: mate_pin(apart), moves: mate_pin(0.0) })?
+}
+/// Checks the distances between the pins of a solved linkage
+fn mate_closes(s: MateSolution, crank: f64, rod: f64, rocker: f64, apart: f64) -> bool fails { MateError } {
+    let near_pin = s.pose("crank")?.map().point(v3(crank, 0.0, 0.0))
+    let far_pin = s.pose("rocker")?.map().point(v3(rocker, 0.0, 0.0))
+    near(std.f64.hypot(near_pin.x, near_pin.y), crank, 1e-5) && near(std.f64.hypot(far_pin.x - apart, far_pin.y), rocker, 1e-5)
+        && near(std.f64.hypot(far_pin.x - near_pin.x, far_pin.y - near_pin.y), rod, 1e-5)
+}
+
+test "a linkage of any size that can close does" (seed: u64) {
+    let (crank, rocker, apart) = (5.0 + 95.0 * mate_share(seed, 0), 5.0 + 95.0 * mate_share(seed, 1), 5.0 + 95.0 * mate_share(seed, 2))
+    let (s1, c1) = std.f64.sin_cos(2.0 * std.f64.PI * mate_share(seed, 3))
+    let (s2, c2) = std.f64.sin_cos(2.0 * std.f64.PI * mate_share(seed, 4))
+    // the rod is as long as two free angles need it
+    let rod = std.f64.hypot(apart + rocker * c2 - crank * c1, rocker * s2 - crank * s1)
+    assert mate_closes(mate_four_bar(crank, rod, rocker, apart)?.solve_assembly()?, crank, rod, rocker, apart)?
+}
+
+test "the first axis mate also brings the points of the axes together" {
+    let place = mate_place_of(.Concentric { stays: mate_line(v3(0.0, 0.0, 10.0), Z_AXIS), moves: mate_line(ORIGIN, Z_AXIS) })?
+    assert close_to(place.point(ORIGIN), v3(0.0, 0.0, 10.0), 1e-12)
+}
+
+fn mate_unsolved(r: Result<MateSolution, MateFailure>) -> str {
+    match r {
+        .Ok(_) => "solved",
+        .Err(.NoMates) => "no mates",
+        .Err(.Unanchored { nodes }) => "waiting ${std.text.join(nodes, " ")}",
+        .Err(.OwnChild { stays, moves }) => "$stays is part of $moves"
+        .Err(.Conflict { stays, moves, miss }) => "$stays $moves ${std.text.fmt_f64_fixed(miss, 3)}",
+    }
+}
+
+fn mate_lift(z: f64) -> MateRule { mate_touch(v3(0.0, 0.0, z), ORIGIN) }
+
+test "mates without a solution say why" {
+    let three = mate_nodes(["a", "b", "c"])?
+    assert mate_unsolved(try three.solve_assembly()) == "no mates"
+    assert three.clone().fix("a")?.solve_assembly()?.degrees_of_freedom() == 0
+    let ring = three.clone().add_mate("a", "b", mate_lift(1.0))?.add_mate("b", "a", mate_lift(-1.0))?
+    assert mate_unsolved(try ring.solve_assembly()) == "waiting a b"
+    // two rings at once are both named, and a node that hangs on neither is not
+    let rings = mate_nodes(["a", "b", "c", "d", "e"])?.fix("e")?
+        .add_mate("a", "b", mate_lift(1.0))?.add_mate("b", "a", mate_lift(-1.0))?.add_mate("c", "d", mate_lift(1.0))?.add_mate("d", "c", mate_lift(-1.0))?
+    assert mate_unsolved(try rings.solve_assembly()) == "waiting a b c d"
+    // an anchor opens the ring, and the second mate agrees with the first
+    assert mate_unsolved(try ring.clone().fix("a")?.solve_assembly()) == "solved"
+    // the best place is halfway between two contradicting points
+    let torn = three.clone().add_mate("a", "b", mate_lift(1.0))?.add_mate("a", "b", mate_lift(3.0))?
+    assert mate_unsolved(try torn.solve_assembly()) == "a b 1.000"
+    let held = three.clone().fix("b")?.add_mate("a", "b", mate_lift(2.0))?
+    assert mate_unsolved(try held.solve_assembly()) == "a b 2.000"
+
+    assert (try three.clone().add_mate("a", "x", mate_lift(1.0))) is .Err(.NoSuchNode { .. })
+    assert (try three.clone().add_mate("a", "a", mate_lift(1.0))) is .Err(.SameNode { .. })
+    assert (try three.clone().add_mate("a", "b", mate_lift(std.f64.NAN))) is .Err(.OutOfReach)
+    assert (try three.clone().add_mate("a", "b", .Distance { pair: .PointPoint { stays: ORIGIN, moves: ORIGIN }, gap: -1.0 })) is .Err(.NegativeDistance { .. })
+    assert (try three.clone().fix("x")) is .Err(.NoSuchNode { .. })
+    let nowhere = mate_line(v3(0.0, std.f64.INFINITY, 0.0), Z_AXIS)
+    assert (try three.clone().add_mate("a", "b", .Concentric { stays: nowhere, moves: nowhere })) is .Err(.OutOfReach)
+    assert (try three.clone().add_mate("a", "b", .Angle { stays: mate_face(0.0, 0.0, 0.0, Z_AXIS), moves: mate_face(0.0, 0.0, 0.0, Z_AXIS), degrees: std.f64.NAN })) is .Err(.OutOfReach)
+    let plane = MateGeometry.Flat(mate_face(0.0, 0.0, 0.0, Z_AXIS))
+    assert (try mate_pair(plane, .Line(mate_line(ORIGIN, Z_AXIS)))) is .Err(.PlaneWithAxis)
+    assert (try mate_pair(plane, .Point(ORIGIN)))? is .PlanePoint { .. }
+}
+
+/// A repeatable number from 0 to 1
+fn mate_share(seed: u64, k: u64) -> f64 { std.f64.fract((seed * 7 + k + 1).to_f64() * 0.7548776662466927 + (seed * k).to_f64() * 0.5698402909980532) }
+
+test "three points in any pose are found again" (seed: u64) {
+    let hidden = Affine.turn_x(360.0 * mate_share(seed, 0)).then(Affine.turn_y(180.0 * mate_share(seed, 1))).then(Affine.turn_z(360.0 * mate_share(seed, 2)))
+        .then(Affine.shift(v3(200.0 * mate_share(seed, 3) - 100.0, 50.0 * mate_share(seed, 4), -30.0 * mate_share(seed, 5))))
+    let mates = mate_nodes(["a", "b"])?.fix("a")?
+    for p in [v3(1.0, 2.0, 3.0), v3(10.0, 0.0, 0.0), v3(0.0, 12.0, -5.0)] {
+        mates = mates.add_mate("a", "b", .Coincident { pair: .PointPoint { stays: hidden.point(p), moves: p } })?
+    }
+    let solved = mates.solve_assembly()?
+    assert solved.degrees_of_freedom() == 0
+    assert same_place(solved.pose("b")?.map(), hidden, 1e-6)
+}
+
+/// A repeatable pose somewhere in a cube of 60
+fn mate_hidden_pose(seed: u64, k: u64) -> Affine {
+    Affine.turn_x(360.0 * mate_share(seed, k)).then(Affine.turn_y(180.0 * mate_share(seed, k + 1))).then(Affine.turn_z(360.0 * mate_share(seed, k + 2)))
+        .then(Affine.shift(v3(60.0 * mate_share(seed, k + 3) - 30.0, 60.0 * mate_share(seed, k + 4) - 30.0, 60.0 * mate_share(seed, k + 5) - 30.0)))
+}
+
+test "parts that hold each other in a loop find a place" (seed: u64) {
+    let b = mate_hidden_pose(seed, 0)
+    let c = mate_hidden_pose(seed, 6)
+    // no part is held by one other part alone, so placing them one by one cannot work
+    let p = v3(12.0, 3.0, -4.0)
+    let (q, r) = (v3(-9.0, 5.0, 2.0), v3(1.0, -11.0, 6.0))
+    let (s, t) = (v3(4.0, 8.0, 10.0), v3(-7.0, -6.0, 3.0))
+    let solved = mate_nodes(["a", "b", "c"])?.fix("a")?
+        .add_mate("a", "b", mate_touch(b.point(p), p))?
+        .add_mate("c", "b", mate_touch(mate_brought(c, b.point(q)), q))?.add_mate("c", "b", mate_touch(mate_brought(c, b.point(r)), r))?
+        .add_mate("a", "c", mate_touch(c.point(s), s))?.add_mate("a", "c", mate_touch(c.point(t), t))?
+        .solve_assembly()?
+    let (found_b, found_c) = (solved.pose("b")?.map(), solved.pose("c")?.map())
+    assert close_to(found_b.point(p), b.point(p), 1e-6) && close_to(found_c.point(s), c.point(s), 1e-6) && close_to(found_c.point(t), c.point(t), 1e-6)
+    assert close_to(found_b.point(q), found_c.point(mate_brought(c, b.point(q))), 1e-6)
+    assert close_to(found_b.point(r), found_c.point(mate_brought(c, b.point(r))), 1e-6)
+}
+/// The point of a part that its placement carries to `v`
+fn mate_brought(p: Affine, v: V3) -> V3 {
+    let d = v.minus(p.point(ORIGIN))
+    v3(p.x.dot(d), p.y.dot(d), p.z.dot(d))
+}
+
+/// The triangles whose middle is within the box
+fn mate_triangles(s: Solid, low: V3, high: V3) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for t in 0..s.triangle_count() {
+        let m = s.corner(3 * t).plus(s.corner(3 * t + 1)).plus(s.corner(3 * t + 2)).times(1.0 / 3.0)
+        if m.x >= low.x && m.y >= low.y && m.z >= low.z && m.x <= high.x && m.y <= high.y && m.z <= high.z { out.push(t) }
+    }
+    out
+}
+
+test "faces and edges of a solid give planes and axes" {
+    // a plate with a bore, cut open by a slot, leaning in space
+    let bored = cut(cut(box(30.0, 20.0, 8.0)?, cylinder(4.0, 20.0, .{ at: v3(10.0, 8.0, -5.0) })?)?, box(2.0, 30.0, 3.0, .Corner(v3(9.0, 8.0, 3.0)))?)?
+    let lean = Affine.turn_x(20.0).then(Affine.turn_z(35.0)).then(Affine.shift(v3(3.0, -40.0, 7.0)))
+    let s = bored.moved(lean)?
+    let top = s.mate_faces(s.choose_faces(mate_triangles(bored, v3(0.0, 0.0, 8.0), v3(30.0, 20.0, 8.0)))?)?
+    assert top is .Flat(plane) && close_to(plane.normal().vector(), lean.vector(v3(0.0, 0.0, 1.0)), 1e-9)
+        && near(plane.normal().vector().dot(plane.origin().minus(lean.point(v3(0.0, 0.0, 8.0)))), 0.0, 1e-9)
+    let wall = s.choose_faces(mate_triangles(bored, v3(5.9, 3.9, 0.001), v3(14.1, 12.1, 7.999)))?
+    let .Line(axis) = s.mate_faces(wall)? else { assert false; return }
+    assert close_to(axis.direction.vector(), lean.vector(v3(0.0, 0.0, 1.0)), 1e-6) && close_to(axis.through, lean.point(v3(10.0, 8.0, 4.0)), 1e-5)
+
+    let sides: Vec<u64> = []
+    let straight: Vec<u64> = []
+    for h in 0..bored.corners.len() {
+        let (p, q) = (bored.corner(h), bored.corner(after(h)))
+        if [p, q].all({ e => e.z == 0.0 && near(std.f64.hypot(e.x - 10.0, e.y - 8.0), 4.0, 1e-6) }) { sides.push(h) }
+        if [p, q].all({ e => e.x == 30.0 && e.z == 8.0 }) { straight.push(h) }
+    }
+    let .Line(rim) = s.mate_edges(s.choose_edges(sides)?)? else { assert false; return }
+    assert close_to(rim.direction.vector(), axis.direction.vector(), 1e-6) && close_to(rim.through, lean.point(v3(10.0, 8.0, 0.0)), 1e-6)
+    let .Line(edge) = s.mate_edges(s.choose_edges(straight)?)? else { assert false; return }
+    assert close_to(edge.through, lean.point(v3(30.0, 10.0, 8.0)), 1e-9) && near(edge.direction.vector().dot(lean.vector(v3(0.0, 1.0, 0.0))).abs(), 1.0, 1e-12)
+
+    // a flat side is a plane. All sides of the plate, a ball and edges around a corner are neither
+    let every: Vec<u64> = [t for t in 0..s.triangle_count()]
+    assert mate_kind(s, s.choose_faces(mate_triangles(bored, v3(0.0, 0.0, 0.0), v3(30.0, 0.0, 8.0)))?)? == "plane"
+    assert mate_kind(s, wall)? == "axis" && mate_kind(s, s.choose_faces(every)?)? == "neither"
+    let ball = sphere(5.0)?
+    let round: Vec<u64> = [t for t in 0..ball.triangle_count()]
+    assert mate_kind(ball, ball.choose_faces(round)?)? == "neither"
+    assert mate_kind(ball, wall)? == "wrong solid"
+    let corners: Vec<u64> = [h for h in 0..s.corners.len()]
+    let _ = s.mate_edges(s.choose_edges(corners)?) catch { MateError.NoPlaneOrAxis => return, _ => ? }
+    assert false
+}
+fn mate_kind(s: Solid, faces: ChosenFaces) -> str fails { ShapeError } {
+    try { match s.mate_faces(faces)? { .Flat(_) => "plane", .Line(_) => "axis", .Point(_) => "point" } } catch {
+        MateError.NoPlaneOrAxis => "neither"
+        ShapeError.WrongSolid => "wrong solid"
+        MateError.NoSuchNode { .. } | MateError.SameNode { .. } | MateError.OutOfReach | MateError.NegativeDistance { .. } | MateError.PlaneWithAxis => "no answer"
+        _ => ?
+    }
+}
+
+test "groups carry their parts and the tree takes the solution" {
+    // the lid is a group with a knob on it, and the ring hangs on the knob
+    let shift = Placement.new(Affine.shift(v3(1.0, 1.0, 4.0)))?
+    let lid = AssemblyNode.new("lid")?.with_shape(box(10.0, 10.0, 2.0)?).add_child(AssemblyNode.new("knob")?.with_shape(box(2.0, 2.0, 3.0)?).with_placement(shift))?
+    let tree = AssemblyNode.new("tin")?.with_placement(Placement.new(Affine.shift(v3(0.0, 0.0, 100.0)))?)
+        .add_child(AssemblyNode.new("cup")?.with_shape(box(10.0, 10.0, 20.0)?).with_placement(Placement.new(Affine.shift(v3(50.0, 0.0, 0.0)))?))?
+        .add_child(lid)?.add_child(AssemblyNode.new("ring")?.with_shape(box(1.0, 1.0, 1.0)?))?
+    let mated = tree.mates()
+        .add_mate("knob", "ring", mate_touch(v3(0.0, 0.0, 3.0), ORIGIN))?
+        .add_mate("cup", "lid", mate_touch(v3(0.0, 0.0, 20.0), ORIGIN))?
+    let solved = mated.solve_assembly()?
+    assert close_to(solved.pose("cup")?.point(ORIGIN), v3(50.0, 0.0, 100.0), 0.0) && solved.freedom_of("cup")? == 0
+    assert close_to(solved.pose("knob")?.point(ORIGIN), v3(51.0, 1.0, 124.0), 1e-9) && solved.freedom_of("knob")? == 3
+    let done = tree.clone().posed(solved)?
+    let at = [p.solid.bounds().low for p in done.placed_parts()?]
+    assert close_to(at[0], v3(50.0, 0.0, 100.0), 1e-9) && close_to(at[1], v3(50.0, 0.0, 120.0), 1e-9)
+        && close_to(at[2], v3(51.0, 1.0, 124.0), 1e-9) && close_to(at[3], v3(51.0, 1.0, 127.0), 1e-9)
+    // the knob did not move in its lid
+    assert done.find("knob") is .Some(knob) && close_to(knob.placement().point(ORIGIN), v3(1.0, 1.0, 4.0), 0.0)
+    // a solved assembly is already solved
+    let again = done.mates().add_mate("cup", "lid", mate_touch(v3(0.0, 0.0, 20.0), ORIGIN))?.solve_assembly()?
+    assert same_place(again.pose("lid")?.map(), solved.pose("lid")?.map(), 1e-12)
+
+    assert mate_unsolved(try tree.mates().add_mate("knob", "lid", mate_lift(1.0))?.solve_assembly()) == "knob is part of lid"
+    let other = AssemblyNode.new("pot")?
+    assert (try other.posed(solved)) is .Err(.NoSuchNode { .. })
+}
