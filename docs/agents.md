@@ -1,5 +1,8 @@
 # Guide for agents
 
+**For a normal part, read [quick.md](quick.md) instead of this page.** It has a whole model, the traps and the calls. This
+page has the way of working, the limits of the printer and the meaning of each error.
+
 How to get from a description of a part to a checked file that OrcaSlicer opens.
 You need this repository, Linux x86-64 and a shell. No other knowledge of BloodCAD
 is assumed.
@@ -106,7 +109,7 @@ build/bitstand export bits=8 --out out/bitstand
 printer: no profile, so its bed, fits and allowances are defaults. Nobody has measured them on your printer
 bitstand
   part stand: 109.6 x 18.95 x 25 mm, 44767.4 mm3, plate 1, thinnest wall 2 mm at (-48.0819, -2.1154, 1)
-  9 checks passed
+  10 checks passed
 ```
 
 Give the person `out/bitstand/bitstand.3mf` for OrcaSlicer. Changing a dimension needs no new
@@ -174,8 +177,10 @@ If you change the program repeatedly and `check` takes more than a second or two
    build/view out/bitstand/parts/stand.stl --cut z=10 -o out/stand.png
    ```
 
-7. **Try the ends of the ranges.** Run `check` with the smallest and largest values
-   that the person may want.
+7. **Try the ends of the ranges.** `build/bitstand check --ends` checks every dimension at its smallest and its largest
+   value, one at a time, in a single command. Do not run `check` for each of them, and do not write a `blood test` for it.
+   For each `FAIL`, repair the model, make the range smaller, or refuse the size with `kit.bad_combination`.
+   Sizes that are extreme together need a [file with variants](models.md#the-ends-of-the-ranges).
 8. **Export**, and look at warnings. An overhang warning is a question: does that place
    print without supports, or can the part lie another way? See
    [the usual cases](recipes.md#is-this-overhang-fine). If a part needs supports, give it
@@ -186,11 +191,12 @@ If you change the program repeatedly and `check` takes more than a second or two
    in OrcaSlicer: `verify/orca/check.sh out/bitstand/bitstand.3mf`. Do not skip it because of the download. Only the
    first run on a computer needs one, of about 500 MB, and an earlier project may have done it already. If
    `docker images bloodcad-orca` lists an image, the check most likely starts at once.
+   A plate of four parts takes about 15 seconds.
    Two lines of it need care:
 
    - `FAIL … is left out by filament 1`: the slicer prints nothing where the part has material. The cause is
      nearly always a wall, rib or stroke that is too thin, or a sheet of a single layer. Supports do not help. Make it thicker.
-   - `note … needs supports, or has to lie another way`: every layer gets printed, but a part of it in the air.
+   - `note … needs supports (…), or has to lie another way`: every layer gets printed, but a part of it in the air.
      Turn the part with `print`, give the place a slope of 45 degrees, or ask for supports with
      `supports: .Some(.Everywhere)`. With supports in the file the note is gone, and another one says how
      much plastic they take. No note does not mean that no support is needed, so go by `overhang` and
@@ -260,6 +266,7 @@ with a star; the rest are up to you.
 | Overhangs * | Angles up to 50° from vertical print without supports, as do ledges up to 1 mm wide, bridges up to 20 mm, horizontal round holes up to 8 mm, and rounded edges on the bed up to a 5 mm radius, although `check` warns about them. For all others: [recipes.md](recipes.md#is-this-overhang-fine) |
 | Edges in the air * | The lowest edge of a bar or link needs something below it, even when its sides are steep: [recipes.md](recipes.md#what-to-do-about-mid-air) |
 | Tall parts * | A part up to 25 mm high needs a foot about 5 mm wide, 10 mm up to 50 mm high, 15 mm up to 130. A thin rim counts for less than its size. Lay it down with `print`, or give it a `brim` |
+| Parts that reach out * | From 25 mm of height on, the weight has to be over the foot, or `foot` warns with the reason and what helps: turn the part with `print`, give it `supports` or the brim that the warning names, or a foot that reaches further on that side |
 | Gaps between parts * | `printer.gap(.Sliding)` and other fits give the size, and `clearance` checks it. When the person gives a number, use that and check it with `.Gap(0.2)`: [models.md](models.md#fits). For a part with several `bodies` that prints in one piece, `body-gap` checks the gaps between them automatically |
 | Round holes | Print slightly undersized. `printer.hole(8.0)` gives the size to model for an 8 mm vertical hole |
 | Letters * | Strokes and gaps of at least 0.5 mm: [text.md](text.md#sizes) |
@@ -323,7 +330,7 @@ A refused step or a failed check writes no file. Do not work around it by droppi
 | `FeatureError.Buried` | The hole's `at` point lies inside the part, or the axis runs along the surface there. Put `at` on the surface where the drill enters. For a branched pipe, an open end lies inside another arm's wall; make that arm longer. For `extrude_to`, part of the drawing starts inside the material, or where the surface comes down to it |
 | `FeatureError.Missed` | The part does not reach the plane, face or tool. For `extrude_to`, part of the drawing passes beside the solid |
 | `FeatureError.Hidden` | Something from the side covers part of the path of `extrude_to`. Start above it, or stop there with a height |
-| `FeatureError.TooLarge` | The rounding, chamfer, or wall does not fit on the surrounding faces, or the part is too thin there. Make it smaller. With a `tolerance` that you gave, try the default first: a coarse one can be the only cause. If a rounding clearly has room, its facets may just miss: try another tolerance as the last argument, such as `cad.Tolerance.new(0.003, 4.0)?`. Label the call as `soft_box` does to see which one fails. If the size of a wall or an offset is right, call `any_shell`, `any_hollow`, `any_shell_around`, or `any_offset` instead, with the same arguments. `Walled.way` in the answer says how exact it is: [fields.md](fields.md#walls-that-the-exact-way-refuses). For a branched pipe, start the arm in a wider one, make the arms longer, or use a smaller round. For a spring, make the wire lower or the coil wider |
+| `FeatureError.TooLarge` | The rounding, chamfer, or wall does not fit on the surrounding faces, or the part is too thin there. Make it smaller. With a `tolerance` that you gave, try the default first: a coarse one can be the only cause. If a rounding clearly has room, its facets may just miss: try another tolerance as the last argument, such as `cad.Tolerance.new(0.003, 4.0)?`. Put `kit.step` around the call to see which one fails. If the size of a wall or an offset is right, call `any_shell`, `any_hollow`, `any_shell_around`, or `any_offset` instead, with the same arguments. `Walled.way` in the answer says how exact it is: [fields.md](fields.md#walls-that-the-exact-way-refuses). For a branched pipe, start the arm in a wider one, make the arms longer, or use a smaller round. For a spring, make the wire lower or the coil wider |
 | `FeatureError.TightBend` | A path bends tighter than its outline is wide. `along` says where, in mm from the start of the path. Bend it with the radius `least` or more, or make the outline narrower on the inside of the bend |
 | `FeatureError.ShortPiece` | Two corners of a path are too close, or an outline, size, or twist stop is too close to a corner. Make the segment between them longer than `least`, move the stop, or give `Wire.bent` a smaller radius |
 | `FeatureError.MeetsItself` | What follows the path runs into itself at `along` and `other`. Move these places apart, or make the outline smaller |

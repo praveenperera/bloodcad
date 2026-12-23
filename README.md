@@ -14,8 +14,9 @@ unless you ask for something else. There are no exact curved solids and no STEP
 files. The roadmap focuses on the [brepjs](https://github.com/andymai/brepjs)
 features needed to design, check and export printable parts.
 
-**Agents start with [docs/agents.md](docs/agents.md).** It goes from an empty machine to a
-checked file for OrcaSlicer, and says what to open for each task.
+**Agents start with [docs/quick.md](docs/quick.md)**, one page that is enough for most parts.
+[docs/agents.md](docs/agents.md) goes from an empty machine to a checked file for OrcaSlicer, and says
+what to open for each task.
 
 This wall bracket has a rounded inside corner, two countersunk screw holes and
 a chamfer. It is in `examples/bracket/`:
@@ -135,6 +136,7 @@ To read 3MF, SVG, or PNG files, add `bloodcad/files` the same way and run
 | `print/` | Writes named parts as 3MF files, including multi-filament parts |
 | `kit/` | Wraps a model's dimensions, parts, and checks behind one command |
 | `models/starter/` | A box with a lid, to copy for a new model |
+| `models/sensorbox/` | The box of [docs/quick.md](docs/quick.md), with posts, vents, a notch and letters |
 | `models/nameplate/` | A plate with your text, raised, engraved or in a second color, from a font file |
 | `models/duct/` | A duct from a round hose to a flat mouth around a bend, with an even wall |
 | `models/calibration/` | A plate for measuring a printer's fits and allowances |

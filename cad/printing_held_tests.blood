@@ -1,0 +1,21 @@
+namespace cad
+
+fn plank(x: (f64, f64), z: (f64, f64)) -> Solid fails { ShapeError } { box(x.1 - x.0, 20.0, z.1 - z.0, .Corner(v3(x.0, 0.0, z.0)))? }
+
+test "supports from the bed hold an overhang only where the part is not below it" {
+    // a foot from -10 to 20, a post, and a top from -40 to 20, so the top is over the bed from -40 to -10
+    let table = union(union(plank((-10.0, 20.0), (0.0, 5.0))?, plank((0.0, 10.0), (4.0, 31.0))?)?, plank((-40.0, 20.0), (30.0, 35.0))?)?
+    let held = table.held_from_bed(40.0)?
+    let (low, high) = (std.f64.INFINITY, -std.f64.INFINITY)
+    for (t, p) in held {
+        assert t < table.triangle_count() && (p.z - 30.0).abs() < 1e-9
+        low = low.min(p.x)
+        high = high.max(p.x)
+    }
+    // a piece is 0.375 mm long at most, and its middle decides
+    assert low == -40.0 && (high + 10.0).abs() < 0.375
+    // nothing hangs over the bed on the other side, and a speck gets no support
+    assert plank((0.0, 10.0), (0.0, 10.0))?.held_from_bed(40.0)?.is_empty()
+    assert union(plank((0.0, 10.0), (0.0, 10.0))?, plank((0.0, 10.04), (5.0, 10.0))?)?.held_from_bed(40.0)?.is_empty()
+    assert (try table.held_from_bed(91.0)).is_err()
+}

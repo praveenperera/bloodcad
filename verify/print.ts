@@ -3,7 +3,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { measure, placed, read3mf, readStl, type Mesh, type ThreeMf, type ThreeMfObject } from "./threemf.ts";
+import { measure, placed, read3mf, readStl, unescaped, type Mesh, type ThreeMf, type ThreeMfObject } from "./threemf.ts";
 
 const [partsPath, folder, ...known] = process.argv.slice(2);
 if (!partsPath || !folder) throw new Error("usage: node print.ts PARTS_JSON FOLDER [PART=VOLUME...]");
@@ -47,7 +47,6 @@ const near = (a: number, b: number) => Math.abs(a / b - 1) < 1e-9;
 const around = (boxes: number[][]) => [0, 1, 2, 3, 4, 5].map((i) => (i < 3 ? Math.min : Math.max)(...boxes.map((b) => b[i])));
 const extent = (points: Mesh["points"]) => [Math.min, Math.max].flatMap((pick) => [0, 1, 2].map((axis) => points.reduce((best, p) => pick(best, p[axis]), points[0][axis])));
 const still = [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0];
-const unescaped = (text: string) => text.replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&quot;", '"').replaceAll("&amp;", "&");
 
 function checkFile(what: string, file: ThreeMf) {
   const all = [...file.parts.values()].join("");
@@ -64,7 +63,7 @@ function checkBody(what: string, { mesh, material, faces: marked }: ThreeMfObjec
   check(corners(mesh) === corners(stl) && near(got.volume, want.volume), `${what}: ${key} has every triangle of its STL file, ${got.volume.toFixed(4)} mm3 in ${show(got.box)}`);
   if (volume.has(key)) check(near(got.volume, volume.get(key)!), `${what}: ${key} has the exact volume ${volume.get(key)}`);
   const shows = (got: { name: string; color: string } | undefined, want?: Material) =>
-    want?.color ? got?.color.toUpperCase() === want.color.toUpperCase() && unescaped(got.name) === (want.name ?? `slot ${want.slot}`) : !got;
+    want?.color ? got?.color.toUpperCase() === want.color.toUpperCase() && got.name === (want.name ?? `slot ${want.slot}`) : !got;
   const inFaces = faces.flatMap(({ material, first, count }) => Array.from({ length: count }, (_, i) => [first + i, material] as const));
   if (faces.length || marked.size) check(marked.size === inFaces.length && inFaces.every(([t, want]) => shows(marked.get(t)?.material, want) && marked.get(t)?.brush === (forOrca ? brushes[want.slot - 1] : undefined)), `${what}: ${key} has ${marked.size} triangles in ${faces.map((f) => f.material.color).join(", ")}${forOrca ? ", also for OrcaSlicer" : ""}`);
   check(shows(material, wanted), `${what}: ${key} has ${material ? `the material ${material.name} in ${material.color}` : "no color"}`);
@@ -98,7 +97,7 @@ function checkSettings(what: string, file: ThreeMf, id: string, wanted: string[]
 function checkPlate(what: string, file: ThreeMf, items: ThreeMf["items"], parts: string[], corner: number[], forOrca = false) {
   check(items.map((item) => file.objects.get(item.id)!.name).join() === parts.join(), `${what}: holds ${parts.join(", ")} in this order`);
   for (const item of items) {
-    const object = file.objects.get(item.id)!, { name, components } = object, made = bodies.get(name)!;
+    const object = file.objects.get(item.id)!, { name = "", components } = object, made = bodies.get(name)!;
     // an object is the mesh itself, or stands for its bodies, which must not move against each other
     const found = object.mesh ? [object] : components.map((c) => file.objects.get(c.id)!);
     check(made.length === 1 ? !!object.mesh : found.map((b) => b.name).join() === made.map((b) => b.id).join() && components.every((c) => same(c.transform, still, 0)), `${what}: ${name} is made of ${made.map((b) => b.id).join(", ")}`);

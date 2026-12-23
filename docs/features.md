@@ -3,6 +3,8 @@
 These operations change a solid or make one from outlines. Each is proven before
 it is returned: the surface is closed, faces outward, and neither crosses nor
 folds onto itself. What cannot be built that way fails with a `FeatureError`.
+A small change to a large part is proven where it changed something. A flaw that the
+part had elsewhere stays, and `stl_file` refuses it if a file cannot hold it.
 Faces that a feature leaves alone keep their [face
 numbers](design.md#names-that-survive-an-edit).
 
@@ -48,7 +50,8 @@ within 0.1 mm behind them (`TooLarge`); corners with different sizes, and
 corners with two inner and two outer edges (`BadEdge`). There is no setback at corners.
 A fillet is also `TooLarge` in the narrow side of a crotch, where a ball of that size
 would cut back into its own fillet. On a 24 mm pipe with an 18 mm arm leaning
-45 degrees, 2 mm fits and 3 mm does not.
+45 degrees, 5 mm fits and 7 mm does not. In a still narrower crotch, a large fillet can
+fail with `TooLarge` although the ball fits, and a smaller one works.
 
 ## Walls
 
@@ -343,8 +346,8 @@ fn upright_spring() -> cad.Solid fails { cad.ShapeError } {
 - `rounded_branched_pipe` rounds the outer junctions with a radius, and the inner passage with a radius
   larger by the wall thickness. The wall therefore stays even around them, though it thins slightly
   where a round reaches an open end; use longer arms there. Each junction gets a
-  `fillet`, exact to the tolerance. Between two pipes of the same width, and with
-  larger rounds on arms leaning 30 degrees or more, a fillet does not fit and it uses
+  `fillet`, exact to the tolerance. Between two pipes of the same width, and where the
+  round is too large for the narrow side of a leaning arm, a fillet does not fit and it uses
   a [blend](fields.md#smooth-joins) instead, which stays within about 0.04 mm of the exact round up to a
   12 mm radius, and within a hundredth of larger radii. Only the tip in the narrow side of a slanted arm is
   further off, as a ball of that radius does not fit there: 0.7 mm for a 10 mm round on an arm at 45 degrees.
