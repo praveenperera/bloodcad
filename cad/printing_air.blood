@@ -146,8 +146,8 @@ fn SupportGrid.bridges_along(g: SupportGrid, s: Solid, edge: (u64, u64), layer: 
                 let to = if k < borders.len() { borders[k].min(h.0) } else { h.0 }
                 k += 1
                 if to <= from { continue }
-                // between two borders the room is largest at an end, or nearly there
-                for at in [from + 1e-6 * (to - from), to - 1e-6 * (to - from)] {
+                // between two borders the room is largest near an end. Both ends of a narrow gap count as covered by its sides
+                for at in [from + 1e-6 * (to - from), (from + to) / 2.0, to - 1e-6 * (to - from)] {
                     let p = a.plus(along.times(at))
                     gap = gap.max(g.room_beside(s, v2(p.x, p.y), p.z, [edge.0, edge.1]))
                 }

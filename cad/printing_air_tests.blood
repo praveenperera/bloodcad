@@ -141,6 +141,10 @@ test "only the stretches of an edge over air are places" {
         let at = s.air_starts(40.0)?[0].box.center()
         assert near(at.x, from + 2.5, 1e-5) && near(at.y, 0.0, 1e-9) && near(at.z, 10.0, 1e-9)
     }
+    // a slot of 0.05 mm in the floor of a pocket is where the most air is
+    let slot = box(0.05, 6.0, 1.0, .Corner(v3(9.0, -3.0, 0.5)))?
+    let slotted = cut(edge_over_pockets([(7.0, 12.0)])?, slot)?.air_starts(40.0)?
+    assert slotted.len() == 1 && near(slotted[0].gap, 9.5, 1e-6)
     // two pockets are two places, the longest first, and one of 1.5 mm prints as a bridge that nobody sees
     let three = edge_over_pockets([(1.0, 4.0), (6.0, 7.5), (9.0, 16.0)])?.air_starts(40.0)?
     std.test.assert_eq("lengths", [(a.length * 1e4).round() / 1e4 for a in three], [7.0, 3.0])

@@ -191,7 +191,8 @@ starts less than a layer above the bed or the part below, and edges beside a fac
 
 In 8,000 random parts, all pieces agree with those that begin in a cut right above each low
 point. A comparison of neighboring layers found 5 edges held at an end that the search missed:
-they rise and fall by about a layer, a little steeper than its limit.
+they rise and fall by about a layer, a little steeper than its limit. For 40,000 edges over
+random blocks, the length and the room of each stretch agree with those of the blocks.
 
 ## Repair
 
