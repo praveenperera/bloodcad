@@ -84,7 +84,8 @@ meets another one.
 - Outlines that meet in a single corner fail with `Touching`, because the solid
   would hang together along a line
 - Points closer than 0.00002 mm become one. Strips thinner than about 0.0001 mm
-  can be refused, as facets on both sides would cross
+  can be refused, as facets on both sides would cross. Between round edges with
+  a radius of 1 m the limit is about 0.001 mm
 - A sheet is always flat, and a drawing cannot follow a curved face
 - `Sheet.loft` needs the same number of outlines, holes and edges in every
   sheet

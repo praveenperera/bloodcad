@@ -162,7 +162,7 @@ test "a scanner that stands still changes nothing" {
     for i in 0u64..60 {
         let p = toward(6.0 * i.to_f64()).times(if i % 2 == 0 { 20.0 } else { 20.05 })
         points.push(p)
-        for _ in 0u64..(if i == 15 { 100 } else { 1 }) { still.push(p) }
+        for _ in 0u64..(if i == 15 { 10_100 } else { 1 }) { still.push(p) }
     }
     let (l, m) = (Loop.near_points(points, 0.03)?, Loop.near_points(still, 0.03)?)
     assert l.area() == m.area() && noisy_distance(l, points) <= 0.033

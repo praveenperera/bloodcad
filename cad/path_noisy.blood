@@ -15,7 +15,6 @@ struct NoisyFit { places: Vec<V3>, bends: Vec<V3> }
 struct NoisyBand { own: Vec<f64>, next: Vec<f64>, after: Vec<f64>, right: Vec<V3> }
 
 fn NoisyRow.new(points: [V3], closed: bool) -> NoisyRow fails { ShapeError } {
-    if points.len() > MOST_NOISY { fail .TooFine }
     let kept: Vec<V3> = []
     for p in points {
         if !p.in_reach() { fail .OutOfReach }
@@ -31,6 +30,7 @@ fn NoisyRow.new(points: [V3], closed: bool) -> NoisyRow fails { ShapeError } {
     }
     let least: u64 = if closed { 6 } else { 2 }
     if kept.len() < least { fail .Degenerate }
+    if kept.len() > MOST_NOISY { fail .TooFine }
     let row = NoisyRow { points: kept, step: [], closed }
     row.measure(row.points.clone())
     row
@@ -407,8 +407,8 @@ fn noisy_curves(points: [V3], noise: f64, closed: bool) -> Vec<[V3; 4]> fails { 
 /// whose distance from the points has that root mean square. So it keeps details that are larger than the
 /// noise and drops the rest, and too much noise rounds off more than it has to. Corners become round.
 /// A point that repeats the one before it counts once, as a scanner that stands still says nothing new.
-/// Needs at least 6 points. Fails with `BadTolerance` when the noise is over a tenth of the size, or when
-/// no curve comes out whose distance is below 1.1 times the noise
+/// Needs at least 6 points. Fails with `BadTolerance` when the noise is below 0.00002 mm or over a tenth of
+/// the size, or when no curve comes out whose distance is below 1.1 times the noise
 pub fn Loop.near_points(points: [V2], noise: f64) -> Loop fails { ShapeError } {
     let all: Vec<V3> = [path_lift(p) for p in points]
     let curves: Vec<Curve> = []

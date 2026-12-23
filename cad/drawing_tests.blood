@@ -199,3 +199,26 @@ test "loose loops may lie closer than the chord" {
         if apart { assert made?.profiles().len() == 2 } else { assert made.err() == .Some(DrawingError.Touching) }
     }
 }
+
+test "a loop between an arc and its facet lies inside" {
+    let disc = Loop.circle(50.0)?
+    let dot = Loop.circle(0.002)?
+    for k in 0u64..157 {
+        let at = toward(360.0 / 157.0 * (k.to_f64() + 0.5))
+        for (far, profiles, holes) in [(49.995f64, 1u64, 1u64), (50.005, 2, 0)] {
+            let d = Drawing.from_loops([dot.moved(Affine2.shift(at.x * far, at.y * far))?, disc.clone()])?
+            assert d.profiles().len() == profiles && d.loops().len() == 2
+            assert near(d.area(), std.f64.PI * (2500.0 + (if holes == 1 { -4e-6 } else { 4e-6 })), 1e-9)
+        }
+    }
+}
+
+test "many rings around each other become a target" {
+    let rings = [Loop.circle(5.0 + 0.5 * i.to_f64())? for i in 0u64..200]
+    let target = Drawing.from_loops(rings)?
+    assert target.profiles().len() == 100
+    // each ring from r - 0.5 to r has an area of pi (r - 0.25)
+    let sum: f64 = 0.0
+    for i in 0u64..100 { sum += std.f64.PI * (5.25 + i.to_f64()) }
+    assert near(target.area(), sum, 1e-6)
+}

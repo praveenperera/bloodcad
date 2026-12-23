@@ -30,26 +30,20 @@ pub fn Drawing.from_loops(loops: [Loop], rule: FillRule = .EvenOdd) -> Drawing f
         .Err(.SelfCrossing) => fail .Touching
         .Err(e) => fail .Shape(e)
     }
-    let boxes: Vec<(V2, V2)> = []
-    for points in shapes {
-        let low = points[0]
-        let high = points[0]
-        for p in points {
-            low = v2(low.x.min(p.x), low.y.min(p.y))
-            high = v2(high.x.max(p.x), high.y.max(p.y))
-        }
-        boxes.push((low, high))
-    }
-    // the loops do not touch, so any point of a loop tells whether all of it lies inside another one
+    // the loops do not touch, so any point of a loop tells whether all of it lies inside another one. The curves
+    // decide that, as a small loop can lie between an arc and its facet
     let around: Vec<Vec<u64>> = []
-    let tree = BoxTree.new([Bounds { low: v3(b.0.x, b.0.y, 0.0), high: v3(b.1.x, b.1.y, 0.0) } for b in boxes])
+    let boxes: Vec<Bounds2> = [l.bounds() for l in loops]
+    let tree = BoxTree.new([Bounds { low: v3(b.low.x, b.low.y, 0.0), high: v3(b.high.x, b.high.y, 0.0) } for b in boxes])
     let stack: Vec<u64> = []
     let near: Vec<u64> = []
     for i in 0..loops.len() {
-        let p = shapes[i][0]
+        let p = loops[i].curves[0].from_point()
         near.clear()
         tree.collect(Bounds { low: v3(p.x, p.y, 0.0), high: v3(p.x, p.y, 0.0) }, mut stack, mut near)
-        around.push([k for k in near if k != i && p.x > boxes[k].0.x && p.x < boxes[k].1.x && p.y > boxes[k].0.y && p.y < boxes[k].1.y && encloses(shapes[k], p)])
+        let inside: Vec<u64> = []
+        for k in near { if k != i && loops[k].winds_around(p)? != 0 { inside.push(k) } }
+        around.push(inside)
     }
     let turns: Vec<i64> = [if polygon_area(p) > 0.0 { 1i64 } else { -1i64 } for p in shapes]
     let holes: Vec<Vec<Loop>> = Vec.from_fn<Vec<Loop>>(loops.len()) { _ => [] }
