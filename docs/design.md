@@ -185,7 +185,7 @@ the solid knows the exact surface behind each number:
 | Call | Answer |
 | --- | --- |
 | `solid.face_numbers()` | A `FaceNumber` for each triangle |
-| `solid.surface(number)` | `Flat`, `Cylinder`, `Cone`, `Sphere` or `Torus` with its place, size and the side of the material, `Free` for other shapes, or `Unknown` for triangles from a file |
+| `solid.surface(number)` | `Flat`, `Cylinder`, `Cone`, `Sphere`, `Torus` or `Turned` with its place, size and the side of the material, `Free` for other shapes, or `Unknown` for triangles from a file |
 | `solid.face_count()` | How many numbers were given out, with those of vanished faces |
 
 **Who hands out numbers.** Sweeps and primitives do:

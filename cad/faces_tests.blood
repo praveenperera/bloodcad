@@ -27,6 +27,7 @@ fn worst_miss(s: Solid) -> f64 {
                     let arm = p.minus(axis.through)
                     std.f64.hypot(arm.cross(axis.direction.v).len() - ring_radius, arm.dot(axis.direction.v)) - tube_radius
                 }
+                .Turned { axis, curve, off } => curve.nearest(axis.seen(p)).distance - off.abs()
                 .Free | .Unknown { .. } => std.f64.INFINITY
             }.abs())
         }
@@ -50,6 +51,11 @@ fn faces_out(s: Solid) -> bool {
                 let arm = middle.minus(axis.through)
                 let flat = arm.minus(axis.direction.v.times(arm.dot(axis.direction.v)))
                 (arm.minus(flat.unit().times(ring_radius)), hollow)
+            }
+            .Turned { axis, curve, .. } => {
+                let way = curve.heading(curve.nearest(axis.seen(middle)).t).on_right()
+                let arm = squared(middle.minus(axis.through), axis.direction.v).unit()
+                (arm.times(way.x).plus(axis.direction.v.times(way.y)), false)
             }
             .Free | .Unknown { .. } => { return false }
         }

@@ -313,7 +313,7 @@ pub fn revolve(profile: Profile, degrees: f64 = 360.0, tolerance: Tolerance = To
                 first += 1
                 continue
             }
-            if !profile.loops[l].goes_on(e) { soup.begin(c.turned_surface()) }
+            if !profile.loops[l].goes_on(e) { soup.begin(profile.loops[l].whole_curve(e).turned_surface()) }
             for k in 0..steps {
                 let here = k * count
                 let there = (k + 1) % rings * count
@@ -328,6 +328,18 @@ pub fn revolve(profile: Profile, degrees: f64 = 360.0, tolerance: Tolerance = To
         start += n
     }
     (move soup).to_solid()?
+}
+
+/// Curve `e` with those after it that continue the same circle or ellipse
+fn Loop.whole_curve(l: Loop, e: u64) -> Curve {
+    let c = l.curves[e]
+    for i in (e + 1)..l.curves.len() {
+        if !l.goes_on(i) { break }
+        if c is .Arc { from, center, u, v, start, sweep, .. } && l.curves[i] is .Arc { to, sweep: more, .. } {
+            c = Curve.Arc { from, to, center, u, v, start, sweep: sweep + more }
+        }
+    }
+    c
 }
 
 /// The surface that an edge sweeps around the z axis, with the material on its left
@@ -345,13 +357,14 @@ fn Curve.turned_surface(c: Curve) -> Surface {
             .Cone { axis: Axis { through: tip, direction: opens }, degrees: degrees_of(d.x, d.y), hollow }
         }
         .Arc { center, u, v, .. } => {
-            if !span_circle(v3(u.x, u.y, 0.0), v3(v.x, v.y, 0.0)) { return .Free }
+            if !span_circle(v3(u.x, u.y, 0.0), v3(v.x, v.y, 0.0)) { return .Turned { axis: Axis {}, curve: c, off: 0.0 } }
             let at = v3(0.0, 0.0, center.y)
             let hollow = c.turns_right()
             if center.x.abs() <= JOIN { return .Sphere { center: at, radius: u.len(), hollow } }
-            if center.x < 0.0 { return .Free }
+            // the tube of a torus around the axis would pass through itself
+            if center.x < 0.0 { return .Turned { axis: Axis {}, curve: c, off: 0.0 } }
             .Torus { axis: Axis { through: at }, ring_radius: center.x, tube_radius: u.len(), hollow }
         }
-        .Bezier { .. } => .Free
+        .Bezier { .. } => .Turned { axis: Axis {}, curve: c, off: 0.0 }
     }
 }

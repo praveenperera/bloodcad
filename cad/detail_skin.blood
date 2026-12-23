@@ -1,23 +1,26 @@
 namespace cad
 
-/// A place on a flat, cylindrical, conical or spherical face where a flat drawing is laid
+/// A place on a flat or a turned face where a flat drawing is laid
 ///
 /// The drawing bends with a cylinder or a cone like a sheet of paper, so lengths and angles on the surface
-/// are those of the drawing. On a ball, which no sheet fits, each point keeps its distance and its direction
-/// from the place, and lines across get shorter. The origin of the drawing lies at the place and its y
-/// direction points up
-@derive(Copy) pub struct Skin { priv base: SkinBase, priv sag: f64 }
+/// are those of the drawing. No sheet fits other faces. On a ball each point keeps its distance and its direction
+/// from the place, and lines across get shorter. On a barrel, a ring or a vase lengths along the axis and on the
+/// circle through the place are true, and other circles are longer or shorter. The origin of the drawing
+/// lies at the place and its y direction points up
+pub struct Skin { priv base: SkinBase, priv sag: f64 }
 
 /// The surface below a drawing. Only one that unrolls has straight lines from end to end
-@derive(Copy) enum SkinBase { Unrolls(SkinShape), Ball(BallShape) }
+enum SkinBase { Unrolls(SkinShape), Ball(BallShape), Turned(TurnedShape) }
 
 /// The surface as one that unrolls
 fn Skin.unrolling(k: Skin) -> SkinShape fails { DetailError } {
-    match k.base { .Unrolls(shape) => shape, .Ball(_) => fail .CannotUnroll }
+    match k.base { .Unrolls(shape) => shape, .Ball(_) | .Turned(_) => fail .CannotUnroll }
 }
 
 /// How high a place in space lies over the surface
-fn SkinBase.height_of(k: SkinBase, p: V3) -> f64 { match k { .Unrolls(shape) => shape.height_of(p), .Ball(ball) => ball.height_of(p) } }
+fn SkinBase.height_of(k: SkinBase, p: V3) -> f64 {
+    match k { .Unrolls(shape) => shape.height_of(p), .Ball(ball) => ball.height_of(p), .Turned(shape) => shape.height_of(p) }
+}
 
 /// The surface, unrolled into a plane where `up` runs along the straight lines of the surface
 ///
@@ -52,7 +55,7 @@ fn upright(x: f64, y: f64) -> Affine2 fails { DetailError } {
 ///
 /// `at` may lie up to 0.1 mm from the surface. `up` is the direction on the surface where the y axis of
 /// the drawing points, or as near to it as the surface allows. Works on flat, cylindrical, conical and
-/// spherical faces, outside of a part and in a hole. The skin fits the part and all parts made from it
+/// spherical faces and on all others that `revolve` makes, outside of a part and in a hole. The skin fits the part and all parts made from it
 pub fn Solid.skin_at(s: Solid, at: V3, up: Direction) -> Skin fails { DetailError, ShapeError } {
     let nearest = std.f64.INFINITY
     let gaps: Vec<f64> = []
@@ -70,21 +73,24 @@ pub fn Solid.skin_at(s: Solid, at: V3, up: Direction) -> Skin fails { DetailErro
         if found is .None { found = .Some(s.faces.of[t]) }
     }
     let .Some(face) = found else { fail .NoFace }
-    let base = SkinBase.at(s.faces.surfaces[face.index], at, up)?
+    let base = s.skin_base(face, at, up)?
     // a triangle between points of the surface sags by the turn between them
     let sag: f64 = 0.0
     for t in 0..s.triangle_count() { if s.faces.of[t] == face { sag = sag.max(base.sag(s.triangle(t))) } }
     Skin { base, sag }
 }
 
-fn SkinBase.at(surface: Surface, at: V3, up: Direction) -> SkinBase fails { DetailError, ShapeError } {
-    if surface is .Sphere { center, radius, hollow } { return .Ball(BallShape.at(center, radius, hollow, at, up)?) }
-    .Unrolls(SkinShape.at(surface, at, up)?)
+fn Solid.skin_base(s: Solid, face: FaceNumber, at: V3, up: Direction) -> SkinBase fails { DetailError, ShapeError } {
+    match s.faces.surfaces[face.index] {
+        .Sphere { center, radius, hollow } => .Ball(BallShape.at(center, radius, hollow, at, up)?)
+        .Torus { axis, .. } | .Turned { axis, .. } => .Turned(TurnedShape.at(s, face, axis, at, up)?)
+        surface => .Unrolls(SkinShape.at(surface, at, up)?)
+    }
 }
 
 /// How far a facet can lie from the surface
 fn SkinBase.sag(k: SkinBase, corners: [V3; 3]) -> f64 {
-    match k { .Unrolls(shape) => shape.sag(corners), .Ball(ball) => ball.sag(corners) }
+    match k { .Unrolls(shape) => shape.sag(corners), .Ball(ball) => ball.sag(corners), .Turned(shape) => shape.sag(corners) }
 }
 
 /// Whether a triangle lies in the plane of a flat face and looks the same way
@@ -155,11 +161,11 @@ fn SkinShape.sag(k: SkinShape, corners: [V3; 3]) -> f64 {
 ///
 /// A drawing that runs around the part has to be shorter
 pub fn Skin.turn_length(k: Skin) -> Option<f64> {
-    let .Unrolls(shape) = k.base else { return .None }
-    match shape {
-        .Flat { .. } => .None
-        .Cylinder { radius, .. } => .Some(std.f64.TAU * radius)
-        .Cone { start, sin, .. } => .Some(std.f64.TAU * start * sin)
+    match k.base {
+        .Unrolls(.Flat { .. }) | .Ball(_) => .None
+        .Unrolls(.Cylinder { radius, .. }) => .Some(std.f64.TAU * radius)
+        .Unrolls(.Cone { start, sin, .. }) => .Some(std.f64.TAU * start * sin)
+        .Turned(shape) => .Some(std.f64.TAU * shape.radius)
     }
 }
 
@@ -542,7 +548,11 @@ fn SkinShape.wrap(k: SkinShape, drawing: Profile, low: f64, high: f64, tolerance
 
 /// One area of a drawing as a solid between two heights over the surface
 fn Skin.wrap(k: Skin, drawing: Profile, low: f64, high: f64, tolerance: Tolerance) -> Solid fails { DetailError, ShapeError } {
-    match k.base { .Unrolls(shape) => shape.wrap(drawing, low, high, tolerance)?, .Ball(ball) => ball.wrap(drawing, low, high, tolerance)? }
+    match k.base {
+        .Unrolls(shape) => shape.wrap(drawing, low, high, tolerance)?
+        .Ball(ball) => ball.wrap(drawing, low, high, tolerance)?
+        .Turned(shape) => shape.wrap(drawing, low, high, tolerance)?
+    }
 }
 
 /// A drawing as a tool between two heights over the surface
@@ -553,24 +563,33 @@ fn Skin.tool(k: Skin, drawing: [Profile], low: f64, high: f64, tolerance: Tolera
     DetailTool.of(parts)?
 }
 
+/// The turn around the axis that leads to a point of the drawing. A ball has no axis
+fn SkinBase.sweep(k: SkinBase, p: V2) -> f64 {
+    match k {
+        .Unrolls(shape) => shape.sweep(shape.unrolled(p))
+        .Ball(_) => 0.0
+        .Turned(shape) => shape.turn.vector(p).x / shape.radius
+    }
+}
+
 /// Refuses areas that go around the part together. Each leaves room for itself alone
 fn Skin.check_turn(k: Skin, drawing: [Profile], tolerance: Tolerance) fails { DetailError, ShapeError } {
-    let .Unrolls(shape) = k.base else { return }
+    if k.base is .Ball(_) { return }
     let (from, to) = (std.f64.INFINITY, std.f64.NEG_INFINITY)
     let end = v2(0.0, 0.0)
     for p in drawing {
         for l in p.region(tolerance)?.loops {
             for q in l {
-                let sweep = shape.sweep(shape.unrolled(q))
+                let sweep = k.base.sweep(q)
                 from = from.min(sweep)
                 if sweep > to {
                     to = sweep
-                    end = shape.unrolled(q)
+                    end = q
                 }
             }
         }
     }
-    if to - from >= std.f64.TAU - 1e-4 { fail .OverlapsItself(shape.spot(end)) }
+    if to - from >= std.f64.TAU - 1e-4 { fail .OverlapsItself(k.place(end)) }
 }
 
 /// Raises a drawing from a surface by `height`, measured square to the surface
