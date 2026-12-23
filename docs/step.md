@@ -64,3 +64,14 @@ square holes meet.
 
 Every other solid gives a valid file. `scripts/test.sh` opens the files of hard shapes and of the
 [ladder](ladder.md) with Open CASCADE and compares volume, area, size and number of bodies.
+
+The [hard random shapes](kernel.md#booleans) of `stress` can check the same. This reads every file of one family, and any
+problem makes it fail:
+
+```sh
+build/stress steps bores 1000 200 out/steps
+verify/node_modules/.bin/node verify/step.ts --facts out/steps/bores
+```
+
+In `stress steps all 1000 200` none of 5,533 files was faulty: Open CASCADE found all of them valid, with the volume, area, size,
+bodies and faces of the solid. One solid with a wall of 0.00000024 mm was refused as `TooThin`.

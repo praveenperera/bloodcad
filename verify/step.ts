@@ -1,4 +1,5 @@
 // reads STEP files with Open CASCADE and compares each with the STL files of the same solids: node step.ts STEP=STL[,STL...]...
+// or with what the solids of `stress steps` measure: node step.ts --facts FOLDER
 import { readFileSync } from "node:fs";
 import { getBounds, getFaces, getSolids, importSTEP, isValid, measureArea, measureVolume, unwrap } from "brepjs/quick";
 import { inspect, readStl } from "./mesh.ts";
@@ -44,7 +45,25 @@ export const stepOf = (want: StepFacts) => async (bytes: Buffer): Promise<string
   return problems;
 };
 
-if (process.argv[1]?.endsWith("/step.ts")) {
+/** Checks the STEP files of `stress steps` in a folder. Each line of its `facts.txt` says what one of them must hold */
+async function checkFacts(folder: string): Promise<number> {
+  let faulty = 0;
+  const lines = readFileSync(`${folder}/facts.txt`, "utf8").split("\n").filter(Boolean);
+  for (const line of lines) {
+    const [name, ...rest] = line.split(" ") as [string, ...string[]];
+    const [solids, faces, volume, area, ...box] = rest.map(Number) as [number, number, number, number, ...number[]];
+    if (box.length !== 6 || !box.every(Number.isFinite)) throw new Error(`cannot read the facts "${line}"`);
+    const problems = await stepOf({ solids, faces, volume, slack: 1e-6 * volume + 2e-7 * area, area, box })(readFileSync(`${folder}/${name}`))
+      .catch((e: Error) => [`cannot be read: ${e.message}`]);
+    if (problems.length) { faulty++; console.log(`FAIL ${name} ${problems.join(", ")}`); }
+  }
+  console.log(`${lines.length} files, ${faulty} faulty`);
+  return lines.length === 0 ? 1 : faulty;
+}
+
+if (process.argv[1]?.endsWith("/step.ts") && process.argv[2] === "--facts") {
+  if (await checkFacts(process.argv[3]!)) process.exitCode = 1;
+} else if (process.argv[1]?.endsWith("/step.ts")) {
   let failed = process.argv.length < 3;
   for (const pair of process.argv.slice(2)) {
     const [step, stls] = pair.split("=") as [string, string], start = performance.now();
