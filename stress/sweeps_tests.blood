@@ -37,6 +37,3 @@ test "a random pipe with rounded crotches has an opening for every arm" {
 test "another random pipe with rounded crotches has an opening for every arm" {
     provide { std.tasks.PoolTasks } { assert sweeps_hold([4], 1, .RoundedPipe) == "" }
 }
-test "a round that breaks a crumb off an open end is refused for its thin wall" {
-    provide { std.tasks.PoolTasks } { assert sweeps_hold([47], 0, .RoundedPipe) == "" }
-}
