@@ -10,7 +10,7 @@ fn cup() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
     let upright = [cad.v3(0.0, 0.0, 15.0), cad.v3(60.0, 0.0, 15.0), cad.v3(0.0, 40.0, 15.0), cad.v3(60.0, 40.0, 15.0)]
     let soft = cad.fillet(block, block.edges_at(upright)?, 8.0)?
     let open = cad.shell(soft, soft.faces_at([cad.v3(30.0, 20.0, 30.0)])?, 1.6)?
-    cad.drill(open, .{ at: cad.v3(30.0, 20.0, 0.0), radius: 2.0, mouth: .Countersink { radius: 4.0, degrees: 90.0 } })?
+    cad.drill(open, .{ at: cad.v3(30.0, 20.0, 0.0), radius: 2.0, mouth: .Countersink { radius: 3.0, degrees: 90.0 } })?
 }
 ```
 
@@ -23,7 +23,8 @@ fn cup() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
   picks faces. A point where several meet is refused with `Unclear`
 - Where three or more chosen edges meet at flat faces, a piece of a ball or a flat
   joins them. Where one of them is an inner edge, it goes first
-- `fillet_varying` changes the radius evenly between stops along an edge
+- `fillet_varying` changes the radius evenly between stops along an edge. A closed
+  rim has no start for the first stop, so it is refused with `BadEdge`
 - `chamfer` takes one distance, two, or a distance and an angle. The last two need
   a reference face
 
@@ -57,6 +58,8 @@ an opening can fail with `Tangled`. Another thickness or radius helps.
   direction
 - `sweep` follows a `Spine` of lines, arcs, curves or a helix. `sweep_between`
   changes the outline on the way. Sharp bends are mitered, never rounded
+- Walls that twist are cut into facets within the tolerance. Only the quick `loft`
+  leaves two flat triangles between two edges that turn against each other
 - `threaded_rod` and `thread_cutter` make a screw and the tool that cuts its nut.
   `clearance` is the gap between them on each side, measured along the radius
 

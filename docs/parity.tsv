@@ -569,7 +569,7 @@ solids	printing	GuidedSweepOptions{solid tolerance transition}	operations/sweepF
 solids	printing	MultiSweepOptions{ruled solid tolerance}	operations/sweepFns	done	cad.sweep_between; cad.SweepOptions	case:solids/sweep-between-two-sections	the result is always a solid
 solids	printing	complexExtrude	operations/sweepFns	done	cad.extrude_shaped	case:solids/extrude-to-half-size	
 solids	printing	guidedSweep	operations/sweepFns	partial	cad.sweep; cad.SweepFrame	cad.sweeps along a helix, with a frame that points up or at a guide	one guide turns the outline, and does not scale it; more guides are missing
-solids	printing	multiSectionSweep	operations/sweepFns	done	cad.sweep_between; cad.SweepStop	case:solids/sweep-between-two-sections; cad.sweeps change their profile and twist on the way	
+solids	printing	multiSectionSweep	operations/sweepFns	done	cad.sweep_between; cad.SweepStop	case:solids/sweep-between-two-sections; cad.sweeps change their profile and twist on the way; cad.walls that turn stay within the tolerance	
 solids	printing	supportExtrude	operations/sweepFns	missing			an outline cannot follow the normals of a surface
 solids	printing	sweep	operations/sweepFns	done	cad.sweep; cad.Spine	case:solids/sweep-around-a-bend; cad.pipes along bends have the volume that Pappus gives; cad.sweeps refuse tight bends, paths that turn back and open seams	the outline is given flat and starts on the path; corners are mitered
 solids	printing	twistExtrude	operations/sweepFns	done	cad.extrude_shaped	case:solids/extrude-with-a-twist	
@@ -586,7 +586,7 @@ solids	printing	draft	topology/api	done	cad.draft	case:solids/draft-one-side; ca
 solids	printing	fillet	topology/api	done	cad.fillet	case:solids/fillet-every-edge; case:solids/fillet-rim-of-a-hole; case:solids/fillet-inner-edge; case:solids/fillet-too-large; cad.rounds that do not fit are refused	corners between curved faces, and corners with two inner and two outer edges, are refused
 solids	printing	fuse	topology/api	done	cad.union	case:solids/fuse; case:solids/fuse-several	options have a row of their own
 solids	printing	intersect	topology/api	done	cad.intersect	case:solids/intersect; case:solids/nothing-in-common	options have a row of their own; solids with nothing in common are refused, where brepjs gives a shape without a solid
-solids	printing	locate	topology/api	missing			no function that takes a list of moves and turns; Affine.then chains two
+solids	printing	locate	topology/api	done	cad.Solid.moved; cad.Affine.then	case:foundation/placed-box	one placement, made of moves and turns with Affine.then
 solids	printing	mirror	topology/api	done	cad.Affine.mirror; cad.Plane.facing; cad.Solid.moved	case:foundation/mirrored	the plane is always given; brepjs mirrors through x = 0 by default
 solids	printing	moveFaces	topology/api	done	cad.move_faces	case:solids/move-a-bore; case:solids/move-a-top; cad.faces move and tilt	one distance for all chosen faces
 solids	printing	offset	topology/api	done	cad.offset	case:solids/offset-outward; case:solids/offset-inward; case:solids/offset-a-cylinder; case:solids/offset-by-nothing; case:solids/offset-until-nothing-is-left; cad.offsets grow with rounds and shrink with corners	also works on the stepped block that brepjs refuses
@@ -638,7 +638,7 @@ solids	printing	minkowski	topology/minkowskiFns	done	cad.minkowski	case:solids/m
 solids	printing	FilletCorner.setbacks{distance edge}	topology/modifierFns	missing			a round corner always gets a piece of a ball, without setbacks
 solids	printing	FilletCorner{corner setbacks vertex}	topology/modifierFns	missing			a round corner always gets a piece of a ball, without setbacks
 solids	printing	FilletOptions{corners trackEvolution}	topology/modifierFns	missing			a round corner always gets a piece of a ball, without setbacks; what became of each face is not tracked
-solids	printing	variableFillet	topology/modifierFns	done	cad.fillet_varying	case:solids/fillet-that-grows; cad.radii and distances may differ along and across an edge	the radius changes evenly between the stops
+solids	printing	variableFillet	topology/modifierFns	done	cad.fillet_varying	case:solids/fillet-that-grows; cad.radii and distances may differ along and across an edge; cad.a radius that swells between the ends of an edge	the radius changes evenly between the stops, also with more than the two that brepjs can build
 solids	printing	VariableFilletRadius{param radius}	topology/modifierFns	done	cad.FilletStop	case:solids/fillet-that-grows	the stops start at 0 and end at 1
 solids	printing	PolyhedronOptions{tolerance}	topology/polyhedronFns	done	cad.polyhedron	cad.polyhedra from faces with many corners	how far a face may be from flat
 solids	printing	polyhedron	topology/polyhedronFns	done	cad.polyhedron	case:solids/polyhedron; case:solids/polyhedron-with-square-faces; cad.polyhedra from faces with many corners	
@@ -682,7 +682,7 @@ solids	printing	surfaceFromGrid	topology/surfaceFns	done	cad.relief	cad.heights 
 solids	printing	surfaceFromImage	topology/surfaceFns	missing			no pictures are read; relief takes the heights as numbers
 solids	later	ComposedTransform.cleanup	topology/transformFns	n/a			frees WebAssembly memory by hand; Blood frees a solid on its own
 solids	printing	composeTransforms	topology/transformFns	done	cad.Affine.then	case:foundation/placed-box	two at a time
-solids	printing	locate(placement){angle axis center type v}	topology/transformFns	missing			no function that scales to a given size
+solids	printing	locate(placement){angle axis center type v}	topology/transformFns	done	cad.Solid.moved; cad.Affine.then	case:foundation/placed-box	one placement, made of moves and turns with Affine.then
 solids	printing	resize	topology/transformFns	done	cad.resize	case:solids/resize; cad.a solid gets a new size	also with a different factor for each axis, which brepjs refuses
 solids	printing	resize(options){auto}	topology/transformFns	done	cad.resize	case:solids/resize; cad.a solid gets a new size	
 solids	printing	composeTransforms(ops){angle axis center type v}	topology/transformFns	done	cad.Affine.turn; cad.Affine.shift; cad.Axis	case:foundation/placed-box; case:foundation/turned-around-an-axis; case:foundation/vector-arithmetic	a function for each type

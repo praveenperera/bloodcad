@@ -42,6 +42,7 @@ fn add_features(mut r: Report) {
     r.case("extrude-aslant", try feature_extrude_aslant())
     r.case("sweep-around-a-bend", try feature_sweep_around_a_bend())
     r.case("loft-to-a-point", try feature_loft_to_a_point())
+    r.case("loft-that-turns", try feature_loft_that_turns())
     r.case("fillet-of-a-foreign-edge", try feature_fillet_of_a_foreign_edge())
     r.case("chamfer-too-wide", try feature_chamfer_too_wide())
     r.case("shell-too-thick", try feature_shell_too_thick())
@@ -164,7 +165,7 @@ fn feature_boss() -> Found fails { Refused } {
     one(need(try cad.boss(block(6.0, 5.0, 4.0)?, outline(square(-1.0, 1.0)?)?, 1.5))?)?
 }
 fn feature_mirror_join() -> Found fails { Refused } {
-    let s = need(try cad.box(3.0, 2.0, 1.0, .Corner(cad.v3(-1.0, 0.0, 0.0))))?
+    let s = shifted(prism(tee()?, 1.0)?, -0.5, 0.0, 0.0)?
     one(need(try cad.mirror_join(s, .Some(need(try cad.Plane.named(.Yz))?)))?)?
 }
 fn feature_row_of_pins() -> Found fails { Refused } {
@@ -174,7 +175,7 @@ fn feature_grid_of_blocks() -> Found fails { Refused } {
     one(need(try cad.grid_pattern(block(2.0, 2.0, 1.0)?, .{ x_count: 3, x_spacing: 1.5, y_count: 2, y_spacing: 1.0 }))?)?
 }
 fn feature_rectangular_pattern() -> Found fails { Refused } {
-    one(need(try cad.grid_pattern(block(2.0, 2.0, 1.0)?, .{ x_count: 2, x_spacing: 1.5, y_count: 3, y_spacing: 1.0 }))?)?
+    one(need(try cad.grid_pattern(prism(tee()?, 1.0)?, .{ x_count: 2, x_spacing: 1.5, y_count: 3, y_spacing: 1.0 }))?)?
 }
 fn feature_ring_of_blocks() -> Found fails { Refused } {
     one(need(try cad.circular_pattern(shifted(block(4.0, 1.0, 1.0)?, 2.5, 0.0, 0.0)?, 5))?)?
@@ -233,6 +234,11 @@ fn feature_sweep_around_a_bend() -> Found fails { Refused } {
 }
 fn feature_loft_to_a_point() -> Found fails { Refused } {
     one(need(try cad.loft_shaped([section(square(-1.0, 1.0)?, 0.0)?], .{ end_point: .Some(cad.v3(0.5, 0.0, 3.0)) }))?)?
+}
+fn feature_loft_that_turns() -> Found fails { Refused } {
+    let low = section(square(-2.0, 2.0)?, 0.0)?
+    let high = cad.Section { profile: low.profile.clone(), place: cad.Affine.turn_z(30.0).then(cad.Affine.shift(cad.v3(0.0, 0.0, 3.0))) }
+    one(need(try cad.loft_shaped([low, high]))?)?
 }
 fn feature_fillet_of_a_foreign_edge() -> Found fails { Refused } {
     let s = block(6.0, 4.0, 2.0)?
