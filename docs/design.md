@@ -56,11 +56,9 @@ to it, with the lock of the folder as open file 9. Each design has a build cache
 beginning when another one in its cache or in `workspace.blood` changes. `check`, `view` and `measure` are built in the workspace
 of BloodCAD for the same reason.
 
-`tests/` is the program that runs the checks. `tests/checks.blood` lists each one with its part, the checks that have to pass
-before it, and the cache of the compiler that it keeps to itself. `tests/plan.blood` runs up to four at a time from that list, so
-a new check needs only its line there and its function. A check that needs a folder of its own gets one outside the repository.
-`steps/` is what this program and `project/` share: running a program, reading its end, and locks. Shell remains only where
-Blood may not be there yet: `scripts/bloodcad.sh`, `env.sh`, the two `setup-` scripts, and `project.sh` for projects from before `project/`.
+`tests/` runs the checks. `tests/checks.blood` lists each one with its part, those that have to pass before it, and the cache of the
+compiler that it keeps to itself, so a new check needs its line there and a function. `tests/plan.blood` runs up to four at a time.
+`steps/` is what `tests/` and `project/` share: running programs and locks. Shell remains only where Blood may not be there yet.
 
 Printer-dependent numbers have one owner, `kit/printer.blood`: the bed size, fit gaps, and allowances.
 `Builder.build` receives it, and it tracks which values came from a profile so a report cannot present a default as
