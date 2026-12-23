@@ -34,6 +34,9 @@ export function filaments(config: string): Map<string, { object: number; parts: 
     return [id, { object: number(own), parts: parts.map(number) }];
   }));
 }
+/** The print settings of every object by its number */
+export const objectSettings = (config: string): Map<string, Settings> =>
+  new Map([...config.matchAll(/<object id="(\d+)"[^>]*>([\s\S]*?)<\/object>/g)].map(([, id, body]) => [id, settingsOnly(metadata(body.split("<part ")[0]))]));
 const identity = move(0, 0, 0);
 
 /** Corners, the kind of every painted triangle, and the corners of those in each filament */
