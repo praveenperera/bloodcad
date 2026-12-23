@@ -44,10 +44,16 @@ fn EdgeWork.rolled_depth(w: EdgeWork, tree: BoxTree, row: [EdgeCut]) -> f64 {
     for cut in row {
         let facets = w.tolerance.facets(cut.radius, cut.angle())
         let ring = cut.ring(facets)
+        // how far the center moves off the edge for each mm of radius
+        let steep = if cut.radius > 0.0 { cut.center.len() / cut.radius } else { 1.0 }
         for p in ring[0..=facets] {
             found.clear()
             around.collect(Bounds { low: p, high: p }, mut stack, mut found)
-            for k in found { most = most.max(balls[k].1 - balls[k].0.minus(p).len()) }
+            for k in found {
+                // where the radius changes, a smaller ball closer to the edge belongs in front of a wider round
+                let nearer = (cut.radius - balls[k].1).max(0.0) * (steep - 1.0)
+                most = most.max(balls[k].1 - balls[k].0.minus(p).len() - nearer)
+            }
         }
     }
     most

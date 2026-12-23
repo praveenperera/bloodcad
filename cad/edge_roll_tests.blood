@@ -109,3 +109,25 @@ test "a round between coarse facets is right as far as they are" {
     let (pipe, arm) = leaning(24.0, 18.0, 45.0)?
     assert declined(try rounded_crotch(pipe, arm, 4.0)) == .Some(.TooLarge)
 }
+
+test "a radius that changes steeply is no ball that comes back" {
+    let stops = [(0.0f64, 1.0f64), (0.49, 1.0), (0.5, 5.0), (0.51, 1.0), (1.0, 1.0)]
+    let sharp: Vec<FilletStop> = [FilletStop { share: a, radius: r } for (a, r) in stops]
+    let small: Vec<FilletStop> = [FilletStop { share: a, radius: r / 2.0 } for (a, r) in stops]
+    let block = box(30.0, 30.0, 30.0)?
+    let made = fillet_varying(block, block.edges_at([v3(0.0, 0.0, 15.0)])?, sharp)?
+    // the square of the radius over the two slopes of 0.3 mm, and 1 mm over the rest
+    let gone = (1.0 - std.f64.PI / 4.0) * (29.4 + 0.6 * (1.0 + 5.0 + 25.0) / 3.0)
+    assert sound(made) && near(block.volume() - made.volume(), gone, 0.1)
+    // around the rim of half a disc, whose ends give the radius a place to start
+    let half = disc_prism(10.0, 0.0, 8.0)?
+    let rim = half.edges_at([v3(10.0, 0.0, 8.0)])?
+    assert sound(fillet_varying(half, rim, small)?)
+    // the crotch of a leaning arm is as narrow for a radius that changes a little. It has no end, so a wall cuts it
+    let (pipe, arm) = leaning(24.0, 18.0, 45.0)?
+    let s = cut(union(pipe, arm)?, box(400.0, 100.0, 400.0, .Center(v3(0.0, -50.0, 0.0)))?)?
+    let inner: Vec<u64> = []
+    for h in 0..s.corners.len() { if h < s.pair[h] && s.bulge(h) < -0.3 { inner.push(h) } }
+    let foot = core(try s.choose_edges(inner))?
+    assert declined(try fillet_varying(s, foot, [FilletStop { share: 0.0, radius: 5.0 }, FilletStop { share: 1.0, radius: 4.6 }])) == .Some(.TooLarge)
+}
