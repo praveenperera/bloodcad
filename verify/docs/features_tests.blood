@@ -282,3 +282,19 @@ test "every side of the bottle follows its own line" {
     assert (box.low.x + 14.0).abs() < 0.01 && box.high.x > 26.0 && box.high.x < 27.5
     assert (box.high.y - 18.2).abs() < 0.05 && (box.low.y + box.high.y).abs() < 0.01 && b.euler() == 0
 }
+
+fn pipe_tee() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
+    let fine = cad.Tolerance.new(0.005, 8.0)?
+    let bar = cad.cylinder(3.0, 16.0, .{ centered: true, axis: cad.X_AXIS, tolerance: fine })?
+    let tee = cad.union(bar, cad.cylinder(2.0, 10.0, .{ tolerance: fine })?)?
+    let soft = cad.fillet(tee, tee.edges_at([cad.v3(2.0, 0.0, 3.0)])?, 0.6, fine)?
+    let ends = soft.faces_at([cad.v3(-8.0, 0.0, 0.0), cad.v3(8.0, 0.0, 0.0), cad.v3(0.0, 0.0, 10.0)])?
+    cad.shell(soft, ends, 0.6, fine)?
+}
+
+test "a tee with a rounded foot becomes a pipe" {
+    let pipe = pipe_tee()?
+    assert pipe.shell_count() == 1 && pipe.is_sound()
+    // the three open ends make the hollow a part of the outside: two balls that three holes connect
+    assert pipe.euler() == -2
+}

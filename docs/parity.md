@@ -1,11 +1,11 @@
 # Parity with brepjs
 
-BloodCAD aims to do everything that [brepjs](https://github.com/andymai/brepjs) 20.32.3
+BloodCAD aims to support everything [brepjs](https://github.com/andymai/brepjs) 20.32.3
 documents for 3D printing: designing a printable part, checking that it fits and prints, and
-handing it to a slicer. Everything else is listed too, but comes later. [parity.tsv](parity.tsv) has one row for every exported value, public method and
-option object of that release, and says how far BloodCAD is.
-[brepjs-api.tsv](brepjs-api.tsv) lists the same API with its types and import paths, read from
-the type definitions of the installed npm package.
+exporting it to a slicer. Everything else is tracked too, but comes later. [parity.tsv](parity.tsv) has one row for every exported value, public method, and
+option object in that release, along with BloodCAD's status.
+[brepjs-api.tsv](brepjs-api.tsv) lists the same API with its types and import paths, extracted from
+the installed npm package's type definitions.
 
 BloodCAD is written in Blood and models solids as closed meshes of flat triangles. brepjs keeps exact
 curved surfaces and runs Open CASCADE. The two share no code, which makes brepjs an independent
@@ -68,26 +68,26 @@ it with every other check.
 | `tests` | Tests such as `cad.overlapping blocks`, or cases such as `case:solids/fuse`, separated by `; ` |
 | `note` | What is missing or different |
 
-- `done`: the documented behavior works, a test or case proves it, and any difference is in the note.
-- `partial`: some of it works and has a test. The note names what is missing.
-- `missing`: there is no equivalent. The note says what BloodCAD has instead, if anything.
-- `exact-only`: it only makes sense with exact curved surfaces or STEP files, which a mesh does not
-  have. The note says why. It is not done, and the counts show it in a column of its own.
-- `n/a`: it has no meaning outside JavaScript or WebAssembly. The note says why.
+- `done`: documented behavior works, a test or case proves it, and any difference is noted.
+- `partial`: part of it works and has a test; the note lists what is missing.
+- `missing`: no equivalent exists; the note mentions any BloodCAD alternative.
+- `exact-only`: only makes sense with exact curved surfaces or STEP files, which a mesh kernel does not
+  have. The note explains why. It is not counted as done and gets its own column.
+- `n/a`: has no meaning outside JavaScript or WebAssembly. The note explains why.
 
-A function can be `done` while its options are not, because every option object has a row of its own.
-A feature that is only within reach through another one, such as a mirror through a matrix, is
+A function can be `done` while its options are not, because every option object has its own row.
+A feature only reachable through another API, such as mirroring through a matrix, is marked
 `missing` with a note.
 
-The target does not change the status: something `later` is still `missing` until it exists. What
-is `n/a` is always `later`, so the counts for printing hold only things that BloodCAD can have.
+The target does not affect status: a `later` item stays `missing` until implemented. Anything
+marked `n/a` is always `later`, so the printing counts include only features BloodCAD can support.
 
-An option object is written with all its options, as in `HullOptions{tolerance}`, so a new option
-in a later brepjs release changes the name and fails the check. Settings for one item of a list
-have a row too, such as `StepExportPart{color name shape}`. An inherited method has one row,
-under the class that declares it: `DrawingPen` gets its lines and arcs from `BaseSketcher2d`.
-The check also stops at a type that a function accepts and `verify/inventory.ts` does not list as
-settings or as plain data, so settings with an unusual name are not lost.
+Option objects are listed with all their fields, as in `HullOptions{tolerance}`, so any new option
+in a later brepjs release changes the key and fails the check. Settings for items inside a list
+also have rows, such as `StepExportPart{color name shape}`. Inherited methods appear once,
+under the class that declares them: `DrawingPen` inherits its lines and arcs from `BaseSketcher2d`.
+The check also rejects any parameter type that `verify/inventory.ts` has not classified as
+options or plain data, so option types with unusual names cannot slip through.
 
 `scripts/parity.sh` fails when
 
@@ -102,27 +102,26 @@ It cannot tell whether a named test really covers the row. Reviewers have to che
 
 ## The cases
 
-A case is one small model that BloodCAD and brepjs both build. The Blood program in
-`verify/cases/` saves its measurements, an STL file per part and other files under `out/cases/`.
-Then `verify/cases.ts` builds the same cases in brepjs and compares them by name:
+A case is a small model built in both BloodCAD and brepjs. The Blood program in
+`verify/cases/` writes its measurements, one STL file per part, and any extra files under `out/cases/`.
+`verify/cases.ts` then builds the same cases in brepjs and compares them by name:
 
-1. What BloodCAD measured on each part: volume, area, bounds, center, number of separate surfaces
-   and Euler number, which counts tunnels. brepjs measures the first four on its exact shape, and
-   counts surfaces and tunnels on a mesh of it
-2. The same measurements, taken from the triangles in the STL file by `verify/mesh.ts`
-3. Whether a slicer can use the file: closed, wound one way, facing out, and no flat triangles
-4. The distance between the surfaces, from 400 points spread over the STL file to a mesh of the
-   brepjs shape that is ten times finer, and from 400 points on that mesh back to the STL file.
-   This finds a dent or a wrong feature that hardly changes the volume
-5. Every value that the case adds, such as a gap
-6. Every other file, with a check that the case gives. `meshOf` compares a mesh in any format,
-   and `likeGrid` compares one from a grid, which has rounded edges, within the room that the case states
+1. BloodCAD's measurements on each part: volume, surface area, bounds, center, shell count,
+   and Euler number (which counts tunnels). brepjs computes the first four on its exact shape and
+   counts shells and tunnels on a mesh of it
+2. The same measurements recomputed from the STL triangles by `verify/mesh.ts`
+3. Whether the STL is slicer-ready: closed, consistently wound, outward-facing, and free of degenerate triangles
+4. Surface distance in both directions: 400 sampled points on the STL to a 10x finer brepjs mesh,
+   and 400 points on that mesh back to the STL, catching dents or wrong features that barely affect volume
+5. Every extra value recorded by the case, such as a gap
+6. Every extra file, using a case-supplied checker (`meshOf` compares meshes in any format,
+   and `likeGrid` compares voxel-grid meshes with rounded edges within the case's stated margin)
 
-A case or a value on one side only is a failure. A case can also expect a refusal, and then it
-fails when BloodCAD builds the model or when either library refuses it for another reason.
+A case or value present on only one side fails. A case can also expect a refusal, failing
+if BloodCAD succeeds or if either library refuses for a different reason.
 
-A mesh follows a curve in steps, so a curved part gets more room than a flat one. By default the gap
-between facets and curve is 0.01 mm, the standard tolerance of BloodCAD:
+Because a mesh approximates curves with flat facets, curved parts get wider tolerances than flat ones. By default,
+chord error is 0.01 mm (BloodCAD's standard tolerance):
 
 | Part | Surface may be off by | Area may also differ by |
 | --- | --- | --- |
