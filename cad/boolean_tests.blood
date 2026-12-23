@@ -196,3 +196,20 @@ test "blocks around a corner that miss by less than a hair leave no film" {
     let far = intersect(cells_around([0, 3, 4, 6, 7], v3(5.2e-7, 7.942e-7, -1.6785e-6))?, cells_around([2, 3, 4, 5, 7], ORIGIN)?)?
     assert near(far.volume(), 3.0, 1e-4) && near(far.area(), 16.0, 1e-3)
 }
+
+test "a film far from a corner that needs another try is not returned" {
+    // the first corner only works at the second try, and the other one not at the second
+    let away = Affine.shift(v3(50.0, 0.0, 0.0))
+    let p = union(cells_around([0, 2, 5, 6, 7], v3(-7.29e-7, -2.6e-8, 2.61e-7))?, cells_around([0, 3, 4, 6, 7], v3(5.2e-7, 7.942e-7, -1.6785e-6))?.moved(away)?)?
+    let q = union(cells_around([1, 2, 4, 5, 6], ORIGIN)?, cells_around([2, 3, 4, 5, 7], ORIGIN)?.moved(away)?)?
+    // a pocket from below that ends 0.0000007 mm under the floor of one from above, which rises beside it
+    let below = cut(box(8.0, 8.0, 6.0, .Corner(v3(98.0, -4.0, -3.0)))?, box(6.0, 6.0, 4.9999993, .Corner(v3(99.0, -3.0, -5.0)))?)?
+    let side = Profile.new(Loop.polygon([v2(0.0, 0.0), v2(2.0, 0.0), v2(4.0, 1.0), v2(4.0, 5.0), v2(0.0, 5.0)])?)?
+    let tool = extrude(side, 2.0)?.moved(Affine.turn_x(90.0).then(Affine.shift(v3(100.0, 0.0, 0.0))))?
+    let above = cut(box(10.0, 10.0, 6.0, .Corner(v3(97.0, -5.0, -4.0)))?, tool)?
+    let open = intersect(below, above)?
+    let corners = intersect(p, q)?
+    let all = intersect(union(p, below)?, union(q, above)?)?
+    // six blocks, and a slice of 1 mm² where the second corner reaches 0.0000017 mm too far down
+    assert near(corners.area(), 34.0, 1e-3) && near(all.area(), open.area() + corners.area(), 1e-3)
+}

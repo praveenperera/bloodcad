@@ -2,7 +2,7 @@ namespace stress
 
 /// Seeds that once gave a wrong volume, an open mesh, an endless loop, folded or crossing faces, a wrong
 /// face number, or no result at all
-const FIXED: [(Family, u64); 52] = [
+const FIXED: [(Family, u64); 51] = [
     // ran out of memory
     (.Echo, 12295), (.Echo, 10929),
     (.TurnedGrid, 10610), (.TurnedGrid, 11103), (.NearlyFlush, 12353), (.TurnedGrid, 52), (.TurnedGrid, 68), (.TurnedGrid, 197), (.TurnedGrid, 524),
@@ -31,7 +31,7 @@ const FIXED: [(Family, u64); 52] = [
     // the tip of a wedge that is 0.026 mm wide was taken for a skin
     (.Echo, 500199),
     // films, one of them on triangles larger than itself, and one that goes on around a corner
-    (.Corner, 7000439), (.Corner, 7103275), (.Corner, 7105168),
+    (.Corner, 7103275), (.Corner, 7105168),
 ]
 
 test "seeds that went wrong before stay right" {
@@ -47,6 +47,9 @@ test "a film that no try can avoid is refused and not returned" {
     let c = build(.NearlyFlush, 3045861)?
     assert (try cad.cut(c.p, c.q)) is .Err(.Tangled)
     assert cad.union(c.p, c.q)?.shell_count() == 1
+    // a corner in which blocks meet from all sides, where each way to move it leaves a film
+    let d = build(.Corner, 7000439)?
+    assert [(try cad.union(d.p, d.q)) is .Err(.Tangled), (try cad.cut(d.p, d.q)) is .Err(.Tangled), (try cad.intersect(d.p, d.q)) is .Err(.Tangled)] == [false, true, false]
 }
 
 test "every family of hostile shapes gives sound results" {

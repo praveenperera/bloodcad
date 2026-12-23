@@ -16,7 +16,7 @@ from the solid as it was.
 
 A corner in which blocks come together from all sides has no direction that is outward
 for all of its faces. If the result is damaged there, the kernel tries again with that
-corner held still, and then with half the distance.
+corner held still, and then moved the other way.
 
 A cleaning step then removes specks and slivers below 0.00002 mm. Where pieces of
 a flat face overlap, it keeps their outline, cuts it where it crosses itself and
@@ -71,7 +71,7 @@ surface under the number of another face.
 | `curved` | Round shapes that share an axis, a radius or a center | 6,000 | 0 | 0 | 1 | 0 |
 | `echo` | A shape and its own copy, moved or turned by almost nothing | 6,000 | 0 | 0 | 126 | 0 |
 | `scale` | Tiny and huge shapes, and shapes far from the origin | 6,000 | 0 | 0 | 0 | 0 |
-| `corner` | Blocks that meet in one corner from all sides, against others that miss them by almost nothing | 6,000 | 0 | 2 | 23 | 0 |
+| `corner` | Blocks that meet in one corner from all sides, against others that miss them by almost nothing | 6,000 | 0 | 2 | 21 | 0 |
 
 **Too thin for a file.** STL and 3MF files have 32-bit numbers, with steps up to
 0.00006 mm within one meter of the origin. Rounding to them can close a thin wall,

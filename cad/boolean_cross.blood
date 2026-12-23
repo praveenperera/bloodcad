@@ -13,23 +13,17 @@ namespace cad
 
 /// Two solids, ready for questions about them
 ///
-/// `still` holds the points of the first solid before they moved by `hair` along `normals`. `grow` is 1
+/// `still` holds the points of the first solid before they moved by a hair along `normals`. `grow` is 1
 /// if they moved outward and -1 if inward, and also settles exact ties
 struct Pairing { p: Solid, q: Solid, still: Vec<V3>, normals: Vec<V3>, grow: f64 }
-
-/// What the first solid does at a corner that has no way outward, where blocks come together from all sides
-///
-/// Along the mean of its flats, some of them move the wrong way. If the point stays, the flats around it
-/// tilt. Either can leave a film between faces that nearly lie on each other, but hardly both
-@derive(Copy, Eq) enum Stuck { Pushed, Held }
 
 /// Which solid owns the edge in an edge-triangle question
 @derive(Copy, Eq) enum Role { FirstCuts, SecondCuts }
 
-fn Pairing.new(p: Solid, q: Solid, grow: f64, hair: f64, stuck: Stuck) -> Pairing {
+fn Pairing.new(p: Solid, q: Solid, grow: f64, stuck_reach: f64) -> Pairing {
     let normals = p.point_normals()
-    let reach = [if is_stuck(x) && stuck == .Held { 0.0 } else { 1.0 / x.max(0.25) } for x in p.leanings(normals)]
-    let points = [p.points[i].plus(normals[i].times(grow * hair * reach[i])) for i in 0..p.points.len()]
+    let reach = [if is_stuck(x) { stuck_reach } else { 1.0 / x.max(0.25) } for x in p.leanings(normals)]
+    let points = [p.points[i].plus(normals[i].times(grow * HAIR * reach[i])) for i in 0..p.points.len()]
     Pairing { p: Solid { points, ..p.clone() }, q: q.clone(), still: p.points.clone(), normals, grow }
 }
 

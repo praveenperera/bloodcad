@@ -107,15 +107,20 @@ fn cut_edges(s: Solid, kept: Kept, hits: [Hit], hit_vertex: [u64], sign: i64, ro
     }
 }
 
+/// How far a corner without a way outward moves along its normal, in hairs, one try after the other
+///
+/// Forward some of its flats move the wrong way, back the others do, and if it stays they all tilt. Each can
+/// leave a film beside a face that nearly lies on them, but hardly all three do
+const STUCK_REACHES: [f64; 3] = [4.0, 0.0, -4.0]
+
 /// Joins, cuts or intersects two solids
 ///
-/// Only a corner that has no way outward gives a reason to try again, as every other flat clears its
-/// neighbor. A smaller hair is safe, since faces that it leaves less than `HAIR` apart are a skin
+/// Only a corner that has no way outward gives a reason to try again, as every other flat clears its neighbor
 fn combine(p: Solid, q: Solid, op: Operation) -> Solid fails { ShapeError } {
-    let made = try combine_moved(p, q, op, HAIR, .Pushed)
+    let made = try combine_moved(p, q, op, STUCK_REACHES[0])
     if made is .Err(.Tangled) && p.has_stuck_corner() {
-        for (hair, stuck) in [(HAIR, Stuck.Held), (0.5 * HAIR, .Pushed), (0.5 * HAIR, .Held)] {
-            made = try combine_moved(p, q, op, hair, stuck)
+        for k in 1..STUCK_REACHES.len() {
+            made = try combine_moved(p, q, op, STUCK_REACHES[k])
             if made is .Err(.Tangled) { continue }
             break
         }
@@ -123,12 +128,12 @@ fn combine(p: Solid, q: Solid, op: Operation) -> Solid fails { ShapeError } {
     made?
 }
 
-fn combine_moved(p: Solid, q: Solid, op: Operation, hair: f64, stuck: Stuck) -> Solid fails { ShapeError } {
+fn combine_moved(p: Solid, q: Solid, op: Operation, stuck_reach: f64) -> Solid fails { ShapeError } {
     let a = p.bounds()
     let b = q.bounds()
     let whole = a.join(b)
     let slack = 1e-9 * (whole.size().len() + whole.low.len() + whole.high.len())
-    let k = Pairing.new(p, q, if op == .Union { 1.0 } else { -1.0 }, hair, stuck)
+    let k = Pairing.new(p, q, if op == .Union { 1.0 } else { -1.0 }, stuck_reach)
     let tree_p = p.tree(slack + 4.0 * HAIR)
     let tree_q = q.tree(slack + 4.0 * HAIR)
     let hits_p = k.hits(tree_q, .FirstCuts)

@@ -69,10 +69,6 @@ fn facet_flaws(facets: [Facet], pair: [u64]) -> Flaws {
 /// are this close
 const SKIN: f64 = HAIR
 
-/// How far two faces have to cover each other to count as a skin, as in a file. Cleaning can leave slivers of
-/// narrower ones, and a wedge can lose the thicker part of its tip to it
-const COVER: f64 = PLACE
-
 /// Whether two faces lie on each other and face opposite ways, with nothing between them
 ///
 /// Such a skin has no volume and passes through nothing, so neither the volume nor `is_tangled` shows it
@@ -83,35 +79,47 @@ fn Solid.has_skin(s: Solid) -> bool {
 
 /// Whether two triangles are part of a skin: they face opposite ways and cover each other with nothing between them
 ///
+/// The skin counts from the same width on as a fold in a file. Cleaning can leave slivers of narrower ones
+///
 /// The tip of a sound wedge is as thin. But whoever follows its two sides comes to where they are farther
 /// apart, while a skin ends before that. The corners of a skin can lie off its faces by a hair, so only two
 /// hairs show a wedge. `pair[h]` is the other side of the edge at side `h`
 fn is_skin(facets: [Facet], pair: [u64], a: u64, b: u64) -> bool {
-    // a triangle lower than the cover cannot cover enough
-    if facets[a].normal.dot(facets[b].normal) > -0.999999 || facets[a].height <= COVER || facets[b].height <= COVER { return false }
-    let .Some(patch) = facets[a].patch_on(facets[b], SKIN) else { return false }
-    // the width of a patch is half its height if it is a triangle
-    if 2.0 * patch.widest <= COVER || facets[b].most_over(facets[a].part_over(facets[b])) > SKIN { return false }
+    if facets[a].height <= LEAST_SEED || facets[b].height <= LEAST_SEED || !lie_on(facets, a, b) { return false }
+    let all = Patch.none()
     let seen: Set<(u64, u64)> = Set.new()
     seen.insert((a, b))
     let work = [(a, b)].to_vec()
     while work.try_pop() is .Some((x, y)) {
-        // both sides go on over the same edge or over two different ones. A wedge goes on around a curve, but
-        // around a square corner lies another wall, which says nothing about this one
+        if facets[x].patch_on(facets[y], SKIN) is .Some(patch) { all = all.join(patch) }
+        // both sides go on over the same edge or over two different ones
         for i in 0..4 {
             for k in 0..4 {
                 let next = (if i < 3 { pair[3 * x + i] / 3 } else { x }, if k < 3 { pair[3 * y + k] / 3 } else { y })
-                let (over, under) = (facets[next.0], facets[next.1])
-                if over.normal.dot(under.normal) > -0.5 || over.normal.dot(facets[x].normal) < 0.5 || !seen.insert(next) { continue }
-                let part = over.part_over(under)
+                // behind an edge lies another face, and where that leads says nothing about this one
+                if !is_level(facets[x], facets[next.0]) || !is_level(facets[y], facets[next.1]) || !seen.insert(next) { continue }
+                let part = facets[next.0].part_over(facets[next.1])
                 if part.len() < 3 { continue }
-                if under.most_over(part) > 2.0 * SKIN { return false }
+                if facets[next.1].most_over(part) > 2.0 * SKIN { return false }
                 work.push(next)
             }
         }
     }
-    true
+    all.width() > PLACE
 }
+
+/// Triangles lower than this are no place to start the search for a skin, in mm. Cleaning may turn them
+const LEAST_SEED: f64 = 5.0 * SPECK
+
+/// Whether two triangles face opposite ways, and all that they share is thinner than a skin
+fn lie_on(facets: [Facet], a: u64, b: u64) -> bool {
+    if facets[a].normal.dot(facets[b].normal) > -0.999999 { return false }
+    let part = facets[a].part_over(facets[b])
+    part.len() >= 3 && facets[b].most_over(part) <= SKIN
+}
+
+/// Whether a face goes on from one triangle to the next, within a degree
+fn is_level(a: Facet, b: Facet) -> bool { a.normal.dot(b.normal) > 0.9998 }
 
 /// The largest height of any of the points over the plane of the triangle or under it
 fn Facet.most_over(a: Facet, points: [V3]) -> f64 {
