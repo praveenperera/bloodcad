@@ -126,15 +126,22 @@ per pair by summing angles, and lets `check` read the file of every solid. This 
 | --- | --- | ---: | ---: |
 | `grid` | Blocks and round bars on a common grid | 3,000 | 0 |
 | `turned` | The same, turned so nothing is exact | 3,000 | 0 |
-| `flush` | Shared edges that miss by 1e-10 to 0.1 mm | 3,000 | 3 |
+| `flush` | Shared edges that miss by 1e-10 to 0.1 mm | 3,000 | 2 |
 | `walls` | Frames with walls from 0.4 to 0.6 mm | 3,000 | 0 |
 | `sizes` | Large and small shapes in one drawing | 3,000 | 1 |
 | `bent` | Ellipses, dented polygons and smooth curves | 3,000 | 0 |
 
-In all 4 a step failed with an error, though a result exists. They have strips of
+In all 3 a step failed with an error, though a result exists. They have strips of
 0.00002 mm, or arcs of 0.002 mm on a part of 400 mm. No area and no point was
 wrong, and no solid was damaged. Besides these, 744 results were refused because
 outlines met in a single corner.
+
+`stress strokes` opens the capitals and digits of a bold font: it shrinks each
+letter by 20 distances up to 1.97 mm, grows it again and takes the result away
+from the letter. All 720 cases come out right, and `Drawing.thin_parts` finds
+something exactly where `Drawing.widths` measures a stroke that is too thin. In 63
+cases two parts that are cut off meet in a corner of the letter, so `cut` refuses
+them and `cut_parts` returns them one by one.
 
 `stress grilles 71` cuts 5,041 holes into a plate, once as a honeycomb and once
 with round holes of twelve sides. Both come out as one sound solid of the right

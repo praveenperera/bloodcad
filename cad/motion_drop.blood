@@ -9,7 +9,7 @@ const DROP_SUNK: f64 = 1e-3
 const DROP_UPRIGHT: f64 = 1e-6
 
 /// How far a part falls until it meets another one, and where they meet then
-@derive(Copy) struct Landing { fall: f64, place: V3 }
+@derive(Copy) struct Touchdown { fall: f64, place: V3 }
 
 /// Turns everything so that `up` points along z
 fn drop_frame(up: Direction) -> Affine {
@@ -70,9 +70,9 @@ fn Hanging.put(mut h: Hanging, place: Affine) {
 /// looks up. Faces above each other in another order hold nothing, so sides that touch do not count as a rest
 ///
 /// `sunk` is how much too deep `a` may be in `b` and still rest on it
-fn Hanging.landing(a: Hanging, b: Hanging, limit: f64, sunk: f64 = DROP_SUNK) -> Option<Landing> {
+fn Hanging.landing(a: Hanging, b: Hanging, limit: f64, sunk: f64 = DROP_SUNK) -> Option<Touchdown> {
     let best = limit
-    let found: Option<Landing> = .None
+    let found: Option<Touchdown> = .None
     let open: Vec<(u64, u64)> = [(0, 0)]
     while open.try_pop() is .Some(pair) {
         let (i, j) = pair
@@ -117,7 +117,7 @@ fn falls_onto(a: Bounds, b: Bounds, best: f64, sunk: f64) -> bool {
 }
 
 /// How far one triangle falls until it meets another one below it
-fn facet_landing(p: [V3; 3], q: [V3; 3], sunk: f64) -> Option<Landing> {
+fn facet_landing(p: [V3; 3], q: [V3; 3], sunk: f64) -> Option<Touchdown> {
     let (m, n) = (p[1].minus(p[0]).cross(p[2].minus(p[0])), q[1].minus(q[0]).cross(q[2].minus(q[0])))
     if m.z >= -DROP_UPRIGHT * m.len() || n.z <= DROP_UPRIGHT * n.len() { return .None }
     // what both cover, seen from above. The lower one goes around to the left
@@ -155,5 +155,5 @@ fn facet_landing(p: [V3; 3], q: [V3; 3], sunk: f64) -> Option<Landing> {
     for k in 0..shape.len() { if falls[k] <= least + 1e-6 { sum = sum.plus(shape[k]); count += 1.0 } }
     let at = sum.times(1.0 / count)
     let z = q[0].z - (n.x * (at.x - q[0].x) + n.y * (at.y - q[0].y)) / n.z
-    .Some(Landing { fall: least.max(0.0), place: v3(at.x, at.y, z) })
+    .Some(Touchdown { fall: least.max(0.0), place: v3(at.x, at.y, z) })
 }

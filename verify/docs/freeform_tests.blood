@@ -1,0 +1,67 @@
+namespace doc_examples.freeform
+
+test "a saddle becomes a stand and a plate" {
+    // a phone stand with a saddle, 60 x 40 mm. `u` and `v` go from 0 to 1
+    let saddle = cad.FreeSurface.along(7, 7) { u, v =>
+        let (x, y) = (60.0 * u - 30.0, 40.0 * v - 20.0)
+        cad.v3(x, y, 12.0 + (x * x - y * y) / 90.0)
+    }?
+    let stand = saddle.down_to(cad.Plane.named(.Xy)?)?
+    let plate = saddle.with_thickness(2.0)?
+    // the mean height is 12 + (300 - 400 / 3) / 90
+    assert (stand.volume() - 2400.0 * (12.0 + 500.0 / 270.0)).abs() < 10.0
+    let box = stand.bounds()
+    assert box.low.z.abs() < 1e-9 && (box.high.z - 22.0).abs() < 0.01 && (box.high.x - 30.0).abs() < 1e-9
+    assert plate.volume() > 4800.0 && plate.volume() < 5400.0
+}
+
+test "rings with waves become a lampshade" {
+    // a lampshade: five rings of 24 points, waves that grow towards the foot, and a wall of 1.2 mm
+    let shade = cad.FreeSurface.along(5, 24, .{ closed_rows: true }) { u, v =>
+        let (s, c) = cad.sin_cos_degrees(360.0 * u)
+        let (wave, _) = cad.sin_cos_degrees(360.0 * 6.0 * u)
+        let radius = 45.0 - 20.0 * v * v + 2.5 * wave * (1.0 - v)
+        cad.v3(radius * c, radius * s, 70.0 * v)
+    }?.with_thickness(1.2, .Back)?
+    // a wall as thick as this has nearly the area of both sides times half of that
+    assert shade.bodies().len() == 1
+    assert (shade.volume() / (0.5 * 1.2 * shade.area()) - 1.0).abs() < 0.03
+    assert (shade.bounds().high.z - 70.0).abs() < 1.0
+}
+
+test "rings that end in one point become a dome" {
+    // a dome of rings, from a flat edge to one point on top
+    let dome = cad.FreeSurface.along(7, 16, .{ closed_rows: true }) { u, v =>
+        let (s, c) = cad.sin_cos_degrees(360.0 * u)
+        let (up, out) = cad.sin_cos_degrees(90.0 * v)
+        cad.v3(30.0 * out * c, 20.0 * out * s, 15.0 * up)
+    }?.filled()?
+    // half of an ellipsoid
+    let exact = 2.0 / 3.0 * std.f64.PI * 30.0 * 20.0 * 15.0
+    assert (dome.volume() / exact - 1.0).abs() < 0.003
+    assert (dome.bounds().high.z - 15.0).abs() < 1e-6 && dome.bounds().low.z.abs() < 1e-9
+}
+
+test "a patch puts a cushion on a knob" {
+    // a cushion on a round knob. The patch goes through two points and rests on the edge of the knob
+    let rim = cad.Wire.circle(20.0, .{ at: cad.v3(0.0, 0.0, 10.0) })?
+    let cushion = cad.FreePatch.across(rim, .{ points: [cad.v3(0.0, 0.0, 18.0), cad.v3(8.0, 3.0, 17.0)] })?
+    let knob = cad.union(cad.cylinder(20.0, 10.0)?, cushion.filled()?)?
+    let foot = std.f64.PI * 400.0 * 10.0
+    assert knob.bounds().high.z >= 18.0 - 1e-6 && knob.bounds().high.z < 18.5
+    // the cushion has more than a cone and less than a cylinder of its height
+    assert knob.volume() > foot + std.f64.PI * 400.0 * 8.0 / 3.0 && knob.volume() < foot + std.f64.PI * 400.0 * 8.0
+}
+
+test "a patch across four kinds of curves becomes a cover" {
+    // a wavy cover between four curves of different kinds
+    let (a, b, c, d) = (cad.v3(-30.0, -20.0, 0.0), cad.v3(30.0, -20.0, 0.0), cad.v3(30.0, 20.0, 8.0), cad.v3(-30.0, 20.0, 8.0))
+    let frame = cad.Wire.joined([
+        cad.Wire.arc_through(a, cad.v3(0.0, -24.0, 10.0), b)?, cad.Wire.line(b, c)?
+        cad.Wire.through([c, cad.v3(10.0, 22.0, 14.0), cad.v3(-10.0, 22.0, 4.0), d])?, cad.Wire.line(d, a)?
+    ])?
+    let cover = cad.FreePatch.across(frame)?.with_thickness(2.0)?
+    // twice the area of the patch, which is a little more than that of its outline
+    assert cover.volume() > 2.0 * 2400.0 && cover.volume() < 2.0 * 3300.0
+    assert cover.bounds().low.x < -29.0 && cover.bounds().high.x > 29.0
+}

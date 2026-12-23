@@ -231,10 +231,9 @@ fn Laid.check_lying(l: Laid, there: cad.Solid, bed: Bed, mut checks: Vec<Check>)
     })
     let hanging = settled(p.whole.overhang(OVERHANG_DEGREES)?)
     let most = p.most_overhang ?? SMALL_OVERHANG
-    let places = overhangs(p.whole)
+    let places = overhangs(p.whole)?
     let where = if places.is_empty() { "" } else if places.len() == 1 { " Those faces lie ${inside_lying(places[0].box)}" } else {
         let largest = places[0]
-        for o in places { if o.area > largest.area { largest = o } }
         " Those faces are in ${places.len()} places. The largest has ${plain(settled(largest.area))} mm2 and lies ${inside_lying(largest.box)}"
     }
     checks.push(Check {
@@ -253,42 +252,14 @@ fn inside(box: cad.Bounds) -> str {
     "inside ${plain(size.x)} x ${plain(size.y)} x ${plain(size.z)} mm around (${plain(at.x)}, ${plain(at.y)}, ${plain(at.z)})"
 }
 
-/// Hanging faces that share corners
-@derive(Copy) struct Overhang { area: f64, box: cad.Bounds }
 /// A place below this area is a leftover of rounding, unless there are no others, in mm2
 const SPECK_OF_OVERHANG: f64 = 0.01
 
-/// The places where faces hang that `Solid.overhang` counts
-fn overhangs(s: cad.Solid) -> Vec<Overhang> {
-    let level = cad.sin_cos_degrees(OVERHANG_DEGREES).1
-    let (points, corners) = (s.points(), s.corners())
-    let parent: Vec<u64> = [i for i in 0..points.len()]
-    let hanging: Vec<(u64, Overhang)> = []
-    for t in 0..(corners.len() / 3) {
-        let (a, b, c) = (points[corners[3 * t]], points[corners[3 * t + 1]], points[corners[3 * t + 2]])
-        let n = b.minus(a).cross(c.minus(a))
-        let box = cad.Bounds { low: a.low(b).low(c), high: a.high(b).high(c) }
-        if -n.z <= level * n.len() || box.high.z <= TOUCH { continue }
-        hanging.push((corners[3 * t], Overhang { area: n.len() / 2.0, box }))
-        for k in 1..3u64 {
-            let (one, two) = (root(mut parent, corners[3 * t]), root(mut parent, corners[3 * t + k]))
-            parent[one] = two
-        }
-    }
-    // in the order of the triangles
-    let number: Map<u64, u64> = Map.new()
-    let out: Vec<Overhang> = []
-    for (at, face) in hanging {
-        let place = root(mut parent, at)
-        if number.lookup(place) is .Some(i) {
-            out[i] = Overhang { area: out[i].area + face.area, box: out[i].box.join(face.box) }
-        } else {
-            number.insert(place, out.len())
-            out.push(face)
-        }
-    }
-    let clear = [o for o in out if o.area >= SPECK_OF_OVERHANG]
-    if clear.is_empty() { out } else { clear }
+/// The places where faces hang that `Solid.overhang` counts, the largest first
+fn overhangs(s: cad.Solid) -> Vec<cad.OverhangPlace> fails { cad.ShapeError } {
+    let all = s.overhang_places(OVERHANG_DEGREES)?
+    let clear = [o for o in all if o.area >= SPECK_OF_OVERHANG]
+    if clear.is_empty() { all } else { clear }
 }
 
 /// A closed surface, or the hollow inside of one

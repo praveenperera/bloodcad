@@ -155,6 +155,7 @@ To read 3MF, SVG or PNG files, add `bloodcad/files` in the same way and run
 | `docs/mechanisms.md` | Assemblies, mates, gears and motion, with an example |
 | `docs/joints.md` | Hinges, snap fits, latches and pockets for bought parts, and how they print |
 | `docs/text.md` | Labels: sizes, exact heights, stroke widths, fonts and what is refused |
+| `docs/freeform.md` | Smooth surfaces through points, as plates, walls and blocks |
 | `docs/surface-detail.md` | Text and drawings on curved faces, grips and textures |
 | `docs/kernel.md` | How far to trust the kernel: evidence, limits and speed |
 | `docs/inspect.md` | How to select, measure, check, repair and color a part |
@@ -172,6 +173,9 @@ To read 3MF, SVG or PNG files, add `bloodcad/files` in the same way and run
 - Sketches with rules such as lengths and angles
 - Drawings on any plane or flat face, and wires in space such as a helix
 - Extrude with twist and taper, revolve, loft, and sweep along a path or helix
+- Smooth surfaces through points, near a scan or pulled by control points (NURBS),
+  as plates and walls of even thickness, blocks and filled solids
+- Smooth patches across a loop of curves, through points and along guides
 - Boxes, cylinders, cones, spheres, rings and ellipsoids
 - Raised and engraved text from TTF and OTF fonts, with kerning, several lines
   and alignment

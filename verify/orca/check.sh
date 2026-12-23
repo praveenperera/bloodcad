@@ -13,7 +13,5 @@ for file; do
     mounts+=(-v "$(realpath "$file"):$name:ro")
     names+=("$name")
 done
-# the tag follows the Dockerfile, so a change to it builds a new image
-image=bloodcad-orca:2.5.4-$(sha256sum "$here/Dockerfile" | cut -c1-12)
-docker image inspect "$image" >/dev/null 2>&1 || docker build -t "$image" - <"$here/Dockerfile"
+image=$("$here/image.sh")
 exec docker run --rm --network none -v "$here/..:/check:ro" "${mounts[@]}" "$image" node /check/orca/check.ts "${names[@]}"

@@ -30,7 +30,7 @@ pub struct PartRest {
 /// How deep a part is, and what holds it there. Held parts have nothing under them
 @derive(Copy) struct RestDepth { sinks: f64 = 0.0, onto: Option<u64> = .None, place: V3 = ORIGIN }
 /// Everything that one position of the drive says: how far each part can fall onto each other one, and how deep all go
-struct RestLook { share: f64, falls: Vec<Option<Landing>>, depths: Vec<RestDepth> }
+struct RestLook { share: f64, falls: Vec<Option<Touchdown>>, depths: Vec<RestDepth> }
 
 /// Parts that stand one way up. Those with the same number in `bodies` are one
 struct Resting { motion: Motion, hanging: Vec<Hanging>, up: Affine, held: Vec<bool>, bodies: Vec<u64>, still: Vec<bool>, known: Option<RestLook> }
@@ -118,14 +118,14 @@ fn Motion.index(m: Motion, name: str) -> u64 {
 fn Resting.look(mut r: Resting, share: f64) -> RestLook fails { MotionError } {
     let n = r.hanging.len()
     for i in 0..n { if !r.still[i] || r.known is .None { r.hanging[i].put(r.motion.pose(i, share).then(r.up)) } }
-    let falls: Vec<Option<Landing>> = Vec.filled(n * n, .None)
+    let falls: Vec<Option<Touchdown>> = Vec.filled(n * n, .None)
     for i in 0..n {
         if r.held[i] { continue }
         // no part goes deeper than a held one under it lets it, so what is farther below a loose one does not matter
         let limit = std.f64.INFINITY
         for is_held in [true, false] { for j in 0..n {
             if r.held[j] != is_held || r.bodies[i] == r.bodies[j] { continue }
-            let known: Option<Option<Landing>> = if r.known is .Some(k) && r.still[i] && r.still[j] { .Some(k.falls[i * n + j]) } else { .None }
+            let known: Option<Option<Touchdown>> = if r.known is .Some(k) && r.still[i] && r.still[j] { .Some(k.falls[i * n + j]) } else { .None }
             // what stays the same is kept for all positions, also for those where nothing held is as near
             let far = if r.still[i] && r.still[j] { std.f64.INFINITY } else { limit }
             let fall = if known is .Some(f) { f } else { r.hanging[i].landing(r.hanging[j], far, r.motion.depth(i, j)) }
@@ -171,7 +171,7 @@ fn Resting.lifts(mut r: Resting, looks: [RestLook]) -> Vec<f64> fails { MotionEr
 ///
 /// A part goes as far down as the parts under it let it, and these go down too. So its depth is the shortest way to a held
 /// part over all chains, which also holds for parts that lock into each other and only fall together
-fn Resting.settle(r: Resting, falls: [Option<Landing>], room: f64) -> (Vec<RestDepth>, u64) {
+fn Resting.settle(r: Resting, falls: [Option<Touchdown>], room: f64) -> (Vec<RestDepth>, u64) {
     let n = r.held.len()
     let depth: Vec<RestDepth> = [RestDepth { sinks: if h { 0.0 } else { std.f64.INFINITY } } for h in r.held]
     let hops: Vec<u64> = Vec.filled(n, 0)
@@ -197,7 +197,7 @@ fn Resting.settle(r: Resting, falls: [Option<Landing>], room: f64) -> (Vec<RestD
 }
 
 /// The shortest fall of each part onto each other one
-fn least_falls(looks: [RestLook]) -> Vec<Option<Landing>> {
+fn least_falls(looks: [RestLook]) -> Vec<Option<Touchdown>> {
     let out = looks[0].falls.clone()
     for look in looks { for k in 0..out.len() {
         let .Some(l) = look.falls[k] else { continue }

@@ -64,7 +64,7 @@ export const level5 = {
       };
       return { part: Array.from({ length: 7 }, (_, i) => link(i)) };
     },
-    flaws: { fused: { what: "the ends of the links are too thick, so they touch", caughtBy: ["clean", "volume: link1", "volume: link2", "volume: link3", "volume: link4", "volume: link5", "volume: link6", "volume: link7", "points: shape of the links", "gap: link1 to link2", "gap: link2 to link3", "gap: link3 to link4", "gap: link4 to link5", "gap: link5 to link6", "gap: link6 to link7", "free: links bend"] }, "open link": { what: "one link has a gap", caughtBy: ["tunnels: link3", "volume: link3", "points: shape of the links"] } },
+    flaws: { fused: { what: "the ends of the links are too thick, so they touch", caughtBy: ["clean", "volume: link1", "volume: link2", "volume: link3", "volume: link4", "volume: link5", "volume: link6", "volume: link7", "points: shape of the links", "gap: link1 to link2", "gap: link2 to link3", "gap: link3 to link4", "gap: link4 to link5", "gap: link5 to link6", "gap: link6 to link7", "free: links bend"] }, "open link": { what: "one link has a gap", caughtBy: ["starts: part", "tunnels: link3", "volume: link3", "points: shape of the links"] } },
   }),
   "ball-mount": model<"wide opening" | "ball fused" | "uneven holes" | "narrow hole">({
     build: (flaw) => {

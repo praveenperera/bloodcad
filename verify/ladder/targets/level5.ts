@@ -1,6 +1,6 @@
 import type { Motion, Pose, Target } from "../facts.ts";
 import { disk, gearArea, hexagon, ringOpening, sum, toothAngle } from "../hand.ts";
-import { FLAT, at, bed, blocked, bodies, bounds, free, gap, holes, line, overhang, points, posts, section, teeth, thin, thread, tunnels, volume, wall } from "../say.ts";
+import { FLAT, at, bed, blocked, bodies, bounds, free, gap, holes, line, overhang, points, posts, section, starts, teeth, thin, thread, tunnels, volume, wall } from "../say.ts";
 import { shift, then, turn, type Vec } from "../vec.ts";
 
 const X: Vec = [1, 0, 0], Z: Vec = [0, 0, 1];
@@ -133,6 +133,7 @@ export const level5: Target[] = [
       blocked("sun cannot fall out", ["sun", "planet1"], 4, { "2 mm up": (t) => ({ sun: shift(0, 0, 2 * t) }), "2 mm down": (t) => ({ sun: shift(0, 0, -2 * t) }) }, "The teeth lean 18°, so 2 mm along the axis takes 0.65 mm sideways, and there is less than half of that."),
       blocked("ring drives back", ["planet1", "ring"], 4, { "4° alone": (t) => ({ ring: turn(Z, 4 * t) }) }, "One tooth of the ring takes 7.5° and the play is 1°."),
       overhang(5, "The teeth lean 18° from upright at most. 5 mm² covers slivers in the mesh."),
+      starts(),
     ],
   },
   {
@@ -153,6 +154,7 @@ export const level5: Target[] = [
       posts("hub", 18, "z", [[0, 0, 22]]), holes("bore", 5, "z", at([0.2, 1, 22, 22.8], [[0, 0]])), posts("plate", 70, "z", [[0, 0, 1.5]]), line("plate thickness", [34, 0, -5], [34, 0, 30], [3], 0.05, "part", FLAT, 5),
       thin(1.25, 0.03, "The blades are 2 mm thick measured level, and 1.34 mm straight through at the outer end, where they lean 48°. 3% covers their edges."),
       overhang(30, "At its outer end a blade leans 48° from upright, and less further in. 30 mm² covers coarse flat pieces that lean more than the true surface."),
+      starts(),
       bed(3700, "The plate lies flat, 3,829 mm²."),
     ],
   },
@@ -176,6 +178,8 @@ export const level5: Target[] = [
       }, "A linked ring meets its neighbor in every direction before it has moved by its own width.")),
       free("links bend", LINKS.slice(1).map(({ name }, i) => [LINKS[i].name, name]), 0.05, 8, (t) => curled(10 * Math.sin(2 * Math.PI * t)), "The chain curls by 10° at every link, to one side and then to the other. 0.05 mm leaves room for flat pieces."),
       overhang(20, "All sides of the links lean 45°. 20 mm² covers coarse flat pieces in the round ends."),
+      starts("part", [{ what: "edge", count: 7, height: [10.1, 10.4], length: 16 }],
+        "The upper bar of each link leans 45° on both sides, so it begins as a sharp edge 12 mm long. The round ends hold it on both sides, and it prints as a bridge. Where they begin, the edge goes on for another 1.5 mm that lean by less than 10°."),
       bed(150, "Each link stands on a strip 2 mm wide and at least 12 mm long, 165 mm² together."),
     ],
   },
@@ -208,6 +212,7 @@ export const level5: Target[] = [
       blocked("thread holds the ring", ["base", "ring"], 6, { "2 mm up": (t) => ({ ring: shift(0, 0, 2 * t) }) }, "The ridges have 0.75 mm of play along the axis."),
       blocked("ring clamps the ball", ["ring", "ball"], 8, { "a quarter turn to the right": (t) => unscrew(-t / 4) }, "A quarter turn lowers the ring by 0.75 mm, and 0.38 mm is enough to touch the ball."),
       overhang(420, "Upside down, the hollow of the ring opens upward. Only the lower side of its ridge hangs over, 1.4 mm wide over 280 mm of thread.", "ring"),
+      starts("ring"),
     ],
   },
   {
@@ -233,6 +238,8 @@ export const level5: Target[] = [
       wall(2.4, "The flows are 2.5 mm apart where they cross, and flat pieces may cost 0.05 mm on each side. The space ends before the branches part, since the wedge between them belongs to one flow.", [[-40, -30, 0], [0, 30, 30]]),
       thin(2.2, 0.004, "The thinnest places are 2.5 mm above and below the arch. 0.4% covers the sharp wedge where the branches part."),
       overhang(1700, "The ceilings of the lying round channels hang more than 50° from upright over 7 mm of their 31 mm around. That is 190 mm of channel and prints as a small arch."),
+      starts("part", [{ what: "edge", count: 1, height: [14.2, 14.7], length: 6.5 }, { what: "patch", count: 4, height: [14.7, 15.1], length: 25 }, { what: "patch", count: 1, height: [27.2, 27.6], length: 7 }],
+        "The ceilings of round channels 10 mm across close with a bridge up to 3 mm wide, and coarse flat pieces make it wider. Where the branches part, the wall between them starts as an edge over the wider channel, held by the ceiling at both ends."),
     ],
   },
   {
@@ -260,6 +267,7 @@ export const level5: Target[] = [
       blocked("crank moves the rod", ["crank", "rod"], 4, { "15° alone": (t) => ({ crank: turn(Z, 15 * t) }) }, "15° take the pin 3.9 mm away from the rod, which has 0.2 mm of room."),
       blocked("rod moves the slider", ["rod", "slider"], 4, { "1 mm along x": (t) => ({ rod: shift(t, 0, 0) }) }, "The pin has 0.2 mm of room in the rod."),
       overhang(5, "The rails close in at 45°. 5 mm² covers slivers in the mesh.", "base"), overhang(5, "Everything rises straight up or leans inward. 5 mm² covers slivers in the mesh.", "slider"),
+      starts("base"), starts("slider"),
     ],
   },
 ];
