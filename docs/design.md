@@ -22,24 +22,45 @@ starts with the area's name or with a name from its row.
 
 A change to a core file is small, only adds, and gets its own commit.
 
-`files/` reads 3MF, SVG, and image files. It is its own package because it
+`files/` reads 3MF, SVG, and image files, and writes STEP files. It is its own package because it
 depends on `xml`, `zip`, and `image`, while `cad` builds with no external packages. Shared reader code
 lives in `cad/import*`: the error types, limits, mesh-to-body splitting,
 and outline pen. `Drawing.from_loops` sorts outlines into profiles.
+
+A STEP file describes each body by flat faces that share their edges (`files/step_faces.blood`), and `files/step_text.blood`
+writes the lines. Triangles that touch, lie in one plane and have one color make a face, whatever feature they came from. An
+edge drops the points that lie on it, and both of its faces drop the same ones, so no corner sits in the middle of a
+neighbor's edge. Everything stays within 0.0000001 mm, the precision that the file states and most programs assume.
+
+Each face is then proven: one outline, the holes inside it, the area of its triangles, no point that it passes twice, no two sides
+closer than 0.00000025 mm, and at most 1,000 corners. A face that fails comes apart into pieces with a plain outline and no holes, a
+piece that fails into its triangles, and a triangle that fails is the error `TooThin`. So is a wall
+that thin beside a hollow, since Open CASCADE takes the hollow for a second body then. The result is a file that no reader has to
+repair. Two of these rules exist for Open CASCADE. It breaks some faces that meet themselves at a corner, and it takes minutes for a
+face with thousands of corners. It is also slow when neighbors are far apart in the list, so every face in it touches an earlier one.
+Above 45 MB the file lists the corners of each face without its edges, which takes less than half the space.
 
 `check/` reads STL files and shares no code with `cad`, so a bug in one does
 not hide in the other. Both therefore have their own search for crossings, folds and walls without thickness, and so does the judge
 in `stress/judge.blood`. Do not merge them. `stress/walls_tests.blood` holds them to the same answers. `stress/` stress-tests Booleans and drawings on random hard
 cases and gears across many sizes.
 
-`kit/` brings `cad`, `check`, `print`, and `view` behind one command, as [models.md](models.md) explains. Its only geometry
+`check facts` measures parts against the lines that [facts.md](facts.md) explains. `check/facts_lines.blood` turns all lines into the
+type `Fact` before anything is measured, so the code that measures never sees text. A new kind of line needs its row in
+`check/facts_kinds.blood`, from which the guide, the examples in the messages and the words that may follow come, its reader, and its
+answer in `check/facts.blood`. `verify/ladder/lines.ts` holds the lines of `verify/ladder/lines/` to the right and the wrong versions of the
+ladder: a wrong version for which every line holds is a gap in what lines can say. The 3MF reader in `check/threemf.blood` is its own for the same reason
+as the STL reader.
+
+`kit/` brings `cad`, `check`, `print`, `files`, and `view` behind one command, as [models.md](models.md) explains. Its only geometry
 code is first-layer relief and splitting large parts; `cad` knows nothing about them. Everything
-`export` writes comes from `files` in `kit/run.blood`, which is also where new output file types go.
+`export` writes comes from `written` in `kit/run.blood`, which is also where new output file types go.
 `kit/pictures.blood` renders pictures with `view`.
 
 Printer-dependent numbers have one owner, `kit/printer.blood`: the bed size, fit gaps, and allowances.
 `Builder.build` receives it, and it tracks which values came from a profile so a report cannot present a default as
-measured. A `Clearance` with a zero or negative gap, or of class `Press`, is a press-fit pair. Only such a pair may
+measured. A `Clearance` with a negative gap, or of class `Press`, is a press-fit pair. `.Gap(0.0)` is refused, as `rests_on` is for
+parts that touch. Only such a pair may
 share material, and `kit/contact.blood` measures penetration depth.
 
 `Design.split` cuts twice. First it cuts with plain planes to find which pieces touch and where joints fit
@@ -68,6 +89,7 @@ cannot fail. Every step that takes numbers into a shape checks them, once:
 | `Sheet` | A drawing on a plane | `Drawing.on`, `Wire.sheet`, `Solid.sheet` |
 | `Wire` | At least one curve in space, each starting where the last one ends | `Wire.lines`, `Path.on` and others |
 | `Skin` | A place on a flat or turned face | `Solid.skin_at` |
+| `FreeSkin` | A place on a free surface, where its row and its column have a length | `FreeSurface.skin_at`, `FreeSurface.whole_skin` |
 | `HeightMap` | A full grid of at least 2 x 2 numbers from 0 to 1 | `HeightMap.new`, `HeightMap.stretched`, `files.read_height_map` |
 | `Mesh` | Finite points, and every corner has a point. It may be open or empty | `Mesh.new`, `Mesh.from_places` |
 | `Solid` | Closed, within 1 km of the origin, every surface facing the right way, a volume above zero | `Mesh.to_solid`, sweeps, Booleans, `Solid.moved` |
@@ -196,6 +218,10 @@ changes the triangles or face numbers of a solid has to take the mark back, with
 - Keep every failure that was fixed as a case with a name or a seed.
 - `scripts/test.sh` runs everything. The bassinet shows changes in the kernel,
   because its part lists hold a digest of every file.
+- `scripts/test-units.sh`, a part of it, runs all tests as a release and fails if one of them did not run. A release keeps
+  the checks for overflow, indexes and asserts, but not the names in the trace of a crash: run the test again with
+  `blood test PACKAGE -k 'TEXT'` to see them. `Tasks.Deterministic` only works without `--release`, so a test that needs
+  it goes into `check`.
 
 ## Names that survive an edit
 

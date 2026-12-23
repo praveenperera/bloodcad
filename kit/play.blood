@@ -52,6 +52,27 @@ pub fn Design.play(mut d: Design, part: PartName, way: Going, reach: Reach, opti
     d.plays.push(PlayLimit { parts, way, reach, taken: options.without.clone() })
 }
 
+/// What came of a slide or a turn
+enum HowFar { Went(cad.Play), Unclear(str) }
+
+/// How far off a slide or a turn may be, in mm or degrees
+const SLIDE_ERROR: f64 = 0.001
+
+/// The way of a slide or a turn, for a comparison with what the model asks for. A contact is found just before it happens, and nothing
+/// should fail over that
+fn slid(travel: f64) -> f64 { tidy((travel / SLIDE_ERROR).round() * SLIDE_ERROR) }
+
+fn how_far(part: cad.Solid, others: [(str, cad.Solid)], move_: cad.PartMove, unit: str) -> HowFar fails { cad.ShapeError } {
+    try { .Went(cad.play_of(part, others, move_)?) } catch {
+        cad.MotionError.Unproven { second, value, .. } =>
+            .Unclear("nothing is proven from ${plain(settled(value))} $unit on, as it stays too close to $second for too long. Leave a wider gap between them")
+        cad.MotionError.BadRange | cad.MotionError.BadRatio | cad.MotionError.BadSize | cad.MotionError.SameName { .. } | cad.MotionError.NoSuchPart { .. }
+            | cad.MotionError.BadPath { .. } | cad.MotionError.Torn { .. } | cad.MotionError.Falls { .. } | cad.MotionError.Collision { .. } | cad.MotionError.TooClose { .. } =>
+            .Unclear("it would leave the reach")
+        _ => ?
+    }
+}
+
 /// One check for each side that the model asks about
 fn Design.check_plays(d: Design, mut checks: Vec<Check>) needs { std.tasks.Tasks } fails { cad.ShapeError } {
     let all: Vec<(u64, bool)> = []
@@ -89,24 +110,15 @@ fn Design.check_play(d: Design, p: PlayLimit, bodies: [Mover], back: bool) -> Ch
         }
     }
     if stop.is_none() { for b in going {
-        let found = try { cad.play_of(b.solid, others, move_)? } catch {
-            cad.MotionError.Unproven { second, value, .. } => {
-                out.text = "$towards, nothing is proven from ${plain(settled(value))} $unit on, as it stays too close to $second for too long. Leave a wider gap between them"
-                return out
-            }
-            cad.MotionError.BadRange | cad.MotionError.BadRatio | cad.MotionError.BadSize | cad.MotionError.SameName { .. } | cad.MotionError.NoSuchPart { .. }
-                | cad.MotionError.BadPath { .. } | cad.MotionError.Torn { .. } | cad.MotionError.Falls { .. } | cad.MotionError.Collision { .. } | cad.MotionError.TooClose { .. } => {
-                out.text = "$towards, it would leave the reach"
-                return out
-            }
-            _ => ?
+        let found = match how_far(b.solid, others, move_, unit)? {
+            .Went(found) => found
+            .Unclear(why) => { out.text = "$towards, $why"; return out }
         }
         if found.stop is .Some(s) {
             if stop.is_none() || found.travel < travel { travel = found.travel; stop = .Some((b.clone(), s.clone())) }
         } else if stop.is_none() { travel = travel.max(found.travel) }
     } }
-    // a contact is found just before it happens, and what the model asks for should not fail over that
-    let gone = (travel * 1000.0).round() / 1000.0
+    let gone = slid(travel)
     out.measured = .Some(gone)
     let wanted = ""
     let good = match p.reach {

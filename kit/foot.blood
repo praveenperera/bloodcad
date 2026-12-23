@@ -113,10 +113,10 @@ fn Piece.weakest_foot(p: Piece) -> Option<Foot> {
 fn Piece.check_standing(p: Piece) -> Option<Check> fails { cad.ShapeError } {
     let weight = p.weight()?
     let foot = p.weakest_foot()
-    if weight is .Beside { balance, supports } {
+    if weight is .Beside { balance, supports, missing } {
         // supports do nothing for a foot that is also too small, and all the other cures do
         let is_tall = if foot is .Some(f) { p.check_foot(f, "").outcome != .Passed } else { false }
-        return .Some(p.beside(balance, supports && !is_tall))
+        return .Some(p.beside(balance, supports && !is_tall, missing))
     }
     let .Some(f) = foot else { return .None }
     .Some(p.check_foot(f, if weight is .Supported { ". Its weight is beside the foot, and the supports that it asks for hold that" } else { "" }))

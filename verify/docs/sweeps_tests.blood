@@ -135,3 +135,18 @@ test "the spring on a cone and the wave washer have the size of their wire" {
     }
     assert (w.volume() - 4.0 * 1.2 * around).abs() < 0.01 * w.volume()
 }
+
+test "a tube with a sharp corner is thicker only from edge to edge" {
+    let square = cad.Profile.new(cad.Loop.rectangle(20.0, 20.0)?)?
+    let path = cad.Wire.lines([cad.ORIGIN, cad.v3(0.0, 0.0, 50.0), cad.v3(50.0, 0.0, 50.0)])?
+    let tube = cad.sweep(square, path, .{ wall: .Inside(2.0) })?
+    // on the inside of the turn, behind a face and behind the edge, the wall ends just there
+    let half = 0.5f64.sqrt()
+    let (edge, corner) = (cad.v3(10.0, 1.0, 40.0), cad.v3(-half, 0.0, half))
+    let face = cad.v3(10.0, 1.0, 20.0)
+    let depths: [(cad.V3, cad.V3, f64)] = [(face, cad.v3(-1.0, 0.0, 0.0), 2.0), (edge, corner, 8.0f64.sqrt())]
+    for (from, way, wall) in depths {
+        assert (tube.winding_at(from.plus(way.times(wall - 0.01))) - 1.0).abs() < 0.01
+        assert tube.winding_at(from.plus(way.times(wall + 0.01))).abs() < 0.01
+    }
+}

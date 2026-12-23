@@ -5,15 +5,18 @@ model the same commands, including one that builds the parts, checks them, and w
 
 ## Start
 
-Copy the starter (a box with a lid) and give it your own name. Use one lowercase word, such as `mybox`, and describe
-what you are making in `id` and `about`:
+`./bloodcad.sh new mybox` starts one in a folder of your own, from a box with a lid, and `./bloodcad.sh ready mybox` runs
+everything before a print. [agents.md](agents.md#start) has both from the first command. Say what you are making in `id` and
+`about` of `mybox/main.blood`.
+
+In a clone of this repository, or in any other Blood workspace, you can do the same by hand:
 
 ```sh
 . scripts/env.sh                                  # puts Blood on the PATH, in this shell only
 cp -r models/starter models/mybox
 sed -i 's/starter/mybox/g' models/mybox/*.blood
 mkdir -p build
-blood build mybox.main --dev -o build/mybox
+blood build mybox.main --release -o build/mybox
 build/mybox export --out out/mybox
 ```
 
@@ -35,8 +38,8 @@ and `pictures/parts/base.png` shows one part oriented for printing with a cross-
 orange. When a picture shows a problem, `export` prints a line starting with `look at`. That is not a failed check: a
 press-fit pair, for instance, shows as a collision. [pictures.md](pictures.md) explains how to read the pictures.
 
-The first build takes about 11 seconds of CPU time, and later ones about 2. On a busy
-machine you may wait a minute. Changing a size needs no rebuild:
+The first build takes about a minute of CPU time, and later ones about 5 seconds. On a busy
+machine you may wait longer. Changing a size needs no rebuild:
 
 ```sh
 build/mybox export width=80 --out out/mybox
@@ -46,6 +49,9 @@ File names and part order stay the same, so "Reload from disk" in OrcaSlicer put
 the place of the old one.
 
 ## Commands
+
+Every model is a program with these commands. `./bloodcad.sh check mybox width=80` builds it and calls the second one, and
+`ready` calls the third. Both pass on all values and options.
 
 | Command | What it does |
 | --- | --- |
@@ -59,29 +65,28 @@ the place of the old one.
 | `--file VALUES.json` | Reads values from a file. Command-line arguments override it |
 | `--variant NAME` | Uses only this variant from the file |
 | `--printer PROFILE.json` | Uses fits, allowances, and bed size from your printer profile, as [printers.md](printers.md) describes |
+| `--step` | With `export`, also writes `mybox.step` for a CAD program: the finished object, with a named and colored body for each part. Its curves are [flat facets](step.md) |
 | `--json` | Prints a JSON report for programs instead of text |
+| `--fresh` | Only for `export`: replaces all files of an earlier version, even when parts were renamed or removed. See [Revisions](#revisions) |
 
 ### Dev or release
 
-Make the first build with `--dev`. When you iterate on the program and run `check` repeatedly, build with
-`--release`. Both options write the same files, but a release build runs three to nine times faster:
+Build with `--release`, unless you need `dbg`, which prints nothing there. `./bloodcad.sh` does so by itself, and when a test
+fails it runs the test once more with `--dev`, so that `dbg` shows its values. Both builds write the same files, but a release
+build runs three to twelve times faster:
 
-| | Dev | Release |
+| Processor time | Dev | Release |
 | --- | --- | --- |
-| First build, processor time | 20 s | 76 s |
-| Build after a change, processor time | 1 to 2 s | 2 to 4 s |
-| Build after a change, time you wait | 0.5 to 3 s | 1 to 4 s |
-| `check` of a lattice of 64 bars, processor time | 34 s | 9 s |
+| First build | 18 s | 60 s |
+| Build after a change | 3 s | 5 s |
+| `check` of a lattice of 64 bars | 34 s | 9 s |
 | `check` of a gearbox of five gears | 19 s | 4 s |
 | `check` of a grille with 1,129 holes | 14 s | 4 s |
 | `check` of a crank with its movement | 18 s | 2 s |
 
-After a change to the lattice, the new verdict takes about 10 seconds instead of 37. These times are from a busy machine,
-where the first build was a program with 31 models.
-
-`--dev` stays the better choice for the first build, for a program that runs only once, and as long as `check` takes no
-more than a second or two. It is also required for `dbg`, which prints nothing in a release build. Passing a dimension on the
-command line, such as `check width=80`, needs no rebuild at all. `export` prints nothing until it finishes.
+In one real project, the tests of a part took 108 s in dev and 9 s in release. So the 40 seconds that the first release
+build takes longer come back after a few runs, or at once with a slow test. Dev is the better choice for a small program
+that you run only once. Passing a dimension on the command line, such as `check width=80`, needs no rebuild at all. `export` prints nothing until it finishes.
 
 The exit status is 0 when all checks pass, 1 when a check fails or a file cannot be written, and 2 when a
 value or the command line is wrong. Errors and the list of written files go to stderr, and everything else goes to stdout.
@@ -365,6 +370,7 @@ twice, call `part` twice with the same solid, two ids, and a `place` for each. T
 | `body_gap` | `.Sliding` | The minimum gap between those bodies, as a fit or as `.Gap(0.3)`. See [below](#parts-that-print-linked-in-one-piece) |
 | `least_contact` | `10.0` | The minimum contact area on the bed in mm² |
 | `most_overhang` | none | The maximum overhang in mm². When set, anything larger fails. Without it, anything over 1 mm² warns |
+| `most_reach` | none | How far an overhang may reach out from the walls that carry it, in mm. When set, anything farther fails, and the area has no limit unless `most_overhang` gives one. It [fits all sizes](recipes.md#is-this-overhang-fine) of a model |
 | `bed` | none | The name of a flat face to place on the bed, such as `.Some(cad.feature("lid").end())`, instead of `print`. [inspect.md](inspect.md#names) explains how faces get names. Refused if part of the solid extends below it |
 | `most_mid_air` | none | How many places may start in mid-air. When set, more than this fails. Without it, any one warns |
 | `least_width` | none | The minimum width of walls, ribs and strokes in mm, seen from above. When set, anything narrower fails. Without it, anything under 0.5 mm warns, or 0.55 mm on the bed. For a wall of one line that you want, give its width, such as `.Some(0.4)`. `.Some(0.0)` allows everything |
@@ -396,7 +402,7 @@ let _ = design.part("pole", block(8.0, 8.0, 80.0, 0.0)?, .{ brim: .Some(.Width(5
 ```
 
 - `supports` answers the `overhang` warning. With `.FromBed` the check still warns when more than 1 mm² hangs over the part itself,
-  since no support can stand there. A `most_overhang` keeps its limit either way.
+  since no support can stand there. A `most_overhang` or `most_reach` keeps its limit either way.
 - `mid-air` still warns, because a slicer may leave out an edge or a point. Look at those places in the preview.
 - A `foot` warning means that the part may come loose or fall over while it prints. There is one at most, and it says which of the two reasons it has:
   - The part is tall for its foot. `brim` answers it, and so does `print` with the part lying down. Loose pins of a `split` part have
@@ -475,10 +481,31 @@ design.clearance(plate, pin, .Sliding, .{ hole: true })?
 | `pull` | no move | Moves the second part before measuring. See below |
 | `within` | `0.02` | How far the gap may be off, in mm. Facets of curves need that much |
 | `hole` | `false` | The gap is in a hole from `printer.hole`, so half of the hole allowance comes on top |
+| `sides` | `.Closest` | Where to measure. `.Closest` is only the place where the two are closest. `.Around(cad.Z_AXIS)` also gives a `side-gap` for each of the four sides, and `.Along(cad.X_AXIS)` for two |
+
+The smallest gap cannot tell whether a lid sits in the middle. With `sides`, the check moves the second part each way until it meets the first
+one, and the gap on every side has to be right. Along a slanted wall that way is longer than the gap.
 
 Parts that rest on each other have a gap of zero. Pass `pull` to lift the second part off its seat while
 leaving it inside the gap, such as 2 mm up for a 4 mm deep lip. In a slanted slot, pull along the slot:
 `cad.Affine.turn_x(20.0).vector(cad.v3(0.0, 0.0, 2.0))`.
+
+`rests_on` checks that they do rest on each other:
+
+```blood
+// a shelf that lies on its bracket. A rib of the bracket keeps it in place
+let bracket = cad.union(block(60.0, 40.0, 20.0, 0.0)?, block(40.0, 4.0, 30.0, 0.0)?)?
+let shelf = cad.cut(block(60.0, 80.0, 6.0, 20.0)?, block(40.4, 4.4, 8.0, 19.0)?)?
+let bracket = design.part("bracket", bracket)?
+let shelf = design.part("shelf", shelf)?
+design.rests_on(shelf, bracket)?
+design.clearance(bracket, shelf, .Gap(0.2), .{ pull: cad.v3(0.0, 0.0, 2.0) })?
+```
+
+It slides the first part down until it meets the second one, and fails if that takes more than 0.05 mm. Another limit is
+`within`, and `down` takes another direction, as for a hook on a wall. Only these two parts count, and whether
+the upper one would tip over there does not. `.Gap(0.0)` is refused, because it would let the parts overlap slightly and
+would not notice a gap.
 
 **Press fits** may overlap. With `.Press`, or a negative gap such as `.Gap(-0.05)`, two parts may share material up to
 the requested depth, plus `within`. Every other pair of parts still must not overlap. Depth is
@@ -692,8 +719,8 @@ as long as the tail. Dovetails need a gap and cannot use `.Press`.
 
 The gap comes from `fit` (defaulting to `.Snug`), and every joint gets its `clearance` check. With `hole: true`,
 pin holes also get the hole allowance, which is meant for vertical holes. A horizontal hole gets a small roof that the
-`overhang` check counts. Up to about 8 mm wide, most printers bridge it without supports; set `most_overhang` in
-`part` to what you accept. The end of a dovetail leans at 45 degrees, so it needs no supports when `slide` points straight
+`overhang` check counts. Up to about 8 mm wide, most printers bridge it without supports; set `most_reach` in
+`part` to half of that width. The end of a dovetail leans at 45 degrees, so it needs no supports when `slide` points straight
 down or up.
 
 ## Checks
@@ -712,9 +739,11 @@ are checked before that rounding.
 | `bed` | How far the part sticks out of the printer's space, in mm | 0 | fails |
 | `contact` | Area on the bed in mm² | at least `least_contact` | fails |
 | `foot` | How firmly each separate body stands for its height: the width of the square foot that would hold as well against a push from the weakest side, in mm. A rule of thumb, and not a test in a print | 5 mm up to 25 mm high, 10 mm up to 50, 15 mm up to 132 and 20 mm up to 314. None with a `brim`. When the weight is beside the foot, the check instead gives how far the part can lean until it falls over, in degrees, and wants 5, or 10 for a body more than 30 mm wide | **only warns** |
-| `body-width` | The narrowest wall, rib or stroke of each body, in mm, seen from above in cuts between its flat faces, and near both ends where walls lean. Pointed ends and thin floors do not count. OrcaSlicer may leave out thinner ones without a message, see [orcaslicer.md](orcaslicer.md#several-filaments) | 0.5, and 0.55 for one that starts on the bed, or `least_width` | **only warns**, but fails below `least_width` |
+| `body-width` | The narrowest wall, rib or stroke of each body, in mm, seen from above in cuts between its flat faces, and near both ends where walls lean. Pointed ends, wedges such as those between the strokes of a letter in a wall, and thin floors do not count. OrcaSlicer may leave out thinner ones without a message, see [orcaslicer.md](orcaslicer.md#several-filaments) | 0.5, and 0.55 for one that starts on the bed, or `least_width` | **only warns**, but fails below `least_width` |
 | `overlap` | Material that two parts share in the finished object, in mm³. Also that of two bodies of one part. For pressed parts, how deep they overlap, in mm | 0, or what the model says | fails |
 | `clearance` | A gap that you asked for, in mm. An overlap counts below zero | the gap ± `within` | fails |
+| `side-gap` | The same gap on one side, for a clearance with `sides` | the gap ± `within` | fails |
+| `rests-on` | How far a part may still go down until it meets the one that it [rests on](#fits), in mm. Less than 0.02 mm of the other one does not hold it | `within`, 0.05 | fails |
 | `fill` | Material of a split part that none of its pieces and pins has, in mm³ | the gaps of its joints | fails |
 | `slide` | Material in the way of a dovetail while it slides in, in mm³ | 0 | fails |
 | `movement` | The smallest gap between parts of a [movement](#parts-that-move), in mm, to within 0.05. For parts that meet, how deep they go into each other | `gap`, or no contact | fails |
@@ -722,7 +751,8 @@ are checked before that rounding.
 | `play` | How far a part [can go](#how-far-a-part-can-go) one way before another one stops it, in mm or degrees | the reach that you ask for | fails |
 | `plate-gap` | Gap between the closest parts on a plate, in mm | at least 1, or 6 between two parts that ask for supports | **only warns**, but fails if they touch |
 | `hollows` | Sealed hollows in a part. The text gives the volume, size and place of the largest ones | 0 | **only warns** |
-| `overhang` | Area above the bed that faces down within 40 degrees of level, in mm². The text counts the places and describes the largest | 1. None with `supports` | **only warns**, but fails above `most_overhang` |
+| `overhang` | Area above the bed that faces down within 40 degrees of level, in mm². The text counts the places and describes the largest | 1. None with `supports` | **only warns**, but fails above `most_overhang`. Without a limit with `most_reach` |
+| `overhang-reach` | How far an overhang reaches out from the walls that carry it, in mm, seen from above. A bridge counts half its length. Left out without `most_reach` | `most_reach` | fails, and also for an overhang that starts in the air, as a roof that sags between its walls |
 | `mid-air` | Points and edges that start in the air between steep sides, also with a flat of up to 1 mm². They are no overhang, and a slicer may not mark them or may leave them without a support. The text gives the length, place and air below of the longest ones. Room below 0.2 mm is no air, or below the first layer of the printer when that is thinner | 0 | **only warns**, but fails above `most_mid_air` |
 
 `overlap` checks every pair of parts automatically. Contact is fine, and so is an overlap less than 0.001 mm
@@ -736,7 +766,7 @@ are relative to the part's origin as it lies on the bed, before it moves to its 
   FAIL overlap base, lid: 19.2 mm3 (must be at most 0) of shared material in the finished object, inside 60 x 40 x 0.05 mm around (0, 0, 24.975)
 ```
 
-Text output shows only clearances, body gaps, movements, plays, and checks that did not pass. `--json` shows all checks.
+Text output shows only clearances, parts that rest on each other, body gaps, movements, plays, and checks that did not pass. `--json` shows all checks.
 
 When `overhang`, `mid-air`, `contact`, or `bed` does not pass for a part, `check` also searches for a better print orientation and suggests what to
 pass in `design.part` options:
@@ -769,6 +799,8 @@ are optional. Values are numbers, `true`, `false`, or strings with a unit:
 build/mybox export --file models/mybox/variants.json --out out/mybox-sizes
 ```
 
+In a folder of your own: `./bloodcad.sh ready mybox --file mybox/variants.json`, which writes to `mybox/print/`.
+
 Each variant gets a folder with its name, here `out/mybox-sizes/small/` and `out/mybox-sizes/large/`, with the same
 file names in each.
 
@@ -779,6 +811,8 @@ A model that works with its defaults may break at the sizes that somebody else n
 ```sh
 build/mybox check --ends
 ```
+
+In a folder of your own, that is `./bloodcad.sh check mybox --ends`.
 
 ```
 mybox, each dimension at the ends of its range
@@ -796,7 +830,7 @@ all of theirs. Texts and files stay as they are. The others keep their defaults,
 | Line | Meaning |
 | --- | --- |
 | `ok` | It was built, and no check complains |
-| `WARN` | A check warns, with its line below. `as above` marks one that the first line has too, with the same cure |
+| `WARN` | A check warns, with its line below. `as above` marks one whose words the first line has too |
 | `FAIL` | A check fails, or a step gives no shape. Repair the model, or make the range smaller |
 | `no` | The model refuses the size with `kit.bad_combination`. That is an answer, so it is no failure |
 
@@ -857,7 +891,9 @@ ends. Put the ones that matter, such as the widest box with the thinnest wall, i
 
 - Keep part ids, plates, and the order of `part` calls when changing a model. OrcaSlicer matches a part by its
   file name and position in the list, so changing the order would apply one part's settings to another. `export`
-  refuses to overwrite a folder from an earlier version if the order changes. `part-order.json` remembers every part the folder ever had,
+  refuses to overwrite a folder from an earlier version if the order changes or a part has another name. While no OrcaSlicer
+  project uses the files, such as those of a starter that you turned into your own part, `--fresh` replaces them all, and
+  the parts go where a new layout puts them. It removes only files that `export` wrote and nobody changed since. `part-order.json` remembers every part the folder ever had,
   since an older saved project still holds settings for removed parts.
 - Add new parts last. They go on the last plate, or on a new plate after it. The same applies to a part toggled by a switch.
   Give it a `plate` after all others if the remaining files must stay in order without it, even when it could fit in a gap on
@@ -867,7 +903,7 @@ ends. Put the ones that matter, such as the widest box with the thinnest wall, i
   re-laid out keeping the same parts on each. If a plate can no longer hold its parts, `export` refuses and you should
   write to a new folder.
 - Give a part a `spot` if it must stay fixed regardless of changes to other parts.
-- `export` never deletes files. Files for removed parts remain in `parts/` and `assembled/`, and `export` lists them
+- Without `--fresh`, `export` never deletes files. Files for removed parts remain in `parts/` and `assembled/`, and `export` lists them
   as left over from an earlier run. Do not print them. The project files and `parts.json` no longer reference them.
 - Keep a part's origin in the same place on the part, since that is where a reload anchors it.
 - `export` never overwrites a file modified by another program, such as a project saved by OrcaSlicer. Save yours under
@@ -897,8 +933,10 @@ test "a wall that leaves no room is refused" {
 ```
 
 ```sh
-blood test mybox --timeout 300
+blood test mybox --release --timeout 300
 ```
+
+`./bloodcad.sh test mybox` runs the same.
 
 | Call | Gives |
 | --- | --- |
@@ -912,10 +950,9 @@ Both take a second argument for a custom printer from `kit.Printer.parse(text)?`
 `kit.files_of<Sizes>()?` (with `std.sys.Host` in `provide`) or from `kit.File.new(path, bytes)`.
 
 - **Time limit.** Each test times out after 30 seconds, which a large model or busy machine can exceed. `--timeout 300`
-  raises the limit. `--release` speeds up test execution but compiles longer (78 s instead of 16 s for one model), so it only
-  pays off for long-running tests such as [motion](mechanisms.md#motion).
+  raises the limit. A dev build runs the same tests up to twelve times slower, so go there only for `dbg`.
 - **A name shared with `cad`**, such as `chain`, fails with `ambiguous`. Pass the path instead: `blood test models/chain`.
-- **Values from a release build.** `dbg` prints nothing there, and a test cannot write with `std.sys.Stdio`. But an `assert` that
+- **Values from a release build.** `dbg` prints nothing there, so build with `--dev` to see it, as `./bloodcad.sh test` does after a failure. A test cannot write with `std.sys.Stdio`. But an `assert` that
   fails prints both sides, so `assert part.volume() == -1.0` shows the volume. Take it out again afterward.
 - **A helper calling `kit.make`** needs `kit.Error, kit.Problems` after `fails`.
 - **`returned error unknown (tag 2)`** means a `?` in the test failed, and Blood does not report which error. For a model,
@@ -931,7 +968,7 @@ Both take a second argument for a custom printer from `kit.Printer.parse(text)?`
 ## In a workspace of your own
 
 Models can live outside this repository, with this repository placed in a sibling folder.
-[agents.md](agents.md#in-your-own-workspace) has the commands.
+[agents.md](agents.md#start) has the command that sets this up, and [what it writes](agents.md#by-hand).
 
 ## Limits
 

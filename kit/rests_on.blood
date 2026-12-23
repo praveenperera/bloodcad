@@ -1,0 +1,56 @@
+namespace kit
+
+/// How a part rests on another one
+@derive(Copy, std.Show) pub struct RestOptions {
+    /// The way its weight pulls it, straight down in the finished object unless you say otherwise. A part that hangs on a wall
+    /// by a hook may rest on it to the side too
+    pub down: cad.Direction = straight_down()
+    /// How far it may still go that way before it meets the other one, in mm. It is measured to 0.001 mm
+    pub within: f64 = 0.05
+}
+
+fn straight_down() -> cad.Direction { cad.Z_AXIS.reversed() }
+
+/// A part that lies on another one
+struct Rest { upper: PartName, lower: PartName, down: cad.Direction, within: f64 }
+
+/// Asks that a part rests on another one in the finished object, as a lid on its box, or a shelf on its bracket
+///
+/// The first one lies on the second. The check slides it down until the two meet, which has to happen at once, and no other
+/// part counts. A `clearance` cannot tell this, as parts that touch have no gap to measure. It says nothing about whether the part tips
+/// over there, and a sheet thinner than 0.02 mm holds nothing. To name one body of a part that prints in place, use `PartName.body_at`
+pub fn Design.rests_on(mut d: Design, upper: PartName, lower: PartName, options: RestOptions = RestOptions {}) fails { Error } {
+    let names = "${upper.told()}, ${lower.told()}"
+    for n in [upper.clone(), lower.clone()] { if d.misnamed(n) is .Some(why) { fail problem(.BadModel, names, why) } }
+    let is_one = upper.id == lower.id && match (upper.body, lower.body) {
+        (.Some(_), .Some(_)) => d.bodies_named(upper).any({ b => b.is_named(lower) })
+        _ => true
+    }
+    if is_one { fail problem(.BadModel, names, "a part rests on another part, or on another body of its own that prints apart from it") }
+    if !(options.within >= 0.0 && options.within <= cad.REACH) { fail problem(.BadModel, names, "how far it may still go down is 0 or more, and in reach") }
+    d.rests.push(Rest { upper: upper.clone(), lower: lower.clone(), down: options.down, within: options.within })
+}
+
+fn Design.check_rests_on(d: Design, mut checks: Vec<Check>) needs { std.tasks.Tasks } fails { cad.ShapeError } {
+    for c in move std.tasks.par_map(d.rests, { r => try d.check_rest(r) }) { checks.push(c?) }
+}
+
+fn Design.check_rest(d: Design, r: Rest) -> Check fails { cad.ShapeError } {
+    let (upper, above) = d.named(r.upper)
+    let (lower, below) = d.named(r.lower)
+    let towards = "towards ${direction_text(r.down)}"
+    let out = Check { kind: .RestsOn, outcome: .Failed, parts: [upper, lower.clone()], measured: .None, at_least: .None, at_most: .Some(r.within), unit: "mm", text: "" }
+    let found = match how_far(above, [(lower.clone(), below.clone())], .Slide { along: r.down, ratio: 1.0 }, "mm")? {
+        .Went(found) => found
+        .Unclear(why) => { out.text = "$towards, $why"; return out }
+    }
+    let .Some(stop) = found.stop else {
+        out.text = "$towards, it meets no more than 0.02 mm of $lower, so nothing holds it there"
+        return out
+    }
+    let gone = slid(found.travel)
+    out.measured = .Some(gone)
+    if gone <= r.within { out.outcome = .Passed }
+    out.text = "$towards until the two meet at ${place_text(stop.place)}${if gone <= r.within { "" } else { ". That much air is between them, so the part would drop. Move it, or make one of them longer" }}"
+    out
+}

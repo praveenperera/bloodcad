@@ -10,8 +10,8 @@ infill and supports before printing.
 
 BloodCAD is early. Names still change, and nothing made with it has been printed
 yet. It works on triangle meshes: curves become flat facets, within 0.01 mm
-unless you ask for something else. There are no exact curved solids and no STEP
-files. The roadmap focuses on the [brepjs](https://github.com/andymai/brepjs)
+unless you ask for something else. There are no exact curved solids, and a STEP
+file has the same flat facets. The roadmap focuses on the [brepjs](https://github.com/andymai/brepjs)
 features needed to design, check and export printable parts.
 
 **Agents start with [docs/quick.md](docs/quick.md)**, one page that is enough for most parts.
@@ -57,16 +57,16 @@ exported file as shown below.
 ## Make a printable model
 
 The `kit` package ties everything together. A model declares its dimensions with ranges and names its parts,
-giving you one command that builds, checks, and exports. To start from a box with a lid:
+giving you one command that builds, checks, and exports. To start one in a folder of your own, from a box with a lid:
 
 ```sh
-. scripts/env.sh
-cp -r models/starter models/mybox
-sed -i 's/starter/mybox/g' models/mybox/*.blood
-mkdir -p build
-blood build mybox.main --dev -o build/mybox
-build/mybox export width=80 --out out/mybox
+curl -fsSL https://raw.githubusercontent.com/praveenperera/bloodcad/master/scripts/bloodcad.sh | sh -s -- new mybox
+./bloodcad.sh ready mybox         # tests, checks, pictures, and a test in OrcaSlicer
 ```
+
+The first command also installs the compiler. Open `out/mybox/mybox.3mf` in OrcaSlicer to see the box. Once you change
+`mybox/main.blood` into a part of your own, its files go to `mybox/print/` instead.
+[docs/agents.md](docs/agents.md) goes on from there, for people and agents alike.
 
 No file is written unless every part is closed, rests on the bed, has no overlaps with other parts, and meets
 the clearance the model asks for. See [docs/models.md](docs/models.md).
@@ -104,6 +104,16 @@ let plate = cad.extrude(logo[0], 2.0)?
 `cad` reads STL, OBJ, DXF and GLB, and `files` reads 3MF and SVG. GLB is what 3D generators and
 scan apps write. See [docs/inspect.md](docs/inspect.md#models-from-scan-apps-and-3d-generators).
 
+Writing a STEP file for a CAD program:
+
+```blood
+std.sys.Fs.write_atomic("bracket.step", files.step(part)?.bytes())?
+```
+
+Every body is one valid solid with flat faces. **Curves are flat facets in the file**: a round hole is a ring of narrow
+faces, not a cylinder that a CAD program could change to another diameter. `files.step_parts` adds names, colors and
+places. See [docs/step.md](docs/step.md).
+
 ## Build
 
 You need Blood 0.0.19 and the LLD linker. The scripts pull LLD from Rust if
@@ -125,14 +135,14 @@ other.
 To use the library in your own package, put this repository in a folder inside
 your workspace, as in `Workspace { members: ["bracket", "bloodcad/cad"] }`, and
 depend on `cad` by path. `examples/bracket/package.blood` shows the dependency.
-To read 3MF, SVG, or PNG files, add `bloodcad/files` the same way and run
+To read 3MF, SVG, or PNG files or write STEP files, add `bloodcad/files` the same way and run
 `blood pkg lock` once.
 
 | Folder | Contents |
 | --- | --- |
 | `cad/` | The library |
-| `files/` | Reads 3MF, SVG, and PNG files. Needs three extra Blood packages: `xml`, `zip`, and `image` |
-| `check/` | Checks and compares STL files with its own code |
+| `files/` | Reads 3MF, SVG, and PNG files, and writes STEP files. Needs three extra Blood packages: `xml`, `zip`, and `image` |
+| `check/` | Checks and compares STL files, and measures parts against the lines of a request, with its own code |
 | `print/` | Writes named parts as 3MF files, including multi-filament parts |
 | `kit/` | Wraps a model's dimensions, parts, and checks behind one command |
 | `models/starter/` | A box with a lid, to copy for a new model |
@@ -140,21 +150,22 @@ To read 3MF, SVG, or PNG files, add `bloodcad/files` the same way and run
 | `models/nameplate/` | A plate with your text, raised, engraved or in a second color, from a font file |
 | `models/duct/` | A duct from a round hose to a flat mouth around a bend, with an even wall |
 | `models/calibration/` | A plate for measuring a printer's fits and allowances |
-| `models/ladder/` | All 46 parts of `docs/ladder.md`, from a wall plate to a worm gearbox |
+| `models/ladder/` | All 47 parts of `docs/ladder.md`, from a wall plate to a worm gearbox |
 | `models/channel/` | A 615 mm curved cable channel, split into pieces that fit the bed |
 | `models/crank/` | A crank that pushes a slider, with a check that it does not jam |
 | `models/handle/` | A grip for a file or a scraper, a smooth surface through four ovals |
+| `models/vase/` | A vase with a picture all the way around in a wall of even thickness, which a light inside shows |
 | `stress/` | Stress-tests Booleans and drawings on random hard shapes, plus gears and joints across many sizes |
 | `view/` | Draws pictures of parts |
 | `examples/bracket/` | The part above |
-| `examples/bassinet/` | A doll bassinet on two leg frames, with checked fits |
+| `examples/bassinet/` | A doll bassinet on two leg frames that plug into its floor, a full model through `kit` |
 | `examples/label/` | A raised and an engraved sign that a 0.4 mm nozzle can draw |
 | `examples/measure/` | Size, volume, thinnest wall and narrowest gap of an STL file |
 | `examples/knob/` | A knob with a diamond grip and a name around it |
-| `examples/facts/` | Compares an exported part against the target numbers from a request |
 | `fonts/inter/` | A small font for the examples and the tests, under its own license |
 | `docs/agents.md` | Guide for agents: set up, first part, way of working, refusals |
 | `docs/models.md` | How to make a model |
+| `docs/facts.md` | How to compare a file with the numbers of a request, one line for each |
 | `docs/blood.md` | Common pitfalls when writing Blood for the first time |
 | `docs/printers.md` | Fits, allowances and how to measure a printer |
 | `docs/printing.md` | The printable files |
@@ -171,7 +182,7 @@ To read 3MF, SVG, or PNG files, add `bloodcad/files` the same way and run
 | `docs/fields.md` | Shapes from distances, lattices and infill: use, accuracy and limits |
 | `docs/parity.md` | What works compared with brepjs, and how to add a check |
 | `docs/pictures.md` | How to draw a part and read the picture |
-| `docs/ladder.md` | 46 real parts, from a wall plate to a worm gearbox, to test what BloodCAD can make |
+| `docs/ladder.md` | 47 real parts, from a wall plate to a worm gearbox, to test what BloodCAD can make |
 | `verify/` | Builds the bassinet and small models in brepjs too, and compares them |
 
 ## What it does
@@ -214,9 +225,11 @@ To read 3MF, SVG, or PNG files, add `bloodcad/files` the same way and run
   planetary sets that also print in one piece, and step drives
 - Checks that moving parts stay clear of each other in every position, not just
   some of them
-- Pin hinges, hinges that print in place, snap fits, dovetails, latches, ball joints, lids,
-  bayonets, tongues along bent walls, and pockets for inserts, nuts and bearings
+- Pin hinges, hinges that print in place, also between flat bars, snap fits, dovetails,
+  latches, ball joints, lids, bayonets, tongues along bent walls, and pockets for
+  inserts, nuts and bearings
 - STL export (checked the way a slicer reads it before writing) and OBJ export
+- STEP export with names, colors and places. Faces are flat, so curves are facets
 - Reading STL, OBJ, 3MF and GLB files as solids, with units, names, colors, filaments
   and places
 - Reading outlines from DXF and SVG files to extrude or cut, keeping curves as curves.
@@ -224,7 +237,7 @@ To read 3MF, SVG, or PNG files, add `bloodcad/files` the same way and run
 
 ## Checks
 
-`scripts/test.sh` runs every check in about two minutes. `scripts/test.sh library`,
+`scripts/test.sh` runs every check in a few minutes. `scripts/test.sh library`,
 `programs` or `ladder` runs only that part. It needs Node.js and npm for the
 comparison with brepjs, which is only a test tool. On a fresh Ubuntu 24.04 or 26.04 machine, run `sudo scripts/setup-ubuntu.sh` followed by `scripts/setup-blood.sh`
 to install what the checks need.

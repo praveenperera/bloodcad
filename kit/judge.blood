@@ -20,6 +20,8 @@ namespace kit
     Contact
     /// Area that faces down and may need supports
     Overhang
+    /// How far an overhang reaches out from the walls that carry it
+    Reach
     /// Points and edges that start in the air between steep sides, which no slicer marks as an overhang
     MidAir
     /// How a part stands on the bed: firmly enough for its height, and with its weight over what lies there
@@ -32,6 +34,10 @@ namespace kit
     BodyWidth
     /// A gap that the model asked for
     Clearance
+    /// The same gap on one side of a part
+    SideGap
+    /// Whether a part lies on another one
+    RestsOn
     /// Material of a split part that none of its pieces has
     Fill
     /// Whether a dovetail can slide in
@@ -55,12 +61,15 @@ fn CheckKind.name(k: CheckKind) -> str {
         .Bed => "bed"
         .Contact => "contact"
         .Overhang => "overhang"
+        .Reach => "overhang-reach"
         .MidAir => "mid-air"
         .Foot => "foot"
         .PlateGap => "plate-gap"
         .Overlap => "overlap"
         .BodyWidth => "body-width"
         .Clearance => "clearance"
+        .SideGap => "side-gap"
+        .RestsOn => "rests-on"
         .Fill => "fill"
         .Slide => "slide"
         .Movement => "movement"
@@ -113,7 +122,7 @@ fn Design.judge(d: Design, id: str, plates: [Vec<Laid>]) -> Verdict needs { std.
     let checks: Vec<Check> = []
     let parts: Vec<Vec<print.Part>> = []
     // files round every point, so all checks look at the rounded parts
-    let filed = Design { printer: d.printer.clone(), pieces: [], clearances: d.clearances.clone(), movements: d.movements.clone(), plays: d.plays.clone(), extra: [], slots: Slots { all: [] } }
+    let filed = Design { printer: d.printer.clone(), pieces: [], clearances: d.clearances.clone(), movements: d.movements.clone(), plays: d.plays.clone(), rests: d.rests.clone(), extra: [], slots: Slots { all: [] } }
     for on_it in plates {
         let there: Vec<Laid> = []
         let files: Vec<print.Part> = []
@@ -134,7 +143,9 @@ fn Design.judge(d: Design, id: str, plates: [Vec<Laid>]) -> Verdict needs { std.
     }
     filed.check_overlaps(mut checks)?
     for c in filed.clearances { checks.push(filed.measure(c)?) }
+    filed.check_sides(mut checks)?
     for m in filed.movements { filed.check_movement(m, mut checks)? }
+    filed.check_rests_on(mut checks)?
     filed.check_plays(mut checks)?
     for c in d.extra { checks.push(c.clone()) }
     if checks.any({ c => c.outcome == .Failed }) { return .Bad(checks) }
@@ -289,17 +300,20 @@ fn Laid.check_lying(l: Laid, there: cad.Solid, printer: Printer, mut checks: Vec
     let missed = if p.helpers.supports() == .Some(.FromBed) { settled(p.whole.overhang_above_itself(OVERHANG_DEGREES)?) } else { 0.0 }
     let (most, asks): (Option<f64>, str) = match (p.most_overhang, p.helpers.supports()) {
         (.Some(limit), _) => (.Some(limit), "")
+        (.None, _) if p.most_reach.is_some() => (.None, "")
         (.None, .Some(.Everywhere)) => (.None, "")
         (.None, .Some(.FromBed)) if missed <= SMALL_OVERHANG => (.None, "")
         (.None, .Some(.FromBed)) => (.Some(SMALL_OVERHANG), " and get supports from the bed only, which cannot stand below ${brief(missed)} mm2 with the part under them. `supports: .Some(.Everywhere)` lets them stand on the part")
         (.None, _) => (.Some(SMALL_OVERHANG), " and may need supports, also for a short bridge. `print` turns the part another way up, and `supports` turns them on in the 3MF file")
     }
     let fine = if most is .Some(limit) { hanging <= limit } else { true }
+    let hold = if p.most_reach.is_some() || !fine { p.whole.overhang_reach(OVERHANG_DEGREES)? } else { Option<cad.OverhangHold>.None }
     checks.push(Check {
         kind: .Overhang, outcome: if fine { .Passed } else if p.most_overhang.is_some() { .Failed } else { .Warned },
         parts: name, measured: .Some(hanging), at_least: .None, at_most: most, unit: "mm2",
-        text: "faces down within ${plain(OVERHANG_DEGREES)} degrees of level$asks.$where",
+        text: "faces down within ${plain(OVERHANG_DEGREES)} degrees of level$asks.$where${if p.most_reach.is_some() || hold.is_none() { "" } else { ".${told_hold(hold)}" }}",
     })
+    if p.most_reach is .Some(limit) { checks.push(p.check_reach(hold, limit)) }
     let starts = p.whole.air_starts(OVERHANG_DEGREES, printer.thin_layer()) catch { e => fail problem(.NoShape, p.id, "it could not be searched for places that start in the air: cad.$e") }
     // the others count as an overhang already
     let steep = [a for a in starts if a.is_steep()]
@@ -309,6 +323,27 @@ fn Laid.check_lying(l: Laid, there: cad.Solid, printer: Printer, mut checks: Vec
         parts: [p.id.clone()], measured: .Some(steep.len().to_f64()), at_least: .None, at_most: .Some(allowed.to_f64()), unit: "places",
         text: "start in the air between sides too steep to count as an overhang. ${if p.helpers.asks_supports() { "The supports that the part asks for may leave them out, so look below them in the preview of the slicer, and paint a support where one is missing" } else { "They need supports or a bridge, and a slicer may not say so" }}${listed_starts(steep)}",
     })
+}
+
+/// Says how the overhang that is worst off is held
+fn told_hold(hold: Option<cad.OverhangHold>) -> str {
+    match hold {
+        .Some(.Reaches { far, at }) => " The farthest place is ${brief(far)} mm from the walls that carry it, at ${point_text(at)}"
+        .Some(.Loose { at }) => " Nothing carries the one at ${point_text(at)}, which starts in the air"
+        .None => ""
+    }
+}
+
+fn Piece.check_reach(p: Piece, hold: Option<cad.OverhangHold>, limit: f64) -> Check {
+    let (far, is_fine): (Option<f64>, bool) = match hold {
+        .Some(.Reaches { far, .. }) => (.Some(settled(far)), settled(far) <= limit)
+        .Some(.Loose { .. }) => (.None, false)
+        .None => (.Some(0.0), true)
+    }
+    Check {
+        kind: .Reach, outcome: if is_fine { .Passed } else { .Failed }, parts: [p.id.clone()], measured: far, at_least: .None, at_most: .Some(limit), unit: "mm",
+        text: "from the walls that carry an overhang to its farthest place, seen from above. A bridge counts half its length.${told_hold(hold)}${if hold.is_some() { ", with the part turned the way it prints" } else { "" }}",
+    }
 }
 
 /// More places than this are only counted

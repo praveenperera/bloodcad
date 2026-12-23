@@ -313,7 +313,7 @@ test "a bent bar has the same size in every cut" {
     for (width, height) in sizes { assert (width - 6.0).abs() < 0.01 && (height - 10.0).abs() < 1e-6 }
 }
 
-/// The same as in `examples/facts`
+/// How many mm of the way from one place to another run through material
 priv fn material(part: cad.Solid, from: cad.V3, to: cad.V3) -> f64 fails { cad.ShapeError } {
     let way = to.minus(from)
     let needle = cad.cylinder(0.01, way.len(), .{ at: from, axis: cad.Direction.new(way)? })?

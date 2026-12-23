@@ -109,7 +109,7 @@ fn narrower_in(solid: cad.Solid, cut: Cut, mut best: Option<(Stroke, f64)>) -> b
 /// Whether a stroke in a cut is a wall, and not the tip of a ridge
 fn Cut.shows(cut: Cut, solid: cad.Solid, stroke: cad.WidthAt) -> bool {
     let .Some(ends) = cut.ends else { return true }
-    goes_on(solid, cut.plane, stroke, ends.below) && goes_on(solid, cut.plane, stroke, ends.above)
+    goes_on(solid, cut.plane, stroke, ends.below) && goes_on(solid, cut.plane, stroke, ends.above) && !runs_out(solid, cut.plane, stroke, cut.least)
 }
 
 /// Whether there is material a step away from a stroke, or beside that, as a wall can lean by up to 45 degrees. Steeper

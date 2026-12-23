@@ -38,9 +38,15 @@ Nothing is applied unless the model calls for it. [models.md](models.md) shows t
 millimeter. Measure a drill bit or metal rod between 3 and 8 mm thick with a caliper and pass its diameter:
 
 ```sh
+./bloodcad.sh calibrate rod=4.98
+```
+
+That works in a folder of your own designs, which [agents.md](agents.md#start) sets up. In a clone of this repository:
+
+```sh
 . scripts/env.sh
 mkdir -p build
-blood build calibration.main --dev -o build/calibration
+blood build calibration.main --release -o build/calibration
 build/calibration export rod=4.98 --out out/calibration
 ```
 
@@ -78,7 +84,8 @@ If the tightest slot is still too loose or the widest too tight, check your prin
 
 ## Write the profile
 
-A profile is a JSON file. Keep it beside your models:
+A profile is a JSON file. In a folder of your own designs, call it `printer.json`, and `./bloodcad.sh` uses it for each of them.
+It also needs one when only the bed has another size, since plates, checks and the test in OrcaSlicer go by it:
 
 ```json
 {
@@ -96,7 +103,8 @@ The values above are an example, not a recommendation. Only `format` and `versio
 defaults and are flagged as defaults in reports. Unknown keys are refused, as is a `snug` gap wider
 than `sliding`.
 
-Create a separate profile for each printer, nozzle, and material; PETG, for example, behaves differently from PLA.
+Create a separate profile for each printer, nozzle, and material; PETG, for example, behaves differently from PLA. An own
+`--printer petg.json` goes before `printer.json`.
 
 If your slicer already narrows the first layer or widens holes, apply the compensation in only one place—either the slicer or the
 model, not both. Profiles store values measured with the slicer's compensations turned off.

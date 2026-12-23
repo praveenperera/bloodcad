@@ -152,8 +152,8 @@ test "faces are listed with what a finder would ask for" {
     let soft = cad.fillet(plate, plate.edges_at([cad.v3(0.0, 0.0, 2.5)])?, 3.0)?
     let part = cad.drill(soft, .{ at: cad.v3(10.0, 10.0, 5.0), axis: cad.Z_AXIS.reversed(), radius: 2.0, mouth: .Countersink { radius: 4.0, degrees: 90.0 } })?
     let told = listed(part)?
-    // six flat sides, three round faces, the ledges, and the end of the last line
-    assert told.split("\n").len() == 11
+    // six flat sides, three round faces, and the end of the last line
+    assert told.split("\n").len() == 10
     assert told.contains("flat, faces (0, -1, 0), middle (11.5, 0, 2.5), 85 mm2\n")
     assert told.contains("outer round, radius 3 mm, axis through (3, 3, ")
     assert told.contains("hole or inner round, radius 2 mm, axis through (10, 10, ")

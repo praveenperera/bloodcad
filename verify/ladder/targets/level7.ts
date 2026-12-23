@@ -533,7 +533,7 @@ export const level7: Target[] = [
       "Skin: every cut square to the spine is made of two half ellipses, one above and one below the spine. Both have the same width, and reach 12 mm above the spine. With t from 0 at the front to 1 at the back, half the width is 11 + 3 (2t - 1)² mm, and the lower half reaches 14 - 1.5 cos(4 · 360° · t) mm below the spine",
       "Behind the 125.66 mm the spine goes on along the same arc for 10 mm, and the skin closes there: at a distance d, all three sizes are those of the end times the root of 1 - (d / 10)²",
       "Core: a hexagon 14 mm wide between its upper and its lower side, which are square to the plane of the bend. It follows the spine from the origin to 110 mm, and ends flat, square to the spine",
-      "Plate in front of the skin, part of the core, from the origin 4 mm back along the same arc. Its outline is made of two half ellipses like the skin: 34 mm wide in all, 15 mm above the spine and 15.5 mm below it. Both faces are square to the spine",
+      "Plate in front of the skin, part of the core, 4 mm thick: it starts at the origin and goes toward -x, away from the skin, along the same arc carried on. Its outline is made of two half ellipses like the skin: 34 mm wide in all, 15 mm above the spine and 15.5 mm below it. Both faces are square to the spine",
       "Slot for the blade, straight along x from the front of the plate to x = 24, 2.2 mm wide with its middle at y = 0, and 8 mm high with its middle at z = 0. Its end is flat",
       "Two holes for pins, 3.2 mm across, straight through along y at x = 8 and x = 18, both at z = 0, through skin and core",
       "The skin fills everything between its outside and the core, with no gap",

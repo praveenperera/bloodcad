@@ -4,6 +4,8 @@ import { readFileSync } from "node:fs";
 import { promisify } from "node:util";
 
 const PAGE = "docs/quick.md";
+/** Builds the code that stands between the lines of the page */
+const SNIPPETS = "verify/docs/quick_tests.blood";
 /** Agents read all of this page for every part, so what goes in has to push something else out */
 const MOST_BYTES = 12_000;
 
@@ -101,6 +103,13 @@ export function nameOf(line: string): string {
   return `${space}.${name.charAt(0).toUpperCase()}${name.slice(1)}`;
 }
 
+/** The code between the lines of the traps and of the text before them, but for names, and for what is wrong on purpose */
+export function inlineCode(page: string): string[] {
+  const text = /^`namespace`.*?(?=^## Calls$)/ms.exec(page)?.[0] ?? "";
+  const wrong = ["for x in [-1.0, 1.0]"];
+  return [...text.matchAll(/`([^`]+)`/g)].map(([, code = ""]) => code.replace(/, \.\.\.\)$/, "")).filter(code => /[([]|let \S+ |let \(/.test(code) && !wrong.includes(code));
+}
+
 async function show(...args: string[]): Promise<string> {
   return (await promisify(execFile)("blood", ["show", ...args])).stdout;
 }
@@ -139,6 +148,10 @@ if (import.meta.main) {
       if (fails !== group) problems.push(`${line}\nstands under \`fails ${group}\`, but fails ${fails}`);
     }
   }
+  const built = readFileSync(SNIPPETS, "utf8");
+  const pieced = inlineCode(page);
+  if (pieced.length < 15) throw new Error(`${PAGE} no longer has its code where this check looks for it`);
+  for (const code of pieced.filter(code => !built.includes(code))) problems.push(`${SNIPPETS} does not build \`${code}\``);
   const [taken, known] = ["kit.PartOptions", "kit.Fit"].map(typeNamed).map(type => pieces(type).parts.map(part => part.split(/\W/)[0]));
   for (const name of options.filter(name => !taken!.includes(name))) problems.push(`PartOptions has no ${name}`);
   for (const name of fits.filter(name => !known!.includes(name))) problems.push(`Fit has no ${name}`);

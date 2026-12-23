@@ -1,0 +1,47 @@
+namespace kit
+
+/// An upright wall, 40 mm wide, 3 mm thick and 40 mm high, with marks 0.8 mm deep in its front. Each has its corners as x and z
+fn engraved(marks: [Vec<cad.V2>]) -> cad.Solid fails { cad.ShapeError } {
+    let wall = cad.box(40.0, 3.0, 40.0, .Corner(cad.v3(-20.0, 0.0, 0.0)))?
+    for m in marks {
+        // the turn puts the drawing upright, and its height goes to the front
+        let mark = cad.extrude(cad.Profile.new(cad.Loop.polygon(m)?)?, 1.8)?.moved(cad.Affine.turn_x(90.0).then(cad.Affine.shift(cad.v3(0.0, 0.8, 0.0))))?
+        wall = cad.cut(wall, mark)?
+    }
+    wall
+}
+
+/// Two strokes of 3 mm that lean by `lean` mm over their height of 20. The gap between them has the width `low` at the lower end and `high` at the upper one
+fn strokes(low: f64, high: f64, lean: f64 = 0.0) -> [Vec<cad.V2>; 2] {
+    let (a, b) = (low / 2.0, high / 2.0)
+    [
+        [cad.v2(-a - 3.0, 10.0), cad.v2(-a, 10.0), cad.v2(lean - b, 30.0), cad.v2(lean - b - 3.0, 30.0)]
+        [cad.v2(a, 10.0), cad.v2(a + 3.0, 10.0), cad.v2(lean + b + 3.0, 30.0), cad.v2(lean + b, 30.0)]
+    ]
+}
+
+test "the wedge between two strokes in a wall is no thin wall" {
+    provide { std.tasks.PoolTasks } {
+        // sharp and blunt, upright and leaning, and with the point up or down
+        for (low, high, lean) in [(8.0f64, 0.02f64, 0.0f64), (8.0, 0.2, 0.0), (8.0, 0.4, 0.0), (20.0, 0.1, 0.0), (8.0, 0.1, 3.0), (4.0, 0.05, 0.0), (0.1, 8.0, 0.0), (0.3, 8.0, -3.0)] {
+            let c = part_width(engraved(strokes(low, high, lean))?)?
+            std.test.assert_eq("$low $high $lean", c.outcome, Outcome.Passed)
+        }
+    }
+}
+
+test "thin walls between strokes in a wall still count" {
+    provide { std.tasks.PoolTasks } {
+        // a bar that is thin all along, upright and leaning
+        for lean in [0.0f64, 4.0] {
+            let bar = part_width(engraved(strokes(0.4, 0.4, lean))?)?
+            assert bar.outcome == .Warned && bar.measured is .Some(w) && w > 0.38 && w < 0.401
+        }
+        // one that closes so slowly that 5 mm of it are too thin
+        assert part_width(engraved(strokes(2.0, 0.05))?)?.outcome == .Warned
+        // a rib with a wedge for its outline that is too thin even at its foot
+        let wedge = cad.extrude(cad.Profile.new(cad.Loop.polygon([cad.v2(-0.22, 0.0), cad.v2(0.22, 0.0), cad.v2(0.15, 0.7), cad.v2(-0.15, 0.7)])?)?, 30.0)?
+        let rib = wedge.moved(cad.Affine.turn_x(90.0).then(cad.Affine.shift(cad.v3(0.0, 15.0, 2.99))))?
+        assert part_width(cad.union(cad.box(40.0, 40.0, 3.0, .Center(cad.v3(0.0, 0.0, 1.5)))?, rib)?)?.outcome == .Warned
+    }
+}

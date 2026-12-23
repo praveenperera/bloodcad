@@ -1,6 +1,10 @@
+/// `bassinet`: a doll bassinet on two leg frames that plug into its floor
 Package {
     name: "bassinet"
     version: "0.1.0"
     entry: "bassinet.main"
-    deps: [Dep { name: "cad", source: .Path { path: "../../cad" }, caps: [] }]
+    deps: [
+        Dep { name: "cad", source: .Path { path: "../../cad" }, caps: [] }
+        Dep { name: "kit", source: .Path { path: "../../kit" }, caps: [.Fs, .Stdio, .Env, .Scheduler] }
+    ]
 }

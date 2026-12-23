@@ -150,6 +150,19 @@ fn duct() -> cad.Solid fails { cad.ShapeError } {
 The 2 mm wall is measured horizontally. Perpendicular to a slanted wall it is thinner, 1.9 mm here. For a uniform wall everywhere,
 including around a bend, use the `wall` option of `sweep_between`, as `models/duct/` does.
 
+A loft from a square to a circle bends the sides of the square at once, since each of them turns into a quarter of the circle.
+For flat sides that get narrower between corners that grow, draw both ends as a rounded rectangle:
+
+```blood
+/// A mouth 25 mm high from a square of 22 mm to a circle of 22 mm, whose sides stay flat
+fn square_to_round() -> cad.Solid fails { cad.ShapeError } {
+    // a corner of 0 or of half the width would change the number of edges
+    let square = cad.Profile.new(cad.Loop.rounded_rectangle(22.0, 22.0, 0.005)?)?
+    let circle = cad.Profile.new(cad.Loop.rounded_rectangle(22.0, 22.0, 10.995)?)?
+    cad.loft([cad.Section.at_height(square, 0.0), cad.Section.at_height(circle, 25.0)])?
+}
+```
+
 - `Sheet.loft` joins [drawings](drawings.md) on planes regardless of their outline shapes.
   Each hole pairs with the one matching its position, and outlines rotate to align.
   It does not matter where or in which direction a drawing starts, or what order its holes
@@ -210,9 +223,10 @@ fn handle() -> cad.Solid fails { cad.ShapeError, cad.DrawingError, cad.FeatureEr
   distance along the path and leaves an edge at every stop, and `.Eased` starts and ends slowly there. Corners are joined as in
   `loft_shaped`
 - `twist` rotates the outline: `.Total` and `.Eased` over the whole path, `.PerMm`
-  per millimeter, and `.Stops` between stations
+  per millimeter, and `.Stops` between stations. `.Stops` runs smoothly through them, so it is slow or fast between two.
+  `.EvenStops` turns at an even rate from each to the next, as a track that leans more and more into its bend
 - `size` scales it along the path: `.To` and `.EasedTo` to the end, and `.Stops` with
-  x and y factors at each station. `.WidthTo` and `.ReachTo` follow a second
+  x and y factors at each station, or `.EvenStops` for straight sides between them. `.WidthTo` and `.ReachTo` follow a second
   path, which can have corners but no steps (`BadPath`). A handle that is thicker in
   the middle needs three stops
 - `size: .Guides` takes a path for each side: `right` and `left` for the largest and smallest
@@ -222,7 +236,9 @@ fn handle() -> cad.Solid fails { cad.ShapeError, cad.DrawingError, cad.FeatureEr
   This is measured before `size` scales the outline
 - `wall` creates a tube. `.Inside(2.0)` preserves the outer outline and `.Outside(2.0)` preserves
   the inner passage. The 2 mm wall is measured perpendicular to its surface, including where the
-  outline changes, twists, or bends. In a cut square to the path, a wall that leans by 9 degrees therefore shows as 2.025 mm
+  outline changes, twists, or bends. In a cut square to the path, a wall that leans by 9 degrees therefore shows as 2.025 mm.
+  At a sharp corner of the path or the outline both faces stay sharp, so from edge to edge the wall is thicker: 2.83 mm
+  at a right angle. Round the corner to keep it even there
 - A closed path produces a ring. The twist must bring the outline
   back onto itself: a quarter turn works for a square
 - All sides are tessellated into facets within the tolerance
@@ -254,8 +270,9 @@ sharp corner where the outline grows or shrinks. A strong twist around a sharp c
 can still be refused (`UnevenWall`), above all with a thick wall on a small outline with corners;
 round that corner of the path, or twist before or after it. The same error stops a tube that flares by more than about 45 degrees
 against its path; make the path longer or its two ends more similar. Slightly below
-that angle, the wall can thicken by up to a tenth in surface folds, but
-never gets thinner.
+that angle, the wall can thicken by up to a tenth in surface folds. With a
+tolerance of 0.02 mm or finer (0.01 is the default) it gets thinner by no more than a few hundredths
+of a mm, where its facets cut across a curve. Coarser facets cut deeper.
 
 ## Springs
 

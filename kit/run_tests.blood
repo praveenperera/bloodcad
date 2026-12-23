@@ -180,6 +180,25 @@ test "export refuses parts in another order" {
     }
 }
 
+test "a fresh export forgets the parts of a starter, and keeps what somebody changed" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.tasks.PoolTasks, BuildBlocks } {
+        assert ran(["export", "spare=on", "--out", "out"])?.0 == 0
+        let (status, _, told) = ran(["export", "other=on", "--out", "out"])?
+        assert status == 1 && told.contains("export with --fresh, which replaces them all")
+        std.sys.Fs.write("out/pictures/parts/spare.png", [1, 2, 3])?
+        let (fresh, _, said) = ran(["export", "other=on", "--out", "out", "--fresh"])?
+        assert fresh == 0 && said.contains("removed out/parts/spare.stl\n") && said.contains("left over from an earlier run: out/pictures/parts/spare.png\n")
+        assert !std.sys.Fs.exists("out/parts/spare.stl")? && std.sys.Fs.read("out/pictures/parts/spare.png")? == [1, 2, 3]
+        assert !std.sys.Fs.read_text("out/part-order.json")?.contains("spare")
+        // the new order counts from now on
+        assert ran(["export", "other=on", "--out", "out"])?.0 == 0 && ran(["export", "spare=on", "--out", "out"])?.0 == 1
+        // a file of its own that somebody tuned still stops everything
+        std.sys.Fs.write("out/blocks.3mf", [4])?
+        assert ran(["export", "--out", "out", "--fresh"])?.0 == 1 && std.sys.Fs.read("out/blocks.3mf")? == [4]
+        assert ran(["check", "--fresh"])?.0 == 2
+    }
+}
+
 test "a part at the end may go, but no other one takes its place" {
     provide { std.sys.MemFs, std.sys.Stdio.Capture, std.tasks.PoolTasks, BuildBlocks } {
         assert ran(["export", "spare=on", "--out", "out"])?.0 == 0
@@ -272,6 +291,25 @@ test "a broken file with values is refused" {
         assert ran(["check", "--file", "v.json", "--variant", "huge"])?.2.contains("there is no \"huge\". The variants are big, small")
         assert ran(["check", "--variant", "big"])?.2.contains("there is no file with variants")
     }
+}
+
+test "export writes a STEP file of the finished object when asked to" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.tasks.PoolTasks, BuildBlocks } {
+        assert ran(["export", "--out", "plain"])?.0 == 0 && !std.sys.Fs.exists("plain/blocks.step")?
+        let (status, _, told) = ran(["export", "--out", "out", "--step"])?
+        assert status == 0 && told.contains("wrote out/blocks.step")
+        let text = std.sys.Fs.read_text("out/blocks.step")?
+        // two parts with their names, and the second one 50 mm away
+        for part in ["PRODUCT('blocks',", "PRODUCT('one',", "PRODUCT('two',", "CARTESIAN_POINT('',(60.,10.,10.))"] { std.test.assert_eq(part, text.contains(part), true) }
+        let (wrong, _, why) = ran(["check", "--step"])?
+        assert wrong == 2 && why.contains("--step: only `export` writes files")
+    }
+}
+
+test "ids that are longer than names in a STEP file keep their end" {
+    let long = std.text.join(["a" for _ in 0u64..60], "")
+    assert step_name("one", "one")?.text() == "one" && step_name(long, long)?.text() == long
+    std.test.assert_eq("body of a long part", step_name("p", "$long left")?.text(), "${long[0..55]} left")
 }
 
 test "a wrong command line is refused with the usage" {

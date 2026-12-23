@@ -12,6 +12,18 @@ fn turned_barrel(center: V2, radius: f64, low: f64, high: f64, tolerance: Tolera
     revolve(Profile.new((move side).close()?)?, 360.0, tolerance)?
 }
 
+test "a drawing goes nearly all the way around a barrel, until its ends meet" {
+    let fine = Tolerance.new(0.001, 5.0)?
+    let barrel = turned_barrel(v2(5.0, 0.0), 20.0, -30.0, 30.0, fine)?
+    let on = barrel.skin_at(v3(0.0, -25.0, 0.0), Z_AXIS)?
+    let around: f64 = std.f64.TAU * 25.0
+    let band = barrel.raised([detail_block(around - 0.3, 4.0)?], on, 0.5, fine)?
+    // a ring at a mean radius of 25.25 mm. It is as wide outside as on the barrel, so it widens with both of its radii
+    assert sound(band) && band.euler() == barrel.euler() && near(band.volume() - barrel.volume(), 4.0 * 0.5 * (around - 0.3) * (25.25 / 25.0) * (20.25 / 20.0), 1.0)
+    let closed = try { barrel.raised([detail_block(around, 4.0)?], on, 0.5)?; false } catch { DetailError.OverlapsItself(_) => true, _ => ? }
+    assert closed
+}
+
 fn turned_spot(center: V2, radius: f64, degrees: f64) -> V2 {
     let (s, c) = sin_cos_degrees(degrees)
     center.plus(v2(radius * c, radius * s))

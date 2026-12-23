@@ -1,6 +1,6 @@
 # The ladder
 
-46 parts that test whether BloodCAD can make real, complex designs. They were chosen
+47 parts that test whether BloodCAD can make real, complex designs. They were chosen
 before the features they require existed, so they surface gaps as well as working features.
 Each part specifies a plain-English request, its dimensions, and geometric facts the finished
 part must satisfy. All dimensions are in millimeters.
@@ -2265,6 +2265,49 @@ A small housing with a gently domed top for an air sensor on a shelf. Air goes i
 
 </details>
 
+### Vase with a picture in its wall
+
+`picture-vase`
+
+A vase for a small light. A picture goes all the way around it: the wall is thinner where the picture is bright, so that it shows when the light is on. The inside stays smooth.
+
+- 100 mm tall. From the side, the outside follows two circular arcs that join without a corner. The lower one bulges with an 80 mm radius, and is widest, 60 mm across, at z = 35. The upper one bends the other way with a 30 mm radius, and is narrowest at 36 mm across
+- The wall is 3 mm thick before the picture, measured square to the outside. The floor is flat and 3 mm thick, and the vase is open above
+- The picture is cut into the outside. It starts 5 mm above the foot and ends 5 mm below the rim, measured along the side, and closes all the way around
+- Its depth in mm, measured square to the outside, is 1.2 + 0.7 sin(4a - 4πu) + 0.4 cos(a) sin(πu). Here a is the angle around the axis, and u rises from 0 at the lower edge of the picture to 1 at its upper edge, evenly along the side
+- Over the first and the last 10 mm along the side, the picture fades: its depth is multiplied by a share that grows evenly from 0 at the edge to 1
+
+**Placement.** Axis along z through x = y = 0, foot at z = 0. The angle a is 0 on the +x side and grows counterclockwise seen from above.
+
+**What it does.** No spot of the picture is thinner than 0.7 mm, so the wall is closed, and it prints without supports.
+
+**Deliver.** One STL file, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
+
+**Printing.** The part prints as placed, without supports.
+
+<details><summary>16 facts</summary>
+
+| Fact | Wanted | Why these numbers |
+| --- | --- | --- |
+| bodies: part | 1 separate body in part | A count has no tolerance. |
+| tunnels: part | 0 ways through part | A count has no tolerance. |
+| bounds: part | part from -28.847, -28.535, 0 to 28.279, 28.588, 100 within 0.1 | The curve becomes flat pieces up to 0.05 mm inside or outside the true circle on each side, so 0.1 mm covers both sides. |
+| volume: part | part of 33170 to 33840 mm³ | 1% covers curves cut into flat pieces, and 0.02 mm of the depth. The picture takes a third of the wall. |
+| points: picture | part: material at (24.5, 1.713, 7.545) (25.898, 1.811, 12.812) (27.222, 1.904, 18.076) (27.948, 1.954, 23.453) (28.05, 1.961, 28.869) (27.761, 1.941, 34.246) (27.337, 1.912, 39.567) (26.917, 1.882, 44.873) (26.447, 1.849, 50.206) (25.716, 1.798, 55.549) (24.474, 1.711, 60.815) (22.568, 1.578, 65.881) and 396 more like them, air at (24.874, 1.739, 7.407) (26.281, 1.838, 12.7) (27.612, 1.931, 17.991) (28.343, 1.982, 23.394) (28.448, 1.989, 28.838) (28.16, 1.969, 34.242) (27.736, 1.939, 39.59) (27.313, 1.91, 44.924) (26.839, 1.877, 50.284) (26.101, 1.825, 55.654) (24.851, 1.738, 60.946) (22.936, 1.604, 66.037) and 396 more like them | The points lie 0.2 mm on either side of the bottom of the picture, square to the outside, at 24 angles and 17 heights. |
+| points: inside of the wall | part: material at (22.39, 1.566, 8.324) (24.045, 1.681, 13.355) (25.351, 1.773, 18.487) (26.304, 1.839, 23.697) (26.898, 1.881, 28.96) (27.13, 1.897, 34.252) (27, 1.888, 39.547) (26.508, 1.854, 44.821) (25.657, 1.794, 50.048) (24.449, 1.71, 55.205) (22.892, 1.601, 60.266) (20.993, 1.468, 65.209) and 396 more like them, air at (22.016, 1.539, 8.462) (23.662, 1.655, 13.467) (24.962, 1.745, 18.572) (25.909, 1.812, 23.755) (26.5, 1.853, 28.991) (26.731, 1.869, 34.256) (26.602, 1.86, 39.523) (26.112, 1.826, 44.77) (25.265, 1.767, 49.97) (24.064, 1.683, 55.1) (22.515, 1.574, 60.135) (20.626, 1.442, 65.053) and 396 more like them | The points lie 0.2 mm on either side of the smooth inside, 3 mm below the outside. |
+| posts: foot | part: a round post along z at (0, 0, 2), with only material 22.727 mm and only air 23.027 mm from the middle | The circles lie 0.15 mm on either side of the edge. Flat pieces cost up to 0.05 mm of that, so the edge is within 0.2 mm of its place all around. |
+| posts: rim | part: a round post along z at (0, 0, 98), with only material 20.832 mm and only air 21.132 mm from the middle | The circles lie 0.15 mm on either side of the edge. Flat pieces cost up to 0.05 mm of that, so the edge is within 0.2 mm of its place all around. |
+| line: through the belly at 0° | part from -40, 0, 35 to 40, 0, 35: 1.542 material, 54 air, 0.85 material, after 11.458 of air, within 0.1 | The curve becomes flat pieces up to 0.05 mm inside or outside the true circle on each side, so 0.1 mm covers both sides. |
+| line: through the belly at 45° | part from -28.284, -28.284, 35 to 28.284, 28.284, 35: 2.648 material, 54 air, 2.159 material, after 10.352 of air, within 0.1 | The curve becomes flat pieces up to 0.05 mm inside or outside the true circle on each side, so 0.1 mm covers both sides. |
+| line: through the belly at 90° | part from 0, -40, 35 to 0, 40, 35: 1.196 material, 54 air, 1.196 material, after 11.804 of air, within 0.1 | The curve becomes flat pieces up to 0.05 mm inside or outside the true circle on each side, so 0.1 mm covers both sides. |
+| line: through the belly at 135° | part from 28.284, -28.284, 35 to -28.284, 28.284, 35: 2.159 material, 54 air, 2.648 material, after 10.841 of air, within 0.1 | The curve becomes flat pieces up to 0.05 mm inside or outside the true circle on each side, so 0.1 mm covers both sides. |
+| line: floor | part from 2, 1, -5 to 2, 1, 50: 3 material, after 5 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
+| wall: part | no wall of part is thinner than 0.6 mm | Where the picture is deepest, 0.7 mm of the wall stay. Flat pieces cost up to 0.05 mm on each side. |
+| overhang: part | at most 20 mm² of part hangs more than 50° from upright | The side leans by up to 30°, and the picture adds 15° where it ends below the rim. A step of 0.1 mm at its edge has 14 mm². |
+| starts: part | no layer of part starts in the air | Every layer needs something below it. A place that starts in the air can be too small for the overhang to notice, and still fails. Undersides that lean by less than 10° may reach 1 mm beyond the layer below. |
+
+</details>
+
 ## Level 7. Several abilities at once: linkages printed in place, spirals, parts that start from a file, banked paths, rounds that run into each other
 
 ### Clamp that locks, printed in one go
@@ -2744,7 +2787,7 @@ A handle for a scraper, bent so that my knuckles stay clear of the wall. The cor
 - Skin: every cut square to the spine is made of two half ellipses, one above and one below the spine. Both have the same width, and reach 12 mm above the spine. With t from 0 at the front to 1 at the back, half the width is 11 + 3 (2t - 1)² mm, and the lower half reaches 14 - 1.5 cos(4 · 360° · t) mm below the spine
 - Behind the 125.66 mm the spine goes on along the same arc for 10 mm, and the skin closes there: at a distance d, all three sizes are those of the end times the root of 1 - (d / 10)²
 - Core: a hexagon 14 mm wide between its upper and its lower side, which are square to the plane of the bend. It follows the spine from the origin to 110 mm, and ends flat, square to the spine
-- Plate in front of the skin, part of the core, from the origin 4 mm back along the same arc. Its outline is made of two half ellipses like the skin: 34 mm wide in all, 15 mm above the spine and 15.5 mm below it. Both faces are square to the spine
+- Plate in front of the skin, part of the core, 4 mm thick: it starts at the origin and goes toward -x, away from the skin, along the same arc carried on. Its outline is made of two half ellipses like the skin: 34 mm wide in all, 15 mm above the spine and 15.5 mm below it. Both faces are square to the spine
 - Slot for the blade, straight along x from the front of the plate to x = 24, 2.2 mm wide with its middle at y = 0, and 8 mm high with its middle at z = 0. Its end is flat
 - Two holes for pins, 3.2 mm across, straight through along y at x = 8 and x = 18, both at z = 0, through skin and core
 - The skin fills everything between its outside and the core, with no gap

@@ -2,20 +2,22 @@
 // it changes copies of the real results and runs build/check, so run scripts/parity.sh and build check first
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { after, describe, test } from "node:test";
+import { box, exportSTEPConfigured, exportSTL, unwrap } from "brepjs/quick";
 import type { Area } from "./areas.ts";
 import { compareAll, loadCases, refuses, type Cases } from "./harness.ts";
 import { checkLedger, countTable, docs, readWorld, withTable } from "./ledger.ts";
 import { linesOf, missing } from "./docs.ts";
-import { callOf, mentioned, says, typeOf } from "./quick.ts";
+import { compareStep } from "./step.ts";
+import { callOf, inlineCode, mentioned, says, typeOf } from "./quick.ts";
 import { difference, distance, count } from "./measure.ts";
 import { readStl, type Triangle, type Vec } from "./mesh.ts";
 import { parse3mf, parseZip, tags } from "./threemf.ts";
-import { draw, leftOut, readObjects, rowsThrough, type Layer, type Placed } from "./orca/gcode.ts";
+import { draw, leftOut as findings, readObjects, rowsThrough, type Layer, type Placed } from "./orca/gcode.ts";
 
 const out = fileURLToPath(new URL("../out/", import.meta.url));
 const temporary = mkdtempSync(join(tmpdir(), "bloodcad-faults-"));
@@ -402,9 +404,25 @@ describe("the page of calls", () => {
     assert.ok(!says("solid.pick(places: [V3], ..)", pick) && !says("solid.pick(places: [V3], smooth: bool = true, ..) -> Chosen", pick));
     assert.ok(says("Options { depth: Option<f64> = .None, .. }", punch) && !says("Options { depth: Option<f64>, .. }", punch));
   });
+  test("collects the code between the lines, but not names, nor what is wrong on purpose", () => {
+    const page = "`before(it)`\n\n`namespace` and `kit.make([])?`\n- `let w: f64 = 2.0`, `d.length(\"a\", ...)`, `cut_all`, not `for x in [-1.0, 1.0]`\n\n## Calls\n\n`after(it)`";
+    assert.deepEqual(inlineCode(page), ["kit.make([])?", "let w: f64 = 2.0", 'd.length("a"']);
+  });
   test("collects the names outside of the signatures", () => {
     const page = "`a.plus(b)`\ncad.Turn.by(x) -> Turn  // also `turn_x`, `turn_y`\nprinter.gap(fit: Fit) -> f64  // `.Press` or `.Loose`\n\n`design.part(id, solid)?` takes `print: up` and `bodies: 2`. Also\n`d.angle` and `d.fit`.\n\n`d.later`";
     assert.deepEqual(mentioned(page), { definitions: ["cad.Turn.turn_x", "cad.Turn.turn_y", "kit.Dimensions.angle", "kit.Dimensions.fit", "cad.V3.plus"], options: ["print", "bodies"], fits: ["Press", "Loose"] });
+  });
+});
+
+describe("the scripts that start a container", () => {
+  test("let an interrupt reach the program in it", () => {
+    const starts = ["../verify/orca/", "../verify/ladder/", "../scripts/"].flatMap((folder) => {
+      const path = fileURLToPath(new URL(folder, import.meta.url));
+      return readdirSync(path).filter((name) => name.endsWith(".sh")).flatMap((name) => readFileSync(join(path, name), "utf8").split("\n").filter((line) => /^[^#]*\bdocker run\b/.test(line)).map((line) => `${name}: ${line.trim()}`));
+    });
+    assert.deepEqual(starts.map((line) => line.split(":")[0]), ["check.sh", "slice.sh"]);
+    // the first process of a container ignores signals that it does not handle, so it needs one above it that passes them on
+    assert.deepEqual(starts.filter((line) => !line.includes(" --init ")), []);
   });
 });
 
@@ -433,6 +451,9 @@ describe("the check of G-code", () => {
   const body = (...triangles: ReturnType<typeof block>[]): Placed => ({ name: "part", slot: 1, paint: [], triangles: triangles.flat() });
   const wall = (half: number): Square => ({ feature: "Outer wall", half }), support: Square = { feature: "Support", half: 5, height: 0.3 };
   const tops = [0.2, 0.4, 0.6, 0.8, 1];
+
+  /** What is wrong, where nothing should be worth a note */
+  const leftOut = (...given: Parameters<typeof findings>) => { const { problems, notes } = findings(...given); assert.deepEqual(notes, []); return problems; };
 
   test("draws a line over exactly the places that are half its width from it", () => {
     const [columns, rows, x0, y0] = [240, 200, -1, 2];
@@ -508,6 +529,57 @@ describe("the check of G-code", () => {
     assert.deepEqual(leftOut([body(block(3, 0, 1))], print(plate, 1)), []);
     assert.deepEqual(leftOut([body(block(3, 0, 1))], print(plate)), ["part is left out by filament 1 in 1 of 5 layers, first at z = 0.6"]);
   });
+  /** A block with a strip along one side, `wide` across, that is not printed in some layers, one along the other side in others, and less than half of the first one in `short` */
+  const edge = (wide: number, lost: number[], aslant = false, across: number[] = [], short: number[] = []) => {
+    const turn = aslant ? 0.5 : 0, [c, s] = [Math.cos(turn), Math.sin(turn)], spin = ([x, y]: [number, number]): [number, number] => [x * c - y * s, x * s + y * c];
+    const part = body(block(3, 0, 1).map((t) => t.map(([x, y, z]): [number, number, number] => [...spin([x, y]), z])));
+    const read: Layer[] = tops.map((top) => ({ top, height: 0.2, lines: Array.from({ length: 40 }, (_, i) => -2.95 + i * 0.15).flatMap((y) => {
+      const end = lost.includes(top) || (short.includes(top) && y < -0.3) ? 3 - wide : 3, start = across.includes(top) ? wide - 2.9 : -3;
+      // a line of 0.2 mm with round ends stops half its width earlier
+      return [{ from: spin([start, y]), to: spin([end - 0.1, y]), width: 0.2, height: 0.2, overAir: false, slot: 1 }];
+    }) }));
+    return findings([part], read);
+  };
+  const sliver = (heights: string) => [`part has a sliver narrower than a line, which is not printed, in a single layer at z = ${heights}. That is harmless where a rounding or a slope ends, and a loss where a stroke or a rib should be`];
+  test("only notes a place that is narrower than a line and missing in a single layer", () => {
+    for (const aslant of [false, true]) {
+      assert.deepEqual(edge(0.33, [0.6], aslant), { problems: [], notes: sliver("0.6") });
+      assert.deepEqual(edge(0.33, [0.2, 0.6, 1], aslant), { problems: [], notes: sliver("0.2, 0.6, 1") });
+      // as wide as a line, or in two layers in a row
+      assert.deepEqual(edge(0.45, [0.6], aslant), { problems: ["part is left out by filament 1 in 1 of 5 layers, first at z = 0.6"], notes: [] });
+      assert.deepEqual(edge(0.33, [0.6, 0.8], aslant), { problems: ["part is left out by filament 1 in 2 of 5 layers, first at z = 0.6"], notes: [] });
+      assert.deepEqual(edge(0.33, [0.2, 0.6, 0.8], aslant), { problems: ["part is left out by filament 1 in 2 of 5 layers, first at z = 0.6"], notes: sliver("0.2") });
+    }
+  });
+  test("refuses a narrow place that goes on in the next layer, even if it gets short there", () => {
+    for (const aslant of [false, true]) {
+      assert.deepEqual(edge(0.33, [0.6], aslant, [], [0.8]), { problems: ["part is left out by filament 1 in 1 of 5 layers, first at z = 0.6"], notes: [] });
+      // less than 1 mm² alone does not count, nor does it beside a layer without a place
+      assert.deepEqual(edge(0.33, [0.2], aslant, [], [0.8]), { problems: [], notes: sliver("0.2") });
+    }
+  });
+  test("keeps two slanted places in layers above each other apart, unless they touch", () => {
+    // lines along x, with a gap 0.25 mm wide that runs up at 45 degrees and crosses the x axis at `offset`
+    const half = (0.25 / 2 + 0.21) * Math.SQRT2;
+    const slanted = (offsets: Record<string, number>) => findings([body(block(3, 0, 1))], tops.map((top): Layer => ({ top, height: 0.2, lines: Array.from({ length: 60 }, (_, i) => -2.95 + i * 0.1).flatMap((y) => {
+      const offset = offsets[top], spans = offset === undefined ? [[-3, 3]] : [[-3, Math.min(3, y - offset - half)], [Math.max(-3, y - offset + half), 3]];
+      return spans.filter(([from, to]) => to! - from! >= 0.05).map(([from, to]) => ({ from: [from!, y] as [number, number], to: [to!, y] as [number, number], width: 0.42, height: 0.2, overAir: false, slot: 1 }));
+    }) })));
+    assert.deepEqual(slanted({ 0.4: 1, 0.6: -1 }), { problems: [], notes: sliver("0.4, 0.6") });
+    assert.deepEqual(slanted({ 0.4: 1, 0.6: 0.9 }), { problems: ["part is left out by filament 1 in 2 of 5 layers, first at z = 0.4"], notes: [] });
+  });
+  test("only notes narrow places that every layer has somewhere else", () => {
+    for (const aslant of [false, true]) {
+      const { problems, notes } = edge(0.33, [0.2, 0.6, 1], aslant, [0.4, 0.8]);
+      assert.deepEqual([problems, notes.length], [[], 1]);
+      assert.match(notes[0]!, /in a single layer at z = 0\.2, 0\.4, 0\.6 and 2 more/);
+    }
+  });
+  test("refuses a rib narrower than a line that no layer prints, even if it is one layer high", () => {
+    const rib = (high: number) => body(block(3, 0, high).map((t) => t.map(([x, y, z]): [number, number, number] => [x * 0.055, y, z])));
+    const beside = (top: number): Layer => ({ top, height: 0.2, lines: [{ from: [5, 0], to: [9, 0], width: 0.42, height: 0.2, overAir: false, slot: 1 }] });
+    assert.deepEqual(findings([rib(0.2)], [beside(0.2)]), { problems: ["part is left out by filament 1 in 1 of 1 layers, first at z = 0.2"], notes: [] });
+  });
   test("does not take ironing for a layer, nor for the lines below it", () => {
     const ironed = (half: number) => print(tops.map((top) => ({ top, squares: [wall(top === 1 ? half : 3), ...(top === 1 ? [{ feature: "Ironing", half: 3, height: 0.05 }] : [])] })));
     assert.deepEqual(leftOut([body(block(3, 0, 1))], ironed(3)), []);
@@ -560,5 +632,22 @@ describe("the check of G-code", () => {
   test("still finds a plate that starts one layer too late", () => {
     const read = print(tops.map((top) => ({ top, squares: [wall(top >= 1 ? 5 : 2)] })));
     assert.deepEqual(leftOut([table], read), ["part is left out by filament 1 in 1 of 5 layers, first at z = 0.8"]);
+  });
+});
+
+describe("the check of STEP files", () => {
+  test("finds a tiny solid that should not be there", async () => {
+    const plate = box(10, 10, 10), stl = Buffer.from(await unwrap(exportSTL(plate, { binary: true })).arrayBuffer());
+    const problems = async (...shapes: ReturnType<typeof box>[]) =>
+      (await compareStep(Buffer.from(unwrap(exportSTEPConfigured(shapes.map((shape) => ({ shape }))))), [stl])).problems;
+    assert.deepEqual(await problems(plate), []);
+    // it changes volume and area by less than an STL file rounds
+    assert.deepEqual(await problems(plate, box(0.001, 0.001, 0.001, { at: [5, 5, 5] })), ["it has 2 solids, expected 1"]);
+  });
+
+  test("counts solids that touch one by one", async () => {
+    const shapes = [box(10, 10, 10), box(10, 10, 10, { at: [10, 0, 0] })];
+    const stls = await Promise.all(shapes.map(async (shape) => Buffer.from(await unwrap(exportSTL(shape, { binary: true })).arrayBuffer())));
+    assert.deepEqual((await compareStep(Buffer.from(unwrap(exportSTEPConfigured(shapes.map((shape) => ({ shape }))))), stls)).problems, []);
   });
 });
