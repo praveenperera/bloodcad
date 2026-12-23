@@ -1,0 +1,32 @@
+namespace duct
+
+test "the duct has an even wall, one open passage and stands without supports" {
+    provide { std.tasks.PoolTasks, Build } {
+        let usual = kit.make<Sizes>([])?
+        assert flawless(usual, 1.6)? && flawless(kit.make<Sizes>(["hose=63", "width=90", "height=30", "bend=80", "wall=2"])?, 2.0)?
+        // the collar goes into a hose of 40 mm with 0.2 mm around it
+        assert (usual.solid("duct")?.section_area(5.0)? - std.f64.PI * (19.8 * 19.8 - 18.2 * 18.2)).abs() < 0.5
+    }
+}
+
+/// No check even warns, as it would about an overhang, and the wall is as thick as it should be around one passage
+fn flawless(made: kit.Made, wall: f64) -> bool fails { kit.Error } {
+    for c in made.checks() { if c.outcome != .Passed { return false } }
+    let duct = made.solid("duct")?
+    duct.euler() == 0 && duct.shell_count() == 1 && made.parts()[0].wall is .Some(thin) && (thin.size - wall).abs() < 0.02
+}
+
+test "a duct that cannot be made says what to change" {
+    provide { std.tasks.PoolTasks, Build } {
+        assert why(["bend=15"]) == "bend: a duct this thick needs a radius of 19.9 mm or more"
+        assert why(["hose=30", "width=66", "height=15", "turn=15", "bend=27"]).starts_with("bend: the duct changes its shape too fast")
+    }
+}
+
+fn why(values: [str]) -> str needs { std.tasks.Tasks, kit.Builder } {
+    let _ = kit.make<Sizes>(values) catch {
+        kit.Error { subject, reason, .. } => return "$subject: $reason"
+        kit.Problems { .. } => return "values"
+    }
+    ""
+}
