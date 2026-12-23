@@ -58,12 +58,12 @@ test "weight counts as beside the foot only when it is nearer to the edge than t
 
 test "the hollows of a part count for its weight, and the hole in a foot does not" {
     let ring = cad.cut(cad.cylinder(10.0, 100.0)?, cad.cylinder(9.0, 100.0)?)?
-    let found = balances(ring, false, 0.0, lies_on_bed)
+    let found = balances(ring, 0.0, [])
     assert found.len() == 1 && (found[0].margin - 10.0).abs() < 0.05 && !found[0].is_aside
     let hollow = cad.cut(post(20.0, 40.0)?, cad.box(18.0, 18.0, 18.0, .Corner(cad.v3(1.0, 1.0, 21.0)))?)?
     // 16000 mm3 around z = 20 less 5832 mm3 around z = 30
     let up = (16000.0 * 20.0 - 5832.0 * 30.0) / (16000.0 - 5832.0)
-    let found = balances(hollow, false, 0.0, lies_on_bed)
+    let found = balances(hollow, 0.0, [])
     assert found.len() == 1 && (found[0].middle.z - up).abs() < 1e-6 && (found[0].degrees - leaning(10.0, up)).abs() < 1e-6
 }
 
@@ -80,5 +80,32 @@ test "of loose pieces the one that falls counts, and colors of one part stand to
         let found = [c.clone() for c in checks_of(d)? if c.kind == .Foot]
         // 4320 mm3 at x = 6 and 4800 mm3 at x = 20, where the post ends at 12
         assert found.len() == 1 && found[0].outcome == .Warned && found[0].text.contains("(13.3684, 6, ")
+    }
+}
+
+test "supports count only where they stand on the bed" {
+    provide { std.tasks.PoolTasks } {
+        // a sealed hollow in the post gets supports that stand on the part, and the arm still has its own
+        let hollow = cad.cut(crane(60.0)?, cad.box(2.0, 2.0, 2.0, .Corner(cad.v3(5.0, 5.0, 20.0)))?)?
+        for supports in [print.Supports.Everywhere, print.Supports.FromBed] { assert check_of(.Foot, hollow, .{ supports: .Some(supports) })?.outcome == .Passed }
+        // a leaning post whose only overhang is the ceiling of a pocket, over the part itself
+        let side = cad.Profile.new(cad.Loop.polygon([cad.v2(0.0, 0.0), cad.v2(12.0, 0.0), cad.v2(72.0, 100.0), cad.v2(60.0, 100.0)])?)?
+        let leaning_post = cad.extrude(side, 20.0)?.moved(cad.Affine.turn_x(90.0))?
+        let pocket = cad.cut(leaning_post, cad.box(4.0, 16.0, 10.0, .Corner(cad.v3(49.0, -21.0, 70.0)))?)?
+        assert pocket.overhang(OVERHANG_DEGREES)? > 1.0 && pocket.held_from_bed(OVERHANG_DEGREES)?.is_empty()
+        for supports in [Option<print.Supports>.None, .Some(.Everywhere), .Some(.FromBed)] {
+            let c = check_of(.Foot, pocket, .{ supports })?
+            assert c.outcome == .Warned && c.unit == "degrees" && !c.text.contains("supports:")
+        }
+    }
+}
+
+test "bodies of a part that stand apart do not hold each other" {
+    provide { std.tasks.PoolTasks } {
+        let block = post(20.0, 60.0)?.moved(cad.Affine.shift(cad.v3(100.0, 0.0, 0.0)))?
+        let d = Design.new(Printer.unmeasured())
+        let _ = d.part_of_bodies("pair", [Body.new("arm", crane(60.0)?), Body.new("block", block)], .{ bodies: 2 })?
+        let found = [c.clone() for c in checks_of(d)? if c.kind == .Foot]
+        assert found.len() == 1 && found[0].outcome == .Warned && found[0].text.contains("(13.5, 10, 36.875)")
     }
 }
