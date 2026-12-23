@@ -78,7 +78,7 @@ struct Piece {
     most_mid_air: Option<u64>
 }
 
-/// The color of every triangle of `Piece.whole` and of `Piece.placed`. Empty for a part without any filament
+/// The color of every triangle of `Piece.whole` and of `Piece.placed`, and none where nobody chose a filament
 struct Look { whole: Vec<Option<cad.Color>>, placed: Vec<Option<cad.Color>> }
 
 /// How far a measured clearance may be off, and how to measure it
@@ -136,12 +136,12 @@ fn Design.add(mut d: Design, id: str, bodies: [Body], options: PartOptions) -> P
     for map in [options.print, options.place] {
         let _ = pose(map) catch { print.Error { .. } => fail problem(.BadModel, id, "`print` and `place` may only turn and move. To mirror or stretch, use `Solid.moved` first") }
     }
-    d.slots.take(id, bodies)?
+    let slots = d.slots.with(id, bodies)?
     // joined before any turn, after which faces in one plane would only nearly be so
-    let model = joined(id, bodies)?
-    let turned = model.moved(options.print)?
-    let drop = cad.Affine.shift(cad.v3(0.0, 0.0, -turned.solid().bounds().low.z))
-    let whole = turned.moved(drop)?.solid()
+    let model = Joined.of(id, bodies)?
+    let turned = model.solid.moved(options.print)?
+    let drop = cad.Affine.shift(cad.v3(0.0, 0.0, -turned.bounds().low.z))
+    let whole = turned.moved(drop)?
     let to_bed = options.print.then(drop)
     let from_bed = undone(to_bed)
     let assemble = pose(from_bed.then(options.place)) catch { print.Error { reason, .. } => fail problem(.BadModel, id, reason) }
@@ -154,17 +154,35 @@ fn Design.add(mut d: Design, id: str, bodies: [Body], options: PartOptions) -> P
     if relief is .Some(by) && !(by >= 0.0 && by <= 1.0) { fail problem(.BadModel, id, "the relief of its first layer is from 0 to 1 mm") }
     // a printer that does not spread its first layer needs no step
     if relief == .Some(0.0) { relief = .None }
-    let (made_of, final) = if relief is .Some(by) {
-        let tool = relief_tool(id, whole, layer, by)?.moved(from_bed)?
-        let narrow = [b.without(id, tool)? for b in bodies]
-        (narrow.clone(), joined(id, narrow)?)
-    } else { (bodies.to_vec(), model.clone()) }
+    let on_bed = [b.moved(options.print)?.moved(drop)? for b in bodies]
     // before the relief, whose step is narrow on purpose
-    if bodies.len() > 1 { for b in bodies { if b.moved(options.print)?.moved(drop)?.check_width(id)? is .Some(c) { d.extra.push(c) } } }
-    let look = if bodies.any({ b => !b.filaments().is_empty() }) { Look { whole: model.triangle_colors(), placed: final.triangle_colors() } } else { Look { whole: [], placed: [] } }
+    let widths: Vec<Check> = if bodies.len() > 1 { [b.check_width(id)? for b in on_bed] } else { [] }
+    let (lying, placed, colors) = (whole.clone(), model.solid.moved(options.place)?, model.colors.clone())
+    if relief is .Some(by) {
+        let tool = relief_tool(id, whole, layer, by)?
+        if on_bed.len() == 1 {
+            on_bed = [on_bed[0].without(id, tool)?]
+            let final = Joined.of(id, on_bed)?
+            lying = final.solid.clone()
+            placed = final.solid.moved(from_bed.then(options.place))?
+            colors = final.colors.clone()
+        } else {
+            // cut and joined again before the turn, for the same reason as above
+            let from_model = tool.moved(from_bed)?
+            let narrow = [b.without(id, from_model)? for b in bodies]
+            let final = Joined.of(id, narrow)?
+            on_bed = [b.moved(options.print)?.moved(drop)? for b in narrow]
+            lying = final.solid.moved(options.print)?.moved(drop)?
+            placed = final.solid.moved(options.place)?
+            colors = final.colors.clone()
+        }
+    }
+    // the last thing, so that a refused part leaves nothing behind
+    d.slots = slots
+    for c in widths { d.extra.push(c.clone()) }
     d.pieces.push(Piece {
-        id: id.clone(), bodies: [b.moved(options.print)?.moved(drop)? for b in made_of], look, whole, relief, to_bed,
-        lying: final.moved(options.print)?.moved(drop)?.solid(), placed: final.moved(options.place)?.solid(), assemble,
+        id: id.clone(), bodies: on_bed, look: Look { whole: model.colors.clone(), placed: colors }, whole, relief, to_bed,
+        lying, placed, assemble,
         home, pieces: options.bodies,
         least_contact: options.least_contact, most_overhang: options.most_overhang, most_mid_air: options.most_mid_air,
     })

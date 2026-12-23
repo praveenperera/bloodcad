@@ -374,13 +374,14 @@ let painted = tile.painted().with_color(cad.Color.hex("#F0F0F0")?).with_face_col
 let _ = design.part_of_bodies("tile", [kit.Body.painted("tile", painted, [white, red])])?
 ```
 
+- The color of the whole solid needs a filament too, also when every face has another one. The inside prints with it
 - The slicer decides how deep a painted color goes. Make letters a body when their depth matters
 - A slot stands for one filament in all of a design. Another name or color for it is refused, with both parts
 - A part or body without a filament prints with slot 1. `filament` in the options of `part_of_bodies` goes to the
   bodies that have none, and is refused when all have one
 - The checks look at the part as a whole. In addition, `closed` and `crossing` look at each body, `overlap` finds
-  material that two bodies share, and `body-width` finds strokes that are too narrow for their color
-- The pictures show the colors. OrcaSlicer needs the filaments set up in the same slots, as
+  material that two bodies share, and `body-width` finds strokes and marks that are too narrow for their color
+- The pictures show the colors. A part or body without a filament has that of slot 1, if another one says what it is. OrcaSlicer needs the filaments set up in the same slots, as
   [printing.md](printing.md#several-filaments) says
 
 ## Fits
@@ -590,7 +591,7 @@ of dovetails look at the pieces before that.
 | `bodies` | Separate bodies in a part | `bodies` | fails |
 | `bed` | How far the part sticks out of the printer's space, in mm | 0 | fails |
 | `contact` | Area on the bed in mm² | at least `least_contact` | fails |
-| `body-width` | The narrowest place of a body in a part of several, in mm, seen from above. The part as a whole can be thick enough there | 0.4 | **only warns** |
+| `body-width` | The narrowest place of a body in a part of several, in mm, seen from above: between two sides that face away from each other, or all across its smallest piece. The part as a whole can be thick enough there | 0.4 | **only warns** |
 | `overlap` | Material that two parts share in the finished object, in mm³. Also that of two bodies of one part. For pressed parts, how deep they overlap, in mm | 0, or what the model says | fails |
 | `clearance` | A gap that you asked for, in mm. An overlap counts below zero | the gap ± `within` | fails |
 | `fill` | Material of a split part that none of its pieces and pins has, in mm³ | the gaps of its joints | fails |

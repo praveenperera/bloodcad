@@ -133,6 +133,125 @@ test "a stroke narrower than the nozzle warns with its body, and a flat inlay do
     }
 }
 
+test "a mark without parallel sides is as wide as it is across, and not as deep" {
+    provide { std.tasks.PoolTasks } {
+        // the height of a triangle is less than its sides
+        for (side, outcome) in [(0.3f64, Outcome.Warned), (3.0, .Passed)] {
+            let mark = cad.extrude(cad.Profile.new(cad.Loop.polygon([cad.v2(0.0, 0.0), cad.v2(side, 0.0), cad.v2(0.5 * side, 0.8 * side)])?)?, 0.4)?.moved(cad.Affine.shift(cad.v3(0.0, 0.0, 2.6)))?
+            let plate = cad.cut(cad.box(40.0, 20.0, 3.0, .Center(cad.v3(0.0, 0.0, 1.5)))?, mark)?
+            let d = Design.new(Printer.unmeasured())
+            let _ = d.part_of_bodies("sign", [Body.new("plate", plate, .Some(white()?)), Body.new("mark", mark, .Some(red()?))])?
+            let found = [c.clone() for c in checks_of(d)? if c.kind == .BodyWidth && c.text.contains("body \"mark\"")]
+            assert found.len() == 1
+            std.test.assert_eq("$side: ${found[0].text}", is_fault(found[0], .BodyWidth, outcome, 0.8 * side) && found[0].text.contains("across the narrowest piece"), true)
+        }
+    }
+    // a square on its tip, and a longer bar beside it
+    assert (least_width([cad.v2(0.0, 0.0), cad.v2(1.0, 1.0), cad.v2(0.0, 2.0), cad.v2(-1.0, 1.0), cad.v2(0.0, 1.0)]) - std.f64.sqrt(2.0)).abs() < 1e-12
+    assert least_width([cad.v2(0.0, 0.0), cad.v2(9.0, 0.0), cad.v2(9.0, 0.5), cad.v2(0.0, 0.5)]) == 0.5
+}
+
+test "a body keeps the filament of its inside when all of its faces have another one" {
+    provide { std.tasks.PoolTasks } {
+        let plate = cad.box(40.0, 20.0, 3.0, .Center(cad.v3(0.0, 0.0, 1.5)))?
+        let all = plate.faces_at([cad.v3(0.0, 0.0, 3.0), cad.v3(0.0, 0.0, 0.0), cad.v3(20.0, 0.0, 1.5), cad.v3(-20.0, 0.0, 1.5), cad.v3(0.0, 10.0, 1.5), cad.v3(0.0, -10.0, 1.5)])?
+        let painted = plate.painted().with_color(WHITE).with_face_color(all, RED)?
+        let body = Body.painted("tile", painted, [red()?, white()?])
+        assert body.slots() == [1, 2] && body.printed()?.material() == .Some(white()?)
+        assert unwanted("tile", [Body.painted("tile", painted, [red()?])]).contains("shows #FFFFFF, and none of its filaments has that color")
+    }
+}
+
+test "pieces that a file would join do not count as separate" {
+    provide { std.tasks.PoolTasks } {
+        for (gap, wanted, outcome) in [(0.00003f64, 2u64, Outcome.Failed), (0.00003, 1, .Failed), (0.4, 2, .Passed)] {
+            let d = Design.new(Printer.unmeasured())
+            let left = cad.box(10.0, 10.0, 3.0, .Corner(cad.v3(1024.0, 0.0, 0.0)))?
+            let right = cad.box(10.0, 10.0, 3.0, .Corner(cad.v3(1034.0 + gap, 0.0, 0.0)))?
+            let _ = d.part_of_bodies("pair", [Body.new("left", left, .Some(white()?)), Body.new("right", right, .Some(red()?))], .{ bodies: wanted })?
+            let found = [c.clone() for c in checks_of(d)? if c.kind == .Bodies]
+            assert found.len() == 1
+            std.test.assert_eq("$gap, $wanted: ${found[0].text}", found[0].outcome == outcome && found[0].text.contains("Gaps under 0.001 mm close in a file") == (outcome == .Failed), true)
+        }
+    }
+}
+
+test "a refused part leaves nothing behind in the design" {
+    let (plate, letters) = inlaid(0.3)?
+    let d = Design.new(Printer.unmeasured())
+    let bodies = [Body.new("plate", plate, .Some(white()?)), Body.new("letters", letters, .Some(red()?))]
+    let refused: Option<PartName> = try d.part_of_bodies("sign", bodies, .{ relief: .By(-1.0) })
+    assert refused.is_none()
+    assert d.pieces.is_empty() && d.extra.is_empty() && d.slots.all.is_empty()
+    let _ = d.part("sign", plate, .{ filament: .Some(filament(1, "PLA red", RED)?) })?
+    assert d.slots.filaments().len() == 1
+}
+
+/// A slide over a base without a filament, and a cap that says what is in slot 1
+@derive(Copy) struct Sliding { red: bool, first: bool }
+impl Model for Sliding {
+    fn id() -> str { "sliding" }
+    fn about() -> str { "a slide on a base" }
+    fn sizes(mut d: Dimensions) -> Sliding {
+        Sliding { red: d.switch("red", .{ default: true, about: "the slide has a filament" }), first: d.switch("first", .{ default: false, about: "slot 1 has a color" }) }
+    }
+}
+layer BuildSliding: Builder {
+    fn build(chosen: Chosen, printer: Printer) -> Design fails { Error, cad.ShapeError } {
+        let s = chosen.read<Sliding>()?
+        let d = Design.new(printer)
+        let held: Vec<PartName> = [d.part("base", cad.box(60.0, 20.0, 3.0, .Corner(cad.v3(0.0, 0.0, 0.0)))?)?]
+        let slide = d.part("slide", cad.box(10.0, 10.0, 5.0, .Corner(cad.v3(5.0, 5.0, 3.5)))?, .{ filament: if s.red { .Some(red()?) } else { .None } })?
+        if s.first { held.push(d.part("cap", cad.box(10.0, 10.0, 5.0, .Corner(cad.v3(80.0, 0.0, 0.0)))?, .{ filament: .Some(filament(1, "PLA teal", cad.Color { red: 0, green: 120, blue: 120 })?) })?) }
+        let m = d.movement("along", .Millimeters(0.0, 30.0))?
+        for name in held { m.holds(name)? }
+        m.moves(slide, [.Slide { along: cad.X_AXIS, ratio: 1.0 }])?
+        d.moves(m)?
+        d
+    }
+}
+
+test "every picture shows the filaments, and that of slot 1 where nobody chose one" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.tasks.PoolTasks, BuildSliding } {
+        let pictures: Vec<Vec<Vec<u8>>> = []
+        for (folder, first, red) in [("plain", "first=off", "red=off"), ("red", "first=off", "red=on"), ("first", "first=on", "red=on")] {
+            let args: Vec<str> = ["export", "--out", folder.clone(), first.clone(), red.clone()]
+            let status = run<Sliding>(args)?
+            let told = std.sys.Stdio.CaptureControl.stdout_text()?
+            std.test.assert_eq(std.text.join([l.clone() for l in told.split("\n") if l.contains("FAIL")], "; "), status, 0)
+            pictures.push([std.sys.Fs.read("$folder/pictures/$name.png")? for name in ["assembled", "plate-1", "moves/along-end", "parts/slide", "parts/base"]])
+        }
+        for i in 0..4u64 { assert pictures[0][i] != pictures[1][i] }
+        // the base changes with the cap, which says what slot 1 has
+        assert pictures[0][4] == pictures[1][4] && pictures[1][4] != pictures[2][4] && pictures[1][3] == pictures[2][3]
+
+        let made = make<Sliding>([])?
+        assert made.first_color().is_none() && make<Sliding>(["first=on"])?.first_color() == .Some(cad.Color { red: 0, green: 120, blue: 120 })
+        for l in made.pieces {
+            let colors = l.piece.colors_of(l.piece.placed.bodies()[0])
+            assert colors.len() == 12 && colors.all({ c => c == (if l.piece.id == "slide" { Option<cad.Color>.Some(RED) } else { .None }) })
+        }
+    }
+}
+
+test "a body without a filament has no color, also when it touches one that has" {
+    let d = Design.new(Printer.unmeasured())
+    let left = cad.box(10.0, 20.0, 5.0, .Center(cad.v3(-5.0, 0.0, 2.5)))?
+    let right = cad.box(10.0, 20.0, 5.0, .Center(cad.v3(5.0, 0.0, 2.5)))?
+    let _ = d.part_of_bodies("halves", [Body.new("left", left, .Some(white()?)), Body.new("right", right)])?
+    let p = d.pieces[0]
+    let (white_area, bare_area) = (0.0f64, 0.0f64)
+    for t in 0..p.placed.triangle_count() {
+        let c = p.placed.corners()
+        let (a, b, e) = (p.placed.points()[c[3 * t]], p.placed.points()[c[3 * t + 1]], p.placed.points()[c[3 * t + 2]])
+        let area = b.minus(a).cross(e.minus(a)).len() / 2.0
+        if p.look.placed[t] == .Some(WHITE) { white_area += area }
+        if p.look.placed[t].is_none() { bare_area += area }
+    }
+    // 10 x 20 mm above and below, one end and two sides of 10 mm
+    assert (white_area - 600.0).abs() < 1e-6 && (bare_area - 600.0).abs() < 1e-6
+}
+
 test "the step around the first layer goes around all bodies, and pieces of a split part keep their filament" {
     provide { std.tasks.PoolTasks } {
         // two halves side by side, so each has a part of the outline and none of the border between them

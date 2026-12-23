@@ -231,10 +231,14 @@ fn Laid.check_lying(l: Laid, there: cad.Solid, printer: Printer, mut checks: Vec
     let smallest = bodies[0]
     for b in bodies { if b.volume < smallest.volume { smallest = b } }
     let count = bodies.len()
+    // a mesh of its own cannot have pieces so close, but the bodies of a part are in files of their own
+    let close = if count > 1 && p.bodies.len() > 1 { almost_joined(p.lying) } else { 0 }
+    let closing = if close > 0 { ". Gaps under ${plain(TOUCH)} mm close in a file" } else { "" }
+    if count == p.pieces { count -= close }
     checks.push(Check {
         kind: .Bodies, outcome: if count == p.pieces { .Passed } else { .Failed }, parts: name.clone(), measured: .Some(count.to_f64()),
         at_least: .Some(p.pieces.to_f64()), at_most: .Some(p.pieces.to_f64()), unit: "bodies",
-        text: "separate bodies, which come apart. Let solids overlap a little before a union to join them. The smallest body lies ${inside_lying(smallest.box)}",
+        text: "separate bodies, which come apart. Let solids overlap a little before a union to join them. The smallest body lies ${inside_lying(smallest.box)}$closing",
     })
     checks.push(Check {
         kind: .Hollows, outcome: if hollows.is_empty() { .Passed } else { .Warned }, parts: name.clone(), measured: .Some(hollows.len().to_f64()),
