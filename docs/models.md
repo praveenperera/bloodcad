@@ -367,9 +367,9 @@ twice, call `part` twice with the same solid, two ids, and a `place` for each. T
 | `most_overhang` | none | The maximum overhang in mm². When set, anything larger fails. Without it, anything over 1 mm² warns |
 | `bed` | none | The name of a flat face to place on the bed, such as `.Some(cad.feature("lid").end())`, instead of `print`. [inspect.md](inspect.md#names) explains how faces get names. Refused if part of the solid extends below it |
 | `most_mid_air` | none | How many places may start in mid-air. When set, more than this fails. Without it, any one warns |
+| `least_width` | none | The minimum width of walls, ribs and strokes in mm, seen from above. When set, anything narrower fails. Without it, anything under 0.5 mm warns, or 0.55 mm on the bed. For a wall of one line that you want, give its width, such as `.Some(0.4)`. `.Some(0.0)` allows everything |
 | `supports` | the slicer decides | `.Some(.Everywhere)` turns supports on for this part, `.Some(.FromBed)` lets them stand only on the bed, and `.Some(.Off)` turns them off. See [below](#supports-and-a-brim) |
 | `brim` | the slicer decides | `.Some(.Auto)` lets the slicer choose a brim for this part, `.Some(.Width(5.0))` asks for one of that width, from 0.5 to 100 mm, and `.Some(.Off)` for none |
-| `least_width` | none | The minimum width of walls, ribs and strokes in mm, seen from above. When set, anything narrower fails. Without it, anything under 0.5 mm warns, or 0.55 mm on the bed. For a wall of one line that you want, give its width, such as `.Some(0.4)`. `.Some(0.0)` allows everything |
 | `relief` | `.No` | `.ByPrinter` narrows the first layer by the printer's relief value. `.By(0.2)` sets a fixed amount |
 | `filament` | slot 1 | Which filament slot it prints with; see [Several filaments](#several-filaments) |
 

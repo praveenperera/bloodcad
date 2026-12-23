@@ -220,7 +220,7 @@ fn worm_box() -> Vec<Piece> fails { cad.ShapeError, cad.GearError, cad.JointErro
     worm = cad.cut(worm, cad.box(20.0, 5.0, 10.0, .Corner(cad.v3(36.0, -42.0, 11.0)))?)?
 
     let wheel = pair.drive.first.moved(home)?
-    wheel = cad.union(wheel, cad.cylinder(5.5, 12.0, .{ at: cad.v3(0.0, 0.0, 10.0) })?)?
+    wheel = cad.union(wheel, cad.cylinder(5.5, 11.6, .{ at: cad.v3(0.0, 0.0, 10.2) })?)?
     wheel = cad.union(wheel, cad.cylinder(3.95, 41.5, .{ at: cad.v3(0.0, 0.0, 3.5) })?)?
     wheel = cad.cut(wheel, cad.box(10.0, 5.0, 15.0, .Corner(cad.v3(-5.0, 3.0, 33.0)))?)?
 
@@ -242,11 +242,11 @@ fn worm_box() -> Vec<Piece> fails { cad.ShapeError, cad.GearError, cad.JointErro
     let bottom = half.clone()
     let top = half.moved(cad.Affine.mirror(cad.Plane.named(.Xy, 16.0)?))?
     // the pockets for the nuts open downward, so they turn over
-    let nut = cad.nut_pocket(cad.NutSpec { across: 7.0, thickness: 3.2, screw: 4.0, way: .Along, tip: 0.1, clearance: 0.1 })?
+    let nut = cad.nut_pocket(cad.NutSpec { across: 7.0, thickness: 3.2, screw: 4.0, way: .Along, tip: 2.1, clearance: 0.1 })?
     let under = cad.Affine.shift(cad.v3(0.0, 0.0, -nut.joint.first().bounds().high.z)).then(cad.Affine.turn_x(180.0))
     for b in bolts {
         bottom = cad.cut(bottom, nut.cutter.moved(under.then(cad.Affine.shift(cad.v3(b.x, b.y, 0.0))))?)?
-        top = cad.cut(top, cad.cylinder(4.0, 5.0, .{ at: cad.v3(b.x, b.y, 27.6) })?)?
+        top = cad.cut(top, cad.cylinder(4.0, 6.0, .{ at: cad.v3(b.x, b.y, 26.6) })?)?
     }
     top = cad.cut(top, cad.cylinder(4.5, 5.0, .{ at: cad.v3(0.0, 0.0, 28.0) })?)?
     [

@@ -87,12 +87,14 @@ export type Fact = { id: string; why: string } & (
 
 export type Target = {
   id: string;
-  level: 1 | 2 | 3 | 4 | 5 | 6;
+  level: 1 | 2 | 3 | 4 | 5 | 6 | 7;
   title: string;
   /** The request, in the words of someone who wants the part */
   ask: string;
   /** Every size that the request leaves open */
   sizes: string[];
+  /** Files that the request comes with, in `given/` */
+  given?: { file: string; what: string }[];
   /** Where the part has to lie, so that it can be measured */
   placement: string;
   /** What the part has to do */

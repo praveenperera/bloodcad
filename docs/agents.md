@@ -188,11 +188,12 @@ If you change the program repeatedly and `check` takes more than a second or two
    in OrcaSlicer: `verify/orca/check.sh out/bitstand/bitstand.3mf`. Do not skip it because of the download. Only the
    first run on a computer needs one, of about 500 MB, and an earlier project may have done it already. If
    `docker images bloodcad-orca` lists an image, the check most likely starts at once.
+   A plate of four parts takes about 15 seconds.
    Two lines of it need care:
 
    - `FAIL … is left out by filament 1`: the slicer prints nothing where the part has material. The cause is
      nearly always a wall, rib or stroke that is too thin, or a sheet of a single layer. Supports do not help. Make it thicker.
-   - `note … needs supports, or has to lie another way`: every layer gets printed, but a part of it in the air.
+   - `note … needs supports (…), or has to lie another way`: every layer gets printed, but a part of it in the air.
      Turn the part with `print`, give the place a slope of 45 degrees, or ask for supports with
      `supports: .Some(.Everywhere)`. With supports in the file the note is gone, and another one says how
      much plastic they take. No note does not mean that no support is needed, so go by `overhang` and
@@ -325,7 +326,7 @@ A refused step or a failed check writes no file. Do not work around it by droppi
 | `FeatureError.Buried` | The hole's `at` point lies inside the part, or the axis runs along the surface there. Put `at` on the surface where the drill enters. For a branched pipe, an open end lies inside another arm's wall; make that arm longer. For `extrude_to`, part of the drawing starts inside the material, or where the surface comes down to it |
 | `FeatureError.Missed` | The part does not reach the plane, face or tool. For `extrude_to`, part of the drawing passes beside the solid |
 | `FeatureError.Hidden` | Something from the side covers part of the path of `extrude_to`. Start above it, or stop there with a height |
-| `FeatureError.TooLarge` | The rounding, chamfer, or wall does not fit on the surrounding faces, or the part is too thin there. Make it smaller. If a rounding clearly has room, its facets may just miss: try another tolerance as the last argument, such as `cad.Tolerance.new(0.003, 4.0)?`. Put `kit.step` around the call to see which one fails. If the size of a wall or an offset is right, call `any_shell`, `any_hollow`, `any_shell_around`, or `any_offset` instead, with the same arguments. `Walled.way` in the answer says how exact it is: [fields.md](fields.md#walls-that-the-exact-way-refuses). For a branched pipe, start the arm in a wider one, make the arms longer, or use a smaller round. For a spring, make the wire lower or the coil wider |
+| `FeatureError.TooLarge` | The rounding, chamfer, or wall does not fit on the surrounding faces, or the part is too thin there. Make it smaller. With a `tolerance` that you gave, try the default first: a coarse one can be the only cause. If a rounding clearly has room, its facets may just miss: try another tolerance as the last argument, such as `cad.Tolerance.new(0.003, 4.0)?`. Label the call as `soft_box` does to see which one fails. If the size of a wall or an offset is right, call `any_shell`, `any_hollow`, `any_shell_around`, or `any_offset` instead, with the same arguments. `Walled.way` in the answer says how exact it is: [fields.md](fields.md#walls-that-the-exact-way-refuses). For a branched pipe, start the arm in a wider one, make the arms longer, or use a smaller round. For a spring, make the wire lower or the coil wider |
 | `FeatureError.TightBend` | A path bends tighter than its outline is wide. `along` says where, in mm from the start of the path. Bend it with the radius `least` or more, or make the outline narrower on the inside of the bend |
 | `FeatureError.ShortPiece` | Two corners of a path are too close, or an outline, size, or twist stop is too close to a corner. Make the segment between them longer than `least`, move the stop, or give `Wire.bent` a smaller radius |
 | `FeatureError.MeetsItself` | What follows the path runs into itself at `along` and `other`. Move these places apart, or make the outline smaller |

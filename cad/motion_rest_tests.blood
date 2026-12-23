@@ -47,6 +47,7 @@ test "a rod that sinks onto its crank hits rails that it clears in the model" {
     assert rod.value > 5.0 && rod.value < 355.0 && near(rod.place.z, 11.4, 1e-9) && rod.place.x >= 24.0 && rod.place.y.abs() >= 8.3
     assert near(rest_of(high, "crank").sinks, 0.4, 1e-9) && near(rest_of(high, "slider").sinks, 0.4, 1e-9)
     assert rest_of(high, "crank").onto == "base" && rest_of(high, "crank").climbs < 1e-9
+    assert "${rest_of(high, "crank")}".starts_with("PartRest")
 }
 
 test "with lower rails the same rod goes around" {

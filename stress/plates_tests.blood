@@ -1,0 +1,36 @@
+namespace stress
+
+test "plates over blocks have their size" { assert plate_all("blocks", cad.Tolerance.standard())? == .Some("") }
+test "plates over coarse blocks have their size" { assert plate_all("blocks", cad.Tolerance.new(0.1, 15.0)?)? == .Some("") }
+test "plates over rods have their size" { assert plate_all("rods", cad.Tolerance.standard())? == .Some("") }
+test "plates over coarse rods have their size" { assert plate_all("rods", cad.Tolerance.new(0.1, 15.0)?)? == .Some("") }
+test "plates over cones have their size" { assert plate_all("cones", cad.Tolerance.standard())? == .Some("") }
+test "plates over coarse cones have their size" { assert plate_all("cones", cad.Tolerance.new(0.1, 15.0)?)? == .Some("") }
+test "plates over tubes have their size" { assert plate_all("tubes", cad.Tolerance.standard())? == .Some("") }
+test "plates over coarse tubes have their size" { assert plate_all("tubes", cad.Tolerance.new(0.1, 15.0)?)? == .Some("") }
+test "plates over steps have their size" { assert plate_all("steps", cad.Tolerance.standard())? == .Some("") }
+test "plates over coarse steps have their size" { assert plate_all("steps", cad.Tolerance.new(0.1, 15.0)?)? == .Some("") }
+test "plates over rounded blocks have their size" { assert plate_all("rounded", cad.Tolerance.standard())? == .Some("") }
+test "plates over coarse rounded blocks have their size" { assert plate_all("rounded", cad.Tolerance.new(0.1, 15.0)?)? == .Some("") }
+test "plates over balls have their size" { assert plate_all("balls", cad.Tolerance.standard())? == .Some("") }
+test "plates inside balls have their size" { assert plate_all("inside-balls", cad.Tolerance.standard())? == .Some("") }
+test "deep plates in balls have their size" { assert plate_all("deep-balls", cad.Tolerance.standard())? == .Some("") }
+test "plates to the middle of balls have their size" { assert plate_all("full-balls", cad.Tolerance.standard())? == .Some("") }
+test "balls get smaller by an exact offset" { assert plate_all("small-balls", cad.Tolerance.standard())? == .Some("") }
+test "plates over coarse balls have their size" { assert plate_all("balls", cad.Tolerance.new(0.1, 15.0)?)? == .Some("") }
+test "plates inside coarse balls have their size" { assert plate_all("inside-balls", cad.Tolerance.new(0.1, 15.0)?)? == .Some("") }
+test "deep plates in coarse balls have their size" { assert plate_all("deep-balls", cad.Tolerance.new(0.1, 15.0)?)? == .Some("") }
+test "plates to the middle of coarse balls have their size" { assert plate_all("full-balls", cad.Tolerance.new(0.1, 15.0)?)? == .Some("") }
+test "coarse balls get smaller by an exact offset" { assert plate_all("small-balls", cad.Tolerance.new(0.1, 15.0)?)? == .Some("") }
+test "plates over hollow balls have their size" { assert plate_all("cavities", cad.Tolerance.standard())? == .Some("") }
+test "plates over coarse hollow balls have their size" { assert plate_all("cavities", cad.Tolerance.new(0.1, 15.0)?)? == .Some("") }
+test "plates over domes have their size" { assert plate_all("domes", cad.Tolerance.standard())? == .Some("") }
+test "plates over coarse domes have their size" { assert plate_all("domes", cad.Tolerance.new(0.1, 15.0)?)? == .Some("") }
+test "plates over rings have their size" { assert plate_all("rings", cad.Tolerance.standard())? == .Some("") }
+test "plates over coarse rings have their size" { assert plate_all("rings", cad.Tolerance.new(0.1, 15.0)?)? == .Some("") }
+test "plates over bent pipes have their size" { assert plate_all("pipes", cad.Tolerance.standard())? == .Some("") }
+test "plates over coarse bent pipes have their size" { assert plate_all("pipes", cad.Tolerance.new(0.1, 15.0)?)? == .Some("") }
+test "plates over prisms have their size" { assert plate_all("prisms", cad.Tolerance.standard())? == .Some("") }
+test "plates over coarse prisms have their size" { assert plate_all("prisms", cad.Tolerance.new(0.1, 15.0)?)? == .Some("") }
+test "plates over leaning sides have their size" { assert plate_all("leaning", cad.Tolerance.standard())? == .Some("") }
+test "plates over coarse leaning sides have their size" { assert plate_all("leaning", cad.Tolerance.new(0.1, 15.0)?)? == .Some("") }
