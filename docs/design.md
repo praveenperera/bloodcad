@@ -18,7 +18,7 @@ starts with the area's name or with a name from its row.
 | Files | `stl*` `obj*` `dxf*` `glb*` `import*`, and all of `files/` |
 | Text, outlines of faces, detail on surfaces | `text*` `font*` `projection*` `detail*` |
 | Implicit: fields, lattices, voxels | `implicit*` `lattice*` `voxel*` |
-| Mechanisms | `placement*` `assembly*` `mate*` `gear*` `motion*` `joint*` |
+| Mechanisms | `placement*` `assembly*` `mate*` `gear*` `geneva*` `motion*` `joint*` `lap*` |
 
 A change to a core file is small, only adds, and gets its own commit.
 
@@ -289,6 +289,8 @@ that builds a `Faces` has to say what becomes of the names, and `Faces.with_tria
 | `offset`, `thicken` | All are gone. The surface is put together from pieces of a layer over many faces, and nothing tells which one a triangle belongs to |
 | Patterns, `mirror_join` | Every copy has them all. Name the copies apart before joining them, or ask for all |
 | `with_fewer_triangles` | Stay. A flat face that it takes for a part of a curve has no exact surface after that. A named part of a joined face that is narrower than the allowed distance can go unnoticed |
+| `split_lap` | Every piece has those of the wall. The sides of the tongue and of its room are new |
+| `extrude_to` | None, as after `extrude`. The end does not take the names of the surface that it follows |
 | Splitting into halves or bodies | Every piece knows all names, and those of the faces that it lacks are gone |
 | `with_faces_by_angle` | All are gone, as it makes new faces |
 | Files, fields, `hull` | None |

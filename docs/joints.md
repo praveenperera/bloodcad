@@ -23,6 +23,7 @@ fn case() -> cad.Joint fails { cad.ShapeError, cad.JointError, cad.MotionError, 
 | `pin_hinge` | Two leaves and a pin, or a piece of wire. Folds by 180 degrees | All three lie flat |
 | `print_in_place_hinge` | The same in one print, with cones for a pin | Flat and open |
 | `snap_fit` | A beam with a hook, and a housing with a ledge | On their sides, so that layers run along the beam |
+| `snap_tongue` | A tongue with a hook for your own plate, and its window for your own wall | As your part does. The hook hangs over a little, and the top of the window is a bridge |
 | `snap_ring` | A plug with a bead, and a cap with a groove | Upright, the cap with its opening up |
 | `dovetail` | A rail and a slider that stops at one end | Flat, the slider with its slot up |
 | `bolt_latch` | A bolt that slides in its housing, printed in place, and a keeper | Flat |
@@ -50,6 +51,8 @@ fn case() -> cad.Joint fails { cad.ShapeError, cad.JointError, cad.MotionError, 
 - `assembly` builds a tree of named parts ready for `print`. Names are prefixed with
   the joint's name so multiple joints fit into one tree
 - A `Pocket` also provides a `cutter` to cut that pocket into your own part
+- A `SnapTongue` has a `tongue` to add and a `window` to cut. Its `joint` is a small sample of both, to check or to
+  print as a trial. Leave as much room behind the tongue as `swing` says
 - Next to a bearing, the shaft bore has width `hole`. With `closed`, the shaft ends in the bearing and
   that side keeps a wall
 
@@ -89,6 +92,7 @@ reduces strain.
 | Joint | How the strain is estimated |
 | --- | --- |
 | `snap_fit` | A uniform straight beam: 1.5 x thickness x deflection / (length x length) |
+| `snap_tongue` | The same, for the length from its foot to the hook |
 | `snap_ring` | The cap rim stretches around a rigid plug: bead / radius |
 | `ball_joint` | Each finger bends as a beam; its curvature counts as thickness, so real fingers experience less |
 
@@ -126,6 +130,26 @@ fn battery_door() -> cad.Joint fails { cad.ShapeError, cad.JointError, cad.Motio
     let whole = j.join_first(door)?.join_second(case)?
     whole.check()?
     whole
+}
+```
+
+`snap_tongue`:
+
+```blood
+/// A box of 60 x 40 x 25 mm that is open below, and a bottom plate that clicks into it with two tongues
+fn click_box() -> (cad.Solid, cad.Solid) fails { cad.ShapeError, cad.JointError, cad.MotionError, cad.JointFault } {
+    let snap = cad.snap_tongue(cad.SnapTongueSpec { length: 13.0, thickness: 1.4, width: 8.0, wall: 2.0, grip: 1.2, allowed_strain: 0.02 })?
+    snap.joint.check()?
+    // the box sits 0.2 mm above the plate, whose top is at z = 0
+    let shell = cad.cut(cad.box(60.0, 40.0, 25.0, .Corner(cad.v3(-30.0, -20.0, 0.2)))?, cad.box(56.0, 36.0, 24.0, .Corner(cad.v3(-28.0, -18.0, -0.8)))?)?
+    let plate = cad.box(60.0, 40.0, 2.0, .Corner(cad.v3(-30.0, -20.0, -2.0)))?
+    // the inside of the long walls is at y = 18 and y = -18
+    for turn in [0.0f64, 180.0] {
+        let place = cad.Affine.shift(cad.v3(0.0, 18.0, 0.0)).then(cad.Affine.turn_z(turn))
+        plate = cad.union(plate, snap.tongue.moved(place)?)?
+        shell = cad.cut(shell, snap.window.moved(place)?)?
+    }
+    (shell, plate)
 }
 ```
 
@@ -276,8 +300,53 @@ fn bottle() -> cad.Joint fails { cad.ShapeError, cad.JointError, cad.FeatureErro
 }
 ```
 
+## A tongue along a bent wall
+
+`split_lap` cuts a wall in two, such as a fender or a cover that is too long for the bed. A tongue goes on from one piece
+under or over the other, and bends as the wall does.
+
+```blood
+/// Both pieces of an arched cover, too long for the bed in one. Glue goes on the tongue, 10 mm long
+fn long_cover() -> cad.LapPieces fails { cad.ShapeError, cad.FeatureError, cad.JointError, cad.LapError } {
+    // half of a tube, 360 mm long, 60 mm wide and 3 mm thick
+    let round = cad.cut(cad.cylinder(30.0, 360.0, .{ axis: cad.Y_AXIS })?, cad.cylinder(27.0, 362.0, .{ at: cad.v3(0.0, -1.0, 0.0), axis: cad.Y_AXIS })?)?
+    let cover = cad.cut(round, cad.box(70.0, 362.0, 40.0, .Corner(cad.v3(-35.0, -1.0, -40.0)))?)?
+    let spec = cad.LapSpec {
+        at: cad.Plane.facing(cad.v3(0.0, 180.0, 0.0), cad.Y_AXIS)?,
+        end: cad.Plane.facing(cad.v3(0.0, 190.0, 0.0), cad.Y_AXIS)?,
+        // the inside of the cover
+        faces: cover.faces_at([cad.v3(0.0, 50.0, 27.0)])?,
+        thickness: 1.3,
+    }
+    cad.split_lap(cover, spec)?
+}
+```
+
+- The piece behind the plane `at` keeps the tongue, which ends at the plane `end`. Along a bend, both planes go through its axis
+- The tongue lies on the side that `faces` names. Put it where it does not show, or where water runs off it
+- The gap over the tongue is `clearance`, 0.2 mm by default. The cut and the end of the tongue stay `end_gap` open, 0.3 mm
+- Holes go through the tongue and the wall over it, so screws can take the place of the glue
+- Both pieces stay in place. Turn each of them for the bed yourself
+- To cut a wall more than once, split one of the pieces again. Choose its `faces` on that piece
+
+The result is measured. `LapError` says what is wrong, and where in the wall:
+
+| Error | What to change |
+| --- | --- |
+| `CutMissed`, `EndMissed` | A plane passes beside the wall, or the chosen side stops before `end` |
+| `PlanesMeet` | The planes cross in the wall, or `end` lies behind `at`. Move or turn `end` |
+| `CannotFollow` | The wall bends too tightly there. Use a thinner tongue |
+| `Thin` | Less than 0.8 mm are left of the tongue or of the wall over it, or nothing at all. A pocket over the tongue or a hole near the cut does this too. Beside a rim or a hole, the wall may be round, or beveled by up to 45 degrees |
+| `Tight` | The pieces come closer than `clearance`. Use a finer `tolerance` |
+| `Loose` | A groove or a hole cuts a piece off. Move the cut away from it |
+
+For a flat cut through a thick part, with pins, see `design.split` in [models.md](models.md).
+
 ## Limits
 
+- Only glue or screws hold the pieces of `split_lap` together
+- A `snap_tongue` prints upright, with its layers across it, and breaks more easily than a `snap_fit` that lies on its side.
+  Give it less strain than the data sheet allows
 - Nothing constrains a `snap_fit` along its width; use two, or add a guide
 - Only friction keeps a `bolt_latch` closed, or a `bayonet` or `screw_lid` locked
 - `screw_lid` chooses its own thread profile and lid dimensions. When a request specifies them, build both

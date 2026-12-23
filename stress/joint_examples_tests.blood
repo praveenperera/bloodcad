@@ -32,6 +32,22 @@ fn battery_door() -> cad.Joint fails { cad.ShapeError, cad.JointError, cad.Motio
     whole
 }
 
+/// A box of 60 x 40 x 25 mm that is open below, and a bottom plate that clicks into it with two tongues
+fn click_box() -> (cad.Solid, cad.Solid) fails { cad.ShapeError, cad.JointError, cad.MotionError, cad.JointFault } {
+    let snap = cad.snap_tongue(cad.SnapTongueSpec { length: 13.0, thickness: 1.4, width: 8.0, wall: 2.0, grip: 1.2, allowed_strain: 0.02 })?
+    snap.joint.check()?
+    // the box sits 0.2 mm above the plate, whose top is at z = 0
+    let shell = cad.cut(cad.box(60.0, 40.0, 25.0, .Corner(cad.v3(-30.0, -20.0, 0.2)))?, cad.box(56.0, 36.0, 24.0, .Corner(cad.v3(-28.0, -18.0, -0.8)))?)?
+    let plate = cad.box(60.0, 40.0, 2.0, .Corner(cad.v3(-30.0, -20.0, -2.0)))?
+    // the inside of the long walls is at y = 18 and y = -18
+    for turn in [0.0f64, 180.0] {
+        let place = cad.Affine.shift(cad.v3(0.0, 18.0, 0.0)).then(cad.Affine.turn_z(turn))
+        plate = cad.union(plate, snap.tongue.moved(place)?)?
+        shell = cad.cut(shell, snap.window.moved(place)?)?
+    }
+    (shell, plate)
+}
+
 /// A cap that snaps onto a tube and turns there
 fn cap() -> cad.Joint fails { cad.ShapeError, cad.JointError, cad.MotionError, cad.JointFault } {
     let j = cad.snap_ring(cad.SnapRingSpec { diameter: 20.0, grip: 0.5, height: 12.0, allowed_strain: 0.08 })?
@@ -133,4 +149,19 @@ fn axle_half() -> cad.Solid fails { cad.ShapeError, cad.JointError, cad.MotionEr
 /// The neck of a small bottle, and its lid. A `check` takes seconds here, so call it once your sizes are final
 fn bottle() -> cad.Joint fails { cad.ShapeError, cad.JointError, cad.FeatureError } {
     cad.screw_lid(cad.ScrewLidSpec { diameter: 12.0, height: 4.5 })?
+}
+
+/// Both pieces of an arched cover, too long for the bed in one. Glue goes on the tongue, 10 mm long
+fn long_cover() -> cad.LapPieces fails { cad.ShapeError, cad.FeatureError, cad.JointError, cad.LapError } {
+    // half of a tube, 360 mm long, 60 mm wide and 3 mm thick
+    let round = cad.cut(cad.cylinder(30.0, 360.0, .{ axis: cad.Y_AXIS })?, cad.cylinder(27.0, 362.0, .{ at: cad.v3(0.0, -1.0, 0.0), axis: cad.Y_AXIS })?)?
+    let cover = cad.cut(round, cad.box(70.0, 362.0, 40.0, .Corner(cad.v3(-35.0, -1.0, -40.0)))?)?
+    let spec = cad.LapSpec {
+        at: cad.Plane.facing(cad.v3(0.0, 180.0, 0.0), cad.Y_AXIS)?,
+        end: cad.Plane.facing(cad.v3(0.0, 190.0, 0.0), cad.Y_AXIS)?,
+        // the inside of the cover
+        faces: cover.faces_at([cad.v3(0.0, 50.0, 27.0)])?,
+        thickness: 1.3,
+    }
+    cad.split_lap(cover, spec)?
 }

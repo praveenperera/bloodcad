@@ -1,0 +1,96 @@
+namespace cad
+
+/// A tongue on a lid or a bottom plate, whose hook snaps into a window in the wall beside it
+@derive(Copy) pub struct SnapTongueSpec {
+    /// From the face that the tongue stands on to the hook
+    pub length: f64
+    /// How thick the tongue is in the direction in which it bends
+    pub thickness: f64
+    pub width: f64
+    /// The thickness of the wall with the window
+    pub wall: f64
+    /// How far the hook reaches into the window
+    pub grip: f64
+    /// The share by which the material may stretch for a moment, from its data sheet. 0.02 is 2 percent
+    pub allowed_strain: f64
+    /// How far the wall can lift until the hook stops it
+    pub clearance: f64 = 0.2
+    /// The gap between tongue and wall, and on both sides of the hook
+    pub gap: f64 = 0.3
+    /// How tall the hook is where it reaches out the farthest
+    pub land: f64 = 1.0
+    /// The slope of the hook on the way in, in degrees against the tongue
+    pub lead: f64 = 30.0
+}
+
+/// A tongue and its window, for a wall of your own
+///
+/// Both are drawn in place: the tongue stands on z = 0 with its middle at x = 0, and the wall goes up from y = 0, its inner
+/// face, to y = `wall`
+pub struct SnapTongue {
+    /// Add it to your lid or plate. It reaches 1 mm below z = 0, so that both overlap
+    pub tongue: Solid
+    /// Cut it from your wall
+    pub window: Solid
+    /// Both on a small plate and a piece of wall, to check or to print as a trial
+    pub joint: Joint
+    /// How far the tip swings away from the wall. Leave that much room behind the tongue
+    pub swing: f64
+}
+
+/// A tongue that snaps into a window
+///
+/// The wall comes down over the tongue, or the tongue goes up into the wall. It bends until its hook finds the window, and
+/// `Joint.strain` is how much its outer side stretches then, by the formula for a straight beam as in `snap_fit`. Press the
+/// hook from outside to open it. The tongue prints upright, so its layers run across it, and it breaks more easily than a
+/// `snap_fit` that prints on its side. The flat underside of
+/// the hook hangs over by `grip` and `gap`, and the top of the window is a bridge
+pub fn snap_tongue(spec: SnapTongueSpec) -> SnapTongue fails { ShapeError, JointError } {
+    let (t, c, gap, long, wall) = (spec.thickness, spec.clearance, spec.gap, spec.length, spec.wall)
+    joint_size("clearance", c, JOINT_GAP)?
+    joint_size("gap", gap, JOINT_GAP)?
+    joint_size("thickness", t, JOINT_WALL)?
+    joint_size("width", spec.width, JOINT_WALL)?
+    joint_size("wall", wall, JOINT_WALL)?
+    joint_size("land", spec.land, JOINT_WALL / 2.0)?
+    joint_size("lead", spec.lead, 10.0, 60.0)?
+    // a hook that comes out of the window catches on things
+    joint_size("grip", spec.grip, 0.0, wall)?
+    joint_overlap(spec.grip)?
+    // a shorter tongue does not bend like a beam, and the wall needs a sill below the window
+    joint_size("length", long, (3.0 * t).max(JOINT_WALL + 2.0 * c))?
+    let hook = spec.grip + gap
+    let strain = 1.5 * t * hook / (long * long)
+    joint_strain(strain, spec.allowed_strain)?
+
+    let end = long + spec.land + hook / std.f64.tan(spec.lead * std.f64.PI / 180.0)
+    let bend = SnapBend { long, down: hook, middle: t / 2.0 }
+    // the beam lies along x with its hook toward +y, as in `snap_fit`, and then stands up beside the wall
+    let beam: Vec<V2> = [v2(-1.0, 0.0), v2(end, 0.0), v2(end, t), v2(long + spec.land, t + hook), v2(long, t + hook), v2(long, t), v2(-1.0, t)]
+    let half = spec.width / 2.0
+    let still: Vec<V2> = [snap_upright(p, t + gap) for p in beam]
+    let swung: Vec<V2> = [snap_upright(bend.at(p), t + gap) for p in snap_pieces(beam, long / 40.0)]
+    let (tongue, bent) = (joint_bar(Loop.polygon(still)?, -half, half)?, joint_bar(Loop.polygon(swung)?, -half, half)?)
+    // once the wall is lifted, the hook still has its gap above it
+    let top = end + c + gap
+    let window = box(spec.width + 2.0 * gap, wall + 2.0, top - (long - c), .Corner(v3(-half - gap, -1.0, long - c)))?
+
+    let (side, base) = (half + gap + wall, 2.0f64)
+    let plate = box(2.0 * side, wall + gap + t + 2.0, base, .Corner(v3(-side, -gap - t - 2.0, -base)))?
+    let piece = cut(box(2.0 * side, wall, top + wall - c, .Corner(v3(-side, 0.0, c)))?, window)?
+    let up = Affine.shift(v3(0.0, 0.0, base))
+    let place = joint_shift(0.0, 0.0, base + c)
+    let second = piece.moved(Affine.shift(v3(0.0, 0.0, -c)))?
+    let joint = Joint {
+        first: union(plate, tongue)?.moved(up)?, second: second.clone(), place, clearance: c.min(gap), strain: .Some(strain),
+        way_in: [joint_slide_in(place, Z_AXIS.reversed(), end + 1.0)],
+        forced: .Some(JointForced { first: union(plate, bent)?.moved(up)?, second }),
+        holds: [
+            JointHold { along: Z_AXIS, play: c + 0.05 }, JointHold { along: Z_AXIS.reversed(), play: c + 0.05 }, JointHold { along: Y_AXIS.reversed(), play: gap + 0.05 },
+            JointHold { along: X_AXIS, play: gap + 0.05 }, JointHold { along: X_AXIS.reversed(), play: gap + 0.05 },
+        ],
+    }
+    SnapTongue { tongue, window, joint, swing: -bend.at(v2(end, 0.0)).y }
+}
+/// Stands a beam along x up along z, with the side at `y` on the inside of the wall. The result is seen from +x
+fn snap_upright(p: V2, y: f64) -> V2 { v2(p.y - y, p.x) }

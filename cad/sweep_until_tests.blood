@@ -1,0 +1,82 @@
+namespace cad
+
+fn until_post(solid: Solid, radius: f64, at: V3, into: f64 = 0.2) -> Solid fails { ShapeError, FeatureError, DrawingError } {
+    Loop.circle(radius)?.drawing()?.on(Plane.facing(at, Z_AXIS)?).extrude_to(solid, into)?
+}
+test "a post ends in the next surface and becomes one piece with it" {
+    let roof = box(20.0, 20.0, 2.0, .Corner(v3(-10.0, -10.0, 10.0)))?
+    let round = std.f64.PI * 9.0
+    for (into, high) in [(0.2f64, 10.2f64), (0.0, 10.0), (-0.5, 9.5), (1.9, 11.9)] {
+        let post = until_post(roof, 3.0, ORIGIN, into)?
+        let b = post.bounds()
+        assert near(b.low.z, 0.0, 1e-9) && near(b.high.z, high, 1e-9) && near(post.volume(), round * high, 0.15 * high) && post.is_sound()
+        // the end is flat, and its face knows where it went
+        let ends: u64 = 0
+        for f in post.face_numbers() { if post.surface(f) is .Some(.Flat { through, outward }) { if near(outward.vector().z, 1.0, 1e-12) && near(through.z, high, 1e-9) { ends += 1 } } }
+        assert ends > 0
+        assert union(post, roof)?.shell_count() == (if into < 0.0 { 2u64 } else { 1 })
+    }
+    // the end does not pass as the underside of the roof
+    let known = roof.with_faces_named("underside", roof.faces_at([v3(9.0, 9.0, 10.0)])?)?
+    assert (try until_post(known, 3.0, ORIGIN, 0.0)?.named_surface(feature("underside"))) is .Err(.Unknown { .. })
+    // it stops at the first of two roofs, and also goes down
+    let two = union(roof, box(20.0, 20.0, 2.0, .Corner(v3(-10.0, -10.0, 20.0)))?)?
+    assert near(until_post(two, 3.0, ORIGIN)?.bounds().high.z, 10.2, 1e-9)
+    let down = Loop.circle(3.0)?.drawing()?.on(Plane.facing(v3(0.0, 0.0, 18.0), Z_AXIS.reversed())?).extrude_to(two)?
+    assert near(down.bounds().low.z, 11.8, 1e-9) && near(down.bounds().high.z, 18.0, 1e-9)
+}
+test "the end of a prism takes the shape of the surface" {
+    // a round room of 20 mm in a block: 2 pi / 3 x (20^3 - (20^2 - 2^2)^1.5) = 250.69 mm3 under it, and 0.2 mm more
+    let room = cut(box(60.0, 60.0, 60.0, .Center(ORIGIN))?, sphere(20.0)?)?
+    let post = until_post(room, 2.0, ORIGIN)?
+    assert near(post.volume(), 250.69 + 0.8 * std.f64.PI, 1.0) && near(post.bounds().high.z, 20.2, 0.01)
+    assert !post.contains(v3(1.95, 0.0, 20.15)) && post.contains(v3(0.0, 0.0, 20.15))
+    // a gap follows the round as well: at the rim, the room is 19.9 mm high
+    let loose = until_post(room, 2.0, ORIGIN, -0.5)?
+    assert closest_points(loose, room).distance > 0.48 && loose.contains(v3(0.0, 0.0, 19.45)) && !loose.contains(v3(1.95, 0.0, 19.45))
+    // the drawing may have holes, and several outlines
+    let ring = Loop.circle(4.0)?.drawing()?.cut(Loop.circle(2.0)?.drawing()?)?
+    let pair = ring.copies([Affine2.shift(-6.0, 0.0), Affine2.shift(6.0, 0.0)])?.on(Plane.named(.Xy)?).extrude_to(room)?
+    assert pair.bodies().len() == 2 && !pair.contains(v3(6.0, 0.0, 5.0)) && pair.contains(v3(9.0, 0.0, 17.9)) && !pair.contains(v3(9.0, 0.0, 18.2))
+}
+test "a prism without a single next surface is refused" {
+    let roof = box(20.0, 20.0, 2.0, .Corner(v3(-10.0, -10.0, 10.0)))?
+    let ledge = union(roof, box(12.0, 20.0, 7.0, .Corner(v3(-2.0, -10.0, 5.0)))?)?
+    let shelf = cut(ledge, box(10.0, 18.0, 2.0, .Corner(v3(-1.0, -9.0, 8.0)))?)?
+    for (solid, at, into, want) in [
+        // above everything, beside it, and half beside it
+        (roof.clone(), v3(0.0, 0.0, 20.0), 0.2f64, Option.Some(FeatureError.Missed)), (roof.clone(), v3(30.0, 0.0, 0.0), 0.2, .Some(.Missed)), (roof.clone(), v3(10.0, 0.0, 0.0), 0.2, .Some(.Missed)),
+        // in the material, and half in it
+        (roof.clone(), v3(0.0, 0.0, 11.0), 0.2, .Some(.Buried)), (ledge.clone(), v3(-2.0, 0.0, 7.0), 0.2, .Some(.Buried)),
+        // out at the top of a roof of 2 mm, and a gap as large as the way
+        (roof.clone(), ORIGIN, 2.1, .Some(.TooLarge)), (roof.clone(), ORIGIN, -10.0, .Some(.TooLarge)),
+        (roof.clone(), ORIGIN, std.f64.NAN, .Some(.BadSize)),
+        // a step is fine, and a groove above it is not seen
+        (ledge.clone(), v3(-2.0, 0.0, 0.0), 0.2, .None), (shelf, v3(-2.0, 0.0, 0.0), 0.2, .None),
+    ] {
+        let start = Loop.circle(3.0)?.drawing()?.on(Plane.facing(at, Z_AXIS)?)
+        assert declined(try start.extrude_to(solid, into)) == want
+    }
+    // out by 0.1 mm, after a long way
+    let high = box(20.0, 20.0, 1.0, .Corner(v3(-10.0, -10.0, 1000.0)))?
+    for (into, want) in [(0.9f64, Option<FeatureError>.None), (1.1, .Some(.TooLarge))] {
+        assert declined(try Loop.circle(1.0)?.drawing()?.on(Plane.named(.Xy)?).extrude_to(high, into)) == want
+    }
+    // no gap beside the step of the ledge, and a roof that comes down to the start of the drawing
+    assert declined(try Loop.circle(3.0)?.drawing()?.on(Plane.facing(v3(-2.0, 0.0, 0.0), Z_AXIS)?).extrude_to(ledge, -0.5)) == .Some(.TooLarge)
+    // a wall right beside the drawing closes it as well, and a gap that goes below the step stays open
+    let beside = union(roof, box(5.0, 20.0, 9.0, .Corner(v3(5.0, -10.0, 3.0)))?)?
+    assert declined(try Loop.rectangle(10.0, 4.0)?.drawing()?.on(Plane.named(.Xy)?).extrude_to(beside, -0.5)) == .Some(.TooLarge)
+    let high_ledge = union(box(20.0, 20.0, 2.0, .Corner(v3(-10.0, -10.0, 20.0)))?, box(12.0, 20.0, 7.0, .Corner(v3(-2.0, -10.0, 15.0)))?)?
+    let below = Loop.rectangle(6.0, 4.0)?.moved(Affine2.shift(-2.0, 0.0))?.drawing()?.on(Plane.named(.Xy)?).extrude_to(high_ledge, -6.0)?
+    // 3 x 4 mm that end at z = 14 and as much that ends at 9, 1 mm below the ledge
+    assert near(below.volume(), 276.0, 1e-3) && near(closest_points(below, high_ledge).distance, 1.0, 1e-6)
+    // standing on the floor of a room touches it only there
+    let room = cut(box(20.0, 20.0, 12.0, .Corner(v3(-10.0, -10.0, -1.0)))?, box(18.0, 18.0, 10.0, .Corner(v3(-9.0, -9.0, 0.0)))?)?
+    assert near(until_post(room, 3.0, ORIGIN, -0.5)?.bounds().high.z, 9.5, 1e-9)
+    let slanted = Loop.polygon([v2(-5.0, 0.0), v2(5.0, 10.0), v2(5.0, 15.0), v2(-5.0, 15.0)])?.drawing()?.on(Plane.new(v3(0.0, 5.0, 0.0), X_AXIS, Y_AXIS.reversed())?).extrude(10.0)?
+    assert declined(try Loop.rectangle(10.0, 4.0)?.drawing()?.on(Plane.named(.Xy)?).extrude_to(slanted, 0.0)) == .Some(.Buried)
+    // a shelf from the side covers a part of the way
+    let hook = union(roof, union(box(3.0, 20.0, 9.0, .Corner(v3(7.0, -10.0, 2.0)))?, box(9.0, 20.0, 2.0, .Corner(v3(0.0, -10.0, 4.0)))?)?)?
+    assert declined(try Loop.circle(3.0)?.drawing()?.on(Plane.named(.Xy)?).extrude_to(hook)) == .Some(.Hidden)
+}

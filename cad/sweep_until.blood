@@ -1,0 +1,79 @@
+namespace cad
+
+/// How steep a face may lean back and still count as a wall along the way
+const UNTIL_WALL: f64 = 1e-6
+
+/// Prism along the normal of the plane up to the next surface of a solid, whose shape its end takes on
+///
+/// The end goes on for `into` mm in the material, so that a `union` with the solid makes one piece. With a negative `into`,
+/// it stays that far below the surface, for a part of its own. That gap is measured along the way, so beside a face that leans
+/// by 45 degrees it is only 0.7 times as wide. All of the drawing has to start in the open
+///
+/// Fails with `Missed` if a part of the drawing passes beside the solid, with `Buried` if one starts in it or where the surface
+/// comes down to the drawing, and with `Hidden` if something stands in the way of only a part of it. `TooLarge` says that
+/// `into` goes through the material, that a gap takes all of the prism, or that it closes beside an upright face
+pub fn Sheet.extrude_to(s: Sheet, solid: Solid, into: f64 = 0.2, tolerance: Tolerance = Tolerance.standard()) -> Solid fails { FeatureError } {
+    if !(into.abs() <= REACH) { fail .BadSize }
+    let (way, start) = (s.plane.normal().vector(), s.plane.origin())
+    let far: f64 = 0.0
+    for p in solid.points { far = far.max(p.minus(start).dot(way) + 1.0) }
+    if far <= 1.0 { fail .Missed }
+    let whole = core(try s.extrude(far, tolerance))?
+    let free = beyond(try cut(whole, solid))? ?? { fail .Buried }
+    let open: Vec<Solid> = []
+    for b in move free.bodies() {
+        let low = far
+        for p in b.points { low = low.min(p.minus(start).dot(way)) }
+        if low <= LEVEL { open.push(b) }
+    }
+    if open.is_empty() { fail .Buried }
+    let cutout = core(try Solid.side_by_side(open))?
+    // a new part has no names yet, and its end is not the surface that stopped it
+    let first = Solid { faces: Faces { names: [], ..cutout.faces.clone() }, ..cutout.clone() }
+
+    let heights = [p.minus(start).dot(way) for p in first.points]
+    // each triangle is a part of the start, of a wall or of the end
+    let (starts, least) = (Vec.filled<bool>(first.faces.surfaces.len(), false), far)
+    let area: f64 = 0.0
+    for t in 0..first.triangle_count() {
+        let (low, high) = (far, 0.0f64)
+        for h in (3 * t)..(3 * t + 3) {
+            let at = heights[first.corners[h]]
+            low = low.min(at)
+            high = high.max(at)
+        }
+        if high > far - 0.5 { fail .Missed }
+        let lean = first.normal(t).unit().dot(way)
+        if lean < -UNTIL_WALL {
+            if high > LEVEL { fail .Hidden }
+            starts[first.faces.of[t].index] = true
+            area += first.normal(t).len() / 2.0
+        }
+        if lean > UNTIL_WALL { least = least.min(low) }
+    }
+    // what is missing at the start lies in the material
+    if area < whole.volume() / far * (1.0 - 1e-6) { fail .Buried }
+    // the surface comes down to the start at its edge
+    if least <= SPECK { fail .Buried }
+    if least + into.min(0.0) <= SPECK { fail .TooLarge }
+    if into == 0.0 { return first }
+
+    let on = way.times(into)
+    let points = [if heights[i] <= LEVEL { first.points[i] } else { first.points[i].plus(on) } for i in 0..heights.len()]
+    let surfaces: Vec<Surface> = []
+    for i in 0..starts.len() { surfaces.push(if starts[i] { first.faces.surfaces[i] } else { first.faces.surfaces[i].moved(Affine.shift(on)) }) }
+    let out = Solid { points, corners: first.corners.clone(), pair: first.pair.clone(), faces: Faces { surfaces, ..first.faces.clone() } }
+    if into > 0.0 {
+        // all that was added has to lie in the material
+        let left = beyond(try cut(out, solid))? ?? { fail .TooLarge }
+        // a volume would hide a thin end behind a long prism, so each corner of the rest has to be one of the way up to there
+        let way_up = first.near_surface()
+        for p in left.points { if way_up.distance_to(p) > 10.0 * SPECK { fail .TooLarge } }
+    } else {
+        // it may stand on the solid, but not touch it anywhere above that
+        let above = core(try Plane.new(start.plus(way.times((least + into).min(0.02) / 2.0)), s.plane.x(), s.plane.normal()))?
+        let .Some(rest) = out.halved(above)?.front else { fail .TooLarge }
+        if closest_points(rest, solid).distance <= 10.0 * SPECK { fail .TooLarge }
+    }
+    out
+}
