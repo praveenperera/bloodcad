@@ -13,6 +13,17 @@ fn polygon_area(points: [V2]) -> f64 {
     twice / 2.0
 }
 
+/// Whether a point lies inside a closed line, however it runs
+fn polygon_holds(points: [V2], p: V2) -> bool {
+    let inside = false
+    let last = points[points.len() - 1]
+    for q in points {
+        if (q.y > p.y) != (last.y > p.y) && p.x < q.x + (last.x - q.x) * (p.y - q.y) / (last.y - q.y) { inside = !inside }
+        last = q
+    }
+    inside
+}
+
 /// Distance from `p` to the segment from `a` to `b`
 fn segment_gap(p: V2, a: V2, b: V2) -> f64 {
     let d = b.minus(a)

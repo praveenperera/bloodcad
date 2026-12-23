@@ -80,6 +80,9 @@ test "every stroke and every gap is judged on its own" {
         // a tail and a slit, also thinner than the cells of the picture
         (block.join(nozzle_patch(v2(4.0, 2.0), v2(12.0, 2.25))?)?, false, true), (block.join(nozzle_patch(v2(4.0, 2.01), v2(12.0, 2.02))?)?, false, true),
         (whole.cut(nozzle_patch(v2(4.0, 4.0), v2(4.25, 9.0))?)?, true, false), (whole.cut(nozzle_patch(v2(4.01, 4.0), v2(4.02, 9.0))?)?, true, false),
+        // the same tail beside another block, and beside a wall of its own block
+        (block.join(nozzle_patch(v2(4.0, 2.01), v2(12.0, 2.02))?)?.join(nozzle_patch(v2(6.0, 2.52), v2(12.0, 5.0))?)?, false, true),
+        (block.join(nozzle_patch(v2(4.0, 2.01), v2(12.0, 2.02))?)?.join(nozzle_patch(v2(4.0, 2.52), v2(12.0, 5.0))?)?, false, true),
         (whole.cut(nozzle_patch(v2(4.0, 4.0), v2(4.5, 9.0))?)?, true, true),
         // a wall of 0.2 mm between two holes breaks
         (whole.cut(nozzle_patch(v2(1.0, 1.0), v2(3.9, 7.0))?)?.cut(nozzle_patch(v2(4.1, 1.0), v2(7.0, 7.0))?)?, false, true)]
@@ -102,4 +105,14 @@ test "the lean of a cone counts as overhang" {
     let bumps = texture_map(8, 8) { x, y => 0.5 + 0.5 * std.f64.cos(std.f64.TAU * x) * std.f64.cos(std.f64.TAU * y) }?
     let t = funnel.raised_texture(bumps, funnel.skin_at(place, Z_AXIS)?, .{ span: .Width(8.0), height: 8.0 })?
     assert t.overhang > 46.0 && !n.texture(t, .Upright).holds
+}
+
+test "bold letters hold from 7 mm on" {
+    provide { std.sys.Host } {
+        let f = inter_font()?
+        for size in [7.0f64, 25.0] {
+            for text in ["ABCDEFGHIJKLM", "NOPQRSTUVWXYZ", "0123456789"] { assert Nozzle.standard().legibility(f.draw(text, .{ size })?.profiles())? == Legibility { strokes_hold: true, gaps_hold: true } }
+        }
+        assert !Nozzle.standard().legibility(f.draw("BloodCAD", .{ size: 3.0 })?.profiles())?.strokes_hold
+    }
 }

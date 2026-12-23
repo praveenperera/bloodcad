@@ -243,11 +243,14 @@ pub fn Nozzle.legibility(n: Nozzle, drawing: [Profile]) -> Legibility fails { De
 /// A closed line, and whether ink or paper lies right inside of it
 struct NozzleLoop { points: Vec<V2>, inked: bool }
 
+/// A closed line in cells, and the areas right inside and outside of it
+struct NozzleEdge { points: Vec<V2>, inner: u32, outer: u32 }
+
 /// A picture of a drawing with a free border
 ///
 /// Each cell has the number of the innermost loop around it, counted from 1. Cells outside of all have 0. So
 /// each number stands for one stroke or one gap
-struct NozzlePicture { area: Vec<u32>, inked: Vec<bool>, width: i64, height: i64, corners: Vec<(i64, i64)> }
+struct NozzlePicture { area: Vec<u32>, inked: Vec<bool>, width: i64, height: i64, edges: Vec<NozzleEdge> }
 
 /// Fills the cells whose middle lies inside. The border is two lines wide
 fn NozzlePicture.of(move loops: Vec<NozzleLoop>, cell: f64) -> NozzlePicture fails { DetailError } {
@@ -266,11 +269,15 @@ fn NozzlePicture.of(move loops: Vec<NozzleLoop>, cell: f64) -> NozzlePicture fai
     let sizes = [polygon_area(l.points).abs() for l in loops]
     let order: Vec<u64> = [i for i in 0..loops.len()]
     order.sort_by { a, b => if sizes[a] > sizes[b] { Ordering.Less } else if sizes[a] < sizes[b] { Ordering.Greater } else { Ordering.Equal } }
-    let picture = NozzlePicture { area: Vec.filled((width * height).to_u64(), 0), inked: [false], width, height, corners: [] }
+    let picture = NozzlePicture { area: Vec.filled((width * height).to_u64(), 0), inked: [false], width, height, edges: [] }
     for i in order {
         picture.inked.push(loops[i].inked)
         let points: Vec<V2> = [p.minus(low).times(1.0 / cell).plus(v2(border.to_f64(), border.to_f64())) for p in loops[i].points]
+        let outer: u32 = 0
+        // the last one that goes around it is the innermost
+        for k in 0..picture.edges.len() { if polygon_holds(picture.edges[k].points, points[0]) { outer = (k + 1).to_u32() } }
         picture.fill(points)
+        picture.edges.push(NozzleEdge { points, inner: (picture.inked.len() - 1).to_u32(), outer })
     }
     picture
 }
@@ -282,7 +289,6 @@ fn NozzlePicture.fill(mut p: NozzlePicture, points: [V2]) {
     let crossings: Vec<Vec<f64>> = Vec.from_fn<Vec<f64>>(p.height.to_u64()) { _ => [] }
     for i in 0..points.len() {
         let (a, b) = (points[i], points[(i + 1) % points.len()])
-        p.corners.push((std.f64.floor(a.x).to_i64(), std.f64.floor(a.y).to_i64()))
         for row in std.f64.floor(a.y.min(b.y) - 0.5).to_i64()..=std.f64.ceil(a.y.max(b.y) - 0.5).to_i64() {
             let y = row.to_f64() + 0.5
             if (a.y > y) != (b.y > y) { crossings[row.to_u64()].push(a.x + (b.x - a.x) * (y - a.y) / (b.y - a.y)) }
@@ -300,6 +306,7 @@ fn NozzlePicture.fill(mut p: NozzlePicture, points: [V2]) {
 
 /// Whether every stroke, or every gap, stays whole when a round line fills it
 fn NozzlePicture.survives(p: NozzlePicture, ink: bool) -> bool {
+    let longest = if ink { NOZZLE_TIP } else { NOZZLE_NOTCH }
     let own: Vec<bool> = [p.inked[a.to_u64()] == ink for a in p.area]
     // where the middle of the line can go, the line fills everything around it
     let left = nozzle_opposite(p.eroded(nozzle_opposite(p.eroded(own))))
@@ -308,8 +315,10 @@ fn NozzlePicture.survives(p: NozzlePicture, ink: bool) -> bool {
         if own[i] && !left[i] { lost += 1 }
         if p.inked[p.area[i].to_u64()] { inked += 1 }
     }
-    lost.to_f64() <= NOZZLE_MOST_LOST * inked.to_f64() && p.stays_whole(left, ink) && p.stays_apart(left, ink) && p.loses_no_piece(own, left, if ink { NOZZLE_TIP } else { NOZZLE_NOTCH })
+    lost.to_f64() <= NOZZLE_MOST_LOST * inked.to_f64() && p.stays_whole(left, ink) && p.stays_apart(left, ink) && p.loses_no_piece(left, ink, longest.to_f64())
 }
+
+fn nozzle_opposite(marked: [bool]) -> Vec<bool> { [!x for x in marked] }
 
 /// Whether the line leaves exactly one piece of each area
 fn NozzlePicture.stays_whole(p: NozzlePicture, left: [bool], ink: bool) -> bool {
@@ -357,47 +366,54 @@ fn NozzlePicture.stays_apart(p: NozzlePicture, left: [bool], ink: bool) -> bool 
     true
 }
 
-/// Whether everything that gets lost lies within some cells of what is left
-fn NozzlePicture.loses_no_piece(p: NozzlePicture, own: [bool], left: [bool], longest: i64) -> bool {
-    let reached: Vec<bool> = left.to_vec()
-    let edge: Vec<u64> = []
-    for i in 0..own.len() { if left[i] && !p.is_inner(left, i, false) { edge.push(i) } }
-    for step in 0..longest {
-        let next: Vec<u64> = []
-        for i in edge {
-            // steps with and without corners take turns, which comes close to a circle
-            for way in 0..(if step % 2 == 0 { 4u64 } else { 8 }) {
-                let .Some(k) = p.next(i, way) else { continue }
-                if !own[k] || reached[k] || p.area[k] != p.area[i] { continue }
-                reached[k] = true
-                next.push(k)
+/// Whether no lost piece is longer than so many cells
+///
+/// It walks along the edges, because a piece can be thinner than a cell. Its two sides are twice as long as it
+fn NozzlePicture.loses_no_piece(p: NozzlePicture, left: [bool], ink: bool, longest: f64) -> bool {
+    for e in p.edges {
+        let area = if p.inked[e.inner.to_u64()] == ink { e.inner } else { e.outer }
+        // steps of a cell or less, and whether something of the area is left next to them
+        let steps: Vec<(f64, bool)> = []
+        let start: Option<u64> = .None
+        for i in 0..e.points.len() {
+            let (a, b) = (e.points[i], e.points[(i + 1) % e.points.len()])
+            let count = std.f64.ceil(b.minus(a).len()).max(1.0)
+            for k in 0..count.to_u64() {
+                let at = a.plus(b.minus(a).times((k.to_f64() + 0.5) / count))
+                let near = p.is_left_near(left, area, at)
+                if near { start = .Some(steps.len()) }
+                steps.push((b.minus(a).len() / count, near))
             }
         }
-        edge = next
+        let .Some(first) = start else { return false }
+        let lost: f64 = 0.0
+        for i in 0..steps.len() {
+            let (length, near) = steps[(first + i) % steps.len()]
+            lost = if near { 0.0 } else { lost + length }
+            if lost > 2.0 * longest { return false }
+        }
     }
-    for i in 0..own.len() { if own[i] && !reached[i] { return false } }
-    // pieces thinner than a cell are not in the picture, but their corners are known. A cell more is for rounding
-    for (x, y) in p.corners { if !p.is_near(left, x, y, longest + 1) { return false } }
     true
 }
 
-/// Whether a marked cell lies within `r` cells
-fn NozzlePicture.is_near(p: NozzlePicture, marked: [bool], x: i64, y: i64, r: i64) -> bool {
-    for dy in 0..=r {
-        for dx in 0..=r {
-            if dx * dx + dy * dy > r * r { break }
-            for (u, v) in [(x + dx, y + dy), (x - dx, y + dy), (x + dx, y - dy), (x - dx, y - dy)] {
-                if u >= 0 && v >= 0 && u < p.width && v < p.height && marked[(v * p.width + u).to_u64()] { return true }
-            }
+/// How far the edge of an area can be from what is left of it, in cells, where the line follows the edge
+const NOZZLE_BESIDE: i64 = 3
+
+/// Whether a cell of an area is left next to a place on its edge
+fn NozzlePicture.is_left_near(p: NozzlePicture, left: [bool], area: u32, at: V2) -> bool {
+    let (x, y) = (std.f64.floor(at.x).to_i64(), std.f64.floor(at.y).to_i64())
+    for v in (y - NOZZLE_BESIDE)..=(y + NOZZLE_BESIDE) {
+        for u in (x - NOZZLE_BESIDE)..=(x + NOZZLE_BESIDE) {
+            if u < 0 || v < 0 || u >= p.width || v >= p.height { continue }
+            let i = (v * p.width + u).to_u64()
+            if left[i] && p.area[i] == area { return true }
         }
     }
     false
 }
 
-fn nozzle_opposite(marked: [bool]) -> Vec<bool> { [!x for x in marked] }
-
-/// The cells at the four sides of a cell, and then those at its corners
-const NOZZLE_WAYS: [(i64, i64); 8] = [(-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (1, -1), (-1, 1), (1, 1)]
+/// The cells at the four sides of a cell
+const NOZZLE_WAYS: [(i64, i64); 4] = [(-1, 0), (1, 0), (0, -1), (0, 1)]
 
 /// The cell next to one, unless the picture ends there
 fn NozzlePicture.next(p: NozzlePicture, i: u64, way: u64) -> Option<u64> {
@@ -414,7 +430,7 @@ fn NozzlePicture.eroded(p: NozzlePicture, marked: [bool]) -> Vec<bool> {
         for x in 0..p.width {
             let i = (y * p.width + x).to_u64()
             // an empty cell empties the circle around it, but most lie among other empty ones
-            if marked[i] || p.is_inner(marked, i, true) { continue }
+            if marked[i] || p.is_inner(marked, i) { continue }
             for dy in -r..=r {
                 for dx in -r..=r {
                     let (u, v) = (x + dx, y + dy)
@@ -426,8 +442,8 @@ fn NozzlePicture.eroded(p: NozzlePicture, marked: [bool]) -> Vec<bool> {
     out
 }
 
-/// Whether the four neighbors of a cell are all empty, or all marked
-fn NozzlePicture.is_inner(p: NozzlePicture, marked: [bool], i: u64, empty: bool) -> bool {
-    for way in 0..4 { if p.next(i, way) is .Some(k) && marked[k] == empty { return false } }
+/// Whether the four neighbors of a cell are all empty
+fn NozzlePicture.is_inner(p: NozzlePicture, marked: [bool], i: u64) -> bool {
+    for way in 0..4 { if p.next(i, way) is .Some(k) && marked[k] { return false } }
     true
 }
