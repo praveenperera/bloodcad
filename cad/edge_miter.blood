@@ -1,0 +1,325 @@
+namespace cad
+
+/// How an edge goes on past its end, on the same two faces
+struct Onward {
+    at: V3
+    /// The direction in which the edge arrives at its end
+    along: V3
+    /// The circle that it goes on along, with the angle in degrees for each mm at the end. Without one it
+    /// goes on straight
+    around: Option<(Axis, f64)>
+}
+
+/// A sharp corner between two chosen edges, where at least one of them is curved
+///
+/// The section of a curved edge changes on its way around the corner, so the tools of the two edges do not
+/// meet in a plane. Each goes on past the corner on its own two faces instead
+@derive(Copy) struct EdgeMiter {
+    at: V3
+    /// Whether the two only work together where both reach, as around the outer corner of a boss. Otherwise
+    /// each does all of its work
+    shared: bool
+    /// The way past the corner that the tools need, as a multiple of their width
+    reach: f64
+    /// How far from the corner one tool can still take away what the other one left, in the same measure
+    crossed: f64
+    /// Whether the face that both edges have in common is on their left
+    common_left: bool
+}
+
+/// The end of a chain at a miter
+struct MiterEnd { miter: u64, on: Onward }
+
+/// A point that goes along with the edge by some mm
+fn Onward.moved(o: Onward, p: V3, by: f64) -> V3 {
+    match o.around {
+        .Some((axis, rate)) => Affine.turn(rate * by, axis).point(p)
+        .None => p.plus(o.along.times(by))
+    }
+}
+
+/// How a chain goes on past the end of side `h`, which arrives there
+///
+/// `before` are the sides of the chain before it, the nearest one first
+fn Solid.onward(s: Solid, h: u64, before: [u64], reach: f64) -> Onward {
+    let at = s.corner(after(h))
+    let along = s.along(h)
+    if ring_axis(s.surface_at(h), s.surface_at(s.pair[h])) is .Some(axis) {
+        let out = squared(at.minus(axis.through), axis.direction.v)
+        let way = axis.direction.v.cross(out)
+        if out.len() > 1e-6 && way.unit().dot(along).abs() > SAME_FACE {
+            let turns = if way.dot(along) > 0.0 { 1.0 } else { -1.0 }
+            return Onward { at, along: way.unit().times(turns), around: .Some((axis, turns * 180.0 / std.f64.PI / out.len())) }
+        }
+    }
+    // the faces do not tell, so take the circle through the last part of the edge
+    let points: Vec<V3> = [s.corner(h)]
+    let last = h
+    for k in before {
+        if points[points.len() - 1].minus(at).len() >= reach || s.along(k).dot(s.along(last)) < SAME_FACE { break }
+        points.push(s.corner(k))
+        last = k
+    }
+    let far = points[points.len() - 1]
+    let middle = points[(points.len() - 1) / 2]
+    let straight = Onward { at, along: at.minus(far).unit(), around: .None }
+    if points.len() < 3 { return straight }
+    let (a, b) = (at.minus(middle), middle.minus(far))
+    let turn = b.cross(a)
+    // nearer to a straight line than any point is known
+    if turn.len() < 1e-6 * a.len() * b.len() + SPECK * at.minus(far).len() { return straight }
+    let up = turn.unit()
+    let radius = a.len() * b.len() * at.minus(far).len() / (2.0 * turn.len())
+    let chord = at.minus(far)
+    // the center is square to the middle of the chord, on the side that the edge turns to
+    let lift = (radius * radius - chord.dot(chord) / 4.0).max(0.0).sqrt() * (if a.dot(b) < 0.0 { -1.0 } else { 1.0 })
+    let center = midway(at, far).plus(up.cross(chord.unit()).times(lift))
+    let way = up.cross(at.minus(center)).unit()
+    Onward { at, along: way, around: .Some((Axis { through: center, direction: Direction { v: up } }, 180.0 / std.f64.PI / radius)) }
+}
+
+/// The axis that both surfaces run around, if the edge between them is a circle
+fn ring_axis(a: Surface, b: Surface) -> Option<Axis> {
+    for (one, other) in [(a, b), (b, a)] {
+        let axis: Axis = match one {
+            .Cylinder { axis, .. } | .Cone { axis, .. } | .Torus { axis, .. } => axis
+            .Sphere { center, .. } => match other {
+                .Flat { outward, .. } => Axis { through: center, direction: outward }
+                _ => continue
+            }
+            _ => continue
+        }
+        let fits = match other {
+            .Flat { outward, .. } => outward.v.cross(axis.direction.v).len() < 1e-9
+            .Cylinder { axis: next, .. } | .Cone { axis: next, .. } | .Torus { axis: next, .. } => axis.is_along(next)
+            .Sphere { center, .. } => squared(center.minus(axis.through), axis.direction.v).len() < LEVEL
+            _ => false
+        }
+        if fits { return .Some(axis) }
+    }
+    .None
+}
+
+/// Whether a chain has a sharp corner between two sides that follow each other
+fn Solid.turns_sharply(s: Solid, into: u64, out: u64) -> bool {
+    !s.is_one_curve(into, out) && s.along(into).dot(s.along(out)) < SAME_FACE && s.heading(out).dot(s.heading(s.pair[into])) > -SAME_FACE
+}
+
+/// The miter between two sides that follow each other, if the corner is sharp and one of the edges is curved
+///
+/// `bent` tells whether an edge has a bend close to the corner
+fn EdgeWork.miter_at(w: EdgeWork, into: u64, out: u64, bent: bool, turns: f64) -> Option<EdgeMiter> {
+    let s = w.solid
+    if !s.turns_sharply(into, out) { return .None }
+    let round = false
+    for h in [into, s.pair[into], out, s.pair[out]] { if s.surface_at(h).is_round() { round = true } }
+    if !bent && !round { return .None }
+    // on one side of the edges there is a single face, and on the other an edge that is not chosen
+    let left = [k for k in s.sector(out, into) if k != out && !s.runs_on(k)]
+    let right = [k for k in s.sector(s.pair[into], s.pair[out]) if k != s.pair[into] && !s.runs_on(k)]
+    let common_left = left.len() == 0
+    let across = if common_left { right } else { left }
+    if left.len() + right.len() != 1 { return .None }
+    // the angle between the two edges in the face that they share
+    let cos = std.f64.clamp(-(s.along(into).dot(s.along(out))), -1.0, 1.0)
+    let sin = (1.0 - cos * cos).sqrt()
+    if sin < 0.02 { return .None }
+    let shared = s.edge_bulge(across[0]) * turns < 0.0
+    let reach = if shared { (1.0 + cos) / sin } else { (-(cos / sin)).max(0.0) }
+    .Some(EdgeMiter { at: s.corner(out), shared, reach, crossed: (1.0 + cos) / sin, common_left })
+}
+
+/// The chains, divided at all miters
+fn EdgeWork.mitered(w: EdgeWork, chains: [EdgeChain], mut miters: Vec<EdgeMiter>) -> Vec<EdgeChain> fails { FeatureError } {
+    let s = w.solid
+    let reach = STEADY * w.tolerance.chord
+    let out: Vec<EdgeChain> = []
+    for c in chains {
+        let n = c.sides.len()
+        let bends = [{
+            let next = (i + 1) % n
+            (c.closed || i + 1 < n) && !s.turns_sharply(c.sides[i], c.sides[next]) && s.along(c.sides[i]).dot(s.along(c.sides[next])) < 1.0 - 1e-9
+        } for i in 0..n]
+        // the places where a new piece begins, with the miter there
+        let starts: Vec<(u64, u64)> = []
+        for i in (if c.closed { 0u64 } else { 1 })..n {
+            let bent = i >= 2 && bends[i - 2] || c.closed && bends[(i + n - 2) % n] || bends[i]
+            let .Some(m) = w.miter_at(c.sides[(i + n - 1) % n], c.sides[i], bent, c.turns) else { continue }
+            starts.push((i, miters.len()))
+            miters.push(m)
+        }
+        if starts.len() == 0 { out.push(c.clone()); continue }
+        // a ring has no start, so a radius that changes along it has no place
+        if c.closed && w.form is .Round(stops) { for stop in stops { if stop.1 != stops[0].1 { fail .BadEdge } } }
+        // each piece as its first place, the number of its sides, and the miters at both ends
+        let pieces: Vec<(u64, u64, Option<u64>, Option<u64>)> = []
+        if !c.closed { pieces.push((0, starts[0].0, .None, .Some(starts[0].1))) }
+        for i in 0..starts.len() {
+            let (from, m) = starts[i]
+            if i + 1 < starts.len() { pieces.push((from, starts[i + 1].0 - from, .Some(m), .Some(starts[i + 1].1))) }
+            else if c.closed { pieces.push((from, starts[0].0 + n - from, .Some(m), .Some(starts[0].1))) }
+            else { pieces.push((from, n - from, .Some(m), .None)) }
+        }
+        for (from, count, low, high) in pieces {
+            let sides = [c.sides[(from + i) % n] for i in 0..count]
+            let share = if c.closed { [i.to_f64() / count.to_f64() for i in 0..=count] } else { [c.share[from + i] for i in 0..=count] }
+            let forward = [sides[count - 1 - i] for i in 1..count]
+            let backward = [s.pair[sides[i]] for i in 1..count]
+            out.push(EdgeChain {
+                closed: false, turns: c.turns, share,
+                low: if low is .Some(m) { .Some(MiterEnd { miter: m, on: s.onward(s.pair[sides[0]], backward, reach) }) } else { .None },
+                high: if high is .Some(m) { .Some(MiterEnd { miter: m, on: s.onward(sides[count - 1], forward, reach) }) } else { .None },
+                sides,
+            })
+        }
+    }
+    out
+}
+
+/// How far a point can move on in a direction before it is close to the axis that the edge runs around
+fn Onward.room(o: Onward, p: V3, way: V3) -> f64 {
+    let .Some((axis, _)) = o.around else { return std.f64.INFINITY }
+    let from = squared(p.minus(axis.through), axis.direction.v)
+    let inward = -(from.unit().dot(way))
+    if inward <= 0.0 { std.f64.INFINITY } else { 0.9 * from.len() / inward }
+}
+
+/// The section moved farther out over the face on one side, along the other face
+fn EdgeCut.widened(c: EdgeCut, left: bool, by: f64) -> EdgeCut {
+    let (a, b) = (c.left_out.minus(c.left).unit(), c.right_out.minus(c.right).unit())
+    let (own, other) = if left { (a, b) } else { (b, a) }
+    let slant = own.dot(other)
+    let way = own.minus(other.times(slant)).times(by / (1.0 - slant * slant).max(0.05))
+    if left { EdgeCut { left_out: c.left_out.plus(way), ridge: c.ridge.plus(way), ..c } }
+        else { EdgeCut { right_out: c.right_out.plus(way), ridge: c.ridge.plus(way), ..c } }
+}
+
+/// How wide a section is, on the wider of its two faces
+fn EdgeCut.width(c: EdgeCut) -> f64 { c.left.len().max(c.right.len()) }
+
+/// The rings of a section that goes on past a miter, from `from` to `to` mm behind it
+fn EdgeWork.onward_rings(w: EdgeWork, o: Onward, points: [V3], from: f64, to: f64) -> Vec<Vec<V3>> {
+    let n: u64 = 1
+    if o.around is .Some((axis, rate)) {
+        let far: f64 = 0.0
+        for p in points { far = far.max(squared(p.minus(axis.through), axis.direction.v).len()) }
+        n = w.tolerance.facets(far.max(SPECK), (to - from) * rate.abs() * std.f64.PI / 180.0)
+    }
+    [{
+        let by = from + (to - from) * i.to_f64() / n.to_f64()
+        [o.moved(p, by) for p in points]
+    } for i in 0..=n]
+}
+
+/// A solid for each edge and corner patch, joined afterwards, because they cross at the miters
+fn EdgeWork.crossing_tools(w: EdgeWork, chains: [EdgeChain], miters: [EdgeMiter], plan: EdgePlan) -> EdgeMade fails { FeatureError } {
+    let facets = plan.facets
+    // how far the tools reach past each miter, for the wider of the two
+    let past: Vec<f64> = Vec.filled(miters.len(), 0.0)
+    for i in 0..chains.len() { for (end, k) in [(chains[i].low.clone(), 0u64), (chains[i].high.clone(), plan.rows[i].len() - 1)] {
+        if end is .Some(e) { past[e.miter] = past[e.miter].max((miters[e.miter].reach + 0.5) * plan.rows[i][k].width()) }
+    } }
+    let parts: Vec<Solid> = []
+    // the points of the rings at each corner patch
+    let patch_points: Vec<Vec<Vec<V3>>> = []
+    for c in plan.corners {
+        let own = EdgeTool { soup: Soup { points: [], corners: [] } }
+        let rings = own.corner_patch(c, facets)
+        for r in rings { own.cap(r, true) }
+        own.mark(0)
+        patch_points.push([[own.soup.points[k] for k in r] for r in rings])
+        parts.push(own.solid()?)
+    }
+    // what the two tools at a shared miter do past it
+    let shared: Vec<Vec<Solid>> = [[] for _ in miters]
+    let touches: Vec<V3> = []
+    for i in 0..chains.len() {
+        let c = chains[i]
+        let surface = w.round_along(c, plan.rows[i])
+        let rings: Vec<Vec<V3>> = []
+        for k in 0..plan.rows[i].len() {
+            let cut = plan.rows[i][k]
+            let points = cut.ring(facets)
+            for p in [points[0], points[facets]] {
+                // close to a miter the other tool may take the contact away
+                let gone = false
+                for end in [c.low.clone(), c.high.clone()] { if end is .Some(e) {
+                    let far = past[e.miter].max(miters[e.miter].crossed * cut.width())
+                    if p.minus(miters[e.miter].at).len() <= 1.5 * (far + cut.width()) { gone = true }
+                } }
+                if !gone { touches.push(p) }
+            }
+            match plan.end_at(c, i, k) {
+                .Some(.Patch(at, e)) => {
+                    let ring = patch_points[at][e].clone()
+                    rings.push(if k == 0 { ring } else { [ring[j] for j in against(Vec.from_fn<u64>(facets + 4) { j => j }, facets)] })
+                }
+                .Some(.Miter(m, before_it)) => {
+                    let .Some(e) = (if k == 0 { c.low.clone() } else { c.high.clone() }) else { fail .BadEdge }
+                    let row: Vec<Vec<V3>> = [points.clone()]
+                    if miters[m].shared { shared[m].push(w.shared_tool(e.on, cut, !miters[m].common_left, past[m], facets, k == 0, surface)?) }
+                        else { row = w.onward_rings(e.on, points, 0.0, before_it + past[m]) }
+                    for j in 0..row.len() { rings.push(row[if k == 0 { row.len() - 1 - j } else { j }].clone()) }
+                }
+                .Some(end) => for r in w.end_rings(c, cut, points, k == 0, end) { rings.push(r.clone()) }
+                .None => rings.push(if rings.len() > 0 { settled(points, rings[rings.len() - 1], w.weld()) } else { points.clone() })
+            }
+        }
+        if c.closed { rings.push(rings[0].clone()) }
+        if rings.len() < 3 { parts.push(w.closed_tube(rings, false, surface)?); continue }
+        // an edge that comes back to the same corner crosses itself there unless it is in two
+        let half = rings.len() / 2
+        parts.push(w.closed_tube(rings[0..=half], false, surface)?)
+        parts.push(w.closed_tube(rings[half..rings.len()], false, surface)?)
+    }
+    for both in shared { if both.len() == 2 { parts.push(core(try intersect(both[0], both[1]))?) } }
+    let joined = try join_checked(parts)
+    if joined is .Err(.Tangled) { fail .TooLarge }
+    EdgeMade { tool: joined?.with_flush_faces_joined(), touches }
+}
+
+/// The tool of an edge past a shared miter
+///
+/// Over the face that is its own, on its left if `left`, it reaches so far that only the other tool ends the
+/// work there
+fn EdgeWork.shared_tool(w: EdgeWork, on: Onward, cut: EdgeCut, left: bool, past: f64, facets: u64, against: bool, surface: Option<Surface>) -> Solid fails { FeatureError } {
+    let (corner, contact) = if left { (cut.left_out, cut.left) } else { (cut.right_out, cut.right) }
+    let room = on.room(cut.place(corner), corner.minus(contact).unit())
+    let wide = cut.widened(left, (past + cut.width()).min(room)).ring(facets)
+    let start = -(0.5 * cut.width()).min(0.05)
+    w.closed_tube(w.onward_rings(on, wide, start, past), against, surface)?
+}
+
+/// A solid tube through rings of the same size, which share the points that are at the same place. `against`
+/// says that the rings run towards the start
+fn EdgeWork.closed_tube(w: EdgeWork, rings: [Vec<V3>], against: bool, surface: Option<Surface>) -> Solid fails { FeatureError } {
+    let t = EdgeTool { soup: Soup { points: [], corners: [] } }
+    let round = t.name(surface)
+    let last: Vec<u64> = []
+    for i in 0..rings.len() {
+        let ring = t.ring_after(rings[if against { rings.len() - 1 - i } else { i }], last, SPECK)
+        if i == 0 { t.cap(ring, false) } else { t.tube(last, ring, round) }
+        last = move ring
+    }
+    t.cap(last, true)
+    t.mark(0)
+    t.solid()?
+}
+
+/// The finished tool as a solid
+fn EdgeTool.solid(move t: EdgeTool) -> Solid fails { FeatureError } {
+    let EdgeTool { soup, rounds, of, .. } = move t
+    let attempt = try soup.solid()
+    match move attempt {
+        .Ok(made) => made.with_rounds(of, rounds)
+        // tools that cross each other or themselves have no room on the faces
+        .Err(.Tangled) => fail .TooLarge
+        .Err(other) => fail other
+    }
+}
+
+/// The points of a ring, where each one that is closer than `weld` to the same point of the ring before it
+/// moves there
+fn settled(points: [V3], last: [V3], weld: f64) -> Vec<V3> {
+    [if points[i].minus(last[i]).len() < weld { last[i] } else { points[i] } for i in 0..points.len()]
+}

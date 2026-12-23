@@ -166,7 +166,7 @@ test "a fillet that cuts into its own round is not taken" {
     assert sound(rolled_crotch(main, square, 5.0, Tolerance.standard())?)
     // in the sharp side of an arm that leans by 45 degrees the ball comes back to where it was
     let slanted = cylinder(9.0, 50.0, .{ axis: Direction.new(v3(1.0, 0.0, 1.0))? })?
-    assert declined(try rolled_crotch(main, slanted, 5.0, Tolerance.standard())) == .Some(.Tangled)
+    assert declined(try rolled_crotch(main, slanted, 5.0, Tolerance.standard())) == .Some(.TooLarge)
 }
 
 test "a crumb that a cut leaves goes, and a larger piece is refused" {

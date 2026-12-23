@@ -18,7 +18,7 @@ build/bassinet out/narrow --rim-width 160
 | `--chord` | 0.00002 to 10 mm between a curve and its facets | 0.01 |
 
 The program writes nothing unless both frames seat without overlap, the tabs
-have the clearance that was asked for, and both plates fit the bed.
+have the requested clearance, and both plates fit the bed.
 
 | File | Contents |
 | --- | --- |
@@ -27,10 +27,10 @@ have the clearance that was asked for, and both plates fit the bed.
 | `assembly.stl` | The finished stand, to look at |
 | `parts/*.stl`, `parts.json` | Each printed part by name, with its place on the plate and in the stand |
 
-The parts are `basket`, `frame-left` and `frame-right`. Names, origins and
-positions stay the same when a size changes, so a part can be replaced where it
-lies in a slicer project. `bassinet-170.json` and `bassinet-160.json` are the
-expected lists for two rim widths, and the tests compare them.
+The parts are `basket`, `frame-left`, and `frame-right`. Names, origins, and
+positions stay unchanged when a dimension changes, so a part can be replaced in place
+in a slicer project. `bassinet-170.json` and `bassinet-160.json` are the
+expected manifests for two rim widths, and the tests compare against them.
 
 The basket leaves 0.8 mm to each end of the bed and the frames 2.2 mm to the
 front and back, so a brim may not fit.
