@@ -39,25 +39,22 @@ pub fn Color.to_hex(c: Color) -> str {
     out
 }
 
-/// What a face carries. Tags stand in alphabetical order, each once
-struct Paint { color: Option<Color>, tags: Vec<str> }
-
 /// A note on a tag, such as `("material", "TPU")`
 struct TagNote { tag: str, key: str, value: str }
 
 /// A solid with a color of its own, and colors and tags on its faces
 ///
-/// Moves and Booleans carry colors and tags along. Every change gives a new value and leaves the old one
+/// A tag is a name of the solid, as `Solid.with_faces_named` gives it, and every name is a tag. Moves and Booleans carry both along. Every change gives a new value and leaves the old one
 /// as it was. `triangle_colors` gives one color per triangle for a file writer
 ///
-/// Each face number of the solid has one paint. When only a part of a face gets a color or a tag, that
+/// Each face number of the solid has one color of its own, or none. When only a part of a face gets a color or a tag, that
 /// part gets a face number of its own, behind all others and with the same surface
-pub struct Painted { priv solid: Solid, priv base: Option<Color>, priv paints: Vec<Paint>, priv paint_of: Vec<u64>,
+pub struct Painted { priv solid: Solid, priv base: Option<Color>, priv colors: Vec<Option<Color>>,
     priv notes: Vec<TagNote>, priv unsure: f64 }
 
 /// Prepares a solid for colors and tags
 pub fn Solid.painted(s: Solid) -> Painted {
-    Painted { solid: s.clone(), base: .None, paints: [Paint { color: .None, tags: [] }], paint_of: Vec.filled(s.face_count(), 0u64), notes: [], unsure: 0.0 }
+    Painted { solid: s.clone(), base: .None, colors: Vec.filled(s.face_count(), Option.None), notes: [], unsure: 0.0 }
 }
 
 /// Splits a mesh into bodies as `to_solids` does. `colors` has one for each triangle of the mesh
@@ -69,31 +66,24 @@ pub fn Mesh.to_painted(m: Mesh, colors: [Option<Color>]) -> Vec<Painted> fails {
         let p = b.solid.painted()
         let first = colors[b.triangles[0]]
         if b.triangles.all({ t => colors[t] == first }) { p.base = first } else {
-            let known: Map<(u8, u8, u8), u64> = Map.new()
             // a face whose triangles have several colors is split. Its first color keeps the number of the face
             let reached: Vec<bool> = Vec.filled(p.solid.face_count(), false)
-            let split: Map<(u64, u64), FaceNumber> = Map.new()
+            let split: Map<str, FaceNumber> = Map.new()
             for i in 0..b.triangles.len() {
-                let id = 0u64
-                if colors[b.triangles[i]] is .Some(c) {
-                    let key = (c.red, c.green, c.blue)
-                    id = known.lookup(key) ?? p.paints.len()
-                    if id == p.paints.len() {
-                        p.paints.push(Paint { color: .Some(c), tags: [] })
-                        known.insert(key, id)
-                    }
-                }
+                let color = colors[b.triangles[i]]
                 let f = p.solid.faces.of[i].index
                 if !reached[f] {
                     reached[f] = true
-                    p.paint_of[f] = id
+                    p.colors[f] = color
                 }
-                if p.paint_of[f] == id { continue }
-                let number = split.lookup((f, id)) ?? FaceNumber { index: p.paint_of.len() }
-                if number.index == p.paint_of.len() {
-                    split.insert((f, id), number)
-                    p.paint_of.push(id)
+                if p.colors[f] == color { continue }
+                let key = "$f ${color_key(color)}"
+                let number = split.lookup(key) ?? FaceNumber { index: p.colors.len() }
+                if number.index == p.colors.len() {
+                    split.insert(key, number)
+                    p.colors.push(color)
                     p.solid.faces.surfaces.push(p.solid.faces.surfaces[f])
+                    p.solid.faces.sides = .None
                 }
                 p.solid.faces.of[i] = number
             }
@@ -113,90 +103,60 @@ pub fn Painted.with_color(p: Painted, color: Color) -> Painted { Painted { base:
 
 /// Colors some faces. brepjs calls this `colorFaces`
 pub fn Painted.with_face_color(p: Painted, faces: ChosenFaces, color: Color) -> Painted fails { InspectError } {
-    p.changed(faces, { x => Paint { color: .Some(color), tags: x.tags.clone() } })?
-}
-
-/// Names some faces. A face can have several tags. brepjs calls this `tagFaces`
-pub fn Painted.with_tag(p: Painted, faces: ChosenFaces, tag: str) -> Painted fails { InspectError } {
-    if tag.len() == 0 { fail .BadTag }
-    p.changed(faces, { x =>
-        let tags = x.tags.clone()
-        if !tags.contains(tag) { tags.push(tag.clone()) }
-        tags.sort()
-        Paint { color: x.color, tags }
-    })?
-}
-
-/// The paint of triangle `t`
-fn Painted.paint_at(p: Painted, t: u64) -> u64 { p.paint_of[p.solid.faces.of[t].index] }
-
-/// Gives the chosen triangles the paint that `change` makes of their present one
-fn Painted.changed(p: Painted, faces: ChosenFaces, change: (Paint) -> Paint) -> Painted fails { InspectError } {
     let Ok(triangles) = try faces.triangles_on(p.solid) else { fail .Foreign }
     let q = p.clone()
-    // how many triangles of each face are not chosen
-    let left: Vec<i64> = Vec.filled(p.solid.face_count(), 0i64)
-    let chosen: Vec<bool> = Vec.filled(p.solid.face_count(), false)
-    for f in p.solid.faces.of { left[f.index] += 1 }
-    for t in triangles {
-        left[p.solid.faces.of[t].index] -= 1
-        chosen[p.solid.faces.of[t].index] = true
-    }
-    let number = [FaceNumber { index: f } for f in 0..chosen.len()]
-    for f in 0..chosen.len() {
-        if !chosen[f] { continue }
-        let id = q.paint_id(change(p.paints[p.paint_of[f]]))
-        if id == p.paint_of[f] { continue }
-        if left[f] == 0 { q.paint_of[f] = id } else {
-            number[f] = FaceNumber { index: q.paint_of.len() }
-            q.paint_of.push(id)
-            q.solid.faces.surfaces.push(p.solid.faces.surfaces[f])
-        }
-    }
-    for t in triangles { q.solid.faces.of[t] = number[p.solid.faces.of[t].index] }
+    for change in q.split_faces(triangles) { q.colors[change.0.index] = .Some(color) }
     q
 }
 
-/// The number of a paint, which is added if it is new
-fn Painted.paint_id(mut p: Painted, move paint: Paint) -> u64 {
-    for i in 0..p.paints.len() { if p.paints[i].color == paint.color && p.paints[i].tags == paint.tags { return i } }
-    p.paints.push(paint)
-    p.paints.len() - 1
+/// Names some faces. A face can have several tags, and faces can join a tag later. brepjs calls this `tagFaces`
+pub fn Painted.with_tag(p: Painted, faces: ChosenFaces, tag: str) -> Painted fails { InspectError } {
+    if tag.len() == 0 { fail .BadTag }
+    let Ok(triangles) = try faces.triangles_on(p.solid) else { fail .Foreign }
+    let q = p.clone()
+    let numbers = [change.0 for change in q.split_faces(triangles)]
+    q.solid.name_faces(numbers, tag)
+    q
+}
+
+/// Gives chosen triangles face numbers of their own, which have the color of the face they were part of
+fn Painted.split_faces(mut p: Painted, triangles: [u64]) -> Vec<(FaceNumber, FaceNumber)> {
+    let changes = p.solid.split_faces(triangles)
+    for c in changes { if c.0 != c.1 { p.colors.push(p.colors[c.1.index]) } }
+    changes
 }
 
 /// The color that each triangle shows: its own, or that of the whole solid
-pub fn Painted.triangle_colors(p: Painted) -> Vec<Option<Color>> { [p.shown(p.paint_at(t)) for t in 0..p.solid.triangle_count()] }
+pub fn Painted.triangle_colors(p: Painted) -> Vec<Option<Color>> { [p.shown(p.solid.faces.of[t]) for t in 0..p.solid.triangle_count()] }
 
-fn Painted.shown(p: Painted, paint: u64) -> Option<Color> { if p.paints[paint].color is .Some(c) { .Some(c) } else { p.base } }
+fn Painted.shown(p: Painted, f: FaceNumber) -> Option<Color> { if p.colors[f.index] is .Some(c) { .Some(c) } else { p.base } }
 
 /// The color of a face's own, if it has one. brepjs calls this `getFaceColor`
 ///
 /// Fails with `Several` when the face has more than one, as after joining two parts with flush faces
 pub fn Painted.face_color(p: Painted, face: Face) -> Option<Color> fails { InspectError } {
     let Ok(triangles) = try face.chosen().triangles_on(p.solid) else { fail .Foreign }
-    let first = p.paints[p.paint_at(triangles[0])].color
-    for t in triangles { if p.paints[p.paint_at(t)].color != first { fail .Several } }
+    let first = p.colors[p.solid.faces.of[triangles[0]].index]
+    for t in triangles { if p.colors[p.solid.faces.of[t].index] != first { fail .Several } }
     first
 }
 
-/// The tags that the whole face has, in alphabetical order. brepjs calls this `getFaceTags`
+/// The tags and names that the whole face has, in alphabetical order. brepjs calls this `getFaceTags`
 pub fn Painted.face_tags(p: Painted, face: Face) -> Vec<str> fails { InspectError } {
     let Ok(triangles) = try face.chosen().triangles_on(p.solid) else { fail .Foreign }
-    let common = p.paints[p.paint_at(triangles[0])].tags.clone()
-    for t in triangles { common.retain { tag => p.paints[p.paint_at(t)].tags.contains(tag) } }
-    common
+    let numbers: Vec<FaceNumber> = [p.solid.faces.of[t] for t in triangles]
+    p.solid.names_on(numbers)
 }
 
 /// The faces with a tag. Fails with `NotFound` when there are none. brepjs calls this `findFacesByTag`
 pub fn Painted.faces_tagged(p: Painted, tag: str) -> ChosenFaces fails { InspectError } {
-    let triangles = [t for t in 0..p.solid.triangle_count() if p.paints[p.paint_at(t)].tags.contains(tag)]
-    let Ok(chosen) = try p.solid.choose_faces(triangles) else { fail .NotFound }
+    let Ok(chosen) = try p.solid.choose_named(feature(tag)) else { fail .NotFound }
     chosen
 }
 
 /// The faces that show a color. Fails with `NotFound` when there are none
 pub fn Painted.faces_colored(p: Painted, color: Color) -> ChosenFaces fails { InspectError } {
-    let triangles = [t for t in 0..p.solid.triangle_count() if p.shown(p.paint_at(t)) == .Some(color)]
+    let triangles = [t for t in 0..p.solid.triangle_count() if p.shown(p.solid.faces.of[t]) == .Some(color)]
     let Ok(chosen) = try p.solid.choose_faces(triangles) else { fail .NotFound }
     chosen
 }
@@ -249,15 +209,13 @@ pub fn Painted.intersect(p: Painted, q: Painted) -> Painted fails { ShapeError }
 
 fn Painted.combined(p: Painted, q: Painted, op: Operation) -> Painted fails { ShapeError } {
     let out = Painted {
-        solid: p.solid.clone(), base: p.base, paints: p.paints.clone(),
-        paint_of: [], notes: p.notes.clone(), unsure: p.unsure + q.unsure,
+        solid: p.solid.clone(), base: p.base, colors: p.colors.clone(), notes: p.notes.clone(), unsure: p.unsure + q.unsure,
     }
-    // the second solid may show its color only through its base, which the result does not have
-    let fresh: Vec<u64> = []
-    for i in 0..q.paints.len() {
-        let shown = q.shown(i)
-        let own = if shown == out.base { q.paints[i].color } else { shown }
-        fresh.push(out.paint_id(Paint { color: own, tags: q.paints[i].tags.clone() }))
+    // the face numbers of the second solid follow behind those of the first. It may show its color only through its base,
+    // which the result does not have
+    for i in 0..q.colors.len() {
+        let shown = q.shown(FaceNumber { index: i })
+        out.colors.push(if shown == out.base { q.colors[i] } else { shown })
     }
     for n in q.notes {
         // the first solid has the last word on a note that both have
@@ -267,17 +225,34 @@ fn Painted.combined(p: Painted, q: Painted, op: Operation) -> Painted fails { Sh
         }
     }
     out.solid = combine(p.solid, q.solid, op)?
-    // the face numbers of the second solid follow behind those of the first
-    out.paint_of = p.paint_of.clone()
-    for i in q.paint_of { out.paint_of.push(fresh[i]) }
     out.unsure += out.astray(p, q)
     out
 }
 
-/// The area of triangles that reach away from every face of `p` and `q` whose paint they have
+/// A number for each face number, equal for faces with the same color and names
+fn Painted.looks(p: Painted) -> Vec<u64> {
+    let names: Vec<Vec<str>> = Vec.from_fn<Vec<str>>(p.colors.len()) { _ => [] }
+    for r in p.solid.faces.names { if r.number() is .Some(n) { names[n.index].push(r.feature.clone()) } }
+    let known: Map<str, u64> = Map.new()
+    let out: Vec<u64> = []
+    for i in 0..p.colors.len() {
+        let key = color_key(p.colors[i])
+        // a length in front keeps two short names apart from a long one
+        for n in sorted_names(names[i].clone()) { key.push(" ${n.len()} $n") }
+        let id = known.lookup(key) ?? known.len()
+        known.insert(key, id)
+        out.push(id)
+    }
+    out
+}
+
+fn color_key(c: Option<Color>) -> str { if c is .Some(c) { "${c.red},${c.green},${c.blue}" } else { "none" } }
+
+/// The area of triangles that reach away from every face of `p` and `q` whose color and names they have
 fn Painted.astray(out: Painted, p: Painted, q: Painted) -> f64 {
     let first = p.solid.triangle_count()
-    let paint = [if t < first { out.paint_of[p.solid.faces.of[t].index] } else { out.paint_of[p.solid.face_count() + q.solid.faces.of[t - first].index] }
+    let look = out.looks()
+    let paint = [if t < first { look[p.solid.faces.of[t].index] } else { look[p.solid.face_count() + q.solid.faces.of[t - first].index] }
         for t in 0..(first + q.solid.triangle_count())]
     if !paint.any({ x => x != paint[0] }) { return 0.0 }
     let places = [if t < first { p.solid.triangle(t) } else { q.solid.triangle(t - first) } for t in 0..paint.len()]
@@ -290,7 +265,7 @@ fn Painted.astray(out: Painted, p: Painted, q: Painted) -> f64 {
         for c in [x[0], x[1], x[2], x[0].plus(x[1]).plus(x[2]).times(1.0 / 3.0)] {
             found.clear()
             tree.collect(Bounds { low: c, high: c }, mut stack, mut found)
-            let near = found.any { k => paint[k] == out.paint_at(t)
+            let near = found.any { k => paint[k] == look[out.solid.faces.of[t].index]
                 && point_gap2(c, places[k][0], places[k][1], places[k][2]) <= PAINT_REACH * PAINT_REACH }
             if near { continue }
             area += out.solid.normal(t).len() / 2.0

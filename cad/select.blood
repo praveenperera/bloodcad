@@ -2,8 +2,9 @@ namespace cad
 
 /// What a finder asks of a face
 enum FaceRule {
-    Kind(FaceName)
+    Kind(FaceShape)
     Numbered(FaceNumber)
+    Named(FaceName)
     Facing { direction: Direction, degrees: f64, both: bool }
     Tilted { direction: Direction, degrees: f64 }
     Area { size: f64, slack: f64 }
@@ -18,7 +19,7 @@ enum FaceRule {
 }
 
 /// The kinds of face without their sizes. `Round` is every kind but `Flat`
-@derive(Copy, Eq) enum FaceName { Flat, Round, Cylinder, Cone, Sphere, Torus }
+@derive(Copy, Eq) enum FaceShape { Flat, Round, Cylinder, Cone, Sphere, Torus }
 
 /// A description of faces. Every call narrows it, so all conditions have to hold
 ///
@@ -54,6 +55,10 @@ pub fn FaceFinder.torus(move f: FaceFinder) -> FaceFinder { f.with(.Kind(.Torus)
 /// The pieces of the face with this number, as a sweep or a primitive gave it out. A search fails with `BadNumber` when
 /// the solid has no such number
 pub fn FaceFinder.numbered(move f: FaceFinder, number: FaceNumber) -> FaceFinder { f.with(.Numbered(number)) }
+
+/// The pieces of the faces with this name, as `Solid.named` gave it. Several names find the faces that have all of them. A
+/// search fails with `NoSuchName` when the solid does not know the name
+pub fn FaceFinder.named(move f: FaceFinder, name: FaceName) -> FaceFinder { f.with(.Named(name.clone())) }
 
 /// Faces that look along `direction`, up to `degrees` off
 ///
@@ -118,6 +123,7 @@ fn FaceFinder.check(f: FaceFinder, t: Topology) fails { InspectError } {
         match rule {
             .Kind(_) | .OnPlane(_) => {}
             .Numbered(n) => { if n.index >= t.solid.face_count() { fail .BadNumber } }
+            .Named(name) => { let _ = t.numbers_under(name)? }
             .Facing { degrees, .. } => { if !finder_angle(degrees) { fail .BadNumber } }
             .Tilted { degrees, .. } => { if !finder_angle(degrees) { fail .BadNumber } }
             .Area { size, slack } => { if !finder_size(size) || !finder_size(slack) { fail .BadNumber } }
@@ -150,6 +156,10 @@ fn Topology.face_fits(t: Topology, f: Face, finder: FaceFinder) -> bool fails { 
                 .Free | .Unknown { .. } => name == .Round
             }
             .Numbered(n) => f.triangles.any { k => t.solid.faces.of[k] == n }
+            .Named(name) => {
+                let wanted = t.numbers_under(name)?
+                f.triangles.any { k => wanted[t.solid.faces.of[k].index] }
+            }
             .Tilted { direction, degrees } => if f.outward() is .Some(d) { tilted_by(d.vector(), direction.vector(), degrees) } else { false }
             .Facing { direction, degrees, both } => if f.outward() is .Some(d) {
                 points_along(d.vector(), direction.vector(), degrees, both)

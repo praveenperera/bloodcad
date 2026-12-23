@@ -1,0 +1,237 @@
+namespace cad
+
+/// The name of a feature, or of one part of it
+///
+/// It holds no solid and stays right for every size of a model, so a model can keep it as a constant of its own
+@derive(Eq) pub struct FaceName { priv feature: str, priv part: FacePart }
+
+/// All faces of the feature with this name
+pub fn feature(name: str) -> FaceName { FaceName { feature: name.clone(), part: .All } }
+
+/// The face where the sweep of the feature starts, such as the bottom of a box
+pub fn FaceName.start(n: FaceName) -> FaceName { FaceName { feature: n.feature.clone(), part: .Start } }
+/// The face where the sweep of the feature ends, such as the top of a box or the floor of a hole
+pub fn FaceName.end(n: FaceName) -> FaceName { FaceName { feature: n.feature.clone(), part: .End } }
+/// One wall, counted from 0 as by `FaceNumber.wall`. `of` says how many there are
+///
+/// A box has four: front, right, back and left. A cylinder, cone, ball or ring has one. When a size changes how many sides
+/// an outline has, the name fails with `OtherSides` and does not lead to a neighbor
+pub fn FaceName.side(n: FaceName, index: u64, of: u64) -> FaceName { FaceName { feature: n.feature.clone(), part: .Side { n: index, of } } }
+
+/// The feature and the part in words
+pub fn FaceName.words(n: FaceName) -> str {
+    match n.part {
+        .All => n.feature.clone()
+        .Start => "${n.feature} start"
+        .End => "${n.feature} end"
+        .Side { n: index, of } => "${n.feature} side $index of $of"
+    }
+}
+
+/// Names every face of the solid
+///
+/// Do this before the solid is joined to others or cut out of them. Moves, Booleans, rounds and the other edits then keep
+/// the name on the faces, and `named_surface`, `named_face` and `choose_named` find them. When a sweep or a primitive gets
+/// its name before anything but a move changed it, `start`, `end` and `side` name its parts too
+pub fn Solid.named(s: Solid, name: str) -> Solid fails { FaceNameError } {
+    s.is_free_name(name)?
+    let used = numbers_in_use(s.faces.of, s.face_count())
+    let out = s.clone()
+    let sides = s.faces.sides
+    for i in 0..used.len() {
+        if !used[i] { continue }
+        let part: FacePart = match sides {
+            .None => .All
+            .Some(of) => if i == START_FACE.index { .Start } else if i == END_FACE.index { .End } else { .Side { n: i - 2, of } }
+        }
+        out.faces.names.push(NameRow { feature: name.clone(), part, place: .Whole(FaceNumber { index: i }) })
+    }
+    out
+}
+
+/// Names the faces that edits added to `before`, such as the round of a `fillet` or the walls of a `pocket`
+///
+/// Fails with `NotAnEdit` when the solid does not begin with the faces of `before`, as after a move
+pub fn Solid.with_new_faces_named(s: Solid, name: str, before: Solid) -> Solid fails { FaceNameError } {
+    s.is_free_name(name)?
+    let old = before.face_count()
+    if s.face_count() < old { fail .NotAnEdit { name: name.clone() } }
+    for i in 0..old { if !s.faces.surfaces[i].is_unchanged(before.faces.surfaces[i]) { fail .NotAnEdit { name: name.clone() } } }
+    let used = numbers_in_use(s.faces.of, s.face_count())
+    let fresh = [FaceNumber { index: i } for i in old..used.len() if used[i]]
+    if fresh.len() == 0 { fail .NoNewFace { name: name.clone() } }
+    let out = s.clone()
+    out.name_faces(fresh, name)
+    out
+}
+
+/// Names chosen faces. When only a part of a face is chosen, that part gets a face number of its own
+///
+/// Use it for a place that no step made on its own, and find it while the solid is still simple
+pub fn Solid.with_faces_named(s: Solid, name: str, faces: ChosenFaces) -> Solid fails { FaceNameError } {
+    s.is_free_name(name)?
+    let Ok(triangles) = try faces.triangles_on(s) else { fail .Foreign { name: name.clone() } }
+    s.tagged(triangles, name)
+}
+
+/// The same without a look at the names that are there. More faces can join a name this way
+fn Solid.tagged(s: Solid, triangles: [u64], name: str) -> Solid {
+    let out = s.clone()
+    let numbers = [n.0 for n in out.split_faces(triangles)]
+    out.name_faces(numbers, name)
+    out
+}
+
+fn Solid.is_free_name(s: Solid, name: str) fails { FaceNameError } {
+    if name.trim().len() == 0 { fail .Empty }
+    if s.faces.names.any({ r => r.feature == name }) { fail .Taken { name: name.clone() } }
+}
+
+/// Every name that the solid knows, in alphabetical order. The faces of some can be gone
+pub fn Solid.names(s: Solid) -> Vec<str> {
+    let out: Vec<str> = [r.feature.clone() for r in s.faces.names]
+    sorted_names(move out)
+}
+
+fn sorted_names(move all: Vec<str>) -> Vec<str> {
+    all.sort()
+    let out: Vec<str> = []
+    for x in all { if out.len() == 0 || out[out.len() - 1] != x { out.push(x.clone()) } }
+    out
+}
+
+/// The names that all of some faces have as a whole, in alphabetical order
+fn Solid.names_on(s: Solid, faces: [FaceNumber]) -> Vec<str> {
+    let on = numbers_in_use(faces, s.face_count())
+    let count = 0u64
+    for x in on { if x { count += 1 } }
+    let has: Map<str, u64> = Map.new()
+    let seen: Map<str, bool> = Map.new()
+    for r in s.faces.names { if r.place is .Whole(n) { if on[n.index] {
+        // a face can have a name twice, once for a part and once as a whole
+        let key = "${n.index} ${r.feature}"
+        if seen.contains(key) { continue }
+        seen.insert(key, true)
+        has.insert(r.feature.clone(), (has.lookup(r.feature) ?? 0) + 1)
+    } } }
+    let out: Vec<str> = [n.clone() for n in s.names() if has.lookup(n) == .Some(count)]
+    out
+}
+
+/// The rows behind a name whose faces are there, at least one
+fn Solid.rows_of(s: Solid, name: FaceName) -> Vec<NameRow> fails { FaceNameError } {
+    if name.part is .Side { n, of } { if n >= of { fail .BadSide { name: name.words() } } }
+    let own: Vec<NameRow> = [r.clone() for r in s.faces.names if r.feature == name.feature]
+    if own.len() == 0 { fail .Unknown { name: name.words(), known: s.names() } }
+    let fits: Vec<NameRow> = [r.clone() for r in own if name.part == .All || r.part == name.part]
+    if fits.len() == 0 {
+        if name.part is .Side { of, .. } { for r in own { if r.part is .Side { of: sides, .. } {
+            if sides != of { fail .OtherSides { name: name.words(), sides } }
+        } } }
+        fail .NoParts { name: name.words() }
+    }
+    let here: Vec<NameRow> = [r.clone() for r in fits if r.number().is_some()]
+    if here.len() == 0 { fail .Gone { name: name.words() } }
+    here
+}
+
+/// Which face numbers a name covers as a whole. Fails with `Joined` when the line to a neighbor is gone
+fn Solid.numbers_named(s: Solid, name: FaceName) -> Vec<bool> fails { FaceNameError } {
+    let out: Vec<bool> = Vec.filled(s.face_count(), false)
+    for r in s.rows_of(name)? {
+        match r.place {
+            .Whole(n) => { out[n.index] = true }
+            .Within(n) => fail .Joined { name: name.words(), with: s.other_names([n], name) }
+            .Gone => {}
+        }
+    }
+    out
+}
+
+/// The names on some faces beside the one that was asked for
+fn Solid.other_names(s: Solid, faces: [FaceNumber], name: FaceName) -> Vec<str> {
+    let on: Vec<bool> = Vec.filled(s.face_count(), false)
+    for f in faces { on[f.index] = true }
+    let out: Vec<str> = []
+    for r in s.faces.names { if r.number() is .Some(n) { if on[n.index] && r.feature != name.feature { out.push(r.feature.clone()) } } }
+    sorted_names(move out)
+}
+
+/// The exact surface that all faces behind a name lie on, to place a sketch, take a distance or find the axis of a hole
+///
+/// It does not matter how many pieces are left, or whether a neighbor is flush with them. Fails with `Several` when the
+/// faces lie on more than one surface, and with `NotExact` when only triangles tell where they are
+pub fn Solid.named_surface(s: Solid, name: FaceName) -> Surface fails { FaceNameError } {
+    let found: Vec<Surface> = []
+    let seen: Vec<bool> = Vec.filled(s.face_count(), false)
+    let exact = true
+    for r in s.rows_of(name)? {
+        let .Some(n) = r.number() else { continue }
+        if seen[n.index] { continue }
+        seen[n.index] = true
+        let surface = s.faces.surfaces[n.index]
+        if surface is .Free | .Unknown { .. } { exact = false }
+        if !found.any({ f => f.is_flush_with(surface) }) { found.push(surface) }
+    }
+    if found.len() > 1 { fail .Several { name: name.words(), count: found.len() } }
+    if !exact { fail .NotExact { name: name.words() } }
+    found[0]
+}
+
+/// The faces behind a name in any number of pieces, for a color, a shell or another change
+///
+/// These are the triangles of the feature alone, also where a neighbor is flush with them. Fails with `Joined` when the
+/// line between both is gone, as after `with_flush_faces_joined`
+pub fn Solid.choose_named(s: Solid, name: FaceName) -> ChosenFaces fails { FaceNameError } {
+    let wanted = s.numbers_named(name)?
+    let triangles: Vec<u64> = [t for t in 0..s.triangle_count() if wanted[s.faces.of[t].index]]
+    let Ok(chosen) = try s.choose_faces(triangles) else { fail .Gone { name: name.words() } }
+    chosen
+}
+
+/// The edges where two named faces meet, for a `fillet` or `chamfer`
+///
+/// Flush faces have no edge between them. Fails with `Apart` when both are there and share no edge
+pub fn Solid.named_edges(s: Solid, a: FaceName, b: FaceName) -> ChosenEdges fails { FaceNameError } {
+    let (first, second) = (s.numbers_named(a)?, s.numbers_named(b)?)
+    let sides: Vec<u64> = []
+    for h in 0..s.corners.len() {
+        let (own, across) = (s.faces.of[h / 3], s.faces.of[s.pair[h] / 3])
+        if own == across || !first[own.index] || !second[across.index] { continue }
+        if s.faces.surfaces[own.index].is_flush_with(s.faces.surfaces[across.index]) { continue }
+        sides.push(h)
+    }
+    let Ok(chosen) = try s.choose_edges(sides) else { fail .Apart { name: a.words(), other: b.words() } }
+    chosen
+}
+
+/// The face behind a name, when it has to be whole: one piece, and not a part of a larger face
+///
+/// Fails with `Several` when it is in pieces, and with `Joined` when a flush neighbor forms one face with it. To ask for many
+/// names, `Topology.named_face` groups the faces only once
+pub fn Solid.named_face(s: Solid, name: FaceName) -> Face fails { FaceNameError } {
+    let t = s.topology() catch { e => fail .Inspect(e) }
+    t.named_face(name)?
+}
+
+/// The face behind a name, as `Solid.named_face` gives it
+pub fn Topology.named_face(t: Topology, name: FaceName) -> Face fails { FaceNameError } {
+    let s = t.solid
+    let wanted = s.numbers_named(name)?
+    let found: Vec<Face> = [f.clone() for f in t.faces if f.triangles.any({ k => wanted[s.faces.of[k].index] })]
+    if found.len() > 1 { fail .Several { name: name.words(), count: found.len() } }
+    let strangers: Vec<FaceNumber> = [s.faces.of[k] for k in found[0].triangles if !wanted[s.faces.of[k].index]]
+    if strangers.len() > 0 { fail .Joined { name: name.words(), with: s.other_names(strangers, name) } }
+    found[0].clone()
+}
+
+/// Which face numbers a name covers, for finders. A name that the solid does not have is refused, and one whose faces are
+/// gone covers none
+fn Topology.numbers_under(t: Topology, name: FaceName) -> Vec<bool> fails { InspectError } {
+    let out: Vec<bool> = Vec.filled(t.solid.face_count(), false)
+    match (try t.solid.rows_of(name)) {
+        .Ok(rows) => { for r in rows { if r.number() is .Some(n) { out[n.index] = true } } }
+        .Err(e) => { if !(e is .Gone { .. }) { fail .NoSuchName } }
+    }
+    out
+}
