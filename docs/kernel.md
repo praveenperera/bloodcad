@@ -90,7 +90,7 @@ surface under the number of another face.
 | `curved` | Round shapes that share an axis, a radius or a center | 6,000 | 0 | 0 | 1 | 0 |
 | `echo` | A shape and its own copy, moved or turned by almost nothing | 6,000 | 0 | 0 | 126 | 0 |
 | `scale` | Tiny and huge shapes, and shapes far from the origin | 6,000 | 0 | 0 | 0 | 0 |
-| `corner` | Blocks that meet in one corner from all sides, against others that miss them by almost nothing | 6,000 | 0 | 2 | 21 | 0 |
+| `corner` | Blocks that meet in one corner from all sides, against others that miss them by almost nothing | 6,000 | 0 | 3 | 20 | 0 |
 
 **Too thin for a file.** STL and 3MF files store 32-bit floats, with rounding steps up to
 0.00006 mm within one meter of the origin. Rounding can collapse a thin wall,
@@ -257,7 +257,7 @@ none was wrong. 3 shadows were refused with `Unclear`, all of two copies of one 
   corners
 - **Faces that miss each other by about 0.000001 mm** can be refused with `Tangled`,
   most of all next to a corner in which blocks meet from all sides. That happens in
-  about 1 of 2,000 pairs of `corner`, and hardly ever in the other families
+  about 1 of 1,500 pairs of `corner`, and hardly ever in the other families
 - **`check`** does not report overlaps along shared planes in a single file.
   `check parts` does, for named parts. Below seven spots of every triangle, and where
   triangles cross, it tries a ball that has to fit into both solids, 0.0004 mm across,
