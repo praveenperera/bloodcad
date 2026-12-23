@@ -1,5 +1,5 @@
 import {
-  box, circle, cut, ellipseArc, bezier, draw, drawCircle, drawEllipse, drawParametricFunction, drawPointsInterpolation, drawPolysides, drawRectangle, drawRoundedRectangle,
+  box, bsplineApprox, circle, cut, ellipseArc, bezier, draw, drawCircle, drawEllipse, drawParametricFunction, drawPointsInterpolation, drawPolysides, drawRectangle, drawRoundedRectangle,
   drawingChamfer, drawingFillet, helix, extrude, face, faceFinder, importSVGPathD, line, tangentArc, threePointArc, curveLength, curvePointAt, curveTangentAt, curveStartPoint, curveEndPoint,
   getBounds, measureArea, Sketcher, sketchCircle, sketchEllipse, sketchParametricFunction, sketchPolysides, sketchRectangle, sketchRoundedRectangle, measureDistance, measureVolume, polysideInnerRadius, sketchExtrude, sketchFaceOffset, sketchLoft, sketchRevolve, drawingToSketchOnPlane, unwrap, vertex, wireLoop, type Drawing,
 } from "brepjs/quick";
@@ -115,6 +115,18 @@ export default {
     const xs = unwrap(intersectCurves2d(c, arc)).points.map(([x]) => x).sort((a, b) => a - b);
     return { values: { count: count(xs.length), ...Object.fromEntries(xs.map((x, i) => [`x${i}`, distance(x)])), gap: distance(unwrap(distanceBetweenCurves2d(c, far))) } };
   }),
+  "curve-part-gaps": builds(() => {
+    const c = leaf(), far = unwrap(arc2d([0, 9], [2, 5], [4, 9])), { first, last } = unwrap(boundsCurve2d(far));
+    const late = { first: 0.6, last: 1 }, early = { first, last: first + 0.3 * (last - first) };
+    const gap = (a?: any, b?: any) => distance(unwrap(distanceBetweenCurves2d(c, far, a, b)));
+    return { values: { late: gap(late), early: gap(undefined, early), both: gap(late, early) } };
+  }, { loose: { Distance: 0.0003, why: "brepjs stops 0.0002 mm above the smallest distance when it gets bounds, which a search of all pairs of places shows" } }),
+  // both smooth a ripple out of half a wave, and neither can find the wave exactly
+  "wire-near-points": builds(() => {
+    const points = Array.from({ length: 201 }, (_, i) => [0.2 * i, 5 * Math.sin(i * Math.PI / 200) + (i % 200 ? 0.05 * Math.SQRT2 * Math.sin(1.9 * i) : 0), 0] as [number, number, number]);
+    const w = unwrap(bsplineApprox(points, { smoothing: [1, 10, 100], tolerance: 0.1 })) as any;
+    return { values: { length: length(curveLength(w)), start: point(points[0]!), end: point(points[200]!), middle: length((curvePointAt(w, 0.5) as any)[1]) } };
+  }, { loose: { Length: 0.03, why: "the points are off by 0.05 mm" } }),
   "curve-makers": builds(() => {
     const deg = Math.PI / 180, xDir: [number, number] = [Math.cos(30 * deg), Math.sin(30 * deg)];
     return { values: {

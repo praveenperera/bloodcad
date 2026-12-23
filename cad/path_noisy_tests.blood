@@ -1,0 +1,181 @@
+namespace cad
+
+/// A number around zero that is mostly within `spread`, as the sum of many small errors
+fn noisy_roll(mut r: Rolls, spread: f64) -> f64 {
+    let sum: f64 = 0.0
+    for _ in 0..12 { sum += r.between(-0.5, 0.5) }
+    sum * spread
+}
+
+/// The root of the mean square distance from the points to the loop
+fn noisy_distance(l: Loop, points: [V2]) -> f64 {
+    let sum: f64 = 0.0
+    for p in points { let d = l.nearest(p).distance; sum += d * d }
+    (sum / points.len().to_f64()).sqrt()
+}
+
+test "a scanned circle comes back round" (seed: u64) {
+    let r = Rolls { state: seed * 911 + 5 }
+    for (count, noise) in [(60u64, 0.05f64), (400, 0.1), (3000, 0.1)] {
+        let points: Vec<V2> = []
+        for i in 0..count { points.push(toward(360.0 * i.to_f64() / count.to_f64()).times(20.0 + noisy_roll(mut r, noise))) }
+        let l = Loop.near_points(points, noise)?
+        let far: f64 = 0.0
+        for c in l.curves() { for k in 0..20 { far = far.max((c.at(k.to_f64() / 20.0).len() - 20.0).abs()) } }
+        // the curve is closer to the truth than the worst points are, and more so the more there are
+        assert far < noise * if count == 60 { 1.5 } else if count == 400 { 0.8 } else { 0.4 }
+        assert near(noisy_distance(l, points), noise, 0.05 * noise)
+        assert l.curves().len() <= 40
+    }
+}
+
+test "a scanned outline keeps its shape and makes a clean solid" (seed: u64) {
+    let r = Rolls { state: seed * 77 + 3 }
+    let truth = Loop.rounded_rectangle(60.0, 40.0, 8.0)?
+    let points: Vec<V2> = []
+    // 0.3 mm apart, with errors in all directions, so some points lie behind the one before
+    for p in truth.points(Tolerance.new(0.0001, 1.0)?)? {
+        if points.len() > 0 {
+            let last = points[points.len() - 1]
+            let count = std.f64.ceil(p.minus(last).len() / 0.3).to_u64()
+            for k in 1..count { points.push(last.plus(p.minus(last).times(k.to_f64() / count.to_f64()))) }
+        }
+        points.push(p)
+    }
+    let rough = [p.plus(v2(noisy_roll(mut r, 0.1), noisy_roll(mut r, 0.1))) for p in points]
+    let l = Loop.near_points(rough, 0.1)?
+    let far: f64 = 0.0
+    for c in l.curves() { for k in 0..20 { far = far.max(truth.nearest(c.at(k.to_f64() / 20.0)).distance) } }
+    // all joints are smooth
+    let curves = l.curves()
+    for i in 0..curves.len() { assert curves[i].heading(1.0).dot(curves[(i + 1) % curves.len()].heading(0.0)) > 1.0 - 1e-9 }
+    assert sound(l.drawing()?.extrude(3.0)?)
+    assert far < 0.3 && (l.area() / truth.area() - 1.0).abs() < 0.002
+}
+
+/// Half a wave, 40 mm long and 5 mm high
+fn noisy_wave(x: f64) -> f64 { 5.0 * std.f64.sin(x * std.f64.PI / 40.0) }
+
+test "open rows of points keep their ends" (seed: u64) {
+    let r = Rolls { state: seed * 1201 + 11 }
+    let points: Vec<V2> = []
+    for i in 1..=200 { let x = 0.2 * i.to_f64(); points.push(v2(x, noisy_wave(x) + if i == 200 { 0.0 } else { noisy_roll(mut r, 0.05) })) }
+    let p = Path.start(v2(0.0, 0.0))?
+    p.near_points(points, 0.05)?
+    assert p.first_place().len() == 0.0 && p.place().minus(points[199]).len() == 0.0
+    for c in p.curves() { for k in 0..=20 { let at = c.at(k.to_f64() / 20.0); assert (at.y - noisy_wave(at.x)).abs() < 0.07 } }
+    assert p.curves().len() <= 12
+    // a row that is straight up to the noise becomes nearly straight
+    let row: Vec<V2> = []
+    for i in 1..=100 { row.push(v2(0.5 * i.to_f64(), if i == 100 { 0.0 } else { noisy_roll(mut r, 0.02) })) }
+    let p = Path.start(v2(0.0, 0.0))?
+    p.near_points(row, 0.04)?
+    for c in p.curves() { for k in 0..=20 { assert c.at(k.to_f64() / 20.0).y.abs() < 0.02 } }
+    // two points leave only a line
+    let p = Path.start(v2(0.0, 0.0))?
+    p.near_points([v2(3.0, 4.0)], 0.01)?
+    assert near(p.curves()[0].length(), 5.0, 1e-9)
+}
+
+test "a measured helix comes back in space" (seed: u64) {
+    let r = Rolls { state: seed * 313 + 7 }
+    let points: Vec<V3> = []
+    for i in 0..=300 { points.push(v3(10.0 * std.f64.cos(0.04 * i.to_f64()), 10.0 * std.f64.sin(0.04 * i.to_f64()), 0.08 * i.to_f64()).plus(v3(noisy_roll(mut r, 0.05), noisy_roll(mut r, 0.05), noisy_roll(mut r, 0.05)))) }
+    let w = Wire.near_points(points, 0.07)?
+    assert w.first_place().minus(points[0]).len() == 0.0 && w.last_place().minus(points[300]).len() == 0.0
+    assert near(w.length(), 12.0 * 104.0f64.sqrt(), 0.3)
+    for k in 5..=95 {
+        let p = w.at(k.to_f64() / 100.0)?
+        assert (v2(p.x, p.y).len() - 10.0).abs() < 0.06
+    }
+    let round: Vec<V3> = Vec.from_fn<V3>(72) { i => v3(toward(5.0 * i.to_f64()).x * 8.0, 0.0, toward(5.0 * i.to_f64()).y * 8.0) }
+    let ring = Wire.near_points(round, 0.001, true)?
+    assert ring.is_closed() && near(ring.length(), 16.0 * std.f64.PI, 0.02)
+}
+
+/// The root of the mean square distance from the points to the nearest place of any curve
+fn noisy_stray(curves: [Curve], points: [V2]) -> f64 {
+    let sum: f64 = 0.0
+    for p in points {
+        let near = std.f64.INFINITY
+        for c in curves { near = near.min(c.nearest(p).distance) }
+        sum += near * near
+    }
+    (sum / points.len().to_f64()).sqrt()
+}
+
+test "the curve stays as close as the noise allows" {
+    // a row that turns back, few points far apart, and a sharp zigzag
+    let rows: [(Vec<V2>, f64); 4] = [
+        ([v2(1.0, 0.0), v2(2.0, 0.0), v2(3.0, 0.0), v2(2.0, 0.0), v2(1.0, 0.0), v2(0.5, 0.0)], 0.01)
+        ([v2(1.0, 0.0), v2(2.0, 0.1), v2(3.0, 0.0), v2(2.0, -0.1), v2(1.0, 0.0), v2(0.5, 0.5)], 0.02)
+        ([v2(500.0, 500.0), v2(1000.0, 0.0)], 0.00002)
+        ([v2(1.0, 2.0), v2(2.0, 0.0), v2(3.0, 2.0), v2(4.0, 0.0), v2(5.0, 2.0)], 0.05)
+    ]
+    for (points, noise) in rows {
+        let p = Path.start(v2(0.0, 0.0))?
+        p.near_points(points, noise)?
+        // the start counts as a point without an error
+        let all: Vec<V2> = [v2(0.0, 0.0)]
+        for q in points { all.push(q) }
+        assert noisy_stray(p.curves(), all) <= 1.1 * noise
+        assert p.place().minus(points[points.len() - 1]).len() == 0.0
+    }
+}
+
+test "no random row strays further than its noise" (seed: u64) {
+    let r = Rolls { state: seed * 509 + 1 }
+    for round in 0u64..24 {
+        let count = 3 + round
+        let size = std.f64.pow(10.0, r.between(-1.0, 3.0))
+        let noise = (size * std.f64.pow(10.0, r.between(-6.0, -1.5))).max(SPECK)
+        let points: Vec<V2> = []
+        for _ in 0..count { points.push(v2(r.between(0.0, size), r.between(0.0, size))) }
+        let rest: Vec<V2> = [points[i] for i in 1..count]
+        let p = Path.start(points[0])?
+        p.near_points(rest, noise)?
+        assert noisy_stray(p.curves(), points) <= 1.1 * noise && p.place().minus(points[count - 1]).len() == 0.0
+        if count >= 6 { assert noisy_stray(Loop.near_points(points, noise)?.curves(), points) <= 1.1 * noise }
+    }
+}
+
+test "the last points may lie close together" {
+    let rows: [(Vec<V2>, f64); 2] = [
+        ([v2(1.0, 1.0), v2(2.0, 0.0), v2(2.00001, 0.0)], 2.00001)
+        ([v2(1.0, 1.0), v2(2.0, 0.0), v2(2.00001, 0.0), v2(2.0, 0.0)], 2.0)
+    ]
+    for (points, end) in rows {
+        let p = Path.start(v2(0.0, 0.0))?
+        p.near_points(points, 0.01)?
+        assert p.place().minus(v2(end, 0.0)).len() == 0.0
+        let all: Vec<V3> = [ORIGIN]
+        for q in points { all.push(v3(q.x, q.y, 1.0)) }
+        assert Wire.near_points(all, 0.01)?.last_place().minus(v3(end, 0.0, 1.0)).len() == 0.0
+    }
+    // a row that comes back to its start by less than a point has no direction
+    assert (try Wire.near_points([ORIGIN, v3(1e-5, 0.0, 0.0)], 0.01)).err() == .Some(ShapeError.Degenerate)
+}
+
+test "a scanner that stands still changes nothing" {
+    let points: Vec<V2> = []
+    let still: Vec<V2> = []
+    for i in 0u64..60 {
+        let p = toward(6.0 * i.to_f64()).times(if i % 2 == 0 { 20.0 } else { 20.05 })
+        points.push(p)
+        for _ in 0u64..(if i == 15 { 10_100 } else { 1 }) { still.push(p) }
+    }
+    let (l, m) = (Loop.near_points(points, 0.03)?, Loop.near_points(still, 0.03)?)
+    assert l.area() == m.area() && noisy_distance(l, points) <= 0.033
+}
+
+test "points that cannot be smoothed are refused" {
+    let ring = [toward(20.0 * i.to_f64()).times(5.0) for i in 0..18]
+    for bad in [0.0f64, -1.0, std.f64.NAN, 1.5] { assert (try Loop.near_points(ring, bad)).err() == .Some(ShapeError.BadTolerance) }
+    assert (try Loop.near_points([ring[0], ring[4], ring[8], ring[12], ring[12]], 0.01)).err() == .Some(ShapeError.Degenerate)
+    assert (try Loop.near_points([ring[0], v2(std.f64.INFINITY, 0.0)], 0.01)).err() == .Some(ShapeError.OutOfReach)
+    let many: Vec<V2> = Vec.from_fn<V2>(10001) { i => toward(0.01 * i.to_f64()).times(500.0) }
+    assert (try Loop.near_points(many, 0.01)).err() == .Some(ShapeError.TooFine)
+    let p = Path.start(v2(0.0, 0.0))?
+    assert (try p.near_points([], 0.01)).err() == .Some(ShapeError.Degenerate)
+    assert (try Wire.near_points([ORIGIN], 0.01)).err() == .Some(ShapeError.Degenerate)
+}

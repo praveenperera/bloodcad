@@ -63,10 +63,12 @@ fn Profile.faceted_with(p: Profile, move facets: Vec<Vec<u64>>) -> Faceted fails
 }
 
 /// `times` as many facets on every curve. A line needs no more than it has
+fn Loop.finer(l: Loop, facets: [u64], times: u64) -> Vec<u64> {
+    [if l.curves[k].kind() is .Line { facets[k] } else { facets[k] * times } for k in 0..facets.len()]
+}
+
 fn Profile.finer(p: Profile, facets: [Vec<u64>], times: u64) -> Vec<Vec<u64>> {
-    Vec.from_fn<Vec<u64>>(facets.len()) { i =>
-        [if p.loops[i].curves[k].kind() is .Line { facets[i][k] } else { facets[i][k] * times } for k in 0..facets[i].len()]
-    }
+    [p.loops[i].finer(facets[i], times) for i in 0..facets.len()]
 }
 
 /// Raises every number of facets to at least that of `own`
@@ -103,23 +105,56 @@ fn facets_apart<T>(meet: () -> bool, build: u64 -> Result<T, ShapeError>) -> T f
     fail first ?? .SelfCrossing
 }
 
+/// One curve of several loops
+@derive(Copy) struct LoopCurve { of: u64, index: u64, curve: Curve }
+
 /// Whether two curves of the loops touch or cross anywhere but at the corner that joins them
-fn loops_meet(loops: [Loop]) -> bool {
-    let all: Vec<(u64, u64, Curve, Bounds2)> = []
+///
+/// Without `own`, only curves of different loops count
+fn loops_meet(loops: [Loop], own: bool = true) -> bool {
+    let all: Vec<LoopCurve> = []
+    // the box of a whole circle would hold everything inside it, so every curve has a box per piece
+    let boxes: Vec<Bounds> = []
+    let of_piece: Vec<u64> = []
     for i in 0..loops.len() {
         for k in 0..loops[i].curves.len() {
             let c = loops[i].curves[k]
-            all.push((i, k, c, c.bounds()))
+            let n: u64 = match c {
+                .Line { .. } => 1
+                .Arc { sweep, .. } => 1 + (sweep.abs() * 8.0 / std.f64.PI).to_u64()
+                .Bezier { .. } => 4
+            }
+            for j in 0..n {
+                let b = if n == 1 { c.bounds() } else { c.piece(j.to_f64() / n.to_f64(), (j + 1).to_f64() / n.to_f64()).bounds() }
+                boxes.push(Bounds { low: v3(b.low.x - MEET, b.low.y - MEET, 0.0), high: v3(b.high.x + MEET, b.high.y + MEET, 0.0) })
+                of_piece.push(all.len())
+            }
+            all.push(LoopCurve { of: i, index: k, curve: c })
         }
     }
-    for a in 0..all.len() {
-        let (i, k, c, box) = all[a]
-        for b in (a + 1)..all.len() {
-            let (j, m, d, other) = all[b]
-            if !box.comes_within(other, MEET) { continue }
-            for p in c.meeting(d).points {
-                let after = i == j && loops[i].runs_on(k, m) && c.same_until(d, p.s, 1.0)
-                let before = i == j && loops[i].runs_on(m, k) && c.same_until(d, p.s, 0.0)
+    let tree = BoxTree.new(move boxes)
+    let stack: Vec<u64> = []
+    let near: Vec<u64> = []
+    let piece: u64 = 0
+    // the last curve that was compared with each one
+    let seen: Vec<u64> = Vec.filled(all.len(), all.len())
+    for x in 0..all.len() {
+        let a = all[x]
+        near.clear()
+        while piece < of_piece.len() && of_piece[piece] == x {
+            tree.collect(tree.boxes[piece], mut stack, mut near)
+            piece += 1
+        }
+        for found in near {
+            let y = of_piece[found]
+            let b = all[y]
+            let same = a.of == b.of
+            if y <= x || seen[y] == x || same && !own { continue }
+            seen[y] = x
+            for p in a.curve.meeting(b.curve).points {
+                let l = loops[a.of]
+                let after = same && l.runs_on(a.index, b.index) && a.curve.same_until(b.curve, p.s, 1.0)
+                let before = same && l.runs_on(b.index, a.index) && a.curve.same_until(b.curve, p.s, 0.0)
                 if !after && !before { return true }
             }
         }

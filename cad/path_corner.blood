@@ -10,6 +10,11 @@ namespace cad
     Dogbone(f64)
 }
 
+/// Whether a size asks for no change at all. A clearance of 0.3 - 3 * 0.1 is not exactly 0
+fn size_is_zero(size: f64) -> bool { size.abs() <= JOIN }
+
+fn CornerCut.radius(cut: CornerCut) -> f64 { match cut { .Round(r) => r, .Bevel(r) => r, .Dogbone(r) => r } }
+
 /// A corner of an outline, for choosing some of them
 @derive(Copy) pub struct Corner {
     pub at: V2
@@ -27,7 +32,7 @@ fn path_runs_on(a: V2, b: V2) -> bool { a.cross(b).abs() <= 1e-7 && a.dot(b) > 0
 
 /// Finds the cut for the corner where `c` ends and `d` starts
 fn Curve.cut_corner(c: Curve, d: Curve, cut: CornerCut) -> Trim fails { DrawingError } {
-    let r = match cut { .Round(r) => r, .Bevel(r) => r, .Dogbone(r) => r }
+    let r = cut.radius()
     if !(r > MEET && r <= REACH) { fail .BadSize }
     let into = c.heading(1.0)
     let out = d.heading(0.0)
@@ -87,8 +92,9 @@ fn Curve.cut_corner(c: Curve, d: Curve, cut: CornerCut) -> Trim fails { DrawingE
 
 /// Replaces the corner between the last two curves
 ///
-/// Draw both edges first, then cut the corner between them
+/// Draw both edges first, then cut the corner between them. A radius of 0 leaves the corner as it is
 pub fn Path.cut_corner(mut p: Path, cut: CornerCut) fails { DrawingError } {
+    if size_is_zero(cut.radius()) { return }
     let n = p.curves.len()
     if n < 2 { fail .NoCorner }
     let c = p.curves[n - 2]
@@ -102,10 +108,11 @@ pub fn Path.cut_corner(mut p: Path, cut: CornerCut) fails { DrawingError } {
     if trim.t < 1.0 - 1e-9 { p.curves.push(d.piece(trim.t, 1.0)) }
 }
 
-/// Closes the chain like `close` and replaces the corner at the start
+/// Closes the chain like `close` and replaces the corner at the start. A radius of 0 leaves it as it is
 pub fn Path.close_cut(move p: Path, cut: CornerCut) -> Loop fails { DrawingError } {
     let first = p.first
     let l = drawing_shaped(try Path.close(move p))?
+    if size_is_zero(cut.radius()) { return l }
     let n = l.curves.len()
     let start = l.curves[0].from_point()
     if start.minus(first).len() > JOIN || path_runs_on(l.curves[n - 1].heading(1.0), l.curves[0].heading(0.0)) { fail .NoCorner }
