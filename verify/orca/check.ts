@@ -88,7 +88,7 @@ function slotOf(brush: string): number {
 
 /** Places the objects of a portable file on their plates, by the number of the plate from 0 */
 function placedObjects(path: string): { plate: number; name: string; bodies: Placed[] }[] {
-  const { objects, items, parts } = read3mf(path), slots = filaments(parts.get("Metadata/model_settings.config") ?? "");
+  const { objects, items, parts } = read3mf(path, true), slots = filaments(parts.get("Metadata/model_settings.config") ?? "");
   const all = items.map(({ id, transform }) => {
     const object = objects.get(id)!, { object: own = 0, parts: inner = [] } = slots.get(id) ?? {};
     const pieces = object.mesh ? [{ name: object.name, piece: object, slot: own, local: move(0, 0, 0) }]
@@ -129,7 +129,7 @@ type Box = { name: string; low: Point; high: Point; filament?: number; strokes?:
 
 /** Reads the parts that a portable file puts on the bed */
 function readParts(path: string): Box[] {
-  const { unit, objects, items, parts } = read3mf(path);
+  const { unit, objects, items, parts } = read3mf(path, true);
   const chosen = filaments(parts.get("Metadata/model_settings.config") ?? "");
   if (unit !== "millimeter") throw new Error(`${basename(path)} is not in millimeters`);
   if (!items.length) throw new Error(`${basename(path)} has no parts`);
@@ -191,7 +191,7 @@ type Tuned = { object: string; part?: string; settings: Settings; paint?: Record
 
 /** The settings that a portable file gives its objects, such as supports and a brim */
 const askedFor = (path: string): Tuned[] => {
-  const { objects, items, parts } = read3mf(path), given = objectSettings(parts.get("Metadata/model_settings.config") ?? "");
+  const { objects, items, parts } = read3mf(path, true), given = objectSettings(parts.get("Metadata/model_settings.config") ?? "");
   return items.flatMap(({ id }) => { const settings = given.get(id) ?? {}; return Object.keys(settings).length ? [{ object: objects.get(id)!.name, settings }] : []; });
 };
 
@@ -381,6 +381,8 @@ if (given.length) {
   for (const path of given) {
     const name = basename(path);
     const opened = open(path);
+    // the check that waits for it tells why it failed, unless that stops earlier
+    opened.catch(() => {});
     // both slice the file, so they run at the same time
     await Promise.all([
       check(`${name}: every part has its name, size, place and filament, and slices`, async () => {
@@ -389,7 +391,8 @@ if (given.length) {
       }),
       check(`${name}: every body is printed in its filament, with "Classic" walls`, () => slotProblems(path)),
     ]);
-    for (const note of await opened.then(advice, () => [])) console.log(`note ${name}: ${note}`);
+    const notes = await opened.then((sliced) => [...advice(sliced), ...read3mf(path, true).untyped.map((entry) => `${entry} has no content type, which the standard asks for. OrcaSlicer does not mind`)], () => []);
+    for (const note of notes) console.log(`note ${name}: ${note}`);
   }
 } else {
   const plain = open(write("plain", sample));

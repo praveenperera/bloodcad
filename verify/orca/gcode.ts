@@ -80,7 +80,7 @@ export function filamentIn(gcode: string, feature: RegExp, places: { low: Point;
 
 /** Size of a cell of the grid that a layer is drawn into, in mm */
 const CELL = 0.05;
-/** A face this close to the middle of a layer counts for the slicer or not, by rounding, in mm */
+/** A corner this close to the middle of a layer lies above or below it for the slicer, by rounding, in mm */
 const LEVEL = 1e-3;
 
 /** A body as triangles where it stands on its plate. `paint` has the slots of its painted faces, which may reach any place */
@@ -95,23 +95,29 @@ function onRaft(bodies: Placed[], start: number): Placed[] {
 /**
  * Finds where rows of cells enter and leave a body at a height. While the heights rise from one call to the next, only the
  * triangles around each one are looked at. The result holds until the next call
+ *
+ * Corners at the height itself count as below it when `over` is set, and as above it otherwise. So a level face there makes a
+ * difference, and a slope is cut at the same place either way
  */
-export function rowsThrough(triangles: Point[][], y0: number, rows: number): (z: number) => number[][] {
+export function rowsThrough(triangles: Point[][], y0: number, rows: number): (z: number, over: boolean) => number[][] {
   const lowest = triangles.map((t) => Math.min(t[0][2], t[1][2], t[2][2])), waiting = [...triangles.keys()].sort((a, b) => lowest[a] - lowest[b]);
   const crossings: number[][] = Array.from({ length: rows }, () => []);
   let here: Point[][] = [], met = 0, last = -Infinity;
-  return (z) => {
+  return (z, over) => {
+    const side = z + (over ? LEVEL : -LEVEL);
     // layers of very different heights can have their middles in another order
     if (z < last) [here, met] = [[], 0];
     last = z;
     for (const row of crossings) row.length = 0;
-    here = here.filter((t) => t[0][2] > z || t[1][2] > z || t[2][2] > z);
-    while (met < waiting.length && lowest[waiting[met]] <= z) here.push(triangles[waiting[met++]]);
+    here = here.filter((t) => t[0][2] > z - LEVEL || t[1][2] > z - LEVEL || t[2][2] > z - LEVEL);
+    while (met < waiting.length && lowest[waiting[met]] <= z + LEVEL) here.push(triangles[waiting[met++]]);
     for (const t of here) {
-      if (t[0][2] > z === t[1][2] > z && t[1][2] > z === t[2][2] > z) continue;
+      const [first, second, third] = [t[0][2] > side, t[1][2] > side, t[2][2] > side];
+      if (first === second && second === third) continue;
       // the plane passes one corner on its way to each of the other two
-      const alone = t[0][2] > z === t[1][2] > z ? 2 : t[0][2] > z === t[2][2] > z ? 1 : 0;
-      const from = t[alone], p = t[(alone + 1) % 3], q = t[(alone + 2) % 3], toP = (z - from[2]) / (p[2] - from[2]), toQ = (z - from[2]) / (q[2] - from[2]);
+      const alone = first === second ? 2 : first === third ? 1 : 0;
+      const from = t[alone], p = t[(alone + 1) % 3], q = t[(alone + 2) % 3];
+      const toP = Math.min(1, Math.max(0, (z - from[2]) / (p[2] - from[2]))), toQ = Math.min(1, Math.max(0, (z - from[2]) / (q[2] - from[2])));
       let [ax, ay, bx, by] = [from[0] + toP * (p[0] - from[0]), from[1] + toP * (p[1] - from[1]), from[0] + toQ * (q[0] - from[0]), from[1] + toQ * (q[1] - from[1])];
       if (ay > by) [ax, ay, bx, by] = [bx, by, ax, ay];
       for (let row = Math.max(0, Math.ceil((ay - y0) / CELL - 0.5)); row < rows; row++) {
@@ -123,12 +129,6 @@ export function rowsThrough(triangles: Point[][], y0: number, rows: number): (z:
     for (const row of crossings) row.sort((p, q) => p - q);
     return crossings;
   };
-}
-
-/** Whether a face is so flat that its place changes by more than a part of a cell between the two heights around a cut */
-function isFlat([a, b, c]: Point[]): boolean {
-  const [ux, uy, uz, vx, vy, vz] = [b[0] - a[0], b[1] - a[1], b[2] - a[2], c[0] - a[0], c[1] - a[1], c[2] - a[2]];
-  return Math.abs(ux * vy - uy * vx) * 2 * LEVEL > Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz) * (CELL / 4);
 }
 
 /** Cells of a grid over a layer, with the place of its corner */
@@ -210,19 +210,19 @@ export function leftOut(object: Placed[], layers: Layer[], raft = false): string
     // `compare` looks at four cells in one step
     const done: Uint8Array[] = [], grid = () => done.pop()?.fill(0) ?? new Uint8Array(Math.ceil((columns * rows) / 4) * 4);
     const empty = grid(), inside = grid(), open = grid();
-    const flat = triangles.filter(isFlat).map((t) => [Math.min(t[0][2], t[1][2], t[2][2]), Math.max(t[0][2], t[1][2], t[2][2])]);
+    const corners = Float64Array.from(new Set(triangles.flatMap((t) => t.map((p) => p[2]))));
     const rowsAt = rowsThrough(triangles, y0, rows);
-    const section = (z: number) => {
-      if (z <= z0 || z >= z1) return empty;
+    const section = (z: number, over: boolean) => {
+      if (z < z0 - LEVEL || z > z1 + LEVEL) return empty;
       const cells = grid();
-      rowsAt(z).forEach((row, j) => { for (let k = 0; k + 1 < row.length; k += 2) mark(cells, j * columns, columns, (row[k] - x0) / CELL, (row[k + 1] - x0) / CELL); });
+      rowsAt(z, over).forEach((row, j) => { for (let k = 0; k + 1 < row.length; k += 2) mark(cells, j * columns, columns, (row[k] - x0) / CELL, (row[k + 1] - x0) / CELL); });
       return cells;
     };
     const cells = ({ top, height, lines }: Layer): Cells => {
       const printed = grid(), middle = top - height / 2;
       for (const line of lines) if (own.has(line.slot)) draw({ cells: printed, columns, rows, x0, y0 }, line);
-      // without a flat face there, both are the same
-      const below = section(middle - LEVEL), above = flat.some(([low, high]) => low <= middle + LEVEL && high >= middle - LEVEL) ? section(middle + LEVEL) : below;
+      // without a corner there, nothing starts or ends at the cut
+      const below = section(middle, false), above = corners.some((z) => Math.abs(z - middle) <= LEVEL) ? section(middle, true) : below;
       return { top, below, above, printed };
     };
     let [missing, all, first] = [0, 0, 0], last: Cells | undefined;
