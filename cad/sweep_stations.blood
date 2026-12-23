@@ -62,23 +62,24 @@ fn Wire.stations(w: Wire, reach: f64, tolerance: Tolerance) -> Vec<Station> fail
 }
 
 /// The change of an outline on its way, besides what `SweepOutline` says. The turn is in degrees
-struct SweepMotion { turn: SweepLaw, x: SweepLaw, y: SweepLaw, guided: bool }
+struct SweepMotion { turn: SweepLaw, sizes: SweepSizes, guided: bool }
 
 /// How far a wall turns between two shares and how it moves, as `Tolerance.wall_steps` takes them
 fn SweepMotion.between(m: SweepMotion, s: SweepOutline, from: f64, to: f64) -> (f64, (f64, f64)) {
     let (turn, spin) = m.turn.motion(from, to)
-    let (x, y) = (m.x.motion(from, to), m.y.motion(from, to))
+    let (x, y) = (m.sizes.x.motion(from, to), m.sizes.y.motion(from, to))
     let (rate, bend) = (x.0.max(y.0), x.1.max(y.1))
+    let (right, up) = (m.sizes.right.motion(from, to), m.sizes.up.motion(from, to))
     let own = s.motion_between(from, to)
-    let largest = m.x.most().max(m.y.most())
+    let largest = m.sizes.most()
     let radian = std.f64.PI / 180.0
-    (turn * radian, (rate * s.reach + own.0 * largest, bend * s.reach + own.1 * largest + 2.0 * rate * own.0 + spin * radian * s.reach * largest))
+    (turn * radian, (rate * s.reach + own.0 * largest + right.0.hypot(up.0), bend * s.reach + own.1 * largest + 2.0 * rate * own.0 + right.1.hypot(up.1) + spin * radian * m.sizes.reach(s.reach)))
 }
 
 /// The path as stops for an outline that changes on the way
 fn Wire.stations_with(w: Wire, s: SweepOutline, m: SweepMotion, length: f64, tolerance: Tolerance) -> Vec<Station>
 fails { FeatureError } {
-    let reach = s.reach * m.x.most().max(m.y.most())
+    let reach = m.sizes.reach(s.reach)
     let (radians, motion) = m.between(s, 0.0, 1.0)
     let moves = 2.0 * (motion.0 + reach * radians)
     let bends = false
@@ -90,7 +91,7 @@ fails { FeatureError } {
     let cuts: Vec<(f64, bool)> = []
     for c in s.way { cuts.push((c, true)) }
     for c in s.extra { cuts.push((c, false)) }
-    for l in [m.x.knots.view_of(), m.y.knots.view_of()] { for k in l { if !m.guided || k.slope != k.leave { cuts.push((k.at, true)) } } }
+    for l in [m.sizes.x.knots.view_of(), m.sizes.y.knots.view_of(), m.sizes.right.knots.view_of(), m.sizes.up.knots.view_of()] { for k in l { if !m.guided || k.slope != k.leave { cuts.push((k.at, true)) } } }
     for k in m.turn.knots { cuts.push((k.at, true)) }
     cuts.sort_by { a, b => if a.0 < b.0 { Ordering.Less } else if a.0 > b.0 { Ordering.Greater } else { Ordering.Equal } }
     let rough: Vec<Station> = [stops[0]]

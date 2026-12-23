@@ -665,7 +665,7 @@ are checked before that rounding.
 | `first-layer` | What the spread of the first layer leaves of the gap between such bodies, in mm | at least 0.03 | **only warns** |
 | `bed` | How far the part sticks out of the printer's space, in mm | 0 | fails |
 | `contact` | Area on the bed in mm² | at least `least_contact` | fails |
-| `body-width` | The narrowest stroke of a body in a part of several, in mm, in cuts between its flat faces and along them. A pointed end does not count. The part as a whole can be thick enough there | 0.4 | **only warns** |
+| `body-width` | The narrowest stroke of a body in a part of several, in mm, in cuts between its flat faces and along them. A pointed end does not count. OrcaSlicer leaves out thinner ones, and an empty groove stays, see [orcaslicer.md](orcaslicer.md#several-filaments) | 0.5, and 0.55 for a body on the bed | **only warns** |
 | `overlap` | Material that two parts share in the finished object, in mm³. Also that of two bodies of one part. For pressed parts, how deep they overlap, in mm | 0, or what the model says | fails |
 | `clearance` | A gap that you asked for, in mm. An overlap counts below zero | the gap ± `within` | fails |
 | `fill` | Material of a split part that none of its pieces and pins has, in mm³ | the gaps of its joints | fails |

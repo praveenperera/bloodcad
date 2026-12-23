@@ -16,7 +16,7 @@ let light = part.infilled(gyroid, 1.2, cad.Sampling.cell(0.5)?)?
 | --- | --- |
 | Describe a shape by its distance | `Implicit`, with `union`, `cut`, `smooth_union`, `offset`, `onion`, `sweep` and more |
 | Let a number change from place to place | `Graded` |
-| Make a lattice | `Implicit.lattice` for walls, `Implicit.struts` for bars |
+| Make a lattice | `Implicit.lattice` for walls, `Implicit.struts` for bars along x, y and z. For exact bars between any points see [frames](features.md#frames-and-trusses) |
 | Fill a solid | `Solid.infilled` with a closed wall, `Solid.latticed` without |
 | Grow, hollow or combine solids | `Solid.voxel_offset`, `Solid.voxel_shell`, `voxel_union`, `voxel_cut`, `voxel_intersect` |
 | Do several such steps on one grid | `Solid.sampled_on`, then `Field.union`, `Field.offset`, `Field.shell` and `Field.to_solid` |
@@ -68,6 +68,52 @@ unchanged. Where both solids end in the same plane, the blend ends flush with it
   of the blend, though never beyond the part's outer bounds
 - Solids whose surfaces do not meet are refused with `ImplicitError.Apart`. Use
   `fillet` for plain edges, since it is exact and produces fewer triangles
+
+## Walls that the exact way refuses
+
+`shell`, `hollow`, `shell_around`, and `offset` put the old faces back together, and fail
+with `TooLarge` or `Tangled` where that does not work, as for a pipe that goes from a circle to
+a long oval.
+`any_shell`, `any_hollow`, `any_shell_around`, and `any_offset` take the same arguments.
+They try the exact way first, and then build the new faces on a grid. They also do so if no
+file can hold the exact result, or if the exact way could take a minute or more. The result
+says which way it was:
+
+```blood
+// a wall of 2.4 mm around a pipe from a circle to an oval, open at both ends
+let made = cad.any_shell_around(pipe, pipe.faces_at([cad.ORIGIN, cad.v3(0.0, 0.0, 40.0)])?, 2.4)?
+let note = match made.way {
+    .Exact => "exact"
+    .Grid { cell, error, left_out } => "cells of $cell mm, off by up to $error mm, missing: $left_out mm"
+}
+// made.solid is the part
+```
+
+- **Old faces stay exact.** For a wall inside the surface that is the whole outside,
+  and for a wall around it the inside. Only the new faces come from the grid. For
+  `any_offset` that is the whole surface
+- **`error`** is a limit. No place on a new face is farther than this from its right place,
+  measured from the facets of the old faces.
+  It is usually below half a cell, and largest along edges, which come out rounded. For
+  `any_hollow` and `any_offset` the right place is a matter of distance alone. At an open
+  face it is where the wall ends, by the same rules as in `shell`. In an inner corner with
+  slanted faces beside the open one those rules can leave a notch, or cover a corner of the
+  opening. `error` does not tell of that, so look at such a place
+- **The cells** are a quarter of the thickness, or up to half of it for a large part, and
+  smaller for a thick wall on a small part. Give another size after the tolerance, half of
+  the thickness at most:
+  `cad.any_shell_around(pipe, open, 2.4, cad.Tolerance.standard(), .Some(0.4))`
+- **`left_out`** tells how far the narrow parts that are missing reach from the new faces,
+  or 0 if nothing more than a cell away is missing. A slit or a narrow end of a hollow gets
+  filled if no ball with a radius of one cell fits, so the wall is thicker there. A thin
+  post that shrinks can go away, and a wall around a part can lose a sharp tip at its end.
+  Loose bits of a wall go away if they are smaller than 64 cells. An open face that would
+  stay closed is refused, as `ImplicitError.TooThin`. Smaller cells help with all of these
+- **The end of a wall around a part** lies in the plane of the open face, up to a
+  twentieth of a cell short of it. Its outer edge can be off by up to a cell where it
+  does not run along the grid
+- **Volume**, against the exact way for 20 parts with walls of 1.2 and 2.5 mm: within
+  0.7 %, and 1 % where narrow ends are missing
 
 ## How exact it is
 
@@ -163,6 +209,9 @@ measured in a release build on a 16-core desktop CPU with other work running:
 | Hollow it | 1,141,000 | 0.5 to 1.6 s |
 | Grow it by 2 mm | 623,000 | 0.5 to 1.4 s |
 | Repair it with a triangle missing | 588,000 | 4 to 5 s |
+
+A pipe of 16 mm with a slanted branch, 42 mm high, takes 2 s of CPU time for a 1.2 mm wall with
+0.3 mm cells.
 
 A 3 mm blend around a radius-6 post takes 0.6 s of CPU time with 0.3 mm
 cells, and 4 s with 0.15 mm, running across all cores. Its grid spans the

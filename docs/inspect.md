@@ -327,8 +327,10 @@ GLB files are in meters. When an app wrote other lengths, name them: `read_glb(b
 Look at `bounds` before you print.
 
 Most of these models have open borders, so `to_solids` refuses them and `repair` closes them. Holes
-are measured before you make the model smaller. If `repair` fails, `voxel_repair` in
-[fields.md](fields.md) makes a solid from a grid. A dense scan is slow to work with, so take
+are measured before you make the model smaller. At any width, `repair` closes only holes with up to
+200 corners, unless they are flat. The ragged bottom of a phone scan often has more or folds over
+itself, and gives `HoleTooLarge` or `CrossesItself`. Then `voxel_repair` in [fields.md](fields.md)
+makes a solid from a grid, and `cad.cut` with a large box below gives it a flat base. A dense scan is slow to work with, so take
 [triangles away](#fewer-triangles).
 
 `color` on a part is its plain color, and `painted` gives the bodies with the plain colors of

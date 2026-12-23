@@ -35,3 +35,17 @@ test "drawings that were refused without need go on a tube" {
         assert v.faults == [] && v.refused == [] && v.solids == 1
     }
 }
+
+/// Inlays laid on a face and projected onto it, with a foot and without
+fn inlays_hold(first: u64) -> bool {
+    let (solids, faults): (u64, u64) = (0, 0)
+    for seed in first..(first + 6) {
+        let v = inlay_judge(seed)
+        solids += v.solids
+        faults += v.faults.len()
+    }
+    faults == 0 && solids >= 8
+}
+
+test "inlays fill their walls together with the body" { assert inlays_hold(1) }
+test "more inlays fill their walls together with the body" { assert inlays_hold(21) }

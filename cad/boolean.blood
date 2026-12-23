@@ -38,11 +38,11 @@ fn pair_stops(mut stops: Vec<Stop>, left: u64, right: u64, mut seams: Vec<Seam>)
 /// Which points of an input survive, and how often. A negative count faces the other way
 struct Kept { times: Vec<i64>, first: Vec<u64> }
 
-fn keep_points(s: Solid, move times: Vec<i64>, mut points: Vec<V3>) -> Kept {
+fn keep_points(at: [V3], move times: Vec<i64>, mut points: Vec<V3>) -> Kept {
     let first: Vec<u64> = []
-    for v in 0..s.points.len() {
+    for v in 0..at.len() {
         first.push(points.len())
-        for _ in 0..times_over(times[v]) { points.push(s.points[v]) }
+        for _ in 0..times_over(times[v]) { points.push(at[v]) }
     }
     Kept { times, first }
 }
@@ -52,38 +52,55 @@ fn keep_points(s: Solid, move times: Vec<i64>, mut points: Vec<V3>) -> Kept {
 /// A stop on the line where a face of the first solid meets a face of the second
 @derive(Copy) struct Trace { first: u64, second: u64, vertex: u64, starts: bool }
 
+/// The seams between the faces so far, with the ends of those between two solids and the sides that copies take
+struct Seams { all: Vec<Seam>, traces: Vec<Trace>, rims: Vec<Rim> }
+
+/// How the numbers of one solid follow those of the other
+///
+/// `faces` and `sides` come before the faces of its cutout and the sides of the whole solid. `outside` stands for the
+/// faces of all triangles that a cutout left out
+@derive(Copy) struct Numbering { faces: u64, sides: u64, outside: u64 }
+
 /// Splits the edges of one solid at the crossings and keeps the parts that survive
-fn cut_edges(s: Solid, kept: Kept, hits: [Hit], hit_vertex: [u64], sign: i64, role: Role, offset: u64,
-    points: [V3], mut seams: Vec<Seam>, mut traces: Vec<Trace>) {
+///
+/// The seams come in the order that the edges have in the whole solid, as this decides where the clipper starts
+fn cut_edges(s: Cutout, whole: Solid, at_nudge: [V3], kept: Kept, hits: [Hit], hit_vertex: [u64], sign: i64, role: Role,
+    number: Numbering, points: [V3], mut seams: Seams) {
     // hits come sorted by edge
     let at: u64 = 0
     let stops: Vec<Stop> = []
+    let borrowed = s.borrowed(whole)
+    let next: u64 = 0
     for h in 0..s.corners.len() {
+        while next < borrowed.len() && borrowed[next].0 < s.side_in_whole(h) {
+            seams.borrow(s, borrowed[next], kept, number)
+            next += 1
+        }
         if !s.leads(h) { continue }
         let from = s.corners[h]
         let to = s.corners[after(h)]
-        let left = h / 3
-        let right = s.pair[h] / 3
+        let left = h / 3 + number.faces
+        let right = if s.pair[h] is .Some(g) { g / 3 + number.faces } else { number.outside }
         if at == hits.len() || hits[at].edge != h {
             // untouched edges survive whole
             let n = kept.times[from]
             for i in 0..times_over(n) {
                 let a = kept.first[from] + i
                 let b = kept.first[to] + i
-                seams.push(if n > 0 { Seam { from: a, to: b, left: left + offset, right: right + offset } }
-                    else { Seam { from: b, to: a, left: left + offset, right: right + offset } })
+                if s.pair[h] == .None { seams.rims.push(Rim { seam: 2 * seams.all.len() + 1, side: number.sides + whole.pair[s.side_in_whole(h)] }) }
+                seams.all.push(if n > 0 { Seam { from: a, to: b, left, right } } else { Seam { from: b, to: a, left, right } })
             }
             continue
         }
         stops.clear()
-        let line = s.points[to].minus(s.points[from])
+        let line = at_nudge[to].minus(at_nudge[from])
         let n = kept.times[from]
         for i in 0..times_over(n) {
-            stops.push(Stop { place: line.dot(s.points[from]), vertex: kept.first[from] + i, starts: n > 0 })
+            stops.push(Stop { place: line.dot(at_nudge[from]), vertex: kept.first[from] + i, starts: n > 0 })
         }
         n = kept.times[to]
         for i in 0..times_over(n) {
-            stops.push(Stop { place: line.dot(s.points[to]), vertex: kept.first[to] + i, starts: n < 0 })
+            stops.push(Stop { place: line.dot(at_nudge[to]), vertex: kept.first[to] + i, starts: n < 0 })
         }
         while at < hits.len() && hits[at].edge == h {
             let change = sign * hits[at].s
@@ -93,18 +110,29 @@ fn cut_edges(s: Solid, kept: Kept, hits: [Hit], hit_vertex: [u64], sign: i64, ro
                 stops.push(Stop { place: line.dot(points[vertex]), vertex, starts })
                 // where the edge ends, its left face goes on along the line between the faces
                 let face = hits[at].face
+                let (own, across) = (left - number.faces, right - number.faces)
                 if role == .FirstCuts {
-                    traces.push(Trace { first: left, second: face, vertex, starts: !starts })
-                    traces.push(Trace { first: right, second: face, vertex, starts })
+                    seams.traces.push(Trace { first: own, second: face, vertex, starts: !starts })
+                    seams.traces.push(Trace { first: across, second: face, vertex, starts })
                 } else {
-                    traces.push(Trace { first: face, second: left, vertex, starts })
-                    traces.push(Trace { first: face, second: right, vertex, starts: !starts })
+                    seams.traces.push(Trace { first: face, second: own, vertex, starts })
+                    seams.traces.push(Trace { first: face, second: across, vertex, starts: !starts })
                 }
             }
             at += 1
         }
-        pair_stops(mut stops, left + offset, right + offset, mut seams)
+        pair_stops(mut stops, left, right, mut seams.all)
     }
+    for b in borrowed[next..] { seams.borrow(s, b, kept, number) }
+}
+
+/// Adds the seam of an edge that a left-out triangle stands for. No crossing comes near one
+fn Seams.borrow(mut seams: Seams, s: Cutout, edge: (u64, u64), kept: Kept, number: Numbering) {
+    let (side, h) = edge
+    let (from, to) = (s.corners[after(h)], s.corners[h])
+    if kept.times[from] == 0 { return }
+    seams.rims.push(Rim { seam: 2 * seams.all.len(), side: number.sides + side })
+    seams.all.push(Seam { from: kept.first[from], to: kept.first[to], left: number.outside, right: h / 3 + number.faces })
 }
 
 /// How far a corner without a way outward moves along its normal, in hairs, one try after the other
@@ -116,11 +144,21 @@ const STUCK_REACHES: [f64; 3] = [4.0, 0.0, -4.0]
 /// Joins, cuts or intersects two solids
 ///
 /// Only a corner that has no way outward gives a reason to try again, as every other flat clears its neighbor
-fn combine(p: Solid, q: Solid, op: Operation) -> Solid fails { ShapeError } {
-    let made = try combine_moved(p, q, op, STUCK_REACHES[0])
+fn combine(p: Solid, q: Solid, op: Operation) -> Solid fails { ShapeError } { combine_marked(p, q, op)?.solid }
+
+/// How much of two solids a Boolean looks at. `Changed` leaves out what cannot meet the other solid and what is known to
+/// be clean. `All` leaves out nothing, takes much longer on a large part, and has to give the same result
+@derive(Copy, Eq) enum Look { Changed, All }
+
+/// The same, with a mark for each triangle that may be new
+///
+/// A triangle without a mark is one of `p` or `q` as it was, with the same corners. When a solid is not `at_rest`, all of
+/// its triangles have a mark
+fn combine_marked(p: Solid, q: Solid, op: Operation, look: Look = .Changed) -> Settled fails { ShapeError } {
+    let made = try combine_moved(p, q, op, STUCK_REACHES[0], look)
     if made is .Err(.Tangled) && p.has_stuck_corner() {
         for k in 1..STUCK_REACHES.len() {
-            made = try combine_moved(p, q, op, STUCK_REACHES[k])
+            made = try combine_moved(p, q, op, STUCK_REACHES[k], look)
             if made is .Err(.Tangled) { continue }
             break
         }
@@ -128,14 +166,19 @@ fn combine(p: Solid, q: Solid, op: Operation) -> Solid fails { ShapeError } {
     made?
 }
 
-fn combine_moved(p: Solid, q: Solid, op: Operation, stuck_reach: f64) -> Solid fails { ShapeError } {
-    let a = p.bounds()
-    let b = q.bounds()
+fn combine_moved(p: Solid, q: Solid, op: Operation, stuck_reach: f64, look: Look) -> Settled fails { ShapeError } {
+    let (a, b) = (p.bounds(), q.bounds())
     let whole = a.join(b)
     let slack = 1e-9 * (whole.size().len() + whole.low.len() + whole.high.len())
-    let k = Pairing.new(p, q, if op == .Union { 1.0 } else { -1.0 }, stuck_reach)
-    let tree_p = p.tree(slack + 4.0 * HAIR)
-    let tree_q = q.tree(slack + 4.0 * HAIR)
+    // points of the first solid look for the second one above them, and those of the second for the first one below.
+    // The hair takes a point no farther than 4 of its lengths
+    let far = std.f64.INFINITY
+    let (room_p, room_q) = (b.grown(slack + 16.0 * HAIR), a.grown(slack + 16.0 * HAIR))
+    let near_p = if look == .All { p.cutout_whole(a) } else { p.cutout(a, Bounds { low: v3(room_p.low.x, room_p.low.y, -far), high: room_p.high }) }
+    let near_q = if look == .All { q.cutout_whole(b) } else { q.cutout(b, Bounds { low: room_q.low, high: v3(room_q.high.x, room_q.high.y, far) }) }
+    let k = Pairing.new(p, near_p, near_q, if op == .Union { 1.0 } else { -1.0 }, stuck_reach)
+    let tree_p = k.p.tree(slack + 4.0 * HAIR)
+    let tree_q = k.q.tree(slack + 4.0 * HAIR)
     let hits_p = k.hits(tree_q, .FirstCuts)
     let hits_q = k.hits(tree_p, .SecondCuts)
     // how often a point counts, from how often the other solid surrounds it
@@ -143,12 +186,12 @@ fn combine_moved(p: Solid, q: Solid, op: Operation, stuck_reach: f64) -> Solid f
     let base_p: i64 = if op == .Intersect { 0 } else { 1 }
     let base_q: i64 = if op == .Union { 1 } else { 0 }
     let points: Vec<V3> = []
-    let kept_p = keep_points(p, [base_p + sign * w for w in k.winding(tree_q, .FirstCuts, hits_p)], mut points)
-    let kept_q = keep_points(q, [base_q + sign * w for w in k.winding(tree_p, .SecondCuts, hits_q)], mut points)
+    let kept_p = keep_points(k.p.at, [base_p + sign * w for w in k.winding(tree_q, .FirstCuts, hits_p)], mut points)
+    let kept_q = keep_points(k.q.at, [base_q + sign * w for w in k.winding(tree_p, .SecondCuts, hits_q)], mut points)
     // the same points with the hair, where the outlines of all faces are free of crossings and contacts
     let nudged: Vec<V3> = []
-    keep_points(k.p, kept_p.times.clone(), mut nudged)
-    keep_points(q, kept_q.times.clone(), mut nudged)
+    keep_points(k.moved, kept_p.times.clone(), mut nudged)
+    keep_points(k.q.at, kept_q.times.clone(), mut nudged)
     let new_p: Vec<u64> = []
     for h in hits_p {
         new_p.push(points.len())
@@ -159,61 +202,71 @@ fn combine_moved(p: Solid, q: Solid, op: Operation, stuck_reach: f64) -> Solid f
         new_q.push(points.len())
         for _ in 0..times_over(h.s) { points.push(h.at); nudged.push(h.nudged) }
     }
-    let seams: Vec<Seam> = []
-    let traces: Vec<Trace> = []
-    let faces_p = p.triangle_count()
-    let faces = faces_p + q.triangle_count()
-    cut_edges(k.p, kept_p, hits_p, new_p, sign, .FirstCuts, 0, nudged, mut seams, mut traces)
-    cut_edges(q, kept_q, hits_q, new_q, sign, .SecondCuts, faces_p, nudged, mut seams, mut traces)
+    let faces_p = k.p.triangles.len()
+    let faces = faces_p + k.q.triangles.len()
+    let seams = Seams { all: [], traces: [], rims: [] }
+    cut_edges(k.p, p, k.moved, kept_p, hits_p, new_p, sign, .FirstCuts, Numbering { faces: 0, sides: 0, outside: faces }, nudged, mut seams)
+    cut_edges(k.q, q, k.q.at, kept_q, hits_q, new_q, sign, .SecondCuts, Numbering { faces: faces_p, sides: p.corners.len(), outside: faces }, nudged, mut seams)
+    let Seams { all: seams, traces, rims } = move seams
     trace_seams(mut traces, faces_p, nudged, mut seams)
-    if seams.len() == 0 { fail .Nothing }
 
     let weave = Weave.new()
     let clipper = Clipper.new()
     clipper.next_edge = seams.len()
-    let sides = FaceSides.new(seams, faces)
-    let inputs = p.faces.followed_by(q.faces)
-    let of: Vec<FaceNumber> = []
+    let sides = FaceSides.new(seams, faces + 1)
+    let from: Vec<u64> = []
     for f in 0..faces {
-        let normal = if f < faces_p { k.p.normal(f) } else {
-            let n = q.normal(f - faces_p)
+        let normal = if f < faces_p { k.p.normal(f, k.moved) } else {
+            let n = k.q.normal(f - faces_p, k.q.at)
             if op == .Cut { n.times(-1.0) } else { n }
         }
         sides.fill(f, seams, nudged, normal, mut clipper, mut weave)
-        while of.len() < weave.corners.len() / 3 { of.push(inputs.of[f]) }
+        while from.len() < weave.corners.len() / 3 { from.push(f) }
     }
-    if op == .Cut {
-        for i in p.face_count()..inputs.surfaces.len() { inputs.surfaces[i] = inputs.surfaces[i].flipped() }
-    }
-    let .Some(raw) = weave.finish(points, Faces { of, ..inputs }) else { fail .Nothing }
-    let done = raw.proven_clean()?
+    let together = Assembly.new(points)
+    // triangles that nothing crossed are not new. But one from each solid can lie on each other without a crossing, so
+    // one solid counts as new wherever it is near the other, and the smaller part is less to look at
+    let few_p = k.p.triangles.len() < k.q.triangles.len()
+    let old_p = if few_p { Vec.filled(faces_p, false) } else { k.p.untouched(kept_p, hits_p, hits_q) }
+    let old_q = if few_p { k.q.untouched(kept_q, hits_q, hits_p) } else { Vec.filled(faces - faces_p, false) }
+    together.add(p, k.p, base_p == 1, weave.corners, from, old_p, 0, 0)
+    together.add(q, k.q, base_q == 1, weave.corners, from, old_q, faces_p, p.face_count())
+    let .Some(raw) = together.finish(p, q, weave, rims, op == .Cut) else { fail .Nothing }
+    let done = proven_clean(raw.solid, if look == .All { Vec.filled(raw.fresh.len(), true) } else { move raw.fresh })?
     // a skin that came with one of the solids is not for the Boolean to judge
     if done.skin && !p.has_skin() && !q.has_skin() { fail .Tangled }
-    done.solid
+    done
 }
 
 /// The surface without specks, slivers and folds
 ///
 /// A wall close to a speck in thickness can get holes when specks are merged away, and its sides then
 /// pass through each other. So a damaged result is cleaned again with a finer speck
-fn Solid.settled(raw: Solid) -> Solid fails { ShapeError } { raw.proven_clean()?.solid }
+fn Solid.settled(raw: Solid) -> Solid fails { ShapeError } { proven_clean(raw, Vec.filled(raw.triangle_count(), true))?.solid }
 
-/// A solid free of tangles, and whether it has a skin
-struct Settled { solid: Solid, skin: bool }
+/// A solid free of tangles, and whether it has a skin. `changed` marks the triangles that may be new
+struct Settled { solid: Solid, skin: bool, changed: Vec<bool> }
 
-fn Solid.proven_clean(raw: Solid) -> Settled fails { ShapeError } {
+/// `fresh` marks the triangles that need a look. All others come from a solid at rest
+fn proven_clean(raw: Solid, fresh: [bool]) -> Settled fails { ShapeError } {
     let fair: Option<Settled> = .None
     for speck in [SPECK, SPECK / 10.0, FINEST] {
-        let .Some(clean) = raw.cleaned(speck) else {
+        // a solid at rest is so for the first speck and no other
+        let cleaned = if speck == SPECK { raw.cleaned_near(fresh, speck) } else { raw.cleaned_near(Vec.filled(fresh.len(), true), speck) }
+        let .Some(clean) = cleaned else {
             if speck == SPECK { fail .Nothing }
             break
         }
         let (crease, needle) = (0.5 * speck, 1.5 * speck)
-        let strict = clean.flaws(LEVEL / 10.0, crease, needle)
-        if !strict.tangled { return Settled { solid: clean, skin: strict.skin } }
+        let strict = clean.solid.flaws_near(clean.changed, LEVEL / 10.0, crease, needle)
+        if !strict.tangled {
+            let solid = clean.solid
+            solid.at_rest = speck == SPECK && clean.at_rest && !strict.doubtful
+            return Settled { solid, skin: strict.skin, changed: clean.changed }
+        }
         if fair is .Some(_) { continue }
-        let mild = clean.flaws(DEEP, crease, needle)
-        if !mild.tangled { fair = .Some(Settled { solid: clean, skin: mild.skin }) }
+        let mild = clean.solid.flaws_near(clean.changed, DEEP, crease, needle)
+        if !mild.tangled { fair = .Some(Settled { solid: clean.solid, skin: mild.skin, changed: clean.changed }) }
     }
     // a flaw too small to see is better than no result
     let .Some(s) = fair else { fail .Tangled }
@@ -326,17 +379,6 @@ fn FaceSides.fill(f: FaceSides, face: u64, seams: [Seam], points: [V3], normal: 
         }
     }
     clipper.clip(mut weave)
-}
-
-/// Resolves which triangle sides lie opposite each other
-fn Weave.finish(w: Weave, points: [V3], move faces: Faces) -> Option<Solid> {
-    if w.corners.len() == 0 { return .None }
-    let pair: Vec<u64> = Vec.filled(w.corners.len(), 0u64)
-    for link in settle_joins(w.joins) {
-        pair[link.0] = link.1
-        pair[link.1] = link.0
-    }
-    .Some(Solid.from_sides(points, w.corners, pair, .Some(faces)))
 }
 
 /// Follows the joins through named edges and vanished slivers until each links two triangle sides

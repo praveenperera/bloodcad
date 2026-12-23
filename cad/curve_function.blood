@@ -12,12 +12,13 @@ const FUNCTION_LOOKS: [f64; 7] = [0.11, 0.23, 0.37, 0.5, 0.64, 0.79, 0.9]
 /// Curve through the places that a function gives for the numbers from `from` to `to`, such as the turns of a spring
 /// whose radius and climb change
 ///
-/// It stays within a tenth of the tolerance of the function, so that a sweep along it keeps its own tolerance. The
-/// function has to be smooth. At a corner the wire bends very tightly, so make a wire for each side and use
+/// It stays within a tenth of the tolerance of the function, so that a sweep along it keeps its own tolerance, but no
+/// closer than 0.00002 mm, below which two places count as the same. The function has to be smooth, but it may start
+/// slowly or rest on its way. At a corner the wire bends very tightly, so make a wire for each side and use
 /// `Wire.joined`.
 ///
-/// Fails with `TooFine` where the function jumps or needs more pieces than a wire may have, and with `Degenerate`
-/// where it stands still
+/// Fails with `TooFine` where the function jumps or needs more pieces than a wire may have, with `Degenerate` if it
+/// never moves, and with `OutOfReach` where it gives no number or one that is too large
 pub fn Wire.along(from: f64, to: f64, place: (f64) -> V3, tolerance: Tolerance = Tolerance.standard()) -> Wire fails { ShapeError } {
     let whole = to - from
     if !(whole.abs() > 0.0 && whole.abs() < std.f64.INFINITY) { fail .Degenerate }
@@ -29,25 +30,26 @@ pub fn Wire.along(from: f64, to: f64, place: (f64) -> V3, tolerance: Tolerance =
         open.push((k.to_f64() / FUNCTION_PIECES.to_f64(), (k + 1).to_f64() / FUNCTION_PIECES.to_f64(), 0))
     }
     let curves: Vec<SpaceCurve> = []
-    // told only at the end, as tiny pieces beside a jump stand still as well
-    let stands = false
+    // where the next curve starts
+    let start = function_at(place, from, whole, 0.0)?
     while (try open.pop()) is .Ok(piece) {
         let (low, high, depth) = piece
-        let (a, b) = (place(from + whole * low), place(from + whole * high))
-        if !(a.in_reach() && b.in_reach()) { fail .OutOfReach }
+        let (a, b) = (function_at(place, from, whole, low)?, function_at(place, from, whole, high)?)
         let reach = (high - low) / 3.0
-        let (leave, arrive) = (function_slope(place, from, whole, low), function_slope(place, from, whole, high))
-        let c = SpaceCurve.Bezier { from: a, a: a.plus(leave.times(reach)), b: b.minus(arrive.times(reach)), to: b }
-        let (off, way) = (0.0f64, 0.0f64)
+        let leave = function_slope(place, from, whole, low)?.times(reach)
+        let arrive = function_slope(place, from, whole, high)?.times(reach)
+        let c = SpaceCurve.Bezier { from: a, a: a.plus(leave), b: b.minus(arrive), to: b }
+        let (off, way) = (0.0f64, b.minus(start).len())
         for k in FUNCTION_LOOKS {
-            let p = place(from + whole * (low + (high - low) * k))
-            if !p.in_reach() { fail .OutOfReach }
+            let p = function_at(place, from, whole, low + (high - low) * k)?
             off = off.max(c.at(k).minus(p).len())
-            way = way.max(p.minus(a).len())
+            way = way.max(p.minus(start).len())
         }
         if off <= near {
-            if way.max(b.minus(a).len()) <= SPECK { stands = true }
-            curves.push(c)
+            // a wire has no curve for a rest. The next one starts where the last one ends, a speck away at most
+            if way <= SPECK { continue }
+            curves.push(.Bezier { from: start, a: start.plus(leave), b: b.minus(arrive), to: b })
+            start = b
             continue
         }
         if depth == FUNCTION_HALVINGS || curves.len() + open.len() >= MOST_POINTS { fail .TooFine }
@@ -55,16 +57,28 @@ pub fn Wire.along(from: f64, to: f64, place: (f64) -> V3, tolerance: Tolerance =
         open.push((middle, high, depth + 1))
         open.push((low, middle, depth + 1))
     }
-    if stands { fail .Degenerate }
+    // a rest at the end leaves the last curve short of it by as little
+    let end = function_at(place, from, whole, 1.0)?
+    let last = (try curves.pop()).ok() ?? fail .Degenerate
+    if last is .Bezier { from: at, a, b, to } { last = .Bezier { from: at, a, b: b.plus(end.minus(to)), to: end } }
+    curves.push(last)
     Wire { curves }
 }
 
 /// How the place changes at a share of the way, for the whole way. The same for both pieces that meet there
-fn function_slope(place: (f64) -> V3, from: f64, whole: f64, share: f64) -> V3 {
+fn function_slope(place: (f64) -> V3, from: f64, whole: f64, share: f64) -> V3 fails { ShapeError } {
     let h = FUNCTION_STEP
-    if share < h { return function_at(place, from, whole, h).times(4.0).minus(function_at(place, from, whole, 0.0).times(3.0)).minus(function_at(place, from, whole, 2.0 * h)).times(0.5 / h) }
-    if share > 1.0 - h { return function_at(place, from, whole, 1.0).times(3.0).minus(function_at(place, from, whole, 1.0 - h).times(4.0)).plus(function_at(place, from, whole, 1.0 - 2.0 * h)).times(0.5 / h) }
-    function_at(place, from, whole, share + h).minus(function_at(place, from, whole, share - h)).times(0.5 / h)
+    // at the ends all three looks lie on one side
+    let first = std.f64.clamp(share - h, 0.0, 1.0 - 2.0 * h)
+    let (a, b, c) = (function_at(place, from, whole, first)?, function_at(place, from, whole, first + h)?, function_at(place, from, whole, first + 2.0 * h)?)
+    let (low, high) = (b.minus(a), c.minus(b))
+    let sum = if share < h { low.times(3.0).minus(high) } else if share > 1.0 - h { high.times(3.0).minus(low) } else { low.plus(high) }
+    sum.times(0.5 / h)
 }
 
-fn function_at(place: (f64) -> V3, from: f64, whole: f64, share: f64) -> V3 { place(from + whole * share) }
+/// The place at a share of the way, if it is a number within reach
+fn function_at(place: (f64) -> V3, from: f64, whole: f64, share: f64) -> V3 fails { ShapeError } {
+    let p = place(from + whole * share)
+    if !p.in_reach() { fail .OutOfReach }
+    p
+}
