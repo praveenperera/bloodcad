@@ -56,6 +56,22 @@ test "matrices compose, stretch and shear" {
     }
 }
 
+test "a tiny stretch or shear is kept, and a turn stays exact" {
+    provide { Native } {
+        let k = Kernel.open()?
+        defer Kernel.close(move k)
+        let shear = Matrix.from_rows([[1.0, 1e-9, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]])?
+        assert near(k.bounds(k.transform(k.vertex(at(1e3, 1e3, 1e3))?, shear)?)?.center().x - 1e3, 1e-6, 1e-9)
+        let longer = k.bounds(k.resize(k.box(1e3, 1e3, 1e3)?, .{ x: .Some(1000.004) })?)?.size()
+        assert close_to(longer, at(1000.004, 1e3, 1e3), 1e-5)
+
+        // a ball made of splines would lose far more volume than this allows
+        let turns = scaling(1.7)?
+        for i in 0..50u64 { turns = turns.then(turned(37.0, Axis { through: at(1.0, 2.0, 3.0), direction: Direction.new(1.0, i.to_f64(), 2.0)? }).matrix())? }
+        assert near(k.volume(k.transform(k.sphere(1.0)?, turns)?)? / (4.913 * 4.0 * PI / 3.0), 1.0, 1e-9)
+    }
+}
+
 fn resized(k: Kernel, to: NewSize) -> Vector needs { Native } fails { KernelError, GeometryError } {
     k.bounds(k.resize(k.box(1.0, 2.0, 4.0)?, to)?)?.size()
 }

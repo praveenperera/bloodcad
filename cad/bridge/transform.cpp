@@ -24,11 +24,11 @@ gp_Trsf similarity(const double* m) {
 }
 
 // a turn, mirror or even scale keeps planes and circles exact, and anything else turns them into splines.
-// the tolerance is loose because file formats round their rotations
+// `similarity` drops any stretch or shear, so the tolerance only covers the rounding of many turns in a row
 bool keeps_angles(const double* m) {
     const auto dot = [&](int a, int b) { return m[a] * m[b] + m[a + 4] * m[b + 4] + m[a + 8] * m[b + 8]; };
     const double size = (dot(0, 0) + dot(1, 1) + dot(2, 2)) / 3;
-    const double tolerance = 1e-5 * size;
+    const double tolerance = 1e-12 * size;
     return std::abs(dot(0, 1)) <= tolerance && std::abs(dot(0, 2)) <= tolerance && std::abs(dot(1, 2)) <= tolerance &&
            std::abs(dot(0, 0) - size) <= tolerance && std::abs(dot(1, 1) - size) <= tolerance;
 }

@@ -83,7 +83,8 @@ pub fn Kernel.rotate<K>(k: Kernel, shape: Shape<K>, degrees: f64, around: Axis =
 
 /// Applies any matrix, and proves again that the result is of the kind `K`. brepjs calls this `applyMatrix`
 ///
-/// Moves, turns, mirrors and even scales keep exact surfaces. A stretch or shear turns them into splines
+/// Moves, turns, mirrors and even scales keep exact surfaces. A stretch or shear turns them into splines, and
+/// so does a turn whose numbers were rounded. Build turns with `turned` to keep them exact
 pub fn Kernel.transform<K: Kind>(k: Kernel, shape: Shape<K>, by: Matrix) -> Shape<K> needs { Native } fails { KernelError } {
     transform_as(k, shape, by, "transform")?
 }
