@@ -15,7 +15,8 @@ pub enum SweepFrame {
 /// What `sweep` does along the path
 pub struct SweepOptions {
     pub frame: SweepFrame = .Steady
-    /// Sketch y points this way at the start, as nearly as the path allows
+    /// Sketch y points this way at the start, as nearly as the path allows. Sketch x then points to the left of
+    /// the way, seen with this up
     pub up: Direction = Z_AXIS
     pub twist: SweepTwist = .None
     pub size: SweepSize = .Same

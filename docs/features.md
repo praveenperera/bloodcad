@@ -109,7 +109,8 @@ also around a bend, use the `wall` of `sweep_between`, as `models/duct/` does.
 
 - `loft_shaped` joins outlines with different edges, straight or smooth, and can
   start or end in a point. It takes no rails, and no faces to leave in a given
-  direction. It joins unlike outlines by their share of the way around, so a wall between
+  direction. It does not matter from which corner an outline is drawn, while `loft`
+  joins the edges in the order of their drawing. It joins unlike outlines by their share of the way around, so a wall between
   them can be uneven, such as 1.96 to 2.22 mm in place of 2 mm, or be refused with `Tangled`.
   Where the wall counts, use `sweep_between` with its `wall`
 - `sweep` follows a `Wire` of lines, arcs, curves or a helix. `sweep_between`

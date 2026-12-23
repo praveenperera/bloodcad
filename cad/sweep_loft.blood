@@ -14,8 +14,10 @@ namespace cad
 /// Solid through sections with any outlines, straight or smooth, with an optional tip at either end
 ///
 /// Sections with the same kinds of edges in the same order join edge by edge. Others join by the share of the way
-/// around, starting where they lie closest, and keep all of their corners. All sections need the same
-/// number of holes, in the same order. `loft` is the plain form for matching outlines
+/// around, and keep all of their corners. Either way each outline starts where it faces the same way as the one
+/// before, whichever corner it was drawn from. So a section can turn by less than half of the angle between two
+/// edges, and a larger twist needs sections in between, or `sweep`. All sections need the same number of holes, in
+/// the same order. `loft` is the plain form, which joins the edges as they were drawn
 pub fn loft_shaped(sections: [Section], options: LoftOptions = LoftOptions {}) -> Solid fails { FeatureError } {
     let tips = (if options.start_point is .Some(_) { 1u64 } else { 0 }) + (if options.end_point is .Some(_) { 1u64 } else { 0 })
     if sections.len() == 0 || sections.len() + tips < 2 { fail .Mismatch }
@@ -39,13 +41,14 @@ pub fn loft_shaped(sections: [Section], options: LoftOptions = LoftOptions {}) -
 
 /// Samples every section with the same number of points per loop. Returns the points per loop, the
 /// placed rings and the same rings in their sketch planes
-fn matched_rings(sections: [Section], tolerance: Tolerance) -> (Vec<u64>, Vec<Vec<V3>>, Vec<Region>)
+fn matched_rings(drawn: [Section], tolerance: Tolerance) -> (Vec<u64>, Vec<Vec<V3>>, Vec<Region>)
 fails { FeatureError } {
-    let loops = sections[0].profile.loops().len()
-    for s in sections {
+    let loops = drawn[0].profile.loops().len()
+    for s in drawn {
         if !(s.stretch() > 0.0 && s.stretch() <= REACH && s.place.origin.in_reach()) { fail .BadSize }
         if s.profile.loops().len() != loops { fail .Mismatch }
     }
+    let sections = facing_sections(drawn, tolerance)
     let alike = true
     for s in sections {
         for i in 0..loops { if !same_edges(s.profile.loops()[i], sections[0].profile.loops()[i]) { alike = false } }
@@ -73,6 +76,46 @@ fn matched_regions(sections: [Section], alike: bool, tolerance: Tolerance, times
         }
     }
     [Region.new(l.clone())? for l in flats]
+}
+
+/// The same sections, with every outline drawn from the edge that faces the same way as the first edge of the one
+/// before, if both have the same kinds of edges from there on
+fn facing_sections(drawn: [Section], tolerance: Tolerance) -> Vec<Section> {
+    let out: Vec<Section> = [drawn[0].clone()]
+    for k in 1..drawn.len() {
+        let loops: Vec<Loop> = []
+        for i in 0..drawn[k].profile.loops().len() {
+            let before = out[k - 1].profile.loops()[i]
+            let own = drawn[k].profile.loops()[i]
+            let n = own.curves().len()
+            let ways = ring_ways(before.sample(before.facets(tolerance)), out[k - 1].place)
+            let facets = own.facets(tolerance)
+            let points = own.sample(facets)
+            let turned = ring_ways(points, drawn[k].place)
+            let shares = shares_of(points)
+            let start: u64 = 0
+            // as drawn, unless another edge fits clearly better
+            let best = if same_edges(own, before) { ways_fit(ways, turned, 0) + 0.01 * RING_WAYS.to_f64() } else { -std.f64.INFINITY }
+            let at: u64 = 0
+            for j in 0..n {
+                let fit = ways_fit(ways, turned, (shares[at] * RING_WAYS.to_f64()).round().to_u64() % RING_WAYS)
+                at += facets[j]
+                if fit > best && same_edges(own.drawn_from(j), before) {
+                    best = fit
+                    start = j
+                }
+            }
+            loops.push(own.drawn_from(start))
+        }
+        out.push(Section { profile: Profile { loops }, place: drawn[k].place })
+    }
+    out
+}
+
+/// The same loop, drawn from the start of another edge
+fn Loop.drawn_from(l: Loop, edge: u64) -> Loop {
+    let n = l.curves.len()
+    Loop { curves: [l.curves[(edge + i) % n] for i in 0..n] }
 }
 
 /// Whether lines join lines and arcs join arcs. A circle has four arcs, which must not join four sides
