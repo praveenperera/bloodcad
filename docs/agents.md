@@ -269,6 +269,7 @@ values go into a file for `--printer`: [printers.md](printers.md).
 | A part larger than the bed, in pieces | [models.md](models.md#parts-larger-than-the-bed), `models/channel/` |
 | Outlines with arcs, holes, offsets, rounded corners, patterns | [drawings.md](drawings.md) |
 | Rounded and beveled edges, hollow parts, holes for screws, threads, sweeps, lofts, patterns | [features.md](features.md) |
+| Smooth surfaces through points: grips, dishes, lampshades, scans | [freeform.md](freeform.md) |
 | Lattices, infill inside a wall, smooth joins between solids, offsets of difficult solids | [fields.md](fields.md) |
 | Sizes, wall thickness, gaps and distances in numbers, picking faces and edges, repair, colors | [inspect.md](inspect.md) |
 | Letters and signs | [text.md](text.md), `models/nameplate/` |
@@ -303,6 +304,7 @@ A refused step or a failed check writes no file. Do not work around it by droppi
 | `FeatureError.Buried` | The point `at` of a hole lies inside the part, or the axis runs along the surface there. Put `at` on the surface where the drill enters |
 | `FeatureError.TooLarge` | The rounding, chamfer or wall does not fit on the faces around it, or the part is thin there. Make it smaller |
 | `FeatureError.BadEdge` | These edges cannot be worked on together. Do the inner edges first, use one radius per corner, and see [features.md](features.md#edges) |
+| `FreeformError.X` | A smooth surface folds, crosses itself or bends too tightly for its wall. The message names the place, and see [freeform.md](freeform.md#what-is-refused) |
 | `DetailError.X` | A text, grip or texture does not fit on its face. See [surface-detail.md](surface-detail.md#what-is-refused) |
 | `ImplicitError.Apart` | `blend` needs two solids that overlap or touch. Let them reach into each other |
 | `ImplicitError.TooManySamples` | The grid gets too large. Pass larger cells, or work on a smaller piece |

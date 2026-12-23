@@ -1,6 +1,6 @@
 import {
   box, boss, booleanPipeline, chamfer, circularPattern, complexExtrude, convexHull, draft, drill, faceFinder, getSolids, getWires, gridPattern, hull, line, linearPattern, makePlane, measureArea, minkowski, mirrorJoin, moveFaces, multiSectionSweep, offset, pocket, rectangularPattern, removeFaces, resize, roof, sectionToFace, shell, split, stretch, sweep, thicken, thread, threePointArc, twistExtrude, variableFillet, wire, cone, cut, cutAll, cylinder, DEG2RAD, draw, drawCircle, drawEllipse, drawingToSketchOnPlane, edgeFinder, ellipsoid, extrude, fillet, fuse, fuseAll,
-  getBounds, intersect, loft, polyhedron, revolve, rotate, sketchExtrude, sketchRevolve, sphere, torus, translate, unwrap, type Drawing,
+  getBounds, intersect, loft, polyhedron, nurbsSurface, surfaceFromGrid, revolve, rotate, sketchExtrude, sketchRevolve, sphere, torus, translate, unwrap, type Drawing,
 } from "brepjs/quick";
 import { builds, refuses, refusesAlone, single, type Cases } from "../harness.ts";
 
@@ -21,6 +21,21 @@ const side = (shape: any) => faceFinder().inDirection("X").findAll(shape).filter
 const holed = () => unwrap(cut(box(6, 6, 2, { centered: true }), cylinder(1.5, 4, { centered: true })));
 const holedBlock = () => unwrap(cut(box(6, 4, 2, { centered: true }), cylinder(1, 4, { at: [-1, 0, 0], centered: true })));
 const step = () => unwrap(fuse(box(6, 4, 2), box(3, 4, 5)));
+
+// control points of a wavy plate, i along the third degree
+const controls = (weight: number) => ({
+  poles: [0, 1, 2, 3, 4].map((i) => [0, 1, 2, 3].map((j): [number, number, number] => [10 * i, 10 * j, 0.8 * ((3 * i + 5 * j) % 7)])),
+  weights: [0, 1, 2, 3, 4].map((i) => [0, 1, 2, 3].map((j) => (i + j) % 2 ? weight : 1)),
+  degreeU: 3, degreeV: 2, knotsU: [0, 0.4, 1], multiplicitiesU: [4, 1, 4], knotsV: [0, 0.5, 1], multiplicitiesV: [3, 1, 3],
+});
+const ring = () => ({
+  poles: [0, 1, 2, 3, 4, 5].map((i) => [0, 1, 2, 3].map((j): [number, number, number] => {
+    const radius = 12 + 2 * ((i + j) % 2);
+    return [radius * Math.cos(i * 60 * DEG2RAD), radius * Math.sin(i * 60 * DEG2RAD), 6 * j];
+  })),
+  degreeU: 3, degreeV: 3, isPeriodicU: true, knotsU: [0, 1, 2, 3, 4, 5, 6], multiplicitiesU: [1, 1, 1, 1, 1, 1, 1], knotsV: [0, 1], multiplicitiesV: [4, 4],
+});
+const heights = () => [0, 1, 2, 3, 4, 5].map((r) => [0, 1, 2, 3, 4, 5, 6].map((c) => (c - 3) ** 2 / 9 - (r - 2.5) ** 2 / 6));
 
 export default {
   "extrude-down": single(() => sketchExtrude(sketch(tee(), "XY", 1), -2)),
@@ -138,4 +153,9 @@ export default {
   "minkowski-with-a-ball": single(() => unwrap(minkowski(box(4, 3, 2), sphere(0.5)))),
   "chamfer-with-two-distances": single(() => { const s = slab(); return unwrap(chamfer(s, edge(s), [0.4, 0.8])); }),
   "two-solids-from-one-cut": builds(() => ({ values: { pieces: { kind: "Count", value: getSolids(unwrap(split(box(6, 2, 2, { centered: true }), [box(1, 3, 3, { centered: true })]))).length } } })),
+  "plate-of-a-nurbs-surface": single(() => unwrap(thicken(unwrap(nurbsSurface(controls(1.5))), 1.5))),
+  "wall-of-a-nurbs-ring": single(() => unwrap(thicken(unwrap(nurbsSurface(ring())), 1))),
+  "plate-through-a-grid-of-heights": single(() => unwrap(thicken(unwrap(surfaceFromGrid(heights(), { width: 30, depth: 25 })) as any, 1.5))),
+  "nurbs-surface-with-a-bad-weight": refuses(/\.BadWeight$/, /weights must be positive/i, () => nurbsSurface(controls(0))),
+  "nurbs-surface-with-a-bad-degree": refuses(/\.BadDegree$/, /degree must be/, () => nurbsSurface({ ...controls(1), degreeV: 0 })),
 } satisfies Cases;
