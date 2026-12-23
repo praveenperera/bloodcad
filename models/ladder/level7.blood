@@ -161,7 +161,7 @@ fn fish_jar() -> Vec<Piece> needs { std.sys.Fs } fails { std.sys.IoError, cad.Sh
 }
 
 /// `tube-holder`: a clamp for a level tube on a leaning face that is found in a file
-fn tube_holder() -> Vec<Piece> needs { std.sys.Fs } fails { std.sys.IoError, cad.ShapeError, cad.DrawingError, cad.FeatureError, cad.ImportError, cad.InspectError } {
+fn tube_holder() -> Vec<Piece> needs { std.sys.Fs } fails { std.sys.IoError, cad.ShapeError, cad.JointError, cad.DrawingError, cad.FeatureError, cad.ImportError, cad.InspectError } {
     let machine = cad.read_stl(std.sys.Fs.read("verify/ladder/given/machine.stl")?)?.to_solid()?
     // the natural call is `machine.sketch_plane()`, the flat face with the highest middle, but it takes one facet of the
     // round side. So the only large leaning flat face is searched
@@ -200,12 +200,15 @@ fn tube_holder() -> Vec<Piece> needs { std.sys.Fs } fails { std.sys.IoError, cad
     let bore = cad.cylinder(11.0, 100.0, .{ at: tube, axis: cad.X_AXIS, centered: true })?
     let cap = cad.cut(cad.intersect(clamp, above)?, bore)?
     let holder = cad.cut_all(cad.union(foot, clamp)?, [gap, bore])?
+    // the rooms for the nuts open downward, so they turn over
+    let nut = cad.nut_pocket(cad.NutSpec { across: 7.0, thickness: 3.2, screw: 4.0, way: .Along, tip: 0.1, clearance: 0.1 })?
+    let under = cad.Affine.shift(cad.v3(0.0, 0.0, -nut.joint.first().bounds().high.z)).then(cad.Affine.turn_x(180.0))
     for side in [-22.0f64, 22.0] {
         let at = tube.plus(cad.v3(0.0, side, 0.0))
         cap = cad.drill(cap, .{ at, radius: 2.2 })?
         holder = cad.cut(holder, cad.cylinder(2.2, 9.0, .{ at: at.plus(cad.v3(0.0, 0.0, -9.0)) })?)?
-        let nut = cad.Loop.polysides(7.2 / std.f64.sqrt(3.0), 6)?.drawing()?
-        holder = cad.cut(holder, nut.on(cad.Plane.named(.Xy, 0.0)?.at(at.plus(cad.v3(0.0, 0.0, -8.6)))?).extrude(3.5)?)?
+        let home = under.then(cad.Affine.shift(at.plus(cad.v3(0.0, 0.0, -8.5))))
+        holder = cad.cut(holder, nut.cutter.moved(home)?)?
     }
     let holes = disk(2.2)?.copies(ways)?.on(face).extrude(7.0)?
     let heads = disk(4.0)?.copies(ways)?.on(face.at(face.origin().plus(up.vector().times(3.0)))?).extrude(6.0)?
@@ -282,17 +285,21 @@ fn meter_case() -> Vec<Piece> needs { std.tasks.Tasks } fails { cad.ShapeError, 
     ribs = ribs.cut_corners_where(.Round(2.0), { c => c.turn < 0.0 })?
     // the natural call is `union` and one `fillet`, but that one fails with `TooLarge` where a post stands on the round
     // between floor and wall
-    case = cad.blend(case, cad.intersect(ribs.on(cad.Plane.named(.Xy, 1.2)?).extrude(10.8)?, block)?, 2.0)?
+    case = cad.blend(case, cad.intersect(ribs.on(cad.Plane.named(.Xy, 1.2)?).extrude(10.8)?, block)?, 2.0, .Some(0.4))?
     for p in posts {
         let post = disk(4.0)?.moved(p)?.on(cad.Plane.named(.Xy, 1.2)?).extrude(28.8)?
-        case = cad.blend(case, cad.intersect(post, block)?, 2.0)?
+        case = cad.blend(case, cad.intersect(post, block)?, 2.0, .Some(0.4))?
     }
-    // the round on top of the posts would be in the way of the lid
-    case = cad.cut(case, cad.intersect(room, cad.box(100.0, 160.0, 5.0, .Corner(cad.v3(-50.0, -80.0, 30.0)))?)?)?
-    case = cad.cut(case, disk(1.45)?.copies(posts)?.on(cad.Plane.named(.Xy, 8.0)?).extrude(23.0)?)?
+    // `blend` also rounds the corner above a post or rib, where the top has to stay flat and the lid goes in
+    let away: Vec<cad.Solid> = [disk(1.45)?.copies(posts)?.on(cad.Plane.named(.Xy, 8.0)?).extrude(23.0)?]
+    for (long, from, to) in [(160.0f64, 30.0f64, 35.0f64), (90.0, 12.0, 20.0)] {
+        let over = cad.box(100.0, long, to - from, .Corner(cad.v3(-50.0, -long / 2.0, from)))?
+        away.push(cad.intersect(room, over)?)
+    }
     for y in [-12.0f64, -6.0, 0.0, 6.0, 12.0] {
-        for x in [-45.0f64, 45.0] { case = cad.cut(case, cad.box(30.0, 2.5, 17.0, .Center(cad.v3(x, y, 7.5)))?)? }
+        for x in [-45.0f64, 45.0] { away.push(cad.box(30.0, 2.5, 17.0, .Center(cad.v3(x, y, 7.5)))?) }
     }
+    case = cad.cut_all(case, away)?
 
     [Piece { name: "case", solids: [case] }, Piece { name: "lid", solids: [meter_lid(posts)?] }]
 }

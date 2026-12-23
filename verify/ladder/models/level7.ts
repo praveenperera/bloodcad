@@ -17,8 +17,8 @@ const raise = (outline: Shape, height: number): Shape => unwrap(brep.extrude(unw
 
 // ---- the clamp
 
-type Clamp = { taper?: number; gap?: number; stop?: number; open?: number };
-const clamp = ({ taper = 1.5, gap = 0.4, stop = -4.2, open = 0 }: Clamp) => {
+type Clamp = { taper?: number; bar?: number; gap?: number; stop?: number; open?: number };
+const clamp = ({ taper = 1.5, bar: end = 80, gap = 0.4, stop = -4.2, open = 0 }: Clamp) => {
   const { A, B, C, D } = JOINTS;
   const pin = ([x, y]: readonly [number, number], grown: number, over = 0) => {
     if (!taper) return rod(9.5 + grown, 8 + 2 * over, [x, y, -over]);
@@ -32,7 +32,7 @@ const clamp = ({ taper = 1.5, gap = 0.4, stop = -4.2, open = 0 }: Clamp) => {
   };
   const between = (names: readonly (keyof typeof JOINTS)[], ...bars: Shape[]) => { const sockets = names.map(socket); return cut(join(sockets[0].solid, sockets[1].solid, ...bars), ...sockets.flatMap((s) => s.room)); };
   return [
-    join(block([-50, -30, 0], [80, -18, 8]), block([-50, -20, 0], [-30, -8, 8]), block([28, -20, 0], [36, stop, 8]), ...[A, D].flatMap((p) => [block([p[0] - 3, -20, 0], [p[0] + 3, 0, 8]), pin(p, 0)])),
+    join(block([-50, -30, 0], [end, -18, 8]), block([-50, -20, 0], [-30, -8, 8]), block([28, -20, 0], [36, stop, 8]), ...[A, D].flatMap((p) => [block([p[0] - 3, -20, 0], [p[0] + 3, 0, 8]), pin(p, 0)])),
     between(["A", "B"], bar(A, 90, 30, 8), bar(A, 156, 50, 10)),
     join(bar(B, 0, 48, 6), pin(B, 0), pin(C, 0)),
     between(["C", "D"], bar(C, atan2(D[1] - C[1], D[0] - C[0]) / RAD, hypot(D[0] - C[0], D[1] - C[1]), 8), bar(D, 0, 60, 10)),
@@ -41,8 +41,8 @@ const clamp = ({ taper = 1.5, gap = 0.4, stop = -4.2, open = 0 }: Clamp) => {
 
 // ---- the blower
 
-type Blower = { grows?: (degrees: number) => number; blades?: "straight" | "other way"; inlet?: "straight"; pipe?: "round" };
-const blower = ({ grows = spiral, blades, inlet, pipe }: Blower) => {
+type Blower = { grows?: (degrees: number) => number; blades?: "straight" | "other way"; inlet?: "straight"; posts?: number; pipe?: "round" };
+const blower = ({ grows = spiral, blades, inlet, posts: wide = 4, pipe }: Blower) => {
   // the last place of the spiral is not the first one again
   const at = (a: number) => (a === 360 ? 2 * grows(359) - grows(358) : grows(a)), slope = (at(359) - at(1)) / 358 / RAD;
   const spiralTo = (off: number): Shape => {
@@ -50,7 +50,7 @@ const blower = ({ grows = spiral, blades, inlet, pipe }: Blower) => {
     return slope ? wire(smooth(places), brep.line(places[60], places[0])) : wire(brep.circle(at(0) + off));
   };
   const posts = (r: number, from: number, to: number) => EARS.map(([x, y]) => rod(r, to - from, [x, y, from]));
-  const outline = (from: number, to: number, end: number) => join(slide(raise(spiralTo(2.4), to - from), 0, 0, from), block([20.6, 0, from], [47.4, end, to]), block([20.6, -2, from], [44, 1, to]), rod(2.4, to - from, [45, 0, from]), ...posts(4, from, to));
+  const outline = (from: number, to: number, end: number, post = 4) => join(slide(raise(spiralTo(2.4), to - from), 0, 0, from), block([20.6, 0, from], [47.4, end, to]), block([20.6, -2, from], [44, 1, to]), rod(2.4, to - from, [45, 0, from]), ...posts(post, from, to));
   const room = join(slide(raise(spiralTo(0), 30), 0, 0, 2.4), block([23, 0, 2.4], [45, 50.01, 33]));
   // a cut across the pipe: a square whose corners have a radius
   const across = (y: number, half: number, r: number) => {
@@ -70,7 +70,7 @@ const blower = ({ grows = spiral, blades, inlet, pipe }: Blower) => {
   };
   return {
     housing: cut(solid, room, turning(11, 50, 95), ...posts(1.45, 12.4, 25), rod(5, 5, [0, 0, -1]), ...[45, 135, 225, 315].map((a) => rod(1.6, 5, [...polar(12.5, a), -1]))),
-    cover: cut(join(common(outline(24.4, 26.8, 50), block([-60, -60, 20], [60, 49.8, 30])), mouth(lipped(20, 2), 24.4, 31)), mouth(lipped(18, 0), 24.4, 31), ...posts(1.7, 24, 27)),
+    cover: cut(join(common(outline(24.4, 26.8, 50, wide), block([-60, -60, 20], [60, 49.8, 30])), mouth(lipped(20, 2), 24.4, 31)), mouth(lipped(18, 0), 24.4, 31), ...posts(1.7, 24, 27)),
     wheel: cut(join(rod(30, 2, [0, 0, 3.4]), rod(7, 15, [0, 0, 5]), ...Array.from({ length: 9 }, (_, i) => blade(i))), common(rod(2.5, 20, [0, 0, 2]), block([-5, -5, 0], [2, 5, 30]))),
   };
 };
@@ -82,8 +82,8 @@ const rounded = (r: (z: number) => number, from: number, to: number): Shape => {
 
 // ---- the jar
 
-type Jar = { fish?: "mirrored" | "flat"; starts?: number; dome?: "flat"; straight?: boolean };
-const jar = ({ fish, starts = 2, dome, straight }: Jar) => {
+type Jar = { fish?: "mirrored" | "flat"; starts?: number; dome?: "flat"; grooves?: number; straight?: boolean };
+const jar = ({ fish, starts = 2, dome, grooves = 70, straight }: Jar) => {
   /** The bulge of an arc of 10 mm between two places of the drawing */
   const arc = ([a, b]: readonly [number, number], [c, d]: readonly [number, number], count: number): Flat[] => {
     const half = hypot(c - a, d - b) / 2, off = sqrt(100 - half * half), n: Flat = [-(d - b) / (2 * half), (c - a) / (2 * half)], middle: Flat = [(a + c) / 2 + off * n[0], (b + d) / 2 + off * n[1]], first = atan2(b - middle[1], a - middle[0]);
@@ -110,7 +110,7 @@ const jar = ({ fish, starts = 2, dome, straight }: Jar) => {
   const body = join(rod(28, 19.6, [0, 0, 70.4]), dome ? rod(28, 13, [0, 0, 90]) : cap(35, 90, 110), ball(7, [0, 0, 108]));
   return {
     jar: cut(join(around(0, 0, 70), above, rod(22, 18.5, [0, 0, 69.5]), ...threads({ radius: 22, from: 75.6 })), inside),
-    lid: join(cut(body, common(rod(23.5, 40, [0, 0, 70]), cap(31, 60, 110)), ...ring(18, () => rod(2.5, 16, [29.5, 0, 70]))), ...threads({ radius: 23.5, from: 73.6, inward: true })),
+    lid: join(cut(body, common(rod(23.5, 40, [0, 0, 70]), cap(31, 60, 110)), ...ring(18, () => rod(2.5, 86 - grooves, [29.5, 0, grooves]))), ...threads({ radius: 23.5, from: 73.6, inward: true })),
   };
 };
 
@@ -209,33 +209,36 @@ const hand = ({ fingers = 1.5, end, gap = 0, bar: along = 110 }: Hand) => {
 };
 
 export const level7 = {
-  "lock-clamp": model<"straight pins" | "short stop" | "tight joints" | "small openings">({
-    build: (flaw) => ({ part: clamp(flaw === "straight pins" ? { taper: 0 } : flaw === "short stop" ? { stop: -6 } : flaw === "tight joints" ? { gap: 0.2 } : flaw === "small openings" ? { open: 14 } : {}) }),
+  "lock-clamp": model<"straight pins" | "short bar" | "short stop" | "tight joints" | "small openings">({
+    build: (flaw) => ({ part: clamp(flaw === "straight pins" ? { taper: 0 } : flaw === "short bar" ? { bar: 78.5 } : flaw === "short stop" ? { stop: -6 } : flaw === "tight joints" ? { gap: 0.2 } : flaw === "small openings" ? { open: 14 } : {}) }),
     flaws: {
       "straight pins": { what: "the pins are as wide at their ends as halfway up, so everything falls apart", caughtBy: ["volume: base", "volume: link", "volume: arm", "volume: lever", "points: pins of the base", "points: pins of the link", "points: holes of the sockets", "gap: joint of *", "blocked: arm cannot leave the base", "blocked: lever cannot leave the base", "blocked: link cannot leave the arm", "blocked: link cannot leave the lever", "sunk: closing with loose joints"] },
+      "short bar": { what: "the bar of the base ends 1.5 mm early", caughtBy: ["points: ends of the bar of the base"] },
       "short stop": { what: "the stop ends too low, so the lever goes on too far", caughtBy: ["line: stop", "blocked: stop holds the lever"] },
       "tight joints": { what: "the joints have half of the gap, so they print as one piece", caughtBy: ["volume: arm", "volume: lever", "points: pins of the base", "points: pins of the link", "points: holes of the sockets", "gap: joint of *", "free: closing"] },
       "small openings": { what: "the sockets reach farther around their pins, so the necks hit them", caughtBy: ["clean", "volume: arm", "volume: lever", "section: all parts at z = *", "points: openings of the sockets", "gap: joint of *", "free: closing", "sunk: closing with loose joints", "wall: part"] },
     },
   }),
-  blower: model<"round room" | "straight blades" | "blades the other way" | "plain inlet" | "round pipe">({
-    build: (flaw) => blower(flaw === "round room" ? { grows: () => 39 } : flaw === "straight blades" ? { blades: "straight" } : flaw === "blades the other way" ? { blades: "other way" } : flaw === "plain inlet" ? { inlet: "straight" } : flaw === "round pipe" ? { pipe: "round" } : {}),
+  blower: model<"round room" | "straight blades" | "blades the other way" | "plain inlet" | "thin posts" | "round pipe">({
+    build: (flaw) => blower(flaw === "round room" ? { grows: () => 39 } : flaw === "straight blades" ? { blades: "straight" } : flaw === "blades the other way" ? { blades: "other way" } : flaw === "plain inlet" ? { inlet: "straight" } : flaw === "thin posts" ? { posts: 3.4 } : flaw === "round pipe" ? { pipe: "round" } : {}),
     flaws: {
       "round room": { what: "the room is a circle around the wheel", caughtBy: ["bodies: housing", "bodies: cover", "volume: housing", "volume: cover", "section: housing", "section: floor", "points: spiral wall", "points: outside of the spiral wall", "line: way out", "points: tongue between room and way out"] },
       "straight blades": { what: "the blades stand straight away from the axis", caughtBy: ["volume: wheel", "section: wheel", "points: blades"] },
       "blades the other way": { what: "the blades bend the other way", caughtBy: ["points: blades"] },
       "plain inlet": { what: "the inlet is a straight pipe", caughtBy: ["volume: cover", "points: inlet", "points: outside of the lip", "line: height of the lip"] },
+      "thin posts": { what: "the cover is narrower around its screws than the posts of the housing", caughtBy: ["points: posts for screws of the cover"] },
       "round pipe": { what: "the pipe is round right from its start", caughtBy: ["tunnels: housing", "volume: housing", "section: floor", "points: pipe inside at y = 50.5", "points: pipe outside at y = 55", "points: pipe inside at y = 55", "points: pipe outside at y = 62.5", "points: pipe inside at y = 62.5", "points: pipe outside at y = 70", "points: pipe inside at y = 70", "points: pipe outside at y = 74"] },
     },
   }),
-  "fish-jar": model<"mirrored fish" | "flat fish" | "single thread" | "straight belly" | "flat top">({
-    build: (flaw) => jar(flaw === "mirrored fish" ? { fish: "mirrored" } : flaw === "flat fish" ? { fish: "flat" } : flaw === "single thread" ? { starts: 1 } : flaw === "straight belly" ? { straight: true } : flaw === "flat top" ? { dome: "flat" } : {}),
+  "fish-jar": model<"mirrored fish" | "flat fish" | "single thread" | "straight belly" | "flat top" | "short grooves">({
+    build: (flaw) => jar(flaw === "mirrored fish" ? { fish: "mirrored" } : flaw === "flat fish" ? { fish: "flat" } : flaw === "single thread" ? { starts: 1 } : flaw === "straight belly" ? { straight: true } : flaw === "flat top" ? { dome: "flat" } : flaw === "short grooves" ? { grooves: 75 } : {}),
     flaws: {
       "mirrored fish": { what: "the fish reads backward", caughtBy: ["points: fish stands out", "points: edge of the fish"] },
       "flat fish": { what: "the face of the fish is flat instead of following the belly", caughtBy: ["points: fish stands out", "starts: jar"] },
       "single thread": { what: "both threads have one ridge only", caughtBy: ["volume: lid", "points: both ridges of the jar", "points: both ridges of the lid", "blocked: lid cannot turn without rising", "sunk: unscrewing a lid that lies on its thread"] },
       "straight belly": { what: "the belly is made of two cones", caughtBy: ["volume: jar", "posts: belly at z = *", "holes: inside at z = 5", "holes: inside at z = 20", "holes: inside at z = 50", "starts: jar"] },
       "flat top": { what: "the lid is flat on top instead of a dome", caughtBy: ["volume: lid", "line: dome"] },
+      "short grooves": { what: "the grooves begin above the underside of the lid", caughtBy: ["points: grooves of the lid"] },
     },
   }),
   "tube-holder": model<"no round" | "upright stem" | "turned holes" | "turned nuts" | "small seat">({
@@ -263,7 +266,7 @@ export const level7 = {
       "sharp corners": { what: "the ribs and posts meet the case in sharp corners", caughtBy: ["volume: case", "points: rounds *"] },
       "no round beside the posts": { what: "the rounds between the posts and the end walls are missing", caughtBy: ["points: rounds where the posts meet the walls"] },
       "sharp inside edge": { what: "the edge of the back is round on the outside only", caughtBy: ["volume: case", "points: round inside edge", "points: slots", "wall: case"] },
-      "straight walls": { what: "the case is as wide at the back as at the front", caughtBy: ["volume: case", "volume: lid", "points: outside at z = *", "points: round edge of the back", "points: inside at z = 16", "points: inside at z = 28", "points: round inside edge", "line: ribs across", "points: rounds where the ribs meet the walls", "points: rounds where the posts meet the walls", "points: open front of the case", "points: outside of the lid", "points: round edge of the lid", "points: outside of the lip", "points: inside of the lip", "points: lower edge of the lip", "holes: screw holes of the lid", "wall: lid", "starts: lid"] },
+      "straight walls": { what: "the case is as wide at the back as at the front", caughtBy: ["volume: case", "volume: lid", "points: outside at z = *", "points: round edge of the back", "points: inside at z = 16", "points: inside at z = 28", "points: round inside edge", "points: flat tops beside the walls", "line: ribs across", "points: rounds where the ribs meet the walls", "points: rounds where the posts meet the walls", "points: open front of the case", "points: outside of the lid", "points: round edge of the lid", "points: outside of the lip", "points: inside of the lip", "points: lower edge of the lip", "holes: screw holes of the lid", "wall: lid", "starts: lid"] },
       "slots missing": { what: "one slot on each side is missing", caughtBy: ["tunnels: case", "points: slots"] },
       "wide lip": { what: "the lip has no gap to the walls", caughtBy: ["points: outside of the lip", "points: inside of the lip", "free: lid goes on"] },
     },
