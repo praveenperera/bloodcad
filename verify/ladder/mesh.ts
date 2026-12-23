@@ -417,6 +417,11 @@ export function bedArea(t: Triangles): number {
   return sum;
 }
 
+// a file holds places to about 0.00001 mm, so a triangle this narrow has no direction worth trusting
+const SLIVER = 1e-4;
+// slivers join two faces in an edge only if they are this close, and wider they are a face of their own
+const EDGE = 1e-3;
+
 /** The length of all edges where the surface bends by more than `degrees` */
 export function sharpLength(t: Triangles, degrees: number): number {
   const limit = Math.cos((degrees * Math.PI) / 180), count = t.length / 9;
@@ -424,8 +429,7 @@ export function sharpLength(t: Triangles, degrees: number): number {
   const out: Vec[] = [], sliver: boolean[] = [];
   for (let i = 0; i < count; i++) {
     const p = [corner(t, i, 0), corner(t, i, 1), corner(t, i, 2)], n = facing(t, i);
-    // a sliver has no direction worth trusting: its height is below what the file can hold
-    sliver.push(length(n) < 2e-4 * Math.max(...p.map((q, j) => length(sub(p[(j + 1) % 3], q)))));
+    sliver.push(length(n) < SLIVER * Math.max(...p.map((q, j) => length(sub(p[(j + 1) % 3], q)))));
     out.push(n);
     for (let j = 0; j < 3; j++) {
       const back = `${p[(j + 1) % 3]}|${p[j]}`, other = sides.get(back);
@@ -441,9 +445,11 @@ export function sharpLength(t: Triangles, degrees: number): number {
     for (let at = across[side], steps = 0; at >= 0 && steps < 1000; steps++) {
       const i = Math.floor(at / 3), j = at % 3;
       if (!sliver[i]) return i;
-      const behind = (corner: Vec) => dot(along, sub(corner, point)) < 0;
-      const last = (j + 2) % 3;
-      at = across[i * 3 + (behind(corner(t, i, last)) === behind(corner(t, i, j)) ? (j + 1) % 3 : last)];
+      const ahead = (k: number) => dot(along, sub(corner(t, i, k), point));
+      const last = (j + 2) % 3, exit = ahead(last) < 0 === ahead(j) < 0 ? (j + 1) % 3 : last, end = (exit + 1) % 3;
+      const from = corner(t, i, exit), leaves = add(from, scale(sub(corner(t, i, end), from), ahead(exit) / (ahead(exit) - ahead(end))));
+      if (length(sub(leaves, point)) > EDGE) return undefined;
+      at = across[i * 3 + exit];
     }
     return undefined;
   };

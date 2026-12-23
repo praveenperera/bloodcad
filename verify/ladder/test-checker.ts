@@ -58,6 +58,24 @@ function rimmed(mesh: Triangles): Triangles {
 writeStl(`${folder}rimmed.stl`, rimmed(box([0, 0, 0], [1, 2, 3])));
 const cutUp = solidOf(readStl(`${folder}rimmed.stl`));
 say(cutUp.openEdges === 0 && Math.abs(sharpLength(cutUp.triangles, 45) - 24) < 0.01 && sharpLength(cutUp.triangles, 91) === 0, "slivers along the edges of a box hide none of them");
+/** A square bar whose four long edges are rounded by three flats, each cut into narrow strips */
+function rounded(size: number, high: number, radius: number, strips: number): Triangles {
+  const at = (i: number, angle: number) => { const way = (n: number) => Math.cos(((i * 90 + angle - n) * Math.PI) / 180), side = size / 2 - radius; return [side * (i === 0 || i === 3 ? 1 : -1) + radius * way(0), side * (i < 2 ? 1 : -1) + radius * way(90)]; };
+  const rim = [0, 1, 2, 3].flatMap((i) => [0, 1, 2].flatMap((flat) => {
+    const a = at(i, flat * 30), b = at(i, flat * 30 + 30);
+    return Array.from({ length: strips + (flat === 2 ? 1 : 0) }, (_, k) => a.map((x, n) => x + ((b[n] - x) * k) / strips));
+  }));
+  return Float64Array.from(rim.flatMap((p, i) => {
+    const q = rim[(i + 1) % rim.length];
+    return [...p, 0, ...q, 0, ...q, high, ...p, 0, ...q, high, ...p, high, 0, 0, high, ...p, high, ...q, high, 0, 0, 0, ...q, 0, ...p, 0];
+  }));
+}
+for (const strips of [1, 40, 160, 400]) {
+  writeStl(`${folder}rounded.stl`, rounded(10, 10, 0.06, strips));
+  const bar = solidOf(readStl(`${folder}rounded.stl`)), rims = 8 * (10 - 0.12);
+  // the ends of the narrowest strips are too short to count, and are 0.7 mm together
+  say(bar.openEdges === 0 && sharpLength(bar.triangles, 45) > rims - 0.01 && sharpLength(bar.triangles, 45) < rims + 0.8, `three bends of 30° are not one sharp edge, with ${strips} strips each`);
+}
 const thinOf = (height: number, limit: number) => thinShare(solidOf(box([0, 0, 0], [10, 10, height])), limit, 2000);
 say([0.0005, 0.01, 1.7].every((height) => thinOf(height, 1.8) > 0.7) && thinOf(1.9, 1.8) === 0 && thinOf(1.7, 1.6) === 0, "a sheet is thin at 0.0005, 0.01 and 1.7 mm, and not at 1.9 mm");
 
