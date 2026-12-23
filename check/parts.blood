@@ -50,14 +50,22 @@ fn PartFile.body_files(p: PartFile) -> Option<Vec<BodyFile>> {
     }
 }
 
-/// What a file says about its mesh and does not hold
-fn BodyFile.wrong_measures(b: BodyFile, r: Report, area: f64) -> Vec<str> {
+/// The size of one mesh, or of all bodies of a part
+@derive(Copy) struct Measures { triangles: u64, volume: f64, area: f64, low: Point, high: Point }
+
+fn Measures.join(a: Measures, b: Measures) -> Measures {
+    let (low, high) = bounds([a.low, a.high, b.low, b.high])
+    Measures { triangles: a.triangles + b.triangles, volume: a.volume + b.volume, area: a.area + b.area, low, high }
+}
+
+/// What `parts.json` says about a mesh or a whole part and does not hold
+fn Measures.differences(r: Measures, triangles: Option<u64>, volume: Option<f64>, low: Option<Corner>, high: Option<Corner>) -> Vec<str> {
     let out: Vec<str> = []
-    if b.triangles is .Some(told) && told != r.triangles { out.push("has ${r.triangles} triangles, not $told") }
+    if triangles is .Some(told) && told != r.triangles { out.push("has ${r.triangles} triangles, not $told") }
     // rounding moves each face a little, and the volume by that times the area
-    let slack = ROUNDING + area * r.low.len().max(r.high.len()) / 8_388_608.0
-    if b.volume_mm3 is .Some(told) && !((told - r.volume).abs() <= slack) { out.push("has ${fixed(r.volume, 4)} mm3, not $told") }
-    for (name, told, got) in [("lowest", b.low_mm, r.low), ("highest", b.high_mm, r.high)] {
+    let slack = ROUNDING + r.area * r.low.len().max(r.high.len()) / 8_388_608.0
+    if volume is .Some(told) && !((told - r.volume).abs() <= slack) { out.push("has ${fixed(r.volume, 4)} mm3, not $told") }
+    for (name, told, got) in [("lowest", low, r.low), ("highest", high, r.high)] {
         let .Some(c) = told else { continue }
         if !((c.x - got.x).abs().max((c.y - got.y).abs()).max((c.z - got.z).abs()) <= ROUNDING) {
             out.push("has its $name corner at ${fixed(got.x, 4)}, ${fixed(got.y, 4)}, ${fixed(got.z, 4)}, not ${c.x}, ${c.y}, ${c.z}")
@@ -88,7 +96,7 @@ fails { std.sys.IoError, StlError, std.Malformed, std.json.Bad } {
             continue
         }
         let several = p.bodies.is_some()
-        let lowest = std.f64.INFINITY
+        let whole: Option<Measures> = .None
         let bodies: Vec<Mesh> = []
         let ids: Set<str> = Set.new()
         for b in files {
@@ -101,11 +109,15 @@ fails { std.sys.IoError, StlError, std.Malformed, std.json.Bad } {
             // a body may have several pieces, such as the letters of a word
             if !r.is_clean() || !several && r.parts != 1 { faults.push("$name is not one clean solid") }
             else if !mesh.is_nested() { faults.push("$name has a piece that is inside out or inside another one") }
-            for w in b.wrong_measures(r, mesh.area()) { faults.push("$name $w") }
-            lowest = lowest.min(r.low.z)
+            let size = Measures { triangles: r.triangles, volume: r.volume, area: mesh.area(), low: r.low, high: r.high }
+            for w in size.differences(b.triangles, b.volume_mm3, b.low_mm, b.high_mm) { faults.push("$name $w") }
+            whole = .Some(if whole is .Some(w) { w.join(size) } else { size })
             bodies.push(mesh)
         }
-        if lowest.abs() > ROUNDING { faults.push("${p.id} does not lie at z = 0") }
+        if whole is .Some(size) {
+            if size.low.z.abs() > ROUNDING { faults.push("${p.id} does not lie at z = 0") }
+            if several { for w in size.differences(p.triangles, p.volume_mm3, p.low_mm, p.high_mm) { faults.push("${p.id} $w") } }
+        }
         let solids: Vec<Solid> = [Solid.new(m.clone(), 0) for m in bodies]
         for pair in clashes(solids, SHARED) { faults.push("${p.id}.${files[pair.0].id} and ${p.id}.${files[pair.1].id} share material") }
         if several { std.sys.Stdio.write_out("${p.id}: ${bodies.len()} bodies${if bodies.len() > 9 { "" } else { ", ${std.text.join([b.id.clone() for b in files], ", ")}" }}\n")? }

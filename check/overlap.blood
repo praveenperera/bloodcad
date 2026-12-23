@@ -117,11 +117,13 @@ fn Mesh.is_nested(m: Mesh) -> bool {
     }
     let tree = Tree.new(m.triangles)
     for r in largest.keys_view() {
+        // the largest triangle has the least rounding, so a look very close to it is safe. A longer step could
+        // leave a thin body
         let (size, i) = largest.lookup(r) ?? (1.0, 0)
         let t = m.triangles[i]
         let n = t.at[1].minus(t.at[0]).cross(t.at[2].minus(t.at[0]))
         let middle = t.at[0].along(t.at[1].minus(t.at[0]), 1.0 / 3.0).along(t.at[2].minus(t.at[0]), 1.0 / 3.0)
-        let step = 0.5 * ROUNDING / size
+        let step = 1e-7 / size
         if tree.turns(middle.along(n, -step)) != 1 || tree.turns(middle.along(n, step)) != 0 { return false }
     }
     true

@@ -207,3 +207,23 @@ test "the thickness of a shared layer decides, not how finely the sides are cut"
         }
     }
 }
+
+test "the totals of a part cover all its bodies, and a wrong one is a fault" {
+    let bodies: Vec<Vec<Point>> = [block_at([20.0, 20.0, 3.0], 0.0, 0.0, 0.0), block_at([4.0, 4.0, 1.0], 18.0, 2.0, 3.0)]
+    let still = "], \"print_transform\""
+    let told = "], \"triangles\": 24, \"volume_mm3\": 1216, \"low_mm\": {\"x\": 0, \"y\": 0, \"z\": 0}, \"high_mm\": {\"x\": 22, \"y\": 20, \"z\": 4}, \"print_transform\""
+    assert said(bodies, still, told)?.contains("no faults found")
+    for (right, wrong, fault) in [
+        ("\"triangles\": 24", "\"triangles\": 999", "sign has 24 triangles, not 999"), ("1216", "1217", "sign has 1216.0000 mm3, not 1217.0"),
+        ("\"x\": 22", "\"x\": 20", "sign has its highest corner at 22.0000, 20.0000, 4.0000, not 20.0, 20.0, 4.0"),
+        ("{\"x\": 0, \"y\": 0", "{\"x\": 0, \"y\": 1", "sign has its lowest corner at 0.0000, 0.0000, 0.0000, not 0.0, 1.0, 0.0"),
+    ] {
+        let got = said(bodies, still, told.replace(right, wrong))?
+        std.test.assert_eq("$wrong gave $got", got.contains("fault: $fault\n"), true)
+    }
+}
+
+test "a very thin body is not taken for one that is inside out" {
+    assert said([block_at([10.0, 10.0, 0.00004], 0.0, 0.0, 0.0)])?.contains("no faults found")
+    assert said([block_at([10.0, 10.0, 0.00004], 0.0, 0.0, 0.0, true)])?.contains("fault: sign.b0 is not one clean solid")
+}

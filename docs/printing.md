@@ -212,10 +212,12 @@ It prints a line for each fault. It looks for:
   another one. A part with one mesh has to be one piece. A body may have several, such
   as the letters of a word
 - bodies of one part that share a space thicker than 0.001 mm, and parts that share any
-  space on a plate or in the finished object
+  space on a plate or in the finished object. A body that is itself thinner than that
+  is reported too when it goes through another one
 - a part that does not lie at z = 0, runs off the bed or is on no plate or on two
 - a file that does not fit its `sha256`, or the optional `triangles`, `volume_mm3`,
-  `low_mm` and `high_mm` of its part or body
+  `low_mm` and `high_mm` of its part or body. For a part with bodies, these are the
+  sums and the corners of all its bodies
 
 It does not look at `material` and `faces`.
 
