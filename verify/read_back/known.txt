@@ -6,10 +6,9 @@ bassinet/basket 3MF: 28 built, 4 read, 4 the same
 bassinet/basket STL: 28 built, 4 read, 4 the same
 
 # The rounds of the frame are cut by tilted planes. The built part calls them free, and the file shows that they are cylinders.
-# With the digits of a 3MF, two arcs of a letter lie within 0.00002 mm of a cylinder too
-bassinet/frame-left 3MF: 28 built, 36 read, 28 the same
+bassinet/frame-left 3MF: 28 built, 32 read, 28 the same
 bassinet/frame-left STL: 28 built, 32 read, 28 the same
-bassinet/frame-right 3MF: 28 built, 36 read, 28 the same
+bassinet/frame-right 3MF: 28 built, 32 read, 28 the same
 bassinet/frame-right STL: 28 built, 32 read, 28 the same
 
 # Two holes end in each other, so the depth of one depends on a sliver at its rim
@@ -51,9 +50,7 @@ sensor-housing/housing 3MF: 34 built, 25 read, 25 the same
 sensor-housing/housing STL: 34 built, 25 read, 25 the same
 
 # Rounds that the built part calls free, and the file shows. A sliver at the end of an arc makes it a little longer or shorter
-marble-track/lower 3MF: 10 built, 10 read, 9 the same
-marble-track/upper 3MF: 9 built, 10 read, 8 the same
-marble-track/upper STL: 9 built, 10 read, 8 the same
+marble-track/lower 3MF: 8 built, 8 read, 7 the same
 vented-shell/part 3MF: 19 built, 23 read, 18 the same
 vented-shell/part STL: 19 built, 23 read, 17 the same
 
