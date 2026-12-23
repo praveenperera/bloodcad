@@ -45,7 +45,7 @@ fn cut_strands(strands: [Strand]) -> Vec<Strand> {
     let boxes = [s.curve.bounds() for s in strands]
     let places: Vec<Vec<f64>> = Vec.from_fn<Vec<f64>>(strands.len()) { i => [] }
     let order = Vec.from_fn<u64>(strands.len()) { i => i }
-    order.sort_by { a, b => by_size(boxes[a].low.x, boxes[b].low.x) }
+    order.sort_by { a, b => curve_order(boxes[a].low.x, boxes[b].low.x) }
     for i in 0..order.len() {
         let a = order[i]
         // a Bezier with a loop crosses itself, and halves of a loop do not
@@ -64,11 +64,11 @@ fn cut_strands(strands: [Strand]) -> Vec<Strand> {
     // a cut on one curve also has to cut every curve that runs through the same point
     let cuts: Vec<V2> = []
     for i in 0..strands.len() { for t in places[i] { cuts.push(strands[i].curve.at(t)) } }
-    cuts.sort_by { a, b => by_size(a.x, b.x) }
+    cuts.sort_by { a, b => curve_order(a.x, b.x) }
     let out: Vec<Strand> = []
     for i in 0..strands.len() {
         let c = strands[i].curve
-        let k = first_at_least(cuts, boxes[i].low.x - MEET)
+        let k = drawing_first(cuts, boxes[i].low.x - MEET)
         while k < cuts.len() && cuts[k].x <= boxes[i].high.x + MEET {
             let p = cuts[k]
             k += 1
@@ -84,7 +84,7 @@ fn cut_strands(strands: [Strand]) -> Vec<Strand> {
     out
 }
 
-fn first_at_least(points: [V2], x: f64) -> u64 {
+fn drawing_first(points: [V2], x: f64) -> u64 {
     let low: u64 = 0
     let high = points.len()
     while low < high {
@@ -124,13 +124,13 @@ fn link_strands(strands: [Strand]) -> Vec<Link> {
     }
     let parent = Vec.from_fn<u64>(ends.len()) { i => i }
     let order = Vec.from_fn<u64>(ends.len()) { i => i }
-    order.sort_by { a, b => by_size(ends[a].x, ends[b].x) }
+    order.sort_by { a, b => curve_order(ends[a].x, ends[b].x) }
     for i in 0..order.len() {
         let j = i + 1
         while j < order.len() && ends[order[j]].x - ends[order[i]].x <= MEET {
             if ends[order[i]].minus(ends[order[j]]).len() <= MEET {
-                let a = top_of(mut parent, order[i])
-                let b = top_of(mut parent, order[j])
+                let a = drawing_top(mut parent, order[i])
+                let b = drawing_top(mut parent, order[j])
                 // the lower number stays, as original corners come before computed ones
                 if a < b { parent[b] = a } else { parent[a] = b }
             }
@@ -140,8 +140,8 @@ fn link_strands(strands: [Strand]) -> Vec<Link> {
     let links: Vec<Link> = []
     let known: Map<(u64, u64), Vec<u64>> = Map.new()
     for i in 0..strands.len() {
-        let from = top_of(mut parent, 2 * i)
-        let to = top_of(mut parent, 2 * i + 1)
+        let from = drawing_top(mut parent, 2 * i)
+        let to = drawing_top(mut parent, 2 * i + 1)
         let s = strands[i]
         if from == to && s.curve.length() <= 8.0 * MEET { continue }
         let c = s.curve.pinned(ends[from], ends[to])
@@ -164,7 +164,7 @@ fn link_strands(strands: [Strand]) -> Vec<Link> {
     [l for l in links if l.first != 0 || l.second != 0]
 }
 
-fn top_of(mut parent: Vec<u64>, i: u64) -> u64 {
+fn drawing_top(mut parent: Vec<u64>, i: u64) -> u64 {
     let k = i
     while parent[k] != k {
         parent[k] = parent[parent[k]]
@@ -300,7 +300,7 @@ fn Curve.followed_by(c: Curve, d: Curve) -> Option<Curve> {
     }
     if c is .Arc { from, to: joint, center, u, v, start, sweep, .. } && d is .Arc { to, center: q, u: u2, v: v2, start: s2, sweep: w2, .. } {
         let same_way = u.cross(v) * sweep * u2.cross(v2) * w2 > 0.0
-        let same = center.minus(q).len() <= 1e-9 && if is_round(u, v) && is_round(u2, v2) {
+        let same = center.minus(q).len() <= 1e-9 && if curve_is_round(u, v) && curve_is_round(u2, v2) {
             // a circle looks the same from every start, and both ends meet in one point
             (u.len() - u2.len()).abs() <= 1e-9 && c.heading(1.0).dot(d.heading(0.0)) > 0.0
         } else { u.minus(u2).len() + v.minus(v2).len() <= 1e-9 && (start + sweep - s2).abs() <= 1e-6 }
@@ -316,7 +316,7 @@ fn gather_profiles(loops: [Loop]) -> Vec<Profile> fails { DrawingError } {
     let outlines: Vec<(f64, u64)> = []
     for i in 0..loops.len() { if loops[i].area() > 0.0 { outlines.push((loops[i].area(), i)) } }
     // the smallest outline around a hole is the one it belongs to
-    outlines.sort_by { a, b => by_size(a.0, b.0) }
+    outlines.sort_by { a, b => curve_order(a.0, b.0) }
     let holes: Vec<Vec<Loop>> = Vec.from_fn<Vec<Loop>>(outlines.len()) { i => [] }
     for h in loops {
         if h.area() > 0.0 { continue }
@@ -334,7 +334,7 @@ fn gather_profiles(loops: [Loop]) -> Vec<Profile> fails { DrawingError } {
     // in the order in which the outlines were found, which follows the operands
     for i in 0..loops.len() {
         for k in 0..outlines.len() {
-            if outlines[k].1 == i { out.push(shaped(try Profile.with_holes(loops[i], holes[k]))?) }
+            if outlines[k].1 == i { out.push(drawing_shaped(try Profile.with_holes(loops[i], holes[k]))?) }
         }
     }
     out

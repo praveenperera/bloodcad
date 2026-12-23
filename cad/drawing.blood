@@ -44,7 +44,7 @@ fn Drawing.from_mix(strands: [Strand], mix: Mix) -> Drawing fails { DrawingError
 fn Drawing.checked(move profiles: Vec<Profile>) -> Drawing fails { DrawingError } {
     if profiles.len() == 0 { fail .Nothing }
     let d = Drawing { profiles }
-    shaped(try d.regions(Tolerance.standard()))?
+    drawing_shaped(try d.regions(Tolerance.standard()))?
     d
 }
 
@@ -180,7 +180,7 @@ pub fn Drawing.cut_all(d: Drawing, others: [Drawing]) -> Drawing fails { Drawing
 /// Moves, turns, mirrors or stretches the drawing
 pub fn Drawing.moved(d: Drawing, m: Affine2) -> Drawing fails { DrawingError } {
     let profiles: Vec<Profile> = []
-    for p in d.profiles { profiles.push(shaped(try p.moved(m))?) }
+    for p in d.profiles { profiles.push(drawing_shaped(try p.moved(m))?) }
     Drawing.checked(move profiles)?
 }
 
@@ -219,7 +219,7 @@ pub fn Drawing.cut_corners_where(d: Drawing, cut: CornerCut, pick: Corner -> boo
             loops.push(l.cut_at(cuts)?)
         }
         let holes = [loops[i].clone() for i in 1..loops.len()]
-        profiles.push(shaped(try Profile.with_holes(loops[0], holes))?)
+        profiles.push(drawing_shaped(try Profile.with_holes(loops[0], holes))?)
     }
     if !found { fail .NoCorner }
     Drawing.checked(move profiles)?

@@ -170,7 +170,7 @@ pub fn Path.cubic_to(mut p: Path, a: V2, b: V2, to: V2) fails { ShapeError } {
 }
 /// Bezier curve with one control point
 pub fn Path.quadratic_to(mut p: Path, control: V2, to: V2) fails { ShapeError } {
-    p.cubic_to(blend(p.last, control, 2.0 / 3.0), blend(to, control, 2.0 / 3.0), to)?
+    p.cubic_to(curve_blend(p.last, control, 2.0 / 3.0), curve_blend(to, control, 2.0 / 3.0), to)?
 }
 
 /// Bezier curve with any number of control points
@@ -192,13 +192,13 @@ pub fn Path.bezier_to(mut p: Path, controls: [V2], to: V2) fails { ShapeError } 
     while count <= 1024 {
         let pieces: Vec<Curve> = []
         let worst: f64 = 0.0
-        let (from, leave) = pole_point(all, 0.0)
+        let (from, leave) = path_pole(all, 0.0)
         for i in 1..=count {
             let h = 1.0 / count.to_f64()
-            let (at, arrive) = if i == count { (to, pole_point(all, 1.0).1) } else { pole_point(all, i.to_f64() * h) }
+            let (at, arrive) = if i == count { (to, path_pole(all, 1.0).1) } else { path_pole(all, i.to_f64() * h) }
             let c = Curve.Bezier { from, a: from.plus(leave.times(h / 3.0)), b: at.minus(arrive.times(h / 3.0)), to: at }
             for k in [0.25f64, 0.5, 0.75] {
-                worst = worst.max(c.at(k).minus(pole_point(all, ((i - 1).to_f64() + k) * h).0).len())
+                worst = worst.max(c.at(k).minus(path_pole(all, ((i - 1).to_f64() + k) * h).0).len())
             }
             pieces.push(c)
             from = at
@@ -214,10 +214,10 @@ pub fn Path.bezier_to(mut p: Path, controls: [V2], to: V2) fails { ShapeError } 
 }
 
 /// Point and derivative of a Bezier curve of any degree
-fn pole_point(poles: [V2], t: f64) -> (V2, V2) {
+fn path_pole(poles: [V2], t: f64) -> (V2, V2) {
     let row = poles.to_vec()
-    while row.len() > 2 { row = [blend(row[i], row[i + 1], t) for i in 0..(row.len() - 1)] }
-    (blend(row[0], row[1], t), row[1].minus(row[0]).times((poles.len() - 1).to_f64()))
+    while row.len() > 2 { row = [curve_blend(row[i], row[i + 1], t) for i in 0..(row.len() - 1)] }
+    (curve_blend(row[0], row[1], t), row[1].minus(row[0]).times((poles.len() - 1).to_f64()))
 }
 
 /// How a smooth curve arrives
@@ -241,8 +241,8 @@ pub fn Path.smooth_to(mut p: Path, to: V2, options: SmoothOptions = .{}) fails {
     if !to.in_reach() { fail .OutOfReach }
     let reach = to.minus(p.last).len() / 4.0
     if reach <= JOIN { fail .Degenerate }
-    let leave = unit2(options.leave ?? p.heading())?
-    let arrive = match options.arrive { .Along(d) => unit2(d)?, .Symmetric => leave.times(-1.0) }
+    let leave = path_unit(options.leave ?? p.heading())?
+    let arrive = match options.arrive { .Along(d) => path_unit(d)?, .Symmetric => leave.times(-1.0) }
     let a = p.last.plus(leave.times(reach * options.leave_factor))
     p.cubic_to(a, to.minus(arrive.times(reach * options.arrive_factor)), to)?
 }
@@ -251,7 +251,7 @@ pub fn Path.smooth(mut p: Path, dx: f64, dy: f64, options: SmoothOptions = .{}) 
     p.smooth_to(p.last.plus(v2(dx, dy)), options)?
 }
 
-fn unit2(v: V2) -> V2 fails { ShapeError } {
+fn path_unit(v: V2) -> V2 fails { ShapeError } {
     if !v.in_reach() { fail .OutOfReach }
     if v.len() <= 1e-12 { fail .Degenerate }
     v.times(1.0 / v.len())

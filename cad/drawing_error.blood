@@ -16,11 +16,15 @@ namespace cad
     BadSize
     /// Fewer points or sides than the shape needs, or more than fit in a profile
     BadCount
+    /// Curves that do not start where the last one ends
+    Apart
+    /// Faces that do not lie in one plane
+    NotFlat
     /// A shape that the core refuses
     Shape(ShapeError)
 }
 
 /// Passes a result on with its reason as a `DrawingError`
-fn shaped<T>(move got: Result<T, ShapeError>) -> T fails { DrawingError } {
+fn drawing_shaped<T>(move got: Result<T, ShapeError>) -> T fails { DrawingError } {
     match move got { .Ok(made) => made, .Err(e) => fail .Shape(e) }
 }

@@ -28,13 +28,13 @@ pub fn Curve.to_point(c: Curve) -> V2 {
 pub fn Curve.kind(c: Curve) -> CurveKind {
     match c {
         .Line { .. } => .Line
-        .Arc { u, v, .. } => if is_round(u, v) { .Circle } else { .Ellipse }
+        .Arc { u, v, .. } => if curve_is_round(u, v) { .Circle } else { .Ellipse }
         .Bezier { .. } => .Bezier
     }
 }
 
 /// Whether two half axes describe a circle
-fn is_round(u: V2, v: V2) -> bool {
+fn curve_is_round(u: V2, v: V2) -> bool {
     let r = u.len()
     (v.len() - r).abs() <= 1e-9 * r && u.dot(v).abs() <= 1e-9 * r * r
 }
@@ -70,13 +70,13 @@ fn Curve.raw(c: Curve, t: f64) -> V2 {
 /// The three-way blend of the control points of a Bezier. With three equal numbers it is the point there
 fn Curve.blossom(c: Curve, r: f64, s: f64, t: f64) -> V2 {
     let .Bezier { from, a, b, to } = c else { return c.at(r) }
-    let p = blend(from, a, r)
-    let q = blend(a, b, r)
-    let w = blend(b, to, r)
-    blend(blend(p, q, s), blend(q, w, s), t)
+    let p = curve_blend(from, a, r)
+    let q = curve_blend(a, b, r)
+    let w = curve_blend(b, to, r)
+    curve_blend(curve_blend(p, q, s), curve_blend(q, w, s), t)
 }
 
-fn blend(a: V2, b: V2, t: f64) -> V2 { a.times(1.0 - t).plus(b.times(t)) }
+fn curve_blend(a: V2, b: V2, t: f64) -> V2 { a.times(1.0 - t).plus(b.times(t)) }
 
 /// First derivative by `t`
 fn Curve.velocity(c: Curve, t: f64) -> V2 {
@@ -146,7 +146,7 @@ fn Curve.piece(c: Curve, t0: f64, t1: f64) -> Curve {
 /// Cuts the curve at the given places, in any order. Places at or beyond the ends are ignored
 pub fn Curve.split(c: Curve, places: [f64]) -> Vec<Curve> {
     let cuts = places.to_vec()
-    cuts.sort_by { a, b => by_size(a, b) }
+    cuts.sort_by { a, b => curve_order(a, b) }
     let out: Vec<Curve> = []
     let last = 0.0
     for t in cuts {
@@ -194,7 +194,7 @@ fn Curve.swept(c: Curve) -> f64 {
 }
 
 /// Weights and places of a five point Gauss rule on 0 to 1
-const GAUSS: [(f64, f64); 5] = [
+const CURVE_GAUSS: [(f64, f64); 5] = [
     (0.5, 0.28444444444444444), (0.23076534494715845, 0.23931433524968324), (0.7692346550528415, 0.23931433524968324),
     (0.046910077030668, 0.11846344252809454), (0.953089922969332, 0.11846344252809454),
 ]
@@ -206,7 +206,7 @@ fn Curve.length_between(c: Curve, t0: f64, t1: f64) -> f64 {
     let steps: u64 = 64
     let h = (t1 - t0) / steps.to_f64()
     for i in 0..steps {
-        for g in GAUSS { sum += g.1 * c.velocity(t0 + (i.to_f64() + g.0) * h).len() }
+        for g in CURVE_GAUSS { sum += g.1 * c.velocity(t0 + (i.to_f64() + g.0) * h).len() }
     }
     sum * h
 }
@@ -215,7 +215,7 @@ fn Curve.length_between(c: Curve, t0: f64, t1: f64) -> f64 {
 pub fn Curve.length(c: Curve) -> f64 { c.length_between(0.0, 1.0) }
 
 /// The first place after `t` where a number that depends on the place is zero, for `a + b t + c t²`
-fn quadratic_roots(a: f64, b: f64, c: f64) -> Vec<f64> {
+fn curve_quadratic(a: f64, b: f64, c: f64) -> Vec<f64> {
     if c.abs() <= 1e-14 * (a.abs() + b.abs()) { return if b != 0.0 { [-a / b] } else { [] } }
     let d = b * b - 4.0 * a * c
     if d < 0.0 { return [] }
@@ -232,21 +232,21 @@ fn Curve.turning_places(c: Curve, n: V2) -> Vec<f64> {
         .Line { .. } => {}
         .Arc { u, v, start, sweep, .. } => {
             let first = std.f64.atan2(v.dot(n), u.dot(n))
-            for t in arc_places(start, sweep, first) { found.push(t) }
-            for t in arc_places(start, sweep, first + std.f64.PI) { found.push(t) }
+            for t in curve_arc_places(start, sweep, first) { found.push(t) }
+            for t in curve_arc_places(start, sweep, first + std.f64.PI) { found.push(t) }
         }
         .Bezier { from, a, b, to } => {
             let p = a.minus(from).dot(n)
             let q = b.minus(a).dot(n)
             let r = to.minus(b).dot(n)
-            for t in quadratic_roots(p, 2.0 * (q - p), p - 2.0 * q + r) { found.push(t) }
+            for t in curve_quadratic(p, 2.0 * (q - p), p - 2.0 * q + r) { found.push(t) }
         }
     }
     [t for t in found if t > 0.0 && t < 1.0]
 }
 
 /// Where an arc passes an angle, as places from 0 to 1
-fn arc_places(start: f64, sweep: f64, angle: f64) -> Vec<f64> {
+fn curve_arc_places(start: f64, sweep: f64, angle: f64) -> Vec<f64> {
     // the way from the start in the direction of travel, below one turn
     let way = if sweep >= 0.0 { std.f64.rem_euclid(angle - start, std.f64.TAU) }
         else { std.f64.rem_euclid(start - angle, std.f64.TAU) }
@@ -274,7 +274,7 @@ fn Curve.facets(c: Curve, tolerance: Tolerance) -> u64 {
         .Arc { u, v, sweep, .. } => {
             // `u` and `v` need not be the axes of the ellipse, so either may be shorter than its radius
             let by_radius = tolerance.facets(longest_reach(u.dot(u), v.dot(v), u.dot(v)), sweep.abs())
-            if is_round(u, v) { by_radius } else { std.num.max(by_radius, c.even_facets(tolerance)) }
+            if curve_is_round(u, v) { by_radius } else { std.num.max(by_radius, c.even_facets(tolerance)) }
         }
         .Bezier { .. } => c.even_facets(tolerance)
     }
@@ -315,8 +315,8 @@ fn Curve.passes(c: Curve, o: V2, d: V2) -> Vec<f64> {
             if k.abs() >= r { return [] }
             let middle = std.f64.atan2(b, a)
             let half = std.f64.acos(-k / r)
-            let out = arc_places(start, sweep, middle + half)
-            for t in arc_places(start, sweep, middle - half) { out.push(t) }
+            let out = curve_arc_places(start, sweep, middle + half)
+            for t in curve_arc_places(start, sweep, middle - half) { out.push(t) }
             out
         }
         .Bezier { .. } => {
@@ -324,7 +324,7 @@ fn Curve.passes(c: Curve, o: V2, d: V2) -> Vec<f64> {
             let stops = c.turning_places(d.left())
             stops.push(0.0)
             stops.push(1.0)
-            stops.sort_by { a, b => by_size(a, b) }
+            stops.sort_by { a, b => curve_order(a, b) }
             let out: Vec<f64> = []
             for i in 1..stops.len() {
                 let low = stops[i - 1]
@@ -363,10 +363,10 @@ fn Curve.near_places(c: Curve, p: V2) -> Vec<f64> {
             [(p.minus(from).dot(d) / d.dot(d)).max(0.0).min(1.0)]
         }
         _ => {
-            if c is .Arc { center, u, v, start, sweep, .. } && is_round(u, v) {
+            if c is .Arc { center, u, v, start, sweep, .. } && curve_is_round(u, v) {
                 let way = p.minus(center)
                 let angle = std.f64.atan2(way.dot(v), way.dot(u))
-                return [t for t in arc_places(start, sweep, angle) if t > 0.0 && t < 1.0]
+                return [t for t in curve_arc_places(start, sweep, angle) if t > 0.0 && t < 1.0]
             }
             let out: Vec<f64> = []
             let steps: u64 = 32
@@ -389,6 +389,6 @@ fn Curve.near_places(c: Curve, p: V2) -> Vec<f64> {
     }
 }
 
-fn by_size(a: f64, b: f64) -> Ordering {
+fn curve_order(a: f64, b: f64) -> Ordering {
     if a < b { Ordering.Less } else if a > b { Ordering.Greater } else { Ordering.Equal }
 }

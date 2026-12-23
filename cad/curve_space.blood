@@ -1,0 +1,406 @@
+namespace cad
+
+/// One edge in space, kept exact until a solid is made
+@derive(Copy) pub enum SpaceCurve {
+    Line { from: V3, to: V3 }
+    /// Part of a circle, ellipse or helix: `center + u cos t + v sin t + rise t`, from `start` through
+    /// `sweep` radians
+    Turn { from: V3, to: V3, center: V3, u: V3, v: V3, rise: V3, start: f64, sweep: f64 }
+    /// Cubic Bezier that leaves towards `a` and arrives from `b`
+    Bezier { from: V3, a: V3, b: V3, to: V3 }
+}
+
+/// Where the curve starts
+pub fn SpaceCurve.from_point(c: SpaceCurve) -> V3 {
+    match c { .Line { from, .. } => from, .Turn { from, .. } => from, .Bezier { from, .. } => from }
+}
+/// Where the curve ends
+pub fn SpaceCurve.to_point(c: SpaceCurve) -> V3 {
+    match c { .Line { to, .. } => to, .Turn { to, .. } => to, .Bezier { to, .. } => to }
+}
+/// The point at `t` from 0 to 1. Both ends return the stored points
+pub fn SpaceCurve.at(c: SpaceCurve, t: f64) -> V3 {
+    if t <= 0.0 { return c.from_point() }
+    if t >= 1.0 { return c.to_point() }
+    match c {
+        .Line { from, to } => from.plus(to.minus(from).times(t))
+        .Turn { center, u, v, rise, start, sweep, .. } => {
+            let angle = start + sweep * t
+            let (s, k) = std.f64.sin_cos(angle)
+            center.plus(u.times(k)).plus(v.times(s)).plus(rise.times(angle))
+        }
+        .Bezier { from, a, b, to } => {
+            let r = 1.0 - t
+            from.times(r * r * r).plus(a.times(3.0 * r * r * t)).plus(b.times(3.0 * r * t * t)).plus(to.times(t * t * t))
+        }
+    }
+}
+
+fn SpaceCurve.velocity(c: SpaceCurve, t: f64) -> V3 {
+    match c {
+        .Line { from, to } => to.minus(from)
+        .Turn { u, v, rise, start, sweep, .. } => {
+            let (s, k) = std.f64.sin_cos(start + sweep * t)
+            v.times(k).minus(u.times(s)).plus(rise).times(sweep)
+        }
+        .Bezier { from, a, b, to } => {
+            let r = 1.0 - t
+            a.minus(from).times(3.0 * r * r).plus(b.minus(a).times(6.0 * r * t)).plus(to.minus(b).times(3.0 * t * t))
+        }
+    }
+}
+fn SpaceCurve.bend(c: SpaceCurve, t: f64) -> V3 {
+    match c {
+        .Line { .. } => ORIGIN
+        .Turn { u, v, start, sweep, .. } => {
+            let (s, k) = std.f64.sin_cos(start + sweep * t)
+            u.times(k).plus(v.times(s)).times(-sweep * sweep)
+        }
+        .Bezier { from, a, b, to } =>
+            b.minus(a.times(2.0)).plus(from).times(6.0 * (1.0 - t)).plus(to.minus(b.times(2.0)).plus(a).times(6.0 * t))
+    }
+}
+
+/// Direction of travel at `t`
+pub fn SpaceCurve.tangent(c: SpaceCurve, t: f64) -> Direction {
+    let v = c.velocity(t)
+    // a Bezier stands still where control points coincide, so look a little further along
+    let v = if v.len() > 1e-12 { v } else if t < 0.5 { c.at(t + 1e-4).minus(c.at(t)) } else { c.at(t).minus(c.at(t - 1e-4)) }
+    (try Direction.new(v)).ok() ?? X_AXIS
+}
+
+/// The same curve in the other direction
+pub fn SpaceCurve.reversed(c: SpaceCurve) -> SpaceCurve {
+    match c {
+        .Line { from, to } => .Line { from: to, to: from }
+        .Turn { from, to, center, u, v, rise, start, sweep } =>
+            .Turn { from: to, to: from, center, u, v, rise, start: start + sweep, sweep: -sweep }
+        .Bezier { from, a, b, to } => .Bezier { from: to, a: b, b: a, to: from }
+    }
+}
+
+fn SpaceCurve.length_between(c: SpaceCurve, t0: f64, t1: f64) -> f64 {
+    let steps: u64 = if c is .Line { .. } { 1 } else { 32 }
+    let h = (t1 - t0) / steps.to_f64()
+    let sum = 0.0
+    for i in 0..steps { for g in CURVE_GAUSS { sum += g.1 * c.velocity(t0 + (i.to_f64() + g.0) * h).len() } }
+    sum * h
+}
+/// Length in mm
+pub fn SpaceCurve.length(c: SpaceCurve) -> f64 { c.length_between(0.0, 1.0) }
+
+/// Facets of equal steps along `t` that keep the curve within the tolerance
+fn SpaceCurve.facets(c: SpaceCurve, tolerance: Tolerance) -> u64 {
+    if c is .Line { .. } { return 1 }
+    let most: f64 = 1.0
+    for i in 0..=32 {
+        let t = i.to_f64() / 32.0
+        let v = c.velocity(t)
+        let a = c.bend(t)
+        most = most.max((a.len() / (8.0 * tolerance.chord)).sqrt())
+        let speed = v.len()
+        if speed > 1e-12 { most = most.max((v.cross(a).len() / (speed * speed * tolerance.step)).min(speed / tolerance.chord)) }
+    }
+    if most > MOST_POINTS.to_f64() { MOST_POINTS + 1 } else { std.f64.ceil(most - 1e-9).to_u64() }
+}
+
+fn SpaceCurve.moved(c: SpaceCurve, m: Affine) -> SpaceCurve {
+    match c {
+        .Line { from, to } => .Line { from: m.point(from), to: m.point(to) }
+        .Turn { from, to, center, u, v, rise, start, sweep } => .Turn {
+            from: m.point(from), to: m.point(to), center: m.point(center), u: m.vector(u), v: m.vector(v),
+            rise: m.vector(rise), start, sweep,
+        }
+        .Bezier { from, a, b, to } => .Bezier { from: m.point(from), a: m.point(a), b: m.point(b), to: m.point(to) }
+    }
+}
+
+/// A chain of curves in space, open or closed, such as the way along which a profile is swept
+///
+/// Every curve starts exactly where the last one ends. A wire is never empty
+pub struct Wire { priv curves: Vec<SpaceCurve> }
+
+/// Where a round curve lies in space
+@derive(Copy) pub struct TurnOptions {
+    /// The center, or the middle of the lower end of a helix
+    pub at: V3 = ORIGIN
+    pub axis: Direction = Z_AXIS
+    /// The direction of the first half axis. It is chosen from the axis when left out
+    pub x: Option<Direction> = .None
+}
+
+fn TurnOptions.plane(o: TurnOptions) -> Plane fails { ShapeError } {
+    if o.x is .Some(x) { return Plane.new(o.at, x, o.axis)? }
+    // around z the first point lies on x, as anyone would expect
+    if o.axis.vector().z.abs() > 1.0 - 1e-12 { return Plane.new(o.at, X_AXIS, o.axis)? }
+    Plane.facing(o.at, o.axis)?
+}
+
+/// Straight line between two points
+pub fn Wire.line(from: V3, to: V3) -> Wire fails { ShapeError } { Wire.lines([from, to])? }
+
+/// Straight lines from point to point. Repeat the first point at the end to close the wire
+pub fn Wire.lines(points: [V3]) -> Wire fails { ShapeError } {
+    if points.len() < 2 { fail .Degenerate }
+    let curves: Vec<SpaceCurve> = []
+    for p in points { if !p.in_reach() { fail .OutOfReach } }
+    for i in 1..points.len() {
+        if points[i].minus(points[i - 1]).len() <= SPECK { fail .Degenerate }
+        curves.push(SpaceCurve.Line { from: points[i - 1], to: points[i] })
+    }
+    Wire { curves }
+}
+
+/// Circular arc through three points
+pub fn Wire.arc_through(from: V3, middle: V3, to: V3) -> Wire fails { ShapeError } {
+    if !(from.in_reach() && middle.in_reach() && to.in_reach()) { fail .OutOfReach }
+    let a = middle.minus(from)
+    let b = to.minus(from)
+    if a.len() <= SPECK || b.len() <= SPECK || to.minus(middle).len() <= SPECK { fail .Degenerate }
+    let up = a.cross(b)
+    if up.len() <= 1e-9 * a.len() * b.len() { fail .StraightArc }
+    let plane = Plane.new(from, Direction.new(a)?, Direction.new(up)?)?
+    Curve.arc_through(v2(0.0, 0.0), plane.to_local(middle), plane.to_local(to))?.in_plane(plane, from, to)
+}
+
+/// Circular arc that leaves a point in a direction
+pub fn Wire.tangent_arc(from: V3, leave: Direction, to: V3) -> Wire fails { ShapeError } {
+    if !(from.in_reach() && to.in_reach()) { fail .OutOfReach }
+    let way = to.minus(from)
+    if way.len() <= SPECK { fail .Degenerate }
+    let up = leave.vector().cross(way)
+    if up.len() <= 1e-9 * way.len() { fail .StraightArc }
+    let plane = Plane.new(from, leave, Direction.new(up)?)?
+    Curve.tangent_arc(v2(0.0, 0.0), v2(1.0, 0.0), plane.to_local(to))?.in_plane(plane, from, to)
+}
+
+/// Full circle around an axis
+pub fn Wire.circle(radius: f64, options: TurnOptions = .{}) -> Wire fails { ShapeError } { Wire.ellipse(radius, radius, options)? }
+/// Full ellipse around an axis
+pub fn Wire.ellipse(rx: f64, ry: f64, options: TurnOptions = .{}) -> Wire fails { ShapeError } {
+    Wire.ellipse_arc(rx, ry, 0.0, 360.0, options)?
+}
+/// Part of an ellipse between two angles in degrees, counterclockwise when the second one is larger
+pub fn Wire.ellipse_arc(rx: f64, ry: f64, from_degrees: f64, to_degrees: f64, options: TurnOptions = .{}) -> Wire fails { ShapeError } {
+    let plane = options.plane()?
+    let c = Curve.ellipse_arc(v2(0.0, 0.0), rx, ry, from_degrees, to_degrees)?
+    c.in_plane(plane, plane.to_world(c.from_point()), plane.to_world(c.to_point()))
+}
+
+/// Screw line that climbs by `pitch` per turn along its axis
+pub fn Wire.helix(pitch: f64, height: f64, radius: f64, left_handed: bool = false, options: TurnOptions = .{}) -> Wire fails { ShapeError } {
+    if !(pitch <= REACH && height <= REACH && radius <= REACH) { fail .OutOfReach }
+    if !(pitch > SPECK && height > SPECK && radius > SPECK) { fail .Degenerate }
+    let turns = height / pitch
+    if turns > MOST_POINTS.to_f64() { fail .TooFine }
+    let plane = options.plane()?
+    let u = plane.x().vector().times(radius)
+    let v = plane.y().vector().times(if left_handed { -radius } else { radius })
+    let rise = plane.normal().vector().times(pitch / std.f64.TAU)
+    let curves: Vec<SpaceCurve> = []
+    // one curve per turn, so that every one of them gets enough facets
+    let count = std.f64.ceil(turns - 1e-9).to_u64()
+    let from = options.at.plus(u)
+    for i in 0..count {
+        let start = std.f64.TAU * i.to_f64()
+        let sweep = if i + 1 == count { std.f64.TAU * turns - start } else { std.f64.TAU }
+        let (s, k) = std.f64.sin_cos(start + sweep)
+        let to = options.at.plus(u.times(k)).plus(v.times(s)).plus(rise.times(start + sweep))
+        if !to.in_reach() { fail .OutOfReach }
+        curves.push(SpaceCurve.Turn { from, to, center: options.at, u, v, rise, start, sweep })
+        from = to
+    }
+    Wire { curves }
+}
+
+/// Bezier curve with its control points, the first and last of which it reaches
+///
+/// Up to four points give the exact curve. With more it follows cubic pieces within 0.00001 mm
+pub fn Wire.bezier(points: [V3]) -> Wire fails { ShapeError } {
+    if points.len() < 2 { fail .Degenerate }
+    for p in points { if !p.in_reach() { fail .OutOfReach } }
+    let n = points.len()
+    let way = 0.0
+    for i in 1..n { way += points[i].minus(points[i - 1]).len() }
+    if way <= SPECK { fail .Degenerate }
+    if n == 2 { return Wire.line(points[0], points[1])? }
+    let last = points[n - 1]
+    if n <= 4 {
+        let a = if n == 3 { points[0].plus(points[1].minus(points[0]).times(2.0 / 3.0)) } else { points[1] }
+        let b = if n == 3 { last.plus(points[1].minus(last).times(2.0 / 3.0)) } else { points[2] }
+        return Wire { curves: [SpaceCurve.Bezier { from: points[0], a, b, to: last }] }
+    }
+    let count: u64 = 2
+    while count <= 1024 {
+        let curves: Vec<SpaceCurve> = []
+        let worst: f64 = 0.0
+        let h = 1.0 / count.to_f64()
+        let (from, leave) = curve_pole(points, 0.0)
+        for i in 1..=count {
+            let (at, arrive) = curve_pole(points, i.to_f64() * h)
+            let c = SpaceCurve.Bezier { from, a: from.plus(leave.times(h / 3.0)), b: at.minus(arrive.times(h / 3.0)), to: at }
+            for k in [0.25f64, 0.5, 0.75] { worst = worst.max(c.at(k).minus(curve_pole(points, ((i - 1).to_f64() + k) * h).0).len()) }
+            curves.push(c)
+            from = at
+            leave = arrive
+        }
+        if worst <= 1e-5 { return Wire { curves } }
+        count *= 2
+    }
+    fail .TooFine
+}
+
+fn curve_pole(poles: [V3], t: f64) -> (V3, V3) {
+    let row = poles.to_vec()
+    let mix = v2(1.0 - t, t)
+    while row.len() > 2 { row = [row[i].times(mix.x).plus(row[i + 1].times(mix.y)) for i in 0..(row.len() - 1)] }
+    (row[0].times(mix.x).plus(row[1].times(mix.y)), row[1].minus(row[0]).times((poles.len() - 1).to_f64()))
+}
+
+/// Smooth curve through all points in their order, and back to the first one if `closed`
+pub fn Wire.through(points: [V3], closed: bool = false) -> Wire fails { ShapeError } {
+    let all = points.to_vec()
+    if closed && points.len() > 0 { all.push(points[0]) }
+    let slopes = path_slopes(all, closed)?
+    let curves: Vec<SpaceCurve> = []
+    for i in 1..all.len() {
+        let (a, b) = path_controls(all, slopes, i - 1)
+        curves.push(SpaceCurve.Bezier { from: all[i - 1], a, b, to: all[i] })
+    }
+    Wire { curves }
+}
+
+/// Joins wires end to end, turning them round where needed. Ends may be 0.00002 mm apart
+pub fn Wire.joined(wires: [Wire]) -> Wire fails { DrawingError } {
+    if wires.len() == 0 { fail .Nothing }
+    let curves = wires[0].curves.clone()
+    for i in 1..wires.len() {
+        let end = curves[curves.len() - 1].to_point()
+        let w = wires[i]
+        let next = if w.first_place().minus(end).len() <= MEET { w.curves.clone() }
+            else if w.last_place().minus(end).len() <= MEET { w.reversed().curves.clone() }
+            else { fail .Apart }
+        next[0] = next[0].started_at(end)
+        for c in next { curves.push(c) }
+    }
+    Wire { curves }
+}
+
+fn SpaceCurve.started_at(c: SpaceCurve, at: V3) -> SpaceCurve {
+    match c {
+        .Line { to, .. } => .Line { from: at, to }
+        .Turn { to, center, u, v, rise, start, sweep, .. } => .Turn { from: at, to, center, u, v, rise, start, sweep }
+        .Bezier { a, b, to, .. } => .Bezier { from: at, a, b, to }
+    }
+}
+
+/// The curve of a sketch as a wire in space, with its ends at the given places
+fn Curve.in_plane(c: Curve, plane: Plane, from: V3, to: V3) -> Wire {
+    let m = Affine.onto(plane)
+    let curve: SpaceCurve = match c {
+        .Line { .. } => .Line { from, to }
+        .Arc { center, u, v, start, sweep, .. } => .Turn {
+            from, to, center: m.point(path_lift(center)), u: m.vector(path_lift(u)), v: m.vector(path_lift(v)), rise: ORIGIN, start, sweep,
+        }
+        .Bezier { a, b, .. } => .Bezier { from, a: m.point(path_lift(a)), b: m.point(path_lift(b)), to }
+    }
+    Wire { curves: [curve] }
+}
+
+fn curve_in_plane(curves: [Curve], plane: Plane) -> Wire {
+    let out: Vec<SpaceCurve> = []
+    for c in curves {
+        for s in c.in_plane(plane, plane.to_world(c.from_point()), plane.to_world(c.to_point())).curves { out.push(s) }
+    }
+    Wire { curves: out }
+}
+
+/// The path as a wire on a plane
+pub fn Path.on(p: Path, plane: Plane) -> Wire fails { ShapeError } {
+    if p.curves.len() == 0 { fail .Degenerate }
+    curve_in_plane(p.curves, plane)
+}
+/// The loop as a closed wire on a plane
+pub fn Loop.on(l: Loop, plane: Plane) -> Wire { curve_in_plane(l.curves, plane) }
+
+/// The curves in order
+pub fn Wire.curves(w: Wire) -> [SpaceCurve] { w.curves }
+/// Where the wire starts
+pub fn Wire.first_place(w: Wire) -> V3 { w.curves[0].from_point() }
+/// Where the wire ends
+pub fn Wire.last_place(w: Wire) -> V3 { w.curves[w.curves.len() - 1].to_point() }
+/// Whether the wire ends where it starts
+pub fn Wire.is_closed(w: Wire) -> bool { w.first_place().minus(w.last_place()).len() <= MEET }
+/// Length in mm
+pub fn Wire.length(w: Wire) -> f64 {
+    let sum = 0.0
+    for c in w.curves { sum += c.length() }
+    sum
+}
+/// The same wire in the other direction
+pub fn Wire.reversed(w: Wire) -> Wire {
+    let n = w.curves.len()
+    Wire { curves: Vec.from_fn<SpaceCurve>(n) { i => w.curves[n - 1 - i].reversed() } }
+}
+
+/// The curve at a share of the length, and the place on it
+fn Wire.spot(w: Wire, share: f64) -> (SpaceCurve, f64) fails { ShapeError } {
+    if !(share >= 0.0 && share <= 1.0) { fail .OutOfReach }
+    let left = share * w.length()
+    let last = w.curves.len() - 1
+    for i in 0..=last {
+        let c = w.curves[i]
+        let n = c.length()
+        if left > n && i < last {
+            left -= n
+            continue
+        }
+        if left >= n { return (c, 1.0) }
+        // the length grows steadily along the curve, so halving finds the place
+        let low = 0.0
+        let high = 1.0
+        for _ in 0..50 {
+            let mid = 0.5 * (low + high)
+            if c.length_between(0.0, mid) < left { low = mid } else { high = mid }
+        }
+        return (c, 0.5 * (low + high))
+    }
+    (w.curves[last], 1.0)
+}
+/// The point at a share of the length, from 0 at the start to 1 at the end
+pub fn Wire.at(w: Wire, share: f64) -> V3 fails { ShapeError } {
+    let (c, t) = w.spot(share)?
+    c.at(t)
+}
+/// The direction of travel at a share of the length
+pub fn Wire.tangent(w: Wire, share: f64) -> Direction fails { ShapeError } {
+    let (c, t) = w.spot(share)?
+    c.tangent(t)
+}
+
+/// Points along the wire that keep straight lines between them within the tolerance
+///
+/// The first point of a closed wire comes again at the end
+pub fn Wire.points(w: Wire, tolerance: Tolerance = Tolerance.standard()) -> Vec<V3> fails { ShapeError } {
+    let out = [w.first_place()]
+    let out: Vec<V3> = out.to_vec()
+    for c in w.curves {
+        let n = c.facets(tolerance)
+        if out.len() + n > MOST_TRIANGLES { fail .TooFine }
+        for i in 1..=n { out.push(c.at(i.to_f64() / n.to_f64())) }
+    }
+    out
+}
+
+/// Moves, turns, mirrors or stretches the wire
+pub fn Wire.moved(w: Wire, m: Affine) -> Wire fails { ShapeError } {
+    let curves = [c.moved(m) for c in w.curves]
+    for c in curves { if !(c.from_point().in_reach() && c.at(0.5).in_reach() && c.to_point().in_reach()) { fail .OutOfReach } }
+    if m.flattens() { fail .Singular }
+    Wire { curves }
+}
+
+/// The box along the axes around the wire, found from its points within the tolerance
+pub fn Wire.bounds(w: Wire, tolerance: Tolerance = Tolerance.standard()) -> Bounds fails { ShapeError } {
+    Bounds.of(w.points(tolerance)?)
+}

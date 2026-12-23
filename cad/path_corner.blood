@@ -23,7 +23,7 @@ namespace cad
 @derive(Copy) struct Trim { s: f64, t: f64, bridge: Curve }
 
 /// Whether two curves run into each other without a corner
-fn no_corner(a: V2, b: V2) -> bool { a.cross(b).abs() <= 1e-7 && a.dot(b) > 0.0 }
+fn path_runs_on(a: V2, b: V2) -> bool { a.cross(b).abs() <= 1e-7 && a.dot(b) > 0.0 }
 
 /// Finds the cut for the corner where `c` ends and `d` starts
 fn Curve.cut_corner(c: Curve, d: Curve, cut: CornerCut) -> Trim fails { DrawingError } {
@@ -92,7 +92,7 @@ pub fn Path.cut_corner(mut p: Path, cut: CornerCut) fails { DrawingError } {
     if n < 2 { fail .NoCorner }
     let c = p.curves[n - 2]
     let d = p.curves[n - 1]
-    if no_corner(c.heading(1.0), d.heading(0.0)) { fail .NoCorner }
+    if path_runs_on(c.heading(1.0), d.heading(0.0)) { fail .NoCorner }
     let trim = c.cut_corner(d, cut)?
     // what is left of an edge may be nothing
     p.curves.truncate(n - 2)
@@ -104,10 +104,10 @@ pub fn Path.cut_corner(mut p: Path, cut: CornerCut) fails { DrawingError } {
 /// Closes the chain like `close` and replaces the corner at the start
 pub fn Path.close_cut(move p: Path, cut: CornerCut) -> Loop fails { DrawingError } {
     let first = p.first
-    let l = shaped(try Path.close(move p))?
+    let l = drawing_shaped(try Path.close(move p))?
     let n = l.curves.len()
     let start = l.curves[0].from_point()
-    if start.minus(first).len() > JOIN || no_corner(l.curves[n - 1].heading(1.0), l.curves[0].heading(0.0)) { fail .NoCorner }
+    if start.minus(first).len() > JOIN || path_runs_on(l.curves[n - 1].heading(1.0), l.curves[0].heading(0.0)) { fail .NoCorner }
     l.cut_at([.Some(cut)])?
 }
 
@@ -150,7 +150,7 @@ fn Loop.corner(l: Loop, i: u64, in_hole: bool) -> Option<Corner> {
     let n = l.curves.len()
     let a = l.curves[(i + n - 1) % n].heading(1.0)
     let b = l.curves[i].heading(0.0)
-    if no_corner(a, b) { return .None }
+    if path_runs_on(a, b) { return .None }
     .Some(Corner { at: l.curves[i].from_point(), turn: std.f64.atan2(a.cross(b), a.dot(b)) * 180.0 / std.f64.PI, in_hole })
 }
 

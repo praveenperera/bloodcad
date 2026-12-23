@@ -1,11 +1,11 @@
 namespace cad
 
-fn plate(width: f64, height: f64) -> Drawing fails { ShapeError } { Loop.rectangle(width, height)?.drawing()? }
-fn disc(radius: f64, x: f64, y: f64) -> Drawing fails { ShapeError } { Loop.circle(radius)?.moved(Affine2.shift(x, y))?.drawing()? }
+fn drawing_plate(width: f64, height: f64) -> Drawing fails { ShapeError } { Loop.rectangle(width, height)?.drawing()? }
+fn drawing_disc(radius: f64, x: f64, y: f64) -> Drawing fails { ShapeError } { Loop.circle(radius)?.moved(Affine2.shift(x, y))?.drawing()? }
 
 test "corners are rounded, beveled and opened up" {
     let pi = std.f64.PI
-    let d = plate(10.0, 6.0)?
+    let d = drawing_plate(10.0, 6.0)?
     assert near(d.fillet(2.0)?.area(), 60.0 - (4.0 - pi) * 4.0, 1e-10)
     assert near(d.chamfer(2.0)?.area(), 60.0 - 8.0, 1e-10)
     // the fillets use up both short edges
@@ -21,7 +21,7 @@ test "corners are rounded, beveled and opened up" {
     assert (try d.fillet(3.1)).err() == .Some(DrawingError.CornerTooLarge)
     assert (try d.fillet(0.0)).err() == .Some(DrawingError.BadSize)
     assert (try d.fillet(std.f64.NAN)).err() == .Some(DrawingError.BadSize)
-    assert (try disc(1.0, 0.0, 0.0)?.fillet(0.1)).err() == .Some(DrawingError.NoCorner)
+    assert (try drawing_disc(1.0, 0.0, 0.0)?.fillet(0.1)).err() == .Some(DrawingError.NoCorner)
 }
 
 test "fillets touch arcs and splines on both sides" {

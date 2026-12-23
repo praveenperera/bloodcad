@@ -23,7 +23,7 @@ pub fn Drawing.offset(d: Drawing, distance: f64, join: CornerJoin = .Round) -> D
     let strands: Vec<Strand> = []
     for l in d.loops() {
         let edges: Vec<Curve> = []
-        for c in l.curves { for a in shaped(try c.as_arcs(OFFSET_FIT))? { edges.push(a) } }
+        for c in l.curves { for a in drawing_shaped(try c.as_arcs(OFFSET_FIT))? { edges.push(a) } }
         // material is on the left, so growth goes to the right
         band_strands(edges, distance.abs(), if distance > 0.0 { -1.0 } else { 1.0 }, join, mut strands)
     }
@@ -70,33 +70,33 @@ fn band_strands(edges: [Curve], w: f64, side: f64, join: CornerJoin, mut out: Ve
         let ends = e.shifted.is_some()
         let starts = f.shifted.is_some()
         if !(ends && (opens || smooth && starts)) {
-            line_strand(corner, if ends { e.q } else { e.center }, into, mut out)
+            drawing_line(corner, if ends { e.q } else { e.center }, into, mut out)
         }
         if !(starts && (opens || smooth && ends)) {
-            line_strand(if starts { f.p } else { f.center }, corner, into, mut out)
+            drawing_line(if starts { f.p } else { f.center }, corner, into, mut out)
         }
         if !opens { continue }
-        if !ends { line_strand(corner, e.q, -into, mut out) }
-        if !starts { line_strand(f.p, corner, -into, mut out) }
+        if !ends { drawing_line(corner, e.q, -into, mut out) }
+        if !starts { drawing_line(f.p, corner, -into, mut out) }
         match join {
             .Round => { out.push(Strand { curve: circle_arc(e.q, f.p, corner, side > 0.0), first: 0, second: -into }) }
-            .Bevel => { line_strand(e.q, f.p, -into, mut out) }
+            .Bevel => { drawing_line(e.q, f.p, -into, mut out) }
             .Miter => {
                 let a = e.q.minus(corner)
                 let b = f.p.minus(corner)
                 let k = w * w + a.dot(b)
                 // the tip is 1 / cos of half the turn away
                 let tip = if k > 0.0 { a.plus(b).times(w * w / k) } else { v2(REACH, REACH) }
-                if tip.len() > 4.0 * w { line_strand(e.q, f.p, -into, mut out) } else {
-                    line_strand(e.q, corner.plus(tip), -into, mut out)
-                    line_strand(corner.plus(tip), f.p, -into, mut out)
+                if tip.len() > 4.0 * w { drawing_line(e.q, f.p, -into, mut out) } else {
+                    drawing_line(e.q, corner.plus(tip), -into, mut out)
+                    drawing_line(corner.plus(tip), f.p, -into, mut out)
                 }
             }
         }
     }
 }
 
-fn line_strand(from: V2, to: V2, second: i64, mut out: Vec<Strand>) {
+fn drawing_line(from: V2, to: V2, second: i64, mut out: Vec<Strand>) {
     if from.minus(to).len() > JOIN { out.push(Strand { curve: Curve.Line { from, to }, first: 0, second }) }
 }
 
@@ -106,10 +106,10 @@ fn Curve.as_arcs(c: Curve, fit: f64) -> Vec<Curve> fails { ShapeError } {
     let out: Vec<Curve> = []
     let stack: Vec<Bow> = []
     let bows = c.bows(0.0, 1.0)
-    bows.sort_by { a, b => by_size(b.t0, a.t0) }
+    bows.sort_by { a, b => curve_order(b.t0, a.t0) }
     for b in bows { stack.push(b) }
     while stack.try_pop() is .Some(b) {
-        let pair = two_arcs(b)
+        let pair = drawing_two_arcs(b)
         let far: f64 = 0.0
         for k in 1..12 {
             let p = c.at(b.t0 + (b.t1 - b.t0) * k.to_f64() / 12.0)
@@ -128,7 +128,7 @@ fn Curve.as_arcs(c: Curve, fit: f64) -> Vec<Curve> fails { ShapeError } {
 }
 
 /// Two arcs that run into each other, with the ends and end directions of the piece
-fn two_arcs(b: Bow) -> Vec<Curve> {
+fn drawing_two_arcs(b: Bow) -> Vec<Curve> {
     let v = b.p1.minus(b.p0)
     if v.len() <= 1e-9 { return [] }
     let t = b.h0.plus(b.h1)
@@ -137,14 +137,14 @@ fn two_arcs(b: Bow) -> Vec<Curve> {
     // the tangents to the joint are equally long on both sides. This form also works when k is zero
     let d = v.dot(v) / (vt + (vt * vt + k * v.dot(v)).sqrt())
     let middle = b.p0.plus(b.p1).plus(b.h0.minus(b.h1).times(d)).times(0.5)
-    let first = tangent_curve(b.p0, b.h0, middle)
+    let first = path_tangent(b.p0, b.h0, middle)
     // the second arc is found backwards from the end
-    let second = tangent_curve(b.p1, b.h1.times(-1.0), middle).reversed()
+    let second = path_tangent(b.p1, b.h1.times(-1.0), middle).reversed()
     [first, second]
 }
 
 /// The arc from a point in a direction to another point, or a line if that lies straight ahead
-fn tangent_curve(from: V2, heading: V2, to: V2) -> Curve {
+fn path_tangent(from: V2, heading: V2, to: V2) -> Curve {
     let chord = to.minus(from)
     let side = 2.0 * heading.left().dot(chord)
     if side.abs() <= 1e-9 * chord.len() { return Curve.Line { from, to } }

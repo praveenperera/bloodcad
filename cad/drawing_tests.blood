@@ -1,34 +1,34 @@
 namespace cad
 
 /// The area that two unit-like circles share, by their radii and distance
-fn lens(r: f64, q: f64, d: f64) -> f64 {
+fn drawing_lens(r: f64, q: f64, d: f64) -> f64 {
     let a = std.f64.acos((d * d + r * r - q * q) / (2.0 * d * r))
     let b = std.f64.acos((d * d + q * q - r * r) / (2.0 * d * q))
     r * r * (a - std.f64.sin(2.0 * a) / 2.0) + q * q * (b - std.f64.sin(2.0 * b) / 2.0)
 }
 
 test "booleans on drawings keep exact arcs" {
-    let a = disc(5.0, 0.0, 0.0)?
-    let b = disc(3.0, 6.0, 1.0)?
-    let shared = lens(5.0, 3.0, 37.0f64.sqrt())
+    let a = drawing_disc(5.0, 0.0, 0.0)?
+    let b = drawing_disc(3.0, 6.0, 1.0)?
+    let shared = drawing_lens(5.0, 3.0, 37.0f64.sqrt())
     assert near(a.join(b)?.area(), 34.0 * std.f64.PI - shared, 1e-9)
     assert near(a.common(b)?.area(), shared, 1e-9)
     assert near(a.cut(b)?.area(), 25.0 * std.f64.PI - shared, 1e-9)
     let both = a.join(b)?
     for c in both.profiles()[0].loops()[0].curves() { assert c.kind() == .Circle }
     // a tool inside makes a hole, one that crosses parts the plate
-    let holed = plate(10.0, 4.0)?.cut(disc(1.0, 2.0, 0.0)?)?
+    let holed = drawing_plate(10.0, 4.0)?.cut(drawing_disc(1.0, 2.0, 0.0)?)?
     assert holed.profiles().len() == 1 && holed.profiles()[0].loops().len() == 2
     assert near(holed.area(), 40.0 - std.f64.PI, 1e-10)
-    let parted = plate(10.0, 4.0)?.cut(plate(1.0, 9.0)?)?
+    let parted = drawing_plate(10.0, 4.0)?.cut(drawing_plate(1.0, 9.0)?)?
     assert parted.profiles().len() == 2 && near(parted.area(), 36.0, 1e-12)
     // nothing left, and nothing in common
-    assert (try a.cut(disc(6.0, 0.0, 0.0)?)).err() == .Some(DrawingError.Nothing)
-    assert (try a.common(disc(1.0, 20.0, 0.0)?)).err() == .Some(DrawingError.Nothing)
+    assert (try a.cut(drawing_disc(6.0, 0.0, 0.0)?)).err() == .Some(DrawingError.Nothing)
+    assert (try a.common(drawing_disc(1.0, 20.0, 0.0)?)).err() == .Some(DrawingError.Nothing)
 }
 
 test "edges on each other join, vanish or are refused" {
-    let a = plate(4.0, 2.0)?
+    let a = drawing_plate(4.0, 2.0)?
     let beside = a.moved(Affine2.shift(4.0, 0.0))?
     let bar = a.join(beside)?
     assert near(bar.area(), 16.0, 1e-12) && bar.profiles()[0].loops()[0].curves().len() == 4
@@ -36,14 +36,14 @@ test "edges on each other join, vanish or are refused" {
     assert (try a.cut(a)).err() == .Some(DrawingError.Nothing)
     assert (try a.common(beside)).err() == .Some(DrawingError.Nothing)
     assert near(a.cut(beside)?.area(), 8.0, 1e-12)
-    let round = disc(3.0, 0.0, 0.0)?
+    let round = drawing_disc(3.0, 0.0, 0.0)?
     let turned = round.moved(Affine2.turn(33.0))?
     assert near(round.join(turned)?.area(), 9.0 * std.f64.PI, 1e-9)
     assert (try round.cut(turned)).err() == .Some(DrawingError.Nothing)
     // corner on corner, and circles that touch
     assert (try a.join(a.moved(Affine2.shift(4.0, 2.0))?)).err() == .Some(DrawingError.Touching)
-    assert (try round.join(disc(2.0, 5.0, 0.0)?)).err() == .Some(DrawingError.Touching)
-    assert (try round.cut(disc(1.0, 2.0, 0.0)?)).err() == .Some(DrawingError.Touching)
+    assert (try round.join(drawing_disc(2.0, 5.0, 0.0)?)).err() == .Some(DrawingError.Touching)
+    assert (try round.cut(drawing_disc(1.0, 2.0, 0.0)?)).err() == .Some(DrawingError.Touching)
 }
 
 test "loose loops find their holes" {
@@ -58,14 +58,14 @@ test "loose loops find their holes" {
     let crossed = [Loop.circle(2.0)?, Loop.circle(2.0)?.moved(Affine2.shift(1.0, 0.0))?]
     assert (try Drawing.from_loops(crossed)).is_err()
     // the same loops as a font means them
-    assert near(Drawing.filled(crossed)?.area(), 8.0 * std.f64.PI - lens(2.0, 2.0, 1.0), 1e-9)
+    assert near(Drawing.filled(crossed)?.area(), 8.0 * std.f64.PI - drawing_lens(2.0, 2.0, 1.0), 1e-9)
     let star = [toward(90.0 + 144.0 * i.to_f64()).times(5.0) for i in 0..5]
     let five = Drawing.filled([Loop.polygon(star)?])?
     // a five-pointed star with its middle filled
     let inner = 5.0 * std.f64.cos(72.0 * std.f64.PI / 180.0) / std.f64.cos(36.0 * std.f64.PI / 180.0)
     assert near(five.area(), 5.0 * 5.0 * inner * std.f64.sin(36.0 * std.f64.PI / 180.0), 1e-9)
-    assert near(plate(2.0, 2.0)?.distance(disc(1.0, 5.0, 0.0)?), 3.0, 1e-9)
-    assert plate(2.0, 2.0)?.distance(disc(1.0, 1.0, 0.0)?) == 0.0
+    assert near(drawing_plate(2.0, 2.0)?.distance(drawing_disc(1.0, 5.0, 0.0)?), 3.0, 1e-9)
+    assert drawing_plate(2.0, 2.0)?.distance(drawing_disc(1.0, 1.0, 0.0)?) == 0.0
 }
 
 /// A small generator, so that every seed gives its own shapes
@@ -76,7 +76,7 @@ fn Rolls.between(mut r: Rolls, low: f64, high: f64) -> f64 {
 }
 
 /// A blob around the origin out of lines, arcs and Beziers
-fn blob(mut r: Rolls) -> Drawing fails { ShapeError } {
+fn drawing_blob(mut r: Rolls) -> Drawing fails { ShapeError } {
     let n: u64 = 7
     let corners = [toward(360.0 * i.to_f64() / n.to_f64()).times(r.between(3.0, 7.0)) for i in 0..n]
     let p = Path.start(corners[0])?
@@ -99,8 +99,8 @@ fn blob(mut r: Rolls) -> Drawing fails { ShapeError } {
 test "random points agree with booleans and offsets" (seed: u64) {
     let r = Rolls { state: seed * 7919 + 101 }
     for _ in 0..6 {
-        let a = blob(mut r)?
-        let b = blob(mut r)?.moved(Affine2.turn(r.between(0.0, 360.0)).then(Affine2.shift(r.between(-6.0, 6.0), r.between(-6.0, 6.0))))?
+        let a = drawing_blob(mut r)?
+        let b = drawing_blob(mut r)?.moved(Affine2.turn(r.between(0.0, 360.0)).then(Affine2.shift(r.between(-6.0, 6.0), r.between(-6.0, 6.0))))?
         let joined = a.join(b)?
         let less = (try a.cut(b)).ok()
         let shared = (try a.common(b)).ok()
@@ -123,7 +123,7 @@ test "random points agree with booleans and offsets" (seed: u64) {
 
 test "offsets have the areas of Steiner's formula" {
     let pi = std.f64.PI
-    let d = plate(10.0, 6.0)?
+    let d = drawing_plate(10.0, 6.0)?
     assert near(d.offset(1.0)?.area(), 60.0 + 32.0 + pi, 1e-9)
     assert near(d.offset(1.0, .Miter)?.area(), 96.0, 1e-9)
     assert near(d.offset(1.0, .Bevel)?.area(), 60.0 + 32.0 + 2.0, 1e-9)
@@ -133,11 +133,11 @@ test "offsets have the areas of Steiner's formula" {
     assert near(soft.offset(-2.0)?.area(), 12.0, 1e-9) && near(soft.offset(-2.5)?.area(), 5.0, 1e-9)
     assert near(soft.offset(0.4)?.area(), 10.8 * 6.8 - (4.0 - pi) * 2.4 * 2.4, 1e-9)
     // holes move the other way
-    let ring = d.cut(disc(1.0, 0.0, 0.0)?)?
+    let ring = d.cut(drawing_disc(1.0, 0.0, 0.0)?)?
     assert near(ring.offset(-0.5)?.area(), 45.0 - 2.25 * pi, 1e-9)
     assert near(ring.offset(1.5, .Miter)?.area(), 13.0 * 9.0, 1e-9)
     // a dumbbell parts at its thin bridge, and two plates grow together
-    let bones = Drawing.join_all([plate(4.0, 4.0)?, plate(10.0, 1.0)?.moved(Affine2.shift(5.0, 0.0))?, plate(4.0, 4.0)?.moved(Affine2.shift(10.0, 0.0))?])?
+    let bones = Drawing.join_all([drawing_plate(4.0, 4.0)?, drawing_plate(10.0, 1.0)?.moved(Affine2.shift(5.0, 0.0))?, drawing_plate(4.0, 4.0)?.moved(Affine2.shift(10.0, 0.0))?])?
     let two = bones.offset(-0.6)?
     // material reaches into the mouth of the bridge, between arcs around its two corners
     let under = (0.5 * 0.11f64.sqrt() + 0.36 * std.f64.asin(0.5 / 0.6)) / 2.0

@@ -1,27 +1,27 @@
 namespace cad
 
-fn close2(a: V2, x: f64, y: f64, slack: f64) -> bool { a.minus(v2(x, y)).len() <= slack }
+fn path_close(a: V2, x: f64, y: f64, slack: f64) -> bool { a.minus(v2(x, y)).len() <= slack }
 
-fn arc_of(points: [V2; 3]) -> Curve fails { ShapeError } {
+fn curve_arc_of(points: [V2; 3]) -> Curve fails { ShapeError } {
     let p = Path.start(points[0])?
     p.arc_through(points[1], points[2])?
     p.curves()[0]
 }
 
 test "a curve knows its points, length, box and nearest place" {
-    let half = arc_of([v2(-2.0, 0.0), v2(0.0, 2.0), v2(2.0, 0.0)])?
+    let half = curve_arc_of([v2(-2.0, 0.0), v2(0.0, 2.0), v2(2.0, 0.0)])?
     assert half.kind() == .Circle
     assert near(half.length(), 2.0 * std.f64.PI, 1e-12)
-    assert close2(half.at(0.5), 0.0, 2.0, 1e-12) && close2(half.heading(0.5), 1.0, 0.0, 1e-12)
+    assert path_close(half.at(0.5), 0.0, 2.0, 1e-12) && path_close(half.heading(0.5), 1.0, 0.0, 1e-12)
     let b = half.bounds()
-    assert close2(b.low(), -2.0, 0.0, 1e-12) && close2(b.high(), 2.0, 2.0, 1e-12)
+    assert path_close(b.low(), -2.0, 0.0, 1e-12) && path_close(b.high(), 2.0, 2.0, 1e-12)
     let on = half.nearest(v2(3.0, 3.0))
-    assert near(on.distance, 18.0f64.sqrt() - 2.0, 1e-12) && close2(on.at, 2.0f64.sqrt(), 2.0f64.sqrt(), 1e-12)
+    assert near(on.distance, 18.0f64.sqrt() - 2.0, 1e-12) && path_close(on.at, 2.0f64.sqrt(), 2.0f64.sqrt(), 1e-12)
     // below the arc the ends are nearest
     assert near(half.nearest(v2(1.0, -5.0)).distance, 26.0f64.sqrt(), 1e-12)
     // y = x² from -1 to 1 as a Bezier
     let bowl = Curve.Bezier { from: v2(-1.0, 1.0), a: v2(-1.0 / 3.0, -1.0 / 3.0), b: v2(1.0 / 3.0, -1.0 / 3.0), to: v2(1.0, 1.0) }
-    assert close2(bowl.at(0.75), 0.5, 0.25, 1e-12) && near(bowl.bounds().low().y, 0.0, 1e-12)
+    assert path_close(bowl.at(0.75), 0.5, 0.25, 1e-12) && near(bowl.bounds().low().y, 0.0, 1e-12)
     let five = 5.0f64.sqrt()
     assert near(bowl.length(), five + std.f64.ln(2.0 + five) / 2.0, 1e-10)
     // the parabola comes closest to (0, 1) at x² = 1/2
@@ -34,14 +34,14 @@ test "cut pieces add up to the curve" {
     assert parts.len() == 3
     assert near(parts[0].length() + parts[1].length() + parts[2].length(), c.length(), 1e-10)
     let p = c.at(0.45)
-    assert close2(parts[1].at(0.5), p.x, p.y, 1e-12)
+    assert path_close(parts[1].at(0.5), p.x, p.y, 1e-12)
     assert near(c.trimmed(0.2, 0.7)?.length(), parts[1].length(), 1e-12)
     assert (try c.trimmed(0.7, 0.2)).err() == .Some(ShapeError.Degenerate)
     assert (try c.trimmed(0.0, 1.5)).err() == .Some(ShapeError.Degenerate)
 }
 
 /// Checks points that two curves share, in any order
-fn shares(found: [Shared], points: [V2]) -> bool {
+fn curve_shares(found: [Shared], points: [V2]) -> bool {
     if found.len() != points.len() { return false }
     for p in points {
         let hit = false
@@ -53,20 +53,20 @@ fn shares(found: [Shared], points: [V2]) -> bool {
 
 test "curves meet where algebra says" {
     let line = Curve.Line { from: v2(-5.0, 0.6), to: v2(5.0, 0.6) }
-    let round = arc_of([v2(-1.0, 0.0), v2(0.0, 1.0), v2(1.0, 0.0)])?
-    assert shares(line.meets(round), [v2(-0.8, 0.6), v2(0.8, 0.6)])
+    let round = curve_arc_of([v2(-1.0, 0.0), v2(0.0, 1.0), v2(1.0, 0.0)])?
+    assert curve_shares(line.meets(round), [v2(-0.8, 0.6), v2(0.8, 0.6)])
     let bowl = Curve.Bezier { from: v2(-1.0, 1.0), a: v2(-1.0 / 3.0, -1.0 / 3.0), b: v2(1.0 / 3.0, -1.0 / 3.0), to: v2(1.0, 1.0) }
     // x² = y and x² + y² = 1
     let y = (5.0f64.sqrt() - 1.0) / 2.0
-    assert shares(bowl.meets(round), [v2(-y.sqrt(), y), v2(y.sqrt(), y)])
+    assert curve_shares(bowl.meets(round), [v2(-y.sqrt(), y), v2(y.sqrt(), y)])
     // the lines touch without crossing
-    assert shares(Curve.Line { from: v2(-3.0, 1.0), to: v2(4.0, 1.0) }.meets(round), [v2(0.0, 1.0)])
+    assert curve_shares(Curve.Line { from: v2(-3.0, 1.0), to: v2(4.0, 1.0) }.meets(round), [v2(0.0, 1.0)])
     assert Curve.Line { from: v2(-3.0, 1.1), to: v2(4.0, 1.1) }.meets(round).len() == 0
     assert near(Curve.Line { from: v2(-3.0, 1.1), to: v2(4.0, 1.1) }.gap(round), 0.1, 1e-12)
     // two parts of one line and of one circle
     let .Stretch { from, to } = Curve.Line { from: v2(0.0, 0.0), to: v2(4.0, 0.0) }.meets(Curve.Line { from: v2(6.0, 0.0), to: v2(1.0, 0.0) })[0] else { assert false; return }
     assert near(from, 0.25, 1e-12) && near(to, 1.0, 1e-12)
-    let quarter = arc_of([v2(0.0, 1.0), v2(0.5f64.sqrt(), 0.5f64.sqrt()), v2(1.0, 0.0)])?
+    let quarter = curve_arc_of([v2(0.0, 1.0), v2(0.5f64.sqrt(), 0.5f64.sqrt()), v2(1.0, 0.0)])?
     let .Stretch { from, to } = round.meets(quarter)[0] else { assert false; return }
     assert near(from, 0.5, 1e-9) && near(to, 1.0, 1e-9)
 }

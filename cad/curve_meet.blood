@@ -56,10 +56,10 @@ fn Curve.bows(c: Curve, t0: f64, t1: f64) -> Vec<Bow> {
         let p = a.minus(from)
         let q = b.minus(a).minus(p)
         let r = to.minus(b).minus(b.minus(a)).minus(q)
-        for t in quadratic_roots(p.cross(q), p.cross(r), q.cross(r)) { if t > t0 && t < t1 { stops.push(t) } }
+        for t in curve_quadratic(p.cross(q), p.cross(r), q.cross(r)) { if t > t0 && t < t1 { stops.push(t) } }
     }
     for i in 1..8 { stops.push(t0 + (t1 - t0) * i.to_f64() / 8.0) }
-    stops.sort_by { a, b => by_size(a, b) }
+    stops.sort_by { a, b => curve_order(a, b) }
     for i in 1..stops.len() {
         if stops[i] - stops[i - 1] > 1e-12 { stack.push(Bow.of(c, stops[i - 1], stops[i])) }
     }
@@ -80,7 +80,7 @@ fn Curve.meeting(c: Curve, d: Curve) -> Meeting {
         let on = c.nearest(d.at(t))
         if on.distance <= MEET { touches.push(Contact { s: on.t, t }) }
     }
-    touches.sort_by { a, b => by_size(a.s, b.s) }
+    touches.sort_by { a, b => curve_order(a.s, b.s) }
     // two curves that coincide do so up to an end of one of them
     let free: Vec<(f64, f64)> = []
     let done: f64 = 0.0

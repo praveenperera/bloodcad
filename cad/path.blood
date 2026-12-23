@@ -137,7 +137,9 @@ pub fn Loop.circle(radius: f64) -> Loop fails { ShapeError } { Loop.ellipse(radi
 
 /// Rectangle with four circular corners, centered on the origin
 pub fn Loop.rounded_rectangle(width: f64, height: f64, radius: f64) -> Loop fails { ShapeError } {
-    if !(radius > JOIN && width > 2.0 * radius + JOIN && height > 2.0 * radius + JOIN) { fail .Degenerate }
+    if !(radius > JOIN) { fail .Degenerate }
+    // corners that use up a side leave no line there
+    if !(width > 2.0 * radius + JOIN && height > 2.0 * radius + JOIN) { return Loop.soft_rectangle(width, height, radius, radius)? }
     let x = width / 2.0
     let y = height / 2.0
     let p = Path.start(v2(radius - x, -y))?
