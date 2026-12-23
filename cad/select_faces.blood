@@ -62,21 +62,22 @@ struct FacePatch { triangles: Vec<u64>, normal: V3, at: V3, area: f64, box: Boun
 @derive(Copy) struct FaceBend { a: u64, b: u64, turn: f64, breadth_a: f64, breadth_b: f64 }
 
 /// Whether a triangle lies in a plane and looks the same way
-fn Solid.lies_level(s: Solid, t: u64, normal: V3, at: V3) -> bool {
+fn Solid.lies_level(s: Solid, t: u64, normal: V3, at: V3, flat: f64) -> bool {
     let longest: f64 = 0.0
     for k in (3 * t)..(3 * t + 3) {
-        if s.corner(k).minus(at).dot(normal).abs() > FACE_FLAT { return false }
+        if s.corner(k).minus(at).dot(normal).abs() > flat { return false }
         longest = longest.max(s.corner(after(k)).minus(s.corner(k)).len())
     }
     // the thinner a triangle, the less its own direction means
     let m = s.normal(t)
-    let slack = (4.0 * FACE_FLAT * longest / m.len().max(1e-300)).max(1e-3)
+    let slack = (4.0 * flat * longest / m.len().max(1e-300)).max(1e-3)
     if slack >= 1.0 { return true }
     m.dot(normal) >= 0.0 && m.cross(normal).len() <= slack * m.len()
 }
 
-/// Splits the triangles that `unknown` names into flat patches. Returns the patches and the patch of every triangle
-fn Solid.flat_patches(s: Solid, unknown: [Option<f64>]) -> (Vec<FacePatch>, Vec<u64>) {
+/// Splits the triangles that `unknown` names into patches that are flat to within `flat` mm. Returns the patches and the
+/// patch of every triangle
+fn Solid.flat_patches(s: Solid, unknown: [Option<f64>], flat: f64 = FACE_FLAT) -> (Vec<FacePatch>, Vec<u64>) {
     let n = s.triangle_count()
     let none = n
     let owner: Vec<u64> = Vec.filled(n, none)
@@ -98,7 +99,7 @@ fn Solid.flat_patches(s: Solid, unknown: [Option<f64>]) -> (Vec<FacePatch>, Vec<
             while stack.try_pop() is .Some(t) {
                 for h in (3 * t)..(3 * t + 3) {
                     let other = s.pair[h] / 3
-                    if owner[other] != none || unknown[other].is_none() || !s.lies_level(other, normal, at) { continue }
+                    if owner[other] != none || unknown[other].is_none() || !s.lies_level(other, normal, at, flat) { continue }
                     owner[other] = id
                     triangles.push(other)
                     stack.push(other)

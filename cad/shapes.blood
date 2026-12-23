@@ -1,0 +1,181 @@
+namespace cad
+
+/// How sure it is that the triangles of a file follow a surface
+@derive(Copy, Eq, std.Show) pub enum Sureness {
+    /// So many corners lie on the surface that nothing else explains them
+    Sure
+    /// The corners fit, but few or coarse facets could mean something else too, such as a polygon with 12 sides
+    Likely
+}
+
+/// A round surface that some triangles of a file follow
+pub struct FoundSurface {
+    pub surface: Surface
+    pub sureness: Sureness
+    /// How far the corners between facets lie from the surface at most, in mm
+    pub off: f64
+    /// How deep the middle of a facet lies under the surface at most, in mm. The file was that coarse
+    pub sag: f64
+    /// The number of flat facets
+    pub facets: u64
+    /// The angle that the facets cover around the axis, in degrees. 360 for a whole hole
+    pub around: f64
+    /// The angle that they cover across the tube of a ring, in degrees
+    pub across: f64
+    priv triangles: Vec<u64>
+}
+
+/// Triangle numbers in rising order
+pub fn FoundSurface.triangles(f: FoundSurface) -> [u64] { f.triangles }
+
+/// The round surfaces that the triangles without a known surface follow, the largest first
+///
+/// For a part that came from a file. `within` is how far its points may lie from where they should be, in mm. When it is
+/// missing, it follows from how many digits the numbers of the file have
+pub fn Solid.find_surfaces(s: Solid, within: Option<f64> = .None) -> Vec<FoundSurface> fails { ShapeError } {
+    if within is .Some(w) && !(w > 0.0 && w <= 0.1) { fail .BadTolerance }
+    let net = s.shape_net(within ?? s.rounding())
+    let claims = net.without_bands(s.points, s.shape_claims(net))
+    let out: Vec<FoundSurface> = []
+    for c in claims {
+        let triangles: Vec<u64> = []
+        for i in c.growth.members { for t in net.patches[i].triangles { if s.is_unknown(t) { triangles.push(t) } } }
+        triangles.sort()
+        out.push(FoundSurface {
+            surface: c.growth.surface, sureness: c.proof.sureness, off: c.growth.off, sag: c.growth.sag,
+            facets: c.growth.members.len(), around: c.proof.around, across: c.proof.across, triangles,
+        })
+    }
+    out.sort_by { a, b => b.triangles.len().cmp(a.triangles.len()) }
+    out
+}
+
+/// Whether nobody recorded a surface for the face of a triangle
+fn Solid.is_unknown(s: Solid, t: u64) -> bool { s.faces.surfaces[s.faces.of[t].index] is .Unknown { .. } }
+
+/// After so many tries that came to nothing around a patch, no search starts from it
+const SHAPE_TIRED: u8 = 3
+
+struct ShapeClaim { growth: ShapeGrowth, proof: ShapeProof }
+
+fn Solid.shape_claims(s: Solid, net: ShapeNet) -> Vec<ShapeClaim> {
+    let free: Vec<bool> = [s.is_unknown(p.triangles[0]) for p in net.patches]
+    let claims: Vec<ShapeClaim> = []
+    let tired: Vec<u8> = Vec.filled(net.patches.len(), 0u8)
+    // a band around a ball fits a cone too, so what curves both ways goes first
+    let seen: Vec<bool> = Vec.filled(s.points.len(), false)
+    for h in 0..s.corners.len() {
+        let v = s.corners[h]
+        if seen[v] { continue }
+        seen[v] = true
+        let fan = s.shape_fan(net, h)
+        if fan.is_empty() || fan.any({ i => !free[net.bends[i].a] || !free[net.bends[i].b] }) { continue }
+        if fan.all({ i => tired[net.bends[i].a] >= SHAPE_TIRED }) { continue }
+        net.claim(s.points, net.curved_both_ways(s.points, v, fan), net.bends[fan[0]].a, mut free, mut tired, mut claims)
+    }
+    tired = Vec.filled(net.patches.len(), 0u8)
+    for i in 0..net.patches.len() {
+        if !free[i] || tired[i] >= SHAPE_TIRED { continue }
+        net.claim(s.points, net.curved_one_way(i), i, mut free, mut tired, mut claims)
+    }
+    net.join_pieces(s.points, mut free, mut claims)
+    claims
+}
+
+/// Follows some surfaces from a patch, and keeps the one with the most facets if they prove it
+fn ShapeNet.claim(net: ShapeNet, points: [V3], ideas: [Surface], seed: u64, mut free: Vec<bool>, mut tired: Vec<u8>, mut claims: Vec<ShapeClaim>) {
+    let best: Option<ShapeClaim> = .None
+    for idea in ideas {
+        let .Some(growth) = net.grow(points, idea, seed, free, mut tired) else { continue }
+        if best is .Some(b) && b.growth.members.len() >= growth.members.len() { continue }
+        let .Some(proof) = net.proof(points, growth) else { continue }
+        best = .Some(ShapeClaim { growth, proof })
+    }
+    if move best is .Some(b) {
+        for i in b.growth.members { free[i] = false }
+        claims.push(b)
+    }
+}
+
+/// The bends around a corner where patches meet smoothly, in order. Empty when it lies on an edge or a ridge
+fn Solid.shape_fan(s: Solid, net: ShapeNet, start: u64) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let h = start
+    loop {
+        let next = s.pair[before(h)]
+        let (a, b) = (net.owner[h / 3], net.owner[next / 3])
+        if a != b {
+            let .Some(k) = net.around[a].find({ k => net.bends[k].other(a) == b }) else { return [] }
+            if net.bends[k].turn > SHAPE_TURN { return [] }
+            out.push(k)
+        }
+        h = next
+        if h == start { break }
+    }
+    if out.len() < 3 { [] } else { out }
+}
+
+/// The balls and rings that the facets around a corner can belong to
+fn ShapeNet.curved_both_ways(net: ShapeNet, points: [V3], v: u64, fan: [u64]) -> Vec<Surface> {
+    let out: Vec<Surface> = []
+    let corner = points[v]
+    let normal = ORIGIN
+    let near: Set<u64> = Set.new()
+    let places: Vec<V3> = []
+    for k in fan { for i in [net.bends[k].a, net.bends[k].b] {
+        normal = normal.plus(net.patches[i].normal)
+        if net.patches[i].points.len() > 64 { return out }
+        for p in net.patches[i].points { if near.insert(p) { places.push(points[p]) } }
+    } }
+    if places.len() >= 6 && ball_through(places) is .Some((center, radius)) {
+        if places.all({ p => (p.minus(center).len() - radius).abs() <= 8.0 * net.noise }) {
+            out.push(Surface.Sphere { center, radius, hollow: corner.minus(center).dot(normal) < 0.0 })
+        }
+    }
+    if fan.len() != 4 { return out }
+    let ends = [net.bends[k].far_from(corner) for k in fan]
+    for k in 0..2u64 {
+        // two sides run along a circle around the axis, and the other two along the tube
+        let .Some((middle, up)) = circle_around(ends[k], corner, ends[k + 2]) else { continue }
+        let axis = Axis { through: middle, direction: Direction { v: up } }
+        let flat = [ends[k + 1], corner, ends[(k + 3) % 4]]
+        let seen = [axis.view(p) for p in flat]
+        let on = [v3(a.out, a.along, 0.0) for a in seen]
+        let .Some((tube, _)) = circle_around(on[0], on[1], on[2]) else { continue }
+        let radius = tube.minus(on[1]).len()
+        if !(tube.x > 1e-3 * radius) || radius > 1e4 { continue }
+        let ring = Surface.Torus {
+            axis: Axis { through: middle.plus(up.times(tube.y)), direction: Direction { v: up } }, ring_radius: tube.x, tube_radius: radius, hollow: false,
+        }
+        out.push(if ring.round_gap(corner).1.dot(normal) < 0.0 { ring.flipped() } else { ring })
+    }
+    out
+}
+
+/// The cylinders and cones that a patch and its neighbors can belong to
+fn ShapeNet.curved_one_way(net: ShapeNet, i: u64) -> Vec<Surface> {
+    let p = net.patches[i]
+    let near: Vec<(f64, u64)> = [(-net.bends[k].len(), k) for k in net.around[i] if net.bends[k].turn <= SHAPE_TURN]
+    near.sort_by { a, b => by_key(a, b) }
+    near.truncate(6)
+    let out: Vec<Surface> = []
+    for x in 0..near.len() { for y in x + 1..near.len() {
+        let (a, b) = (net.bends[near[x].1], net.bends[near[y].1])
+        if a.convex != b.convex || out.len() >= 6 { continue }
+        for (one, two) in [(a, b), (b, a)] {
+            // the ridge behind the neighbor that fits the two best
+            let next = one.other(i)
+            let best: Option<ShapeBend> = .None
+            for k in net.around[next] {
+                let c = net.bends[k]
+                if c.other(next) == i || c.turn > SHAPE_TURN || c.convex != a.convex { continue }
+                if c.len() < 0.2 * one.len() { continue }
+                if best is .Some(old) && old.len() >= c.len() { continue }
+                best = .Some(c)
+            }
+            let .Some(c) = best else { continue }
+            if round_through(one, two, c, p.normal, p.middle, net.noise) is .Some(found) { out.push(found) }
+        }
+    } }
+    out
+}

@@ -1,0 +1,240 @@
+namespace cad
+
+/// The places around an axis where facets of a round surface meet
+struct Stations { count: u64, step: f64, closed: bool, covered: f64, even: bool }
+
+/// `width` is the angle over one facet. Angles are in radians
+///
+/// A cut through facets leaves single corners anywhere. A row of a net has many, so a place with far fewer than the
+/// others does not count
+fn Stations.of(move angles: Vec<f64>, width: f64) -> Stations {
+    angles.sort_by { a, b => if a < b { Ordering.Less } else if a > b { Ordering.Greater } else { Ordering.Equal } }
+    let places: Vec<f64> = []
+    let counts: Vec<u64> = []
+    for a in angles {
+        if places.is_empty() || a - places[places.len() - 1] >= 0.3 * width {
+            places.push(a)
+            counts.push(0)
+        }
+        counts[counts.len() - 1] += 1
+    }
+    // the first and the last one can be one place
+    if places.len() > 1 && places[0] + std.f64.TAU - places[places.len() - 1] < 0.3 * width {
+        counts[0] += counts[counts.len() - 1]
+        places.truncate(places.len() - 1)
+    }
+    let most: u64 = 0
+    for i in 0..places.len() { most = std.num.max(most, counts[i]) }
+    let places: Vec<f64> = [places[i] for i in 0..places.len() if 4 * counts[i] >= most]
+    let n = places.len()
+    let gaps: Vec<f64> = [if i + 1 < n { places[i + 1] - places[i] } else { places[0] + std.f64.TAU - places[i] } for i in 0..n]
+    let inner = [g for g in gaps if g < 1.7 * width]
+    inner.sort_by { a, b => if a < b { Ordering.Less } else if a > b { Ordering.Greater } else { Ordering.Equal } }
+    let covered: f64 = 0.0
+    for g in inner { covered += g }
+    let step = if inner.len() == 0 { width } else { inner[inner.len() / 2] }
+    Stations { count: n, step, closed: inner.len() == n, covered, even: inner.len() > 0 && inner[inner.len() - 1] <= 1.3 * inner[0] }
+}
+
+/// Facets of at most this many degrees are fine enough for a round thing that somebody drew
+const STATION_FINE: f64 = 24.5 * std.f64.PI / 180.0
+
+/// What the facets of a surface prove
+@derive(Copy) struct ShapeProof {
+    sureness: Sureness
+    /// The degrees that they cover around the axis, and across the tube of a ring
+    around: f64
+    across: f64
+    /// Many rows in both directions, which no other shape can copy
+    solid: bool
+}
+
+/// How sure the facets make a surface. `None` when they prove nothing
+fn ShapeNet.proof(net: ShapeNet, points: [V3], g: ShapeGrowth) -> Option<ShapeProof> {
+    let on = net.points_on(points, g.surface, g.members, SHAPE_SLACK * net.noise)
+    let degrees = 180.0 / std.f64.PI
+    match g.surface {
+        .Cylinder { axis, .. } | .Cone { axis, .. } => {
+            let (x, y) = axis.direction.sides()
+            let out: f64 = 0.0
+            let angles: Vec<f64> = []
+            for p in on {
+                let at = axis.view(p)
+                out = out.max(at.out)
+                angles.push(std.f64.atan2(at.way.dot(y), at.way.dot(x)))
+            }
+            let width = facet_angle(g.sag, out)
+            let seen = Stations.of(angles, width)
+            let ends = net.smooth_ends(g)
+            let sure = if seen.closed { if seen.count < 9 { return .None }; seen.count >= 16 }
+                else if seen.count < 3 || seen.count == 3 && ends < 2 { return .None }
+                else {
+                    // a blunt cone turns less than its facets go around
+                    let turn = seen.covered * match g.surface { .Cone { degrees: lean, .. } => sin_cos_degrees(lean).1, _ => 1.0 }
+                    if turn < 0.08 { return .None }
+                    seen.step <= STATION_FINE && (seen.count >= 9 && turn > 0.17 || turn > 0.35 && (seen.count >= 5 || seen.count == 4 && ends > 0))
+                }
+            if !sure && !seen.even || out * (1.0 - std.f64.cos((seen.covered / 2.0).min(std.f64.PI))) < 30.0 * net.noise { return .None }
+            .Some(ShapeProof { sureness: if sure { .Sure } else { .Likely }, around: (seen.covered * degrees).min(360.0), across: 0.0, solid: false })
+        }
+        .Torus { axis, ring_radius, tube_radius, .. } => {
+            let (x, y) = axis.direction.sides()
+            let (around, along): (Vec<f64>, Vec<f64>) = ([], [])
+            for p in on {
+                let at = axis.view(p)
+                around.push(std.f64.atan2(at.way.dot(y), at.way.dot(x)))
+                along.push(std.f64.atan2(at.along, at.out - ring_radius))
+            }
+            // the sag has a share of both directions, so the shorter one is counted a little too fine
+            let ring = Stations.of(around, net.facet_width(points, g, axis, false))
+            let tube = Stations.of(along, facet_angle(g.sag, tube_radius).min(0.7))
+            let ends = net.smooth_ends(g)
+            if ring.count < 4 || tube.count < 3 || tube.count == 3 && ends < 2 || tube.count > 3 && tube.covered < 0.2 { return .None }
+            let flat = ring_radius * (1.0 - std.f64.cos((ring.covered / 2.0).min(std.f64.PI))) < 30.0 * net.noise
+            if flat { return .None }
+            let sure = ring.count >= 5 && (tube.count >= 5 || tube.count == 4 && ends > 0)
+            .Some(ShapeProof {
+                sureness: if sure { .Sure } else { .Likely }, around: (ring.covered * degrees).min(360.0), across: (tube.covered * degrees).min(360.0),
+                solid: ring.count >= 6 && tube.count >= 6 && ring.covered > 0.6 && tube.covered > 0.6,
+            })
+        }
+        .Sphere { .. } => {
+            if g.members.len() < 8 { return .None }
+            let wide: f64 = 0.0
+            for i in g.members { wide = wide.max(angle_between(net.patches[i].normal, net.patches[g.members[0]].normal)) }
+            if wide < 0.17 { return .None }
+            .Some(ShapeProof { sureness: if g.members.len() >= 24 && wide > 0.35 { .Sure } else { .Likely }, around: 360.0, across: 0.0, solid: g.members.len() >= 40 && wide > 0.6 })
+        }
+        .Flat { .. } | .Free | .Unknown { .. } => .None
+    }
+}
+
+/// The angle that a chord spans whose middle lies `sag` under a circle
+fn facet_angle(sag: f64, radius: f64) -> f64 { 2.0 * std.f64.acos(std.f64.clamp(1.0 - sag / radius, -1.0, 1.0)) }
+
+/// The widest angle that one facet spans around an axis
+fn ShapeNet.facet_width(net: ShapeNet, points: [V3], g: ShapeGrowth, axis: Axis, _: bool) -> f64 {
+    let most: f64 = 0.0
+    for i in g.members {
+        let at = axis.view(net.patches[i].middle)
+        for v in net.patches[i].points { most = most.max(angle_between(at.way, axis.view(points[v]).way)) }
+    }
+    2.0 * most
+}
+
+/// At how many ends the surface runs smoothly into a wider flat face, up to two
+fn ShapeNet.smooth_ends(net: ShapeNet, g: ShapeGrowth) -> u64 {
+    let inside: Set<u64> = Set.new()
+    for i in g.members { inside.insert(i) }
+    let found: Vec<V3> = []
+    for i in g.members { for k in net.around[i] {
+        let b = net.bends[k]
+        let other = b.other(i)
+        if inside.contains(other) || b.turn > SHAPE_TURN { continue }
+        let middle = b.from.plus(b.to).times(0.5)
+        let (gap, _) = g.surface.round_gap(b.from)
+        if gap.abs() > 3.0 * net.noise { continue }
+        let slope = g.surface.round_gap(b.from).1
+        let out = if g.surface.is_hollow() { slope.times(-1.0) } else { slope }
+        if angle_between(out, net.patches[other].normal) > 0.01 + 8.0 * net.noise / b.len().max(1e-9) { continue }
+        if found.any({ n => angle_between(n, net.patches[other].normal) < 0.1 }) { continue }
+        found.push(net.patches[other].normal)
+        if found.len() == 2 { return 2 }
+    } }
+    found.len()
+}
+
+/// How far a patch reaches from a bend at a right angle to it
+fn ShapeNet.breadth(net: ShapeNet, points: [V3], i: u64, bend: ShapeBend) -> f64 {
+    let p = net.patches[i]
+    let across = p.normal.cross(bend.way())
+    if p.points.len() > 200 {
+        // only used to tell a wide face from a narrow facet, so the box around it is close enough
+        let d = p.box.size()
+        return across.x.abs() * d.x + across.y.abs() * d.y + across.z.abs() * d.z
+    }
+    let most: f64 = 0.0
+    for v in p.points { most = most.max(points[v].minus(bend.from).dot(across).abs()) }
+    most
+}
+
+/// Facets of one smooth face differ in breadth by up to this factor
+const BAND_SPREAD: f64 = 4.0
+
+/// Drops surfaces that are only a band of a shape that nobody knows
+///
+/// Each step of a pipe along a free path is a cylinder, and each step of a vase is a cone. Such a band goes on smoothly
+/// into facets of similar breadth, which do not lie on it. A true cylinder ends at an edge, or runs into something with
+/// a surface of its own
+fn ShapeNet.without_bands(net: ShapeNet, points: [V3], move claims: Vec<ShapeClaim>) -> Vec<ShapeClaim> {
+    let none = claims.len()
+    let owner: Vec<u64> = Vec.filled(net.patches.len(), none)
+    for c in 0..claims.len() { for i in claims[c].growth.members { owner[i] = c } }
+    // how much of its border each claim shares with unknown patches, and with every other claim
+    let whole: Vec<f64> = Vec.filled(none, 0.0)
+    let shared: Vec<Vec<(u64, f64)>> = Vec.from_fn<Vec<(u64, f64)>>(none) { _ => [] }
+    for b in net.bends {
+        let (x, y) = (owner[b.a], owner[b.b])
+        if x == y { continue }
+        if x != none { whole[x] += b.len() }
+        if y != none { whole[y] += b.len() }
+        if b.turn > SHAPE_TURN { continue }
+        // a pipe that ends in a bend has one slope with it where they meet
+        if x != none && y != none {
+            let middle = b.from.plus(b.to).times(0.5)
+            let (one, two) = (claims[x].growth.surface.round_gap(middle).1, claims[y].growth.surface.round_gap(middle).1)
+            let off = angle_between(one, two)
+            if off.min(std.f64.PI - off) < 0.3 * b.turn { continue }
+        }
+        let (wide, narrow) = (net.breadth(points, b.a, b), net.breadth(points, b.b, b))
+        if wide.max(narrow) > BAND_SPREAD * wide.min(narrow) { continue }
+        if x != none { shared[x].push((y, b.len())) }
+        if y != none { shared[y].push((x, b.len())) }
+    }
+    // the start of a prism or a turned part is square to it, and that of a free path is not
+    let holds: Vec<bool> = [net.ends_square(c.growth) for c in claims]
+    let bands: Vec<bool> = [match c.growth.surface { .Cylinder { .. } | .Cone { .. } => true, _ => false } for c in claims]
+    let group: Vec<u64> = Vec.from_fn<u64>(none) { i => i }
+    let size: Vec<u64> = Vec.filled(none, 1u64)
+    for c in 0..none {
+        let (all, open) = (0.0f64, 0.0f64)
+        for (other, long) in shared[c] {
+            all += long
+            if other == none || !bands[other] { open += long }
+        }
+        if claims[c].proof.solid || all <= 0.25 * whole[c] { holds[c] = true }
+        if !bands[c] || claims[c].proof.around < 359.0 || open > 0.25 * whole[c] { size[c] = 9 }
+    }
+    // two or three cones side by side were drawn that way, and more of them are the steps of a curve
+    for c in 0..none { if !holds[c] { for (other, _) in shared[c] {
+        if other == none || holds[other] { continue }
+        let (a, b) = (root_of(group, c), root_of(group, other))
+        if a == b { continue }
+        group[std.num.max(a, b)] = std.num.min(a, b)
+        size[std.num.min(a, b)] += size[std.num.max(a, b)]
+    } } }
+    for c in 0..none { if !holds[c] && size[root_of(group, c)] <= 3 { holds[c] = true } }
+    let kept: Vec<ShapeClaim> = []
+    let i: u64 = 0
+    for c in move claims {
+        if holds[i] { kept.push(c) }
+        i += 1
+    }
+    kept
+}
+
+/// Whether a cylinder has a flat end at a right angle to its axis, over a quarter of its border at least
+fn ShapeNet.ends_square(net: ShapeNet, g: ShapeGrowth) -> bool {
+    let .Cylinder { axis, .. } = g.surface else { return false }
+    let inside: Set<u64> = Set.new()
+    for i in g.members { inside.insert(i) }
+    let (whole, square) = (0.0f64, 0.0f64)
+    for i in g.members { for k in net.around[i] {
+        let b = net.bends[k]
+        let other = b.other(i)
+        if inside.contains(other) { continue }
+        whole += b.len()
+        if net.patches[other].normal.cross(axis.direction.v).len() <= 1e-6 + 4.0 * net.noise / b.len().max(1e-9) { square += b.len() }
+    } }
+    square > 0.24 * whole
+}

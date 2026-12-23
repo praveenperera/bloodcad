@@ -1,0 +1,196 @@
+namespace cad
+
+/// A few facets that meet smoothly, and that no surface was found for
+struct ShapePiece { patches: Vec<u64>, ridges: Vec<u64> }
+
+/// More facets than this would have shown their surface on their own
+const PIECE_MOST: u64 = 48
+/// How many other pieces one is held against, at most
+const PIECE_TRIES: u64 = 400
+/// So many pieces are the facets of a free shape and no family
+const PIECE_CROWD: u64 = 3000
+
+/// The pieces among the patches that are free
+fn ShapeNet.pieces(net: ShapeNet, points: [V3], free: [bool]) -> Vec<ShapePiece> {
+    let out: Vec<ShapePiece> = []
+    let seen: Vec<bool> = [!f for f in free]
+    for seed in 0..net.patches.len() {
+        if seen[seed] { continue }
+        seen[seed] = true
+        let patches: Vec<u64> = [seed]
+        let ridges: Vec<u64> = []
+        let at: u64 = 0
+        while at < patches.len() {
+            let i = patches[at]
+            at += 1
+            for k in net.around[i] {
+                let b = net.bends[k]
+                let other = b.other(i)
+                if b.turn > SHAPE_TURN || !free[other] { continue }
+                let (one, two) = (net.breadth(points, i, b), net.breadth(points, other, b))
+                if one.max(two) > BAND_SPREAD * one.min(two) { continue }
+                if b.a == i { ridges.push(k) }
+                if seen[other] { continue }
+                seen[other] = true
+                patches.push(other)
+            }
+        }
+        if patches.len() >= 2 && patches.len() <= PIECE_MOST { out.push(ShapePiece { patches, ridges }) }
+    }
+    out
+}
+
+/// Whether a piece follows a surface: its ridges lie on it, and its facets are chords of it
+fn ShapeNet.piece_fits(net: ShapeNet, points: [V3], piece: ShapePiece, surface: Surface, within: f64) -> bool {
+    for k in piece.ridges {
+        let b = net.bends[k]
+        if surface.round_gap(b.from).0.abs() > within || surface.round_gap(b.to).0.abs() > within { return false }
+    }
+    let sag: f64 = 0.0
+    let fits: Vec<ShapeFit> = []
+    for i in piece.patches {
+        let fit = net.fit_of(points, surface, i, within)
+        if !fit.level { return false }
+        // the middle of a cut facet is less deep than that of a whole one
+        sag = sag.max(fit.sag)
+        fits.push(fit)
+    }
+    let flat: f64 = 0.0
+    for k in piece.ridges { flat = flat.max(net.bends[k].turn) }
+    // a chord that turns by this much from one ridge to the next is this deep
+    let radius = surface.round_radius(net.bends[piece.ridges[0]].from)
+    let deep = radius * (1.0 - std.f64.cos(flat / 2.0))
+    !fits.any({ f => f.worst > 1.5 * deep + within })
+}
+
+/// How sharply a surface curves at a place, as the radius of the tightest circle in it
+fn Surface.round_radius(s: Surface, p: V3) -> f64 {
+    match s {
+        .Cylinder { radius, .. } | .Sphere { radius, .. } => radius
+        .Torus { tube_radius, .. } => tube_radius
+        .Cone { axis, degrees, .. } => axis.view(p).out / sin_cos_degrees(degrees).1.max(1e-9)
+        .Flat { .. } | .Free | .Unknown { .. } => std.f64.INFINITY
+    }
+}
+
+/// Gives pieces to the surfaces that others found, and finds those that only show in many pieces, such as the rim of a
+/// knob between its scallops
+fn ShapeNet.join_pieces(net: ShapeNet, points: [V3], mut free: Vec<bool>, mut claims: Vec<ShapeClaim>) {
+    let within = SHAPE_SLACK * net.noise
+    let ideas: Vec<Surface> = [c.growth.surface for c in claims]
+    let rest: Vec<ShapePiece> = []
+    for p in move net.pieces(points, free) {
+        let home = if ideas.len() > 5000 { Option<u64>.None } else { ideas.find_index({ s => net.piece_fits(points, p, s, within) }) }
+        match home {
+            .Some(c) => for i in p.patches {
+                free[i] = false
+                claims[c].growth.members.push(i)
+            }
+            .None => rest.push(move p)
+        }
+    }
+    if rest.len() > PIECE_CROWD { return }
+    for i in 0..rest.len() {
+        if !free[rest[i].patches[0]] { continue }
+        let best: Option<ShapeClaim> = .None
+        for idea in net.piece_ideas(points, rest, i, claims) {
+            let members: Vec<u64> = []
+            for p in rest { if free[p.patches[0]] && net.piece_fits(points, p, idea, 8.0 * net.noise) { for k in p.patches { members.push(k) } } }
+            if best is .Some(b) && b.growth.members.len() >= members.len() { continue }
+            let .Some(growth) = net.settle(points, idea, members) else { continue }
+            let .Some(proof) = net.proof(points, growth) else { continue }
+            best = .Some(ShapeClaim { growth, proof })
+        }
+        if move best is .Some(b) {
+            for k in b.growth.members { free[k] = false }
+            claims.push(b)
+        }
+    }
+}
+
+/// Fits a surface to some patches, and tells how well they follow it
+fn ShapeNet.settle(net: ShapeNet, points: [V3], idea: Surface, members: [u64]) -> Option<ShapeGrowth> {
+    let ends: Vec<V3> = []
+    let inside: Set<u64> = Set.new()
+    for i in members { inside.insert(i) }
+    for i in members { for k in net.around[i] {
+        let b = net.bends[k]
+        if b.a != i || !inside.contains(b.b) { continue }
+        ends.push(b.from)
+        ends.push(b.to)
+    } }
+    let .Some(surface) = idea.fitted_to(ends) else { return .None }
+    let within = SHAPE_SLACK * net.noise
+    let (off, sag, squares) = (0.0f64, 0.0f64, 0.0f64)
+    for p in ends {
+        let gap = surface.round_gap(p).0.abs()
+        off = off.max(gap)
+        squares += gap * gap
+    }
+    if off > within || (squares / ends.len().to_f64()).sqrt() > 0.6 * net.noise { return .None }
+    for i in members { sag = sag.max(net.fit_of(points, surface, i, within).sag) }
+    let members = members.to_vec()
+    members.sort()
+    .Some(ShapeGrowth { surface, members, off, sag })
+}
+
+/// The surfaces that a piece can belong to together with others: around a known axis, or around the axis that its
+/// normals and those of another piece point to
+fn ShapeNet.piece_ideas(net: ShapeNet, points: [V3], all: [ShapePiece], at: u64, claims: [ShapeClaim]) -> Vec<Surface> {
+    let out: Vec<Surface> = []
+    let long = net.bends[all[at].ridges[0]]
+    for k in all[at].ridges { if net.bends[k].len() > long.len() { long = net.bends[k] } }
+    let normal = net.patches[long.a].normal.plus(net.patches[long.b].normal).unit()
+    let hollow = !long.convex
+    let axes: Vec<Axis> = []
+    for c in claims {
+        let axis = match c.growth.surface { .Cylinder { axis, .. } | .Cone { axis, .. } | .Torus { axis, .. } => axis, _ => continue }
+        if axes.len() < 100 && !axes.any({ a => a.is_near(axis, 10.0 * net.noise) }) { axes.push(axis) }
+    }
+    let way = long.way()
+    for other in axes {
+        // the normal must point to the axis
+        let slant = normal.cross(other.direction.v)
+        if slant.len() < 1e-3 || long.from.minus(other.through).dot(slant.unit()).abs() > 0.02 * long.from.minus(other.through).cross(other.direction.v).len() { continue }
+        if around_axis(other, long, hollow, net.noise) is .Some(s) && net.piece_fits(points, all[at], s, 8.0 * net.noise) { out.push(s) }
+    }
+    let tries: u64 = 0
+    for j in 0..all.len() {
+        if j == at || tries >= PIECE_TRIES || out.len() >= 12 { continue }
+        tries += 1
+        let ridge = net.bends[all[j].ridges[0]]
+        if ridge.convex != long.convex || ridge.way().cross(way).len() > 8.0 * net.noise / ridge.len().min(long.len()) + 1e-9 { continue }
+        let toward = net.patches[ridge.a].normal.plus(net.patches[ridge.b].normal).unit()
+        // two normals in the plane across the ridges meet at the axis
+        let side = way.cross(normal)
+        let slope = toward.dot(side)
+        if slope.abs() < 0.05 { continue }
+        let gap = ridge.from.minus(long.from)
+        let run = gap.dot(side) / slope
+        let center = ridge.from.minus(toward.times(run))
+        let radius = center.minus(long.from).minus(way.times(center.minus(long.from).dot(way))).len()
+        if (radius - run.abs()).abs() > 0.02 * radius || radius > 1e4 { continue }
+        let idea = Surface.Cylinder { axis: Axis { through: center, direction: Direction { v: way } }, radius, hollow }
+        // both pieces must fit before all others are tried
+        if net.piece_fits(points, all[at], idea, 8.0 * net.noise) && net.piece_fits(points, all[j], idea, 8.0 * net.noise) { out.push(idea) }
+    }
+    out
+}
+
+/// The cylinder or cone around an axis that a ridge lies on
+fn around_axis(axis: Axis, ridge: ShapeBend, hollow: bool, noise: f64) -> Option<Surface> {
+    let (a, b) = (axis.view(ridge.from), axis.view(ridge.to))
+    let (out, along) = (b.out - a.out, b.along - a.along)
+    if a.way.cross(b.way).len() * a.out.max(b.out) > 4.0 * noise { return .None }
+    if out.abs() <= 4.0 * noise { return .Some(Surface.Cylinder { axis, radius: (a.out + b.out) / 2.0, hollow }) }
+    if along.abs() <= 4.0 * noise { return .None }
+    let slope = out / along
+    let tip = axis.through.plus(axis.direction.v.times(a.along - a.out / slope))
+    let direction = if slope > 0.0 { axis.direction } else { axis.direction.reversed() }
+    .Some(Surface.Cone { axis: Axis { through: tip, direction }, degrees: std.f64.atan(slope.abs()) * 180.0 / std.f64.PI, hollow })
+}
+
+/// Whether two axes are one line, as far as a file can tell
+fn Axis.is_near(a: Axis, b: Axis, within: f64) -> bool {
+    a.direction.v.cross(b.direction.v).len() <= 1e-4 && b.through.minus(a.through).cross(a.direction.v).len() <= within
+}
