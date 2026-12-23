@@ -214,8 +214,9 @@ To read 3MF, SVG, or PNG files, add `bloodcad/files` the same way and run
   planetary sets that also print in one piece, and step drives
 - Checks that moving parts stay clear of each other in every position, not just
   some of them
-- Pin hinges, hinges that print in place, snap fits, dovetails, latches, ball joints, lids,
-  bayonets, tongues along bent walls, and pockets for inserts, nuts and bearings
+- Pin hinges, hinges that print in place, also between flat bars, snap fits, dovetails,
+  latches, ball joints, lids, bayonets, tongues along bent walls, and pockets for
+  inserts, nuts and bearings
 - STL export (checked the way a slicer reads it before writing) and OBJ export
 - Reading STL, OBJ, 3MF and GLB files as solids, with units, names, colors, filaments
   and places

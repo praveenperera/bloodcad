@@ -21,6 +21,19 @@ fn cabinet() -> cad.Joint fails { cad.ShapeError, cad.JointError, cad.MotionErro
     whole
 }
 
+/// The arm of a lamp with a joint in its middle, printed flat and in one piece
+fn folding_arm() -> cad.Joint fails { cad.ShapeError, cad.JointError, cad.MotionError, cad.JointFault } {
+    let j = cad.flat_hinge(cad.FlatHingeSpec {
+        pin: 16.0, neck: 6.0, width: 10.0, reach: 20.0, thickness: 8.0, from: 0.0, to: 80.0, clearance: 0.3,
+    })?
+    // your own parts overlap the bars, and are not in the way at 80 degrees
+    let foot = cad.box(40.0, 10.0, 8.0, .Corner(cad.v3(-55.0, -5.0, 0.0)))?
+    let arm = cad.box(60.0, 10.0, 8.0, .Corner(cad.v3(15.0, -5.0, 0.0)))?
+    let whole = j.join_first(foot)?.join_second(arm)?
+    whole.check()?
+    whole
+}
+
 /// A battery door that snaps shut. 0.02 is the strain that the data sheet of the filament allows
 fn battery_door() -> cad.Joint fails { cad.ShapeError, cad.JointError, cad.MotionError, cad.JointFault } {
     let j = cad.snap_fit(cad.SnapFitSpec { length: 18.0, thickness: 1.6, width: 6.0, grip: 1.0, allowed_strain: 0.02 })?
