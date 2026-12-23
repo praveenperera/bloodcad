@@ -303,8 +303,9 @@ fn quarter_turns() -> cad.GenevaDrive fails { cad.ShapeError, cad.JointError, ca
   `cad.Affine.turn_x(180.0)` to have the arm on top, and give the wheel an axle that ends below the arm
 - `wheel_turn` tells where the wheel is for each angle of the crank. `motion` moves both for a whole turn, with your own parts
   if you add them. `check` proves the gap
-- To change a part, put your own in its place: `cad.GenevaDrive { wheel: mine, ..drive }`. `motion` then moves that one
-- Many steps in a small drive are refused with `NoHold`, as the disk would let the wheel go before the pin has it
+- To change a part, put your own in its place with `drive.wheel = mine`. `motion` then moves that one
+- Many steps in a small drive are refused with `NoHold`, and so is a thin pin, as the disk would let the wheel go before the pin
+  has it. The wheel could then stand in the way of the pin
 
 ## Motion
 

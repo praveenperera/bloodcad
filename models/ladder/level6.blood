@@ -153,7 +153,7 @@ fn step_drive() -> Vec<Piece> fails { cad.ShapeError, cad.DrawingError, cad.Join
     let cover = plate.cut_all(openings)?.on(cad.Plane.named(.Xy, 16.0)?).extrude(3.0)?
 
     // the drive is made with its arm on the bed, and turns over
-    let drive = cad.geneva_drive(.{ steps: 6, distance: 50.0, pin: 6.0, arm_width: .Some(10.0), wheel_bore: .Some(8.4) })?
+    let drive = cad.geneva_drive(.{ steps: 6, distance: 50.0, pin: 6.0, gap: 0.4, arm_width: .Some(10.0), wheel_bore: .Some(8.4) })?
     let over = cad.Affine.turn_x(180.0).then(cad.Affine.shift(cad.v3(0.0, 0.0, 14.8)))
     let dots: Vec<cad.Affine2> = []
     for i in 0..6u64 { for k in 0..=i {
