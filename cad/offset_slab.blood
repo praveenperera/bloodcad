@@ -238,24 +238,16 @@ fn Layer.slabs(l: Layer, p: LayerPlan, patch: [u64], tight: bool, mut out: Vec<S
         for t in patch { l.narrow_slab(p, t, mut out)? }
         return
     }
-    // stop between the middle of the round and the full depth, where no other face of the layer lies
-    let share: f64 = 1.0
     if tight {
-        share = 0.0
+        // stop between the middle of the round and the full depth, where no other face of the layer lies
+        let share: f64 = 0.0
         for t in patch { share = share.max(l.focus(p, t)) }
         // how far in between makes no difference to the result, so it moves with the overlap
         share += (1.0 - share) * 0.5 * (l.lap / SLAB_LAP.min(0.05 * l.depth))
+        l.strips(p, patch, share, mut out)?
+        return
     }
-    let ends: Vec<V3> = []
-    let base: Vec<(V3, V3, V3)> = []
-    for t in patch {
-        base.push((s.corner(3 * t), s.corner(3 * t + 1), s.corner(3 * t + 2)))
-        for h in (3 * t)..(3 * t + 3) {
-            ends.push(s.corner(h).plus(p.near[p.place[h]]))
-            for place in [p.at_start(h), p.at_end(before(h))] { ends.push(s.corner(h).plus(p.far[place].times(share))) }
-        }
-    }
-    if l.convex_piece(ends, base) is .Some(made) { out.push(made); return }
+    if l.convex_over(p, patch, 1.0) is .Some(made) { out.push(made); return }
     let box = Bounds.of([l.middle(patch[0])])
     for t in patch { box = box.with(l.middle(t)) }
     let size = box.size()

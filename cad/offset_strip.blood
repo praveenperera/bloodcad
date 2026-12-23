@@ -1,0 +1,75 @@
+namespace cad
+
+/// Covers the layer over a tight round with as few convex pieces as it takes
+///
+/// A strip across the round is a wedge, however many triangles it has. So a piece grows from triangle to triangle until
+/// its hull would bridge a hollow. `share` is the part of the depth that the pieces reach
+fn Layer.strips(l: Layer, p: LayerPlan, patch: [u64], share: f64, mut out: Vec<Solid>) fails { FeatureError } {
+    if l.convex_over(p, patch, share) is .Some(made) { out.push(made); return }
+    let left: Set<u64> = Set.new()
+    for t in patch { left.insert(t) }
+    for first in patch {
+        if !left.contains(first) { continue }
+        left.remove(first)
+        let row: Vec<u64> = [first]
+        let .Some(made) = l.convex_over(p, row, share) else {
+            l.narrow_slab(p, first, mut out)?
+            continue
+        }
+        // triangles that did not fit into this piece
+        let refused: Set<u64> = Set.new()
+        // each hull costs as much as the whole piece, so as many triangles as fitted last time come at once
+        let step: u64 = 1
+        loop {
+            let more = l.beside(row, left, refused, step)
+            if more.len() == 0 { break }
+            let had = row.len()
+            for t in more { row.push(t) }
+            if l.convex_over(p, row, share) is .Some(larger) {
+                made = larger
+                for t in more { left.remove(t) }
+                step *= 2
+            } else {
+                row.truncate(had)
+                if more.len() == 1 { refused.insert(more[0]) }
+                step = std.num.max(more.len() / 2, 1)
+            }
+        }
+        out.push(made)
+    }
+}
+
+/// Up to `most` triangles of `left` that lie next to a row of them, the closest to its start first
+fn Layer.beside(l: Layer, row: [u64], left: Set<u64>, refused: Set<u64>, most: u64) -> Vec<u64> {
+    let work = row.to_vec()
+    let known: Set<u64> = Set.new()
+    let at: u64 = 0
+    while at < work.len() {
+        for h in (3 * work[at])..(3 * work[at] + 3) {
+            let next = l.solid.pair[h] / 3
+            if !l.is_joined(h) || !left.contains(next) || refused.contains(next) || !known.insert(next) { continue }
+            work.push(next)
+            if work.len() == row.len() + most { return Vec.from_fn<u64>(most) { i => work[row.len() + i] } }
+        }
+        at += 1
+    }
+    Vec.from_fn<u64>(work.len() - row.len()) { i => work[row.len() + i] }
+}
+
+/// The layer over some triangles as one convex piece, if it is one
+fn Layer.convex_over(l: Layer, p: LayerPlan, row: [u64], share: f64) -> Option<Solid> {
+    let s = l.solid
+    let ends: Vec<V3> = []
+    // triangles around a point share its corners
+    let done: Set<(u64, bool)> = Set.new()
+    for t in row { for h in (3 * t)..(3 * t + 3) {
+        if done.insert((p.place[h], false)) { ends.push(s.corner(h).plus(p.near[p.place[h]])) }
+        for place in [p.at_start(h), p.at_end(before(h))] {
+            if done.insert((place, true)) { ends.push(s.corner(h).plus(p.far[place].times(share))) }
+        }
+    } }
+    let base: Vec<(V3, V3, V3)> = [s.triangle_of(t) for t in row]
+    l.convex_piece(ends, base)
+}
+
+fn Solid.triangle_of(s: Solid, t: u64) -> (V3, V3, V3) { (s.corner(3 * t), s.corner(3 * t + 1), s.corner(3 * t + 2)) }
