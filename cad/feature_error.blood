@@ -57,7 +57,8 @@ namespace cad
     UnevenWall { along: f64, wall: f64 }
     /// No exact wall or offset of this size could be built from the old faces, although there may be room for one
     ///
-    /// `instead` is the call that builds it on a grid and says how far off it is
+    /// `instead` is the call that builds it on a grid and says how far off it is. Where such a wall would close the part or
+    /// an opening, that call fails with `ImplicitError.TooThin`
     NoExactWall { why: WallTrouble, instead: GridWall }
     /// The coils of a spring are too close, in mm from the middle of one to the middle of the next
     ///
@@ -99,7 +100,14 @@ fn drawn<T>(move r: Result<T, DrawingError>) -> T fails { FeatureError } {
 /// The call that builds a wall or an offset on a grid, with its size in mm
 ///
 /// As a text it is that call, for the solid `part` and its open faces `open`
-@derive(Copy, Eq) pub enum GridWall { Shell(f64), Hollow(f64), ShellAround(f64), Offset(f64) }
+@derive(Copy, Eq) pub enum GridWall {
+    Shell(f64)
+    Hollow(f64)
+    ShellAround(f64)
+    Offset(f64)
+    /// No grid is fine enough either, as the part is too large for so thin a wall
+    Thicker
+}
 
 impl std.Show for GridWall {
     fn show(w: GridWall, mut s: str) {
@@ -108,6 +116,7 @@ impl std.Show for GridWall {
             .Hollow(size) => s.push("cad.any_hollow(part, $size)")
             .ShellAround(size) => s.push("cad.any_shell_around(part, open, $size)")
             .Offset(by) => s.push("cad.any_offset(part, $by)")
+            .Thicker => s.push("a thicker wall or a part in pieces, as no grid is fine enough either")
         }
     }
 }

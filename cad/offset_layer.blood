@@ -46,6 +46,7 @@ fn Layer.made_into(l: Layer, what: LayerUse) -> Solid fails { FeatureError } {
 
 /// The call that does the same on a grid. There is none for a plate
 fn Layer.on_grid(l: Layer, what: LayerUse) -> Option<GridWall> {
+    if what != .Plate && what != .Tool && (try wall_grid(l.solid.bounds().grown(l.depth * l.side.max(0.0)), l.depth, .None)).err() == .Some(.TooManySamples) { return .Some(.Thicker) }
     match what {
         .Wall => .Some(if l.kept.all({ k => k }) { .Hollow(l.depth) } else { .Shell(l.depth) })
         .Around => .Some(.ShellAround(l.depth))

@@ -132,6 +132,9 @@ FeatureError.NoExactWall { why: WallTrouble.Uneven { x: -1.04, y: 14.14, z: -0.3
 - `Beyond`: at this place it would come out beside an open face
 - `Apart`: the pieces over the single faces do not join
 
+Where the wall would close an opening, the call that it names fails with `ImplicitError.TooThin`. If the part is too
+large for so thin a wall on a grid, `instead` says to make the wall thicker or to work on a piece.
+
 These functions do not go over to a grid by themselves, because the result is then slightly off, and
 a `Solid` could not tell by how much. `any_shell`, `any_hollow`, `any_shell_around`, and
 `any_offset` try the exact way first and do say it, see
