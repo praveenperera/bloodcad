@@ -64,6 +64,13 @@ fn frame() -> cad.Solid fails { cad.ShapeError, cad.DrawingError } {
   only the ones that you pick
 - A distance or radius of 0 leaves the drawing unchanged, so a clearance of 0
   needs no case of its own
+- `thin_parts(width)` finds the parts that are narrower than `width`, such as
+  strokes of a letter that a nozzle cannot print.
+  [Drawing.widths](text.md#strokes-and-gaps) gives the width of the thinnest
+  stroke instead
+- `cut_parts` is a `cut` that returns every part as a drawing of its own. It also
+  works where parts meet in a corner. A part that runs around a hole and meets itself in
+  a point ends 0.001 mm before it
 - `moved` takes an `Affine2`: `shift`, `turn_about`, `scale`, `mirror` or
   `stretch`. `copies` makes a pattern
 
@@ -88,10 +95,12 @@ meets another one.
 - An offset or `as_arcs` turns ellipses and Beziers into smooth chains of arcs
   within 0.0001 mm. Lines and circles stay exact
 - Outlines that meet in a single corner fail with `Touching`, because the solid
-  would hang together along a line
-- Points closer than 0.00002 mm become one. Strips thinner than about 0.0001 mm
-  can be refused, as facets on both sides would cross. Between round edges with
-  a radius of 1 m the limit is about 0.001 mm
+  would hang together along a line. The error holds the place, and so does
+  `Unclear`
+- Points closer than 0.00002 mm become one. Combining drawings can also remove
+  slots and strips thinner than 0.00005 mm and holes smaller than 0.0001 mm.
+  Strips thinner than about 0.0001 mm can be refused, as facets on both sides
+  would cross. Between round edges with a radius of 1 m the limit is about 0.001 mm
 - A drawing holds up to 500,000 points, which is about 10,000 round holes of 3 mm.
   More fail with `TooManyPoints`, which names the count and the limit. Holes with
   few sides, such as a honeycomb, need far fewer points

@@ -23,7 +23,7 @@ fn footprint(s: cad.Solid, inset: f64) -> Vec<cad.Profile> fails { cad.ShapeErro
     let outer: Vec<cad.Loop> = []
     let holes: Vec<cad.Loop> = []
     let around: Vec<Vec<cad.V2>> = []
-    for points in outlines(s, ON_BED, false) {
+    for points in outlines(s, cad.ON_BED, false) {
         let l = cad.Loop.polygon(moved_in(straight(points), inset)?)?
         if l.area() > 0.0 {
             outer.push(l)
@@ -87,9 +87,6 @@ fn outlines(s: cad.Solid, within: f64, upward: bool) -> Vec<Vec<cad.V2>> {
     out
 }
 fn no_places() -> Vec<u64> { [] }
-
-/// How far a face may be off the bed and still lie on it, as `cad` counts it
-const ON_BED: f64 = 1e-6
 
 /// Leaves out points on a straight line between their neighbors
 fn straight(points: [cad.V2]) -> Vec<cad.V2> {

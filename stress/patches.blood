@@ -1,0 +1,132 @@
+namespace stress
+
+/// A random loop around the origin, and places inside of it
+///
+/// The loop leaves a circle of radius `room` free around `middle`
+struct PatchPlan { rim: cad.Wire, points: Vec<cad.V3>, room: f64, middle: cad.V3 }
+
+fn patch_plan(mut d: Dice) -> PatchPlan fails { cad.ShapeError, cad.DrawingError } {
+    let count = 3 + d.pick(5)
+    let size = d.between(8.0, 30.0)
+    let wobble = size * d.between(0.0, 0.35)
+    let corner = Vec.from_fn<cad.V3>(count) { i =>
+        let (s, k) = cad.sin_cos_degrees(360.0 * (i.to_f64() + d.between(-0.08, 0.08)) / count.to_f64())
+        let r = size * d.between(0.75, 1.0)
+        cad.v3(r * k, r * s, d.between(-wobble, wobble))
+    }
+    let sides: Vec<cad.Wire> = []
+    for i in 0..count {
+        let (from, to) = (corner[i], corner[(i + 1) % count])
+        let way = to.minus(from)
+        let out = cad.v3(way.y, -way.x, 0.0).times(d.between(-0.03, 0.2))
+        let middle = from.plus(to).times(0.5).plus(out).plus(cad.v3(0.0, 0.0, 0.1 * d.between(-1.0, 1.0) * way.len()))
+        let kind = d.pick(3)
+        sides.push(if kind == 0 { cad.Wire.line(from, to)? } else if kind == 1 { cad.Wire.arc_through(from, middle, to)? } else {
+            cad.Wire.through([from, from.plus(middle).times(0.5).plus(out.times(0.1)), middle, to])?
+        })
+    }
+    let points: Vec<cad.V3> = []
+    let inside = d.pick(4)
+    let room = size * (if count == 3 { 0.15 } else { 0.35 })
+    for i in 0..inside {
+        // each in its own share of the turn, so that no two crowd together
+        let (s, k) = cad.sin_cos_degrees(360.0 * (i.to_f64() + d.between(0.1, 0.9)) / inside.to_f64())
+        let r = room * d.between(0.3, 1.0)
+        points.push(cad.v3(r * k, r * s, d.between(-wobble, wobble)))
+    }
+    PatchPlan { rim: cad.Wire.joined(sides)?, points, room, middle: cad.v3(0.0, 0.0, 0.0) }
+}
+
+fn patch_judge(seed: u64) -> FreeVerdict {
+    let d = Dice.new(seed)
+    let v = FreeVerdict { faults: [], solids: 0, refused: 0, unclear: 0 }
+    let drawn: Option<PatchPlan> = try patch_plan(mut d)
+    let .Some(plan) = drawn else { v.faults.push("no loop"); return v }
+    match (try cad.FreePatch.across(plan.rim, .{ points: plan.points.clone() })) {
+        .Ok(p) => {
+            for q in plan.points {
+                let .Ok(s) = (try p.spot(q)) else { v.faults.push("no spot"); continue }
+                if s.at.minus(q).len() > 1e-6 { v.faults.push("misses a point by ${s.at.minus(q).len()}") }
+            }
+            v.patch(p, plan, mut d)
+        }
+        .Err(e) => v.refusal(e, 0.0)
+    }
+    v
+}
+
+fn meeting_judge(seed: u64) -> FreeVerdict {
+    let d = Dice.new(seed)
+    let v = FreeVerdict { faults: [], solids: 0, refused: 0, unclear: 0 }
+    let size = d.between(8.0, 30.0)
+    let (a, b, c) = (d.between(-0.3, 0.3) / size, d.between(-0.3, 0.3) / size, d.between(-0.3, 0.3) / size)
+    let flat = d.between(0.6, 1.0)
+    let middle = d.shift(0.3 * size)
+    let places = Vec.from_fn<cad.V3>(32) { i =>
+        let (s, k) = cad.sin_cos_degrees(360.0 * i.to_f64() / 32.0)
+        let (x, y) = (middle.x + size * k, middle.y + size * flat * s)
+        cad.v3(x, y, a * x * x + b * y * y + c * x * y)
+    }
+    let .Ok(rim) = (try cad.Wire.through(places, true)) else { v.faults.push("no loop"); return v }
+    // seen from above it is an exact parabola, but not square to a tilted mean plane
+    let tilted = d.pick(2) == 0
+    let made = try cad.FreePatch.meeting(rim, .{ facing: if tilted { .None } else { .Some(cad.Z_AXIS) } }) { q =>
+        (try cad.Direction.new(cad.v3(-2.0 * a * q.x - c * q.y, -2.0 * b * q.y - c * q.x, 1.0))).ok() ?? cad.Z_AXIS
+    }
+    match made {
+        .Ok(p) => {
+            for _ in 0..20 {
+                let (s, k) = cad.sin_cos_degrees(d.between(0.0, 360.0))
+                let r = size * d.between(0.0, 0.95)
+                let (x, y) = (middle.x + r * k, middle.y + r * flat * s)
+                let z = a * x * x + b * y * y + c * x * y
+                let .Ok(one) = (try p.spot(cad.v3(x, y, z))) else { v.faults.push("no spot"); continue }
+                let off = one.at.minus(cad.v3(x, y, z)).len()
+                if off > (if tilted { 0.01 * size } else { 0.004 }) { v.faults.push("leaves the surface around it by $off") }
+            }
+            v.patch(p, PatchPlan { rim, points: [], room: 0.5 * size, middle }, mut d)
+        }
+        .Err(e) => v.refusal(e, 0.0)
+    }
+    v
+}
+
+/// Builds a wall and a block and compares them with places on the patch and on its loop
+fn FreeVerdict.patch(mut v: FreeVerdict, p: cad.FreePatch, plan: PatchPlan, mut d: Dice) {
+    let .Ok(tolerance) = (try cad.Tolerance.new(FREE_CHORD, 20.0)) else { return }
+    let thickness = d.between(0.4, 4.0)
+    let pick = d.pick(3)
+    let side = if pick == 0 { cad.WallSide.Front } else if pick == 1 { cad.WallSide.Back } else { cad.WallSide.Middle }
+    let low = if side == .Front { 0.0 } else if side == .Back { -thickness } else { -thickness / 2.0 }
+    let spots: Vec<cad.SurfaceSpot> = []
+    for _ in 0..12 {
+        // the loops are round enough to hold this ring
+        let (s, k) = cad.sin_cos_degrees(d.between(0.0, 360.0))
+        let at = plan.middle.plus(cad.v3(plan.room * d.between(0.0, 1.0) * k, plan.room * d.between(0.0, 1.0) * s, 0.0))
+        if (try p.spot(at)) is .Ok(one) { spots.push(one) }
+    }
+    match (try p.with_thickness(thickness, side, tolerance)) {
+        .Ok(wall) => {
+            v.took(wall, "wall")
+            if wall.shell_count() != 1 || wall.euler() != 2 { v.faults.push("wall: shells") }
+            for spot in spots {
+                let n = spot.front.vector()
+                let (back, front) = (spot.at.plus(n.times(low)), spot.at.plus(n.times(low + thickness)))
+                if free_gap(wall, cad.START_FACE, back) > 1.5 * FREE_CHORD { v.faults.push("wall: back") }
+                if free_gap(wall, cad.END_FACE, front) > 1.5 * FREE_CHORD { v.faults.push("wall: front") }
+                if (surrounds(wall, back.plus(front).times(0.5)) - 1.0).abs() > 0.01 { v.faults.push("wall: middle") }
+            }
+        }
+        .Err(e) => v.refusal(e, thickness)
+    }
+    let .Ok(floor) = (try cad.Plane.named(.Xy, -60.0)) else { return }
+    match (try p.down_to(floor, tolerance)) {
+        .Ok(block) => {
+            v.took(block, "block")
+            for spot in spots { if free_gap(block, cad.END_FACE, spot.at) > 1.5 * FREE_CHORD { v.faults.push("block: top") } }
+            // the loop is the edge between the patch and the sides
+            for c in plan.rim.curves() { for i in 0..7 { if free_gap(block, cad.END_FACE, c.at(i.to_f64() / 7.0)) > 1.5 * FREE_CHORD { v.faults.push("block: loop") } } }
+        }
+        .Err(e) => v.refusal(e, thickness)
+    }
+}

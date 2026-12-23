@@ -1,7 +1,11 @@
 namespace cad
 
-/// How far a face may be off the bed and still count as lying on it
-const ON_BED: f64 = 1e-6
+/// How far a face may be off the bed and still count as lying on it, in mm. A file rounds the points of a large
+/// part by up to 0.00003 mm, and turning the part takes that along
+pub const ON_BED: f64 = 1e-4
+/// A slope counts as steep enough when it is this close to the limit, in degrees. So rounding does not make half
+/// of a slope of exactly the limit hang
+const SLOPE_SLACK: f64 = 0.008
 
 /// The room in which a printer can print, in mm. The bed starts at x = 0 and y = 0
 @derive(Copy) pub struct PrintRoom { pub width: f64, pub depth: f64, pub height: f64 }
@@ -25,7 +29,7 @@ pub fn Solid.bed_contact(s: Solid) -> f64 {
     sum
 }
 
-/// Area of the faces above the bed that look down and lie within `degrees` of level
+/// Area of the faces above the bed that look down and lie less than `degrees` from level. At 0 nothing counts
 ///
 /// Slicers support such faces by default. Short bridges count too, although they print without help.
 /// Fails unless the angle is from 0 to 90 degrees
@@ -40,7 +44,8 @@ pub fn Solid.overhanging_faces(s: Solid, degrees: f64) -> ChosenFaces fails { Sh
 
 fn Solid.hanging(s: Solid, degrees: f64) -> Vec<u64> fails { ShapeError } {
     if !(degrees >= 0.0 && degrees <= 90.0) { fail .BadAngle }
-    let limit = sin_cos_degrees(degrees).1
+    // a limit near 0 keeps half of its angle, so that level faces still count
+    let limit = sin_cos_degrees((degrees - SLOPE_SLACK).max(degrees / 2.0)).1
     let out: Vec<u64> = []
     for t in 0..s.triangle_count() {
         let n = s.normal(t)

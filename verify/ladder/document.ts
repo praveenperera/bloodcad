@@ -92,7 +92,10 @@ error if one fails. \`--json\` prints the same for programs. \`--full\` cuts eac
 five times finer and looks for thin places at thirteen times as many points.
 
 A part prints without supports if nothing hangs more than 50° from upright, apart from
-short bridges and arches, ledges one line of plastic wide and what lies just above the bed.
+short bridges and arches, ledges up to 1 mm wide and what lies just above the bed. No layer may start in
+the air, not even with a small edge or point, unless a fact names the place. That includes edges longer
+than 2 mm that hang between two ends, and flat undersides that are somewhere more than 1 mm away from
+what holds them.
 
 Every part has to pass three more facts:
 
@@ -100,6 +103,14 @@ Every part has to pass three more facts:
 - **clean**: no surfaces overlap or are inside out. Stretches up to 0.02 mm are
   allowed for rounding
 - **fits the printer**: at most 256 mm in each direction, the size of the bed
+
+## Slicing the parts
+
+\`verify/ladder/slice.sh out/ladder-models\` slices parts with OrcaSlicer 2.5.4, each turned the
+way its request says, and lists the warnings and where automatic supports would go. It needs
+Docker, and works without a network, a printer or your own settings. It is only for looking:
+supports also appear in short arches and under small ledges that print well without them.
+Nor is a part fine because there is no warning. A bar that hangs from a post gets none.
 
 ## Checking the ladder
 

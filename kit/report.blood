@@ -16,7 +16,9 @@ namespace kit
     checks: Vec<CheckEntry>
 }
 @derive(std.Json) struct ValueEntry { name: str, value: std.json.Value, unit: str, is_default: bool }
-@derive(std.Json) struct PartEntry { id: str, plate: u64, size_mm: Vec<f64>, volume_mm3: f64, triangles: u64, first_layer_relief_mm: Option<f64>, thinnest_wall: Option<WallEntry> }
+@derive(std.Json) struct PartEntry { id: str, plate: u64, size_mm: Vec<f64>, volume_mm3: f64, triangles: u64, first_layer_relief_mm: Option<f64>, thinnest_wall: Option<WallEntry>, better_print: Option<BetterEntry> }
+/// A part that is clearly better off another way up. `print` is source code for `PartOptions`
+@derive(std.Json) struct BetterEntry { print: str, text: str }
 /// `at` is on the part the way it prints, around the origin
 @derive(std.Json) struct WallEntry {
     size_mm: f64
@@ -109,7 +111,7 @@ fn Made.entry(m: Made) -> MadeEntry {
         })
     }
     let parts = [
-        PartEntry { id: p.id.clone(), plate: p.plate, size_mm: [tidy(p.size.x), tidy(p.size.y), tidy(p.size.z)], volume_mm3: tidy(p.volume), triangles: p.triangles, first_layer_relief_mm: p.relief, thinnest_wall: if p.wall is .Some(w) { .Some(wall_entry(w)) } else { .None } }
+        PartEntry { id: p.id.clone(), plate: p.plate, size_mm: [tidy(p.size.x), tidy(p.size.y), tidy(p.size.z)], volume_mm3: tidy(p.volume), triangles: p.triangles, first_layer_relief_mm: p.relief, thinnest_wall: if p.wall is .Some(w) { .Some(wall_entry(w)) } else { .None }, better_print: if p.better is .Some(b) { .Some(BetterEntry { print: b.print.clone(), text: b.text.clone() }) } else { .None } }
         for p in m.parts()
     ]
     MadeEntry { name: m.variant.clone(), result: result(m.passed()), dimensions, parts, checks }
@@ -154,6 +156,7 @@ fn Made.text(m: Made, id: str) -> str {
         // a gap that somebody asked for is worth reading also when it is right
         if c.outcome != .Passed || c.kind == .Clearance { out.push(c.line()) }
     }
+    for p in m.parts() { if p.better is .Some(b) { out.push("  tip  ${p.id}: with `print: ${b.print}` it ${b.text}\n") } }
     out.push("  ${tally(m.checks())}\n")
     out
 }
