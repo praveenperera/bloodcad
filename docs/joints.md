@@ -23,6 +23,7 @@ fn case() -> cad.Joint fails { cad.ShapeError, cad.JointError, cad.MotionError, 
 | `pin_hinge` | Two leaves and a pin, or a piece of wire. Folds by 180 degrees | All three lie flat |
 | `print_in_place_hinge` | The same in one print, with cones for a pin | Flat and open |
 | `snap_fit` | A beam with a hook, and a housing with a ledge | On their sides, so that layers run along the beam |
+| `snap_tongue` | A tongue with a hook for your own plate, and its window for your own wall | As your part does. The hook hangs over a little, and the top of the window is a bridge |
 | `snap_ring` | A plug with a bead, and a cap with a groove | Upright, the cap with its opening up |
 | `dovetail` | A rail and a slider that stops at one end | Flat, the slider with its slot up |
 | `bolt_latch` | A bolt that slides in its housing, printed in place, and a keeper | Flat |
@@ -50,6 +51,8 @@ fn case() -> cad.Joint fails { cad.ShapeError, cad.JointError, cad.MotionError, 
 - `assembly` makes a tree of named parts that `print` can write. The names start with
   that of the joint, so several joints fit into one tree
 - A `Pocket` also has a `cutter`, to cut the same pocket into your own part
+- A `SnapTongue` has a `tongue` to add and a `window` to cut. Its `joint` is a small sample of both, to check or to
+  print as a trial. Leave as much room behind the tongue as `swing` says
 - Next to a bearing, the hole for the shaft is as wide as `hole`. With `closed`, the shaft ends in the bearing and
   that side has a wall
 
@@ -89,6 +92,7 @@ needs less.
 | Joint | How the strain is estimated |
 | --- | --- |
 | `snap_fit` | A straight beam of one thickness: 1.5 x thickness x deflection / (length x length) |
+| `snap_tongue` | The same, for the length from its foot to the hook |
 | `snap_ring` | The rim of the cap stretches around a stiff plug: bead / radius |
 | `ball_joint` | Each finger bends as a beam. Its curve counts as thickness, so real fingers need less |
 
@@ -126,6 +130,26 @@ fn battery_door() -> cad.Joint fails { cad.ShapeError, cad.JointError, cad.Motio
     let whole = j.join_first(door)?.join_second(case)?
     whole.check()?
     whole
+}
+```
+
+`snap_tongue`:
+
+```blood
+/// A box of 60 x 40 x 25 mm that is open below, and a bottom plate that clicks into it with two tongues
+fn click_box() -> (cad.Solid, cad.Solid) fails { cad.ShapeError, cad.JointError, cad.MotionError, cad.JointFault } {
+    let snap = cad.snap_tongue(cad.SnapTongueSpec { length: 13.0, thickness: 1.4, width: 8.0, wall: 2.0, grip: 1.2, allowed_strain: 0.02 })?
+    snap.joint.check()?
+    // the box sits 0.2 mm above the plate, whose top is at z = 0
+    let shell = cad.cut(cad.box(60.0, 40.0, 25.0, .Corner(cad.v3(-30.0, -20.0, 0.2)))?, cad.box(56.0, 36.0, 24.0, .Corner(cad.v3(-28.0, -18.0, -0.8)))?)?
+    let plate = cad.box(60.0, 40.0, 2.0, .Corner(cad.v3(-30.0, -20.0, -2.0)))?
+    // the inside of the long walls is at y = 18 and y = -18
+    for turn in [0.0f64, 180.0] {
+        let place = cad.Affine.shift(cad.v3(0.0, 18.0, 0.0)).then(cad.Affine.turn_z(turn))
+        plate = cad.union(plate, snap.tongue.moved(place)?)?
+        shell = cad.cut(shell, snap.window.moved(place)?)?
+    }
+    (shell, plate)
 }
 ```
 
@@ -278,6 +302,8 @@ fn bottle() -> cad.Joint fails { cad.ShapeError, cad.JointError, cad.FeatureErro
 
 ## Limits
 
+- A `snap_tongue` prints upright, with its layers across it, and breaks more easily than a `snap_fit` that lies on its side.
+  Give it less strain than the data sheet allows
 - Nothing holds a `snap_fit` along its width. Use two, or a guide
 - Nothing but friction keeps a `bolt_latch` closed, or a `bayonet` or a `screw_lid` locked
 - A `screw_lid` chooses the shape of its thread and the sizes of its lid itself. When a request gives them, build both

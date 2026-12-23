@@ -23,6 +23,18 @@ test "the lamp of the docs swings" { assert example_faults("lamp", lamp()?, cad.
 test "the jar of the docs locks" { assert example_faults("jar", jar()?, cad.v3(38.12, 38.12, 12.0))? == "" }
 test "the bottle of the docs has its size" { assert example_faults("bottle", bottle()?, cad.v3(15.58, 15.58, 6.1))? == "" }
 
+test "the click box of the docs holds its plate" {
+    let (shell, plate) = click_box()?
+    assert flaws(shell)? == "" && flaws(plate)? == "" && shell.shell_count() == 1 && plate.shell_count() == 1
+    let gap = cad.closest_points(shell, plate).distance
+    assert gap > 0.199 && gap < 0.201
+    // 0.2 mm up and down, and 0.3 mm to the sides
+    for (along, play) in [(cad.Z_AXIS, 0.25f64), (cad.Z_AXIS.reversed(), 0.25), (cad.X_AXIS, 0.35), (cad.X_AXIS.reversed(), 0.35), (cad.Y_AXIS, 0.35), (cad.Y_AXIS.reversed(), 0.35)] {
+        let pull = cad.Motion.new(0.0, play)?.with_part("plate", plate, [])?.with_part("shell", shell, [.Slide { along, ratio: 1.0 }])?
+        assert pull.check()? is .Collides(_)
+    }
+}
+
 test "the blocks of the docs have room for what goes in" {
     // each pocket from above, and how much of its block is gone
     for (name, block, whole, gone) in [
