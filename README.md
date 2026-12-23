@@ -63,7 +63,7 @@ there is no `ld.lld` on the `PATH`. Set `BLOOD_HOME` if Blood is not in
 `~/.local/opt/blood-0.0.19`. Tested on Linux x86-64 only.
 
 ```sh
-. scripts/env.sh                  # puts Blood and LLD on the PATH
+. scripts/env.sh                  # finds Blood and LLD, and fetches packages once
 mkdir -p build
 blood build bracket.main --release -o build/bracket
 blood build check.main --release -o build/check
@@ -90,8 +90,6 @@ depend on `cad` by path. `examples/bracket/package.blood` shows the dependency.
 | `docs/orcaslicer.md` | What stays when you change a part you already set up in OrcaSlicer |
 | `docs/parity.md` | What works compared with brepjs, and how to add a check |
 | `verify/` | Builds the bassinet and small models in brepjs too, and compares them |
-||||||| 7f0ed2e
-| `verify/` | Compares the bassinet with measurements from brepjs |
 
 ## What it does
 

@@ -7,6 +7,7 @@ cd "$(dirname "$0")/.."
 
 node=verify/node_modules/.bin/node
 compiler() { blood check && blood lint; }
+markers() { ! grep -rnE "^(<{7}|\|{7}|>{7})( |$)" --exclude-dir=node_modules README.md docs scripts cad check print stress examples verify workspace.blood; }
 units() { blood test; }
 programs() { blood build bassinet.main --dev -o build/bassinet && blood build check.main --release -o build/check; }
 print_programs() { blood build print_example.main --dev -o build/print-example && blood build pack.main --dev -o build/pack; }
@@ -38,14 +39,14 @@ run() {
 run compiler build_cases programs print_programs
 # only checks without the compiler run beside the tests, and at most three of them, because other
 # work may share the machine
-run units &
+run units markers &
 run bassinet_170 bassinet_brepjs types &
 run bassinet_160 print_files cases &
 run package_outside ledger faults &
 wait
 
 failed=
-for check in compiler build_cases programs print_programs units package_outside print_files bassinet_160 bassinet_170 bassinet_brepjs types cases ledger faults; do
+for check in compiler build_cases programs print_programs units markers package_outside print_files bassinet_160 bassinet_170 bassinet_brepjs types cases ledger faults; do
   echo "== $check"
   cat "out/test/$check.log" 2>/dev/null || echo "did not run"
   [ -e "out/test/$check.passed" ] || failed="$failed $check"
