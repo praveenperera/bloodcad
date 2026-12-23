@@ -576,7 +576,7 @@ test "a wall that leaves no room is refused" {
 ```
 
 ```sh
-blood test mybox --release --timeout 300
+blood test mybox --timeout 300
 ```
 
 | Call | Gives |
@@ -591,7 +591,8 @@ Both take a second input for another printer, from `kit.Printer.parse(text)?`. A
 `kit.files_of<Sizes>()?` with `std.sys.Host` in the `provide`, or from `kit.File.new(path, bytes)`.
 
 - **Time limit.** Each test may run for 30 seconds, which a large model or a busy machine can exceed. `--timeout 300`
-  raises it, and `--release` makes the tests run faster but compile longer.
+  raises it. `--release` makes the tests run faster but compile longer, 78 s in place of 16 s for one model. So it only
+  pays for tests that run long, such as [motion](mechanisms.md#motion).
 - **`returned error unknown (tag 2)`** means that a `?` in the test failed. Blood does not say with which error. For a model,
   `dbg(kit.faults<Sizes>(values))` prints it. For a function of your own, write
   `let part = strap(2.0) catch { e => fail dbg(e) }`, and the test prints the line and `ShapeError.Degenerate`.
