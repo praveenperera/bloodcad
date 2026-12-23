@@ -206,7 +206,7 @@ where OrcaSlicer cuts, may start with this layer or the next one. A sheet of one
 lost altogether, which the check reports.
 
 For your own files, notes pass on what OrcaSlicer warns about, such as a part that needs supports, and how much plastic
-supports and rafts take. Notes do not fail the check.
+supports and rafts take. Notes do not fail the check. Files from other programs work too, such as OpenSCAD and build123d.
 
 The samples verify that a wrong size, wrong slot, missing part, stroke that is too narrow, or lost setting is caught.
 Pass your own files to check them instead:
