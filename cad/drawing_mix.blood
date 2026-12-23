@@ -24,8 +24,9 @@ fn Loop.strands(l: Loop, first: i64, second: i64, mut out: Vec<Strand>) {
 /// Outlines around everything that `mix` keeps
 ///
 /// Cuts all curves where they meet, finds out what lies on both sides of every piece, and joins the
-/// pieces between inside and outside. The inside of each loop is on its left
-fn mix_strands(strands: [Strand], mix: Mix) -> Vec<Loop> fails { DrawingError } {
+/// pieces between inside and outside. The inside of each loop is on its left. See `chain_links` for `split`
+fn mix_strands(strands: [Strand], mix: Mix, split: bool = false) -> Vec<Loop> fails { DrawingError } {
+    if strands.len() > MOST_DRAWN { fail .Shape(.TooManyPoints(Excess { count: strands.len(), most: MOST_DRAWN })) }
     let links = link_strands(cut_strands(strands))
     let tree = BoxTree.new([Bounds.over(l.curve.bounds()) for l in links])
     let kept: Vec<Link> = []
@@ -37,7 +38,7 @@ fn mix_strands(strands: [Strand], mix: Mix) -> Vec<Loop> fails { DrawingError } 
         if left == right { continue }
         kept.push(if left { l } else { Link { curve: l.curve.reversed(), from: l.to, to: l.from, ..l } })
     }
-    chain_links(kept)?
+    chain_links(kept, split)?
 }
 
 /// Cuts every strand where it meets another one
@@ -222,7 +223,7 @@ fn winding_right_of(links: [Link], tree: BoxTree, i: u64) -> (i64, i64) fails { 
             if best > 0.2 { return answer }
         }
     }
-    if best < 1e-3 { fail .Unclear }
+    if best < 1e-3 { fail .Unclear(l.curve.at(0.5)) }
     answer
 }
 
@@ -280,35 +281,166 @@ fn Bounds.lies_ahead(b: Bounds, o: V2, d: V2) -> bool {
     near <= far
 }
 
-/// Joins links to loops
-fn chain_links(links: [Link]) -> Vec<Loop> fails { DrawingError } {
+/// Joins links to loops. The material of each loop is on its left
+///
+/// Several ways on from one point mean that the result touches itself there. That fails, unless `split` asks
+/// for loops that stay with the material on their own side of the point. A loop that comes to such a point twice
+/// then ends `CONTACT_GAP` before it
+fn chain_links(links: [Link], split: bool = false) -> Vec<Loop> fails { DrawingError } {
     if links.len() == 0 { fail .Nothing }
-    let next: Map<u64, u64> = Map.new()
+    let next: Map<u64, Vec<u64>> = Map.new()
     let arrivals: Set<u64> = Set.new()
     for i in 0..links.len() {
-        // two ways on from one point mean that the result touches itself there
-        if next.contains(links[i].from) { fail .Touching }
-        if !arrivals.insert(links[i].to) { fail .Touching }
-        next.insert(links[i].from, i)
+        let ways = next.lookup(links[i].from) ?? []
+        if !split {
+            if ways.len() > 0 { fail .Touching(links[i].curve.from_point()) }
+            if !arrivals.insert(links[i].to) { fail .Touching(links[i].curve.to_point()) }
+        }
+        ways.push(i)
+        next.insert(links[i].from, ways)
     }
     let used = Vec.filled(links.len(), false)
     let loops: Vec<Loop> = []
     for i in 0..links.len() {
         if used[i] { continue }
         let curves: Vec<Curve> = []
+        let stops: Vec<u64> = []
         let k = i
+        // what lies between an edge of one operand and an edge of the other can be left over from rounding. A
+        // shape that one operand has itself, or that both share, is meant
+        let (only_first, only_second) = (false, false)
         loop {
             used[k] = true
+            if links[k].second == 0 { only_first = true }
+            if links[k].first == 0 { only_second = true }
             curves.push(links[k].curve)
-            let .Some(after) = next.lookup(links[k].to) else { fail .Unclear }
-            if after == i { break }
+            stops.push(links[k].to)
+            let ways = next.lookup(links[k].to) ?? []
+            let curves_on: Vec<Curve> = [links[w].curve for w in ways]
+            let .Some(after) = links[k].curve.leftmost(curves_on) else { fail .Unclear(links[k].curve.to_point()) }
+            if ways[after] == i { break }
             // a way into the middle of another loop would never come back
-            if used[after] { fail .Unclear }
-            k = after
+            if used[ways[after]] { fail .Unclear(links[k].curve.to_point()) }
+            k = ways[after]
         }
-        loops.push(Loop { curves: tidy_curves(curves) })
+        let l = Loop { curves: if split { parted_curves(move curves, stops)? } else { curves } }
+        if only_first && only_second && l.is_sliver() { continue }
+        loops.push(Loop { curves: tidy_curves(l.curves) })
     }
+    if loops.len() == 0 { fail .Nothing }
     loops
+}
+
+/// How far before a point a part ends that meets itself there, in mm
+const CONTACT_GAP: f64 = 1e-3
+
+/// The curves of a loop, with a gap at every point that it comes to more than once
+///
+/// Such a loop runs around a hole and back to itself. No outline can do that, so the part ends a little before the
+/// point on every side. `stops` numbers the points where the curves end
+fn parted_curves(move curves: Vec<Curve>, stops: [u64]) -> Vec<Curve> fails { DrawingError } {
+    let visits: Map<u64, u64> = Map.new()
+    for s in stops { visits.insert(s, (visits.lookup(s) ?? 0) + 1) }
+    if visits.len() == stops.len() { return curves }
+    let n = curves.len()
+    let starts: Vec<f64> = Vec.filled(n, 0.0f64)
+    let ends: Vec<f64> = Vec.filled(n, 1.0f64)
+    // what goes around the gap after each curve, from the point where the curve now ends
+    let around: Vec<Vec<V2>> = Vec.from_fn<Vec<V2>>(n) { _ => [] }
+    for k in 0..n {
+        if (visits.lookup(stops[k]) ?? 0) < 2 { continue }
+        let (into, on) = (curves[k].reversed(), curves[(k + 1) % n])
+        let p = on.from_point()
+        let gap = CONTACT_GAP.min(0.3 * into.reach()).min(0.3 * on.reach())
+        if gap < 10.0 * MEET { fail .Touching(p) }
+        let (s, t) = (into.leaves(gap), on.leaves(gap))
+        ends[k] = 1.0 - s
+        starts[(k + 1) % n] = t
+        let (a, b) = (into.at(s), on.at(t))
+        let (back, ahead) = (a.minus(p), b.minus(p))
+        // across the material, from the way on to the way back
+        let wedge = std.f64.atan2(ahead.cross(back), ahead.dot(back))
+        if wedge < 0.0 { wedge += std.f64.TAU }
+        // a tip that is this narrow ends in a point
+        if wedge < std.f64.PI && a.minus(b).len() <= 4.0 * MEET { around[k] = [a.plus(b).times(0.5)] } else {
+            let (c, d) = (std.f64.cos(wedge / 2.0), std.f64.sin(wedge / 2.0))
+            around[k] = [a, p.plus(v2(c * ahead.x - d * ahead.y, d * ahead.x + c * ahead.y)), b]
+        }
+    }
+    let out: Vec<Curve> = []
+    for k in 0..n {
+        let before = around[(k + n - 1) % n]
+        let from = if before.len() > 0 { before[before.len() - 1] } else { curves[k].from_point() }
+        let to = if around[k].len() > 0 { around[k][0] } else { curves[k].to_point() }
+        out.push(curves[k].piece(starts[k], ends[k]).pinned(from, to))
+        for j in 1..around[k].len() { out.push(.Line { from: around[k][j - 1], to: around[k][j] }) }
+    }
+    out
+}
+
+/// How far the curve gets from its start, by a few places along it
+fn Curve.reach(c: Curve) -> f64 {
+    let far: f64 = 0.0
+    for i in 1u64..=16 { far = far.max(c.at(i.to_f64() / 16.0).minus(c.from_point()).len()) }
+    far
+}
+
+/// Where the curve first is this far from its start, which has to be less than its reach
+fn Curve.leaves(c: Curve, distance: f64) -> f64 {
+    let (low, high) = (0.0f64, 1.0f64)
+    for i in 1u64..=16 {
+        if c.at(i.to_f64() / 16.0).minus(c.from_point()).len() >= distance {
+            high = i.to_f64() / 16.0
+            break
+        }
+        low = i.to_f64() / 16.0
+    }
+    for _ in 0..60 {
+        let middle = 0.5 * (low + high)
+        if c.at(middle).minus(c.from_point()).len() >= distance { high = middle } else { low = middle }
+    }
+    high
+}
+
+/// Which of the curves that start where this one ends turns farthest to the left
+///
+/// Curves can leave in the same direction and part later, so places at the same distance along them decide
+fn Curve.leftmost(c: Curve, ways: [Curve]) -> Option<u64> {
+    if ways.len() < 2 { return if ways.len() == 1 { .Some(0) } else { .None } }
+    let into = c.reversed()
+    let short = into.reach()
+    for w in ways { short = short.min(w.reach()) }
+    let back = into.at(into.leaves(0.5 * short)).minus(into.from_point())
+    let best: Option<u64> = .None
+    let least = std.f64.INFINITY
+    for i in 0..ways.len() {
+        let on = ways[i].at(ways[i].leaves(0.5 * short)).minus(ways[i].from_point())
+        // clockwise from the way back, across the material
+        let turn = -std.f64.atan2(back.cross(on), back.dot(on))
+        if turn < 0.0 { turn += std.f64.TAU }
+        if turn < least {
+            least = turn
+            best = .Some(i)
+        }
+    }
+    best
+}
+
+/// Whether both sides of the loop are the same line, up to what joining points moves them
+///
+/// Two curves that part slowly, like a corner that is nearly straight and the arc that rounds it, leave such
+/// a strip between them. Tidying could turn it inside out
+fn Loop.is_sliver(l: Loop) -> bool {
+    if l.area().abs() > MEET * l.length() { return false }
+    for i in 0..l.curves.len() {
+        for t in [0.25f64, 0.5, 0.75] {
+            let p = l.curves[i].at(t)
+            let near = false
+            for k in 0..l.curves.len() { if k != i && l.curves[k].nearest(p).distance <= 2.0 * MEET { near = true } }
+            if !near { return false }
+        }
+    }
+    true
 }
 
 /// A curve with the joints that are gone from it
@@ -380,7 +512,7 @@ fn gather_profiles(loops: [Loop]) -> Vec<Profile> fails { DrawingError } {
                 break
             }
         }
-        let .Some(k) = home else { fail .Unclear }
+        let .Some(k) = home else { fail .Unclear(h.curves[0].at(0.5)) }
         holes[k].push(h.clone())
     }
     let out: Vec<Profile> = []
@@ -418,6 +550,6 @@ fn Loop.winds_around(l: Loop, p: V2) -> i64 fails { DrawingError } {
         }
         if best > 0.2 { return answer }
     }
-    if best < 1e-3 { fail .Unclear }
+    if best < 1e-3 { fail .Unclear(p) }
     answer
 }

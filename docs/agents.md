@@ -313,6 +313,7 @@ A refused step or a failed check writes no file. Do not work around it by droppi
 | `JointFault.X` | The halves do not go together, move or hold, often because your own part is in the way. See [joints.md](joints.md#what-is-checked) |
 | `Nothing` | A cut removed everything, or two shapes do not meet. Check positions |
 | `Tangled`, `Touching`, `TouchingSurfaces`, `FoldedTriangles` | Two surfaces nearly or just touch. Move or resize one by 0.01 mm or more, so that they clearly overlap or clearly stay apart |
+| `DrawingError.Touching`, `DrawingError.Unclear` | Two outlines meet in one corner or nearly lie on each other at the place in the message. Move one by 0.01 mm or more, or take `cut_parts` instead of `cut` |
 | `FAIL bodies` | Solids that should be one do not overlap. Let them reach into each other |
 | `FAIL closed`, `FAIL crossing` | Surfaces touch along an edge, or a wall is thinner than the file can hold. The message gives the place |
 | `FAIL contact` | The part stands on a point or an edge. Turn it with `print` |
