@@ -138,12 +138,14 @@ fn more_stations(stops: [Station], rows: [Vec<V3>], outline: [u64], tolerance: T
     out
 }
 
-/// The shares at which the outline changes its direction at once
-fn SweepOutline.creases(s: SweepOutline, m: SweepMotion) -> Vec<f64> {
+/// The shares at which the outline changes its direction at once. The seam of a closed path is at 0 and 1
+fn SweepOutline.creases(s: SweepOutline, m: SweepMotion, closed: bool) -> Vec<f64> {
     let out: Vec<f64> = []
-    if s.change == .Straight { for c in s.way { out.push(c) } }
+    if s.change == .Straight { for c in s.way { if c > 0.0 && c < 1.0 { out.push(c) } } }
     for l in [m.sizes.x.knots.view_of(), m.sizes.y.knots.view_of(), m.sizes.right.knots.view_of(), m.sizes.up.knots.view_of()] {
-        for k in l { if k.slope != k.leave { out.push(k.at) } }
+        let end = l.len() - 1
+        for k in 1..end { if l[k].slope != l[k].leave { out.push(l[k].at) } }
+        if closed && l[end].slope != l[0].leave { for c in [0.0f64, 1.0] { out.push(c) } }
     }
     out
 }
@@ -151,21 +153,25 @@ fn SweepOutline.creases(s: SweepOutline, m: SweepMotion) -> Vec<f64> {
 /// Puts a stop on each side of a crease, where the moved walls of the two pieces beside it meet
 ///
 /// A piece that starts to grow has a wider wall there in the plane of the crease. Without these stops that width would
-/// run out only at the far end of the piece beside it. A sharp corner of the path has a miter in place of them
-fn crease_stations(stops: [Station], rows: [Vec<V3>], creases: [f64], wall: f64) -> Vec<Station> {
+/// run out only at the far end of the piece beside it. A sharp corner of the path has a miter in place of them. On a
+/// closed path, `seam` says how many points further the last ring lies on the first one
+fn crease_stations(stops: [Station], rows: [Vec<V3>], creases: [f64], wall: f64, seam: Option<u64>) -> Vec<Station> {
     let out: Vec<Station> = []
-    for k in 0..stops.len() {
-        let own = k > 0 && k + 1 < stops.len() && !stops[k].is_corner() && creases.any({ c => (c - stops[k].share).abs() <= 1e-9 })
-        if !own {
-            out.push(stops[k])
+    let last = stops.len() - 1
+    for k in 0..=last {
+        let b = stops[k]
+        if b.is_corner() || !creases.any({ c => (c - b.share).abs() <= 1e-9 }) {
+            out.push(b)
             continue
         }
-        let (a, b, c) = (stops[k - 1], stops[k], stops[k + 1])
-        let (back, ahead) = (b.at.minus(a.at).len(), c.at.minus(b.at).len())
+        // the piece before the seam is at the other end of the stops
+        let (end, start) = if k == 0 || k == last { (last, 0u64) } else { (k, k) }
         // half of the angle by which the outline leans more on one side than on the other
         let sine: f64 = 0.0
-        for i in 0..rows[k].len() {
-            let (before, after) = (rows[k][i].minus(rows[k - 1][i]).unit(), rows[k + 1][i].minus(rows[k][i]).unit())
+        let n = rows[k].len()
+        for i in 0..n {
+            let j = if start == end { i } else { (i + (seam ?? 0)) % n }
+            let (before, after) = (rows[end][i].minus(rows[end - 1][i]).unit(), rows[start + 1][j].minus(rows[start][j]).unit())
             sine = sine.max(after.minus(before).len() / 2.0)
         }
         // the moved walls of both pieces meet this far from the crease. Behind the outside of a crease the wall goes
@@ -176,12 +182,31 @@ fn crease_stations(stops: [Station], rows: [Vec<V3>], creases: [f64], wall: f64)
             out.push(b)
             continue
         }
-        // a miter beside it reaches along the piece
-        if !a.is_corner() { for off in [2.0 * near, near] { if off < 0.5 * back { out.push(a.toward(b, 1.0 - off / back)) } } }
+        if k > 0 {
+            let a = stops[k - 1]
+            let back = b.at.minus(a.at).len()
+            let free = back - a.miter_reach(rows[k - 1], a.after, wall) - near
+            for off in [2.0 * near, near] { if off < free.min(0.5 * back) { out.push(a.toward(b, 1.0 - off / back)) } }
+        }
         out.push(b)
-        if !c.is_corner() { for off in [near, 2.0 * near] { if off < 0.5 * ahead { out.push(b.toward(c, off / ahead)) } } }
+        if k < last {
+            let c = stops[k + 1]
+            let ahead = c.at.minus(b.at).len()
+            let free = ahead - c.miter_reach(rows[k + 1], c.before.times(-1.0), wall) - near
+            for off in [near, 2.0 * near] { if off < free.min(0.5 * ahead) { out.push(b.toward(c, off / ahead)) } }
+        }
     }
     out
+}
+
+/// How far the miter of a sharp corner reaches along the piece that leaves it this way, with a wall around the outline
+fn Station.miter_reach(s: Station, row: [V3], way: V3, wall: f64) -> f64 {
+    if !s.is_corner() { return 0.0 }
+    let turn = s.before.dot(s.after)
+    let most: f64 = 0.0
+    for p in row { most = most.max(p.minus(s.at).dot(way)) }
+    // a miter leans by half of the angle of its corner
+    most + wall * ((1.0 - turn) / (1.0 + turn)).sqrt()
 }
 
 /// A stop between two others, `t` of the way, that nobody asked for

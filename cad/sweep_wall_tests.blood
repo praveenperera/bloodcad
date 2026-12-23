@@ -257,3 +257,29 @@ test "a round neck before a bend to an oval stays round" {
     for p in tube.points { if p.x > 46.0 { high = high.max(p.y) } }
     assert near(high, 24.4, 0.003) && sound(tube)
 }
+
+test "a straight piece between a sharp corner and a cone keeps its wall even" {
+    let way = Wire.lines([v3(-60.0, 0.0, 0.0), ORIGIN, v3(0.0, 0.0, 60.0)])?
+    let (small, large) = (Profile.new(Loop.circle(10.0)?)?, Profile.new(Loop.circle(16.0)?)?)
+    let stops = [SweepStop { profile: small.clone(), at: 0.0 }, .{ profile: small, at: 100.0 / 120.0 }, .{ profile: large.clone(), at: 115.0 / 120.0 }, .{ profile: large, at: 1.0 }]
+    let tube = sweep_between(stops, way, .{ up: Y_AXIS, wall: .Outside(3.0) }, .Straight)?
+    // the miter reaches 13 mm along the piece. It was 0.23 mm too wide close to the cone
+    assert near(widest_between(tube, 14.0, 39.4)?, 13.0, 0.003) && sound(tube)
+}
+
+test "a ring that starts to grow at its seam keeps its wall even" {
+    // two straight sides of 80 mm, with the seam in the middle of one
+    let (a, b, c, d) = (v3(40.0, 0.0, 0.0), v3(40.0, 60.0, 0.0), v3(-40.0, 60.0, 0.0), v3(-40.0, 0.0, 0.0))
+    let path = Wire.joined([Wire.line(ORIGIN, a)?, Wire.tangent_arc(a, X_AXIS, b)?, Wire.line(b, c)?, Wire.tangent_arc(c, X_AXIS.reversed(), d)?, Wire.line(d, ORIGIN)?])?
+    let up = v3(0.0, 0.0, 10.0)
+    let high = v3(0.0, 0.0, 16.0)
+    let (rise, fall) = (v3(30.0, 0.0, 16.0), v3(-30.0, 60.0, 10.0))
+    let top = Wire.joined([
+        Wire.lines([up, rise, a.plus(high)])?, Wire.tangent_arc(a.plus(high), X_AXIS, b.plus(high))?, Wire.lines([b.plus(high), v3(30.0, 60.0, 16.0), fall, c.plus(up)])?
+        Wire.tangent_arc(c.plus(up), X_AXIS.reversed(), d.plus(up))?, Wire.line(d.plus(up), up)?
+    ])?
+    let tube = sweep(Profile.new(Loop.circle(10.0)?)?, path, .{ wall: .Outside(3.0), size: .Guides(.{ top: .Some(top) }) })?
+    let band = intersect(tube, box(38.0, 40.0, 60.0, .Center(v3(-20.0, 0.0, 0.0)))?)?
+    // it was 0.035 mm too high at the seam
+    assert near(band.bounds().high.z, 13.0, 0.003) && sound(tube)
+}
