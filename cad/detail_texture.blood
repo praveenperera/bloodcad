@@ -179,9 +179,9 @@ const MOST_EDGE_PLACES: u64 = 1024
 const HOLLOW_LEAN: f64 = 0.05
 /// The most cells of one texture. Each takes up some 300 bytes on the way
 const MOST_TEXTURE_CELLS: f64 = 4e6
-/// The tool may have so many times the triangles that the finished face may have. Many of them join when they lie in one plane,
-/// such as those of an upright groove
-const MOST_TOOL_SHARE: u64 = 5
+/// The most triangles of the textured face before a Boolean joins those that lie in one plane, such as the strips of a
+/// flute. More than this takes too long, unless the caller wants more in the end
+const MOST_TOOL_TRIANGLES: u64 = 1_000_000
 /// The most cells along the side of a square that becomes two triangles
 const MOST_JOINED_CELLS: u64 = 64
 
@@ -500,7 +500,7 @@ fn TextureLayout.tool(l: TextureLayout, net: TextureNet, margin: f64, raised: bo
     for k in 0..2 {
         let first = build.soup.corners.len() / 3
         l.add_sheet(sheets[k], k, shown, most, ends, mut build)
-        if sheets[k].smooth is .None && (build.soup.corners.len() / 3 - first) / MOST_TOOL_SHARE > o.most_triangles { fail DetailError.TooFine }
+        if sheets[k].smooth is .None && build.soup.corners.len() / 3 - first > std.num.max(MOST_TOOL_TRIANGLES, o.most_triangles) { fail DetailError.TooFine }
     }
     let open_ends: Vec<FaceNumber> = []
     for side in sheets[0].net.open_sides() {

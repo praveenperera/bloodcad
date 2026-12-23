@@ -1,7 +1,7 @@
 namespace cad
 
 /// A map with the same height everywhere
-fn even_map(height: f64) -> HeightMap fails { DetailError } { texture_map(2, 2) { x, y => height }? }
+fn even_map(height: f64) -> HeightMap fails { DetailError } { texture_map(2, 2) { _, _ => height }? }
 
 test "a texture may be exactly as high as its part" {
     let rod = cylinder(12.0, 30.0)?
@@ -52,12 +52,14 @@ test "a groove in a face does not lift the texture beside it" {
 test "a texture counts the triangles that are left in the part" {
     // upright flutes are flat strips from end to end, however many cells lie along them
     let rod = cylinder(20.0, 60.0)?
-    let flutes = texture_map(32, 2) { x, y => 0.5 + 0.5 * std.f64.cos(std.f64.TAU * x) }?
+    let flutes = texture_map(32, 2) { x, _ => 0.5 + 0.5 * std.f64.cos(std.f64.TAU * x) }?
     let on = rod.skin_at(v3(20.0, 0.0, 30.0), Z_AXIS)?
     let t = rod.raised_texture(flutes, on, .{ span: .Around(12), height: 50.0, relief: 1.0, cell: 0.8, most_triangles: 8_000 })?
     let face = END_FACE.behind(rod)
     assert t.triangles == t.solid.faces.of.count({ f => f == face }) && t.triangles > 200 && t.triangles < t.solid.triangle_count()
-    assert texture_error(rod, flutes, on, .{ span: .Around(12), height: 50.0, relief: 1.0, cell: 0.8, most_triangles: 200 })? == "TooFine"
+    assert texture_error(rod, flutes, on, .{ span: .Around(12), height: 50.0, relief: 1.0, cell: 0.8, most_triangles: t.triangles - 1 })? == "TooFine"
+    let same = rod.raised_texture(flutes, on, .{ span: .Around(12), height: 50.0, relief: 1.0, cell: 0.8, most_triangles: t.triangles })?
+    assert same.triangles == t.triangles
 }
 
 test "a texture whose foot reaches the axis of a pin is refused with its place" {
