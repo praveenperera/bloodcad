@@ -178,8 +178,8 @@ if (import.meta.main) {
   // every field and case, with its type and alone
   const fields = ["cad", "kit", "files", "print", "view", "step"].flatMap(folder => sources(folder).flatMap(file => fieldsOf(readFileSync(file, "utf8")).map(name => `${folder}.${name}`))).filter(name => !/(?:Error|Fault|Failure)\./.test(name));
   const options = [...new Set(fields.map(name => name.split(".")[2]!))].filter(name => name.includes("_"));
-  // every kind of every error of a shape, and every check of a model, as a message names them
-  const errors = sources("cad").flatMap(file => [...readFileSync(file, "utf8").matchAll(/^(?:@derive\([^)]*\) )?pub enum (\w+(?:Error|Fault|Failure)) \{\n(.*?)^\}/gms)].flatMap(([, type, body = ""]) => [...body.matchAll(/^    ([A-Z]\w*)/gm)].map(([, kind]) => `${type}.${kind}`)));
+  // every kind of every error, and every check of a model, as a message names them
+  const errors = ["cad", "kit", "files", "print", "view", "step"].flatMap(folder => sources(folder).flatMap(file => [...readFileSync(file, "utf8").matchAll(/^(?:@derive\([^)]*\) )?pub enum (\w+(?:Error|Fault|Failure)) \{\n(.*?)^\}/gms)].flatMap(([, type, body = ""]) => [...body.matchAll(/^    ([A-Z]\w*)/gm)].map(([, kind]) => `${folder}.${type}.${kind}`))));
   const checks = named("kit/judge.blood", /^        \.\w+ => "([a-z-]+)"$/gm).map(kind => `FAIL ${kind} lid: 3 mm (must be 0)`);
   const texts = [...pages.values(), readFileSync("scripts/project.sh", "utf8")];
   const written = texts.flatMap(askedIn);
@@ -243,6 +243,12 @@ if (import.meta.main) {
     ["min_wall", 'Nothing about "min_wall". The nearest names:\n  scripts/guide.sh cad.PrintRules.least_wall '], ["radius", "20 types have `radius`:\n  cad.DrillOptions.radius: f64\n"]] as const) {
     const { text } = await run([word]);
     if (!text.startsWith(start) || text.length > MOST) problems.push(`${word} gives another answer: ${text.slice(0, 300)}`);
+  }
+  // the start of a word is no name, and a type without a field says so. An error of another package has its own meaning
+  for (const [word, status, start] of [["widt", 1, 'Nothing about "widt". The nearest name is width:\n'], ["bde", 1, 'Nothing about "bde". The nearest name is bed:\n'],
+    ["cad.DrillOptions.most_reach", 0, "cad.DrillOptions has no `most_reach`. One type has it:\nkit.PartOptions.most_reach: "], ["view.MeshError.InsideOut", 0, "view.MeshError.InsideOut\n  A surface that encloses no volume"]] as const) {
+    const found = await run([word]);
+    if (found.status !== status || !found.text.startsWith(start)) problems.push(`${word} gives another answer: ${found.text.slice(0, 300)}`);
   }
   const none = await run(["cad.filet"]);
   if (none.status !== 1 || !none.text.startsWith("Nothing about") || !none.text.includes("cad.fillet")) problems.push(`a name with a mistake does not lead to the right one: ${none.text}`);

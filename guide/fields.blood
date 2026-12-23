@@ -161,8 +161,10 @@ fn Guide.fields_called(g: Guide, asked: str, room: u64) -> Option<str> {
     let name = after_last(q, ".")
     let all = g.held_as(name)
     if all.is_empty() { return .None }
+    let type = without_end(q, ".$name")
+    let lacks = if type != q && g.type_named(type) is .Some(i) { "${g.calls[i].name} has no `$name`. " } else { "" }
     if all.len() == 1 {
-        let one = g.field(all[0])
+        let one = "${if lacks.is_empty() { "" } else { "${lacks}One type has it:\n" }}${g.field(all[0])}"
         if one.len() <= room { return .Some(one) }
     }
     // what a function takes comes before what one gives, and `cad` before the other packages
@@ -178,8 +180,7 @@ fn Guide.fields_called(g: Guide, asked: str, room: u64) -> Option<str> {
         let weight: f64 = if last.ends_with("Error") { 0.0 } else if is_option { 30.0 } else if use.starts_with("Taken") { 20.0 } else if use.contains(" for ") { 10.0 } else { 1.0 }
         points.push(weight + (SPACES.len() - space).to_f64() / 10.0 + if h.item.name() == name { 5.0 } else { 0.0 })
     }
-    let type = without_end(q, ".$name")
-    let out = "${if type != q && g.type_named(type) is .Some(i) { "${g.calls[i].name} has no `$name`. " } else { "" }}${all.len()} types have `$name`:\n"
+    let out = "$lacks${all.len()} types have `$name`:\n"
     let left: u64 = all.len()
     for i in best_of(points, all.len()) {
         let line = g.field_line(all[i])
@@ -223,7 +224,7 @@ fn count_in(words: [str], counts: |str| -> bool) -> f64 {
 }
 /// Whether one letter is missing, added or wrong, or two are swapped
 fn is_one_off(a: str, b: str) -> bool {
-    if a == b || a.len() < 4 || a.len() > b.len() + 1 || b.len() > a.len() + 1 { return false }
+    if a == b || a.len() < 2 || a.len() > b.len() + 1 || b.len() > a.len() + 1 { return false }
     let shorter = std.num.min(a.len(), b.len())
     let front: u64 = 0
     while front < shorter && a.byte(front) == b.byte(front) { front += 1 }
@@ -247,6 +248,16 @@ fn Guide.names(g: Guide) -> Vec<Name> {
         }
     }
     out
+}
+
+/// Whether a word is a name with a mistake, such as `widt`, and no word of the guides
+fn Guide.is_misspelled(g: Guide, q: str) -> bool {
+    if !all_of(q, { b => is_letter(b) }) { return false }
+    // most words stand there as they are, which is quick to see
+    if g.pages.sections.any({ s => place(s.text, " $q ").is_some() }) { return false }
+    let word = stem(std.text.ascii_lower_str(q))
+    if g.pages.sections.any({ s => words_of(s.text).split(" ").any({ w => stem(w) == word }) }) { return false }
+    g.names().any({ n => is_one_off(q, n.own) })
 }
 
 /// What somebody may have meant by a name that nothing has. A single name that is one letter off comes with its answer

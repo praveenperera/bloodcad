@@ -69,6 +69,7 @@ test "a name that several types have gives a line for each, options first" {
   cad.PegSize.radius: f64
 ")
         assert asked_in(PEGS, ["DrillOptions.radius"])?.1.starts_with("cad.DrillOptions has no `radius`. 4 types have `radius`:\n")
+        assert asked_in(PEGS, ["HoleMouth.most_reach"])?.1.starts_with("cad.HoleMouth has no `most_reach`. One type has it:\ncad.DrillOptions.most_reach: f64 = 1.0\n")
         // as many as there is room for
         let many = "namespace cad\n"
         for i in 0..200u64 { many.push("pub struct S$i { pub width: f64 = $i.0 }\n") }
@@ -85,6 +86,12 @@ test "a name that nothing has gives the real ones" {
         for name in ["most_reech", "most_rech", "mosst_reach", "msot_reach"] { std.test.assert_eq(name, asked_in(PEGS, [name.clone()])?.1, "Nothing about \"$name\". The nearest name is most_reach:\n$right") }
         assert asked_in(PEGS, ["cad.dril"])?.1.starts_with("Nothing about \"cad.dril\". The nearest name is cad.drill:\ncad.drill(s: Solid, options: DrillOptions)")
         assert asked_in(PEGS, ["DrillOptions.dept"])?.1.contains("The nearest name is cad.DrillOptions.depth:\ncad.DrillOptions.depth: Option<f64> = .None\n")
+        // also in a short name
+        let short = "namespace cad\npub struct Gear { pub hub: f64 }\n"
+        for name in ["hqb", "hbu", "hu"] { let (status, text) = asked_in(short, [name.clone()])?; std.test.assert_eq(name, text, "Nothing about \"$name\". The nearest name is hub:\ncad.Gear.hub: f64\nA field of cad.Gear\n"); assert status == 1 }
+        // the guides say `sections`, and the start of that word is no name
+        let start = asked_in("namespace cad\npub struct Loft { pub section: f64 }\n", ["sectio"])?
+        assert start.0 == 1 && start.1.starts_with("Nothing about \"sectio\". The nearest name is section:\ncad.Loft.section: f64\n")
         assert asked_in(PEGS, ["qqqq_zz"])? == (1, "Nothing about \"qqqq_zz\".\nAll tasks: guide topics.md\n")
     }
 }

@@ -90,7 +90,7 @@ fn Guide.answer(g: Guide, asked: str) -> Option<str> {
     // STEP is the page about those files, and not each section with a step
     if found.is_none() { found = g.section_exactly("${std.text.ascii_lower_str(q)}.md") }
     // words would find something else than a name with a mistake
-    if found.is_none() && (!is_name(q) || g.pages.sections.any({ s => count_of(s.text, q) > 0 })) { found = g.words_named(q) }
+    if found.is_none() && (if is_name(q) { g.pages.sections.any({ s => count_of(s.text, q) > 0 }) } else { fields.is_some() || !g.is_misspelled(q) }) { found = g.words_named(q) }
     let .Some(own) = fields else { return found }
     if is_name(q) { return .Some(own.clone()) }
     let about = found ?? ""
