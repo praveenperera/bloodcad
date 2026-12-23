@@ -13,7 +13,7 @@ import { checkLedger, countTable, docs, readWorld, withTable } from "./ledger.ts
 import { linesOf, missing } from "./docs.ts";
 import { difference, distance, count } from "./measure.ts";
 import { readStl, type Triangle, type Vec } from "./mesh.ts";
-import { draw, leftOut, readObjects, type Layer, type Placed } from "./orca/gcode.ts";
+import { draw, leftOut, readObjects, rowsThrough, type Layer, type Placed } from "./orca/gcode.ts";
 
 const out = fileURLToPath(new URL("../out/", import.meta.url));
 const temporary = mkdtempSync(join(tmpdir(), "bloodcad-faults-"));
@@ -348,6 +348,17 @@ describe("the check of G-code", () => {
       }
     }
   });
+  test("cuts a body at any height, also at a lower one after a higher one", () => {
+    // a pyramid 2 mm high and 4 mm wide, on a block 1 mm high
+    const foot = block(2, 0, 1), top = [[-2, -2], [2, -2], [2, 2], [-2, 2]].map(([x, y]): [number, number, number] => [x!, y!, 1]);
+    const cut = rowsThrough([...foot, ...top.map((p, i): [number, number, number][] => [p, top[(i + 1) % 4]!, [0, 0, 3]])], -2, 80);
+    for (const [z, half] of [[0.5, 2], [1.5, 1.5], [2.9, 0.1], [2, 1], [0.1, 2], [2.5, 0.5]] as const) {
+      const rows = cut(z);
+      assert.equal(rows.filter((row) => row.length).length, Math.round(half * 40));
+      for (const row of rows) if (row.length) assert.ok(row.length === 2 && Math.abs(row[0]! + half) < 1e-9 && Math.abs(row[1]! - half) < 1e-9, `${row} at ${z}`);
+    }
+    assert.deepEqual(cut(3.5).filter((row) => row.length), []);
+  });
   test("leaves out the layers that only supports have", () => {
     const layers = [{ top: 0.2, squares: [support, wall(3)] }, { top: 0.35, squares: [support] }, { top: 0.4, squares: [wall(3)] }, { top: 0.55, squares: [support] }, { top: 0.6, squares: [support, wall(3)] }];
     const read = print(layers);
@@ -419,6 +430,15 @@ describe("the check of G-code", () => {
   const table = body(block(2, 0, 0.5), block(5, 0.5, 1));
   test("lets a face in the middle of a layer count for the slicer or not", () => {
     for (const first of [0.6, 0.8]) assert.deepEqual(leftOut([table], print(tops.map((top) => ({ top, squares: [wall(top >= first ? 5 : 2)] })))), []);
+  });
+  test("lets the end of a nearly flat slope print in one layer or the next", () => {
+    // a sheet 40 mm long and 0.2 mm high that rises by 0.2 mm, so 0.4 mm of it lie within 0.001 mm of the middle of both layers
+    const p = Array.from({ length: 8 }, (_, i): [number, number, number] => [i & 1 ? 40 : 0, i & 2 ? 10 : 0, (i & 4 ? 0.2 : 0) + (i & 1 ? 0.2 : 0)]);
+    const ramp = body([[0, 2, 3], [0, 3, 1], [4, 5, 7], [4, 7, 6], [0, 1, 5], [0, 5, 4], [2, 6, 7], [2, 7, 3], [0, 4, 6], [0, 6, 2], [1, 3, 7], [1, 7, 5]].map((t) => t.map((i) => p[i]!)));
+    const layer = (top: number, from: number, to: number): Layer =>
+      ({ top, height: 0.2, lines: Array.from({ length: 25 }, (_, i) => ({ from: [from + 0.2, 0.2 + 0.4 * i], to: [to - 0.2, 0.2 + 0.4 * i], width: 0.42, height: 0.2, overAir: false, slot: 1 })) });
+    for (const end of [19.8, 20, 20.2]) assert.deepEqual(leftOut([ramp], [layer(0.2, 0, end), layer(0.4, end, 40)]), []);
+    assert.deepEqual(leftOut([ramp], [layer(0.2, 0, 20.2), layer(0.4, 22, 40)]), ["part is left out by filament 1 in 1 of 2 layers, first at z = 0.4"]);
   });
   test("still finds a plate that starts one layer too late", () => {
     const read = print(tops.map((top) => ({ top, squares: [wall(top >= 1 ? 5 : 2)] })));
