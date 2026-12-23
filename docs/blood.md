@@ -11,6 +11,14 @@ What tripped up people writing their first parts in Blood 0.0.19. `blood guide l
 | A list in order of a decimal number | `sizes.sort()` for a list of `f64`, `parts.sort_by({ a, b => a.volume().cmp(b.volume()) })` for other types. There is no `total_cmp` |
 | A closure in an `if` | Put it in parentheses: `if walls.any({ w => w > 1.0 })` works, while `if walls.any { w => w > 1.0 }` does not |
 | A closure in a variable | Closures cannot be stored in variables. Write a named `fn`, or pass the closure directly to the call |
+| `takes argument 1 by mut, but this argument is view` | A function that changes its argument wants `mut` at the call too: `grow(mut parts)` |
+| ``the operand of `?` is a call that can fail`` | The call cannot fail, so leave out the `?`. Measurements such as `volume()`, `bounds()` and `area()` are of that kind, as are `skips_rest` and `stands` of a movement. `blood show cad.Solid.volume` shows it: a call that can fail has `fails` after its result |
+| `expected 4 arguments, got 5: ... every parameter with no default is required` | Read the two numbers first. If you gave more than expected, one is too many, whatever the rest says. `blood show cad.box` lists them. Most settings belong in the options at the end: `.{ at: ... }` |
+| `literal_out_of_range` in `for i in -29..30` | A range counts in `u64`, so it cannot start below zero. Give it a signed type: `for i in -29..30i64` |
+| `asin`, `acos`, `atan`, `atan2` | `std.f64.asin(x)` and `std.f64.atan2(y, x)` give radians. For degrees, multiply by `180.0 / std.f64.PI`. The other way, `cad.sin_cos_degrees(degrees)` |
+| The characters of a string | `for c in text.chars() { ... }`. Compare with `c == '4'`, and get a string back with `std.text.from_scalar(c)` |
+| `expected (), found f64` at the end of a test | The last line of a test gives nothing back. Write `let _ = dbg(volume)` |
+| A formatter | There is none yet, so `blood fmt` does nothing |
 | `use of moved value` | A solid passed into a list or a consuming call is moved. Pass a clone instead: `cad.cut_all(block, [first.clone(), second])` |
 | `wall.size is not bound` after `is .Some(wall)` | The binding lives only in that expression. For later lines, write `let .Some(wall) = part.thinnest_wall()? else { return }` |
 | A value is gone after `dbg` | `dbg` moves lists and structs and returns them: `let parts = dbg(parts)`. Numbers are copied |

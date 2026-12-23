@@ -2,6 +2,7 @@ namespace view
 
 const USAGE: str = "usage: view PART.stl [PART.stl ...] -o OUT.png [options]
        view FOLDER -o OUT.png [--plate N] [options]   a folder with parts.json, assembled or on a plate
+  A value may follow a space or an equals sign, as in --size=1200
   --sides LIST      any of top,corner,under,front,right,back,left,bottom,cut,open
   --cut PLACE       where cut and open cut: x, y or z for the middle, or x=MM. A minus before it,
                     as in -x=MM, takes the other side away. NX,NY,NZ@X,Y,Z cuts through a point
@@ -135,17 +136,24 @@ fn Request.parse(args: [str]) -> Request fails { UsageError } {
     let flawed = false
     let i: u64 = 0
     while i < args.len() {
-        let word = args[i].clone()
+        // `--zoom=0,0,5,8` is the same as `--zoom 0,0,5,8`
+        let equals: Option<u64> = if args[i].starts_with("--") { (try args[i].find("=")).ok() } else { .None }
+        let word = if equals is .Some(at) { "${args[i][0..at]}" } else { args[i].clone() }
         i += 1
         if word == "--help" || word == "-h" { fail UsageError.Help }
         if word == "--flawed" {
+            if equals.is_some() { fail UsageError.Unknown { option: args[i - 1].clone() } }
             flawed = true
             continue
         }
         if word == "--overhangs" {
             // the angle may be left out, since 45 degrees is what most printers manage
             let angle: f64 = 45.0
-            if i < args.len() && (try std.num.parse_f64(args[i])) is .Ok(x) {
+            if equals is .Some(at) {
+                let value = "${args[i - 1][(at + 1)..args[i - 1].len()]}"
+                angle = std.num.parse_f64(value) ?? -1.0
+                if !(angle >= 0.0 && angle <= 90.0) { fail UsageError.BadValue { option: word, value } }
+            } else if i < args.len() && (try std.num.parse_f64(args[i])) is .Ok(x) {
                 if !(x >= 0.0 && x <= 90.0) { fail UsageError.BadValue { option: word, value: args[i].clone() } }
                 angle = x
                 i += 1
@@ -157,9 +165,11 @@ fn Request.parse(args: [str]) -> Request fails { UsageError } {
             files.push(word)
             continue
         }
-        if i == args.len() { fail UsageError.Missing { option: word } }
-        let value = args[i].clone()
-        i += 1
+        let value = if equals is .Some(at) { "${args[i - 1][(at + 1)..args[i - 1].len()]}" } else {
+            if i == args.len() { fail UsageError.Missing { option: word } }
+            i += 1
+            args[i - 1].clone()
+        }
         if word == "-o" {
             // a swapped file name must not cost the mesh
             if !value.ends_with(".png") { fail UsageError.BadValue { option: word, value } }

@@ -165,7 +165,7 @@ Solids come from the `cad` package, in millimeters and degrees:
 | `cad.join_all(solids)?`, `cad.cut_all(solid, tools)?` | Same over a list of solids at once, which is much faster than applying them one by one | `cad.FeatureError` |
 | `cad.chamfer(solid, edges, .Even(size))?`, `cad.fillet(solid, edges, radius)?` | Bevels or rounds edges, where `solid.edges_at([at])?` picks the edge passing through `at`. [features.md](features.md) has more | `cad.FeatureError` |
 | `solid.moved(cad.Affine.shift(cad.v3(x, y, z)))?` | Moves, turns or mirrors | `cad.ShapeError` |
-| `solid.bounds()` | The bounding box, with corners `low` and `high`, and `size()` | |
+| `solid.bounds()` | The bounding box as a `cad.Bounds`, with corners `low` and `high`, and `size()` | |
 
 A cylinder and a cone take an optional last argument `.{ at: cad.v3(x, y, z), axis: cad.X_AXIS, centered: true }`, where any
 of the three fields may be omitted. `at` is the center of the lower face, or of the whole shape when `centered` is true. The type of these
@@ -368,7 +368,7 @@ treats every part as a bounding rectangle.
 
 ## Several filaments
 
-A filament is a slot in OrcaSlicer, with a human-readable name and color:
+A filament is a slot in OrcaSlicer, with a human-readable name and color. `cad.Color.hex` needs `cad.InspectError` in the `fails` of `build`:
 
 ```blood
 let white = kit.filament(1, "PLA white", cad.Color.hex("#F0F0F0")?)?
@@ -529,10 +529,10 @@ with 0 at the modeled position. Each `check` then reports two things:
 | `moves(part, [...])` | The part turns or slides evenly, by `ratio` degrees or mm per unit of the drive |
 | `follows(part, { value => ... })` | Any other path. The function returns the `cad.Affine` moving the part from its modeled position to its position at `value` |
 | `holds(part)` | Keeps the part fixed in place, such as a table under a base or screws. At least one part needs it |
-| `joins([a, b])` | Glue or screws rigidly join these parts, so they must move together. A `.Press` fit or negative `clearance` gap does this automatically |
+| `joins([a, b])` | Glue or screws rigidly join these parts, so they must move together. A `.Press` fit or negative `clearance` gap does this automatically. The list takes its parts, so pass `a.clone()` for one that you use again |
 | `touches(a, b)` | These two are modeled without a gap between them, or slip in a press fit. They may overlap by up to 0.05 mm, or as far as a press fit allows. `check` samples them every 0.4 mm of relative motion, or less often on paths longer than 288 mm, and reports the step size |
 | `stands("standing", cad.Y_AXIS)` | An orientation in which the object is used, given by its upward direction. Add one per orientation. Without any, it stands as modeled |
-| `skips_rest("reason")` | Skips `rest` and warns with the reason |
+| `skips_rest("reason")` | Skips `rest` and warns with the reason. It cannot fail, so it takes no `?` |
 
 Parts you do not name stay in place and sink like the others. `design.movement(id, drive, options)` accepts
 `.{ gap: 0.2 }` for the minimum gap all moving parts must keep, and `.{ climb: 0.1 }`.
@@ -596,6 +596,7 @@ design.play(lid, .Along(cad.X_AXIS), .Locked(0.5), without: [screw.clone()])?
   axis, with reach in degrees. `cad.Z_AXIS.reversed()` goes the opposite way
 - `with: [knob.clone()]` lists parts that move along with it, and `without` lists parts already removed. All other parts act as obstacles.
   A print-in-place part with multiple bodies moves by its bodies, using `hinge.body_at(...)` as in a movement
+- Only the position that you model is tested. For a part that turns, a test can try [a whole turn](mechanisms.md#how-far-a-part-can-go)
 - Other parts stay fixed, and nothing settles first. A part moves in a single straight line or circle: a part that
   must tilt or turn on its way out will not register as free
 - A press fit from `clearance` holds: neither part moves unless the other is in `with`
@@ -834,6 +835,8 @@ Both take a second argument for a custom printer from `kit.Printer.parse(text)?`
   raises the limit. `--release` speeds up test execution but compiles longer (78 s instead of 16 s for one model), so it only
   pays off for long-running tests such as [motion](mechanisms.md#motion).
 - **A name shared with `cad`**, such as `chain`, fails with `ambiguous`. Pass the path instead: `blood test models/chain`.
+- **Values from a release build.** `dbg` prints nothing there, and a test cannot write with `std.sys.Stdio`. But an `assert` that
+  fails prints both sides, so `assert part.volume() == -1.0` shows the volume. Take it out again afterward.
 - **A helper calling `kit.make`** needs `kit.Error, kit.Problems` after `fails`.
 - **`returned error unknown (tag 2)`** means a `?` in the test failed, and Blood does not report which error. For a model,
   `dbg(kit.faults<Sizes>(values))` prints it. For your own function, write

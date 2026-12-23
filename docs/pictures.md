@@ -63,6 +63,8 @@ The sheet is 1500 pixels wide so small labels stay readable.
 | `--face X,Y,Z` | Marks the face nearest to a place, up to its sharp edges |
 | `--flawed` | Draws a mesh that is not closed or is inside out |
 
+A value may follow a space or an equals sign: `--zoom 0,0,5,8` or `--zoom=0,0,5,8`.
+
 You can give several files, `--see-through`, `--point` and `--face` several times.
 Parts are drawn where their files put them.
 
