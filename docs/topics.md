@@ -15,7 +15,8 @@
 | Variants, JSON reports | [models.md](models.md#variants), [models.md](models.md#the-report) |
 | Many holes in one cut, a honeycomb, a grille | [recipes.md](recipes.md#many-holes-at-once) |
 | Slots, round parts, a bevel on one end, a countersunk screw hole, exact sizes | [recipes.md](recipes.md) |
-| Comparing an exported part with the numbers of the request | [recipes.md](recipes.md#measure-a-part), `examples/facts/` |
+| Comparing exported parts with the numbers of the request, without a program | [facts.md](facts.md) |
+| Comparing a new version of a part with an STL file of the old one | [start.md](start.md#a-new-version-of-an-old-part) |
 | Measuring a bend, a thread or a groove, or a curved surface against a formula | [recipes.md](recipes.md#measure-along-a-bend), [recipes.md](recipes.md#compare-a-curved-surface-with-its-true-shape) |
 | Overhangs, bridges, edges in the air | [recipes.md](recipes.md#is-this-overhang-fine) |
 | Tests, and sizes that have to be refused | [models.md](models.md#test) |

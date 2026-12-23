@@ -215,7 +215,7 @@ sources() {
   } | sha256sum
 }
 # a check that runs beside `ready` may build the design anew, so `ready` keeps the program that it checks
-program() { blood_in release build "$name.main" --release -o "build/ready/$name-program"; }
+program() { blood_in release build "$name.main" --release -o "build/ready-files/$name-program"; }
 
 ready() {
   design "$@"
@@ -232,7 +232,8 @@ ready() {
   share
   exec 8>"build/db/ready-$name.lock"
   flock -n 8 || { say "waiting for another ready of $name"; flock 8; }
-  mkdir -p build/ready
+  # no design can have this name, with its dash
+  mkdir -p build/ready-files
   before=$(sources)
   step lint blood_in lint lint "$name"
   step tests run_tests "$name"
@@ -247,14 +248,14 @@ ready() {
   # where the files go in the end. A trial keeps nothing from the one before it, but files that somebody changed
   to=$name/print
   if [ -n "$trial" ] || [ -z "$slice" ]; then to=out/$name; fresh=(--fresh); fi
-  new=build/ready/$name
+  new=build/ready-files/$name
   if [ -z "$failed" ]; then
     rm -rf "${new:?}"
     mkdir -p "$new"
     # the parts keep their places from the last time, so the new files start from the old ones
     [ ! -d "$to" ] || cp -r "$to/." "$new"
     own=$(printer "${given[@]}")
-    if "build/ready/$name-program" export --out "$new" "${fresh[@]}" "${given[@]}" ${own:+--printer "$own"} >"$logs/told" 2>"$logs/export"; then
+    if "build/ready-files/$name-program" export --out "$new" "${fresh[@]}" "${given[@]}" ${own:+--printer "$own"} >"$logs/told" 2>"$logs/export"; then
       echo "ok   checks and files"
       cp "$logs/export" "$logs/made"
       cat "$logs/told"
@@ -282,7 +283,7 @@ ready() {
   fi
 
   # writes only files of its own, and refuses when somebody changed one of them
-  "build/ready/$name-program" export --out "$to" "${fresh[@]}" "${given[@]}" ${own:+--printer "$own"} >/dev/null 2>"$logs/export" || { cat "$logs/export"; echo "NOT READY"; exit 1; }
+  "build/ready-files/$name-program" export --out "$to" "${fresh[@]}" "${given[@]}" ${own:+--printer "$own"} >/dev/null 2>"$logs/export" || { cat "$logs/export"; echo "NOT READY"; exit 1; }
   cp "$logs/export" "$logs/made"
   if [ -z "$trial" ] && [ -n "$slice" ]; then
     projects | sed 's/.*/READY: open & in OrcaSlicer/'
@@ -298,6 +299,8 @@ ready() {
 calibrate() {
   setup
   share
+  exec 8>build/db/calibrate.lock
+  flock -n 8 || { say "waiting for another calibrate"; flock 8; }
   build calibration >"$logs/build" 2>&1 || not_built
   # without the profile that it is there to find out
   build/calibration export --out out/calibration "$@"

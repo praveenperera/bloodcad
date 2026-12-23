@@ -152,38 +152,47 @@ fn least_steady(all: [Balance]) -> Option<Balance> {
     worst
 }
 
+/// What the piece lacks that needs the widest brim, in whole mm
+fn most_missing(all: [Balance]) -> f64 {
+    let out: f64 = 0.0
+    for b in all { if b.falls() { out = out.max((b.missing() - 1e-6).ceil()) } }
+    out
+}
+
 /// How the weight of a part stands over its foot, with the help that the part asks for
 enum Weight {
     /// Over the foot, or low enough not to matter
     Over
     /// Beside it, but the supports hold what reaches out
     Supported
-    /// Beside it. `supports` tells whether supports everywhere would hold it
-    Beside { balance: Balance, supports: bool }
+    /// Beside it. `supports` tells whether supports everywhere would hold it, and `missing` how much more brim all pieces need
+    Beside { balance: Balance, supports: bool, missing: f64 }
 }
 
 fn Piece.weight(p: Piece) -> Weight fails { cad.ShapeError } {
     let brim = if p.helpers.brim() is .Some(.Width(mm)) { mm } else { 0.0 }
-    let .Some(alone) = least_steady(balances(p.lying, brim, [])) else { return .Over }
+    let pieces = balances(p.lying, brim, [])
+    let .Some(alone) = least_steady(pieces) else { return .Over }
     // supports that stand on the part itself add nothing to what holds it. Both kinds are the same where they stand on the bed
-    let helped = least_steady(balances(p.lying, brim, p.lying.held_from_bed(OVERHANG_DEGREES)?))
+    let with_them = balances(p.lying, brim, p.lying.held_from_bed(OVERHANG_DEGREES)?)
+    let helped = least_steady(with_them)
     let has_them = match p.helpers.supports() { .Some(.Everywhere) | .Some(.FromBed) => true, _ => false }
     match (has_them, helped) {
         (true, .None) => .Supported
-        (true, .Some(left)) => .Beside { balance: left, supports: false }
-        (false, _) => .Beside { balance: alone, supports: helped.is_none() }
+        (true, .Some(left)) => .Beside { balance: left, supports: false, missing: most_missing(with_them) }
+        (false, _) => .Beside { balance: alone, supports: helped.is_none(), missing: most_missing(pieces) }
     }
 }
 
 /// The warning about a part whose weight is beside its foot
-fn Piece.beside(p: Piece, b: Balance, supports: bool) -> Check {
+fn Piece.beside(p: Piece, b: Balance, supports: bool, lacks: f64) -> Check {
     let missing = (b.missing() - 1e-6).ceil()
     let has = if p.helpers.brim() is .Some(.Width(mm)) { mm } else { 0.0 }
     let side = if b.margin < 0.0 { "past" } else { "inside" }
     let counted = if p.helpers.supports() is .Some(.Everywhere) || p.helpers.supports() is .Some(.FromBed) { ", with the supports that it asks for" } else { "" }
     let cures: Vec<str> = ["`print` turns it another way up"]
     if supports { cures.push("`supports: .Some(.Everywhere)` holds up what reaches out") }
-    if has + missing <= WIDEST_BRIM { cures.push("`brim: .Some(.Width(${plain(has + missing)}))` holds it down") }
+    if has + lacks <= WIDEST_BRIM { cures.push("`brim: .Some(.Width(${literal(has + lacks)}))` holds it down") }
     cures.push("or let the foot reach ${plain(missing)} mm further on that side")
     Check {
         kind: .Foot, outcome: .Warned, parts: [p.id.clone()], measured: .Some(settled(b.degrees)), at_least: .Some(b.needed()), at_most: .None, unit: "degrees",

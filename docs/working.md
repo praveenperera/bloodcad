@@ -49,8 +49,8 @@
 
    [models.md](models.md#test) says how to test more sizes, and how to see the error behind `returned error unknown`.
 
-   To compare an exported file with the request in numbers, copy `examples/facts`:
-   [recipes.md](recipes.md#measure-a-part).
+   To compare the finished files with the request in numbers, write each fact of the request as one line of text.
+   `build/check facts bitstand/print facts.txt` measures them all at once, without a program of your own: [facts.md](facts.md).
 
 ## Look at it, and try other sizes
 
@@ -67,6 +67,8 @@
    value, one at a time, in a single command. Do not run `check` for each of them, and do not write a test for it.
    For each `FAIL`, repair the model, make the range smaller, or refuse the size with `kit.bad_combination`.
    Sizes that are extreme together need a [file with variants](models.md#the-ends-of-the-ranges).
+   The facts of a request belong to the sizes of the request, so `--ends` does not measure them:
+   [facts.md](facts.md#facts-and-other-sizes).
 8. **Answer the warnings** that `ready` prints. An overhang warning is a question: does that place
    print without supports, or can the part lie another way? See
    [the usual cases](recipes.md#is-this-overhang-fine). If a part needs supports, give it

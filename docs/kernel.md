@@ -84,11 +84,11 @@ surface under the number of another face.
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
 | `mixed` | Random shapes at random angles | 6,000 | 0 | 0 | 0 | 0 |
 | `turned-grid` | Blocks on one grid, turned so nothing is exact | 6,000 | 0 | 0 | 0 | 0 |
-| `nearly-flush` | Faces 1e-3 to 1e-13 mm apart | 6,000 | 0 | 0 | 6 | 0 |
+| `nearly-flush` | Faces 1e-3 to 1e-13 mm apart | 6,000 | 0 | 0 | 8 | 0 |
 | `touching` | Contact at a corner, an edge, a face or a curve | 6,000 | 0 | 0 | 0 | 0 |
 | `thin` | Needles, sheets and wedges down to a micron | 6,000 | 0 | 0 | 0 | 0 |
-| `curved` | Round shapes that share an axis, a radius or a center | 6,000 | 0 | 0 | 1 | 0 |
-| `echo` | A shape and its own copy, moved or turned by almost nothing | 6,000 | 0 | 0 | 126 | 0 |
+| `curved` | Round shapes that share an axis, a radius or a center | 6,000 | 0 | 0 | 0 | 0 |
+| `echo` | A shape and its own copy, moved or turned by almost nothing | 6,000 | 0 | 0 | 124 | 0 |
 | `scale` | Tiny and huge shapes, and shapes far from the origin | 6,000 | 0 | 0 | 0 | 0 |
 | `corner` | Blocks that meet in one corner from all sides, against others that miss them by almost nothing | 6,000 | 0 | 3 | 20 | 0 |
 
@@ -99,12 +99,12 @@ STL and 3MF files store 32-bit floats, with rounding steps up to
 gap, or wedge, causing a slicer to drop it or fill the wrong side. `to_stl` and
 `print` therefore refuse a surface that collapses onto itself:
 
-- Two triangles fold onto each other across a shared edge
+- Two triangles fold onto each other across a shared edge, and both are more than 0.01 mm high
 - Two opposing faces lie back to back over a place more than 0.01 mm wide, even if they are not neighbors. A place may
   consist of many triangles beside each other. Narrow places with a gap between them do not add up
-- Rounding can flip a triangle with a minimum height below 0.00003 mm in any direction. Because such a
-  sliver can look like a fold in a valid part, it counts only if the surface also comes
-  that close to itself over more than 0.01 mm
+- A lower triangle can look like a fold in a valid part. Rounding can flip one below 0.00003 mm in any
+  direction, and a sliver along a sharp edge is close to its neighbor however far the edge is open. So these count only
+  if the surface also comes that close to itself over more than 0.01 mm
 
 A wedge sharper than 0.1 degrees may pass or fail depending on its triangulation. Most
 refused results come from cutting a shape with an almost identical copy, which leaves a thin film. `check` detects folds by the same rule in its own code.

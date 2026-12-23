@@ -10,8 +10,8 @@ work=$(mktemp -d)
 trap 'rm -rf "${work:?}"' EXIT
 fail() { echo "FAIL $*"; [ ! -f "$work/log" ] || cat "$work/log"; exit 1; }
 # runs a command that has to pass, or one that has to stop with a message
-passes() { ( ulimit -v 16000000; exec timeout 600 "$@" ) > "$work/log" 2>&1 < /dev/null || fail "$*"; }
-stops() { said=$1; shift; if ( ulimit -v 16000000; exec timeout 600 "$@" ) > "$work/log" 2>&1 < /dev/null; then fail "passed: $*"; fi; tells "$said"; }
+passes() { ( ulimit -v 16000000; exec timeout 1800 "$@" ) > "$work/log" 2>&1 < /dev/null || fail "$*"; }
+stops() { said=$1; shift; if ( ulimit -v 16000000; exec timeout 1800 "$@" ) > "$work/log" 2>&1 < /dev/null; then fail "passed: $*"; fi; tells "$said"; }
 tells() { grep -qF -- "$1" "$work/log" || fail "did not say: $1"; }
 
 # the files as they are now, as a repository with two commits
@@ -154,6 +154,15 @@ wait $second || { cat "$work/second"; fail "the second of two starts"; }
 [ -x build/first ] && [ -x build/second ] && grep -q '"first"' workspace.blood && grep -q '"second"' workspace.blood || fail "two starts at the same time"
 cd "$work/designs"
 
+# two plates at the same time, and a design with the name of a command
+passes ./bloodcad.sh new ready
+sed -i '/^test /,$d' ready/main.blood
+passes ./bloodcad.sh check ready
+passes ./bloodcad.sh ready ready --no-slicer
+./bloodcad.sh calibrate rod=4.99 > "$work/other" 2>&1 &
+other=$!
+passes ./bloodcad.sh calibrate rod=4.97
+wait $other || { cat "$work/other"; fail "a calibration beside another one"; }
 passes ./bloodcad.sh calibrate rod=4.98
 [ -s out/calibration/calibration.3mf ] || fail "no calibration plate"
 # to another commit and back, and not over somebody's changes

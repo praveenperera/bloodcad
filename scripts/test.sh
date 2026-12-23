@@ -17,7 +17,8 @@ quick_page() { $node verify/quick.ts; }
 guide_command() { $node verify/guide.ts; }
 markers() { ! grep -rnE "^(<{7}|\|{7}|>{7})( |$)" --exclude-dir=node_modules README.md docs scripts cad files check print view kit models stress examples verify workspace.blood; }
 units() { ./scripts/test-units.sh; }
-programs() { blood build bassinet.main --dev -o build/bassinet && blood build check.main --release -o build/check; }
+programs() { blood build bassinet.main --dev -o build/bassinet; }
+check_program() { blood build check.main --release -o build/check; }
 print_programs() { blood build print_example.main --dev -o build/print-example && blood build pack.main --dev -o build/pack; }
 view_programs() { blood build view.main --dev -o build/view && blood build view_example.main --dev -o build/view-example; }
 build_cases() { ./scripts/build-cases.sh; }
@@ -53,6 +54,8 @@ joint_examples() {
 guide_examples() { $node verify/docs.ts; }
 ladder_types() { verify/node_modules/.bin/tsc -p verify/ladder; }
 ladder() { $node verify/ladder/test.ts; }
+# the lines of `check facts` against the files that `ladder` leaves
+ladder_lines() { $node verify/ladder/lines.ts; }
 ladder_program() { blood build ladder.main --release -o build/ladder; }
 ladder_models() { ./scripts/test-models.sh; }
 
@@ -74,15 +77,17 @@ all=
 # the checks of a part, which the report below expects
 expect() { all="$all $*"; }
 if [ "$library" ]; then expect compiler trait_names quick_page guide_command shown_types passed_errors clean_marks units markers joint_examples; fi
+if [ "$programs$ladder" ]; then expect check_program; fi
 if [ "$programs" ]; then
   expect build_cases programs print_programs view_programs package_outside print_files pictures kit_starter agents_guide quick_guide own_project
   expect guide_examples bassinet_160 bassinet_170 bassinet_revisions bassinet_brepjs types cases_mechanisms cases_others ledger faults
 fi
-if [ "$ladder" ]; then expect ladder_program ladder_types ladder ladder_models; fi
+if [ "$ladder" ]; then expect ladder_program ladder_types ladder ladder_lines ladder_models; fi
 
 # commands on one workspace cancel each other, so these take turns
 if [ "$library" ]; then run compiler trait_names quick_page; fi
 if [ "$programs" ]; then run build_cases programs print_programs view_programs; fi
+if [ "$programs$ladder" ]; then run check_program; fi
 if [ "$ladder" ]; then run ladder_program; fi
 # only checks without the compiler run beside the tests, and at most four of them, because other
 # work may share the machine
@@ -95,8 +100,8 @@ if [ "$programs" ]; then
 fi
 wait
 if [ "$programs" ]; then run bassinet_revisions; fi
-# each of the last two starts up to 12 programs of its own, so they run by themselves
-if [ "$ladder" ]; then run ladder_types ladder ladder_models; fi
+# each of the last three starts several programs of its own, so they run by themselves
+if [ "$ladder" ]; then run ladder_types ladder ladder_lines ladder_models; fi
 
 failed=
 for check in $all; do

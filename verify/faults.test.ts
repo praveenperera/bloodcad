@@ -544,6 +544,16 @@ describe("the check of G-code", () => {
       assert.deepEqual(edge(0.33, [0.2], aslant, [], [0.8]), { problems: [], notes: sliver("0.2") });
     }
   });
+  test("keeps two slanted places in layers above each other apart, unless they touch", () => {
+    // lines along x, with a gap 0.25 mm wide that runs up at 45 degrees and crosses the x axis at `offset`
+    const half = (0.25 / 2 + 0.21) * Math.SQRT2;
+    const slanted = (offsets: Record<string, number>) => findings([body(block(3, 0, 1))], tops.map((top): Layer => ({ top, height: 0.2, lines: Array.from({ length: 60 }, (_, i) => -2.95 + i * 0.1).flatMap((y) => {
+      const offset = offsets[top], spans = offset === undefined ? [[-3, 3]] : [[-3, Math.min(3, y - offset - half)], [Math.max(-3, y - offset + half), 3]];
+      return spans.filter(([from, to]) => to! - from! >= 0.05).map(([from, to]) => ({ from: [from!, y] as [number, number], to: [to!, y] as [number, number], width: 0.42, height: 0.2, overAir: false, slot: 1 }));
+    }) })));
+    assert.deepEqual(slanted({ 0.4: 1, 0.6: -1 }), { problems: [], notes: sliver("0.4, 0.6") });
+    assert.deepEqual(slanted({ 0.4: 1, 0.6: 0.9 }), { problems: ["part is left out by filament 1 in 2 of 5 layers, first at z = 0.4"], notes: [] });
+  });
   test("only notes narrow places that every layer has somewhere else", () => {
     for (const aslant of [false, true]) {
       const { problems, notes } = edge(0.33, [0.2, 0.6, 1], aslant, [0.4, 0.8]);

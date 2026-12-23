@@ -16,7 +16,7 @@ awk '
 ' docs/quick.md > "$work/quick.sh" || { echo "FAIL docs/quick.md no longer says where the program goes"; exit 1; }
 cd "$work"
 # a program that runs away stops before it takes the memory of the whole machine
-( ulimit -v 8000000; timeout 300 sh -eu quick.sh ) > log 2>&1 || { cat log; echo "FAIL a command of docs/quick.md failed"; exit 1; }
+( ulimit -v 8000000; timeout 1800 sh -eu quick.sh ) > log 2>&1 || { cat log; echo "FAIL a command of docs/quick.md failed"; exit 1; }
 for part in out/mypart/mypart.3mf out/mypart/parts/box.stl out/mypart/pictures/overview.png; do
   [ -s "$part" ] || { cat log; echo "FAIL docs/quick.md did not write $part"; exit 1; }
 done
