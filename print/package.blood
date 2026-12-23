@@ -1,6 +1,7 @@
 /// `print`: named printable parts on plates, written as 3MF files that slicers open
 ///
-/// It has no foreign code, and takes the meshes of any producer. `cad` only compares the bodies of a part
+/// It has no foreign code, and takes the meshes of any producer. `cad` compares the bodies of a part and
+/// looks for places where a surface lies on itself
 Package {
     name: "print"
     src: "."

@@ -1,0 +1,152 @@
+namespace cad
+
+/// Places where a surface lies on itself count from this width on, in mm
+///
+/// Any wedge has a strip along its edge where its sides are closer than a file can tell. At one degree
+/// that strip is 0.001 mm wide, and no one misses it
+const PLACE: f64 = 0.01
+
+/// Whether the triangles of a file lie folded onto each other, and where
+///
+/// Rounding to 32 bits can close a thin wall, gap or wedge, and slicers then lose it or fill the wrong side.
+/// `at` has the triangles with rounded corners, and `pair[h]` the other side of the edge from corner
+/// `h % 3` of triangle `h / 3` to its next corner. Only triangles of one connected surface are compared
+///
+/// A wedge below 0.1 degrees is close to itself over more than `PLACE`. It passes as long as its triangles
+/// reach into the thicker part, so there it depends on how the faces are cut into triangles
+pub fn fold_in_file(at: [[V3; 3]], pair: [u64]) -> Option<V3> {
+    let facets = [file_facet(t) for t in at]
+    folded_at(facets, pair)
+}
+
+/// A triangle with rounded corners. Nothing is known about it beyond the step between 32-bit numbers
+fn file_facet(at: [V3; 3]) -> Facet { facet_of(at, SPECK.max(grain(at))) }
+
+/// The search of `fold_in_file`
+///
+/// Rounding can also turn a triangle lower than the limit any way, so what such a needle seems to
+/// do is a fold only if its surface lies on itself somewhere. A face that consists of nothing but needles
+/// is missed
+fn folded_at(facets: [Facet], pair: [u64]) -> Option<V3> {
+    let is_needle = [f.height <= 1.5 * f.deep for f in facets]
+    let (shell, count) = shells_of(pair)
+    let has_turned: Vec<bool> = Vec.filled(count, false)
+    for h in 0..pair.len() {
+        let (t, u) = (h / 3, pair[h] / 3)
+        let (a, b) = (facets[t], facets[u])
+        if h > pair[h] || !are_folded(a.at, b.at, a.deep.max(b.deep)) { continue }
+        let far = a.at[(h + 2) % 3]
+        // the same three corners twice cover nothing, needle or not
+        let is_double = b.at[(pair[h] + 2) % 3].minus(far).len() == 0.0
+        if is_double || !is_needle[t] && !is_needle[u] { return .Some(a.at[h % 3].plus(a.at[(h + 1) % 3]).times(0.5)) }
+        has_turned[shell[t]] = true
+    }
+    let sides = Sides.of(facets)
+    let found: Vec<u64> = []
+    let (flat, close): (Vec<Patch>, Vec<Patch>) = (Vec.filled(count, Patch.none()), Vec.filled(count, Patch.none()))
+    for t in 0..facets.len() {
+        let own = shell[t]
+        sides.collect_opposite(facets[t], mut found)
+        for u in found {
+            if u <= t || shell[u] != own || facets[t].normal.dot(facets[u].normal) > OPPOSITE { continue }
+            let (a, b) = (facets[t], facets[u])
+            let limit = a.deep.max(b.deep)
+            let .Some(patch) = a.patch_on(b, limit) else { continue }
+            close[own] = close[own].join(patch)
+            if !is_needle[t] && !is_needle[u] && are_folded(a.at, b.at, limit) { flat[own] = flat[own].join(patch) }
+            if flat[own].width() > PLACE || has_turned[own] && close[own].width() > PLACE { return .Some(patch.box.center()) }
+        }
+    }
+    .None
+}
+
+/// Two faces count as back to back when the product of their directions is not above this, at 8 degrees
+const OPPOSITE: f64 = -0.99
+
+/// The triangles in six groups, by the axis that they face the most
+///
+/// A flat face can have thousands of long triangles whose boxes all overlap. None of them faces another
+/// one, so a search in the groups of the other side skips them all
+struct Sides { trees: Vec<BoxTree>, numbers: Vec<Vec<u64>>, stack: Vec<u64>, near: Vec<u64> }
+
+fn Sides.of(facets: [Facet]) -> Sides {
+    let numbers: Vec<Vec<u64>> = Vec.from_fn<Vec<u64>>(6) { _ => [] }
+    for t in 0..facets.len() {
+        let parts = axis_parts(facets[t].normal)
+        let best: u64 = 0
+        for k in 1..6 { if parts[k] > parts[best] { best = k } }
+        numbers[best].push(t)
+    }
+    let trees = [BoxTree.new([facets[t].file_box() for t in own]) for own in numbers]
+    Sides { trees, numbers, stack: [], near: [] }
+}
+
+/// A box around everything that a file cannot tell from the triangle
+fn Facet.file_box(f: Facet) -> Bounds { Bounds.of(f.at).grown(f.deep) }
+
+/// How far a direction points along each axis, there and back
+fn axis_parts(n: V3) -> [f64; 6] { [n.x, -n.x, n.y, -n.y, n.z, -n.z] }
+
+/// The triangles near this one that can face the other way
+fn Sides.collect_opposite(mut s: Sides, f: Facet, mut found: Vec<u64>) {
+    found.clear()
+    let probe = f.file_box()
+    let parts = axis_parts(f.normal.times(-1.0))
+    let most: f64 = 0.0
+    for p in parts { most = most.max(p) }
+    for k in 0..6 {
+        // directions within 8 degrees differ by less than 0.15 along each axis, so no group with one is left out
+        if parts[k] < most - 0.3 { continue }
+        s.near.clear()
+        s.trees[k].collect(probe, mut s.stack, mut s.near)
+        for i in s.near { found.push(s.numbers[k][i]) }
+    }
+}
+
+/// One or more places where a surface lies on itself
+@derive(Copy) struct Patch { widest: f64, area: f64, box: Bounds }
+
+fn Patch.none() -> Patch {
+    let far = std.f64.INFINITY
+    Patch { widest: 0.0, area: 0.0, box: Bounds { low: v3(far, far, far), high: v3(-far, -far, -far) } }
+}
+fn Patch.join(a: Patch, b: Patch) -> Patch { Patch { widest: a.widest.max(b.widest), area: a.area + b.area, box: a.box.join(b.box) } }
+
+/// How wide the places are
+///
+/// Many narrow triangles can make a wide place, and many short ones a long strip along an edge. The area
+/// divided by the length of all together tells these apart
+fn Patch.width(p: Patch) -> f64 { if p.area > 0.0 { p.widest.max(p.area / p.box.size().len()) } else { 0.0 } }
+
+/// Where the front of `a` is within `limit` of the front of `b`
+fn Facet.patch_on(a: Facet, b: Facet, limit: f64) -> Option<Patch> {
+    let p = a.at.to_vec()
+    for k in 0..3 {
+        let from = b.at[k]
+        let inward = b.normal.cross(b.at[(k + 1) % 3].minus(from))
+        p = part_above(p, { x => inward.dot(x.minus(from)) })
+    }
+    p = part_above(p, { x => limit - b.over(x) })
+    p = part_above(p, { x => limit + b.over(x) })
+    if p.len() < 3 { return .None }
+    let doubled = v3(0.0, 0.0, 0.0)
+    let long: f64 = 0.0
+    for i in 0..p.len() {
+        doubled = doubled.plus(p[i].minus(p[0]).cross(p[(i + 1) % p.len()].minus(p[0])))
+        for q in p { long = long.max(q.minus(p[i]).len()) }
+    }
+    let area = 0.5 * doubled.len()
+    if long > 0.0 { .Some(Patch { widest: area / long, area, box: Bounds.of(p) }) } else { .None }
+}
+
+/// The part of a flat, convex outline where a linear measure is not below zero
+fn part_above(outline: [V3], measure: (V3) -> f64) -> Vec<V3> {
+    let out: Vec<V3> = []
+    for i in 0..outline.len() {
+        let (a, b) = (outline[i], outline[(i + 1) % outline.len()])
+        let (x, y) = (measure(a), measure(b))
+        if x >= 0.0 { out.push(a) }
+        if x > 0.0 && y < 0.0 || x < 0.0 && y > 0.0 { out.push(a.plus(b.minus(a).times(x / (x - y)))) }
+    }
+    out
+}
