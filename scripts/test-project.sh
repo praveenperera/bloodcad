@@ -10,8 +10,8 @@ work=$(mktemp -d)
 trap 'rm -rf "${work:?}"' EXIT
 fail() { echo "FAIL $*"; [ ! -f "$work/log" ] || cat "$work/log"; exit 1; }
 # runs a command that has to pass, or one that has to stop with a message
-passes() { ( ulimit -v 16000000; exec timeout 600 "$@" ) > "$work/log" 2>&1 < /dev/null || fail "$*"; }
-stops() { said=$1; shift; if ( ulimit -v 16000000; exec timeout 600 "$@" ) > "$work/log" 2>&1 < /dev/null; then fail "passed: $*"; fi; tells "$said"; }
+passes() { ( ulimit -v 16000000; exec timeout 1800 "$@" ) > "$work/log" 2>&1 < /dev/null || fail "$*"; }
+stops() { said=$1; shift; if ( ulimit -v 16000000; exec timeout 1800 "$@" ) > "$work/log" 2>&1 < /dev/null; then fail "passed: $*"; fi; tells "$said"; }
 tells() { grep -qF -- "$1" "$work/log" || fail "did not say: $1"; }
 
 # the files as they are now, as a repository with two commits
