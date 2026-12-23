@@ -613,7 +613,7 @@ with 0 at the modeled position. Each `check` then reports two things:
 
 | Call | What it says |
 | --- | --- |
-| `moves(part, [...])` | The part turns or slides evenly, by `ratio` degrees or mm per unit of the drive |
+| `moves(part, [...])` | The part turns or slides evenly, by `ratio` degrees or mm per unit of the drive. `cad.Axis {}` is the z axis. Any other line has a point and a direction: `cad.Axis { through: cad.v3(0.0, 0.0, 5.0), direction: cad.Y_AXIS }` |
 | `follows(part, { value => ... })` | Any other path. The function returns the `cad.Affine` moving the part from its modeled position to its position at `value` |
 | `holds(part)` | Keeps the part fixed in place, such as a table under a base or screws. At least one part needs it |
 | `joins([a, b])` | Glue or screws rigidly join these parts, so they must move together. A `.Press` fit or negative `clearance` gap does this automatically. The list takes its parts, so pass `a.clone()` for one that you use again |

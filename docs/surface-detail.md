@@ -175,6 +175,8 @@ let soft = handle.inlaid_along(pad, front, 3.0, .Some(cad.InlayLip { width: 1.0,
   each face, and both floors meet in a sharp corner. Under a valley that corner lies farther from
   the edge than the depth, by 15% for two slopes of 30 degrees. On a cone with a tip narrower
   than the inlay is deep, use `inlaid`, as `inlaid_along` says `TooDeep` there.
+- A wide drawing on a round part soon leans too much at its sides, which is `TooSteep`. Allow a longer stretch than 1.25 behind the lip and the wall:
+  `handle.inlaid_along(pad, front, 3.0, .None, .None, 1.6)?`. `inlaid` wraps the drawing around the part instead.
 - A lip must not cut a piece of the body loose, such as the middle of a small ring. That is
   refused as `Loose`. A narrower lip helps.
 - Print both as bodies of one part, each with its own filament, as

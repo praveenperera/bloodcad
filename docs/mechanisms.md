@@ -312,6 +312,25 @@ fn straight_worm() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
 }
 ```
 
+To line its thread up with the teeth of a wheel, let `worm_drive` do it. Give it the same sizes, and put your worm in the place of its own.
+It has to start at z = 0 with the middle of a thread on +x, as `straight_worm` does:
+
+```blood
+/// The worm above with a wheel of 24 teeth, and 0.1 mm between them
+fn straight_drive() -> cad.GearDrive fails { cad.GearError, cad.ShapeError, cad.FeatureError, cad.MotionError } {
+    let drive = cad.worm_drive(.{
+        wheel_teeth: 24, module_size: 2.0, plane: .Transverse, worm_diameter: 20.0, worm_length: 30.0, wheel_thickness: 10.0,
+        flank_thinning: 0.1,
+    })?.drive
+    drive.second = straight_worm()?
+    drive.check(0.1)?
+    drive
+}
+```
+
+The wheel is `drive.first`, around z. The worm `drive.second.moved(drive.place.map())?` lies beside it along y. To have the pair somewhere else, move both by
+one more `cad.Affine`.
+
 ### Step drives
 
 A `geneva_drive` turns a wheel by even steps, and holds it still while the crank goes on:

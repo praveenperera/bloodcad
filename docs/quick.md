@@ -1,8 +1,7 @@
 # One page for most parts
 
-A model is a program in Blood, a language that is **not Rust**. Change the one below. This page is enough to
-build, test, measure and print it. **Look up only the two or three calls that your main body needs, then
-build it**, and ask again when something fails. This prints one answer, in your own folder with
+A model is a program in Blood, a language that is **not Rust**. Change the one below. This page is enough for
+all steps. **Look up only the two or three calls that your main body needs, then build it**, and ask again when something fails. This prints one answer, in your own folder with
 `./bloodcad.sh guide`:
 
 ```sh
@@ -24,12 +23,12 @@ In your own folder, [once set up](start.md#start), with your program in `mypart/
 In a clone, [once set up](start.md#set-up):
 
 ```sh
-. scripts/env.sh        # in every new shell
+. scripts/env.sh        # in each new shell
 mkdir -p build models/mypart
 sed 's/sensorbox/mypart/g' models/sensorbox/package.blood > models/mypart/package.blood
-# write models/mypart/main.blood, like the one below
+# write models/mypart/main.blood, as below
 blood build mypart.main --release -o build/mypart
-build/mypart check  # or: check width=90
+build/mypart check
 build/mypart export width=90 --out out/mypart
 ```
 
@@ -129,7 +128,7 @@ font: its test calls `kit.make<Sizes>([])?`.
 
 ## Compare the files with the request
 
-Each number of the request is a line. Write no program for it:
+Each number of the request is a line. Write no program:
 
 ```sh
 blood build check.main --release -o build/check
@@ -143,21 +142,24 @@ END
 build/check facts out/mypart facts.txt  # or mypart/print
 ```
 
-Other lines are `volume`, `wall`, `face`, `edge round`, `thread`, `teeth`, `gap A B 0.2` and `free`: `scripts/guide.sh 'facts hole'`.
-In `build`, `let _ = dbg(body.volume())` prints at each `check`, by hand only with `--dev`. For several, `dbg("$a $b")`. For parts that fit,
-`design.clearance(base, lid, .Sliding)?` checks the gap. Run tests once, at the end: `blood test models/mypart`.
+Also `volume`, `wall`, `face`, `edge round`, `thread`, `teeth`, `gap A B 0.2` and `free`: `scripts/guide.sh 'facts hole'`.
+In `build`, `let _ = dbg(body.volume())` prints at each `check`, by hand only with `--dev`. Or `dbg("$a $b")`. For parts that fit,
+`design.clearance(base, lid, .Sliding)?` checks the gap. Run tests once, at the end:
+`blood test models/mypart --release --timeout 300`.
 
 ## Traps
 
-- Dimension names have dashes, never underscores: `d.length("wall-thickness", ...)`. The default lies within `min` and `max`
+- Dimension names have dashes: `d.length("wall-thickness", ...)`. The default lies within `min` and `max`
 - `?` follows every call that can fail, also `cad.Path.start`, and no other. Helpers say
   `fails { cad.ShapeError, cad.DrawingError, cad.FeatureError }`, and `build` adds `kit.Error`.
 - Arguments have no names: `cad.box(10.0, 20.0, 5.0, .Center(p))`. Only fields in `.{ }` have them
 - Numbers do not mix: `n.to_f64() * pitch`, `x.floor().to_u64()`. There is no `as` or `let mut`:
   every `let` may change. A `u64` below zero stops the program: convert before `i - 1`
-- A number that you name needs its type: `let w: f64 = 20.0`, `let (x, y): (f64, f64) = (8.0, 5.0)`. Without it, `w.sqrt()`
-  is refused. So is `for x in [-1.0, 1.0]`: write `[-1.0f64, 1.0]`
-- A list that grows, or one made with `for`, needs a name and a type first: `let tools: Vec<cad.Solid> = []`,
+- A number that you name needs its type: `let w: f64 = 20.0`, `let (x, y): (f64, f64) = (8.0, 5.0)`,
+  `for x in [-1.0f64, 1.0]`
+- Outside of functions, a constant is `const WALL: f64 = 2.0`, and a method
+  `fn Sizes.half(s: Sizes) -> f64 { s.wall / 2.0 }`, without `impl`
+- A list that grows, or one made with `for`, needs a name and a type: `let tools: Vec<cad.Solid> = []`,
   `let points: Vec<cad.V2> = [cad.v2(x, 0.0) for x in xs]`
 - A list takes the solid itself, so put in `first.clone()` to use it again. Calls only read it
 - Points have no `+`: `a.plus(b)`, `a.minus(b)`, `a.times(2.0)`. An `f64` has `abs`, `min`, `max` and `pow(2.0)`. Pi is `std.f64.PI`
