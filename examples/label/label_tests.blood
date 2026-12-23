@@ -28,7 +28,7 @@ fn read_as(font: cad.Font, words: str, size: f64) -> (bool, bool) fails { cad.Fo
     (l.strokes_hold, l.gaps_hold)
 }
 
-test "letters that a nozzle cannot draw are refused" {
+test "letters that a nozzle cannot draw or a bed cannot hold are refused" {
     provide { std.sys.Host } {
         let font = font_from("Inter-Bold-subset.ttf")?
         // the bar of I is 305 of 2048 units wide, which is 0.4 mm at a size of 2.69
@@ -41,5 +41,11 @@ test "letters that a nozzle cannot draw are refused" {
             false
         } catch { LabelError.ThinStrokes => true, _ => ? }
         assert refused
+        // about 480 mm long
+        let too_large = try {
+            letters(font, "BloodCAD", 100.0)?
+            false
+        } catch { LabelError.TooLarge => true, _ => ? }
+        assert too_large && letters(font, "BloodCAD", 70.0)?.area() > 0.0
     }
 }

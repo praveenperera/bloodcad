@@ -16,4 +16,4 @@ the program in the folder of the repository, where it finds its font. It writes
 Letters stand out or go in by 0.8 mm, which is 4 layers of 0.2 mm. Before that,
 `nozzle.blood` draws the letters with a round line of 0.4 mm. If a stroke would
 break or a gap would close, the program asks for a larger size. "BloodCAD" works
-from about 7 mm on. Nothing made with it has been printed yet.
+from about 7 mm on. A sign may be up to 400 mm long. Nothing made with it has been printed yet.

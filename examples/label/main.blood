@@ -6,6 +6,8 @@ namespace label
     ThinStrokes
     /// The gaps in the letters are narrower than the nozzle, so they would close
     NarrowGaps
+    /// A plate longer or wider than `LONGEST`
+    TooLarge
     /// The mesh has a hole, a fold or crossing triangles
     Damaged
 }
@@ -21,10 +23,14 @@ const DEPTH: f64 = 0.8
 const MARGIN: f64 = 3.0
 /// Width of the line that a common nozzle draws, in mm
 const NOZZLE: f64 = 0.4
+/// Longest side of a sign in mm. Few printers have a larger bed, and the check of the letters takes long beyond it
+const LONGEST: f64 = 400.0
 
-/// Places the letters around the origin, and refuses those that the nozzle cannot draw
+/// Places the letters around the origin, and refuses those that the nozzle cannot draw or that no bed holds
 fn letters(font: cad.Font, words: str, size: f64) -> cad.TextOutline fails { LabelError, cad.FontError, cad.TextError, cad.ShapeError } {
     let outline = font.draw(words, .{ size, align: .Center })?.centered()?
+    let (low, high) = outline.bounds()
+    if (high.x - low.x).max(high.y - low.y) + 2.0 * MARGIN > LONGEST { fail LabelError.TooLarge }
     let found = legibility(outline, NOZZLE)
     if !found.strokes_hold { fail .ThinStrokes }
     if !found.gaps_hold { fail .NarrowGaps }
@@ -59,6 +65,8 @@ needs { std.sys.Fs } fails { LabelError, cad.FontError, cad.TextError, cad.Shape
     "wrote label-raised.stl and label-engraved.stl, ${box.x} x ${box.y} mm\n"
 }
 
+const TOO_LARGE: str = "the sign would be longer than 400 mm, so use a smaller size or fewer letters"
+
 fn complain(message: str) -> u8 needs { std.sys.Stdio } {
     std.sys.Stdio.eprintln("error: $message")
     1
@@ -78,11 +86,16 @@ needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { cad.FontError, cad.Text
         LabelError.ThinStrokes => complain("a nozzle of 0.4 mm cannot draw strokes this thin, so use a larger size")
         LabelError.NarrowGaps => complain("gaps in the letters would close with a nozzle of 0.4 mm, so use a larger size")
         LabelError.Damaged => complain("the mesh is damaged")
-        cad.TextError.BadSize => complain("the size must be from 0.5 to 2000 mm")
+        LabelError.TooLarge => complain(TOO_LARGE)
+        cad.TextError.TooLarge => complain(TOO_LARGE)
+        cad.TextError.TooLong => complain(TOO_LARGE)
+        cad.TextError.BadSize => complain("the size must be 0.5 mm or more, and the sign at most 400 mm long")
         cad.TextError.Missing { .. } => complain("the font has no glyph for one of the letters")
         cad.TextError.Blank => complain("there are no letters")
         std.sys.IoError { .. } => complain("could not read the font or write the files. Start the program in the folder of the repository")
-        // damaged fonts, letters far too many, and faults of the kernel
+        cad.TextError.Control { .. } => complain("the text has a tab or another character that is not a letter")
+        cad.TextError.NeedsShaping { .. } => complain("letters that join, stack or run from right to left do not work")
+        // damaged fonts and faults of the kernel
         _ => ?
     }
 }
