@@ -1,0 +1,304 @@
+namespace cad
+
+/// Where three or more chosen edges meet: a patch of a ball, or a flat
+struct EdgeCorner {
+    /// The sides that leave the corner, counterclockwise seen from outside
+    sides: Vec<u64>
+    /// The section where each edge meets the patch, seen along the edge away from the corner
+    cuts: Vec<EdgeCut>
+    /// The middle of the ball, in space
+    center: V3
+    radius: f64
+    /// The outer corner of the tool
+    tip: V3
+}
+
+/// Fits a ball or a flat to a corner
+fn EdgeWork.corner_at(w: EdgeWork, h: u64, turns: f64) -> EdgeCorner fails { FeatureError } {
+    let s = w.solid
+    let at = s.corner(h)
+    let sides: Vec<u64> = [k for k in s.fan(h) if w.chosen[k]]
+    let n = sides.len()
+    let normals: Vec<V3> = []
+    for i in 0..n {
+        let own = s.normal(sides[i] / 3).unit()
+        // between two chosen edges there may be only one face
+        for k in s.sector(sides[i], s.pair[sides[(i + 1) % n]]) { if k != sides[i] && !s.is_smooth(k) { fail .BadEdge } }
+        normals.push(own)
+    }
+    for k in sides { if s.edge_bulge(k) * turns <= 0.0 { fail .BadEdge } }
+    let edges = [s.points_along(w.edge_from(k)) for k in sides]
+    let faces = [s.face_from(sides[i], w, 8.0 * w.widest()) for i in 0..n]
+    let bent = false
+    for i in 0..n { for t in faces[i] { if s.normal(t).unit().dot(normals[i]) < 1.0 - 1e-6 { bent = true } } }
+    if bent { return w.curved_corner(move sides, normals, edges, faces, turns)? }
+    // the point one mm off all faces, which three of them fix
+    let d = normals[0].dot(normals[1].cross(normals[2]))
+    if d.abs() < 1e-6 { fail .BadEdge }
+    let lift = normals[1].cross(normals[2]).plus(normals[2].cross(normals[0])).plus(normals[0].cross(normals[1])).times(1.0 / d)
+    for m in normals { if (m.dot(lift) - 1.0).abs() > 1e-6 { fail .BadEdge } }
+    let along = [s.along(k) for k in sides]
+    let touch: Vec<V3> = []
+    let radius: f64 = 0.0
+    let center = ORIGIN
+    match w.form {
+        .Round(stops) => {
+            for r in stops { if r.1 != stops[0].1 { fail .BadEdge } }
+            radius = stops[0].1
+            center = lift.times(-radius * turns)
+            for m in normals { touch.push(center.plus(m.times(radius * turns))) }
+        }
+        .Flat { left, right } => {
+            // on an edge with two sizes, every edge would have to know its own left
+            if left != right { fail .BadEdge }
+            for i in 0..n {
+                let a = normals[i].cross(along[i])
+                let b = along[(i + 1) % n].cross(normals[i])
+                let t = (right - left * a.dot(b)) / along[i].dot(b)
+                touch.push(along[i].times(t).plus(a.times(left)))
+            }
+        }
+    }
+    let margin: f64 = 0.0
+    for t in touch { margin = margin.max(tool_margin(t.len())) }
+    let cuts: Vec<EdgeCut> = []
+    for i in 0..n {
+        let before = (i + n - 1) % n
+        // the section stands where the ball leaves the edge
+        let set = if radius > 0.0 { center.dot(along[i]) } else { touch[i].dot(along[i]).max(touch[before].dot(along[i])) }
+        if set <= 0.0 { fail .BadEdge }
+        let shift = along[i].times(set)
+        let na = normals[i].times(turns)
+        let nb = normals[before].times(turns)
+        cuts.push(EdgeCut {
+            at: at.plus(shift), along: along[i], plane: along[i], radius, loose: true,
+            left: touch[i].minus(shift), right: touch[before].minus(shift), center: center.minus(shift),
+            left_out: touch[i].minus(shift).plus(na.times(margin)), right_out: touch[before].minus(shift).plus(nb.times(margin)),
+            ridge: na.plus(nb).times(margin / (1.0 + na.dot(nb)).max(0.05)),
+        })
+    }
+    EdgeCorner { sides, cuts, center: at.plus(center), radius, tip: at.plus(lift.times(margin * turns)) }
+}
+
+/// The largest radius or width of the work
+fn EdgeWork.widest(w: EdgeWork) -> f64 {
+    match w.form {
+        .Round(stops) => {
+            let most: f64 = 0.0
+            for r in stops { most = most.max(r.1) }
+            most
+        }
+        .Flat { left, right } => left.max(right)
+    }
+}
+
+/// The sides of the chosen edge that leaves a corner with side `h`, up to the next corner
+fn EdgeWork.edge_from(w: EdgeWork, h: u64) -> Vec<u64> {
+    let s = w.solid
+    let out: Vec<u64> = [h]
+    loop {
+        let last = out[out.len() - 1]
+        let back = s.pair[last]
+        if w.degree(back) != 2 { return out }
+        let next = last
+        for o in s.fan(back) { if o != back && w.chosen[o] { next = o } }
+        if next == h || next == last { return out }
+        out.push(next)
+    }
+}
+
+/// The points along some sides, one after the other
+fn Solid.points_along(s: Solid, sides: [u64]) -> Vec<V3> {
+    let out = [s.corner(h) for h in sides]
+    out.push(s.corner(after(sides[sides.len() - 1])))
+    out
+}
+
+/// The triangles of the face to the left of side `h` that lie within `reach` of its start
+fn Solid.face_from(s: Solid, h: u64, w: EdgeWork, reach: f64) -> Vec<u64> {
+    let at = s.corner(h)
+    let out: Vec<u64> = [h / 3]
+    let seen: Set<u64> = Set.new()
+    seen.insert(h / 3)
+    let next: u64 = 0
+    while next < out.len() {
+        for k in (3 * out[next])..(3 * out[next] + 3) {
+            let beside = s.pair[k] / 3
+            if w.chosen[k] || !s.is_smooth(k) || point_gap2(at, s.corner(3 * beside), s.corner(3 * beside + 1), s.corner(3 * beside + 2)) > reach * reach { continue }
+            if seen.insert(beside) { out.push(beside) }
+        }
+        next += 1
+    }
+    out
+}
+
+/// The point of some triangles that is nearest to `p`, and the direction out of the material there
+fn Solid.nearest_of(s: Solid, triangles: [u64], p: V3) -> (V3, V3) {
+    let best = (ORIGIN, Z_AXIS.v)
+    let gap = std.f64.INFINITY
+    for t in triangles {
+        let (a, b, c) = (s.corner(3 * t), s.corner(3 * t + 1), s.corner(3 * t + 2))
+        if point_gap2(p, a, b, c) >= gap { continue }
+        gap = point_gap2(p, a, b, c)
+        let n = s.normal(t).unit()
+        let foot = p.minus(n.times(p.minus(a).dot(n)))
+        for q in [nearest_on(p, a, b).0, nearest_on(p, b, c).0, nearest_on(p, c, a).0] {
+            if p.minus(q).dot(p.minus(q)) <= gap * (1.0 + 1e-12) { foot = q }
+        }
+        best = (foot, n)
+    }
+    best
+}
+
+/// The point where three planes meet, each given by a unit vector and the height along it
+fn planes_meet(a: V3, x: f64, b: V3, y: f64, c: V3, z: f64) -> V3 fails { FeatureError } {
+    let d = a.dot(b.cross(c))
+    if d.abs() < 1e-6 { fail .BadEdge }
+    b.cross(c).times(x).plus(c.cross(a).times(y)).plus(a.cross(b).times(z)).times(1.0 / d)
+}
+
+/// The nearest point of an edge that leaves a corner. In front of the corner it goes on straight
+fn beside_edge(edge: [V3], p: V3) -> V3 {
+    let first = edge[1].minus(edge[0]).unit()
+    let best = edge[0].plus(first.times(p.minus(edge[0]).dot(first).min(0.0)))
+    for i in 1..edge.len() {
+        let q = nearest_on(p, edge[i - 1], edge[i]).0
+        if p.minus(q).len() < p.minus(best).len() { best = q }
+    }
+    best
+}
+
+/// The place where an edge first crosses a plane through `p`, and its direction there
+fn edge_at_plane(edge: [V3], p: V3, n: V3) -> (V3, V3) fails { FeatureError } {
+    for i in 1..edge.len() {
+        let (a, b) = (edge[i - 1].minus(p).dot(n), edge[i].minus(p).dot(n))
+        if b < 0.0 { continue }
+        if a > 0.0 { fail .TooLarge }
+        return (edge[i - 1].plus(edge[i].minus(edge[i - 1]).times(-a / (b - a).max(1e-12))), edge[i].minus(edge[i - 1]).unit())
+    }
+    fail .TooLarge
+}
+
+/// Fits a ball or a flat to a corner where at least one of the faces is curved
+///
+/// The faces have no planes to calculate with, so the place is found step by step, from the planes beside the
+/// contacts of the step before
+fn EdgeWork.curved_corner(w: EdgeWork, move sides: Vec<u64>, normals: [V3], edges: [Vec<V3>], faces: [Vec<u64>], turns: f64) -> EdgeCorner fails { FeatureError } {
+    let s = w.solid
+    let at = s.corner(sides[0])
+    let n = sides.len()
+    let slack = w.tolerance.chord
+    let touch: Vec<V3> = []
+    let outs: Vec<V3> = []
+    let radius: f64 = 0.0
+    let center = at
+    match w.form {
+        .Round(stops) => {
+            for r in stops { if r.1 != stops[0].1 { fail .BadEdge } }
+            radius = stops[0].1
+            let best = std.f64.INFINITY
+            let ball = at.plus(planes_meet(normals[0], -radius * turns, normals[1], -radius * turns, normals[2], -radius * turns)?)
+            for _ in 0..STEPS_TO_CORNER {
+                let away: Vec<(V3, f64)> = []
+                let off: f64 = 0.0
+                for i in 0..n {
+                    let (foot, out) = s.nearest_of(faces[i], ball)
+                    let gap = foot.minus(ball).times(turns)
+                    // a ball that is still beyond the face has to come back
+                    let way = if gap.dot(out) > SPECK { gap.unit() } else { out }
+                    away.push((way, gap.dot(way)))
+                    off = off.max((gap.dot(way) - radius).abs())
+                }
+                if off < best {
+                    best = off
+                    center = ball
+                }
+                if off < 1e-9 { break }
+                let .Ok(step) = (try planes_meet(away[0].0, (away[0].1 - radius) * turns, away[1].0, (away[1].1 - radius) * turns, away[2].0, (away[2].1 - radius) * turns)) else { fail .TooLarge }
+                ball = ball.plus(step.times((radius / step.len().max(SPECK)).min(1.0)))
+            }
+            if best > slack { fail .TooLarge }
+            for i in 0..n {
+                let (foot, out) = s.nearest_of(faces[i], center)
+                let way = foot.minus(center).unit().times(turns)
+                // where the ball only reaches the border of a face, the face is too narrow
+                if way.dot(out) < SAME_FACE { fail .TooLarge }
+                touch.push(center.plus(way.times(radius * turns)))
+                outs.push(way.times(turns))
+            }
+        }
+        .Flat { left, right } => {
+            // on an edge with two sizes, every edge would have to know its own left
+            if left != right { fail .BadEdge }
+            for i in 0..n {
+                let after_it = (i + 1) % n
+                // the width is measured along the face, which may bend
+                let wide = [w.straight_width(sides[i], true), w.straight_width(sides[after_it], false)]
+                let into = edges[i][1].minus(at).unit().plus(edges[after_it][1].minus(at).unit()).unit()
+                let p = at.plus(into.times(left))
+                let best = std.f64.INFINITY
+                let found = p
+                for _ in 0..STEPS_TO_CORNER {
+                    let (foot, out) = s.nearest_of(faces[i], p)
+                    let (a, b) = (p.minus(beside_edge(edges[i], p)), p.minus(beside_edge(edges[after_it], p)))
+                    let off = foot.minus(p).len().max((a.len() - wide[0]).abs()).max((b.len() - wide[1]).abs())
+                    if off < best {
+                        best = off
+                        found = p
+                    }
+                    if off < 1e-9 || a.len() < SPECK || b.len() < SPECK { break }
+                    let .Ok(step) = (try planes_meet(out, foot.minus(p).dot(out), a.unit(), wide[0] - a.len(), b.unit(), wide[1] - b.len())) else { fail .TooLarge }
+                    p = p.plus(step.times((left / step.len().max(SPECK)).min(1.0)))
+                }
+                if best > slack { fail .TooLarge }
+                touch.push(found)
+                outs.push(s.nearest_of(faces[i], found).1.times(turns))
+            }
+        }
+    }
+    let cuts: Vec<EdgeCut> = []
+    let margin: f64 = 0.0
+    for i in 0..n {
+        // a face that bulges between the edge and the contact has to stay below the tool
+        let bend = angle_between(outs[i], normals[i].times(turns))
+        margin = margin.max(tool_margin(touch[i].minus(at).len()) + touch[i].minus(at).len() * bend / 3.0)
+    }
+    for i in 0..n {
+        let before = (i + n - 1) % n
+        let (na, nb) = (outs[i], outs[before])
+        // the section stands where the ball leaves the edge
+        let (place, along): (V3, V3) = if radius > 0.0 {
+            let way = nb.cross(na).unit()
+            let way = if way.dot(s.along(sides[i])) < 0.0 { way.times(-1.0) } else { way }
+            (edge_at_plane(edges[i], center, way)?.0, way)
+        } else {
+            let far = beside_edge(edges[i], touch[i])
+            let near_one = beside_edge(edges[i], touch[before])
+            let later = if far.minus(near_one).dot(s.along(sides[i])) > 0.0 { far } else { near_one }
+            // the direction of the edge right there
+            let way = edge_at_plane(edges[i], later, s.along(sides[i]))?.1
+            (later, way)
+        }
+        if place.minus(at).len() < SPECK { fail .BadEdge }
+        cuts.push(EdgeCut {
+            at: place, along, plane: along, radius, loose: true,
+            left: touch[i].minus(place), right: touch[before].minus(place), center: if radius > 0.0 { center.minus(place) } else { ORIGIN },
+            left_out: touch[i].minus(place).plus(na.times(margin)), right_out: touch[before].minus(place).plus(nb.times(margin)),
+            ridge: na.plus(nb).times(margin / (1.0 + na.dot(nb)).max(0.05)),
+        })
+    }
+    let up = planes_meet(normals[0], margin * turns, normals[1], margin * turns, normals[2], margin * turns)?
+    EdgeCorner { sides, cuts, center: if radius > 0.0 { center } else { at }, radius, tip: at.plus(up) }
+}
+
+/// So many steps are enough to find a corner, as each comes much closer than the one before
+const STEPS_TO_CORNER: u64 = 40
+
+/// How far the contact of a flat is from an edge in a straight line, in the middle of the edge that starts with side `h`
+fn EdgeWork.straight_width(w: EdgeWork, h: u64, on_left: bool) -> f64 {
+    let .Flat { left, right } = w.form else { return 0.0 }
+    let sides = w.edge_from(h)
+    let k = sides[sides.len() / 2]
+    if (try w.cut_on(k, w.solid.along(k), 0.5, 0.5)) is .Ok(cut) { return if on_left { cut.left.len() } else { cut.right.len() } }
+    if on_left { left } else { right }
+}

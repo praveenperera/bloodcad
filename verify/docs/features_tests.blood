@@ -261,3 +261,19 @@ test "a tray holds a tool by its shadow" {
     // moved aside by more than the room, it would not
     assert cad.intersect(tray, tool.moved(cad.Affine.shift(cad.v3(0.0, 0.35, 0.001)))?)?.volume() > 0.0
 }
+
+fn pipe_tee() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
+    let fine = cad.Tolerance.new(0.005, 8.0)?
+    let bar = cad.cylinder(3.0, 16.0, .{ centered: true, axis: cad.X_AXIS, tolerance: fine })?
+    let tee = cad.union(bar, cad.cylinder(2.0, 10.0, .{ tolerance: fine })?)?
+    let soft = cad.fillet(tee, tee.edges_at([cad.v3(2.0, 0.0, 3.0)])?, 0.6, fine)?
+    let ends = soft.faces_at([cad.v3(-8.0, 0.0, 0.0), cad.v3(8.0, 0.0, 0.0), cad.v3(0.0, 0.0, 10.0)])?
+    cad.shell(soft, ends, 0.6, fine)?
+}
+
+test "a tee with a rounded foot becomes a pipe" {
+    let pipe = pipe_tee()?
+    assert pipe.shell_count() == 1 && pipe.is_sound()
+    // the three open ends make the hollow a part of the outside: two balls that three holes connect
+    assert pipe.euler() == -2
+}

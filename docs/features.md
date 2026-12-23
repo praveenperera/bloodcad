@@ -33,18 +33,22 @@ part can switch it off. Negative sizes and sizes too small to show are refused.
   leaves half a ball
 - The finders of `solid.topology()` work as well: `find_edge(...)?.chosen()` picks an
   edge by its direction, size or neighbors
-- Where three or more chosen edges meet at flat faces, a piece of a ball or a flat
-  joins them. Where one of them is an inner edge, or the only outer one, it goes
-  first, so steps, posts and pockets can get all their edges at once
+- Where three or more chosen edges meet, a piece of a ball or a flat joins them, also
+  when a wall there is curved. If one of them is an inner edge, or the only outer one,
+  it goes first, so steps, posts and pockets can get all their edges at once
+- Two curved edges that meet in a sharp corner, like the rim of half a disc, keep that
+  corner between their rounds
 - `fillet_varying` changes the radius evenly between stops along an edge. A closed
   rim has no start for the first stop, so it is refused with `BadEdge`
 - `chamfer` takes one distance, two, or a distance and an angle. The last two need
   a reference face
 
 Refused: a round that does not fit on its faces, or that has a second wall or part
-within 0.1 mm behind them (`TooLarge`), and corners between
-curved faces, corners with different sizes, and corners with two inner and two
-outer edges (`BadEdge`). There is no setback at corners.
+within 0.1 mm behind them (`TooLarge`), and corners with different sizes, and
+corners with two inner and two outer edges (`BadEdge`). There is no setback at corners.
+A round is also `TooLarge` in the narrow side of a crotch, where a ball of that size
+would come back into its own round. On a 24 mm pipe with an 18 mm arm that leans over by
+45 degrees, 2 mm fits and 3 mm does not.
 
 ## Walls
 
@@ -337,27 +341,40 @@ thinner than a minimum**, ask for 0.02 mm more and check it with `thinnest_wall`
 
 A curved wall can come out slightly thinner than asked, since the facets of its outside lie
 inside of the curve. A tube cut from two cylinders lost up to 0.0096 mm with the default and
-0.0019 mm with `Tolerance.new(0.002, 4.0)`. `shell` measures from the facets, and boxes with
-rounded edges lost less than 0.001 mm. After `fillet` and `shell` on another shape, 0.018 mm
-was seen. In a bend, the facets of a swept passage reach a little into the wall on the inner
-side: 0.006 mm for a passage of 10 mm in a bend of 20 mm.
+0.0019 mm with `Tolerance.new(0.002, 4.0)`. In a bend, the facets of a swept passage reach a little into the
+wall on the inner side: 0.006 mm for a passage of 10 mm in a bend of 20 mm.
 
 A surface that curves both ways, such as a ball, can be off by twice the tolerance: a ball of 20 mm was
 0.019 mm off with the default. Where three rounds meet in a corner, `fillet` can miss the ball there by about 2.5 times the
 tolerance: 0.022 mm with the default, and 0.005 mm with `Tolerance.new(0.002, 4.0)`.
 [recipes.md](recipes.md#compare-a-curved-surface-with-its-true-shape) shows how to measure that.
 
-A step that starts from facets follows those facets, not the curve they stand for, so
-the errors add up. After a `fillet` and a `shell` the inside can be 0.01 mm off from the
-round and another 0.01 mm from the wall. To stay within 0.01 mm over two such steps,
-give both of them half of it:
+`shell` and `offset` put the new surface at the right distance from the true round face, not from
+its facets. That works for rods, cones, balls and rings, and for a `fillet` along a straight edge
+between flat faces, around the rim of a rod or hole, and at a corner of a block. A bowl with
+rounded edges and a 2 mm wall has its inside exactly in place, and the wall is 1.995 mm in the
+middle of its facets. A pointed cone that grows gets a ball around its tip, and one that shrinks
+keeps a sharp tip.
+
+What is left of a thin part after `offset` or `shell` stays, down to about the tolerance: a loose part or
+a closed gap that is thinner than 0.012 mm at the default, and 0.04 mm beside coarse facets, goes away
+when something thicker is left. A part or gap that was as thin before always stays.
+
+Behind a round in an inner corner the facets grow with the radius. A 1.2 mm wall behind a 2 mm round
+has its inside at 3.2 mm, so its facets stray 1.6 times as far, up to 0.016 mm.
+
+Other round faces have no simple surface, such as the round where two rods cross or anything
+read from a file. A step that starts there follows the facets, so the errors add up: 0.01 mm for
+each step. To stay within 0.01 mm over two such steps, give both of them half of it:
 
 ```blood
-fn bowl() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
+fn pipe_tee() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
     let fine = cad.Tolerance.new(0.005, 8.0)?
-    let block = cad.box(100.0, 64.0, 28.0)?
-    let soft = cad.fillet(block, block.edges_at([cad.v3(0.0, 0.0, 14.0)])?, 4.0, fine)?
-    cad.shell(soft, soft.faces_at([cad.v3(50.0, 32.0, 28.0)])?, 2.0, fine)?
+    let bar = cad.cylinder(3.0, 16.0, .{ centered: true, axis: cad.X_AXIS, tolerance: fine })?
+    let tee = cad.union(bar, cad.cylinder(2.0, 10.0, .{ tolerance: fine })?)?
+    let soft = cad.fillet(tee, tee.edges_at([cad.v3(2.0, 0.0, 3.0)])?, 0.6, fine)?
+    let ends = soft.faces_at([cad.v3(-8.0, 0.0, 0.0), cad.v3(8.0, 0.0, 0.0), cad.v3(0.0, 0.0, 10.0)])?
+    cad.shell(soft, ends, 0.6, fine)?
 }
 ```
 

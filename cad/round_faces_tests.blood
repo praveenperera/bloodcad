@@ -1,0 +1,119 @@
+namespace cad
+
+/// How many triangles lie on a face with this surface
+fn triangles_on_surface(s: Solid, wanted: Surface) -> u64 {
+    let n: u64 = 0
+    for t in 0..s.triangle_count() { if s.surface_at(3 * t).is_flush_with(wanted) { n += 1 } }
+    n
+}
+
+/// The farthest that a corner of a known round face lies from its true surface
+fn worst_height(s: Solid) -> f64 {
+    let worst: f64 = 0.0
+    for h in 0..s.corners.len() { if s.round_at(h) is .Some(at) { worst = worst.max(at.1.abs()) } }
+    worst
+}
+
+test "a round knows its surface" {
+    let b = box(40.0, 30.0, 20.0)?
+    let soft = fillet(b, b.edges_at([v3(0.0, 0.0, 10.0)])?, 4.0)?
+    assert triangles_on_surface(soft, .Cylinder { axis: Axis { through: v3(4.0, 4.0, 0.0), direction: Z_AXIS }, radius: 4.0, hollow: false }) > 20
+    let all = fillet(b, every_edge(b)?, 4.0)?
+    assert triangles_on_surface(all, .Sphere { center: v3(4.0, 4.0, 4.0), radius: 4.0, hollow: false }) > 50
+    let rod = cylinder(15.0, 30.0)?
+    let cup = fillet(rod, rod.edges_at([v3(15.0, 0.0, 0.0)])?, 5.0)?
+    assert triangles_on_surface(cup, .Torus { axis: Axis { through: v3(0.0, 0.0, 5.0), direction: Z_AXIS }, ring_radius: 10.0, tube_radius: 5.0, hollow: false }) > 1000
+    // the foot of a boss is hollow, and its ring runs around outside of the boss
+    let boss = union(box(40.0, 40.0, 5.0)?, cylinder(8.0, 20.0, .{ at: v3(20.0, 20.0, 0.0) })?)?
+    let foot = fillet(boss, boss.edges_at([v3(28.0, 20.0, 5.0)])?, 3.0)?
+    assert triangles_on_surface(foot, .Torus { axis: Axis { through: v3(20.0, 20.0, 8.0), direction: Z_AXIS }, ring_radius: 11.0, tube_radius: 3.0, hollow: true }) > 1000
+}
+
+test "the round where two rods cross is one free face" {
+    let s = union(cylinder(10.0, 60.0, .{ centered: true, axis: X_AXIS })?, cylinder(6.0, 40.0)?)?
+    let made = fillet(s, s.edges_at([v3(6.0, 0.0, 10.0)])?, 2.0)?
+    let free: Vec<u64> = [t for t in 0..made.triangle_count() if made.surface_at(3 * t) is .Free]
+    assert free.len() > 500
+    for t in free { assert made.face_numbers()[t] == made.face_numbers()[free[0]] }
+    assert triangles_on_surface(made, .Cylinder { axis: Axis { through: ORIGIN, direction: X_AXIS }, radius: 10.0, hollow: false }) > 100
+}
+
+test "the inside of a wall lies on the true surface behind a round" {
+    let rod = cylinder(15.0, 30.0)?
+    let cup = fillet(rod, rod.edges_at([v3(15.0, 0.0, 0.0)])?, 5.0)?
+    let inside = offset(cup, -2.0)?
+    let ring = Axis { through: v3(0.0, 0.0, 5.0), direction: Z_AXIS }
+    assert triangles_on_surface(inside, .Torus { axis: ring, ring_radius: 10.0, tube_radius: 3.0, hollow: false }) > 1000
+    assert triangles_on_surface(inside, .Cylinder { axis: ring, radius: 13.0, hollow: false }) > 100
+    assert worst_height(inside) < 1e-9 && near(inside.volume(), offset(cup, -2.0, Tolerance.new(0.001, 3.0)?)?.volume(), 0.01)
+    let bowl = shell(cup, cup.faces_at([v3(0.0, 0.0, 30.0)])?, 2.0)?
+    assert sound(bowl) && worst_height(bowl) < 1e-9
+    assert triangles_on_surface(bowl, .Torus { axis: ring, ring_radius: 10.0, tube_radius: 3.0, hollow: true }) > 1000
+    // the foot of a boss, whose corners lie up to a chord off the round, stays as close
+    let boss = union(box(40.0, 40.0, 5.0)?, cylinder(8.0, 20.0, .{ at: v3(20.0, 20.0, 0.0) })?)?
+    let foot = fillet(boss, boss.edges_at([v3(28.0, 20.0, 5.0)])?, 3.0)?
+    let more = offset(foot, 1.0)?
+    assert worst_height(foot) < 0.011 && sound(more) && worst_height(more) < 0.011
+    assert triangles_on_surface(more, .Torus { axis: Axis { through: v3(20.0, 20.0, 8.0), direction: Z_AXIS }, ring_radius: 11.0, tube_radius: 2.0, hollow: true }) > 1000
+}
+
+test "a pointed cone shrinks and can be hollow" {
+    let s = cone(10.0, 0.0, 20.0)?
+    // 1 mm from sides that rise by 2 for each mm, the tip comes down by the root of 5
+    let made = offset(s, -1.0)?
+    assert sound(made) && (made.bounds().high.z - (20.0 - 5.0f64.sqrt())).abs() < 1e-6 && near(made.bounds().low.z, 1.0, 1e-9)
+    let height = 19.0 - 5.0f64.sqrt()
+    let room = std.f64.PI * height * height * height / 12.0
+    assert near(made.volume(), room, 0.004 * room)
+    let shelled = hollow(s, 1.0)?
+    assert sound(shelled) && shelled.shell_count() == 2 && near(shelled.volume(), s.volume() - made.volume(), 1e-6)
+}
+
+/// Volume of a cone together with all points within `d` of it, by the formula of Steiner for convex solids
+fn grown_cone(r: f64, h: f64, d: f64) -> f64 {
+    let pi = std.f64.PI
+    let slant = (r * r + h * h).sqrt()
+    let rim = pi * r * (pi / 2.0 + std.f64.atan2(r, h))
+    pi * r * r * h / 3.0 + pi * r * (r + slant) * d + (rim + pi * h) * d * d + 4.0 / 3.0 * pi * d * d * d
+}
+
+test "a pointed cone grows a ball at its tip" {
+    let sharp = cone(10.0, 0.0, 20.0)?
+    let grown = offset(sharp, 1.0)?
+    assert sound(grown) && grown.shell_count() == 1
+    assert near(grown.bounds().high.z, 21.0, 1e-6) && near(grown.bounds().low.z, -1.0, 1e-6)
+    assert near(grown.volume(), grown_cone(10.0, 20.0, 1.0), 8.0)
+    let upside_down = offset(cone(0.0, 10.0, 20.0)?, 1.0)?
+    assert sound(upside_down) && near(upside_down.volume(), grown.volume(), 1e-3) && near(upside_down.bounds().low.z, -1.0, 1e-6)
+    let flat = offset(cone(10.0, 0.0, 3.0)?, 2.0)?
+    assert sound(flat) && near(flat.bounds().high.z, 5.0, 1e-6) && near(flat.volume(), grown_cone(10.0, 3.0, 2.0), 6.0)
+}
+
+test "a cone that is cut through its tip and a pointed pit grow a ball there too" {
+    let part = offset(cut(cone(10.0, 0.0, 20.0)?, box(30.0, 30.0, 30.0, .Corner(v3(0.0, 0.0, -1.0)))?)?, 1.0)?
+    assert sound(part) && part.shell_count() == 1 && near(part.bounds().high.z, 21.0, 1e-6)
+    // the pit from z = -2 on, as a cone 1 mm larger up to where the ball around its tip takes over
+    let pit = offset(cut(box(30.0, 30.0, 30.0, .Center(v3(0.0, 0.0, 12.0)))?, cone(10.0, 0.0, 20.0, .{ at: v3(0.0, 0.0, -3.0) })?)?, -1.0)?
+    let pi = std.f64.PI
+    let lean = 5.0f64.sqrt()
+    let (foot, neck, cap) = (9.5 + lean / 2.0, 2.0 / lean, 1.0 - 1.0 / lean)
+    let gone = pi * (19.0 + 1.0 / lean) / 3.0 * (foot * foot + foot * neck + neck * neck) + pi * cap * cap * (3.0 - cap) / 3.0
+    assert sound(pit) && pit.shell_count() == 1 && near(pit.volume(), 28.0 * 28.0 * 28.0 - gone, 5.0)
+}
+
+test "a rod that ends in half a ball knows it, also inside of a wall" {
+    let rod = cylinder(5.0, 20.0)?
+    let made = fillet(rod, rod.edges_at([v3(5.0, 0.0, 20.0)])?, 5.0)?
+    let ball = Surface.Sphere { center: v3(0.0, 0.0, 15.0), radius: 5.0, hollow: false }
+    assert triangles_on_surface(made, ball) > 500
+    let inside = offset(made, -1.0)?
+    assert triangles_on_surface(inside, .Sphere { center: v3(0.0, 0.0, 15.0), radius: 4.0, hollow: false }) > 500
+}
+
+test "a layer carries only the round faces that it stands on" {
+    let plate = box(24.0, 24.0, 3.0)?
+    for i in 0..3 { for j in 0..3 { plate = cut(plate, cylinder(2.0, 5.0, .{ at: v3(4.0 + 8.0 * i.to_f64(), 4.0 + 8.0 * j.to_f64(), -1.0) })?)? } }
+    let made = offset(plate, -0.2)?
+    // copies of all faces for each part of the layer would make it many hundreds
+    assert made.is_sound() && made.face_count() < 6 * plate.face_count()
+}
