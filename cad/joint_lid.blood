@@ -1,0 +1,62 @@
+namespace cad
+
+/// A lid that screws onto a neck
+@derive(Copy) pub struct ScrewLidSpec {
+    /// Diameter of the neck across the crests of its thread
+    pub diameter: f64
+    /// How far the thread goes up in one turn
+    pub pitch: f64 = 3.0
+    /// How long the neck is above its flange, all of it with a thread
+    pub height: f64
+    /// The walls of the neck behind the thread and of the lid, the flange and the floor of the lid
+    pub wall: f64 = 1.6
+    pub clearance: f64 = 0.25
+    /// Closes against the clock, as on the left side of a fan
+    pub left_handed: bool = false
+}
+
+/// The neck of a jar and its lid, with a thread that prints
+///
+/// The flanks lean by 45 degrees, so both halves print upright without support, the lid with its opening up. The neck
+/// is an open tube on a flange, to join to your own box. `clearance` is the gap between the flanks. The lid stops
+/// this far above the flange, and friction alone keeps it from turning back
+pub fn screw_lid(spec: ScrewLidSpec) -> Joint fails { ShapeError, JointError, FeatureError } {
+    let (c, wall, pitch) = (spec.clearance, spec.wall, spec.pitch)
+    joint_size("clearance", c, JOINT_GAP)?
+    joint_size("wall", wall, JOINT_WALL)?
+    // a finer thread is lost in the lines of the nozzle
+    joint_size("pitch", pitch, 1.5)?
+    joint_size("diameter", spec.diameter, 0.0)?
+    let (crest, root) = (0.125f64, 0.25f64)
+    let depth = (1.0 - crest - root) / 2.0 * pitch
+    // a gap across a slope of 45 degrees is longer along the radius, and facets take a little of it
+    let gap = (c + JOINT_FACET) * JOINT_SLANT
+    joint_overlap(depth - gap)?
+    // less than one and a half turns would let the lid tilt
+    joint_size("height", spec.height, (1.5 * pitch).max(2.0 * depth + 0.1))?
+    let (neck, nut) = ((spec.diameter - gap) / 2.0, (spec.diameter + gap) / 2.0)
+    let hole = neck - depth - wall
+    joint_size("opening of the neck", 2.0 * hole, 2.0)?
+    let edge = nut + JOINT_FACET + wall
+    let options = ThreadOptions { crest, root, depth: .Some(depth), left_handed: spec.left_handed }
+
+    let rod = threaded_rod(spec.diameter, pitch, spec.height, gap, options)?.moved(Affine.shift(v3(0.0, 0.0, wall)))?
+    // reaches into the thread a little, so that both share more than a face
+    let flange = joint_lathe([v2(0.0, 0.0), v2(edge, 0.0), v2(edge, wall), v2(neck - depth, wall), v2(neck - depth, wall + depth), v2(0.0, wall + depth)])?
+    let first = cut(union(flange, rod)?, joint_lathe([v2(0.0, -1.0), v2(hole, -1.0), v2(hole, spec.height + wall + 1.0), v2(0.0, spec.height + wall + 1.0)])?)?
+
+    // the lid is made around the neck, and then turned over to print
+    let (rim, top) = (wall + c, wall + c + spec.height + wall)
+    let hand: f64 = if spec.left_handed { -1.0 } else { 1.0 }
+    // the thread of the lid starts higher, and has to go on where that of the neck is by then
+    let ahead = hand * 360.0 * (c - 0.01 * pitch) / pitch
+    let tool = thread_cutter(spec.diameter, pitch, spec.height, gap, options)?.moved(Affine.turn_z(ahead).then(Affine.shift(v3(0.0, 0.0, rim))))?
+    let second = cut(joint_lathe([v2(0.0, rim), v2(edge, rim), v2(edge, top), v2(0.0, top)])?, tool)?
+    let place = joint_flipped(top)
+    let play = 2.0 * c + 0.1
+    Joint {
+        first, second: second.moved(place.inverse().map())?, place, clearance: c,
+        way_in: [JointTravel { place, from: hand * 360.0 * (spec.height + 2.0 * c) / pitch, to: 0.0, moves: screw_moves(Axis {}, hand * pitch) }],
+        holds: [JointHold { along: d, play } for d in [X_AXIS, X_AXIS.reversed(), Y_AXIS, Y_AXIS.reversed(), Z_AXIS, Z_AXIS.reversed()]],
+    }
+}

@@ -1,8 +1,8 @@
 # Joints
 
-Joints for 3D printing: hinges, snap fits, slides, latches, ball joints, bayonets
-and pockets for bought parts. Each is a function that takes sizes and a clearance,
-and gives both halves as solids.
+Joints for 3D printing: hinges, snap fits, slides, latches, ball joints, bayonets,
+lids with threads and pockets for bought parts. Each is a function that takes sizes
+and a clearance, and gives both halves as solids.
 
 ```blood
 /// A box and its lid on one hinge, printed flat and in one piece
@@ -28,6 +28,7 @@ fn case() -> cad.Joint fails { cad.ShapeError, cad.JointError, cad.MotionError, 
 | `bolt_latch` | A bolt that slides in its housing, printed in place, and a keeper | Flat |
 | `ball_joint` | A ball on a stem, and a socket with fingers | The ball on its flat end, the socket with its opening up |
 | `bayonet` | A plug with lugs, and a cap that turns to lock | Upright, the cap with its opening up |
+| `screw_lid` | A neck with a thread, and its lid | Upright, the lid with its opening up |
 | `insert_pocket` | A hole for a heat-set insert | Opening up |
 | `nut_pocket` | A slot for a hex or square nut from the side. `hex_nut` and `square_nut` know M3 to M8 | Screw level, slot open at the top |
 | `bearing_seat` | A seat for a ball bearing, such as `BEARING_608` | Opening up |
@@ -56,7 +57,8 @@ proves that they go together, that they keep their clearance over the whole rang
 that they stop in every direction of `holds`. Call it again after you join your own
 parts. It takes about a second in a release build and several in a debug build. Round
 halves turn by one facet only, but by the whole range once you add to them. That takes
-3 seconds for a ring of 20 mm and up to 30 for one of 200 mm, in a release build.
+3 seconds for a ring of 20 mm and up to 30 for one of 200 mm, in a release build. A lid
+takes about 2 seconds for each turn until it is closed.
 
 A function refuses sizes that do not work, and the error names the size:
 
@@ -230,13 +232,21 @@ fn wheel_mount() -> cad.Solid fails { cad.ShapeError, cad.JointError, cad.Motion
 }
 ```
 
+`screw_lid`:
+
+```blood
+/// The neck of a small bottle, and its lid. A `check` takes seconds here, so call it once your sizes are final
+fn bottle() -> cad.Joint fails { cad.ShapeError, cad.JointError, cad.FeatureError } {
+    cad.screw_lid(cad.ScrewLidSpec { diameter: 12.0, height: 4.5 })?
+}
+```
+
 ## Limits
 
 - Nothing holds a `snap_fit` along its width. Use two, or a guide
-- Nothing but friction keeps a `bolt_latch` closed or a `bayonet` locked
+- Nothing but friction keeps a `bolt_latch` closed, or a `bayonet` or a `screw_lid` locked
 - An insert melts into the wall of its hole, so both overlap in place. Your own part
   around it must end level with the block, or `check` calls the insert blocked
 - Your own parts do not bend, and `check` does not look for one that stands where a beam,
   a finger or a rim has to bend to. Leave room there
 - Strain is an estimate. Print one and try it before you make many
-- Lids with threads are not here yet

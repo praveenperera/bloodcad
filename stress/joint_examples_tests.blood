@@ -105,3 +105,8 @@ fn wheel_mount() -> cad.Solid fails { cad.ShapeError, cad.JointError, cad.Motion
     let plate = cad.box(50.0, 30.0, high, .Corner(cad.v3(-25.0, -15.0, 0.0)))?
     cad.cut(plate, pocket.cutter)?
 }
+
+/// The neck of a small bottle, and its lid. A `check` takes seconds here, so call it once your sizes are final
+fn bottle() -> cad.Joint fails { cad.ShapeError, cad.JointError, cad.FeatureError } {
+    cad.screw_lid(cad.ScrewLidSpec { diameter: 12.0, height: 4.5 })?
+}

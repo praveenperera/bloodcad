@@ -1,0 +1,51 @@
+namespace cad
+
+fn lid_jar(left_handed: bool = false) -> Joint fails { ShapeError, JointError, FeatureError } {
+    screw_lid(ScrewLidSpec { diameter: 14.0, height: 5.0, pitch: 2.5, left_handed })?
+}
+/// The check of a lid over a part of its way in. All of the way takes long, and looks the same in the middle
+fn lid_flaws(j: Joint, from: f64, to: f64) -> str fails { ShapeError, MotionError } {
+    let t = j.way_in[0].clone()
+    joint_flaws(Joint { holds: [], way_in: [JointTravel { from, to, ..t }], ..j.clone() })?
+}
+
+test "a lid finds its thread" {
+    let j = lid_jar()?
+    let start = j.way_in[0].from
+    // two turns and the gap above the flange
+    assert near(start, 360.0 * 5.5 / 2.5, 1e-9)
+    assert lid_flaws(j, start, start - 120.0)? == ""
+}
+test "a lid closes" { assert lid_flaws(lid_jar()?, 60.0, 0.0)? == "" }
+test "a lid with a left-handed thread closes" { assert lid_flaws(lid_jar(true)?, -60.0, 0.0)? == "" }
+test "a lid keeps its gap, holds, and jams if it is turned the wrong way" {
+    let j = lid_jar()?
+    let lid = j.second().moved(j.place.map())?
+    assert fit(j.first(), lid) is .Apart { gap } && near(gap, 0.25, 1e-3)
+    assert joint_verdict(Joint { way_in: [], ..j.clone() })? == "ok"
+    // a straight pull is stopped by the flanks, once the lid has closed the gap across them and what facets add to it
+    let pull = Motion.new(0.0, 1.0)?.with_part("neck", j.first(), [])?.with_part("lid", lid, [.Slide { along: Z_AXIS, ratio: 1.0 }])?
+    let .Some(stop) = motion_met(pull.check()?) else { assert false; return }
+    assert stop.value > 0.25 * JOINT_SLANT && stop.value < 0.26 * JOINT_SLANT
+    let wrong = Motion.new(0.0, 360.0)?.with_part("neck", j.first(), [])?.with_part("lid", lid, screw_moves(Axis {}, -2.5))?
+    assert motion_met(wrong.check()?) is .Some(_)
+}
+
+fn lid_refused(s: ScrewLidSpec) -> str fails { ShapeError, JointError, FeatureError } {
+    try { let _ = screw_lid(s)?; "made" } catch {
+        JointError.BadSize { name } => "bad $name"
+        JointError.TooSmall { name, .. } => "small $name"
+        JointError.TooLarge { name, .. } => "large $name"
+        JointError.NoHold { .. } => "no hold"
+        _ => ?
+    }
+}
+test "lids that cannot be printed or do not hold are refused" {
+    let lid = ScrewLidSpec { diameter: 14.0, height: 5.0, pitch: 2.5 }
+    assert lid_refused(lid)? == "made"
+    assert lid_refused(ScrewLidSpec { clearance: 0.0, ..lid })? == "small clearance" && lid_refused(ScrewLidSpec { wall: 0.4, ..lid })? == "small wall"
+    assert lid_refused(ScrewLidSpec { pitch: 1.0, ..lid })? == "small pitch" && lid_refused(ScrewLidSpec { height: 3.0, ..lid })? == "small height"
+    assert lid_refused(ScrewLidSpec { diameter: std.f64.NAN, ..lid })? == "bad diameter" && lid_refused(ScrewLidSpec { diameter: 6.0, ..lid })? == "small opening of the neck"
+    // the crests would pass each other
+    assert lid_refused(ScrewLidSpec { clearance: 0.4, ..lid })? == "no hold"
+}
