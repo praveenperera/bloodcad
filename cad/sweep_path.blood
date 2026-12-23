@@ -162,7 +162,7 @@ fails { FeatureError } {
     for i in 1..stops.len() { if !(stops[i].at > stops[i - 1].at) { fail .Mismatch } }
     if !(o.twist.abs() <= 360_000.0) { fail .BadAngle }
     let flat: Vec<Section> = [Section.at_height(s.profile.clone(), 0.0) for s in stops]
-    let (outline, rows, flats) = matched_rings(flat, o.tolerance)?
+    let (outline, rows, flats) = matched_rings(flat, plain_walls(flat)?, o.tolerance)?
     let reach: f64 = 0.0
     for r in rows { for p in r { reach = reach.max(p.len()) } }
     let way = [s.at for s in stops]
