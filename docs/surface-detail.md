@@ -210,8 +210,8 @@ let t = knob.raised_texture(map, side, .{ span: .Around(8), height: 12.0, relief
 
 ## What a nozzle can print
 
-`Nozzle` checks before printing whether a detail will survive a 0.4 mm line width and
-0.2 mm layers (or custom sizes via `Nozzle.new`):
+`Nozzle` checks before printing whether a detail will survive the lines of a 0.4 mm nozzle: 0.45 mm wide, as OrcaSlicer
+draws them by default, in 0.2 mm layers. Use `Nozzle.new` for other sizes:
 
 ```blood
 let nozzle = cad.Nozzle.standard()
@@ -226,11 +226,14 @@ let waves = nozzle.texture(t, .Upright)             // detail_left, depth_shows,
 
 | Check | Passes when |
 | --- | --- |
-| `strokes_hold`, `gaps_hold` | A round line fits into every stroke and every gap, no letter breaks or joins its neighbor, a tip loses at most two lines, a notch at most five, and all corners together less than a tenth of the area |
+| `strokes_hold`, `gaps_hold` | Every stroke has `least_stroke`, 0.5 mm here. A round line fits into every gap, no letter breaks or joins its neighbor, a tip loses at most two lines, a notch at most five, and all corners together less than a tenth of the area |
 | `depth_shows` | The detail is at least two layers deep on a face that looks up, or half a line on an upright face |
-| `ledges_hold` | Letters on an upright face stand out by two lines at most, 0.8 mm here. Farther out their lower side needs support |
+| `ledges_hold` | Letters on an upright face stand out by two lines at most, 0.9 mm here. Farther out their lower side needs support |
 | `holds` for a grip | After the line has rounded crests and grooves, half of the depth and 0.2 mm are left, and no flank leans out by more than 45 degrees |
 | `holds` for a texture | The depth shows, at least half of the ups and downs is left after the line has rounded them, and nothing on an upright face leans out by more than 45 degrees |
+
+`least_stroke` is a ninth more than the line, since OrcaSlicer [leaves out](orcaslicer.md#several-filaments) strokes that are
+not wider than it. `least_stroke_on_bed` is 0.55 mm here. `kit` uses the same two numbers for its `body-width` check.
 
 The first is geometry. The others are rules of thumb, which no print has tested yet.
 [examples/knob](../examples/knob) uses all of them.

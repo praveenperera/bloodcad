@@ -62,8 +62,8 @@ test "each fault of a single part is found with its measured value" {
         let _ = hollow.part("shell", cad.cut(low, cube)?)?
         let all = found(hollow)?
         assert all.len() == 2 && is_fault(all[0], .Hollows, .Warned, 1.0) && is_fault(all[1], .Overhang, .Warned, 100.0)
-        std.test.assert_eq("warnings", tally(checks_of(hollow)?), "6 passed, 2 warnings")
-        std.test.assert_eq("good", tally(checks_of(d)?), "10 checks passed")
+        std.test.assert_eq("warnings", tally(checks_of(hollow)?), "7 passed, 2 warnings")
+        std.test.assert_eq("good", tally(checks_of(d)?), "11 checks passed")
 
         // 300 mm wide, so 22 mm hang over each side. 300 mm high, so 44 mm are over the top
         let wide = fault(block(300.0, 10.0, 10.0, cad.ORIGIN)?, .{})?
@@ -117,7 +117,7 @@ test "each fault of a single part is found with its measured value" {
         }
         // a part that allows none is told where even a speck is
         let nib = cad.union(block(10.0, 10.0, 10.0, cad.v3(0.0, 0.0, 5.0))?, block(1.08, 0.08, 1.0, cad.v3(4.54, 0.0, 5.5))?)?
-        assert fault(nib, .{ most_overhang: .Some(0.0) })?.text.contains("Those faces lie inside 0.08 x 0.08 x 0 mm around (5.04, 0, 5)")
+        assert fault(nib, .{ most_overhang: .Some(0.0), least_width: .Some(0.0) })?.text.contains("Those faces lie inside 0.08 x 0.08 x 0 mm around (5.04, 0, 5)")
         let turned = Design.new(Printer.unmeasured())
         let _ = turned.part("mushroom", mushroom, .{ print: cad.Affine.turn_x(180.0) })?
         assert found(turned)?.is_empty()
@@ -231,8 +231,10 @@ test "surfaces that fold or touch are found in the triangles of the file" {
         let d = Design.new(Printer.unmeasured())
         let _ = d.part("touching", loose_pair(cad.v3(10.0, 10.0, 0.0))?, .{ bodies: 2 })?
         let all = found(d)?
-        assert all.len() == 3 && all[0].kind == .Closed && all[0].outcome == .Failed && all[0].measured.is_none()
+        assert all.len() == 4 && all[0].kind == .Closed && all[0].outcome == .Failed && all[0].measured.is_none()
         assert all[0].text.contains("joins 4 triangles in place of 2") && is_fault(all[1], .BodyGap, .Failed, 0.0) && is_fault(all[2], .FirstLayer, .Warned, 0.0)
+        // level cuts of it have areas that meet in a point
+        assert all[3].kind == .BodyWidth && all[3].outcome == .Warned && all[3].measured is .None
     }
 }
 

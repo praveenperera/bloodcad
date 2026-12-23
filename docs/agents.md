@@ -106,7 +106,7 @@ build/bitstand export bits=8 --out out/bitstand
 printer: no profile, so its bed, fits and allowances are defaults. Nobody has measured them on your printer
 bitstand
   part stand: 109.6 x 18.95 x 25 mm, 44767.4 mm3, plate 1, thinnest wall 2 mm at (-48.0819, -2.1154, 1)
-  8 checks passed
+  9 checks passed
 ```
 
 Give the person `out/bitstand/bitstand.3mf` for OrcaSlicer. Changing a dimension needs no new
@@ -243,13 +243,13 @@ with a star; the rest are up to you.
 
 | | Rule |
 | --- | --- |
-| Walls | At least 0.8 mm, which is two lines. 1.2 mm or more if they carry a load |
+| Walls * | At least 0.8 mm, which is about two lines. 1.2 mm or more if they carry a load. Below 0.5 mm, OrcaSlicer may leave out a wall or rib, and `body-width` warns. If you want a wall of a single line, say so with `least_width`: [models.md](models.md#parts) |
 | Floors and lids | At least 0.8 mm |
 | Overhangs * | Angles up to 50° from vertical print without supports, as do ledges up to 1 mm wide, bridges up to 20 mm, horizontal round holes up to 8 mm, and rounded edges on the bed up to a 5 mm radius, although `check` warns about them. For all others: [recipes.md](recipes.md#is-this-overhang-fine) |
 | Edges in the air * | The lowest edge of a bar or link needs something below it, even when its sides are steep: [recipes.md](recipes.md#what-to-do-about-mid-air) |
 | Gaps between parts * | `printer.gap(.Sliding)` and other fits give the size, and `clearance` checks it. When the person gives a number, use that and check it with `.Gap(0.2)`: [models.md](models.md#fits). For a part with several `bodies` that prints in one piece, `body-gap` checks the gaps between them automatically |
 | Round holes | Print slightly undersized. `printer.hole(8.0)` gives the size to model for an 8 mm vertical hole |
-| Letters | Strokes of at least 0.5 mm, and gaps of at least 0.4 mm: [text.md](text.md#sizes) |
+| Letters * | Strokes and gaps of at least 0.5 mm: [text.md](text.md#sizes) |
 | Parts that move * | Loose parts settle until they touch, so leave room above and beside them for the combined gaps below them. `movement` checks a full turn or slide, including with the parts settled: [models.md](models.md#parts-that-move). `play` checks that a lid comes off, or that a stop catches a slider: [models.md](models.md#how-far-a-part-can-go) |
 | Bed * | Each part must fit. Multiple parts are distributed across plates automatically: [models.md](models.md#parts). `split` cuts an oversized part into pieces with pins or dovetails: [models.md](models.md#parts-larger-than-the-bed) |
 
@@ -336,7 +336,7 @@ A refused step or a failed check writes no file. Do not work around it by droppi
 | `FAIL contact` | The part stands on a point or an edge. Turn it with `print` |
 | `FAIL overlap`, `FAIL clearance` | Two parts interfere, or their gap does not match the required size. Inspect it with `--zoom` |
 | `FAIL overlap ... body` | Two bodies of a part share material. Cut one out of the other, see [models.md](models.md#several-filaments) |
-| `WARN body-width` | A stroke of one color is hardly wider than a line of a 0.4 mm nozzle, so the slicer may leave it out, and an empty groove stays. Make the letters larger or bolder |
+| `WARN body-width` | A wall, rib or stroke is hardly wider than a line of a 0.4 mm nozzle, so the slicer may leave it out without a message. Make it thicker, or the letters larger or bolder. For a thin wall that you want, set `least_width` to its width |
 | `FAIL movement` | Two parts meet while they move. The message has the angle or travel, the place and the depth. Move them apart there, or check the axis that you gave |
 | `FAIL rest ... to climb` | The parts settle lower than modeled, and one hits an obstacle there. Reduce the gaps below it, lower what is in its way, or give it more room. The message reports how far each part sinks |
 | `FAIL rest ... falls off` | Nothing is under a loose part. Name what keeps it with `holds` or `joins`, or the design lets it fall out |
@@ -415,5 +415,6 @@ An error in one package stops every other build in the workspace, and a package 
 - `fillet` and `chamfer` refuse corners where edges of different sizes meet.
   [features.md](features.md) lists the limits of each feature. `blend` rounds the seam between any two solids, see [fields.md](fields.md#smooth-joins).
 - The checks only inspect geometry. They know nothing about strength or whether a fit works after
-  printing. `check` prints the thinnest wall found by `cad.Solid.thinnest`, but does not judge it.
+  printing. `check` prints the thinnest wall found by `cad.Solid.thinnest`. It judges only walls and
+  strokes that are too thin seen from above, not thin floors or lids.
 - Nothing made with BloodCAD has been printed yet.

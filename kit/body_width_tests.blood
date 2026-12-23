@@ -10,7 +10,7 @@ test "a stroke that is hardly wider than a line warns with its body, and a flat 
             let narrow = [c.clone() for c in checks_of(d)? if c.kind == .BodyWidth && c.outcome != .Passed]
             assert narrow.len() == (if warns { 1 } else { 0 })
             if warns {
-                assert is_fault(narrow[0], .BodyWidth, .Warned, width) && narrow[0].text.contains("body \"letters\"") && narrow[0].at_least == .Some(LEAST_BODY_WIDTH)
+                assert is_fault(narrow[0], .BodyWidth, .Warned, width) && narrow[0].text.contains("body \"letters\"") && narrow[0].at_least == .Some(0.5)
             }
         }
     }
@@ -23,16 +23,80 @@ test "a stroke on the bed has to be wider, since lines of the first layer often 
             let (plate, letters) = inlaid(width)?
             // face down
             let _ = d.part_of_bodies("sign", [Body.new("plate", plate, .Some(white()?)), Body.new("letters", letters, .Some(red()?))], .{ print: cad.Affine.turn_x(180.0) })?
-            let widths = [c.clone() for c in checks_of(d)? if c.kind == .BodyWidth && c.measured is .Some(w) && w < 1.0]
-            assert widths.len() == 1 && widths[0].at_least == .Some(LEAST_BODY_WIDTH_ON_BED) && (widths[0].outcome == .Warned) == warns
+            let narrow = [c.clone() for c in checks_of(d)? if c.kind == .BodyWidth && c.outcome != .Passed]
+            assert narrow.len() == (if warns { 1 } else { 0 })
+            if warns { assert is_fault(narrow[0], .BodyWidth, .Warned, width) && narrow[0].at_least == .Some(0.55) }
         }
     }
 }
 
-/// The width that the check measures for a body beside others, and whether it warns
-fn width_of(solid: cad.Solid) -> (f64, bool) fails { cad.ShapeError } {
-    let c = Body.new("shape", solid).check_width("sign")
-    (c.measured ?? -1.0, c.outcome == .Warned)
+/// The narrowest place of a body beside others, and whether the check warns
+fn width_of(solid: cad.Solid) -> (f64, bool) fails { cad.ShapeError, cad.FeatureError } {
+    let body = Body.new("shape", solid)
+    let warns = body.check_width("sign", false).outcome == .Warned
+    // no part is wider than this, so every width counts
+    if body.narrowest(1e4, 1e4)? is .Some((stroke, _)) { (stroke.size, warns) } else { (-1.0, warns) }
+}
+
+/// A plate of 40 x 20 x 3 mm with a rib of 30 mm along its middle, 4 mm high
+fn ribbed(width: f64) -> cad.Solid fails { cad.ShapeError } {
+    cad.union(cad.box(40.0, 20.0, 3.0, .Center(cad.v3(0.0, 0.0, 1.5)))?, cad.box(30.0, width, 5.0, .Center(cad.v3(0.0, 0.0, 4.5)))?)?
+}
+
+/// The check of the widths of a part with a single body
+fn part_width(solid: cad.Solid, options: PartOptions = PartOptions {}) -> Check needs { std.tasks.Tasks } fails { Error, cad.ShapeError } {
+    let d = Design.new(Printer.unmeasured())
+    let _ = d.part("part", solid, options)?
+    let found = [c.clone() for c in checks_of(d)? if c.kind == .BodyWidth]
+    assert found.len() == 1
+    found[0].clone()
+}
+
+test "a thin rib of a part in one body warns once with its place" {
+    provide { std.tasks.PoolTasks } {
+        let thin = part_width(ribbed(0.4)?)?
+        assert is_fault(thin, .BodyWidth, .Warned, 0.4) && thin.at_least == .Some(0.5) && !thin.text.contains("body")
+        // halfway up the rib
+        std.test.assert_eq("place", thin.text.contains(", 5) with the part turned the way it prints"), true)
+        let wide = part_width(ribbed(0.5)?)?
+        for degrees in [7.0f64, 33.0, 61.0] { assert part_width(ribbed(0.5)?, .{ print: cad.Affine.turn_z(degrees) })?.outcome == .Passed }
+        assert wide.outcome == .Passed && wide.measured is .None && wide.at_least == .Some(0.5)
+        // a wall that starts on the bed needs more, and one on its side is a thin plate
+        let wall = cad.box(60.0, 0.52, 20.0, .Center(cad.ORIGIN))?
+        let on_bed = part_width(wall)?
+        assert is_fault(on_bed, .BodyWidth, .Warned, 0.52) && on_bed.at_least == .Some(0.55)
+        assert part_width(wall, .{ print: cad.Affine.turn_x(90.0) })?.outcome == .Passed
+    }
+}
+
+test "a thin wall that is meant has a limit of its own, and less than that fails" {
+    provide { std.tasks.PoolTasks } {
+        // a lamp shade whose wall is one line
+        let shade = cad.cut(cad.cylinder(20.0, 30.0)?, cad.cylinder(19.58, 40.0, .{ at: cad.v3(0.0, 0.0, -5.0) })?)?
+        assert part_width(shade)?.outcome == .Warned
+        for (least, outcome) in [(0.4f64, Outcome.Passed), (0.0, .Passed), (0.45, .Failed)] {
+            let c = part_width(shade, .{ least_width: .Some(least) })?
+            std.test.assert_eq("$least", (c.outcome, c.at_least), (outcome, .Some(least)))
+        }
+        for bad in [-0.1f64, std.f64.NAN] {
+            let d = Design.new(Printer.unmeasured())
+            let refused = try { let _ = d.part("part", shade, .{ least_width: .Some(bad) })?; "" } catch { Error { reason, .. } => reason, e => "$e" }
+            assert refused.contains("limit below zero")
+        }
+    }
+}
+
+test "thin walls below a round top and where hollows touch are found" {
+    // a rib with a round top on a plate, so no level face is above it
+    let rib = cad.box(30.0, 0.4, 12.0, .Center(cad.v3(0.0, 0.0, 0.0)))?
+    let round = cad.intersect(rib, cad.cylinder(20.0, 1.0, .{ at: cad.v3(0.0, -0.5, -10.0), axis: cad.Y_AXIS })?)?
+    let part = cad.union(cad.box(40.0, 20.0, 3.0, .Center(cad.v3(0.0, 0.0, -1.5)))?, round)?
+    assert (width_of(part)?.0 - 0.4).abs() < 1e-4
+    // two crossing bores of one size touch in two points halfway up, and the wall beside them has 0.3 mm
+    let block = cad.box(20.0, 20.0, 10.0, .Center(cad.ORIGIN))?
+    for axis in [cad.X_AXIS, cad.Y_AXIS] { block = cad.cut(block, cad.cylinder(3.0, 40.0, .{ at: axis.vector().times(-20.0), axis })?)? }
+    let (width, warns) = width_of(cad.union(block, cad.box(30.0, 0.3, 10.0, .Center(cad.v3(0.0, 9.0, 0.0)))?)?)?
+    std.test.assert_eq("$width", (width - 0.3).abs() < 1e-4 && warns, true)
 }
 
 test "a mark without parallel sides is as wide as the largest circle in it" {

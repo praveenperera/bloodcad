@@ -123,15 +123,19 @@ fn hose_elbow() -> Vec<Piece> fails { cad.ShapeError, cad.DrawingError, cad.Feat
     let channel = cad.sweep_between(stops, bend, .{ up: cad.Y_AXIS }, .Straight)?
     let pipe = cad.shell_around(channel, channel.faces_at([cad.ORIGIN, cad.v3(45.0, 0.0, 45.0)])?, 2.4)?
 
-    let neck = cad.union(cad.cylinder(14.4, 22.0, .{ at: cad.v3(0.0, 0.0, -22.0) })?, cad.cylinder(18.0, 3.0, .{ at: cad.v3(0.0, 0.0, -3.0) })?)?
+    // the ends of the pipe are even to 0.0001 mm only, which would leave a slit, so a straight cut trims them by a little more
+    pipe = cad.cut(pipe, cad.box(60.0, 60.0, 10.0, .Center(cad.v3(0.0, 0.0, 0.01 - 5.0)))?)?
+    pipe = cad.cut(pipe, cad.box(10.0, 60.0, 60.0, .Center(cad.v3(44.99 + 5.0, 0.0, 45.0)))?)?
+
+    let neck = cad.union(cad.cylinder(14.4, 22.01, .{ at: cad.v3(0.0, 0.0, -22.0) })?, cad.cylinder(18.0, 3.0, .{ at: cad.v3(0.0, 0.0, -3.0) })?)?
     neck = cad.union(neck, screw_ridge(.{ wall: 14.4, pitch: 3.0, from: -19.0, turns: 4.0, tall: 1.2, foot: 2.0, crest: 0.8 })?)?
     neck = cad.cut(neck, cad.cylinder(12.0, 24.0, .{ at: cad.v3(0.0, 0.0, -23.0) })?)?
 
     let oval = cad.Loop.ellipse(22.0, 7.0)?.drawing()?
     let hole = cad.Loop.circle(2.2)?.drawing()?
     let holes = hole.copies([cad.Affine2.shift(31.6, 0.0), cad.Affine2.shift(-31.6, 0.0), cad.Affine2.shift(0.0, 16.6), cad.Affine2.shift(0.0, -16.6)])?
-    let face = cad.Plane.new(cad.v3(45.0, 0.0, 45.0), cad.Y_AXIS, cad.X_AXIS)?
-    let flange = oval.offset(14.0)?.cut(oval)?.cut(holes)?.on(face).extrude(4.0)?
+    let face = cad.Plane.new(cad.v3(44.99, 0.0, 45.0), cad.Y_AXIS, cad.X_AXIS)?
+    let flange = oval.offset(14.0)?.cut(oval)?.cut(holes)?.on(face).extrude(4.01)?
     let seal = oval.offset(5.4)?.cut(oval.offset(3.0)?)?
     flange = cad.cut(flange, seal.on(cad.Plane.new(cad.v3(47.4, 0.0, 45.0), cad.Y_AXIS, cad.X_AXIS)?).extrude(3.0)?)?
     [Piece { name: "part", solids: [cad.union(cad.union(pipe, neck)?, flange)?] }]

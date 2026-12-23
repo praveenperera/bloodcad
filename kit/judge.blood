@@ -26,7 +26,7 @@ namespace kit
     PlateGap
     /// Material that parts share in the finished object, or that bodies of one part share
     Overlap
-    /// The narrowest place of a body in a part of several, seen from above
+    /// Walls and strokes of a body that are too narrow for the line of a printer, seen from above
     BodyWidth
     /// A gap that the model asked for
     Clearance

@@ -23,7 +23,7 @@ mybox
   part base: 60 x 40 x 25 mm, 13632.0 mm3, plate 1, thinnest wall 2 mm at (27, -18, 1)
   part lid: 60 x 40 x 6 mm, 12717.4 mm3, plate 1, thinnest wall 2 mm at (-30, -20, 1)
   ok   clearance base, lid: 0.2 mm (must be 0.18 to 0.22), sliding
-  19 checks passed
+  21 checks passed
 wrote out/mybox/mybox.3mf
 ...
 ```
@@ -352,6 +352,7 @@ twice, call `part` twice with the same solid, two ids, and a `place` for each. T
 | `most_overhang` | none | The maximum overhang in mm². When set, anything larger fails. Without it, anything over 1 mm² warns |
 | `bed` | none | The name of a flat face to place on the bed, such as `.Some(cad.feature("lid").end())`, instead of `print`. [inspect.md](inspect.md#names) explains how faces get names. Refused if part of the solid extends below it |
 | `most_mid_air` | none | How many places may start in mid-air. When set, more than this fails. Without it, any one warns |
+| `least_width` | none | The minimum width of walls, ribs and strokes in mm, seen from above. When set, anything narrower fails. Without it, anything under 0.5 mm warns, or 0.55 mm on the bed. For a wall of one line that you want, give its width, such as `.Some(0.4)`. `.Some(0.0)` allows everything |
 | `relief` | `.No` | `.ByPrinter` narrows the first layer by the printer's relief value. `.By(0.2)` sets a fixed amount |
 | `filament` | slot 1 | Which filament slot it prints with; see [Several filaments](#several-filaments) |
 
@@ -399,7 +400,7 @@ let _ = design.part_of_bodies("tile", [kit.Body.painted("tile", painted, [white,
 - A part or body without a filament prints with slot 1. `filament` in the options of `part_of_bodies` applies to
   bodies that have none, and is refused when all already have one
 - The checks inspect the part as a whole. In addition, `closed` and `crossing` inspect each body, `overlap` finds
-  material that two bodies share, and `body-width` finds strokes and marks that are too narrow for their color
+  material that two bodies share, and `body-width` looks at each body for strokes that are too narrow
 - The pictures show the colors. A part or body without a filament uses slot 1's color if another one defines it. OrcaSlicer needs the filaments configured in the same slots, as
   [printing.md](printing.md#several-filaments) explains
 
@@ -665,7 +666,7 @@ are checked before that rounding.
 | `first-layer` | What the spread of the first layer leaves of the gap between such bodies, in mm | at least 0.03 | **only warns** |
 | `bed` | How far the part sticks out of the printer's space, in mm | 0 | fails |
 | `contact` | Area on the bed in mm² | at least `least_contact` | fails |
-| `body-width` | The narrowest stroke of a body in a part of several, in mm, in cuts between its flat faces and along them. A pointed end does not count. OrcaSlicer leaves out thinner ones, and an empty groove stays, see [orcaslicer.md](orcaslicer.md#several-filaments) | 0.5, and 0.55 for a body on the bed | **only warns** |
+| `body-width` | The narrowest wall, rib or stroke of each body, in mm, seen from above in cuts between its flat faces. Pointed ends and thin floors do not count. OrcaSlicer may leave out thinner ones without a message, see [orcaslicer.md](orcaslicer.md#several-filaments) | 0.5, and 0.55 for one that starts on the bed, or `least_width` | **only warns**, but fails below `least_width` |
 | `overlap` | Material that two parts share in the finished object, in mm³. Also that of two bodies of one part. For pressed parts, how deep they overlap, in mm | 0, or what the model says | fails |
 | `clearance` | A gap that you asked for, in mm. An overlap counts below zero | the gap ± `within` | fails |
 | `fill` | Material of a split part that none of its pieces and pins has, in mm³ | the gaps of its joints | fails |

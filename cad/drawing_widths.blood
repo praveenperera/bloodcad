@@ -41,38 +41,27 @@ struct WidthEdges { edges: Vec<WidthEdge>, rings: Vec<Vec<V2>> }
 /// thousandth of the size of an area, and the narrow ones to a thousandth of their width. A stroke that ends in
 /// a point counts until the point has made it 5 % thinner. Fails with `TooFine` for more than 100,000 lines
 pub fn Drawing.widths(d: Drawing, tolerance: Tolerance = Tolerance.standard()) -> DrawingWidths fails { ShapeError } {
-    let all = WidthEdges { edges: [], rings: [] }
-    let outlines: Vec<Vec<V2>> = []
-    let holes: Vec<Vec<V2>> = []
+    let (all, areas) = d.width_edges(tolerance)?
     let thinnest: Option<WidthAt> = .None
     let widest: Option<WidthAt> = .None
     // no stroke is thinner than the narrowest area, but its circle is only known to be this large at most
     let most_thin: f64 = std.f64.INFINITY
-    for p in d.profiles {
-        let shape = p.region(tolerance)?
-        let own = WidthEdges { edges: [], rings: [] }
-        for l in shape.loops {
-            if all.edges.len() + l.len() > WIDTH_MOST_EDGES { fail .TooFine }
-            all.add(l)
-            own.add(l)
-        }
+    for own in areas {
         let (room, error) = own.widest_circle(1.0)
         most_thin = most_thin.min(room.width + error)
         thinnest = .Some(narrower(thinnest, room))
         widest = .Some(if widest is .Some(w) && w.width >= room.width { w } else { room })
-        outlines.push(shape.loops[0].clone())
-        for i in 1..shape.loops.len() { holes.push(shape.loops[i].clone()) }
     }
     let smallest: Option<WidthAt> = .None
-    for h in holes {
-        let own = WidthEdges { edges: [], rings: [] }
-        own.add(h)
-        for o in outlines { if encloses(h, o[0]) { own.add(o) } }
-        smallest = .Some(narrower(smallest, own.widest_circle(-1.0).0))
+    for area in areas {
+        for h in area.rings[1..area.rings.len()] {
+            let own = WidthEdges { edges: [], rings: [] }
+            own.add(h)
+            for other in areas { if encloses(h, other.rings[0][0]) { own.add(other.rings[0]) } }
+            smallest = .Some(narrower(smallest, own.widest_circle(-1.0).0))
+        }
     }
     let (.Some(least), .Some(most)) = (thinnest, widest) else { fail .Nothing }
-    // near ones come first, so that most pairs of edges are too far apart to look at
-    all.edges.sort_by { a, b => if a.a.x.min(a.b.x) < b.a.x.min(b.b.x) { Ordering.Less } else if a.a.x.min(a.b.x) > b.a.x.min(b.b.x) { Ordering.Greater } else { Ordering.Equal } }
     let gap = smallest
     let box = d.bounds()
     // a circle between two edges that lean a little is wider than the way between the places where it touches
@@ -90,6 +79,57 @@ pub fn Drawing.widths(d: Drawing, tolerance: Tolerance = Tolerance.standard()) -
         narrowest_gap: gap
         smallest_opening: smallest
     }
+}
+
+/// The thinnest stroke of those below a width, measured as `widths` does it. `None` when every stroke is at least that wide
+///
+/// It is much faster than `widths` for a drawing with many holes, as it looks at nothing else
+pub fn Drawing.stroke_below(d: Drawing, width: f64, tolerance: Tolerance = Tolerance.standard()) -> Option<WidthAt> fails { ShapeError } {
+    let (all, areas) = d.width_edges(tolerance)?
+    let limit = width
+    let best: Option<WidthAt> = .None
+    for own in areas {
+        if own.has_room(limit) { continue }
+        let (room, error) = own.widest_circle(1.0)
+        if room.width < limit {
+            limit = limit.min(room.width + error)
+            best = .Some(room)
+        }
+    }
+    if all.narrowest_facing(1.0, limit) is .Some(w) { .Some(w) } else { best }
+}
+
+/// All edges from left to right, so that most pairs are soon known to be too far apart, and those of each area. The first
+/// line of an area is its outline
+fn Drawing.width_edges(d: Drawing, tolerance: Tolerance) -> (WidthEdges, Vec<WidthEdges>) fails { ShapeError } {
+    let all = WidthEdges { edges: [], rings: [] }
+    let areas: Vec<WidthEdges> = []
+    for p in d.profiles {
+        let own = WidthEdges { edges: [], rings: [] }
+        for l in p.region(tolerance)?.loops {
+            if all.edges.len() + l.len() > WIDTH_MOST_EDGES { fail .TooFine }
+            all.add(l)
+            own.add(l)
+        }
+        areas.push(own)
+    }
+    all.edges.sort_by { a, b => if a.a.x.min(a.b.x) < b.a.x.min(b.b.x) { Ordering.Less } else if a.a.x.min(a.b.x) > b.a.x.min(b.b.x) { Ordering.Greater } else { Ordering.Equal } }
+    (all, areas)
+}
+
+/// Whether the ink of one area is too much for one whose largest circle has this width, which is known without a search
+///
+/// Everything lies within the radius of that circle from an edge. A band along the edges holds no more than their
+/// length times its width, and a little more around each hole after the first
+fn WidthEdges.has_room(w: WidthEdges, width: f64) -> bool {
+    let (area, around) = (0.0f64, 0.0f64)
+    for e in w.edges {
+        area += 0.5 * e.a.cross(e.b)
+        around += e.length
+    }
+    let r = 0.5 * width
+    let more_holes = if w.rings.len() > 2 { (w.rings.len() - 2).to_f64() } else { 0.0 }
+    area > r * around + std.f64.PI * more_holes * r * r
 }
 
 fn narrower(a: Option<WidthAt>, b: WidthAt) -> WidthAt { if a is .Some(w) && w.width <= b.width { w } else { b } }
