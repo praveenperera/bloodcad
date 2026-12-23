@@ -59,16 +59,17 @@ pub struct MeshPart {
 }
 
 /// Most bytes of a file, or of a file inside an archive
-const IMPORT_BYTES: u64 = 536_870_912
+pub const IMPORT_BYTES: u64 = 536_870_912
 /// Most triangles of all parts together
-const IMPORT_TRIANGLES: u64 = 4_000_000
+pub const IMPORT_TRIANGLES: u64 = 4_000_000
 
-fn import_length(data: [u8]) fails { ImportError } {
+/// Refuses files beyond `IMPORT_BYTES`
+pub fn import_length(data: [u8]) fails { ImportError } {
     if data.len() > IMPORT_BYTES { fail .TooLong { bytes: data.len(), most: IMPORT_BYTES } }
 }
 
 /// Reads one finite number that fills `word`
-fn import_number(word: [u8], line: u64) -> f64 fails { ImportError } {
+pub fn import_number(word: [u8], line: u64) -> f64 fails { ImportError } {
     // the parser knows words such as inf and nan, which no format here allows
     for b in word { if !(std.text.is_ascii_digit(b) || b == '+' || b == '-' || b == '.' || b == 'e' || b == 'E') { fail .BadNumber(line) } }
     let digits = if word.len() > 1 && word[0] == '+' && word[1] != '-' && word[1] != '+' { word[1..word.len()] } else { word }
@@ -95,12 +96,12 @@ fn import_point(line: [u8], mut at: u64, scale: f64, number: u64) -> V3 fails { 
 }
 
 /// The name in a file as text. Bytes that are not UTF-8 are replaced, as old tools write other encodings
-fn import_name(raw: [u8]) -> str { std.text.from_utf8_lossy(std.bytes.trim_ascii(raw)) }
+pub fn import_name(raw: [u8]) -> str { std.text.from_utf8_lossy(std.bytes.trim_ascii(raw)) }
 
 /// Builds a mesh and leaves out triangles with two corners in one place, which cover nothing
 ///
 /// The two other sides of such a triangle lie on each other, so its neighbors still meet
-fn import_mesh(places: [[V3; 3]]) -> Mesh fails { ImportError } {
+pub fn import_mesh(places: [[V3; 3]]) -> Mesh fails { ImportError } {
     let kept = [t for t in places if !(same_corner(t[0], t[1]) || same_corner(t[1], t[2]) || same_corner(t[2], t[0]))]
     if kept.len() == 0 { fail .Empty }
     try { Mesh.from_places(kept)? } catch { e => fail .Shape(e) }
@@ -112,8 +113,9 @@ fn same_corner(a: V3, b: V3) -> bool { a.x == b.x && a.y == b.y && a.z == b.z }
 ///
 /// A surface that faces inward is a cavity of the innermost body around it. Every body must be closed,
 /// face outward, and not pass through itself. Bodies may still overlap each other, which `fit` tells
-pub fn Mesh.to_solids(move m: Mesh) -> Vec<Solid> fails { ImportError } {
-    let Mesh { points, corners } = move m
+pub fn Mesh.to_solids(m: Mesh) -> Vec<Solid> fails { ImportError } {
+    let points = m.points()
+    let corners = m.corners()
     if corners.len() == 0 { fail .Empty }
     let pair = try { mesh_pairs(points, corners)? } catch { e => fail .Shape(e) }
     let all = Solid.from_sides(points, corners, move pair)

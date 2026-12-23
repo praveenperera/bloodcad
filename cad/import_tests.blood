@@ -15,7 +15,7 @@ test "a mesh splits into bodies, and a cavity stays in the innermost body around
     // a loose part inside the cavity, with a cavity of its own, and a part far away
     for t in loose([cube(4.0, 0.0, 0.0, 0.0)?, cube(3.0, 20.0, 0.0, 0.0)?]) { places.push(t) }
     for t in turned_over(loose([cube(2.0, 0.0, 0.0, 0.0)?])) { places.push(t) }
-    let bodies = Mesh.to_solids(import_mesh(places)?)?
+    let bodies = import_mesh(places)?.to_solids()?
     let volumes = [b.volume() for b in bodies]
     assert volumes.len() == 3
     assert near(volumes[0], 1000.0 - 216.0, 1e-9) && near(volumes[1], 64.0 - 8.0, 1e-9) && near(volumes[2], 27.0, 1e-9)
@@ -42,7 +42,7 @@ fn sunk(p: V3) -> V3 { if p.x > 0.0 && p.y > 0.0 && p.z > 0.0 { v3(-1.0, -1.0, -
 fn bodies_refused(places: [[V3; 3]]) -> Option<ImportError> {
     match (try import_mesh(places)) {
         .Err(e) => .Some(e)
-        .Ok(m) => (try Mesh.to_solids(move m)).err()
+        .Ok(m) => (try m.to_solids()).err()
     }
 }
 
