@@ -1,7 +1,7 @@
 // finds every Blood example of the guides in a file that the compiler builds, so that no guide shows a call that is gone
 import { readdirSync, readFileSync } from "node:fs";
 
-const PAGES = ["agents", "models", "features", "drawings", "inspect", "recipes", "printing"];
+const PAGES = ["agents", "models", "features", "drawings", "inspect", "recipes", "printing", "text"];
 const TESTS = "verify/docs";
 // complete programs of the guides
 // (scripts/test-guide.sh builds the one in agents.md, by doing what the page says)
