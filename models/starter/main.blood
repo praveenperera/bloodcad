@@ -23,7 +23,8 @@ impl kit.Model for Sizes {
 }
 
 layer Build: kit.Builder {
-    fn build(chosen: kit.Chosen, printer: kit.Printer) -> kit.Design fails { kit.Error, cad.ShapeError } {
+    fn build(chosen: kit.Chosen, printer: kit.Printer) -> kit.Design
+    fails { kit.Error, cad.ShapeError, cad.DrawingError, cad.FeatureError } {
         let s = chosen.read<Sizes>()?
         let (w, d, h, t) = (s.width, s.depth, s.height, s.wall)
         // on every side, as the printer in use needs it
@@ -54,10 +55,17 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } fails { std
 
 test "the box and its lid have exact volumes and fit" {
     provide { std.tasks.PoolTasks, Build } {
+        // prints what is wrong, which `make` alone does not
+        assert dbg(kit.faults<Sizes>(["width=80"])) == []
         let made = kit.make<Sizes>(["width=80"])?
-        assert made.passed()
         let parts = made.parts()
         assert (parts[0].volume - (80.0 * 40.0 * 25.0 - 76.0 * 36.0 * 23.0)).abs() < 1e-6
         assert (parts[1].volume - (80.0 * 40.0 * 2.0 + 75.6 * 35.6 * 4.0)).abs() < 1e-6
+    }
+}
+
+test "a wall that leaves no room is refused" {
+    provide { std.tasks.PoolTasks, Build } {
+        assert kit.faults<Sizes>(["wall=9"]) == ["wall: \"9\" is outside its range, from 0.8 to 5 mm"]
     }
 }
