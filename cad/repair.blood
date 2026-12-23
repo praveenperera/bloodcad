@@ -530,7 +530,7 @@ fn Solid.turned_over(s: Solid, shell: [u64], flip: [bool]) -> Solid {
         }
         if flip[shell[t]] { corners.swap(3 * t + 1, 3 * t + 2) }
     }
-    Solid { points: s.points.clone(), corners, pair }
+    Solid.from_sides(s.points, corners, pair)
 }
 
 /// Joins bodies that share volume. Bodies that are clear of each other or only touch stay as they are
