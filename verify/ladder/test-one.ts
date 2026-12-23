@@ -25,7 +25,9 @@ const delivery = readDelivery(target, folder), results = check(target, delivery,
 const wrong = results.filter((r) => !r.ok);
 
 if (flaw) {
-  const failed = wrong.map((r) => r.id), missed = flaw.caughtBy.filter((f) => !failed.includes(f)), extra = failed.filter((f) => !flaw.caughtBy.includes(f));
+  // a star stands for every fact that starts like this
+  const due = flaw.caughtBy.flatMap((f) => (f.endsWith("*") ? target.facts.map((t) => t.id).filter((name) => name.startsWith(f.slice(0, -1))) : [f]));
+  const failed = wrong.map((r) => r.id), missed = due.filter((f) => !failed.includes(f)), extra = failed.filter((f) => !due.includes(f));
   say(failed.length > 0 && !missed.length && !extra.length, `refused because ${flaw.what}${missed.length ? `, but not by ${missed.join(", ")}` : ""}${extra.length ? `, but also by ${extra.join(", ")}` : ""}`);
 } else {
   const count = [...delivery.solids.values()].reduce((sum, s) => sum + s.triangles.length / 9, 0);

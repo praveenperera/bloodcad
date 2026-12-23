@@ -20,8 +20,8 @@ export const level4 = {
       return { part: [join(left, ...cones(0)), cut(right, ...cones(0.5))] };
     },
     flaws: {
-      fused: { what: "the cones have grown together with their hollows", caughtBy: ["bodies: part", "tunnels: left", "tunnels: right", "volume: left", "volume: right", "line: cones along the axis", "gap: joint", "free: folding", "blocked: stays together"] },
-      "no cones": { what: "nothing joins the two plates", caughtBy: ["volume: left", "volume: right", "line: cones along the axis", "gap: joint", "blocked: stays together"] },
+      fused: { what: "the cones have grown together with their hollows", caughtBy: ["bodies: part", "tunnels: left", "tunnels: right", "volume: left", "volume: right", "line: cones along the axis", "points: cones in their hollows", "gap: joint", "free: folding", "blocked: stays together"] },
+      "no cones": { what: "nothing joins the two plates", caughtBy: ["volume: left", "volume: right", "line: cones along the axis", "points: cones in their hollows", "gap: joint", "blocked: stays together"] },
     },
   }),
   "duct-transition": model<"closed" | "thin wall">({
@@ -36,7 +36,7 @@ export const level4 = {
     },
     flaws: {
       closed: { what: "a wall blocks the round end", caughtBy: ["tunnels: part", "overhang: part"] },
-      "thin wall": { what: "the walls are 1.2 mm thick", caughtBy: ["volume: part", "section: rectangular end", "section: round end", "section: halfway", "thin: part"] },
+      "thin wall": { what: "the walls are 1.2 mm thick", caughtBy: ["volume: part", "section: rectangular end", "section: round end", "section: halfway", "line: rectangular end along x", "line: rectangular end along y", "holes: round end inside", "points: rounded corners at the rectangular end", "thin: part"] },
     },
   }),
   "t-grip": model<"sharp corner">({
@@ -50,18 +50,20 @@ export const level4 = {
     },
     flaws: { "sharp corner": { what: "the stem meets the crossbar in a sharp corner", caughtBy: ["points: soft curve at the stem", "sharp: part"] } },
   }),
-  "rounded-corner": model<"sharp inside" | "sharp outside">({
+  "rounded-corner": model<"sharp inside" | "sharp outside" | "small rounding" | "moved holes">({
     build: (flaw) => {
       let part = cut(block([0, 0, 0], [60, 60, 60]), block([8, 8, 8], [70, 70, 70]));
       const inside = ([x, y, z]: Vec) => [x, y, z].filter((c) => Math.abs(c - 8) < 0.01).length >= 2 && Math.max(x, y, z) < 59;
       if (flaw !== "sharp inside") part = round(part, 8, inside);
       if (flaw !== "sharp outside") {
         const seams = (m: Vec, edge: Shape) => brep.facesOfEdge(part, edge).length === 2 && [m[0], m[1], m[2]].some((c) => c < 0.01 || c > 59.99);
-        part = round(part, 2, seams);
+        part = round(part, flaw === "small rounding" ? 1.2 : 2, seams);
       }
-      return { part: cut(part, rod(2.5, 10, [38, 38, -1]), rod(2.5, 10, [38, -1, 38], [0, 1, 0]), rod(2.5, 10, [-1, 38, 38], [1, 0, 0])) };
+      return { part: cut(part, rod(2.5, 10, flaw === "moved holes" ? [25, 48, -1] : [38, 38, -1]), rod(2.5, 10, [38, -1, 38], [0, 1, 0]), rod(2.5, 10, [-1, 38, 38], [1, 0, 0])) };
     },
     flaws: {
+      "small rounding": { what: "the outside edges have a radius of 1.2 mm", caughtBy: ["points: roundings outside"] },
+      "moved holes": { what: "the hole in one plate is elsewhere", caughtBy: ["holes: screw hole in plate z"] },
       "sharp inside": { what: "the inside edges are not rounded", caughtBy: ["volume: part", "points: roundings inside", "sharp: part"] },
       "sharp outside": { what: "the outside edges are not rounded", caughtBy: ["points: roundings outside", "sharp: part"] },
     },
@@ -74,7 +76,7 @@ export const level4 = {
       const rows = [0, 1, 2, 3].map((i) => join(...([0, 1, 2, 3].map((j) => slide(i === 1 && j === 2 ? broken : whole, 12 * i, 12 * j, 0)) as [Shape])));
       return { part: join(block([0, 0, 0], [48, 48, 2]), join(...(rows as [Shape])), block([0, 0, 18], [48, 48, 20])) };
     },
-    flaws: { "strut missing": { what: "one of the 64 struts is missing", caughtBy: ["tunnels: part", "section: struts below the crossings", "section: struts above the crossings"] } },
+    flaws: { "strut missing": { what: "one of the 64 struts is missing", caughtBy: ["tunnels: part", "section: struts below the crossings", "section: struts above the crossings", "posts: struts toward +x +y"] } },
   }),
   "split-wrist-rest": model<"straight keys" | "no room">({
     build: (flaw) => {
@@ -92,8 +94,8 @@ export const level4 = {
       return { left: join(half(-220, 0), key(18, 0), key(-18, 0)), right: cut(half(0.15, 220), pocket(18), pocket(-18)) };
     },
     flaws: {
-      "straight keys": { what: "the keys do not widen, so the halves slide apart", caughtBy: ["volume: left", "volume: right", "line: keys", "blocked: holds together"] },
-      "no room": { what: "the pockets are as large as the keys", caughtBy: ["gap: joint", "free: goes in from above"] },
+      "straight keys": { what: "the keys do not widen, so the halves slide apart", caughtBy: ["volume: left", "volume: right", "line: keys at *", "line: pockets at *", "blocked: holds together"] },
+      "no room": { what: "the pockets are as large as the keys", caughtBy: ["line: pockets at *", "line: depth of the pocket at *", "gap: joint", "free: goes in from above"] },
     },
   }),
 };

@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { check, readDelivery, type Fact, type Target } from "./facts.ts";
 import { gapBetween } from "./gap.ts";
 import { corner, moved, readStl, sectionOf, sharpLength, solidOf, thinShare, writeStl, type Triangles } from "./mesh.ts";
-import { blocked, bodies, bounds, free, gap, line, overhang, points, section, tunnels, volume } from "./say.ts";
+import { blocked, bodies, bounds, free, gap, holes, line, overhang, points, section, tunnels, volume } from "./say.ts";
 import { add, place, scale, shift, sub, then, turn, type Vec } from "./vec.ts";
 
 const say = (ok: boolean, text: string) => { if (!ok) process.exitCode = 1; console.log(`${ok ? "ok  " : "FAIL"} checker: ${text}`); };
@@ -92,6 +92,12 @@ const plate = target(["part"], [bodies(1), tunnels(1), bounds([-5, -5, 0], [5, 5
 const file = (name: string, mesh: Triangles) => { writeStl(`${folder}${name}.stl`, mesh); return `${folder}${name}.stl`; };
 say(failures(plate, file("frame", frame())) === "", "the frame passes its facts");
 say(failures(plate, file("open", frame().slice(9))) === "closed", "a missing triangle is an open mesh");
+say(failures(plate, file("aside", moved(frame(), shift(0.5, 0, 0)))) === "bounds: part, line: across", "a part of the right size in the wrong place fails");
+const hole = target(["part"], [holes("hole", 4, "z", [[0, 0, 1]])]), tube = (sides: number, x = 0) => {
+  const at = (r: number, i: number, z: number): Vec => [r * Math.cos(((i % sides) * 2 * Math.PI) / sides) + (r < 5 ? x : 0), r * Math.sin(((i % sides) * 2 * Math.PI) / sides), z];
+  return Float64Array.from(Array.from({ length: sides }, (_, i) => [[at(5, i, 0), at(5, i + 1, 0), at(5, i + 1, 2), at(5, i, 2)], [at(2, i + 1, 0), at(2, i, 0), at(2, i, 2), at(2, i + 1, 2)], [at(5, i, 2), at(5, i + 1, 2), at(2, i + 1, 2), at(2, i, 2)], [at(5, i + 1, 0), at(5, i, 0), at(2, i, 0), at(2, i + 1, 0)]]).flat().flatMap(([a, b, c, d]) => [a, b, c, a, c, d]).flat());
+};
+say(failures(hole, file("tube", tube(48))) === "" && failures(hole, file("tube-aside", tube(48, 0.3))) === "holes: hole" && failures(hole, file("tube-square", tube(4))) === "holes: hole", "a round hole has to be round and in its place");
 say(failures(plate, file("filled", box([-5, -5, 0], [5, 5, 2]))) === "tunnels: part, volume: part, section: cut, line: across, points: hole", "a filled hole fails every fact about it");
 say(failures(plate, file("overlapping", all(frame(), box([3, -1, 0.5], [4.5, 1, 1.5])))).startsWith("clean, bodies"), "material counted twice is not clean");
 say(failures(plate, file("raised", moved(frame(), shift(0, 0, 0.5)))) === "bounds: part", "a part in the wrong place fails");
@@ -126,3 +132,6 @@ const listed = (transform: number[]) => ({ format: "printable-parts", version: 1
 const probe: Vec = [1, 2, 3], again = place(back, place(lying, probe));
 say(again.every((x, i) => near(x, probe[i])) && failures(pair, pack("packed", parts, listed(numbers(back)))) === "", "a parts.json folder is put together with its transforms");
 refuses("a transform that stretches", /more than turn and move/, () => readDelivery(pair, pack("packed", parts, listed(numbers(back).map((x, i) => (i < 9 ? x * 2 : x))))));
+const other = listed(numbers(back));
+other.parts[1].sha256 = "0".repeat(64);
+refuses("a mesh that is not the one in parts.json", /not the file that parts.json lists/, () => readDelivery(pair, pack("packed", parts, other)));

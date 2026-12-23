@@ -1,6 +1,6 @@
-import type { Pose, Target } from "../facts.ts";
-import { disk, gearArea, hexagon, ringOpening, sum } from "../hand.ts";
-import { bed, blocked, bodies, bounds, free, gap, line, overhang, points, section, thin, tunnels, volume } from "../say.ts";
+import type { Motion, Pose, Target } from "../facts.ts";
+import { disk, gearArea, hexagon, ringOpening, sum, toothAngle } from "../hand.ts";
+import { FLAT, bed, blocked, bodies, bounds, free, gap, holes, line, overhang, points, posts, section, teeth, thin, thread, tunnels, volume } from "../say.ts";
 import { shift, then, turn, type Vec } from "../vec.ts";
 
 const X: Vec = [1, 0, 0], Z: Vec = [0, 0, 1];
@@ -15,6 +15,10 @@ const gearbox = (sun: number): Pose => {
 
 const LINKS = [0, 1, 2, 3, 4, 5, 6].map((i) => ({ name: `link${i + 1}`, x: 22.5 * (i - 3) }));
 
+/** Heights to look at the arrow-shaped teeth, and how far they have turned there since the first */
+const HEIGHTS = [0.5, 3, 5.5, 11.5];
+const ARROW = (degrees: number) => HEIGHTS.map((z) => (degrees * (6 - Math.abs(z - 6) - 0.5)) / 6);
+
 /** The chain bends sideways by the same angle at every link, starting from the first one */
 const curled = (degrees: number): Pose =>
   Object.fromEntries(LINKS.map(({ name }, i) => [name, then(...LINKS.slice(1, i + 1).reverse().map(({ x }) => turn(Z, degrees, [x - 11.25, 0, 0])))]));
@@ -28,19 +32,40 @@ const crankTurned = (degrees: number): Pose => {
     slider: shift(15 * Math.cos(a) + 50 * Math.cos(lean) - 65, 0, 0),
   };
 };
+/** The same movement to all four sides */
+const SIDEWAYS = (move: (x: number, y: number) => Motion, far: string): Record<string, Motion> =>
+  Object.fromEntries(([["along x", 1, 0], ["against x", -1, 0], ["along y", 0, 1], ["against y", 0, -1]] as const).map(([name, x, y]) => [`${far} ${name}`, move(x, y)]));
 const unscrew = (turns: number): Pose => ({ ring: then(turn(Z, 360 * turns), shift(0, 0, 3 * turns)) });
 const BALL: Vec = [0, 0, 30];
+const RIDGE = "The thread may start at any angle, so one circle lies just under the ridge and the other just beyond its crest.";
+/** Points around the ball, below its middle and in the belt that the ring holds */
+const CUP = (r: number) => ball(r, [10, 40, 70]);
+const LID = (r: number) => ball(r, [-15, -30]);
+const ball = (r: number, belows: number[]) => belows.flatMap((below) => [0, 60, 120, 180, 240, 300].map((a) => around(r * Math.cos((below * Math.PI) / 180), a, 30 - r * Math.sin((below * Math.PI) / 180))));
 /** A screw ridge of three turns: 2 mm wide at one radius and 0.6 mm at the other */
 const SCREW = (root: number, crest: number) => 3 * 2 * Math.PI * ((root + crest) / 2) * 1.3 * 1.2;
 
 const ROOTS = "This covers curves cut into flat pieces and the rounding at the tooth roots, which the request leaves open.";
 const TURNING = "The drawn gap is 0.2 mm. Flat pieces may cost 0.05 mm on each part.";
 
+/** The same point of both ends of the rod */
+const ROD = (r: number, degrees: number): Vec[] => { const [x, y] = around(r, degrees, 0); return [[15 + x, y, 14], [65 - x, y, 14]]; };
+
 const SEVENTH = 360 / 7;
 /** A blade in a level cut: 2 mm wide, from the 9 mm hub to 33 mm */
 const BLADE = 2 * 33 - sum(-1, 1, 200, (y) => Math.sqrt(81 - y * y));
 /** Blade number, height and the angle that the blade has reached there */
 const BLADES = [0, 1, 2, 3, 4, 5, 6].flatMap((i) => [4, 12, 20].map((z) => [i, z, (35 * (z - 3)) / 18] as const));
+
+/** A point `off` mm beside the middle line of a blade */
+const beside = (r: number, off: number, degrees: number, z: number): Vec => around(Math.hypot(r, off), degrees + (Math.atan2(off, r) * 180) / Math.PI, z);
+
+/** A point of link i, along the chain, across the link and through its thickness */
+const onLink = (i: number, x: number, w: number, d: number): Vec => {
+  const s = i % 2 ? -Math.SQRT1_2 : Math.SQRT1_2;
+  return [22.5 * (i - 3) + x, w * Math.SQRT1_2 - d * s, 7.5 + w * s + d * Math.SQRT1_2];
+};
+const EACH = [0, 1, 2, 3, 4, 5, 6];
 
 /** How far a link reaches to the side: 10 mm along its lean and 2 mm across it */
 const LINK_HALF = 12 * Math.SQRT1_2;
@@ -60,6 +85,8 @@ function sCurve(dx: number, dy: number): { radius: number; at: (x: number) => nu
     far: (x, y) => ((x - dx / 2) * dx + (y - dy / 2) * dy <= 0 ? Math.abs(Math.hypot(x, y - radius) - radius) : Math.abs(Math.hypot(x - dx, y - dy + radius) - radius)),
   };
 }
+/** The direction halfway through such an S */
+const slope = (dx: number, dy: number, way: number): Vec => { const half = Math.asin(dx / 2 / sCurve(dx, dy).radius); return [Math.cos(half), way * Math.sin(half), 0]; };
 const side = sCurve(40, 16), rise = sCurve(30, 12.5);
 const BRANCH = [10, 20, 30, 39].map((x) => [x, side.at(x)] as const);
 const ARCH = [0, 5, 10, 15, 20, 25, 29].map((y) => [y, 10 + rise.at(30 - y)] as const);
@@ -91,6 +118,10 @@ export const level5: Target[] = [
       bounds([-37, -37, 0], [37, 37, 12], "part", 0.1),
       volume((disk(37) - ringOpening(48, 1.25, 0.25)) * 12, "ring", 0.02, ROOTS), volume((gearArea(18, 1.25, 0.25) - hexagon(8)) * 12, "sun", 0.02, ROOTS), ...PLANETS.map(({ name }) => volume((gearArea(15, 1.25, 0.25) - disk(2.5)) * 12, name, 0.025, ROOTS)),
       section("all gears", "z", 3, disk(37) - ringOpening(48, 1.25, 0.25) + gearArea(18, 1.25, 0.25) - hexagon(8) + 3 * (gearArea(15, 1.25, 0.25) - disk(2.5)), 5, 5, "part", 0.02, ROOTS),
+      teeth("sun", 18, 9.94, [10.85, 11.25, 12.35], (r) => toothAngle(18, 1.25, 0.25, r), HEIGHTS, ARROW(10)), ...PLANETS.map(({ name, at }) => teeth(name, 15, 8.06, [8.975, 9.375, 10.475], (r) => toothAngle(15, 1.25, 0.25, r), HEIGHTS, ARROW(12), at)),
+      teeth("ring", 48, 31.31, [28.9, 30, 31], (r) => 7.5 - toothAngle(48, 1.25, -0.25, r), HEIGHTS, ARROW(3.75)),
+      posts("ring outside", 74, "z", [[0, 0, 1], [0, 0, 11]]), holes("holes of the planets", 5, "z", PLANETS.flatMap(({ at }) => [2, 10].map((z) => [at[0], at[1], z] as Vec))),
+      { ...holes("hole of the sun", 8, "z", [[0, 0, 1], [0, 0, 11]]), material: 4.8, why: "The hole may point in any direction. A circle just inside its flat sides has to be open. A circle outside its corners, which lie 4.62 mm from the axis, has to be solid." },
       ...PLANETS.flatMap(({ name }) => [["sun", name], [name, "ring"]] as [string, string][]).map((pair) => gap(pair.join(" to "), pair, [0.15, 0.32], "The thinner teeth leave 0.23 mm on each side of a tooth. Below 0.15 mm the gears fuse in the printer, and above 0.32 mm the teeth are thinner than asked.")),
       free("gears turn", PLANETS.flatMap(({ name }) => [["sun", name], [name, "ring"]] as [string, string][]), 0.1, 20, (t) => gearbox(40 * t), "The sun turns by two teeth. The mesh repeats after that. The room of 0.23 mm may shrink to 0.1 mm where flat pieces meet."),
       ...PLANETS.map(({ name }) => blocked(`${name} cannot fall out`, [name, "ring"], 4, { "2 mm up": (t) => ({ [name]: shift(0, 0, 2 * t) }), "2 mm down": (t) => ({ [name]: shift(0, 0, -2 * t) }) }, "The teeth lean 18°, so 2 mm along the axis takes 0.65 mm sideways, and there is less than half of that.")),
@@ -110,8 +141,11 @@ export const level5: Target[] = [
       bodies(1), tunnels(1), bounds([-35, -35, 0], [35, 35, 23], "part", 0.1),
       volume(disk(35) * 3 + disk(9) * 20 + 7 * BLADE * 18 - disk(2.5) * 23),
       ...[4, 12, 20].map((z) => section(`blades at ${z} mm`, "z", z, disk(9) - disk(2.5) + 7 * BLADE, 1, 1, "part", 0.02, "2% covers curves cut into flat pieces and blades that end straight or round.")),
-      points("blades turn as they rise", BLADES.map(([i, z, a]) => around(28, a + i * SEVENTH, z)), BLADES.flatMap(([i, z, a]) => [around(28, a - 4 + i * SEVENTH, z), around(28, a + 4 + i * SEVENTH, z)]), "28 mm from the axis, 4° are 1.95 mm, and half a blade is 1 mm. So the blade is within 2° of its place at three heights."),
-      points("length of the blades", BLADES.map(([i, z, a]) => around(32.5, a + i * SEVENTH, z)), BLADES.map(([i, z, a]) => around(33.5, a + i * SEVENTH, z)), "The points lie 0.5 mm on either side of the end of each blade."),
+      ...[14, 21, 28].map((r) => points(`blades turn as they rise, ${r} mm out`, BLADES.flatMap(([i, z, a]) => [-0.7, 0, 0.7].map((off) => beside(r, off, a + i * SEVENTH, z))), BLADES.flatMap(([i, z, a]) => [-1.3, 1.3].map((off) => beside(r, off, a + i * SEVENTH, z))),
+        "The sides of a blade lie 1 mm from its middle line. The points lie 0.3 mm on either side of them, more than flat pieces cost. This holds at three heights.")),
+      points("length of the blades", BLADES.map(([i, z, a]) => around(32.7, a + i * SEVENTH, z)), BLADES.map(([i, z, a]) => around(33.3, a + i * SEVENTH, z)), "The points lie 0.3 mm on either side of the end of each blade."),
+      points("height of the blades", [0, 1, 2, 3, 4, 5, 6].flatMap((i) => [12, 30].map((r) => around(r, 35 + i * SEVENTH, 20.8))), [0, 1, 2, 3, 4, 5, 6].flatMap((i) => [12, 30].map((r) => around(r, 35 + i * SEVENTH, 21.2))), "The points lie 0.2 mm below and above the top."),
+      posts("hub", 18, "z", [[0, 0, 22]]), holes("bore", 5, "z", [[0, 0, 1], [0, 0, 22]]), posts("plate", 70, "z", [[0, 0, 1.5]]), line("plate thickness", [34, 0, -5], [34, 0, 30], [3], 0.05, "part", FLAT, 5),
       thin(1.25, 0.03, "The blades are 2 mm thick measured level, and 1.34 mm straight through at the outer end, where they lean 48°. 3% covers their edges."),
       overhang(30, "At its outer end a blade leans 48° from upright, and less further in. 30 mm² covers coarse flat pieces that lean more than the true surface."),
       bed(3700, "The plate lies flat, 3,829 mm²."),
@@ -128,6 +162,9 @@ export const level5: Target[] = [
       bodies(7), ...LINKS.map(({ name }) => tunnels(1, name, "A link is a ring.")),
       bounds([-83.5, -LINK_HALF, 0], [83.5, LINK_HALF, 7.5 + LINK_HALF], "part", 0.1),
       ...LINKS.map(({ name }) => volume(LINK, name, 0.015, "1.5% covers curves cut into flat pieces, in the round ends and where they are cut flat at the bed.")),
+      points("shape of the links", EACH.flatMap((i) => [...[-15.7, -12.3, 12.3, 15.7].map((x) => onLink(i, x, 0, 0)), ...[-9.7, -6.3, 6.3, 9.7].map((w) => onLink(i, 0, w, 0)), ...[-1.7, 1.7].flatMap((d) => [onLink(i, 14, 0, d), onLink(i, -14, 0, d), onLink(i, 0, 8, d), onLink(i, 0, -8, d)])]),
+        EACH.flatMap((i) => [...[-16.3, -11.7, 11.7, 16.3].map((x) => onLink(i, x, 0, 0)), ...[-10.3, -5.7, 5.7, 10.3].map((w) => onLink(i, 0, w, 0)), ...[-2.3, 2.3].flatMap((d) => [onLink(i, 14, 0, d), onLink(i, -14, 0, d), onLink(i, 0, 8, d), onLink(i, 0, -8, d)])]),
+        "The points lie 0.3 mm on either side of each face, halfway along the sides and in the middle of the ends. This also shows to which side each link leans."),
       ...LINKS.slice(1).map(({ name }, i) => gap(`${LINKS[i].name} to ${name}`, [LINKS[i].name, name], [0.6, 0.95], "The drawn links are 0.81 mm apart. Below 0.6 mm strands may fuse where they cross in the air.")),
       ...LINKS.slice(1).map(({ name }, i) => blocked(`${LINKS[i].name} holds ${name}`, [LINKS[i].name, name], 8, {
         "8 mm along the chain": (t) => ({ [name]: shift(8 * t, 0, 0) }), "24 mm sideways": (t) => ({ [name]: shift(0, 24 * t, 0) }), "24 mm up": (t) => ({ [name]: shift(0, 0, 24 * t) }),
@@ -151,11 +188,18 @@ export const level5: Target[] = [
       volume(disk(25) * 6 + disk(13.8) * 24 - (disk(10.2) * 10.2 * 2) / 3 - 3 * disk(2.25) * 6 + SCREW(13.8, 15), "base", 0.02, "2% covers curves cut into flat pieces, and thread ends that stop short or run out slowly."),
       volume((disk(10) * 40) / 3 + sum(Math.sqrt(84), 30, 10, () => disk(4)), "ball", 0.025, "2.5% covers curves cut into flat pieces, which matter more on parts this small."),
       volume(disk(20) * 21 - disk(15.3) * 14 - sum(1, 6, 1000, (z) => Math.PI * (10.3 ** 2 - z * z)) - Math.PI * (10.3 ** 2 - 36) * 2 + SCREW(15.3, 14.1), "ring", 0.02, "2% covers curves cut into flat pieces, and thread ends that stop short or run out slowly."),
+      holes("screw holes", 4.5, "z", [0, 120, 240].flatMap((a) => [1, 5].map((z) => around(20, a, z))), "base"), posts("foot", 50, "z", [[0, 0, 3]], "base"), line("foot thickness", [23.5, 0, -5], [23.5, 0, 40], [6], 0.05, "base", FLAT, 5),
+      posts("bare post", 27.6, "z", [[0, 0, 7], [0, 0, 15]], "base"), { ...posts("post", 27.6, "z", [[0, 0, 19.5], [0, 0, 23], [0, 0, 27]], "base"), air: 15.15, why: RIDGE },
+      thread("base", 14.4, 3, 1.3, 20.2, 26.8), thread("ring", 14.7, 3, 1.3, 21.7, 28.3),
+      points("round cup", CUP(10.4), CUP(10), "The points lie 0.2 mm on either side of the hollow, more than flat pieces cost.", "base"),
+      points("round ball", [...CUP(9.8), ...LID(9.8)], [...CUP(10.2), ...LID(10.2)], "The points lie 0.2 mm on either side of the ball, more than flat pieces cost.", "ball"), posts("stem", 8, "z", [[0, 0, 42], [0, 0, 59]], "ball"),
+      posts("ring outside", 40, "z", [[0, 0, 18], [0, 0, 37]], "ring"), { ...holes("ring inside", 30.6, "z", [[0, 0, 17.5], [0, 0, 24], [0, 0, 30.5]], "ring"), air: 13.95, why: RIDGE }, holes("opening of the ring", 2 * Math.sqrt(10.3 ** 2 - 36), "z", [[0, 0, 37], [0, 0, 37.8]], "ring"),
+      points("ring follows the ball", [...LID(10.5), [14.5, 0, 31.2]], LID(10.1), "The points lie 0.2 mm on either side of the surface.", "ring"),
       gap("ball in cup", ["base", "ball"], [0.12, 0.26], "The drawn gap is 0.2 mm. Flat pieces may cost 0.05 mm on each part."), gap("ball in ring", ["ring", "ball"], [0.2, 0.36], "The drawn gap is 0.3 mm. Flat pieces may cost 0.05 mm on each part."),
       gap("thread", ["base", "ring"], [0.18, 0.36], "The drawn sizes leave 0.3 mm. Less than 0.18 mm binds on most printers."),
       free("ball tilts", [["base", "ball"], ["ring", "ball"]], 0.09, 24, (t) => ({ ball: then(turn(X, 20 * Math.sin(Math.PI * t), BALL), turn(Z, 360 * t, BALL)) }), "A round ball keeps its 0.2 mm of room at any tilt, less 0.05 mm for flat pieces on each part and 0.01 mm for rounding. The stem moves once around the opening while it tilts to 20° and back."),
       free("ring unscrews", [["base", "ring"], ["ball", "ring"]], 0.15, 30, (t) => unscrew(5 * t), "The drawn 0.3 mm less 0.05 mm for flat pieces on each part and 0.05 mm for a thread that is not quite even, over five turns. After that the ring is off."),
-      blocked("ring holds the ball", ["ring", "ball"], 4, { "2 mm up": (t) => ({ ball: shift(0, 0, 2 * t) }) }, "The ring closes to 16.7 mm above the 20 mm ball, with 0.3 mm of room."),
+      blocked("ring holds the ball", ["ring", "ball"], 4, { "2 mm up": (t) => ({ ball: shift(0, 0, 2 * t) }), ...SIDEWAYS((x, y) => (t) => ({ ball: shift(2 * x * t, 2 * y * t, 0) }), "2 mm") }, "The ring closes to 16.7 mm above the 20 mm ball, with 0.3 mm of room."),
       blocked("thread holds the ring", ["base", "ring"], 6, { "2 mm up": (t) => ({ ring: shift(0, 0, 2 * t) }) }, "The ridges have 0.75 mm of play along the axis."),
       blocked("ring clamps the ball", ["ring", "ball"], 8, { "a quarter turn to the right": (t) => unscrew(-t / 4) }, "A quarter turn lowers the ring by 0.75 mm, and 0.38 mm is enough to touch the ball."),
       overhang(420, "Upside down, the hollow of the ring opens upward. Only the lower side of its ridge hangs over, 1.4 mm wide over 280 mm of thread.", "ring"),
@@ -175,6 +219,9 @@ export const level5: Target[] = [
       line("both flows where they cross", [-12, 0, -5], [-12, 0, 35], [5, 10, 2.5, 10, 2.5], 0.1), line("branches near the outlets", [38, -35, 10], [38, 35, 10], [30 - side.at(38) - 5.012, 10.024, 2 * side.at(38) - 10.024, 10.024, 30 - side.at(38) - 5.012], 0.1),
       points("S-shaped branches", [[20, 0, 10], [20, 14.5, 10], [20, -14.5, 10]], [[-39, 0, 10], [-20, 0, 10], [0, 0, 10], ...BRANCH.flatMap(([x, y]) => [[x, y, 10], [x, -y, 10]] as Vec[])], "The points lie on the middle lines of the channels, or at least 1 mm beside the channels."),
       points("arched channel", [[-12, -15, 24], [-12, 15, 24], [-12, 15, 9]], ARCH.flatMap(([y, z]) => [[-12, y, z], [-12, -y, z]] as Vec[]), "The points lie on the middle line of the channel, or at least 1 mm beside the channel."),
+      holes("inlet", 10, "x", [[-39, 0, 10], [-20, 0, 10]]), holes("outlets", 10, "x", [[39.9, 16, 10], [39.9, -16, 10]]), holes("arch at the faces", 10, "y", [[-12, -29.9, 10], [-12, 29.9, 10]]), holes("top of the arch", 10, "y", [[-12, 0, 22.5]]),
+      ...[1, -1].map((way) => holes(`turning point of the branch toward ${way > 0 ? "+" : "-"}y`, 10, slope(40, 16, way), [[20, 8 * way, 10]])),
+      ...[1, -1].map((way) => { const [along, rise] = slope(30, 12.5, way); return holes(`turning point of the arch at y = ${-15 * way}`, 10, [0, along, rise], [[-12, -15 * way, 16.25]]); }),
       thin(2.2, 0.004, "The thinnest places are 2.5 mm above and below the arch. 0.4% covers the sharp wedge where the branches part."),
       overhang(1700, "The ceilings of the lying round channels hang more than 50° from upright over 7 mm of their 31 mm around. That is 190 mm of channel and prints as a small arch."),
     ],
@@ -191,9 +238,16 @@ export const level5: Target[] = [
       bounds([-30, -25, 0], [110, 25, 11.4], "base"), bounds([-20, -20, 5.4], [20, 20, 17.2], "crank", 0.1), bounds([9, -6, 11.8], [71, 6, 16.8], "rod", 0.1), bounds([53, -10, 5.4], [77, 10, 17.2], "slider"),
       volume(140 * 50 * 5 + disk(4) * 6.4 + 2 * 66 * 30.4, "base"), volume((disk(20) - disk(4.2)) * 6 + disk(3) * 5.8, "crank"), volume((50 * 12 + disk(6) - 2 * disk(3.2)) * 5, "rod"), volume(109.2 * 24 + disk(3) * 5.8, "slider"),
       section("rails", "x", 60, 50 * 5 + 2 * 30.4, 1, 0, "base"), section("slider", "x", 55, 109.2, 1, 0, "slider"),
+      ...[30, 57, 85].flatMap((x) => [line(`between the rails at x = ${x}`, [x, -30, 6.5], [x, 30, 6.5], [4, 20.6, 4], 0.05, "base"), line(`lips of the rails at x = ${x}`, [x, -30, 10.7], [x, 30, 10.7], [6, 16.6, 6], 0.05, "base")]), line("slanted lips", [57, -30, 9], [57, 30, 9], [5, 18.6, 5], 0.05, "base"),
+      ...[-13, 13].flatMap((y) => [line(`length of the rail at y = ${y}`, [-40, y, 8], [120, y, 8], [66], 0.05, "base", FLAT, 64), line(`height of the rail at y = ${y}`, [57, y, -5], [57, y, 20], [11.4], 0.05, "base", FLAT, 5)]),
+      line("base plate", [0, 20, -5], [0, 20, 20], [5], 0.05, "base", FLAT, 5), posts("post", 8, "z", [[0, 0, 5.5], [0, 0, 11.3]], "base"), line("height of the post", [0, 0, -5], [0, 0, 20], [11.4], 0.05, "base", FLAT, 5),
+      posts("crank wheel", 40, "z", [[0, 0, 8]], "crank"), holes("bore of the crank", 8.4, "z", [[0, 0, 6], [0, 0, 11]], "crank"), posts("crank pin", 6, "z", [[15, 0, 11.6], [15, 0, 17]], "crank"), line("thickness of the wheel", [-10, 0, 0], [-10, 0, 20], [6], 0.05, "crank", FLAT, 5.4),
+      holes("holes of the rod", 6.4, "z", [[15, 0, 12], [15, 0, 16.5], [65, 0, 12], [65, 0, 16.5]], "rod"), line("width of the rod", [40, -10, 14], [40, 10, 14], [12], 0.05, "rod"), points("round ends of the rod", [135, 180, 225].flatMap((a) => ROD(5.8, a)), [135, 180, 225].flatMap((a) => ROD(6.2, a)), "The points lie 0.2 mm on either side of the ends, more than flat pieces cost.", "rod"),
+      ...[55, 75].flatMap((x) => [line(`foot of the slider at x = ${x}`, [x, -15, 6.5], [x, 15, 6.5], [20], 0.05, "slider"), line(`slanted sides of the slider at x = ${x}`, [x, -15, 8.7], [x, 15, 8.7], [18], 0.05, "slider"), line(`top of the slider at x = ${x}`, [x, -15, 10.5], [x, 15, 10.5], [16], 0.05, "slider")]),
+      line("height of the slider", [57, 0, 0], [57, 0, 20], [6], 0.05, "slider", FLAT, 5.4), posts("slider pin", 6, "z", [[65, 0, 11.6], [65, 0, 17]], "slider"),
       gap("slider in its rails", ["base", "slider"], [0.25, 0.32], "The drawn gap is 0.3 mm between upright faces. All faces are flat, so there is little to allow for."), gap("crank on its post", ["base", "crank"], [0.12, 0.25], TURNING), gap("rod on the crank", ["crank", "rod"], [0.12, 0.25], TURNING), gap("rod on the slider", ["rod", "slider"], [0.12, 0.25], TURNING),
       free("one turn of the crank", [["base", "crank"], ["base", "rod"], ["base", "slider"], ["crank", "rod"], ["rod", "slider"], ["crank", "slider"]], 0.1, 24, (t) => crankTurned(360 * t), "All drawn gaps are 0.2 mm or more. Flat pieces may cost 0.05 mm on each part."),
-      blocked("rails hold the slider", ["base", "slider"], 4, { "1.5 mm up": (t) => ({ slider: shift(0, 0, 1.5 * t) }), "1 mm sideways": (t) => ({ slider: shift(0, t, 0) }) }, "The gaps are 0.3 mm sideways and 0.6 mm up."),
+      blocked("rails hold the slider", ["base", "slider"], 4, { "1.5 mm up": (t) => ({ slider: shift(0, 0, 1.5 * t) }), "1 mm along y": (t) => ({ slider: shift(0, t, 0) }), "1 mm against y": (t) => ({ slider: shift(0, -t, 0) }) }, "The gaps are 0.3 mm sideways and 0.6 mm up."),
       blocked("crank moves the rod", ["crank", "rod"], 4, { "15° alone": (t) => ({ crank: turn(Z, 15 * t) }) }, "15° take the pin 3.9 mm away from the rod, which has 0.2 mm of room."),
       blocked("rod moves the slider", ["rod", "slider"], 4, { "1 mm along x": (t) => ({ rod: shift(t, 0, 0) }) }, "The pin has 0.2 mm of room in the rod."),
       overhang(5, "The rails close in at 45°. 5 mm² covers slivers in the mesh.", "base"), overhang(5, "Everything rises straight up or leans inward. 5 mm² covers slivers in the mesh.", "slider"),

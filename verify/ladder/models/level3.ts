@@ -1,4 +1,4 @@
-import { block, brep, common, cut, join, model, prismY, ridge, rod, slide, type Shape } from "./kit.ts";
+import { block, brep, common, cut, flip, join, model, prismY, ridge, rod, slide, type Shape } from "./kit.ts";
 
 const { unwrap } = brep;
 
@@ -11,16 +11,18 @@ function tapered(x: number, y: number, a: number, x2: number, y2: number, b: num
 const alongY = (radius: number, from: number, to: number, x = 0, z = 6) => rod(radius, to - from, [x, from, z], [0, 1, 0]);
 
 export const level3 = {
-  "screw-jar": model<"no thread" | "tight thread">({
+  "screw-jar": model<"no thread" | "tight thread" | "left-hand thread">({
     build: (flaw) => {
       const shell = cut(join(rod(30, 36), rod(26, 50)), rod(23.5, 60, [0, 0, 3]));
       const cap = cut(rod(32, 16, [0, 0, 37.4]), rod(flaw === "tight thread" ? 27.6 : 28, 13.01, [0, 0, 37.39]));
       const lid = flaw === "no thread" ? cap : join(cap, ridge({ ...jarRidge, radius: flaw === "tight thread" ? 27.6 : 28, inward: true, from: 40.5 }));
+      if (flaw === "left-hand thread") return { jar: flip(join(shell, ridge({ ...jarRidge, radius: 26, from: 38.5 })), [0, 1, 0]), lid: flip(lid, [0, 1, 0]) };
       return { jar: join(shell, ridge({ ...jarRidge, radius: 26, from: 38.5 })), lid };
     },
     flaws: {
-      "no thread": { what: "the lid has no thread", caughtBy: ["volume: lid", "blocked: lid holds"] },
-      "tight thread": { what: "the thread of the lid is 0.4 mm too tight", caughtBy: ["volume: lid", "gap: thread, closed", "free: lid unscrews"] },
+      "no thread": { what: "the lid has no thread", caughtBy: ["volume: lid", "thread: lid", "blocked: lid holds"] },
+      "left-hand thread": { what: "the thread turns the other way", caughtBy: ["thread: jar", "thread: lid", "free: lid unscrews"] },
+      "tight thread": { what: "the thread of the lid is 0.4 mm too tight", caughtBy: ["volume: lid", "holes: lid inside", "thread: lid", "gap: thread, closed", "free: lid unscrews"] },
     },
   }),
   "snap-cover": model<"no hooks" | "fused">({
@@ -31,8 +33,8 @@ export const level3 = {
       return { frame, cover: join(block([-30, -15, 8.2], [30, 15, 11.2]), arm(1), arm(-1)) };
     },
     flaws: {
-      "no hooks": { what: "the arms have no hooks", caughtBy: ["volume: cover", "line: hooks", "blocked: cover holds"] },
-      fused: { what: "the arms touch the ends of the slots", caughtBy: ["line: arms", "gap: cover in frame"] },
+      "no hooks": { what: "the arms have no hooks", caughtBy: ["volume: cover", "line: hook width at *", "line: hook height at *", "line: slanted hook tips", "line: hooks", "blocked: cover holds"] },
+      fused: { what: "the arms touch the ends of the slots", caughtBy: ["line: arms", "line: hook height at *", "line: slanted hook tips", "gap: cover in frame"] },
     },
   }),
   "ribbed-cover": model<"no ribs" | "thin walls">({
@@ -45,22 +47,23 @@ export const level3 = {
       return { part: join(shell, common(grid, tapered(118 - z(22), 78 - z(22), 22, 118 - z(31), 78 - z(31), 31))) };
     },
     flaws: {
-      "no ribs": { what: "the ribs are missing", caughtBy: ["volume: part", "section: ribs", "line: ribs across", "line: rib depth", "line: rib along the length"] },
+      "no ribs": { what: "the ribs are missing", caughtBy: ["volume: part", "section: ribs", "line: ribs across", "line: rib depth at *", "line: rib along the length"] },
       "thin walls": { what: "the walls are 1.2 mm thick", caughtBy: ["volume: part", "section: walls", "section: ribs", "line: side walls", "line: ribs across", "line: rib along the length", "thin: part"] },
     },
   }),
-  "pin-hinge": model<"thick pin" | "fused barrels">({
+  "pin-hinge": model<"thick pin" | "fused barrels" | "moved holes">({
     build: (flaw) => {
       const pitch = 12.1, long = flaw === "fused barrels" ? 12.1 : 11.6;
       const leaf = (side: 1 | -1, places: number[]) => {
         const barrels = places.map((i) => { const y = -30 + pitch * i, end = Math.min(30, y + long); return join(alongY(6, y, end), block([side < 0 ? -7 : 0, y, 0], [side < 0 ? 0 : 7, end, 4])); });
         const flat = block(side < 0 ? [-36, -30, 0] : [6.5, -30, 0], side < 0 ? [-6.5, 30, 4] : [36, 30, 4]);
-        return cut(join(flat, ...barrels), alongY(2.7, -31, 31), ...[-18, 18].map((y) => rod(2.25, 6, [side * 22, y, -1])));
+        return cut(join(flat, ...barrels), alongY(2.7, -31, 31), ...[-18, 18].map((y) => (flaw === "moved holes" && side > 0 ? rod(2.25, 6, [28, (y * 14) / 18, -1]) : rod(2.25, 6, [side * 22, y, -1]))));
       };
       return { left: leaf(-1, [0, 2, 4]), right: leaf(1, [1, 3]), pin: join(alongY(flaw === "thick pin" ? 2.7 : 2.5, -30, 31), alongY(4.5, 30.2, 32.2)) };
     },
     flaws: {
-      "thick pin": { what: "the pin is as thick as its hole", caughtBy: ["volume: pin", "gap: pin in the right leaf", "gap: pin in the left leaf", "free: right leaf swings", "free: pin slides out"] },
+      "thick pin": { what: "the pin is as thick as its hole", caughtBy: ["volume: pin", "posts: pin", "gap: pin in the right leaf", "gap: pin in the left leaf", "free: right leaf swings", "free: pin slides out"] },
+      "moved holes": { what: "the screw holes of the right leaf are elsewhere than those of the left one", caughtBy: ["holes: screw holes of the right leaf"] },
       "fused barrels": { what: "the barrel sections touch", caughtBy: ["volume: right", "line: barrel sections of the left leaf", "line: barrel sections of the right leaf", "gap: between the leaves", "free: right leaf swings"] },
     },
   }),
@@ -76,8 +79,8 @@ export const level3 = {
       return { part: flaw === "no holes" ? whole : cut(whole, ...[-48, 48].map((x) => rod(1.7, 15, [x, 0, -1]))) };
     },
     flaws: {
-      "no holes": { what: "the screw holes are missing", caughtBy: ["volume: part", "section: feet", "line: screw hole depth"] },
-      square: { what: "the bar turns at square corners", caughtBy: ["volume: part", "line: screw hole depth", "line: thickness in the bend", "points: round bends"] },
+      "no holes": { what: "the screw holes are missing", caughtBy: ["volume: part", "section: feet", "line: screw hole depth at *", "holes: screw holes"] },
+      square: { what: "the bar turns at square corners", caughtBy: ["volume: part", "line: screw hole depth at *", "line: thickness in the bend", "points: round bends"] },
     },
   }),
   // brepjs takes `flankThinning` off each side of a tooth, so half of what the request says
@@ -88,7 +91,7 @@ export const level3 = {
     },
     flaws: {
       "no play": { what: "the teeth have their full thickness, so they rub", caughtBy: ["gap: between the teeth", "free: gears turn together"] },
-      "wrong count": { what: "the large gear has 31 teeth", caughtBy: ["bounds: large", "volume: large", "gap: between the teeth", "free: gears turn together"] },
+      "wrong count": { what: "the large gear has 31 teeth", caughtBy: ["bounds: large", "volume: large", "teeth: large", "posts: roots and tips of the large gear", "gap: between the teeth", "free: gears turn together"] },
     },
   }),
 };

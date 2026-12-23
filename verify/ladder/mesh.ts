@@ -306,6 +306,8 @@ export type Section = {
   holes: number;
   /** How many holes each outline has, in order along the first of x, y, z that lies in the cut */
   holesInEach: number[];
+  /** How far each outline goes, in the same order */
+  boxes: { low: Vec; high: Vec }[];
   low: Vec;
   high: Vec;
 };
@@ -356,7 +358,12 @@ export function sectionOf(t: Triangles, axis: 0 | 1 | 2, value: number): Section
     const owner = outlines.map((outline, i) => ({ outline, i })).filter(({ outline }) => encloses(outline.points, hole.points[0])).sort((a, b) => a.outline.area - b.outline.area)[0];
     if (owner) holesInEach[owner.i]++;
   }
-  return { area: whole, outlines: outlines.length, holes: holes.length, holesInEach, low, high };
+  const boxes = outlines.map(({ points }) => {
+    const box = { low: [value, value, value] as Vec, high: [value, value, value] as Vec };
+    [u, v].forEach((k, i) => { box.low[k] = Math.min(...points.map((p) => p[i])); box.high[k] = Math.max(...points.map((p) => p[i])); });
+    return box;
+  });
+  return { area: whole, outlines: outlines.length, holes: holes.length, holesInEach, boxes, low, high };
 }
 
 function encloses(loop: [number, number][], [x, y]: [number, number]): boolean {

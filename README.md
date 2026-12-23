@@ -140,6 +140,7 @@ To read 3MF or SVG files, add `bloodcad/files` in the same way and run
 | `docs/orcaslicer.md` | What stays when you change a part you already set up in OrcaSlicer |
 | `docs/parity.md` | What works compared with brepjs, and how to add a check |
 | `docs/pictures.md` | How to draw a part and read the picture |
+| `docs/ladder.md` | 30 real parts, from a wall plate to a gearbox, to test what BloodCAD can make |
 | `verify/` | Builds the bassinet and small models in brepjs too, and compares them |
 
 ## What it does
@@ -165,7 +166,7 @@ To read 3MF or SVG files, add `bloodcad/files` in the same way and run
 
 ## Checks
 
-`scripts/test.sh` runs every check in under a minute. It needs Node.js and npm
+`scripts/test.sh` runs every check in one to two minutes. It needs Node.js and npm
 for the comparison with brepjs, which is only a test tool. On a new Ubuntu 24.04
 or 26.04, `sudo scripts/setup-ubuntu.sh` and then `scripts/setup-blood.sh`
 install what the checks need.

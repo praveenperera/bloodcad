@@ -1,4 +1,4 @@
-import { block, cone, cut, join, model, plate, prism, prismY, ring, rod } from "./kit.ts";
+import { block, cone, cut, join, model, plate, prism, prismY, ring, rod, spin } from "./kit.ts";
 
 const four = (x: number, y: number) => [[x, y], [-x, y], [x, -y], [-x, -y]] as const;
 const hex = (flats: number, from: number, to: number) =>
@@ -12,8 +12,8 @@ export const level1 = {
       return { part: cut(plate(80, 50, 6, 0, 5), rod(10, 7, [0, 0, -1]), ...screws) };
     },
     flaws: {
-      hole: { what: "one screw hole is missing", caughtBy: ["tunnels: part", "volume: part", "line: two screw holes near the back", "section: back half"] },
-      flat: { what: "the screw holes do not widen", caughtBy: ["volume: part", "line: two screw holes near the front"] },
+      hole: { what: "one screw hole is missing", caughtBy: ["tunnels: part", "volume: part", "section: back half", "line: two screw holes near the back", "holes: screw holes", "line: two screw holes near the front at y = 17"] },
+      flat: { what: "the screw holes do not widen", caughtBy: ["volume: part", "line: two screw holes near the front at *"] },
     },
   }),
   "shelf-bracket": model<"thin brace">({
@@ -33,20 +33,21 @@ export const level1 = {
       return { part: join(cut(block([-60, -40, 0], [60, 40, 30]), block([-58, -38, floor], [58, 38, 31])), block([-59, -0.8, 1], [59, 0.8, 24]), ...across) };
     },
     flaws: {
-      "thin floor": { what: "the floor is 1.2 mm thick", caughtBy: ["volume: part", "line: floor"] },
-      divider: { what: "one divider is missing", caughtBy: ["volume: part", "section: compartments", "line: three compartments"] },
+      "thin floor": { what: "the floor is 1.2 mm thick", caughtBy: ["volume: part", "line: floor at *"] },
+      divider: { what: "one divider is missing", caughtBy: ["volume: part", "section: compartments", "line: three compartments at *", "line: divider height at 19.6, -20", "line: divider height at 19.6, 20"] },
     },
   }),
-  "electronics-box": model<"deep holes" | "gland">({
+  "electronics-box": model<"deep holes" | "gland" | "moved post">({
     build: (flaw) => {
-      const posts = four(35, 20);
+      const posts = four(35, 20).map(([x, y], i) => (flaw === "moved post" && i === 3 ? [x + 10, y + 5] : [x, y]));
       const box = join(cut(block([-45, -30, 0], [45, 30, 35]), block([-42.5, -27.5, 2.5], [42.5, 27.5, 36])), ...posts.map(([x, y]) => rod(4, 9.5, [x, y, 1])));
       const holes = posts.map(([x, y]) => rod(1.5, 20, [x, y, flaw === "deep holes" ? -1 : 3.5]));
       return { part: cut(box, ...holes, block([-46, -7, 12], [-42, 7, 20]), ...(flaw === "gland" ? [] : [rod(6.25, 5, [41.5, 0, 20], [1, 0, 0])])) };
     },
     flaws: {
-      "deep holes": { what: "the screw holes come out at the bottom", caughtBy: ["tunnels: part", "section: below the screw holes", "line: screw hole depth"] },
-      gland: { what: "the cable hole is missing", caughtBy: ["tunnels: part", "line: cable hole"] },
+      "deep holes": { what: "the screw holes come out at the bottom", caughtBy: ["tunnels: part", "section: below the screw holes", "line: screw hole depth at *"] },
+      "moved post": { what: "one post is not under its hole in the board", caughtBy: ["posts: posts in place", "holes: screw holes", "line: screw hole depth at -35, -20", "line: post height at -35, -20"] },
+      gland: { what: "the cable hole is missing", caughtBy: ["tunnels: part", "holes: cable hole in place", "line: cable hole"] },
     },
   }),
   "pipe-saddle": model<"tight">({
@@ -54,12 +55,12 @@ export const level1 = {
       const solid = join(rod(16.75, 20, [0, -10, 0], [0, 1, 0]), block([-31, -10, 0], [31, 10, 4]));
       return { part: cut(solid, block([-40, -11, -20], [40, 11, 0]), rod(flaw ? 12.25 : 12.75, 22, [0, -11, 0], [0, 1, 0]), rod(2.5, 6, [25, 0, -1]), rod(2.5, 6, [-25, 0, -1])) };
     },
-    flaws: { tight: { what: "the opening is 24.5 mm wide, too narrow for the pipe", caughtBy: ["volume: part", "section: through the strap", "line: opening", "line: strap at the top"] } },
+    flaws: { tight: { what: "the opening is 24.5 mm wide, too narrow for the pipe", caughtBy: ["volume: part", "section: through the strap", "line: opening", "line: strap at the top", "points: round strap"] } },
   }),
-  "flanged-hub": model<"no pocket">({
+  "flanged-hub": model<"no pocket" | "uneven holes">({
     build: (flaw) => ({ part: cut(
-      join(rod(20, 6), rod(12, 26)), rod(4.2, 30, [0, 0, -1]), ...ring(6, () => rod(1.7, 8, [16, 0, -1])), ...(flaw ? [] : [hex(13.3, 19.2, 27)]),
+      join(rod(20, 6), rod(12, 26)), rod(4.2, 30, [0, 0, -1]), ...(flaw === "uneven holes" ? [20, 75, 130, 200, 255, 310].map((a) => spin(rod(1.7, 8, [15, 0, -1]), a)) : ring(6, () => rod(1.7, 8, [16, 0, -1]))), ...(flaw === "no pocket" ? [] : [hex(13.3, 19.2, 27)]),
     ) }),
-    flaws: { "no pocket": { what: "the nut pocket is missing", caughtBy: ["volume: part", "section: nut pocket", "line: between the flat sides", "line: between the corners", "line: pocket depth"] } },
+    flaws: { "uneven holes": { what: "the screw holes are unevenly spaced on a smaller circle", caughtBy: ["holes: screw holes"] }, "no pocket": { what: "the nut pocket is missing", caughtBy: ["volume: part", "section: nut pocket", "line: between the flat sides", "line: between the corners", "line: pocket depth"] } },
   }),
 };

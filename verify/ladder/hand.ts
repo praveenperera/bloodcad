@@ -8,13 +8,6 @@ export function sum(from: number, to: number, slices: number, f: (x: number) => 
   for (let i = 0; i < slices; i++) total += f(from + (i + 0.5) * step) * step;
   return total;
 }
-/** Adds up small squares of a plane where a point belongs to the shape */
-export const area2 = (low: [number, number], high: [number, number], step: number, inside: (x: number, y: number) => boolean): number => {
-  const nx = Math.round((high[0] - low[0]) / step), ny = Math.round((high[1] - low[1]) / step), dx = (high[0] - low[0]) / nx, dy = (high[1] - low[1]) / ny;
-  let hits = 0;
-  for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) if (inside(low[0] + (i + 0.5) * dx, low[1] + (j + 0.5) * dy)) hits++;
-  return hits * dx * dy;
-};
 export const disk = (r: number) => PI * r * r;
 export const hexagon = (acrossFlats: number) => (acrossFlats ** 2 * sqrt(3)) / 2;
 /** A rectangle with rounded corners */
@@ -36,6 +29,12 @@ export const cap = (r: number, d: number) => r * r * acos(d / r) - d * sqrt(r * 
 export const gearArea = (teeth: number, module: number, thinner: number): number => toothed(teeth, module, -thinner, 1.25, 1);
 /** The opening of a ring gear. The spaces between its teeth have the shape of teeth, wider by `thinner` */
 export const ringOpening = (teeth: number, module: number, thinner: number): number => toothed(teeth, module, thinner, 1, 1.25);
+
+/** The angle in degrees that a gear tooth takes at radius r */
+export function toothAngle(teeth: number, module: number, thinner: number, r: number): number {
+  const pitch = (module * teeth) / 2, base = pitch * cos(PI / 9), involute = (r: number) => { const a = acos(Math.min(1, base / r)); return tan(a) - a; };
+  return (2 * (PI / (2 * teeth) - thinner / (2 * pitch) + involute(pitch) - involute(r)) * 180) / PI;
+}
 
 function toothed(teeth: number, module: number, wider: number, below: number, above: number): number {
   const pitch = (module * teeth) / 2, base = pitch * cos(PI / 9), root = pitch - below * module, tip = pitch + above * module;

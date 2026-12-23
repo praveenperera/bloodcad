@@ -89,6 +89,11 @@ hole, and checks that exactly the facts that should notice do so. The volumes in
 the facts are worked out from the sizes by hand and agree with the reference
 meshes. \`node test.ts --full\` takes longer and looks closer. The reference meshes
 are left in \`out/ladder/\` to compare with.
+
+\`node audit.ts PART\` looks for sizes that no fact notices. It moves each surface of the
+reference mesh by 0.6 mm and prints the moves that pass. What is left is open in
+the request, such as the shapes of the letters on the tag, the ends of the threads
+and the rounding at the roots of the gears.
 `;
 
 const text = [intro, ...([1, 2, 3, 4, 5] as const).flatMap((level) => {

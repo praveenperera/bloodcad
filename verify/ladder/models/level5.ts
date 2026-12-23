@@ -1,4 +1,4 @@
-import { ball, block, brep, cut, flip, join, model, prism, prismX, ridge, ring, rod, slide, spin, type Shape } from "./kit.ts";
+import { ball, block, brep, cut, flip, join, model, prism, prismX, ridge, rod, slide, spin, type Shape } from "./kit.ts";
 
 const { unwrap } = brep;
 const hex = (flats: number, from: number, to: number) =>
@@ -41,7 +41,7 @@ export const level5 = {
       const rim = sewn([...inner.sides, ...brep.getFaces(round).filter((f: any) => brep.faceGeomType(f) !== "PLANE"), end(0, inner.low), end(12, inner.high)]);
       return { part: [rim, sun, ...planets] };
     },
-    flaws: { straight: { what: "the teeth are straight, so the planets fall out", caughtBy: ["blocked: planet1 cannot fall out", "blocked: planet2 cannot fall out", "blocked: planet3 cannot fall out", "blocked: sun cannot fall out"] }, fused: { what: "the teeth have no room and are fused", caughtBy: ["clean", "volume: ring", "volume: sun", "volume: planet1", "volume: planet2", "volume: planet3", "section: all gears", "gap: sun to planet1", "gap: planet1 to ring", "gap: sun to planet2", "gap: planet2 to ring", "gap: sun to planet3", "gap: planet3 to ring", "free: gears turn"] } },
+    flaws: { straight: { what: "the teeth are straight, so the planets fall out", caughtBy: ["teeth: sun", "teeth: planet1", "teeth: planet2", "teeth: planet3", "teeth: ring", "blocked: planet1 cannot fall out", "blocked: planet2 cannot fall out", "blocked: planet3 cannot fall out", "blocked: sun cannot fall out"] }, fused: { what: "the teeth have no room and are fused", caughtBy: ["clean", "volume: ring", "volume: sun", "volume: planet1", "volume: planet2", "volume: planet3", "section: all gears", "teeth: sun", "teeth: planet1", "teeth: planet2", "teeth: planet3", "teeth: ring", "gap: sun to planet1", "gap: planet1 to ring", "gap: sun to planet2", "gap: planet2 to ring", "gap: sun to planet3", "gap: planet3 to ring", "free: gears turn"] } },
   }),
   "twisted-impeller": model<"straight blades" | "blade missing" | "other way">({
     build: (flaw) => {
@@ -51,7 +51,7 @@ export const level5 = {
       const count = flaw === "blade missing" ? 6 : 7;
       return { part: cut(join(rod(35, 3), rod(9, 23), ...Array.from({ length: count }, (_, i) => spin(blade, (360 * i) / 7))), rod(2.5, 25, [0, 0, -1])) };
     },
-    flaws: { "straight blades": { what: "the blades do not twist", caughtBy: ["points: blades turn as they rise", "points: length of the blades"] }, "blade missing": { what: "one blade is missing", caughtBy: ["volume: part", "section: blades at 4 mm", "section: blades at 12 mm", "section: blades at 20 mm", "points: blades turn as they rise", "points: length of the blades"] }, "other way": { what: "the blades twist the other way", caughtBy: ["points: blades turn as they rise", "points: length of the blades"] } },
+    flaws: { "straight blades": { what: "the blades do not twist", caughtBy: ["points: blades turn as they rise*", "points: length of the blades", "points: height of the blades"] }, "blade missing": { what: "one blade is missing", caughtBy: ["volume: part", "section: blades at *", "points: blades turn as they rise*", "points: length of the blades", "points: height of the blades"] }, "other way": { what: "the blades twist the other way", caughtBy: ["points: blades turn as they rise*", "points: length of the blades", "points: height of the blades"] } },
   }),
   "printed-chain": model<"fused" | "open link">({
     build: (flaw) => {
@@ -63,17 +63,17 @@ export const level5 = {
       };
       return { part: Array.from({ length: 7 }, (_, i) => link(i)) };
     },
-    flaws: { fused: { what: "the ends of the links are too thick, so they touch", caughtBy: ["clean", "volume: link1", "volume: link2", "volume: link3", "volume: link4", "volume: link5", "volume: link6", "volume: link7", "gap: link1 to link2", "gap: link2 to link3", "gap: link3 to link4", "gap: link4 to link5", "gap: link5 to link6", "gap: link6 to link7", "free: links bend"] }, "open link": { what: "one link has a gap", caughtBy: ["tunnels: link3", "volume: link3"] } },
+    flaws: { fused: { what: "the ends of the links are too thick, so they touch", caughtBy: ["clean", "volume: link1", "volume: link2", "volume: link3", "volume: link4", "volume: link5", "volume: link6", "volume: link7", "points: shape of the links", "gap: link1 to link2", "gap: link2 to link3", "gap: link3 to link4", "gap: link4 to link5", "gap: link5 to link6", "gap: link6 to link7", "free: links bend"] }, "open link": { what: "one link has a gap", caughtBy: ["tunnels: link3", "volume: link3", "points: shape of the links"] } },
   }),
-  "ball-mount": model<"wide opening" | "ball fused">({
+  "ball-mount": model<"wide opening" | "ball fused" | "uneven holes">({
     build: (flaw) => {
       const screw = { pitch: 3, height: 9, depth: 1.2, root: 2, crest: 0.6 };
-      const foot = cut(join(rod(25, 6), rod(13.8, 30), ridge({ ...screw, radius: 13.8, from: 19 })), ball(flaw === "ball fused" ? 10 : 10.2, [0, 0, 30]), ...ring(3, () => rod(2.25, 8, [20, 0, -1])));
+      const foot = cut(join(rod(25, 6), rod(13.8, 30), ridge({ ...screw, radius: 13.8, from: 19 })), ball(flaw === "ball fused" ? 10 : 10.2, [0, 0, 30]), ...(flaw === "uneven holes" ? [30, 90, 150] : [0, 120, 240]).map((a) => spin(rod(2.25, 8, [20, 0, -1]), a)));
       const opening = flaw === "wide opening" ? 10.6 : Math.sqrt(10.3 ** 2 - 36);
       const collar = cut(rod(20, 21, [0, 0, 17]), rod(15.3, 15, [0, 0, 16]), ball(10.3, [0, 0, 30]), rod(opening, 10, [0, 0, 30]));
       return { base: foot, ball: join(ball(10, [0, 0, 30]), rod(4, 30, [0, 0, 30])), ring: join(collar, ridge({ ...screw, radius: 15.3, inward: true, from: 20.5 })) };
     },
-    flaws: { "wide opening": { what: "the ring is open wider than the ball", caughtBy: ["volume: ring", "gap: ball in ring", "blocked: ring holds the ball", "blocked: ring clamps the ball"] }, "ball fused": { what: "the cup is as small as the ball", caughtBy: ["gap: ball in cup", "free: ball tilts"] } },
+    flaws: { "uneven holes": { what: "the screw holes are all on one side", caughtBy: ["holes: screw holes"] }, "wide opening": { what: "the ring is open wider than the ball", caughtBy: ["volume: ring", "holes: opening of the ring", "points: ring follows the ball", "gap: ball in ring", "blocked: ring holds the ball", "blocked: ring clamps the ball"] }, "ball fused": { what: "the cup is as small as the ball", caughtBy: ["points: round cup", "gap: ball in cup", "free: ball tilts"] } },
   }),
   "crossing-manifold": model<"leak" | "blocked branch">({
     build: (flaw) => {
@@ -84,19 +84,19 @@ export const level5 = {
       const first = join(rod(5, 40, [-40, 0, 10], [1, 0, 0]), branch, flaw === "blocked branch" ? cut(other, block([25, -40, 0], [28, 0, 30])) : other);
       return { part: cut(cut(block([-40, -30, 0], [40, 30, 30]), first), arch) };
     },
-    flaws: { leak: { what: "the arch is too low, so the flows meet", caughtBy: ["tunnels: part", "line: both flows where they cross", "points: arched channel"] }, "blocked branch": { what: "one branch is blocked", caughtBy: ["tunnels: part"] } },
+    flaws: { leak: { what: "the arch is too low, so the flows meet", caughtBy: ["tunnels: part", "line: both flows where they cross", "points: arched channel", "holes: top of the arch", "holes: turning point of the arch at *"] }, "blocked branch": { what: "one branch is blocked", caughtBy: ["tunnels: part"] } },
   }),
-  "crank-slider": model<"short rod" | "loose slider">({
+  "crank-slider": model<"short rod" | "loose slider" | "wide rails">({
     build: (flaw) => {
       const lip = flaw === "loose slider" ? 10.3 : 8.3;
       const rail = prismX([[10.3, 4], [14.3, 4], [14.3, 11.4], [lip, 11.4], [lip, 10], [10.3, 8]].filter((p, i, all) => i === 0 || p.join() !== all[i - 1].join()) as [number, number][], 24, 90);
-      const base = join(block([-30, -25, 0], [110, 25, 5]), rod(4, 11.4), rail, flip(rail, [0, 1, 0]));
+      const base = join(block([-30, -25, 0], [110, 25, 5]), rod(4, 11.4), rail, slide(flip(rail, [0, 1, 0]), 0, flaw === "wide rails" ? -4 : 0, 0));
       const crank = join(cut(rod(20, 6, [0, 0, 5.4]), rod(4.2, 8, [0, 0, 5])), rod(3, 7, [15, 0, 10.2]));
       const end = flaw === "short rod" ? 61 : 65;
       const rodShape = cut(join(block([15, -6, 11.8], [65, 6, 16.8]), rod(6, 5, [15, 0, 11.8]), rod(6, 5, [65, 0, 11.8])), rod(3.2, 7, [15, 0, 11]), rod(3.2, 7, [end, 0, 11]));
       const body = prismX([[-10, 5.4], [10, 5.4], [10, 7.7], [8, 9.7], [8, 11.4], [-8, 11.4], [-8, 9.7], [-10, 7.7]], 53, 77);
       return { base, crank, rod: rodShape, slider: join(body, rod(3, 7, [65, 0, 10.2])) };
     },
-    flaws: { "short rod": { what: "the holes of the rod are 4 mm too close", caughtBy: ["gap: rod on the slider", "free: one turn of the crank"] }, "loose slider": { what: "the rails do not reach over the slider", caughtBy: ["volume: base", "section: rails", "blocked: rails hold the slider"] } },
+    flaws: { "wide rails": { what: "one rail is 4 mm too far out, so the slider lifts off", caughtBy: ["line: between the rails at *", "line: lips of the rails at *", "line: slanted lips", "line: length of the rail at y = -13", "line: height of the rail at y = -13", "blocked: rails hold the slider"] }, "short rod": { what: "the holes of the rod are 4 mm too close", caughtBy: ["holes: holes of the rod", "gap: rod on the slider", "free: one turn of the crank"] }, "loose slider": { what: "the rails do not reach over the slider", caughtBy: ["volume: base", "section: rails", "line: lips of the rails at *", "line: slanted lips", "blocked: rails hold the slider"] } },
   }),
 };

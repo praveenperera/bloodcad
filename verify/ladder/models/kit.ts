@@ -9,7 +9,7 @@ const { unwrap } = brep;
 /** A reference model: one shape, or several loose ones, for each file of its target */
 export type Model<Flaw extends string = string> = {
   build: (flaw?: Flaw) => Record<string, Shape | Shape[]>;
-  /** Wrong versions, each with every fact that has to catch it and no other */
+  /** Wrong versions, each with every fact that has to catch it and no other. A star at the end stands for all facts that start like this */
   flaws: Record<Flaw, { what: string; caughtBy: string[] }>;
 };
 export const model = <Flaw extends string>(m: Model<Flaw>): Model => m as unknown as Model;
