@@ -32,6 +32,13 @@ not hide in the other. Both therefore have their own search for crossings, folds
 in `stress/judge.blood`. Do not merge them. `stress/walls_tests.blood` holds them to the same answers. `stress/` stress-tests Booleans and drawings on random hard
 cases and gears across many sizes.
 
+`check facts` measures parts against the lines that [facts.md](facts.md) explains. `check/facts_lines.blood` turns all lines into the
+type `Fact` before anything is measured, so the code that measures never sees text. A new kind of line needs its row in
+`check/facts_kinds.blood`, from which the guide, the examples in the messages and the words that may follow come, its reader, and its
+answer in `check/facts.blood`. `verify/ladder/lines.ts` holds the lines of `verify/ladder/lines/` to the right and the wrong versions of the
+ladder: a wrong version for which every line holds is a gap in what lines can say. The 3MF reader in `check/threemf.blood` is its own for the same reason
+as the STL reader.
+
 `kit/` brings `cad`, `check`, `print`, and `view` behind one command, as [models.md](models.md) explains. Its only geometry
 code is first-layer relief and splitting large parts; `cad` knows nothing about them. Everything
 `export` writes comes from `files` in `kit/run.blood`, which is also where new output file types go.

@@ -1,5 +1,5 @@
 #!/bin/sh
-# follows docs/agents.md and then docs/recipes.md in a copy of the repository: runs their commands in order, builds
+# follows docs/agents.md, docs/recipes.md and docs/facts.md in a copy of the repository: runs their commands in order, builds
 # the program that they make, and compares the output that they show. The other examples are in verify/docs
 set -eu
 cd "$(dirname "$0")/.."
@@ -50,7 +50,7 @@ awk -v work="$work" '
   kind == "sh" || kind == "file" { print line }
   kind == "output" { print line > (work "/output") }
   END { exit failed }
-' docs/agents.md docs/recipes.md > "$work/guide.sh"
+' docs/agents.md docs/recipes.md docs/facts.md > "$work/guide.sh"
 
 # a program that runs away stops before it takes the memory of the whole machine
 ( cd "$work/run"; ulimit -v 8000000; PATH="$work/bin:$PATH" timeout 300 sh -eu "$work/guide.sh" ) > "$work/log" 2>&1 ||
@@ -70,6 +70,10 @@ for values in "bits=1 bit=2 space=1.2 height=10 floor=5" "bits=12 bit=13 space=6
 done
 # each of them alone, with the command that step 7 names
 ( ulimit -v 8000000; timeout 60 build/bitstand check --ends ) || { echo "FAIL the example at the ends of its ranges"; exit 1; }
+# every kind of fact is in the guide as the program explains it, and the guide has no others
+build/check facts --kinds | sed '/^$/d' > kinds
+while read -r line; do grep -qxF -- "$line" docs/facts.md || { echo "FAIL docs/facts.md lacks what check facts --kinds prints: $line"; exit 1; }; done < kinds
+sed -n '/^| Line /,/^## Tolerances/p' docs/facts.md | grep '^|' | grep -vxFf kinds && { echo "FAIL docs/facts.md explains facts that check does not know"; exit 1; }
 if build/check nofile.stl 2> refused; then echo "FAIL took a file that is not there"; exit 1; fi
 grep -qx 'check: cannot read nofile.stl' refused
-echo "ok: docs/agents.md and docs/recipes.md work from the first command to the last"
+echo "ok: docs/agents.md, docs/recipes.md and docs/facts.md work from the first command to the last"

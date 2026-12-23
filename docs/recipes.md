@@ -192,38 +192,37 @@ outer round, radius 3 mm, axis through (51.8, 6.475, 12.5) along (0, 0, 1), 117.
 angles. Passing a second file adds the distance between both parts, or how much material they share. Take both files from
 `assembled/`, where parts sit in their assembled positions; in `parts/` they are oriented for printing.
 
-When a request has many numbers, verify them all in one run. `examples/facts` is a complete program that checks the
-part from `examples/bracket`:
+When a request has many numbers, verify them all in one run. `check facts` takes them as plain lines, one for each fact, and needs no
+program for it. [facts.md](facts.md) lists what a line can say:
 
 ```sh
 blood build bracket.main --dev -o build/bracket
 build/bracket                   # writes bracket.stl
-blood build facts.main --dev -o build/facts
-build/facts bracket.stl
+cat > out/bracket.txt <<'END'
+bounds 0 0 0 to 40 50 30
+tunnels 2
+solid along y at 20 15 from 0 to 5
+hole d 4.5 along x at 22 15, 40 15 from 0 to 2.75 through
+hole d 4.5 to 9 along x at 22 15, 40 15 from 2.75 to 5
+edge round 6 at 5 5 15
+END
+build/check facts bracket.stl out/bracket.txt
 ```
 
 ```
-ok     whole angle: 90.000, asked for 90.000
-ok   radius of the inner corner: 6.000, asked for 6.000
-ok   thickness of the plate: 5.000, asked for 5.000
-ok   room around a screw of 4 mm: 0.249, asked for 0.250
+ok      5 hole d 4.5 to 9 along x at 22 15, 40 15 from 2.75 to 5
+          all 2 are there, the first at 22, 15 from 2.604 to 5
+ok      6 edge round 6 at 5 5 15
+          at 5, 5, 15, 2.485 mm inside of the corner
+all 7 facts hold
 ```
 
-Copy it for your own part and put the requested numbers into `measured`. The exit status is 1
-when any check fails:
-
-```sh
-cp -r examples/facts models/standfacts
-sed -i 's/facts/standfacts/g' models/standfacts/*.blood
-```
-
-To parse a number from the command line too, use `std.num.parse_f64(text)?`. It fails with `std.Malformed`
-when the text is not a number. `examples/label` shows this.
+For the few facts that no line can say, start from a copy of `examples/measure`, which reads STL files, and use the calls below:
 
 | To find | The program shows |
 | --- | --- |
 | The size, and where the part lies | `part.bounds()`, with `low`, `high` and `size()` |
-| The thickness of a wall at a place | `material(part, from, to)` |
+| The thickness of a wall at a place | [`material(part, from, to)`](#measure-a-groove-in-a-round-face) |
 | The depth of a pocket, the height of a step | `place(faces, direction, a, b)` for both faces. It gives the middle of each, so subtract their `z` |
 | Holes, rounded corners, the angle of a cone | `find_faces` and `surface()` |
 | The box around one face | `face.bounds()`, for a `Face` from `find_face` |
@@ -331,9 +330,17 @@ past the same plane, cut away its other leg first.
 
 ## Measure a groove in a round face
 
-This works for a stroke of an engraved letter too. `material` comes from `examples/facts`:
+This works for a stroke of an engraved letter too:
 
 ```blood
+/// How many mm of the way from one place to another run through material
+priv fn material(part: cad.Solid, from: cad.V3, to: cad.V3) -> f64 fails { cad.ShapeError } {
+    let way = to.minus(from)
+    let needle = cad.cylinder(0.01, way.len(), .{ at: from, axis: cad.Direction.new(way)? })?
+    let shared = cad.intersect(part, needle) catch { cad.ShapeError.Nothing => return 0.0, _ => ? }
+    way.len() * shared.volume() / needle.volume()
+}
+
 /// How deep and how wide a groove is in a round part around the z axis with this `radius`, at an angle around it and a height
 fn groove_size(part: cad.Solid, radius: f64, degrees: f64, z: f64) -> (f64, f64) fails { cad.ShapeError } {
     let (s, c) = cad.sin_cos_degrees(degrees)

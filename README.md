@@ -132,7 +132,7 @@ To read 3MF, SVG, or PNG files, add `bloodcad/files` the same way and run
 | --- | --- |
 | `cad/` | The library |
 | `files/` | Reads 3MF, SVG, and PNG files. Needs three extra Blood packages: `xml`, `zip`, and `image` |
-| `check/` | Checks and compares STL files with its own code |
+| `check/` | Checks and compares STL files, and measures parts against the lines of a request, with its own code |
 | `print/` | Writes named parts as 3MF files, including multi-filament parts |
 | `kit/` | Wraps a model's dimensions, parts, and checks behind one command |
 | `models/starter/` | A box with a lid, to copy for a new model |
@@ -151,10 +151,10 @@ To read 3MF, SVG, or PNG files, add `bloodcad/files` the same way and run
 | `examples/label/` | A raised and an engraved sign that a 0.4 mm nozzle can draw |
 | `examples/measure/` | Size, volume, thinnest wall and narrowest gap of an STL file |
 | `examples/knob/` | A knob with a diamond grip and a name around it |
-| `examples/facts/` | Compares an exported part against the target numbers from a request |
 | `fonts/inter/` | A small font for the examples and the tests, under its own license |
 | `docs/agents.md` | Guide for agents: set up, first part, way of working, refusals |
 | `docs/models.md` | How to make a model |
+| `docs/facts.md` | How to compare a file with the numbers of a request, one line for each |
 | `docs/blood.md` | Common pitfalls when writing Blood for the first time |
 | `docs/printers.md` | Fits, allowances and how to measure a printer |
 | `docs/printing.md` | The printable files |

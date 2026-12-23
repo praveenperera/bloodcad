@@ -164,8 +164,8 @@ If you change the program repeatedly and `check` takes more than a second or two
 
    [models.md](models.md#test) says how to test more sizes, and how to see the error behind `returned error unknown`.
 
-   To compare an exported file with the request in numbers, copy `examples/facts`:
-   [recipes.md](recipes.md#measure-a-part).
+   To compare the exported files with the request in numbers, write each fact of the request as one line of text, and
+   `check facts` measures them all at once: [facts.md](facts.md). It needs no program of your own.
 6. **Look at the pictures.** `export` writes images of the finished object, each plate, and each
    part with a cross-section, here into `out/bitstand/pictures/`. Check each requested feature:
    is it there, on the right side, the right way up, and open where it should be?
@@ -283,7 +283,7 @@ measurements go into a file for `--printer`: [printers.md](printers.md).
 | --- | --- |
 | Dimensions (including text and choices), multiple parts, fits, plates, variants, and JSON reports | [models.md](models.md) |
 | Many holes in one cut, a honeycomb, slots, round parts, a bevel on one end, a countersunk screw hole, exact sizes, showing a number, measuring a bend, a thread or a groove, comparing a curved surface with a formula, judging an overhang | [recipes.md](recipes.md) |
-| Comparing an exported part against the numbers of the request | `examples/facts/`, [recipes.md](recipes.md#measure-a-part) |
+| Comparing exported parts against the numbers of the request, without a program | [facts.md](facts.md) |
 | Tests, and sizes that have to be refused | [models.md](models.md#test) |
 | Blood compiler errors, and features Blood does not have | [blood.md](blood.md) |
 | Hinges, chains and gears that print linked in one piece | [models.md](models.md#parts-that-print-linked-in-one-piece) |
@@ -427,8 +427,7 @@ blood build clip.main --dev -o build/clip
 ```
 
 `view.main`, `check.main` and `measure.main` build from this folder too, with the same commands as above. `blood lint mybox`
-checks only your own package. To copy `bloodcad/examples/facts` for your measurements, run the same `sed` command as for
-the starter, with `facts` in place of `starter`.
+checks only your own package.
 
 An error in one package stops every other build in the workspace, and a package with no source files fails with
 `matched no files`. Finish a part, or remove it from

@@ -653,7 +653,7 @@ fn Reader.line(mut r: Reader, text: str, line: u64) fails { BadFact } {
     let name = w.take("the kind of a fact")?
     let .Some(kind) = kind_named(name) else {
         w.next = 0
-        fail w.bad("there is no fact `$name`. There is ${std.text.join([k.name.clone() for k in kinds()], ", ")}")
+        fail w.bad("there is no fact `$name`. There is ${std.text.join([k.name.clone() for k in kinds()], ", ")}. docs/facts.md says what to do about a fact that none of them can say")
     }
     w.example = kind.example.clone()
     match name {
