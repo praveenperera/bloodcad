@@ -171,10 +171,10 @@ fn Solid.is_straight_between(s: Solid, at: Plane, low: f64) -> bool {
     true
 }
 
-/// Whether a triangle runs along a direction, and so does the exact surface of its face
+/// Whether a triangle runs along a direction, and is not a facet of a round face that turns away from it
 fn Solid.runs_along(s: Solid, t: u64, way: V3) -> bool {
     // the first facets of a fine round lean so little that only the surface tells them from a flat wall
-    if !s.faces.surfaces[s.faces.of[t].index].may_run_along(way) { return false }
+    if s.faces.surfaces[s.faces.of[t].index].turns_away_from(way) { return false }
     let p = s.triangle(t)
     let longest = p[0].minus(p[1]).len().max(p[1].minus(p[2]).len()).max(p[2].minus(p[0]).len())
     // a sliver has no clear direction, but it cannot lead anywhere either
@@ -185,12 +185,14 @@ fn Solid.runs_along(s: Solid, t: u64, way: V3) -> bool {
 /// The sine of the largest angle between a wall and a direction that it still runs along
 const LEAN: f64 = 1e-4
 
-/// Whether lines in a direction can lie in a surface all over. A shape that nobody recorded always may
-fn Surface.may_run_along(s: Surface, way: V3) -> bool {
+/// Whether a round surface does not run along a direction
+///
+/// The plane of a flat face does not count. On a solid from a mesh it is that of the largest triangle, and
+/// others in the face can run along where it does not
+fn Surface.turns_away_from(s: Surface, way: V3) -> bool {
     match s {
-        .Flat { outward, .. } => outward.v.dot(way).abs() <= LEAN
-        .Cylinder { axis, .. } => axis.direction.v.cross(way).len() <= LEAN
-        .Cone { .. } | .Sphere { .. } | .Torus { .. } => false
-        .Free | .Unknown { .. } => true
+        .Cylinder { axis, .. } => axis.direction.v.cross(way).len() > LEAN
+        .Cone { .. } | .Sphere { .. } | .Torus { .. } => true
+        .Flat { .. } | .Free | .Unknown { .. } => false
     }
 }
