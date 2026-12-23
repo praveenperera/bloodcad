@@ -64,7 +64,7 @@ layer is not in the way.
 | `sliding` | The tightest one that it slides through with a light push |
 | `loose` | The first one with play that you can feel |
 | `hole_allowance_mm` | The smallest round hole that the rod goes through without force |
-| `relief_mm` | Find the tightest slot that the numbered end of `foot-0` goes into by hand. Then try the other end of each foot in it. The smallest number whose bed end goes in too |
+| `relief_mm` | Find the tightest slot that the numbered end of `foot-0` goes into by hand. Then try the other end of each foot in it. The smallest number whose bed end goes in too. It may be 0 |
 
 Divide each number by 100. A slot with "15" is 0.15 mm wider than the key on each side, and a hole with "15" is
 0.15 mm wider than the rod across. The hole

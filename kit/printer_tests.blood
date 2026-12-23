@@ -65,6 +65,7 @@ test "a broken profile is refused with the place of the fault" {
         ("\"bed_mm\": 256", "\"bed_mm\" is not an object in braces"),
         ("\"nozzle\": 0.4", "it has \"nozzle\", which is no part of a printer profile"),
         ("\"version\": 2", "it has another version. This program reads version 1"),
+        ("\"name\": \"new\"", "it has no \"version\": 1"),
     ] {
         let e = (try Printer.parse("{\"format\": \"kit-printer\", $inside}")).err()
         let said = if e is .Some(e) { e.reason.clone() } else { "accepted" }
@@ -99,6 +100,15 @@ test "pressed parts may overlap as far as the model says, and no deeper" {
         let pin = d.part("pin", cad.cylinder(5.1, 10.0, .{ centered: true })?)?
         d.clearance(plate, pin, .Gap(-0.1))?
         assert found(d)?.is_empty()
+        // one inside the other, and a corner in a corner, are deep everywhere or in one place
+        for (at, deep) in [(cad.ORIGIN, 10.0f64), (cad.v3(9.9, 9.9, 9.9), 0.1)] {
+            let d = Design.new(Printer.unmeasured())
+            let first = d.part("first", block(10.0, 10.0, 10.0, cad.ORIGIN)?)?
+            let second = d.part("second", block(10.0, 10.0, 10.0, at)?)?
+            d.clearance(first, second, .Gap(-0.05))?
+            let faults = found(d)?
+            assert faults.len() == 2 && faults[0].kind == .Overlap && ((faults[0].measured ?? 0.0) - deep).abs() < 1e-5
+        }
         // the same two parts without that wish
         let d = Design.new(Printer.unmeasured())
         for (id, s) in [("plate", block(30.0, 30.0, 10.0, cad.ORIGIN)?), ("peg", block(10.0, 10.0, 10.0, cad.ORIGIN)?)] { let _ = d.part(id, s)? }
@@ -134,6 +144,9 @@ test "a part with relief keeps its fit, and its step is no overhang" {
         let made = make<Pinned>(["relief=on"], Printer.parse(PROFILE_TEXT)?)?
         assert made.passed() && !made.checks().to_vec().any({ c => c.outcome != .Passed })
         assert made.parts()[0].relief == .Some(0.25) && made.parts()[1].relief.is_none()
+        // a printer whose first layer does not spread needs no step
+        let flat = make<Pinned>(["relief=on"], Printer.parse("{\"format\": \"kit-printer\", \"version\": 1, \"first_layer\": {\"relief_mm\": 0}}")?)?
+        assert flat.passed() && flat.parts()[0].relief.is_none() && flat.parts()[0].volume == make<Pinned>([])?.parts()[0].volume
         assert made.text("pinned").contains("plate 1, first layer 0.25 mm narrower on each side\n")
         assert make<Pinned>([])?.parts()[0].volume - made.parts()[0].volume > 0.3 * 0.25 * 95.0
     }

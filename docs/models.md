@@ -264,9 +264,9 @@ leaves it in the gap, such as 2 mm up for a lip that is 4 mm deep. In a slot tha
 `cad.Affine.turn_x(20.0).vector(cad.v3(0.0, 0.0, 2.0))`.
 
 **Press fits** may overlap. With `.Press`, or a gap below zero such as `.Gap(-0.05)`, two parts may share material as
-deep as the gap says and no deeper, plus `within`. Every other pair of parts still must not overlap. The check measures
-the depth on the surfaces of the shared material, which is exact for flat walls that face each other and close for
-round ones. It says nothing about the force that you need, or whether the part cracks.
+deep as the gap says and no deeper, plus `within`. Every other pair of parts still must not overlap. The depth is the
+width of the widest ball that fits into the shared material, which is exact for flat walls that face each other and
+close for round ones. It says nothing about the force that you need, or whether the part cracks.
 
 `relief: .ByPrinter` in the options of a part makes its first layer narrower, since it spreads on the bed. The step goes
 around the outline and around every hole. The fits are measured after that, and a place that is too narrow for it is

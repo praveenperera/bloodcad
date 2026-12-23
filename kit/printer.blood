@@ -104,6 +104,7 @@ fn Printer.read(path: str) -> Printer needs { std.sys.Fs } fails { Error } { pro
 fn profile(path: str, bytes: [u8]) -> Printer fails { Error } {
     let p = Printer.unmeasured()
     let known = false
+    let versioned = false
     for (key, value) in fields(path, "the file", json(path, bytes)?)? {
         match key {
             "format" => {
@@ -111,6 +112,7 @@ fn profile(path: str, bytes: [u8]) -> Printer fails { Error } {
             }
             "version" => {
                 if !(value is .Number { value } && value.text == "1") { fail problem(.BadFile, path, "it has another version. This program reads version 1") }
+                versioned = true
             }
             "name" => {
                 let .Str { value } = value else { fail problem(.BadFile, path, "its \"name\" is not a text") }
@@ -135,7 +137,7 @@ fn profile(path: str, bytes: [u8]) -> Printer fails { Error } {
             "hole_allowance_mm" => p.hole = p.take(path, key, value, -1.0, 2.0)?
             "first_layer" => { for (name, value) in fields(path, "\"first_layer\"", value)? {
                 match name {
-                    "relief_mm" => p.relief = p.take(path, "first_layer.$name", value, 0.01, 1.0)?
+                    "relief_mm" => p.relief = p.take(path, "first_layer.$name", value, 0.0, 1.0)?
                     "height_mm" => p.layer = p.take(path, "first_layer.$name", value, 0.05, 1.0)?
                     _ => fail stray(path, "first_layer.$name")
                 }
@@ -149,6 +151,7 @@ fn profile(path: str, bytes: [u8]) -> Printer fails { Error } {
         // a default beside a measured value is the likely cause, so both are named
         fail problem(.BadFile, path, "the gap for ${FITS[i].name()}, ${plain(p.gaps[i])} mm, is smaller than for ${FITS[i - 1].name()}, ${plain(p.gaps[i - 1])} mm. Give all four fits")
     }
+    if !versioned { fail problem(.BadFile, path, "it has no \"version\": 1") }
     p
 }
 fn fit_named(name: str) -> Option<Fit> {

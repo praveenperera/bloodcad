@@ -112,7 +112,9 @@ fails { Error, cad.ShapeError } {
         .ByPrinter => .Some(inset)
         .By(mm) => .Some(mm)
     }
-    if relief is .Some(by) && !(by > 0.0 && by <= 1.0) { fail problem(.BadModel, id, "the relief of its first layer is above 0 and up to 1 mm") }
+    if relief is .Some(by) && !(by >= 0.0 && by <= 1.0) { fail problem(.BadModel, id, "the relief of its first layer is from 0 to 1 mm") }
+    // a printer that does not spread its first layer needs no step
+    if relief == .Some(0.0) { relief = .None }
     let (lying, placed) = if relief is .Some(by) {
         let narrow = relieved(id, whole, layer, by)?
         (narrow.clone(), narrow.moved(undone(to_bed).then(options.place))?)

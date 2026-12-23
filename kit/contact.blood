@@ -87,7 +87,7 @@ fn Design.check_overlaps(d: Design, mut checks: Vec<Check>) fails { cad.ShapeErr
         let m = meeting(d.pieces[i].placed, d.pieces[j].placed)?
         if m is .Apart(_) { continue }
         if d.pressed(i, j) is .Some(c) {
-            let deep = m.depth(d.pieces[i].placed, d.pieces[j].placed)
+            let deep = m.depth()
             let most = c.within - c.gap
             if tidy(deep) <= tidy(most) { continue }
             good = false
@@ -119,18 +119,45 @@ fn Design.pressed(d: Design, i: u64, j: u64) -> Option<Clearance> {
 
 /// How deep two parts reach into each other, zero for parts that only touch
 ///
-/// The shared material is a thin skin where walls overlap. Each of its triangles lies on one part, and is as
-/// deep as it is far from the surface of the other one. The middle of a triangle keeps clear of corners, where
-/// a straight way out is longer than the overlap of the walls
-fn Meeting.depth(m: Meeting, a: cad.Solid, b: cad.Solid) -> f64 {
+/// It is the widest ball that fits into the shared material. Where walls overlap, that is a thin skin and the
+/// ball is as wide as the skin, also along its rims. Where one part sits inside of the other, the ball is large
+fn Meeting.depth(m: Meeting) -> f64 {
     let .Shares { shared, .. } = m else { return 0.0 }
-    let deep: f64 = 0.0
-    let (points, corners) = (shared.points(), shared.corners())
+    let points = shared.points()
+    let corners = shared.corners()
+    let size = shared.bounds().size()
+    // no ball inside is wider than the narrowest side of the box
+    let most = size.x.min(size.y).min(size.z) / 2.0
+    let radius: f64 = 0.0
     for t in 0..(corners.len() / 3) {
-        let middle = points[corners[3 * t]].plus(points[corners[3 * t + 1]]).plus(points[corners[3 * t + 2]]).times(1.0 / 3.0)
-        deep = deep.max(a.distance_to(middle)).max(b.distance_to(middle))
+        let (a, b, c) = (points[corners[3 * t]], points[corners[3 * t + 1]], points[corners[3 * t + 2]])
+        let across = b.minus(a).cross(c.minus(a))
+        if across.len() == 0.0 { continue }
+        let inward = across.unit().times(-1.0)
+        // the corners of a triangle hold no ball, but the middle of a face can be on the edge of two triangles
+        for i in 0..5u64 { for j in 0..(5 - i) {
+            let k = 4 - i - j
+            if i == 4 || j == 4 || k == 4 { continue }
+            let p = a.times(i.to_f64() / 4.0).plus(b.times(j.to_f64() / 4.0)).plus(c.times(k.to_f64() / 4.0))
+            // balls that touch the surface in one place lie inside each other, so a wider one is worth a search
+            if !holds_ball(shared, p, inward, radius + LEAST_STEP) { continue }
+            let (low, high) = (radius + LEAST_STEP, most)
+            if holds_ball(shared, p, inward, high) { low = high }
+            while high - low > LEAST_STEP {
+                let half = (low + high) / 2.0
+                if holds_ball(shared, p, inward, half) { low = half } else { high = half }
+            }
+            radius = low
+        } }
     }
-    deep
+    2.0 * radius
+}
+
+/// How exact the radius of the widest ball is, in mm
+const LEAST_STEP: f64 = 1e-7
+
+fn holds_ball(s: cad.Solid, at: cad.V3, inward: cad.V3, radius: f64) -> bool {
+    s.distance_to(at.plus(inward.times(radius))) >= radius * (1.0 - 1e-9) - 1e-9
 }
 
 /// Measures a gap that the model asked for
@@ -145,7 +172,7 @@ fn Design.measure(d: Design, c: Clearance) -> Check fails { cad.ShapeError } {
     let gap = match m {
         .Apart(gap) => tidy(gap)
         .Shares { space, .. } => {
-            if c.is_pressed() { return c.check(names, tidy(-m.depth(sides[0], others[0])), "$wanted$pulled") }
+            if c.is_pressed() { return c.check(names, tidy(-m.depth()), "$wanted$pulled") }
             // shared material is no gap at all, wherever its surfaces are
             return Check {
                 kind: .Clearance, outcome: .Failed, parts: names, measured: .Some(0.0), at_least: .Some(low), at_most: .Some(high), unit: "mm",
