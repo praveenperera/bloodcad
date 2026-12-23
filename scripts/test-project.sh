@@ -68,6 +68,10 @@ chmod +x "$work/offline/blood"
 cp workspace.blood package.lock "$work"
 stops "could not lock the packages" env PATH="$work/offline:$PATH" ./bloodcad.sh new other
 [ ! -e other ] && cmp workspace.blood "$work/workspace.blood" && cmp package.lock "$work/package.lock" || fail "a start that failed left something"
+# and one that somebody interrupts there
+sed -i 's/|| exit 1$/|| exec kill -INT $PPID/' "$work/offline/blood"
+stops "interrupted" env PATH="$work/offline:$PATH" ./bloodcad.sh new other
+[ ! -e other ] && cmp workspace.blood "$work/workspace.blood" && cmp package.lock "$work/package.lock" || fail "a start that was interrupted left something"
 echo '/lost/' >> .gitignore
 git init -q
 stops "git ignores lost/" ./bloodcad.sh new lost
@@ -76,6 +80,8 @@ if git ls-files --others --exclude-standard | grep -v '^\.agents/\|^\.claude/\|^
 # the starter is no design, so its parts must not stand in the way of real ones
 passes ./bloodcad.sh ready clip
 tells "still the box of the starter"
+tells "open out/clip/clip.3mf in OrcaSlicer"
+tells "tip: \`./bloodcad.sh check clip --ends\`"
 [ ! -e clip/print ] || fail "wrote files of the starter"
 grep -q 'BED=256.0x256.0x256.0' "$work/docker" || fail "another bed than the usual one"
 sed -i 's/part("base"/part("bottom"/' clip/main.blood

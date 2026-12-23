@@ -1,0 +1,59 @@
+namespace bloodcad
+
+/// Does what the command line asks for, and gives the exit status
+fn obey(args: [str]) -> u8 needs { Machine, std.sys.Env, std.sys.Signals, std.tasks.Tasks } fails { Stop, std.sys.IoError } {
+    let command = Command.parse(args)?
+    if command is .Help { tell(USAGE); return 0 }
+    if !std.sys.Fs.exists("bloodcad.pin")? { fail .Refused("run bloodcad.sh in the folder of your project instead") }
+    std.sys.Fs.make_dir_all("build/db")?
+    std.sys.Fs.make_dir_all("out")?
+    // these two change the project, and keep the lock that bloodcad.sh took for them
+    if !(command is .New { .. } | .Update) { share()? }
+    match command {
+        .Help => {}
+        .New { name, skill } => new(name, skill)?
+        .Update => update()?
+        .Check { design, values } => return check(Design.find(design)?, values)?
+        .Test { design } => {
+            let outcome = run_tests(Design.find(design)?)
+            if outcome is .Passed { said } { tell_all(said) }
+            if outcome is .Failed { said } { tell_all(said); fail .Told }
+        }
+        .Ready { design, wish } => {
+            let design = Design.find(design)?
+            alone("build/db/ready-${design.name}.lock", "waiting for another ready of ${design.name}", { => ready(design, wish)? })?
+        }
+        .Look { tool, args: words } => {
+            build_tool(tool.name()).expect()?
+            return hand_over("build/${tool.name()}", words)?
+        }
+        .Calibrate { values } => return alone("build/db/calibrate.lock", "waiting for another calibrate", { => calibrate(values)? })?
+        .Compiler { args: words } => {
+            let folder = Cache.Own.folder()
+            words.push("--db")
+            words.push(folder.clone())
+            return with_cache(folder, { => hand_over("blood", words)? })?
+        }
+    }
+    0
+}
+
+/// Writes the plate that measures a printer, without the profile that it is there to find out
+fn calibrate(values: [str]) -> u8 needs { Machine } fails { Stop } {
+    build_tool("calibration").expect()?
+    let args: Vec<str> = ["export", "--out", "out/calibration"]
+    for value in values { args.push(value.clone()) }
+    let status = hand_over("build/calibration", args)?
+    if status != 0 { return status }
+    say("Print out/calibration/calibration.3mf and read it as bloodcad/docs/printers.md says. The numbers go into printer.json here")
+    0
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        try { obey(std.os.args())? } catch {
+            std.sys.IoError { kind, path } => { say("bloodcad: ${trouble(std.sys.IoError { kind, path })}"); 1 }
+            stop => { stop.explain(); stop.status() }
+        }
+    }
+}

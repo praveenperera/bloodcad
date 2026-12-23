@@ -1,0 +1,99 @@
+namespace bloodcad
+
+/// What the command line asks for
+@derive(Eq, std.Show) enum Command {
+    Help
+    New { name: str, skill: bool }
+    Check { design: str, values: Vec<str> }
+    Test { design: str }
+    Ready { design: str, wish: Wish }
+    Look { tool: Tool, args: Vec<str> }
+    Calibrate { values: Vec<str> }
+    Compiler { args: Vec<str> }
+    Update
+}
+
+/// The programs of BloodCAD that look at a file
+@derive(Copy, Eq, std.Show) enum Tool { View, Measure }
+
+fn Tool.name(tool: Tool) -> str { match tool { .View => "view", .Measure => "measure" } }
+
+/// What `ready` is asked for, apart from the design
+@derive(Eq, std.Show) struct Wish {
+    /// Sizes and options, as the program of the design takes them
+    values: Vec<str>
+    slicer: Slicer
+    /// Whether the files may forget the parts that they had
+    fresh: bool
+}
+
+@derive(Copy, Eq, std.Show) enum Slicer { Wanted, LeftOut }
+
+fn Command.parse(args: [str]) -> Command fails { Stop } {
+    if args.is_empty() { return .Help }
+    let verb = args[0]
+    let rest = args[1..args.len()].to_vec()
+    match verb {
+        "help" | "--help" | "-h" => .Help
+        "new" => {
+            let usage = "usage: ./bloodcad.sh new NAME [--skill]"
+            if rest.is_empty() || rest.len() > 2 || (rest.len() == 2 && rest[1] != "--skill") { fail .Refused(usage) }
+            .New { name: rest[0].clone(), skill: rest.len() == 2 }
+        }
+        "check" => {
+            let (design, values) = about(verb, rest)?
+            .Check { design, values }
+        }
+        "test" => .Test { design: about(verb, rest)?.0 }
+        "ready" => {
+            let (design, values) = about(verb, rest)?
+            .Ready { design, wish: Wish.of(values) }
+        }
+        "view" => .Look { tool: .View, args: rest }
+        "measure" => .Look { tool: .Measure, args: rest }
+        "calibrate" => .Calibrate(rest)
+        "blood" => .Compiler(rest)
+        "update" => .Update
+        _ => fail .Unknown(verb.clone())
+    }
+}
+
+/// The name of the design that comes first, and what is left. Completion in a shell puts a slash behind a folder
+fn about(verb: str, rest: [str]) -> (str, Vec<str>) fails { Stop } {
+    let name = if rest.is_empty() { "" } else if rest[0].ends_with("/") { rest[0][0..rest[0].len() - 1].clone() } else { rest[0].clone() }
+    if name.is_empty() { fail .Refused("which design? Usage: ./bloodcad.sh $verb NAME") }
+    (name, rest[1..rest.len()].to_vec())
+}
+
+fn Wish.of(args: [str]) -> Wish {
+    let wish = Wish { values: [], slicer: .Wanted, fresh: false }
+    for arg in args {
+        match arg {
+            "--no-slicer" => { wish.slicer = .LeftOut }
+            "--fresh" => { wish.fresh = true }
+            _ => wish.values.push(arg.clone())
+        }
+    }
+    wish
+}
+
+/// Whether the values are those that the person wants to print: the defaults of the design, or a file of sizes, which
+/// somebody wrote for that
+fn are_for_print(values: [str]) -> bool { values.is_empty() || (values.len() == 2 && values[0] == "--file") }
+
+const USAGE: str = "./bloodcad.sh new NAME [--skill]        starts a design in NAME/ from a box with a lid. --skill also adds a skill file for agents
+./bloodcad.sh check NAME [VALUES]       builds it, checks all parts, and prints their sizes and what dbg gets
+./bloodcad.sh test NAME                 runs its tests, and shows what dbg prints in one that fails
+./bloodcad.sh ready NAME [VALUES]       everything before a print: lint, tests, all checks, the files with pictures, and OrcaSlicer
+./bloodcad.sh view FILE [OPTIONS]       draws a part, such as: view out/NAME/parts/lid.stl --cut z=10 -o out/lid.png
+./bloodcad.sh measure FILE [--faces]    the size of a part, its thinnest wall, and all its faces
+./bloodcad.sh calibrate [rod=MM]        the files of the plate that measures your printer, for a printer.json
+./bloodcad.sh blood ARGUMENTS           the Blood compiler, such as: blood show cad.fillet
+./bloodcad.sh update [COMMIT]           moves BloodCAD to the newest commit, or to this one
+
+`ready` writes NAME/print/, or for a file of sizes a folder in it for each. When parts were renamed, removed or moved in the
+list since the last time, it stops, because an OrcaSlicer project that reloads the files would mix them up. If there is no such
+project, add --fresh. --no-slicer leaves out OrcaSlicer, which needs Docker.
+
+VALUES are sizes such as width=80, and the other options of a model, such as --file sizes.json. A printer.json in this folder
+is used by itself. The guide is bloodcad/docs/agents.md"

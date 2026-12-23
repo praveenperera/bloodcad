@@ -1,0 +1,81 @@
+namespace bloodcad
+
+/// The files of one export. Its folder may also hold files of an earlier one, for other sizes
+@derive(Eq, std.Show) struct Made { paths: Vec<str> }
+
+/// Reads what `export` says about its files
+fn Made.read(said: str) -> Made {
+    let paths: Vec<str> = []
+    for line in said.lines() {
+        for word in ["wrote ", "unchanged "] {
+            if line.starts_with(word) { paths.push(line[word.len()..line.len()].clone()) }
+        }
+    }
+    paths.sort()
+    Made { paths }
+}
+
+/// Whether a line of `export` only names a file
+fn names_file(line: str) -> bool { line.starts_with("wrote ") || line.starts_with("unchanged ") || line.starts_with("removed ") }
+
+/// The files for OrcaSlicer with every plate, one for each set of sizes
+fn Made.projects(made: Made) -> Vec<str> {
+    made.paths.filter({ path => is_project(path) })
+}
+
+fn is_project(path: str) -> bool {
+    let name = try { std.path.file_name(path)? } catch { std.NotFound { .. } => return false }
+    name.ends_with(".3mf") && name != "assembly.3mf" && !name.starts_with("plate-")
+}
+
+fn Made.pictures(made: Made) -> Vec<str> { made.paths.filter({ path => path.ends_with(".png") }) }
+
+/// The folders with files of parts, one for each set of sizes
+fn Made.folders(made: Made) -> Vec<str> {
+    made.paths.filter({ path => path.ends_with("/parts.json") }).map({ path => path[0..path.len() - "/parts.json".len()].clone() })
+}
+
+/// The bed of the printer in a report, as width x depth x height
+fn bed(report: [u8]) -> Option<str> {
+    let values = try { std.json.Value.parse_bytes(report)?.get("printer")?.get("values")? } catch { std.json.Bad { .. } | std.NotFound { .. } => return .None }
+    let std.json.Value.List { items } = values else { return .None }
+    let sides: Vec<str> = []
+    for name in ["bed_mm.width", "bed_mm.depth", "bed_mm.height"] {
+        for i in 0..items.len() {
+            let item = items.get(i)
+            let found = try { item.get("name")?.as_str() == .Some(name.clone()) } catch { std.NotFound { .. } => false }
+            if !found { continue }
+            if try { item.get("value")? } catch { std.NotFound { .. } => std.json.Value.Null } is .Number { value } { sides.push(value.text.clone()) }
+        }
+    }
+    if sides.len() == 3 { .Some(std.text.join(sides, "x")) } else { .None }
+}
+
+/// Checks the files of parts as a slicer gets them
+fn check_parts(made: Made) -> Outcome needs { Machine } {
+    let said: Vec<str> = []
+    let good = true
+    for folder in made.folders() {
+        match run(child("build/check", ["parts", folder.clone()])) {
+            .NotRun => {}
+            .Passed { said: text } => said.push(text)
+            .Failed { said: text } => { good = false; said.push(text) }
+        }
+    }
+    if good { .Passed(std.text.join(said, "")) } else { .Failed(std.text.join(said, "")) }
+}
+
+/// Opens the files in OrcaSlicer and slices every plate
+fn slice(made: Made, docker: bool) -> Outcome needs { Machine } {
+    if !docker {
+        return .Failed("OrcaSlicer runs in Docker, which is not here. Install it, or leave this step out with --no-slicer")
+    }
+    let args: Vec<str> = []
+    let reports = made.paths.filter({ path => path.ends_with("/report.json") })
+    if !reports.is_empty() {
+        let report = try { std.sys.Fs.read(reports[0])? } catch { e => return .Failed(trouble(e)) }
+        if bed(report) is .Some(bed) { args.push("--bed"); args.push(bed) }
+    }
+    for path in made.projects() { args.push(path.clone()) }
+    run(child("bloodcad/verify/orca/check.sh", args))
+}

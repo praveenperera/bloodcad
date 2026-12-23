@@ -1,0 +1,178 @@
+namespace bloodcad
+
+/// What the files of `ready` are for
+@derive(Copy, Eq, std.Show) enum Aim {
+    /// The files that the person prints, which keep the places of their parts from the last time unless they are `fresh`
+    Print { fresh: bool }
+    /// Files to look at, that do not belong among the ones to print
+    Trial { why: Why }
+    /// OrcaSlicer did not see them, whatever they are
+    Unsliced
+}
+
+@derive(Copy, Eq, std.Show) enum Why { OtherValues, Starter }
+
+fn Why.words(why: Why) -> str {
+    match why { .OtherValues => "with other values than the defaults", .Starter => "still the box of the starter" }
+}
+
+fn Aim.of(starter: bool, wish: Wish) -> Aim {
+    if wish.slicer is .LeftOut { return .Unsliced }
+    if starter { return .Trial(.Starter) }
+    if !are_for_print(wish.values) { return .Trial(.OtherValues) }
+    .Print(wish.fresh)
+}
+
+/// Where the files go in the end
+fn Aim.folder(aim: Aim, design: Design) -> str { if aim is .Print { .. } { "${design.name}/print" } else { "out/${design.name}" } }
+
+/// Whether the parts get new places. Files to look at keep nothing from the ones before, but those that somebody changed
+fn Aim.fresh(aim: Aim) -> bool { match aim { .Print { fresh } => fresh, .Trial { .. } | .Unsliced => true } }
+
+/// What the program of a design did when it had to write its files
+@derive(Eq, std.Show) enum Export {
+    NotRun
+    Wrote { made: Made, said: str }
+    Failed { said: str }
+}
+
+/// Runs the export of a design. `told` is the folder to name in what it says, which may write into a copy first
+fn export(design: Design, program: str, folder: str, told: str, fresh: bool, args: [str]) -> Export needs { Machine } {
+    let command = child(program, ["export", "--out", folder.clone()])
+    command.stderr = .Capture
+    if fresh { command.args.push("--fresh") }
+    for arg in args { command.args.push(arg.clone()) }
+    let output = try { std.sys.Process.run_status(command)? } catch { std.sys.IoError { .. } => return .Failed("$program could not be started") }
+    let good = output.status is .Code(0)
+    let said = output.stdout.trim().lines()
+    for line in output.stderr.trim().lines() {
+        if good && names_file(line) { continue }
+        said.push(line
+            .replace(folder, told)
+            .replace("export with --fresh", "add --fresh to this command")
+            .replace("`check --ends`", "`./bloodcad.sh check ${design.name} --ends`"))
+    }
+    if good { .Wrote { made: Made.read(output.stderr), said: std.text.join(said, "\n") } } else { .Failed(std.text.join(said, "\n")) }
+}
+
+/// Copies a folder with all that is in it
+fn copy(from: str, to: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(to)?
+    for entry in std.sys.Fs.list(from)? {
+        let (source, target) = ("$from/${entry.name}", "$to/${entry.name}")
+        match entry.kind {
+            .Dir => copy(source, target)?
+            .File => { let _ = std.sys.Fs.copy_file(source, target)? }
+            .Symlink => std.sys.Fs.symlink(std.sys.Fs.read_link(source)?, target)?
+            .Other => {}
+        }
+    }
+}
+
+/// Does everything before a print, and writes the files only when all of it passes
+fn ready(design: Design, wish: Wish) needs { Machine, std.sys.Env, std.tasks.Tasks } fails { Stop, std.sys.IoError } {
+    let before = design.sources(wish.values)?
+    let aim = Aim.of(design.is_starter()?, wish)
+    let to = aim.folder(design)
+    // no design can have names with a dash
+    let folder = "build/ready-files"
+    std.sys.Fs.make_dir_all(folder)?
+    let new = "$folder/${design.name}"
+    // a check that runs beside this may build the design anew, so this keeps the program that it checks
+    let program = "$folder/${design.name}-program"
+    let args = with_printer(wish.values)?
+    // the parts keep their places from the last time, so the new files start from the old ones
+    if std.sys.Fs.exists(new)? { std.sys.Fs.remove_tree(new)? }
+    std.sys.Fs.make_dir_all(new)?
+    if std.sys.Fs.exists(to)? { copy(to, new)? }
+
+    let docker = std.sys.which("docker", .AllowScripts).is_some()
+    let (exported, good, asks) = scope {
+        let lint = fork { blood_in(.Lint, ["lint", design.name.clone()]) }
+        let tests = fork { run_tests(design) }
+        let built = fork { build_design(design.name, program) }
+        let checker = fork { build_checker() }
+        let built = built.join_ok()
+        report("build", built)
+        let checker = checker.join_ok()
+        report("checker", checker)
+        let exported = if built.passed() && checker.passed() { export(design, program, new, to, aim.fresh(), args) } else { Export.NotRun }
+        match exported {
+            .NotRun => {}
+            .Wrote { said, .. } => { tell("ok   checks and files"); tell_all(said) }
+            .Failed { said } => { tell("FAIL checks and files"); tell_all(said) }
+        }
+        let parts = fork { if exported is .Wrote { made, .. } { check_parts(made) } else { Outcome.NotRun } }
+        let slicer = fork { if exported is .Wrote { made, .. } && !(aim is .Unsliced) { slice(made, docker) } else { Outcome.NotRun } }
+        let lint = lint.join_ok()
+        report("lint", lint)
+        let tests = tests.join_ok()
+        report("tests", tests)
+        let parts = parts.join_ok()
+        report("parts", parts)
+        let notes = tests.notes()
+        tell_all(notes)
+        let slicer = slicer.join_ok()
+        report("OrcaSlicer", slicer)
+        let more = slicer.notes()
+        tell_all(more)
+        let good = exported is .Wrote { .. } && ![lint, tests, parts, slicer].any({ step => step.failed() })
+        let asks = asks([notes, more, if exported is .Wrote { said, .. } { said.clone() } else { "" }])
+        (exported, good, asks)
+    }
+    // the tests may have read another version than the build
+    let same = before == design.sources(wish.values)?
+    if !same { tell("FAIL ${design.name}/ or a file beside it changed while this ran. Run it again") }
+    if !good || !same {
+        if exported is .Wrote { .. } { tell("The files that did not pass are in $new/, with their pictures") }
+        tell("NOT READY: see each FAIL above")
+        fail .Told
+    }
+
+    // writes only files of its own, and refuses when somebody changed one of them
+    match export(design, program, to, to, aim.fresh(), args) {
+        .NotRun => {}
+        .Failed { said } => { tell_all(said); tell("NOT READY"); fail .Told }
+        .Wrote { made, .. } => {
+            tell_all(aim.verdict(design, made.projects()))
+            tell(last_words(asks))
+            tell_all(std.text.join(made.pictures(), "\n"))
+        }
+    }
+}
+
+/// One line for each file to open, or what is missing before somebody prints it
+fn Aim.verdict(aim: Aim, design: Design, projects: [str]) -> str {
+    let lines = match aim {
+        .Print { .. } => ["READY: open $path in OrcaSlicer" for path in projects]
+        .Trial { why } => {
+            let lines: Vec<str> = ["ALL CHECKS PASSED for a trial, ${why.words()}. Nothing went into ${design.name}/print/"]
+            for path in projects { lines.push("To look at it, open $path in OrcaSlicer") }
+            lines
+        }
+        .Unsliced => {
+            let lines: Vec<str> = ["NOT OPENED IN ORCASLICER, all else passed. The files are in ${aim.folder(design)}/"]
+            for path in projects { lines.push("To look at it, open $path in OrcaSlicer") }
+            lines
+        }
+    }
+    std.text.join(lines, "\n")
+}
+
+fn report(what: str, outcome: Outcome) needs { std.sys.Stdio } { tell_all(outcome.lines(what)) }
+
+/// Whether some of these texts want an answer from the person
+fn asks(texts: [str]) -> bool {
+    for text in texts {
+        if text.lines().any({ line => line.starts_with("note ") || line.trim().starts_with("WARN ") }) { return true }
+    }
+    false
+}
+
+fn last_words(asks: bool) -> str { if asks { "Answer every WARN and note above, and look at the pictures:" } else { "Look at the pictures:" } }
+
+/// What a step that passed has to tell: its notes, and how long each plate takes
+fn Outcome.notes(outcome: Outcome) -> str {
+    let .Passed { said } = outcome else { return "" }
+    std.text.join([line.clone() for line in said.lines() if line.starts_with("note") || (line.starts_with("     ") && line.contains(": plate "))], "\n")
+}

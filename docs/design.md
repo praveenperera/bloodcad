@@ -50,6 +50,12 @@ source, so advice about an error goes into [errors.md](errors.md), and a fault o
 bytes. `scripts/guide.sh` builds it from a copy outside of the workspace, so that it still answers while a design has errors. `verify/guide.ts` looks up every heading, public name and error, checks all links, and limits the pages that an agent reads
 first. When a section gets too long to print, give its parts headings.
 
+`project/` is the program behind `./bloodcad.sh` in a folder of someone's own designs. `scripts/bloodcad.sh` does only what has to
+happen before Blood runs: it fetches the commit in `bloodcad.pin`, installs the compiler, builds this program and hands over
+to it, with the lock of the folder as open file 9. Each design has a build cache of its own, since Blood compiles a design from the
+beginning when another one in its cache or in `workspace.blood` changes. `check`, `view` and `measure` are built in the workspace
+of BloodCAD for the same reason.
+
 Printer-dependent numbers have one owner, `kit/printer.blood`: the bed size, fit gaps, and allowances.
 `Builder.build` receives it, and it tracks which values came from a profile so a report cannot present a default as
 measured. A `Clearance` with a negative gap, or of class `Press`, is a press-fit pair. `.Gap(0.0)` is refused, as `rests_on` is for

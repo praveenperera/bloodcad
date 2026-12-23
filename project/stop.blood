@@ -1,0 +1,54 @@
+namespace bloodcad
+
+/// Why a command ends before its work is done
+@derive(Eq, std.Show) enum Stop {
+    /// The command line or the project does not allow it. Nothing was changed
+    Refused { why: str }
+    /// There is no such command
+    Unknown { verb: str }
+    /// Something that it needs did not work
+    Broken { why: str }
+    /// What it said already tells the reason
+    Told
+    /// Somebody interrupted it
+    Interrupted
+}
+
+/// The exit status, which scripts and agents rely on
+fn Stop.status(stop: Stop) -> u8 {
+    match stop { .Refused { .. } | .Unknown { .. } => 2, .Broken { .. } | .Told => 1, .Interrupted => 130 }
+}
+
+/// A file that cannot be used, in words
+fn trouble(error: std.sys.IoError) -> str {
+    let why = match error.kind {
+        .NotFound => "is not there"
+        .Denied => "may not be used by you"
+        .Exists => "is there already"
+        _ => "could not be read or written"
+    }
+    "${error.path} $why"
+}
+
+/// Writes to standard output. A reader that closed the pipe has seen enough, and the files still have to be finished
+fn tell(text: str) needs { std.sys.Stdio } {
+    try { std.sys.Stdio.write_out("$text\n")? } catch { e => if e.kind != .BrokenPipe { say(trouble(e)) } }
+}
+
+/// Writes text that has its own line ends
+fn tell_all(text: str) needs { std.sys.Stdio } {
+    if !text.is_empty() { tell(if text.ends_with("\n") { text[0..text.len() - 1].clone() } else { text.clone() }) }
+}
+
+/// Writes what is about the work and not its result
+fn say(text: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln(text) }
+
+/// Says why, on standard error
+fn Stop.explain(stop: Stop) needs { std.sys.Stdio } {
+    match stop {
+        .Refused { why } | .Broken { why } => say("bloodcad: $why")
+        .Unknown { verb } => say("$USAGE\nbloodcad: there is no command \"$verb\"")
+        .Interrupted => say("bloodcad: interrupted")
+        .Told => {}
+    }
+}

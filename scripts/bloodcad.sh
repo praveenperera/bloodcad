@@ -1,15 +1,16 @@
 #!/bin/sh
 # bloodcad.sh: designs for 3D printing with BloodCAD, in a folder of your own. Run it without arguments for help
 # in an empty folder: curl -fsSL https://raw.githubusercontent.com/praveenperera/bloodcad/master/scripts/bloodcad.sh | sh -s -- new NAME
-# it fetches the commit in bloodcad.pin into bloodcad/ and hands over to scripts/project.sh there. Everything runs from main,
-# so a download that stops halfway runs nothing
+# it does only what has to happen before a program in Blood can run: it fetches the commit in bloodcad.pin into bloodcad/,
+# installs the compiler, builds the program in bloodcad/project and hands over to it. Everything runs from main, so a
+# download that stops halfway runs nothing
 set -eu
 # so that a-z is only those 26 letters
 export LC_ALL=C
 
 stop() { echo "bloodcad: $*" >&2; exit "${status:-2}"; }
 
-# refuses a name that cannot work before anything is downloaded. project.sh asks the compiler too
+# refuses a name that cannot work before anything is downloaded. The program asks the compiler too
 check_name() {
   case $1 in
     '' | [!a-z]* | *[!a-z0-9]*) stop "\"$1\" cannot be the name of a design. Take one word of lowercase letters and digits that starts with a letter, such as bitstand" ;;
@@ -26,13 +27,14 @@ fetch() {
   changed=$(git -C bloodcad status --porcelain)
   [ -z "$changed" ] || { status=1; stop "bloodcad/ has changes of its own, so it is not the fixed commit. Move them away, for example with \`git -C bloodcad stash -u\`:
 $changed"; }
-  [ "$(git -C bloodcad rev-parse -q --verify HEAD || true)" != "$1" ] || return 0
+  [ "$(head_of_bloodcad)" != "$1" ] || return 0
   if ! git -C bloodcad cat-file -e "$1^{commit}" 2>/dev/null; then
     echo "fetching BloodCAD $1" >&2
     git -C bloodcad fetch -q --depth 1 "$url" "$1" || { status=1; stop "could not fetch commit $1 from $url"; }
   fi
   git -C bloodcad -c advice.detachedHead=false checkout -q --detach "$1"
 }
+head_of_bloodcad() { git -C bloodcad rev-parse -q --verify HEAD 2>/dev/null || true; }
 
 newest() {
   found=$(git ls-remote "$url" HEAD | cut -f 1)
@@ -52,17 +54,46 @@ tools() {
   { apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends ca-certificates $missing; } >/dev/null
 }
 
+# the compiler, and the programs that it needs from the system
+compiler() {
+  said=$(bloodcad/scripts/setup-blood.sh 2>&1) || { echo "$said" >&2; status=1; stop "could not install Blood"; }
+  if ! { command -v clang && { command -v ld.lld || command -v rustc; }; } >/dev/null; then
+    as=
+    [ "$(id -u)" = 0 ] || as="sudo -n"
+    echo "installing clang and lld" >&2
+    said=$($as bloodcad/scripts/setup-ubuntu.sh design 2>&1) || {
+      echo "$said" | tail -3 >&2
+      status=1; stop "Blood needs clang and lld. Run this, and then the same command again: sudo bloodcad/scripts/setup-ubuntu.sh design"
+    }
+  fi
+  . bloodcad/scripts/env.sh
+}
+
+# the program of the commit in bloodcad/. No design can have this name, with its dash. A dev build is ready in a third of
+# the work, and the program itself has little to do
+program() {
+  [ ! -x "build/bloodcad-$1" ] || return 0
+  mkdir -p build/db
+  said=$(cd bloodcad && . scripts/env.sh && blood build bloodcad.main --dev -o "../build/bloodcad-$1.new" --db ../build/db/bloodcad 2>&1) || {
+    echo "$said" >&2
+    return 1
+  }
+  rm -f build/bloodcad-*[0-9a-f]
+  mv "build/bloodcad-$1.new" "build/bloodcad-$1"
+}
+
 main() {
   # a project is the folder with bloodcad.pin, from wherever its own script is called
   case $0 in */*) if [ -f "${0%/*}/bloodcad.pin" ]; then cd "${0%/*}"; fi ;; esac
   url=${BLOODCAD_URL:-https://github.com/praveenperera/bloodcad}
   verb=${1:-help}
   [ "$verb" != new ] || { [ $# -ge 2 ] || stop "usage: bloodcad.sh new NAME [--skill]"; check_name "$2"; }
-  # commands may run at the same time. One that moves BloodCAD or adds a design waits until it is alone, and the others
-  # wait for it. project.sh keeps the lock, which is on the folder itself, so that no file of it stays behind
+  # commands may run at the same time. One that changes BloodCAD or adds a design waits until it is alone, and the others
+  # wait for it. The program keeps the lock, which is on the folder itself, so that no file of it stays behind
   exec 9< .
   here=$(cat bloodcad.pin 2>/dev/null || true)
-  if [ "$verb" = new ] || [ "$verb" = update ] || [ "$(git -C bloodcad rev-parse -q --verify HEAD 2>/dev/null || true)" != "$here" ]; then turn=-x; else turn=-s; fi
+  turn=-s
+  if [ "$verb" = new ] || [ "$verb" = update ] || [ "$(head_of_bloodcad)" != "$here" ] || [ ! -x "build/bloodcad-$here" ]; then turn=-x; fi
   flock -n "$turn" 9 || { echo "waiting for another command in this folder" >&2; flock "$turn" 9; }
   [ "$verb" != new ] || check_name "$2"
   if [ -f bloodcad.pin ]; then
@@ -81,17 +112,20 @@ main() {
   fi
   [ -n "$pin" ] || pin=${BLOODCAD_COMMIT:-$(newest)}
   fetch "$pin"
-  if [ ! -f bloodcad/scripts/project.sh ]; then
+  # the pin moves last, so that a commit that does not work leaves the project at the one that did
+  if [ ! -f bloodcad/project/main.blood ]; then
     [ -z "$before" ] || fetch "$before"
     status=1; stop "commit $pin is from before this script, so it cannot be used with it"
   fi
+  compiler
+  program "$pin" || { [ -z "$before" ] || fetch "$before"; status=1; stop "could not build the commands of commit $pin"; }
   # another command may read these at the same time, so they change only when they have to, and by a move
   put() { mv "$1.$$" "$1"; }
   if ! cmp -s bloodcad/scripts/bloodcad.sh bloodcad.sh; then
     cp bloodcad/scripts/bloodcad.sh "bloodcad.sh.$$" && chmod +x "bloodcad.sh.$$" && put bloodcad.sh
   fi
   if [ "$pin" != "$before" ]; then echo "$pin" > "bloodcad.pin.$$" && put bloodcad.pin; fi
-  BLOODCAD_BEFORE=$before exec bash bloodcad/scripts/project.sh "$@"
+  BLOODCAD_BEFORE=$before exec "build/bloodcad-$pin" "$@"
 }
 
 main "$@"

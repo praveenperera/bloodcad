@@ -1,0 +1,148 @@
+namespace bloodcad
+
+fn refusal(args: [str]) -> (u8, str) {
+    try {
+        let command = Command.parse(args)?
+        (0, "$command")
+    } catch {
+        Stop.Refused { why } => (2, why)
+        stop => (stop.status(), "$stop")
+    }
+}
+
+test "a command line becomes one command" {
+    assert Command.parse([])? == .Help && Command.parse(["--help"])? == .Help
+    assert Command.parse(["new", "clip"])? == .New { name: "clip", skill: false }
+    assert Command.parse(["new", "clip", "--skill"])? == .New { name: "clip", skill: true }
+    // completion in a shell puts a slash behind a folder
+    assert Command.parse(["check", "clip/", "width=80", "--ends"])? == .Check { design: "clip", values: ["width=80", "--ends"] }
+    assert Command.parse(["ready", "clip", "--fresh", "--file", "a.json", "--no-slicer"])?
+        == .Ready { design: "clip", wish: Wish { values: ["--file", "a.json"], slicer: .LeftOut, fresh: true } }
+    assert Command.parse(["measure", "a.stl", "--faces"])? == .Look { tool: .Measure, args: ["a.stl", "--faces"] }
+    assert Command.parse(["blood", "show", "cad.fillet"])? == .Compiler { args: ["show", "cad.fillet"] }
+}
+
+test "a command line that makes no sense is refused with status 2" {
+    assert refusal(["new"]) == (2, "usage: ./bloodcad.sh new NAME [--skill]")
+    assert refusal(["new", "clip", "--skil"]) == (2, "usage: ./bloodcad.sh new NAME [--skill]")
+    assert refusal(["test"]) == (2, "which design? Usage: ./bloodcad.sh test NAME")
+    assert refusal(["ready", "/"]) == (2, "which design? Usage: ./bloodcad.sh ready NAME")
+    assert refusal(["chekc", "clip"]).0 == 2
+}
+
+test "only a dbg outside of tests asks for a dev build" {
+    assert has_dbg("fn a() {\n    dbg(1)\n}\n")
+    assert !has_dbg("fn a() {}\n\ntest \"b\" {\n    dbg(1)\n}\n")
+    assert has_dbg("test \"b\" {\n    dbg(1)\n}\n\nfn a() { dbg(2) }\n")
+    // a test of one line ends in it
+    assert has_dbg("test \"b\" { assert dbg(1) == 1 }\nfn a() {\n    dbg(2)\n}\n")
+    assert !has_dbg("test \"b\" { assert dbg(1) == 1 }\n")
+}
+
+fn refuses(name: str) -> bool needs { std.sys.Fs } { try { let _ = Design.find(name)?; false } catch { std.sys.IoError { .. } => false, stop => stop.status() == 2 } }
+
+test "a design is a folder with a package, and nothing else" {
+    provide { std.sys.Fs = std.sys.MemFs() } {
+        std.sys.Fs.make_dir_all("clip/deep")?
+        std.sys.write_text("clip/package.blood", "")?
+        std.sys.write_text("clip/deep/package.blood", "")?
+        assert Design.find("clip")? == Design { name: "clip" }
+        for name in ["clap", "clip/deep", "../clip", ".", ""] {
+            assert refuses(name)
+        }
+    }
+}
+
+test "the sources are the design without its files, the printer, and files in the values" {
+    provide { std.sys.Fs = std.sys.MemFs() } {
+        for path in ["clip/print/old", "clip/parts"] { std.sys.Fs.make_dir_all(path)? }
+        for path in ["clip/main.blood", "clip/parts/a.blood", "clip/print/clip.3mf", "sizes.json"] { std.sys.write_text(path, path)? }
+        let design = Design { name: "clip" }
+        let before = design.sources(["--file", "sizes.json", "width=3"])?
+        assert [source.path.clone() for source in before] == ["clip/main.blood", "clip/parts/a.blood", "sizes.json"]
+        std.sys.write_text("clip/print/clip.3mf", "new")?
+        assert design.sources(["--file", "sizes.json", "width=3"])? == before
+        std.sys.write_text("clip/parts/a.blood", "new")?
+        assert design.sources(["--file", "sizes.json", "width=3"])? != before
+        std.sys.write_text("clip/parts/a.blood", "clip/parts/a.blood")?
+        std.sys.write_text("printer.json", "{}")?
+        assert design.sources(["--file", "sizes.json", "width=3"])? != before
+        assert with_printer(["width=3"])? == ["width=3", "--printer", "printer.json"]
+        assert with_printer(["--printer", "other.json"])? == ["--printer", "other.json"]
+    }
+}
+
+const SAID: str = "wrote out/clip/small/plate-1.3mf\nwrote out/clip/small/clip.3mf\nunchanged out/clip/small/assembly.3mf\nwrote out/clip/plate-2/clip.3mf\nwrote out/clip/small/parts.json\nwrote out/clip/small/pictures/plate-1.png\nremoved out/clip/old.3mf\nlook at out/clip/small/pictures/plate-1.png\n"
+
+test "the files of an export are told apart by their names" {
+    let made = Made.read(SAID)
+    assert made.paths.len() == 6
+    assert made.projects() == ["out/clip/plate-2/clip.3mf", "out/clip/small/clip.3mf"]
+    assert made.pictures() == ["out/clip/small/pictures/plate-1.png"]
+    assert made.folders() == ["out/clip/small"]
+}
+
+fn report_entry(name: str, value: str) -> str { "{\"name\": \"$name\", \"value\": $value}" }
+
+test "the bed comes from the report, or not at all" {
+    let (w, d, h) = (report_entry("bed_mm.width", "300.0"), report_entry("bed_mm.depth", "200.0"), report_entry("bed_mm.height", "340.5"))
+    let other = report_entry("gap", "null")
+    assert bed(std.bytes.of_str("{\"printer\": {\"values\": [$h, $other, $w, $d]}}")) == .Some("300.0x200.0x340.5")
+    assert bed(std.bytes.of_str("{\"printer\": {\"values\": [$h, $w]}}")) == .None
+    assert bed(std.bytes.of_str("{\"printer\": [")) == .None
+}
+
+test "only the usual sizes of a changed design, or a file of sizes, are for a print" {
+    let design = Design { name: "clip" }
+    let print = Aim.of(false, Wish.of([]))
+    assert print == .Print(false) && print.folder(design) == "clip/print" && !print.fresh()
+    assert Aim.of(false, Wish.of(["--file", "a.json", "--fresh"])) == .Print(true)
+    assert Aim.of(false, Wish.of(["width=3"])) == .Trial(.OtherValues)
+    assert Aim.of(true, Wish.of([])) == .Trial(.Starter)
+    let unsliced = Aim.of(true, Wish.of(["--no-slicer"]))
+    assert unsliced == .Unsliced && unsliced.folder(design) == "out/clip" && unsliced.fresh()
+}
+
+test "the end of ready names every file to open" {
+    let design = Design { name: "clip" }
+    assert Aim.Print(false).verdict(design, ["clip/print/a/clip.3mf", "clip/print/b/clip.3mf"])
+        == "READY: open clip/print/a/clip.3mf in OrcaSlicer\nREADY: open clip/print/b/clip.3mf in OrcaSlicer"
+    let trial = Aim.Trial(.Starter).verdict(design, ["out/clip/clip.3mf"])
+    assert trial.contains("still the box of the starter") && trial.contains("open out/clip/clip.3mf in OrcaSlicer") && !trial.contains("READY")
+    assert Aim.Unsliced.verdict(design, ["out/clip/clip.3mf"]).contains("The files are in out/clip/")
+}
+
+test "a step shows what it said only when it failed" {
+    assert Outcome.NotRun.lines("lint") == ""
+    assert Outcome.Passed("much").lines("lint") == "ok   lint"
+    assert Outcome.Failed("one\ntwo\n").lines("lint") == "FAIL lint\n     one\n     two"
+    let slicer = Outcome.Passed("ok a.3mf\n     a.3mf: plate 1 takes 12 minutes\nnote a.3mf: thin\n")
+    assert slicer.notes() == "     a.3mf: plate 1 takes 12 minutes\nnote a.3mf: thin"
+}
+
+test "a copy has the files, folders and contents of the first one" {
+    provide { std.sys.Fs = std.sys.MemFs() } {
+        std.sys.Fs.make_dir_all("a/b")?
+        std.sys.write_text("a/one", "1")?
+        std.sys.write_text("a/b/two", "2")?
+        copy("a", "c/d")?
+        assert files("c/d", "")? == ["c/d/b/two", "c/d/one"] && read("c/d/b/two")? == "2"
+    }
+}
+
+test "gitignore gets only the lines that it does not have" {
+    provide { std.sys.Fs = std.sys.MemFs() } {
+        ignore(["/build/", "/out/"])?
+        assert read(".gitignore")? == "/build/\n/out/\n"
+        std.sys.write_text(".gitignore", "mine\n/out/")?
+        ignore(["/build/", "/out/"])?
+        assert read(".gitignore")? == "mine\n/out/\n/build/\n"
+    }
+}
+
+test "only a warning or a note asks for an answer" {
+    let plate = "     clip.3mf: plate 1: 12.0 g of PLA in 100 layers"
+    assert !asks(["", plate.clone(), "ok   part lid: 60 x 40 x 6 mm\nlook at out/clip/pictures/plate-1.png"])
+    assert asks(["note clip has no tests", plate]) && asks(["", "ok   a\n  WARN overhang: 60 degrees"])
+    assert last_words(false) == "Look at the pictures:" && last_words(true).starts_with("Answer every WARN")
+}
