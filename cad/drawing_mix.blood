@@ -276,8 +276,12 @@ fn chain_links(links: [Link], split: bool = false) -> Vec<Loop> fails { DrawingE
         if used[i] { continue }
         let curves: Vec<Curve> = []
         let k = i
+        // what lies between two operands can be left over from rounding, but a shape of one operand is meant
+        let (of_first, of_second) = (false, false)
         loop {
             used[k] = true
+            if links[k].first != 0 { of_first = true }
+            if links[k].second != 0 { of_second = true }
             curves.push(links[k].curve)
             let ways = next.lookup(links[k].to) ?? []
             let curves_on: Vec<Curve> = [links[w].curve for w in ways]
@@ -288,7 +292,7 @@ fn chain_links(links: [Link], split: bool = false) -> Vec<Loop> fails { DrawingE
             k = ways[after]
         }
         let l = Loop { curves }
-        if l.is_sliver() { continue }
+        if of_first && of_second && l.is_sliver() { continue }
         loops.push(Loop { curves: tidy_curves(l.curves) })
     }
     if loops.len() == 0 { fail .Nothing }
