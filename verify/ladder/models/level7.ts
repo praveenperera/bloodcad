@@ -107,7 +107,7 @@ const jar = ({ fish, starts = 2, dome, straight }: Jar) => {
   const inside = join(around(-3, 4, meets), cone(85 - meets, 19, 66 - meets, [0, 0, meets]), rod(19, 25, [0, 0, 66]));
   const shape = cut(rays(outline), rays(eye)), above = common(shape, fish === "flat" ? block([30, -20, 20], [39, 20, 50]) : straight ? rounded((z) => side(35, 1), 20, 50) : rounded((z) => belly(z, 1), 20, 50));
   const cap = (r: number, from: number, to: number) => common(ball(r, [0, 0, 69]), rod(60, to - from, [0, 0, from]));
-  const body = join(rod(28, 20, [0, 0, 70.4]), dome ? rod(28, 13, [0, 0, 90]) : cap(35, 90, 110), ball(7, [0, 0, 108]));
+  const body = join(rod(28, 19.6, [0, 0, 70.4]), dome ? rod(28, 13, [0, 0, 90]) : cap(35, 90, 110), ball(7, [0, 0, 108]));
   return {
     jar: cut(join(around(0, 0, 70), above, rod(22, 18.5, [0, 0, 69.5]), ...threads({ radius: 22, from: 75.6 })), inside),
     lid: join(cut(body, common(rod(23.5, 40, [0, 0, 70]), cap(31, 60, 110)), ...ring(18, () => rod(2.5, 16, [29.5, 0, 70]))), ...threads({ radius: 23.5, from: 73.6, inward: true })),

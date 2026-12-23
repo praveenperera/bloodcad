@@ -102,9 +102,13 @@ fn blower() -> Vec<Piece> fails { cad.ShapeError, cad.DrawingError, cad.FeatureE
 }
 
 /// The way out of `blower`, whose cut across y goes from a square to a circle
+///
+/// The natural call is a loft from a square to a circle, but that one bends the sides at once, by more than 0.2 mm. The
+/// sides stay flat between corners that grow, so the end is a square too, with corners that leave next to no side
 fn blower_pipe(half: f64) -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
     let circle = cad.Loop.circle(half)?.drawing()?
-    let turning = cad.Loop.rectangle(2.0 * half, 2.0 * half)?.drawing()?.on(across_y(34.0, 50.0, 13.4)?).loft([circle.on(across_y(34.0, 75.0, 13.4)?)])?
+    let (start, end) = (cad.Loop.rounded_rectangle(2.0 * half, 2.0 * half, 0.004)?, cad.Loop.rounded_rectangle(2.0 * half, 2.0 * half, 0.9995 * half)?)
+    let turning = start.drawing()?.on(across_y(34.0, 50.0, 13.4)?).loft([end.drawing()?.on(across_y(34.0, 75.0, 13.4)?)])?
     cad.union(turning, circle.on(across_y(34.0, 75.0, 13.4)?).extrude(20.0)?)?
 }
 

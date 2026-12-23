@@ -80,11 +80,14 @@ const OUT = [0, 1].map((k) => [min(...ALONG_ROOM.map((p) => p[k] - 2.4), ...EARS
 const MOTOR = [45, 135, 225, 315].map((a): Flat => [12.5 * cos(a * RAD), 12.5 * sin(a * RAD)]);
 /** The pipe turns from a square with sharp corners into a circle: the radius of its corners at y */
 const corner = (y: number, half: number) => half * min(1, max(0, (y - 50) / 25));
-/** Places on the pipe around x = 34 and z = 13.4, in the middle of each side and of each corner, `half` being half its width */
+/** Places on the pipe around x = 34 and z = 13.4, `half` being half its width: the middle of each side and of each corner, and both ends of each side */
 const onPipe = (y: number, half: number, inward = false): Place[] => [0, 45, 90, 135, 180, 225, 270, 315].map((a) => {
   const c = cos(a * RAD), s = sin(a * RAD), r = corner(y, half), far = a % 90 ? half - r + r * sin(45 * RAD) : half, sign = inward ? -1 : 1;
-  return [[34 + far * Math.sign(Math.round(c * 9)), y, 13.4 + far * Math.sign(Math.round(s * 9))], [sign * c, 0, sign * s]];
-});
+  return [[34 + far * Math.sign(Math.round(c * 9)), y, 13.4 + far * Math.sign(Math.round(s * 9))], [sign * c, 0, sign * s]] as Place;
+}).concat([0, 90, 180, 270].flatMap((a) => [-1, 1].map((end): Place => {
+  const c = cos(a * RAD), s = sin(a * RAD), along = end * 0.9 * (half - corner(y, half)), sign = inward ? -1 : 1;
+  return [[34 + half * c - along * s, y, 13.4 + half * s + along * c], [sign * c, 0, sign * s]];
+})));
 /** The middle of a blade: a circle of 20 mm around a place 24 mm from the axis, as far out as asked */
 const onBlade = (blade: number, r: number, beside: number, z: number): Vec => {
   const turned = (40 * blade) * RAD, across = 20 + beside, k = acos((r * r + 24 ** 2 - across ** 2) / (2 * 24 * r));
@@ -374,7 +377,7 @@ export const level7: Target[] = [
   },
   {
     id: "fish-jar", level: 7, title: "Jar with a fish and a quick screw lid",
-    ask: "A jar for fish food, with a round belly like a vase. The drawing in fish.svg goes on the belly, raised. The lid screws on with a double thread, so that half a turn is enough to lift it clear of the rim, and has a knob on a domed top.",
+    ask: "A jar for fish food, with a round belly like a vase. The drawing in fish.svg goes on the belly, raised. The lid screws on with a double thread, so that one turn takes it off, and has a knob on a domed top.",
     sizes: [
       "Outside of the jar: 28 mm from the axis at z = 0 and at z = 70, 38 mm at z = 35, on one circular arc. At z = 70 a flat shoulder goes in to a neck 44 mm across, which ends flat at z = 88",
       "The inside follows the belly 3 mm below it, measured square to it, from a flat floor at z = 4. Under the neck it narrows at 45° to 38 mm across at z = 66 and stays so up to the rim",
@@ -387,7 +390,7 @@ export const level7: Target[] = [
     ],
     given: [{ file: "fish.svg", what: "the drawing of the fish, in mm" }],
     placement: "Closed, with the axis along z through x = y = 0 and the underside of the jar at z = 0.",
-    does: "The lid comes off with one counterclockwise turn while it rises by 8 mm, and does not come off by pulling.",
+    does: "The lid turns counterclockwise and rises by 8 mm per turn. After one turn and 15° more it lifts straight off. Before that it does not come off by pulling.",
     files: ["jar", "lid"], supports: { lid: "inside, under its ceiling" },
     facts: [
       bodies(1, "jar"), bodies(1, "lid"), tunnels(0, "jar"), tunnels(0, "lid"),
@@ -403,7 +406,7 @@ export const level7: Target[] = [
       points("knob", [[6.8, 0, 108], [0, -6.8, 108], [0, 0, 114.8], [4.8, 0, 112.8]], [[7.2, 0, 108], [0, -7.2, 108], [0, 0, 115.2], [5.1, 0, 113.1]], "The points lie 0.2 mm on either side of the ball.", "lid"),
       points("grooves of the lid", FLUTES.flatMap((a) => [[26.8, a, 78], [27.8, a + 6, 78], [27.2, a, 86.2]] as const).map(polar), FLUTES.flatMap((a) => [[27.2, a, 78], [27.8, a + 3, 78], [27.2, a, 85.8]] as const).map(polar), "The points lie 0.2 mm on either side of the bottom of each groove, of its upper end, and beside its edge.", "lid"),
       gap("lid on the jar", ["lid", "jar"], [0.13, 0.32], "The sides of the ridges are 0.21 mm apart, measured square to them. Flat pieces may cost 0.04 mm on each part. The ends of the ridges may be shorter."),
-      free("unscrewing", [["lid", "jar"]], 0.1, 24, (t) => ({ lid: then(turn(Z, 360 * t), shift(0, 0, 8 * t)) }), "The ridges keep their 0.21 mm along the whole way."),
+      free("unscrewing", [["lid", "jar"]], 0.1, 24, (t) => ({ lid: then(turn(Z, 375 * t), shift(0, 0, (375 / 45) * t)) }), "The ridges keep their 0.21 mm along the whole way."), free("lid lifts off after its turn", [["lid", "jar"]], 0.1, 12, (t) => ({ lid: then(turn(Z, 375), shift(0, 0, 375 / 45 + 10 * t)) }), "The ridges of the lid are above those of the jar then."),
       blocked("lid does not pull off", ["lid", "jar"], 8, { "straight up by 2 mm": (t) => ({ lid: shift(0, 0, 2 * t) }) }, "The ridges meet after 0.6 mm."), blocked("lid cannot turn without rising", ["lid", "jar"], 8, { "a quarter turn": (t) => ({ lid: turn(Z, 90 * t) }) }, "A quarter turn needs 2 mm of rise, and the ridges leave 0.3 mm."),
       sunk("unscrewing a lid that lies on its thread", [["lid", ["jar"]]], 8, (t) => ({ lid: then(turn(Z, 180 * t), shift(0, 0, 4 * t)) })),
       bounds([-38, -38, 0], [39, 38, 88], "jar", 0.1), overhang(60, "The lower sides of the fish stand out by 1 mm, along less than 60 mm of its outline. Everything else leans by 45° at most.", "jar"), starts("jar", (["point", "edge"] as const).map((what) => ({ what, count: 2, height: [29.7, 31] as [number, number], length: 3 })), "The sides of the fish go straight out from the belly, so its two lowest places lie 0.1 mm deeper outside than at the belly. That is less than a layer."),
