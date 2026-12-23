@@ -1,0 +1,100 @@
+namespace cad
+
+/// A stretch of a rim that lies in one plane, up to the place where the next one starts
+struct RimPart { plane: u64, row: Vec<u64>, sides: Vec<u64> }
+
+/// Whether two planes look the same way and lie in each other
+fn Level.is_same(a: Level, b: Level, slack: f64) -> bool { a.normal.dot(b.normal) > 1.0 - 1e-6 && (a.height - b.height).abs() <= slack }
+
+/// The point where three planes meet
+fn corner_of(a: Level, b: Level, c: Level) -> Option<V3> {
+    let whole = a.normal.dot(b.normal.cross(c.normal))
+    if whole.abs() < 1e-3 { return .None }
+    let sum = b.normal.cross(c.normal).times(a.height).plus(c.normal.cross(a.normal).times(b.height)).plus(a.normal.cross(b.normal).times(c.height))
+    .Some(sum.times(1.0 / whole))
+}
+
+/// Splits a rim that runs over an edge into one closed rim for each flat face around it
+///
+/// A slot that is open at its ends has such a rim, and so has a notch in an edge or a corner. The edge comes back as the
+/// straight line between two places where the rim crosses it. Where a corner is gone, the planes of its three faces tell where
+/// it was, and `points` gets it. A rim in one plane stays as it is, and so does one that touches a round face.
+/// Fails with `BadEdge` where the rim crosses an edge and does not come back to it
+fn Solid.rims_apart(s: Solid, rim: Opening, view: FaceView, slack: f64, mut points: Vec<V3>) -> Vec<Opening> fails { FeatureError } {
+    let same: Vec<Opening> = [rim.clone()]
+    let (planes, on): (Vec<Level>, Vec<u64>) = ([], [])
+    for h in rim.sides {
+        let .Flat { through, outward } = view.surfaces[view.of[s.pair[h] / 3]] else { return same }
+        let level = Level { normal: outward.v, height: outward.v.dot(through) }
+        let old: Option<u64> = .None
+        for i in 0..planes.len() { if old.is_none() && planes[i].is_same(level, slack) { old = .Some(i) } }
+        on.push(old ?? planes.len())
+        if old.is_none() { planes.push(level) }
+    }
+    if planes.len() < 2 { return same }
+    let n = on.len()
+    let first: u64 = 0
+    while on[first] == on[(first + n - 1) % n] { first += 1 }
+    let parts: Vec<RimPart> = []
+    for k in 0..n {
+        let i = (first + k) % n
+        if k == 0 || on[i] != on[(i + n - 1) % n] { parts.push(RimPart { plane: on[i], row: [], sides: [] }) }
+        let last = parts.len() - 1
+        parts[last].row.push(rim.row[i])
+        parts[last].sides.push(rim.sides[i])
+    }
+    // a part goes over an edge into the next one, and its face goes on where the rim comes back over the same edge
+    let m = parts.len()
+    // the number of that later part, and the new corners on the way to it
+    let after_part: Vec<Option<(u64, Vec<u64>)>> = Vec.from_fn<Option<(u64, Vec<u64>)>>(m) { _ => .None }
+    let goes = [(parts[i].plane, parts[(i + 1) % m].plane) for i in 0..m]
+    let crossing = [parts[(i + 1) % m].row[0] for i in 0..m]
+    for i in 0..m {
+        if after_part[i].is_some() { continue }
+        let best: Option<(f64, u64)> = .None
+        for j in 0..m {
+            if after_part[j].is_some() || goes[j].0 != goes[i].1 || goes[j].1 != goes[i].0 { continue }
+            let far = points[crossing[i]].minus(points[crossing[j]]).len()
+            if best is .None || best is .Some(b) && far < b.0 { best = .Some((far, j)) }
+        }
+        let .Some((_, j)) = best else { continue }
+        after_part[i] = .Some(((j + 1) % m, []))
+        after_part[j] = .Some(((i + 1) % m, []))
+    }
+    for i in 0..m { for j in 0..m { for k in 0..m {
+        if after_part[i].is_some() || after_part[j].is_some() || after_part[k].is_some() { continue }
+        if goes[i].1 != goes[j].0 || goes[j].1 != goes[k].0 || goes[k].1 != goes[i].0 { continue }
+        let .Some(corner) = corner_of(planes[goes[i].0], planes[goes[j].0], planes[goes[k].0]) else { continue }
+        for (a, b) in [(i, k), (j, i), (k, j)] { after_part[a] = .Some(((b + 1) % m, Vec.filled(1, points.len()))) }
+        points.push(corner)
+    } } }
+    // a step along a whole edge: two faces met there, and the other two are its ends
+    for i in 0..m {
+        if m != 4 || after_part.any({ x => x.is_some() }) { break }
+        let around = [planes[goes[(i + k) % 4].0] for k in 0..4u64]
+        let (Option.Some(one), Option.Some(two)) = (corner_of(around[0], around[1], around[2]), corner_of(around[2], around[3], around[0])) else { continue }
+        let (x, y) = (points.len(), points.len() + 1)
+        for (part, to, by) in [(0u64, 0u64, [x, y]), (2, 2, [y, x])] { after_part[(i + part) % 4] = .Some(((i + to) % 4, by.to_vec())) }
+        for (part, by) in [(1u64, x), (3, y)] { after_part[(i + part) % 4] = .Some(((i + part) % 4, Vec.filled(1, by))) }
+        points.push(one)
+        points.push(two)
+    }
+    let out: Vec<Opening> = []
+    let done: Vec<bool> = Vec.filled(m, false)
+    for start in 0..m {
+        if done[start] { continue }
+        let whole = Opening { row: [], sides: [] }
+        let at = start
+        while !done[at] {
+            done[at] = true
+            for v in parts[at].row { whole.row.push(v) }
+            for h in parts[at].sides { whole.sides.push(h) }
+            let .Some(next) = after_part[at] else { fail .BadEdge }
+            whole.row.push(crossing[at])
+            for v in next.1 { whole.row.push(v) }
+            at = next.0
+        }
+        out.push(whole)
+    }
+    out
+}

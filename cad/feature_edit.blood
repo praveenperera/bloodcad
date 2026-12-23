@@ -69,17 +69,39 @@ pub fn move_feature(s: Solid, feature: Feature, by: V3) -> Solid fails { Feature
         moves[t.face_of[k]] = FaceMove { shift: by, wider: 0.0 }
         strips[t.face_of[k]] = false
     }
+    if t.end_ball(feature) is .Some(f) {
+        moves[f] = FaceMove { shift: by, wider: 0.0 }
+        strips[f] = false
+    }
+    // slivers between a ball and the wall that it runs into go with both
+    let rims = t.rims()
+    for f in 0..moves.len() {
+        if moves[f].shift == ORIGIN || !(t.faces[f].surface is .Sphere { .. }) { continue }
+        for r in rims.of[f] { if moves[r.other].shift == ORIGIN && t.is_ledge(rims, r.other, 0.02 + 1.6 * t.sag_of([f])) { strips[r.other] = true } }
+    }
     let near = try t.dragged(moves, strips)
     if near is .Ok(done) { return done.clone() }
     let .Hole { radius, .. } = feature.kind() else { return near? }
-    if (try t.closed_over(feature)) is .Ok(healed) { healed.drilled_like(feature, feature.at().plus(by), radius)? } else { near? }
+    // along its own axis the drill would only go the same way again
+    let sideways = if feature.axis() is .Some(axis) { by.cross(axis.v).len() > SPECK } else { false }
+    if sideways && (try t.drilled_again(feature, feature.at().plus(by), radius)) is .Ok(done) { done.clone() } else { near? }
 }
 
-/// The part without the faces of a feature, and with all others. Where rounds or other channels start in it, that fails
-fn Topology.closed_over(t: Topology, feature: Feature) -> Solid fails { FeatureError } {
+/// The round floor of a hole or the dome of a boss, which has the radius of the wall. Slivers can lie between the two
+fn Topology.end_ball(t: Topology, feature: Feature) -> Option<u64> {
+    let (wide, long) = match feature.kind() { .Hole { radius, depth, .. } => (radius, depth), .Boss { radius, height } => (radius, height), _ => return .None }
+    let .Some(axis) = feature.axis() else { return .None }
+    let (end, slack) = (feature.at().plus(axis.v.times(long)), 1e-3 + 1e-3 * wide)
+    for f in t.faces { if f.surface is .Sphere { center, radius, .. } && (radius - wide).abs() <= slack && center.minus(end).len() <= slack { return .Some(f.id) } }
+    .None
+}
+
+/// Closes a hole, and drills it again at another place or with another radius. All other faces stay, so where rounds or
+/// other channels start in the hole, that fails
+fn Topology.drilled_again(t: Topology, feature: Feature, at: V3, radius: f64) -> Solid fails { FeatureError } {
     let gone: Vec<bool> = Vec.filled(t.solid.triangle_count(), false)
     for k in core(try feature.faces().triangles_on(t.solid))? { gone[k] = true }
-    t.solid.capped(gone, t.view_of_faces())?
+    t.solid.capped(gone, t.view_of_faces())?.drilled_like(feature, at, radius)?
 }
 
 /// Gives a round hole or boss another diameter. Its place, depth, floor and head stay, and so do the rounds at its ends
@@ -106,11 +128,15 @@ pub fn resize_feature(s: Solid, feature: Feature, diameter: f64) -> Solid fails 
         }
     }
     if !moves.any({ m => m.wider != 0.0 }) { fail .Mismatch }
+    if t.end_ball(feature) is .Some(f) {
+        moves[f].wider = wider
+        strips[f] = false
+    }
     let near = try t.dragged(moves, strips)
     if near is .Ok(done) { return done.clone() }
     if !(feature.kind() is .Hole { .. }) { return near? }
     // a rim on a round wall gets other corners, so this one is closed and drilled anew
-    if (try t.closed_over(feature)) is .Ok(healed) { healed.drilled_like(feature, feature.at(), diameter / 2.0)? } else { near? }
+    if (try t.drilled_again(feature, feature.at(), diameter / 2.0)) is .Ok(done) { done.clone() } else { near? }
 }
 
 /// What an edge between two faces looks like
@@ -123,14 +149,18 @@ pub fn resize_feature(s: Solid, feature: Feature, diameter: f64) -> Solid fails 
 
 /// Gives a rounded or chamfered edge another shape: sharp, a round of another radius, or a chamfer
 ///
+/// For a hole with a countersink that is the edge at its mouth, since a chamfer around a hole counts as its head.
 /// The edge gets sharp first, and then the new shape. A wide chamfer around a thin pin, which counts as a `Cone`, works too.
 /// Fails with `Mismatch` for any other feature, with `BadEdge` where the faces beside it do not meet, and with `TooLarge`
 /// when the new shape does not fit
 pub fn change_edge(s: Solid, feature: Feature, shape: EdgeShape) -> Solid fails { FeatureError } {
-    if !(feature.kind() is .Round { .. } | .Chamfer { .. } | .Cone { .. }) { fail .Mismatch }
-    let gone: Vec<bool> = Vec.filled(s.triangle_count(), false)
-    for k in core(try feature.faces().triangles_on(s))? { gone[k] = true }
+    let headed = feature.kind() is .Hole { mouth, .. } && mouth is .Countersink { .. }
+    let good = match shape { .Sharp => true, .Round { radius } => radius > SPECK && radius <= REACH, .Bevel { size } => size > SPECK && size <= REACH }
+    if !good { fail .BadSize }
+    if !headed && !(feature.kind() is .Round { .. } | .Chamfer { .. } | .Cone { .. }) { fail .Mismatch }
     let t = s.known_topology()?
+    let gone: Vec<bool> = Vec.filled(s.triangle_count(), false)
+    for k in core(try feature.faces().triangles_on(s))? { gone[k] = !headed || t.faces[t.face_of[k]].surface is .Cone { .. } }
     let alone = try t.sharpened(gone)
     // pieces of the round that nobody could prove go with the others
     let bare = if alone is .Ok(done) { done.clone() } else { t.sharpened(s.spread_over(gone, { h => s.is_smooth(h) && t.faces[t.face_of[s.pair[h] / 3]].surface is .Free | .Unknown { .. } }))? }

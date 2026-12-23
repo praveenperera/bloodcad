@@ -32,8 +32,8 @@ fn Solid.openings(s: Solid, gone: [bool]) -> Vec<Opening> {
 /// Takes the marked triangles away and closes each rim within the one face around it
 ///
 /// A rim in a flat face gets a flat cap, and one in the wall of a cylinder or a cone gets the facets of that wall back, also
-/// where a groove ran around all of it.
-/// Fails with `BadEdge` when several faces meet along a rim, or when a single rim runs around the whole wall
+/// where a groove ran around all of it. A rim that runs over the edge between flat faces closes in each of them.
+/// Fails with `BadEdge` where a rim leaves a round wall, or when a single rim runs around all of it
 fn Solid.capped(s: Solid, gone: [bool], view: FaceView) -> Solid fails { FeatureError } {
     let corners: Vec<u64> = []
     let of: Vec<FaceNumber> = []
@@ -47,7 +47,10 @@ fn Solid.capped(s: Solid, gone: [bool], view: FaceView) -> Solid fails { Feature
     let flat: Vec<Opening> = []
     let levels: Vec<Level> = []
     let rings: Vec<(u64, Vec<u64>)> = []
-    for o in s.openings(gone) {
+    let points = s.points.clone()
+    let rims: Vec<Opening> = []
+    for o in s.openings(gone) { for part in s.rims_apart(o, view, slack, mut points)? { rims.push(part.clone()) } }
+    for o in rims {
         let behind = s.pair[o.sides[0]] / 3
         let surface = view.surfaces[view.of[behind]].clone()
         let level = if surface is .Flat { through, outward } { Level { normal: outward.v, height: outward.v.dot(through) } } else { level_of(s, behind, 0.0) }
@@ -79,7 +82,7 @@ fn Solid.capped(s: Solid, gone: [bool], view: FaceView) -> Solid fails { Feature
         levels.push(level)
     }
     if !rings.is_empty() { fail .BadEdge }
-    let outlines = [flat_loop(s.points, flat[i].row, levels[i].normal) for i in 0..flat.len()]
+    let outlines = [flat_loop(points, flat[i].row, levels[i].normal) for i in 0..flat.len()]
     let areas = [polygon_area(o) for o in outlines]
     let used: u64 = 0
     for i in 0..flat.len() {
@@ -91,7 +94,7 @@ fn Solid.capped(s: Solid, gone: [bool], view: FaceView) -> Solid fails { Feature
             // a ring around something that stays, such as a groove
             if areas[j] > 0.0 || levels[j].normal.dot(levels[i].normal) < 1.0 - 1e-6
                 || (levels[j].height - levels[i].height).abs() > slack { continue }
-            let inner = flat_loop(s.points, flat[j].row, levels[i].normal)
+            let inner = flat_loop(points, flat[j].row, levels[i].normal)
             if !encloses(outlines[i], inner[0]) { continue }
             used += 1
             loops.push(inner)
@@ -101,7 +104,7 @@ fn Solid.capped(s: Solid, gone: [bool], view: FaceView) -> Solid fails { Feature
         while of.len() < corners.len() / 3 { of.push(s.faces.of[s.pair[flat[i].sides[0]] / 3]) }
     }
     if used != flat.len() { fail .BadEdge }
-    s.rebuilt(s.points, move corners, move of, gone)?
+    s.rebuilt(points, move corners, move of, gone)?
 }
 
 /// A solid from the triangles that are left and those that came instead. `gone` marks what went, so names on it are unsure

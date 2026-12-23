@@ -3,9 +3,12 @@ namespace cad
 /// Takes faces away and lets the part close without them: holes, pockets, bosses, rounds and chamfers
 ///
 /// A rim that lies in one flat face, or in the wall of one cylinder or cone, gets closed there. So a hole, a pocket or a
-/// boss goes away when all of its faces are chosen. A round or a chamfer runs between two faces, and these grow until they
+/// boss goes away when all of its faces are chosen. So does a slot that is open at its ends, or a notch in an edge or a corner,
+/// between flat faces. A round or a chamfer runs between two faces, and these grow until they
 /// meet in a sharp edge again. That also works for rounds that run around a corner, when all of them are chosen. When neither
 /// works, the faces that go on smoothly from the chosen ones go with them, such as the round at the mouth of a hole
+///
+/// Round holes that the faces cross, such as an oil bore through a groove, close with them and are drilled again
 ///
 /// All other faces keep their face numbers. Fails with `BadEdge` when the faces around the opening do not meet nearby
 pub fn remove_faces(s: Solid, faces: ChosenFaces) -> Solid fails { FeatureError } {
@@ -27,7 +30,35 @@ pub fn remove_faces(s: Solid, faces: ChosenFaces) -> Solid fails { FeatureError 
     let more = try s.capped(smooth, view)
     if more is .Ok(whole) { return whole.clone() }
     let round = s.spread_over(chosen, { h => s.is_smooth(h) && !(view.surfaces[view.of[s.pair[h] / 3]] is .Flat { .. }) })
-    s.capped(round, view)?
+    let last = try s.capped(round, view)
+    if last is .Ok(whole) { return whole.clone() }
+    if (try t.closed_across(chosen)) is .Ok(whole) { whole.clone() } else { last? }
+}
+
+/// Closes faces that round holes run into, such as a groove in a bore that others cross
+///
+/// The holes close with them, and get drilled again afterwards
+fn Topology.closed_across(t: Topology, chosen: [bool]) -> Solid fails { FeatureError } {
+    let (rims, beside): (Rims, Vec<bool>) = (t.rims(), Vec.filled(t.faces.len(), false))
+    let lines: Vec<Axis> = []
+    for f in t.faces {
+        if !chosen[f.triangles[0]] { continue }
+        for r in rims.of[f.id] { beside[r.other] = true }
+        if f.surface is .Cylinder { axis, .. } { lines.push(axis) }
+    }
+    let (gone, holes): (Vec<bool>, Vec<Feature>) = (chosen.to_vec(), [])
+    for x in t.features() {
+        let .Some(axis) = x.axis() else { continue }
+        // the bore that a groove runs around in stays
+        let own = lines.any({ l => l.is_near(Axis { through: x.at(), direction: axis }, 1e-3) })
+        if own || !(x.kind() is .Hole { .. }) || x.triangles.any({ k => chosen[k] }) || !x.faces.any({ f => beside[f] }) { continue }
+        for k in x.triangles { gone[k] = true }
+        holes.push(x.clone())
+    }
+    if holes.is_empty() { fail .BadEdge }
+    let solid = t.solid.capped(gone, t.view_of_faces())?
+    for x in holes { if x.kind() is .Hole { radius, .. } { solid = solid.drilled_like(x, x.at(), radius)? } }
+    solid
 }
 
 /// The marked triangles and those that hang together with them across the sides that `goes_on` tells

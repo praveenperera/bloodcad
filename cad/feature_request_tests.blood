@@ -1,0 +1,173 @@
+namespace cad
+
+/// A block with a hole of some kind and radius at some place
+fn hole_of(kind: u64, r: f64, x: f64) -> Solid fails { ShapeError, FeatureError } {
+    let down = Z_AXIS.reversed()
+    let block = box(60.0, 40.0, 20.0)?
+    let at = v3(x, 20.0, 20.0)
+    match kind {
+        0 => drill(block, .{ at, axis: down, radius: r, mouth: .Countersink { radius: 6.0, degrees: 90.0 } })?
+        1 => drill(block, .{ at, axis: down, radius: r, mouth: .Counterbore { radius: 6.0, depth: 4.0 } })?
+        2 => drill(block, .{ at, axis: down, radius: r, depth: .Some(9.0) })?
+        3 => cut(block, union(cylinder(r, 12.0, .{ at: v3(x, 20.0, 10.0) })?, cone(0.0, r, r / std.f64.tan(59.0 * std.f64.PI / 180.0), .{ at: v3(x, 20.0, 10.0 - r / std.f64.tan(59.0 * std.f64.PI / 180.0)) })?)?)?
+        _ => cut(block, union(cylinder(r, 12.0, .{ at: v3(x, 20.0, 10.0) })?, sphere(r, .{ at: v3(x, 20.0, 10.0) })?)?)?
+    }
+}
+
+test "holes with a head or a shaped floor keep both at another diameter and place" {
+    for kind in 0..5u64 {
+        for part in both_ways(hole_of(kind, 3.0, 20.0)?)? {
+            let hole = part.topology()?.find_feature(feature_finder().hole())?
+            assert is_same_part("wider $kind", try resize_feature(part, hole, 8.0), hole_of(kind, 4.0, 20.0)?)?
+            assert is_same_part("narrower $kind", try resize_feature(part, hole, 4.0), hole_of(kind, 2.0, 20.0)?)?
+            assert is_same_part("moved $kind", try move_feature(part, hole, v3(13.0, 0.0, 0.0)), hole_of(kind, 3.0, 33.0)?)?
+        }
+    }
+}
+
+test "a groove in a bore goes away where other bores cross it" {
+    let bore = cut(box(60.0, 60.0, 40.0)?, cylinder(12.0, 60.0, .{ at: v3(30.0, 30.0, -10.0) })?)?
+    let across = cylinder(5.0, 80.0, .{ at: v3(-10.0, 30.0, 20.0), axis: X_AXIS })?
+    let whole = cut(bore, across)?
+    for part in both_ways(cut(cut(bore, cylinder(15.0, 6.0, .{ at: v3(30.0, 30.0, 17.0) })?)?, across)?)? {
+        let gone: Vec<u64> = []
+        for f in part.topology()?.faces() {
+            let ring = match f.surface() {
+                .Cylinder { axis, radius, .. } => axis.direction.v.z.abs() > 0.9 && near(radius, 15.0, 1e-3)
+                .Flat { outward, .. } => outward.v.z.abs() > 0.9 && f.center().z > 1.0 && f.center().z < 39.0
+                _ => false
+            }
+            if ring { for k in f.triangles() { gone.push(k) } }
+        }
+        assert is_same_part("groove", try remove_faces(part, part.choose_faces(gone)?), whole)?
+    }
+}
+
+/// A shaft with two pins beside its center, each between two cheeks
+fn crank(r: f64) -> Solid fails { ShapeError } {
+    let s = cylinder(10.0, 20.0, .{ at: v3(0.0, 0.0, -20.0) })?
+    for (x, z) in [(20.0f64, 0.0f64), (-20.0, 35.0)] {
+        for low in [z, z + 25.0] { s = union(s, box(70.0, 30.0, 10.0, .Center(v3(0.0, 0.0, low + 5.0)))?)? }
+        s = union(s, cylinder(r, 17.0, .{ at: v3(x, 0.0, z + 9.0) })?)?
+    }
+    union(s, cylinder(10.0, 20.0, .{ at: v3(0.0, 0.0, 70.0) })?)?
+}
+
+test "a slot goes away where holes start in its floor" {
+    let block = box(60.0, 40.0, 20.0)?
+    let slot = box(80.0, 10.0, 6.0, .Corner(v3(-10.0, 15.0, 14.0)))?
+    let holes = [(12.0f64, Option<f64>.None), (40.0, .Some(9.0))]
+    let made = block.clone()
+    for (x, depth) in holes { made = drill(made, .{ at: v3(x, 20.0, 20.0), axis: Z_AXIS.reversed(), radius: 3.0, depth })? }
+    let open = cut(made, slot)?
+    for part in both_ways(open)? {
+        let sides = part.faces_at([v3(30.0, 15.0, 17.0), v3(30.0, 25.0, 17.0), v3(30.0, 20.0, 14.0)])?
+        assert is_same_part("slot", try remove_faces(part, sides), made)?
+    }
+}
+
+test "steps and notches in edges and corners go away" {
+    let block = box(60.0, 40.0, 20.0)?
+    // in an edge, in a corner, and along a whole edge
+    for (place, size) in [(v3(20.0, -5.0, 14.0), v3(9.0, 12.0, 9.0)), (v3(50.0, 30.0, 12.0), v3(20.0, 20.0, 20.0)), (v3(-5.0, 32.0, 11.0), v3(90.0, 20.0, 20.0))] {
+        for part in both_ways(cut(block, box(size.x, size.y, size.z, .Corner(place))?)?)? {
+            let inner: Vec<u64> = []
+            for f in part.topology()?.faces() {
+                let at = f.center()
+                if at.x > 0.01 && at.x < 59.99 && at.y > 0.01 && at.y < 39.99 && at.z > 0.01 && at.z < 19.99 { for k in f.triangles() { inner.push(k) } }
+            }
+            let done = try remove_faces(part, part.choose_faces(inner)?)
+            assert is_same_part("$place", done, block)?
+            if done is .Ok(whole) { assert whole.topology()?.faces().len() == 6 && whole.topology()?.edges().len() == 12 }
+        }
+    }
+}
+
+test "an edit that cannot work fails and tells why" {
+    let part = drill(box(30.0, 20.0, 10.0)?, .{ at: v3(10.0, 10.0, 10.0), axis: Z_AXIS.reversed(), radius: 2.0 })?
+    part = fillet(part, part.edges_at([v3(30.0, 0.0, 5.0)])?, 2.0)?
+    let other = box(5.0, 5.0, 5.0)?
+    let t = part.topology()?
+    let hole = t.find_feature(feature_finder().hole())?
+    let round = t.find_feature(feature_finder().rounded())?
+    let top = part.faces_at([v3(20.0, 10.0, 10.0)])?
+    let why = [
+        ("no size", declined(try resize_feature(part, hole, 0.0)), FeatureError.BadSize)
+        ("not a number", declined(try resize_feature(part, hole, std.f64.NAN)), .BadSize)
+        ("over the edge", declined(try resize_feature(part, hole, 30.0)), .TooLarge)
+        ("a round has no diameter to turn", declined(try resize_feature(part, round, 6.0)), .Mismatch)
+        ("another part", declined(try resize_feature(other, hole, 3.0)), .Shape(.WrongSolid))
+        ("nowhere", declined(try move_feature(part, hole, ORIGIN)), .BadSize)
+        ("out of the part", declined(try move_feature(part, hole, v3(0.0, 9.5, 0.0))), .TooLarge)
+        ("a round has no place", declined(try move_feature(part, round, v3(1.0, 0.0, 0.0))), .BadEdge)
+        ("along itself", declined(try move_feature(part, hole, v3(0.0, 0.0, 2.0))), .BadEdge)
+        ("no way", declined(try push_faces(part, top, 0.0)), .BadSize)
+        ("through the bottom", declined(try push_faces(part, top, -10.0)), .TooLarge)
+        ("another part", declined(try push_faces(other, top, 1.0)), .Shape(.WrongSolid))
+        ("a hole has no edge", declined(try change_edge(part, hole, .Sharp)), .Mismatch)
+        ("wider than the side", declined(try change_edge(part, round, .Round { radius: 25.0 })), .TooLarge)
+        ("no radius", declined(try change_edge(part, round, .Round { radius: 0.0 })), .BadSize)
+        ("another part", declined(try change_edge(other, round, .Sharp)), .Shape(.WrongSolid))
+    ]
+    for (name, got, want) in why { if got != .Some(want) { dbg("$name: $got") } }
+    assert why.all({ w => w.1 == .Some(w.2) })
+}
+
+test "crank pins between two cheeks get thinner" {
+    let want = crank(6.0)?
+    for old in both_ways(crank(9.0)?)? {
+        let part = old.clone()
+        for z in [17.5f64, 52.5] {
+            let x = if z < 30.0 { 20.0 } else { -20.0 }
+            let pin = part.topology()?.faces().to_vec().find({ f => f.surface() is .Cylinder { radius, .. } && near(radius, 9.0, 1e-3) && f.center().minus(v3(x, 0.0, z)).len() < 1.0 }) ?? fail InspectError.NotFound
+            let less = try push_faces(part, part.choose_faces(pin.triangles().to_vec())?, -3.0)
+            if less is .Err(e) { dbg("$e") }
+            part = less?
+        }
+        assert is_same_part("pins", .Ok(part.clone()), want)?
+    }
+}
+
+/// A plate with a domed boss, a rib that stiffens a wall, and a hex boss
+fn mounts(dome: f64, rib: f64, hex: f64) -> Solid fails { ShapeError } {
+    let s = union(box(80.0, 50.0, 6.0)?, union(cylinder(5.0, dome, .{ at: v3(12.0, 12.0, 5.0) })?, sphere(5.0, .{ at: v3(12.0, 12.0, 5.0 + dome) })?)?)?
+    // a wedge between the plate and a wall
+    s = union(s, box(80.0, 5.0, 30.0, .Corner(v3(0.0, 45.0, 0.0)))?)?
+    let path = Path.start(v2(0.0, 0.0))?
+    path.line_to(v2(20.0, 0.0))?
+    path.line_to(v2(20.0, 20.0))?
+    let wedge = extrude(Profile.new(path.close()?)?, rib)?
+    let place = Affine.onto(Plane.new(v3(40.0 - rib / 2.0, 25.5, 5.5), Y_AXIS, X_AXIS)?)
+    s = union(s, wedge.moved(place)?)?
+    union(s, extrude(Profile.new(Loop.polysides(6.0, 6)?)?, hex)?.moved(Affine.shift(v3(65.0, 15.0, 5.0)))?)?
+}
+
+test "domed bosses, ribs and hex bosses get another size" {
+    for part in both_ways(mounts(9.0, 4.0, 7.0)?)? {
+        let t = part.topology()?
+        // the wall ends at the ball, which alone can go along the axis too
+        let ball = t.find_feature(feature_finder().ball())?
+        assert is_same_part("ball", try move_feature(part, ball, v3(0.0, 0.0, -4.0)), mounts(5.0, 4.0, 7.0)?)?
+        let boss = t.find_feature(feature_finder().boss())?
+        assert is_same_part("dome", try move_feature(part, boss, v3(0.0, 0.0, -4.0)), mounts(5.0, 4.0, 7.0)?)?
+        let sides = part.faces_at([v3(38.0, 40.0, 12.0), v3(42.0, 40.0, 12.0)], false)?
+        assert is_same_part("rib", try push_faces(part, sides, 3.0), mounts(9.0, 10.0, 7.0)?)?
+        assert is_same_part("hex", try push_faces(part, part.faces_at([v3(65.0, 15.0, 12.0)], false)?, -1.0), mounts(9.0, 4.0, 6.0)?)?
+    }
+}
+
+test "chamfers at both rims of a tube become rounds" {
+    let tube = cut(cylinder(20.0, 30.0)?, cylinder(12.0, 40.0, .{ at: v3(0.0, 0.0, -5.0) })?)?
+    let rims = [v3(20.0, 0.0, 30.0), v3(12.0, 0.0, 30.0)]
+    let want = fillet(tube, tube.edges_at(rims)?, 3.0)?
+    for old in both_ways(chamfer(tube, tube.edges_at(rims)?, .Even(2.0))?)? {
+        let part = old.clone()
+        for r in [20.0f64, 12.0] {
+            // the one of the bore is the head of a hole
+            let kind = if r == 12.0 { feature_finder().hole() } else { feature_finder().chamfered() }
+            let edge = part.topology()?.find_feature(kind)?
+            part = change_edge(part, edge, .Round { radius: 3.0 })?
+        }
+        assert is_same_part("rims", .Ok(part.clone()), want, false)?
+    }
+}
