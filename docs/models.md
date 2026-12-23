@@ -29,6 +29,10 @@ wrote out/mybox/mybox.3mf
 
 Open `out/mybox/mybox.3mf` in OrcaSlicer. [printing.md](printing.md) describes every file.
 
+Look at the pictures first. `pictures/assembled.png` shows the finished object, `pictures/plate-1.png` a plate on its bed,
+and `pictures/parts/base.png` one part the way it prints, with a cut through it. Overhangs that the check counts are
+orange. [pictures.md](pictures.md) says how to read them.
+
 The first build takes about ten seconds, and later ones a few. To change a size, no rebuild is needed:
 
 ```sh
@@ -398,7 +402,7 @@ Put this repository into a folder of your workspace, name the packages in `works
 to it:
 
 ```blood
-Workspace { members: ["mybox", "bloodcad/cad", "bloodcad/check", "bloodcad/print", "bloodcad/kit"] }
+Workspace { members: ["mybox", "bloodcad/cad", "bloodcad/check", "bloodcad/print", "bloodcad/view", "bloodcad/kit"] }
 ```
 
 In `mybox/package.blood`, the paths become `../bloodcad/cad` and `../bloodcad/kit`. Run `blood pkg lock` once, since
@@ -410,4 +414,4 @@ In `mybox/package.blood`, the paths become `../bloodcad/cad` and `../bloodcad/ki
   For that, measure your printer with [the calibration plate](printers.md).
 - Dimensions are numbers and switches. There are none for text or for a choice from a list.
 - Rows of parts are simple. Use `spot` to nest parts closer.
-- There are no pictures of the parts yet.
+- A check that fails leaves no pictures, since nothing is written then.

@@ -40,6 +40,15 @@ test "export writes checked files, and a new size keeps their names and order" {
         let order = std.json.decode<Earlier>(std.sys.Fs.read_text("out/parts.json")?)?
         assert order.plates.len() == 1 && order.plates[0].parts == ["one", "two"]
         let first = std.sys.Fs.read("out/blocks.3mf")?
+        // one picture of the whole, one of the plate and one of each part
+        let drawn: Vec<(str, Vec<u8>)> = []
+        for name in ["assembled", "plate-1", "parts/one", "parts/two"] {
+            let png = std.sys.Fs.read("out/pictures/$name.png")?
+            // the width stands behind the signature and the name of the first block
+            assert png[0..4].to_vec() == [137, 80, 78, 71] && png[18].to_u64() * 256 + png[19].to_u64() == 1500
+            drawn.push((name.clone(), png))
+        }
+        assert std.sys.Fs.list("out/pictures/parts")?.len() == 2 && std.sys.Fs.list("out/pictures")?.len() == 3
 
         // the same input gives the same bytes, here and in another folder
         assert !ran(["export", "--out", "out"])?.2.contains("wrote")
@@ -47,6 +56,7 @@ test "export writes checked files, and a new size keeps their names and order" {
 
         assert ran(["export", "size=20", "--out", "out"])?.0 == 0
         assert [e.name.clone() for e in std.sys.Fs.list("out")?] == names && std.sys.Fs.read("out/blocks.3mf")? != first
+        for (name, before) in drawn { assert std.sys.Fs.read("out/pictures/$name.png")? != before }
         let project = print.read_project("out/parts.json")?
         assert (project.plates()[0].parts()[0].mesh().volume() - 2000.0).abs() < 1e-3
         let report: ReportFile = std.json.decode<ReportFile>(std.sys.Fs.read_text("out/report.json")?)?

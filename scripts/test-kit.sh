@@ -11,11 +11,11 @@ check() { "$root/verify/node_modules/.bin/node" "$root/verify/print.ts" "$@" > "
 # a program that runs away stops here, before it takes the memory of the whole machine
 run() { ( ulimit -v 8000000; exec timeout 60 "$@" ); }
 mkdir "$work/models"
-cp -r cad check print kit "$work"
+cp -r cad check print view kit "$work"
 cp -r models/starter "$work/models"
 cp package.lock "$work"
-rm -r "$work/print/pack" "$work/print/example"
-echo 'Workspace { members: ["cad", "check", "print", "kit", "models/*"] }' > "$work/workspace.blood"
+rm -r "$work/print/pack" "$work/print/example" "$work/view/example"
+echo 'Workspace { members: ["cad", "check", "print", "view", "kit", "models/*"] }' > "$work/workspace.blood"
 cd "$work"
 cp -r models/starter models/mybox
 sed -i "s/starter/mybox/g" models/mybox/*.blood
@@ -31,7 +31,7 @@ sed -n '/^{$/,/^}$/p' "$root/docs/printers.md" > printer.json
 # precision, which holds these sizes exactly
 run ./mybox export width=80 fit=loose --printer printer.json --out box 2> written
 check box/parts.json box base=17072 lid=17121
-(cd box && sha256sum *.3mf parts.json report.json parts/*) > before
+(cd box && sha256sum *.3mf parts.json report.json parts/* pictures/*.png pictures/parts/*) > before
 run ./mybox export width=80 fit=loose --printer printer.json --out box > /dev/null 2>&1
 run ./mybox export width=80 fit=loose --printer printer.json --out again > /dev/null 2>&1
 (cd box && sha256sum -c --quiet ../before)

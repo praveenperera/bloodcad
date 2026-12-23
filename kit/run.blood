@@ -58,13 +58,16 @@ fn in_variant(e: Error, variant: Option<str>) -> Error {
 }
 
 /// Writes each variant into a folder of its own, or the only set of values into `folder` itself
-fn export(id: str, all: [Made], folder: str) needs { std.sys.Stdio, std.sys.Fs } fails { Error } {
+fn export(id: str, all: [Made], folder: str) needs { std.sys.Stdio, std.sys.Fs, std.tasks.Tasks } fails { Error } {
     let work: Vec<(str, Vec<print.File>)> = []
     for m in all {
         let .Good { project, .. } = m.verdict else { fail problem(.BadModel, id, "it did not pass its checks") }
         let to = if m.variant is .Some(name) { std.path.join(folder, name) } else { folder.clone() }
         let order = check_order(to, project)?
-        let out = files(id, m, project) catch { print.Error { kind, subject, reason } => fail from_print(print.Error { kind, subject, reason }) }
+        let out = files(id, m, project) catch {
+            Error { kind, subject, reason } => fail Error { kind, subject, reason }
+            print.Error { kind, subject, reason } => fail from_print(print.Error { kind, subject, reason })
+        }
         out.push(order.file() catch { print.Error { kind, subject, reason } => fail from_print(print.Error { kind, subject, reason }) })
         // a file that may not be replaced in the last folder keeps the first one from changing too
         print.check_save(to, out) catch { print.Error { kind, subject, reason } => fail from_print(print.Error { kind, subject, reason }) }
@@ -83,12 +86,13 @@ fn export(id: str, all: [Made], folder: str) needs { std.sys.Stdio, std.sys.Fs }
     }
 }
 
-/// Everything that one variant writes. Other kinds of files about a checked model, such as pictures, belong
-/// in this list, so that `print.save` protects them too
-fn files(id: str, m: Made, project: print.Project) -> Vec<print.File> fails { print.Error } {
+/// Everything that one variant writes. Other kinds of files about a checked model belong in this
+/// list, so that `print.save` protects them too
+fn files(id: str, m: Made, project: print.Project) -> Vec<print.File> needs { std.tasks.Tasks } fails { Error, print.Error } {
     let out = project.threemf_files()?
     for file in move project.parts_files()? { out.push(file) }
     out.push(print.File.new("report.json", std.bytes.of_str(report_json(id, [m.clone()])))?)
+    for file in move pictures(m, project)? { out.push(file) }
     out
 }
 
