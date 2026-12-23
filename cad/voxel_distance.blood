@@ -183,34 +183,18 @@ fn lines_between(low: f64, high: f64, first: f64, cell: f64, count: u64) -> (u64
     if end > from { (from.to_u64(), end.to_u64()) } else { (0, 0) }
 }
 
-/// Whether some line passes a wall or a gap between two samples, so that the grid would lose it
-///
-/// The lines also clip sharp edges this way. Only two faces that nearly oppose each other make a wall
-fn Facets.slips_through(f: Facets, lines: FacetHits, start: f64, cell: f64) -> bool {
-    for r in 0..(lines.first.len() - 1) {
-        for k in (lines.first[r] + 1)..lines.first[r + 1] {
-            let a = lines.hits[k - 1]
-            let b = lines.hits[k]
-            if a.enters == b.enters || b.at - a.at <= LEVEL { continue }
-            if std.f64.floor((a.at - start) / cell) != std.f64.floor((b.at - start) / cell) { continue }
-            if f.normal(a.triangle).dot(f.normal(b.triangle)) < -0.9 { return true }
-        }
-    }
-    false
-}
-
-fn Facets.normal(f: Facets, t: u64) -> V3 {
-    let o = f.triangles[t][0]
-    f.triangles[t][1].minus(o).cross(f.triangles[t][2].minus(o)).unit()
-}
-
 /// Samples the distance to a solid on a grid. Parts outside of the grid are left out
 ///
-/// Fails when a wall or gap of the solid falls between the samples
+/// Fails when a wall, bar or gap of the solid falls between the samples
 pub fn Solid.sampled_on(s: Solid, grid: VoxelGrid) -> Field needs { std.tasks.Tasks } fails { ImplicitError } {
-    let f = s.facets()
+    s.sampled_near(grid, grid.bounds(), .Clean)?
+}
+
+/// Samples like `sampled_on`, but walls and gaps outside of `within` may fall between the samples
+fn Solid.sampled_near(s: Solid, grid: VoxelGrid, within: Bounds, skin: FacetSkin) -> Field
+needs { std.tasks.Tasks } fails { ImplicitError } {
+    let f = if skin == .Raw { s.facets().weighed() } else { s.facets() }
     let hits = std.tasks.par_map([0u64, 1, 2], { d => f.hits_along(grid, d) })
-    for d in 0..3u64 { if f.slips_through(hits[d], grid.first.part(d), grid.cell) { fail .TooThin } }
     let values = f.distances_on(grid)
     let rows = hits[0]
     std.tasks.par_for_chunks_mut(mut values, grid.x, { r, mut out =>
@@ -230,6 +214,7 @@ pub fn Solid.sampled_on(s: Solid, grid: VoxelGrid) -> Field needs { std.tasks.Ta
             if inside { out[x] = -out[x] }
         }
     })
+    if f.loses(grid, values, hits, skin, within) { fail .TooThin }
     Field { grid, values, exact: EXACT }
 }
 

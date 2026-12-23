@@ -263,6 +263,23 @@ test "sizes from 1 to 400 mm come out the same" {
     }
 }
 
+test "repair joins shells that overlap by a thin film" {
+    provide { std.tasks.PoolTasks } {
+        let a = centered(10.0, 10.0, 10.0)?
+        let (points, corners) = (a.points.clone(), a.corners.clone())
+        // the film is 0.2 mm thick and lies between two samples
+        for p in a.points { points.push(p.plus(v3(9.8, 0.0, 0.0))) }
+        for k in a.corners { corners.push(k + a.points.len()) }
+        let whole = Mesh.new(points.clone(), corners.clone())?.voxel_repair(Sampling.cell(0.62)?)?
+        assert sound(whole)
+        assert whole.shell_count() == 1
+        assert voxel_miss(whole, 1980.0) < 0.02
+        // with a gap in place of the film, it is refused
+        for k in a.points.len()..points.len() { points[k] = points[k].plus(v3(0.4, 0.0, 0.0)) }
+        assert (try Mesh.new(move points, move corners)?.voxel_repair(Sampling.cell(0.65)?)).err() == .Some(ImplicitError.TooThin)
+    }
+}
+
 /// Two boxes as meshes, where the second lacks a triangle, and the grid over both
 fn open_boxes() -> (Mesh, Mesh, VoxelGrid) fails { ShapeError, ImplicitError } {
     let a = centered(12.0, 10.0, 8.0)?
@@ -309,5 +326,71 @@ test "meshes with holes are offset and hollowed" {
         assert sound(wall)
         assert near(wall.volume(), 728.0, 40.0)
         assert wall.shell_count() == 2
+    }
+}
+
+test "parts and holes that slip between all lines of samples are refused" {
+    provide { std.tasks.PoolTasks } {
+        let coarse = Sampling.cell(1.0)?
+        let part = centered(10.0, 10.0, 10.0)?
+        // the bar passes between four rows of samples
+        let bar = box(8.0, 0.2, 0.2, .Center(v3(8.0, 0.0, 0.0)))?
+        assert (try union(part, bar)?.to_field(coarse)).err() == .Some(ImplicitError.TooThin)
+        assert (try cut(part, box(30.0, 0.2, 0.2, .Center(ORIGIN))?)?.to_field(coarse)).err() == .Some(ImplicitError.TooThin)
+        // no two sides of a bar with three sides oppose each other
+        let sliver = extrude(Profile.new(Loop.polygon([v2(-0.1, -0.1), v2(0.1, -0.1), v2(0.0, 0.1)])?)?, 8.0)?.moved(Affine.turn_y(90.0).then(Affine.shift(v3(4.0, 0.0, 0.0))))?
+        assert (try union(part, sliver)?.to_field(coarse)).err() == .Some(ImplicitError.TooThin)
+        // the same bar of a mesh with a hole
+        let all = union(part, bar)?
+        assert (try Mesh.new(all.points.clone(), all.corners[3..].to_vec())?.to_field(coarse)).err() == .Some(ImplicitError.TooThin)
+        // cells that fit the bar keep it
+        let kept = union(part, box(8.0, 0.8, 0.8, .Center(v3(8.0, 0.0, 0.0)))?)?.to_field(Sampling.cell(0.4)?)?.to_solid()?
+        assert sound(kept)
+        assert near(kept.bounds().high.x, 12.0, 0.2)
+        // points of cones and shallow grooves are no walls
+        assert voxel_miss(cone(5.0, 0.0, 10.0)?.to_field(coarse)?.to_solid()?, 250.0 / 3.0 * std.f64.PI) < 0.06
+        let marked = cut(part, box(20.0, 0.4, 1.0, .Center(v3(0.0, 0.1, 5.4)))?)?
+        assert voxel_miss(marked.to_field(coarse)?.to_solid()?, 1000.0) < 0.05
+    }
+}
+
+test "thin parts matter only where the result needs them" {
+    provide { std.tasks.PoolTasks } {
+        let coarse = Sampling.cell(1.0)?
+        let part = centered(10.0, 10.0, 10.0)?
+        // outside of the grid, and in the empty cells around the part
+        for x in [20.0f64, 6.0] {
+            let plate = box(0.1, 10.0, 10.0, .Center(v3(x, 0.0, 0.0)))?
+            assert voxel_miss(voxel_cut(part, plate, coarse)?, 1000.0) < 0.05
+            let more = union(plate, centered(4.0, 4.0, 4.0)?)?
+            assert voxel_miss(voxel_intersect(part, more, coarse)?, 64.0) < 0.15
+            assert voxel_miss(voxel_intersect(more, centered(8.0, 8.0, 8.0)?, coarse)?, 64.0) < 0.15
+        }
+        let inside = box(0.1, 10.0, 10.0, .Center(v3(2.2, 0.0, 0.0)))?
+        assert (try voxel_cut(part, inside, coarse)).err() == .Some(ImplicitError.TooThin)
+    }
+}
+
+test "a refused offset leaves every distance as it was" {
+    provide { std.tasks.PoolTasks } {
+        let ball = Implicit.sphere(5.0)?
+        let f = ball.intersect(ball.moved(Affine.shift(v3(2.0, 0.0, 0.0)))?).to_field(Sampling.cell(0.5)?)?
+        let before = f.values.clone()
+        assert (try f.offset(3.0)).err() == .Some(ImplicitError.LeavesGrid)
+        assert f.values == before
+    }
+}
+
+test "repair turns around the one surface that faces the wrong way" {
+    provide { std.tasks.PoolTasks } {
+        let a = centered(10.0, 10.0, 10.0)?
+        let b = centered(6.0, 6.0, 6.0)?.moved(Affine.shift(v3(12.0, 0.0, 0.0)))?
+        let (points, corners) = (a.points.clone(), a.corners.clone())
+        for p in b.points { points.push(p) }
+        for t in 0..12u64 { for k in [0u64, 2, 1] { corners.push(b.corners[3 * t + k] + a.points.len()) } }
+        let s = Mesh.new(move points, move corners)?.voxel_repair(Sampling.cell(0.25)?)?
+        assert sound(s)
+        assert s.shell_count() == 2
+        assert voxel_miss(s, 1216.0) < 0.01
     }
 }

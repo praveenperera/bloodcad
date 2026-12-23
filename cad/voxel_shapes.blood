@@ -18,15 +18,15 @@ needs { std.tasks.Tasks } fails { ImplicitError } {
 pub fn voxel_cut(p: Solid, tool: Solid, sampling: Sampling = Sampling.standard()) -> Solid
 needs { std.tasks.Tasks } fails { ImplicitError } {
     let f = p.to_field(sampling)?
-    f.cut(tool.sampled_on(f.grid)?)?
+    f.cut(tool.sampled_near(f.grid, p.bounds(), .Clean)?)?
     f.to_solid()?
 }
 
 /// Material in both solids, by way of a field. brepjs calls this `voxelBoolean` with `intersection`
 pub fn voxel_intersect(p: Solid, q: Solid, sampling: Sampling = Sampling.standard()) -> Solid
 needs { std.tasks.Tasks } fails { ImplicitError } {
-    let f = p.to_field(sampling)?
-    f.intersect(q.sampled_on(f.grid)?)?
+    let f = p.sampled_near(VoxelGrid.over(p.bounds(), sampling)?, q.bounds(), .Clean)?
+    f.intersect(q.sampled_near(f.grid, p.bounds(), .Clean)?)?
     f.to_solid()?
 }
 

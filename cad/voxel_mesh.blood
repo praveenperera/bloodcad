@@ -101,14 +101,15 @@ fn Facets.winding(f: Facets, p: V3, mut stack: Vec<u64>) -> f64 {
 /// Samples the distance to a mesh that may have holes. brepjs calls this `voxelField`
 ///
 /// Places that the mesh surrounds by more than half count as inside, also when it faces inward. A hole
-/// is closed by a smooth skin. Fails when a wall or gap of the mesh falls between the samples
+/// is closed by a smooth skin. Fails when a wall, bar or gap of the mesh falls between the samples
 pub fn Mesh.sampled_on(m: Mesh, grid: VoxelGrid) -> Field needs { std.tasks.Tasks } fails { ImplicitError } {
     if m.triangle_count() == 0 { fail .EmptyMesh }
     // counting lines through a closed surface is faster and exact
-    if (try Solid.from_triangles(m.points.clone(), m.corners.clone())).ok() is .Some(s) { return s.sampled_on(grid)? }
+    if (try Solid.from_triangles(m.points.clone(), m.corners.clone())).ok() is .Some(s) {
+        // its shells may still overlap each other
+        return s.sampled_near(grid, grid.bounds(), .Raw)?
+    }
     let f = Facets.weighed(Facets.new(m.points, m.corners))
-    let thin = std.tasks.par_map([0u64, 1, 2], { d => f.slips_through(f.hits_along(grid, d), grid.first.part(d), grid.cell) })
-    for t in thin { if t { fail .TooThin } }
     let turns: Vec<f32> = Vec.filled(grid.samples(), 0.0f32)
     std.tasks.par_for_chunks_mut(mut turns, grid.x, { i, mut out =>
         let (y, z) = (i % grid.y, i / grid.y)
@@ -129,6 +130,8 @@ pub fn Mesh.sampled_on(m: Mesh, grid: VoxelGrid) -> Field needs { std.tasks.Task
             out[x] = (if level < 0.0 { -far } else { far }).to_f32()
         }
     })
+    let hits = std.tasks.par_map([0u64, 1, 2], { d => f.hits_along(grid, d) })
+    if f.loses(grid, values, hits, .Raw, grid.bounds()) { fail .TooThin }
     Field { grid, values, exact: INEXACT }
 }
 

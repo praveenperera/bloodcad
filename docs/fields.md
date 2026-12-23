@@ -57,15 +57,21 @@ a quarter of the error:
   take 512 MB for each field
 - Walls, bars and gaps thinner than two cells, when the shape was asked for with
   that size. So a wall of 0.4 mm needs cells of 0.2 mm
-- A solid or mesh with a wall or gap that falls between the samples
+- A solid or mesh with a wall, bar or gap that falls between the samples, where
+  the result depends on it. A thin tool beside the part does no harm
 - Material that reaches the rim of the grid. A field that grows needs more
   padding, and `Solid.voxel_offset` adds it by itself
 - A shape without end, unless it gets bounds or is shared with a part
 - An operation that leaves nothing
 
-Thin leftovers are not refused. Where two shapes cut away all but a film or a
-sharp tooth thinner than a cell, that piece can vanish. Offsets and shells round
-the inside of such places too.
+Two kinds of thin pieces are not refused and can vanish:
+
+- One thinner than a cell that sticks out or cuts in by less than three cells,
+  such as a short pin or the tip of a sharp point
+- A film or tooth that is left over where two fields cut each other. Offsets and
+  shells round the inside of such places too
+
+A step that is refused leaves the field as it was.
 
 ## Why the surface is sound
 

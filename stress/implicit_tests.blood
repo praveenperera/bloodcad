@@ -86,3 +86,43 @@ test "random spots of material pass the independent check" {
         }
     }
 }
+
+test "bars in any direction stay whole or are refused" {
+    provide { std.tasks.PoolTasks } {
+        let cell = 0.8
+        let state: u64 = 5
+        let (kept, refused): (u64, u64) = (0, 0)
+        let worst: f64 = 0.0
+        for n in 0..90u64 {
+            let at: Vec<f64> = []
+            for _ in 0..6u64 {
+                state = (state * 1_103_515_245 + 12_345) % 2_147_483_648
+                at.push((state / 65_536 % 1000).to_f64() / 1000.0)
+            }
+            // from a tenth of a cell to three cells wide, and some with one side much wider than the other
+            let wide = cell * (0.1 + 2.9 * at[0])
+            let high = if n % 6 == 0 { cell * (0.1 + 2.9 * at[1]) } else { wide }
+            let turn = cad.Affine.turn_y(90.0 * at[2]).then(cad.Affine.turn_z(360.0 * at[3]))
+            let lift = cad.Affine.shift(cad.v3(at[4], at[5], 0.0))
+            let bar = if n % 2 == 0 { cad.box(wide, high, 13.0, .Corner(cad.v3(-wide / 2.0, -high / 2.0, 0.0)))? } else { cad.cylinder(wide / 2.0, 13.0)? }
+            let body = cad.box(9.0, 9.0, 9.0, .Center(cad.ORIGIN))?
+            let part = if n % 5 < 3 { cad.union(body, bar.moved(turn.then(lift))?)? } else { cad.cut(body, bar.moved(turn.then(lift))?)? }
+            let tried = try part.to_field(cad.Sampling.cell(cell)?)
+            match tried {
+                .Ok(f) => {
+                    let s = f.to_solid()?
+                    kept += 1
+                    worst = worst.max(implicit_gap(part, s, 0.2)? / cell)
+                }
+                .Err(_) => {
+                    refused += 1
+                    // bars of two cells always fit
+                    assert wide.min(high) < 2.0 * cell
+                }
+            }
+        }
+        assert kept > 50 && refused > 10
+        // a bar that ends early would be off by more
+        assert worst < 1.6
+    }
+}
