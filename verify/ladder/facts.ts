@@ -401,11 +401,18 @@ export function check(target: Target, delivery: Delivery, effort: Effort = QUICK
             // flat pieces may touch from above once the piece below has dropped, and part again right away
             while (now.room < FILM && sunk < 5 * FILM) now = room((sunk += FILM / 4));
             if (now.room < FILM) return say(false, `${name} touches ${now.other} at ${n(time * 100)}% of the way, before it sinks`);
+            // how much of each step brings it closer. On a slope that is only a part
+            let closing = 1;
             while (sunk < FAR) {
-              // no piece gets closer to another by more than it moves, and past a wall it goes on in small steps
-              const next = sunk + Math.max(now.room - FILM, FILM / 4), there = room(next);
-              if (there.room < 0.9 * FILM && there.room < now.room) { now = there; break; }
-              sunk = next;
+              // no piece gets closer to another by more than it moves, so this much is safe. Past a wall it goes on in small steps
+              const safe = Math.max(now.room - FILM, FILM / 4), step = Math.max(safe, Math.min(0.3, safe / closing)), there = room(sunk + step);
+              if (there.room < 0.9 * FILM && there.room < now.room) {
+                if (step > safe) { closing = Math.min(1, 2 * closing); continue; }
+                now = there;
+                break;
+              }
+              closing = Math.min(1, Math.max(0.25, (now.room - there.room) / step));
+              sunk += step;
               now = there;
             }
             if (sunk >= FAR) return say(false, `${name} sinks by ${FAR} mm or more at ${n(time * 100)}% of the way`);

@@ -384,7 +384,7 @@ A small box with rounded corners and a lid that presses on by hand. The lid lies
 | line: rim along y | lid from 0, -35, 37 to 0, 35, 37: 1.6 material, 52.4 air, 1.6 material, after 7.2 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
 | line: lid plate | lid from 5, 5, 30 to 5, 5, 45: 2.4 material, after 10 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
 | gap: rim to wall | 0.12 to 0.25 mm between box and lid in this position | The drawn gap is 0.2 mm. Flat pieces in the corners may cost up to 0.05 mm on each part, and more than 0.25 mm would rattle. |
-| free: lid lifts off | at least 0.04 mm between box and lid all the way | It starts 0.05 mm above the rim, because the closed lid touches the box. 0.04 mm leaves room for rounding in the file. |
+| free: lid lifts off | at least 0.04 mm between box and lid all the way | It starts 0.05 mm above the rim, because the closed lid lies on the walls and has nowhere to drop. 0.04 mm leaves room for rounding in the file. |
 | blocked: lid stays in place | box and lid stop each other: 0.5 mm along x, 0.5 mm against x, 0.5 mm along y, 0.5 mm against y, 0.2 mm down | The gap is 0.2 mm, so 0.5 mm sideways always meets the wall. The closed lid rests on the box, so 0.2 mm down does too. |
 | overhang: box | at most 1 mm² of box hangs more than 50° from upright | Walls stand upright. 1 mm² covers slivers in the mesh. |
 | overhang: lid | at most 1 mm² of lid hangs more than 50° from upright | The lid prints on its flat top, with the rim standing up. 1 mm² covers slivers in the mesh. |
@@ -1331,7 +1331,7 @@ A planetary gear set to play with and to use as a reducer: a sun gear, three pla
 
 **Printing.** The part prints as placed, without supports.
 
-<details><summary>35 facts</summary>
+<details><summary>36 facts</summary>
 
 | Fact | Wanted | Why these numbers |
 | --- | --- | --- |
@@ -1363,6 +1363,7 @@ A planetary gear set to play with and to use as a reducer: a sun gear, three pla
 | gap: sun to planet3 | 0.15 to 0.32 mm between sun and planet3 | The thinner teeth leave 0.23 mm on each side of a tooth. Below 0.15 mm the gears fuse in the printer, and above 0.32 mm the teeth are thinner than asked. |
 | gap: planet3 to ring | 0.15 to 0.32 mm between planet3 and ring | The thinner teeth leave 0.23 mm on each side of a tooth. Below 0.15 mm the gears fuse in the printer, and above 0.32 mm the teeth are thinner than asked. |
 | free: gears turn | at least 0.1 mm between sun and planet1, planet1 and ring, sun and planet2, planet2 and ring, sun and planet3, planet3 and ring all the way | The sun turns by two teeth. The mesh repeats after that. The room of 0.23 mm may shrink to 0.1 mm where flat pieces meet. |
+| sunk: gears turn in a ring that is held up | after planet1 has sunk onto ring, planet2 has sunk onto ring, planet3 has sunk onto ring, sun has sunk onto planet1 or planet2 or planet3 along 0, 0, -1, no piece has to climb by more than 0.05 mm all the way | The planets drop by 0.6 mm until their slanted teeth lie in those of the ring, and the sun drops by 0.7 mm more. 0.05 mm covers flat pieces. Nothing proves yet that the gears also turn when the ring stands on its edge, where they drop sideways. |
 | blocked: planet1 cannot fall out | planet1 and ring stop each other: 2 mm up, 2 mm down | The teeth lean 18°, so 2 mm along the axis takes 0.65 mm sideways, and there is less than half of that. |
 | blocked: planet2 cannot fall out | planet2 and ring stop each other: 2 mm up, 2 mm down | The teeth lean 18°, so 2 mm along the axis takes 0.65 mm sideways, and there is less than half of that. |
 | blocked: planet3 cannot fall out | planet3 and ring stop each other: 2 mm up, 2 mm down | The teeth lean 18°, so 2 mm along the axis takes 0.65 mm sideways, and there is less than half of that. |
