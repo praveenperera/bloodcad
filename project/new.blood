@@ -39,7 +39,7 @@ fn new(name: str, skill: bool) -> u8 needs { Machine, std.sys.Env, std.sys.Signa
     }
     say("")
     say("$name/main.blood is a box with a lid. Turn it into your design, and look at the sizes with: ./bloodcad.sh check $name")
-    say("Then, before a print: ./bloodcad.sh ready $name. The guide is bloodcad/docs/agents.md")
+    say("Then, before a print: ./bloodcad.sh ready $name. Read bloodcad/docs/quick.md first, and look up the rest with: ./bloodcad.sh guide")
     0
 }
 

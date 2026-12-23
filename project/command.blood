@@ -8,15 +8,16 @@ namespace bloodcad
     Test { design: str }
     Ready { design: str, wish: Wish }
     Look { tool: Tool, args: Vec<str> }
+    Guide { words: Vec<str> }
     Calibrate { values: Vec<str> }
     Compiler { args: Vec<str> }
     Update
 }
 
 /// The programs of BloodCAD that look at a file
-@derive(Copy, Eq, std.Show) enum Tool { View, Measure }
+@derive(Copy, Eq, std.Show) enum Tool { View, Measure, Step }
 
-fn Tool.name(tool: Tool) -> str { match tool { .View => "view", .Measure => "measure" } }
+fn Tool.name(tool: Tool) -> str { match tool { .View => "view", .Measure => "measure", .Step => "step" } }
 
 /// What `ready` is asked for, apart from the design
 @derive(Eq, std.Show) struct Wish {
@@ -59,6 +60,8 @@ fn Command.parse(args: [str]) -> Command fails { Stop } {
         }
         "view" => .Look { tool: .View, args: rest }
         "measure" => .Look { tool: .Measure, args: rest }
+        "step" => .Look { tool: .Step, args: rest }
+        "guide" => .Guide(rest)
         "calibrate" => .Calibrate(rest)
         "blood" => .Compiler(rest)
         "update" => .Update
@@ -117,8 +120,10 @@ const USAGE: str = "./bloodcad.sh new NAME [--skill]        starts a design in N
 ./bloodcad.sh ready NAME [VALUES]       everything before a print: lint, tests, all checks, the ends of the ranges, pictures, OrcaSlicer
 ./bloodcad.sh view FILE [OPTIONS]       draws a part, such as: view out/NAME/parts/lid.stl --cut z=10 -o out/lid.png
 ./bloodcad.sh measure FILE [--faces]    the size of a part, its thinnest wall, and all its faces
+./bloodcad.sh step FILE.step [BODY]     what is in the STEP file of a motor or bearing: sizes, holes, shafts and where they are
 ./bloodcad.sh calibrate [rod=MM]        the files of the plate that measures your printer, for a printer.json
-./bloodcad.sh blood ARGUMENTS           the Blood compiler, such as: blood show cad.fillet
+./bloodcad.sh guide WORDS               looks up a task, a call or an error, such as: guide snap fit, guide cad.fillet, guide 'FAIL overlap'
+./bloodcad.sh blood ARGUMENTS           the Blood compiler
 ./bloodcad.sh update [COMMIT]           moves BloodCAD to the newest commit, or to this one
 
 `ready` writes NAME/print/, or for a file of sizes a folder in it for each. When parts were renamed, removed or moved in the
@@ -127,4 +132,4 @@ project, add --fresh. --no-slicer leaves out OrcaSlicer, which needs Docker, and
 its range, which takes long for a large model. --walls 3 counts grams and time for 3 walls instead of 2.
 
 VALUES are sizes such as width=80, and the other options of a model, such as --file sizes.json. A printer.json in this folder
-is used by itself. The guide is bloodcad/docs/agents.md"
+is used by itself. To write a design, read bloodcad/docs/quick.md"

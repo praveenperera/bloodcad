@@ -118,10 +118,10 @@ fn check(design: Design, values: [str]) -> u8 needs { Machine } fails { Stop, st
     let program = if design.prints()? {
         say("a dev build, which is slower, so that dbg prints")
         // only a dev build prints what dbg gets
-        blood_in(.Dev(name.clone()), ["build", "$name.main", "--dev", "-o", "build/$name-dev"]).expect()?
+        blood_in(.Dev(name.clone()), ["build", "$name.main", "--dev", "-o", "build/$name-dev"]).expect_built()?
         "build/$name-dev"
     } else {
-        build_design(name, "build/$name").expect()?
+        build_design(name, "build/$name").expect_built()?
         "build/$name"
     }
     let args: Vec<str> = ["check"]

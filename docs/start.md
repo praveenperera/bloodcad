@@ -25,7 +25,7 @@ From then on the folder has a `bloodcad.sh` of its own. Run it from there:
 | `./bloodcad.sh new NAME` | Starts another design beside the first. A name is one word of lowercase letters and digits. One that cannot work, such as `match` or `std`, is refused at once |
 | `./bloodcad.sh check NAME` | Builds it, checks all parts and prints their sizes. For while you work |
 | `./bloodcad.sh test NAME` | Runs its tests |
-| `./bloodcad.sh ready NAME` | **Everything before a print**: lint, tests, all checks, the files with their pictures, and OrcaSlicer |
+| `./bloodcad.sh ready NAME` | **Everything before a print**: lint, tests, all checks, also at the ends of the ranges, the files with their pictures, and OrcaSlicer |
 | `./bloodcad.sh view`, `./bloodcad.sh measure` | Draws a part, or prints its size and faces |
 | `./bloodcad.sh guide WORDS` | Looks something up: a task, a call, or an error message. `./bloodcad.sh guide` alone lists all tasks |
 | `./bloodcad.sh blood ...` | The compiler |

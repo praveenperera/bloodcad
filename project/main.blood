@@ -24,8 +24,10 @@ fn obey(args: [str]) -> u8 needs { Machine, std.sys.Env, std.sys.Signals, std.ta
             let design = Design.find(design)?
             alone("build/db/ready-${design.name}.lock", "waiting for another ready of ${design.name}", { => ready(design, wish)? })?
         }
+        // it reads the pages and sources of BloodCAD each time, and nothing of the project, which may have an error
+        .Guide { words } => return guide.run("bloodcad", "./bloodcad.sh guide", words)?
         .Look { tool, args: words } => {
-            build_tool(tool.name()).expect()?
+            build_tool(tool.name()).expect_built()?
             return hand_over("build/${tool.name()}", words)?
         }
         .Calibrate { values } => return alone("build/db/calibrate.lock", "waiting for another calibrate", { => calibrate(values)? })?
@@ -41,7 +43,7 @@ fn obey(args: [str]) -> u8 needs { Machine, std.sys.Env, std.sys.Signals, std.ta
 
 /// Writes the plate that measures a printer, without the profile that it is there to find out
 fn calibrate(values: [str]) -> u8 needs { Machine } fails { Stop } {
-    build_tool("calibration").expect()?
+    build_tool("calibration").expect_built()?
     let args: Vec<str> = ["export", "--out", "out/calibration"]
     for value in values { args.push(value.clone()) }
     let status = hand_over("build/calibration", args)?

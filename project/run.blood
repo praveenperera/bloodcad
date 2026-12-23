@@ -130,3 +130,12 @@ fn Outcome.expect(outcome: Outcome) needs { std.sys.Stdio } fails { Stop } {
         fail .Told
     }
 }
+
+/// Goes on only when something was built. The message of the compiler may name a call that the guide explains
+fn Outcome.expect_built(outcome: Outcome) needs { std.sys.Stdio } fails { Stop } {
+    if outcome is .Failed { said } {
+        say(said.trim())
+        say("if the message does not say what to do: ./bloodcad.sh guide 'THE MESSAGE', or guide cad.NAME for a call with all options")
+        fail .Told
+    }
+}

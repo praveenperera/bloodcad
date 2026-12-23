@@ -19,6 +19,8 @@ test "a command line becomes one command" {
     assert Command.parse(["ready", "clip", "--fresh", "--file", "a.json", "--no-slicer"])?
         == .Ready { design: "clip", wish: Wish { values: ["--file", "a.json"], slicer: .LeftOut, ends: .Wanted, fresh: true } }
     assert Command.parse(["measure", "a.stl", "--faces"])? == .Look { tool: .Measure, args: ["a.stl", "--faces"] }
+    assert Command.parse(["step", "motor.step", "shaft"])? == .Look { tool: .Step, args: ["motor.step", "shaft"] }
+    assert Command.parse(["guide", "snap", "fit"])? == .Guide(["snap", "fit"])
     assert Command.parse(["blood", "show", "cad.fillet"])? == .Compiler { args: ["show", "cad.fillet"] }
 }
 
