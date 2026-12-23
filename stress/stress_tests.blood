@@ -72,26 +72,36 @@ test "the judge notices a triangle under the wrong face number" {
     assert v.named == 48 && v.misnamed > 12
 }
 
-test "a face that both solids share keeps the first color when the second one had to move" {
-    // a union that fails when the first solid moves, and a cube far off that both have
-    let original = build(.TurnedGrid, 4072454)?
-    let extra = cad.box(2.0, 2.0, 2.0, .Corner(cad.v3(100.0, 100.0, 100.0)))?
-    let p = cad.union(original.p, extra)?
-    let q = cad.union(original.q, extra)?
+test "colors on shared faces stop at the border of the first solid, also beside a hard corner" {
     let red = cad.Color { red: 255, green: 0, blue: 0 }
     let blue = cad.Color { red: 0, green: 0, blue: 255 }
-    let result = p.painted().with_color(red).union(q.painted().with_color(blue))?
-    let s = result.solid()
-    let colors = result.triangle_colors()
-    let wrong: u64 = 0
-    let area: f64 = 0.0
-    let seen: u64 = 0
-    for t in 0..s.triangle_count() {
-        if corner(s, 3 * t).x < 99.0 { continue }
-        seen += 1
-        area += area_vector(s, t).len() / 2.0
-        if colors[t] != .Some(red) { wrong += 1 }
+    // the corner in which blocks meet from all sides, far from the plate and the block on it
+    let hard = build(.TurnedGrid, 4072454)?
+    let plate = cad.box(10.0, 8.0, 6.0, .Corner(cad.v3(100.0, 100.0, 100.0)))?
+    // the tops of both are flush, so the first solid owns exactly its own top
+    let blocks: [(cad.V3, cad.V3, f64, f64); 4] = [
+        (cad.v3(2.0, 2.0, 3.0), cad.v3(100.0, 100.0, 103.0), 4.0, 76.0),
+        (cad.v3(4.0, 3.0, 3.0), cad.v3(100.0, 100.0, 103.0), 12.0, 68.0),
+        (cad.v3(9.0, 7.0, 3.0), cad.v3(100.5, 100.5, 103.0), 63.0, 17.0),
+        (cad.v3(10.0, 8.0, 6.0), cad.v3(104.0, 100.0, 100.0), 80.0, 32.0),
+    ]
+    for (size, place, reds, blues) in blocks {
+        let block = cad.box(size.x, size.y, size.z, .Corner(place))?
+        let p = cad.union(hard.p, block)?.painted().with_color(red)
+        let q = cad.union(hard.q, plate)?.painted().with_color(blue)
+        let result = p.union(q)?
+        let s = result.solid()
+        let colors = result.triangle_colors()
+        let red_area: f64 = 0.0
+        let blue_area: f64 = 0.0
+        for t in 0..s.triangle_count() {
+            let area = area_vector(s, t)
+            if corner(s, 3 * t).x < 99.0 || area.unit().z < 0.9 { continue }
+            if colors[t] == .Some(red) { red_area += area.len() / 2.0 }
+            if colors[t] == .Some(blue) { blue_area += area.len() / 2.0 }
+        }
+        assert (red_area - reds).abs() < 1e-6
+        assert (blue_area - blues).abs() < 1e-6
+        assert result.unsure_area() == 0.0
     }
-    assert seen == 12 && (area - 24.0).abs() < 1e-9
-    assert wrong == 0
 }

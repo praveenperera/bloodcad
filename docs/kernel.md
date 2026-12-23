@@ -11,8 +11,9 @@ result is closed and does not cross itself, but for the last rounding of places.
 Faces that lie on each other have no line where they meet. Before the questions,
 the points of the first solid therefore move by 0.000001 mm along their
 normals, outward for a union and inward for the others. Faces that are flush up to
-rounding then lie clearly on one side of each other. The places in the result
-come from the solid as it was.
+rounding then lie clearly on one side of each other. A corner in which blocks come
+together from all sides has no such direction, so it stays where it is. The places in
+the result come from the solid as it was.
 
 A cleaning step then removes specks and slivers below 0.00002 mm. Where pieces of
 a flat face overlap, it keeps their outline, cuts it where it crosses itself and
@@ -76,9 +77,6 @@ looks for triangles that pass through each other or fold back onto a neighbor,
 and fails with `Tangled` if cleaning with a finer speck does not help. It also
 refuses a skin: two faces that lie on each other and look opposite ways, with
 nothing between them. A skin does not change the volume, so only a search finds it.
-If the first solid cannot be moved without such a flaw, the second one is moved instead.
-A triangle on a face that both share then has the name of the first solid if its middle
-lies on that one, so such a name can end up to a triangle beside the true border.
 
 **Parts made in many steps.** Two Booleans can be right one by one and still
 leave a flaw where the third one ends on their faces. `stress arrays` makes such

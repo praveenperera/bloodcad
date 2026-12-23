@@ -44,14 +44,15 @@ fn Solid.point_normals(s: Solid) -> Vec<V3> {
 
 /// How far each point has to move along its normal so that every flat around it moves by 1
 ///
-/// At a needle that would be far, so it ends at 4
+/// At a needle that would be far, so it ends at 4. Where parts meet in nothing but a corner, a flat can look
+/// away from the normal and would move the wrong way, so that point stays where it is
 fn Solid.reaches(s: Solid, normals: [V3]) -> Vec<f64> {
     let least: Vec<f64> = Vec.filled(s.points.len(), 1.0)
     for t in 0..s.triangle_count() {
         let up = s.normal(t).unit()
         for h in (3 * t)..(3 * t + 3) { least[s.corners[h]] = least[s.corners[h]].min(normals[s.corners[h]].dot(up)) }
     }
-    [1.0 / x.max(0.25) for x in least]
+    [if x > -1e-9 { 1.0 / x.max(0.25) } else { 0.0 } for x in least]
 }
 
 @inline fn one_if(b: bool) -> i64 { if b { 1 } else { 0 } }
