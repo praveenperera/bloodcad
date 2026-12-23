@@ -255,10 +255,13 @@ fn FeatureSearch.narrower_step(s: FeatureSearch, t: Topology, w: RoundWall, floo
         if !r.convex { continue }
         // narrow holes come first in the search, so they are known
         let .Some(i) = s.owner[r.other] else { continue }
-        let .Hole { radius, mouth, floor: end, .. } = s.finds[i].kind else { continue }
+        let .Hole { radius, depth, mouth, floor: end } = s.finds[i].kind else { continue }
         let .Some(direction) = s.finds[i].axis else { continue }
         if !w.axis.is_same_line(Axis { through: s.finds[i].at, direction }, w.radius) { continue }
-        let wide = match mouth { .Counterbore { radius, .. } | .Countersink { radius, .. } => radius, _ => radius }
+        // it can come from the other side of the part
+        let at = t.faces[floor].center.minus(s.finds[i].at).dot(direction.v)
+        let near = if at.abs() <= (at - depth).abs() { mouth } else { end }
+        let wide = match near { .Counterbore { radius, .. } | .Countersink { radius, .. } => radius, _ => radius }
         return .Some(.Narrower { radius: wide, open: mouth.is_open() && end.is_open() })
     }
     .None
