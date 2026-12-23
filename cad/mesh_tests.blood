@@ -63,6 +63,9 @@ test "every surface has to face the right way, not only the largest" {
     assert refusal_of_two(a, apart, false) is .None
     assert refusal_of_two(a, apart, true) == .Some(ShapeError.InsideOut)
     assert refusal_of_two(a, inside, true) is .None
+    // a wall of half a millionth of a millimeter is still a wall
+    assert refusal_of_two(cube(1.000001, 0.0, 0.0, 0.0)?, inside, true) is .None
+    assert refusal_of_two(cube(0.999999, 0.0, 0.0, 0.0)?, inside, true) == .Some(ShapeError.InsideOut)
     assert refusal_of_two(a, inside, false) == .Some(ShapeError.InsideOut)
     assert refusal_of_two(a, beside, false) is .None
     assert refusal_of_two(a, a, false) == .Some(ShapeError.InsideOut)
