@@ -32,7 +32,7 @@ const MOST_PIXELS: u64 = 16_000_000
 /// Reads the heights for a texture from a PNG picture, black as 0 and white as 1
 ///
 /// A picture in color is refused unless `heights` says what of it counts, and one with transparent pixels
-/// always. Of 16 bits per color, the upper 8 count
+/// always. Of 16 bits per color, and for how solid a pixel is, the upper 8 count
 pub fn read_height_map(data: [u8], heights: PictureHeights = .Gray) -> cad.HeightMap fails { PictureError } {
     height_map_within(data, heights, MOST_PIXELS)?
 }

@@ -171,7 +171,7 @@ let t = knob.raised_texture(map, side, .{ span: .Around(8), height: 12.0, relief
   `NotGray`, as such a picture often holds something else than heights. A photo becomes
   higher where it is lighter, and shadows become dents.
 - Pictures are PNG files of up to 16 million pixels. Save a photo as PNG first. Transparent
-  pixels are refused. Of 16 bits per color, the upper 8 count.
+  pixels are refused. Of 16 bits per color, and for how solid a pixel is, the upper 8 count.
 
 ## What a nozzle can print
 
