@@ -193,6 +193,10 @@ fn handle() -> cad.Solid fails { cad.ShapeError, cad.DrawingError, cad.FeatureEr
   back onto itself: a quarter turn works for a square
 - All sides are tessellated into facets within the tolerance
 
+To stand a duct with a `wall` on a plate with a rounded foot, use
+[`blend`](fields.md#smooth-joins). Give it the duct and the plate, with the passage open in both. A
+`fillet` refuses the foot of a wall that changes from round to oval.
+
 Refused, each reporting the location in mm along the path: a bend tighter than the
 outline is wide, along with the minimum working radius (`TightBend`); two corners too
 close together, or a stop too close to a corner (`ShortPiece`); a path that comes too close to
@@ -223,6 +227,26 @@ never gets thinner.
 Refused: coils that touch, with the minimum working pitch (`CoilsTouch`); a coil or
 hook too tight for its wire (`TightBend`); and flat wire as tall as its coil
 circumference (`TooLarge`).
+
+`Wire.along` winds everything else, such as a spring whose width and climb change. It follows a function
+of any number, here of the turns, within the tolerance:
+
+```blood
+/// A spring of four turns that lies flat when it is pushed down, as every coil fits into the one below
+fn cone_spring() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
+    // each turn climbs by 5 mm and is 2.5 mm closer to the axis
+    let way = cad.Wire.along(0.0, 4.0, { turn =>
+        let (s, c) = cad.sin_cos_degrees(360.0 * turn)
+        let radius = 16.0 - 2.5 * turn
+        cad.v3(radius * c, radius * s, 5.0 * turn)
+    })?
+    let wire = cad.sweep(cad.Profile.new(cad.Loop.rectangle(2.0, 2.0)?)?, way, .{ frame: .Upright(cad.Z_AXIS) })?
+    // both ends flat, through the middle of the wire
+    cad.intersect(wire, cad.cylinder(18.0, 20.0)?)?
+}
+```
+
+The function has to be smooth. `sweep` takes the wire like any other one, so a thread on a cone is made the same way.
 
 ## Pipes with branches
 

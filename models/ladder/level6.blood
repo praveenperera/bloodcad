@@ -199,17 +199,14 @@ fn spring_button() -> Vec<Piece> fails { cad.ShapeError, cad.FeatureError } {
 
 /// The spring of `spring_button`
 fn cone_spring() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
-    // no wire has a climb and a width that change, so it goes through a place every 5 degrees
-    let places: Vec<cad.V3> = []
-    for i in 0..=288u64 {
-        let turns = i.to_f64() / 72.0
+    let way = cad.Wire.along(0.0, 4.0, { turns =>
         let climb = if turns < 1.5 { turns * turns / 0.375 } else if turns < 2.5 { 8.0 * turns - 6.0 } else { 20.0 - (4.0 - turns) * (4.0 - turns) / 0.375 }
         let (s, c) = cad.sin_cos_degrees(360.0 * turns)
         let radius = 14.0 - 1.5 * turns
-        places.push(cad.v3(radius * c, radius * s, 4.7 + climb))
-    }
+        cad.v3(radius * c, radius * s, 4.7 + climb)
+    })?
     let square = cad.Profile.new(cad.Loop.rectangle(2.0, 2.0)?)?
-    let wire = cad.sweep(square, cad.Wire.through(places)?, .{ frame: .Upright(cad.Z_AXIS) })?
+    let wire = cad.sweep(square, way, .{ frame: .Upright(cad.Z_AXIS) })?
     cad.intersect(wire, cad.cylinder(20.0, 21.2, .{ at: cad.v3(0.0, 0.0, 4.1) })?)?
 }
 
