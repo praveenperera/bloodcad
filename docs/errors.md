@@ -95,6 +95,7 @@ of this repository. Errors of the compiler are in [blood.md](blood.md).
 | --- | --- |
 | `the model needs this file, and it does not exist` | `folder` in `impl kit.Model` is relative to where the program runs, which is the folder of your designs. So it is `"bitstand"` there |
 | `propagate it with expr? (adding fails { cad.X } to the signature)` | Add `cad.X` after `fails` in both your function and `build` |
+| `the program root needs std.tasks.Tasks, which no layer provides` | Wrap what `main` does: `provide { std.tasks.PoolTasks } { ... }` |
 | `this call needs kit.Builder` | Name your layer beside `std.tasks.PoolTasks`: `provide { std.tasks.PoolTasks, Build }` |
 | `package models/NAME/package.blood: 'models/NAME/' matched no files` | A folder with a `package.blood` but no other `.blood` file stops every build in the workspace, also of other models. Write its `main.blood`, or delete the folder |
 | `source was superseded by a newer owner` | Two Blood commands used one cache at the same time, and the older one gave up. Nothing is wrong with your program: run it again. The commands of `bloodcad.sh` wait for each other instead. When you call `blood` yourself, run one at a time, or give each a cache of its own with `--db FOLDER` |
