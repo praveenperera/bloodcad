@@ -33,6 +33,31 @@ fn mix_strands(strands: [Strand], mix: Mix, split: bool = false) -> Vec<Loop> fa
 fn mixed_links(strands: [Strand], mix: Mix) -> Vec<Link> fails { DrawingError } {
     if strands.len() > MOST_DRAWN { fail .Shape(.TooManyPoints(Excess { count: strands.len(), most: MOST_DRAWN })) }
     let links = link_strands(cut_strands(strands))?
+    // joined ends move a curve by next to nothing. It can then run along another one that it was not cut at, and
+    // no side of the two is clear. Cutting what came out once more parts them
+    for _ in 0..MOST_RECUTS {
+        match (try sided_links(links, mix)) {
+            .Ok(kept) => { return kept }
+            .Err(e) => { if !(e is .Unclear(_)) { fail e } }
+        }
+        // the stored end of an arc can lie `MEET` off its circle, which turns a short piece of it all the way
+        let again = [Strand { curve: l.curve.or_line(8.0 * MEET), first: l.first, second: l.second } for l in links]
+        links = link_strands(cut_strands(again))?
+    }
+    sided_links(links, mix)?
+}
+
+/// The straight way between the ends of a curve no longer than `short`, or else the curve
+fn Curve.or_line(c: Curve, short: f64) -> Curve {
+    if c.length() > short { return c }
+    Curve.Line { from: c.from_point(), to: c.to_point() }
+}
+
+/// How often `mixed_links` cuts again
+const MOST_RECUTS: u64 = 2
+
+/// The links that have the inside on one side only, turned so that it is on their left
+fn sided_links(links: [Link], mix: Mix) -> Vec<Link> fails { DrawingError } {
     let tree = BoxTree.new([Bounds.over(l.curve.bounds()) for l in links])
     let kept: Vec<Link> = []
     for i in 0..links.len() {

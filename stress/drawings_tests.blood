@@ -1,10 +1,14 @@
 namespace stress
 
 /// Drawings that once ran forever, gave a wrong area or side, were refused without need, or left a flat triangle
-const FLAT_FIXED: [(Flat, u64); 18] = [
+const FLAT_FIXED: [(Flat, u64); 23] = [
     (.Grid, 8), (.Grid, 19), (.Grid, 54), (.Grid, 59), (.Turned, 1), (.Turned, 59), (.Flush, 33), (.Flush, 1005),
     (.Flush, 1029), (.Flush, 1039), (.Flush, 1092), (.Flush, 1157), (.Flush, 5328), (.Walls, 68),
     (.Flush, 32622), (.Flush, 32755), (.Bent, 30730), (.Bent, 31013),
+    // steps of 0.00003 mm in the outline once made the shrink fail
+    (.Flush, 1954), (.Flush, 3259), (.Flush, 20108876),
+    // joined ends once laid a line along an arc that it was not cut at
+    (.Flush, 20000915), (.Flush, 20207550),
 ]
 
 test "drawings that went wrong before stay right" {

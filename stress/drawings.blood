@@ -116,6 +116,39 @@ fn FlatVerdict.took_mix(mut v: FlatVerdict, name: str, a: cad.Drawing, b: cad.Dr
     v.took(name, move got)
 }
 
+/// Whether a corner lies within 0.0001 mm of a curve that is over 0.001 mm away along the outline
+///
+/// So there is a wall, neck or gap that is this thin
+fn has_thin_stroke(d: cad.Drawing) -> bool {
+    let loops = d.loops()
+    for i in 0..loops.len() {
+        for c in loops[i].curves() {
+            let p = c.from_point()
+            for k in 0..loops.len() {
+                let others = loops[k].curves()
+                for m in 0..others.len() {
+                    if others[m].nearest(p).distance > 1e-4 { continue }
+                    if i != k || way_between(others, p, m) > 1e-3 { return true }
+                }
+            }
+        }
+    }
+    false
+}
+
+/// The shorter way along a loop from one of its corners to one of its curves
+fn way_between(curves: [cad.Curve], corner: cad.V2, to: u64) -> f64 {
+    let n = curves.len()
+    let start: u64 = 0
+    while start + 1 < n && curves[start].from_point() != corner { start += 1 }
+    let (on, back): (f64, f64) = (0.0, 0.0)
+    let k = start
+    while k != to { on += curves[k].length(); k = (k + 1) % n }
+    k = start
+    while (k + n - 1) % n != to { k = (k + n - 1) % n; back += curves[k].length() }
+    on.min(back)
+}
+
 /// Builds a solid and has it checked by code that does not use the library
 fn FlatVerdict.build(mut v: FlatVerdict, name: str, d: cad.Drawing, height: f64) {
     let c = d.bounds().center()
@@ -129,7 +162,10 @@ fn FlatVerdict.build(mut v: FlatVerdict, name: str, d: cad.Drawing, height: f64)
     let wanted = d.area() * height
     if (solid.volume() - wanted).abs() > height * (0.01 * d.edge_length() + 1e-6) { v.faults.push("$name has the wrong volume") }
     match (try solid.to_stl()) {
-        .Err(e) => v.faults.push("$name saves with ${std.text.show(e)}")
+        .Err(e) => {
+            // steps between the outlines can leave a wall or neck of the same thickness, which a file refuses
+            if e is .FoldedTriangles && has_thin_stroke(d) { v.refused.push(name.clone()) } else { v.faults.push("$name saves with ${std.text.show(e)}") }
+        }
         .Ok(bytes) => match (try check.Mesh.parse(bytes)) {
             .Err(_) => v.faults.push("$name has a bad file")
             .Ok(m) => { v.solids += 1; if !m.report_here().is_clean() { v.faults.push("$name is not clean") } }
