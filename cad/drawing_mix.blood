@@ -43,7 +43,7 @@ fn mix_strands(strands: [Strand], mix: Mix) -> Vec<Loop> fails { DrawingError } 
 /// Cuts every strand where it meets another one
 fn cut_strands(strands: [Strand]) -> Vec<Strand> {
     let boxes = [s.curve.bounds() for s in strands]
-    let places: Vec<Vec<f64>> = Vec.from_fn<Vec<f64>>(strands.len()) { i => [] }
+    let places: Vec<Vec<f64>> = Vec.from_fn<Vec<f64>>(strands.len()) { _i => [] }
     let order = Vec.from_fn<u64>(strands.len()) { i => i }
     order.sort_by { a, b => curve_order(boxes[a].low.x, boxes[b].low.x) }
     for i in 0..order.len() {
@@ -317,7 +317,7 @@ fn gather_profiles(loops: [Loop]) -> Vec<Profile> fails { DrawingError } {
     for i in 0..loops.len() { if loops[i].area() > 0.0 { outlines.push((loops[i].area(), i)) } }
     // the smallest outline around a hole is the one it belongs to
     outlines.sort_by { a, b => curve_order(a.0, b.0) }
-    let holes: Vec<Vec<Loop>> = Vec.from_fn<Vec<Loop>>(outlines.len()) { i => [] }
+    let holes: Vec<Vec<Loop>> = Vec.from_fn<Vec<Loop>>(outlines.len()) { _i => [] }
     for h in loops {
         if h.area() > 0.0 { continue }
         let home: Option<u64> = .None

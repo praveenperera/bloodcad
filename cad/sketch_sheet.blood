@@ -42,6 +42,7 @@ pub fn Sheet.extrude(s: Sheet, distance: f64, tolerance: Tolerance = Tolerance.s
 /// Prism along any way that leaves the plane, such as a slanted one
 pub fn Sheet.extrude_by(s: Sheet, way: V3, tolerance: Tolerance = Tolerance.standard()) -> Solid fails { ShapeError } {
     if !way.in_reach() { fail .OutOfReach }
+    if !(way.dot(s.plane.normal().vector()).abs() > JOIN) { fail .Degenerate }
     // different profiles share no point at this tolerance, so their prisms do not either
     s.drawing.regions(tolerance)?
     let place = Affine.onto(s.plane)
