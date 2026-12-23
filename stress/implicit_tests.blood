@@ -1,0 +1,88 @@
+namespace stress
+
+// Judges solids that come from fields by the triangles in their STL files, with the package `check`
+
+/// The report on the file of a solid
+fn implicit_report(s: cad.Solid) -> check.Report needs { std.tasks.Tasks } fails { cad.StlError, check.StlError } {
+    check.Mesh.parse(s.to_stl()?)?.report()
+}
+
+/// Greatest distance between two solids, measured from both sides
+fn implicit_gap(a: cad.Solid, b: cad.Solid, spacing: f64) -> f64 needs { std.tasks.Tasks } fails { cad.StlError, check.StlError } {
+    let p = check.Mesh.parse(a.to_stl()?)?
+    let q = check.Mesh.parse(b.to_stl()?)?
+    p.deviation(q, spacing).largest.max(q.deviation(p, spacing).largest)
+}
+
+test "edges of any direction are rounded by less than a cell" {
+    provide { std.tasks.PoolTasks } {
+        let part = cad.box(12.0, 10.0, 8.0, .Center(cad.ORIGIN))?
+        for cell in [1.0f64, 0.5, 0.25] {
+            let worst: f64 = 0.0
+            for turn in [0.0f64, 13.0, 30.0, 45.0] {
+                let p = part.moved(cad.Affine.turn_z(turn).then(cad.Affine.turn_x(0.7 * turn)))?
+                let s = p.to_field(cad.Sampling.cell(cell)?)?.to_solid()?
+                assert implicit_report(s)?.is_clean()
+                worst = worst.max(implicit_gap(p, s, 0.1)?)
+            }
+            // `Sampling.cell` promises this
+            assert worst < 0.91 * cell
+        }
+    }
+}
+
+test "files of implicit solids pass the independent check" {
+    provide { std.tasks.PoolTasks } {
+        let cell = cad.Sampling.cell(0.4)?
+        let part = cad.cut(cad.box(20.0, 16.0, 12.0, .Center(cad.ORIGIN))?, cad.cylinder(4.0, 30.0)?.moved(cad.Affine.shift(cad.v3(0.0, 0.0, -15.0)))?)?
+        let gyroid = cad.Implicit.lattice(.Gyroid, cad.Graded.constant(8.0)?, cad.LatticeWall.mm(0.9)?)?
+        let diamond = cad.Implicit.lattice(.Diamond, cad.Graded.constant(9.0)?, cad.LatticeWall.mm(0.9)?)?
+        let struts = cad.Implicit.struts(4.0, cad.Graded.constant(0.7)?)?
+        let other = cad.sphere(9.0)?.moved(cad.Affine.shift(cad.v3(8.0, 5.0, 3.0)))?
+        let solids = [
+            part.infilled(gyroid, 1.0, cell)?, part.infilled(diamond, 1.0, cell)?, part.latticed(struts, cell)?
+            part.latticed(gyroid, cell)?, part.voxel_offset(1.5, cell)?, part.voxel_offset(-1.0, cell)?
+            part.voxel_shell(1.0, cell)?, cad.voxel_union(part, other, cell)?, cad.voxel_cut(part, other, cell)?
+            cad.voxel_intersect(part, other, cell)?, part.to_mesh().voxel_repair(cell)?
+        ]
+        for s in solids {
+            let r = implicit_report(s)?
+            assert r.is_clean()
+            assert (r.volume - s.volume()).abs() < 1e-3 * r.volume
+        }
+    }
+}
+
+test "implicit solids of 1 and 400 mm pass the independent check" {
+    provide { std.tasks.PoolTasks } {
+        for size in [1.0f64, 400.0] {
+            let half = size / 2.0
+            let ball = cad.Implicit.sphere(0.6 * half)?
+            let block = cad.Implicit.box(size, 0.5 * size, 0.4 * size)?.moved(cad.Affine.turn_z(31.0))?
+            for shape in [block.cut(ball), block.union(ball), block.smooth_union(ball, 0.2 * size)?] {
+                let s = shape.to_solid(cad.Sampling.across(50)?)?
+                assert implicit_report(s)?.is_clean()
+            }
+        }
+    }
+}
+
+test "random spots of material pass the independent check" {
+    provide { std.tasks.PoolTasks } {
+        let state: u64 = 17
+        for _ in 0..12u64 {
+            let part: Option<cad.Implicit> = .None
+            for _ in 0..30u64 {
+                let at: Vec<f64> = []
+                for _ in 0..4u64 {
+                    state = (state * 1_103_515_245 + 12_345) % 2_147_483_648
+                    at.push((state / 65_536 % 1000).to_f64() / 1000.0)
+                }
+                let ball = cad.Implicit.sphere(0.9 + at[3])?.moved(cad.Affine.shift(cad.v3(at[0], at[1], at[2]).times(9.0)))?
+                part = .Some(if part is .Some(p) { p.union(ball) } else { ball })
+            }
+            let .Some(all) = part else { continue }
+            assert implicit_report(all.to_solid(cad.Sampling.cell(0.45)?)?)?.is_clean()
+        }
+    }
+}
