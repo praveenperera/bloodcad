@@ -1,10 +1,11 @@
 import {
   box, circle, cut, ellipseArc, bezier, draw, drawCircle, drawEllipse, drawParametricFunction, drawPointsInterpolation, drawPolysides, drawRectangle, drawRoundedRectangle,
   drawingChamfer, drawingFillet, helix, extrude, face, faceFinder, importSVGPathD, line, tangentArc, threePointArc, curveLength, curvePointAt, curveTangentAt, curveStartPoint, curveEndPoint,
-  getBounds, measureDistance, measureVolume, polysideInnerRadius, sketchExtrude, sketchFaceOffset, sketchLoft, sketchRevolve, drawingToSketchOnPlane, unwrap, vertex, wireLoop, type Drawing,
+  getBounds, measureArea, Sketcher, sketchCircle, sketchEllipse, sketchParametricFunction, sketchPolysides, sketchRectangle, sketchRoundedRectangle, measureDistance, measureVolume, polysideInnerRadius, sketchExtrude, sketchFaceOffset, sketchLoft, sketchRevolve, drawingToSketchOnPlane, unwrap, vertex, wireLoop, type Drawing,
 } from "brepjs/quick";
 import {
-  arc2d, bezier2d, boundsCurve2d, distanceBetweenCurves2d, evaluateCurve2d, intersectCurves2d, projectPointOnCurve2d, splitCurve2d, tangentCurve2d,
+  arc2d, arc2dTangent, bezier2d, boundsCurve2d, circle2d, distanceBetweenCurves2d, ellipse2d, ellipseArc2d, evaluateCurve2d, intersectCurves2d, liftCurve2dToPlane, line2d,
+  mirrorCurve2d, mirrorCurve2dAcrossAxis, offsetCurve2d, projectPointOnCurve2d, rotateCurve2d, scaleCurve2d, splitCurve2d, tangentCurve2d, translateCurve2d, trimCurve2d, typeCurve2d,
 } from "brepjs/2d";
 import { angle, area, bounds, count, difference, distance, flag, length, point } from "../measure.ts";
 import { builds, refuses, refusesAlone, single, type Cases } from "../harness.ts";
@@ -33,6 +34,12 @@ const wire = (name: string, e: any) => ({
   [`${name}-middle`]: point(curvePointAt(e, 0.5) as any), [`${name}-way`]: point(unit(curveTangentAt(e, 0.5) as any)),
 });
 const leaf = () => unwrap(bezier2d([[0, 0], [1, 3], [4, -2], [5, 1]]));
+const bow = () => unwrap(arc2d([1, 0], [3, 1], [4, 4]));
+/** Both ends and the middle, where the middle is at half of the parameter */
+const curve = (name: string, c: any) => {
+  const { first, last } = unwrap(boundsCurve2d(c)), at = (t: number) => point([...unwrap(evaluateCurve2d(c, t)), 0]);
+  return { [`${name}-start`]: at(first), [`${name}-middle`]: at((first + last) / 2), [`${name}-end`]: at(last) };
+};
 /** The punchHole of brepjs fails on this kernel with "Solids are not Processed", so its side cuts prisms */
 const punched = (depth: number) => () =>
   unwrap(cut(box(10, 8, 4, { centered: true }), sketchExtrude(on(at(3, 2, 1, 0.5).fuse(round(1, 2.5, 0.5)), "XY", 2), -depth)));
@@ -107,6 +114,73 @@ export default {
     const c = leaf(), arc = unwrap(arc2d([0, 1], [2, -1], [4, 1])), far = unwrap(arc2d([0, 9], [2, 5], [4, 9]));
     const xs = unwrap(intersectCurves2d(c, arc)).points.map(([x]) => x).sort((a, b) => a - b);
     return { values: { count: count(xs.length), ...Object.fromEntries(xs.map((x, i) => [`x${i}`, distance(x)])), gap: distance(unwrap(distanceBetweenCurves2d(c, far))) } };
+  }),
+  "curve-makers": builds(() => {
+    const deg = Math.PI / 180, xDir: [number, number] = [Math.cos(30 * deg), Math.sin(30 * deg)];
+    return { values: {
+      ...curve("line", unwrap(line2d([1, 2], [4, -3]))), ...curve("arc", bow()), ...curve("tangent", unwrap(arc2dTangent([1, 0], [1, 1], [4, 1]))),
+      ...curve("circle", unwrap(circle2d([1, 2], 3))), ...curve("ellipse", unwrap(ellipse2d([1, 2], 5, 2, { xDir }))),
+      ...curve("ellipse-arc", unwrap(ellipseArc2d([1, 2], 5, 2, 20 * deg, 130 * deg, { xDir }))), ...curve("bezier", leaf()),
+    } };
+  }),
+  "curve-moves": builds(() => {
+    const both = (name: string, move: (c: any) => any) => ({ ...curve(`${name}-bezier`, unwrap(move(leaf()))), ...curve(`${name}-arc`, unwrap(move(bow()))) });
+    return { values: {
+      ...both("shift", (c) => translateCurve2d(c, 2, -1)), ...both("turn", (c) => rotateCurve2d(c, (35 * Math.PI) / 180, [1, 2])),
+      ...both("scale", (c) => scaleCurve2d(c, 1.5, [1, 2])), ...both("point", (c) => mirrorCurve2d(c, [1, 2])),
+      ...both("axis", (c) => mirrorCurve2dAcrossAxis(c, [1, 0], [1, 2])), ...curve("offset", unwrap(offsetCurve2d(bow(), -0.5))),
+    } };
+  }),
+  "curve-parts": builds(() => {
+    const c = draw([0, 0]).cubicBezierCurveTo([5, 1], [1, 3], [4, -2]).done().blueprint.curves[0]!, on = c.value(0.4), back = c.clone();
+    back.reverse();
+    const [first, second] = c.splitAt([on]) as any[];
+    return { values: {
+      ...curve("part", unwrap(trimCurve2d(leaf(), 0.2, 0.7))), ...curve("back", { raw: back.wrapped }),
+      ...curve("first", { raw: first.wrapped }), ...curve("second", { raw: second.wrapped }),
+      place: distance(unwrap(c.parameter(on))), holds: flag(c.isOnCurve(on)), misses: flag(c.isOnCurve([2, 2])), away: distance(c.distanceFrom([2, 2])),
+      line: flag(unwrap(typeCurve2d(leaf())) === "LINE"), circle: flag(/circle/i.test(unwrap(typeCurve2d(bow())))),
+    } };
+  }),
+  "curve-on-plane": builds(() => ({ values: wire("bezier", unwrap(liftCurve2dToPlane(leaf(), { origin: [1, 2, 3], zDir: [1, 0, 0], xDir: [0, 1, 0], yDir: [0, 0, 1] } as any))) }),
+    { loose: { Length: 3e-3, why: "brepjs measures the curve 0.0023 mm longer than a sum over 2,000,000 chords, which BloodCAD matches" } }),
+  "boxes": builds(() => {
+    const a = drawRectangle(4, 2).boundingBox, b = round(1, 3.5, 1).boundingBox, far = round(1, 9, 1).boundingBox;
+    const meets = flag(!a.isOut(b)), apart = flag(!a.isOut(far));
+    a.add(b);
+    const [[x0, y0], [x1, y1]] = a.bounds;
+    return { values: {
+      both: bounds([x0, y0, 0, x1, y1, 0]), center: point([...a.center, 0]), width: length(a.width), height: length(a.height), meets, apart,
+      inside: flag(a.containsPoint([3, 0.5])), outside: flag(a.containsPoint([9, 0.5])), beyond: flag(a.containsPoint(a.outsidePoint())),
+    } };
+  }),
+  "path-ends": builds(() => {
+    const pen = draw([1, 2]).lineTo([3, 3]).threePointsArcTo([2, 6], [4, 5]), open = pen.done().blueprint;
+    const closed = draw([1, 2]).lineTo([3, 3]).threePointsArcTo([2, 6], [4, 5]).close().blueprint;
+    return { values: {
+      first: point([...open.firstPoint, 0]), last: point([...open.lastPoint, 0]), count: count(open.curves.length),
+      "closed-count": count(closed.curves.length), "closed-first": point([...closed.firstPoint, 0]), "closed-last": point([...closed.lastPoint, 0]),
+    } };
+  }),
+  "sketch-shapes": builds(() => {
+    const plane = { plane: "XZ", origin: [1, 2, 3] } as const, up = (s: any) => sketchExtrude(s, 1.5);
+    return { parts: {
+      circle: up(sketchCircle(2, plane)), ellipse: up(sketchEllipse(3, 2, plane)), rectangle: up(sketchRectangle(4, 3, plane)),
+      rounded: up(sketchRoundedRectangle(4, 3, 0.5, plane)), soft: up(sketchRoundedRectangle(6, 4, { rx: 2, ry: 1 }, plane)), polysides: up(sketchPolysides(3, 5, 0, plane)),
+      function: up(sketchParametricFunction((t) => [3 * Math.cos(2 * Math.PI * t), 2 * Math.sin(2 * Math.PI * t)], plane, { pointsCount: 100, start: 0, stop: 1 })),
+    } };
+  }),
+  "sketch-holes": builds(() => {
+    const s = on(holed(), "YZ", 3).sketches[0], two = on(at(10, 4, 0, 0).cut(round(2.5, 1, 0)), "ZX", 2);
+    return { values: {
+      area: area(unwrap(measureArea(s.face()))), wires: count(s.sketches.length), outer: length(curveLength(s.outerSketch.wire)), inner: length(curveLength(s.innerSketches[0].wire)),
+      normal: point(s.outerSketch.defaultDirection), faces: count(two.sketches.length), "two-area": area(two.sketches.reduce((sum: number, one: any) => sum + unwrap(measureArea(one.face())), 0)),
+    } };
+  }),
+  "sketch-pen": builds(() => {
+    // the Sketcher of brepjs bends an arc to the other side than its drawing pen
+    const pen = () => new Sketcher("ZX", 1).lineTo([4, 1]).lineTo([3, 3]).sagittaArcTo([1, 4], -0.5), up = (s: any) => sketchExtrude(s, 1);
+    return { parts: { plain: up(pen().close()), mirrored: up(pen().closeWithMirror()), cut: up(pen().closeWithCustomCorner(0.4)) } };
   }),
   "helix": builds(() => ({ values: { ...wire("right", helix(2, 5, 3)), ...wire("left", helix(2, 5, 3, { at: [1, 2, 3], lefthand: true })) } })),
   "flat-helix": refuses(/\.(Degenerate|TooSmall)$/, /./, () => curveLength(helix(0, 5, 3))),

@@ -25,6 +25,7 @@ fn curves_2d() -> Report {
     r.case("infinite-corner", try infinite_corner())
     r.case("crossed-outline", try crossed_outline())
     pen_cases(mut r)
+    curve_cases(mut r)
     drawing_cases(mut r)
     sheet_cases(mut r)
     r
