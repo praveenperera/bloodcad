@@ -180,3 +180,16 @@ test "discs that hardly overlap have no distance" {
         assert near(a.distance(b.moved(Affine2.shift(2.0 * r + 0.001, 0.0))?.drawing()?), 0.001, 1e-7 * r.max(1.0))
     }
 }
+
+test "loose loops may lie closer than the chord" {
+    let loops = [Loop.circle(5.0)?, Loop.circle(4.997)?.moved(Affine2.turn(3.0))?]
+    let ring = Drawing.from_loops(loops)?
+    assert ring.profiles().len() == 1 && near(ring.area(), std.f64.PI * (25.0 - 4.997 * 4.997), 1e-9)
+    assert near(ring.as_arcs()?.area(), ring.area(), 1e-9)
+    // loops that really cross or touch are still found
+    let hole = Loop.circle(1.0)?.moved(Affine2.turn(2.0))?
+    for x in [49.0001f64, 49.0] {
+        let out = hole.moved(Affine2.shift(x, 0.0))?
+        assert (try Drawing.from_loops([Loop.circle(50.0)?, out])).err() == .Some(DrawingError.Touching)
+    }
+}

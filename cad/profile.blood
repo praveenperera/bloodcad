@@ -53,10 +53,12 @@ fn Profile.region(p: Profile, tolerance: Tolerance) -> Region fails { ShapeError
 }
 
 /// `times` as many facets on every curve. A line needs no more than it has
+fn Loop.finer(l: Loop, facets: [u64], times: u64) -> Vec<u64> {
+    [if l.curves[k].kind() is .Line { facets[k] } else { facets[k] * times } for k in 0..facets.len()]
+}
+
 fn Profile.finer(p: Profile, facets: [Vec<u64>], times: u64) -> Vec<Vec<u64>> {
-    Vec.from_fn<Vec<u64>>(facets.len()) { i =>
-        [if p.loops[i].curves[k].kind() is .Line { facets[i][k] } else { facets[i][k] * times } for k in 0..facets[i].len()]
-    }
+    [p.loops[i].finer(facets[i], times) for i in 0..facets.len()]
 }
 
 /// Raises every number of facets to at least that of `own`
