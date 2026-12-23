@@ -1,0 +1,114 @@
+namespace files
+
+/// Why a shape cannot be written as a STEP file
+@derive(Copy, Eq, std.Show) pub enum StepError {
+    /// No part to write, or an assembly in which no node has a shape
+    Empty
+    /// A wall, a slit or an edge at this place that is thinner than about 0.0000003 mm. Programs that read STEP files take
+    /// places so close to each other for one
+    TooThin(cad.V3)
+}
+
+/// How a STEP file describes the flat faces of a body
+@derive(Copy, Eq, std.Show) pub enum StepForm {
+    /// Every face with its edges and corners, as `MANIFOLD_SOLID_BREP`. All CAD programs read it
+    Edges
+    /// Every face as a row of corners, as `FACETED_BREP`. It takes less than half of the space, so it is there for parts with
+    /// so many facets that the other form would have more than 45 MB
+    Corners
+}
+
+/// A finished STEP file, and what is in it
+///
+/// All faces are flat. A round hole is a ring of narrow flat faces in the file, just as in the solid
+pub struct StepFile {
+    priv text: str
+    /// How the faces are described
+    pub form: StepForm
+    /// Bodies in the file. A part with several places counts once
+    pub bodies: u64
+    /// Faces of all bodies. Triangles that lie in one plane and have one color are one face
+    pub faces: u64
+    /// How far a corner of the solid is from the faces and edges in the file at most, in mm. It is never more than
+    /// 0.0000001 mm
+    pub off: f64
+}
+
+impl std.Show for StepFile {
+    fn show(f: StepFile, mut s: str) { s.push("StepFile(${f.bodies} bodies, ${f.faces} faces, ${f.text.len()} bytes, form ${f.form}, off by ${f.off} mm)") }
+}
+
+/// The contents, for a file that ends in `.step`
+pub fn StepFile.bytes(f: StepFile) -> Vec<u8> { std.bytes.of_str(f.text) }
+
+/// A part with a name and colors, and the places where it goes
+///
+/// A part with several places is in the file once, and programs show it as so many copies
+pub struct StepPart { pub name: cad.PartName, pub shape: cad.Painted, pub places: Vec<cad.Placement> = [cad.Placement.still()] }
+
+impl std.Show for StepPart {
+    fn show(p: StepPart, mut s: str) { s.push("StepPart(${p.name.text()}, ${p.shape.solid().triangle_count()} triangles, ${p.places.len()} places)") }
+}
+
+/// A solid as a STEP file in millimeters, to open it in a CAD program
+///
+/// Every separate body is a solid of its own in the file, and hollows stay hollow. Curves are flat facets, as fine as the
+/// tolerance of the solid. brepjs calls this `exportSTEP`
+pub fn step(s: cad.Solid, name: cad.PartName = cad.PartName.plain()) -> StepFile fails { StepError } {
+    step_parts([StepPart { name: name.clone(), shape: s.painted() }])?
+}
+
+/// Several parts with names, colors and places as one STEP file
+///
+/// More than one part, or a part with several places, makes an assembly called `name`. brepjs calls this
+/// `exportSTEPConfigured` and `exportAssemblySTEP`
+pub fn step_parts(parts: [StepPart], name: cad.PartName = cad.PartName.plain()) -> StepFile fails { StepError } {
+    let shapes: Vec<StepShape> = []
+    let children: Vec<StepChild> = []
+    for p in parts {
+        for place in p.places { children.push(StepChild { name: p.name.text(), place, node: .Shape(shapes.len()) }) }
+        if !p.places.is_empty() { shapes.push(StepShape { name: p.name.text(), shape: p.shape.clone() }) }
+    }
+    if children.is_empty() { fail .Empty }
+    // a single part needs no assembly around it, unless it goes somewhere else
+    if children.len() == 1 && step_is_still(children[0].place) { return step_file(shapes, .Shape(0), STEP_EDGES)? }
+    step_file(shapes, .Group(StepGroup { name: name.text(), children }), STEP_EDGES)?
+}
+
+/// The most bytes of a file that describes its faces by their edges. The next larger ones get the short form
+const STEP_EDGES: u64 = 45_000_000
+
+/// An assembly as a STEP file, with its groups, names and places
+///
+/// A node with a shape and children becomes a group of its own shape and the children
+pub fn step_assembly(root: cad.AssemblyNode) -> StepFile fails { StepError } {
+    let shapes: Vec<StepShape> = []
+    let .Some(node) = step_node(root, mut shapes) else { fail .Empty }
+    if step_is_still(root.placement()) { return step_file(shapes, node, STEP_EDGES)? }
+    step_file(shapes, .Group(StepGroup { name: root.name(), children: [StepChild { name: root.name(), place: root.placement(), node }] }), STEP_EDGES)?
+}
+
+/// A shape that some place of the file shows
+struct StepShape { name: str, shape: cad.Painted }
+/// What goes to a place: a shape by its number, or a group
+enum StepNode { Shape(u64), Group(StepGroup) }
+struct StepGroup { name: str, children: Vec<StepChild> }
+struct StepChild { name: str, place: cad.Placement, node: StepNode }
+
+fn step_is_still(p: cad.Placement) -> bool { p.numbers() == cad.Placement.still().numbers() }
+
+/// The node with everything under it, or nothing where no shape is
+fn step_node(n: cad.AssemblyNode, mut shapes: Vec<StepShape>) -> Option<StepNode> {
+    let children: Vec<StepChild> = []
+    let own: Option<u64> = .None
+    if n.shape() is .Some(s) {
+        own = .Some(shapes.len())
+        shapes.push(StepShape { name: n.name(), shape: s.painted() })
+    }
+    for c in n.children() { if step_node(c, mut shapes) is .Some(node) { children.push(StepChild { name: c.name(), place: c.placement(), node: move node }) } }
+    if own is .Some(i) {
+        if children.is_empty() { return .Some(.Shape(i)) }
+        children.push(StepChild { name: n.name(), place: cad.Placement.still(), node: .Shape(i) })
+    }
+    if children.is_empty() { .None } else { .Some(.Group(StepGroup { name: n.name(), children })) }
+}

@@ -1,0 +1,204 @@
+namespace files
+
+/// The numbers of lines that a line of a STEP file names, by the number of the line
+struct StepLinesRead { kinds: Map<u64, str>, names: Map<u64, Vec<u64>>, all: Vec<str> }
+
+fn step_read(f: StepFile) -> StepLinesRead {
+    let out = StepLinesRead { kinds: Map.new(), names: Map.new(), all: [] }
+    for line in std.text.split(f.text, "\n") {
+        out.all.push(line.clone())
+        if !line.starts_with("#") { continue }
+        let ids: Vec<u64> = []
+        for piece in std.text.split(line, "#") {
+            let (n, any) = (0u64, false)
+            for b in std.bytes.of_str(piece) {
+                if b < 48 || b > 57 { break }
+                n = 10 * n + (b - 48).to_u64()
+                any = true
+            }
+            if any { ids.push(n) }
+        }
+        let after = std.text.split(line, "=")[1]
+        out.kinds.insert(ids[0], std.text.split(after, "(")[0].clone())
+        out.names.insert(ids[0], ids[1..ids.len()].to_vec())
+    }
+    out
+}
+fn StepLinesRead.count(r: StepLinesRead, start: str) -> u64 {
+    let n: u64 = 0
+    r.kinds.for_each { _, k => if k == start { n += 1 } }
+    n
+}
+/// How many edges do not have exactly one face on each side
+fn StepLinesRead.open_edges(r: StepLinesRead) -> u64 {
+    let sides: Map<str, u64> = Map.new()
+    for line in r.all { if line.contains("=ORIENTED_EDGE(") {
+        let side = std.text.split(line, "*,*,")[1].clone()
+        sides.insert(side.clone(), (sides.lookup(side) ?? 0) + 1)
+    } }
+    let bad: u64 = 0
+    r.kinds.for_each { id, k => if k == "EDGE_CURVE" {
+        for way in ["T", "F"] { if (sides.lookup("#$id,.$way.);") ?? 0) != 1 { bad += 1 } }
+    } }
+    bad
+}
+fn step_brick(x: f64, y: f64, z: f64, at: (f64, f64, f64)) -> cad.Solid fails { cad.ShapeError } { cad.box(x, y, z, .Corner(cad.v3(at.0, at.1, at.2)))? }
+
+test "a box is six flat faces between eight corners, and the same box gives the same file" {
+    let f = step(step_brick(10.0, 20.0, 30.0, (0.0, 0.0, 0.0))?)?
+    let r = step_read(f)
+    let kinds = [(k.clone(), r.count(k)) for k in ["MANIFOLD_SOLID_BREP", "CLOSED_SHELL", "ADVANCED_FACE", "FACE_OUTER_BOUND", "FACE_BOUND", "EDGE_CURVE", "VERTEX_POINT", "NEXT_ASSEMBLY_USAGE_OCCURRENCE"]]
+    std.test.assert_eq("lines", kinds, [("MANIFOLD_SOLID_BREP", 1), ("CLOSED_SHELL", 1), ("ADVANCED_FACE", 6), ("FACE_OUTER_BOUND", 6), ("FACE_BOUND", 0), ("EDGE_CURVE", 12), ("VERTEX_POINT", 8), ("NEXT_ASSEMBLY_USAGE_OCCURRENCE", 0)])
+    assert r.open_edges() == 0 && f.bodies == 1 && f.faces == 6 && f.form == .Edges && f.off == 0.0
+    assert f.bytes() == step(step_brick(10.0, 20.0, 30.0, (0.0, 0.0, 0.0))?)?.bytes()
+    assert std.text.show(f) == "StepFile(1 bodies, 6 faces, ${f.bytes().len()} bytes, form StepForm.Edges, off by 0.0 mm)"
+}
+
+test "a STEP file starts and ends as the format wants, in millimeters" {
+    let f = step(step_brick(1.0, 2.0, 3.0, (-1.0, 0.0, 0.5))?, cad.PartName.new("Bob's \\ Ø 日")?)?
+    let name = "'Bob''s \\\\ \\X2\\00D8\\X0\\ \\X2\\65E5\\X0\\'"
+    let lines = step_read(f).all
+    std.test.assert_eq("start", lines[0..6].to_vec(), ["ISO-10303-21;", "HEADER;", "FILE_DESCRIPTION(('solids with flat faces'),'2;1');", "FILE_NAME($name,'1970-01-01T00:00:00',(''),(''),'BloodCAD','BloodCAD','');", "FILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));", "ENDSEC;"])
+    assert f.text.ends_with("ENDSEC;\nEND-ISO-10303-21;\n")
+    for part in ["(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.))", "LENGTH_MEASURE(1.0E-07)", "PRODUCT($name,$name,", "MANIFOLD_SOLID_BREP($name,", "CARTESIAN_POINT('',(-1.,2.,3.5))"] {
+        std.test.assert_eq("has $part", f.text.contains(part), true)
+    }
+}
+
+test "triangles in one plane become one face with holes, and leave no corner on a straight edge" {
+    // two bricks end to end, and one across them with its front flush
+    let bar = cad.union(step_brick(10.0, 5.0, 5.0, (0.0, 0.0, 0.0))?, step_brick(10.0, 5.0, 5.0, (10.0, 0.0, 0.0))?)?
+    let plain = step(bar)?
+    assert plain.faces == 6 && step_read(plain).count("VERTEX_POINT") == 8
+    let tower = step(cad.union(bar, step_brick(4.0, 5.0, 5.0, (8.0, 0.0, 5.0))?)?)?
+    assert tower.faces == 10 && step_read(tower).open_edges() == 0 && step_read(tower).count("VERTEX_POINT") == 16
+    let holes = cad.cut(cad.cut(bar, step_brick(2.0, 2.0, 9.0, (2.0, 1.0, -1.0))?)?, step_brick(2.0, 2.0, 9.0, (12.0, 1.0, -1.0))?)?
+    let r = step_read(step(holes)?)
+    assert r.count("ADVANCED_FACE") == 14 && r.count("FACE_BOUND") == 4 && r.open_edges() == 0
+}
+
+test "every edge has two faces also where a surface touches itself" {
+    let slab = step_brick(20.0, 20.0, 2.0, (0.0, 0.0, 0.0))?
+    // through holes and pockets that meet at a corner, a rounded part, and a hole on a slant
+    let holes = cad.cut(cad.cut(slab, step_brick(5.0, 5.0, 4.0, (5.0, 5.0, -1.0))?)?, step_brick(5.0, 5.0, 4.0, (10.0, 10.0, -1.0))?)?
+    let pockets = cad.cut(cad.cut(slab, step_brick(5.0, 5.0, 4.0, (5.0, 5.0, 1.0))?)?, step_brick(5.0, 5.0, 4.0, (10.0, 10.0, 0.5))?)?
+    let slanted = cad.drill(slab, .{ at: cad.v3(10.0, 10.0, 1.0), axis: cad.Direction.new(cad.v3(1.0, 0.4, 2.0))?, radius: 2.0 })?
+    for (s, volume) in [(holes, 700.0f64), (pockets, 737.5), (slanted, slanted.volume()), (cad.sphere(5.0)?, cad.sphere(5.0)?.volume())] {
+        let f = step(s)?
+        std.test.assert_eq("open edges", step_read(f).open_edges(), 0)
+        assert f.off <= 1e-7 && f.bodies == 1 && (s.volume() - volume).abs() < 1e-6
+    }
+}
+
+test "hollows stay inside their body, and separate bodies are separate solids" {
+    let shell = cad.cut(cad.cut(step_brick(30.0, 30.0, 30.0, (0.0, 0.0, 0.0))?, step_brick(10.0, 10.0, 10.0, (2.0, 2.0, 2.0))?)?, step_brick(5.0, 5.0, 5.0, (20.0, 20.0, 20.0))?)?
+    let f = step(cad.union(shell, step_brick(2.0, 2.0, 2.0, (6.0, 6.0, 6.0))?)?)?
+    let r = step_read(f)
+    assert f.bodies == 2 && f.faces == 24
+    assert r.count("BREP_WITH_VOIDS") == 1 && r.count("ORIENTED_CLOSED_SHELL") == 2 && r.count("MANIFOLD_SOLID_BREP") == 1 && r.count("CLOSED_SHELL") == 4
+    assert r.open_edges() == 0
+}
+
+test "colors split a flat face, and places make an assembly" {
+    let (red, blue) = (cad.Color.hex("#FF0000")?, cad.Color.hex("#0000FF")?)
+    let slab = step_brick(10.0, 5.0, 5.0, (0.0, 0.0, 0.0))?.painted().with_color(blue).union(step_brick(10.0, 5.0, 5.0, (10.0, 0.0, 0.0))?.painted().with_color(red))?
+    let name = cad.PartName.new("slab")?
+    let one = step_parts([StepPart { name: name.clone(), shape: slab.clone() }])?
+    let r = step_read(one)
+    // four long sides have two colors
+    assert one.faces == 10 && r.count("STYLED_ITEM") == 1 && r.count("OVER_RIDING_STYLED_ITEM") == 5 && r.count("PRODUCT") == 1
+    assert one.text.contains("COLOUR_RGB('',0.,0.,1.)") && one.text.contains("COLOUR_RGB('',1.,0.,0.)")
+    let up = cad.Placement.new(cad.Affine.shift(cad.v3(0.0, 0.0, 7.0)))?
+    let twice = step_parts([StepPart { name, shape: slab, places: [cad.Placement.still(), up] }], cad.PartName.new("pair")?)?
+    let t = step_read(twice)
+    assert twice.bodies == 1 && t.count("NEXT_ASSEMBLY_USAGE_OCCURRENCE") == 2 && t.count("PRODUCT") == 2 && t.count("ADVANCED_FACE") == 10
+    assert twice.text.contains("CARTESIAN_POINT('',(0.,0.,7.))") && twice.text.contains("PRODUCT('pair','pair',")
+}
+
+test "an assembly keeps its groups, and a node with a shape and children is a group with both" {
+    let peg = cad.AssemblyNode.new("peg")?.with_shape(step_brick(1.0, 1.0, 1.0, (0.0, 0.0, 0.0))?)
+    let arm = cad.AssemblyNode.new("arm")?.with_shape(step_brick(9.0, 1.0, 1.0, (0.0, 0.0, 0.0))?).add_child(peg)?
+    let f = step_assembly(cad.AssemblyNode.new("machine")?.add_child(arm)?.add_child(cad.AssemblyNode.new("empty")?)?)?
+    let r = step_read(f)
+    // the machine has the arm, which has the peg and its own shape. The empty node is left out
+    assert f.bodies == 2 && r.count("NEXT_ASSEMBLY_USAGE_OCCURRENCE") == 3 && r.count("PRODUCT") == 4 && !f.text.contains("empty")
+}
+
+test "parts with very many facets get the short form" {
+    let ball = [StepShape { name: "ball", shape: cad.sphere(5.0)?.painted() }]
+    let long = step_file(ball, .Shape(0), STEP_EDGES)?
+    let short = step_file(ball, .Shape(0), long.text.len() - 1)?
+    assert long.form == .Edges && short.form == .Corners && long.faces == short.faces
+    assert 2 * short.text.len() < long.text.len()
+    // both programs that check these files read this text as a solid of 6 mm3
+    let box = step_file([StepShape { name: "box", shape: step_brick(1.0, 2.0, 3.0, (0.0, 0.0, 0.0))?.painted() }], .Shape(0), 0)?
+    // line 18 is the first after the units, the product and the origin
+    assert step_read(box).all[24..70].to_vec() == [
+        "#18=CARTESIAN_POINT('',(1.,0.,0.));",
+        "#19=CARTESIAN_POINT('',(0.,0.,0.));",
+        "#20=CARTESIAN_POINT('',(0.,2.,0.));",
+        "#21=CARTESIAN_POINT('',(1.,2.,0.));",
+        "#22=POLY_LOOP('',(#18,#19,#20,#21));",
+        "#23=FACE_OUTER_BOUND('',#22,.T.);",
+        "#24=DIRECTION('',(0.,0.,-1.));",
+        "#25=AXIS2_PLACEMENT_3D('',#18,#24,$);",
+        "#26=PLANE('',#25);",
+        "#27=FACE_SURFACE('',(#23),#26,.T.);",
+        "#28=CARTESIAN_POINT('',(1.,0.,3.));",
+        "#29=CARTESIAN_POINT('',(0.,0.,3.));",
+        "#30=POLY_LOOP('',(#19,#18,#28,#29));",
+        "#31=FACE_OUTER_BOUND('',#30,.T.);",
+        "#32=DIRECTION('',(0.,-1.,0.));",
+        "#33=AXIS2_PLACEMENT_3D('',#19,#32,$);",
+        "#34=PLANE('',#33);",
+        "#35=FACE_SURFACE('',(#31),#34,.T.);",
+        "#36=CARTESIAN_POINT('',(0.,2.,3.));",
+        "#37=POLY_LOOP('',(#20,#19,#29,#36));",
+        "#38=FACE_OUTER_BOUND('',#37,.T.);",
+        "#39=DIRECTION('',(-1.,0.,0.));",
+        "#40=AXIS2_PLACEMENT_3D('',#20,#39,$);",
+        "#41=PLANE('',#40);",
+        "#42=FACE_SURFACE('',(#38),#41,.T.);",
+        "#43=CARTESIAN_POINT('',(1.,2.,3.));",
+        "#44=POLY_LOOP('',(#18,#21,#43,#28));",
+        "#45=FACE_OUTER_BOUND('',#44,.T.);",
+        "#46=AXIS2_PLACEMENT_3D('',#18,#16,$);",
+        "#47=PLANE('',#46);",
+        "#48=FACE_SURFACE('',(#45),#47,.T.);",
+        "#49=POLY_LOOP('',(#21,#20,#36,#43));",
+        "#50=FACE_OUTER_BOUND('',#49,.T.);",
+        "#51=DIRECTION('',(0.,1.,0.));",
+        "#52=AXIS2_PLACEMENT_3D('',#21,#51,$);",
+        "#53=PLANE('',#52);",
+        "#54=FACE_SURFACE('',(#50),#53,.T.);",
+        "#55=POLY_LOOP('',(#36,#29,#28,#43));",
+        "#56=FACE_OUTER_BOUND('',#55,.T.);",
+        "#57=AXIS2_PLACEMENT_3D('',#36,#15,$);",
+        "#58=PLANE('',#57);",
+        "#59=FACE_SURFACE('',(#56),#58,.T.);",
+        "#60=CLOSED_SHELL('',(#27,#35,#42,#48,#54,#59));",
+        "#61=FACETED_BREP('box',#60);",
+        "#62=(GEOMETRIC_REPRESENTATION_CONTEXT(3)GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((#8))GLOBAL_UNIT_ASSIGNED_CONTEXT((#5,#6,#7))REPRESENTATION_CONTEXT('',''));",
+        "#63=FACETED_BREP_SHAPE_REPRESENTATION('box',(#17,#61),#62);"
+    ]
+}
+
+test "a face with too many corners comes in pieces" {
+    let disc = cad.cylinder(100.0, 2.0, .{ tolerance: cad.Tolerance.new(0.0003, 0.28)? })?
+    let f = step(disc)?
+    let sides = disc.points().len() / 2
+    assert sides > 1000 && f.faces > sides + 8 && f.faces < sides + 40
+    let r = step_read(f)
+    let most: u64 = 0
+    r.names.for_each { id, names => if r.kinds.lookup(id) == .Some("EDGE_LOOP") { most = std.num.max(most, names.len()) } }
+    assert most > 4 && most < 300 && r.open_edges() == 0
+}
+
+test "nothing to write and shapes that are too thin are refused" {
+    let part = StepPart { name: cad.PartName.plain(), shape: step_brick(1.0, 1.0, 1.0, (0.0, 0.0, 0.0))?.painted(), places: [] }
+    assert (try step_parts([])).err() == .Some(StepError.Empty) && (try step_parts([part])).err() == .Some(StepError.Empty)
+    assert (try step_assembly(cad.AssemblyNode.new("nothing")?)).err() == .Some(StepError.Empty)
+    let points = [cad.v3(if i % 2 == 0 { 0.0 } else { 9.0 }, if i / 2 % 2 == 0 { 0.0 } else { 9.0 }, if i < 4 { 0.0 } else { 0.0000001 }) for i in 0..8]
+    let foil = cad.Mesh.new(points, [0, 2, 1, 1, 2, 3, 4, 5, 6, 5, 7, 6, 0, 1, 4, 1, 5, 4, 2, 6, 3, 3, 6, 7, 0, 4, 2, 2, 4, 6, 1, 3, 5, 3, 7, 5])?.to_solid()?
+    assert (try step(foil)).err() == .Some(StepError.TooThin(cad.v3(9.0, 0.0, 0.0)))
+}
