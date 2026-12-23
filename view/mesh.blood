@@ -204,6 +204,28 @@ fn Mesh.placed(m: Mesh, by: [f64]) -> Mesh fails { MeshError } requires by.len()
     Mesh.from_triangles(points, m.corners)?
 }
 
+/// Area of the material on the plane at this y
+///
+/// Each triangle that crosses the plane has one side of the outline there, always the same way around. A
+/// corner on the plane counts as behind it, so that no side is missing
+fn Mesh.section(m: Mesh, y: f64) -> f64 {
+    let doubled: f64 = 0.0
+    let o = m.points[0]
+    for t in 0..m.triangle_count() {
+        let (from, to) = (o, o)
+        let crosses = false
+        for k in 0..3 {
+            let (a, b) = (m.corner(t, k), m.corner(t, (k + 1) % 3))
+            if (a.y < y) == (b.y < y) { continue }
+            crosses = true
+            let p = a.plus(b.minus(a).times((y - a.y) / (b.y - a.y))).minus(o)
+            if a.y < y { from = p } else { to = p }
+        }
+        if crosses { doubled += from.x * to.z - to.x * from.z }
+    }
+    0.5 * doubled.abs()
+}
+
 fn Mesh.corner(m: Mesh, t: u64, k: u64) -> Point { m.points[m.corners[3 * t + k]] }
 
 /// The outward direction of a triangle. One without area has that of the face it lies in
