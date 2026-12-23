@@ -223,11 +223,22 @@ fn TextRing.length(r: TextRing) -> f64 {
     sum
 }
 
+/// The outlines and holes of the filled area, which neither cross nor touch
+fn separate_rings(move contours: Vec<Vec<Spot>>) -> Vec<TextRing> fails { TextError } {
+    // stepping back from one spot can run into a side that is closer than the step, so fill again until nothing steps
+    for _ in 0..8 {
+        let edges = TextEdges.new()
+        for c in contours { for i in 0..c.len() { edges.add(c[i], c[(i + 1) % c.len()], 1) } }
+        let rings = text_rings(filled_sides(untangled(TextEdges.sorted(move edges))?))?
+        if !rings.any({ r => r.pinched }) { return rings }
+        contours = [r.spots.clone() for r in rings]
+    }
+    fail .TooComplex
+}
+
 /// The filled area of contours as profiles, each an outline with its holes
-fn filled_area(contours: [Vec<Spot>]) -> Vec<Profile> fails { TextError, ShapeError } {
-    let edges = TextEdges.new()
-    for c in contours { for i in 0..c.len() { edges.add(c[i], c[(i + 1) % c.len()], 1) } }
-    let rings = text_rings(filled_sides(untangled(TextEdges.sorted(move edges))?))?
+fn filled_area(move contours: Vec<Vec<Spot>>) -> Vec<Profile> fails { TextError, ShapeError } {
+    let rings = separate_rings(move contours)?
     let outer: Vec<(f64, Vec<V2>)> = []
     let holes: Vec<Vec<V2>> = []
     for r in rings {

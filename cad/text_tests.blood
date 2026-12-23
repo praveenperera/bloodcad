@@ -1,0 +1,212 @@
+namespace cad
+
+/// The area of a character at 1 mm per font unit, with fine facets
+fn unit_area(f: Font, text: str) -> f64 fails { FontError, TextError, ShapeError } {
+    let t = f.draw(text, .{ size: 128.0, tolerance: Tolerance.new(0.001, 1.0)? })?
+    t.area() * 256.0
+}
+
+test "letters have the area of their curves" {
+    provide { std.sys.Host } {
+        // measured on the exact curves with fontTools, and with Skia where parts of a glyph overlap.
+        // Then outlines and holes
+        let truetype: [(str, f64, u64, u64)] = [
+            ("A", 1024391.0, 1, 1), ("B", 1181833.375, 1, 2), ("i", 415263.333, 2, 0), ("o", 753104.417, 1, 1), ("r", 426991.083, 1, 0),
+            ("é", 836002.5, 2, 1), ("8", 1060142.667, 1, 2), ("%", 949710.042, 3, 2), ("Ø", 1322139.645, 1, 2), ("Å", 1195952.333, 2, 2),
+        ]
+        let cff: [(str, f64, u64, u64)] = [
+            ("A", 1024202.15, 1, 1), ("B", 1181683.15, 1, 2), ("i", 415230.75, 2, 0), ("o", 752825.0, 1, 1), ("r", 427151.2, 1, 0),
+            ("é", 835755.9, 2, 1), ("8", 1059163.15, 1, 2), ("%", 949102.35, 3, 2),
+        ]
+        for (font, letters) in [(inter_font()?, truetype), (inter_cff_font()?, cff)] {
+            for (letter, area, outlines, holes) in letters {
+                assert (unit_area(font, letter)? / area - 1.0).abs() < 4e-5
+                let t = font.draw(letter)?
+                assert t.profiles().len() == outlines && holes_of(t.profiles()) == holes
+            }
+        }
+    }
+}
+
+test "text has the widths that HarfBuzz gives" {
+    provide { std.sys.Host } {
+        let units: f64 = 2048.0
+        let truetype: [(str, f64)] = [("AVATAR", 8140.0), ("To. Pa", 6059.0), ("Pi 5.8%", 7633.0), ("LT", 2339.0), ("Type", 4983.0)]
+        let cff: [(str, f64)] = [("AVA", 4263.0), ("Pi 5.8%", 7633.0), ("VaTo.", 5599.0)]
+        for (font, words) in [(inter_font()?, truetype), (inter_cff_font()?, cff)] {
+            for (word, width) in words { assert near(font.measure(word, 10.0)?.width, 10.0 * width / units, 1e-9) }
+        }
+        let m = inter_font()?.measure("Hg\nAV\n", 20.48, 1.5)?
+        // from the header of the font, and three lines with the last one empty
+        assert near(m.ascender, 19.84, 1e-9) && near(m.descender, -4.94, 1e-9)
+        assert near(m.height, 24.78 + 2.0 * 1.5 * 24.78, 1e-9) && near(m.width, 0.01 * 2896.0, 1e-9)
+    }
+}
+
+test "lines stand where start, spacing and alignment say" {
+    provide { std.sys.Host } {
+        let f = inter_font()?
+        // 0.01 mm per unit. H is 1530 wide, with ink from 135 to 1395 and 1490 high
+        let one = f.draw("H", .{ size: 20.48, start: v2(3.0, -2.0) })?.bounds()
+        assert near(one.0.x, 4.35, 1e-4) && near(one.1.x, 16.95, 1e-4) && near(one.0.y, -2.0, 1e-4) && near(one.1.y, 12.9, 1e-4)
+        // the first line has two letters and the second one
+        for (align, wide, narrow) in [(TextAlign.Left, 0.0f64, 0.0f64), (.Center, -15.3, -7.65), (.Right, -30.6, -15.3)] {
+            let t = f.draw("HH\r\nH", .{ size: 20.48, start: v2(3.0, -2.0), align, line_spacing: 0.8 })?
+            assert t.profiles().len() == 3
+            let (low, high) = t.bounds()
+            assert near(low.x, 4.35 + wide, 1e-4) && near(high.x, 3.0 + 15.3 + 13.95 + wide, 1e-4)
+            assert near(high.y, 12.9, 1e-4) && near(low.y, -2.0 - 0.8 * 24.78, 1e-4)
+            let last: f64 = std.f64.INFINITY
+            for p in t.profiles() { for c in p.loops[0].curves { if c.from_point().y < -3.0 { last = last.min(c.from_point().x) } } }
+            assert near(last, 4.35 + narrow, 1e-4)
+        }
+        let c = f.draw("H", .{ size: 20.48 })?.centered(v2(1.0, 2.0))?.bounds()
+        assert near(c.0.x, 1.0 - 6.3, 1e-4) && near(c.1.x, 1.0 + 6.3, 1e-4) && near(c.0.y, 2.0 - 7.45, 1e-4) && near(c.1.y, 2.0 + 7.45, 1e-4)
+        // read from behind, as on a stamp
+        let turned = f.draw("L", .{ size: 20.48 })?.moved(Affine2 { x: v2(-1.0, 0.0), y: v2(0.0, 1.0), origin: v2(0.0, 0.0) })?
+        assert turned.bounds().1.x < 0.0 && near(turned.area(), f.draw("L", .{ size: 20.48 })?.area(), 1e-9)
+    }
+}
+
+test "facets stay as close to the curves as asked" {
+    provide { std.sys.Host } {
+        let f = inter_font()?
+        let exact = 753104.417 * 0.0001
+        let last: u64 = 0
+        for chord in [0.1f64, 0.01, 0.001] {
+            let t = f.draw("o", .{ size: 20.48, tolerance: Tolerance.new(chord, 45.0)? })?
+            // both outlines together are less than 60 mm long
+            assert near(t.area(), exact, 60.0 * chord)
+            let points = t.profiles()[0].loops[0].curves.len()
+            assert points > last
+            last = points
+        }
+    }
+}
+
+/// Why a text cannot be drawn, or nothing when it can
+fn text_refusal(f: Font, text: str, options: TextOptions = TextOptions {}) -> Option<str> fails { FontError, TextError, ShapeError } {
+    try {
+        f.draw(text, options)?
+        .None
+    } catch {
+        TextError.BadSize => .Some("size")
+        TextError.TooLarge => .Some("large")
+        TextError.Missing { character } => .Some("missing $character")
+        TextError.Control { character } => .Some("control $character")
+        TextError.NeedsShaping { character } => .Some("shaping $character")
+        TextError.Blank => .Some("blank")
+        TextError.TooLong => .Some("long")
+        _ => ?
+    }
+}
+
+fn measure_refused(f: Font, size: f64, line_spacing: f64) -> bool fails { FontError, TextError } {
+    try {
+        f.measure("A", size, line_spacing)?
+        false
+    } catch { TextError.BadSize => true, _ => ? }
+}
+
+test "text that cannot come out right is refused with its reason" {
+    provide { std.sys.Host } {
+        let f = inter_font()?
+        assert text_refusal(f, "A\nB")? is .None
+        for size in [0.0f64, -1.0, 0.49, 2001.0, std.f64.INFINITY, std.f64.NAN] {
+            assert text_refusal(f, "A", .{ size })? == .Some("size")
+            assert (try f.metrics(size)).err() == .Some(TextError.BadSize)
+            assert measure_refused(f, size, 1.0)?
+        }
+        for line_spacing in [0.0f64, -1.0, 11.0, std.f64.NAN] {
+            assert text_refusal(f, "A", .{ line_spacing })? == .Some("size") && measure_refused(f, 1.0, line_spacing)?
+        }
+        assert text_refusal(f, "A", .{ start: v2(8000.0, 0.0) })? == .Some("large")
+        assert text_refusal(f, "A", .{ start: v2(std.f64.NAN, 0.0) })? == .Some("large")
+        assert text_refusal(f, "A漢")? == .Some("missing 28450")
+        assert text_refusal(f, "A\tB")? == .Some("control 9")
+        // Arabic letters join, and an accent on its own belongs on the letter before it
+        assert text_refusal(f, "س")? == .Some("shaping 1587") && text_refusal(f, "e\u{301}")? == .Some("shaping 769")
+        assert text_refusal(f, "")? == .Some("blank") && text_refusal(f, " \n ")? == .Some("blank")
+        let much = "ABCDEFGHIJ".repeat(1001)
+        assert text_refusal(f, much)? == .Some("long")
+        assert f.measure("")?.width == 0.0
+    }
+}
+
+/// A plate from the corner 0, 0, 0
+fn plate(x: f64, y: f64, z: f64) -> Solid fails { ShapeError } { box(x, y, z)? }
+
+fn lifted(t: TextOutline, from: f64, to: f64) -> Solid fails { ShapeError } { t.extrude(to - from)?.moved(Affine.shift(v3(0.0, 0.0, from)))? }
+
+test "raised and engraved letters change a plate by their own volume" {
+    provide { std.sys.Host } {
+        let some: Vec<f64> = [1.0, 5.5, 40.0, 400.0]
+        for (f, sizes) in [(inter_font()?, some), (inter_cff_font()?, [16.0])] {
+            for size in sizes {
+                // facets within 0.01 mm up to 40 mm, and coarser ones for letters of 400 mm
+                let tolerance = Tolerance.new(0.01f64.max(size / 4000.0), 12.0)?
+                let t = f.draw("AB8%é", .{ size, tolerance })?.centered(v2(2.5 * size, size))?
+                let base = plate(5.0 * size, 2.0 * size, 0.3 * size)?
+                let (area, holes) = (t.area(), holes_of(t.profiles()).to_i64())
+                let outlines = t.profiles().len().to_i64()
+                let whole = base.volume()
+                let room = 1e-6 * whole + 3e-5 * base.area()
+                let letters = lifted(t, 0.3 * size, 0.4 * size)?
+                assert sound(letters) && near(letters.volume(), 0.1 * size * area, room)
+                assert letters.shell_count().to_i64() == outlines && letters.euler() == 2 * outlines - 2 * holes
+
+                // standing on the face, so that both share a plane, and reaching into it
+                for from in [0.3f64, 0.2] {
+                    let raised = union(base, lifted(t, from * size, 0.4 * size)?)?
+                    assert sound(raised) && raised.shell_count() == 1 && raised.euler() == 2
+                    assert near(raised.volume(), whole + 0.1 * size * area, room)
+                }
+                // ending in the face, and reaching out of it
+                for to in [0.3f64, 0.35] {
+                    let engraved = cut(base, lifted(t, 0.2 * size, to * size)?)?
+                    assert sound(engraved) && engraved.shell_count() == 1 && engraved.euler() == 2
+                    assert near(engraved.volume(), whole - 0.1 * size * area, room)
+                }
+                // through the plate, from face to face. Each hole of a letter leaves a loose piece
+                let open = cut(base, lifted(t, 0.0, 0.3 * size)?)?
+                assert sound(open) && open.shell_count().to_i64() == 1 + holes && near(open.volume(), whole - 0.3 * size * area, room)
+            }
+        }
+    }
+}
+
+test "letters flush with an edge, and walls of 0.4 mm" {
+    provide { std.sys.Host } {
+        // the arms of T end in the sides of the plate, and its top and bottom too
+        let t = inter_font()?.draw("T", .{ size: 20.48, start: v2(-0.75, 0.0) })?
+        let low = t.bounds().0
+        assert near(low.x, 0.0, 1e-4) && near(low.y, 0.0, 1e-4)
+        let on = t.moved(Affine2.shift(-low.x, -low.y))?
+        let flush = plate(on.bounds().1.x, on.bounds().1.y, 0.8)?
+        let raised = union(flush, lifted(on, 0.4, 1.2)?)?
+        assert sound(raised) && near(raised.volume(), flush.volume() + 0.4 * on.area(), 1e-3)
+        // the cut leaves a floor of 0.4 mm and runs out at three sides
+        let engraved = cut(flush, lifted(on, 0.4, 1.2)?)?
+        assert sound(engraved) && near(engraved.volume(), flush.volume() - 0.4 * on.area(), 1e-3)
+        // a frame of 0.4 mm around a hole in the shape of the letter
+        let (w, h) = (on.bounds().1.x + 0.8, on.bounds().1.y + 0.8)
+        let frame = cut(plate(w, h, 2.0)?, lifted(on.moved(Affine2.shift(0.4, 0.4))?, -1.0, 3.0)?)?
+        assert sound(frame) && frame.euler() == 0 && near(frame.volume(), 2.0 * (w * h - on.area()), 1e-3)
+    }
+}
+
+test "letters bind to any face" {
+    provide { std.sys.Host } {
+        let t = inter_font()?.draw("B", .{ size: 10.0 })?.centered()?
+        // the front of a block, seen from outside
+        let block = centered(20.0, 20.0, 20.0)?
+        let front = Plane.new(v3(0.0, -10.0, 0.0), X_AXIS, Y_AXIS.reversed())?
+        let raised = union(block, t.extrude(1.0)?.moved(Affine.onto(front))?)?
+        assert sound(raised) && near(raised.volume(), 8000.0 + t.area(), 1e-3)
+        let size = raised.bounds()
+        assert near(size.low.y, -11.0, 1e-9) && near(size.high.y, 10.0, 1e-9)
+        // downwards from the plane works as well
+        let engraved = cut(block, t.extrude(-1.0)?.moved(Affine.onto(front))?)?
+        assert sound(engraved) && near(engraved.volume(), 8000.0 - t.area(), 1e-3)
+    }
+}

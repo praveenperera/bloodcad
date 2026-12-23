@@ -141,7 +141,7 @@ pub fn Font.draw(f: Font, text: str, options: TextOptions = TextOptions {}) -> T
         }
     }
     let profiles: Vec<Profile> = []
-    for g in groups.groups { profiles.append_move(filled_area(g.contours)?) }
+    for g in groups.groups { profiles.append_move(filled_area(g.contours.clone())?) }
     if profiles.is_empty() { fail .Blank }
     TextOutline { profiles }
 }
