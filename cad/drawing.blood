@@ -127,7 +127,9 @@ pub fn Drawing.side_of(d: Drawing, at: V2) -> PointSide {
     .Outside
 }
 
-/// The smallest distance between the outlines of two drawings. Zero when they overlap
+/// The smallest distance between the outlines of two drawings
+///
+/// Zero when they overlap or touch. Outlines within 0.00002 mm of each other touch, as everywhere else
 pub fn Drawing.distance(d: Drawing, other: Drawing) -> f64 {
     let first = d.loops()
     let second = other.loops()
@@ -142,7 +144,7 @@ pub fn Drawing.distance(d: Drawing, other: Drawing) -> f64 {
             }
         }
     }
-    best
+    if best <= MEET { 0.0 } else { best }
 }
 
 fn Drawing.mixed(d: Drawing, others: [Drawing], mix: Mix) -> Drawing fails { DrawingError } {

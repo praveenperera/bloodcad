@@ -72,3 +72,14 @@ test "more facets never hide a real crossing" {
     let top = Curve.arc_through(v2(1.0, 0.0), v2(0.0, 1.0), v2(-1.0, 0.0))?
     assert !loops_meet([Loop.from_curves([top, .Line { from: v2(-1.0, 0.0), to: v2(1.0, 0.0) }])?])
 }
+
+test "edges too short to see are no crossing" {
+    // four sides of this length between four round corners, and a wall of 0.003 mm
+    for side in [0.0f64, 1e-8, 1e-5, 1.9e-5, 2.1e-5, 3e-5] {
+        let outline = Loop.rounded_rectangle(10.0 + side, 10.0 + side, 5.0)?
+        let p = Profile.with_holes(outline, [Loop.circle(4.997)?.moved(Affine2.turn(3.0))?])?
+        let part = extrude(p, 1.0)?
+        assert sound(part) && part.euler() == 0 && (part.volume() - p.area()).abs() < 0.01 * p.loops()[0].length()
+        assert (try Drawing.checked([p])).is_ok()
+    }
+}
