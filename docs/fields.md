@@ -46,8 +46,8 @@ a quarter of the error:
 - **Sharp edges and corners are rounded** by up to 0.9 of a cell. That was
   measured with `check` on a box in four directions, with three sizes of cells.
   An edge at an angle to the grid also gets small teeth
-- **Tapered tips get shorter.** Material ends where it gets thinner than a cell,
-  so an edge of 30 degrees loses up to 2 cells and one of 8 degrees up to 8
+- **Tapered tips get shorter.** Material ends where it gets thinner than a cell, as
+  [below](#what-is-refused)
 - **Curves and flat faces** are much closer: a sphere of radius 10 is within
   0.009 mm with 0.5 mm cells
 - **Lattice walls in mm** are within 3% up to a fifth of the period. A period
@@ -70,6 +70,7 @@ a quarter of the error:
   holes below 1.64 cells are refused, and walls below 1 to 1.42 cells, depending
   on their direction. A wall along the grid may pass when it is thinner, if the
   samples hit it. A thin tool beside the part does no harm
+- A pin or slot below 1.64 cells of thickness that is more than a cell long
 - Two faces that meet at less than about 8 degrees, with any size of cells. They
   count as a wall that gets too thin
 - An offset or shell that leaves such a thin wall, bar or gap, and a shell whose
@@ -79,16 +80,21 @@ a quarter of the error:
 - A shape without end, unless it gets bounds or is shared with a part
 - An operation that leaves nothing
 
-Two kinds of thin pieces are not refused and can vanish:
+Three kinds of small pieces are not refused and can vanish:
 
-- One thinner than a cell that sticks out or cuts in by less than three cells,
-  such as a short pin
+- One that sticks out or cuts in by less than a cell, such as fine engraving. Of 300
+  random short pins, the ones that were kept lost at most 1.1 cells of their reach
+- The end of a tapered tip, below a thickness of about one cell. The worst of 25
+  directions lost 2 cells of the length of a wedge of 30 degrees, and 6 cells at 10
+  degrees. A cone lost 2.6 cells at 30 degrees and 8 cells at 10, which is a volume of
+  1.3 and 4 cubic cells
 - A film or tooth that is left over where two fields cut each other. Offsets and
   shells round the inside of such places too
 
-Where a lattice meets the wall around it, tiny closed pockets of up to about
-0.01 mm³ can remain. The tip of a sharp corner can come loose as a crumb that is
-smaller than a cell.
+Loose crumbs and closed pockets below half the volume of a cell are left out of the
+result, so they do not count as bodies. They come from sharp corners and from places
+where a lattice meets a wall. A body of the part itself is never lost that way. Below
+the volume of a ball two cells across, it is refused.
 
 A step that is refused leaves the field as it was.
 

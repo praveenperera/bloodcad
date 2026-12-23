@@ -20,6 +20,11 @@ const PARALLEL: f64 = -0.99
 /// A bar along the diagonal of the cells is the worst case. Around one sample in its middle, the next ones
 /// lie at the square root of 2/3
 const BAR_BREAKS: f64 = 1.64
+/// A separate body or cavity needs this volume in cells, as much as a ball two cells across. It may shrink to
+/// a few samples otherwise
+const LEAST_BODY: f64 = 4.18
+/// Smaller pieces of the new surface, in cells, are crumbs. No body that was large enough gets this small
+const CRUMB: f64 = 0.5
 /// Surface points are looked at in this many groups, which run at the same time
 const POINT_GROUPS: u64 = 256
 
@@ -42,6 +47,56 @@ struct LostSearch {
 
 /// The box from the first to the last sample
 fn VoxelGrid.bounds(g: VoxelGrid) -> Bounds { Bounds { low: g.first, high: g.place(g.x - 1, g.y - 1, g.z - 1) } }
+
+/// Splits triangles into the surfaces that hang together. Returns the surface of each point, with the surfaces
+/// named by one of their points, and the volume around each surface, below zero for a cavity
+fn surfaces_apart(points: [V3], corners: [u64]) -> (Vec<u32>, Vec<f64>) {
+    let root = Vec.from_fn<u32>(points.len()) { p => p.to_u32() }
+    for h in 0..corners.len() {
+        let (a, b) = (root_of(mut root, corners[h]), root_of(mut root, corners[after(h)]))
+        if a < b { root[b] = a.to_u32() } else if b < a { root[a] = b.to_u32() }
+    }
+    for p in 0..points.len() { root[p] = root_of(mut root, p).to_u32() }
+    let volume: Vec<f64> = Vec.filled(points.len(), 0.0)
+    for t in 0..(corners.len() / 3) {
+        let k = root[corners[3 * t]].to_u64()
+        // measured from a place on the surface, so that rounding does not grow with the distance from the origin
+        let o = points[k]
+        let (a, b, c) = (points[corners[3 * t]].minus(o), points[corners[3 * t + 1]].minus(o), points[corners[3 * t + 2]].minus(o))
+        volume[k] += a.dot(b.cross(c)) / 6.0
+    }
+    (root, volume)
+}
+
+fn root_of(mut root: Vec<u32>, p: u64) -> u64 {
+    let at = p
+    while root[at].to_u64() != at {
+        root[at] = root[root[at].to_u64()]
+        at = root[at].to_u64()
+    }
+    at
+}
+
+/// Whether a separate body or cavity near a box is too small for the cells. Flat scraps of a broken mesh do
+/// not count, and neither does a shell inside of the material of another one. Needs `weighed`
+fn Facets.has_speck(f: Facets, points: [V3], corners: [u64], cell: f64, within: Bounds) -> bool {
+    let (root, volume) = surfaces_apart(points, corners)
+    let small = LEAST_BODY * cell * cell * cell
+    let looked: Vec<bool> = Vec.filled(points.len(), false)
+    let stack: Vec<u64> = []
+    for t in 0..(corners.len() / 3) {
+        let (a, b, c) = (points[corners[3 * t]], points[corners[3 * t + 1]], points[corners[3 * t + 2]])
+        let k = root[corners[3 * t]].to_u64()
+        let size = volume[k].abs()
+        if looked[k] || size >= small || size < 1e-3 * small || !within.touches(Bounds.of([a, b, c])) { continue }
+        let n = b.minus(a).cross(c.minus(a))
+        if n.len() == 0.0 { continue }
+        looked[k] = true
+        let (p, step) = (a.plus(b).plus(c).times(1.0 / 3.0), n.unit().times(1e-3 * cell))
+        if f.encloses(p.plus(step), mut stack) != f.encloses(p.minus(step), mut stack) { return true }
+    }
+    false
+}
 
 /// Whether the sampled values miss a wall, bar or gap that the surface has inside of `within`. Needs
 /// `weighed`
@@ -156,37 +211,58 @@ fn wall_breaks(n: V3) -> f64 {
 
 /// Whether the two faces belong to a wall or bar, or to a gap or hole, that cells of this size may break up
 ///
-/// It has to go on for a cell to all sides, or for a bar in both directions, as ends get rounded anyway. A rib
-/// or groove on something larger is no bar, since nothing closes it on one side
+/// It has to be a cell long to all sides, or for a bar in its own direction. Ends get rounded by up to a cell
+/// anyway. A rib or groove on something larger is no bar, since nothing closes it on one side
 fn Facets.breaks_up(f: Facets, t: u64, o: Opposite, cell: f64, mut stack: Vec<u64>) -> bool {
     let inside = f.encloses(o.middle, mut stack)
     let n = f.normal(t)
     for k in 0..3u64 {
         let edge = f.triangles[t][(k + 1) % 3].minus(f.triangles[t][k])
         if edge.len() == 0.0 { continue }
-        let step = edge.unit().times(cell)
-        if f.encloses(o.middle.plus(step), mut stack) != inside || f.encloses(o.middle.minus(step), mut stack) != inside { continue }
-        let side = n.cross(edge.unit())
-        let over = side.times(cell)
-        if f.encloses(o.middle.plus(over), mut stack) == inside && f.encloses(o.middle.minus(over), mut stack) == inside {
-            if o.gap < wall_breaks(n) * cell { return true }
-            continue
+        let along = edge.unit().times(cell)
+        let .Some(on) = f.cell_on(o.middle, along, inside, mut stack) else { continue }
+        let side = n.cross(edge.unit()).times(cell)
+        if f.cell_on(o.middle, side, inside, mut stack) is .Some(over) {
+            let limit = wall_breaks(n) * cell
+            if o.gap < limit && f.across(on, n, cell, inside, mut stack) < limit && f.across(over, n, cell, inside, mut stack) < limit { return true }
         }
-        let width = 0.0
-        for way in [side, side.times(-1.0), n, n.times(-1.0)] {
-            // faces inside of other shells do not end the material, so only a place beyond counts
-            let far = std.f64.INFINITY
-            if f.crossed(o.middle, way.times(BAR_BREAKS * cell), mut stack) is .Some(hit) {
-                let reach = hit.0 * BAR_BREAKS * cell
-                if f.encloses(o.middle.plus(way.times(reach + 1e-3 * cell)), mut stack) != inside { far = reach }
-            }
-            // the last two ways are across the faces that are known to be close
-            width += far
-            if width == std.f64.INFINITY { break }
-        }
-        if width < BAR_BREAKS * cell + o.gap * 1.01 && o.gap < BAR_BREAKS * cell { return true }
+        if f.is_bar(o.middle, n, side, cell, inside, mut stack) && f.is_bar(on, n, side, cell, inside, mut stack) { return true }
     }
     false
+}
+
+/// Whether a bar or hole around a place is too thin in both directions across it
+fn Facets.is_bar(f: Facets, at: V3, n: V3, side: V3, cell: f64, inside: bool, mut stack: Vec<u64>) -> bool {
+    let limit = BAR_BREAKS * cell
+    f.across(at, n, cell, inside, mut stack) < limit && f.across(at, side.unit(), cell, inside, mut stack) < limit
+}
+
+/// How far the material or air around a place reaches along a line in both directions, or infinity beyond
+/// `BAR_BREAKS` cells to one side
+fn Facets.across(f: Facets, at: V3, way: V3, cell: f64, inside: bool, mut stack: Vec<u64>) -> f64 {
+    let limit = BAR_BREAKS * cell
+    f.until(at, way.times(limit), inside, mut stack) + f.until(at, way.times(-limit), inside, mut stack)
+}
+
+/// How far a place is from the end of its material or air, or infinity if that lies beyond the path
+fn Facets.until(f: Facets, at: V3, path: V3, inside: bool, mut stack: Vec<u64>) -> f64 {
+    let .Some(hit) = f.crossed(at, path, mut stack) else { return std.f64.INFINITY }
+    let far = hit.0 * path.len()
+    // faces inside of other shells do not end the material, so only a place beyond counts
+    let beyond = at.plus(path.unit().times(far + 1e-3 * path.len()))
+    if f.encloses(beyond, mut stack) == inside { std.f64.INFINITY } else { far }
+}
+
+/// A place from which the material or air around `at` goes on for a cell along a line, as far as `at` or beyond
+///
+/// This is `at` itself, or for a pin with its tip near, the place a cell behind the tip. None is left for
+/// a piece that is shorter than a cell
+fn Facets.cell_on(f: Facets, at: V3, step: V3, inside: bool, mut stack: Vec<u64>) -> Option<V3> {
+    let (ahead, behind) = (f.until(at, step, inside, mut stack), f.until(at, step.times(-1.0), inside, mut stack))
+    let cell = step.len()
+    let back = if ahead < behind { step.times(ahead / cell - 1.0) } else if behind < cell { step.times(1.0 - behind / cell) } else { return .Some(at) }
+    let place = at.plus(back)
+    if f.encloses(place, mut stack) == inside { .Some(place) } else { .None }
 }
 
 /// How many samples within `reach` cells of one lie below `level`, or above it for a `side` of -1

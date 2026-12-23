@@ -213,7 +213,7 @@ fn Solid.sampled_near(s: Solid, grid: VoxelGrid, within: Bounds) -> Field needs 
             if inside { out[x] = -out[x] }
         }
     })
-    if f.loses(grid, values, hits, .Closed, within) { fail .TooThin }
+    if f.has_speck(s.points, s.corners, grid.cell, within) || f.loses(grid, values, hits, .Closed, within) { fail .TooThin }
     Field { grid, values, exact: EXACT }
 }
 

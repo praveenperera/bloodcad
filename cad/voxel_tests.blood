@@ -547,3 +547,20 @@ test "closing a gap may leave a groove that ends sharp" {
         }
     }
 }
+
+test "a grid keeps every body or refuses it, and leaves no crumbs" {
+    provide { std.tasks.PoolTasks } {
+        let cell = Sampling.cell(0.5)?
+        let block = centered(8.0, 8.0, 8.0)?
+        // the second ball is less than two cells across
+        assert union(block, sphere(0.6, .{ at: v3(5.8, 0.1, 0.2) })?)?.to_field(cell)?.to_solid()?.shell_count() == 2
+        assert (try union(block, sphere(0.45, .{ at: v3(5.8, 0.1, 0.2) })?)?.to_field(cell)).err() == .Some(ImplicitError.TooThin)
+        // the same for cavities
+        assert cut(block, sphere(0.6)?)?.to_field(cell)?.to_solid()?.shell_count() == 2
+        assert (try cut(block, sphere(0.45)?)?.to_field(cell)).err() == .Some(ImplicitError.TooThin)
+        // the corners of this bar touch single samples, which came loose
+        let bar = union(centered(20.0, 4.0244, 4.0244)?, centered(8.0, 12.0, 12.0)?)?
+        let turned = bar.moved(Affine.turn_x(274.68).then(Affine.turn_y(68.67)).then(Affine.turn_z(318.6)))?
+        assert turned.voxel_offset(-1.5, cell)?.shell_count() == 1
+    }
+}

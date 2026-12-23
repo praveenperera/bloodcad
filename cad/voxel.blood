@@ -12,6 +12,9 @@ const CELLS_PER_WALL: f64 = 2.0
 @derive(Copy) enum SamplingDetail { Cell(f64), Across(u64) }
 
 /// Cells of one size in mm. Edges are rounded by up to 0.9 of a cell, and walls need two cells
+///
+/// Whatever sticks out or cuts in by less than a cell can vanish without an error. A tip that gets thinner
+/// all the way loses the end below about a cell of thickness, up to 3 cells long at 30 degrees and 8 at 10
 pub fn Sampling.cell(size: f64) -> Sampling fails { ImplicitError } {
     if !(size >= LEAST_CELL && size <= REACH) { fail .BadSampling }
     Sampling { detail: .Cell(size), padding: 2 }
