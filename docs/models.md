@@ -62,10 +62,25 @@ the place of the old one.
 
 ### Dev or release
 
-Build with `--dev` first, which compiles fast. When `check` takes more than about 10 seconds, or you use finer curves,
-build with `--release`. That compiles about three times longer and then runs four to five times faster. A lattice of 64 bars went from 22 to
-5 seconds of processor time, a gearbox of five gears from 6 to 1, and a grille with 1,129 holes from 10 to 2. `export`
-prints nothing until it ends.
+Make the first build with `--dev`. When you go on to change the program and run `check` again and again, build with
+`--release`. Both options write the same files, but a release build runs three to nine times faster:
+
+| | Dev | Release |
+| --- | --- | --- |
+| First build, processor time | 20 s | 76 s |
+| Build after a change, processor time | 1 to 2 s | 2 to 4 s |
+| Build after a change, time you wait | 0.5 to 3 s | 1 to 4 s |
+| `check` of a lattice of 64 bars, processor time | 34 s | 9 s |
+| `check` of a gearbox of five gears | 19 s | 4 s |
+| `check` of a grille with 1,129 holes | 14 s | 4 s |
+| `check` of a crank with its movement | 18 s | 2 s |
+
+So after a change to the lattice, the new verdict takes about 10 seconds in place of 37. These times are from a busy machine,
+where the first build was that of a program with 31 models.
+
+`--dev` stays the better choice for the first build, for a program that runs only once, and as long as `check` takes no
+more than a second or two. It is also the one for `dbg`, which prints nothing in a release build. A dimension on the
+command line, such as `check width=80`, needs no build at all. `export` prints nothing until it ends.
 
 The exit status is 0 when all is well, 1 when a check failed or a file could not be written, and 2 when a
 value or the command line is wrong. Errors and the list of written files go to stderr, the rest to stdout.
