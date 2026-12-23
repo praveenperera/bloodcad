@@ -558,7 +558,7 @@ A turning knob for a shaft with one flat side. It has twelve shallow grooves aro
 - 36 mm across, 14 mm tall
 - Twelve grooves over the full height, each part of a circle with a 4 mm radius centered 19.5 mm from the axis
 - Top edge of the 36 mm round beveled 1.5 mm at 45°
-- Shaft hole from below, 10 mm deep, 6.2 mm across, with a flat side 1.6 mm from the axis
+- Shaft hole from below, 10 mm deep with a flat end, 6.2 mm across, with a flat side 1.6 mm from the axis
 
 **Placement.** Axis along z through x = y = 0, underside at z = 0. One groove is centered on the +x axis and the flat side of the hole faces +x.
 
@@ -611,9 +611,9 @@ A turning knob for a shaft with one flat side. It has twelve shallow grooves aro
 A straight connector that joins a wide hose to a narrow one. Each end has three barbs that let the hose slide on and hold it there. A collar in the middle stops both hoses.
 
 - 56 mm long
-- Wide end, z = 0 to 24: three barbs of 8 mm, each growing from 19 to 21 mm across toward the collar
-- Collar, z = 24 to 32: from 21 to 29 mm across in the first 4 mm, then 29 mm for 4 mm
-- Narrow end, z = 32 to 56: three barbs of 8 mm, each shrinking from 15 to 13 mm across away from the collar
+- Wide end, z = 0 to 24: three barbs of 8 mm, each growing evenly from 19 to 21 mm across toward the collar
+- Collar, z = 24 to 32: growing evenly from 21 to 29 mm across in the first 4 mm, then 29 mm for 4 mm
+- Narrow end, z = 32 to 56: three barbs of 8 mm, each shrinking evenly from 15 to 13 mm across away from the collar
 - Bore 15 mm across up to z = 28, narrowing evenly to 9 mm at z = 33, then 9 mm to the end
 
 **Placement.** Axis along z through x = y = 0, wide end at z = 0.
@@ -680,10 +680,10 @@ A straight connector that joins a wide hose to a narrow one. Each end has three 
 A small round jar with a screw lid for spices or screws. The lid turns on easily by hand and holds when I lift the jar by it.
 
 - Jar 60 mm across and 50 mm tall, inside 47 mm across, floor 3 mm
-- From z = 36 up, the jar narrows to a neck 52 mm across
+- At z = 36 the jar steps in to a neck 52 mm across, which leaves a flat shoulder
 - Right-hand thread on the neck: 4 mm rise per turn, 2.5 turns between z = 37 and 50, 1.5 mm tall. The ridge is 2.6 mm wide at the neck and 0.8 mm at its crest
 - Lid 64 mm across, from z = 37.4 to 53.4, its top 3 mm thick
-- Inside of the lid 56 mm across, with a matching ridge of the same shape that points inward, 1.5 mm tall
+- Inside of the lid 56 mm across, with a matching ridge that points inward. It has the same shape and also 2.5 turns, from the open end of the lid to its top
 
 **Placement.** Both parts as they sit when closed: axis along z through x = y = 0, underside of the jar at z = 0, 0.4 mm of air between the rim of the jar and the lid. The thread may start at any angle.
 
@@ -737,7 +737,7 @@ A frame with two slots, and a cover with two springy arms that click through the
 - Two slots straight through the frame, from 16.2 to 20.3 mm from the middle, 8.6 mm wide, one at each end
 - Cover plate 60 x 30 x 3 mm
 - Two arms 2 mm thick and 8 mm wide, their outside 20 mm from the middle. Slots and arms are centered on the 30 mm width
-- Hooks reach 1.5 mm further out than the arms. Their flat top lies 0.2 mm below the frame, their outside is upright for 2 mm and then slants back to the arm over 2 mm
+- Hooks as wide as the arms, reaching 1.5 mm further out. Their flat top lies 0.2 mm below the frame, their outside is upright for 2 mm and then slants straight back to the arm over 2 mm
 
 **Placement.** Both parts as they sit when clipped in: middle at x = y = 0, long side along x, frame from z = 0 to 8, cover plate from z = 8.2 to 11.2, arms down to z = -4.2.
 
@@ -836,8 +836,8 @@ A light cover for a machine that is stiff although its walls are thin. The sides
 A door hinge made of two leaves and a pin that slides in from one end. Each leaf has two screw holes.
 
 - Leaves 60 mm long and 4 mm thick, reaching 36 mm to each side of the pin
-- Five barrel sections 12 mm across and 11.6 mm long, 0.4 to 0.5 mm apart. The left leaf has the first, third and fifth, the right leaf the second and fourth
-- Each leaf keeps 6.5 mm away from the pin axis where the other leaf has a barrel section
+- Five barrel sections 12 mm across and 11.6 mm long, 0.5 mm apart. The left leaf has the first, third and fifth, the right leaf the second and fourth
+- Beside each barrel section of the other leaf, a leaf ends in a flat upright face, 6.5 mm from the pin axis
 - Pin 5 mm across and 60 mm long, with a head 9 mm across and 2 mm thick. Hole for the pin 5.4 mm across
 - Screw holes 4.5 mm across, 22 mm from the pin axis and 36 mm apart, centered on the length
 
@@ -903,7 +903,7 @@ A door hinge made of two leaves and a pin that slides in from one end. Each leaf
 A handle for a drawer: a flattened oval bar that rises from two round feet and bends smoothly into the grip. Screws come from behind, through the drawer front into the feet.
 
 - Feet 24 mm across and 5 mm thick, 96 mm apart from middle to middle
-- Bar with an oval cross-section, 16 mm wide and 10 mm thick, everywhere the same
+- The cross-section of the bar is an ellipse, 16 mm wide and 10 mm thick, everywhere the same
 - The middle line of the bar rises straight from the middle of each foot to z = 14, bends with a 16 mm radius, and runs level at z = 30
 - Screw holes from behind in the middle of each foot, 3.4 mm across and 14 mm deep, with a flat bottom
 
@@ -1135,7 +1135,7 @@ A T-shaped handle that lies well in the fist. The crossbar swells a little in th
 - Crossbar 90 mm long. It is 26 mm across in the middle and narrows along a flat arc to 20 mm at 35 mm from the middle. Each end is half a ball with a 10 mm radius
 - Stem 18 mm across, its end 50 mm below the axis of the crossbar
 - Blend with an 8 mm radius all around where the stem meets the crossbar
-- Bit hole with six sides, 6.5 mm between flat sides, 15 mm deep
+- Bit hole with six sides, 6.5 mm between flat sides, 15 mm deep with a flat end
 
 **Placement.** Crossbar along x with its middle at the origin, stem along -z with its end at z = -50. Two flat sides of the bit hole face +x and -x.
 
@@ -1167,7 +1167,7 @@ A T-shaped handle that lies well in the fist. The crossbar swells a little in th
 | line: between the flat sides | part from -12, 0, -45 to 12, 0, -45: 5.75 material, 6.5 air, 5.75 material, after 3 of air, within 0.1 | The curve becomes flat pieces up to 0.05 mm inside or outside the true circle on each side, so 0.1 mm covers both sides. |
 | holes: bit hole | part: round holes along z at (0, 0, -49.8) (0, 0, -49) (0, 0, -36), with only air 3.1 mm and only material 3.95 mm from the middle | A circle just inside the flat sides has to be open. A circle outside the corners, which lie 3.75 mm from the axis, has to be solid. |
 | points: soft curve at the stem | part: material at (10.4, 0, -14.2) (-10.4, 0, -14.2), air at (13, 0, -16.8) (-13, 0, -16.8) (18, 0, -14) | In the corner between bar and stem, the 8 mm blend fills 3.3 mm along the diagonal. The points lie 2 mm and 5.6 mm along it, so a blend of 5 to 12 mm passes. |
-| sharp: part | at most 205 mm of edges on part that bend by more than 45° | Only the end of the stem and the bit hole have edges: 57 mm around the stem, 23 mm around the hole, 90 mm along its six corners and 23 mm at its bottom, if the bottom is flat. That is 193 mm. Everything the hand touches bends by less than 45° at any edge. |
+| sharp: part | at most 205 mm of edges on part that bend by more than 45° | Only the end of the stem and the bit hole have edges: 57 mm around the stem, 23 mm around the hole, 90 mm along its six corners and 23 mm at its flat end. That is 193 mm. Everything the hand touches bends by less than 45° at any edge. |
 | starts: part | only these layers of part start in the air: 1 patch, 14.9 to 15.1 mm above the bed and at most 7.7 mm long, 6 patches, 36.9 to 40.4 mm above the bed and at most 32 mm long, 6 edges, 36.9 to 40.4 mm above the bed and at most 32 mm long | The end of the bit hole is a bridge 7.5 mm long. The undersides of both arms rest on supports, and coarse flat pieces may meet there in edges. |
 
 </details>
@@ -1261,7 +1261,7 @@ A wrist rest as long as my keyboard. It does not fit on the printer, so it comes
 
 - 440 x 70 x 18 mm when joined, split in the middle
 - Upper long edge at the front (y = -35) rounded with an 8 mm radius, at the back with 3 mm
-- The left half has two keys as tall as the whole part. Each reaches 14 mm out of the face and widens from 12 mm to 18 mm. Their middles are 18 mm in front of and behind the middle of the part
+- The left half has two keys as tall as the whole part. Each reaches 14 mm out of the face and widens evenly from 12 mm to 18 mm. Their middles are 18 mm in front of and behind the middle of the part
 - The right half has matching pockets, 0.15 mm larger all around, and its face is 0.15 mm away from the face of the left half
 
 **Placement.** Both halves joined: long side along x, middle at y = 0, underside at z = 0. The face of the left half is at x = 0 and the face of the right half at x = 0.15. The outer ends are at x = -220 and 220.
@@ -1318,7 +1318,7 @@ A wrist rest as long as my keyboard. It does not fit on the printer, so it comes
 A planetary gear set to play with and to use as a reducer: a sun gear, three planets and a ring with inner teeth, printed together in one piece of work. The teeth are arrow-shaped, so nothing falls out.
 
 - Involute teeth, module 1.25, pressure angle 20°. Sun with 18 teeth, planets with 15, ring with 48
-- 12 mm thick. From each face to the middle, the teeth of the sun turn by 10°, and those of the planets and ring by as much as they need to match
+- 12 mm thick. From each face to the middle, the teeth of the sun turn evenly by 10°, and those of the planets and ring by as much as they need to match
 - Tooth tips 1.25 mm above the pitch circle, roots 1.5625 mm below it, the other way around in the ring. Each tooth 0.25 mm thinner than half the pitch
 - Ring 74 mm across outside. Planets evenly spaced on a circle with a 20.625 mm radius, with a hole 5 mm across
 - Sun with a six-sided hole through it, 8 mm between flat sides
@@ -1426,7 +1426,7 @@ A fan wheel for a small blower: a round plate with a hub, and seven thin blades 
 
 A piece of chain with seven links that hang in each other, straight off the printer.
 
-- Links 32 mm long and 20 mm wide outside, 24 x 12 mm inside, with round ends, 4 x 4 mm thick
+- Links 32 mm long and 20 mm wide outside, 24 x 12 mm inside. Both ends are half circles, and the bar is square, 4 x 4 mm
 - Links 22.5 mm apart from middle to middle, turned around the length of the chain by 45° to one side and 45° to the other in turn
 - The lowest corner of each link cut flat, 7.5 mm below the middle of the chain, so that it stands on the bed
 
@@ -1488,7 +1488,7 @@ A mount for a small camera or lamp: a ball on a stem that tilts in any direction
 - Cup on a post 27.6 mm across that ends at z = 30. The hollow in it is half a ball with a 10.2 mm radius
 - Ball 20 mm across with its middle at z = 30, on a stem 8 mm across that ends at z = 60
 - Right-hand thread on the post between z = 17 and 30: 3 mm rise per turn, 3 turns, 1.2 mm tall. The ridge is 2 mm wide at its foot and 0.6 mm at its crest
-- Ring 40 mm across, from z = 17 to 38. Inside, it is 30.6 mm across up to z = 31, with a matching ridge that points inward, 1.2 mm tall
+- Ring 40 mm across, from z = 17 to 38. Inside, it is 30.6 mm across up to z = 31, with a matching ridge that points inward. It has the same shape and also 3 turns
 - Above that, the inside of the ring follows the ball at a distance of 0.3 mm up to z = 36, and goes straight up from there
 
 **Placement.** Axis along z through x = y = 0, foot on z = 0, stem upright, one screw hole on the +x axis. The thread may start at any angle.
@@ -1553,8 +1553,8 @@ A block that carries two separate flows of water past each other. One comes in a
 
 - Block 80 x 60 x 30 mm
 - All channels round, 10 mm across
-- First flow: enters in the middle of the left face at z = 10, runs straight to the middle of the block and splits there. Each branch swings to the side in an S made of two equal arcs and leaves the right face at z = 10, 16 mm from the middle, square to the face
-- Second flow: enters the front face at x = -12, z = 10, rises in an S made of two equal arcs to z = 22.5 above the first flow, and comes down the same way to the back face
+- First flow: enters in the middle of the left face at z = 10, runs straight to the middle of the block and splits there. From there to the right face, each branch swings to the side in an S made of two equal arcs, without a straight piece. It leaves the face square to it, at z = 10 and 16 mm from the middle
+- Second flow: enters the front face at x = -12, z = 10, rises in an S made of two equal arcs and is highest above the first flow, at y = 0 and z = 22.5. From there it comes down the same way to the back face, without a level piece on top
 
 **Placement.** Long side along x, middle at x = y = 0, underside at z = 0. Left is -x, front is -y.
 

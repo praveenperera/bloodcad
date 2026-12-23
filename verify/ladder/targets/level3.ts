@@ -25,7 +25,7 @@ export const level3: Target[] = [
   {
     id: "screw-jar", level: 3, title: "Jar with a screw lid",
     ask: "A small round jar with a screw lid for spices or screws. The lid turns on easily by hand and holds when I lift the jar by it.",
-    sizes: ["Jar 60 mm across and 50 mm tall, inside 47 mm across, floor 3 mm", "From z = 36 up, the jar narrows to a neck 52 mm across", "Right-hand thread on the neck: 4 mm rise per turn, 2.5 turns between z = 37 and 50, 1.5 mm tall. The ridge is 2.6 mm wide at the neck and 0.8 mm at its crest", "Lid 64 mm across, from z = 37.4 to 53.4, its top 3 mm thick", "Inside of the lid 56 mm across, with a matching ridge of the same shape that points inward, 1.5 mm tall"],
+    sizes: ["Jar 60 mm across and 50 mm tall, inside 47 mm across, floor 3 mm", "At z = 36 the jar steps in to a neck 52 mm across, which leaves a flat shoulder", "Right-hand thread on the neck: 4 mm rise per turn, 2.5 turns between z = 37 and 50, 1.5 mm tall. The ridge is 2.6 mm wide at the neck and 0.8 mm at its crest", "Lid 64 mm across, from z = 37.4 to 53.4, its top 3 mm thick", "Inside of the lid 56 mm across, with a matching ridge that points inward. It has the same shape and also 2.5 turns, from the open end of the lid to its top"],
     placement: "Both parts as they sit when closed: axis along z through x = y = 0, underside of the jar at z = 0, 0.4 mm of air between the rim of the jar and the lid. The thread may start at any angle.",
     does: "The lid screws off with about two and a half turns to the left. It cannot be pulled off, and there is at least 0.25 mm of air all around the thread.",
     files: ["jar", "lid"], up: { lid: [0, 0, -1] },
@@ -52,7 +52,7 @@ export const level3: Target[] = [
   {
     id: "snap-cover", level: 3, title: "Cover that clips into a frame",
     ask: "A frame with two slots, and a cover with two springy arms that click through the slots. Small hooks at the ends of the arms hold the cover down until someone squeezes the arms together.",
-    sizes: ["Frame 60 x 30 x 8 mm", "Two slots straight through the frame, from 16.2 to 20.3 mm from the middle, 8.6 mm wide, one at each end", "Cover plate 60 x 30 x 3 mm", "Two arms 2 mm thick and 8 mm wide, their outside 20 mm from the middle. Slots and arms are centered on the 30 mm width", "Hooks reach 1.5 mm further out than the arms. Their flat top lies 0.2 mm below the frame, their outside is upright for 2 mm and then slants back to the arm over 2 mm"],
+    sizes: ["Frame 60 x 30 x 8 mm", "Two slots straight through the frame, from 16.2 to 20.3 mm from the middle, 8.6 mm wide, one at each end", "Cover plate 60 x 30 x 3 mm", "Two arms 2 mm thick and 8 mm wide, their outside 20 mm from the middle. Slots and arms are centered on the 30 mm width", "Hooks as wide as the arms, reaching 1.5 mm further out. Their flat top lies 0.2 mm below the frame, their outside is upright for 2 mm and then slants straight back to the arm over 2 mm"],
     placement: "Both parts as they sit when clipped in: middle at x = y = 0, long side along x, frame from z = 0 to 8, cover plate from z = 8.2 to 11.2, arms down to z = -4.2.",
     does: "Stays closed when pulled, and comes out once the hooks have moved 1.3 mm inward. The slots leave the arms room for that. The hooks are small enough to print hanging over.",
     files: ["frame", "cover"], up: { cover: [0, 0, -1] },
@@ -96,7 +96,7 @@ export const level3: Target[] = [
   {
     id: "pin-hinge", level: 3, title: "Hinge with a loose pin",
     ask: "A door hinge made of two leaves and a pin that slides in from one end. Each leaf has two screw holes.",
-    sizes: ["Leaves 60 mm long and 4 mm thick, reaching 36 mm to each side of the pin", "Five barrel sections 12 mm across and 11.6 mm long, 0.4 to 0.5 mm apart. The left leaf has the first, third and fifth, the right leaf the second and fourth", "Each leaf keeps 6.5 mm away from the pin axis where the other leaf has a barrel section", "Pin 5 mm across and 60 mm long, with a head 9 mm across and 2 mm thick. Hole for the pin 5.4 mm across", "Screw holes 4.5 mm across, 22 mm from the pin axis and 36 mm apart, centered on the length"],
+    sizes: ["Leaves 60 mm long and 4 mm thick, reaching 36 mm to each side of the pin", "Five barrel sections 12 mm across and 11.6 mm long, 0.5 mm apart. The left leaf has the first, third and fifth, the right leaf the second and fourth", "Beside each barrel section of the other leaf, a leaf ends in a flat upright face, 6.5 mm from the pin axis", "Pin 5 mm across and 60 mm long, with a head 9 mm across and 2 mm thick. Hole for the pin 5.4 mm across", "Screw holes 4.5 mm across, 22 mm from the pin axis and 36 mm apart, centered on the length"],
     placement: "Laid open flat: undersides at z = 0, pin axis along y at x = 0 and z = 6, left leaf toward -x, right leaf toward +x. Leaves and pin reach from y = -30 to 30, and the head of the pin lies beyond y = 30, 0.2 mm away from the barrel.",
     does: "The right leaf swings half a turn, until it lies over the left one. The leaves cannot come apart while the pin is in.",
     files: ["left", "right", "pin"], up: { pin: [0, -1, 0] },
@@ -126,7 +126,7 @@ export const level3: Target[] = [
   {
     id: "pull-handle", level: 3, title: "Curved drawer handle",
     ask: "A handle for a drawer: a flattened oval bar that rises from two round feet and bends smoothly into the grip. Screws come from behind, through the drawer front into the feet.",
-    sizes: ["Feet 24 mm across and 5 mm thick, 96 mm apart from middle to middle", "Bar with an oval cross-section, 16 mm wide and 10 mm thick, everywhere the same", "The middle line of the bar rises straight from the middle of each foot to z = 14, bends with a 16 mm radius, and runs level at z = 30", "Screw holes from behind in the middle of each foot, 3.4 mm across and 14 mm deep, with a flat bottom"],
+    sizes: ["Feet 24 mm across and 5 mm thick, 96 mm apart from middle to middle", "The cross-section of the bar is an ellipse, 16 mm wide and 10 mm thick, everywhere the same", "The middle line of the bar rises straight from the middle of each foot to z = 14, bends with a 16 mm radius, and runs level at z = 30", "Screw holes from behind in the middle of each foot, 3.4 mm across and 14 mm deep, with a flat bottom"],
     placement: "Feet on z = 0, their middles at x = -48 and 48, y = 0. The wide side of the bar lies along y.",
     does: "Leaves 25 mm for the fingers and has no sharp bend.",
     files: ["part"], supports: { part: "under the grip" },

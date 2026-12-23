@@ -113,7 +113,7 @@ export const level5: Target[] = [
   {
     id: "planetary-gearbox", level: 5, title: "Planetary gearbox printed in one go",
     ask: "A planetary gear set to play with and to use as a reducer: a sun gear, three planets and a ring with inner teeth, printed together in one piece of work. The teeth are arrow-shaped, so nothing falls out.",
-    sizes: ["Involute teeth, module 1.25, pressure angle 20°. Sun with 18 teeth, planets with 15, ring with 48", "12 mm thick. From each face to the middle, the teeth of the sun turn by 10°, and those of the planets and ring by as much as they need to match", "Tooth tips 1.25 mm above the pitch circle, roots 1.5625 mm below it, the other way around in the ring. Each tooth 0.25 mm thinner than half the pitch", "Ring 74 mm across outside. Planets evenly spaced on a circle with a 20.625 mm radius, with a hole 5 mm across", "Sun with a six-sided hole through it, 8 mm between flat sides"],
+    sizes: ["Involute teeth, module 1.25, pressure angle 20°. Sun with 18 teeth, planets with 15, ring with 48", "12 mm thick. From each face to the middle, the teeth of the sun turn evenly by 10°, and those of the planets and ring by as much as they need to match", "Tooth tips 1.25 mm above the pitch circle, roots 1.5625 mm below it, the other way around in the ring. Each tooth 0.25 mm thinner than half the pitch", "Ring 74 mm across outside. Planets evenly spaced on a circle with a 20.625 mm radius, with a hole 5 mm across", "Sun with a six-sided hole through it, 8 mm between flat sides"],
     placement: "Axis along z through x = y = 0, underside at z = 0. One planet lies on the +x axis.",
     does: "Turning the sun drives the planets around at 18/66 of its speed. All five parts come off the bed loose and stay together.",
     files: ["part"],
@@ -163,7 +163,7 @@ export const level5: Target[] = [
   {
     id: "printed-chain", level: 5, title: "Chain printed in one go",
     ask: "A piece of chain with seven links that hang in each other, straight off the printer.",
-    sizes: ["Links 32 mm long and 20 mm wide outside, 24 x 12 mm inside, with round ends, 4 x 4 mm thick", "Links 22.5 mm apart from middle to middle, turned around the length of the chain by 45° to one side and 45° to the other in turn", "The lowest corner of each link cut flat, 7.5 mm below the middle of the chain, so that it stands on the bed"],
+    sizes: ["Links 32 mm long and 20 mm wide outside, 24 x 12 mm inside. Both ends are half circles, and the bar is square, 4 x 4 mm", "Links 22.5 mm apart from middle to middle, turned around the length of the chain by 45° to one side and 45° to the other in turn", "The lowest corner of each link cut flat, 7.5 mm below the middle of the chain, so that it stands on the bed"],
     placement: "Chain along x, its middle line at y = 0 and z = 7.5, the fourth link in the middle at x = 0. The first link leans so that its upper side points toward +y.",
     does: "Bends at every link and carries a load. No link can come off. The upper bar of each link hangs free between its round ends while it prints, as a short bridge.",
     files: ["part"], pieces: Object.fromEntries(LINKS.map(({ name, x }) => [name, { file: "part", at: [x + 14, 0, 7.5] as Vec }])),
@@ -188,7 +188,7 @@ export const level5: Target[] = [
   {
     id: "ball-mount", level: 5, title: "Ball mount with a clamping ring",
     ask: "A mount for a small camera or lamp: a ball on a stem that tilts in any direction in a cup, and a ring that screws onto the cup and clamps the ball where I want it.",
-    sizes: ["Foot 50 mm across and 6 mm thick, with three screw holes 4.5 mm across, evenly spaced on a circle 40 mm across", "Cup on a post 27.6 mm across that ends at z = 30. The hollow in it is half a ball with a 10.2 mm radius", "Ball 20 mm across with its middle at z = 30, on a stem 8 mm across that ends at z = 60", "Right-hand thread on the post between z = 17 and 30: 3 mm rise per turn, 3 turns, 1.2 mm tall. The ridge is 2 mm wide at its foot and 0.6 mm at its crest", "Ring 40 mm across, from z = 17 to 38. Inside, it is 30.6 mm across up to z = 31, with a matching ridge that points inward, 1.2 mm tall", "Above that, the inside of the ring follows the ball at a distance of 0.3 mm up to z = 36, and goes straight up from there"],
+    sizes: ["Foot 50 mm across and 6 mm thick, with three screw holes 4.5 mm across, evenly spaced on a circle 40 mm across", "Cup on a post 27.6 mm across that ends at z = 30. The hollow in it is half a ball with a 10.2 mm radius", "Ball 20 mm across with its middle at z = 30, on a stem 8 mm across that ends at z = 60", "Right-hand thread on the post between z = 17 and 30: 3 mm rise per turn, 3 turns, 1.2 mm tall. The ridge is 2 mm wide at its foot and 0.6 mm at its crest", "Ring 40 mm across, from z = 17 to 38. Inside, it is 30.6 mm across up to z = 31, with a matching ridge that points inward. It has the same shape and also 3 turns", "Above that, the inside of the ring follows the ball at a distance of 0.3 mm up to z = 36, and goes straight up from there"],
     placement: "Axis along z through x = y = 0, foot on z = 0, stem upright, one screw hole on the +x axis. The thread may start at any angle.",
     does: "With the ring loose the ball tilts by 20° to any side. Less than half a turn clamps it. The ring holds the ball, and the thread holds the ring.",
     files: ["base", "ball", "ring"], up: { ring: [0, 0, -1] },
@@ -222,7 +222,7 @@ export const level5: Target[] = [
   {
     id: "crossing-manifold", level: 5, title: "Manifold with crossing channels",
     ask: "A block that carries two separate flows of water past each other. One comes in at the left and splits into two outlets at the right. The other runs from front to back and arches over the first.",
-    sizes: ["Block 80 x 60 x 30 mm", "All channels round, 10 mm across", "First flow: enters in the middle of the left face at z = 10, runs straight to the middle of the block and splits there. Each branch swings to the side in an S made of two equal arcs and leaves the right face at z = 10, 16 mm from the middle, square to the face", "Second flow: enters the front face at x = -12, z = 10, rises in an S made of two equal arcs to z = 22.5 above the first flow, and comes down the same way to the back face"],
+    sizes: ["Block 80 x 60 x 30 mm", "All channels round, 10 mm across", "First flow: enters in the middle of the left face at z = 10, runs straight to the middle of the block and splits there. From there to the right face, each branch swings to the side in an S made of two equal arcs, without a straight piece. It leaves the face square to it, at z = 10 and 16 mm from the middle", "Second flow: enters the front face at x = -12, z = 10, rises in an S made of two equal arcs and is highest above the first flow, at y = 0 and z = 22.5. From there it comes down the same way to the back face, without a level piece on top"],
     placement: "Long side along x, middle at x = y = 0, underside at z = 0. Left is -x, front is -y.",
     does: "The flows never mix: at least 2.5 mm of material stays between them. No channel has a corner.",
     files: ["part"],

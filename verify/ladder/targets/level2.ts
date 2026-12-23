@@ -129,7 +129,7 @@ export const level2: Target[] = [
   {
     id: "scalloped-knob", level: 2, title: "Knob with finger grooves",
     ask: "A turning knob for a shaft with one flat side. It has twelve shallow grooves around it for grip and a beveled top edge.",
-    sizes: ["36 mm across, 14 mm tall", "Twelve grooves over the full height, each part of a circle with a 4 mm radius centered 19.5 mm from the axis", "Top edge of the 36 mm round beveled 1.5 mm at 45°", "Shaft hole from below, 10 mm deep, 6.2 mm across, with a flat side 1.6 mm from the axis"],
+    sizes: ["36 mm across, 14 mm tall", "Twelve grooves over the full height, each part of a circle with a 4 mm radius centered 19.5 mm from the axis", "Top edge of the 36 mm round beveled 1.5 mm at 45°", "Shaft hole from below, 10 mm deep with a flat end, 6.2 mm across, with a flat side 1.6 mm from the axis"],
     placement: "Axis along z through x = y = 0, underside at z = 0. One groove is centered on the +x axis and the flat side of the hole faces +x.",
     does: "Turns a 6 mm shaft with a 4.5 mm flat without slipping.",
     files: ["part"],
@@ -153,7 +153,7 @@ export const level2: Target[] = [
   {
     id: "hose-adapter", level: 2, title: "Adapter between two hoses",
     ask: "A straight connector that joins a wide hose to a narrow one. Each end has three barbs that let the hose slide on and hold it there. A collar in the middle stops both hoses.",
-    sizes: ["56 mm long", "Wide end, z = 0 to 24: three barbs of 8 mm, each growing from 19 to 21 mm across toward the collar", "Collar, z = 24 to 32: from 21 to 29 mm across in the first 4 mm, then 29 mm for 4 mm", "Narrow end, z = 32 to 56: three barbs of 8 mm, each shrinking from 15 to 13 mm across away from the collar", "Bore 15 mm across up to z = 28, narrowing evenly to 9 mm at z = 33, then 9 mm to the end"],
+    sizes: ["56 mm long", "Wide end, z = 0 to 24: three barbs of 8 mm, each growing evenly from 19 to 21 mm across toward the collar", "Collar, z = 24 to 32: growing evenly from 21 to 29 mm across in the first 4 mm, then 29 mm for 4 mm", "Narrow end, z = 32 to 56: three barbs of 8 mm, each shrinking evenly from 15 to 13 mm across away from the collar", "Bore 15 mm across up to z = 28, narrowing evenly to 9 mm at z = 33, then 9 mm to the end"],
     placement: "Axis along z through x = y = 0, wide end at z = 0.",
     does: "Water flows through without a leak. No wall is thinner than 2 mm.",
     files: ["part"],
