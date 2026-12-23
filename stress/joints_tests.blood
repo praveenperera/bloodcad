@@ -1,0 +1,97 @@
+namespace stress
+
+/// What is wrong with the files of all parts of a joint, or with its movement
+///
+/// The parts are checked as they print, and both halves of a joint that prints in place also share no space
+fn joint_faults(name: str, j: cad.Joint, moves: bool = true) -> str
+fails { cad.ShapeError, cad.StlError, check.StlError, cad.MotionError, cad.JointFault } {
+    let out = ""
+    let parts: Vec<cad.Solid> = [j.first(), j.second()]
+    if j.extra is .Some(e) { parts.push(e.solid.clone()) }
+    for s in parts {
+        let found = flaws(s)?
+        if found != "" { out.push("$name: $found. ") }
+        if s.bounds().low.z.abs() > 1e-4 { out.push("$name: off the bed. ") }
+    }
+    if moves { j.check()? }
+    out
+}
+
+test "hinges from 6 to 400 mm make clean files" {
+    let bad = ""
+    for (length, pin, thickness, knuckles) in [(6.0f64, 1.0f64, 0.8f64, 3u64), (60.0, 3.0, 2.0, 7), (400.0, 12.0, 6.0, 5)] {
+        let spec = cad.HingeSpec { length, pin, thickness, knuckles, leaf: 3.0 * pin + 5.0, wall: 0.8 + pin / 6.0 }
+        bad.push(joint_faults("pin hinge of $length", cad.pin_hinge(spec)?, length < 10.0)?)
+    }
+    for (length, pin, knuckles) in [(16.0f64, 4.0f64, 3u64), (120.0, 6.0, 5), (400.0, 20.0, 9)] {
+        let spec = cad.HingeSpec { length, pin, thickness: 2.0, knuckles, leaf: 2.0 * pin + 5.0 }
+        bad.push(joint_faults("whole hinge of $length", cad.print_in_place_hinge(spec)?, false)?)
+    }
+    assert bad == ""
+}
+
+test "snap fits from 5 to 200 mm make clean files" {
+    let bad = ""
+    for (length, thickness, width) in [(8.0f64, 0.8f64, 0.8f64), (30.0, 2.0, 10.0), (200.0, 6.0, 60.0)] {
+        for grip in [0.3f64, thickness] {
+            let spec = cad.SnapFitSpec { length, thickness, width, grip, allowed_strain: 0.05, wall: 0.8 + thickness / 2.0 }
+            bad.push(joint_faults("hook of $length, grip $grip", cad.snap_fit(spec)?)?)
+        }
+    }
+    for (diameter, height, grip) in [(5.0f64, 8.0f64, 0.3f64), (60.0, 20.0, 1.0), (200.0, 40.0, 3.0)] {
+        let spec = cad.SnapRingSpec { diameter, height, grip, allowed_strain: 0.3 }
+        bad.push(joint_faults("ring of $diameter", cad.snap_ring(spec)?, diameter < 10.0)?)
+    }
+    assert bad == ""
+}
+
+test "slides and latches up to 400 mm make clean files" {
+    let bad = ""
+    for (length, neck, height) in [(5.0f64, 1.0f64, 0.8f64), (400.0, 20.0, 10.0)] {
+        for clearance in [0.05f64, 0.2] {
+            let spec = cad.DovetailSpec { length, neck, height, clearance }
+            bad.push(joint_faults("dovetail of $length, gap $clearance", cad.dovetail(spec)?)?)
+        }
+    }
+    for (travel, width, height) in [(3.0f64, 1.6f64, 4.0f64), (100.0, 30.0, 40.0)] {
+        bad.push(joint_faults("latch of $travel", cad.bolt_latch(cad.LatchSpec { travel, width, height })?)?)
+    }
+    assert bad == ""
+}
+
+fn ball_faults(sizes: [(f64, f64, u64)]) -> str fails { cad.ShapeError, cad.StlError, check.StlError, cad.MotionError, cad.JointFault, cad.JointError } {
+    let bad = ""
+    for (ball, grip, fingers) in sizes {
+        let spec = cad.BallJointSpec { ball, grip, fingers, stem: ball / 3.0, reach: ball, allowed_strain: 0.3 }
+        bad.push(joint_faults("ball of $ball", cad.ball_joint(spec)?, false)?)
+    }
+    bad
+}
+test "ball joints of 6 and 30 mm make clean files" { assert ball_faults([(6.0f64, 0.3f64, 4u64), (30.0, 0.8, 8)])? == "" }
+test "ball joints of 60 mm make clean files" { assert ball_faults([(60.0, 1.4, 8)])? == "" }
+
+fn bayonet_faults(sizes: [(f64, f64, u64, f64)]) -> str fails { cad.ShapeError, cad.StlError, check.StlError, cad.MotionError, cad.JointFault, cad.JointError } {
+    let bad = ""
+    for (diameter, grip, lugs, turn) in sizes {
+        bad.push(joint_faults("bayonet of $diameter", cad.bayonet(cad.BayonetSpec { diameter, grip, lugs, turn, height: 5.0 + 3.0 * grip })?, false)?)
+    }
+    bad
+}
+test "bayonets of 8 and 50 mm make clean files" { assert bayonet_faults([(8.0f64, 0.5f64, 2u64, 60.0f64), (50.0, 2.0, 3, 20.0)])? == "" }
+test "bayonets of 200 mm make clean files" { assert bayonet_faults([(200.0, 3.0, 6, 15.0)])? == "" }
+
+test "pockets for bought parts make clean files" {
+    let bad = ""
+    for screw in [3.0f64, 4.0, 5.0, 6.0, 8.0] {
+        for (name, nut) in [("hex", cad.hex_nut(screw)), ("square", cad.square_nut(screw))] {
+            if nut is .Some(n) { bad.push(joint_faults("$name nut of $screw", cad.nut_pocket(n)?.joint)?) } else { bad.push("no $name nut of $screw. ") }
+        }
+    }
+    for b in [cad.BEARING_608, cad.BEARING_623, cad.BEARING_625, cad.BearingSpec { bore: 100.0, outer: 150.0, width: 24.0 }] {
+        bad.push(joint_faults("bearing of ${b.outer}", cad.bearing_seat(b)?.joint, false)?)
+    }
+    for (diameter, length, hole, thread) in [(3.2f64, 3.0f64, 2.8f64, 2.0f64), (8.0, 12.7, 7.2, 6.0)] {
+        bad.push(joint_faults("insert of $diameter", cad.insert_pocket(cad.InsertSpec { diameter, length, hole, thread })?.joint)?)
+    }
+    assert bad == ""
+}

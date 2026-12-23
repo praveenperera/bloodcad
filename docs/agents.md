@@ -217,6 +217,7 @@ values go into a file for `--printer`: [printers.md](printers.md).
 | Lattices, infill inside a wall, smooth blends between shapes, offsets of difficult solids | [fields.md](fields.md) |
 | Letters and signs | [text.md](text.md), `models/nameplate/` |
 | Gears, and mates that place parts | [mechanisms.md](mechanisms.md), `examples/bassinet/` |
+| Hinges, snap fits, slides, latches, ball joints, and pockets for nuts, inserts and bearings | [joints.md](joints.md) |
 | Logos and parts from SVG, DXF, STL, OBJ or 3MF files | [README](../README.md#print) |
 | Pictures: other sides, cuts, zoom, marks | [pictures.md](pictures.md) |
 | What is in the exported folder | [printing.md](printing.md) |
@@ -240,6 +241,9 @@ A refused step or a failed check writes no file. Do not work around it by droppi
 | `FeatureError.Unclear` | Several edges or faces meet at the point that you gave. Take a point in the middle of the one you mean |
 | `FeatureError.TooLarge` | The rounding, chamfer or wall does not fit on the faces around it, or the part is thin there. Make it smaller |
 | `FeatureError.BadEdge` | These edges cannot be worked on together. Do the inner edges first, use one radius per corner, and see [features.md](features.md#edges) |
+| `JointError.TooSmall`, `JointError.TooLarge` | The message names the size of the joint, and the least or most that works |
+| `JointError.TooMuchStrain` | The snap fit would break. Make its beam longer or thinner, or let it grip less |
+| `JointFault.X` | The halves do not go together, move or hold, often because your own part is in the way. See [joints.md](joints.md#what-is-checked) |
 | `Nothing` | A cut removed everything, or two shapes do not meet. Check positions |
 | `Tangled`, `Touching`, `TouchingSurfaces`, `FoldedTriangles` | Two surfaces nearly or just touch. Move or resize one by 0.01 mm or more, so that they clearly overlap or clearly stay apart |
 | `FAIL bodies` | Solids that should be one do not overlap. Let them reach into each other |
