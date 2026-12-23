@@ -73,7 +73,7 @@ pub fn HeightMap.rows(m: HeightMap) -> u64 { m.rows }
     pub high: TextureEnd = .Inside
     /// Cells join into larger triangles where they lie this close to them. A larger chord makes a smaller file
     pub tolerance: Tolerance = Tolerance.standard()
-    /// The most triangles that the textured face may have
+    /// The most triangles that the textured face may have in the finished part
     pub most_triangles: u64 = 200_000
     /// The thickness of the wall, to be told when an engraved texture is as deep
     pub wall: Option<f64> = .None
@@ -179,6 +179,9 @@ const MOST_EDGE_PLACES: u64 = 1024
 const HOLLOW_LEAN: f64 = 0.05
 /// The most cells of one texture. Each takes up some 300 bytes on the way
 const MOST_TEXTURE_CELLS: f64 = 4e6
+/// The tool may have so many times the triangles that the finished face may have. Many of them join when they lie in one plane,
+/// such as those of an upright groove
+const MOST_TOOL_SHARE: u64 = 5
 /// The most cells along the side of a square that becomes two triangles
 const MOST_JOINED_CELLS: u64 = 64
 
@@ -206,7 +209,8 @@ fn TextureOptions.heights(o: TextureOptions, up: bool) -> (f64, f64) fails { Det
     if !(o.fade >= 0.0 && o.fade <= 0.5 * o.height) { fail .BadTexture }
     let fits = match o.span { .Width(w) => w > SPECK && w <= REACH && o.fade <= 0.5 * w, .Around(n) => n > 0 && n <= MOST_POINTS }
     if !fits { fail .BadTexture }
-    if up { (0.0, o.relief) } else { (-o.relief, 0.0) }
+    // the foot of a raised texture reaches below the surface by at least this
+    if up { (-DETAIL_REACH - 2.0 * o.tolerance.chord, o.relief) } else { (-o.relief, 0.0) }
 }
 
 /// The tool for a map, from the texture to where it reaches past the facets of the part, which lie up to `sag` from
@@ -228,14 +232,17 @@ fn TextureLayout.tool_for(l: TextureLayout, map: HeightMap, sag: f64, o: Texture
 fn TextureLayout.put_on(l: TextureLayout, s: Solid, t: TextureTool, o: TextureOptions, up: bool, is_surface: |[V3; 3]| -> bool) -> Texture fails { DetailError, ShapeError } {
     let whole = o.low == .Inside && o.high == .Inside
     let solid = if up { t.tool.raise(s)? } else { t.tool.engrave(s, whole)? }
-    let rim = if whole { SurfaceRim { points: [], beside: [] } } else { s.rim_of { c => is_surface(c) } }
-    t.tool.check_way(s, { c => is_surface(c) }, { c, face, normal => rim.ends_part(t.open, c, face, normal) })?
+    let rim: Option<SurfaceRim> = if whole { .None } else { .Some(s.rim_of { c => is_surface(c) }) }
+    t.tool.check_way(s, { c => is_surface(c) }, { c, face, normal => if rim is .Some(r) { r.ends_part(t.open, c, face, normal) } else { false } })?
     // close to an open end the inside of a thin wall can pass for the end of the part, but a hole does not
     if !whole && (solid.euler() != s.euler() || solid.shell_count() != s.shell_count()) { fail .OffFace(t.tool.break_out(s, t.open) { c => is_surface(c) }) }
     // the part has to end before an open end does
     let ends: Vec<FaceNumber> = [f.behind(s) for f in t.open_ends]
     if solid.area_of_faces(ends) > DETAIL_SPOT { fail .OffFace(solid.spot_on(ends) ?? l.ground.over(v2(0.0, 0.5 * l.size.y), 0.0)) }
-    Texture { solid, cell: l.cell(), scale: l.scale, triangles: t.triangles, margin: t.margin, overhang: t.overhang, net: t.net.clone() }
+    let textured = (if up { END_FACE } else { START_FACE }).behind(s)
+    let triangles = solid.faces.of.count({ f => f == textured })
+    if triangles > o.most_triangles { fail DetailError.TooFine }
+    Texture { solid, cell: l.cell(), scale: l.scale, triangles, margin: t.margin, overhang: t.overhang, net: t.net.clone() }
 }
 
 /// The open lower or upper edge of a texture
@@ -405,8 +412,8 @@ fn TextureLayout.run_out(l: TextureLayout, mut net: TextureNet, o: TextureOption
     }
 }
 
-/// The tool for a texture, with the net and the triangles of the textured face, the faces beyond open ends, and those ends
-struct TextureTool { tool: DetailTool, net: TextureNet, margin: f64, triangles: u64, overhang: f64, open_ends: Vec<FaceNumber>, open: Vec<TextureEdge> }
+/// The tool for a texture, with the net and the overhang of the textured face, the faces beyond open ends, and those ends
+struct TextureTool { tool: DetailTool, net: TextureNet, margin: f64, overhang: f64, open_ends: Vec<FaceNumber>, open: Vec<TextureEdge> }
 
 /// The corners of a sheet at some heights, or at one
 fn TextureLayout.sheet(l: TextureLayout, net: TextureNet, smooth: Option<f64>) -> NetSheet {
@@ -451,12 +458,10 @@ fn TextureLayout.tool(l: TextureLayout, net: TextureNet, margin: f64, raised: bo
     sheets[1].kept = lid
     let ends = l.past_ends(smooth, o)?
     let build = TextureBuild { soup: Soup { points: [], corners: [] }, known: [Vec.filled(count, .None), Vec.filled(count, .None)], past: [[[], []], [[], []]] }
-    let triangles: u64 = 0
     for k in 0..2 {
         let first = build.soup.corners.len() / 3
         l.add_sheet(sheets[k], k, net, most, ends, mut build)
-        if sheets[k].smooth is .None { triangles = build.soup.corners.len() / 3 - first }
-        if triangles > o.most_triangles { fail DetailError.TooFine }
+        if sheets[k].smooth is .None && (build.soup.corners.len() / 3 - first) / MOST_TOOL_SHARE > o.most_triangles { fail DetailError.TooFine }
     }
     let open_ends: Vec<FaceNumber> = []
     for side in sheets[0].net.open_sides() {
@@ -474,7 +479,7 @@ fn TextureLayout.tool(l: TextureLayout, net: TextureNet, margin: f64, raised: bo
     if !(l.ground is .Unrolled(.Flat { .. }) | .Unrolled(.Cylinder { .. })) && solid.is_tangled() { fail .TooDeep(solid.self_crossing() ?? solid.points[0]) }
     let (axis, rises) = l.ground.upright()
     let overhang = sheets[if raised { 1 } else { 0 }].net.steepest_lean(axis, rises)
-    TextureTool { tool: DetailTool { solid, lows: [START_FACE], highs: [END_FACE] }, net: net.clone(), margin, triangles, overhang, open_ends, open: l.open_edges(smooth, o) }
+    TextureTool { tool: DetailTool { solid, lows: [START_FACE], highs: [END_FACE] }, net: net.clone(), margin, overhang, open_ends, open: l.open_edges(smooth, o) }
 }
 
 /// Adds the lower sheet, number 0, or the upper one, number 1, and what goes on past the open ends

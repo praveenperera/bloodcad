@@ -1,11 +1,11 @@
 namespace stress
 
 /// What gets a texture: a piece of a wall, a band around it, or all of a turned face from end to end
-@derive(Copy, Eq) enum TextureRun { Patch(SkinHost), Band(SkinHost), Vase, Bowl, Funnel, Pod, Ring }
-const TEXTURE_RUNS: [(str, TextureRun); 13] = [
+@derive(Copy, Eq) enum TextureRun { Patch(SkinHost), Band(SkinHost), Vase, Flush, Bowl, Funnel, Pod, Ring }
+const TEXTURE_RUNS: [(str, TextureRun); 14] = [
     ("tube-patch", .Patch(.Tube)), ("funnel-patch", .Patch(.Funnel)), ("shell-patch", .Patch(.Shell)), ("bulge-patch", .Patch(.Bulge))
     ("tube-band", .Band(.Tube)), ("funnel-band", .Band(.Funnel)), ("shell-band", .Band(.Shell)), ("bulge-band", .Band(.Bulge))
-    ("vase", .Vase), ("bowl", .Bowl), ("funnel", .Funnel), ("pod", .Pod), ("ring", .Ring)
+    ("vase", .Vase), ("flush", .Flush), ("bowl", .Bowl), ("funnel", .Funnel), ("pod", .Pod), ("ring", .Ring)
 ]
 
 /// A smooth map from its left and its lower edge, both 0 to 1. It fits itself on all edges
@@ -186,6 +186,16 @@ fn texture_side(run: TextureRun, mut d: Dice) -> TextureSide fails { cad.Drawing
             ], closed: false, tips: true
         }
     }
+    if run == .Flush {
+        // upright at both ends, since a texture ends square to the side
+        let (low, high) = (d.between(12.0, 22.0), d.between(12.0, 22.0))
+        return TextureSide {
+            curves: [
+                cad.Curve.bezier(cad.v2(low, 0.0), cad.v2(low, d.between(8.0, 16.0)), cad.v2(high, d.between(18.0, 26.0)), cad.v2(high, 34.0))?
+                cad.Curve.line(cad.v2(high, 34.0), cad.v2(high, 48.0))?
+            ], closed: false, tips: false
+        }
+    }
     let points: Vec<cad.V2> = []
     for k in 1..5 { points.push(cad.v2(d.between(12.0, 22.0), 12.0 * k.to_f64())) }
     let path = cad.Path.start(cad.v2(d.between(12.0, 22.0), 0.0))?
@@ -259,6 +269,15 @@ fn highest(s: cad.Solid, up: cad.V3) -> f64 {
     most
 }
 
+/// A part with a narrow groove around it, close below its upper end
+fn TextureSide.grooved(s: TextureSide, part: cad.Solid, mut d: Dice) -> cad.Solid fails { cad.ShapeError } {
+    let (low, wide) = (d.between(36.0, 45.0), d.between(0.3, 2.0))
+    let least = std.f64.INFINITY
+    for c in s.curves { for k in 0..=50 { let p = c.at(k.to_f64() / 50.0); if p.y > low - 1.0 && p.y < low + wide + 1.0 { least = least.min(p.x) } } }
+    let ring = cad.cylinder(60.0, wide, .{ at: cad.v3(0.0, 0.0, low) })?
+    cad.cut(part, cad.cut(ring, cad.cylinder(least - d.between(0.5, 2.0), 60.0)?)?)?
+}
+
 /// All of a turned face
 fn texture_on_whole(run: TextureRun, seed: u64) -> FlatVerdict {
     let d = Dice.new(seed)
@@ -273,6 +292,10 @@ fn texture_on_whole(run: TextureRun, seed: u64) -> FlatVerdict {
         let .Ok(left) = (try cad.cut(full, hollow.solid)) else { return empty }
         if hollow.wall < 0.2 { return empty }
         (left, hollow.wall.min(hollow.rim))
+    } else if run == .Flush && d.pick(2) == 0 {
+        // the texture ends at a groove, and the face goes on behind it
+        let .Ok(grooved) = (try side.grooved(full, mut d)) else { return empty }
+        (grooved, std.f64.INFINITY)
     } else { (full, std.f64.INFINITY) }
     let m = d.turn()
     let .Ok(part) = (try flat.moved(m)) else { return empty }
@@ -325,8 +348,8 @@ fn texture_on_whole(run: TextureRun, seed: u64) -> FlatVerdict {
             }
         }
     }
-    // at an open end the part ends flat, and not square to its side
-    let rims = if open == .Open { 2.0 * std.f64.TAU * 22.0 * relief * relief } else { 0.0 }
+    // at an open or a flush end the part ends flat, and not square to its side
+    let rims = if open == .Open || run == .Flush { 2.0 * std.f64.TAU * 22.0 * relief * relief } else { 0.0 }
     let v = texture_checked(part, t, sum, area * (2.0 * chord + 0.012 + 0.03 * relief) + rims, what)
     if run is .Bowl | .Funnel {
         // the rim gets thinner, but not lower
@@ -337,7 +360,7 @@ fn texture_on_whole(run: TextureRun, seed: u64) -> FlatVerdict {
     // close to the axis the map blends into one height, and behind a thin wall lies the hollow
     let reach = 0.08 * relief + 2.0 * chord
     // the end of a part can lean below the floor
-    let edge = if open == .Open { 3.0 * relief / height } else { 0.02 }
+    let edge = if open == .Open || run == .Flush { 3.0 * relief / height } else { 0.02 }
     if run != .Pod && wall > relief + reach {
         v.probe(t, on.skin, cad.v2(on.skin.turn_length() ?? 0.0, height), reach, edge, mut d, what) { x, y =>
             texture_height(t, relief, up, waves.at(copies.to_f64() * x, y))
@@ -350,7 +373,7 @@ fn texture_judge(run: TextureRun, seed: u64) -> FlatVerdict {
     match run {
         .Patch(host) => texture_on_wall(host, false, seed)
         .Band(host) => texture_on_wall(host, true, seed)
-        .Vase | .Bowl | .Funnel | .Pod | .Ring => texture_on_whole(run, seed)
+        .Vase | .Flush | .Bowl | .Funnel | .Pod | .Ring => texture_on_whole(run, seed)
     }
 }
 
