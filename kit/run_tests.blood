@@ -54,10 +54,6 @@ test "export writes checked files, and a new size keeps their names and order" {
         }
         assert std.sys.Fs.list("out/pictures/parts")?.len() == 2 && std.sys.Fs.list("out/pictures")?.len() == 3
 
-        // the same input gives the same bytes, here and in another folder
-        assert !ran(["export", "--out", "out"])?.2.contains("wrote")
-        assert ran(["export", "--out", "other"])?.0 == 0 && std.sys.Fs.read("other/blocks.3mf")? == first
-
         assert ran(["export", "size=20", "--out", "out"])?.0 == 0
         assert [e.name.clone() for e in std.sys.Fs.list("out")?] == names && std.sys.Fs.read("out/blocks.3mf")? != first
         for (name, before) in drawn { assert std.sys.Fs.read("out/pictures/$name.png")? != before }
@@ -65,8 +61,21 @@ test "export writes checked files, and a new size keeps their names and order" {
         assert (project.plates()[0].parts()[0].bodies()[0].mesh().volume() - 2000.0).abs() < 1e-3
         let report: ReportFile = std.json.decode<ReportFile>(std.sys.Fs.read_text("out/report.json")?)?
         assert report.result == "passed" && report.variants[0].parts[1].id == "two" && report.variants[0].parts[1].volume_mm3 == 2000.0
+    }
+}
 
-        // a file that somebody changed stays
+test "the same input gives the same bytes, here and in another folder" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.tasks.PoolTasks, BuildBlocks } {
+        assert ran(["export", "--out", "out"])?.0 == 0
+        let first = std.sys.Fs.read("out/blocks.3mf")?
+        assert !ran(["export", "--out", "out"])?.2.contains("wrote")
+        assert ran(["export", "--out", "other"])?.0 == 0 && std.sys.Fs.read("other/blocks.3mf")? == first
+    }
+}
+
+test "a file that somebody changed stays" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.tasks.PoolTasks, BuildBlocks } {
+        assert ran(["export", "--out", "out"])?.0 == 0
         std.sys.Fs.write("out/plate-1.3mf", [1, 2, 3])?
         let (status, json, told) = ran(["export", "size=25", "--out", "out", "--json"])?
         assert status == 1 && told.contains("it changed since it was written") && std.sys.Fs.read("out/plate-1.3mf")? == [1, 2, 3]
@@ -75,7 +84,61 @@ test "export writes checked files, and a new size keeps their names and order" {
     }
 }
 
-test "export refuses parts in another order, and takes new ones at the end" {
+/// A bench on two legs that print lying down
+@derive(Copy) struct Bench { legs: u64 }
+impl Model for Bench {
+    fn id() -> str { "bench" }
+    fn about() -> str { "a board on legs" }
+    fn sizes(mut d: Dimensions) -> Bench { Bench { legs: d.count("legs", .{ default: 2, min: 1, max: 2, about: "number of legs" }) } }
+}
+layer BuildBench: Builder {
+    fn build(chosen: Chosen, printer: Printer) -> Design fails { Error, cad.ShapeError } {
+        let s = chosen.read<Bench>()?
+        let d = Design.new(printer)
+        let _ = d.part("board", cad.box(60.0, 20.0, 3.0, .Corner(cad.v3(0.0, 0.0, 50.0)))?)?
+        let leg = cad.box(4.0, 20.0, 50.0)?
+        for i in 0..s.legs {
+            let _ = d.part("leg-${i + 1}", leg, .{ print: cad.Affine.turn_y(90.0), place: cad.Affine.shift(cad.v3(56.0 * i.to_f64(), 0.0, 0.0)) })?
+        }
+        d
+    }
+}
+
+test "the exported folder has each part the way it prints and where it goes" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.tasks.PoolTasks, BuildBench } {
+        assert run<Bench>(["export", "--out", "out"])? == 0
+        for (path, low, size) in [
+            // on the bed around its own origin, with 4 mm of the leg going up
+            ("parts/board", cad.v3(0.0, 0.0, 0.0), cad.v3(60.0, 20.0, 3.0)),
+            ("parts/leg-1", cad.v3(0.0, 0.0, 0.0), cad.v3(50.0, 20.0, 4.0)),
+            ("parts/leg-2", cad.v3(0.0, 0.0, 0.0), cad.v3(50.0, 20.0, 4.0)),
+            ("assembled/board", cad.v3(0.0, 0.0, 50.0), cad.v3(60.0, 20.0, 3.0)),
+            ("assembled/leg-1", cad.v3(0.0, 0.0, 0.0), cad.v3(4.0, 20.0, 50.0)),
+            ("assembled/leg-2", cad.v3(56.0, 0.0, 0.0), cad.v3(4.0, 20.0, 50.0)),
+        ] {
+            let part = cad.read_stl(std.sys.Fs.read("out/$path.stl")?)?.to_solid()?
+            assert part.bounds().low.minus(low).len() < 1e-4 && part.bounds().size().minus(size).len() < 1e-4
+            assert (part.volume() - size.x * size.y * size.z).abs() < 1e-3
+        }
+        assert std.sys.Fs.list("out/assembled")?.len() == 3
+
+        // without the second leg, its files stay and are named, and the list has only the other parts
+        std.sys.Stdio.CaptureControl.clear_stderr()
+        assert run<Bench>(["export", "legs=1", "--out", "out"])? == 0
+        let told = std.sys.Stdio.CaptureControl.stderr_text()?
+        assert told.contains("left over from an earlier run: out/parts/leg-2.stl\n") && told.contains("left over from an earlier run: out/assembled/leg-2.stl\n")
+        assert told.contains("unchanged out/assembled/leg-1.stl") && !told.contains("run: out/assembled/leg-1.stl")
+        let list = std.sys.Fs.read_text("out/parts.json")?
+        assert list.contains("\"assembled_mesh\": \"assembled/leg-1.stl\"") && !list.contains("leg-2")
+
+        // somebody's own file in that folder stays too
+        std.sys.Fs.write("out/assembled/leg-1.stl", [1, 2, 3])?
+        assert run<Bench>(["export", "--out", "out"])? == 1
+        assert std.sys.Fs.read("out/assembled/leg-1.stl")? == [1, 2, 3] && std.sys.Fs.read_text("out/parts.json")? == list
+    }
+}
+
+test "export refuses parts in another order" {
     provide { std.sys.MemFs, std.sys.Stdio.Capture, std.tasks.PoolTasks, BuildBlocks } {
         assert ran(["export", "--out", "out"])?.0 == 0
         let before = std.sys.Fs.read("out/blocks.3mf")?
@@ -83,11 +146,22 @@ test "export refuses parts in another order, and takes new ones at the end" {
         assert status == 1 && told.contains("its files have or had one (plate 1), two (plate 1), and this version lists two (plate 1), one (plate 1)")
         assert std.sys.Fs.read("out/blocks.3mf")? == before
         assert ran(["export", "swapped=on", "--out", "other"])?.0 == 0
+    }
+}
+
+test "a part at the end may go, but no other one takes its place" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.tasks.PoolTasks, BuildBlocks } {
         assert ran(["export", "spare=on", "--out", "out"])?.0 == 0
         assert ran(["export", "spare=off", "--out", "out"])?.0 == 0
         // a project from the time of the spare block still has its settings in that place
         let (status, _, told) = ran(["export", "other=on", "--out", "out"])?
         assert status == 1 && told.contains("have or had one (plate 1), two (plate 1), spare (plate 2), and this version lists one (plate 1), two (plate 1), other (plate 2)")
+    }
+}
+
+test "export takes new parts at the end" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.tasks.PoolTasks, BuildBlocks } {
+        assert ran(["export", "--out", "out"])?.0 == 0
         assert ran(["export", "spare=on", "other=on", "--out", "out"])?.0 == 0
         // a folder from before that list was kept has only parts.json
         std.sys.Fs.remove("out/part-order.json")?
@@ -127,8 +201,13 @@ test "one file holds several variants, and the command line wins over it" {
 
         let report: ReportFile = std.json.decode<ReportFile>(ran(["check", "size=7", "--file", "v.json", "--variant", "plain", "--json"])?.1)?
         assert report.variants.len() == 1 && report.variants[0].parts[0].volume_mm3 == 700.0
+    }
+}
 
-        // a tuned project in the last folder keeps the first one as it is
+test "a tuned project in the last folder keeps the first one as it is" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.tasks.PoolTasks, BuildBlocks } {
+        std.sys.Fs.write("v.json", std.bytes.of_str("{\"variants\": {\"small\": {\"size\": 5}, \"plain\": {}}}"))?
+        assert ran(["export", "--file", "v.json", "--out", "out"])?.0 == 0
         let before = std.sys.Fs.read("out/small/blocks.3mf")?
         std.sys.Fs.write("out/plain/blocks.3mf", [1, 2, 3])?
         std.sys.Fs.write("v.json", std.bytes.of_str("{\"variants\": {\"small\": {\"size\": 6}, \"plain\": {}}}"))?

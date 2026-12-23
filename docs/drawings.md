@@ -40,6 +40,10 @@ fn frame() -> cad.Solid fails { cad.ShapeError, cad.DrawingError } {
   image, and `close_cut` with a cut corner
 - `Loop.rectangle`, `rounded_rectangle`, `soft_rectangle`, `circle`, `ellipse`,
   `polysides` and `polygon` are ready shapes around the origin
+- `Loop.polysides(radius, sides)` takes the radius to the corners, and the first corner is above the origin, on +y. For a
+  size across the flat sides, divide half of it by `cad.sin_cos_degrees(180.0 / sides).1`: a hexagon 10 mm wide is
+  `cad.Loop.polysides(5.0 / cad.sin_cos_degrees(30.0).1, 6)`
+- `Loop.rounded_rectangle(20.0, 5.0, 2.5)` is a slot with round ends, as its corner radius is half of its width
 - `Path.along` follows a function, and `Loop.through` runs smoothly through
   points
 - `Loop.near_points` makes a smooth outline out of scanned or measured points

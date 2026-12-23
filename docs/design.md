@@ -33,13 +33,20 @@ not hide in the other. `stress/` tries the Booleans and drawings on random hard
 cases and the gears at many sizes.
 
 `kit/` joins `cad`, `check`, `print` and `view` behind one command, as [models.md](models.md) says. Its only geometry
-is the relief of the first layer. `cad` knows nothing about it. Everything that `export` writes comes from `files` in `kit/run.blood`, which is
-also the place for more kinds of files. `kit/pictures.blood` draws the pictures with `view`.
+is the relief of the first layer and the cutting of large parts. `cad` knows nothing about them. Everything that
+`export` writes comes from `files` in `kit/run.blood`, which is also the place for more kinds of files.
+`kit/pictures.blood` draws the pictures with `view`.
 
 Numbers that depend on a printer have one owner, `kit/printer.blood`: the bed, the gap of each fit and the allowances.
 `Builder.build` gets it, and it remembers which values came from a profile, so a report cannot pass a default off as
 measured. A `Clearance` with a gap of zero or less, or of the class `Press`, is a pressed pair. Only such a pair may
 share material, and `kit/contact.blood` measures how deep.
+
+`Design.split` cuts twice. The first time it cuts with plain planes, to see which pieces touch and where there is room
+(`kit/split_plan.blood`, and `kit/split_tail.blood` for dovetails). The second time each side of a seam is cut with one tool that already has the joints
+(`kit/split_joint.blood`), so no Boolean ends on a joint of an earlier one. The `fill` check compares the volumes with
+the gaps that the joints should leave. The dovetails are its own, since `cad.dovetail` makes a rail and a slider as
+whole parts, and here both halves come out of a part that exists.
 
 All files of the package share one namespace. Start the names of free helper
 functions and constants with the area's word, or make them methods of a type

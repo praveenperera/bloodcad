@@ -238,6 +238,12 @@ priv fn inside_others(m: Mesh, shell: [u64], places: [u64], found: [Shell], s: S
     angle > 2.0 * std.f64.PI
 }
 
+/// The mesh after a turn and a move, checked again since its points are rounded once more
+fn Mesh.placed(m: Mesh, by: Pose) -> Mesh fails { Error } {
+    let points: Vec<Point> = [by.apply(p) for p in m.points]
+    traced(points, m.triangles)?.mesh
+}
+
 /// The number of triangles
 pub fn Mesh.triangle_count(m: Mesh) -> u64 { m.triangles.len() }
 /// The smallest box around the mesh

@@ -1,0 +1,350 @@
+namespace kit
+
+/// One connected face of a cell on the plane of a seam
+struct Rim { cell: u64, loops: Vec<Vec<cad.V2>> }
+
+fn Rim.holds(r: Rim, p: cad.V2) -> bool {
+    let inside = false
+    for l in r.loops { if surrounds(l, p) { inside = !inside } }
+    inside
+}
+
+/// The faces of a cell on the plane, in the frame of the seam
+fn rims(cell: u64, local: cad.Solid, upward: bool) -> Vec<Rim> {
+    let outer: Vec<Vec<cad.V2>> = []
+    let holes: Vec<Vec<cad.V2>> = []
+    for l in outlines(local, ON_PLANE, upward) {
+        let l = straight(l)
+        if twice_area(l) > 0.0 { outer.push(l) } else { holes.push(l) }
+    }
+    let out = [Rim { cell, loops: [l.clone()] } for l in outer]
+    for h in holes {
+        // the smallest outline around a hole is the one that it is in
+        let best: Option<u64> = .None
+        for i in 0..outer.len() {
+            if !surrounds(outer[i], h[0]) || best is .Some(b) && twice_area(outer[b]) <= twice_area(outer[i]) { continue }
+            best = .Some(i)
+        }
+        if best is .Some(i) { out[i].loops.push(h.clone()) }
+    }
+    out
+}
+fn twice_area(l: [cad.V2]) -> f64 {
+    let sum: f64 = 0.0
+    for i in 0..l.len() { sum += l[i].cross(l[(i + 1) % l.len()]) }
+    sum
+}
+
+/// Two cells that touch on the plane of a seam
+struct Touch {
+    front: Rim
+    back: Rim
+    /// The edges of the area that both have, with the material on the left. An edge of both is here once
+    edges: Vec<(cad.V2, cad.V2)>
+}
+
+/// A plane that also runs along a face of the part cuts only one side of it. So the area is what both sides have
+fn Touch.of(front: Rim, back: Rim) -> Touch {
+    let t = Touch { front: front.clone(), back: back.clone(), edges: [] }
+    for (own, other) in [(front.clone(), back.clone()), (back.clone(), front.clone())] {
+        let known = t.edges.len()
+        for l in own.loops { for i in 0..l.len() {
+            let (a, b) = (l[i], l[(i + 1) % l.len()])
+            let side = b.minus(a)
+            let inward = side.left().times(1.0 / side.len())
+            let stops = other.meetings(a, b)
+            let run: Option<(f64, f64)> = .None
+            for j in 1..stops.len() {
+                let (from, to) = (stops[j - 1], stops[j])
+                if (to - from) * side.len() < 1e-6 { continue }
+                let middle = a.plus(side.times((from + to) / 2.0))
+                let inside = middle.plus(inward.times(BESIDE))
+                if t.holds(inside) && (known == 0 || gap2_to(t.edges[0..known], middle, 0.0) > SAME * SAME) {
+                    run = .Some(((run ?? (from, to)).0, to))
+                } else if run is .Some(r) {
+                    t.edges.push((a.plus(side.times(r.0)), a.plus(side.times(r.1))))
+                    run = .None
+                }
+            }
+            if run is .Some(r) { t.edges.push((if r.0 == 0.0 { a } else { a.plus(side.times(r.0)) }, if r.1 == 1.0 { b } else { a.plus(side.times(r.1)) })) }
+        } }
+    }
+    t
+}
+/// How far beside an edge its material is looked for. An area less than twice as wide counts as none
+const BESIDE: f64 = 0.001
+/// Edges of both sides this close to each other are the same. The two pieces round their points on their own
+const SAME: f64 = 1e-4
+
+fn Touch.holds(t: Touch, p: cad.V2) -> bool { t.front.holds(p) && t.back.holds(p) }
+
+/// Where the edges of a face cross or touch the line from `a` to `b`, from 0 to 1, with both ends
+fn Rim.meetings(r: Rim, a: cad.V2, b: cad.V2) -> Vec<f64> {
+    let side = b.minus(a)
+    let square = side.dot(side)
+    let out: Vec<f64> = [0.0, 1.0]
+    for l in r.loops { for i in 0..l.len() {
+        let (p, q) = (l[i], l[(i + 1) % l.len()])
+        let along = p.minus(a).dot(side) / square
+        if along > 0.0 && along < 1.0 && p.minus(a.plus(side.times(along))).len() < SAME { out.push(along) }
+        let other = q.minus(p)
+        let turn = side.cross(other)
+        if turn.abs() <= 1e-12 * square.sqrt() * other.len() { continue }
+        let (mine, its) = (p.minus(a).cross(other) / turn, p.minus(a).cross(side) / turn)
+        if mine > 0.0 && mine < 1.0 && its >= 0.0 && its <= 1.0 { out.push(mine) }
+    } }
+    sort_numbers(mut out)
+    out
+}
+fn sort_numbers(mut all: Vec<f64>) { all.sort_by { a, b => if a < b { Ordering.Less } else if a > b { Ordering.Greater } else { Ordering.Equal } } }
+
+/// How far the nearest edge is
+fn Touch.edge_gap(t: Touch, p: cad.V2) -> f64 { gap2_to(t.edges, p, 0.0).sqrt() }
+
+/// The square of the distance to the nearest edge, or any smaller one than `enough`
+fn gap2_to(edges: [(cad.V2, cad.V2)], p: cad.V2, enough: f64) -> f64 {
+    let best = std.f64.INFINITY
+    for (a, b) in edges {
+        let d = b.minus(a)
+        let k = if d.dot(d) > 0.0 { std.f64.clamp(p.minus(a).dot(d) / d.dot(d), 0.0, 1.0) } else { 0.0 }
+        let e = p.minus(a.plus(d.times(k)))
+        best = best.min(e.dot(e))
+        if best < enough { break }
+    }
+    best
+}
+
+/// The widest circle in the area that touches its edge at a place
+@derive(Copy) struct Circle { edge: cad.V2, inward: cad.V2, radius: f64 }
+
+fn Touch.circles(t: Touch) -> Vec<Circle> {
+    let out: Vec<Circle> = []
+    let length: f64 = 0.0
+    for (a, b) in t.edges { length += b.minus(a).len() }
+    let step = (length / 400.0).max(0.25)
+    for (a, b) in t.edges {
+        let side = b.minus(a)
+        let inward = side.left().times(1.0 / side.len())
+        let parts = (side.len() / step).ceil().max(1.0).to_u64()
+        for j in 0..parts {
+            let p = a.plus(side.times((j.to_f64() + 0.5) / parts.to_f64()))
+            // circles that touch the edge in one place lie inside each other, so halving finds the widest.
+            // Every corner gives a limit
+            let (low, high): (f64, f64) = (0.0, length)
+            for (q, _) in t.edges {
+                let to = q.minus(p)
+                let ahead = to.dot(inward)
+                if ahead > 0.0 { high = high.min(to.dot(to) / (2.0 * ahead)) }
+            }
+            for _ in 0..20 {
+                let half = (low + high) / 2.0
+                let near = half * (1.0 - 1e-9) - 1e-9
+                if gap2_to(t.edges, p.plus(inward.times(half)), near * near) >= near * near { low = half } else { high = half }
+            }
+            if low > 0.0 && t.holds(p.plus(inward.times(low))) { out.push(Circle { edge: p, inward, radius: low }) }
+        }
+    }
+    out
+}
+
+/// Places for the middle of a pin with their distance to the edge, one in each circle where a pin fits
+///
+/// With `share` 1 they are the middles of the circles, which have the most room. A round bar has only one of
+/// those. With 0 they are as close to the edge as a pin may be, and `need` is the distance that it needs
+fn pin_places(circles: [Circle], need: f64, share: f64) -> Vec<(cad.V2, f64)> {
+    let out: Vec<(cad.V2, f64)> = []
+    for c in circles {
+        let far = if c.radius > need { need + (c.radius - need) * share } else { c.radius }
+        out.push((c.edge.plus(c.inward.times(far)), far))
+    }
+    out
+}
+
+/// A plane that a joint has to keep away from, with the joints that lie along it
+@derive(Copy) struct Fence { at: cad.V3, normal: cad.V3, width: f64 }
+
+/// Finds the places of the joints. `plain` are all cells without joints, `earlier` and `later` the other seams
+fn Cutter.plan(mut c: Cutter, id: str, plain: [Cell], printer: Printer, joint: Joint, earlier: [Cutter], later: [Cutter]) fails { Error, cad.ShapeError } {
+    c.tool = joint.tool(id, c.number, printer)?
+    if c.tool is .Flat { return }
+    let k = c.number - 1
+    let locals = [p.solid.moved(c.back)? for p in plain]
+    let (fronts, backs): (Vec<Rim>, Vec<Rim>) = ([], [])
+    for i in 0..plain.len() {
+        for r in rims(i, locals[i], !plain[i].sides[k]) { if plain[i].sides[k] { fronts.push(r.clone()) } else { backs.push(r.clone()) } }
+    }
+    let fences: Vec<Fence> = []
+    for other in earlier { fences.push(other.fence(c, other.tool.reach())) }
+    for other in later { fences.push(other.fence(c, 0.0)) }
+    for front in fronts { for back in backs {
+        let (a, b) = (plain[front.cell].sides.clone(), plain[back.cell].sides.clone())
+        a[k] = false
+        if a != b { continue }
+        let touch = Touch.of(front, back)
+        // pieces that only meet at an edge or a corner have nothing to join
+        if touch.edges.is_empty() { continue }
+        match c.tool {
+            .Pins { .. } => c.place_pins(id, touch, locals[front.cell], locals[back.cell], fences)?
+            .Tails { .. } => c.place_tails(id, touch, locals[front.cell], locals[back.cell], fences)?
+            .Flat => {}
+        }
+    } }
+}
+
+fn Cutter.fence(c: Cutter, seen: Cutter, width: f64) -> Fence { Fence { at: seen.back.point(c.frame.origin), normal: seen.back.vector(c.frame.z), width } }
+
+/// How far joints reach away from the plane
+fn Tool.reach(t: Tool) -> f64 {
+    match t {
+        .Flat => 0.0
+        .Pins { depth, gap, .. } => depth + END.max(gap)
+        .Tails { depth, gap, .. } => depth + gap
+    }
+}
+
+/// The joint in numbers, for the gaps of a printer
+fn Joint.tool(j: Joint, id: str, number: u64, printer: Printer) -> Tool fails { Error } {
+    // the checks look at the material in steps of the wall, and less than this is no wall in any print
+    let least_wall: f64 = 0.1
+    let bad = "the joints of seam $number need sizes of 1 to 1000 mm, a wall of ${plain(least_wall)} to 1000 mm and a count of 1 to 100"
+    match j {
+        .Flat => .Flat
+        .Pins(p) => {
+            let gap = printer.gap(p.fit) + if p.hole { printer.hole(0.0) / 2.0 } else { 0.0 }
+            if !(p.diameter >= 1.0 && p.depth >= 1.0 && p.wall >= least_wall && p.diameter.max(p.depth).max(p.wall) <= 1000.0 && p.count >= 1 && p.count <= 100) { fail problem(.BadModel, id, bad) }
+            if !(gap.abs() < p.diameter / 4.0) { fail problem(.BadModel, id, "the gap of ${plain(gap)} mm does not go with the pins of seam $number") }
+            .Pins { radius: p.diameter / 2.0, gap, depth: p.depth, wall: p.wall, count: p.count, fit: p.fit, hole: p.hole, fixed: p.fixed }
+        }
+        .Dovetails(t) => {
+            let gap = printer.gap(t.fit)
+            if !(t.width >= 1.0 && t.depth >= 1.0 && t.wall >= least_wall && t.width.max(t.depth).max(t.wall) <= 1000.0 && t.count >= 1 && t.count <= 100) { fail problem(.BadModel, id, bad) }
+            if !(gap > 0.0 && gap < t.wall) { fail problem(.BadModel, id, "the gap of ${plain(gap)} mm does not go with the dovetails of seam $number, which have to slide") }
+            .Tails { half: t.width / 2.0, gap, depth: t.depth, wall: t.wall, count: t.count, fit: t.fit }
+        }
+    }
+}
+
+/// A triangle, and the box around it as seen along the pins
+struct Wall { corners: [cad.V3; 3], box: cad.Bounds2 }
+
+/// Nothing of the triangle is closer to a line along the pins than this, squared
+fn Wall.least2(w: Wall, at: cad.V2) -> f64 {
+    let (from, to) = (w.box.low(), w.box.high())
+    let x = (from.x - at.x).max(at.x - to.x).max(0.0)
+    let y = (from.y - at.y).max(at.y - to.y).max(0.0)
+    x * x + y * y
+}
+
+/// The triangles of a cell that a pin of this length can come close to, without the face on the plane
+fn near_plane(s: cad.Solid, within: f64) -> Vec<Wall> {
+    let out: Vec<Wall> = []
+    let (points, corners) = (s.points(), s.corners())
+    for t in 0..(corners.len() / 3) {
+        let q = [points[corners[3 * t]], points[corners[3 * t + 1]], points[corners[3 * t + 2]]]
+        let (low, high) = (q[0].z.min(q[1].z).min(q[2].z), q[0].z.max(q[1].z).max(q[2].z))
+        if low > within || high < -within || low > -ON_PLANE && high < ON_PLANE { continue }
+        let box = cad.Bounds2.around(cad.v2(q[0].x, q[0].y))
+        out.push(Wall { corners: q, box: box.with(cad.v2(q[1].x, q[1].y)).with(cad.v2(q[2].x, q[2].y)) })
+    }
+    out
+}
+
+/// How far the axis of a hole is from the surface of both pieces and from the other seams
+fn axis_room(at: cad.V2, reach: f64, front: [Wall], back: [Wall], fences: [Fence]) -> f64 {
+    let (up, down) = (cad.v3(at.x, at.y, reach), cad.v3(at.x, at.y, -reach))
+    let middle = cad.v3(at.x, at.y, 0.0)
+    let best = std.f64.INFINITY
+    for w in front { if w.least2(at) < best { best = best.min(cad.triangle_gap2([middle, up, up], w.corners)) } }
+    for w in back { if w.least2(at) < best { best = best.min(cad.triangle_gap2([middle, down, down], w.corners)) } }
+    let room = best.sqrt()
+    for f in fences {
+        let (a, b) = (up.minus(f.at).dot(f.normal), down.minus(f.at).dot(f.normal))
+        room = room.min(if a * b <= 0.0 { 0.0 } else { a.abs().min(b.abs()) - f.width })
+    }
+    room
+}
+
+fn Cutter.place_pins(mut c: Cutter, id: str, t: Touch, front: cad.Solid, back: cad.Solid, fences: [Fence]) fails { Error } {
+    let .Pins { radius, gap, wall, count, .. } = c.tool else { return }
+    let hole = radius + gap.max(0.0)
+    let need = hole + wall
+    let reach = c.tool.reach()
+    let (near_front, near_back) = (near_plane(front, reach + need), near_plane(back, reach + need))
+    let circles = t.circles()
+    let good: Vec<cad.V2> = []
+    let best = (t.edges[0].0, 0.0f64)
+    let chosen: Vec<cad.V2> = []
+    // places nearer to the edge only count when the middle of the material has too few
+    for share in [1.0f64, 0.5, 0.0] {
+        for (start, flat) in thinned(pin_places(circles, need, share), need / 2.0) {
+            let at = start
+            let room = flat.min(axis_room(at, reach, near_front, near_back, fences))
+            // walls that lean leave more room beside the middle
+            let step = need / 2.0
+            while flat >= need && room < need && step > 0.1 {
+                let next = (at, room)
+                for (x, y) in [(1.0f64, 0.0f64), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)] {
+                    let p = at.plus(cad.v2(x, y).times(step))
+                    if !t.holds(p) { continue }
+                    let there = t.edge_gap(p).min(axis_room(p, reach, near_front, near_back, fences))
+                    if there > next.1 { next = (p, there) }
+                }
+                if next.1 > room {
+                    at = next.0
+                    room = next.1
+                } else { step /= 2.0 }
+            }
+            if room > best.1 { best = (at, room) }
+            if room >= need - 1e-9 { good.push(at) }
+        }
+        chosen = spread(good, count, 2.0 * hole + wall)
+        if chosen.len() == count { break }
+    }
+    if chosen.len() < count {
+        let place = c.frame.point(cad.v3(best.0.x, best.0.y, 0.0))
+        let found = if good.is_empty() {
+            "the widest place there has ${plain(settled(best.1.max(0.0)))} mm around the middle of a pin, and a pin of ${plain(2.0 * radius)} mm with a wall of ${plain(wall)} mm needs ${plain(settled(need))} mm"
+        } else { "there is room for ${chosen.len()} of $count pins of ${plain(2.0 * radius)} mm" }
+        fail problem(.BadCombination, id, "seam ${c.number} cuts through material that is too thin for its pins, around (${plain(settled(place.x))}, ${plain(settled(place.y))}, ${plain(settled(place.z))}): $found. Move the seam, or use smaller or fewer pins")
+    }
+    for at in chosen { c.features.push(.Pin { at, front: t.front.cell, back: t.back.cell }) }
+}
+
+/// The widest place of each square of this size, since looking at all of them takes long and finds no more room
+fn thinned(middles: [(cad.V2, f64)], size: f64) -> Vec<(cad.V2, f64)> {
+    let out: Vec<(cad.V2, f64)> = []
+    let seen: Map<(i64, i64), u64> = Map.new()
+    for (at, flat) in middles {
+        let square = ((at.x / size).floor().to_i64(), (at.y / size).floor().to_i64())
+        if seen.lookup(square) is .Some(i) {
+            // a hair more is rounding, and must not change the choice
+            if flat > out[i].1 + 1e-6 { out[i] = (at, flat) }
+        } else {
+            seen.insert(square, out.len())
+            out.push((at, flat))
+        }
+    }
+    out
+}
+
+/// Up to `count` places far from each other, and at least `apart`
+fn spread(places: [cad.V2], count: u64, apart: f64) -> Vec<cad.V2> {
+    if places.is_empty() { return [] }
+    let middle = cad.v2(0.0, 0.0)
+    for p in places { middle = middle.plus(p.times(1.0 / places.len().to_f64())) }
+    let out: Vec<cad.V2> = []
+    while out.len() < count {
+        // one pin alone goes to the middle, and several start at the place farthest from it
+        let best = (places[0], -std.f64.INFINITY)
+        for p in places {
+            let far = std.f64.INFINITY
+            for q in out { far = far.min(p.minus(q).len()) }
+            if out.is_empty() { far = if count == 1 { -p.minus(middle).len() } else { p.minus(middle).len() } }
+            // a hair more is rounding, and must not change the choice
+            if far > best.1 + 1e-6 { best = (p, far) }
+        }
+        if !out.is_empty() && best.1 < apart { break }
+        out.push(best.0)
+    }
+    out
+}

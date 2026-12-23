@@ -1,0 +1,81 @@
+namespace doc_examples.features
+
+fn cup() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
+    let block = cad.box(60.0, 40.0, 30.0)?
+    let upright = [cad.v3(0.0, 0.0, 15.0), cad.v3(60.0, 0.0, 15.0), cad.v3(0.0, 40.0, 15.0), cad.v3(60.0, 40.0, 15.0)]
+    let soft = cad.fillet(block, block.edges_at(upright)?, 8.0)?
+    let open = cad.shell(soft, soft.faces_at([cad.v3(30.0, 20.0, 30.0)])?, 1.6)?
+    cad.drill(open, .{ at: cad.v3(30.0, 20.0, 0.0), radius: 2.0, mouth: .Countersink { radius: 3.0, degrees: 90.0 } })?
+}
+
+fn frame() -> cad.Solid fails { cad.ShapeError, cad.DrawingError } {
+    let plate = cad.Loop.rectangle(60.0, 40.0)?.drawing()?.fillet(6.0)?
+    let ring = plate.cut(plate.offset(-5.0)?)?
+    let screw = cad.Loop.circle(1.6)?.drawing()?
+    let holes = screw.copies([
+        cad.Affine2.shift(27.5, 0.0), cad.Affine2.shift(-27.5, 0.0),
+        cad.Affine2.shift(0.0, 17.5), cad.Affine2.shift(0.0, -17.5),
+    ])?
+    ring.cut(holes)?.extrude(2.0)?
+}
+
+test "a cup with a drilled floor" {
+    let made = cup()?
+    let size = made.bounds().size()
+    assert size.x == 60.0 && size.y == 40.0 && size.z == 30.0
+    // open at the top, and the hole goes through the floor
+    assert made.euler() == 0 && made.thinnest_wall()? is .Some(_)
+}
+test "a frame with four screw holes" {
+    let made = frame()?
+    // the plate, its opening and the holes, with round corners of 6 and 1 mm
+    let corners = 4.0 - std.f64.PI
+    let area = 60.0 * 40.0 - 36.0 * corners - (50.0 * 30.0 - corners) - 4.0 * std.f64.PI * 1.6 * 1.6
+    assert (made.volume() / (2.0 * area) - 1.0).abs() < 0.003 && made.euler() == 2 - 2 * 5
+}
+
+fn plate() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
+    let flat = cad.box(40.0, 20.0, 5.0)?
+    let top = cad.v3(10.0, 10.0, 5.0)
+    cad.drill(flat, .{ at: top, axis: cad.Z_AXIS.reversed(), radius: 1.7, mouth: .Countersink { radius: 3.2, degrees: 90.0 } })?
+}
+
+fn bowl() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
+    let fine = cad.Tolerance.new(0.005, 8.0)?
+    let block = cad.box(100.0, 64.0, 28.0)?
+    let soft = cad.fillet(block, block.edges_at([cad.v3(0.0, 0.0, 14.0)])?, 4.0, fine)?
+    cad.shell(soft, soft.faces_at([cad.v3(50.0, 32.0, 28.0)])?, 2.0, fine)?
+}
+
+test "a countersunk hole from the top" {
+    // the plate less a hole of 1.7 mm and the part of the cone that is wider than it, 1.5 mm deep
+    let (hole, head) = (1.7f64, 3.2f64)
+    let cone = 1.5 * (head * head + head * hole + hole * hole) / 3.0 - 1.5 * hole * hole
+    let gone = std.f64.PI * (5.0 * hole * hole + cone)
+    assert ((4000.0 - plate()?.volume()) / gone - 1.0).abs() < 0.005
+}
+test "a bowl with a round and walls of 2 mm" {
+    let made = bowl()?
+    let size = made.bounds().size()
+    assert size.x == 100.0 && size.y == 64.0 && size.z == 28.0
+    assert made.thinnest_wall()? is .Some(wall) && (wall.size - 2.0).abs() <= 0.01
+}
+
+/// The neck of a jar with a thread outside, and its lid with one inside, screwed on
+fn neck_and_lid() -> (cad.Solid, cad.Solid) fails { cad.ShapeError, cad.FeatureError } {
+    // two turns that rise by 4 mm each. The tooth is 1.5 mm high, 3 mm wide at its foot and 0.8 mm at its crest
+    let tooth = cad.RidgeOptions { depth: .Some(1.5), half_width: .Some(1.5), crest: 0.4 }
+    let neck = cad.cut(cad.cylinder(15.0, 20.0)?, cad.cylinder(13.0, 22.0, .{ at: cad.v3(0.0, 0.0, -1.0) })?)?
+    let outer = cad.thread_ridge(15.0, 4.0, 8.0, tooth)?.moved(cad.Affine.shift(cad.v3(0.0, 0.0, 8.0)))?
+
+    let lid = cad.cut(cad.cylinder(19.0, 16.5, .{ at: cad.v3(0.0, 0.0, 6.0) })?, cad.cylinder(17.0, 15.5, .{ at: cad.v3(0.0, 0.0, 5.0) })?)?
+    // the tooth of the lid points inward, and half a rise higher it lies between the turns of the neck
+    let inner = cad.thread_ridge(17.0, 4.0, 8.0, .{ inward: true, ..tooth })?.moved(cad.Affine.shift(cad.v3(0.0, 0.0, 10.0)))?
+    (cad.union(neck, outer)?, cad.union(lid, inner)?)
+}
+
+test "a lid with a given thread sits free on its neck" {
+    let (neck, lid) = neck_and_lid()?
+    let gap = cad.closest_points(neck, lid).distance
+    assert gap > 0.3 && gap < 0.6 && neck.shell_count() == 1 && lid.shell_count() == 1
+}

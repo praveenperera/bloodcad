@@ -11,14 +11,23 @@ pub const MAX_ALL_TRIANGLES: u64 = 5_000_000
 @derive(std.Json) struct RawKind { format: str, version: u64, unit: str }
 @derive(Copy, std.Json) struct RawBed { width: f64, depth: f64 }
 @derive(std.Json) struct RawMaterial { slot: u64, @std.Json(omit_empty) name: Option<str>, @std.Json(omit_empty) color: Option<str> }
-@derive(std.Json) struct RawBody { id: str, mesh: str, sha256: str, @std.Json(omit_empty) material: Option<RawMaterial>, @std.Json(omit_empty) faces: Option<Vec<RawFaces>> }
+@derive(std.Json) struct RawBody {
+    id: str
+    mesh: str
+    sha256: str
+    @std.Json(omit_empty) assembled_mesh: Option<str>
+    @std.Json(omit_empty) material: Option<RawMaterial>
+    @std.Json(omit_empty) faces: Option<Vec<RawFaces>>
+}
 // triangles of the mesh with another filament than the body, by their place in its file
 @derive(std.Json) struct RawFaces { material: RawMaterial, first: u64, count: u64 }
-// a part has either a mesh of its own, or bodies
+// a part has either a mesh of its own, or bodies. `assembled_mesh` is for people and their tools, and no reader here
+// takes it, since it follows from the mesh and `assembly_transform`
 @derive(std.Json) struct RawPart {
     id: str
     @std.Json(omit_empty) mesh: Option<str>
     @std.Json(omit_empty) sha256: Option<str>
+    @std.Json(omit_empty) assembled_mesh: Option<str>
     @std.Json(omit_empty) material: Option<RawMaterial>
     @std.Json(omit_empty) faces: Option<Vec<RawFaces>>
     @std.Json(omit_empty) bodies: Option<Vec<RawBody>>
@@ -28,13 +37,15 @@ pub const MAX_ALL_TRIANGLES: u64 = 5_000_000
 @derive(std.Json) struct RawPlate { number: u64, name: str, parts: Vec<str> }
 @derive(std.Json) struct RawProject { format: str, version: u64, model: Option<str>, unit: str, bed_mm: RawBed, parts: Vec<RawPart>, plates: Vec<RawPlate> }
 
-/// Writes `parts.json` and `parts/<id>.stl`, which `read_project` reads back as the same project
+/// Writes `parts.json` and `parts/<id>.stl`, which `read_project` reads back as the same project, and
+/// `assembled/<id>.stl`, which has the same part where it goes in the finished object
 ///
 /// The bodies of a part with several ones are in `parts/<part id>.<body id>.stl`. Fails with `TooLarge` when
 /// `read_project` would refuse the files for their size
 pub fn Project.parts_files(p: Project) -> Vec<File> fails { Error } {
     let left = MAX_ALL_TRIANGLES
     let files: Vec<File> = []
+    let finished: Vec<File> = []
     let parts: Vec<RawPart> = []
     let plates: Vec<RawPlate> = []
     for i in 0..p.plates.len() {
@@ -43,8 +54,13 @@ pub fn Project.parts_files(p: Project) -> Vec<File> fails { Error } {
             for body in part.bodies {
                 take_triangles(mut left, body.mesh.triangles.len(), "project \"${p.id}\"")?
                 let stl = body.mesh.to_stl()
-                let mesh = if part.bodies.len() == 1 { "parts/${part.id.text}.stl" } else { "parts/${part.id.text}.${body.id.text}.stl" }
-                bodies.push(RawBody { id: body.id.text.clone(), mesh: mesh.clone(), sha256: hash(stl), material: raw_material(body), faces: raw_faces(body) })
+                let name = if part.bodies.len() == 1 { "${part.id.text}.stl" } else { "${part.id.text}.${body.id.text}.stl" }
+                let (mesh, assembled) = ("parts/$name", "assembled/$name")
+                let there = body.mesh.placed(part.in_assembly) catch { Error { kind, reason, .. } =>
+                    fail problem(kind, "part \"${part.id.text}\"", "in its place in the finished object, $reason")
+                }
+                finished.push(File.new(assembled, there.to_stl())?)
+                bodies.push(RawBody { id: body.id.text.clone(), mesh: mesh.clone(), sha256: hash(stl), assembled_mesh: .Some(assembled), material: raw_material(body), faces: raw_faces(body) })
                 files.push(File.new(mesh, stl)?)
             }
             // a body with a name of its own needs a list, even alone
@@ -52,6 +68,7 @@ pub fn Project.parts_files(p: Project) -> Vec<File> fails { Error } {
             parts.push(RawPart {
                 id: part.id.text.clone(), mesh: if plain { .Some(bodies[0].mesh.clone()) } else { .None },
                 sha256: if plain { .Some(bodies[0].sha256.clone()) } else { .None },
+                assembled_mesh: if plain { bodies[0].assembled_mesh.clone() } else { .None },
                 material: if plain { raw_material(part.bodies[0]) } else { .None },
                 faces: if plain { raw_faces(part.bodies[0]) } else { .None },
                 bodies: if plain { .None } else { .Some(bodies.clone()) },
@@ -64,6 +81,7 @@ pub fn Project.parts_files(p: Project) -> Vec<File> fails { Error } {
     let raw = RawProject { format: FORMAT.clone(), version: 1, model: .Some(p.id.clone()), unit: UNIT.clone(), bed_mm, parts, plates }
     let text = std.bytes.of_str("${std.json.encode_pretty(raw)}\n")
     if text.len() > MAX_MANIFEST_BYTES { fail problem(.TooLarge, "project \"${p.id}\"", "its parts.json would have ${text.len()} bytes, and at most $MAX_MANIFEST_BYTES are accepted") }
+    for file in move finished { files.push(file) }
     files.push(File.new("parts.json", text)?)
     files
 }
@@ -131,7 +149,7 @@ priv fn read_part(folder: str, move id: PartId, r: RawPart, mut left: u64) -> Pa
     let bodies: Vec<Body> = []
     match (r.mesh, r.sha256, r.material, r.faces, r.bodies) {
         (.Some(mesh), .Some(sha256), material, faces, .None) => {
-            let alone = RawBody { id: id.text.clone(), mesh: mesh.clone(), sha256: sha256.clone(), material: material.clone(), faces: faces.clone() }
+            let alone = RawBody { id: id.text.clone(), mesh: mesh.clone(), sha256: sha256.clone(), assembled_mesh: .None, material: material.clone(), faces: faces.clone() }
             bodies.push(read_body(folder, alone, mut left) catch { Error { kind, reason, .. } => fail problem(kind, name, reason) })
         }
         (.None, .None, .None, .None, .Some(list)) => {
