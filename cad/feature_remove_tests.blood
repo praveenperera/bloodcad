@@ -50,3 +50,12 @@ test "a solid gets a new size" {
     assert declined(try resize(b)) == .Some(.Mismatch)
     assert declined(try resize(b, .Some(0.0))) == .Some(.BadSize)
 }
+
+test "a place on a round takes the round away, and the walls beside it stay" {
+    let b = box(6.0, 5.0, 4.0)?
+    let s = fillet(b, b.edges_at([v3(6.0, 5.0, 2.0)])?, 1.0)?
+    let bend = v3(5.0 + 0.5f64.sqrt(), 4.0 + 0.5f64.sqrt(), 2.0)
+    assert near(remove_faces(s, s.faces_at([bend])?)?.volume(), 120.0, 1e-9)
+    // two walls alone are no round, and nothing is left that could close them
+    assert (try remove_faces(b, b.faces_at([v3(6.0, 2.0, 2.0), v3(3.0, 5.0, 2.0)])?)) is .Err(.BadEdge)
+}

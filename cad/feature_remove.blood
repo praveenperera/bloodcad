@@ -6,7 +6,8 @@ namespace cad
 /// boss goes away when all of its faces are chosen. So does a slot that is open at its ends, or a notch in an edge or a corner,
 /// between flat faces. A round or a chamfer runs between two faces, and these grow until they
 /// meet in a sharp edge again. That also works for rounds that run around a corner, when all of them are chosen. When neither
-/// works, the faces that go on smoothly from the chosen ones go with them, such as the round at the mouth of a hole
+/// works, the faces that go on smoothly from the chosen ones go with them, such as the round at the mouth of a hole.
+/// Flat walls that `Solid.faces_at` chose along with a round stay
 ///
 /// Round holes that the faces cross, such as an oil bore through a groove, close with them and are drilled again
 ///
@@ -25,6 +26,9 @@ pub fn remove_faces(s: Solid, faces: ChosenFaces) -> Solid fails { FeatureError 
     if !walls {
         let sharp = try t.sharpened(chosen)
         if sharp is .Ok(done) { return done.solid.clone() }
+        // a place on a round chooses the flat walls that it runs into as well, and they stay
+        let strips: Vec<bool> = [chosen[k] && !(t.faces[t.face_of[k]].surface is .Flat { .. }) for k in 0..chosen.len()]
+        if strips != chosen && strips.any({ x => x }) && (try t.sharpened(strips)) is .Ok(done) { return done.solid.clone() }
     }
     let smooth = s.spread_over(chosen, { h => s.is_smooth(h) })
     let more = try s.capped(smooth, view)
