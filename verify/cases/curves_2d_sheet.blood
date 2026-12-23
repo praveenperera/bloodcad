@@ -1,0 +1,91 @@
+namespace cases
+
+fn sheet_cases(mut r: Report) {
+    r.case("sheet-extrude", try sheet_extrude())
+    r.case("sheet-slanted", try sheet_slanted())
+    r.case("sheet-in-plane", try sheet_in_plane())
+    r.case("sheet-two-bodies", try sheet_two_bodies())
+    r.case("sheet-revolve", try sheet_revolve())
+    r.case("sheet-revolve-across", try sheet_revolve_across())
+    r.case("sheet-loft", try sheet_loft())
+    r.case("base-box", try flat_base_box())
+    r.case("punch", try flat_punch(.{}))
+    r.case("punch-blind", try flat_punch(.{ depth: .Some(1.5) }))
+    r.case("punch-draft", try flat_punch(.{ depth: .Some(1.5), draft: 10.0 }))
+    r.case("punch-nothing", try flat_punch_nothing())
+    r.case("face-outline", try flat_face_outline())
+    r.case("face-drawing", try flat_face_drawing())
+    r.case("face-fitted", try flat_face_fitted())
+    r.case("wire-face", try flat_wire_face())
+    r.case("bent-face", try flat_bent_face())
+}
+
+fn flat_plane(name: cad.PlaneName, offset: f64) -> cad.Plane fails { Refused } { need(try cad.Plane.named(name, offset))? }
+fn flat_holed() -> cad.Drawing fails { Refused } {
+    need(try flat_rect_at(6.0, 4.0, 5.0, 1.0)?.cut(flat_circle_at(1.0, 5.5, 1.0)?))?
+}
+
+fn sheet_extrude() -> Found fails { Refused } { one(need(try flat_holed()?.on(flat_plane(.Yz, 3.0)?).extrude(2.5))?)? }
+fn sheet_slanted() -> Found fails { Refused } {
+    // 3 mm along a direction, as brepjs measures it
+    let way = need(try cad.Direction.new(cad.v3(0.3, -1.0, 0.2)))?.vector().times(3.0)
+    one(need(try flat_holed()?.on(flat_plane(.Xz, 1.0)?).extrude_by(way))?)?
+}
+fn sheet_in_plane() -> Found fails { Refused } { one(need(try flat_holed()?.on(flat_plane(.Xy, 0.0)?).extrude_by(cad.v3(1.0, 0.0, 0.0)))?)? }
+fn sheet_two_bodies() -> Found fails { Refused } {
+    let two = need(try flat_rect_at(10.0, 4.0, 0.0, 0.0)?.cut(flat_circle_at(2.5, 1.0, 0.0)?))?
+    one(need(try two.on(flat_plane(.Zx, 2.0)?).extrude(-1.5))?)?
+}
+fn sheet_revolve() -> Found fails { Refused } {
+    let axis = cad.Axis { through: cad.v3(1.0, 0.0, 0.0), direction: cad.Y_AXIS }
+    one(need(try flat_holed()?.on(flat_plane(.Xy, 0.0)?).revolve(axis))?)?
+}
+fn sheet_revolve_across() -> Found fails { Refused } {
+    let axis = cad.Axis { through: cad.v3(5.0, 0.0, 0.0), direction: cad.Y_AXIS }
+    one(need(try flat_rect_at(6.0, 4.0, 5.5, 1.0)?.on(flat_plane(.Xy, 0.0)?).revolve(axis))?)?
+}
+fn sheet_loft() -> Found fails { Refused } {
+    let low = flat_rect_at(8.0, 6.0, 0.0, 0.0)?.on(flat_plane(.Xy, 0.0)?)
+    let high = flat_rect_at(4.0, 2.0, 1.0, 0.5)?.on(flat_plane(.Xy, 5.0)?)
+    one(need(try low.loft([high]))?)?
+}
+fn flat_base_box() -> Found fails { Refused } { one(need(try flat_rect_at(6.0, 4.0, 0.0, 0.0)?.extrude(5.0))?)? }
+fn flat_punch(options: cad.PunchOptions) -> Found fails { Refused } {
+    let hole = need(try flat_rect_at(3.0, 2.0, 1.0, 0.5)?.join(flat_circle_at(1.0, 2.5, 0.5)?))?
+    one(need(try block(10.0, 8.0, 4.0)?.punch(hole.on(flat_plane(.Xy, 2.0)?), options))?)?
+}
+fn flat_punch_nothing() -> Found fails { Refused } {
+    let hole = flat_rect_at(3.0, 2.0, 0.0, 0.0)?.on(flat_plane(.Xy, -9.0)?)
+    one(need(try block(10.0, 8.0, 4.0)?.punch(hole))?)?
+}
+
+/// The top of a block as a sheet
+fn flat_top(s: cad.Solid) -> cad.Sheet fails { Refused } {
+    let top = [t for t in 0..s.triangle_count() if s.normal(t).unit().z > 0.99]
+    need(try s.sheet(need(try s.choose_faces(top))?))?
+}
+fn flat_face_outline() -> Found fails { Refused } {
+    let base = need(try flat_bent()?.extrude(3.0))?
+    let face = flat_top(base)?
+    one(need(try need(try face.drawing().offset(-0.7))?.on(face.plane()).extrude(1.0))?)?
+}
+fn flat_face_fitted() -> Found fails { Refused } {
+    let face = flat_top(block(8.0, 6.0, 2.0)?)?
+    let window = need(try face.fitted(flat_rect_at(0.5, 0.5, 0.5, 0.5)?))?
+    one(need(try window.extrude(1.0))?)?
+}
+fn flat_wire_face() -> Found fails { Refused } {
+    let points = [cad.v3(6.0, 0.0, 0.0), cad.v3(0.0, 6.0, 0.0), cad.v3(0.0, 0.0, 6.0), cad.v3(3.0, -1.0, 4.0), cad.v3(6.0, 0.0, 0.0)]
+    let s = need(try need(try cad.Wire.lines(points))?.sheet())?
+    let hole = need(try cad.Wire.circle(1.0, .{ at: cad.v3(2.0, 2.0, 2.0), axis: s.plane().normal() }))?
+    one(need(try need(try s.with_holes([hole]))?.extrude(2.0))?)?
+}
+fn flat_bent_face() -> Found fails { Refused } {
+    let points = [cad.ORIGIN, cad.v3(4.0, 0.0, 0.0), cad.v3(4.0, 4.0, 1.0), cad.v3(0.0, 4.0, 0.0), cad.ORIGIN]
+    one(need(try need(try need(try cad.Wire.lines(points))?.sheet())?.extrude(2.0))?)?
+}
+fn flat_face_drawing() -> Found fails { Refused } {
+    let face = flat_top(block(8.0, 6.0, 2.0)?)?.plane()
+    let level = need(try cad.Plane.new(face.origin(), cad.X_AXIS, face.normal()))?
+    one(need(try flat_rect_at(2.0, 1.0, 1.0, 0.5)?.on(level).extrude(1.0))?)?
+}

@@ -1,0 +1,245 @@
+namespace stress
+
+/// A family of hard flat inputs, each with its number of seeds in the test
+@derive(Copy, Eq) enum Flat {
+    /// Blocks and round bars on a common grid, so edges coincide and corners touch
+    Grid
+    /// The same grid turned, so shared edges agree only up to rounding
+    Turned
+    /// Edges 1e-1 to 1e-10 mm apart
+    Flush
+    /// Frames with walls down to 0.4 mm
+    Walls
+    /// Sizes from 1 to 400 mm in one drawing
+    Sizes
+    /// Ellipses, dented polygons and smooth curves
+    Bent
+}
+const FLATS: [(str, Flat); 6] =
+    [("grid", .Grid), ("turned", .Turned), ("flush", .Flush), ("walls", .Walls), ("sizes", .Sizes), ("bent", .Bent)]
+
+fn flat_step(mut d: Dice, n: u64) -> f64 { 0.5 * d.pick(n).to_f64() }
+
+fn flat_bar(mut d: Dice, size: f64, step: f64) -> cad.Drawing fails { cad.DrawingError } {
+    // the first word decides the outline, the rest its size and place
+    let w = size * (1.0 + step * d.pick(7).to_f64())
+    let h = size * (1.0 + step * d.pick(7).to_f64())
+    let l: Result<cad.Loop, cad.ShapeError> = match d.pick(4) {
+        0 => try cad.Loop.circle(w / 2.0)
+        1 => try cad.Loop.rounded_rectangle(w, h, w.min(h) / 4.0)
+        _ => try cad.Loop.rectangle(w, h)
+    }
+    let x = size * step * d.pick(12).to_f64()
+    let y = size * step * d.pick(12).to_f64()
+    flat_put(l, cad.Affine2.shift(x, y))?
+}
+fn flat_put(move l: Result<cad.Loop, cad.ShapeError>, m: cad.Affine2) -> cad.Drawing fails { cad.DrawingError } {
+    match l {
+        .Ok(one) => cad.Drawing.from_loops([one])?.moved(m)?
+        .Err(e) => fail .Shape(e)
+    }
+}
+
+fn flat_shape(family: Flat, mut d: Dice) -> cad.Drawing fails { cad.DrawingError } {
+    match family {
+        .Grid | .Turned => cad.Drawing.join_all([flat_bar(mut d, 1.0, 0.5)?, flat_bar(mut d, 1.0, 0.5)?, flat_bar(mut d, 1.0, 0.5)?])?
+        .Flush => {
+            let off = d.tiny(-10.0, -1.0)
+            let turn = cad.Affine2.shift(off, -off)
+            flat_bar(mut d, 1.0, 0.5)?.join(flat_bar(mut d, 1.0, 0.5)?.moved(turn)?)?
+        }
+        .Walls => {
+            let whole = flat_bar(mut d, d.between(3.0, 40.0), 0.5)?
+            whole.cut(whole.offset(-d.between(0.4, 0.6))?)?
+        }
+        .Sizes => flat_bar(mut d, d.between(1.0, 60.0), 1.0)?.join(flat_bar(mut d, d.between(1.0, 3.0), 1.0)?)?
+        .Bent => {
+            let r = d.between(1.0, 5.0)
+            let l: Result<cad.Loop, cad.ShapeError> = match d.pick(4) {
+                0 => try cad.Loop.ellipse(r, d.between(0.5, 4.0))
+                1 => try cad.Loop.polysides(r, 3 + d.pick(5), d.between(-0.15, 0.15) * r)
+                2 => try cad.Loop.soft_rectangle(2.0 * r, r, 0.5 * r, 0.2 * r)
+                _ => try cad.Loop.through(Vec.from_fn<cad.V2>(7) { i => cad.toward(i.to_f64() * 51.0).times(r * d.between(0.8, 1.3)) })
+            }
+            flat_put(l, cad.Affine2.turn(d.between(0.0, 360.0)).then(cad.Affine2.shift(d.between(-4.0, 4.0), d.between(-4.0, 4.0))))?
+        }
+    }
+}
+
+/// How often the loops go around a point, by the angle under which each short line appears
+fn flat_inside(d: cad.Drawing, p: cad.V2) -> bool fails { cad.ShapeError } {
+    let sum: f64 = 0.0
+    for l in d.loops() {
+        let points = l.points(cad.Tolerance.new(0.00005, 10.0)?)?
+        for i in 0..points.len() {
+            let a = points[i].minus(p)
+            let b = points[(i + 1) % points.len()].minus(p)
+            sum += std.f64.atan2(a.cross(b), a.dot(b))
+        }
+    }
+    sum > std.f64.PI
+}
+fn flat_gap(d: cad.Drawing, p: cad.V2) -> f64 {
+    let far = std.f64.INFINITY
+    for l in d.loops() { far = far.min(l.nearest(p).distance) }
+    far
+}
+
+struct FlatVerdict { faults: Vec<str>, refused: Vec<str>, samples: u64, solids: u64 }
+
+fn FlatVerdict.took(mut v: FlatVerdict, name: str, move got: Result<cad.Drawing, cad.DrawingError>) -> Option<cad.Drawing> {
+    match got {
+        .Ok(d) => .Some(d)
+        .Err(e) => {
+            match e {
+                .Nothing => {}
+                // a corner on a corner has no single outline
+                .Touching => v.refused.push(name.clone())
+                _ => {
+                    v.refused.push(name.clone())
+                    v.faults.push("$name fails with ${std.text.show(e)}")
+                }
+            }
+            .None
+        }
+    }
+}
+
+/// Builds a solid and has it checked by code that does not use the library
+fn FlatVerdict.build(mut v: FlatVerdict, name: str, d: cad.Drawing, height: f64) {
+    let c = d.bounds().center()
+    let solid = match (try d.moved(cad.Affine2.shift(-c.x, -c.y))) {
+        .Err(e) => { v.faults.push("$name moves with ${std.text.show(e)}"); return }
+        .Ok(near) => match (try near.extrude(height)) {
+            .Err(e) => { v.faults.push("$name extrudes with ${std.text.show(e)}"); return }
+            .Ok(s) => s
+        }
+    }
+    let wanted = d.area() * height
+    if (solid.volume() - wanted).abs() > height * (0.01 * d.edge_length() + 1e-6) { v.faults.push("$name has the wrong volume") }
+    match (try solid.to_stl()) {
+        .Err(e) => v.faults.push("$name saves with ${std.text.show(e)}")
+        .Ok(bytes) => match (try check.Mesh.parse(bytes)) {
+            .Err(_) => v.faults.push("$name has a bad file")
+            .Ok(m) => { v.solids += 1; if !m.report_here().is_clean() { v.faults.push("$name is not clean") } }
+        }
+    }
+}
+
+fn flat_pair(family: Flat, seed: u64) -> (cad.Drawing, cad.Drawing) fails { cad.DrawingError } {
+    let d = Dice.new(seed)
+    let a = flat_shape(family, mut d)?
+    let b = flat_shape(family, mut d)?
+    if family != .Turned { return (a, b) }
+    let turn = cad.Affine2.turn(d.between(0.0, 360.0))
+    (a.moved(turn)?, b.moved(turn)?)
+}
+
+fn flat_judge(family: Flat, seed: u64) -> FlatVerdict {
+    let d = Dice.new(seed ^ 0x5eed)
+    let v = FlatVerdict { faults: [], refused: [], samples: 0, solids: 0 }
+    let (a, b) = match (try flat_pair(family, seed)) {
+        .Ok(pair) => pair
+        .Err(e) => {
+            // outlines that only touch at a corner make no drawing
+            if e != .Touching { v.faults.push("the shapes fail with ${std.text.show(e)}") }
+            return v
+        }
+    }
+    let height = d.between(0.4, 10.0)
+    let w = d.between(0.2, 0.9)
+    let results = [
+        ("join", v.took("join", try a.join(b))), ("cut", v.took("cut", try a.cut(b))), ("common", v.took("common", try a.common(b))),
+        ("grow", v.took("grow", try a.offset(w))), ("shrink", v.took("shrink", try a.offset(-w))),
+        ("round", v.took_corners("round", try a.fillet(0.1))), ("bevel", v.took_corners("bevel", try a.chamfer(0.1))),
+    ]
+    if v.refused.len() == 0 {
+        let slack = 1e-4 * (a.edge_length() + b.edge_length())
+        let both = flat_area(results[0].1)
+        let less = flat_area(results[1].1)
+        let common = flat_area(results[2].1)
+        if (both + common - a.area() - b.area()).abs() > slack { v.faults.push("join and common have the wrong area") }
+        if (less + common - a.area()).abs() > slack { v.faults.push("cut and common have the wrong area") }
+    }
+    for r in results { if r.1 is .Some(made) { v.build(r.0, made, height) } }
+
+    for i in 0u64..40 {
+        let host = if i % 2 == 0 { a } else { b }
+        let loops = host.loops()
+        let curves = loops[d.pick(loops.len())].curves()
+        let at = curves[d.pick(curves.len())].at(d.between(0.0, 1.0)).plus(cad.toward(d.between(0.0, 360.0)).times(d.tiny(-3.0, 0.5)))
+        let to_a = flat_gap(a, at)
+        if to_a < FLAT_MARGIN || flat_gap(b, at) < FLAT_MARGIN || (to_a - w).abs() < FLAT_MARGIN { continue }
+        let (.Ok(in_a), .Ok(in_b)) = (try flat_inside(a, at), try flat_inside(b, at)) else { continue }
+        v.samples += 1
+        for r in results {
+            let wanted = match r.0 {
+                "join" => in_a || in_b
+                "cut" => in_a && !in_b
+                "common" => in_a && in_b
+                "grow" => in_a || to_a < w
+                "shrink" => in_a && to_a > w
+                // a cut corner leaves no trace far from the corner, and only its solid tells more
+                _ => { continue }
+            }
+            if v.refused.contains(r.0) { continue }
+            // no result now means that nothing is left
+            let got = if r.1 is .Some(made) { (try flat_inside(made, at)).ok() ?? !wanted } else { false }
+            if got != wanted { v.faults.push("${r.0} is wrong at ${at.x} ${at.y}") }
+        }
+    }
+    v
+}
+
+/// Distance a point must keep from every edge to count. Offsets follow curves within 0.0001 mm
+const FLAT_MARGIN: f64 = 3e-4
+
+fn flat_area(d: Option<cad.Drawing>) -> f64 { if d is .Some(some) { some.area() } else { 0.0 } }
+
+/// Corners between short edges have no room for a cut, and a circle has none at all
+fn FlatVerdict.took_corners(mut v: FlatVerdict, name: str, move got: Result<cad.Drawing, cad.DrawingError>) -> Option<cad.Drawing> {
+    if got is .Err(.CornerTooLarge | .NoCorner) { return .None }
+    v.took(name, move got)
+}
+
+struct FlatTally { faults: Vec<str>, cases: u64, refused: u64, samples: u64, solids: u64 }
+
+fn flat_campaign(name: str, family: Flat, first: u64, count: u64) -> FlatTally {
+    let t = FlatTally { faults: [], cases: count, refused: 0, samples: 0, solids: 0 }
+    for seed in first..first + count {
+        let v = flat_judge(family, seed)
+        for f in v.faults { t.faults.push("$name $seed: $f") }
+        t.refused += v.refused.len()
+        t.samples += v.samples
+        t.solids += v.solids
+    }
+    t
+}
+
+/// Runs one family of drawings or all and prints a line per fault. Returns the number of faults, or none for an unknown name
+fn flat_all(name: str, first: u64, count: u64) -> Option<u64> needs { std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    let bad: u64 = 0
+    let known = false
+    for f in FLATS {
+        if name != "all" && name != f.0 { continue }
+        known = true
+        let starts = Vec.from_fn<u64>(count) { i => first + i }
+        let tallies = std.tasks.par_map_dynamic(starts, 1, { s => flat_campaign(f.0, f.1, s, 1) })
+        let sum = FlatTally { faults: [], cases: count, refused: 0, samples: 0, solids: 0 }
+        for t in tallies {
+            for line in t.faults { if sum.faults.len() < 30 { std.sys.Stdio.write_out("  $line\n")? }; sum.faults.push(line.clone()) }
+            sum.refused += t.refused
+            sum.samples += t.samples
+            sum.solids += t.solids
+        }
+        std.sys.Stdio.write_out("${f.0}: ${sum.cases} cases, ${sum.faults.len()} faults, ${sum.refused} results refused, ${sum.samples} points checked, ${sum.solids} solids\n")?
+        bad += sum.faults.len()
+    }
+    if known { .Some(bad) } else { .None }
+}
+
+/// Both drawings of a seed as SVG paths, to look at a fault
+fn flat_show(family: Flat, seed: u64) -> str fails { cad.DrawingError } {
+    let (a, b) = flat_pair(family, seed)?
+    "${a.svg_path()}\n${b.svg_path()}\n"
+}

@@ -1,0 +1,64 @@
+namespace cad
+
+test "outlines become SVG paths with y downward" {
+    let p = Path.start(v2(0.0, 0.0))?
+    assert p.svg_path() == "M 0.0 0.0"
+    p.line_to(v2(4.0, 0.0))?
+    p.arc_through(v2(5.0, 1.0), v2(4.0, 2.0))?
+    p.cubic_to(v2(3.0, 3.0), v2(1.0, 3.0), v2(0.0, 2.5))?
+    assert p.svg_path() == "M 0.0 0.0 L 4.0 0.0 A 1.0 1.0 0.0 0 0 4.0 -2.0 C 3.0 -3.0 1.0 -3.0 0.0 -2.5"
+    assert p.is_counterclockwise()
+    assert Path.close(move p)?.svg_path() == "M 0.0 0.0 L 4.0 0.0 A 1.0 1.0 0.0 0 0 4.0 -2.0 C 3.0 -3.0 1.0 -3.0 0.0 -2.5 L 0.0 0.0 Z"
+    let back = Path.start(v2(0.0, 0.0))?
+    back.sagitta_arc_to(v2(2.0, 0.0), 1.0)?
+    assert !back.is_counterclockwise()
+    // a hole runs the other way, and a stretched circle has the axes of its ellipse
+    let ring = drawing_disc(2.0, 0.0, 0.0)?.cut(drawing_disc(1.0, 0.0, 0.0)?)?
+    let text = ring.svg_path()
+    assert text.contains("2.0 2.0 0.0 0 0") && text.contains("1.0 1.0 0.0 0 1") && !text.contains("1.0 1.0 0.0 0 0")
+    let tilted = drawing_disc(2.0, 0.0, 0.0)?.moved(Affine2.stretch(1.5, v2(1.0, 1.0))?)?.svg_path()
+    assert tilted.contains("A 3.0 2.0 -45.0 0 0") || tilted.contains("A 2.0 3.0 45.0 0 0")
+}
+
+test "points along a loop keep to its curves" {
+    let l = Loop.rounded_rectangle(10.0, 6.0, 1.0)?
+    let points = l.points(Tolerance.new(0.001, 5.0)?)?
+    // eighteen steps of 5 degrees for each corner and one for each side
+    assert points.len() == 4 * 19
+    for p in points { assert l.nearest(p).distance < 1e-12 }
+    assert near(Loop.polygon(points)?.area(), l.area(), 0.01)
+    assert (try Loop.circle(1e5)?.points(Tolerance.new(0.0001, 1.0)?)).err() == .Some(ShapeError.TooFine)
+}
+
+test "loops meet where their edges do" {
+    let l = Loop.rectangle(4.0, 4.0)?
+    assert l.meets(Loop.circle(2.5)?) && l.meets(Loop.circle(2.0)?) && l.meets(l)
+    assert !l.meets(Loop.circle(1.9)?) && !l.meets(Loop.circle(3.0)?) && !l.meets(Loop.circle(1.0)?.moved(Affine2.shift(9.0, 0.0))?)
+}
+
+test "a drawing can do with lines and arcs" {
+    let e = Loop.ellipse(5.0, 3.0)?.drawing()?.cut(Loop.ellipse(2.0, 1.0)?.drawing()?)?
+    for fit in [0.1f64, 0.001] {
+        let arcs = e.as_arcs(fit)?
+        for l in arcs.loops() {
+            for i in 0..l.curves().len() {
+                let c = l.curves()[i]
+                assert c.kind() == .Circle && e.distance_to_edge(c.at(0.5)) <= fit && e.distance_to_edge(c.at(0.3)) <= fit
+                // no corner between two arcs
+                assert c.heading(1.0).minus(l.curves()[(i + 1) % l.curves().len()].heading(0.0)).len() < 1e-6
+            }
+        }
+        assert near(arcs.area(), e.area(), fit * e.edge_length())
+    }
+    assert e.as_arcs(0.1)?.loops()[0].curves().len() < e.as_arcs(0.001)?.loops()[0].curves().len()
+    assert (try e.as_arcs(0.0)).err() == .Some(DrawingError.BadSize)
+    // both edges of a thin wall need their own place
+    let thin = Loop.ellipse(5.0, 3.0)?.drawing()?.cut(Loop.ellipse(4.99, 2.99)?.drawing()?)?
+    assert (try thin.as_arcs(0.3)).is_err()
+}
+
+fn Drawing.distance_to_edge(d: Drawing, p: V2) -> f64 {
+    let far = std.f64.INFINITY
+    for l in d.loops() { far = far.min(l.nearest(p).distance) }
+    far
+}

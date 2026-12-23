@@ -1,0 +1,192 @@
+namespace cad
+
+// ready-made outlines beyond those in path.blood, and loops from finished curves
+
+/// Rectangle with four elliptical corners, centered on the origin
+///
+/// `rx` and `ry` are the half axes of a corner along x and y, at most half of the sides. brepjs
+/// shortens larger ones without a word
+pub fn Loop.soft_rectangle(width: f64, height: f64, rx: f64, ry: f64) -> Loop fails { ShapeError } {
+    if !(width.abs() <= REACH && height.abs() <= REACH) { fail .OutOfReach }
+    if !(rx > JOIN && ry > JOIN && 2.0 * rx <= width + JOIN && 2.0 * ry <= height + JOIN) { fail .Degenerate }
+    let x = width / 2.0
+    let y = height / 2.0
+    let p = Path.start(v2((rx - x).min(0.0), -y))?
+    // each side runs to the next corner, unless the corners leave nothing of it
+    for (side, corner) in [
+        (v2((x - rx).max(0.0), -y), v2(x, (ry - y).min(0.0))), (v2(x, (y - ry).max(0.0)), v2((x - rx).max(0.0), y)),
+        (v2((rx - x).min(0.0), y), v2(-x, (y - ry).max(0.0))), (v2(-x, (ry - y).min(0.0)), v2((rx - x).min(0.0), -y)),
+    ] {
+        if side.minus(p.last).len() > JOIN { p.line_to(side)? }
+        p.ellipse_to(corner, rx, ry, .{ counterclockwise: true })?
+    }
+    Path.close(move p)?
+}
+
+/// Regular polygon around the origin with its first corner above it, `radius` away
+///
+/// With a `sagitta` the sides become arcs. Their middles move out by that much, or in when negative
+pub fn Loop.polysides(radius: f64, sides: u64, sagitta: f64 = 0.0) -> Loop fails { ShapeError } {
+    if !(radius <= REACH && sagitta.abs() <= REACH) { fail .OutOfReach }
+    if sides < 3 || !(radius > JOIN) { fail .Degenerate }
+    if sides > MOST_POINTS { fail .TooFine }
+    let corners = [toward(90.0 + 360.0 * i.to_f64() / sides.to_f64()).times(radius) for i in 0..sides]
+    if sagitta == 0.0 { return Loop.polygon(corners)? }
+    let p = Path.start(corners[0])?
+    // the inside is on the left, so outward is a negative height
+    for i in 1..=sides { p.sagitta_arc_to(corners[i % sides], -sagitta)? }
+    Path.close(move p)?
+}
+
+/// Radius of the largest circle around the origin that fits into `Loop.polysides`
+pub fn polyside_inner_radius(radius: f64, sides: u64, sagitta: f64 = 0.0) -> f64 fails { ShapeError } {
+    let l = Loop.polysides(radius, sides, sagitta)?
+    if !l.surrounds_origin() { fail .Degenerate }
+    l.nearest(v2(0.0, 0.0)).distance
+}
+
+fn Loop.surrounds_origin(l: Loop) -> bool { ((try l.winds_around(v2(0.0, 0.0))).ok() ?? 0) != 0 }
+
+/// A loop out of finished curves, each starting where the last one ends
+///
+/// Ends may be 0.00002 mm apart, and the curves then move to meet
+pub fn Loop.from_curves(curves: [Curve]) -> Loop fails { DrawingError } {
+    if curves.len() == 0 { fail .Nothing }
+    let path = Path.from_curves(curves)?
+    if path.last.minus(path.first).len() > MEET { fail .Apart }
+    drawing_shaped(try Path.close(move path))?
+}
+
+/// An open path out of finished curves, to carry on with the pen
+pub fn Path.from_curves(curves: [Curve]) -> Path fails { DrawingError } {
+    if curves.len() == 0 { fail .Nothing }
+    let p = drawing_shaped(try Path.start(curves[0].from_point()))?
+    for i in 0..curves.len() {
+        let c = curves[i]
+        c.checked()?
+        if c.from_point().minus(p.last).len() > MEET { fail .Apart }
+        // the last curve ends exactly at the start when it comes that close
+        let to = if i + 1 == curves.len() && c.to_point().minus(p.first).len() <= MEET { p.first } else { c.to_point() }
+        p.follow(c.pinned(p.last, to))
+    }
+    p
+}
+
+/// Fails unless the numbers of the curve are usable and agree with each other
+fn Curve.checked(c: Curve) fails { DrawingError } {
+    if !(c.from_point().in_reach() && c.to_point().in_reach()) { fail .Shape(.OutOfReach) }
+    match c {
+        .Line { from, to } => { if to.minus(from).len() <= JOIN { fail .Shape(.Degenerate) } }
+        .Arc { center, u, v, start, sweep, .. } => {
+            if !(center.in_reach() && u.in_reach() && v.in_reach() && start.abs() <= REACH) { fail .Shape(.OutOfReach) }
+            if !(sweep.abs() > 1e-9 && sweep.abs() <= std.f64.TAU + 1e-9) { fail .Shape(.BadAngle) }
+            if u.cross(v).abs() <= 1e-9 * u.len() * v.len() || u.len() <= JOIN || v.len() <= JOIN { fail .Shape(.Degenerate) }
+            if c.raw(0.0).minus(c.from_point()).len() > MEET || c.raw(1.0).minus(c.to_point()).len() > MEET { fail .Apart }
+        }
+        .Bezier { from, a, b, to } => {
+            if !(a.in_reach() && b.in_reach()) { fail .Shape(.OutOfReach) }
+            if a.minus(from).len() + b.minus(a).len() + to.minus(b).len() <= JOIN { fail .Shape(.Degenerate) }
+        }
+    }
+}
+
+/// The straight way between two points
+pub fn Curve.line(from: V2, to: V2) -> Curve fails { ShapeError } {
+    let p = Path.start(from)?
+    p.line_to(to)?
+    p.curves[0]
+}
+/// Circular arc through three points
+pub fn Curve.arc_through(from: V2, middle: V2, to: V2) -> Curve fails { ShapeError } {
+    let p = Path.start(from)?
+    p.arc_through(middle, to)?
+    p.curves[0]
+}
+/// Circular arc that leaves in a direction
+pub fn Curve.tangent_arc(from: V2, leave: V2, to: V2) -> Curve fails { ShapeError } {
+    if !(from.in_reach() && to.in_reach()) { fail .OutOfReach }
+    if to.minus(from).len() <= JOIN { fail .Degenerate }
+    let c = path_tangent(from, path_unit(leave)?, to)
+    if c is .Line { .. } { fail .StraightArc }
+    c
+}
+/// Bezier curve with two control points
+pub fn Curve.bezier(from: V2, a: V2, b: V2, to: V2) -> Curve fails { ShapeError } {
+    let p = Path.start(from)?
+    p.cubic_to(a, b, to)?
+    p.curves[0]
+}
+
+/// Part of an ellipse from one angle to another, or all of it from 0 to 360
+///
+/// Angles are in degrees from its first half axis, which itself is turned by `rotation`. A second
+/// angle below the first runs clockwise
+pub fn Curve.ellipse_arc(center: V2, rx: f64, ry: f64, from_degrees: f64, to_degrees: f64, rotation: f64 = 0.0) -> Curve fails { ShapeError } {
+    if !(center.in_reach() && v2(rx, ry).in_reach() && from_degrees.abs() <= REACH && rotation.abs() <= REACH) { fail .OutOfReach }
+    if !(rx > JOIN && ry > JOIN) { fail .Degenerate }
+    let turn = to_degrees - from_degrees
+    if !(turn.abs() > 1e-6 && turn.abs() <= 360.0) { fail .BadAngle }
+    let u = toward(rotation).times(rx)
+    let v = toward(rotation).left().times(ry)
+    let a = toward(from_degrees)
+    let b = toward(to_degrees)
+    Curve.Arc {
+        from: center.plus(u.times(a.x)).plus(v.times(a.y)), to: center.plus(u.times(b.x)).plus(v.times(b.y)), center, u, v,
+        start: from_degrees * std.f64.PI / 180.0, sweep: turn * std.f64.PI / 180.0,
+    }
+}
+/// A full circle as one curve
+pub fn Curve.circle(center: V2, radius: f64) -> Curve fails { ShapeError } { Curve.ellipse_arc(center, radius, radius, 0.0, 360.0)? }
+
+/// Moves the curve sideways, to the left when positive
+///
+/// Lines and circles give one curve. An ellipse or Bezier gives arcs within 0.0001 mm. Fails when a
+/// bend is too tight for the distance
+pub fn Curve.offset(c: Curve, distance: f64) -> Vec<Curve> fails { DrawingError } {
+    if !(distance.abs() <= REACH) { fail .Shape(.OutOfReach) }
+    let out: Vec<Curve> = []
+    for a in drawing_shaped(try c.as_arcs(OFFSET_FIT))? {
+        let from = a.from_point().plus(a.heading(0.0).left().times(distance))
+        let to = a.to_point().plus(a.heading(1.0).left().times(distance))
+        match a {
+            .Arc { center, u, v, start, sweep, .. } => {
+                let r = u.len()
+                let wide = if u.cross(v) * sweep > 0.0 { r - distance } else { r + distance }
+                if wide <= MEET { fail .CornerTooLarge }
+                out.push(Curve.Arc { from, to, center, u: u.times(wide / r), v: v.times(wide / r), start, sweep })
+            }
+            _ => { out.push(Curve.Line { from, to }) }
+        }
+    }
+    out
+}
+
+/// Moves, turns, mirrors or stretches the curve
+pub fn Curve.placed(c: Curve, m: Affine2) -> Curve fails { DrawingError } {
+    let moved = c.moved(m)
+    moved.checked()?
+    moved
+}
+
+/// Stretches along both axes and keeps `center` in place. Negative factors mirror
+pub fn Affine2.scale(x: f64, y: f64, center: V2 = V2 { x: 0.0, y: 0.0 }) -> Affine2 {
+    Affine2 { x: v2(x, 0.0), y: v2(0.0, y), origin: v2(center.x * (1.0 - x), center.y * (1.0 - y)) }
+}
+/// Turns counterclockwise around any point
+pub fn Affine2.turn_about(degrees: f64, center: V2) -> Affine2 {
+    let m = Affine2.turn(degrees)
+    Affine2 { origin: center.minus(m.vector(center)), ..m }
+}
+/// Mirrors at the line through a point along a direction
+pub fn Affine2.mirror(through: V2, along: V2) -> Affine2 fails { ShapeError } {
+    let d = path_unit(along)?
+    let m = Affine2 { x: v2(2.0 * d.x * d.x - 1.0, 2.0 * d.x * d.y), y: v2(2.0 * d.x * d.y, 2.0 * d.y * d.y - 1.0), origin: v2(0.0, 0.0) }
+    Affine2 { origin: through.minus(m.vector(through)), ..m }
+}
+/// Stretches along a direction only, and keeps the line across it through `center` in place
+pub fn Affine2.stretch(factor: f64, along: V2, center: V2 = V2 { x: 0.0, y: 0.0 }) -> Affine2 fails { ShapeError } {
+    let d = path_unit(along)?
+    let k = factor - 1.0
+    let m = Affine2 { x: v2(1.0 + k * d.x * d.x, k * d.x * d.y), y: v2(k * d.x * d.y, 1.0 + k * d.y * d.y), origin: v2(0.0, 0.0) }
+    Affine2 { origin: center.minus(m.vector(center)), ..m }
+}

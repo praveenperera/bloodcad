@@ -1,0 +1,137 @@
+namespace cad
+
+fn path_close(a: V2, x: f64, y: f64, slack: f64) -> bool { a.minus(v2(x, y)).len() <= slack }
+
+fn curve_arc_of(points: [V2; 3]) -> Curve fails { ShapeError } {
+    let p = Path.start(points[0])?
+    p.arc_through(points[1], points[2])?
+    p.curves()[0]
+}
+
+test "a curve knows its points, length, box and nearest place" {
+    let half = curve_arc_of([v2(-2.0, 0.0), v2(0.0, 2.0), v2(2.0, 0.0)])?
+    assert half.kind() == .Circle
+    assert near(half.length(), 2.0 * std.f64.PI, 1e-12)
+    assert path_close(half.at(0.5), 0.0, 2.0, 1e-12) && path_close(half.heading(0.5), 1.0, 0.0, 1e-12)
+    let b = half.bounds()
+    assert path_close(b.low(), -2.0, 0.0, 1e-12) && path_close(b.high(), 2.0, 2.0, 1e-12)
+    let on = half.nearest(v2(3.0, 3.0))
+    assert near(on.distance, 18.0f64.sqrt() - 2.0, 1e-12) && path_close(on.at, 2.0f64.sqrt(), 2.0f64.sqrt(), 1e-12)
+    assert half.holds(v2(1.2, 1.6)) && !half.holds(v2(1.2, 1.6001)) && !half.holds(v2(0.0, -2.0))
+    // below the arc the ends are nearest
+    assert near(half.nearest(v2(1.0, -5.0)).distance, 26.0f64.sqrt(), 1e-12)
+    // y = x² from -1 to 1 as a Bezier
+    let bowl = Curve.Bezier { from: v2(-1.0, 1.0), a: v2(-1.0 / 3.0, -1.0 / 3.0), b: v2(1.0 / 3.0, -1.0 / 3.0), to: v2(1.0, 1.0) }
+    assert path_close(bowl.at(0.75), 0.5, 0.25, 1e-12) && near(bowl.bounds().low().y, 0.0, 1e-12)
+    let five = 5.0f64.sqrt()
+    assert near(bowl.length(), five + std.f64.ln(2.0 + five) / 2.0, 1e-10)
+    // the parabola comes closest to (0, 1) at x² = 1/2
+    assert near(bowl.nearest(v2(0.0, 1.0)).distance, 0.75f64.sqrt(), 1e-12)
+}
+
+test "the nearest place is found however close others are" {
+    // four places at a right angle to the way lie within the first hundredth of this curve
+    let hook = Curve.bezier(v2(0.225, -0.004875), v2(-9.775, 0.2534583333333333), v2(313.55833333333334, -14.488208333333333), v2(970.225, 955.770125))?
+    assert hook.nearest(hook.at(0.005)).distance < 1e-9 && hook.holds(hook.at(0.005))
+    // both sides of a flat ellipse are 0.1 mm apart here
+    let flat = Curve.ellipse_arc(v2(0.0, 0.0), 1000.0, 1.0, -6.0, 200.0)?
+    for t in [0.001f64, 0.04, 0.05, 0.3] {
+        assert flat.nearest(flat.at(t)).distance < 1e-9 && flat.reversed().nearest(flat.at(t)).distance < 1e-9
+    }
+    // the center of an ellipse is nearest to the ends of its short axis
+    assert near(Curve.ellipse_arc(v2(1.0, 2.0), 3.0, 2.0, 10.0, 350.0)?.nearest(v2(1.0, 2.0)).distance, 2.0, 1e-12)
+}
+
+test "no sampled point is nearer than the nearest place" (seed: u64) {
+    let r = Rolls { state: seed * 6421 + 17 }
+    for i in 0..40 {
+        let size = std.f64.pow(10.0, r.between(-1.0, 2.5))
+        let c = if i % 2 == 0 {
+            Curve.bezier(v2(r.between(-1.0, 1.0), 0.0), v2(r.between(-size, size), r.between(-1.0, 1.0)), v2(r.between(-size, size), r.between(-size, size)), v2(r.between(-size, size), 1.0))?
+        } else {
+            let start = r.between(-180.0, 180.0)
+            Curve.ellipse_arc(v2(0.0, 0.0), size, 1.0, start, start + r.between(10.0, 359.0), r.between(0.0, 90.0))?
+        }
+        let on = c.at(r.between(0.0, 1.0))
+        assert c.nearest(on).distance < 1e-9
+        let p = on.plus(v2(r.between(-1.0, 1.0), r.between(-1.0, 1.0)))
+        let found = c.nearest(p).distance
+        for k in 0..=2000 { assert c.at(k.to_f64() / 2000.0).minus(p).len() > found - 1e-9 }
+    }
+}
+
+test "cut pieces add up to the curve" {
+    let c = Curve.Bezier { from: v2(0.0, 0.0), a: v2(1.0, 3.0), b: v2(4.0, -2.0), to: v2(5.0, 1.0) }
+    let parts = c.split([0.7, 0.2, 0.0, 1.0])
+    assert parts.len() == 3
+    assert near(parts[0].length() + parts[1].length() + parts[2].length(), c.length(), 1e-10)
+    let p = c.at(0.45)
+    assert path_close(parts[1].at(0.5), p.x, p.y, 1e-12)
+    assert near(c.trimmed(0.2, 0.7)?.length(), parts[1].length(), 1e-12)
+    assert (try c.trimmed(0.7, 0.2)).err() == .Some(ShapeError.Degenerate)
+    assert (try c.trimmed(0.0, 1.5)).err() == .Some(ShapeError.Degenerate)
+}
+
+/// Checks points that two curves share, in any order
+fn curve_shares(found: [Shared], points: [V2]) -> bool {
+    if found.len() != points.len() { return false }
+    for p in points {
+        let hit = false
+        for f in found { if f is .Point(q) { if q.minus(p).len() <= 1e-9 { hit = true } } }
+        if !hit { return false }
+    }
+    true
+}
+
+test "curves meet where algebra says" {
+    let line = Curve.Line { from: v2(-5.0, 0.6), to: v2(5.0, 0.6) }
+    let round = curve_arc_of([v2(-1.0, 0.0), v2(0.0, 1.0), v2(1.0, 0.0)])?
+    assert curve_shares(line.meets(round), [v2(-0.8, 0.6), v2(0.8, 0.6)])
+    let bowl = Curve.Bezier { from: v2(-1.0, 1.0), a: v2(-1.0 / 3.0, -1.0 / 3.0), b: v2(1.0 / 3.0, -1.0 / 3.0), to: v2(1.0, 1.0) }
+    // x² = y and x² + y² = 1
+    let y = (5.0f64.sqrt() - 1.0) / 2.0
+    assert curve_shares(bowl.meets(round), [v2(-y.sqrt(), y), v2(y.sqrt(), y)])
+    // the lines touch without crossing
+    assert curve_shares(Curve.Line { from: v2(-3.0, 1.0), to: v2(4.0, 1.0) }.meets(round), [v2(0.0, 1.0)])
+    assert Curve.Line { from: v2(-3.0, 1.1), to: v2(4.0, 1.1) }.meets(round).len() == 0
+    assert near(Curve.Line { from: v2(-3.0, 1.1), to: v2(4.0, 1.1) }.gap(round), 0.1, 1e-12)
+    // two parts of one line and of one circle
+    let .Stretch { from, to } = Curve.Line { from: v2(0.0, 0.0), to: v2(4.0, 0.0) }.meets(Curve.Line { from: v2(6.0, 0.0), to: v2(1.0, 0.0) })[0] else { assert false; return }
+    assert near(from, 0.25, 1e-12) && near(to, 1.0, 1e-12)
+    let quarter = curve_arc_of([v2(0.0, 1.0), v2(0.5f64.sqrt(), 0.5f64.sqrt()), v2(1.0, 0.0)])?
+    let .Stretch { from, to } = round.meets(quarter)[0] else { assert false; return }
+    assert near(from, 0.5, 1e-9) && near(to, 1.0, 1e-9)
+}
+
+test "the search for a meeting ends when stored ends lie beside their curve" {
+    // joining close points may move an end by up to 0.00002 mm. Halving such an arc never brought its first
+    // point any closer to its second
+    let half = std.f64.PI / 2.0
+    let arc = Curve.Arc { from: v2(5.0 + 1.9e-5, 0.0), to: v2(0.0, 5.0), center: v2(0.0, 0.0), u: v2(5.0, 0.0), v: v2(0.0, 5.0), start: 0.0, sweep: half }
+    for lean in [0.0f64, 1e-6, 1e-4, 1e-2] {
+        let side = Curve.Line { from: v2(5.0 + 1.9e-5, -3.0), to: v2(5.0 + 1.9e-5 + lean, 0.0) }
+        let m = arc.meets(side)
+        assert m.len() <= 1
+        let across = Curve.Line { from: v2(5.0, -1.0), to: v2(4.0, 4.0) }
+        let .Point(p) = arc.meets(across)[0] else { assert false; return }
+        assert near(p.len(), 5.0, 1e-9) && near(5.0 * (5.0 - p.x), p.y + 1.0, 1e-9)
+    }
+}
+
+test "no sampled points of two curves are closer than their distance" (seed: u64) {
+    let r = Rolls { state: seed * 5237 + 29 }
+    for i in 0..30 {
+        let pair: Vec<Curve> = []
+        for k in 0..2 {
+            let away = v2(12.0 * k.to_f64(), 0.0)
+            pair.push(if (i + k) % 3 == 0 {
+                Curve.ellipse_arc(away, r.between(1.0, 9.0), 1.0, 0.0, r.between(20.0, 359.0), r.between(0.0, 180.0))?
+            } else {
+                Curve.bezier(away.plus(v2(r.between(-9.0, 9.0), r.between(-9.0, 9.0))), away.plus(v2(r.between(-20.0, 20.0), r.between(-20.0, 20.0))), away.plus(v2(r.between(-20.0, 20.0), r.between(-20.0, 20.0))), away.plus(v2(r.between(-9.0, 9.0), r.between(-9.0, 9.0))))?
+            })
+        }
+        let gap = pair[0].gap(pair[1])
+        for k in 0..=1000 { assert pair[0].nearest(pair[1].at(k.to_f64() / 1000.0)).distance > gap - 1e-9 }
+        assert near(pair[1].gap(pair[0]), gap, 1e-6)
+    }
+}

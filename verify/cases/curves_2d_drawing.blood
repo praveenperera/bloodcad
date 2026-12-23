@@ -1,0 +1,137 @@
+namespace cases
+
+fn drawing_cases(mut r: Report) {
+    r.case("join", try flat_mixed("join"))
+    r.case("cut", try flat_mixed("cut"))
+    r.case("common", try flat_mixed("common"))
+    r.case("cut-in-two", try flat_cut_in_two())
+    r.case("cut-everything", try flat_cut_everything())
+    r.case("join-splines", try flat_join_splines())
+    r.case("fillet", try flat_fillet())
+    r.case("chamfer", try flat_chamfer())
+    r.case("fillet-some", try flat_fillet_some())
+    r.case("fillet-too-large", try flat_fillet_too_large())
+    r.case("offset-round", try flat_offset(0.8, .Round))
+    r.case("offset-bevel", try flat_offset(0.8, .Bevel))
+    r.case("offset-miter", try flat_offset(0.8, .Miter))
+    r.case("offset-inward", try flat_offset(-0.8, .Round))
+    r.case("offset-ring", try flat_offset_ring())
+    r.case("offset-ellipse", try flat_offset_ellipse())
+    r.case("offset-away", try flat_offset_away())
+    r.case("maps", try flat_maps())
+    r.case("nested-loops", try flat_nested_loops())
+    r.case("measures", try flat_measures())
+    r.case("svg-path", try flat_svg_path())
+    r.case("points-along", try flat_points_along())
+    r.case("as-arcs", try flat_as_arcs())
+    r.case("loops-meet", try flat_loops_meet())
+    r.case("directions", try flat_directions())
+}
+
+fn flat_circle_at(r: f64, x: f64, y: f64) -> cad.Drawing fails { Refused } {
+    need(try need(try need(try cad.Loop.circle(r))?.moved(cad.Affine2.shift(x, y)))?.drawing())?
+}
+fn flat_rect_at(w: f64, h: f64, x: f64, y: f64) -> cad.Drawing fails { Refused } {
+    need(try need(try need(try cad.Loop.rectangle(w, h))?.moved(cad.Affine2.shift(x, y)))?.drawing())?
+}
+/// An L whose corners have different angles
+fn flat_bent() -> cad.Drawing fails { Refused } {
+    need(try lines([flat_at(0.0, 0.0), flat_at(9.0, 0.0), flat_at(8.0, 3.0), flat_at(3.0, 4.0), flat_at(2.0, 8.0), flat_at(-1.0, 7.0)])?.drawing())?
+}
+
+fn flat_mixed(way: str) -> Found fails { Refused } {
+    let a = need(try flat_bent()?.join(flat_circle_at(2.0, 8.0, 2.0)?))?
+    let b = flat_rect_at(6.0, 3.0, 6.0, 3.5)?
+    let made = match way { "join" => need(try a.join(b))?, "cut" => need(try a.cut(b))?, _ => need(try a.common(b))? }
+    flat(made)?
+}
+fn flat_cut_in_two() -> Found fails { Refused } { flat(need(try flat_rect_at(10.0, 4.0, 0.0, 0.0)?.cut(flat_circle_at(2.5, 1.0, 0.0)?))?)? }
+fn flat_cut_everything() -> Found fails { Refused } { flat(need(try flat_rect_at(2.0, 2.0, 0.0, 0.0)?.cut(flat_circle_at(3.0, 0.0, 0.0)?))?)? }
+fn flat_join_splines() -> Found fails { Refused } {
+    let p = flat_pen(0.0, 0.0)?
+    need(try p.cubic_to(flat_at(3.0, -3.0), flat_at(7.0, 4.0), flat_at(9.0, 0.0)))?
+    need(try p.cubic_to(flat_at(9.0, 5.0), flat_at(1.0, 6.0), flat_at(0.0, 0.0)))?
+    let leaf = need(try need(try cad.Path.close(move p))?.drawing())?
+    let round = need(try need(try cad.Loop.ellipse(3.0, 1.5))?.drawing())?
+    let turned = need(try round.moved(cad.Affine2.turn(30.0).then(cad.Affine2.shift(7.0, 3.0))))?
+    flat(need(try leaf.join(turned))?)?
+}
+
+fn flat_fillet() -> Found fails { Refused } { flat(need(try flat_bent()?.fillet(0.6))?)? }
+fn flat_chamfer() -> Found fails { Refused } { flat(need(try flat_bent()?.chamfer(0.6))?)? }
+fn flat_fillet_some() -> Found fails { Refused } {
+    let holed = need(try flat_rect_at(10.0, 6.0, 0.0, 0.0)?.cut(flat_rect_at(4.0, 2.0, 0.0, 0.0)?))?
+    flat(need(try holed.cut_corners_where(.Round(0.7)) { c => c.at.x > 0.0 })?)?
+}
+fn flat_fillet_too_large() -> Found fails { Refused } { flat(need(try flat_rect_at(4.0, 4.0, 0.0, 0.0)?.fillet(3.0))?)? }
+
+fn flat_offset(by: f64, join: cad.CornerJoin) -> Found fails { Refused } { flat(need(try flat_bent()?.offset(by, join))?)? }
+fn flat_offset_ring() -> Found fails { Refused } {
+    let ring = need(try flat_rect_at(10.0, 6.0, 0.0, 0.0)?.cut(flat_circle_at(1.5, 1.0, 0.0)?))?
+    flat(need(try ring.offset(0.5))?)?
+}
+fn flat_offset_ellipse() -> Found fails { Refused } {
+    let e = need(try need(try cad.Loop.ellipse(5.0, 3.0))?.drawing())?
+    Found.new().part("part", need(try need(try e.offset(1.0))?.extrude(2.0))?)?
+}
+fn flat_offset_away() -> Found fails { Refused } { flat(need(try flat_rect_at(10.0, 6.0, 0.0, 0.0)?.offset(-4.0))?)? }
+
+fn flat_maps() -> Found fails { Refused } {
+    let d = flat_bent()?
+    d = need(try d.moved(cad.Affine2.scale(1.5, 1.5, d.bounds().center())))?
+    d = need(try d.moved(cad.Affine2.turn_about(25.0, flat_at(1.0, 2.0))))?
+    d = need(try d.moved(need(try cad.Affine2.mirror(flat_at(1.0, 0.0), flat_at(1.0, 2.0)))?))?
+    d = need(try d.moved(need(try cad.Affine2.stretch(1.4, flat_at(1.0, 1.0), flat_at(2.0, 0.0)))?))?
+    flat(d)?
+}
+fn flat_nested_loops() -> Found fails { Refused } {
+    let loops: Vec<cad.Loop> = []
+    for r in [2.0f64, 8.0, 4.0, 6.0] { loops.push(need(try cad.Loop.circle(r))?) }
+    flat(need(try cad.Drawing.from_loops(loops))?)?
+}
+fn flat_measures() -> Found fails { Refused } {
+    let d = need(try flat_bent()?.join(flat_circle_at(2.0, 8.0, 2.0)?))?
+    let b = d.bounds()
+    Found.new().value("box", .Bounds([b.low().x, b.low().y, 0.0, b.high().x, b.high().y, 0.0]))
+        .value("width", .Length(b.width())).value("height", .Length(b.height()))
+        .value("inside", .Flag(d.side_of(flat_at(9.5, 2.5)) == .Inside)).value("outside", .Flag(d.side_of(flat_at(5.0, 5.0)) == .Inside))
+}
+
+/// A closed path with every kind of curve
+fn flat_every_kind() -> cad.Drawing fails { Refused } {
+    let p = flat_pen(0.0, 0.0)?
+    need(try p.line_to(flat_at(5.0, 0.0)))?
+    need(try p.arc_through(flat_at(6.5, 1.0), flat_at(6.0, 3.0)))?
+    need(try p.ellipse_to(flat_at(2.0, 5.0), 3.0, 2.0, .{ rotation: 30.0, counterclockwise: true }))?
+    need(try p.cubic_to(flat_at(1.0, 6.0), flat_at(-2.0, 4.0), flat_at(0.0, 2.0)))?
+    need(try need(try cad.Path.close(move p))?.drawing())?
+}
+fn flat_svg_path() -> Found fails { Refused } {
+    // brepjs reads the text back and builds a slab from it
+    let bytes: Vec<u8> = []
+    bytes.push_str(flat_every_kind()?.svg_path())
+    flat(flat_every_kind()?)?.file("outline.txt", bytes)
+}
+fn flat_points_along() -> Found fails { Refused } {
+    let points = need(try flat_every_kind()?.loops()[0].points(need(try cad.Tolerance.new(0.005, 5.0))?))?
+    let part = need(try need(try need(try cad.Loop.polygon(points))?.drawing())?.extrude(2.0))?
+    Found.new().part("part", part)?
+}
+fn flat_as_arcs() -> Found fails { Refused } {
+    let d = need(try need(try cad.Loop.ellipse(5.0, 3.0))?.drawing())?
+    Found.new().part("part", need(try need(try d.as_arcs(0.002))?.extrude(2.0))?)?
+}
+fn flat_loops_meet() -> Found fails { Refused } {
+    let f = Found.new()
+    for (name, r) in [("inside", 1.4f64), ("touching", 1.5), ("across", 1.6), ("around", 3.0)] {
+        f = (move f).value(name, .Flag(need(try cad.Loop.rectangle(4.0, 3.0))?.meets(need(try cad.Loop.circle(r))?)))
+    }
+    f
+}
+fn flat_directions() -> Found fails { Refused } {
+    let left = flat_pen(0.0, 0.0)?
+    for (x, y) in [(3.0f64, 0.0f64), (3.0, 2.0), (1.0, 4.0)] { need(try left.line(x, y))? }
+    let right = flat_pen(0.0, 0.0)?
+    need(try right.arc_through(flat_at(1.0, 1.0), flat_at(3.0, 0.0)))?
+    Found.new().value("left", .Flag(left.is_counterclockwise())).value("right", .Flag(right.is_counterclockwise()))
+}

@@ -173,261 +173,261 @@ foundation	later	WorkerPool.inFlight	worker/workerPool	n/a			runs WebAssembly ke
 foundation	later	WorkerPool.init	worker/workerPool	n/a			runs WebAssembly kernels in Web Workers
 foundation	later	WorkerPoolOptions{wasmUrl workers}	worker/workerPool	n/a			runs WebAssembly kernels in Web Workers
 foundation	later	createWorkerPool	worker/workerPool	n/a			runs WebAssembly kernels in Web Workers
-curves-2d	printing	BaseSketcher2d	2d/blueprints/baseSketcher2d	missing			Path has only lines, tangent arcs and arcs through a point, all to absolute points
-curves-2d	printing	BaseSketcher2d.bezierCurveTo	2d/blueprints/baseSketcher2d	missing			Path has only lines, tangent arcs and arcs through a point, all to absolute points
-curves-2d	printing	BaseSketcher2d.bulgeArc	2d/blueprints/baseSketcher2d	missing			Path has only lines, tangent arcs and arcs through a point, all to absolute points
-curves-2d	printing	BaseSketcher2d.bulgeArcTo	2d/blueprints/baseSketcher2d	missing			Path has only lines, tangent arcs and arcs through a point, all to absolute points
-curves-2d	printing	BaseSketcher2d.cubicBezierCurveTo	2d/blueprints/baseSketcher2d	missing			Path has only lines, tangent arcs and arcs through a point, all to absolute points
-curves-2d	printing	BaseSketcher2d.customCorner	2d/blueprints/baseSketcher2d	missing			Path has only lines, tangent arcs and arcs through a point, all to absolute points
-curves-2d	printing	BaseSketcher2d.ellipse	2d/blueprints/baseSketcher2d	missing			Path has only lines, tangent arcs and arcs through a point, all to absolute points
-curves-2d	printing	BaseSketcher2d.ellipseTo	2d/blueprints/baseSketcher2d	missing			Path has only lines, tangent arcs and arcs through a point, all to absolute points
-curves-2d	printing	BaseSketcher2d.hBulgeArc	2d/blueprints/baseSketcher2d	missing			Path has only lines, tangent arcs and arcs through a point, all to absolute points
-curves-2d	printing	BaseSketcher2d.hLine	2d/blueprints/baseSketcher2d	missing			Path has only lines, tangent arcs and arcs through a point, all to absolute points
-curves-2d	printing	BaseSketcher2d.hLineTo	2d/blueprints/baseSketcher2d	missing			Path has only lines, tangent arcs and arcs through a point, all to absolute points
-curves-2d	printing	BaseSketcher2d.hSagittaArc	2d/blueprints/baseSketcher2d	missing			Path has only lines, tangent arcs and arcs through a point, all to absolute points
-curves-2d	printing	BaseSketcher2d.halfEllipse	2d/blueprints/baseSketcher2d	missing			Path has only lines, tangent arcs and arcs through a point, all to absolute points
-curves-2d	printing	BaseSketcher2d.halfEllipseTo	2d/blueprints/baseSketcher2d	missing			Path has only lines, tangent arcs and arcs through a point, all to absolute points
-curves-2d	printing	BaseSketcher2d.line	2d/blueprints/baseSketcher2d	missing			Path has only lines, tangent arcs and arcs through a point, all to absolute points
+curves-2d	printing	BaseSketcher2d	2d/blueprints/baseSketcher2d	done	cad.Path	case:curves-2d/pen-relative; case:curves-2d/polygon	
+curves-2d	printing	BaseSketcher2d.bezierCurveTo	2d/blueprints/baseSketcher2d	done	cad.Path.bezier_to	case:curves-2d/pen-beziers; cad.Bezier curves of any degree and smooth curves	with three or more control points it becomes cubics that stay within 0.00001 mm
+curves-2d	printing	BaseSketcher2d.bulgeArc	2d/blueprints/baseSketcher2d	done	cad.Path.bulge_arc	case:curves-2d/pen-arcs; cad.arcs by height, bulge and ellipse	
+curves-2d	printing	BaseSketcher2d.bulgeArcTo	2d/blueprints/baseSketcher2d	done	cad.Path.bulge_arc_to	case:curves-2d/pen-arcs; cad.arcs by height, bulge and ellipse	
+curves-2d	printing	BaseSketcher2d.cubicBezierCurveTo	2d/blueprints/baseSketcher2d	done	cad.Path.cubic_to	case:curves-2d/pen-beziers; cad.Bezier curves of any degree and smooth curves	
+curves-2d	printing	BaseSketcher2d.customCorner	2d/blueprints/baseSketcher2d	done	cad.Path.cut_corner; cad.CornerCut	case:curves-2d/pen-corners; case:curves-2d/pen-dogbone; cad.corners are rounded, beveled and opened up	it is called after the second edge instead of between the two; a corner that does not fit is refused
+curves-2d	printing	BaseSketcher2d.ellipse	2d/blueprints/baseSketcher2d	done	cad.Path.ellipse	case:curves-2d/pen-ellipses; cad.arcs by height, bulge and ellipse	
+curves-2d	printing	BaseSketcher2d.ellipseTo	2d/blueprints/baseSketcher2d	done	cad.Path.ellipse_to; cad.EllipseOptions	case:curves-2d/pen-ellipses; cad.arcs by height, bulge and ellipse	
+curves-2d	printing	BaseSketcher2d.hBulgeArc	2d/blueprints/baseSketcher2d	done	cad.Path.h_bulge_arc	case:curves-2d/pen-arcs; cad.arcs by height, bulge and ellipse	
+curves-2d	printing	BaseSketcher2d.hLine	2d/blueprints/baseSketcher2d	done	cad.Path.h_line	case:curves-2d/pen-relative	
+curves-2d	printing	BaseSketcher2d.hLineTo	2d/blueprints/baseSketcher2d	done	cad.Path.h_line_to	case:curves-2d/pen-relative	
+curves-2d	printing	BaseSketcher2d.hSagittaArc	2d/blueprints/baseSketcher2d	done	cad.Path.h_sagitta_arc	case:curves-2d/pen-arcs; cad.arcs by height, bulge and ellipse	
+curves-2d	printing	BaseSketcher2d.halfEllipse	2d/blueprints/baseSketcher2d	done	cad.Path.half_ellipse	case:curves-2d/pen-ellipses; cad.arcs by height, bulge and ellipse	
+curves-2d	printing	BaseSketcher2d.halfEllipseTo	2d/blueprints/baseSketcher2d	done	cad.Path.half_ellipse_to	case:curves-2d/pen-ellipses; cad.arcs by height, bulge and ellipse	
+curves-2d	printing	BaseSketcher2d.line	2d/blueprints/baseSketcher2d	done	cad.Path.line	case:curves-2d/pen-relative	
 curves-2d	printing	BaseSketcher2d.lineTo	2d/blueprints/baseSketcher2d	done	cad.Path.line_to	case:curves-2d/polygon; case:curves-2d/infinite-corner	
-curves-2d	printing	BaseSketcher2d.movePointerTo	2d/blueprints/baseSketcher2d	missing			Path has only lines, tangent arcs and arcs through a point, all to absolute points
-curves-2d	printing	BaseSketcher2d.penAngle	2d/blueprints/baseSketcher2d	missing			Path has only lines, tangent arcs and arcs through a point, all to absolute points
-curves-2d	printing	BaseSketcher2d.penPosition	2d/blueprints/baseSketcher2d	missing			Path has only lines, tangent arcs and arcs through a point, all to absolute points
-curves-2d	printing	BaseSketcher2d.polarLine	2d/blueprints/baseSketcher2d	missing			Path has only lines, tangent arcs and arcs through a point, all to absolute points
-curves-2d	printing	BaseSketcher2d.polarLineTo	2d/blueprints/baseSketcher2d	missing			Path has only lines, tangent arcs and arcs through a point, all to absolute points
-curves-2d	printing	BaseSketcher2d.quadraticBezierCurveTo	2d/blueprints/baseSketcher2d	missing			Path has only lines, tangent arcs and arcs through a point, all to absolute points
-curves-2d	printing	BaseSketcher2d.sagittaArc	2d/blueprints/baseSketcher2d	missing			Path has only lines, tangent arcs and arcs through a point, all to absolute points
-curves-2d	printing	BaseSketcher2d.sagittaArcTo	2d/blueprints/baseSketcher2d	missing			Path has only lines, tangent arcs and arcs through a point, all to absolute points
-curves-2d	printing	BaseSketcher2d.smoothSpline	2d/blueprints/baseSketcher2d	missing			Path has only lines, tangent arcs and arcs through a point, all to absolute points
-curves-2d	printing	BaseSketcher2d.smoothSplineTo	2d/blueprints/baseSketcher2d	missing			Path has only lines, tangent arcs and arcs through a point, all to absolute points
-curves-2d	printing	BaseSketcher2d.tangentArc	2d/blueprints/baseSketcher2d	missing			Path has only lines, tangent arcs and arcs through a point, all to absolute points
+curves-2d	printing	BaseSketcher2d.movePointerTo	2d/blueprints/baseSketcher2d	done	cad.Path.start	case:curves-2d/pen-relative; case:curves-2d/pen-place	a path has its start from the beginning, so the pen cannot move without drawing
+curves-2d	printing	BaseSketcher2d.penAngle	2d/blueprints/baseSketcher2d	done	cad.Path.pen_angle	case:curves-2d/pen-place; cad.relative and polar pen moves	
+curves-2d	printing	BaseSketcher2d.penPosition	2d/blueprints/baseSketcher2d	done	cad.Path.place	case:curves-2d/pen-place; cad.relative and polar pen moves	
+curves-2d	printing	BaseSketcher2d.polarLine	2d/blueprints/baseSketcher2d	done	cad.Path.polar_line	case:curves-2d/pen-relative	
+curves-2d	printing	BaseSketcher2d.polarLineTo	2d/blueprints/baseSketcher2d	done	cad.Path.polar_line_to	case:curves-2d/pen-relative	
+curves-2d	printing	BaseSketcher2d.quadraticBezierCurveTo	2d/blueprints/baseSketcher2d	done	cad.Path.quadratic_to	case:curves-2d/pen-beziers; cad.Bezier curves of any degree and smooth curves	
+curves-2d	printing	BaseSketcher2d.sagittaArc	2d/blueprints/baseSketcher2d	done	cad.Path.sagitta_arc	case:curves-2d/pen-arcs; cad.arcs by height, bulge and ellipse	
+curves-2d	printing	BaseSketcher2d.sagittaArcTo	2d/blueprints/baseSketcher2d	done	cad.Path.sagitta_arc_to	case:curves-2d/pen-arcs; cad.arcs by height, bulge and ellipse; case:curves-2d/sketch-pen	
+curves-2d	printing	BaseSketcher2d.smoothSpline	2d/blueprints/baseSketcher2d	done	cad.Path.smooth	case:curves-2d/pen-smooth; cad.Bezier curves of any degree and smooth curves	
+curves-2d	printing	BaseSketcher2d.smoothSplineTo	2d/blueprints/baseSketcher2d	done	cad.Path.smooth_to	case:curves-2d/pen-smooth; cad.Bezier curves of any degree and smooth curves	
+curves-2d	printing	BaseSketcher2d.tangentArc	2d/blueprints/baseSketcher2d	done	cad.Path.tangent_arc	case:curves-2d/pen-ellipses; cad.arcs by height, bulge and ellipse	
 curves-2d	printing	BaseSketcher2d.tangentArcTo	2d/blueprints/baseSketcher2d	done	cad.Path.tangent_arc_to	case:curves-2d/tangent-arc; case:curves-2d/tangent-arc-first; case:curves-2d/tangent-arc-straight-on	an end point straight ahead is refused, where brepjs draws the line
-curves-2d	printing	BaseSketcher2d.tangentLine	2d/blueprints/baseSketcher2d	missing			Path has only lines, tangent arcs and arcs through a point, all to absolute points
-curves-2d	printing	BaseSketcher2d.threePointsArc	2d/blueprints/baseSketcher2d	missing			Path has only lines, tangent arcs and arcs through a point, all to absolute points
+curves-2d	printing	BaseSketcher2d.tangentLine	2d/blueprints/baseSketcher2d	done	cad.Path.tangent_line	case:curves-2d/pen-relative	
+curves-2d	printing	BaseSketcher2d.threePointsArc	2d/blueprints/baseSketcher2d	done	cad.Path.arc_through_by	case:curves-2d/pen-place; cad.relative and polar pen moves	the middle point comes first
 curves-2d	printing	BaseSketcher2d.threePointsArcTo	2d/blueprints/baseSketcher2d	done	cad.Path.arc_through	case:curves-2d/three-point-arc; case:curves-2d/arc-through-a-line	the middle point comes first; three points on a line are refused, where brepjs draws the line
-curves-2d	printing	BaseSketcher2d.vBulgeArc	2d/blueprints/baseSketcher2d	missing			Path has only lines, tangent arcs and arcs through a point, all to absolute points
-curves-2d	printing	BaseSketcher2d.vLine	2d/blueprints/baseSketcher2d	missing			Path has only lines, tangent arcs and arcs through a point, all to absolute points
-curves-2d	printing	BaseSketcher2d.vLineTo	2d/blueprints/baseSketcher2d	missing			Path has only lines, tangent arcs and arcs through a point, all to absolute points
-curves-2d	printing	BaseSketcher2d.vSagittaArc	2d/blueprints/baseSketcher2d	missing			Path has only lines, tangent arcs and arcs through a point, all to absolute points
-curves-2d	printing	Blueprint	2d/blueprints/blueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
-curves-2d	printing	Blueprint.boundingBox	2d/blueprints/blueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
-curves-2d	printing	Blueprint.clone	2d/blueprints/blueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
-curves-2d	printing	Blueprint.curves	2d/blueprints/blueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
-curves-2d	printing	Blueprint.firstPoint	2d/blueprints/blueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
-curves-2d	printing	Blueprint.intersects	2d/blueprints/blueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
-curves-2d	printing	Blueprint.isClosed	2d/blueprints/blueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
-curves-2d	printing	Blueprint.isInside	2d/blueprints/blueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
-curves-2d	printing	Blueprint.lastPoint	2d/blueprints/blueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
-curves-2d	printing	Blueprint.mirror	2d/blueprints/blueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
-curves-2d	printing	Blueprint.orientation	2d/blueprints/blueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
-curves-2d	printing	Blueprint.punchHole	2d/blueprints/blueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
-curves-2d	printing	Blueprint.punchHole(options){draftAngle height origin}	2d/blueprints/blueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	printing	BaseSketcher2d.vBulgeArc	2d/blueprints/baseSketcher2d	done	cad.Path.v_bulge_arc	case:curves-2d/pen-arcs; cad.arcs by height, bulge and ellipse	
+curves-2d	printing	BaseSketcher2d.vLine	2d/blueprints/baseSketcher2d	done	cad.Path.v_line	case:curves-2d/pen-relative	
+curves-2d	printing	BaseSketcher2d.vLineTo	2d/blueprints/baseSketcher2d	done	cad.Path.v_line_to	case:curves-2d/pen-relative	
+curves-2d	printing	BaseSketcher2d.vSagittaArc	2d/blueprints/baseSketcher2d	done	cad.Path.v_sagitta_arc	case:curves-2d/pen-arcs; cad.arcs by height, bulge and ellipse	
+curves-2d	printing	Blueprint	2d/blueprints/blueprint	done	cad.Loop	case:curves-2d/path-ends; case:curves-2d/polygon	a closed Loop and an open Path are two types
+curves-2d	printing	Blueprint.boundingBox	2d/blueprints/blueprint	done	cad.Loop.bounds	case:curves-2d/measures; case:curves-2d/boxes	
+curves-2d	printing	Blueprint.clone	2d/blueprints/blueprint	done	cad.Loop	case:curves-2d/sketch-pen	every type of Blood has its own clone
+curves-2d	printing	Blueprint.curves	2d/blueprints/blueprint	done	cad.Loop.curves; cad.Path.curves	case:curves-2d/path-ends	
+curves-2d	printing	Blueprint.firstPoint	2d/blueprints/blueprint	done	cad.Path.first_place	case:curves-2d/path-ends	
+curves-2d	printing	Blueprint.intersects	2d/blueprints/blueprint	done	cad.Loop.meets	case:curves-2d/loops-meet; cad.loops meet where their edges do	
+curves-2d	printing	Blueprint.isClosed	2d/blueprints/blueprint	done	cad.Loop; cad.Path	case:curves-2d/path-ends; cad.loops from curves have to close	the type says it, so nothing has to ask
+curves-2d	printing	Blueprint.isInside	2d/blueprints/blueprint	done	cad.Profile.side_of; cad.PointSide	case:curves-2d/measures; cad.random points agree with booleans and offsets	a point on the edge has an answer of its own
+curves-2d	printing	Blueprint.lastPoint	2d/blueprints/blueprint	done	cad.Path.place	case:curves-2d/path-ends	
+curves-2d	printing	Blueprint.mirror	2d/blueprints/blueprint	done	cad.Affine2.mirror; cad.Loop.moved	case:curves-2d/maps; cad.flat maps scale, turn, mirror and stretch about a point	
+curves-2d	printing	Blueprint.orientation	2d/blueprints/blueprint	done	cad.Path.is_counterclockwise	case:curves-2d/directions	
+curves-2d	printing	Blueprint.punchHole	2d/blueprints/blueprint	done	cad.Solid.punch	case:curves-2d/punch; case:curves-2d/punch-blind; case:curves-2d/punch-nothing; cad.holes go through, stop at a depth or lean	brepjs cannot punch on this kernel, so the cases compare with a cut by a prism
+curves-2d	printing	Blueprint.punchHole(options){draftAngle height origin}	2d/blueprints/blueprint	partial	cad.PunchOptions	case:curves-2d/punch-blind; case:curves-2d/punch-draft; cad.holes go through, stop at a depth or lean	draftAngle works only for corners between two lines and for smooth joints; origin comes from the plane of the sheet
 curves-2d	later	Blueprint.repr	2d/blueprints/blueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
-curves-2d	printing	Blueprint.rotate	2d/blueprints/blueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
-curves-2d	printing	Blueprint.scale	2d/blueprints/blueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
-curves-2d	printing	Blueprint.sketchOnFace	2d/blueprints/blueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
-curves-2d	printing	Blueprint.sketchOnPlane	2d/blueprints/blueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
-curves-2d	printing	Blueprint.stretch	2d/blueprints/blueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	printing	Blueprint.rotate	2d/blueprints/blueprint	done	cad.Affine2.turn_about; cad.Loop.moved	case:curves-2d/maps; cad.flat maps scale, turn, mirror and stretch about a point	
+curves-2d	printing	Blueprint.scale	2d/blueprints/blueprint	done	cad.Affine2.scale; cad.Loop.moved	case:curves-2d/maps; cad.flat maps scale, turn, mirror and stretch about a point	
+curves-2d	printing	Blueprint.sketchOnFace	2d/blueprints/blueprint	partial	cad.Solid.sheet; cad.Sheet.fitted; cad.Drawing.on	case:curves-2d/face-drawing; case:curves-2d/face-fitted; cad.a drawing fits onto a face of any size	flat faces only, and the drawing is placed from the middle of the face; curved faces are missing
+curves-2d	printing	Blueprint.sketchOnPlane	2d/blueprints/blueprint	done	cad.Drawing.on; cad.Loop.on	case:curves-2d/sheet-extrude; cad.sheets become prisms and turned parts on any plane	
+curves-2d	printing	Blueprint.stretch	2d/blueprints/blueprint	done	cad.Affine2.stretch; cad.Loop.moved	case:curves-2d/maps; cad.flat maps scale, turn, mirror and stretch about a point	
 curves-2d	later	Blueprint.toSVG	2d/blueprints/blueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
 curves-2d	later	Blueprint.toSVGPath	2d/blueprints/blueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
 curves-2d	later	Blueprint.toSVGPathD	2d/blueprints/blueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
 curves-2d	later	Blueprint.toSVGPaths	2d/blueprints/blueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
 curves-2d	later	Blueprint.toSVGViewBox	2d/blueprints/blueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
-curves-2d	printing	Blueprint.translate	2d/blueprints/blueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
-curves-2d	printing	createBlueprint	2d/blueprints/blueprintFns	missing			Loop and Profile have an area, moves, holes and an inset, but not this
-curves-2d	printing	createCompoundBlueprint	2d/blueprints/blueprintFns	missing			Loop and Profile have an area, moves, holes and an inset, but not this
-curves-2d	printing	getBounds2D	2d/blueprints/blueprintFns	missing			Loop and Profile have an area, moves, holes and an inset, but not this
-curves-2d	printing	getOrientation2D	2d/blueprints/blueprintFns	missing			Loop and Profile have an area, moves, holes and an inset, but not this
-curves-2d	printing	isInside2D	2d/blueprints/blueprintFns	missing			Loop and Profile have an area, moves, holes and an inset, but not this
-curves-2d	printing	mirror2D	2d/blueprints/blueprintFns	missing			Loop and Profile have an area, moves, holes and an inset, but not this
-curves-2d	printing	rotate2D	2d/blueprints/blueprintFns	missing			Loop and Profile have an area, moves, holes and an inset, but not this
-curves-2d	printing	scale2D	2d/blueprints/blueprintFns	missing			Loop and Profile have an area, moves, holes and an inset, but not this
-curves-2d	printing	sketchOnFace2D	2d/blueprints/blueprintFns	missing			Loop and Profile have an area, moves, holes and an inset, but not this
-curves-2d	printing	sketchOnPlane2D	2d/blueprints/blueprintFns	missing			Loop and Profile have an area, moves, holes and an inset, but not this
-curves-2d	printing	stretch2D	2d/blueprints/blueprintFns	missing			Loop and Profile have an area, moves, holes and an inset, but not this
-curves-2d	printing	toSVGPathD	2d/blueprints/blueprintFns	missing			Loop and Profile have an area, moves, holes and an inset, but not this
-curves-2d	printing	translate2D	2d/blueprints/blueprintFns	missing			Loop and Profile have an area, moves, holes and an inset, but not this
-curves-2d	printing	Drawing.offset(offsetConfig){lineJoinType}	2d/blueprints/blueprintOffset	missing			Loop and Profile have an area, moves, holes and an inset, but not this
-curves-2d	printing	BlueprintSketcher	2d/blueprints/blueprintSketcher	missing			Loop and Profile have an area, moves, holes and an inset, but not this
-curves-2d	printing	BlueprintSketcher.close	2d/blueprints/blueprintSketcher	missing			Loop and Profile have an area, moves, holes and an inset, but not this
-curves-2d	printing	BlueprintSketcher.closeWithCustomCorner	2d/blueprints/blueprintSketcher	missing			Loop and Profile have an area, moves, holes and an inset, but not this
-curves-2d	printing	BlueprintSketcher.closeWithMirror	2d/blueprints/blueprintSketcher	missing			Loop and Profile have an area, moves, holes and an inset, but not this
-curves-2d	printing	BlueprintSketcher.done	2d/blueprints/blueprintSketcher	missing			Loop and Profile have an area, moves, holes and an inset, but not this
-curves-2d	printing	Blueprints	2d/blueprints/blueprints	missing			Loop and Profile have an area, moves, holes and an inset, but not this
-curves-2d	printing	Blueprints.blueprints	2d/blueprints/blueprints	missing			Loop and Profile have an area, moves, holes and an inset, but not this
-curves-2d	printing	Blueprints.boundingBox	2d/blueprints/blueprints	missing			Loop and Profile have an area, moves, holes and an inset, but not this
-curves-2d	printing	Blueprints.clone	2d/blueprints/blueprints	missing			Loop and Profile have an area, moves, holes and an inset, but not this
-curves-2d	printing	Blueprints.mirror	2d/blueprints/blueprints	missing			Loop and Profile have an area, moves, holes and an inset, but not this
-curves-2d	printing	Blueprints.punchHole	2d/blueprints/blueprints	missing			Loop and Profile have an area, moves, holes and an inset, but not this
-curves-2d	printing	Blueprints.punchHole(options){draftAngle height origin}	2d/blueprints/blueprints	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	printing	Blueprint.translate	2d/blueprints/blueprint	done	cad.Affine2.shift; cad.Loop.moved	case:curves-2d/moved-outline	
+curves-2d	printing	createBlueprint	2d/blueprints/blueprintFns	done	cad.Loop.from_curves; cad.Path.from_curves	case:curves-2d/curve-on-plane; cad.loops from curves have to close	
+curves-2d	printing	createCompoundBlueprint	2d/blueprints/blueprintFns	done	cad.Profile.with_holes	case:curves-2d/outline-with-holes; cad.bad profiles are refused	
+curves-2d	printing	getBounds2D	2d/blueprints/blueprintFns	done	cad.Loop.bounds; cad.Drawing.bounds	case:curves-2d/measures; case:curves-2d/boxes	
+curves-2d	printing	getOrientation2D	2d/blueprints/blueprintFns	done	cad.Path.is_counterclockwise	case:curves-2d/directions	
+curves-2d	printing	isInside2D	2d/blueprints/blueprintFns	done	cad.Drawing.side_of	case:curves-2d/measures; cad.random points agree with booleans and offsets	a point on the edge has an answer of its own
+curves-2d	printing	mirror2D	2d/blueprints/blueprintFns	done	cad.Affine2.mirror; cad.Drawing.moved	case:curves-2d/maps; cad.flat maps scale, turn, mirror and stretch about a point	
+curves-2d	printing	rotate2D	2d/blueprints/blueprintFns	done	cad.Affine2.turn_about; cad.Drawing.moved	case:curves-2d/maps; cad.flat maps scale, turn, mirror and stretch about a point	
+curves-2d	printing	scale2D	2d/blueprints/blueprintFns	done	cad.Affine2.scale; cad.Drawing.moved	case:curves-2d/maps; cad.flat maps scale, turn, mirror and stretch about a point	
+curves-2d	printing	sketchOnFace2D	2d/blueprints/blueprintFns	partial	cad.Solid.sheet; cad.Sheet.fitted; cad.Drawing.on	case:curves-2d/face-drawing; case:curves-2d/face-fitted; cad.a drawing fits onto a face of any size	flat faces only, and the drawing is placed from the middle of the face; curved faces are missing
+curves-2d	printing	sketchOnPlane2D	2d/blueprints/blueprintFns	done	cad.Drawing.on	case:curves-2d/sheet-extrude; cad.sheets become prisms and turned parts on any plane	
+curves-2d	printing	stretch2D	2d/blueprints/blueprintFns	done	cad.Affine2.stretch; cad.Drawing.moved	case:curves-2d/maps; cad.flat maps scale, turn, mirror and stretch about a point	
+curves-2d	printing	toSVGPathD	2d/blueprints/blueprintFns	done	cad.Loop.svg_path; cad.Path.svg_path; cad.Drawing.svg_path	case:curves-2d/svg-path; cad.outlines become SVG paths with y downward	
+curves-2d	printing	translate2D	2d/blueprints/blueprintFns	done	cad.Affine2.shift; cad.Drawing.moved	case:curves-2d/moved-outline	
+curves-2d	printing	Drawing.offset(offsetConfig){lineJoinType}	2d/blueprints/blueprintOffset	done	cad.CornerJoin	case:curves-2d/offset-round; case:curves-2d/offset-bevel; case:curves-2d/offset-miter	
+curves-2d	printing	BlueprintSketcher	2d/blueprints/blueprintSketcher	done	cad.Path	case:curves-2d/pen-relative	
+curves-2d	printing	BlueprintSketcher.close	2d/blueprints/blueprintSketcher	done	cad.Path.close	case:curves-2d/polygon	
+curves-2d	printing	BlueprintSketcher.closeWithCustomCorner	2d/blueprints/blueprintSketcher	done	cad.Path.close_cut	case:curves-2d/pen-corners; case:curves-2d/pen-dogbone; cad.corners are rounded, beveled and opened up	
+curves-2d	printing	BlueprintSketcher.closeWithMirror	2d/blueprints/blueprintSketcher	done	cad.Path.close_mirrored	case:curves-2d/mirrored-outline	
+curves-2d	printing	BlueprintSketcher.done	2d/blueprints/blueprintSketcher	done	cad.Path	case:curves-2d/path-ends	an open path is ready at any time without a last call
+curves-2d	printing	Blueprints	2d/blueprints/blueprints	done	cad.Drawing	cad.booleans on drawings keep exact arcs; stress.hard drawings keep their area, their sides and give clean solids; case:curves-2d/cut-in-two	
+curves-2d	printing	Blueprints.blueprints	2d/blueprints/blueprints	done	cad.Drawing.profiles	case:curves-2d/sketch-holes	
+curves-2d	printing	Blueprints.boundingBox	2d/blueprints/blueprints	done	cad.Drawing.bounds	case:curves-2d/measures; case:curves-2d/boxes	
+curves-2d	printing	Blueprints.clone	2d/blueprints/blueprints	done	cad.Drawing	cad.sheets become prisms and turned parts on any plane	every type of Blood has its own clone
+curves-2d	printing	Blueprints.mirror	2d/blueprints/blueprints	done	cad.Affine2.mirror; cad.Drawing.moved	case:curves-2d/maps; cad.flat maps scale, turn, mirror and stretch about a point	
+curves-2d	printing	Blueprints.punchHole	2d/blueprints/blueprints	done	cad.Solid.punch	case:curves-2d/punch; case:curves-2d/punch-blind; case:curves-2d/punch-nothing; cad.holes go through, stop at a depth or lean	brepjs cannot punch on this kernel, so the cases compare with a cut by a prism
+curves-2d	printing	Blueprints.punchHole(options){draftAngle height origin}	2d/blueprints/blueprints	partial	cad.PunchOptions	case:curves-2d/punch-blind; case:curves-2d/punch-draft; cad.holes go through, stop at a depth or lean	draftAngle works only for corners between two lines and for smooth joints; origin comes from the plane of the sheet
 curves-2d	later	Blueprints.repr	2d/blueprints/blueprints	missing			Loop and Profile have an area, moves, holes and an inset, but not this
-curves-2d	printing	Blueprints.rotate	2d/blueprints/blueprints	missing			Loop and Profile have an area, moves, holes and an inset, but not this
-curves-2d	printing	Blueprints.scale	2d/blueprints/blueprints	missing			Loop and Profile have an area, moves, holes and an inset, but not this
-curves-2d	printing	Blueprints.sketchOnFace	2d/blueprints/blueprints	missing			Loop and Profile have an area, moves, holes and an inset, but not this
-curves-2d	printing	Blueprints.sketchOnPlane	2d/blueprints/blueprints	missing			Loop and Profile have an area, moves, holes and an inset, but not this
-curves-2d	printing	Blueprints.stretch	2d/blueprints/blueprints	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	printing	Blueprints.rotate	2d/blueprints/blueprints	done	cad.Affine2.turn_about; cad.Drawing.moved	case:curves-2d/maps; cad.flat maps scale, turn, mirror and stretch about a point	
+curves-2d	printing	Blueprints.scale	2d/blueprints/blueprints	done	cad.Affine2.scale; cad.Drawing.moved	case:curves-2d/maps; cad.flat maps scale, turn, mirror and stretch about a point	
+curves-2d	printing	Blueprints.sketchOnFace	2d/blueprints/blueprints	partial	cad.Solid.sheet; cad.Sheet.fitted; cad.Drawing.on	case:curves-2d/face-drawing; case:curves-2d/face-fitted; cad.a drawing fits onto a face of any size	flat faces only, and the drawing is placed from the middle of the face; curved faces are missing
+curves-2d	printing	Blueprints.sketchOnPlane	2d/blueprints/blueprints	done	cad.Drawing.on	case:curves-2d/sheet-two-bodies	
+curves-2d	printing	Blueprints.stretch	2d/blueprints/blueprints	done	cad.Affine2.stretch; cad.Drawing.moved	case:curves-2d/maps; cad.flat maps scale, turn, mirror and stretch about a point	
 curves-2d	later	Blueprints.toSVG	2d/blueprints/blueprints	missing			Loop and Profile have an area, moves, holes and an inset, but not this
 curves-2d	later	Blueprints.toSVGPaths	2d/blueprints/blueprints	missing			Loop and Profile have an area, moves, holes and an inset, but not this
 curves-2d	later	Blueprints.toSVGViewBox	2d/blueprints/blueprints	missing			Loop and Profile have an area, moves, holes and an inset, but not this
-curves-2d	printing	Blueprints.translate	2d/blueprints/blueprints	missing			Loop and Profile have an area, moves, holes and an inset, but not this
-curves-2d	printing	cut2D	2d/blueprints/boolean2D	missing			outlines cannot be combined before they become solids, only given holes that lie inside
-curves-2d	printing	fuse2D	2d/blueprints/boolean2D	missing			outlines cannot be combined before they become solids, only given holes that lie inside
-curves-2d	printing	intersect2D	2d/blueprints/boolean2D	missing			outlines cannot be combined before they become solids, only given holes that lie inside
-curves-2d	printing	cutBlueprints	2d/blueprints/booleanOperations	missing			outlines cannot be combined before they become solids, only given holes that lie inside
-curves-2d	printing	fuseBlueprints	2d/blueprints/booleanOperations	missing			outlines cannot be combined before they become solids, only given holes that lie inside
-curves-2d	printing	intersectBlueprints	2d/blueprints/booleanOperations	missing			outlines cannot be combined before they become solids, only given holes that lie inside
-curves-2d	printing	polysidesBlueprint	2d/blueprints/cannedBlueprints	missing			Loop and Profile have an area, moves, holes and an inset, but not this
-curves-2d	printing	roundedRectangleBlueprint	2d/blueprints/cannedBlueprints	missing			Loop and Profile have an area, moves, holes and an inset, but not this
-curves-2d	printing	roundedRectangleBlueprint(r){rx ry}	2d/blueprints/cannedBlueprints	missing			Loop and Profile have an area, moves, holes and an inset, but not this
-curves-2d	printing	CompoundBlueprint	2d/blueprints/compoundBlueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
-curves-2d	printing	CompoundBlueprint.blueprints	2d/blueprints/compoundBlueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
-curves-2d	printing	CompoundBlueprint.boundingBox	2d/blueprints/compoundBlueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
-curves-2d	printing	CompoundBlueprint.clone	2d/blueprints/compoundBlueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
-curves-2d	printing	CompoundBlueprint.mirror	2d/blueprints/compoundBlueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
-curves-2d	printing	CompoundBlueprint.punchHole	2d/blueprints/compoundBlueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
-curves-2d	printing	CompoundBlueprint.punchHole(options){draftAngle height origin}	2d/blueprints/compoundBlueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	printing	Blueprints.translate	2d/blueprints/blueprints	done	cad.Affine2.shift; cad.Drawing.moved	case:curves-2d/moved-outline	
+curves-2d	printing	cut2D	2d/blueprints/boolean2D	done	cad.Drawing.cut; cad.Drawing.cut_all	case:curves-2d/cut; case:curves-2d/cut-in-two; case:curves-2d/cut-everything; cad.booleans on drawings keep exact arcs; stress.hard drawings keep their area, their sides and give clean solids	cutting everything away is a refusal, as an empty drawing does not exist
+curves-2d	printing	fuse2D	2d/blueprints/boolean2D	done	cad.Drawing.join; cad.Drawing.join_all	case:curves-2d/join; case:curves-2d/join-splines; cad.booleans on drawings keep exact arcs; stress.hard drawings keep their area, their sides and give clean solids	outlines that meet in a single corner are refused
+curves-2d	printing	intersect2D	2d/blueprints/boolean2D	done	cad.Drawing.common	case:curves-2d/common; cad.booleans on drawings keep exact arcs; stress.hard drawings keep their area, their sides and give clean solids	drawings that share nothing are refused
+curves-2d	printing	cutBlueprints	2d/blueprints/booleanOperations	done	cad.Drawing.cut	case:curves-2d/cut; case:curves-2d/cut-everything; cad.booleans on drawings keep exact arcs; stress.hard drawings keep their area, their sides and give clean solids	
+curves-2d	printing	fuseBlueprints	2d/blueprints/booleanOperations	done	cad.Drawing.join	case:curves-2d/join; cad.booleans on drawings keep exact arcs; stress.hard drawings keep their area, their sides and give clean solids	
+curves-2d	printing	intersectBlueprints	2d/blueprints/booleanOperations	done	cad.Drawing.common	case:curves-2d/common; cad.booleans on drawings keep exact arcs; stress.hard drawings keep their area, their sides and give clean solids	
+curves-2d	printing	polysidesBlueprint	2d/blueprints/cannedBlueprints	done	cad.Loop.polysides	case:curves-2d/polysides; case:curves-2d/polysides-dented; case:curves-2d/polysides-of-two	a positive sagitta bends the sides outward here and inward in brepjs
+curves-2d	printing	roundedRectangleBlueprint	2d/blueprints/cannedBlueprints	done	cad.Loop.rounded_rectangle	case:curves-2d/rounded-rectangle; case:curves-2d/stadium; case:curves-2d/corner-too-large	corners that do not fit are refused, where brepjs draws another outline
+curves-2d	printing	roundedRectangleBlueprint(r){rx ry}	2d/blueprints/cannedBlueprints	done	cad.Loop.soft_rectangle	case:curves-2d/soft-rectangle	
+curves-2d	printing	CompoundBlueprint	2d/blueprints/compoundBlueprint	done	cad.Profile	case:curves-2d/outline-with-holes	
+curves-2d	printing	CompoundBlueprint.blueprints	2d/blueprints/compoundBlueprint	done	cad.Profile.loops	case:curves-2d/sketch-holes	
+curves-2d	printing	CompoundBlueprint.boundingBox	2d/blueprints/compoundBlueprint	done	cad.Profile.bounds	case:curves-2d/measures; case:curves-2d/boxes	
+curves-2d	printing	CompoundBlueprint.clone	2d/blueprints/compoundBlueprint	done	cad.Profile	cad.sheets become prisms and turned parts on any plane	every type of Blood has its own clone
+curves-2d	printing	CompoundBlueprint.mirror	2d/blueprints/compoundBlueprint	done	cad.Affine2.mirror; cad.Profile.moved	case:curves-2d/maps; cad.flat maps scale, turn, mirror and stretch about a point	
+curves-2d	printing	CompoundBlueprint.punchHole	2d/blueprints/compoundBlueprint	done	cad.Solid.punch	case:curves-2d/punch; case:curves-2d/punch-blind; case:curves-2d/punch-nothing; cad.holes go through, stop at a depth or lean	brepjs cannot punch on this kernel, so the cases compare with a cut by a prism
+curves-2d	printing	CompoundBlueprint.punchHole(options){draftAngle height origin}	2d/blueprints/compoundBlueprint	partial	cad.PunchOptions	case:curves-2d/punch-blind; case:curves-2d/punch-draft; cad.holes go through, stop at a depth or lean	draftAngle works only for corners between two lines and for smooth joints; origin comes from the plane of the sheet
 curves-2d	later	CompoundBlueprint.repr	2d/blueprints/compoundBlueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
-curves-2d	printing	CompoundBlueprint.rotate	2d/blueprints/compoundBlueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
-curves-2d	printing	CompoundBlueprint.scale	2d/blueprints/compoundBlueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
-curves-2d	printing	CompoundBlueprint.sketchOnFace	2d/blueprints/compoundBlueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
-curves-2d	printing	CompoundBlueprint.sketchOnPlane	2d/blueprints/compoundBlueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
-curves-2d	printing	CompoundBlueprint.stretch	2d/blueprints/compoundBlueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	printing	CompoundBlueprint.rotate	2d/blueprints/compoundBlueprint	done	cad.Affine2.turn_about; cad.Profile.moved	case:curves-2d/maps; cad.flat maps scale, turn, mirror and stretch about a point	
+curves-2d	printing	CompoundBlueprint.scale	2d/blueprints/compoundBlueprint	done	cad.Affine2.scale; cad.Profile.moved	case:curves-2d/maps; cad.flat maps scale, turn, mirror and stretch about a point	
+curves-2d	printing	CompoundBlueprint.sketchOnFace	2d/blueprints/compoundBlueprint	partial	cad.Solid.sheet; cad.Sheet.fitted; cad.Drawing.on	case:curves-2d/face-drawing; case:curves-2d/face-fitted; cad.a drawing fits onto a face of any size	flat faces only, and the drawing is placed from the middle of the face; curved faces are missing
+curves-2d	printing	CompoundBlueprint.sketchOnPlane	2d/blueprints/compoundBlueprint	done	cad.Drawing.on	case:curves-2d/sheet-extrude; cad.sheets become prisms and turned parts on any plane	
+curves-2d	printing	CompoundBlueprint.stretch	2d/blueprints/compoundBlueprint	done	cad.Affine2.stretch; cad.Profile.moved	case:curves-2d/maps; cad.flat maps scale, turn, mirror and stretch about a point	
 curves-2d	later	CompoundBlueprint.toSVG	2d/blueprints/compoundBlueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
 curves-2d	later	CompoundBlueprint.toSVGGroup	2d/blueprints/compoundBlueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
 curves-2d	later	CompoundBlueprint.toSVGPaths	2d/blueprints/compoundBlueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
 curves-2d	later	CompoundBlueprint.toSVGViewBox	2d/blueprints/compoundBlueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
-curves-2d	printing	CompoundBlueprint.translate	2d/blueprints/compoundBlueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
-curves-2d	printing	BaseSketcher2d.smoothSpline(splineConfig){endFactor endTangent startFactor startTangent}	2d/blueprints/genericSketcher	missing			Loop and Profile have an area, moves, holes and an inset, but not this
-curves-2d	printing	BaseSketcher2d.smoothSplineTo(config){endFactor endTangent startFactor startTangent}	2d/blueprints/genericSketcher	missing			Loop and Profile have an area, moves, holes and an inset, but not this
-curves-2d	printing	organiseBlueprints	2d/blueprints/lib	missing			Loop and Profile have an area, moves, holes and an inset, but not this
-curves-2d	printing	BSpline2dOptions{continuity degMax degMin smoothing tolerance}	2d/curve2dGeometryFns	missing			Curve has end points, a reversal and a point and direction along it, but not this; only lines and arcs exist
-curves-2d	printing	Ellipse2dOptions{sense xDir}	2d/curve2dGeometryFns	missing			Curve has end points, a reversal and a point and direction along it, but not this; only lines and arcs exist
-curves-2d	printing	arc2d	2d/curve2dGeometryFns	missing			Curve has end points, a reversal and a point and direction along it, but not this; only lines and arcs exist
-curves-2d	printing	arc2dTangent	2d/curve2dGeometryFns	missing			Curve has end points, a reversal and a point and direction along it, but not this; only lines and arcs exist
-curves-2d	printing	bezier2d	2d/curve2dGeometryFns	missing			Curve has end points, a reversal and a point and direction along it, but not this; only lines and arcs exist
-curves-2d	printing	boundsCurve2d	2d/curve2dGeometryFns	missing			Curve has end points, a reversal and a point and direction along it, but not this; only lines and arcs exist
-curves-2d	printing	bspline2d	2d/curve2dGeometryFns	missing			Curve has end points, a reversal and a point and direction along it, but not this; only lines and arcs exist
-curves-2d	printing	circle2d	2d/curve2dGeometryFns	missing			Curve has end points, a reversal and a point and direction along it, but not this; only lines and arcs exist
-curves-2d	printing	copyCurve2d	2d/curve2dGeometryFns	missing			Curve has end points, a reversal and a point and direction along it, but not this; only lines and arcs exist
-curves-2d	printing	distanceBetweenCurves2d	2d/curve2dGeometryFns	missing			Curve has end points, a reversal and a point and direction along it, but not this; only lines and arcs exist
-curves-2d	printing	distanceBetweenCurves2d(bounds1){first last}	2d/curve2dGeometryFns	missing			Curve has end points, a reversal and a point and direction along it, but not this; only lines and arcs exist
-curves-2d	printing	distanceBetweenCurves2d(bounds2){first last}	2d/curve2dGeometryFns	missing			Curve has end points, a reversal and a point and direction along it, but not this; only lines and arcs exist
-curves-2d	printing	ellipse2d	2d/curve2dGeometryFns	missing			Curve has end points, a reversal and a point and direction along it, but not this; only lines and arcs exist
-curves-2d	printing	ellipseArc2d	2d/curve2dGeometryFns	missing			Curve has end points, a reversal and a point and direction along it, but not this; only lines and arcs exist
-curves-2d	printing	evaluateCurve2d	2d/curve2dGeometryFns	missing			Curve has end points, a reversal and a point and direction along it, but not this; only lines and arcs exist
-curves-2d	printing	extractCurve2dFromEdge	2d/curve2dGeometryFns	missing			Curve has end points, a reversal and a point and direction along it, but not this; only lines and arcs exist
-curves-2d	printing	intersectCurves2d	2d/curve2dGeometryFns	missing			Curve has end points, a reversal and a point and direction along it, but not this; only lines and arcs exist
-curves-2d	printing	liftCurve2dToPlane	2d/curve2dGeometryFns	missing			Curve has end points, a reversal and a point and direction along it, but not this; only lines and arcs exist
-curves-2d	printing	line2d	2d/curve2dGeometryFns	missing			Curve has end points, a reversal and a point and direction along it, but not this; only lines and arcs exist
-curves-2d	printing	mirrorCurve2d	2d/curve2dGeometryFns	missing			Curve has end points, a reversal and a point and direction along it, but not this; only lines and arcs exist
-curves-2d	printing	mirrorCurve2dAcrossAxis	2d/curve2dGeometryFns	missing			Curve has end points, a reversal and a point and direction along it, but not this; only lines and arcs exist
-curves-2d	printing	offsetCurve2d	2d/curve2dGeometryFns	missing			Curve has end points, a reversal and a point and direction along it, but not this; only lines and arcs exist
-curves-2d	printing	projectPointOnCurve2d	2d/curve2dGeometryFns	missing			Curve has end points, a reversal and a point and direction along it, but not this; only lines and arcs exist
-curves-2d	printing	rotateCurve2d	2d/curve2dGeometryFns	missing			Curve has end points, a reversal and a point and direction along it, but not this; only lines and arcs exist
-curves-2d	printing	scaleCurve2d	2d/curve2dGeometryFns	missing			Curve has end points, a reversal and a point and direction along it, but not this; only lines and arcs exist
-curves-2d	printing	splitCurve2d	2d/curve2dGeometryFns	missing			Curve has end points, a reversal and a point and direction along it, but not this; only lines and arcs exist
-curves-2d	printing	tangentCurve2d	2d/curve2dGeometryFns	missing			Curve has end points, a reversal and a point and direction along it, but not this; only lines and arcs exist
-curves-2d	printing	translateCurve2d	2d/curve2dGeometryFns	missing			Curve has end points, a reversal and a point and direction along it, but not this; only lines and arcs exist
-curves-2d	printing	trimCurve2d	2d/curve2dGeometryFns	missing			Curve has end points, a reversal and a point and direction along it, but not this; only lines and arcs exist
-curves-2d	printing	typeCurve2d	2d/curve2dGeometryFns	missing			Curve has end points, a reversal and a point and direction along it, but not this; only lines and arcs exist
-curves-2d	printing	Drawing.approximate(options){continuity maxSegments tolerance}	2d/lib/approximations	missing			Curve has end points, a reversal and a point and direction along it, and no test compares them; there is no 2D box
-curves-2d	printing	BoundingBox2d	2d/lib/boundingBox2d	missing			Curve has end points, a reversal and a point and direction along it, and no test compares them; there is no 2D box
-curves-2d	printing	BoundingBox2d.add	2d/lib/boundingBox2d	missing			Curve has end points, a reversal and a point and direction along it, and no test compares them; there is no 2D box
-curves-2d	printing	BoundingBox2d.bounds	2d/lib/boundingBox2d	missing			Curve has end points, a reversal and a point and direction along it, and no test compares them; there is no 2D box
-curves-2d	printing	BoundingBox2d.center	2d/lib/boundingBox2d	missing			Curve has end points, a reversal and a point and direction along it, and no test compares them; there is no 2D box
-curves-2d	printing	BoundingBox2d.containsPoint	2d/lib/boundingBox2d	missing			Curve has end points, a reversal and a point and direction along it, and no test compares them; there is no 2D box
-curves-2d	printing	BoundingBox2d.height	2d/lib/boundingBox2d	missing			Curve has end points, a reversal and a point and direction along it, and no test compares them; there is no 2D box
-curves-2d	printing	BoundingBox2d.isOut	2d/lib/boundingBox2d	missing			Curve has end points, a reversal and a point and direction along it, and no test compares them; there is no 2D box
-curves-2d	printing	BoundingBox2d.outsidePoint	2d/lib/boundingBox2d	missing			Curve has end points, a reversal and a point and direction along it, and no test compares them; there is no 2D box
+curves-2d	printing	CompoundBlueprint.translate	2d/blueprints/compoundBlueprint	done	cad.Affine2.shift; cad.Profile.moved	case:curves-2d/moved-outline	
+curves-2d	printing	BaseSketcher2d.smoothSpline(splineConfig){endFactor endTangent startFactor startTangent}	2d/blueprints/genericSketcher	done	cad.SmoothOptions; cad.Arrival	case:curves-2d/pen-smooth; cad.Bezier curves of any degree and smooth curves	
+curves-2d	printing	BaseSketcher2d.smoothSplineTo(config){endFactor endTangent startFactor startTangent}	2d/blueprints/genericSketcher	done	cad.SmoothOptions; cad.Arrival	case:curves-2d/pen-smooth; cad.Bezier curves of any degree and smooth curves	
+curves-2d	printing	organiseBlueprints	2d/blueprints/lib	done	cad.Drawing.from_loops	case:curves-2d/nested-loops; cad.loose loops find their holes	
+curves-2d	printing	BSpline2dOptions{continuity degMax degMin smoothing tolerance}	2d/curve2dGeometryFns	missing			curves run exactly through every point as smooth cubics, so nothing can be set: no smoothing, tolerance or degree
+curves-2d	printing	Ellipse2dOptions{sense xDir}	2d/curve2dGeometryFns	done	cad.Curve.ellipse_arc	case:curves-2d/curve-makers; cad.polygons, soft rectangles and single curves	xDir is an angle, and a second angle below the first gives the other sense
+curves-2d	printing	arc2d	2d/curve2dGeometryFns	done	cad.Curve.arc_through	case:curves-2d/curve-makers	
+curves-2d	printing	arc2dTangent	2d/curve2dGeometryFns	done	cad.Curve.tangent_arc	case:curves-2d/curve-makers	
+curves-2d	printing	bezier2d	2d/curve2dGeometryFns	partial	cad.Curve.bezier	case:curves-2d/curve-makers	one curve has two control points; cad.Path.bezier_to takes any number and gives several curves
+curves-2d	printing	boundsCurve2d	2d/curve2dGeometryFns	missing			every curve runs from 0 to 1, so there is nothing to ask
+curves-2d	printing	bspline2d	2d/curve2dGeometryFns	partial	cad.Path.through; cad.Loop.through	case:curves-2d/points; cad.smooth curves run through their points	a chain of cubics through every point; it cannot smooth points out
+curves-2d	printing	circle2d	2d/curve2dGeometryFns	done	cad.Curve.circle	case:curves-2d/curve-makers	
+curves-2d	printing	copyCurve2d	2d/curve2dGeometryFns	done	cad.Curve	case:curves-2d/curve-parts; cad.a curve knows its points, length, box and nearest place	a plain value that Blood copies without a call
+curves-2d	printing	distanceBetweenCurves2d	2d/curve2dGeometryFns	done	cad.Curve.gap	case:curves-2d/curves-meet; cad.curves meet where algebra says	
+curves-2d	printing	distanceBetweenCurves2d(bounds1){first last}	2d/curve2dGeometryFns	missing			cad.Curve.trimmed cuts the part out first
+curves-2d	printing	distanceBetweenCurves2d(bounds2){first last}	2d/curve2dGeometryFns	missing			cad.Curve.trimmed cuts the part out first
+curves-2d	printing	ellipse2d	2d/curve2dGeometryFns	done	cad.Curve.ellipse_arc	case:curves-2d/curve-makers	
+curves-2d	printing	ellipseArc2d	2d/curve2dGeometryFns	done	cad.Curve.ellipse_arc	case:curves-2d/curve-makers; cad.polygons, soft rectangles and single curves	angles are in degrees
+curves-2d	printing	evaluateCurve2d	2d/curve2dGeometryFns	done	cad.Curve.at	case:curves-2d/curves; cad.a curve knows its points, length, box and nearest place	
+curves-2d	printing	extractCurve2dFromEdge	2d/curve2dGeometryFns	missing			cad.Solid.sheet gives the whole outline of flat faces, but not one edge
+curves-2d	printing	intersectCurves2d	2d/curve2dGeometryFns	done	cad.Curve.meets; cad.Shared	case:curves-2d/curves-meet; cad.curves meet where algebra says; cad.the search for a meeting ends when stored ends lie beside their curve	the tolerance is always 0.00002 mm
+curves-2d	printing	liftCurve2dToPlane	2d/curve2dGeometryFns	done	cad.Path.on; cad.Loop.on	case:curves-2d/curve-on-plane	a single curve becomes a path first
+curves-2d	printing	line2d	2d/curve2dGeometryFns	done	cad.Curve.line	case:curves-2d/curve-makers	
+curves-2d	printing	mirrorCurve2d	2d/curve2dGeometryFns	done	cad.Affine2.turn_about; cad.Curve.placed	case:curves-2d/curve-moves	a mirror at a point is a half turn around it
+curves-2d	printing	mirrorCurve2dAcrossAxis	2d/curve2dGeometryFns	done	cad.Affine2.mirror; cad.Curve.placed	case:curves-2d/curve-moves	
+curves-2d	printing	offsetCurve2d	2d/curve2dGeometryFns	done	cad.Curve.offset	case:curves-2d/curve-moves; cad.loops from curves have to close	positive is left of the way, and right in brepjs; ellipses and Beziers become arcs within 0.0001 mm, and a bend that is too tight is refused
+curves-2d	printing	projectPointOnCurve2d	2d/curve2dGeometryFns	done	cad.Curve.nearest; cad.OnCurve	case:curves-2d/curves; cad.a curve knows its points, length, box and nearest place	the ends count too, so there always is a nearest place
+curves-2d	printing	rotateCurve2d	2d/curve2dGeometryFns	done	cad.Affine2.turn_about; cad.Curve.placed	case:curves-2d/curve-moves	
+curves-2d	printing	scaleCurve2d	2d/curve2dGeometryFns	done	cad.Affine2.scale; cad.Curve.placed	case:curves-2d/curve-moves	
+curves-2d	printing	splitCurve2d	2d/curve2dGeometryFns	done	cad.Curve.split	case:curves-2d/curves; cad.a curve knows its points, length, box and nearest place; cad.cut pieces add up to the curve	
+curves-2d	printing	tangentCurve2d	2d/curve2dGeometryFns	done	cad.Curve.heading	case:curves-2d/curves; cad.a curve knows its points, length, box and nearest place	the direction has a length of 1
+curves-2d	printing	translateCurve2d	2d/curve2dGeometryFns	done	cad.Affine2.shift; cad.Curve.placed	case:curves-2d/curve-moves	
+curves-2d	printing	trimCurve2d	2d/curve2dGeometryFns	done	cad.Curve.trimmed	case:curves-2d/curve-parts; cad.a curve knows its points, length, box and nearest place; cad.cut pieces add up to the curve	
+curves-2d	printing	typeCurve2d	2d/curve2dGeometryFns	done	cad.Curve.kind; cad.CurveKind	case:curves-2d/curve-parts; cad.a curve knows its points, length, box and nearest place	a B-spline does not exist as one curve
+curves-2d	printing	Drawing.approximate(options){continuity maxSegments tolerance}	2d/lib/approximations	partial	cad.Drawing.as_arcs	case:curves-2d/as-arcs; cad.a drawing can do with lines and arcs	only tolerance; the arcs always run smoothly into each other, and there is no limit on their number to set
+curves-2d	printing	BoundingBox2d	2d/lib/boundingBox2d	done	cad.Bounds2	case:curves-2d/boxes	
+curves-2d	printing	BoundingBox2d.add	2d/lib/boundingBox2d	done	cad.Bounds2.join	case:curves-2d/boxes	
+curves-2d	printing	BoundingBox2d.bounds	2d/lib/boundingBox2d	done	cad.Bounds2.low; cad.Bounds2.high	case:curves-2d/boxes	
+curves-2d	printing	BoundingBox2d.center	2d/lib/boundingBox2d	done	cad.Bounds2.center	case:curves-2d/boxes	
+curves-2d	printing	BoundingBox2d.containsPoint	2d/lib/boundingBox2d	done	cad.Bounds2.holds	case:curves-2d/boxes	
+curves-2d	printing	BoundingBox2d.height	2d/lib/boundingBox2d	done	cad.Bounds2.height	case:curves-2d/boxes	
+curves-2d	printing	BoundingBox2d.isOut	2d/lib/boundingBox2d	done	cad.Bounds2.meets	case:curves-2d/boxes	it answers the opposite question
+curves-2d	printing	BoundingBox2d.outsidePoint	2d/lib/boundingBox2d	done	cad.Bounds2.outside_point	case:curves-2d/boxes	
 curves-2d	later	BoundingBox2d.repr	2d/lib/boundingBox2d	missing			Curve has end points, a reversal and a point and direction along it, and no test compares them; there is no 2D box
-curves-2d	printing	BoundingBox2d.width	2d/lib/boundingBox2d	missing			Curve has end points, a reversal and a point and direction along it, and no test compares them; there is no 2D box
-curves-2d	printing	Curve2D	2d/lib/curve2D	missing			Curve has end points, a reversal and a point and direction along it, and no test compares them; there is no 2D box
-curves-2d	printing	Curve2D.boundingBox	2d/lib/curve2D	missing			Curve has end points, a reversal and a point and direction along it, and no test compares them; there is no 2D box
-curves-2d	printing	Curve2D.clone	2d/lib/curve2D	missing			Curve has end points, a reversal and a point and direction along it, and no test compares them; there is no 2D box
-curves-2d	printing	Curve2D.distanceFrom	2d/lib/curve2D	missing			Curve has end points, a reversal and a point and direction along it, and no test compares them; there is no 2D box
-curves-2d	printing	Curve2D.firstParameter	2d/lib/curve2D	missing			Curve has end points, a reversal and a point and direction along it, and no test compares them; there is no 2D box
-curves-2d	printing	Curve2D.firstPoint	2d/lib/curve2D	missing			Curve has end points, a reversal and a point and direction along it, and no test compares them; there is no 2D box
-curves-2d	printing	Curve2D.geomType	2d/lib/curve2D	missing			Curve has end points, a reversal and a point and direction along it, and no test compares them; there is no 2D box
-curves-2d	printing	Curve2D.isOnCurve	2d/lib/curve2D	missing			Curve has end points, a reversal and a point and direction along it, and no test compares them; there is no 2D box
-curves-2d	printing	Curve2D.lastParameter	2d/lib/curve2D	missing			Curve has end points, a reversal and a point and direction along it, and no test compares them; there is no 2D box
-curves-2d	printing	Curve2D.lastPoint	2d/lib/curve2D	missing			Curve has end points, a reversal and a point and direction along it, and no test compares them; there is no 2D box
-curves-2d	printing	Curve2D.parameter	2d/lib/curve2D	missing			Curve has end points, a reversal and a point and direction along it, and no test compares them; there is no 2D box
+curves-2d	printing	BoundingBox2d.width	2d/lib/boundingBox2d	done	cad.Bounds2.width	case:curves-2d/boxes	
+curves-2d	printing	Curve2D	2d/lib/curve2D	done	cad.Curve	case:curves-2d/curve-parts; cad.a curve knows its points, length, box and nearest place	
+curves-2d	printing	Curve2D.boundingBox	2d/lib/curve2D	done	cad.Curve.bounds	case:curves-2d/curves; cad.a curve knows its points, length, box and nearest place	
+curves-2d	printing	Curve2D.clone	2d/lib/curve2D	done	cad.Curve	case:curves-2d/curve-parts; cad.a curve knows its points, length, box and nearest place	a plain value that Blood copies without a call
+curves-2d	printing	Curve2D.distanceFrom	2d/lib/curve2D	done	cad.Curve.nearest	case:curves-2d/curve-parts; cad.a curve knows its points, length, box and nearest place	
+curves-2d	printing	Curve2D.firstParameter	2d/lib/curve2D	missing			every curve starts at 0
+curves-2d	printing	Curve2D.firstPoint	2d/lib/curve2D	done	cad.Curve.from_point	case:curves-2d/curve-parts; cad.a curve knows its points, length, box and nearest place	
+curves-2d	printing	Curve2D.geomType	2d/lib/curve2D	done	cad.Curve.kind	case:curves-2d/curve-parts; cad.a curve knows its points, length, box and nearest place	a B-spline does not exist as one curve
+curves-2d	printing	Curve2D.isOnCurve	2d/lib/curve2D	done	cad.Curve.holds	case:curves-2d/curve-parts; cad.a curve knows its points, length, box and nearest place	
+curves-2d	printing	Curve2D.lastParameter	2d/lib/curve2D	missing			every curve ends at 1
+curves-2d	printing	Curve2D.lastPoint	2d/lib/curve2D	done	cad.Curve.to_point	case:curves-2d/curve-parts; cad.a curve knows its points, length, box and nearest place	
+curves-2d	printing	Curve2D.parameter	2d/lib/curve2D	done	cad.Curve.nearest	case:curves-2d/curve-parts; cad.a curve knows its points, length, box and nearest place	it gives the nearest place for a point beside the curve too
 curves-2d	later	Curve2D.repr	2d/lib/curve2D	missing			Curve has end points, a reversal and a point and direction along it, and no test compares them; there is no 2D box
-curves-2d	printing	Curve2D.reverse	2d/lib/curve2D	missing			Curve has end points, a reversal and a point and direction along it, and no test compares them; there is no 2D box
+curves-2d	printing	Curve2D.reverse	2d/lib/curve2D	done	cad.Curve.reversed	case:curves-2d/curve-parts; cad.a curve knows its points, length, box and nearest place	
 curves-2d	later	Curve2D.serialize	2d/lib/curve2D	missing			Curve has end points, a reversal and a point and direction along it, and no test compares them; there is no 2D box
-curves-2d	printing	Curve2D.splitAt	2d/lib/curve2D	missing			Curve has end points, a reversal and a point and direction along it, and no test compares them; there is no 2D box
-curves-2d	printing	Curve2D.tangentAt	2d/lib/curve2D	missing			Curve has end points, a reversal and a point and direction along it, and no test compares them; there is no 2D box
-curves-2d	printing	Curve2D.value	2d/lib/curve2D	missing			Curve has end points, a reversal and a point and direction along it, and no test compares them; there is no 2D box
-curves-2d	printing	curve2dBoundingBox	2d/lib/curve2dFns	missing			Curve has end points, a reversal and a point and direction along it, and no test compares them; there is no 2D box
-curves-2d	printing	curve2dDistanceFrom	2d/lib/curve2dFns	missing			Curve has end points, a reversal and a point and direction along it, and no test compares them; there is no 2D box
-curves-2d	printing	curve2dFirstPoint	2d/lib/curve2dFns	missing			Curve has end points, a reversal and a point and direction along it, and no test compares them; there is no 2D box
-curves-2d	printing	curve2dIsOnCurve	2d/lib/curve2dFns	missing			Curve has end points, a reversal and a point and direction along it, and no test compares them; there is no 2D box
-curves-2d	printing	curve2dLastPoint	2d/lib/curve2dFns	missing			Curve has end points, a reversal and a point and direction along it, and no test compares them; there is no 2D box
-curves-2d	printing	curve2dParameter	2d/lib/curve2dFns	missing			Curve has end points, a reversal and a point and direction along it, and no test compares them; there is no 2D box
-curves-2d	printing	curve2dSplitAt	2d/lib/curve2dFns	missing			Curve has end points, a reversal and a point and direction along it, and no test compares them; there is no 2D box
-curves-2d	printing	curve2dTangentAt	2d/lib/curve2dFns	missing			Curve has end points, a reversal and a point and direction along it, and no test compares them; there is no 2D box
-curves-2d	printing	reverseCurve	2d/lib/curve2dFns	missing			Curve has end points, a reversal and a point and direction along it, and no test compares them; there is no 2D box
-curves-2d	printing	BlueprintContourOptions{tolerance}	sketching/blueprintContourFns	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
-curves-2d	printing	blueprintToContour	sketching/blueprintContourFns	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
-curves-2d	printing	polysideInnerRadius	sketching/cannedSketches	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
-curves-2d	printing	sketchCircle	sketching/cannedSketches	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
-curves-2d	printing	sketchCircle(planeConfig){origin plane}	sketching/cannedSketches	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
-curves-2d	printing	sketchEllipse	sketching/cannedSketches	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
-curves-2d	printing	sketchEllipse(planeConfig){origin plane}	sketching/cannedSketches	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
-curves-2d	printing	sketchFaceOffset	sketching/cannedSketches	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
-curves-2d	printing	sketchHelix	sketching/cannedSketches	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
-curves-2d	printing	sketchParametricFunction	sketching/cannedSketches	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
-curves-2d	printing	sketchParametricFunction(options){pointsCount start stop}	sketching/cannedSketches	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
-curves-2d	printing	sketchParametricFunction(planeConfig){origin plane}	sketching/cannedSketches	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
-curves-2d	printing	sketchPolysides	sketching/cannedSketches	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
-curves-2d	printing	sketchPolysides(planeConfig){origin plane}	sketching/cannedSketches	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
-curves-2d	printing	sketchRectangle	sketching/cannedSketches	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
-curves-2d	printing	sketchRectangle(planeConfig){origin plane}	sketching/cannedSketches	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
-curves-2d	printing	sketchRoundedRectangle	sketching/cannedSketches	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
-curves-2d	printing	sketchRoundedRectangle(planeConfig){origin plane}	sketching/cannedSketches	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
-curves-2d	printing	sketchRoundedRectangle(r){rx ry}	sketching/cannedSketches	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
-curves-2d	printing	CompoundSketch	sketching/compoundSketch	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
-curves-2d	printing	CompoundSketch.extrude	sketching/compoundSketch	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
-curves-2d	printing	CompoundSketch.extrude(config){extrusionDirection extrusionProfile origin twistAngle}	sketching/compoundSketch	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
-curves-2d	printing	CompoundSketch.face	sketching/compoundSketch	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
-curves-2d	printing	CompoundSketch.innerSketches	sketching/compoundSketch	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
-curves-2d	printing	CompoundSketch.loftWith	sketching/compoundSketch	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
-curves-2d	printing	CompoundSketch.outerSketch	sketching/compoundSketch	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
-curves-2d	printing	CompoundSketch.revolve	sketching/compoundSketch	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
-curves-2d	printing	CompoundSketch.revolve(config){origin}	sketching/compoundSketch	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
-curves-2d	printing	CompoundSketch.sketches	sketching/compoundSketch	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
-curves-2d	printing	CompoundSketch.sweepSketch	sketching/compoundSketch	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
-curves-2d	printing	CompoundSketch.wires	sketching/compoundSketch	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
-curves-2d	printing	drawingChamfer	sketching/drawFns	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
-curves-2d	printing	drawingCut	sketching/drawFns	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
-curves-2d	printing	drawingFillet	sketching/drawFns	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
-curves-2d	printing	drawingFuse	sketching/drawFns	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
-curves-2d	printing	drawingIntersect	sketching/drawFns	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
-curves-2d	printing	drawingToSketchOnPlane	sketching/drawFns	missing			a profile goes onto a plane through a loft Section, or by moving the finished solid with Affine.onto
-curves-2d	printing	mirrorDrawing	sketching/drawFns	missing			no function for it; an Affine2 with its own columns can mirror an outline
-curves-2d	printing	rotateDrawing	sketching/drawFns	partial	cad.Affine2.turn; cad.Loop.moved	case:curves-2d/moved-outline	only around the origin; a center is missing
-curves-2d	printing	scaleDrawing	sketching/drawFns	missing			no function for it; an Affine2 with its own columns can scale an outline
+curves-2d	printing	Curve2D.splitAt	2d/lib/curve2D	done	cad.Curve.split	case:curves-2d/curve-parts; cad.a curve knows its points, length, box and nearest place; cad.cut pieces add up to the curve	places are numbers from 0 to 1, which cad.Curve.nearest gives for a point
+curves-2d	printing	Curve2D.tangentAt	2d/lib/curve2D	done	cad.Curve.heading	case:curves-2d/curves; cad.a curve knows its points, length, box and nearest place	
+curves-2d	printing	Curve2D.value	2d/lib/curve2D	done	cad.Curve.at	case:curves-2d/curves; cad.a curve knows its points, length, box and nearest place	
+curves-2d	printing	curve2dBoundingBox	2d/lib/curve2dFns	done	cad.Curve.bounds	case:curves-2d/curves; cad.a curve knows its points, length, box and nearest place	
+curves-2d	printing	curve2dDistanceFrom	2d/lib/curve2dFns	done	cad.Curve.nearest	case:curves-2d/curve-parts; cad.a curve knows its points, length, box and nearest place	
+curves-2d	printing	curve2dFirstPoint	2d/lib/curve2dFns	done	cad.Curve.from_point	case:curves-2d/curve-parts; cad.a curve knows its points, length, box and nearest place	
+curves-2d	printing	curve2dIsOnCurve	2d/lib/curve2dFns	done	cad.Curve.holds	case:curves-2d/curve-parts; cad.a curve knows its points, length, box and nearest place	
+curves-2d	printing	curve2dLastPoint	2d/lib/curve2dFns	done	cad.Curve.to_point	case:curves-2d/curve-parts; cad.a curve knows its points, length, box and nearest place	
+curves-2d	printing	curve2dParameter	2d/lib/curve2dFns	done	cad.Curve.nearest	case:curves-2d/curve-parts; cad.a curve knows its points, length, box and nearest place	it gives the nearest place for a point beside the curve too
+curves-2d	printing	curve2dSplitAt	2d/lib/curve2dFns	done	cad.Curve.split	case:curves-2d/curve-parts; cad.a curve knows its points, length, box and nearest place; cad.cut pieces add up to the curve	places are numbers from 0 to 1, which cad.Curve.nearest gives for a point
+curves-2d	printing	curve2dTangentAt	2d/lib/curve2dFns	done	cad.Curve.heading	case:curves-2d/curves; cad.a curve knows its points, length, box and nearest place	
+curves-2d	printing	reverseCurve	2d/lib/curve2dFns	done	cad.Curve.reversed	case:curves-2d/curve-parts; cad.a curve knows its points, length, box and nearest place	
+curves-2d	printing	BlueprintContourOptions{tolerance}	sketching/blueprintContourFns	done	cad.Loop.points	case:curves-2d/points-along; cad.points along a loop keep to its curves	
+curves-2d	printing	blueprintToContour	sketching/blueprintContourFns	done	cad.Loop.points	case:curves-2d/points-along; cad.points along a loop keep to its curves	
+curves-2d	printing	polysideInnerRadius	sketching/cannedSketches	done	cad.polyside_inner_radius	case:curves-2d/polysides; case:curves-2d/polysides-dented	a dent has the same sign as in cad.Loop.polysides, which brepjs mixes up
+curves-2d	printing	sketchCircle	sketching/cannedSketches	done	cad.Loop.circle; cad.Drawing.on	case:curves-2d/sketch-shapes	the outline goes onto the plane with cad.Drawing.on
+curves-2d	printing	sketchCircle(planeConfig){origin plane}	sketching/cannedSketches	done	cad.Plane	case:curves-2d/sketch-shapes	
+curves-2d	printing	sketchEllipse	sketching/cannedSketches	done	cad.Loop.ellipse; cad.Drawing.on	case:curves-2d/sketch-shapes	the outline goes onto the plane with cad.Drawing.on
+curves-2d	printing	sketchEllipse(planeConfig){origin plane}	sketching/cannedSketches	done	cad.Plane	case:curves-2d/sketch-shapes	
+curves-2d	printing	sketchFaceOffset	sketching/cannedSketches	done	cad.Solid.sheet; cad.Drawing.offset	case:curves-2d/face-outline; cad.a flat face gives its outline back	flat faces only, as in brepjs
+curves-2d	printing	sketchHelix	sketching/cannedSketches	done	cad.Wire.helix	case:curves-2d/helix; case:curves-2d/flat-helix	
+curves-2d	printing	sketchParametricFunction	sketching/cannedSketches	done	cad.Path.along; cad.Drawing.on	case:curves-2d/sketch-shapes	the outline goes onto the plane with cad.Drawing.on
+curves-2d	printing	sketchParametricFunction(options){pointsCount start stop}	sketching/cannedSketches	done	cad.Path.along	case:curves-2d/function; case:curves-2d/closed-function; cad.smooth curves run through their points; case:curves-2d/sketch-shapes	
+curves-2d	printing	sketchParametricFunction(planeConfig){origin plane}	sketching/cannedSketches	done	cad.Plane	case:curves-2d/sketch-shapes	
+curves-2d	printing	sketchPolysides	sketching/cannedSketches	done	cad.Loop.polysides; cad.Drawing.on	case:curves-2d/sketch-shapes	the outline goes onto the plane with cad.Drawing.on
+curves-2d	printing	sketchPolysides(planeConfig){origin plane}	sketching/cannedSketches	done	cad.Plane	case:curves-2d/sketch-shapes	
+curves-2d	printing	sketchRectangle	sketching/cannedSketches	done	cad.Loop.rectangle; cad.Drawing.on	case:curves-2d/sketch-shapes	the outline goes onto the plane with cad.Drawing.on
+curves-2d	printing	sketchRectangle(planeConfig){origin plane}	sketching/cannedSketches	done	cad.Plane	case:curves-2d/sketch-shapes	
+curves-2d	printing	sketchRoundedRectangle	sketching/cannedSketches	done	cad.Loop.rounded_rectangle; cad.Drawing.on	case:curves-2d/sketch-shapes	the outline goes onto the plane with cad.Drawing.on
+curves-2d	printing	sketchRoundedRectangle(planeConfig){origin plane}	sketching/cannedSketches	done	cad.Plane	case:curves-2d/sketch-shapes	
+curves-2d	printing	sketchRoundedRectangle(r){rx ry}	sketching/cannedSketches	done	cad.Loop.soft_rectangle	case:curves-2d/sketch-shapes	
+curves-2d	printing	CompoundSketch	sketching/compoundSketch	done	cad.Sheet	case:curves-2d/sketch-holes; case:curves-2d/sheet-extrude; cad.sheets become prisms and turned parts on any plane	
+curves-2d	printing	CompoundSketch.extrude	sketching/compoundSketch	done	cad.Sheet.extrude	case:curves-2d/sheet-extrude; cad.sheets become prisms and turned parts on any plane	
+curves-2d	printing	CompoundSketch.extrude(config){extrusionDirection extrusionProfile origin twistAngle}	sketching/compoundSketch	partial	cad.Sheet.extrude_by	case:curves-2d/sheet-slanted; case:curves-2d/sheet-in-plane	extrusionDirection is the way of extrude_by, with its length; origin comes from the plane; twistAngle and extrusionProfile are missing
+curves-2d	printing	CompoundSketch.face	sketching/compoundSketch	done	cad.Sheet	case:curves-2d/sketch-holes	the sheet itself is the face
+curves-2d	printing	CompoundSketch.innerSketches	sketching/compoundSketch	done	cad.Sheet.wires	case:curves-2d/sketch-holes	every wire after the first
+curves-2d	printing	CompoundSketch.loftWith	sketching/compoundSketch	partial	cad.Sheet.loft	case:curves-2d/sheet-loft	only between drawings with the same number of outlines, holes and edges in the same order; other pairs fail with Mismatch
+curves-2d	printing	CompoundSketch.outerSketch	sketching/compoundSketch	done	cad.Sheet.wires	case:curves-2d/sketch-holes	the first wire
+curves-2d	printing	CompoundSketch.revolve	sketching/compoundSketch	done	cad.Sheet.revolve	case:curves-2d/sheet-revolve; case:curves-2d/sheet-revolve-across; cad.sheets become prisms and turned parts on any plane	
+curves-2d	printing	CompoundSketch.revolve(config){origin}	sketching/compoundSketch	done	cad.Axis	case:curves-2d/sheet-revolve; case:curves-2d/sheet-revolve-across; cad.sheets become prisms and turned parts on any plane	the axis has its own point
+curves-2d	printing	CompoundSketch.sketches	sketching/compoundSketch	done	cad.Sheet.wires	case:curves-2d/sketch-holes	
+curves-2d	printing	CompoundSketch.sweepSketch	sketching/compoundSketch	missing			there is no sweep along a wire yet; Wire has the points, directions and lengths that one needs
+curves-2d	printing	CompoundSketch.wires	sketching/compoundSketch	done	cad.Sheet.wires	case:curves-2d/sketch-holes	
+curves-2d	printing	drawingChamfer	sketching/drawFns	done	cad.Drawing.chamfer; cad.Drawing.cut_corners_where	case:curves-2d/chamfer; cad.corners are rounded, beveled and opened up	a cut that does not fit is refused, where brepjs leaves the corner sharp
+curves-2d	printing	drawingCut	sketching/drawFns	done	cad.Drawing.cut	case:curves-2d/cut; case:curves-2d/cut-in-two; case:curves-2d/cut-everything; cad.booleans on drawings keep exact arcs; stress.hard drawings keep their area, their sides and give clean solids	
+curves-2d	printing	drawingFillet	sketching/drawFns	done	cad.Drawing.fillet; cad.Drawing.cut_corners_where	case:curves-2d/fillet; case:curves-2d/fillet-some; case:curves-2d/fillet-too-large; cad.corners are rounded, beveled and opened up	an arc that does not fit is refused, where brepjs leaves the corner sharp
+curves-2d	printing	drawingFuse	sketching/drawFns	done	cad.Drawing.join	case:curves-2d/join; case:curves-2d/join-splines; cad.booleans on drawings keep exact arcs; stress.hard drawings keep their area, their sides and give clean solids	outlines that meet in a single corner are refused
+curves-2d	printing	drawingIntersect	sketching/drawFns	done	cad.Drawing.common	case:curves-2d/common; cad.booleans on drawings keep exact arcs; stress.hard drawings keep their area, their sides and give clean solids	
+curves-2d	printing	drawingToSketchOnPlane	sketching/drawFns	done	cad.Drawing.on	case:curves-2d/sheet-extrude; cad.sheets become prisms and turned parts on any plane	
+curves-2d	printing	mirrorDrawing	sketching/drawFns	done	cad.Affine2.mirror; cad.Drawing.moved	case:curves-2d/maps; cad.flat maps scale, turn, mirror and stretch about a point	
+curves-2d	printing	rotateDrawing	sketching/drawFns	done	cad.Affine2.turn_about; cad.Drawing.moved	case:curves-2d/maps; cad.flat maps scale, turn, mirror and stretch about a point	
+curves-2d	printing	scaleDrawing	sketching/drawFns	done	cad.Affine2.scale; cad.Drawing.moved	case:curves-2d/maps; cad.flat maps scale, turn, mirror and stretch about a point	
 curves-2d	printing	translateDrawing	sketching/drawFns	done	cad.Affine2.shift; cad.Loop.moved	case:curves-2d/moved-outline	
-curves-2d	printing	Drawing	sketching/drawing	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
-curves-2d	printing	Drawing.approximate	sketching/drawing	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
-curves-2d	printing	Drawing.blueprint	sketching/drawing	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
-curves-2d	printing	Drawing.boundingBox	sketching/drawing	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
-curves-2d	printing	Drawing.chamfer	sketching/drawing	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
-curves-2d	printing	Drawing.clone	sketching/drawing	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
-curves-2d	printing	Drawing.cut	sketching/drawing	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
-curves-2d	printing	Drawing.fillet	sketching/drawing	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
-curves-2d	printing	Drawing.fuse	sketching/drawing	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
-curves-2d	printing	Drawing.intersect	sketching/drawing	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
-curves-2d	printing	Drawing.mirror	sketching/drawing	missing			no function for it; an Affine2 with its own columns can mirror an outline
-curves-2d	printing	Drawing.offset	sketching/drawing	partial	cad.Loop.inset	case:curves-2d/inset-outline; cad.inset moves lines and arcs, and refuses to erase them	only sharp corners between two lines and joints that share a tangent; round and beveled joints are missing
-curves-2d	printing	Drawing.punchHole	sketching/drawing	missing			no cut through a solid along a drawing in one step
-curves-2d	printing	Drawing.punchHole(options){draftAngle height origin}	sketching/drawing	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
+curves-2d	printing	Drawing	sketching/drawing	done	cad.Drawing	cad.booleans on drawings keep exact arcs; stress.hard drawings keep their area, their sides and give clean solids; case:curves-2d/join	a drawing is never empty: an operation that leaves nothing fails
+curves-2d	printing	Drawing.approximate	sketching/drawing	done	cad.Drawing.as_arcs	case:curves-2d/as-arcs; cad.a drawing can do with lines and arcs	SVG text needs no approximation first, as every curve of a drawing has a command of its own
+curves-2d	printing	Drawing.blueprint	sketching/drawing	done	cad.Drawing.profiles	case:curves-2d/sketch-holes	
+curves-2d	printing	Drawing.boundingBox	sketching/drawing	done	cad.Drawing.bounds	case:curves-2d/measures; case:curves-2d/boxes	
+curves-2d	printing	Drawing.chamfer	sketching/drawing	done	cad.Drawing.chamfer; cad.Drawing.cut_corners_where	case:curves-2d/chamfer; cad.corners are rounded, beveled and opened up	a cut that does not fit is refused, where brepjs leaves the corner sharp
+curves-2d	printing	Drawing.clone	sketching/drawing	done	cad.Drawing	cad.sheets become prisms and turned parts on any plane	every type of Blood has its own clone
+curves-2d	printing	Drawing.cut	sketching/drawing	done	cad.Drawing.cut	case:curves-2d/cut; case:curves-2d/cut-in-two; case:curves-2d/cut-everything; cad.booleans on drawings keep exact arcs; stress.hard drawings keep their area, their sides and give clean solids	cutting everything away is a refusal, as an empty drawing does not exist
+curves-2d	printing	Drawing.fillet	sketching/drawing	done	cad.Drawing.fillet; cad.Drawing.cut_corners_where	case:curves-2d/fillet; case:curves-2d/fillet-some; case:curves-2d/fillet-too-large; cad.corners are rounded, beveled and opened up	an arc that does not fit is refused, where brepjs leaves the corner sharp
+curves-2d	printing	Drawing.fuse	sketching/drawing	done	cad.Drawing.join	case:curves-2d/join; case:curves-2d/join-splines; cad.booleans on drawings keep exact arcs; stress.hard drawings keep their area, their sides and give clean solids	outlines that meet in a single corner are refused
+curves-2d	printing	Drawing.intersect	sketching/drawing	done	cad.Drawing.common	case:curves-2d/common; cad.booleans on drawings keep exact arcs; stress.hard drawings keep their area, their sides and give clean solids	drawings that share nothing are refused
+curves-2d	printing	Drawing.mirror	sketching/drawing	done	cad.Affine2.mirror; cad.Drawing.moved	case:curves-2d/maps; cad.flat maps scale, turn, mirror and stretch about a point	
+curves-2d	printing	Drawing.offset	sketching/drawing	done	cad.Drawing.offset	case:curves-2d/offset-round; case:curves-2d/offset-inward; case:curves-2d/offset-ring; case:curves-2d/offset-ellipse; case:curves-2d/offset-away; cad.offsets have the areas of Steiner's formula	lines and circles stay exact; ellipses and Beziers become smooth chains of arcs within 0.0001 mm
+curves-2d	printing	Drawing.punchHole	sketching/drawing	done	cad.Solid.punch	case:curves-2d/punch; case:curves-2d/punch-blind; case:curves-2d/punch-nothing; cad.holes go through, stop at a depth or lean	brepjs cannot punch on this kernel, so the cases compare with a cut by a prism
+curves-2d	printing	Drawing.punchHole(options){draftAngle height origin}	sketching/drawing	partial	cad.PunchOptions	case:curves-2d/punch-blind; case:curves-2d/punch-draft; cad.holes go through, stop at a depth or lean	draftAngle works only for corners between two lines and for smooth joints; origin comes from the plane of the sheet
 curves-2d	later	Drawing.repr	sketching/drawing	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
-curves-2d	printing	Drawing.rotate	sketching/drawing	partial	cad.Affine2.turn; cad.Loop.moved	case:curves-2d/moved-outline	only around the origin; a center is missing
-curves-2d	printing	Drawing.scale	sketching/drawing	missing			no function for it; an Affine2 with its own columns can scale an outline
+curves-2d	printing	Drawing.rotate	sketching/drawing	done	cad.Affine2.turn_about; cad.Drawing.moved	case:curves-2d/maps; cad.flat maps scale, turn, mirror and stretch about a point	
+curves-2d	printing	Drawing.scale	sketching/drawing	done	cad.Affine2.scale; cad.Drawing.moved	case:curves-2d/maps; cad.flat maps scale, turn, mirror and stretch about a point	
 curves-2d	later	Drawing.serialize	sketching/drawing	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
-curves-2d	printing	Drawing.sketchOnFace	sketching/drawing	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
-curves-2d	printing	Drawing.sketchOnPlane	sketching/drawing	missing			a profile goes onto a plane through a loft Section, or by moving the finished solid with Affine.onto
-curves-2d	printing	Drawing.stretch	sketching/drawing	missing			no function for it; an Affine2 with its own columns can stretch an outline
+curves-2d	printing	Drawing.sketchOnFace	sketching/drawing	partial	cad.Solid.sheet; cad.Sheet.fitted; cad.Drawing.on	case:curves-2d/face-drawing; case:curves-2d/face-fitted; cad.a drawing fits onto a face of any size	flat faces only, and the drawing is placed from the middle of the face; curved faces are missing
+curves-2d	printing	Drawing.sketchOnPlane	sketching/drawing	done	cad.Drawing.on	case:curves-2d/sheet-extrude; cad.sheets become prisms and turned parts on any plane	
+curves-2d	printing	Drawing.stretch	sketching/drawing	done	cad.Affine2.stretch; cad.Drawing.moved	case:curves-2d/maps; cad.flat maps scale, turn, mirror and stretch about a point	
 curves-2d	later	Drawing.toSVG	sketching/drawing	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
 curves-2d	later	Drawing.toSVGPaths	sketching/drawing	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
 curves-2d	later	Drawing.toSVGViewBox	sketching/drawing	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
@@ -435,101 +435,101 @@ curves-2d	printing	Drawing.translate	sketching/drawing	done	cad.Affine2.shift; c
 curves-2d	later	deserializeDrawing	sketching/drawing	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
 curves-2d	printing	drawCircle	sketching/drawingFactories	done	cad.Loop.circle	case:curves-2d/circle	
 curves-2d	printing	drawEllipse	sketching/drawingFactories	done	cad.Loop.ellipse	case:curves-2d/ellipse; case:curves-2d/tall-ellipse; case:curves-2d/ellipse-without-width	
-curves-2d	printing	drawParametricFunction	sketching/drawingFactories	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
-curves-2d	printing	drawParametricFunction(options){closeShape pointsCount start stop}	sketching/drawingFactories	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
-curves-2d	printing	drawPointsInterpolation	sketching/drawingFactories	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
-curves-2d	printing	drawPointsInterpolation(options){closeShape}	sketching/drawingFactories	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
-curves-2d	printing	drawPolysides	sketching/drawingFactories	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
+curves-2d	printing	drawParametricFunction	sketching/drawingFactories	done	cad.Path.along	case:curves-2d/function; case:curves-2d/closed-function; cad.smooth curves run through their points	
+curves-2d	printing	drawParametricFunction(options){closeShape pointsCount start stop}	sketching/drawingFactories	done	cad.Path.along; cad.Path.close	case:curves-2d/function; case:curves-2d/closed-function; cad.smooth curves run through their points	closing the path is a call of its own
+curves-2d	printing	drawPointsInterpolation	sketching/drawingFactories	done	cad.Path.through; cad.Loop.through	case:curves-2d/points; cad.smooth curves run through their points	
+curves-2d	printing	drawPointsInterpolation(options){closeShape}	sketching/drawingFactories	done	cad.Path.close	case:curves-2d/points; cad.smooth curves run through their points	closing the path is a call of its own; cad.Loop.through closes it without a corner
+curves-2d	printing	drawPolysides	sketching/drawingFactories	done	cad.Loop.polysides	case:curves-2d/polysides; case:curves-2d/polysides-dented; case:curves-2d/polysides-of-two	a positive sagitta bends the sides outward here and inward in brepjs
 curves-2d	printing	drawRectangle	sketching/drawingFactories	done	cad.Loop.rectangle	case:curves-2d/rectangle	round corners are another function, cad.Loop.rounded_rectangle
-curves-2d	printing	drawRectangle(r){rx ry}	sketching/drawingFactories	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
-curves-2d	printing	drawRoundedRectangle	sketching/drawingFactories	partial	cad.Loop.rounded_rectangle	case:curves-2d/rounded-rectangle; case:curves-2d/corner-too-large	one radius above zero; elliptical corners and fully rounded ends are missing, and corners that do not fit are refused, where brepjs draws another outline
-curves-2d	printing	drawRoundedRectangle(r){rx ry}	sketching/drawingFactories	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
-curves-2d	printing	drawSingleCircle	sketching/drawingFactories	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
-curves-2d	printing	drawSingleEllipse	sketching/drawingFactories	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
-curves-2d	printing	DrawingPen	sketching/drawingPen	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
+curves-2d	printing	drawRectangle(r){rx ry}	sketching/drawingFactories	done	cad.Loop.soft_rectangle	case:curves-2d/soft-rectangle	
+curves-2d	printing	drawRoundedRectangle	sketching/drawingFactories	done	cad.Loop.rounded_rectangle	case:curves-2d/rounded-rectangle; case:curves-2d/stadium; case:curves-2d/corner-too-large	corners that do not fit are refused, where brepjs draws another outline
+curves-2d	printing	drawRoundedRectangle(r){rx ry}	sketching/drawingFactories	done	cad.Loop.soft_rectangle	case:curves-2d/soft-rectangle	
+curves-2d	printing	drawSingleCircle	sketching/drawingFactories	done	cad.Loop.circle	case:curves-2d/circle	
+curves-2d	printing	drawSingleEllipse	sketching/drawingFactories	done	cad.Loop.ellipse	case:curves-2d/ellipse; case:curves-2d/tall-ellipse	
+curves-2d	printing	DrawingPen	sketching/drawingPen	done	cad.Path	case:curves-2d/pen-relative; case:curves-2d/polygon	
 curves-2d	printing	DrawingPen.close	sketching/drawingPen	done	cad.Path.close	case:curves-2d/polygon; case:curves-2d/closed-at-the-start	
-curves-2d	printing	DrawingPen.closeWithCustomCorner	sketching/drawingPen	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
+curves-2d	printing	DrawingPen.closeWithCustomCorner	sketching/drawingPen	done	cad.Path.close_cut	case:curves-2d/pen-corners; case:curves-2d/pen-dogbone; cad.corners are rounded, beveled and opened up	
 curves-2d	printing	DrawingPen.closeWithMirror	sketching/drawingPen	done	cad.Path.close_mirrored	case:curves-2d/mirrored-outline	
-curves-2d	printing	DrawingPen.done	sketching/drawingPen	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
+curves-2d	printing	DrawingPen.done	sketching/drawingPen	done	cad.Path	case:curves-2d/path-ends	an open path is ready at any time without a last call
 curves-2d	printing	draw	sketching/drawingPen	done	cad.Path.start	case:curves-2d/polygon	the start point must be given; brepjs starts at the origin by default
-curves-2d	printing	FaceSketcher	sketching/faceSketcher	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
-curves-2d	printing	FaceSketcher.close	sketching/faceSketcher	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
-curves-2d	printing	FaceSketcher.closeWithCustomCorner	sketching/faceSketcher	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
-curves-2d	printing	FaceSketcher.closeWithMirror	sketching/faceSketcher	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
-curves-2d	printing	FaceSketcher.done	sketching/faceSketcher	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
-curves-2d	printing	makeBaseBox	sketching/shortcuts	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
-curves-2d	printing	Sketch	sketching/sketch	missing			a sketch has no plane of its own: a Profile goes to extrude, revolve or a loft Section, and Affine.onto places the solid
-curves-2d	printing	Sketch.baseFace	sketching/sketch	missing			a sketch has no plane of its own: a Profile goes to extrude, revolve or a loft Section, and Affine.onto places the solid
-curves-2d	printing	Sketch.clone	sketching/sketch	missing			a sketch has no plane of its own: a Profile goes to extrude, revolve or a loft Section, and Affine.onto places the solid
-curves-2d	printing	Sketch.defaultDirection	sketching/sketch	missing			a sketch has no plane of its own: a Profile goes to extrude, revolve or a loft Section, and Affine.onto places the solid
-curves-2d	printing	Sketch.defaultOrigin	sketching/sketch	missing			a sketch has no plane of its own: a Profile goes to extrude, revolve or a loft Section, and Affine.onto places the solid
-curves-2d	printing	Sketch.extrude	sketching/sketch	partial	cad.extrude	case:solids/extrude-down; case:solids/extrude-sideways; case:solids/extrude-by-nothing; case:curves-2d/outline-with-holes	only along the normal, up or down from the x-y plane, and Affine.onto puts the solid on another plane; a free direction, twist and end scale are missing
-curves-2d	printing	Sketch.extrude(config){extrusionDirection extrusionProfile origin twistAngle}	sketching/sketch	missing			a sketch has no plane of its own: a Profile goes to extrude, revolve or a loft Section, and Affine.onto places the solid
-curves-2d	printing	Sketch.face	sketching/sketch	missing			a sketch has no plane of its own: a Profile goes to extrude, revolve or a loft Section, and Affine.onto places the solid
-curves-2d	printing	Sketch.faces	sketching/sketch	missing			a sketch has no plane of its own: a Profile goes to extrude, revolve or a loft Section, and Affine.onto places the solid
-curves-2d	printing	Sketch.loftWith	sketching/sketch	missing			a sketch has no plane of its own: a Profile goes to extrude, revolve or a loft Section, and Affine.onto places the solid
-curves-2d	printing	Sketch.revolve	sketching/sketch	partial	cad.revolve	case:solids/revolve; case:solids/revolve-partly	only a profile beside the z axis; another axis, a center and faces in space are missing
-curves-2d	printing	Sketch.revolve(config){origin}	sketching/sketch	missing			a sketch has no plane of its own: a Profile goes to extrude, revolve or a loft Section, and Affine.onto places the solid
-curves-2d	printing	Sketch.sweepSketch	sketching/sketch	missing			a sketch has no plane of its own: a Profile goes to extrude, revolve or a loft Section, and Affine.onto places the solid
-curves-2d	printing	Sketch.wire	sketching/sketch	missing			a sketch has no plane of its own: a Profile goes to extrude, revolve or a loft Section, and Affine.onto places the solid
-curves-2d	printing	Sketch.wires	sketching/sketch	missing			a sketch has no plane of its own: a Profile goes to extrude, revolve or a loft Section, and Affine.onto places the solid
-curves-2d	printing	Sketch(options){defaultDirection defaultOrigin}	sketching/sketch	missing			a sketch has no plane of its own: a Profile goes to extrude, revolve or a loft Section, and Affine.onto places the solid
-curves-2d	printing	compoundSketchExtrude	sketching/sketchFns	missing			a sketch has no plane of its own: a Profile goes to extrude, revolve or a loft Section, and Affine.onto places the solid
-curves-2d	printing	compoundSketchExtrude(options){extrusionDirection extrusionProfile origin twistAngle}	sketching/sketchFns	missing			a sketch has no plane of its own: a Profile goes to extrude, revolve or a loft Section, and Affine.onto places the solid
-curves-2d	printing	compoundSketchFace	sketching/sketchFns	missing			a sketch has no plane of its own: a Profile goes to extrude, revolve or a loft Section, and Affine.onto places the solid
-curves-2d	printing	compoundSketchLoft	sketching/sketchFns	missing			a sketch has no plane of its own: a Profile goes to extrude, revolve or a loft Section, and Affine.onto places the solid
-curves-2d	printing	compoundSketchRevolve	sketching/sketchFns	missing			a sketch has no plane of its own: a Profile goes to extrude, revolve or a loft Section, and Affine.onto places the solid
-curves-2d	printing	compoundSketchRevolve(options){origin}	sketching/sketchFns	missing			a sketch has no plane of its own: a Profile goes to extrude, revolve or a loft Section, and Affine.onto places the solid
-curves-2d	printing	sketchExtrude	sketching/sketchFns	partial	cad.extrude	case:solids/extrude-down; case:solids/extrude-sideways; case:solids/extrude-by-nothing; case:curves-2d/outline-with-holes	only along the normal, up or down from the x-y plane, and Affine.onto puts the solid on another plane; a free direction, twist and end scale are missing
-curves-2d	printing	sketchExtrude(config){extrusionDirection extrusionProfile origin twistAngle}	sketching/sketchFns	missing			a sketch has no plane of its own: a Profile goes to extrude, revolve or a loft Section, and Affine.onto places the solid
-curves-2d	printing	sketchFace	sketching/sketchFns	missing			a sketch has no plane of its own: a Profile goes to extrude, revolve or a loft Section, and Affine.onto places the solid
-curves-2d	printing	sketchLoft	sketching/sketchFns	missing			a sketch has no plane of its own: a Profile goes to extrude, revolve or a loft Section, and Affine.onto places the solid
-curves-2d	printing	sketchRevolve	sketching/sketchFns	partial	cad.revolve	case:solids/revolve; case:solids/revolve-partly	only a profile beside the z axis; another axis, a center and faces in space are missing
-curves-2d	printing	sketchRevolve(config){origin}	sketching/sketchFns	missing			a sketch has no plane of its own: a Profile goes to extrude, revolve or a loft Section, and Affine.onto places the solid
-curves-2d	printing	sketchSweep	sketching/sketchFns	missing			a sketch has no plane of its own: a Profile goes to extrude, revolve or a loft Section, and Affine.onto places the solid
-curves-2d	printing	sketchWires	sketching/sketchFns	missing			a sketch has no plane of its own: a Profile goes to extrude, revolve or a loft Section, and Affine.onto places the solid
-curves-2d	printing	Sketcher	sketching/sketcher	missing			a sketch has no plane of its own: a Profile goes to extrude, revolve or a loft Section, and Affine.onto places the solid
-curves-2d	printing	Sketcher.close	sketching/sketcher	missing			a sketch has no plane of its own: a Profile goes to extrude, revolve or a loft Section, and Affine.onto places the solid
-curves-2d	printing	Sketcher.closeWithCustomCorner	sketching/sketcher	missing			a sketch has no plane of its own: a Profile goes to extrude, revolve or a loft Section, and Affine.onto places the solid
-curves-2d	printing	Sketcher.closeWithMirror	sketching/sketcher	missing			a sketch has no plane of its own: a Profile goes to extrude, revolve or a loft Section, and Affine.onto places the solid
-curves-2d	printing	Sketcher.done	sketching/sketcher	missing			a sketch has no plane of its own: a Profile goes to extrude, revolve or a loft Section, and Affine.onto places the solid
-curves-2d	printing	Sketcher.sagittaArcTo	sketching/sketcher	missing			a sketch has no plane of its own: a Profile goes to extrude, revolve or a loft Section, and Affine.onto places the solid
-curves-2d	printing	Sketches	sketching/sketches	missing			a sketch has no plane of its own: a Profile goes to extrude, revolve or a loft Section, and Affine.onto places the solid
-curves-2d	printing	Sketches.extrude	sketching/sketches	missing			a sketch has no plane of its own: a Profile goes to extrude, revolve or a loft Section, and Affine.onto places the solid
-curves-2d	printing	Sketches.extrude(extrusionConfig){extrusionDirection extrusionProfile origin twistAngle}	sketching/sketches	missing			a sketch has no plane of its own: a Profile goes to extrude, revolve or a loft Section, and Affine.onto places the solid
-curves-2d	printing	Sketches.face	sketching/sketches	missing			a sketch has no plane of its own: a Profile goes to extrude, revolve or a loft Section, and Affine.onto places the solid
-curves-2d	printing	Sketches.faces	sketching/sketches	missing			a sketch has no plane of its own: a Profile goes to extrude, revolve or a loft Section, and Affine.onto places the solid
-curves-2d	printing	Sketches.loftWith	sketching/sketches	missing			a sketch has no plane of its own: a Profile goes to extrude, revolve or a loft Section, and Affine.onto places the solid
-curves-2d	printing	Sketches.revolve	sketching/sketches	missing			a sketch has no plane of its own: a Profile goes to extrude, revolve or a loft Section, and Affine.onto places the solid
-curves-2d	printing	Sketches.revolve(config){origin}	sketching/sketches	missing			a sketch has no plane of its own: a Profile goes to extrude, revolve or a loft Section, and Affine.onto places the solid
-curves-2d	printing	Sketches.sketches	sketching/sketches	missing			a sketch has no plane of its own: a Profile goes to extrude, revolve or a loft Section, and Affine.onto places the solid
-curves-2d	printing	Sketches.sweepSketch	sketching/sketches	missing			a sketch has no plane of its own: a Profile goes to extrude, revolve or a loft Section, and Affine.onto places the solid
-curves-2d	printing	Sketches.wires	sketching/sketches	missing			a sketch has no plane of its own: a Profile goes to extrude, revolve or a loft Section, and Affine.onto places the solid
-curves-2d	printing	BSplineApproximationOptions{degMax degMin smoothing tolerance}	topology/curveBuilders	missing			no curves through points
+curves-2d	printing	FaceSketcher	sketching/faceSketcher	partial	cad.Path; cad.Sheet.fitted	case:curves-2d/face-drawing; case:curves-2d/face-fitted; cad.a drawing fits onto a face of any size	flat faces only, where the unit square covers the box around the face; curved faces are missing
+curves-2d	printing	FaceSketcher.close	sketching/faceSketcher	partial	cad.Path.close; cad.Sheet.fitted	case:curves-2d/face-drawing; case:curves-2d/face-fitted; cad.a drawing fits onto a face of any size	flat faces only; curved faces are missing
+curves-2d	printing	FaceSketcher.closeWithCustomCorner	sketching/faceSketcher	partial	cad.Path.close_cut; cad.Sheet.fitted	case:curves-2d/face-drawing; case:curves-2d/face-fitted; cad.a drawing fits onto a face of any size; case:curves-2d/pen-corners	flat faces only; curved faces are missing
+curves-2d	printing	FaceSketcher.closeWithMirror	sketching/faceSketcher	partial	cad.Path.close_mirrored; cad.Sheet.fitted	case:curves-2d/face-drawing; case:curves-2d/face-fitted; cad.a drawing fits onto a face of any size; case:curves-2d/mirrored-outline	flat faces only; curved faces are missing
+curves-2d	printing	FaceSketcher.done	sketching/faceSketcher	partial	cad.Path; cad.Sheet.fitted	case:curves-2d/face-drawing; case:curves-2d/face-fitted; cad.a drawing fits onto a face of any size	flat faces only, and an open path does not become a wire on a face; curved faces are missing
+curves-2d	printing	makeBaseBox	sketching/shortcuts	done	cad.Loop.rectangle; cad.Drawing.extrude	case:curves-2d/base-box	
+curves-2d	printing	Sketch	sketching/sketch	done	cad.Sheet	case:curves-2d/sheet-extrude; cad.sheets become prisms and turned parts on any plane	
+curves-2d	printing	Sketch.baseFace	sketching/sketch	missing			a sheet keeps its plane, but not the face that it came from
+curves-2d	printing	Sketch.clone	sketching/sketch	done	cad.Sheet	cad.a flat face gives its outline back	every type of Blood has its own clone
+curves-2d	printing	Sketch.defaultDirection	sketching/sketch	done	cad.Sheet.plane; cad.Plane.normal	case:curves-2d/sketch-holes	
+curves-2d	printing	Sketch.defaultOrigin	sketching/sketch	done	cad.Sheet.plane; cad.Plane.origin	case:curves-2d/sketch-shapes; cad.a flat face gives its outline back	
+curves-2d	printing	Sketch.extrude	sketching/sketch	done	cad.Sheet.extrude; cad.Drawing.extrude; cad.extrude	case:curves-2d/sheet-extrude; cad.sheets become prisms and turned parts on any plane; case:solids/extrude-down	
+curves-2d	printing	Sketch.extrude(config){extrusionDirection extrusionProfile origin twistAngle}	sketching/sketch	partial	cad.Sheet.extrude_by	case:curves-2d/sheet-slanted; case:curves-2d/sheet-in-plane	extrusionDirection is the way of extrude_by, with its length; origin comes from the plane; twistAngle and extrusionProfile are missing
+curves-2d	printing	Sketch.face	sketching/sketch	done	cad.Sheet	case:curves-2d/sketch-holes	the sheet itself is the face
+curves-2d	printing	Sketch.faces	sketching/sketch	done	cad.Drawing.profiles	case:curves-2d/sketch-holes	
+curves-2d	printing	Sketch.loftWith	sketching/sketch	partial	cad.Sheet.loft	case:curves-2d/sheet-loft	only between drawings with the same number of outlines, holes and edges in the same order; other pairs fail with Mismatch
+curves-2d	printing	Sketch.revolve	sketching/sketch	done	cad.Sheet.revolve; cad.revolve	case:curves-2d/sheet-revolve; case:curves-2d/sheet-revolve-across; cad.sheets become prisms and turned parts on any plane; case:solids/revolve-partly	
+curves-2d	printing	Sketch.revolve(config){origin}	sketching/sketch	done	cad.Axis	case:curves-2d/sheet-revolve; case:curves-2d/sheet-revolve-across; cad.sheets become prisms and turned parts on any plane	the axis has its own point
+curves-2d	printing	Sketch.sweepSketch	sketching/sketch	missing			there is no sweep along a wire yet; Wire has the points, directions and lengths that one needs
+curves-2d	printing	Sketch.wire	sketching/sketch	done	cad.Sheet.wires	case:curves-2d/sketch-holes	
+curves-2d	printing	Sketch.wires	sketching/sketch	done	cad.Sheet.wires	case:curves-2d/sketch-holes	
+curves-2d	printing	Sketch(options){defaultDirection defaultOrigin}	sketching/sketch	partial	cad.Plane	case:curves-2d/sketch-shapes	the plane of the sheet gives both, so defaultDirection is always the normal
+curves-2d	printing	compoundSketchExtrude	sketching/sketchFns	done	cad.Sheet.extrude	case:curves-2d/sheet-extrude; cad.sheets become prisms and turned parts on any plane	
+curves-2d	printing	compoundSketchExtrude(options){extrusionDirection extrusionProfile origin twistAngle}	sketching/sketchFns	partial	cad.Sheet.extrude_by	case:curves-2d/sheet-slanted; case:curves-2d/sheet-in-plane	extrusionDirection is the way of extrude_by, with its length; origin comes from the plane; twistAngle and extrusionProfile are missing
+curves-2d	printing	compoundSketchFace	sketching/sketchFns	done	cad.Sheet	case:curves-2d/sketch-holes	the sheet itself is the face
+curves-2d	printing	compoundSketchLoft	sketching/sketchFns	partial	cad.Sheet.loft	case:curves-2d/sheet-loft	only between drawings with the same number of outlines, holes and edges in the same order; other pairs fail with Mismatch
+curves-2d	printing	compoundSketchRevolve	sketching/sketchFns	done	cad.Sheet.revolve	case:curves-2d/sheet-revolve; case:curves-2d/sheet-revolve-across; cad.sheets become prisms and turned parts on any plane	
+curves-2d	printing	compoundSketchRevolve(options){origin}	sketching/sketchFns	done	cad.Axis	case:curves-2d/sheet-revolve; case:curves-2d/sheet-revolve-across; cad.sheets become prisms and turned parts on any plane	the axis has its own point
+curves-2d	printing	sketchExtrude	sketching/sketchFns	done	cad.Sheet.extrude; cad.Drawing.extrude; cad.extrude	case:curves-2d/sheet-extrude; cad.sheets become prisms and turned parts on any plane; case:solids/extrude-down	
+curves-2d	printing	sketchExtrude(config){extrusionDirection extrusionProfile origin twistAngle}	sketching/sketchFns	partial	cad.Sheet.extrude_by	case:curves-2d/sheet-slanted; case:curves-2d/sheet-in-plane	extrusionDirection is the way of extrude_by, with its length; origin comes from the plane; twistAngle and extrusionProfile are missing
+curves-2d	printing	sketchFace	sketching/sketchFns	done	cad.Sheet	case:curves-2d/sketch-holes	the sheet itself is the face
+curves-2d	printing	sketchLoft	sketching/sketchFns	partial	cad.Sheet.loft	case:curves-2d/sheet-loft	only between drawings with the same number of outlines, holes and edges in the same order; other pairs fail with Mismatch
+curves-2d	printing	sketchRevolve	sketching/sketchFns	done	cad.Sheet.revolve; cad.revolve	case:curves-2d/sheet-revolve; case:curves-2d/sheet-revolve-across; cad.sheets become prisms and turned parts on any plane; case:solids/revolve-partly	
+curves-2d	printing	sketchRevolve(config){origin}	sketching/sketchFns	done	cad.Axis	case:curves-2d/sheet-revolve; case:curves-2d/sheet-revolve-across; cad.sheets become prisms and turned parts on any plane	the axis has its own point
+curves-2d	printing	sketchSweep	sketching/sketchFns	missing			there is no sweep along a wire yet; Wire has the points, directions and lengths that one needs
+curves-2d	printing	sketchWires	sketching/sketchFns	done	cad.Sheet.wires	case:curves-2d/sketch-holes	
+curves-2d	printing	Sketcher	sketching/sketcher	done	cad.Path; cad.Drawing.on	case:curves-2d/sketch-pen	the path goes onto its plane when it is closed
+curves-2d	printing	Sketcher.close	sketching/sketcher	done	cad.Path.close; cad.Drawing.on	case:curves-2d/sketch-pen	
+curves-2d	printing	Sketcher.closeWithCustomCorner	sketching/sketcher	done	cad.Path.close_cut; cad.Drawing.on	case:curves-2d/sketch-pen	
+curves-2d	printing	Sketcher.closeWithMirror	sketching/sketcher	done	cad.Path.close_mirrored; cad.Drawing.on	case:curves-2d/sketch-pen	
+curves-2d	printing	Sketcher.done	sketching/sketcher	done	cad.Path.on	case:curves-2d/curve-on-plane	
+curves-2d	printing	Sketcher.sagittaArcTo	sketching/sketcher	done	cad.Path.sagitta_arc_to	case:curves-2d/sketch-pen	it bends to the side of BaseSketcher2d.sagittaArcTo, which is the other one
+curves-2d	printing	Sketches	sketching/sketches	done	cad.Sheet	case:curves-2d/sheet-two-bodies; case:curves-2d/sketch-holes	
+curves-2d	printing	Sketches.extrude	sketching/sketches	done	cad.Sheet.extrude	case:curves-2d/sheet-two-bodies	
+curves-2d	printing	Sketches.extrude(extrusionConfig){extrusionDirection extrusionProfile origin twistAngle}	sketching/sketches	partial	cad.Sheet.extrude_by	case:curves-2d/sheet-slanted; case:curves-2d/sheet-in-plane	extrusionDirection is the way of extrude_by, with its length; origin comes from the plane; twistAngle and extrusionProfile are missing
+curves-2d	printing	Sketches.face	sketching/sketches	done	cad.Sheet	case:curves-2d/sketch-holes	the sheet itself is the face
+curves-2d	printing	Sketches.faces	sketching/sketches	done	cad.Drawing.profiles	case:curves-2d/sketch-holes	
+curves-2d	printing	Sketches.loftWith	sketching/sketches	partial	cad.Sheet.loft	case:curves-2d/sheet-loft	only between drawings with the same number of outlines, holes and edges in the same order; other pairs fail with Mismatch
+curves-2d	printing	Sketches.revolve	sketching/sketches	done	cad.Sheet.revolve	case:curves-2d/sheet-revolve; case:curves-2d/sheet-revolve-across; cad.sheets become prisms and turned parts on any plane	
+curves-2d	printing	Sketches.revolve(config){origin}	sketching/sketches	done	cad.Axis	case:curves-2d/sheet-revolve; case:curves-2d/sheet-revolve-across; cad.sheets become prisms and turned parts on any plane	the axis has its own point
+curves-2d	printing	Sketches.sketches	sketching/sketches	done	cad.Drawing.profiles	case:curves-2d/sketch-holes	
+curves-2d	printing	Sketches.sweepSketch	sketching/sketches	missing			there is no sweep along a wire yet; Wire has the points, directions and lengths that one needs
+curves-2d	printing	Sketches.wires	sketching/sketches	done	cad.Sheet.wires	case:curves-2d/sketch-holes	
+curves-2d	printing	BSplineApproximationOptions{degMax degMin smoothing tolerance}	topology/curveBuilders	missing			curves run exactly through every point as smooth cubics, so nothing can be set: no smoothing, tolerance or degree
 curves-2d	printing	getNurbsCurveData	topology/nurbsFns	exact-only			it reads the control points of an exact curve or surface, which flat triangles do not have
 curves-2d	printing	getNurbsSurfaceData	topology/nurbsFns	exact-only			it reads the control points of an exact curve or surface, which flat triangles do not have
-curves-2d	printing	CircleOptions{at axis}	topology/primitiveFns	missing			no wires, faces or edges on their own; outlines are drawn as a Path or made as a Loop
-curves-2d	printing	EllipseArcOptions{at axis xDir}	topology/primitiveFns	missing			no wires, faces or edges on their own; outlines are drawn as a Path or made as a Loop
-curves-2d	printing	EllipseOptions{at axis xDir}	topology/primitiveFns	missing			no wires, faces or edges on their own; outlines are drawn as a Path or made as a Loop
-curves-2d	printing	HelixOptions{at axis lefthand}	topology/primitiveFns	missing			no wires, faces or edges on their own; outlines are drawn as a Path or made as a Loop
-curves-2d	printing	addHoles	topology/primitiveFns	missing			no wires, faces or edges on their own; outlines are drawn as a Path or made as a Loop
-curves-2d	printing	bezier	topology/primitiveFns	missing			no wires, faces or edges on their own; outlines are drawn as a Path or made as a Loop
-curves-2d	printing	bsplineApprox	topology/primitiveFns	missing			no wires, faces or edges on their own; outlines are drawn as a Path or made as a Loop
-curves-2d	printing	circle	topology/primitiveFns	missing			no wires, faces or edges on their own; outlines are drawn as a Path or made as a Loop
-curves-2d	printing	edgeOnFace	topology/primitiveFns	missing			no wires, faces or edges on their own; outlines are drawn as a Path or made as a Loop
-curves-2d	printing	ellipse	topology/primitiveFns	missing			no wires, faces or edges on their own; outlines are drawn as a Path or made as a Loop
-curves-2d	printing	ellipseArc	topology/primitiveFns	missing			no wires, faces or edges on their own; outlines are drawn as a Path or made as a Loop
-curves-2d	printing	face	topology/primitiveFns	missing			no wires, faces or edges on their own; outlines are drawn as a Path or made as a Loop
-curves-2d	printing	filledFace	topology/primitiveFns	missing			no wires, faces or edges on their own; outlines are drawn as a Path or made as a Loop
-curves-2d	printing	helix	topology/primitiveFns	missing			no wires, faces or edges on their own; outlines are drawn as a Path or made as a Loop
-curves-2d	printing	line	topology/primitiveFns	missing			no wires, faces or edges on their own; outlines are drawn as a Path or made as a Loop
-curves-2d	printing	polygon	topology/primitiveFns	missing			no wires, faces or edges on their own; outlines are drawn as a Path or made as a Loop
-curves-2d	printing	subFace	topology/primitiveFns	missing			no wires, faces or edges on their own; outlines are drawn as a Path or made as a Loop
-curves-2d	printing	tangentArc	topology/primitiveFns	missing			no wires, faces or edges on their own; outlines are drawn as a Path or made as a Loop
-curves-2d	printing	threePointArc	topology/primitiveFns	missing			no wires, faces or edges on their own; outlines are drawn as a Path or made as a Loop
-curves-2d	printing	vertex	topology/primitiveFns	missing			no wires, faces or edges on their own; outlines are drawn as a Path or made as a Loop
-curves-2d	printing	wire	topology/primitiveFns	missing			no wires, faces or edges on their own; outlines are drawn as a Path or made as a Loop
-curves-2d	printing	wireLoop	topology/primitiveFns	missing			no wires, faces or edges on their own; outlines are drawn as a Path or made as a Loop
+curves-2d	printing	CircleOptions{at axis}	topology/primitiveFns	done	cad.TurnOptions	case:curves-2d/wires; cad.wires have the lengths, points and directions of their formulas	
+curves-2d	printing	EllipseArcOptions{at axis xDir}	topology/primitiveFns	done	cad.TurnOptions	case:curves-2d/wires; cad.wires have the lengths, points and directions of their formulas	
+curves-2d	printing	EllipseOptions{at axis xDir}	topology/primitiveFns	done	cad.TurnOptions	case:curves-2d/wires; cad.wires have the lengths, points and directions of their formulas	
+curves-2d	printing	HelixOptions{at axis lefthand}	topology/primitiveFns	done	cad.TurnOptions; cad.Wire.helix	case:curves-2d/helix	
+curves-2d	printing	addHoles	topology/primitiveFns	done	cad.Sheet.with_holes	case:curves-2d/wire-face; case:curves-2d/bent-face; cad.flat wires in space become sheets with holes	flat faces only
+curves-2d	printing	bezier	topology/primitiveFns	done	cad.Wire.bezier	case:curves-2d/wires; cad.wires have the lengths, points and directions of their formulas; cad.wires join, turn into points and run through points	up to four points give the exact curve, and more give cubics that stay within 0.00001 mm
+curves-2d	printing	bsplineApprox	topology/primitiveFns	partial	cad.Wire.through	cad.wires join, turn into points and run through points	the curve runs exactly through every point; it cannot smooth points out
+curves-2d	printing	circle	topology/primitiveFns	done	cad.Wire.circle	case:curves-2d/wires; cad.wires have the lengths, points and directions of their formulas	
+curves-2d	printing	edgeOnFace	topology/primitiveFns	missing			a drawing on the plane of a flat face is the nearest thing, and curved faces have none
+curves-2d	printing	ellipse	topology/primitiveFns	done	cad.Wire.ellipse	case:curves-2d/wires; cad.wires have the lengths, points and directions of their formulas	
+curves-2d	printing	ellipseArc	topology/primitiveFns	done	cad.Wire.ellipse_arc	case:curves-2d/wires; cad.wires have the lengths, points and directions of their formulas	
+curves-2d	printing	face	topology/primitiveFns	done	cad.Wire.sheet	case:curves-2d/wire-face; case:curves-2d/bent-face; cad.flat wires in space become sheets with holes	
+curves-2d	printing	filledFace	topology/primitiveFns	missing			a sheet is always flat, and a wire that is not flat is refused
+curves-2d	printing	helix	topology/primitiveFns	done	cad.Wire.helix	case:curves-2d/helix; case:curves-2d/flat-helix	
+curves-2d	printing	line	topology/primitiveFns	done	cad.Wire.line	case:curves-2d/wires; cad.wires have the lengths, points and directions of their formulas	
+curves-2d	printing	polygon	topology/primitiveFns	done	cad.Wire.lines; cad.Wire.sheet	case:curves-2d/wire-face; case:curves-2d/bent-face; cad.flat wires in space become sheets with holes	
+curves-2d	printing	subFace	topology/primitiveFns	partial	cad.Wire.sheet; cad.Sheet.fitted	case:curves-2d/wire-face; case:curves-2d/bent-face; cad.flat wires in space become sheets with holes; case:curves-2d/face-fitted	flat faces only; curved faces are missing
+curves-2d	printing	tangentArc	topology/primitiveFns	done	cad.Wire.tangent_arc	case:curves-2d/wires; cad.wires have the lengths, points and directions of their formulas	
+curves-2d	printing	threePointArc	topology/primitiveFns	done	cad.Wire.arc_through	case:curves-2d/wires; cad.wires have the lengths, points and directions of their formulas	
+curves-2d	printing	vertex	topology/primitiveFns	done	cad.V3	case:curves-2d/wires; cad.wires have the lengths, points and directions of their formulas	a point is a plain value
+curves-2d	printing	wire	topology/primitiveFns	done	cad.Wire.joined	case:curves-2d/wire-face; cad.wires join, turn into points and run through points	the pieces have to be in order
+curves-2d	printing	wireLoop	topology/primitiveFns	done	cad.Wire.joined; cad.Wire.is_closed	case:curves-2d/wire-face; cad.wires join, turn into points and run through points	cad.Wire.sheet refuses a wire that is open
 solids	printing	NurbsSurfaceInput{degreeU degreeV isPeriodicU isPeriodicV knotsU knotsV multiplicitiesU multiplicitiesV poles weights}	kernel/interfaces/builderOps	missing			no single faces, free-form surfaces or sewing
 solids	printing	BooleanOptions{fuzzyValue optimisation signal simplify strategy trackEvolution unsafe}	kernel/types	missing			booleans take no options
 solids	later	supportsConstraintSketch	kernel/types	n/a			asks which WebAssembly kernel is loaded
@@ -951,7 +951,7 @@ io	later	blueprintToDXF	io/dxfExportFns	missing			DXF files can be read but not 
 io	later	exportDXF	io/dxfExportFns	missing			DXF files can be read but not written
 io	later	exportDXF(entities){closed end layer points start type}	io/dxfExportFns	missing			DXF files can be read but not written
 io	printing	DXFImportOptions{layer}	io/dxfImportFns	done	cad.DxfOptions	cad.a layer can be chosen, and what is left out is counted; case:io/dxf; case:io/dxf-missing-layer	a layer without outlines is an error, while brepjs returns an empty list
-io	printing	importDXF	io/dxfImportFns	done	cad.read_dxf; cad.Dxf.profiles	cad.lines and an arc in any order and direction make one profile; cad.bulges turn to the side of their sign, also in a mirrored plane; cad.damaged DXF files are refused with the line; case:io/dxf	ellipses, splines and the unit of the file count too, which brepjs ignores; splines become arcs within 0.001 mm; damaged numbers, tilted entities and a file without outlines are refused
+io	printing	importDXF	io/dxfImportFns	done	cad.read_dxf; cad.Dxf.profiles	cad.lines and an arc in any order and direction make one profile; cad.bulges turn to the side of their sign, also in a mirrored plane; cad.damaged DXF files are refused with the line; case:io/dxf	ellipses, splines and the unit of the file count too, which brepjs ignores; B-splines become Bezier curves within 0.0001 mm; damaged numbers, tilted entities and a file without outlines are refused
 io	later	GltfExportOptions{materials upAxis}	io/gltfExportFns	missing			no glTF or GLB files
 io	later	exportGlb	io/gltfExportFns	missing			no glTF or GLB files
 io	later	exportGltf	io/gltfExportFns	missing			no glTF or GLB files
@@ -965,7 +965,7 @@ io	printing	StepExportOptions{modelUnit schema unit}	io/stepConfigFns	exact-only
 io	printing	exportSTEPConfigured	io/stepConfigFns	exact-only			STEP keeps exact curved surfaces, and a BloodCAD solid is made of flat triangles
 io	printing	StepExportPart{color name shape}	io/stepConfigFns	exact-only			STEP keeps exact curved surfaces, and a BloodCAD solid is made of flat triangles
 io	printing	importSVG	io/svgImportFns	done	files.read_svg; files.Svg.profiles	files.basic shapes, groups and transforms land in place; files.damaged SVG files are refused with the line; case:io/svg; case:io/svg-without-paths	basic shapes, transforms, fill rules and the size of the page count too, which brepjs ignores; a damaged path is refused, while brepjs leaves it out; style sheets, use and text are not read
-io	printing	importSVGPathD	io/svgImportFns	done	files.read_svg_path; cad.profiles_of	files.every path command draws its curve, with y turned up; files.damaged paths are refused; case:io/svg-path; case:io/svg-path-empty; case:io/svg-path-arc-cut-short	splines become arcs within 0.001 mm; an arc that ends where it starts draws nothing, while brepjs draws a circle
+io	printing	importSVGPathD	io/svgImportFns	done	files.read_svg_path; cad.profiles_of	files.every path command draws its curve, with y turned up; files.damaged paths are refused; case:io/svg-path; case:io/svg-path-empty; case:io/svg-path-arc-cut-short	an arc that ends where it starts draws nothing, while brepjs draws a circle
 io	printing	ThreeMFExportOptions{colors materials name unit}	io/threemfExportFns	partial	print.PartId.new	case:io/threemf	name is the id of the part, and the unit is always the millimeter; colors and materials are missing
 io	printing	exportThreeMF	io/threemfExportFns	partial	print.Project.threemf_files; print.Mesh.new	print.the same project gives the same files; case:io/threemf	takes points and triangles, with a name, plates and places for many parts; a Solid has no method of its own that writes 3MF, and there are no colors
 io	printing	importThreeMF	io/threemfImportFns	done	files.read_threemf; cad.Mesh.to_solids	files.units, names, turns and nested components put every part in place; files.damaged and hostile 3MF files are refused; files.damaged archives are refused; case:io/read-3mf; case:io/read-3mf-cut-short	also gives the name and the main color of each part, and reads compressed and Bambu or Orca projects; unknown units, missing objects and required extensions that it does not know are refused

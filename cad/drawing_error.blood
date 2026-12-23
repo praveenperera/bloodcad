@@ -1,0 +1,28 @@
+namespace cad
+
+/// Why a change to an outline or drawing has no correct result
+@derive(Copy, Eq, std.Show) pub enum DrawingError {
+    /// Nothing is left
+    Nothing
+    /// Outlines that touch at a point or along an edge, which no printer can make
+    Touching
+    /// Edges so close together that inside and outside cannot be told apart
+    Unclear
+    /// A rounded or cut corner that is larger than the edges beside it
+    CornerTooLarge
+    /// No corner at the end of the pen, or none that the filter picks
+    NoCorner
+    /// A corner size or a distance that is not above zero
+    BadSize
+    /// Curves that do not start where the last one ends
+    Apart
+    /// Faces that do not lie in one plane
+    NotFlat
+    /// A shape that the core refuses
+    Shape(ShapeError)
+}
+
+/// Passes a result on with its reason as a `DrawingError`
+fn drawing_shaped<T>(move got: Result<T, ShapeError>) -> T fails { DrawingError } {
+    match move got { .Ok(made) => made, .Err(e) => fail .Shape(e) }
+}

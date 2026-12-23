@@ -125,7 +125,7 @@ To read 3MF or SVG files, add `bloodcad/files` in the same way and run
 | `print/` | Writes named parts as 3MF files |
 | `kit/` | Dimensions, parts and checks of a model behind one command |
 | `models/starter/` | A box with a lid, to copy for a new model |
-| `stress/` | Tries the Booleans on random hard shapes, and gears of many sizes |
+| `stress/` | Tries the Booleans and drawings on random hard shapes, and gears of many sizes |
 | `view/` | Draws pictures of parts |
 | `examples/bracket/` | The part above |
 | `examples/bassinet/` | A doll bassinet on two leg frames, with checked fits |
@@ -134,6 +134,7 @@ To read 3MF or SVG files, add `bloodcad/files` in the same way and run
 | `docs/models.md` | How to make a model |
 | `docs/printing.md` | The printable files |
 | `docs/design.md` | How the library is built, for contributors |
+| `docs/drawings.md` | Curves, drawings and what to make of them, with an example |
 | `docs/mechanisms.md` | Assemblies, mates and gears, with an example |
 | `docs/text.md` | Labels: sizes, fonts and what is refused |
 | `docs/kernel.md` | How far to trust the kernel: evidence, limits and speed |
@@ -144,8 +145,10 @@ To read 3MF or SVG files, add `bloodcad/files` in the same way and run
 
 ## What it does
 
-- Profiles from lines, circular and elliptical arcs, with holes, and sketches
-  with rules such as lengths and angles
+- Drawings from lines, arcs, ellipses, Bezier and smooth curves, with Booleans,
+  offsets, rounded corners, holes and SVG text
+- Sketches with rules such as lengths and angles
+- Drawings on any plane or flat face, and wires in space such as a helix
 - Extrude, loft between similar sections, and revolve by any angle
 - Boxes, cylinders, cones, spheres, rings and ellipsoids
 - Raised and engraved text from TTF and OTF fonts, with kerning, several lines
@@ -160,8 +163,8 @@ To read 3MF or SVG files, add `bloodcad/files` in the same way and run
 - Spur, helical, herringbone, ring and planetary gears with backlash
 - STL files, checked the way a slicer reads them before they are written, and OBJ files
 - Reading STL, OBJ and 3MF files as solids, with units, names, colors and places
-- Reading outlines from DXF and SVG files, to extrude or cut. Splines become arcs
-  within 0.001 mm. Damaged files are refused with the line where they go wrong
+- Reading outlines from DXF and SVG files, to extrude or cut. Curves stay curves.
+  Damaged files are refused with the line where they go wrong
 
 ## Checks
 
@@ -176,8 +179,8 @@ tests in Blood. [docs/parity.md](docs/parity.md) lists the whole API of
 brepjs and how much of it works here.
 
 In 48,000 pairs of shapes chosen to break Booleans, no result had a wrong
-volume or an open surface. One pair gave a solid with crossing triangles, by
-about 0.00002 mm. In 19 pairs the Boolean failed with an error, and in 201 the
+volume or an open surface. Four pairs gave a solid with crossing triangles, by
+less than 0.0001 mm where measured. In 18 pairs the Boolean failed with an error, and in 192 the
 STL writer refused a wall or gap too thin for the file. Most of these came from
 a shape and its own slightly moved copy. [docs/kernel.md](docs/kernel.md) has
 the details and the other limits.
