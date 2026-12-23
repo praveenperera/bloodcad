@@ -253,7 +253,7 @@ fn Solid.part_of(s: Solid, triangles: [u64]) -> Solid {
 /// `surface` numbers the outside and the cavities, for each triangle. Where two of them lie on each other,
 /// the wall between them has no thickness. One surface may touch itself, as the gap there may be what
 /// has no thickness. Crossings less deep than a speck do not count. Far out along an axis the steps
-/// of 32-bit coordinates are coarser that way and do not count either, unlike in `Solid.is_tangled`.
+/// of 32-bit coordinates are coarser that way and do not count either, unlike in `Solid.self_crossing`.
 /// Each pair has the steps of its own corners, so a far end does not hide a fault near the origin
 fn Solid.crosses_itself(s: Solid, surface: [u64]) -> bool {
     let steps = Vec.from_fn<V3>(s.triangle_count()) { t => steps_at([s.corner(3 * t), s.corner(3 * t + 1), s.corner(3 * t + 2)]) }

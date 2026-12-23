@@ -51,7 +51,7 @@ pub fn Mesh.triangle_count(m: Mesh) -> u64 { m.corners.len() / 3 }
 pub fn Mesh.to_solid(move m: Mesh) -> Solid fails { ShapeError } {
     let Mesh { points, corners } = move m
     let s = Solid.from_triangles(move points, move corners)?
-    if s.is_tangled() { fail .Tangled }
+    if s.self_crossing() is .Some(_) { fail .Tangled }
     s
 }
 

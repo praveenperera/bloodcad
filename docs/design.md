@@ -75,7 +75,7 @@ cannot fail. Every step that takes numbers into a shape checks them, once:
 Lofts, Booleans and `Mesh.to_solid` search for triangles that pass through each
 other or fold back, and fail with `Tangled`. The search is not a proof.
 [kernel.md](kernel.md) says what it misses. A new operation that can bend a
-surface through itself has to call `Solid.is_tangled` before it returns.
+surface through itself has to call `Solid.self_crossing` before it returns.
 Solids from fields do not: a triangle never leaves its cell, and the ones in a
 cell are chosen apart. Their tests run that search instead.
 

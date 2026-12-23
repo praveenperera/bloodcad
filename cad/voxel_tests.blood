@@ -4,7 +4,7 @@ namespace cad
 fn voxel_miss(s: Solid, volume: f64) -> f64 { (s.volume() - volume).abs() / volume }
 
 /// Whether a solid is closed and does not pass through itself or fold back
-fn voxel_sound(s: Solid) -> bool { sound(s) && !s.is_tangled() }
+fn voxel_sound(s: Solid) -> bool { sound(s) && s.self_crossing() is .None }
 
 /// The greatest distance from the surface of a solid to that of a shape with exact distances
 fn voxel_stray(s: Solid, shape: Implicit) -> f64 {
@@ -292,12 +292,13 @@ test "repair joins shells that overlap by a thin film" {
 test "solids whose shells overlap are sampled as one" {
     provide { std.tasks.PoolTasks } {
         let a = centered(10.0, 10.0, 10.0)?
-        // the kernel takes both shells, though some faces of each lie inside of the other
+        // `to_solid` refuses this, as some faces of each shell lie inside of the other
         for (shift, volume) in [(5.0f64, 1500.0f64), (9.8, 1980.0)] {
             let (points, corners) = (a.points.clone(), a.corners.clone())
             for p in a.points { points.push(p.plus(v3(shift, 0.0, 0.0))) }
             for k in a.corners { corners.push(k + a.points.len()) }
-            let both = Mesh.new(move points, move corners)?.to_solid()?
+            assert (try Mesh.new(points.clone(), corners.clone())?.to_solid()).err() == .Some(ShapeError.Tangled)
+            let both = Solid.from_triangles(move points, move corners)?
             let s = both.to_field(Sampling.cell(0.62)?)?.to_solid()?
             assert voxel_sound(s)
             assert s.shell_count() == 1

@@ -302,31 +302,3 @@ fn convex_area(patch: [V2]) -> f64 {
     for k in 0..patch.len() { twice += patch[k].minus(patch[0]).cross(patch[(k + 1) % patch.len()].minus(patch[0])) }
     twice.abs() / 2.0
 }
-
-/// A place where the surface of a solid passes through itself or folds back onto itself, or `None`
-///
-/// Surfaces that only touch do not count. It finds what a Boolean refuses with `Tangled`, and also
-/// surfaces that cross only along edges, as two boxes with parallel sides can
-pub fn Solid.self_crossing(s: Solid) -> Option<V3> {
-    let tree = s.tree(0.0)
-    let stack: Vec<u64> = []
-    let near: Vec<u64> = []
-    // few surfaces need it, so it waits for the first doubt
-    let whole: Option<Facets> = .None
-    let facets = [facet_of(s.triangle(t)) for t in 0..s.triangle_count()]
-    if s.fold(facets, CREASE, NEEDLE) is .Some(h) { return .Some(s.corner(h).plus(s.corner(after(h))).times(0.5)) }
-    for t in 0..facets.len() {
-        near.clear()
-        tree.collect(Bounds.of(facets[t].at), mut stack, mut near)
-        for u in near {
-            if u <= t { continue }
-            if facets[t].pierced_at(facets[u]) is .Some(x) { return .Some(x) }
-            if facets[u].pierced_at(facets[t]) is .Some(x) { return .Some(x) }
-            let .Some(doubt) = s.crossing_along_line(facets, t, u) else { continue }
-            let known = match whole.take() { .Some(w) => w, .None => s.facets().weighed() }
-            if doubt.crosses(known, mut stack) { return .Some(doubt.middle) }
-            whole = .Some(known)
-        }
-    }
-    .None
-}

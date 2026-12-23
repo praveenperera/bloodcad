@@ -240,7 +240,7 @@ test "a sieve with a thousand holes becomes a solid" {
     let s = d.extrude(2.0, Tolerance.new(0.1, 30.0)?)?
     // twelve sides per hole, with their corners on the circle
     assert near(s.volume(), 2.0 * (128.0 * 128.0 - 1024.0 * 12.0 * 2.25 * std.f64.sin(std.f64.PI / 6.0) / 2.0), 1e-6)
-    assert !s.is_tangled() && s.shells().1 == 1
+    assert s.self_crossing() is .None && s.shells().1 == 1
     // the walls have two triangles per side, and both ends together four per point and hole
     assert s.triangle_count() == 4 * (1024 * 12 + 4) + 4 * 1024 - 4
 }

@@ -20,16 +20,113 @@ fn facet_of(at: [V3; 3], deep: f64 = DEEP) -> Facet {
     Facet { at, normal, height, deep }
 }
 
-/// Whether the surface passes through itself, or folds back onto itself at an edge
+/// A place where the surface of a solid passes through itself or folds back onto itself, or `None`
 ///
-/// Refusing a sound solid is worse than missing a flaw too small to see. So crossings have to be deeper
-/// than `deep`, and folded triangles closer than `crease`. A triangle lower than `needle` may be a
-/// leftover of rounding, and its direction says nothing about a fold. A solid that touches itself passes
-/// too
+/// Surfaces that only touch do not count. Refusing a sound solid is worse than missing a flaw too small to see. So a
+/// crossing has to be deeper than rounding, and a triangle too low to have a sure direction says nothing about a fold.
+/// The limits are the mildest that a Boolean uses, so everything it returns passes
 ///
-/// The defaults are the mildest that a Boolean uses, so everything it returns can be read back
-fn Solid.is_tangled(s: Solid, deep: f64 = DEEP, crease: f64 = CREASE, needle: f64 = NEEDLE) -> bool {
-    s.flaws(deep, crease, needle).tangled
+/// Every operation that can bend a surface through itself asks this one search. Only a Boolean has a faster one, `flaws`,
+/// which misses surfaces that cross along nothing but edges, like two boxes with parallel sides
+pub fn Solid.self_crossing(s: Solid) -> Option<V3> {
+    let facets = [facet_of(s.triangle(t)) for t in 0..s.triangle_count()]
+    if s.fold(facets, CREASE, NEEDLE) is .Some(h) { return .Some(s.corner(h).plus(s.corner(after(h))).times(0.5)) }
+    let tree = BoxTree.new([Bounds.of([f.at[0], f.at[1], f.at[2]]) for f in facets])
+    let long = LongWalk { visits: 0, groups: [] }
+    let search = CrossingSearch { whole: .None, stack: [], found: .None }
+    let _ = tree.any_meeting_unless({ i, j => long.skips(facets, tree, i, j) }, { i, j => search.meets(s, facets, tree, i, j) })
+    search.found
+}
+
+/// What a search for crossings has at hand. `whole` waits for the first doubt, since most solids have none
+struct CrossingSearch { whole: Option<Facets>, stack: Vec<u64>, found: Option<V3> }
+
+/// A walk through a tree that has met `visits` pairs of nodes. `groups` stays empty until it takes long
+struct LongWalk { visits: u64, groups: Vec<FacetGroup> }
+
+/// Whether the triangles below two nodes of the tree lie in one plane, asked only once a part takes long
+///
+/// Thousands of long strips in a flat face have boxes that all overlap. Other parts have about ten pairs of nodes for each
+/// triangle, and there the groups would cost more than they save
+fn LongWalk.skips(mut c: LongWalk, facets: [Facet], tree: BoxTree, i: u64, j: u64) -> bool {
+    c.visits += 1
+    if c.visits < 32 * facets.len() { return false }
+    if c.groups.is_empty() { c.groups = facet_groups(facets, tree) }
+    c.groups[i].is_flat_with(c.groups[j])
+}
+
+/// Looks at two triangles that lie close to each other. Returns whether the surface crosses itself there
+fn CrossingSearch.meets(mut c: CrossingSearch, s: Solid, facets: [Facet], tree: BoxTree, a: u64, b: u64) -> bool {
+    let over = heights_over(facets[a].at[0], facets[a].normal, facets[b].at)
+    if over.is_clear() { return false }
+    let back = heights_over(facets[b].at[0], facets[b].normal, facets[a].at)
+    if back.is_clear() { return false }
+    // two that share an edge can only fold, which is looked for elsewhere
+    for h in (3 * a)..(3 * a + 3) { if s.pair[h] / 3 == b { return false } }
+    let (one, other) = (facets[a], facets[b])
+    let along = one.normal.cross(other.normal)
+    let (from, to) = over.reach_along(along, other.at)
+    let (low, high) = back.reach_along(along, one.at)
+    let shared = to.min(high) - from.max(low)
+    // neighbors around a point have nothing but that point in common
+    if shared < JOIN * along.len() { return false }
+    if over.has_both_sides() { c.found = one.pierced_at(other) }
+    if c.found.is_none() && back.has_both_sides() { c.found = other.pierced_at(one) }
+    if c.found.is_some() { return true }
+    if shared < 0.5 * CROSSING_LENGTH * along.len() { return false }
+    let .Some(doubt) = s.crossing_along_line(facets, a, b) else { return false }
+    let whole = match c.whole.take() { .Some(w) => w, .None => s.facets_over(tree).weighed() }
+    if doubt.crosses(whole, mut c.stack) { c.found = .Some(doubt.middle) }
+    c.whole = .Some(whole)
+    c.found.is_some()
+}
+
+/// How high the corners of a triangle are over the plane of another one
+@derive(Copy) struct PlaneHeights { a: f64, b: f64, c: f64 }
+
+@inline fn heights_over(o: V3, n: V3, at: [V3; 3]) -> PlaneHeights {
+    // a large part asks this ten million times, so it is written out
+    let (p, q, r) = (at[0], at[1], at[2])
+    PlaneHeights {
+        a: n.x * (p.x - o.x) + n.y * (p.y - o.y) + n.z * (p.z - o.z),
+        b: n.x * (q.x - o.x) + n.y * (q.y - o.y) + n.z * (q.z - o.z),
+        c: n.x * (r.x - o.x) + n.y * (r.y - o.y) + n.z * (r.z - o.z),
+    }
+}
+
+/// Whether the triangle has no more than a corner in the plane, so that the two have no line in common
+@inline fn PlaneHeights.is_clear(h: PlaneHeights) -> bool {
+    if h.a > SPECK { h.b > SPECK && h.c >= -SPECK || h.c > SPECK && h.b >= -SPECK }
+    else if h.a < -SPECK { h.b < -SPECK && h.c <= SPECK || h.c < -SPECK && h.b <= SPECK }
+    else { h.b > SPECK && h.c > SPECK || h.b < -SPECK && h.c < -SPECK }
+}
+
+@inline fn PlaneHeights.has_both_sides(h: PlaneHeights) -> bool {
+    (h.a > SPECK || h.b > SPECK || h.c > SPECK) && (h.a < -SPECK || h.b < -SPECK || h.c < -SPECK)
+}
+
+/// From where to where the triangle meets the plane, measured along the line that both planes share
+fn PlaneHeights.reach_along(h: PlaneHeights, along: V3, at: [V3; 3]) -> (f64, f64) {
+    let (low, high) = (std.f64.INFINITY, -std.f64.INFINITY)
+    let height = [h.a, h.b, h.c]
+    for i in 0..3 {
+        let (p, q) = (height[i], height[(i + 1) % 3])
+        let x = at[i].dot(along)
+        if p.abs() <= SPECK { low = low.min(x); high = high.max(x) }
+        else if p > 0.0 && q < -SPECK || p < 0.0 && q > SPECK {
+            let y = x + (at[(i + 1) % 3].dot(along) - x) * p / (p - q)
+            low = low.min(y)
+            high = high.max(y)
+        }
+    }
+    (low, high)
+}
+
+/// Whether all triangles of both groups lie in about one plane, where none can cross another
+fn FacetGroup.is_flat_with(a: FacetGroup, b: FacetGroup) -> bool {
+    if !a.room.only_touches(b.room) { return false }
+    let turn = a.normals.join(b.normals).size()
+    turn.x.max(turn.y).max(turn.z) < 0.5 * CROSSING_TILT
 }
 
 /// What is wrong with a closed surface. After a tangle the search ends, so the other two can be missed then
@@ -97,7 +194,7 @@ fn FlawSearch.meets(mut f: FlawSearch, first: Facet, second: Facet, a: u64, b: u
 
 fn FlawSearch.ended(f: FlawSearch, tangled: bool) -> Flaws { Flaws { tangled, skin: f.skin, doubtful: f.doubtful } }
 
-/// An edge at which the surface folds back onto itself, by the limits of `is_tangled`
+/// An edge at which the surface folds back onto itself, when it is that close to itself
 fn Solid.fold(s: Solid, facets: [Facet], crease: f64, needle: f64) -> Option<u64> {
     for h in 0..s.corners.len() {
         let (a, b) = (facets[h / 3], facets[s.pair[h] / 3])
@@ -159,7 +256,7 @@ const SKIN: f64 = HAIR
 
 /// Whether two faces lie on each other and face opposite ways, with nothing between them
 ///
-/// Such a skin has no volume and passes through nothing, so neither the volume nor `is_tangled` shows it
+/// Such a skin has no volume and passes through nothing, so neither the volume nor `self_crossing` shows it
 fn Solid.has_skin(s: Solid) -> bool {
     let facets = [facet_of(s.triangle(t)) for t in 0..s.triangle_count()]
     facet_flaws(facets, s.pair).skin

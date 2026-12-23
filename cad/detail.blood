@@ -72,14 +72,15 @@ fn DetailTool.of(parts: [Solid]) -> DetailTool fails { DetailError, ShapeError }
     }
     let solid = Solid.side_by_side(parts)?
     // areas of one call may still lie on top of each other, or one inside of another
-    if solid.is_tangled() || !solid.has_outside_out() {
+    if solid.self_crossing() is .Some(at) { fail .AreasMeet(at) }
+    if !solid.has_outside_out() {
         // an area inside of another one crosses nothing, and is the smaller one
         let (inner, least) = (parts[0].points[0], std.f64.INFINITY)
         for p in parts {
             if p.volume() < least { inner = p.points[0] }
             least = least.min(p.volume())
         }
-        fail .AreasMeet(solid.self_crossing() ?? inner)
+        fail .AreasMeet(inner)
     }
     DetailTool { solid, lows, highs }
 }

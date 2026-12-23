@@ -164,7 +164,7 @@ pub fn loft(sections: [Section], tolerance: Tolerance = Tolerance.standard()) ->
     if !forward { flip_corners(mut soup.corners) }
     let s = (move soup).to_solid()?
     // sections that turn too far against each other pull the walls through each other
-    if !is_prism && s.is_tangled() { fail .Tangled }
+    if !is_prism && s.self_crossing() is .Some(_) { fail .Tangled }
     s
 }
 

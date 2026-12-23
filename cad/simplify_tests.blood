@@ -86,7 +86,7 @@ test "a thin wall and a thin gap keep more than half of their width" {
     let tube = cut(cylinder(10.0, 12.0, .{ tolerance: fine })?, cylinder(9.6, 10.0, .{ at: v3(0.0, 0.0, 2.0), tolerance: fine })?)?
     let part = union(tube, cylinder(9.2, 12.0, .{ tolerance: fine })?)?
     let f = part.with_fewer_triangles(1.0)?
-    assert sound(f.solid) && !f.solid.is_tangled() && f.solid.euler() == part.euler() && f.solid.triangle_count() < part.triangle_count() / 2
+    assert sound(f.solid) && f.solid.self_crossing() is .None && f.solid.euler() == part.euler() && f.solid.triangle_count() < part.triangle_count() / 2
     let .Some(wall) = f.solid.thinnest_wall()? else { fail InspectError.NotFound }
     let .Some(gap) = f.solid.narrowest_gap()? else { fail InspectError.NotFound }
     assert wall.size >= 0.2 && wall.size <= 0.4 + 1e-9 && gap.size >= 0.2 && gap.size <= 0.4 + 1e-9

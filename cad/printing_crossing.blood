@@ -34,8 +34,8 @@ const CROSSING_DEPTH: f64 = 2.0 * SPECK
 ///
 /// Slivers can make a sound surface look like this, so the whole surface has the last word: see `DoubtfulLine.crosses`
 fn Solid.crossing_along_line(s: Solid, facets: [Facet], t: u64, u: u64) -> Option<DoubtfulLine> {
-    let line = shared_line(facets[t], facets[u])?
     for h in (3 * t)..(3 * t + 3) { if s.pair[h] / 3 == u { return .None } }
+    let line = shared_line(facets[t], facets[u])?
     let x = s.around_line(facets, t, line)?
     let y = s.around_line(facets, u, line)?
     let sheets = [x.enter, x.leave, y.enter, y.leave]

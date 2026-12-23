@@ -64,7 +64,7 @@ pub fn Sheet.loft(s: Sheet, others: [Sheet], options: LoftOptions = .{}) -> Soli
     if parts.len() == 1 { return parts[0].clone() }
     let whole = core(try Solid.side_by_side(parts))?
     // bodies that change places run through each other on the way
-    if whole.is_tangled() { fail .Tangled }
+    if whole.self_crossing() is .Some(_) { fail .Tangled }
     whole
 }
 

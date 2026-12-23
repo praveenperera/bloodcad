@@ -97,7 +97,7 @@ test "lines that join curves of a thin strip get the same facets" {
     let tip = Loop.polygon([v2(5.0, 0.0), v2(0.0, 5.0), v2(-5.0, 0.0), v2(0.0, -5.0)])?
     let frame = Profile.with_holes(tip, [Loop.circle(1.0)?.moved(turn)?])?
     let part = loft([Section.at_height(strip, 0.0), Section.at_height(frame, 10.0)])?
-    assert sound(part) && part.euler() == 0 && !part.is_tangled()
+    assert sound(part) && part.euler() == 0 && part.self_crossing() is .None
     // the area at height t of 1 is (1-t)^2 disc + t^2 square + 2t(1-t) mixed. The mixed area is half of the
     // integral of arc x line' along both, which is 200 / pi. Inside is a cone
     let outside = 10.0 / 3.0 * (std.f64.PI * 25.0 + 50.0 + 200.0 / std.f64.PI)

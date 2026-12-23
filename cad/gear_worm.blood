@@ -220,6 +220,6 @@ fn worm_screw(spec: WormSpec, half: [V2], pitch: f64, length: f64) -> Solid fail
     if hand < 0.0 { flip_corners(mut soup.corners) }
     let Soup { points, corners } = move soup
     let s = Solid.from_triangles(move points, move corners)?
-    if s.is_tangled() { fail .Tangled }
+    if s.self_crossing() is .Some(_) { fail .Tangled }
     s
 }

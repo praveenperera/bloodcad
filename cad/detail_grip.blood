@@ -309,6 +309,6 @@ fn GripNet.tool(n: GripNet, on: Skin, crest: f64, depth: f64, chord: f64) -> Det
     }
     let solid = (move soup).to_solid()?
     // steep flanks on a cone can lean over each other
-    if solid.is_tangled() { fail ShapeError.Tangled }
+    if solid.self_crossing() is .Some(_) { fail ShapeError.Tangled }
     DetailTool { solid, lows: [START_FACE], highs: [END_FACE] }
 }
