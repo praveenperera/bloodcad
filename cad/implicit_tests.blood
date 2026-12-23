@@ -83,7 +83,7 @@ test "a blend keeps both shapes and fills the corner between them" {
         let fine = Sampling.cell(0.25)?
         let sharp = a.union(b).to_solid(fine)?
         let soft = a.smooth_union(b, 3.0)?.to_solid(fine)?
-        assert sound(sharp) && sound(soft)
+        assert voxel_sound(sharp) && voxel_sound(soft)
         assert voxel_miss(sharp, 1600.0 + 9.0 * std.f64.PI * 16.0) < 0.005
         // the fillet has an area of 3^2 / 6 and goes around the cylinder twice
         assert near(soft.volume() - sharp.volume(), 67.9, 2.0)
@@ -92,7 +92,7 @@ test "a blend keeps both shapes and fills the corner between them" {
         assert voxel_miss(shell, 4.0 / 3.0 * std.f64.PI * (8.5 * 8.5 * 8.5 - 7.5 * 7.5 * 7.5)) < 5e-3
         let ramp = Graded.along(Axis { through: ORIGIN, direction: Z_AXIS }, Ramp { from: -8.0, to: 8.0, first: 0.5, last: 1.5 })?
         let uneven = Implicit.sphere(8.0)?.onion_by(ramp)?.to_solid(fine)?
-        assert sound(uneven)
+        assert voxel_sound(uneven)
         assert uneven.volume() > 1.5 * shell.volume() && uneven.volume() < 2.2 * shell.volume()
     }
 }
@@ -102,7 +102,7 @@ test "a sweep follows its path" {
         let fine = Sampling.cell(0.25)?
         let round = Implicit.sphere(2.0)?
         let straight = Implicit.sweep([ORIGIN, v3(0.0, 0.0, 20.0)], round)?.to_solid(fine)?
-        assert sound(straight)
+        assert voxel_sound(straight)
         assert voxel_miss(straight, 80.0 * std.f64.PI) < 0.01
         assert near(straight.bounds().size().z, 20.0, 0.05)
         let bend: Vec<V3> = []
@@ -112,7 +112,7 @@ test "a sweep follows its path" {
         }
         // half a ring
         let half = Implicit.sweep(bend, round)?.to_solid(fine)?
-        assert sound(half)
+        assert voxel_sound(half)
         assert voxel_miss(half, 40.0 * std.f64.PI * std.f64.PI) < 0.01
         let ring: Vec<V3> = []
         for k in 0..64u64 {
@@ -120,7 +120,7 @@ test "a sweep follows its path" {
             ring.push(v3(10.0 * c, 10.0 * s, 0.0))
         }
         let whole = Implicit.sweep(ring, round, true)?.to_solid(fine)?
-        assert sound(whole)
+        assert voxel_sound(whole)
         assert voxel_miss(whole, 80.0 * std.f64.PI * std.f64.PI) < 0.01
     }
     assert (try Implicit.sweep([ORIGIN], Implicit.sphere(1.0)?)).err() == .Some(ImplicitError.BadSpine)
