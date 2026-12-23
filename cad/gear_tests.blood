@@ -193,6 +193,45 @@ test "a planetary train meets its assembly condition and ratio" {
     assert shifted.center_distance() > 41.3 && shifted.center_distance() < 41.4
 }
 
+test "leaning teeth and a shifted sun make room for more planets" {
+    // both miss the room of straight teeth without shifts, 42 sin 45 < 30
+    assert train_refused(14, 28, 4, 0.0) == .Some(.PlanetsCollide)
+    let leaning = PlanetarySpec { module_size: 1.0, sun_teeth: 14, planet_teeth: 28, planets: 4, lean: .Helical { degrees: 60.0, hand: .Right } }
+    // teeth at 60 degrees double all pitch circles, but not the height of the teeth
+    assert near(planetary_layout(leaning)?.center_distance(), 42.0, 1e-9)
+    assert near(gear_tip_room(leaning)?, 42.0 * 2.0f64.sqrt() - 58.0, 1e-9)
+    let shifted = PlanetarySpec { sun_shift: 0.5, lean: .Straight, ..leaning }
+    let room = gear_tip_room(shifted)?
+    assert room > 0.35 && room < 0.36
+    let tree = planetary_gear(PlanetaryGearOptions { train: shifted, ring_shift: 0.5, thickness: 2.0, backlash: 0.1 })?.assembly("train")?
+    tree.check_clearance(0.05, [])?
+    // without the shift the same planets collide
+    assert (try planetary_layout(PlanetarySpec { sun_shift: 0.0, ..shifted })).err() == .Some(.PlanetsCollide)
+}
+/// The gap between the tip circles of neighboring planets
+fn gear_tip_room(spec: PlanetarySpec) -> f64 fails { GearError } {
+    let places = planetary_layout(spec)?.planet_placements()
+    places[1].center.minus(places[0].center).len() - 2.0 * gear_geometry(spec.planet_size())?.tip
+}
+
+test "both halves of a herringbone tooth touch at the same time" {
+    let spec = GearSpec { teeth: 20, module_size: 1.5, lean: .Herringbone { degrees: 30.0, hand: .Right } }
+    let first = gear_geometry(spec)?
+    let second = gear_geometry(GearSpec { teeth: 31, lean: spec.lean.mirrored(), ..spec })?
+    let single = gear_geometry(GearSpec { lean: .Helical { degrees: 30.0, hand: .Right }, ..spec })?
+    let other = gear_geometry(GearSpec { teeth: 31, lean: single.spec.lean.mirrored(), ..spec })?
+    // one half of 6 mm adds 6 sin 30 / (1.5 pi) to the contact of a thin gear
+    let thin = mesh_gears(first, second, 1e-9)?.contact
+    assert near(mesh_gears(first, second, 12.0)?.contact, thin + 2.0 / std.f64.PI, 1e-6)
+    assert near(mesh_gears(first, second, 12.0)?.contact, 1.96616, 1e-5)
+    assert near(mesh_gears(single, other, 12.0)?.contact, 2.60278, 1e-5)
+    // the contact with the ring follows the same rule
+    let train = PlanetarySpec { module_size: 1.5, lean: spec.lean }
+    let whole = planetary_gear(PlanetaryGearOptions { train, thickness: 12.0 })?
+    let half = planetary_gear(PlanetaryGearOptions { train: PlanetarySpec { lean: single.spec.lean, ..train }, thickness: 6.0 })?
+    assert near(whole.sun_contact, half.sun_contact, 1e-12) && near(whole.ring_contact, half.ring_contact, 1e-12)
+}
+
 test "a planetary train comes as parts that keep their backlash" {
     // an even and an odd number of planet teeth put the ring in both of its places
     for (planet_teeth, lean) in [(18u64, Teeth.Straight), (21, .Herringbone { degrees: 20.0, hand: .Right })] {

@@ -187,6 +187,12 @@ pub fn GearGeometry.undercut(g: GearGeometry) -> f64 {
 fn GearGeometry.reach(g: GearGeometry) -> f64 { (g.tip * g.tip - g.base * g.base).max(0.0).sqrt() }
 /// The distance between teeth along the line of contact
 fn GearGeometry.base_pitch(g: GearGeometry) -> f64 { g.base * g.tooth_pitch() }
+/// How many more teeth touch because they lean, as the contact wanders along them
+fn GearGeometry.overlap(g: GearGeometry, thickness: f64) -> f64 {
+    // both halves of a herringbone tooth touch at the same time, so only the length of one counts
+    let length = if g.spec.lean is .Herringbone { .. } { thickness / 2.0 } else { thickness }
+    length * std.f64.sin(g.helix.abs()) / (std.f64.PI * g.spec.module_size)
+}
 /// The turn from one end to the other in radians, for the part that leans one way
 fn GearGeometry.twist(g: GearGeometry, length: f64) -> f64 { length * std.f64.tan(g.helix) / g.pitch }
 

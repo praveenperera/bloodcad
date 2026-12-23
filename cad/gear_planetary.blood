@@ -15,14 +15,21 @@ namespace cad
 }
 
 /// Checks that planets fit evenly between a sun and its ring without touching each other
+///
+/// This is a quick check for straight teeth, with the planets where they sit without any shift. A lean or a
+/// shift of the sun can make more room, and `planetary_layout` checks the real sizes
 pub fn validate_planetary(sun_teeth: u64, planet_teeth: u64, planets: u64, planet_shift: f64) fails { GearError } {
-    if sun_teeth < 4 || planet_teeth < 4 { fail .TooFewTeeth }
-    if planets < 2 { fail .TooFewPlanets }
+    planetary_teeth_fit(sun_teeth, planet_teeth, planets)?
     if !std.f64.is_finite(planet_shift) { fail .BadShift }
-    // sun and ring together have 2 (sun + planet) teeth
-    if 2 * (sun_teeth + planet_teeth) % planets != 0 { fail .UnevenPlanets }
     let between = (sun_teeth + planet_teeth).to_f64() * std.f64.sin(std.f64.PI / planets.to_f64())
     if between <= planet_teeth.to_f64() + 2.0 + 2.0 * planet_shift { fail .PlanetsCollide }
+}
+/// Whether the teeth of sun and ring let every planet mesh at its place
+fn planetary_teeth_fit(sun_teeth: u64, planet_teeth: u64, planets: u64) fails { GearError } {
+    if sun_teeth < 4 || planet_teeth < 4 { fail .TooFewTeeth }
+    if planets < 2 { fail .TooFewPlanets }
+    // sun and ring together have 2 (sun + planet) teeth
+    if 2 * (sun_teeth + planet_teeth) % planets != 0 { fail .UnevenPlanets }
 }
 
 /// A planetary train that can be assembled
@@ -30,11 +37,10 @@ pub struct PlanetaryLayout { priv spec: PlanetarySpec, priv center_distance: f64
 
 /// Finds where the planets sit
 pub fn planetary_layout(spec: PlanetarySpec = PlanetarySpec {}) -> PlanetaryLayout fails { GearError } {
-    validate_planetary(spec.sun_teeth, spec.planet_teeth, spec.planets, spec.planet_shift)?
-    let mesh = mesh_gears(gear_geometry(spec.sun_size())?, gear_geometry(spec.planet_size())?, 1.0)?
-    // leaning teeth change the size of all circles alike, but shifts do not
-    let tips = gear_geometry(spec.planet_size())?.tip
-    if mesh.center_distance * std.f64.sin(std.f64.PI / spec.planets.to_f64()) <= tips { fail .PlanetsCollide }
+    planetary_teeth_fit(spec.sun_teeth, spec.planet_teeth, spec.planets)?
+    let planet = gear_geometry(spec.planet_size())?
+    let mesh = mesh_gears(gear_geometry(spec.sun_size())?, planet, 1.0)?
+    if mesh.center_distance * std.f64.sin(std.f64.PI / spec.planets.to_f64()) <= planet.tip { fail .PlanetsCollide }
     PlanetaryLayout { spec, center_distance: mesh.center_distance, working_angle: mesh.working_angle }
 }
 fn PlanetarySpec.sun_size(s: PlanetarySpec) -> GearSpec {
@@ -172,8 +178,7 @@ pub fn planetary_gear(options: PlanetaryGearOptions) -> PlanetaryGear fails { Ge
     // the sun decides where the planets sit, also when the shift of the ring asks for another place
     let working = planet.geometry.working_angle(options.ring_shift - train.planet_shift, (train.sun_teeth + train.planet_teeth).to_f64())?
     let line = planet.geometry.reach() - ring.geometry.reach() + layout.center_distance * std.f64.sin(working)
-    let overlap = thickness * std.f64.sin(sun.geometry.helix.abs()) / (std.f64.PI * train.module_size)
-    let ring_contact = line / sun.geometry.base_pitch() + overlap
+    let ring_contact = line / sun.geometry.base_pitch() + sun.geometry.overlap(thickness)
     // an even planet shows a space to the ring too, so the ring needs a tooth there instead of a space
     let ring_turn = if train.planet_teeth % 2 == 0 { 180.0 / layout.ring_teeth().to_f64() } else { 0.0 }
 

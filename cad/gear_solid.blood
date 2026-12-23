@@ -78,11 +78,9 @@ pub fn mesh_gears(first: GearGeometry, second: GearGeometry, thickness: f64) -> 
     let distance = teeth * first.pitch / z1 * std.f64.cos(first.angle) / std.f64.cos(working)
     let line = if ring { first.reach() - second.reach() + distance * std.f64.sin(working) }
         else { first.reach() + second.reach() - distance * std.f64.sin(working) }
-    // leaning teeth touch longer, as the contact wanders along them
-    let overlap = thickness * std.f64.sin(first.helix.abs()) / (std.f64.PI * a.module_size)
     let map = if ring { Affine.shift(v3(-distance, 0.0, 0.0)) } else {
         // an even gear has teeth on both sides, so it needs half a tooth to show a space
         Affine.turn_z(if b.teeth % 2 == 0 { 180.0 / z2 } else { 0.0 }).then(Affine.shift(v3(distance, 0.0, 0.0)))
     }
-    GearMesh { center_distance: distance, working_angle: working, contact: line / first.base_pitch() + overlap, place: Placement { map } }
+    GearMesh { center_distance: distance, working_angle: working, contact: line / first.base_pitch() + first.overlap(thickness), place: Placement { map } }
 }
