@@ -243,7 +243,7 @@ fn Solid.crosses_itself(s: Solid) -> bool {
         let (n, blur) = (s.normal(h / 3), steps[h / 3].high(steps[g / 3]))
         if !(n.dot(s.normal(g / 3)) < 0.0 && s.corner(before(g)).minus(s.corner(h)).dot(n).abs() <= least_depth(blur, n)) { continue }
         // what lies on each other is no wider than either of them. Cuts leave flat needles, and rounding folds those over
-        if s.is_wide_over(h, blur) && s.is_wide_over(g, blur) { return true }
+        if s.is_wide(h / 3, blur) && s.is_wide(g / 3, blur) { return true }
     }
     // two boxes that grow by their own steps meet wherever the coarser one counts
     let tree = BoxTree.new([Bounds.of(facets[t].at).grown(SPECK.max(steps[t].x).max(steps[t].y).max(steps[t].z)) for t in 0..facets.len()])
@@ -260,11 +260,13 @@ fn read_facet(at: [V3; 3]) -> Facet {
     Facet { deep: least_depth(steps_at(at), f.normal), ..f }
 }
 
-/// Whether a triangle reaches farther from one of its sides than rounding can move a corner that way
-fn Solid.is_wide_over(s: Solid, side: u64, blur: V3) -> bool {
-    let n = s.normal(side / 3)
-    // the way across the side has the length of the normal times that of the side, which turns the height into this
-    n.dot(n) > least_depth(blur, n.cross(s.corner(after(side)).minus(s.corner(side))))
+/// Whether a triangle reaches farther from each of its sides than rounding can move a corner that way
+///
+/// A needle reaches far from its short sides, so all three count
+fn Solid.is_wide(s: Solid, t: u64, blur: V3) -> bool {
+    let n = s.normal(t)
+    // the way across a side has the length of the normal times that of the side, which turns the height into this
+    [3 * t, 3 * t + 1, 3 * t + 2].all({ h => n.dot(n) > least_depth(blur, n.cross(s.corner(after(h)).minus(s.corner(h)))) })
 }
 
 /// The largest step between 32-bit numbers along each axis at some corners
