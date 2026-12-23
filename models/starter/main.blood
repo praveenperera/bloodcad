@@ -13,7 +13,8 @@ impl kit.Model for Sizes {
     fn read(mut d: kit.Dimensions) -> Sizes {
         Sizes {
             width: d.length("width", .{ default: 60.0, min: 20.0, max: 250.0, about: "outside, from left to right" }),
-            depth: d.length("depth", .{ default: 40.0, min: 20.0, max: 250.0, about: "outside, from front to back" }),
+            // two parts of 125 mm fit behind each other on one plate
+            depth: d.length("depth", .{ default: 40.0, min: 20.0, max: 125.0, about: "outside, from front to back" }),
             height: d.length("height", .{ default: 25.0, min: 10.0, max: 200.0, about: "outside, without the lid" }),
             wall: d.length("wall", .{ default: 2.0, min: 0.8, max: 5.0, about: "thickness of the walls, the floor and the lid" }),
             gap: d.length("gap", .{ default: 0.2, min: 0.05, max: 1.0, about: "space between lid and box on every side" }),

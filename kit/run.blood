@@ -64,10 +64,17 @@ fn export(id: str, all: [Made], folder: str) needs { std.sys.Stdio, std.sys.Fs }
         let order = check_order(to, project)?
         let out = files(id, m, project) catch { print.Error { kind, subject, reason } => fail from_print(print.Error { kind, subject, reason }) }
         out.push(order.file() catch { print.Error { kind, subject, reason } => fail from_print(print.Error { kind, subject, reason }) })
+        // a file that may not be replaced in the last folder keeps the first one from changing too
+        print.check_save(to, out) catch { print.Error { kind, subject, reason } => fail from_print(print.Error { kind, subject, reason }) }
         work.push((to, out))
     }
+    let done: Vec<str> = []
     for (to, files) in work {
-        let saved = print.save(to, files) catch { print.Error { kind, subject, reason } => fail from_print(print.Error { kind, subject, reason }) }
+        let saved = print.save(to, files) catch { print.Error { kind, subject, reason } => {
+            let before = if done.is_empty() { "" } else { ". ${std.text.join(done, ", ")} already has the new files, so export again" }
+            fail from_print(print.Error { kind, subject, reason: "$reason$before" })
+        } }
+        done.push(to.clone())
         for path in saved.written { std.sys.Stdio.eprintln("wrote $to/$path") }
         for path in saved.unchanged { std.sys.Stdio.eprintln("unchanged $to/$path") }
         for path in saved.leftover { std.sys.Stdio.eprintln("left over from an earlier run: $to/$path") }

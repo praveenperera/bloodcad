@@ -194,6 +194,13 @@ test "parts on one plate need room between them" {
             let all = found(d)?
             assert all.len() == 1 && is_fault(all[0], .PlateGap, outcome, measured)
         }
+        // files round 10.2 mm, which leaves a gap that nobody can print
+        let d = Design.new()
+        for (id, x) in [("a", 0.0f64), ("b", 10.2)] {
+            let _ = d.part(id, block(10.2, 10.0, 10.0, cad.ORIGIN)?, .{ spot: .Some(cad.v2(x, 0.0)), place: cad.Affine.shift(cad.v3(5.0 * x, 0.0, 0.0)) })?
+        }
+        let all = found(d)?
+        assert all.len() == 1 && is_fault(all[0], .PlateGap, .Failed, 0.0)
         // twenty blocks do not fit side by side, so they take rows
         let many = Design.new()
         for i in 0..20u64 { let _ = many.part("block-$i", block(40.0, 30.0, 5.0, cad.v3(50.0 * i.to_f64(), 7.0, 3.0))?)? }

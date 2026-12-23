@@ -113,6 +113,14 @@ test "one file holds several variants, and the command line wins over it" {
 
         let report: ReportFile = std.json.decode<ReportFile>(ran(["check", "size=7", "--file", "v.json", "--variant", "plain", "--json"])?.1)?
         assert report.variants.len() == 1 && report.variants[0].parts[0].volume_mm3 == 700.0
+
+        // a tuned project in the last folder keeps the first one as it is
+        let before = std.sys.Fs.read("out/small/blocks.3mf")?
+        std.sys.Fs.write("out/plain/blocks.3mf", [1, 2, 3])?
+        std.sys.Fs.write("v.json", std.bytes.of_str("{\"variants\": {\"small\": {\"size\": 6}, \"plain\": {}}}"))?
+        let (status, _, told) = ran(["export", "--file", "v.json", "--out", "out"])?
+        assert status == 1 && told.contains("out/plain/blocks.3mf: it changed since it was written") && !told.contains("wrote out")
+        assert std.sys.Fs.read("out/small/blocks.3mf")? == before
     }
 }
 

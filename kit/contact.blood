@@ -13,14 +13,19 @@ namespace kit
 /// Compares two parts. An overlap less deep than `TOUCH` counts as contact
 fn meeting(a: cad.Solid, b: cad.Solid) -> Meeting fails { cad.ShapeError } {
     if cad.fit(a, b) is .Apart(gap) { return .Apart(gap) }
+    let shared = (try cad.intersect(a, b)).ok()
+    if shared is .Some(s) && s.volume() > TOUCH * s.area() / 2.0 {
+        // a move of `TOUCH` frees nothing that is longer than it along the move, and such a shape holds at most
+        // `TOUCH` times half of its surface. This saves many slow comparisons of round parts
+        return .Shares { volume: s.volume(), space: s.bounds() }
+    }
     // parts that come free after such a small move cannot overlap by more than that
     for z in [1.0f64, -1.0, 0.0] { for x in [0.0f64, 1.0, -1.0] { for y in [0.0f64, 1.0, -1.0] {
         let way = cad.v3(x, y, z)
         if way.len() == 0.0 { continue }
         if cad.fit(a, b.moved(cad.Affine.shift(way.unit().times(TOUCH)))?) is .Apart(_) { return .Apart(0.0) }
     } } }
-    let .Some(shared) = (try cad.intersect(a, b)).ok() else { return .Stuck }
-    .Shares { volume: shared.volume(), space: shared.bounds() }
+    if shared is .Some(s) { .Shares { volume: s.volume(), space: s.bounds() } } else { .Stuck }
 }
 
 /// The distance between two boxes along the axis where it is largest, below zero when they meet
@@ -67,7 +72,7 @@ fn check_plate(parts: [Piece], spots: [cad.V2], mut checks: Vec<Check>) fails { 
     } }
     if closest.is_empty() { return }
     checks.push(Check {
-        kind: .PlateGap, outcome: if settled(least) >= LEAST_PLATE_GAP { .Passed } else if least > 0.0 { .Warned } else { .Failed },
+        kind: .PlateGap, outcome: if settled(least) >= LEAST_PLATE_GAP { .Passed } else if least > TOUCH { .Warned } else { .Failed },
         parts: closest, measured: .Some(settled(least)), at_least: .Some(LEAST_PLATE_GAP), at_most: .None, unit: "mm",
         text: "between the two closest parts on plate ${parts[0].plate}. They may stick together when they are too close",
     })
