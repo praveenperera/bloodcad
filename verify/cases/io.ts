@@ -1,12 +1,13 @@
 import {
-  box, compound, cylinder, drawEllipse, drawingToSketchOnPlane, drawRoundedRectangle, exportSTL, exportThreeMF, extrude, face, getBounds, importDXF, importGLB, importOBJ, importSTL, importSVG,
-  importSVGPathD, importThreeMF, measureVolume, mesh, rotate, scale, sketchExtrude, translate, unwrap,
+  box, compound, cut, cylinder, draw, drawEllipse, drawingToSketchOnPlane, drawRoundedRectangle, exportSTL, exportThreeMF, extrude, face, fillet, getBounds, importDXF, importGLB, importOBJ, importSTL, importSVG,
+  importSVGPathD, importThreeMF, measureArea, measureVolume, mesh, rotate, scale, sketchExtrude, translate, unwrap,
 } from "brepjs/quick";
 import { builds, meshOf, refuses, refusesAlone, single, type Cases } from "../harness.ts";
 import { area, count, text } from "../measure.ts";
 import { BOSS_LIGHT, COLOR, DRAWING, FOREIGN_CHORD, foreignFiles, LABEL, onBoss, PATH, plate, PLATE_LIGHT, wall } from "../foreign.ts";
 import { apply, parse3mf, parseZip, tags } from "../threemf.ts";
-import { exact, readStl, type Triangle, type Vec } from "../mesh.ts";
+import { CHORD, exact, readStl, type Triangle, type Vec } from "../mesh.ts";
+import { stepOf } from "../step.ts";
 
 const extruded = (drawing: any, height: number): any => sketchExtrude(drawingToSketchOnPlane(drawing, "XY") as any, height);
 
@@ -78,6 +79,11 @@ const fromDxf = async () => {
   const [slot, hole, tab] = unwrap(await importDXF(file("outlines.dxf"), { layer: "cut" }));
   return { parts: { "outline-1": up(slot, [hole]), "outline-2": up(tab) } };
 };
+
+/** The facts of a shape with one body, whose facets may be off by the chord */
+const stepLike = (shape: any) => stepOf({ solids: 1, volume: unwrap(measureVolume(shape)) as number, slack: CHORD * (unwrap(measureArea(shape)) as number) });
+/** A plate of 20 by 20 by 5 mm less some volume, and its number of faces */
+const pierced = (less: number, faces?: number) => stepOf({ solids: 1, faces, volume: 2000 - less, box: [0, 0, 0, 20, 20, 5] });
 
 export default {
   "stl-box": builds(() => ({ files: { "box.stl": async (bytes) => [
@@ -157,4 +163,33 @@ export default {
   "dxf": builds(() => fromDxf()),
   "dxf-missing-layer": refusesAlone(/\.Empty$/,
     "nothing is on the layer, and brepjs returns an empty list", () => importDXF(file("outlines.dxf"), { layer: "no such layer" })),
+  "step": builds(() => ({ files: { "boss.step": stepLike(boss()) } })),
+  // the top, the bottom and two sides of the slab change their color in the middle, so its 6 sides are 10 faces
+  "step-parts": builds(() => ({ files: { "parts.step": stepOf({ solids: 3, faces: 22, volume: 800 + 2 * 160, area: 960 + 2 * 192, box: [0, -10, 0, 34, 20, 12] }) } })),
+  // the arm of 10 by 4 by 2 mm hangs down from z = 50, and the peg is 100 mm along it
+  "step-assembly": builds(() => ({ files: { "machine.step": stepOf({ solids: 2, faces: 12, volume: 80 + 6, area: 136 + 22, box: [0, 0, -50, 3, 4, 50] }) } })),
+  "step-hollows": builds(() => ({ files: { "hollows.step": stepOf({ solids: 2, faces: 30, volume: 27000 - 1000 - 125 - 27 + 8, area: 5400 + 600 + 150 + 54 + 24, box: [0, 0, 0, 30, 30, 30] }) } })),
+  "step-touching": builds(() => ({ files: {
+    "holes.step": stepOf({ solids: 1, volume: 700, area: 960 - 100 + 80 }),
+    "pockets.step": stepOf({ solids: 1, volume: 800 - 25 - 37.5, area: 960 + 20 + 30 }),
+    "rim.step": stepOf({ solids: 1, volume: 775, area: 960 + 10 + 10 * Math.SQRT2 }),
+    "edge.step": stepOf({ solids: 2, faces: 12, volume: 16, area: 48 }),
+    "tips.step": stepOf({ solids: 2, volume: 2 * 15 * Math.PI, slack: 2 * CHORD * 60 }),
+  } })),
+  // the cut that makes the narrowest slit joins places so close to each other, which adds two facets to the solid
+  "step-slits": builds(() => ({ files: {
+    "slit-3.step": pierced(0.05, 10), "slit-4.step": pierced(0.005, 10), "slit-5.step": pierced(0.0025),
+    "gap-3.step": pierced(0.025, 10), "gap-4.step": pierced(0.0025, 10), "gap-5.step": pierced(0.00125, 10),
+    "wall-3.step": pierced(500, 14), "wall-4.step": pierced(500, 14), "wall-5.step": pierced(500, 14),
+  } })),
+  "step-slanted-hole": builds(() => {
+    const wedge = sketchExtrude(drawingToSketchOnPlane(draw([0, 0]).lineTo([30, 0]).lineTo([30, 10]).lineTo([0, 25]).close(), "XY") as any, 20);
+    const bored = unwrap(cut(wedge as any, cylinder(4, 100, { at: [12, 5, 10], axis: [0, 1, 0], centered: true })));
+    return { files: { "wedge.step": stepLike(unwrap(cut(bored as any, cylinder(2.5, 200, { at: [12, 8, 10], axis: [1, 0.3, 0.2], centered: true })))) } };
+  }),
+  "step-rounds": builds(() => ({ files: { "rounds.step": stepLike(unwrap(fillet(box(20, 30, 10), 3))) } })),
+  "step-long-triangles": builds(() => ({ files: {
+    "disc.step": stepLike(unwrap(cut(cylinder(200, 0.2), cylinder(0.05, 1, { at: [199.9, 0, -0.4] })))),
+    "needle.step": stepOf({ solids: 1, faces: 5, volume: 0.09 }),
+  } })),
 } satisfies Cases;

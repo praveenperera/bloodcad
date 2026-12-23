@@ -1,0 +1,56 @@
+// reads STEP files with Open CASCADE and compares each with the STL file of the same solids: node step.ts STEP=STL...
+import { readFileSync } from "node:fs";
+import { getBounds, getFaces, getSolids, importSTEP, isValid, measureArea, measureVolume, unwrap } from "brepjs/quick";
+import { inspect, readStl } from "./mesh.ts";
+
+/** What Open CASCADE makes of a STEP file */
+export async function readStep(bytes: Buffer) {
+  const shape = unwrap(await importSTEP(new Blob([new Uint8Array(bytes)])));
+  const box = getBounds(shape);
+  return {
+    valid: isValid(shape), solids: getSolids(shape), faces: getFaces(shape).length,
+    volume: unwrap(measureVolume(shape as never)) as number, area: unwrap(measureArea(shape as never)) as number,
+    box: [box.xMin, box.yMin, box.zMin, box.xMax, box.yMax, box.zMax],
+  };
+}
+
+/** Lists how a STEP file differs from the triangles of the same solids */
+export async function compareStep(step: Buffer, stl: Buffer): Promise<{ problems: string[]; facts: string }> {
+  const got = await readStep(step), mesh = inspect(readStl(stl)), problems: string[] = [];
+  // an STL file rounds its places to 24 bits, so that much is no fault of the other file
+  const far = Math.max(...mesh.box.map(Math.abs)), grain = far / 2 ** 23 + 2e-6;
+  if (!got.valid) problems.push("Open CASCADE finds it invalid");
+  if (!(Math.abs(got.volume - mesh.volume) <= grain * mesh.area)) problems.push(`its volume is ${got.volume}, expected ${mesh.volume}`);
+  if (!(Math.abs(got.area - mesh.area) <= 1e-6 * mesh.area + 1e-6)) problems.push(`its area is ${got.area}, expected ${mesh.area}`);
+  // the box of Open CASCADE has a margin of its tolerance on every side
+  got.box.forEach((x, i) => { if (!(Math.abs(x - mesh.box[i]!) <= grain + 1e-5)) problems.push(`its box ends at ${x}, expected ${mesh.box[i]}`); });
+  return { problems, facts: `${got.solids.length} bodies, ${got.faces} faces, ${(step.length / 1e6).toFixed(2)} MB` };
+}
+
+/** What a STEP file must hold. The volume may be off by `slack`, or by 1e-6 of itself */
+export type StepFacts = { solids: number; faces?: number | undefined; volume: number; slack?: number; area?: number; box?: number[] };
+
+/** Checks a STEP file against facts that come from somewhere else */
+export const stepOf = (want: StepFacts) => async (bytes: Buffer): Promise<string[]> => {
+  const got = await readStep(bytes), problems: string[] = [];
+  const near = (what: string, is: number, should: number, slack: number) => { if (!(Math.abs(is - should) <= slack)) problems.push(`has ${what} ${is}, expected ${should}`); };
+  if (!got.valid) problems.push("is not valid for Open CASCADE");
+  near("solids:", got.solids.length, want.solids, 0);
+  if (want.faces !== undefined) near("faces:", got.faces, want.faces, 0);
+  near("a volume of", got.volume, want.volume, want.slack ?? 1e-6 * want.volume);
+  if (want.area !== undefined) near("an area of", got.area, want.area, 1e-6 * want.area);
+  // the box of Open CASCADE has a margin of its tolerance on every side
+  want.box?.forEach((x, i) => near(`a box that ends`, got.box[i]!, x, 1e-5));
+  return problems;
+};
+
+if (process.argv[1]?.endsWith("/step.ts")) {
+  let failed = process.argv.length < 3;
+  for (const pair of process.argv.slice(2)) {
+    const [step, stl] = pair.split("=") as [string, string], start = performance.now();
+    const { problems, facts } = await compareStep(readFileSync(step), readFileSync(stl));
+    console.log(`${problems.length ? "FAIL" : "ok  "} ${step}: ${facts}, read in ${((performance.now() - start) / 1000).toFixed(1)} s`);
+    for (const problem of problems) { console.log(`       ${problem}`); failed = true; }
+  }
+  process.exitCode = failed ? 1 : 0;
+}
