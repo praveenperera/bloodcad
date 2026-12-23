@@ -686,8 +686,11 @@ export function startsOf(t: Triangles): Start[] {
   }
   for (const pool of pools) lowest(pool, Infinity);
 
-  const outs = faces.map(([a, b, c]) => cross(sub(points[b], points[a]), sub(points[c], points[a])));
-  const level = outs.map((out, f) => -out[2] > length(out) * LEVEL_FACE && faces[f].some((i) => z(i) > floor + DENT)), sides = new Map<string, number>();
+  // what goes on from a start that is found already is held by it, as far as a layer may reach
+  const started = new Set(taken), outs = faces.map(([a, b, c]) => cross(sub(points[b], points[a]), sub(points[c], points[a])));
+  // most parts have no other underside than the one on the bed
+  if (!outs.some((out, f) => out[2] < -1e-3 * length(out) && faces[f].some((i) => z(i) > floor + DENT))) return found.sort((a, b) => a.height - b.height);
+  const level = outs.map((out, f) => -out[2] > length(out) * LEVEL_FACE && faces[f].some((i) => z(i) > floor + DENT) && !faces[f].every((i) => started.has(i))), sides = new Map<string, number>();
   faces.forEach((face, f) => face.forEach((a, j) => sides.set(`${a} ${face[(j + 1) % 3]}`, f)));
   /** How a face goes on from the edge between its corners a and b: 1 is up, -1 is down */
   const rise = (f: number, a: number, b: number) => Math.sign(cross(outs[f], sub(points[b], points[a]))[2]);
@@ -698,13 +701,14 @@ export function startsOf(t: Triangles): Start[] {
     if (!level[start] || seen.has(start)) continue;
     const own = new Set([start]), held: [Vec, Vec][] = [];
     for (const f of own) faces[f].forEach((a, j) => {
-      const b = faces[f][(j + 1) % 3], other = sides.get(`${b} ${a}`);
-      if (other !== undefined && level[other]) own.add(other);
+      const b = faces[f][(j + 1) % 3], other = sides.get(`${b} ${a}`), begun = started.has(a) && started.has(b);
+      if (started.has(a)) held.push([points[a], points[a]]);
+      if (begun) held.push([points[a], points[b]]);
+      else if (other !== undefined && level[other]) own.add(other);
       else if (other === undefined || rise(other, b, a) < 0 || Math.max(z(a), z(b)) < floor + DENT) held.push([points[a], points[b]]);
     });
     for (const f of own) seen.add(f);
     const corners = new Set([...own].flatMap((f) => faces[f]));
-    if ([...corners].some((i) => taken.has(i))) continue;
     const loose = [...own].flatMap((f) => beyond(faces[f].map((i) => points[i]), held)).filter((p) => p[2] > floor + BED);
     if (loose.length === 0) continue;
     const low = loose.reduce((a, b) => (b[2] < a[2] ? b : a)), along = alongOf(corners);
@@ -721,16 +725,17 @@ export function startsOf(t: Triangles): Start[] {
   const next = new Map<number, number[]>();
   for (const [key, f] of sides) {
     const [a, b] = key.split(" ").map(Number), other = sides.get(`${b} ${a}`), way = sub(points[b], points[a]);
-    if (a > b || other === undefined || z(a) < floor + DENT || Math.abs(way[2]) > LEVEL * Math.hypot(way[0], way[1])) continue;
+    if (a > b || other === undefined || (taken.has(a) && taken.has(b)) || z(a) < floor + DENT || Math.abs(way[2]) > LEVEL * Math.hypot(way[0], way[1])) continue;
     if ([f, other].some((k) => level[k] || outs[k][2] >= 0) || rise(f, a, b) <= 0 || rise(other, b, a) <= 0) continue;
     for (const [from, to] of [[a, b], [b, a]]) next.set(from, [...(next.get(from) ?? []), to]);
   }
+  const walked = new Set<number>();
   for (const first of next.keys()) {
-    if (taken.has(first)) continue;
+    if (walked.has(first)) continue;
     const own = new Set([first]);
     let long = 0, low = first;
     for (const i of own) for (const j of next.get(i)!) { long += length(sub(points[i], points[j])) / 2; own.add(j); }
-    for (const i of own) { taken.add(i); if (z(i) < z(low)) low = i; }
+    for (const i of own) { walked.add(i); if (z(i) < z(low)) low = i; }
     // both ends are held, or the edge would be the lowest place
     if (long > 2 * REACH) found.push({ what: "edge", height: z(low) - floor, length: long, at: points[low] });
   }

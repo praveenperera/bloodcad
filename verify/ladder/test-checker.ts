@@ -152,13 +152,20 @@ function ridge(rise: number): Triangles {
 const small = (mesh: Triangles) => mesh.map((x) => x / 2);
 say(alone("blunt", small(ridge(0.5))) === "an edge 2 mm above the bed, 3 mm long", "a blunt edge between two walls is found");
 say(only("bridge", small(ridge(0)), "patch", 2, 5), "a flat bridge between two walls is found");
-/** A post with a flat ledge on one side that reaches out by so much */
-function ledge(reach: number): Triangles {
-  const outline = [[2, 4], [2 + reach, 4], [2 + reach, 8], [0, 8], [0, 0], [2, 0]], at = (i: number, y: number): Vec => [outline[i % 6][0], y, outline[i % 6][1]];
-  const ends = [1, 2, 3, 4].flatMap((i) => [at(0, 0), at(i, 0), at(i + 1, 0), at(0, 6), at(i + 1, 6), at(i, 6)]);
+/** A post with a flat ledge on one side that reaches out by so much. `dip` is how far the middle of its underside hangs down */
+function ledge(reach: number, dip = 0): Triangles {
+  const outline = [[2, 4], ...(dip ? [[2 + reach / 2, 4 - dip]] : []), [2 + reach, 4], [2 + reach, 8], [0, 8], [0, 0], [2, 0]], count = outline.length;
+  const at = (i: number, y: number): Vec => [outline[i % count][0], y, outline[i % count][1]];
+  const ends = Array.from({ length: count - 2 }, (_, i) => i + 1).flatMap((i) => [at(0, 0), at(i, 0), at(i + 1, 0), at(0, 6), at(i + 1, 6), at(i, 6)]);
   return Float64Array.from([...ends, ...outline.flatMap((_, i) => [at(i, 0), at(i, 6), at(i + 1, 6), at(i, 0), at(i + 1, 6), at(i + 1, 0)])].flat());
 }
 say(alone("narrow", ledge(1)) === "none" && only("wide", ledge(1.5), "patch", 4, Math.hypot(1.5, 6)), "a ledge may reach out 1 mm");
+const kinds = (mesh: Triangles) => startsOf(readStl(file("kinds", mesh))).map((s) => `${s.what} ${s.height.toFixed(1)} ${s.length.toFixed(1)}`).join(", ");
+say(kinds(ledge(6, 0.2)) === "edge 3.8 6.0, patch 3.9 6.7, patch 3.9 6.7", "a low edge does not hide the flat undersides on both sides of it");
+say(kinds(ledge(2, 0.1)) === "edge 3.9 6.0", "a low edge holds what is within 1 mm of it");
+const wedges = file("wedges", all(post, hanging(square, [[6, 0], [6, 0], [6, 8], [6, 8]], 4), hanging([[2, 20], [10, 20], [10, 23], [2, 23]], [[6, 20], [6, 20], [6, 23], [6, 23]], 4)));
+const shared = (...lengths: number[]) => failures(target(["part"], [starts("part", lengths.map((length) => ({ what: "edge", count: 1, height: [3.9, 4.1], length })), "")]), wedges);
+say(shared(8.1, 3.1) === "" && shared(3.1, 8.1) === "" && shared(3.1, 3.1) === "starts: part" && shared(8.1) === "starts: part", "the order of the allowed places does not matter");
 /** A ring with a sharp lower edge of 48 straight pieces, 6 mm from the middle and 4 mm above the bed */
 const hoop = Float64Array.from(Array.from({ length: 48 }, (_, i) => {
   const [a, b] = [i, (i + 1) % 48].map((k) => ([[6, 4], [8, 9], [4, 9]] as const).map(([r, z]): Vec => [20 + r * Math.cos((k * Math.PI) / 24), r * Math.sin((k * Math.PI) / 24), z]));
