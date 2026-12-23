@@ -21,30 +21,34 @@ part can switch it off. Negative sizes and sizes too small to show are refused.
 
 ## Edges
 
-- `fillet` rounds chosen edges with a ball, and `chamfer` replaces them by flats.
+- `fillet` rounds chosen edges with a rolling ball, and `chamfer` replaces them with flats.
   Outer edges lose material and inner edges gain some
-- An edge that goes on smoothly is worked on as a whole, also around the rim of a
-  hole and where two round bodies cross. `solid.edges_at` picks whole edges by a
+- Smoothly continuing edges are treated as one chain, including around the rim of a
+  hole and where two round bodies intersect. `solid.edges_at` picks whole edges by a
   point within 0.05 mm of each, and `faces_at` picks faces. A point where several
   meet is refused with `Unclear`
-- The ball follows curved faces as it would roll, so the round of a stem on a bar
-  has its true size. A flat is measured square to the edge
-- A radius may be as large as the round corners of the rim. On the end of a rod it
-  leaves half a ball
-- The finders of `solid.topology()` work as well: `find_edge(...)?.chosen()` picks an
-  edge by its direction, size or neighbors
-- Where three or more chosen edges meet at flat faces, a piece of a ball or a flat
-  joins them. Where one of them is an inner edge, or the only outer one, it goes
-  first, so steps, posts and pockets can get all their edges at once
-- `fillet_varying` changes the radius evenly between stops along an edge. A closed
+- The ball follows curved faces as it would roll, so the fillet of a stem on a bar
+  keeps its true size. A chamfer is measured perpendicular to the edge
+- A radius can be as large as the round corners of the rim. On the end of a rod it
+  leaves a hemisphere
+- The finders on `solid.topology()` work as well: `find_edge(...)?.chosen()` picks an
+  edge by direction, size, or neighbors
+- Where three or more chosen edges meet, a spherical patch or flat joins them, even
+  when a wall there is curved. If one of them is an inner edge, or the only outer one,
+  it is applied first, so steps, posts, and pockets can round all their edges at once
+- Two curved edges that meet in a sharp corner, like the rim of half a disc, keep that
+  corner between their fillets
+- `fillet_varying` varies the radius linearly between stops along an edge. A closed
   rim has no start for the first stop, so it is refused with `BadEdge`
-- `chamfer` takes one distance, two, or a distance and an angle. The last two need
+- `chamfer` takes one distance, two distances, or a distance and an angle. The last two need
   a reference face
 
-Refused: a round that does not fit on its faces, or that has a second wall or part
-within 0.1 mm behind them (`TooLarge`), and corners between
-curved faces, corners with different sizes, and corners with two inner and two
-outer edges (`BadEdge`). There is no setback at corners.
+Refused: a fillet that does not fit on its faces, or has a second wall or part
+within 0.1 mm behind them (`TooLarge`); corners with different sizes, and
+corners with two inner and two outer edges (`BadEdge`). There is no setback at corners.
+A fillet is also `TooLarge` in the narrow side of a crotch, where a ball of that size
+would cut back into its own fillet. On a 24 mm pipe with an 18 mm arm leaning
+45 degrees, 2 mm fits and 3 mm does not.
 
 ## Walls
 
@@ -54,21 +58,21 @@ outer edges (`BadEdge`). There is no setback at corners.
   rounds inner ones
 - `thicken` makes a plate out of faces, `move_faces` moves faces along their
   normals, and `draft` tilts them for a mold
-- `remove_faces` closes holes, pockets and bosses. It cannot take away a round
+- `remove_faces` closes holes, pockets, and bosses. It cannot remove a fillet
   between two faces
 
-Walls may be thicker than the rounds of the part. The distance from every new
-corner point to the old surface is measured, and a wall that lost its thickness
-fails with `TooLarge`. A wall that is only a little thicker than the rounds beside
-an opening can fail with `Tangled`. Another thickness or radius helps.
+Walls may be thicker than the part's fillets. The distance from every new
+corner point to the old surface is measured, and any wall that loses thickness
+fails with `TooLarge`. A wall only slightly thicker than the fillets beside
+an opening can fail with `Tangled`. Adjusting the thickness or radius helps.
 
 ## Sweeps
 
-- `extrude_shaped` twists, tapers and scales, up and down from the sketch.
-  `Sheet.extrude_shaped` does so on any plane, around its origin.
-  [Sheets](drawings.md) go up along any way and turn around any axis in their plane.
-  The twist goes over the whole height, `back` included, and starts at the lower end. So
-  this blade has turned by 11.25 degrees at z = 0:
+- `extrude_shaped` twists, tapers, and scales up and down from the sketch.
+  `Sheet.extrude_shaped` does the same on any plane, around its origin.
+  [Sheets](drawings.md) extrude along any direction and revolve around any axis in their plane.
+  Twist spans the full height, `back` included, starting at the lower end. This blade
+  has therefore turned by 11.25 degrees at z = 0:
 
 ```blood
 /// A blade that turns by 45 degrees between z = -5 and z = 15
@@ -105,13 +109,14 @@ fn duct() -> cad.Solid fails { cad.ShapeError } {
 }
 ```
 
-The 2 mm are measured level. Square to a slanted wall it is thinner, here 1.9 mm.
+The 2 mm wall is measured horizontally. Perpendicular to a slanted wall it is thinner, 1.9 mm here. For a uniform wall everywhere,
+including around a bend, use the `wall` option of `sweep_between`, as `models/duct/` does.
 
-- `Sheet.loft` joins [drawings](drawings.md) on planes, whatever their outlines look
-  like. Every hole goes to the one at its place, and the outlines turn to where they fit.
-  So it does not matter where or which way a drawing begins, or in which order its holes
-  come. Points in the middle of an edge do count, as walls run from edge to edge where
-  both outlines have as many:
+- `Sheet.loft` joins [drawings](drawings.md) on planes regardless of their outline shapes.
+  Each hole pairs with the one matching its position, and outlines rotate to align.
+  It does not matter where or in which direction a drawing starts, or what order its holes
+  appear in. Mid-edge vertices do count, since walls run edge-to-edge when
+  both outlines have the same number of edges:
 
 ```blood
 /// An adapter from a flat nozzle, 60 x 30 mm, to a hose of 35 mm, 40 mm high with a wall of 2 mm
@@ -125,20 +130,22 @@ fn adapter() -> cad.Solid fails { cad.ShapeError, cad.DrawingError, cad.FeatureE
 }
 ```
 
-Outlines with different edges, or with edges that fit badly, join by their share of the
-way around, at the turn with the shortest walls. So a wall between them is not quite even, here 1.99 to 2.1 mm measured
-level. Use the same edges at both ends, as in the duct, where the wall counts. Options
-make the walls smooth through three or more drawings, or end them in a point. Smooth walls
-that run past the drawings by more than `bulge`, 0.1 mm by default, are refused with `Bulges`.
+Outlines with different edge counts, or edges that align poorly, match by perimeter fraction
+at the rotation that gives the shortest walls. A wall between them is therefore not quite uniform, here 1.99 to 2.1 mm measured
+horizontally. Use the same edges at both ends, as in the duct above, when wall thickness matters. Options
+smooth the walls through three or more drawings or cap them to a point. Smooth walls
+that overshoot the drawings by more than `bulge` (0.1 mm by default) are refused with `Bulges`.
 
-- `loft_shaped` does the same for sections that you place yourself. It takes outlines and
-  holes in the order they are given in, and joins equal ones from where they are drawn.
-  With guide curves, or a direction in which the walls leave an outline, use
+- `loft_shaped` does the same for sections you place yourself. It takes outlines and
+  holes in the order given, and rotates each to align regardless of its starting corner.
+  Only `loft` always joins the first edge to the first edge.
+  For guide curves or controlled tangent directions leaving an outline, use
   [`FreeSurface.loft`](freeform.md#lofts-with-guides)
-- `sweep` follows a `Wire` of lines, arcs, curves or a helix. `sweep_between`
-  changes the outline on the way. Sharp bends are mitered, never rounded. The origin of
-  the outline lies on the path. `Wire.joined` puts pieces that meet at their ends in
-  order, and `up` says which way sketch y points:
+- `sweep` follows a `Wire` of lines, arcs, curves, or a helix. `sweep_between`
+  transitions between outlines along the way. Sharp path corners are mitered; for rounded
+  bends, `Wire.bent` takes corner points and a bend radius. The outline's origin
+  lies on the path. `Wire.joined` chains segments that meet end-to-end, and
+  `up` sets which way sketch y points:
 
 ```blood
 /// A pull handle 102 mm long and 35 mm high, of one flat bar with round corners. The bar is 14 mm wide and 6 mm thick
@@ -160,12 +167,128 @@ fn handle() -> cad.Solid fails { cad.ShapeError, cad.DrawingError, cad.FeatureEr
 }
 ```
 
-- Walls that twist, grow or bend, also all at once, are cut into facets within the
-  tolerance
-- `threaded_rod` and `thread_cutter` make a screw and the tool that cuts its nut.
-  `clearance` is the gap between them on each side, measured along the radius
-- `thread_ridge` is the tooth alone, for a thread whose shape is given. Join it to a neck, or to the
-  inside of a lid with `inward`. All sizes count at the wall. It reaches `half_width` below 0 and above its
+- `twist` rotates the outline: `.Total` and `.Eased` over the whole path, `.PerMm`
+  per millimeter, and `.Stops` between stations
+- `size` scales it along the path: `.To` and `.EasedTo` to the end, and `.Stops` with
+  x and y factors at each station. `.WidthTo` and `.ReachTo` follow a second
+  path, which can have corners but no steps (`BadPath`). A handle that is thicker in
+  the middle needs three stops
+- Smooth outlines in `sweep_between` that swing past their stops by more than `bulge`
+  (0.1 mm by default) are refused with `Bulges`. `.Straight` and `.Eased` never overshoot
+- `wall` creates a tube. `.Inside(2.0)` preserves the outer outline and `.Outside(2.0)` preserves
+  the inner passage. The 2 mm wall is measured perpendicular to its surface, including where the
+  outline changes, twists, or bends
+- A closed path produces a ring. The twist must bring the outline
+  back onto itself: a quarter turn works for a square
+- All sides are tessellated into facets within the tolerance
+
+Refused, each reporting the location in mm along the path: a bend tighter than the
+outline is wide, along with the minimum working radius (`TightBend`); two corners too
+close together, or a stop too close to a corner (`ShortPiece`); a path that comes too close to
+itself (`MeetsItself`); and an outline without room for its wall, or with a neck the
+wall would close (`NoRoom`). A slot narrower than two walls simply fills in. An outline that twists or grows
+around a sharp corner cannot keep a uniform wall (`UnevenWall`); round that corner of
+the path. The same error stops a tube that flares by more than about 45 degrees
+against its path; make the path longer or its two ends more similar. Slightly below
+that angle, the wall can thicken by up to a tenth in surface folds, but
+never gets thinner.
+
+## Springs
+
+- `compression_spring`, `extension_spring`, and `torsion_spring` take the wire cross-section, the
+  coil diameter measured from wire center to wire center, and the number of active turns.
+  `solid()` builds the part, and `free_length`, `solid_length`, and `pitch` return its
+  dimensions
+- `rise` of a compression spring is a `.Pitch` or a `.Length`. Its `ends` are
+  `.Open`, `.Closed`, or ground flat to stand on: `.OpenGround` and `.ClosedGround`.
+  A closed end adds one turn fused to the next one, because printed coils
+  that only touch would fuse anyway
+- `gap` keeps coils apart on extension and torsion springs. An extension spring hangs from a
+  `SpringHook` at each end (or `.None`), and a torsion spring has a straight leg
+  at each end
+- Wire is `.Round` or `.Flat`. Flat wire prints better, since round wire has no
+  flat face to rest on
+
+Refused: coils that touch, with the minimum working pitch (`CoilsTouch`); a coil or
+hook too tight for its wire (`TightBend`); and flat wire as tall as its coil
+circumference (`TooLarge`).
+
+## Pipes with branches
+
+- `branched_pipe` takes arms, each with a path and bore width, and
+  a single wall thickness. All exteriors are joined before any bore is cut, leaving the passage
+  open from every end to every other
+- A tee is a straight arm with another starting on its centerline. A manifold has
+  several of those
+- A Y has three arms meeting at one point, joined by a sphere. For a swept Y,
+  the branches leave that point along the inlet direction and bend away
+- `rounded_branched_pipe` rounds the outer junctions with a radius, and the inner passage with a radius
+  larger by the wall thickness. The wall therefore stays even around them, though it thins slightly
+  where a round reaches an open end; use longer arms there. Each junction gets a
+  `fillet`, exact to the tolerance. Between two pipes of the same width, and with
+  larger rounds on arms leaning 30 degrees or more, a fillet does not fit and it uses
+  a [blend](fields.md#smooth-joins) instead, which stays within about 0.02 mm of the exact round up to a
+  12 mm radius, and within a hundredth of larger radii. A blend takes a few seconds and
+  uses multiple threads
+
+Refused: an arm starting in a narrower one, or rounds leaving less than four
+fifths of the wall (`TooLarge`); an arm that does not reach the others (`Missed`); and an
+open end that stays inside another arm's wall (`Buried`).
+
+## Springs, handles and pipes to copy
+
+These fit inside a [`kit`](models.md) model. Copy one and adjust its numbers:
+
+```blood
+/// A spring of 30 mm that stands on its flat ends, with four turns that move
+fn spring() -> cad.Solid fails { cad.FeatureError } {
+    let s = cad.compression_spring(.{ wire: .Flat { width: 3.0, height: 2.0 }, coil: 20.0, turns: 4.0, rise: .Length(30.0) })?
+    s.solid()?
+}
+
+/// A handle for two screws 96 mm apart, thicker in the middle, with flat sides to print it on
+fn grip() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
+    // the bevels lean by 45 degrees where the handle is widest, so they print without supports
+    let corners = [cad.v2(-3.5, -6.0), cad.v2(3.5, -6.0), cad.v2(4.5, -4.5), cad.v2(4.5, 4.5), cad.v2(3.5, 6.0), cad.v2(-3.5, 6.0), cad.v2(-4.5, 4.5), cad.v2(-4.5, -4.5)]
+    let grip = cad.Profile.new(cad.Loop.polygon(corners)?)?
+    let path = cad.Wire.bent([cad.v3(-48.0, 0.0, 0.0), cad.v3(-48.0, 0.0, 28.0), cad.v3(48.0, 0.0, 28.0), cad.v3(48.0, 0.0, 0.0)], 16.0)?
+    // only x grows, so the sides stay flat
+    let size: cad.SweepSize = .Stops([.{ at: 0.0, x: 1.0, y: 1.0 }, .{ at: 0.5, x: 1.5, y: 1.0 }, .{ at: 1.0, x: 1.0, y: 1.0 }])
+    let bar = cad.sweep(grip, path, .{ up: cad.Y_AXIS, size })?
+    // holes for screws of 4 mm, which come through the door
+    let first = cad.drill(bar, .{ at: cad.v3(-48.0, 0.0, 0.0), axis: cad.Z_AXIS, radius: 1.7, depth: .Some(12.0) })?
+    cad.drill(first, .{ at: cad.v3(48.0, 0.0, 0.0), axis: cad.Z_AXIS, radius: 1.7, depth: .Some(12.0) })?
+}
+
+/// Joins two hoses of 20 mm to one, with soft bends and a rounded crotch
+fn splitter() -> cad.Solid needs { std.tasks.Tasks } fails { cad.ShapeError, cad.DrawingError, cad.FeatureError, cad.ImplicitError } {
+    let stem = cad.Wire.line(cad.ORIGIN, cad.v3(0.0, 0.0, 25.0))?
+    let arms: Vec<cad.PipeArm> = []
+    for side in [-1.0f64, 1.0] {
+        let top = cad.v3(side * 25.0, 0.0, 85.0)
+        arms.push(.{ path: cad.Wire.joined([stem.clone(), cad.Wire.tangent_arc(cad.v3(0.0, 0.0, 25.0), cad.Z_AXIS, top)?])?, bore: 16.0 })
+    }
+    cad.rounded_branched_pipe(arms, 4.0, .{ wall: 2.0 })?
+}
+```
+
+How they orient on the bed, and what `check` reports:
+
+| Part | On the bed | Supports |
+| --- | --- | --- |
+| Spring | On a flat end | Yes. Every coil overhangs in mid-air, and `check` warns about it. Switch them on in OrcaSlicer |
+| Handle | On its side: `.{ print: cad.Affine.turn_x(90.0) }`. Any pull then runs along the layers instead of separating them | None. The two screw holes overhang by 53 mm², which is fine: `most_overhang: .Some(60.0)` |
+| Splitter | On its stem. The arms lean by 45 degrees at most | None. The round in the junction is a 7 mm bridge: `most_overhang: .Some(40.0)` |
+
+`models/duct/` is a complete model: a duct from a round hose to a flat mouth around a bend. It takes the hose, mouth,
+bend, and wall as dimensions, and reports the minimum working bend when one is too tight.
+
+## Screws
+
+- `threaded_rod` and `thread_cutter` create a screw and the cutting tool for its nut.
+  `clearance` is the radial gap between them on each side
+- `thread_ridge` creates the thread tooth alone, for custom thread profiles. Join it to a neck, or to the
+  inside of a lid with `inward`. All dimensions are measured at the wall. It extends `half_width` below 0 and above its
   height, so leave room for that:
 
 ```blood
@@ -208,37 +331,50 @@ fn plate() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
 
 ## Accuracy
 
-Curves become facets within the tolerance, 0.01 mm and turns of 8 degrees by default.
-`cad.Tolerance.new(0.002, 4.0)?` is finer. The first number may be 0.00002 to 10 mm, the second 0.1 to 90 degrees, and
-others fail with `BadTolerance`. Nearly every call that makes a curve takes a tolerance as its last
-argument or in its options, so give the same one to all steps. Files get a few times larger.
+Curves become facets within the tolerance, 0.01 mm and 8 degrees per step by default.
+`cad.Tolerance.new(0.002, 4.0)?` is finer. The first value may be 0.00002 to 10 mm and the second 0.1 to 90 degrees;
+values outside those ranges fail with `BadTolerance`. Nearly every call that creates a curve takes a tolerance as its last
+argument or in its options, so pass the same one to every step. Files get a few times larger.
 
-**For a size that has to be exact**, use a finer tolerance and keep the numbers as they are. **For a wall that must not get
-thinner than a minimum**, ask for 0.02 mm more and check it with `thinnest_wall`. That changes the size, so do it only there.
+**For an exact dimension**, use a finer tolerance and keep the nominal sizes unchanged. **For a wall that must not drop
+below a minimum**, add 0.02 mm and verify it with `thinnest_wall`. That changes the size, so use it only there.
 
-A curved wall can come out slightly thinner than asked, since the facets of its outside lie
-inside of the curve. A tube cut from two cylinders lost up to 0.0096 mm with the default and
-0.0019 mm with `Tolerance.new(0.002, 4.0)`. `shell` measures from the facets, and boxes with
-rounded edges lost less than 0.001 mm. After `fillet` and `shell` on another shape, 0.018 mm
-was seen. In a bend, the facets of a swept passage reach a little into the wall on the inner
-side: 0.006 mm for a passage of 10 mm in a bend of 20 mm.
+A curved wall can come out slightly thinner than requested because its outer facets lie
+inside the true curve. A tube cut from two cylinders lost up to 0.0096 mm with the default and
+0.0019 mm with `Tolerance.new(0.002, 4.0)`. In a bend, facets of a swept passage intrude slightly into the
+inner wall: 0.006 mm for a 10 mm passage in a 20 mm bend.
 
-A surface that curves both ways, such as a ball, can be off by twice the tolerance: a ball of 20 mm was
-0.019 mm off with the default. Where three rounds meet in a corner, `fillet` can miss the ball there by about 2.5 times the
+A doubly curved surface, such as a sphere, can be off by twice the tolerance: a 20 mm sphere was
+0.019 mm off with the default. Where three rounds meet at a corner, `fillet` can miss the sphere there by about 2.5 times the
 tolerance: 0.022 mm with the default, and 0.005 mm with `Tolerance.new(0.002, 4.0)`.
 [recipes.md](recipes.md#compare-a-curved-surface-with-its-true-shape) shows how to measure that.
 
-A step that starts from facets follows those facets, not the curve they stand for, so
-the errors add up. After a `fillet` and a `shell` the inside can be 0.01 mm off from the
-round and another 0.01 mm from the wall. To stay within 0.01 mm over two such steps,
-give both of them half of it:
+`shell` and `offset` put the new surface at the right distance from the true round face, not from
+its facets. That works for rods, cones, balls and rings, and for a `fillet` along a straight edge
+between flat faces, around the rim of a rod or hole, and at a corner of a block. A bowl with
+rounded edges and a 2 mm wall has its inside exactly in place, and the wall is 1.995 mm in the
+middle of its facets. A pointed cone that grows gets a ball around its tip, and one that shrinks
+keeps a sharp tip.
+
+`offset` and `shell` keep what is left of a thin part, down to about the tolerance. A loose part or
+closed gap thinner than 0.012 mm at the default, or 0.04 mm beside coarse facets, is dropped
+when something thicker is left. A part or gap that was already that thin always stays.
+
+Behind a round in an inner corner the facets grow with the radius. A 1.2 mm wall behind a 2 mm round
+has its inside at 3.2 mm, so its facets stray 1.6 times as far, up to 0.016 mm.
+
+Other round faces have no simple surface, such as the fillet where two rods cross or anything
+read from a file. A step that starts there follows the facets, so errors add up: 0.01 mm for
+each step. To stay within 0.01 mm across two such steps, give both half the tolerance:
 
 ```blood
-fn bowl() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
+fn pipe_tee() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
     let fine = cad.Tolerance.new(0.005, 8.0)?
-    let block = cad.box(100.0, 64.0, 28.0)?
-    let soft = cad.fillet(block, block.edges_at([cad.v3(0.0, 0.0, 14.0)])?, 4.0, fine)?
-    cad.shell(soft, soft.faces_at([cad.v3(50.0, 32.0, 28.0)])?, 2.0, fine)?
+    let bar = cad.cylinder(3.0, 16.0, .{ centered: true, axis: cad.X_AXIS, tolerance: fine })?
+    let tee = cad.union(bar, cad.cylinder(2.0, 10.0, .{ tolerance: fine })?)?
+    let soft = cad.fillet(tee, tee.edges_at([cad.v3(2.0, 0.0, 3.0)])?, 0.6, fine)?
+    let ends = soft.faces_at([cad.v3(-8.0, 0.0, 0.0), cad.v3(8.0, 0.0, 0.0), cad.v3(0.0, 0.0, 10.0)])?
+    cad.shell(soft, ends, 0.6, fine)?
 }
 ```
 

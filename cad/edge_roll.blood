@@ -1,0 +1,97 @@
+namespace cad
+
+/// Whether the rounds along all chains are what a ball leaves that rolls along them
+fn EdgeWork.is_rolled(w: EdgeWork, chains: [EdgeChain], rows: [Vec<EdgeCut>]) -> bool {
+    // straight edges between flat faces have two sections, and their ball never turns
+    if !(w.form is .Round(_)) || !rows.any({ row => row.len() > 2 }) { return true }
+    let tree = w.solid.tree(0.0)
+    for i in 0..chains.len() { if rows[i].len() > 2 && !w.rolls_along(tree, chains[i], rows[i]) { return false } }
+    true
+}
+
+/// Whether the round along one chain is what a ball leaves that rolls along it
+///
+/// In a sharp crotch the way of the ball turns tighter than the ball itself. It then comes back into the round
+/// that it left before, while sections one after the other show nothing wrong. A corner without a patch divides the
+/// edge, as the rounds on both sides of it go on until they cross
+fn EdgeWork.rolls_along(w: EdgeWork, tree: BoxTree, c: EdgeChain, row: [EdgeCut]) -> bool {
+    let corners: Vec<V3> = []
+    for i in (if c.closed { 0u64 } else { 1 })..c.sides.len() {
+        let (into, out) = c.beside(i)
+        if w.solid.turns_sharply(into, out) { corners.push(w.solid.corner(out)) }
+    }
+    // the pieces between corners. A ring with one corner or more begins somewhere between two, and to look at its
+    // first and last piece apart misses only what comes back over its start
+    let first: u64 = 0
+    for k in 0..row.len() {
+        let is_corner = corners.any({ p => p.minus(row[k].at).len() < SPECK })
+        if !is_corner && k + 1 < row.len() { continue }
+        if !w.rolls_past(tree, row[first..(if is_corner { k } else { k + 1 })]) { return false }
+        first = k + 1
+    }
+    true
+}
+
+/// How deep a ball that touches both faces reaches into the round that these sections make
+fn EdgeWork.rolled_depth(w: EdgeWork, tree: BoxTree, row: [EdgeCut]) -> f64 {
+    let balls: Vec<(V3, f64)> = []
+    for cut in row { if w.solid.ball_beside(tree, cut) is .Some(c) { balls.push((c, cut.radius)) } }
+    let around = BoxTree.new([Bounds { low: c, high: c }.grown(r) for (c, r) in balls])
+    let stack: Vec<u64> = []
+    let found: Vec<u64> = []
+    let most: f64 = 0.0
+    for cut in row {
+        let facets = w.tolerance.facets(cut.radius, cut.angle())
+        let ring = cut.ring(facets)
+        for p in ring[0..=facets] {
+            found.clear()
+            around.collect(Bounds { low: p, high: p }, mut stack, mut found)
+            for k in found { most = most.max(balls[k].1 - balls[k].0.minus(p).len()) }
+        }
+    }
+    most
+}
+
+/// Whether no ball reaches into the round that these sections make
+fn EdgeWork.rolls_past(w: EdgeWork, tree: BoxTree, row: [EdgeCut]) -> bool {
+    let widest: f64 = 0.0
+    for cut in row { widest = widest.max(cut.radius) }
+    // facets move a ball by the tolerance. A wide ball rolls through places that its sections show less exactly, and
+    // finer facets on the round do not change that
+    w.rolled_depth(tree, row) <= w.tolerance.chord.max(Tolerance.standard().chord) + 0.006 * widest
+}
+
+/// The center of the ball beside a section, moved until it touches both faces
+///
+/// A section shows the ball in one plane only, so its center is a little off where the faces bend
+fn Solid.ball_beside(s: Solid, tree: BoxTree, cut: EdgeCut) -> Option<V3> {
+    let start = cut.place(cut.center)
+    let (left, right) = (cut.place(cut.left), cut.place(cut.right))
+    let r = cut.radius
+    let stack: Vec<u64> = []
+    let found: Vec<u64> = []
+    tree.collect(Bounds { low: start, high: start }.grown(1.5 * r), mut stack, mut found)
+    // each face with the contact that it lies closer to, as seen from the ball
+    let (own, other): (Vec<u64>, Vec<u64>) = ([], [])
+    let (to_left, to_right) = (left.minus(start).unit(), right.minus(start).unit())
+    for t in found {
+        let way = s.nearest_of([t], start).0.minus(start).unit()
+        if way.dot(to_left) > way.dot(to_right) { own.push(t) } else { other.push(t) }
+    }
+    if own.len() == 0 || other.len() == 0 { return .None }
+    let c = start
+    for _ in 0u64..8 {
+        let (p, q) = (s.nearest_of(own, c).0, s.nearest_of(other, c).0)
+        let (a, b) = (c.minus(p), c.minus(q))
+        let (short, far) = (r - a.len(), r - b.len())
+        if short.abs().max(far.abs()) < SPECK { return .Some(c) }
+        // the least step that brings both distances to the radius
+        let (x, y) = (a.unit(), b.unit())
+        let along = x.dot(y)
+        let square = 1.0 - along * along
+        if square < 1e-6 { return .None }
+        c = c.plus(x.times((short - along * far) / square)).plus(y.times((far - along * short) / square))
+        if c.minus(start).len() > 0.5 * r { return .None }
+    }
+    .None
+}

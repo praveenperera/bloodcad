@@ -1,17 +1,5 @@
 namespace stress
 
-/// What `check` finds wrong with a solid, or nothing
-fn faults_of(name: str, size: f64, made: Result<cad.Solid, cad.FeatureError>) -> Vec<str> fails { cad.ShapeError } {
-    let s = match made { .Ok(s) => s.clone(), .Err(e) => return ["$name at $size: $e"] }
-    // 32-bit numbers are finest near zero
-    let near = s.moved(cad.Affine.shift(s.bounds().center().times(-1.0)))?
-    let .Ok(bytes) = (try near.to_stl()) else { return ["$name at $size: no file"] }
-    let .Ok(mesh) = (try check.Mesh.parse(bytes)) else { return ["$name at $size: no mesh"] }
-    let r = mesh.report_here()
-    if r.is_clean() && (r.volume - s.volume()).abs() <= 1e-4 * s.volume() { return [] }
-    ["$name at $size: ${r.bad_edges} open, ${r.flat} flat, ${r.crossing} crossing, ${r.folded} folded"]
-}
-
 /// What a round or bevel moves at a rim: the area between edge and tool, once around at its middle
 ///
 /// `side` is 1 where that area lies outside of the rim, and -1 inside
@@ -194,7 +182,7 @@ fn swept_parts(d: f64) -> str fails { cad.ShapeError, cad.FeatureError } {
     let square = cad.Profile.new(cad.Loop.polygon([cad.v2(-r, -r), cad.v2(r, -r), cad.v2(r, r), cad.v2(-r, r)])?)?
     let path = cad.Wire.through([cad.ORIGIN, cad.v3(0.3 * d, 0.0, 0.5 * d), cad.v3(0.0, 0.4 * d, d), cad.v3(0.5 * d, 0.5 * d, 1.6 * d)])?
     for x in faults_of("pipe", d, try cad.sweep(round, path))? { all.push(x.clone()) }
-    for x in faults_of("bar", d, try cad.sweep(square, path, .{ twist: 90.0, end_scale: 0.5 }))? { all.push(x.clone()) }
+    for x in faults_of("bar", d, try cad.sweep(square, path, .{ twist: .Total(90.0), size: .To(0.5) }))? { all.push(x.clone()) }
     for x in faults_of("coil", d, try cad.sweep(round, cad.Wire.helix(0.3 * d, d, 0.5 * d)?))? { all.push(x.clone()) }
     std.text.join(all, "\n")
 }

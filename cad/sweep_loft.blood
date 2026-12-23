@@ -16,29 +16,20 @@ namespace cad
 
 /// Solid through sections with any outlines, straight or smooth, with an optional tip at either end
 ///
-/// Outlines with the same kinds of edges in the same order join edge by edge. Others join by the share of the way
-/// around, turned so that the walls are as short as possible, and keep all of their corners. All sections need the same
-/// number of holes, in the same order. `loft` is the plain form for matching outlines.
+/// Outlines with the same kinds of edges join edge by edge. Others join by the share of the way around, and keep all of
+/// their corners. So do those whose edges fit badly. Either way every outline and hole turns to where it fits best to
+/// the one before, whichever corner it was drawn from. So a section can turn by less than half of the angle between two
+/// edges, and a larger twist needs sections in between, or `sweep`. All sections need the same number of holes, in the
+/// same order. `loft` is the plain form, which joins the edges as they were drawn.
 ///
 /// Fails with `Bulges` where smooth walls leave the range of the sections by more than `bulge`. `FreeSurface.loft` can
 /// also be told in which direction the walls leave the first and the last outline
 pub fn loft_shaped(sections: [Section], options: LoftOptions = LoftOptions {}) -> Solid fails { FeatureError } {
-    loft_joined(sections, plain_walls(sections)?, options)?
+    let (turned, walls) = turned_sections(sections)?
+    loft_joined(turned, walls, options)?
 }
 
-/// Walls from edge to edge wherever the edges are of the same kinds, for every loop from each section to the next
-fn plain_walls(sections: [Section]) -> Vec<Vec<LoftWalls>> fails { FeatureError } {
-    if sections.is_empty() { fail .Mismatch }
-    let loops = sections[0].profile.loops().len()
-    for s in sections { if s.profile.loops().len() != loops { fail .Mismatch } }
-    let walls: Vec<Vec<LoftWalls>> = []
-    for i in 0..loops {
-        walls.push([if same_edges(sections[k].profile.loops[i], sections[k - 1].profile.loops[i]) { LoftWalls.Edges } else { LoftWalls.Shares } for k in 1..sections.len()])
-    }
-    walls
-}
-
-/// The same with the walls of every loop from each section to the next
+/// The solid through sections from `turned_sections`, with the walls of every loop from each section to the next
 fn loft_joined(sections: [Section], walls: [Vec<LoftWalls>], options: LoftOptions) -> Solid fails { FeatureError } {
     let tips = (if options.start_point is .Some(_) { 1u64 } else { 0 }) + (if options.end_point is .Some(_) { 1u64 } else { 0 })
     if sections.len() + tips < 2 { fail .Mismatch }
@@ -73,11 +64,6 @@ fn loft_joined(sections: [Section], walls: [Vec<LoftWalls>], options: LoftOption
 /// placed rings and the same rings in their sketch planes
 fn matched_rings(sections: [Section], walls: [Vec<LoftWalls>], tolerance: Tolerance) -> (Vec<u64>, Vec<Vec<V3>>, Vec<Region>)
 fails { FeatureError } {
-    let loops = sections[0].profile.loops().len()
-    for s in sections {
-        if !(s.stretch() > 0.0 && s.stretch() <= REACH && s.place.origin.in_reach()) { fail .BadSize }
-        if s.profile.loops().len() != loops { fail .Mismatch }
-    }
     let regions = core(try facets_apart({ => any_section_meets(sections) }, { times => try matched_regions(sections, walls, tolerance, times) }))?
     let rows: Vec<Vec<V3>> = [regions[k].placed(sections[k].place) for k in 0..sections.len()]
     (regions[0].outline(), rows, regions)

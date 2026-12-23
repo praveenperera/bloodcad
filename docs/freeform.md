@@ -36,20 +36,20 @@ let shade = cad.FreeSurface.along(5, 24, .{ closed_rows: true }) { u, v =>
 | Fill a closed surface | `filled()` |
 | Ask for a place on it and the direction in front | `spot(along, up)`, with shares from 0 to 1 |
 
-The front is the side from which rows run to the right and the next row lies
-above. Rings that run counterclockwise, seen from above, and go up have their
-front outside.
+The front is the side from which rows run left to right and each successive row lies
+above. Rings that run counterclockwise (seen from above) and climb upward have their
+front on the outside.
 
 ## Rings and tips
 
-With `closed_rows: true` every row is a ring. Do not repeat its first point. With
-`closed_columns: true` the last row leads back to the first one, and with both the
-surface is a ring like a torus. An open row whose ends meet closes as well, with an
-edge where it meets.
+With `closed_rows: true`, every row is a ring; do not repeat its first point. With
+`closed_columns: true`, the last row wraps back to the first, and with both set, the
+surface forms a torus. An open row whose endpoints meet also closes, with a seam
+where they join.
 
-The first or last row may be one point again and again. The surface closes
-there and is smooth across it, if the rings around it are. `filled()` closes a flat
-ring at an end with a lid.
+The first or last row may repeat a single point to close to a pole. The surface stays
+smooth across the pole if the surrounding rings are smooth. `filled()` caps a flat
+end ring with a lid.
 
 ```blood
 // a dome of rings, from a flat edge to one point on top
@@ -90,19 +90,19 @@ let cover = cad.FreePatch.across(frame)?.with_thickness(2.0)?
 | Make a plate or a block | `with_thickness` and `down_to`, as above |
 | Make a cap for a flat face | `filled()`, then `cad.union` with the part |
 
-A patch is a height over the mean plane of its loop. So it cannot stand upright or
-hang over, seen square to that plane. `facing` in the options sets another direction. For
-a cap that leaves a wall upwards, take a dome of rings instead.
+A patch is a height field over the mean plane of its loop, so it cannot go vertical or
+overhang perpendicular to that plane. `facing` in the options sets another projection direction. For
+a cap that rises vertically off a wall, use a dome of rings instead.
 
-Without anything inside, the patch bends as little as it can. One point far from the loop
-pulls it up like the pole of a tent. More points or a guide make it rounder.
-`meeting` keeps the bend at the loop, so it closes a hole in a bowl exactly.
+Without interior constraints, the patch bends as little as possible. A single point far from the loop
+pulls it up like a tent pole; more points or a guide curve make it rounder.
+`meeting` matches the tangent at the loop, so it closes a hole in a bowl smoothly.
 
 ## Lofts with guides
 
-`FreeSurface.loft` runs smoothly through outlines that lie one after the other. An
-outline is any `Wire`: a drawing on a plane with `Loop.on`, a circle, or a curve through points. All
-are closed, or all are open.
+`FreeSurface.loft` runs smoothly through a sequence of outlines. Each
+outline is any `Wire`: a drawing on a plane via `Loop.on`, a circle, or a curve through points. Outlines must be
+all closed or all open.
 
 ```blood
 // a duct from a rounded box to a pipe that stands a bit to the side. It leaves both upright, with a wall of 1.6 mm
@@ -149,30 +149,30 @@ let block = cad.union(cap, walls)?
 | Let the sides swell between the outlines | `bulge`: how many mm wider or narrower than all outlines, farther to the side, or past the first or the last one. 0.1 by default |
 | Make a solid, or a wall | `filled()` and `with_thickness`, as above |
 
-- For a cap on a straight part, loft only the cap, as in the last example. A loft through
-  the foot, the rim and the tip is one smooth curve, so it swells below the rim: by 1.8 mm for a
-  radius of 20 mm. A cap on a part with other facets fits as well, but `view` shows a thin
-  line along round corners
-- A loft that swells or dips past its outlines by more than `bulge` is refused with `Bulges`, which gives the place
-  and the size. A flat top after a steep side does it too: the surface runs over the last outline and back
-  down to it. With guides nothing is refused, because they say how the sides run. Of open outlines, and
-  of closed ones that are not parallel, only the size is compared and not how far they reach
-- One guide moves the whole loft along. Between two guides it moves by a smooth mean of both, so
-  take four to make it wider all around, or add outlines
-- `start` and `end` hold away from the guides. Close to a guide the surface leaves the outline as
-  the guide does, so let the guide start in the same direction
-- A loft may turn back. A cup goes up outside, over its lip and down inside. Put outlines close together at
-  the lip, because the surface runs smoothly from each to the next
-- Outlines with the same number of corners join corner by corner, others where they lie closest. An
+- For a cap on a straight part, loft only the cap, as in the last example. Lofting through
+  the foot, rim, and tip creates one smooth curve that swells below the rim (by 1.8 mm for a
+  20 mm radius). A cap on a part with different facets still fits, though `view` shows a thin
+  line along rounded corners
+- A loft that swells or dips past its outlines by more than `bulge` is refused with `Bulges`, reporting the location
+  and amount. A flat top after a steep side triggers this too, since the surface overshoots the last outline and curves back
+  down. With guides nothing is refused, because the guides dictate the sides. For open outlines and
+  non-parallel closed ones, only the size is checked rather than how far they extend
+- One guide shifts the whole loft. Between two guides it interpolates smoothly between both, so
+  use four guides to widen it all around, or add more outlines
+- `start` and `end` apply away from the guides. Near a guide, the surface follows the guide's tangent,
+  so make sure the guide starts in the same direction
+- A loft may fold back on itself (for example, a cup going up the outside, over its lip, and down inside). Place outlines closely spaced at
+  the lip, because the surface interpolates smoothly from each to the next
+- Outlines with the same number of corners match corner to corner; others match where closest. A sharp
   edge fades out toward an outline that has no corner there
-- A wall needs a direction everywhere, so `with_thickness` refuses sharp edges with
-  `Creased`. Round the corners of the outline first
-- The outlines have no holes. Loft the outside and the inside, and use `cad.cut`
+- A wall needs a well-defined normal everywhere, so `with_thickness` refuses sharp edges with
+  `Creased`. Round the outline's corners first
+- Outlines cannot contain holes. Loft the outside and inside separately, then use `cad.cut`
 
 ## Round edges
 
-`cad.fillet` and `cad.chamfer` work on these solids as on all others. A round goes best around a part without
-corners. So give the part a round outline, seen from above, and cut it out of a larger surface:
+`cad.fillet` and `cad.chamfer` work on freeform solids just like any other. Rounding works best around a part with no
+sharp corners, so give the part a rounded outline from above and intersect it with a larger surface:
 
 ```blood
 // a rest for a wrist. The dish is larger than the part, and the outline cuts it to size
@@ -228,18 +228,18 @@ A border that is closed or a tip has no wall.
 
 | `FreeformError` | What to do |
 | --- | --- |
-| `TooThick` | The surface bends more tightly at this place than the wall allows. Take at most `radius`, put the wall on the other side, or move the points there apart |
-| `Pinched` | The surface folds back at this place, or its points lie on one line. Look for points in the wrong order, or in a loft for a `start_pull` or `end_pull` that is too large |
-| `Crosses` | The surface or its wall runs into itself at this place. In a loft: guides that touch one outline in another order than the next, or that arrive at a tip in another order |
-| `Creased` | A sharp edge, where a wall has no direction. It comes from repeated knots, a degree of 1, or an open row whose ends meet. A guide with a corner is refused as well: join its parts smoothly |
-| `Overhang` | Seen from the plane, the surface is upright or leans over here. Use `with_thickness` or `filled`, or a lower share of the shape |
+| `TooThick` | The surface bends more tightly here than the wall allows. Use at most `radius`, put the wall on the opposite side, or space the points further apart |
+| `Pinched` | The surface folds back here, or its points are collinear. Check for out-of-order points, or in a loft for a `start_pull` or `end_pull` that is too large |
+| `Crosses` | The surface or its wall intersects itself here. In a loft, check for guides that cross outlines or arrive at a tip in a different order |
+| `Creased` | A sharp edge where a wall has no single normal. This comes from repeated knots, degree 1, or an open row whose ends meet. A guide with a corner is refused as well; join its segments smoothly |
+| `Overhang` | Seen from the plane, the surface goes vertical or overhangs here. Use `with_thickness` or `filled`, or take a smaller portion of the shape |
 | `BelowFloor` | The surface reaches the plane here. Move the plane down |
-| `Overlaps` | Seen from the plane, the border crosses itself. For a patch, name another direction in `facing` |
-| `NotClosed` | `filled` needs rings, and each end must be flat or one point. The outlines of a loft are all closed or all open, and `.Leaning` and `.Round` need closed ones that are not straight |
-| `Outside`, `Crowded` | A point or guide of a patch lies outside of the loop, or right above another one or the loop, seen square to its mean plane |
-| `Bulges` | A loft swells, dips or swings past its outlines at this place, by `by` mm. Add an outline there, give a direction in `start` or `end`, loft the straight part on its own, or allow it with `bulge` |
-| `Astray` | A guide passes an outline or a tip at this place without touching it. It may miss by 0.01 mm. Or two guides touch every outline at the same places, and part here |
-| `Askew` | The direction that `meeting` gives at this place is not square to the loop. In a corner it has to be square to both sides. A guide of a loft has to be level where it ends in a `.Round` tip |
-| `Uneven`, `Doubled` | Rows of different lengths or too few points, or a row that lies on the next one. A loft of one outline needs a tip |
-| `BadDegree`, `BadKnots`, `BadWeight`, `BadSize` | A number is out of its range. The comment on the variant says which one works |
-| `TooFine` | More than about a million pieces. Use fewer points or a coarser tolerance. From `loft` itself: outlines or guides with more detail than 1536 columns and 1024 rows can hold. A tolerance does not change that, so use simpler curves |
+| `Overlaps` | Seen from the plane, the border crosses itself. For a patch, pass a different direction in `facing` |
+| `NotClosed` | `filled` requires closed rings, and each end must be flat or a single point. Loft outlines must be all closed or all open, and `.Leaning` and `.Round` require closed non-linear outlines |
+| `Outside`, `Crowded` | A point or guide of a patch lies outside the loop, or directly above another point or the loop perpendicular to its mean plane |
+| `Bulges` | A loft swells, dips, or overshoots its outlines here by `by` mm. Add an outline there, specify `start` or `end` tangents, loft the straight section separately, or allow it with `bulge` |
+| `Astray` | A guide passes an outline or tip here without touching it (tolerance is 0.01 mm), or two guides hit every outline at the same points and split apart here |
+| `Askew` | The direction returned by `meeting` here is not perpendicular to the loop (at a corner it must be perpendicular to both sides). A loft guide must be horizontal where it enters a `.Round` tip |
+| `Uneven`, `Doubled` | Rows have different lengths or too few points, or consecutive rows coincide. A single-outline loft requires a tip |
+| `BadDegree`, `BadKnots`, `BadWeight`, `BadSize` | A parameter is out of range. The doc comment on the variant gives the valid range |
+| `TooFine` | Exceeds about a million facets; use fewer points or a coarser tolerance. From `loft` itself: outlines or guides exceed the 1536-column by 1024-row grid limit. Tolerance does not change that, so use simpler curves |
