@@ -73,7 +73,7 @@ fn Dimensions.declare(mut d: Dimensions, name: str, range: Range, about: str) {
 
 /// The dimensions that a model declares, each with a name of its own and a default in its range, and the files that it
 /// needs
-struct Declared { priv specs: Vec<Spec>, priv wanted: Vec<str> }
+struct Declared { priv model: str, priv specs: Vec<Spec>, priv wanted: Vec<str> }
 
 fn Declared.of<M: Model>() -> Declared fails { Error } {
     let d = Dimensions { specs: [], values: Map.new(), wanted: [], files: [] }
@@ -94,7 +94,7 @@ fn Declared.of<M: Model>() -> Declared fails { Error } {
     for path in d.wanted {
         if path.is_empty() || std.path.OsPath.from_str(path).is_absolute() { fail problem(.BadModel, quoted(path), "a file of a model has a path from the folder of the model, which `folder` gives") }
     }
-    Declared { specs: d.specs, wanted: d.wanted }
+    Declared { model: M.id(), specs: d.specs, wanted: d.wanted }
 }
 
 /// Names of dimensions, parts, models and variants have one form, which `print` defines
@@ -102,6 +102,8 @@ fn is_name(text: str) -> bool { (try print.PartId.new(text)).is_ok() }
 
 /// Hands the checked values and the files to the model
 fn Declared.fill<M: Model>(d: Declared, values: Map<str, Value>, files: [File]) -> M fails { Error } {
+    // a program with several models may provide the layer of another one, even with the same dimensions
+    if M.id() != d.model { fail problem(.BadModel, d.model, "its layer reads the dimensions of ${quoted(M.id())}. Provide the layer of this model") }
     let given = Dimensions { specs: [], values: values.clone(), wanted: [], files: files.to_vec() }
     let model = M.read(mut given)
     // a range that moves with another value was not the one that the values were checked against

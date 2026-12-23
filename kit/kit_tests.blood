@@ -151,9 +151,11 @@ test "a model with wrong declarations is refused" {
     let outside = provide { std.tasks.PoolTasks, BuildOutside } { refusals<Outside>([]) }
     let moving = provide { std.tasks.PoolTasks, BuildMoving } { refusals<Moving>(["outer=12"]) }
     let empty = provide { std.tasks.PoolTasks, BuildMoving } { refusals<Moving>([]) }
+    let other = provide { std.tasks.PoolTasks, BuildOutside } { refusals<Moving>([]) }
     std.test.assert_eq("twice", twice[0].1, "size: the model declares this dimension twice")
     std.test.assert_eq("outside", outside[0].1, "size: the model gives it a default outside of its range, a whole number from 1 to 2")
     assert moving[0].1.starts_with("moving: its list of dimensions changes with their values")
     std.test.assert_eq("empty", empty[0].1, "design: it has no parts")
-    for found in [twice, outside, moving, empty] { assert found.len() == 1 && found[0].0 == .BadModel }
+    std.test.assert_eq("other", other[0].1, "moving: its layer reads the dimensions of \"outside\". Provide the layer of this model")
+    for found in [twice, outside, moving, empty, other] { assert found.len() == 1 && found[0].0 == .BadModel }
 }
