@@ -146,6 +146,9 @@ needed, both are 0:
 So take `foot_relief` when a drawing gives the height of the teeth. It leaves a small gear weaker,
 and under about 18 teeth the gears touch for a shorter time. If the height is free, take `tip_cut`.
 
+With a wide gap, short teeth still pass the foot up to about 5% closer than the flanks. `foot_relief`
+then stays above 0 after the `tip_cut`. Leave it, or add it too if you need all of the gap.
+
 `planetary_gear` and `print_in_place_planetary` do this on their own. `gives_way` chooses `RingTips`,
 which is the default, or `InnerFeet`. The other sizes of a drawing go in like this:
 

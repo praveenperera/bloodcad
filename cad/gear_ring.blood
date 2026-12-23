@@ -33,7 +33,18 @@ fn GearRingFit.flank_gap(f: GearRingFit) -> f64 {
     let (g, r) = (f.gear, f.ring)
     // both flanks unwind along the line that touches the base circles
     let lean = std.f64.acos(((r.base - g.base) / f.distance).min(1.0))
-    r.base * (r.half_angle(0.0) + lean) - g.base * (g.half_angle(0.0) + lean) - f.distance * std.f64.sin(lean)
+    let across = r.base * (r.half_angle(0.0) + lean) - g.base * (g.half_angle(0.0) + lean) - f.distance * std.f64.sin(lean)
+    g.square_gap(across, g.base)
+}
+
+/// How long a short way across the axis from the side of a tooth is if it runs square to the winding tooth instead
+///
+/// `arm` is how far the line of that way passes from the axis. The farther it does, the more the winding shortens it
+fn GearGeometry.square_gap(g: GearGeometry, gap: f64, arm: f64) -> f64 { gap / std.f64.hypot(1.0, arm * std.f64.tan(g.helix) / g.pitch) }
+/// The same for a way that ends at `p`
+fn GearGeometry.way_gap(g: GearGeometry, p: V2, way: V2) -> f64 {
+    let long = way.len()
+    if long == 0.0 { 0.0 } else { g.square_gap(long, p.cross(way).abs() / long) }
 }
 
 /// Whether the corners of the ring teeth pass the feet of the gear with as much room as the flanks have, or as the
@@ -74,6 +85,8 @@ fn GearGeometry.foot_line(g: GearGeometry) -> Vec<V2> {
 }
 
 /// How far a place lies from the side of the tooth on x, or minus how deep it is inside. Infinite beyond the tip
+///
+/// It measures square to the tooth, along which the place winds too
 fn GearGeometry.side_gap(g: GearGeometry, foot: [V2], radius: f64, angle: f64) -> f64 {
     let (start, end) = (std.f64.tan(g.flank_start), std.f64.tan(g.flank_end))
     if radius >= g.base {
@@ -81,14 +94,17 @@ fn GearGeometry.side_gap(g: GearGeometry, foot: [V2], radius: f64, angle: f64) -
         let string = (radius * radius / (g.base * g.base) - 1.0).max(0.0).sqrt()
         let turned = angle + string - std.f64.atan(string) - g.half_angle(0.0)
         if string - turned > end { return std.f64.INFINITY }
-        if string - turned >= start { return g.base * turned }
+        if string - turned >= start { return g.square_gap(g.base * turned, g.base) }
     }
     let p = gear_polar(radius, angle)
-    let nearest = p.minus(foot[0]).len()
-    let inside = radius <= foot[0].len()
+    let nearest = g.way_gap(p, p.minus(foot[0]))
+    // on the root circle only the angle tells, as rounding puts a tip that just reaches it on either side
+    let core = foot[0].len()
+    let slip = GEAR_SLIP * g.spec.module_size
+    let inside = radius < core - slip || radius <= core && angle < std.f64.atan2(foot[0].y, foot[0].x)
     for k in 1..foot.len() {
         let (a, b) = (foot[k - 1], foot[k])
-        nearest = nearest.min(segment_gap(p, a, b))
+        nearest = nearest.min(g.way_gap(p, segment_way(p, a, b)))
         // the foot turns from the tooth towards the space on its way in
         if b.len() >= radius && a.len() < radius { inside = b.minus(a).cross(p.minus(a)) < 0.0 }
     }

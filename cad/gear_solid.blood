@@ -56,11 +56,12 @@ fn GearGeometry.same_teeth(g: GearGeometry, module_size: f64, pressure_angle: f6
     pub contact: f64
     /// How many modules shorter the teeth of the ring have to be, so that they do not run into the feet of the
     /// gear inside. Add it to `GearSpec.tip_cut` of the ring. It costs no contact. It is 0 if the teeth fit as they
-    /// are, or without a ring
+    /// are or already end where the flanks of that gear do, or without a ring
     pub tip_cut: f64
     /// What helps instead if the teeth of the ring have to keep their height: how many modules deeper the feet of
-    /// the gear inside have to be. Add it to `GearSpec.foot_relief` of the first gear. It is 0 whenever `tip_cut`
-    /// is, and `None` if no foot makes enough room
+    /// the gear inside have to be. Add it to `GearSpec.foot_relief` of the first gear. It is 0 if the teeth fit as they
+    /// are, or without a ring, and `None` if no foot makes enough room. With a wide gap it can be above 0 beside a
+    /// `tip_cut` of 0, because short teeth still pass the foot a little closer than the flanks
     pub foot_relief: Option<f64>
     /// Where the second gear goes while the first stays at the origin
     pub place: Placement
@@ -93,7 +94,7 @@ pub fn mesh_gears(first: GearGeometry, second: GearGeometry, thickness: f64) -> 
     let line = first.contact_length(second, across)
     let fit = GearRingFit { gear: first, ring: second, distance }
     let tip_cut = if ring { fit.tip_cut() } else { 0.0 }
-    let foot_relief: Option<f64> = if tip_cut > 0.0 { fit.foot_relief() } else { .Some(0.0) }
+    let foot_relief: Option<f64> = if ring { fit.foot_relief() } else { .Some(0.0) }
     let map = if ring { Affine.shift(v3(-distance, 0.0, 0.0)) } else {
         // an even gear has teeth on both sides, so it needs half a tooth to show a space
         Affine.turn_z(if b.teeth % 2 == 0 { 180.0 / z2 } else { 0.0 }).then(Affine.shift(v3(distance, 0.0, 0.0)))

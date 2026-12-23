@@ -141,3 +141,54 @@ test "a ring with a shift of its own ends where the planets really touch it" {
     assert near(made.ring.geometry.tip_radius(), 36.68306, 1e-5)
     assert near(made.ring_contact, 1.6208, 1e-4)
 }
+
+test "a tip that just reaches the root circle needs the same foot at every size" {
+    for (teeth, around, least, most) in [(24u64, 60u64, 0.16f64, 0.17f64), (12, 42, 0.2, 0.35)] {
+        for module_size in [0.8f64, 1.0, 1.25, 3.0] {
+            let spec = GearSpec { teeth, module_size, clearance: 0.0 }
+            let mesh = mesh_gears(gear_geometry(spec)?, gear_geometry(GearSpec { teeth: around, ..spec }, .Internal)?, 3.0)?
+            let relief = mesh.foot_relief ?? { assert false; return }
+            assert relief > least && relief < most
+        }
+    }
+}
+
+/// The smallest gap of a gear and its ring while they turn past each other
+fn ring_gap(gear: GearSpec, ring: GearSpec) -> f64 fails { GearError, ShapeError, MotionError } {
+    let (inner, outer) = (external_gear(gear, 1.0)?, internal_gear(ring, 1.0)?)
+    let mesh = mesh_gears(inner.geometry, outer.geometry, 1.0)?
+    let motion = Motion.new(0.0, 360.0 / gear.teeth.to_f64())?.with_part("gear", inner.solid, [.Turn { around: Axis {}, ratio: 1.0 }])?
+        .with_part("ring", outer.solid.moved(mesh.place.map())?, [mesh.follow])?
+    let .Clear { closest: .Some(nearest) } = motion.check(0.001)? else { return 0.0 }
+    nearest.gap
+}
+
+test "short ring teeth with a wide gap still tell what the foot takes from it" {
+    let spec = GearSpec { teeth: 24, module_size: 1.0, clearance: 0.4, flank_thinning: 0.2 }
+    let ring = GearSpec { teeth: 66, ..spec }
+    ring.tip_cut = mesh_gears(gear_geometry(spec)?, gear_geometry(ring, .Internal)?, 1.0)?.tip_cut
+    let mesh = mesh_gears(gear_geometry(spec)?, gear_geometry(ring, .Internal)?, 1.0)?
+    let relief = mesh.foot_relief ?? { assert false; return }
+    assert ring.tip_cut > 0.01 && mesh.tip_cut == 0.0 && relief > 0.01 && relief < 0.3
+    // both flanks together take 0.4 mm off along the pitch circle
+    let wanted = 0.4 * sin_cos_degrees(20.0).1
+    let short = ring_gap(spec, ring)?
+    assert short < wanted - 0.005 && short > 0.94 * wanted
+    assert ring_gap(GearSpec { foot_relief: relief, ..spec }, ring)? > wanted - 0.0015
+}
+
+test "wide gaps of sets reach down to the roots" {
+    // steep and shallow teeth, with feet that no rack undercuts and with hollow ones
+    for (sun_teeth, planet_teeth, degrees, gives_way) in [(24u64, 48u64, 25.0f64, GivesWay.RingTips), (18, 30, 25.0, .InnerFeet), (30, 15, 40.0, .InnerFeet)] {
+        let train = PlanetarySpec { module_size: 1.0, sun_teeth, planet_teeth, lean: .Herringbone { degrees, hand: .Right } }
+        print_in_place_planetary(PlanetarySetSpec { train, thickness: 1.6, gap: 0.4, gives_way })?.check_gap()?
+    }
+}
+
+test "the places of a train do not depend on its roots" {
+    // roots of 1.25 modules would close the spaces of this one
+    let train = PlanetarySpec { module_size: 2.0, sun_teeth: 18, planet_teeth: 15, pressure_angle: 33.0 }
+    assert (try gear_geometry(GearSpec { teeth: 15, module_size: 2.0, pressure_angle: 33.0 })).err() == .Some(.ClosedRoot)
+    let made = planetary_gear(PlanetaryGearOptions { train, clearance: 0.1, thickness: 3.0 })?
+    assert near(made.layout.center_distance(), 33.0, 1e-9) && near(made.planet.geometry.root_radius(), 12.8, 1e-9)
+}
