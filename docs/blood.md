@@ -12,6 +12,7 @@ What tripped up people writing their first parts in Blood 0.0.19. `blood guide l
 | A closure in an `if` | Put it in parentheses: `if walls.any({ w => w > 1.0 })` works, while `if walls.any { w => w > 1.0 }` does not |
 | A closure in a variable | Closures cannot be stored in variables. Write a named `fn`, or pass the closure directly to the call |
 | `takes argument 1 by mut, but this argument is view` | A function that changes its argument wants `mut` at the call too: `grow(mut parts)` |
+| `a write or mut call needs a place` | Two variables cannot be set at once: write `a = x` and `b = y`, and not `(a, b) = (x, y)`. Only `let (a, b) = ...` takes two |
 | ``the operand of `?` is a call that can fail`` | The call cannot fail, so leave out the `?`. Measurements such as `volume()`, `bounds()` and `area()` are of that kind, as are `skips_rest` and `stands` of a movement. `blood show cad.Solid.volume` shows it: a call that can fail has `fails` after its result |
 | `rejected extra_struct_field: tolerance` in a call | Arguments go by their place, never by name. Only an option in `.{ ... }` has a name. To reach a later argument, give those before it: `.None` where the call shows `= .None`, and `cad.Tolerance.standard()` for a tolerance |
 | `expected 4 arguments, got 5: ... every parameter with no default is required` | Read the two numbers first. If you gave more than expected, one is too many, whatever the rest says. `blood show cad.box` lists them. Most settings belong in the options at the end: `.{ at: ... }` |

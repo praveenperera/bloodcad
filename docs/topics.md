@@ -25,7 +25,7 @@
 | A part larger than the bed, in pieces | [models.md](models.md#parts-larger-than-the-bed), `models/channel/` |
 | Anything that turns, folds or slides: hinges, cranks, drawers, knobs, lids that swing. Describe how it moves, since parts that fit in the model can still jam | [models.md](models.md#parts-that-move), `models/crank/` |
 | Outlines with arcs, holes, offsets, rounded corners, patterns | [drawings.md](drawings.md) |
-| Rounded and beveled edges | [features.md](features.md#edges) |
+| Rounded and beveled edges, also round where two shapes meet | [features.md](features.md#edges) |
 | Hollow parts, shells, wall thickness | [features.md](features.md#walls), where those fail [fields.md](fields.md#walls-that-the-exact-way-refuses) |
 | Lofts, sweeps along a path, twist, taper | [features.md](features.md#sweeps) |
 | Screws and threads | [features.md](features.md#screws) |
