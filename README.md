@@ -82,10 +82,11 @@ depend on `cad` by path. `examples/bracket/package.blood` shows the dependency.
 | --- | --- |
 | `cad/` | The library |
 | `check/` | Checks and compares STL files, with code of its own |
-| `stress/` | Tries the Booleans on random hard shapes |
+| `stress/` | Tries the Booleans on random hard shapes, and gears of many sizes |
 | `examples/bracket/` | The part above |
 | `examples/bassinet/` | A doll bassinet on two leg frames, with checked fits |
 | `docs/design.md` | How the library is built, for contributors |
+| `docs/mechanisms.md` | Assemblies, mates and gears, with an example |
 | `docs/kernel.md` | How far to trust the kernel: evidence, limits and speed |
 | `docs/orcaslicer.md` | What stays when you change a part you already set up in OrcaSlicer |
 | `docs/parity.md` | What works compared with brepjs, and how to add a check |
@@ -102,6 +103,9 @@ depend on `cad` by path. `examples/bracket/package.blood` shows the dependency.
 - Chamfer or round one straight edge at a time
 - Volume, area, bounds, bed contact, overhangs, and the gap or overlap between
   two parts
+- Assemblies of named parts, mates that place them, and a check that they keep
+  their clearance
+- Spur, helical, herringbone, ring and planetary gears with backlash
 - STL files, checked the way a slicer reads them before they are written
 
 ## Checks
