@@ -266,8 +266,9 @@ sharp corner where the outline grows or shrinks. A strong twist around a sharp c
 can still be refused (`UnevenWall`), above all with a thick wall on a small outline with corners;
 round that corner of the path, or twist before or after it. The same error stops a tube that flares by more than about 45 degrees
 against its path; make the path longer or its two ends more similar. Slightly below
-that angle, the wall can thicken by up to a tenth in surface folds. It gets
-thinner by no more than a few hundredths of a mm, where its facets cut across a curve.
+that angle, the wall can thicken by up to a tenth in surface folds. With a
+tolerance of 0.02 mm or finer (0.01 is the default) it gets thinner by no more than a few hundredths
+of a mm, where its facets cut across a curve. Coarser facets cut deeper.
 
 ## Springs
 
