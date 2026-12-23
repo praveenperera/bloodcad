@@ -64,6 +64,18 @@ export default {
   "fillet-every-edge": single(() => { const s = box(6, 5, 4, { centered: true }); return unwrap(fillet(s, 0.5)); }),
   "fillet-rim-of-a-hole": single(() => { const s = holed(); return unwrap(fillet(s, at(s, [1.5, 0, 1]), 0.4)); }),
   "fillet-inner-edge": single(() => { const s = step(); return unwrap(fillet(s, at(s, [3, 2, 2]), 0.8)); }),
+  "fillet-where-cylinders-cross": single(() => {
+    const s = unwrap(fuse(cylinder(13, 60, { centered: true, axis: [1, 0, 0] }), cylinder(9, 30)));
+    return unwrap(fillet(s, at(s, [9, 0, 13]), 4));
+  }),
+  "fillet-boss-beside-the-middle": single(() => {
+    const s = unwrap(fuse(cylinder(20, 40, { centered: true }), cylinder(6, 30, { at: [0, 10, 0], axis: [1, 0, 0] })));
+    return unwrap(fillet(s, at(s, [12, 16, 0]), 2));
+  }),
+  "fillet-of-a-drilled-bar": single(() => {
+    const s = unwrap(cut(cylinder(20, 40, { centered: true }), cylinder(6, 50, { centered: true, axis: [1, 0, 0] })));
+    return unwrap(fillet(s, at(s, [20, 0, 6]), 2));
+  }),
   "fillet-that-grows": single(() => { const s = slab(); return unwrap(variableFillet(s, edge(s)[0]!, [{ param: 0, radius: 0.4 }, { param: 1, radius: 1 }])); }),
   "chamfer-every-edge": single(() => { const s = box(6, 5, 4, { centered: true }); return unwrap(chamfer(s, 0.5)); }),
   "chamfer-rim-of-a-hole": single(() => { const s = holed(); return unwrap(chamfer(s, at(s, [1.5, 0, 1]), 0.4)); }),
@@ -108,10 +120,11 @@ export default {
   "sweep-around-a-bend": single(() => unwrap(sweep(sketch(square(-0.5, 0.5), "XY", 0).wire, unwrap(wire([line([0, 0, 0], [0, 0, 5]), threePointArc([0, 0, 5], [3 - 3 * Math.SQRT1_2, 0, 5 + 3 * Math.SQRT1_2], [3, 0, 8]), line([3, 0, 8], [7, 0, 8])]))))),
   "loft-to-a-point": single(() => unwrap(loft([sketch(square(-1, 1), "XY", 0).wire], { ruled: true, endPoint: [0.5, 0, 3] }))),
   "loft-that-turns": single(() => lofted(square(-2, 2), square(-2, 2).rotate(30))),
-  "fillet-of-a-foreign-edge": refuses(/\.BadSize$/, /radius/i, () => { const s = slab(); return fillet(s, edge(s), 0); }),
+  "fillet-of-a-foreign-edge": refuses(/\.BadSize$/, /radius/i, () => { const s = slab(); return fillet(s, edge(s), -0.5); }),
   "chamfer-too-wide": refuses(/\.TooLarge$/, /./, () => { const s = slab(); return chamfer(s, edge(s), 3); }),
   "shell-too-thick": refuses(/\.TooLarge$/, /./, () => { const s = box(6, 5, 4); return shell(s, top(s, 4), 3); }),
-  "offset-by-nothing": refuses(/\.BadSize$/, /zero/, () => offset(box(6, 5, 4), 0)),
+  // brepjs refuses 0, where BloodCAD leaves the solid as it is
+  "offset-by-nothing": single(() => box(6, 5, 4, { centered: true })),
   "offset-until-nothing-is-left": refuses(/\.TooLarge$/, /./, () => offset(box(6, 5, 4), -2.5)),
   "draft-by-a-right-angle": refuses(/\.BadAngle$/, /angle/, () => { const s = box(6, 5, 4); return draft(s, side(s), { pullDirection: [0, 0, 1], neutralPlane: [0, 0, 0], angle: 90 }); }),
   "hull-of-flat-points": refuses(/\.Flat$/, /./, () => convexHull([[0, 0, 0], [4, 0, 0], [0, 3, 0], [1, 1, 0]])),

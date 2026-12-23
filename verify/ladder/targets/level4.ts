@@ -1,6 +1,6 @@
 import type { Target } from "../facts.ts";
 import { disk, frustum, rounded, sum } from "../hand.ts";
-import { FLAT, ROUND, bed, blocked, bodies, bounds, free, gap, holes, line, overhang, points, posts, section, sharp, thin, tunnels, volume } from "../say.ts";
+import { FLAT, ROUND, at, bed, blocked, bodies, bounds, free, gap, holes, line, overhang, points, posts, section, sharp, thin, tunnels, volume } from "../say.ts";
 import { shift, turn, type Vec } from "../vec.ts";
 
 const Y: Vec = [0, 1, 0];
@@ -67,7 +67,7 @@ export const level4: Target[] = [
       { ...volume(10 * (rounded(80, 40, 4) - rounded(76, 36, 2)) + 20 * (disk(25) - disk(23)) + 27000, "part", 0.06, "The straight ends are exact. In between, the wall is 2 mm thick, 70 mm tall and from 229 mm to 151 mm around, about 27,000 mm³ with its slant. 6% covers the ways to blend the two outlines and to measure the wall there."), estimate: true } as Target["facts"][number],
       section("rectangular end", "z", 5, rounded(80, 40, 4) - rounded(76, 36, 2), 1, 1), section("round end", "z", 90, disk(25) - disk(23), 1, 1, "part", 0.03, "3% covers curves cut into flat pieces, which take from both sides of a wall only 2 mm thick."),
       { ...section("halfway", "z", 45, 385, 1, 1, "part", 0.12, "Halfway, the outline is about 190 mm around, and the wall is 2 to 2.1 mm wide in a level cut. The outline lies in the middle between both ends, and 3 mm allows for different ways to blend them."), reach: { x: [-22.5, 42.5, 3], y: [-22.5, 22.5, 3] } } as Target["facts"][number],
-      line("rectangular end along x", [-45, 0, 5], [45, 0, 5], [2, 76, 2]), line("rectangular end along y", [0, -25, 5], [0, 25, 5], [2, 36, 2]), posts("round end outside", 50, "z", [[20, 0, 82], [20, 0, 98]]), holes("round end inside", 46, "z", [[20, 0, 82], [20, 0, 98]]),
+      line("rectangular end along x", [-45, 0, 5], [45, 0, 5], [2, 76, 2]), line("rectangular end along y", [0, -25, 5], [0, 25, 5], [2, 36, 2]), posts("round end outside", 50, "z", [[20, 0, 82], [20, 0, 98]]), holes("round end inside", 46, "z", at([82, 98, 99.8], [[20, 0]])),
       points("rounded corners at the rectangular end", [...CORNERS(2.2), ...CORNERS(3.8)], [...CORNERS(1.8), ...CORNERS(4.2)], "The points lie 0.2 mm on either side of the 2 mm rounding inside and the 4 mm rounding outside, more than flat pieces cost."),
       points("clear way for the air", [], [10, 20, 30, 40, 50, 60, 70, 80].map((z) => [(20 * (z - 10)) / 70, 0, z] as Vec), "The points lie in the middle of the duct, at least 15 mm from its walls."),
       points("no bulges", [], [[-39, 0, 45], [49, 0, 45], [10, 30, 45], [10, -30, 45]], "The points lie at least 4 mm outside the outline halfway up."),
@@ -88,7 +88,7 @@ export const level4: Target[] = [
       line("middle of the crossbar", [0, -20, 0], [0, 20, 0], [26], 0.1), line("crossbar near its ends", [35, -20, 0], [35, 20, 0], [20], 0.1), line("length", [-50, 0, 0], [50, 0, 0], [90], 0.1),
       line("stem", [-20, 0, -33], [20, 0, -33], [18], 0.1), posts("stem in place", 18, "z", [[0, 0, -30], [0, 0, -49]]), ...[-35, -20, 20, 35].map((x) => line(`height of the crossbar at x = ${x}`, [x, 0, -20], [x, 0, 20], [2 * SWELL(x)], 0.1)), section("stem with bit hole", "z", -45, disk(9) - (6.5 ** 2 * Math.sqrt(3)) / 2, 1, 1),
       line("depth of the bit hole", [0, 0, -52], [0, 0, 20], [48], 0.1, "part", ROUND, 17), line("between the flat sides", [-12, 0, -45], [12, 0, -45], [5.75, 6.5, 5.75], 0.1),
-      { ...holes("bit hole", 6.5, "z", [[0, 0, -49], [0, 0, -36]]), material: 3.95, why: "A circle just inside the flat sides has to be open. A circle outside the corners, which lie 3.75 mm from the axis, has to be solid." },
+      { ...holes("bit hole", 6.5, "z", at([-49.8, -49, -36], [[0, 0]])), material: 3.95, why: "A circle just inside the flat sides has to be open. A circle outside the corners, which lie 3.75 mm from the axis, has to be solid." },
       points("soft curve at the stem", [[10.4, 0, -14.2], [-10.4, 0, -14.2]], [[13, 0, -16.8], [-13, 0, -16.8], [18, 0, -14]], "In the corner between bar and stem, the 8 mm blend fills 3.3 mm along the diagonal. The points lie 2 mm and 5.6 mm along it, so a blend of 5 to 12 mm passes."),
       sharp(205, "Only the end of the stem and the bit hole have edges: 57 mm around the stem, 23 mm around the hole, 90 mm along its six corners and 23 mm at its bottom, if the bottom is flat. That is 193 mm. Everything the hand touches bends by less than 45° at any edge."),
     ],
@@ -103,7 +103,7 @@ export const level4: Target[] = [
     facts: [
       bodies(1), tunnels(3), bounds([0, 0, 0], [60, 60, 60], "part", 0.1),
       volume(60 ** 3 - 52 ** 3 + 3 * 44 * (1 - Math.PI / 4) * 64 + 8 ** 3 - disk(8) * 8 / 6 - ROUND_OFF - 3 * disk(2.5) * 8),
-      ...THREE.flatMap((turned, i) => [line(`thickness of plate ${"xyz"[(i + 2) % 3]}`, turned([48, 25, -5]), turned([48, 25, 65]), [8], 0.05, "part", FLAT, 5), holes(`screw hole in plate ${"xyz"[(i + 2) % 3]}`, 5, turned([0, 0, 1]), [turned([38, 38, 1]), turned([38, 38, 7])])]),
+      ...THREE.flatMap((turned, i) => [line(`thickness of plate ${"xyz"[(i + 2) % 3]}`, turned([48, 25, -5]), turned([48, 25, 65]), [8], 0.05, "part", FLAT, 5), holes(`screw hole in plate ${"xyz"[(i + 2) % 3]}`, 5, turned([0, 0, 1]), at([0.2, 1, 7, 7.8], [[38, 38]]).map(turned))]),
       points("roundings inside", [[10, 10, 40], [10, 40, 10], [40, 10, 10], [10.8, 10.8, 10.8]], [[11, 11, 40], [11, 40, 11], [40, 11, 11], [12, 12, 12]], "The surface of the rounding lies at 10.34 in a plain edge and at 11.38 where three meet. The points are at least 0.5 mm away from it."),
       points("roundings outside", [...THREE.flatMap((turned) => EDGES(0.8).map(turned)), [1.2, 1.2, 1.2]], [...THREE.flatMap((turned) => EDGES(0.45).map(turned)), [0.5, 0.5, 0.5]], "In each plain edge, the surface of the rounding lies 0.59 mm from both faces. The points lie at 0.45 and 0.8 mm, so a radius of 1.6 to 2.7 mm passes. Where three edges meet, the surface lies at 0.85 mm."),
       sharp(105, "Only the six rims of the screw holes may be sharp, 94 mm together. Everything else bends by less than 45° at any edge."),

@@ -85,7 +85,7 @@ test "holes with plain, stepped and cone mouths" {
     let sunk = drill(plate, .{ at: v3(0.0, 0.0, 3.0), axis: down, radius: 1.5, mouth: .Countersink { radius: 3.0, degrees: 90.0 }, tolerance: t })?
     assert near(plate.volume() - sunk.volume(), pi * (1.5 / 3.0 * (9.0 + 2.25 + 4.5) + 2.25 * 4.5), 0.05) && sound(sunk)
     assert declined(try drill(plate, .{ at: v3(30.0, 0.0, 0.0), radius: 2.0 })) == .Some(.Missed)
-    assert declined(try drill(plate, .{ at: v3(0.0, 0.0, 3.0), radius: 2.0, depth: .Some(4.0) })) == .Some(.Missed)
+    assert declined(try drill(plate, .{ at: v3(0.0, 0.0, 3.0), radius: 2.0, depth: .Some(4.0) })) == .Some(.Backwards)
     assert declined(try drill(plate, .{ at: ORIGIN, radius: 0.0 })) == .Some(.BadSize)
     assert declined(try drill(plate, .{ at: ORIGIN, radius: 2.0, mouth: .Counterbore { radius: 1.0, depth: 1.0 } })) == .Some(.BadSize)
 }

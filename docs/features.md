@@ -16,17 +16,26 @@ fn cup() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
 }
 ```
 
+A `fillet`, `chamfer`, `offset` or bevel of 0 changes nothing, so one dimension of a
+part can switch it off. Negative sizes and sizes too small to show are refused.
+
 ## Edges
 
 - `fillet` rounds chosen edges with a ball, and `chamfer` replaces them by flats.
   Outer edges lose material and inner edges gain some
 - An edge that goes on smoothly is worked on as a whole, also around the rim of a
-  hole. `solid.edges_at` picks whole edges by a point on each, and `faces_at`
-  picks faces. A point where several meet is refused with `Unclear`
+  hole and where two round bodies cross. `solid.edges_at` picks whole edges by a
+  point within 0.05 mm of each, and `faces_at` picks faces. A point where several
+  meet is refused with `Unclear`
+- The ball follows curved faces as it would roll, so the round of a stem on a bar
+  has its true size. A flat is measured square to the edge
+- A radius may be as large as the round corners of the rim. On the end of a rod it
+  leaves half a ball
 - The finders of `solid.topology()` work as well: `find_edge(...)?.chosen()` picks an
   edge by its direction, size or neighbors
 - Where three or more chosen edges meet at flat faces, a piece of a ball or a flat
-  joins them. Where one of them is an inner edge, it goes first
+  joins them. Where one of them is an inner edge, or the only outer one, it goes
+  first, so steps, posts and pockets can get all their edges at once
 - `fillet_varying` changes the radius evenly between stops along an edge. A closed
   rim has no start for the first stop, so it is refused with `BadEdge`
 - `chamfer` takes one distance, two, or a distance and an angle. The last two need
@@ -71,7 +80,17 @@ an opening can fail with `Tangled`. Another thickness or radius helps.
 
 - `drill` with plain, counterbored or countersunk mouths, `pocket`, `boss`,
   `stretch` and `relief`, a block with a top made from a grid of heights. On a
-  slope, `drill` also clears what stands over the mouth of the hole
+  slope, `drill` also clears what stands over the mouth of the hole. The axis is the
+  way that the drill moves, so a hole from the top needs `cad.Z_AXIS.reversed()`:
+
+```blood
+fn plate() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
+    let flat = cad.box(40.0, 20.0, 5.0)?
+    let top = cad.v3(10.0, 10.0, 5.0)
+    cad.drill(flat, .{ at: top, axis: cad.Z_AXIS.reversed(), radius: 1.7, mouth: .Countersink { radius: 3.2, degrees: 90.0 } })?
+}
+```
+
 - `linear_pattern`, `grid_pattern`, `circular_pattern` and `mirror_join`
 - `join_all`, `cut_all`, `boolean_steps`, and `check_boolean`, which names doubts
   before a Boolean
@@ -92,5 +111,19 @@ inside of the curve. A tube cut from two cylinders lost up to 0.0096 mm with the
 rounded edges lost less than 0.001 mm. After `fillet` and `shell` on another shape, 0.018 mm
 was seen. When a wall is a minimum, ask for 0.02 mm more and check it with `thinnest_wall`.
 
-`verify/` compares 57 of these cases with brepjs. `stress/features_tests.blood` runs them
+A step that starts from facets follows those facets, not the curve they stand for, so
+the errors add up. After a `fillet` and a `shell` the inside can be 0.01 mm off from the
+round and another 0.01 mm from the wall. To stay within 0.01 mm over two such steps,
+give both of them half of it:
+
+```blood
+fn bowl() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
+    let fine = cad.Tolerance.new(0.005, 8.0)?
+    let block = cad.box(100.0, 64.0, 28.0)?
+    let soft = cad.fillet(block, block.edges_at([cad.v3(0.0, 0.0, 14.0)])?, 4.0, fine)?
+    cad.shell(soft, soft.faces_at([cad.v3(50.0, 32.0, 28.0)])?, 2.0, fine)?
+}
+```
+
+`verify/` compares 60 of these cases with brepjs. `stress/features_tests.blood` runs them
 on parts from 1 to 400 mm with walls down to 0.4 mm and reads every result with `check`.

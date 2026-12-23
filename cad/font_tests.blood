@@ -108,7 +108,7 @@ fn font_same_place(a: V2, b: V2) -> bool { a.minus(b).len() < 1e-9 }
 /// The low corner, the high corner and the area of a character at 1 mm per unit
 fn text_ink(f: Font, text: str) -> (V2, V2, f64) fails { FontError, TextError, ShapeError } {
     let t = f.draw(text, .{ size: 1000.0 })?
-    let (low, high) = t.bounds()
+    let Bounds2 { low, high } = t.bounds()
     (low, high, t.area())
 }
 
@@ -505,7 +505,7 @@ test "fonts are found by name" {
 /// Reads a damaged font and draws with it, and tells how far that came
 fn text_drawn_or_refused(move data: Vec<u8>, text: str) -> (bool, bool) {
     let .Ok(f) = try Font.parse(move data) else { return (false, false) }
-    let drawn: Option<TextOutline> = try f.draw(text)
+    let drawn: Option<Drawing> = try f.draw(text)
     // what comes out in spite of the damage is still a sound shape
     if drawn is .Some(t) { return (true, t.area() > 0.0 && std.f64.is_finite(t.area())) }
     (true, false)

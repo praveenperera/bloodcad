@@ -65,6 +65,22 @@ fn Tree.distance2(t: Tree, p: Point, limit: f64, mut stack: Vec<u64>) -> f64 {
     best
 }
 
+/// Whether a triangle of another piece than `own` is closer than `reach` to a point
+fn Tree.has_other_near(t: Tree, p: Point, reach: f64, pieces: [u64], own: u64) -> bool {
+    let stack: Vec<u64> = [0]
+    while stack.try_pop() is .Some(at) {
+        let c = t.cells[at]
+        if box_distance2(p, c.low, c.high) >= reach * reach { continue }
+        if c.right != 0 {
+            stack.push(c.right)
+            stack.push(at + 1)
+            continue
+        }
+        for k in c.first..c.end { if pieces[t.order[k]] != own && t.triangles[t.order[k]].distance2(p) < reach * reach { return true } }
+    }
+    false
+}
+
 /// Counts of triangles after number `i` that pass through it, and that lie folded onto it
 fn Tree.crossings(t: Tree, i: u64) -> (u64, u64) {
     let a = t.triangles[i]
@@ -89,6 +105,89 @@ fn Tree.crossings(t: Tree, i: u64) -> (u64, u64) {
         }
     }
     (crossing, folded)
+}
+
+/// Whether a triangle of another mesh and one in the tree go through each other by more than `least`
+fn Tree.is_cut_by(t: Tree, a: Triangle, least: f64) -> bool {
+    let stack: Vec<u64> = [0]
+    while stack.try_pop() is .Some(at) {
+        let c = t.cells[at]
+        if !boxes_meet(a.low, a.high, c.low, c.high) { continue }
+        if c.right != 0 {
+            stack.push(c.right)
+            stack.push(at + 1)
+            continue
+        }
+        for k in c.first..c.end {
+            let b = t.triangles[t.order[k]]
+            let deep = a.grain(b).max(least)
+            if a.pierced_by(b, deep) || b.pierced_by(a, deep) { return true }
+        }
+    }
+    false
+}
+
+/// Directions for `Tree.turns`, which no usual model has edges or faces along
+const WAYS: [[f64; 3]; 4] = [[0.5257311, 0.3090170, 0.7925461], [-0.2763932, 0.8506508, 0.4472136], [0.6881910, -0.5, -0.5257311], [-0.8090170, -0.4253254, 0.4056198]]
+
+/// How often the surface closes around a point: 1 inside, 0 outside, and -1 inside a piece that is inside out
+///
+/// Counts what a line from the point meets. A line that passes close to an edge can miss or count twice, so
+/// another one is tried, and at last the solid angles of all triangles
+fn Tree.turns(t: Tree, p: Point) -> i64 {
+    for w in WAYS { if t.turns_along(p, Point { x: w[0], y: w[1], z: w[2] }) is .Some(n) { return n } }
+    let sum: f64 = 0.0
+    for f in t.triangles {
+        let (a, b, c) = (f.at[0].minus(p), f.at[1].minus(p), f.at[2].minus(p))
+        let bottom = a.len() * b.len() * c.len() + a.dot(b) * c.len() + b.dot(c) * a.len() + c.dot(a) * b.len()
+        sum += 2.0 * std.f64.atan2(a.dot(b.cross(c)), bottom)
+    }
+    (sum / (4.0 * std.f64.PI)).round().to_i64()
+}
+
+/// The same along one line, or nothing when it passes too close to an edge
+fn Tree.turns_along(t: Tree, p: Point, way: Point) -> Option<i64> {
+    let count: i64 = 0
+    let stack: Vec<u64> = [0]
+    while stack.try_pop() is .Some(at) {
+        let c = t.cells[at]
+        if !line_meets(p, way, c.low, c.high) { continue }
+        if c.right != 0 {
+            stack.push(c.right)
+            stack.push(at + 1)
+            continue
+        }
+        for k in c.first..c.end {
+            let f = t.triangles[t.order[k]]
+            let (a, b, d) = (f.at[0].minus(p), f.at[1].minus(p), f.at[2].minus(p))
+            // six times the volumes between the line and each edge, all of one sign when it goes through
+            let v = [way.dot(a.cross(b)), way.dot(b.cross(d)), way.dot(d.cross(a))]
+            let near = 1e-12 * (a.len() + b.len() + d.len()) * (a.len() + b.len() + d.len())
+            let ahead = v[0] > near && v[1] > near && v[2] > near
+            let behind = v[0] < -near && v[1] < -near && v[2] < -near
+            if !ahead && !behind {
+                // clearly on both sides of the line is a clear miss
+                if v[0].max(v[1]).max(v[2]) > near && v[0].min(v[1]).min(v[2]) < -near { continue }
+                return .None
+            }
+            // the distance along the line, times the sum above
+            let far = a.dot(b.cross(d)) / (v[0] + v[1] + v[2])
+            if far.abs() < 1e-9 { return .None }
+            if far > 0.0 { count += if ahead { 1 } else { -1 } }
+        }
+    }
+    .Some(count)
+}
+
+/// Whether a line from a point meets a box, with room for rounding
+fn line_meets(p: Point, way: Point, low: Point, high: Point) -> bool {
+    let (from, to) = (0.0f64, std.f64.INFINITY)
+    for (at, d, l, h) in [(p.x, way.x, low.x, high.x), (p.y, way.y, low.y, high.y), (p.z, way.z, low.z, high.z)] {
+        let (a, b) = ((l - 1e-6 - at) / d, (h + 1e-6 - at) / d)
+        from = from.max(a.min(b))
+        to = to.min(a.max(b))
+    }
+    from <= to
 }
 
 fn beyond(x: f64, low: f64, high: f64) -> f64 { (low - x).max(x - high).max(0.0) }

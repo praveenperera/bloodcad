@@ -52,6 +52,8 @@ fn frame() -> cad.Solid fails { cad.ShapeError, cad.DrawingError } {
 
 - `join`, `cut` and `common` combine drawings, and `join_all` and `cut_all` take
   many at once. Lines, arcs and Beziers stay what they are
+- `widths` tells the thinnest and the widest stroke, the narrowest gap and the smallest hole,
+  and where they are. See [text.md](text.md#strokes-and-gaps)
 - `offset` moves all edges outward, or inward when negative. Parts join, split
   and vanish as they should. `CornerJoin` picks `.Round`, `.Bevel` or, for sharp ones, `.Miter`
 - `fillet` and `chamfer` cut every corner that has one, and `cut_corners_where`
@@ -60,6 +62,8 @@ fn frame() -> cad.Solid fails { cad.ShapeError, cad.DrawingError } {
   needs no case of its own
 - `thin_parts(width)` finds the parts that are narrower than `width`, such as
   strokes of a letter that a nozzle cannot print
+  [Drawing.widths](text.md#strokes-and-gaps) gives the width of the thinnest
+  stroke instead
 - `cut_parts` is a `cut` that returns every part as a drawing of its own. It also
   works where parts meet in a corner
 - `moved` takes an `Affine2`: `shift`, `turn_about`, `scale`, `mirror` or

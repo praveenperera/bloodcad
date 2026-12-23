@@ -91,6 +91,14 @@ export default {
     const [y, z] = [2 * c - 12 * s, 2 * s + 12 * c];
     return { values: outlineOf("end", turned(ell()), [2 * v - y * u, 2 * u + y * v, z]) };
   }),
+  // brepjs gives the turn and the height of a round face, so its widths have to be stretched by the radius. It
+  // misses the seam of a whole cylinder, and this one has none
+  "outline-of-a-round-face": builds(() => {
+    const part = unwrap(cut(cylinder(10, 20), box(20, 20, 40, { at: [10, 10, 0] })));
+    const face = faceFinder().atDistance(0, [-10, 0, 10]).findUnique(part);
+    const slab = sketchExtrude(drawingToSketchOnPlane(drawFaceOutline(unwrap(face)), "XY") as any, 2) as Shape3D;
+    return { values: { "side-area": area(unwrap(measureVolume(slab)) / 2 * 10) } };
+  }),
   "outline-beside-the-face": refuses(/^NoFace$/, /found 0 element/, () => outlineOf("end", ell(), [10, 10, 12])),
 } satisfies Cases;
 

@@ -130,7 +130,8 @@ Solids come from the package `cad`, in millimeters and degrees:
 | --- | --- |
 | `cad.box(x, y, z)?` | A box with its lowest corner at the origin. `.Center(cad.v3(x, y, z))` or `.Corner(...)` as a fourth input puts it elsewhere |
 | `cad.cylinder(radius, height)?` | Stands on the origin and rises along z |
-| `cad.cone(bottom_radius, top_radius, height)?` | The same, for a cone or a countersink |
+| `cad.cone(bottom_radius, top_radius, height)?` | The same, for a cone |
+| `cad.drill(solid, .{ at: cad.v3(x, y, z), axis: cad.Z_AXIS.reversed(), radius, mouth: .Countersink { radius, degrees: 90.0 } })` | A screw hole from the top, with a cone for the head. Without `mouth` a plain hole, and with `depth: .Some(d)` one that ends. It fails with `cad.FeatureError` |
 | `cad.sphere(radius)?`, `cad.torus(ring_radius, tube_radius)?` | Around the origin |
 | `cad.extrude(profile, height)?` | Raises an outline. `examples/bracket/` draws one |
 | `cad.union(a, b)?`, `cad.cut(a, b)?`, `cad.intersect(a, b)?` | Joins, takes `b` out of `a`, or keeps what both share |
@@ -178,14 +179,14 @@ Two rules for shapes:
 - Let solids overlap a little before you join them, and let a tool stick out of the solid that it cuts. Faces that only
   meet leave separate bodies or thin skins.
 - Curves are flat facets on the inside of the true curve, within 0.01 mm. Two round surfaces of the same size can
-  leave tiny ledges between their facets, so start a countersink a little inside of its hole.
+  leave tiny ledges between their facets. `cad.drill` makes a hole and its countersink as one tool.
 
 ## Steps that fail
 
 A `?` hands the error of a step on, and `kit` then refuses the run. List the kinds of errors that `build` meets after
 its `fails`. Every error of `cad` that a shape can have may stand there, such as `cad.ShapeError`, `cad.DrawingError`,
-`cad.SketchError`, `cad.FeatureError`, `cad.GearError`, `cad.FontError` or `cad.ImportError`. If one is missing, the
-compiler names it.
+`cad.SketchError`, `cad.FeatureError`, `cad.GearError`, `cad.FontError`, `cad.DetailError` or
+`cad.ImportError`. If one is missing, the compiler names it.
 
 The user sees the name of the error. `kit` also puts each changed dimension back to its default to find the one that
 breaks the shape, and says so:
@@ -200,14 +201,14 @@ go on with `_ => ?`. This layer of `models/nameplate/main.blood` does it:
 ```blood
 layer Build: kit.Builder {
     fn build(chosen: kit.Chosen, printer: kit.Printer) -> kit.Design
-    fails { kit.Error, cad.ShapeError, cad.FontError, cad.TextError } {
+    fails { kit.Error, cad.ShapeError, cad.DrawingError, cad.FontError, cad.TextError } {
         let p = chosen.read<Plate>()?
         // this message helps more than the bare error. The other errors go on as they are
         let words = letters(p.font, p.text, p.size) catch {
             cad.FontError.NotAFont => fail kit.no_shape("letters", "the file is not a TTF or OTF font")
             _ => ?
         }
-        let (low, high) = words.bounds()
+        let (low, high) = (words.bounds().low(), words.bounds().high())
         let outline = cad.Loop.rounded_rectangle(high.x - low.x + 2.0 * MARGIN, high.y - low.y + 2.0 * MARGIN, 3.0)?
         let plate = cad.extrude(cad.Profile.new(outline)?, THICK)?
         // the letters begin or end 1 mm away from the face of the plate, so that no skin stays between them

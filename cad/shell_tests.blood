@@ -84,7 +84,7 @@ test "offsets of a step and a ring" {
     let shut = offset(ring, 2.5)?
     assert shut.euler() == 2 && sound(shut)
     assert declined(try offset(b, -3.5)) == .Some(.TooLarge)
-    assert declined(try offset(b, 0.0)) == .Some(.BadSize)
+    assert declined(try offset(b, 1e-6)) == .Some(.BadSize)
 }
 
 test "faces turn into plates" {

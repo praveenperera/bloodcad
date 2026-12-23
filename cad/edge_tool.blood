@@ -20,6 +20,9 @@ struct EdgeChain { sides: Vec<u64>, closed: bool, turns: f64, share: Vec<f64> }
     left_out: V3, right_out: V3, ridge: V3, loose: bool,
 }
 
+/// Whether the section is square to its own direction, and not slid into a miter
+fn EdgeCut.is_square(c: EdgeCut) -> bool { c.along.dot(c.plane) > 1.0 - 1e-12 }
+
 fn EdgeCut.place(c: EdgeCut, offset: V3) -> V3 {
     if c.loose { return c.at.plus(offset) }
     c.at.plus(offset).minus(c.along.times(offset.dot(c.plane) / c.along.dot(c.plane)))
@@ -31,6 +34,38 @@ fn EdgeCut.ring(c: EdgeCut, facets: u64) -> Vec<V3> {
     for p in [c.right_out, c.ridge, c.left_out] { out.push(c.place(p)) }
     out
 }
+
+/// Whether all of this section lies before all of the next one, apart from points closer than `weld` that
+/// become one
+fn EdgeCut.is_before(c: EdgeCut, next: EdgeCut, weld: f64) -> bool {
+    for (p, q) in [(c.left, next.left), (c.right, next.right), (c.left_out, next.left_out), (c.right_out, next.right_out), (c.ridge, next.ridge)] {
+        let (from, to) = (c.place(p), next.place(q))
+        if from.minus(to).len() < weld { continue }
+        if to.minus(c.at).dot(c.plane) <= 0.0 || from.minus(next.at).dot(next.plane) >= 0.0 { return false }
+    }
+    true
+}
+
+/// The section with its outside moved out by some distance
+fn EdgeCut.raised(c: EdgeCut, by: f64) -> EdgeCut {
+    let (a, b) = (c.left_out.minus(c.left), c.right_out.minus(c.right))
+    let part = by / a.len()
+    EdgeCut { left_out: c.left_out.plus(a.times(part)), right_out: c.right_out.plus(b.times(part)), ridge: c.ridge.times(1.0 + part), ..c }
+}
+
+/// How far the faces at this section stand out over straight lines from the section before to the one after
+fn EdgeCut.rise_over(c: EdgeCut, from: EdgeCut, to: EdgeCut) -> f64 {
+    let edge = midway(from.at, to.at)
+    let left = midway(from.place(from.left), to.place(to.left)).minus(edge)
+    let right = midway(from.place(from.right), to.place(to.right)).minus(edge)
+    let (up, over) = (c.left_out.minus(c.left).unit(), c.right_out.minus(c.right).unit())
+    // the round is not wide or narrow in the middle, so compare the height only
+    let a = c.at.plus(c.left).minus(edge.plus(left)).dot(up)
+    let b = c.at.plus(c.right).minus(edge.plus(right)).dot(over)
+    a.max(b).max(0.0)
+}
+
+fn midway(a: V3, b: V3) -> V3 { a.plus(b).times(0.5) }
 
 /// The angle that the round covers, in radians
 fn EdgeCut.angle(c: EdgeCut) -> f64 {
@@ -115,39 +150,53 @@ fn EdgeWork.runs_back(w: EdgeWork, sides: [u64], closed: bool) -> bool fails { F
     false
 }
 
-/// The section at the corner between two sides of a chain
-fn EdgeWork.cut_between(w: EdgeWork, into: u64, out: u64, share: f64) -> EdgeCut fails { FeatureError } {
+/// The section at corner `at` of a chain, square to `n`
+fn EdgeWork.cut_at(w: EdgeWork, c: EdgeChain, at: u64, n: V3) -> EdgeCut fails { FeatureError } {
+    let (into, out) = c.beside(at)
+    let (left, right) = w.leave(into, out, n)
+    w.solve_cut(into, n, w.solid.corner(out), n, left, right, c.share[at])?
+}
+
+/// The section halfway around a sharp corner `at` of a chain
+fn EdgeWork.cut_in_corner(w: EdgeWork, c: EdgeChain, at: u64) -> EdgeCut fails { FeatureError } {
     let s = w.solid
+    let (into, out) = c.beside(at)
     let plane = s.along(into).plus(s.along(out))
     // a chain that turns straight back has no plane halfway around
     if plane.len() < 0.02 { fail .BadEdge }
-    let back = s.pair[into]
     let n = plane.unit()
-    let left = s.leave_corner(s.sector(out, into), n, false)
-    let right = s.leave_corner(s.sector(back, s.pair[out]), n, true)
-    let first = w.solve_cut(into, s.corner(out), n, left, right, share)?
-    if s.along(into).dot(s.along(out)) < SAME_FACE {
-        // both sides of a sharp corner have to arrive at the same section
-        let second = w.solve_cut(out, s.corner(out), n, left, right, share)?
-        let slack = 0.02 * (first.left.len() + first.right.len())
-        if first.place(first.left).minus(second.place(second.left)).len() > slack
-            || first.place(first.right).minus(second.place(second.right)).len() > slack { fail .BadEdge }
-    }
+    let (left, right) = w.leave(into, out, n)
+    let first = w.solve_cut(into, s.along(into), s.corner(out), n, left, right, c.share[at])?
+    // both sides have to arrive at the same section
+    let second = w.solve_cut(out, s.along(out), s.corner(out), n, left, right, c.share[at])?
+    let slack = 0.02 * (first.left.len() + first.right.len())
+    if first.place(first.left).minus(second.place(second.left)).len() > slack
+        || first.place(first.right).minus(second.place(second.right)).len() > slack { fail .BadEdge }
     first
 }
 
-/// The section part of the way along a side and square to it. `share` counts along the whole chain
-fn EdgeWork.cut_on(w: EdgeWork, h: u64, way: f64, share: f64) -> EdgeCut fails { FeatureError } {
-    let s = w.solid
-    let at = s.corner(h).times(1.0 - way).plus(s.corner(after(h)).times(way))
-    let n = s.along(h)
-    w.solve_cut(h, at, n, .Some(s.leave_side(h, at, n)), .Some(s.leave_side(s.pair[h], at, n)), share)?
+/// The sides that arrive at a corner of a chain and leave it
+fn EdgeChain.beside(c: EdgeChain, at: u64) -> (u64, u64) {
+    let n = c.sides.len()
+    (c.sides[(at + n - 1) % n], c.sides[at % n])
 }
 
-fn EdgeWork.solve_cut(w: EdgeWork, side: u64, at: V3, plane: V3, first_left: Option<TrailSpot>, first_right: Option<TrailSpot>, share: f64)
+/// Where a section square to `n` enters the faces on both sides
+fn EdgeWork.leave(w: EdgeWork, into: u64, out: u64, n: V3) -> (Option<TrailSpot>, Option<TrailSpot>) {
+    let s = w.solid
+    (s.leave_corner(s.sector(out, into), n, false), s.leave_corner(s.sector(s.pair[into], s.pair[out]), n, true))
+}
+
+/// The section part of the way along a side and square to `n`. `share` counts along the whole chain
+fn EdgeWork.cut_on(w: EdgeWork, h: u64, n: V3, way: f64, share: f64) -> EdgeCut fails { FeatureError } {
+    let s = w.solid
+    let at = s.corner(h).times(1.0 - way).plus(s.corner(after(h)).times(way))
+    w.solve_cut(h, n, at, n, .Some(s.leave_side(h, at, n)), .Some(s.leave_side(s.pair[h], at, n)), share)?
+}
+
+fn EdgeWork.solve_cut(w: EdgeWork, side: u64, along: V3, at: V3, plane: V3, first_left: Option<TrailSpot>, first_right: Option<TrailSpot>, share: f64)
 -> EdgeCut fails { FeatureError } {
     let s = w.solid
-    let along = s.along(side)
     let (reach, radius): (f64, f64) = match w.form {
         .Round(stops) => {
             let r = radius_at(stops, share)

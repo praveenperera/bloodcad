@@ -3,8 +3,10 @@ namespace cad
 /// Moves the whole surface outward, or inward for a negative distance
 ///
 /// Growing rounds outer edges and shrinking rounds inner ones, so every point of the new surface has the
-/// same distance to the old one. Fails with `TooLarge` when nothing would be left
+/// same distance to the old one. Fails with `TooLarge` when nothing would be left. A distance of 0 changes
+/// nothing
 pub fn offset(s: Solid, distance: f64, tolerance: Tolerance = Tolerance.standard()) -> Solid fails { FeatureError } {
+    if is_off(distance) { return s.clone() }
     let grows = distance > 0.0
     Layer.checked(s, Vec.filled(s.triangle_count(), true), if grows { 1.0 } else { -1.0 }, distance.abs(), tolerance)?
         .made_into(if grows { .Grown } else { .Shrunk })?

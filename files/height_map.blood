@@ -1,0 +1,42 @@
+namespace files
+
+/// Why a picture gives no heights
+@derive(Copy, Eq, std.Show) pub enum PictureError {
+    /// No PNG file, or a damaged one
+    Unreadable
+    /// More than 16 million pixels
+    TooLarge
+    /// Fewer than 2 x 2 pixels
+    TooSmall
+    /// Pixels that have a color or let the background through, so they stand for no height
+    NotGray
+}
+
+/// The most pixels of a picture
+const MOST_PIXELS: u64 = 16_000_000
+
+/// Reads the heights for a texture from a gray PNG picture, black as 0 and white as 1
+///
+/// A picture in color or with transparent pixels is refused. Of 16 bits per pixel, the upper 8 count
+pub fn read_height_map(data: [u8]) -> cad.HeightMap fails { PictureError } { height_map_within(data, MOST_PIXELS)? }
+
+fn height_map_within(data: [u8], most: u64) -> cad.HeightMap fails { PictureError } {
+    let caps = image.Caps { max_pixels: most }
+    let head = try { image.inspect(data, caps)? } catch { image.Error.PixelLimit { .. } => fail .TooLarge, _ => fail .Unreadable }
+    // the package reads other formats too, but most of them lose detail
+    if head.format != .Png { fail .Unreadable }
+    let picture = try { image.decode(data, caps)? } catch { image.Error.PixelLimit { .. } => fail .TooLarge, _ => fail .Unreadable }
+    let rows: Vec<Vec<f64>> = []
+    for y in 0..picture.h.to_u64() {
+        let row: Vec<f64> = []
+        for x in 0..picture.w.to_u64() {
+            let at = 4 * (y * picture.w.to_u64() + x)
+            let (r, g, b, a) = (picture.pixels[at], picture.pixels[at + 1], picture.pixels[at + 2], picture.pixels[at + 3])
+            if r != g || g != b || a != 255 { fail .NotGray }
+            row.push(r.to_f64() / 255.0)
+        }
+        rows.push(row)
+    }
+    // the numbers are fine, so only the size can be wrong
+    try { cad.HeightMap.new(rows)? } catch { _ => fail .TooSmall }
+}

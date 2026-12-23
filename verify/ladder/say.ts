@@ -27,6 +27,8 @@ const SLACK = "The circles lie 0.15 mm on either side of the edge. Flat pieces c
 export const holes = (name: string, across: number, axis: Axis | Vec, at: Vec[], file = "part", why = SLACK): Fact & { kind: "round" } => ({ kind: "round", id: id("holes", name), file, what: "hole", along: typeof axis === "string" ? WAYS[axis] : axis, at, air: across / 2 - 0.15, material: across / 2 + 0.15, why });
 /** Many round holes, by their diameter and middles, looked at in a cut at each height */
 export const pattern = (name: string, across: number, axis: Axis, heights: number[], at: Vec[], file = "part", why = SLACK): Fact => ({ kind: "pattern", id: id("pattern", name), file, axis, heights, at, air: across / 2 - 0.15, material: across / 2 + 0.15, why });
+/** The same places at several heights */
+export const at = (heights: number[], places: readonly (readonly number[])[]): Vec[] => heights.flatMap((z) => places.map(([x, y]): Vec => [x, y, z]));
 /** Round posts, by their diameter and middles */
 export const posts = (name: string, across: number, axis: Axis | Vec, at: Vec[], file = "part", why = SLACK): Fact & { kind: "round" } => ({ kind: "round", id: id("posts", name), file, what: "post", along: typeof axis === "string" ? WAYS[axis] : axis, at, air: across / 2 + 0.15, material: across / 2 - 0.15, why });
 /** A right-hand screw ridge, measured halfway up its slanted sides */

@@ -9,7 +9,7 @@ const USAGE: str = "usage: ladder FOLDER [PART]    writes FOLDER/PART/PIECE.stl 
 fn parts() -> Vec<str> {
     [
         "screw-jar", "snap-cover", "ribbed-cover", "pin-hinge", "pull-handle", "gear-pair",
-        "printed-hinge", "duct-transition", "rounded-corner", "lattice-panel", "split-wrist-rest",
+        "printed-hinge", "duct-transition", "t-grip", "rounded-corner", "lattice-panel", "split-wrist-rest",
         "planetary-gearbox", "twisted-impeller", "printed-chain", "ball-mount", "crossing-manifold", "crank-slider",
     ]
 }
@@ -24,6 +24,7 @@ fn build(part: str) -> Vec<Piece> fails { cad.ShapeError, cad.GearError, cad.Fea
         "gear-pair" => gear_pair()?
         "printed-hinge" => printed_hinge()?
         "duct-transition" => duct_transition()?
+        "t-grip" => t_grip()?
         "rounded-corner" => rounded_corner()?
         "lattice-panel" => lattice_panel()?
         "split-wrist-rest" => wrist_rest()?
