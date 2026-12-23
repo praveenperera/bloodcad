@@ -26,3 +26,14 @@ test "patches go through their points and carry on what is around them" {
     }
     assert solids >= 14
 }
+
+test "lofts keep to their outlines and guides and leave them as told" {
+    let solids: u64 = 0
+    // 3 has guides and corners between them, 67 nearly folds
+    for seed in [3u64, 7, 67] {
+        let v = loft_judge(seed)
+        assert v.faults.len() == 0
+        solids += v.solids
+    }
+    assert solids >= 4
+}

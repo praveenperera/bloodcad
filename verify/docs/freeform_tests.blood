@@ -65,3 +65,50 @@ test "a patch across four kinds of curves becomes a cover" {
     assert cover.volume() > 2.0 * 2400.0 && cover.volume() < 2.0 * 3300.0
     assert cover.bounds().low.x < -29.0 && cover.bounds().high.x > 29.0
 }
+
+test "a duct runs from a box into a pipe" {
+    // a duct from a rounded box to a pipe that stands a bit to the side. It leaves both upright, with a wall of 1.6 mm
+    let box = cad.Loop.rounded_rectangle(50.0, 30.0, 6.0)?.on(cad.Plane.named(.Xy)?)
+    let pipe = cad.Wire.circle(12.0, .{ at: cad.v3(8.0, 0.0, 45.0) })?
+    let duct = cad.FreeSurface.loft([box, pipe], .{ start: .Leaning(0.0), end: .Leaning(0.0) })?.with_thickness(1.6, .Back)?
+    assert duct.euler() == 0
+    let size = duct.bounds().size()
+    assert (size.x - 50.0).abs() < 1e-6 && (size.y - 30.0).abs() < 1e-6 && (size.z - 45.0).abs() < 1e-6
+}
+
+test "four ovals make a grip" {
+    // a grip of four ovals with a round top
+    let ovals = [
+        cad.Wire.ellipse(14.0, 11.0)?, cad.Wire.ellipse(17.0, 13.0, .{ at: cad.v3(0.0, 0.0, 25.0) })?
+        cad.Wire.ellipse(14.0, 12.0, .{ at: cad.v3(1.0, 0.0, 50.0) })?, cad.Wire.ellipse(16.0, 13.0, .{ at: cad.v3(2.0, 0.0, 75.0) })?
+    ]
+    let grip = cad.FreeSurface.loft(ovals, .{ end: .Round(cad.v3(4.0, 0.0, 95.0)) })?.filled()?
+    assert grip.euler() == 2 && (grip.bounds().high.z - 95.0).abs() < 1e-6
+    for p in [cad.v3(17.0, 0.0, 25.0), cad.v3(1.0, 12.0, 50.0), cad.v3(-14.0, 0.0, 75.0)] { assert grip.distance_to(p) < 0.015 }
+}
+
+test "one guide bends a handle" {
+    // a bent handle. One guide moves the whole loft along
+    let (low, high) = (cad.Wire.circle(8.0)?, cad.Wire.circle(8.0, .{ at: cad.v3(0.0, 0.0, 80.0) })?)
+    let bow = cad.Wire.arc_through(cad.v3(8.0, 0.0, 0.0), cad.v3(24.0, 0.0, 40.0), cad.v3(8.0, 0.0, 80.0))?
+    let handle = cad.FreeSurface.loft([low, high], .{ guides: [bow] })?.filled()?
+    // every level cut is the same circle, moved to the side
+    assert (handle.volume() - std.f64.PI * 64.0 * 80.0).abs() < 80.0 && (handle.bounds().high.x - 24.0).abs() < 0.02
+}
+
+test "a cap runs into the walls of a box" {
+    // a box whose top runs into its walls. The walls start from the flat side of the cap, so that both have the same facets
+    let rim = cad.Loop.rounded_rectangle(60.0, 40.0, 12.0)?.on(cad.Plane.named(.Xy, 20.0)?)
+    let cap = cad.FreeSurface.loft([rim], .{ start: .Leaning(0.0), end: .Round(cad.v3(0.0, 0.0, 34.0)) })?.filled()?
+    let walls = cap.sheet(cap.faces_at([cad.v3(0.0, 0.0, 20.0)])?)?.extrude(20.0)?
+    let block = cad.union(cap, walls)?
+    assert block.shell_count() == 1 && (block.bounds().high.z - 34.0).abs() < 1e-6
+    // no edge between them: beside the seam all facets face to the side
+    let normals = block.facet_normals()
+    let (points, corners) = (block.points(), block.corners())
+    for t in 0..normals.len() {
+        let (low, high) = (std.f64.INFINITY, 0.0f64)
+        for k in 0..3 { let z = points[corners[3 * t + k]].z; low = low.min(z); high = high.max(z) }
+        if high > 1.0 && low < 20.2 && low > -1.0 { assert normals[t].z.abs() < 0.2 }
+    }
+}

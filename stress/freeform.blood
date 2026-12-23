@@ -14,9 +14,9 @@ namespace stress
     Pulled
 }
 /// Families of free shapes with their names
-const FREES: [(str, FreeFamily); 7] = [
+const FREES: [(str, FreeFamily); 8] = [
     ("sheet", .Grid(.Sheet)), ("ring", .Grid(.Ring)), ("dome", .Grid(.Dome)), ("torus", .Grid(.Torus)), ("pulled", .Grid(.Pulled)),
-    ("patch", .Patch), ("meeting", .Meeting),
+    ("patch", .Patch), ("meeting", .Meeting), ("loft", .Loft),
 ]
 
 /// What a random free shape is made from
@@ -26,6 +26,8 @@ const FREES: [(str, FreeFamily); 7] = [
     Patch
     /// A loop on a bowl or a saddle that the patch has to go on with
     Meeting
+    /// Outlines above each other, with guides, tips and directions
+    Loft
 }
 
 /// What became of one random surface
@@ -206,5 +208,5 @@ fn free_all(name: str, first: u64, count: u64) -> Option<u64> needs { std.sys.St
 }
 
 fn FreeFamily.judge(f: FreeFamily, seed: u64) -> FreeVerdict {
-    match f { .Grid(kind) => free_judge(kind, seed), .Patch => patch_judge(seed), .Meeting => meeting_judge(seed) }
+    match f { .Grid(kind) => free_judge(kind, seed), .Patch => patch_judge(seed), .Meeting => meeting_judge(seed), .Loft => loft_judge(seed) }
 }

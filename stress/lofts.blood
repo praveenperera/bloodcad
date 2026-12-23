@@ -1,0 +1,128 @@
+namespace stress
+
+/// One outline of a random loft, with the place and the way of its plane
+struct LoftSlice { wire: cad.Wire, middle: cad.V3, onward: cad.V3, corners: bool }
+
+/// A circle, an oval, a box or a wavy ring around `middle`, drawn either way around
+fn loft_slice(middle: cad.V3, onward: cad.V3, size: f64, mut d: Dice) -> LoftSlice fails { cad.ShapeError } {
+    let plane = cad.Plane.facing(middle, cad.Direction.new(onward)?)?
+    let pick = d.pick(4)
+    let wire = if pick == 0 { cad.Wire.circle(size, .{ at: middle, axis: plane.normal })? }
+        else if pick == 1 {
+            let ring: Vec<cad.V3> = [{
+                let (s, k) = cad.sin_cos_degrees(30.0 * i.to_f64())
+                plane.to_world(cad.v2(size * k, size * 0.6 * s))
+            } for i in 0..12]
+            cad.Wire.through(ring, true)?
+        } else if pick == 2 { cad.Loop.rectangle(1.6 * size, 1.2 * size)?.on(plane) }
+        else {
+            let ring: Vec<cad.V3> = [{
+                let (s, k) = cad.sin_cos_degrees(45.0 * i.to_f64())
+                let r = size * d.between(0.75, 1.1)
+                plane.to_world(cad.v2(r * k, r * s))
+            } for i in 0..8]
+            cad.Wire.through(ring, true)?
+        }
+    LoftSlice { wire: if d.pick(4) == 0 { wire.reversed() } else { wire }, middle, onward: plane.normal.vector(), corners: pick == 2 }
+}
+
+/// The place on an outline that lies in this direction from its middle, seen from above
+fn LoftSlice.toward(s: LoftSlice, degrees: f64) -> cad.V3 {
+    let (sin, cos) = cad.sin_cos_degrees(degrees)
+    let best = (-2.0f64, s.middle)
+    for c in s.wire.curves() { for i in 0..100 {
+        let p = c.at(i.to_f64() / 100.0)
+        let way = cad.v3(p.x - s.middle.x, p.y - s.middle.y, 0.0).unit()
+        let near = way.x * cos + way.y * sin
+        if near > best.0 { best = (near, p) }
+    } }
+    best.1
+}
+
+struct LoftPlot { slices: Vec<LoftSlice>, options: cad.GuidedLoftOptions }
+
+fn loft_plot(mut d: Dice) -> LoftPlot fails { cad.ShapeError } {
+    let count = 1 + d.pick(4)
+    let size = d.between(8.0, 25.0)
+    let slices: Vec<LoftSlice> = []
+    let (z, steps) = (0.0f64, Vec.from_fn<f64>(count) { _ => size * d.between(0.7, 2.0) })
+    for i in 0..count {
+        let drift = d.shift(0.25 * size)
+        let tilt = d.shift(0.15)
+        slices.push(loft_slice(cad.v3(drift.x, drift.y, z), cad.v3(tilt.x, tilt.y, 1.0), size * d.between(0.7, 1.2), mut d)?)
+        z += steps[i]
+    }
+    let (first, last) = (slices[0].middle, slices[count - 1].middle)
+    let start: cad.LoftEnd = match d.pick(4) {
+        0 => .Leaning(d.between(-30.0, 30.0))
+        1 => .Round(first.minus(slices[0].onward.times(size * d.between(0.4, 1.2))))
+        2 => .Along(cad.Direction.new(slices[0].onward.plus(d.shift(0.2)))?)
+        _ => .Free
+    }
+    let end: cad.LoftEnd = if count == 1 || d.pick(3) == 0 { .Round(last.plus(slices[count - 1].onward.times(size * d.between(0.4, 1.2)))) }
+        else if d.pick(2) == 0 { .Leaning(d.between(-30.0, 30.0)) }
+        else if d.pick(3) == 0 { .Point(last.plus(slices[count - 1].onward.times(size))) } else { .Free }
+    let guides: Vec<cad.Wire> = []
+    let turn = d.between(0.0, 90.0)
+    let wanted = if d.pick(2) == 0 { 1 + d.pick(4) } else { 0 }
+    let bump = if d.pick(2) == 0 { 0.15 * size } else { 0.03 * size }
+    for g in 0..wanted {
+        let degrees = turn + 360.0 * g.to_f64() / wanted.to_f64()
+        let stops: Vec<cad.V3> = []
+        match start { cad.LoftEnd.Round(p) => stops.push(p), cad.LoftEnd.Point(p) => stops.push(p), _ => {} }
+        for s in slices { stops.push(s.toward(degrees)) }
+        match end { cad.LoftEnd.Round(p) => stops.push(p), cad.LoftEnd.Point(p) => stops.push(p), _ => {} }
+        let through: Vec<cad.V3> = [stops[0]]
+        for i in 1..stops.len() {
+            let (a, b) = (stops[i - 1], stops[i])
+            let middle = a.plus(b).times(0.5)
+            let out = cad.v3(middle.x, middle.y, 0.0)
+            through.push(middle.plus(if out.len() > 1.0 { out.unit().times(bump * d.between(0.0, 2.0)) } else { d.shift(0.2) }))
+            through.push(b)
+        }
+        guides.push(cad.Wire.through(through)?)
+    }
+    LoftPlot { slices, options: .{ start, end, start_pull: d.between(0.5, 1.5), end_pull: d.between(0.5, 1.5), guides } }
+}
+
+/// Builds a loft and looks for its outlines, its guides and its way out on the solid
+fn loft_judge(seed: u64) -> FreeVerdict {
+    let d = Dice.new(seed)
+    let v = FreeVerdict { faults: [], solids: 0, refused: 0, unclear: 0 }
+    let .Ok(plot) = (try loft_plot(mut d)) else { v.unclear += 1; return v }
+    let .Ok(tolerance) = (try cad.Tolerance.new(FREE_CHORD, 20.0)) else { return v }
+    let wires = [s.wire.clone() for s in plot.slices]
+    let s = match (try cad.FreeSurface.loft(wires, plot.options.clone())) { .Ok(s) => s, .Err(e) => { v.refusal(e, 0.0); return v } }
+    let corners = false
+    for one in plot.slices { if one.corners { corners = true } }
+    if plot.options.guides.is_empty() {
+        for up in [0.0f64, 1.0] {
+            let (end, slice) = if up == 0.0 { (plot.options.start, plot.slices[0].clone()) } else { (plot.options.end, plot.slices[plot.slices.len() - 1].clone()) }
+            let (way, sink): (cad.V3, f64) = match end { cad.LoftEnd.Leaning(a) => (slice.onward, -cad.sin_cos_degrees(a).0), cad.LoftEnd.Along(w) => (w.vector(), 0.0), _ => continue }
+            for _ in 0..8 {
+                let .Ok(spot) = (try s.spot(d.between(0.0, 1.0), up)) else { v.unclear += 1; continue }
+                // a wavy outline is not quite flat to the eye of a spline, and a corner leans to neither side
+                let off = (spot.front.vector().dot(way) - sink).abs()
+                if off > (if corners { 0.1 } else { 0.02 }) { v.faults.push("leaves ${if up == 0.0 { "the first" } else { "the last" }} outline off by $off") }
+            }
+        }
+    }
+    let wall = cad.FaceNumber.wall(0)
+    match (try s.filled(tolerance)) {
+        .Ok(whole) => {
+            v.took(whole, "filled")
+            for one in wires { for c in one.curves() { for _ in 0..2 {
+                if free_gap(whole, wall, c.at(d.between(0.0, 1.0))) > 1.5 * FREE_CHORD { v.faults.push("leaves an outline") }
+            } } }
+            for g in plot.options.guides { for c in g.curves() { for _ in 0..2 {
+                if free_gap(whole, wall, c.at(d.between(0.0, 1.0))) > 1.5 * FREE_CHORD { v.faults.push("leaves a guide") }
+            } } }
+        }
+        .Err(e) => v.refusal(e, 0.0)
+    }
+    if !corners {
+        let thickness = d.between(0.4, 2.0)
+        match (try s.with_thickness(thickness, .Back, tolerance)) { .Ok(shell) => v.took(shell, "wall"), .Err(e) => v.refusal(e, thickness) }
+    }
+    v
+}

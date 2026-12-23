@@ -98,6 +98,66 @@ Without anything inside, the patch bends as little as it can. One point far from
 pulls it up like the pole of a tent. More points or a guide make it rounder.
 `meeting` keeps the bend at the loop, so it closes a hole in a bowl exactly.
 
+## Lofts with guides
+
+`FreeSurface.loft` runs smoothly through outlines that lie one after the other. An
+outline is any `Wire`: a drawing on a plane with `Loop.on`, a circle, or a curve through points. All
+are closed, or all are open.
+
+```blood
+// a duct from a rounded box to a pipe that stands a bit to the side. It leaves both upright, with a wall of 1.6 mm
+let box = cad.Loop.rounded_rectangle(50.0, 30.0, 6.0)?.on(cad.Plane.named(.Xy)?)
+let pipe = cad.Wire.circle(12.0, .{ at: cad.v3(8.0, 0.0, 45.0) })?
+let duct = cad.FreeSurface.loft([box, pipe], .{ start: .Leaning(0.0), end: .Leaning(0.0) })?.with_thickness(1.6, .Back)?
+```
+
+```blood
+// a grip of four ovals with a round top
+let ovals = [
+    cad.Wire.ellipse(14.0, 11.0)?, cad.Wire.ellipse(17.0, 13.0, .{ at: cad.v3(0.0, 0.0, 25.0) })?
+    cad.Wire.ellipse(14.0, 12.0, .{ at: cad.v3(1.0, 0.0, 50.0) })?, cad.Wire.ellipse(16.0, 13.0, .{ at: cad.v3(2.0, 0.0, 75.0) })?
+]
+let grip = cad.FreeSurface.loft(ovals, .{ end: .Round(cad.v3(4.0, 0.0, 95.0)) })?.filled()?
+```
+
+```blood
+// a bent handle. One guide moves the whole loft along
+let (low, high) = (cad.Wire.circle(8.0)?, cad.Wire.circle(8.0, .{ at: cad.v3(0.0, 0.0, 80.0) })?)
+let bow = cad.Wire.arc_through(cad.v3(8.0, 0.0, 0.0), cad.v3(24.0, 0.0, 40.0), cad.v3(8.0, 0.0, 80.0))?
+let handle = cad.FreeSurface.loft([low, high], .{ guides: [bow] })?.filled()?
+```
+
+```blood
+// a box whose top runs into its walls. The walls start from the flat side of the cap, so that both have the same facets
+let rim = cad.Loop.rounded_rectangle(60.0, 40.0, 12.0)?.on(cad.Plane.named(.Xy, 20.0)?)
+let cap = cad.FreeSurface.loft([rim], .{ start: .Leaning(0.0), end: .Round(cad.v3(0.0, 0.0, 34.0)) })?.filled()?
+let walls = cap.sheet(cap.faces_at([cad.v3(0.0, 0.0, 20.0)])?)?.extrude(20.0)?
+let block = cad.union(cap, walls)?
+```
+
+| To | Use |
+| --- | --- |
+| Go on from a straight wall without an edge | `start: .Leaning(0.0)`, and the same for `end` |
+| Go on from a wall with a draft | `.Leaning(degrees)`. Above 0 the loft grows wider along its way, below 0 narrower |
+| Leave everywhere in one direction | `.Along(direction)` |
+| End in the top of a dome | `end: .Round(place)`. A guide has to end level there |
+| End in a tip | `end: .Point(place)` |
+| Keep a direction for longer | `start_pull` and `end_pull`. 1 makes a cap close to an ellipse |
+| Say how the sides run | `guides`: smooth curves that touch every outline and tip |
+| Make a solid, or a wall | `filled()` and `with_thickness`, as above |
+
+- For a cap on a straight part, loft only the cap, as in the last example. A loft through
+  the foot, the rim and the tip bulges, because it is one smooth curve. A cap on a part with
+  other facets fits as well, but `view` shows a thin line along round corners
+- One guide moves the whole loft along. Between two guides it moves by a smooth mean of both, so
+  take four to make it wider all around, or add outlines
+- Close to a guide the surface leaves its outlines as the guide does
+- Outlines with the same number of corners join corner by corner, others where they lie closest. An
+  edge fades out toward an outline that has no corner there
+- A wall needs a direction everywhere, so `with_thickness` refuses sharp edges with
+  `Creased`. Round the corners of the outline first
+- The outlines have no holes. Loft the outside and the inside, and use `cad.cut`
+
 ## How exact it is
 
 - Points of `through` lie on the surface. Between them it follows a cubic. A
@@ -105,6 +165,7 @@ pulls it up like the pole of a tent. More points or a guide make it rounder.
   5 rings of 8 points by 0.03 mm
 - A patch leaves its loop, its points and its guides by less than 0.003 mm. Along the
   loop `meeting` keeps to the given direction within about 1 degree
+- A loft leaves its outlines and guides by less than 0.003 mm
 - Flat triangles stay within the tolerance (0.01 mm unless you say otherwise)
 - Thickness is measured square to the surface, at the rims as well. So a leaning wall
   has a leaning rim. Cut it with a box where it has to stand flat
@@ -137,6 +198,7 @@ A border that is closed or a tip has no wall.
 | `Overlaps` | Seen from the plane, the border crosses itself. For a patch, name another direction in `facing` |
 | `NotClosed` | `filled` needs rings, and each end must be flat or one point |
 | `Outside`, `Crowded` | A point or guide of a patch lies outside of the loop, or right above another one or the loop, seen square to its mean plane |
+| `Astray` | A guide passes an outline or a tip at this place without touching it. It may miss by 0.01 mm |
 | `Askew` | The direction that `meeting` gives at this place is not square to the loop. In a corner it has to be square to both sides |
 | `Uneven`, `Doubled` | Rows of different lengths or too few points, or a row that lies on the next one |
 | `BadDegree`, `BadKnots`, `BadWeight`, `BadSize` | A number is out of its range. The comment on the variant says which one works |
