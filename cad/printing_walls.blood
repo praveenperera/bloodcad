@@ -145,11 +145,14 @@ fn SpanSides.collect_across(s: SpanSides, solid: Solid, from: u64, to: u64, most
     }
     room = room.grown(2.0 * LEVEL)
     let least = -search.steep + 1e-9
+    let steps = STEPS_PER_BOX * MOST_ACROSS
     for side in s.all {
         let tree = side.tree
         stack.clear()
         stack.push(0)
         while stack.try_pop() is .Some(i) {
+            if steps == 0 { return false }
+            steps -= 1
             let node = tree.nodes[i]
             if !node.bounds.touches(room) || side.turns[i].least_product(normals) > least { continue }
             match node.kind {

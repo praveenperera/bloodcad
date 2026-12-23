@@ -179,15 +179,16 @@ fn Sides.collect_across(mut s: Sides, facets: [Facet], from: u64, to: u64, mut f
     let probes = [facets[t].file_box() for t in from..to]
     let wanted = [facets[t].groups_across() for t in from..to]
     let around: Vec<(u64, u64)> = []
+    let is_near = true
     for k in 0..6 {
         let whole = Bounds.none()
         for i in 0..probes.len() { if wanted[i][k] { whole = whole.join(probes[i]) } }
         if whole.low.x > whole.high.x { continue }
-        s.near.clear()
-        s.trees[k].collect(whole, mut s.stack, mut s.near)
+        is_near = s.trees[k].collect_few(whole, MOST_OPPOSITE, mut s.stack, mut s.near)
+        if !is_near { break }
         for i in s.near { around.push((k, i)) }
     }
-    if around.len() > MOST_OPPOSITE {
+    if !is_near {
         let own: Vec<u64> = []
         for t in from..to {
             s.collect_opposite(facets[t], mut own)

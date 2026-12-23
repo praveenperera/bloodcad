@@ -8,6 +8,9 @@ namespace cad
 struct BoxTree { boxes: Vec<Bounds>, order: Vec<u64>, nodes: Vec<TreeNode> }
 
 const LEAF: u64 = 4
+/// A search for a few boxes gives up after so many nodes for each box that it may find. With 4, many rows of a thread with
+/// thin facets gave up for nothing
+const STEPS_PER_BOX: u64 = 16
 
 /// Puts the boxes in the order of a curve that fills space and stays close to where it was, and then halves
 /// that row again and again. This needs a single sort
@@ -79,6 +82,33 @@ fn by_key(a: (f64, u64), b: (f64, u64)) -> Ordering {
 /// Adds the number of every box that meets `probe` to `found`
 fn BoxTree.collect(t: BoxTree, probe: Bounds, mut stack: Vec<u64>, mut found: Vec<u64>) {
     t.collect_unless(probe, { _ => false }, mut stack, mut found)
+}
+
+/// The same as long as there are at most `most` boxes and the way to them is short. Otherwise false, with only some in `found`
+///
+/// A probe around things that lie far apart meets much of the tree, and then it is faster to ask for each on its own
+fn BoxTree.collect_few(t: BoxTree, probe: Bounds, most: u64, mut stack: Vec<u64>, mut found: Vec<u64>) -> bool {
+    let steps = STEPS_PER_BOX * most
+    found.clear()
+    stack.clear()
+    if t.nodes.len() > 0 { stack.push(0) }
+    while stack.try_pop() is .Some(i) {
+        if steps == 0 { return false }
+        steps -= 1
+        let node = t.nodes[i]
+        if !node.bounds.touches(probe) { continue }
+        match node.kind {
+            .Leaf { first, count } => {
+                for k in first..(first + count) { if t.boxes[t.order[k]].touches(probe) { found.push(t.order[k]) } }
+                if found.len() > most { return false }
+            }
+            .Branch { right } => {
+                stack.push(right)
+                stack.push(i + 1)
+            }
+        }
+    }
+    true
 }
 
 /// The same without the boxes below the nodes for which `skips` is true
