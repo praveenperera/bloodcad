@@ -73,7 +73,7 @@ fails { Error, cad.ShapeError } {
                     gaps += cad.cylinder(radius + gap, 2.0 * reach)?.volume() - shape.volume()
                     left -= shape.volume()
                     let flat = std.f64.PI * radius * radius / 2.0
-                    let pin = d.part("$id-pin-${out.pins.len() + 1}", shape.moved(c.frame)?, .{ print: c.back, place, least_contact: options.part.least_contact.min(flat) })?
+                    let pin = d.part("$id-pin-${out.pins.len() + 1}", shape.moved(c.frame)?, .{ print: c.back, place, least_contact: options.part.least_contact.min(flat), filament: options.part.filament.clone() })?
                     d.clearance(out.pieces[back], pin, fit, .{ hole })?
                     d.clearance(out.pieces[front], pin, fit, .{ hole })?
                     out.pins.push(pin)

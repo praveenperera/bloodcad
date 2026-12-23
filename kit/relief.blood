@@ -1,10 +1,10 @@
 namespace kit
 
-/// Cuts a step around the first layer: up to `height`, the part keeps only its footprint, `inset` narrower
-/// on every side and around every hole
+/// What to cut off for a step around the first layer: up to `height`, the part keeps only its footprint, `inset`
+/// narrower on every side and around every hole
 ///
 /// The part lies on z = 0. Refuses a footprint with a place too narrow for that
-fn relieved(id: str, s: cad.Solid, height: f64, inset: f64) -> cad.Solid fails { Error, cad.ShapeError } {
+fn relief_tool(id: str, s: cad.Solid, height: f64, inset: f64) -> cad.Solid fails { Error, cad.ShapeError } {
     let too_narrow = "its footprint has a place that is too narrow to lose ${plain(inset)} mm on each side of the first layer. Leave out `relief`, or widen it there"
     let feet = footprint(s, inset) catch { e => fail problem(.BadModel, id, "$too_narrow (${why(e)})") }
     let box = s.bounds()
@@ -15,7 +15,7 @@ fn relieved(id: str, s: cad.Solid, height: f64, inset: f64) -> cad.Solid fails {
     for foot in feet {
         tool = cad.cut(tool, cad.extrude(foot, height + 3.0)?.moved(cad.Affine.shift(cad.v3(0.0, 0.0, -2.0)))?)?
     }
-    cad.cut(s, tool)?
+    tool
 }
 
 /// The areas that lie on the bed, moved in by `inset`
