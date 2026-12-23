@@ -90,7 +90,7 @@ fails { std.sys.IoError, std.Malformed, std.Overflow, cad.FontError, cad.TextErr
         return usage()
     }
     if args == ["strokes"] {
-        let distances = [0.1 * i.to_f64() for i in 1u64..=12]
+        let distances = [0.1 * i.to_f64() - 0.03 for i in 1u64..=20]
         let t = stroke_campaign(read_font("Inter-Bold-subset.ttf")?, STROKE_LETTERS, distances)?
         for f in t.faults { std.sys.Stdio.write_out("  $f\n")? }
         std.sys.Stdio.write_out("${t.runs} cases, ${t.faults.len()} faults, ${t.touching} times parts touch in a point, ${t.thin.len()} with thin strokes\n")?

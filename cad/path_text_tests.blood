@@ -43,7 +43,7 @@ test "a drawing can do with lines and arcs" {
         for l in arcs.loops() {
             for i in 0..l.curves().len() {
                 let c = l.curves()[i]
-                assert c.kind() == .Circle && e.edge_gap(c.at(0.5)) <= fit && e.edge_gap(c.at(0.3)) <= fit
+                assert c.kind() == .Circle && Edges.new(e).gap(c.at(0.5)) <= fit && Edges.new(e).gap(c.at(0.3)) <= fit
                 // no corner between two arcs
                 assert c.heading(1.0).minus(l.curves()[(i + 1) % l.curves().len()].heading(0.0)).len() < 1e-6
             }
@@ -54,7 +54,7 @@ test "a drawing can do with lines and arcs" {
     let count: u64 = 0
     for l in e.as_arcs(0.001)?.loops() { count += l.curves().len() }
     assert e.as_arcs(0.001, count)?.loops().len() == 2
-    assert (try e.as_arcs(0.001, count - 1)).err() == .Some(DrawingError.Shape(.TooFine))
+    assert (try e.as_arcs(0.001, count - 1)).err() == .Some(DrawingError.Shape(.TooManyPoints(Excess { count, most: count - 1 })))
     assert (try e.as_arcs(0.0)).err() == .Some(DrawingError.BadSize)
     // both edges of a thin wall move alike, so it stays a wall
     let thin = Loop.ellipse(5.0, 3.0)?.drawing()?.cut(Loop.ellipse(4.99, 2.99)?.drawing()?)?

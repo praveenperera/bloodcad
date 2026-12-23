@@ -3,15 +3,17 @@ namespace cad
 /// How much a stroke may be thinner than asked for, in mm. One of exactly that width passes
 const THIN_SLACK: f64 = 1e-3
 
-/// Edges face each other when they run against each other up to this angle, in degrees
-///
-/// The tip of every corner is thin. Only corners sharper than this count
+/// The tip of every corner is thin. Only corners sharper than this count, in degrees
 const THIN_CORNER: f64 = 30.0
+
+/// Arcs that turn by less than this from one to the next belong to the same disc, in radians
+const DISC_CORNER: f64 = 0.01
 
 /// What is left of a drawing without the other, with every separate part on its own
 ///
 /// `Drawing.cut` fails with `Touching` where two parts meet in a point, as they make no solid together. Here
-/// each part is a drawing of its own. Empty when nothing is left
+/// each part is a drawing of its own. A part that runs around a hole and meets itself in a point ends 0.001 mm
+/// before it. Empty when nothing is left
 pub fn Drawing.cut_parts(d: Drawing, other: Drawing) -> Vec<Drawing> fails { DrawingError } {
     let strands: Vec<Strand> = []
     for l in d.loops() { l.strands(1, 0, mut strands) }
@@ -21,7 +23,11 @@ pub fn Drawing.cut_parts(d: Drawing, other: Drawing) -> Vec<Drawing> fails { Dra
         .Err(.Nothing) => { return [] }
         .Err(e) => fail e
     }
-    [p.drawing() for p in gather_profiles(loops)?]
+    match (try gather_profiles(loops)) {
+        .Ok(profiles) => [p.drawing() for p in profiles]
+        .Err(.Shape(.SelfCrossing)) => fail .Touching(loops_meeting(loops, true) ?? loops[0].curves[0].from_point())
+        .Err(e) => fail e
+    }
 }
 
 /// The parts of a drawing that are thinner than `width`, such as strokes that a printer leaves out
@@ -39,30 +45,64 @@ pub fn Drawing.thin_parts(d: Drawing, width: f64) -> Vec<Drawing> fails { Drawin
         .Err(.Nothing) => { return [p.drawing() for p in own.profiles] }
         .Err(e) => fail e
     }
+    let (rim, cut) = (Edges.new(own), Edges.new(wide))
     let out: Vec<Drawing> = []
-    for part in own.cut_parts(wide)? {
-        if part.has_facing_edges(own, wide) { out.push(part.clone()) }
-    }
+    for part in own.cut_parts(wide)? { if part.is_thin(rim, cut) { out.push(part.clone()) } }
     out
 }
 
-/// Whether two edges that the part has from `whole`, and not from what was cut away, face each other
-fn Drawing.has_facing_edges(d: Drawing, whole: Drawing, cut: Drawing) -> bool {
-    let ways: Vec<V2> = []
-    for l in d.loops() {
-        for c in l.curves {
-            // beside a corner that is nearly straight, both are closer than points can be told apart
-            if whole.edge_gap(c.at(0.5)) < cut.edge_gap(c.at(0.5)) { for t in [0.0f64, 0.25, 0.5, 0.75, 1.0] { ways.push(c.heading(t)) } }
-        }
-    }
-    let least = -std.f64.cos(THIN_CORNER * std.f64.PI / 180.0)
-    for a in ways { for b in ways { if a.dot(b) < least { return true } } }
-    false
+/// All loops of a drawing with the boxes around them
+struct Edges { loops: Vec<Loop>, boxes: Vec<Bounds2> }
+
+fn Edges.new(d: Drawing) -> Edges {
+    let loops = d.loops()
+    let boxes = [l.bounds() for l in loops]
+    Edges { loops, boxes }
 }
 
 /// The distance from a point to the nearest edge
-fn Drawing.edge_gap(d: Drawing, p: V2) -> f64 {
+fn Edges.gap(e: Edges, p: V2) -> f64 {
     let near = std.f64.INFINITY
-    for l in d.loops() { near = near.min(l.nearest(p).distance) }
+    for i in 0..e.loops.len() { if e.boxes[i].comes_within(Bounds2.around(p), near) { near = near.min(e.loops[i].nearest(p).distance) } }
     near
+}
+
+/// Whether no disc gets through this part of `rim`, the outline of the whole, that `cut` leaves over
+///
+/// A disc cannot pass where the part touches the rim in two places, or where the discs on both sides leave a
+/// corner between them. The tip of a corner touches the rim in one place, and so does the end of a stroke, where the
+/// rim turns back
+fn Drawing.is_thin(d: Drawing, rim: Edges, cut: Edges) -> bool {
+    let places: u64 = 0
+    let ways: Vec<V2> = []
+    for l in d.loops() {
+        // whether each edge comes from the rim. Beside a corner that is nearly straight nobody can tell
+        let from_rim: Vec<Option<bool>> = []
+        for c in l.curves {
+            let (near, far): (f64, f64) = (0.0, 0.0)
+            for t in [0.25f64, 0.5, 0.75] {
+                near = near.max(rim.gap(c.at(t)))
+                far = far.max(cut.gap(c.at(t)))
+            }
+            from_rim.push(if near.max(far) <= 10.0 * MEET { .None } else { .Some(near < far) })
+        }
+        let n = l.curves.len()
+        let known: Vec<u64> = [k for k in 0..n if from_rim[k].is_some()]
+        for j in 0..known.len() {
+            let (k, next) = (known[j], known[(j + 1) % known.len()])
+            if from_rim[k] == .Some(true) {
+                for t in [0.0f64, 0.25, 0.5, 0.75, 1.0] { ways.push(l.curves[k].heading(t)) }
+                if from_rim[next] == .Some(false) { places += 1 }
+            } else if from_rim[next] == .Some(false) && next == (k + 1) % n {
+                let (a, b) = (l.curves[k].heading(1.0), l.curves[next].heading(0.0))
+                if a.dot(b) < 0.0 || a.cross(b).abs() > DISC_CORNER { return true }
+            }
+        }
+        // a loop that is all rim
+        if known.len() > 0 && !known.any({ k => from_rim[k] == .Some(false) }) { places += 1 }
+    }
+    if places > 1 { return true }
+    let least = -std.f64.cos(THIN_CORNER * std.f64.PI / 180.0)
+    for a in ways { for b in ways { if a.dot(b) < least { return true } } }
+    false
 }

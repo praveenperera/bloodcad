@@ -7,21 +7,37 @@ const STROKE_LETTERS: str = "A B C D E F G H I J K L M N O P Q R S T U V W X Y Z
 struct StrokeTally { runs: u64, faults: Vec<str>, touching: u64, thin: Vec<str> }
 
 /// Opens every letter by every distance and looks for thin strokes. All distances are for letters 12 mm tall
-fn stroke_campaign(font: cad.Font, letters: str, distances: [f64]) -> StrokeTally fails { cad.FontError, cad.TextError, cad.ShapeError } {
+fn stroke_campaign(font: cad.Font, letters: str, distances: [f64]) -> StrokeTally
+needs { std.tasks.Tasks } fails { cad.FontError, cad.TextError, cad.ShapeError } {
+    let drawn: Vec<(str, cad.Drawing)> = []
+    for c in letters.split(" ") { drawn.push((c.clone(), font.draw(c, .{ size: 16.5 })?.profiles()[0].drawing())) }
+    let far: Vec<f64> = [w for w in distances]
     let t = StrokeTally { runs: 0, faults: [], touching: 0, thin: [] }
-    for c in letters.split(" ") {
-        let d = font.draw(c, .{ size: 16.5 })?.profiles()[0].drawing()
-        for far in distances {
-            t.runs += 1
-            match (try t.open_letter(d, far, "$c by $far")) { .Ok(_) => {}, .Err(e) => { t.faults.push("$c by $far: ${std.text.show(e)}") } }
-        }
+    for one in std.tasks.par_map_dynamic(drawn, 1, { l => stroke_letter(l.1, l.0, far) }) {
+        t.runs += one.runs
+        t.touching += one.touching
+        for f in one.faults { t.faults.push(f.clone()) }
+        for n in one.thin { t.thin.push(n.clone()) }
     }
     t
 }
 
-fn StrokeTally.open_letter(mut t: StrokeTally, d: cad.Drawing, far: f64, name: str) fails { cad.DrawingError } {
+/// One letter with all distances
+fn stroke_letter(d: cad.Drawing, name: str, distances: [f64]) -> StrokeTally {
+    let t = StrokeTally { runs: 0, faults: [], touching: 0, thin: [] }
+    let narrow: f64 = match (try d.widths()) { .Ok(w) => w.thinnest_stroke.width, .Err(_) => { t.faults.push("$name has no widths"); 0.0 } }
+    for far in distances {
+        t.runs += 1
+        match (try t.open_letter(d, far, narrow, "$name by $far")) { .Ok(_) => {}, .Err(e) => { t.faults.push("$name by $far: ${std.text.show(e)}") } }
+    }
+    t
+}
+
+/// `narrow` is the width of the thinnest stroke, measured in another way
+fn StrokeTally.open_letter(mut t: StrokeTally, d: cad.Drawing, far: f64, narrow: f64, name: str) fails { cad.DrawingError } {
     let thin = d.thin_parts(2.0 * far)?
     if thin.len() > 0 { t.thin.push(name.clone()) }
+    if thin.len() == 0 && narrow < 2.0 * far - 0.03 { t.faults.push("$name: a stroke of $narrow mm is not found") }
     let small = match (try d.offset(-far)) { .Ok(s) => s, .Err(.Nothing) => { return }, .Err(e) => fail e }
     let wide = small.offset(far)?
     let parts = d.cut_parts(wide)?

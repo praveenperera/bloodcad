@@ -123,10 +123,11 @@ wrong, and no solid was damaged. Besides these, 744 results were refused because
 outlines met in a single corner.
 
 `stress strokes` opens the capitals and digits of a bold font: it shrinks each
-letter by 12 distances, grows it again and takes the result away from the letter.
-All 432 cases come out right. In 26 of them two parts that are cut off meet in a
-corner of the letter, so `cut` refuses them and `cut_parts` returns them one by
-one.
+letter by 20 distances up to 1.97 mm, grows it again and takes the result away
+from the letter. All 720 cases come out right, and every stroke that
+`Drawing.widths` measures as too thin is found. In 63 cases two parts that are cut
+off meet in a corner of the letter, so `cut` refuses them and `cut_parts` returns
+them one by one.
 
 `stress grilles 71` cuts 5,041 holes into a plate, once as a honeycomb and once
 with round holes of twelve sides. Both come out as one sound solid of the right

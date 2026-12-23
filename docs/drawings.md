@@ -65,7 +65,8 @@ fn frame() -> cad.Solid fails { cad.ShapeError, cad.DrawingError } {
   [Drawing.widths](text.md#strokes-and-gaps) gives the width of the thinnest
   stroke instead
 - `cut_parts` is a `cut` that returns every part as a drawing of its own. It also
-  works where parts meet in a corner
+  works where parts meet in a corner. A part that runs around a hole and meets itself in
+  a point ends 0.001 mm before it
 - `moved` takes an `Affine2`: `shift`, `turn_about`, `scale`, `mirror` or
   `stretch`. `copies` makes a pattern
 
@@ -93,9 +94,9 @@ meets another one.
   would hang together along a line. The error holds the place, and so does
   `Unclear`
 - Points closer than 0.00002 mm become one. Combining drawings can also remove
-  holes, slots and strips that are thinner than 0.00005 mm. Strips thinner than
-  about 0.0001 mm can be refused, as facets on both sides would cross. Between
-  round edges with a radius of 1 m the limit is about 0.001 mm
+  slots and strips thinner than 0.00005 mm and holes smaller than 0.0001 mm.
+  Strips thinner than about 0.0001 mm can be refused, as facets on both sides
+  would cross. Between round edges with a radius of 1 m the limit is about 0.001 mm
 - A drawing holds up to 500,000 points, which is about 10,000 round holes of 3 mm.
   More fail with `TooManyPoints`, which names the count and the limit. Holes with
   few sides, such as a honeycomb, need far fewer points

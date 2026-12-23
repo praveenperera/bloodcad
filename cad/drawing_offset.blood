@@ -178,9 +178,9 @@ fn path_tangent(from: V2, heading: V2, to: V2) -> Curve {
 
 /// The same drawing out of lines and circular arcs only, which follow the curves within `fit` mm
 ///
-/// Ellipses and Beziers become arcs that run smoothly into each other. Fails with `TooFine` when the
+/// Ellipses and Beziers become arcs that run smoothly into each other. Fails with `TooManyPoints` when the
 /// drawing would need more than `most` lines and arcs, as machines that read them can have a limit
-pub fn Drawing.as_arcs(d: Drawing, fit: f64 = OFFSET_FIT, most: u64 = MOST_POINTS) -> Drawing fails { DrawingError } {
+pub fn Drawing.as_arcs(d: Drawing, fit: f64 = OFFSET_FIT, most: u64 = MOST_DRAWN) -> Drawing fails { DrawingError } {
     if !(fit >= MEET && fit <= REACH) { fail .BadSize }
     let loops: Vec<Loop> = []
     let count: u64 = 0
@@ -189,10 +189,10 @@ pub fn Drawing.as_arcs(d: Drawing, fit: f64 = OFFSET_FIT, most: u64 = MOST_POINT
             let curves: Vec<Curve> = []
             for c in l.curves { for a in drawing_shaped(try c.as_arcs(fit))? { curves.push(a) } }
             count += curves.len()
-            if count > most { fail .Shape(.TooFine) }
             loops.push(Loop.from_curves(curves)?)
         }
     }
+    if count > most { fail .Shape(.TooManyPoints(Excess { count, most })) }
     // arcs may leave the curves by `fit`, which has to be too little for loops to meet
     Drawing.from_loops(loops)?
 }
