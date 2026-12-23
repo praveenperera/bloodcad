@@ -252,3 +252,17 @@ test "a drawing with too many points says how many" {
     let most: u64 = 500_000
     assert facets > most && (try Drawing.from_loops(loops)).err() == .Some(DrawingError.Shape(.TooManyPoints(Excess { count: facets, most })))
 }
+
+test "separate parts count together for the limit" {
+    let disc = Loop.circle(10_000.0)?
+    let discs: Vec<Loop> = []
+    for i in 0u64..16 { for j in 0u64..16 { discs.push(disc.moved(Affine2.shift(21_000.0 * i.to_f64(), 21_000.0 * j.to_f64()))?) } }
+    let count: u64 = 0
+    for n in disc.facets(Tolerance.standard()) { count += 256 * n }
+    let most: u64 = 500_000
+    assert count > most
+    let refusal: Option<DrawingError> = .Some(DrawingError.Shape(.TooManyPoints(Excess { count, most })))
+    assert (try Drawing.from_loops(discs)).err() == refusal
+    // here a circle comes out of the Boolean in pieces, which need other numbers of facets
+    assert (try Drawing.filled(discs)).err() is .Some(.Shape(.TooManyPoints(_)))
+}
