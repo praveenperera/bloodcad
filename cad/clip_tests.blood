@@ -16,3 +16,105 @@ test "a hole level with corners of the outline leaves no flat triangle" {
         }
     }
 }
+
+/// Whether the triangles fill the region once: as many as there have to be, none flat or turned over, and with
+/// the area of the region together
+fn is_filled(move loops: Vec<Vec<V2>>) -> bool fails { ShapeError } {
+    let r = Region.new(move loops)?
+    let points: Vec<V2> = []
+    let area: f64 = 0.0
+    for l in r.loops {
+        area += polygon_area(l)
+        for p in l { points.push(p) }
+    }
+    let t = r.triangles()
+    let sum: f64 = 0.0
+    for i in 0..(t.len() / 3) {
+        let a = points[t[3 * i]]
+        let twice = points[t[3 * i + 1]].minus(a).cross(points[t[3 * i + 2]].minus(a))
+        if twice <= 1e-9 { return false }
+        sum += twice / 2.0
+    }
+    t.len() / 3 == points.len() + 2 * r.loops.len() - 4 && near(sum, area, 1e-9 * area)
+}
+
+/// A round outline whose radius swings by `swing` with every corner. Holes run clockwise
+fn cog(at: V2, radius: f64, corners: u64, swing: f64, hole: bool) -> Vec<V2> {
+    Vec.from_fn<V2>(corners) { i =>
+        let turn = 2.0 * std.f64.PI * i.to_f64() / corners.to_f64()
+        let r = radius + (if i % 2 == 0 { swing } else { -swing })
+        at.plus(v2(r * std.f64.cos(turn), (if hole { -r } else { r }) * std.f64.sin(turn)))
+    }
+}
+
+test "grids of holes are filled around each hole" {
+    for (rows, columns, shift) in [(1u64, 30u64, 0.0f64), (12, 12, 0.0), (12, 12, 5.0), (20, 9, 0.013)] {
+        for corners in [4u64, 7, 48] {
+            let loops: Vec<Vec<V2>> = []
+            let (w, h) = (10.0 * columns.to_f64() + 10.0, 10.0 * rows.to_f64())
+            loops.push([v2(0.0, 0.0), v2(w, 0.0), v2(w, h), v2(0.0, h)])
+            for i in 0..rows { for j in 0..columns {
+                // rows that are level, staggered or almost level
+                let at = v2(10.0 * j.to_f64() + 5.0 + (if i % 2 == 0 { 0.0 } else { shift }), 10.0 * i.to_f64() + 5.0 + shift * 0.01 * j.to_f64() / columns.to_f64())
+                loops.push(cog(at, 4.0, corners, 0.0, true))
+            } }
+            assert is_filled(move loops)?
+        }
+    }
+}
+
+test "long outlines with teeth and toothed holes are filled" {
+    for (corners, swing) in [(201u64, 0.0f64), (2000, 0.0), (400, 3.0), (2000, 0.7)] {
+        let loops: Vec<Vec<V2>> = []
+        loops.push(cog(v2(3.0, -2.0), 50.0, corners - corners % 2, swing, false))
+        for k in 0u64..6 {
+            let turn = std.f64.PI * k.to_f64() / 3.0
+            loops.push(cog(v2(3.0 + 28.0 * std.f64.cos(turn), -2.0 + 28.0 * std.f64.sin(turn)), 10.0, 300, swing, true))
+        }
+        assert is_filled(move loops)?
+    }
+}
+
+test "islands in holes keep their own holes" {
+    // three plates in each other, each with a ring of small holes, in an order that mixes them up
+    let loops: Vec<Vec<V2>> = []
+    let holes: u64 = 0
+    for (radius, wide) in [(20.0f64, 25.0f64), (80.0, 85.0), (50.0, 55.0)] {
+        for k in 0u64..12 {
+            let turn = std.f64.PI * (k.to_f64() + 0.5) / 6.0
+            loops.push(cog(v2(radius * std.f64.cos(turn), radius * std.f64.sin(turn)), 2.0, 30, 0.0, true))
+        }
+        loops.push(cog(v2(0.0, 0.0), wide, 240, 0.0, false))
+        holes += 12
+        // the hole that the next smaller plate lies in
+        if radius > 20.0 {
+            loops.push(cog(v2(0.0, 0.0), radius - 10.0, 240, 0.0, true))
+            holes += 1
+        }
+    }
+    let clipper = Clipper.new()
+    let points: Vec<V2> = []
+    let area: f64 = 0.0
+    for l in loops {
+        let start = points.len()
+        area += polygon_area(l)
+        for i in 0..l.len() {
+            clipper.add(l[i], start + i, .Edge(2 * (start + i)), start + (i + 1) % l.len())
+            points.push(l[i])
+        }
+        clipper.close_loop(start)
+    }
+    clipper.next_edge = points.len()
+    let weave = Weave.new()
+    clipper.clip(mut weave)
+    let t = weave.corners
+    assert t.len() / 3 == points.len() + 2 * holes - 2 * 3
+    let sum: f64 = 0.0
+    for i in 0..(t.len() / 3) {
+        let a = points[t[3 * i]]
+        let twice = points[t[3 * i + 1]].minus(a).cross(points[t[3 * i + 2]].minus(a))
+        assert twice > 1e-9
+        sum += twice / 2.0
+    }
+    assert near(sum, area, 1e-6)
+}

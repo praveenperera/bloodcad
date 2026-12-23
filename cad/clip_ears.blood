@@ -1,0 +1,214 @@
+namespace cad
+
+/// Most corners of a loop, or of all loops together, that are still looked through one by one. An index only
+/// pays off above that
+const SCANNED: u64 = 200
+
+/// What a point means for cutting off a corner
+@derive(Copy, Eq) enum Hindrance { None, Close, Blocks }
+
+/// A corner `b` that could be cut off along the line from `a` to `d`
+@derive(Copy) struct Ear { a: V2, b: V2, d: V2 }
+
+/// What is known of a corner without looking at other points
+@derive(Copy) enum Rating { Known(f64), Open(Ear) }
+
+fn Ear.hindrance(e: Ear, p: V2) -> Hindrance {
+    let (a, b, d) = (e.a, e.b, e.d)
+    if p.x == a.x && p.y == a.y || p.x == b.x && p.y == b.y || p.x == d.x && p.y == d.y { return .None }
+    let gap = left_of(a, d, p)
+    if gap > SPECK || left_of(a, b, p) <= FLAT || left_of(b, d, p) <= FLAT { return .None }
+    // a point on the cut itself also blocks, it would leave a flat triangle behind
+    if gap <= FLAT { .Blocks } else { .Close }
+}
+
+/// The quality of the triangle, where `close` tells that a point lies just beyond the cut
+fn Ear.quality(e: Ear, close: bool) -> f64 {
+    let longest = e.b.minus(e.a).len().max(e.d.minus(e.b).len()).max(e.d.minus(e.a).len())
+    let quality = e.a.minus(e.b).cross(e.d.minus(e.b)).abs() / (longest * longest)
+    // such a point leaves a triangle that a file could not hold, so other ears go first
+    if close { quality * 1e-9 } else { quality }
+}
+
+/// The directions of the three lines around an ear, with a length of 1
+@derive(Copy) struct EarLines { cut: V2, one: V2, two: V2 }
+
+/// The direction from one point to another, which is not the same
+fn unit_way(a: V2, b: V2) -> V2 {
+    let d = b.minus(a)
+    d.times(1.0 / d.len())
+}
+
+fn Ear.lines(e: Ear) -> EarLines { EarLines { cut: unit_way(e.a, e.d), one: unit_way(e.a, e.b), two: unit_way(e.b, e.d) } }
+
+/// Whether no point of a box can hinder the ear
+fn Ear.misses(e: Ear, lines: EarLines, box: Bounds) -> bool {
+    -lines.cut.farthest_left(e.a, box, -1.0) > SPECK + FLAT || lines.one.farthest_left(e.a, box, 1.0) <= 0.0
+        || lines.two.farthest_left(e.b, box, 1.0) <= 0.0
+}
+
+/// How far a box reaches to the left of a line, or to the right of it when `side` is -1
+fn V2.farthest_left(way: V2, from: V2, box: Bounds, side: f64) -> f64 {
+    let (x, y) = (-way.y * side, way.x * side)
+    x * ((if x > 0.0 { box.high.x } else { box.low.x }) - from.x) + y * ((if y > 0.0 { box.high.y } else { box.low.y }) - from.y)
+}
+
+/// The corners of one long loop, to find those near an ear and the best ear without looking at all of them
+///
+/// Corners keep their `place` in the loop as others are cut off
+struct EarIndex {
+    tree: BoxTree
+    /// The branch above every node of the tree
+    above: Vec<u64>
+    /// The leaf that holds the corner at a place
+    leaf: Vec<u64>
+    /// How many corners are left below every node of the tree
+    left: Vec<u64>
+    /// The place of a corner by its number in the clipper, and back
+    place: Vec<u64>
+    corner: Vec<u64>
+    points: Vec<V2>
+    quality: Vec<f64>
+    /// The first place with the best quality below every node of a binary tree. The places themselves start at `base`
+    best: Vec<u64>
+    base: u64
+    stack: Vec<u64>
+}
+
+/// The quality of a place without a corner, which is worse than that of any corner
+const CUT_OFF: f64 = -2.0
+
+/// For a loop that is short enough to look through
+fn EarIndex.none() -> EarIndex {
+    EarIndex { tree: BoxTree.new([]), above: [], leaf: [], left: [], place: [], corner: [], points: [], quality: [], best: [], base: 0, stack: [] }
+}
+fn EarIndex.is_used(x: EarIndex) -> bool { x.base > 0 }
+
+fn EarIndex.new(nodes: [Node], head: u64) -> EarIndex {
+    let corner: Vec<u64> = []
+    let place: Vec<u64> = Vec.filled(nodes.len(), 0u64)
+    let points: Vec<V2> = []
+    let boxes: Vec<Bounds> = []
+    let i = head
+    loop {
+        place[i] = corner.len()
+        corner.push(i)
+        let p = nodes[i].at
+        points.push(p)
+        boxes.push(Bounds { low: v3(p.x, p.y, 0.0), high: v3(p.x, p.y, 0.0) })
+        i = nodes[i].next
+        if i == head { break }
+    }
+    let n = corner.len()
+    let tree = BoxTree.new(move boxes)
+    let above: Vec<u64> = Vec.filled(tree.nodes.len(), 0u64)
+    let left: Vec<u64> = Vec.filled(tree.nodes.len(), 0u64)
+    let leaf: Vec<u64> = Vec.filled(n, 0u64)
+    for t in 0..tree.nodes.len() {
+        match tree.nodes[t].kind {
+            .Leaf { first, count } => { for k in first..(first + count) { leaf[tree.order[k]] = t } }
+            .Branch { right } => {
+                above[t + 1] = t
+                above[right] = t
+            }
+        }
+    }
+    let base: u64 = 1
+    while base < n { base *= 2 }
+    let index = EarIndex {
+        tree, above, leaf, left, place, corner, points
+        quality: Vec.from_fn<f64>(base) { k => if k < n { BLOCKED } else { CUT_OFF } }
+        best: Vec.from_fn<u64>(2 * base) { k => if k >= base { k - base } else { 0 } }
+        base
+        stack: []
+    }
+    for k in 1..base { index.best[base - k] = index.best[2 * (base - k)] }
+    for k in 0..n { index.count(k, true) }
+    index
+}
+
+/// Adds the corner at a place to the counts of the tree, or takes it away
+fn EarIndex.count(mut x: EarIndex, place: u64, add: bool) {
+    let t = x.leaf[place]
+    loop {
+        if add { x.left[t] += 1 } else { x.left[t] -= 1 }
+        if t == 0 { break }
+        t = x.above[t]
+    }
+}
+
+/// Notes how good a corner is
+fn EarIndex.rate(mut x: EarIndex, corner: u64, quality: f64) {
+    let place = x.place[corner]
+    x.quality[place] = quality
+    let k = (x.base + place) / 2
+    while k > 0 {
+        let (one, two) = (x.best[2 * k], x.best[2 * k + 1])
+        x.best[k] = if x.quality[two] > x.quality[one] { two } else { one }
+        k /= 2
+    }
+}
+
+/// Forgets a corner that is cut off
+fn EarIndex.remove(mut x: EarIndex, corner: u64) {
+    x.count(x.place[corner], false)
+    x.rate(corner, CUT_OFF)
+}
+
+/// The best corner, and the first one from `head` on if several are as good
+fn EarIndex.best_from(x: EarIndex, head: u64) -> u64 {
+    let start = x.place[head]
+    let found = start
+    // from the start to the end, and then the places before it
+    for (first, end) in [(start, x.base), (0u64, start)] {
+        let low = first + x.base
+        let high = end + x.base
+        let late: Vec<u64> = []
+        while low < high {
+            if low % 2 == 1 {
+                if x.quality[x.best[low]] > x.quality[found] { found = x.best[low] }
+                low += 1
+            }
+            if high % 2 == 1 {
+                high -= 1
+                late.push(high)
+            }
+            low /= 2
+            high /= 2
+        }
+        while late.try_pop() is .Some(k) { if x.quality[x.best[k]] > x.quality[found] { found = x.best[k] } }
+    }
+    x.corner[found]
+}
+
+/// How good an ear is with all corners that are left
+fn EarIndex.judge(mut x: EarIndex, ear: Ear) -> f64 {
+    let close = false
+    let lines = ear.lines()
+    x.stack.clear()
+    x.stack.push(0)
+    while x.stack.try_pop() is .Some(t) {
+        if x.left[t] == 0 { continue }
+        let node = x.tree.nodes[t]
+        if ear.misses(lines, node.bounds) { continue }
+        match node.kind {
+            .Leaf { first, count } => {
+                for k in first..(first + count) {
+                    let place = x.tree.order[k]
+                    // a corner that is gone lies on the edge of a triangle, or was one of no size
+                    if x.quality[place] == CUT_OFF { continue }
+                    match ear.hindrance(x.points[place]) {
+                        .None => {}
+                        .Close => { close = true }
+                        .Blocks => { return BLOCKED }
+                    }
+                }
+            }
+            .Branch { right } => {
+                x.stack.push(right)
+                x.stack.push(t + 1)
+            }
+        }
+    }
+    ear.quality(close)
+}

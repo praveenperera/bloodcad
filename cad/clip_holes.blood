@@ -1,0 +1,152 @@
+namespace cad
+
+/// All loops of a clipper, to find the corners in a place without walking around the loops
+///
+/// Bridges only change what follows at both of their ends. So those corners are kept in a list of their own
+struct LoopIndex {
+    /// The boxes of the edges from each corner to the next one
+    tree: BoxTree
+    /// The loop of a corner by its number
+    loop_of: Vec<u64>
+    /// The outline that a loop is or became part of
+    home: Vec<Option<u64>>
+    /// Where the edge of a corner is
+    place: Vec<EdgePlace>
+    /// Corners at the ends of the first bridges with their own tree, and those of the newest bridges
+    bridged: Vec<u64>
+    bridge_tree: BoxTree
+    newest: Vec<u64>
+    stack: Vec<u64>
+}
+
+/// The box of the edge that leaves a corner
+fn Clipper.edge_box(c: Clipper, i: u64) -> Bounds {
+    let (a, b) = (c.nodes[i].at, c.nodes[c.nodes[i].next].at)
+    Bounds { low: v3(a.x.min(b.x), a.y.min(b.y), 0.0), high: v3(a.x.max(b.x), a.y.max(b.y), 0.0) }
+}
+
+/// Where a `LoopIndex` finds the edge behind a corner
+@derive(Copy, Eq) enum EdgePlace { Outline, Bridge, Newest }
+
+/// Most corners of new bridges before they move to the tree
+const NEWEST: u64 = 256
+
+/// For loops that are short enough to walk around
+fn LoopIndex.none() -> LoopIndex {
+    LoopIndex { tree: BoxTree.new([]), loop_of: [], home: [], place: [], bridged: [], bridge_tree: BoxTree.new([]), newest: [], stack: [] }
+}
+fn LoopIndex.is_used(x: LoopIndex) -> bool { x.loop_of.len() > 0 }
+
+fn LoopIndex.new(c: Clipper) -> LoopIndex {
+    let loop_of: Vec<u64> = Vec.filled(c.nodes.len(), 0u64)
+    for l in 0..c.loops.len() {
+        let i = c.loops[l]
+        loop {
+            loop_of[i] = l
+            i = c.nodes[i].next
+            if i == c.loops[l] { break }
+        }
+    }
+    let home: Vec<Option<u64>> = Vec.from_fn<Option<u64>>(c.loops.len()) { _ => .None }
+    let boxes = Vec.from_fn<Bounds>(c.nodes.len()) { i => c.edge_box(i) }
+    LoopIndex {
+        tree: BoxTree.new(move boxes), loop_of, home
+        place: Vec.filled(c.nodes.len(), EdgePlace.Outline)
+        bridged: [], bridge_tree: BoxTree.new([]), newest: [], stack: []
+    }
+}
+
+/// Every corner of an outline whose edge touches the box. Without an index, all corners
+fn LoopIndex.near(mut x: LoopIndex, c: Clipper, head: u64, box: Bounds, mut found: Vec<u64>) {
+    found.clear()
+    if !x.is_used() {
+        let i = head
+        loop {
+            found.push(i)
+            i = c.nodes[i].next
+            if i == head { return }
+        }
+    }
+    let all: Vec<u64> = []
+    x.touching(c, box, mut all)
+    for i in all { if x.home[x.loop_of[i]] == .Some(head) { found.push(i) } }
+}
+
+/// Every corner of all loops whose edge touches the box, once each
+fn LoopIndex.touching(mut x: LoopIndex, c: Clipper, box: Bounds, mut found: Vec<u64>) {
+    let old: Vec<u64> = []
+    x.tree.collect(box, mut x.stack, mut old)
+    // a bridge changes the edges behind its ends, so a tree can hold older ones
+    for i in old { if x.place[i] == .Outline { found.push(i) } }
+    old.clear()
+    x.bridge_tree.collect(box, mut x.stack, mut old)
+    for k in old { if x.place[x.bridged[k]] == .Bridge { found.push(x.bridged[k]) } }
+    for i in x.newest { if c.edge_box(i).touches(box) { found.push(i) } }
+}
+
+/// The smallest outline around a point
+fn LoopIndex.outline_around(mut x: LoopIndex, c: Clipper, outer: [(u64, f64)], p: V2) -> Option<u64> {
+    let home: Option<u64> = .None
+    let smallest = std.f64.INFINITY
+    if !x.is_used() {
+        for (head, area) in outer {
+            if area < smallest && c.encloses(head, p) {
+                smallest = area
+                home = .Some(head)
+            }
+        }
+        return home
+    }
+    let found: Vec<u64> = []
+    x.touching(c, Bounds { low: v3(p.x, p.y, 0.0), high: v3(std.f64.INFINITY, p.y, 0.0) }, mut found)
+    // an outline goes around the point if it passes an odd number of times to the right of it
+    let passed: Vec<u64> = []
+    for i in found {
+        if c.passes_right(i, p) && x.home[x.loop_of[i]] is .Some(head) { passed.push(head) }
+    }
+    for (head, area) in outer {
+        if passed.len() == 0 { break }
+        let times: u64 = 0
+        for h in passed { if h == head { times += 1 } }
+        if area < smallest && times % 2 == 1 {
+            smallest = area
+            home = .Some(head)
+        }
+    }
+    home
+}
+
+/// Notes that a hole is now part of an outline, through a bridge between two corners
+///
+/// The two newest corners of the clipper are the copies of `corner` and `hole`
+fn LoopIndex.absorb(mut x: LoopIndex, c: Clipper, head: u64, corner: u64, hole: u64) {
+    if !x.is_used() { return }
+    x.home[x.loop_of[hole]] = .Some(head)
+    x.loop_of.push(x.loop_of[corner])
+    x.loop_of.push(x.loop_of[hole])
+    x.place.push(.Outline)
+    x.place.push(.Outline)
+    for i in [corner, hole, c.nodes.len() - 2, c.nodes.len() - 1] {
+        if x.place[i] != .Newest { x.newest.push(i) }
+        x.place[i] = .Newest
+    }
+    if x.newest.len() < NEWEST { return }
+    let all: Vec<u64> = [i for i in x.bridged if x.place[i] == .Bridge]
+    for i in x.newest {
+        x.place[i] = .Bridge
+        all.push(i)
+    }
+    x.newest.clear()
+    let boxes: Vec<Bounds> = [c.edge_box(i) for i in all]
+    x.bridge_tree = BoxTree.new(move boxes)
+    x.bridged = all
+}
+
+/// Notes that a loop is an outline of its own
+fn LoopIndex.stand(mut x: LoopIndex, head: u64) { if x.is_used() { x.home[x.loop_of[head]] = .Some(head) } }
+
+/// Whether the edge from a corner passes to the right of a point
+fn Clipper.passes_right(c: Clipper, i: u64, p: V2) -> bool {
+    let (a, b) = (c.nodes[i].at, c.nodes[c.nodes[i].next].at)
+    (a.y > p.y) != (b.y > p.y) && p.x < a.x + (b.x - a.x) * (p.y - a.y) / (b.y - a.y)
+}
