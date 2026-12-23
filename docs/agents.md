@@ -32,12 +32,13 @@ files that OrcaSlicer opens.
   curl -fsSL https://raw.githubusercontent.com/praveenperera/bloodcad/master/scripts/bloodcad.sh | sh -s -- new bitstand
   ```
 
-  Then `./bloodcad.sh check bitstand` builds and checks, `./bloodcad.sh ready bitstand` does everything before a print, and
+  Then `./bloodcad.sh check bitstand` builds and checks, `./bloodcad.sh ready bitstand` does everything before a print and writes
+  `bitstand/print/bitstand.3mf`, the file to open. With other sizes, as in `bits=5`, it is `out/bitstand/bitstand.3mf`.
   `./bloodcad.sh guide` is the command from above. [start.md](start.md) has the rest.
 
 ## Before you hand it over
 
-- `check --ends` passes, so every size works at both ends of its range
+- `check --ends` passes, or in your own folder `./bloodcad.sh check bitstand --ends`: every size works at both ends of its range
 - Each `WARN` has an answer: another way up, supports, a brim, or a reason why it prints
 - You looked at `pictures/overview.png`, and each feature of the request is there, on the right side and open where it should be
 - OrcaSlicer sliced the 3MF file. `ready` does that. In a clone it is `verify/orca/check.sh FILE.3mf`, which needs Docker

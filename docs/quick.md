@@ -18,7 +18,7 @@ In your own folder, [once set up](start.md#start), with your program in `mypart/
 ```
 ./bloodcad.sh new mypart             # a starter to replace
 ./bloodcad.sh check mypart width=90  # sizes, volume, thinnest wall, faults
-./bloodcad.sh ready mypart           # also tests, OrcaSlicer, files in mypart/print/
+./bloodcad.sh ready mypart  # also tests and slices. Open mypart/print/mypart.3mf
 ```
 
 In a clone, [once set up](start.md#set-up):
