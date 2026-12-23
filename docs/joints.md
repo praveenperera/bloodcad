@@ -11,7 +11,7 @@ fn case() -> cad.Joint fails { cad.ShapeError, cad.JointError, cad.MotionError, 
     // your own parts lie on the bed too, and overlap the leaves
     let floor = cad.box(40.0, 30.0, 2.4, .Corner(cad.v3(0.0, -36.0, 0.0)))?
     let lid = cad.box(40.0, 30.0, 2.4, .Corner(cad.v3(0.0, 6.0, 0.0)))?
-    let whole = cad.Joint { first: cad.union(j.first, floor)?, second: cad.union(j.second, lid)?, ..j }
+    let whole = j.join_first(floor)?.join_second(lid)?
     // the lid folds over the box with 0.3 mm to spare, also with your own parts
     whole.check()?
     whole
@@ -36,14 +36,17 @@ fn case() -> cad.Joint fails { cad.ShapeError, cad.JointError, cad.MotionError, 
 
 - Both solids of a `Joint` stand on z = 0 the way they print. Nothing leans out by
   more than 45 degrees. Only the flat roof of a level hole has to bridge a gap, which
-  is 0.8 times as wide as the radius of the hole. Join your own part to a half without
-  turning it over, or it will need support
+  is 0.8 times as wide as the radius of the hole. `first` and `second`
+  give them
+- `join_first` and `join_second` add your own part to a half, and `cut_first` and
+  `cut_second` cut a shape out of it. Do not turn the half over, or it will need support
 - `place` puts the second half into the first one. If `in_place` is true, both print
   together and are in place already
 - `way_in` is how the halves go together, and `travel` how they move after that
 - `holds` lists the directions in which they cannot come apart
 - `extra` is a third part that stays with the first half: the pin or the keeper
-- `assembly` makes a tree of named parts that `print` can write
+- `assembly` makes a tree of named parts that `print` can write. The names start with
+  that of the joint, so several joints fit into one tree
 - A `Pocket` also has a `cutter`, to cut the same pocket into your own part
 
 ## What is checked
@@ -51,7 +54,8 @@ fn case() -> cad.Joint fails { cad.ShapeError, cad.JointError, cad.MotionError, 
 `Joint.check` moves the halves with the check for [motion](mechanisms.md#motion). It
 proves that they go together, that they keep their clearance over the whole range, and
 that they stop in every direction of `holds`. Call it again after you join your own
-parts. It takes about a second in a release build and several in a debug build.
+parts. It takes about a second in a release build and several in a debug build. Round
+halves turn by one facet only, but by the whole range once you add to them.
 
 A function refuses sizes that do not work, and the error names the size:
 
@@ -82,7 +86,7 @@ needs less.
 | `snap_ring` | The rim of the cap stretches around a stiff plug: bead / radius |
 | `ball_joint` | Each finger bends as a beam. Its curve counts as thickness, so real fingers need less |
 
-`forced` has both halves in their most bent state, and `check` proves that they pass
+`forced` gives both halves in their most bent state, with your own parts, and `check` proves that they pass
 each other like that.
 
 ## Limits

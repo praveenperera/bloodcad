@@ -6,7 +6,7 @@ namespace stress
 fn joint_faults(name: str, j: cad.Joint, moves: bool = true) -> str
 fails { cad.ShapeError, cad.StlError, check.StlError, cad.MotionError, cad.JointFault } {
     let out = ""
-    let parts: Vec<cad.Solid> = [j.first.clone(), j.second.clone()]
+    let parts: Vec<cad.Solid> = [j.first(), j.second()]
     if j.extra is .Some(e) { parts.push(e.solid.clone()) }
     for s in parts {
         let found = flaws(s)?

@@ -75,12 +75,12 @@ pub struct JointExtra {
 /// Two halves that move against each other or hold each other
 ///
 /// All solids are given the way they print: they stand on z = 0, and need no support in that direction. Only
-/// the flat roofs of small holes have to bridge a gap. Join each half with your own part, and keep the direction
+/// the flat roofs of small holes have to bridge a gap. `join_first` and `join_second` add your own parts, and keep
+/// what `check` knows about the joint right
 pub struct Joint {
-    /// The half that stays
-    pub first: Solid
-    /// The half that moves
-    pub second: Solid
+    // private, as a change of a half also has to reach its forced shape and the range that is checked
+    priv first: Solid
+    priv second: Solid
     /// Where the second half goes in the first when they are together
     pub place: Placement
     /// Both halves print at once, already together. `place` does not move the second half then
@@ -88,7 +88,7 @@ pub struct Joint {
     pub extra: Option<JointExtra> = .None
     /// How the second half gets to its place, one movement after the other
     pub way_in: Vec<JointTravel> = []
-    pub forced: Option<JointForced> = .None
+    priv forced: Option<JointForced> = .None
     /// The share by which the material stretches on the way in, for a part that bends
     pub strain: Option<f64> = .None
     /// How the second half moves once it is in place
@@ -96,6 +96,34 @@ pub struct Joint {
     pub holds: Vec<JointHold> = []
     /// The least gap between the halves in mm
     pub clearance: f64
+}
+
+/// The half that stays
+pub fn Joint.first(j: Joint) -> Solid { j.first.clone() }
+/// The half that moves
+pub fn Joint.second(j: Joint) -> Solid { j.second.clone() }
+/// Both halves in their most bent state on the way in, if the joint has to be forced together
+pub fn Joint.forced(j: Joint) -> Option<JointForced> { j.forced.clone() }
+
+/// Adds your own part to the half that stays. It has to overlap that half, the way it prints
+pub fn Joint.join_first(j: Joint, part: Solid) -> Joint fails { ShapeError } { j.changed(true, part, .Union)? }
+/// Adds your own part to the half that moves. It has to overlap that half, the way it prints
+pub fn Joint.join_second(j: Joint, part: Solid) -> Joint fails { ShapeError } { j.changed(false, part, .Union)? }
+/// Cuts a shape out of the half that stays, such as a hole for a screw
+pub fn Joint.cut_first(j: Joint, shape: Solid) -> Joint fails { ShapeError } { j.changed(true, shape, .Cut)? }
+/// Cuts a shape out of the half that moves
+pub fn Joint.cut_second(j: Joint, shape: Solid) -> Joint fails { ShapeError } { j.changed(false, shape, .Cut)? }
+
+fn Joint.changed(j: Joint, first: bool, with: Solid, how: Operation) -> Joint fails { ShapeError } {
+    let new = j.clone()
+    if first { new.first = combine(j.first, with, how)? } else { new.second = combine(j.second, with, how)? }
+    if j.forced is .Some(f) {
+        let bent = if first { JointForced { first: combine(f.first, with, how)?, second: f.second.clone() } } else { JointForced { first: f.first.clone(), second: combine(f.second, with, how)? } }
+        new.forced = .Some(bent)
+    }
+    // a half with something on one side no longer looks the same after a part of a turn
+    if j.travel is .Some(t) { new.travel = .Some(JointTravel { repeats: .None, ..t.clone() }) }
+    new
 }
 
 /// The joint in motion, with the parts `first`, `second` and `extra`
@@ -152,11 +180,14 @@ fn Motion.first_fault(m: Motion, clearance: f64) -> Option<f64> fails { ShapeErr
     }
 }
 
-/// Both halves in place, as the parts `first`, `second` and `extra` of an assembly that also knows how they print
+/// Both halves in place, as an assembly that also knows how they print
+///
+/// Its parts have the name of the joint before their own, such as `lid-first`, `lid-second` and `lid-extra`, so that
+/// several joints go into one assembly
 pub fn Joint.assembly(j: Joint, name: str) -> AssemblyNode fails { AssemblyError } {
-    let whole = AssemblyNode.new(name)?.add_child(AssemblyNode.new("first")?.with_shape(j.first.clone()))?
-        .add_child(AssemblyNode.new("second")?.with_shape(j.second.clone()).with_placement(j.place))?
-    if j.extra is .Some(e) { return (move whole).add_child(AssemblyNode.new("extra")?.with_shape(e.solid.clone()).with_placement(e.place))? }
+    let whole = AssemblyNode.new(name)?.add_child(AssemblyNode.new("$name-first")?.with_shape(j.first.clone()))?
+        .add_child(AssemblyNode.new("$name-second")?.with_shape(j.second.clone()).with_placement(j.place))?
+    if j.extra is .Some(e) { return (move whole).add_child(AssemblyNode.new("$name-extra")?.with_shape(e.solid.clone()).with_placement(e.place))? }
     whole
 }
 

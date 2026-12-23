@@ -206,3 +206,40 @@ test "joints that cannot be printed or put together are refused" {
     }
     assert wrong == []
 }
+
+/// What the check says about a joint with added parts
+fn joint_verdict(j: Joint) -> str fails { ShapeError, MotionError } {
+    try { j.check()?; "ok" } catch {
+        JointFault.Blocked { step } => "blocked $step"
+        JointFault.Jams { value } => if value > 60.0 && value < 95.0 { "jams near 90" } else { "jams at $value" }
+        JointFault.Slips { hold } => "slips $hold"
+        _ => ?
+    }
+}
+
+test "a stop that is added to a round joint is found at its far angle" {
+    let j = bearing_seat(BEARING_608)?.joint
+    let stop = box(2.0, 10.0, 25.0, .Corner(v3(-1.0, 12.5, 0.0)))?
+    let side = Loop.polygon([v2(8.0, 0.0), v2(10.0, 0.0), v2(10.0, 8.0), v2(21.0, 19.0), v2(21.0, 21.0), v2(8.0, 21.0)])?
+    let arm = joint_bar(side, -0.5, 0.5)?.moved(Affine.turn_z(-90.0))?
+    let with_arm = j.join_second(arm)?
+    // the arm goes over the rim of the seat, and the stop is in its way after a quarter
+    assert joint_verdict(with_arm.join_first(stop)?)? == "jams near 90"
+}
+
+test "a wall that is added to a snap fit is in the way of the bent hook too" {
+    let j = snap_fit(SnapFitSpec { length: 15.0, thickness: 1.6, width: 6.0, grip: 0.8, allowed_strain: 0.02 })?
+    let far = box(2.0, 8.0, 6.0, .Corner(v3(-2.0, -8.0, 0.0)))?
+    let bridge = box(27.0, 2.0, 6.0, .Corner(v3(-2.0, -8.0, 0.0)))?
+    let wall = box(1.0, 14.0, 6.0, .Corner(v3(24.0, -8.0, 0.0)))?
+    let walled = j.join_first(union(union(far, bridge)?, wall)?)?
+    assert joint_verdict(walled)? == "blocked 0"
+    // and is out of the way once it is cut off again, together with the bridge that holds it
+    assert joint_verdict(walled.cut_first(box(40.0, 5.0, 8.0, .Corner(v3(-3.0, -9.0, -1.0)))?)?.cut_first(box(3.0, 20.0, 8.0, .Corner(v3(23.0, -9.0, -1.0)))?)?)? == "ok"
+}
+
+test "two joints go into one assembly" {
+    let j = pin_hinge(HingeSpec { length: 24.0, pin: 3.0, leaf: 12.0, thickness: 2.4 })?
+    let whole = AssemblyNode.new("box")?.add_child(j.assembly("left")?)?.add_child(j.assembly("right")?)?
+    assert whole.names() == ["box", "left", "left-first", "left-second", "left-extra", "right", "right-first", "right-second", "right-extra"]
+}
