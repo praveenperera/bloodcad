@@ -135,7 +135,9 @@ fn Request.parse(args: [str]) -> Request fails { UsageError } {
     let flawed = false
     let i: u64 = 0
     while i < args.len() {
-        let word = args[i].clone()
+        // `--zoom=0,0,5,8` is the same as `--zoom 0,0,5,8`
+        let equals: Option<u64> = if args[i].starts_with("--") { (try args[i].find("=")).ok() } else { .None }
+        let word = if equals is .Some(at) { "${args[i][0..at]}" } else { args[i].clone() }
         i += 1
         if word == "--help" || word == "-h" { fail UsageError.Help }
         if word == "--flawed" {
@@ -157,9 +159,11 @@ fn Request.parse(args: [str]) -> Request fails { UsageError } {
             files.push(word)
             continue
         }
-        if i == args.len() { fail UsageError.Missing { option: word } }
-        let value = args[i].clone()
-        i += 1
+        let value = if equals is .Some(at) { "${args[i - 1][(at + 1)..args[i - 1].len()]}" } else {
+            if i == args.len() { fail UsageError.Missing { option: word } }
+            i += 1
+            args[i - 1].clone()
+        }
         if word == "-o" {
             // a swapped file name must not cost the mesh
             if !value.ends_with(".png") { fail UsageError.BadValue { option: word, value } }
