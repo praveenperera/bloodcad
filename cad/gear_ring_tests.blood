@@ -63,6 +63,17 @@ test "no foot helps a ring with too few teeth" {
     assert refused == [.Some(.BadFootRelief), .Some(.BadFootRelief), .Some(.BadFootRelief)]
 }
 
+test "a foot is found right before the teeth would fall off" {
+    // 0.25 modules are too little here, and a rack that goes 0.3 deeper cuts the teeth through
+    let spec = GearSpec { teeth: 4, pressure_angle: 14.5, flank_thinning: 0.05, module_size: 1.0 }
+    let ring = gear_geometry(GearSpec { teeth: 20, ..spec }, .Internal)?
+    let relief = mesh_gears(gear_geometry(spec)?, ring, 3.0)?.foot_relief ?? { assert false; return }
+    assert relief > 0.25 && relief < 0.3
+    assert (try gear_geometry(GearSpec { foot_relief: 0.3, ..spec })).err() == .Some(.CutOffTooth)
+    let gear = external_gear(GearSpec { foot_relief: relief, ..spec }, 3.0)?
+    assert sound(gear.solid) && mesh_gears(gear.geometry, ring, 3.0)?.foot_relief == .Some(0.0)
+}
+
 /// A train with teeth of full height, sizes across the axis and 0.2 mm between the teeth
 fn full_train(sun_teeth: u64, planet_teeth: u64, planets: u64, lean: Teeth) -> PlanetaryGear fails { GearError, ShapeError } {
     let train = PlanetarySpec { module_size: 1.0, plane: .Transverse, sun_teeth, planet_teeth, planets, lean }

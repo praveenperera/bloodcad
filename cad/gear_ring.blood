@@ -110,18 +110,18 @@ fn GearRingFit.tip_cut(f: GearRingFit) -> f64 {
 fn GearRingFit.foot_relief(f: GearRingFit) -> Option<f64> {
     if f.clears() { return .Some(0.0) }
     let k = GEAR_STRIDE
-    while k <= GEAR_MOST_RELIEF && !f.clears_with(k) { k += GEAR_STRIDE }
-    // deeper feet always leave more room, up to where the teeth fall off
-    for less in (k - GEAR_STRIDE + 1)..=k { if f.clears_with(less) { return .Some(gear_step(less)) } }
+    while k < GEAR_MOST_RELIEF && f.clears_with(k) == .Some(false) { k += GEAR_STRIDE }
+    // deeper feet always leave more room, up to where the teeth fall off, which may be just past the first that clears
+    for less in (k - GEAR_STRIDE + 1)..=k { if f.clears_with(less) == .Some(true) { return .Some(gear_step(less)) } }
     .None
 }
-/// Whether a relief of this many steps makes a gear that clears the ring
-fn GearRingFit.clears_with(f: GearRingFit, relief: u64) -> bool {
+/// Whether a gear with a relief of this many steps clears the ring, or none if there is no such gear
+fn GearRingFit.clears_with(f: GearRingFit, relief: u64) -> Option<bool> {
     let spec = f.gear.spec
     let made = try gear_geometry(GearSpec { foot_relief: spec.foot_relief + gear_step(relief), ..spec })
-    let .Ok(gear) = made else { return false }
+    let .Ok(gear) = made else { return .None }
     let hollowed = GearRingFit { gear, ..f }
-    hollowed.clears()
+    .Some(hollowed.clears())
 }
 /// Thousandths in modules
 fn gear_step(k: u64) -> f64 { k.to_f64() / 1000.0 }
