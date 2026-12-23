@@ -244,7 +244,7 @@ fn stl_text(data: [u8], scale: f64) -> Vec<[V3; 3]> fails { ImportError } {
             .Loop => if word == "outer" { StlPlace.Corners(0) } else { fail .BadSyntax(line) }
             .Corners(k) => {
                 if word != "vertex" { fail .BadSyntax(line) }
-                let at_file = import_point(text, mut i, 1.0, line)?
+                let at_file = import_numbers(text, mut i, line)?
                 // as in a binary file, so that two ways to write one place meet
                 p[k] = v3(round32(at_file.x).to_f64(), round32(at_file.y).to_f64(), round32(at_file.z).to_f64()).times(scale)
                 if !p[k].in_reach() { fail .Shape(.OutOfReach) }

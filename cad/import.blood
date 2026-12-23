@@ -97,11 +97,16 @@ fn import_word(line: [u8], mut at: u64) -> [u8] from { line } {
 
 /// Reads three numbers from a line as a point in millimeters
 fn import_point(line: [u8], mut at: u64, scale: f64, number: u64) -> V3 fails { ImportError } {
-    let x = import_number(import_word(line, mut at), number)? * scale
-    let y = import_number(import_word(line, mut at), number)? * scale
-    let p = v3(x, y, import_number(import_word(line, mut at), number)? * scale)
+    let p = import_numbers(line, mut at, number)?.times(scale)
     if !p.in_reach() { fail .Shape(.OutOfReach) }
     p
+}
+
+/// Three numbers as they stand in the file, which may be far out in its own unit
+fn import_numbers(line: [u8], mut at: u64, number: u64) -> V3 fails { ImportError } {
+    let x = import_number(import_word(line, mut at), number)?
+    let y = import_number(import_word(line, mut at), number)?
+    v3(x, y, import_number(import_word(line, mut at), number)?)
 }
 
 /// The name in a file as text. Bytes that are not UTF-8 are replaced, as old tools write other encodings

@@ -55,6 +55,16 @@ test "the unit of an STL file scales the solid" {
     let inches = read_stl(cube(2.0, 1.0, 0.0, 0.0)?.to_stl()?, .Inch)?
     let s = inches.to_solids()?
     assert near(s[0].volume(), 8.0 * 25.4 * 25.4 * 25.4, 1e-6) && near(s[0].bounds().high.x, 50.8, 1e-9)
+    // 2 m out, which is a large number in microns
+    let text = "solid a\n"
+    for t in [["2000000 0 0", "2000000 9000 0", "2009000 0 0"], ["2000000 0 0", "2009000 0 0", "2000000 0 9000"], ["2000000 0 0", "2000000 0 9000", "2000000 9000 0"], ["2009000 0 0", "2000000 9000 0", "2000000 0 9000"]] {
+        text.push("facet normal 0 0 0\nouter loop\n")
+        for p in t { text.push("vertex $p\n") }
+        text.push("endloop\nendfacet\n")
+    }
+    text.push("endsolid a\n")
+    let far = read_stl(std.bytes.of_str(text), .Micron)?.to_solids()?
+    assert near(far[0].volume(), 121.5, 1e-9) && near(far[0].bounds().high.x, 2009.0, 1e-9)
 }
 
 test "a wall of 0.4 mm and a part of 400 mm survive the 32-bit file" {
