@@ -5,7 +5,7 @@ import { execFile } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { apply, read3mf, readZip, type Mesh, type Point, type ThreeMfObject } from "../threemf.ts";
-import { filamentIn, leftOut, readObjects, type Layer, type Placed } from "./gcode.ts";
+import { filamentIn, leftOut, readObjects, type Findings, type Layer, type Placed } from "./gcode.ts";
 import { bounds, filaments, objectSettings, readProject, type Item as Opened, type Project, type Settings } from "./project.ts";
 import { move, writePortable, zip, type Item } from "./write.ts";
 
@@ -38,7 +38,9 @@ const spools = (count: number) => Array.from({ length: count }, (_, i) => {
   return path;
 }).join(";");
 
-type Slice = { path: string; project: Project; support: number; innerWall: number; warnings: string[]; objects: () => Map<number, Layer[]>[]; gcode: (plate: number) => string };
+/** What OrcaSlicer says about a plate: grams, layers, and seconds with its own slow speeds */
+type Plate = { weight: number; layer_count: number; time: number };
+type Slice = { path: string; project: Project; plates: Plate[]; support: number; innerWall: number; warnings: string[]; objects: () => Map<number, Layer[]>[]; gcode: (plate: number) => string };
 
 /** Opens a file in OrcaSlicer, slices every plate and reads the project that it exports */
 async function slice(path: string, options: string[] = []): Promise<Slice> {
@@ -59,7 +61,7 @@ async function slice(path: string, options: string[] = []): Promise<Slice> {
   const gcode = (plate: number) => readFileSync(join(out, `plate_${plate + 1}.gcode`), "utf8");
   const objects = () => plates.map((_, i) => readObjects(gcode(i)));
   const { warnings = [] }: { warnings?: { text: string }[] } = JSON.parse(readFileSync(result, "utf8"));
-  return { path: exported, project, objects, gcode, warnings: warnings.map(({ text }) => text), support: sum(/^Support/), innerWall: sum(/^Inner wall$/) };
+  return { path: exported, project, plates, objects, gcode, warnings: warnings.map(({ text }) => text), support: sum(/^Support/), innerWall: sum(/^Inner wall$/) };
 }
 
 /** What an object has for a setting, its own or that of the whole project */
@@ -139,19 +141,28 @@ function placedObjects(path: string): { plate: number; name?: string; bodies: Pl
   }));
 }
 
-/** Slices a file with as many filaments as it needs, and lists the bodies that theirs leaves out */
-async function slotProblems(path: string): Promise<string[]> {
+/** Slices a file with as many filaments as it needs, and finds the bodies that theirs leaves out */
+async function slotFindings(path: string): Promise<Findings> {
   const placed = placedObjects(path), count = Math.max(...placed.flatMap(({ bodies }) => bodies.flatMap(({ slot, paint }) => [slot, ...paint])));
   const { project, objects } = await slice(path, ["--load-settings", `${machine};${filled}`, "--load-filaments", spools(count), "--arrange", "0"]);
-  return objects().flatMap((printed, i) => {
+  const found = objects().flatMap((printed, i) => {
     // the G-code numbers the objects of a plate in the order of the file. An object that names no plate has 0
     const wanted = placed.filter(({ plate }) => plate === i), opened = project.items.filter(({ plate }) => (plate || i + 1) === i + 1);
     const names = (list: { name?: string }[]) => list.map(({ name = "an object without a name" }) => name).join(", ");
     // OrcaSlicer makes up a name for an object without one
     if (wanted.length !== opened.length || wanted.some(({ name }, k) => name !== undefined && name !== opened[k].name)) throw new Error(`plate ${i + 1} has ${names(opened)}, expected ${names(wanted)}`);
-    return wanted.flatMap(({ bodies }, k) => leftOut(bodies, printed.get(k) ?? [], chosen(project, opened[k], "raft_layers") > 0));
+    return wanted.map(({ bodies }, k) => leftOut(bodies, printed.get(k) ?? [], chosen(project, opened[k], "raft_layers") > 0));
   });
+  return { problems: found.flatMap(({ problems }) => problems), notes: found.flatMap(({ notes }) => notes) };
 }
+/** The same for a file in which nothing is worth a note */
+const slotProblems = async (path: string): Promise<string[]> => { const { problems, notes } = await slotFindings(path); return [...problems, ...notes]; };
+
+/** Plastic, layers and time of each plate, in words */
+const plateLines = (plates: Plate[]): string[] => plates.map(({ weight, layer_count, time }, i) => {
+  const minutes = Math.round(time / 60);
+  return `plate ${i + 1}: ${weight.toFixed(1)} g of PLA in ${layer_count} layers, ${Math.floor(minutes / 60)} h ${minutes % 60} min at made-up slow speeds, with 2 walls and 15% infill`;
+});
 
 const text = (p: Point) => p.map((x) => +x.toFixed(3)).join(" x ");
 const near = (a: Point, b: Point) => a.every((x, i) => Math.abs(x - b[i]) < 0.01);
@@ -433,16 +444,22 @@ if (given.length) {
     const opened = open(path);
     // the check that waits for it tells why it failed, unless that stops earlier
     opened.catch(() => {});
+    const slivers: string[] = [];
     // both slice the file, so they run at the same time
     await Promise.all([
       check(`${name}: every part has its name, size, place and filament, and slices`, async () => {
         const { project } = await opened;
         return [...partProblems(readParts(path), project), ...settingProblems(askedFor(path, project), project)];
       }),
-      check(`${name}: every body is printed in its filament, with "Classic" walls`, () => slotProblems(path)),
+      check(`${name}: every body is printed in its filament, with "Classic" walls`, async () => {
+        const { problems, notes } = await slotFindings(path);
+        slivers.push(...notes);
+        return problems;
+      }),
     ]);
-    const notes = await opened.then(advice, () => []);
-    for (const note of [...notes, ...typeless(path)]) console.log(`note ${name}: ${note}`);
+    const [notes, plates] = await opened.then((sliced) => [advice(sliced), plateLines(sliced.plates)], () => [[], []]);
+    for (const plate of plates) console.log(`     ${name}: ${plate}`);
+    for (const note of [...notes, ...slivers, ...typeless(path)]) console.log(`note ${name}: ${note}`);
   }
 } else {
   const plain = open(write("plain", sample));

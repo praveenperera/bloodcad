@@ -15,7 +15,7 @@ import { callOf, inlineCode, mentioned, says, typeOf } from "./quick.ts";
 import { difference, distance, count } from "./measure.ts";
 import { readStl, type Triangle, type Vec } from "./mesh.ts";
 import { parse3mf, parseZip, tags } from "./threemf.ts";
-import { draw, leftOut, readObjects, rowsThrough, type Layer, type Placed } from "./orca/gcode.ts";
+import { draw, leftOut as findings, readObjects, rowsThrough, type Layer, type Placed } from "./orca/gcode.ts";
 
 const out = fileURLToPath(new URL("../out/", import.meta.url));
 const temporary = mkdtempSync(join(tmpdir(), "bloodcad-faults-"));
@@ -438,6 +438,9 @@ describe("the check of G-code", () => {
   const wall = (half: number): Square => ({ feature: "Outer wall", half }), support: Square = { feature: "Support", half: 5, height: 0.3 };
   const tops = [0.2, 0.4, 0.6, 0.8, 1];
 
+  /** What is wrong, where nothing should be worth a note */
+  const leftOut = (...given: Parameters<typeof findings>) => { const { problems, notes } = findings(...given); assert.deepEqual(notes, []); return problems; };
+
   test("draws a line over exactly the places that are half its width from it", () => {
     const [columns, rows, x0, y0] = [240, 200, -1, 2];
     const ends: [number, number][] = [[0.013, 3.021], [9.512, 3.021], [0.013, 10.507], [9.512, 10.507], [0.024, 3.03], [5.021, 11.92], [13, 1]];
@@ -511,6 +514,28 @@ describe("the check of G-code", () => {
     const plate = tops.map((top) => ({ top, squares: [{ ...wall(3), object: 1 }, ...(top === 0.6 ? [] : [wall(3)])] }));
     assert.deepEqual(leftOut([body(block(3, 0, 1))], print(plate, 1)), []);
     assert.deepEqual(leftOut([body(block(3, 0, 1))], print(plate)), ["part is left out by filament 1 in 1 of 5 layers, first at z = 0.6"]);
+  });
+  /** A block with a strip along one side, `wide` across, that is not printed in some layers */
+  const edge = (wide: number, lost: number[], aslant = false) => {
+    const turn = aslant ? 0.5 : 0, [c, s] = [Math.cos(turn), Math.sin(turn)], spin = ([x, y]: [number, number]): [number, number] => [x * c - y * s, x * s + y * c];
+    const part = body(block(3, 0, 1).map((t) => t.map(([x, y, z]): [number, number, number] => [...spin([x, y]), z])));
+    const read: Layer[] = tops.map((top) => ({ top, height: 0.2, lines: Array.from({ length: 40 }, (_, i) => -2.95 + i * 0.15).flatMap((y) => {
+      const end = lost.includes(top) ? 3 - wide : 3;
+      // a line of 0.2 mm with round ends stops half its width earlier
+      return [{ from: spin([-3, y]), to: spin([end - 0.1, y]), width: 0.2, height: 0.2, overAir: false, slot: 1 }];
+    }) }));
+    return findings([part], read);
+  };
+  const sliver = (heights: string) => [`part has a sliver narrower than a line, which is not printed, in a single layer at z = ${heights}. That is harmless where a rounding or a slope ends, and a loss where a stroke or a rib should be`];
+  test("only notes a place that is narrower than a line and missing in a single layer", () => {
+    for (const aslant of [false, true]) {
+      assert.deepEqual(edge(0.33, [0.6], aslant), { problems: [], notes: sliver("0.6") });
+      assert.deepEqual(edge(0.33, [0.2, 0.6, 1], aslant), { problems: [], notes: sliver("0.2, 0.6, 1") });
+      // as wide as a line, or in two layers in a row
+      assert.deepEqual(edge(0.45, [0.6], aslant), { problems: ["part is left out by filament 1 in 1 of 5 layers, first at z = 0.6"], notes: [] });
+      assert.deepEqual(edge(0.33, [0.6, 0.8], aslant), { problems: ["part is left out by filament 1 in 2 of 5 layers, first at z = 0.6"], notes: [] });
+      assert.deepEqual(edge(0.33, [0.2, 0.6, 0.8], aslant), { problems: ["part is left out by filament 1 in 2 of 5 layers, first at z = 0.6"], notes: sliver("0.2") });
+    }
   });
   test("does not take ironing for a layer, nor for the lines below it", () => {
     const ironed = (half: number) => print(tops.map((top) => ({ top, squares: [wall(top === 1 ? half : 3), ...(top === 1 ? [{ feature: "Ironing", half: 3, height: 0.05 }] : [])] })));

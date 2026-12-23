@@ -194,13 +194,16 @@ function compare(last: Cells, here: Cells, next: Cells, inside: Uint8Array, open
   }
 }
 
+/** What is wrong with the bodies of an object, and what a person should only know */
+export type Findings = { problems: string[]; notes: string[] };
+
 /**
  * Lists the bodies of one object that their own filament leaves out somewhere, by at least 1 mm² in one piece of a layer, and paint that
- * no layer has. The G-code has to be filled to 100%. Gaps thinner than about 0.2 mm do not count, since they also lie
+ * no layer has. A place narrower than a line that is missing in one layer only is a note, since a rounding or a slope often ends in one. The G-code has to be filled to 100%. Gaps thinner than about 0.2 mm do not count, since they also lie
  * between lines of a full layer, nor do gaps behind the walls, such as between the infill of two filaments
  */
-export function leftOut(object: Placed[], layers: Layer[], raft = false): string[] {
-  const problems: string[] = [], used = new Set(layers.flatMap(({ lines }) => [...new Set(lines.map(({ slot }) => slot))]));
+export function leftOut(object: Placed[], layers: Layer[], raft = false): Findings {
+  const problems: string[] = [], notes: string[] = [], used = new Set(layers.flatMap(({ lines }) => [...new Set(lines.map(({ slot }) => slot))]));
   // nothing of the object is missing in the place of its raft
   const start = raft && layers.length ? layers[0].top - layers[0].height : 0, bodies = raft ? onRaft(object, start) : object;
   for (const { name, slot, paint, triangles } of bodies) {
@@ -225,7 +228,8 @@ export function leftOut(object: Placed[], layers: Layer[], raft = false): string
       const below = section(middle, false), above = corners.some((z) => Math.abs(z - middle) <= LEVEL) ? section(middle, true) : below;
       return { top, below, above, printed };
     };
-    let [missing, all, first] = [0, 0, 0], last: Cells | undefined;
+    let all = 0, last: Cells | undefined;
+    const missing: { layer: number; top: number; places: Place[] }[] = [];
     const reaches = withSkipped(layers, z1 + LEVEL, start).filter(({ top, height }) => top > z0 - height && top - height < z1 + height);
     const none: Cells = { top: 0, below: empty, above: empty, printed: empty };
     let here: Cells = none, next = reaches.length ? cells(reaches[0]) : none;
@@ -236,44 +240,70 @@ export function leftOut(object: Placed[], layers: Layer[], raft = false): string
       next = n + 1 < reaches.length ? cells(reaches[n + 1]) : none;
       compare(last, here, next, inside, open);
       if (inside.includes(1)) all++;
-      if (largest(open, inside, columns, rows) * CELL * CELL >= 1) { missing++; first ||= here.top; }
+      const places = gaps(open, inside, columns, rows);
+      if (places.length) missing.push({ layer: n, top: here.top, places });
     }
     if (all === 0) problems.push(`${name} is too low for a layer`);
-    if (missing) problems.push(`${name} is left out by ${paint.length ? "its filaments" : `filament ${slot}`} in ${missing} of ${all} layers, first at z = ${+first.toFixed(2)}`);
+    // a place that goes on in the next layer is a wall or a rib. So is everything that a body has, if no layer of it prints
+    const goesOn = (places: Place[], other?: { layer: number; places: Place[] }, layer = 0) => !!other && Math.abs(other.layer - layer) === 1 && places.some((a) => other.places.some((b) => beside(a, b)));
+    const lost = missing.filter(({ layer, places }, i) => missing.length === all || places.some(({ wide }) => wide) || goesOn(places, missing[i - 1], layer) || goesOn(places, missing[i + 1], layer));
+    const height = (top: number) => +top.toFixed(2), slivers = missing.filter((found) => !lost.includes(found));
+    if (lost.length) problems.push(`${name} is left out by ${paint.length ? "its filaments" : `filament ${slot}`} in ${lost.length} of ${all} layers, first at z = ${height(lost[0].top)}`);
+    if (slivers.length) notes.push(`${name} has a sliver narrower than a line, which is not printed, in a single layer at z = ${slivers.slice(0, 3).map(({ top }) => height(top)).join(", ")}${slivers.length > 3 ? ` and ${slivers.length - 3} more` : ""}. That is harmless where a rounding or a slope ends, and a loss where a stroke or a rib should be`);
     for (const color of new Set(paint)) if (!used.has(color)) problems.push(`${name} has faces in filament ${color}, which prints nothing`);
   }
-  return problems;
+  return { problems, notes };
 }
 
-/** The most cells without plastic that hang together and reach the edge of the body. Pieces less than three cells wide do not count */
-function largest(open: Uint8Array, inside: Uint8Array, columns: number, rows: number): number {
+/** A piece of a layer without plastic: the cells of the box around it, and whether a line of plastic fits into it */
+type Place = { left: number; right: number; front: number; back: number; wide: boolean };
+/** Whether two places in layers above each other may be one, with room for a slope between them */
+const beside = (a: Place, b: Place) => a.left <= b.right + LINE && b.left <= a.right + LINE && a.front <= b.back + LINE && b.front <= a.back + LINE;
+/** Cells across a line of 0.42 mm, the usual one of a nozzle of 0.4 mm. A place of 0.4 mm counts as this wide or not, by where the cells lie */
+const LINE = Math.floor(0.42 / CELL);
+/** The cells of a disc that fits into a line at any angle, from the corner between four cells */
+const disc = Array.from({ length: LINE * LINE }, (_, i) => [i % LINE - LINE / 2, Math.floor(i / LINE) - LINE / 2]).filter(([i, j]) => Math.hypot(i + 0.5, j + 0.5) <= 3.85);
+
+/** Pieces of at least 1 mm² without plastic that reach the edge of the body. What is less than three cells wide does not count */
+function gaps(open: Uint8Array, inside: Uint8Array, columns: number, rows: number): Place[] {
   const waiting: number[] = [], starts: number[] = [];
   // nearly all cells are 0, which this skips quickly
   for (let at = open.indexOf(1); at >= 0; at = open.indexOf(1, at + 1)) {
     const i = at % columns, j = (at - i) / columns;
     if (i > 0 && j > 0 && i + 1 < columns && j + 1 < rows && [-1, 0, 1].every((d) => open[at + d - columns] && open[at + d] && open[at + d + columns])) starts.push(at);
   }
-  if (!starts.length) return 0;
+  if (!starts.length) return [];
   const wide = new Uint8Array(open.length), counted = new Uint8Array(open.length);
   for (const at of starts) wide[at] = 1;
   const atEdge = (at: number) => {
     const i = at % columns;
     return i === 0 || i + 1 === columns || at < columns || at + columns >= inside.length || !inside[at - 1] || !inside[at + 1] || !inside[at - columns] || !inside[at + columns];
   };
-  let most = 0;
+  const places: Place[] = [];
   for (const start of starts) {
     if (!wide[start]) continue;
-    let [count, edge] = [0, false];
+    let edge = false;
+    const cells: number[] = [];
     waiting.push(start);
     wide[start] = 0;
     for (let at = waiting.pop(); at !== undefined; at = waiting.pop()) {
       for (const across of [-columns, 0, columns]) for (const along of [-1, 0, 1]) {
         const cell = at + across + along;
-        if (!counted[cell]) { counted[cell] = 1; count++; edge ||= atEdge(cell); }
+        if (!counted[cell]) { counted[cell] = 1; cells.push(cell); edge ||= atEdge(cell); }
       }
       for (const next of [at - 1, at + 1, at - columns, at + columns]) if (wide[next]) { wide[next] = 0; waiting.push(next); }
     }
-    if (edge) most = Math.max(most, count);
+    if (!edge || cells.length * CELL * CELL < 1) continue;
+    const place: Place = { left: columns, right: 0, front: rows, back: 0, wide: false };
+    for (const at of cells) {
+      const i = at % columns, j = (at - i) / columns;
+      place.left = Math.min(place.left, i);
+      place.right = Math.max(place.right, i);
+      place.front = Math.min(place.front, j);
+      place.back = Math.max(place.back, j);
+      place.wide ||= disc.every(([di, dj]) => i + di >= 0 && i + di < columns && j + dj >= 0 && j + dj < rows && open[(j + dj) * columns + i + di]);
+    }
+    places.push(place);
   }
-  return most;
+  return places;
 }
