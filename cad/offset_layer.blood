@@ -69,7 +69,7 @@ fn Layer.made_once(l: Layer, what: LayerUse, mut is_slow: bool) -> Tidied fails 
     let s = l.solid
     match what {
         .Plate => l.tidied(core(try added_up(layer)?.settled())?)?
-        .Around => l.tidied(core(try cut(added_up(layer)?, s))?)?
+        .Around => l.tidied(l.without_crumbs(core(try cut(added_up(layer)?, s))?))?
         .Wall => {
             // the hollow shows whether the wall has its thickness everywhere
             let room = l.without_crumbs(without_parts(s, layer)?)

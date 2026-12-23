@@ -153,3 +153,9 @@ test "other faces move by a distance of their own" {
     // the top goes up by 2, and the other five faces out by 1
     assert near(move_faces(b, sides_facing(b, UP)?, 2.0, 1.0)?.volume(), 12.0 * 10.0 * 9.0, 1e-9)
 }
+
+test "a wall around a pipe from round to oval has no bubbles at its rim" {
+    let s = round_to_oval(13.0, Tolerance.new(0.02, 10.0)?)?
+    let made = shell_around(s, s.faces_at([ORIGIN, v3(0.0, 0.0, 40.0)])?, 2.4)?
+    assert sound(made) && made.shell_count() == 1
+}
