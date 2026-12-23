@@ -11,24 +11,17 @@ fn SpaceCurve.sweep_steps(c: SpaceCurve, reach: f64, tolerance: Tolerance) -> u6
             return tolerance.facets(u.len() + reach, sweep.abs())
         }
     }
-    // add up the turns of many short parts, and look at the tightest bend
-    let turn: f64 = 0.0
-    let length: f64 = 0.0
-    let tightest = std.f64.INFINITY
-    let parts: u64 = 64
-    for i in 0..parts {
-        let (from, to) = (i.to_f64() / parts.to_f64(), (i + 1).to_f64() / parts.to_f64())
-        let a = c.tangent(from).vector()
-        let b = c.tangent(to).vector()
-        let part = c.at(to).minus(c.at(from)).len()
-        let angle = std.f64.atan2(a.cross(b).len(), a.dot(b))
-        turn += angle
-        length += part
-        if angle > 1e-12 { tightest = tightest.min(part / angle) }
+    // a step `h` of `t` strays by a chord of the turn it makes, both on the path and around it
+    let most: f64 = 1.0
+    for i in 0..=128 {
+        let v = c.velocity(i.to_f64() / 128.0)
+        let speed = v.len()
+        // where a curve stands still its direction says nothing
+        if speed <= 1e-9 { continue }
+        let turn = v.cross(c.bend(i.to_f64() / 128.0)).len() / (speed * speed)
+        most = most.max(((speed + reach * turn) * turn / (8.0 * tolerance.chord)).sqrt()).max(turn / tolerance.step)
     }
-    if turn < 1e-9 { return 1 }
-    // even steps in `t` crowd in some places, so allow for twice the mean turn
-    tolerance.facets(tightest.min(length / turn) + reach, 2.0 * turn)
+    if most > MOST_POINTS.to_f64() { MOST_POINTS + 1 } else { std.f64.ceil(most - 1e-9).to_u64() }
 }
 
 /// The path as stops for a shape of the given reach. The last stop of a closed path is its first

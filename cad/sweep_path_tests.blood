@@ -71,6 +71,9 @@ test "sweeps change their profile and twist on the way" {
     let ruled = sweep_between(stops, path, .{}, true)?
     assert near(ruled.volume(), 2.0 * 2.0 * (36.0 + 16.0 + 24.0), 1e-9)
     assert declined(try sweep_between([SweepStop { profile: square.clone(), at: 0.5 }], path)) == .Some(.Mismatch)
+    // stops may lie close together
+    let near_by = [SweepStop { profile: square.clone(), at: 0.0 }, SweepStop { profile: square.clone(), at: 0.00001 }, SweepStop { profile: square.clone(), at: 1.0 }]
+    assert near(sweep_between(near_by, path, .{}, true)?.volume(), 432.0, 1e-9)
 }
 
 /// The farthest that points of an exact surface lie from the triangles of a solid
@@ -96,6 +99,16 @@ test "walls that turn stay within the tolerance" {
     } }
     let between = sweep_between(stops, path, .{ twist: 90.0, tolerance: fine }, true)?
     assert farthest_off(between, screwed) <= 0.011 && sound(between)
+    // a tube along a long ellipse, whose tight ends take up few of its angles
+    let far: Vec<V3> = []
+    for i in 0..30 {
+        let (s, c) = std.f64.sin_cos((i.to_f64() + 0.5) * std.f64.PI / 60.0)
+        let out = v3(10.0 * c, 100.0 * s, 0.0).unit()
+        for way in [out, out.times(-1.0)] { far.push(v3(100.0 * c, 10.0 * s, 0.0).plus(way.times(0.1))) }
+    }
+    let thin = Profile.new(Loop.circle(0.1)?)?
+    let oval = sweep(thin, Wire.ellipse(100.0, 10.0)?)?
+    assert farthest_off(oval, far) <= 0.011 && sound(oval)
     // straight lines from each side of a square to the same side of one turned by 45 degrees
     let square = Profile.new(Loop.rectangle(10.0, 10.0)?)?
     let above = Affine.turn_z(45.0).then(Affine.shift(v3(0.0, 0.0, 10.0)))

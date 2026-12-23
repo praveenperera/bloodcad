@@ -205,7 +205,13 @@ fails { FeatureError } {
     }
     let line = refined(path.stations(reach, o.tolerance)?, o.twist * std.f64.PI / 180.0, reach, o)
     let pieces = std.f64.ceil((most / (8.0 * o.tolerance.chord)).sqrt()).max(1.0)
-    for i in 1..rows.len() { pieces = pieces.max(twist_steps(ring_twist(outline, rows[i - 1], rows[i]), o.tolerance) / (way[i] - way[i - 1])) }
+    // where outlines turn against each other from stop to stop, only the way between those two needs more rings
+    let extra: Vec<f64> = []
+    for i in 1..rows.len() {
+        let steps = twist_steps(ring_twist(outline, rows[i - 1], rows[i]), o.tolerance)
+        if !(steps <= MOST_POINTS.to_f64()) { fail .Shape(.TooFine) }
+        for j in 1..steps.to_u64() { extra.push(way[i - 1] + (way[i] - way[i - 1]) * j.to_f64() / steps) }
+    }
     if !(pieces <= MOST_POINTS.to_f64()) { fail .Shape(.TooFine) }
     // every stop needs a ring of its own, and curved walls need rings between them
     let full: Vec<Station> = [line[0]]
@@ -213,7 +219,7 @@ fails { FeatureError } {
         let a = line[i - 1]
         let b = line[i]
         let cuts: Vec<f64> = []
-        for w in way { if w > a.share + 1e-9 && w < b.share - 1e-9 { cuts.push(w) } }
+        for row in [way.view_of(), extra.view_of()] { for w in row { if w > a.share + 1e-9 && w < b.share - 1e-9 { cuts.push(w) } } }
         let k = std.f64.ceil((b.share - a.share) * pieces - 1e-9).max(1.0).to_u64()
         for j in 1..k { cuts.push(a.share + (b.share - a.share) * j.to_f64() / k.to_f64()) }
         cuts.sort_by { a, b => if a < b { Ordering.Less } else if a > b { Ordering.Greater } else { Ordering.Equal } }
