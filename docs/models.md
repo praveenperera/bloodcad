@@ -60,6 +60,7 @@ the place of the old one.
 | `--variant NAME` | Uses only this variant from the file |
 | `--printer PROFILE.json` | Uses fits, allowances, and bed size from your printer profile, as [printers.md](printers.md) describes |
 | `--json` | Prints a JSON report for programs instead of text |
+| `--fresh` | Only for `export`: replaces all files of an earlier version, even when parts were renamed or removed. See [Revisions](#revisions) |
 
 ### Dev or release
 
@@ -857,7 +858,9 @@ ends. Put the ones that matter, such as the widest box with the thinnest wall, i
 
 - Keep part ids, plates, and the order of `part` calls when changing a model. OrcaSlicer matches a part by its
   file name and position in the list, so changing the order would apply one part's settings to another. `export`
-  refuses to overwrite a folder from an earlier version if the order changes. `part-order.json` remembers every part the folder ever had,
+  refuses to overwrite a folder from an earlier version if the order changes or a part has another name. While no OrcaSlicer
+  project uses the files, such as those of a starter that you turned into your own part, `--fresh` replaces them all, and
+  the parts go where a new layout puts them. It removes only files that `export` wrote and nobody changed since. `part-order.json` remembers every part the folder ever had,
   since an older saved project still holds settings for removed parts.
 - Add new parts last. They go on the last plate, or on a new plate after it. The same applies to a part toggled by a switch.
   Give it a `plate` after all others if the remaining files must stay in order without it, even when it could fit in a gap on
@@ -867,7 +870,7 @@ ends. Put the ones that matter, such as the widest box with the thinnest wall, i
   re-laid out keeping the same parts on each. If a plate can no longer hold its parts, `export` refuses and you should
   write to a new folder.
 - Give a part a `spot` if it must stay fixed regardless of changes to other parts.
-- `export` never deletes files. Files for removed parts remain in `parts/` and `assembled/`, and `export` lists them
+- Without `--fresh`, `export` never deletes files. Files for removed parts remain in `parts/` and `assembled/`, and `export` lists them
   as left over from an earlier run. Do not print them. The project files and `parts.json` no longer reference them.
 - Keep a part's origin in the same place on the part, since that is where a reload anchors it.
 - `export` never overwrites a file modified by another program, such as a project saved by OrcaSlicer. Save yours under
