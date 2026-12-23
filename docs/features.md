@@ -115,13 +115,26 @@ fn longer(part: cad.Solid) -> cad.Solid fails { cad.FeatureError, cad.FaceNameEr
   between two faces
 
 Walls may be thicker than the part's fillets. The distance from every new
-corner point to the old surface is measured, and any wall that loses thickness
-fails with `TooLarge`. So does a wall around a part, or a plate from `thicken`,
-that would reach past its faces, or a plate in the material that would come out
-on the other side or into a hollow. A wall only slightly thicker than the fillets beside
-an opening can fail with `Tangled`. Adjusting the thickness or radius helps.
-Where no exact wall works, `any_shell`, `any_hollow`, `any_shell_around`, and
-`any_offset` build it on a grid and say how far off it is, see
+corner point to the old surface is measured, so a wall that loses thickness is never
+returned. `TooLarge` means that there is no such wall, as it leaves no room inside or
+nothing of the part. `thicken` also gives it for a plate that would reach past its faces,
+come out on the other side or into a hollow, or lose thickness.
+
+`NoExactWall` from `shell`, `hollow`, `shell_around`, or `offset` means that the wall may exist, but
+cannot be put together from the old faces. It says why, and which call builds it on a grid:
+
+```text
+FeatureError.NoExactWall { why: WallTrouble.Uneven { x: -1.04, y: 14.14, z: -0.36, by: -0.04 },
+    instead: cad.any_shell_around(part, open, 2.4) }
+```
+
+- `Uneven`: around this place the wall would be `by` mm too thick, or too thin if negative
+- `Beyond`: at this place it would come out beside an open face
+- `Apart`: the pieces over the single faces do not join
+
+These functions do not go over to a grid by themselves, because the result is then slightly off, and
+a `Solid` could not tell by how much. `any_shell`, `any_hollow`, `any_shell_around`, and
+`any_offset` try the exact way first and do say it, see
 [fields.md](fields.md#walls-that-the-exact-way-refuses).
 
 ## Sweeps
