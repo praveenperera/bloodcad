@@ -29,8 +29,8 @@ struct Layer { solid: Solid, kept: Vec<bool>, side: f64, depth: f64, skin: f64, 
     OnFaces
     /// In the plane that the face starts with
     InLine
-    /// Not before that plane, but beyond it where the layer goes there by itself, as what comes out of the solid is cut off.
-    /// Bent back at the rim of a flared vase, it would fold over
+    /// Not before that plane, but beyond it at an outer edge where the layer goes there by itself, as what comes out of the
+    /// solid is cut off. Bent back at the rim of a flared vase, it would fold over
     Past
 }
 
@@ -151,7 +151,8 @@ fn Layer.plan(l: Layer) -> LayerPlan {
             let height = if l.kept[across] { l.start_height() } else { l.end_height() }
             near.add(n, height)
             if !l.kept[across] { open.push(n) }
-            if goes is .Some(way) { if !l.kept[across] && way.dot(n) > height { continue } }
+            // at an inner edge the solid goes on beyond that plane, and nothing would cut the layer off there
+            if goes is .Some(way) { if !l.kept[across] && way.dot(n) > height && s.bulge(side) > 0.0 { continue } }
             far.add(n, height)
             if !l.kept[across] { stops.push(n) }
             if l.ends == .OnFaces && l.skin == 0.0 && (l.kept[across] || l.side < 0.0) { walls.push(across) }
@@ -206,8 +207,10 @@ fn Layer.settled_move(l: Layer, p: LayerPlan, h: u64) -> Option<V3> {
     let ways: Vec<V3> = []
     let main = h
     let open: Option<V3> = .None
+    let is_outer = true
     for k in s.fan(h) {
         let n = s.normal(k / 3)
+        if l.kept[k / 3] != l.kept[s.pair[k] / 3] && s.bulge(k) <= 0.0 { is_outer = false }
         if !l.kept[k / 3] {
             if (open ?? n.unit()).dot(n.unit()) < ONE_WAY { return .None }
             open = .Some(n.unit())
@@ -221,7 +224,7 @@ fn Layer.settled_move(l: Layer, p: LayerPlan, h: u64) -> Option<V3> {
     let way = middle_way(ways)?
     let by = on_level(way.times(height), up, height)
     let .Some(end) = open else { return .Some(by) }
-    if l.ends == .Past && by.dot(end) > l.end_height() { return .Some(by) }
+    if l.ends == .Past && is_outer && by.dot(end) > l.end_height() { return .Some(by) }
     if p.is_bent || end.dot(up).abs() > SAME_FACE { return .None }
     let along = way.minus(end.times(way.dot(end))).unit()
     let start = end.times(l.end_height())

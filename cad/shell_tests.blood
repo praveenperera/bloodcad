@@ -218,3 +218,24 @@ test "a pipe that ends in an oval sharper than its wall gets that wall" {
     }
     assert inner > 200
 }
+
+/// A block whose upper part leans out over a step by `lean` over a height of 20
+fn stepped(lean: f64) -> Solid fails { ShapeError, DrawingError } {
+    extrude(Profile.new(Loop.polygon([v2(0.0, 0.0), v2(40.0, 0.0), v2(40.0, 15.0), v2(20.0, 15.0), v2(20.0 + lean, 35.0), v2(0.0, 35.0)])?)?, 30.0)?
+}
+
+test "a wall over an open step keeps its foot where it leans out" {
+    for lean in [-10.0f64, 0.0, 5.0, 10.0, 19.0] {
+        let part = stepped(lean)?
+        let made = shell(part, part.faces_at([v3(30.0, 15.0, 15.0)])?, 3.0)?
+        // the wall is 3 mm thick square to the leaning face, right down to the step
+        let wide = 3.0 * std.f64.hypot(lean, 20.0) / 20.0
+        for i in 0u64..10 {
+            let behind = 0.3 + 0.24 * i.to_f64()
+            assert made.contains(v3(20.0 - behind * wide / 3.0, 15.1, 15.0))
+        }
+        assert sound(made) && !made.contains(v3(19.0 - wide, 15.1, 15.0))
+        // the hollow under the open step starts 3 mm from the end and the sides
+        assert !made.contains(v3(30.0, 14.0, 15.0)) && made.contains(v3(38.0, 14.0, 15.0))
+    }
+}
