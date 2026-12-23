@@ -114,6 +114,30 @@ fn worm_turns(starts: u64, hand: GearHand) fails { GearError, ShapeError, Motion
 test "a worm turns its wheel by one tooth" { worm_turns(1, .Right)? }
 test "a left-handed worm with three starts turns its wheel by three teeth" { worm_turns(3, .Left)? }
 
+test "a worm drive takes the sizes of a table" {
+    // module 2 in the plane of the wheel, 24 teeth and a worm of 20 mm
+    let w = worm_drive(WormSpec {
+        wheel_teeth: 24, module_size: 2.0, plane: .Transverse, worm_diameter: 20.0, worm_length: 16.0, wheel_thickness: 6.0,
+        flank_thinning: 0.1, tolerance: Tolerance.new(0.02, 15.0)?,
+    })?
+    // one tooth is 2 pi mm around the wheel, and the threads climb by 2 mm in 20 mm
+    assert near(w.lead, 6.283185307179586, 1e-12) && near(w.lead_angle, 5.710593137499643, 1e-9)
+    // the wheel is 48 mm wide where it rolls, so its middle is 24 + 10 mm away
+    let middle = w.drive.place.point(v3(0.0, 0.0, 8.0))
+    assert near(middle.x, 34.0, 1e-9) && near(middle.y, 0.0, 1e-9) && near(middle.z, 3.0, 1e-9)
+    // teeth reach out by 2 mm and in by 2.5 mm, on both parts
+    assert near(w.drive.first.bounds().high.x, 26.0, 0.1) && near(w.drive.second.bounds().high.x, 12.0, 0.05)
+    let (core, deeper) = (0u64, 0u64)
+    for i in 0..60u64 {
+        let (s, c) = sin_cos_degrees(6.0 * i.to_f64())
+        if w.drive.second.contains(v3(7.4 * c, 7.4 * s, 8.0)) { core += 1 }
+        if w.drive.second.contains(v3(7.6 * c, 7.6 * s, 8.0)) { deeper += 1 }
+    }
+    assert core == 60 && deeper < 60
+    // 20 degrees in the plane of the wheel are 19.904 degrees square to the teeth
+    assert drive_gap(w.drive, 0.2 * std.f64.cos(gear_radians(19.904)) * std.f64.cos(gear_radians(5.7106)) + 0.02)? == ""
+}
+
 test "a worm drive tells a reduction that is no whole number" {
     let w = worm_drive(WormSpec { wheel_teeth: 19, starts: 3, module_size: 1.5, worm_diameter: 14.0, worm_length: 14.0, wheel_thickness: 5.0 })?
     assert near(w.reduction(), 19.0 / 3.0, 1e-12)
@@ -249,6 +273,7 @@ test "racks, bevels, worms and sets that cannot exist are refused" {
         (.Worm(WormSpec { worm_length: 0.0, ..worm }), "worm"),
         // thinner than its own threads
         (.Worm(WormSpec { worm_diameter: 3.0, ..worm }), "worm"),
+        (.Worm(WormSpec { worm_diameter: 1.4, plane: .Transverse, ..worm }), "worm"),
         (.Worm(WormSpec { worm_bore: .Some(11.0), ..worm }), "large bore"),
         // a round hole of this size leaves a wall, but not with a roof that prints
         (.Worm(WormSpec { worm_bore: .Some(9.8), ..worm }), "large bore"),

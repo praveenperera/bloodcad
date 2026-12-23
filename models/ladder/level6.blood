@@ -214,12 +214,9 @@ fn cone_spring() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
 }
 
 /// `worm-box`: a worm and its wheel on ball bearings, in a box of two halves
-fn worm_box() -> Vec<Piece> fails { cad.ShapeError, cad.GearError } {
-    // the request measures teeth in the plane of the wheel, and the library square to them
-    let lead = std.f64.atan(0.1)
-    let slant = std.f64.tan(20.0 * std.f64.PI / 180.0) * std.f64.cos(lead)
+fn worm_box() -> Vec<Piece> fails { cad.ShapeError, cad.GearError, cad.JointError } {
     let pair = cad.worm_drive(.{
-        wheel_teeth: 24, module_size: 2.0 * std.f64.cos(lead), pressure_angle: std.f64.atan(slant) * 180.0 / std.f64.PI,
+        wheel_teeth: 24, module_size: 2.0, plane: .Transverse,
         worm_diameter: 20.0, worm_length: 36.0, wheel_thickness: 10.0, flank_thinning: 0.1,
     })?
     let home = cad.Affine.turn_z(-90.0).then(cad.Affine.shift(cad.v3(0.0, 0.0, 11.0)))
@@ -238,16 +235,23 @@ fn worm_box() -> Vec<Piece> fails { cad.ShapeError, cad.GearError } {
     half = cad.cut(half, cad.cylinder(27.5, 13.01, .{ at: cad.v3(0.0, 0.0, 3.0) })?)?
     let seat = cad.cut(cad.cylinder(14.0, 8.0, .{ at: cad.v3(0.0, 0.0, 2.0) })?, cad.cylinder(11.1, 9.0, .{ at: cad.v3(0.0, 0.0, 3.0) })?)?
     half = cad.union(half, seat)?
-    for (r, from, to) in [(13.0f64, -19.0f64, 19.0f64), (6.5, -22.0, 22.0), (11.1, -29.1, -21.9), (11.1, 21.9, 29.1), (4.5, 29.0, 33.0)] {
-        half = cad.cut(half, on_worm(r, from, to)?)?
+    for (r, from, to) in [(13.0f64, -19.0f64, 19.0f64), (6.5, -22.0, 22.0)] { half = cad.cut(half, on_worm(r, from, to)?)? }
+    // the shaft leaves the box at +x only
+    for (x, closed) in [(-25.5f64, true), (25.5, false)] {
+        let seat = cad.split_bearing_seat(cad.BearingSpec { hole: .Some(9.0), closed, ..cad.BEARING_608 })?
+        let block = seat.joint.first().bounds().high
+        let home = cad.Affine.shift(cad.v3(0.0, -block.y / 2.0, -block.z)).then(cad.Affine.turn_z(90.0)).then(cad.Affine.shift(cad.v3(x, -34.0, 16.0)))
+        half = cad.cut(half, seat.cutter.moved(home)?)?
     }
     let bolts = [cad.v2(-26.0, -51.5), cad.v2(26.0, -51.5), cad.v2(-26.0, 26.0), cad.v2(26.0, 26.0)]
     for b in bolts { half = cad.cut(half, cad.cylinder(2.2, 18.0, .{ at: cad.v3(b.x, b.y, -1.0) })?)? }
     let bottom = half.clone()
     let top = half.moved(cad.Affine.mirror(cad.Plane.named(.Xy, 16.0)?))?
+    // the pockets for the nuts open downward, so they turn over
+    let nut = cad.nut_pocket(cad.NutSpec { across: 7.0, thickness: 3.2, screw: 4.0, way: .Along, tip: 0.1, clearance: 0.1 })?
+    let under = cad.Affine.shift(cad.v3(0.0, 0.0, -nut.joint.first().bounds().high.z)).then(cad.Affine.turn_x(180.0))
     for b in bolts {
-        let nut = cad.Loop.polysides(3.6 / std.f64.cos(std.f64.PI / 6.0), 6)?.moved(cad.Affine2.shift(b.x, b.y))?.drawing()?
-        bottom = cad.cut(bottom, nut.on(cad.Plane.named(.Xy, -1.0)?).extrude(4.4)?)?
+        bottom = cad.cut(bottom, nut.cutter.moved(under.then(cad.Affine.shift(cad.v3(b.x, b.y, 0.0))))?)?
         top = cad.cut(top, cad.cylinder(4.0, 5.0, .{ at: cad.v3(b.x, b.y, 27.6) })?)?
     }
     top = cad.cut(top, cad.cylinder(4.5, 5.0, .{ at: cad.v3(0.0, 0.0, 28.0) })?)?

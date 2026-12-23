@@ -30,8 +30,9 @@ fn case() -> cad.Joint fails { cad.ShapeError, cad.JointError, cad.MotionError, 
 | `bayonet` | A plug with lugs, and a cap that turns to lock | Upright, the cap with its opening up |
 | `screw_lid` | A neck with a thread, and its lid | Upright, the lid with its opening up |
 | `insert_pocket` | A hole for a heat-set insert | Opening up |
-| `nut_pocket` | A slot for a hex or square nut from the side. `hex_nut` and `square_nut` know M3 to M8 | Screw level, slot open at the top |
+| `nut_pocket` | A slot for a hex or square nut from the side, or a pocket from behind with `way: .Along`. `hex_nut` and `square_nut` know M3 to M8 | Slot: screw level, opening up. Pocket: opening up, or down with a bridge above the nut |
 | `bearing_seat` | A seat for a ball bearing, such as `BEARING_608` | Opening up |
+| `split_bearing_seat` | The same in a housing of two halves that part along the shaft | Both halves with the split up |
 
 ## The two halves
 
@@ -49,6 +50,8 @@ fn case() -> cad.Joint fails { cad.ShapeError, cad.JointError, cad.MotionError, 
 - `assembly` makes a tree of named parts that `print` can write. The names start with
   that of the joint, so several joints fit into one tree
 - A `Pocket` also has a `cutter`, to cut the same pocket into your own part
+- Next to a bearing, the hole for the shaft is as wide as `hole`. With `closed`, the shaft ends in the bearing and
+  that side has a wall
 
 ## What is checked
 
@@ -219,6 +222,22 @@ fn nut_block() -> cad.Solid fails { cad.ShapeError, cad.JointError, cad.MotionEr
 }
 ```
 
+The same for a nut that goes in from behind, along the screw:
+
+```blood
+/// A foot of 20 x 20 mm. The screw comes in at the top, and its M4 nut goes in from below
+fn nut_foot() -> cad.Solid fails { cad.ShapeError, cad.JointError, cad.MotionError, cad.JointFault } {
+    // 6 mm of plastic between the screw and the nut
+    let pocket = cad.nut_pocket(cad.NutSpec { across: 7.0, thickness: 3.2, screw: 4.0, way: .Along, grip: 6.0, tip: 1.0 })?
+    pocket.joint.check()?
+    let high = pocket.joint.first().bounds().high.z
+    // the pocket opens upward, so it turns over and comes down to the bed
+    let under = cad.Affine.turn_x(180.0).then(cad.Affine.shift(cad.v3(0.0, 0.0, high)))
+    let foot = cad.box(20.0, 20.0, high, .Corner(cad.v3(-10.0, -10.0, 0.0)))?
+    cad.cut(foot, pocket.cutter.moved(under)?)?
+}
+```
+
 `bearing_seat`:
 
 ```blood
@@ -229,6 +248,22 @@ fn wheel_mount() -> cad.Solid fails { cad.ShapeError, cad.JointError, cad.Motion
     let high = pocket.joint.first().bounds().high.z
     let plate = cad.box(50.0, 30.0, high, .Corner(cad.v3(-25.0, -15.0, 0.0)))?
     cad.cut(plate, pocket.cutter)?
+}
+```
+
+`split_bearing_seat`:
+
+```blood
+/// Half of a housing around a skateboard bearing. Print it twice, turn one over and screw it onto the other
+fn axle_half() -> cad.Solid fails { cad.ShapeError, cad.JointError, cad.MotionError, cad.JointFault } {
+    // the shaft ends in the bearing, so the wall behind it stays closed
+    let pocket = cad.split_bearing_seat(cad.BearingSpec { closed: true, ..cad.BEARING_608 })?
+    pocket.joint.check()?
+    // the middle of the bearing is halfway along this block and at its top
+    let size = pocket.joint.first().bounds().high
+    let half = cad.cut(cad.box(44.0, size.y, size.z, .Corner(cad.v3(-22.0, 0.0, 0.0)))?, pocket.cutter)?
+    for x in [-17.5f64, 17.5] { half = cad.cut(half, cad.cylinder(1.7, size.z + 2.0, .{ at: cad.v3(x, size.y / 2.0, -1.0) })?)? }
+    half
 }
 ```
 
@@ -248,6 +283,7 @@ fn bottle() -> cad.Joint fails { cad.ShapeError, cad.JointError, cad.FeatureErro
 - A `screw_lid` chooses the shape of its thread and the sizes of its lid itself. When a request gives them, build both
   halves with `thread_ridge`, as [features.md](features.md#sweeps) shows
 - The pitch of a `screw_lid` goes up to half its diameter. A steeper thread would turn back by itself
+- Screws have to hold the halves around a `split_bearing_seat` together
 - An insert melts into the wall of its hole, so both overlap in place. Your own part
   around it must end level with the block, or `check` calls the insert blocked
 - Your own parts do not bend, and `check` does not look for one that stands where a beam,
