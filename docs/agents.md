@@ -234,7 +234,7 @@ with a star, the rest is up to you.
 | Gaps between parts * | `printer.gap(.Sliding)` and other fits give the size, and `clearance` checks it. When the person gives a number, use that and check it with `.Gap(0.2)`: [models.md](models.md#fits) |
 | Round holes | Come out a little small. `printer.hole(8.0)` gives the size to model for an upright hole of 8 mm |
 | Letters | Strokes and gaps of at least 0.4 mm: [text.md](text.md#sizes) |
-| Bed * | Each part has to fit. Several parts spread over plates by themselves: [models.md](models.md#parts) |
+| Bed * | Each part has to fit. Several parts spread over plates by themselves: [models.md](models.md#parts). `split` cuts a larger one into pieces with pins or dovetails: [models.md](models.md#parts-larger-than-the-bed) |
 
 The gaps, the hole allowance and the bed are defaults that nobody has measured on the
 person's printer. Say so when a fit matters, and offer the calibration plate first. Its
@@ -247,6 +247,7 @@ values go into a file for `--printer`: [printers.md](printers.md).
 | Dimensions, also text and choices, several parts, fits, plates, variants, the report as JSON | [models.md](models.md) |
 | Many holes in one cut, round parts, a countersunk screw hole, measuring an STL file, showing a number, judging an overhang | [recipes.md](recipes.md) |
 | Fits, holes and the bed of the person's own printer | [printers.md](printers.md) |
+| A part larger than the bed, in pieces | [models.md](models.md#parts-larger-than-the-bed), `models/channel/` |
 | Outlines with arcs, holes, offsets, rounded corners, patterns | [drawings.md](drawings.md) |
 | Rounded and beveled edges, hollow parts, holes for screws, threads, sweeps, lofts, patterns | [features.md](features.md) |
 | Lattices, infill inside a wall, smooth joins between solids, offsets of difficult solids | [fields.md](fields.md) |
@@ -295,7 +296,7 @@ A refused step or a failed check writes no file. Do not work around it by droppi
 | `FAIL closed`, `FAIL crossing` | Surfaces touch along an edge, or a wall is thinner than the file can hold. The message gives the place |
 | `FAIL contact` | The part stands on a point or an edge. Turn it with `print` |
 | `FAIL overlap`, `FAIL clearance` | Two parts are in each other's way, or their gap has another size. Look at it with `--zoom` |
-| `FAIL bed` | Turn the part with `print`, or make it smaller. A bed of another size goes into the printer profile |
+| `FAIL bed` | Turn the part with `print`, make it smaller, or cut it with `split`. A bed of another size goes into the printer profile |
 | `WARN hollows` | A sealed cavity, often a cut that does not reach the outside. The message gives its size and place |
 | `the model needs this file, and it does not exist` | `folder` in `impl kit.Model` is a path from where you run the program. Run it from the folder of the repository |
 | `propagate it with expr? (adding fails { cad.X } to the signature)` | Add `cad.X` after `fails`, also in `build` |
