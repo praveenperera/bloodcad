@@ -126,6 +126,30 @@ fn Solid.outward(s: Solid, c: Cutout) -> (Vec<V3>, Vec<f64>) {
     (normals, least)
 }
 
+/// How far each point of a cutout moves so that no flat around it goes farther than 1, and each as close to 1 as that lets it
+///
+/// `pushes` are the ways to start with. Those of points in `stuck` keep their direction. Up to three flats all go by 1,
+/// unless the point would have to go farther than 4
+fn Solid.even_pushes(s: Solid, c: Cutout, move pushes: Vec<V3>, stuck: [bool]) -> Vec<V3> {
+    let flats: Vec<(u64, V3)> = []
+    for t in 0..s.triangle_count() {
+        let around = [c.place[s.corners[3 * t]], c.place[s.corners[3 * t + 1]], c.place[s.corners[3 * t + 2]]]
+        let up = s.normal(t).unit()
+        for v in around { if v != c.points.len() { flats.push((v, up)) } }
+    }
+    // each step brings one flat to where it should be, and together they close in on the point that fits all
+    for _ in 0..EVEN_ROUNDS {
+        for (v, up) in flats { if !stuck[v] { pushes[v] = pushes[v].plus(up.times(up.dot(up) - pushes[v].dot(up))) } }
+    }
+    for d in mut pushes { d = d.times(1.0 / (d.len() / 4.0).max(1.0)) }
+    let most: Vec<f64> = Vec.filled(pushes.len(), 1.0)
+    for (v, up) in flats { most[v] = most[v].max(pushes[v].dot(up).abs()) }
+    [pushes[v].times(1.0 / most[v]) for v in 0..pushes.len()]
+}
+
+/// So many rounds bring the flats of a corner of 60 degrees to within a millionth
+const EVEN_ROUNDS: u64 = 24
+
 /// Whether a flat looks away from the normal by more than rounding
 @inline fn is_stuck(leaning: f64) -> bool { leaning < -1e-9 }
 

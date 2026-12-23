@@ -179,7 +179,7 @@ fn Settled.flaw(s: Settled, p: Solid, q: Solid, by: Nudge) -> Blemish {
     let thin: Blemish = if !s.solid.is_thin_near(s.changed, ROOM_TO_MOVE, p, q) { .None }
         else if s.solid.is_thin_near(s.changed, 1.0, p, q) { .Unfit } else { .Tight }
     let worst = if thin.weight() > s.blemish.weight() { thin } else { s.blemish }
-    // a wide hair moves a surface by more than a crossing may be deep
+    // the search behind `blemish` misses surfaces that cross along their edges, and only a wide hair leaves such
     if by.hair == WIDE_HAIR && worst != .Unfit && s.solid.crosses_near(s.changed, p, q) { .Unfit } else { worst }
 }
 

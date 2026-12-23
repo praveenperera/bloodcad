@@ -20,8 +20,9 @@ another shift, and stops at the first result without one:
 
 - **A vertex where blocks meet from all sides** has no single direction that points outward
   for every incident face. It is held fixed, and then shifted the opposite way
-- **The shift is 0.000025 mm.** Two faces that nearly meet then count as one. This happens only when
-  a file cannot hold any result so far, and not when surfaces would then cross along their edges
+- **The shift is 0.00002 mm.** Two faces that nearly meet then count as one. No face moves farther than
+  that, so walls and gaps that a file can hold stay. This happens only when a file cannot hold any
+  result so far, and not when surfaces would then cross along their edges
 - **The second solid shifts instead of the first.** A solid that touches itself along an edge
   passes through itself there when it grows. Flush faces then belong to the second solid, so
   the kernel does this only when there is no other result that a file can hold
@@ -65,8 +66,8 @@ mm count as meeting in all three operations, rotated or not, regardless of how
 their coordinates were computed or which solid comes first.
 
 A gap or wall between 0.000001 and 0.00002 mm is thinner than a file can hold, so it usually goes away too.
-Where that happens, others up to 0.000025 mm wide can go as well. Any wider gap stays a gap. The result is then exact for the input numbers, though it may
-not match what you intended: a union of two separate bodies, or a hole with an invisible skin
+Any wider one stays. The result is then exact for the input numbers, though it may not match what you
+intended: a union of two separate bodies, or a hole with an invisible skin
 across its floor. Check when a part must come out as one body:
 
 - `union(base, post)?.shell_count()` counts separate shells

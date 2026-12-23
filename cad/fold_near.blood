@@ -2,8 +2,8 @@ namespace cad
 
 // Whether a file can hold what a Boolean has just changed. The rule is the one of `fold_in_file`
 
-/// How much farther apart than a file asks for two faces should be after a Boolean. `WIDE_HAIR` closes what is closer
-const ROOM_TO_MOVE: f64 = WIDE_HAIR / SPECK
+/// How much farther apart than a file asks for two faces should be after a Boolean, so that they still are after a move
+const ROOM_TO_MOVE: f64 = 1.25
 
 /// Whether a Boolean of `p` and `q` made something in this solid that a file cannot hold
 ///

@@ -36,13 +36,19 @@ fn Nudge.grows(n: Nudge, op: Operation) -> bool {
 
 /// `near_p` and `near_q` are the parts of `p` and of the other solid that can meet each other
 ///
-/// At a needle a point would have to move far for every flat around it to move by a hair, so 4 hairs are the most
+/// Every flat has to move by a hair or more, but at a needle a point would have to move far for that, so 4 hairs are the
+/// most. With a wide hair no flat may move by more than that, as it would close walls that a file can hold
 fn Pairing.new(p: Solid, q: Solid, move near_p: Cutout, move near_q: Cutout, op: Operation, nudge: Nudge) -> Pairing {
     let (normals, leanings) = if nudge.mover == .First { p.outward(near_p) } else { q.outward(near_q) }
     let still = if nudge.mover == .First { near_p.at.clone() } else { near_q.at.clone() }
     let grow = if nudge.grows(op) { 1.0 } else { -1.0 }
     let reach = [if is_stuck(x) { nudge.stuck } else { 1.0 / x.max(0.25) } for x in leanings]
-    let moved = [still[i].plus(normals[i].times(grow * nudge.hair * reach[i])) for i in 0..still.len()]
+    let pushes = [normals[i].times(reach[i]) for i in 0..still.len()]
+    if nudge.hair == WIDE_HAIR {
+        let stuck = [is_stuck(x) for x in leanings]
+        pushes = if nudge.mover == .First { p.even_pushes(near_p, move pushes, stuck) } else { q.even_pushes(near_q, move pushes, stuck) }
+    }
+    let moved = [still[i].plus(pushes[i].times(grow * nudge.hair)) for i in 0..still.len()]
     Pairing { p: near_p, q: near_q, moved, normals, grow, nudge }
 }
 

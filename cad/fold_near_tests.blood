@@ -60,3 +60,16 @@ test "a Boolean keeps a wall that a file can just hold" {
         assert read_stl(s.to_stl()?)?.to_solids()?.len() == 1
     }
 }
+
+test "closing a wall that is too thin leaves another one that a file can hold" {
+    // on corners of 60 degrees a move along the normal takes some flats farther than others
+    let p = extrude(Profile.new(Loop.polygon([v2(0.0, 0.0), v2(20.0, 0.0), v2(10.0, 10.0 * 3.0f64.sqrt())])?)?, 10.0)?
+    let lost = box(2.0, 2.0, 4.0, .Corner(v3(7.0, 4.0, 6.0 - 0.00001)))?
+    for thin in [0.000021f64, 0.000025, 0.00003] {
+        let kept = box(2.0, 2.0, 4.0, .Corner(v3(9.0, 10.0, 6.0 - thin)))?
+        let s = cut(p, union(lost, kept)?)?
+        // the first pocket is open now, and the second one a cavity
+        assert s.shell_count() == 2 && near(s.volume(), p.volume() - 32.0, 1e-3)
+        assert read_stl(s.to_stl()?)?.to_solids()?.len() == 1
+    }
+}
