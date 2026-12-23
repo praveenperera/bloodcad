@@ -15,6 +15,7 @@ pub const MAX_ALL_TRIANGLES: u64 = 5_000_000
     id: str
     mesh: str
     sha256: str
+    @std.Json(omit_empty) pieces: Option<u64>
     @std.Json(omit_empty) assembled_mesh: Option<str>
     @std.Json(omit_empty) material: Option<RawMaterial>
     @std.Json(omit_empty) faces: Option<Vec<RawFaces>>
@@ -27,6 +28,8 @@ pub const MAX_ALL_TRIANGLES: u64 = 5_000_000
     id: str
     @std.Json(omit_empty) mesh: Option<str>
     @std.Json(omit_empty) sha256: Option<str>
+    // left out for 1
+    @std.Json(omit_empty) pieces: Option<u64>
     @std.Json(omit_empty) assembled_mesh: Option<str>
     @std.Json(omit_empty) material: Option<RawMaterial>
     @std.Json(omit_empty) faces: Option<Vec<RawFaces>>
@@ -60,7 +63,7 @@ pub fn Project.parts_files(p: Project) -> Vec<File> fails { Error } {
                     fail problem(kind, "part \"${part.id.text}\"", "in its place in the finished object, $reason")
                 }
                 finished.push(File.new(assembled, there.to_stl())?)
-                bodies.push(RawBody { id: body.id.text.clone(), mesh: mesh.clone(), sha256: hash(stl), assembled_mesh: .Some(assembled), material: raw_material(body), faces: raw_faces(body) })
+                bodies.push(RawBody { id: body.id.text.clone(), mesh: mesh.clone(), sha256: hash(stl), pieces: body.pieces, assembled_mesh: .Some(assembled), material: raw_material(body), faces: raw_faces(body) })
                 files.push(File.new(mesh, stl)?)
             }
             // a body with a name of its own needs a list, even alone
@@ -68,6 +71,7 @@ pub fn Project.parts_files(p: Project) -> Vec<File> fails { Error } {
             parts.push(RawPart {
                 id: part.id.text.clone(), mesh: if plain { .Some(bodies[0].mesh.clone()) } else { .None },
                 sha256: if plain { .Some(bodies[0].sha256.clone()) } else { .None },
+                pieces: if plain && bodies[0].pieces != .Some(1) { bodies[0].pieces } else { .None },
                 assembled_mesh: if plain { bodies[0].assembled_mesh.clone() } else { .None },
                 material: if plain { raw_material(part.bodies[0]) } else { .None },
                 faces: if plain { raw_faces(part.bodies[0]) } else { .None },
@@ -147,12 +151,12 @@ pub fn read_project(path: str) -> Project needs { std.sys.Fs } fails { Error } {
 priv fn read_part(folder: str, move id: PartId, r: RawPart, mut left: u64) -> Part needs { std.sys.Fs } fails { Error } {
     let name = "part \"${id.text}\""
     let bodies: Vec<Body> = []
-    match (r.mesh, r.sha256, r.material, r.faces, r.bodies) {
-        (.Some(mesh), .Some(sha256), material, faces, .None) => {
-            let alone = RawBody { id: id.text.clone(), mesh: mesh.clone(), sha256: sha256.clone(), assembled_mesh: .None, material: material.clone(), faces: faces.clone() }
+    match (r.mesh, r.sha256, r.material, r.faces, r.pieces, r.bodies) {
+        (.Some(mesh), .Some(sha256), material, faces, pieces, .None) => {
+            let alone = RawBody { id: id.text.clone(), mesh: mesh.clone(), sha256: sha256.clone(), pieces: .Some(pieces ?? 1), assembled_mesh: .None, material: material.clone(), faces: faces.clone() }
             bodies.push(read_body(folder, alone, mut left) catch { Error { kind, reason, .. } => fail problem(kind, name, reason) })
         }
-        (.None, .None, .None, .None, .Some(list)) => {
+        (.None, .None, .None, .None, .None, .Some(list)) => {
             if list.len() > MAX_BODIES { fail problem(.TooLarge, name, "there are more than $MAX_BODIES bodies") }
             for body in list {
                 bodies.push(read_body(folder, body, mut left) catch { Error { kind, reason, .. } => fail problem(kind, "$name, body \"${cut(body.id)}\"", reason) })
@@ -179,7 +183,7 @@ priv fn read_body(folder: str, r: RawBody, mut left: u64) -> Body needs { std.sy
     take_triangles(mut left, if bytes.len() > 84 { (bytes.len() - 84) / 50 } else { 0 }, "mesh")?
     let material: Option<Material> = if r.material is .Some(m) { .Some(m.checked()?) } else { .None }
     let faces: Vec<Faces> = [Faces { material: f.material.checked()?, first: f.first, count: f.count } for f in r.faces ?? []]
-    Body.faced(PartId.new(r.id)?, read_stl(bytes)?, material, faces)?
+    Body.faced(PartId.new(r.id)?, read_stl(bytes)?, material, faces, r.pieces)?
 }
 
 /// The error tells which slot, color or name is wrong, as its caller only knows the body

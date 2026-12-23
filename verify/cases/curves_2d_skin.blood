@@ -1,0 +1,87 @@
+namespace cases
+
+fn skin_cases(mut r: Report) {
+    r.case("round-slot", try round_slot())
+    r.case("round-pocket", try round_pocket())
+    r.case("round-boss-cone", try round_boss_cone())
+    r.case("round-boss-ball", try round_boss_ball())
+    r.case("round-hole-ball", try round_hole_ball())
+    r.case("round-fitted", try round_fitted())
+    r.case("round-wires", try round_wires())
+    r.case("round-hole-solid", try round_hole_solid())
+    r.case("round-boss-too-wide", try round_boss_too_wide())
+}
+
+/// What a case does with a drawing on a face
+enum RoundWork { Raise(f64), Sink(f64), Pierce }
+
+/// Works on a part. The two kinds of error that this gives do not fit into one `need`, so the refusals that
+/// the cases expect are named here
+fn round_worked(s: cad.Solid, d: cad.Drawing, at: cad.V3, up: cad.Direction, work: RoundWork) -> Found fails { Refused } {
+    let drawing = d.profiles()
+    let made = try {
+        let on = s.skin_at(at, up)?
+        match work { .Raise(h) => s.raised(drawing, on, h)?, .Sink(h) => s.engraved(drawing, on, h)?, .Pierce => s.pierced(drawing, on)? }
+    } catch {
+        cad.DetailError.TooDeep(p) => fail Refused { reason: ".TooDeep($p)" }
+        cad.DetailError.TooSteep(p) => fail Refused { reason: ".TooSteep($p)" }
+        _ => fail Refused { reason: "an error that no case expects" }
+    }
+    one(made)?
+}
+fn round_place(s: cad.Solid, x: f64, z: f64, up: cad.Direction) -> cad.Skin fails { Refused } {
+    try { s.skin_at(cad.v3(x, 0.0, z), up)? } catch { _ => fail Refused { reason: "no place" } }
+}
+fn round_wire(move p: cad.Path, on: cad.Skin) -> cad.Wire fails { Refused } {
+    try { p.on_skin(on)? } catch { _ => fail Refused { reason: "no wire" } }
+}
+
+fn round_part(radius: f64, bore: f64) -> cad.Solid fails { Refused } {
+    let rod = need(try cad.cylinder(radius, 30.0))?
+    if bore == 0.0 { return rod }
+    need(try cad.cut(rod, need(try cad.cylinder(bore, 40.0, .{ at: cad.v3(0.0, 0.0, -5.0) }))?))?
+}
+
+fn round_slot() -> Found fails { Refused } {
+    round_worked(round_part(15.0, 12.0)?, flat_rect_at(12.0, 5.0, 0.0, 0.0)?, cad.v3(15.0, 0.0, 15.0), cad.Z_AXIS, .Pierce)?
+}
+fn round_pocket() -> Found fails { Refused } {
+    round_worked(round_part(15.0, 0.0)?, flat_rect_at(12.0, 5.0, 0.0, 0.0)?, cad.v3(15.0, 0.0, 15.0), cad.Z_AXIS, .Sink(1.0))?
+}
+fn cone_spot(turn: f64, far: f64) -> cad.V2 { cad.v2(far * std.f64.sin(turn), 39.0 - far * std.f64.cos(turn)) }
+/// A piece of the ring that a cone unrolls to. Its tip lies 39 mm above the place
+fn round_boss_cone() -> Found fails { Refused } {
+    let edge = need(try cad.Path.start(cone_spot(-0.15, 35.0)))?
+    need(try edge.arc_through(cone_spot(0.0, 35.0), cone_spot(0.15, 35.0)))?
+    need(try edge.line_to(cone_spot(0.15, 43.0)))?
+    need(try edge.arc_through(cone_spot(0.0, 43.0), cone_spot(-0.15, 43.0)))?
+    let ring = need(try need(try (move edge).close())?.drawing())?
+    round_worked(need(try cad.cone(20.0, 10.0, 24.0))?, ring, cad.v3(15.0, 0.0, 12.0), cad.Z_AXIS, .Raise(0.6))?
+}
+fn round_ball(circle: f64, work: RoundWork) -> Found fails { Refused } {
+    let ball = need(try cad.sphere(12.0))?
+    let part = if work is .Pierce { need(try cad.cut(ball, need(try cad.sphere(9.0))?))? } else { ball }
+    round_worked(part, flat_circle_at(circle, 0.0, 0.0)?, cad.v3(0.0, 0.0, 12.0), cad.Y_AXIS, work)?
+}
+fn round_boss_ball() -> Found fails { Refused } { round_ball(4.0, .Raise(1.0))? }
+fn round_hole_ball() -> Found fails { Refused } { round_ball(4.0, .Pierce)? }
+fn round_boss_too_wide() -> Found fails { Refused } { round_ball(14.0, .Raise(1.0))? }
+/// The middle quarter of the side of a cylinder, half as high as the part
+fn round_fitted() -> Found fails { Refused } {
+    let rod = round_part(10.0, 0.0)?
+    let at = cad.v3(10.0, 0.0, 15.0)
+    let side = try { rod.face_outline_at(at, cad.Z_AXIS)? } catch { _ => fail Refused { reason: "no outline" } }
+    round_worked(rod, need(try side.fitted(flat_rect_at(0.25, 0.5, 0.5, 0.5)?))?, at, cad.Z_AXIS, .Raise(1.0))?
+}
+fn round_wires() -> Found fails { Refused } {
+    let rod = need(try cad.cylinder(3.0, 10.0, .{ at: cad.v3(0.0, 0.0, -2.0) }))?
+    let climb = need(try cad.Path.start(cad.v2(0.0, 0.0)))?
+    need(try climb.line_to(cad.v2(2.5 * std.f64.TAU * 3.0, 5.0)))?
+    let f = flat_wire_values(Found.new(), "slanted", round_wire(move climb, round_place(rod, 3.0, 0.0, cad.Z_AXIS)?)?)?
+    let on = round_place(need(try cad.sphere(10.0))?, 0.0, 10.0, cad.Y_AXIS)?
+    let ring = try { need(try cad.Loop.circle(4.0))?.on_skin(on)? } catch { _ => fail Refused { reason: "no ring" } }
+    (move f).value("ring-length", .Length(ring.length())).value("ring-start", spot(ring.first_place()))
+}
+fn round_hole_solid() -> Found fails { Refused } {
+    round_worked(round_part(15.0, 0.0)?, flat_rect_at(12.0, 5.0, 0.0, 0.0)?, cad.v3(15.0, 0.0, 15.0), cad.Z_AXIS, .Pierce)?
+}

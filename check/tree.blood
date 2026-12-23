@@ -125,8 +125,10 @@ fn Tree.contacts(t: Tree, i: u64, surface: [u64]) -> Contacts {
     out
 }
 
-/// Whether a triangle of another mesh and one in the tree go through each other by more than `least`
-fn Tree.is_cut_by(t: Tree, a: Triangle, least: f64) -> bool {
+/// The triangles in the tree that go through one of another mesh, or it through them, by more than `least` mm and
+/// more than rounding
+fn Tree.cut_by(t: Tree, a: Triangle, least: f64) -> Vec<Triangle> {
+    let out: Vec<Triangle> = []
     let stack: Vec<u64> = [0]
     while stack.try_pop() is .Some(at) {
         let c = t.cells[at]
@@ -139,10 +141,10 @@ fn Tree.is_cut_by(t: Tree, a: Triangle, least: f64) -> bool {
         for k in c.first..c.end {
             let b = t.triangles[t.order[k]]
             let deep = a.grain(b).max(least)
-            if a.pierced_by(b, deep) || b.pierced_by(a, deep) { return true }
+            if a.pierced_by(b, deep) || b.pierced_by(a, deep) { out.push(b) }
         }
     }
-    false
+    out
 }
 
 /// Directions for `Tree.turns`, which no usual model has edges or faces along

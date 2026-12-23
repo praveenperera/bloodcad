@@ -40,3 +40,14 @@ test "a table prints on its top, and says why" {
     assert (ready.bed_contact() - 1600.0).abs() < 1e-6 && ready.bounds().low.z.abs() < 1e-9
     std.test.assert_eq("why", reason, "Turn the part so that (0, 0, -1) points up. Of 6 directions, 1 needs no support.")
 }
+
+test "a scan loses triangles, and a report tells how far it moved" {
+    let bytes = cad.sphere(10.0, .{ tolerance: cad.Tolerance.new(0.005, 4.0)? })?.to_stl()?
+    let scan = cad.read_stl(bytes)?.to_solid()?
+    let light = scan.with_fewer_triangles(0.05)?
+    let told = "${light.removed} triangles went, and nothing moved more than ${light.farthest} mm"
+    let part = light.solid
+    assert light.removed > 1000 && light.farthest <= 0.05
+    assert part.triangle_count() + light.removed == scan.triangle_count()
+    assert dbg(told).starts_with("${light.removed} triangles")
+}

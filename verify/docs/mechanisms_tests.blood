@@ -29,6 +29,52 @@ fn lift() -> cad.GearDrive fails { cad.GearError, cad.ShapeError, cad.MotionErro
     drive
 }
 
+/// Sun, three planets and ring of a gearbox that prints in one go, from the sizes on a drawing: 12 mm thick, 74 mm wide,
+/// module 1.25 across the axis, tips 1 module and roots 1.25 modules from the pitch circles
+fn gears_in_one() -> cad.Solid fails { cad.GearError, cad.ShapeError } {
+    // the teeth of the sun turn by 10 degrees on the 6 mm from each face to the middle, 11.25 mm from the axis
+    let degrees = std.f64.atan(11.25 * (10.0 * std.f64.PI / 180.0) / 6.0) * 180.0 / std.f64.PI
+    let train = cad.PlanetarySpec {
+        module_size: 1.25, plane: .Transverse, sun_teeth: 18, planet_teeth: 15, lean: .Herringbone { degrees, hand: .Right },
+    }
+    let set = cad.planetary_gear(cad.PlanetaryGearOptions {
+        train, thickness: 12.0, clearance: 0.25, gives_way: .InnerFeet,
+        // each tooth is 0.25 mm thinner than half the pitch, and the ring ends 37 mm from the axis
+        backlash: 0.25, ring_wall: .Some(37.0 - 1.25 * 48.0 / 2.0), planet_bore: .Some(5.0),
+    })?
+    // a hexagon with 8 mm between its flat sides goes through the sun
+    let (_, cosine) = cad.sin_cos_degrees(30.0)
+    let key = cad.extrude(cad.Profile.new(cad.Loop.polysides(4.0 / cosine, 6)?)?, 14.0)?.moved(cad.Affine.shift(cad.v3(0.0, 0.0, -1.0)))?
+    let others = [set.planet.solid.moved(p.placement.map())? for p in set.layout.planet_placements()]
+    others.push(set.ring.solid.moved(set.ring_placement.map())?)
+    cad.Solid.group(cad.cut(set.sun.solid, key)?, others)?
+}
+
+/// The same kind of train from single gears, so that each one can have a size or a hole of its own
+fn single_gears() -> cad.AssemblyNode fails { cad.GearError, cad.ShapeError, cad.AssemblyError } {
+    let train = cad.PlanetarySpec { module_size: 1.5, sun_teeth: 12, planet_teeth: 18, planets: 3 }
+    let layout = cad.planetary_layout(train)?
+    let teeth = cad.GearSpec { teeth: 12, module_size: 1.5, flank_thinning: 0.1 }
+    let planet = cad.GearSpec { teeth: 18, lean: teeth.lean.mirrored(), ..teeth }
+    let ring = cad.GearSpec { teeth: layout.ring_teeth(), ..planet }
+    // either the ring or the planets make room, and here it is the planets
+    let mesh = cad.mesh_gears(cad.gear_geometry(planet)?, cad.gear_geometry(ring, .Internal)?, 5.0)?
+    planet.foot_relief = mesh.foot_relief ?? { fail cad.GearError.RingTooTall }
+
+    // the sun is taller than the others
+    let sun = cad.external_gear(teeth, 9.0, .{ bore: .Some(5.0) })?
+    let rim = cad.internal_gear(ring, 5.0)?
+    let made = cad.external_gear(planet, 5.0, .{ bore: .Some(8.0) })?
+    let tree = cad.AssemblyNode.new("train")?
+        .add_child(cad.AssemblyNode.new("sun")?.with_shape(sun.solid.clone()))?
+        .add_child(cad.AssemblyNode.new("ring")?.with_shape(rim.solid.clone()).with_placement(layout.ring_placement()))?
+    let places = layout.planet_placements()
+    for i in 0..places.len() {
+        tree = tree.add_child(cad.AssemblyNode.new("planet-${i + 1}")?.with_shape(made.solid.clone()).with_placement(places[i].placement))?
+    }
+    tree
+}
+
 // whether two gears turn by a whole tooth without touching, with 0.05 mm to spare
 fn turns_freely(first: cad.Gear, second: cad.Gear, mesh: cad.GearMesh) fails { cad.ShapeError, cad.MotionError } {
     let tooth = 360.0 / first.geometry.spec().teeth.to_f64()
@@ -140,4 +186,31 @@ test "a pair of gears with the gap that its thinning gives" {
 test "a motion that fails can say so in a sentence" {
     let m = cad.Motion.new(0.0, 5.0)?.with_part("base", cad.box(1.0, 1.0, 1.0)?, [])?.with_part("ring", cad.box(1.0, 1.0, 1.0, .Center(cad.v3(9.0, 0.0, 0.0)))?, [.Slide { along: cad.X_AXIS, ratio: 1.0 }])?
     m.check_clearance(0.2) catch { e => fail dbg(e) }
+}
+
+test "a gearbox from the sizes on a drawing" {
+    let set = gears_in_one()?
+    let size = set.bounds().size()
+    assert (size.x - 74.0).abs() < 0.02 && (size.y - 74.0).abs() < 0.02 && (size.z - 12.0).abs() < 1e-9
+    let parts = set.bodies()
+    assert parts.len() == 5
+    for i in 0..parts.len() {
+        let box = parts[i].bounds()
+        let middle = cad.v3((box.low.x + box.high.x) / 2.0, (box.low.y + box.high.y) / 2.0, 0.0)
+        if box.size().x > 60.0 { continue }
+        // 12.5 mm to the tips of the sun, and 10.625 mm to those of a planet
+        let tip = if middle.len() < 1.0 { 12.5 } else { 10.625 }
+        let axis = if middle.len() < 1.0 { cad.ORIGIN } else { middle.times(20.625 / middle.len()) }
+        let most: f64 = 0.0
+        for p in parts[i].points() { most = most.max(std.f64.hypot(p.x - axis.x, p.y - axis.y)) }
+        assert (most - tip).abs() < 0.1
+    }
+    // the flanks set the gap, 0.25 mm along the pitch circle and 0.223 mm square to them
+    for i in 0..parts.len() { for k in 0..i { assert cad.closest_points(parts[k], parts[i]).distance > 0.22 } }
+}
+
+test "a train of single gears" {
+    let tree = single_gears()?
+    assert tree.placed_parts()?.len() == 5
+    tree.check_clearance(0.17, [])?
 }

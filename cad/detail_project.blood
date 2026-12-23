@@ -24,7 +24,8 @@ fn Solid.patch_below(s: Solid, drawing: Profile, plane: Plane, from: f64, to: f6
 fails { DetailError, ShapeError } {
     let n = plane.normal().vector()
     let column = extrude(drawing, to - from, tolerance)?.moved(Affine.shift(v3(0.0, 0.0, from)).then(Affine.onto(plane)))?
-    let below = try { intersect(s, column)? } catch { ShapeError.Nothing => fail .OffFace, _ => ? }
+    let middle = plane.to_world(drawing.loops[0].bounds().center())
+    let below = try { intersect(s, column)? } catch { ShapeError.Nothing => fail .OffFace(middle), _ => ? }
     // triangles of the part that face the drawing, and one that lies nearest to it
     let faces_it: Vec<bool> = []
     let (first, highest): (Option<u64>, f64) = (.None, std.f64.NEG_INFINITY)
@@ -39,7 +40,7 @@ fails { DetailError, ShapeError } {
             }
         }
     }
-    let .Some(seed) = first else { fail .OffFace }
+    let .Some(seed) = first else { fail .OffFace(middle) }
     let patch = DetailPatch { points: [], corners: [], surface: below.faces.surfaces[below.faces.of[seed].index] }
     let fresh: Map<u64, u64> = Map.new()
     let covered: f64 = 0.0
@@ -65,19 +66,49 @@ fails { DetailError, ShapeError } {
     }
     // one connected piece has to lie below the whole drawing, or it falls over an edge or into a hole
     let wanted: f64 = 0.0
-    for l in drawing.region(tolerance)?.loops { wanted += polygon_area(l) }
-    if covered < wanted * (1.0 - 1e-6) - DETAIL_SPOT { fail .OffFace }
+    let flat = drawing.region(tolerance)?
+    for l in flat.loops { wanted += polygon_area(l) }
+    if covered < wanted * (1.0 - 1e-6) - DETAIL_SPOT { fail .OffFace(patch.gap_in(flat, plane) ?? middle) }
     patch
 }
 
-/// The smallest cosine of the angle between the patch and the plane. Slivers have no direction
-fn DetailPatch.steepest(p: DetailPatch, n: V3) -> f64 {
-    let least: f64 = 1.0
+/// A point of the drawing that has none of the patch below it, at the height of the patch. None if the gap is
+/// too small to find
+fn DetailPatch.gap_in(p: DetailPatch, flat: Region, plane: Plane) -> Option<V3> {
+    let n = plane.normal().vector()
+    let below = [plane.to_local(q) for q in p.points]
+    let all: Vec<V2> = []
+    for l in flat.loops { for q in l { all.push(q) } }
+    let corners = flat.triangles()
+    // the corners of each triangle and places in rows between them
+    let places: Vec<V2> = []
+    for t in 0..(corners.len() / 3) {
+        let (a, b, c) = (all[corners[3 * t]], all[corners[3 * t + 1]], all[corners[3 * t + 2]])
+        for i in 0..=8 { for j in 0..=(8 - i) { places.push(a.plus(b.minus(a).times(i.to_f64() / 8.0)).plus(c.minus(a).times(j.to_f64() / 8.0))) } }
+    }
+    for q in places {
+        let covered = false
+        for t in 0..(p.corners.len() / 3) {
+            let (a, b, c) = (below[p.corners[3 * t]], below[p.corners[3 * t + 1]], below[p.corners[3 * t + 2]])
+            let least = b.minus(a).cross(q.minus(a)).min(c.minus(b).cross(q.minus(b))).min(a.minus(c).cross(q.minus(c)))
+            if least >= -SPECK { covered = true }
+        }
+        if !covered { return .Some(plane.to_world(q).plus(n.times(p.points[0].minus(plane.origin()).dot(n)))) }
+    }
+    .None
+}
+
+/// The smallest cosine of the angle between the patch and the plane, and where that is. Slivers have no direction
+fn DetailPatch.steepest(p: DetailPatch, n: V3) -> (f64, V3) {
+    let (least, place) = (1.0f64, p.points[0])
     for t in 0..(p.corners.len() / 3) {
         let (height, normal) = height_and_normal(p.points[p.corners[3 * t]], p.points[p.corners[3 * t + 1]], p.points[p.corners[3 * t + 2]])
-        if height > 5.0 * SPECK { least = least.min(normal.dot(n)) }
+        if height > 5.0 * SPECK && normal.dot(n) < least {
+            least = normal.dot(n)
+            place = p.points[p.corners[3 * t]]
+        }
     }
-    least
+    (least, place)
 }
 
 /// The solid that the patch sweeps from one height to the other
@@ -116,8 +147,9 @@ fails { DetailError, ShapeError } {
     let patches: Vec<DetailPatch> = []
     for p in drawing {
         let patch = s.patch_below(p, plane, from - 1.0, to + 1.0, tolerance)?
-        least = least.min(patch.steepest(n))
-        if !(1.0 / least <= most_stretch) { fail .TooSteep }
+        let (slope, place) = patch.steepest(n)
+        least = least.min(slope)
+        if !(1.0 / least <= most_stretch) { fail .TooSteep(place) }
         patches.push(patch)
     }
     (patches, least)
@@ -128,7 +160,7 @@ fails { DetailError, ShapeError } {
 fn DetailTool.check_below(tool: DetailTool, part: Solid, patches: [DetailPatch], plane: Plane, depth: f64) fails { DetailError, ShapeError } {
     let whole: f64 = 0.0
     for p in patches { whole += p.shadow(plane.normal().vector()) * depth }
-    if (tool.shared(part)?.volume() - whole).abs() > DETAIL_SPOT + 1e-6 * whole { fail .OffFace }
+    if (tool.shared(part)?.volume() - whole).abs() > DETAIL_SPOT + 1e-6 * whole { fail .OffFace(tool.spot(tool.lows, part, false)) }
 }
 
 /// The area of the patch, seen along the normal of the plane

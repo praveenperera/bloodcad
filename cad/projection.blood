@@ -9,6 +9,15 @@ pub fn FaceOutline.skin(u: FaceOutline) -> Skin { u.skin }
 /// are left out
 pub fn FaceOutline.outline(u: FaceOutline) -> view Loop { u.outline }
 
+/// Stretches a drawing so that the square from (0, 0) to (1, 1) covers the box around the unrolled outline
+///
+/// This fits a drawing to a round face as `Sheet.fitted` does to a flat one. brepjs does so in its
+/// `FaceSketcher` and in the `bounds` mode of `sketchOnFace`
+pub fn FaceOutline.fitted(u: FaceOutline, d: Drawing) -> Drawing fails { DrawingError } {
+    let b = u.outline.bounds()
+    d.moved(Affine2 { x: v2(b.width(), 0.0), y: v2(0.0, b.height()), origin: b.low })?
+}
+
 /// Unrolls the outer edge of the face at a place. brepjs calls this `drawFaceOutline`
 ///
 /// `at` and `up` are those of `Solid.skin_at`. The place becomes the origin and `up` the y direction. A face
@@ -19,12 +28,13 @@ pub fn Solid.face_outline_at(s: Solid, at: V3, up: Direction) -> FaceOutline fai
     let skin = s.skin_at(at, up)?
     let seed = s.nearest_triangle(at)
     let number = s.faces.of[seed]
+    let shape = skin.unrolling()?
     let face = s.face_around(seed) { t => s.faces.of[t] == number || s.goes_on(number, t) }
     let used: Set<u64> = Set.new()
     // edges that close on the unrolled surface, and edges that go around the axis
     let closed: Vec<V2> = []
     let around: Vec<Vec<(f64, f64)>> = []
-    let here = skin.shape.spot_of(at)
+    let here = shape.spot_of(at)
     for t in 0..s.triangle_count() {
         if !face.contains(t) { continue }
         for first in (3 * t)..(3 * t + 3) {
@@ -38,8 +48,8 @@ pub fn Solid.face_outline_at(s: Solid, at: V3, up: Direction) -> FaceOutline fai
                 while face.contains(s.pair[h] / 3) { h = after(s.pair[h]) }
                 if h == first { break }
             }
-            let tip = skin.shape.tip_in(points)
-            let path = skin.shape.edge_spots(points, tip)
+            let tip = shape.tip_in(points)
+            let path = shape.edge_spots(points, tip)
             let end = path[path.len() - 1].0
             // the two sides at the tip of a cone can be any turn apart
             let turn = if tip is .Some(_) { 0.0 } else { end + half_turn(path[0].0 - end) - path[0].0 }
@@ -50,11 +60,11 @@ pub fn Solid.face_outline_at(s: Solid, at: V3, up: Direction) -> FaceOutline fai
             // the same edge a whole turn further on is the same place, and only one of them surrounds the origin
             let turns: f64 = 0.0
             for by in [-std.f64.TAU, std.f64.TAU] { if surrounds(path, here.0 - by, here.1) { turns = by } }
-            let ring = [skin.shape.drawn(p.0 + turns, p.1) for p in path]
+            let ring = [shape.drawn(p.0 + turns, p.1) for p in path]
             if closed.is_empty() || polygon_area(ring) > polygon_area(closed) { closed = ring }
         }
     }
-    let ring = if around.is_empty() { closed } else { skin.shape.sleeve(move around) }
+    let ring = if around.is_empty() { closed } else { shape.sleeve(move around) }
     FaceOutline { skin, outline: Loop.polygon(face_outline_corners(ring))? }
 }
 

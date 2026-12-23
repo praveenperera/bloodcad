@@ -22,7 +22,7 @@ it with every other check.
 | Area | done | partial | missing | exact-only | n/a | total |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | foundation | 16 | 8 | 32 | 0 | 0 | 56 |
-| curves-2d | 300 | 27 | 4 | 2 | 0 | 333 |
+| curves-2d | 313 | 16 | 2 | 2 | 0 | 333 |
 | solids | 129 | 20 | 38 | 0 | 0 | 187 |
 | topology | 133 | 19 | 14 | 3 | 0 | 169 |
 | io | 11 | 6 | 3 | 13 | 0 | 33 |
@@ -30,14 +30,14 @@ it with every other check.
 | implicit | 67 | 0 | 0 | 0 | 0 | 67 |
 | mechanisms | 24 | 0 | 0 | 0 | 0 | 24 |
 | csg-history | 2 | 0 | 1 | 0 | 0 | 3 |
-| All | 696 | 81 | 93 | 18 | 0 | 888 |
+| All | 709 | 70 | 91 | 18 | 0 | 888 |
 
 | Kind | done | partial | missing | exact-only | n/a | total |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Exports | 343 | 38 | 63 | 12 | 0 | 456 |
-| Methods | 264 | 16 | 6 | 1 | 0 | 287 |
+| Exports | 347 | 35 | 62 | 12 | 0 | 456 |
+| Methods | 273 | 8 | 5 | 1 | 0 | 287 |
 | Option objects | 89 | 27 | 24 | 5 | 0 | 145 |
-| All | 696 | 81 | 93 | 18 | 0 | 888 |
+| All | 709 | 70 | 91 | 18 | 0 | 888 |
 
 ### Everything else
 
@@ -74,10 +74,6 @@ it with every other check.
 - `exact-only`: it only makes sense with exact curved surfaces or STEP files, which a mesh does not
   have. The note says why. It is not done, and the counts show it in a column of its own.
 - `n/a`: it has no meaning outside JavaScript or WebAssembly. The note says why.
-
-A surface without a thickness cannot be printed, so what counts is the part that someone makes of it.
-A function that only gives such a surface is `done` when BloodCAD makes the plate, the block or the
-cap. An option that asks for an open surface is missing as long as BloodCAD cannot make a wall from it.
 
 A function can be `done` while its options are not, because every option object has a row of its own.
 A feature that is only within reach through another one, such as a mirror through a matrix, is

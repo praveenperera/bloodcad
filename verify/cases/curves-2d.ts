@@ -1,5 +1,5 @@
 import {
-  box, bsplineApprox, circle, createPlane, curveIsClosed, cut, interpolateCurve, ellipseArc, bezier, draw, drawCircle, drawEllipse, drawParametricFunction, drawPointsInterpolation, drawPolysides, drawRectangle, drawRoundedRectangle,
+  box, cone, cylinder, fuse, intersect, sphere, bsplineApprox, circle, createPlane, curveIsClosed, cut, interpolateCurve, ellipseArc, bezier, draw, drawCircle, drawEllipse, drawParametricFunction, drawPointsInterpolation, drawPolysides, drawRectangle, drawRoundedRectangle,
   drawingChamfer, drawingFillet, helix, extrude, face, faceFinder, importSVGPathD, line, tangentArc, threePointArc, curveLength, curvePointAt, curveTangentAt, curveStartPoint, curveEndPoint,
   getBounds, measureArea, Sketcher, sketchCircle, sketchEllipse, sketchParametricFunction, sketchPolysides, sketchRectangle, sketchRoundedRectangle, measureDistance, measureVolume, polysideInnerRadius, sketchExtrude, sketchFaceOffset, sketchLoft, sketchRevolve, drawingToSketchOnPlane, unwrap, vertex, wireLoop, type Drawing,
 } from "brepjs/quick";
@@ -40,6 +40,14 @@ const curve = (name: string, c: any) => {
   const { first, last } = unwrap(boundsCurve2d(c)), at = (t: number) => point([...unwrap(evaluateCurve2d(c, t)), 0]);
   return { [`${name}-start`]: at(first), [`${name}-middle`]: at((first + last) / 2), [`${name}-end`]: at(last) };
 };
+/** A slice of 5 mm at half the height of a round part of 30 mm, 12 mm wide on a radius of 15 mm */
+const slice = () => {
+  const y = 40 * Math.tan(12 / 15 / 2);
+  return sketchExtrude(on(draw([0, 0]).lineTo([40, -y]).lineTo([40, y]).close(), "XY", 12.5), 5);
+};
+/** A circle of 4 mm on a ball of 12 mm, as a cone from the center */
+const ray = () => cone(0, 20 * Math.tan(4 / 12), 20);
+const tube = (radius: number, bore: number) => unwrap(cut(cylinder(radius, 30), cylinder(bore, 40, { at: [0, 0, -5] })));
 /** The punchHole of brepjs fails on this kernel with "Solids are not Processed", so its side cuts prisms */
 const punched = (depth: number) => () =>
   unwrap(cut(box(10, 8, 4, { centered: true }), sketchExtrude(on(at(3, 2, 1, 0.5).fuse(round(1, 2.5, 0.5)), "XY", 2), -depth)));
@@ -328,4 +336,25 @@ export default {
     const p: [number, number, number][] = [[0, 0, 0], [4, 0, 0], [4, 4, 1], [0, 4, 0]];
     return face(unwrap(wireLoop(p.map((a, i) => line(a, p[(i + 1) % 4]!)))) as any);
   }),
+  // brepjs draws on a round face, but makes no solid of it, so its side has the exact shapes
+  "round-slot": single(() => unwrap(cut(tube(15, 12), slice()))),
+  "round-pocket": single(() => unwrap(cut(cylinder(15, 30), unwrap(intersect(tube(20, 14), slice()))))),
+  "round-boss-cone": single(() => {
+    const [sin, cos] = [5 / 13, 12 / 13], spot = (far: number, h: number): [number, number] => [far * sin + h * cos, 48 - far * cos + h * sin];
+    // the foot lies in the cone, so that the two solids overlap
+    const side = draw(spot(35, -1)).lineTo(spot(43, -1)).lineTo(spot(43, 0.6)).lineTo(spot(35, 0.6)).close(), y = 40 * Math.tan(0.15 / sin);
+    const wedge = sketchExtrude(on(draw([0, 0]).lineTo([40, -y]).lineTo([40, y]).close(), "XY", 0), 24);
+    return unwrap(fuse(cone(20, 10, 24), unwrap(intersect(sketchRevolve(on(side, "XZ"), [0, 0, 1]), wedge))));
+  }),
+  "round-boss-ball": single(() => unwrap(fuse(sphere(12), unwrap(intersect(sphere(13), ray()))))),
+  "round-hole-ball": single(() => unwrap(cut(unwrap(cut(sphere(12), sphere(9))), ray()))),
+  "round-fitted": single(() => unwrap(fuse(cylinder(10, 30), unwrap(intersect(tube(11, 9),
+    sketchExtrude(on(draw([0, 0]).lineTo([40, -40]).lineTo([40, 40]).close(), "XY", 7.5), 15)))))),
+  "round-wires": builds(() => {
+    const ring = circle(10 * Math.sin(0.4), { at: [0, 0, 10 * Math.cos(0.4)] });
+    return { values: { ...wire("slanted", helix(2, 5, 3)), "ring-length": length(curveLength(ring)), "ring-start": point([10 * Math.sin(0.4), 0, 10 * Math.cos(0.4)]) } };
+  }),
+  "round-hole-solid": refusesAlone(/\.TooDeep\(/, "the walls of the hole meet at the axis, and brepjs cuts a wedge that ends there", () => unwrap(cut(cylinder(15, 30), slice()))),
+  "round-boss-too-wide": refusesAlone(/\.TooSteep\(/, "a drawing shrinks too much so far around a ball, and brepjs has no such limit",
+    () => unwrap(fuse(sphere(12), unwrap(intersect(sphere(13), cone(0, 20 * Math.tan(14 / 12), 20)))))),
 } satisfies Cases;

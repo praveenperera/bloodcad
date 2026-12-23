@@ -1,0 +1,91 @@
+namespace cad
+
+/// Facets of a ball fine enough for exact volumes
+const BALL_FINE: Tolerance = Tolerance { chord: 0.004, step: 0.1 }
+
+/// The solid angle of a rectangle of a drawing on a ball, by small squares
+fn ball_area(x: f64, y: f64, radius: f64) -> f64 {
+    let sum: f64 = 0.0
+    let n: u64 = 200
+    let (dx, dy) = (x / n.to_f64(), y / n.to_f64())
+    for i in 0..n {
+        for j in 0..n {
+            let turn = std.f64.hypot((i.to_f64() + 0.5) * dx - x / 2.0, (j.to_f64() + 0.5) * dy - y / 2.0) / radius
+            sum += dx * dy * std.f64.sin(turn) / turn
+        }
+    }
+    sum / (radius * radius)
+}
+
+/// The space between two balls over a solid angle
+fn ball_shell(angle: f64, low: f64, high: f64) -> f64 { angle * (high * high * high - low * low * low) / 3.0 }
+
+test "a raised and an engraved block on a ball have their exact volume and an even depth" {
+    let ball = sphere(12.0, .{ tolerance: BALL_FINE })?
+    let place = v3(6.0, -12.0 * 0.75f64.sqrt(), 0.0)
+    let on = ball.skin_at(place, Z_AXIS)?
+    let angle = ball_area(10.0, 6.0, 12.0)
+    let up = ball.raised([detail_block(10.0, 6.0)?], on, 0.8, BALL_FINE)?
+    let down = ball.engraved([detail_block(10.0, 6.0)?], on, 0.8, .None, BALL_FINE)?
+    // facets of both surfaces may be off by 0.001 mm
+    assert near(up.volume() - ball.volume(), ball_shell(angle, 12.0, 12.8), 60.0 * 0.0088)
+    assert near(ball.volume() - down.volume(), ball_shell(angle, 11.2, 12.0), 60.0 * 0.0088)
+    for (s, f, radius) in [(up, END_FACE, 12.8f64), (down, START_FACE, 11.2)] {
+        let face = f.behind(ball)
+        for p in detail_corners(s, face) { assert p.len() < radius + 1e-9 && p.len() > radius - 0.0041 }
+        assert s.surface(face) is .Some(.Sphere { center, radius: r, hollow }) && near(r, radius, 1e-9) && !hollow && center.len() < 1e-9
+        assert s.shell_count() == 1 && s.euler() == 2 && sound(s) && !s.is_tangled()
+        // two faces and four walls, which are square to the ball
+        assert s.face_count() == ball.face_count() + 6
+        for wall in 0..4 {
+            let number = FaceNumber.wall(wall).behind(ball)
+            for t in 0..s.triangle_count() {
+                if s.faces.of[t] == number { assert s.normal(t).unit().dot(s.triangle(t)[0].unit()).abs() < 1e-4 }
+            }
+        }
+    }
+}
+
+test "a drawing in a hollow ball stands out towards its center and reads from there" {
+    let shell = cut(sphere(16.0)?, sphere(12.0, .{ tolerance: BALL_FINE })?)?
+    let on = shell.skin_at(v3(12.0, 0.0, 0.0), Z_AXIS)?
+    let angle = ball_area(8.0, 8.0, 12.0)
+    let up = shell.raised([detail_block(8.0, 8.0)?], on, 1.0, BALL_FINE)?
+    let down = shell.engraved([detail_block(8.0, 8.0)?], on, 1.0, .Some(4.0), BALL_FINE)?
+    assert near(up.volume() - shell.volume(), ball_shell(angle, 11.0, 12.0), 64.0 * 0.0088)
+    assert near(shell.volume() - down.volume(), ball_shell(angle, 12.0, 13.0), 64.0 * 0.0088)
+    assert sound(up) && sound(down) && !up.is_tangled() && !down.is_tangled()
+    // seen from the center, x of the drawing runs to the right: at (12, 0) with z up that is towards -y
+    let arrow = Profile.new(Loop.polygon([v2(0.0, -1.0), v2(5.0, 0.0), v2(0.0, 1.0)])?)?
+    let least: f64 = 0.0
+    for p in detail_corners(shell.raised([arrow], on, 1.0)?, END_FACE.behind(shell)) { least = least.min(p.y) }
+    assert near(least, -11.0 * std.f64.sin(5.0 / 12.0), 0.01)
+}
+
+test "a point on a ball keeps its distance and its direction from the place" {
+    let ball = sphere(10.0)?
+    let on = ball.skin_at(v3(0.0, -10.0, 0.0), Z_AXIS)?
+    assert on.turn_length() is .None && on.bend() is .None
+    // a quarter of a radian to the right, up and at an angle
+    let (s, c) = std.f64.sin_cos(0.25)
+    for (p, wanted) in [
+        (v2(0.0, 0.0), v3(0.0, -10.0, 0.0)), (v2(2.5, 0.0), v3(10.0 * s, -10.0 * c, 0.0)), (v2(0.0, 2.5), v3(0.0, -10.0 * c, 10.0 * s)),
+        (v2(-1.5, 2.0), v3(-6.0 * s, -10.0 * c, 8.0 * s)),
+    ] { assert on.place(p).minus(wanted).len() < 1e-9 && on.place(p, 0.5).minus(wanted.times(1.05)).len() < 1e-9 }
+}
+
+test "a drawing that goes too far around a ball or to its center is refused with the place" {
+    let ball = sphere(10.0)?
+    let on = ball.skin_at(v3(0.0, -10.0, 0.0), Z_AXIS)?
+    // lines are 1.25 times shorter at 11.31 mm from the place
+    assert detail_raise_error(ball, detail_block(22.0, 2.0)?, on, 0.5)? == "fine"
+    assert detail_raise_error(ball, detail_block(23.0, 2.0)?, on, 0.5)? == "TooSteep"
+    assert detail_engrave_error(ball, detail_block(4.0, 2.0)?, on, 10.0)? == "TooDeep"
+    let place = try { ball.raised([detail_block(24.0, 0.2)?], on, 0.5)?; ORIGIN } catch { DetailError.TooSteep(p) => p, _ => ? }
+    assert near(place.len(), 10.0, 1e-9) && near(place.x.abs(), 10.0 * std.f64.sin(1.131), 1e-3)
+    // a hole beside the place
+    let drilled = cut(ball, cylinder(1.0, 30.0, .{ at: v3(3.0, 0.0, 0.0), axis: Y_AXIS.reversed() })?)?
+    assert detail_raise_error(drilled, detail_block(8.0, 4.0)?, on, 0.5)? == "OffFace"
+    let hole = try { drilled.raised([detail_block(8.0, 4.0)?], on, 0.5)?; ORIGIN } catch { DetailError.OffFace(p) => p, _ => ? }
+    assert std.f64.hypot(hole.x - 3.0, hole.z) < 1.0 && near(hole.len(), 10.0, 0.5)
+}

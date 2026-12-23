@@ -107,31 +107,32 @@ test "a drawing on a cone keeps its lengths and its depth" {
 }
 
 /// Why a drawing is refused, or nothing when it works
-fn detail_raise_error(s: Solid, drawing: Profile, on: Skin, height: f64) -> Option<DetailError> fails { DetailError, ShapeError } {
+fn detail_raise_error(s: Solid, drawing: Profile, on: Skin, height: f64) -> str fails { DetailError, ShapeError } {
     try {
         s.raised([drawing.clone()], on, height)?
-        .None
+        "fine"
     } catch {
-        DetailError.OverlapsItself => .Some(.OverlapsItself)
-        DetailError.OffFace => .Some(.OffFace)
-        DetailError.TooDeep => .Some(.TooDeep)
-        DetailError.BadDepth => .Some(.BadDepth)
-        DetailError.TooFine => .Some(.TooFine)
+        DetailError.OverlapsItself(_) => "OverlapsItself"
+        DetailError.OffFace(_) => "OffFace"
+        DetailError.TooSteep(_) => "TooSteep"
+        DetailError.TooDeep(_) => "TooDeep"
+        DetailError.BadDepth => "BadDepth"
+        DetailError.TooFine => "TooFine"
         _ => ?
     }
 }
 
-fn detail_engrave_error(s: Solid, drawing: Profile, on: Skin, depth: f64, wall: Option<f64> = .None) -> Option<DetailError> fails { DetailError, ShapeError } {
+fn detail_engrave_error(s: Solid, drawing: Profile, on: Skin, depth: f64, wall: Option<f64> = .None) -> str fails { DetailError, ShapeError } {
     try {
         s.engraved([drawing.clone()], on, depth, wall)?
-        .None
+        "fine"
     } catch {
-        DetailError.OverlapsItself => .Some(.OverlapsItself)
-        DetailError.OffFace => .Some(.OffFace)
-        DetailError.TooDeep => .Some(.TooDeep)
-        DetailError.BadDepth => .Some(.BadDepth)
-        DetailError.ThroughWall => .Some(.ThroughWall)
-        DetailError.Blocked => .Some(.Blocked)
+        DetailError.OverlapsItself(_) => "OverlapsItself"
+        DetailError.OffFace(_) => "OffFace"
+        DetailError.TooDeep(_) => "TooDeep"
+        DetailError.BadDepth => "BadDepth"
+        DetailError.ThroughWall => "ThroughWall"
+        DetailError.Blocked(_) => "Blocked"
         _ => ?
     }
 }
@@ -140,33 +141,33 @@ test "drawings that do not fit the surface are refused with the reason" {
     let part = cylinder(10.0, 20.0)?
     let on = part.skin_at(v3(10.0, 0.0, 10.0), Z_AXIS)?
     // one turn is 62.83 long
-    assert detail_raise_error(part, detail_block(62.7, 2.0)?, on, 0.5)? is .None
-    assert detail_raise_error(part, detail_block(62.9, 2.0)?, on, 0.5)? == .Some(DetailError.OverlapsItself)
-    assert detail_raise_error(part, detail_block(200.0, 2.0)?, on, 0.5)? == .Some(DetailError.OverlapsItself)
+    assert detail_raise_error(part, detail_block(62.7, 2.0)?, on, 0.5)? == "fine"
+    assert detail_raise_error(part, detail_block(62.9, 2.0)?, on, 0.5)? == "OverlapsItself"
+    assert detail_raise_error(part, detail_block(200.0, 2.0)?, on, 0.5)? == "OverlapsItself"
     for depth in [0.0f64, -1.0, std.f64.NAN, std.f64.INFINITY] {
-        assert detail_raise_error(part, detail_block(4.0, 2.0)?, on, depth)? == .Some(DetailError.BadDepth)
-        assert detail_engrave_error(part, detail_block(4.0, 2.0)?, on, depth)? == .Some(DetailError.BadDepth)
+        assert detail_raise_error(part, detail_block(4.0, 2.0)?, on, depth)? == "BadDepth"
+        assert detail_engrave_error(part, detail_block(4.0, 2.0)?, on, depth)? == "BadDepth"
     }
-    assert detail_engrave_error(part, detail_block(4.0, 2.0)?, on, 10.0)? == .Some(DetailError.TooDeep)
+    assert detail_engrave_error(part, detail_block(4.0, 2.0)?, on, 10.0)? == "TooDeep"
     // letters that stick out over the end of the part, and a groove that runs out of it
-    assert detail_raise_error(part, detail_block(4.0, 20.2)?, on, 0.5)? == .Some(DetailError.OffFace)
-    assert detail_engrave_error(part, detail_block(4.0, 20.2)?, on, 0.5)? == .Some(DetailError.OffFace)
+    assert detail_raise_error(part, detail_block(4.0, 20.2)?, on, 0.5)? == "OffFace"
+    assert detail_engrave_error(part, detail_block(4.0, 20.2)?, on, 0.5)? == "OffFace"
     // the middle of a side of this block comes closer to the tip than its corners
     let pointed = cone(20.0, 0.0, 20.0)?
     let slope = pointed.skin_at(v3(10.0, 0.0, 10.0), Z_AXIS)?
     let to_tip = 200.0f64.sqrt()
-    for gap in [0.2f64, 0.5] { assert detail_engrave_error(pointed, detail_block(12.0, 8.0)?.moved(Affine2.shift(0.0, to_tip - gap - 4.0))?, slope, 0.6)? == .Some(DetailError.TooDeep) }
+    for gap in [0.2f64, 0.5] { assert detail_engrave_error(pointed, detail_block(12.0, 8.0)?.moved(Affine2.shift(0.0, to_tip - gap - 4.0))?, slope, 0.6)? == "TooDeep" }
     // a wall of 2 mm, named and not
     let tube = cut(part, cylinder(8.0, 30.0, .{ at: v3(0.0, 0.0, -5.0) })?)?
-    assert detail_engrave_error(tube, detail_block(4.0, 2.0)?, on, 1.9, .Some(2.0))? is .None
-    assert detail_engrave_error(tube, detail_block(4.0, 2.0)?, on, 2.0, .Some(2.0))? == .Some(DetailError.ThroughWall)
-    assert detail_engrave_error(tube, detail_block(4.0, 2.0)?, on, 2.1)? == .Some(DetailError.OffFace)
+    assert detail_engrave_error(tube, detail_block(4.0, 2.0)?, on, 1.9, .Some(2.0))? == "fine"
+    assert detail_engrave_error(tube, detail_block(4.0, 2.0)?, on, 2.0, .Some(2.0))? == "ThroughWall"
+    assert detail_engrave_error(tube, detail_block(4.0, 2.0)?, on, 2.1)? == "OffFace"
     // a hole under the drawing
     let drilled = cut(part, cylinder(0.5, 30.0, .{ at: v3(0.0, 0.0, 10.0), axis: X_AXIS })?)?
-    assert detail_raise_error(drilled, detail_block(4.0, 2.0)?, on, 0.5)? == .Some(DetailError.OffFace)
+    assert detail_raise_error(drilled, detail_block(4.0, 2.0)?, on, 0.5)? == "OffFace"
     // a collar that starts 0.005 mm over the drawing
     let collar = cut(cylinder(14.0, 4.0, .{ at: v3(0.0, 0.0, 8.0) })?, cylinder(10.005, 30.0)?)?
-    assert detail_engrave_error(union(part, collar)?, detail_block(4.0, 2.0)?, on, 0.5)? == .Some(DetailError.Blocked)
+    assert detail_engrave_error(union(part, collar)?, detail_block(4.0, 2.0)?, on, 0.5)? == "Blocked"
 }
 
 /// Whether a surface refuses areas that meet
@@ -174,7 +175,7 @@ fn detail_areas_meet(s: Solid, on: Skin, drawing: [Profile]) -> bool fails { Det
     try {
         s.raised(drawing, on, 0.6)?
         false
-    } catch { DetailError.AreasMeet => true, _ => ? }
+    } catch { DetailError.AreasMeet(_) => true, _ => ? }
 }
 
 test "areas of one drawing may not meet" {
@@ -206,19 +207,19 @@ test "a step or a cavity in the way of a drawing is refused" {
     // a step of 1 mm that hides a quarter of the drawing, also when the drawing is higher
     let step = union(box(20.0, 20.0, 5.0)?, box(10.0, 20.0, 1.0, .Corner(v3(10.0, 0.0, 5.0)))?)?
     let low = step.skin_at(v3(9.0, 10.0, 5.0), Y_AXIS)?
-    for height in [0.5f64, 1.0, 1.5] { assert detail_raise_error(step, detail_block(4.0, 4.0)?, low, height)? == .Some(DetailError.OffFace) }
-    assert detail_raise_error(step, detail_block(1.0, 4.0)?, low, 0.5)? is .None
+    for height in [0.5f64, 1.0, 1.5] { assert detail_raise_error(step, detail_block(4.0, 4.0)?, low, height)? == "OffFace" }
+    assert detail_raise_error(step, detail_block(1.0, 4.0)?, low, 0.5)? == "fine"
     // a cavity from 2 to 4 mm above the ground, which the cut ends in, goes through and does not reach
     let hollow = cut(box(20.0, 20.0, 6.0)?, box(10.0, 10.0, 2.0, .Corner(v3(5.0, 5.0, 2.0)))?)?
     let top = hollow.skin_at(v3(10.0, 10.0, 6.0), Y_AXIS)?
-    for (depth, why) in [(3.0f64, Option<DetailError>.Some(DetailError.OffFace)), (5.0, .Some(DetailError.OffFace)), (1.0, .None)] {
+    for (depth, why) in [(3.0f64, "OffFace"), (5.0, "OffFace"), (1.0, "fine")] {
         assert detail_engrave_error(hollow, detail_block(2.0, 2.0)?, top, depth)? == why
     }
     // the same around a part with a hole along its axis
     let tube = cut(cylinder(10.0, 20.0)?, cut(cylinder(8.0, 30.0, .{ at: v3(0.0, 0.0, -5.0) })?, cylinder(6.0, 40.0, .{ at: v3(0.0, 0.0, -10.0) })?)?)?
     let side = tube.skin_at(v3(10.0, 0.0, 10.0), Z_AXIS)?
-    assert detail_engrave_error(tube, detail_block(3.0, 3.0)?, side, 5.0)? == .Some(DetailError.OffFace)
-    assert detail_engrave_error(tube, detail_block(3.0, 3.0)?, side, 1.5)? is .None
+    assert detail_engrave_error(tube, detail_block(3.0, 3.0)?, side, 5.0)? == "OffFace"
+    assert detail_engrave_error(tube, detail_block(3.0, 3.0)?, side, 1.5)? == "fine"
 }
 
 test "an area that a step hides completely is refused" {
@@ -229,16 +230,16 @@ test "an area that a step hides completely is refused" {
     let hidden = seen.moved(Affine2.shift(10.0, 0.0))?
     assert near(step.raised([seen.clone()], on, 0.5)?.volume() - step.volume(), 2.0, 1e-9)
     for height in [0.5f64, 1.0] {
-        assert detail_raise_error(step, hidden, on, height)? == .Some(DetailError.OffFace)
-        assert detail_raise_error(step, Profile.with_holes(detail_block(16.0, 2.0)?.loops()[0].moved(Affine2.shift(5.0, 0.0))?, [])?, on, height)? == .Some(DetailError.OffFace)
+        assert detail_raise_error(step, hidden, on, height)? == "OffFace"
+        assert detail_raise_error(step, Profile.with_holes(detail_block(16.0, 2.0)?.loops()[0].moved(Affine2.shift(5.0, 0.0))?, [])?, on, height)? == "OffFace"
     }
     let rod = union(cylinder(10.0, 30.0)?, cylinder(12.0, 6.0, .{ at: v3(0.0, 0.0, 20.0) })?)?
     let side = rod.skin_at(v3(10.0, 0.0, 10.0), Z_AXIS)?
-    assert detail_raise_error(rod, detail_block(4.0, 2.0)?.moved(Affine2.shift(0.0, 13.0))?, side, 0.6)? == .Some(DetailError.OffFace)
+    assert detail_raise_error(rod, detail_block(4.0, 2.0)?.moved(Affine2.shift(0.0, 13.0))?, side, 0.6)? == "OffFace"
     // facets of a coarse hole stand 0.1 mm and more into it
     let hole = cut(cylinder(20.0, 20.0)?, cylinder(15.0, 24.0, .{ at: v3(0.0, 0.0, -2.0), tolerance: Tolerance.new(0.2, 90.0)? })?)?
     let inner = hole.skin_at(v3(15.0, 0.0, 10.0), Z_AXIS)?
-    assert detail_raise_error(hole, detail_block(6.0, 4.0)?, inner, 0.05)? == .Some(DetailError.OffFace)
+    assert detail_raise_error(hole, detail_block(6.0, 4.0)?, inner, 0.05)? == "OffFace"
 }
 
 test "a narrow round end takes a drawing wherever its facets lie" {
@@ -284,29 +285,31 @@ test "a coarse part takes a fine drawing" {
 }
 
 /// Why no drawing can be laid at a place
-fn skin_error(s: Solid, at: V3, up: Direction) -> Option<DetailError> fails { DetailError, ShapeError } {
+fn skin_error(s: Solid, at: V3, up: Direction) -> str fails { DetailError, ShapeError } {
     try {
         s.skin_at(at, up)?
-        .None
+        "fine"
     } catch {
-        DetailError.NoFace => .Some(.NoFace)
-        DetailError.NoDirection => .Some(.NoDirection)
-        DetailError.CannotUnroll => .Some(.CannotUnroll)
+        DetailError.NoFace => "NoFace"
+        DetailError.NoDirection => "NoDirection"
+        DetailError.CannotUnroll => "CannotUnroll"
         _ => ?
     }
 }
 
 test "a place for a drawing is on one face that unrolls" {
     let part = cylinder(10.0, 20.0)?
-    assert skin_error(part, v3(10.0, 0.0, 10.0), Z_AXIS)? is .None
-    assert skin_error(part, v3(10.05, 0.0, 10.0), Z_AXIS)? is .None
-    assert skin_error(part, v3(11.0, 0.0, 10.0), Z_AXIS)? == .Some(DetailError.NoFace)
-    assert skin_error(part, v3(std.f64.NAN, 0.0, 10.0), Z_AXIS)? == .Some(DetailError.NoFace)
-    assert skin_error(part, v3(10.0, 0.0, 20.0), Z_AXIS)? == .Some(DetailError.NoFace)
-    assert skin_error(part, v3(10.0, 0.0, 10.0), X_AXIS)? == .Some(DetailError.NoDirection)
-    assert skin_error(part, v3(3.0, 0.0, 20.0), Z_AXIS)? == .Some(DetailError.NoDirection)
-    assert skin_error(cone(10.0, 0.0, 20.0)?, v3(0.0, 0.0, 20.0), Z_AXIS)? == .Some(DetailError.NoDirection)
-    assert skin_error(sphere(5.0)?, v3(5.0, 0.0, 0.0), Z_AXIS)? == .Some(DetailError.CannotUnroll)
+    assert skin_error(part, v3(10.0, 0.0, 10.0), Z_AXIS)? == "fine"
+    assert skin_error(part, v3(10.05, 0.0, 10.0), Z_AXIS)? == "fine"
+    assert skin_error(part, v3(11.0, 0.0, 10.0), Z_AXIS)? == "NoFace"
+    assert skin_error(part, v3(std.f64.NAN, 0.0, 10.0), Z_AXIS)? == "NoFace"
+    assert skin_error(part, v3(10.0, 0.0, 20.0), Z_AXIS)? == "NoFace"
+    assert skin_error(part, v3(10.0, 0.0, 10.0), X_AXIS)? == "NoDirection"
+    assert skin_error(part, v3(3.0, 0.0, 20.0), Z_AXIS)? == "NoDirection"
+    assert skin_error(cone(10.0, 0.0, 20.0)?, v3(0.0, 0.0, 20.0), Z_AXIS)? == "NoDirection"
+    assert skin_error(sphere(5.0)?, v3(5.0, 0.0, 0.0), Z_AXIS)? == "fine"
+    assert skin_error(sphere(5.0)?, v3(0.0, 0.0, 5.0), Z_AXIS)? == "NoDirection"
+    assert skin_error(torus(8.0, 2.0)?, v3(10.0, 0.0, 0.0), Z_AXIS)? == "CannotUnroll"
 }
 
 test "a drawing turns with its upright direction and works on flat faces" {
@@ -379,4 +382,34 @@ test "a bent name keeps level around a cone" {
         assert (part.skin_at(v3(0.0, -15.0, 7.0), Z_AXIS.reversed())?.bend() ?? 0.0) > 0.0
         assert cylinder(5.0, 5.0)?.skin_at(v3(5.0, 0.0, 2.0), Z_AXIS)?.bend() is .None
     }
+}
+
+test "an error names the place on the part that does not fit" {
+    let part = cylinder(10.0, 20.0)?
+    let on = part.skin_at(v3(10.0, 0.0, 10.0), Z_AXIS)?
+    let block = detail_block(4.0, 2.0)?
+    // over the upper end, and over a hole of 0.5 mm that is 3 mm above the place
+    let end = try { part.raised([block.moved(Affine2.shift(0.0, 10.0))?], on, 0.5)?; ORIGIN } catch { DetailError.OffFace(p) => p, _ => ? }
+    assert end.z > 20.0 && end.z < 21.0 && near(detail_radius(end), 10.0, 0.1) && end.y.abs() < 2.0
+    let drilled = cut(part, cylinder(0.5, 30.0, .{ at: v3(0.0, 0.0, 13.0), axis: X_AXIS })?)?
+    for raises in [true, false] {
+        let hole = try {
+            let area = [block.moved(Affine2.shift(0.0, 3.0))?]
+            if raises { drilled.raised(area, on, 0.5)? } else { drilled.engraved(area, on, 0.5)? }
+            ORIGIN
+        } catch { DetailError.OffFace(p) => p, _ => ? }
+        assert std.f64.hypot(hole.y, hole.z - 13.0) < 0.55 && near(hole.x, 10.0, 0.6)
+    }
+    // two areas that overlap by 1 mm, 2 to 3 mm to the right of the place, and one inside of the other
+    let twins = [block.clone(), block.moved(Affine2.shift(3.0, 0.0))?]
+    let meet = try { part.raised(twins, on, 0.5)?; ORIGIN } catch { DetailError.AreasMeet(p) => p, _ => ? }
+    let turn = std.f64.atan2(meet.y, meet.x) * 10.0
+    assert turn > 0.9 && turn < 2.1 && near(detail_radius(meet), 10.2, 0.4)
+    let nested = [detail_block(6.0, 6.0)?, detail_block(1.0, 1.0)?.moved(Affine2.shift(2.0, 2.0))?]
+    let inner = try { part.raised(nested, on, 0.5)?; ORIGIN } catch { DetailError.AreasMeet(p) => p, _ => ? }
+    assert near(inner.z, 12.0, 0.6)
+    // a collar over the upper edge of the drawing
+    let collar = union(part, cylinder(12.0, 4.0, .{ at: v3(0.0, 0.0, 10.8) })?)?
+    let over = try { collar.engraved([block.clone()], on, 0.5)?; ORIGIN } catch { DetailError.Blocked(p) => p, _ => ? }
+    assert over.z > 10.7 && over.z < 11.01 && over.x > 9.5
 }

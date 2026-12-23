@@ -18,6 +18,8 @@ namespace cad
     BadClearance
     /// A tip cut below 0 modules
     BadTipCut
+    /// A foot relief below 0 modules, or one for a ring, whose teeth have no feet to hollow
+    BadFootRelief
     /// A thinning that is not finite, a backlash below 0, or a gap below 0.2 mm in a set that prints in place
     BadBacklash
     /// A thickness that is not above 0
@@ -52,6 +54,10 @@ namespace cad
     Mismatch
     /// Two rings, or a ring with too few teeth for the gear inside
     NoMesh
+    /// No foot of the planets makes room for the teeth of the ring. Give all teeth a `tip_cut`, or let the ring give way
+    RingTooTall
+    /// The gap of a set that prints in place does not fit between the tips and the roots, which need this `clearance`
+    ShallowRoot { clearance: f64 }
     /// A planetary set that prints in place without `Teeth.Herringbone`, whose gears would fall out
     FallsOut
     /// Twice the teeth of sun and planet do not divide evenly among the planets
@@ -103,6 +109,9 @@ namespace cad
     pub flank_thinning: f64 = 0.0
     /// How much shorter the teeth are at the tip in modules. A ring needs it when `GearMesh.tip_cut` says so
     pub tip_cut: f64 = 0.0
+    /// How much deeper the feet of the teeth are hollowed in modules, for the tips of ring teeth around this gear. The
+    /// tips and the core at the root circle keep their size. A gear needs it when `GearMesh.foot_relief` says so
+    pub foot_relief: f64 = 0.0
     pub lean: Teeth = .Straight
 }
 
@@ -150,6 +159,7 @@ pub fn gear_geometry(spec: GearSpec, kind: GearKind = .External) -> GearGeometry
     if !(spec.clearance >= 0.0 && std.f64.is_finite(spec.clearance)) { fail .BadClearance }
     if !std.f64.is_finite(spec.flank_thinning) { fail .BadBacklash }
     if !(spec.tip_cut >= 0.0 && std.f64.is_finite(spec.tip_cut)) { fail .BadTipCut }
+    if !(spec.foot_relief >= 0.0 && spec.foot_relief <= REACH) || (kind == .Internal && spec.foot_relief > 0.0) { fail .BadFootRelief }
     let helix = spec.lean.helix()?
     let z = spec.teeth.to_f64()
     let given = gear_radians(spec.pressure_angle)
@@ -226,19 +236,17 @@ pub fn GearGeometry.tooth_pitch(g: GearGeometry) -> f64 { 2.0 * std.f64.PI / g.s
 pub fn GearGeometry.tooth_thickness(g: GearGeometry) -> f64 { 2.0 * g.half_tooth * g.pitch }
 /// The shift in modules that is missing to keep a rack from cutting into the flanks, always 0 for a ring
 ///
-/// The teeth of such a gear are thinner at the root and touch for a shorter time
+/// The teeth of such a gear are thinner at the root and touch for a shorter time. What a `foot_relief` takes away on
+/// purpose does not count
 pub fn GearGeometry.undercut(g: GearGeometry) -> f64 {
+    if g.spec.foot_relief > 0.0 {
+        // a shallower rack leaves more of the tooth, so this gear exists too
+        let .Ok(plain) = try gear_geometry(GearSpec { foot_relief: 0.0, ..g.spec }, g.kind) else { return 0.0 }
+        return plain.undercut()
+    }
     let .Cut(cutter) = g.foot else { return 0.0 }
     let sine = std.f64.sin(g.angle)
     ((cutter.straight(g.square) - g.pitch * sine * sine) / g.spec.module_size).max(0.0)
-}
-
-/// How many modules shorter the teeth of a ring must be to end where the involute of this gear starts
-///
-/// Longer ones could not touch the flank there, but would run into the root
-fn GearGeometry.ring_tip_cut(g: GearGeometry, ring: GearGeometry, across: f64) -> f64 {
-    let needed = std.f64.hypot(ring.base, across + g.base * std.f64.tan(g.flank_start))
-    ((needed - ring.tip) / g.spec.module_size).max(0.0)
 }
 
 /// How far the teeth touch along the line of contact, in a cut across the axes

@@ -22,52 +22,52 @@ test "a drawing on a ball moves the surface along one direction by an exact volu
     }
 }
 
-fn detail_project_error(s: Solid, drawing: Profile, depth: f64, raises: bool, wall: Option<f64> = .None, most: f64 = MOST_STRETCH) -> Option<DetailError>
+fn detail_project_error(s: Solid, drawing: Profile, depth: f64, raises: bool, wall: Option<f64> = .None, most: f64 = MOST_STRETCH) -> str
 fails { DetailError, ShapeError } {
     let plane = Plane.named(.Xy, 30.0)?
     try {
         if raises { s.raised_along([drawing.clone()], plane, depth, most)? } else { s.engraved_along([drawing.clone()], plane, depth, wall, most)? }
-        .None
+        "fine"
     } catch {
-        DetailError.OffFace => .Some(.OffFace)
-        DetailError.TooSteep => .Some(.TooSteep)
-        DetailError.ThroughWall => .Some(.ThroughWall)
-        DetailError.BadDepth => .Some(.BadDepth)
+        DetailError.OffFace(_) => "OffFace"
+        DetailError.TooSteep(_) => "TooSteep"
+        DetailError.ThroughWall => "ThroughWall"
+        DetailError.BadDepth => "BadDepth"
         _ => ?
     }
 }
 
 test "a projection that stretches too much or misses the part is refused" {
     let ball = sphere(12.0)?
-    assert detail_project_error(ball, detail_block(8.0, 4.0)?, 0.5, true)? is .None
+    assert detail_project_error(ball, detail_block(8.0, 4.0)?, 0.5, true)? == "fine"
     // the corners lie 9.2 from the middle, where the surface leans by 50 degrees
-    assert detail_project_error(ball, detail_block(16.0, 9.0)?, 0.5, true)? == .Some(DetailError.TooSteep)
-    assert detail_project_error(ball, detail_block(16.0, 9.0)?, 0.5, true, .None, 2.0)? is .None
+    assert detail_project_error(ball, detail_block(16.0, 9.0)?, 0.5, true)? == "TooSteep"
+    assert detail_project_error(ball, detail_block(16.0, 9.0)?, 0.5, true, .None, 2.0)? == "fine"
     for raises in [true, false] {
-        assert detail_project_error(ball, detail_block(30.0, 4.0)?, 0.5, raises, .None, 100.0)? == .Some(DetailError.OffFace)
-        assert detail_project_error(ball, detail_block(2.0, 4.0)?.moved(Affine2.shift(20.0, 0.0))?, 0.5, raises)? == .Some(DetailError.OffFace)
-        assert detail_project_error(ball, detail_block(2.0, 4.0)?, std.f64.NAN, raises)? == .Some(DetailError.BadDepth)
+        assert detail_project_error(ball, detail_block(30.0, 4.0)?, 0.5, raises, .None, 100.0)? == "OffFace"
+        assert detail_project_error(ball, detail_block(2.0, 4.0)?.moved(Affine2.shift(20.0, 0.0))?, 0.5, raises)? == "OffFace"
+        assert detail_project_error(ball, detail_block(2.0, 4.0)?, std.f64.NAN, raises)? == "BadDepth"
     }
     // a step of 1 mm below the drawing, and a wall of 2 mm
     let step = union(box(20.0, 20.0, 5.0)?, box(10.0, 20.0, 6.0)?)?
     let shift = Affine2.shift(10.0, 10.0)
-    assert detail_project_error(step, detail_block(4.0, 4.0)?.moved(shift)?, 0.5, true)? == .Some(DetailError.OffFace)
+    assert detail_project_error(step, detail_block(4.0, 4.0)?.moved(shift)?, 0.5, true)? == "OffFace"
     let plate = box(20.0, 20.0, 2.0)?
-    assert detail_project_error(plate, detail_block(4.0, 4.0)?.moved(shift)?, 2.0, false, .Some(2.0))? == .Some(DetailError.ThroughWall)
-    assert detail_project_error(plate, detail_block(4.0, 4.0)?.moved(shift)?, 2.5, false)? == .Some(DetailError.OffFace)
-    assert detail_project_error(plate, detail_block(4.0, 4.0)?.moved(shift)?, 1.5, false, .Some(2.0))? is .None
+    assert detail_project_error(plate, detail_block(4.0, 4.0)?.moved(shift)?, 2.0, false, .Some(2.0))? == "ThroughWall"
+    assert detail_project_error(plate, detail_block(4.0, 4.0)?.moved(shift)?, 2.5, false)? == "OffFace"
+    assert detail_project_error(plate, detail_block(4.0, 4.0)?.moved(shift)?, 1.5, false, .Some(2.0))? == "fine"
 }
 
 test "a projected cut does not go through a cavity" {
     let part = cut(box(20.0, 20.0, 6.0)?, box(10.0, 10.0, 2.0, .Corner(v3(5.0, 5.0, 2.0)))?)?
     let block = detail_block(2.0, 2.0)?.moved(Affine2.shift(10.0, 10.0))?
-    for depth in [3.0f64, 5.0] { assert detail_project_error(part, block, depth, false)? == .Some(DetailError.OffFace) }
-    assert detail_project_error(part, block, 1.5, false)? is .None
+    for depth in [3.0f64, 5.0] { assert detail_project_error(part, block, depth, false)? == "OffFace" }
+    assert detail_project_error(part, block, 1.5, false)? == "fine"
     // the same small cavity in a block of 10 m
     let large = cut(box(10_000.0, 10_000.0, 10_000.0)?, box(10.0, 10.0, 1.0, .Corner(v3(4995.0, 4995.0, 9997.0)))?)?
     let far = Plane.named(.Xy, 10_001.0)?
     let there = [detail_block(2.0, 2.0)?.moved(Affine2.shift(5000.0, 5000.0))?]
-    let refused = try { large.engraved_along(there, far, 5.0)?; false } catch { DetailError.OffFace => true, _ => ? }
+    let refused = try { large.engraved_along(there, far, 5.0)?; false } catch { DetailError.OffFace(_) => true, _ => ? }
     assert refused && sound(large.engraved_along(there, far, 1.5)?.solid)
 }
 
@@ -96,4 +96,18 @@ test "a projection onto a cone and a flat face works as well" {
     assert near(s.solid.volume() - part.volume(), 9.0, 1e-5) && near(s.longest_stretch, (1.0f64 + 4.0 / 9.0).sqrt(), 0.01)
     let flat = part.engraved_along([detail_block(3.0, 3.0)?], plane, 1.0)?
     assert near(part.volume() - flat.solid.volume(), 9.0, 1e-9) && near(flat.longest_stretch, 1.0, 1e-12)
+}
+
+test "a projection beside the part or over a hole names a place that has nothing below it" {
+    let plate = cut(box(20.0, 20.0, 2.0)?, cylinder(1.0, 5.0, .{ at: v3(10.0, 10.0, -1.0) })?)?
+    let above = Plane.named(.Xy, 30.0)?
+    // over the hole in the middle, and 2 mm over the right edge
+    for (x, hole) in [(10.0f64, true), (18.0, false)] {
+        let area = [detail_block(8.0, 6.0)?.moved(Affine2.shift(x, 10.0))?]
+        let p = try { plate.raised_along(area, above, 0.5)?; ORIGIN } catch { DetailError.OffFace(at) => at, _ => ? }
+        assert near(p.z, 2.0, 1e-9) && if hole { std.f64.hypot(p.x - 10.0, p.y - 10.0) < 1.01 } else { p.x > 20.0 && p.x <= 22.0 }
+    }
+    // the ball leans by 1.25 at 7.2 mm from its top
+    let steep = try { sphere(12.0)?.raised_along([detail_block(20.0, 1.0)?], above, 0.5)?; ORIGIN } catch { DetailError.TooSteep(at) => at, _ => ? }
+    assert steep.x.abs() > 7.0 && steep.z > 0.0 && near(steep.len(), 12.0, 0.02)
 }

@@ -143,7 +143,7 @@ fn gear_train_with_options() -> Found fails { Refused } {
         sun_bore: .Some(5.0), planet_bore: .Some(7.0), torque: .Some(3.0),
     })?
     let .Some(stress) = made.stress else { fail Refused { reason: "no stress" } }
-    gear_train_found(made, TrainTrim { sun: (4.0, 9.8), planet: (5.0, 12.65), ring: (39.55, 41.0), hole: 36.65 })?
+    gear_train_found(made, TrainTrim { sun: (4.0, 9.8), planet: (5.0, 12.65), ring: (39.55, 41.0), hole: 36.7 })?
         .value("sun-contact", .Distance(made.sun_contact))
         .value("sun-stress", .Distance(stress.sun.bending))
         .value("planet-stress", .Distance(stress.planet.bending))

@@ -82,8 +82,11 @@ Blood's `zip` package.
   second puts the part in the finished object. A `Pose` only turns and moves.
 - `Project.new` refuses an id that is used twice and a part that hangs over the
   bed. It does not look for parts that overlap on a plate.
-- `Part.new` takes a `Material` as its last argument, and `Part.of_bodies` makes a
+- `Part.new` may take a `Material` after the places, and `Part.of_bodies` makes a
   part of several bodies. See below.
+- A mesh of several solids that print linked, such as a hinge, needs their number:
+  `Part.new(id, mesh, there, home, .None, 2)`. A `Body` takes `.Some(2)` after its material. The
+  number goes into `parts.json`, and [`check`](#check-a-folder) compares it with the mesh.
 - A `print.Error` has a `kind` to match on, the part or file as its `subject`,
   and a `reason`.
 
@@ -106,8 +109,10 @@ let sign = print.Part.of_bodies(print.PartId.new("sign")?, bodies, print.STILL, 
 - The bodies stay together as one object. Each mesh lies where it belongs in the
   part, and the lowest one stands at z = 0.
 - Bodies may touch, and must not overlap. For an inlay, cut its shape out of the
-  other body. A shared space thicker than 0.001 mm is refused with the kind
+  other body. A shared space thicker than 0.0009 mm is refused with the kind
   `Overlap` and its volume. So are bodies that touch in a way that leaves this open.
+  Thickness is the widest ball that fits into the shared space. In a long, thin space
+  with thousands of edges that bend inward, the search ends early and may miss it.
 - Comparing bodies that lie inside or around each other takes time: 200 round inlays in
   one plate take about ten seconds. Bodies that would take over a minute or so are refused
   with `TooLarge`.
@@ -190,8 +195,12 @@ build/pack my-parts/parts.json out/box
   `[{ "material": { "slot": 3, "color": "#1E90FF" }, "first": 120, "count": 40 }]`. These
   are 40 triangles from number 120 on, counted from 0 as the STL file lists them. The
   entries go up and do not overlap. With `faces`, every material needs a `color`.
-- A part of several bodies has `bodies` in place of `mesh`, `sha256`, `material` and
-  `faces`. Each body has an `id`, `mesh`, `sha256`, and maybe a `material` and `faces`:
+- `pieces` is how many separate solids the mesh should have. A hinge that prints linked in one
+  go has `"pieces": 2`. Take the number from the design and not from the mesh, since
+  `check` compares the two to find a part that fell apart. Leaving it out means 1.
+- A part of several bodies has `bodies` in place of `mesh`, `sha256`, `pieces`, `material` and
+  `faces`. Each body has an `id`, `mesh`, `sha256`, and maybe a `material`, `faces` and
+  `pieces`. Without `pieces`, a body here may have any number, such as the letters of a word:
 
   ```json
   "bodies": [
@@ -222,10 +231,12 @@ build/check parts my-parts      # exit status 1 if anything is wrong
 It prints a line for each fault. It looks for:
 
 - a part or body with holes, crossings, folds, or a piece that is inside out or within
-  another one. A part with one mesh has to be one piece. A body may have several, such
-  as the letters of a word
+  another one. A sealed hollow is neither
+- a mesh with another number of separate pieces than its `pieces`, such as
+  `hinge has 2 separate pieces, and parts.json lists 1`
 - bodies of one part that share a space thicker than 0.001 mm. A sheet or sharp edge that
-  is thinner is reported too when it goes deeper than that into another body
+  is thinner may go into another body. `print` refuses all that this finds, as it asks for
+  slightly less, 0.0009 mm
 - parts that share a space thicker than 0.0004 mm on a plate or in the finished object, or
   that touch on a plate
 - a part that does not lie at z = 0, runs off the bed or is on no plate or on two

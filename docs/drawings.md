@@ -104,7 +104,8 @@ meets another one.
 - A drawing holds up to 500,000 points, which is about 10,000 round holes of 3 mm.
   More fail with `TooManyPoints`, which names the count and the limit. Holes with
   few sides, such as a honeycomb, need far fewer points
-- A sheet is always flat, and a drawing cannot follow a curved face
+- A sheet is always flat. For a boss, a pocket or a hole on a cylinder, a cone or a ball,
+  see [surface-detail.md](surface-detail.md)
 - `Sheet.loft` needs the same number of outlines, holes and edges in every
   sheet
 - A hole with leaning walls may not close up, come apart or reach a post on its

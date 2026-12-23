@@ -424,7 +424,8 @@ let _ = design.part("spinner", spinner()?, .{ bodies: 2, body_gap: .Gap(0.3) })?
 - For bodies that move against each other, a [movement](#parts-that-move) with `.{ gap: 0.3 }` checks the gap all the way
 - Leave 0.3 to 0.5 mm. Lying faces need more than upright ones, since the first line above a gap hangs down into it
 - Every body has to start on the bed, or on a support that you can still reach
-- `export` writes them as one file, `parts/spinner.stl`, and they keep their places in the slicer
+- `export` writes them as one file, `parts/spinner.stl`, and they keep their places in the slicer. `parts.json` lists
+  `"pieces": 2` for it, so `check parts` refuses a file that has [another number](printing.md#check-a-folder)
 
 To ask for the exact gap of two bodies, name each with a point well inside of it, where the part goes in the finished object:
 

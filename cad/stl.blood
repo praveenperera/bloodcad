@@ -60,7 +60,7 @@ fn FileMesh.new(solids: [Solid]) -> FileMesh fails { StlError } {
         let own = facets[start..(start + s.triangle_count())]
         if folded_at(own, s.pair) is .Some(_) { fail .FoldedTriangles }
         for f in own { if f.normal.len() == 0.0 { fail .FlatTriangle } }
-        if facet_flaws(own).tangled { fail .FoldedTriangles }
+        if facet_flaws(own, s.pair).tangled { fail .FoldedTriangles }
         start += own.len()
     }
     let normals = [f.normal for f in facets]

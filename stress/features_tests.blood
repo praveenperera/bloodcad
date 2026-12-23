@@ -59,33 +59,48 @@ test "rounded and beveled blocks are sound at 150 mm" { assert soft_blocks(150.0
 test "rounded and beveled blocks are sound at 400 mm" { assert soft_blocks(400.0)? == "" }
 
 /// A plate with a peg and a hole, for outer and inner rims that are all curved
-fn pegged_plate(d: f64) -> cad.Solid fails { cad.ShapeError } {
+fn pegged_plate(d: f64, tolerance: cad.Tolerance = cad.Tolerance.standard()) -> cad.Solid fails { cad.ShapeError } {
     let plate = cad.box(3.0 * d, 2.0 * d, 0.4 * d)?
-    let peg = cad.cylinder(0.4 * d, d, .{ at: cad.v3(d, d, 0.0) })?
-    cad.cut(cad.union(plate, peg)?, cad.cylinder(0.3 * d, d, .{ at: cad.v3(2.2 * d, d, -0.2 * d) })?)?
+    let peg = cad.cylinder(0.4 * d, d, .{ at: cad.v3(d, d, 0.0), tolerance })?
+    cad.cut(cad.union(plate, peg)?, cad.cylinder(0.3 * d, d, .{ at: cad.v3(2.2 * d, d, -0.2 * d), tolerance })?)?
 }
 
-/// Every fault of filled inner rims on a part of size `d`, in mm
-fn filled_rims(d: f64) -> str fails { cad.ShapeError, cad.FeatureError } {
+/// For the largest parts, whose rims would take over 10 s with the standard facets
+fn wide_facets() -> cad.Tolerance fails { cad.ShapeError } { cad.Tolerance.new(0.04, 12.0)? }
+
+/// Every fault of a filled inner rim on a part of size `d`, in mm
+fn filled_rim(d: f64, tolerance: cad.Tolerance = cad.Tolerance.standard()) -> str fails { cad.ShapeError, cad.FeatureError } {
     let all: Vec<str> = []
-    let part = pegged_plate(d)?
+    let part = pegged_plate(d, tolerance)?
     let foot = part.edges_at([cad.v3(1.4 * d, d, 0.4 * d)])?
     let foot_gain = rim_volume(0.4 * d, 0.12 * d, 1.0)
-    for x in faults_and_change("foot", d, part, foot_gain, try cad.fillet(part, foot, 0.12 * d))? { all.push(x.clone()) }
-    // an inner rim, an outer rim and a straight outer edge at once
-    let both = part.edges_at([cad.v3(1.4 * d, d, 0.4 * d), cad.v3(1.4 * d, d, d), cad.v3(0.0, d, 0.4 * d)])?
-    let r = 0.07 * d
-    let change = rim_volume(0.4 * d, r, 1.0) - rim_volume(0.4 * d, r, -1.0) - (1.0 - std.f64.PI / 4.0) * r * r * 2.0 * d
-    for x in faults_and_change("both", d, part, change, try cad.fillet(part, both, r))? { all.push(x.clone()) }
+    for x in faults_and_change("foot", d, part, foot_gain, try cad.fillet(part, foot, 0.12 * d, tolerance))? { all.push(x.clone()) }
     std.text.join(all, "\n")
 }
 
-test "filled inner rims are sound at 1 mm" { assert filled_rims(1.0)? == "" }
-test "filled inner rims are sound at 3.3 mm" { assert filled_rims(3.3)? == "" }
-test "filled inner rims are sound at 10 mm" { assert filled_rims(10.0)? == "" }
-test "filled inner rims are sound at 47 mm" { assert filled_rims(47.0)? == "" }
-test "filled inner rims are sound at 150 mm" { assert filled_rims(150.0)? == "" }
-test "filled inner rims are sound at 400 mm" { assert filled_rims(400.0)? == "" }
+/// Every fault of an inner rim, an outer rim and a straight outer edge that are rounded at once
+fn mixed_rims(d: f64, tolerance: cad.Tolerance = cad.Tolerance.standard()) -> str fails { cad.ShapeError, cad.FeatureError } {
+    let all: Vec<str> = []
+    let part = pegged_plate(d, tolerance)?
+    let both = part.edges_at([cad.v3(1.4 * d, d, 0.4 * d), cad.v3(1.4 * d, d, d), cad.v3(0.0, d, 0.4 * d)])?
+    let r = 0.07 * d
+    let change = rim_volume(0.4 * d, r, 1.0) - rim_volume(0.4 * d, r, -1.0) - (1.0 - std.f64.PI / 4.0) * r * r * 2.0 * d
+    for x in faults_and_change("both", d, part, change, try cad.fillet(part, both, r, tolerance))? { all.push(x.clone()) }
+    std.text.join(all, "\n")
+}
+
+test "a filled inner rim is sound at 1 mm" { assert filled_rim(1.0)? == "" }
+test "inner and outer rims rounded at once are sound at 1 mm" { assert mixed_rims(1.0)? == "" }
+test "a filled inner rim is sound at 3.3 mm" { assert filled_rim(3.3)? == "" }
+test "inner and outer rims rounded at once are sound at 3.3 mm" { assert mixed_rims(3.3)? == "" }
+test "a filled inner rim is sound at 10 mm" { assert filled_rim(10.0)? == "" }
+test "inner and outer rims rounded at once are sound at 10 mm" { assert mixed_rims(10.0)? == "" }
+test "a filled inner rim is sound at 47 mm" { assert filled_rim(47.0)? == "" }
+test "inner and outer rims rounded at once are sound at 47 mm" { assert mixed_rims(47.0)? == "" }
+test "a filled inner rim is sound at 150 mm" { assert filled_rim(150.0)? == "" }
+test "inner and outer rims rounded at once are sound at 150 mm" { assert mixed_rims(150.0)? == "" }
+test "a filled inner rim is sound at 400 mm" { assert filled_rim(400.0, wide_facets()?)? == "" }
+test "inner and outer rims rounded at once are sound at 400 mm" { assert mixed_rims(400.0, wide_facets()?)? == "" }
 
 /// Every fault of rounded and beveled outer rims on a part of size `d`, in mm
 fn soft_rims(d: f64) -> str fails { cad.ShapeError, cad.FeatureError } {
