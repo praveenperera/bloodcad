@@ -133,8 +133,8 @@ fn refusal_json(id: str, all: [Error]) -> str {
     "${std.json.encode_pretty(RefusedFile { format: REPORT.clone(), version: 1, model: id.clone(), result: "refused", problems })}\n"
 }
 
-/// Whether it tells how parts move, which is worth reading also when all is right
-fn Check.is_about_motion(c: Check) -> bool { c.kind == .Movement || c.kind == .Rest }
+/// Whether it tells how parts or bodies move against each other, which is worth reading also when all is right
+fn Check.is_about_motion(c: Check) -> bool { c.kind == .Movement || c.kind == .Rest || c.kind == .Play || c.kind == .BodyGap }
 
 /// The line of a check for a person: what, which parts, and the measured value beside its limit
 fn Check.line(c: Check) -> str {

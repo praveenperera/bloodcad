@@ -1,0 +1,34 @@
+namespace kit
+
+/// The turn that lays the named face of a part on the bed
+///
+/// Only the plane of the face counts, so it may be in several pieces or flush with a neighbor
+fn laid_on(id: str, solid: cad.Solid, name: cad.FaceName) -> cad.Affine fails { Error } {
+    let surface = solid.named_surface(name) catch { e => fail problem(.NoShape, id, "no face for the bed: ${told(e)}") }
+    let .Flat { through, outward } = surface else { fail problem(.NoShape, id, "the face for the bed, ${name.words()}, is not flat") }
+    let turn = turned_down(outward.vector())
+    let lowest = std.f64.INFINITY
+    for p in solid.points() { lowest = lowest.min(turn.point(p).z) }
+    let below = turn.point(through).z - lowest
+    if below > BED_SLACK {
+        fail problem(.NoShape, id, "the part reaches ${std.text.fmt_f64_fixed(below, 2)} mm below the face for the bed, ${name.words()}")
+    }
+    turn
+}
+
+/// How far a part may reach below its face on the bed, in mm. The facets of a rounded edge beside it need a little
+const BED_SLACK: f64 = 1e-3
+
+/// The shortest turn that points a direction at the bed. One that points straight up goes over along the x axis
+fn turned_down(d: cad.V3) -> cad.Affine {
+    let across = std.f64.hypot(d.x, d.y)
+    if across <= 1e-12 { return if d.z < 0.0 { cad.Affine.identity() } else { cad.Affine.turn_x(180.0) } }
+    // the axis lies level, at a right angle to the way that the direction leans
+    let .Ok(direction) = (try cad.Direction.new(cad.v3(-d.y, d.x, 0.0))) else { return cad.Affine.identity() }
+    cad.Affine.turn(std.f64.atan2(across, -d.z) * 180.0 / std.f64.PI, cad.Axis { direction })
+}
+
+/// Whether a turn leaves everything where it is
+fn leaves_all(m: cad.Affine) -> bool {
+    m.x.minus(cad.v3(1.0, 0.0, 0.0)).len() + m.y.minus(cad.v3(0.0, 1.0, 0.0)).len() + m.z.minus(cad.v3(0.0, 0.0, 1.0)).len() + m.origin.len() == 0.0
+}

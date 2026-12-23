@@ -1,7 +1,7 @@
 import {
   applyMatrix, box, compound, createNamedPlane, createPlane, cylinder, DEG2RAD, draw, drawingToSketchOnPlane, faceFinder, getFaces, isClosedWire, isManifoldShell, isPlanarFace,
-  isPlanarWire, isSameShape, isValidSolid, line, measureDistance, mirror, resolveDirection, rotate, scale, sewShells, sketchExtrude, wire, wireLoop,
-  translate, unwrap, vecAdd, vecCross, vecDistance, vecDot, vecLength, vecNormalize, vecRotate, vecScale, vecSub, type Plane, type Shape3D, type Vec3,
+  isPlanarWire, isSameShape, isValidSolid, line, measureDistance, mirror, pivotPlane, resolveDirection, rotate, scale, sewShells, sketchExtrude, wire, wireLoop,
+  translate, translatePlane, unwrap, vecAdd, vecCross, vecDistance, vecDot, vecLength, vecNormalize, vecRotate, vecScale, vecSub, type Plane, type Shape3D, type Vec3,
 } from "brepjs/quick";
 import { builds, refuses, refusesAlone, single, type Cases } from "../harness.ts";
 import { distance, flag, length, point, type Facts } from "../measure.ts";
@@ -46,6 +46,10 @@ export default {
   "free-planes": builds(() => ({ values: {
     ...axes("given", createPlane([1, 2, 3], [1, 2, -1], [1, 0, 1])), ...axes("facing", createPlane([1, 2, 3], null, [1, 2, 3])),
   } })),
+  "moved-planes": builds(() => {
+    const start = unwrap(createNamedPlane("ZX", [1, 2, 3]));
+    return { values: { ...axes("elsewhere", start), ...axes("shifted", translatePlane(start, [-4, 0.5, 6])), ...axes("turned", pivotPlane(start, 35, [1, 2, 2])) } };
+  }),
   "axis-names": builds(() => ({ values: { x: spot(resolveDirection("X")), y: spot(resolveDirection("Y")), z: spot(resolveDirection("Z")) } })),
   "checked-shapes": builds(() => {
     const flat: Vec3[] = [[0, 0, 0], [4, 0, 2], [4, 3, 2]], bent: Vec3[] = [[0, 0, 0], [4, 0, 0], [4, 3, 1], [0, 3, 0]];

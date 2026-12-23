@@ -13,14 +13,31 @@ namespace cad
 
 /// Solid through sections with any outlines, straight or smooth, with an optional tip at either end
 ///
-/// Sections with the same kinds of edges in the same order join edge by edge. Others join by the share of the way
-/// around, starting where they lie closest, and keep all of their corners. All sections need the same
+/// Outlines with the same kinds of edges in the same order join edge by edge. Others join by the share of the way
+/// around, turned so that the walls are as short as possible, and keep all of their corners. All sections need the same
 /// number of holes, in the same order. `loft` is the plain form for matching outlines
 pub fn loft_shaped(sections: [Section], options: LoftOptions = LoftOptions {}) -> Solid fails { FeatureError } {
+    loft_joined(sections, plain_walls(sections)?, options)?
+}
+
+/// Walls from edge to edge wherever the edges are of the same kinds, for every loop from each section to the next
+fn plain_walls(sections: [Section]) -> Vec<Vec<LoftWalls>> fails { FeatureError } {
+    if sections.is_empty() { fail .Mismatch }
+    let loops = sections[0].profile.loops().len()
+    for s in sections { if s.profile.loops().len() != loops { fail .Mismatch } }
+    let walls: Vec<Vec<LoftWalls>> = []
+    for i in 0..loops {
+        walls.push([if same_edges(sections[k].profile.loops[i], sections[k - 1].profile.loops[i]) { LoftWalls.Edges } else { LoftWalls.Shares } for k in 1..sections.len()])
+    }
+    walls
+}
+
+/// The same with the walls of every loop from each section to the next
+fn loft_joined(sections: [Section], walls: [Vec<LoftWalls>], options: LoftOptions) -> Solid fails { FeatureError } {
     let tips = (if options.start_point is .Some(_) { 1u64 } else { 0 }) + (if options.end_point is .Some(_) { 1u64 } else { 0 })
-    if sections.len() == 0 || sections.len() + tips < 2 { fail .Mismatch }
+    if sections.len() + tips < 2 { fail .Mismatch }
     for p in [options.start_point, options.end_point] { if p is .Some(p) { if !p.in_reach() { fail .Shape(.OutOfReach) } } }
-    let (outline, rows, flats) = matched_rings(sections, options.tolerance)?
+    let (outline, rows, flats) = matched_rings(sections, walls, options.tolerance)?
     if options.start_point is .Some(p) {
         let all: Vec<Vec<V3>> = [Vec.filled(rows[0].len(), p)]
         for r in move rows { all.push(r) }
@@ -39,115 +56,30 @@ pub fn loft_shaped(sections: [Section], options: LoftOptions = LoftOptions {}) -
 
 /// Samples every section with the same number of points per loop. Returns the points per loop, the
 /// placed rings and the same rings in their sketch planes
-fn matched_rings(sections: [Section], tolerance: Tolerance) -> (Vec<u64>, Vec<Vec<V3>>, Vec<Region>)
+fn matched_rings(sections: [Section], walls: [Vec<LoftWalls>], tolerance: Tolerance) -> (Vec<u64>, Vec<Vec<V3>>, Vec<Region>)
 fails { FeatureError } {
     let loops = sections[0].profile.loops().len()
     for s in sections {
         if !(s.stretch() > 0.0 && s.stretch() <= REACH && s.place.origin.in_reach()) { fail .BadSize }
         if s.profile.loops().len() != loops { fail .Mismatch }
     }
-    let alike = true
-    for s in sections {
-        for i in 0..loops { if !same_edges(s.profile.loops()[i], sections[0].profile.loops()[i]) { alike = false } }
-    }
-    let regions = core(try facets_apart({ => any_section_meets(sections) }, { times => try matched_regions(sections, alike, tolerance, times) }))?
+    let regions = core(try facets_apart({ => any_section_meets(sections) }, { times => try matched_regions(sections, walls, tolerance, times) }))?
     let rows: Vec<Vec<V3>> = [regions[k].placed(sections[k].place) for k in 0..sections.len()]
     (regions[0].outline(), rows, regions)
 }
 
 /// The sections with the same number of points in each loop, and `times` as many facets as usual
-fn matched_regions(sections: [Section], alike: bool, tolerance: Tolerance, times: u64) -> Vec<Region> fails { ShapeError } {
-    let loops = sections[0].profile.loops().len()
+fn matched_regions(sections: [Section], walls: [Vec<LoftWalls>], tolerance: Tolerance, times: u64) -> Vec<Region> fails { ShapeError } {
+    let places = [s.place for s in sections]
+    let counts = [s.profile.finer(s.profile.facets(tolerance.shrunk(s.stretch())), times) for s in sections]
     let flats: Vec<Vec<Vec<V2>>> = [[] for _ in sections]
-    if alike {
-        let facets = sections[0].profile.facets(tolerance.shrunk(sections[0].stretch()))
-        for s in sections { raise_facets(mut facets, s.profile.facets(tolerance.shrunk(s.stretch()))) }
-        facets = sections[0].profile.finer(facets, times)
-        for k in 0..sections.len() { for i in 0..loops { flats[k].push(sections[k].profile.loops()[i].sample(facets[i])) } }
-    } else {
-        let counts = [s.profile.finer(s.profile.facets(tolerance.shrunk(s.stretch())), times) for s in sections]
-        for i in 0..loops {
-            let rings: Vec<Vec<V2>> = [sections[k].profile.loops()[i].sample(counts[k][i]) for k in 0..sections.len()]
-            let same = share_breaks(sections, rings)
-            for k in 0..sections.len() { flats[k].push(same[k].clone()) }
-        }
+    for i in 0..walls.len() {
+        let chain = [s.profile.loops[i].clone() for s in sections]
+        let facets = [c[i].clone() for c in counts]
+        let same = matched_loops(chain, facets, walls[i], places)
+        for k in 0..sections.len() { flats[k].push(same[k].clone()) }
     }
     [Region.new(l.clone())? for l in flats]
-}
-
-/// Whether lines join lines and arcs join arcs. A circle has four arcs, which must not join four sides
-fn same_edges(a: Loop, b: Loop) -> bool {
-    let (x, y) = (a.curves(), b.curves())
-    if x.len() != y.len() { return false }
-    for i in 0..x.len() { if (x[i] is .Line { .. }) != (y[i] is .Line { .. }) { return false } }
-    true
-}
-
-/// Gives closed polygons the same number of points: every corner of one lands on all others at the
-/// same share of the way around
-fn share_breaks(sections: [Section], rings: [Vec<V2>]) -> Vec<Vec<V2>> {
-    let turned: Vec<Vec<V2>> = [rings[0].clone()]
-    for k in 1..rings.len() {
-        // start each ring at the point closest in direction to the start of the ring before
-        let place = sections[k].place
-        let last = turned[k - 1]
-        let hub = sections[k - 1].place.vector(ring_middle(last))
-        let want = sections[k - 1].place.vector(v3(last[0].x, last[0].y, 0.0)).minus(hub)
-        let own_hub = place.vector(ring_middle(rings[k]))
-        let best: u64 = 0
-        let most = -std.f64.INFINITY
-        for i in 0..rings[k].len() {
-            let d = place.vector(v3(rings[k][i].x, rings[k][i].y, 0.0)).minus(own_hub)
-            let score = d.unit().dot(want.unit())
-            if score > most + 1e-9 {
-                most = score
-                best = i
-            }
-        }
-        let n = rings[k].len()
-        turned.push([rings[k][(best + i) % n] for i in 0..n])
-    }
-    let shares = [shares_of(r) for r in turned]
-    let all: Vec<f64> = []
-    for s in shares { for x in s { all.push(x) } }
-    all.sort_by { a, b => if a < b { Ordering.Less } else if a > b { Ordering.Greater } else { Ordering.Equal } }
-    let stops: Vec<f64> = []
-    // stops closer than this would leave slivers
-    for x in all { if stops.len() == 0 || x > stops[stops.len() - 1] + 1e-6 { stops.push(x) } }
-    [walk_polygon(turned[k], shares[k], stops) for k in 0..turned.len()]
-}
-
-fn ring_middle(points: [V2]) -> V3 {
-    let sum = v2(0.0, 0.0)
-    for p in points { sum = sum.plus(p) }
-    let m = sum.times(1.0 / points.len().to_f64())
-    v3(m.x, m.y, 0.0)
-}
-
-/// How far around the polygon each corner lies, from 0 to 1
-fn shares_of(points: [V2]) -> Vec<f64> {
-    let sums: Vec<f64> = [0.0]
-    let n = points.len()
-    let total: f64 = 0.0
-    for i in 0..n {
-        total += points[(i + 1) % n].minus(points[i]).len()
-        if i + 1 < n { sums.push(total) }
-    }
-    [s / total for s in sums]
-}
-
-fn walk_polygon(points: [V2], shares: [f64], stops: [f64]) -> Vec<V2> {
-    let out: Vec<V2> = []
-    let i: u64 = 0
-    let n = points.len()
-    for s in stops {
-        while i + 1 < n && shares[i + 1] <= s + 1e-6 { i += 1 }
-        let end = if i + 1 < n { shares[i + 1] } else { 1.0 }
-        let t = std.f64.clamp((s - shares[i]) / (end - shares[i]), 0.0, 1.0)
-        // a corner stays exact
-        out.push(if s - shares[i] <= 1e-6 { points[i] } else { points[i].plus(points[(i + 1) % n].minus(points[i]).times(t)) })
-    }
-    out
 }
 
 /// How many steps `ruled_rows` takes from one ring to the next

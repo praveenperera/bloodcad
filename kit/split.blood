@@ -50,7 +50,7 @@ pub struct Dovetails {
 
 /// How the pieces of a split part print
 pub struct SplitOptions {
-    /// For all pieces. `print` counts for those that `prints` leaves out
+    /// For all pieces. `print` and `bed` count for those that `prints` leaves out
     pub part: PartOptions = PartOptions {}
     /// How each piece turns to print, in the order of the pieces
     pub prints: Vec<cad.Affine> = []
@@ -202,8 +202,8 @@ fn Cutter.divide(c: Cutter, id: str, cells: [Cell], taken: cad.Solid, kept: cad.
             continue
         }
         through = true
-        for body in bodies_of(id, cad.intersect(cell.solid, kept)?)? { out.push(cell.with(false, body)) }
-        for body in bodies_of(id, cad.cut(cell.solid, taken)?)? { out.push(cell.with(true, body)) }
+        for body in bodies_of(cad.intersect(cell.solid, kept)?) { out.push(cell.with(false, body)) }
+        for body in bodies_of(cad.cut(cell.solid, taken)?) { out.push(cell.with(true, body)) }
     }
     if first && !through { fail problem(.BadCombination, id, "seam ${c.number} does not go through it") }
     out
@@ -213,9 +213,8 @@ fn Cell.with(c: Cell, side: bool, solid: cad.Solid) -> Cell {
     sides.push(side)
     Cell { sides, solid: solid.clone() }
 }
-fn bodies_of(id: str, s: cad.Solid) -> Vec<cad.Solid> fails { Error, cad.ShapeError } {
-    let mesh = cad.Mesh.new(s.points().to_vec(), s.corners().to_vec())?
-    let out = mesh.to_solids() catch { e => fail problem(.NoShape, id, "a cut left no clean pieces: cad.$e") }
+fn bodies_of(s: cad.Solid) -> Vec<cad.Solid> {
+    let out = s.bodies()
     // the order must not depend on how a Boolean numbers its triangles
     let places = [b.bounds().center() for b in out]
     let order = [i for i in 0..out.len()]

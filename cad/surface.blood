@@ -133,6 +133,15 @@ fn Axis.is_along(a: Axis, b: Axis) -> bool {
     a.direction.v.cross(b.direction.v).len() <= 1e-9 && between.cross(a.direction.v).len() <= LEVEL
 }
 
+/// Whether two solids can have this surface for one and the same face. Nothing tells two free shapes apart
+fn Surface.is_unchanged(a: Surface, b: Surface) -> bool {
+    match (a, b) {
+        (.Free, .Free) => true
+        (.Unknown { degrees: x }, .Unknown { degrees: y }) => x == y
+        _ => a.is_flush_with(b)
+    }
+}
+
 /// Whether two faces lie on one and the same surface with the material on the same side
 ///
 /// Places and radii may differ by 0.000001 mm. `Free` and `Unknown` ones are never the same

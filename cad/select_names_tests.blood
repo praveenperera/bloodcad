@@ -1,0 +1,379 @@
+namespace cad
+
+/// A plate of 60 x 40 x 4 mm with a boss of 6 mm radius on it, both named
+fn named_plate(width: f64 = 60.0) -> (Solid, Solid, Solid) fails { ShapeError, FaceNameError } {
+    let plate = box(width, 40.0, 4.0)?.named("plate")?
+    let boss = cylinder(6.0, 14.0, .{ at: v3(20.0, 20.0, 2.0) })?.named("boss")?
+    let both = union(plate, boss)?
+    (plate, boss, both)
+}
+
+/// The height of a level surface that looks up, and NaN for any other
+fn top_of(s: Surface) -> f64 { if s is .Flat { through, outward } { if outward.v.z == 1.0 { return through.z } }; std.f64.NAN }
+
+test "a name leads to the same face at every size" {
+    for width in [40.0f64, 60.0, 173.0] {
+        let (_, _, part) = named_plate(width)?
+        assert part.names() == ["boss", "plate"]
+        assert top_of(part.named_surface(feature("boss").end())?) == 16.0
+        assert top_of(part.named_surface(feature("plate").end())?) == 4.0
+        assert part.named_surface(feature("boss").side(0, 1))? is .Cylinder { radius, hollow, .. } && radius == 6.0 && !hollow
+        // the boss stands on the plate and covers a circle of it
+        let top = part.named_face(feature("plate").end())?
+        assert near(top.area(), width * 40.0 - part.named_face(feature("boss").end())?.area(), 1e-6)
+        let right = part.named_surface(feature("plate").side(1, 4))?
+        assert right is .Flat { through, outward } && outward.v.x == 1.0 && near(through.x, width, 1e-9)
+    }
+}
+
+test "names stay through moves, rounds, cuts and shells" {
+    let (_, _, part) = named_plate()?
+    let foot = part.named_edges(feature("boss").side(0, 1), feature("plate").end())?
+    let round = fillet(part, foot, 2.0)?.with_new_faces_named("foot", part)?
+    assert round.names() == ["boss", "foot", "plate"]
+    // the round lies between both now
+    assert (try round.named_edges(feature("boss").side(0, 1), feature("plate").end())).err()
+        == .Some(.Apart { name: "boss side 0 of 1", other: "plate end" })
+    // a quarter of the inside of a ring with radii of 8 and 2 mm
+    assert near(round.choose_area(feature("foot"))?, 4.0 * std.f64.PI * (4.0 * std.f64.PI - 2.0), 0.3)
+    // upside down the top of the boss is its end all the same
+    let turned = round.moved(Affine.turn_x(180.0).then(Affine.shift(v3(0.0, 0.0, 16.0))))?
+    assert turned.named_surface(feature("boss").end())? is .Flat { through, outward } && outward.v.z == -1.0 && near(through.z, 0.0, 1e-9)
+    let mirrored = round.moved(Affine.scale(-1.0, 1.0, 1.0))?
+    assert mirrored.named_surface(feature("plate").side(1, 4))? is .Flat { outward, .. } && outward.v.x == -1.0
+    let bore = cylinder(2.0, 10.0, .{ at: v3(20.0, 20.0, 9.0) })?.named("bore")?
+    let drilled = cut(round, bore)?
+    // the start of the tool is the floor of the hole, and looks into it
+    assert top_of(drilled.named_surface(feature("bore").start())?) == 9.0
+    assert drilled.named_surface(feature("bore").side(0, 1))? is .Cylinder { radius, hollow, .. } && radius == 2.0 && hollow
+    assert (try drilled.named_surface(feature("bore").end())).err() == .Some(.Gone { name: "bore end" })
+    let tray = box(30.0, 20.0, 10.0)?.named("tray")?
+    let hollowed = shell(tray, tray.choose_named(feature("tray").end())?, 2.0)?.with_new_faces_named("inside", tray)?
+    assert near(hollowed.named_face(feature("tray").end())?.area(), 30.0 * 20.0 - 26.0 * 16.0, 1e-6)
+    assert near(hollowed.choose_area(feature("inside"))?, 26.0 * 16.0 + 2.0 * (26.0 + 16.0) * 8.0, 1e-6)
+}
+
+fn Solid.choose_area(s: Solid, name: FaceName) -> f64 fails { FaceNameError, ShapeError } {
+    let sum = 0.0
+    for t in s.choose_named(name)?.triangles_on(s)? { sum += s.normal(t).len() / 2.0 }
+    sum
+}
+
+test "a face that vanishes with a size is gone, and never another one" {
+    let blind = cylinder(2.0, 10.0, .{ at: v3(10.0, 10.0, 3.0) })?.named("bore")?
+    let deep = cut(box(20.0, 20.0, 5.0)?.named("plate")?, blind)?
+    assert top_of(deep.named_surface(feature("bore").start())?) == 3.0
+    let thin = cut(box(20.0, 20.0, 2.0)?.named("plate")?.moved(Affine.shift(v3(0.0, 0.0, 3.5)))?, blind)?
+    let floor = feature("bore").start()
+    assert (try thin.named_surface(floor)).err() == .Some(.Gone { name: "bore start" })
+    assert (try thin.choose_named(floor)).err() == .Some(.Gone { name: "bore start" })
+    assert (try thin.named_face(floor)).is_err()
+    // the wall of the hole is still there
+    assert thin.named_surface(feature("bore").side(0, 1))? is .Cylinder { .. }
+}
+
+test "a slot splits a face and leaves its surface" {
+    let plate = box(40.0, 20.0, 5.0)?.named("plate")?
+    let slot = box(4.0, 30.0, 10.0, .Corner(v3(18.0, -5.0, 3.0)))?.named("slot")?
+    let part = cut(plate, slot)?
+    let top = feature("plate").end()
+    assert (try part.named_face(top)).err() == .Some(.Several { name: "plate end", count: 2 })
+    assert top_of(part.named_surface(top)?) == 5.0
+    assert near(part.choose_area(top)?, 36.0 * 20.0, 1e-9)
+    assert (try part.named_surface(feature("plate"))).err() == .Some(.Several { name: "plate", count: 6 })
+}
+
+test "a flush neighbor joins a face, and its surface stays" {
+    let left = box(20.0, 20.0, 5.0)?.named("left")?
+    let right = box(20.0, 20.0, 5.0, .Corner(v3(19.0, 0.0, 0.0)))?.named("right")?
+    let part = union(left, right)?
+    let top = feature("left").end()
+    assert (try part.named_face(top)).err() == .Some(.Joined { name: "left end", with: ["right"] })
+    // the line between both is still there
+    assert near(part.choose_area(top)? + part.choose_area(feature("right").end())?, 39.0 * 20.0, 1e-9)
+    assert top_of(part.named_surface(top)?) == 5.0
+    let merged = part.with_flush_faces_joined()
+    assert (try merged.choose_named(top)).err() == .Some(.Joined { name: "left end", with: ["right"] })
+    assert (try merged.choose_named(feature("right").end())).err() == .Some(.Joined { name: "right end", with: ["left"] })
+    assert top_of(merged.named_surface(feature("right").end())?) == 5.0
+    // nothing was flush with the outer ends
+    assert near(merged.choose_area(feature("left").side(3, 4))?, 100.0, 1e-9)
+    // two faces with one name become one whole face
+    let same = union(box(20.0, 20.0, 5.0)?.named("bar")?, box(20.0, 20.0, 5.0, .Corner(v3(19.0, 0.0, 0.0)))?.named("bar")?)?.with_flush_faces_joined()
+    assert near(same.named_face(feature("bar").end())?.area(), 39.0 * 20.0, 1e-9)
+}
+
+test "sides are counted, so another outline is refused" {
+    let wall = feature("block").side(2, 8)
+    let round = extrude(Profile.new(Loop.rounded_rectangle(30.0, 20.0, 3.0)?)?, 5.0)?.named("block")?
+    assert round.named_surface(wall)? is .Flat { outward, .. } && outward.v.x == 1.0
+    let sharp = extrude(Profile.new(Loop.rounded_rectangle(30.0, 20.0, 0.0)?)?, 5.0)?.named("block")?
+    assert (try sharp.named_surface(wall)).err() == .Some(.OtherSides { name: "block side 2 of 8", sides: 4 })
+    assert (try sharp.choose_named(wall)).err() == .Some(.OtherSides { name: "block side 2 of 8", sides: 4 })
+    assert (try round.named_surface(feature("block").side(8, 8))).err() == .Some(.BadSide { name: "block side 8 of 8" })
+    assert (try round.named_surface(feature("block").side(0, 0))).err() == .Some(.BadSide { name: "block side 0 of 0" })
+}
+
+test "a feature made in several steps has no start, end or sides" {
+    let drilled = cut(box(20.0, 20.0, 5.0)?, cylinder(2.0, 10.0, .{ at: v3(10.0, 10.0, -1.0) })?)?.named("plate")?
+    assert (try drilled.named_surface(feature("plate").end())).err() == .Some(.NoParts { name: "plate end" })
+    assert (try drilled.named_surface(feature("plate").side(0, 1))).err() == .Some(.NoParts { name: "plate side 0 of 1" })
+    assert near(drilled.choose_area(feature("plate"))?, drilled.area(), 1e-9)
+    let ball = sphere(5.0)?.named("ball")?
+    assert (try ball.named_surface(feature("ball").start())).err() == .Some(.NoParts { name: "ball start" })
+    assert ball.named_surface(feature("ball").side(0, 1))? is .Sphere { radius, .. } && radius == 5.0
+    let point = cone(4.0, 0.0, 6.0)?.named("tip")?
+    assert (try point.named_surface(feature("tip").end())).err() == .Some(.NoParts { name: "tip end" })
+    assert point.named_surface(feature("tip").side(0, 1))? is .Cone { .. }
+    assert point.named_surface(feature("tip").start())? is .Flat { outward, .. } && outward.v.z == -1.0
+}
+
+test "a name is refused when it is empty, taken, unknown or out of place" {
+    let (plate, boss, part) = named_plate()?
+    assert (try plate.named("")).err() == .Some(.Empty)
+    assert (try plate.named("  ")).err() == .Some(.Empty)
+    assert (try plate.named("plate")).err() == .Some(.Taken { name: "plate" })
+    assert (try part.with_faces_named("boss", part.choose_named(feature("plate").end())?)).err() == .Some(.Taken { name: "boss" })
+    assert (try part.named_surface(feature("bos"))).err() == .Some(.Unknown { name: "bos", known: ["boss", "plate"] })
+    assert (try part.with_faces_named("top", boss.choose_named(feature("boss").end())?)).err() == .Some(.Foreign { name: "top" })
+    assert (try part.with_new_faces_named("new", part)).err() == .Some(.NoNewFace { name: "new" })
+    assert (try part.with_new_faces_named("new", boss)).err() == .Some(.NotAnEdit { name: "new" })
+    assert (try part.moved(Affine.shift(v3(1.0, 0.0, 0.0)))?.with_new_faces_named("new", part)).err() == .Some(.NotAnEdit { name: "new" })
+    let loose = sphere(3.0)?.moved(Affine.scale(1.0, 2.0, 1.0))?.named("egg")?
+    assert (try loose.named_surface(feature("egg"))).err() == .Some(.NotExact { name: "egg" })
+}
+
+test "copies share a name, and a second name tells them apart" {
+    let bolt = cylinder(2.0, 6.0)?.named("bolt")?
+    let row = linear_pattern(bolt, X_AXIS, 3, 10.0)?
+    assert (try row.named_face(feature("bolt").side(0, 1))).err() == .Some(.Several { name: "bolt side 0 of 1", count: 3 })
+    assert (try row.named_surface(feature("bolt").side(0, 1))).err() == .Some(.Several { name: "bolt side 0 of 1", count: 3 })
+    // all three ends lie in one plane
+    assert top_of(row.named_surface(feature("bolt").end())?) == 6.0
+    let all: Vec<Solid> = []
+    for i in 0..3 { all.push(bolt.named("place $i")?.moved(Affine.shift(v3(10.0 * i.to_f64(), 0.0, 0.0)))?) }
+    let apart = join_all(all)?
+    assert apart.named_surface(feature("place 2").side(0, 1))? is .Cylinder { axis, .. } && near(axis.through.x, 20.0, 1e-9)
+    let t = apart.topology()?
+    assert t.find_faces(face_finder().named(feature("bolt").side(0, 1)))?.count() == 3
+    let one = t.find_face(face_finder().named(feature("bolt").end()).named(feature("place 1")))?
+    assert near(one.center().x, 10.0, 1e-9)
+    assert t.find_faces(face_finder().named(feature("place 1")).flat())?.count() == 2
+    assert (try t.find_faces(face_finder().named(feature("nut")))).err() == .Some(.NoSuchName)
+}
+
+test "chosen faces can have a name of their own" {
+    let plain = box(20.0, 20.0, 5.0)?
+    let front = plain.topology()?.find_face(face_finder().facing(Y_AXIS.reversed()))?
+    let block = plain.with_faces_named("front", front.chosen())?
+    let part = cut(block, cylinder(3.0, 10.0, .{ at: v3(20.0, 10.0, -1.0) })?)?
+    assert part.named_surface(feature("front"))? is .Flat { outward, .. } && outward.v.y == -1.0
+    // half of a face gets a number of its own, and both halves keep the name of the whole
+    let top = plain.named("block")?
+    let some: Vec<u64> = [t for t in 0..top.triangle_count() if top.face_numbers()[t] == END_FACE]
+    let half = top.with_faces_named("half", top.choose_faces([some[0]])?)?
+    assert near(half.choose_area(feature("half"))?, 200.0, 1e-9)
+    assert near(half.choose_area(feature("block").end())?, 400.0, 1e-9)
+    assert near(half.named_face(feature("block").end())?.area(), 400.0, 1e-9)
+    assert (try half.named_face(feature("half"))).err() == .Some(.Joined { name: "half", with: ["block"] })
+}
+
+test "names through offsets, drafts, stretches and bodies" {
+    let block = box(20.0, 20.0, 10.0)?.named("block")?
+    let end = feature("block").end()
+    let taller = move_faces(block, block.choose_named(end)?, 3.0)?
+    assert top_of(taller.named_surface(end)?) == 13.0
+    let leaning = draft(block, block.choose_named(feature("block").side(0, 4))?, Plane.named(.Xy)?, 5.0)?
+    assert leaning.named_surface(feature("block").side(0, 4))? is .Flat { outward, .. } && near(outward.v.z, sin_cos_degrees(5.0).0, 1e-9)
+    let longer = stretch(block, Plane.named(.Yz, 5.0)?, 7.0)?
+    assert near(longer.named_face(end)?.area(), 27.0 * 20.0, 1e-6)
+    assert near(longer.choose_area(end)?, 27.0 * 20.0, 1e-6)
+    assert longer.named_surface(feature("block").side(3, 4))? is .Flat { outward, .. } && outward.v.x == -1.0
+    let shorter = stretch(block, Plane.named(.Yz, 15.0)?, -7.0)?
+    assert near(shorter.choose_area(end)?, 13.0 * 20.0, 1e-6)
+    // a grown solid and a plate have new faces
+    for made in [offset(block, 2.0)?, offset(block, -2.0)?, thicken(block, block.choose_named(end)?, 2.0)?] {
+        assert (try made.named_surface(end)).err() == .Some(.Gone { name: "block end" })
+    }
+    // the inside of a wall around a solid lies where the solid was, as after a cut
+    let around = shell_around(block, block.choose_named(end)?, 2.0)?
+    assert around.named_surface(feature("block").start())? is .Flat { through, outward } && outward.v.z == 1.0 && near(through.z, 0.0, 1e-9)
+    let pair = union(block, box(5.0, 5.0, 5.0, .Corner(v3(40.0, 0.0, 0.0)))?.named("small")?)?
+    let pieces = pair.bodies()
+    assert pieces.len() == 2
+    for p in pieces {
+        let (own, other) = if p.volume() > 1000.0 { ("block", "small") } else { ("small", "block") }
+        assert near(p.choose_area(feature(own))?, p.area(), 1e-9)
+        assert (try p.named_surface(feature(other))).err() == .Some(.Gone { name: other })
+    }
+}
+
+test "faces that move onto one plane join their names there only" {
+    let left = box(20.0, 20.0, 5.0)?.named("left")?
+    let right = box(20.0, 20.0, 5.0, .Corner(v3(19.0, 0.0, 0.0)))?.named("right")?
+    let part = union(left, right)?
+    let top = feature("left").end()
+    assert near(part.choose_area(top)?, 400.0, 1e-9)
+    let wall = part.choose_named(feature("left").side(3, 4))?
+    // the tops were flush faces with a line between them, and moving a wall makes them one
+    let wider = move_faces(part, wall, 2.0)?
+    assert near(wider.volume(), 41.0 * 20.0 * 5.0, 1e-6)
+    assert top_of(wider.named_surface(top)?) == 5.0
+    assert (try wider.choose_named(top)).err() == .Some(.Joined { name: "left end", with: ["right"] })
+    assert near(wider.choose_area(feature("left").side(3, 4))?, 100.0, 1e-9)
+}
+
+test "a part of a face that a moved wall may have taken is no answer" {
+    let whole = two_as_one()?.simplified()?
+    let (top, near_end) = (feature("left").end(), feature("right").side(1, 4))
+    let wall = whole.choose_named(feature("left").side(3, 4))?
+    let refused = FaceNameError.Joined { name: "left end", with: ["right"] }
+    // nothing is left of the left box, from 25 on
+    let rest = move_faces(whole, wall, -25.0)?
+    assert near(rest.volume(), 14.0 * 20.0 * 5.0, 1e-6)
+    assert (try rest.named_surface(top)).err() == .Some(refused.clone())
+    // what the other wall adds does not make up for it
+    let along = move_faces(rest, rest.choose_named(near_end)?, 30.0)?
+    assert (try along.named_surface(top)).err() == .Some(refused.clone())
+    let first = move_faces(whole, whole.choose_named(near_end)?, 30.0)?
+    assert top_of(first.named_surface(top)?) == 5.0
+    assert (try move_faces(first, first.choose_named(feature("left").side(3, 4))?, -25.0)?.named_surface(top)).err() == .Some(refused)
+}
+
+test "a part of a face that went with a removed boss is no answer" {
+    // two towers on a plate that were one block, so their tops are one face in two pieces, and a block flush with the first
+    let plate = box(50.0, 20.0, 3.0)?.named("plate")?
+    let towers = cut(box(40.0, 10.0, 8.0, .Corner(v3(5.0, 5.0, 2.0)))?, box(20.0, 20.0, 20.0, .Corner(v3(15.0, 0.0, 0.0)))?)?.named("towers")?
+    let near_one = box(6.0, 10.0, 8.0, .Corner(v3(14.0, 5.0, 2.0)))?.named("near")?
+    let part = union(union(plate, towers)?, near_one)?.with_flush_faces_joined().simplified()?
+    let t = part.topology()?
+    let top = t.find_face(face_finder().facing(Z_AXIS).within(v3(4.0, 4.0, 9.0), v3(21.0, 16.0, 11.0)))?
+    assert near(top.area(), 150.0, 1e-6) && top_of(part.named_surface(feature("near").end())?) == 10.0
+    let boss: Vec<Face> = [t.faces[i].clone() for i in t.face_ids(face_finder().within(v3(4.0, 4.0, 2.0), v3(21.0, 16.0, 11.0)))?]
+    let left = remove_faces(part, t.pick_faces(boss)?)?
+    assert near(left.volume(), 50.0 * 20.0 * 3.0 + 10.0 * 10.0 * 7.0, 1e-6)
+    assert (try left.named_surface(feature("near").end())).err() == .Some(.Joined { name: "near end", with: ["towers"] })
+    // the plate covers the opening
+    assert top_of(left.named_surface(feature("plate").end())?) == 3.0
+}
+
+/// Two flush boxes as one, without a line between their tops. The left one is alone up to x = 19
+fn two_as_one() -> Solid fails { ShapeError, FaceNameError } {
+    let left = box(20.0, 20.0, 5.0)?.named("left")?
+    let right = box(20.0, 20.0, 5.0, .Corner(v3(19.0, 0.0, 0.0)))?.named("right")?
+    union(left, right)?.with_flush_faces_joined()
+}
+
+test "a part of a face that may have gone away is no answer" {
+    let whole = two_as_one()?
+    let top = feature("left").end()
+    assert whole.named_surface(top)? is .Flat { through, .. } && through.z == 5.0
+    // a hole elsewhere changes no top, and a move or a larger scale loses nothing
+    let bored = cut(whole, cylinder(1.0, 10.0)?.moved(Affine.turn_y(90.0).then(Affine.shift(v3(-5.0, 10.0, 2.5))))?)?
+    assert (try bored.named_surface(top)).is_ok()
+    let large = bored.moved(Affine.scale(2.0, 3.0, 1.0).then(Affine.turn_z(30.0)))?
+    assert (try large.named_surface(top)).is_ok()
+    // nothing is left of the left box, and nothing tells
+    let tool = box(23.0, 30.0, 10.0, .Corner(v3(-2.0, -5.0, -2.0)))?
+    let rest = cut(whole, tool)?
+    assert near(rest.volume(), 18.0 * 20.0 * 5.0, 1e-6)
+    let refused = FaceNameError.Joined { name: "left end", with: ["right"] }
+    assert (try rest.named_surface(top)).err() == .Some(refused.clone())
+    assert (try rest.choose_named(top)).err() == .Some(refused.clone())
+    assert rest.topology()?.find_faces(face_finder().named(top))?.count() == 0
+    // it stays so when the face gets larger again
+    let scaled = rest.moved(Affine.scale(4.0, 4.0, 4.0))?.with_flush_faces_joined()
+    assert (try scaled.named_surface(top)).err() == .Some(refused.clone())
+    // the side of the left box had no neighbor in its plane, so it is surely gone
+    assert (try rest.named_surface(feature("left").side(3, 4))).err() == .Some(.Gone { name: "left side 3 of 4" })
+}
+
+test "a name for a piece of a face changes no other name" {
+    let whole = two_as_one()?
+    let top = feature("left").end()
+    let on_top: Vec<u64> = [t for t in 0..whole.triangle_count() if whole.face_numbers()[t] == END_FACE]
+    for t in on_top {
+        let tagged = whole.with_faces_named("patch", whole.choose_faces([t])?)?
+        assert tagged.named_surface(top)? is .Flat { through, .. } && through.z == 5.0
+        // the pieces count together through other steps too
+        let far = box(5.0, 5.0, 5.0, .Corner(v3(60.0, 0.0, 0.0)))?
+        for made in [tagged.moved(Affine.scale(2.0, 2.0, 1.0))?, union(far, tagged)?, tagged.with_flush_faces_joined(), linear_pattern(tagged, Y_AXIS, 2, 30.0)?] {
+            assert made.named_surface(top)? is .Flat { through, .. } && through.z == 5.0
+        }
+        // nothing is left of the left box, also when one of the pieces lost nothing
+        let tool = box(23.0, 30.0, 10.0, .Corner(v3(-2.0, -5.0, -2.0)))?
+        for rest in [cut(tagged, tool)?, cut(union(far, tagged)?, tool)?, cut(tagged.with_flush_faces_joined(), tool)?] {
+            assert (try rest.named_surface(top)).is_err()
+        }
+        // a cut that takes one whole piece can have taken the part with the name
+        let level = Vec.from_fn<V2>(3) { k => { let p = tagged.triangle(t)[k]; v2(p.x, p.y) } }
+        let wedge = extrude(Profile.new(Loop.polygon(level)?)?, 10.0)?
+        assert (try cut(tagged, wedge)?.named_surface(top)).err() is .Some(.Joined { name: "left end", .. })
+    }
+    assert on_top.len() >= 2
+}
+
+test "names stay when a solid gets fewer triangles" {
+    let fine = Tolerance.new(0.005, 5.0)?
+    let left = cylinder(10.0, 5.0, .{ tolerance: fine })?.named("left")?
+    let right = cylinder(10.0, 5.0, .{ at: v3(15.0, 0.0, 0.0), tolerance: fine })?.named("right")?
+    let whole = union(left, right)?
+    let light = whole.with_fewer_triangles(0.1)?.solid
+    assert light.triangle_count() < whole.triangle_count() / 2
+    assert light.named_surface(feature("left").side(0, 1))? is .Cylinder { radius, .. } && radius == 10.0
+    assert light.choose_area(feature("left").end())? < whole.choose_area(feature("left").end())? - 0.5
+    // the joined top gets smaller as its outline has fewer points, and the part with the name is still there
+    let joined = whole.with_flush_faces_joined().with_fewer_triangles(0.1)?.solid
+    assert joined.area() < whole.area() - 1.0
+    assert top_of(joined.named_surface(feature("left").end())?) == 5.0
+    // a cut after it takes that part away
+    let rest = cut(joined, box(30.0, 30.0, 10.0, .Corner(v3(-20.0, -15.0, -2.0)))?)?
+    assert (try rest.named_surface(feature("left").end())).err() == .Some(.Joined { name: "left end", with: ["right"] })
+}
+
+test "a feature covers a face that its own parts became" {
+    let profile = Profile.new(Loop.polygon([v2(0.0, 0.0), v2(10.0, 0.0), v2(20.0, 0.0), v2(20.0, 20.0), v2(0.0, 20.0)])?)?
+    let joined = extrude(profile, 10.0)?.named("block")?.with_flush_faces_joined()
+    assert joined.choose_named(feature("block"))?.triangles_on(joined)?.len() == joined.triangle_count()
+    // the two walls themselves are parts of one face
+    assert (try joined.choose_named(feature("block").side(0, 5))).err() == .Some(.Joined { name: "block side 0 of 5", with: [] })
+}
+
+test "a tag on a part of a face does not hide the others" {
+    let left = box(20.0, 20.0, 5.0)?
+    let tagged = left.painted().with_tag(left.topology()?.find_face(face_finder().facing(Z_AXIS))?.chosen(), "grip")?
+    let merged = union(tagged.solid(), box(20.0, 20.0, 5.0, .Corner(v3(19.0, 0.0, 0.0)))?)?.with_flush_faces_joined()
+    let p = merged.painted()
+    assert (try p.faces_tagged("grip")).err() == .Some(.NotFound)
+    let side = merged.topology()?.find_face(face_finder().facing(X_AXIS))?
+    let q = p.with_tag(side.chosen(), "grip")?
+    assert q.face_tags(side)? == ["grip"]
+    assert q.faces_tagged("grip")?.triangles_on(merged)? == side.triangles()
+}
+
+test "a tag that grows over a whole face selects it" {
+    let left = box(20.0, 20.0, 5.0)?
+    let tagged = left.painted().with_tag(left.topology()?.find_face(face_finder().facing(Z_AXIS))?.chosen(), "grip")?
+    let merged = union(tagged.solid(), box(20.0, 20.0, 5.0, .Corner(v3(19.0, 0.0, 0.0)))?)?.with_flush_faces_joined()
+    let top = merged.topology()?.find_face(face_finder().facing(Z_AXIS))?
+    let grown = merged.painted().with_tag(top.chosen(), "grip")?
+    assert grown.faces_tagged("grip")?.triangles_on(merged)?.len() == top.triangles().len()
+}
+
+test "new faces need the solid that was edited, also when it is a free shape" {
+    let old = ellipsoid(2.0, 4.0, 6.0)?
+    let other = union(ellipsoid(3.0, 5.0, 7.0, v3(30.0, 0.0, 0.0))?, box(5.0, 5.0, 5.0, .Corner(v3(60.0, 0.0, 0.0)))?)?
+    assert (try other.with_new_faces_named("new", old)).err() == .Some(.NotAnEdit { name: "new" })
+    // a piece with a number of its own is not new, on a flat face and on a free one
+    let block = box(10.0, 10.0, 10.0)?
+    for s in [block, old.clone()] {
+        let piece = s.with_faces_named("piece", s.choose_faces([0])?)?
+        assert piece.face_count() == s.face_count() + 1
+        assert (try piece.with_new_faces_named("new", s)).err() == .Some(.NoNewFace { name: "new" })
+        let bored = cut(piece, cylinder(1.0, 40.0, .{ at: v3(0.5, 0.5, -20.0) })?)?.with_new_faces_named("new", s)?
+        assert bored.named_surface(feature("new"))? is .Cylinder { radius, .. } && radius == 1.0
+    }
+    // the same after a real edit
+    let flat = cut(old, box(10.0, 10.0, 10.0, .Corner(v3(-5.0, -5.0, 3.0)))?)?.with_new_faces_named("cap", old)?
+    assert flat.named_surface(feature("cap"))? is .Flat { through, .. } && through.z == 3.0
+}
