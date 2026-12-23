@@ -1,0 +1,51 @@
+namespace stress
+
+fn ring_points(around: [f64], size: f64, z: f64) -> Vec<cad.V3> {
+    [cad.v3(size * std.f64.cos(a * std.f64.PI / 180.0), size * std.f64.sin(a * std.f64.PI / 180.0), z) for a in around]
+}
+
+/// Every fault of rounds made at once against what is left when each is made alone, on 60 blocks with 3 to 6 slanted
+/// sides, for some edges of the top. The edges between the sides stay sharp. `low` and `high` limit the width of the
+/// top as a share of that of the bottom
+///
+/// On a shape without dents both have to be the same: a round takes away what its ball cannot reach, and no more. The
+/// facets of both may differ. Large rounds that fit alone may have no room together, but at most `spare` times
+fn round_rims(seed: u64, low: f64, high: f64, spare: u64) -> str fails { cad.ShapeError, cad.FeatureError } {
+    let d = Dice.new(seed)
+    let said: Vec<str> = []
+    let refused: u64 = 0
+    for i in 0u64..60 {
+        let n = 3 + d.pick(4)
+        let turn = d.between(0.0, 360.0)
+        let around = [turn + 360.0 * (k.to_f64() + d.between(-0.3, 0.3)) / n.to_f64() for k in 0..n]
+        let top = ring_points(around, 15.0 * d.between(low, high), 14.0)
+        let points = ring_points(around, 15.0, 0.0)
+        for p in top { points.push(p) }
+        let s = cad.hull_points(points)?
+        let r = d.between(0.5, 5.0)
+        let chosen = 2 + d.pick(n - 1)
+        let edges = [top[k].plus(top[(k + 1) % n]).times(0.5) for k in 0..chosen]
+        let right = s.clone()
+        let fits = true
+        for p in edges {
+            match (try cad.fillet(s, s.edges_at([p])?, r)) {
+                .Ok(one) => { right = cad.intersect(right, one)? }
+                .Err(_) => { fits = false }
+            }
+        }
+        if !fits { continue }
+        match (try cad.fillet(s, s.edges_at(edges)?, r)) {
+            .Ok(whole) => {
+                let off = (whole.volume() - right.volume()).abs() / (s.volume() - right.volume())
+                if !(off < 4e-3) || !whole.is_sound() { said.push("block $i with $chosen of $n edges and $r mm is off by $off") }
+            }
+            .Err(e) => if e == .TooLarge { refused += 1 } else { said.push("block $i with $r mm: $e") }
+        }
+    }
+    if refused > spare { said.push("$refused blocks refused") }
+    std.text.join(said, "\n")
+}
+
+test "rounds on the rim of a slanted block are what each leaves of the others" { assert round_rims(1, 0.7, 1.3, 2)? == "" }
+test "rounds on the rim of a nearly upright block are what each leaves of the others" { assert round_rims(2, 0.98, 1.02, 2)? == "" }
+test "rounds on the rim of a steep block are what each leaves of the others" { assert round_rims(3, 0.4, 0.7, 6)? == "" }

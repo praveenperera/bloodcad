@@ -79,6 +79,8 @@ With several parts, `part lid` comes before the lines about the lid. `gap`, `fre
 - A number can be a calculation without blanks: `45-3*cos(30)`, `pi*4*4`, `sqrt(2)`. Angles are in degrees.
 - Write all numbers of the request before you look at the answers, with the numbers of the request and not those of the model.
 
+One or several of these in full: `scripts/guide.sh 'facts hole gap'`.
+
 | Line | It says | For example |
 | --- | --- | --- |
 | `part NAME` | The lines below are about this part, up to the next `part`. `part a, b` asks the same of each. `part a + b` measures both as one, for a hole or a room that two halves share | `part bottom + top` |
@@ -123,7 +125,7 @@ These words change them:
 | --- | --- |
 | `turned DEG` | Turns the outline, from the first axis toward the second |
 | `grown MM` | Moves its whole edge outward, or inward with a minus |
-| `arc DEG` | Only so much of the edge has to be there in one piece, as for the 90 degrees of a rounded corner. The wall may go on past its ends where there is more of it |
+| `arc DEG` | Only so much of the edge has to be there in one piece, as for the 90 degrees of a rounded corner. The wall may go on past its ends where there is more of it. A notch less than about 0.8 mm wide in its end is not seen |
 | `along x` | The hole lies along another axis, and `at` has the other two numbers: y and z for `x`, x and z for `y`. A slanted one has a direction, as `along 1 0 1`. Then `at` has three numbers, and `from` and `to` count from there. If it is not round, `wide X Y Z` says where its width points |
 
 And these repeat a line:
@@ -199,6 +201,8 @@ all 12 facts hold
 - `cut` at the height of a face shows one side of it. Ask a little above or below.
 - `free` and `stopped` look at 40 to 240 places on the way, at least every 6 degrees or 0.25 mm if that is enough of them. A contact that is shorter
   than one step can stay unseen.
+- `teeth` counts all that crosses its circle, so also the teeth of another gear that mesh there. For gears that print together, give it an STL file
+  of a single gear: `solid.bodies()` in a small program takes them apart.
 - `gap A B 0` holds when parts touch. When they overlap by more than 0.01 mm, no gap holds.
 
 ## What no line can say

@@ -14,9 +14,7 @@ const LINE_IN_STEPS: f64 = 100.0
 /// overlap more than once, and around no place when bodies touch. A body that is inside out is another fault, which
 /// `is_nested` finds
 fn Tree.crossing_in_line(t: Tree, a: Triangle, b: Triangle, deep: f64) -> Option<Point> {
-    let shared: u64 = 0
-    for i in a.ids { for j in b.ids { if i == j { shared += 1 } } }
-    if shared >= 2 { return .None }
+    if a.shared_corners(b) >= 2 { return .None }
     let (n, m) = (a.unit_normal()?, b.unit_normal()?)
     if a.is_beside(b, n, deep) || b.is_beside(a, m, deep) { return .None }
     let line = n.cross(m)
@@ -62,7 +60,7 @@ fn Triangle.unit_normal(t: Triangle) -> Option<Point> {
     if n.len() > 0.0 { .Some(Point { x: 0.0, y: 0.0, z: 0.0 }.along(n, 1.0 / n.len())) } else { .None }
 }
 
-/// Whether all of `b` lies on one side of the plane of `a`
+/// Whether all of `b` lies on one side of the plane of `a`, by `deep` times the length of `up`
 fn Triangle.is_beside(a: Triangle, b: Triangle, up: Point, deep: f64) -> bool {
     let (x, y, z) = (b.at[0].minus(a.at[0]).dot(up), b.at[1].minus(a.at[0]).dot(up), b.at[2].minus(a.at[0]).dot(up))
     x > deep && y > deep && z > deep || x < -deep && y < -deep && z < -deep

@@ -12,6 +12,9 @@ fn Color.toward(a: Color, b: Color, part: f64) -> Color {
     rgb(mixed(a.red, b.red, part), mixed(a.green, b.green, part), mixed(a.blue, b.blue, part))
 }
 
+/// Between the views of a sheet
+const BEHIND: Color = Color { red: 243, green: 245, blue: 248 }
+
 /// A finished picture. Its first pixel is at the top left
 pub struct Picture { priv width: u64, priv height: u64, priv data: Vec<u8> }
 
@@ -95,6 +98,32 @@ fn Picture.ring(mut p: Picture, cx: f64, cy: f64, radius: f64, thick: f64, color
             if part > 0.0 { p.blend(x.to_i64(), y.to_i64(), color, part) }
         }
     }
+}
+
+/// One picture from rows of others, side by side and below each other
+pub fn stacked(rows: [Vec<Picture>]) -> Picture {
+    let (width, height): (u64, u64) = (1, 1)
+    for row in rows {
+        let (wide, high): (u64, u64) = (0, 0)
+        for p in row {
+            wide += p.width
+            high = std.num.max(high, p.height)
+        }
+        width = std.num.max(width, wide)
+        height += high
+    }
+    let out = Picture.blank(width, height, BEHIND)
+    let top: u64 = 0
+    for row in rows {
+        let (left, high): (u64, u64) = (0, 0)
+        for p in row {
+            out.place(left, top, p)
+            left += p.width
+            high = std.num.max(high, p.height)
+        }
+        top += high
+    }
+    out
 }
 
 /// Copies another picture in, with its top left corner at the given pixel

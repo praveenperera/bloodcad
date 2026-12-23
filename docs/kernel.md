@@ -110,7 +110,9 @@ surface under the number of another face.
 | `scale` | Tiny and huge shapes, and shapes far from the origin | 6,000 | 0 | 0 | 0 | 0 |
 | `corner` | Blocks that meet in one corner from all sides, against others that miss them by almost nothing | 6,000 | 0 | 0 | 0 | 0 |
 
-**Too thin for a file.** STL and 3MF files store 32-bit floats, with rounding steps up to
+### Too thin for a file
+
+STL and 3MF files store 32-bit floats, with rounding steps up to
 0.00006 mm within one meter of the origin. Rounding can collapse a thin wall,
 gap, or wedge, causing a slicer to drop it or fill the wrong side. `to_stl` and
 `print` therefore refuse a surface that collapses onto itself:
@@ -142,14 +144,18 @@ than about 0.0001 mm are also flagged as a zero-thickness wall.
 closer than a file can tell (0.00002 mm, or the step between two numbers across the wall far from the origin), over more than 0.01 mm of width, between two surfaces
 of one body. They look at each body alone, so a body that covers such a wall does not help there.
 
-**A damaged result is an error, not a solid.** After each operation the kernel
+### A damaged result is an error, not a solid
+
+After each operation the kernel
 checks for triangles that intersect each other or fold back onto a neighbor,
 failing with `Tangled` if retrying cleanup with a finer speck does not fix it. It also
 refuses a skin: two opposing faces less than 0.000001 mm apart
 over a width of 0.01 mm or more. A skin barely affects volume, so only an explicit search
 catches it. A wedge tip is equally thin, but its sides diverge, so it passes.
 
-**Multi-step parts.** Individual Booleans can succeed and still
+### Multi-step parts
+
+Individual Booleans can succeed and still
 leave a flaw when a third operation lands on their faces. `stress arrays` tests such
 parts: pockets, posts, ribs, and holes ending flush with earlier faces, in any
 order, sequentially or pre-unioned, axis-aligned or rotated, with coordinates
@@ -163,14 +169,18 @@ are checked independently on a voxel grid. Results for `stress arrays all 1 1000
 | `bores` | Round holes flush with the floor of a room | 55,985 | 10,000 | 0 | 0 |
 | `blocks` | Blocks joined, cut and kept in any order | 37,686 | 10,000 | 0 | 0 |
 
-**Face numbers.** The judge picks 24 spots on each result and looks for the input
+### Face numbers
+
+The judge picks 24 spots on each result and looks for the input
 face that each one names. A spot counts as misnamed when it lies more than 0.0001
 mm from that face, or looks another way and is wider than that. The surface itself
 is right in these cases. They come from flush faces, equal only up to rounding, that folded over
 each other. The kernel fills both as one patch, and the border between them can
 move. The kernel notices when a new triangle covers more than one face, and tries another shift.
 
-**With nothing left out.** `stress chains` makes the three Booleans of each pair above, and then
+### With nothing left out
+
+`stress chains` makes the three Booleans of each pair above, and then
 joins, cuts and intersects the first solid eight times with a few such tools, which come back
 again and again. It also plants triangles whose corners all lie on one line, and joins and cuts
 that part with small blocks. Each step runs twice, once as always and once with nothing left
@@ -184,7 +194,9 @@ code, turns on `BOTH_WAYS` in `cad/boolean.blood`, and runs the tests of `cad`, 
 some of the campaigns below: skins, sweeps, pipes, springs, pockets, grilles, shadows and fewer triangles.
 A normal build has no trace of it. Pass `cad`, `kit`, `stress`, `features` or `simplify` to run one part.
 
-**Fewer triangles.** `stress simplify all 1000 180` takes triangles away from solids of
+### Fewer triangles
+
+`stress simplify all 1000 180` takes triangles away from solids of
 these families and from fields made of them, each within a random distance. Code that
 shares nothing with the search measures how far the surfaces are apart in both
 directions, and `check` reads each file. 4,978 solids went from 21,622,840 to 4,889,958

@@ -13,6 +13,7 @@ trait_names() { ./scripts/test-names.sh; }
 shown_types() { ./scripts/test-show.sh; }
 passed_errors() { ./scripts/test-errors.sh; }
 quick_page() { $node verify/quick.ts; }
+guide_command() { $node verify/guide.ts; }
 markers() { ! grep -rnE "^(<{7}|\|{7}|>{7})( |$)" --exclude-dir=node_modules README.md docs scripts cad files check print view kit models stress examples verify workspace.blood; }
 units() { ./scripts/test-units.sh "$tests"; }
 programs() { blood build bassinet.main --dev -o build/bassinet; }
@@ -77,7 +78,7 @@ run() {
 all=
 # the checks of a part, which the report below expects
 expect() { all="$all $*"; }
-if [ "$library" ]; then expect compiler trait_names quick_page shown_types passed_errors markers joint_examples; fi
+if [ "$library" ]; then expect compiler trait_names quick_page guide_command shown_types passed_errors markers joint_examples; fi
 if [ "$tests" ]; then expect units; fi
 if [ "$programs$ladder" ]; then expect check_program; fi
 if [ "$programs" ]; then
@@ -93,7 +94,7 @@ if [ "$programs$ladder" ]; then run check_program; fi
 if [ "$ladder" ]; then run ladder_program; fi
 # only checks without the compiler run beside the tests, and at most four of them, because other
 # work may share the machine
-if [ "$library" ]; then run units markers shown_types passed_errors joint_examples & elif [ "$tests" ]; then run units; fi
+if [ "$library" ]; then run units markers guide_command shown_types passed_errors joint_examples & elif [ "$tests" ]; then run units; fi
 if [ "$programs" ]; then
   run bassinet_170 pictures bassinet_brepjs types kit_starter &
   run bassinet_160 print_files cases_others own_project &

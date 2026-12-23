@@ -65,7 +65,7 @@ const CHANGES: str = "| Word | |
 | --- | --- |
 | `turned DEG` | Turns the outline, from the first axis toward the second |
 | `grown MM` | Moves its whole edge outward, or inward with a minus |
-| `arc DEG` | Only so much of the edge has to be there in one piece, as for the 90 degrees of a rounded corner. The wall may go on past its ends where there is more of it |
+| `arc DEG` | Only so much of the edge has to be there in one piece, as for the 90 degrees of a rounded corner. The wall may go on past its ends where there is more of it. A notch less than about 0.8 mm wide in its end is not seen |
 | `along x` | The hole lies along another axis, and `at` has the other two numbers: y and z for `x`, x and z for `y`. A slanted one has a direction, as `along 1 0 1`. Then `at` has three numbers, and `from` and `to` count from there. If it is not round, `wide X Y Z` says where its width points |
 "
 

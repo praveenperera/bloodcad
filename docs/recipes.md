@@ -186,6 +186,9 @@ flat, faces (0, 0, -1), middle (0, 0, 0), 2069.1137 mm2
 outer round, radius 3 mm, axis through (51.8, 6.475, 12.5) along (0, 0, 1), 117.7257 mm2
 ```
 
+In a clone without a folder of your own, `blood build measure.main --dev -o build/measure` makes the same program, and
+`build/measure FILE.stl --faces` runs it.
+
 `--faces` lists each face: floor heights, hole and corner radii, axis locations, and cone
 angles. Passing a second file adds the distance between both parts, or how much material they share. Take both files from
 `assembled/`, where parts sit in their assembled positions; in `parts/` they are oriented for printing.

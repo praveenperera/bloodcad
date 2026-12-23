@@ -1,6 +1,6 @@
 import {
   box, boss, booleanPipeline, chamfer, circularPattern, complexExtrude, convexHull, draft, drill, faceFinder, getSolids, getWires, gridPattern, hull, line, linearPattern, makePlane, measureArea, measureLength, minkowski, mirrorJoin, moveFaces, multiSectionSweep, offset, pocket, rectangularPattern, removeFaces, resize, roof, sectionToFace, shell, slice, split, stretch, sweep, thicken, thread, threePointArc, twistExtrude, variableFillet, wire, cone, cut, cutAll, createNamedPlane, createPlane, cylinder, DEG2RAD, draw, drawCircle, drawEllipse, drawingToSketchOnPlane, edgeFinder, ellipsoid, extrude, fillet, fuse, fuseAll,
-  getBounds, intersect, loft, polyhedron, nurbsSurface, surfaceFromGrid, filledFace, revolve, rotate, sketchExtrude, sketchRevolve, sphere, torus, translate, unwrap, type Drawing,
+  getBounds, getEdges, intersect, loft, polyhedron, nurbsSurface, surfaceFromGrid, filledFace, revolve, rotate, sketchExtrude, sketchRevolve, sphere, torus, translate, unwrap, type Drawing, type Edge,
 } from "brepjs/quick";
 import { area, count } from "../measure.ts";
 import { builds, refuses, refusesAlone, single, type Cases } from "../harness.ts";
@@ -17,6 +17,8 @@ const wedge = () => sketch(draw([2, 0]).lineTo([5, 0]).lineTo([4, 3]).close(), "
 const slab = () => box(6, 4, 2, { centered: true });
 const edge = (shape: any) => edgeFinder().inDirection("Y").atDistance(0, [3, 0, 1]).findAll(shape);
 const at = (shape: any, place: [number, number, number]) => edgeFinder().atDistance(0, place).findAll(shape);
+// whether the middle of a straight edge is at a place
+const middle = (p: [number, number, number]) => (e: Edge) => { const b = getBounds(e); return [b.xMin + b.xMax, b.yMin + b.yMax, b.zMin + b.zMax].every((v, i) => Math.abs(v / 2 - p[i]!) < 0.01); };
 const top = (shape: any, height: number) => faceFinder().inDirection("Z").atDistance(height, [0, 0, 0]).findAll(shape).filter((f) => getBounds(f).zMin > height - 0.01);
 const side = (shape: any) => faceFinder().inDirection("X").findAll(shape).filter((f) => getBounds(f).xMin > 5.9);
 const holed = () => unwrap(cut(box(6, 6, 2, { centered: true }), cylinder(1.5, 4, { centered: true })));
@@ -24,6 +26,8 @@ const holedBlock = () => unwrap(cut(box(6, 4, 2, { centered: true }), cylinder(1
 const pipeTee = (bar: number, stem: number) => unwrap(fuse(cylinder(bar, 60, { centered: true, axis: [1, 0, 0] }), cylinder(stem, 40)));
 const roundedTee = (bar: number, stem: number, r: number) => { const s = pipeTee(bar, stem); return unwrap(fillet(s, at(s, [stem, 0, bar]), r)); };
 const halfRod = (height: number) => unwrap(intersect(cylinder(10, height), box(20, 40, 40, { at: [10, 0, 0] })));
+// between rounds of different sizes, or outer and inner ones, both libraries lay a smooth patch of their own
+const PATCHED = { chord: 0.07 };
 const step = () => unwrap(fuse(box(6, 4, 2), box(3, 4, 5)));
 
 // control points of a wavy plate, i along the third degree
@@ -83,6 +87,10 @@ export default {
   "fillet-every-edge": single(() => { const s = box(6, 5, 4, { centered: true }); return unwrap(fillet(s, 0.5)); }),
   "fillet-rim-of-a-hole": single(() => { const s = holed(); return unwrap(fillet(s, at(s, [1.5, 0, 1]), 0.4)); }),
   "fillet-inner-edge": single(() => { const s = step(); return unwrap(fillet(s, at(s, [3, 2, 2]), 0.8)); }),
+  "fillet-two-edges-beside-a-sharp-one": single(() => {
+    const s = box(20, 14, 12);
+    return unwrap(fillet(s, getEdges(s).filter((e) => middle([10, 0, 12])(e) || middle([0, 7, 12])(e)), 6));
+  }),
   "fillet-where-cylinders-cross": single(() => {
     const s = unwrap(fuse(cylinder(13, 60, { centered: true, axis: [1, 0, 0] }), cylinder(9, 30)));
     return unwrap(fillet(s, at(s, [9, 0, 13]), 4));
@@ -105,6 +113,35 @@ export default {
     const s = unwrap(intersect(cylinder(10, 8), cylinder(10, 8, { at: [8, 0, 0] })));
     return unwrap(fillet(s, [...at(s, [-2, 0, 8]), ...at(s, [10, 0, 8])], 1));
   }),
+  "fillet-with-a-radius-for-each-edge": single(() => {
+    const s = box(20, 16, 12), up = middle([20, 16, 6]), x = middle([10, 16, 12]), y = middle([20, 8, 12]);
+    return unwrap(fillet(s, getEdges(s).filter((e) => up(e) || x(e) || y(e)), (e) => up(e) ? 5 : 2));
+  }, PATCHED),
+  "fillet-the-foot-of-a-post": single(() => {
+    const s = unwrap(fuse(box(30, 30, 8), translate(box(12, 12, 20), [9, 9, 0])));
+    const sizes: [(e: Edge) => boolean, number][] = [[middle([9, 15, 8]), 1], [middle([21, 15, 8]), 1.5], [middle([15, 9, 8]), 2], [middle([15, 21, 8]), 1],
+      ...[9, 21].flatMap((x) => [9, 21].map((y): [(e: Edge) => boolean, number] => [middle([x, y, 14]), 1.2]))];
+    const size = (e: Edge) => sizes.find(([is]) => is(e))?.[1];
+    return unwrap(fillet(s, getEdges(s).filter((e) => size(e) !== undefined), (e) => size(e) ?? 0));
+  }, PATCHED),
+  "fillet-the-foot-of-a-sharp-post": single(() => {
+    const s = unwrap(fuse(box(30, 30, 8), translate(box(12, 12, 20), [9, 9, 0])));
+    const sizes: [(e: Edge) => boolean, number][] = [[middle([9, 15, 8]), 1], [middle([21, 15, 8]), 3], [middle([15, 9, 8]), 2], [middle([15, 21, 8]), 3]];
+    const size = (e: Edge) => sizes.find(([is]) => is(e))?.[1];
+    return unwrap(fillet(s, getEdges(s).filter((e) => size(e) !== undefined), (e) => size(e) ?? 0));
+  }),
+  "fillet-the-foot-of-a-six-sided-post": single(() => {
+    const around = Array.from({ length: 6 }, (_, k): [number, number] => [10 * Math.cos((k * Math.PI) / 3), 10 * Math.sin((k * Math.PI) / 3)]);
+    const post = sketchExtrude(sketch(around.slice(1).reduce((d, p) => d.lineTo(p), draw(around[0]!)).close(), "XY", 0), 10) as any;
+    const s = unwrap(fuse(box(40, 40, 5, { at: [0, 0, -2.5], centered: true }), post)) as any;
+    const ways = around.map((p, k) => middle([(p[0] + around[(k + 1) % 6]![0]) / 2, (p[1] + around[(k + 1) % 6]![1]) / 2, 0]));
+    const size = (e: Edge) => { const k = ways.findIndex((is) => is(e)); return k < 0 ? 0 : k % 2 ? 1 : 3; };
+    return unwrap(fillet(s, getEdges(s).filter((e: Edge) => size(e) > 0), (e: Edge) => size(e)));
+  }),
+  "fillet-crossed-bars": single(() => {
+    const bar = (z: number) => box(30, 10, 6, { at: [0, 0, z], centered: true });
+    return unwrap(fillet(unwrap(fuse(bar(0), rotate(bar(6), 60, { axis: [0, 0, 1] }))), 1));
+  }, PATCHED),
   "fillet-that-grows": single(() => { const s = slab(); return unwrap(variableFillet(s, edge(s)[0]!, [{ param: 0, radius: 0.4 }, { param: 1, radius: 1 }])); }),
   "chamfer-every-edge": single(() => { const s = box(6, 5, 4, { centered: true }); return unwrap(chamfer(s, 0.5)); }),
   "chamfer-rim-of-a-hole": single(() => { const s = holed(); return unwrap(chamfer(s, at(s, [1.5, 0, 1]), 0.4)); }),

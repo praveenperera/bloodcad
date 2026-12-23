@@ -12,8 +12,8 @@ enum Scene {
     Moved { movement: u64, value: f64, name: str }
 }
 
-/// Draws a model that passed, as PNG files: the finished object, the ends of its movements, every plate on its bed, and
-/// every part
+/// Draws a model that passed, as PNG files: the finished object, the ends of its movements, every plate on its bed, every
+/// part, and an overview of all parts
 ///
 /// Also gives what the pictures say is wrong, for the person who runs the program. It changes no result, as `checks`
 /// alone decide that. A pressed pair, for one, shows as a collision
@@ -26,19 +26,81 @@ fn pictures(m: Made, project: print.Project) -> (Vec<print.File>, Vec<str>) need
     for i in 0..project.plates().len() { scenes.push(.Plate(i)) }
     for i in 0..m.pieces.len() { scenes.push(.Single(i)) }
     // drawing takes longer than all checks, and no picture needs another one
-    let drawn = std.tasks.par_map(scenes, { s => try s.draw(m, project) })
+    let all = std.tasks.par_map(scenes, { s => try s.draw(m, project) })
     let (out, notes): (Vec<print.File>, Vec<str>) = ([], [])
-    for d in move drawn {
+    for d in move all {
         let (path, bytes, problems) = d?
         for p in problems { notes.push("$path: $p") }
         out.push(print.File.new(path, bytes) catch { print.Error { kind, subject, reason } => fail from_print(print.Error { kind, subject, reason }) })
     }
+    if m.pieces.len() == 1 {
+        // the picture of the only part, which is the last one, has everything
+        out.push(print.File.new(OVERVIEW, out[out.len() - 1].bytes().to_vec()) catch { print.Error { kind, subject, reason } => fail from_print(print.Error { kind, subject, reason }) })
+        return (out, notes)
+    }
+    // one below the other, or two beside each other when they are half as wide
+    let rows: Vec<Vec<view.Picture>> = []
+    let has_room = false
+    let strips = std.tasks.par_map(m.overview(), { s => try s.draw(m, project) })
+    for d in move strips {
+        let (is_half, picture) = d?
+        if is_half && has_room { rows[rows.len() - 1].push(move picture) } else { rows.push([move picture]) }
+        has_room = is_half && !has_room
+    }
+    out.push(print.File.new(OVERVIEW, view.stacked(rows).to_png()) catch { print.Error { kind, subject, reason } => fail from_print(print.Error { kind, subject, reason }) })
+    if m.pieces.len() > MOST_IN_ROWS { notes.push("$OVERVIEW: it has only the first $MOST_IN_ROWS of ${m.pieces.len()} parts. The others are in pictures/parts") }
     (out, notes)
+}
+
+/// The one picture that shows everything, for a first look
+const OVERVIEW: str = "pictures/overview.png"
+/// Up to so many parts have a whole row of it
+const FULL_ROWS: u64 = 4
+/// Up to so many have a place in it, since more would be too small to see. All of them have a picture of their own
+const MOST_IN_ROWS: u64 = 12
+
+/// A piece of the overview
+@derive(Copy) enum Strip {
+    /// The finished object, as wide as the picture
+    Whole { width: u64 }
+    Row(u64)
+    /// Two of these share a row
+    Half(u64)
+}
+
+/// The pieces of it for several parts
+fn Made.overview(m: Made) -> Vec<Strip> {
+    let n = m.pieces.len()
+    let is_full = n <= FULL_ROWS
+    let rows: Vec<Strip> = [.Whole { width: if is_full { 1500 } else { 2 * view.NARROWEST } }]
+    for i in 0..std.num.min(n, MOST_IN_ROWS) { rows.push(if is_full { .Row(i) } else { .Half(i) }) }
+    rows
+}
+
+/// Whether it takes half of a row, and its picture
+fn Strip.draw(s: Strip, m: Made, project: print.Project) -> (bool, view.Picture) fails { Error } {
+    let sheet = match s {
+        .Whole { width } => Scene.Assembled.sheet(m, project)?.1.with_width(width).brief()
+        .Row(i) => Scene.Single(i).sheet(m, project)?.1.brief()
+        .Half(i) => Scene.Single(i).sheet(m, project)?.1.with_width(view.NARROWEST).brief()
+    }
+    let drawing = drawn(sheet, project)?
+    (s is .Half(_), drawing.picture)
 }
 
 /// The path and bytes of the picture, and its problems
 fn Scene.draw(s: Scene, m: Made, project: print.Project) -> (str, Vec<u8>, Vec<str>) fails { Error } {
-    let (name, sheet) = match s {
+    let (name, sheet) = s.sheet(m, project)?
+    let drawing = drawn(sheet, project)?
+    ("pictures/$name.png", drawing.picture.to_png(), drawing.problems)
+}
+fn drawn(sheet: view.Sheet, project: print.Project) -> view.Drawing fails { Error } {
+    sheet.draw() catch { e => fail problem(.NoShape, project.id(), "its picture cannot be drawn: view.$e") }
+}
+
+/// The name of the picture, and what is on it
+fn Scene.sheet(s: Scene, m: Made, project: print.Project) -> (str, view.Sheet) fails { Error } {
+    match s {
         .Assembled => {
             let parts: Vec<view.Part> = []
             for l in m.pieces { parts.push(in_colors(part_drawn(l.piece.id, l.piece.placed, cad.Affine.identity())?, l.piece.look.placed, m.first_color())) }
@@ -67,8 +129,6 @@ fn Scene.draw(s: Scene, m: Made, project: print.Project) -> (str, Vec<u8>, Vec<s
             ("parts/${p.id}", view.Sheet.new("${p.id}, the way it prints", [p.on_bed(cad.Affine.identity(), m.first_color())?]))
         }
     }
-    let drawing = sheet.draw() catch { e => fail problem(.NoShape, project.id(), "its picture cannot be drawn: view.$e") }
-    ("pictures/$name.png", drawing.picture.to_png(), drawing.problems)
 }
 
 /// The check counts the angle from level, and a picture counts it from upright

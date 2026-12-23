@@ -187,11 +187,17 @@ fn Solid.trail(s: Solid, at: V3, first: Option<TrailSpot>, normal: V3, length: f
 /// One straight piece of a trail in the cross-section
 @derive(Copy) struct Stride { from: V2, along: V2, length: f64, first: bool, last: bool }
 
+/// The straight pieces of a trail. A flat face is one piece, however its triangles divide it
 fn strides(points: [V2]) -> Vec<Stride> {
     let out: Vec<Stride> = []
     for i in 1..points.len() {
-        let d = points[i].minus(points[i - 1])
-        out.push(Stride { from: points[i - 1], along: d.times(1.0 / d.len()), length: d.len(), first: i == 1, last: i + 1 == points.len() })
+        let last = i + 1 == points.len()
+        let step = points[i].minus(points[i - 1])
+        let along = step.times(1.0 / step.len())
+        if out.len() > 0 && out[out.len() - 1].along.minus(along).len() < 1e-9 {
+            let own = out[out.len() - 1]
+            out[out.len() - 1] = Stride { length: own.length + step.len(), last, ..own }
+        } else { out.push(Stride { from: points[i - 1], along, length: step.len(), first: i == 1, last }) }
     }
     out
 }

@@ -76,10 +76,23 @@ fails { Error, Problems, std.sys.IoError } {
         let file = EndsFile { format: "kit-ends", version: 1, model: M.id(), result: result(good), printer: printer.entry(), files: [f.entry() for f in files], dimensions: value_entries(declared.specs, start), ends: [e.entry() for e in all], together: together.entry(sets) }
         std.sys.Stdio.write_out("${std.json.encode_pretty(file)}\n")?
     } else { std.sys.Stdio.write_out(together.summary(sets))? }
+    all.append_move(move sets)
+    hint(topics_at(all))
     if good { 0 } else {
         std.sys.Stdio.eprintln("failed")
         1
     }
+}
+
+/// The checks that did not pass and the errors at these ends, as the guide names them
+fn topics_at(ends: [End]) -> Vec<str> {
+    let out: Vec<str> = []
+    for e in ends { match e.result {
+        .Built { open, .. } => { for t in topics_of(open) { out.push(t.clone()) } }
+        .Broken(why) => { for name in errors_in(why.reason) { out.push(name.clone()) } }
+        .Refused(_) => {}
+    } }
+    out
 }
 
 /// Builds the model with some dimensions moved, once. Which of them breaks a shape is known from the other builds

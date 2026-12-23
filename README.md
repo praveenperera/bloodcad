@@ -14,9 +14,8 @@ unless you ask for something else. There are no exact curved solids, and a STEP
 file has the same flat facets. The roadmap focuses on the [brepjs](https://github.com/andymai/brepjs)
 features needed to design, check and export printable parts.
 
-**Agents start with [docs/quick.md](docs/quick.md)**, one page that is enough for most parts.
-[docs/agents.md](docs/agents.md) goes from an empty machine to a checked file for OrcaSlicer, and says
-what to open for each task.
+**Agents start with [docs/agents.md](docs/agents.md)**, a short page that leads to the one page that is enough for most
+parts, and to a command that looks up the rest.
 
 This wall bracket has a rounded inside corner, two countersunk screw holes and
 a chamfer. It is in `examples/bracket/`:
@@ -66,7 +65,7 @@ curl -fsSL https://raw.githubusercontent.com/praveenperera/bloodcad/master/scrip
 
 The first command also installs the compiler. Open `out/mybox/mybox.3mf` in OrcaSlicer to see the box. Once you change
 `mybox/main.blood` into a part of your own, its files go to `mybox/print/` instead.
-[docs/agents.md](docs/agents.md) goes on from there, for people and agents alike.
+[docs/start.md](docs/start.md) goes on from there, for people and agents alike.
 
 No file is written unless every part is closed, rests on the bed, has no overlaps with other parts, and meets
 the clearance the model asks for. See [docs/models.md](docs/models.md).
@@ -163,7 +162,7 @@ To read 3MF, SVG, or PNG files or write STEP files, add `bloodcad/files` the sam
 | `examples/measure/` | Size, volume, thinnest wall and narrowest gap of an STL file |
 | `examples/knob/` | A knob with a diamond grip and a name around it |
 | `fonts/inter/` | A small font for the examples and the tests, under its own license |
-| `docs/agents.md` | Guide for agents: set up, first part, way of working, refusals |
+| `docs/agents.md` | Where agents start. [docs/topics.md](docs/topics.md) lists all other pages by task, and `scripts/guide.sh` prints the part of them that answers a question |
 | `docs/models.md` | How to make a model |
 | `docs/facts.md` | How to compare a file with the numbers of a request, one line for each |
 | `docs/blood.md` | Common pitfalls when writing Blood for the first time |
@@ -183,6 +182,7 @@ To read 3MF, SVG, or PNG files or write STEP files, add `bloodcad/files` the sam
 | `docs/parity.md` | What works compared with brepjs, and how to add a check |
 | `docs/pictures.md` | How to draw a part and read the picture |
 | `docs/ladder.md` | 47 real parts, from a wall plate to a worm gearbox, to test what BloodCAD can make |
+| `docs/open-test.md` | How to score any CAD tool or agent on these parts, without BloodCAD |
 | `verify/` | Builds the bassinet and small models in brepjs too, and compares them |
 
 ## What it does
