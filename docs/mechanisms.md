@@ -50,6 +50,13 @@ lowercase letters, digits and single dashes, and start with a letter.
 
 Printed parts that slide need about 0.2 to 0.4 mm.
 
+The package `print` takes these parts without any recalculation. The names are
+valid for `print.PartId.new`, `numbers` of both placements goes into
+`print.Pose.new`, and the points and triangles of the mesh are copied over.
+`printed_project` in
+[stress/printed_tests.blood](../stress/printed_tests.blood) shows the whole step
+from a tree to the files for a slicer.
+
 ## Mates
 
 A mate moves one node against another. Take the names of both, and what has to
