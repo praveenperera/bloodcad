@@ -101,7 +101,8 @@ bitstand
 
 Give the person `out/bitstand/bitstand.3mf` for OrcaSlicer. A new size needs no new
 build. Build one program at a time, since two builds in one workspace cancel each
-other. The first build takes about 10 seconds, and `blood test` with a model about 15.
+other. The first build takes 3 to 15 seconds, depending on how busy the machine is, and
+later ones 1 to 3. `blood test` takes about 5.
 
 ## Way of working
 
@@ -343,6 +344,9 @@ sed -i 's/"mybox"/"mybox", "clip"/' workspace.blood
 blood pkg lock
 blood build clip.main --dev -o build/clip
 ```
+
+`view.main` and `check.main` build from this folder too, with the same commands as above. For `measure.main`, first add
+`"bloodcad/examples/measure"` to `workspace.blood`.
 
 An error in one package stops the builds of all others in the workspace. So finish a part, or take it out of
 `workspace.blood`, before you build the next one.

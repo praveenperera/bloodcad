@@ -142,7 +142,7 @@ These usually print without supports. They are common rules for PLA and a 0.4 mm
 | --- | --- |
 | The top of a round hole that lies on its side, up to about 8 mm wide | None. It sags a little, so give a screw 0.2 mm more room |
 | A ledge up to 1 mm wide | None |
-| A flat roof held at both ends, up to about 20 mm long | None, it is a bridge. Its underside is rough |
+| A flat roof held at both ends or all around, up to about 20 mm across, such as the end of a blind hole | None, it is a bridge. Its underside is rough |
 | A flat roof held at one side, or a wide one in the middle of nowhere | Yes, or turn the part, or bevel it at 45 degrees |
 | The ceiling of a sealed hollow | They cannot come out. Open the hollow, or make its ceiling a cone or an arch |
 

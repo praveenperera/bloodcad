@@ -134,6 +134,7 @@ Solids come from the package `cad`, in millimeters and degrees:
 | `cad.sphere(radius)?`, `cad.torus(ring_radius, tube_radius)?` | Around the origin |
 | `cad.extrude(profile, height)?` | Raises an outline. `examples/bracket/` draws one |
 | `cad.union(a, b)?`, `cad.cut(a, b)?`, `cad.intersect(a, b)?` | Joins, takes `b` out of `a`, or keeps what both share |
+| `cad.join_all(solids)?`, `cad.cut_all(solid, tools)?` | The same with many solids at once, which is much faster than one after the other |
 | `cad.chamfer(solid, edges, .Even(size))`, `cad.fillet(solid, edges, radius)` | Breaks or rounds edges, where `solid.edges_at([at])` picks the edge that passes the point `at`. [features.md](features.md) has more of this kind |
 | `solid.moved(cad.Affine.shift(cad.v3(x, y, z)))?` | Moves, turns or mirrors |
 
@@ -149,7 +150,7 @@ take `.{ at: ... }` for their center.
 | `map.vector(v)`, `map.point(p)` | A direction, or a point, after the turn or move |
 | `cad.sin_cos_degrees(degrees)` | The pair `(sine, cosine)` |
 
-Many holes go into one drawing that is cut once, which is much faster: [recipes.md](recipes.md#many-holes-at-once).
+Many holes go into one drawing that is cut once, which is faster still: [recipes.md](recipes.md#many-holes-at-once).
 
 [mechanisms.md](mechanisms.md) describes gears, and mates that place one part against another, and
 [features.md](features.md) describes shells, rounds, threads, sweeps and patterns. Everything else is in
