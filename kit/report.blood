@@ -99,25 +99,30 @@ fn report_json(id: str, all: [Made]) -> str {
 fn rounded(x: Option<f64>) -> Option<f64> { if x is .Some(measured) { .Some(tidy(measured)) } else { .None } }
 
 fn Made.entry(m: Made) -> MadeEntry {
-    let dimensions: Vec<ValueEntry> = []
-    for s in m.specs {
-        let value = m.values.lookup(s.name) ?? s.range.default()
-        dimensions.push(ValueEntry { name: s.name.clone(), value: value.to_json(), unit: s.range.unit(), is_default: value == s.range.default() })
-    }
-    let checks: Vec<CheckEntry> = []
-    for c in m.checks() {
-        checks.push(CheckEntry {
-            check: c.kind.name(), outcome: match c.outcome { .Passed => "passed", .Warned => "warning", .Failed => "failed" }, parts: c.parts.clone(),
-            measured: rounded(c.measured), at_least: rounded(c.at_least), at_most: rounded(c.at_most), unit: c.unit.clone(),
-            fit: if c.fit is .Some(fit) { .Some(fit.name()) } else { .None }, text: c.text.clone(),
-        })
-    }
+    let dimensions = value_entries(m.specs, m.values)
+    let checks = [c.entry() for c in m.checks()]
     let parts = [
         PartEntry { id: p.id.clone(), plate: p.plate, slots: p.slots.clone(), bodies: [BodyEntry { id: b.id.clone(), slots: b.slots.clone(), volume_mm3: tidy(b.volume) } for b in p.bodies], size_mm: [tidy(p.size.x), tidy(p.size.y), tidy(p.size.z)], volume_mm3: tidy(p.volume), triangles: p.triangles, first_layer_relief_mm: p.relief, thinnest_wall: if p.wall is .Some(w) { .Some(WallEntry { size_mm: settled(w.size), at: middle(w) }) } else { .None }, sharp_edge_at: if p.edge is .Some(e) { .Some(middle(e)) } else { .None }, better_print: if p.better is .Some(b) { .Some(BetterEntry { print: b.print.clone(), text: b.text.clone() }) } else { .None } }
         for p in m.parts()
     ]
     let filaments = [FilamentEntry { slot: f.slot(), name: f.name(), color: if f.color() is .Some(c) { .Some(c.to_hex()) } else { .None } } for f in m.filaments]
     MadeEntry { name: m.variant.clone(), result: result(m.passed()), dimensions, filaments, parts, checks }
+}
+
+fn value_entries(specs: [Spec], values: Map<str, Value>) -> Vec<ValueEntry> {
+    let out: Vec<ValueEntry> = []
+    for s in specs {
+        let value = values.lookup(s.name) ?? s.range.default()
+        out.push(ValueEntry { name: s.name.clone(), value: value.to_json(), unit: s.range.unit(), is_default: value == s.range.default() })
+    }
+    out
+}
+fn Check.entry(c: Check) -> CheckEntry {
+    CheckEntry {
+        check: c.kind.name(), outcome: match c.outcome { .Passed => "passed", .Warned => "warning", .Failed => "failed" }, parts: c.parts.clone(),
+        measured: rounded(c.measured), at_least: rounded(c.at_least), at_most: rounded(c.at_most), unit: c.unit.clone(),
+        fit: if c.fit is .Some(fit) { .Some(fit.name()) } else { .None }, text: c.text.clone(),
+    }
 }
 
 fn middle(w: cad.Span) -> Vec<f64> {
@@ -133,23 +138,26 @@ fn Printer.entry(p: Printer) -> PrinterEntry {
     PrinterEntry { name: p.name.clone(), values }
 }
 
+fn Error.entry(e: Error) -> ProblemEntry { ProblemEntry { kind: e.kind.name(), subject: e.subject.clone(), reason: e.reason.clone() } }
 fn refusal_json(id: str, all: [Error]) -> str {
-    let problems = [ProblemEntry { kind: e.kind.name(), subject: e.subject.clone(), reason: e.reason.clone() } for e in all]
+    let problems = [e.entry() for e in all]
     "${std.json.encode_pretty(RefusedFile { format: REPORT.clone(), version: 1, model: id.clone(), result: "refused", problems })}\n"
 }
 
 /// Whether it tells how parts or bodies move against each other, which is worth reading also when all is right
 fn Check.is_about_motion(c: Check) -> bool { c.kind == .Movement || c.kind == .Rest || c.kind == .Play || c.kind == .BodyGap }
 
-/// The line of a check for a person: what, which parts, and the measured value beside its limit
-fn Check.line(c: Check) -> str {
+/// The line of a check for a person: what, which parts, the measured value beside its limit, and what is wrong
+fn Check.line(c: Check) -> str { "${c.short_line()}${if c.outcome == .Passed && !c.is_about_motion() { "" } else { " ${c.text}" }}\n" }
+/// The line without the words about what is wrong
+fn Check.short_line(c: Check) -> str {
     let mark = match c.outcome { .Passed => "ok  ", .Warned => "WARN", .Failed => "FAIL" }
     // a fault shows every decimal, as a rounded one could look right
     let measured = if c.measured is .Some(x) { " ${plain(if c.outcome == .Passed { settled(x) } else { x })} ${c.unit}" } else { "" }
     let limit = if c.at_least is .Some(low) {
         if c.at_most is .Some(high) { if low == high { " (must be ${plain(low)})" } else { " (must be ${plain(low)} to ${plain(high)})" } } else { " (must be at least ${plain(low)})" }
     } else if c.at_most is .Some(high) { " (must be at most ${plain(high)})" } else { "" }
-    "  $mark ${c.kind.name()} ${std.text.join(c.parts, ", ")}:$measured$limit${if c.fit is .Some(fit) { ", ${fit.name()}" } else { "" }}${if c.outcome == .Passed && !c.is_about_motion() { "" } else { " ${c.text}" }}\n"
+    "  $mark ${c.kind.name()} ${std.text.join(c.parts, ", ")}:$measured$limit${if c.fit is .Some(fit) { ", ${fit.name()}" } else { "" }}"
 }
 
 /// The parts, the gaps, and what is wrong. `--json` has every check
