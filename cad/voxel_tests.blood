@@ -735,3 +735,20 @@ test "a grid repair turns surfaces that face the wrong way" {
         }
     }
 }
+
+test "distances stop at a limit and are the same below it" {
+    provide { std.tasks.PoolTasks } {
+        let s = sphere(5.0)?
+        let grid = VoxelGrid.over(s.bounds().grown(4.0), Sampling.cell(0.7)?)?
+        let f = s.facets().weighed()
+        let (all, near_ones) = (s.signed_on(f, grid, f.hits_along(grid, 0)), s.signed_on(f, grid, f.hits_along(grid, 0), 2.0))
+        let cut_off: u64 = 0
+        for i in 0..all.len() {
+            let (whole, short) = (all[i].to_f64(), near_ones[i].to_f64())
+            if whole.abs() < 2.0 { assert short == whole; continue }
+            assert short == (if whole < 0.0 { -2.0 } else { 2.0 })
+            cut_off += 1
+        }
+        assert cut_off > 1000 && cut_off < all.len() / 10 * 9
+    }
+}
