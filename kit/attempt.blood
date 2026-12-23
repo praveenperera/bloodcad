@@ -107,6 +107,8 @@ fn attempt(chosen: Chosen, printer: Printer) -> Attempt needs { Builder } {
         cad.GearError.BadWorm => .Stopped(told(cad.GearError.BadWorm))
         cad.GearError.BadShaftAngle => .Stopped(told(cad.GearError.BadShaftAngle))
         cad.GearError.BadFace => .Stopped(told(cad.GearError.BadFace))
+        cad.GearError.RingTooTall => .Stopped(told(cad.GearError.RingTooTall))
+        cad.GearError.ShallowRoot { clearance } => .Stopped(told(cad.GearError.ShallowRoot { clearance }))
         cad.GearError.FallsOut => .Stopped(told(cad.GearError.FallsOut))
         cad.GearError.PointedTooth => .Stopped(told(cad.GearError.PointedTooth))
         cad.GearError.ClosedRoot => .Stopped(told(cad.GearError.ClosedRoot))

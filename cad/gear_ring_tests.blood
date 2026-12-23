@@ -46,3 +46,62 @@ test "no foot helps a ring with too few teeth" {
     let refused = [(try gear_geometry(GearSpec { foot_relief: x, ..spec }, kind)).err() for (x, kind) in [(-0.1f64, GearKind.External), (std.f64.NAN, .External), (0.1, .Internal)]]
     assert refused == [.Some(.BadFootRelief), .Some(.BadFootRelief), .Some(.BadFootRelief)]
 }
+
+/// A train with teeth of full height, sizes across the axis and 0.2 mm between the teeth
+fn full_train(sun_teeth: u64, planet_teeth: u64, planets: u64, lean: Teeth) -> PlanetaryGear fails { GearError, ShapeError } {
+    let train = PlanetarySpec { module_size: 1.0, plane: .Transverse, sun_teeth, planet_teeth, planets, lean }
+    planetary_gear(PlanetaryGearOptions { train, thickness: 1.5, backlash: 0.2, gives_way: .InnerFeet, tolerance: Tolerance.new(0.01, 15.0)? })?
+}
+/// What is wrong with such a train while its sun turns by a whole tooth
+fn full_train_flaws(sun_teeth: u64, planet_teeth: u64, planets: u64, lean: Teeth = .Straight) -> str fails { GearError, ShapeError, MotionError } {
+    let g = full_train(sun_teeth, planet_teeth, planets, lean)?
+    let (p, r) = (g.planet.geometry, g.ring.geometry)
+    let (m, n) = (planet_teeth.to_f64(), g.layout.ring_teeth().to_f64())
+    if !near(p.tip_radius(), m / 2.0 + 1.0, 1e-12) || !near(p.root_radius(), m / 2.0 - 1.25, 1e-12) { return "planet has other heights" }
+    if !near(r.tip_radius(), n / 2.0 - 1.0, 1e-12) || !near(r.root_radius(), n / 2.0 + 1.25, 1e-12) { return "ring has other heights" }
+    if !(p.spec().foot_relief > 0.0) { return "no foot gave way" }
+    // the flanks set the gap, and no tip comes closer to a foot. A lean makes it narrower
+    let wanted = 0.2 * std.f64.cos(p.square) * std.f64.cos(p.helix)
+    let report = g.motion()?.check(0.01)?
+    let .Clear { closest: .Some(at) } = report else { return "gears meet" }
+    if (at.gap - wanted).abs() < 0.012 { "" } else { "gap of ${at.gap} between ${at.first} and ${at.second} at ${at.value}, not $wanted" }
+}
+test "a train with 6 teeth on sun and planets keeps its gap" { assert full_train_flaws(6, 6, 2)? == "" }
+test "a train with 9 teeth on sun and planets keeps its gap" { assert full_train_flaws(9, 9, 3)? == "" }
+test "a train with 18, 15 and 48 teeth keeps its gap" { assert full_train_flaws(18, 15, 3)? == "" }
+test "a train with arrow-shaped teeth of full height keeps its gap" { assert full_train_flaws(18, 15, 3, .Herringbone { degrees: 20.0, hand: .Right })? == "" }
+test "a train with a small sun and large planets keeps its gap" { assert full_train_flaws(12, 30, 3)? == "" }
+test "a train with 150 teeth on the ring keeps its gap" { assert full_train_flaws(60, 45, 3)? == "" }
+
+test "a train with sizes across the axis is as wide as one with straight teeth" {
+    let train = PlanetarySpec { module_size: 1.25, plane: .Transverse, sun_teeth: 18, planet_teeth: 15, tip_cut: 0.1, lean: .Helical { degrees: 30.0, hand: .Right } }
+    let layout = planetary_layout(train)?
+    assert near(layout.center_distance(), 20.625, 1e-12)
+    let g = planetary_gear(PlanetaryGearOptions { train, thickness: 3.0, clearance: 0.3 })?
+    // 0.9 modules above the pitch circle and 1.3 below
+    assert near(g.sun.geometry.tip_radius(), 12.375, 1e-12) && near(g.planet.geometry.root_radius(), 7.75, 1e-12)
+    // the ring gives way by what 0.1 modules did not solve
+    let cut = g.ring.geometry.spec().tip_cut
+    assert cut > 0.15 && near(g.ring.geometry.tip_radius(), 30.0 - 1.25 * (1.0 - cut), 1e-12) && g.planet.geometry.spec().foot_relief == 0.0
+    assert mesh_gears(g.planet.geometry, g.ring.geometry, 3.0)?.tip_cut == 0.0
+}
+
+test "sizes of a train that do not fit are refused" {
+    // the ring is shifted towards the planets, so that its tips reach far into their feet
+    let few = PlanetaryGearOptions { train: PlanetarySpec { sun_teeth: 18, planet_teeth: 15 }, ring_shift: -0.3, thickness: 3.0, gives_way: .InnerFeet }
+    let tall = try { let _ = planetary_gear(few)?; "made" } catch { GearError.RingTooTall => "too tall", _ => ? }
+    assert tall == "too tall"
+    let train = PlanetarySpec { module_size: 1.0, plane: .Transverse, sun_teeth: 18, planet_teeth: 15, lean: .Herringbone { degrees: 20.0, hand: .Right } }
+    let set = PlanetarySetSpec { train, thickness: 4.0, gap: 0.3, clearance: .Some(0.25), gives_way: .InnerFeet }
+    let needed = try { let _ = print_in_place_planetary(set)?; 0.0 } catch { GearError.ShallowRoot { clearance } => clearance, _ => ? }
+    // the gap and two facets
+    assert near(needed, 0.32, 1e-9)
+}
+
+test "a set with given heights keeps its gap and holds together" {
+    let train = PlanetarySpec { module_size: 1.0, plane: .Transverse, sun_teeth: 9, planet_teeth: 9, lean: .Herringbone { degrees: 20.0, hand: .Right } }
+    let set = PlanetarySetSpec { train, thickness: 3.0, clearance: .Some(0.25), gives_way: .InnerFeet }
+    let made = print_in_place_planetary(PlanetarySetSpec { gap: 0.23, ..set })?
+    assert near(made.train.ring.geometry.tip_radius(), 12.5, 1e-12) && near(made.train.planet.geometry.root_radius(), 3.25, 1e-12)
+    made.check()?
+}

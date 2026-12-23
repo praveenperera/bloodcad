@@ -3,6 +3,8 @@ namespace cad
 /// The teeth and shifts of a planetary train
 @derive(Copy) pub struct PlanetarySpec {
     pub module_size: f64 = 3.0
+    /// How the module and the pressure angle are measured if the teeth lean
+    pub plane: ToothPlane = .Normal
     pub sun_teeth: u64 = 15
     pub planet_teeth: u64 = 12
     pub planets: u64 = 3
@@ -10,6 +12,8 @@ namespace cad
     pub pressure_angle: f64 = 20.0
     pub sun_shift: f64 = 0.0
     pub planet_shift: f64 = 0.0
+    /// How far the tips of all gears stay below one module from the pitch circle, in modules
+    pub tip_cut: f64 = 0.0
     /// The lean of the sun. The planets and the ring lean the other way
     pub lean: Teeth = .Straight
 }
@@ -44,7 +48,10 @@ pub fn planetary_layout(spec: PlanetarySpec = PlanetarySpec {}) -> PlanetaryLayo
     PlanetaryLayout { spec, center_distance: mesh.center_distance, working_angle: mesh.working_angle }
 }
 fn PlanetarySpec.sun_size(s: PlanetarySpec) -> GearSpec {
-    GearSpec { teeth: s.sun_teeth, module_size: s.module_size, pressure_angle: s.pressure_angle, shift: s.sun_shift, lean: s.lean }
+    GearSpec {
+        teeth: s.sun_teeth, module_size: s.module_size, plane: s.plane, pressure_angle: s.pressure_angle,
+        shift: s.sun_shift, tip_cut: s.tip_cut, lean: s.lean,
+    }
 }
 fn PlanetarySpec.planet_size(s: PlanetarySpec) -> GearSpec {
     GearSpec { teeth: s.planet_teeth, shift: s.planet_shift, lean: s.lean.mirrored(), ..s.sun_size() }
@@ -69,6 +76,11 @@ pub fn PlanetaryLayout.center_distance(l: PlanetaryLayout) -> f64 { l.center_dis
 fn PlanetaryLayout.closer(l: PlanetaryLayout) -> f64 fails { GearError } {
     let (sun, planet) = (gear_geometry(l.spec.sun_size())?, gear_geometry(l.spec.planet_size())?)
     sun.pitch + planet.pitch + (l.spec.sun_shift + l.spec.planet_shift) * l.spec.module_size - l.center_distance
+}
+/// The turn that brings the teeth of the ring between those of the planets. The ring stays around the origin
+pub fn PlanetaryLayout.ring_placement(l: PlanetaryLayout) -> Placement {
+    // an even planet shows a space to the ring too, so the ring needs a tooth there instead of a space
+    Placement { map: Affine.turn_z(if l.spec.planet_teeth % 2 == 0 { 180.0 / l.ring_teeth().to_f64() } else { 0.0 }) }
 }
 /// The number of teeth of the ring
 pub fn PlanetaryLayout.ring_teeth(l: PlanetaryLayout) -> u64 { l.spec.sun_teeth + 2 * l.spec.planet_teeth }
@@ -108,7 +120,11 @@ pub fn PlanetaryLayout.planet_placements(l: PlanetaryLayout) -> Vec<PlanetPlacem
 @derive(Copy) pub struct PlanetaryGearOptions {
     pub train: PlanetarySpec = PlanetarySpec {}
     pub thickness: f64
+    /// The extra depth of all roots in modules. Without a shift they lie one module and this much from the pitch circle
     pub clearance: f64 = 0.25
+    /// Where the tips of the ring would press on the feet of the planets, one of them changes. Choose `InnerFeet` to
+    /// keep the heights of all teeth as they are given
+    pub gives_way: GivesWay = .RingTips
     /// The gap on either side of a tooth along the pitch circle in millimeters, taken half from each gear
     pub backlash: f64 = 0.0
     pub ring_shift: f64 = 0.0
@@ -176,20 +192,20 @@ pub fn planetary_gear(options: PlanetaryGearOptions) -> PlanetaryGear fails { Ge
     let sun_size = GearSpec { clearance: options.clearance, flank_thinning: options.backlash / 2.0, ..train.sun_size() }
     let planet_size = GearSpec { teeth: train.planet_teeth, shift: train.planet_shift, lean: train.lean.mirrored(), ..sun_size }
     let ring_size = GearSpec { teeth: layout.ring_teeth(), shift: options.ring_shift, ..planet_size }
+    let fit = GearRingFit { gear: gear_geometry(planet_size)?, ring: gear_geometry(ring_size, .Internal)?, distance: layout.center_distance }
+    match options.gives_way {
+        .RingTips => { ring_size.tip_cut += fit.tip_cut() }
+        .InnerFeet => { planet_size.foot_relief = fit.foot_relief() ?? { fail GearError.RingTooTall } }
+    }
     let sun = external_gear(sun_size, thickness, .{ bore: options.sun_bore, tolerance })?
     let planet = external_gear(planet_size, thickness, .{ bore: options.planet_bore, tolerance })?
     // the sun decides where the planets sit, also when the shift of the ring asks for another place
     let working = planet.geometry.working_angle(options.ring_shift - train.planet_shift, (train.sun_teeth + train.planet_teeth).to_f64())?
     let across = layout.center_distance * std.f64.sin(working)
-    let fit = GearRingFit { gear: planet.geometry, ring: gear_geometry(ring_size, .Internal)?, distance: layout.center_distance }
-    let tip_cut = fit.tip_cut()
-    let ring = internal_gear(GearSpec { tip_cut, ..ring_size }, thickness, .{ wall: options.ring_wall, tolerance })?
+    let ring = internal_gear(ring_size, thickness, .{ wall: options.ring_wall, tolerance })?
     let sun_contact = mesh_gears(sun.geometry, planet.geometry, thickness)?.contact
     let line = planet.geometry.contact_length(ring.geometry, across)
     let ring_contact = line / sun.geometry.base_pitch() + sun.geometry.overlap(thickness)
-    // an even planet shows a space to the ring too, so the ring needs a tooth there instead of a space
-    let ring_turn = if train.planet_teeth % 2 == 0 { 180.0 / layout.ring_teeth().to_f64() } else { 0.0 }
-
     let stress: Option<TrainStress> = match options.torque {
         .None => .None
         .Some(torque) => {
@@ -211,8 +227,7 @@ pub fn planetary_gear(options: PlanetaryGearOptions) -> PlanetaryGear fails { Ge
     if stress.is_some() && shifts > 0.05 { warnings.push(.StressIgnoresShift) }
     let by = options.ring_shift - (train.sun_shift + 2.0 * train.planet_shift)
     if by.abs() > 1e-6 { warnings.push(.UnevenShift { by }) }
-    let ring_placement = Placement { map: Affine.turn_z(ring_turn) }
-    PlanetaryGear { sun, planet, ring, ring_placement, layout, sun_contact, ring_contact, stress, warnings }
+    PlanetaryGear { sun, planet, ring, ring_placement: layout.ring_placement(), layout, sun_contact, ring_contact, stress, warnings }
 }
 
 /// The train as named parts in their places

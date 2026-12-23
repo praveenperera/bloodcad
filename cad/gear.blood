@@ -54,6 +54,10 @@ namespace cad
     Mismatch
     /// Two rings, or a ring with too few teeth for the gear inside
     NoMesh
+    /// No foot of the planets makes room for the teeth of the ring. Give all teeth a `tip_cut`, or let the ring give way
+    RingTooTall
+    /// The gap of a set that prints in place does not fit between the tips and the roots, which need this `clearance`
+    ShallowRoot { clearance: f64 }
     /// A planetary set that prints in place without `Teeth.Herringbone`, whose gears would fall out
     FallsOut
     /// Twice the teeth of sun and planet do not divide evenly among the planets
