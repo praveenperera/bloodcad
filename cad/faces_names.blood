@@ -274,8 +274,9 @@ fn Solid.split_faces(mut s: Solid, triangles: [u64]) -> Vec<(FaceNumber, FaceNum
         if left[f] > 0 {
             now[f] = FaceNumber { index: s.faces.surfaces.len() }
             s.faces.surfaces.push(s.faces.surfaces[f])
-            // the walls are no longer those that a sweep counted
+            // the walls are no longer those that a sweep counted, and the new border keeps points that were in the way
             s.faces.sides = .None
+            s.at_rest = false
         }
         out.push((now[f], FaceNumber { index: f }))
     }

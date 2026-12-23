@@ -276,7 +276,7 @@ fn Solid.shortened(s: Solid, at: Plane, thick: f64) -> Solid fails { FeatureErro
     if !s.is_straight_between(at, -thick) { fail .NotFlat }
     let points = [v3(p.x, p.y, if p.z == high { low } else { p.z - thick }) for p in front.points]
     let faces = Faces { surfaces: [f.moved(Affine.shift(v3(0.0, 0.0, -thick))) for f in front.faces.surfaces], ..front.faces.clone() }
-    let lowered = Solid { points, corners: front.corners.clone(), pair: front.pair.clone(), faces }
+    let lowered = Solid { points, corners: front.corners.clone(), pair: front.pair.clone(), faces, at_rest: false }
     let joined = core(try core(try union(back, lowered))?.without_seams())?
     core(try joined.moved(Affine { x, y, z, origin: ORIGIN }))?.proven()?
 }

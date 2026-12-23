@@ -40,6 +40,29 @@ fn Bounds.corners(b: Bounds) -> [V3; 8] {
         && a.low.z <= b.high.z && b.low.z <= a.high.z
 }
 
+/// Whether two boxes have no more than a side in common, or a flat piece of one
+fn Bounds.only_touches(a: Bounds, b: Bounds) -> bool {
+    a.low.x >= b.high.x || b.low.x >= a.high.x || a.low.y >= b.high.y || b.low.y >= a.high.y
+        || a.low.z >= b.high.z || b.low.z >= a.high.z
+}
+
+/// Whether the line through two points clearly misses the box, looking along one of the axes. A no leaves the question
+/// open
+fn Bounds.is_passed_by(b: Bounds, from: V3, to: V3) -> bool {
+    let d = to.minus(from)
+    let c = b.center().minus(from)
+    let half = b.high.minus(b.low).times(0.5)
+    let (x, y, z) = (d.x.abs(), d.y.abs(), d.z.abs())
+    (c.x * d.y - c.y * d.x).abs() > half.x * y + half.y * x || (c.y * d.z - c.z * d.y).abs() > half.y * z + half.z * y
+        || (c.z * d.x - c.x * d.z).abs() > half.z * x + half.x * z
+}
+
+/// The sides that a point lies beyond, one bit for each
+fn Bounds.beyond(b: Bounds, p: V3) -> u8 {
+    (if p.x < b.low.x { 1u8 } else { 0u8 }) | (if p.x > b.high.x { 2u8 } else { 0u8 }) | (if p.y < b.low.y { 4u8 } else { 0u8 })
+        | (if p.y > b.high.y { 8u8 } else { 0u8 }) | (if p.z < b.low.z { 16u8 } else { 0u8 }) | (if p.z > b.high.z { 32u8 } else { 0u8 })
+}
+
 /// The middle of the box
 @inline pub fn Bounds.center(b: Bounds) -> V3 { b.low.plus(b.high).times(0.5) }
 

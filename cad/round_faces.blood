@@ -46,7 +46,7 @@ fn Solid.with_rounds(s: Solid, of: [u64], rounds: [Surface]) -> Solid {
     let surfaces = s.faces.surfaces.clone()
     for r in rounds { surfaces.push(r) }
     let numbers = [if of[t] > 0 { FaceNumber { index: first + of[t] - 1 } } else { s.faces.of[t] } for t in 0..of.len()]
-    Solid { faces: Faces { surfaces, ..s.faces.clone() }.with_triangles(numbers), ..s.clone() }
+    s.clone().with_faces(Faces { surfaces, ..s.faces.clone() }.with_triangles(numbers))
 }
 
 /// The surface of the round that a ball leaves on its way along a chain, as a tool shows it. `None` for the
