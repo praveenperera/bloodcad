@@ -17,16 +17,18 @@ from the original solid.
 A result can still have a flaw, so the kernel looks at every one. If it finds a flaw, it tries again with
 another shift, and stops at the first result without one:
 
+- **The shift is 0.000025 mm.** Two faces that nearly meet then count as one. This happens only when
+  the wall or gap between them is too thin for a file
 - **A vertex where blocks meet from all sides** has no single direction that points outward
   for every incident face. It is held fixed, and then shifted the opposite way
 - **The second solid shifts instead of the first.** A solid that touches itself along an edge
-  passes through itself there when it grows
-- **The shift is 0.000025 mm.** Two faces that nearly meet then count as one. This happens only when
-  the wall or gap between them is too thin for a file
+  passes through itself there when it grows. Flush faces then belong to the second solid, so
+  the kernel does this only when there is no other result that a file can hold
 
-The flaws are surfaces that pass through each other, walls and gaps too thin for a file, and triangles that
-lost the border between two faces. When every shift leaves one, you get the solid with the mildest flaw, or
-`Tangled` when no result was sound.
+The flaws are, from the mildest to the worst: surfaces that pass through each other by so little that every
+file takes them, triangles that lost the border between two faces, results that a file holds only where they
+are and maybe not after a move, and walls, gaps and edges too thin for a file. When every shift leaves one,
+you get the solid with the mildest flaw, or `Tangled` when no result was sound.
 
 A cleanup pass then removes specks and slivers below 0.00002 mm. Where pieces of
 a flat face overlap, it extracts their outline, splits self-intersections, and

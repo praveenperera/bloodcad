@@ -53,7 +53,8 @@ fn Solid.is_thin_near(s: Solid, changed: [bool], room: f64) -> bool {
     // rounding alone can fold a sliver that stands up in the solid, or leave no area of it
     let facets = [facet_of(at, room * SPECK.max(grain(at))) for at in [in_file(s.triangle(t)) for t in own]]
     let fresh = [changed[t] for t in own]
-    for t in 0..own.len() { if fresh[t] && facets[t].normal.len() == 0.0 { return true } }
+    // a triangle lower than the step of the file's numbers has an area or not by where it stands
+    for t in 0..own.len() { if fresh[t] && (facets[t].normal.len() == 0.0 || room > 1.0 && facets[t].height < grain(facets[t].at)) { return true } }
     let found = folded_among(facets, own, fresh, s.pair, NEEDLE_IN_FILE / room)
     found.is_some()
 }

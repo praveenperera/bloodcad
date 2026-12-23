@@ -65,7 +65,31 @@ fn Solid.cleaned_near(s: Solid, fresh: [bool], speck: f64) -> Option<Cleaned> {
             .Filled => { is_tidy = w.tidy() }
         }
     }
+    // the repairs would undo this, so a surface where it helped is not at rest
+    if w.open_lines() { at_rest = false }
     w.finish(s.faces, at_rest)
+}
+
+/// Turns the long side of every triangle whose corners all lie on one line, which no file can hold. Returns whether there
+/// was one
+///
+/// Such a triangle can stay when the points beside it are off its line by next to nothing in space. A turn there then does
+/// not count as one toward better angles, and only makes two slivers. A file can hold those
+fn Workshop.open_lines(mut w: Workshop) -> bool {
+    let line = 0.01 * w.speck
+    let found = false
+    for h in 0..w.corners.len() {
+        if w.gone[h / 3] || !w.changed[h / 3] || !w.is_sliver(h) { continue }
+        let (a, b, c, d) = (w.at(h), w.at(after(h)), w.at(before(h)), w.at(before(w.pair[h])))
+        if height_and_normal(a, b, c).0 > line { continue }
+        let (one, two) = (height_and_normal(a, d, c), height_and_normal(d, b, c))
+        if one.0 <= line || two.0 <= line || one.1.dot(two.1) <= 0.0 { continue }
+        let normal = height_and_normal(b, a, d).1
+        if one.1.dot(normal) <= 0.0 || two.1.dot(normal) <= 0.0 { continue }
+        let face = w.face[w.pair[h] / 3]
+        if w.swap_edge(h, face, face) { found = true }
+    }
+    found
 }
 
 /// Marks the triangle of side `h` as changed. What depends on it has to be roused as well

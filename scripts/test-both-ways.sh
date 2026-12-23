@@ -21,7 +21,7 @@ if wants features || wants simplify; then blood build stress.main --release -o s
 if wants features; then
   # Booleans of skins, sweeps and drawings on shapes that tend to break them
   for f in "arrays all 1 400" "pockets all 1 40" "wide-pockets all 1 40" "skins all 1 40" "shadows all 1 100" "sweeps 1 60" "ducts 1 60" \
-    "necks 1 60" "springs 1 30" "pipes 1 60" "grilles 12" "strokes"; do
+    "necks 1 60" "plates all 0.1 15" "springs 1 30" "pipes 1 60" "grilles 12" "strokes"; do
     echo "== $f"
     ./st $f > log || { cat log; exit 1; }
   done

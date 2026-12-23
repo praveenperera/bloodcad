@@ -139,34 +139,46 @@ fn Seams.borrow(mut seams: Seams, s: Cutout, edge: (u64, u64), kept: Kept, numbe
 ///
 /// A corner without a way outward can leave a film beside a face that nearly lies on its flats, but hardly each way that it can go
 /// does. A solid that touches itself along an edge passes through itself there when it grows, and then the other one can
-/// move
+/// move. But where faces are flush, the solid that moves owns them, and that should be the first one
 const NUDGES: [Nudge; 9] = [
-    Nudge { mover: .First, hair: HAIR, stuck: 4.0 }, Nudge { mover: .First, hair: HAIR, stuck: 0.0 },
-    Nudge { mover: .First, hair: HAIR, stuck: -4.0 }, Nudge { mover: .Second, hair: HAIR, stuck: 4.0 },
-    Nudge { mover: .Second, hair: HAIR, stuck: -4.0 }, Nudge { mover: .First, hair: WIDE_HAIR, stuck: 4.0 },
-    Nudge { mover: .Second, hair: WIDE_HAIR, stuck: 4.0 }, Nudge { mover: .First, hair: WIDE_HAIR, stuck: 0.0 },
+    Nudge { mover: .First, hair: HAIR, stuck: 4.0 }, Nudge { mover: .First, hair: WIDE_HAIR, stuck: 4.0 },
+    Nudge { mover: .First, hair: HAIR, stuck: 0.0 }, Nudge { mover: .First, hair: HAIR, stuck: -4.0 },
+    Nudge { mover: .First, hair: WIDE_HAIR, stuck: 0.0 }, Nudge { mover: .Second, hair: HAIR, stuck: 4.0 },
+    Nudge { mover: .Second, hair: WIDE_HAIR, stuck: 4.0 }, Nudge { mover: .Second, hair: HAIR, stuck: -4.0 },
     Nudge { mover: .Second, hair: WIDE_HAIR, stuck: 0.0 },
 ]
 
 /// What is wrong with a sound result, the mildest first
 @derive(Copy, Eq) enum Blemish {
     None
+    /// Triangles pass through each other, but by so little that every file takes them
+    Crossed
     /// Some triangle covers places of two faces and names only one
     Smudged
     /// A file holds it where it is, but maybe not once it has moved, because rounding then goes another way
     Tight
-    /// Triangles pass through each other by less than `DEEP`. A file refuses some of these
-    Crossed
-    /// A file cannot hold it, because a wall, gap or edge is too thin
-    Thin
+    /// A file cannot hold it. A wall, gap or edge is too thin, or triangles pass through each other too far
+    Unfit
 }
 
-fn Blemish.weight(b: Blemish) -> u64 { match b { .None => 0, .Smudged => 1, .Tight => 2, .Crossed => 3, .Thin => 4 } }
+fn Blemish.weight(b: Blemish) -> u64 { match b { .None => 0, .Crossed => 1, .Smudged => 2, .Tight => 3, .Unfit => 4 } }
+
+/// Whether a result with this blemish is worth another try with the nudge. Each one takes as long as the whole Boolean
+fn Blemish.is_worth(b: Blemish, n: Nudge) -> bool {
+    match b {
+        .None => false
+        // when the other solid moves, it gets all flush faces, which is worse than a few triangles with a wrong name
+        .Crossed | .Smudged => n.mover == .First
+        // a corner that goes another way hardly ever makes room, and a file holds this one as it is
+        .Tight => n.mover == .First && n.stuck == 4.0
+        .Unfit => true
+    }
+}
 
 /// The worst that is wrong with the result
 fn Settled.flaw(s: Settled) -> Blemish {
     if !s.solid.is_thin_near(s.changed, ROOM_TO_MOVE) { return s.blemish }
-    let thin: Blemish = if s.solid.is_thin_near(s.changed, 1.0) { .Thin } else { .Tight }
+    let thin: Blemish = if s.solid.is_thin_near(s.changed, 1.0) { .Unfit } else { .Tight }
     if thin.weight() > s.blemish.weight() { thin } else { s.blemish }
 }
 
@@ -204,6 +216,7 @@ fn combine_marked(p: Solid, q: Solid, op: Operation, look: Look = .Changed) -> S
     let has_stuck: Option<bool> = .None
     let rest = (p.at_rest(), q.at_rest())
     for n in NUDGES {
+        if best is .Some((_, b)) && !b.is_worth(n) { continue }
         if n.stuck != 4.0 {
             // a corner that has a way outward goes the same way each time
             let known = has_stuck ?? (p.has_stuck_corner() || q.has_stuck_corner())
@@ -328,7 +341,11 @@ fn proven_clean(raw: Solid, fresh: [bool]) -> Settled fails { ShapeError } {
         }
         if fair is .Some(_) { continue }
         let mild = clean.solid.flaws_near(clean.changed, DEEP, crease, needle)
-        if !mild.tangled { fair = .Some(Settled { solid: clean.solid, skin: mild.skin, changed: clean.changed, blemish: .Crossed }) }
+        if !mild.tangled {
+            let far = clean.solid.flaws_near(clean.changed, SPECK / ROOM_TO_MOVE, crease, needle).tangled
+            let blemish: Blemish = if far { .Unfit } else if clean.smudged { .Smudged } else { .Crossed }
+            fair = .Some(Settled { solid: clean.solid, skin: mild.skin, changed: clean.changed, blemish })
+        }
     }
     // a flaw too small to see is better than no result
     let .Some(s) = fair else { fail .Tangled }
