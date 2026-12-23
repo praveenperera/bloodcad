@@ -168,3 +168,16 @@ test "a fillet that cuts into its own round is not taken" {
     let slanted = cylinder(9.0, 50.0, .{ axis: Direction.new(v3(1.0, 0.0, 1.0))? })?
     assert declined(try rolled_crotch(main, slanted, 5.0, Tolerance.standard())) == .Some(.Tangled)
 }
+
+test "a crumb that a cut leaves goes, and a larger piece is refused" {
+    for (size, stays) in [(0.05f64, true), (0.5, false)] {
+        // the cut takes the neck that holds the small cube
+        let outside = union(box(10.0, 10.0, 10.0)?, box(2.6, size, size, .Corner(v3(9.0, 4.0, 4.0)))?)?
+        let inside = box(1.0, 2.0, 2.0, .Corner(v3(10.5, 3.0, 3.0)))?
+        let made = try opened(outside, inside, PIPE_CRUMB)
+        match made {
+            .Ok(s) => { assert stays && s.shell_count() == 1 }
+            .Err(e) => { assert !stays && e == .Missed }
+        }
+    }
+}
