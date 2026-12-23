@@ -28,7 +28,7 @@ wrote out/mybox/mybox.3mf
 
 Open `out/mybox/mybox.3mf` in OrcaSlicer. [printing.md](printing.md) describes every file.
 
-Now change a size. No rebuild is needed:
+The first build takes about ten seconds, and later ones a few. To change a size, no rebuild is needed:
 
 ```sh
 build/mybox export width=80 --out out/mybox
@@ -126,15 +126,42 @@ Solids come from the package `cad`, in millimeters and degrees:
 
 A cylinder and a cone take a last input `.{ at: cad.v3(x, y, z), axis: cad.X_AXIS, centered: true }`, where you may leave
 out any of the three. `at` is the middle of the lower face, or of the whole shape with `centered`. A sphere and a torus
-take `.{ at: ... }` for their center. `blood map --sig 'cad.*'` lists everything else.
+take `.{ at: ... }` for their center.
+
+| For moving and angles | Gives |
+| --- | --- |
+| `cad.Affine.shift(cad.v3(x, y, z))` | A move |
+| `cad.Affine.turn_x(degrees)`, `turn_y`, `turn_z` | A turn around an axis through the origin, counterclockwise when you look from the tip of the axis. So `turn_x(20.0)` leans the top of an upright part toward -y |
+| `first.then(next)` | Both, one after the other |
+| `map.vector(v)`, `map.point(p)` | A direction, or a point, after the turn or move |
+| `cad.sin_cos_degrees(degrees)` | The pair `(sine, cosine)` |
+
+Everything else is in this list. Make it before you write a model, since it needs a workspace without errors:
+
+```sh
+blood map --sig 'cad.*' > build/cad.txt
+```
+
+Blood is not Rust in all places. Every `let` may change, there is no `let mut` and no `as`, and a count becomes a
+number with `to_f64()`. This drills as many holes as a dimension says:
+
+```blood
+let plate = block(s.width, 20.0, 4.0, 0.0)?
+for i in 0..s.holes {
+    let x = (i.to_f64() + 0.5) * s.width / s.holes.to_f64() - s.width / 2.0
+    plate = cad.cut(plate, cad.cylinder(2.0, 6.0, .{ at: cad.v3(x, 0.0, -1.0) })?)?
+}
+```
+
+Two rules for shapes:
 
 - Let solids overlap a little before you join them, and let a tool stick out of the solid that it cuts. Faces that only
   meet leave separate bodies or thin skins.
 - Curves are flat facets on the inside of the true curve, within 0.01 mm. Two round surfaces of the same size can
   leave tiny ledges between their facets, so start a countersink a little inside of its hole.
 
-If you call a step that fails with another kind
-of error, such as `cad.SketchError`, turn it into one that `build` may give:
+If you call a step that fails with another kind of error, such as `cad.SketchError`, turn it into one that `build`
+may give:
 
 ```blood
 let solved = sketch.solve() catch { e => fail kit.no_shape("sketch", "$e") }
@@ -161,7 +188,10 @@ error: wall: "9" is outside its range, from 0.8 to 5 mm
 range must not depend on another value. For such a limit, refuse in `build` and name the dimension to change:
 
 ```blood
-if s.wall * 2.0 >= s.width { fail kit.bad_combination("wall", "both walls together are as wide as the box") }
+let walls = s.wall * 2.0
+if walls >= s.width {
+    fail kit.bad_combination("wall", "both walls take ${std.text.fmt_f64_fixed(walls, 1)} mm, and the box is only ${s.width} mm wide")
+}
 ```
 
 When a step of `cad` fails, `kit` puts each changed dimension back to its default to find the one that breaks
@@ -170,7 +200,8 @@ the shape, and says so.
 ## Parts
 
 Model each part where it goes in the finished object. `design.part(id, solid, options)` adds it and returns a name
-for `clearance`. The options and their defaults are:
+for `clearance`. An id has lowercase letters, digits and single dashes, such as `stop-left`. For a part that is there
+twice, call `part` twice with the same solid, two ids, and a `place` for each. The options and their defaults are:
 
 | Option | Default | Meaning |
 | --- | --- | --- |
@@ -182,16 +213,16 @@ for `clearance`. The options and their defaults are:
 | `least_contact` | `10.0` | The least area on the bed in mm² |
 | `most_overhang` | none | The largest overhang in mm². With this, more of it fails. Without, more than 1 mm² warns |
 
-`print` and `place` take a `cad.Affine` that turns and moves, such as `cad.Affine.turn_x(180.0)` or
-`cad.Affine.shift(cad.v3(0.0, 0.0, 10.0))`. `first.then(next)` joins two. A mirrored part is a new solid:
-`solid.moved(cad.Affine.mirror(plane))`.
+`print` and `place` take a `cad.Affine` that turns and moves. Both start from the part as you modeled it, and neither
+changes the other. A mirrored part is a new solid: `solid.moved(cad.Affine.mirror(plane))`.
 
 `kit.Design.new()` takes a bed of 256 x 256 mm and 256 mm high. For another printer, use
 `kit.Design.new(kit.Bed.new(220.0, 220.0, 250.0)?)`.
 
 `design.clearance(first, second, gap, options)` asks for a gap, measured as the shortest distance between the two
 parts in the finished object. Parts that rest on each other have a gap of zero there. Then give `pull`, a move
-that takes the second part off its seat but leaves it in the gap, such as 2 mm up for a lip that is 4 mm deep.
+that takes the second part off its seat but leaves it in the gap, such as 2 mm up for a lip that is 4 mm deep. In a
+slot that leans, pull along the slot: `cad.Affine.turn_x(20.0).vector(cad.v3(0.0, 0.0, 2.0))`.
 `within` is how far the gap may be off, 0.02 mm by default. Facets of curves need that much.
 
 ## Checks
@@ -284,6 +315,10 @@ file names in each.
   name of its file and its place in the list, so another order would give a part the settings of another one. `export`
   refuses it for a folder with an earlier version.
 - Add new parts last, on the last plate. The same goes for a part that a switch turns on.
+- Rows are laid out again when a plate gets another part or a part gets another size. Give every part on the plate a
+  `spot` if they must stay where they are, for example beside a part that a switch turns on.
+- `export` deletes nothing. The file of a part that is gone stays in `parts/`, and `export` lists it as left over from
+  an earlier run. Do not print it. The projects and `parts.json` no longer have the part.
 - Keep the origin of a part in the same place on it, since that is where a reload puts it.
 - `export` never replaces a file that something else changed, such as a project saved by OrcaSlicer. Save yours under
   another name.
