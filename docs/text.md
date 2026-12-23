@@ -63,6 +63,21 @@ strokes, so the widest stroke is usually at one. Corners and notches that close 
 do not count, because every circle fits somewhere on the way to the point. A stroke that
 ends in a point counts up to the place where it begins to close.
 
+Strokes of one font vary a lot. In Inter Bold they are this wide in mm, for every 10 mm of
+the height of a capital:
+
+| Letters | Thinnest stroke | Widest place |
+| --- | --- | --- |
+| A to Z | 1.12 in B, 1.4 to 2.05 in the others | 2.04 in J to 2.68 in N |
+| 0 to 9 | 0.90 in 6 and 9 to 1.69 in 0 and 7 | 2.04 in 5 to 2.54 in 2 and 4 |
+| a to z | 0.64 in m to 2.01 in i and l | 1.98 in v to 2.58 in k |
+
+So a name in capitals 12 mm high has strokes of about 1.3 to 3.2 mm. The bar of I is
+2.05 mm wide, and thinner places are mostly joints.
+
+`Nozzle.legibility` gives the same widths, next to its answer whether a nozzle can draw the
+letters.
+
 For bolder letters, offset the drawing. An offset adds twice its distance to every
 stroke, but also to the height, and takes it from the gaps. `letter_spacing` gives the gaps
 between the letters back. For capitals of 10 mm with strokes of 2.4 mm:

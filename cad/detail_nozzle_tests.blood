@@ -1,26 +1,35 @@
 namespace cad
 
+/// Whether the strokes and the gaps of a drawing hold
+fn nozzle_holds(n: Nozzle, d: Drawing) -> (bool, bool) fails { DetailError, ShapeError } {
+    let l = n.legibility(d)?
+    (l.strokes_hold, l.gaps_hold)
+}
+
 test "strokes and gaps hold from the width of the line on" {
     let n = Nozzle.standard()
     for (width, holds) in [(0.35f64, false), (0.47, true), (2.0, true)] {
-        let bar = detail_block(width, 5.0)?
-        assert n.legibility([bar.clone()])? == Legibility { strokes_hold: holds, gaps_hold: true }
+        let bar = detail_block(width, 5.0)?.drawing()
+        assert nozzle_holds(n, bar)? == (holds, true) && near(n.legibility(bar)?.widths.thinnest_stroke.width, width, 1e-3)
         // two blocks with a gap of that width
-        let pair = [detail_block(3.0, 5.0)?, detail_block(3.0, 5.0)?.moved(Affine2.shift(3.0 + width, 0.0))?]
-        assert n.legibility(pair)? == Legibility { strokes_hold: true, gaps_hold: holds }
+        let block = detail_block(3.0, 5.0)?.drawing()
+        let pair = block.join(block.moved(Affine2.shift(3.0 + width, 0.0))?)?
+        assert nozzle_holds(n, pair)? == (true, holds)
+        let w = n.legibility(pair)?.widths
+        assert near(w.widest_stroke.width, 3.0, 0.01) && near((w.narrowest_gap ?? w.widest_stroke).width, width, 1e-3)
     }
     // a finer nozzle draws the thin bar too
-    assert Nozzle.new(0.25, 0.1)?.legibility([detail_block(0.35, 5.0)?])?.strokes_hold
+    assert Nozzle.new(0.25, 0.1)?.legibility(detail_block(0.35, 5.0)?.drawing())?.strokes_hold
     // round shapes count as well as straight ones: a ring of 0.3 mm around a hole
     let ring = Profile.with_holes(Loop.circle(3.0)?, [Loop.circle(2.7)?])?
-    assert !n.legibility([ring])?.strokes_hold
+    assert !n.legibility(ring.drawing())?.strokes_hold
     let small_hole = Profile.with_holes(Loop.circle(3.0)?, [Loop.circle(0.15)?])?
-    assert n.legibility([small_hole])? == Legibility { strokes_hold: true, gaps_hold: false }
+    assert nozzle_holds(n, small_hole.drawing())? == (true, false)
 }
 
 test "a drawing too large for the picture and a line that is none are refused" {
-    let sheet = try { Nozzle.standard().legibility([detail_block(400.0, 300.0)?])?; false } catch { DetailError.TooFine => true, _ => ? }
-    assert sheet && Nozzle.standard().legibility([detail_block(100.0, 80.0)?])?.strokes_hold
+    let sheet = try { Nozzle.standard().legibility(detail_block(400.0, 300.0)?.drawing())?; false } catch { DetailError.TooFine => true, _ => ? }
+    assert sheet && Nozzle.standard().legibility(detail_block(100.0, 80.0)?.drawing())?.strokes_hold
     for (line, layer) in [(0.0f64, 0.1f64), (std.f64.NAN, 0.1), (0.4, 0.5), (0.4, std.f64.NAN), (6.0, 0.2)] {
         assert (try Nozzle.new(line, layer)).err() == .Some(DetailError.BadNozzle)
     }
@@ -86,7 +95,7 @@ test "every stroke and every gap is judged on its own" {
         (whole.cut(nozzle_patch(v2(4.0, 4.0), v2(4.5, 9.0))?)?, true, true),
         // a wall of 0.2 mm between two holes breaks
         (whole.cut(nozzle_patch(v2(1.0, 1.0), v2(3.9, 7.0))?)?.cut(nozzle_patch(v2(4.1, 1.0), v2(7.0, 7.0))?)?, false, true)]
-    for (d, strokes_hold, gaps_hold) in cases { assert n.legibility(d.profiles())? == Legibility { strokes_hold, gaps_hold } }
+    for (d, strokes_hold, gaps_hold) in cases { assert nozzle_holds(n, d)? == (strokes_hold, gaps_hold) }
 }
 
 test "the lean of a cone counts as overhang" {
@@ -111,8 +120,8 @@ test "bold letters hold from 7 mm on" {
     provide { std.sys.Host } {
         let f = inter_font()?
         for size in [7.0f64, 25.0] {
-            for text in ["ABCDEFGHIJKLM", "NOPQRSTUVWXYZ", "0123456789"] { assert Nozzle.standard().legibility(f.draw(text, .{ size })?.profiles())? == Legibility { strokes_hold: true, gaps_hold: true } }
+            for text in ["ABCDEFGHIJKLM", "NOPQRSTUVWXYZ", "0123456789"] { assert nozzle_holds(Nozzle.standard(), f.draw(text, .{ size })?)? == (true, true) }
         }
-        assert !Nozzle.standard().legibility(f.draw("BloodCAD", .{ size: 3.0 })?.profiles())?.strokes_hold
+        assert !Nozzle.standard().legibility(f.draw("BloodCAD", .{ size: 3.0 })?)?.strokes_hold
     }
 }
