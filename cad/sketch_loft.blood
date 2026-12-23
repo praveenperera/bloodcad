@@ -1,0 +1,205 @@
+namespace cad
+
+/// Prism along the normal of the plane that may twist, taper and change its size
+///
+/// All of that is centered on the origin of the plane, so put the drawing there or move the plane. Bodies that grow
+/// into each other become one
+pub fn Sheet.extrude_shaped(s: Sheet, height: f64, options: ExtrudeOptions = .{}) -> Solid fails { FeatureError } {
+    core(try s.drawing.regions(options.tolerance))?
+    let parts: Vec<Solid> = []
+    for p in s.drawing.profiles { parts.push(cad.extrude_shaped(p, height, options)?) }
+    // a straight prism, or one that only shrinks, stays inside its own outline
+    let apart = options.twist == 0.0 && options.end_scale == 1.0 && options.taper >= 0.0
+    let whole = if apart { core(try Solid.side_by_side(parts))? } else { grown_together(parts)? }
+    core(try whole.moved(Affine.onto(s.plane)))?
+}
+
+/// One solid of bodies that could meet, so that a Boolean has to look at them
+fn grown_together(parts: [Solid]) -> Solid fails { FeatureError } {
+    let whole = parts[0].clone()
+    for i in 1..parts.len() { whole = core(try union(whole, parts[i]))? }
+    whole
+}
+
+/// Solid from this drawing to the next ones, in order, with straight or smooth walls and an optional tip at either end
+///
+/// The outlines need not look alike. A square may become a circle, as in an adapter for a hose. Outlines and holes
+/// go to those that lie at the same place in the next drawing, whatever their order. Outlines with the same kinds of
+/// edges join edge by edge, turned to where they fit best. Others join by the share of the way around, and all of
+/// their corners stay. Where two turns are as good, as from a square to one on its corner, the walls turn
+/// counterclockwise.
+///
+/// Every drawing needs the same number of outlines, with the same number of holes in each. Fails with `Mismatch`
+/// otherwise, and with `Tangled` when the walls would pass through each other
+pub fn Sheet.loft(s: Sheet, others: [Sheet], options: LoftOptions = .{}) -> Solid fails { FeatureError } {
+    if others.is_empty() && options.start_point is .None && options.end_point is .None { fail .Mismatch }
+    let floors: Vec<LoftFloor> = [LoftFloor { profiles: s.drawing.profiles.clone(), plane: s.plane }]
+    // the way at the first sheet, along its normal or against it
+    let onward: Option<bool> = .None
+    for o in others {
+        let last = floors[floors.len() - 1].middle()
+        let way = o.plane.to_world(o.drawing.bounds().center()).minus(last)
+        let along = o.plane.normal().vector().dot(way) > 0.0
+        let first = onward ?? (s.plane.normal().vector().dot(way) > 0.0)
+        onward = .Some(first)
+        // a drawing on a plane that looks back is seen from behind
+        let next = if along == first { LoftFloor { profiles: o.drawing.profiles.clone(), plane: o.plane } } else { LoftFloor.from_behind(o)? }
+        floors.push(floors[floors.len() - 1].lead_to(next)?)
+    }
+    let parts: Vec<Solid> = []
+    for i in 0..floors[0].profiles.len() {
+        let chains: Vec<Vec<Loop>> = []
+        let places = [Affine.onto(f.plane) for f in floors]
+        for l in 0..floors[0].profiles[i].loops.len() {
+            let chain = [f.profiles[i].loops[l].clone() for f in floors]
+            chains.push(turned_chain(chain, places))
+        }
+        let sections: Vec<Section> = []
+        for k in 0..floors.len() { sections.push(Section { profile: Profile { loops: [c[k].clone() for c in chains] }, place: places[k] }) }
+        let alike = true
+        for c in chains { for k in 1..c.len() { if !same_edges(c[k - 1], c[k]) { alike = false } } }
+        // the plain loft knows which walls are flat or round
+        let plain = alike && options.ruled && options.start_point is .None && options.end_point is .None
+        parts.push(if plain { core(try cad.loft(sections, options.tolerance))? } else { loft_shaped(sections, options)? })
+    }
+    grown_together(parts)?
+}
+
+/// The outlines of one drawing on the way of a loft, in the order of the first drawing
+struct LoftFloor { profiles: Vec<Profile>, plane: Plane }
+
+/// The same outlines in space, on a plane that looks the other way
+fn LoftFloor.from_behind(s: Sheet) -> LoftFloor fails { FeatureError } {
+    let normal = Direction { v: ORIGIN.minus(s.plane.normal().vector()) }
+    let mirror = Affine2 { x: v2(1.0, 0.0), y: v2(0.0, -1.0), origin: v2(0.0, 0.0) }
+    let profiles: Vec<Profile> = []
+    for p in s.drawing.profiles { profiles.push(core(try p.moved(mirror))?) }
+    LoftFloor { profiles, plane: core(try Plane.new(s.plane.origin(), s.plane.x(), normal))? }
+}
+
+fn LoftFloor.middle(f: LoftFloor) -> V3 {
+    let b = f.profiles[0].bounds()
+    for p in f.profiles { b = b.join(p.bounds()) }
+    f.plane.to_world(b.center())
+}
+
+/// Puts the outlines and holes of the next drawing in the order of this one
+fn LoftFloor.lead_to(f: LoftFloor, next: LoftFloor) -> LoftFloor fails { FeatureError } {
+    let place = Affine.onto(f.plane)
+    let carry = carried(Affine.onto(next.plane), place)
+    let marks = [loop_mark(p.loops[0], place) for p in f.profiles]
+    let next_marks = [loop_mark(p.loops[0], carry) for p in next.profiles]
+    let .Some(order) = pair_up(marks, next_marks, { a, b => f.profiles[a].loops.len() == next.profiles[b].loops.len() }) else { fail .Mismatch }
+    let profiles: Vec<Profile> = []
+    for i in 0..order.len() {
+        let a = f.profiles[i]
+        let b = next.profiles[order[i]]
+        let inner = [loop_mark(a.loops[k], place) for k in 1..a.loops.len()]
+        let next_inner = [loop_mark(b.loops[k], carry) for k in 1..b.loops.len()]
+        let .Some(within) = pair_up(inner, next_inner, { _, _ => true }) else { fail .Mismatch }
+        let loops: Vec<Loop> = [b.loops[0].clone()]
+        for k in within { loops.push(b.loops[k + 1].clone()) }
+        profiles.push(Profile { loops })
+    }
+    LoftFloor { profiles, plane: next.plane }
+}
+
+/// The place of a loop in its drawing, turned as `place` says, with its size as the third measure
+///
+/// The size tells a part in the middle of a ring from the ring
+fn loop_mark(l: Loop, place: Affine) -> V3 {
+    let b = l.bounds()
+    let c = place.vector(v3(b.center().x, b.center().y, 0.0))
+    // both drawings lie along one plane by now, so its normal is free for the size
+    c.plus(place.normal().times(0.5 * v2(b.width(), b.height()).len()))
+}
+
+/// Starts every loop of a chain at the edge that fits best to the one before
+///
+/// Circles have no corners of their own. They start where their neighbors do
+fn turned_chain(loops: [Loop], places: [Affine]) -> Vec<Loop> {
+    let out: Vec<Loop> = loops.to_vec()
+    let anchor: u64 = 0
+    for k in 0..loops.len() {
+        if loops[k].full_circle() is .None {
+            anchor = k
+            break
+        }
+    }
+    for k in (anchor + 1)..loops.len() { out[k] = turned_onto(out[k - 1], places[k - 1], loops[k], places[k]) }
+    for back in 0..anchor {
+        let k = anchor - 1 - back
+        out[k] = turned_onto(out[k + 1], places[k + 1], loops[k], places[k])
+    }
+    out
+}
+
+/// The center and radius of a loop that is one whole circle
+fn Loop.full_circle(l: Loop) -> Option<(V2, f64)> {
+    let around: f64 = 0.0
+    for e in 0..l.curves.len() {
+        let .Arc { u, v, sweep, .. } = l.curves[e] else { return .None }
+        if !curve_is_round(u, v) || e > 0 && !l.goes_on(e) { return .None }
+        around += sweep
+    }
+    let .Arc { center, u, .. } = l.curves[0] else { return .None }
+    if (around.abs() - std.f64.TAU).abs() < 1e-9 { .Some((center, u.len())) } else { .None }
+}
+
+fn turned_onto(before: Loop, place: Affine, next: Loop, own: Affine) -> Loop {
+    let carry = carried(own, place)
+    let n = next.curves.len()
+    if next.full_circle() is .Some(c) {
+        // an outline of arcs or one with as many edges as the circle would twist the walls of a circle that starts elsewhere
+        if same_edges(before, next) { if circle_beside(before, place, carry, c) is .Some(l) { return l } }
+        return next.clone()
+    }
+    if before.curves.len() != n { return next.clone() }
+    let middle = ORIGIN
+    for c in before.curves { middle = middle.plus(place.vector(v3(c.from_point().x, c.from_point().y, 0.0)).times(1.0 / n.to_f64())) }
+    let from = [place.vector(v3(c.from_point().x, c.from_point().y, 0.0)).minus(middle) for c in before.curves]
+    let to = [carry.vector(v3(c.from_point().x, c.from_point().y, 0.0)) for c in next.curves]
+    let hub = ORIGIN
+    for p in to { hub = hub.plus(p.times(1.0 / n.to_f64())) }
+    let best: Option<(f64, f64, f64)> = .None
+    for turn in 0..n {
+        if !turned_edges_fit(before, next, turn) { continue }
+        let fit: f64 = 0.0
+        for i in 0..n { fit += from[i].dot(to[(i + turn) % n]) }
+        best = .Some(better_turn(best, (turn.to_f64(), fit, turn_from(from[0], to[turn].minus(hub), place.normal()))))
+    }
+    let .Some(b) = best else { return next.clone() }
+    let turn = b.0.to_u64()
+    Loop { curves: [next.curves[(i + turn) % n] for i in 0..n] }
+}
+
+/// The circle cut into arcs that start in the same directions as those of the loop beside it
+fn circle_beside(beside: Loop, place: Affine, carry: Affine, circle: (V2, f64)) -> Option<Loop> {
+    let (center, radius) = circle
+    // the arcs of one circle or ellipse need not start evenly around its center
+    let one = true
+    for e in 1..beside.curves.len() { if !beside.goes_on(e) { one = false } }
+    let hub = v2(0.0, 0.0)
+    if one && beside.curves[0] is .Arc { center: c, .. } { hub = c } else {
+        for c in beside.curves { hub = hub.plus(c.from_point().times(1.0 / beside.curves.len().to_f64())) }
+    }
+    let ends: Vec<V2> = []
+    for c in beside.curves {
+        let way = place.vector(v3(c.from_point().x - hub.x, c.from_point().y - hub.y, 0.0))
+        let flat = v2(way.dot(carry.x), way.dot(carry.y))
+        ends.push(flat.times(1.0 / flat.len()))
+    }
+    let curves: Vec<Curve> = []
+    let way: f64 = if beside.area() > 0.0 { 1.0 } else { -1.0 }
+    let around: f64 = 0.0
+    for i in 0..ends.len() {
+        let (a, b) = (ends[i], ends[(i + 1) % ends.len()])
+        // the turn from one start to the next, onward around the loop
+        let sweep = way * std.f64.TAU * fraction(way * std.f64.atan2(a.cross(b), a.dot(b)) / std.f64.TAU)
+        around += sweep
+        let u = a.times(radius)
+        curves.push(Curve.Arc { from: center.plus(u), to: center.plus(b.times(radius)), center, u, v: v2(-u.y, u.x), start: 0.0, sweep })
+    }
+    // starts that go back and forth around the middle fit no circle
+    if (around.abs() - std.f64.TAU).abs() < 1e-9 { .Some(Loop { curves }) } else { .None }
+}

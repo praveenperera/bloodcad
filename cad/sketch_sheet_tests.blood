@@ -25,7 +25,7 @@ test "sheets become prisms and turned parts on any plane" {
     assert (try s.extrude(std.f64.NAN)).err() == .Some(ShapeError.OutOfReach)
     let top = drawing_plate(1.0, 1.0)?.on(Plane.named(.Xy, 6.0)?)
     assert near(s.loft([top.clone()])?.volume(), 6.0 / 3.0 * (4.0 + 1.0 + 2.0), 1e-9)
-    assert (try s.loft([drawing_disc(1.0, 0.0, 0.0)?.on(Plane.named(.Xy, 6.0)?), top])).err() == .Some(ShapeError.Folded)
+    assert (try s.loft([top.clone(), top])).err() == .Some(FeatureError.Shape(.Folded))
 }
 
 test "holes go through, stop at a depth or lean" {

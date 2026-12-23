@@ -92,27 +92,6 @@ pub fn Sheet.revolve(s: Sheet, axis: Axis, degrees: f64 = 360.0, tolerance: Tole
     Solid.side_by_side(parts)?.moved(Affine { x: out, y: up.cross(out), z: up, origin: axis.through })?
 }
 
-/// Ruled surface from this sheet to the next ones, in order
-///
-/// All sheets need the same number of profiles, holes and edges, in the same order. Fails with
-/// `Mismatch` otherwise
-pub fn Sheet.loft(s: Sheet, others: [Sheet], tolerance: Tolerance = Tolerance.standard()) -> Solid fails { ShapeError } {
-    let parts: Vec<Solid> = []
-    for i in 0..s.drawing.profiles.len() {
-        let sections = [Section { profile: s.drawing.profiles[i].clone(), place: Affine.onto(s.plane) }]
-        let sections: Vec<Section> = move sections.to_vec()
-        for o in others {
-            if o.drawing.profiles.len() != s.drawing.profiles.len() { fail .Mismatch }
-            sections.push(Section { profile: o.drawing.profiles[i].clone(), place: Affine.onto(o.plane) })
-        }
-        parts.push(cad.loft(sections, tolerance)?)
-    }
-    // several bodies could meet halfway, so a Boolean has to look at them
-    let whole = parts[0].clone()
-    for i in 1..parts.len() { whole = union(whole, parts[i])? }
-    whole
-}
-
 /// How deep a hole goes
 @derive(Copy) pub struct PunchOptions {
     /// Depth in mm, or all the way through when left out

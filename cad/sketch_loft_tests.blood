@@ -1,0 +1,139 @@
+namespace cad
+
+fn sheet_at(d: Drawing, z: f64) -> Sheet fails { ShapeError } { d.on(Plane.named(.Xy, z)?) }
+
+/// The largest distance from a corner on the plane at height `z` to the nearest corner of the solid seen in a mirror
+fn lopsided(s: Solid, z: f64, x: f64, y: f64) -> f64 {
+    let level = [p for p in s.points if (p.z - z).abs() < 1e-9]
+    let most: f64 = 0.0
+    for p in level {
+        let least = std.f64.INFINITY
+        for q in level { least = least.min(v2(p.x * x - q.x, p.y * y - q.y).len()) }
+        most = most.max(least)
+    }
+    most
+}
+
+test "a rectangle becomes a circle evenly on all sides" {
+    let low = sheet_at(drawing_plate(40.0, 10.0)?, 0.0)?
+    let high = sheet_at(drawing_disc(5.0, 0.0, 0.0)?, 20.0)?
+    let s = low.loft([high.clone()])?
+    assert sound(s) && s.euler() == 2
+    // both mirrors of the part map its corners onto themselves
+    assert lopsided(s, 20.0, -1.0, 1.0) < 1e-6 && lopsided(s, 20.0, 1.0, -1.0) < 1e-6
+    assert near(s.bounds().high.x, 20.0, 1e-12) && near(s.bounds().high.z, 20.0, 1e-12)
+    // h/3 (A + B + M), where M is at most the mixed area of both, half the outline times the radius
+    let (a, b) = (400.0f64, 25.0f64 * std.f64.PI)
+    assert s.volume() < 20.0 / 3.0 * (a + b + 50.0 * 5.0) && s.volume() > 20.0 / 3.0 * (a + b + (a * b).sqrt())
+    // the other way up is the same part
+    let down = high.loft([low])?
+    assert near(down.volume(), s.volume(), 1e-6) && sound(down)
+}
+
+test "holes and outlines go to the ones above them in any order" {
+    let holes = [v2(-6.0, -4.0), v2(6.0, -4.0), v2(6.0, 4.0), v2(-6.0, 4.0)]
+    let plate = drawing_plate(20.0, 14.0)?
+    let (low, high) = (plate.clone(), plate.moved(Affine2.scale(0.5, 0.5))?)
+    for i in 0..4 {
+        low = low.cut(drawing_plate(2.0, 2.0)?.moved(Affine2.shift(holes[i].x, holes[i].y))?)?
+        let at = holes[(i + 2) % 4].times(0.5)
+        high = high.cut(drawing_plate(1.0, 1.0)?.moved(Affine2.shift(at.x, at.y))?)?
+    }
+    let s = sheet_at(low, 0.0)?.loft([sheet_at(high, 6.0)?])?
+    // a frustum: h/3 (A + B + sqrt(A B)) with B a quarter of A
+    let area = 20.0 * 14.0 - 16.0
+    assert near(s.volume(), 6.0 / 3.0 * area * (1.0 + 0.25 + 0.5), 1e-9) && s.euler() == -6 && sound(s)
+    let two = Drawing.join_all([drawing_plate(2.0, 2.0)?, drawing_plate(4.0, 4.0)?.moved(Affine2.shift(9.0, 0.0))?])?
+    let swapped = Drawing.join_all([drawing_plate(4.0, 4.0)?.moved(Affine2.shift(9.0, 0.0))?, drawing_plate(2.0, 2.0)?])?
+    let posts = sheet_at(two, 0.0)?.loft([sheet_at(swapped, 3.0)?])?
+    assert near(posts.volume(), 3.0 * 20.0, 1e-9) && posts.shell_count() == 2 && sound(posts)
+    assert (try sheet_at(two, 0.0)?.loft([sheet_at(plate, 3.0)?])).err() == .Some(FeatureError.Mismatch)
+    assert (try sheet_at(low, 0.0)?.loft([sheet_at(plate, 3.0)?])).err() == .Some(FeatureError.Mismatch)
+}
+
+test "outlines turn to the start that fits" {
+    // the same rectangle, drawn from another corner
+    let turned = Loop.polygon([v2(3.0, 2.0), v2(-3.0, 2.0), v2(-3.0, -2.0), v2(3.0, -2.0)])?.drawing()?
+    let box = sheet_at(drawing_plate(6.0, 4.0)?, 0.0)?.loft([sheet_at(turned, 5.0)?])?
+    assert near(box.volume(), 120.0, 1e-9) && box.triangle_count() == 12
+    // a circle that starts elsewhere, and one that starts below an ellipse
+    let disc = drawing_disc(4.0, 0.0, 0.0)?
+    let other = disc.moved(Affine2.turn(33.0))?
+    let straight = sheet_at(disc, 0.0)?.loft([sheet_at(disc, 5.0)?])?
+    let same = sheet_at(disc, 0.0)?.loft([sheet_at(other, 5.0)?])?
+    assert near(same.volume(), straight.volume(), 1e-9) && same.triangle_count() == straight.triangle_count()
+    let egg = Loop.ellipse(4.0, 2.0)?.drawing()?.moved(Affine2.turn(25.0))?
+    let fine: LoftOptions = .{ tolerance: Tolerance.new(0.0005, 2.0)? }
+    let low = sheet_at(egg, 0.0)?.loft([sheet_at(disc, 5.0)?], fine)?
+    let high = sheet_at(egg, 0.0)?.loft([sheet_at(other, 5.0)?], fine)?
+    // the middle is an ellipse with the half axes 4 and 3
+    assert near(low.volume(), high.volume(), 1e-9)
+    assert near(low.volume(), 5.0 / 6.0 * std.f64.PI * (8.0 + 48.0 + 16.0), 0.1)
+    // a square to one on its corner turns counterclockwise, whichever way it was drawn
+    let square = drawing_plate(4.0, 4.0)?
+    let leans: Vec<f64> = []
+    for degrees in [45.0f64, 135.0, -45.0] {
+        let s = sheet_at(square, 0.0)?.loft([sheet_at(square.moved(Affine2.turn(degrees))?, 6.0)?])?
+        assert sound(s)
+        leans.push(s.volume())
+    }
+    assert near(leans[0], leans[1], 1e-9) && near(leans[0], leans[2], 1e-9)
+}
+
+test "a sheet that looks back joins from behind" {
+    // an L seen from above, and the same L on a plane that faces down
+    let ell = Loop.polygon([v2(0.0, 0.0), v2(8.0, 0.0), v2(8.0, 3.0), v2(3.0, 3.0), v2(3.0, 9.0), v2(0.0, 9.0)])?.drawing()?
+    let down = Plane.new(v3(0.0, 0.0, 4.0), X_AXIS, Direction.new(v3(0.0, 0.0, -1.0))?)?
+    let mirrored = ell.moved(Affine2 { x: v2(1.0, 0.0), y: v2(0.0, -1.0), origin: v2(0.0, 0.0) })?
+    let s = sheet_at(ell, 0.0)?.loft([mirrored.on(down)])?
+    assert near(s.volume(), 4.0 * (24.0 + 18.0), 1e-9) && sound(s)
+    // both ends of a pipe that turns by 90 degrees, on planes that look apart
+    let out = Plane.new(v3(10.0, 0.0, 10.0), Y_AXIS, X_AXIS)?
+    let elbow = sheet_at(drawing_disc(3.0, 0.0, 0.0)?, 0.0)?.loft([drawing_plate(4.0, 4.0)?.on(out)])?
+    assert sound(elbow) && elbow.euler() == 2 && near(elbow.bounds().high.x, 10.0, 1e-9)
+}
+
+test "sheets run smoothly through several outlines and end in tips" {
+    let square = drawing_plate(6.0, 6.0)?
+    let sheets = [sheet_at(drawing_disc(3.0, 0.0, 0.0)?, 5.0)?, sheet_at(square, 10.0)?]
+    let straight = sheet_at(square, 0.0)?.loft(sheets)?
+    let smooth = sheet_at(square, 0.0)?.loft(sheets, .{ ruled: false })?
+    assert sound(straight) && sound(smooth)
+    // the smooth waist lies inside the straight walls near the ends, so it has less room there
+    assert smooth.volume() < straight.volume()
+    assert smooth.volume() > 10.0 * std.f64.PI * 9.0
+    let pyramid = sheet_at(square, 0.0)?.loft([], .{ end_point: .Some(v3(1.0, 0.0, 5.0)) })?
+    assert near(pyramid.volume(), 60.0, 1e-9)
+    assert (try sheets[0].loft([])).err() == .Some(FeatureError.Mismatch)
+}
+
+test "a sheet twists, tapers and changes its size around its plane" {
+    let two = Drawing.join_all([drawing_plate(2.0, 2.0)?.moved(Affine2.shift(4.0, 0.0))?, drawing_plate(2.0, 2.0)?.moved(Affine2.shift(-4.0, 0.0))?])?
+    let front = Plane.named(.Xz, 5.0)?
+    let fine = Tolerance.new(0.002, 5.0)?
+    let twisted = two.on(front).extrude_shaped(9.0, .{ twist: 90.0, tolerance: fine })?
+    // turning keeps every cross section
+    assert near(twisted.volume(), 72.0, 0.1) && twisted.shell_count() == 2 && sound(twisted)
+    // the plane looks along -y, and a quarter turn takes the arms from x to z
+    assert near(twisted.bounds().low.y, -14.0, 1e-9) && near(twisted.bounds().high.z, 26.0f64.sqrt(), 0.01)
+    let small = two.on(front).extrude_shaped(6.0, .{ end_scale: 0.5 })?
+    assert near(small.volume(), 6.0 / 3.0 * 8.0 * 1.75, 1e-9) && sound(small)
+    assert (try drawing_plate(4.0, 4.0)?.on(front).extrude_shaped(2.5, .{ taper: 45.0 })) is .Err(_)
+    // bodies 6 mm apart that widen by 3.5 mm each grow together
+    let wide = two.on(front).extrude_shaped(3.5, .{ taper: -45.0 })?
+    assert wide.shell_count() == 1 && sound(wide)
+    assert (try two.on(front).extrude_shaped(0.0)).err() == .Some(FeatureError.BadSize)
+}
+
+test "places pair up by the smallest sum of squares" {
+    let grid = [v3((i % 5).to_f64() * 10.0, (i / 5).to_f64() * 10.0, 0.0) for i in 0..25]
+    // the same grid, shrunk, far away and backwards
+    let small = [grid[24 - i].times(0.3).plus(v3(500.0, -80.0, 0.0)) for i in 0..25]
+    let order = pair_up(grid, small, { _, _ => true }) ?? []
+    assert order.len() == 25
+    for i in 0..25 { assert order[i] == 24 - i }
+    assert pair_up(grid, small, { i, j => i == j }) == .Some([i for i in 0..25])
+    assert pair_up(grid, small, { i, _ => i != 3 }) is .None
+    let one = [ORIGIN]
+    assert pair_up(grid, one, { _, _ => true }) is .None
+}
