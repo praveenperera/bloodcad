@@ -115,14 +115,15 @@ fails { Error, cad.ShapeError } {
         fail problem(.BadModel, id, "it has a limit below zero, or no bodies")
     }
     if options.bed.is_some() && !leaves_all(options.print) { fail problem(.BadModel, id, "give `print` or `bed`, as each says which way the part prints") }
-    let print_turn = if options.bed is .Some(name) { laid_on(id, solid, name)? } else { options.print }
+    // the rest of the way knows only `print`, so no step can forget the bed
+    let options = if options.bed is .Some(name) { PartOptions { print: laid_on(id, solid, name)?, bed: .None, ..options.clone() } } else { options.clone() }
     for map in [options.print, options.place] {
         let _ = pose(map) catch { print.Error { .. } => fail problem(.BadModel, id, "`print` and `place` may only turn and move. To mirror or stretch, use `Solid.moved` first") }
     }
-    let turned = solid.moved(print_turn)?
+    let turned = solid.moved(options.print)?
     let drop = cad.Affine.shift(cad.v3(0.0, 0.0, -turned.bounds().low.z))
     let whole = turned.moved(drop)?
-    let to_bed = print_turn.then(drop)
+    let to_bed = options.print.then(drop)
     let assemble = pose(undone(to_bed).then(options.place)) catch { print.Error { reason, .. } => fail problem(.BadModel, id, reason) }
     let (layer, inset) = d.printer.first_layer()
     let relief: Option<f64> = match options.relief {
