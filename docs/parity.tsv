@@ -812,7 +812,7 @@ topology	printing	clone	topology/api	done	cad.Solid	case:topology/copies	a solid
 topology	printing	describe	topology/api	done	cad.Solid.describe; cad.SolidSummary	case:topology/bodies-and-surfaces; cad.a summary counts bodies, surfaces, faces, edges and corners	also counts bodies and triangles, and says whether the surface crosses itself
 topology	printing	heal	topology/api	partial	cad.Mesh.repair; cad.Repaired	case:topology/broken-mesh-repaired; cad.loose, cracked and turned triangles come together; cad.what cannot be repaired fails with a reason	whole meshes; single faces and outlines are missing
 topology	printing	isEmpty	topology/api	done	cad.Mesh.is_empty	cad.what cannot be repaired fails with a reason	a Solid is never empty, and an operation that would leave nothing fails with `Nothing`
-topology	printing	isValid	topology/api	done	cad.Solid.self_crossing; cad.Mesh.faults	case:topology/bodies-and-surfaces; cad.a surface that passes through itself is found, one that touches itself is not	a Solid is always closed and faces out, so only crossings are left to find
+topology	printing	isValid	topology/api	done	cad.Solid.self_crossing; cad.Mesh.faults	case:topology/bodies-and-surfaces; cad.a surface that passes through itself is found, one that touches itself is not; cad.boxes with parallel sides cross when they share room, and only touch when they do not	a Solid is always closed and faces out, so only crossings are left to find
 topology	printing	simplify	topology/api	done	cad.Solid.simplified	case:topology/simplified; cad.simplifying merges the triangles of flat faces	flat faces and straight edges. Booleans do it on their own
 topology	later	asTopo	topology/cast	n/a			wraps a raw WebAssembly shape in a JavaScript type
 topology	later	cast	topology/cast	n/a			wraps a raw WebAssembly shape in a JavaScript type
@@ -924,7 +924,7 @@ topology	printing	Wrapped.bounds	topology/wrapperFns	done	cad.Solid.bounds; cad.
 topology	printing	Wrapped.describe	topology/wrapperFns	done	cad.Solid.describe	case:topology/bodies-and-surfaces	
 topology	printing	Wrapped.heal	topology/wrapperFns	partial	cad.Mesh.repair	case:topology/broken-mesh-repaired	whole meshes; single faces and outlines are missing
 topology	printing	Wrapped.isEmpty	topology/wrapperFns	done	cad.Mesh.is_empty	cad.what cannot be repaired fails with a reason	a Solid is never empty
-topology	printing	Wrapped.isValid	topology/wrapperFns	done	cad.Solid.self_crossing	case:topology/bodies-and-surfaces; cad.a surface that passes through itself is found, one that touches itself is not	a Solid is always closed and faces out, so only crossings are left to find
+topology	printing	Wrapped.isValid	topology/wrapperFns	done	cad.Solid.self_crossing	case:topology/bodies-and-surfaces; cad.a surface that passes through itself is found, one that touches itself is not; cad.boxes with parallel sides cross when they share room, and only touch when they do not	a Solid is always closed and faces out, so only crossings are left to find
 topology	printing	Wrapped.simplify	topology/wrapperFns	done	cad.Solid.simplified	case:topology/simplified	
 topology	printing	Wrapped3D.area	topology/wrapperFns	done	cad.Solid.area	case:topology/measurements	
 topology	printing	Wrapped3D.edges	topology/wrapperFns	done	cad.Topology.edges	case:topology/neighbors	

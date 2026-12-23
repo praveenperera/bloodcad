@@ -1,7 +1,7 @@
 namespace cad
 
 /// A mesh with loose triangles: no two share a point number
-fn loose(s: Solid, skip: Vec<u64>, turn: Vec<u64>) -> Mesh fails { ShapeError } {
+fn repair_input(s: Solid, skip: Vec<u64>, turn: Vec<u64>) -> Mesh fails { ShapeError } {
     let points: Vec<V3> = []
     let corners: Vec<u64> = []
     for t in 0..s.triangle_count() {
@@ -31,7 +31,7 @@ test "a clean mesh comes back unchanged" {
 test "loose, cracked and turned triangles come together" {
     let s = cut(box(30.0, 20.0, 10.0)?, cylinder(4.0, 30.0, .{ at: v3(15.0, 10.0, 0.0), centered: true })?)?
     let turned: Vec<u64> = [1, 5, 20, 33]
-    let m = loose(s, [], turned)?
+    let m = repair_input(s, [], turned)?
     assert m.faults().open_edges == 3 * s.triangle_count()
     let r = m.repair()?
     assert whole(r) && r.report.flipped == 4 && r.report.holes.len() == 0 && !r.report.was_closed
@@ -50,7 +50,7 @@ test "loose, cracked and turned triangles come together" {
 test "a surface that is inside out as a whole is turned over, a cavity is not" {
     let s = cut(cube(6.0, 0.0, 0.0, 0.0)?, cube(4.0, 0.0, 0.0, 0.0)?)?
     let all = [t for t in 0..s.triangle_count()]
-    let r = loose(s, [], all)?.repair()?
+    let r = repair_input(s, [], all)?.repair()?
     assert whole(r) && near(r.solid.volume(), 152.0, 1e-9) && r.report.flipped == s.triangle_count()
     assert near(r.report.volume_before, -152.0, 1e-9)
 }
@@ -60,20 +60,20 @@ test "holes are closed and reported, wide ones are refused" {
     // one triangle missing, a whole face missing, and two faces that meet at an edge
     let cases: Vec<Vec<u64>> = [[0], [0, 1], [0, 1, 2, 3]]
     for skip in cases {
-        let r = loose(s, skip, [])?.repair()?
+        let r = repair_input(s, skip, [])?.repair()?
         assert whole(r) && r.report.holes.len() == 1 && near(r.report.area_after, r.solid.area(), 1e-9)
         if skip.len() < 4 { assert near(r.solid.volume(), 64.0, 1e-9) && near(r.report.holes[0].area, 8.0 * skip.len().to_f64(), 1e-9) }
-        assert (try loose(s, skip, [])?.repair(.{ largest_hole: 4.0 })).err() == .Some(InspectError.HoleTooLarge)
+        assert (try repair_input(s, skip, [])?.repair(.{ largest_hole: 4.0 })).err() == .Some(InspectError.HoleTooLarge)
     }
     // the ring between two walls is one hole with an island, not two covers on top of each other
     let pipe = cut(cylinder(4.0, 5.0)?, cylinder(2.0, 20.0, .{ centered: true })?)?
     let top = pipe.topology()?.find_face(face_finder().facing(Z_AXIS))?
-    let r = loose(pipe, top.triangles().to_vec(), [])?.repair(.{ largest_hole: 20.0 })?
+    let r = repair_input(pipe, top.triangles().to_vec(), [])?.repair(.{ largest_hole: 20.0 })?
     assert whole(r) && near(r.solid.volume(), pipe.volume(), 1e-9) && near(r.report.holes[0].area, top.area(), 1e-9)
     // a hole in a round wall has a bent cover
     let ball = sphere(5.0)?
     let gap = [t for t in 0..ball.triangle_count() if ball.corner(3 * t).minus(v3(5.0, 0.0, 0.0)).len() < 1.5]
-    let mended = loose(ball, gap, [])?.repair()?
+    let mended = repair_input(ball, gap, [])?.repair()?
     assert whole(mended) && mended.report.holes.len() == 1 && near(mended.solid.volume(), ball.volume(), 1.5)
     assert mended.solid.volume() < ball.volume()
 }

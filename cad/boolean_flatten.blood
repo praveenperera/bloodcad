@@ -281,7 +281,6 @@ fn Workshop.refill(mut w: Workshop, members: [u64], patch: [u64], number: u64, n
 }
 
 /// Gives the triangles from `first` on the numbers of the old ones below their middles
-///
 fn Workshop.mark_refill(mut w: Workshop, members: [u64], first: u64, normal: V3) {
     // the new triangles ignore a border between two numbers, so one can lie on both sides of it
     for m in members { if w.marks[m] != w.marks[members[0]] { w.blended = true } }

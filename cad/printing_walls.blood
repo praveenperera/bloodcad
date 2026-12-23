@@ -102,55 +102,43 @@ fn span_between(own: [V3; 3], normal: V3, way: V3, other: [V3; 3], facing: V3) -
     best
 }
 
-/// A place where the surface of a solid passes through itself, or `None`
+/// A place where the surface of a solid passes through itself or folds back onto itself, or `None`
 ///
-/// Surfaces that only touch do not count. `check` finds the same faults in an STL file with other code
+/// Surfaces that only touch do not count. It finds what a Boolean refuses with `Tangled`, and also
+/// surfaces that cross only along edges, as two boxes with parallel sides can
 pub fn Solid.self_crossing(s: Solid) -> Option<V3> {
     let tree = s.tree(0.0)
     let stack: Vec<u64> = []
     let near: Vec<u64> = []
-    for t in 0..s.triangle_count() {
-        let own = s.triangle(t)
+    let facets = [facet_of(s.triangle(t)) for t in 0..s.triangle_count()]
+    for h in 0..s.corners.len() {
+        let (a, b) = (facets[h / 3], facets[s.pair[h] / 3])
+        if s.leads(h) && a.height >= NEEDLE && b.height >= NEEDLE && are_folded(a.at, b.at, CREASE) {
+            return .Some(s.corner(h).plus(s.corner(after(h))).times(0.5))
+        }
+    }
+    for t in 0..facets.len() {
         near.clear()
-        tree.collect(Bounds.of(own), mut stack, mut near)
+        tree.collect(Bounds.of(facets[t].at), mut stack, mut near)
         for u in near {
-            if u == t { continue }
-            if deep_crossing(own, s.triangle(u)) is .Some(x) { return .Some(x) }
+            if u <= t { continue }
+            if facets[t].pierced_at(facets[u]) is .Some(x) { return .Some(x) }
+            if facets[u].pierced_at(facets[t]) is .Some(x) { return .Some(x) }
+            if s.crossing_along_line(facets, t, u) is .Some(x) { return .Some(x) }
         }
-        for h in (3 * t)..(3 * t + 3) { if s.is_folded(h) { return .Some(s.corner(h).plus(s.corner(after(h))).times(0.5)) } }
     }
     .None
 }
 
-/// How far a triangle has to reach through another to count as crossing, in mm
-const CROSSING_DEPTH: f64 = 2.0 * SPECK
-
-/// Where an edge of `p` passes through the inside of `q`, well away from every border
-fn deep_crossing(p: [V3; 3], q: [V3; 3]) -> Option<V3> {
-    let (height, n) = height_and_normal(q[0], q[1], q[2])
-    if height <= CROSSING_DEPTH { return .None }
-    for i in 0..3 {
-        let a = p[i]
-        let b = p[(i + 1) % 3]
-        let ha = a.minus(q[0]).dot(n)
-        let hb = b.minus(q[0]).dot(n)
-        if !(ha > CROSSING_DEPTH && hb < -CROSSING_DEPTH || ha < -CROSSING_DEPTH && hb > CROSSING_DEPTH) { continue }
-        let x = a.plus(b.minus(a).times(ha / (ha - hb)))
-        let inside = true
-        for e in 0..3 {
-            let d = q[(e + 1) % 3].minus(q[e]).unit()
-            if n.dot(d.cross(x.minus(q[e]))) <= CROSSING_DEPTH { inside = false }
-        }
-        if inside { return .Some(x) }
+/// Where an edge of `b` goes through the inside of `a`, by the measure of `is_pierced_by`
+fn Facet.pierced_at(a: Facet, b: Facet) -> Option<V3> {
+    if !a.is_pierced_by(b) { return .None }
+    for k in 0..3 {
+        let (from, to) = (b.at[k], b.at[(k + 1) % 3])
+        let (p, q) = (a.over(from), a.over(to))
+        if !(p > DEEP && q < -DEEP || p < -DEEP && q > DEEP) { continue }
+        let x = from.plus(to.minus(from).times(p / (p - q)))
+        if a.holds(x) { return .Some(x) }
     }
     .None
-}
-
-/// Whether the triangles at side `h` lie back to back
-fn Solid.is_folded(s: Solid, h: u64) -> bool {
-    let (one, n) = height_and_normal(s.corner(h), s.corner(after(h)), s.corner(before(h)))
-    let g = s.pair[h]
-    let (other, m) = height_and_normal(s.corner(g), s.corner(after(g)), s.corner(before(g)))
-    if one <= CROSSING_DEPTH || other <= CROSSING_DEPTH || n.dot(m) >= 0.0 { return false }
-    s.corner(before(g)).minus(s.corner(h)).dot(n).abs() <= SPECK && s.corner(before(h)).minus(s.corner(h)).dot(m).abs() <= SPECK
 }
