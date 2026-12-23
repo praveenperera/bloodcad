@@ -265,6 +265,16 @@ fn EdgeTool.fan_patch(mut t: EdgeTool, touch: [u64], rows: [Vec<u64>], center: V
     for i in 0..n { t.patch(spokes[(i + n - 1) % n], spokes[i], rows[i], center, radius) }
 }
 
+/// Whether a piece of changed material lies at one of the edges that were worked on
+fn EdgeWork.holds_edge(w: EdgeWork, piece: Solid, chains: [EdgeChain]) -> bool {
+    let near_by = piece.bounds().grown(LEVEL)
+    for c in chains { for h in c.sides { for at in [w.solid.corner(h), w.solid.corner(after(h))] {
+        if near_by.gap2(Bounds { low: at, high: at }) > 0.0 { continue }
+        for p in piece.points { if p.minus(at).len() < SPECK { return true } }
+    } } }
+    false
+}
+
 /// Cuts away or fills the chosen edges, which all bulge the same way
 fn EdgeWork.apply(w: EdgeWork) -> Solid fails { FeatureError } {
     let chains = w.chains()?
@@ -277,6 +287,10 @@ fn EdgeWork.apply(w: EdgeWork) -> Solid fails { FeatureError } {
         // tools that cross each other or themselves have no room on the faces
         .Err(.Tangled) => fail .TooLarge
         .Err(other) => fail other
+    }
+    // the tool reaches a little past the faces, where there may be a second wall or another part
+    if beyond(if turns > 0.0 { try intersect(w.solid, made) } else { try cut(made, w.solid) })? is .Some(change) {
+        for piece in change.pieces() { if !w.holds_edge(piece, chains) { fail .TooLarge } }
     }
     let result = if turns > 0.0 { core(try cut(w.solid, made))? } else { core(try union(w.solid, made))? }
     // a contact that is gone was taken away by the round of another edge

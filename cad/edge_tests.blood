@@ -172,3 +172,24 @@ test "a place picks the rim and not a seam, and refuses a corner" {
     assert (try b.faces_at([v3(3.0, 1.0, 1.0)])).err() == .Some(FeatureError.Unclear)
     assert (try b.faces_at([v3(1.0, 1.0, 0.5)])).err() == .Some(FeatureError.Missed)
 }
+
+test "work on an edge leaves everything beside it alone" {
+    let b = box(20.0, 20.0, 10.0)?
+    for gap in [0.05f64, 0.2] {
+        // a second body across a narrow gap
+        let pair = join_all([b.clone(), box(20.0, 20.0, 10.0)?.moved(Affine.shift(v3(20.0 + gap, 0.0, 0.0)))?])?
+        let made = try chamfer(pair, pair.edges_at([v3(20.0, 10.0, 10.0)])?, .Even(3.0))
+        match made {
+            .Ok(s) => { assert near(pair.volume() - s.volume(), 90.0, 1e-6) }
+            .Err(e) => { assert gap < 0.1 && e == .TooLarge }
+        }
+    }
+    for floor in [0.05f64, 0.2] {
+        let tray = cut(b, box(30.0, 30.0, 20.0)?.moved(Affine.shift(v3(10.0, -5.0, floor)))?)?
+        let made = try fillet(tray, tray.edges_at([v3(10.0, 10.0, floor)])?, 5.0)
+        match made {
+            .Ok(s) => { assert s.bounds().low.z == 0.0 && near(s.volume() - tray.volume(), 20.0 * 25.0 * (1.0 - std.f64.PI / 4.0), 1.1) }
+            .Err(e) => { assert floor < 0.1 && e == .TooLarge }
+        }
+    }
+}
