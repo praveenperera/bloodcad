@@ -210,6 +210,8 @@ fn soft_box() -> cad.Solid fails { kit.Error, cad.ShapeError, cad.FeatureError }
 }
 ```
 
+- `blood lint` advises against `@derive(Copy)` on a `Sizes` larger than 64 bytes, about 8 numbers. Remove it
+  there. The rest of the program stays as it is.
 - Letters, logos and parts from a file: `read` asks for the file with `d.file(path)`, and `build` gets
   its bytes. `models/nameplate/` is a whole model that puts any text on a plate, raised or engraved:
   [models.md](models.md#files-that-a-model-needs).

@@ -494,7 +494,7 @@ test "the box and its lid have exact volumes and fit" {
 in the `provide`, or from `kit.File.new(path, bytes)`. Each of `made.parts()` has `id`, `plate`, `size` (with `.x`, `.y` and `.z`, the way it prints),
 `volume`, `triangles` and the thinnest `wall`. `made.checks()` has every check, and `made.solid("lid")?` is a part where it goes in
 the finished object, to [measure](inspect.md#measuring) its walls or its distance to another one. Facets make round parts a little smaller than the exact
-formula, so compare those within a tolerance such as 0.5 percent.
+formula, so compare those within a tolerance such as 0.5 percent: `(volume / (std.f64.PI * r * r * h) - 1.0).abs() < 0.005`.
 
 ## In a workspace of your own
 
