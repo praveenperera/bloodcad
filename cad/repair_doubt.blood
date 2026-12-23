@@ -131,7 +131,7 @@ fn RepairBench.tunnel_volume(b: RepairBench, p: HoleShape, q: HoleShape) -> f64 
     // the covers look at each other or away from each other
     let (leave, arrive) = (p.area.dot(along) / first, -q.area.dot(along) / last)
     if !(leave > TUBE_LEAN && arrive > TUBE_LEAN || leave < -TUBE_LEAN && arrive < -TUBE_LEAN) { return 0.0 }
-    if !b.leads_on(p, along) || !b.leads_on(q, along.times(-1.0)) { return 0.0 }
+    if !b.has_room(p, q, along) || !b.has_room(q, p, along.times(-1.0)) { return 0.0 }
     // a tube that bends keeps its full width, and a straight one that leans is smaller than this
     length * (first + last + (first * last).sqrt()) / 3.0
 }
@@ -139,19 +139,33 @@ fn RepairBench.tunnel_volume(b: RepairBench, p: HoleShape, q: HoleShape) -> f64 
 /// The least cosine between a tube and the direction of the holes at its ends. Holes in one plane have none
 const TUBE_LEAN: f64 = 0.01
 
-/// Whether a tube along `way` leads on from the faces around a hole, and not back over them
+/// Whether the wall of a tube to another hole can start at a hole
 ///
-/// It takes the mean over the rim, which is 0 for a rim within one flat face, however the tube leans. A lost
-/// triangle at the edge of a box has two sides at the walls, which lead back
-fn RepairBench.leads_on(b: RepairBench, hole: HoleShape, way: V3) -> bool {
-    let (on, length): (f64, f64) = (0.0, 0.0)
+/// It cannot where the faces around the hole lead straight to the other one, as the walls of a box without top
+/// and bottom do. The tube would lie on them. It can on any other face, also on one that slopes up to the hole.
+///
+/// One lost triangle is far more common than a bore with three walls. So a hole of three sides counts only
+/// when its faces lie about square to the tube, as around a bore in a flat face
+fn RepairBench.has_room(b: RepairBench, hole: HoleShape, other: HoleShape, way: V3) -> bool {
+    let (taken, back, length): (f64, f64, f64) = (0.0, 0.0, 0.0)
     for h in hole.sides {
         let side = b.at(after(h)).minus(b.at(h))
-        on += way.dot(side.cross(b.normal_at(h)))
+        let middle = b.at(h).plus(side.times(0.5))
+        let normal = b.normal_at(h)
+        let away = side.cross(normal)
+        let along = other.sides.any({ g =>
+            let to = b.at(g).minus(middle)
+            to.dot(normal).abs() <= WALL_LEAN * to.len() && to.dot(away) < 0.0
+        })
+        if along { taken += side.len() }
+        back -= way.dot(away)
         length += side.len()
     }
-    on > -TUBE_BACK * length
+    taken < length / 2.0 && (hole.sides.len() > 3 || back < TRIANGLE_BACK * length)
 }
 
-/// How far a tube may lead back over the faces around a hole, as the mean cosine
-const TUBE_BACK: f64 = 0.1
+/// The sine of the angle up to which a tube lies on a face
+const WALL_LEAN: f64 = 0.01
+
+/// How far a tube may lead back over the faces around a hole of three sides, as the mean cosine
+const TRIANGLE_BACK: f64 = 0.1

@@ -110,11 +110,12 @@ as they may have run on to a tip. So are some parts with a hole on each of two s
 a bore may have joined them. Raise `largest_doubt` when you know that the end was flat.
 
 12,000 good solids lost some triangles and were repaired. None that came back without
-being refused was off by more than 1%. Of those that lost two triangles, one in eight was
+being refused was off by more than 1%. Of those that lost two triangles, one in nine was
 refused although the repair was right.
 
 Some losses leave no trace in what remains. A pin that stood on a missing face is gone
-without a word, and a ring with more than half of its length missing becomes a curved bar.
+without a word. A ring of which exactly half or one straight piece is left becomes a bar.
+A bore with only three walls is missed when the faces around it slope up to its ends.
 So look at `holes` in the report when a file had wide ones.
 
 ## Colors

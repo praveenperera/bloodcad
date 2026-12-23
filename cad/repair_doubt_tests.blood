@@ -129,3 +129,50 @@ test "a cone without its tip is refused, however far away the tip is" {
         assert near(r.report.volume_doubt, 0.125 * whole_cone.volume(), 1e-6 * whole_cone.volume())
     }
 }
+
+test "a bore through a lip is refused without its wall, whichever way the lip slopes" {
+    let n: u64 = 48
+    // the lip runs around part of the bore or all of it
+    for (part, lift) in [(16u64, 1.2f64), (48, 1.2), (48, 6.0), (48, -4.0)] {
+        let kept: Vec<[V3; 3]> = []
+        let wall: Vec<[V3; 3]> = []
+        for i in 0..n {
+            let k = (i + 1) % n
+            let (low, next_low) = (around(n, 1.0, 0.0, i), around(n, 1.0, 0.0, k))
+            let top = around(n, 1.0, if i < part { 10.0 + lift } else { 10.0 }, i)
+            let next_top = around(n, 1.0, if k < part { 10.0 + lift } else { 10.0 }, k)
+            let (out_low, out_next) = (around(n, 3.0, 0.0, i), around(n, 3.0, 0.0, k))
+            let (out_top, out_next_top) = (around(n, 3.0, 10.0, i), around(n, 3.0, 10.0, k))
+            for t in [[out_top, out_next_top, next_top], [out_top, next_top, top], [out_low, next_low, out_next]] { kept.push(t) }
+            for t in [[out_low, low, next_low], [out_low, out_next, out_next_top], [out_low, out_next_top, out_top]] { kept.push(t) }
+            wall.push([low, top, next_top])
+            wall.push([low, next_top, next_low])
+        }
+        let all = kept.clone()
+        for t in wall { all.push(t) }
+        let sound = Mesh.from_places(all)?.to_solid()?
+        let m = Mesh.from_places(kept)?
+        assert (try m.repair()).err() == .Some(InspectError.UncertainVolume)
+        let r = m.repair(.{ largest_doubt: 1.0 })?
+        let bore = r.solid.volume() - sound.volume()
+        // about 10 mm of a bore with a radius of 1 mm
+        assert whole(r) && bore > 15.0 && r.report.volume_doubt >= bore - 1e-6
+    }
+}
+
+fn around(n: u64, r: f64, z: f64, i: u64) -> V3 {
+    let (y, x) = sin_cos_degrees(360.0 * i.to_f64() / n.to_f64())
+    v3(r * x, r * y, z)
+}
+
+test "a ring is not closed as a bar in silence" {
+    let ring = torus(5.0, 1.0)?
+    // a gap of 90 degrees, and one of about 270
+    for quarter in [true, false] {
+        let gap = [t for t in 0..ring.triangle_count() if ring.triangle(t).all { p => p.x > -1e-9 && p.y > -1e-9 } == quarter]
+        let m = repair_input(ring, gap, [])?
+        assert (try m.repair()).err() == .Some(InspectError.UncertainVolume)
+        let r = m.repair(.{ largest_doubt: 10.0 })?
+        assert whole(r) && r.solid.volume() < 0.8 * ring.volume()
+    }
+}
