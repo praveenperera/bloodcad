@@ -18,6 +18,8 @@ fn FaceMove.asks(m: FaceMove, s: Surface, p: V3, own: bool) -> Vec<(V3, f64)> {
             // a corner in the middle of a facet lies a little under the surface, and stays in that facet
             [(at.way, m.shift.dot(at.way) + m.wider * if own { at.out / radius } else { 1.0 }), (axis.direction.v.cross(at.way), m.shift.dot(axis.direction.v.cross(at.way)))]
         }
+        // the tip has no line of its own
+        .Cone { axis, .. } if axis.view(p).out <= 1e-3 => [(X_AXIS.v, m.shift.x), (Y_AXIS.v, m.shift.y), (Z_AXIS.v, m.shift.z)]
         .Cone { axis, .. } => {
             let side = axis.direction.v.cross(axis.view(p).way)
             let slope = s.round_gap(p).1

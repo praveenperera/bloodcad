@@ -171,3 +171,63 @@ test "chamfers at both rims of a tube become rounds" {
         assert is_same_part("rims", .Ok(part.clone()), want, false)?
     }
 }
+
+/// A block with a hole along z from the top, given by its wall, its head and its floor, as heights and radii from the bottom up
+fn turned_hole(rows: [(f64, f64)]) -> Solid fails { ShapeError } {
+    let outline: Vec<V2> = if rows[0].0 > 0.0 { [v2(0.0, rows[0].1)] } else { [] }
+    for r in rows { outline.push(v2(r.0, r.1)) }
+    outline.push(v2(rows[rows.len() - 1].0, 22.0))
+    outline.push(v2(0.0, 22.0))
+    cut(box(60.0, 40.0, 20.0)?, revolve(Profile.new(Loop.polygon(outline)?)?)?.moved(Affine.shift(v3(20.0, 20.0, 0.0)))?)?
+}
+
+test "a hole never swallows another one" {
+    let down = Z_AXIS.reversed()
+    let plate = box(40.0, 30.0, 10.0)?
+    let wide = drill(drill(plate, .{ at: v3(12.0, 15.0, 10.0), radius: 2.0, axis: down })?, .{ at: v3(17.0, 15.0, 10.0), radius: 1.0, axis: down })?
+    let near = drill(drill(plate, .{ at: v3(12.0, 15.0, 10.0), radius: 3.0, axis: down })?, .{ at: v3(18.0, 15.0, 10.0), radius: 1.0, axis: down })?
+    let first = v3(12.0, 15.0, 10.0)
+    for part in both_ways(wide)? {
+        let hole = part.topology()?.nearest_feature(feature_finder().hole(), first)?
+        assert (try resize_feature(part, hole, 16.0)) is .Err(.TooLarge)
+        // one that only cuts into the wall of the other
+        assert (try resize_feature(part, hole, 10.0)) is .Err(.TooLarge)
+        assert (resize_feature(part, hole, 7.0)?.volume() - (12000.0 - 10.0 * std.f64.PI * (3.5 * 3.5 + 1.0))).abs() < 2.0
+    }
+    for part in both_ways(near)? {
+        let hole = part.topology()?.nearest_feature(feature_finder().hole(), first)?
+        for by in [4.5f64, 2.5, 9.0] { assert (try move_feature(part, hole, v3(by, 0.0, 0.0))) is .Err(.TooLarge) }
+        // over it to the free side
+        assert (move_feature(part, hole, v3(12.0, 0.0, 0.0))?.volume() - part.volume()).abs() < 1e-3
+    }
+}
+
+test "a drill point stays when the wall or the mouth above it changes" {
+    let slope = std.f64.tan(59.0 * std.f64.PI / 180.0)
+    let (tip, pi) = (10.0 - 3.0 / slope, std.f64.PI)
+    let headed = turned_hole([(0.0, tip), (3.0, 10.0), (3.0, 17.0), (6.0, 20.0)])?
+    let head = pi * (36.0 + 18.0 + 9.0)
+    for part in both_ways(headed)? {
+        let t = part.topology()?
+        let wall: Vec<u64> = []
+        for f in t.faces() { if f.surface() is .Cylinder { .. } { for k in f.triangles() { wall.push(k) } } }
+        let wider = push_faces(part, part.choose_faces(wall)?, -1.0)?
+        assert wider.points().any({ p => p.minus(v3(20.0, 20.0, tip)).len() < 1e-4 })
+        // the wall got shorter by what the tip needs, and the countersink kept its size
+        let gone = pi * 64.0 / slope / 3.0 + pi * 16.0 * (17.0 - tip - 4.0 / slope) + pi * (49.0 + 28.0 + 16.0)
+        assert (48000.0 - wider.volume() - gone).abs() < 0.01 * gone
+        let sharp = change_edge(part, t.find_feature(feature_finder().hole())?, .Sharp)?
+        assert (sharp.volume() - part.volume() - (head - 27.0 * pi)).abs() < 0.01 * head
+        assert sharp.topology()?.find_feature(feature_finder().hole())?.kind() is .Hole { mouth: .Open, floor: .Pointed { .. }, .. }
+    }
+}
+
+test "only the mouth of a hole with two countersinks changes" {
+    let part = turned_hole([(5.0, -1.0), (5.0, 0.0), (3.0, 2.0), (3.0, 17.0), (6.0, 20.0)])?
+    let hole = part.topology()?.find_feature(feature_finder().hole())?
+    let sharp = change_edge(part, hole, .Sharp)?
+    let (low, high) = (2.0 / 3.0 * std.f64.PI * (25.0 + 15.0 + 9.0) - 18.0 * std.f64.PI, 36.0 * std.f64.PI)
+    let gain = sharp.volume() - part.volume()
+    assert (gain - low).abs() < 0.01 * low || (gain - high).abs() < 0.01 * high
+    assert sharp.topology()?.find_feature(feature_finder().hole())?.kind() is .Hole { mouth: .Countersink { .. }, floor: .Open, .. }
+}

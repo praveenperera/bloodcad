@@ -5,13 +5,19 @@ fn Solid.known_topology(s: Solid) -> Topology fails { FeatureError } {
     match move found { .Ok(t) => t, .Err(_) => fail .Shape(.Nothing) }
 }
 
+/// How far down a hole the middle of one of its cones lies, as a part of the depth. More than 1 for the tip that a drill left
+fn Topology.cone_down(t: Topology, f: u64, hole: Feature) -> Option<f64> {
+    let (.Hole { depth, .. }, .Some(axis)) = (hole.kind(), hole.axis()) else { return .None }
+    if t.faces[f].surface is .Cone { .. } { .Some(t.faces[f].center.minus(hole.at()).dot(axis.v) / depth) } else { .None }
+}
+
 /// Marks the faces of rounds and chamfers, and with `heads` those of countersinks too
 fn Topology.edge_strips(t: Topology, heads: bool) -> Vec<bool> {
     let out: Vec<bool> = Vec.filled(t.faces.len(), false)
     for x in t.features() {
         let head = heads && x.kind is .Hole { mouth, .. } && mouth is .Countersink { .. }
         if !head && !(x.kind is .Round { .. } | .Chamfer { .. }) { continue }
-        for f in x.faces { if !head || t.faces[f].surface is .Cone { .. } { out[f] = true } }
+        for f in x.faces { if !head || t.cone_down(f, x) is .Some(down) && down < 1.0 { out[f] = true } }
     }
     let rims = t.rims()
     // a round that nobody could prove runs smoothly between two faces
@@ -97,11 +103,21 @@ fn Topology.end_ball(t: Topology, feature: Feature) -> Option<u64> {
 }
 
 /// Closes a hole, and drills it again at another place or with another radius. All other faces stay, so where rounds or
-/// other channels start in the hole, that fails
+/// other channels start in the hole, that fails. So it does with `TooLarge` when the new hole meets a face that the old one
+/// does not end in, such as another hole
 fn Topology.drilled_again(t: Topology, feature: Feature, at: V3, radius: f64) -> Solid fails { FeatureError } {
     let gone: Vec<bool> = Vec.filled(t.solid.triangle_count(), false)
     for k in core(try feature.faces().triangles_on(t.solid))? { gone[k] = true }
-    t.solid.capped(gone, t.view_of_faces())?.drilled_like(feature, at, radius)?
+    let s = t.solid
+    let closed = s.capped(gone, t.view_of_faces())?
+    let done = closed.drilled_like(feature, at, radius)?
+    let around: Vec<bool> = Vec.filled(t.faces.len(), false)
+    for h in 0..s.corners.len() { if gone[h / 3] { around[t.face_of[s.pair[h] / 3]] = true } }
+    let open = Vec.filled(s.face_count(), false)
+    for k in 0..gone.len() { if around[t.face_of[k]] { open[s.faces.of[k].index] = true } }
+    let (before, after) = (closed.areas_by_number(), done.areas_by_number())
+    for i in 0..open.len() { if !open[i] && (before[i] - after[i]).abs() > 1e-6 * (1.0 + before[i]) { fail .TooLarge } }
+    done
 }
 
 /// Gives a round hole or boss another diameter. Its place, depth, floor and head stay, and so do the rounds at its ends
@@ -121,8 +137,7 @@ pub fn resize_feature(s: Solid, feature: Feature, diameter: f64) -> Solid fails 
             .Cylinder { radius, .. } => { if (radius - old).abs() <= 1e-3 + 1e-3 * old { moves[f].wider = wider } }
             // the tip of a drill moves along, so the wall stays as deep
             .Cone { degrees, .. } => {
-                let behind = t.faces[f].center.minus(feature.at()).dot(axis.v)
-                if feature.kind() is .Hole { floor, depth, .. } && floor is .Pointed { .. } && behind > depth { moves[f].shift = axis.v.times(wider / std.f64.tan(degrees * std.f64.PI / 180.0)) }
+                if feature.kind() is .Hole { floor, .. } && floor is .Pointed { .. } && t.cone_down(f, feature) is .Some(down) && down > 1.0 { moves[f].shift = axis.v.times(wider / std.f64.tan(degrees * std.f64.PI / 180.0)) }
             }
             _ => {}
         }
@@ -160,7 +175,7 @@ pub fn change_edge(s: Solid, feature: Feature, shape: EdgeShape) -> Solid fails 
     if !headed && !(feature.kind() is .Round { .. } | .Chamfer { .. } | .Cone { .. }) { fail .Mismatch }
     let t = s.known_topology()?
     let gone: Vec<bool> = Vec.filled(s.triangle_count(), false)
-    for k in core(try feature.faces().triangles_on(s))? { gone[k] = !headed || t.faces[t.face_of[k]].surface is .Cone { .. } }
+    for k in core(try feature.faces().triangles_on(s))? { gone[k] = !headed || t.cone_down(t.face_of[k], feature) is .Some(down) && down < 0.5 }
     let alone = try t.sharpened(gone)
     // pieces of the round that nobody could prove go with the others
     let bare = if alone is .Ok(done) { done.clone() } else { t.sharpened(s.spread_over(gone, { h => s.is_smooth(h) && t.faces[t.face_of[s.pair[h] / 3]].surface is .Free | .Unknown { .. } }))? }
