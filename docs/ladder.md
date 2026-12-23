@@ -1,6 +1,6 @@
 # The ladder
 
-18 parts that decide whether BloodCAD can make complex things. They were chosen
+30 parts that decide whether BloodCAD can make complex things. They were chosen
 before the features they need, so they show what is missing as well as what works.
 Each part has a request in plain words, its sizes, and facts that a finished
 part must meet. All sizes are in millimeters.
@@ -719,5 +719,506 @@ The request leaves the direction of the teeth open, so the checker first turns t
 | blocked: large gear cannot turn alone | small and large stop each other: 4° to the left, 4° to the right | The play is 0.6°, and one tooth takes 12°. |
 | overhang: small | at most 1 mm² of small hangs more than 50° from upright | Everything rises straight up from the bed. 1 mm² covers slivers in the mesh. |
 | overhang: large | at most 1 mm² of large hangs more than 50° from upright | Everything rises straight up from the bed. 1 mm² covers slivers in the mesh. |
+
+</details>
+
+## Level 4. Joints printed in place, changing outlines, blends, lattices and split parts
+
+### Hinge printed in one go
+
+`printed-hinge`
+
+A hinge that comes off the printer ready to use, with nothing to assemble: two plates joined by a row of barrel sections that turn on hidden cones.
+
+- Two plates 4 mm thick and 40 mm wide, reaching from 5.5 to 34 mm on each side of the hinge axis
+- Five barrel sections 10 mm across and 7.6 mm long, 0.5 mm apart. The first, third and fifth belong to the left plate, the others to the right one. A block as thick as the plate joins each to its plate
+- At each gap, a cone on the left plate's barrel reaches into the right plate's barrel. It is 7 mm across at its foot, 2 mm at its tip and 2.5 mm long
+- The hollow around each cone has the same shape, moved back by the 0.5 mm of the gap
+
+**Placement.** Laid open flat as it prints: undersides at z = 0, axis along y at x = 0 and z = 5, left plate toward -x. The barrel reaches from y = -20 to 20.
+
+**What it does.** Folds by half a turn until the plates face each other, and never comes apart.
+
+**Deliver.** One STL file.
+
+<details><summary>12 facts</summary>
+
+| Fact | Wanted | Why these numbers |
+| --- | --- | --- |
+| bodies: part | 2 separate bodies in part | A count has no tolerance. |
+| tunnels: left | 0 ways through left | A count has no tolerance. |
+| tunnels: right | 0 ways through right | A count has no tolerance. |
+| bounds: part | part from -34, -20, 0 to 34, 20, 10 within 0.1 | The curve becomes flat pieces up to 0.05 mm inside or outside the true circle on each side, so 0.1 mm covers both sides. |
+| volume: left | left of 6626 to 6760 mm³ | 1% covers curves cut into flat pieces. It is less than the smallest feature that this fact has to notice, or another fact counts that feature. |
+| volume: right | right of 5633 to 5747 mm³ | 1% covers curves cut into flat pieces. It is less than the smallest feature that this fact has to notice, or another fact counts that feature. |
+| line: barrel sections | part from 0, -25, 9 to 0, 25, 9: 7.6 material, 0.5 air, 7.6 material, 0.5 air, 7.6 material, 0.5 air, 7.6 material, 0.5 air, 7.6 material within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
+| line: cones along the axis | part from 0, -25, 5 to 0, 25, 5: 10.1 material, 0.5 air, 2.6 material, 0.5 air, 12.6 material, 0.5 air, 2.6 material, 0.5 air, 10.1 material within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
+| gap: joint | 0.25 to 0.45 mm between left and right | The slanted sides of the cones are 0.35 mm apart. Below 0.25 mm most printers fuse them, and above 0.45 mm the hinge is loose. |
+| free: folding | at least 0.25 mm between left and right all the way | The joint is round, so its room stays the same through the whole turn. |
+| blocked: stays together | left and right stop each other: 1.5 mm along x, 1.5 mm up, 1.5 mm down, 1.5 mm along y, 1.5 mm against y | The cones have 0.5 mm of room in every direction, so 1.5 mm must meet them. |
+| overhang: part | at most 180 mm² of part hangs more than 50° from upright | The cones and their hollows lean 45°. Only the lowest 3.5 mm of the round barrels hang further, 0.8 mm above the bed at most, over 38 mm of barrel. That is 133 mm², and coarse flat pieces may each cover 16° of the round. |
+
+</details>
+
+### Duct from square to round
+
+`duct-transition`
+
+An air duct that connects a wide rectangular outlet to a round hose. It changes smoothly from one shape to the other and also shifts to the side.
+
+- Walls 2 mm thick everywhere
+- Rectangular end 80 x 40 mm outside with corners of 4 mm radius (76 x 36 mm inside with 2 mm), straight from z = 0 to 10
+- Round end 50 mm across outside, its axis 20 mm further toward +x, straight from z = 80 to 100
+- In between the outline changes evenly from one to the other
+
+**Placement.** Rectangular end on z = 0 with its middle at x = y = 0 and its long side along x. Round end around x = 20, y = 0.
+
+**What it does.** Leads air through without steps or narrow places, and prints standing up without support.
+
+**Deliver.** One STL file.
+
+<details><summary>11 facts</summary>
+
+| Fact | Wanted | Why these numbers |
+| --- | --- | --- |
+| bodies: part | 1 separate body in part | A count has no tolerance. |
+| tunnels: part | 1 way through part | A count has no tolerance. |
+| bounds: part | part from -40, -25, 0 to 45, 25, 100 within 0.1 | The curve becomes flat pieces up to 0.05 mm inside or outside the true circle on each side, so 0.1 mm covers both sides. |
+| volume: part | part of 35315 to 39823 mm³ | The straight ends are exact. In between, the wall is 2 mm thick, 70 mm tall and from 229 mm to 151 mm around, about 27,000 mm³ with its slant. 6% covers the ways to blend the two outlines and to measure the wall there. |
+| section: rectangular end | part cut at z = 5: 449.2 to 458.2 mm², 1 outline, 1 hole | 1% covers curves cut into flat pieces. A missing or wrongly sized feature changes this area by more. |
+| section: round end | part cut at z = 90: 292.5 to 310.6 mm², 1 outline, 1 hole | 3% covers curves cut into flat pieces, which take from both sides of a wall only 2 mm thick. |
+| section: halfway | part cut at z = 45: 338.8 to 431.2 mm², 1 outline, 1 hole, x from -22.5 to 42.5 within 3, y from -22.5 to 22.5 within 3 | Halfway, the outline is about 190 mm around, and the wall is 2 to 2.1 mm wide in a level cut. The outline lies in the middle between both ends, and 3 mm allows for different ways to blend them. |
+| points: clear way for the air | part: air at (0, 0, 10) (2.857, 0, 20) (5.714, 0, 30) (8.571, 0, 40) (11.429, 0, 50) (14.286, 0, 60) (17.143, 0, 70) (20, 0, 80) | The points lie in the middle of the duct, at least 15 mm from its walls. |
+| points: no bulges | part: air at (-39, 0, 45) (49, 0, 45) (10, 30, 45) (10, -30, 45) | The points lie at least 4 mm outside the outline halfway up. |
+| thin: part | at most 2% of the surface of part has less than 1.5 mm behind it | The wall is 2 mm. 1.5 mm allows for a wall measured level instead of straight through, and 2% covers the rims. |
+| overhang: part | at most 5 mm² of part hangs more than 50° from upright | The steepest side leans by about 30°. 5 mm² covers slivers in the mesh. |
+
+</details>
+
+### T-shaped grip for screwdriver bits
+
+`t-grip`
+
+A T-shaped handle that lies well in the fist. The crossbar swells a little in the middle and has round ends, and the stem grows out of it in a soft curve instead of a corner. Bits with a 1/4 inch hexagon go into the stem.
+
+- Crossbar 90 mm long. It is 26 mm across in the middle and narrows along a flat arc to 20 mm at 35 mm from the middle. Each end is half a ball with a 10 mm radius
+- Stem 18 mm across, its end 50 mm below the axis of the crossbar
+- Blend with an 8 mm radius all around where the stem meets the crossbar
+- Bit hole with six sides, 6.5 mm between flat sides, 15 mm deep
+
+**Placement.** Crossbar along x with its middle at the origin, stem along -z with its end at z = -50. Two flat sides of the bit hole face +x and -x.
+
+**What it does.** Turns a screw hard without an edge that hurts the hand.
+
+**Deliver.** One STL file.
+
+<details><summary>13 facts</summary>
+
+| Fact | Wanted | Why these numbers |
+| --- | --- | --- |
+| bodies: part | 1 separate body in part | A count has no tolerance. |
+| tunnels: part | 0 ways through part | A count has no tolerance. |
+| bounds: part | part from -45, -13, -50 to 45, 13, 13 within 0.1 | The curve becomes flat pieces up to 0.05 mm inside or outside the true circle on each side, so 0.1 mm covers both sides. |
+| volume: part | part of 44658 to 47420 mm³ | The crossbar and the stem are worked out exactly, and the blend adds 600 to 1,200 mm³. 3% allows for ways to run the blend out on the curved bar. |
+| line: middle of the crossbar | part from 0, -20, 0 to 0, 20, 0: 26 material within 0.1 | The curve becomes flat pieces up to 0.05 mm inside or outside the true circle on each side, so 0.1 mm covers both sides. |
+| line: crossbar near its ends | part from 35, -20, 0 to 35, 20, 0: 20 material within 0.1 | The curve becomes flat pieces up to 0.05 mm inside or outside the true circle on each side, so 0.1 mm covers both sides. |
+| line: length | part from -50, 0, 0 to 50, 0, 0: 90 material within 0.1 | The curve becomes flat pieces up to 0.05 mm inside or outside the true circle on each side, so 0.1 mm covers both sides. |
+| line: stem | part from -20, 0, -33 to 20, 0, -33: 18 material within 0.1 | The curve becomes flat pieces up to 0.05 mm inside or outside the true circle on each side, so 0.1 mm covers both sides. |
+| section: stem with bit hole | part cut at z = -45: 215.7 to 220.1 mm², 1 outline, 1 hole | 1% covers curves cut into flat pieces. A missing or wrongly sized feature changes this area by more. |
+| line: depth of the bit hole | part from 0, 0, -52 to 0, 0, 20: 48 material within 0.1 | The curve becomes flat pieces up to 0.05 mm inside or outside the true circle on each side, so 0.1 mm covers both sides. |
+| line: between the flat sides | part from -12, 0, -45 to 12, 0, -45: 5.75 material, 6.5 air, 5.75 material within 0.1 | The curve becomes flat pieces up to 0.05 mm inside or outside the true circle on each side, so 0.1 mm covers both sides. |
+| points: soft curve at the stem | part: material at (10.4, 0, -14.2) (-10.4, 0, -14.2), air at (13, 0, -16.8) (-13, 0, -16.8) (18, 0, -14) | In the corner between bar and stem, the 8 mm blend fills 3.3 mm along the diagonal. The points lie 2 mm and 5.6 mm along it, so a blend of 5 to 12 mm passes. |
+| sharp: part | at most 205 mm of edges on part that bend by more than 45° | Only the end of the stem and the bit hole have edges: 57 mm around the stem, 23 mm around the hole, 90 mm along its six corners and 23 mm at its bottom, if the bottom is flat. That is 193 mm. Everything the hand touches bends by less than 45° at any edge. |
+
+</details>
+
+### Corner brace with soft edges
+
+`rounded-corner`
+
+A strong corner piece for a box: three square plates that meet at right angles. The inside corners are filled with a wide rounding, also where all three meet, and every outside edge is rounded so that nobody gets scratched.
+
+- Three plates 60 x 60 mm, 8 mm thick, sharing one corner
+- Inside edges with an 8 mm radius, meeting in a ball-shaped corner with the same radius
+- All other edges with a 2 mm radius, except around the holes
+- One screw hole 5 mm across straight through each plate, 38 mm from both of the other plates' outer faces
+
+**Placement.** Shared outer corner at the origin, plates along the planes x = 0, y = 0 and z = 0, everything toward +x, +y and +z.
+
+**What it does.** Spreads the load at the corner and has no sharp edge outside of the screw holes.
+
+**Deliver.** One STL file.
+
+<details><summary>9 facts</summary>
+
+| Fact | Wanted | Why these numbers |
+| --- | --- | --- |
+| bodies: part | 1 separate body in part | A count has no tolerance. |
+| tunnels: part | 3 ways through part | A count has no tolerance. |
+| bounds: part | part from 0, 0, 0 to 60, 60, 60 within 0.1 | The curve becomes flat pieces up to 0.05 mm inside or outside the true circle on each side, so 0.1 mm covers both sides. |
+| volume: part | part of 75484 to 77009 mm³ | 1% covers curves cut into flat pieces. It is less than the smallest feature that this fact has to notice, or another fact counts that feature. |
+| line: plate thickness | part from 40, 25, -5 to 40, 25, 65: 8 material within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
+| line: screw hole | part from 38, -5, 4 to 38, 65, 4: 35.5 material, 5 air, 19.5 material within 0.1 | The curve becomes flat pieces up to 0.05 mm inside or outside the true circle on each side, so 0.1 mm covers both sides. |
+| points: roundings inside | part: material at (10, 10, 40) (10, 40, 10) (40, 10, 10) (10.8, 10.8, 10.8), air at (11, 11, 40) (11, 40, 11) (40, 11, 11) (12, 12, 12) | The surface of the rounding lies at 10.34 in a plain edge and at 11.38 where three meet. The points are at least 0.5 mm away from it. |
+| points: roundings outside | part: material at (1, 1, 30) (30, 1, 1) (1, 30, 1) (1.2, 1.2, 1.2), air at (0.3, 0.3, 30) (30, 0.3, 0.3) (0.3, 30, 0.3) (0.5, 0.5, 0.5) (59.7, 30, 0.3) (59.5, 59.5, 0.5) | The surface of the rounding lies at 0.59 in a plain edge and at 0.85 where three meet. The points are at least 0.3 mm away from it. |
+| sharp: part | at most 105 mm of edges on part that bend by more than 45° | Only the six rims of the screw holes may be sharp, 94 mm together. Everything else bends by less than 45° at any edge. |
+
+</details>
+
+### Light panel with a lattice core
+
+`lattice-panel`
+
+A stiff and light panel: two thin skins held apart by a lattice of slanted round struts, open at the sides.
+
+- 48 x 48 mm, 20 mm thick, both skins 2 mm
+- Between the skins, 4 x 4 cells of 12 x 12 mm that are 16 mm tall
+- Each cell has four struts 2.4 mm across that run from its bottom corners through its middle to the opposite top corners
+- Struts are trimmed flush at the sides of the panel
+
+**Placement.** One corner at the origin, panel toward +x and +y, underside at z = 0. The middle lines of the struts start at z = 2 and end at z = 18.
+
+**What it does.** Weighs less than half of a solid panel and prints without support inside.
+
+**Deliver.** One STL file.
+
+<details><summary>10 facts</summary>
+
+| Fact | Wanted | Why these numbers |
+| --- | --- | --- |
+| bodies: part | 1 separate body in part | A count has no tolerance. |
+| tunnels: part | 111 ways through part | Each of the 16 crossings joins the two skins through 8 half struts. 128 half struts between 18 places leave 128 - 18 + 1 = 111 ways through. |
+| bounds: part | part from 0, 0, 0 to 48, 48, 20 within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
+| volume: part | part of 14630 to 15076 mm³ | 1.5% covers curves cut into flat pieces, which matter on struts this thin. One strut is 1%, but a missing one changes the count of the ways through. |
+| section: skin | part cut at z = 1: 2281 to 2327 mm², 1 outline, 0 holes | 1% covers curves cut into flat pieces. A missing or wrongly sized feature changes this area by more. |
+| section: struts below the crossings | part cut at z = 6: 409.4 to 434.7 mm², 64 outlines, 0 holes | 3% covers curves cut into flat pieces on struts 2.4 mm across. |
+| section: struts above the crossings | part cut at z = 14: 409.4 to 434.7 mm², 64 outlines, 0 holes | 3% covers curves cut into flat pieces on struts 2.4 mm across. |
+| section: crossings | part cut at z = 10: 125.1 to 135.5 mm², 16 outlines, 0 holes | 4% covers curves cut into flat pieces and small balls or roundings in the crossings. |
+| points: struts and gaps | part: material at (6, 6, 10) (42, 42, 10) (9, 9, 14) (27, 33, 6), air at (12, 12, 10) (6, 12, 6) (24, 18, 14) (30, 24, 10) | The points lie on middle lines of struts, or at least 2 mm from the next strut. |
+| overhang: part | at most 2300 mm² of part hangs more than 50° from upright | The struts lean 47° from upright. The upper skin starts as bridges of at most 12 mm from strut to strut, 2,304 mm² less the struts. |
+
+</details>
+
+### Long wrist rest in two halves
+
+`split-wrist-rest`
+
+A wrist rest as long as my keyboard. It does not fit on the printer, so it comes in two halves that push together from above and then hold like a puzzle.
+
+- 440 x 70 x 18 mm when joined, split in the middle
+- Upper long edge at the front (y = -35) rounded with an 8 mm radius, at the back with 3 mm
+- The left half has two keys as tall as the whole part. Each reaches 14 mm out of the face and widens from 12 mm to 18 mm. Their middles are 18 mm in front of and behind the middle of the part
+- The right half has matching pockets, 0.15 mm larger all around, and its face is 0.15 mm away from the face of the left half
+
+**Placement.** Both halves joined: long side along x, middle at y = 0, underside at z = 0. The face of the left half is at x = 0 and the face of the right half at x = 0.15. The outer ends are at x = -220 and 220.
+
+**What it does.** Each half fits on a 256 mm bed. Joined, the halves cannot be pulled apart or shifted, only lifted out.
+
+**Deliver.** A folder with `left.stl`, `right.stl`.
+
+<details><summary>17 facts</summary>
+
+| Fact | Wanted | Why these numbers |
+| --- | --- | --- |
+| bodies: left | 1 separate body in left | A count has no tolerance. |
+| bodies: right | 1 separate body in right | A count has no tolerance. |
+| tunnels: left | 0 ways through left | A count has no tolerance. |
+| tunnels: right | 0 ways through right | A count has no tolerance. |
+| bounds: left | left from -220, -35, 0 to 14, 35, 18 within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
+| bounds: right | right from 0.15, -35, 0 to 220, 35, 18 within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
+| volume: left | left of 280470 to 282157 mm³ | 0.3% covers curves cut into flat pieces. The keys are 2.8%. |
+| volume: right | right of 265022 to 266617 mm³ | 0.3% covers curves cut into flat pieces. The pockets are 2.8%. |
+| section: left half | left cut at x = -100: 1241 to 1248 mm², 1 outline, 0 holes | 0.3% covers curves cut into flat pieces. The roundings are 1.2%. |
+| section: right half | right cut at x = 100: 1241 to 1248 mm², 1 outline, 0 holes | 0.3% covers curves cut into flat pieces. The roundings are 1.2%. |
+| line: keys | left from 7, -40, 5 to 7, 40, 5: 15 material, 21 air, 15 material within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
+| gap: joint | 0.1 to 0.18 mm between left and right | The drawn gap is 0.15 mm with flat faces only. Below 0.1 mm the halves do not go together, above 0.18 mm they are loose. |
+| free: goes in from above | at least 0.1 mm between left and right all the way | All faces of the joint are upright, so the gap stays the same. |
+| blocked: holds together | left and right stop each other: 1.5 mm apart, 1 mm together, 1 mm sideways | The slanted sides of the keys lean 12°, so 0.15 mm of gap allows 0.72 mm of pull and 0.15 mm of any other shift. |
+| points: rounded front edge | left: material at (-100, -32, 15), air at (-100, -34, 17) (-100, -34.5, 14.5) (-100, 34.7, 17.7) | The points lie at least 0.4 mm from the true surface. |
+| overhang: left | at most 1 mm² of left hangs more than 50° from upright | Everything rises straight up or leans inward. 1 mm² covers slivers in the mesh. |
+| bed: left | at least 15000 mm² of left on the bed | The whole underside lies flat, 15,400 mm² and more. |
+
+</details>
+
+## Level 5. Machines
+
+### Planetary gearbox printed in one go
+
+`planetary-gearbox`
+
+A planetary gear set to play with and to use as a reducer: a sun gear, three planets and a ring with inner teeth, printed together in one piece of work. The teeth are arrow-shaped, so nothing falls out.
+
+- Involute teeth, module 1.25, pressure angle 20°. Sun with 18 teeth, planets with 15, ring with 48
+- 12 mm thick. From each face to the middle, the teeth of the sun turn by 10°, and those of the planets and ring by as much as they need to match
+- Tooth tips 1.25 mm above the pitch circle, roots 1.5625 mm below it, the other way around in the ring. Each tooth 0.25 mm thinner than half the pitch
+- Ring 74 mm across outside. Planets on a circle with a 20.625 mm radius, with a hole 5 mm across
+- Sun with a six-sided hole through it, 8 mm between flat sides
+
+**Placement.** Axis along z through x = y = 0, underside at z = 0. One planet lies on the +x axis.
+
+**What it does.** Turning the sun drives the planets around at 18/66 of its speed. All five parts come off the bed loose and stay together.
+
+**Deliver.** One STL file.
+
+<details><summary>26 facts</summary>
+
+| Fact | Wanted | Why these numbers |
+| --- | --- | --- |
+| bodies: part | 5 separate bodies in part | A count has no tolerance. |
+| tunnels: ring | 1 way through ring | A count has no tolerance. |
+| tunnels: sun | 1 way through sun | A count has no tolerance. |
+| tunnels: planet1 | 1 way through planet1 | A count has no tolerance. |
+| tunnels: planet2 | 1 way through planet2 | A count has no tolerance. |
+| tunnels: planet3 | 1 way through planet3 | A count has no tolerance. |
+| bounds: part | part from -37, -37, 0 to 37, 37, 12 within 0.1 | The curve becomes flat pieces up to 0.05 mm inside or outside the true circle on each side, so 0.1 mm covers both sides. |
+| volume: ring | ring of 16813 to 17499 mm³ | This covers curves cut into flat pieces and the rounding at the tooth roots, which the request leaves open. |
+| volume: sun | sun of 3747 to 3900 mm³ | This covers curves cut into flat pieces and the rounding at the tooth roots, which the request leaves open. |
+| volume: planet1 | planet1 of 2768 to 2910 mm³ | This covers curves cut into flat pieces and the rounding at the tooth roots, which the request leaves open. |
+| volume: planet2 | planet2 of 2768 to 2910 mm³ | This covers curves cut into flat pieces and the rounding at the tooth roots, which the request leaves open. |
+| volume: planet3 | planet3 of 2768 to 2910 mm³ | This covers curves cut into flat pieces and the rounding at the tooth roots, which the request leaves open. |
+| section: all gears | part cut at z = 3: 2409 to 2507 mm², 5 outlines, 5 holes | This covers curves cut into flat pieces and the rounding at the tooth roots, which the request leaves open. |
+| gap: sun to planet1 | 0.15 to 0.32 mm between sun and planet1 | The thinner teeth leave 0.23 mm on each side of a tooth. Below 0.15 mm the gears fuse in the printer, and above 0.32 mm the teeth are thinner than asked. |
+| gap: planet1 to ring | 0.15 to 0.32 mm between planet1 and ring | The thinner teeth leave 0.23 mm on each side of a tooth. Below 0.15 mm the gears fuse in the printer, and above 0.32 mm the teeth are thinner than asked. |
+| gap: sun to planet2 | 0.15 to 0.32 mm between sun and planet2 | The thinner teeth leave 0.23 mm on each side of a tooth. Below 0.15 mm the gears fuse in the printer, and above 0.32 mm the teeth are thinner than asked. |
+| gap: planet2 to ring | 0.15 to 0.32 mm between planet2 and ring | The thinner teeth leave 0.23 mm on each side of a tooth. Below 0.15 mm the gears fuse in the printer, and above 0.32 mm the teeth are thinner than asked. |
+| gap: sun to planet3 | 0.15 to 0.32 mm between sun and planet3 | The thinner teeth leave 0.23 mm on each side of a tooth. Below 0.15 mm the gears fuse in the printer, and above 0.32 mm the teeth are thinner than asked. |
+| gap: planet3 to ring | 0.15 to 0.32 mm between planet3 and ring | The thinner teeth leave 0.23 mm on each side of a tooth. Below 0.15 mm the gears fuse in the printer, and above 0.32 mm the teeth are thinner than asked. |
+| free: gears turn | at least 0.1 mm between sun and planet1, planet1 and ring, sun and planet2, planet2 and ring, sun and planet3, planet3 and ring all the way | The sun turns by two teeth. The mesh repeats after that. The room of 0.23 mm may shrink to 0.1 mm where flat pieces meet. |
+| blocked: planet1 cannot fall out | planet1 and ring stop each other: 2 mm up, 2 mm down | The teeth lean 18°, so 2 mm along the axis takes 0.65 mm sideways, and there is less than half of that. |
+| blocked: planet2 cannot fall out | planet2 and ring stop each other: 2 mm up, 2 mm down | The teeth lean 18°, so 2 mm along the axis takes 0.65 mm sideways, and there is less than half of that. |
+| blocked: planet3 cannot fall out | planet3 and ring stop each other: 2 mm up, 2 mm down | The teeth lean 18°, so 2 mm along the axis takes 0.65 mm sideways, and there is less than half of that. |
+| blocked: sun cannot fall out | sun and planet1 stop each other: 2 mm up, 2 mm down | The teeth lean 18°, so 2 mm along the axis takes 0.65 mm sideways, and there is less than half of that. |
+| blocked: ring drives back | planet1 and ring stop each other: 4° alone | One tooth of the ring takes 7.5° and the play is 1°. |
+| overhang: part | at most 5 mm² of part hangs more than 50° from upright | The teeth lean 18° from upright at most. 5 mm² covers slivers in the mesh. |
+
+</details>
+
+### Impeller with twisted blades
+
+`twisted-impeller`
+
+A fan wheel for a small blower: a round plate with a hub, and seven thin blades that stand on the plate and twist on their way up.
+
+- Plate 70 mm across, 3 mm thick
+- Hub 18 mm across, its top 23 mm above the bed, with a hole 5 mm across all the way through
+- Seven blades, 2 mm thick, from the hub to 33 mm from the axis, their top 21 mm above the bed
+- At every height, a blade is straight and points away from the axis. From the plate to its top it turns evenly by 35°, counterclockwise seen from above
+
+**Placement.** Axis along z through x = y = 0, underside at z = 0. The foot of one blade, at z = 3, points along +x.
+
+**What it does.** Runs without wobble, because the blades are all alike and evenly spaced.
+
+**Deliver.** One STL file.
+
+<details><summary>12 facts</summary>
+
+| Fact | Wanted | Why these numbers |
+| --- | --- | --- |
+| bodies: part | 1 separate body in part | A count has no tolerance. |
+| tunnels: part | 1 way through part | A count has no tolerance. |
+| bounds: part | part from -35, -35, 0 to 35, 35, 23 within 0.1 | The curve becomes flat pieces up to 0.05 mm inside or outside the true circle on each side, so 0.1 mm covers both sides. |
+| volume: part | part of 22013 to 22458 mm³ | 1% covers curves cut into flat pieces. It is less than the smallest feature that this fact has to notice, or another fact counts that feature. |
+| section: blades at 4 mm | part cut at z = 4: 559.7 to 582.5 mm², 1 outline, 1 hole | 2% covers curves cut into flat pieces and blades that end straight or round. |
+| section: blades at 12 mm | part cut at z = 12: 559.7 to 582.5 mm², 1 outline, 1 hole | 2% covers curves cut into flat pieces and blades that end straight or round. |
+| section: blades at 20 mm | part cut at z = 20: 559.7 to 582.5 mm², 1 outline, 1 hole | 2% covers curves cut into flat pieces and blades that end straight or round. |
+| points: blades turn as they rise | part: material at (27.984, 0.95, 4) (26.704, 8.42, 12) (23.468, 15.273, 20) (16.705, 22.471, 4) (10.067, 26.128, 12) (2.691, 27.87, 20) (-7.153, 27.071, 4) (-14.151, 24.161, 12) (-20.112, 19.481, 20) (-25.625, 11.286, 4) (-27.713, 4.001, 12) (-27.77, -3.578, 20) (-24.8, -12.998, 4) (-20.406, -19.172, 12) (-14.517, -23.943, 20) (-5.301, -27.494, 4) (2.266, -27.908, 12) (9.668, -26.278, 20) (18.19, -21.286, 4) (23.233, -15.628, 12) (26.573, -8.826, 20), air at (27.982, -1.004, 4) (27.849, 2.9, 4) (27.226, 6.536, 12) (26.052, 10.262, 12) (24.476, 13.598, 20) (22.345, 16.872, 20) (18.232, 21.251, 4) (15.097, 23.582, 4) (11.865, 25.362, 12) (8.22, 26.766, 12) (4.629, 27.615, 20) (0.741, 27.99, 20) (-5.247, 27.504, 4) (-9.024, 26.506, 4) (-12.431, 25.089, 12) (-15.802, 23.115, 12) (-18.704, 20.837, 20) (-21.422, 18.031, 20) (-24.775, 13.046, 4) (-26.35, 9.471, 4) (-27.366, 5.924, 12) (-27.924, 2.058, 12) (-27.952, -1.632, 20) (-27.453, -5.506, 20) (-25.647, -11.236, 4) (-23.833, -14.696, 4) (-21.694, -17.702, 12) (-19.019, -20.549, 12) (-16.152, -22.872, 20) (-12.812, -24.897, 20) (-7.206, -27.057, 4) (-3.37, -27.796, 4) (0.314, -27.998, 12) (4.208, -27.682, 12) (7.811, -26.888, 20) (11.477, -25.54, 20) (16.661, -22.503, 4) (19.631, -19.966, 4) (22.086, -17.211, 12) (24.266, -13.97, 12) (25.892, -10.658, 20) (27.124, -6.951, 20) | 28 mm from the axis, 4° are 1.95 mm, and half a blade is 1 mm. So the blade is within 2° of its place at three heights. |
+| points: length of the blades | part: material at (32.481, 1.103, 4) (30.996, 9.773, 12) (27.24, 17.727, 20) (19.39, 26.082, 4) (11.685, 30.327, 12) (3.124, 32.35, 20) (-8.303, 31.422, 4) (-16.425, 28.044, 12) (-23.344, 22.612, 20) (-29.743, 13.1, 4) (-32.167, 4.643, 12) (-32.234, -4.153, 20) (-28.786, -15.087, 4) (-23.686, -22.254, 12) (-16.851, -27.79, 20) (-6.153, -31.912, 4) (2.631, -32.393, 12) (11.221, -30.501, 20) (21.114, -24.707, 4) (26.966, -18.14, 12) (30.843, -10.244, 20), air at (33.481, 1.137, 4) (31.95, 10.074, 12) (28.078, 18.273, 20) (19.986, 26.885, 4) (12.044, 31.26, 12) (3.22, 33.345, 20) (-8.558, 32.388, 4) (-16.931, 28.907, 12) (-24.062, 23.308, 20) (-30.658, 13.503, 4) (-33.156, 4.786, 12) (-33.225, -4.281, 20) (-29.672, -15.551, 4) (-24.415, -22.938, 12) (-17.369, -28.646, 20) (-6.342, -32.894, 4) (2.712, -33.39, 12) (11.567, -31.44, 20) (21.764, -25.468, 4) (27.796, -18.698, 12) (31.792, -10.559, 20) | The points lie 0.5 mm on either side of the end of each blade. |
+| thin: part | at most 3% of the surface of part has less than 1.25 mm behind it | The blades are 2 mm thick measured level, and 1.34 mm straight through at the outer end, where they lean 48°. 3% covers their edges. |
+| overhang: part | at most 30 mm² of part hangs more than 50° from upright | At its outer end a blade leans 48° from upright, and less further in. 30 mm² covers coarse flat pieces that lean more than the true surface. |
+| bed: part | at least 3700 mm² of part on the bed | The plate lies flat, 3,829 mm². |
+
+</details>
+
+### Chain printed in one go
+
+`printed-chain`
+
+A piece of chain with seven links that hang in each other, straight off the printer.
+
+- Links 32 mm long and 20 mm wide outside, 24 x 12 mm inside, with round ends, 4 x 4 mm thick
+- Links 22.5 mm apart from middle to middle, turned around the length of the chain by 45° to one side and 45° to the other in turn
+- The lowest corner of each link cut flat, 7.5 mm below the middle of the chain, so that it stands on the bed
+
+**Placement.** Chain along x, its middle line at y = 0 and z = 7.5, the fourth link in the middle at x = 0. The first link leans so that its upper side points toward +y.
+
+**What it does.** Bends at every link and carries a load. No link can come off.
+
+**Deliver.** One STL file.
+
+<details><summary>31 facts</summary>
+
+| Fact | Wanted | Why these numbers |
+| --- | --- | --- |
+| bodies: part | 7 separate bodies in part | A count has no tolerance. |
+| tunnels: link1 | 1 way through link1 | A link is a ring. |
+| tunnels: link2 | 1 way through link2 | A link is a ring. |
+| tunnels: link3 | 1 way through link3 | A link is a ring. |
+| tunnels: link4 | 1 way through link4 | A link is a ring. |
+| tunnels: link5 | 1 way through link5 | A link is a ring. |
+| tunnels: link6 | 1 way through link6 | A link is a ring. |
+| tunnels: link7 | 1 way through link7 | A link is a ring. |
+| bounds: part | part from -83.5, -8.485, 0 to 83.5, 8.485, 15.985 within 0.1 | The curve becomes flat pieces up to 0.05 mm inside or outside the true circle on each side, so 0.1 mm covers both sides. |
+| volume: link1 | link1 of 1154 to 1189 mm³ | 1.5% covers curves cut into flat pieces, in the round ends and where they are cut flat at the bed. |
+| volume: link2 | link2 of 1154 to 1189 mm³ | 1.5% covers curves cut into flat pieces, in the round ends and where they are cut flat at the bed. |
+| volume: link3 | link3 of 1154 to 1189 mm³ | 1.5% covers curves cut into flat pieces, in the round ends and where they are cut flat at the bed. |
+| volume: link4 | link4 of 1154 to 1189 mm³ | 1.5% covers curves cut into flat pieces, in the round ends and where they are cut flat at the bed. |
+| volume: link5 | link5 of 1154 to 1189 mm³ | 1.5% covers curves cut into flat pieces, in the round ends and where they are cut flat at the bed. |
+| volume: link6 | link6 of 1154 to 1189 mm³ | 1.5% covers curves cut into flat pieces, in the round ends and where they are cut flat at the bed. |
+| volume: link7 | link7 of 1154 to 1189 mm³ | 1.5% covers curves cut into flat pieces, in the round ends and where they are cut flat at the bed. |
+| gap: link1 to link2 | 0.6 to 0.95 mm between link1 and link2 | The drawn links are 0.81 mm apart. Below 0.6 mm strands may fuse where they cross in the air. |
+| gap: link2 to link3 | 0.6 to 0.95 mm between link2 and link3 | The drawn links are 0.81 mm apart. Below 0.6 mm strands may fuse where they cross in the air. |
+| gap: link3 to link4 | 0.6 to 0.95 mm between link3 and link4 | The drawn links are 0.81 mm apart. Below 0.6 mm strands may fuse where they cross in the air. |
+| gap: link4 to link5 | 0.6 to 0.95 mm between link4 and link5 | The drawn links are 0.81 mm apart. Below 0.6 mm strands may fuse where they cross in the air. |
+| gap: link5 to link6 | 0.6 to 0.95 mm between link5 and link6 | The drawn links are 0.81 mm apart. Below 0.6 mm strands may fuse where they cross in the air. |
+| gap: link6 to link7 | 0.6 to 0.95 mm between link6 and link7 | The drawn links are 0.81 mm apart. Below 0.6 mm strands may fuse where they cross in the air. |
+| blocked: link1 holds link2 | link1 and link2 stop each other: 8 mm along the chain, 24 mm sideways, 24 mm up | A linked ring meets its neighbor in every direction before it has moved by its own width. |
+| blocked: link2 holds link3 | link2 and link3 stop each other: 8 mm along the chain, 24 mm sideways, 24 mm up | A linked ring meets its neighbor in every direction before it has moved by its own width. |
+| blocked: link3 holds link4 | link3 and link4 stop each other: 8 mm along the chain, 24 mm sideways, 24 mm up | A linked ring meets its neighbor in every direction before it has moved by its own width. |
+| blocked: link4 holds link5 | link4 and link5 stop each other: 8 mm along the chain, 24 mm sideways, 24 mm up | A linked ring meets its neighbor in every direction before it has moved by its own width. |
+| blocked: link5 holds link6 | link5 and link6 stop each other: 8 mm along the chain, 24 mm sideways, 24 mm up | A linked ring meets its neighbor in every direction before it has moved by its own width. |
+| blocked: link6 holds link7 | link6 and link7 stop each other: 8 mm along the chain, 24 mm sideways, 24 mm up | A linked ring meets its neighbor in every direction before it has moved by its own width. |
+| free: links bend | at least 0.05 mm between link1 and link2, link2 and link3, link3 and link4, link4 and link5, link5 and link6, link6 and link7 all the way | The chain curls by 10° at every link, to one side and then to the other. 0.05 mm leaves room for flat pieces. |
+| overhang: part | at most 20 mm² of part hangs more than 50° from upright | All sides of the links lean 45°. 20 mm² covers coarse flat pieces in the round ends. |
+| bed: part | at least 150 mm² of part on the bed | Each link stands on a strip 2 mm wide and at least 12 mm long, 165 mm² together. |
+
+</details>
+
+### Ball mount with a clamping ring
+
+`ball-mount`
+
+A mount for a small camera or lamp: a ball on a stem that tilts in any direction in a cup, and a ring that screws onto the cup and clamps the ball where I want it.
+
+- Foot 50 mm across and 6 mm thick, with three screw holes 4.5 mm across on a circle 40 mm across
+- Cup on a post 27.6 mm across that ends at z = 30. The hollow in it is half a ball with a 10.2 mm radius
+- Ball 20 mm across with its middle at z = 30, on a stem 8 mm across that ends at z = 60
+- Right-hand thread on the post between z = 17 and 30: 3 mm rise per turn, 3 turns, 1.2 mm tall. The ridge is 2 mm wide at its foot and 0.6 mm at its crest
+- Ring 40 mm across, from z = 17 to 38. Inside, it is 30.6 mm across up to z = 31, with a matching ridge that points inward, 1.2 mm tall
+- Above that, the inside of the ring follows the ball at a distance of 0.3 mm up to z = 36, and goes straight up from there
+
+**Placement.** Axis along z through x = y = 0, foot on z = 0, stem upright, one screw hole on the +x axis. The thread may start at any angle.
+
+**What it does.** With the ring loose the ball tilts by 20° to any side. A quarter turn clamps it. The ring holds the ball, and the thread holds the ring.
+
+**Deliver.** A folder with `base.stl`, `ball.stl`, `ring.stl`. Ring prints with -z up.
+
+The request leaves the start of the thread open, so the checker first turns the ring to where it has the most room.
+
+<details><summary>21 facts</summary>
+
+| Fact | Wanted | Why these numbers |
+| --- | --- | --- |
+| bodies: base | 1 separate body in base | A count has no tolerance. |
+| bodies: ball | 1 separate body in ball | A count has no tolerance. |
+| bodies: ring | 1 separate body in ring | A count has no tolerance. |
+| tunnels: base | 3 ways through base | A count has no tolerance. |
+| tunnels: ball | 0 ways through ball | A count has no tolerance. |
+| tunnels: ring | 1 way through ring | A count has no tolerance. |
+| bounds: base | base from -25, -25, 0 to 25, 25, 30 within 0.1 | The curve becomes flat pieces up to 0.05 mm inside or outside the true circle on each side, so 0.1 mm covers both sides. |
+| bounds: ball | ball from -10, -10, 20 to 10, 10, 60 within 0.1 | The curve becomes flat pieces up to 0.05 mm inside or outside the true circle on each side, so 0.1 mm covers both sides. |
+| bounds: ring | ring from -20, -20, 17 to 20, 20, 38 within 0.1 | The curve becomes flat pieces up to 0.05 mm inside or outside the true circle on each side, so 0.1 mm covers both sides. |
+| volume: base | base of 23573 to 24535 mm³ | 2% covers curves cut into flat pieces, and thread ends that stop short or run out slowly. |
+| volume: ball | ball of 5105 to 5367 mm³ | 2.5% covers curves cut into flat pieces, which matter more on parts this small. |
+| volume: ring | ring of 14351 to 14937 mm³ | 2% covers curves cut into flat pieces, and thread ends that stop short or run out slowly. |
+| gap: ball in cup | 0.12 to 0.26 mm between base and ball | The drawn gap is 0.2 mm. Flat pieces may cost 0.05 mm on each part. |
+| gap: ball in ring | 0.2 to 0.36 mm between ring and ball | The drawn gap is 0.3 mm. Flat pieces may cost 0.05 mm on each part. |
+| gap: thread | 0.18 to 0.36 mm between base and ring | The drawn sizes leave 0.3 mm. Less than 0.18 mm binds on most printers. |
+| free: ball tilts | at least 0.09 mm between base and ball, ring and ball all the way | A round ball keeps its 0.2 mm of room at any tilt, less 0.05 mm for flat pieces on each part and 0.01 mm for rounding. The stem moves once around the opening while it tilts to 20° and back. |
+| free: ring unscrews | at least 0.15 mm between base and ring, ball and ring all the way | The drawn 0.3 mm less 0.05 mm for flat pieces on each part and 0.05 mm for a thread that is not quite even, over five turns. After that the ring is off. |
+| blocked: ring holds the ball | ring and ball stop each other: 2 mm up | The ring closes to 16.7 mm above the 20 mm ball, with 0.3 mm of room. |
+| blocked: thread holds the ring | base and ring stop each other: 2 mm up | The ridges have 0.75 mm of play along the axis. |
+| blocked: ring clamps the ball | ring and ball stop each other: a quarter turn to the right | A quarter turn lowers the ring by 0.75 mm, and 0.38 mm is enough to touch the ball. |
+| overhang: ring | at most 420 mm² of ring hangs more than 50° from upright | Upside down, the hollow of the ring opens upward. Only the lower side of its ridge hangs over, 1.4 mm wide over 280 mm of thread. |
+
+</details>
+
+### Manifold with crossing channels
+
+`crossing-manifold`
+
+A block that carries two separate flows of water past each other. One comes in at the left and splits into two outlets at the right. The other runs from front to back and arches over the first.
+
+- Block 80 x 60 x 30 mm
+- All channels round, 10 mm across
+- First flow: enters in the middle of the left face at z = 10, runs straight to the middle of the block and splits there. Each branch swings to the side in an S made of two equal arcs and leaves the right face at z = 10, 16 mm from the middle, square to the face
+- Second flow: enters the front face at x = -12, z = 10, rises in an S made of two equal arcs to z = 22.5 above the first flow, and comes down the same way to the back face
+
+**Placement.** Long side along x, middle at x = y = 0, underside at z = 0. Left is -x, front is -y.
+
+**What it does.** The flows never mix: at least 2.5 mm of material stays between them. No channel has a corner.
+
+**Deliver.** One STL file.
+
+<details><summary>14 facts</summary>
+
+| Fact | Wanted | Why these numbers |
+| --- | --- | --- |
+| bodies: part | 1 separate body in part | A count has no tolerance. |
+| tunnels: part | 3 ways through part | The branched channel has three openings and counts two ways, the other one has two openings and counts one. If they met inside, there would be four. |
+| bounds: part | part from -40, -30, 0 to 40, 30, 30 within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
+| volume: part | part of 128247 to 130838 mm³ | 1% covers curves cut into flat pieces. It is less than the smallest feature that this fact has to notice, or another fact counts that feature. |
+| section: left face | part cut at x = -39.5: 1704 to 1739 mm², 1 outline, 1 hole | 1% covers curves cut into flat pieces. A missing or wrongly sized feature changes this area by more. |
+| section: right face | part cut at x = 39.5: 1626 to 1659 mm², 1 outline, 2 holes | 1% covers curves cut into flat pieces. A missing or wrongly sized feature changes this area by more. |
+| section: front face | part cut at y = -29.5: 2298 to 2345 mm², 1 outline, 1 hole | 1% covers curves cut into flat pieces. A missing or wrongly sized feature changes this area by more. |
+| section: back face | part cut at y = 29.5: 2298 to 2345 mm², 1 outline, 1 hole | 1% covers curves cut into flat pieces. A missing or wrongly sized feature changes this area by more. |
+| line: both flows where they cross | part from -12, 0, -5 to -12, 0, 35: 5 material, 10 air, 2.5 material, 10 air, 2.5 material within 0.1 | The curve becomes flat pieces up to 0.05 mm inside or outside the true circle on each side, so 0.1 mm covers both sides. |
+| line: branches near the outlets | part from 38, -35, 10 to 38, 35, 10: 9.057 material, 10.024 air, 21.838 material, 10.024 air, 9.057 material within 0.1 | The curve becomes flat pieces up to 0.05 mm inside or outside the true circle on each side, so 0.1 mm covers both sides. |
+| points: S-shaped branches | part: material at (20, 0, 10) (20, 14.5, 10) (20, -14.5, 10), air at (-39, 0, 10) (-20, 0, 10) (0, 0, 10) (10, 1.779, 10) (10, -1.779, 10) (20, 8, 10) (20, -8, 10) (30, 14.221, 10) (30, -14.221, 10) (39, 15.983, 10) (39, -15.983, 10) | The points lie on the middle lines of the channels, or at least 1 mm beside the channels. |
+| points: arched channel | part: material at (-12, -15, 24) (-12, 15, 24) (-12, 15, 9), air at (-12, 0, 22.5) (-12, 0, 22.5) (-12, 5, 21.9) (-12, -5, 21.9) (-12, 10, 19.983) (-12, -10, 19.983) (-12, 15, 16.25) (-12, -15, 16.25) (-12, 20, 12.517) (-12, -20, 12.517) (-12, 25, 10.6) (-12, -25, 10.6) (-12, 29, 10.024) (-12, -29, 10.024) | The points lie on the middle line of the channel, or at least 1 mm beside the channel. |
+| thin: part | at most 0.4% of the surface of part has less than 2.2 mm behind it | The thinnest places are 2.5 mm above and below the arch. 0.4% covers the sharp wedge where the branches part. |
+| overhang: part | at most 1700 mm² of part hangs more than 50° from upright | The ceilings of the lying round channels hang more than 50° from upright over 7 mm of their 31 mm around. That is 190 mm of channel and prints as a small arch. |
+
+</details>
+
+### Crank that moves a slider
+
+`crank-slider`
+
+A small working model that turns a rotation into a back-and-forth movement: a base with rails, a crank wheel, a connecting rod and a slider that the rails hold down.
+
+- Base plate 140 x 50 x 5 mm, with a post 8 mm across that ends at z = 11.4
+- Crank wheel 40 mm across from z = 5.4 to 11.4, bore 8.4 mm, with a pin 6 mm across, 15 mm from the axis, that ends at z = 17.2
+- Rod from z = 11.8 to 16.8, 12 mm wide with round ends, two holes 6.4 mm across and 50 mm apart
+- Slider 24 mm long from z = 5.4 to 11.4. It is 20 mm wide up to z = 7.7, narrows at 45° to 16 mm at z = 9.7, and carries a pin 6 mm across in its middle that ends at z = 17.2
+- Two rails 66 mm long and 11.4 mm tall. Their outsides are 28.6 mm apart. Inside, they are 20.6 mm apart up to z = 8, close in at 45° to 16.6 mm at z = 10, and go straight up from there
+
+**Placement.** All parts where they belong in the finished model, with the crank pin and the slider as far toward +x as they go. Crank axis along z through x = y = 0. Base plate from x = -30 to 110 with y = 0 in its middle and its underside at z = 0. Rails from x = 24 to 90.
+
+**What it does.** One turn of the crank moves the slider 30 mm back and forth. Nothing jams and the slider cannot lift off.
+
+**Deliver.** A folder with `base.stl`, `crank.stl`, `rod.stl`, `slider.stl`.
+
+<details><summary>28 facts</summary>
+
+| Fact | Wanted | Why these numbers |
+| --- | --- | --- |
+| bodies: base | 1 separate body in base | A count has no tolerance. |
+| bodies: crank | 1 separate body in crank | A count has no tolerance. |
+| bodies: rod | 1 separate body in rod | A count has no tolerance. |
+| bodies: slider | 1 separate body in slider | A count has no tolerance. |
+| tunnels: base | 0 ways through base | A count has no tolerance. |
+| tunnels: crank | 1 way through crank | A count has no tolerance. |
+| tunnels: rod | 2 ways through rod | A count has no tolerance. |
+| tunnels: slider | 0 ways through slider | A count has no tolerance. |
+| bounds: base | base from -30, -25, 0 to 110, 25, 11.4 within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
+| bounds: crank | crank from -20, -20, 5.4 to 20, 20, 17.2 within 0.1 | The curve becomes flat pieces up to 0.05 mm inside or outside the true circle on each side, so 0.1 mm covers both sides. |
+| bounds: rod | rod from 9, -6, 11.8 to 71, 6, 16.8 within 0.1 | The curve becomes flat pieces up to 0.05 mm inside or outside the true circle on each side, so 0.1 mm covers both sides. |
+| bounds: slider | slider from 53, -10, 5.4 to 77, 10, 17.2 within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
+| volume: base | base of 38941 to 39728 mm³ | 1% covers curves cut into flat pieces. It is less than the smallest feature that this fact has to notice, or another fact counts that feature. |
+| volume: crank | crank of 7298 to 7445 mm³ | 1% covers curves cut into flat pieces. It is less than the smallest feature that this fact has to notice, or another fact counts that feature. |
+| volume: rod | rod of 3211 to 3276 mm³ | 1% covers curves cut into flat pieces. It is less than the smallest feature that this fact has to notice, or another fact counts that feature. |
+| volume: slider | slider of 2757 to 2813 mm³ | 1% covers curves cut into flat pieces. It is less than the smallest feature that this fact has to notice, or another fact counts that feature. |
+| section: rails | base cut at x = 60: 307.7 to 313.9 mm², 1 outline, 0 holes | 1% covers curves cut into flat pieces. A missing or wrongly sized feature changes this area by more. |
+| section: slider | slider cut at x = 55: 108.1 to 110.3 mm², 1 outline, 0 holes | 1% covers curves cut into flat pieces. A missing or wrongly sized feature changes this area by more. |
+| gap: slider in its rails | 0.25 to 0.32 mm between base and slider | The drawn gap is 0.3 mm between upright faces. All faces are flat, so there is little to allow for. |
+| gap: crank on its post | 0.12 to 0.25 mm between base and crank | The drawn gap is 0.2 mm. Flat pieces may cost 0.05 mm on each part. |
+| gap: rod on the crank | 0.12 to 0.25 mm between crank and rod | The drawn gap is 0.2 mm. Flat pieces may cost 0.05 mm on each part. |
+| gap: rod on the slider | 0.12 to 0.25 mm between rod and slider | The drawn gap is 0.2 mm. Flat pieces may cost 0.05 mm on each part. |
+| free: one turn of the crank | at least 0.1 mm between base and crank, base and rod, base and slider, crank and rod, rod and slider, crank and slider all the way | All drawn gaps are 0.2 mm or more. Flat pieces may cost 0.05 mm on each part. |
+| blocked: rails hold the slider | base and slider stop each other: 1.5 mm up, 1 mm sideways | The gaps are 0.3 mm sideways and 0.6 mm up. |
+| blocked: crank moves the rod | crank and rod stop each other: 15° alone | 15° take the pin 3.9 mm away from the rod, which has 0.2 mm of room. |
+| blocked: rod moves the slider | rod and slider stop each other: 1 mm along x | The pin has 0.2 mm of room in the rod. |
+| overhang: base | at most 5 mm² of base hangs more than 50° from upright | The rails close in at 45°. 5 mm² covers slivers in the mesh. |
+| overhang: slider | at most 5 mm² of slider hangs more than 50° from upright | Everything rises straight up or leans inward. 5 mm² covers slivers in the mesh. |
 
 </details>

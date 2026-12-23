@@ -33,9 +33,13 @@ export const cap = (r: number, d: number) => r * r * acos(d / r) - d * sqrt(r * 
  * A spur gear with involute teeth. At radius r, a tooth is as wide as the involute says, and straight below the base circle.
  * `thinner` is taken off the width of each tooth at the pitch circle
  */
-export function gearArea(teeth: number, module: number, thinner: number, pressure = 20): number {
-  const pitch = (module * teeth) / 2, base = pitch * cos((pressure * PI) / 180), root = pitch - 1.25 * module, tip = pitch + module;
+export const gearArea = (teeth: number, module: number, thinner: number): number => toothed(teeth, module, -thinner, 1.25, 1);
+/** The opening of a ring gear. The spaces between its teeth have the shape of teeth, wider by `thinner` */
+export const ringOpening = (teeth: number, module: number, thinner: number): number => toothed(teeth, module, thinner, 1, 1.25);
+
+function toothed(teeth: number, module: number, wider: number, below: number, above: number): number {
+  const pitch = (module * teeth) / 2, base = pitch * cos(PI / 9), root = pitch - below * module, tip = pitch + above * module;
   const involute = (r: number) => { const a = acos(Math.min(1, base / r)); return tan(a) - a; };
-  const half = (r: number) => PI / (2 * teeth) - thinner / (2 * pitch) + involute(pitch) - involute(r);
+  const half = (r: number) => PI / (2 * teeth) + wider / (2 * pitch) + involute(pitch) - involute(r);
   return disk(root) + teeth * sum(root, tip, 4000, (r) => 2 * r * half(r));
 }

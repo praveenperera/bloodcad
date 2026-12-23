@@ -63,7 +63,7 @@ export const level2: Target[] = [
     files: ["part"],
     facts: [
       bodies(1), tunnels(1), bounds([-35, -12, 0], [35, 12, 4.2]),
-      volume((rounded(70, 24, 4) - disk(2.5)) * 3 + 230, "part", 0.03, "The letters add between 100 and 370 mm³, which depends on the typeface. 3% allows for all of that and nothing more."),
+      { ...volume((rounded(70, 24, 4) - disk(2.5)) * 3 + 230, "part", 0.03, "The letters add between 100 and 370 mm³, which depends on the typeface. 3% allows for all of that and nothing more."), estimate: true } as Target["facts"][number],
       section("tag", "z", 1.5, rounded(70, 24, 4) - disk(2.5), 1, 1),
       { ...section("letters", "z", 3.6, 210, 4, 5, "part", 0.55, "Strokes of 1.6 to 3 mm give 95 to 325 mm² for these letters. B and 8 have two openings, O has one and X none, in any typeface that fits the request. Round letters may stand 0.4 mm above and below the straight ones."), holesInEach: [2, 1, 0, 2], reach: { y: [-6, 6, 0.4] } } as Target["facts"][number],
       line("string hole", [-29, -15, 1.5], [-29, 15, 1.5], [9.5, 5, 9.5], 0.1),

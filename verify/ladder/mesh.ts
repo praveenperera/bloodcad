@@ -415,3 +415,18 @@ export function bedArea(t: Triangles): number {
   for (let i = 0; i < t.length / 9; i++) if ([0, 1, 2].every((j) => corner(t, i, j)[2] < floor + 0.05)) sum += Math.max(0, -facing(t, i)[2]) / 2;
   return sum;
 }
+
+/** The length of all edges where the surface bends by more than `degrees` */
+export function sharpLength(t: Triangles, degrees: number): number {
+  const limit = Math.cos((degrees * Math.PI) / 180), first = new Map<string, number>();
+  let sum = 0;
+  for (let i = 0; i < t.length / 9; i++) for (let j = 0; j < 3; j++) {
+    const a = corner(t, i, j), b = corner(t, i, (j + 1) % 3), other = first.get(`${b}|${a}`);
+    if (other === undefined) { first.set(`${a}|${b}`, i); continue; }
+    const n = facing(t, i), m = facing(t, other), size = length(n) * length(m), long = length(sub(b, a));
+    // a sliver has no direction worth trusting: its height is below what the file can hold
+    if (Math.min(length(n), length(m)) < 2e-4 * long) continue;
+    if (dot(n, m) < limit * size) sum += long;
+  }
+  return sum;
+}

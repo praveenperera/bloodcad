@@ -2,7 +2,7 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { gapBetween } from "./gap.ts";
-import { bedArea, boundsOf, hangingArea, moved, readStl, sectionOf, solidOf, thinShare, volumeOf, type Solid, type Tree, type Triangles } from "./mesh.ts";
+import { bedArea, boundsOf, hangingArea, moved, readStl, sectionOf, sharpLength, solidOf, thinShare, volumeOf, type Solid, type Tree, type Triangles } from "./mesh.ts";
 import { cross, dot, STILL, then, turn, unit, type Move, type Vec } from "./vec.ts";
 
 export type Axis = "x" | "y" | "z";
@@ -22,7 +22,8 @@ export type Fact = { id: string; why: string } & (
   /** Ways through the material, counted by topology: a plate has one for each hole, a ring has one */
   | { kind: "tunnels"; piece: string; count: number }
   | { kind: "bounds"; file: string; low: Vec; high: Vec; tolerance: number }
-  | { kind: "volume"; piece: string; range: Range }
+  /** An `estimate` stands in for a volume that the request leaves partly open */
+  | { kind: "volume"; piece: string; range: Range; estimate?: true }
   /**
    * The cut face where `axis` is `at`, with its area, its separate outlines and the holes in them.
    * `holesInEach` counts the holes of each outline from left to right, and `reach` is how far the cut goes along other axes
@@ -33,6 +34,8 @@ export type Fact = { id: string; why: string } & (
   | { kind: "points"; file: string; inside: Vec[]; outside: Vec[] }
   /** The share of the surface that may have less than `limit` of material behind it */
   | { kind: "thin"; file: string; limit: number; share: number }
+  /** The length of edges that may bend by more than `degrees`, so that everything else has to be smooth */
+  | { kind: "sharp"; file: string; degrees: number; length: number }
   /** The area that may hang more than `degrees` from upright when printed */
   | { kind: "overhang"; file: string; degrees: number; area: number }
   | { kind: "bed"; file: string; area: number }
@@ -226,6 +229,7 @@ export function check(target: Target, delivery: Delivery, effort: Effort = QUICK
         return say(wrong.length === 0, wrong.length ? wrong.join("; ") : "all as wanted");
       }
       case "thin": { const share = thinShare(solids.get(fact.file)!, fact.limit, effort.points); return say(share <= fact.share, `${n(share * 100)}%`); }
+      case "sharp": { const long = sharpLength(solids.get(fact.file)!.triangles, fact.degrees); return say(long <= fact.length, `${n(long)} mm`); }
       case "overhang": { const area = hangingArea(printed.get(fact.file)!, fact.degrees); return say(area <= fact.area, `${n(area)} mm²`); }
       case "bed": { const area = bedArea(printed.get(fact.file)!); return say(area >= fact.area, `${n(area)} mm²`); }
       case "gap": { const room = gap(fact.between, fact.pose ?? {}, FAR); return say(within(room, fact.range), room === FAR ? `${FAR} or more` : n(room)); }
@@ -279,6 +283,7 @@ export function wanted(fact: Fact): string {
     case "line": return `${fact.file} from ${list(fact.from)} to ${list(fact.to)}: ${fact.lengths.map((x, i) => `${n(x)} ${i % 2 ? "air" : "material"}`).join(", ")} within ${fact.tolerance}`;
     case "points": return `${fact.file}: ${[fact.inside.length ? `material at ${fact.inside.map((p) => `(${list(p)})`).join(" ")}` : "", fact.outside.length ? `air at ${fact.outside.map((p) => `(${list(p)})`).join(" ")}` : ""].filter(Boolean).join(", ")}`;
     case "thin": return `at most ${n(fact.share * 100)}% of the surface of ${fact.file} has less than ${fact.limit} mm behind it`;
+    case "sharp": return `at most ${n(fact.length)} mm of edges on ${fact.file} that bend by more than ${fact.degrees}°`;
     case "overhang": return `at most ${n(fact.area)} mm² of ${fact.file} hangs more than ${fact.degrees}° from upright`;
     case "bed": return `at least ${n(fact.area)} mm² of ${fact.file} on the bed`;
     case "gap": return `${range(fact.range)} mm between ${fact.between.join(" and ")}${fact.pose ? " in this position" : ""}`;

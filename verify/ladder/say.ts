@@ -22,6 +22,7 @@ export const line = (name: string, from: Vec, to: Vec, lengths: number[], tolera
   ({ kind: "line", id: id("line", name), file, from, to, lengths, tolerance, why });
 export const points = (name: string, inside: Vec[], outside: Vec[], why: string, file = "part"): Fact => ({ kind: "points", id: id("points", name), file, inside, outside, why });
 export const thin = (limit: number, share: number, why: string, file = "part"): Fact => ({ kind: "thin", id: id("thin", file), file, limit, share, why });
+export const sharp = (length: number, why: string, file = "part", degrees = 45): Fact => ({ kind: "sharp", id: id("sharp", file), file, degrees, length, why });
 export const overhang = (area: number, why: string, file = "part", degrees = 50): Fact => ({ kind: "overhang", id: id("overhang", file), file, degrees, area, why });
 export const bed = (area: number, why: string, file = "part"): Fact => ({ kind: "bed", id: id("bed", file), file, area, why });
 export const gap = (name: string, between: [string, string], range: Range, why: string, pose?: Pose): Fact => ({ kind: "gap", id: id("gap", name), between, range, why, pose });

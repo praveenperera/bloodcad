@@ -1,7 +1,7 @@
 // short names for the brepjs calls that the reference models share
 import * as brep from "brepjs/quick";
 import type { Triangles } from "../mesh.ts";
-import type { Move, Vec } from "../vec.ts";
+import type { Vec } from "../vec.ts";
 
 export type Shape = any;
 const { unwrap } = brep;
@@ -44,6 +44,13 @@ export function lathe(points: [number, number][]): Shape {
   for (const p of points.slice(1)) pen.lineTo(p);
   return (pen.close().sketchOnPlane("XZ") as any).revolve([0, 0, 1], { origin: [0, 0, 0] });
 }
+/** A screw thread on the outside of `radius`, or pointing inward from it. `root` and `crest` are the widths of the ridge at its foot and top */
+export const ridge = (o: { radius: number; pitch: number; height: number; depth: number; root: number; crest: number; inward?: boolean; from: number }): Shape =>
+  slide(unwrap(brep.thread({
+    radius: o.radius, pitch: o.pitch, height: o.height, depth: o.depth, toothHalfWidth: o.root / 2, crest: o.crest / 2, inward: o.inward ?? false,
+    // brepjs joins the sections with straight pieces, so there have to be enough to stay within 0.045 mm of the curve
+    sectionsPerTurn: Math.ceil(Math.PI / Math.acos(1 - 0.045 / o.radius)),
+  })), 0, 0, o.from);
 /** Rounds the edges that `pick` says yes to */
 export function round(s: Shape, radius: number, pick?: (middle: Vec, edge: Shape) => boolean): Shape {
   const edges = brep.getEdges(s).filter((e: any) => !pick || pick(brep.curvePointAt(e, 0.5) as Vec, e));
@@ -66,6 +73,4 @@ export function trianglesOf(shapes: Shape | Shape[], { off, turn }: Fineness = F
   return out;
 }
 
-export const placed = (s: Shape, move: Move): Shape =>
-  unwrap(brep.applyMatrix(s, [...move[0], move[3][0], ...move[1], move[3][1], ...move[2], move[3][2], 0, 0, 0, 1] as any));
 export { brep };

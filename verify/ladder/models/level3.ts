@@ -1,11 +1,8 @@
-import { block, brep, common, cut, join, model, prismY, rod, slide, type Shape } from "./kit.ts";
+import { block, brep, common, cut, join, model, prismY, ridge, rod, slide, type Shape } from "./kit.ts";
 
 const { unwrap } = brep;
 
-/** The ridge of the jar thread, on the outside of `root` or pointing inward from it */
-function ridge(root: number, inward: boolean, from: number): Shape {
-  return slide(unwrap(brep.thread({ radius: root, pitch: 4, height: 10, depth: 1.5, toothHalfWidth: 1.3, crest: 0.4, inward, sectionsPerTurn: 24 })), 0, 0, from);
-}
+const jarRidge = { pitch: 4, height: 10, depth: 1.5, root: 2.6, crest: 0.8 };
 /** Four slanted sides between a rectangle at z = a and one at z = b */
 function tapered(x: number, y: number, a: number, x2: number, y2: number, b: number): Shape {
   const at = (w: number, d: number, z: number) => (brep.drawRectangle(w, d).sketchOnPlane("XY", z) as any);
@@ -18,8 +15,8 @@ export const level3 = {
     build: (flaw) => {
       const shell = cut(join(rod(30, 36), rod(26, 50)), rod(23.5, 60, [0, 0, 3]));
       const cap = cut(rod(32, 16, [0, 0, 37.4]), rod(flaw === "tight thread" ? 27.6 : 28, 13.01, [0, 0, 37.39]));
-      const lid = flaw === "no thread" ? cap : join(cap, ridge(flaw === "tight thread" ? 27.6 : 28, true, 40.5));
-      return { jar: join(shell, ridge(26, false, 38.5)), lid };
+      const lid = flaw === "no thread" ? cap : join(cap, ridge({ ...jarRidge, radius: flaw === "tight thread" ? 27.6 : 28, inward: true, from: 40.5 }));
+      return { jar: join(shell, ridge({ ...jarRidge, radius: 26, from: 38.5 })), lid };
     },
     flaws: {
       "no thread": { what: "the lid has no thread", caughtBy: ["volume: lid", "blocked: lid holds"] },

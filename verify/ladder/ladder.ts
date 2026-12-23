@@ -4,8 +4,10 @@ import type { Model } from "./models/kit.ts";
 import { level1 } from "./targets/level1.ts";
 import { level2 } from "./targets/level2.ts";
 import { level3 } from "./targets/level3.ts";
+import { level4 } from "./targets/level4.ts";
+import { level5 } from "./targets/level5.ts";
 
-export const targets: Target[] = [...level1, ...level2, ...level3];
+export const targets: Target[] = [...level1, ...level2, ...level3, ...level4, ...level5];
 
 export function targetOf(id: string): Target {
   const found = targets.find((target) => target.id === id);
