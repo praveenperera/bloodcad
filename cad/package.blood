@@ -5,4 +5,5 @@ Package {
     src: "."
     caps: []
     deps: []
+    test_caps: [.Fs]
 }
