@@ -43,13 +43,24 @@ export const undo = (m: Move): Move => {
 /** Everything that stands still around a loose body */
 export type Still = { tree: Tree }[];
 
+/** A box around a moved body, as the box around its moved box */
+function boxAt({ tree: { boxes } }: Body, move: Move): number[] {
+  const middle = place(move, [0, 1, 2].map((k) => (boxes[k] + boxes[k + 3]) / 2) as unknown as Vec), half = [0, 1, 2].map((k) => (boxes[k + 3] - boxes[k]) / 2);
+  const reach = [0, 1, 2].map((k) => Math.abs(move[k][0]) * half[0] + Math.abs(move[k][1]) * half[1] + Math.abs(move[k][2]) * half[2]);
+  return [...reach.map((r, k) => middle[k] - r), ...reach.map((r, k) => middle[k] + r)];
+}
+/** How far two boxes are apart. The bodies in them are at least as far */
+const apart = (a: ArrayLike<number>, b: ArrayLike<number>): number => Math.hypot(...[0, 1, 2].map((k) => Math.max(0, a[k] - b[k + 3], b[k] - a[k + 3])));
+
 /** How far a moved body is from all that stands still, up to `most`. It is 0 if it touches or overlaps something */
 export function roomAt(body: Body, move: Move, still: Still, most: number, enough = 0): number {
   let least = most;
   // moving a tree costs as much as it has triangles, so the smaller one moves
   let own: Tree | undefined, back: Move | undefined;
+  const around = boxAt(body, move);
   for (const { tree } of still) {
     if (least <= enough) break;
+    if (apart(around, tree.boxes) >= least) continue;
     const small = body.triangles.length <= tree.triangles.length;
     const there = small ? (own ??= body.tree.moved(move)) : tree.moved((back ??= undo(move)));
     let closest = body.closest.get(tree);
