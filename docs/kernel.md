@@ -77,6 +77,8 @@ and fails with `Tangled` if cleaning with a finer speck does not help. It also
 refuses a skin: two faces that lie on each other and look opposite ways, with
 nothing between them. A skin does not change the volume, so only a search finds it.
 If the first solid cannot be moved without such a flaw, the second one is moved instead.
+A triangle on a face that both share then has the name of the first solid if its middle
+lies on that one, so such a name can end up to a triangle beside the true border.
 
 **Parts made in many steps.** Two Booleans can be right one by one and still
 leave a flaw where the third one ends on their faces. `stress arrays` makes such

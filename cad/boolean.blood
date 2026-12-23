@@ -124,11 +124,38 @@ fn combine(p: Solid, q: Solid, op: Operation) -> Solid fails { ShapeError } {
         .Ok(made) => made
         .Err(e) => {
             if e != .Tangled { fail e }
-            let .Ok(made) = (try combine_moving_first(q, p, op.turned())) else { fail e }
-            Solid { faces: made.faces.with_last_first(q.face_count()), ..made }
+            (try combine_moving_second(p, q, op)).ok() ?? fail e
         }
     }
 }
+
+/// Where flush faces of both lie on each other, the result has them from the solid that moved. The name has to
+/// come from the first solid either way
+fn combine_moving_second(p: Solid, q: Solid, op: Operation) -> Solid fails { ShapeError } {
+    let made = combine_moving_first(q, p, op.turned())?
+    let faces = made.faces.with_last_first(q.face_count())
+    let tree = p.tree(FLUSH)
+    let stack: Vec<u64> = []
+    let near: Vec<u64> = []
+    for t in 0..made.triangle_count() {
+        if faces.of[t].index < p.face_count() { continue }
+        // one name for each triangle, so its middle decides
+        let at = made.triangle(t)
+        let middle = at[0].plus(at[1]).plus(at[2]).times(1.0 / 3.0)
+        let up = made.normal(t).unit()
+        tree.neighbors(Bounds { low: middle, high: middle }, mut stack, mut near)
+        for f in near {
+            let below = p.triangle(f)
+            if p.normal(f).unit().dot(up) < 0.999999 || point_gap2(middle, below[0], below[1], below[2]) > FLUSH * FLUSH { continue }
+            faces.of[t] = p.faces.of[f]
+            break
+        }
+    }
+    Solid { faces, ..made }
+}
+
+/// Faces closer than this count as flush when a triangle gets its name. Above the hair and what cleaning moves
+const FLUSH: f64 = 4.0 * HAIR
 
 fn combine_moving_first(p: Solid, q: Solid, op: Operation) -> Solid fails { ShapeError } {
     let a = p.bounds()

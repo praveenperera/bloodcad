@@ -71,3 +71,27 @@ test "the judge notices a triangle under the wrong face number" {
     v.trace(.Solid(cad.cut(c.q, c.p)?), c, true, 1)
     assert v.named == 48 && v.misnamed > 12
 }
+
+test "a face that both solids share keeps the first color when the second one had to move" {
+    // a union that fails when the first solid moves, and a cube far off that both have
+    let original = build(.TurnedGrid, 4072454)?
+    let extra = cad.box(2.0, 2.0, 2.0, .Corner(cad.v3(100.0, 100.0, 100.0)))?
+    let p = cad.union(original.p, extra)?
+    let q = cad.union(original.q, extra)?
+    let red = cad.Color { red: 255, green: 0, blue: 0 }
+    let blue = cad.Color { red: 0, green: 0, blue: 255 }
+    let result = p.painted().with_color(red).union(q.painted().with_color(blue))?
+    let s = result.solid()
+    let colors = result.triangle_colors()
+    let wrong: u64 = 0
+    let area: f64 = 0.0
+    let seen: u64 = 0
+    for t in 0..s.triangle_count() {
+        if corner(s, 3 * t).x < 99.0 { continue }
+        seen += 1
+        area += area_vector(s, t).len() / 2.0
+        if colors[t] != .Some(red) { wrong += 1 }
+    }
+    assert seen == 12 && (area - 24.0).abs() < 1e-9
+    assert wrong == 0
+}

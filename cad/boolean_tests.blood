@@ -181,19 +181,32 @@ fn face_areas(s: Solid) -> Vec<f64> {
 }
 
 test "a Boolean gives the same solid and faces whichever solid moves" {
-    let p = box(10.0, 8.0, 6.0)?
-    let q = cylinder(2.0, 9.0)?.moved(Affine.shift(v3(4.0, 3.0, 1.0)))?
-    let pin = q.volume() / 9.0
-    let want = [480.0 + 4.0 * pin, 480.0 - 5.0 * pin, 5.0 * pin]
+    let block = box(10.0, 8.0, 6.0)?
+    let pin = cylinder(2.0, 9.0)?.moved(Affine.shift(v3(4.0, 3.0, 1.0)))?
+    let foot = pin.volume() / 9.0
+    let tile = box(5.0, 4.0, 3.0)?
+    let post = box(5.0, 4.0, 3.0)?.moved(Affine.shift(v3(0.0, 0.0, 6.0)))?
+    let twin = box(10.0, 8.0, 6.0)?
+    // a pin through the top, a tile flush with three faces, a post that stands on the top, and a copy
+    let pairs = [
+        (pin, [480.0 + 4.0 * foot, 480.0 - 5.0 * foot, 5.0 * foot]), (tile, [480.0, 420.0, 60.0]),
+        (post, [540.0, 480.0, 0.0]), (twin, [480.0, 0.0, 480.0]),
+    ]
     let ops: [Operation; 3] = [.Union, .Cut, .Intersect]
-    for i in 0..3 {
-        let one = combine_moving_first(p, q, ops[i])?
-        let turned = combine_moving_first(q, p, ops[i].turned())?
-        let other = Solid { faces: turned.faces.with_last_first(q.face_count()), ..turned }
-        assert near(one.volume(), want[i], 1e-6) && near(other.volume(), want[i], 1e-6)
-        let (areas, others) = (face_areas(one), face_areas(other))
-        assert areas.len() == p.face_count() + q.face_count() && others.len() == areas.len()
-        for k in 0..areas.len() { assert near(areas[k], others[k], 1e-6) && one.faces.surfaces[k].is_flush_with(other.faces.surfaces[k]) }
-        assert others[0] + others[p.face_count()] > 0.0
+    for pair in pairs {
+        let q = pair.0
+        for i in 0..3 {
+            let first = try combine_moving_first(block, q, ops[i])
+            let second = try combine_moving_second(block, q, ops[i])
+            if pair.1[i] == 0.0 {
+                assert first.err() == .Some(.Nothing) && second.err() == .Some(.Nothing)
+                continue
+            }
+            let (one, other) = (first?, second?)
+            assert near(one.volume(), pair.1[i], 1e-6) && near(other.volume(), pair.1[i], 1e-6)
+            let (areas, others) = (face_areas(one), face_areas(other))
+            assert areas.len() == block.face_count() + q.face_count() && others.len() == areas.len()
+            for k in 0..areas.len() { assert near(areas[k], others[k], 1e-6) && one.faces.surfaces[k].is_flush_with(other.faces.surfaces[k]) }
+        }
     }
 }
