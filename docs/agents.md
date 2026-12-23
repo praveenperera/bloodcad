@@ -106,7 +106,7 @@ build/bitstand export bits=8 --out out/bitstand
 printer: no profile, so its bed, fits and allowances are defaults. Nobody has measured them on your printer
 bitstand
   part stand: 109.6 x 18.95 x 25 mm, 44767.4 mm3, plate 1, thinnest wall 2 mm at (-48.0819, -2.1154, 1)
-  9 checks passed
+  10 checks passed
 ```
 
 Give the person `out/bitstand/bitstand.3mf` for OrcaSlicer. Changing a dimension needs no new
