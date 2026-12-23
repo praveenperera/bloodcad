@@ -261,6 +261,40 @@ test "repair closes holes, turns meshes around and joins crossing shells" {
     }
 }
 
+test "repair goes on without thin parts when told to" {
+    provide { std.tasks.PoolTasks } {
+        // a block with a fin and a separate grain, both thinner than the cells
+        let block = centered(10.0, 10.0, 10.0)?
+        let all = union(block, box(0.1, 6.0, 6.0, .Center(v3(5.05, 0.0, 0.0)))?)?.group([box(0.2, 0.2, 0.2, .Center(v3(20.0, 0.0, 0.0)))?])?
+        let cells = Sampling.cell(0.5)?
+        // a closed mesh and one with a hole take different ways
+        for skip in [0u64, 1] {
+            let m = Mesh.new(all.points.clone(), all.corners[(3 * skip)..].to_vec())?
+            assert (try m.voxel_repair(cells)).err() == .Some(ImplicitError.TooThin)
+            let s = m.voxel_repair(cells, .LeaveOut)?
+            assert voxel_sound(s) && s.shell_count() == 1 && voxel_miss(s, 1000.0) < 0.02
+        }
+    }
+}
+
+test "the skin over a hole ends at the outermost points" {
+    provide { std.tasks.PoolTasks } {
+        // two cups without a bottom, one inside the other. Just below them both count, which makes more than one half
+        let (points, corners): (Vec<V3>, Vec<u64>) = ([], [])
+        for wide in [20.0f64, 16.0] {
+            let one = box(wide, wide, 6.0, .Center(v3(0.0, 0.0, wide / 20.0 - 1.0)))?
+            for t in 0..12 {
+                let own = one.triangle(t)
+                if own.all({ p => p.z < 0.0 }) { continue }
+                for p in own { corners.push(points.len()); points.push(v3(p.x, p.y, p.z.max(-3.0))) }
+            }
+        }
+        let s = Mesh.new(move points, move corners)?.voxel_repair(Sampling.cell(0.5)?)?
+        // between the two rims only one counts, so the skin bends up there
+        assert voxel_sound(s) && s.volume() > 2200.0 && s.volume() < 2400.0 && (s.bounds().low.z + 3.0).abs() < 1e-2
+    }
+}
+
 test "sizes from 1 to 400 mm come out the same" {
     provide { std.tasks.PoolTasks } {
         for size in [1.0f64, 20.0, 400.0] {
@@ -673,5 +707,31 @@ test "a ball that an offset leaves smaller than two cells stays" {
         let field = pair.to_field(Sampling.cell(1.0)?)?
         field.offset(-1.5)?
         assert field.to_solid()?.shell_count() == 2
+    }
+}
+
+test "a grid repair turns surfaces that face the wrong way" {
+    provide { std.tasks.PoolTasks } {
+        let cells = Sampling.cell(0.5)?
+        let (one, two) = (box(10.0, 10.0, 10.0, .Center(v3(0.0, 0.0, 5.0)))?, box(10.0, 10.0, 10.0, .Center(v3(5.0, 5.0, 2.0)))?)
+        let ball = sphere(10.0)?
+        let hollow = cut(box(10.0, 10.0, 10.0, .Center(v3(0.0, 0.0, 5.0)))?, box(6.0, 6.0, 6.0, .Center(v3(0.0, 0.0, 5.0)))?)?
+        // two that overlap, a ball whose cap is turned, and a hollow box beside a good one, of which the hollow one is inside out
+        let overlapping: Vec<[V3; 3]> = [one.triangle(t) for t in 0..12]
+        for t in 0..12 { let c = two.triangle(t); overlapping.push([c[1], c[0], c[2]]) }
+        let capped: Vec<[V3; 3]> = []
+        for t in 0..ball.triangle_count() { let c = ball.triangle(t); capped.push(if c[0].z > 4.0 { [c[1], c[0], c[2]] } else { c }) }
+        let mixed: Vec<[V3; 3]> = [one.triangle(t) for t in 0..12]
+        for t in 0..hollow.triangle_count() {
+            let c = [p.plus(v3(20.0, 0.0, 0.0)) for p in hollow.triangle(t)]
+            mixed.push([c[1], c[0], c[2]])
+        }
+        for (name, places, volume) in [("overlapping", overlapping, 1825.0f64), ("capped", capped, ball.volume()), ("mixed", mixed, 1784.0)] {
+            for thin in [ThinParts.Refuse, .LeaveOut] {
+                let made = try Mesh.from_places(places)?.voxel_repair(cells, thin)
+                let got = if made.ok() is .Some(s) { s.volume() } else { -1.0 }
+                std.test.assert_eq("$name $got", near(got, volume, 0.02 * volume), true)
+            }
+        }
     }
 }
