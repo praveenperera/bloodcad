@@ -84,6 +84,7 @@ build runs three to twelve times faster:
 | `check` of a gearbox of five gears | 19 s | 4 s |
 | `check` of a grille with 1,129 holes | 14 s | 4 s |
 | `check` of a crank with its movement | 18 s | 2 s |
+| `check` of a cap with a thread in 240,000 triangles | 24 s | 7 s |
 
 In one real project, the tests of a part took 108 s in dev and 9 s in release. So the 40 seconds that the first release
 build takes longer come back after a few runs, or at once with a slow test. Dev is the better choice for a small program

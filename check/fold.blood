@@ -1,5 +1,9 @@
 namespace check
 
+/// Two triangles are back to back when the angle between their normals has no larger cosine than this. Sides of a wedge above
+/// 8 degrees are close along a line only, and a large part has many edges
+const OPPOSITE: f64 = -0.99
+
 /// How two triangles of one surface lie on each other, back to back
 enum Contact {
     Apart
@@ -279,13 +283,11 @@ fn kept_side(outline: [Point], base: Point, way: Point, sign: f64) -> Vec<Point>
 }
 
 fn Triangle.contact(a: Triangle, b: Triangle, deep: f64) -> Contact {
-    let shared: u64 = 0
-    for i in a.ids { for j in b.ids { if i == j { shared += 1 } } }
+    let shared = a.shared_corners(b)
     if shared == 3 { return .Fold }
     let n = a.at[1].minus(a.at[0]).cross(a.at[2].minus(a.at[0]))
     let m = b.at[1].minus(b.at[0]).cross(b.at[2].minus(b.at[0]))
-    // sides of a wedge above 8 degrees are close along a line only, and a large part has many edges
-    let is_opposite = n.dot(m) <= -0.99 * n.len() * m.len()
+    let is_opposite = n.dot(m) <= OPPOSITE * n.len() * m.len()
     if n.dot(m) >= 0.0 || shared < 2 && !is_opposite { return .Apart }
     // the smaller triangle is measured against the plane of the larger, which rounding tilts less
     let (up, on, other) = if n.len() >= m.len() { (n, a, b) } else { (m, b, a) }
