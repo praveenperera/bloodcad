@@ -1,5 +1,8 @@
 # Guide for agents
 
+**For a normal part, read [quick.md](quick.md) instead of this page.** It has a whole model, the traps and the calls. This
+page has the way of working, the limits of the printer and the meaning of each error.
+
 How to get from a description of a part to a checked file that OrcaSlicer opens.
 You need this repository, Linux x86-64 and a shell. No other knowledge of BloodCAD
 is assumed.
