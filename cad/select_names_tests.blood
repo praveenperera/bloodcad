@@ -209,15 +209,52 @@ test "names through offsets, drafts, stretches and bodies" {
 }
 
 test "faces that move onto one plane join their names there only" {
-    let base = box(30.0, 20.0, 10.0)?.named("base")?
-    let step = box(10.0, 20.0, 12.0, .Corner(v3(0.0, 0.0, 0.0)))?.named("step")?
-    let part = union(base, step)?
-    let level = try move_faces(part, part.choose_named(feature("base").end())?, 2.0)
-    // the faces meet at one height now, or the step is refused. Neither gives a wrong face
-    if level is .Ok(flat) {
-        assert (try flat.named_face(feature("base").end())).err() == .Some(.Joined { name: "base end", with: ["step"] })
-        assert top_of(flat.named_surface(feature("base").end())?) == 12.0
-    }
+    let left = box(20.0, 20.0, 5.0)?.named("left")?
+    let right = box(20.0, 20.0, 5.0, .Corner(v3(19.0, 0.0, 0.0)))?.named("right")?
+    let part = union(left, right)?
+    let top = feature("left").end()
+    assert near(part.choose_area(top)?, 400.0, 1e-9)
+    let wall = part.choose_named(feature("left").side(3, 4))?
+    // the tops were flush faces with a line between them, and moving a wall makes them one
+    let wider = move_faces(part, wall, 2.0)?
+    assert near(wider.volume(), 41.0 * 20.0 * 5.0, 1e-6)
+    assert top_of(wider.named_surface(top)?) == 5.0
+    assert (try wider.choose_named(top)).err() == .Some(.Joined { name: "left end", with: ["right"] })
+    assert near(wider.choose_area(feature("left").side(3, 4))?, 100.0, 1e-9)
+}
+
+test "a part of a face that a moved wall may have taken is no answer" {
+    let whole = two_as_one()?.simplified()?
+    let (top, near_end) = (feature("left").end(), feature("right").side(1, 4))
+    let wall = whole.choose_named(feature("left").side(3, 4))?
+    let refused = FaceNameError.Joined { name: "left end", with: ["right"] }
+    // nothing is left of the left box, from 25 on
+    let rest = move_faces(whole, wall, -25.0)?
+    assert near(rest.volume(), 14.0 * 20.0 * 5.0, 1e-6)
+    assert (try rest.named_surface(top)).err() == .Some(refused.clone())
+    // what the other wall adds does not make up for it
+    let along = move_faces(rest, rest.choose_named(near_end)?, 30.0)?
+    assert (try along.named_surface(top)).err() == .Some(refused.clone())
+    let first = move_faces(whole, whole.choose_named(near_end)?, 30.0)?
+    assert top_of(first.named_surface(top)?) == 5.0
+    assert (try move_faces(first, first.choose_named(feature("left").side(3, 4))?, -25.0)?.named_surface(top)).err() == .Some(refused)
+}
+
+test "a part of a face that went with a removed boss is no answer" {
+    // two towers on a plate that were one block, so their tops are one face in two pieces, and a block flush with the first
+    let plate = box(50.0, 20.0, 3.0)?.named("plate")?
+    let towers = cut(box(40.0, 10.0, 8.0, .Corner(v3(5.0, 5.0, 2.0)))?, box(20.0, 20.0, 20.0, .Corner(v3(15.0, 0.0, 0.0)))?)?.named("towers")?
+    let near_one = box(6.0, 10.0, 8.0, .Corner(v3(14.0, 5.0, 2.0)))?.named("near")?
+    let part = union(union(plate, towers)?, near_one)?.with_flush_faces_joined().simplified()?
+    let t = part.topology()?
+    let top = t.find_face(face_finder().facing(Z_AXIS).within(v3(4.0, 4.0, 9.0), v3(21.0, 16.0, 11.0)))?
+    assert near(top.area(), 150.0, 1e-6) && top_of(part.named_surface(feature("near").end())?) == 10.0
+    let boss: Vec<Face> = [t.faces[i].clone() for i in t.face_ids(face_finder().within(v3(4.0, 4.0, 2.0), v3(21.0, 16.0, 11.0)))?]
+    let left = remove_faces(part, t.pick_faces(boss)?)?
+    assert near(left.volume(), 50.0 * 20.0 * 3.0 + 10.0 * 10.0 * 7.0, 1e-6)
+    assert (try left.named_surface(feature("near").end())).err() == .Some(.Joined { name: "near end", with: ["towers"] })
+    // the plate covers the opening
+    assert top_of(left.named_surface(feature("plate").end())?) == 3.0
 }
 
 /// Two flush boxes as one, without a line between their tops. The left one is alone up to x = 19
@@ -302,6 +339,18 @@ test "a feature covers a face that its own parts became" {
     assert (try joined.choose_named(feature("block").side(0, 5))).err() == .Some(.Joined { name: "block side 0 of 5", with: [] })
 }
 
+test "a tag on a part of a face does not hide the others" {
+    let left = box(20.0, 20.0, 5.0)?
+    let tagged = left.painted().with_tag(left.topology()?.find_face(face_finder().facing(Z_AXIS))?.chosen(), "grip")?
+    let merged = union(tagged.solid(), box(20.0, 20.0, 5.0, .Corner(v3(19.0, 0.0, 0.0)))?)?.with_flush_faces_joined()
+    let p = merged.painted()
+    assert (try p.faces_tagged("grip")).err() == .Some(.NotFound)
+    let side = merged.topology()?.find_face(face_finder().facing(X_AXIS))?
+    let q = p.with_tag(side.chosen(), "grip")?
+    assert q.face_tags(side)? == ["grip"]
+    assert q.faces_tagged("grip")?.triangles_on(merged)? == side.triangles()
+}
+
 test "a tag that grows over a whole face selects it" {
     let left = box(20.0, 20.0, 5.0)?
     let tagged = left.painted().with_tag(left.topology()?.find_face(face_finder().facing(Z_AXIS))?.chosen(), "grip")?
@@ -315,6 +364,15 @@ test "new faces need the solid that was edited, also when it is a free shape" {
     let old = ellipsoid(2.0, 4.0, 6.0)?
     let other = union(ellipsoid(3.0, 5.0, 7.0, v3(30.0, 0.0, 0.0))?, box(5.0, 5.0, 5.0, .Corner(v3(60.0, 0.0, 0.0)))?)?
     assert (try other.with_new_faces_named("new", old)).err() == .Some(.NotAnEdit { name: "new" })
+    // a piece with a number of its own is not new, on a flat face and on a free one
+    let block = box(10.0, 10.0, 10.0)?
+    for s in [block, old.clone()] {
+        let piece = s.with_faces_named("piece", s.choose_faces([0])?)?
+        assert piece.face_count() == s.face_count() + 1
+        assert (try piece.with_new_faces_named("new", s)).err() == .Some(.NoNewFace { name: "new" })
+        let bored = cut(piece, cylinder(1.0, 40.0, .{ at: v3(0.5, 0.5, -20.0) })?)?.with_new_faces_named("new", s)?
+        assert bored.named_surface(feature("new"))? is .Cylinder { radius, .. } && radius == 1.0
+    }
     // the same after a real edit
     let flat = cut(old, box(10.0, 10.0, 10.0, .Corner(v3(-5.0, -5.0, 3.0)))?)?.with_new_faces_named("cap", old)?
     assert flat.named_surface(feature("cap"))? is .Flat { through, .. } && through.z == 3.0

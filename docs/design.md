@@ -253,8 +253,8 @@ shows how to use them, and [recipes.md](recipes.md#a-part-that-finds-its-faces-a
 
 | Call | Names |
 | --- | --- |
-| `solid.named("boss")` | All faces of the solid. On a sweep or primitive that nothing has changed but moves, also its parts: `start()`, `end()` and `side(n, of)` |
-| `solid.with_new_faces_named("foot", before)` | The faces that steps such as `fillet`, `shell` or `drill` added to `before`. Refused with `NotAnEdit` when the solid does not begin with the faces of `before` |
+| `solid.named("boss")` | All faces of the solid. On a sweep of one outline or a primitive that nothing has changed but moves, also its parts: `start()`, `end()` and `side(n, of)`. A drawing with several outlines makes several bodies, and none of these parts |
+| `solid.with_new_faces_named("foot", before)` | The faces that steps such as `fillet`, `shell` or `drill` added to `before`. Refused with `NotAnEdit` when the solid does not begin with the faces of `before`. After a `stretch`, the old faces on the side that moved count as new |
 | `solid.with_faces_named("seat", chosen)` | Chosen faces. For places that no step made on its own |
 
 `side(n, of)` says how many sides the outline has. When a size changes that count, the answer is `OtherSides` and not a
@@ -275,12 +275,13 @@ that builds a `Faces` has to say what becomes of the names, and `Faces.with_tria
 | --- | --- |
 | Moves, turns, mirrors | Stay. `start` stays the start, also upside down |
 | Booleans, `drill`, `pocket`, `boss`, `fillet`, `chamfer`, `shell`, `hollow` | Those of both solids. In a cut, the names of the tool go to the walls that it leaves, so a blind hole has the end or start of its drill as its floor |
-| `move_faces`, `draft`, `remove_faces` | Stay. Faces that come to lie in one plane become one, and their names cover a part of it |
+| `move_faces`, `draft` | Stay. Faces that come to lie in one plane become one, and their names cover a part of it |
+| `remove_faces` | Stay. The face around an opening covers it, with its names |
 | `stretch` | Stay on both sides. The piece between them has the names of the flat walls that it continues, and none beside a round wall |
 | `shell_around` | The inside of the wall has the names of the faces that lay there, as after a cut. The outside is new |
 | `offset`, `thicken` | All are gone. The surface is put together from pieces of a layer over many faces, and nothing tells which one a triangle belongs to |
 | Patterns, `mirror_join` | Every copy has them all. Name the copies apart before joining them, or ask for all |
-| `with_fewer_triangles` | Stay. A flat face that it takes for a part of a curve has no exact surface after that |
+| `with_fewer_triangles` | Stay. A flat face that it takes for a part of a curve has no exact surface after that. A named part of a joined face that is narrower than the allowed distance can go unnoticed |
 | Splitting into halves or bodies | Every piece knows all names, and those of the faces that it lacks are gone |
 | `with_faces_by_angle` | All are gone, as it makes new faces |
 | Files, fields, `hull` | None |
@@ -298,8 +299,8 @@ face has to be whole:
 | Nobody gave the name | `Unknown` | `Unknown` | `Unknown` |
 | Only triangles tell where it is, as for a free shape | `NotExact` | Its triangles | The face |
 
-`with_flush_faces_joined`, `stretch`, `move_faces` and `remove_faces` drop lines between flush faces, so nothing tells any longer
-which part of the joined face had the name. When a later cut or union makes that face smaller, the part with the name may be
+`with_flush_faces_joined`, `stretch`, `move_faces` and `draft` drop lines between flush faces, so nothing tells any longer
+which part of the joined face had the name. When a later step takes something off that face, the part with the name may be
 what went away, and `named_surface` answers `Joined` as well. A tag, a color or a new name on some triangles of the joined face
 splits it, and the pieces then count together. Give names after such a step, or ask for the surface before the cut.
 

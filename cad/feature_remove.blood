@@ -78,7 +78,10 @@ pub fn remove_faces(s: Solid, faces: ChosenFaces) -> Solid fails { FeatureError 
         }
         c = number[c]
     }
-    let closed = core(try Solid.from_triangles(move tidy, move corners, .Some(Faces { names: s.rows_now(), ..s.faces.clone() }.with_triangles(of))))?
+    // what covers the openings can be larger than the part of a face that went
+    let lost: Vec<bool> = Vec.filled(s.face_count(), false)
+    for t in 0..gone.len() { if gone[t] { lost[s.faces.of[t].index] = true } }
+    let closed = core(try Solid.from_triangles(move tidy, move corners, .Some(Faces { names: s.rows_without(lost), ..s.faces.clone() }.with_triangles(of))))?
     // the old rims leave points inside the flat faces
     (closed.with_names_measured().cleaned(SPECK) ?? fail .Shape(.Nothing)).proven()?
 }

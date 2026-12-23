@@ -148,9 +148,15 @@ pub fn Painted.face_tags(p: Painted, face: Face) -> Vec<str> fails { InspectErro
     p.solid.names_on(numbers)
 }
 
-/// The faces with a tag. Fails with `NotFound` when there are none. brepjs calls this `findFacesByTag`
+/// The faces that have a tag as a whole, as `face_tags` lists them. Fails with `NotFound` when there are none. brepjs calls this
+/// `findFacesByTag`
+///
+/// A tagged face that became one with an untagged neighbor does not count. `Solid.choose_named` fails when there is such a face
 pub fn Painted.faces_tagged(p: Painted, tag: str) -> ChosenFaces fails { InspectError } {
-    let Ok(chosen) = try p.solid.choose_named(feature(tag)) else { fail .NotFound }
+    let has: Vec<bool> = Vec.filled(p.solid.face_count(), false)
+    for r in p.solid.faces.names { if r.feature == tag && r.place is .Whole(n) { has[n.index] = true } }
+    let triangles = [t for t in 0..p.solid.triangle_count() if has[p.solid.faces.of[t].index]]
+    let Ok(chosen) = try p.solid.choose_faces(triangles) else { fail .NotFound }
     chosen
 }
 

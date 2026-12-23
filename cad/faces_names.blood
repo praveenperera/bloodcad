@@ -122,7 +122,7 @@ fn face_areas(points: [V3], corners: [u64], of: [FaceNumber], count: u64) -> Vec
 /// than they were, as nothing tells which part went away
 ///
 /// An edit that can make a face larger, by a larger scale as well, has to begin with these rows and end with
-/// `with_names_measured`
+/// `with_names_measured`. When it can take a part of the same face away, it needs `rows_without` too, as both can add up to nothing
 fn Solid.rows_now(s: Solid) -> Vec<NameRow> {
     if !s.faces.names.any({ r => r.place is .Within { .. } }) { return s.faces.names.clone() }
     let areas = face_areas(s.points, s.corners, s.faces.of, s.face_count())
@@ -139,6 +139,29 @@ fn Solid.rows_now(s: Solid) -> Vec<NameRow> {
             area - (left.lookup(key) ?? 0.0) > (allowed.lookup(key) ?? 0.0)
         } else { false }
         out.push(if lost && r.number() is .Some(n) { r.at(.Unsure(n)) } else { r.clone() })
+    }
+    out
+}
+
+/// The rows after an edit took a part of some faces away. Names on a part of these are `Unsure`
+fn Solid.rows_without(s: Solid, lost: [bool]) -> Vec<NameRow> {
+    let rows = s.rows_now()
+    let hit: Map<str, bool> = Map.new()
+    for r in rows { if r.group_key() is .Some(key) && r.number() is .Some(n) { if lost[n.index] { hit.insert(key, true) } } }
+    for r in mut rows { if r.group_key() is .Some(key) && r.number() is .Some(n) { if hit.contains(key) { r.place = .Unsure(n) } } }
+    rows
+}
+
+/// Which faces lose something when every point goes to its place in `points`, as their rim moves inward somewhere
+fn Solid.faces_cut_back(s: Solid, points: [V3]) -> Vec<bool> {
+    let out: Vec<bool> = Vec.filled(s.face_count(), false)
+    for h in 0..s.corners.len() {
+        let f = s.faces.of[h / 3]
+        if s.faces.of[s.pair[h] / 3] == f { continue }
+        let normal = if s.faces.surfaces[f.index] is .Flat { outward, .. } { outward.v } else { s.normal(h / 3).unit() }
+        let (a, b) = (s.corners[h], s.corners[after(h)])
+        let outward = s.points[b].minus(s.points[a]).cross(normal).unit()
+        for v in [a, b] { if points[v].minus(s.points[v]).dot(outward) < -SPECK { out[f.index] = true } }
     }
     out
 }

@@ -51,7 +51,8 @@ pub fn Solid.named(s: Solid, name: str) -> Solid fails { FaceNameError } {
 
 /// Names the faces that edits added to `before`, such as the round of a `fillet` or the walls of a `pocket`
 ///
-/// Fails with `NotAnEdit` when the solid does not begin with the faces of `before`, as after a move
+/// Fails with `NotAnEdit` when the solid does not begin with the faces of `before`, as after a move. A piece of an old face that
+/// `with_faces_named`, a tag or a color split off is not new. After a `stretch`, the old faces on the side that moved count as new
 pub fn Solid.with_new_faces_named(s: Solid, name: str, before: Solid) -> Solid fails { FaceNameError } {
     s.is_free_name(name)?
     let old = before.face_count()
@@ -59,10 +60,32 @@ pub fn Solid.with_new_faces_named(s: Solid, name: str, before: Solid) -> Solid f
     for i in 0..old { if !s.faces.surfaces[i].is_unchanged(before.faces.surfaces[i]) { fail .NotAnEdit { name: name.clone() } } }
     if !s.keeps_free_faces(before) { fail .NotAnEdit { name: name.clone() } }
     let used = numbers_in_use(s.faces.of, s.face_count())
-    let fresh = [FaceNumber { index: i } for i in old..used.len() if used[i]]
+    let split = s.split_from(before)
+    let fresh = [FaceNumber { index: i } for i in old..used.len() if used[i] && !split[i]]
     if fresh.len() == 0 { fail .NoNewFace { name: name.clone() } }
     let out = s.clone()
     out.name_faces(fresh, name)
+    out
+}
+
+/// Which face numbers behind those of `before` only stand for a piece of one of its faces
+fn Solid.split_from(s: Solid, before: Solid) -> Vec<bool> {
+    let old = before.face_count()
+    let out: Vec<bool> = Vec.filled(s.face_count(), false)
+    for i in old..out.len() {
+        let surface = s.faces.surfaces[i]
+        out[i] = surface is .Free | .Unknown { .. } || before.faces.surfaces.any({ f => f.is_flush_with(surface) })
+    }
+    if !out.contains(true) { return out }
+    // the same surface can also go on beside an old face, so all triangles have to lie where one was
+    let tree = before.tree(0.0)
+    for t in 0..s.triangle_count() {
+        let f = s.faces.of[t].index
+        if !out[f] { continue }
+        let p = s.triangle(t)
+        let middle = p[0].plus(p[1]).plus(p[2]).times(1.0 / 3.0)
+        if before.nearest_point(tree, middle).minus(middle).len() > LEVEL { out[f] = false }
+    }
     out
 }
 
