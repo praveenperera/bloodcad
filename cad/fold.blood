@@ -22,6 +22,10 @@ pub fn fold_in_file(at: [[V3; 3]], pair: [u64]) -> Option<V3> {
 /// A triangle with rounded corners. Nothing is known about it beyond the step between 32-bit numbers
 fn file_facet(at: [V3; 3]) -> Facet { facet_of(at, SPECK.max(grain(at))) }
 
+/// A triangle as a file holds it
+fn in_file(at: [V3; 3]) -> [V3; 3] { [in_file_point(at[0]), in_file_point(at[1]), in_file_point(at[2])] }
+fn in_file_point(p: V3) -> V3 { wide([round32(p.x), round32(p.y), round32(p.z)]) }
+
 /// The search of `fold_in_file`
 ///
 /// Rounding can also turn a triangle lower than the limit any way, so what such a needle seems to
@@ -30,20 +34,27 @@ fn file_facet(at: [V3; 3]) -> Facet { facet_of(at, SPECK.max(grain(at))) }
 fn folded_at(facets: [Facet], pair: [u64]) -> Option<V3> {
     let own = Vec.from_fn<u64>(facets.len()) { t => t }
     let fresh: Vec<bool> = Vec.filled(own.len(), true)
-    folded_among(facets, own, fresh, pair)
+    folded_among(facets, own, fresh, pair, NEEDLE_IN_FILE)
 }
 
+/// How much farther apart than a file asks for two faces should be after a Boolean. `WIDE_HAIR` closes what is closer
+const ROOM_TO_MOVE: f64 = WIDE_HAIR / SPECK
+
 /// Whether a file cannot hold the solid at some triangle marked in `changed`. The others are not compared with each other
-fn Solid.is_thin_near(s: Solid, changed: [bool]) -> bool {
-    let room = Bounds.none()
-    for t in 0..changed.len() { if changed[t] { for p in s.triangle(t) { room = room.with(p) } } }
-    if !(room.low.x <= room.high.x) { return false }
+///
+/// With `room` above 1, faces have to be that many times farther apart than a file asks for
+fn Solid.is_thin_near(s: Solid, changed: [bool], room: f64) -> bool {
+    let place = Bounds.none()
+    for t in 0..changed.len() { if changed[t] { for p in s.triangle(t) { place = place.with(p) } } }
+    if !(place.low.x <= place.high.x) { return false }
     // a file holds steps of up to `grain` at the farthest corner
-    let deep = SPECK.max(grain([room.low, room.high, ORIGIN]))
-    let own = s.triangles_in(room.grown(2.0 * deep))
-    let facets = [file_facet(s.triangle(t)) for t in own]
+    let deep = room * SPECK.max(grain([place.low, place.high, ORIGIN]))
+    let own = s.triangles_in(place.grown(2.0 * deep))
+    // rounding alone can fold a sliver that stands up in the solid, or leave no area of it
+    let facets = [facet_of(at, room * SPECK.max(grain(at))) for at in [in_file(s.triangle(t)) for t in own]]
     let fresh = [changed[t] for t in own]
-    let found = folded_among(facets, own, fresh, s.pair)
+    for t in 0..own.len() { if fresh[t] && facets[t].normal.len() == 0.0 { return true } }
+    let found = folded_among(facets, own, fresh, s.pair, NEEDLE_IN_FILE / room)
     found.is_some()
 }
 
@@ -58,9 +69,13 @@ fn place_among(row: [u64], number: u64) -> Option<u64> {
     if low < row.len() && row[low] == number { .Some(low) } else { .None }
 }
 
-/// The search among the triangles `own` of a surface, in order. Of two triangles at least one has to have a mark in `fresh`
-fn folded_among(facets: [Facet], own: [u64], fresh: [bool], pair: [u64]) -> Option<V3> {
-    let is_needle = [f.height <= 1.5 * f.deep for f in facets]
+/// Rounding can turn a triangle any way that is lower than this many times what a file cannot tell apart
+const NEEDLE_IN_FILE: f64 = 1.5
+
+/// The search among the triangles `own` of a surface, in order. Of two triangles at least one has to have a mark in `fresh`.
+/// Those lower than `needle` times their `deep` say nothing about a fold on their own
+fn folded_among(facets: [Facet], own: [u64], fresh: [bool], pair: [u64], needle: f64) -> Option<V3> {
+    let is_needle = [f.height <= needle * f.deep for f in facets]
     let turned: Vec<u64> = []
     for t in 0..own.len() {
         for h in (3 * own[t])..(3 * own[t] + 3) {

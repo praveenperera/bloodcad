@@ -43,13 +43,19 @@ test "seeds that went wrong before stay right" {
 }
 
 /// Seeds that need another nudge than the first one, and then fit a file
-const NUDGED: [(Family, u64); 7] = [
+const NUDGED: [(Family, u64); 13] = [
     // a border between two flush faces got lost when the plane that they share was filled again
     (.Corner, 8002190), (.NearlyFlush, 1036551),
     // each way to move the first solid by a narrow hair left a film
     (.NearlyFlush, 3045861), (.Corner, 7000439), (.Corner, 9003124),
     // a wall and a gap of about 0.00001 mm that no file could hold
     (.NearlyFlush, 8014651), (.NearlyFlush, 8012733),
+    // these folded only once their points were rounded for the file, or once the part had moved
+    (.NearlyFlush, 8011373), (.NearlyFlush, 20009018), (.Curved, 8001563), (.Curved, 8001922),
+    // three points on one line, which no file holds as a triangle
+    (.NearlyFlush, 20003943),
+    // faces that passed through each other by less than the kernel minds, but more than a file does
+    (.Curved, 20001543),
 ]
 
 test "another nudge gives a result where the first leaves a film or loses a border" {
@@ -57,6 +63,13 @@ test "another nudge gives a result where the first leaves a film or loses a bord
         let v = judge(build(f.0, f.1)?, f.1)
         assert v.faults.len() == 0 && v.refused == 0 && v.too_thin == 0 && v.misnamed == 0 && v.samples >= 40
     }
+}
+
+test "a result without triangles that pass through each other goes before one with some" {
+    // the first solid moves without a film too, but then two faces 0.000001 mm apart cross
+    let c = build(.Corner, 380)?
+    let s = cad.cut(c.p, c.q)?
+    assert s.triangle_count() == 36 && (s.volume() - 3.0).abs() < 1e-5
 }
 
 test "every family of hostile shapes gives sound results" {

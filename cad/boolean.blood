@@ -151,13 +151,26 @@ const NUDGES: [Nudge; 9] = [
     Nudge { mover: .Second, hair: WIDE_HAIR, stuck: 0.0 },
 ]
 
-/// What is wrong with a sound result
+/// What is wrong with a sound result, the mildest first
 @derive(Copy, Eq) enum Blemish {
     None
     /// Some triangle covers places of two faces and names only one
     Smudged
-    /// A file cannot hold it, because a wall, gap or edge is too thin. Another nudge by the same hair would not help
+    /// A file holds it where it is, but maybe not once it has moved, because rounding then goes another way
+    Tight
+    /// Triangles pass through each other by less than `DEEP`. A file refuses some of these
+    Crossed
+    /// A file cannot hold it, because a wall, gap or edge is too thin
     Thin
+}
+
+fn Blemish.weight(b: Blemish) -> u64 { match b { .None => 0, .Smudged => 1, .Tight => 2, .Crossed => 3, .Thin => 4 } }
+
+/// The worst that is wrong with the result
+fn Settled.flaw(s: Settled) -> Blemish {
+    if !s.solid.is_thin_near(s.changed, ROOM_TO_MOVE) { return s.blemish }
+    let thin: Blemish = if s.solid.is_thin_near(s.changed, 1.0) { .Thin } else { .Tight }
+    if thin.weight() > s.blemish.weight() { thin } else { s.blemish }
 }
 
 /// Whether every Boolean runs a second time with `Look.All`, and the program stops where the two results differ. Only
@@ -189,7 +202,7 @@ fn Solid.is_same_as(a: Solid, b: Solid) -> bool {
 /// A triangle without a mark is one of `p` or `q` as it was, with the same corners. When a solid is not `at_rest`, all of
 /// its triangles have a mark
 fn combine_marked(p: Solid, q: Solid, op: Operation, look: Look = .Changed) -> Settled fails { ShapeError } {
-    // the best sound result with a blemish so far, for when no other nudge does better
+    // the first sound result with the mildest blemish so far, for when no nudge gives one without
     let best: Option<(Settled, Blemish)> = .None
     let has_stuck: Option<bool> = .None
     let rest = (p.at_rest(), q.at_rest())
@@ -200,19 +213,18 @@ fn combine_marked(p: Solid, q: Solid, op: Operation, look: Look = .Changed) -> S
             has_stuck = .Some(known)
             if !known { continue }
         }
-        if n.hair == HAIR { if best is .Some((_, .Thin)) { continue } }
         let s = match (try combine_moved(p, q, rest, op, n, look)) {
             .Ok(done) => done
             .Err(e) => {
-                // a wide hair takes away a film that is all there is, but a smudge is no film
-                let goes_on = e == .Tangled || e == .Nothing && best is .Some((_, .Smudged))
+                // a wide hair takes away a film that is all there is, but only a thin result is a film
+                let goes_on = e == .Tangled || e == .Nothing && best is .Some((_, .Smudged | .Crossed))
                 if goes_on { continue }
                 fail e
             }
         }
-        let blemish: Blemish = if s.solid.is_thin_near(s.changed) { .Thin } else if s.smudged { .Smudged } else { .None }
+        let blemish = s.flaw()
         if blemish == .None { return s }
-        let is_better = match best { .None => true, .Some((_, b)) => b == .Thin && blemish == .Smudged }
+        let is_better = match best { .None => true, .Some((_, b)) => blemish.weight() < b.weight() }
         if is_better { best = .Some((s, blemish)) }
     }
     let .Some((s, _)) = best else { fail .Tangled }
@@ -298,7 +310,7 @@ fn combine_moved(p: Solid, q: Solid, rest: (bool, bool), op: Operation, nudge: N
 fn Solid.settled(raw: Solid) -> Solid fails { ShapeError } { proven_clean(raw, Vec.filled(raw.triangle_count(), true))?.solid }
 
 /// A solid free of tangles, and whether it has a skin. `changed` marks the triangles that may be new
-struct Settled { solid: Solid, skin: bool, changed: Vec<bool>, smudged: bool }
+struct Settled { solid: Solid, skin: bool, changed: Vec<bool>, blemish: Blemish }
 
 /// `fresh` marks the triangles that need a look. All others come from a solid at rest
 fn proven_clean(raw: Solid, fresh: [bool]) -> Settled fails { ShapeError } {
@@ -315,11 +327,11 @@ fn proven_clean(raw: Solid, fresh: [bool]) -> Settled fails { ShapeError } {
         if !strict.tangled {
             let solid = clean.solid
             solid.clean = if speck == SPECK && clean.at_rest && !strict.doubtful { .Some(solid.seal()) } else { .None }
-            return Settled { solid, skin: strict.skin, changed: clean.changed, smudged: clean.smudged }
+            return Settled { solid, skin: strict.skin, changed: clean.changed, blemish: if clean.smudged { .Smudged } else { .None } }
         }
         if fair is .Some(_) { continue }
         let mild = clean.solid.flaws_near(clean.changed, DEEP, crease, needle)
-        if !mild.tangled { fair = .Some(Settled { solid: clean.solid, skin: mild.skin, changed: clean.changed, smudged: clean.smudged }) }
+        if !mild.tangled { fair = .Some(Settled { solid: clean.solid, skin: mild.skin, changed: clean.changed, blemish: .Crossed }) }
     }
     // a flaw too small to see is better than no result
     let .Some(s) = fair else { fail .Tangled }
