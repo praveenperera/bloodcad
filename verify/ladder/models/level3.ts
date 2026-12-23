@@ -66,10 +66,10 @@ export const level3 = {
       return { left: narrow(leaf(-1, [0, 2, 4]), -22), right: narrow(leaf(1, [1, 3]), 22), pin: join(alongY(flaw === "thick pin" ? 2.7 : 2.5, -30, 31), alongY(4.5, 30.2, 32.2)) };
     },
     flaws: {
-      "thick pin": { what: "the pin is as thick as its hole", caughtBy: ["volume: pin", "posts: pin", "gap: pin in the right leaf", "gap: pin in the left leaf", "free: right leaf swings", "free: pin slides out"] },
+      "thick pin": { what: "the pin is as thick as its hole", caughtBy: ["volume: pin", "posts: pin", "gap: pin in the right leaf", "gap: pin in the left leaf", "sunk: right leaf swings on *", "free: right leaf swings", "free: pin slides out"] },
       "narrow holes": { what: "a screw hole in each leaf is too narrow at the underside", caughtBy: ["holes: screw holes of the left leaf", "holes: screw holes of the right leaf"] },
       "moved holes": { what: "the screw holes of the right leaf are elsewhere than those of the left one", caughtBy: ["holes: screw holes of the right leaf"] },
-      "fused barrels": { what: "the barrel sections touch", caughtBy: ["volume: right", "line: barrel sections of the left leaf", "line: barrel sections of the right leaf", "gap: between the leaves", "free: right leaf swings"] },
+      "fused barrels": { what: "the barrel sections touch", caughtBy: ["volume: right", "line: barrel sections of the left leaf", "line: barrel sections of the right leaf", "gap: between the leaves", "sunk: right leaf swings on *", "free: right leaf swings"] },
     },
   }),
   "pull-handle": model<"no holes" | "drill tips" | "square" | "narrow hole">({
@@ -88,7 +88,7 @@ export const level3 = {
       "no holes": { what: "the screw holes are missing", caughtBy: ["volume: part", "section: feet", "line: screw hole depth at *", "holes: screw holes"] },
       "drill tips": { what: "the 14 mm reach to the tips of the screw holes, so their full width ends 1 mm too early", caughtBy: ["holes: screw holes"] },
       "narrow hole": { what: "a screw hole is too narrow at its mouth", caughtBy: ["holes: screw holes"] },
-      square: { what: "the bar turns at square corners", caughtBy: ["volume: part", "line: screw hole depth at *", "line: thickness in the bend", "points: round bends"] },
+      square: { what: "the bar turns at square corners", caughtBy: ["volume: part", "line: screw hole depth at *", "line: thickness in the bend", "points: round bends", "starts: part"] },
     },
   }),
   // brepjs takes `flankThinning` off each side of a tooth, so half of what the request says

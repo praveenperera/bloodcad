@@ -84,3 +84,54 @@ test "a beam longer than the bed comes apart into three pieces" {
     // two pins in each of the two cuts
     assert beam.pieces.len() == 3 && beam.pins.len() == 4
 }
+
+/// A wheel of 32 mm that turns on a pin with a wide foot and a wide head, 10 mm high. Both print together
+fn spinner() -> cad.Solid fails { cad.ShapeError } {
+    // the wheel starts 0.6 mm further out than the pin, so the gap is 0.42 mm where both lean by 45 degrees
+    let room = 0.6f64
+    let pin = cad.Loop.polygon([cad.v2(0.0, 0.0), cad.v2(8.0, 0.0), cad.v2(5.0, 3.0), cad.v2(5.0, 7.0), cad.v2(8.0, 10.0), cad.v2(0.0, 10.0)])?
+    let wheel = cad.Loop.polygon([
+        cad.v2(8.0 + room, 0.0), cad.v2(16.0, 0.0), cad.v2(16.0, 10.0), cad.v2(8.0 + room, 10.0), cad.v2(5.0 + room, 7.0), cad.v2(5.0 + room, 3.0),
+    ])?
+    cad.Solid.group(cad.revolve(cad.Profile.new(pin)?)?, [cad.revolve(cad.Profile.new(wheel)?)?])?
+}
+
+/// The smallest gap between any two bodies of a part
+fn smallest_gap(part: cad.Solid) -> f64 {
+    let bodies = part.bodies()
+    let least = std.f64.INFINITY
+    for i in 0..bodies.len() { for j in 0..i { least = least.min(cad.closest_points(bodies[i], bodies[j]).distance) } }
+    least
+}
+
+test "a wheel and its pin print together and stay apart" {
+    let design = kit.Design.new(kit.Printer.unmeasured())
+    let _ = design.part("spinner", spinner()?, .{ bodies: 2 })?
+    let made = spinner()?
+    // the wheel cannot fall off, and has 0.6 mm less at 45 degrees between itself and the pin
+    assert made.bodies().len() == 2 && (smallest_gap(made) - 0.6 * cad.sin_cos_degrees(45.0).0).abs() < 0.01
+    assert smallest_gap(cad.box(1.0, 1.0, 1.0)?) == std.f64.INFINITY
+}
+
+test "the leaves of a hinge that prints in one piece fold" {
+    let axis = cad.Axis { through: cad.v3(0.0, 0.0, 5.0), direction: cad.Y_AXIS }
+    // a block with a hole, and a leaf whose bar goes through it with 0.3 mm to spare
+    let bar = cad.cylinder(2.7, 16.0, .{ at: axis.through, axis: cad.Y_AXIS, centered: true })?
+    let hole = cad.cylinder(3.0, 20.0, .{ at: axis.through, axis: cad.Y_AXIS, centered: true })?
+    let left = cad.cut(cad.box(35.0, 10.0, 10.0, .Center(cad.v3(-12.5, 0.0, 5.0)))?, hole)?
+    let right = cad.union(cad.box(22.0, 16.0, 4.0, .Center(cad.v3(19.0, 0.0, 2.0)))?, bar)?
+    for y in [-6.65f64, 6.65] { right = cad.union(right, cad.box(12.0, 2.7, 6.0, .Center(cad.v3(3.0, y, 5.0)))?)? }
+    let design = kit.Design.new(kit.Printer.unmeasured())
+    let hinge = design.part("hinge", cad.union(left, right)?, .{ bodies: 2 })?
+    let folding = design.movement("folding", .Degrees(0.0, -45.0))?
+    folding.holds(hinge.body_at(cad.v3(-20.0, 0.0, 2.0)))?
+    folding.moves(hinge.body_at(cad.v3(20.0, 0.0, 2.0)), [.Turn { around: axis, ratio: 1.0 }])?
+    design.moves(folding)?
+    // a point beside the hinge is in no body of it
+    let stray = design.movement("stray", .Degrees(0.0, -45.0))?
+    stray.holds(hinge.body_at(cad.v3(-60.0, 0.0, 2.0)))?
+    stray.moves(hinge, [.Turn { around: axis, ratio: 1.0 }])?
+    let refused = false
+    design.moves(stray) catch { kit.Error { .. } => { refused = true } }
+    assert refused
+}

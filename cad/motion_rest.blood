@@ -1,0 +1,250 @@
+namespace cad
+
+/// How many positions of the drive the resting check looks at to find how deep each part goes
+const REST_LOOKS: u64 = 72
+/// How often a part that is lifted between two of these positions gives another one
+const REST_TRIES: u64 = 24
+/// The least room that the proof gives each part, in mm
+const REST_ROOM: f64 = 0.002
+/// How far a part moves at most against one that it may touch before the next look at the two, in mm. Printed parts have
+/// nothing as narrow as that
+const REST_STRIDE: f64 = 0.2
+
+/// What a loose part does in a finished object that stands in one way
+pub struct PartRest {
+    pub name: str
+    /// How far it goes down from where it is modeled, in mm, at the deepest
+    pub sinks: f64
+    /// The part that it rests on then
+    pub onto: str
+    /// How much higher something lifts it than at the deepest, in mm
+    pub climbs: f64
+    /// Where the drive is when it is highest
+    pub value: f64
+    /// What it rests on there
+    pub over: str
+    /// Where the two touch then, with both as deep as they go
+    pub place: V3
+}
+
+/// How deep a part is, and what holds it there. Held parts have nothing under them
+@derive(Copy) struct RestDepth { sinks: f64 = 0.0, onto: Option<u64> = .None, place: V3 = ORIGIN }
+/// Everything that one position of the drive says: how far each part can fall onto each other one, and how deep all go
+struct RestLook { share: f64, falls: Vec<Option<Touchdown>>, depths: Vec<RestDepth> }
+
+/// Parts that stand one way up. Those with the same number in `bodies` are one
+struct Resting { motion: Motion, hanging: Vec<Hanging>, up: Affine, held: Vec<bool>, bodies: Vec<u64>, still: Vec<bool>, known: Option<RestLook> }
+
+/// Two parts that meet, and when
+@derive(Copy) struct RestHit { first: u64, second: u64, share: f64 }
+
+/// Lets every part that is not held sink until it rests on another one, and says how far it goes and how much it climbs
+///
+/// Parts are modeled with gaps, and gravity closes them. A rod that hangs on its pin may then hit what it clears in the
+/// model. `up` points away from the ground in the finished object, and `held` names the parts that a table, a hand or a
+/// screw keeps in place. Everything else goes straight down, also through a chain of parts that rest on each other
+///
+/// This looks at 73 positions, and then proves for all others too that no part climbs by more than twice `most` from the
+/// deepest place that it had. A part that climbs by more than `most` in one of the positions is the answer already, and
+/// nothing is proven about the others then. It fails with `Falls` for a part with nothing under it
+///
+/// Parts named with `with_touching` have no gap that could prove anything. So this looks at them each time that they have
+/// moved by 0.2 mm against each other, and does not see what lifts one for less than that. What one runs into from the side
+/// is no lift: `with_touching` says how to look for that
+///
+/// Parts go straight down only. They do not tilt, roll or shift to the side, as a round part between the teeth of gears does
+pub fn Motion.at_rest(m: Motion, held: [str], up: Direction = Z_AXIS, most: f64 = 0.05) -> Vec<PartRest> fails { ShapeError, MotionError } {
+    if !(most >= 0.01 && most <= 10.0) { fail MotionError.BadSize }
+    for name in held { if !m.parts.any({ p => p.name == name }) { fail MotionError.NoSuchPart { name: name.clone() } } }
+    let r = m.resting(held, up)
+    let looks: Vec<RestLook> = []
+    for k in 0..=REST_LOOKS { looks.push(r.look(k.to_f64() / REST_LOOKS.to_f64())?) }
+    for share in r.lifts(looks)? { looks.push(r.look(share)?) }
+    let room = std.f64.INFINITY
+    // how far apart two parts stood along the way down when they were proven clear
+    let proven: Map<u64, f64> = Map.new()
+    let hit = RestHit { first: 0, second: 0, share: 0.0 }
+    for _ in 0..REST_TRIES {
+        let rests = r.rests(looks)
+        if rests.any({ p => p.climbs > most }) { return rests }
+        let (level, hops) = r.settle(least_falls(looks), 0.0)
+        // how much of the allowed climb the looked at positions leave to the ones between them
+        let spare: f64 = 2.0 * most
+        for i in 0..level.len() { if !r.held[i] { spare = spare.min(2.0 * most - (deepest(looks, i).sinks - level[i].sinks)) } }
+        room = room.min(spare / std.num.max(hops, 1).to_f64())
+        if room < REST_ROOM { break }
+        let there = r.settle(least_falls(looks), room).0
+        if r.first_hit(there, mut proven)? is .Some(h) { hit = h } else { return rests }
+        // a contact shows only a little later, when the parts would go into each other
+        for after in [0.0f64, 1e-6, 1e-4, 1e-3] { if hit.share + after <= 1.0 { looks.push(r.look(hit.share + after)?) } }
+        let now = r.settle(least_falls(looks), 0.0).0
+        let learned = false
+        for i in 0..now.len() { if now[i].sinks < there[i].sinks { learned = true } }
+        // nothing new, so the parts only had too little room
+        if !learned { room /= 4.0 }
+    }
+    fail MotionError.Unproven { first: m.parts[hit.first].name.clone(), second: m.parts[hit.second].name.clone(), value: m.value(hit.share) }
+}
+
+fn Motion.resting(m: Motion, held: [str], up: Direction) -> Resting {
+    let n = m.parts.len()
+    let bodies = Vec.from_fn<u64>(n) { i => i }
+    for t in m.joined {
+        let (one, two) = (bodies[m.index(t.first)], bodies[m.index(t.second)])
+        for i in 0..n { if bodies[i] == one { bodies[i] = two } }
+    }
+    let fixed: Vec<u64> = [bodies[m.index(name)] for name in held]
+    Resting {
+        motion: m.clone(),
+        hanging: [Hanging.new(p.solid) for p in m.parts],
+        up: drop_frame(up),
+        held: [fixed.any({ f => f == b }) for b in bodies],
+        bodies,
+        still: [p.track.is_still() for p in m.parts],
+        known: .None,
+    }
+}
+fn PartTrack.is_still(t: PartTrack) -> bool {
+    match t {
+        .Moves(moves) => !moves.any { v => v.ratio() != 0.0 }
+        .Path(path) => !path.keys.any { k => !k.place.link().is_like(path.keys[0].place.link()) }
+    }
+}
+fn Motion.index(m: Motion, name: str) -> u64 {
+    for i in 0..m.parts.len() { if m.parts[i].name == name { return i } }
+    0
+}
+
+fn Resting.look(mut r: Resting, share: f64) -> RestLook fails { MotionError } {
+    let n = r.hanging.len()
+    for i in 0..n { if !r.still[i] || r.known is .None { r.hanging[i].put(r.motion.pose(i, share).then(r.up)) } }
+    let falls: Vec<Option<Touchdown>> = Vec.filled(n * n, .None)
+    for i in 0..n {
+        if r.held[i] { continue }
+        // no part goes deeper than a held one under it lets it, so what is farther below a loose one does not matter
+        let limit = std.f64.INFINITY
+        for is_held in [true, false] { for j in 0..n {
+            if r.held[j] != is_held || r.bodies[i] == r.bodies[j] { continue }
+            let known: Option<Option<Touchdown>> = if r.known is .Some(k) && r.still[i] && r.still[j] { .Some(k.falls[i * n + j]) } else { .None }
+            // what stays the same is kept for all positions, also for those where nothing held is as near
+            let far = if r.still[i] && r.still[j] { std.f64.INFINITY } else { limit }
+            let fall = if known is .Some(f) { f } else { r.hanging[i].landing(r.hanging[j], far, r.motion.depth(i, j)) }
+            falls[i * n + j] = fall
+            if fall is .Some(l) && is_held { limit = limit.min(l.fall) }
+        } }
+    }
+    let depths = r.settle(falls, 0.0).0
+    for i in 0..n { if depths[i].sinks == std.f64.INFINITY { fail .Falls { name: r.motion.parts[i].name.clone(), value: r.motion.value(share) } } }
+    let look = RestLook { share, falls, depths }
+    if r.known is .None { r.known = .Some(look.clone()) }
+    look
+}
+
+/// Where parts that may touch have the shortest way down to each other, if that is between the positions of `looks`
+fn Resting.lifts(mut r: Resting, looks: [RestLook]) -> Vec<f64> fails { MotionError } {
+    let n = r.hanging.len()
+    let least = least_falls(looks)
+    let out: Vec<f64> = []
+    for i in 0..n { for j in (i + 1)..n {
+        if r.held[i] && r.held[j] || r.bodies[i] == r.bodies[j] || !r.motion.may_touch(i, j) { continue }
+        let pair = r.motion.pair(i, j, r.hanging[i].tree, r.hanging[j].tree)
+        if !pair.moves() { continue }
+        let deep = r.motion.depth(i, j)
+        // the shortest way of each onto the other one, and where it is
+        let ways = [(o.0, o.1, if least[o.0 * n + o.1] is .Some(l) { l.fall } else { std.f64.INFINITY }, Option<f64>.None) for o in [(i, j), (j, i)] if !r.held[o.0]]
+        for share in r.motion.steps(pair, REST_STRIDE)? {
+            // nothing is less than no way at all
+            if ways.all({ w => w.2 == 0.0 }) { break }
+            for part in [i, j] { if !r.still[part] { r.hanging[part].put(r.motion.pose(part, share).then(r.up)) } }
+            for k in 0..ways.len() {
+                let (one, two, best, _) = ways[k]
+                if r.hanging[one].landing(r.hanging[two], best, deep) is .Some(l) { ways[k] = (one, two, l.fall, .Some(share)) }
+            }
+        }
+        for w in ways { if w.3 is .Some(share) { out.push(share) } }
+    } }
+    out
+}
+
+/// How deep everything goes when each part can fall onto each other one by `falls`, with `room` less for each part that it
+/// rests on. Also says how many parts stand on top of each other at most
+///
+/// A part goes as far down as the parts under it let it, and these go down too. So its depth is the shortest way to a held
+/// part over all chains, which also holds for parts that lock into each other and only fall together
+fn Resting.settle(r: Resting, falls: [Option<Touchdown>], room: f64) -> (Vec<RestDepth>, u64) {
+    let n = r.held.len()
+    let depth: Vec<RestDepth> = [RestDepth { sinks: if h { 0.0 } else { std.f64.INFINITY } } for h in r.held]
+    let hops: Vec<u64> = Vec.filled(n, 0)
+    for _ in 0..n {
+        let changed = false
+        for i in 0..n { for j in 0..n {
+            let .Some(l) = falls[i * n + j] else { continue }
+            let sinks = depth[j].sinks + l.fall - (if r.motion.may_touch(i, j) { 0.0 } else { room })
+            if !(sinks < depth[i].sinks - 1e-12) { continue }
+            changed = true
+            let place = l.place.minus(v3(0.0, 0.0, depth[j].sinks))
+            for k in 0..n {
+                if r.bodies[k] != r.bodies[i] { continue }
+                depth[k] = RestDepth { sinks, onto: .Some(j), place }
+                hops[k] = hops[j] + 1
+            }
+        } }
+        if !changed { break }
+    }
+    let most: u64 = 0
+    for h in hops { most = std.num.max(most, h) }
+    (depth, most)
+}
+
+/// The shortest fall of each part onto each other one
+fn least_falls(looks: [RestLook]) -> Vec<Option<Touchdown>> {
+    let out = looks[0].falls.clone()
+    for look in looks { for k in 0..out.len() {
+        let .Some(l) = look.falls[k] else { continue }
+        if out[k] is .Some(o) { if o.fall <= l.fall { continue } }
+        out[k] = .Some(l)
+    } }
+    out
+}
+fn deepest(looks: [RestLook], i: u64) -> RestDepth {
+    let best = looks[0].depths[i]
+    for look in looks { if look.depths[i].sinks > best.sinks { best = look.depths[i] } }
+    best
+}
+
+fn Resting.rests(r: Resting, looks: [RestLook]) -> Vec<PartRest> {
+    let name = [p.name.clone() for p in r.motion.parts]
+    let out: Vec<PartRest> = []
+    for i in 0..name.len() {
+        if r.held[i] { continue }
+        let low = deepest(looks, i)
+        let high = looks[0].clone()
+        for look in looks { if look.depths[i].sinks < high.depths[i].sinks { high = look.clone() } }
+        let top = high.depths[i]
+        out.push(PartRest {
+            name: name[i].clone(), sinks: low.sinks, onto: name[low.onto ?? i].clone(), climbs: low.sinks - top.sinks,
+            value: r.motion.value(high.share), over: name[top.onto ?? i].clone(), place: r.up.undone().point(top.place),
+        })
+    }
+    out
+}
+
+/// The first time that two parts meet while each stays as deep as `there` says. Remembers in `proven` which pairs do not
+fn Resting.first_hit(r: Resting, there: [RestDepth], mut proven: Map<u64, f64>) -> Option<RestHit> fails { ShapeError, MotionError } {
+    let m = r.motion.clone()
+    let n = there.len()
+    for i in 0..n { m.parts[i].sunk = r.up.undone().vector(v3(0.0, 0.0, -there[i].sinks)) }
+    let first: Option<RestHit> = .None
+    let until: f64 = 1.0
+    for i in 0..n { for j in (i + 1)..n {
+        if r.held[i] && r.held[j] || r.bodies[i] == r.bodies[j] || m.may_touch(i, j) { continue }
+        let apart = there[i].sinks - there[j].sinks
+        if proven.lookup(i * n + j) is .Some(a) { if a == apart { continue } }
+        let pair = m.pair(i, j, r.hanging[i].tree, r.hanging[j].tree)
+        if pair.first_contact(until)? is .Some(near) {
+            until = near.share
+            first = .Some(RestHit { first: i, second: j, share: near.share })
+        } else if until == 1.0 { proven.insert(i * n + j, apart) }
+    } }
+    first
+}

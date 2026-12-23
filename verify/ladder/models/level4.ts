@@ -20,8 +20,8 @@ export const level4 = {
       return { part: [join(left, ...cones(0)), cut(right, ...cones(0.5))] };
     },
     flaws: {
-      fused: { what: "the cones have grown together with their hollows", caughtBy: ["bodies: part", "tunnels: left", "tunnels: right", "volume: left", "volume: right", "line: cones along the axis", "points: cones in their hollows", "gap: joint", "free: folding", "blocked: stays together"] },
-      "no cones": { what: "nothing joins the two plates", caughtBy: ["volume: left", "volume: right", "line: cones along the axis", "points: cones in their hollows", "gap: joint", "blocked: stays together"] },
+      fused: { what: "the cones have grown together with their hollows", caughtBy: ["bodies: part", "tunnels: left", "tunnels: right", "volume: left", "volume: right", "line: cones along the axis", "points: cones in their hollows", "gap: joint", "free: folding", "sunk: folding after the right plate has dropped", "blocked: stays together"] },
+      "no cones": { what: "nothing joins the two plates", caughtBy: ["sunk: folding after the right plate has dropped", "volume: left", "volume: right", "line: cones along the axis", "points: cones in their hollows", "gap: joint", "blocked: stays together"] },
     },
   }),
   "duct-transition": model<"closed" | "thin wall" | "narrow end">({

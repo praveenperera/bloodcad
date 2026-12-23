@@ -32,7 +32,7 @@ pub struct Edge {
 /// A border may turn by this much between two mesh edges and still be one edge, in degrees
 const EDGE_TURN: f64 = 30.0
 
-/// Whether two values are the same edge of equal solids, grouped with the same bend
+/// Whether two values are the same edge of equal solids, that fall into the same faces
 pub fn Edge.same(a: Edge, b: Edge) -> bool { a.of == b.of && a.id == b.id }
 /// What the edge looks like
 pub fn Edge.kind(e: Edge) -> EdgeKind { e.kind }
@@ -67,7 +67,7 @@ pub fn Edge.is_reversed(e: Edge) -> bool { e.reversed }
 /// The edge as a selection for operations such as rounding
 pub fn Edge.chosen(e: Edge) -> ChosenEdges { ChosenEdges { of: e.of.solid, sides: sorted_once(e.sides.clone()) } }
 
-/// Whether two values are the same corner of equal solids, grouped with the same bend
+/// Whether two values are the same corner of equal solids, that fall into the same faces
 pub fn Vertex.same(a: Vertex, b: Vertex) -> bool { a.of == b.of && a.id == b.id }
 /// The place of the corner. brepjs calls this `vertexPosition`
 pub fn Vertex.at(c: Vertex) -> V3 { c.at }
@@ -129,16 +129,23 @@ fn Borders.next(b: Borders, s: Solid, h: u64) -> u64 {
     k
 }
 
+/// The direction out of the material at a point, when the surface was recorded
+fn Face.known_outward(f: Face, at: V3) -> Option<V3> { if f.exact { f.surface.outward_beside(at) } else { .None } }
+
 /// Whether an edge ends where side `h` hands over to `next`
-fn Borders.ends(b: Borders, s: Solid, h: u64, next: u64) -> bool {
+fn Borders.ends(b: Borders, s: Solid, faces: [Face], face_of: [u64], h: u64, next: u64) -> bool {
     if b.at_point[s.corners[next]] != 2 { return true }
+    // two known surfaces that cross at an angle share a line without a corner, however coarse its pieces are
+    let at = s.corner(next)
+    let (left, right) = (faces[face_of[next / 3]].known_outward(at), faces[face_of[s.pair[next] / 3]].known_outward(at))
+    if left is .Some(n) && right is .Some(m) && n.cross(m).len() > 1e-3 { return false }
     let u = s.corner(after(h)).minus(s.corner(h))
     let v = s.corner(after(next)).minus(s.corner(next))
     angle_between(u, v) > EDGE_TURN * std.f64.PI / 180.0
 }
 
 /// Collects the edges and corners between the faces
-fn Solid.group_edges(s: Solid, of: Grouping, face_of: [u64]) -> (Vec<Edge>, Vec<Vertex>) {
+fn Solid.group_edges(s: Solid, of: Grouping, faces: [Face], face_of: [u64]) -> (Vec<Edge>, Vec<Vertex>) {
     let borders = s.borders(face_of)
     let edges: Vec<Edge> = []
     let vertices: Vec<Vertex> = []
@@ -152,7 +159,7 @@ fn Solid.group_edges(s: Solid, of: Grouping, face_of: [u64]) -> (Vec<Edge>, Vec<
             if !closed {
                 let from = s.pair[borders.next(s, s.pair[h])]
                 // `from` arrives at the start of `h` when only these two meet there
-                if borders.at_point[s.corners[h]] == 2 && !borders.ends(s, from, h) { continue }
+                if borders.at_point[s.corners[h]] == 2 && !borders.ends(s, faces, face_of, from, h) { continue }
             }
             let sides: Vec<u64> = []
             let k = h
@@ -160,7 +167,7 @@ fn Solid.group_edges(s: Solid, of: Grouping, face_of: [u64]) -> (Vec<Edge>, Vec<
                 sides.push(k)
                 seen[k] = true
                 let next = borders.next(s, k)
-                if borders.ends(s, k, next) || next == h { break }
+                if borders.ends(s, faces, face_of, k, next) || next == h { break }
                 k = next
             }
             let ends: Option<(u64, u64)> = .None

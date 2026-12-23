@@ -16,6 +16,8 @@ namespace kit
     Contact
     /// Area that faces down and may need supports
     Overhang
+    /// Points and edges that start in the air between steep sides, which no slicer marks as an overhang
+    MidAir
     /// The gap between parts on one plate
     PlateGap
     /// Material that parts share in the finished object
@@ -26,6 +28,10 @@ namespace kit
     Fill
     /// Whether a dovetail can slide in
     Slide
+    /// Parts that meet while they move
+    Movement
+    /// How much parts climb that rest on each other while they move
+    Rest
 }
 
 fn CheckKind.name(k: CheckKind) -> str {
@@ -37,11 +43,14 @@ fn CheckKind.name(k: CheckKind) -> str {
         .Bed => "bed"
         .Contact => "contact"
         .Overhang => "overhang"
+        .MidAir => "mid-air"
         .PlateGap => "plate-gap"
         .Overlap => "overlap"
         .Clearance => "clearance"
         .Fill => "fill"
         .Slide => "slide"
+        .Movement => "movement"
+        .Rest => "rest"
     }
 }
 
@@ -67,7 +76,7 @@ pub struct Check {
 /// Faces that lean less than this from level count as hanging over. Slopes of 45 degrees do not
 pub const OVERHANG_DEGREES: f64 = 40.0
 /// Overhangs up to this area do not warn, in mm2. Slicers leave out supports for such specks
-pub const SMALL_OVERHANG: f64 = 1.0
+pub const SMALL_OVERHANG: f64 = cad.SMALL_OVERHANG
 /// Parts on a plate closer than this may stick together
 pub const LEAST_PLATE_GAP: f64 = 1.0
 /// Overlaps less deep than this count as contact, in mm
@@ -87,7 +96,7 @@ fn Design.judge(d: Design, id: str, plates: [Vec<Laid>]) -> Verdict needs { std.
     let checks: Vec<Check> = []
     let parts: Vec<Vec<print.Part>> = []
     // files round every point, so all checks look at the rounded parts
-    let filed = Design { printer: d.printer.clone(), pieces: [], clearances: d.clearances.clone(), extra: [] }
+    let filed = Design { printer: d.printer.clone(), pieces: [], clearances: d.clearances.clone(), movements: d.movements.clone(), extra: [] }
     for on_it in plates {
         let there: Vec<Laid> = []
         let files: Vec<print.Part> = []
@@ -99,12 +108,13 @@ fn Design.judge(d: Design, id: str, plates: [Vec<Laid>]) -> Verdict needs { std.
             there.push(Laid { piece, spot: l.spot })
         }
         let lying = [l.piece.lying.moved(l.spot.map())? for l in there]
-        for i in 0..there.len() { there[i].check_lying(lying[i], d.printer.bed(), mut checks)? }
+        for i in 0..there.len() { there[i].check_lying(lying[i], d.printer, mut checks)? }
         check_plate(there, lying, mut checks)?
         parts.push(files)
     }
     filed.check_overlaps(mut checks)?
     for c in filed.clearances { checks.push(filed.measure(c)?) }
+    for m in filed.movements { filed.check_movement(m, mut checks)? }
     for c in d.extra { checks.push(c.clone()) }
     if checks.any({ c => c.outcome == .Failed }) { return .Bad(checks) }
     let project = project_of(id, d.printer.bed(), parts) catch { print.Error { kind, subject, reason } => fail from_print(print.Error { kind, subject, reason }) }
@@ -191,8 +201,9 @@ fn Piece.rounded(p: Piece) -> Piece fails { cad.ShapeError } {
 }
 
 /// The checks of one part the way it prints
-fn Laid.check_lying(l: Laid, there: cad.Solid, bed: Bed, mut checks: Vec<Check>) fails { cad.ShapeError } {
+fn Laid.check_lying(l: Laid, there: cad.Solid, printer: Printer, mut checks: Vec<Check>) fails { Error, cad.ShapeError } {
     let p = l.piece
+    let bed = printer.bed()
     let name: Vec<str> = [p.id.clone()]
     let (bodies, hollows) = surfaces(p.lying)
     let smallest = bodies[0]
@@ -214,7 +225,7 @@ fn Laid.check_lying(l: Laid, there: cad.Solid, bed: Bed, mut checks: Vec<Check>)
     checks.push(Check {
         kind: .Bed, outcome: if over <= TOUCH { .Passed } else { .Failed }, parts: name.clone(), measured: .Some(settled(over.max(0.0))),
         at_least: .None, at_most: .Some(0.0), unit: "mm",
-        text: "over the edge. The part is ${plain(size.x)} x ${plain(size.y)} x ${plain(size.z)} mm on plate ${l.spot.plate}, and the bed ${plain(bed.width)} x ${plain(bed.depth)} mm, ${plain(bed.height)} mm high",
+        text: "over the edge. The part is ${plain(size.x)} x ${plain(size.y)} x ${plain(size.z)} mm on plate ${l.spot.plate}, and the bed ${plain(bed.width)} x ${plain(bed.depth)} mm, ${plain(bed.height)} mm high${if over <= TOUCH { "" } else { p.advice(bed) }}",
     })
     // rounded as people see it, so that noise far below a printer cannot turn a value at its limit into a fault
     let contact = settled(p.lying.bed_contact())
@@ -234,6 +245,31 @@ fn Laid.check_lying(l: Laid, there: cad.Solid, bed: Bed, mut checks: Vec<Check>)
         parts: name, measured: .Some(hanging), at_least: .None, at_most: .Some(most), unit: "mm2",
         text: "faces down within ${plain(OVERHANG_DEGREES)} degrees of level and may need supports, also for a short bridge. `print` turns the part another way up.$where",
     })
+    let starts = p.whole.air_starts(OVERHANG_DEGREES, printer.thin_layer()) catch { e => fail problem(.NoShape, p.id, "it could not be searched for places that start in the air: cad.$e") }
+    // the others count as an overhang already
+    let steep = [a for a in starts if a.is_steep()]
+    let allowed = p.most_mid_air ?? 0
+    checks.push(Check {
+        kind: .MidAir, outcome: if steep.len() <= allowed { .Passed } else if p.most_mid_air.is_some() { .Failed } else { .Warned },
+        parts: [p.id.clone()], measured: .Some(steep.len().to_f64()), at_least: .None, at_most: .Some(allowed.to_f64()), unit: "places",
+        text: "start in the air between sides too steep to count as an overhang. They need supports or a bridge, and a slicer may not say so${listed_starts(steep)}",
+    })
+}
+
+/// More places than this are only counted
+const STARTS_SHOWN: u64 = 8
+
+fn listed_starts(starts: [cad.AirStart]) -> str {
+    let out = ""
+    for i in 0..std.num.min(starts.len(), STARTS_SHOWN) {
+        let a = starts[i]
+        let at = a.box.center()
+        let what = if a.length < 0.05 { "a point" } else if a.area > 0.0 { "a flat spot ${brief(a.length)} mm long" } else { "an edge of ${brief(a.length)} mm" }
+        out.push("${if i == 0 { ": " } else { "; " }}$what at (${plain(settled(at.x))}, ${plain(settled(at.y))}, ${plain(settled(at.z))}) with ${brief(a.gap)} mm of air below${if a.free { "" } else { ", held at an end" }}")
+    }
+    if starts.len() > STARTS_SHOWN { out.push("; and ${starts.len() - STARTS_SHOWN} shorter ones") }
+    if !starts.is_empty() { out.push(", with the part turned the way it prints") }
+    out
 }
 
 /// Says where something is on a part that lies the way it prints, before it moves to its spot

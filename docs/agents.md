@@ -18,8 +18,8 @@ mkdir -p build
 **Load `scripts/env.sh` in every new shell**, also when each of your commands runs in a shell of its own:
 `. scripts/env.sh && blood check`. Without it, `blood` is not found.
 
-Blood is a young language, and it is not Rust. Read two pages before you write any:
-`blood guide language` and `blood guide effects`.
+Blood is a young language, and it is not Rust. Read three pages before you write any:
+`blood guide language`, `blood guide effects`, and [the usual traps](blood.md).
 
 To keep your parts in a folder of your own, see [In your own workspace](#in-your-own-workspace).
 
@@ -106,13 +106,14 @@ build/bitstand export bits=8 --out out/bitstand
 printer: no profile, so its bed, fits and allowances are defaults. Nobody has measured them on your printer
 bitstand
   part stand: 109.6 x 18.95 x 25 mm, 44767.4 mm3, plate 1, thinnest wall 2 mm at (-48.0819, -2.1154, 1)
-  7 checks passed
+  8 checks passed
 ```
 
 Give the person `out/bitstand/bitstand.3mf` for OrcaSlicer. A new size needs no new
 build. Two `blood` commands in one workspace cancel each other, so run one at a time, or give each a cache of its own with
 `--db FOLDER`. The first build takes about 11 seconds of processor time and later ones about 2, the first `blood test` about 15. On
 a busy machine the first build has taken a minute, so give a command two minutes before you call it stuck.
+When `check` takes more than about 10 seconds, [build with `--release`](models.md#dev-or-release).
 
 ## Way of working
 
@@ -154,7 +155,7 @@ a busy machine the first build has taken a minute, so give a command two minutes
    ```
 
    ```sh
-   blood test bitstand
+   blood test bitstand            # stops a test after 30 seconds. For a slow part, add --release --timeout 300
    ```
 
    [models.md](models.md#test) says how to test more sizes, and how to see the error behind `returned error unknown`.
@@ -201,8 +202,6 @@ fn wedge() -> cad.Solid fails { cad.ShapeError } {
 ```
 
 - `solid.bounds()` has the corners `low` and `high`, and `size()`. There is no `min` or `max`.
-- A list that grows is a `Vec`: `let holes: Vec<cad.Solid> = []`, then `holes.push(...)`. Without the type, a list keeps the
-  length that it starts with.
 - A plain `?` hands on errors of every kind that stands after `fails`, in your function and in `build`. The compiler says
   which one is missing:
 
@@ -230,8 +229,6 @@ fn soft_box() -> cad.Solid fails { kit.Error, cad.ShapeError, cad.FeatureError }
 }
 ```
 
-- `blood lint` advises against `@derive(Copy)` on a `Sizes` larger than 64 bytes, about 8 numbers. Remove it
-  there. The rest of the program stays as it is.
 - Many holes, as in a grille, go into one drawing that is cut once. A loop of cuts gets slow:
   [recipes.md](recipes.md#many-holes-at-once).
 - Letters, logos and parts from a file: `sizes` asks for the file with `d.file(path)`, and `build` gets
@@ -247,10 +244,12 @@ with a star, the rest is up to you.
 | --- | --- |
 | Walls | At least 0.8 mm, which is two lines. 1.2 mm or more if they carry a load |
 | Floors and lids | At least 0.8 mm |
-| Overhangs * | Up to 50° from upright prints without supports, and so do ledges up to 1 mm wide, short bridges, round holes on their side up to about 8 mm, and rounded edges on the bed, although `check` warns about them: [recipes.md](recipes.md#is-this-overhang-fine). Else turn the part, or bevel the underside at 45° |
+| Overhangs * | Up to 50° from upright prints without supports, and so do ledges up to 1 mm wide, bridges up to 20 mm, round holes on their side up to 8 mm, and rounded edges on the bed up to a radius of 5 mm, although `check` warns about them. For all others: [recipes.md](recipes.md#is-this-overhang-fine) |
+| Edges in the air * | The lowest edge of a bar or link needs something below it, also when its sides are steep: [recipes.md](recipes.md#what-to-do-about-mid-air) |
 | Gaps between parts * | `printer.gap(.Sliding)` and other fits give the size, and `clearance` checks it. When the person gives a number, use that and check it with `.Gap(0.2)`: [models.md](models.md#fits) |
 | Round holes | Come out a little small. `printer.hole(8.0)` gives the size to model for an upright hole of 8 mm |
 | Letters | Strokes and gaps of at least 0.4 mm: [text.md](text.md#sizes) |
+| Parts that move * | Loose parts sink until they touch, so leave room above and beside them for all the gaps below them together. `movement` checks a whole turn or slide, also with the parts sunk: [models.md](models.md#parts-that-move) |
 | Bed * | Each part has to fit. Several parts spread over plates by themselves: [models.md](models.md#parts). `split` cuts a larger one into pieces with pins or dovetails: [models.md](models.md#parts-larger-than-the-bed) |
 
 The gaps, the hole allowance and the bed are defaults that nobody has measured on the
@@ -262,20 +261,23 @@ values go into a file for `--printer`: [printers.md](printers.md).
 | Task | Open |
 | --- | --- |
 | Dimensions, also text and choices, several parts, fits, plates, variants, the report as JSON | [models.md](models.md) |
-| Many holes in one cut, a honeycomb, slots, round parts, a bevel on one end, a countersunk screw hole, exact sizes, showing a number, judging an overhang | [recipes.md](recipes.md) |
+| Many holes in one cut, a honeycomb, slots, round parts, a bevel on one end, a countersunk screw hole, exact sizes, showing a number, comparing a curved surface with a formula, judging an overhang | [recipes.md](recipes.md) |
 | A program that compares an exported part with the numbers of the request | `examples/facts/`, [recipes.md](recipes.md#measure-a-part) |
 | Tests, and sizes that have to be refused | [models.md](models.md#test) |
+| Errors of the Blood compiler, and what Blood has no word for | [blood.md](blood.md) |
+| Hinges, chains and gears that print linked in one piece | [models.md](models.md#parts-that-print-linked-in-one-piece) |
 | Fits, holes and the bed of the person's own printer | [printers.md](printers.md) |
 | A part larger than the bed, in pieces | [models.md](models.md#parts-larger-than-the-bed), `models/channel/` |
+| Anything that turns, folds or slides: hinges, cranks, drawers, ball mounts, knobs, lids that swing. Always describe how it moves, since parts that fit in the model can still jam | [models.md](models.md#parts-that-move), `models/crank/` |
 | Outlines with arcs, holes, offsets, rounded corners, patterns | [drawings.md](drawings.md) |
-| Rounded and beveled edges, hollow parts, holes for screws, threads, sweeps, lofts, patterns | [features.md](features.md) |
+| Rounded and beveled edges, hollow parts, holes for screws, threads, slanted sides, ducts that change shape, sweeps, lofts, patterns | [features.md](features.md) |
 | Smooth surfaces through points: grips, dishes, lampshades, scans | [freeform.md](freeform.md) |
 | Lattices, infill inside a wall, smooth joins between solids, offsets of difficult solids | [fields.md](fields.md) |
 | Sizes, wall thickness, gaps and distances in numbers, picking faces and edges, repair, colors | [inspect.md](inspect.md) |
 | Letters and signs | [text.md](text.md), `models/nameplate/` |
 | Hinges, snap fits, slides, latches, ball joints, lids with threads, and pockets for nuts, inserts and bearings | [joints.md](joints.md) |
-| Examples of whole parts: plates, boxes, lids, vents, knobs, threads, snap fits, ribs, hinges, swept bars, lofts, rounded edges, channels | `models/ladder/` |
-| Gears, racks and worms, mates that place parts, and parts that move | [mechanisms.md](mechanisms.md), `examples/bassinet/` |
+| Examples of whole parts: plates, boxes, lids, vents, knobs, threads, snap fits, ribs, hinges, swept bars, lofts, rounded edges, channels | `models/ladder/`. Whole models with named sizes and checks: `models/starter/`, `models/nameplate/`, `models/channel/`, `models/crank/` |
+| Gears, racks and worms, mates that place parts, and movements in a test | [mechanisms.md](mechanisms.md), `examples/bassinet/` |
 | Logos and parts from SVG, DXF, STL, OBJ or 3MF files | [README](../README.md#print) |
 | Pictures: other sides, cuts, zoom, marks | [pictures.md](pictures.md) |
 | What is in the exported folder, also STL files of the parts in their finished places | [printing.md](printing.md) |
@@ -318,17 +320,19 @@ A refused step or a failed check writes no file. Do not work around it by droppi
 | `FAIL closed`, `FAIL crossing` | Surfaces touch along an edge, or a wall is thinner than the file can hold. The message gives the place |
 | `FAIL contact` | The part stands on a point or an edge. Turn it with `print` |
 | `FAIL overlap`, `FAIL clearance` | Two parts are in each other's way, or their gap has another size. Look at it with `--zoom` |
+| `FAIL movement` | Two parts meet while they move. The message has the angle or travel, the place and the depth. Move them apart there, or check the axis that you gave |
+| `FAIL rest ... to climb` | The parts rest on each other lower than you modeled them, and one hits something there. Make smaller gaps below it, lower what is in its way, or give it more room. The message says how far each part sinks |
+| `FAIL rest ... falls off` | Nothing is under a loose part. Name what keeps it with `holds` or `joins`, or the design lets it fall out |
+| `... are one because of a press fit or `joins`, and yet they move against each other` | Give both parts the same moves. If they are meant to slip, name them with `touches` |
+| `nothing is proven from ...` | Two parts slide along each other almost without a gap. Leave one, or name them with `touches` if they are modeled in contact |
+| `FAIL movement ... They may touch in ..., but share more than that` | `touches` allows contact, not a part in the way of another one. Move or shorten what is in the way |
 | `FAIL bed` | Turn the part with `print`, make it smaller, or cut it with `split`. A bed of another size goes into the printer profile |
 | `WARN hollows` | A sealed cavity, often a cut that does not reach the outside. The message gives its size and place |
 | `the model needs this file, and it does not exist` | `folder` in `impl kit.Model` is a path from where you run the program. Run it from the folder of the repository |
 | `propagate it with expr? (adding fails { cad.X } to the signature)` | Add `cad.X` after `fails`, also in `build` |
 | `this call needs kit.Builder` | Name your layer beside `std.tasks.PoolTasks`: `provide { std.tasks.PoolTasks, Build }` |
 | `returned error unknown (tag N)` in a test | A `?` in the test failed. [models.md](models.md#test) says how to see with what |
-| `no method .push on [cad.Solid; 1]` | The list has a fixed length. Give it a type: `let parts: Vec<cad.Solid> = [first]` |
-| ``expected `cad.Loop.polygon<T0>`, found `[cad.V2]` `` | A list made with `for` cannot stand inside a call. Name it first: `let points: Vec<cad.V2> = [cad.v2(x, y) for (x, y) in corners]`, then `polygon(points)` |
 | `rejected type_mismatch: build` | `build` takes `chosen: kit.Chosen, printer: kit.Printer`, and after its `fails` stand only errors that `blood show kit.Builder` lists |
-| `untyped_literal: the float literal has no type` | A bare number needs its type: `let width = 0.0f64`. In a list, the first one is enough: `[(-0.5f64, 1.0f64), (0.5, 2.0)]`, `[0.0f64, 10.0]` |
-| `a place this arm binds is used as a value but never raised` | `catch { e => ... }` works only when the step fails with one type of error. See `soft_box` above |
 
 `blood show cad.ShapeError` explains the rest. To find a fault that has a place, mark
 it: `build/view part.stl --point 10,0,5 --zoom 10,0,5,8 -o out/place.png`.

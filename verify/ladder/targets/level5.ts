@@ -1,6 +1,6 @@
 import type { Motion, Pose, Target } from "../facts.ts";
 import { disk, gearArea, hexagon, ringOpening, sum, toothAngle } from "../hand.ts";
-import { FLAT, at, bed, blocked, bodies, bounds, free, gap, holes, line, overhang, points, posts, section, starts, teeth, thin, thread, tunnels, volume, wall } from "../say.ts";
+import { FLAT, at, bed, blocked, bodies, bounds, free, gap, holes, line, overhang, points, posts, section, starts, sunk, teeth, thin, thread, tunnels, volume, wall } from "../say.ts";
 import { shift, then, turn, type Vec } from "../vec.ts";
 
 const X: Vec = [1, 0, 0], Z: Vec = [0, 0, 1];
@@ -113,7 +113,7 @@ export const level5: Target[] = [
   {
     id: "planetary-gearbox", level: 5, title: "Planetary gearbox printed in one go",
     ask: "A planetary gear set to play with and to use as a reducer: a sun gear, three planets and a ring with inner teeth, printed together in one piece of work. The teeth are arrow-shaped, so nothing falls out.",
-    sizes: ["Involute teeth, module 1.25, pressure angle 20°. Sun with 18 teeth, planets with 15, ring with 48", "12 mm thick. From each face to the middle, the teeth of the sun turn by 10°, and those of the planets and ring by as much as they need to match", "Tooth tips 1.25 mm above the pitch circle, roots 1.5625 mm below it, the other way around in the ring. Each tooth 0.25 mm thinner than half the pitch", "Ring 74 mm across outside. Planets evenly spaced on a circle with a 20.625 mm radius, with a hole 5 mm across", "Sun with a six-sided hole through it, 8 mm between flat sides"],
+    sizes: ["Involute teeth, module 1.25, pressure angle 20°. Sun with 18 teeth, planets with 15, ring with 48", "12 mm thick. From each face to the middle, the teeth of the sun turn evenly by 10°, and those of the planets and ring by as much as they need to match", "Tooth tips 1.25 mm above the pitch circle, roots 1.5625 mm below it, the other way around in the ring. Each tooth 0.25 mm thinner than half the pitch", "Ring 74 mm across outside. Planets evenly spaced on a circle with a 20.625 mm radius, with a hole 5 mm across", "Sun with a six-sided hole through it, 8 mm between flat sides"],
     placement: "Axis along z through x = y = 0, underside at z = 0. One planet lies on the +x axis.",
     does: "Turning the sun drives the planets around at 18/66 of its speed. All five parts come off the bed loose and stay together.",
     files: ["part"],
@@ -129,6 +129,8 @@ export const level5: Target[] = [
       { ...holes("hole of the sun", 8, "z", at([0.2, 1, 11, 11.8], [[0, 0]])), material: 4.8, why: "The hole may point in any direction. A circle just inside its flat sides has to be open. A circle outside its corners, which lie 4.62 mm from the axis, has to be solid." },
       ...PLANETS.flatMap(({ name }) => [["sun", name], [name, "ring"]] as [string, string][]).map((pair) => gap(pair.join(" to "), pair, [0.15, 0.32], "The thinner teeth leave 0.23 mm on each side of a tooth. Below 0.15 mm the gears fuse in the printer, and above 0.32 mm the teeth are thinner than asked.")),
       free("gears turn", PLANETS.flatMap(({ name }) => [["sun", name], [name, "ring"]] as [string, string][]), 0.1, 20, (t) => gearbox(40 * t), "The sun turns by two teeth. The mesh repeats after that. The room of 0.23 mm may shrink to 0.1 mm where flat pieces meet."),
+      sunk("gears turn in a ring that is held up", [...PLANETS.map(({ name }) => [name, ["ring"]] as [string, string[]]), ["sun", PLANETS.map(({ name }) => name)]], 2, (t) => gearbox(20 * t),
+        "The planets drop by 0.6 mm until their slanted teeth lie in those of the ring, and the sun drops by 0.7 mm more. 0.05 mm covers flat pieces. Nothing proves yet that the gears also turn when the ring stands on its edge, where they drop sideways."),
       ...PLANETS.map(({ name }) => blocked(`${name} cannot fall out`, [name, "ring"], 4, { "2 mm up": (t) => ({ [name]: shift(0, 0, 2 * t) }), "2 mm down": (t) => ({ [name]: shift(0, 0, -2 * t) }) }, "The teeth lean 18°, so 2 mm along the axis takes 0.65 mm sideways, and there is less than half of that.")),
       blocked("sun cannot fall out", ["sun", "planet1"], 4, { "2 mm up": (t) => ({ sun: shift(0, 0, 2 * t) }), "2 mm down": (t) => ({ sun: shift(0, 0, -2 * t) }) }, "The teeth lean 18°, so 2 mm along the axis takes 0.65 mm sideways, and there is less than half of that."),
       blocked("ring drives back", ["planet1", "ring"], 4, { "4° alone": (t) => ({ ring: turn(Z, 4 * t) }) }, "One tooth of the ring takes 7.5° and the play is 1°."),
@@ -161,9 +163,9 @@ export const level5: Target[] = [
   {
     id: "printed-chain", level: 5, title: "Chain printed in one go",
     ask: "A piece of chain with seven links that hang in each other, straight off the printer.",
-    sizes: ["Links 32 mm long and 20 mm wide outside, 24 x 12 mm inside, with round ends, 4 x 4 mm thick", "Links 22.5 mm apart from middle to middle, turned around the length of the chain by 45° to one side and 45° to the other in turn", "The lowest corner of each link cut flat, 7.5 mm below the middle of the chain, so that it stands on the bed"],
+    sizes: ["Links 32 mm long and 20 mm wide outside, 24 x 12 mm inside. Both ends are half circles, and the bar is square, 4 x 4 mm", "Links 22.5 mm apart from middle to middle, turned around the length of the chain by 45° to one side and 45° to the other in turn", "The lowest corner of each link cut flat, 7.5 mm below the middle of the chain, so that it stands on the bed"],
     placement: "Chain along x, its middle line at y = 0 and z = 7.5, the fourth link in the middle at x = 0. The first link leans so that its upper side points toward +y.",
-    does: "Bends at every link and carries a load. No link can come off.",
+    does: "Bends at every link and carries a load. No link can come off. The upper bar of each link hangs free between its round ends while it prints, as a short bridge.",
     files: ["part"], pieces: Object.fromEntries(LINKS.map(({ name, x }) => [name, { file: "part", at: [x + 14, 0, 7.5] as Vec }])),
     facts: [
       bodies(7), ...LINKS.map(({ name }) => tunnels(1, name, "A link is a ring.")),
@@ -186,9 +188,9 @@ export const level5: Target[] = [
   {
     id: "ball-mount", level: 5, title: "Ball mount with a clamping ring",
     ask: "A mount for a small camera or lamp: a ball on a stem that tilts in any direction in a cup, and a ring that screws onto the cup and clamps the ball where I want it.",
-    sizes: ["Foot 50 mm across and 6 mm thick, with three screw holes 4.5 mm across, evenly spaced on a circle 40 mm across", "Cup on a post 27.6 mm across that ends at z = 30. The hollow in it is half a ball with a 10.2 mm radius", "Ball 20 mm across with its middle at z = 30, on a stem 8 mm across that ends at z = 60", "Right-hand thread on the post between z = 17 and 30: 3 mm rise per turn, 3 turns, 1.2 mm tall. The ridge is 2 mm wide at its foot and 0.6 mm at its crest", "Ring 40 mm across, from z = 17 to 38. Inside, it is 30.6 mm across up to z = 31, with a matching ridge that points inward, 1.2 mm tall", "Above that, the inside of the ring follows the ball at a distance of 0.3 mm up to z = 36, and goes straight up from there"],
+    sizes: ["Foot 50 mm across and 6 mm thick, with three screw holes 4.5 mm across, evenly spaced on a circle 40 mm across", "Cup on a post 27.6 mm across that ends at z = 30. The hollow in it is half a ball with a 10.2 mm radius", "Ball 20 mm across with its middle at z = 30, on a stem 8 mm across that ends at z = 60", "Right-hand thread on the post between z = 17 and 30: 3 mm rise per turn, 3 turns, 1.2 mm tall. The ridge is 2 mm wide at its foot and 0.6 mm at its crest", "Ring 40 mm across, from z = 17 to 38. Inside, it is 30.6 mm across up to z = 31, with a matching ridge that points inward. It has the same shape and also 3 turns", "Above that, the inside of the ring follows the ball at a distance of 0.3 mm up to z = 36, and goes straight up from there"],
     placement: "Axis along z through x = y = 0, foot on z = 0, stem upright, one screw hole on the +x axis. The thread may start at any angle.",
-    does: "With the ring loose the ball tilts by 20° to any side. A quarter turn clamps it. The ring holds the ball, and the thread holds the ring.",
+    does: "With the ring loose the ball tilts by 20° to any side. Less than half a turn clamps it. The ring holds the ball, and the thread holds the ring.",
     files: ["base", "ball", "ring"], up: { ring: [0, 0, -1] },
     align: [{ piece: "ring", against: "base", turn: (t) => turn(Z, 360 * t), tries: 72, why: "The request leaves the start of the thread open, so the checker first turns the ring to where it has the most room." }],
     facts: [
@@ -210,7 +212,9 @@ export const level5: Target[] = [
       free("ring unscrews", [["base", "ring"], ["ball", "ring"]], 0.15, 30, (t) => unscrew(5 * t), "The drawn 0.3 mm less 0.05 mm for flat pieces on each part and 0.05 mm for a thread that is not quite even, over five turns. After that the ring is off."),
       blocked("ring holds the ball", ["ring", "ball"], 4, { "2 mm up": (t) => ({ ball: shift(0, 0, 2 * t) }), ...SIDEWAYS((x, y) => (t) => ({ ball: shift(2 * x * t, 2 * y * t, 0) }), "2 mm") }, "The ring closes to 16.7 mm above the 20 mm ball, with 0.3 mm of room."),
       blocked("thread holds the ring", ["base", "ring"], 6, { "2 mm up": (t) => ({ ring: shift(0, 0, 2 * t) }) }, "The ridges have 0.75 mm of play along the axis."),
-      blocked("ring clamps the ball", ["ring", "ball"], 8, { "a quarter turn to the right": (t) => unscrew(-t / 4) }, "A quarter turn lowers the ring by 0.75 mm, and 0.38 mm is enough to touch the ball."),
+      sunk("ball tilts under the ring", [["ball", ["base"]], ["ring", ["base", "ball"]]], 4, (t) => ({ ball: turn(X, 20 * t, BALL) })),
+      blocked("ring clamps the ball", ["ring", "ball"], 8, { "half a turn to the right": (t) => ({ ring: then(unscrew(-t / 2).ring, shift(0, 0, 0.5 * t)), ball: shift(0, 0, -0.2 * t) }) },
+        "Half a turn lowers the ring by 1.5 mm. The thread lets it slip back up by 0.5 mm at most, and the ball drops by 0.2 mm into its cup. That leaves 1 mm, and 0.7 mm is enough to press on the ball."),
       overhang(420, "Upside down, the hollow of the ring opens upward. Only the lower side of its ridge hangs over, 1.4 mm wide over 280 mm of thread.", "ring"),
       starts("ring"),
     ],
@@ -218,7 +222,7 @@ export const level5: Target[] = [
   {
     id: "crossing-manifold", level: 5, title: "Manifold with crossing channels",
     ask: "A block that carries two separate flows of water past each other. One comes in at the left and splits into two outlets at the right. The other runs from front to back and arches over the first.",
-    sizes: ["Block 80 x 60 x 30 mm", "All channels round, 10 mm across", "First flow: enters in the middle of the left face at z = 10, runs straight to the middle of the block and splits there. Each branch swings to the side in an S made of two equal arcs and leaves the right face at z = 10, 16 mm from the middle, square to the face", "Second flow: enters the front face at x = -12, z = 10, rises in an S made of two equal arcs to z = 22.5 above the first flow, and comes down the same way to the back face"],
+    sizes: ["Block 80 x 60 x 30 mm", "All channels round, 10 mm across", "First flow: enters in the middle of the left face at z = 10, runs straight to the middle of the block and splits there. From there to the right face, each branch swings to the side in an S made of two equal arcs, without a straight piece. It leaves the face square to it, at z = 10 and 16 mm from the middle", "Second flow: enters the front face at x = -12, z = 10, rises in an S made of two equal arcs and is highest above the first flow, at y = 0 and z = 22.5. From there it comes down the same way to the back face, without a level piece on top"],
     placement: "Long side along x, middle at x = y = 0, underside at z = 0. Left is -x, front is -y.",
     does: "The flows never mix: at least 2.5 mm of material stays between them. No channel has a corner.",
     files: ["part"],
@@ -238,31 +242,33 @@ export const level5: Target[] = [
       wall(2.4, "The flows are 2.5 mm apart where they cross, and flat pieces may cost 0.05 mm on each side. The space ends before the branches part, since the wedge between them belongs to one flow.", [[-40, -30, 0], [0, 30, 30]]),
       thin(2.2, 0.004, "The thinnest places are 2.5 mm above and below the arch. 0.4% covers the sharp wedge where the branches part."),
       overhang(1700, "The ceilings of the lying round channels hang more than 50° from upright over 7 mm of their 31 mm around. That is 190 mm of channel and prints as a small arch."),
-      starts("part", [{ what: "edge", count: 1, height: [14.2, 14.7], length: 6.5 }, { what: "patch", count: 4, height: [14.7, 15.1], length: 25 }, { what: "patch", count: 1, height: [27.2, 27.6], length: 7 }],
+      starts("part", [{ what: "edge", count: 1, height: [14.2, 14.7], length: 6.5 }, { what: "patch", count: 4, height: [14.7, 15.1], length: 60 }, { what: "patch", count: 1, height: [27.2, 27.6], length: 12 }],
         "The ceilings of round channels 10 mm across close with a bridge up to 3 mm wide, and coarse flat pieces make it wider. Where the branches part, the wall between them starts as an edge over the wider channel, held by the ceiling at both ends."),
     ],
   },
   {
     id: "crank-slider", level: 5, title: "Crank that moves a slider",
     ask: "A small working model that turns a rotation into a back-and-forth movement: a base with rails, a crank wheel, a connecting rod and a slider that the rails hold down.",
-    sizes: ["Base plate 140 x 50 x 5 mm, with a post 8 mm across that ends at z = 11.4", "Crank wheel 40 mm across from z = 5.4 to 11.4, bore 8.4 mm, with a pin 6 mm across, 15 mm from the axis, that ends at z = 17.2", "Rod from z = 11.8 to 16.8, 12 mm wide with round ends, two holes 6.4 mm across and 50 mm apart", "Slider 24 mm long from z = 5.4 to 11.4. It is 20 mm wide up to z = 7.7, narrows at 45° to 16 mm at z = 9.7, and carries a pin 6 mm across in its middle that ends at z = 17.2", "Two rails 66 mm long that end at z = 11.4, one on each side of the middle. Their outsides are 28.6 mm apart. Inside, they are 20.6 mm apart up to z = 8, close in at 45° to 16.6 mm at z = 10, and go straight up from there"],
+    sizes: ["Base plate 140 x 50 x 5 mm, with a post 8 mm across that ends at z = 10.6", "Crank wheel 40 mm across from z = 5.4 to 11.4, bore 8.4 mm, with a pin 6 mm across, 15 mm from the axis, that ends at z = 17.2", "Rod from z = 11.8 to 16.8, 12 mm wide with round ends, two holes 6.4 mm across and 50 mm apart", "Slider 24 mm long from z = 5.4 to 11.4. It is 20 mm wide up to z = 7.7, narrows at 45° to 16 mm at z = 9.7, and carries a pin 6 mm across in its middle that ends at z = 17.2", "Two rails 66 mm long that end at z = 10.6, one on each side of the middle. Their outsides are 28.6 mm apart. Inside, they are 20.6 mm apart up to z = 8, close in at 45° to 16.6 mm at z = 10, and go straight up from there"],
     placement: "All parts where they belong in the finished model, with the crank pin and the slider as far toward +x as they go. Crank axis along z through x = y = 0. Base plate from x = -30 to 110 with y = 0 in its middle and its underside at z = 0. Rails from x = 24 to 90.",
-    does: "One turn of the crank moves the slider 30 mm back and forth. Nothing jams and the slider cannot lift off.",
+    does: "One turn of the crank moves the slider 30 mm back and forth. Nothing jams, not even when crank, rod and slider have dropped onto each other and the gaps between them have closed. The slider cannot lift off.",
     files: ["base", "crank", "rod", "slider"],
     facts: [
       ...["base", "crank", "rod", "slider"].map((f) => bodies(1, f)), tunnels(0, "base"), tunnels(1, "crank"), tunnels(2, "rod"), tunnels(0, "slider"),
-      bounds([-30, -25, 0], [110, 25, 11.4], "base"), bounds([-20, -20, 5.4], [20, 20, 17.2], "crank", 0.1), bounds([9, -6, 11.8], [71, 6, 16.8], "rod", 0.1), bounds([53, -10, 5.4], [77, 10, 17.2], "slider"),
-      volume(140 * 50 * 5 + disk(4) * 6.4 + 2 * 66 * 30.4, "base"), volume((disk(20) - disk(4.2)) * 6 + disk(3) * 5.8, "crank"), volume((50 * 12 + disk(6) - 2 * disk(3.2)) * 5, "rod"), volume(109.2 * 24 + disk(3) * 5.8, "slider"),
-      section("rails", "x", 60, 50 * 5 + 2 * 30.4, 1, 0, "base"), section("slider", "x", 55, 109.2, 1, 0, "slider"),
-      ...[30, 57, 85].flatMap((x) => [line(`between the rails at x = ${x}`, [x, -30, 6.5], [x, 30, 6.5], [4, 20.6, 4], 0.05, "base"), line(`lips of the rails at x = ${x}`, [x, -30, 10.7], [x, 30, 10.7], [6, 16.6, 6], 0.05, "base")]), line("slanted lips", [57, -30, 9], [57, 30, 9], [5, 18.6, 5], 0.05, "base"),
-      ...[-13, 13].flatMap((y) => [line(`length of the rail at y = ${y}`, [-40, y, 8], [120, y, 8], [66], 0.05, "base", FLAT, 64), line(`height of the rail at y = ${y}`, [57, y, -5], [57, y, 20], [11.4], 0.05, "base", FLAT, 5)]),
-      line("base plate", [0, 20, -5], [0, 20, 20], [5], 0.05, "base", FLAT, 5), posts("post", 8, "z", [[0, 0, 5.5], [0, 0, 11.3]], "base"), line("height of the post", [0, 0, -5], [0, 0, 20], [11.4], 0.05, "base", FLAT, 5),
+      bounds([-30, -25, 0], [110, 25, 10.6], "base"), bounds([-20, -20, 5.4], [20, 20, 17.2], "crank", 0.1), bounds([9, -6, 11.8], [71, 6, 16.8], "rod", 0.1), bounds([53, -10, 5.4], [77, 10, 17.2], "slider"),
+      volume(140 * 50 * 5 + disk(4) * 5.6 + 2 * 66 * 25.6, "base"), volume((disk(20) - disk(4.2)) * 6 + disk(3) * 5.8, "crank"), volume((50 * 12 + disk(6) - 2 * disk(3.2)) * 5, "rod"), volume(109.2 * 24 + disk(3) * 5.8, "slider"),
+      section("rails", "x", 60, 50 * 5 + 2 * 25.6, 1, 0, "base"), section("slider", "x", 55, 109.2, 1, 0, "slider"),
+      ...[30, 57, 85].flatMap((x) => [line(`between the rails at x = ${x}`, [x, -30, 6.5], [x, 30, 6.5], [4, 20.6, 4], 0.05, "base"), line(`lips of the rails at x = ${x}`, [x, -30, 10.3], [x, 30, 10.3], [6, 16.6, 6], 0.05, "base")]), line("slanted lips", [57, -30, 9], [57, 30, 9], [5, 18.6, 5], 0.05, "base"),
+      ...[-13, 13].flatMap((y) => [line(`length of the rail at y = ${y}`, [-40, y, 8], [120, y, 8], [66], 0.05, "base", FLAT, 64), line(`height of the rail at y = ${y}`, [57, y, -5], [57, y, 20], [10.6], 0.05, "base", FLAT, 5)]),
+      line("base plate", [0, 20, -5], [0, 20, 20], [5], 0.05, "base", FLAT, 5), posts("post", 8, "z", [[0, 0, 5.5], [0, 0, 10.5]], "base"), line("height of the post", [0, 0, -5], [0, 0, 20], [10.6], 0.05, "base", FLAT, 5),
       posts("crank wheel", 40, "z", [[0, 0, 8]], "crank"), holes("bore of the crank", 8.4, "z", [[0, 0, 6], [0, 0, 11]], "crank"), posts("crank pin", 6, "z", [[15, 0, 11.6], [15, 0, 17]], "crank"), line("thickness of the wheel", [-10, 0, 0], [-10, 0, 20], [6], 0.05, "crank", FLAT, 5.4),
       holes("holes of the rod", 6.4, "z", [[15, 0, 12], [15, 0, 16.5], [65, 0, 12], [65, 0, 16.5]], "rod"), line("width of the rod", [40, -10, 14], [40, 10, 14], [12], 0.05, "rod"), points("round ends of the rod", [135, 180, 225].flatMap((a) => ROD(5.8, a)), [135, 180, 225].flatMap((a) => ROD(6.2, a)), "The points lie 0.2 mm on either side of the ends, more than flat pieces cost.", "rod"),
       ...[55, 75].flatMap((x) => [line(`foot of the slider at x = ${x}`, [x, -15, 6.5], [x, 15, 6.5], [20], 0.05, "slider"), line(`slanted sides of the slider at x = ${x}`, [x, -15, 8.7], [x, 15, 8.7], [18], 0.05, "slider"), line(`top of the slider at x = ${x}`, [x, -15, 10.5], [x, 15, 10.5], [16], 0.05, "slider")]),
       line("height of the slider", [57, 0, 0], [57, 0, 20], [6], 0.05, "slider", FLAT, 5.4), posts("slider pin", 6, "z", [[65, 0, 11.6], [65, 0, 17]], "slider"),
       gap("slider in its rails", ["base", "slider"], [0.25, 0.32], "The drawn gap is 0.3 mm between upright faces. All faces are flat, so there is little to allow for."), gap("crank on its post", ["base", "crank"], [0.12, 0.25], TURNING), gap("rod on the crank", ["crank", "rod"], [0.12, 0.25], TURNING), gap("rod on the slider", ["rod", "slider"], [0.12, 0.25], TURNING),
       free("one turn of the crank", [["base", "crank"], ["base", "rod"], ["base", "slider"], ["crank", "rod"], ["rod", "slider"], ["crank", "slider"]], 0.1, 24, (t) => crankTurned(360 * t), "All drawn gaps are 0.2 mm or more. Flat pieces may cost 0.05 mm on each part."),
+      sunk("one turn after everything has dropped", [["crank", ["base"]], ["slider", ["base"]], ["rod", ["crank", "slider", "base"]]], 24, (t) => crankTurned(360 * t),
+        "Crank and slider drop by 0.4 mm onto the plate, and the rod by 0.8 mm onto them. Its underside then turns at z = 11, 0.4 mm above post and rails. 0.05 mm covers flat pieces."),
       blocked("rails hold the slider", ["base", "slider"], 4, { "1.5 mm up": (t) => ({ slider: shift(0, 0, 1.5 * t) }), "1 mm along y": (t) => ({ slider: shift(0, t, 0) }), "1 mm against y": (t) => ({ slider: shift(0, -t, 0) }) }, "The gaps are 0.3 mm sideways and 0.6 mm up."),
       blocked("crank moves the rod", ["crank", "rod"], 4, { "15° alone": (t) => ({ crank: turn(Z, 15 * t) }) }, "15° take the pin 3.9 mm away from the rod, which has 0.2 mm of room."),
       blocked("rod moves the slider", ["rod", "slider"], 4, { "1 mm along x": (t) => ({ rod: shift(t, 0, 0) }) }, "The pin has 0.2 mm of room in the rod."),

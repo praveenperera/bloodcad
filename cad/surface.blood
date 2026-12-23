@@ -14,8 +14,10 @@ namespace cad
     Sphere { center: V3, radius: f64, hollow: bool }
     /// A tube around a circle. The axis runs either way
     Torus { axis: Axis, ring_radius: f64, tube_radius: f64, hollow: bool }
-    /// Any other shape, or one that nobody recorded. Only the triangles tell where it is
+    /// Any other shape, such as the wall over a free curve. Only the triangles tell where it is
     Free
+    /// Triangles that nobody recorded a shape for, as from a file. Neighbors that turn by at most `degrees` share a face
+    Unknown { degrees: f64 }
 }
 
 /// Two vectors of length one at right angles to `d` and each other. `d` is their cross product
@@ -81,6 +83,7 @@ fn Surface.moved(s: Surface, m: Affine) -> Surface {
             .None => Surface.Free
         }
         .Free => Surface.Free
+        .Unknown { degrees } => Surface.Unknown { degrees }
     }
 }
 
@@ -107,6 +110,7 @@ fn Surface.grown(s: Surface, by: f64) -> Surface {
             if r > SPECK { Surface.Torus { axis, ring_radius, tube_radius: r, hollow } } else { Surface.Free }
         }
         .Free => Surface.Free
+        .Unknown { degrees } => Surface.Unknown { degrees }
     }
 }
 
@@ -119,6 +123,7 @@ fn Surface.flipped(s: Surface) -> Surface {
         .Sphere { center, radius, hollow } => Surface.Sphere { center, radius, hollow: !hollow }
         .Torus { axis, ring_radius, tube_radius, hollow } => Surface.Torus { axis, ring_radius, tube_radius, hollow: !hollow }
         .Free => Surface.Free
+        .Unknown { degrees } => Surface.Unknown { degrees }
     }
 }
 
@@ -130,7 +135,7 @@ fn Axis.is_along(a: Axis, b: Axis) -> bool {
 
 /// Whether two faces lie on one and the same surface with the material on the same side
 ///
-/// Places and radii may differ by 0.000001 mm. `Free` surfaces are never the same
+/// Places and radii may differ by 0.000001 mm. `Free` and `Unknown` ones are never the same
 pub fn Surface.is_flush_with(a: Surface, b: Surface) -> bool {
     match (a, b) {
         (.Flat { through, outward }, .Flat { through: other, outward: facing }) =>

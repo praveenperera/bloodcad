@@ -11,6 +11,8 @@ export type Model<Flaw extends string = string> = {
   build: (flaw?: Flaw) => Record<string, Shape | Shape[]>;
   /** The mesh of the reference and the wrong versions, if the usual one would have too many triangles */
   fine?: Fineness;
+  /** A mesh as coarse as the checker has to accept, for shapes where another one shows more than the usual */
+  coarse?: Fineness;
   /** Wrong versions, each with every fact that has to catch it and no other. A star at the end stands for all facts that start like this */
   flaws: Record<Flaw, { what: string; caughtBy: string[] }>;
 };

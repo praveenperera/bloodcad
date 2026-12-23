@@ -41,6 +41,15 @@ test "parts share plates, and turn or trade places only when that saves one" {
     let large = blocks([(300.0, 10.0), (10.0, 10.0)])?
     let plates = large.plates([])?
     assert plates.len() == 2 && plates[0][0].spot.to.x == -157.0
+    // it takes the plate that another part leaves empty, so that the check of the bed can tell about it
+    let _ = large.part("last", cad.box(10.0, 10.0, 2.0)?, .{ plate: .Some(3) })?
+    let plates = large.plates([])?
+    assert plates.len() == 3 && plates[0][0].piece.id == "p0" && plates[1][0].piece.id == "p1" && plates[2][0].piece.id == "last"
+    let second = Design.new(Printer.unmeasured())
+    let _ = second.part("wide", cad.box(300.0, 10.0, 2.0)?)?
+    let _ = second.part("small", cad.box(10.0, 10.0, 2.0)?, .{ plate: .Some(2) })?
+    let plates = second.plates([])?
+    assert plates.len() == 2 && plates[0][0].piece.id == "wide" && plates[1][0].piece.id == "small"
 }
 
 test "parts stay on the plates of the earlier files as long as they fit" {

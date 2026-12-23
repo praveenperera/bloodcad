@@ -143,3 +143,22 @@ fn gear_pair() -> Vec<Piece> fails { cad.ShapeError, cad.GearError } {
 fn upright(points: [cad.V2], width: f64) -> cad.Solid fails { cad.ShapeError } {
     cad.Loop.polygon(points)?.drawing()?.on(cad.Plane.named(.Xz, -width / 2.0)?).extrude(width)?
 }
+
+/// `vent-grille`: 37 staggered rows of round holes in one plate
+fn vent_grille() -> Vec<Piece> fails { cad.ShapeError } {
+    let opening = cad.Loop.circle(2.5)?
+    let holes: Vec<cad.Loop> = []
+    for row in 0u64..37 {
+        let count = 31 - row % 2
+        let first = -7.0 * (count - 1).to_f64() / 2.0
+        for i in 0..count {
+            holes.push(opening.moved(cad.Affine2.shift(first + 7.0 * i.to_f64(), 6.0 * row.to_f64() - 108.0))?)
+        }
+    }
+    let screw = cad.Loop.circle(2.25)?
+    for (x, y) in [(-112.0f64, -112.0f64), (112.0, -112.0), (-112.0, 112.0), (112.0, 112.0)] {
+        holes.push(screw.moved(cad.Affine2.shift(x, y))?)
+    }
+    let plate = cad.Profile.with_holes(cad.Loop.rounded_rectangle(240.0, 240.0, 10.0)?, holes)?
+    [Piece { name: "part", solids: [cad.extrude(plate, 3.0)?] }]
+}

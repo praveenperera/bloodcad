@@ -62,13 +62,22 @@ test "each fault of a single part is found with its measured value" {
         let _ = hollow.part("shell", cad.cut(low, cube)?)?
         let all = found(hollow)?
         assert all.len() == 2 && is_fault(all[0], .Hollows, .Warned, 1.0) && is_fault(all[1], .Overhang, .Warned, 100.0)
-        std.test.assert_eq("warnings", tally(checks_of(hollow)?), "5 passed, 2 warnings")
-        std.test.assert_eq("good", tally(checks_of(d)?), "7 checks passed")
+        std.test.assert_eq("warnings", tally(checks_of(hollow)?), "6 passed, 2 warnings")
+        std.test.assert_eq("good", tally(checks_of(d)?), "8 checks passed")
 
         // 300 mm wide, so 22 mm hang over each side. 300 mm high, so 44 mm are over the top
-        assert is_fault(fault(block(300.0, 10.0, 10.0, cad.ORIGIN)?, .{})?, .Bed, .Failed, 22.0)
-        assert is_fault(fault(block(10.0, 10.0, 300.0, cad.ORIGIN)?, .{})?, .Bed, .Failed, 44.0)
-        assert is_fault(fault(cube, .{ spot: .Some(cad.v2(0.0, -125.0)) })?, .Bed, .Failed, 2.0)
+        let wide = fault(block(300.0, 10.0, 10.0, cad.ORIGIN)?, .{})?
+        assert is_fault(wide, .Bed, .Failed, 22.0)
+        std.test.assert_eq("wide", wide.text, "over the edge. The part is 300 x 10 x 10 mm on plate 1, and the bed 256 x 256 mm, 256 mm high. It has no room along the sides of the bed, whichever side is down. `design.split` cuts it into pieces")
+        let tall = fault(block(10.0, 10.0, 300.0, cad.ORIGIN)?, .{})?
+        assert is_fault(tall, .Bed, .Failed, 44.0) && tall.text.ends_with("`design.split` cuts it into pieces")
+        // 180 mm wide, 170 mm deep and 160 mm high, so this part only has to lie down
+        let low_printer = Design.new(Printer.parse(PROFILE_TEXT)?)
+        let _ = low_printer.part("post", block(10.0, 10.0, 175.0, cad.ORIGIN)?)?
+        let upright = found(low_printer)?
+        assert upright.len() == 1 && is_fault(upright[0], .Bed, .Failed, 15.0) && upright[0].text.ends_with("It has room another way up, which `print` gives it")
+        let aside = fault(cube, .{ spot: .Some(cad.v2(0.0, -125.0)) })?
+        assert is_fault(aside, .Bed, .Failed, 2.0) && aside.text.ends_with("256 mm high")
 
         // stands on 2 x 2 mm
         assert is_fault(fault(block(2.0, 2.0, 5.0, cad.ORIGIN)?, .{})?, .Contact, .Failed, 4.0)
@@ -112,6 +121,86 @@ test "each fault of a single part is found with its measured value" {
         let turned = Design.new(Printer.unmeasured())
         let _ = turned.part("mushroom", mushroom, .{ print: cad.Affine.turn_x(180.0) })?
         assert found(turned)?.is_empty()
+    }
+}
+
+/// A wall with a roof-shaped bar along it, whose lowest edge is 12 mm long and has sides of 45 degrees
+fn edge_in_the_air(high: f64) -> cad.Solid fails { cad.ShapeError } {
+    let side = [cad.v2(0.0, high), cad.v2(5.0, high + 5.0), cad.v2(5.0, high + 8.0), cad.v2(-5.0, high + 8.0), cad.v2(-5.0, high + 5.0)]
+    let bar = cad.extrude(cad.Profile.new(cad.Loop.polygon(side)?)?, 12.0)?.moved(cad.Affine { x: cad.Y_AXIS.vector(), y: cad.Z_AXIS.vector(), z: cad.X_AXIS.vector(), origin: cad.v3(-6.0, 0.0, 0.0) })?
+    cad.union(bar, cad.box(12.0, 12.0, 30.0, .Corner(cad.v3(-6.0, 4.0, 0.0)))?)?
+}
+
+test "an edge that starts in the air between steep sides is named" {
+    provide { std.tasks.PoolTasks } {
+        let s = edge_in_the_air(10.3)?
+        let edge = fault(s, .{})?
+        assert is_fault(edge, .MidAir, .Warned, 1.0)
+        std.test.assert_eq("where", edge.text.split(": ")[1], "an edge of 12 mm at (0, 0, 10.3) with 10.3 mm of air below, with the part turned the way it prints")
+        // the model may allow it, or allow none at all
+        let fine = Design.new(Printer.unmeasured())
+        let _ = fine.part("bar", s, .{ most_mid_air: .Some(1) })?
+        assert found(fine)?.is_empty()
+        assert is_fault(fault(s, .{ most_mid_air: .Some(0) })?, .MidAir, .Failed, 1.0)
+        // on the back of the wall nothing starts in the air
+        let d = Design.new(Printer.unmeasured())
+        let _ = d.part("bar", s)?
+        let .Some(better) = d.pieces[0].better_print(d.printer)? else { assert false; return }
+        std.test.assert_eq("what it gains", better.text, "starts nothing in the air, instead of at 1 place")
+        let _ = d.part("again", s, .{ print: turn_from(better.print)? })?
+        assert d.pieces[1].whole.air_starts(OVERHANG_DEGREES)?.is_empty()
+    }
+}
+
+test "a blunt start and a bead beside a wall are told apart" {
+    provide { std.tasks.PoolTasks } {
+        // a tip with a flat too small for the overhang check hangs under an arm
+        let arm = cad.union(block(4.0, 4.0, 30.0, cad.v3(0.0, 0.0, 15.0))?, block(20.0, 4.0, 4.0, cad.v3(10.0, 0.0, 28.0))?)?
+        let tip = cad.union(arm, cad.cone(0.5, 1.9, 9.0, .{ at: cad.v3(17.0, 0.0, 18.0) })?)?
+        let d = Design.new(Printer.unmeasured())
+        let _ = d.part("arm", tip, .{ most_overhang: .Some(100.0) })?
+        let said = [c.text.clone() for c in checks_of(d)? if c.kind == .MidAir && c.outcome == .Warned]
+        assert said.len() == 1
+        assert said[0].contains(": a flat spot 1 mm long at (17") && said[0].contains(" with 18 mm of air below, with the part")
+        // the first layer of this one reaches the wall behind it along all of its length
+        let bead = edge_in_the_air(10.3)?.moved(cad.Affine.shift(cad.v3(0.0, 0.1, 0.0)))?
+        let wall = block(12.0, 10.0, 40.0, cad.v3(0.0, 5.2, 20.0))?
+        assert is_fault(fault(bead, .{})?, .MidAir, .Warned, 1.0)
+        let fine = Design.new(Printer.unmeasured())
+        let _ = fine.part("bead", cad.union(bead, wall)?)?
+        assert found(fine)?.is_empty()
+    }
+}
+
+test "a tip names what decided, and no number twice" {
+    provide { std.tasks.PoolTasks } {
+        for deep in [0.01f64, 0.05] {
+            // a ledge on the back of the wall needs a trace of support, which decides nothing
+            let ledge = block(12.0, 1.0, 5.0, cad.v3(-6.0, 15.0 + deep, 10.0))?
+            let d = Design.new(Printer.unmeasured())
+            let _ = d.part("bar", cad.union(edge_in_the_air(10.3)?, ledge)?)?
+            let .Some(better) = d.pieces[0].better_print(d.printer)? else { assert false; return }
+            assert better.text.starts_with("starts nothing in the air, instead of at 1 place") && !better.text.contains("support for 0 mm3, instead of 0")
+        }
+    }
+}
+
+test "a printer with thinner layers sees lower starts" {
+    provide { std.tasks.PoolTasks } {
+        let s = edge_in_the_air(0.15)?
+        let thin = Printer.parse("{\"format\": \"kit-printer\", \"version\": 1, \"first_layer\": {\"height_mm\": 0.1}}")?
+        let thick = Printer.parse("{\"format\": \"kit-printer\", \"version\": 1, \"first_layer\": {\"height_mm\": 0.3}}")?
+        for (printer, starts) in [(thin, 1.0f64), (thick.clone(), 0.0), (Printer.unmeasured(), 0.0)] {
+            let d = Design.new(printer)
+            let _ = d.part("bar", s, .{ most_mid_air: .Some(1) })?
+            std.test.assert_eq("starts", [c.measured for c in checks_of(d)? if c.kind == .MidAir], [.Some(starts)])
+            let better = d.pieces[0].better_print(d.printer)?
+            std.test.assert_eq("better", if better is .Some(b) { b.text.clone() } else { "none" }, if starts > 0.0 { "starts nothing in the air, instead of at 1 place" } else { "none" })
+        }
+        // the usual layer counts when only the first one is thick
+        let d = Design.new(thick)
+        let _ = d.part("bar", edge_in_the_air(0.25)?, .{ most_mid_air: .Some(0) })?
+        assert found(d)?.any({ c => is_fault(c.clone(), .MidAir, .Failed, 1.0) })
     }
 }
 

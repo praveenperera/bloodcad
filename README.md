@@ -134,8 +134,9 @@ To read 3MF, SVG or PNG files, add `bloodcad/files` in the same way and run
 | `models/starter/` | A box with a lid, to copy for a new model |
 | `models/nameplate/` | A plate with your text, raised or engraved, from a font file |
 | `models/calibration/` | A plate that measures the fits and allowances of a printer |
-| `models/ladder/` | 30 parts of `docs/ladder.md`, from a wall plate to a gearbox that prints in one go |
+| `models/ladder/` | All 31 parts of `docs/ladder.md`, from a wall plate to a gearbox that prints in one go |
 | `models/channel/` | A curved cable channel of 615 mm, cut into pieces that fit the bed |
+| `models/crank/` | A crank that pushes a slider, with a check that it does not jam |
 | `stress/` | Tries the Booleans and drawings on random hard shapes, and gears and joints of many sizes |
 | `view/` | Draws pictures of parts |
 | `examples/bracket/` | The part above |
@@ -147,6 +148,7 @@ To read 3MF, SVG or PNG files, add `bloodcad/files` in the same way and run
 | `fonts/inter/` | A small font for the examples and the tests, under its own license |
 | `docs/agents.md` | Guide for agents: set up, first part, way of working, refusals |
 | `docs/models.md` | How to make a model |
+| `docs/blood.md` | What trips people up who write Blood for the first time |
 | `docs/printers.md` | Fits, allowances and how to measure a printer |
 | `docs/printing.md` | The printable files |
 | `docs/design.md` | How the library is built, for contributors |

@@ -1,6 +1,6 @@
 import type { Target } from "../facts.ts";
 import { disk, frustum, rounded, sum } from "../hand.ts";
-import { FLAT, ROUND, at, bed, blocked, bodies, bounds, free, gap, holes, line, overhang, points, posts, section, sharp, starts, thin, tunnels, volume } from "../say.ts";
+import { FLAT, ROUND, at, bed, blocked, bodies, bounds, free, gap, holes, line, overhang, points, posts, section, sharp, starts, sunk, thin, tunnels, volume } from "../say.ts";
 import { shift, turn, type Vec } from "../vec.ts";
 
 const Y: Vec = [0, 1, 0];
@@ -50,6 +50,7 @@ export const level4: Target[] = [
       points("cones in their hollows", CONES.flatMap(([y]) => [...ROUNDS(1.95, y), ...ROUNDS(3.05, y)]), CONES.flatMap(([y]) => ROUNDS(2.5, y)), "Halfway along a cone, its side is 2.25 mm from the axis and that of the hollow 2.75 mm. The points lie in the middle between them and 0.3 mm beyond each."),
       gap("joint", ["left", "right"], [0.25, 0.45], "The slanted sides of the cones are 0.35 mm apart. Below 0.25 mm most printers fuse them, and above 0.45 mm the hinge is loose."),
       free("folding", [["left", "right"]], 0.25, 24, (t) => ({ right: turn(Y, -180 * t, [0, 0, 5]) }), "The joint is round, so its room stays the same through the whole turn."),
+      sunk("folding after the right plate has dropped", [["right", ["left"]]], 6, (t) => ({ right: turn(Y, -180 * t, [0, 0, 5]) })),
       blocked("stays together", ["left", "right"], 4, { "1.5 mm along x": (t) => ({ right: shift(1.5 * t, 0, 0) }), "1.5 mm against x": (t) => ({ right: shift(-1.5 * t, 0, 0) }), "1.5 mm up": (t) => ({ right: shift(0, 0, 1.5 * t) }), "1.5 mm down": (t) => ({ right: shift(0, 0, -1.5 * t) }), "1.5 mm along y": (t) => ({ right: shift(0, 1.5 * t, 0) }), "1.5 mm against y": (t) => ({ right: shift(0, -1.5 * t, 0) }) },
         "The cones have 0.5 mm of room in every direction, so 1.5 mm must meet them."),
       overhang(180, "The cones and their hollows lean 45°. Only the lowest 3.5 mm of the round barrels hang further, 0.8 mm above the bed at most, over 38 mm of barrel. That is 133 mm², and coarse flat pieces may each cover 16° of the round."),
@@ -80,10 +81,10 @@ export const level4: Target[] = [
   {
     id: "t-grip", level: 4, title: "T-shaped grip for screwdriver bits",
     ask: "A T-shaped handle that lies well in the fist. The crossbar swells a little in the middle and has round ends, and the stem grows out of it in a soft curve instead of a corner. Bits with a 1/4 inch hexagon go into the stem.",
-    sizes: ["Crossbar 90 mm long. It is 26 mm across in the middle and narrows along a flat arc to 20 mm at 35 mm from the middle. Each end is half a ball with a 10 mm radius", "Stem 18 mm across, its end 50 mm below the axis of the crossbar", "Blend with an 8 mm radius all around where the stem meets the crossbar", "Bit hole with six sides, 6.5 mm between flat sides, 15 mm deep"],
+    sizes: ["Crossbar 90 mm long. It is 26 mm across in the middle and narrows along a flat arc to 20 mm at 35 mm from the middle. Each end is half a ball with a 10 mm radius", "Stem 18 mm across, its end 50 mm below the axis of the crossbar", "Blend with an 8 mm radius all around where the stem meets the crossbar", "Bit hole with six sides, 6.5 mm between flat sides, 15 mm deep with a flat end"],
     placement: "Crossbar along x with its middle at the origin, stem along -z with its end at z = -50. Two flat sides of the bit hole face +x and -x.",
     does: "Turns a screw hard without an edge that hurts the hand.",
-    files: ["part"],
+    files: ["part"], supports: { part: "under both arms" },
     facts: [
       bodies(1), tunnels(0), bounds([-45, -13, -50], [45, 13, 13], "part", 0.1),
       { ...volume(GRIP() + 900, "part", 0.03, "The crossbar and the stem are worked out exactly, and the blend adds 600 to 1,200 mm³. 3% allows for ways to run the blend out on the curved bar."), estimate: true } as Target["facts"][number],
@@ -92,7 +93,9 @@ export const level4: Target[] = [
       line("depth of the bit hole", [0, 0, -52], [0, 0, 20], [48], 0.1, "part", ROUND, 17), line("between the flat sides", [-12, 0, -45], [12, 0, -45], [5.75, 6.5, 5.75], 0.1),
       { ...holes("bit hole", 6.5, "z", at([-49.8, -49, -36], [[0, 0]])), material: 3.95, why: "A circle just inside the flat sides has to be open. A circle outside the corners, which lie 3.75 mm from the axis, has to be solid." },
       points("soft curve at the stem", [[10.4, 0, -14.2], [-10.4, 0, -14.2]], [[13, 0, -16.8], [-13, 0, -16.8], [18, 0, -14]], "In the corner between bar and stem, the 8 mm blend fills 3.3 mm along the diagonal. The points lie 2 mm and 5.6 mm along it, so a blend of 5 to 12 mm passes."),
-      sharp(205, "Only the end of the stem and the bit hole have edges: 57 mm around the stem, 23 mm around the hole, 90 mm along its six corners and 23 mm at its bottom, if the bottom is flat. That is 193 mm. Everything the hand touches bends by less than 45° at any edge."),
+      sharp(205, "Only the end of the stem and the bit hole have edges: 57 mm around the stem, 23 mm around the hole, 90 mm along its six corners and 23 mm at its flat end. That is 193 mm. Everything the hand touches bends by less than 45° at any edge."),
+      starts("part", [{ what: "patch", count: 1, height: [14.9, 15.1], length: 7.7 }, { what: "patch", count: 6, height: [36.9, 40.4], length: 32 }, { what: "edge", count: 6, height: [36.9, 40.4], length: 32 }],
+        "The end of the bit hole is a bridge 7.5 mm long. The undersides of both arms rest on supports, and coarse flat pieces may meet there in edges."),
     ],
   },
   {
@@ -134,7 +137,7 @@ export const level4: Target[] = [
   {
     id: "split-wrist-rest", level: 4, title: "Long wrist rest in two halves",
     ask: "A wrist rest as long as my keyboard. It does not fit on the printer, so it comes in two halves that push together from above and then hold like a puzzle.",
-    sizes: ["440 x 70 x 18 mm when joined, split in the middle", "Upper long edge at the front (y = -35) rounded with an 8 mm radius, at the back with 3 mm", "The left half has two keys as tall as the whole part. Each reaches 14 mm out of the face and widens from 12 mm to 18 mm. Their middles are 18 mm in front of and behind the middle of the part", "The right half has matching pockets, 0.15 mm larger all around, and its face is 0.15 mm away from the face of the left half"],
+    sizes: ["440 x 70 x 18 mm when joined, split in the middle", "Upper long edge at the front (y = -35) rounded with an 8 mm radius, at the back with 3 mm", "The left half has two keys as tall as the whole part. Each reaches 14 mm out of the face and widens evenly from 12 mm to 18 mm. Their middles are 18 mm in front of and behind the middle of the part", "The right half has matching pockets, 0.15 mm larger all around, and its face is 0.15 mm away from the face of the left half"],
     placement: "Both halves joined: long side along x, middle at y = 0, underside at z = 0. The face of the left half is at x = 0 and the face of the right half at x = 0.15. The outer ends are at x = -220 and 220.",
     does: "Each half fits on a 256 mm bed. Joined, the halves cannot be pulled apart or shifted, only lifted out.",
     files: ["left", "right"],

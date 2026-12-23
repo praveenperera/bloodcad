@@ -12,6 +12,12 @@ namespace cad
     NoSuchPart { name: str }
     /// A clearance below 0, or an accuracy outside 0.0001 to 10 mm
     BadSize
+    /// The path of a part stretches it, leaves `REACH` or jumps when the drive is at `value`
+    BadPath { value: f64 }
+    /// The parts are joined, and yet move against each other
+    Torn { first: str, second: str }
+    /// Nothing holds this part up when the drive is at `value`
+    Falls { name: str, value: f64 }
     /// The check would take too long. Nothing is proven about these two parts from `value` on
     Unproven { first: str, second: str, value: f64 }
     /// The parts meet when the drive is at `value`
@@ -28,18 +34,25 @@ namespace cad
     Slide { along: Direction, ratio: f64 }
 }
 
-struct MovingPart { name: str, solid: Solid, moves: Vec<PartMove> }
+/// How a part follows the drive over the range
+enum PartTrack { Moves(Vec<PartMove>), Path(PartPath) }
+
+/// Parts that may touch, and how far they may reach into each other
+struct MayTouch { first: str, second: str, deep: f64 }
+
+/// `sunk` is how far the part is from there on top of its moves
+struct MovingPart { name: str, solid: Solid, track: PartTrack, sunk: V3 = ORIGIN }
 
 /// Parts that move together, because one drive moves all of them
 ///
 /// Add every part where it is when the drive is at 0. A hinge has one part that turns and one that stays.
 /// For two gears, each turns at its own ratio. A screw turns and slides at once
-pub struct Motion { priv from: f64, priv to: f64, priv parts: Vec<MovingPart>, priv touching: Vec<Touching>, priv effort: u64 }
+pub struct Motion { priv from: f64, priv to: f64, priv parts: Vec<MovingPart>, priv touching: Vec<MayTouch>, priv joined: Vec<Touching>, priv effort: u64 }
 
 /// Moves the drive from one value to another, which may also be lower
 pub fn Motion.new(from: f64, to: f64) -> Motion fails { MotionError } {
     if !(from.abs() <= REACH && to.abs() <= REACH && from != to) { fail .BadRange }
-    Motion { from, to, parts: [], touching: [], effort: MOTION_EFFORT }
+    Motion { from, to, parts: [], touching: [], joined: [], effort: MOTION_EFFORT }
 }
 
 /// The moves of a screw that is turned by one degree for each unit of the drive
@@ -59,15 +72,80 @@ pub fn Motion.with_part(move m: Motion, name: str, solid: Solid, moves: [PartMov
     for v in moves {
         if !(v.ratio().abs() <= REACH) { fail .BadRatio }
     }
-    m.parts.push(MovingPart { name: name.clone(), solid: solid.clone(), moves: [v for v in moves] })
+    m.parts.push(MovingPart { name: name.clone(), solid: solid.clone(), track: .Moves([v for v in moves]) })
+    m
+}
+
+/// Adds a part that follows the drive along a path, such as a connecting rod
+///
+/// The path has to be for the range of this motion
+pub fn Motion.with_path(move m: Motion, name: str, solid: Solid, path: PartPath) -> Motion fails { MotionError } {
+    if m.parts.any({ p => p.name == name }) { fail .SameName { name: name.clone() } }
+    if path.from != m.from || path.to != m.to { fail .BadRange }
+    m.parts.push(MovingPart { name: name.clone(), solid: solid.clone(), track: .Path(path.clone()) })
     m
 }
 
 /// Leaves two parts out of the check, because they are meant to touch or to press on each other
-pub fn Motion.with_touching(move m: Motion, first: str, second: str) -> Motion fails { MotionError } {
+///
+/// `deep` is how far they reach into each other then, in mm, by a press fit or by the facets of round faces. Nothing here
+/// looks whether they stay within that. Compare them at their `positions` for it
+pub fn Motion.with_touching(move m: Motion, first: str, second: str, deep: f64 = 0.05) -> Motion fails { MotionError } {
     for name in [first.clone(), second.clone()] { if !m.parts.any({ p => p.name == name }) { fail .NoSuchPart { name: name.clone() } } }
-    m.touching.push(Touching { first: first.clone(), second: second.clone() })
+    if !(deep >= 0.0 && deep <= REACH) { fail .BadSize }
+    m.touching.push(MayTouch { first: first.clone(), second: second.clone(), deep })
     m
+}
+
+/// Values of the drive, from one end to the other, between which two parts move by at most `stride` mm against each other
+///
+/// They are for parts that touch, which have no gap that could prove anything. Something in the way of a part is then seen
+/// at one of them if it and the part are at least as wide as `stride`. The parts are compared where both can meet, so what
+/// moves far away from the other part does not count, and parts that are apart may first come together in one step. Fails with `Unproven` for more than 20000 values
+pub fn Motion.positions(m: Motion, first: str, second: str, stride: f64) -> Vec<f64> fails { MotionError } {
+    if !(stride >= 0.001 && stride <= REACH) { fail .BadSize }
+    for name in [first.clone(), second.clone()] { if !m.parts.any({ p => p.name == name }) { fail .NoSuchPart { name: name.clone() } } }
+    let (i, j) = (m.index(first), m.index(second))
+    let shares = m.steps(m.pair(i, j, m.parts[i].solid.tree(0.0), m.parts[j].solid.tree(0.0)), stride)?
+    [m.value(s) for s in shares]
+}
+fn Motion.steps(m: Motion, move pair: MotionParts, stride: f64) -> Vec<f64> fails { MotionError } {
+    pair.steps(stride, MOTION_POSITIONS) catch { MotionStop { share } => fail .Unproven { first: pair.names.0.clone(), second: pair.names.1.clone(), value: m.value(share) } }
+}
+
+/// Makes two parts one, because a press fit, a screw or glue holds them together
+///
+/// They are not checked against each other, and sink together in `at_rest`. They have to move the same way to within
+/// 0.02 mm, and fail with `Torn` if they do not
+pub fn Motion.with_joined(move m: Motion, first: str, second: str) -> Motion fails { MotionError } {
+    for name in [first.clone(), second.clone()] { if !m.parts.any({ p => p.name == name }) { fail .NoSuchPart { name: name.clone() } } }
+    let (i, j) = (m.index(first), m.index(second))
+    if m.slips(i, j) { fail .Torn { first: first.clone(), second: second.clone() } }
+    m.joined.push(Touching { first: first.clone(), second: second.clone() })
+    m
+}
+
+/// How far joined parts may move against each other, in mm. A path is only right to within 0.004 mm
+const JOIN_SLIP: f64 = 0.02
+/// Shares of a leg at which joined parts are compared. They have no common step, so that no whole number of turns hides
+/// between them
+const JOIN_LOOKS: [f64; 6] = [0.0, 0.137, 0.311, 0.548, 0.823, 1.0]
+
+/// Whether a part leaves its place on another one
+fn Motion.slips(m: Motion, i: u64, j: u64) -> bool {
+    let box = m.parts[i].solid.bounds().join(m.parts[j].solid.bounds())
+    // the same motion can be written in two ways, such as a path and a slide, so places tell and not the moves
+    let start = m.pose(i, 0.0).then(m.pose(j, 0.0).undone())
+    let (ends, legs) = m.legs(i, j)
+    for k in 0..legs.len() {
+        if !legs[k].moves() { continue }
+        for look in JOIN_LOOKS {
+            let share = ends[k] + (ends[k + 1] - ends[k]) * look
+            let there = m.pose(i, share).then(m.pose(j, share).undone())
+            for p in box.corners() { if there.point(p).minus(start.point(p)).len() > JOIN_SLIP { return true } }
+        }
+    }
+    false
 }
 
 /// Where the moves take a part when the drive is at `value`. Fails for a place beyond `REACH`
@@ -127,25 +205,60 @@ fn Motion.closest(m: Motion, accuracy: f64, limit: f64) -> MotionReport fails { 
     // a later pair only matters if it meets sooner, or if nothing meets and it comes closer
     let until: f64 = 1.0
     for i in 0..m.parts.len() { for j in (i + 1)..m.parts.len() {
-        let (first, second) = (m.parts[i].name.clone(), m.parts[j].name.clone())
-        if m.touching.any({ t => t.first == first && t.second == second || t.first == second && t.second == first }) { continue }
-        let search = m.search(i, j, trees[i], trees[j])
-        let found = search.earliest(until) catch {
-            MotionStop { share } => fail MotionError.Unproven { first, second, value: m.value(share) }
-            _ => ?
+        if m.may_touch(i, j) { continue }
+        let pair = m.pair(i, j, trees[i], trees[j])
+        let near: Option<MotionNear> = .None
+        if collision is .None {
+            let least = if closest is .Some(c) { c.gap } else { limit }
+            near = pair.overlap()?
+            if near is .None { near = pair.nearest(accuracy, least.max(2.0 * MOTION_TOUCH))? }
+            let .Some(n) = near else { continue }
+            if n.gap > MOTION_TOUCH {
+                if n.gap < least { closest = .Some(m.approach(i, j, n)) }
+                continue
+            }
         }
-        if found is .Some(meets) {
+        let first = pair.first_contact(until)?
+        // two parts that were seen to meet never count as clear
+        if first is .None && collision is .None { first = near }
+        if first is .Some(meets) {
             until = meets.share
             collision = .Some(m.approach(i, j, meets))
-            continue
         }
-        if collision is .Some(_) || !search.moves() { continue }
-        let least = if closest is .Some(c) { c.gap } else { limit }
-        let near = search.nearest(accuracy, least) catch { MotionStop { share } => fail MotionError.Unproven { first, second, value: m.value(share) } }
-        if near is .Some(n) { closest = .Some(m.approach(i, j, n)) }
     } }
     if collision is .Some(c) { return .Collides(c) }
     .Clear { closest }
+}
+
+/// Every pair of parts that meets, with the first time that it does
+///
+/// `check` stops at the first pair of all, and this one looks at each pair on its own
+pub fn Motion.collisions(m: Motion) -> Vec<Approach> fails { ShapeError, MotionError } {
+    let trees: Vec<BoxTree> = [p.solid.tree(0.0) for p in m.parts]
+    let out: Vec<Approach> = []
+    for i in 0..m.parts.len() { for j in (i + 1)..m.parts.len() {
+        if m.may_touch(i, j) { continue }
+        let pair = m.pair(i, j, trees[i], trees[j])
+        if pair.first_contact(1.0)? is .Some(meets) { out.push(m.approach(i, j, meets)) }
+    } }
+    out
+}
+
+fn Motion.may_touch(m: Motion, i: u64, j: u64) -> bool {
+    let (first, second) = (m.parts[i].name.clone(), m.parts[j].name.clone())
+    m.touching.any({ t => t.is_of(first, second) }) || m.joined.any({ t => t.is_of(first, second) })
+}
+/// How much too deep in each other two parts may be and still rest on each other
+fn Motion.depth(m: Motion, i: u64, j: u64) -> f64 {
+    let deep = DROP_SUNK
+    for t in m.touching { if t.is_of(m.parts[i].name, m.parts[j].name) { deep = deep.max(t.deep) } }
+    deep
+}
+fn MayTouch.is_of(t: MayTouch, first: str, second: str) -> bool {
+    t.first == first && t.second == second || t.first == second && t.second == first
+}
+fn Touching.is_of(t: Touching, first: str, second: str) -> bool {
+    t.first == first && t.second == second || t.first == second && t.second == first
 }
 
 /// Proves that all parts that move against each other keep `clearance` mm apart over the whole range, to within
@@ -160,9 +273,18 @@ pub fn Motion.check_clearance(m: Motion, clearance: f64, accuracy: f64 = 0.01) f
 }
 
 fn Motion.value(m: Motion, share: f64) -> f64 { m.from + (m.to - m.from) * share }
+/// Where a part is at a share of the range
+fn Motion.pose(m: Motion, i: u64, share: f64) -> Affine {
+    let p = m.parts[i]
+    let there = match p.track {
+        .Moves(moves) => motion_map(moves, m.value(share))
+        .Path(path) => path.at(share)
+    }
+    there.then(Affine.shift(p.sunk))
+}
 fn Motion.approach(m: Motion, i: u64, j: u64, near: MotionNear) -> Approach {
     let value = m.value(near.share)
     // the search looks at the first part from the second one
-    let place = motion_map(m.parts[j].moves, value).point(near.place)
+    let place = m.pose(j, near.share).point(near.place)
     Approach { first: m.parts[i].name.clone(), second: m.parts[j].name.clone(), gap: near.gap, value, place }
 }
