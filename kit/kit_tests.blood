@@ -65,7 +65,7 @@ test "a model gets its defaults and the values that a user sets" {
 
 test "every kind of wrong value is refused with the name and the range" {
     provide { std.tasks.PoolTasks } {
-        let cases: [(str, ErrorKind, str); 13] = [
+        let cases: [(str, ErrorKind, str); 14] = [
             ("widht=60", .UnknownDimension, "\"widht\": there is no such dimension. shelf has width, lean, holes, legs"),
             ("width=45deg", .WrongValue, "width: \"45deg\" is an angle, but this is a length, from 20 to 300 mm"),
             ("lean=5mm", .WrongValue, "lean: \"5mm\" is a length, but this is an angle, from -45 to 45 degrees"),
@@ -78,6 +78,7 @@ test "every kind of wrong value is refused with the name and the range" {
             ("holes=2mm", .WrongValue, "holes: \"2mm\" is not a whole number from 0 to 8, without a unit"),
             ("holes=9", .OutOfRange, "holes: \"9\" is outside its range, a whole number from 0 to 8"),
             ("legs=2", .WrongValue, "legs: \"2\" is not a switch, which is on or off"),
+            ("legs=onmm", .WrongValue, "legs: \"onmm\" is not a switch, which is on or off"),
             ("holes=7", .BadCombination, "holes: each takes 10 mm of the width"),
         ]
         for (value, kind, message) in cases {

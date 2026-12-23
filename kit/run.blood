@@ -61,8 +61,10 @@ fn export(id: str, all: [Made], folder: str) needs { std.sys.Stdio, std.sys.Fs }
     for m in all {
         let .Good { project, .. } = m.verdict else { fail problem(.BadModel, id, "it did not pass its checks") }
         let to = if m.variant is .Some(name) { std.path.join(folder, name) } else { folder.clone() }
-        check_order(to, project)?
-        work.push((to, files(id, m, project) catch { print.Error { kind, subject, reason } => fail from_print(print.Error { kind, subject, reason }) }))
+        let order = check_order(to, project)?
+        let out = files(id, m, project) catch { print.Error { kind, subject, reason } => fail from_print(print.Error { kind, subject, reason }) }
+        out.push(order.file() catch { print.Error { kind, subject, reason } => fail from_print(print.Error { kind, subject, reason }) })
+        work.push((to, out))
     }
     for (to, files) in work {
         let saved = print.save(to, files) catch { print.Error { kind, subject, reason } => fail from_print(print.Error { kind, subject, reason }) }
@@ -81,30 +83,56 @@ fn files(id: str, m: Made, project: print.Project) -> Vec<print.File> fails { pr
     out
 }
 
+/// The file that remembers every part that a folder ever had, also those that a later version left out
+const ORDER: str = "part-order.json"
+
+@derive(std.Json, Eq) struct OrderedPart { id: str, plate: u64 }
+@derive(std.Json) struct Order { format: str, version: u64, parts: Vec<OrderedPart> }
+
+fn Order.of(move parts: Vec<OrderedPart>) -> Order { Order { format: "kit-part-order", version: 1, parts } }
+fn Order.file(o: Order) -> print.File fails { print.Error } {
+    print.File.new(ORDER.clone(), std.bytes.of_str("${std.json.encode_pretty(o)}\n"))?
+}
+fn Order.list(o: Order) -> str { std.text.join(["${p.id} (plate ${p.plate})" for p in o.parts], ", ") }
+
+/// Refuses an order of parts that does not go with every earlier one of the folder, where parts may only come
+/// and go at the end. Gives the longest order so far
+///
+/// OrcaSlicer reloads a part by the name of its file and its place in the list. With another order, a part
+/// would silently get the settings of another one, also when that one is long gone from the files
+fn check_order(folder: str, project: print.Project) -> Order needs { std.sys.Fs } fails { Error } {
+    let now: Vec<OrderedPart> = []
+    let plates = project.plates()
+    for i in 0..plates.len() { for part in plates[i].parts() { now.push(OrderedPart { id: part.id(), plate: i + 1 }) } }
+    let now = Order.of(now)
+    let before = earlier_order(folder)?
+    for i in 0..std.num.min(before.parts.len(), now.parts.len()) {
+        if before.parts[i] == now.parts[i] { continue }
+        fail problem(.OrderChanged, folder, "its files have or had ${before.list()}, and this version lists ${now.list()}. OrcaSlicer would give a part the settings of another one after a reload. Keep the order and add new parts at the end, or write to another folder")
+    }
+    if before.parts.len() > now.parts.len() { before } else { now }
+}
+
 // the fields of parts.json that say where a part is
 @derive(std.Json) struct EarlierPlate { number: u64, parts: Vec<str> }
 @derive(std.Json) struct Earlier { plates: Vec<EarlierPlate> }
 
-/// Refuses an order of parts that is not the one of the files in the folder, except for parts added or left
-/// out at the end
-///
-/// OrcaSlicer reloads a part by the name of its file and its place in the list. With another order, a part
-/// would silently get the settings of another one
-fn check_order(folder: str, project: print.Project) needs { std.sys.Fs } fails { Error } {
-    let path = "$folder/parts.json"
-    let text = try { if std.sys.Fs.exists(path)? { std.sys.Fs.read_text(path)? } else { return } } catch {
+/// Empty for a new folder. A folder from another program has only parts.json
+fn earlier_order(folder: str) -> Order needs { std.sys.Fs } fails { Error } {
+    if read_if_there("$folder/$ORDER")? is .Some(text) {
+        return std.json.decode<Order>(text) catch { std.json.Bad { .. } => fail not_a_list("$folder/$ORDER") }
+    }
+    let .Some(text) = read_if_there("$folder/parts.json")? else { return Order.of([]) }
+    let earlier = std.json.decode<Earlier>(text) catch { std.json.Bad { .. } => fail not_a_list("$folder/parts.json") }
+    let parts: Vec<OrderedPart> = []
+    for p in earlier.plates { for id in p.parts { parts.push(OrderedPart { id: id.clone(), plate: p.number }) } }
+    Order.of(parts)
+}
+fn not_a_list(path: str) -> Error {
+    problem(.NotOurs, path, "it is not a list of parts that this program wrote. Nothing was replaced. Write to another folder")
+}
+fn read_if_there(path: str) -> Option<str> needs { std.sys.Fs } fails { Error } {
+    try { if std.sys.Fs.exists(path)? { .Some(std.sys.Fs.read_text(path)?) } else { .None } } catch {
         std.sys.IoError { .. } | std.Malformed { .. } => fail problem(.FileSystem, path, "could not read the order of the parts in it")
     }
-    let earlier = std.json.decode<Earlier>(text) catch { std.json.Bad { .. } => fail problem(.NotOurs, path, "it is not a list of parts that this program wrote. Nothing was replaced. Write to another folder") }
-    let before: Vec<(u64, str)> = []
-    for p in earlier.plates { for id in p.parts { before.push((p.number, id.clone())) } }
-    let now: Vec<(u64, str)> = []
-    let plates = project.plates()
-    for i in 0..plates.len() { for part in plates[i].parts() { now.push((i + 1, part.id())) } }
-    for i in 0..std.num.min(before.len(), now.len()) {
-        if before[i] == now[i] { continue }
-        fail problem(.OrderChanged, folder, "its files list ${listed(before)}, and this version lists ${listed(now)}. OrcaSlicer would give a part the settings of another one after a reload. Keep the order and add new parts at the end, or write to another folder")
-    }
 }
-
-fn listed(parts: [(u64, str)]) -> str { std.text.join(["${p.1} (plate ${p.0})" for p in parts], ", ") }

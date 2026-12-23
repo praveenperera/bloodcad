@@ -8,6 +8,8 @@ root=$PWD
 work=$(mktemp -d)
 trap 'rm -rf "${work:?}"' EXIT
 check() { "$root/verify/node_modules/.bin/node" "$root/verify/print.ts" "$@" > "$work/report" || { cat "$work/report"; exit 1; }; }
+# a program that runs away stops here, before it takes the memory of the whole machine
+run() { ( ulimit -v 8000000; exec timeout 60 "$@" ); }
 mkdir "$work/models"
 cp -r cad check print kit "$work"
 cp -r models/starter "$work/models"
@@ -24,19 +26,19 @@ sed "/^test /,\$d" models/starter/main.blood | sed "\$d" | cmp - told || { echo 
 
 # base: 80 x 40 x 25 less 76 x 36 x 23. lid: 80 x 40 x 2 and a lip of 75.5 x 35.5 x 4. Files have single
 # precision, which holds these sizes exactly
-./mybox export width=80 gap=0.25 --out box 2> written
+run ./mybox export width=80 gap=0.25 --out box 2> written
 check box/parts.json box base=17072 lid=17121
 (cd box && sha256sum *.3mf parts.json report.json parts/*) > before
-./mybox export width=80 gap=0.25 --out box > /dev/null 2>&1
-./mybox export width=80 gap=0.25 --out again > /dev/null 2>&1
+run ./mybox export width=80 gap=0.25 --out box > /dev/null 2>&1
+run ./mybox export width=80 gap=0.25 --out again > /dev/null 2>&1
 (cd box && sha256sum -c --quiet ../before)
 (cd again && sha256sum -c --quiet ../before)
 
-./mybox export --file models/mybox/variants.json --out all > /dev/null 2>&1
+run ./mybox export --file models/mybox/variants.json --out all > /dev/null 2>&1
 check all/small/parts.json all/small base=8472 lid=6021
 check all/large/parts.json all/large base=45937.5 lid=58121
 
-if ./mybox export width=300 --out bad 2> refused; then echo "FAIL took a width outside its range"; exit 1; fi
+if run ./mybox export width=300 --out bad 2> refused; then echo "FAIL took a width outside its range"; exit 1; fi
 grep -q 'width: "300" is outside its range, from 20 to 250 mm' refused
 [ ! -e bad ]
 echo "ok: a copy of the starter writes files that read back as they should"

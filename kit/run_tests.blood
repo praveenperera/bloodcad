@@ -1,7 +1,7 @@
 namespace kit
 
 /// One or two blocks, whose order can be changed
-@derive(Copy) struct Blocks { size: f64, swapped: bool, spare: bool }
+@derive(Copy) struct Blocks { size: f64, swapped: bool, spare: bool, other: bool }
 impl Model for Blocks {
     fn id() -> str { "blocks" }
     fn about() -> str { "blocks beside each other" }
@@ -10,6 +10,7 @@ impl Model for Blocks {
             size: d.length("size", .{ default: 10.0, min: 1.0, max: 60.0, about: "of each block" }),
             swapped: d.switch("swapped", .{ default: false, about: "the second block first" }),
             spare: d.switch("spare", .{ default: false, about: "one more block at the end" }),
+            other: d.switch("other", .{ default: false, about: "another block at the end" }),
         }
     }
     fn build(b: Blocks) -> Design fails { Error, cad.ShapeError } {
@@ -17,6 +18,7 @@ impl Model for Blocks {
         let names: [str; 2] = if b.swapped { ["two", "one"] } else { ["one", "two"] }
         for name in names { let _ = d.part(name, cad.box(b.size, 10.0, 10.0, .Corner(cad.v3(if name == "one" { 0.0 } else { 50.0 }, 0.0, 0.0)))?)? }
         if b.spare { let _ = d.part("spare", cad.box(10.0, 10.0, 10.0, .Corner(cad.v3(100.0, 0.0, 0.0)))?, .{ plate: 2 })? }
+        if b.other { let _ = d.part("other", cad.box(10.0, 10.0, 10.0, .Corner(cad.v3(150.0, 0.0, 0.0)))?, .{ plate: 2 })? }
         d
     }
 }
@@ -64,11 +66,18 @@ test "export refuses parts in another order, and takes new ones at the end" {
         assert ran(["export", "--out", "out"])?.0 == 0
         let before = std.sys.Fs.read("out/blocks.3mf")?
         let (status, _, told) = ran(["export", "swapped=on", "--out", "out"])?
-        assert status == 1 && told.contains("its files list one (plate 1), two (plate 1), and this version lists two (plate 1), one (plate 1)")
+        assert status == 1 && told.contains("its files have or had one (plate 1), two (plate 1), and this version lists two (plate 1), one (plate 1)")
         assert std.sys.Fs.read("out/blocks.3mf")? == before
         assert ran(["export", "swapped=on", "--out", "other"])?.0 == 0
         assert ran(["export", "spare=on", "--out", "out"])?.0 == 0
         assert ran(["export", "spare=off", "--out", "out"])?.0 == 0
+        // a project from the time of the spare block still has its settings in that place
+        let (status, _, told) = ran(["export", "other=on", "--out", "out"])?
+        assert status == 1 && told.contains("have or had one (plate 1), two (plate 1), spare (plate 2), and this version lists one (plate 1), two (plate 1), other (plate 2)")
+        assert ran(["export", "spare=on", "other=on", "--out", "out"])?.0 == 0
+        // a folder from before that list was kept has only parts.json
+        std.sys.Fs.remove("out/part-order.json")?
+        assert ran(["export", "swapped=on", "--out", "out"])?.0 == 1
     }
 }
 
@@ -146,6 +155,6 @@ test "a wrong command line is refused with the usage" {
         let (status, text, _) = ran(["list"])?
         assert status == 0 && text.contains("  size=10  from 1 to 60 mm. of each block\n  swapped=off  on or off. the second block first\n")
         let list: ListFile = std.json.decode<ListFile>(ran(["list", "--json"])?.1)?
-        assert list.dimensions.len() == 3 && list.dimensions[0].min == .Some(1.0) && list.dimensions[1].min.is_none()
+        assert list.dimensions.len() == 4 && list.dimensions[0].min == .Some(1.0) && list.dimensions[1].min.is_none()
     }
 }

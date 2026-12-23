@@ -133,6 +133,11 @@ fn plain(x: f64) -> str {
 }
 /// Six decimals, without a negative zero
 fn tidy(x: f64) -> f64 { (x * 1e6).round() / 1e6 + 0.0 }
+/// Four decimals, as files round points by about 0.00001 mm. What is smaller stays, since it is not nothing
+fn settled(x: f64) -> f64 {
+    let near = (x * 1e4).round() / 1e4 + 0.0
+    if near == 0.0 { x } else { near }
+}
 
 /// Reads a value, which is the only way to one
 fn Spec.parse(s: Spec, text: str) -> Value fails { Error } {
@@ -157,8 +162,9 @@ fn Spec.parse(s: Spec, text: str) -> Value fails { Error } {
             .Whole(n)
         }
         .OnOff { .. } => {
-            if number == "on" || number == "true" { return .OnOff(true) }
-            if number == "off" || number == "false" { return .OnOff(false) }
+            let word = text.trim()
+            if word == "on" || word == "true" { return .OnOff(true) }
+            if word == "off" || word == "false" { return .OnOff(false) }
             fail problem(.WrongValue, s.name, "$told is not a switch, which is on or off")
         }
     }

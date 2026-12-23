@@ -227,7 +227,8 @@ slot that leans, pull along the slot: `cad.Affine.turn_x(20.0).vector(cad.v3(0.0
 
 ## Checks
 
-All checks run before the first file is written, also for all variants. If one fails, nothing is written.
+All checks run before the first file is written, also for all variants. If one fails, nothing is written. They look
+at the parts as the files hold them, where every point is rounded by about 0.00001 mm.
 
 | Check | Measures | Limit | Otherwise |
 | --- | --- | --- | --- |
@@ -313,7 +314,8 @@ file names in each.
 
 - Keep part ids, plates and the order of the calls to `part` when you change a model. OrcaSlicer finds a part by the
   name of its file and its place in the list, so another order would give a part the settings of another one. `export`
-  refuses it for a folder with an earlier version.
+  refuses it for a folder with an earlier version. `part-order.json` remembers every part that the folder ever had,
+  since a project that you saved long ago still has the settings of a part that is gone.
 - Add new parts last, on the last plate. The same goes for a part that a switch turns on.
 - Rows are laid out again when a plate gets another part or a part gets another size. Give every part on the plate a
   `spot` if they must stay where they are, for example beside a part that a switch turns on.

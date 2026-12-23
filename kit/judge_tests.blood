@@ -165,6 +165,18 @@ test "a clearance is measured against the wanted one" {
     }
 }
 
+test "gaps are measured between the parts as the files hold them" {
+    provide { std.tasks.PoolTasks } {
+        // near 65536 a file only holds every 0.0078 mm, so both faces end up in one place
+        let d = Design.new()
+        let a = d.part("left", cad.box(10.0, 10.0, 10.0, .Corner(cad.v3(65526.0, 0.0, 0.0)))?)?
+        let b = d.part("right", cad.box(10.0, 10.0, 10.0, .Corner(cad.v3(65536.002, 0.0, 0.0)))?)?
+        d.clearance(a, b, 0.002, .{ within: 0.0001 })?
+        let all = found(d)?
+        assert all.len() == 1 && is_fault(all[0], .Clearance, .Failed, 0.0)
+    }
+}
+
 test "parts on one plate need room between them" {
     provide { std.tasks.PoolTasks } {
         let cube = block(10.0, 10.0, 10.0, cad.ORIGIN)?

@@ -34,7 +34,9 @@ pub struct PartOptions {
     pub most_overhang: Option<f64> = .None
 }
 
-/// Stands for a part of a `Design`, to say how it fits with others
+/// The name of a part, to say how it fits with others
+///
+/// It is no more than the name, so a design takes it for its own part of that name
 pub struct PartName { priv id: str }
 
 /// A part, already turned the way it prints

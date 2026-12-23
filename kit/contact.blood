@@ -33,7 +33,7 @@ fn box_gap(a: cad.Bounds, b: cad.Bounds) -> f64 {
 fn shared(kind: CheckKind, move names: Vec<str>, m: Meeting, place: str) -> Check {
     let (measured, text) = match m {
         .Shares { volume, space } => {
-            (Option<f64>.Some(volume), "of shared material $place, ${inside(space)}")
+            (Option<f64>.Some(settled(volume)), "of shared material $place, ${inside(space)}")
         }
         _ => (Option<f64>.None, "they touch on several sides $place, so an overlap cannot be ruled out. Leave a gap between them")
     }
@@ -67,8 +67,8 @@ fn check_plate(parts: [Piece], spots: [cad.V2], mut checks: Vec<Check>) fails { 
     } }
     if closest.is_empty() { return }
     checks.push(Check {
-        kind: .PlateGap, outcome: if tidy(least) >= LEAST_PLATE_GAP { .Passed } else if least > 0.0 { .Warned } else { .Failed },
-        parts: closest, measured: .Some(least), at_least: .Some(LEAST_PLATE_GAP), at_most: .None, unit: "mm",
+        kind: .PlateGap, outcome: if settled(least) >= LEAST_PLATE_GAP { .Passed } else if least > 0.0 { .Warned } else { .Failed },
+        parts: closest, measured: .Some(settled(least)), at_least: .Some(LEAST_PLATE_GAP), at_most: .None, unit: "mm",
         text: "between the two closest parts on plate ${parts[0].plate}. They may stick together when they are too close",
     })
 }
@@ -100,7 +100,7 @@ fn Design.measure(d: Design, c: Clearance) -> Check fails { cad.ShapeError } {
     let (low, high) = (tidy(c.gap - c.within), tidy(c.gap + c.within))
     let pulled = if c.pull.len() > 0.0 { ", with the second part moved by (${plain(c.pull.x)}, ${plain(c.pull.y)}, ${plain(c.pull.z)})" } else { "" }
     let gap = match meeting(sides[0], others[0])? {
-        .Apart(gap) => tidy(gap)
+        .Apart(gap) => settled(gap)
         .Shares { space, .. } => {
             // shared material is no gap at all, wherever its surfaces are
             return Check {
