@@ -348,14 +348,19 @@ struct ThreeMfBuild {
     open: Vec<(str, u64)>
 }
 
-/// What the names say about a mesh in the objects that are open, where the nearest one counts
+/// What the names say about a mesh in the object that the build places
+///
+/// Slicers only name objects of the build. The same object inside another one is a part of that one,
+/// and what it is called or printed in by itself does not count there
 fn ThreeMfBuild.role(b: ThreeMfBuild, id: u64) -> Option<ThreeMfRole> {
-    // a mesh that is an object by itself has its own number for both
-    if b.names.parts.lookup((id, id)) is .Some(role) { return .Some(role) }
-    for i in 0..b.open.len() {
-        if b.names.parts.lookup((b.open[b.open.len() - 1 - i].1, id)) is .Some(role) { return .Some(role) }
-    }
-    .None
+    // a mesh that is placed by itself has its own number for both
+    b.names.parts.lookup((if b.open.is_empty() { id } else { b.open[0].1 }, id))
+}
+
+/// What the names say about an object, if the build places it
+fn ThreeMfBuild.label(b: ThreeMfBuild, id: u64) -> ThreeMfLabel {
+    let nothing = ThreeMfLabel { name: "", slot: .None }
+    if b.open.is_empty() { b.names.objects.lookup(id) ?? nothing } else { nothing }
 }
 
 /// The build items, or every mesh as it is when there are none
@@ -379,7 +384,7 @@ fn ThreeMfBuild.place(mut b: ThreeMfBuild, r: ThreeMfRef, around: cad.Affine, ob
     let at = r.place.then(around)
     let .Some(model) = b.models.get_view(r.file) else { fail .Missing(r.line) }
     let .Some(o) = model.objects.get_view(r.id) else { fail .Missing(r.line) }
-    let whole = b.names.objects.lookup(r.id) ?? ThreeMfLabel { name: "", slot: .None }
+    let whole = b.label(r.id)
     let name = o.name.clone()
     match o.shape {
         .Group(refs) => {
@@ -395,7 +400,9 @@ fn ThreeMfBuild.place(mut b: ThreeMfBuild, r: ThreeMfRef, around: cad.Affine, ob
             let slot = if whole.slot is .Some(_) { whole.slot } else { outer.slot }
             if b.role(r.id) is .Some(role) {
                 if name.is_empty() { name = role.label.name.clone() }
-                if role.label.slot is .Some(_) { slot = role.label.slot }
+                // OrcaSlicer prints a mesh that is placed by itself in the filament of the object, if it names one
+                let own = b.open.is_empty() && whole.slot is .Some(_)
+                if !own && role.label.slot is .Some(_) { slot = role.label.slot }
                 if !role.solid { solid = false }
             }
             if name.is_empty() { name = if whole.name.is_empty() { outer.name.clone() } else { whole.name.clone() } }

@@ -87,7 +87,7 @@ test "the filament of a body comes from the body, its object or the group around
     let parts = "<part id=\"1\" subtype=\"normal_part\"><metadata key=\"extruder\" value=\"2\"/><metadata key=\"name\" value=\"a\"/></part><part id=\"2\"><metadata key=\"extruder\" value=\"0\"/></part>"
     // 0 is how a slicer writes that a body follows its object
     assert slots(model, "<object id=\"4\">$whole$parts</object>")? == [.Some(2), .Some(3), .Some(3), .None]
-    assert slots(model, "<object id=\"4\">$parts</object><object id=\"3\">$whole</object>")? == [.Some(2), .None, .Some(3), .Some(3)]
+    assert slots(model, "<object id=\"4\">$parts</object><object id=\"3\">$whole</object>")? == [.Some(2), .None, .None, .Some(3)]
     let words = archive_of([("3D/3dmodel.model", model), ("Metadata/model_settings.config", "<config><object id=\"4\"><metadata key=\"extruder\" value=\"two\"/></object></config>")])?
     assert (try read_threemf(words)).err() is .Some(.BadNumber(_))
 }
@@ -175,6 +175,12 @@ test "one mesh in two objects has the filament that each of them gives it" {
         "<item objectid=\"3\"/><item objectid=\"4\"/>")
     let part = "<part id=\"1\" subtype=\"normal_part\"><metadata key=\"extruder\" value="
     assert slots(model, "<object id=\"3\">$part\"2\"/></part></object><object id=\"4\">$part\"3\"/></part></object>")? == [.Some(2), .None, .Some(3), .None]
+    // the first mesh is also printed by itself
+    let alone = model_xml("<object id=\"1\">$brick</object><object id=\"2\">$brick</object><object id=\"3\">$group</object>", "<item objectid=\"1\"/><item objectid=\"3\"/>")
+    let own = "<object id=\"1\"><metadata key=\"extruder\" value=\"4\"/>$part\"2\"/></part></object>"
+    assert slots(alone, "$own<object id=\"3\">$part\"3\"/></part></object>")? == [.Some(4), .Some(3), .None]
+    assert slots(alone, own)? == [.Some(4), .None, .None]
+    assert slots(alone, "<object id=\"1\">$part\"2\"/></part></object>")? == [.Some(2), .None, .None]
 }
 
 test "the name of a material is that of the largest area, also when two have one color" {
