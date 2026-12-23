@@ -127,3 +127,24 @@ test "a round runs on over a shallow crease" {
     let made = fillet(band, band.edges_at([v3(20.0, 0.0, 11.0)])?, 2.0)?
     assert sound(made) && made.shell_count() == 1
 }
+
+/// A pipe of 24 mm with an arm of 18 mm that leans over by some degrees, and the edges between them
+fn leaning_arm(degrees: f64) -> (Solid, Vec<V3>) fails { ShapeError } {
+    let arm = cylinder(9.0, 50.0)?.moved(Affine.turn(degrees, Axis { through: ORIGIN, direction: Y_AXIS }))?
+    let s = union(cylinder(12.0, 80.0, .{ centered: true, axis: X_AXIS })?, arm)?
+    let edges: Vec<V3> = []
+    for h in 0..s.corners.len() { if s.pair[h] > h && !s.is_smooth(h) && s.bulge(h) < 0.0 { edges.push(midway(s.corner(h), s.corner(after(h)))) } }
+    (s, edges)
+}
+
+test "a round that would come back into itself is refused" {
+    // in the narrow side of the crotch a large ball turns on the spot and cuts into its own round
+    let (slanted, crotch) = leaning_arm(45.0)?
+    assert declined(try fillet(slanted, slanted.edges_at(crotch)?, 5.0)) == .Some(.TooLarge)
+    assert declined(try fillet(slanted, slanted.edges_at(crotch)?, 3.0)) == .Some(.TooLarge)
+    // a small one fits, and so does a large one around an arm that stands upright
+    assert sound(fillet(slanted, slanted.edges_at(crotch)?, 2.0)?)
+    let (upright, foot) = leaning_arm(0.0)?
+    let made = fillet(upright, upright.edges_at(foot)?, 5.0)?
+    assert sound(made) && near(made.volume() - upright.volume(), round_at_crossing(12.0, 9.0, 5.0), 0.004 * 2.0 * std.f64.PI * 14.0 * 7.5)
+}

@@ -46,6 +46,9 @@ part can switch it off. Negative sizes and sizes too small to show are refused.
 Refused: a round that does not fit on its faces, or that has a second wall or part
 within 0.1 mm behind them (`TooLarge`), and corners with different sizes, and
 corners with two inner and two outer edges (`BadEdge`). There is no setback at corners.
+A round is also `TooLarge` in the narrow side of a crotch, where a ball of that size
+would come back into its own round. On a 24 mm pipe with an 18 mm arm that leans over by
+45 degrees, 2 mm fits and 3 mm does not.
 
 ## Walls
 

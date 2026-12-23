@@ -113,6 +113,7 @@ struct EdgePlan { corners: Vec<EdgeCorner>, rows: Vec<Vec<EdgeCut>>, ends: Vec<(
 /// Builds the tool for all chosen edges, which bulge the same way
 fn EdgeWork.tool(w: EdgeWork, chains: [EdgeChain], miters: [EdgeMiter], turns: f64) -> EdgeMade fails { FeatureError } {
     let plan = w.plan(chains, turns)?
+    if !w.is_rolled(chains, plan.rows) { fail .TooLarge }
     // around a miter the tools of two edges cross, so every edge gets a solid of its own there
     if miters.len() > 0 { w.crossing_tools(chains, miters, plan)? } else { w.single_tool(chains, plan)? }
 }
