@@ -1,10 +1,10 @@
 # Detail on curved faces
 
 `Solid.raised`, `Solid.engraved`, and `Solid.pierced` apply a flat drawing to a cylinder,
-cone, sphere, flat face, or any other face that `revolve` makes, such as a label around
-a knob or a slot in a tube. The drawing can be text or any `Drawing` via `profiles()`. On cylinders and cones it
-wraps like a sheet of paper, so lengths along the surface match the drawing.
-Depth is measured perpendicular to the surface everywhere.
+cone, sphere, flat face, or any other face that `revolve` makes, such as a label around a
+knob or a slot in a tube. The drawing can be text or any `Drawing` via `profiles()`. On
+cylinders and cones it wraps like a sheet of paper, so lengths along the surface match the
+drawing. Depth is measured perpendicular to the surface everywhere.
 
 ```blood
 let knob = cad.cylinder(18.0, 10.0)?
@@ -111,6 +111,42 @@ let done = ball.raised_along(name.profiles(), front, 1.0)?
 Where the surface leans, the drawing gets longer by `longest_stretch` at most, and
 the detail gets thinner. `least_depth` is its smallest thickness square to the surface.
 A stretch above 1.25 is refused, unless you allow more.
+
+## Inlays in a second material
+
+`Solid.inlaid` and `Solid.inlaid_along` lay a drawing into a part as a piece of its own, for
+a soft pad or letters in another color. One call gives the body and the inlay. They share one
+surface, so there is no gap between them and no overlap, and together they look like the part.
+The inlay ends flush with the surface and has the same depth everywhere, square to it. A lip
+under the surface keeps it in the body:
+
+```blood
+// a handle, 34 x 26 mm wide in the middle and slimmer at the ends
+let cuts: Vec<cad.Section> = []
+for i in 0..=8u64 {
+    let z = 10.0 * i.to_f64()
+    let slim = (z - 40.0) * (z - 40.0) / 500.0
+    cuts.push(cad.Section.at_height(cad.Profile.new(cad.Loop.ellipse(17.0 - slim, 13.0 - slim)?)?, z))
+}
+let handle = cad.loft_shaped(cuts, .{ ruled: false })?
+let front = cad.Plane.new(cad.v3(0.0, -30.0, 40.0), cad.X_AXIS, cad.Y_AXIS.reversed())?
+let pad = cad.Loop.rounded_rectangle(14.0, 50.0, 4.0)?.drawing()?
+// 3 mm deep. From 1.8 mm below the surface it is 1 mm wider all around
+let soft = handle.inlaid_along(pad, front, 3.0, .Some(cad.InlayLip { width: 1.0, below: 1.8 }))?
+```
+
+- `inlaid` takes a place from `skin_at`, as `engraved` does. Its sides go in square to the
+  surface, so an inlay in a round part gets narrower on the way in.
+- `inlaid_along` projects the drawing along the normal of a plane, as `engraved_along` does. Its
+  sides go straight back, so from the front it keeps the outline of the drawing. It also goes over
+  edges between faces that lean by less than the stretch it allows. The depth is measured from
+  each face, and both floors meet in a sharp corner. Under a valley that corner lies farther from
+  the edge than the depth, by 15% for two slopes of 30 degrees. On a cone with a tip narrower
+  than the inlay is deep, use `inlaid`, as `inlaid_along` says `TooDeep` there.
+- A lip must not cut a piece of the body loose, such as the middle of a small ring. That is
+  refused as `Loose`. A narrower lip helps.
+- Print both as bodies of one part, each with its own filament, as
+  [printing.md](printing.md#several-filaments) shows.
 
 ## Drawings that follow the edge
 
@@ -247,10 +283,11 @@ Errors about a drawing carry the place on the part where it does not fit, in mm.
 | --- | --- |
 | `OverlapsItself(place)` | The drawing exceeds one full wrap. `Skin.turn_length` returns the circumference |
 | `AreasMeet(place)` | Two regions overlap, or collide once wrapped |
-| `TooDeep(place)` | The feature reaches the axis or center of the part. For `pierced`, solid material extends all the way to the axis |
+| `TooDeep(place)` | The feature reaches the axis or center of the part, or a freeform surface bends too sharply or ends too early for an inlay of that depth. For `pierced`, solid material extends all the way to the axis |
 | `ThroughWall` | The cut reaches or exceeds the specified `wall` thickness |
 | `OffFace(place)` | The drawing crosses an edge, hole, or step, or exits the opposite side. On a coarse hole, this can also happen if the height stays below the chordal facets |
 | `Blocked(place)` | Extra material lies over the region or closely behind a hole wall where the cut would hit it |
+| `Loose(place)` | The lip of an inlay cuts a piece out of the body |
 | `TooSteep(place)` | The surface slopes too steeply for projection, the drawing wraps too far around a sphere, or it reaches a place on a turned face that is 1.25 times wider or narrower |
 | `CannotUnroll` | A freeform surface (project instead), or a texture or unrolled edge on a sphere or a bulging face |
 | `AcrossCut` | The face boundary winds back and forth across the unwrap seam. Choosing another origin point moves that seam |

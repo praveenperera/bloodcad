@@ -3,8 +3,8 @@ namespace stress
 /// The round faces that a drawing goes on
 @derive(Copy, Eq) enum SkinHost { Tube, Funnel, Shell, Bulge }
 /// What a run looks at
-@derive(Copy, Eq) enum SkinRun { Wall(SkinHost), Grip }
-const SKIN_RUNS: [(str, SkinRun); 5] = [("tube", .Wall(.Tube)), ("funnel", .Wall(.Funnel)), ("shell", .Wall(.Shell)), ("bulge", .Wall(.Bulge)), ("grip", .Grip)]
+@derive(Copy, Eq) enum SkinRun { Wall(SkinHost), Grip, Inlay }
+const SKIN_RUNS: [(str, SkinRun); 6] = [("tube", .Wall(.Tube)), ("funnel", .Wall(.Funnel)), ("shell", .Wall(.Shell)), ("bulge", .Wall(.Bulge)), ("grip", .Grip), ("inlay", .Inlay)]
 
 /// A wall between two round faces, with a place on one of them
 ///
@@ -179,10 +179,7 @@ fn skin_judge(host: SkinHost, seed: u64) -> FlatVerdict {
         .Ok(s) => s
         .Err(why) => {
             v.refused.push(why.clone())
-            // facets may meet where two edges are this close, or leave a corner side by side
-            let gap = match (try skin_nearest_areas(shape)) { .Ok(gap) => gap, .Err(_) => std.f64.INFINITY }
-            let notched = shape.profiles().any({ p => p.corners().any({ c => c.turn.abs() > 175.0 }) })
-            if !((gap < 0.02 || notched) && why.starts_with("AreasMeet")) { v.faults.push("$what fails with $why") }
+            if !(why.starts_with("AreasMeet") && skin_too_close(shape)) { v.faults.push("$what fails with $why") }
             return v
         }
     }
@@ -201,6 +198,12 @@ fn skin_judge(host: SkinHost, seed: u64) -> FlatVerdict {
         }
     }
     v
+}
+
+/// Whether facets of a drawing may meet, where two areas are this close or two edges leave a corner side by side
+fn skin_too_close(shape: cad.Drawing) -> bool {
+    let gap = match (try skin_nearest_areas(shape)) { .Ok(gap) => gap, .Err(_) => std.f64.INFINITY }
+    gap < 0.02 || shape.profiles().any({ p => p.corners().any({ c => c.turn.abs() > 175.0 }) })
 }
 
 /// The gap between the two areas of a drawing that lie nearest to each other
@@ -324,7 +327,7 @@ fn skin_all(name: str, first: u64, count: u64) -> Option<u64> needs { std.sys.St
         if name != "all" && name != h.0 { continue }
         known = true
         let seeds = Vec.from_fn<u64>(count) { i => first + i }
-        let verdicts = std.tasks.par_map_dynamic(seeds, 1, { s => match h.1 { .Wall(host) => skin_judge(host, s), .Grip => grip_judge(s) } })
+        let verdicts = std.tasks.par_map_dynamic(seeds, 1, { s => match h.1 { .Wall(host) => skin_judge(host, s), .Grip => grip_judge(s), .Inlay => inlay_judge(s) } })
         let (faults, solids, refused): (u64, u64, u64) = (0, 0, 0)
         for i in 0..verdicts.len() {
             for f in verdicts[i].faults {
