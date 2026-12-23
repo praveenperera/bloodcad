@@ -149,6 +149,12 @@ test "a clearance is measured against the wanted one" {
             assert all.len() == 1 && is_fault(all[0], .Clearance, .Failed, 0.2)
             assert ((all[0].at_least ?? 0.0) - wanted + 0.02).abs() < 1e-9 && ((all[0].at_most ?? 0.0) - wanted - 0.02).abs() < 1e-9
         }
+        // files round 5.2 to 5.19999981, and a narrow limit tells the difference
+        for (wanted, outcome) in [(0.2f64, Outcome.Passed), (0.20004, .Failed)] {
+            let (d, a, b) = pair(0.2)?
+            d.clearance(a, b, wanted, .{ within: 0.00001 })?
+            assert [c.outcome for c in checks_of(d)? if c.kind == .Clearance] == [outcome]
+        }
         // parts that rest on each other have no gap until one is pulled away
         let (d, a, b) = pair(0.0)?
         d.clearance(a, b, 0.2)?

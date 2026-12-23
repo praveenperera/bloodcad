@@ -101,7 +101,8 @@ fn refusal_json(id: str, all: [Error]) -> str {
 /// The line of a check for a person: what, which parts, and the measured value beside its limit
 fn Check.line(c: Check) -> str {
     let mark = match c.outcome { .Passed => "ok  ", .Warned => "WARN", .Failed => "FAIL" }
-    let measured = if c.measured is .Some(x) { " ${plain(x)} ${c.unit}" } else { "" }
+    // a fault shows every decimal, as a rounded one could look right
+    let measured = if c.measured is .Some(x) { " ${plain(if c.outcome == .Passed { settled(x) } else { x })} ${c.unit}" } else { "" }
     let limit = if c.at_least is .Some(low) {
         if c.at_most is .Some(high) { if low == high { " (must be ${plain(low)})" } else { " (must be ${plain(low)} to ${plain(high)})" } } else { " (must be at least ${plain(low)})" }
     } else if c.at_most is .Some(high) { " (must be at most ${plain(high)})" } else { "" }
