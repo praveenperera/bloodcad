@@ -15,7 +15,8 @@ build/view bracket.stl -o bracket.png
 One sheet has six views: top, a corner from above, a corner from below, front, right,
 and a cut through the middle. If the middle misses every sealed cavity, the cut goes
 through the largest one, and if there is only air in the middle, through the largest
-body. The sheet is 1500 pixels wide, so that the small print stays readable.
+body. Flat pieces of a broken mesh may leave nothing to cut, and then this view is
+missing. The sheet is 1500 pixels wide, so that the small print stays readable.
 
 ## Reading a sheet
 

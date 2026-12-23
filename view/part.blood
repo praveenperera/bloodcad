@@ -103,27 +103,28 @@ fn Part.is_cut_by(p: Part, c: Cut, slack: f64) -> bool {
 /// The cut that a sheet has if none is asked for: through the middle, seen from the front
 ///
 /// If that misses every sealed cavity, it goes through the largest one, which no other view shows. If
-/// there is only air in the middle, it goes through the largest body
-pub fn usual_cut(parts: [Part]) -> Cut requires parts.len() > 0 {
+/// there is only air in the middle, it goes through the largest body. There is none for flat pieces
+/// that no such plane can cross, as a flawed part may have them
+pub fn usual_cut(parts: [Part]) -> Option<Cut> requires parts.len() > 0 {
     let middle = whole_extent(parts).middle().y
     let largest: Option<Cavity> = .None
     for p in parts { for c in p.cavities {
-        if c.extent.low.y < middle && middle < c.extent.high.y { return Cut.y(middle) }
+        if c.extent.low.y < middle && middle < c.extent.high.y { return .Some(Cut.y(middle)) }
         if largest is .Some(l) { if l.volume >= c.volume { continue } }
         largest = .Some(c)
     } }
-    match largest {
-        .Some(c) => Cut.y(c.extent.middle().y)
-        .None => {
-            let cut = Cut.y(middle)
-            let slack = whole_extent(parts).rounding(cut.away)
-            if parts.any({ p => p.is_cut_by(cut, slack) }) { cut } else { Cut.y(largest_shell(parts).extent.middle().y) }
-        }
+    if largest is .Some(c) { return .Some(Cut.y(c.extent.middle().y)) }
+    let cut = Cut.y(middle)
+    let slack = whole_extent(parts).rounding(cut.away)
+    if parts.any({ p => p.is_cut_by(cut, slack) }) { return .Some(cut) }
+    let body: Option<Shell> = .None
+    for p in parts { for s in p.shells.list {
+        if s.extent.size().y <= 4.0 * slack { continue }
+        if body is .Some(b) { if b.volume >= s.volume { continue } }
+        body = .Some(s)
+    } }
+    match body {
+        .Some(b) => .Some(Cut.y(b.extent.middle().y))
+        .None => .None
     }
-}
-
-fn largest_shell(parts: [Part]) -> Shell requires parts.len() > 0 {
-    let best = parts[0].shells.list[0]
-    for p in parts { for s in p.shells.list { if s.volume > best.volume { best = s } } }
-    best
 }

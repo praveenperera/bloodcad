@@ -238,9 +238,26 @@ test "a cut through the air between two bodies is refused, and the usual cut fin
         let gap = Sheet.with_views(Sheet.new("gap", parts.clone()), [.Cut(Cut.y(15.0))])
         assert (try gap.draw()) is .Err(.CutMisses)
         assert Sheet.with_views(gap, [.Cut(Cut.y(5.0))]).draw()?.color_at(0, at(5.0, 5.0, 5.0)).is_yellow()
-        assert usual_cut(parts).through.y == 25.0
+        assert usual_cut(parts) is .Some(c) && c.through.y == 25.0
         assert Sheet.new("gap", parts.clone()).draw()?.color_at(5, at(6.4, 25.0, 5.4)).is_yellow()
     }
+}
+
+test "flat pieces of a broken mesh are drawn without a cut" {
+    // two triangles across y, which no plane at a y can cross
+    let h = Heap.new()
+    for y in [0.0f64, 10.0] { for p in [at(0.0, y, 0.0), at(8.0, y, 0.0), at(0.0, y, 8.0)] {
+        h.corners.push(h.points.len())
+        h.points.push(p)
+    } }
+    let d = Sheet.new("flat", [Part.flawed("flat", h.mesh()?)]).draw()?
+    assert d.panes.len() == 5 && d.problems.len() == 1 && d.problems[0] == "flat is not closed: 6 open edges"
+    // a third one that leans gets the cut
+    for p in [at(0.0, 20.0, 0.0), at(8.0, 20.0, 0.0), at(0.0, 24.0, 8.0)] {
+        h.corners.push(h.points.len())
+        h.points.push(p)
+    }
+    assert usual_cut([Part.flawed("flat", h.mesh()?)]) is .Some(c) && c.through.y == 22.0
 }
 
 test "small parts far from the origin are drawn and cut like any others" {
@@ -407,7 +424,7 @@ test "a sealed cavity is named, and the usual cut goes through one" {
     let d = Sheet.new("void", [h.part("void")?]).draw()?
     assert d.panes[5].view is .Cut(cut) && cut.through.y == 33.0
     assert d.color_at(5, at(2.0, 33.0, 5.0)).is_yellow() && !d.color_at(5, at(10.0, 33.0, 5.0)).is_yellow()
-    assert usual_cut([hollow().part("box")?]).through.y == 0.0
+    assert usual_cut([hollow().part("box")?]) is .Some(c) && c.through.y == 0.0
 }
 
 test "rulers name the ends of the part" {

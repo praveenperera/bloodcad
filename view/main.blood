@@ -48,7 +48,8 @@ struct Request {
     source: Source
     out: str
     title: Option<str>
-    sides: Vec<Side>
+    /// Or the usual views
+    sides: Option<Vec<Side>>
     cut: Option<CutPlace>
     width: u64
     glass: Glass
@@ -185,9 +186,9 @@ fn Request.parse(args: [str]) -> Request fails { UsageError } {
         .Plate { folder: files[0].clone(), number }
     } else if folder { .Assembled(files[0].clone()) } else { .Files(files) }
     // a cut that was asked for is shown straight on and from a corner
-    let usual: Vec<Side> = [.Fixed(.Top), .Fixed(.Corner), if cut.is_some() { .Opened } else { .Fixed(.Under) }, .Fixed(.Front), .Fixed(.Right), .Cut]
+    if sides.is_none() && cut.is_some() { sides = .Some([.Fixed(.Top), .Fixed(.Corner), .Opened, .Fixed(.Front), .Fixed(.Right), .Cut]) }
     let glass: Glass = if all_glass { .All } else if named.len() > 0 { .Named(named) } else { .Nothing }
-    Request { source, out: path, title, sides: sides ?? usual, cut, width, glass, overhangs, zoom, points, faces, flawed }
+    Request { source, out: path, title, sides, cut, width, glass, overhangs, zoom, points, faces, flawed }
 }
 
 fn file_name(path: str) -> str {
@@ -268,21 +269,27 @@ fails { std.sys.IoError, NamedMeshError, FolderError, UsageError, SheetError, st
         parts[nearest] = Part.with_face(parts[nearest].clone(), p)
     }
 
-    let cut = match r.cut {
+    let cut: Option<Cut> = match r.cut {
         .None => usual_cut(parts)
-        .Some(.Plane(c)) => c
+        .Some(.Plane(c)) => .Some(c)
         .Some(.Middle { axis, flipped }) => {
             let middle = whole_extent(parts).middle()
             let c = if axis == 0 { Cut.x(middle.x) } else if axis == 1 { Cut.y(middle.y) } else { Cut.z(middle.z) }
-            if flipped { c.flipped() } else { c }
+            .Some(if flipped { c.flipped() } else { c })
         }
     }
-    let views: Vec<View> = [match s {
-        .Fixed(v) => v
-        .Cut => View.Cut(cut)
-        .Opened => View.Opened(cut)
-    } for s in r.sides]
-    let sheet = Sheet.with_width(Sheet.with_views(Sheet.new(r.title ?? usual_title, move parts), move views), r.width)
+    let sheet = Sheet.with_width(Sheet.new(r.title ?? usual_title, move parts), r.width)
+    if r.sides is .Some(sides) {
+        let views: Vec<View> = []
+        for s in sides {
+            views.push(match s {
+                .Fixed(v) => v
+                .Cut => View.Cut(cut ?? fail SheetError.CutMisses)
+                .Opened => View.Opened(cut ?? fail SheetError.CutMisses)
+            })
+        }
+        sheet = Sheet.with_views(move sheet, move views)
+    }
     for p in r.points { sheet = Sheet.with_point(move sheet, p) }
     if r.zoom is .Some(z) { sheet = Sheet.zoomed(move sheet, at(z[0], z[1], z[2]), z[3]) }
     if bed is .Some(b) { sheet = Sheet.on_bed(move sheet, b) }

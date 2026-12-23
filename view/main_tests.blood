@@ -33,7 +33,7 @@ test "a command line is taken whole or refused by name" {
     assert r.source is .Files(files) && files.len() == 2
     assert r.overhangs == .Some(45.0) && r.width == 1200
     // the usual side views stay, and the view from below makes room for the opened part
-    assert r.sides.len() == 6 && r.sides[2] is .Opened
+    assert r.sides is .Some(sides) && sides.len() == 6 && sides[2] is .Opened
     assert r.cut is .Some(.Plane(c)) && c.away.z == -1.0 && c.through.z == 4.0
 }
 
@@ -50,6 +50,13 @@ test "the command writes a picture, and none for a broken part" {
         assert open && !std.sys.Fs.exists("torn.png")?
         run(["torn.stl", "-o", "torn.png", "--flawed"])?
         assert std.sys.Fs.exists("torn.png")?
+        // flat pieces leave nothing to cut, which only matters if a cut is asked for
+        let flat = Heap { points: [at(0.0, 0.0, 0.0), at(8.0, 0.0, 0.0), at(0.0, 0.0, 8.0)], corners: [0, 1, 2] }
+        std.sys.Fs.write("flat.stl", flat.stl())?
+        run(["flat.stl", "-o", "flat.png", "--flawed"])?
+        assert std.sys.Fs.exists("flat.png")?
+        let missed = try { run(["flat.stl", "-o", "cut.png", "--flawed", "--sides", "cut"])?; false } catch { SheetError.CutMisses => true, _ => ? }
+        assert missed && !std.sys.Fs.exists("cut.png")?
         let stranger = try { run(["good.stl", "-o", "x.png", "--see-through", "lid"])?; "" } catch { UsageError.NoSuchPart { name } => name, _ => ? }
         assert stranger == "lid" && !std.sys.Fs.exists("x.png")?
     }

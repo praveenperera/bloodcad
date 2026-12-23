@@ -249,7 +249,7 @@ fn to_segment2(p: Point, a: Point, b: Point) -> f64 {
 }
 
 /// A hollow space inside a mesh without a way out
-@derive(Copy) pub struct Cavity { pub volume: f64, pub extent: Extent }
+@derive(Copy) struct Cavity { volume: f64, extent: Extent }
 
 /// Triangles that hang together over edges, with the volume inside them. It is negative if they face
 /// inward

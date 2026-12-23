@@ -37,7 +37,7 @@ fn Bed.corners(b: Bed) -> [Point; 4] {
 /// Several views of the same parts, with names, sizes, rulers and marks
 pub struct Sheet { priv title: str, priv parts: Vec<Part>, priv views: Option<Vec<View>>, priv width: u64, priv spots: Vec<Point>, priv bed: Option<Bed>, priv zoom: Option<Zoom> }
 
-/// A sheet with six views: top, two corners, front, right and `usual_cut`
+/// A sheet with six views: top, two corners, front, right and `usual_cut`, if there is one
 pub fn Sheet.new(title: str, move parts: Vec<Part>) -> Sheet {
     Sheet { title: title.clone(), parts, views: .None, width: 1500, spots: [], bed: .None, zoom: .None }
 }
@@ -77,7 +77,11 @@ pub fn Sheet.draw(s: Sheet) -> Drawing fails { SheetError } {
     let scene = Scene.of(s.parts, s.bed, s.spots, s.zoom)?
     let views: Vec<View> = match s.views {
         .Some(v) => v.clone()
-        .None => [.Top, .Corner, .Under, .Front, .Right, .Cut(usual_cut(s.parts))]
+        .None => {
+            let usual: Vec<View> = [.Top, .Corner, .Under, .Front, .Right]
+            if usual_cut(s.parts) is .Some(c) { if scene.is_cut_by(c) { usual.push(.Cut(c)) } }
+            usual
+        }
     }
     if views.len() == 0 { fail .NoViews }
     if views.len() > 12 { fail .TooManyViews }
