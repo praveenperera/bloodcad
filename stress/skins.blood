@@ -3,8 +3,8 @@ namespace stress
 /// The round faces that a drawing goes on
 @derive(Copy, Eq) enum SkinHost { Tube, Funnel, Shell, Bulge }
 /// What a run looks at
-@derive(Copy, Eq) enum SkinRun { Wall(SkinHost), Grip }
-const SKIN_RUNS: [(str, SkinRun); 5] = [("tube", .Wall(.Tube)), ("funnel", .Wall(.Funnel)), ("shell", .Wall(.Shell)), ("bulge", .Wall(.Bulge)), ("grip", .Grip)]
+@derive(Copy, Eq) enum SkinRun { Wall(SkinHost), Grip, Inlay }
+const SKIN_RUNS: [(str, SkinRun); 6] = [("tube", .Wall(.Tube)), ("funnel", .Wall(.Funnel)), ("shell", .Wall(.Shell)), ("bulge", .Wall(.Bulge)), ("grip", .Grip), ("inlay", .Inlay)]
 
 /// A wall between two round faces, with a place on one of them
 ///
@@ -179,10 +179,7 @@ fn skin_judge(host: SkinHost, seed: u64) -> FlatVerdict {
         .Ok(s) => s
         .Err(why) => {
             v.refused.push(why.clone())
-            // facets may meet where two edges are this close, or leave a corner side by side
-            let gap = match (try skin_nearest_areas(shape)) { .Ok(gap) => gap, .Err(_) => std.f64.INFINITY }
-            let notched = shape.profiles().any({ p => p.corners().any({ c => c.turn.abs() > 175.0 }) })
-            if !((gap < 0.02 || notched) && why.starts_with("AreasMeet")) { v.faults.push("$what fails with $why") }
+            if !(why.starts_with("AreasMeet") && skin_too_close(shape)) { v.faults.push("$what fails with $why") }
             return v
         }
     }
@@ -201,6 +198,12 @@ fn skin_judge(host: SkinHost, seed: u64) -> FlatVerdict {
         }
     }
     v
+}
+
+/// Whether facets of a drawing may meet, where two areas are this close or two edges leave a corner side by side
+fn skin_too_close(shape: cad.Drawing) -> bool {
+    let gap = match (try skin_nearest_areas(shape)) { .Ok(gap) => gap, .Err(_) => std.f64.INFINITY }
+    gap < 0.02 || shape.profiles().any({ p => p.corners().any({ c => c.turn.abs() > 175.0 }) })
 }
 
 /// The gap between the two areas of a drawing that lie nearest to each other
@@ -264,26 +267,30 @@ fn grip_judge(seed: u64) -> FlatVerdict {
     if pattern is .Diagonal(a) && a.abs() < 5.0 { return v }
     let what = "pitch $pitch depth $depth length $length run $run on a radius of ${task.radius}, tube ${task.tube}, side ${task.side}, lean ${task.lean}"
     let options = cad.GripOptions { pattern, pitch, depth, length, low: .RunOut(run), high: .RunOut(run) }
-    let why = try {
-            let on = task.part.skin_at(task.at, task.up)?
-            let g = task.part.gripped(on, options)?
-            return grip_checked(task, g, options, run, what)
-    } catch {
-        cad.DetailError.TooDeep(p) => "TooDeep at $p"
-        cad.DetailError.OffFace(p) => "OffFace at $p"
-        cad.DetailError.Blocked(p) => "Blocked at $p"
-        cad.DetailError.TooFine => "TooFine"
-        cad.DetailError.BadDepth => "BadDepth"
-        cad.DetailError.BadPitch => "BadPitch"
-        cad.DetailError.BadBand => "BadBand"
-        cad.ShapeError.Open => "Open"
-        cad.ShapeError.Tangled => "Tangled"
-        _ => "another error"
-    }
+    let why = match move grip_on(task, options) { .Ok(g) => return grip_checked(task, g, options, run, what), .Err(why) => why }
     v.refused.push(why.clone())
     // too shallow for the facets, too coarse to go around, or a band that is too short for a row
     if !(why == "BadDepth" || why == "BadPitch" || why == "BadBand") { v.faults.push("$what fails with $why") }
     v
+}
+
+fn grip_on(task: SkinTask, options: cad.GripOptions) -> Result<cad.Grip, str> {
+    let made = try {
+        let on = task.part.skin_at(task.at, task.up)?
+        task.part.gripped(on, options)?
+    } catch {
+        cad.DetailError.TooDeep(p) => return .Err("TooDeep at $p")
+        cad.DetailError.OffFace(p) => return .Err("OffFace at $p")
+        cad.DetailError.Blocked(p) => return .Err("Blocked at $p")
+        cad.DetailError.TooFine => return .Err("TooFine")
+        cad.DetailError.BadDepth => return .Err("BadDepth")
+        cad.DetailError.BadPitch => return .Err("BadPitch")
+        cad.DetailError.BadBand => return .Err("BadBand")
+        cad.ShapeError.Open => return .Err("Open")
+        cad.ShapeError.Tangled => return .Err("Tangled")
+        _ => return .Err("another error")
+    }
+    .Ok(made)
 }
 
 fn grip_checked(task: SkinTask, g: cad.Grip, o: cad.GripOptions, run: f64, what: str) -> FlatVerdict {
@@ -320,7 +327,7 @@ fn skin_all(name: str, first: u64, count: u64) -> Option<u64> needs { std.sys.St
         if name != "all" && name != h.0 { continue }
         known = true
         let seeds = Vec.from_fn<u64>(count) { i => first + i }
-        let verdicts = std.tasks.par_map_dynamic(seeds, 1, { s => match h.1 { .Wall(host) => skin_judge(host, s), .Grip => grip_judge(s) } })
+        let verdicts = std.tasks.par_map_dynamic(seeds, 1, { s => match h.1 { .Wall(host) => skin_judge(host, s), .Grip => grip_judge(s), .Inlay => inlay_judge(s) } })
         let (faults, solids, refused): (u64, u64, u64) = (0, 0, 0)
         for i in 0..verdicts.len() {
             for f in verdicts[i].faults {

@@ -158,7 +158,7 @@ fn BallShape.wrap(b: BallShape, drawing: Profile, low: f64, high: f64, tolerance
     let kept: Vec<FaceNumber> = [f for f in order]
     for i in 2..cone.face_count() { kept.push(FaceNumber { index: i }.behind(shell)) }
     let faces = part.faces.renumbered(kept)
-    Solid { faces, ..part }
+    part.with_faces(faces)
 }
 
 /// The ball as a half circle around the axis that is upright at the place

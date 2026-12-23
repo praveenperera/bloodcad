@@ -9,7 +9,7 @@ namespace kit
 }
 
 /// How far a part should be able to go, in mm for a slide and in degrees for a turn
-@derive(Copy) pub enum Reach {
+@derive(Copy, std.Show) pub enum Reach {
     /// Something stops it before it has gone farther than this
     AtMost(f64)
     /// Nothing stops it before it has gone this far
@@ -21,7 +21,7 @@ namespace kit
 }
 
 /// Which other parts take part in a `Design.play`
-pub struct PlayOptions {
+@derive(std.Show) pub struct PlayOptions {
     /// Parts that go along, such as a knob on its shaft
     pub with: Vec<PartName> = []
     /// Parts that were taken out before, such as the screws of a lid

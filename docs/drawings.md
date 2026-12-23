@@ -82,8 +82,8 @@ a drawing. A `Curve` can be measured, split, trimmed, offset, and intersected wi
 - `Drawing.on(plane)` produces a `Sheet`, which supports `extrude`, `extrude_by` for a
   slanted extrusion, `extrude_shaped` for twist, taper, or end scaling
   (with a taper, holes widen where the outer outline shrinks),
-  `revolve`, and `loft` to other sheets. [features.md](features.md) shows a loft
-  from a flat nozzle to a round hose
+  `extrude_to` for a prism up to the next surface of a solid, `revolve`, and `loft`
+  to other sheets. [features.md](features.md) shows a loft from a flat nozzle to a round hose
 - `Solid.sheet` extracts the outline of flat faces, for a lip or pocket that
   follows them. `Sheet.fitted` stretches a drawing over a face
 - `Solid.shadow` projects the outline of a whole part as seen from one side, including
@@ -153,8 +153,9 @@ fn windows() -> cad.Solid fails { cad.ShapeError, cad.DrawingError } {
   `Unclear`
 - Points closer than 0.00002 mm become one. Combining drawings can also remove
   slots and strips thinner than 0.00005 mm and holes smaller than 0.0001 mm.
-  Strips thinner than about 0.0001 mm can be refused, as facets on both sides
-  would cross. Between round edges with a radius of 1 m the limit is about 0.001 mm
+  Strips thinner than about 0.0001 mm can be refused with `Unclear`, as facets on both
+  sides would cross or the strip would close along its length. Between round edges with a
+  radius of 1 m the limit is about 0.001 mm
 - A drawing holds up to 500,000 points, which is about 10,000 round holes of 3 mm.
   More fail with `TooManyPoints`, which names the count and the limit. Holes with
   few sides, such as a honeycomb, need far fewer points

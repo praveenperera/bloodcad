@@ -37,7 +37,7 @@ pub struct PartOptions {
 }
 
 /// How much narrower the first layer of a part is on each side
-@derive(Copy) pub enum Relief {
+@derive(Copy, std.Show) pub enum Relief {
     /// As modeled. Many slicers narrow the first layer on their own, and doing it twice is too much
     No
     /// What the printer needs
@@ -49,7 +49,7 @@ pub struct PartOptions {
 /// The name of a part, to say how it fits with others
 ///
 /// It is no more than the name, so a design takes it for its own part of that name
-pub struct PartName { priv id: str, priv body: Option<cad.V3> = .None }
+@derive(std.Show) pub struct PartName { priv id: str, priv body: Option<cad.V3> = .None }
 
 /// One body of a part that prints in place, such as a leaf of a hinge, for a `Movement`
 ///
@@ -88,7 +88,7 @@ struct Piece {
 struct Look { whole: Vec<Option<cad.Color>>, placed: Vec<Option<cad.Color>> }
 
 /// How far a measured clearance may be off, and how to measure it
-@derive(Copy) pub struct ClearanceOptions {
+@derive(Copy, std.Show) pub struct ClearanceOptions {
     /// The largest difference between the wanted and the measured gap. Facets of curves take up to 0.02 mm
     pub within: f64 = 0.02
     /// Moves the second part before measuring. Without this, the gap between parts that rest on each other is
@@ -113,6 +113,17 @@ fn Clearance.is_pressed(c: Clearance) -> bool { c.gap <= 0.0 || c.fit == .Press 
 /// Files list the parts by plate, and then in the order of the calls to `part`. Keep that order when sizes
 /// change, and put a part that a switch turns off after all others, or on a `plate` behind them
 pub struct Design { priv printer: Printer, priv pieces: Vec<Piece>, priv clearances: Vec<Clearance>, priv movements: Vec<Movement>, priv plays: Vec<PlayLimit>, priv extra: Vec<Check>, priv slots: Slots }
+
+/// The parts with their bodies, and what is asked of them
+impl std.Show for Design {
+    fn show(d: Design, mut s: str) {
+        s.push("Design(parts: ${std.text.join(["${p.id} with ${p.bodies.len()} ${if p.bodies.len() == 1 { "body" } else { "bodies" }}" for p in d.pieces], ", ")}")
+        if !d.clearances.is_empty() { s.push("; clearances: ${std.text.join(["${c.first.told()} and ${c.second.told()} ${c.told()}" for c in d.clearances], ", ")}") }
+        if !d.movements.is_empty() { s.push("; movements: ${std.text.join([m.id.clone() for m in d.movements], ", ")}") }
+        if !d.plays.is_empty() { s.push("; play: ${std.text.join([std.text.join([n.told() for n in p.parts], " with ") for p in d.plays], ", ")}") }
+        s.push(")")
+    }
+}
 
 /// A design without parts, for the printer that `Builder.build` gets
 pub fn Design.new(printer: Printer) -> Design { Design { printer: printer.clone(), pieces: [], clearances: [], movements: [], plays: [], extra: [], slots: Slots { all: [] } } }

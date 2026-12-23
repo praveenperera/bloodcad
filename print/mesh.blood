@@ -1,37 +1,19 @@
 namespace print
 
-/// A position, move or size in millimeters
-@derive(Copy, Eq) pub struct Point { pub x: f64, pub y: f64, pub z: f64 }
-
-priv fn plus(a: Point, b: Point) -> Point { Point { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z } }
-priv fn minus(a: Point, b: Point) -> Point { Point { x: a.x - b.x, y: a.y - b.y, z: a.z - b.z } }
-priv fn times(a: Point, k: f64) -> Point { Point { x: a.x * k, y: a.y * k, z: a.z * k } }
-priv fn dot(a: Point, b: Point) -> f64 { a.x * b.x + a.y * b.y + a.z * b.z }
-priv fn cross(a: Point, b: Point) -> Point {
-    Point { x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x }
-}
-priv fn show(p: Point) -> str { "(${short(p.x)}, ${short(p.y)}, ${short(p.z)})" }
+priv fn show(p: cad.V3) -> str { "(${short(p.x)}, ${short(p.y)}, ${short(p.z)})" }
 priv fn short(x: f64) -> str {
     let text = ""
     std.text.push_f64_trimmed(mut text, x, 4)
     text
 }
 
-/// The smallest box around something, with sides along the axes
-@derive(Copy) pub struct Box3 { pub low: Point, pub high: Point }
-
-priv fn box_of(points: [Point]) -> Box3 {
-    let box = Box3 { low: points[0], high: points[0] }
+priv fn box_of(points: [cad.V3]) -> cad.Bounds {
+    let box = cad.Bounds { low: points[0], high: points[0] }
     for p in points { box = grown(box, p) }
     box
 }
-priv fn grown(b: Box3, p: Point) -> Box3 {
-    Box3 {
-        low: Point { x: std.f64.min(b.low.x, p.x), y: std.f64.min(b.low.y, p.y), z: std.f64.min(b.low.z, p.z) },
-        high: Point { x: std.f64.max(b.high.x, p.x), y: std.f64.max(b.high.y, p.y), z: std.f64.max(b.high.z, p.z) },
-    }
-}
-priv fn holds(b: Box3, p: Point) -> bool {
+priv fn grown(b: cad.Bounds, p: cad.V3) -> cad.Bounds { b.join(cad.Bounds { low: p, high: p }) }
+priv fn holds(b: cad.Bounds, p: cad.V3) -> bool {
     p.x >= b.low.x && p.x <= b.high.x && p.y >= b.low.y && p.y <= b.high.y && p.z >= b.low.z && p.z <= b.high.z
 }
 
@@ -47,19 +29,38 @@ pub const MAX_DISTANCE: f64 = 100_000.0
 /// slicers, so a file holds exactly the mesh that was checked. A surface that lies on itself is refused, as
 /// with a wall too thin for the file. Surfaces that cross and different surfaces that touch are not looked
 /// for, and a cavity is only tested at one of its points
-pub struct Mesh { priv points: Vec<Point>, priv triangles: Vec<[u32; 3]> }
+pub struct Mesh { priv points: Vec<cad.V3>, priv triangles: Vec<[u32; 3]> }
 
-/// Checks triangles, which name their corners by places in `points`
+/// How many triangles it has and where, since a list of all points tells nobody anything
+impl std.Show for Mesh {
+    fn show(m: Mesh, mut s: str) {
+        let box = m.bounds()
+        s.push("Mesh(${m.triangles.len()} triangles from ${show(box.low)} to ${show(box.high)})")
+    }
+}
+
+/// The mesh of a solid, as it lies. Fails when the solid has a wall too thin for a file
+pub fn Mesh.of(solid: cad.Solid) -> Mesh fails { Error } {
+    let triangles: Vec<[u32; 3]> = [corners_of(solid, t) for t in 0..solid.triangle_count()]
+    Mesh.new(solid.points(), triangles)?
+}
+
+priv fn corners_of(solid: cad.Solid, t: u64) -> [u32; 3] {
+    let c = solid.corners()
+    [c[3 * t].to_u32(), c[3 * t + 1].to_u32(), c[3 * t + 2].to_u32()]
+}
+
+/// Checks triangles, which name their corners by places in `points`. `Mesh.of` takes a `cad.Solid` instead
 ///
 /// Points at the same position become one, so a producer may repeat them along sharp edges. Points that
 /// differ stay apart, since moving them would hide a gap. A triangle with two corners in one position
 /// covers nothing and is left out, and the edges beside it still have to meet
-pub fn Mesh.new(points: [Point], triangles: [[u32; 3]]) -> Mesh fails { Error } { traced(points, triangles)?.mesh }
+pub fn Mesh.new(points: [cad.V3], triangles: [[u32; 3]]) -> Mesh fails { Error } { traced(points, triangles)?.mesh }
 
 /// A mesh with the numbers of the triangles that are left in it, out of the `of` that it was made from
 struct Traced { mesh: Mesh, kept: Vec<u64>, of: u64 }
 
-priv fn traced(points: [Point], triangles: [[u32; 3]]) -> Traced fails { Error } {
+priv fn traced(points: [cad.V3], triangles: [[u32; 3]]) -> Traced fails { Error } {
     if triangles.len() > MAX_TRIANGLES || points.len() > 3 * MAX_TRIANGLES {
         fail problem(.TooLarge, "mesh", "it has more than $MAX_TRIANGLES triangles")
     }
@@ -68,7 +69,7 @@ priv fn traced(points: [Point], triangles: [[u32; 3]]) -> Traced fails { Error }
             if corner.to_u64() >= points.len() { fail problem(.BadMesh, "mesh", "triangle $t names point $corner, which does not exist") }
         }
     }
-    let rounded: Vec<Point> = [single(points[i], i)? for i in 0..points.len()]
+    let rounded: Vec<cad.V3> = [single(points[i], i)? for i in 0..points.len()]
     let kept: Vec<u64> = []
     let mesh = joined(rounded, triangles, mut kept)
     if mesh.triangles.len() == 0 { fail problem(.BadMesh, "mesh", "it has no triangles") }
@@ -83,19 +84,19 @@ priv fn traced(points: [Point], triangles: [[u32; 3]]) -> Traced fails { Error }
     Traced { mesh, kept, of: triangles.len() }
 }
 
-priv fn single(p: Point, at: u64) -> Point fails { Error } {
+priv fn single(p: cad.V3, at: u64) -> cad.V3 fails { Error } {
     // comparisons with a number that is not finite are false
     if !(p.x.abs() <= MAX_DISTANCE && p.y.abs() <= MAX_DISTANCE && p.z.abs() <= MAX_DISTANCE) {
         fail problem(.BadMesh, "mesh", "point $at is not a position within ${short(MAX_DISTANCE)} mm")
     }
     // adding zero turns negative zero into zero, which is the same position
-    Point { x: p.x.to_f32().to_f64() + 0.0, y: p.y.to_f32().to_f64() + 0.0, z: p.z.to_f32().to_f64() + 0.0 }
+    cad.v3(p.x.to_f32().to_f64() + 0.0, p.y.to_f32().to_f64() + 0.0, p.z.to_f32().to_f64() + 0.0)
 }
 
 @derive(Copy, Eq, Ord) struct Spot { xy: u64, z_place: u64 }
 
 /// Gives equal positions one number, in the order in which the triangles use them
-priv fn joined(points: [Point], triangles: [[u32; 3]], mut kept: Vec<u64>) -> Mesh {
+priv fn joined(points: [cad.V3], triangles: [[u32; 3]], mut kept: Vec<u64>) -> Mesh {
     let spots: Vec<Spot> = []
     for i in 0..points.len() {
         let p = points[i]
@@ -129,9 +130,9 @@ priv fn joined(points: [Point], triangles: [[u32; 3]], mut kept: Vec<u64>) -> Me
 priv fn bits(x: f64) -> u64 { std.f32.to_bits(x.to_f32()).to_u64() }
 priv fn place(s: Spot) -> u64 { s.z_place & 0xffff_ffff }
 
-priv fn corner(m: Mesh, t: [u32; 3], i: u64) -> Point { m.points[t[i].to_u64()] }
-priv fn normal(m: Mesh, t: [u32; 3]) -> Point {
-    cross(minus(corner(m, t, 1), corner(m, t, 0)), minus(corner(m, t, 2), corner(m, t, 0)))
+priv fn corner(m: Mesh, t: [u32; 3], i: u64) -> cad.V3 { m.points[t[i].to_u64()] }
+priv fn normal(m: Mesh, t: [u32; 3]) -> cad.V3 {
+    corner(m, t, 1).minus(corner(m, t, 0)).cross(corner(m, t, 2).minus(corner(m, t, 0)))
 }
 
 /// Side `i` of triangle `t`, as `3 * t + i`, and whether it runs down. Those on one edge sort next to each other
@@ -170,9 +171,9 @@ priv fn shells(m: Mesh) -> Vec<u64> fails { Error } {
         i += 2
     }
     for t in 0..shell.len() { shell[t] = root(mut shell, t) }
-    let places = [[place_of(corner(m, t, 0)), place_of(corner(m, t, 1)), place_of(corner(m, t, 2))] for t in m.triangles]
+    let places = [[corner(m, t, 0), corner(m, t, 1), corner(m, t, 2)] for t in m.triangles]
     if cad.fold_in_file(places, pair) is .Some(p) {
-        let where = show(Point { x: p.x, y: p.y, z: p.z })
+        let where = show(p)
         fail problem(.BadMesh, "mesh", "triangles at $where lie folded onto each other. A wall, a gap or an edge is too thin there")
     }
     shell
@@ -188,7 +189,7 @@ priv fn root(mut parent: Vec<u64>, of: u64) -> u64 {
 }
 
 /// One closed surface, with a point on it and six times the volume that it goes around
-struct Shell { first: u64, box: Box3, size: f64, noise: f64, widest: f64, on: Point }
+struct Shell { first: u64, box: cad.Bounds, size: f64, noise: f64, widest: f64, on: cad.V3 }
 
 /// Requires that each surface goes around material, or around a hole inside of material
 priv fn check_shells(m: Mesh, shell: [u64]) fails { Error } {
@@ -199,21 +200,21 @@ priv fn check_shells(m: Mesh, shell: [u64]) fails { Error } {
         let a = corner(m, triangle, 0)
         if shell[t] == t {
             places[t] = found.len()
-            found.push(Shell { first: t, box: Box3 { low: a, high: a }, size: 0.0, noise: 0.0, widest: -1.0, on: a })
+            found.push(Shell { first: t, box: cad.Bounds { low: a, high: a }, size: 0.0, noise: 0.0, widest: -1.0, on: a })
         }
         let at = places[shell[t]]
         let b = corner(m, triangle, 1)
         let c = corner(m, triangle, 2)
         let start = corner(m, m.triangles[shell[t]], 0)
-        let part = dot(minus(a, start), cross(minus(b, start), minus(c, start)))
+        let part = a.minus(start).dot(b.minus(start).cross(c.minus(start)))
         let n = normal(m, triangle)
-        let area = dot(n, n)
+        let area = n.dot(n)
         found[at].size += part
         found[at].noise += part.abs() * 1e-12
         found[at].box = grown(grown(grown(found[at].box, a), b), c)
         if area > found[at].widest {
             found[at].widest = area
-            found[at].on = times(plus(plus(a, b), c), 1.0 / 3.0)
+            found[at].on = a.plus(b).plus(c).times(1.0 / 3.0)
         }
     }
     for s in found {
@@ -229,31 +230,31 @@ priv fn inside_others(m: Mesh, shell: [u64], places: [u64], found: [Shell], s: S
     let angle = 0.0
     for t in 0..shell.len() {
         if shell[t] == s.first || !holds(found[places[shell[t]]].box, s.on) { continue }
-        let a = minus(corner(m, m.triangles[t], 0), s.on)
-        let b = minus(corner(m, m.triangles[t], 1), s.on)
-        let c = minus(corner(m, m.triangles[t], 2), s.on)
-        let (la, lb, lc) = (dot(a, a).sqrt(), dot(b, b).sqrt(), dot(c, c).sqrt())
-        angle += 2.0 * std.f64.atan2(dot(a, cross(b, c)), la * lb * lc + dot(a, b) * lc + dot(b, c) * la + dot(c, a) * lb)
+        let a = corner(m, m.triangles[t], 0).minus(s.on)
+        let b = corner(m, m.triangles[t], 1).minus(s.on)
+        let c = corner(m, m.triangles[t], 2).minus(s.on)
+        let (la, lb, lc) = (a.dot(a).sqrt(), b.dot(b).sqrt(), c.dot(c).sqrt())
+        angle += 2.0 * std.f64.atan2(a.dot(b.cross(c)), la * lb * lc + a.dot(b) * lc + b.dot(c) * la + c.dot(a) * lb)
     }
     angle > 2.0 * std.f64.PI
 }
 
 /// The mesh after a turn and a move, checked again since its points are rounded once more
 fn Mesh.placed(m: Mesh, by: Pose) -> Mesh fails { Error } {
-    let points: Vec<Point> = [by.apply(p) for p in m.points]
+    let points: Vec<cad.V3> = [by.apply(p) for p in m.points]
     traced(points, m.triangles)?.mesh
 }
 
 /// The number of triangles
 pub fn Mesh.triangle_count(m: Mesh) -> u64 { m.triangles.len() }
 /// The smallest box around the mesh
-pub fn Mesh.bounds(m: Mesh) -> Box3 { box_of(m.points) }
+pub fn Mesh.bounds(m: Mesh) -> cad.Bounds { box_of(m.points) }
 /// The volume of the material in cubic millimeters
 pub fn Mesh.volume(m: Mesh) -> f64 {
     let sum = 0.0
     let start = m.points[0]
     for t in m.triangles {
-        sum += dot(minus(corner(m, t, 0), start), cross(minus(corner(m, t, 1), start), minus(corner(m, t, 2), start)))
+        sum += corner(m, t, 0).minus(start).dot(corner(m, t, 1).minus(start).cross(corner(m, t, 2).minus(start)))
     }
     sum / 6.0
 }

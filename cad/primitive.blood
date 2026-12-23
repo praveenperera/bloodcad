@@ -66,7 +66,7 @@ fails { ShapeError } {
         if top_radius > 0.0 { FaceNumber { index: round.index + 1 } } else { END_FACE },
     ]
     let faces = turned.faces.renumbered([ends[0], ends[1], round])
-    let upright = Solid { faces, ..turned }
+    let upright = turned.with_faces(faces)
     upright.stood(options.at, options.axis, if options.centered { height } else { 0.0 })?
 }
 

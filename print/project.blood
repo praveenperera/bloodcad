@@ -10,7 +10,7 @@ pub const MAX_BODIES: u64 = 1000
 /// The name of a part, which stays the same when the model changes
 ///
 /// It has lowercase letters, digits and single dashes, starts with a letter, and is at most 64 long
-pub struct PartId { priv text: str }
+@derive(std.Show) pub struct PartId { priv text: str }
 
 /// Reads a part id
 pub fn PartId.new(text: str) -> PartId fails { Error } {
@@ -31,10 +31,10 @@ priv fn cut(text: str) -> str { if text.len() <= 64 { text.clone() } else { "${t
 pub fn PartId.text(id: PartId) -> str { id.text.clone() }
 
 /// The material of a part that has one filament, such as raised letters in another color
-pub struct Body { priv id: PartId, priv mesh: Mesh, priv material: Option<Material>, priv faces: Vec<Faces>, priv pieces: Option<u64> }
+@derive(std.Show) pub struct Body { priv id: PartId, priv mesh: Mesh, priv material: Option<Material>, priv faces: Vec<Faces>, priv pieces: Option<u64> }
 
 /// Triangles next to each other in the list of a mesh that have another filament than the body
-struct Faces { material: Material, first: u64, count: u64 }
+@derive(std.Show) struct Faces { material: Material, first: u64, count: u64 }
 
 /// `mesh` lies where it belongs in the part. Without a material, OrcaSlicer uses the filament of the part.
 /// `pieces` is how many separate solids the mesh should have, which goes into `parts.json` and is not looked at
@@ -68,15 +68,14 @@ pub fn Body.painted(move id: PartId, shape: cad.Painted, filaments: [Material], 
         .None => { for i in 0..sorted.len() { if areas[i] > areas[main] { main = i } } }
     }
     let triangles: Vec<[u32; 3]> = []
-    for t in sorted[main] { triangles.push([c[3 * t].to_u32(), c[3 * t + 1].to_u32(), c[3 * t + 2].to_u32()]) }
+    for t in sorted[main] { triangles.push(corners_of(solid, t)) }
     let faces: Vec<Faces> = []
     for i in 0..sorted.len() {
         if i == main || sorted[i].is_empty() { continue }
         faces.push(Faces { material: filaments[i].clone(), first: triangles.len(), count: sorted[i].len() })
-        for t in sorted[i] { triangles.push([c[3 * t].to_u32(), c[3 * t + 1].to_u32(), c[3 * t + 2].to_u32()]) }
+        for t in sorted[i] { triangles.push(corners_of(solid, t)) }
     }
-    let points: Vec<Point> = [Point { x: p.x, y: p.y, z: p.z } for p in at]
-    let read = traced(points, triangles) catch { Error { kind, reason, .. } => fail problem(kind, name, reason) }
+    let read = traced(at, triangles) catch { Error { kind, reason, .. } => fail problem(kind, name, reason) }
     Body.faced(id, read, .Some(filaments[main].clone()), faces, pieces)?
 }
 /// The place in the list of the filament with a color
@@ -120,7 +119,7 @@ pub fn Body.triangle_materials(b: Body) -> Vec<Option<Material>> {
 }
 
 /// One or more bodies that print as one object, with a place on their plate and one in the finished object
-pub struct Part { priv id: PartId, priv bodies: Vec<Body>, priv on_plate: Pose, priv in_assembly: Pose }
+@derive(std.Show) pub struct Part { priv id: PartId, priv bodies: Vec<Body>, priv on_plate: Pose, priv in_assembly: Pose }
 
 // room for the rounding in single precision files
 const SLACK: f64 = 0.001
@@ -165,8 +164,8 @@ pub fn Part.id(p: Part) -> str { p.id.text.clone() }
 /// The bodies in order, lying the way they print
 pub fn Part.bodies(p: Part) -> [Body] { p.bodies.view_of() }
 /// All corners of the bodies after a move
-priv fn placed_corners(p: Part, by: Pose) -> Vec<Point> {
-    let out: Vec<Point> = []
+priv fn placed_corners(p: Part, by: Pose) -> Vec<cad.V3> {
+    let out: Vec<cad.V3> = []
     for b in p.bodies { for q in b.mesh.points { out.push(by.apply(q)) } }
     out
 }
@@ -176,7 +175,7 @@ pub fn Part.on_plate(p: Part) -> Pose { p.on_plate.clone() }
 pub fn Part.in_assembly(p: Part) -> Pose { p.in_assembly.clone() }
 
 /// Parts that print together
-pub struct Plate { priv name: str, priv parts: Vec<Part> }
+@derive(std.Show) pub struct Plate { priv name: str, priv parts: Vec<Part> }
 
 /// Names a plate and takes its parts, in the order that files list them
 pub fn Plate.new(name: str, move parts: Vec<Part>) -> Plate fails { Error } {
@@ -196,7 +195,7 @@ pub fn Plate.name(p: Plate) -> str { p.name.clone() }
 pub fn Plate.parts(p: Plate) -> [Part] { p.parts.view_of() }
 
 /// The size of the printer's bed in millimeters
-@derive(Copy) pub struct Bed { priv width: f64, priv depth: f64 }
+@derive(Copy, std.Show) pub struct Bed { priv width: f64, priv depth: f64 }
 
 /// Reads a bed size
 pub fn Bed.new(width: f64, depth: f64) -> Bed fails { Error } {
@@ -207,7 +206,7 @@ pub fn Bed.new(width: f64, depth: f64) -> Bed fails { Error } {
 }
 
 /// Everything to print. A part belongs to its plate, so it is on exactly one
-pub struct Project { priv id: str, priv bed: Bed, priv plates: Vec<Plate>, priv filaments: Vec<Material> }
+@derive(std.Show) pub struct Project { priv id: str, priv bed: Bed, priv plates: Vec<Plate>, priv filaments: Vec<Material> }
 
 /// Checks that part ids are used once, that every part is on the bed and that a filament slot has one name
 /// and color. The first plate is number 1

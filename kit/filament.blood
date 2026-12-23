@@ -13,6 +13,12 @@ pub fn filament(slot: u64, name: str, color: cad.Color) -> print.Material fails 
 /// The color that `shape` has as a whole is that of the body in the pictures
 pub struct Body { priv id: str, priv shape: cad.Painted, priv ink: Ink }
 
+impl std.Show for Body {
+    fn show(b: Body, mut s: str) {
+        s.push("Body(${b.id}, ${b.shape.solid().triangle_count()} triangles, slots ${std.text.join(["$n" for n in b.slots()], " and ")})")
+    }
+}
+
 /// What a body prints with
 enum Ink {
     /// One filament, or that of the part
@@ -97,16 +103,7 @@ fn Body.widest_color(b: Body) -> Option<cad.Color> {
 fn Body.printed(b: Body, pieces: Option<u64> = .None) -> print.Body fails { print.Error } {
     let id = print.PartId.new(b.id)?
     match b.ink {
-        .One(filament) => {
-            let solid = b.shape.solid()
-            let points = [print.Point { x: q.x, y: q.y, z: q.z } for q in solid.points()]
-            let corners = solid.corners()
-            let triangles: Vec<[u32; 3]> = Vec.with_capacity<[u32; 3]>(corners.len() / 3)
-            for t in 0..(corners.len() / 3) {
-                triangles.push([corners[3 * t].to_u32(), corners[3 * t + 1].to_u32(), corners[3 * t + 2].to_u32()])
-            }
-            print.Body.new(id, print.Mesh.new(points, triangles)?, filament.clone(), pieces)
-        }
+        .One(filament) => print.Body.new(id, print.Mesh.of(b.shape.solid())?, filament.clone(), pieces)
         .ByFace(filaments) => print.Body.painted(id, b.shape, filaments, pieces)?
     }
 }

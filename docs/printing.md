@@ -2,7 +2,7 @@
 
 The `print` package writes named parts as 3MF files for OrcaSlicer and other
 slicers. Any program that produces meshes can use it, either from Blood or via a folder
-of files. It depends on `cad` only to check whether bodies of a single part overlap.
+of files. It takes solids and points of `cad`, and depends on it.
 
 ## The files
 
@@ -46,9 +46,9 @@ namespace my_parts
 /// A block that stands on z = 0, around the middle of the plate
 fn block(width: f64, depth: f64, height: f64) -> print.Mesh fails { print.Error } {
     let (x, y) = (width / 2.0, depth / 2.0)
-    let points: Vec<print.Point> = []
+    let points: Vec<cad.V3> = []
     for z in [0.0f64, height] {
-        for (px, py) in [(-x, -y), (x, -y), (x, y), (-x, y)] { points.push(print.Point { x: px, y: py, z }) }
+        for (px, py) in [(-x, -y), (x, -y), (x, y), (-x, y)] { points.push(cad.v3(px, py, z)) }
     }
     // counterclockwise seen from outside
     let triangles: [[u32; 3]; 12] = [
@@ -71,8 +71,10 @@ fn write(folder: str, width: f64) needs { std.sys.Fs } fails { print.Error } {
 ```
 
 `print/example/` is the same program with a command line. In a workspace of your
-own, depend on `print` by path and run `blood pkg lock` once, since `print` uses
+own, depend on `cad` and `print` by path and run `blood pkg lock` once, since `print` uses
 Blood's `zip` package.
+
+A solid of `cad` needs no list of triangles: `print.Mesh.of(solid)?` gives its mesh.
 
 - A `Mesh` is closed, faces outward and has no flat triangles, or it is refused.
   It does not look for surfaces that cross each other. The mesh lies the way it
@@ -97,6 +99,9 @@ first filament in OrcaSlicer. A part may consist of several bodies, each with it
 slot, such as a sign with letters in another color:
 
 ```blood
+let plate = print.Mesh.of(cad.box(40.0, 20.0, 2.0)?)?
+// the letters stand on the plate
+let letters = print.Mesh.of(cad.box(10.0, 5.0, 1.0, .Corner(cad.v3(5.0, 5.0, 2.0)))?)?
 let white = print.Material.new(1, .Some("White PLA"), .Some(cad.Color.hex("#F0F0F0")?))?
 let red = print.Material.new(2, .Some("Red PLA"), .Some(cad.Color.hex("#C01020")?))?
 let bodies: Vec<print.Body> = [
