@@ -15,7 +15,8 @@ let raised = knob.raised(name.profiles(), side, 0.8)?
 let engraved = knob.engraved(name.profiles(), side, 0.6)?
 ```
 
-`skin_at` finds the face at a place and lays the origin of the drawing there. It
+`skin_at` finds the face at a place and lays the origin of the drawing there. Seen from where the drawing is read, its x runs to
+the right and its y up. Around an upright part that is counterclockwise from above, as angles grow. It
 works outside of a part and in a hole. The same skin fits every part made from
 this one, so several drawings can share it.
 
@@ -90,6 +91,29 @@ let neck = vase.skin_at(belly.place(cad.v2(0.0, 20.0)), cad.Z_AXIS)?
 let rough = named.gripped(neck, .{ pattern: .Diamond(30.0), pitch: 2.5, depth: 0.7, length: 10.0 })?
 ```
 
+For a mark of the same width everywhere, such as a line of a scale, draw it wider where the part is narrower. `Skin.place` tells
+where a point of the drawing ends up, and so how far from the axis:
+
+```blood
+/// An upright stroke that is as wide at both ends as in its middle, on a face around the z axis that gets narrower
+fn even_stroke(side: cad.Skin, width: f64, length: f64) -> cad.Drawing fails { cad.ShapeError } {
+    let middle = side.place(cad.v2(0.0, 0.0))
+    let right: Vec<cad.V2> = []
+    let left: Vec<cad.V2> = []
+    for i in 0..=20u64 {
+        let y = (i.to_f64() / 20.0 - 0.5) * length
+        let there = side.place(cad.v2(0.0, y))
+        // drawn wider by as much as the face pulls it together there
+        let half = width / 2.0 * std.f64.hypot(middle.x, middle.y) / std.f64.hypot(there.x, there.y)
+        right.push(cad.v2(half, y))
+        left.push(cad.v2(-half, y))
+    }
+    left.reverse()
+    for p in left { right.push(p) }
+    cad.Loop.polygon(right)?.drawing()?
+}
+```
+
 The drawing may run over the edge to the next face if both run around the same axis and go
 on into each other without a corner, as the two curves of this vase do. The raised or
 engraved face then has no single shape, and is `Free`. A drawing on a cylinder goes on over
@@ -118,7 +142,7 @@ A stretch above 1.25 is refused, unless you allow more.
 a soft pad or letters in another color. One call gives the body and the inlay. They share one
 surface, so there is no gap between them and no overlap, and together they look like the part.
 The inlay ends flush with the surface and has the same depth everywhere, square to it. A lip
-under the surface keeps it in the body:
+under the surface, `InlayLip`, makes the foot wider than the face and keeps the inlay in the body:
 
 ```blood
 // a handle, 34 x 26 mm wide in the middle and slimmer at the ends
@@ -213,8 +237,29 @@ let grip = knob.gripped(side, .{ pattern: .Diamond(30.0), pitch: 2.0, depth: 0.6
   get shallower and narrower over 1 mm, or over the length in `.RunOut(3.0)`.
 - With `high: .Open`, the grooves run straight through the upper end of the part. Make the band
   reach a little past it. `low` is the other end.
+- A groove is a V with a sharp bottom, and straight grooves meet at their crests. So `pitch` and `depth` set the angle between its
+  flanks: twice the arctangent of `pitch / (2.0 * depth)`, which is 118 degrees for a pitch of 2 mm and a depth of 0.6 mm.
 - Nothing stands out, so the part still fits where it did. The crests lie about
   0.03 mm below the old surface. `Grip.crest` tells how far.
+
+For a V of another angle, or for grooves that lie apart, sweep the V along a line on the face:
+
+```blood
+/// Cuts eight upright grooves into a vase, around a place on its front. They are 1 mm deep and 2 mm wide, a V of 90 degrees
+fn with_grooves(vase: cad.Solid, front: cad.Skin) -> cad.Solid fails { cad.ShapeError, cad.DrawingError, cad.DetailError, cad.FeatureError } {
+    let line = cad.Path.start(cad.v2(0.0, -10.0))?
+    line.line_to(cad.v2(0.0, 10.0))?
+    let way = line.on_skin(front)?
+    // the path runs along y = 0 of this outline, and the tip lies 1 mm inside. The front faces -y
+    let vee = cad.Profile.new(cad.Loop.polygon([cad.v2(0.0, -1.0), cad.v2(2.0, 1.0), cad.v2(-2.0, 1.0)])?)?
+    let tool = cad.sweep(vee, way, .{ up: cad.Y_AXIS.reversed() })?
+    let tools: Vec<cad.Solid> = []
+    for i in 0..8u64 { tools.push(tool.moved(cad.Affine.turn_z(45.0 * i.to_f64()))?) }
+    cad.cut_all(vase, tools)?
+}
+```
+
+A groove cut this way goes in at full depth from end to end.
 
 ## Textures
 

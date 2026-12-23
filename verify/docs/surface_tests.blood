@@ -132,3 +132,63 @@ test "a groove climbs around a rod" {
     assert (way.length() - 121.655).abs() < 0.01 && ((rod.volume() - groove.volume()) / (121.655 * std.f64.PI / 2.0) - 0.96).abs() < 0.05
     assert (above.x - 12.0 * std.f64.sin(0.5)).abs() < 1e-9
 }
+
+/// An upright stroke that is as wide at both ends as in its middle, on a face around the z axis that gets narrower
+fn even_stroke(side: cad.Skin, width: f64, length: f64) -> cad.Drawing fails { cad.ShapeError } {
+    let middle = side.place(cad.v2(0.0, 0.0))
+    let right: Vec<cad.V2> = []
+    let left: Vec<cad.V2> = []
+    for i in 0..=20u64 {
+        let y = (i.to_f64() / 20.0 - 0.5) * length
+        let there = side.place(cad.v2(0.0, y))
+        // drawn wider by as much as the face pulls it together there
+        let half = width / 2.0 * std.f64.hypot(middle.x, middle.y) / std.f64.hypot(there.x, there.y)
+        right.push(cad.v2(half, y))
+        left.push(cad.v2(-half, y))
+    }
+    left.reverse()
+    for p in left { right.push(p) }
+    cad.Loop.polygon(right)?.drawing()?
+}
+
+/// Cuts eight upright grooves into a vase, around a place on its front. They are 1 mm deep and 2 mm wide, a V of 90 degrees
+fn with_grooves(vase: cad.Solid, front: cad.Skin) -> cad.Solid fails { cad.ShapeError, cad.DrawingError, cad.DetailError, cad.FeatureError } {
+    let line = cad.Path.start(cad.v2(0.0, -10.0))?
+    line.line_to(cad.v2(0.0, 10.0))?
+    let way = line.on_skin(front)?
+    // the path runs along y = 0 of this outline, and the tip lies 1 mm inside. The front faces -y
+    let vee = cad.Profile.new(cad.Loop.polygon([cad.v2(0.0, -1.0), cad.v2(2.0, 1.0), cad.v2(-2.0, 1.0)])?)?
+    let tool = cad.sweep(vee, way, .{ up: cad.Y_AXIS.reversed() })?
+    let tools: Vec<cad.Solid> = []
+    for i in 0..8u64 { tools.push(tool.moved(cad.Affine.turn_z(45.0 * i.to_f64()))?) }
+    cad.cut_all(vase, tools)?
+}
+
+/// The air on a straight way of 4 mm along x around a place, which is the width of a groove there
+priv fn gap_at(part: cad.Solid, middle: cad.V3) -> f64 fails { cad.ShapeError } {
+    let needle = cad.cylinder(0.01, 4.0, .{ at: middle, axis: cad.X_AXIS, centered: true })?
+    4.0 * (1.0 - cad.intersect(part, needle)?.volume() / needle.volume())
+}
+
+test "marks and grooves of even width on a vase" {
+    let side = cad.Path.start(cad.v2(15.0, 0.0))?
+    side.cubic_to(cad.v2(19.0, 6.0), cad.v2(24.0, 12.0), cad.v2(24.0, 22.0))?
+    side.cubic_to(cad.v2(24.0, 34.0), cad.v2(14.0, 36.0), cad.v2(14.0, 48.0))?
+    side.line_to(cad.v2(0.0, 48.0))?
+    side.line_to(cad.v2(0.0, 0.0))?
+    let vase = cad.revolve(cad.Profile.new(side.close()?)?)?
+    let front = vase.skin_at(cad.v3(0.0, -24.0, 21.0), cad.Z_AXIS)?
+    // x of the drawing goes to the right, which is +x in front
+    assert front.place(cad.v2(5.0, 0.0)).x > 4.9 && front.place(cad.v2(0.0, 5.0)).z > 25.9
+    let marked = vase.engraved(even_stroke(front, 2.0, 26.0)?.profiles(), front, 0.8)?
+    let grooved = with_grooves(vase, front)?
+    // 12 mm up the vase is a fifth narrower than in the middle, and a plain line would be too
+    let there = front.place(cad.v2(0.0, 12.0))
+    assert std.f64.hypot(there.x, there.y) < 21.0
+    for y in [-9.0f64, 0.0, 9.0] {
+        // the sides go in square to the face, so halfway down the stroke is 2% narrower
+        assert (gap_at(marked, front.place(cad.v2(0.0, y), -0.4))? - 1.968).abs() < 0.01
+        // halfway down the V is half as wide
+        assert (gap_at(grooved, front.place(cad.v2(0.0, y), -0.5))? - 1.0).abs() < 0.02
+    }
+}
