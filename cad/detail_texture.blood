@@ -155,7 +155,7 @@ pub fn Solid.engraved_texture(s: Solid, map: HeightMap, on: Skin, options: Textu
 const TEXTURE_LEAST_AROUND: f64 = 16.0
 
 fn Solid.textured(s: Solid, map: HeightMap, on: Skin, o: TextureOptions, up: bool) -> Texture fails { DetailError, ShapeError } {
-    let k = on.shape
+    let k = on.unrolling()?
     check_detail_depth(o.relief, if up { .None } else { o.wall })?
     let (width, copies, closes) = match o.span {
         .Width(w) => (w, 1u64, false)
@@ -192,7 +192,7 @@ fn Solid.textured(s: Solid, map: HeightMap, on: Skin, o: TextureOptions, up: boo
         .Flat { .. } => 0.0
         .Cylinder { side, .. } | .Cone { side, .. } => if up == (side < 0.0) { o.relief } else { margin }
     }
-    if !(narrow - inward > LEAST_SKIN_RADIUS) { fail .TooDeep }
+    if !(narrow - inward > LEAST_SKIN_RADIUS) { fail .TooDeep(k.over(v2(0.0, 0.0), 0.0)) }
     let net = map.net(across.to_u64(), tall.to_u64(), copies, closes)
     net.heights = [if up { margin + h * (o.relief - margin) } else { h * (o.relief - margin) - o.relief } for h in net.heights]
     let tool = net.tool(k, cell, if up { -margin } else { margin })?
@@ -200,13 +200,6 @@ fn Solid.textured(s: Solid, map: HeightMap, on: Skin, o: TextureOptions, up: boo
     on.check_way(s, tool)?
     let face = if up { END_FACE } else { START_FACE }
     Texture { solid, cell, triangles: 2 * net.across * net.up, margin, overhang: k.overhang(solid, face.behind(s)), net }
-}
-
-/// The place in space of a point of the drawing at a height over the surface
-fn SkinShape.over(k: SkinShape, p: V2, height: f64) -> V3 {
-    if k is .Flat { plane } { return plane.to_world(p).plus(plane.normal.v.times(height)) }
-    let q = k.unrolled(p)
-    k.place(k.sweep(q), k.along(q), height)
 }
 
 /// The space between the net and a smooth surface at the height `smooth`

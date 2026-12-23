@@ -14,7 +14,7 @@ starts with the area's name or with a name from its row.
 | Core, shared | `error` `math` `affine` `plane` `surface` `tolerance` `solid` `faces` `mesh` `chosen` `bounds` `tree` `region` `clip` `boolean*` `primitive` `cad_tests` |
 | Curves: profiles and sketches | `curve*` `path*` `profile*` `sketch*` `drawing*` |
 | Solids: making and changing them | `sweep*` `edge*` `shell*` `draft*` `offset*` `thread*` `hull*` `pattern*` `feature*` |
-| Topology: selecting, measuring, repairing | `select*` `measure*` `fit*` `printing*` `repair*` `color*` |
+| Topology: selecting, measuring, repairing | `select*` `measure*` `fit*` `printing*` `repair*` `simplify*` `color*` |
 | Files | `stl*` `obj*` `dxf*` `import*`, and all of `files/` |
 | Text, outlines of faces, detail on surfaces | `text*` `font*` `projection*` `detail*` |
 | Implicit: fields, lattices, voxels | `implicit*` `lattice*` `voxel*` |
@@ -280,6 +280,7 @@ that builds a `Faces` has to say what becomes of the names, and `Faces.with_tria
 | `shell_around` | The inside of the wall has the names of the faces that lay there, as after a cut. The outside is new |
 | `offset`, `thicken` | All are gone. The surface is put together from pieces of a layer over many faces, and nothing tells which one a triangle belongs to |
 | Patterns, `mirror_join` | Every copy has them all. Name the copies apart before joining them, or ask for all |
+| `with_fewer_triangles` | Stay. A flat face that it takes for a part of a curve has no exact surface after that |
 | Splitting into halves or bodies | Every piece knows all names, and those of the faces that it lacks are gone |
 | `with_faces_by_angle` | All are gone, as it makes new faces |
 | Files, fields, `hull` | None |

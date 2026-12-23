@@ -52,3 +52,14 @@ test "a named face is found again after an edit" {
     let sides = round.topology()?.find_faces(cad.face_finder().named(cad.feature("plate")).facing(cad.X_AXIS))?
     assert sides.count() == 1
 }
+
+test "a scan loses triangles, and a report tells how far it moved" {
+    let bytes = cad.sphere(10.0, .{ tolerance: cad.Tolerance.new(0.005, 4.0)? })?.to_stl()?
+    let scan = cad.read_stl(bytes)?.to_solid()?
+    let light = scan.with_fewer_triangles(0.05)?
+    let told = "${light.removed} triangles went, and nothing moved more than ${light.farthest} mm"
+    let part = light.solid
+    assert light.removed > 1000 && light.farthest <= 0.05
+    assert part.triangle_count() + light.removed == scan.triangle_count()
+    assert dbg(told).starts_with("${light.removed} triangles")
+}

@@ -136,22 +136,22 @@ test "a groove gets narrower as it gets shallower" {
     }
 }
 
-fn grip_error(s: Solid, on: Skin, o: GripOptions) -> Option<DetailError> fails { DetailError, ShapeError } {
+fn grip_error(s: Solid, on: Skin, o: GripOptions) -> str fails { DetailError, ShapeError } {
     try {
         s.gripped(on, o)?
-        .None
+        "fine"
     } catch {
-        DetailError.CannotClose => .Some(.CannotClose)
-        DetailError.BadPitch => .Some(.BadPitch)
-        DetailError.BadBand => .Some(.BadBand)
-        DetailError.BadLean => .Some(.BadLean)
-        DetailError.BadDepth => .Some(.BadDepth)
-        DetailError.ThroughWall => .Some(.ThroughWall)
-        DetailError.OffFace => .Some(.OffFace)
-        DetailError.Blocked => .Some(.Blocked)
-        DetailError.NoDirection => .Some(.NoDirection)
-        DetailError.TooDeep => .Some(.TooDeep)
-        DetailError.TooFine => .Some(.TooFine)
+        DetailError.CannotClose => "CannotClose"
+        DetailError.BadPitch => "BadPitch"
+        DetailError.BadBand => "BadBand"
+        DetailError.BadLean => "BadLean"
+        DetailError.BadDepth => "BadDepth"
+        DetailError.ThroughWall => "ThroughWall"
+        DetailError.OffFace(_) => "OffFace"
+        DetailError.Blocked(_) => "Blocked"
+        DetailError.NoDirection => "NoDirection"
+        DetailError.TooDeep(_) => "TooDeep"
+        DetailError.TooFine => "TooFine"
         _ => ?
     }
 }
@@ -160,23 +160,23 @@ test "a grip that cannot be made is refused with the reason" {
     let part = cylinder(10.0, 20.0)?
     let at = v3(0.0, -10.0, 10.0)
     let on = part.skin_at(at, Z_AXIS)?
-    assert grip_error(part, on, .{ length: 16.0 })? is .None
-    assert grip_error(part, part.skin_at(v3(0.0, 0.0, 20.0), Y_AXIS)?, .{ length: 4.0 })? == .Some(DetailError.CannotClose)
-    assert grip_error(part, part.skin_at(at, X_AXIS)?, .{ length: 4.0 })? == .Some(DetailError.NoDirection)
-    for pitch in [0.0f64, -1.0, std.f64.NAN, 11.5] { assert grip_error(part, on, .{ length: 16.0, pitch })? == .Some(DetailError.BadPitch) }
-    for pitch in [0.0005f64, 0.005] { assert grip_error(part, on, .{ length: 16.0, pitch })? == .Some(DetailError.TooFine) }
-    for length in [0.0f64, std.f64.NAN, 1.9] { assert grip_error(part, on, .{ length })? == .Some(DetailError.BadBand) }
-    assert grip_error(part, on, .{ length: 16.0, low: .RunOut(std.f64.NAN) })? == .Some(DetailError.BadBand)
-    for lean in [0.0f64, 90.0, std.f64.NAN, -30.0] { assert grip_error(part, on, .{ length: 16.0, pattern: .Diamond(lean) })? == .Some(DetailError.BadLean) }
-    for depth in [0.0f64, 0.01, std.f64.INFINITY] { assert grip_error(part, on, .{ length: 16.0, depth })? == .Some(DetailError.BadDepth) }
-    assert grip_error(part, on, .{ length: 16.0, depth: 10.0 })? == .Some(DetailError.TooDeep)
-    assert grip_error(part, on, .{ length: 16.0, wall: .Some(0.6) })? == .Some(DetailError.ThroughWall)
+    assert grip_error(part, on, .{ length: 16.0 })? == "fine"
+    assert grip_error(part, part.skin_at(v3(0.0, 0.0, 20.0), Y_AXIS)?, .{ length: 4.0 })? == "CannotClose"
+    assert grip_error(part, part.skin_at(at, X_AXIS)?, .{ length: 4.0 })? == "NoDirection"
+    for pitch in [0.0f64, -1.0, std.f64.NAN, 11.5] { assert grip_error(part, on, .{ length: 16.0, pitch })? == "BadPitch" }
+    for pitch in [0.0005f64, 0.005] { assert grip_error(part, on, .{ length: 16.0, pitch })? == "TooFine" }
+    for length in [0.0f64, std.f64.NAN, 1.9] { assert grip_error(part, on, .{ length })? == "BadBand" }
+    assert grip_error(part, on, .{ length: 16.0, low: .RunOut(std.f64.NAN) })? == "BadBand"
+    for lean in [0.0f64, 90.0, std.f64.NAN, -30.0] { assert grip_error(part, on, .{ length: 16.0, pattern: .Diamond(lean) })? == "BadLean" }
+    for depth in [0.0f64, 0.01, std.f64.INFINITY] { assert grip_error(part, on, .{ length: 16.0, depth })? == "BadDepth" }
+    assert grip_error(part, on, .{ length: 16.0, depth: 10.0 })? == "TooDeep"
+    assert grip_error(part, on, .{ length: 16.0, wall: .Some(0.6) })? == "ThroughWall"
     // over the end of the part, over a hole, and under a collar
-    assert grip_error(part, on, .{ length: 21.0 })? == .Some(DetailError.OffFace)
+    assert grip_error(part, on, .{ length: 21.0 })? == "OffFace"
     let drilled = cut(part, cylinder(2.0, 30.0, .{ at: v3(0.0, 0.0, 10.0), axis: X_AXIS })?)?
-    assert grip_error(drilled, on, .{ length: 16.0 })? == .Some(DetailError.OffFace)
+    assert grip_error(drilled, on, .{ length: 16.0 })? == "OffFace"
     let collar = union(part, cylinder(12.0, 4.0)?)?
-    assert grip_error(collar, collar.skin_at(at, Z_AXIS)?, .{ length: 16.0 })? == .Some(DetailError.Blocked)
+    assert grip_error(collar, collar.skin_at(at, Z_AXIS)?, .{ length: 16.0 })? == "Blocked"
 }
 
 test "a short diamond band reaches its depth or is refused" {
@@ -190,7 +190,7 @@ test "a short diamond band reaches its depth or is refused" {
         assert near(least, 17.4, 1e-9) && sound(g.solid) && !g.solid.is_tangled()
     }
     // full depth is only reached 0.9001 mm above the lower end, and no row comes there
-    assert grip_error(part, on, .{ length: 2.0, low: .RunOut(0.9001), high: .RunOut(1.0999) })? == .Some(DetailError.BadBand)
+    assert grip_error(part, on, .{ length: 2.0, low: .RunOut(0.9001), high: .RunOut(1.0999) })? == "BadBand"
 }
 
 test "the overhang of a grip is that of its steepest triangle" {
@@ -216,5 +216,5 @@ test "an end of a grip that lies beyond the part does not count" {
     let g = part.gripped(on, .{ pattern: .Diagonal(30.0), depth: 1.0, length: 40.0, high: .Open })?
     assert g.overhang > 20.0 && g.overhang < 30.0 && Nozzle.standard().grip(g).holds
     // a pattern of 500 million rows is refused at once
-    assert grip_error(part, on, .{ pattern: .Diamond(85.0), pitch: 0.02, length: 1e6, low: .RunOut(5e5), high: .RunOut(5e5) })? == .Some(DetailError.TooFine)
+    assert grip_error(part, on, .{ pattern: .Diamond(85.0), pitch: 0.02, length: 1e6, low: .RunOut(5e5), high: .RunOut(5e5) })? == "TooFine"
 }

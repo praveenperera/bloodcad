@@ -239,6 +239,8 @@ fn Solid.body_part(s: Solid, keep: [bool]) -> Solid {
     pub overhang: f64 = 45.0
     pub layer: f64 = 0.2
     pub least_first_layer: f64 = 25.0
+    /// How many bodies the part has. A hinge that prints linked in one go has 2
+    pub bodies: u64 = 1
 }
 
 /// Something that can spoil a print
@@ -253,7 +255,7 @@ fn Solid.body_part(s: Solid, keep: [bool]) -> Solid {
     NeedsSupport { area: f64 }
     ThinWall { span: Span }
     NarrowGap { span: Span }
-    /// There is more than one body, so parts can come loose
+    /// There are this many bodies, and not as many as the rules say. Something can come loose, or has grown together
     SeparateBodies { count: u64 }
     /// The surface passes through itself here
     CrossesItself { at: V3 }
@@ -264,6 +266,7 @@ fn Solid.body_part(s: Solid, keep: [bool]) -> Solid {
 /// Fails when a rule itself makes no sense
 pub fn Solid.print_problems(s: Solid, rules: PrintRules = PrintRules {}) -> Vec<PrintProblem> fails { InspectError } {
     for x in [rules.least_wall, rules.least_gap, rules.least_first_layer] { if !(x >= 0.0 && x <= REACH) { fail .BadNumber } }
+    if rules.bodies == 0 { fail .BadNumber }
     let out: Vec<PrintProblem> = []
     let fit = s.bed_fit(rules.room, rules.margin)?
     if !(fit is .Fits) { out.push(.DoesNotFit(fit)) }
@@ -276,7 +279,7 @@ pub fn Solid.print_problems(s: Solid, rules: PrintRules = PrintRules {}) -> Vec<
     if s.thinnest_wall()? is .Some(span) { if span.size < rules.least_wall { out.push(.ThinWall(span)) } }
     if s.narrowest_gap()? is .Some(span) { if span.size < rules.least_gap { out.push(.NarrowGap(span)) } }
     let count = s.bodies().len()
-    if count > 1 { out.push(.SeparateBodies(count)) }
+    if count != rules.bodies { out.push(.SeparateBodies(count)) }
     if s.self_crossing() is .Some(at) { out.push(.CrossesItself(at)) }
     out
 }

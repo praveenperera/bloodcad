@@ -131,7 +131,7 @@ fn project_of(id: str, bed: Bed, move plates: Vec<Vec<print.Part>>) -> print.Pro
 }
 
 fn Laid.file(l: Laid, mesh: print.Mesh) -> print.Part fails { Error } {
-    try { print.Part.new(print.PartId.new(l.piece.id)?, mesh.clone(), pose(l.spot.map())?, l.piece.assemble)? } catch {
+    try { print.Part.new(print.PartId.new(l.piece.id)?, mesh.clone(), pose(l.spot.map())?, l.piece.assemble, .None, l.piece.bodies)? } catch {
         print.Error { kind, subject, reason } => fail from_print(print.Error { kind, subject, reason })
     }
 }
@@ -163,10 +163,10 @@ fn Piece.filed(p: Piece, mut checks: Vec<Check>) -> Option<Filed> needs { std.ta
         kind: .Closed, outcome: if open == 0 { .Passed } else { .Failed }, parts: [p.id.clone()], measured: .Some(open.to_f64()),
         at_least: .None, at_most: .Some(0.0), unit: "edges", text: "open edges and flat triangles in the file",
     })
-    let crossing = found.crossing + found.folded
+    let crossing = found.crossing + found.folded + found.skins
     checks.push(Check {
         kind: .Crossing, outcome: if crossing == 0 { .Passed } else { .Failed }, parts: [p.id.clone()], measured: .Some(crossing.to_f64()),
-        at_least: .None, at_most: .Some(0.0), unit: "pairs", text: "pairs of triangles that pass through each other or lie folded together",
+        at_least: .None, at_most: .Some(0.0), unit: "pairs", text: "pairs of triangles that pass through each other or lie folded together${if found.skin_at is .Some(at) { ". A wall has no thickness at (${plain(at.x)}, ${plain(at.y)}, ${plain(at.z)}) as it prints" } else { "" }}",
     })
     let piece = p.rounded() catch { e => {
         checks.push(Check {
@@ -191,13 +191,13 @@ fn Piece.rounded(p: Piece) -> Piece fails { cad.ShapeError } {
         if differ(a, b) && differ(b, c) && differ(c, a) { triangles.push([a, b, c]) }
     }
     let lying = cad.Mesh.from_places(triangles)?.to_solid()?
-    let placed: Vec<cad.V3> = []
-    for q in lying.points() {
-        let to = p.assemble.apply(print.Point { x: q.x, y: q.y, z: q.z })
-        placed.push(cad.v3(to.x, to.y, to.z))
-    }
-    let placed = cad.Mesh.new(move placed, lying.corners().to_vec())?.to_solid()?
-    Piece { lying, placed, ..p.clone() }
+    // a turn and a move change nothing about the shape, so what was just proven about it still holds
+    Piece { placed: lying.moved(p.assembly())?, lying, ..p.clone() }
+}
+/// The map from the place where the part prints to its place in the finished object, as the files have it
+fn Piece.assembly(p: Piece) -> cad.Affine {
+    let n = p.assemble.numbers()
+    cad.Affine { x: cad.v3(n[0], n[1], n[2]), y: cad.v3(n[3], n[4], n[5]), z: cad.v3(n[6], n[7], n[8]), origin: cad.v3(n[9], n[10], n[11]) }
 }
 
 /// The checks of one part the way it prints

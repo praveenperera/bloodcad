@@ -1,0 +1,279 @@
+namespace cad
+
+/// The same surface with every triangle cut in four, several times
+fn finely_cut(s: Solid, times: u64) -> Solid fails { ShapeError } {
+    let places: Vec<[V3; 3]> = [s.triangle(t) for t in 0..s.triangle_count()]
+    for _ in 0..times {
+        let next: Vec<[V3; 3]> = []
+        for t in places {
+            let (a, b, c) = (t[0].plus(t[1]).times(0.5), t[1].plus(t[2]).times(0.5), t[2].plus(t[0]).times(0.5))
+            next.push([t[0], a, c])
+            next.push([a, t[1], b])
+            next.push([c, b, t[2]])
+            next.push([a, b, c])
+        }
+        places = next
+    }
+    let mesh = (try Mesh.from_places(places)).ok()
+    let .Some(mesh) = mesh else { fail .Degenerate }
+    mesh.clone().to_solid()?
+}
+
+/// The area of all triangles in the plane `x` that look along it
+fn area_at(s: Solid, x: f64) -> f64 {
+    let sum = 0.0
+    for t in 0..s.triangle_count() {
+        let p = s.triangle(t)
+        if p[0].x == x && p[1].x == x && p[2].x == x { sum += s.normal(t).len() / 2.0 }
+    }
+    sum
+}
+
+test "a finely cut block goes back to its twelve triangles and moves nowhere" {
+    let dense = finely_cut(box(10.0, 8.0, 6.0)?, 3)?
+    assert dense.triangle_count() == 768
+    let f = dense.with_fewer_triangles(0.01)?
+    assert f.solid.triangle_count() == 12 && f.removed == 756 && f.farthest < 1e-9
+    assert sound(f.solid) && near(f.solid.volume(), 480.0, 1e-9) && near(f.solid.area(), 376.0, 1e-9)
+}
+
+test "a ball gets as coarse as the distance allows, and no coarser" {
+    let ball = sphere(10.0, .{ tolerance: Tolerance.new(0.005, 4.0)? })?
+    let last = ball.triangle_count()
+    for within in [0.03f64, 0.1, 0.3] {
+        let f = ball.with_fewer_triangles(within)?
+        assert sound(f.solid) && f.solid.euler() == 2 && f.farthest <= within && f.farthest > within / 2.0
+        assert f.solid.triangle_count() < last / 2
+        last = f.solid.triangle_count()
+        // the points stay on the ball, and the middle of every triangle is the part of it that is deepest inside
+        for p in f.solid.points() { assert near(p.len(), 10.0, 1e-9) }
+        for t in 0..last {
+            let p = f.solid.triangle(t)
+            assert p[0].plus(p[1]).plus(p[2]).len() / 3.0 > 10.0 - within - 0.005
+        }
+    }
+}
+
+/// The largest turn between two neighbors, in degrees
+fn sharpest(s: Solid) -> f64 {
+    let least = 1.0f64
+    for h in 0..s.corners.len() { least = least.min(s.normal(h / 3).unit().dot(s.normal(s.pair[h] / 3).unit())) }
+    std.f64.acos(least) * 180.0 / std.f64.PI
+}
+
+test "a smooth surface that bends both ways gets no ridges" {
+    let ring = torus(10.0, 4.0, .{ tolerance: Tolerance.new(0.005, 4.0)? })?
+    let f = ring.with_fewer_triangles(0.15)?
+    assert f.solid.triangle_count() < ring.triangle_count() / 10
+    std.test.assert_eq("turns by ${sharpest(f.solid)}", sharpest(f.solid) < 30.1, true)
+}
+
+test "flat faces beside a rounding stay whole, and so do sharp edges" {
+    let fine = Tolerance.new(0.0005, 1.0)?
+    let bar = extrude(Profile.new(Loop.rounded_rectangle(20.0, 10.0, 3.0)?)?, 5.0, fine)?
+    let f = bar.with_fewer_triangles(0.02)?
+    assert sound(f.solid) && f.solid.triangle_count() < bar.triangle_count() / 5
+    // the sides between the roundings are 4 mm wide, and nothing may lean out of them
+    for x in [-10.0f64, 10.0] { assert near(area_at(f.solid, x), 20.0, 1e-9) && near(area_at(bar, x), 20.0, 1e-9) }
+    for p in f.solid.points() { assert p.z == 0.0 || p.z == 5.0 }
+    // every point is on the rim of the top or the bottom, so the edge around both is still one line each
+    assert f.solid.points().len() * 2 - 4 == f.solid.triangle_count()
+}
+
+test "a thin wall and a thin gap keep more than half of their width" {
+    let fine = Tolerance.new(0.005, 4.0)?
+    // 0.4 mm of wall, 0.4 mm of air, and a core
+    let tube = cut(cylinder(10.0, 12.0, .{ tolerance: fine })?, cylinder(9.6, 10.0, .{ at: v3(0.0, 0.0, 2.0), tolerance: fine })?)?
+    let part = union(tube, cylinder(9.2, 12.0, .{ tolerance: fine })?)?
+    let f = part.with_fewer_triangles(1.0)?
+    assert sound(f.solid) && !f.solid.is_tangled() && f.solid.euler() == part.euler() && f.solid.triangle_count() < part.triangle_count() / 2
+    let .Some(wall) = f.solid.thinnest_wall()? else { fail InspectError.NotFound }
+    let .Some(gap) = f.solid.narrowest_gap()? else { fail InspectError.NotFound }
+    assert wall.size >= 0.2 && wall.size <= 0.4 + 1e-9 && gap.size >= 0.2 && gap.size <= 0.4 + 1e-9
+}
+
+/// A prism from z = 0 with these corners
+fn prism(corners: Vec<V2>, height: f64) -> Solid fails { ShapeError } { extrude(Profile.new(Loop.polygon(corners)?)?, height)? }
+
+/// The corners of a regular polygon around the origin
+fn ring_of(sides: u64, radius: f64) -> Vec<V2> {
+    [v2(radius * std.f64.cos(std.f64.TAU * i.to_f64() / sides.to_f64()), radius * std.f64.sin(std.f64.TAU * i.to_f64() / sides.to_f64())) for i in 0..sides]
+}
+
+test "the tip of a wedge keeps its distance from the face before it" {
+    let half = std.f64.PI / 16.0
+    let loose = FewerOptions { sharp: 60.0 }
+    let r = 0.4 / std.f64.cos(half) / (1.0 - std.f64.cos(2.0 * half))
+    let frame = extrude(Profile.with_holes(Loop.rectangle(20.0, 20.0)?, [Loop.polygon(ring_of(16, r))?])?, 5.0)?
+    let place = Affine.turn_x(33.0)
+    for i in 0..4u64 {
+        let turn = 2.0 * half * i.to_f64()
+        // in a hole with sixteen sides, the tip ends 0.4 mm before the place where the hole gets when it loses a corner
+        let spike = [v2(r * std.f64.cos(2.0 * half), 0.0), v2(-r / 3.0, r / 100.0), v2(-r / 3.0, -r / 100.0)]
+        let both = Solid.group(frame, [extrude(Profile.new(Loop.polygon(spike)?.moved(Affine2.turn(turn * 180.0 / std.f64.PI))?)?, 5.0)?])?.moved(place)?
+        let parts = both.with_fewer_triangles(0.5, loose)?.solid.bodies()
+        let gap = closest_points(parts[0], parts[1]).distance
+        std.test.assert_eq("spike $i keeps $gap mm", parts.len() == 2 && gap >= 0.2, true)
+        // the same tip as a hole that ends within the material, 0.4 mm below a side
+        let slot = [v2(5.0 - 0.4 / std.f64.cos(half), 0.0), v2(-5.0 / 3.0, 0.05), v2(-5.0 / 3.0, -0.05)]
+        let rod = extrude(Profile.with_holes(Loop.polygon(ring_of(16, 5.0))?, [Loop.polygon(slot)?.moved(Affine2.turn(turn * 180.0 / std.f64.PI))?])?, 5.0)?
+        let f = rod.with_fewer_triangles(0.5, loose)?
+        // the tip is a sharp edge, so it stays where it is
+        let tip = v3(slot[0].x * std.f64.cos(turn), slot[0].x * std.f64.sin(turn), 2.5)
+        let wall = std.f64.INFINITY
+        for t in 0..f.solid.triangle_count() {
+            let n = f.solid.normal(t).unit()
+            let beyond = n.dot(f.solid.triangle(t)[0].minus(tip))
+            // the other end of the slot looks the same way, far behind the tip
+            if n.dot(tip.minus(v3(0.0, 0.0, 2.5)).unit()) > 0.5 && beyond > -3.0 { wall = std.f64.min(wall, beyond) }
+        }
+        std.test.assert_eq("slot $i keeps $wall mm", wall >= 0.2, true)
+    }
+}
+
+test "a face that does not stay flat does not keep its plane" {
+    for sides in [12u64, 16] {
+        let f = prism(ring_of(sides, 1.0), 5.0)?.with_fewer_triangles(0.2)?
+        assert sound(f.solid) && f.farthest <= 0.2
+        let flats: u64 = 0
+        for t in 0..f.solid.triangle_count() {
+            if f.solid.surface(f.solid.face_numbers()[t]) is .Some(.Flat { through, outward }) {
+                flats += 1
+                for p in f.solid.triangle(t) { assert near(p.minus(through).dot(outward.v), 0.0, 1e-9) }
+            }
+        }
+        // the top and the bottom at least
+        assert flats >= 4
+    }
+}
+
+test "faces keep their numbers and surfaces, and the border between two of them stays" {
+    let fine = Tolerance.new(0.005, 5.0)?
+    // a ball on a rod of the same width, without any edge between them
+    let pin = union(cylinder(5.0, 20.0, .{ tolerance: fine })?, sphere(5.0, .{ at: v3(0.0, 0.0, 20.0), tolerance: fine })?)?
+    let f = pin.with_fewer_triangles(0.05)?
+    assert sound(f.solid) && f.solid.triangle_count() < pin.triangle_count() / 2 && f.solid.face_count() == pin.face_count()
+    let (balls, rods) = (0u64, 0u64)
+    for t in 0..f.solid.triangle_count() {
+        let p = f.solid.triangle(t)
+        match f.solid.surface(f.solid.face_numbers()[t]) {
+            .Some(.Sphere { .. }) => { balls += 1; for q in p { assert q.z >= 20.0 - 1e-6 && near(q.minus(v3(0.0, 0.0, 20.0)).len(), 5.0, 1e-6) } }
+            .Some(.Cylinder { .. }) => { rods += 1; for q in p { assert q.z <= 20.0 + 1e-6 && near(v3(q.x, q.y, 0.0).len(), 5.0, 1e-6) } }
+            _ => { for q in p { assert q.z == 0.0 } }
+        }
+    }
+    assert balls > 20 && rods > 10
+}
+
+test "a distance as large as the solid does not compare every triangle with every other" {
+    // 7,000 triangles, all within reach of each other
+    let ball = sphere(10.0, .{ tolerance: Tolerance.new(0.008, 5.5)? })?
+    let f = ball.with_fewer_triangles(10.0)?
+    assert sound(f.solid) && f.solid.triangle_count() < 300 && f.farthest < 2.5 && f.solid.volume() > ball.volume() * 0.8
+}
+
+/// How long all edges together are that turn by at least this many degrees
+fn length_of_edges(s: Solid, turn: f64) -> f64 {
+    let sum: f64 = 0.0
+    for h in 0..s.corners.len() {
+        if s.leads(h) && s.normal(h / 3).unit().dot(s.normal(s.pair[h] / 3).unit()) <= std.f64.cos(turn * std.f64.PI / 180.0) { sum += s.side_length(h) }
+    }
+    sum
+}
+
+test "sharp edges between curved or rough faces stay, however small the triangles are" {
+    let fine = Tolerance.new(0.01, 2.0)?
+    // two balls that meet at 90 degrees, as from a file, where nothing but triangles is known
+    let lens = intersect(sphere(10.0, .{ at: v3(0.0, 0.0, -7.07), tolerance: fine })?, sphere(10.0, .{ at: v3(0.0, 0.0, 7.07), tolerance: fine })?)?.to_mesh().to_solid()?
+    let rim = std.f64.TAU * std.f64.sqrt(100.0 - 7.07 * 7.07)
+    assert near(length_of_edges(lens, 60.0), rim, 0.1)
+    let f = lens.with_fewer_triangles(0.2)?
+    assert f.solid.triangle_count() < lens.triangle_count() / 50
+    std.test.assert_eq("${length_of_edges(f.solid, 60.0)} of $rim mm", near(length_of_edges(f.solid, 60.0), rim, 0.5), true)
+    // a block of which no point is where it should be
+    let block = finely_cut(box(10.0, 8.0, 6.0)?, 4)?
+    let r: f64 = 0.5
+    let points: Vec<V3> = []
+    for p in block.points() {
+        let d: Vec<f64> = []
+        for _ in 0..3 {
+            r = std.f64.sin(r * 1234.5 + 0.7).abs() * 43.7
+            r -= std.f64.floor(r)
+            d.push((r - 0.5) * 0.04)
+        }
+        points.push(p.plus(v3(d[0], d[1], d[2])))
+    }
+    let rough = Mesh.new(points, block.corners().to_vec())?.to_solid()?
+    let g = rough.with_fewer_triangles(0.3)?
+    assert g.solid.triangle_count() < 60
+    std.test.assert_eq("${length_of_edges(g.solid, 60.0)} of 96 mm", near(length_of_edges(g.solid, 60.0), 96.0, 1.0), true)
+}
+
+/// A flat block whose top and bottom are a grid of this many squares each way
+fn flat_grid(n: u64, size: f64) -> Solid fails { ShapeError } {
+    let places: Vec<[V3; 3]> = []
+    let place: Vec<f64> = [size * i.to_f64() / n.to_f64() for i in 0..=n]
+    for i in 0..n {
+        let (x, near) = (place[i], place[i + 1])
+        for j in 0..n {
+            let (y, far) = (place[j], place[j + 1])
+            places.push([v3(x, y, 5.0), v3(near, y, 5.0), v3(near, far, 5.0)])
+            places.push([v3(x, y, 5.0), v3(near, far, 5.0), v3(x, far, 5.0)])
+            places.push([v3(x, y, 0.0), v3(near, far, 0.0), v3(near, y, 0.0)])
+            places.push([v3(x, y, 0.0), v3(x, far, 0.0), v3(near, far, 0.0)])
+        }
+        for (p, q) in [(v3(x, 0.0, 0.0), v3(near, 0.0, 0.0)), (v3(near, size, 0.0), v3(x, size, 0.0)), (v3(0.0, near, 0.0), v3(0.0, x, 0.0)), (v3(size, x, 0.0), v3(size, near, 0.0))] {
+            let up = v3(0.0, 0.0, 5.0)
+            places.push([p, q, q.plus(up)])
+            places.push([p, q.plus(up), p.plus(up)])
+        }
+    }
+    let mesh = (try Mesh.from_places(places)).ok()
+    let .Some(mesh) = mesh else { fail .Degenerate }
+    mesh.clone().to_solid()?
+}
+
+test "a regular grid goes away in a short time, and leaves no pile of pieces" {
+    let grid = flat_grid(64, 100.0)?
+    assert grid.triangle_count() == 16896
+    let ground = Ground.new(grid, 0.05, 30.0)
+    let t = Thinning.new(ground, ground.corners_of_creases(), Vec.filled(grid.triangle_count(), false))
+    t.run(ground)
+    assert t.solid(ground).triangle_count() == 12
+    let most: u64 = 0
+    for list in t.pieces {
+        let own: Map<u64, u64> = Map.new()
+        for p in list { own.insert(p.from, (own.lookup(p.from) ?? 0) + 1); most = std.num.max(most, own.lookup(p.from) ?? 0) }
+    }
+    // one new triangle needs one piece at most of each old one
+    assert most == 1
+}
+
+test "one triangle over tens of thousands is close to all of them" {
+    let ground = Ground.new(flat_grid(170, 100.0)?, 0.05, 30.0)
+    let found = ground.judge(box(100.0, 100.0, 5.0, .Corner(ORIGIN))?)
+    std.test.assert_eq("too far", found.far_off.len(), 0)
+    assert found.crossings.len() == 0 && found.farthest < 1e-9
+}
+
+test "a round face of long, thin triangles does not compare every one with every other" {
+    // the boxes around the triangles of both ends all lie over each other
+    let rod = cylinder(10.0, 10.0, .{ tolerance: Tolerance.new(0.001, 0.75)? })?
+    assert rod.triangle_count() == 1916
+    let f = rod.with_fewer_triangles(1.0)?
+    assert sound(f.solid) && f.farthest <= 1.0 && f.solid.triangle_count() < 120
+}
+
+test "a distance or an angle out of range is refused" {
+    let block = box(1.0, 1.0, 1.0)?
+    for within in [0.0f64, -1.0, 0.00009, 10.1, std.f64.NAN, std.f64.INFINITY] { assert (try block.with_fewer_triangles(within)).err() == .Some(.BadDistance) }
+    for sharp in [0.0f64, 91.0, std.f64.NAN] { assert (try block.with_fewer_triangles(0.1, .{ sharp })).err() == .Some(.BadAngle) }
+    // two blocks through each other, put together without a union
+    let (p, q) = (box(2.0, 2.0, 2.0)?, cube(2.0, 2.1, 1.9, 2.3)?)
+    let points = p.points().to_vec()
+    for x in q.points() { points.push(x) }
+    let corners = p.corners().to_vec()
+    for c in q.corners() { corners.push(c + p.points().len()) }
+    let crossed = Solid.from_triangles(points, corners)?
+    assert (try crossed.with_fewer_triangles(0.1)).err() == .Some(.Tangled)
+}

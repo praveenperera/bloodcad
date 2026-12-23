@@ -189,3 +189,16 @@ fn check_bend(scale: f64, twist: f64) fails { FeatureError, ShapeError } {
 test "a growing sweep along a bend stays within the tolerance" { check_bend(3.0, 0.0)? }
 test "a twisted sweep along a bend stays within the tolerance" { check_bend(1.0, 60.0)? }
 test "a growing and twisted sweep along a bend stays within the tolerance" { check_bend(3.0, 60.0)? }
+
+test "a drawing with a hole goes along a path that was drawn on a plane" {
+    // 10 mm straight, a quarter of a turn of 8 mm and 5 mm straight, drawn on the plane y = 3
+    let way = Path.start(v2(0.0, 0.0))?
+    way.line_to(v2(10.0, 0.0))?
+    way.tangent_arc_to(v2(18.0, 8.0))?
+    way.line_to(v2(18.0, 13.0))?
+    let wire = way.on(Plane.named(.Xz, 3.0)?)?
+    let ring = Loop.circle(2.0)?.drawing()?.cut(Loop.circle(1.0)?.drawing()?)?
+    let tube = sweep(ring.profiles()[0], wire, .{ tolerance: Tolerance.new(0.001, 3.0)? })?
+    // the middle of the ring runs on the wire
+    assert near(tube.volume(), 3.0 * std.f64.PI * (15.0 + 4.0 * std.f64.PI), 0.5) && tube.euler() == 0 && sound(tube)
+}

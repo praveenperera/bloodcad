@@ -14,11 +14,13 @@ fn polygon_area(points: [V2]) -> f64 {
 }
 
 /// Distance from `p` to the segment from `a` to `b`
-fn segment_gap(p: V2, a: V2, b: V2) -> f64 {
+fn segment_gap(p: V2, a: V2, b: V2) -> f64 { segment_way(p, a, b).len() }
+/// The way to a point from the nearest place on a segment
+fn segment_way(p: V2, a: V2, b: V2) -> V2 {
     let d = b.minus(a)
     let n = d.dot(d)
     let t: f64 = if n > 0.0 { std.f64.clamp(p.minus(a).dot(d) / n, 0.0, 1.0) } else { 0.0 }
-    p.minus(a.plus(d.times(t))).len()
+    p.minus(a.plus(d.times(t)))
 }
 
 /// Whether two segments cross or come within `JOIN`

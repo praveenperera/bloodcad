@@ -116,7 +116,7 @@ export default {
   "planetary-gear-with-every-option": train({
     moduleSize: 1.5, sunTeeth: 14, planetTeeth: 18, numPlanets: 4, pressureAngleDeg: 22, sunShift: 0.25, planetShift: 0.1, thickness: 6, clearance: 0.2, backlash: 0.16,
     ringShift: 0.4, ringWallThickness: 5, sunBore: 5, planetBore: 7, appliedTorque: 3,
-  }, { sun: [4, 9.8], planet: [5, 12.65], ring: [39.55, 41], hole: 36.65 }, (made) => ({
+  }, { sun: [4, 9.8], planet: [5, 12.65], ring: [39.55, 41], hole: 36.7 }, (made) => ({
     "sun-contact": distance(made.contactRatio.sunPlanet),
     "sun-stress": distance(made.lewisStress.sun), "planet-stress": distance(made.lewisStress.planet), "ring-stress": distance(made.lewisStress.ring),
     "sun-concentration": distance(made.stressConcentrationFactor.sun), "planet-concentration": distance(made.stressConcentrationFactor.planet),

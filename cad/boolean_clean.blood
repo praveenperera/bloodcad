@@ -31,10 +31,35 @@ fn Workshop.tidy(mut w: Workshop) {
     for _ in 0..10 {
         for _ in 0..20 { if !w.repair() { break } }
         // with all specks gone, a doubled edge is a real place where the surface touches itself
+        if !w.has_twins() { break }
         let cut = false
         for h in 0..w.corners.len() { if !w.gone[h / 3] && w.untangle(h, std.f64.INFINITY) { cut = true } }
         if !cut { break }
     }
+}
+
+/// Whether any two points have more than one edge between them, or two triangles lie back to back
+fn Workshop.has_twins(w: Workshop) -> bool {
+    // the last point that a side from each point led to, so that every point is looked at once
+    let seen: Vec<bool> = Vec.filled(w.points.len(), false)
+    let from: Vec<u64> = Vec.filled(w.points.len(), w.corners.len())
+    for h in 0..w.corners.len() {
+        if w.gone[h / 3] || seen[w.corners[h]] { continue }
+        seen[w.corners[h]] = true
+        let k = h
+        let around: u64 = 0
+        loop {
+            let to = w.corners[after(k)]
+            if from[to] == h { return true }
+            from[to] = h
+            around += 1
+            k = after(w.pair[k])
+            if k == h { break }
+        }
+        // triangles that lie back to back go around their points in pairs
+        if around <= 2 { return true }
+    }
+    false
 }
 
 /// Goes over the mesh once and removes specks, slivers, overlaps and needless points
@@ -97,6 +122,7 @@ fn Workshop.merge(mut w: Workshop, h: u64, speck: bool) -> bool {
         // that one away closes the surface behind it
         return speck && w.merge(if after(h) == g { before(h) } else { after(h) }, true)
     }
+    if !speck && w.is_corner_beside(h) { return false }
     let goal = w.at(after(h))
     let fan = w.fan(h)
     let flips = false
@@ -158,6 +184,27 @@ fn Workshop.merge(mut w: Workshop, h: u64, speck: bool) -> bool {
     }
     if speck { for k in live { w.untangle(k, w.speck) } }
     true
+}
+
+/// Whether a triangle around the start of `h` clearly faces away from its end, so that the start cannot move there
+///
+/// A quick answer for most points. A no leaves the question open
+fn Workshop.is_corner_beside(w: Workshop, h: u64) -> bool {
+    let here = w.at(h)
+    let way = w.at(after(h)).minus(here)
+    let k = h
+    loop {
+        let b = w.at(after(k)).minus(here)
+        let c = w.at(before(k)).minus(here)
+        let n = b.cross(c)
+        let square = n.dot(n)
+        let off = n.dot(way)
+        let longest = b.dot(b).max(c.dot(c)).max(b.minus(c).dot(b.minus(c)))
+        // wider than a speck, and farther off than the level, both with some room for rounding
+        if square > 1.01 * w.speck * w.speck * longest && off * off > 1.01 * w.level * w.level * square { return true }
+        k = after(w.pair[k])
+        if k == h { return false }
+    }
 }
 
 /// Whether the point at the start of `h` can move to its end without changing a border between faces

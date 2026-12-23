@@ -276,6 +276,24 @@ test "a name for a piece of a face changes no other name" {
     assert on_top.len() >= 2
 }
 
+test "names stay when a solid gets fewer triangles" {
+    let fine = Tolerance.new(0.005, 5.0)?
+    let left = cylinder(10.0, 5.0, .{ tolerance: fine })?.named("left")?
+    let right = cylinder(10.0, 5.0, .{ at: v3(15.0, 0.0, 0.0), tolerance: fine })?.named("right")?
+    let whole = union(left, right)?
+    let light = whole.with_fewer_triangles(0.1)?.solid
+    assert light.triangle_count() < whole.triangle_count() / 2
+    assert light.named_surface(feature("left").side(0, 1))? is .Cylinder { radius, .. } && radius == 10.0
+    assert light.choose_area(feature("left").end())? < whole.choose_area(feature("left").end())? - 0.5
+    // the joined top gets smaller as its outline has fewer points, and the part with the name is still there
+    let joined = whole.with_flush_faces_joined().with_fewer_triangles(0.1)?.solid
+    assert joined.area() < whole.area() - 1.0
+    assert top_of(joined.named_surface(feature("left").end())?) == 5.0
+    // a cut after it takes that part away
+    let rest = cut(joined, box(30.0, 30.0, 10.0, .Corner(v3(-20.0, -15.0, -2.0)))?)?
+    assert (try rest.named_surface(feature("left").end())).err() == .Some(.Joined { name: "left end", with: ["right"] })
+}
+
 test "a feature covers a face that its own parts became" {
     let profile = Profile.new(Loop.polygon([v2(0.0, 0.0), v2(10.0, 0.0), v2(20.0, 0.0), v2(20.0, 20.0), v2(0.0, 20.0)])?)?
     let joined = extrude(profile, 10.0)?.named("block")?.with_flush_faces_joined()

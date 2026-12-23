@@ -8,8 +8,8 @@ fn list_of_two(shift: f64, lift: f64) -> PartList {
     PartList {
         format: "printable-parts", version: 1, unit: "mm", bed_mm: Bed { width: 40.0, depth: 40.0 },
         parts: [
-            PartFile { id: "a", mesh: .Some("a.stl"), sha256: .Some(sum.clone()), triangles: .None, volume_mm3: .None, low_mm: .None, high_mm: .None, bodies: .None, print_transform: moved(0.0, 0.0), assembly_transform: moved(0.0, 0.0) },
-            PartFile { id: "b", mesh: .Some("a.stl"), sha256: .Some(sum), triangles: .None, volume_mm3: .None, low_mm: .None, high_mm: .None, bodies: .None, print_transform: moved(shift, 0.0), assembly_transform: moved(0.0, lift) },
+            PartFile { id: "a", mesh: .Some("a.stl"), sha256: .Some(sum.clone()), pieces: .None, triangles: .None, volume_mm3: .None, low_mm: .None, high_mm: .None, bodies: .None, print_transform: moved(0.0, 0.0), assembly_transform: moved(0.0, 0.0) },
+            PartFile { id: "b", mesh: .Some("a.stl"), sha256: .Some(sum), pieces: .None, triangles: .None, volume_mm3: .None, low_mm: .None, high_mm: .None, bodies: .None, print_transform: moved(shift, 0.0), assembly_transform: moved(0.0, lift) },
         ],
         plates: [PlateFile { number: 1, name: "all", parts: ["a", "b"], smallest_margin_mm: .Some(14.0 - shift) }],
     }
@@ -80,6 +80,32 @@ fn copies_overlap(x: f64, y: f64) -> bool {
     provide { std.tasks.Tasks.Deterministic } { clashes([Solid.new(a, 1), Solid.new(b, 2)], 0.0).len() > 0 }
 }
 
+/// The place that a file gives a block that lies turned and `away` from the origin: rounded there, and then moved back
+fn filed(points: [Point], degrees: f64, away: f64) -> Vec<Point> {
+    let (sin, cos) = (std.f64.sin(degrees * std.f64.PI / 180.0), std.f64.cos(degrees * std.f64.PI / 180.0))
+    let out: Vec<Point> = []
+    for p in points {
+        let (x, y) = ((p.x * cos + p.y * sin + away).to_f32().to_f64() - away, (p.y * cos - p.x * sin).to_f32().to_f64())
+        out.push(Point { x: x * cos - y * sin, y: x * sin + y * cos, z: p.z.to_f32().to_f64() })
+    }
+    out
+}
+
+test "long parts that lie turned on the bed may touch, though their files are rounded" {
+    provide { std.tasks.Tasks.Deterministic } {
+        for i in 0..60u64 {
+            let degrees = 3.7 + i.to_f64() * 1.3
+            let first = Solid.new(Mesh.from_corners(filed(block_at([10.0, 600.0, 35.0], 0.0, -300.0, 0.0), degrees, 700.0)), 1)
+            let across = std.f64.PI * i.to_f64() / 60.0
+            // beside it without a gap, and then 0.001 mm too close
+            for (x, wrong) in [(10.0f64, false), (9.999, true)] {
+                let second = Solid.new(Mesh.from_corners(filed(block_at([10.0, 600.0 - across, 35.0], x, -299.0, 0.0), -degrees, -700.0)), 2)
+                std.test.assert_eq("at $degrees degrees and $x", clashes([first.clone(), second], 0.0).len() > 0, wrong)
+            }
+        }
+    }
+}
+
 test "thin overlaps along shared planes are found, and contact is not one" {
     assert copies_overlap(9.999, 0.0) && copies_overlap(9.0, 9.0) && copies_overlap(0.0, 0.0) && copies_overlap(5.0, 9.999)
     assert !copies_overlap(10.0, 0.0) && !copies_overlap(10.0, 10.0) && !copies_overlap(12.0, 0.0) && !copies_overlap(10.00005, 3.0)
@@ -139,8 +165,8 @@ test "bodies of one part may touch, and each has to be sound by itself" {
     assert said([base.clone(), lid.clone(), block_at([1.0, 1.0, 2.0], 9.0, 9.0, 1.0)])?.contains("sign.b0 and sign.b2 share material")
 
     // a hole, an outside in block, and a piece within a piece
-    assert said([base.clone(), word[3..word.len()].to_vec()])?.contains("fault: sign.b1 is not one clean solid")
-    assert said([base.clone(), block_at([4.0, 4.0, 1.0], 2.0, 2.0, 3.0, true)])?.contains("fault: sign.b1 is not one clean solid")
+    assert said([base.clone(), word[3..word.len()].to_vec()])?.contains("fault: sign.b1 is not a clean solid: it is not closed, with 3 edges that do not join two triangles\n")
+    assert said([base.clone(), block_at([4.0, 4.0, 1.0], 2.0, 2.0, 3.0, true)])?.contains("fault: sign.b1 is not a clean solid: it is inside out\n")
     for turned in [false, true] {
         let nested = base.clone()
         for p in block_at([4.0, 4.0, 1.0], 2.0, 2.0, 1.0, turned) { nested.push(p) }
@@ -154,6 +180,64 @@ test "bodies of one part may touch, and each has to be sound by itself" {
     assert said([block_at([20.0, 60.0, 3.0], 0.0, 0.0, 0.0)])?.contains("fault: plate 1 runs off the bed")
 }
 
+/// What the checker prints about a part with one mesh and further fields in the list
+fn said_alone(points: [Point], fields: str) -> str fails { std.sys.IoError, StlError, std.Malformed, std.json.Bad } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.tasks.Tasks.Deterministic } {
+        std.sys.Fs.make_dir_all("p")?
+        let data = cube_file(points)
+        std.sys.Fs.write("p/a.stl", data)?
+        let still = "[1,0,0, 0,1,0, 0,0,1, 0,0,0]"
+        std.sys.Fs.write("p/parts.json", std.bytes.of_str("{\"format\": \"printable-parts\", \"version\": 1, \"unit\": \"mm\", \"bed_mm\": {\"width\": 100, \"depth\": 100}, \"parts\": [{\"id\": \"hinge\", \"mesh\": \"a.stl\", \"sha256\": \"${digest(data)}\", $fields\"print_transform\": $still, \"assembly_transform\": $still}], \"plates\": [{\"number\": 1, \"name\": \"a\", \"parts\": [\"hinge\"]}]}"))?
+        let _ = check_parts("p")?
+        std.sys.Stdio.CaptureControl.stdout_text()?
+    }
+}
+/// The points of several blocks in one list
+fn both(a: Vec<Point>, b: [Point]) -> Vec<Point> {
+    let out = a.clone()
+    for p in b { out.push(p) }
+    out
+}
+
+test "a mesh has as many separate pieces as the list says, and 1 without a number" {
+    let one = block_at([20.0, 20.0, 3.0], 0.0, 0.0, 0.0)
+    let apart = both(one, block_at([4.0, 4.0, 1.0], 30.0, 0.0, 0.0))
+    // two blocks that meet at a corner only come apart too
+    let corner = both(one, block_at([4.0, 4.0, 1.0], 20.0, 20.0, 3.0))
+    let hollow = both(one, block_at([4.0, 4.0, 1.0], 2.0, 2.0, 1.0, true))
+    let open = apart[3..apart.len()].to_vec()
+    // a hollow that reaches the top
+    let film = both(block_at([10.0, 10.0, 10.0], 0.0, 0.0, 0.0), block_at([6.0, 6.0, 8.0], 2.0, 2.0, 2.0, true))
+    for (what, points, fields, wanted) in [
+        ("one", one.clone(), "", "no faults found"),
+        ("one told", one.clone(), "\"pieces\": 1, ", "no faults found"),
+        ("apart told", apart.clone(), "\"pieces\": 2, ", "hinge: 2 separate pieces\n"),
+        ("apart by mistake", apart.clone(), "", "fault: hinge has 2 separate pieces, and parts.json lists 1, which leaving out `pieces` means\n"),
+        ("apart told as 1", apart.clone(), "\"pieces\": 1, ", "fault: hinge has 2 separate pieces, and parts.json lists 1\n"),
+        ("apart told as 3", apart.clone(), "\"pieces\": 3, ", "fault: hinge has 2 separate pieces, and parts.json lists 3\n"),
+        ("grown together", one.clone(), "\"pieces\": 2, ", "fault: hinge has 1 separate piece, and parts.json lists 2\n"),
+        ("corner", corner, "", "fault: hinge has 2 separate pieces, and parts.json lists 1,"),
+        // a sealed hollow is a surface, but not a piece
+        ("hollow", hollow, "", "no faults found"),
+        ("film", film, "", "fault: hinge is not a clean solid: 2 pairs of its triangles have a wall without thickness between them\n"),
+        ("open", open, "\"pieces\": 2, ", "fault: hinge is not a clean solid: it is not closed, with 3 edges that do not join two triangles\n"),
+    ] {
+        let got = said_alone(points, fields)?
+        std.test.assert_eq("$what gave $got", got.contains(wanted) && got.contains("fault: ") == wanted.starts_with("fault: "), true)
+        // the summary has the number in the file. A mesh that is not closed has none
+        assert got.contains("hinge: 2 separate pieces\n") == (what.starts_with("apart") || what == "corner")
+        if what == "open" { assert !got.contains("separate pieces") }
+    }
+}
+
+test "each of several bodies has as many pieces as the list says, or any number" {
+    let bodies: Vec<Vec<Point>> = [block_at([20.0, 20.0, 3.0], 0.0, 0.0, 0.0), both(block_at([4.0, 4.0, 1.0], 2.0, 2.0, 3.0), block_at([4.0, 4.0, 1.0], 10.0, 2.0, 3.0))]
+    let from = "\"mesh\": \"1.stl\""
+    assert said(bodies)?.contains("no faults found") && said(bodies, from, "$from, \"pieces\": 2")?.contains("no faults found")
+    assert said(bodies, from, "$from, \"pieces\": 1")?.contains("fault: sign.b1 has 2 separate pieces, and parts.json lists 1\n")
+    assert said(bodies, "\"id\": \"sign\"", "\"id\": \"sign\", \"pieces\": 2")?.contains("fault: sign lists `pieces` beside its bodies, each of which has a number of its own\n")
+}
+
 test "what the list says about each body has to hold" {
     let bodies: Vec<Vec<Point>> = [block_at([20.0, 20.0, 3.0], 0.0, 0.0, 0.0), block_at([4.0, 4.0, 1.0], 2.0, 2.0, 3.0)]
     for (from, to, fault) in [
@@ -164,6 +248,156 @@ test "what the list says about each body has to hold" {
         ("\"mesh\": \"1.stl\"", "\"mesh\": \"0.stl\"", "0.stl is not the file that parts.json describes"),
         ("\"id\": \"sign\"", "\"id\": \"sign\", \"mesh\": \"0.stl\"", "sign has neither one mesh with its sha256 nor bodies"),
     ] { assert said(bodies, from, to)?.contains("fault: $fault") }
+}
+
+test "a cavity that reaches the outer face leaves a wall without thickness" {
+    provide { std.tasks.Tasks.Deterministic } {
+        // the size and the place of a second surface in a cube of 10 mm, whether it is a cavity, and where the wall is
+        for (size, x, z, turned, place) in [
+            ([6.0f64, 6.0, 8.0], 2.0f64, 2.0f64, true, Option<f64>.Some(10.0)), ([6.0, 6.0, 7.99999], 2.0, 2.0, true, .Some(10.0)),
+            ([6.0, 6.0, 7.99], 2.0, 2.0, true, .None), ([6.0, 6.0, 6.0], 2.0, 2.0, true, .None),
+            // a body that stands on the cube, under it, and half beside the middle of its top
+            ([6.0, 6.0, 8.0], 2.0, 10.0, false, .None), ([6.0, 6.0, 8.0], 2.0, -8.0, false, .None), ([6.0, 6.0, 8.0], 7.0, 10.0, false, .None),
+        ] {
+            let all = block_at([10.0, 10.0, 10.0], 0.0, 0.0, 0.0)
+            for p in block_at(size, x, 2.0, z, turned) { all.push(p) }
+            let r = Mesh.parse(cube_file(all))?.report()
+            assert r.crossing == 0 && r.folded == 0 && r.bad_edges == 0 && r.parts == 2
+            assert (r.skins > 0) == place.is_some() && r.is_clean() == place.is_none() && r.is_clean() == (r.troubles() == "")
+            match (place, r.skin_at) {
+                (.Some(z), .Some(p)) => assert (p.z - z).abs() < 0.001 && p.x > 2.0 && p.x < 8.0 && p.y > 2.0 && p.y < 8.0
+                (.None, .None) => {}
+                _ => assert false
+            }
+        }
+    }
+}
+
+test "bodies on a wall without thickness do not hide the rest of it" {
+    provide { std.tasks.Tasks.Deterministic } {
+        let all = block_at([10.0, 10.0, 10.0], 0.0, 0.0, 0.0)
+        for p in block_at([6.0, 6.0, 8.0], 2.0, 2.0, 2.0, true) { all.push(p) }
+        assert Mesh.parse(cube_file(all))?.report().skins == 2
+        // each covers the middle of a triangle of the ceiling
+        for (x, y) in [(5.5f64, 3.5f64), (3.5, 5.5)] { for p in block_at([1.0, 1.0, 1.0], x, y, 10.0) { all.push(p) } }
+        let r = Mesh.parse(cube_file(all))?.report()
+        assert r.skins == 2 && r.crossing == 0 && r.folded == 0 && r.parts == 4
+    }
+}
+
+/// Whether a lid of 34 x 34 squares with a window has one there
+priv fn lid_covers(window: u64, i: u64, j: u64) -> bool { i < 34 && j < 34 && !(i >= 21 && i < 21 + window && j >= 21 && j < 21 + window) }
+
+test "a body of many small triangles with a window shows the wall in the window" {
+    let all = block_at([10.0, 10.0, 10.0], 0.0, 0.0, 0.0)
+    for p in block_at([8.0, 8.0, 8.0], 1.0, 1.0, 2.0, true) { all.push(p) }
+    // a lid of 0.25 mm squares, whose corners are none of the cavity, with a window of 1 x 1 mm or none
+    for wide in [4u64, 0] {
+        let covered = all.clone()
+        for i in 0..34u64 { for j in 0..34u64 {
+            if !lid_covers(wide, i, j) { continue }
+            let (x, y) = (0.625 + 0.25 * i.to_f64(), 0.625 + 0.25 * j.to_f64())
+            let p = block_at([0.25, 0.25, 2.0], x, y, 10.0)
+            for t in 0..(p.len() / 3) {
+                let (a, b, c) = (p[3 * t], p[3 * t + 1], p[3 * t + 2])
+                // the sides between two squares are left out
+                let on_x = a.x == b.x && a.x == c.x && if a.x > x { lid_covers(wide, i + 1, j) } else { i > 0 && lid_covers(wide, i - 1, j) }
+                let on_y = a.y == b.y && a.y == c.y && if a.y > y { lid_covers(wide, i, j + 1) } else { j > 0 && lid_covers(wide, i, j - 1) }
+                if !on_x && !on_y { for q in [a, b, c] { covered.push(q) } }
+            }
+        } }
+        provide { std.tasks.PoolTasks } {
+            let r = Mesh.parse(cube_file(covered))?.report()
+            assert r.bad_edges == 0 && r.crossing == 0 && r.folded == 0 && r.parts == 3 && r.is_clean() == (wide == 0)
+            match r.skin_at {
+                .Some(p) => assert wide == 4 && p.x > 5.875 && p.x < 6.875 && p.y > 5.875 && p.y < 6.875 && p.z == 10.0
+                .None => assert wide == 0
+            }
+        }
+    }
+}
+
+priv fn on_rim(i: f64, sides: u64, z: f64) -> Point {
+    let turn = 2.0 * std.f64.PI * i / sides.to_f64()
+    Point { x: 30.0 * std.f64.cos(turn), y: 30.0 * std.f64.sin(turn), z }
+}
+
+test "round bodies whose triangles all meet in the middle are compared quickly" {
+    // two cylinders on one axis that touch. With every pair at the middle cut into pieces, this took minutes
+    let sides: u64 = 256
+    let all: Vec<Point> = []
+    // the second one is turned by half a side, so that the two share no edge
+    for (low, high, turn) in [(0.0f64, 10.0f64, 0.0f64), (10.0, 20.0, 0.5)] {
+        let (under, over) = (Point { x: 0.0, y: 0.0, z: low }, Point { x: 0.0, y: 0.0, z: high })
+        for i in 0..sides {
+            let (from, to) = (i.to_f64() + turn, ((i + 1) % sides).to_f64() + turn)
+            let (a, b, c, d) = (on_rim(from, sides, low), on_rim(to, sides, low), on_rim(to, sides, high), on_rim(from, sides, high))
+            for p in [under, b, a, over, d, c, a, b, c, a, c, d] { all.push(p) }
+        }
+    }
+    provide { std.tasks.PoolTasks } {
+        let r = Mesh.parse(cube_file(all))?.report()
+        assert r.triangles == 8 * sides && r.skins == 0 && r.crossing == 0 && r.folded == 0
+    }
+}
+
+test "a wall without thickness counts in narrow triangles too" {
+    // far from the origin, where files round to 0.004 mm, a ceiling in strips of 0.008 mm
+    let (from, count) = (32768.0f64, 512u64)
+    let all = block_at([10.0, 10.0, 10.0], from, 0.0, 0.0)
+    for i in 0..count {
+        let p = block_at([4.0 / count.to_f64(), 2.0, 8.0], from + 2.0 + 4.0 * i.to_f64() / count.to_f64(), 7.0, 2.0, true)
+        for t in 0..(p.len() / 3) {
+            let x = p[3 * t].x
+            // without the sides between the strips
+            if x == p[3 * t + 1].x && x == p[3 * t + 2].x && x != from + 2.0 && x != from + 6.0 { continue }
+            for k in 0..3 { all.push(p[3 * t + k]) }
+        }
+    }
+    provide { std.tasks.PoolTasks } {
+        let r = Mesh.parse(cube_file(all))?.report()
+        assert r.bad_edges == 0 && r.crossing == 0 && r.folded == 0 && r.parts == 2 && r.skins == 2 * count
+    }
+}
+
+test "far from the origin, a wall without thickness is judged as at the origin" {
+    provide { std.tasks.Tasks.Deterministic } {
+        for x in [0.0f64, 32768.0] {
+            // a body 0.01 mm above the ceiling is not on it
+            let covered = block_at([10.0, 10.0, 10.0], x, 0.0, 0.0)
+            for p in block_at([6.0, 6.0, 8.0], x + 2.0, 2.0, 2.0, true) { covered.push(p) }
+            for p in block_at([8.0, 8.0, 0.99], x + 1.0, 1.0, 10.01) { covered.push(p) }
+            assert Mesh.parse(cube_file(covered))?.report().skins == 2
+            // and two sheets of 0.005 mm that touch are thick enough
+            let sheets = block_at([10.0, 10.0, 0.005], x, 0.0, 9.995)
+            for p in block_at([6.0, 6.0, 0.005], x + 2.0, 2.0, 10.0) { sheets.push(p) }
+            assert Mesh.parse(cube_file(sheets))?.report().is_clean()
+        }
+    }
+}
+
+test "the first faults of a mesh with many triangles are named at once" {
+    let all = block_at([10.0, 10.0, 10.0], 0.0, 0.0, 0.0)
+    for p in block_at([6.0, 6.0, 8.0], 2.0, 2.0, 2.0, true) { all.push(p) }
+    // 3,000 sound blocks behind it
+    for i in 0..3000u64 { for p in block_at([1.0, 1.0, 1.0], (i % 60).to_f64() * 2.0, 20.0 + (i / 60).to_f64() * 2.0, 0.0) { all.push(p) } }
+    let text = Mesh.parse(cube_file(all))?.explain(1)
+    assert text.starts_with("a wall without thickness at") && text.contains("10.000000)")
+}
+
+test "a wall without thickness is told apart from contact inside of a cube" {
+    provide { std.tasks.Tasks.Deterministic } {
+        let around = block_at([10.0, 10.0, 10.0], 0.0, 0.0, 0.0)
+        // two cavities that meet in a part of a face, and a cavity with a body that touches its ceiling
+        for (x, y, z, turned, sound) in [(5.0f64, 3.0f64, 3.0f64, true, false), (3.0, 3.0, 2.0, false, true)] {
+            let all = around.clone()
+            for p in block_at([4.0, 6.0, 7.0], 1.0, 1.0, 1.0, true) { all.push(p) }
+            for p in block_at(if turned { [4.0, 6.0, 6.0] } else { [1.0, 1.0, 6.0] }, x, y, z, turned) { all.push(p) }
+            let r = Mesh.parse(cube_file(all))?.report()
+            assert r.parts == 3 && r.is_clean() == sound && (r.skins > 0) != sound
+            if r.skin_at is .Some(p) { assert p.x == 5.0 && p.y > 3.0 && p.y < 7.0 && p.z > 3.0 && p.z < 8.0 }
+        }
+    }
 }
 
 fn within(p: [f64; 3], low: f64, high: f64) -> bool { p[0] > low && p[0] < high && p[1] > low && p[1] < high && p[2] > low && p[2] < high }
@@ -205,6 +439,25 @@ test "the thickness of a shared layer decides, not how finely the sides are cut"
             let got = said([banded(band), block_at([20.0, 20.0, 3.0], 0.0, 0.0, 3.0 - deep)])?
             std.test.assert_eq("a layer of $deep with a band of $band gave $got", got.contains("no faults found"), fine)
         }
+    }
+}
+
+/// A wedge that starts with a sharp edge at `x`, and gets thicker by `slope` in both directions of z
+fn sharp_body(x: f64, z: f64, slope: f64) -> Vec<Point> {
+    let p: Vec<Point> = []
+    for y in [5.0f64, 15.0] {
+        p.push(Point { x, y, z })
+        p.push(Point { x: 30.0, y, z: z - (30.0 - x) * slope })
+        p.push(Point { x: 30.0, y, z: z + (30.0 - x) * slope })
+    }
+    let sides: Vec<u64> = [0, 1, 2, 3, 5, 4, 0, 3, 4, 0, 4, 1, 1, 4, 5, 1, 5, 2, 2, 5, 3, 2, 3, 0]
+    [p[i] for i in sides]
+}
+
+test "how thick a sharp edge is where it enters another body decides, not how far it goes" {
+    for (deep, slope, fine) in [(0.1f64, 0.002f64, true), (0.1, 0.02, false), (4.0, 0.002, false), (0.0005, 0.5, true)] {
+        let got = said([block_at([20.0, 20.0, 10.0], 0.0, 0.0, 0.0), sharp_body(20.0 - deep, 6.0, slope)])?
+        std.test.assert_eq("an edge $deep deep with a slope of $slope gave $got", got.contains("no faults found"), fine)
     }
 }
 
@@ -256,5 +509,5 @@ test "a list without parts is a fault" {
 
 test "a very thin body is not taken for one that is inside out" {
     assert said([block_at([10.0, 10.0, 0.00004], 0.0, 0.0, 0.0)])?.contains("no faults found")
-    assert said([block_at([10.0, 10.0, 0.00004], 0.0, 0.0, 0.0, true)])?.contains("fault: sign.b0 is not one clean solid")
+    assert said([block_at([10.0, 10.0, 0.00004], 0.0, 0.0, 0.0, true)])?.contains("fault: sign.b0 is not a clean solid: it is inside out\n")
 }
