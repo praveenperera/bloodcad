@@ -290,46 +290,17 @@ fn free_onward(move stops: Vec<LoftStop>, sharp: [bool], closed: bool) -> Vec<Lo
 
 /// How far the corners of this outline have to turn to lie closest to those of the one before
 fn LoftRing.corner_turn(r: LoftRing, before: LoftRing, shares: [f64]) -> u64 {
-    let best: (f64, u64) = (std.f64.INFINITY, 0)
-    let n = shares.len()
-    for turn in 0..n {
-        let sum = 0.0f64
-        for k in 0..n {
-            let d = r.along(r.corners[(k + turn) % n]).minus(r.middle).minus(before.along(shares[k]).minus(before.middle))
-            sum += d.dot(d)
-        }
-        if sum < best.0 * (1.0 - 1e-9) { best = (sum, turn) }
-    }
-    best.1
-}
-
-/// How badly this outline fits to the one before if it starts at `shift`
-fn LoftRing.start_miss(r: LoftRing, before: LoftRing, start: f64, shift: f64) -> f64 {
-    let sum = 0.0f64
-    for k in 0..64 {
-        let at = k.to_f64() / 64.0
-        let d = r.along(shift + at).minus(r.middle).minus(before.along(start + at).minus(before.middle))
-        sum += d.dot(d)
-    }
-    sum
+    let (first, second) = ([before.along(s) for s in shares], [r.along(c) for c in r.corners])
+    best_corner(first, second, before.normal, { _ => true }) ?? 0
 }
 
 /// The share of this outline that lies closest to the start of the one before, over the whole way around
 fn LoftRing.closest_start(r: LoftRing, before: LoftRing, start: f64) -> f64 {
-    let best: (f64, f64) = (std.f64.INFINITY, 0.0)
-    for k in 0..64 {
-        let sum = r.start_miss(before, start, k.to_f64() / 64.0)
-        if sum < best.0 * (1.0 - 1e-9) { best = (sum, k.to_f64() / 64.0) }
-    }
-    let size = 1.0 / 128.0
-    for _ in 0..20 {
-        for shift in [best.1 - size, best.1 + size] {
-            let sum = r.start_miss(before, start, shift)
-            if sum < best.0 * (1.0 - 1e-9) { best = (sum, shift) }
-        }
-        size *= 0.5
-    }
-    best.1 - std.f64.floor(best.1)
+    let n: u64 = 256
+    let own = [r.along(start + k.to_f64() / n.to_f64()) for k in 0..n]
+    let other = [before.along(start + k.to_f64() / n.to_f64()) for k in 0..n]
+    // here the outline before is the one that starts somewhere, so it turns the other way
+    fraction(start + best_start(own, other, before.normal.times(-1.0)))
 }
 
 /// Where a guide comes closest to the outline: the shares of both, and the gap

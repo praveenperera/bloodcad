@@ -1,0 +1,49 @@
+namespace stress
+
+/// Runs random sweeps of which at least `least` have to work, and gives what is wrong with any
+fn sweeps_hold(seeds: Vec<u64>, least: u64, kind: SweepKind = .Sweep) -> str needs { std.tasks.Tasks } {
+    let done = sweep_run(seeds, kind)
+    if done.made < least { return "only ${done.made} were built" }
+    std.text.join(done.wrong, "\n")
+}
+
+test "random sweeps are right or refused with a place" { provide { std.tasks.PoolTasks } { assert sweeps_hold(Vec.from_fn<u64>(24) { i => 1 + i }, 14) == "" } }
+test "more random sweeps are right or refused with a place" { provide { std.tasks.PoolTasks } { assert sweeps_hold(Vec.from_fn<u64>(24) { i => 25 + i }, 14) == "" } }
+test "even more random sweeps are right or refused with a place" { provide { std.tasks.PoolTasks } { assert sweeps_hold(Vec.from_fn<u64>(24) { i => 49 + i }, 14) == "" } }
+
+test "random ducts have an even wall and one open passage" {
+    provide { std.tasks.PoolTasks } { assert sweeps_hold(Vec.from_fn<u64>(16) { i => 1 + i }, 13, .Duct) == "" }
+}
+
+test "random necks keep their passage or are refused" {
+    provide { std.tasks.PoolTasks } { assert sweeps_hold(Vec.from_fn<u64>(60) { i => 1 + i }, 40, .Neck) == "" }
+}
+test "necks that lost a side or a room stay right" {
+    provide { std.tasks.PoolTasks } { assert sweeps_hold([58u64, 141, 178, 202, 299, 556, 582, 694, 900, 975, 3177], 6, .Neck) == "" }
+}
+test "random bends that are too tight name a radius that works" {
+    provide { std.tasks.PoolTasks } { assert sweeps_hold(Vec.from_fn<u64>(24) { i => 1 + i }, 24, .TightBend) == "" }
+}
+
+test "sweeps that left points in one place stay right" {
+    provide { std.tasks.PoolTasks } { assert sweeps_hold([187u64, 248, 855], 0) == "" }
+}
+test "a wall that was too thick beside a vanished round stays right" {
+    provide { std.tasks.PoolTasks } { assert sweeps_hold([335], 0) == "" }
+}
+test "sweeps that were refused without a place stay right" {
+    provide { std.tasks.PoolTasks } { assert sweeps_hold([293u64, 423, 493], 0) == "" }
+}
+
+test "random springs are closed, as high as they say and as heavy as their wire" {
+    provide { std.tasks.PoolTasks } { assert sweeps_hold(Vec.from_fn<u64>(60) { i => 1 + i }, 55, .Spring) == "" }
+}
+test "random pipes with branches have an opening for every arm and their whole wall" {
+    provide { std.tasks.PoolTasks } { assert sweeps_hold(Vec.from_fn<u64>(24) { i => 1 + i }, 24, .Pipe) == "" }
+}
+test "a random pipe with rounded crotches has an opening for every arm" {
+    provide { std.tasks.PoolTasks } { assert sweeps_hold([3], 1, .RoundedPipe) == "" }
+}
+test "another random pipe with rounded crotches has an opening for every arm" {
+    provide { std.tasks.PoolTasks } { assert sweeps_hold([4], 1, .RoundedPipe) == "" }
+}

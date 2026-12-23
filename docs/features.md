@@ -105,7 +105,8 @@ fn duct() -> cad.Solid fails { cad.ShapeError } {
 }
 ```
 
-The 2 mm are measured level. Square to a slanted wall it is thinner, here 1.9 mm.
+The 2 mm are measured level. Square to a slanted wall it is thinner, here 1.9 mm. For the same wall everywhere,
+also around a bend, use the `wall` of `sweep_between`, as `models/duct/` does.
 
 - `Sheet.loft` joins [drawings](drawings.md) on planes, whatever their outlines look
   like. Every hole goes to the one at its place, and the outlines turn to where they fit.
@@ -132,13 +133,15 @@ make the walls smooth through three or more drawings, or end them in a point. Sm
 that run past the drawings by more than `bulge`, 0.1 mm by default, are refused with `Bulges`.
 
 - `loft_shaped` does the same for sections that you place yourself. It takes outlines and
-  holes in the order they are given in, and joins equal ones from where they are drawn.
+  holes in the order they are given in, and turns each to where it fits, from whichever corner it was drawn.
+  Only `loft` joins the first edge to the first edge
   With guide curves, or a direction in which the walls leave an outline, use
   [`FreeSurface.loft`](freeform.md#lofts-with-guides)
 - `sweep` follows a `Wire` of lines, arcs, curves or a helix. `sweep_between`
-  changes the outline on the way. Sharp bends are mitered, never rounded. The origin of
-  the outline lies on the path. `Wire.joined` puts pieces that meet at their ends in
-  order, and `up` says which way sketch y points:
+  changes the outline on the way. Sharp corners of the path are mitered. For soft
+  ones, `Wire.bent` takes the corner points and the radius of the bends. The origin of the
+  outline lies on the path. `Wire.joined` puts pieces that meet at their ends in order, and
+  `up` says which way sketch y points:
 
 ```blood
 /// A pull handle 102 mm long and 35 mm high, of one flat bar with round corners. The bar is 14 mm wide and 6 mm thick
@@ -160,8 +163,124 @@ fn handle() -> cad.Solid fails { cad.ShapeError, cad.DrawingError, cad.FeatureEr
 }
 ```
 
-- Walls that twist, grow or bend, also all at once, are cut into facets within the
-  tolerance
+- `twist` turns the outline: `.Total` and `.Eased` over the whole path, `.PerMm`
+  for each mm, `.Stops` from place to place
+- `size` makes it larger and smaller: `.To` and `.EasedTo` the end, `.Stops` with
+  a factor for x and y at each place. `.WidthTo` and `.ReachTo` follow a second
+  path, which can have corners but no steps (`BadPath`). A handle that is thicker in
+  the middle needs three stops
+- Smooth outlines of `sweep_between` that swing past those of the stops by more than `bulge`,
+  0.1 mm by default, are refused with `Bulges`. `.Straight` and `.Eased` never swing
+- `wall` leaves a tube. `.Inside(2.0)` keeps the outline and `.Outside(2.0)` keeps
+  the passage. The wall is 2 mm measured square to its surface, also where the
+  outline changes, twists or bends
+- A path that ends where it starts gives a ring. The twist has to bring the outline
+  back onto itself: a quarter turn works for a square
+- All sides are cut into facets within the tolerance
+
+Refused, each with the place in mm along the path: a bend that is tighter than the
+outline is wide, with the radius that works (`TightBend`), two corners that are too
+close, or a stop too close to a corner (`ShortPiece`), a path that comes too close to
+itself (`MeetsItself`), and an outline with no room for its wall, or with a neck that
+the wall would close (`NoRoom`). A slot narrower than two walls just fills up. An outline that twists or grows
+around a sharp corner cannot keep an even wall (`UnevenWall`). Round that corner of
+the path. The same error stops a tube that flares by more than about 45 degrees
+against its path. Make the way longer, or its two ends more alike. A little less
+steep, the wall can get up to a tenth thicker in the folds of the surface, but
+nowhere thinner.
+
+## Springs
+
+- `compression_spring`, `extension_spring` and `torsion_spring` take the wire, the
+  coil from the middle of the wire to the middle of the wire, and the turns that
+  move. `solid()` gives the part, and `free_length`, `solid_length` and `pitch` its
+  sizes
+- `rise` of a compression spring is a `.Pitch` or a `.Length`. Its `ends` are
+  `.Open`, `.Closed`, or cut flat to stand on: `.OpenGround` and `.ClosedGround`.
+  A closed end adds one turn that is joined to the next one, because printed coils
+  that only touch would do so anyway
+- `gap` keeps the coils of the other two apart. An extension spring hangs from a
+  `SpringHook` at each end, or `.None`, and a torsion spring has a straight leg
+  there
+- Wire is `.Round` or `.Flat`. Flat wire prints better, since a round one has no
+  flat side to lie on
+
+Refused: coils that touch, with the pitch that works (`CoilsTouch`), a coil or
+hook that is too narrow for its wire (`TightBend`), and flat wire as high as its coil
+is around (`TooLarge`).
+
+## Pipes with branches
+
+- `branched_pipe` takes arms, each with a path and the width of its passage, and
+  one wall. All outsides are joined before any passage is cut, so the passage is
+  open from every end to every other one
+- A tee is a straight arm and one that starts on its middle line. A manifold has
+  more of those
+- A Y has three arms that end in one place, where a ball joins them. For a soft Y
+  the branches leave that place in the direction of the inlet and bend away
+- `rounded_branched_pipe` rounds the crotches outside with a radius, and the passage with one
+  that is larger by the wall. So the wall goes around them evenly, but it gets a little
+  thinner where a round reaches an open end. Use longer arms there. A crotch gets a
+  `fillet`, which is exact to the tolerance. Between two pipes of the same width, and with
+  larger rounds on arms that lean by 30 degrees or more, a fillet does not fit. There it gets
+  a [blend](fields.md#smooth-joins), which is within about 0.02 mm of the exact round up to a
+  radius of 12 mm, and within a hundredth of a larger one. A blend takes a few seconds and
+  works on several threads
+
+Refused: an arm that starts in a narrower one, and rounds that leave less than four
+fifths of the wall (`TooLarge`), an arm that does not reach the others (`Missed`), and an
+open end that stays inside the wall of another arm (`Buried`).
+
+## Springs, handles and pipes to copy
+
+These stand in a model of [`kit`](models.md). Copy one and change its numbers:
+
+```blood
+/// A spring of 30 mm that stands on its flat ends, with four turns that move
+fn spring() -> cad.Solid fails { cad.FeatureError } {
+    let s = cad.compression_spring(.{ wire: .Flat { width: 3.0, height: 2.0 }, coil: 20.0, turns: 4.0, rise: .Length(30.0) })?
+    s.solid()?
+}
+
+/// A handle for two screws 96 mm apart, thicker in the middle, with flat sides to print it on
+fn grip() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
+    // the bevels lean by 45 degrees where the handle is widest, so they print without supports
+    let corners = [cad.v2(-3.5, -6.0), cad.v2(3.5, -6.0), cad.v2(4.5, -4.5), cad.v2(4.5, 4.5), cad.v2(3.5, 6.0), cad.v2(-3.5, 6.0), cad.v2(-4.5, 4.5), cad.v2(-4.5, -4.5)]
+    let grip = cad.Profile.new(cad.Loop.polygon(corners)?)?
+    let path = cad.Wire.bent([cad.v3(-48.0, 0.0, 0.0), cad.v3(-48.0, 0.0, 28.0), cad.v3(48.0, 0.0, 28.0), cad.v3(48.0, 0.0, 0.0)], 16.0)?
+    // only x grows, so the sides stay flat
+    let size: cad.SweepSize = .Stops([.{ at: 0.0, x: 1.0, y: 1.0 }, .{ at: 0.5, x: 1.5, y: 1.0 }, .{ at: 1.0, x: 1.0, y: 1.0 }])
+    let bar = cad.sweep(grip, path, .{ up: cad.Y_AXIS, size })?
+    // holes for screws of 4 mm, which come through the door
+    let first = cad.drill(bar, .{ at: cad.v3(-48.0, 0.0, 0.0), axis: cad.Z_AXIS, radius: 1.7, depth: .Some(12.0) })?
+    cad.drill(first, .{ at: cad.v3(48.0, 0.0, 0.0), axis: cad.Z_AXIS, radius: 1.7, depth: .Some(12.0) })?
+}
+
+/// Joins two hoses of 20 mm to one, with soft bends and a rounded crotch
+fn splitter() -> cad.Solid needs { std.tasks.Tasks } fails { cad.ShapeError, cad.DrawingError, cad.FeatureError, cad.ImplicitError } {
+    let stem = cad.Wire.line(cad.ORIGIN, cad.v3(0.0, 0.0, 25.0))?
+    let arms: Vec<cad.PipeArm> = []
+    for side in [-1.0f64, 1.0] {
+        let top = cad.v3(side * 25.0, 0.0, 85.0)
+        arms.push(.{ path: cad.Wire.joined([stem.clone(), cad.Wire.tangent_arc(cad.v3(0.0, 0.0, 25.0), cad.Z_AXIS, top)?])?, bore: 16.0 })
+    }
+    cad.rounded_branched_pipe(arms, 4.0, .{ wall: 2.0 })?
+}
+```
+
+Which way they go on the bed, and what `check` says about that:
+
+| Part | On the bed | Supports |
+| --- | --- | --- |
+| Spring | On a flat end | Yes. Every coil hangs in the air, and `check` warns about it. Switch them on in OrcaSlicer |
+| Handle | On its side: `.{ print: cad.Affine.turn_x(90.0) }`. A pull then runs along the layers and cannot part them | None. The two screw holes hang by 53 mm², which is fine: `most_overhang: .Some(60.0)` |
+| Splitter | On its stem. The arms lean by 45 degrees at most | None. The round in the crotch is a bridge of 7 mm: `most_overhang: .Some(40.0)` |
+
+`models/duct/` is a whole model: a duct from a round hose to a flat mouth around a bend. It takes the hose, the mouth,
+the bend and the wall as dimensions, and says which bend works when one is too tight.
+
+## Screws
+
 - `threaded_rod` and `thread_cutter` make a screw and the tool that cuts its nut.
   `clearance` is the gap between them on each side, measured along the radius
 - `thread_ridge` is the tooth alone, for a thread whose shape is given. Join it to a neck, or to the

@@ -1,0 +1,388 @@
+namespace cad
+
+/// The wire of a spring, by its cut
+@derive(Copy, std.Show) pub enum SpringWire {
+    /// Diameter
+    Round(f64)
+    /// Rectangular, with its width across the axis of the spring and its height along it
+    Flat { width: f64, height: f64 }
+}
+
+/// How a compression spring ends
+@derive(Copy, std.Show) pub enum SpringEnds {
+    /// The coils run out at their pitch
+    Open
+    /// Open, and cut flat through the middle of the wire at its tip
+    OpenGround
+    /// One more turn at each end lies on its neighbor and is joined to it
+    Closed
+    /// Closed, and cut flat over three quarters of a turn, so that the spring stands on its own
+    ClosedGround
+}
+
+/// How far apart the coils of a compression spring are
+@derive(Copy) pub enum SpringRise {
+    /// From the middle of a coil to the middle of the next one
+    Pitch(f64)
+    /// The length without a load, from end to end. The pitch follows from it
+    Length(f64)
+}
+
+/// A spring that is pushed together. It stands on z = 0 around the z axis
+@derive(Copy) pub struct CompressionSpec {
+    pub wire: SpringWire
+    /// Diameter of the coil, from the middle of the wire to the middle of the wire
+    pub coil: f64
+    /// Turns that move. Closed ends add one more turn each
+    pub turns: f64
+    pub rise: SpringRise
+    pub ends: SpringEnds = .ClosedGround
+    pub left_handed: bool = false
+    pub tolerance: Tolerance = Tolerance.standard()
+}
+
+/// A loop at the end of an extension spring that stands upright over its axis
+@derive(Copy) pub struct SpringHook {
+    /// Diameter of the loop, from the middle of the wire to the middle of the wire. The same as the coil when left out
+    pub across: Option<f64> = .None
+    /// The gap through which the loop is hung in
+    pub opening: f64 = 3.0
+}
+
+/// A spring that is pulled apart, of round wire around the z axis, with its lowest point on z = 0
+@derive(Copy) pub struct ExtensionSpec {
+    pub wire: f64
+    /// Diameter of the coil, from the middle of the wire to the middle of the wire
+    pub coil: f64
+    pub turns: f64
+    /// Space between the coils. Printed coils that touch would fuse
+    pub gap: f64 = 0.4
+    /// Without a hook the wire ends where the coil does
+    pub lower: Option<SpringHook> = .Some(SpringHook {})
+    pub upper: Option<SpringHook> = .Some(SpringHook {})
+    pub left_handed: bool = false
+    pub tolerance: Tolerance = Tolerance.standard()
+}
+
+/// A spring that is wound up by its two straight legs, around the z axis, with its lowest point on z = 0
+///
+/// The lower leg comes in along y and meets the coil on the x axis. The turns decide where the upper one
+/// leaves: after 5.25 turns it stands at a right angle to the lower one
+@derive(Copy) pub struct TorsionSpec {
+    pub wire: SpringWire
+    /// Diameter of the coil, from the middle of the wire to the middle of the wire
+    pub coil: f64
+    pub turns: f64
+    /// Space between the coils. Printed coils that touch would fuse
+    pub gap: f64 = 0.4
+    /// Lengths of the legs from where they leave the coil. Zero leaves one out
+    pub lower_leg: f64
+    pub upper_leg: f64
+    pub left_handed: bool = false
+    pub tolerance: Tolerance = Tolerance.standard()
+}
+
+/// A spring whose sizes fit together
+pub struct Spring {
+    priv wire: SpringWire
+    priv path: Wire
+    /// Shares of the curves at which the path is cut, so that no piece runs into itself
+    priv cuts: Vec<u64>
+    priv ground: Option<(f64, f64)>
+    priv pitch: f64
+    priv free: f64
+    priv solid: f64
+    priv tolerance: Tolerance
+}
+
+/// How far the coils of a closed end are apart, as a share of the height of the wire. They have to overlap
+const SPRING_FUSE: f64 = 0.9
+
+/// Turns over which a closed end goes over into the pitch of the spring
+const SPRING_RAMP: f64 = 0.5
+
+/// Turns that a closed end is cut flat over
+const SPRING_FLAT: f64 = 0.75
+
+/// Curves for one turn. A cubic follows a twelfth of a circle within a millionth of its radius
+const SPRING_CURVES: f64 = 12.0
+
+/// A place on the path of a spring, and how it goes on for each turn
+@derive(Copy) struct SpringKnot { at: V3, way: V3 }
+
+/// The curve between two places, along which the way turns by `turns`
+fn SpringKnot.to(a: SpringKnot, b: SpringKnot, turns: f64) -> SpaceCurve {
+    // the handles with which a cubic comes closest to an arc
+    let reach = 4.0 / 3.0 * (turns * std.f64.TAU / 4.0).tan() / std.f64.TAU
+    .Bezier { from: a.at, a: a.at.plus(a.way.times(reach)), b: b.at.minus(b.way.times(reach)), to: b.at }
+}
+
+/// A stretch of coils whose pitch changes evenly
+@derive(Copy) struct CoilStretch { turns: f64, from: f64, to: f64 }
+
+/// Winds coils up from `z`, starting on the x axis turned by `start` turns
+fn coil_curves(stretches: [CoilStretch], radius: f64, z: f64) -> Vec<SpaceCurve> {
+    let out: Vec<SpaceCurve> = []
+    let done: f64 = 0.0
+    let height = z
+    let last: Option<SpringKnot> = .None
+    for s in stretches {
+        let count = std.f64.ceil(s.turns * SPRING_CURVES - 1e-9).max(1.0)
+        let step = s.turns / count
+        for i in 0..=(count.to_u64()) {
+            let t = step * i.to_f64()
+            let pitch = s.from + (s.to - s.from) * t / s.turns
+            let k = coil_knot(radius, done + t, height + (s.from + pitch) / 2.0 * t, pitch)
+            if i > 0 { if last is .Some(l) { out.push(l.to(k, step)) } }
+            // the start of a stretch is the end of the one before, to the last digit
+            if i > 0 || last is .None { last = .Some(k) }
+        }
+        done += s.turns
+        height += (s.from + s.to) / 2.0 * s.turns
+    }
+    out
+}
+
+fn coil_knot(radius: f64, turn: f64, z: f64, pitch: f64) -> SpringKnot {
+    let (s, c) = std.f64.sin_cos(turn * std.f64.TAU)
+    SpringKnot { at: v3(radius * c, radius * s, z), way: v3(-radius * s * std.f64.TAU, radius * c * std.f64.TAU, pitch) }
+}
+
+/// Width across the axis and height along it
+fn SpringWire.size(w: SpringWire) -> (f64, f64) fails { FeatureError } {
+    let (width, height) = match w { .Round(d) => (d, d), .Flat { width, height } => (width, height) }
+    if !(width > SPECK && height > SPECK && width <= REACH && height <= REACH) { fail .BadSize }
+    (width, height)
+}
+
+/// The pitch at which coils touch. They lean, so it is a little more than the height of the wire
+fn touching_pitch(height: f64, coil: f64) -> f64 {
+    let lean = height / (std.f64.PI * coil)
+    height / (1.0 - lean * lean).max(1e-9).sqrt()
+}
+
+/// The size of the wire and the radius of the coil, if a wire like this can be wound to it
+fn checked_coil(wire: SpringWire, coil: f64, turns: f64) -> (f64, f64) fails { FeatureError } {
+    let (width, height) = wire.size()?
+    if !(coil > SPECK && coil <= REACH && turns > 0.0 && turns <= 1000.0) { fail .BadSize }
+    // wire as high as the coil is around leans so far that no pitch keeps its turns apart
+    if height >= std.f64.PI * coil { fail .TooLarge }
+    // the inside of the coil needs a hole
+    if coil / 2.0 <= width / 2.0 + SPECK {
+        fail .TightBend { along: 0.0, radius: sweep_mm(coil / 2.0), least: sweep_mm(width / 2.0) + 0.01 }
+    }
+    (height, coil / 2.0)
+}
+
+/// Half the height that wire takes up where it ends, as its end face leans with the coil
+fn SpringWire.end_height(w: SpringWire, height: f64, radius: f64, pitch: f64) -> f64 {
+    let lean = pitch / (std.f64.TAU * radius)
+    height / 2.0 / (1.0 + lean * lean).sqrt()
+}
+
+/// How far the spring goes on beyond the middle of the wire at its tips
+fn CompressionSpec.end(s: CompressionSpec, height: f64, pitch: f64) -> f64 {
+    match s.ends {
+        .Open => s.wire.end_height(height, s.coil / 2.0, pitch)
+        .OpenGround => 0.0
+        .Closed => s.wire.end_height(height, s.coil / 2.0, SPRING_FUSE * height)
+        .ClosedGround => height * (0.5 - SPRING_FLAT * SPRING_FUSE)
+    }
+}
+
+/// Winds a compression spring. Fails with `CoilsTouch` if they are no further apart than the wire is high
+pub fn compression_spring(spec: CompressionSpec) -> Spring fails { FeatureError } {
+    let (height, radius) = checked_coil(spec.wire, spec.coil, spec.turns)?
+    let closed = spec.ends is .Closed | .ClosedGround
+    let ground = spec.ends is .OpenGround | .ClosedGround
+    if closed && spec.turns < 2.0 * SPRING_RAMP { fail .BadSize }
+    let fused = SPRING_FUSE * height
+    let touching = touching_pitch(height, spec.coil)
+    // the rise of the wire is this much, and `turns` times the pitch
+    let (fixed, moving): (f64, f64) = if closed { (2.0 * fused + SPRING_RAMP * fused, spec.turns - SPRING_RAMP) } else { (0.0, spec.turns) }
+    // what one end adds to the rise
+    let pitch = match spec.rise {
+        .Pitch(p) => p
+        .Length(l) => {
+            let p = (l - fixed - 2.0 * spec.end(height, 0.0)) / moving
+            // the ends of an open spring lean with the pitch
+            for _ in 0u64..20 { p = (l - fixed - 2.0 * spec.end(height, p)) / moving }
+            p
+        }
+    }
+    if !(pitch.abs() <= REACH) { fail .BadSize }
+    if pitch <= touching + SPECK { fail .CoilsTouch { pitch: sweep_mm(pitch), least: sweep_mm(touching) + 0.01 } }
+    let stretches: Vec<CoilStretch> = if closed {
+        let rows: Vec<CoilStretch> = [CoilStretch { turns: 1.0, from: fused, to: fused }, CoilStretch { turns: SPRING_RAMP, from: fused, to: pitch }]
+        if spec.turns - 2.0 * SPRING_RAMP > 1e-6 { rows.push(CoilStretch { turns: spec.turns - 2.0 * SPRING_RAMP, from: pitch, to: pitch }) }
+        rows.push(CoilStretch { turns: SPRING_RAMP, from: pitch, to: fused })
+        rows.push(CoilStretch { turns: 1.0, from: fused, to: fused })
+        rows
+    } else { [CoilStretch { turns: spec.turns, from: pitch, to: pitch }] }
+    let free = fixed + moving * pitch + 2.0 * spec.end(height, pitch)
+    let curves = coil_curves(stretches, radius, spec.end(height, pitch))
+    let n = curves.len()
+    let cuts: Vec<u64> = [0]
+    if closed {
+        // three quarters of a turn never meet themselves
+        for c in [9u64, 18] { cuts.push(c) }
+        for c in [n - 18, n - 9] { if c > 18 { cuts.push(c) } }
+    }
+    cuts.push(n)
+    Spring {
+        wire: spec.wire, path: Wire { curves }.handed(spec.left_handed), cuts, pitch, free,
+        ground: if ground { .Some((0.0, free)) } else { .None },
+        solid: fixed + moving * touching + 2.0 * spec.end(height, touching), tolerance: spec.tolerance,
+    }
+}
+
+/// Winds an extension spring. Each hook goes from the coil to the axis in a half circle, and then around its loop
+pub fn extension_spring(spec: ExtensionSpec) -> Spring fails { FeatureError } {
+    let wire = SpringWire.Round(spec.wire)
+    let (height, radius) = checked_coil(wire, spec.coil, spec.turns)?
+    if !(spec.gap > SPECK && spec.gap <= REACH) { fail .BadSize }
+    let pitch = touching_pitch(height, spec.coil) + spec.gap
+    let body = coil_curves([CoilStretch { turns: spec.turns, from: pitch, to: pitch }], radius, 0.0)
+    let top = spec.turns * pitch
+    let lean = wire.end_height(height, radius, pitch)
+    let curves: Vec<SpaceCurve> = []
+    let low = lean
+    let (inner_low, inner_high) = (lean, lean)
+    if spec.lower is .Some(h) {
+        // the lower hook is the upper one, turned over around the x axis
+        let (hook, reach) = h.curves(radius, height, pitch)?
+        let flip = Affine { x: v3(1.0, 0.0, 0.0), y: v3(0.0, -1.0, 0.0), z: v3(0.0, 0.0, -1.0), origin: ORIGIN }
+        curves = core(try Wire { curves: hook }.reversed().moved(flip))?.curves.clone()
+        low = reach + height / 2.0
+        inner_low = reach - height / 2.0
+    }
+    for c in body { curves.push(c) }
+    if spec.upper is .Some(h) {
+        let (hook, reach) = h.curves(radius, height, pitch)?
+        let on = Affine.turn_z(spec.turns * 360.0).then(Affine.shift(v3(0.0, 0.0, top)))
+        let placed = core(try Wire { curves: hook }.moved(on))?
+        for c in placed.curves { curves.push(c) }
+        inner_high = reach - height / 2.0
+    }
+    let n = curves.len()
+    let path = core(try Wire { curves }.moved(Affine.shift(v3(0.0, 0.0, low))))?.handed(spec.left_handed)
+    let free = top + inner_low + inner_high
+    Spring { wire, path, cuts: [0, n], ground: .None, pitch, free, solid: free - spec.turns * spec.gap, tolerance: spec.tolerance }
+}
+
+/// The way from the end of a coil at (radius, 0, 0) that runs along y, and how high its middle gets
+fn SpringHook.curves(h: SpringHook, radius: f64, wire: f64, pitch: f64) -> (Vec<SpaceCurve>, f64) fails { FeatureError } {
+    let loop_radius = (h.across ?? (2.0 * radius)) / 2.0
+    if !(loop_radius > SPECK && loop_radius <= REACH && h.opening > SPECK && h.opening <= REACH) { fail .BadSize }
+    // both bends need room on their inside
+    let tight = (radius / 2.0).min(loop_radius)
+    if tight <= wire / 2.0 + SPECK { fail .TightBend { along: 0.0, radius: sweep_mm(tight), least: sweep_mm(wire / 2.0) + 0.01 } }
+    // the tip ends this far above the wire where the loop starts
+    let up = h.opening + wire
+    if up >= 1.5 * loop_radius { fail .BadSize }
+    let out: Vec<SpaceCurve> = []
+    for i in 0u64..6 { out.push(hook_bend(radius, pitch, i.to_f64() / 12.0).to(hook_bend(radius, pitch, (i + 1).to_f64() / 12.0), 1.0 / 12.0)) }
+    let bottom = hook_bend(radius, pitch, 0.5).at.z
+    let end = 1.0 - (1.0 - up / loop_radius).acos() / std.f64.TAU
+    let count = std.f64.ceil(end * SPRING_CURVES).to_u64()
+    let step = end / count.to_f64()
+    for i in 0..count { out.push(hook_loop(loop_radius, bottom, step * i.to_f64()).to(hook_loop(loop_radius, bottom, step * (i + 1).to_f64()), step)) }
+    (out, bottom + 2.0 * loop_radius)
+}
+
+/// The half circle from the coil to the axis. It rises as the coil does at first, and is level at the axis
+fn hook_bend(radius: f64, pitch: f64, turn: f64) -> SpringKnot {
+    let half = radius / 2.0
+    let (s, c) = std.f64.sin_cos(turn * std.f64.TAU)
+    // the coil climbs by its pitch in one turn, and this circle is half as long
+    let rise = pitch / 2.0
+    SpringKnot {
+        at: v3(half + half * c, half * s, rise * turn * (1.0 - turn))
+        way: v3(-half * s * std.f64.TAU, half * c * std.f64.TAU, rise * (1.0 - 2.0 * turn))
+    }
+}
+
+/// The upright circle over the axis, from its bottom
+fn hook_loop(radius: f64, bottom: f64, turn: f64) -> SpringKnot {
+    let (s, c) = std.f64.sin_cos(turn * std.f64.TAU)
+    SpringKnot {
+        at: v3(0.0, -radius * s, bottom + radius * (1.0 - c))
+        way: v3(0.0, -radius * c * std.f64.TAU, radius * s * std.f64.TAU)
+    }
+}
+
+/// Winds a torsion spring
+pub fn torsion_spring(spec: TorsionSpec) -> Spring fails { FeatureError } {
+    let (height, radius) = checked_coil(spec.wire, spec.coil, spec.turns)?
+    if !(spec.gap > SPECK && spec.gap <= REACH) { fail .BadSize }
+    let legs = [spec.lower_leg, spec.upper_leg]
+    for l in legs { if !(l == 0.0 || l > SPECK && l <= REACH) { fail .BadSize } }
+    let pitch = touching_pitch(height, spec.coil) + spec.gap
+    let curves: Vec<SpaceCurve> = []
+    let (first, last) = (coil_knot(radius, 0.0, 0.0, pitch), coil_knot(radius, spec.turns, spec.turns * pitch, pitch))
+    if spec.lower_leg > 0.0 { curves.push(.Line { from: first.at.minus(first.way.unit().times(spec.lower_leg)), to: first.at }) }
+    let body = coil_curves([CoilStretch { turns: spec.turns, from: pitch, to: pitch }], radius, 0.0)
+    for c in body { curves.push(c) }
+    if spec.upper_leg > 0.0 { curves.push(.Line { from: last.at, to: last.at.plus(last.way.unit().times(spec.upper_leg)) }) }
+    let n = curves.len()
+    let end = spec.wire.end_height(height, radius, pitch)
+    // the legs keep the slope of the coil
+    let low = end - curves[0].from_point().z
+    let free = curves[n - 1].to_point().z + low + end
+    Spring {
+        wire: spec.wire, path: core(try Wire { curves }.moved(Affine.shift(v3(0.0, 0.0, low))))?.handed(spec.left_handed), cuts: [0, n], ground: .None,
+        pitch, free, solid: free - spec.turns * spec.gap, tolerance: spec.tolerance,
+    }
+}
+
+/// Mirrored in y for a left-handed spring
+fn Wire.handed(w: Wire, left: bool) -> Wire {
+    if !left { return w.clone() }
+    let m = Affine { x: v3(1.0, 0.0, 0.0), y: v3(0.0, -1.0, 0.0), z: v3(0.0, 0.0, 1.0), origin: ORIGIN }
+    Wire { curves: [c.moved(m) for c in w.curves] }
+}
+
+/// The length without a load, from end to end. Between the insides of the hooks for an extension spring
+pub fn Spring.free_length(s: Spring) -> f64 { s.free }
+/// The length once all coils touch, measured as `free_length`
+///
+/// For an extension or torsion spring this is only as much shorter as the gaps between its coils
+pub fn Spring.solid_length(s: Spring) -> f64 { s.solid }
+/// From the middle of a coil to the middle of the next one, away from closed ends
+pub fn Spring.pitch(s: Spring) -> f64 { s.pitch }
+/// The middle of the wire, from the bottom to the top
+pub fn Spring.path(s: Spring) -> Wire { s.path.clone() }
+
+/// The spring as one body
+pub fn Spring.solid(s: Spring) -> Solid fails { FeatureError } {
+    // where the coils of a closed end run apart, two facets can lie within rounding of each other. Slightly finer
+    // ones lie elsewhere
+    for finer in [1.0f64, 1.1, 1.25] {
+        let made = try s.built(s.tolerance.shrunk(finer))
+        match move made {
+            .Ok(solid) => return solid.clone()
+            .Err(.Tangled) => {}
+            .Err(e) => { fail e }
+        }
+    }
+    fail .Tangled
+}
+
+fn Spring.built(s: Spring, tolerance: Tolerance) -> Solid fails { FeatureError } {
+    let (width, height) = s.wire.size()?
+    let profile = core(try { match s.wire { .Round(d) => Profile.new(Loop.circle(d / 2.0)?)?, .Flat { .. } => Profile.new(Loop.rectangle(width, height)?)? } })?
+    // round wire need not stand upright, and a hook has no way that is up
+    let frame: SweepFrame = if s.cuts.len() == 2 && s.wire is .Round(_) { .Steady } else { .Upright(Z_AXIS) }
+    let options = SweepOptions { frame, up: Z_AXIS, tolerance }
+    let parts: Vec<Solid> = []
+    for i in 1..s.cuts.len() {
+        parts.push(sweep(profile, Wire { curves: s.path.curves[s.cuts[i - 1]..s.cuts[i]].to_vec() }, options)?)
+    }
+    let whole = join_checked(parts)?
+    if s.ground is .Some(flat) {
+        let wide = 4.0 * (s.path.first_place().len() + s.free + width + height)
+        let keep = core(try box(wide, wide, flat.1 - flat.0, .Center(v3(0.0, 0.0, (flat.0 + flat.1) / 2.0))))?
+        whole = core(try intersect(whole, keep))?
+    }
+    move whole.proven()?
+}

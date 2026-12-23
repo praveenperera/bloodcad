@@ -183,7 +183,7 @@ inputs is `cad.RoundOptions`. A sphere and a torus take `.{ at: ... }` for their
 Many holes go into one drawing that is cut once, which is faster still: [recipes.md](recipes.md#many-holes-at-once).
 
 [mechanisms.md](mechanisms.md) describes gears, and mates that place one part against another, and
-[features.md](features.md) describes shells, rounds, threads, sweeps and patterns. Everything else is in
+[features.md](features.md) describes shells, rounds, threads, springs, pipes, sweeps and patterns. Everything else is in
 this list. Make it before you write a model, since it needs a workspace without errors:
 
 ```sh
