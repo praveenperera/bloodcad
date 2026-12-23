@@ -135,9 +135,6 @@ fn Seams.borrow(mut seams: Seams, s: Cutout, edge: (u64, u64), kept: Kept, numbe
     seams.all.push(Seam { from: kept.first[from], to: kept.first[to], left: number.outside, right: h / 3 + number.faces })
 }
 
-/// A hair wider than a speck. A wall or gap between two faces that nearly meet goes away with it, unless a file can hold it
-const WIDE_HAIR: f64 = 1.25 * SPECK
-
 /// The nudges that a Boolean tries, until one gives a result without a blemish. Nearly always the first one does
 ///
 /// A corner without a way outward can leave a film beside a face that nearly lies on its flats, but hardly each way that it can go

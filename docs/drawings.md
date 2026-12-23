@@ -151,6 +151,7 @@ fn windows() -> cad.Solid fails { cad.ShapeError, cad.DrawingError } {
 - Outlines that meet in a single corner fail with `Touching`, because the solid
   would hang together along a line. The error holds the place, and so does
   `Unclear`
+- An offset leaves out steps shorter than 0.00008 mm where it fails with them
 - Points closer than 0.00002 mm become one. Combining drawings can also remove
   slots and strips thinner than 0.00005 mm and holes smaller than 0.0001 mm.
   Strips thinner than about 0.0001 mm can be refused with `Unclear`, as facets on both

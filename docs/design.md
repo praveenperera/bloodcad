@@ -105,7 +105,8 @@ Lengths are in millimeters and angles in degrees. The constants are in
 | `FINEST` | 2e-7 | The finest speck a Boolean falls back to when cleaning damages a thin wall |
 | `LEVEL` | 1e-6 | How far a point may leave a flat face when it is merged away |
 | `JOIN` | 1e-9 | Points of a sketch closer than this are one point |
-| `HAIR` | 1e-6 | How far a Boolean moves the first solid while it asks what lies where. Faces closer than this meet. Faces are also filled at the moved places, where no outline touches another |
+| `HAIR` | 1e-6 | How far a Boolean moves one of the solids while it asks what lies where. Faces closer than this meet. Faces are also filled at the moved places, where no outline touches another |
+| `WIDE_HAIR` | 2.5e-5 | How far it moves one when `HAIR` leaves something too thin for a file |
 | `MOST_POINTS` | 10,000 | Points along one curve or path |
 | `MOST_DRAWN` | 500,000 | Points of all outlines and holes of a drawing together |
 | `MOST_TRIANGLES` | 4,000,000 | Triangles of one sweep |
