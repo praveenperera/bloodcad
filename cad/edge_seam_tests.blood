@@ -94,3 +94,16 @@ test "the rim between a swelling bar and a stem is rounded" {
         assert sound(made) && near(made.volume() - grip.volume(), want, 0.004 * 2.0 * std.f64.PI * (9.0 + r) * 1.5 * r)
     }
 }
+
+test "a stem nearly as wide as its bar is rounded" {
+    // the two faces meet almost flat at the sides of the bar, where the edge bends tightly
+    for (stem, r) in [(9.5f64, 0.5f64), (9.7, 0.5), (9.7, 5.0), (9.9, 2.0), (9.95, 5.0)] {
+        let s = union(cylinder(10.0, 80.0, .{ centered: true, axis: X_AXIS })?, cylinder(stem, 80.0, .{ at: v3(0.0, 0.0, -80.0) })?)?
+        let made = fillet(s, s.edges_at([v3(stem, 0.0, -10.0)])?, r)?
+        let off = made.volume() - s.volume() - round_at_crossing(10.0, stem, r)
+        assert sound(made) && made.shell_count() == 1 && off.abs() < 0.004 * 2.0 * std.f64.PI * (stem + r) * 1.5 * r
+    }
+    // two of the same width go over into each other at the sides, where a ball has no room
+    let same = union(cylinder(10.0, 80.0, .{ centered: true, axis: X_AXIS })?, cylinder(10.0, 80.0, .{ at: v3(0.0, 0.0, -80.0) })?)?
+    assert declined(try fillet(same, same.edges_at([v3(10.0, 0.0, -10.0)])?, 2.0)) == .Some(.TooLarge)
+}

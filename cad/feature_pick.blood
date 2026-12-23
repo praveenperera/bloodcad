@@ -30,7 +30,7 @@ pub fn Solid.edges_at(s: Solid, places: [V3]) -> ChosenEdges fails { FeatureErro
         let sharp = false
         for h in 0..s.corners.len() {
             if h > s.pair[h] || s.is_level(h) { continue }
-            let smooth = s.is_smooth(h)
+            let smooth = s.runs_on(h)
             let gap = edge_gap2(at, at, s.corner(h), s.corner(after(h))).sqrt()
             if gap >= (if smooth { PICK } else { PICK_EDGE }) || sharp && smooth { continue }
             if smooth && s.is_seam(h) { continue }

@@ -216,7 +216,7 @@ fn EdgeRow.of(w: EdgeWork, c: EdgeChain, corners: [EdgeCorner], patch_of: Map<u6
     let sharp: Vec<bool> = [if c.closed || i > 0 && i < n {
         let (into, out) = c.beside(i)
         let back = s.pair[into]
-        s.along(into).dot(s.along(out)) < SAME_FACE && s.heading(out).dot(s.heading(back)) > -SAME_FACE
+        !s.is_one_curve(into, out) && s.along(into).dot(s.along(out)) < SAME_FACE && s.heading(out).dot(s.heading(back)) > -SAME_FACE
     } else { false } for i in places]
     let along_edge = [points[i] for i in places]
     let path: Vec<Option<V3>> = Vec.filled(places.len(), .None)

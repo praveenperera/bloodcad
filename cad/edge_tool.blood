@@ -110,7 +110,7 @@ fn EdgeWork.chains(w: EdgeWork) -> Vec<EdgeChain> fails { FeatureError } {
             let length: Vec<f64> = [0.0]
             let k = h
             loop {
-                if s.bulge(k) * s.bulge(h) <= 0.0 || s.bulge(k).abs() < FLAT_EDGE { fail .BadEdge }
+                if s.edge_bulge(k) * s.edge_bulge(h) <= 0.0 || s.edge_bulge(k).abs() < FLAT_EDGE { fail .BadEdge }
                 sides.push(k)
                 length.push(length[length.len() - 1] + s.corner(after(k)).minus(s.corner(k)).len())
                 used[k] = true
@@ -128,7 +128,7 @@ fn EdgeWork.chains(w: EdgeWork) -> Vec<EdgeChain> fails { FeatureError } {
                 length = [all - length[length.len() - 1 - i] for i in 0..length.len()]
             }
             let whole = length[length.len() - 1]
-            out.push(EdgeChain { sides, closed, turns: if s.bulge(h) > 0.0 { 1.0 } else { -1.0 }, share: [l / whole for l in length] })
+            out.push(EdgeChain { sides, closed, turns: if s.edge_bulge(h) > 0.0 { 1.0 } else { -1.0 }, share: [l / whole for l in length] })
         }
     }
     out
@@ -302,7 +302,7 @@ fn EdgeWork.corner_at(w: EdgeWork, h: u64, turns: f64) -> EdgeCorner fails { Fea
         for k in s.sector(sides[i], s.pair[sides[(i + 1) % n]]) { if s.normal(k / 3).unit().dot(own) < 1.0 - 1e-6 { fail .BadEdge } }
         normals.push(own)
     }
-    for k in sides { if s.bulge(k) * turns <= 0.0 { fail .BadEdge } }
+    for k in sides { if s.edge_bulge(k) * turns <= 0.0 { fail .BadEdge } }
     // the point one mm off all faces, which three of them fix
     let d = normals[0].dot(normals[1].cross(normals[2]))
     if d.abs() < 1e-6 { fail .BadEdge }
@@ -373,9 +373,9 @@ fn EdgeWork.chain_end(w: EdgeWork, h: u64, cut: EdgeCut, turns: f64) -> ChainEnd
     // leave out the two faces of the edge itself
     let fan = s.fan(h)
     let low: u64 = 0
-    while low + 1 < fan.len() && s.is_smooth(fan[low + 1]) { low += 1 }
+    while low + 1 < fan.len() && s.runs_on(fan[low + 1]) { low += 1 }
     let high = fan.len() - 1
-    while high > low + 1 && s.is_smooth(fan[high]) { high -= 1 }
+    while high > low + 1 && s.runs_on(fan[high]) { high -= 1 }
     let wall: Option<V3> = .None
     let open = false
     let past = tool_margin(cut.left.len().max(cut.right.len()))

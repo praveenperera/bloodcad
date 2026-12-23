@@ -15,6 +15,41 @@ fn Solid.bulge(s: Solid, h: u64) -> f64 {
     s.normal(h / 3).unit().cross(s.normal(s.pair[h] / 3).unit()).dot(s.along(h))
 }
 
+/// The turn from one surface to the other at side `h`, as a sine with the sign of `bulge`
+///
+/// Where a flat angle hides between the facets of two round faces, only their surfaces tell. `None` when one
+/// is not known
+fn Solid.true_bulge(s: Solid, h: u64) -> Option<f64> {
+    let (one, other) = (s.faces.of[h / 3], s.faces.of[s.pair[h] / 3])
+    // most sides lie inside of one face
+    if one == other { return .None }
+    let middle = midway(s.corner(h), s.corner(after(h)))
+    let .Some(a) = s.faces.surfaces[one.index].outward_beside(middle) else { return .None }
+    let .Some(b) = s.faces.surfaces[other.index].outward_beside(middle) else { return .None }
+    if a.dot(b) <= 0.0 { return .None }
+    // a tiny side may run across the edge, so it only gives the sign
+    let turn = a.cross(b)
+    .Some(if turn.dot(s.along(h)) < 0.0 { -turn.len() } else { turn.len() })
+}
+
+/// Whether sides `h` and `k`, one after the other, are pieces of one smooth curve
+///
+/// Two known surfaces that meet at an angle always meet in one, even where a tight bend has few facets
+fn Solid.is_one_curve(s: Solid, h: u64, k: u64) -> bool {
+    let of = s.faces.of
+    let same = of[h / 3] == of[k / 3] && of[s.pair[h] / 3] == of[s.pair[k] / 3]
+    same && s.true_bulge(h) is .Some(a) && s.true_bulge(k) is .Some(b) && a.abs() >= FLAT_EDGE && b.abs() >= FLAT_EDGE
+}
+
+/// Whether the surface goes on over side `h` without an edge
+fn Solid.runs_on(s: Solid, h: u64) -> bool {
+    if !s.is_smooth(h) { return false }
+    if s.true_bulge(h) is .Some(turn) { turn.abs() < FLAT_EDGE } else { true }
+}
+
+/// Sine of the turn at side `h` like `bulge`, from the surfaces where the facets turn by little
+fn Solid.edge_bulge(s: Solid, h: u64) -> f64 { if s.is_smooth(h) { s.true_bulge(h) ?? s.bulge(h) } else { s.bulge(h) } }
+
 /// The direction of side `h`
 fn Solid.along(s: Solid, h: u64) -> V3 { s.corner(after(h)).minus(s.corner(h)).unit() }
 
@@ -99,7 +134,7 @@ fn Solid.trail(s: Solid, at: V3, first: Option<TrailSpot>, normal: V3, length: f
         spot = .None
         match now {
             .Side(h) => {
-                if barred[h] || !s.is_smooth(h) { break }
+                if barred[h] || !s.runs_on(h) { break }
                 let g = s.pair[h]
                 let tip = before(g)
                 let d = plane_height(s.corner(tip), at, normal, slack)
@@ -113,7 +148,7 @@ fn Solid.trail(s: Solid, at: V3, first: Option<TrailSpot>, normal: V3, length: f
                 let edge = false
                 let best = 0.0
                 for k in s.fan(h) {
-                    if barred[k] || !s.is_smooth(k) { edge = true }
+                    if barred[k] || !s.runs_on(k) { edge = true }
                     let b = plane_height(s.corner(after(k)), at, normal, slack)
                     let c = plane_height(s.corner(before(k)), at, normal, slack)
                     if b == 0.0 {
