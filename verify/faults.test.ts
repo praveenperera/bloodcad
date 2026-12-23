@@ -515,12 +515,12 @@ describe("the check of G-code", () => {
     assert.deepEqual(leftOut([body(block(3, 0, 1))], print(plate, 1)), []);
     assert.deepEqual(leftOut([body(block(3, 0, 1))], print(plate)), ["part is left out by filament 1 in 1 of 5 layers, first at z = 0.6"]);
   });
-  /** A block with a strip along one side, `wide` across, that is not printed in some layers, and one along the other side in others */
-  const edge = (wide: number, lost: number[], aslant = false, across: number[] = []) => {
+  /** A block with a strip along one side, `wide` across, that is not printed in some layers, one along the other side in others, and less than half of the first one in `short` */
+  const edge = (wide: number, lost: number[], aslant = false, across: number[] = [], short: number[] = []) => {
     const turn = aslant ? 0.5 : 0, [c, s] = [Math.cos(turn), Math.sin(turn)], spin = ([x, y]: [number, number]): [number, number] => [x * c - y * s, x * s + y * c];
     const part = body(block(3, 0, 1).map((t) => t.map(([x, y, z]): [number, number, number] => [...spin([x, y]), z])));
     const read: Layer[] = tops.map((top) => ({ top, height: 0.2, lines: Array.from({ length: 40 }, (_, i) => -2.95 + i * 0.15).flatMap((y) => {
-      const end = lost.includes(top) ? 3 - wide : 3, start = across.includes(top) ? wide - 2.9 : -3;
+      const end = lost.includes(top) || (short.includes(top) && y < -0.3) ? 3 - wide : 3, start = across.includes(top) ? wide - 2.9 : -3;
       // a line of 0.2 mm with round ends stops half its width earlier
       return [{ from: spin([start, y]), to: spin([end - 0.1, y]), width: 0.2, height: 0.2, overAir: false, slot: 1 }];
     }) }));
@@ -535,6 +535,13 @@ describe("the check of G-code", () => {
       assert.deepEqual(edge(0.45, [0.6], aslant), { problems: ["part is left out by filament 1 in 1 of 5 layers, first at z = 0.6"], notes: [] });
       assert.deepEqual(edge(0.33, [0.6, 0.8], aslant), { problems: ["part is left out by filament 1 in 2 of 5 layers, first at z = 0.6"], notes: [] });
       assert.deepEqual(edge(0.33, [0.2, 0.6, 0.8], aslant), { problems: ["part is left out by filament 1 in 2 of 5 layers, first at z = 0.6"], notes: sliver("0.2") });
+    }
+  });
+  test("refuses a narrow place that goes on in the next layer, even if it gets short there", () => {
+    for (const aslant of [false, true]) {
+      assert.deepEqual(edge(0.33, [0.6], aslant, [], [0.8]), { problems: ["part is left out by filament 1 in 1 of 5 layers, first at z = 0.6"], notes: [] });
+      // less than 1 mm² alone does not count, nor does it beside a layer without a place
+      assert.deepEqual(edge(0.33, [0.2], aslant, [], [0.8]), { problems: [], notes: sliver("0.2") });
     }
   });
   test("only notes narrow places that every layer has somewhere else", () => {

@@ -11,7 +11,7 @@ import { move, writePortable, zip, type Item } from "./write.ts";
 
 // width, depth and height of the bed. check.sh passes on another one
 const bed = (process.env.BED ?? "256x256x256").split("x").map(Number);
-if (bed.length !== 3 || !bed.every((mm) => mm >= 50 && mm <= 1000)) throw new Error(`the bed is ${process.env.BED}, where three sizes from 50 to 1000 mm belong, such as 256x256x256`);
+if (bed.length !== 3 || !bed.every((mm) => mm >= 20 && mm <= 5000)) throw new Error(`the bed is ${process.env.BED}, where three sizes from 20 to 5000 mm belong, as in a printer profile, such as 256x256x256`);
 const [width, depth, height] = bed;
 // the app places plates this far apart, to the right and to the back
 const pitch = [width * 1.2, depth * 1.2];

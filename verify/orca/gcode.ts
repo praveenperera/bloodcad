@@ -229,7 +229,7 @@ export function leftOut(object: Placed[], layers: Layer[], raft = false): Findin
       return { top, below, above, printed };
     };
     let all = 0, bare = 0, last: Cells | undefined;
-    const missing: { layer: number; top: number; places: Place[] }[] = [];
+    const missing: { layer: number; top: number; places: Place[] }[] = [], everywhere: Place[][] = [];
     const reaches = withSkipped(layers, z1 + LEVEL, start).filter(({ top, height }) => top > z0 - height && top - height < z1 + height);
     const none: Cells = { top: 0, below: empty, above: empty, printed: empty };
     let here: Cells = none, next = reaches.length ? cells(reaches[0]) : none;
@@ -240,7 +240,8 @@ export function leftOut(object: Placed[], layers: Layer[], raft = false): Findin
       next = n + 1 < reaches.length ? cells(reaches[n + 1]) : none;
       compare(last, here, next, inside, open);
       if (inside.includes(1)) all++;
-      const places = gaps(open, inside, columns, rows);
+      const found = gaps(open, inside, columns, rows), places = found.filter(({ area }) => area >= 1);
+      everywhere.push(found);
       if (places.length) {
         missing.push({ layer: n, top: here.top, places });
         if (2 * count(open) > count(inside)) bare++;
@@ -248,8 +249,9 @@ export function leftOut(object: Placed[], layers: Layer[], raft = false): Findin
     }
     if (all === 0) problems.push(`${name} is too low for a layer`);
     // a place that goes on in the next layer is a wall or a rib. So is everything that a body has, if every layer lacks most of it
-    const goesOn = (places: Place[], other?: { layer: number; places: Place[] }, layer = 0) => !!other && Math.abs(other.layer - layer) === 1 && places.some((a) => other.places.some((b) => beside(a, b)));
-    const lost = missing.filter(({ layer, places }, i) => bare === all || places.some(({ wide }) => wide) || goesOn(places, missing[i - 1], layer) || goesOn(places, missing[i + 1], layer));
+    // there, a smaller place counts too, since a rib may get shorter from one layer to the next
+    const goesOn = (places: Place[], layer: number) => places.some((a) => everywhere[layer]?.some((b) => beside(a, b)));
+    const lost = missing.filter(({ layer, places }) => bare === all || places.some(({ wide }) => wide) || goesOn(places, layer - 1) || goesOn(places, layer + 1));
     const height = (top: number) => +top.toFixed(2), slivers = missing.filter((found) => !lost.includes(found));
     if (lost.length) problems.push(`${name} is left out by ${paint.length ? "its filaments" : `filament ${slot}`} in ${lost.length} of ${all} layers, first at z = ${height(lost[0].top)}`);
     if (slivers.length) notes.push(`${name} has a sliver narrower than a line, which is not printed, in a single layer at z = ${slivers.slice(0, 3).map(({ top }) => height(top)).join(", ")}${slivers.length > 3 ? ` and ${slivers.length - 3} more` : ""}. That is harmless where a rounding or a slope ends, and a loss where a stroke or a rib should be`);
@@ -261,8 +263,8 @@ export function leftOut(object: Placed[], layers: Layer[], raft = false): Findin
 /** How many cells are marked */
 const count = (cells: Uint8Array) => cells.reduce((sum, cell) => sum + (cell ? 1 : 0), 0);
 
-/** A piece of a layer without plastic: the cells of the box around it, and whether a line of plastic fits into it */
-type Place = { left: number; right: number; front: number; back: number; wide: boolean };
+/** A piece of a layer without plastic: its size in mm², the cells of the box around it, and whether a line of plastic fits into it */
+type Place = { area: number; left: number; right: number; front: number; back: number; wide: boolean };
 /** Whether two places in layers above each other may be one, with room for a slope between them */
 const beside = (a: Place, b: Place) => a.left <= b.right + LINE && b.left <= a.right + LINE && a.front <= b.back + LINE && b.front <= a.back + LINE;
 /** Cells across a line of 0.42 mm, the usual one of a nozzle of 0.4 mm. A place of 0.4 mm counts as this wide or not, by where the cells lie */
@@ -270,7 +272,7 @@ const LINE = Math.floor(0.42 / CELL);
 /** The cells of a disc that fits into a line at any angle, from the corner between four cells */
 const disc = Array.from({ length: LINE * LINE }, (_, i) => [i % LINE - LINE / 2, Math.floor(i / LINE) - LINE / 2]).filter(([i, j]) => Math.hypot(i + 0.5, j + 0.5) <= 3.85);
 
-/** Pieces of at least 1 mm² without plastic that reach the edge of the body. What is less than three cells wide does not count */
+/** Pieces without plastic that reach the edge of the body. What is less than three cells wide does not count */
 function gaps(open: Uint8Array, inside: Uint8Array, columns: number, rows: number): Place[] {
   const waiting: number[] = [], starts: number[] = [];
   // nearly all cells are 0, which this skips quickly
@@ -299,8 +301,8 @@ function gaps(open: Uint8Array, inside: Uint8Array, columns: number, rows: numbe
       }
       for (const next of [at - 1, at + 1, at - columns, at + columns]) if (wide[next]) { wide[next] = 0; waiting.push(next); }
     }
-    if (!edge || cells.length * CELL * CELL < 1) continue;
-    const place: Place = { left: columns, right: 0, front: rows, back: 0, wide: false };
+    if (!edge) continue;
+    const place: Place = { area: cells.length * CELL * CELL, left: columns, right: 0, front: rows, back: 0, wide: false };
     for (const at of cells) {
       const i = at % columns, j = (at - i) / columns;
       place.left = Math.min(place.left, i);
