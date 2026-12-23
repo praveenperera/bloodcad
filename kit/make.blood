@@ -96,7 +96,7 @@ fn make_choice<M: Model>(declared: Declared, choice: Choice, printer: Printer, f
         .Good { checks, .. } => checks.view_of()
         .Bad { checks } => checks.view_of()
     }
-    let better = better_prints(pieces, checks, printer.bed())?
+    let better = better_prints(pieces, checks, printer)?
     Made { variant: choice.variant.clone(), specs: declared.specs.clone(), values: choice.values.clone(), printer: printer.clone(), files: [f.entry() for f in files], pieces, walls, better, verdict }
 }
 

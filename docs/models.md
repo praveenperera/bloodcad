@@ -406,7 +406,7 @@ type in the options of `design.part`:
 
 A tip is advice. It changes no outcome and no count. It comes when the other way fits the bed, stands and has enough
 contact while the present one does not, or when it needs at most half of the support and that saves at least 10% of the
-part's volume. It looks at shapes only, so keep the part as it is when its layers have to lie that way for strength.
+part's volume. For a part with `relief` it counts the contact that is left after it. It looks at shapes only, so keep the part as it is when its layers have to lie that way for strength.
 [inspect.md](inspect.md#which-way-up-to-print) says how the ways are compared.
 
 ## Variants

@@ -94,6 +94,30 @@ test "the printer decides first, and when nothing is good the closest wins" {
     assert dice.best().present && dice.all().len() == 6 && dice.why() == "Leave the part as it is. The 6 directions compared are about as good as each other."
 }
 
+test "a part that only fits across the bed has to turn there" {
+    let stick = box(300.0, 10.0, 10.0)?
+    let d = stick.print_directions()?
+    let .Some(w) = d.clearly_better() else { assert false; return }
+    assert w.present && w.bed_turn > 0.0 && stick.moved(Affine.turn_z(w.bed_turn))?.bed_fit(PrintRules {}.room, 5.0)? is .Fits
+    assert d.why().starts_with("Turn the part on the bed by ${brief(w.bed_turn)} degrees.")
+    // a part that does not fit at all is not told to turn
+    let small = PrintRules { room: PrintRoom { width: 50.0, depth: 50.0, height: 50.0 } }
+    let none = stick.print_directions(.{ print: small })?
+    assert none.present().bed_turn == 0.0 && none.clearly_better() is .None
+}
+
+test "another measure of contact chooses once more" {
+    let d = box(30.0, 20.0, 10.0)?.print_directions()?
+    assert d.best().present && near(d.best().contact, 600.0, 1e-9)
+    // when only the sides of 30 x 10 mm hold on, one of them wins
+    let on_edge = d.with_contact({ w => if near(w.height, 20.0, 1e-9) { .Some(300.0) } else { .Some(1.0) } })?
+    assert near(on_edge.best().height, 20.0, 1e-9) && on_edge.all().len() == 6 && on_edge.clearly_better() is .Some(_)
+    // directions without an answer go, and the present one stays without contact
+    let gone = d.with_contact({ w => if near(w.height, 20.0, 1e-9) { .Some(300.0) } else { .None } })?
+    assert gone.all().len() == 3 && gone.present().contact == 0.0 && near(gone.best().contact, 300.0, 1e-9)
+    for bad in [-1.0f64, std.f64.NAN, std.f64.INFINITY] { assert (try d.with_contact({ w => .Some(bad) })).err() == .Some(InspectError.BadNumber) }
+}
+
 test "of about equal directions the one with the better numbers wins" {
     // one of the two large sides has a shallow pocket, which the convex hull does not see
     let pocket = box(28.0, 28.0, 1.0, .Center(v3(0.0, 0.0, -45.0)))?

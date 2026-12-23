@@ -51,6 +51,9 @@ pub struct PrintDirection {
     pub lean: f64
     /// Whether it fits the printer. Never `FitsTurned`, as `lay` makes that turn
     pub fit: BedFit
+    /// How far `lay` turns the part around the vertical axis because it does not fit the bed otherwise, in degrees.
+    /// At 0 it fits without that turn, or not at all
+    pub bed_turn: f64
     /// The angle between the layers and the worst of the loads. At 0 the load runs along the layers, and at 90
     /// it pulls them apart. `None` without loads
     pub load_angle: Option<f64>
@@ -78,8 +81,7 @@ pub fn PrintDirection.fits(d: PrintDirection) -> bool { d.fit is .Fits }
 pub struct PrintDirections {
     priv ways: Vec<PrintDirection>
     priv steps: Vec<DirectionStep>
-    priv least_lean: f64
-    priv least_contact: f64
+    priv rules: DirectionRules
     /// The volume of the part
     priv volume: f64
 }
@@ -99,12 +101,14 @@ pub fn PrintDirections.present(d: PrintDirections) -> PrintDirection {
 /// The direction that won, when turning the part is clearly worth it. `None` when the present one is about as good
 ///
 /// The winner fits, stands and holds on to the bed, and the present direction does not. Or the winner needs at most
-/// half of the support, and that saves at least a tenth of the volume of the part
+/// half of the support, and that saves at least a tenth of the volume of the part. The winner can also be the present
+/// direction, when the part only fits the bed after a turn around the vertical axis
 pub fn PrintDirections.clearly_better(d: PrintDirections) -> Option<PrintDirection> {
     let (best, now) = (d.best(), d.present())
-    if best.present || !d.passes(best) { return .None }
+    let as_it_lies = d.passes(now) && now.bed_turn == 0.0
+    if best.present && as_it_lies || !d.passes(best) { return .None }
     let saves = best.support <= CLEAR_SHARE * now.support && now.support - best.support >= CLEAR_SAVING * d.volume
-    if !d.passes(now) || saves { .Some(best) } else { .None }
+    if !as_it_lies || saves { .Some(best) } else { .None }
 }
 
 /// Support is clearly less when it is at most this share of what the present direction needs
@@ -113,7 +117,22 @@ const CLEAR_SHARE: f64 = 0.5
 const CLEAR_SAVING: f64 = 0.1
 
 /// Whether a direction passes all steps before the goals
-fn PrintDirections.passes(d: PrintDirections, way: PrintDirection) -> bool { way.fits() && way.stands(d.least_lean) && way.contact >= d.least_contact }
+fn PrintDirections.passes(d: PrintDirections, way: PrintDirection) -> bool { way.fits() && way.stands(d.rules.least_lean) && way.contact >= d.rules.print.least_first_layer }
+
+/// Chooses once more by another measure of contact in mm2, such as that of a first layer that is made narrower
+///
+/// `contact` gets each direction. Those for which it gives `None` are left out, except for the present one, which then has
+/// no contact. Fails with `BadNumber` for a contact below zero or out of reach
+pub fn PrintDirections.with_contact(d: PrintDirections, contact: (PrintDirection) -> Option<f64>) -> PrintDirections fails { InspectError } {
+    let found: Vec<PrintDirection> = []
+    for w in d.ways {
+        let area = contact(w)
+        if area is .None && !w.present { continue }
+        if !((area ?? 0.0) >= 0.0 && (area ?? 0.0) <= REACH * REACH) { fail .BadNumber }
+        found.push(PrintDirection { contact: area ?? 0.0, ..w.clone() })
+    }
+    ranked(found, d.rules, d.volume)
+}
 
 fn PrintDirection.stands(d: PrintDirection, least_lean: f64) -> bool { d.margin > 0.0 && d.lean >= least_lean }
 
@@ -146,8 +165,12 @@ pub fn Solid.print_directions(s: Solid, rules: DirectionRules = DirectionRules {
         found.push(way)
     }
     found[0].present = true
+    ranked(found, rules, near.volume())
+}
+
+/// Puts the directions in order, the best one first
+fn ranked(found: [PrintDirection], rules: DirectionRules, volume: f64) -> PrintDirections {
     let goals = rules.all_goals()
-    let volume = near.volume()
     let open = Vec.from_fn<u64>(found.len()) { i => i }
     let ways: Vec<PrintDirection> = []
     let steps: Vec<DirectionStep> = []
@@ -157,7 +180,7 @@ pub fn Solid.print_directions(s: Solid, rules: DirectionRules = DirectionRules {
         ways.push(found[winner].clone())
         open = [i for i in open if i != winner]
     }
-    PrintDirections { ways, steps, least_lean: rules.least_lean, least_contact: rules.print.least_first_layer, volume }
+    PrintDirections { ways, steps, rules: rules.clone(), volume }
 }
 
 fn DirectionRules.all_goals(r: DirectionRules) -> Vec<PrintGoal> {
@@ -352,7 +375,9 @@ fn Solid.lying_with(s: Solid, up: Direction, bodies: [Standing], rules: Directio
     let turn = turned_up(up.vector())
     let turned = s.laid(turn)?
     let fit = turned.bed_fit(rules.print.room, rules.print.margin)?
+    let bed_turn: f64 = 0.0
     if fit is .FitsTurned(degrees) {
+        bed_turn = degrees
         turn = turn.then(Affine.turn_z(degrees))
         turned = s.laid(turn)?
         fit = .Fits
@@ -374,7 +399,7 @@ fn Solid.lying_with(s: Solid, up: Direction, bodies: [Standing], rules: Directio
     }
     PrintDirection {
         up, lay, present: false, contact: there.bed_contact(), overhang, places: there.places_of(hanging), support: there.room_below(hanging),
-        height: there.bounds().high.z, margin, lean, fit, load_angle,
+        height: there.bounds().high.z, margin, lean, fit, bed_turn, load_angle,
     }
 }
 
@@ -406,7 +431,8 @@ pub fn PrintDirections.why(d: PrintDirections) -> str {
     let best = d.ways[0]
     let up = best.up.vector()
     let out: Vec<str> = [
-        if best.present { "Leave the part as it is." } else { "Turn the part so that (${brief(up.x)}, ${brief(up.y)}, ${brief(up.z)}) points up." },
+        if best.present && best.bed_turn != 0.0 { "Turn the part on the bed by ${brief(best.bed_turn)} degrees." }
+            else if best.present { "Leave the part as it is." } else { "Turn the part so that (${brief(up.x)}, ${brief(up.y)}, ${brief(up.z)}) points up." },
     ]
     let left = d.ways.len()
     for step in d.steps {

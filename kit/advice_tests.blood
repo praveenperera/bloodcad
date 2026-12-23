@@ -40,7 +40,7 @@ fn followed(map: cad.Affine) -> str fails { Error, cad.ShapeError, std.Malformed
     let model = table()?.moved(map)?
     let d = Design.new(Printer.unmeasured())
     let _ = d.part("table", model, .{ print: undone(map) })?
-    let .Some(better) = d.pieces[0].better_print(d.printer.bed())? else { return "nothing" }
+    let .Some(better) = d.pieces[0].better_print(d.printer)? else { return "nothing" }
     if better.text != "needs no support, instead of support for 67680 mm3" { return better.text }
     let _ = d.part("again", model, .{ print: turn_from(better.print)? })?
     let there = d.pieces[1].whole
@@ -66,21 +66,20 @@ test "a table that was modelled askew is told two turns" {
 }
 
 test "advice says what is better, and what it costs" {
-    let bed = Printer.unmeasured().bed()
     let d = Design.new(Printer.unmeasured())
     // 300 mm fit the bed only lying down, from corner to corner
     let _ = d.part("stick", cad.box(10.0, 10.0, 300.0)?)?
-    let .Some(stick) = d.pieces[0].better_print(bed)? else { assert false; return }
+    let .Some(stick) = d.pieces[0].better_print(d.printer)? else { assert false; return }
     assert stick.text == "fits the bed"
     let there = d.pieces[0].whole.moved(turn_from(stick.print)?)?
     assert there.bed_fit(cad.PrintRoom { width: 256.0, depth: 256.0, height: 256.0 })? is .Fits
     // a needle on its end
     let _ = d.part("needle", cad.box(2.0, 6.0, 100.0)?)?
-    let .Some(needle) = d.pieces[1].better_print(bed)? else { assert false; return }
+    let .Some(needle) = d.pieces[1].better_print(d.printer)? else { assert false; return }
     std.test.assert_eq("needle", needle.text, "stands until it leans by 71.6 degrees, instead of 1.1")
     // parts that lie as well as they can
     let _ = d.part("cube", cad.box(20.0, 20.0, 20.0)?)?
-    assert d.pieces[2].better_print(bed)? is .None
+    assert d.pieces[2].better_print(d.printer)? is .None
 }
 
 test "the report has one line for a part that prints better another way" {
@@ -96,4 +95,47 @@ test "the report has one line for a part that prints better another way" {
         let good = make<Furniture>(["flipped=on"])?
         assert !good.text("furniture").contains("tip") && good.parts()[1].better is .None
     }
+}
+
+/// How far the bed check finds a part over the edge that `print` turns
+fn over_edge(d: Design, i: u64) -> f64 {
+    let size = d.pieces[i].lying.bounds().size()
+    (size.x - 256.0).max(size.y - 256.0).max(size.z - 256.0).max(0.0)
+}
+
+test "advice keeps a part on the bed that only just fits" {
+    // a square top of the size of the bed on four legs, modelled askew
+    let s = cad.box(256.0, 256.0, 4.0, .Center(cad.v3(0.0, 0.0, 32.0)))?
+    for x in [-100.0f64, 100.0] { for y in [-100.0f64, 100.0] { s = cad.union(s, cad.box(6.0, 6.0, 31.0, .Center(cad.v3(x, y, 15.5)))?)? } }
+    let map = cad.Affine.turn_x(20.0).then(cad.Affine.turn_y(-25.0)).then(cad.Affine.turn_z(17.0))
+    let d = Design.new(Printer.unmeasured())
+    let _ = d.part("top", s.moved(map)?, .{ print: undone(map) })?
+    let .Some(top) = d.pieces[0].better_print(d.printer)? else { assert false; return }
+    assert top.print.contains("turn_z(")
+    let _ = d.part("again", s.moved(map)?, .{ print: turn_from(top.print)? })?
+    assert over_edge(d, 0) < 1e-4 && over_edge(d, 1) < 1e-4
+    std.test.assert_eq("overhang", d.pieces[1].whole.overhang(OVERHANG_DEGREES)?, 0.0)
+}
+
+test "a part that fits across the bed is told that turn alone" {
+    let d = Design.new(Printer.unmeasured())
+    let _ = d.part("stick", cad.box(300.0, 10.0, 10.0)?)?
+    let .Some(stick) = d.pieces[0].better_print(d.printer)? else { assert false; return }
+    std.test.assert_eq("what it gains", stick.text, "fits the bed")
+    assert stick.print.starts_with("cad.Affine.turn_z(")
+    let _ = d.part("again", cad.box(300.0, 10.0, 10.0)?, .{ print: turn_from(stick.print)? })?
+    assert over_edge(d, 1) == 0.0
+}
+
+test "advice counts the contact that relief leaves" {
+    let d = Design.new(Printer.unmeasured())
+    // 1.7 x 4.9 mm2 are left of its largest side, too little as well
+    let _ = d.part("chip", cad.box(1.0, 2.0, 5.2)?, .{ relief: .By(0.15) })?
+    assert d.pieces[0].better_print(d.printer)? is .None
+    // 9.7 x 1.7 mm2 are left on the largest side of this one, and 9.7 x 0.7 mm2 where it stands
+    let _ = d.part("strip", cad.box(1.0, 10.0, 2.0)?, .{ relief: .By(0.15) })?
+    let .Some(strip) = d.pieces[1].better_print(d.printer)? else { assert false; return }
+    std.test.assert_eq("what it gains", strip.text, "has 16.5 mm2 on the bed, instead of 6.8")
+    let _ = d.part("again", cad.box(1.0, 10.0, 2.0)?, .{ print: turn_from(strip.print)?, relief: .By(0.15) })?
+    assert (d.pieces[2].lying.bed_contact() - 9.7 * 1.7).abs() < 1e-6
 }

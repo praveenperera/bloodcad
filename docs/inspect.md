@@ -130,6 +130,7 @@ choose by your own rule from `ways.all()`:
 | `height` | Height of the part |
 | `margin`, `lean` | How far the center of gravity lies inside of the outline around the contact, in mm, and how far the part can lean before it falls. Of several bodies, the one that falls first |
 | `fit` | Whether it fits the printer. `lay` includes a turn on the bed when only that makes it fit |
+| `bed_turn` | How far `lay` turns the part on the bed to make it fit, in degrees. Mostly 0 |
 | `load_angle` | Angle between the layers and the worst load you named. 0 is along the layers, 90 pulls them apart |
 
 The order comes from steps. Each one keeps the directions that pass, or that are about as
@@ -150,7 +151,11 @@ what is about as good.
 
 `ways.clearly_better()` gives the best way only when turning the part is worth it: the present
 way does not fit, stand or hold on, or at least half of the support goes, and that is 10% of
-the volume of the part or more. The [kit](models.md#checks) shows it as a tip.
+the volume of the part or more. It also gives the present way when
+the part fits only after a turn on the bed. The [kit](models.md#checks) shows it as a tip.
+
+`ways.with_contact({ way => … })` chooses once more by your own measure of the contact, such as
+that of a narrower first layer. Give `None` for a way that cannot be printed.
 
 What it does not know:
 
