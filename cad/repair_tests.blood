@@ -60,9 +60,11 @@ test "holes are closed and reported, wide ones are refused" {
     // one triangle missing, a whole face missing, and two faces that meet at an edge
     let cases: Vec<Vec<u64>> = [[0], [0, 1], [0, 1, 2, 3]]
     for skip in cases {
-        let r = repair_input(s, skip, [])?.repair()?
+        let r = repair_input(s, skip, [])?.repair(.{ largest_doubt: 1.0 })?
         assert whole(r) && r.report.holes.len() == 1 && near(r.report.area_after, r.solid.area(), 1e-9)
         if skip.len() < 4 { assert near(r.solid.volume(), 64.0, 1e-9) && near(r.report.holes[0].area, 8.0 * skip.len().to_f64(), 1e-9) }
+        // without two faces the rim fits a wedge as well as a cube
+        assert ((try repair_input(s, skip, [])?.repair()).err() == .Some(InspectError.UncertainVolume)) == (skip.len() == 4)
         assert (try repair_input(s, skip, [])?.repair(.{ largest_hole: 4.0 })).err() == .Some(InspectError.HoleTooLarge)
     }
     // the ring between two walls is one hole with an island, not two covers on top of each other
@@ -280,7 +282,7 @@ test "a patch missing from a drum is covered without flat triangles" {
                 for c in [a, b, b + 16, a, b + 16, a + 16] { corners.push(c) }
             }
         }
-        let r = Mesh.new(points.clone(), move corners)?.repair(.{ largest_hole: 30.0 })?
+        let r = Mesh.new(points.clone(), move corners)?.repair(.{ largest_hole: 30.0, largest_doubt: 0.2 })?
         assert whole(r) && r.report.holes.len() == 1
         // a flat cover from rim to rim is the least that can be, and the drum is the most
         let drum = 16.0 * 32.0 * sin_cos_degrees(22.5).0 * 12.0

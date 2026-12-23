@@ -95,11 +95,23 @@ It closes holes up to 10 mm wide and drops only pieces without volume, unless
 `RepairOptions` say otherwise. If the result would still be open, inside out or pass
 through itself, the repair fails.
 
-12,000 solids with shaken points, turned, doubled and up to two missing triangles were
-repaired and judged by `check`. Two were refused, both boxes without two of their twelve
-triangles. A third box like that came back closed, but with 17% less volume, because a
-cover over a corner cannot know what was there. All others got the right volume. So look
-at `holes` in the report when a file had wide ones.
+The cover of a hole is a guess. `volume_doubt` in the report says how far apart the
+volumes are that fit the hole: every way to span the points of its rim, the faces
+around it drawn on until they meet, and a tube to another hole that faces it. When
+all holes together leave open more than 1% of the volume, the repair fails with
+`UncertainVolume`. `RepairOptions.largest_doubt` changes that share, and
+`std.f64.INFINITY` always gives the solid with its report.
+
+A missing triangle, a missing face between parallel walls and a small hole in a round
+wall pass. A box without two triangles over an edge, a lost corner and the lost wall of
+a bore are refused.
+
+12,000 good solids lost some triangles and were repaired. After one or two lost triangles
+each result had the right volume within its doubt or was refused. After losing all
+triangles around one point, none was off by more than 1% without being refused. After
+losing a larger patch, 5 of 3,000 were off by 9% without a word, each with about half of
+its triangles gone. What stood on a missing face, such as a pin, leaves no trace either.
+So look at `holes` in the report when a file had wide ones.
 
 ## Colors
 

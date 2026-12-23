@@ -1,0 +1,153 @@
+namespace cad
+
+/// Main directions of the planes around a hole with less weight than this share of all say nothing about where
+/// the planes meet. Walls that lean by less than about 8 degrees count as parallel
+const PLANE_SHARE: f64 = 0.02
+
+/// How far apart the volumes are that different covers of a hole give
+///
+/// `sides` are the open sides around the hole, those of holes within a ring too. The cover holds the
+/// corners from `first` on
+fn RepairBench.cover_doubt(b: RepairBench, rim: HoleRim, sides: [u64], first: u64, flat: bool) -> f64 {
+    let o = b.rim_middle(sides)
+    let volume: f64 = 0.0
+    for t in (first / 3)..(b.corners.len() / 3) { volume += wedge(o, b.at(3 * t), b.at(3 * t + 1), b.at(3 * t + 2)) }
+    let (low, high) = (volume, volume)
+    // covers over the points of one flat rim are all the same
+    if !flat {
+        let (least, most) = b.cover_range(rim.ids, o)
+        low = low.min(least)
+        high = high.max(most)
+    }
+    if b.meeting_point(sides, o, rim.box.size().len()) is .Some(tip) {
+        let fan: f64 = 0.0
+        // a cover runs along an open side the other way
+        for h in sides { fan += wedge(o, b.at(after(h)), b.at(h), tip) }
+        low = low.min(fan)
+        high = high.max(fan)
+    }
+    high - low
+}
+
+/// The signed volume between `o` and a triangle
+fn wedge(o: V3, p: V3, q: V3, r: V3) -> f64 { p.minus(o).dot(q.minus(o).cross(r.minus(o))) / 6.0 }
+
+/// The middle of the sides, by their length
+fn RepairBench.rim_middle(b: RepairBench, sides: [u64]) -> V3 {
+    let sum = ORIGIN
+    let length: f64 = 0.0
+    for h in sides {
+        let n = b.at(after(h)).minus(b.at(h)).len()
+        sum = sum.plus(b.at(h).plus(b.at(after(h))).times(n / 2.0))
+        length += n
+    }
+    if length > 0.0 { sum.times(1.0 / length) } else { b.at(sides[0]) }
+}
+
+/// The least and the most volume between `o` and a cover that uses the points of the rim only
+///
+/// Some of those covers pass through the rest of the surface, so the true range can be smaller
+fn RepairBench.cover_range(b: RepairBench, ids: [u64], o: V3) -> (f64, f64) {
+    let n = ids.len()
+    // the range over corners i to k is at i * n + k
+    let least: Vec<f64> = Vec.filled(n * n, 0.0)
+    let most: Vec<f64> = Vec.filled(n * n, 0.0)
+    for span in 2..n {
+        for i in 0..(n - span) {
+            let k = i + span
+            let (low, high): (f64, f64) = (std.f64.INFINITY, -std.f64.INFINITY)
+            for j in (i + 1)..k {
+                let own = wedge(o, b.points[ids[i]], b.points[ids[j]], b.points[ids[k]])
+                low = low.min(least[i * n + j] + least[j * n + k] + own)
+                high = high.max(most[i * n + j] + most[j * n + k] + own)
+            }
+            least[i * n + k] = low
+            most[i * n + k] = high
+        }
+    }
+    (least[n - 1], most[n - 1])
+}
+
+/// Where the faces around a hole meet when they are drawn on across it, as close to all of them as possible
+///
+/// Along a direction that all faces share, as between parallel walls, it stays at `o`. `None` when they
+/// meet farther away than the hole is wide, or on the side that they come from
+fn RepairBench.meeting_point(b: RepairBench, sides: [u64], o: V3, width: f64) -> Option<V3> {
+    let planes = Moments.zero()
+    let right = ORIGIN
+    let total: f64 = 0.0
+    for h in sides {
+        let n = b.normal_at(h)
+        let from = b.at(h)
+        let weight = b.at(after(h)).minus(from).len()
+        planes.add(n, weight)
+        right = right.plus(n.times(weight * n.dot(from.minus(o))))
+        total += weight
+    }
+    let tip = o
+    for m in planes.main_axes() { if m.value > PLANE_SHARE * total { tip = tip.plus(m.axis.times(m.axis.dot(right) / m.value)) } }
+    if tip.minus(o).len() > width { return .None }
+    for h in sides {
+        let away = b.at(after(h)).minus(b.at(h)).unit().cross(b.normal_at(h))
+        if tip.minus(b.at(h)).dot(away) < -FACE_FLAT { return .None }
+    }
+    .Some(tip)
+}
+
+/// The unit normal of the triangle that side `h` belongs to
+fn RepairBench.normal_at(b: RepairBench, h: u64) -> V3 {
+    let t = h / 3 * 3
+    b.at(t + 1).minus(b.at(t)).cross(b.at(t + 2).minus(b.at(t))).unit()
+}
+
+/// A hole as another one sees it. `area` points out of the cover and is as long as the cover is large
+struct HoleShape { middle: V3, area: V3, sides: Vec<u64> }
+
+/// For each hole, half the volume of the largest tube that could join it to another one
+///
+/// Two covers close the wall of a lost bore, or the ends of a ring with a piece missing, just as well as a tube
+/// from rim to rim does. Both holes have the same largest tube when they belong together
+fn RepairBench.tunnel_doubt(b: RepairBench, holes: [HoleShape]) -> Vec<f64> {
+    let most: Vec<f64> = Vec.filled(holes.len(), 0.0)
+    for i in 0..holes.len() {
+        for k in 0..i {
+            let half = b.tunnel_volume(holes[i], holes[k]) / 2.0
+            most[i] = most[i].max(half)
+            most[k] = most[k].max(half)
+        }
+    }
+    most
+}
+
+/// The volume of a tube between two holes, or 0 when none can lead from one to the other
+fn RepairBench.tunnel_volume(b: RepairBench, p: HoleShape, q: HoleShape) -> f64 {
+    let way = q.middle.minus(p.middle)
+    let length = way.len()
+    let (first, last) = (p.area.len(), q.area.len())
+    if length == 0.0 || first.min(last) * TUBE_TAPER < first.max(last) || first == 0.0 { return 0.0 }
+    let along = way.times(1.0 / length)
+    // the covers look at each other or away from each other
+    let (leave, arrive) = (p.area.dot(along) / first, -q.area.dot(along) / last)
+    if !(leave > TUBE_LEAN && arrive > TUBE_LEAN || leave < -TUBE_LEAN && arrive < -TUBE_LEAN) { return 0.0 }
+    if !b.leads_on(p, along) || !b.leads_on(q, along.times(-1.0)) { return 0.0 }
+    let (a, z) = (first * leave.abs(), last * arrive.abs())
+    length * (a + z + (a * z).sqrt()) / 3.0
+}
+
+/// How many times larger one end of a tube may be than the other
+const TUBE_TAPER: f64 = 4.0
+
+/// The least cosine between a tube and the direction of the holes at its ends
+const TUBE_LEAN: f64 = 0.5
+
+/// Whether a tube along `way` leads away from most of the faces around a hole, and not back over them
+///
+/// A lost triangle at the edge of a box has two sides at the walls, and they are always longer than its third
+fn RepairBench.leads_on(b: RepairBench, hole: HoleShape, way: V3) -> bool {
+    let (on, back): (f64, f64) = (0.0, 0.0)
+    for h in hole.sides {
+        let side = b.at(after(h)).minus(b.at(h))
+        if way.dot(side.unit().cross(b.normal_at(h))) > -0.01 { on += side.len() } else { back += side.len() }
+    }
+    on > back
+}

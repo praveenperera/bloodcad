@@ -3,16 +3,22 @@ namespace cad
 /// Most corners of a hole that does not lie in one plane
 const HOLE_CORNERS: u64 = 200
 
-/// An open border. The points run so that a cover over the hole has them counterclockwise from outside
-struct HoleRim { ids: Vec<u64>, turn: V3, box: Bounds }
+/// An open border. The points run so that a cover over the hole has them counterclockwise from outside.
+/// `sides[i]` is the open side that runs from the point after `ids[i]` back to it
+struct HoleRim { ids: Vec<u64>, sides: Vec<u64>, turn: V3, box: Bounds }
+
+/// A point on the way around a hole, and the open side that leads on from it
+@derive(Copy) struct RimStep { id: u64, side: u64 }
 
 /// Closes every hole, or fails without having closed any of the wide ones
 fn RepairBench.fill_holes(mut b: RepairBench, widest: f64) fails { InspectError } {
     let rims = b.hole_rims()?
+    let first_hole = b.report.holes.len()
     for r in rims { if !(r.box.size().len() <= widest * 1.000001) { fail .HoleTooLarge } }
     let done: Vec<bool> = Vec.filled(rims.len(), false)
     let order: Vec<(f64, u64)> = [(-rims[i].turn.len(), i) for i in 0..rims.len()]
     order.sort_by { x, y => by_key(x, y) }
+    let shapes: Vec<HoleShape> = []
     for o in order {
         if done[o.1] { continue }
         done[o.1] = true
@@ -21,6 +27,8 @@ fn RepairBench.fill_holes(mut b: RepairBench, widest: f64) fails { InspectError 
         let level = b.points[rim.ids[0]].dot(normal)
         let flat = normal.len() > 0.0 && rim.ids.all { i => (b.points[i].dot(normal) - level).abs() <= FACE_FLAT }
         let before_corners = b.corners.len()
+        let sides = rim.sides.clone()
+        let turn = rim.turn
         if flat {
             // a missing ring has a second border inside the first, and the cover must leave that open
             let loops: Vec<Vec<u64>> = [rim.ids.clone()]
@@ -36,18 +44,24 @@ fn RepairBench.fill_holes(mut b: RepairBench, widest: f64) fails { InspectError 
                 if within.any({ k => k != i && b.rim_surrounds(rims[k].ids, normal, rims[i].ids) }) { continue }
                 done[i] = true
                 loops.push(rims[i].ids.clone())
+                for h in rims[i].sides { sides.push(h) }
+                turn = turn.plus(rims[i].turn)
             }
             b.cover_flat(loops, normal)
         } else {
             if rim.ids.len() > HOLE_CORNERS { fail .HoleTooLarge }
             b.cover_bent(rim.ids)
         }
+        let volume_doubt = b.cover_doubt(rim, sides, before_corners, flat)
         let area: f64 = 0.0
         for t in (before_corners / 3)..(b.corners.len() / 3) {
             area += b.at(3 * t + 1).minus(b.at(3 * t)).cross(b.at(3 * t + 2).minus(b.at(3 * t))).len() / 2.0
         }
-        b.report.holes.push(FilledHole { center: rim.box.center(), width: rim.box.size().len(), area })
+        b.report.holes.push(FilledHole { center: rim.box.center(), width: rim.box.size().len(), area, volume_doubt })
+        shapes.push(HoleShape { middle: b.rim_middle(sides), area: turn.times(0.5), sides })
     }
+    let between = b.tunnel_doubt(shapes)
+    for i in 0..shapes.len() { b.report.holes[first_hole + i].volume_doubt += between[i] }
 }
 
 /// Follows the open sides around each hole
@@ -57,12 +71,12 @@ fn RepairBench.hole_rims(b: RepairBench) -> Vec<HoleRim> fails { InspectError } 
     let seen: Vec<bool> = Vec.filled(b.corners.len(), false)
     for start in 0..b.corners.len() {
         if seen[start] || partner[start] is .Some(_) { continue }
-        let ids: Vec<u64> = []
+        let walk: Vec<RimStep> = []
         let h = start
         loop {
             seen[h] = true
             // the cover runs along the open side the other way
-            ids.push(b.corners[after(h)])
+            walk.push(RimStep { id: b.corners[after(h)], side: h })
             // turning around the start of the side through the triangles leads to the open side before it
             let k = before(h)
             loop {
@@ -73,35 +87,36 @@ fn RepairBench.hole_rims(b: RepairBench) -> Vec<HoleRim> fails { InspectError } 
             if h == start { break }
             if seen[h] { fail .BranchingEdge }
         }
-        for ids in simple_loops(ids) { rims.push(b.rim_of(ids)?) }
+        for steps in simple_loops(walk) { rims.push(b.rim_of(steps)?) }
     }
     rims
 }
 
-fn RepairBench.rim_of(b: RepairBench, ids: [u64]) -> HoleRim fails { InspectError } {
+fn RepairBench.rim_of(b: RepairBench, steps: [RimStep]) -> HoleRim fails { InspectError } {
+    let ids = [s.id for s in steps]
     // two sides between the same points have no area to cover
     if ids.len() < 3 { fail .BranchingEdge }
     let turn = ORIGIN
     let o = b.points[ids[0]]
     for i in 0..ids.len() { turn = turn.plus(b.points[ids[i]].minus(o).cross(b.points[ids[(i + 1) % ids.len()]].minus(o))) }
     let places = [b.points[i] for i in ids]
-    HoleRim { ids: ids.to_vec(), turn, box: Bounds.of(places) }
+    HoleRim { ids, sides: [s.side for s in steps], turn, box: Bounds.of(places) }
 }
 
 /// Cuts a walk where it comes back to a point, as between two holes that share a corner
-fn simple_loops(walk: [u64]) -> Vec<Vec<u64>> {
-    let out: Vec<Vec<u64>> = []
-    let open: Vec<u64> = []
+fn simple_loops(walk: [RimStep]) -> Vec<Vec<RimStep>> {
+    let out: Vec<Vec<RimStep>> = []
+    let open: Vec<RimStep> = []
     let at: Map<u64, u64> = Map.new()
-    for id in walk {
-        if at.lookup(id) is .Some(from) {
+    for step in walk {
+        if at.lookup(step.id) is .Some(from) {
             let mine = [open[i] for i in from..open.len()]
-            for i in mine { at.remove(i) }
+            for s in mine { at.remove(s.id) }
             open.truncate(from)
             out.push(mine)
         }
-        at.insert(id, open.len())
-        open.push(id)
+        at.insert(step.id, open.len())
+        open.push(step)
     }
     out.push(open)
     out

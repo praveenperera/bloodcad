@@ -8,10 +8,24 @@ namespace cad
     pub largest_hole: f64 = 10.0
     /// Separate surfaces that enclose less than this are dropped, in mm3
     pub smallest_piece: f64 = 0.0
+    /// How much of the volume the covers of holes may leave open, as a share. With more doubt the repair fails
+    /// with `UncertainVolume`. Take `std.f64.INFINITY` to get the solid anyway, and read `volume_doubt`
+    pub largest_doubt: f64 = 0.01
 }
 
 /// A hole that the repair closed
-@derive(Copy) pub struct FilledHole { pub center: V3, pub width: f64, pub area: f64 }
+@derive(Copy) pub struct FilledHole {
+    pub center: V3
+    pub width: f64
+    pub area: f64
+    /// How much the volume differs between the covers that fit this hole, in mm3
+    ///
+    /// It compares every way to span the points of the rim, and the faces around the hole drawn on until
+    /// they meet, as at a lost corner. Two holes that a tube could join, as when the wall of a bore is
+    /// lost, share the volume of that tube. It is 0 for a flat hole in a flat face or between parallel
+    /// walls. Something that stood on the missing face leaves no trace, so 0 is no proof
+    pub volume_doubt: f64
+}
 
 /// A separate surface that the repair left out
 @derive(Copy) pub struct DroppedPiece { pub center: V3, pub volume: f64, pub triangles: u64 }
@@ -39,6 +53,8 @@ pub struct RepairReport {
     /// is only an estimate
     pub volume_before: f64
     pub volume_after: f64
+    /// The doubt of all holes together, in mm3
+    pub volume_doubt: f64
     pub area_before: f64
     pub area_after: f64
 }
@@ -126,11 +142,13 @@ pub fn Mesh.is_empty(m: Mesh) -> bool { m.triangle_count() == 0 }
 /// point of the other side lies on them, turns triangles to face the same way, closes holes, drops tiny
 /// pieces and joins bodies that run into each other. Where a step has nothing to do, it changes nothing.
 /// The result is closed, faces outward and does not pass through itself. When that cannot be reached,
-/// the repair fails, and it never gives back a damaged solid
+/// the repair fails, and it never gives back a damaged solid. It also fails when the holes leave open
+/// what the volume was
 ///
 /// brepjs calls this `autoHeal`
 pub fn Mesh.repair(m: Mesh, options: RepairOptions = RepairOptions {}) -> Repaired fails { InspectError } {
-    if !(options.weld >= 0.0 && options.weld <= 1.0 && options.largest_hole >= 0.0 && options.smallest_piece >= 0.0) {
+    if !(options.weld >= 0.0 && options.weld <= 1.0 && options.largest_hole >= 0.0 && options.smallest_piece >= 0.0
+        && options.largest_doubt >= 0.0) {
         fail .BadNumber
     }
     if m.triangle_count() == 0 { fail .Empty }
@@ -138,7 +156,7 @@ pub fn Mesh.repair(m: Mesh, options: RepairOptions = RepairOptions {}) -> Repair
         points: m.points.clone(), corners: m.corners.clone(),
         report: RepairReport {
             welded: 0, farthest_move: 0.0, collapsed: 0, copies: 0, split_edges: 0, flipped: 0, holes: [], dropped: [], joined: 0,
-            was_closed: is_closed(m.corners), volume_before: 0.0, volume_after: 0.0, area_before: 0.0, area_after: 0.0,
+            was_closed: is_closed(m.corners), volume_before: 0.0, volume_after: 0.0, volume_doubt: 0.0, area_before: 0.0, area_after: 0.0,
         },
         turned: [],
     }
@@ -166,6 +184,8 @@ pub fn Mesh.repair(m: Mesh, options: RepairOptions = RepairOptions {}) -> Repair
     let RepairBench { report, .. } = move bench
     report.volume_after = solid.volume()
     report.area_after = solid.area()
+    for hole in report.holes { report.volume_doubt += hole.volume_doubt }
+    if report.volume_doubt > options.largest_doubt * report.volume_after { fail .UncertainVolume }
     Repaired { solid, report }
 }
 
