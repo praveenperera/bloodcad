@@ -50,6 +50,8 @@ test "the end of a tongue can have a gap of its own" {
     assert near(made.back.volume(), 20.0 * (30.0 * 3.0 + 8.0 * 1.4), 0.01)
     assert near(made.front.volume(), 20.0 * (8.6 * 1.4 + 21.1 * 3.0), 0.01) && near(made.front.bounds().low.x, 0.3, 1e-6)
     assert lap_told(plate, LapSpec { tip_gap: .Some(0.0), ..lap_spec(plate, lap_across(0.0)?, lap_across(8.0)?)? })? == "small tip gap"
+    // the wall ends 22 mm behind the tongue
+    for tip in [22.0f64, 40.0] { assert lap_told(plate, LapSpec { tip_gap: .Some(tip), ..lap_spec(plate, lap_across(0.0)?, lap_across(8.0)?)? })? == "end missed" }
 }
 test "the room reaches to the end of a wide gap on a wall of narrow facets" {
     // half of a tube around y, whose facets are about 1 mm wide, so the tongue has to pass many of them

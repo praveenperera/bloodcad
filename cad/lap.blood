@@ -31,7 +31,7 @@ pub struct LapPieces {
 @derive(Copy, std.Show) pub enum LapError {
     /// The plane of the cut has nothing of the wall on one side
     CutMissed
-    /// The plane where the tongue stops has nothing of the wall in front of it, or the chosen faces end before it
+    /// Nothing of the wall is left in front of the tongue and the gap at its end, or the chosen faces end before that
     EndMissed
     /// Both planes meet in the wall, or the plane of the end lies behind the cut there
     PlanesMeet { at: V3 }
@@ -67,6 +67,8 @@ pub fn split_lap(wall: Solid, spec: LapSpec) -> LapPieces fails { FeatureError, 
     let (tongue, room) = (lap_layer(wall, faces, t, spec.tolerance)?, lap_layer(wall, faces, t + c, spec.tolerance)?)
     // the start of the front piece, and the end of its room
     let (start, stop) = (spec.at.ahead(gap)?, spec.end.ahead(tip)?)
+    // a room that is open at its far end would leave only the thin wall over it
+    if wall.halved(stop)?.front is .None { fail LapError.EndMissed }
     lap_cover(wall, spec, faces, t + c, slack, start, stop)?
     // each piece is one cut with one tool, so no Boolean ends on the faces of an earlier one
     let back = core(try cut(wall, core(try cut(half_space(wall, spec.at)?, core(try cut(tongue, half_space(wall, spec.end)?))?))?))?.proven()?

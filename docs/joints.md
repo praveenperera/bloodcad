@@ -333,7 +333,7 @@ The result is measured. `LapError` says what is wrong, and where in the wall:
 
 | Error | What to change |
 | --- | --- |
-| `CutMissed`, `EndMissed` | A plane passes beside the wall, or the chosen side stops before `end` |
+| `CutMissed`, `EndMissed` | A plane passes beside the wall, the chosen side stops before `end`, or the gap at the end of the tongue leaves no wall in front of it |
 | `PlanesMeet` | The planes cross in the wall, or `end` lies behind `at`. Move or turn `end` |
 | `CannotFollow` | The wall bends too tightly there. Use a thinner tongue |
 | `Thin` | Less than 0.8 mm are left of the tongue or of the wall over it, or nothing at all. A pocket over the tongue or a hole near the cut does this too. Beside a rim or a hole, the wall may be round, or beveled by up to 45 degrees |
