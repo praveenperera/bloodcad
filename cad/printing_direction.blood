@@ -67,6 +67,8 @@ pub fn PrintDirection.fits(d: PrintDirection) -> bool { d.fit is .Fits }
     /// Its contact is at least `PrintRules.least_first_layer`
     HoldsOn
     By { goal: PrintGoal }
+    /// All goals once more, with next to no room for what is about as good
+    Closely
 }
 
 /// One step of the choice: `left` of `among` directions passed `rule`
@@ -101,7 +103,8 @@ pub fn PrintDirections.present(d: PrintDirections) -> PrintDirection {
 ///    degrees, contact within 10%, and the height
 ///
 /// When nothing passes step 1, all directions stay. When nothing passes step 2 or 3, those stay that come closest.
-/// Of several that are left at the end, the present one wins, and otherwise the one with the largest face. The solid does not need to lie on the bed.
+/// Of several that are left at the end, the present one wins. Otherwise the goals decide once more, with next to no
+/// room for what is about as good. The solid does not need to lie on the bed
 ///
 /// It knows shapes only. It has no numbers for strength, and does not see that a bridge needs no support
 pub fn Solid.print_directions(s: Solid, rules: DirectionRules = DirectionRules {}) -> PrintDirections fails { InspectError } {
@@ -144,15 +147,28 @@ fn DirectionRules.all_goals(r: DirectionRules) -> Vec<PrintGoal> {
 const SUPPORT_SLACK: f64 = 0.01
 /// Loads run along the layers as well as the best ones do within this many degrees
 const ANGLE_SLACK: f64 = 5.0
-/// Contact is as good as the most when it is at least this share of it
-const CONTACT_SLACK: f64 = 0.9
+/// Contact is as good as the most when it is less by no more than this share
+const CONTACT_SLACK: f64 = 0.1
 /// Heights this close are the same, in mm
 const HEIGHT_SLACK: f64 = 0.01
+/// The share of all this room that is left when the goals decide once more, enough for rounding
+const CLOSE: f64 = 0.01
+
+/// The least worth for a goal that is about as good as `most`
+fn PrintGoal.good_enough(g: PrintGoal, most: f64, volume: f64, room: f64) -> f64 {
+    match g {
+        .LeastSupport => most - SUPPORT_SLACK * room * volume
+        .AlongLayers => most - ANGLE_SLACK * room
+        .MostContact => most * (1.0 - CONTACT_SLACK * room)
+        .Lowest => most - HEIGHT_SLACK * room
+    }
+}
 
 /// The best of the directions numbered in `open`, and the steps that led to it
 fn best_direction(ways: [PrintDirection], open: [u64], goals: [PrintGoal], rules: DirectionRules, volume: f64) -> (u64, Vec<DirectionStep>) {
     let tests: Vec<DirectionTest> = [.Fits, .Stands, .HoldsOn]
     for g in goals { tests.push(.By(g)) }
+    tests.push(.Closely)
     let left = open.to_vec()
     let steps: Vec<DirectionStep> = []
     for rule in tests {
@@ -160,23 +176,27 @@ fn best_direction(ways: [PrintDirection], open: [u64], goals: [PrintGoal], rules
             .Fits => [i for i in left if ways[i].fits()]
             .Stands => [i for i in left if ways[i].margin > 0.0 && ways[i].lean >= rules.least_lean]
             .HoldsOn => [i for i in left if ways[i].contact >= rules.print.least_first_layer]
-            .By { goal } => near_best(left, { i => ways[i].worth(goal) }, { most => match goal {
-                .LeastSupport => most - SUPPORT_SLACK * volume
-                .AlongLayers => most - ANGLE_SLACK
-                .MostContact => most * CONTACT_SLACK
-                .Lowest => most - HEIGHT_SLACK
-            } })
+            .By { goal } => near_best(left, { i => ways[i].worth(goal) }, { most => goal.good_enough(most, volume, 1.0) })
+            // of about equal ways, nobody has to turn the part. Blood 0.0.19 compiles for minutes without the clone
+            .Closely => if left.any({ i => ways[i].present }) { left.clone() } else { closest(ways, left, goals, volume) }
         }
         steps.push(DirectionStep { rule, among: left.len(), left: passed.len() })
         left = if passed.len() > 0 { passed } else {
             match rule {
                 .Stands => near_best(left, { i => ways[i].lean }, { most => most - ANGLE_SLACK / 5.0 })
-                .HoldsOn => near_best(left, { i => ways[i].contact }, { most => most * CONTACT_SLACK })
+                .HoldsOn => near_best(left, { i => ways[i].contact }, { most => most * (1.0 - CONTACT_SLACK) })
                 _ => left
             }
         }
     }
     (left[0], steps)
+}
+
+/// Those of the directions numbered in `open` that are the best by all goals in turn
+fn closest(ways: [PrintDirection], open: [u64], goals: [PrintGoal], volume: f64) -> Vec<u64> {
+    let left = open.to_vec()
+    for goal in goals { left = near_best(left, { i => ways[i].worth(goal) }, { most => goal.good_enough(most, volume, CLOSE) }) }
+    left
 }
 
 /// The numbers in `open` whose worth is at least what `least` makes of the greatest worth
@@ -210,8 +230,16 @@ const NEAR_WAY: f64 = 0.985
 fn Solid.upward_choices(s: Solid) -> Vec<Direction> fails { InspectError } {
     let ups: Vec<V3> = [v3(0.0, 0.0, 1.0)]
     for n in s.hull_sides()? { if !ups.any({ u => u.dot(n) < -SAME_WAY }) { ups.push(n.times(-1.0)) } }
-    let flat = SideAreas { sides: [], most: std.u64.MAX }
-    for f in s.topology()?.faces() { if f.kind() is .Flat { outward } { flat.add(outward.vector(), f.area()) } }
+    let faces: Vec<(f64, u64)> = []
+    let looks: Vec<V3> = []
+    for f in s.topology()?.faces() { if f.kind() is .Flat { outward } {
+        faces.push((-f.area(), looks.len()))
+        looks.push(outward.vector())
+    } }
+    faces.sort_by { a, b => by_key(a, b) }
+    // every triangle of a scan is a face of its own, and the ones that find no room are small
+    let flat = SideAreas { sides: [], most: SIDES_ADDED }
+    for f in faces { flat.add(looks[f.1], -f.0) }
     for n in flat.largest(FACES_TRIED) {
         // the same way over a face of the hull is measured more exactly there
         if !ups.any({ u => u.dot(n) < -LIKE_WAY }) { ups.push(n.times(-1.0)) }
@@ -229,15 +257,15 @@ fn Solid.hull_sides(s: Solid) -> Vec<V3> fails { InspectError } {
     let order: Vec<(f64, u64)> = [(-turns[t].len(), t) for t in 0..turns.len()]
     order.sort_by { a, b => by_key(a, b) }
     // the largest triangles come first, so the ones that find no room are small
-    let sides = SideAreas { sides: [], most: HULL_SIDES }
+    let sides = SideAreas { sides: [], most: SIDES_ADDED }
     for o in order { sides.add(turns[o.1].unit(), -o.0) }
     let out: Vec<V3> = []
-    for n in sides.largest(HULL_SIDES) { if out.len() < FACES_TRIED && !out.any({ k => k.dot(n) > NEAR_WAY }) { out.push(n) } }
+    for n in sides.largest(SIDES_ADDED) { if out.len() < FACES_TRIED && !out.any({ k => k.dot(n) > NEAR_WAY }) { out.push(n) } }
     out
 }
 
-/// Sides of the hull that are put together from its triangles
-const HULL_SIDES: u64 = 256
+/// How many sides are put together from the largest triangles of the hull, or from the largest faces
+const SIDES_ADDED: u64 = 256
 
 /// Areas that look the same way, added up for up to `most` ways
 struct SideAreas { sides: Vec<(V3, f64)>, most: u64 }
@@ -363,7 +391,7 @@ pub fn PrintDirections.why(d: PrintDirections) -> str {
     if out.len() == 1 {
         out.push(if d.ways.len() == 1 { "There is no other direction to compare." } else { "The ${d.ways.len()} directions compared are about as good as each other." })
     } else if left > 1 {
-        out.push(if best.present { "Of these $left, it is the present one." } else { "Of these $left, it has the largest face down." })
+        out.push(if best.present { "Of these $left, it is the present one." } else { "Of these $left, which are equal, it is the first." })
     }
     std.text.join(out, " ")
 }
@@ -381,13 +409,15 @@ fn PrintDirection.told(d: PrintDirection, step: DirectionStep, first: bool) -> s
             "$who ${if one { "has" } else { "have" }} enough contact with the bed."
         }
         .By { goal } => match goal {
-            .LeastSupport => if d.support <= 0.0 { "$who ${if one { "needs" } else { "need" }} no support." } else {
-                "$who ${if one { "needs" } else { "need" }} the least support, here ${brief(d.support)} mm3."
+            // several passed when they are about as good as the best, which this one may not be
+            .LeastSupport => if one && d.support <= 0.0 { "$who needs no support." } else {
+                "$who ${if one { "needs" } else { "need about" }} the least support, here ${if d.support <= 0.0 { "none" } else { "${brief(d.support)} mm3" }}."
             }
-            .AlongLayers => "$who ${if one { "has" } else { "have" }} the loads closest to the layers, here within ${brief(d.load_angle ?? 0.0)} degrees."
-            .MostContact => "$who ${if one { "has" } else { "have" }} the most contact with the bed, here ${brief(d.contact)} mm2."
+            .AlongLayers => "$who ${if one { "has" } else { "have" }} the loads ${if one { "" } else { "about " }}closest to the layers, here within ${brief(d.load_angle ?? 0.0)} degrees."
+            .MostContact => "$who ${if one { "has" } else { "have about" }} the most contact with the bed, here ${brief(d.contact)} mm2."
             .Lowest => "$who ${if one { "is" } else { "are" }} the lowest, here ${brief(d.height)} mm."
         }
+        .Closely => "$who ${if one { "is" } else { "are" }} the best when the same numbers are compared closely."
     }
 }
 

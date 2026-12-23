@@ -144,7 +144,9 @@ good as the best of those left:
 7. `Lowest`
 
 `goals` puts what matters most to you first among steps 4 to 7. When nothing passes step 2
-or 3, those stay that come closest, and `why` says so. Of equals, the present way wins.
+or 3, those stay that come closest, and `why` says so. When several are left, the present
+way wins. If it is not among them, steps 4 to 7 decide once more, with 1% of the room for
+what is about as good.
 
 What it does not know:
 
@@ -158,8 +160,8 @@ What it does not know:
 - Other tilts. A part that prints best at 30 degrees on no face at all is not found
 
 Nothing was printed to test the order. The numbers agree with a separate computation on
-30,000 random parts, half of them rounded as in a file, and `support` on 23,000 of them. A
-part of 370,000 triangles takes about 3 seconds.
+30,000 random parts, half of them rounded as in a file, and `support` on 22,000 of them. A
+part of 370,000 triangles takes about 3 seconds, and a rough scan of 400,000 about 9.
 
 ## Repair
 

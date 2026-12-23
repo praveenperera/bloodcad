@@ -18,7 +18,7 @@ test "a bracket stays as it is, and lies on its side when both legs are pulled" 
     let d = s.print_directions()?
     let best = d.best()
     assert best.present && near(best.contact, 1200.0, 1e-9) && best.support == 0.0 && best.places.is_empty() && near(best.height, 40.0, 1e-9)
-    assert d.why() == "Leave the part as it is. Of 7 directions, 5 stand without falling over. Of these 5, 4 have enough contact with the bed. Of these 4, 2 have the most contact with the bed, here 1200 mm2. Of these 2, it is the present one."
+    assert d.why() == "Leave the part as it is. Of 7 directions, 5 stand without falling over. Of these 5, 4 have enough contact with the bed. Of these 4, 2 have about the most contact with the bed, here 1200 mm2. Of these 2, it is the present one."
     // the two legs bend along x and along z, and only on its side do the layers run along both
     let loads: Vec<Direction> = [X_AXIS, Z_AXIS]
     let strong = s.print_directions(.{ loads: loads.clone() })?
@@ -88,6 +88,24 @@ test "the printer decides first, and when nothing is good the closest wins" {
     // a cube is as good as it gets
     let dice = box(20.0, 20.0, 20.0)?.print_directions()?
     assert dice.best().present && dice.all().len() == 6 && dice.why() == "Leave the part as it is. The 6 directions compared are about as good as each other."
+}
+
+test "of about equal directions the one with the better numbers wins" {
+    // one of the two large sides has a shallow pocket, which the convex hull does not see
+    let pocket = box(28.0, 28.0, 1.0, .Center(v3(0.0, 0.0, -45.0)))?
+    let s = cut(box(100.0, 100.4, 90.0, .Center(ORIGIN))?, pocket)?.moved(Affine.turn_x(25.0).then(Affine.turn_y(15.0)))?
+    let d = s.print_directions()?
+    let best = d.best()
+    assert near(best.contact, 10040.0, 1e-6) && best.support == 0.0 && near(best.height, 90.0, 1e-9)
+    // the pocket has a ceiling of 784 mm2, 0.5 mm above the bed
+    let second = d.all()[1]
+    assert near(second.contact, 10040.0 - 784.0, 1e-6) && near(second.support, 392.0, 1e-6)
+    let why = d.why()
+    assert why.contains("4 have about the most contact with the bed, here 10040 mm2.") && why.ends_with("Of these 2, 1 is the best when the same numbers are compared closely.")
+    // what one of them needs is not said of both
+    let cube = cut(box(100.0, 100.0, 100.0, .Center(ORIGIN))?, box(20.0, 20.0, 200.0, .Center(ORIGIN))?)?
+    let words = cut(cube, box(60.0, 60.0, 2.0, .Center(v3(0.0, 0.0, 50.0)))?)?.print_directions()?.why()
+    assert words.contains("2 need about the least support, here none.") && !words.contains("need no support")
 }
 
 test "rules without sense are refused" {
