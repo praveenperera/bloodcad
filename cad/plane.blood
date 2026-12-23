@@ -1,0 +1,13 @@
+namespace cad
+
+/// A flat sketch surface with its x direction and normal
+pub struct Plane { origin: Vector, x: Vector, normal: Vector }
+
+/// The horizontal plane at a height
+pub fn plane_xy(z: f64) -> Plane {
+    Plane { origin: Vector { x: 0.0, y: 0.0, z }, x: Vector { x: 1.0, y: 0.0, z: 0.0 }, normal: Vector { x: 0.0, y: 0.0, z: 1.0 } }
+}
+/// The upright plane across the x axis, with sketch x along y and sketch y along z
+pub fn plane_yz(x: f64) -> Plane {
+    Plane { origin: Vector { x, y: 0.0, z: 0.0 }, x: Vector { x: 0.0, y: 1.0, z: 0.0 }, normal: Vector { x: 1.0, y: 0.0, z: 0.0 } }
+}

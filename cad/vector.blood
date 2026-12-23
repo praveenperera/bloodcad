@@ -1,0 +1,6 @@
+namespace cad
+
+@derive(Copy) pub struct Vector { pub x: f64, pub y: f64, pub z: f64 }
+
+fn Vector.plus(a: Vector, b: Vector) -> Vector { Vector { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z } }
+fn Vector.times(a: Vector, k: f64) -> Vector { Vector { x: a.x * k, y: a.y * k, z: a.z * k } }
