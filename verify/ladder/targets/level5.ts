@@ -201,7 +201,7 @@ export const level5: Target[] = [
       volume(disk(20) * 21 - disk(15.3) * 14 - sum(1, 6, 1000, (z) => Math.PI * (10.3 ** 2 - z * z)) - Math.PI * (10.3 ** 2 - 36) * 2 + SCREW(15.3, 14.1), "ring", 0.02, "2% covers curves cut into flat pieces, and thread ends that stop short or run out slowly."),
       holes("screw holes", 4.5, "z", [0, 120, 240].flatMap((a) => [0.2, 1, 5, 5.8].map((z) => around(20, a, z))), "base"), posts("foot", 50, "z", [[0, 0, 3]], "base"), line("foot thickness", [23.5, 0, -5], [23.5, 0, 40], [6], 0.05, "base", FLAT, 5),
       posts("bare post", 27.6, "z", [[0, 0, 7], [0, 0, 15]], "base"), { ...posts("post", 27.6, "z", [[0, 0, 19.5], [0, 0, 23], [0, 0, 27]], "base"), air: 15.15, why: RIDGE },
-      thread("base", 14.4, 3, 1.3, 20.2, 26.8), thread("ring", 14.7, 3, 1.3, 21.7, 28.3),
+      thread("base", 14.4, 3, 1.3, 20.85, 26.15), thread("ring", 14.7, 3, 1.3, 22.35, 27.65),
       points("round cup", CUP(10.4), CUP(10), "The points lie 0.2 mm on either side of the hollow, more than flat pieces cost.", "base"),
       points("round ball", [...CUP(9.8), ...LID(9.8)], [...CUP(10.2), ...LID(10.2)], "The points lie 0.2 mm on either side of the ball, more than flat pieces cost.", "ball"), posts("stem", 8, "z", [[0, 0, 42], [0, 0, 59]], "ball"),
       posts("ring outside", 40, "z", [[0, 0, 18], [0, 0, 37]], "ring"), { ...holes("ring inside", 30.6, "z", [[0, 0, 17.5], [0, 0, 24], [0, 0, 30.5]], "ring"), air: 13.95, why: RIDGE }, holes("opening of the ring", 2 * Math.sqrt(10.3 ** 2 - 36), "z", [[0, 0, 37], [0, 0, 37.8]], "ring"),

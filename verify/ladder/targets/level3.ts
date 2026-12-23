@@ -40,7 +40,7 @@ export const level3: Target[] = [
       posts("jar outside", 60, "z", [[0, 0, 2], [0, 0, 35.5]], "jar"), holes("jar inside", 47, "z", at([3.2, 4, 49, 49.8], [[0, 0]]), "jar"), line("shoulder", [28.7, 0, -5], [28.7, 0, 55], [36], 0.05, "jar", FLAT, 5),
       posts("bare neck", 52, "z", [[0, 0, 36.5]], "jar"), { ...posts("neck", 52, "z", [[0, 0, 39], [0, 0, 43], [0, 0, 48]], "jar"), air: 27.65, why: THREAD },
       posts("lid outside", 64, "z", [[0, 0, 38], [0, 0, 53]], "lid"), { ...holes("lid inside", 56, "z", [[0, 0, 38], [0, 0, 44], [0, 0, 50]], "lid"), air: 26.35, why: THREAD },
-      thread("jar", 26.75, 4, 1.7, 39.5, 47.5), thread("lid", 27.25, 4, 1.7, 41.5, 48),
+      thread("jar", 26.75, 4, 1.7, 40.35, 46.65), thread("lid", 27.25, 4, 1.7, 42.35, 47.15),
       gap("thread, closed", ["jar", "lid"], [0.25, 0.55], "The drawn sizes leave 0.4 mm at the rim and 0.5 mm at the thread. Less than 0.25 mm binds on most printers, and more than 0.55 mm is not a thread of this size."),
       free("lid unscrews", [["jar", "lid"]], 0.25, 30, (t) => ({ lid: unscrew(3.5 * t) }), "The same room as in the closed lid, over three and a half turns. That is more than the thread is long, so the lid ends up free."),
       blocked("lid holds", ["jar", "lid"], 12, { "2 mm straight up": (t) => ({ lid: shift(0, 0, 2 * t) }), "1 mm down": (t) => ({ lid: shift(0, 0, -t) }), "a turn to the right": (t) => ({ lid: unscrew(-t) }) },

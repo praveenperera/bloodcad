@@ -331,13 +331,14 @@ export function check(target: Target, delivery: Delivery, effort: Effort = QUICK
         const cuts = Array.from({ length: lines }, (_, i) => {
           const a = ((i + 0.5) / lines) * 2 * Math.PI, p = fact.radius * Math.cos(a), q = fact.radius * Math.sin(a);
           const at = (up: number): Vec => (fact.axis === "x" ? [x + up, y + p, z + q] : fact.axis === "y" ? [x + q, y + up, z + p] : [x + p, y + q, z + up]);
-          // a ridge that reaches over an end of the line has no width to measure
-          const whole = tree.stretches(at(low), at(high)).filter((s) => s.depth > 0 && s.from > 0 && s.to < high - low - 1e-6);
-          return whole.map((s) => ({ width: s.to - s.from, start: low + (s.from + s.to) / 2 - (pitch * a) / (2 * Math.PI) }));
+          // the line goes on at both ends, so that it holds the whole width of a ridge whose middle is just inside
+          const start = low - fact.width, end = high + fact.width, middle = (s: { from: number; to: number }) => start + (s.from + s.to) / 2;
+          const inside = tree.stretches(at(start), at(end)).filter((s) => s.depth > 0 && middle(s) >= low && middle(s) <= high);
+          return inside.map((s) => ({ width: s.to - s.from, start: middle(s) - (pitch * a) / (2 * Math.PI) }));
         });
-        const all = cuts.flat(), first = all[0]?.start ?? 0, room = fact.width / 2 + 2 * fact.tolerance;
+        const all = cuts.flat(), first = all[0]?.start ?? 0, room = 2 * fact.tolerance;
         if (cuts.some((cut) => cut.length === 0)) return say(false, "no ridge on some sides");
-        // on each side, a ridge belongs wherever the steady rise has room for a whole one
+        // on each side, a ridge belongs wherever the steady rise puts its middle
         const missing = cuts.reduce((sum, cut, i) => {
           const from = first + (pitch * (i + 0.5)) / lines, belongs = Math.floor((high - room - from) / pitch) - Math.ceil((low + room - from) / pitch) + 1;
           return sum + Math.max(0, belongs - cut.length);
@@ -488,7 +489,7 @@ export function wanted(fact: Fact): string {
     case "round": return `${fact.file}: ${fact.at.length === 1 ? `a round ${fact.what}` : `round ${fact.what}s`} along ${["x", "y", "z"].find((_, k) => fact.along[k] === 1) ?? `(${list(fact.along)})`} at ${places(fact.at)}, with ${fact.what === "hole" ? `only air ${n(fact.air)} mm and only material ${n(fact.material)} mm` : `only material ${n(fact.material)} mm and only air ${n(fact.air)} mm`} from the middle`;
     case "pattern": return `${fact.file} cut at ${fact.axis} = ${list(fact.heights)}: ${fact.at.length} round holes at ${places(fact.at)}, each with its whole edge between ${n(fact.air)} and ${n(fact.material)} mm from the middle`;
     case "teeth": return `${fact.piece}: ${fact.count} evenly spaced teeth, ${fact.radii.map((r, k) => { const width = fact.widths[k]; return width === undefined ? `open between them at ${n(r)} mm` : `${n(width)}° wide at ${n(r)} mm`; }).join(", ")} from the middle${fact.turned.some((a) => a) ? `, turned by ${list(fact.turned)}° at heights of ${list(fact.heights)}` : `, at heights of ${list(fact.heights)}`}, within ${n(2 * fact.tolerance)} mm`;
-    case "thread": return `${fact.file}: a right-hand ridge that rises ${n(fact.pitch)} mm per turn and is ${n(fact.width)} mm wide at ${n(fact.radius)} mm from ${fact.at ? `the line along ${fact.axis ?? "z"} through ${list(fact.at)}` : "the middle"}, between ${fact.at ? "" : "z = "}${n(fact.low)} and ${n(fact.high)}${fact.at ? " on it" : ""}, within ${fact.tolerance}`;
+    case "thread": return `${fact.file}: a right-hand ridge that rises ${n(fact.pitch)} mm per turn and is ${n(fact.width)} mm wide at ${n(fact.radius)} mm from ${fact.at ? `the line along ${fact.axis ?? "z"} through ${list(fact.at)}` : "the middle"}, with its middle all the way from ${fact.at ? "" : "z = "}${n(fact.low)} to ${n(fact.high)}${fact.at ? " on it" : ""}, within ${fact.tolerance}`;
     case "letters": return `${fact.file} cut at z = ${n(fact.at)} shows ${fact.letters.map((l) => `${l.name} (${[l.inside.length ? `material at ${l.inside.map((p) => `(${list(p)})`).join(" ")}` : "", l.outside.length ? `air at ${l.outside.map((p) => `(${list(p)})`).join(" ")}` : ""].filter(Boolean).join(", ")})`).join(", ")}, as shares of the width and height of each letter`;
     case "points": return `${fact.file}: ${[fact.inside.length ? `material at ${places(fact.inside)}` : "", fact.outside.length ? `air at ${places(fact.outside)}` : ""].filter(Boolean).join(", ")}`;
     case "wall": return `no wall of ${fact.file} is thinner than ${fact.atLeast} mm${fact.between ? `, from ${list(fact.between[0])} to ${list(fact.between[1])}` : ""}${fact.lean !== undefined ? `, where its sides are within ${fact.lean}° of parallel` : ""}`;

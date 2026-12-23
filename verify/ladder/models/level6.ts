@@ -57,7 +57,7 @@ const elbow = ({ outside, bend = (x) => x, deep = 1.6, hand = 1, turns: wound = 
     const lines = Array.from({ length: count }, (_, i): Vec[] => {
       const degrees = (360 * i) / count, bumps = [0, 1, 2, 3, 4].flatMap((turn) => {
         const way = 360 * turn + (hand > 0 ? degrees : 360 - degrees), tall = height * Math.max(0, Math.min(1, way / 10, (360 * wound - way) / 10));
-        return tall ? [[-1, 0], [-crest / 2, tall], [crest / 2, tall], [1, 0]].map(([z, up]) => [14.4 + up, -19 + way / 120 + z]) : [];
+        return tall ? [[-1, 0], [-crest / 2, tall], [crest / 2, tall], [1, 0]].map(([z, up]) => [14.4 + up, -13 - 1.5 * wound + way / 120 + z]) : [];
       });
       const c = -sin(degrees * RAD), s = cos(degrees * RAD);
       return [[14.4, -22], ...bumps, [14.4, -3]].map(([r, z]): Vec => [r * c, r * s, z]);
@@ -223,7 +223,7 @@ export const level6 = {
       "plain ellipse": { what: "the outside is an ellipse too, so the wall gets thin beside the ends of the oval", caughtBy: ["points: wall of the bend", "wall: part"] },
       "shallow groove": { what: "the groove is 0.4 mm too shallow", caughtBy: ["points: groove for the seal"] },
       "left-hand thread": { what: "the thread turns the other way", caughtBy: ["thread: part at *"] },
-      "short thread": { what: "the thread has three turns instead of four", caughtBy: ["thread: part at *"] },
+      "short thread": { what: "the thread has three turns instead of four, in the middle of its place", caughtBy: ["thread: part at *"] },
       "low thread": { what: "the ridge of the thread is too low and too wide at its crest", caughtBy: ["thread: part at 15.4 mm"] },
       "late change": { what: "the channel changes its shape late in the bend instead of evenly", caughtBy: ["volume: part", "points: wall of the bend"] },
     },
