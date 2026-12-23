@@ -1,0 +1,271 @@
+namespace cad
+
+/// How far the profile has turned at a share of the way along the path, from 0 to 1
+@derive(Copy) pub struct TwistStop { pub at: f64, pub degrees: f64 }
+
+/// How the profile turns around the path, on top of its frame. Counterclockwise seen from the end
+pub enum SweepTwist {
+    None
+    /// Degrees over the whole path, at an even rate
+    Total(f64)
+    /// Degrees over the whole path, slowly at both ends
+    Eased(f64)
+    /// Degrees for each mm of the path
+    PerMm(f64)
+    /// Runs smoothly from stop to stop, and never past one. The stops rise from 0 to 1
+    Stops(Vec<TwistStop>)
+}
+
+/// The size of the profile at a share of the way along the path, from 0 to 1
+///
+/// Both factors are along the axes of the sketch, before it twists
+@derive(Copy) pub struct SizeStop { pub at: f64, pub x: f64 = 1.0, pub y: f64 = 1.0 }
+
+/// How the profile grows and shrinks around the path
+pub enum SweepSize {
+    Same
+    /// Size of the end compared with the start, reached at an even rate
+    To(f64)
+    /// Size of the end compared with the start, reached slowly at both ends
+    EasedTo(f64)
+    /// Runs smoothly from stop to stop, and never past one. The stops rise from 0 to 1
+    Stops(Vec<SizeStop>)
+    /// Stretches the profile along sketch x until its largest x lies on a second path
+    ///
+    /// Measured where that path crosses the plane square to the first one. Sketch x has to look at that
+    /// side, so set `up` or the frame
+    WidthTo(Wire)
+    /// The same with one factor for x and y
+    ReachTo(Wire)
+}
+
+/// A value at a share of the path, and how fast it changes before and after it. They differ at a corner
+@derive(Copy) struct LawKnot { at: f64, value: f64, slope: f64, leave: f64 }
+
+fn LawKnot.smooth(at: f64, value: f64, slope: f64) -> LawKnot { LawKnot { at, value, slope, leave: slope } }
+
+/// A value that changes along the path in cubic pieces from knot to knot. There are two knots or more
+struct SweepLaw { knots: Vec<LawKnot> }
+
+fn SweepLaw.even(from: f64, to: f64) -> SweepLaw {
+    SweepLaw { knots: [LawKnot.smooth(0.0, from, to - from), LawKnot.smooth(1.0, to, to - from)] }
+}
+
+fn SweepLaw.eased(from: f64, to: f64) -> SweepLaw {
+    SweepLaw { knots: [LawKnot.smooth(0.0, from, 0.0), LawKnot.smooth(1.0, to, 0.0)] }
+}
+
+/// The smooth curve through values at rising shares that never leaves the range between two neighbors
+///
+/// Fritsch and Butland's slopes: a value that turns around stands still there
+fn SweepLaw.through(at: [f64], values: [f64]) -> SweepLaw {
+    let n = at.len()
+    let rise = [(values[i + 1] - values[i]) / (at[i + 1] - at[i]) for i in 0..(n - 1)]
+    let knots: Vec<LawKnot> = []
+    for i in 0..n {
+        let slope = if n == 2 { rise[0] } else if i == 0 {
+            law_end(at[1] - at[0], at[2] - at[1], rise[0], rise[1])
+        } else if i == n - 1 {
+            law_end(at[i] - at[i - 1], at[i - 1] - at[i - 2], rise[i - 1], rise[i - 2])
+        } else if rise[i - 1] * rise[i] <= 0.0 { 0.0 } else {
+            let (h0, h1) = (at[i] - at[i - 1], at[i + 1] - at[i])
+            let (w0, w1) = (2.0 * h1 + h0, h1 + 2.0 * h0)
+            (w0 + w1) / (w0 / rise[i - 1] + w1 / rise[i])
+        }
+        knots.push(LawKnot.smooth(at[i], values[i], slope))
+    }
+    SweepLaw { knots }
+}
+
+/// The same with a corner at some of the values, where the curve before says nothing about the one after
+fn SweepLaw.with_corners(at: [f64], values: [f64], corners: [bool]) -> SweepLaw {
+    let knots: Vec<LawKnot> = []
+    let from: u64 = 0
+    for i in 1..at.len() {
+        if i + 1 < at.len() && !corners[i] { continue }
+        let (places, own) = ([at[k] for k in from..=i], [values[k] for k in from..=i])
+        let piece = SweepLaw.through(places, own).knots
+        if from > 0 { knots[from].leave = piece[0].leave } else { knots.push(piece[0]) }
+        for k in 1..piece.len() { knots.push(piece[k]) }
+        from = i
+    }
+    SweepLaw { knots }
+}
+
+/// The slope at an end from the first two pieces, without leaving the range of the first one
+fn law_end(h0: f64, h1: f64, near: f64, next: f64) -> f64 {
+    let slope = ((2.0 * h0 + h1) * near - h0 * next) / (h0 + h1)
+    if slope * near <= 0.0 { 0.0 } else if near * next <= 0.0 && slope.abs() > 3.0 * near.abs() { 3.0 * near } else { slope }
+}
+
+fn SweepLaw.piece(l: SweepLaw, share: f64) -> u64 {
+    let low: u64 = 0
+    let high = l.knots.len() - 1
+    while high - low > 1 {
+        let middle = (low + high) / 2
+        if l.knots[middle].at <= share { low = middle } else { high = middle }
+    }
+    low
+}
+
+fn SweepLaw.at(l: SweepLaw, share: f64) -> f64 {
+    let i = l.piece(share)
+    let (a, b) = (l.knots[i], l.knots[i + 1])
+    let h = b.at - a.at
+    let t = std.f64.clamp((share - a.at) / h, 0.0, 1.0)
+    let rise = b.value - a.value
+    // written as steps from the first value, so that a constant comes out exactly
+    a.value + rise * t * t * (3.0 - 2.0 * t) + h * t * (1.0 - t) * (a.leave * (1.0 - t) - b.slope * t)
+}
+
+/// The largest first and second derivative between two shares
+fn SweepLaw.motion(l: SweepLaw, from: f64, to: f64) -> (f64, f64) {
+    let (rate, bend): (f64, f64) = (0.0, 0.0)
+    for i in l.piece(from)..(l.knots.len() - 1) {
+        let (a, b) = (l.knots[i], l.knots[i + 1])
+        if i > 0 && a.at >= to { break }
+        let h = b.at - a.at
+        let rise = (b.value - a.value) / h
+        // the second derivative runs straight from one end of the piece to the other
+        let first = (6.0 * rise - 4.0 * a.leave - 2.0 * b.slope) / h
+        let last = (4.0 * b.slope + 2.0 * a.leave - 6.0 * rise) / h
+        let (s, e) = (std.f64.clamp((from - a.at) / h, 0.0, 1.0), std.f64.clamp((to - a.at) / h, 0.0, 1.0))
+        let ends: Vec<f64> = [s, e]
+        // the first derivative is largest where the second one passes zero
+        let still = if first != last { first / (first - last) } else { -1.0 }
+        if still > s && still < e { ends.push(still) }
+        for t in ends {
+            rate = rate.max((a.leave + h * t * (first + (last - first) * t / 2.0)).abs())
+            bend = bend.max((first + (last - first) * t).abs())
+        }
+    }
+    (rate, bend)
+}
+
+fn SweepLaw.most(l: SweepLaw) -> f64 {
+    let most: f64 = 0.0
+    // no piece leaves the range between its ends
+    for k in l.knots { most = most.max(k.value) }
+    most
+}
+
+/// Fails unless the shares rise from 0 to 1
+fn check_shares(at: [f64]) fails { FeatureError } {
+    if at.len() < 2 || at[0] != 0.0 || at[at.len() - 1] != 1.0 { fail .Mismatch }
+    for i in 1..at.len() { if !(at[i] > at[i - 1]) { fail .Mismatch } }
+}
+
+/// The turn along a path of the given length, in degrees
+fn SweepTwist.law(t: SweepTwist, length: f64) -> SweepLaw fails { FeatureError } {
+    let law = match t {
+        .None => SweepLaw.even(0.0, 0.0)
+        .Total(d) => SweepLaw.even(0.0, d)
+        .Eased(d) => SweepLaw.eased(0.0, d)
+        .PerMm(d) => SweepLaw.even(0.0, d * length)
+        .Stops(stops) => {
+            let at = [s.at for s in stops]
+            let values = [s.degrees for s in stops]
+            check_shares(at)?
+            for s in stops { if !(s.degrees.abs() <= 360_000.0) { fail .BadAngle } }
+            SweepLaw.through(at, values)
+        }
+    }
+    for k in law.knots { if !(k.value.abs() <= 360_000.0) { fail .BadAngle } }
+    law
+}
+
+/// The factors for x and y along the path, or the guide that gives them once the frames are known
+enum SizeLaws { Known { x: SweepLaw, y: SweepLaw }, Guided { guide: Wire, both: bool } }
+
+/// The largest factor that is known without the frames, and at least 1
+fn SizeLaws.most(s: SizeLaws) -> f64 { if s is .Known { x, y } { x.most().max(y.most()).max(1.0) } else { 1.0 } }
+
+fn SweepSize.laws(s: SweepSize) -> SizeLaws fails { FeatureError } {
+    let laws = match s {
+        .Same => (SweepLaw.even(1.0, 1.0), SweepLaw.even(1.0, 1.0))
+        .To(end) => (SweepLaw.even(1.0, end), SweepLaw.even(1.0, end))
+        .EasedTo(end) => (SweepLaw.eased(1.0, end), SweepLaw.eased(1.0, end))
+        .Stops(stops) => {
+            let at = [p.at for p in stops]
+            let (x, y) = ([p.x for p in stops], [p.y for p in stops])
+            check_shares(at)?
+            (SweepLaw.through(at, x), SweepLaw.through(at, y))
+        }
+        .WidthTo(guide) => return .Guided { guide: guide.clone(), both: false }
+        .ReachTo(guide) => return .Guided { guide: guide.clone(), both: true }
+    }
+    check_factors(laws.0)?
+    check_factors(laws.1)?
+    let (x, y) = move laws
+    .Known { x, y }
+}
+
+fn check_factors(l: SweepLaw) fails { FeatureError } { for k in l.knots { if !(k.value > 0.0 && k.value <= 1e3) { fail .BadSize } } }
+
+/// A place that a guide needs a value at. At a corner the size changes its rate at once
+@derive(Copy) struct GuideStop { stop: Station, corner: bool }
+
+/// The stops of a path, and between them every place beside a point of the guide
+fn guide_stops(guide: Wire, line: [V3], stops: [Station]) -> Vec<GuideStop> {
+    // the line has the corners as well, but does not know which of its points they are
+    let points = [(p, false) for p in line]
+    for i in 1..guide.curves.len() {
+        let (a, b) = (guide.curves[i - 1].tangent(1.0).vector(), guide.curves[i].tangent(0.0).vector())
+        if a.dot(b) < 1.0 - 1e-9 { points.push((guide.curves[i].at(0.0), true)) }
+    }
+    let out: Vec<GuideStop> = [.{ stop: stops[0], corner: false }]
+    for i in 1..stops.len() {
+        let (a, b) = (stops[i - 1], stops[i])
+        let found: Vec<(f64, bool)> = []
+        for (p, corner) in points {
+            // the plane square to the path passes the point here
+            if p.minus(a.at).dot(a.after) < 0.0 || p.minus(b.at).dot(b.before) >= 0.0 { continue }
+            let (low, high): (f64, f64) = (0.0, 1.0)
+            for _ in 0u64..50 {
+                let middle = (low + high) / 2.0
+                let s = a.toward(b, middle)
+                if p.minus(s.at).dot(s.after) < 0.0 { high = middle } else { low = middle }
+            }
+            found.push((low, corner))
+        }
+        found.sort_by { a, b => if a.0 < b.0 { Ordering.Less } else if a.0 > b.0 { Ordering.Greater } else { Ordering.Equal } }
+        for (t, corner) in found {
+            let s = a.toward(b, t)
+            let last = out.len() - 1
+            if s.share - out[last].stop.share <= 1e-9 { out[last].corner = out[last].corner || corner }
+            else if b.share - s.share > 1e-9 { out.push(.{ stop: s, corner }) }
+        }
+        out.push(.{ stop: b, corner: b.is_corner() || found.len() > 0 && found[found.len() - 1].1 && found[found.len() - 1].0 > 1.0 - 1e-9 })
+    }
+    out
+}
+
+/// The factor along sketch x that puts a point `wide` from the path onto the line of a guide, for every stop
+fn guide_factors(line: [V3], stops: [Station], frames: [Affine], turn: SweepLaw, wide: [f64], tolerance: Tolerance) -> Vec<f64>
+fails { FeatureError } {
+    let factors: Vec<f64> = []
+    for i in 0..stops.len() {
+        // a corner of the path has two directions, and the plane between them goes on to both sides
+        let normal = stops[i].before.plus(stops[i].after)
+        let (s, c) = sin_cos_degrees(turn.at(stops[i].share))
+        let x = frames[i].x.times(c).plus(frames[i].y.times(s))
+        let best: Option<V3> = .None
+        for k in 1..line.len() {
+            let (a, b) = (line[k - 1].minus(stops[i].at), line[k].minus(stops[i].at))
+            let (p, q) = (a.dot(normal), b.dot(normal))
+            // the ends of a guide may miss the end planes by a hair
+            let slack = 1e-6 * normal.len()
+            if p.min(q) > slack || p.max(q) < -slack { continue }
+            // a guide that steps outward has two sizes in one place
+            if p.abs().max(q.abs()) <= slack && (a.dot(x) - b.dot(x)).abs() > tolerance.chord { fail .BadPath }
+            let t = if p == q { 0.0 } else { std.f64.clamp(p / (p - q), 0.0, 1.0) }
+            let at = a.plus(b.minus(a).times(t))
+            // a guide that winds around crosses the plane again further away
+            if at.dot(x) > 0.0 && (best is .None || at.len() < (best ?? ORIGIN).len()) { best = .Some(at) }
+        }
+        let factor = (best ?? fail .BadPath).dot(x) / wide[i]
+        if !(factor > 1e-3 && factor <= 1e3) { fail .BadSize }
+        factors.push(factor)
+    }
+    factors
+}

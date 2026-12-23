@@ -41,7 +41,7 @@ fn Scene.draw(s: Scene, m: Made, project: print.Project) -> (str, Vec<u8>, Vec<s
     let (name, sheet) = match s {
         .Assembled => {
             let parts: Vec<view.Part> = []
-            for l in m.pieces { parts.push(l.piece.drawn(l.piece.placed, cad.Affine.identity())?) }
+            for l in m.pieces { parts.push(in_colors(part_drawn(l.piece.id, l.piece.placed, cad.Affine.identity())?, l.piece.look.placed, m.first_color())) }
             ("assembled", view.Sheet.new("${project.id()}, assembled", parts))
         }
         .Moved { movement, value, name } => {
@@ -49,20 +49,22 @@ fn Scene.draw(s: Scene, m: Made, project: print.Project) -> (str, Vec<u8>, Vec<s
             let parts: Vec<view.Part> = []
             for b in movers_of(m.pieces.map({ l => l.piece.clone() }), of) {
                 let there = b.at(value) catch { e => fail problem(.NoShape, project.id(), "its picture cannot be drawn: cad.$e") }
-                parts.push(part_drawn(b.label, there, cad.Affine.identity())?)
+                let part = part_drawn(b.label, there, cad.Affine.identity())?
+                for l in m.pieces { if l.piece.id == b.id { part = in_colors(part, l.piece.colors_of(b.solid), m.first_color()) } }
+                parts.push(part)
             }
             ("moves/${of.id}-$name", view.Sheet.new("${project.id()}, ${of.id} at ${of.drive.told(value)}", parts))
         }
         .Plate(i) => {
             let parts: Vec<view.Part> = []
-            for l in m.pieces { if l.spot.plate == i + 1 { parts.push(l.piece.on_bed(l.spot.map())?) } }
+            for l in m.pieces { if l.spot.plate == i + 1 { parts.push(l.piece.on_bed(l.spot.map(), m.first_color())?) } }
             let size = m.printer.bed().size()
             let views: Vec<view.View> = [.Top, .Corner]
             ("plate-${i + 1}", view.Sheet.new("${project.id()}, plate ${i + 1} of ${project.plates().len()}", parts).with_views(views).on_bed(view.Bed.new(size.x, size.y)))
         }
         .Single(i) => {
             let p = m.pieces[i].piece
-            ("parts/${p.id}", view.Sheet.new("${p.id}, the way it prints", [p.on_bed(cad.Affine.identity())?]))
+            ("parts/${p.id}", view.Sheet.new("${p.id}, the way it prints", [p.on_bed(cad.Affine.identity(), m.first_color())?]))
         }
     }
     let drawing = sheet.draw() catch { e => fail problem(.NoShape, project.id(), "its picture cannot be drawn: view.$e") }
@@ -76,12 +78,50 @@ const HANGING: f64 = 90.0 - OVERHANG_DEGREES
 ///
 /// It is drawn without the relief of its first layer. The step is too small to see, and as an edge that faces down it
 /// would look like an overhang
-fn Piece.on_bed(p: Piece, by: cad.Affine) -> view.Part fails { Error } {
-    let part = p.drawn(p.whole, by)?
-    part.with_overhangs(HANGING)
+fn Piece.on_bed(p: Piece, by: cad.Affine, first: Option<cad.Color>) -> view.Part fails { Error } {
+    in_colors(part_drawn(p.id, p.whole, by)?, p.look.whole, first).with_overhangs(HANGING)
 }
 
-fn Piece.drawn(p: Piece, s: cad.Solid, by: cad.Affine) -> view.Part fails { Error } { part_drawn(p.id, s, by)? }
+/// The color of the filament in slot 1, which OrcaSlicer takes where nobody chose one
+fn Made.first_color(m: Made) -> Option<cad.Color> {
+    for f in m.filaments { if f.slot() == 1 { return f.color() } }
+    .None
+}
+
+/// The colors of one of its pieces in the finished object, triangle by triangle
+fn Piece.colors_of(p: Piece, piece: cad.Solid) -> Vec<Option<cad.Color>> {
+    if p.look.placed.all({ c => c.is_none() }) { return [.None for _ in 0..piece.triangle_count()] }
+    let known: Map<Vec<u64>, Option<cad.Color>> = Map.new()
+    for t in 0..p.placed.triangle_count() { known.insert(place_of(p.placed, t), p.look.placed[t]) }
+    [known.lookup(place_of(piece, t)) ?? .None for t in 0..piece.triangle_count()]
+}
+/// The exact places of the corners of a triangle
+fn place_of(s: cad.Solid, t: u64) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for k in 0..3u64 {
+        let p = s.points()[s.corners()[3 * t + k]]
+        for x in [p.x, p.y, p.z] { out.push(x.to_bits()) }
+    }
+    out
+}
+
+/// The part with a color for every triangle. Those without one look like `first`
+///
+/// A part keeps the color that its picture gives it when nobody chose a filament for it or for slot 1
+fn in_colors(move part: view.Part, colors: [Option<cad.Color>], first: Option<cad.Color>) -> view.Part {
+    if first.is_none() && colors.all({ c => c.is_none() }) { return part }
+    let shown = [c ?? first ?? PLAIN_COLOR for c in colors]
+    // the name of the part beside the picture has the color of its first triangles
+    let out = part.with_color(view.rgb(shown[0].red, shown[0].green, shown[0].blue))
+    let from: u64 = 0
+    while from < shown.len() {
+        let end = from + 1
+        while end < shown.len() && shown[end] == shown[from] { end += 1 }
+        out = out.with_face_color(from, end - from, view.rgb(shown[from].red, shown[from].green, shown[from].blue))
+        from = end
+    }
+    out
+}
 fn part_drawn(name: str, s: cad.Solid, by: cad.Affine) -> view.Part fails { Error } {
     let points = [view.at(q.x, q.y, q.z) for q in [by.point(p) for p in s.points()]]
     try { view.Part.new(name, view.Mesh.from_triangles(points, s.corners())?)? } catch {

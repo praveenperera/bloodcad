@@ -325,6 +325,25 @@ test "a loft cannot end on its own start" {
     assert sound(stops[0].loft(stops[1..6])?)
 }
 
+test "smooth walls between drawings are refused where they swell past them" {
+    // a square, a circle of its width and a tip
+    let (low, high) = (drawing_plate(20.0, 20.0)?, drawing_disc(10.0, 0.0, 0.0)?)
+    let top = LoftOptions { ruled: false, end_point: .Some(v3(0.0, 0.0, 20.0)) }
+    let .Some(FeatureError.Bulges { z, by, .. }) = (try sheet_at(low, 0.0)?.loft([sheet_at(high, 10.0)?], top)).err() else { assert false; return }
+    assert by > 0.3 && by < 3.0 && z > 0.0 && z < 20.0
+    // as much as it says is enough, and then it is that much wider
+    top.bulge = by + 1e-6
+    let whole = sheet_at(low, 0.0)?.loft([sheet_at(high, 10.0)?], top)?
+    assert whole.euler() == 2
+    // the walls of a hole count as well: it swells between two equal circles and a small one, while the outside is straight
+    let plate = drawing_plate(60.0, 60.0)?
+    let sheets: Vec<Sheet> = [sheet_at(plate.cut(drawing_disc(r, 0.0, 0.0)?)?, z)? for (r, z) in [(20.0f64, 0.0f64), (20.0, 20.0), (10.0, 30.0)]]
+    let hole = (try sheets[0].loft([sheets[1].clone(), sheets[2].clone()], .{ ruled: false })).err()
+    let .Some(FeatureError.Bulges { x, y, .. }) = hole else { assert false; return }
+    let far = (x * x + y * y).sqrt()
+    assert far > 20.1 && far < 25.0
+}
+
 test "holes in a sheet widen or narrow with the taper of its walls" {
     let frame = drawing_plate(30.0, 20.0)?.cut(drawing_plate(6.0, 6.0)?)?
     let lean = std.f64.tan(std.f64.PI / 18.0)

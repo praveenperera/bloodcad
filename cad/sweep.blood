@@ -33,11 +33,13 @@ fn Soup.to_solid(move s: Soup) -> Solid fails { ShapeError } {
     let Soup { points, corners, runs } = move s
     if runs.len() == 0 || runs[0].1 > 0 { return Solid.from_triangles(move points, move corners)? }
     let of: Vec<FaceNumber> = []
+    // the faces behind the two ends
+    let sides = if runs.len() > 2 { runs.len() - 2 } else { 0 }
     for i in 0..runs.len() {
         let end = if i + 1 < runs.len() { runs[i + 1].1 } else { corners.len() / 3 }
         while of.len() < end { of.push(FaceNumber { index: i }) }
     }
-    Solid.from_triangles(move points, move corners, .Some(Faces { of, surfaces: [r.0 for r in runs] }))?
+    Solid.from_triangles(move points, move corners, .Some(Faces { of, surfaces: [r.0 for r in runs], names: [], sides: .Some(sides) }))?
 }
 
 /// Fills the quad `a b c d` along its shorter diagonal

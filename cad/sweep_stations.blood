@@ -1,7 +1,14 @@
 namespace cad
 
 /// A stop along a path. A sharp corner has different directions before and after it
-@derive(Copy) struct Station { at: V3, before: V3, after: V3, share: f64 }
+@derive(Copy) struct Station {
+    at: V3, before: V3, after: V3, share: f64
+    /// The path or the caller asks for a ring here. Others only split a long way, and can go
+    asked: bool
+}
+
+/// The least that a point has to move on from ring to ring, as a share of what the path does
+const RING_ADVANCE: f64 = 1e-3
 
 /// Steps along a curve that keep a shape of the given reach around it within the tolerance
 fn SpaceCurve.sweep_steps(c: SpaceCurve, reach: f64, tolerance: Tolerance) -> u64 {
@@ -40,7 +47,7 @@ fn Wire.stations(w: Wire, reach: f64, tolerance: Tolerance) -> Vec<Station> fail
                 continue
             }
             if out.len() > 0 { way += at.minus(out[out.len() - 1].at).len() }
-            out.push(Station { at, before: heading, after: heading, share: way })
+            out.push(Station { at, before: heading, after: heading, share: way, asked: true })
         }
     }
     if w.is_closed() {
@@ -54,30 +61,164 @@ fn Wire.stations(w: Wire, reach: f64, tolerance: Tolerance) -> Vec<Station> fail
     out
 }
 
-/// The path as stops for a shape that turns by `radians` and changes on the way, see `ScaleLaw.motion`
-fn Wire.stations_with(w: Wire, reach: f64, radians: f64, motion: (f64, f64), tolerance: Tolerance) -> Vec<Station>
+/// The change of an outline on its way, besides what `SweepOutline` says. The turn is in degrees
+struct SweepMotion { turn: SweepLaw, x: SweepLaw, y: SweepLaw, guided: bool }
+
+/// How far a wall turns between two shares and how it moves, as `Tolerance.wall_steps` takes them
+fn SweepMotion.between(m: SweepMotion, s: SweepOutline, from: f64, to: f64) -> (f64, (f64, f64)) {
+    let (turn, spin) = m.turn.motion(from, to)
+    let (x, y) = (m.x.motion(from, to), m.y.motion(from, to))
+    let (rate, bend) = (x.0.max(y.0), x.1.max(y.1))
+    let own = s.motion_between(from, to)
+    let largest = m.x.most().max(m.y.most())
+    let radian = std.f64.PI / 180.0
+    (turn * radian, (rate * s.reach + own.0 * largest, bend * s.reach + own.1 * largest + 2.0 * rate * own.0 + spin * radian * s.reach * largest))
+}
+
+/// The path as stops for an outline that changes on the way
+fn Wire.stations_with(w: Wire, s: SweepOutline, m: SweepMotion, length: f64, tolerance: Tolerance) -> Vec<Station>
 fails { FeatureError } {
+    let reach = s.reach * m.x.most().max(m.y.most())
+    let (radians, motion) = m.between(s, 0.0, 1.0)
     let moves = 2.0 * (motion.0 + reach * radians)
     let bends = false
     for c in w.curves { if !(c is .Line { .. }) { bends = true } }
     // on a bent path the bend and the change each get half of the tolerance
     let own = if bends && moves > 0.0 { tolerance.shrunk(2.0) } else { tolerance }
-    let pieces = own.wall_steps(reach, radians, motion)
-    if pieces > MOST_POINTS { fail .Shape(.TooFine) }
-    let stops = w.stations(reach, own.shrunk(1.0 + moves / w.length()))?
-    let out: Vec<Station> = [stops[0]]
+    let stops = w.stations(reach, own.shrunk(1.0 + moves / length))?
+    // every stop of the outline and of a law needs a ring of its own. A guide has too many, so only its corners
+    let cuts: Vec<(f64, bool)> = []
+    for c in s.way { cuts.push((c, true)) }
+    for c in s.extra { cuts.push((c, false)) }
+    for l in [m.x.knots.view_of(), m.y.knots.view_of()] { for k in l { if !m.guided || k.slope != k.leave { cuts.push((k.at, true)) } } }
+    for k in m.turn.knots { cuts.push((k.at, true)) }
+    cuts.sort_by { a, b => if a.0 < b.0 { Ordering.Less } else if a.0 > b.0 { Ordering.Greater } else { Ordering.Equal } }
+    let rough: Vec<Station> = [stops[0]]
+    let next: u64 = 0
     for i in 1..stops.len() {
-        let a = stops[i - 1]
-        let b = stops[i]
+        let (a, b) = (stops[i - 1], stops[i])
+        while next < cuts.len() && cuts[next].0 < b.share - 1e-9 {
+            let (c, asked) = cuts[next]
+            next += 1
+            let last = rough.len() - 1
+            if c > rough[last].share + 1e-9 { rough.push(Station { share: c, asked, ..a.toward(b, (c - a.share) / (b.share - a.share)) }) }
+            else if asked { rough[last].asked = true }
+        }
+        rough.push(b)
+    }
+    let out: Vec<Station> = [rough[0]]
+    for i in 1..rough.len() {
+        let (a, b) = (rough[i - 1], rough[i])
+        let (turn, change) = m.between(s, a.share, b.share)
+        let pieces = own.wall_steps(reach, turn, change)
+        if pieces > MOST_POINTS { fail .Shape(.TooFine) }
         let n = std.f64.ceil((b.share - a.share) * pieces.to_f64() - 1e-9).max(1.0).to_u64()
+        if out.len() + n > MOST_POINTS * 10 { fail .Shape(.TooFine) }
         for j in 1..n { out.push(a.toward(b, j.to_f64() / n.to_f64())) }
         out.push(b)
     }
     out
 }
 
-/// A stop between two others, `t` of the way
+/// Puts more stops where the sides turn far more from ring to ring than they do elsewhere
+///
+/// Every side is later cut into as many pieces as its worst place asks for, on the whole way
+fn more_stations(stops: [Station], rows: [Vec<V3>], outline: [u64], tolerance: Tolerance) -> Vec<Station> {
+    let twists = [ring_twist(outline, rows[k - 1], rows[k]) for k in 1..rows.len()]
+    let sorted = twists.clone()
+    sorted.sort_by { a, b => if a < b { Ordering.Less } else if a > b { Ordering.Greater } else { Ordering.Equal } }
+    let usual = sorted[sorted.len() / 2].max(tolerance.chord)
+    let out: Vec<Station> = [stops[0]]
+    for k in 1..stops.len() {
+        let n = (twists[k - 1] / usual).round().max(1.0).min(100.0).to_u64()
+        for j in 1..n { out.push(stops[k - 1].toward(stops[k], j.to_f64() / n.to_f64())) }
+        out.push(stops[k])
+    }
+    out
+}
+
+/// A stop between two others, `t` of the way, that nobody asked for
 fn Station.toward(a: Station, b: Station, t: f64) -> Station {
     let heading = a.after.times(1.0 - t).plus(b.before.times(t)).unit()
-    Station { at: a.at.plus(b.at.minus(a.at).times(t)), before: heading, after: heading, share: a.share + (b.share - a.share) * t }
+    Station { at: a.at.plus(b.at.minus(a.at).times(t)), before: heading, after: heading, share: a.share + (b.share - a.share) * t, asked: false }
+}
+
+/// Whether the path has a sharp corner here
+fn Station.is_corner(s: Station) -> bool { s.before.dot(s.after) <= 1.0 - 1e-12 }
+
+/// A length for a message, to a hundredth of a mm
+fn sweep_mm(x: f64) -> f64 { (x * 100.0).round() / 100.0 }
+
+/// The least that any point moves along the path from one ring to the next
+fn ring_advance(low: [V3], high: [V3], way: V3) -> f64 {
+    let least = std.f64.INFINITY
+    for i in 0..low.len() { least = least.min(high[i].minus(low[i]).dot(way)) }
+    least
+}
+
+/// Takes out the rings that the slope of a mitered one reaches beyond
+///
+/// They stand on a straight piece beside a corner, where a twist or a change of size has put them. A ring that
+/// was asked for stays, and `check_bends` refuses it
+fn clear_corners(mut stops: Vec<Station>, mut rows: Vec<Vec<V3>>) {
+    let n = stops.len()
+    let keep: Vec<bool> = Vec.filled(n, true)
+    let some = false
+    for k in 0..n {
+        if !stops[k].is_corner() { continue }
+        for ahead in [false, true] {
+            let j = k
+            while if ahead { j + 1 < n } else { j > 0 } {
+                j = if ahead { j + 1 } else { j - 1 }
+                let way = if ahead { stops[k].after } else { stops[k].before }
+                // the path has to be straight from the corner to here
+                let straight = (if ahead { stops[j].before } else { stops[j].after }).dot(way) > 1.0 - 1e-12
+                if !straight || j == 0 || j + 1 == n || stops[j].asked { break }
+                let gap = stops[j].at.minus(stops[k].at).len()
+                let advance = if ahead { ring_advance(rows[k], rows[j], way) } else { ring_advance(rows[j], rows[k], way) }
+                if advance > 0.1 * gap { break }
+                keep[j] = false
+                some = true
+            }
+        }
+    }
+    if !some { return }
+    let left: Vec<Station> = []
+    let rings: Vec<Vec<V3>> = []
+    for k in 0..n { if keep[k] {
+        left.push(stops[k])
+        rings.push(rows[k].clone())
+    } }
+    stops = move left
+    rows = move rings
+}
+
+/// Refuses rings that run back into the ring before them on the inside of a bend, and names the worst place
+fn check_bends(rows: [Vec<V3>], stops: [Station], length: f64) fails { FeatureError } {
+    let worst: f64 = RING_ADVANCE
+    let at: Option<u64> = .None
+    for k in 1..rows.len() {
+        let way = stops[k].at.minus(stops[k - 1].at)
+        let share = ring_advance(rows[k - 1], rows[k], way.unit()) / way.len()
+        if share < worst {
+            worst = share
+            at = .Some(k)
+        }
+    }
+    let .Some(k) = at else { return }
+    let (a, b) = (stops[k - 1], stops[k])
+    let gap = b.at.minus(a.at).len()
+    let along = sweep_mm((a.share + b.share) / 2.0 * length)
+    // the chord of an arc turns by half of its angle at either end
+    let turn = b.before.minus(a.after)
+    if turn.len() > 1e-6 {
+        let radius = gap / turn.len()
+        // seen from the ends of the chord, the inside of the bend is off by half of its angle
+        let half = (1.0 - turn.dot(turn) / 4.0).max(0.0).sqrt().max(1e-9)
+        let inward = turn.unit()
+        let least: f64 = 0.0
+        for q in [(a.at, k - 1), (b.at, k)] { for p in rows[q.1] { least = least.max(p.minus(q.0).dot(inward)) } }
+        if radius < 1.01 * least { fail .TightBend { along, radius: sweep_mm(radius), least: std.f64.ceil(least / half / (1.0 - RING_ADVANCE) * 100.0) / 100.0 } }
+    }
+    fail .ShortPiece { along, length: sweep_mm(gap), least: std.f64.ceil((gap - worst * gap) * 100.0) / 100.0 }
 }

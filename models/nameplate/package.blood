@@ -1,4 +1,4 @@
-/// `nameplate`: a plate with your text, raised or engraved, from a font file
+/// `nameplate`: a plate with your text, raised, engraved or inlaid, from a font file
 Package {
     name: "nameplate"
     entry: "nameplate.main"

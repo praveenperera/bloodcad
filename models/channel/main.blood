@@ -37,10 +37,10 @@ layer Build: kit.Builder {
         // a tail slides down from above, and its slot is closed at the table
         let joint: kit.Joint = if c.tails { .Dovetails(.{ slide: cad.v3(0.0, 0.0, -1.0), width: 14.0, depth: 4.0, count: 2 }) } else { .Pins(.{ diameter: 5.0, depth: 12.0, count: 2 }) }
         let pieces = printer.pieces_for(length, joint)
+        let start = cad.Plane.facing(cad.v3(c.radius, 0.0, 0.0), cad.Y_AXIS)?
         let seams: Vec<kit.Seam> = []
         for i in 1..pieces {
-            let (sin, cos) = cad.sin_cos_degrees(c.turn * (i.to_f64() / pieces.to_f64() - 0.5))
-            let at = cad.Plane.facing(cad.v3(c.radius * cos, c.radius * sin, 0.0), cad.Direction.new(cad.v3(-sin, cos, 0.0))?)?
+            let at = start.moved(cad.Affine.turn_z(c.turn * (i.to_f64() / pieces.to_f64() - 0.5)))?
             seams.push(kit.Seam { at, joint: joint.clone() })
         }
         let design = kit.Design.new(printer)

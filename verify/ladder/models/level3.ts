@@ -11,20 +11,22 @@ function tapered(x: number, y: number, a: number, x2: number, y2: number, b: num
 const alongY = (radius: number, from: number, to: number, x = 0, z = 6) => rod(radius, to - from, [x, from, z], [0, 1, 0]);
 
 export const level3 = {
-  "screw-jar": model<"no thread" | "tight thread" | "left-hand thread" | "narrow mouth">({
+  "screw-jar": model<"no thread" | "tight thread" | "left-hand thread" | "narrow mouth" | "short thread" | "low thread">({
     build: (flaw) => {
       const shell = cut(join(rod(30, 36), rod(26, 50)), rod(23.5, 60, [0, 0, 3]));
       const cap = cut(rod(32, 16, [0, 0, 37.4]), rod(flaw === "tight thread" ? 27.6 : 28, 13.01, [0, 0, 37.39]));
-      const lid = flaw === "no thread" ? cap : join(cap, ridge({ ...jarRidge, radius: flaw === "tight thread" ? 27.6 : 28, inward: true, from: 40.5 }));
+      const lid = flaw === "no thread" ? cap : join(cap, ridge({ ...jarRidge, radius: flaw === "tight thread" ? 27.6 : 28, inward: true, from: 38.9 }));
       if (flaw === "left-hand thread") return { jar: flip(join(shell, ridge({ ...jarRidge, radius: 26, from: 38.5 })), [0, 1, 0]), lid: flip(lid, [0, 1, 0]) };
-      const jar = join(shell, ridge({ ...jarRidge, radius: 26, from: 38.5 }));
+      const jar = join(shell, ridge({ ...jarRidge, radius: 26, ...(flaw === "short thread" ? { from: 40.5, height: 6 } : { from: 38.5 }), ...(flaw === "low thread" ? { depth: 1 } : {}) }));
       return { jar: flaw === "narrow mouth" ? join(jar, lip(23.5, [0, 0, 50], [0, 0, -1])) : jar, lid };
     },
     flaws: {
-      "no thread": { what: "the lid has no thread", caughtBy: ["volume: lid", "thread: lid", "blocked: lid holds"] },
+      "no thread": { what: "the lid has no thread", caughtBy: ["volume: lid", "thread: lid *", "blocked: lid holds"] },
       "narrow mouth": { what: "the jar is too narrow at its mouth", caughtBy: ["holes: jar inside"] },
-      "left-hand thread": { what: "the thread turns the other way", caughtBy: ["thread: jar", "thread: lid", "free: lid unscrews"] },
-      "tight thread": { what: "the thread of the lid is 0.4 mm too tight", caughtBy: ["volume: lid", "holes: lid inside", "thread: lid", "gap: thread, closed", "free: lid unscrews"] },
+      "left-hand thread": { what: "the thread turns the other way", caughtBy: ["thread: jar *", "thread: lid *", "free: lid unscrews"] },
+      "short thread": { what: "the thread of the jar has one turn and a half", caughtBy: ["thread: jar *"] },
+      "low thread": { what: "the ridge of the jar is only 1 mm tall", caughtBy: ["thread: jar *"] },
+      "tight thread": { what: "the thread of the lid is 0.4 mm too tight", caughtBy: ["volume: lid", "holes: lid inside", "thread: lid *", "gap: thread, closed", "free: lid unscrews"] },
     },
   }),
   "snap-cover": model<"no hooks" | "fused" | "narrow slot">({

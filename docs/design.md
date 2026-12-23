@@ -15,38 +15,37 @@ starts with the area's name or with a name from its row.
 | Curves: profiles and sketches | `curve*` `path*` `profile*` `sketch*` `drawing*` |
 | Solids: making and changing them | `sweep*` `edge*` `shell*` `draft*` `offset*` `thread*` `hull*` `pattern*` `feature*` |
 | Topology: selecting, measuring, repairing | `select*` `measure*` `fit*` `printing*` `repair*` `simplify*` `color*` |
-| Files | `stl*` `obj*` `dxf*` `import*`, and all of `files/` |
+| Files | `stl*` `obj*` `dxf*` `glb*` `import*`, and all of `files/` |
 | Text, outlines of faces, detail on surfaces | `text*` `font*` `projection*` `detail*` |
 | Implicit: fields, lattices, voxels | `implicit*` `lattice*` `voxel*` |
 | Mechanisms | `placement*` `assembly*` `mate*` `gear*` `motion*` `joint*` |
 
 A change to a core file is small, only adds, and gets its own commit.
 
-`files/` reads 3MF and SVG files and gray pictures. It is a package of its own because it
-needs the packages `xml`, `zip` and `image`, and `cad` builds without downloads. The parts that all
-readers share are in `cad/import*`: the error, the limits, the split of a mesh
-into bodies and the pen for outlines. `Drawing.from_loops` sorts the outlines into
-profiles.
+`files/` reads 3MF, SVG, and image files. It is its own package because it
+depends on `xml`, `zip`, and `image`, while `cad` builds with no external packages. Shared reader code
+lives in `cad/import*`: the error types, limits, mesh-to-body splitting,
+and outline pen. `Drawing.from_loops` sorts outlines into profiles.
 
-`check/` reads STL files and shares no code with `cad`, so a mistake in one does
-not hide in the other. `stress/` tries the Booleans and drawings on random hard
-cases and the gears at many sizes.
+`check/` reads STL files and shares no code with `cad`, so a bug in one does
+not hide in the other. `stress/` stress-tests Booleans and drawings on random hard
+cases and gears across many sizes.
 
-`kit/` joins `cad`, `check`, `print` and `view` behind one command, as [models.md](models.md) says. Its only geometry
-is the relief of the first layer and the cutting of large parts. `cad` knows nothing about them. Everything that
-`export` writes comes from `files` in `kit/run.blood`, which is also the place for more kinds of files.
-`kit/pictures.blood` draws the pictures with `view`.
+`kit/` brings `cad`, `check`, `print`, and `view` behind one command, as [models.md](models.md) explains. Its only geometry
+code is first-layer relief and splitting large parts; `cad` knows nothing about them. Everything
+`export` writes comes from `files` in `kit/run.blood`, which is also where new output file types go.
+`kit/pictures.blood` renders pictures with `view`.
 
-Numbers that depend on a printer have one owner, `kit/printer.blood`: the bed, the gap of each fit and the allowances.
-`Builder.build` gets it, and it remembers which values came from a profile, so a report cannot pass a default off as
-measured. A `Clearance` with a gap of zero or less, or of the class `Press`, is a pressed pair. Only such a pair may
-share material, and `kit/contact.blood` measures how deep.
+Printer-dependent numbers have one owner, `kit/printer.blood`: the bed size, fit gaps, and allowances.
+`Builder.build` receives it, and it tracks which values came from a profile so a report cannot present a default as
+measured. A `Clearance` with a zero or negative gap, or of class `Press`, is a press-fit pair. Only such a pair may
+share material, and `kit/contact.blood` measures penetration depth.
 
-`Design.split` cuts twice. The first time it cuts with plain planes, to see which pieces touch and where there is room
-(`kit/split_plan.blood`, and `kit/split_tail.blood` for dovetails). The second time each side of a seam is cut with one tool that already has the joints
-(`kit/split_joint.blood`), so no Boolean ends on a joint of an earlier one. The `fill` check compares the volumes with
-the gaps that the joints should leave. The dovetails are its own, since `cad.dovetail` makes a rail and a slider as
-whole parts, and here both halves come out of a part that exists.
+`Design.split` cuts twice. First it cuts with plain planes to find which pieces touch and where joints fit
+(`kit/split_plan.blood`, and `kit/split_tail.blood` for dovetails). Second, each side of a seam is cut with a single tool that already includes the joints
+(`kit/split_joint.blood`), so no Boolean terminates on an earlier joint. The `fill` check compares volumes against
+the expected joint gaps. Its dovetails are separate from `cad.dovetail`, which builds a rail and slider as
+standalone parts rather than cutting both halves out of an existing solid.
 
 All files of the package share one namespace. Start the names of free helper
 functions and constants with the area's word, or make them methods of a type
@@ -59,10 +58,10 @@ cannot fail. Every step that takes numbers into a shape checks them, once:
 
 | Type | Promise | Made by |
 | --- | --- | --- |
-| `Direction`, `Plane` | Length one, axes at right angles | `Direction.new`, `Plane.new`, `Plane.facing`, `Plane.named` |
+| `Direction`, `Plane` | Length one, axes at right angles | `Direction.new`, `Plane.new`, `Plane.facing`, `Plane.named`, `Plane.at`, `Plane.moved` |
 | `Tolerance` | A chord from 0.00002 to 10 mm, a turn from 0.1 to 90 degrees | `Tolerance.new` |
 | `Loop` | Closed. It may still cross itself | `Path.close`, `Loop.polygon` and others |
-| `Profile` | An outline with holes that neither cross nor touch at the standard tolerance | `Profile.new`, `Profile.with_holes` |
+| `Profile` | An outline with holes that neither cross nor touch at the standard tolerance | `Profile.new`, `Profile.with_holes`, `Profile.without_holes` |
 | `Font` | Tables that lie within the file. A glyph is checked when a text uses it | `Font.parse`, `Fonts.load` |
 | `Drawing` | At least one profile. Profiles neither cross nor touch | `Loop.drawing`, `Drawing.from_loops`, `Font.draw`, its Booleans and offsets |
 | `Sheet` | A drawing on a plane | `Drawing.on`, `Wire.sheet`, `Solid.sheet` |
@@ -80,19 +79,19 @@ surface through itself has to call `Solid.is_tangled` before it returns.
 Solids from fields do not: a triangle never leaves its cell, and the ones in a
 cell are chosen apart. Their tests run that search instead.
 
-A reader of a file returns a `Mesh`. `Mesh.to_solid`, `Mesh.to_solids` and
-`Mesh.repair` are the ways from there to a `Solid`. The first makes one solid and
-changes nothing. `Mesh.repair` reports every change, and fails when the holes that it
-closed leave open what the volume was. `Mesh.to_solids` splits a file into its bodies,
-each with its cavities, and also refuses walls of no thickness. It has a search for
-crossings of its own, because 32-bit files get coarser far from the origin. Only
-`Mesh.voxel_repair` goes another way, as it builds a new surface on a grid. Several
-parts are a list of solids. There is no solid that holds parts nobody compared, and
-`fit` tells whether two solids overlap.
+A file reader returns a `Mesh`. `Mesh.to_solid`, `Mesh.to_solids`, and
+`Mesh.repair` convert it into a `Solid`. The first makes one solid without changing
+anything. `Mesh.repair` reports every change and fails if the holes it
+closed leave the original volume too uncertain. `Mesh.to_solids` splits a file into separate bodies
+(each with its cavities) and also refuses zero-thickness walls; it runs its own
+intersection search because 32-bit files lose precision far from the origin. Only
+`Mesh.voxel_repair` takes another route, building a new surface on a grid. Multiple
+parts are a list of solids; no single solid holds unchecked parts, and
+`fit` checks whether two solids overlap.
 
-A selection carries a digest of the solid it was made on. An operation reads it
-with `sides_on(solid)` or `triangles_on(solid)`, which refuses every other solid
-with `WrongSolid`. So select again after each change.
+A selection carries a digest of the solid it came from. Operations read it
+via `sides_on(solid)` or `triangles_on(solid)`, which refuse any other solid
+with `WrongSolid`. Re-select after each change.
 
 ## Tolerances
 
@@ -137,9 +136,9 @@ Lengths are in millimeters and angles in degrees. The constants are in
 
 ## Names of trait methods
 
-No trait has a method with the name of an operation of Blood's system services, such as `read`, `write` or `exists`.
-Blood 0.0.19 takes a call such as `std.sys.Fs.read(path)` for a possible call of that method, and then checks far more of
-its library, also for programs that never use the trait. When `kit.Model.sizes` was called `read`, a first build checked:
+No trait may define a method with the same name as a Blood system service operation, such as `read`, `write`, or `exists`.
+Blood 0.0.19 treats a call like `std.sys.Fs.read(path)` as a potential call to that method and then type-checks far more of
+the library, even in programs that never use the trait. When `kit.Model.sizes` was named `read`, a first build checked:
 
 | Program | Named `read` | Named `sizes` |
 | --- | --- | --- |
@@ -240,6 +239,87 @@ round faces to those, and takes the known surfaces of all others.
 collects them: call `soup.begin(surface)` before the triangles of each face.
 Without them the faces are found by angle.
 
-Still open: a selection carries a digest and ends with the next change. Finding
-the same face or edge after a change is the next step. It will name a face by its
-number and an edge by the numbers on its two sides.
+A selection carries a digest and ends with the next change. To find a face again after a change, give it a
+[name](#names-for-features).
+
+## Names for features
+
+A number says "wall 3". It stays right while one solid is edited, but not when the program runs again with other
+sizes: one more hole shifts the numbers behind it, and `Loop.rounded_rectangle` has 8 sides, or 4 when its radius
+is 0. A name says "the top of the boss" and gives that face or an error, never another face. [inspect.md](inspect.md#names)
+shows how to use them, and [recipes.md](recipes.md#a-part-that-finds-its-faces-at-every-size) has a whole part.
+
+**What gets a name.** A feature, which is the solid of one step before it is joined to others or cut out of them:
+
+| Call | Names |
+| --- | --- |
+| `solid.named("boss")` | All faces of the solid. On a sweep of one outline or a primitive that nothing has changed but moves, also its parts: `start()`, `end()` and `side(n, of)`. A drawing with several outlines makes several bodies, and none of these parts |
+| `solid.with_new_faces_named("foot", before)` | The faces that steps such as `fillet`, `shell` or `drill` added to `before`. Refused with `NotAnEdit` when the solid does not begin with the faces of `before`. After a `stretch`, the old faces on the side that moved count as new |
+| `solid.with_faces_named("seat", chosen)` | Chosen faces. For places that no step made on its own |
+
+`side(n, of)` says how many sides the outline has. When a size changes that count, the answer is `OtherSides` and not a
+neighbor. A side that no outline of that count has, such as `side(8, 8)`, is `BadSide`. The parts `start`, `end` and `side`
+belong to one step. A feature that was put together before it got its name has none, and asking for one fails with `NoParts`.
+
+An empty name is refused with `Empty`, and a name that the solid has already with `Taken`, since a second feature under one name
+can only be a mistake there. Two solids with one name may be joined all the same: copies from a pattern share theirs.
+
+Names add up. A face can have several, such as `bore` and `left hinge`, and a finder asks for both:
+`face_finder().named(feature("bore")).named(feature("left hinge"))`.
+
+**How names travel.** They are in the `Faces` of the solid, as rows with a name, a part and a face number. So they go
+wherever the numbers go, and no operation needs a second version for named solids. That struct has no defaults: an operation
+that builds a `Faces` has to say what becomes of the names, and `Faces.with_triangles` is the way for most.
+
+| Step | Names |
+| --- | --- |
+| Moves, turns, mirrors | Stay. `start` stays the start, also upside down |
+| Booleans, `drill`, `pocket`, `boss`, `fillet`, `chamfer`, `shell`, `hollow` | Those of both solids. In a cut, the names of the tool go to the walls that it leaves, so a blind hole has the end or start of its drill as its floor |
+| `move_faces`, `draft` | Stay. Faces that come to lie in one plane become one, and their names cover a part of it |
+| `remove_faces` | Stay. The face around an opening covers it, with its names |
+| `stretch` | Stay on both sides. The piece between them has the names of the flat walls that it continues, and none beside a round wall |
+| `shell_around` | The inside of the wall has the names of the faces that lay there, as after a cut. The outside is new |
+| `offset`, `thicken` | All are gone. The surface is put together from pieces of a layer over many faces, and nothing tells which one a triangle belongs to |
+| Patterns, `mirror_join` | Every copy has them all. Name the copies apart before joining them, or ask for all |
+| `with_fewer_triangles` | Stay. A flat face that it takes for a part of a curve has no exact surface after that. A named part of a joined face that is narrower than the allowed distance can go unnoticed |
+| Splitting into halves or bodies | Every piece knows all names, and those of the faces that it lacks are gone |
+| `with_faces_by_angle` | All are gone, as it makes new faces |
+| Files, fields, `hull` | None |
+
+**What an answer is.** Take `named_surface` to place and measure, `choose_named` to change or color, and `named_face` when the
+face has to be whole:
+
+| What became of the face | `named_surface(name)` | `choose_named(name)` | `named_face(name)` |
+| --- | --- | --- | --- |
+| It is there, smaller or larger | Its exact surface | Its triangles | The face |
+| A slot splits it | Its exact surface | All pieces | `Several` |
+| Copies share the name | `Several`, unless all lie on one surface | All copies | `Several` |
+| It is flush with a neighbor and forms one face with it | Its exact surface | Its own triangles. `Joined` when the line between both is gone, as after `with_flush_faces_joined` | `Joined` |
+| Nothing is left of it | `Gone` | `Gone` | `Gone` |
+| Nobody gave the name | `Unknown` | `Unknown` | `Unknown` |
+| Only triangles tell where it is, as for a free shape | `NotExact` | Its triangles | The face |
+
+`with_flush_faces_joined`, `stretch`, `move_faces` and `draft` drop lines between flush faces, so nothing tells any longer
+which part of the joined face had the name. When a later step takes something off that face, the part with the name may be
+what went away, and `named_surface` answers `Joined` as well. A tag, a color or a new name on some triangles of the joined face
+splits it, and the pieces then count together. Give names after such a step, or ask for the surface before the cut.
+
+`named_edges(a, b)` gives the edges where two named faces meet, and fails with `Apart` when both are there and do not
+meet. That is the only name of an edge. All kinds are in `cad.FaceNameError`, each with the name that was asked for.
+
+A blind hole shows why `Gone` matters. When the plate gets thinner than the hole is deep, the hole has no floor, and the model
+stops. A search for "the flat face that looks up near this point" would give the top of the plate.
+
+**What it costs.** Nothing measurable. A plate with 1,000 named bores, cut in one step, took 0.98 of the time of the same plate
+without names, and unnamed solids took the same time as before, both within the 2 % run-to-run variation.
+
+**In a model.** `build` names each feature as it creates it and queries by name wherever it needs a face. `kit` reports a `FaceNameError` like
+any failed step, including which dimension to revert. `PartOptions.bed` takes a face name and places that face on the
+bed instead of requiring a manual rotation.
+
+**Tags are names.** `Painted.with_tag` adds a name to chosen faces, and `faces_tagged` finds any name. Only a tag can gain
+additional faces later, since brepjs allows it.
+
+**What names do not promise.** The same name on a different feature refers to a different face: names follow the program, not the
+shape. Outline sides are indexed, so an outline that keeps the same edge count but starts at a different corner shifts them.
+Name such a side with `with_faces_named` and a finder on the simple solid before joining anything else to it.

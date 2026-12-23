@@ -9,33 +9,31 @@ namespace cad
     /// A tip after the last section
     pub end_point: Option<V3> = .None
     pub tolerance: Tolerance = Tolerance.standard()
+    /// How far smooth walls may leave the range of the sections, in mm: wider or narrower than all of them, farther to
+    /// the side, or past the first or the last one. Between two sections of one size a smooth wall swells before it leans in to the next one
+    pub bulge: f64 = LOFT_BULGE
 }
 
 /// Solid through sections with any outlines, straight or smooth, with an optional tip at either end
 ///
-/// Outlines with the same kinds of edges in the same order join edge by edge. Others join by the share of the way
-/// around, turned so that the walls are as short as possible, and keep all of their corners. All sections need the same
-/// number of holes, in the same order. `loft` is the plain form for matching outlines
+/// Outlines with the same kinds of edges join edge by edge. Others join by the share of the way around, and keep all of
+/// their corners. So do those whose edges fit badly. Either way every outline and hole turns to where it fits best to
+/// the one before, whichever corner it was drawn from. So a section can turn by less than half of the angle between two
+/// edges, and a larger twist needs sections in between, or `sweep`. All sections need the same number of holes, in the
+/// same order. `loft` is the plain form, which joins the edges as they were drawn.
+///
+/// Fails with `Bulges` where smooth walls leave the range of the sections by more than `bulge`. `FreeSurface.loft` can
+/// also be told in which direction the walls leave the first and the last outline
 pub fn loft_shaped(sections: [Section], options: LoftOptions = LoftOptions {}) -> Solid fails { FeatureError } {
-    loft_joined(sections, plain_walls(sections)?, options)?
+    let (turned, walls) = turned_sections(sections)?
+    loft_joined(turned, walls, options)?
 }
 
-/// Walls from edge to edge wherever the edges are of the same kinds, for every loop from each section to the next
-fn plain_walls(sections: [Section]) -> Vec<Vec<LoftWalls>> fails { FeatureError } {
-    if sections.is_empty() { fail .Mismatch }
-    let loops = sections[0].profile.loops().len()
-    for s in sections { if s.profile.loops().len() != loops { fail .Mismatch } }
-    let walls: Vec<Vec<LoftWalls>> = []
-    for i in 0..loops {
-        walls.push([if same_edges(sections[k].profile.loops[i], sections[k - 1].profile.loops[i]) { LoftWalls.Edges } else { LoftWalls.Shares } for k in 1..sections.len()])
-    }
-    walls
-}
-
-/// The same with the walls of every loop from each section to the next
+/// The solid through sections from `turned_sections`, with the walls of every loop from each section to the next
 fn loft_joined(sections: [Section], walls: [Vec<LoftWalls>], options: LoftOptions) -> Solid fails { FeatureError } {
     let tips = (if options.start_point is .Some(_) { 1u64 } else { 0 }) + (if options.end_point is .Some(_) { 1u64 } else { 0 })
     if sections.len() + tips < 2 { fail .Mismatch }
+    if !(options.bulge >= 0.0) { fail .BadSize }
     for p in [options.start_point, options.end_point] { if p is .Some(p) { if !p.in_reach() { fail .Shape(.OutOfReach) } } }
     let (outline, rows, flats) = matched_rings(sections, walls, options.tolerance)?
     if options.start_point is .Some(p) {
@@ -46,7 +44,15 @@ fn loft_joined(sections: [Section], walls: [Vec<LoftWalls>], options: LoftOption
     if options.end_point is .Some(p) { rows.push(Vec.filled(rows[0].len(), p)) }
     if options.start_point is .Some(_) && sections[0].profile.loops().len() > 1 { fail .Mismatch }
     if options.end_point is .Some(_) && sections[0].profile.loops().len() > 1 { fail .Mismatch }
-    let places = if options.ruled || rows.len() < 3 { core(try ruled_rows(outline, rows, options.tolerance))? } else { smooth_rows(outline, rows, options.tolerance)? }
+    let places = if options.ruled || rows.len() < 3 { core(try ruled_rows(outline, rows, options.tolerance))? } else {
+        let walls = SmoothWalls.new(rows)?
+        let is_tip = [k == 0 && options.start_point is .Some(_) || k + 1 == rows.len() && options.end_point is .Some(_) for k in 0..rows.len()]
+        let normals = [s.place.vector(v3(1.0, 0.0, 0.0)).cross(s.place.vector(v3(0.0, 1.0, 0.0))) for s in sections]
+        let reach = LoftReach.new(outline, rows, is_tip, normals, [])
+        for k in 0..(rows.len() - 1) { reach.look(walls.poles(k), is_tip[k] || is_tip[k + 1], options.bulge) }
+        if reach.beyond(options.bulge) is .Some(b) { fail .Bulges { x: b.at.x, y: b.at.y, z: b.at.z, by: b.by } }
+        walls.rows(outline, options.tolerance)?
+    }
     let rings = Rings { outline, places }
     let pieces = core(try rings.split_sides(options.tolerance))?
     let first: Vec<u64> = if options.start_point is .Some(_) { [] } else { core(try flats[0].triangles_split(pieces))? }
@@ -58,11 +64,6 @@ fn loft_joined(sections: [Section], walls: [Vec<LoftWalls>], options: LoftOption
 /// placed rings and the same rings in their sketch planes
 fn matched_rings(sections: [Section], walls: [Vec<LoftWalls>], tolerance: Tolerance) -> (Vec<u64>, Vec<Vec<V3>>, Vec<Region>)
 fails { FeatureError } {
-    let loops = sections[0].profile.loops().len()
-    for s in sections {
-        if !(s.stretch() > 0.0 && s.stretch() <= REACH && s.place.origin.in_reach()) { fail .BadSize }
-        if s.profile.loops().len() != loops { fail .Mismatch }
-    }
     let regions = core(try facets_apart({ => any_section_meets(sections) }, { times => try matched_regions(sections, walls, tolerance, times) }))?
     let rows: Vec<Vec<V3>> = [regions[k].placed(sections[k].place) for k in 0..sections.len()]
     (regions[0].outline(), rows, regions)
@@ -103,37 +104,56 @@ fn ruled_rows(outline: [u64], rows: [Vec<V3>], tolerance: Tolerance) -> Vec<Vec<
     out
 }
 
-/// Puts rings between the given ones, on smooth curves through the points of all of them
-fn smooth_rows(outline: [u64], rows: [Vec<V3>], tolerance: Tolerance) -> Vec<Vec<V3>> fails { FeatureError } {
-    let n = rows[0].len()
+/// Smooth curves through the points of all given rings
+struct SmoothWalls { rings: Vec<Vec<V3>>, at: Vec<f64>, bends: Vec<Vec<V3>> }
+
+fn SmoothWalls.new(rings: [Vec<V3>]) -> SmoothWalls fails { FeatureError } {
+    let n = rings[0].len()
     // one common spacing keeps the rings from crossing
     let at: Vec<f64> = [0.0]
-    for k in 1..rows.len() {
+    for k in 1..rings.len() {
         let sum: f64 = 0.0
-        for i in 0..n { sum += rows[k][i].minus(rows[k - 1][i]).len() }
+        for i in 0..n { sum += rings[k][i].minus(rings[k - 1][i]).len() }
         if !(sum > 0.0) { fail .Mismatch }
         at.push(at[k - 1] + sum / n.to_f64())
     }
     let bends: Vec<Vec<V3>> = []
     for i in 0..n {
-        let through: Vec<V3> = [r[i] for r in rows]
+        let through: Vec<V3> = [r[i] for r in rings]
         bends.push(spline_bends(at, through))
     }
-    let out: Vec<Vec<V3>> = [rows[0].clone()]
-    for k in 0..(rows.len() - 1) {
-        let h = at[k + 1] - at[k]
+    SmoothWalls { rings: rings.to_vec(), at, bends }
+}
+
+/// The ring at share `b` of the way from ring `k` to the next one
+fn SmoothWalls.ring(w: SmoothWalls, k: u64, b: f64) -> Vec<V3> {
+    let h = w.at[k + 1] - w.at[k]
+    [spline_point(w.rings[k][i], w.rings[k + 1][i], w.bends[i][k], w.bends[i][k + 1], h, b) for i in 0..w.bends.len()]
+}
+
+/// The control points of the cubics from ring `k` to the next one, four rings of them
+fn SmoothWalls.poles(w: SmoothWalls, k: u64) -> Vec<Vec<V3>> {
+    let h = w.at[k + 1] - w.at[k]
+    let (from, to) = (w.rings[k].clone(), w.rings[k + 1].clone())
+    let bend = [(w.bends[i][k].times(h * h / 18.0), w.bends[i][k + 1].times(h * h / 18.0)) for i in 0..from.len()]
+    let leaving = [from[i].plus(to[i].minus(from[i]).times(1.0 / 3.0)).minus(bend[i].0.times(2.0)).minus(bend[i].1) for i in 0..from.len()]
+    let arriving = [to[i].minus(to[i].minus(from[i]).times(1.0 / 3.0)).minus(bend[i].0).minus(bend[i].1.times(2.0)) for i in 0..from.len()]
+    [from, leaving, arriving, to]
+}
+
+/// The given rings with as many more between them as the tolerance asks for
+fn SmoothWalls.rows(w: SmoothWalls, outline: [u64], tolerance: Tolerance) -> Vec<Vec<V3>> fails { FeatureError } {
+    let out: Vec<Vec<V3>> = [w.rings[0].clone()]
+    for k in 0..(w.rings.len() - 1) {
+        let h = w.at[k + 1] - w.at[k]
         let most: f64 = 0.0
-        for i in 0..n { most = most.max(bends[i][k].len()).max(bends[i][k + 1].len()) }
+        for b in w.bends { most = most.max(b[k].len()).max(b[k + 1].len()) }
         let pieces = std.f64.ceil(h * (most / (8.0 * tolerance.chord)).sqrt() - 1e-9)
-            .max(twist_steps(ring_twist(outline, rows[k], rows[k + 1]), tolerance))
+            .max(twist_steps(ring_twist(outline, w.rings[k], w.rings[k + 1]), tolerance))
         if !(pieces <= MOST_POINTS.to_f64()) { fail .Shape(.TooFine) }
         let steps = if pieces >= 1.0 { pieces.to_u64() } else { 1 }
-        for j in 1..=steps {
-            if j == steps { out.push(rows[k + 1].clone()) } else {
-                let b = j.to_f64() / steps.to_f64()
-                out.push([spline_point(rows[k][i], rows[k + 1][i], bends[i][k], bends[i][k + 1], h, b) for i in 0..n])
-            }
-        }
+        for j in 1..steps { out.push(w.ring(k, j.to_f64() / steps.to_f64())) }
+        out.push(w.rings[k + 1].clone())
     }
     out
 }

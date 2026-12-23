@@ -32,8 +32,12 @@ test "the blocks of the docs have room for what goes in" {
         ("nut", nut_block()?, 4200.0, 244.5),
         // a round seat of 22.22 x 7 mm, 2.5 mm of a hole of 18.5 mm, and a small bevel
         ("bearing", wheel_mount()?, 14250.0, 3386.0),
+        // a pocket of 7.3 mm between its flats and 4.35 mm deep, and 6 mm of a hole of 4.32 mm
+        ("nut from behind", nut_foot()?, 4140.0, 288.7),
+        // half of a room of 22.22 x 7.2 mm, 2.4 mm and 0.5 mm of half a hole of 18.5 mm, and two holes of 3.4 mm
+        ("half of a bearing", axle_half()?, 7133.3, 2030.8),
     ] {
         let cut = whole - block.volume()
-        assert flaws(block)? == "" && (cut - gone).abs() < 0.01 * gone && block.bounds().low.z == 0.0
+        assert flaws(block)? == "" && (cut - gone).abs() < 0.01 * gone && block.bounds().low.z.abs() < 1e-9
     }
 }

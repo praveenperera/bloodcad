@@ -148,7 +148,7 @@ test "the exported folder has each part the way it prints and where it goes" {
             ("assembled/leg-2", cad.v3(56.0, 0.0, 0.0), cad.v3(4.0, 20.0, 50.0)),
         ] {
             let part = cad.read_stl(std.sys.Fs.read("out/$path.stl")?)?.to_solid()?
-            assert part.bounds().low.minus(low).len() < 1e-4 && part.bounds().size().minus(size).len() < 1e-4
+            assert part.bounds().low.distance_to(low) < 1e-4 && part.bounds().size().distance_to(size) < 1e-4
             assert (part.volume() - size.x * size.y * size.z).abs() < 1e-3
         }
         assert std.sys.Fs.list("out/assembled")?.len() == 3

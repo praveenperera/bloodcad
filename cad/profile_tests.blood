@@ -83,3 +83,10 @@ test "edges too short to see are no crossing" {
         assert (try Drawing.checked([p])).is_ok()
     }
 }
+
+test "a profile without its holes is the whole outline" {
+    let washer = Profile.with_holes(Loop.circle(5.0)?, [Loop.circle(2.0)?, Loop.circle(0.5)?.moved(Affine2.shift(3.5, 0.0))?])?
+    let disc = washer.without_holes()
+    assert disc.loops().len() == 1 && (disc.area() - 25.0 * std.f64.PI).abs() < 1e-9
+    assert extrude(disc, 2.0)?.euler() == 2 && washer.loops().len() == 3
+}

@@ -1,0 +1,44 @@
+namespace cad
+
+/// A path through corner points, with an arc of `radius` at every corner, as a tube or a handle is bent
+///
+/// A path that ends where it starts is rounded there too. Fails with `ShortPiece` where a leg has no room for the
+/// arcs at its ends. It names how long the leg would have to be
+pub fn Wire.bent(points: [V3], radius: f64) -> Wire fails { FeatureError } {
+    if !(radius > SPECK && radius <= REACH) { fail .BadSize }
+    if points.len() < 2 { fail .BadPath }
+    for p in points { if !p.in_reach() { fail .BadSize } }
+    let legs: Vec<V3> = [points[i].minus(points[i - 1]) for i in 1..points.len()]
+    for l in legs { if l.len() <= MEET { fail .BadPath } }
+    let n = legs.len()
+    let closed = n > 2 && points[n].minus(points[0]).len() <= MEET
+    // how much of the legs before and after each point its arc takes
+    let taken: Vec<f64> = Vec.filled(points.len(), 0.0)
+    let first: u64 = if closed { 0 } else { 1 }
+    for i in first..n {
+        let (a, b) = (legs[(i + n - 1) % n].unit(), legs[i].unit())
+        let cos = a.dot(b)
+        // a leg that turns right back has no arc
+        if cos < -1.0 + 1e-9 { fail .BadPath }
+        taken[i] = radius * a.cross(b).len() / (1.0 + cos)
+    }
+    taken[n] = taken[0]
+    let along: f64 = 0.0
+    for i in 0..n {
+        let (length, least) = (legs[i].len(), taken[i] + taken[i + 1])
+        if least > length + MEET { fail .ShortPiece { along: sweep_mm(along + length / 2.0), length: sweep_mm(length), least: std.f64.ceil(least * 100.0) / 100.0 } }
+        along += length
+    }
+    let curves: Vec<SpaceCurve> = []
+    for i in 0..n {
+        let way = legs[i].unit()
+        let (from, to) = (points[i].plus(way.times(taken[i])), points[i + 1].minus(way.times(taken[i + 1])))
+        if to.minus(from).dot(way) > MEET { curves.push(.Line { from, to }) }
+        if i + 1 == n && !closed { break }
+        let next = legs[(i + 1) % n].unit()
+        if taken[i + 1] <= MEET { continue }
+        let leave = core(try Direction.new(way))?
+        for c in core(try Wire.tangent_arc(to, leave, points[i + 1].plus(next.times(taken[i + 1]))))?.curves { curves.push(c) }
+    }
+    Wire { curves }
+}

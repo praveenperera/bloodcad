@@ -153,6 +153,28 @@ test "sampled positions never come closer than the check says" {
     assert met >= 5 && passed >= 5
 }
 
+test "the first gap is that of parts that move against each other, where the drive starts" {
+    let bar = centered(10.0, 10.0, 4.0)?
+    let slide: PartMove = .Slide { along: X_AXIS, ratio: 1.0 }
+    let m = Motion.new(2.0, 8.0)?.with_part("bar", bar, [slide])?.with_part("rider", bar.moved(Affine.shift(v3(0.0, 11.0, 0.0)))?, [slide])?
+        .with_part("wall", bar.moved(Affine.shift(v3(30.0, 0.0, 0.0)))?, [])?
+    assert near(m.first_gap("bar", "wall")? ?? 0.0, 18.0, 1e-9) && near(m.first_gap("wall", "bar")? ?? 0.0, 18.0, 1e-9)
+    assert m.first_gap("bar", "rider")? == .None
+    let refused = try { m.first_gap("bar", "door")? == .None } catch { MotionError.NoSuchPart { name } => name == "door", _ => ? }
+    assert refused
+}
+
+test "round parts far apart are proven to stay so long before their smallest gap is known" {
+    let rough = Tolerance.new(0.1, 10.0)?
+    let ring = cut(cylinder(35.0, 12.0, .{ centered: true, tolerance: rough })?, cylinder(28.0, 20.0, .{ centered: true, tolerance: rough })?)?
+    let wheel = cylinder(12.0, 12.0, .{ centered: true, tolerance: rough })?
+    let m = Motion.new(0.0, 360.0)?.with_part("ring", ring, [])?.with_part("wheel", wheel, [MOTION_SPIN])?
+    m.effort = 200_000
+    m.check_clearance(2.0, 0.05)?
+    let told = try { m.check(0.05)? is .Clear { .. } } catch { MotionError.Unproven { .. } => false, _ => ? }
+    assert !told
+}
+
 test "parts that ride on another one are checked against it" {
     // the planet turns around its own pin while the carrier takes it around the sun
     let carrier: [PartMove; 1] = [.Turn { around: Axis {}, ratio: 1.0 }]
@@ -233,5 +255,23 @@ fn motion_refused(r: Result<Motion, MotionError>) -> str {
         .Err(.SameName { .. }) => "SameName"
         .Err(.NoSuchPart { .. }) => "NoSuchPart"
         .Err(_) => "other"
+    }
+}
+
+test "a motion that fails says what met, where and when" {
+    let base = box(10.0, 10.0, 10.0, .Center(v3(0.0, 0.0, 0.0)))?
+    let ring = box(2.0, 2.0, 2.0, .Center(v3(20.0, 0.0, 0.0)))?
+    let coming = Motion.new(0.0, -40.0)?.with_part("base", base, [])?.with_part("ring", ring, [.Slide { along: X_AXIS, ratio: 1.0 }])?
+    let passing = Motion.new(0.0, -40.0)?.with_part("base", base, [])?.with_part("ring", ring.moved(Affine.shift(v3(0.0, 7.0, 0.0)))?, [.Slide { along: X_AXIS, ratio: 1.0 }])?
+    assert motion_words(coming, 0.0)?.starts_with("MotionError.Collision: base and ring meet at (5, ") && motion_words(coming, 0.0)?.ends_with(" when the drive is at -14")
+    assert motion_words(passing, 1.5)?.starts_with("MotionError.TooClose: base and ring are only 1 mm apart at (") && motion_words(passing, 1.5)?.contains(", 5.5, ")
+    assert "${MotionError.Falls { name: "ring", value: -0.00001 }}" == "MotionError.Falls: nothing holds ring up when the drive is at 0"
+    assert "${MotionError.BadRatio}" == "MotionError.BadRatio" && motion_number(1200.0) == "1200" && motion_number(-0.25) == "-0.25"
+}
+fn motion_words(m: Motion, clearance: f64) -> str fails { ShapeError, MotionError } {
+    try { m.check_clearance(clearance)?; "clear" } catch {
+        MotionError.Collision { first, second, value, place } => "${MotionError.Collision { first, second, value, place }}"
+        MotionError.TooClose { first, second, gap, value, place } => "${MotionError.TooClose { first, second, gap, value, place }}"
+        _ => ?
     }
 }

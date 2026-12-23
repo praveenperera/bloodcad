@@ -31,7 +31,7 @@ test "a name stands out of a knob, a cone and a ball" {
         assert knob.raised(name.profiles(), slope, 0.5)?.volume() > knob.volume() + 0.4 * name.area()
 
         let ball = cad.sphere(30.0)?
-        let front = cad.Plane.new(cad.v3(0.0, -40.0, 0.0), cad.X_AXIS, cad.Y_AXIS.reversed())?
+        let front = cad.Plane.named(.Xz, 40.0)?
         let done = ball.raised_along(name.profiles(), front, 1.0)?
         // done.solid, done.longest_stretch and done.least_depth
         assert done.solid.volume() > ball.volume() && done.longest_stretch < 1.25 && done.least_depth <= 1.0

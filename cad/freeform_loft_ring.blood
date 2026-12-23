@@ -1,0 +1,409 @@
+namespace cad
+
+/// An outline by the share of its length
+struct LoftRing {
+    curves: Vec<SpaceCurve>, closed: bool
+    /// Shares of the length at 64 even steps through each curve
+    shares: Vec<f64>
+    length: f64
+    /// Shares at which one curve ends and the next begins
+    joints: Vec<f64>
+    /// Shares at which the outline has a corner
+    corners: Vec<f64>
+    middle: V3
+    /// The direction that a closed outline runs around, counterclockwise. Zero for a straight one
+    normal: V3
+    /// The same or the opposite direction, whichever leads on along the loft
+    onward: V3
+    /// Where the shared way around begins, and the places that it passes
+    stops: Vec<LoftStop>
+}
+
+/// One place that all outlines share: `u` on the shared way, `share` on the outline, and the slopes on both sides
+@derive(Copy) struct LoftStop { u: f64, share: f64, before: f64, after: f64 }
+
+fn LoftRing.new(w: Wire, closed: bool) -> LoftRing fails { FreeformError } {
+    let curves = w.curves().to_vec()
+    let (shares, joints, corners): (Vec<f64>, Vec<f64>, Vec<f64>) = ([0.0], [], [])
+    let (way, middle, last, square) = (0.0f64, ORIGIN, w.first_place(), ORIGIN)
+    let first = last
+    if !last.in_reach() { fail .Shape(.OutOfReach) }
+    let ends: Vec<f64> = []
+    for c in curves {
+        ends.push(way)
+        for i in 1..65 {
+            let p = c.at(i.to_f64() / 64.0)
+            if !p.in_reach() { fail .Shape(.OutOfReach) }
+            let step = p.minus(last).len()
+            way += step
+            middle = middle.plus(p.plus(last).times(0.5 * step))
+            square = square.plus(last.minus(first).cross(p.minus(first)))
+            shares.push(way)
+            last = p
+        }
+    }
+    if !(way > 100.0 * SPECK) { fail .Doubled }
+    for s in mut shares { s = s / way }
+    for i in 0..curves.len() {
+        if i == 0 && !closed { continue }
+        joints.push(ends[i] / way)
+        let before = curves[(i + curves.len() - 1) % curves.len()]
+        if before.tangent(1.0).vector().dot(curves[i].tangent(0.0).vector()) < FREE_CREASE { corners.push(ends[i] / way) }
+    }
+    let normal = if square.len() > 1e-9 * way * way { square.unit() } else { ORIGIN }
+    LoftRing { curves, closed, shares, length: way, joints, corners, middle: middle.times(1.0 / way), normal, onward: normal, stops: [] }
+}
+
+/// The curve and the place on it at a share of the length. Shares go around a closed outline more than once
+fn LoftRing.spot(r: LoftRing, share: f64) -> (SpaceCurve, f64) {
+    let s = if r.closed { share - std.f64.floor(share) } else { std.f64.clamp(share, 0.0, 1.0) }
+    let (low, high) = (0u64, r.shares.len() - 1)
+    while low + 1 < high {
+        let mid = (low + high) / 2
+        if r.shares[mid] <= s { low = mid } else { high = mid }
+    }
+    let size = r.shares[high] - r.shares[low]
+    let part = if size > 0.0 { (s - r.shares[low]) / size } else { 0.0 }
+    (r.curves[low / 64], ((low % 64).to_f64() + part) / 64.0)
+}
+
+/// The place on the outline at a share of its length
+fn LoftRing.along(r: LoftRing, share: f64) -> V3 {
+    let (c, t) = r.spot(share)
+    c.at(t)
+}
+
+/// The place at `u` on the shared way
+fn LoftRing.at(r: LoftRing, u: f64) -> V3 { r.along(r.share_at(u)) }
+
+/// Turns the outline around, so that it runs the other way
+fn LoftRing.turn(mut r: LoftRing) {
+    let n = r.curves.len()
+    r.curves = [r.curves[n - 1 - i].reversed() for i in 0..n]
+    let m = r.shares.len()
+    r.shares = [1.0 - r.shares[m - 1 - i] for i in 0..m]
+    r.joints = free_from_behind(r.joints)
+    r.corners = free_from_behind(r.corners)
+    r.normal = r.normal.times(-1.0)
+}
+
+/// The same places counted from the other end. The start of a ring stays where it is
+fn free_from_behind(shares: [f64]) -> Vec<f64> {
+    let out = [if s == 0.0 { 0.0 } else { 1.0 - s } for s in shares]
+    out.sort_by_key { s => s }
+    out
+}
+
+/// Makes closed outlines run counterclockwise around the way of the loft, and open ones side by side
+fn free_face_onward(mut rings: Vec<LoftRing>, first: Option<V3>, last: Option<V3>) {
+    let n = rings.len()
+    for i in 0..n {
+        if !rings[i].closed {
+            // the front of an open loft is that of its first outline
+            if i == 0 { continue }
+            let (a, b) = (rings[i - 1].along(0.0), rings[i - 1].along(1.0))
+            let (c, d) = (rings[i].along(0.0), rings[i].along(1.0))
+            if a.minus(c).len() + b.minus(d).len() > a.minus(d).len() + b.minus(c).len() { rings[i].turn() }
+            continue
+        }
+        let before = if i > 0 { rings[i - 1].middle } else if first is .Some(p) { p } else { rings[i].middle }
+        let after = if i + 1 < n { rings[i + 1].middle } else if last is .Some(p) { p } else { rings[i].middle }
+        // a loft that turns back, like the wall of a cup, runs down inside with its rings the same way around. Only
+        // where the outlines themselves turn does the way of the loft decide
+        let same = if i > 0 { rings[i].normal.dot(rings[i - 1].normal) } else { 0.0 }
+        let way = after.minus(before)
+        if (if same.abs() > 0.5 { same } else { rings[i].normal.dot(way) }) < 0.0 { rings[i].turn() }
+        rings[i].onward = if rings[i].normal.dot(way) < 0.0 { rings[i].normal.times(-1.0) } else { rings[i].normal }
+    }
+}
+
+/// The share of an outline at `u` on the shared way: through all stops, always onward, smooth but for corners
+fn LoftRing.share_at(r: LoftRing, u: f64) -> f64 {
+    let n = r.stops.len()
+    let turns = if r.closed { std.f64.floor(u - r.stops[0].u) } else { 0.0 }
+    let at = u - turns
+    let i: u64 = 0
+    while i + 2 < n && r.stops[i + 1].u <= at { i += 1 }
+    let (a, b) = (r.stops[i], r.stops[i + 1])
+    let h = b.u - a.u
+    let t = (at - a.u) / h
+    let (t2, t3) = (t * t, t * t * t)
+    turns + a.share * (2.0 * t3 - 3.0 * t2 + 1.0) + b.share * (3.0 * t2 - 2.0 * t3) + h * (a.after * (t3 - 2.0 * t2 + t) + b.before * (t3 - t2))
+}
+
+/// Finds `u` for a share of the outline
+fn LoftRing.u_of(r: LoftRing, share: f64) -> f64 {
+    let start = r.stops[0]
+    let s = if r.closed { share - std.f64.floor(share - start.share) } else { share }
+    let (low, high) = (start.u, r.stops[r.stops.len() - 1].u)
+    for _ in 0..50 {
+        let mid = 0.5 * (low + high)
+        if r.share_at(mid) < s { low = mid } else { high = mid }
+    }
+    0.5 * (low + high)
+}
+
+/// A guide at its place on the shared way, with the shares of its length at which it passes the rows
+struct LoftGuide { u: f64, curve: LoftRing, passes: Vec<f64> }
+
+/// Where the outlines have corners, and where the guides run
+///
+/// `joints` are the places where a curve of an outline ends. A small rib or a round corner lies between two of them, so
+/// that no column steps over it
+struct LoftMarks { breaks: Vec<f64>, joints: Vec<f64>, guides: Vec<LoftGuide>, start: f64 }
+
+fn LoftMarks.new(mut rings: Vec<LoftRing>, options: GuidedLoftOptions) -> LoftMarks fails { FreeformError } {
+    let closed = rings[0].closed
+    // shares of places that belong together, one list for each outline
+    let shared: Vec<Vec<f64>> = [[] for _ in rings]
+    let own_corners = rings[0].corners.len()
+    let match_corners = own_corners > 0
+    for r in rings { if r.corners.len() != own_corners { match_corners = false } }
+    if match_corners {
+        shared[0] = rings[0].corners.clone()
+        for i in 1..rings.len() {
+            let turn = if closed { rings[i].corner_turn(rings[i - 1], shared[i - 1]) } else { 0 }
+            shared[i] = [rings[i].corners[(k + turn) % own_corners] for k in 0..own_corners]
+        }
+    }
+    let (guide_places, guides): (Vec<u64>, Vec<LoftGuide>) = ([], [])
+    for g in options.guides {
+        if g.is_closed() { let p = g.first_place(); fail .Astray { x: p.x, y: p.y, z: p.z } }
+        let curve = LoftRing.new(g, false)?
+        if !curve.corners.is_empty() { let p = curve.along(curve.corners[0]); fail .Creased { x: p.x, y: p.y, z: p.z } }
+        let (places, passes): (Vec<f64>, Vec<f64>) = ([], [])
+        if options.start.tip() is .Some(p) { passes.push(curve.end_at(p)?) }
+        for r in rings {
+            let (share, pass, gap) = r.nearest(curve)
+            if gap > LOFT_TOUCH { let at = curve.along(pass); fail .Astray { x: at.x, y: at.y, z: at.z } }
+            // a guide at a corner goes exactly there, and not into a sliver beside it
+            for c in r.corners { if free_turn_gap(share, c, closed) * r.length <= LOFT_TOUCH { share = c } }
+            if !closed { for e in [0.0f64, 1.0] { if (share - e).abs() * r.length <= LOFT_TOUCH { share = e } } }
+            places.push(share)
+            passes.push(pass)
+        }
+        if options.end.tip() is .Some(p) { passes.push(curve.end_at(p)?) }
+        // it may be drawn from either end
+        if passes[passes.len() - 1] < passes[0] {
+            curve.turn()
+            for p in mut passes { p = 1.0 - p }
+        }
+        // at the top of a dome all ways are level
+        for (end, last, ring) in [(options.start, false, rings[0].normal), (options.end, true, rings[rings.len() - 1].normal)] {
+            if end is .Round(tip) && curve.way_at(if last { 1.0 } else { 0.0 }).dot(ring).abs() > LOFT_LEVEL { fail .Askew { x: tip.x, y: tip.y, z: tip.z } }
+        }
+        for i in 1..passes.len() { if !(passes[i] > passes[i - 1] + 1e-9) { let at = curve.along(passes[i]); fail .Astray { x: at.x, y: at.y, z: at.z } } }
+        guides.push(LoftGuide { u: 0.0, curve, passes })
+        // a guide along a corner says nothing new
+        let same: Option<u64> = .None
+        for k in 0..shared[0].len() {
+            let all = true
+            for i in 0..rings.len() { if free_turn_gap(shared[i][k], places[i], closed) * rings[i].length > LOFT_TOUCH { all = false } }
+            if all { same = .Some(k) }
+        }
+        if same is .Some(k) { guide_places.push(k); continue }
+        guide_places.push(shared[0].len())
+        for i in 0..rings.len() { shared[i].push(places[i]) }
+    }
+    if closed && shared[0].is_empty() {
+        shared[0].push(0.0)
+        for i in 1..rings.len() { shared[i].push(rings[i].closest_start(rings[i - 1], shared[i - 1][0])) }
+    }
+    // in the order of the first outline, from the first of them on
+    let order = Vec.from_fn<u64>(shared[0].len()) { k => k }
+    order.sort_by_key { k => shared[0][k] }
+    let start = if closed { shared[0][order[0]] } else { 0.0 }
+    let kinks = if match_corners { own_corners } else { 0 }
+    for i in 0..rings.len() {
+        let stops: Vec<LoftStop> = []
+        if !closed { stops.push(LoftStop { u: 0.0, share: 0.0, before: 0.0, after: 0.0 }) }
+        let sharp: Vec<bool> = if closed { [] } else { [false] }
+        for k in order {
+            let (u, share) = (shared[0][k], shared[i][k])
+            if stops.len() > 0 {
+                let last = stops[stops.len() - 1]
+                if closed { share += std.f64.ceil(stops[0].share - share) }
+                // an end of an open outline that a guide touches
+                if !closed && u < 1e-9 && share < 1e-9 { continue }
+                if !(share > last.share + 1e-9 && u > last.u + 1e-9) { let p = rings[i].along(share); fail .Crosses { x: p.x, y: p.y, z: p.z } }
+            }
+            stops.push(LoftStop { u, share, before: 0.0, after: 0.0 })
+            sharp.push(k < kinks)
+        }
+        let end = if closed { LoftStop { u: stops[0].u + 1.0, share: stops[0].share + 1.0, before: 0.0, after: 0.0 } } else { LoftStop { u: 1.0, share: 1.0, before: 0.0, after: 0.0 } }
+        let last = stops[stops.len() - 1]
+        if !closed && end.u - last.u < 1e-9 && end.share - last.share < 1e-9 { stops.truncate(stops.len() - 1); sharp.truncate(sharp.len() - 1) }
+        else if !(end.share > last.share + 1e-9 && end.u > last.u + 1e-9) { let p = rings[i].along(last.share); fail .Crosses { x: p.x, y: p.y, z: p.z } }
+        stops.push(end)
+        sharp.push(if closed { sharp[0] } else { false })
+        rings[i].stops = free_onward(move stops, sharp, closed)
+    }
+    let breaks: Vec<f64> = []
+    for r in rings { for c in r.corners { breaks.push(r.u_of(c)) } }
+    breaks.sort_by_key { b => b }
+    let apart: Vec<f64> = []
+    for b in breaks {
+        if apart.len() > 0 && b - apart[apart.len() - 1] < 1e-6 { continue }
+        if closed && apart.len() > 0 && apart[0] + 1.0 - b < 1e-6 { continue }
+        apart.push(b)
+    }
+    for i in 0..guides.len() { guides[i].u = rings[0].stop_u(shared[0][guide_places[i]]) }
+    let joints: Vec<f64> = []
+    for r in rings { for j in r.joints { joints.push(r.u_of(j)) } }
+    LoftMarks { breaks: apart, joints, guides, start: if apart.is_empty() { start } else { apart[0] } }
+}
+
+/// The share at which a guide ends in a tip: 0 or 1
+fn LoftRing.end_at(g: LoftRing, tip: V3) -> f64 fails { FreeformError } {
+    let (first, last) = (g.along(0.0).minus(tip).len(), g.along(1.0).minus(tip).len())
+    if first.min(last) > LOFT_TOUCH { fail .Astray { x: tip.x, y: tip.y, z: tip.z } }
+    if first < last { 0.0 } else { 1.0 }
+}
+
+fn LoftRing.stop_u(r: LoftRing, share: f64) -> f64 {
+    if r.closed && share < r.stops[0].u { share + 1.0 } else { share }
+}
+
+/// How far apart two shares are, the short way around if closed
+fn free_turn_gap(a: f64, b: f64, closed: bool) -> f64 {
+    let d = (a - b).abs()
+    if closed { d.min((1.0 - d).abs()) } else { d }
+}
+
+/// Gives the stops slopes that never lead back. Sharp ones have two
+fn free_onward(move stops: Vec<LoftStop>, sharp: [bool], closed: bool) -> Vec<LoftStop> {
+    let n = stops.len()
+    let rate = [(stops[i + 1].share - stops[i].share) / (stops[i + 1].u - stops[i].u) for i in 0..(n - 1)]
+    for i in 0..n {
+        let first = i == 0
+        let last = i + 1 == n
+        let before = if !first { rate[i - 1] } else if closed { rate[n - 2] } else { rate[0] }
+        let after = if !last { rate[i] } else if closed { rate[0] } else { rate[n - 2] }
+        if sharp[i] { stops[i].before = before; stops[i].after = after; continue }
+        // the harmonic mean stays below three times the smaller one
+        let mean = 2.0 * before * after / (before + after)
+        stops[i].before = mean
+        stops[i].after = mean
+    }
+    stops
+}
+
+/// How far the corners of this outline have to turn to lie closest to those of the one before
+fn LoftRing.corner_turn(r: LoftRing, before: LoftRing, shares: [f64]) -> u64 {
+    let (first, second) = ([before.along(s) for s in shares], [r.along(c) for c in r.corners])
+    best_corner(first, second, before.normal, { _ => true }) ?? 0
+}
+
+/// The share of this outline that lies closest to the start of the one before, over the whole way around
+fn LoftRing.closest_start(r: LoftRing, before: LoftRing, start: f64) -> f64 {
+    let n: u64 = 256
+    let own = [r.along(start + k.to_f64() / n.to_f64()) for k in 0..n]
+    let other = [before.along(start + k.to_f64() / n.to_f64()) for k in 0..n]
+    // here the outline before is the one that starts somewhere, so it turns the other way
+    fraction(start + best_start(own, other, before.normal.times(-1.0)))
+}
+
+/// Where a guide comes closest to the outline: the shares of both, and the gap
+fn LoftRing.nearest(r: LoftRing, g: LoftRing) -> (f64, f64, f64) {
+    let best: (f64, f64, f64) = (0.0, 0.0, std.f64.INFINITY)
+    // coarse first, then closer around the best pair. An outline through many points has short curves
+    let (from_share, from_way) = (0.5f64, 0.5f64)
+    let (own_steps, guide_steps) = (free_coarse_steps(r.curves.len()), free_coarse_steps(g.curves.len()))
+    let (own_size, guide_size) = (0.5f64, 0.5f64)
+    for round in 0..28 {
+        let guide = free_places_around(from_way, guide_size, guide_steps)
+        let around = free_places_around(from_share, own_size, own_steps)
+        let (on_guide, on_ring) = ([g.along(w) for w in guide], [r.along(s) for s in around])
+        let (own, i_best, j_best) = (std.f64.INFINITY, 0u64, 0u64)
+        for i in 0..guide.len() { for j in 0..around.len() {
+            let d = on_guide[i].minus(on_ring[j]).len()
+            if d < own { own = d; i_best = i; j_best = j }
+        } }
+        from_way = std.f64.clamp(guide[i_best], 0.0, 1.0)
+        from_share = if r.closed { around[j_best] } else { std.f64.clamp(around[j_best], 0.0, 1.0) }
+        if own < best.2 { best = (from_share, from_way, own) }
+        own_size = if round == 0 { 4.0 / own_steps.to_f64() } else { own_size * 0.5 }
+        guide_size = if round == 0 { 4.0 / guide_steps.to_f64() } else { guide_size * 0.5 }
+        own_steps = 8
+        guide_steps = 8
+    }
+    (if r.closed { best.0 - std.f64.floor(best.0) } else { best.0 }, best.1, best.2)
+}
+
+fn free_coarse_steps(curves: u64) -> u64 { std.num.max(256, 8 * curves) }
+
+fn free_places_around(middle: f64, size: f64, steps: u64) -> Vec<f64> { [middle + size * (2.0 * i.to_f64() / steps.to_f64() - 1.0) for i in 0..=steps] }
+
+/// Places on the shared way where the surface gets columns. The last one of a ring with corners is its first again
+struct LoftColumns { at: Vec<f64>, breaks: Vec<u64> }
+
+/// The first columns: at every corner, guide and joint of an outline, and between those where they are far apart
+fn LoftMarks.columns(m: LoftMarks, closed: bool) -> LoftColumns {
+    let fixed: Vec<f64> = m.breaks.clone()
+    for g in m.guides { fixed.push(m.place(g.u, closed)) }
+    fixed.push(m.start)
+    if !closed { fixed.push(0.0) }
+    fixed.push(if closed { m.start + 1.0 } else { 1.0 })
+    fixed.sort_by_key { f => f }
+    let near = fixed.clone()
+    let joints = [m.place(j, closed) for j in m.joints]
+    joints.sort_by_key { j => j }
+    for j in joints {
+        // a joint in a sliver beside another place has nothing to show there
+        let i: u64 = 0
+        while i + 1 < fixed.len() && fixed[i + 1] < j { i += 1 }
+        let last = near[near.len() - 1]
+        let gap = (j - fixed[i]).abs().min((fixed[i + 1] - j).abs()).min(if near.len() > fixed.len() { (j - last).abs() } else { 1.0 })
+        if gap > LOFT_SLIVER { near.push(j) }
+    }
+    near.sort_by_key { f => f }
+    let out = LoftColumns { at: [], breaks: [] }
+    for i in 0..(near.len() - 1) {
+        let size = near[i + 1] - near[i]
+        if size < 1e-6 { continue }
+        let n = std.f64.ceil(24.0 * size - 1e-9).to_u64()
+        for k in 0..n { out.at.push(near[i] + size * k.to_f64() / n.to_f64()) }
+    }
+    out.at.push(near[near.len() - 1])
+    for i in 0..out.at.len() { for b in m.breaks { if (out.at[i] - b).abs() < 1e-6 { out.breaks.push(i) } } }
+    // without a corner the first column comes back smoothly
+    if closed && m.breaks.is_empty() { out.at.truncate(out.at.len() - 1) }
+    out
+}
+
+/// A place on the shared way, counted from the first column
+fn LoftMarks.place(m: LoftMarks, u: f64, closed: bool) -> f64 { if closed { u - std.f64.floor(u - m.start) } else { u } }
+
+/// Shares of the way closer than this to another place get no column for a joint
+const LOFT_SLIVER: f64 = 1e-4
+
+/// The same columns with one more in the middle of each marked step
+fn LoftColumns.split(c: LoftColumns, coarse: [bool]) -> LoftColumns {
+    let out = LoftColumns { at: [], breaks: [] }
+    for j in 0..c.at.len() {
+        for b in c.breaks { if b == j { out.breaks.push(out.at.len()) } }
+        out.at.push(c.at[j])
+        if j < coarse.len() && coarse[j] { out.at.push(0.5 * (c.at[j] + if j + 1 < c.at.len() { c.at[j + 1] } else { c.at[0] + 1.0 })) }
+    }
+    out
+}
+
+/// How far one piece of a spline and a stretch of a curve, given by many places on it, leave each other
+///
+/// Both ways, so that a rib between the ends of the piece counts as well
+fn free_piece_gap(q: [V3], line: [V3]) -> f64 {
+    let own = [{
+        let t = k.to_f64() / 32.0
+        let s = 1.0 - t
+        q[0].times(s * s * s).plus(q[1].times(3.0 * s * s * t)).plus(q[2].times(3.0 * s * t * t)).plus(q[3].times(t * t * t))
+    } for k in 0u64..33]
+    let most = 0.0f64
+    for (from, to) in [(own.clone(), line.to_vec()), (line.to_vec(), own.clone())] {
+        for i in 1..(from.len() - 1) {
+            let best = std.f64.INFINITY
+            for k in 1..to.len() { best = best.min(free_side_gap(from[i], to[k - 1], to[k])) }
+            most = most.max(best)
+        }
+    }
+    most
+}
