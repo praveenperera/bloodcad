@@ -1,0 +1,18 @@
+namespace stress
+
+test "free surfaces keep to their spots as walls, blocks and filled solids" {
+    let solids: u64 = 0
+    for f in [(Free.Sheet, 5u64), (.Sheet, 7), (.Dome, 7), (.Dome, 9), (.Torus, 9), (.Pulled, 1), (.Pulled, 5)] {
+        let v = free_judge(f.0, f.1)
+        assert v.faults.len() == 0
+        solids += v.solids
+    }
+    assert solids >= 15
+}
+
+test "a sheet that folds back is refused with the place of the fold" {
+    let d = Dice.new(28)
+    let s = free_shape(.Sheet, mut d)?
+    let e = (try s.down_to(cad.Plane.named(.Xy, -60.0)?, cad.Tolerance.new(FREE_CHORD, 20.0)?)).err()
+    assert e is .Some(.Pinched { x, y, z }) && cad.v3(x + 0.749, y - 2.841, z - 1.966).len() < 0.001
+}
