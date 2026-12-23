@@ -299,3 +299,17 @@ test "a wide bore over two narrower ones narrows, and a hole aside leaves its fl
         ]
     }
 }
+
+test "a cone tells how much of a turn it covers, and its pieces count once" {
+    let whole = cone(10.0, 5.0, 20.0)?
+    assert told(whole)? == ["cone, 20 to 10 mm, 20 mm high, at (0, 0, 0) along z"]
+    assert told(cone(10.0, 0.0, 20.0)?)? == ["cone, 20 to 0 mm, 20 mm high, at (0, 0, 0) along z"]
+    // the cut crosses the middle of a facet at the top, which lies 0.003 mm below the round
+    let quarter = intersect(whole, box(30.0, 30.0, 30.0, .Corner(ORIGIN))?)?
+    assert told(quarter)? == ["part of a cone, 20 to 9.993 mm, 90 degrees, 20 mm high, at (0, 0, 0) along z"]
+    let sharp = intersect(cone(10.0, 0.0, 20.0)?, box(30.0, 30.0, 30.0, .Corner(ORIGIN))?)?
+    assert told(sharp)? == ["part of a cone, 20 to 0 mm, 90 degrees, 20 mm high, at (0, 0, 0) along z"]
+    // half of 5 mm at the radius 10 of the foot is 14.5 degrees, twice on both sides
+    let split = cut(whole, box(40.0, 5.0, 40.0, .Center(ORIGIN))?)?
+    assert told(split)? == ["part of a cone, 20 to 9.99 mm, 302 degrees, 20 mm high, at (0, 0, 0) along z"]
+}
