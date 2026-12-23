@@ -1,0 +1,158 @@
+namespace cad
+
+/// A change that would break an assembly
+pub enum AssemblyError {
+    /// A name needs 1 to 64 lowercase letters, digits and single dashes, and starts with a letter
+    BadName { name: str }
+    /// Names are unique in a tree, because mates, files and slicers find parts by name
+    DuplicateName { name: str }
+    /// The tree has no node with this name, or the node has no such child
+    NoSuchNode { name: str }
+}
+
+/// A named part or group of parts, with everything under it
+///
+/// Every name in the tree is unique and fits the part ids of the package `print`
+pub struct AssemblyNode {
+    priv name: str
+    priv shape: Option<Solid>
+    priv placement: Placement
+    priv on_plate: Placement
+    priv metadata: Map<str, str>
+    priv children: Vec<AssemblyNode>
+}
+
+/// A group without a shape, placed where its parent is. brepjs calls this `createAssemblyNode`
+pub fn AssemblyNode.new(name: str) -> AssemblyNode fails { AssemblyError } {
+    let good = name.len() > 0 && name.len() <= 64 && !name.ends_with("-") && !name.contains("--")
+    for b in std.bytes.of_str(name) { good = good && (b >= 'a' && b <= 'z' || b >= '0' && b <= '9' || b == '-') }
+    if !(good && name.byte(0) >= 'a' && name.byte(0) <= 'z') { fail .BadName { name: name.clone() } }
+    AssemblyNode {
+        name: name.clone(), shape: .None, placement: Placement.still(), on_plate: Placement.still(), metadata: Map.new(), children: [],
+    }
+}
+
+/// Sets the solid of the part
+pub fn AssemblyNode.with_shape(move n: AssemblyNode, move shape: Solid) -> AssemblyNode { n.shape = .Some(shape); n }
+/// Sets where the node sits in its parent, once everything is put together
+pub fn AssemblyNode.with_placement(move n: AssemblyNode, placement: Placement) -> AssemblyNode { n.placement = placement; n }
+/// Sets where the part lies while it prints. x = y = 0 is the middle of the bed
+///
+/// Only the turn and the sideways move count, because `print_parts` lets the part down onto the bed
+pub fn AssemblyNode.with_print_placement(move n: AssemblyNode, on_plate: Placement) -> AssemblyNode { n.on_plate = on_plate; n }
+/// Adds or replaces one note about the node
+pub fn AssemblyNode.with_metadata(move n: AssemblyNode, key: str, value: str) -> AssemblyNode {
+    n.metadata.insert(key.clone(), value.clone())
+    n
+}
+
+/// Adds a child and everything under it
+pub fn AssemblyNode.add_child(move parent: AssemblyNode, move child: AssemblyNode) -> AssemblyNode fails { AssemblyError } {
+    for name in child.names() { if parent.find(name) is .Some(_) { fail .DuplicateName { name: name.clone() } } }
+    parent.children.push(child)
+    parent
+}
+/// Removes a direct child and everything under it
+pub fn AssemblyNode.remove_child(move parent: AssemblyNode, name: str) -> AssemblyNode fails { AssemblyError } {
+    let kept: Vec<AssemblyNode> = []
+    let before = parent.children.len()
+    for c in move parent.children { if c.name != name { kept.push(c) } }
+    if kept.len() == before { fail .NoSuchNode { name: name.clone() } }
+    parent.children = kept
+    parent
+}
+
+/// The node with this name, anywhere in the tree. brepjs calls this `findNode`
+pub fn AssemblyNode.find(n: AssemblyNode, name: str) -> Option<view AssemblyNode> from { n } {
+    if n.name == name { return .Some(n) }
+    for i in 0..n.children.len() { if n.children[i].find(name) is .Some(found) { return .Some(found) } }
+    .None
+}
+
+/// The name
+pub fn AssemblyNode.name(n: AssemblyNode) -> str { n.name.clone() }
+/// The solid, unless the node is only a group
+pub fn AssemblyNode.shape(n: AssemblyNode) -> Option<view Solid> from { n } {
+    match n.shape { .Some(shape) => .Some(shape), .None => .None }
+}
+/// Where the node sits in its parent
+pub fn AssemblyNode.placement(n: AssemblyNode) -> Placement { n.placement }
+/// The nodes right under this one, in the order they were added
+pub fn AssemblyNode.children(n: AssemblyNode) -> [AssemblyNode] { n.children }
+/// One note about the node
+pub fn AssemblyNode.metadata(n: AssemblyNode, key: str) -> Option<str> { n.metadata.lookup_str(key) }
+/// The keys of the notes in the order they were added
+pub fn AssemblyNode.metadata_keys(n: AssemblyNode) -> Vec<str> { [k.clone() for k in n.metadata.keys_view()] }
+
+/// Visits every node, parents first, with its depth and its placement in the frame around the tree
+///
+/// The placement applies that of the node and those of all nodes above it. brepjs calls this `walkAssembly`
+pub fn AssemblyNode.walk(n: AssemblyNode, visit: (AssemblyNode, u64, Placement) -> ()) { n.walk_below(0, Placement.still(), visit) }
+fn AssemblyNode.walk_below(n: AssemblyNode, depth: u64, above: Placement, visit: (AssemblyNode, u64, Placement) -> ()) {
+    let here = n.placement.then(above)
+    visit(n, depth, here)
+    for c in n.children { c.walk_below(depth + 1, here, visit) }
+}
+
+/// The number of nodes, with this one
+pub fn AssemblyNode.count_nodes(n: AssemblyNode) -> u64 {
+    let count: u64 = 1
+    for c in n.children { count += c.count_nodes() }
+    count
+}
+/// Every name, parents first
+pub fn AssemblyNode.names(n: AssemblyNode) -> Vec<str> {
+    let out: Vec<str> = []
+    n.walk({ node, _, _ => out.push(node.name.clone()) })
+    out
+}
+
+/// A named solid in its place
+pub struct PlacedPart { pub name: str, pub solid: Solid }
+
+/// Every solid where it sits in the finished object, parents first. brepjs calls this `collectShapes`
+pub fn AssemblyNode.placed_parts(n: AssemblyNode) -> Vec<PlacedPart> fails { ShapeError } {
+    let out: Vec<PlacedPart> = []
+    n.collect_placed(Placement.still(), mut out)?
+    out
+}
+fn AssemblyNode.collect_placed(n: AssemblyNode, above: Placement, mut out: Vec<PlacedPart>) fails { ShapeError } {
+    let here = n.placement.then(above)
+    if n.shape is .Some(shape) { out.push(PlacedPart { name: n.name.clone(), solid: shape.moved(here.map)? }) }
+    for c in n.children { c.collect_placed(here, mut out)? }
+}
+
+/// A part the way the package `print` takes it
+pub struct PrintPart {
+    /// Fits `print.PartId.new`
+    pub name: str
+    /// Lies the way it prints, with its underside at z = 0
+    pub mesh: Solid
+    /// Where the mesh goes on its plate
+    pub on_plate: Placement
+    /// Where the mesh goes in the finished object
+    pub in_assembly: Placement
+}
+
+/// Every solid laid on the bed by its print placement, with the way back to its place in the finished object
+pub fn AssemblyNode.print_parts(n: AssemblyNode) -> Vec<PrintPart> fails { ShapeError } {
+    let out: Vec<PrintPart> = []
+    n.collect_print(Placement.still(), mut out)?
+    out
+}
+fn AssemblyNode.collect_print(n: AssemblyNode, above: Placement, mut out: Vec<PrintPart>) fails { ShapeError } {
+    let here = n.placement.then(above)
+    if n.shape is .Some(shape) {
+        let map = n.on_plate.map
+        let turned = shape.moved(Affine { origin: ORIGIN, ..map })?
+        let down = Affine.shift(v3(0.0, 0.0, -turned.bounds().low.z))
+        let laid = Placement { map: Affine { origin: down.origin, ..map } }
+        out.push(PrintPart {
+            name: n.name.clone(),
+            mesh: turned.moved(down)?,
+            on_plate: Placement { map: Affine.shift(v3(map.origin.x, map.origin.y, 0.0)) },
+            in_assembly: laid.inverse().then(here),
+        })
+    }
+    for c in n.children { c.collect_print(here, mut out)? }
+}
