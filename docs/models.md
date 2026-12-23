@@ -201,14 +201,14 @@ go on with `_ => ?`. This layer of `models/nameplate/main.blood` does it:
 ```blood
 layer Build: kit.Builder {
     fn build(chosen: kit.Chosen, printer: kit.Printer) -> kit.Design
-    fails { kit.Error, cad.ShapeError, cad.FontError, cad.TextError } {
+    fails { kit.Error, cad.ShapeError, cad.DrawingError, cad.FontError, cad.TextError } {
         let p = chosen.read<Plate>()?
         // this message helps more than the bare error. The other errors go on as they are
         let words = letters(p.font, p.text, p.size) catch {
             cad.FontError.NotAFont => fail kit.no_shape("letters", "the file is not a TTF or OTF font")
             _ => ?
         }
-        let (low, high) = words.bounds()
+        let (low, high) = (words.bounds().low(), words.bounds().high())
         let outline = cad.Loop.rounded_rectangle(high.x - low.x + 2.0 * MARGIN, high.y - low.y + 2.0 * MARGIN, 3.0)?
         let plate = cad.extrude(cad.Profile.new(outline)?, THICK)?
         // the letters begin or end 1 mm away from the face of the plate, so that no skin stays between them
