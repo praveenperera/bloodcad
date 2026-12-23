@@ -110,8 +110,8 @@ bitstand
 ```
 
 Give the person `out/bitstand/bitstand.3mf` for OrcaSlicer. A new size needs no new
-build. Build one program at a time, since two builds in one workspace cancel each
-other. The first build takes about 11 seconds of processor time and later ones about 2, the first `blood test` about 15. On
+build. Two `blood` commands in one workspace cancel each other, so run one at a time, or give each a cache of its own with
+`--db FOLDER`. The first build takes about 11 seconds of processor time and later ones about 2, the first `blood test` about 15. On
 a busy machine the first build has taken a minute, so give a command two minutes before you call it stuck.
 
 ## Way of working

@@ -533,6 +533,8 @@ Both take a second input for another printer, from `kit.Printer.parse(text)?`. A
   `let part = strap(2.0) catch { e => fail dbg(e) }`, and the test prints the line and `ShapeError.Degenerate`.
 - **`is public and tested, but no production code reaches it`** from `blood lint` is about a helper that only a test
   uses. Write `priv fn` for it.
+- **A number in a text**, as in `"$width mm"`, may come out as `3` or as `3.0`. Write
+  `${std.text.fmt_f64_fixed(width, 1)}` where a test compares the text.
 - **Round parts** are a little smaller than the exact formula, since their facets lie inside the curve. Compare them within
   0.5 percent: `(volume / (std.f64.PI * r * r * h) - 1.0).abs() < 0.005`.
 
