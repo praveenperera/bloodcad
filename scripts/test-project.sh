@@ -90,16 +90,34 @@ passes ./bloodcad.sh ready clip width=90
 tells "for a trial, with other values"
 grep -A 1 '"name": "width"' clip/print/report.json | grep -q '"value": 60.0,' || fail "a trial went into the files to print"
 
-# a file of sizes is no trial, and gives files for each
+# a file of sizes is no trial, and gives files for each. The first one has no earlier files to lean on
+mv clip/print "$work/earlier"
 echo '{"variants": {"small": {"width": 40}, "large": {"width": 120}}}' > clip/sizes.json
 passes ./bloodcad.sh ready clip --file clip/sizes.json
 tells "READY: open clip/print/large/clip.3mf"
+tells "READY: open clip/print/small/clip.3mf"
+rm -rf clip/print
+mv "$work/earlier" clip/print
+passes ./bloodcad.sh ready clip --file clip/sizes.json
+if grep 'READY: open clip/print/clip.3mf' "$work/log"; then fail "called older files ready"; fi
 tells "READY: open clip/print/small/clip.3mf"
 
 passes ./bloodcad.sh measure clip/print/parts/tray.stl
 tells "size: 60 x 40 x 25 mm"
 passes ./bloodcad.sh view clip/print/parts/tray.stl -o out/tray.png
 [ -s out/tray.png ] || fail "no picture"
+# two people who start at the same time, and one name twice
+mkdir "$work/both"
+cd "$work/both"
+sh "$start" new first > "$work/first" 2>&1 &
+first=$!
+sh "$start" new second > "$work/second" 2>&1 &
+second=$!
+wait $first || { cat "$work/first"; fail "the first of two starts"; }
+wait $second || { cat "$work/second"; fail "the second of two starts"; }
+[ -x build/first ] && [ -x build/second ] && grep -q '"first"' workspace.blood && grep -q '"second"' workspace.blood || fail "two starts at the same time"
+cd "$work/designs"
+
 passes ./bloodcad.sh calibrate rod=4.98
 [ -s out/calibration/calibration.3mf ] || fail "no calibration plate"
 # to another commit and back, and not over somebody's changes

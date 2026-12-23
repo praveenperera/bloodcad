@@ -40,15 +40,17 @@ setup() {
   . bloodcad/scripts/env.sh
   mkdir -p build/db out
 }
+# from here on others may work beside this command. bloodcad.sh took the lock
+share() { flock -s 9; }
 
 # runs Blood with a cache of its own for each kind of work. Two builds with one cache cancel each other, so the second one waits
 blood_in() {
   local db=build/db/$1
   shift
   (
-    flock -n 9 || { say "waiting for another command that uses the same cache"; flock 9; }
+    flock -n 6 || { say "waiting for another command that uses the same cache"; flock 6; }
     blood "$@" --db "$db"
-  ) 9>"$db.lock"
+  ) 6>"$db.lock"
 }
 
 # the design that a command is about
@@ -85,6 +87,7 @@ new() {
   starter package.blood >"$name/package.blood"
   sed -i "s|members: \[\"|members: [\"$name\", \"|" workspace.blood
   blood pkg lock >"$logs/lock" 2>&1 || { cat "$logs/lock" >&2; status=1; stop "could not lock the packages"; }
+  share
   if [ -n "$skill" ]; then
     for folder in .agents .claude; do mkdir -p "$folder/skills/bloodcad"; cp bloodcad/skills/bloodcad/SKILL.md "$folder/skills/bloodcad/SKILL.md"; done
   fi
@@ -143,14 +146,21 @@ finish() {
   done
 }
 checker() { blood_in checker build check.main --release -o build/check; }
+# what the last export of `ready` made. Its folder may also hold files of an earlier one, for other sizes
+made() { sed -nE 's/^(wrote|unchanged) //p' "$logs/made" | sort; }
 # the files for OrcaSlicer with every plate, one for each size
-projects() { find "$1" -name '*.3mf' ! -name 'assembly.3mf' ! -name 'plate-*.3mf' | sort; }
+projects() { made | grep '\.3mf$' | grep -vE '/(assembly|plate-[0-9]+)\.3mf$'; }
+parts() {
+  local folder bad=
+  while read -r folder; do build/check parts "$folder" || bad=1; done < <(made | sed -n 's|/parts\.json$||p')
+  [ -z "$bad" ]
+}
 slicer() {
   local bed files
   command -v docker >/dev/null || { echo "OrcaSlicer runs in Docker, which is not here. Install it, or leave this step out with --no-slicer"; return 1; }
   # width, depth and height, in this order
-  bed=$(find "$1" -name report.json -exec grep -A 1 '"name": "bed_mm\.' {} \; -quit | sed -n 's/.*"value": \([0-9.]*\).*/\1/p' | paste -sd x)
-  mapfile -t files < <(projects "$1")
+  bed=$(grep -A 1 '"name": "bed_mm\.' "$(made | grep '/report\.json$' | head -1)" | sed -n 's/.*"value": \([0-9.]*\).*/\1/p' | paste -sd x)
+  mapfile -t files < <(projects)
   bloodcad/verify/orca/check.sh ${bed:+--bed "$bed"} "${files[@]}"
 }
 
@@ -166,6 +176,7 @@ ready() {
     esac
   done
   setup
+  share
   exec 8>"build/db/ready-$name.lock"
   flock -n 8 || { say "waiting for another ready of $name"; flock 8; }
   step lint blood_in lint lint "$name"
@@ -173,6 +184,8 @@ ready() {
   step build build "$name"
   step checker checker
   finish build checker
+  # a check that runs beside this one may build the design anew, and only the program that passed may write the files
+  [ -n "$failed" ] || cp "build/$name" "$logs/program"
   # other values are a trial, and an untouched starter is no design. Neither belongs into the files that a person prints.
   # a file of sizes does, since somebody wrote it for that
   local trial=
@@ -185,12 +198,13 @@ ready() {
     from=$new
     if [ -z "$trial" ] && [ -d "$name/print" ]; then from=$name/print; cp -r "$from" "$new"; fi
     own=$(printer "${given[@]}")
-    if "build/$name" export --out "$new" "${fresh[@]}" "${given[@]}" ${own:+--printer "$own"} >"$logs/told" 2>"$logs/export"; then
+    if "$logs/program" export --out "$new" "${fresh[@]}" "${given[@]}" ${own:+--printer "$own"} >"$logs/told" 2>"$logs/export"; then
       echo "ok   checks and files"
+      cp "$logs/export" "$logs/made"
       cat "$logs/told"
       grep -vE '^(wrote|unchanged|removed) ' "$logs/export" || true
-      step parts build/check parts "$new"
-      [ -z "$slice" ] || step OrcaSlicer slicer "$new"
+      step parts parts
+      [ -z "$slice" ] || step OrcaSlicer slicer
     else
       failed=1
       echo "FAIL checks and files"
@@ -207,20 +221,22 @@ ready() {
 
   if [ -z "$trial" ] && [ -n "$slice" ]; then
     # writes only files of its own, and refuses when somebody changed one of them
-    "build/$name" export --out "$name/print" "${fresh[@]}" "${given[@]}" ${own:+--printer "$own"} >/dev/null 2>"$logs/export" || { cat "$logs/export"; echo "NOT READY"; exit 1; }
+    "$logs/program" export --out "$name/print" "${fresh[@]}" "${given[@]}" ${own:+--printer "$own"} >/dev/null 2>"$logs/export" || { cat "$logs/export"; echo "NOT READY"; exit 1; }
     new=$name/print
-    projects "$new" | sed 's/.*/READY: open & in OrcaSlicer/'
+    cp "$logs/export" "$logs/made"
+    projects | sed 's/.*/READY: open & in OrcaSlicer/'
   elif [ -z "$slice" ]; then
     echo "NOT OPENED IN ORCASLICER, all else passed. The files are in $new/"
   else
     echo "ALL CHECKS PASSED for a trial, $trial. The files are in $new/, and nothing went into $name/print/"
   fi
   echo "Answer every WARN and note above, and look at the pictures:"
-  find "$new" -path '*/pictures/*' -name '*.png' | sort
+  made | grep '\.png$'
 }
 
 calibrate() {
   setup
+  share
   build calibration >"$logs/build" 2>&1 || { cat "$logs/build" >&2; exit 1; }
   # without the profile that it is there to find out
   build/calibration export --out out/calibration "$@"
@@ -236,19 +252,19 @@ updated() {
   say "Your designs still compile. Run ./bloodcad.sh ready NAME for each one before the next print"
 }
 
-[ -f bloodcad.pin ] || stop "run bloodcad.sh in the folder of your project instead"
+[ -f bloodcad.pin ] && [ -e /proc/self/fd/9 ] || stop "run bloodcad.sh in the folder of your project instead"
 logs=$(mktemp -d)
 trap 'rm -rf "${logs:?}"' EXIT
 verb=${1:-help}
 [ $# = 0 ] || shift
 case $verb in
   new) new "$@" ;;
-  check) setup; check "$@" ;;
-  test) design "$@"; setup; run_tests "$name" ;;
+  check) setup; share; check "$@" ;;
+  test) design "$@"; setup; share; run_tests "$name" ;;
   ready) ready "$@" ;;
-  view | measure) setup; build "$verb" >"$logs/build" 2>&1 || { cat "$logs/build" >&2; exit 1; }; "build/$verb" "$@" ;;
+  view | measure) setup; share; build "$verb" >"$logs/build" 2>&1 || { cat "$logs/build" >&2; exit 1; }; "build/$verb" "$@" ;;
   calibrate) calibrate "$@" ;;
-  blood) setup; exec 7>build/db/own.lock; flock 7; blood "$@" ;;
+  blood) setup; share; exec 7>build/db/own.lock; flock 7; blood "$@" ;;
   update) updated ;;
   help | --help | -h) usage ;;
   *) usage >&2; stop "there is no command \"$verb\"" ;;

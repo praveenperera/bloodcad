@@ -58,6 +58,13 @@ main() {
   url=${BLOODCAD_URL:-https://github.com/praveenperera/bloodcad}
   verb=${1:-help}
   [ "$verb" != new ] || { [ $# -ge 2 ] || stop "usage: bloodcad.sh new NAME [--skill]"; check_name "$2"; }
+  # commands may run at the same time. One that moves BloodCAD or adds a design waits until it is alone, and the others
+  # wait for it. project.sh keeps the lock, which is on the folder itself, so that no file of it stays behind
+  exec 9< .
+  here=$(cat bloodcad.pin 2>/dev/null || true)
+  if [ "$verb" = new ] || [ "$verb" = update ] || [ "$(git -C bloodcad rev-parse -q --verify HEAD 2>/dev/null || true)" != "$here" ]; then turn=-x; else turn=-s; fi
+  flock -n "$turn" 9 || { echo "waiting for another command in this folder" >&2; flock "$turn" 9; }
+  [ "$verb" != new ] || check_name "$2"
   if [ -f bloodcad.pin ]; then
     pin=$(cat bloodcad.pin)
     is_commit "$pin" || stop "bloodcad.pin needs one full commit of 40 hex digits"
