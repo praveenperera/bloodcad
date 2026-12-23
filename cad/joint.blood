@@ -34,6 +34,8 @@ namespace cad
     /// The arm of a latch cannot bend. Your own part or another latch is `gap` mm from it at rest or on its way out, which is 0 if
     /// they are one
     ArmBlocked { gap: f64 }
+    /// The third part, such as the pin of a hinge, slides out again. What holds it is gone, or never was there
+    FallsOut
 }
 
 /// Thinnest wall of a joint, which is two lines of a 0.4 mm nozzle
@@ -44,6 +46,8 @@ const JOINT_GAP: f64 = 0.05
 const JOINT_OPEN: f64 = 0.2
 /// Least overlap of two parts that hold each other
 const JOINT_HOLD: f64 = 0.3
+/// How much of the thread or the press fit of a third part has to be left, as a share
+const JOINT_BITTEN: f64 = 0.8
 /// Largest size of a joint
 const JOINT_REACH: f64 = 1000.0
 /// Facets of a hole reach into it by this much, so holes are that much larger
@@ -75,6 +79,17 @@ pub struct JointExtra {
     pub place: Placement
     /// How it goes in after both halves are together, if it does
     pub way_in: Option<JointTravel> = .None
+    priv kept: JointKept = .Unproven
+}
+
+/// What keeps the third part in its place
+enum JointKept {
+    /// Glue, screws or something else that no shape tells about
+    Unproven
+    /// Its shape. `on_way` is what it looks like as it goes in: bent, or not yet melted. It moves less than `play` along its way
+    Caught { on_way: Solid, play: f64 }
+    /// It has cut or pressed itself into the first half by `grip`, and `room` is what it takes from there on its way
+    Bites { room: Solid, grip: Solid }
 }
 
 /// A direction in which the second half cannot leave the first
@@ -170,8 +185,13 @@ pub fn Joint.motion(j: Joint, travel: JointTravel) -> Motion fails { ShapeError,
     joint_motion(j.first, j.second, j.extra, travel)?
 }
 fn joint_motion(first: Solid, second: Solid, extra: Option<JointExtra>, t: JointTravel) -> Motion fails { ShapeError, MotionError } {
-    let m = Motion.new(t.from, t.to)?.with_part("first", first, [])?.with_part("second", second.moved(t.place.map())?, t.moves)?
-    if extra is .Some(e) { return (move m).with_part("extra", e.solid.moved(e.place.map())?, [])? }
+    Motion.new(t.from, t.to)?.with_part("first", first, [])?.with_part("second", second.moved(t.place.map())?, t.moves)?.with_extra(extra)?
+}
+/// Adds the third part, which stays with the part `first`
+fn Motion.with_extra(move m: Motion, extra: Option<JointExtra>) -> Motion fails { ShapeError, MotionError } {
+    let .Some(e) = extra else { return m }
+    m = (move m).with_part("extra", e.solid.moved(e.place.map())?, [])?
+    if e.kept is .Bites { .. } { return (move m).with_joined("first", "extra")? }
     m
 }
 
@@ -185,16 +205,14 @@ pub fn Joint.check(j: Joint) fails { ShapeError, MotionError, JointFault } {
         // the third part goes in last
         let m = match j.forced {
             .Some(f) => joint_motion(f.first, f.second, .None, t)?
-            .None => joint_motion(j.first, j.second, .None, t)?
+            // a finger holds a latch out of the way
+            .None => joint_motion(j.pulled(), j.second, .None, t)?
         }
         let least = if j.forced is .Some(_) { 0.0 } else { j.clearance }
         if !m.stays_clear(least)? { fail JointFault.Blocked { step } }
         step += 1
     }
-    if j.extra is .Some(e) { if e.way_in is .Some(t) {
-        let m = joint_motion(j.first, e.solid, .None, t)?.with_part("other", j.second.moved(j.place.map())?, [])?
-        if !m.stays_clear(j.clearance)? { fail JointFault.Blocked { step } }
-    } }
+    if j.extra is .Some(e) { if e.way_in is .Some(t) { j.check_extra(e, t, step)? } }
     if j.latched is .Some(l) { j.check_arms(l)? }
     if j.travel is .Some(t) {
         let end = if t.repeats is .Some(r) { t.from + r } else { t.to }
@@ -214,6 +232,32 @@ pub fn Joint.check(j: Joint) fails { ShapeError, MotionError, JointFault } {
         let h = j.holds[i]
         let pull = JointTravel { place: j.place, from: 0.0, to: h.play, moves: [.Slide { along: h.along, ratio: 1.0 }] }
         if !(joint_motion(j.first, j.second, j.extra, pull)?.check()? is .Collides(_)) { fail JointFault.Slips { hold: i } }
+    }
+}
+/// Proves that the third part goes in last, and that it cannot leave the way it came, or go on through
+fn Joint.check_extra(j: Joint, e: JointExtra, t: JointTravel, step: u64) fails { ShapeError, MotionError, JointFault } {
+    let other = j.second.moved(j.place.map())?
+    let (first, extra) = match e.kept {
+        .Unproven => (j.first.clone(), e.solid.clone())
+        .Caught { on_way, .. } => (j.first.clone(), on_way.clone())
+        .Bites { room, .. } => (cut(j.first, room)?, e.solid.clone())
+    }
+    let m = joint_motion(first, extra, .None, t)?.with_part("other", other, [])?
+    if !m.stays_clear(j.clearance)? { fail JointFault.Blocked { step } }
+    match e.kept {
+        .Unproven => {}
+        .Bites { grip, .. } => if shared_volume(j.first, grip)? < JOINT_BITTEN * grip.volume() { fail JointFault.FallsOut }
+        .Caught { play, .. } => {
+            let gap = solid_gap(j.first, e.solid.moved(e.place.map())?)
+            if gap < j.clearance - 1e-6 { fail JointFault.Tight { gap } }
+            for v in t.moves {
+                let .Slide { along, .. } = v else { continue }
+                for d in [along, along.reversed()] {
+                    let pull = JointTravel { place: e.place, from: 0.0, to: play, moves: [.Slide { along: d, ratio: 1.0 }] }
+                    if !(joint_motion(j.first, e.solid, .None, pull)?.check()? is .Collides(_)) { fail JointFault.FallsOut }
+                }
+            }
+        }
     }
 }
 fn Motion.stays_clear(m: Motion, clearance: f64) -> bool fails { ShapeError, MotionError } { m.first_fault(clearance)? is .None }

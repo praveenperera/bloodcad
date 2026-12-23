@@ -41,6 +41,8 @@ fn HingeSpec.shape(s: HingeSpec, hole: f64, gap: f64, least_gap: f64) -> HingeSh
 /// The cosine of 22.5 degrees. The corners of a bar that prints lying down are farther out by its inverse
 const JOINT_ROUND: f64 = 0.923_879_532_511_286_7
 
+/// How far the inner edge of a leaf is from the axis, so that the knuckles of the other half turn past it
+fn HingeShape.edge(h: HingeShape) -> f64 { h.barrel / JOINT_ROUND + h.spec.clearance }
 /// Where a knuckle starts
 fn HingeShape.start(h: HingeShape, k: u64) -> f64 { k.to_f64() * (h.knuckle + h.gap) }
 
@@ -48,8 +50,7 @@ fn HingeShape.start(h: HingeShape, k: u64) -> f64 { k.to_f64() * (h.knuckle + h.
 fn HingeShape.half(h: HingeShape, second: bool) -> Solid fails { ShapeError } {
     let (r, t) = (h.barrel, h.spec.thickness)
     let side: f64 = if second { 1.0 } else { -1.0 }
-    // the other half turns past the inner edge of the leaf
-    let edge = r / JOINT_ROUND + h.spec.clearance
+    let edge = h.edge()
     let out = joint_bar(Loop.rectangle(h.spec.leaf - edge, t)?.moved(Affine2.shift(side * (h.spec.leaf + edge) / 2.0, t / 2.0))?, 0.0, h.spec.length)?
     let k: u64 = if second { 1 } else { 0 }
     while k < h.spec.knuckles {
@@ -76,35 +77,22 @@ fn HingeShape.section(h: HingeShape, side: f64) -> Loop fails { ShapeError } {
     Path.close(move p)?
 }
 
-/// A hinge with a pin of its own, which goes in last
+/// A hinge for two flat parts with a pin of its own, which goes in last
 ///
-/// All three print lying flat. `Joint.extra` is the pin, with a head at one end. It stays with the first
-/// half: glue the head, or melt it on. A piece of filament or wire works as well
-pub fn pin_hinge(spec: HingeSpec) -> Joint fails { ShapeError, JointError } {
+/// All three print lying flat. `held` says how the pin stays in. Without it, `Joint.extra` is a printed pin with a head at one
+/// end, which stays with the first half: glue the head, or melt it on. A piece of wire works as well
+pub fn pin_hinge(spec: HingeSpec, held: Option<HingePin> = .None) -> Joint fails { ShapeError, JointError } {
     let c = spec.clearance
-    let hole = spec.pin / 2.0 + c + JOINT_FACET
-    let h = spec.shape(hole, c, JOINT_GAP)?
-    let (r, length) = (h.barrel, spec.length)
-    let bore = joint_bar(joint_round(0.0, r, hole, true)?, -1.0, length + 1.0)?
-    let first = cut(h.half(false)?, bore)?
-    let second = cut(h.half(true)?, bore)?
-
-    // the pin lies on a flat that takes off everything that would hang over
-    let low = spec.pin / 2.0 / JOINT_SLANT
-    let head = (r - JOINT_FACET).min(hole + 2.0 * JOINT_WALL)
-    let round = union(
-        cylinder(spec.pin / 2.0, length + c, .{ at: v3(-c, 0.0, low), axis: X_AXIS })?,
-        cylinder(head, 2.0 * JOINT_WALL, .{ at: v3(-c - 2.0 * JOINT_WALL, 0.0, low), axis: X_AXIS })?,
-    )?
-    let pin = intersect(round, box(length + 10.0, 4.0 * r, 4.0 * r, .Corner(v3(-5.0, -2.0 * r, 0.0)))?)?
-    let place = joint_shift(0.0, 0.0, r - low)
+    let h = spec.shape(spec.hole(), c, JOINT_GAP)?
+    let r = h.barrel
+    let pin = h.pinned(held, PinAxis { y: 0.0, z: r })?
     Joint {
-        first, second, clearance: c, place: Placement.still(),
-        extra: .Some(JointExtra { solid: pin, place, way_in: .Some(joint_slide_in(place, X_AXIS, length + 1.0)) }),
+        first: cut(h.half(false)?, pin.bore)?, second: cut(h.half(true)?, pin.bore)?,
+        clearance: c, place: Placement.still(), extra: .Some(pin.extra.clone()), strain: pin.strain,
         // the knuckles go between each other from the side
         way_in: [joint_slide_in(Placement.still(), Y_AXIS.reversed(), 2.0 * r + spec.leaf)],
         travel: .Some(h.fold()),
-        holds: h.holds(2.0 * c + 0.1),
+        holds: h.pin_holds(),
     }
 }
 /// The second leaf turns up and over the first one
@@ -112,6 +100,8 @@ fn HingeShape.fold(h: HingeShape) -> JointTravel {
     let around = Axis { through: v3(0.0, 0.0, h.barrel), direction: X_AXIS }
     JointTravel { place: Placement.still(), from: 0.0, to: 180.0, moves: [.Turn { around, ratio: 1.0 }] }
 }
+/// The pin is loose in both halves, and its flat gives it a little more play than the clearance on each side
+fn HingeShape.pin_holds(h: HingeShape) -> Vec<JointHold> { h.holds(3.0 * h.spec.clearance + 0.1) }
 fn HingeShape.holds(h: HingeShape, play: f64) -> Vec<JointHold> {
     [JointHold { along: d, play } for d in [X_AXIS, X_AXIS.reversed(), Y_AXIS, Y_AXIS.reversed(), Z_AXIS, Z_AXIS.reversed()]]
 }

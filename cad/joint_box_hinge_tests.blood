@@ -1,0 +1,131 @@
+namespace cad
+
+/// The hinge of a box that is 60 mm deep, for one kind of pin after the other
+fn deep_hinge(pin: f64, held: HingePin) -> BoxHingeSpec { BoxHingeSpec { length: 40.0, height: 60.0, lid: 2.0, pin, held } }
+fn deep_pins() -> Vec<BoxHingeSpec> {
+    [
+        deep_hinge(4.0, .Snaps { allowed_strain: 0.02 }), deep_hinge(1.75, .Filament), deep_hinge(3.0, .Pressed { by: 0.1 }), deep_hinge(3.0, .Screw { hole: 2.5 }),
+    ]
+}
+/// A box of 50 x 30 mm around it, 5 mm longer than the hinge on both sides, and its lid with a lip
+fn deep_box(spec: BoxHingeSpec) -> Joint fails { ShapeError, JointError } {
+    let tray = cut(box(50.0, 30.0, spec.height, .Corner(v3(-5.0, -30.0, 0.0)))?, box(46.0, 26.0, spec.height, .Corner(v3(-3.0, -28.0, 2.0)))?)?
+    let lid = union(box(50.0, 30.0, spec.lid, .Corner(v3(-5.0, 0.0, 0.0)))?, box(45.0, 24.0, spec.lid + 2.0, .Corner(v3(-2.5, 3.0, 0.0)))?)?
+    box_hinge(spec)?.join_first(tray)?.join_second(lid)?
+}
+
+test "every pin holds the lid of a deep box, which opens by 180 degrees and shuts on the rim" {
+    for spec in deep_pins() {
+        let j = deep_box(spec)?
+        assert joint_verdict(j)? == "ok"
+        let .Some(t) = j.travel else { assert false; return }
+        assert t.from == 180.0 && t.to == 0.0
+        // the shut lid is level, 0.25 mm above the rim, and covers the box
+        let shut = j.second().moved(j.place.map())?.bounds()
+        assert near(shut.low.y, -30.0, 1e-9) && near(shut.high.z, 62.25, 0.001)
+        // the pin has as much play, so the lid comes to lie on the whole rim before the pin stops it
+        let down = j.second().moved(j.place.map().then(Affine.shift(v3(0.0, 0.0, -0.25))))?
+        let .Some(e) = j.extra else { assert false; return }
+        assert shared_volume(down, j.first())? < 1e-6 && solid_gap(down, j.first()) < 1e-6
+        assert solid_gap(down, e.solid.moved(e.place.map())?) > 0.005
+        // open, it lies level behind the box
+        let open = j.second().moved(t.at(180.0).map())?.bounds()
+        assert open.low.y > 0.0 && near(open.high.y, 30.0 + 2.0 * (spec.pin / 2.0 + 2.06) / JOINT_ROUND + 0.5, 1e-9)
+    }
+}
+
+test "both halves of a box hinge and its printed pin need no supports" {
+    for spec in deep_pins() {
+        let j = box_hinge(spec)?
+        let roofs = 0.0
+        for s in [j.first(), j.second()] {
+            assert near(s.bounds().low.z, 0.0, 1e-9) && s.shell_count() == 1 && s.self_crossing() is .None
+            roofs += s.overhang(44.5)?
+        }
+        // nothing but the level roofs of the holes, whose width is 0.83 times the radius
+        let hole = spec.pin / 2.0 + 0.26
+        let least = 2.0 * JOINT_EIGHTH * hole * 35.0
+        assert roofs < 2.0 * JOINT_EIGHTH * (hole + 0.6) * 40.0 && roofs > 0.8 * least
+    }
+    let j = box_hinge(deep_hinge(4.0, .Snaps { allowed_strain: 0.02 }))?
+    let .Some(e) = j.extra else { assert false; return }
+    assert e.solid.overhang(44.5)? < 1e-6 && e.solid.shell_count() == 1 && e.solid.bed_contact() > 60.0
+    let .Some(strain) = j.strain else { assert false; return }
+    assert strain <= 0.02 && strain > 0.019
+}
+
+test "a pin that lost its hold falls out" {
+    // the step behind the prongs, the thread, and the narrow end of the hole
+    let far = box(12.0, 30.0, 20.0, .Corner(v3(28.0, 0.1, 48.0)))?
+    let open = joint_bar(joint_round(0.0, 0.0, 3.5)?, 27.0, 41.0)?
+    for spec in deep_pins() {
+        let j = box_hinge(spec)?
+        let .Some(e) = j.extra else { assert false; return }
+        let axis = e.place.map().point(e.solid.bounds().center())
+        let bored = j.cut_first(open.moved(Affine.shift(v3(0.0, axis.y, axis.z)))?)?
+        // melted filament has nothing to hold on to but the last knuckle
+        assert joint_verdict(if spec.held is .Filament { j.cut_first(far)? } else { bored })? == "falls out"
+    }
+}
+
+test "your own parts in the way of a box hinge are found" {
+    let j = deep_box(deep_hinge(1.75, .Filament))?
+    // a stop behind the box holds the lid up before it is level, but not one that is 1.6 mm lower
+    for (top, want) in [(57.5f64, "jams at 180.0"), (55.9, "ok")] {
+        let stop = union(box(50.0, 31.0, 2.0, .Corner(v3(-5.0, -1.0, 45.0)))?, box(50.0, 2.0, top - 45.0, .Corner(v3(-5.0, 28.0, 45.0)))?)?
+        assert joint_verdict(j.join_first(stop)?)? == want
+    }
+    // a rib beside the hinge is in the way of the pin
+    assert joint_verdict(j.join_first(box(2.0, 12.0, 60.0, .Corner(v3(-5.0, -1.0, 0.0)))?)?)? == "blocked 1"
+}
+
+/// What is wrong with the sizes of a hinge
+fn deep_said(spec: BoxHingeSpec) -> str fails { ShapeError, JointError } {
+    try { box_hinge(spec)?; "made" } catch {
+        JointError.TooSmall { name, .. } => "small $name"
+        JointError.TooLarge { name, .. } => "large $name"
+        JointError.BadSize { name } => "bad $name"
+        JointError.TooMuchStrain { .. } => "strain"
+        _ => ?
+    }
+}
+
+test "a box hinge refuses what cannot hold or print" {
+    let snaps = deep_hinge(4.0, .Snaps { allowed_strain: 0.02 })
+    assert deep_said(BoxHingeSpec { pin: 2.8, ..snaps })? == "small pin"
+    assert deep_said(BoxHingeSpec { wall: 1.2, ..snaps })? == "small wall"
+    assert deep_said(BoxHingeSpec { length: 8.0, ..snaps })? == "small length of a knuckle"
+    assert deep_said(BoxHingeSpec { held: .Snaps { allowed_strain: 0.001 }, ..snaps })? == "strain"
+    assert deep_said(BoxHingeSpec { height: 4.0, ..snaps })? == "small height"
+    assert deep_said(BoxHingeSpec { knuckles: 4, ..snaps })? == "bad knuckles"
+    assert deep_said(BoxHingeSpec { held: .Screw { hole: 4.0 }, ..snaps })? == "large hole of the screw"
+    assert deep_said(BoxHingeSpec { held: .Pressed { by: 0.0 }, ..snaps })? == "small press"
+}
+
+test "the pin of a hinge for two flat parts holds in every way too" {
+    for spec in deep_pins() {
+        let flat = HingeSpec { length: 40.0, pin: spec.pin, leaf: 10.0, thickness: 2.0 }
+        assert joint_verdict(pin_hinge(flat, .Some(spec.held))?)? == "ok"
+    }
+}
+
+test "past level, a box hinge goes on until its lid meets the slopes" {
+    for (spec, least) in [(deep_hinge(4.0, .Snaps { allowed_strain: 0.02 }), 230.0f64), (deep_hinge(1.75, .Filament), 225.0)] {
+        let j = deep_box(spec)?
+        let .Some(t) = j.travel else { assert false; return }
+        let .Some(end) = j.motion(JointTravel { from: 180.0, to: 270.0, ..t.clone() })?.first_fault(0.0)? else { assert false; return }
+        assert end > least && end < least + 15.0
+    }
+}
+
+test "a latch reaches over a lid that has slid back with its loose pin" {
+    let latch = snap_latch(SnapLatchSpec { length: 26.0, thickness: 1.6, height: 32.3, lid: 2.0, grip: 0.9, allowed_strain: 0.02, modulus: 2400.0 })?
+    // the pin slides by the clearance in the box, and the lid by as much on the pin. 0.3 mm of the grip have to be left
+    for (clearance, want) in [(0.25f64, "ok"), (0.3, "open at 1")] {
+        let spec = BoxHingeSpec { height: 30.3 - clearance, clearance, ..deep_hinge(4.0, .Snaps { allowed_strain: 0.02 }) }
+        assert joint_verdict(deep_box(spec)?.with_latch(latch, joint_shift(0.0, -30.0, 0.0))?)? == want
+    }
+    // a screw does not slide in its thread
+    let spec = BoxHingeSpec { height: 30.0, clearance: 0.3, ..deep_hinge(3.0, .Screw { hole: 2.5 }) }
+    assert joint_verdict(deep_box(spec)?.with_latch(latch, joint_shift(0.0, -30.0, 0.0))?)? == "ok"
+}

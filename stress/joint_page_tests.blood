@@ -14,6 +14,7 @@ fails { cad.ShapeError, cad.StlError, check.StlError, cad.MotionError, cad.Joint
 }
 // hinges reach over the bed by the round eye, and over the pin by half of it
 test "the case of the docs folds" { assert example_faults("case", case()?, cad.v3(40.0, 40.1, 8.2))? == "" }
+test "the pen chest of the docs opens" { assert example_faults("chest", pen_chest()?, cad.v3(70.0, 48.7, 8.12))? == "" }
 test "the cabinet of the docs opens" { assert example_faults("cabinet", cabinet()?, cad.v3(30.0, 51.36, 6.72))? == "" }
 test "the folding arm of the docs folds" { assert example_faults("folding arm", folding_arm()?, cad.v3(83.85, 19.41, 8.0))? == "" }
 test "the battery door of the docs snaps shut" { assert example_faults("battery door", battery_door()?, cad.v3(27.2, 8.78, 6.0))? == "" }
