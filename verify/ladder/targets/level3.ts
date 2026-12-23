@@ -1,12 +1,14 @@
 import type { Target } from "../facts.ts";
 import { disk, gearArea, rounded, sum, toothAngle } from "../hand.ts";
-import { FLAT, ROUND, at, bed, blocked, bodies, bounds, free, gap, holes, line, overhang, pattern, points, posts, section, starts, sunk, teeth, thin, thread, tunnels, volume } from "../say.ts";
+import { FLAT, ROUND, at, bed, blocked, bodies, bounds, free, gap, holes, line, overhang, pattern, points, posts, ridge, section, starts, sunk, teeth, thin, tunnels, volume } from "../say.ts";
 import { shift, then, turn, type Move } from "../vec.ts";
 
 const Z = [0, 0, 1] as [number, number, number], Y = [0, 1, 0] as [number, number, number];
 /** The lid of the jar, turned open. One turn lifts it by the pitch */
 const unscrew = (turns: number, lift = 0): Move => then(turn(Z, 360 * turns), shift(0, 0, 4 * turns + lift));
 /** Material in the thread of the jar or lid: the tooth is 2.6 mm wide at its root and 0.8 mm at its crest, 1.5 mm further */
+/** The ridge that the jar and its lid share */
+const TWIST = { pitch: 4, turns: 2.5, foot: 2.6, crest: 0.8 };
 const heft = (root: number, crest: number) => 2.5 * 2 * Math.PI * ((root + crest) / 2) * ((2.6 + 0.8) / 2) * 1.5;
 const ROOT = "One circle lies 0.15 mm below the roots of the teeth and the other 0.15 mm beyond their tips, more than flat pieces cost.";
 const THREAD = "The thread may start at any angle, so one circle lies just under the ridge and the other just beyond its crest.";
@@ -25,7 +27,7 @@ export const level3: Target[] = [
   {
     id: "screw-jar", level: 3, title: "Jar with a screw lid",
     ask: "A small round jar with a screw lid for spices or screws. The lid turns on easily by hand and holds when I lift the jar by it.",
-    sizes: ["Jar 60 mm across and 50 mm tall, inside 47 mm across, floor 3 mm", "At z = 36 the jar steps in to a neck 52 mm across, which leaves a flat shoulder", "Right-hand thread on the neck: 4 mm rise per turn, 2.5 turns between z = 37 and 50, 1.5 mm tall. The ridge is 2.6 mm wide at the neck and 0.8 mm at its crest", "Lid 64 mm across, from z = 37.4 to 53.4, its top 3 mm thick", "Inside of the lid 56 mm across, with a matching ridge that points inward. It has the same shape and also 2.5 turns, from the open end of the lid to its top"],
+    sizes: ["Jar 60 mm across and 50 mm tall, inside 47 mm across, floor 3 mm", "At z = 36 the jar steps in to a neck 52 mm across, which leaves a flat shoulder", "Right-hand thread on the neck: 4 mm rise per turn, 2.5 turns between z = 37 and 50, 1.5 mm tall. The ridge has straight sides and is 2.6 mm wide at the neck and 0.8 mm at its crest. Each end may run out over the last sixth of a turn", "Lid 64 mm across, from z = 37.4 to 53.4, its top 3 mm thick", "Inside of the lid 56 mm across, with a matching ridge that points inward. It has the same shape and also 2.5 turns, between the open end of the lid and its top"],
     placement: "Both parts as they sit when closed: axis along z through x = y = 0, underside of the jar at z = 0, 0.4 mm of air between the rim of the jar and the lid. The thread may start at any angle.",
     does: "The lid screws off with about two and a half turns to the left. It cannot be pulled off, and there is at least 0.25 mm of air all around the thread.",
     files: ["jar", "lid"], up: { lid: [0, 0, -1] },
@@ -40,7 +42,7 @@ export const level3: Target[] = [
       posts("jar outside", 60, "z", [[0, 0, 2], [0, 0, 35.5]], "jar"), holes("jar inside", 47, "z", at([3.2, 4, 49, 49.8], [[0, 0]]), "jar"), line("shoulder", [28.7, 0, -5], [28.7, 0, 55], [36], 0.05, "jar", FLAT, 5),
       posts("bare neck", 52, "z", [[0, 0, 36.5]], "jar"), { ...posts("neck", 52, "z", [[0, 0, 39], [0, 0, 43], [0, 0, 48]], "jar"), air: 27.65, why: THREAD },
       posts("lid outside", 64, "z", [[0, 0, 38], [0, 0, 53]], "lid"), { ...holes("lid inside", 56, "z", [[0, 0, 38], [0, 0, 44], [0, 0, 50]], "lid"), air: 26.35, why: THREAD },
-      thread("jar", 26.75, 4, 1.7, 39.5, 47.5), thread("lid", 27.25, 4, 1.7, 41.5, 48),
+      ...ridge("jar", { ...TWIST, radius: 26, tall: 1.5 }, 37, 50), ...ridge("lid", { ...TWIST, radius: 28, tall: -1.5 }, 37.4, 50.4),
       gap("thread, closed", ["jar", "lid"], [0.25, 0.55], "The drawn sizes leave 0.4 mm at the rim and 0.5 mm at the thread. Less than 0.25 mm binds on most printers, and more than 0.55 mm is not a thread of this size."),
       free("lid unscrews", [["jar", "lid"]], 0.25, 30, (t) => ({ lid: unscrew(3.5 * t) }), "The same room as in the closed lid, over three and a half turns. That is more than the thread is long, so the lid ends up free."),
       blocked("lid holds", ["jar", "lid"], 12, { "2 mm straight up": (t) => ({ lid: shift(0, 0, 2 * t) }), "1 mm down": (t) => ({ lid: shift(0, 0, -t) }), "a turn to the right": (t) => ({ lid: unscrew(-t) }) },

@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { gapBetween } from "./gap.ts";
-import { bedArea, boundsOf, hangingArea, isRound, moved, readStl, sectionOf, sharpLength, solidOf, startsOf, thinnestWall, thinShare, volumeOf, type Solid, type Start, type Tree, type Triangles } from "./mesh.ts";
+import { bedArea, boundsOf, hangingArea, isRound, moved, readStl, seamOf, sectionOf, sharpLength, solidOf, startsOf, thinnestWall, thinShare, volumeOf, type Solid, type Start, type Tree, type Triangles } from "./mesh.ts";
 import { add, cross, dot, scale, shift, STILL, then, turn, unit, type Move, type Vec } from "./vec.ts";
 
 export type Axis = "x" | "y" | "z";
@@ -47,8 +47,8 @@ export type Fact = { id: string; why: string } & (
    * The tolerance is a length along the circle
    */
   | { kind: "teeth"; piece: string; at: Vec; count: number; radii: number[]; widths: (number | undefined)[]; heights: number[]; turned: number[]; tolerance: number }
-  /** A right-hand screw ridge around z, seen on upright lines at one radius, away from its ends. It may start at any angle */
-  | { kind: "thread"; file: string; radius: number; pitch: number; width: number; low: number; high: number; tolerance: number }
+  /** A right-hand screw ridge around z, or around a line through `at` along another axis, seen on lines along it at one radius, away from its ends. It may start at any angle */
+  | { kind: "thread"; file: string; axis?: Axis; at?: Vec; radius: number; pitch: number; width: number; low: number; high: number; climb: number; tolerance: number }
   /** Raised letters from left to right. Places are shares of the width and height of each one, from its lower left corner */
   | { kind: "letters"; file: string; at: number; letters: { name: string; inside: [number, number][]; outside: [number, number][] }[] }
   /** The share of the surface that may have less than `limit` of material behind it */
@@ -67,6 +67,11 @@ export type Fact = { id: string; why: string } & (
   | { kind: "starts"; file: string; allowed: ({ count: number; height: Range } & ({ what: "point" } | { what: "edge" | "patch"; length: number }))[] }
   | { kind: "bed"; file: string; area: number }
   /** The smallest distance between two pieces that stand still */
+  /**
+   * Two files that share their faces, as for two materials. Everywhere on the surface of the first, the other one begins
+   * within `off` mm, but for an open area in mm², and nowhere do they overlap by more
+   */
+  | { kind: "seam"; between: [string, string]; off: number; open: Range }
   | { kind: "gap"; between: [string, string]; range: Range; pose?: Pose }
   /** Pieces keep this distance during a whole movement */
   | { kind: "free"; pairs: [string, string][]; atLeast: number; motion: Motion; steps: number }
@@ -82,7 +87,7 @@ export type Fact = { id: string; why: string } & (
 
 export type Target = {
   id: string;
-  level: 1 | 2 | 3 | 4 | 5;
+  level: 1 | 2 | 3 | 4 | 5 | 6;
   title: string;
   /** The request, in the words of someone who wants the part */
   ask: string;
@@ -322,17 +327,25 @@ export function check(target: Target, delivery: Delivery, effort: Effort = QUICK
         return say(ok, counts.join() !== String(fact.count) ? `${counts.join(" or ")} teeth` : `${fact.count} teeth, within ${n(place * fact.tolerance)} mm of their place and ${n(width * fact.tolerance)} mm of their width`);
       }
       case "thread": {
-        const { tree } = solids.get(fact.file)!, lines = 24, { low, high, pitch } = fact;
-        const cuts = Array.from({ length: lines }, (_, i) => {
-          const a = ((i + 0.5) / lines) * 2 * Math.PI, at = (z: number): Vec => [fact.radius * Math.cos(a), fact.radius * Math.sin(a), z];
-          // a ridge that reaches over an end of the line has no width to measure
-          const whole = tree.stretches(at(low), at(high)).filter((s) => s.depth > 0 && s.from > 0 && s.to < high - low - 1e-6);
-          return whole.map((s) => ({ width: s.to - s.from, start: low + (s.from + s.to) / 2 - (pitch * a) / (2 * Math.PI) }));
+        const { tree } = solids.get(fact.file)!, lines = 72, { low, high, pitch, width, tolerance, at: [x, y, z] = [0, 0, 0] } = fact, step = pitch / lines;
+        const sides = Array.from({ length: lines }, (_, i) => {
+          const a = (i / lines) * 2 * Math.PI, p = fact.radius * Math.cos(a), q = fact.radius * Math.sin(a);
+          const at = (up: number): Vec => (fact.axis === "x" ? [x + up, y + p, z + q] : fact.axis === "y" ? [x + q, y + up, z + p] : [x + p, y + q, z + up]);
+          return tree.stretches(at(low), at(high)).filter((s) => s.depth > 0).map((s) => ({ side: i, middle: low + (s.from + s.to) / 2, wide: s.to - s.from }));
         });
-        const all = cuts.flat(), first = all[0]?.start ?? 0;
-        if (cuts.some((cut) => cut.length === 0)) return say(false, "no ridge on some sides");
-        const widths = all.map((c) => c.width), off = Math.max(...all.map((c) => Math.abs(c.start - first - pitch * Math.round((c.start - first) / pitch))));
-        return say(widths.every((w) => Math.abs(w - fact.width) <= fact.tolerance) && off <= fact.tolerance, `${n(Math.min(...widths))} to ${n(Math.max(...widths))} mm wide, up to ${n(off)} mm off a steady rise`);
+        const fits = (r: { wide: number }) => Math.abs(r.wide - width) <= tolerance, far = (r: { middle: number }) => Math.abs(r.middle - (low + high) / 2);
+        const start = sides.flat().filter(fits).sort((r, s) => far(r) - far(s))[0];
+        if (!start) return say(false, `no ridge that is ${n(width)} mm wide`);
+        // follows the ridge both ways, as long as each step finds it at its width where the steady rise puts it
+        const follow = (way: 1 | -1) => {
+          for (let steps = 1; ; steps++) {
+            const due = start.middle + way * steps * step;
+            if (!sides[(((start.side + way * steps) % lines) + lines) % lines].some((r) => fits(r) && Math.abs(r.middle - due) <= tolerance)) return steps - 1;
+          }
+        };
+        const climb = (follow(1) + follow(-1)) * step;
+        // the places looked at may miss up to one step at each end
+        return say(climb + 2 * step >= fact.climb, `even over ${n(climb)} mm of its rise`);
       }
       case "letters": {
         const { tree, triangles } = solids.get(fact.file)!, { boxes } = sectionOf(triangles, 2, fact.at);
@@ -378,6 +391,10 @@ export function check(target: Target, delivery: Delivery, effort: Effort = QUICK
       }
       case "overhang": { const area = hangingArea(printed.get(fact.file)!, fact.degrees); return say(area <= fact.area, `${n(area)} mm²`); }
       case "bed": { const area = bedArea(printed.get(fact.file)!); return say(area >= fact.area, `${n(area)} mm²`); }
+      case "seam": {
+        const [part, other] = fact.between, seam = seamOf(solids.get(part)!, solids.get(other)!.tree, fact.off, effort.points);
+        return say(!seam.overlap && within(seam.open, fact.open), `${n(seam.open)} mm² open${seam.overlap ? `, and ${part} reaches into ${other} at ${list(seam.overlap)}` : ""}`);
+      }
       case "gap": { const room = gap(fact.between, fact.pose ?? {}, FAR); return say(within(room, fact.range), room === FAR ? `${FAR} or more` : n(room)); }
       case "free": {
         let least = { room: FAR, time: 0, pair: fact.pairs[0] };
@@ -472,7 +489,7 @@ export function wanted(fact: Fact): string {
     case "round": return `${fact.file}: ${fact.at.length === 1 ? `a round ${fact.what}` : `round ${fact.what}s`} along ${["x", "y", "z"].find((_, k) => fact.along[k] === 1) ?? `(${list(fact.along)})`} at ${places(fact.at)}, with ${fact.what === "hole" ? `only air ${n(fact.air)} mm and only material ${n(fact.material)} mm` : `only material ${n(fact.material)} mm and only air ${n(fact.air)} mm`} from the middle`;
     case "pattern": return `${fact.file} cut at ${fact.axis} = ${list(fact.heights)}: ${fact.at.length} round holes at ${places(fact.at)}, each with its whole edge between ${n(fact.air)} and ${n(fact.material)} mm from the middle`;
     case "teeth": return `${fact.piece}: ${fact.count} evenly spaced teeth, ${fact.radii.map((r, k) => { const width = fact.widths[k]; return width === undefined ? `open between them at ${n(r)} mm` : `${n(width)}° wide at ${n(r)} mm`; }).join(", ")} from the middle${fact.turned.some((a) => a) ? `, turned by ${list(fact.turned)}° at heights of ${list(fact.heights)}` : `, at heights of ${list(fact.heights)}`}, within ${n(2 * fact.tolerance)} mm`;
-    case "thread": return `${fact.file}: a right-hand ridge that rises ${n(fact.pitch)} mm per turn and is ${n(fact.width)} mm wide at ${n(fact.radius)} mm from the middle, between z = ${n(fact.low)} and ${n(fact.high)}, within ${fact.tolerance}`;
+    case "thread": return `${fact.file}: a right-hand ridge that rises ${n(fact.pitch)} mm per turn and is ${n(fact.width)} mm wide at ${n(fact.radius)} mm from ${fact.at ? `the line along ${fact.axis ?? "z"} through ${list(fact.at)}` : "the middle"}, both within ${fact.tolerance}. It lies between ${fact.at ? "" : "z = "}${n(fact.low)} and ${n(fact.high)}${fact.at ? " on it" : ""}, and climbs at least ${n(fact.climb)} mm without a break`;
     case "letters": return `${fact.file} cut at z = ${n(fact.at)} shows ${fact.letters.map((l) => `${l.name} (${[l.inside.length ? `material at ${l.inside.map((p) => `(${list(p)})`).join(" ")}` : "", l.outside.length ? `air at ${l.outside.map((p) => `(${list(p)})`).join(" ")}` : ""].filter(Boolean).join(", ")})`).join(", ")}, as shares of the width and height of each letter`;
     case "points": return `${fact.file}: ${[fact.inside.length ? `material at ${places(fact.inside)}` : "", fact.outside.length ? `air at ${places(fact.outside)}` : ""].filter(Boolean).join(", ")}`;
     case "wall": return `no wall of ${fact.file} is thinner than ${fact.atLeast} mm${fact.between ? `, from ${list(fact.between[0])} to ${list(fact.between[1])}` : ""}${fact.lean !== undefined ? `, where its sides are within ${fact.lean}° of parallel` : ""}`;
@@ -482,6 +499,7 @@ export function wanted(fact: Fact): string {
     case "starts": return fact.allowed.length === 0 ? `no layer of ${fact.file} starts in the air`
       : `only these layers of ${fact.file} start in the air: ${fact.allowed.map((a) => `${some(a.count, a.what)}, ${range(a.height)} mm above the bed${a.what === "point" ? "" : ` and at most ${n(a.length)} mm long`}`).join(", ")}`;
     case "bed": return `at least ${n(fact.area)} mm² of ${fact.file} on the bed`;
+    case "seam": return `${fact.between.join(" lies against ")} within ${n(fact.off)} mm, apart from ${range(fact.open)} mm² of its surface, and they do not overlap`;
     case "gap": return `${range(fact.range)} mm between ${fact.between.join(" and ")}${fact.pose ? " in this position" : ""}`;
     case "free": return `at least ${n(fact.atLeast)} mm between ${fact.pairs.map((p) => p.join(" and ")).join(", ")} all the way`;
     case "sunk": return `after ${fact.order.map(([name, onto]) => `${name} has sunk onto ${onto.join(" or ")}`).join(", ")} along ${list(fact.down)}, no piece has to climb by more than ${n(fact.climb)} mm all the way`;

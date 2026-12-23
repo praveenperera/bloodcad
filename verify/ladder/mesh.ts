@@ -486,6 +486,24 @@ export function thinShare(solid: Solid, limit: number, count: number): number {
   return thin / asked;
 }
 
+/**
+ * How a part lies against another one that shares its faces: how much of its surface has nothing of the other within
+ * `off` mm, and a place where the two overlap by more than that
+ */
+export function seamOf(part: Solid, other: Tree, off: number, count: number): { open: number; overlap?: Vec } {
+  let open = 0, asked = 0, area = 0, overlap: Vec | undefined;
+  for (let i = 0; i < part.triangles.length / 9; i++) area += length(facing(part.triangles, i)) / 2;
+  for (const { point, out } of surfacePoints(part.triangles, count)) {
+    asked++;
+    if (other.depth(add(point, scale(out, off))) <= 0) open++;
+    // straight below the edge of a face lies another shared face, or already the other part if the edge is sharp.
+    // So the places right around it have to agree, and to lie in both
+    const below = sub(point, scale(out, off)), side = unit(cross(out, Math.abs(out[0]) < 0.6 ? [1, 0, 0] : [0, 1, 0])), across = cross(out, side);
+    if (!overlap && [side, across].every((way) => [0.01, -0.01].every((mm) => [part.tree, other].every((tree) => tree.depth(add(below, scale(way, mm))) > 0)))) overlap = point;
+  }
+  return { open: (area * open) / asked, overlap };
+}
+
 /** The middle of each triangle and, if it is large, a place near each of its corners. Each with the way out */
 function* facePoints(t: Triangles): Generator<{ point: Vec; out: Vec }> {
   for (let i = 0; i < t.length / 9; i++) {
