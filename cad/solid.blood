@@ -71,19 +71,20 @@ fn Solid.has_outside_out(s: Solid) -> bool {
         for k in 0..tries {
             let t = own[k * own.len() / tries]
             let p = s.triangle(t)
-            // just below the surface, as nothing can be said about a spot that lies on another one
-            let spot = p[0].plus(p[1]).plus(p[2]).times(1.0 / 3.0).minus(s.normal(t).unit().times(LEVEL))
-            let around: i64 = 0
-            for j in 0..count {
-                if j == i || !boxes[j].touches(Bounds.of([spot])) { continue }
-                let sum: f64 = 0.0
-                for f in members[j] { sum += solid_angle(s.triangle(f), spot) }
-                around += (sum / (4.0 * std.f64.PI)).round().to_i64()
+            // just below the surface, as nothing can be said about a spot that lies on another one. A
+            // very thin wall has room only for the smaller step
+            for depth in [LEVEL, JOIN] {
+                let spot = p[0].plus(p[1]).plus(p[2]).times(1.0 / 3.0).minus(s.normal(t).unit().times(depth))
+                let around: i64 = 0
+                for j in 0..count {
+                    if j == i || !boxes[j].touches(Bounds.of([spot])) { continue }
+                    let sum: f64 = 0.0
+                    for f in members[j] { sum += solid_angle(s.triangle(f), spot) }
+                    around += (sum / (4.0 * std.f64.PI)).round().to_i64()
+                }
+                if around == wanted { agrees = true }
             }
-            if around == wanted {
-                agrees = true
-                break
-            }
+            if agrees { break }
         }
         if !agrees { return false }
     }
