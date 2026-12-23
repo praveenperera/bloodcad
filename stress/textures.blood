@@ -343,17 +343,28 @@ fn texture_all(name: str, first: u64, count: u64) -> Option<u64> needs { std.sys
         known = true
         let seeds = Vec.from_fn<u64>(count) { i => first + i }
         let verdicts = std.tasks.par_map_dynamic(seeds, 1, { s => texture_judge(h.1, s) })
-        let (faults, solids, refused): (u64, u64, u64) = (0, 0, 0)
-        for i in 0..verdicts.len() {
-            for f in verdicts[i].faults {
-                faults += 1
-                if faults <= 30 { std.sys.Stdio.write_out("  ${h.0} ${first + i}: $f\n")? }
-            }
-            refused += verdicts[i].refused.len()
-            solids += verdicts[i].solids
-        }
-        std.sys.Stdio.write_out("${h.0}: $count cases, $faults faults, $refused refused, $solids solids\n")?
-        bad += faults
+        bad += texture_told(h.0, first, verdicts)?
+    }
+    for h in FREE_TEXTURE_RUNS {
+        if name != "all" && name != h.0 { continue }
+        known = true
+        let seeds = Vec.from_fn<u64>(count) { i => first + i }
+        bad += texture_told(h.0, first, std.tasks.par_map_dynamic(seeds, 1, { s => free_texture_judge(h.1, s) }))?
     }
     if known { .Some(bad) } else { .None }
+}
+
+/// Writes down what became of the cases of one kind, and counts the faults
+fn texture_told(name: str, first: u64, verdicts: [FlatVerdict]) -> u64 needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let (faults, solids, refused): (u64, u64, u64) = (0, 0, 0)
+    for i in 0..verdicts.len() {
+        for f in verdicts[i].faults {
+            faults += 1
+            if faults <= 30 { std.sys.Stdio.write_out("  $name ${first + i}: $f\n")? }
+        }
+        refused += verdicts[i].refused.len()
+        solids += verdicts[i].solids
+    }
+    std.sys.Stdio.write_out("$name: ${verdicts.len()} cases, $faults faults, $refused refused, $solids solids\n")?
+    faults
 }

@@ -31,3 +31,16 @@ test "a texture that is deeper than the round of a pod is refused" {
     let v = texture_judge(.Pod, 14)
     assert v.faults == [] && v.refused.len() == 1 && v.refused[0].starts_with("TooDeep")
 }
+
+fn free_textures_hold(run: FreeTextureRun, first: u64, count: u64) -> bool {
+    let (solids, faults): (u64, u64) = (0, 0)
+    for seed in first..(first + count) {
+        let v = free_texture_judge(run, seed)
+        solids += v.solids
+        faults += v.faults.len()
+    }
+    faults == 0 && solids == count
+}
+
+test "random textures on free walls take what a net of places says" { assert free_textures_hold(.Shade, 1, 2) && free_textures_hold(.Sheet, 1, 2) }
+test "random textures on swept pipes take what a net of places says" { assert free_textures_hold(.Pipe, 1, 2) }
