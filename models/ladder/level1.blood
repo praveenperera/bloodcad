@@ -1,0 +1,97 @@
+namespace ladder
+
+/// The way of a drill that comes from above
+fn down() -> cad.Direction { cad.Z_AXIS.reversed() }
+
+/// `wall-plate`: four countersunk screws around a cable hole
+fn wall_plate() -> Vec<Piece> fails { cad.ShapeError, cad.FeatureError } {
+    let plate = cad.extrude(cad.Profile.new(cad.Loop.rounded_rectangle(80.0, 50.0, 6.0)?)?, 5.0)?
+    plate = cad.drill(plate, .{ at: cad.v3(0.0, 0.0, 5.0), axis: down(), radius: 10.0 })?
+    for x in [-32.0f64, 32.0] { for y in [-17.0f64, 17.0] {
+        let mouth: cad.HoleMouth = .Countersink { radius: 4.5, degrees: 90.0 }
+        plate = cad.drill(plate, .{ at: cad.v3(x, y, 5.0), axis: down(), radius: 2.25, mouth })?
+    } }
+    [Piece { name: "part", solids: [plate] }]
+}
+
+/// `shelf-bracket`: two sides at a right angle with a brace between them
+fn shelf_bracket() -> Vec<Piece> fails { cad.ShapeError, cad.FeatureError } {
+    // both from the side, with sketch x along the shelf and sketch y up the wall
+    let sides = upright([
+        cad.v2(0.0, 0.0), cad.v2(60.0, 0.0), cad.v2(60.0, 6.0), cad.v2(6.0, 6.0), cad.v2(6.0, 70.0), cad.v2(0.0, 70.0),
+    ], 40.0)?
+    // the brace starts inside the sides, so that they become one body
+    let brace = upright([
+        cad.v2(3.0, 3.0), cad.v2(50.0, 3.0), cad.v2(50.0, 6.0), cad.v2(6.0, 60.0), cad.v2(3.0, 60.0),
+    ], 6.0)?
+    let bracket = cad.union(sides, brace)?
+    for y in [-12.0f64, 12.0] {
+        bracket = cad.drill(bracket, .{ at: cad.v3(45.0, y, 6.0), axis: down(), radius: 2.75 })?
+        bracket = cad.drill(bracket, .{ at: cad.v3(6.0, y, 55.0), axis: cad.X_AXIS.reversed(), radius: 2.75 })?
+    }
+    [Piece { name: "part", solids: [bracket] }]
+}
+
+/// `parts-tray`: six compartments with dividers that end below the walls
+fn parts_tray() -> Vec<Piece> fails { cad.ShapeError } {
+    let (wall, floor, divider) = (2.0f64, 2.4f64, 1.6f64)
+    let room = (120.0 - 2.0 * wall, 80.0 - 2.0 * wall)
+    let tray = cad.box(120.0, 80.0, 30.0, .Center(cad.v3(0.0, 0.0, 15.0)))?
+    // everything above the dividers, then one compartment after the other
+    tray = cad.cut(tray, cad.box(room.0, room.1, 30.0, .Corner(cad.v3(-room.0 / 2.0, -room.1 / 2.0, 24.0)))?)?
+    let size = ((room.0 - 2.0 * divider) / 3.0, (room.1 - divider) / 2.0)
+    for i in 0..3u64 { for j in 0..2u64 {
+        let middle = ((i.to_f64() - 1.0) * (size.0 + divider), (j.to_f64() - 0.5) * (size.1 + divider))
+        tray = cad.cut(tray, cad.box(size.0, size.1, 30.0, .Corner(cad.v3(middle.0 - size.0 / 2.0, middle.1 - size.1 / 2.0, floor)))?)?
+    } }
+    [Piece { name: "part", solids: [tray] }]
+}
+
+/// `electronics-box`: a box with four posts, a round cable hole and a slot
+fn electronics_box() -> Vec<Piece> fails { cad.ShapeError, cad.FeatureError } {
+    let body = cad.box(90.0, 60.0, 35.0, .Center(cad.v3(0.0, 0.0, 17.5)))?
+    body = cad.cut(body, cad.box(85.0, 55.0, 35.0, .Corner(cad.v3(-42.5, -27.5, 2.5)))?)?
+    for x in [-35.0f64, 35.0] { for y in [-20.0f64, 20.0] {
+        // the post starts inside the floor, so that both become one body
+        body = cad.union(body, cad.cylinder(4.0, 9.5, .{ at: cad.v3(x, y, 1.0) })?)?
+        body = cad.drill(body, .{ at: cad.v3(x, y, 10.5), axis: down(), radius: 1.5, depth: .Some(7.0) })?
+    } }
+    body = cad.cut(body, cad.cylinder(6.25, 5.0, .{ at: cad.v3(41.0, 0.0, 20.0), axis: cad.X_AXIS })?)?
+    body = cad.cut(body, cad.box(5.0, 14.0, 8.0, .Corner(cad.v3(-46.0, -7.0, 12.0)))?)?
+    [Piece { name: "part", solids: [body] }]
+}
+
+/// `pipe-saddle`: a strap over a pipe that lies on the wall
+fn pipe_saddle() -> Vec<Piece> fails { cad.ShapeError, cad.DrawingError, cad.FeatureError } {
+    // from the side, with sketch y up from the wall
+    let feet = cad.Loop.polygon([cad.v2(-31.0, 0.0), cad.v2(31.0, 0.0), cad.v2(31.0, 4.0), cad.v2(-31.0, 4.0)])?.drawing()?
+    let shape = arch(16.75, 0.0)?.join(feet)?.cut(arch(12.75, -1.0)?)?
+    let saddle = shape.on(cad.Plane.named(.Xz, -10.0)?).extrude(20.0)?
+    for x in [-25.0f64, 25.0] {
+        saddle = cad.drill(saddle, .{ at: cad.v3(x, 0.0, 4.0), axis: down(), radius: 2.5 })?
+    }
+    [Piece { name: "part", solids: [saddle] }]
+}
+
+/// A half circle 12.75 mm above the wall, with straight sides that go down to `foot`
+fn arch(radius: f64, foot: f64) -> cad.Drawing fails { cad.ShapeError } {
+    let side = cad.Path.start(cad.v2(-radius, foot))?
+    side.line_to(cad.v2(radius, foot))?
+    side.line_to(cad.v2(radius, 12.75))?
+    side.arc_through(cad.v2(0.0, 12.75 + radius), cad.v2(-radius, 12.75))?
+    side.close()?.drawing()?
+}
+
+/// `flanged-hub`: a hub that keeps a nut from turning
+fn flanged_hub() -> Vec<Piece> fails { cad.ShapeError, cad.FeatureError } {
+    let hub = cad.union(cad.cylinder(20.0, 6.0)?, cad.cylinder(12.0, 26.0)?)?
+    hub = cad.drill(hub, .{ at: cad.v3(0.0, 0.0, 26.0), axis: down(), radius: 4.2 })?
+    // the first corner points along y, so two flat sides face along x
+    let nut = cad.extrude(cad.Profile.new(cad.Loop.polysides(13.3 / 2.0 / std.f64.cos(std.f64.PI / 6.0), 6)?)?, 10.0)?
+    hub = cad.cut(hub, nut.moved(cad.Affine.shift(cad.v3(0.0, 0.0, 26.0 - 6.8)))?)?
+    for i in 0..6u64 {
+        let at = on_circle(16.0, 60.0 * i.to_f64())
+        hub = cad.drill(hub, .{ at: cad.v3(at.x, at.y, 6.0), axis: down(), radius: 1.7 })?
+    }
+    [Piece { name: "part", solids: [hub] }]
+}
