@@ -66,7 +66,7 @@ fn alone<R>(path: str, waiting: str, f: || -> R from { f } fails E) -> R needs {
 
 /// The kinds of work with Blood. Two commands with one cache cancel each other, and a change to one design makes Blood
 /// compile the others in its cache from the beginning, so each design has caches of its own
-enum Cache { Release { design: str }, Dev { design: str }, Test { design: str }, TestDev { design: str }, Tools, Lint, Own }
+enum Cache { Release { design: str }, Dev { design: str }, Test { design: str }, TestDev { design: str }, Tool { name: str }, Lint, Own }
 
 fn Cache.folder(cache: Cache) -> str {
     let name = match cache {
@@ -74,7 +74,7 @@ fn Cache.folder(cache: Cache) -> str {
         .Dev { design } => "dev-$design"
         .Test { design } => "test-$design"
         .TestDev { design } => "test-dev-$design"
-        .Tools => "tools"
+        .Tool { name } => "tool-$name"
         .Lint => "lint"
         .Own => "own"
     }
@@ -109,7 +109,7 @@ fn build_design(name: str, to: str) -> Outcome needs { Machine } {
 /// It comes from the workspace of BloodCAD, which stays the same when the project gets another design. Blood compiles
 /// everything in a workspace from the beginning when its members change
 fn build_tool(name: str) -> Outcome needs { Machine } {
-    let folder = Cache.Tools.folder()
+    let folder = Cache.Tool(name.clone()).folder()
     try {
         with_cache(folder, { =>
             let command = child("blood", ["build", "$name.main", "--release", "-o", "../build/$name", "--db", "../$folder"])

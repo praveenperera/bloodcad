@@ -51,12 +51,14 @@ fn need_good(status: u8) fails { Stop } { if status != 0 { fail .Told } }
 fn start(design: Design) needs { Machine, std.tasks.Tasks } fails { Stop } {
     say("building the first time, which takes about a minute")
     let (status, tools) = scope {
-        let tools = fork { [("checker", build_checker()), ("view", build_tool("view")), ("measure", build_tool("measure"))] }
+        let checker = fork { build_checker() }
+        let view = fork { build_tool("view") }
+        let measure = fork { build_tool("measure") }
         let status = try { check(design, [])? } catch {
             std.sys.IoError { kind, path } => { say(trouble(std.sys.IoError { kind, path })); 1 }
             stop => { stop.explain(); stop.status() }
         }
-        (status, tools.join_ok())
+        (status, [("checker", checker.join_ok()), ("view", view.join_ok()), ("measure", measure.join_ok())])
     }
     need_good(status)?
     for (what, outcome) in tools { say(outcome.lines(what)) }
