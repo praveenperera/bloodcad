@@ -47,11 +47,18 @@ fn LayerPlan.at_start(p: LayerPlan, h: u64) -> u64 { if p.tips.lookup(h) is .Som
 fn LayerPlan.at_end(p: LayerPlan, h: u64) -> u64 { if p.tips.lookup(after(h)) is .Some(two) { two.1 } else { p.place[after(h)] } }
 
 /// Whether the layer goes on evenly over a side, with one corner point for both faces
-fn Layer.is_joined(l: Layer, h: u64) -> bool { l.kept[h / 3] && l.kept[l.solid.pair[h] / 3] && l.solid.is_smooth(h) }
+fn Layer.is_joined(l: Layer, h: u64) -> bool { l.kept[h / 3] && l.kept[l.solid.pair[h] / 3] && l.solid.bends_on(h) }
+
+/// Whether one smooth face goes on over a side. Coarse facets of a round face turn as much as an edge does
+fn Solid.bends_on(s: Solid, h: u64) -> bool {
+    if s.is_smooth(h) { return true }
+    let own = s.faces.of[h / 3]
+    own == s.faces.of[s.pair[h] / 3] && s.faces.surfaces[own.index].is_round() && s.normal(h / 3).dot(s.normal(s.pair[h] / 3)) > 0.0
+}
 
 /// Whether the layer opens like a fan at a sharp edge
 fn Layer.is_arc(l: Layer, h: u64) -> bool {
-    l.kept[h / 3] && l.kept[l.solid.pair[h] / 3] && !l.solid.is_smooth(h) && l.solid.bulge(h) * l.side > 0.0
+    l.kept[h / 3] && l.kept[l.solid.pair[h] / 3] && !l.solid.bends_on(h) && l.solid.bulge(h) * l.side > 0.0
 }
 
 /// Solves where the layer goes at every corner of the kept faces
@@ -106,13 +113,13 @@ fn Layer.plan(l: Layer) -> LayerPlan {
             // a face that goes on almost straight says nothing about where to stop
             if n.dot(own).abs() > SAME_FACE || l.is_arc(side) { continue }
             // where two covered faces meet, slabs that go straight up cover all of the corner between them. Only a
-            // plate has to end at the other face, as nothing trims it
-            if l.kept[across] && l.skin > 0.0 {
+            // plate has to end at the other face where they would go through it, as nothing trims it
+            if l.kept[across] && (l.skin > 0.0 || n.dot(own) > 0.0) {
                 // at the edge itself they reach a little into each other
                 near.add(n, -l.side * l.skin)
                 continue
             }
-            let height = if l.kept[across] { -l.side * l.skin } else if l.side < 0.0 { l.skin } else { 0.0 }
+            let height = if l.kept[across] { -l.side * l.skin } else { l.end_height() }
             far.add(n, height)
             near.add(n, height)
         } }
@@ -226,6 +233,7 @@ fn Layer.slabs(l: Layer, p: LayerPlan, patch: [u64], tight: bool, mut out: Vec<S
     for t in patch { for h in (3 * t)..(3 * t + 3) {
         if l.opens_at(h) is .Some(_) && closed.insert(s.corners[h]) { out.push(core(try sphere(l.depth, .{ at: s.corner(h), tolerance: l.tolerance }))?) }
     } }
+    if tight { if l.filled(p, patch) is .Some(made) { out.push(made); return } }
     if patch.len() == 1 || tight && patch.len() <= FEW_NARROW {
         for t in patch { l.narrow_slab(p, t, mut out)? }
         return
@@ -262,13 +270,60 @@ fn Layer.slabs(l: Layer, p: LayerPlan, patch: [u64], tight: bool, mut out: Vec<S
     l.slabs(p, Vec.from_fn<u64>(sorted.len() - half) { i => sorted[half + i] }, tight, mut out)?
 }
 
+/// The layer over all of a closed surface that is tight everywhere, as over a ball or a ring thinner than the layer
+///
+/// The closest facet to a place under it never turns over before it gets there. So the layer leaves nothing free
+fn Layer.filled(l: Layer, p: LayerPlan, patch: [u64]) -> Option<Solid> {
+    let s = l.solid
+    let inside: Vec<bool> = Vec.filled(s.triangle_count(), false)
+    for t in patch { inside[t] = true }
+    let soup = Soup { points: [], corners: [] }
+    let ids: Map<u64, u64> = Map.new()
+    for t in patch {
+        let row: Vec<u64> = []
+        for h in (3 * t)..(3 * t + 3) {
+            if !l.is_joined(h) || !inside[s.pair[h] / 3] { return .None }
+            let place = p.place[h]
+            if !ids.contains(place) {
+                ids.insert(place, soup.points.len())
+                soup.points.push(s.corner(h).plus(p.near[place]))
+            }
+            row.push(ids.lookup(place) ?? 0)
+        }
+        l.facing(mut soup, row[2], row[1], row[0])
+    }
+    // around a closed surface there is no end to the space, and then this one is inside out
+    (try soup.solid()).ok()
+}
+
+/// The move of a single triangle to the far side: along its normal, or along the faces beside it where the layer ends
+fn Layer.straight_up(l: Layer, p: LayerPlan, t: u64) -> V3 {
+    let s = l.solid
+    let own = s.normal(t).unit()
+    let fit = PlaneFit.new()
+    for h in (3 * t)..(3 * t + 3) { for out in s.fan(h) { for k in [out, before(out)] {
+        let beyond = s.pair[k] / 3
+        if !l.kept[k / 3] || l.kept[beyond] { continue }
+        let n = s.normal(beyond).unit()
+        if n.dot(own).abs() <= SAME_FACE { fit.add(n, l.end_height()) }
+    } } }
+    if fit.seen.len() == 0 { return own.times(p.heights[t]) }
+    fit.add(own, p.heights[t])
+    let up = fit.solve()
+    // between ends that face different ways there may be no such move
+    if (up.dot(own) - p.heights[t]).abs() > LEVEL { own.times(p.heights[t]) } else { up }
+}
+
+/// How far past the face beyond a layer ends. One in the material opens a hollow, which must not keep a skin there
+fn Layer.end_height(l: Layer) -> f64 { if l.side < 0.0 { l.skin } else { 0.0 } }
+
 /// The layer over a single triangle, as over one so narrow that its far corners change places
 ///
-/// It goes straight up. The slabs beside it lean over or away from it, so a wedge at each side fills the
+/// It goes `straight_up`. The slabs beside it lean over or away from it, so a wedge at each side fills the
 /// space between
 fn Layer.narrow_slab(l: Layer, p: LayerPlan, t: u64, mut out: Vec<Solid>) fails { FeatureError } {
     let s = l.solid
-    let up = s.normal(t).unit().times(p.heights[t])
+    let up = l.straight_up(p, t)
     let straight: Vec<V3> = []
     for h in (3 * t)..(3 * t + 3) {
         straight.push(s.corner(h).plus(p.near[p.place[h]]))
@@ -283,7 +338,7 @@ fn Layer.narrow_slab(l: Layer, p: LayerPlan, t: u64, mut out: Vec<Solid>) fails 
             ends.push(at.plus(p.near[place]))
             ends.push(at.plus(p.far[place]))
             ends.push(at.plus(up))
-            if l.is_joined(h) { ends.push(at.plus(s.normal(s.pair[h] / 3).unit().times(p.heights[s.pair[h] / 3]))) }
+            if l.is_joined(h) { ends.push(at.plus(l.straight_up(p, s.pair[h] / 3))) }
         }
         // it has the corners of the slabs beside it, so it reaches no farther than they do. Without a turn it is flat
         if (try hull_points(ends)) is .Ok(made) { out.push(made) }
@@ -503,20 +558,35 @@ fn Layer.wedge_ring(l: Layer, p: LayerPlan, h: u64, place: (u64, u64), at: V3, f
     let left = p.far[place.0]
     let right = p.far[place.1]
     let out: Vec<V3> = [at.plus(wedge_swing(left, right, along, i, facets)) for i in 0..=facets]
-    let into_left = s.normal(h / 3).unit().cross(along).times(lap)
-    let into_right = along.cross(s.normal(s.pair[h] / 3).unit()).times(lap)
+    // the whole section stays in one plane, also where the layer ends in line with the face beyond
+    let square = wedge_plane(left, right, along) ?? along
+    let into_left = s.normal(h / 3).unit().cross(square).unit().times(lap)
+    let into_right = square.cross(s.normal(s.pair[h] / 3).unit()).unit().times(lap)
     out.push(at.plus(right.times(0.5)).plus(into_right))
     out.push(at.plus(into_left.plus(into_right).times(0.5)))
     out.push(at.plus(left.times(0.5)).plus(into_left))
     out
 }
 
-/// Steps around the edge in the plane square to it, and evenly along it
+/// Steps around the edge, always at the same distance from it and in the plane of both ends
 fn wedge_swing(from: V3, to: V3, along: V3, i: u64, n: u64) -> V3 {
+    let turn = swing(squared(from, along), squared(to, along), i, n, 1.0)
+    if wedge_plane(from, to, along) is .Some(square) { return turn.minus(along.times(turn.dot(square) / along.dot(square))) }
     let a = from.dot(along)
     let b = to.dot(along)
     let t = i.to_f64() / n.to_f64()
-    swing(squared(from, along), squared(to, along), i, n, 1.0).plus(along.times(a + (b - a) * t))
+    turn.plus(along.times(a + (b - a) * t))
+}
+
+/// A face at a smaller angle than this to an edge is almost along it, as a sine of 17 degrees
+const LEAST_LEAN: f64 = 0.3
+
+/// The direction square to both ends of a section, about along the edge. `None` where they hardly fix one
+fn wedge_plane(from: V3, to: V3, along: V3) -> Option<V3> {
+    let n = to.cross(from)
+    let (size, share) = (from.len() * to.len(), n.dot(along))
+    if n.len() < 0.1 * size || share.abs() < LEAST_LEAN * n.len() { return .None }
+    .Some(n.times(if share > 0.0 { 1.0 } else { -1.0 }).unit())
 }
 
 /// Fills the corner between three or more wedges with a piece of a ball, or with a whole ball

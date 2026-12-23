@@ -159,6 +159,12 @@ It also lists the few that hold a type of `cad` without `std.Show`, such as `kit
 A new error type of `cad` also goes into `Builder.build` in `kit/model.blood`
 and `kit/attempt.blood`, so that a model may pass it on. `scripts/test-errors.sh` refuses one that is missing.
 
+## Solids that are clean
+
+A Boolean marks its result as `at_rest`, and the next one looks only at what it changes. So every function that
+changes the triangles or face numbers of a solid has to take the mark back, with `Solid.with_faces` or `at_rest: false`.
+`scripts/test-rest.sh` refuses one that does not.
+
 ## Adding an operation
 
 1. Put it in a file of your area. Functions that make a solid are free
