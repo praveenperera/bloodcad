@@ -1,0 +1,218 @@
+namespace cad
+
+/// The line that a printer draws: its width, and the height of a layer, in mm
+///
+/// The checks are geometry and rules of thumb. Material, speed and cooling also matter, so print a small
+/// piece first when a detail is close to a limit
+@derive(Copy) pub struct Nozzle { priv line: f64, priv layer: f64 }
+
+/// A line from 0.05 to 5 mm wide, and layers of 0.01 mm up to the width of the line
+pub fn Nozzle.new(line: f64, layer: f64) -> Nozzle fails { DetailError } {
+    if !(line >= 0.05 && line <= 5.0 && layer >= 0.01 && layer <= line) { fail .BadNozzle }
+    Nozzle { line, layer }
+}
+
+/// The most common setting: a line of 0.4 mm in layers of 0.2 mm
+pub fn Nozzle.standard() -> Nozzle { Nozzle { line: 0.4, layer: 0.2 } }
+
+/// How the face with a detail lies while it prints
+@derive(Copy, Eq) pub enum PrintedFace {
+    /// It looks up, so the detail is built from whole layers
+    Up
+    /// It stands upright, as around a knob, so the detail sticks out sideways
+    Upright
+}
+
+/// What becomes of a raised or engraved area with straight walls
+@derive(Copy, Eq) pub struct ReliefPrint {
+    /// At least two layers on a face that looks up, or half a line on an upright one
+    pub depth_shows: bool
+    /// The lower side of the letters, or the upper side of engraved ones, hangs in the air by up to two lines.
+    /// Farther out it needs support. A face that looks up has none of these
+    pub ledges_hold: bool
+}
+
+/// Tells whether a height or depth in mm prints well
+pub fn Nozzle.relief(n: Nozzle, depth: f64, face: PrintedFace) -> ReliefPrint {
+    // sizes such as 0.4 have no exact number, so a hair less also passes
+    match face {
+        .Up => ReliefPrint { depth_shows: depth >= 2.0 * n.layer - LEVEL, ledges_hold: true }
+        .Upright => ReliefPrint { depth_shows: depth >= 0.5 * n.line - LEVEL, ledges_hold: depth <= 2.0 * n.line + LEVEL }
+    }
+}
+
+/// What becomes of a grip on a part that prints with its axis upright
+@derive(Copy) pub struct GripPrint {
+    /// From the crests to the bottoms of the grooves, after a round line has rounded both, in mm. Zero when
+    /// the line is too wide for the pattern
+    pub depth_left: f64
+    /// How far the steepest flank leans out over the layers below it, in degrees from
+    /// upright. On a cone that gets wider towards the top, add the lean of the cone
+    pub overhang: f64
+    /// At least half of the depth and 0.2 mm are left, and nothing leans out by more than 45 degrees
+    pub holds: bool
+}
+
+/// Tells how a grip prints on a part that stands upright on the bed
+pub fn Nozzle.grip(n: Nozzle, grip: Grip) -> GripPrint {
+    let full = grip.depth - grip.crest
+    // a circle in a wedge stays away from its tip. The crests are wedges of material, the grooves of air
+    let half = 0.5 * grip.narrowest_pitch
+    let lost = 0.5 * n.line * (std.f64.hypot(half, full) / half - 1.0)
+    // two lines side by side need twice the width
+    let left = if grip.narrowest_pitch < 2.0 * n.line { 0.0 } else { (full - 2.0 * lost).max(0.0) }
+    GripPrint { depth_left: left, overhang: grip.overhang, holds: left >= 0.5 * full && left >= 0.2 && grip.overhang <= 45.0 }
+}
+
+/// Cells of the picture along one line of the nozzle
+const NOZZLE_CELLS: i64 = 8
+/// Fewer cells than this are what a line leaves in a corner, and no area of their own
+const NOZZLE_SPECK: u64 = 32
+/// The most cells of a picture, for a sign of about 300 x 200 mm
+const NOZZLE_MOST_CELLS: f64 = 3e7
+/// The share of an area that corners may lose
+const NOZZLE_MOST_LOST: f64 = 0.1
+
+/// What becomes of an outline when a round nozzle draws it
+///
+/// The line reaches every place where a circle as wide as the line fits
+@derive(Copy, Eq) pub struct Legibility {
+    /// Letters and parts of letters that stay whole
+    pub strokes_hold: bool
+    /// Holes and gaps that stay open
+    pub gaps_hold: bool
+}
+
+/// A picture of an outline with a free border
+struct NozzlePicture { filled: Vec<bool>, width: i64, height: i64 }
+
+/// Tells whether the line can draw the strokes of a drawing and the gaps in it and between its areas
+///
+/// It looks at a picture with cells of an eighth of the line, so a stroke needs up to an eighth more to
+/// pass. On an upright face the layers are finer than that, so there it asks for a little too much. Fails
+/// with `TooFine` when the drawing is too large for the picture
+pub fn Nozzle.legibility(n: Nozzle, drawing: [Profile]) -> Legibility fails { DetailError, ShapeError } {
+    if drawing.is_empty() { fail ShapeError.Nothing }
+    let areas = drawing.len()
+    let holes: u64 = 0
+    let loops: Vec<Vec<V2>> = []
+    for p in drawing {
+        holes += p.loops().len() - 1
+        for l in p.region(Tolerance { chord: 0.02 * n.line, step: Tolerance.standard().step })?.loops { loops.push(l.clone()) }
+    }
+    let ink = NozzlePicture.of(loops, n.line / NOZZLE_CELLS.to_f64())?
+    // the paper around the drawing is one more area
+    Legibility { strokes_hold: ink.survives(areas, holes + 1, ink.count()), gaps_hold: ink.inverted().survives(holes + 1, areas, ink.count()) }
+}
+
+/// Fills the cells whose middle lies inside. The border is two lines wide
+fn NozzlePicture.of(loops: [Vec<V2>], cell: f64) -> NozzlePicture fails { DetailError } {
+    let (low, high) = (v2(std.f64.INFINITY, std.f64.INFINITY), v2(std.f64.NEG_INFINITY, std.f64.NEG_INFINITY))
+    for l in loops {
+        for p in l {
+            low = v2(low.x.min(p.x), low.y.min(p.y))
+            high = v2(high.x.max(p.x), high.y.max(p.y))
+        }
+    }
+    let border = 2 * NOZZLE_CELLS
+    let (across, up) = (std.f64.ceil((high.x - low.x) / cell), std.f64.ceil((high.y - low.y) / cell))
+    if !((across + 2.0 * border.to_f64()) * (up + 2.0 * border.to_f64()) <= NOZZLE_MOST_CELLS) { fail .TooFine }
+    let (width, height) = (across.to_i64() + 2 * border, up.to_i64() + 2 * border)
+    let filled = Vec.filled((width * height).to_u64(), false)
+    // where each row of cells crosses the outline
+    let crossings: Vec<Vec<f64>> = Vec.from_fn<Vec<f64>>(height.to_u64()) { _ => [] }
+    for l in loops {
+        for i in 0..l.len() {
+            let (a, b) = (l[i], l[(i + 1) % l.len()])
+            // the border has room for a row more at each end
+            let first = std.f64.floor((a.y.min(b.y) - low.y) / cell - 0.5).to_i64() + border
+            let last = std.f64.ceil((a.y.max(b.y) - low.y) / cell - 0.5).to_i64() + border
+            for row in first..=last {
+                let y = low.y + ((row - border).to_f64() + 0.5) * cell
+                if (a.y > y) != (b.y > y) { crossings[row.to_u64()].push(a.x + (b.x - a.x) * (y - a.y) / (b.y - a.y)) }
+            }
+        }
+    }
+    for row in 0..height {
+        let r = row.to_u64()
+        crossings[r].sort_by { a, b => if a < b { Ordering.Less } else if a > b { Ordering.Greater } else { Ordering.Equal } }
+        for k in 0..(crossings[r].len() / 2) {
+            let from = std.f64.ceil((crossings[r][2 * k] - low.x) / cell - 0.5).to_i64() + border
+            let to = std.f64.ceil((crossings[r][2 * k + 1] - low.x) / cell - 0.5).to_i64() + border
+            for x in from..to { filled[(row * width + x).to_u64()] = true }
+        }
+    }
+    NozzlePicture { filled, width, height }
+}
+
+fn NozzlePicture.inverted(p: NozzlePicture) -> NozzlePicture { NozzlePicture { filled: [!x for x in p.filled], width: p.width, height: p.height } }
+
+fn NozzlePicture.count(p: NozzlePicture) -> u64 {
+    let n: u64 = 0
+    for x in p.filled { if x { n += 1 } }
+    n
+}
+
+/// Whether the filled cells keep their number of areas, and nearly all of their size, for a round line
+///
+/// `others` is the number of areas between them, which join where a thin piece gets lost
+fn NozzlePicture.survives(p: NozzlePicture, areas: u64, others: u64, whole: u64) -> bool {
+    let middles = p.eroded()
+    // where the middle of the line can go, the line fills everything around it
+    let drawn = middles.inverted().eroded().inverted()
+    let lost = p.count() - drawn.count()
+    drawn.areas(1) == areas && drawn.inverted().areas(NOZZLE_SPECK) == others && lost.to_f64() <= NOZZLE_MOST_LOST * whole.to_f64()
+}
+
+/// Keeps the cells that have a filled circle as wide as the line around them. Beyond the picture nothing changes
+fn NozzlePicture.eroded(p: NozzlePicture) -> NozzlePicture {
+    let r = NOZZLE_CELLS / 2
+    let filled = p.filled.clone()
+    for y in 0..p.height {
+        for x in 0..p.width {
+            if p.filled[(y * p.width + x).to_u64()] { continue }
+            // an empty cell empties the circle around it, but most lie among other empty ones
+            if p.is_inner(x, y) { continue }
+            for dy in -r..=r {
+                for dx in -r..=r {
+                    let (u, v) = (x + dx, y + dy)
+                    if dx * dx + dy * dy <= r * r && u >= 0 && v >= 0 && u < p.width && v < p.height { filled[(v * p.width + u).to_u64()] = false }
+                }
+            }
+        }
+    }
+    NozzlePicture { filled, width: p.width, height: p.height }
+}
+
+/// Whether the four neighbors of a cell are empty like the cell itself
+fn NozzlePicture.is_inner(p: NozzlePicture, x: i64, y: i64) -> bool {
+    for (u, v) in [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)] {
+        if u >= 0 && v >= 0 && u < p.width && v < p.height && p.filled[(v * p.width + u).to_u64()] { return false }
+    }
+    true
+}
+
+/// How many separate areas of at least `least` cells the filled cells form
+fn NozzlePicture.areas(p: NozzlePicture, least: u64) -> u64 {
+    let seen = p.inverted().filled
+    let n: u64 = 0
+    for first in 0..seen.len() {
+        if seen[first] { continue }
+        let size: u64 = 0
+        let open: Vec<u64> = [first]
+        seen[first] = true
+        while open.try_pop() is .Some(i) {
+            size += 1
+            let (x, y) = (i.to_i64() % p.width, i.to_i64() / p.width)
+            for (u, v) in [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)] {
+                if u < 0 || v < 0 || u >= p.width || v >= p.height { continue }
+                let k = (v * p.width + u).to_u64()
+                if seen[k] { continue }
+                seen[k] = true
+                open.push(k)
+            }
+        }
+        if size >= least { n += 1 }
+    }
+    n
+}

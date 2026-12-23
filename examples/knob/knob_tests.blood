@@ -1,0 +1,30 @@
+namespace knob
+
+fn refusal(name: str, size: f64) -> str needs { std.sys.Fs } fails { KnobError, std.sys.IoError, cad.DetailError, cad.FontError, cad.TextError, cad.ShapeError } {
+    try {
+        knob(load_font()?, name, size)?
+        "none"
+    } catch { KnobError.Unreadable => "small", cad.DetailError.OverlapsItself => "long", cad.DetailError.OffFace => "high", _ => ? }
+}
+
+test "the knob is one clean body with a grip, a name and a hole for the shaft" {
+    provide { std.sys.Host } {
+        let s = knob(load_font()?, "VOLUME", 7.0)?
+        assert s.shell_count() == 1 && s.euler() == 2 && checked_file(s)?.len() > 84
+        let box = s.bounds()
+        // the letters stand out at the front, and the back keeps its radius
+        assert (box.low.y + RADIUS + RAISED).abs() < 0.01 && (box.high.y - RADIUS).abs() < 0.02 && box.high.z == HEIGHT && box.low.z == 0.0
+        let hole = std.f64.PI * SHAFT * SHAFT
+        let plain = std.f64.PI * RADIUS * RADIUS * HEIGHT - SHAFT_DEPTH * hole
+        // the grip takes 0.4 mm of a band of 13 mm on average, and the flat of the shaft gives a little back
+        let grip = std.f64.TAU * RADIUS * GRIP_LENGTH * 0.4
+        assert (s.volume() - plain + grip).abs() < 0.2 * grip
+    }
+}
+
+test "names that do not fit are refused" {
+    provide { std.sys.Host } {
+        assert refusal("VOLUME", 3.0)? == "small" && refusal("VOLUME", 16.0)? == "high"
+        assert refusal("VOLUME VOLUME VOLUME VOLUME", 7.0)? == "long"
+    }
+}

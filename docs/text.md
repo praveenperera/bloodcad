@@ -14,6 +14,7 @@ let engraved = cad.cut(plate, tool)?
 
 [examples/label](../examples/label) is a whole program. It makes a raised and an
 engraved sign, and refuses letters that a nozzle of 0.4 mm cannot draw.
+`cad.Nozzle` makes that [check](surface-detail.md#what-a-nozzle-can-print).
 
 For a name around a knob or in a hole, see [surface-detail.md](surface-detail.md).
 

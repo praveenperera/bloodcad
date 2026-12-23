@@ -37,7 +37,10 @@ namespace cad
     BadBand
     /// Grooves that lean by less than 5 or more than 85 degrees
     BadLean
-    /// Curves that need too many facets, or points too close to each other to cut between them
+    /// A line outside 0.05 to 5 mm, or layers that are thicker than the line is wide
+    BadNozzle
+    /// Curves that need too many facets, points too close to each other to cut between them, or a drawing too
+    /// large to check for a nozzle
     TooFine
 }
 

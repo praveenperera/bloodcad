@@ -141,7 +141,8 @@ To read 3MF or SVG files, add `bloodcad/files` in the same way and run
 | `examples/bassinet/` | A doll bassinet on two leg frames, with checked fits |
 | `examples/label/` | A raised and an engraved sign that a 0.4 mm nozzle can draw |
 | `examples/measure/` | Size, volume, thinnest wall and narrowest gap of an STL file |
-| `fonts/inter/` | A small font for the example and the tests, under its own license |
+| `examples/knob/` | A knob with a diamond grip and a name around it |
+| `fonts/inter/` | A small font for the examples and the tests, under its own license |
 | `docs/agents.md` | Guide for agents: set up, first part, way of working, refusals |
 | `docs/models.md` | How to make a model |
 | `docs/printers.md` | Fits, allowances and how to measure a printer |
@@ -174,6 +175,7 @@ To read 3MF or SVG files, add `bloodcad/files` in the same way and run
 - Text and other drawings wrapped around cylinders and cones, with true lengths
   and depth, or projected onto balls and free shapes
 - Straight, diagonal and diamond grips for knobs and handles
+- A check whether a nozzle can draw letters, reliefs and grips
 - Union, cut and intersection, also with faces that lie on each other
 - Move, turn, mirror, scale and stretch
 - Faces that keep their number and exact surface through all of the above

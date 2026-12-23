@@ -39,18 +39,25 @@ namespace cad
     pub wall: Option<f64> = .None
 }
 
-/// A part with a grip, and the sizes that made the pattern close around it
+/// A part with a grip, and the sizes that made the pattern close around it. `Nozzle.grip` tells how it prints
 pub struct Grip {
     pub solid: Solid
     /// Grooves around the part, in each direction
     pub grooves: u64
-    /// The pitch that this gives at the place, in mm. On a cone it gets smaller towards the tip
+    /// The pitch that this gives at the place, in mm
     pub pitch: f64
+    /// The pitch at the end of the band nearer to the tip of a cone. The same as `pitch` on a cylinder
+    pub narrowest_pitch: f64
+    /// Depth of the grooves below the old surface, in mm
+    pub depth: f64
     /// How far the crests lie below the surface, in mm. The whole band is cut anew, so that no scraps of the
     /// old surface stay on them
     pub crest: f64
     /// The lean of the grooves in degrees. A diamond changes it a little, so that whole rows fill the band
     pub degrees: f64
+    /// How far the steepest flank leans out from the straight up direction of the surface, in degrees. The
+    /// ends count too
+    pub overhang: f64
 }
 
 /// The fewest grooves around a part
@@ -182,13 +189,22 @@ fails { DetailError, ShapeError } {
     if !(count >= LEAST_GROOVES.to_f64()) { fail .BadPitch }
     if !(count <= MOST_POINTS.to_f64()) { fail DetailError.TooFine }
     let grooves = count.to_u64()
-    let widest = on.shape.radius_at(v2(0.0, on.shape.middle() + 0.5 * o.length), 0.0).max(on.shape.radius_at(v2(0.0, on.shape.middle() - 0.5 * o.length), 0.0))
+    let ends = [on.shape.radius_at(v2(0.0, on.shape.middle() + side * o.length), 0.0) for side in [-0.5f64, 0.5]]
+    let (narrow, widest) = (ends[0].min(ends[1]), ends[0].max(ends[1]))
     let step = (2.0 * std.f64.acos((1.0 - tolerance.chord / widest).max(-1.0))).min(tolerance.step)
     let halves = std.f64.ceil((std.f64.PI / count).max(o.steepest_run() / radius) / step).to_u64()
     let net = GripNet.new(o, grooves, halves, radius, step)?
     let tool = net.tool(on, crest, o.depth, tolerance.chord)?
     let whole = o.low is .RunOut(_) && o.high is .RunOut(_)
-    Grip { solid: tool.engrave(s, whole)?, grooves, pitch: std.f64.TAU * radius / count, crest, degrees: net.degrees }
+    let solid = tool.engrave(s, whole)?
+    if whole { on.check_way(s, tool)? }
+    // along the surface, a flank rises by the depth over half a groove, and an end over its run
+    let pitch = std.f64.TAU * radius / count
+    let narrowest = pitch * narrow / radius
+    let steepest = 2.0 * (o.depth - crest) * std.f64.tan(net.degrees.abs() * std.f64.PI / 180.0) / narrowest
+    for end in [o.low, o.high] { if end is .RunOut(run) { steepest = steepest.max((o.depth - crest) / run) } }
+    let overhang = std.f64.atan(steepest) * 180.0 / std.f64.PI
+    Grip { solid, grooves, pitch, narrowest_pitch: narrowest, depth: o.depth, crest, degrees: net.degrees, overhang }
 }
 
 /// Where the place lies along the straight lines of the surface

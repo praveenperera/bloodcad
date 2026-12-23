@@ -76,6 +76,28 @@ let grip = knob.gripped(side, .{ pattern: .Diamond(30.0), pitch: 2.0, depth: 0.6
 - Nothing stands out, so the part still fits where it did. The crests lie about
   0.03 mm below the old surface. `Grip.crest` tells how far.
 
+## What a nozzle can print
+
+`Nozzle` tells before you print whether a detail survives a line of 0.4 mm in layers
+of 0.2 mm, or of another size with `Nozzle.new`:
+
+```blood
+let nozzle = cad.Nozzle.standard()
+let letters = nozzle.legibility(name.profiles())?   // strokes_hold, gaps_hold
+let relief = nozzle.relief(0.6, .Upright)           // depth_shows, ledges_hold
+let print = nozzle.grip(grip)                       // depth_left, overhang, holds
+```
+
+| Check | Passes when |
+| --- | --- |
+| `strokes_hold`, `gaps_hold` | A round line fits into every stroke and every gap, no letter breaks or joins its neighbor, and corners lose less than a tenth |
+| `depth_shows` | The detail is at least two layers deep on a face that looks up, or half a line on an upright face |
+| `ledges_hold` | Letters on an upright face stand out by two lines at most, 0.8 mm here. Farther out their lower side needs support |
+| `holds` for a grip | After the line has rounded crests and grooves, half of the depth and 0.2 mm are left, and no flank leans out by more than 45 degrees |
+
+The first is geometry. The others are rules of thumb, which no print has tested yet.
+[examples/knob](../examples/knob) uses all of them.
+
 ## What is refused
 
 | `DetailError` | Meaning |
