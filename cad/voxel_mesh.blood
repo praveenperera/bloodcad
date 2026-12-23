@@ -170,7 +170,7 @@ fn Mesh.grid_over(m: Mesh, sampling: Sampling) -> VoxelGrid fails { ImplicitErro
 }
 
 /// What to do with walls, bars, gaps and small bodies that are too thin for the cells
-@derive(Copy, Eq) pub enum ThinParts {
+@derive(Copy, std.Show, Eq) pub enum ThinParts {
     /// Fail with `TooThin`
     Refuse
     /// Go on without them. They get lost, close up or break into pieces, and nothing tells where
@@ -182,4 +182,61 @@ fn Mesh.grid_over(m: Mesh, sampling: Sampling) -> VoxelGrid fails { ImplicitErro
 /// The whole surface is new, so sharp edges are rounded by up to 0.9 of a cell. Models from scans and games nearly always have
 /// parts that are too thin for the cells, which `thin` can leave out
 pub fn Mesh.voxel_repair(m: Mesh, sampling: Sampling = Sampling.standard(), thin: ThinParts = .Refuse) -> Solid
-needs { std.tasks.Tasks } fails { ImplicitError } { m.sampled(m.grid_over(sampling)?, thin)?.to_solid()? }
+needs { std.tasks.Tasks } fails { ImplicitError } {
+    let grid = m.grid_over(sampling)?
+    m.facing_out().sampled(grid, thin)?.to_solid()?
+}
+
+/// Whether triangles enclose less than nothing, as those of a body that is inside out do
+fn holds_less(points: [V3], corners: [u64], triangles: [u64]) -> bool {
+    let places: Vec<V3> = []
+    for t in triangles { for h in (3 * t)..(3 * t + 3) { places.push(points[corners[h]]) } }
+    let o = Bounds.of(places).center()
+    let volume: f64 = 0.0
+    for t in 0..triangles.len() { volume += wedge(o, places[3 * t], places[3 * t + 1], places[3 * t + 2]) }
+    volume < 0.0
+}
+
+/// How many places are looked at for each surface, and for all together at most about
+const VIEWS: u64 = 32
+const ALL_VIEWS: u64 = 100000
+/// How far they lie in front of a triangle, as a share of its size
+const IN_FRONT: f64 = 0.001
+
+/// The same triangles, where neighbors face alike and no surface is inside out. Unchanged where a surface has only one side
+///
+/// The winding numbers of bodies that overlap cancel out when one of them is inside out
+fn Mesh.facing_out(m: Mesh) -> Mesh needs { std.tasks.Tasks } {
+    let bench = m.on_bench()
+    if (try bench.face_alike()).err() is .Some(_) { return m.clone() }
+    let patch = bench.patches(edge_sides(m.corners))
+    let corners = bench.corners.clone()
+    let mine = triangles_of(patch)
+    let surfaces = [v.len() for v in mine if v.len() > 0].len()
+    let each = std.num.min(VIEWS, std.num.max(ALL_VIEWS / surfaces, 1))
+    // a little in front of some triangles of every surface. In front of one that faces out nothing surrounds the place, or bodies
+    // that face out do
+    let views: Vec<(u64, V3)> = []
+    for i in 0..mine.len() {
+        let n = std.num.min(each, mine[i].len())
+        for k in 0..n {
+            let t = mine[i][k * mine[i].len() / n]
+            let c = [m.points[corners[3 * t]], m.points[corners[3 * t + 1]], m.points[corners[3 * t + 2]]]
+            let across = c[1].minus(c[0]).cross(c[2].minus(c[0]))
+            if across.len() == 0.0 { continue }
+            views.push((i, c[0].plus(c[1]).plus(c[2]).times(1.0 / 3.0).plus(across.unit().times(IN_FRONT * across.len().sqrt()))))
+        }
+    }
+    let f = Facets.weighed(Facets.new(m.points, corners))
+    let turns = std.tasks.par_map(views, { v => { let stack: Vec<u64> = []; f.winding(v.1, mut stack) } })
+    let (seen, wrong): (Vec<u64>, Vec<u64>) = (Vec.filled(mine.len(), 0u64), Vec.filled(mine.len(), 0u64))
+    for i in 0..views.len() {
+        seen[views[i].0] += 1
+        if turns[i] < -0.6 { wrong[views[i].0] += 1 }
+    }
+    // only a part of the views tells against a good body that runs into one that is inside out, and all of them against a cavity
+    let over: Vec<bool> = [seen[i] > 0 && (wrong[i] == seen[i] || 10 * wrong[i] > seen[i] && holds_less(m.points, corners, mine[i])) for i in 0..mine.len()]
+    for t in 0..patch.len() { if over[patch[t]] { corners.swap(3 * t + 1, 3 * t + 2) } }
+    Mesh { points: m.points.clone(), corners }
+}
+

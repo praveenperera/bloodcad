@@ -708,3 +708,29 @@ test "a ball that an offset leaves smaller than two cells stays" {
         assert field.to_solid()?.shell_count() == 2
     }
 }
+
+test "a grid repair turns surfaces that face the wrong way" {
+    provide { std.tasks.PoolTasks } {
+        let cells = Sampling.cell(0.5)?
+        let (one, two) = (box(10.0, 10.0, 10.0, .Center(v3(0.0, 0.0, 5.0)))?, box(10.0, 10.0, 10.0, .Center(v3(5.0, 5.0, 2.0)))?)
+        let ball = sphere(10.0)?
+        let hollow = cut(box(10.0, 10.0, 10.0, .Center(v3(0.0, 0.0, 5.0)))?, box(6.0, 6.0, 6.0, .Center(v3(0.0, 0.0, 5.0)))?)?
+        // two that overlap, a ball whose cap is turned, and a hollow box beside a good one, of which the hollow one is inside out
+        let overlapping: Vec<[V3; 3]> = [one.triangle(t) for t in 0..12]
+        for t in 0..12 { let c = two.triangle(t); overlapping.push([c[1], c[0], c[2]]) }
+        let capped: Vec<[V3; 3]> = []
+        for t in 0..ball.triangle_count() { let c = ball.triangle(t); capped.push(if c[0].z > 4.0 { [c[1], c[0], c[2]] } else { c }) }
+        let mixed: Vec<[V3; 3]> = [one.triangle(t) for t in 0..12]
+        for t in 0..hollow.triangle_count() {
+            let c = [p.plus(v3(20.0, 0.0, 0.0)) for p in hollow.triangle(t)]
+            mixed.push([c[1], c[0], c[2]])
+        }
+        for (name, places, volume) in [("overlapping", overlapping, 1825.0f64), ("capped", capped, ball.volume()), ("mixed", mixed, 1784.0)] {
+            for thin in [ThinParts.Refuse, .LeaveOut] {
+                let made = try Mesh.from_places(places)?.voxel_repair(cells, thin)
+                let got = if made.ok() is .Some(s) { s.volume() } else { -1.0 }
+                std.test.assert_eq("$name $got", near(got, volume, 0.02 * volume), true)
+            }
+        }
+    }
+}
