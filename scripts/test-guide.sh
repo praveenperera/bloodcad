@@ -68,6 +68,8 @@ for values in "bits=1 bit=2 space=1.2 height=10 floor=5" "bits=12 bit=13 space=6
   # shellcheck disable=SC2086 # one word for each value
   ( ulimit -v 8000000; timeout 60 build/bitstand check $values ) || { echo "FAIL the example with $values"; exit 1; }
 done
+# each of them alone, with the command that step 7 names
+( ulimit -v 8000000; timeout 60 build/bitstand check --ends ) || { echo "FAIL the example at the ends of its ranges"; exit 1; }
 if build/check nofile.stl 2> refused; then echo "FAIL took a file that is not there"; exit 1; fi
 grep -qx 'check: cannot read nofile.stl' refused
 echo "ok: docs/agents.md and docs/recipes.md work from the first command to the last"

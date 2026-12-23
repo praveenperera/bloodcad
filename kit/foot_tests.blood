@@ -21,7 +21,7 @@ test "a tall part on a small foot is warned about, until it asks for a brim" {
         let c = check_of(.Foot, post(5.0, 100.0)?, .{})?
         // the cube root of 100 * 3 / 0.11785
         assert c.at_least == .Some(13.65)
-        std.test.assert_eq("text", c.text, "wide is the square foot that would hold as well as what lies on the bed, inside 5 x 5 x 0 mm around (2.5, 2.5, 0), with the part turned the way it prints. The part is 100 mm high, so it may come loose or tip over while it prints. `print` lays it down, and `brim: .Some(.Auto)` or `.Some(.Width(5.0))` holds it on the bed")
+        std.test.assert_eq("text", c.text, "wide is the square foot that would hold as well as what lies on the bed, inside 5 x 5 x 0 mm around (2.5, 2.5, 0), with the part turned the way it prints. The part is 100 mm high. That is tall for its foot, so it may come loose or tip over while it prints. `print` lays it down, and `brim: .Some(.Auto)` or `.Some(.Width(5.0))` holds it on the bed")
         // turned on the bed, the weakest side is still the same
         for degrees in [17.0f64, 45.0] { assert ((check_of(.Foot, post(5.0, 100.0)?, .{ print: cad.Affine.turn_z(degrees) })?.measured ?? 0.0) - 5.0).abs() < 0.01 }
         for brim in [print.Brim.Auto, print.Brim.Width(4.0)] {
@@ -47,7 +47,7 @@ test "of several pieces, the one that stands worst counts" {
         assert is_fault(c, .Foot, .Warned, 4.0) && c.text.contains("around (32, 2, 0)") && c.text.contains("60 mm high")
         // the arm hangs over, and only the post stands
         let crane = cad.union(post(12.0, 60.0)?, cad.box(60.0, 12.0, 5.0, .Corner(cad.v3(0.0, 0.0, 55.0)))?)?
-        assert is_fault(check_of(.Foot, crane, .{})?, .Foot, .Passed, 12.0)
+        assert is_fault(check_of(.Foot, crane, .{ supports: .Some(.Everywhere) })?, .Foot, .Passed, 12.0)
     }
 }
 

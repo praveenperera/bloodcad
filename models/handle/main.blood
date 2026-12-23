@@ -29,10 +29,10 @@ layer Build: kit.Builder {
     fn build(chosen: kit.Chosen, printer: kit.Printer) -> kit.Design
     fails { kit.Error, cad.ShapeError, cad.FeatureError, cad.FreeformError } {
         let g = chosen.read<Grip>()?
-        if g.reach > 0.8 * g.length { fail kit.no_shape("reach", "the hole has to end below the round top. Take at most 0.8 of the length") }
+        if g.reach > 0.8 * g.length { fail kit.bad_combination("reach", "the hole has to end below the round top. Take at most 0.8 of the length") }
         // the foot is the smallest oval, and its bevel takes more away
         let least = OVALS[0].1 * g.width.min(g.depth) - 2.0 * g.edge
-        if g.tang + 2.0 * AROUND > least { fail kit.no_shape("tang", "less than $AROUND mm would stay around the hole at the foot. Take a wider and deeper grip, or a smaller edge") }
+        if g.tang + 2.0 * AROUND > least { fail kit.bad_combination("tang", "less than $AROUND mm would stay around the hole at the foot. Take a wider and deeper grip, or a smaller edge") }
 
         let ovals: Vec<cad.Wire> = []
         for o in OVALS {

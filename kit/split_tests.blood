@@ -194,7 +194,7 @@ fn tilted(x: f64, y: f64, turn: f64) needs { std.tasks.Tasks, std.test.Asserts }
     for tails in [false, true] {
         let joint: Joint = if tails { .Dovetails(.{ slide: cad.v3(0.0, 1.0, 0.0), width: 5.0, depth: 4.0, wall: 1.2 }) } else { .Pins(.{ count: 3, depth: 8.0, fit: .Sliding }) }
         let d = Design.new(Printer.unmeasured())
-        let s = d.split("tube", whole, [across(1.0, 2.0, -3.0, cad.v3(x, y, 1.0), joint)?], .{ part: .{ most_overhang: .Some(5000.0), least_contact: 0.0, brim: .Some(.Auto) } })?
+        let s = d.split("tube", whole, [across(1.0, 2.0, -3.0, cad.v3(x, y, 1.0), joint)?], .{ part: .{ most_overhang: .Some(5000.0), least_contact: 0.0, supports: .Some(.Everywhere), brim: .Some(.Auto) } })?
         assert s.pieces.len() == 2 && s.pins.len() == (if tails { 0 } else { 3 })
         let _ = all_good(d, .Fill)?
     }

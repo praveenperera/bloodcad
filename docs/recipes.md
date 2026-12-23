@@ -453,6 +453,9 @@ or shake it, long before it is done. The first row that fits says what to do. Th
 
 A brim holds the foot, and does nothing about a thin part that sways higher up.
 
+`foot` also warns about a part whose weight is beside its foot, such as a hook that stands or a bent pipe, which tips over by itself.
+Turn it first. If it has to stand that way, supports below what reaches out hold it, and so does a brim of the width that the warning names.
+
 ## What to do about mid-air
 
 `mid-air` flags an edge or point starting with nothing below it, such as the bottom edge of a bar whose sides lean at 45

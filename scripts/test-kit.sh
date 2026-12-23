@@ -54,6 +54,12 @@ run ./mybox export --file models/mybox/variants.json --printer printer.json --ou
 check all/small/parts.json all/small base=8472 lid=6021
 check all/large/parts.json all/large base=45937.5 lid=58121
 
+# the ends of the ranges, with the lines that the guide shows
+run ./mybox check --ends > ends
+sed -n '/^mybox, each dimension/,/^```$/p' "$root/docs/models.md" | sed '$d' | grep -vx '\.\.\.' > told
+[ -s told ]
+while read -r line; do grep -qF -- "$line" ends || { cat ends; echo "FAIL the guide shows a line that did not come: $line"; exit 1; }; done < told
+
 if run ./mybox export width=300 --out bad 2> refused; then echo "FAIL took a width outside its range"; exit 1; fi
 grep -q 'width: "300" is outside its range, from 20 to 250 mm' refused
 [ ! -e bad ]
@@ -79,6 +85,8 @@ split on &
 tails=$!
 # a mechanism with a check of its movement. With rails that the rod sinks onto, no file is written
 cp -r "$root/models/crank" models
+# the model itself takes no rails that high
+sed -i '/d.length("rail"/s/max: 6.0/max: 7.0/' models/crank/main.blood
 blood build crank.main --dev -o crank
 run ./crank export --out turns > /dev/null 2>&1
 [ -s turns/pictures/moves/turning-middle.png ]
