@@ -114,12 +114,24 @@ struct Look { whole: Vec<Option<cad.Color>>, placed: Vec<Option<cad.Color>> }
     /// Whether the gap is in a round hole with a diameter from `Printer.hole`, which adds half of the hole
     /// allowance to it
     pub hole: bool = false
+    /// Also measures the gap on each side, and not only where the parts are closest
+    pub sides: Sides = .Closest
+}
+
+/// Where a `Design.clearance` measures the gap
+@derive(Copy, std.Show) pub enum Sides {
+    /// Only where the two parts are closest
+    Closest
+    /// Also on both sides along a direction, such as left and right of a tongue
+    Along(cad.Direction)
+    /// Also on four sides around a direction, such as `cad.Z_AXIS` for a lid in its box
+    Around(cad.Direction)
 }
 
 /// A wanted gap between two parts of the finished object
 ///
 /// Below zero, the parts are pressed together and overlap by that much
-struct Clearance { first: PartName, second: PartName, gap: f64, within: f64, pull: cad.V3, fit: Fit, allowance: f64 }
+struct Clearance { first: PartName, second: PartName, gap: f64, within: f64, pull: cad.V3, fit: Fit, allowance: f64, sides: Sides }
 
 /// Whether it is about these two parts, whole or a body of each
 fn Clearance.is_between(c: Clearance, a: str, b: str) -> bool { c.first.id == a && c.second.id == b || c.first.id == b && c.second.id == a }
@@ -251,8 +263,9 @@ fails { Error } {
     if fit == .Gap(0.0) { fail problem(.BadModel, names, "0 mm is no gap. For a part that lies on another one, ask for `design.rests_on(upper, lower)`. For a tight one, ask for `.Press`") }
     if !(gap.abs() <= cad.REACH && options.within >= 0.0 && options.pull.in_reach()) { fail problem(.BadModel, names, "its clearance has a number that is out of reach") }
     let allowance = if options.hole { d.printer.hole(0.0) / 2.0 } else { 0.0 }
-    let c = Clearance { first: first.clone(), second: second.clone(), gap: gap + allowance, within: options.within, pull: options.pull, fit, allowance }
+    let c = Clearance { first: first.clone(), second: second.clone(), gap: gap + allowance, within: options.within, pull: options.pull, fit, allowance, sides: options.sides }
     if c.is_pressed() && (first.body.is_some() || second.body.is_some()) { fail problem(.BadModel, names, "a press fit is between whole parts, not between bodies of them") }
+    if c.is_pressed() && !(c.sides is .Closest) { fail problem(.BadModel, names, "parts of a press fit have no gap on their sides") }
     if !c.is_pressed() && c.within >= c.gap { fail problem(.BadModel, names, "a clearance of ${plain(c.gap)} mm may only be off by less than that") }
     d.clearances.push(c)
 }

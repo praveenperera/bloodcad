@@ -472,6 +472,10 @@ design.clearance(plate, pin, .Sliding, .{ hole: true })?
 | `pull` | no move | Moves the second part before measuring. See below |
 | `within` | `0.02` | How far the gap may be off, in mm. Facets of curves need that much |
 | `hole` | `false` | The gap is in a hole from `printer.hole`, so half of the hole allowance comes on top |
+| `sides` | `.Closest` | Where to measure. `.Closest` is only the place where the two are closest. `.Around(cad.Z_AXIS)` also gives a `side-gap` for each of the four sides, and `.Along(cad.X_AXIS)` for two |
+
+The smallest gap cannot tell whether a lid sits in the middle. With `sides`, the check moves the second part each way until it meets the first
+one, and the gap on every side has to be right. Along a slanted wall that way is longer than the gap.
 
 Parts that rest on each other have a gap of zero. Pass `pull` to lift the second part off its seat while
 leaving it inside the gap, such as 2 mm up for a 4 mm deep lip. In a slanted slot, pull along the slot:
@@ -729,6 +733,7 @@ are checked before that rounding.
 | `body-width` | The narrowest wall, rib or stroke of each body, in mm, seen from above in cuts between its flat faces, and near both ends where walls lean. Pointed ends and thin floors do not count. OrcaSlicer may leave out thinner ones without a message, see [orcaslicer.md](orcaslicer.md#several-filaments) | 0.5, and 0.55 for one that starts on the bed, or `least_width` | **only warns**, but fails below `least_width` |
 | `overlap` | Material that two parts share in the finished object, in mm³. Also that of two bodies of one part. For pressed parts, how deep they overlap, in mm | 0, or what the model says | fails |
 | `clearance` | A gap that you asked for, in mm. An overlap counts below zero | the gap ± `within` | fails |
+| `side-gap` | The same gap on one side, for a clearance with `sides` | the gap ± `within` | fails |
 | `rests-on` | How far a part may still go down until it meets the one that it [rests on](#fits), in mm | `within`, 0.05 | fails |
 | `fill` | Material of a split part that none of its pieces and pins has, in mm³ | the gaps of its joints | fails |
 | `slide` | Material in the way of a dovetail while it slides in, in mm³ | 0 | fails |
@@ -752,7 +757,7 @@ are relative to the part's origin as it lies on the bed, before it moves to its 
   FAIL overlap base, lid: 19.2 mm3 (must be at most 0) of shared material in the finished object, inside 60 x 40 x 0.05 mm around (0, 0, 24.975)
 ```
 
-Text output shows only clearances, body gaps, movements, plays, and checks that did not pass. `--json` shows all checks.
+Text output shows only clearances, parts that rest on each other, body gaps, movements, plays, and checks that did not pass. `--json` shows all checks.
 
 When `overhang`, `mid-air`, `contact`, or `bed` does not pass for a part, `check` also searches for a better print orientation and suggests what to
 pass in `design.part` options:
