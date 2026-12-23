@@ -73,7 +73,7 @@ plane, and move the surface below it in that direction. This works on any surfac
 leans little enough, also on a ball:
 
 ```blood
-let front = cad.Plane.new(cad.v3(0.0, -40.0, 0.0), cad.X_AXIS, cad.Y_AXIS.reversed())?
+let front = cad.Plane.named(.Xz, 40.0)?
 let done = ball.raised_along(name.profiles(), front, 1.0)?
 // done.solid, done.longest_stretch and done.least_depth
 ```

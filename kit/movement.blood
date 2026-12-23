@@ -145,7 +145,7 @@ fn Design.misnamed(d: Design, n: PartName) -> Option<str> {
 }
 
 fn PartName.is_like(a: PartName, b: PartName) -> bool {
-    let same = match (a.body, b.body) { (.Some(p), .Some(q)) => p.minus(q).len() == 0.0, (.None, .None) => true, _ => false }
+    let same = match (a.body, b.body) { (.Some(p), .Some(q)) => p == q, (.None, .None) => true, _ => false }
     a.id == b.id && same
 }
 fn PartName.told(p: PartName) -> str { if p.body is .Some(at) { "${p.id} at (${plain(at.x)}, ${plain(at.y)}, ${plain(at.z)})" } else { p.id.clone() } }

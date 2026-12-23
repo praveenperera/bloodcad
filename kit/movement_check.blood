@@ -86,7 +86,7 @@ fn Movement.shown(m: Movement, all: [Mover]) -> Vec<(f64, str)> {
 fn Mover.is_elsewhere(b: Mover, value: f64) -> bool {
     if !b.moves { return false }
     let .Some(there) = (try b.at(value)).ok() else { return true }
-    for i in 0..there.points().len() { if there.points()[i].minus(b.solid.points()[i]).len() > 0.01 { return true } }
+    for i in 0..there.points().len() { if there.points()[i].distance_to(b.solid.points()[i]) > 0.01 { return true } }
     false
 }
 /// The body at a value of the drive
