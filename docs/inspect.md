@@ -279,6 +279,43 @@ repair passed with an error over 1%, but some losses leave no trace in what rema
 
 So look at `holes` in the report when a file had wide ones.
 
+### Models from scan apps and 3D generators
+
+These apps write GLB files. `cad.read_glb` gives a part for every mesh in the scene, in place, with
+its name and with z up:
+
+```blood
+let scan = cad.read_glb(std.sys.Fs.read("figure.glb")?)?
+let figure = scan.parts[0].mesh.repair(.{ largest_hole: 50.0 })?.solid
+// a generator makes every model about 1 m high, so this one becomes 80 mm
+let size = 80.0 / figure.bounds().size().z
+let small = figure.moved(cad.Affine.scale(size, size, size))?
+```
+
+GLB files are in meters. When an app wrote other lengths, name them: `read_glb(bytes, .Millimeter)`.
+Look at `bounds` before you print.
+
+Most of these models have open borders, so `to_solids` refuses them and `repair` closes them. Holes
+are measured before you make the model smaller. If `repair` fails, `voxel_repair` in
+[fields.md](fields.md) makes a solid from a grid. A dense scan is slow to work with, so take
+[triangles away](#fewer-triangles).
+
+`color` on a part is its plain color, and `painted` gives the bodies with the plain colors of
+their faces. Pictures and colors of single corners are not read, so a part that only has those has
+no color.
+
+What the reader refuses, and what to do:
+
+| Error | Meaning |
+| --- | --- |
+| `Compressed` | Draco or meshopt packed the triangles. Save the file without compression |
+| `Posed` | A skeleton or a blend of shapes bends the mesh. Save it as a mesh in that pose |
+| `OtherFile` | The triangles lie in another file. Save everything in one GLB file |
+| `Unsupported` | The file needs an extension that changes shapes, or repeats a mesh in a way that is not read |
+| `WrongLength` | The file was cut short. Download it again |
+| `BadSyntax` | This is no GLB file, or its text is damaged. A `.gltf` file is text, so save it as GLB |
+| `BadEntry` | An entry of the file is damaged. `list` and `index` say which |
+
 ## Fewer triangles
 
 A scan or a solid from a [field](fields.md) can have a hundred times the triangles that its

@@ -51,3 +51,40 @@ test "a scan loses triangles, and a report tells how far it moved" {
     assert part.triangle_count() + light.removed == scan.triangle_count()
     assert dbg(told).starts_with("${light.removed} triangles")
 }
+
+/// A block with a knob, 0.5 x 1 x 0.5 m, as a GLB file that lacks the top of the knob
+fn glb_figure() -> Vec<u8> fails { cad.ShapeError } {
+    // y is up in the file
+    let s = cad.union(cad.box(0.5, 0.96, 0.5)?, cad.box(0.03, 0.05, 0.03, .Corner(cad.v3(0.2, 0.95, 0.2)))?)?
+    let body = std.bytes.Bytes.new()
+    for p in s.points() { for x in [p.x, p.y, p.z] { body.push_u32_le(x.to_f32().to_bits()) } }
+    let count: u64 = 0
+    for t in 0..s.triangle_count() {
+        if s.points()[s.corners()[3 * t]].y > 0.99 && s.facet_normals()[t].y > 0.5 { continue }
+        for k in 0..3 { body.push_u16_le(s.corners()[3 * t + k].to_u16()) }
+        count += 3
+    }
+    while body.len() % 4 != 0 { body.push_byte(0) }
+    let points = s.points().len()
+    let text = "{\"asset\":{\"version\":\"2.0\"},\"buffers\":[{\"byteLength\":${body.len()}}],\"bufferViews\":[{\"buffer\":0,\"byteLength\":${12 * points}},{\"buffer\":0,\"byteOffset\":${12 * points},\"byteLength\":${2 * count}}],\"accessors\":[{\"bufferView\":0,\"componentType\":5126,\"count\":$points,\"type\":\"VEC3\"},{\"bufferView\":1,\"componentType\":5123,\"count\":$count,\"type\":\"SCALAR\"}],\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0},\"indices\":1}]}],\"nodes\":[{\"mesh\":0}]}"
+    while text.len() % 4 != 0 { text.push(" ") }
+    let out = std.bytes.Bytes.new()
+    for n in [0x46546C67u64, 2, 28 + text.len() + body.len(), text.len(), 0x4E4F534A] { out.push_u32_le(n.to_u32()) }
+    out.push_str(text)
+    for n in [body.len(), 0x004E4942u64] { out.push_u32_le(n.to_u32()) }
+    for b in std.bytes.Bytes.into_vec(move body) { out.push_byte(b) }
+    std.bytes.Bytes.into_vec(move out)
+}
+
+test "a model from a generator becomes 80 mm high" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.write("figure.glb", glb_figure()?)?
+        let scan = cad.read_glb(std.sys.Fs.read("figure.glb")?)?
+        let figure = scan.parts[0].mesh.repair(.{ largest_hole: 50.0 })?.solid
+        // a generator makes every model about 1 m high, so this one becomes 80 mm
+        let size = 80.0 / figure.bounds().size().z
+        let small = figure.moved(cad.Affine.scale(size, size, size))?
+        let box = small.bounds()
+        assert (box.size().z - 80.0).abs() < 1e-6 && (box.size().x - 40.0).abs() < 1e-3 && (small.volume() - (40.0 * 76.8 * 40.0 + 2.4 * 3.2 * 2.4)).abs() < 1.0
+    }
+}

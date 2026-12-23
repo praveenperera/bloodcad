@@ -100,6 +100,9 @@ let logo = files.read_svg(std.sys.Fs.read("logo.svg")?)?.profiles()?
 let plate = cad.extrude(logo[0], 2.0)?
 ```
 
+`cad` reads STL, OBJ, DXF and GLB, and `files` reads 3MF and SVG. GLB is what 3D generators and
+scan apps write. See [docs/inspect.md](docs/inspect.md#models-from-scan-apps-and-3d-generators).
+
 ## Build
 
 You need Blood 0.0.19 and the LLD linker. The scripts take LLD from Rust if
@@ -207,8 +210,8 @@ To read 3MF, SVG or PNG files, add `bloodcad/files` in the same way and run
 - Pin hinges, hinges that print in place, snap fits, dovetails, latches, ball joints, lids,
   bayonets, and pockets for inserts, nuts and bearings
 - STL files, checked the way a slicer reads them before they are written, and OBJ files
-- Reading STL, OBJ and 3MF files as solids, with units, names, colors, filaments and
-  places
+- Reading STL, OBJ, 3MF and GLB files as solids, with units, names, colors, filaments
+  and places
 - Reading outlines from DXF and SVG files, to extrude or cut. Curves stay curves.
   Damaged files are refused with the line where they go wrong
 
