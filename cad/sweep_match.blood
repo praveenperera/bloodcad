@@ -233,6 +233,8 @@ fn turn_from(a: V3, b: V3, up: V3) -> f64 { std.f64.atan2(a.cross(b).dot(up), a.
 fn pair_up(a: [V3], b: [V3], open: (u64, u64) -> bool) -> Option<Vec<u64>> {
     let n = a.len()
     if b.len() != n { return .None }
+    // around their middles, as places far from the origin would leave no digits for the distances
+    let (a, b) = (around_middle(a), around_middle(b))
     let far: f64 = 1.0
     for p in a { far = far.max(p.len()) }
     let wide: f64 = 1.0
@@ -288,4 +290,10 @@ fn pair_up(a: [V3], b: [V3], open: (u64, u64) -> bool) -> Option<Vec<u64>> {
         out[row_of[j] - 1] = j - 1
     }
     .Some(out)
+}
+
+fn around_middle(places: [V3]) -> Vec<V3> {
+    let middle = ORIGIN
+    for p in places { middle = middle.plus(p.times(1.0 / places.len().to_f64())) }
+    [p.minus(middle) for p in places]
 }

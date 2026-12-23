@@ -108,7 +108,7 @@ fn duct() -> cad.Solid fails { cad.ShapeError } {
 The 2 mm are measured level. Square to a slanted wall it is thinner, here 1.9 mm.
 
 - `Sheet.loft` joins [drawings](drawings.md) on planes, whatever their outlines look
-  like. It finds out which hole goes to which and turns the outlines to where they fit,
+  like. Every hole goes to the one at its place, and the outlines turn to where they fit,
   so it does not matter how they were drawn:
 
 ```blood

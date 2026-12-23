@@ -1,0 +1,93 @@
+namespace cad
+
+/// Which outlines of a drawing lie in the holes of others, as an island in a ring does
+struct Nest {
+    /// The innermost hole around each outline, as the number of its outline and of the loop in it
+    homes: Vec<Option<(u64, u64)>>
+    /// The number of holes around each outline
+    depths: Vec<u64>
+    /// How many outlines lie inside each loop. The first loop of an outline counts those in all of its holes
+    held: Vec<Vec<u64>>
+}
+
+fn Nest.new(profiles: [Profile]) -> Nest fails { DrawingError } {
+    let n = profiles.len()
+    let homes: Vec<Option<(u64, u64)>> = Vec.filled(n, .None)
+    let depths: Vec<u64> = Vec.filled(n, 0)
+    let held: Vec<Vec<u64>> = [Vec.filled(p.loops.len(), 0) for p in profiles]
+    let least: Vec<f64> = Vec.filled(n, std.f64.INFINITY)
+    for j in 0..n {
+        for k in 1..profiles[j].loops.len() {
+            let hole = profiles[j].loops[k]
+            let box = hole.bounds()
+            let size = hole.area().abs()
+            for i in 0..n {
+                // outlines do not touch, so any point tells where all of it lies
+                let p = profiles[i].loops[0].curves[0].from_point()
+                if i == j || !box.holds(p) || hole.winds_around(p)? == 0 { continue }
+                held[j][0] += 1
+                held[j][k] += 1
+                depths[i] += 1
+                if size < least[i] {
+                    least[i] = size
+                    homes[i] = .Some((j, k))
+                }
+            }
+        }
+    }
+    Nest { homes, depths, held }
+}
+
+/// The outlines of the next drawing in the order of the first one, and their holes in the order of its holes
+///
+/// Each goes to the one at the same place. What lies in a hole stays in it, however its size changes. `place` and
+/// `carry` put both drawings along one plane. Returns none if they do not come out even
+fn paired_profiles(first: [Profile], next: [Profile], place: Affine, carry: Affine) -> Option<Vec<Profile>> fails { DrawingError } {
+    if first.len() != next.len() { return .None }
+    let (a, b) = (Nest.new(first)?, Nest.new(next)?)
+    let partner: Vec<u64> = Vec.filled(first.len(), 0)
+    // the holes of the partner, the outline first
+    let loops: Vec<Vec<u64>> = Vec.from_fn<Vec<u64>>(first.len()) { _ => [] }
+    let done: u64 = 0
+    let depth: u64 = 0
+    // from the outside in, so that the partners of the holes around an outline are known
+    while done < first.len() {
+        let here = [i for i in 0..first.len() if a.depths[i] == depth]
+        let there = [i for i in 0..next.len() if b.depths[i] == depth]
+        let marks = [loop_mark(first[i].loops[0], place) for i in here]
+        let next_marks = [loop_mark(next[i].loops[0], carry) for i in there]
+        let pairs = pair_up(marks, next_marks, { x, y => {
+            let (i, j) = (here[x], there[y])
+            let home = match (a.homes[i], b.homes[j]) {
+                (.None, .None) => true
+                (.Some(h), .Some(g)) => partner[h.0] == g.0 && loops[h.0][h.1] == g.1
+                _ => false
+            }
+            home && first[i].loops.len() == next[j].loops.len() && a.held[i][0] == b.held[j][0]
+        } })
+        let .Some(order) = pairs else { return .None }
+        for x in 0..here.len() {
+            let (i, j) = (here[x], there[order[x]])
+            partner[i] = j
+            let inner = [loop_mark(first[i].loops[k], place) for k in 1..first[i].loops.len()]
+            let next_inner = [loop_mark(next[j].loops[k], carry) for k in 1..next[j].loops.len()]
+            let .Some(within) = pair_up(inner, next_inner, { k, l => a.held[i][k + 1] == b.held[j][l + 1] }) else { return .None }
+            let all: Vec<u64> = [0]
+            for k in within { all.push(k + 1) }
+            loops[i] = all
+        }
+        done += here.len()
+        depth += 1
+    }
+    .Some([Profile { loops: [next[partner[i]].loops[k].clone() for k in loops[i]] } for i in 0..first.len()])
+}
+
+/// The place of a loop in its drawing, turned as `place` says, with a little of its size as the third measure
+///
+/// The size only decides between loops around one middle, such as a bracket and a bar in its mouth
+fn loop_mark(l: Loop, place: Affine) -> V3 {
+    let b = l.bounds()
+    let c = place.vector(v3(b.center().x, b.center().y, 0.0))
+    // both drawings lie along one plane by now, so its normal is free for the size
+    c.plus(place.normal().times(0.005 * v2(b.width(), b.height()).len()))
+}

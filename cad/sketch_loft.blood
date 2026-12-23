@@ -24,7 +24,7 @@ fn grown_together(parts: [Solid]) -> Solid fails { FeatureError } {
 /// Solid from this drawing to the next ones, in order, with straight or smooth walls and an optional tip at either end
 ///
 /// The outlines need not look alike. A square may become a circle, as in an adapter for a hose. Outlines and holes
-/// go to those that lie at the same place in the next drawing, whatever their order. Outlines with the same kinds of
+/// go to those that lie at the same place in the next drawing, whatever their order and size. Outlines with the same kinds of
 /// edges join edge by edge, turned to where they fit best. Others join by the share of the way around, and all of
 /// their corners stay. Where two turns are as good, as from a square to one on its corner, the walls turn
 /// counterclockwise.
@@ -87,31 +87,8 @@ fn LoftFloor.middle(f: LoftFloor) -> V3 {
 fn LoftFloor.lead_to(f: LoftFloor, next: LoftFloor) -> LoftFloor fails { FeatureError } {
     let place = Affine.onto(f.plane)
     let carry = carried(Affine.onto(next.plane), place)
-    let marks = [loop_mark(p.loops[0], place) for p in f.profiles]
-    let next_marks = [loop_mark(p.loops[0], carry) for p in next.profiles]
-    let .Some(order) = pair_up(marks, next_marks, { a, b => f.profiles[a].loops.len() == next.profiles[b].loops.len() }) else { fail .Mismatch }
-    let profiles: Vec<Profile> = []
-    for i in 0..order.len() {
-        let a = f.profiles[i]
-        let b = next.profiles[order[i]]
-        let inner = [loop_mark(a.loops[k], place) for k in 1..a.loops.len()]
-        let next_inner = [loop_mark(b.loops[k], carry) for k in 1..b.loops.len()]
-        let .Some(within) = pair_up(inner, next_inner, { _, _ => true }) else { fail .Mismatch }
-        let loops: Vec<Loop> = [b.loops[0].clone()]
-        for k in within { loops.push(b.loops[k + 1].clone()) }
-        profiles.push(Profile { loops })
-    }
+    let .Some(profiles) = drawn(try paired_profiles(f.profiles, next.profiles, place, carry))? else { fail .Mismatch }
     LoftFloor { profiles, plane: next.plane }
-}
-
-/// The place of a loop in its drawing, turned as `place` says, with its size as the third measure
-///
-/// The size tells a part in the middle of a ring from the ring
-fn loop_mark(l: Loop, place: Affine) -> V3 {
-    let b = l.bounds()
-    let c = place.vector(v3(b.center().x, b.center().y, 0.0))
-    // both drawings lie along one plane by now, so its normal is free for the size
-    c.plus(place.normal().times(0.5 * v2(b.width(), b.height()).len()))
 }
 
 /// Starts every loop of a chain at the edge that fits best to the one before
@@ -134,16 +111,17 @@ fn turned_chain(loops: [Loop], places: [Affine]) -> Vec<Loop> {
     out
 }
 
-/// The center and radius of a loop that is one whole circle
+/// The center and radius of a loop that is one whole circle, however many arcs it was drawn with
 fn Loop.full_circle(l: Loop) -> Option<(V2, f64)> {
     let around: f64 = 0.0
-    for e in 0..l.curves.len() {
-        let .Arc { u, v, sweep, .. } = l.curves[e] else { return .None }
-        if !curve_is_round(u, v) || e > 0 && !l.goes_on(e) { return .None }
-        around += sweep
+    let .Arc { center, u: first, .. } = l.curves[0] else { return .None }
+    for c in l.curves {
+        let .Arc { center: own, u, v, sweep, .. } = c else { return .None }
+        // arcs through given points find the same circle only up to rounding
+        if !curve_is_round(u, v) || own.minus(center).len() > SPECK || (u.len() - first.len()).abs() > SPECK { return .None }
+        around += if u.cross(v) > 0.0 { sweep } else { -sweep }
     }
-    let .Arc { center, u, .. } = l.curves[0] else { return .None }
-    if (around.abs() - std.f64.TAU).abs() < 1e-9 { .Some((center, u.len())) } else { .None }
+    if (around.abs() - std.f64.TAU).abs() < 1e-6 { .Some((center, first.len())) } else { .None }
 }
 
 fn turned_onto(before: Loop, place: Affine, next: Loop, own: Affine) -> Loop {
@@ -151,7 +129,7 @@ fn turned_onto(before: Loop, place: Affine, next: Loop, own: Affine) -> Loop {
     let n = next.curves.len()
     if next.full_circle() is .Some(c) {
         // an outline of arcs or one with as many edges as the circle would twist the walls of a circle that starts elsewhere
-        if same_edges(before, next) { if circle_beside(before, place, carry, c) is .Some(l) { return l } }
+        if same_edges(before, next) || before.full_circle().is_some() { if circle_beside(before, place, carry, c) is .Some(l) { return l } }
         return next.clone()
     }
     if before.curves.len() != n { return next.clone() }
@@ -180,7 +158,7 @@ fn circle_beside(beside: Loop, place: Affine, carry: Affine, circle: (V2, f64)) 
     let one = true
     for e in 1..beside.curves.len() { if !beside.goes_on(e) { one = false } }
     let hub = v2(0.0, 0.0)
-    if one && beside.curves[0] is .Arc { center: c, .. } { hub = c } else {
+    if one && beside.curves[0] is .Arc { center: c, .. } { hub = c } else if beside.full_circle() is .Some(c) { hub = c.0 } else {
         for c in beside.curves { hub = hub.plus(c.from_point().times(1.0 / beside.curves.len().to_f64())) }
     }
     let ends: Vec<V2> = []

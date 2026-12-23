@@ -51,6 +51,67 @@ test "holes and outlines go to the ones above them in any order" {
     assert (try sheet_at(low, 0.0)?.loft([sheet_at(plate, 3.0)?])).err() == .Some(FeatureError.Mismatch)
 }
 
+/// Two squares side by side
+fn two_squares(left: f64, right: f64) -> Drawing fails { DrawingError, ShapeError } {
+    Drawing.join_all([drawing_plate(left, left)?.moved(Affine2.shift(-6.0, 0.0))?, drawing_plate(right, right)?.moved(Affine2.shift(6.0, 0.0))?])?
+}
+
+/// A square ring
+fn square_ring(size: f64, hole: f64) -> Drawing fails { DrawingError, ShapeError } { drawing_plate(size, size)?.cut(drawing_plate(hole, hole)?)? }
+
+fn frustum(height: f64, low: f64, high: f64) -> f64 { height / 3.0 * (low * low + high * high + low * high) }
+
+test "outlines and holes stay in their places when their sizes change" {
+    // the walls between the squares keep 1 mm apart, and joining squares of one size would cross them
+    let posts = sheet_at(two_squares(2.0, 20.0)?, 0.0)?.loft([sheet_at(two_squares(20.0, 2.0)?, 5.0)?])?
+    assert near(posts.volume(), 2.0 * frustum(5.0, 2.0, 20.0), 1e-9) && posts.shell_count() == 2 && sound(posts)
+    let plate = drawing_plate(40.0, 24.0)?
+    let frame = sheet_at(plate.cut(two_squares(2.0, 20.0)?)?, 0.0)?.loft([sheet_at(plate.cut(two_squares(20.0, 2.0)?)?, 5.0)?])?
+    assert near(frame.volume(), 4800.0 - 2.0 * frustum(5.0, 2.0, 20.0), 1e-9) && frame.euler() == -2 && sound(frame)
+}
+
+test "what lies in a hole stays in it" {
+    // two rings and an island around one middle. The outer ring ends up as wide as the inner one was
+    let low = Drawing.join_all([square_ring(40.0, 30.0)?, square_ring(20.0, 10.0)?, drawing_plate(4.0, 4.0)?])?
+    let high = Drawing.join_all([drawing_plate(8.0, 8.0)?, square_ring(14.0, 12.0)?, square_ring(20.0, 18.0)?])?
+    let s = sheet_at(low, 0.0)?.loft([sheet_at(high, 3.0)?])?
+    let want = frustum(3.0, 40.0, 20.0) - frustum(3.0, 30.0, 18.0) + frustum(3.0, 20.0, 14.0) - frustum(3.0, 10.0, 12.0) + frustum(3.0, 4.0, 8.0)
+    assert near(s.volume(), want, 1e-9) && s.shell_count() == 3 && sound(s)
+    // of two equal rings the one with an island goes to the one with an island, although it is farther away
+    let ring = square_ring(8.0, 6.0)?
+    let (left, right) = (ring.moved(Affine2.shift(-5.0, 0.0))?, ring.moved(Affine2.shift(5.0, 0.0))?)
+    let bar = drawing_plate(2.0, 2.0)?
+    let one = sheet_at(Drawing.join_all([left.clone(), right.clone(), bar.moved(Affine2.shift(-5.0, 0.0))?])?, 0.0)?
+    let same = one.loft([sheet_at(Drawing.join_all([right.clone(), bar.moved(Affine2.shift(-6.0, 1.0))?, left.clone()])?, 2.0)?])?
+    assert near(same.volume(), 2.0 * (28.0 + 28.0 + 4.0), 1e-9) && same.shell_count() == 3 && sound(same)
+    // an island beside the rings is not one inside them
+    let beside = Drawing.join_all([left, right, bar.moved(Affine2.shift(-5.0, 9.0))?])?
+    assert (try one.loft([sheet_at(beside, 2.0)?])).err() == .Some(FeatureError.Mismatch)
+}
+
+/// A circle of radius 4 out of arcs through points on it that start at these angles
+fn circle_through(degrees: [f64]) -> Drawing fails { DrawingError, ShapeError } {
+    let at = [Affine2.turn(d).point(v2(4.0, 0.0)) for d in degrees]
+    let n = degrees.len()
+    let path = Path.start(at[0])?
+    for i in 0..n {
+        let next = if i + 1 < n { degrees[i + 1] } else { degrees[0] + 360.0 }
+        path.arc_through(Affine2.turn(0.5 * (degrees[i] + next)).point(v2(4.0, 0.0)), at[(i + 1) % n])?
+    }
+    (move path).close()?.drawing()?
+}
+
+test "a circle makes the same walls however it was drawn" {
+    let fine: LoftOptions = .{ tolerance: Tolerance.new(0.0005, 2.0)? }
+    let four = circle_through([0.0, 90.0, 180.0, 270.0])?
+    let three = circle_through([10.0, 100.0, 250.0])?
+    let whole = 5.0 * 16.0 * std.f64.PI
+    for (low, high) in [(four.clone(), four.moved(Affine2.turn(33.0))?), (four, three.clone()), (three.clone(), drawing_disc(4.0, 0.0, 0.0)?), (drawing_disc(4.0, 0.0, 0.0)?, three)] {
+        let s = sheet_at(low, 0.0)?.loft([sheet_at(high, 5.0)?], fine)?
+        assert sound(s) && s.volume() < whole && s.volume() > whole - 0.08
+    }
+}
+
 test "outlines turn to the start that fits" {
     // the same rectangle, drawn from another corner
     let turned = Loop.polygon([v2(3.0, 2.0), v2(-3.0, 2.0), v2(-3.0, -2.0), v2(3.0, -2.0)])?.drawing()?
@@ -132,6 +193,10 @@ test "places pair up by the smallest sum of squares" {
     let order = pair_up(grid, small, { _, _ => true }) ?? []
     assert order.len() == 25
     for i in 0..25 { assert order[i] == 24 - i }
+    // 0.01 mm apart and 5 km away
+    let close = [v3(0.01 * i.to_f64(), 0.0, 0.0) for i in 0..4]
+    let away = [close[3 - i].plus(v3(5e6, 5e6, 0.0)) for i in 0..4]
+    assert (pair_up(close, away, { _, _ => true }) ?? []) == [3, 2, 1, 0]
     assert pair_up(grid, small, { i, j => i == j }) == .Some([i for i in 0..25])
     assert pair_up(grid, small, { i, _ => i != 3 }) is .None
     let one = [ORIGIN]

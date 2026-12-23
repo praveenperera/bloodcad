@@ -89,15 +89,18 @@ fn outline_judge(task: OutlineTask, seed: u64) -> FlatVerdict {
 /// makes itself pass through each other
 struct OutlineWish { volumes: Vec<f64>, loose: f64, crosses: bool }
 
-/// A drawing with holes, and the same one smaller, drawn in another order
+/// A drawing with holes, and the same one in another size, drawn in another order. Every hole changes its size by its own factor
 fn outline_alike(height: f64, mut d: Dice) -> (cad.Drawing, cad.Drawing, OutlineWish) fails { cad.ShapeError, cad.DrawingError } {
     let frame = outline_star(mut d, 20.0)
     let holes: Vec<Vec<cad.V2>> = []
+    let middles: Vec<cad.V2> = []
     let count = d.pick(5)
     for i in 0..count {
         let (s, c) = std.f64.sin_cos(std.f64.TAU * i.to_f64() / count.to_f64())
         let r = if count == 1 { 0.0 } else { 5.0 }
-        holes.push([p.plus(cad.v2(r * c, r * s)) for p in outline_star(mut d, 2.0)])
+        let middle = cad.v2(r * c, r * s)
+        middles.push(middle)
+        holes.push([p.plus(middle) for p in outline_star(mut d, 2.0)])
     }
     let scale = d.between(0.2, 1.5)
     let by = cad.v2(d.between(-20.0, 20.0), d.between(-20.0, 20.0))
@@ -105,11 +108,21 @@ fn outline_alike(height: f64, mut d: Dice) -> (cad.Drawing, cad.Drawing, Outline
     let low = cad.Profile.with_holes(cad.Loop.polygon(frame)?, inner)?.drawing()
     let first = d.pick(5)
     let others: Vec<cad.Loop> = []
-    for i in 0..count { others.push(outline_again(holes[(first + i) % count], scale, by, mut d)?) }
+    let volume = outline_frustum(cad.Loop.polygon(frame)?, scale, height)
+    for i in 0..count {
+        let k = (first + i) % count
+        let own = d.between(0.4, 1.5)
+        // around the middle of the hole, which moves with the frame
+        let own_places = [p.minus(middles[k]) for p in holes[k]]
+        others.push(outline_again(own_places, own * scale, middles[k].times(scale).plus(by), mut d)?)
+        volume -= outline_frustum(inner[k], own * scale, height)
+    }
     let high = cad.Profile.with_holes(outline_again(frame, scale, by, mut d)?, others)?.drawing()
-    let volume = height / 3.0 * low.area() * (1.0 + scale + scale * scale)
     (low, high, OutlineWish { volumes: [volume], loose: 0.0, crosses: false })
 }
+
+/// The volume between an outline and the same one in another size
+fn outline_frustum(l: cad.Loop, scale: f64, height: f64) -> f64 { height / 3.0 * l.area().abs() * (1.0 + scale + scale * scale) }
 
 /// Two stars, or a star and something round
 fn outline_unlike(height: f64, mut d: Dice) -> (cad.Drawing, cad.Drawing, OutlineWish) fails { cad.ShapeError, cad.DrawingError } {
