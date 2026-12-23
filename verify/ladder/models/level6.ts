@@ -195,8 +195,8 @@ export const level6 = {
     flaws: {
       "even bottom": { what: "the bottom of the scale has an even distance from the axis, so the scale gets shallow away from the middle", caughtBy: ["points: marks"] },
       "shallow grooves": { what: "the grooves are 0.2 mm too shallow", caughtBy: ["points: grooves"] },
-      backward: { what: "the numbers grow the other way around", caughtBy: ["points: digits"] },
-      "wrong digit": { what: "one digit lacks a stroke", caughtBy: ["points: digits"] },
+      backward: { what: "the numbers grow the other way around", caughtBy: ["points: digits", "points: sides of the strokes"] },
+      "wrong digit": { what: "one digit lacks a stroke", caughtBy: ["points: digits", "points: sides of the strokes"] },
     },
   }),
   "bike-fender": model<"even width" | "tight joints" | "no tongue" | "hole missing">({
@@ -234,7 +234,7 @@ export const level6 = {
       const end = flaw === "short slots" ? 26 : 24.6;
       const slot = join(rod(3.2, 8, [end, 0, 3]), block([end, -3.2, 3], [50, 3.2, 11])), around = (s: Shape, a: number) => slide(spin(s, a), 50, 0, 0);
       const wheel = cut(rod(43.3, 6, [50, 0, 4.4]), rod(4.2, 8, [50, 0, 3]), ...[0, 1, 2, 3, 4, 5].flatMap((i) => [around(slot, 30 + 60 * i), around(rod(19.4, 8, [50, 0, 3]), 60 * i)]), ...dotted(9.6, true).map(([x, y, z]) => rod(1.2, 2, flaw === "dots the other way" ? [x, -y, z] : [x, y, z])));
-      const disk = rod(flaw === "small disk" ? 17.5 : 19, 6.4, [0, 0, 4.4]), hub = common(rod(7, 11.2, [0, 0, 14.8]), join(block([-8, -8, 14], [8, 8, 20]), block([-5, -8, 14], [5, 8, 26])));
+      const disk = rod(flaw === "small disk" ? 17.5 : 19, 6.4, [0, 0, 4.4]), hub = common(rod(7, 15.2, [0, 0, 10.8]), join(block([-8, -8, 10], [8, 8, 20]), block([-5, -8, 14], [5, 8, 26])));
       const crank = cut(join(flaw === "round disk" ? disk : cut(disk, rod(44, 8, [-50, 0, 3])), rod(5, 4, [0, 0, 10.8]), block([-25, -5, 10.8], [0, 5, 14.8]), rod(5, 4, [-25, 0, 10.8]), rod(3, 7, [-25, 0, 4.8]), hub), rod(4.2, 11, [0, 0, 3]));
       return { base, crank, wheel, cover };
     },
@@ -310,7 +310,7 @@ export const level6 = {
     flaws: {
       "sharp inside": { what: "the edge is rounded on the outside only, so its wall is thin", caughtBy: ["volume: housing", "points: rounded edge"] },
       "short posts": { what: "the posts are 2 mm too short", caughtBy: ["posts: posts", "holes: screw holes", "points: ends of the posts and of their holes"] },
-      "slot missing": { what: "one slot is missing", caughtBy: ["tunnels: housing", "points: slots"] },
+      "slot missing": { what: "one slot is missing", caughtBy: ["tunnels: housing", "points: slots", "points: round ends of the slots"] },
       "small hooks": { what: "the hooks are too small to hold the plate", caughtBy: ["line: hooks at *", "line: slant of the hooks at *", "line: width of the hooks at *", "line: height of the hook at *", "blocked: plate holds"] },
     },
   }),

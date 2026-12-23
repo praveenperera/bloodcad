@@ -106,6 +106,20 @@ say(near(gapBetween(cube, slanted, 50), 4 - Math.SQRT2), "a corner that points a
 // what gets refused, and by which fact
 const plate = target(["part"], [bodies(1), tunnels(1), bounds([-5, -5, 0], [5, 5, 2]), volume(168), section("cut", "z", 1, 84, 1, 1), line("across", [-6, 0.3, 1], [6, 0.3, 1], [3, 4, 3]), points("hole", [[4, 0, 1]], [[0, 0, 1]], ""), overhang(0, "")]);
 const file = (name: string, mesh: Triangles) => { writeStl(`${folder}${name}.stl`, mesh); return `${folder}${name}.stl`; };
+/** A ridge 1 mm wide that winds around the z axis from z = 0 up to 6, between 4 and 6 mm from it */
+const winding = (hand: 1 | -1): Triangles => {
+  const rings = Array.from({ length: 145 }, (_, i) => { const a = (hand * i * Math.PI) / 24, z = i / 24; return [[4, z], [6, z], [6, z + 1], [4, z + 1]].map(([r, h]): Vec => [r * Math.cos(a), r * Math.sin(a), h]); });
+  const quad = (a: Vec, b: Vec, c: Vec, d: Vec) => (hand < 0 ? [a, b, c, a, c, d] : [a, c, b, a, d, c]);
+  const sides = rings.slice(1).flatMap((next, i) => next.flatMap((_, k) => quad(rings[i][k], rings[i][(k + 1) % 4], next[(k + 1) % 4], next[k])));
+  const [first, last] = [rings[0], rings[144]];
+  return Float64Array.from([...sides, ...quad(first[3], first[2], first[1], first[0]), ...quad(last[0], last[1], last[2], last[3])].flat());
+};
+// the numbers of each corner move on by one or two places, which keeps a right-hand ridge right-handed
+const alongAxis = (mesh: Triangles, places: number, by: Vec): Triangles => mesh.map((_, i) => mesh[i - (i % 3) + (((i % 3) - places + 3) % 3)] + by[i % 3]);
+const wrong = (mesh: Triangles, axis: "x" | "y" | "z", at: Vec) => failures(target(["part.stl"], [{ kind: "thread", file: "part.stl", axis, at, radius: 5, pitch: 2, width: 1, low: 1, high: 6, tolerance: 0.02, id: "thread", why: "" }]), file("winding", mesh));
+const along = [["z", 0], ["x", 1], ["y", 2]] as const;
+say(along.every(([axis, places]) => wrong(alongAxis(winding(1), places, [7, -3, 11]), axis, [7, -3, 11]) === ""), "a right-hand ridge is found around a line along each axis");
+say(along.every(([axis, places]) => wrong(alongAxis(winding(-1), places, [7, -3, 11]), axis, [7, -3, 11]) === "thread" && wrong(alongAxis(winding(1), places, [7, -3, 11]), axis, [7.5, -2.5, 11.5]) === "thread"), "a left-hand ridge is refused, and so is a line beside the middle");
 say(failures(plate, file("frame", frame())) === "", "the frame passes its facts");
 say(failures(plate, file("open", frame().slice(9))) === "closed", "a missing triangle is an open mesh");
 say(failures(plate, file("aside", moved(frame(), shift(0.5, 0, 0)))) === "bounds: part, line: across", "a part of the right size in the wrong place fails");
