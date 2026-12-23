@@ -35,7 +35,7 @@ build/mypart export width=90 --out out/mypart
 
 `export` writes `mypart.3mf` for OrcaSlicer, `parts/*.stl` as they print, `assembled/*.stl` as you
 modeled them, and `pictures/overview.png` to look at. A `FAIL` writes no file. An overhang `WARN` is a
-question: ledges to 1 mm, bridges to 20 mm and level holes to 8 mm print fine. Run one `blood` command at a time.
+question: ledges to 1 mm, bridges to 20 mm and level holes to 8 mm print fine. Run one `blood` at a time.
 
 ## A whole model
 
@@ -132,7 +132,7 @@ font: its test calls `kit.make<Sizes>([])?`.
 Each number of the request is a line, so write no program for it:
 
 ```sh
-blood build check.main --release -o build/check  # once
+blood build check.main --release -o build/check
 cat > facts.txt <<'END'
 part box
 bounds -45 -25 0 to 45 25 20
@@ -150,7 +150,7 @@ In `build`, `let _ = dbg(body.volume())` prints at each `check`, by hand only wi
 ## Traps
 
 - Dimension names have dashes, never underscores: `d.length("wall-thickness", ...)`. The default lies within `min` and `max`
-- `?` follows every call that can fail, and no other. Helpers say
+- `?` follows every call that can fail, also `cad.Path.start`, and no other. Helpers say
   `fails { cad.ShapeError, cad.DrawingError, cad.FeatureError }`, and `build` adds `kit.Error`.
 - Arguments have no names: `cad.box(10.0, 20.0, 5.0, .Center(p))`. Only fields in `.{ }` have them
 - Numbers do not mix: `n.to_f64() * pitch`, `x.floor().to_u64()`. There is no `as` or `let mut`:
@@ -234,4 +234,4 @@ PlaneName { Xy, Yz, Zx, Xz, .. }  // `Xz` faces -y, `Yz` +x, `Zx` +y
 ```
 
 `design.part(id, solid, .{ ... })?` takes `print: cad.Affine.turn_x(180.0)` for a part modeled another way up, `bodies: 2` for
-separate pieces, and `supports: .Some(.Everywhere)`. Dimensions can also be `d.angle`, `d.switch`, `d.fit` and `d.choice`.
+separate pieces, and `supports: .Some(.Everywhere)`. There are also `d.angle`, `d.switch`, `d.fit` and `d.choice`.
