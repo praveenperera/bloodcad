@@ -89,9 +89,10 @@ test "holes go through the tongue and the wall over it" {
     // 0.5 mm of tongue would be left behind this one, and a slot cuts the tongue off
     let close = cut(lap_plate()?, cylinder(2.0, 5.0, .{ at: v3(5.5, 0.0, -1.0) })?)?
     assert lap_told(close, lap_spec(close, lap_across(0.0)?, lap_across(8.0)?)?)? == "thin"
-    // a groove from side to side leaves 1 mm of the wall, and what lies between it and the cut hangs on nothing
-    let groove = cut(lap_plate()?, box(2.0, 22.0, 3.0, .Corner(v3(3.0, -11.0, 1.0)))?)?
-    assert lap_told(groove, lap_spec(groove, lap_across(0.0)?, lap_across(8.0)?)?)? == "loose"
+    // a slot around three sides of a flap, which hangs on the wall behind the end of the tongue only
+    let slot = Loop.polygon([v2(3.0, -5.0), v2(20.0, -5.0), v2(20.0, -4.0), v2(4.0, -4.0), v2(4.0, 4.0), v2(20.0, 4.0), v2(20.0, 5.0), v2(3.0, 5.0)])?.drawing()?
+    let flap = cut(lap_plate()?, slot.on(Plane.named(.Xy, -1.0)?).extrude(5.0)?)?
+    assert lap_told(flap, lap_spec(flap, lap_across(0.0)?, lap_across(8.0)?)?)? == "loose"
     // one from below ends the side on which the tongue lies
     let under = cut(lap_plate()?, box(2.0, 22.0, 1.5, .Corner(v3(3.0, -11.0, -1.0)))?)?
     assert lap_told(under, lap_spec(under, lap_across(0.0)?, lap_across(8.0)?)?)? == "end missed"
@@ -119,7 +120,9 @@ test "a tongue that cannot be made is refused" {
         (LapSpec { end: lap_across(-3.0)?, ..spec.clone() }, "planes meet"), (LapSpec { end: lap_across(1.0)?, ..spec.clone() }, "small end"),
         (LapSpec { thickness: 0.7, ..spec.clone() }, "small thickness"), (LapSpec { thickness: std.f64.NAN, ..spec.clone() }, "bad thickness"),
         // 3 - 2.1 - 0.2 mm are left over the tongue
-        (LapSpec { thickness: 2.1, ..spec.clone() }, "thin"), (LapSpec { thickness: 2.9, ..spec.clone() }, "cannot follow"),
+        (LapSpec { thickness: 2.1, ..spec.clone() }, "thin"), (LapSpec { thickness: 2.9, ..spec.clone() }, "thin"),
+        // a coarse tolerance accepts no less
+        (LapSpec { thickness: 2.7, tolerance: Tolerance.new(0.4, 8.0)?, ..spec.clone() }, "thin"), (LapSpec { thickness: 2.9, tolerance: Tolerance.new(0.1, 8.0)?, ..spec.clone() }, "thin"),
         (LapSpec { clearance: 0.04, ..spec.clone() }, "small clearance"), (LapSpec { end_gap: 0.0, ..spec.clone() }, "small end gap"),
     ] { assert lap_told(plate, wrong)? == want }
     // a pocket from above leaves 0.2 mm over the tongue, and the message names it
@@ -128,10 +131,29 @@ test "a tongue that cannot be made is refused" {
         LapError.Thin { at, size, least } => { assert near(size, 0.2, 1e-6) && least == 0.8 && at.x > 2.9 && at.x < 6.1 && at.y > 1.9 && at.y < 7.1 && at.z > 1.5 }
         _ => { assert false }
     }
-    // nothing is left over it here, and the place lies on the side of the tongue
-    try { let _ = split_lap(plate, LapSpec { thickness: 2.9, ..spec.clone() })?; assert false } catch {
-        LapError.CannotFollow { at } => { assert at.z == 0.0 && plate.contains(at.plus(v3(0.0, 0.0, 0.5))) }
-        _ => { assert false }
+    // a deeper one lays the tongue bare, also from side to side, and so does the sharp end of a slanted one
+    let deep = cut(plate, box(3.0, 5.0, 2.0, .Corner(v3(3.0, 2.0, 1.5)))?)?
+    let groove = cut(plate, box(3.0, 22.0, 2.0, .Corner(v3(3.0, -11.0, 1.8)))?)?
+    let notch = Loop.polygon([v2(2.0, 3.0), v2(4.0, 1.6), v2(6.0, 3.0), v2(6.0, 4.0), v2(2.0, 4.0)])?.drawing()?
+    let slanted = cut(plate, notch.on(Plane.new(v3(0.0, 7.0, 0.0), X_AXIS, Y_AXIS.reversed())?).extrude(5.0)?)?
+    for (thin, size) in [(deep, 0.0f64), (groove, 0.2), (slanted, 0.0)] {
+        try { let _ = split_lap(thin, lap_spec(thin, lap_across(0.0)?, lap_across(8.0)?)?)?; assert false } catch {
+            LapError.Thin { at, size: found, .. } => { assert near(found, size, 1e-6) && at.x > 2.9 && at.x < 6.1 && at.z > 1.4 && at.z < 1.9 }
+            _ => { assert false }
+        }
+    }
+    // a round or beveled rim takes nothing that matters
+    for edge in [fillet(plate, plate.edges_at([v3(1.0, 10.0, 3.0), v3(1.0, -10.0, 3.0)])?, 1.5)?, chamfer(plate, plate.edges_at([v3(1.0, 10.0, 3.0)])?, .Even(2.9))?] {
+        assert lap_told(edge, lap_spec(edge, lap_across(0.0)?, lap_across(8.0)?)?)? == "made"
+    }
+}
+test "a wall that no layer can follow is refused with a place on it" {
+    // the middle of the ball is only 2 mm deep
+    let ball = sphere(2.0)?
+    let all: Vec<u64> = [t for t in 0..ball.triangle_count()]
+    try { let _ = lap_layer(ball, all, 3.0, Tolerance.standard())?; assert false } catch {
+        LapError.CannotFollow { at } => { assert near(at.len(), 2.0, 0.1) }
+        _ => ?
     }
 }
 test "a tongue has the whole width of a wall that gets wider" {
