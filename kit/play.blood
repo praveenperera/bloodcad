@@ -1,7 +1,7 @@
 namespace kit
 
 /// A way for a part to go
-@derive(Copy) pub enum Going {
+@derive(Copy, std.Show) pub enum Going {
     /// Slides in a direction, such as `cad.Z_AXIS` or `cad.X_AXIS.reversed()`
     Along(cad.Direction)
     /// Turns around an axis, counterclockwise as seen from the tip of its direction

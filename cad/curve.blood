@@ -1,7 +1,7 @@
 namespace cad
 
 /// One edge of a sketch, kept exact until a solid is made
-@derive(Copy) pub enum Curve {
+@derive(Copy, std.Show) pub enum Curve {
     Line { from: V2, to: V2 }
     /// Part of a circle or ellipse: `center + u cos t + v sin t`, from `start` through `sweep` radians
     Arc { from: V2, to: V2, center: V2, u: V2, v: V2, start: f64, sweep: f64 }
@@ -13,7 +13,7 @@ namespace cad
 @derive(Copy, Eq, std.Show) pub enum CurveKind { Line, Circle, Ellipse, Bezier }
 
 /// A place on a curve. `t` runs from 0 to 1 along it
-@derive(Copy) pub struct OnCurve { pub t: f64, pub at: V2, pub distance: f64 }
+@derive(Copy, std.Show) pub struct OnCurve { pub t: f64, pub at: V2, pub distance: f64 }
 
 /// Where the curve starts
 pub fn Curve.from_point(c: Curve) -> V2 {

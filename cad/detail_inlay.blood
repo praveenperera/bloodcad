@@ -11,7 +11,7 @@ pub struct Inlay { pub body: Solid, pub inlay: Solid }
 /// A lip that holds an inlay in the body, `width` wider all around than the drawing
 ///
 /// It begins `below` mm under the surface and goes down to the floor
-@derive(Copy, Eq) pub struct InlayLip { pub width: f64, pub below: f64 }
+@derive(Copy, Eq, std.Show) pub struct InlayLip { pub width: f64, pub below: f64 }
 
 /// The tools for the area that shows and for its lip
 struct InlayTools { upper: DetailTool, lower: Option<DetailTool> }

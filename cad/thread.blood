@@ -4,7 +4,7 @@ namespace cad
 ///
 /// Only the first two are needed for a standard thread, such as 8 and 1.25 for M8. Printed threads
 /// work best with a pitch of 1.5 or more
-@derive(Copy) pub struct ThreadOptions {
+@derive(Copy, std.Show) pub struct ThreadOptions {
     /// Flats that a real thread has at its crest, as a share of the pitch
     pub crest: f64 = 0.125
     /// Flats at the bottom of the groove, as a share of the pitch
@@ -59,7 +59,7 @@ pub fn thread_cutter(diameter: f64, pitch: f64, length: f64, clearance: f64 = 0.
 /// The ridge winds on a wall of `radius`, and all sizes count at that wall. What shows outside of it
 /// reaches from `-half_width` to `height + half_width`. The flanks go on for 0.3 mm inside the wall, so that
 /// both join. The hidden foot is wider by as much, and reaches further down and up
-@derive(Copy) pub struct RidgeOptions {
+@derive(Copy, std.Show) pub struct RidgeOptions {
     /// Height of the tooth. By default 0.6 of the pitch
     pub depth: Option<f64> = .None
     /// Half the width of the tooth at the wall. By default as much as leaves 0.16 of the pitch between the

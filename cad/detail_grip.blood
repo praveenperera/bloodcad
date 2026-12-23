@@ -3,7 +3,7 @@ namespace cad
 /// How the grooves of a grip run, as seen from outside with the skin upright
 ///
 /// The angle is the lean from the straight up direction in degrees, 5 to 85
-@derive(Copy) pub enum GripPattern {
+@derive(Copy, std.Show) pub enum GripPattern {
     /// Along the axis
     Straight
     /// Rising to the right, or to the left for a negative angle
@@ -13,7 +13,7 @@ namespace cad
 }
 
 /// How a grip ends
-@derive(Copy) pub enum GripEnd {
+@derive(Copy, std.Show) pub enum GripEnd {
     /// The grooves get shallower and narrower over this length in mm, as if the cutter lifts, until nothing is
     /// left of them. A diamond pattern takes the next whole row
     RunOut(f64)
@@ -22,7 +22,7 @@ namespace cad
 }
 
 /// Sizes of a grip, in mm
-@derive(Copy) pub struct GripOptions {
+@derive(Copy, std.Show) pub struct GripOptions {
     pub pattern: GripPattern = .Diamond(30.0)
     /// From one groove to the next, measured around the part at the place. A whole number of grooves has
     /// to fit, so `Grip.pitch` can differ a little

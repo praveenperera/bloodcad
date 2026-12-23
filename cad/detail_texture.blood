@@ -38,7 +38,7 @@ pub fn HeightMap.columns(m: HeightMap) -> u64 { m.columns }
 pub fn HeightMap.rows(m: HeightMap) -> u64 { m.rows }
 
 /// How far a texture reaches around its place
-@derive(Copy) pub enum TextureSpan {
+@derive(Copy, std.Show) pub enum TextureSpan {
     /// This wide in mm, with the place in the middle
     Width(f64)
     /// All the way around a cylinder, with this many copies of the map side by side. The left edge of the map
@@ -47,7 +47,7 @@ pub fn HeightMap.rows(m: HeightMap) -> u64 { m.rows }
 }
 
 /// Sizes of a texture, in mm
-@derive(Copy) pub struct TextureOptions {
+@derive(Copy, std.Show) pub struct TextureOptions {
     pub span: TextureSpan
     /// Along the surface, with the place in the middle
     pub height: f64

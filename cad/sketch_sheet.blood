@@ -1,7 +1,7 @@
 namespace cad
 
 /// A drawing on a plane in space: flat faces that can become solids
-pub struct Sheet { priv drawing: Drawing, priv plane: Plane }
+@derive(std.Show) pub struct Sheet { priv drawing: Drawing, priv plane: Plane }
 
 /// Puts the drawing on a plane, with the sketch origin at the origin of the plane
 pub fn Drawing.on(d: Drawing, plane: Plane) -> Sheet { Sheet { drawing: d.clone(), plane } }
@@ -95,7 +95,7 @@ pub fn Sheet.revolve(s: Sheet, axis: Axis, degrees: f64 = 360.0, tolerance: Tole
 }
 
 /// How deep a hole goes
-@derive(Copy) pub struct PunchOptions {
+@derive(Copy, std.Show) pub struct PunchOptions {
     /// Depth in mm, or all the way through when left out
     pub depth: Option<f64> = .None
     /// How far the walls lean inward on the way down, in degrees. The hole gets narrower, or wider when

@@ -4,7 +4,7 @@ namespace cad
 ///
 /// The checks are geometry and rules of thumb. Material, speed and cooling also matter, so print a small
 /// piece first when a detail is close to a limit
-@derive(Copy) pub struct Nozzle { priv line: f64, priv layer: f64 }
+@derive(Copy, std.Show) pub struct Nozzle { priv line: f64, priv layer: f64 }
 
 /// A line from 0.05 to 5 mm wide, and layers of 0.01 mm up to the width of the line
 pub fn Nozzle.new(line: f64, layer: f64) -> Nozzle fails { DetailError } {
@@ -25,7 +25,7 @@ pub fn Nozzle.least_stroke(n: Nozzle) -> f64 { n.line * 10.0 / 9.0 }
 pub fn Nozzle.least_stroke_on_bed(n: Nozzle) -> f64 { n.line * 11.0 / 9.0 }
 
 /// How the face with a detail lies while it prints
-@derive(Copy, Eq) pub enum PrintedFace {
+@derive(Copy, Eq, std.Show) pub enum PrintedFace {
     /// It looks up, so the detail is built from whole layers
     Up
     /// It stands upright, as around a knob, so the detail sticks out sideways
@@ -33,7 +33,7 @@ pub fn Nozzle.least_stroke_on_bed(n: Nozzle) -> f64 { n.line * 11.0 / 9.0 }
 }
 
 /// What becomes of a raised or engraved area with straight walls
-@derive(Copy, Eq) pub struct ReliefPrint {
+@derive(Copy, Eq, std.Show) pub struct ReliefPrint {
     /// At least two layers on a face that looks up, or half a line on an upright one
     pub depth_shows: bool
     /// The lower side of the letters, or the upper side of engraved ones, hangs in the air by up to two lines.
@@ -51,7 +51,7 @@ pub fn Nozzle.relief(n: Nozzle, depth: f64, face: PrintedFace) -> ReliefPrint {
 }
 
 /// What becomes of a grip on a part that prints with its axis upright
-@derive(Copy) pub struct GripPrint {
+@derive(Copy, std.Show) pub struct GripPrint {
     /// From the crests to the bottoms of the grooves, after a round line has rounded both, in mm. Zero when
     /// the line is too wide for the pattern
     pub depth_left: f64
@@ -73,7 +73,7 @@ pub fn Nozzle.grip(n: Nozzle, grip: Grip) -> GripPrint {
 }
 
 /// What becomes of a texture
-@derive(Copy) pub struct TexturePrint {
+@derive(Copy, std.Show) pub struct TexturePrint {
     /// How much of the ups and downs is left after a round line has rounded them, from 0 to 1. A wave as long
     /// as two lines has nothing left
     pub detail_left: f64
@@ -219,7 +219,7 @@ const NOZZLE_MOST_LOST: f64 = 0.1
 /// What becomes of an outline when a round nozzle draws it
 ///
 /// The line reaches every place where a circle as wide as the line fits
-pub struct Legibility {
+@derive(std.Show) pub struct Legibility {
     /// Every stroke has `Nozzle.least_stroke`, and letters and parts of letters stay whole. They lose tips of two lines at most
     pub strokes_hold: bool
     /// Holes and gaps stay open. Slits and notches fill up by five lines at most

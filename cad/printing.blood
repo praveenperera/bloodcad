@@ -8,10 +8,10 @@ pub const ON_BED: f64 = 1e-4
 const SLOPE_SLACK: f64 = 0.008
 
 /// The room in which a printer can print, in mm. The bed starts at x = 0 and y = 0
-@derive(Copy) pub struct PrintRoom { pub width: f64, pub depth: f64, pub height: f64 }
+@derive(Copy, std.Show) pub struct PrintRoom { pub width: f64, pub depth: f64, pub height: f64 }
 
 /// Whether a solid fits in a printer as it stands. Its place in x and y does not matter
-@derive(Copy) pub enum BedFit {
+@derive(Copy, std.Show) pub enum BedFit {
     /// It fits without a turn
     Fits
     /// It fits after a turn around the vertical axis, counterclockwise seen from above
@@ -229,7 +229,7 @@ fn Solid.body_part(s: Solid, keep: [bool]) -> Solid {
 }
 
 /// What a print needs. The defaults suit a nozzle of 0.4 mm and layers of 0.2 mm
-@derive(Copy) pub struct PrintRules {
+@derive(Copy, std.Show) pub struct PrintRules {
     pub room: PrintRoom = PrintRoom { width: 256.0, depth: 256.0, height: 256.0 }
     /// Free space around the part on the bed, in mm
     pub margin: f64 = 5.0
@@ -244,7 +244,7 @@ fn Solid.body_part(s: Solid, keep: [bool]) -> Solid {
 }
 
 /// Something that can spoil a print
-@derive(Copy) pub enum PrintProblem {
+@derive(Copy, std.Show) pub enum PrintProblem {
     /// The part does not fit in the printer. See `BedFit`
     DoesNotFit { fit: BedFit }
     /// The lowest point lies this far above the bed, or below it if negative

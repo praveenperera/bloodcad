@@ -44,7 +44,7 @@ const JOINT_EIGHTH: f64 = 0.414_213_562_373_095_05
 const JOINT_SLANT: f64 = 1.414_213_562_373_095_1
 
 /// One movement of the second half
-pub struct JointTravel {
+@derive(std.Show) pub struct JointTravel {
     /// Where the second half is in the first when the drive is at 0
     pub place: Placement
     pub from: f64
@@ -68,7 +68,7 @@ pub struct JointExtra {
 }
 
 /// A direction in which the second half cannot leave the first
-@derive(Copy) pub struct JointHold {
+@derive(Copy, std.Show) pub struct JointHold {
     pub along: Direction
     /// It moves less than this far until it is stopped, in mm
     pub play: f64

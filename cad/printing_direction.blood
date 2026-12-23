@@ -1,7 +1,7 @@
 namespace cad
 
 /// Something to compare directions by, among those that fit the printer and stand
-@derive(Copy, Eq) pub enum PrintGoal {
+@derive(Copy, Eq, std.Show) pub enum PrintGoal {
     /// The least room to fill with support
     LeastSupport
     /// The fewest places that start in the air between sides too steep to hang
@@ -15,7 +15,7 @@ namespace cad
 }
 
 /// What the choice of a print direction goes by
-pub struct DirectionRules {
+@derive(std.Show) pub struct DirectionRules {
     /// The printer, the free room around the part, the angle of an overhang and the least contact with the bed
     pub print: PrintRules = PrintRules {}
     /// Directions in which the part is pulled or bent apart, as the part lies now. A print breaks most easily
@@ -70,7 +70,7 @@ pub fn PrintDirection.fits(d: PrintDirection) -> bool { d.fit is .Fits }
 pub fn PrintDirection.steep_starts(d: PrintDirection) -> u64 { [a.length for a in d.starts if a.is_steep()].len() }
 
 /// What a step of the choice went by
-@derive(Copy) pub enum DirectionTest {
+@derive(Copy, std.Show) pub enum DirectionTest {
     Fits
     /// It leans by at least `DirectionRules.least_lean` before it falls
     Stands
@@ -82,7 +82,7 @@ pub fn PrintDirection.steep_starts(d: PrintDirection) -> u64 { [a.length for a i
 }
 
 /// One step of the choice: `left` of `among` directions passed `rule`
-@derive(Copy) pub struct DirectionStep { pub rule: DirectionTest, pub among: u64, pub left: u64 }
+@derive(Copy, std.Show) pub struct DirectionStep { pub rule: DirectionTest, pub among: u64, pub left: u64 }
 
 /// All directions that were compared, the best one first
 pub struct PrintDirections {
@@ -114,7 +114,7 @@ pub fn PrintDirections.present(d: PrintDirections) -> PrintDirection {
 pub fn PrintDirections.clearly_better(d: PrintDirections) -> Option<PrintDirection> { if d.clear_gain() is .Some(_) { .Some(d.best()) } else { .None } }
 
 /// Why `clearly_better` names the direction that won
-@derive(Copy) pub enum DirectionGain {
+@derive(Copy, std.Show) pub enum DirectionGain {
     /// The present direction does not fit the printer, or only after a turn around the vertical axis
     Fits
     /// The present direction falls over too easily

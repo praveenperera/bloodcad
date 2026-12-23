@@ -1,7 +1,7 @@
 namespace cad
 
 /// How the end scale of an extrusion or sweep is reached
-@derive(Copy, Eq) pub enum ScaleLaw {
+@derive(Copy, Eq, std.Show) pub enum ScaleLaw {
     /// At an even rate
     Linear
     /// Slowly at both ends, with straight walls there
@@ -9,7 +9,7 @@ namespace cad
 }
 
 /// What `extrude_shaped` does on the way up
-@derive(Copy) pub struct ExtrudeOptions {
+@derive(Copy, std.Show) pub struct ExtrudeOptions {
     /// Turn over the whole height in degrees, counterclockwise seen from the end
     pub twist: f64 = 0.0
     /// Size of the end compared with the start

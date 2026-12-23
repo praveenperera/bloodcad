@@ -1,7 +1,7 @@
 namespace cad
 
 /// A direction of length one
-@derive(Copy) pub struct Direction { priv v: V3 }
+@derive(Copy, std.Show) pub struct Direction { priv v: V3 }
 
 /// The world x direction
 pub const X_AXIS: Direction = Direction { v: V3 { x: 1.0, y: 0.0, z: 0.0 } }
@@ -24,16 +24,16 @@ pub fn Direction.new(v: V3) -> Direction fails { ShapeError } {
 pub fn Direction.reversed(d: Direction) -> Direction { Direction { v: v3(0.0, 0.0, 0.0).minus(d.v) } }
 
 /// A line in space with a direction
-@derive(Copy) pub struct Axis { pub through: V3 = ORIGIN, pub direction: Direction = Z_AXIS }
+@derive(Copy, std.Show) pub struct Axis { pub through: V3 = ORIGIN, pub direction: Direction = Z_AXIS }
 
 /// A flat surface with an origin, an x direction and a normal at a right angle to it
-@derive(Copy) pub struct Plane { priv origin: V3, priv x: Direction, priv normal: Direction }
+@derive(Copy, std.Show) pub struct Plane { priv origin: V3, priv x: Direction, priv normal: Direction }
 
 /// The planes through two world axes, with sketch x and y along them in that order, and the views of a part
 ///
 /// A sheet extrudes along the normal: `Xy` goes to +z, `Yz` to +x, `Zx` to +y, `Yx` to -z, `Zy` to -x and
 /// `Xz` to -y. The views are those of brepjs, where y is up. So `Front` is `Xy`, and `Top` faces +y
-@derive(Copy, Eq) pub enum PlaneName { Xy, Yz, Zx, Xz, Yx, Zy, Front, Back, Left, Right, Top, Bottom }
+@derive(Copy, Eq, std.Show) pub enum PlaneName { Xy, Yz, Zx, Xz, Yx, Zy, Front, Back, Left, Right, Top, Bottom }
 
 /// Points the x direction at `x`, or as near to it as the normal allows
 pub fn Plane.new(origin: V3, x: Direction, normal: Direction) -> Plane fails { ShapeError } {

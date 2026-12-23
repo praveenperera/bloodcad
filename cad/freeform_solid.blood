@@ -1,7 +1,7 @@
 namespace cad
 
 /// On which side of a free surface its wall lies
-@derive(Copy, Eq) pub enum WallSide {
+@derive(Copy, Eq, std.Show) pub enum WallSide {
     /// In front of the surface, which becomes the back of the wall
     Front
     /// Behind the surface, which stays the front

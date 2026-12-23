@@ -1,7 +1,7 @@
 namespace cad
 
 /// A ball on a stem that snaps into a socket with fingers
-@derive(Copy) pub struct BallJointSpec {
+@derive(Copy, std.Show) pub struct BallJointSpec {
     /// Diameter of the ball
     pub ball: f64
     /// Diameter of the stem. A thinner one swings farther
