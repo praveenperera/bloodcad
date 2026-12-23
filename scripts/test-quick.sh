@@ -21,6 +21,7 @@ for part in out/mypart/mypart.3mf out/mypart/parts/box.stl out/mypart/pictures/p
   [ -s "$part" ] || { cat log; echo "FAIL docs/quick.md did not write $part"; exit 1; }
 done
 grep -q 'part box: 90 x 50 x 20 mm' log || { cat log; echo "FAIL a dimension on the command line changed nothing"; exit 1; }
+tr -d ' \n' < out/mypart/report.json | grep -q '"name":"width","value":90' || { echo "FAIL the export has another size than the check"; exit 1; }
 grep -q 'pub fn Wire.helix(' build/calls.txt || { echo "FAIL the list of calls has no Wire.helix"; exit 1; }
 grep -q 'pub lead_in: bool = true' log || { cat log; echo "FAIL blood show did not show a type"; exit 1; }
 echo "ok: docs/quick.md works from the first command to the last"

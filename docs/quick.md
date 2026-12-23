@@ -5,7 +5,7 @@ start from the program below, and change it.
 
 ## From nothing to a file
 
-In the repository, after `scripts/setup-blood.sh` has run once ([more on that](agents.md#set-up)):
+In the repository, after `scripts/setup-blood.sh` has run once ([more](agents.md#set-up)):
 
 ```sh
 . scripts/env.sh                # in every new shell
@@ -13,9 +13,9 @@ mkdir -p build models/mypart
 sed 's/sensorbox/mypart/g' models/sensorbox/package.blood > models/mypart/package.blood
 # write models/mypart/main.blood, a program like the one below
 blood build mypart.main --dev -o build/mypart
-build/mypart check              # sizes, volume, thinnest wall, faults and warnings
-build/mypart check width=90     # the dimensions change without a new build
-build/mypart export --out out/mypart
+build/mypart check              # sizes, volume, thinnest wall and faults
+build/mypart check width=90     # another size, no new build
+build/mypart export width=90 --out out/mypart   # the values you checked
 ```
 
 `export` writes `mypart.3mf` for OrcaSlicer, `parts/*.stl`, and `pictures/parts/*.png`, which you look at. A
