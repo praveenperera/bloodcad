@@ -1,9 +1,9 @@
 namespace bloodcad
 
 /// Does what the command line asks for, and gives the exit status
-fn obey(args: [str]) -> u8 needs { Machine, std.sys.Env, std.sys.Signals, std.tasks.Tasks } fails { Stop, std.sys.IoError } {
+fn obey(args: [str]) -> u8 needs { steps.Machine, std.sys.Env, std.sys.Signals, std.tasks.Tasks } fails { Stop, std.sys.IoError } {
     let command = Command.parse(args)?
-    if command is .Help { tell(USAGE); return 0 }
+    if command is .Help { steps.tell(USAGE); return 0 }
     if !std.sys.Fs.exists("bloodcad.pin")? { fail .Refused("run bloodcad.sh in the folder of your project instead") }
     std.sys.Fs.make_dir_all("build/db")?
     std.sys.Fs.make_dir_all("out")?
@@ -17,45 +17,45 @@ fn obey(args: [str]) -> u8 needs { Machine, std.sys.Env, std.sys.Signals, std.ta
         .Check { design, values } => return check(Design.find(design)?, values)?
         .Test { design } => {
             let outcome = run_tests(Design.find(design)?)
-            if outcome is .Passed { said } { tell_all(said) }
-            if outcome is .Failed { said } { tell_all(said); fail .Told }
+            if outcome is .Passed { said } { steps.tell_all(said) }
+            if outcome is .Failed { said } { steps.tell_all(said); fail .Told }
         }
         .Ready { design, wish } => {
             let design = Design.find(design)?
-            alone("build/db/ready-${design.name}.lock", "waiting for another ready of ${design.name}", { => ready(design, wish)? })?
+            steps.alone("build/db/ready-${design.name}.lock", "waiting for another ready of ${design.name}", { => ready(design, wish)? })?
         }
         // it reads the pages and sources of BloodCAD each time, and nothing of the project, which may have an error
         .Guide { words } => return guide.run("bloodcad", "./bloodcad.sh guide", words)?
         .Look { tool, args: words } => {
-            build_tool(tool.name()).expect_built()?
+            expect_built(build_tool(tool.name()))?
             return hand_over("build/${tool.name()}", words)?
         }
-        .Calibrate { values } => return alone("build/db/calibrate.lock", "waiting for another calibrate", { => calibrate(values)? })?
+        .Calibrate { values } => return steps.alone("build/db/calibrate.lock", "waiting for another calibrate", { => calibrate(values)? })?
         .Compiler { args: words } => {
             // whatever is wrong with the packages, `blood` says it better, and may be there to repair it
-            let _ = run(child("blood", ["pkg", "fetch"]))
+            let _ = steps.run(steps.child("blood", ["pkg", "fetch"]))
             // it has its own cache, and some of its commands refuse another one
-            return alone("build/db/own.lock", "waiting for another blood command", { => hand_over("blood", words)? })?
+            return steps.alone("build/db/own.lock", "waiting for another blood command", { => hand_over("blood", words)? })?
         }
     }
     0
 }
 
 /// Writes the plate that measures a printer, without the profile that it is there to find out
-fn calibrate(values: [str]) -> u8 needs { Machine } fails { Stop } {
-    build_tool("calibration").expect_built()?
+fn calibrate(values: [str]) -> u8 needs { steps.Machine } fails { Stop } {
+    expect_built(build_tool("calibration"))?
     let args: Vec<str> = ["export", "--out", "out/calibration"]
     for value in values { args.push(value.clone()) }
     let status = hand_over("build/calibration", args)?
     if status != 0 { return status }
-    say("Print out/calibration/calibration.3mf and read it as bloodcad/docs/printers.md says. The numbers go into printer.json here")
+    steps.say("Print out/calibration/calibration.3mf and read it as bloodcad/docs/printers.md says. The numbers go into printer.json here")
     0
 }
 
 pub fn main() -> u8 {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         try { obey(std.os.args())? } catch {
-            std.sys.IoError { kind, path } => { say("bloodcad: ${trouble(std.sys.IoError { kind, path })}"); 1 }
+            std.sys.IoError { kind, path } => { steps.say("bloodcad: ${steps.trouble(std.sys.IoError { kind, path })}"); 1 }
             stop => { stop.explain(); stop.status() }
         }
     }

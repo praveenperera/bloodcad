@@ -19,30 +19,6 @@ fn Stop.status(stop: Stop) -> u8 {
     match stop { .Refused { .. } | .Unknown { .. } => 2, .Broken { .. } | .Told => 1, .Interrupted => 130 }
 }
 
-/// A file that cannot be used, in words
-fn trouble(error: std.sys.IoError) -> str {
-    let why = match error.kind {
-        .NotFound => "is not there"
-        .Denied => "may not be used by you"
-        .Exists => "is there already"
-        _ => "could not be read or written"
-    }
-    "${error.path} $why"
-}
-
-/// Writes to standard output. A reader that closed the pipe has seen enough, and the files still have to be finished
-fn tell(text: str) needs { std.sys.Stdio } {
-    try { std.sys.Stdio.write_out("$text\n")? } catch { e => if e.kind != .BrokenPipe { say(trouble(e)) } }
-}
-
-/// Writes text that has its own line ends
-fn tell_all(text: str) needs { std.sys.Stdio } {
-    if !text.is_empty() { tell(if text.ends_with("\n") { text[0..text.len() - 1].clone() } else { text.clone() }) }
-}
-
-/// Writes what is about the work and not its result
-fn say(text: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln(text) }
-
 /// Why, in words
 fn Stop.words(stop: Stop) -> str {
     match stop {
@@ -55,7 +31,7 @@ fn Stop.words(stop: Stop) -> str {
 
 /// Says why, on standard error
 fn Stop.explain(stop: Stop) needs { std.sys.Stdio } {
-    if stop is .Unknown { .. } { say(USAGE) }
+    if stop is .Unknown { .. } { steps.say(USAGE) }
     let words = stop.words()
-    if !words.is_empty() { say("bloodcad: $words") }
+    if !words.is_empty() { steps.say("bloodcad: $words") }
 }

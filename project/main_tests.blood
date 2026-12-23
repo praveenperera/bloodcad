@@ -118,7 +118,7 @@ test "a part that prints in the air is refused until the model says how it print
     assert check_supports(.Passed(said.clone()), [Report { bed: "", parts: [] }]).said().lines().len() == 2
     assert check_supports(.Failed(said.clone()), [both]) == .NotRun
     // the step tells about it, so the notes do not
-    assert Outcome.Passed(said).notes() == "note clip.3mf: OrcaSlicer adds 3 mm³ of supports"
+    assert notes(steps.Outcome.Passed(said)) == "note clip.3mf: OrcaSlicer adds 3 mm³ of supports"
 }
 
 test "only warnings that an end adds are told" {
@@ -182,11 +182,11 @@ test "the end of ready names every file to open" {
 }
 
 test "a step shows what it said only when it failed" {
-    assert Outcome.NotRun.lines("lint") == ""
-    assert Outcome.Passed("much").lines("lint") == "ok   lint"
-    assert Outcome.Failed("one\ntwo\n").lines("lint") == "FAIL lint\n     one\n     two"
-    let slicer = Outcome.Passed("ok a.3mf\n     a.3mf: plate 1 takes 12 minutes\nnote a.3mf: thin\n")
-    assert slicer.notes() == "     a.3mf: plate 1 takes 12 minutes\nnote a.3mf: thin"
+    assert steps.Outcome.NotRun.lines("lint") == ""
+    assert steps.Outcome.Passed("much").lines("lint") == "ok   lint"
+    assert steps.Outcome.Failed("one\ntwo\n").lines("lint") == "FAIL lint\n     one\n     two"
+    let slicer = steps.Outcome.Passed("ok a.3mf\n     a.3mf: plate 1 takes 12 minutes\nnote a.3mf: thin\n")
+    assert notes(slicer) == "     a.3mf: plate 1 takes 12 minutes\nnote a.3mf: thin"
 }
 
 test "a copy has the files, folders and contents of the first one" {
@@ -195,17 +195,17 @@ test "a copy has the files, folders and contents of the first one" {
         std.sys.write_text("a/one", "1")?
         std.sys.write_text("a/b/two", "2")?
         copy("a", "c/d")?
-        assert files("c/d", "")? == ["c/d/b/two", "c/d/one"] && read("c/d/b/two")? == "2"
+        assert files("c/d", "")? == ["c/d/b/two", "c/d/one"] && steps.read("c/d/b/two")? == "2"
     }
 }
 
 test "gitignore gets only the lines that it does not have" {
     provide { std.sys.Fs = std.sys.MemFs() } {
         ignore(["/build/", "/out/"])?
-        assert read(".gitignore")? == "/build/\n/out/\n"
+        assert steps.read(".gitignore")? == "/build/\n/out/\n"
         std.sys.write_text(".gitignore", "mine\n/out/")?
         ignore(["/build/", "/out/"])?
-        assert read(".gitignore")? == "mine\n/out/\n/build/\n"
+        assert steps.read(".gitignore")? == "mine\n/out/\n/build/\n"
     }
 }
 

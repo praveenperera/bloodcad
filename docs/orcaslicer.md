@@ -88,7 +88,7 @@ replace with more than one volume".
 
 ## From the command line
 
-OrcaSlicer also slices without a window. `verify/orca/check.sh FILE.3mf` does it for the files of `print`, in Docker, and
+OrcaSlicer also slices without a window. `blood run orca.main -- check FILE.3mf` does it for the files of `print`, in Docker, and
 `./bloodcad.sh ready` calls it for you. The grams and the time that it tells are for 2 walls, or as many as in `--walls 3`, which `ready`
 takes too. For another bed than 256 x 256 mm, pass it as in `--bed 220x220x250`, or plates after
 the first one lie in the wrong place.
@@ -212,7 +212,7 @@ opened, changed the shapes, and compared the saved projects and the sliced
 G-code before and after. The new wall counts, infill and supports were checked in
 the G-code. The larger part and the file with two plates were a doll bassinet.
 
-`verify/orca/check.sh` automates the headless checks. It needs Docker and
+`blood run orca.main -- check` automates the headless checks. It needs Docker and
 downloads about 500 MB on the first run. It opens and slices sample files in
 OrcaSlicer and checks names, sizes, positions, filament slots, face colors, plates,
 settings, a modifier block, paint, and the supports and the brim that each part asks for. It also reads the G-code and
@@ -235,8 +235,9 @@ The samples verify that a wrong size, wrong slot, missing part, stroke that is t
 Pass your own files to check them instead:
 
 ```sh
-verify/orca/check.sh
-verify/orca/check.sh part.3mf
+. scripts/env.sh
+blood run orca.main -- check
+blood run orca.main -- check part.3mf
 ```
 
 The check uses a 256 mm bed, so it refuses files made for a larger one.

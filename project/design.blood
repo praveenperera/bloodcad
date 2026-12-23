@@ -17,36 +17,20 @@ fn Design.find(name: str) -> Design needs { std.sys.Fs } fails { Stop, std.sys.I
 
 /// A file of the starter with the name of the design
 fn starter(file: str, name: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
-    let text = read("bloodcad/models/starter/$file")?
+    let text = steps.read("bloodcad/models/starter/$file")?
     text.replace("starter", name).replace("\"../../", "\"../bloodcad/")
-}
-
-fn read(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
-    std.sys.Fs.read_text(path) catch {
-        std.sys.IoError { kind, path: at } => fail std.sys.IoError { kind, path: at }
-        std.Malformed { .. } => fail std.sys.IoError { kind: .Invalid, path: path.clone() }
-    }
-}
-
-/// Writes a file of the project as an editor does: others may read a new one, and a link stays a link. `std.sys.Fs.write` puts a
-/// private file in its place
-fn save(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
-    // whoever asks for all rights gets those that the person usually gives to a file
-    let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), .Truncate, 0o666)?
-    defer std.sys.Fs.close(move fd)?
-    std.sys.Fs.write_all(fd, std.bytes.of_str(text))?
 }
 
 /// Whether nobody has changed the box that `new` makes
 fn Design.is_starter(design: Design) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
     let main = "${design.name}/main.blood"
-    std.sys.Fs.exists(main)? && read(main)? == starter("main.blood", design.name)?
+    std.sys.Fs.exists(main)? && steps.read(main)? == starter("main.blood", design.name)?
 }
 
 /// Whether the design has a dbg outside of its tests, which a check does not run
 fn Design.prints(design: Design) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
     for path in files(design.name, "")? {
-        if path.ends_with(".blood") && !path.ends_with("_tests.blood") && has_dbg(read(path)?) { return true }
+        if path.ends_with(".blood") && !path.ends_with("_tests.blood") && has_dbg(steps.read(path)?) { return true }
     }
     false
 }
@@ -113,15 +97,15 @@ fn with_printer(values: [str]) -> Vec<str> needs { std.sys.Fs } fails { std.sys.
 }
 
 /// Builds the design and hands over to its program, which gives the exit status
-fn check(design: Design, values: [str]) -> u8 needs { Machine } fails { Stop, std.sys.IoError } {
+fn check(design: Design, values: [str]) -> u8 needs { steps.Machine } fails { Stop, std.sys.IoError } {
     let name = design.name
     let program = if design.prints()? {
-        say("a dev build, which is slower, so that dbg prints")
+        steps.say("a dev build, which is slower, so that dbg prints")
         // only a dev build prints what dbg gets
-        blood_in(.Dev(name.clone()), ["build", "$name.main", "--dev", "-o", "build/$name-dev"]).expect_built()?
+        expect_built(blood_in(.Dev(name.clone()), ["build", "$name.main", "--dev", "-o", "build/$name-dev"]))?
         "build/$name-dev"
     } else {
-        build_design(name, "build/$name").expect_built()?
+        expect_built(build_design(name, "build/$name"))?
         "build/$name"
     }
     let args: Vec<str> = ["check"]
@@ -132,7 +116,7 @@ fn check(design: Design, values: [str]) -> u8 needs { Machine } fails { Stop, st
 /// Runs the tests of a design
 ///
 /// A release build runs a test up to ten times faster. dbg prints only in a dev build, so a failure runs there once more
-fn run_tests(design: Design) -> Outcome needs { Machine } {
+fn run_tests(design: Design) -> steps.Outcome needs { steps.Machine } {
     let name = design.name
     let first = blood_in(.Test(name.clone()), ["test", "./$name", "--release", "--timeout", "300"])
     let .Failed { said } = first else { return first }

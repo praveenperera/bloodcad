@@ -50,7 +50,7 @@ Every part must also pass three baseline checks:
 
 ## Slicing the parts
 
-`verify/ladder/slice.sh out/ladder-models` slices parts with OrcaSlicer 2.5.4 in each
+`blood run orca.main -- ladder out/ladder-models` slices parts with OrcaSlicer 2.5.4 in each
 request's specified print orientation, listing warnings and where automatic supports would go. It needs
 Docker and runs offline with no printer or custom settings. Treat its output as visual inspection only:
 automatic supports also trigger on short arches and small ledges that print cleanly without them,

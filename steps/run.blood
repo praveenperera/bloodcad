@@ -1,0 +1,93 @@
+namespace steps
+
+/// Everything of the machine that a step uses
+pub bundle Machine = { std.sys.Fs, std.sys.Process, std.sys.Stdio }
+
+/// How a step ended
+@derive(Eq, std.Show) pub enum Outcome {
+    /// It was left out, or one before it failed
+    NotRun
+    /// With all that it said
+    Passed { said: str }
+    /// With all that it said, which tells why
+    Failed { said: str }
+}
+
+/// Whether it ran and is good
+pub fn Outcome.passed(outcome: Outcome) -> bool { outcome is .Passed { .. } }
+/// Whether it ran and is not good
+pub fn Outcome.failed(outcome: Outcome) -> bool { outcome is .Failed { .. } }
+
+/// All that it said
+pub fn Outcome.said(outcome: Outcome) -> str { match outcome { .NotRun => "", .Passed { said } | .Failed { said } => said.clone() } }
+
+/// One line for a step that passed. What a step said matters only when it failed
+pub fn Outcome.lines(outcome: Outcome, what: str) -> str {
+    match outcome {
+        .NotRun => ""
+        .Passed { .. } => "ok   $what"
+        .Failed { said } => "FAIL $what${std.text.join(["\n     $line" for line in said.lines()], "")}"
+    }
+}
+
+/// A program with its arguments. Both of its streams come back as one, in the order in which it wrote them
+pub fn child(program: str, args: [str]) -> std.sys.Command {
+    let command = std.sys.command(program)
+    for arg in args { command.args.push(arg.clone()) }
+    command.stderr = .MergeStdout
+    command
+}
+
+/// Runs a program to its end and keeps what it says
+pub fn run(command: std.sys.Command) -> Outcome needs { Machine } {
+    try {
+        let output = std.sys.Process.run_status(command)?
+        if output.status is .Code(0) { return .Passed(output.stdout.clone()) }
+        // a program that a signal ended may have said nothing
+        let why = if output.timed_out { "${command.program} ran out of time\n" } else if output.status is .Signal(number) { "${command.program} was ended by signal $number\n" } else { "" }
+        .Failed("${output.stdout}$why")
+    } catch {
+        std.sys.IoError { .. } => .Failed("${command.program} could not be started")
+    }
+}
+
+/// Runs a program with the streams of this one, and gives its exit status
+pub fn hand_over(program: str, args: [str]) -> u8 needs { Machine } fails { std.sys.IoError } {
+    let words: Vec<std.bytes.Bytes> = [std.bytes.Bytes.from_vec(std.bytes.of_str(program))]
+    for arg in args { words.push(std.bytes.Bytes.from_vec(std.bytes.of_str(arg))) }
+    let streams = std.sys.SpawnOptions { stdin: .Inherit, stdout: .Inherit, stderr: .Inherit, own_group: false, reset_sigpipe: true }
+    let exit = std.sys.run_raw_inherit(std.sys.RawCommand.new(move words), streams)?
+    status(exit)
+}
+
+/// Holds a lock for the time of the call. `waiting` is said when somebody else has it
+pub fn alone<R>(path: str, waiting: str, f: || -> R from { f } fails E) -> R needs { Machine } fails { std.sys.IoError, E } {
+    let file = std.sys.Fs.open(path, .ReadWriteCreateNoFollow)?
+    defer std.sys.Fs.close_quiet(move file)
+    let free = try { std.sys.Fs.lock(file, .ExclusiveNonBlocking)?; true } catch { std.sys.IoError { .. } => false }
+    if !free {
+        say(waiting)
+        std.sys.Fs.lock(file, .Exclusive)?
+    }
+    f()?
+}
+
+/// Runs a program with the streams of this one as `hand_over` does, and passes on what is meant to stop it
+///
+/// A container would run on without this. A terminal sends an interrupt to both of them, but others only to this program
+pub fn hand_over_with_signals(program: str, args: [str]) -> u8 needs { Machine, std.sys.Signals } fails { std.sys.IoError } {
+    let watcher = std.sys.Signals.open([.Int, .Term, .Hup])?
+    defer { let _ = try std.sys.Signals.close(move watcher) }
+    let streams = std.sys.SpawnOptions { stdin: .Inherit, stdout: .Inherit, stderr: .Inherit, own_group: false, reset_sigpipe: true }
+    let running = std.sys.spawn_io(child(program, args), streams)?
+    while true {
+        // it comes back at once when the program ends, so the time only says how soon a signal is passed on
+        if try { std.sys.IoChild.wait_within(mut running, 100_000_000)? is .Some(_) } catch { std.sys.IoError { .. } => true } { break }
+        if try { std.sys.Signals.try_recv(watcher)? is .Some(_) } catch { std.sys.IoError { .. } => false } { let _ = try std.sys.Process.kill(running.pid().to_u64(), TERM) }
+    }
+    status(std.sys.IoChild.wait(move running)?)
+}
+
+const TERM: i32 = 15
+
+fn status(exit: std.sys.Exit) -> u8 { match exit { .Code { code } => code, .Signal { number } => 128 + number, .Unknown => 1 } }

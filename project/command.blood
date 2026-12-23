@@ -36,7 +36,7 @@ fn Tool.name(tool: Tool) -> str { match tool { .View => "view", .Measure => "mea
 @derive(Copy, Eq, std.Show) enum Ends { Wanted, LeftOut }
 
 /// The walls that most profiles print
-const WALLS: u64 = 2
+const WALLS: u64 = orca.WALLS
 
 fn Command.parse(args: [str]) -> Command fails { Stop } {
     if args.is_empty() { return .Help }

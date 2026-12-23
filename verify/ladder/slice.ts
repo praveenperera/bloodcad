@@ -1,4 +1,4 @@
-// lists what OrcaSlicer says about the parts of the ladder, each turned the way that its request says. slice.sh runs it
+// lists what OrcaSlicer says about the parts of the ladder, each turned the way that its request says. `blood run orca.main -- ladder` runs it
 // no warning is no proof: a bar that hangs from a post gets none. So this also lets it place supports, and tells where
 import { execFile } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";

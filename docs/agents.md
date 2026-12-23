@@ -41,7 +41,7 @@ files that OrcaSlicer opens.
 - `check --ends` passes, or in your own folder `./bloodcad.sh check bitstand --ends`: every size works at both ends of its range
 - Each `WARN` has an answer: another way up, supports, a brim, or a reason why it prints
 - You looked at `pictures/overview.png`, and each feature of the request is there, on the right side and open where it should be
-- OrcaSlicer sliced the 3MF file. `ready` does that. In a clone it is `verify/orca/check.sh FILE.3mf`, which needs Docker
+- OrcaSlicer sliced the 3MF file. `ready` does that. In a clone it is `blood run orca.main -- check FILE.3mf`, which needs Docker
 - The person knows which sizes you chose, which side lies on the bed, and that fits are guesses until
   [their printer is measured](printers.md)
 

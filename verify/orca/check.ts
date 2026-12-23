@@ -9,11 +9,11 @@ import { filamentIn, leftOut, readObjects, type Findings, type Layer, type Place
 import { bounds, filaments, objectSettings, readProject, type Item as Opened, type Project, type Settings } from "./project.ts";
 import { move, writePortable, zip, type Item } from "./write.ts";
 
-// width, depth and height of the bed. check.sh passes on another one
+// width, depth and height of the bed. `orca` passes on another one
 const bed = (process.env.BED ?? "256x256x256").split("x").map(Number);
 if (bed.length !== 3 || !bed.every((mm) => mm >= 20 && mm <= 5000)) throw new Error(`the bed is ${process.env.BED}, where three sizes from 20 to 5000 mm belong, as in a printer profile, such as 256x256x256`);
 const [width, depth, height] = bed;
-// what check.sh passes on too. Most profiles print two
+// what `orca` passes on too. Most profiles print two
 const walls = +(process.env.WALLS ?? 2);
 if (!Number.isInteger(walls) || walls < 1 || walls > 50) throw new Error(`the number of walls is ${process.env.WALLS}, where a whole number from 1 to 50 belongs`);
 // the app places plates this far apart, to the right and to the back

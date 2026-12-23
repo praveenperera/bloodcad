@@ -1,0 +1,8 @@
+/// `orca`: opens and slices files with OrcaSlicer 2.5.4 in Docker, without a network, a window or a printer
+Package {
+    name: "orca"
+    version: "0.1.0"
+    entry: "orca.main"
+    caps: [.Fs, .Stdio, .Env, .Process]
+    deps: [Dep { name: "steps", source: .Path { path: "../../steps" }, caps: [.Fs, .Stdio, .Process] }]
+}

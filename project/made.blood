@@ -84,17 +84,17 @@ fn Made.reports(made: Made) -> Vec<Report> needs { std.sys.Fs } fails { Stop, st
 }
 
 /// Checks the files of parts as a slicer gets them
-fn check_parts(made: Made) -> Outcome needs { Machine } {
-    let commands: Vec<std.sys.Command> = [child("build/check", ["parts", folder.clone()]) for folder in made.folders()]
+fn check_parts(made: Made) -> steps.Outcome needs { steps.Machine } {
+    let commands: Vec<std.sys.Command> = [steps.child("build/check", ["parts", folder.clone()]) for folder in made.folders()]
     run_all(commands)
 }
 
 /// Runs one after the other, and passes when all do
-fn run_all(commands: [std.sys.Command]) -> Outcome needs { Machine } {
+fn run_all(commands: [std.sys.Command]) -> steps.Outcome needs { steps.Machine } {
     let said = ""
     let good = true
     for command in commands {
-        let outcome = run(command)
+        let outcome = steps.run(command)
         if !outcome.passed() { good = false }
         said.push(outcome.said())
     }
@@ -102,12 +102,16 @@ fn run_all(commands: [std.sys.Command]) -> Outcome needs { Machine } {
 }
 
 /// Opens the files in OrcaSlicer and slices every plate
-fn slice(made: Made, reports: [Report], docker: bool, walls: u64) -> Outcome needs { Machine } {
+fn slice(made: Made, reports: [Report], docker: bool, walls: u64) -> steps.Outcome needs { steps.Machine } {
     if !docker { return .Failed("OrcaSlicer runs in Docker, which is not here. Install it, or leave this step out with --no-slicer") }
     // all files of an export are for one printer
-    let args: Vec<str> = ["--bed", reports[0].bed.clone(), "--walls", "$walls"]
-    for path in made.projects() { args.push(path.clone()) }
-    run(child("bloodcad/verify/orca/check.sh", args))
+    let job = orca.Job.Files { bed: reports[0].bed.clone(), walls, paths: made.projects() }
+    let command = try { job.command("bloodcad/verify")? } catch {
+        orca.Problem.Refused { why } => return .Failed(why.clone())
+        orca.Problem.NoImage { why } => return .Failed(why.clone())
+        std.sys.IoError { kind, path } => return .Failed(steps.trouble(std.sys.IoError { kind, path }))
+    }
+    steps.run(command)
 }
 
 /// The parts that OrcaSlicer would print in the air, as verify/orca/check.ts tells it
@@ -125,7 +129,7 @@ fn hanging(said: str) -> Vec<str> {
 
 /// Refuses a part that would print in the air, unless the model settles its supports for each set of sizes. OrcaSlicer is silent about
 /// a part that has them, so it means a set that goes without
-fn check_supports(sliced: Outcome, reports: [Report]) -> Outcome {
+fn check_supports(sliced: steps.Outcome, reports: [Report]) -> steps.Outcome {
     let .Passed { said } = sliced else { return .NotRun }
     // in every set of sizes that has the part, since OrcaSlicer names only the part
     let open = [part.clone() for part in hanging(said) if !is_stated(part, reports)]
@@ -141,13 +145,13 @@ fn is_stated(part: str, reports: [Report]) -> bool {
 }
 
 /// Tries each dimension at the ends of its range, for every set of sizes
-fn try_ends(program: str, made: Made, folder: str, args: [str]) -> Outcome needs { Machine } {
+fn try_ends(program: str, made: Made, folder: str, args: [str]) -> steps.Outcome needs { steps.Machine } {
     // only an export can write a file for CAD programs
     let words: Vec<str> = ["check", "--ends"]
     for arg in args { if arg != "--step" { words.push(arg.clone()) } }
     let commands: Vec<std.sys.Command> = []
     for one in made.folders() {
-        let command = child(program, words)
+        let command = steps.child(program, words)
         // each variant of a file has a folder of its name
         if one != folder && !args.to_vec().contains("--variant") { command.args.push("--variant"); command.args.push(one[folder.len() + 1..one.len()].clone()) }
         commands.push(command)

@@ -1,71 +1,5 @@
 namespace bloodcad
 
-/// Everything of the machine that the commands use
-bundle Machine = { std.sys.Fs, std.sys.Process, std.sys.Stdio }
-
-/// How a step of a command ended
-@derive(Eq, std.Show) enum Outcome {
-    /// It was left out, or one before it failed
-    NotRun
-    Passed { said: str }
-    Failed { said: str }
-}
-
-fn Outcome.passed(outcome: Outcome) -> bool { outcome is .Passed { .. } }
-fn Outcome.failed(outcome: Outcome) -> bool { outcome is .Failed { .. } }
-
-fn Outcome.said(outcome: Outcome) -> str { match outcome { .NotRun => "", .Passed { said } | .Failed { said } => said.clone() } }
-
-/// One line for a step that passed. What a step said matters only when it failed
-fn Outcome.lines(outcome: Outcome, what: str) -> str {
-    match outcome {
-        .NotRun => ""
-        .Passed { .. } => "ok   $what"
-        .Failed { said } => "FAIL $what${std.text.join(["\n     $line" for line in said.lines()], "")}"
-    }
-}
-
-fn child(program: str, args: [str]) -> std.sys.Command {
-    let command = std.sys.command(program)
-    for arg in args { command.args.push(arg.clone()) }
-    // in the order in which it said both, as in a terminal
-    command.stderr = .MergeStdout
-    command
-}
-
-/// Runs a program to its end and keeps what it says
-fn run(command: std.sys.Command) -> Outcome needs { Machine } {
-    try {
-        let output = std.sys.Process.run_status(command)?
-        if output.status is .Code(0) { .Passed(output.stdout.clone()) } else { .Failed(output.stdout.clone()) }
-    } catch {
-        std.sys.IoError { .. } => .Failed("${command.program} could not be started")
-    }
-}
-
-/// Runs a program with the streams of this one, and gives its exit status
-fn hand_over(program: str, args: [str]) -> u8 needs { Machine } fails { Stop } {
-    let words: Vec<std.bytes.Bytes> = [std.bytes.Bytes.from_vec(std.bytes.of_str(program))]
-    for arg in args { words.push(std.bytes.Bytes.from_vec(std.bytes.of_str(arg))) }
-    let streams = std.sys.SpawnOptions { stdin: .Inherit, stdout: .Inherit, stderr: .Inherit, own_group: false, reset_sigpipe: true }
-    let exit = try { std.sys.run_raw_inherit(std.sys.RawCommand.new(move words), streams)? } catch {
-        std.sys.IoError { .. } => fail .Broken("$program could not be started")
-    }
-    match exit { .Code { code } => code, .Signal { number } => 128 + number, .Unknown => 1 }
-}
-
-/// Holds a lock for the time of the call. `waiting` is said when another command has it
-fn alone<R>(path: str, waiting: str, f: || -> R from { f } fails E) -> R needs { Machine } fails { std.sys.IoError, E } {
-    let file = std.sys.Fs.open(path, .ReadWriteCreateNoFollow)?
-    defer std.sys.Fs.close_quiet(move file)
-    let free = try { std.sys.Fs.lock(file, .ExclusiveNonBlocking)?; true } catch { std.sys.IoError { .. } => false }
-    if !free {
-        say(waiting)
-        std.sys.Fs.lock(file, .Exclusive)?
-    }
-    f()?
-}
-
 /// The kinds of work with Blood. Two commands with one cache cancel each other, and a change to one design makes Blood
 /// compile the others in its cache from the beginning, so each program has caches of its own
 enum Cache { Release { design: str }, Dev { design: str }, Test { design: str }, TestDev { design: str }, Tool { name: str }, Lint }
@@ -83,25 +17,25 @@ fn Cache.folder(cache: Cache) -> str {
 }
 
 /// Uses one of the caches, while no other command does
-fn with_cache<R>(folder: str, f: || -> R from { f } fails E) -> R needs { Machine } fails { std.sys.IoError, E } {
-    alone("$folder.lock", "waiting for another command that uses the same cache", f)?
+fn with_cache<R>(folder: str, f: || -> R from { f } fails E) -> R needs { steps.Machine } fails { std.sys.IoError, E } {
+    steps.alone("$folder.lock", "waiting for another command that uses the same cache", f)?
 }
 
 /// Runs Blood in the project
-fn blood_in(cache: Cache, args: [str]) -> Outcome needs { Machine } {
+fn blood_in(cache: Cache, args: [str]) -> steps.Outcome needs { steps.Machine } {
     let folder = cache.folder()
     try {
         with_cache(folder, { =>
-            let command = child("blood", args)
+            let command = steps.child("blood", args)
             command.args.push("--db")
             command.args.push(folder.clone())
-            run(command)
+            steps.run(command)
         })?
-    } catch { std.sys.IoError { kind, path } => .Failed(trouble(std.sys.IoError { kind, path })) }
+    } catch { std.sys.IoError { kind, path } => .Failed(steps.trouble(std.sys.IoError { kind, path })) }
 }
 
 /// Builds the program of a design for work
-fn build_design(name: str, to: str) -> Outcome needs { Machine } {
+fn build_design(name: str, to: str) -> steps.Outcome needs { steps.Machine } {
     blood_in(.Release(name.clone()), ["build", "$name.main", "--release", "-o", to.clone()])
 }
 
@@ -109,33 +43,38 @@ fn build_design(name: str, to: str) -> Outcome needs { Machine } {
 ///
 /// It comes from the workspace of BloodCAD, which stays the same when the project gets another design. Blood compiles
 /// everything in a workspace from the beginning when its members change
-fn build_tool(name: str) -> Outcome needs { Machine } {
+fn build_tool(name: str) -> steps.Outcome needs { steps.Machine } {
     let folder = Cache.Tool(name.clone()).folder()
     try {
         with_cache(folder, { =>
-            let command = child("blood", ["build", "$name.main", "--release", "-o", "../build/$name", "--db", "../$folder"])
+            let command = steps.child("blood", ["build", "$name.main", "--release", "-o", "../build/$name", "--db", "../$folder"])
             command.cwd = "bloodcad"
-            run(command)
+            steps.run(command)
         })?
-    } catch { std.sys.IoError { kind, path } => .Failed(trouble(std.sys.IoError { kind, path })) }
+    } catch { std.sys.IoError { kind, path } => .Failed(steps.trouble(std.sys.IoError { kind, path })) }
 }
 
 /// The program that checks the files of parts
-fn build_checker() -> Outcome needs { Machine } { build_tool("check") }
+fn build_checker() -> steps.Outcome needs { steps.Machine } { build_tool("check") }
 
 /// Goes on only when the step passed, and shows what it said otherwise
-fn Outcome.expect(outcome: Outcome) needs { std.sys.Stdio } fails { Stop } {
+fn expect(outcome: steps.Outcome) needs { std.sys.Stdio } fails { Stop } {
     if outcome is .Failed { said } {
-        say(said.trim())
+        steps.say(said.trim())
         fail .Told
     }
 }
 
+/// Runs a program with the streams of this one, and gives its exit status
+fn hand_over(program: str, args: [str]) -> u8 needs { steps.Machine } fails { Stop } {
+    steps.hand_over(program, args) catch { std.sys.IoError { .. } => fail .Broken("$program could not be started") }
+}
+
 /// Goes on only when something was built. The message of the compiler may name a call that the guide explains
-fn Outcome.expect_built(outcome: Outcome) needs { std.sys.Stdio } fails { Stop } {
+fn expect_built(outcome: steps.Outcome) needs { std.sys.Stdio } fails { Stop } {
     if outcome is .Failed { said } {
-        say(said.trim())
-        say("if the message does not say what to do: ./bloodcad.sh guide 'THE MESSAGE', or guide cad.NAME for a call with all options")
+        steps.say(said.trim())
+        steps.say("if the message does not say what to do: ./bloodcad.sh guide 'THE MESSAGE', or guide cad.NAME for a call with all options")
         fail .Told
     }
 }

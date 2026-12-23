@@ -1,0 +1,7 @@
+/// `steps`: runs other programs, one after the other or side by side, and keeps how each of them ended. The commands of a project
+/// and the tests of BloodCAD are made of these
+Package {
+    name: "steps"
+    version: "0.1.0"
+    caps: [.Fs, .Stdio, .Process]
+}

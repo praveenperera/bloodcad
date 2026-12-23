@@ -97,7 +97,7 @@ struct Before { workspace: Option<str>, lock: Option<str>, pin: Option<str> }
 fn Before.read() -> Before needs { std.sys.Fs } fails { std.sys.IoError } { Before { workspace: kept(WORKSPACE)?, lock: kept(LOCK)?, pin: kept(PIN)? } }
 
 /// The text of a file, or `None` when there is no such file
-fn kept(path: str) -> Option<str> needs { std.sys.Fs } fails { std.sys.IoError } { if std.sys.Fs.exists(path)? { .Some(read(path)?) } else { .None } }
+fn kept(path: str) -> Option<str> needs { std.sys.Fs } fails { std.sys.IoError } { if std.sys.Fs.exists(path)? { .Some(steps.read(path)?) } else { .None } }
 
 /// The packages of the project, or those of BloodCAD alone for a new one
 fn Before.packages(before: Before) -> Workspace needs { std.sys.Fs } fails { Stop, std.sys.IoError } {
@@ -108,13 +108,13 @@ fn Before.packages(before: Before) -> Workspace needs { std.sys.Fs } fails { Sto
 /// Writes the list and locks the packages in it, or leaves both files as they were
 ///
 /// `watcher` takes an interrupt, which would otherwise end this before it can put anything back
-fn Before.change(before: Before, to: Workspace, watcher: std.sys.SignalWatcher) needs { Machine, std.sys.Signals } fails { Stop, std.sys.IoError } {
+fn Before.change(before: Before, to: Workspace, watcher: std.sys.SignalWatcher) needs { steps.Machine, std.sys.Signals } fails { Stop, std.sys.IoError } {
     errdefer { before.put_back() }
-    if before.workspace != .Some(to.text.clone()) { save(WORKSPACE, to.text)? }
-    let locked = run(child("blood", ["pkg", "lock"]))
+    if before.workspace != .Some(to.text.clone()) { steps.save(WORKSPACE, to.text)? }
+    let locked = steps.run(steps.child("blood", ["pkg", "lock"]))
     if std.sys.Signals.try_recv(watcher)?.is_some() { fail .Interrupted }
     if locked is .Failed { said } {
-        say(said.trim())
+        steps.say(said.trim())
         fail .Broken("could not lock the packages")
     }
 }
@@ -124,16 +124,16 @@ fn Before.put_back(before: Before) needs { std.sys.Fs, std.sys.Stdio } {
     for (path, was) in [(WORKSPACE, before.workspace.clone()), (LOCK, before.lock.clone()), (PIN, before.pin.clone())] {
         try {
             if kept(path)? == was { continue }
-            if was is .Some(text) { save(path, text)? } else { std.sys.Fs.remove(path)? }
-        } catch { std.sys.IoError { kind, path: at } => say(trouble(std.sys.IoError { kind, path: at })) }
+            if was is .Some(text) { steps.save(path, text)? } else { std.sys.Fs.remove(path)? }
+        } catch { std.sys.IoError { kind, path: at } => steps.say(steps.trouble(std.sys.IoError { kind, path: at })) }
     }
 }
 
 /// Fetches the locked packages, without which nothing here builds. Later runs need no network
-fn fetch_packages() needs { Machine } fails { Stop, std.sys.IoError } {
-    if run(child("blood", ["pkg", "fetch"])) is .Failed { said } {
-        say(said.trim())
-        let pin = read(PIN)?.trim()
+fn fetch_packages() needs { steps.Machine } fails { Stop, std.sys.IoError } {
+    if steps.run(steps.child("blood", ["pkg", "fetch"])) is .Failed { said } {
+        steps.say(said.trim())
+        let pin = steps.read(PIN)?.trim()
         fail .Broken("could not fetch the packages. If BloodCAD has other ones than this project knows, this puts it right: ./bloodcad.sh update $pin")
     }
 }
@@ -143,8 +143,8 @@ const PIN: str = "bloodcad.pin"
 
 /// Moves the project to the commit that bloodcad.sh put into bloodcad/, or puts back the one before. Then says whether the
 /// designs still compile
-fn update() needs { Machine, std.sys.Signals } fails { Stop, std.sys.IoError } {
-    let old = read(PIN)?.trim()
+fn update() needs { steps.Machine, std.sys.Signals } fails { Stop, std.sys.IoError } {
+    let old = steps.read(PIN)?.trim()
     let new = commit()?
     let before = Before.read()?
     {
@@ -153,22 +153,22 @@ fn update() needs { Machine, std.sys.Signals } fails { Stop, std.sys.IoError } {
         // the files too, as writing the pin may fail when the others are written
         errdefer { before.put_back(); if old != new { go_back(old) } }
         before.change(before.packages()?, watcher)?
-        if old != new { save(PIN, "$new\n")? }
+        if old != new { steps.save(PIN, "$new\n")? }
     }
-    if old == new && before.workspace == kept(WORKSPACE)? && before.lock == kept(LOCK)? { say("BloodCAD is at $new already"); return }
-    say(if old == new { "The project has the packages of BloodCAD $new now" } else { "BloodCAD moved from $old to $new. To go back: ./bloodcad.sh update $old" })
+    if old == new && before.workspace == kept(WORKSPACE)? && before.lock == kept(LOCK)? { steps.say("BloodCAD is at $new already"); return }
+    steps.say(if old == new { "The project has the packages of BloodCAD $new now" } else { "BloodCAD moved from $old to $new. To go back: ./bloodcad.sh update $old" })
     let outcome = blood_in(.Lint, ["check"])
-    if outcome is .Passed { said } { tell_all(said) }
+    if outcome is .Passed { said } { steps.tell_all(said) }
     if outcome is .Failed { said } {
-        tell_all(said)
+        steps.tell_all(said)
         fail .Broken("your designs do not compile with this version. Fix them, or go back")
     }
-    say("Your designs still compile. Run ./bloodcad.sh ready NAME for each one before the next print")
+    steps.say("Your designs still compile. Run ./bloodcad.sh ready NAME for each one before the next print")
 }
 
 /// The commit in bloodcad/
-fn commit() -> str needs { Machine } fails { Stop } {
-    match run(child("git", ["-C", "bloodcad", "rev-parse", "HEAD"])) {
+fn commit() -> str needs { steps.Machine } fails { Stop } {
+    match steps.run(steps.child("git", ["-C", "bloodcad", "rev-parse", "HEAD"])) {
         .Passed { said } => said.trim()
         .Failed { said } => fail .Broken("git does not know the commit in bloodcad/: ${said.trim()}")
         .NotRun => fail .Told
@@ -176,9 +176,9 @@ fn commit() -> str needs { Machine } fails { Stop } {
 }
 
 /// Puts bloodcad/ back at a commit. The next command would do the same, since bloodcad.pin still names it
-fn go_back(to: str) needs { Machine } {
-    match run(child("git", ["-C", "bloodcad", "-c", "advice.detachedHead=false", "checkout", "-q", "--detach", to.clone()])) {
-        .Failed { said } => say(said.trim())
-        .Passed { .. } | .NotRun => say("BloodCAD stays at $to")
+fn go_back(to: str) needs { steps.Machine } {
+    match steps.run(steps.child("git", ["-C", "bloodcad", "-c", "advice.detachedHead=false", "checkout", "-q", "--detach", to.clone()])) {
+        .Failed { said } => steps.say(said.trim())
+        .Passed { .. } | .NotRun => steps.say("BloodCAD stays at $to")
     }
 }
