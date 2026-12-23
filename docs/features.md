@@ -133,8 +133,8 @@ make the walls smooth through three or more drawings, or end them in a point.
   loft takes rails, or faces to leave in a given direction
 - `sweep` follows a `Wire` of lines, arcs, curves or a helix. `sweep_between`
   changes the outline on the way. Sharp bends are mitered, never rounded. The origin of
-  the outline lies on the path. `Wire.joined` takes the pieces in order, each starting where
-  the last one ends, and `up` says which way sketch y points:
+  the outline lies on the path. `Wire.joined` puts pieces that meet at their ends in
+  order, and `up` says which way sketch y points:
 
 ```blood
 /// A pull handle 102 mm long and 35 mm high, of one flat bar with round corners. The bar is 14 mm wide and 6 mm thick

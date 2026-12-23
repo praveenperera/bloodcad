@@ -96,9 +96,11 @@ pub fn Sheet.revolve(s: Sheet, axis: Axis, degrees: f64 = 360.0, tolerance: Tole
 @derive(Copy) pub struct PunchOptions {
     /// Depth in mm, or all the way through when left out
     pub depth: Option<f64> = .None
-    /// How far the walls lean inward on the way down, in degrees. The hole gets narrower
+    /// How far the walls lean inward on the way down, in degrees. The hole gets narrower, or wider when
+    /// negative, as a dovetail needs
     pub draft: f64 = 0.0
-    /// How leaning walls go around corners that point into the hole, as in `Drawing.offset`
+    /// How walls that part at a corner go around it, as in `Drawing.offset`. These are the corners that
+    /// point into the hole, or out of it when it gets wider
     pub join: CornerJoin = .Round
     pub tolerance: Tolerance = Tolerance.standard()
 }
@@ -106,12 +108,13 @@ pub fn Sheet.revolve(s: Sheet, axis: Axis, degrees: f64 = 360.0, tolerance: Tole
 /// Cuts the drawing into a solid, from the plane of the sheet against its normal
 ///
 /// The material above the plane stays. With a draft every wall leans by the same angle, so at each depth
-/// the hole is its outline offset inward. Rounded corners and short edges may end on the way down. Fails
+/// the hole is its outline offset inward, or outward when the draft is negative. Rounded corners and short edges may end on the way down. Fails
 /// with `Nothing` when the hole or an arm of it closes up above the bottom, and with `Touching` when it
-/// would come apart or a post in it would reach its wall. Beveled and mitered corners can also fail with
+/// would come apart or a post in it would reach its wall. In a hole that gets wider the same holds for the
+/// posts in it and for the material between its arms. Beveled and mitered corners can also fail with
 /// `Unclear` once a short wall beside them has ended
 pub fn Solid.punch(solid: Solid, s: Sheet, options: PunchOptions = .{}) -> Solid fails { DrawingError } {
-    if !(options.draft >= 0.0 && options.draft < 89.0) { fail .Shape(.BadAngle) }
+    if !(options.draft.abs() < 89.0) { fail .Shape(.BadAngle) }
     let b = solid.bounds()
     let n = s.plane.normal().vector()
     let depth = match options.depth {
