@@ -112,9 +112,14 @@ test "another measure of contact chooses once more" {
     // when only the sides of 30 x 10 mm hold on, one of them wins
     let on_edge = d.with_contact({ w => if near(w.height, 20.0, 1e-9) { .Some(300.0) } else { .Some(1.0) } })?
     assert near(on_edge.best().height, 20.0, 1e-9) && on_edge.all().len() == 6 && on_edge.clearly_better() is .Some(_)
-    // directions without an answer go, and the present one stays without contact
-    let gone = d.with_contact({ w => if near(w.height, 20.0, 1e-9) { .Some(300.0) } else { .None } })?
-    assert gone.all().len() == 3 && gone.present().contact == 0.0 && near(gone.best().contact, 300.0, 1e-9)
+    // directions without an answer go, and without the present one there is nothing to compare with
+    let gone = d.with_contact({ w => if w.present || near(w.height, 20.0, 1e-9) { .Some(300.0) } else { .None } })?
+    assert gone.all().len() == 3 && near(gone.best().contact, 300.0, 1e-9)
+    assert (try d.with_contact({ w => if w.present { .None } else { .Some(1.0) } })).err() == .Some(InspectError.NoContact)
+    // the present way lost by its contact, and wins again when all are equal
+    let rules = DirectionRules { print: PrintRules { least_first_layer: 400.05 } }
+    let tall = box(20.0, 20.0, 20.005)?.print_directions(rules)?
+    assert !tall.best().present && tall.with_contact({ _w => .Some(400.1) })?.best().present
     for bad in [-1.0f64, std.f64.NAN, std.f64.INFINITY] { assert (try d.with_contact({ _w => .Some(bad) })).err() == .Some(InspectError.BadNumber) }
 }
 

@@ -155,7 +155,8 @@ the volume of the part or more. It also gives the present way when
 the part fits only after a turn on the bed. The [kit](models.md#checks) shows it as a tip.
 
 `ways.with_contact({ way => … })` chooses once more by your own measure of the contact, such as
-that of a narrower first layer. Give `None` for a way that cannot be printed.
+that of a narrower first layer. Give `None` for a way that cannot be printed,
+but not for the present one.
 
 What it does not know:
 

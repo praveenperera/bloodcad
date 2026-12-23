@@ -78,6 +78,7 @@ fn Piece.better_print(p: Piece, printer: Printer) -> Option<BetterPrint> fails {
 
 /// What is left of the contact with the bed after relief. `None` when `Design.part` would refuse the part this way
 fn Piece.relieved_contact(p: Piece, way: cad.PrintDirection, layer: f64, by: f64) -> Option<f64> {
+    if way.present { return .Some(p.lying.bed_contact()) }
     if way.height <= layer { return .None }
     let .Some(there) = (try p.whole.moved(way.lay)).ok() else { return .None }
     let .Some(feet) = (try footprint(there, by)).ok() else { return .None }

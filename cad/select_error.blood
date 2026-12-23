@@ -26,6 +26,8 @@ namespace cad
     OneSided
     /// A surface that passes through itself
     CrossesItself
+    /// No measure of the contact with the bed for the present print direction
+    NoContact
     /// A repair that leaves no volume
     Nothing
     /// Surfaces inside each other that a repair could not turn the right way

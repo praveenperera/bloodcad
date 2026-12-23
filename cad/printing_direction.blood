@@ -121,17 +121,22 @@ fn PrintDirections.passes(d: PrintDirections, way: PrintDirection) -> bool { way
 
 /// Chooses once more by another measure of contact in mm2, such as that of a first layer that is made narrower
 ///
-/// `contact` gets each direction. Those for which it gives `None` are left out, except for the present one, which then has
-/// no contact. Fails with `BadNumber` for a contact below zero or out of reach
+/// `contact` gets each direction. Those for which it gives `None` are left out. Fails with `NoContact` when that
+/// is the present one, which the others are compared with, and with `BadNumber` for a contact below zero or out of reach
 pub fn PrintDirections.with_contact(d: PrintDirections, contact: (PrintDirection) -> Option<f64>) -> PrintDirections fails { InspectError } {
-    let found: Vec<PrintDirection> = []
+    let now = d.present()
+    // of equal directions the first one wins, and that has to be the present one
+    let found: Vec<PrintDirection> = [PrintDirection { contact: usable(contact(now) ?? fail .NoContact)?, ..now }]
     for w in d.ways {
-        let area = contact(w)
-        if area is .None && !w.present { continue }
-        if !((area ?? 0.0) >= 0.0 && (area ?? 0.0) <= REACH * REACH) { fail .BadNumber }
-        found.push(PrintDirection { contact: area ?? 0.0, ..w.clone() })
+        if w.present { continue }
+        if contact(w) is .Some(area) { found.push(PrintDirection { contact: usable(area)?, ..w.clone() }) }
     }
     ranked(found, d.rules, d.volume)
+}
+
+fn usable(area: f64) -> f64 fails { InspectError } {
+    if !(area >= 0.0 && area <= REACH * REACH) { fail .BadNumber }
+    area
 }
 
 fn PrintDirection.stands(d: PrintDirection, least_lean: f64) -> bool { d.margin > 0.0 && d.lean >= least_lean }
@@ -168,7 +173,7 @@ pub fn Solid.print_directions(s: Solid, rules: DirectionRules = DirectionRules {
     ranked(found, rules, near.volume())
 }
 
-/// Puts the directions in order, the best one first
+/// Puts the directions in order, the best one first. The present one comes first in `found`
 fn ranked(found: [PrintDirection], rules: DirectionRules, volume: f64) -> PrintDirections {
     let goals = rules.all_goals()
     let open = Vec.from_fn<u64>(found.len()) { i => i }
