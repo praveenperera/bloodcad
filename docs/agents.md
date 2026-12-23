@@ -297,7 +297,7 @@ A refused step or a failed check writes no file. Do not work around it by droppi
 | `SelfCrossing`, `BadInset` | An outline crosses itself, or a radius or inset is larger than the shape allows |
 | `TooFine` | One curve needs more than 10,000 points, or a solid more than 4,000,000 triangles. Give a coarser `Tolerance` |
 | `CrossesAxis` | The profile of `revolve` reaches below x = 0, where x is the radius: [recipes.md](recipes.md#a-round-part) |
-| `Mismatch`, `Folded` | The sections of a loft differ in their number of edges, or are out of order. `loft_shaped` joins outlines with different edges |
+| `Mismatch`, `Folded` | The sections of a loft differ in their number of edges or holes, or are out of order. `Sheet.loft` joins drawings with different edges |
 | `EdgeTooLarge` | The bevel of `extrude_beveled` does not fit the height, or is negative or too small to show |
 | `TooManyPoints` | The drawing has more points than the message allows, often a grid with too many holes. Use fewer holes, or holes with fewer sides: [recipes.md](recipes.md#many-holes-at-once) |
 | `FeatureError.Unclear` | Several edges or faces meet at the point that you gave. Take a point in the middle of the one you mean |

@@ -1,0 +1,66 @@
+namespace cad
+
+/// A whole circle or ellipse: the points `center + u cos t + v sin t`, counterclockwise as `t` grows
+@derive(Copy) struct Round { center: V2, u: V2, v: V2 }
+
+fn Round.at(r: Round, t: f64) -> V2 {
+    let (s, c) = std.f64.sin_cos(t)
+    r.center.plus(r.u.times(c)).plus(r.v.times(s))
+}
+
+/// The angle `t` of the point that lies in this direction from the center
+fn Round.toward(r: Round, way: V2) -> f64 { std.f64.atan2(r.u.cross(way), way.cross(r.v)) }
+
+/// How much must be added to the angles of `a` for the points of `b` that go with them best, by the sum of the squared
+/// distances. A circle drawn from elsewhere or an ellipse that has turned gives the shortest walls this way
+fn Round.shift(a: Round, place: Affine, b: Round, carry: Affine) -> f64 {
+    let (u, v) = (place.vector(v3(a.u.x, a.u.y, 0.0)), place.vector(v3(a.v.x, a.v.y, 0.0)))
+    let (s, t) = (carry.vector(v3(b.u.x, b.u.y, 0.0)), carry.vector(v3(b.v.x, b.v.y, 0.0)))
+    std.f64.atan2(u.dot(t) - v.dot(s), u.dot(s) + v.dot(t))
+}
+
+/// The circle or ellipse that the loop goes around once, however many arcs it was drawn with
+fn Loop.round(l: Loop) -> Option<Round> {
+    let .Arc { center, u, v, .. } = l.curves[0] else { return .None }
+    let size = u.dot(u) + v.dot(v)
+    // the same for every pair of half axes of one ellipse
+    let form = (u.x * u.x + v.x * v.x, u.x * u.y + v.x * v.y, u.y * u.y + v.y * v.y)
+    let around: f64 = 0.0
+    for c in l.curves {
+        let .Arc { center: own, u: a, v: b, sweep, .. } = c else { return .None }
+        let off = (a.x * a.x + b.x * b.x - form.0).abs().max((a.x * a.y + b.x * b.y - form.1).abs()).max((a.y * a.y + b.y * b.y - form.2).abs())
+        // arcs through given points find the same circle only up to rounding
+        if own.minus(center).len() > SPECK || off > SPECK * size.sqrt() { return .None }
+        around += if a.cross(b) > 0.0 { sweep } else { -sweep }
+    }
+    if (around.abs() - std.f64.TAU).abs() > 1e-6 { return .None }
+    .Some(Round { center, u, v: if u.cross(v) > 0.0 { v } else { v.times(-1.0) } })
+}
+
+/// The circle or ellipse `next` cut into arcs that go with the edges of the loop beside it
+fn Loop.round_beside(next: Loop, round: Round, carry: Affine, beside: Loop, place: Affine) -> Option<Loop> {
+    let corners = [c.from_point() for c in beside.curves]
+    let n = corners.len()
+    let turns: Vec<f64> = if beside.round() is .Some(b) {
+        let shift = b.shift(place, round, carry)
+        [b.toward(p.minus(b.center)) + shift for p in corners]
+    } else {
+        let hub = v2(0.0, 0.0)
+        for p in corners { hub = hub.plus(p.times(1.0 / n.to_f64())) }
+        let ways = [place.vector(v3(p.x - hub.x, p.y - hub.y, 0.0)) for p in corners]
+        [round.toward(v2(w.dot(carry.x), w.dot(carry.y))) for w in ways]
+    }
+    let ends = [round.at(t) for t in turns]
+    let way: f64 = if next.area() > 0.0 { 1.0 } else { -1.0 }
+    let around: f64 = 0.0
+    let curves: Vec<Curve> = []
+    for i in 0..n {
+        let j = (i + 1) % n
+        // onward around the loop to the next corner
+        let sweep = if n == 1 { way * std.f64.TAU } else { way * std.f64.TAU * fraction(way * (turns[j] - turns[i]) / std.f64.TAU) }
+        around += sweep
+        curves.push(Curve.Arc { from: ends[i], to: ends[j], center: round.center, u: round.u, v: round.v, start: turns[i], sweep })
+    }
+    // corners that go back and forth around their middle fit nothing round
+    if (around.abs() - std.f64.TAU).abs() < 1e-9 { .Some(Loop { curves }) } else { .None }
+}
