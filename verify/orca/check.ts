@@ -5,8 +5,8 @@ import { execFile } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { apply, read3mf, readZip, type Mesh, type Point, type ThreeMfObject } from "../threemf.ts";
-import { leftOut, readLayers, type Placed, type Plate } from "./gcode.ts";
-import { bounds, filaments, readProject, type Project, type Settings } from "./project.ts";
+import { leftOut, readObjects, type Layer, type Placed } from "./gcode.ts";
+import { bounds, filaments, readProject, type Item as Opened, type Project, type Settings } from "./project.ts";
 import { move, writePortable, zip, type Item } from "./write.ts";
 
 const bed = 256;
@@ -38,7 +38,7 @@ const spools = (count: number) => Array.from({ length: count }, (_, i) => {
   return path;
 }).join(";");
 
-type Slice = { path: string; project: Project; support: number; innerWall: number; warnings: string[]; layers: () => Plate[] };
+type Slice = { path: string; project: Project; support: number; innerWall: number; warnings: string[]; objects: () => Map<number, Layer[]>[] };
 
 /** Opens a file in OrcaSlicer, slices every plate and reads the project that it exports */
 async function slice(path: string, options: string[] = []): Promise<Slice> {
@@ -56,18 +56,23 @@ async function slice(path: string, options: string[] = []): Promise<Slice> {
   const sum = (feature: RegExp) => plates.reduce((total, { features }) =>
     total + Object.entries<{ volume: number }>(features).reduce((part, [name, { volume }]) => part + (feature.test(name) ? volume : 0), 0), 0);
   // read only when asked for, since it is long
-  const layers = () => plates.map((_, i) => readLayers(readFileSync(join(out, `plate_${i + 1}.gcode`), "utf8")));
+  const objects = () => plates.map((_, i) => readObjects(readFileSync(join(out, `plate_${i + 1}.gcode`), "utf8")));
   const { warnings = [] }: { warnings?: { text: string }[] } = JSON.parse(readFileSync(result, "utf8"));
-  return { path: exported, project, layers, warnings: warnings.map(({ text }) => text), support: sum(/^Support/), innerWall: sum(/^Inner wall$/) };
+  return { path: exported, project, objects, warnings: warnings.map(({ text }) => text), support: sum(/^Support/), innerWall: sum(/^Inner wall$/) };
 }
 
+/** What an object has for a setting, its own or that of the whole project */
+const chosen = ({ settings }: Project, item: Opened | undefined, key: string) => +(item?.settings[key] ?? settings[key] ?? 0);
+
 /** What a person should know about a file that slices: parts that need supports, other warnings, and supports that are there */
-function advice({ warnings, support }: Slice): string[] {
+function advice({ project, warnings, support }: Slice): string[] {
   const notes = warnings.map((text) => {
     const air = /^It seems object (.*) has (a floating cantilever|floating regions|large overhangs)\. Please re-orient the object or enable support generation\.$/.exec(text);
     return air ? `${air[1]} needs supports, or has to lie another way: OrcaSlicer finds ${air[2]}, which would print in the air` : `OrcaSlicer says: ${text}`;
   });
-  return support > 0 ? [...notes, `OrcaSlicer adds ${support < 10 ? support.toFixed(1) : support.toFixed(0)} mm³ of supports`] : notes;
+  // OrcaSlicer counts both as supports
+  const added = [["enable_support", "supports"], ["raft_layers", "rafts"]].flatMap(([key, what]) => project.items.some((item) => chosen(project, item, key) > 0) ? [what] : []);
+  return support > 0 ? [...notes, `OrcaSlicer adds ${support < 10 ? support.toFixed(1) : support.toFixed(0)} mm³ of ${added.join(" and ") || "supports"}`] : notes;
 }
 
 /** Opens a portable file at the positions it gives, which the command line otherwise rearranges */
@@ -80,40 +85,38 @@ function slotOf(brush: string): number {
   return slot;
 }
 
-/** Places the bodies of a portable file on their plates, by the number of the plate from 0 */
-function placedBodies(path: string): { plate: number; object: string; body: Placed }[] {
-  const { objects, items, parts } = read3mf(path), chosen = filaments(parts.get("Metadata/model_settings.config") ?? "");
-  const all = items.flatMap(({ id, transform }) => {
-    const object = objects.get(id)!, { object: own = 0, parts: slots = [] } = chosen.get(id) ?? {};
+/** Places the objects of a portable file on their plates, by the number of the plate from 0 */
+function placedObjects(path: string): { plate: number; name: string; bodies: Placed[] }[] {
+  const { objects, items, parts } = read3mf(path), slots = filaments(parts.get("Metadata/model_settings.config") ?? "");
+  const all = items.map(({ id, transform }) => {
+    const object = objects.get(id)!, { object: own = 0, parts: inner = [] } = slots.get(id) ?? {};
     const pieces = object.mesh ? [{ name: object.name, piece: object, slot: own, local: move(0, 0, 0) }]
-      : object.components.map(({ id: inner, transform: local }, i) => ({ name: `${object.name}, ${objects.get(inner)!.name}`, piece: objects.get(inner)!, slot: slots[i] || own, local }));
-    const made = pieces.map(({ name, piece: { mesh, faces }, slot, local }): Placed => ({
+      : object.components.map(({ id: part, transform: local }, i) => ({ name: `${object.name}, ${objects.get(part)!.name}`, piece: objects.get(part)!, slot: inner[i] || own, local }));
+    const bodies = pieces.map(({ name, piece: { mesh, faces }, slot, local }): Placed => ({
       name, slot: slot || 1, paint: [...new Set([...faces.values()].flatMap(({ brush }) => brush === undefined ? [] : [slotOf(brush)]))], triangles: mesh!.triangles.map((t) => t.map((i) => apply(transform, apply(local, mesh!.points[i])))),
     }));
-    const { low } = bounds(made.flatMap(({ triangles }) => triangles.flat()));
-    return made.map((body) => ({ object: object.name, corner: [0, 1].map((axis) => Math.floor(low[axis] / pitch)), body }));
+    const { low } = bounds(bodies.flatMap(({ triangles }) => triangles.flat()));
+    return { name: object.name, corner: [0, 1].map((axis) => Math.floor(low[axis] / pitch)), bodies };
   });
   // plates go along rows, from the back to the front
   const corners = [...new Set(all.map(({ corner: [x, y] }) => `${-y},${x}`))].map((c) => c.split(",").map(Number)).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-  return all.map(({ object, corner: [x, y], body }) => ({
-    object,
+  return all.map(({ name, corner: [x, y], bodies }) => ({
+    name,
     plate: corners.findIndex((c) => c[0] === -y && c[1] === x),
-    body: { ...body, triangles: body.triangles.map((t) => t.map(([px, py, pz]): Point => [px - x * pitch, py - y * pitch, pz])) },
+    bodies: bodies.map((body) => ({ ...body, triangles: body.triangles.map((t) => t.map(([px, py, pz]): Point => [px - x * pitch, py - y * pitch, pz])) })),
   }));
 }
 
 /** Slices a file with as many filaments as it needs, and lists the bodies that theirs leaves out */
 async function slotProblems(path: string): Promise<string[]> {
-  const bodies = placedBodies(path), count = Math.max(...bodies.flatMap(({ body: { slot, paint } }) => [slot, ...paint]));
-  const { project, layers } = await slice(path, ["--load-settings", `${machine};${filled}`, "--load-filaments", spools(count), "--arrange", "0"]);
-  return layers().flatMap((printed, i) => {
-    const here = bodies.filter(({ plate }) => plate === i);
-    return [...new Set(here.map(({ object }) => object))].flatMap((name) => {
-      const own = here.filter(({ object }) => object === name).map(({ body }) => body);
-      // an object that names no plate has 0
-      const item = project.items.find(({ name: other, plate }) => other === name && (plate || i + 1) === i + 1);
-      return leftOut(own, printed, +(item?.settings.raft_layers ?? 0) > 0);
-    });
+  const placed = placedObjects(path), count = Math.max(...placed.flatMap(({ bodies }) => bodies.flatMap(({ slot, paint }) => [slot, ...paint])));
+  const { project, objects } = await slice(path, ["--load-settings", `${machine};${filled}`, "--load-filaments", spools(count), "--arrange", "0"]);
+  return objects().flatMap((printed, i) => {
+    // the G-code numbers the objects of a plate in the order of the file. An object that names no plate has 0
+    const wanted = placed.filter(({ plate }) => plate === i), opened = project.items.filter(({ plate }) => (plate || i + 1) === i + 1);
+    const names = (list: { name: string }[]) => list.map(({ name }) => name).join(", ");
+    if (names(wanted) !== names(opened)) throw new Error(`plate ${i + 1} has ${names(opened)}, expected ${names(wanted)}`);
+    return wanted.flatMap(({ bodies }, k) => leftOut(bodies, printed.get(k) ?? [], chosen(project, opened[k], "raft_layers") > 0));
   });
 }
 
@@ -212,7 +215,7 @@ function extrude(outline: [number, number][], depth: number, cap: Point[]): Mesh
 }
 const block = (x: number, y: number, z: number): Mesh =>
   extrude([[-x / 2, 0], [x / 2, 0], [x / 2, z], [-x / 2, z]], y, [[0, 1, 2], [0, 2, 3]]);
-const raised = ({ points, triangles }: Mesh, z: number, x = 0): Mesh => ({ points: points.map((p): Point => [p[0] + x, p[1], p[2] + z]), triangles });
+const raised = ({ points, triangles }: Mesh, z: number, x = 0, y = 0): Mesh => ({ points: points.map((p): Point => [p[0] + x, p[1] + y, p[2] + z]), triangles });
 /** A post with an arm on each side, so the undersides of the arms need support */
 const bracket = (right: number, under = 25): Mesh => extrude(
   [[-10, 0], [10, 0], [10, under], [right, under], [right, 31], [-30, 31], [-30, under], [-10, under]], 30,
@@ -391,6 +394,14 @@ if (given.length) {
       ], { files: { "Metadata/model_settings.config": `<?xml version="1.0" encoding="UTF-8"?>\n<config>${
         [["table", held(0)], ["raft", held(3)], ["bed", ""]].map(([name, settings], i) => `<object id="${i + 1}"><metadata key="name" value="${name}"/>${settings}</object>`).join("")}</config>` } });
       return slotProblems(path);
+    }),
+    check("objects: a part in a frame of the same name is told apart, with layers, a raft and ironing of its own", async () => {
+      const beams = [[0, 1], [0, -1], [1, 0], [-1, 0]].map(([x, y], i) => ({ name: `beam ${i}`, mesh: raised(x ? block(5, 50, 2) : block(60, 5, 2), 0, 27.5 * x, 27.5 * y) }));
+      const settings = [{ raft_layers: 3 }, { layer_height: 0.12, ironing_type: "top" }].map((own, i) => `<object id="${i + 1}"><metadata key="name" value="clip"/>${Object.entries(own).map(([key, value]) => `<metadata key="${key}" value="${value}"/>`).join("")}</object>`);
+      const path = write("frame", [{ name: "clip", bodies: beams, transform: move(128, 128, 0) }, { name: "clip", mesh: block(15, 15, 2.4), transform: move(128, 128, 0) }],
+        { files: { "Metadata/model_settings.config": `<?xml version="1.0" encoding="UTF-8"?>\n<config>${settings.join("")}</config>` } });
+      const [notes, problems] = await Promise.all([open(path).then(advice), slotProblems(path)]);
+      return [...problems, .../^OrcaSlicer adds \d+ mm³ of rafts$/.test(notes.join()) ? [] : [`expected only a raft, got ${JSON.stringify(notes)}`]];
     }),
     check("paint: a cube in slot 1 with faces in slot 2 prints in both", async () => {
       const path = write("painted", [{ ...sample[1], transform: move(128, 128, 0) }]), files = readZip(path), model = "3D/3dmodel.model";

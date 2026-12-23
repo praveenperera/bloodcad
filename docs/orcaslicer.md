@@ -169,14 +169,19 @@ the G-code. The larger part and the file with two plates were a doll bassinet.
 downloads about 500 MB on the first run. It opens and slices sample files in
 OrcaSlicer and checks names, sizes, positions, filament slots, face colors, plates,
 settings, a modifier block, and paint. It also reads the G-code and
-finds bodies that their filament leaves out by 1 mm² or more on a layer, which takes up to two minutes
-for a large part. Lines of supports do not count as a part of a body, and layers that only
-supports have are skipped. A part on a raft is looked for on top of it. A face in the exact middle of a layer, where OrcaSlicer cuts, may
-start with this layer or the next one. A sheet of one layer between two such heights can get lost altogether, which the
-check reports. For your own files, notes pass on what OrcaSlicer warns about, such as a part that
-needs supports, and how much plastic supports take. Notes do not fail the check.
-It verifies that a wrong size, wrong slot,
-missing part, stroke that is too narrow, or lost setting is caught. Pass your own files to check them instead:
+finds bodies that their filament leaves out by 1 mm² or more on a layer. That takes seconds for most parts, and can
+take a few minutes for a high one that fills the bed.
+
+The G-code names the object that each line belongs to, so every object is judged by its own layers. Lines of supports,
+brims and ironing do not count. A part on a raft is looked for on top of it. A face in the exact middle of a layer,
+where OrcaSlicer cuts, may start with this layer or the next one. A sheet of one layer between two such heights can get
+lost altogether, which the check reports.
+
+For your own files, notes pass on what OrcaSlicer warns about, such as a part that needs supports, and how much plastic
+supports and rafts take. Notes do not fail the check.
+
+The samples verify that a wrong size, wrong slot, missing part, stroke that is too narrow, or lost setting is caught.
+Pass your own files to check them instead:
 
 ```sh
 verify/orca/check.sh

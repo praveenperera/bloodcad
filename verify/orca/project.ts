@@ -16,7 +16,8 @@ export type Part = {
   strokes: Map<string, { low: Point; high: Point }>;
 };
 export type Item = { name: string; plate: number; settings: Settings; filament: number; parts: Part[] };
-export type Project = { items: Item[]; plates: number };
+/** `settings` are those of everything that has none of its own */
+export type Project = { items: Item[]; plates: number; settings: Settings };
 
 // names that the file uses for bookkeeping, which are not print settings
 const bookkeeping = /^(name|matrix|source_.*|extruder|thumbnail.*)$/;
@@ -69,7 +70,7 @@ export function readProject(path: string): Project {
     return file.toString("utf8");
   };
   const model = text("3D/3dmodel.model"), config = text("Metadata/model_settings.config");
-  const area: string[] = JSON.parse(text("Metadata/project_settings.config")).printable_area;
+  const settings = JSON.parse(text("Metadata/project_settings.config")), area: string[] = settings.printable_area;
   const [width, depth] = [0, 1].map((axis) => Math.max(...area.map((corner) => +corner.split("x")[axis])));
   const loaded = new Map<string, Map<string, Mesh>>();
   const mesh = (file: string, id: string): Mesh => {
@@ -102,5 +103,5 @@ export function readProject(path: string): Project {
     });
     return { name: own.name, plate, settings: settingsOnly(own), filament: Number(own.extruder ?? 0), parts };
   });
-  return { items, plates: plates.length };
+  return { items, plates: plates.length, settings };
 }
