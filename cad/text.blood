@@ -14,7 +14,8 @@ namespace cad
     NeedsShaping { character: u32 }
     /// Nothing but spaces
     Blank
-    /// More than 10,000 characters
+    /// More than 10,000 characters, or more than 500,000 points around all letters. A coarser tolerance
+    /// needs fewer points
     TooLong
     /// Letters that overlap each other in one group of more than 10,000 points
     TooComplex
