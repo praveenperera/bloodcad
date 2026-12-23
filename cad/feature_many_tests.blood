@@ -87,3 +87,24 @@ test "a triangle is known again by its places" {
     assert count == 12
     for f in s.fresh_since(more) { assert !f }
 }
+
+test "a hole that is there already is not drilled again" {
+    // the drill has the facets of a cylinder of the same radius, also where it comes with a head
+    let rod = cylinder(2.0, 5.0)?
+    assert (try drill(rod, .{ at: ORIGIN, radius: 2.0 })) is .Err(.Shape(.Nothing))
+    let plate = cut(box(20.0, 20.0, 5.0)?, cylinder(2.0, 7.0, .{ at: v3(10.0, 10.0, -1.0) })?)?
+    assert (try drill(plate, .{ at: v3(10.0, 10.0, 0.0), radius: 2.0 })) is .Err(.Missed)
+    let barely = HoleMouth.Counterbore { radius: 2.005, depth: 2.0 }
+    assert (try drill(plate, .{ at: v3(10.0, 10.0, 5.0), axis: Z_AXIS.reversed(), radius: 2.0, mouth: barely })) is .Err(.BadSize)
+    let pi = std.f64.PI
+    for (mouth, gone) in [
+        (HoleMouth.Counterbore { radius: 7.0, depth: 2.0 }, pi * (49.0 - 4.0) * 2.0),
+        (HoleMouth.Countersink { radius: 7.0, degrees: 90.0 }, pi * 5.0 / 3.0 * (49.0 + 14.0 + 4.0) - pi * 4.0 * 5.0),
+    ] {
+        let made = drill(plate, .{ at: v3(10.0, 10.0, 5.0), axis: Z_AXIS.reversed(), radius: 2.0, mouth })?
+        assert near(plate.volume() - made.volume(), gone, 0.004 * gone)
+        assert sound(made) && made.shell_count() == 1 && made.euler() == 0
+        // only the head is new, so the wall of the hole keeps its corners
+        assert made.triangle_count() < plate.triangle_count() + 700
+    }
+}

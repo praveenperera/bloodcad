@@ -29,7 +29,8 @@ namespace cad
 ///
 /// With a depth or a head, the axis has to enter the solid at the mouth. One that leaves it there fails with
 /// `Backwards`, and a mouth inside the solid, or an axis along its surface, with `Buried`. brepjs has only the
-/// plain hole. A hole that misses the solid is refused, also when it does so only by its direction
+/// plain hole. A hole that misses the solid is refused, also when it does so only by its direction. A head that is
+/// wider than the hole by less than the tolerance fails with `BadSize`
 pub fn drill(s: Solid, options: DrillOptions) -> Solid fails { FeatureError } {
     let o = options
     if !(o.radius > SPECK && o.radius <= REACH) { fail .BadSize }
@@ -46,10 +47,10 @@ pub fn drill(s: Solid, options: DrillOptions) -> Solid fails { FeatureError } {
     match o.mouth {
         .Plain => {}
         .Counterbore { radius, depth } => {
-            if !(radius > o.radius && depth > SPECK && radius <= REACH && depth <= REACH) { fail .BadSize }
+            if !(radius > o.radius + o.tolerance.chord && depth > SPECK && radius <= REACH && depth <= REACH) { fail .BadSize }
         }
         .Countersink { radius, degrees } => {
-            if !(radius > o.radius && radius <= REACH) { fail .BadSize }
+            if !(radius > o.radius + o.tolerance.chord && radius <= REACH) { fail .BadSize }
             if !(degrees >= 10.0 && degrees <= 170.0) { fail .BadAngle }
         }
     }
@@ -66,7 +67,7 @@ pub fn drill(s: Solid, options: DrillOptions) -> Solid fails { FeatureError } {
     if !from_outside && !enters { s.has_part_in(core(try core(try cylinder(widest, end - ahead, .{ at: v3(0.0, 0.0, ahead), tolerance: o.tolerance }))?.moved(place))?)? }
     let above = if from_outside { low - 1.0 } else { -s.standing_over(place, widest, low, o.tolerance)? }
     let start = if o.depth is .None { low - 1.0 } else { above }
-    // one outline turned around the axis, so that the head and the hole below it have the same facets
+    // the outline of the tool, from its axis around it and back
     let side: Vec<V2> = [v2(0.0, start)]
     if o.mouth is .Plain || above - start > SPECK { side.push(v2(o.radius, start)) }
     let foot = start
@@ -93,8 +94,57 @@ pub fn drill(s: Solid, options: DrillOptions) -> Solid fails { FeatureError } {
         foot = end
     }
     side.push(v2(0.0, foot))
-    let upright = core(try revolve(core(try Profile.new(core(try Loop.polygon(side))?))?, 360.0, o.tolerance))?
+    let upright = core(try stepped_rod(side, o.tolerance))?
     s.without(core(try upright.moved(place))?)?
+}
+
+/// A rod around the z axis with steps and cones, from an outline that begins and ends on the axis
+///
+/// Each of its rings is that of a `cylinder` with that radius, where `revolve` gives all as many points as the widest
+/// one needs. So a drill of the same radius as a hole that is there already takes nothing from its wall
+fn stepped_rod(side: [V2], tolerance: Tolerance) -> Solid fails { ShapeError } {
+    let soup = Soup { points: [], corners: [] }
+    let rings: Vec<Vec<u64>> = []
+    for p in side {
+        let first = soup.points.len()
+        if p.x == 0.0 { soup.points.push(v3(0.0, 0.0, p.y)) }
+            else { for q in Profile.new(Loop.circle(p.x)?)?.faceted(tolerance)?.shape.loops[0] { soup.points.push(v3(q.x, q.y, p.y)) } }
+        rings.push([k for k in first..soup.points.len()])
+    }
+    for e in 1..side.len() {
+        soup.begin(Curve.Line { from: side[e - 1], to: side[e] }.turned_surface())
+        let (a, b) = (rings[e - 1].clone(), rings[e].clone())
+        let (n, m) = (a.len(), b.len())
+        if n > 1 && m > 1 && side[e - 1].y == side[e].y {
+            // a flat ring, whose two circles may have different numbers of points. The inner one is a hole
+            let up = side[e].x < side[e - 1].x
+            let (outer, inner) = if up { (a, b) } else { (b, a) }
+            let ids = outer.clone()
+            for k in 0..inner.len() { ids.push(inner[inner.len() - 1 - k]) }
+            let loops: Vec<Vec<V2>> = [
+                [v2(soup.points[k].x, soup.points[k].y) for k in ids[0..outer.len()]],
+                [v2(soup.points[k].x, soup.points[k].y) for k in ids[outer.len()..ids.len()]],
+            ]
+            let t = Region.new(loops)?.triangles()
+            for k in 0..(t.len() / 3) {
+                let (p, q, r) = (ids[t[3 * k]], ids[t[3 * k + 1]], ids[t[3 * k + 2]])
+                if up { soup.triangle(p, q, r) } else { soup.triangle(p, r, q) }
+            }
+            continue
+        }
+        let (i, k): (u64, u64) = (0, 0)
+        while i < (if n > 1 { n } else { 0u64 }) || k < (if m > 1 { m } else { 0u64 }) {
+            // the ring that is behind goes on
+            if m == 1 || k == m || n > 1 && i < n && (i + 1) * m <= (k + 1) * n {
+                soup.triangle(a[i], a[(i + 1) % n], b[k % m])
+                i += 1
+            } else {
+                soup.triangle(a[i % n], b[(k + 1) % m], b[k])
+                k += 1
+            }
+        }
+    }
+    (move soup).to_solid()?
 }
 
 /// The solid without the tool, which has to take something away
