@@ -10,7 +10,8 @@ namespace cad
     /// From a grid with cells of this size in mm
     Grid {
         cell: f64
-        /// No place on a new face is farther than this from its right place, in mm
+        /// No place on a new face is farther than this from its right place, in mm. The facets of the old faces say
+        /// where that is
         error: f64
         /// How far the narrow parts that are missing reach from the new faces, in mm, or 0 if nothing more
         /// than a cell away is missing
@@ -66,7 +67,7 @@ fn GridLayer.side(l: GridLayer) -> f64 { if l == .Around || l == .Grown { 1.0 } 
 
 /// Hollows any solid out, also where `shell` refuses
 ///
-/// Goes the way of `shell` first. Where that fails with `TooLarge` or `Tangled`, would take minutes, or makes a solid
+/// Goes the way of `shell` first. Where that fails with `TooLarge` or `Tangled`, could take a minute, or makes a solid
 /// that no file can hold, the hollow comes from a grid, and everything outside stays exact. `Walled.way` says which
 /// one it was
 ///
@@ -114,7 +115,7 @@ needs { std.tasks.Tasks } fails { ImplicitError } {
     s.layer_on_grid(kept, what, depth, cell)?
 }
 
-/// What `shell`, `shell_around` and `offset` build, or `TooLarge` if that would take minutes
+/// What `shell`, `shell_around` and `offset` build, or `TooLarge` if that could take a minute or more
 fn Solid.exact_layer(s: Solid, move kept: Vec<bool>, what: GridLayer, depth: f64, tolerance: Tolerance) -> Solid fails { FeatureError } {
     let l = Layer.checked(s, kept, what.side(), depth, tolerance)?
     Layer { effort: .Limited, ..l }.made_into(match what { .Wall => .Wall, .Around => .Around, .Grown => .Grown, .Shrunk => .Shrunk })?

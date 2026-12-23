@@ -279,7 +279,7 @@ fn tool_grip() -> Vec<Piece> needs { std.tasks.Tasks } fails { cad.ShapeError, c
     // seen from the front, and as deep as the middle of the handle
     let front = cad.Plane.new(cad.v3(0.0, 2.0, 60.0), cad.X_AXIS, cad.Y_AXIS.reversed())?
     let rim = cad.Loop.rounded_rectangle(20.0, 80.0, 6.0)?.drawing()?
-    // `offset` refuses the handle with its round ends
+    // `offset` takes a minute for the handle with its round ends
     let (step, floor) = (cad.any_offset(whole, -1.8)?.solid, cad.any_offset(whole, -3.0)?.solid)
     let pad = cad.intersect(cad.cut(whole, floor)?, rim.on(front).extrude(20.0)?)?
     let lip = cad.intersect(cad.cut(step, floor)?, rim.offset(1.0)?.on(front).extrude(20.0)?)?
@@ -308,7 +308,7 @@ fn domed_block() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
 /// `sensor-housing`: a shell with a domed top, posts under it, and a bottom plate that clicks in
 fn sensor_housing() -> Vec<Piece> needs { std.tasks.Tasks } fails { cad.ShapeError, cad.DrawingError, cad.FeatureError, cad.ImplicitError } {
     let outline = cad.Loop.rounded_rectangle(90.0, 60.0, 12.0)?.drawing()?
-    // `shell` refuses the domed block
+    // `shell` takes more than a minute for the domed block
     let block = domed_block()?
     let housing = cad.any_shell(block, block.faces_at([cad.ORIGIN])?, 2.0)?.solid
     let slots: Vec<cad.Affine2> = [cad.Affine2.shift(5.0 * (i.to_f64() - 3.0), 0.0) for i in 0..7u64]

@@ -11,9 +11,15 @@ fn add_features(mut r: Report) {
     r.case("fillet-that-grows", try feature_fillet_that_grows())
     r.case("chamfer-every-edge", try feature_chamfer_every_edge())
     r.case("chamfer-rim-of-a-hole", try feature_chamfer_rim_of_a_hole())
+    r.case("fillet-half-a-rod", try feature_fillet_half_a_rod())
+    r.case("chamfer-half-a-rod", try feature_chamfer_half_a_rod())
+    r.case("fillet-a-half-round-pocket", try feature_fillet_a_half_round_pocket())
+    r.case("fillet-the-rim-of-a-lens", try feature_fillet_the_rim_of_a_lens())
     r.case("chamfer-by-an-angle", try feature_chamfer_by_an_angle())
     r.case("shell-open-box", try feature_shell_open_box())
     r.case("shell-open-cylinder", try feature_shell_open_cylinder())
+    r.case("shell-a-pipe-tee", try feature_shell_a_pipe_tee())
+    r.case("shell-a-rounded-tee", try feature_shell_a_rounded_tee())
     r.case("offset-outward", try feature_offset_outward())
     r.case("offset-inward", try feature_offset_inward())
     r.case("thicken-a-face", try feature_thicken_a_face())
@@ -120,6 +126,35 @@ fn feature_fillet_of_a_drilled_bar() -> Found fails { Refused } {
     let s = need(try cad.cut(bar, need(try cad.cylinder(6.0, 50.0, .{ centered: true, axis: cad.X_AXIS }))?))?
     one(need(try cad.fillet(s, edges(s, [cad.v3(20.0, 0.0, 6.0)])?, 2.0))?)?
 }
+/// Half of a rod with a radius of 10
+fn half_rod(height: f64) -> cad.Solid fails { Refused } {
+    let half = need(try cad.box(20.0, 40.0, 40.0, .Corner(cad.v3(0.0, -20.0, -20.0))))?
+    need(try cad.intersect(need(try cad.cylinder(10.0, height))?, half))?
+}
+/// Places on all edges of half a rod
+fn half_rod_edges(height: f64) -> Vec<cad.V3> {
+    let out: Vec<cad.V3> = [cad.v3(0.0, 10.0, 0.5 * height), cad.v3(0.0, -10.0, 0.5 * height)]
+    for z in [0.0f64, height] { for x in [0.0f64, 10.0] { out.push(cad.v3(x, 0.0, z)) } }
+    out
+}
+fn feature_fillet_half_a_rod() -> Found fails { Refused } {
+    let s = half_rod(8.0)?
+    one(need(try cad.fillet(s, edges(s, half_rod_edges(8.0))?, 1.0))?)?
+}
+fn feature_chamfer_half_a_rod() -> Found fails { Refused } {
+    let s = half_rod(8.0)?
+    one(need(try cad.chamfer(s, edges(s, half_rod_edges(8.0))?, .Even(1.0)))?)?
+}
+fn feature_fillet_a_half_round_pocket() -> Found fails { Refused } {
+    let plate = need(try cad.box(30.0, 40.0, 8.0, .Corner(cad.v3(-10.0, -20.0, -3.0))))?
+    let s = need(try cad.cut(plate, half_rod(20.0)?))?
+    let at = [cad.v3(0.0, 10.0, 2.0), cad.v3(0.0, -10.0, 2.0), cad.v3(0.0, 0.0, 0.0), cad.v3(10.0, 0.0, 0.0)]
+    one(need(try cad.fillet(s, edges(s, at)?, 1.0))?)?
+}
+fn feature_fillet_the_rim_of_a_lens() -> Found fails { Refused } {
+    let s = need(try cad.intersect(need(try cad.cylinder(10.0, 8.0))?, need(try cad.cylinder(10.0, 8.0, .{ at: cad.v3(8.0, 0.0, 0.0) }))?))?
+    one(need(try cad.fillet(s, edges(s, [cad.v3(-2.0, 0.0, 8.0), cad.v3(10.0, 0.0, 8.0)])?, 1.0))?)?
+}
 fn feature_fillet_that_grows() -> Found fails { Refused } {
     let s = block(6.0, 4.0, 2.0)?
     let stops: Vec<cad.FilletStop> = [cad.FilletStop { share: 0.0, radius: 0.4 }, cad.FilletStop { share: 1.0, radius: 1.0 }]
@@ -145,6 +180,19 @@ fn feature_shell_open_box() -> Found fails { Refused } {
 fn feature_shell_open_cylinder() -> Found fails { Refused } {
     let s = rod(3.0, 5.0)?
     one(need(try cad.shell(s, faces(s, [cad.v3(0.0, 0.0, 5.0)])?, 0.4))?)?
+}
+/// Opens all three ends of a pipe tee
+fn piped(s: cad.Solid) -> Found fails { Refused } {
+    one(need(try cad.shell(s, faces(s, [cad.v3(0.0, 0.0, 40.0), cad.v3(-30.0, 0.0, 0.0), cad.v3(30.0, 0.0, 0.0)])?, 1.2))?)?
+}
+fn pipe_tee() -> cad.Solid fails { Refused } {
+    let bar = need(try cad.cylinder(10.0, 60.0, .{ centered: true, axis: cad.X_AXIS }))?
+    need(try cad.union(bar, need(try cad.cylinder(6.0, 40.0))?))?
+}
+fn feature_shell_a_pipe_tee() -> Found fails { Refused } { piped(pipe_tee()?)? }
+fn feature_shell_a_rounded_tee() -> Found fails { Refused } {
+    let s = pipe_tee()?
+    piped(need(try cad.fillet(s, need(try s.edges_at([cad.v3(6.0, 0.0, 10.0)]))?, 2.0))?)?
 }
 fn feature_offset_outward() -> Found fails { Refused } {
     one(need(try cad.offset(block(6.0, 5.0, 4.0)?, 0.5))?)?

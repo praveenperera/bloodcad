@@ -124,7 +124,7 @@ test "a small hollow is no crumb" {
     provide { std.tasks.PoolTasks } {
         let rod = cylinder(2.0, 4.0, .{ centered: true, tolerance: Tolerance.new(0.05, 15.0)? })?
         let rods = union(rod, rod.moved(Affine.turn_x(90.0))?)?
-        let made = any_hollow(rods, 1.2, Tolerance.standard(), .Some(0.6))?
+        let made = rods.layer_on_grid(every_face(rods), .Wall, 1.2, .Some(0.6))?
         assert made.way is .Grid { .. } && made.solid.shell_count() == 2
         assert sound(made.solid) && made.solid.volume() < rods.volume() - 1.0
     }
