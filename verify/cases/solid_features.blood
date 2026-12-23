@@ -336,6 +336,9 @@ fn feature_slices() -> Found fails { Refused } {
     let planes = [need(try cad.Plane.named(.Xy, 1.5))?, need(try cad.Plane.named(.Yz, 1.5))?, need(try cad.Plane.facing(cad.v3(4.0, 2.0, 2.0), direction(1.0, 0.0, 2.0)?))?]
     let all = need(try part.sections(planes))?
     let f = Found.new().value("count", .Count(all.len().to_i64()))
-    for i in 0..all.len() { f = (move f).value("area-$i", .Area(all[i].drawing().area())) }
+    for i in 0..all.len() {
+        let cut = all[i].drawing()
+        f = (move f).value("area-$i", .Area(cut.area())).value("edge-$i", .Length(cut.edge_length()))
+    }
     f
 }

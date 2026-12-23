@@ -1,5 +1,5 @@
 import {
-  box, boss, booleanPipeline, chamfer, circularPattern, complexExtrude, convexHull, draft, drill, faceFinder, getSolids, getWires, gridPattern, hull, line, linearPattern, makePlane, measureArea, minkowski, mirrorJoin, moveFaces, multiSectionSweep, offset, pocket, rectangularPattern, removeFaces, resize, roof, sectionToFace, shell, slice, split, stretch, sweep, thicken, thread, threePointArc, twistExtrude, variableFillet, wire, cone, cut, cutAll, createNamedPlane, createPlane, cylinder, DEG2RAD, draw, drawCircle, drawEllipse, drawingToSketchOnPlane, edgeFinder, ellipsoid, extrude, fillet, fuse, fuseAll,
+  box, boss, booleanPipeline, chamfer, circularPattern, complexExtrude, convexHull, draft, drill, faceFinder, getSolids, getWires, gridPattern, hull, line, linearPattern, makePlane, measureArea, measureLength, minkowski, mirrorJoin, moveFaces, multiSectionSweep, offset, pocket, rectangularPattern, removeFaces, resize, roof, sectionToFace, shell, slice, split, stretch, sweep, thicken, thread, threePointArc, twistExtrude, variableFillet, wire, cone, cut, cutAll, createNamedPlane, createPlane, cylinder, DEG2RAD, draw, drawCircle, drawEllipse, drawingToSketchOnPlane, edgeFinder, ellipsoid, extrude, fillet, fuse, fuseAll,
   getBounds, intersect, loft, polyhedron, revolve, rotate, sketchExtrude, sketchRevolve, sphere, torus, translate, unwrap, type Drawing,
 } from "brepjs/quick";
 import { area, count } from "../measure.ts";
@@ -143,8 +143,10 @@ export default {
     const part = unwrap(cut(box(9, 5, 4), cylinder(1.4, 12, { at: [4, 2, -3] })));
     const planes = [unwrap(createNamedPlane("XY", 1.5)), unwrap(createNamedPlane("YZ", 1.5)), createPlane([4, 2, 2], null, [1, 0, 2])];
     const all = unwrap(slice(part, planes)), size = (i: number) => area(unwrap(measureArea(unwrap(sectionToFace(part, planes[i]!)))));
-    return { values: { count: count(all.length), "area-0": size(0), "area-1": size(1), "area-2": size(2) } };
-  }, { loose: { Area: 0.02, why: "the hole has facets within 0.01 mm" } }),
+    // the edges come from the slices themselves, and no two of the three are equally long
+    const edge = (i: number) => ({ kind: "Length" as const, value: unwrap(measureLength(all[i]!)) });
+    return { values: { count: count(all.length), "area-0": size(0), "area-1": size(1), "area-2": size(2), "edge-0": edge(0), "edge-1": edge(1), "edge-2": edge(2) } };
+  }, { loose: { Area: 0.02, Length: 0.01, why: "the hole has facets within 0.01 mm" } }),
   "draft-four-sides": single(() => { const s = box(6, 5, 4); return unwrap(draft(s, faceFinder().findAll(s).filter((f) => getBounds(f).zMax - getBounds(f).zMin > 3), { pullDirection: [0, 0, 1], neutralPlane: [0, 0, 1], angle: -3 })); }),
   "minkowski-with-a-ball": single(() => unwrap(minkowski(box(4, 3, 2), sphere(0.5)))),
   "chamfer-with-two-distances": single(() => { const s = slab(); return unwrap(chamfer(s, edge(s), [0.4, 0.8])); }),
