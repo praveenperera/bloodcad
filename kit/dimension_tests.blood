@@ -38,6 +38,8 @@ test "a model gets its text and its choice" {
         assert size_with(["text= Øé ", "note=abc", "lettering=cut-through"])? == (20.0, 13.0, 3.0)
         assert size_with(["text=x=y", "lettering=engraved"])? == (30.0, 10.0, 2.0)
         assert size_with(["note="])? == (70.0, 10.0, 1.0)
+        // blanks that ASCII does not have, around a text and in place of one
+        assert size_with(["text=\u{a0}A b\u{3000}\t", "note=\u{2003}"])? == (30.0, 10.0, 1.0)
     }
 }
 

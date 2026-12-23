@@ -238,7 +238,7 @@ fn inside(box: cad.Bounds) -> str {
 
 /// Hanging faces that share corners
 @derive(Copy) struct Overhang { area: f64, box: cad.Bounds }
-/// A place below this area is a leftover of rounding, in mm2
+/// A place below this area is a leftover of rounding, unless there are no others, in mm2
 const SPECK_OF_OVERHANG: f64 = 0.01
 
 /// The places where faces hang that `Solid.overhang` counts
@@ -270,7 +270,8 @@ fn overhangs(s: cad.Solid) -> Vec<Overhang> {
             out.push(face)
         }
     }
-    [o for o in out if o.area >= SPECK_OF_OVERHANG]
+    let clear = [o for o in out if o.area >= SPECK_OF_OVERHANG]
+    if clear.is_empty() { out } else { clear }
 }
 
 /// A closed surface that faces outward

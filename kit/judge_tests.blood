@@ -89,6 +89,9 @@ test "each fault of a single part is found with its measured value" {
         let _ = speck.part("ledge", ledge)?
         assert found(speck)?.is_empty()
         assert is_fault(fault(mushroom, .{ most_overhang: .Some(299.0) })?, .Overhang, .Failed, 300.0)
+        // a part that allows none is told where even a speck is
+        let nib = cad.union(block(10.0, 10.0, 10.0, cad.v3(0.0, 0.0, 5.0))?, block(1.08, 0.08, 1.0, cad.v3(4.54, 0.0, 5.5))?)?
+        assert fault(nib, .{ most_overhang: .Some(0.0) })?.text.contains("Those faces lie inside 0.08 x 0.08 x 0 mm around (5.04, 0, 5)")
         let turned = Design.new(Printer.unmeasured())
         let _ = turned.part("mushroom", mushroom, .{ print: cad.Affine.turn_x(180.0) })?
         assert found(turned)?.is_empty()

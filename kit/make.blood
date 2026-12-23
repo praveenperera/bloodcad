@@ -85,11 +85,11 @@ fn shaped<M: Model>(declared: Declared, values: Map<str, Value>, printer: Printe
         .Stopped(name) => problem(.NoShape, M.id(), "a step gave no shape: $name")
     }
     if failed.kind != .NoShape { fail failed }
-    fail problem(.NoShape, failed.subject, "${failed.reason}. ${declared.blame(values, printer, files)}")
+    fail problem(.NoShape, failed.subject, "${failed.reason}. ${declared.blame<M>(values, printer, files)}")
 }
 
 /// Says which changed values break the model, by trying each one at its default
-fn Declared.blame(declared: Declared, values: Map<str, Value>, printer: Printer, files: [File]) -> str needs { Builder } {
+fn Declared.blame<M: Model>(declared: Declared, values: Map<str, Value>, printer: Printer, files: [File]) -> str needs { Builder } {
     let changed = [s.clone() for s in declared.specs if (values.lookup(s.name) ?? s.range.default()) != s.range.default()]
     let blamed: Vec<str> = []
     for s in changed {
@@ -98,7 +98,7 @@ fn Declared.blame(declared: Declared, values: Map<str, Value>, printer: Printer,
         if attempt(Chosen { declared: declared.clone(), values: others, files: files.to_vec() }, printer) is .Built(_) { blamed.push("${s.name} at its default, ${s.range.show(s.range.default())}") }
     }
     if !blamed.is_empty() { return "It works with ${std.text.join(blamed, ", or with ")}" }
-    let wrong = if files.is_empty() { "the model is wrong" } else { "the model is wrong, or a file that it needs: ${std.text.join([f.path.clone() for f in files], ", ")}" }
+    let wrong = if files.is_empty() { "the model is wrong" } else { "the model is wrong, or a file that it needs: ${std.text.join([std.path.join(M.folder(), f.path) for f in files], ", ")}" }
     if changed.is_empty() { return "All dimensions have their defaults, so $wrong" }
     if attempt(Chosen { declared: declared.clone(), values: Map.new(), files: files.to_vec() }, printer) is .Built(_) {
         "Several of the changed dimensions do not go together: ${std.text.join([s.name.clone() for s in changed], ", ")}"

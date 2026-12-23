@@ -278,7 +278,7 @@ fn Spec.parse(s: Spec, text: str) -> Value fails { Error } {
             .Fits(fit)
         }
         .Text { max_len, may_be_empty, .. } => {
-            let line = text.trim()
+            let line = without_blanks(text)
             let at: u64 = 0
             for c in line.chars() {
                 at += 1
@@ -286,7 +286,7 @@ fn Spec.parse(s: Spec, text: str) -> Value fails { Error } {
                 if !can_show(c) { fail problem(.WrongValue, s.name, "character $at, ${code(c)}, cannot be shown. It takes ${s.range.text()}") }
             }
             if at > max_len { fail problem(.OutOfRange, s.name, "$told has $at characters, but it takes ${s.range.text()}") }
-            if !may_be_empty && [c for c in line.chars()].all({ c => is_blank(c) }) { fail problem(.WrongValue, s.name, "it is empty, but it takes ${s.range.text()}") }
+            if at == 0 && !may_be_empty { fail problem(.WrongValue, s.name, "it is empty, but it takes ${s.range.text()}") }
             .Text(line.clone())
         }
         .OneOf { names, .. } => {
@@ -306,6 +306,20 @@ fn can_show(c: u32) -> bool {
         (0xfeff, 0xfeff), (0xffa0, 0xffa0), (0xfff0, 0xffff), (0x1bca0, 0x1bca3), (0x1d173, 0x1d17a),
     ]
     c < 0xe0000 && !hidden.to_vec().any({ span => c >= span.0 && c <= span.1 })
+}
+/// A text without the blanks around it, which `trim` does only for those of ASCII
+fn without_blanks(text: str) -> str {
+    let at: u64 = 0
+    let (from, to) = (text.len(), 0u64)
+    for c in text.chars() {
+        let end = at + if c < 0x80 { 1u64 } else if c < 0x800 { 2 } else if c < 0x10000 { 3 } else { 4 }
+        if !is_blank(c) && !(c >= 0x9 && c <= 0xd) {
+            from = std.num.min(from, at)
+            to = end
+        }
+        at = end
+    }
+    if to == 0 { "" } else { text[from..to].clone() }
 }
 /// Whether a character only leaves room
 fn is_blank(c: u32) -> bool {

@@ -91,7 +91,7 @@ test "a file that is no font is refused by name" {
                 kit.Error { subject, reason, .. } => "$subject: $reason"
                 _ => ?
             }
-            std.test.assert_eq("told", told, "letters: the file is not a TTF or OTF font. $start, so the model is wrong, or a file that it needs: $FONT")
+            std.test.assert_eq("told", told, "letters: the file is not a TTF or OTF font. $start, so the model is wrong, or a file that it needs: models/nameplate/$FONT")
         }
     }
 }

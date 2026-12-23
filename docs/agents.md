@@ -208,7 +208,8 @@ fn soft_box() -> cad.Solid fails { kit.Error, cad.ShapeError, cad.FeatureError }
 ```
 
 - Letters, logos and parts from a file: `read` asks for the file with `d.file(path)`, and `build` gets
-  its bytes. `models/nameplate/` is a whole model with raised letters: [models.md](models.md#files-that-a-model-needs).
+  its bytes. `models/nameplate/` is a whole model that puts any text on a plate, raised or engraved:
+  [models.md](models.md#files-that-a-model-needs).
 
 ## Limits of the printer
 
