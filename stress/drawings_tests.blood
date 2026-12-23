@@ -34,10 +34,15 @@ test "pockets with leaning walls that went wrong before stay right" {
     assert pocket_judge(.Flush, 50063).solids == 1 && pocket_judge(.Flush, 50967).solids == 1
 }
 
-test "pockets with leaning walls have the volume of their offset outlines" {
-    for f in FLATS {
-        let own = flat_campaign(f.0, f.1, 1, 6, .Pockets)
-        assert own.faults == []
-        assert own.solids >= 2
-    }
+/// The test runs per family, as slow machines stop a test after 30 s
+fn pockets_hold(name: str, family: Flat) -> bool {
+    let own = flat_campaign(name, family, 1, 6, .Pockets)
+    own.faults == [] && own.solids >= 2
 }
+
+test "pockets with leaning walls have the volume of their offset outlines, on a grid" { assert pockets_hold("grid", .Grid) }
+test "pockets with leaning walls have the volume of their offset outlines, turned" { assert pockets_hold("turned", .Turned) }
+test "pockets with leaning walls have the volume of their offset outlines, flush" { assert pockets_hold("flush", .Flush) }
+test "pockets with leaning walls have the volume of their offset outlines, thin walls" { assert pockets_hold("walls", .Walls) }
+test "pockets with leaning walls have the volume of their offset outlines, many sizes" { assert pockets_hold("sizes", .Sizes) }
+test "pockets with leaning walls have the volume of their offset outlines, bent" { assert pockets_hold("bent", .Bent) }
