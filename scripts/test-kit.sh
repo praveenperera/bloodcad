@@ -109,7 +109,7 @@ blood build nameplate.main --dev -o nameplate
 run ./nameplate export lettering=inlaid --out two --step > /dev/null 2>&1
 "$root/verify/node_modules/.bin/node" "$root/verify/print.ts" two/parts.json two > bodies || { cat bodies; exit 1; }
 sound two
-step two nameplate plate
+step two nameplate plate.base plate.letters
 grep -q "OrcaSlicer reads .*plate.base in filament 1, plate.letters in filament 2" bodies
 rod 8 || { cat report-8; exit 1; }
 wait $small || { cat report-3; exit 1; }
