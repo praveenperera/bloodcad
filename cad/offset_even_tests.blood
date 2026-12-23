@@ -27,6 +27,22 @@ test "a round as large as the wall takes few pieces" {
     assert sound(made) && near(made.volume(), std.f64.PI * 81.0 * 14.0, 0.01 * made.area())
 }
 
+test "a piece around a whole body does not fill it" {
+    let ball = sphere(10.0)?
+    let l = whole_layer(ball, 2.0, Tolerance.standard())?
+    let p = l.plan()
+    // the surface of the hull is close to the ball everywhere, but its middle is 10 mm deep
+    let all = Vec.from_fn<u64>(ball.triangle_count()) { t => t }
+    assert l.convex_over(p, all, 1.0) is .None
+    // the one over a single facet is fine
+    assert l.convex_over(p, [0u64], 1.0) is .Some(_)
+    // facets on both sides that cancel each other out exactly
+    let block = box(10.0, 10.0, 10.0)?
+    let sides: Vec<(V3, V3, V3)> = [block.triangle_of(t) for t in 0..12u64]
+    let upper: Vec<(V3, V3, V3)> = [block.triangle_of(t) for t in 0..12u64 if block.normal(t).z > 0.0]
+    assert wraps(sides) && !wraps(upper)
+}
+
 test "tiny steps along a seam get no rounds" {
     let t = Tolerance.new(0.03, 12.0)?
     let s = waisted_handle(t)?

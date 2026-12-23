@@ -339,8 +339,9 @@ fn Layer.narrow_slab(l: Layer, p: LayerPlan, t: u64, mut out: Vec<Solid>) fails 
 
 /// The hull of some points, if it reaches no farther from the triangles of `base` than the points themselves
 ///
-/// One that bridges a hollow of the surface would leave a thicker wall there
+/// One that bridges a hollow of the surface would leave a thicker wall there, and one around a whole body would fill it
 fn Layer.convex_piece(l: Layer, points: [V3], base: [(V3, V3, V3)]) -> Option<Solid> {
+    if wraps(base) { return .None }
     let .Ok(made) = (try hull_points(points)) else { return .None }
     let corners: Vec<V3> = []
     for t in base { corners.push(t.0); corners.push(t.1); corners.push(t.2) }
@@ -353,6 +354,22 @@ fn Layer.convex_piece(l: Layer, points: [V3], base: [(V3, V3, V3)]) -> Option<So
     let nodes: Vec<(f64, u64)> = []
     for p in points { most = most.max(facets.nearest2(p, widest * widest, mut nodes).sqrt()) }
     if made.stays_near(facets, most + bridge) { .Some(made) } else { .None }
+}
+
+/// Whether triangles reach so far around a body that some face away from most of the others
+fn wraps(base: [(V3, V3, V3)]) -> bool {
+    let ways: Vec<V3> = []
+    let sum = ORIGIN
+    for t in base {
+        let n = t.1.minus(t.0).cross(t.2.minus(t.0)).unit()
+        // an edge stands for a triangle without an area
+        if n.len() == 0.0 { continue }
+        ways.push(n)
+        sum = sum.plus(n)
+    }
+    if ways.len() == 0 { return false }
+    // the last tenth leaves room for a half round and the triangles beside it
+    sum.len() < 1e-6 * ways.len().to_f64() || ways.any({ w => w.dot(sum) < -0.1 * sum.len() })
 }
 
 /// Whether corners and middles of all triangles are at most this far from some facets
