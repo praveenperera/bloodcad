@@ -8,7 +8,8 @@ fn step_of(id: str, m: Made) -> print.File fails { Error, print.Error } {
         let p = l.piece
         for b in p.bodies {
             let shape = b.shape.moved(p.assembly()) catch { e => fail problem(.NoShape, p.id, "it cannot go to its place in the STEP file (${why(e)})") }
-            parts.push(files.StepPart { name: step_name(p.id, if p.bodies.len() == 1 { p.id.clone() } else { "${p.id} ${b.id}" })?, shape })
+            let name = if p.bodies.len() == 1 { step_name(p.id, p.id)? } else { step_name(p.id, "${p.id} ${b.id}")? }
+            parts.push(files.StepPart { name, shape })
         }
     }
     let whole = step_name(id, id)?
