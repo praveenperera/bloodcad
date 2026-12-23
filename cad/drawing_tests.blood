@@ -27,6 +27,20 @@ test "booleans on drawings keep exact arcs" {
     assert (try a.common(drawing_disc(1.0, 20.0, 0.0)?)).err() == .Some(DrawingError.Nothing)
 }
 
+/// The example of docs/drawings.md
+test "a frame with screw holes has the area of its parts" {
+    let plate = Loop.rectangle(60.0, 40.0)?.drawing()?.fillet(6.0)?
+    let ring = plate.cut(plate.offset(-5.0)?)?
+    let screw = Loop.circle(1.6)?.drawing()?
+    let holes = screw.copies([Affine2.shift(27.5, 0.0), Affine2.shift(-27.5, 0.0), Affine2.shift(0.0, 17.5), Affine2.shift(0.0, -17.5)])?
+    let made = ring.cut(holes)?
+    let pi = std.f64.PI
+    let wanted = 2400.0 - (4.0 - pi) * 36.0 - (1500.0 - (4.0 - pi)) - 4.0 * pi * 2.56
+    assert near(made.area(), wanted, 1e-9) && made.loops().len() == 6
+    let s = made.extrude(2.0)?
+    assert near(s.volume(), 2.0 * wanted, 1.0) && sound(s)
+}
+
 test "edges on each other join, vanish or are refused" {
     let a = drawing_plate(4.0, 2.0)?
     let beside = a.moved(Affine2.shift(4.0, 0.0))?

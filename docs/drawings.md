@@ -1,0 +1,85 @@
+# Curves and drawings
+
+Everything flat is made of lines, circular and elliptical arcs, and cubic Bezier
+curves. They stay exact until a solid is made, which cuts them into facets.
+
+| Type | What it is |
+| --- | --- |
+| `Curve` | One edge |
+| `Path` | An open chain of curves, drawn like with a pen |
+| `Loop` | A closed chain |
+| `Profile` | One outline with its holes |
+| `Drawing` | One or more profiles that lie apart. It is never empty |
+| `Sheet` | A drawing on a plane in space |
+| `Wire` | A chain of curves in space, such as a helix |
+
+This frame has round corners and four screw holes:
+
+```blood
+fn frame() -> cad.Solid fails { cad.ShapeError, cad.DrawingError } {
+    let plate = cad.Loop.rectangle(60.0, 40.0)?.drawing()?.fillet(6.0)?
+    let ring = plate.cut(plate.offset(-5.0)?)?
+    let screw = cad.Loop.circle(1.6)?.drawing()?
+    let holes = screw.copies([
+        cad.Affine2.shift(27.5, 0.0), cad.Affine2.shift(-27.5, 0.0),
+        cad.Affine2.shift(0.0, 17.5), cad.Affine2.shift(0.0, -17.5),
+    ])?
+    ring.cut(holes)?.extrude(2.0)?
+}
+```
+
+## Draw
+
+- `Path.start` puts the pen down. `line_to`, `arc_through`, `tangent_arc_to`,
+  `sagitta_arc_to`, `bulge_arc_to`, `ellipse_to`, `cubic_to`, `smooth_to`,
+  `through` and others draw. Most have a form without `_to` that takes a
+  distance from the pen
+- `cut_corner` rounds, bevels or opens up the corner before the last edge. A
+  dogbone lets a square part fit into a corner that a round tool cut
+- `Path.close` closes the path with a line, `close_mirrored` with its mirror
+  image, and `close_cut` with a cut corner
+- `Loop.rectangle`, `rounded_rectangle`, `soft_rectangle`, `circle`, `ellipse`,
+  `polysides` and `polygon` are ready shapes around the origin
+- `Path.along` follows a function, and `Loop.through` runs smoothly through
+  points
+
+## Change
+
+- `join`, `cut` and `common` combine drawings, and `join_all` and `cut_all` take
+  many at once. Lines, arcs and Beziers stay what they are
+- `offset` moves all edges outward, or inward when negative. Parts join, split
+  and vanish as they should. `CornerJoin` picks round, beveled or sharp corners
+- `fillet` and `chamfer` cut every corner that has one, and `cut_corners_where`
+  only the ones that you pick
+- `moved` takes an `Affine2`: `shift`, `turn_about`, `scale`, `mirror` or
+  `stretch`. `copies` makes a pattern
+
+`area`, `bounds`, `edge_length`, `distance`, `side_of` and `svg_path` tell about
+a drawing. `Curve` can be measured, split, trimmed, offset and asked where it
+meets another one.
+
+## Make a solid
+
+- `Drawing.extrude` goes up from the x-y plane
+- `Drawing.on(plane)` gives a `Sheet`, which has `extrude`, `extrude_by` for a
+  slanted way, `revolve` and `loft`
+- `Solid.sheet` gives the outline of flat faces, for a lip or a pocket that
+  follows them. `Sheet.fitted` stretches a drawing over a face
+- `Solid.punch` cuts a sheet into a solid, all the way or to a depth, and with
+  walls that lean
+
+## Limits
+
+- An offset or `as_arcs` turns ellipses and Beziers into smooth chains of arcs
+  within 0.0001 mm. Lines and circles stay exact
+- Outlines that meet in a single corner fail with `Touching`, because the solid
+  would hang together along a line
+- Points closer than 0.00002 mm become one. Strips thinner than about 0.01 mm
+  can be refused, as facets on both sides would cross
+- A sheet is always flat, and a drawing cannot follow a curved face
+- `Sheet.loft` needs the same number of outlines, holes and edges in every
+  sheet. A draft in `punch` works for corners between lines and for smooth joints
+- Curves through points are exact at every point. There is no smoothing of noisy
+  points
+
+[kernel.md](kernel.md) says how often random hard drawings go wrong.
