@@ -139,6 +139,19 @@ pub fn TrimmedBody.off(b: TrimmedBody, tolerance: Tolerance = Tolerance.standard
     most
 }
 
+/// The box around the edges, also when they do not make a solid. A round face can reach beyond it
+///
+/// An edge whose curve does not lead to its corners counts with its corners only. `None` when there is no edge
+pub fn TrimmedBody.span(b: TrimmedBody) -> Option<Bounds> {
+    let places: Vec<V3> = []
+    for e in b.edges {
+        if e.from >= b.corners.len() || e.to >= b.corners.len() { continue }
+        places.append_move([b.corners[e.from], b.corners[e.to]])
+        if (try e.between(b.corners, Tolerance.standard())).ok() is .Some(way) { places.append_move(way) }
+    }
+    if places.is_empty() { .None } else { .Some(Bounds.of(places)) }
+}
+
 /// The points so far, and the numbers of those along each edge
 struct TrimmedWork { points: Vec<V3>, ways: Vec<Vec<u64>>, tolerance: Tolerance }
 

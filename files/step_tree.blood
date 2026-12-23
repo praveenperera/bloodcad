@@ -1,0 +1,385 @@
+namespace files
+
+/// Every body of a file with its places, in the order of the assembly
+struct StepTree { leaves: Vec<StepLeaf>, unit: f64 }
+
+/// The record of a body. `scale` turns its lengths into millimeters and `angle` its angles into degrees
+struct StepLeaf { id: u64, name: str, places: Vec<cad.Placement>, scale: f64, angle: f64, fault: Option<StepFault> }
+
+/// A list of shapes that the file places as one, such as those of a part
+struct StepGroupRead { items: Vec<u64>, scale: f64, angle: f64, name: str, below: Vec<StepBelow>, is_below: bool }
+/// Another group inside of a group, by its number
+struct StepBelow { group: u64, name: str, place: Option<cad.Placement> }
+
+/// Most places of all bodies together
+const STEP_PLACES: u64 = 100_000
+
+/// The bodies that a file places, and those that it only holds
+fn StepBook.tree(b: StepBook) -> StepTree fails { cad.ImportError } {
+    // representations with the same shapes, such as that of a part and that of its body, are one group
+    let shapes: Vec<u64> = []
+    for w in b.words.keys_view() { if w.ends_with("SHAPE_REPRESENTATION") && !w.starts_with("CONTEXT") { for id in b.all(w) { shapes.push(id) } } }
+    let mapped: Vec<u64> = b.all("REPRESENTATION_MAP")
+    for m in mapped {
+        let r = b.ref(b.only(m)?, 1)?
+        if !shapes.contains(r) { shapes.push(r) }
+    }
+    shapes.sort()
+    let number: Map<u64, u64> = Map.new()
+    for i in 0..shapes.len() { number.insert(shapes[i], i) }
+    let same = Vec.from_fn<u64>(shapes.len()) { i => i }
+    for id in b.all("SHAPE_REPRESENTATION_RELATIONSHIP") {
+        let e = b.only(id)?
+        let (p, q) = (b.ref(e, 2)?, b.ref(e, 3)?)
+        if number.lookup(p) is .Some(i) && number.lookup(q) is .Some(j) {
+            let (x, y) = (step_root(same, i), step_root(same, j))
+            same[std.num.max(x, y)] = std.num.min(x, y)
+        }
+    }
+    let groups: Vec<StepGroupRead> = [StepGroupRead { items: [], scale: 0.0, angle: 0.0, name: "", below: [], is_below: false } for _ in shapes]
+    let units: Map<u64, (f64, f64)> = Map.new()
+    // the unit of each item, as the parts of a group may differ in it
+    let unit_of: Map<u64, (f64, f64)> = Map.new()
+    for i in 0..shapes.len() {
+        let e = b.only(shapes[i])?
+        let context = b.ref(e, 2)?
+        let unit = units.lookup(context) ?? b.units(context)?
+        units.insert(context, unit)
+        let g = step_root(same, i)
+        if groups[g].scale == 0.0 {
+            groups[g].scale = unit.0
+            groups[g].angle = unit.1
+        }
+        for item in b.refs(e, 1)? {
+            if !groups[g].items.contains(item) { groups[g].items.push(item) }
+            unit_of.insert(item, unit)
+        }
+    }
+    let part_of: Map<u64, u64> = Map.new()
+    for id in b.all("SHAPE_DEFINITION_REPRESENTATION") {
+        let e = b.only(id)?
+        let .Some(i) = number.lookup(b.ref(e, 1)?) else { continue }
+        let about = b.only(b.ref(e, 0)?)?
+        if about.word != "PRODUCT_DEFINITION_SHAPE" { continue }
+        let part = b.ref(about, 2)?
+        if b.word(part) != "PRODUCT_DEFINITION" { continue }
+        part_of.insert(step_root(same, i), part)
+        groups[step_root(same, i)].name = b.part_name(part)?
+    }
+    // what the file says about a placed part besides its place
+    let about: Map<u64, (str, u64)> = Map.new()
+    for id in b.all("CONTEXT_DEPENDENT_SHAPE_REPRESENTATION") {
+        let e = b.only(id)?
+        let use_id = b.ref(b.only(b.ref(e, 1)?)?, 2)?
+        if b.word(use_id) != "NEXT_ASSEMBLY_USAGE_OCCURRENCE" { continue }
+        let u = b.only(use_id)?
+        about.insert(b.ref(e, 0)?, (u.told(1), b.ref(u, 4)?))
+    }
+    for id in b.joined {
+        let words = b.words_of(id)?
+        let .Some(w) = words.find_index({ e => e.word == "REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION" }) else { continue }
+        let .Some(r) = words.find_index({ e => e.word == "REPRESENTATION_RELATIONSHIP" }) else { continue }
+        let (p, q) = (b.ref(words[r], 2)?, b.ref(words[r], 3)?)
+        let (.Some(i), .Some(j)) = (number.lookup(p), number.lookup(q)) else { continue }
+        let (low, high) = (step_root(same, i), step_root(same, j))
+        let (name, part) = about.lookup(id) ?? ("", 0u64)
+        let way = b.only(b.ref(words[w], 0)?)?
+        // mostly the part comes first and the assembly second, but some programs do it the other way round
+        let turned = part_of.lookup(high) == .Some(part) && part_of.lookup(low) != .Some(part)
+        let place: Option<cad.Placement> = .None
+        if way.word == "ITEM_DEFINED_TRANSFORMATION" {
+            let (from, to) = (b.ref(way, 2)?, b.ref(way, 3)?)
+            let (m, n) = (b.placement(from, groups[low].scale)?, b.placement(to, groups[high].scale)?)
+            place = .Some(if turned { n.inverse().then(m) } else { m.inverse().then(n) })
+        }
+        let (inner, outer) = if turned { (high, low) } else { (low, high) }
+        if inner == outer { fail .Cycle }
+        groups[outer].below.push(StepBelow { group: inner, name, place })
+        groups[inner].is_below = true
+    }
+    for g in 0..groups.len() {
+        for item in groups[g].items.clone() {
+            if b.word(item) != "MAPPED_ITEM" { continue }
+            let e = b.only(item)?
+            let source = b.only(b.ref(e, 1)?)?
+            let inner = step_root(same, number.lookup(b.ref(source, 1)?) ?? fail .Missing(b.line(source.at)))
+            if inner == g { fail .Cycle }
+            let (from, to) = (b.ref(source, 0)?, b.ref(e, 2)?)
+            let place: Option<cad.Placement> = if b.word(to) != "AXIS2_PLACEMENT_3D" || b.word(from) != "AXIS2_PLACEMENT_3D" { .None } else {
+                .Some(b.placement(from, groups[inner].scale)?.inverse().then(b.placement(to, groups[g].scale)?))
+            }
+            groups[g].below.push(StepBelow { group: inner, name: e.told(0), place })
+            groups[inner].is_below = true
+        }
+    }
+    let unit_of_first: Option<(f64, f64)> = if shapes.is_empty() { .None } else { .Some((groups[0].scale, groups[0].angle)) }
+    let walk = StepWalk { groups, unit_of, leaves: [], found: Map.new(), open: [], count: 0, seen: Vec.filled(shapes.len(), false) }
+    for g in 0..walk.groups.len() { if step_root(same, g) == g && !walk.groups[g].is_below { walk.visit(b, g, "", .Some(cad.Placement.still()))? } }
+    // groups that only hold each other have no place
+    for g in 0..walk.groups.len() { if step_root(same, g) == g && !walk.seen[g] { fail .Cycle } }
+    // a body in no representation is there all the same
+    for word in STEP_BODIES {
+        for id in b.all(word) {
+            if walk.found.contains(id) { continue }
+            walk.unit_of.insert(id, unit_of_first ?? fail .BadUnit(1))
+            walk.leaf(id, b.label(id), .None, .Some(cad.Placement.still()))?
+        }
+    }
+    walk.number_names()
+    let unit = if walk.leaves.is_empty() { 1.0 } else { walk.leaves[0].scale }
+    let StepWalk { leaves, .. } = move walk
+    StepTree { leaves, unit }
+}
+
+/// The records that are solid bodies
+const STEP_BODIES: [str; 3] = ["MANIFOLD_SOLID_BREP", "BREP_WITH_VOIDS", "FACETED_BREP"]
+
+fn step_is_body(word: str) -> bool { STEP_BODIES.any({ k => k == word }) }
+
+fn step_root(same: [u64], i: u64) -> u64 {
+    let x = i
+    while same[x] != x { x = same[x] }
+    x
+}
+
+/// Goes down through the groups and collects bodies with their places
+struct StepWalk {
+    groups: Vec<StepGroupRead>
+    unit_of: Map<u64, (f64, f64)>
+    leaves: Vec<StepLeaf>
+    /// Which leaf a record has
+    found: Map<u64, u64>
+    /// The groups that the present one is in
+    open: Vec<u64>
+    count: u64
+    /// The groups that were visited
+    seen: Vec<bool>
+}
+
+/// The items of a representation that are no shape, or that stand for one that comes elsewhere
+const STEP_QUIET: [str; 4] = ["AXIS2_PLACEMENT_3D", "MAPPED_ITEM", "STYLED_ITEM", "CARTESIAN_POINT"]
+
+fn StepWalk.visit(mut w: StepWalk, b: StepBook, g: u64, name: str, place: Option<cad.Placement>) fails { cad.ImportError } {
+    if w.open.contains(g) { fail .Cycle }
+    if w.open.len() >= STEP_DEPTH { fail .TooDeep(STEP_DEPTH) }
+    w.open.push(g)
+    w.seen[g] = true
+    let own = if w.groups[g].name.is_empty() { name.clone() } else { w.groups[g].name.clone() }
+    let bodies: Vec<(u64, Option<StepFault>)> = []
+    for item in w.groups[g].items {
+        let word = b.word(item)
+        if step_is_body(word) { bodies.push((item, .None)) }
+        else if word == "SHELL_BASED_SURFACE_MODEL" {
+            // some programs write a closed body as nothing but its surface
+            for shell in b.refs(b.only(item)?, 1)? {
+                bodies.push((shell, if b.word(shell) == "CLOSED_SHELL" { .None } else { .Some(.Loose { kind: "surfaces" }) }))
+            }
+        }
+        else if !STEP_QUIET.any({ q => q == word }) { bodies.push((item, .Some(.Loose { kind: step_plain_word(word) }))) }
+    }
+    for i in 0..bodies.len() {
+        let inner = b.label(bodies[i].0)
+        let label = if bodies.len() == 1 { if own.is_empty() { inner } else { "$own" } } else {
+            if inner.is_empty() || inner == own { "$own ${i + 1}" } else if own.is_empty() { inner } else { "$own/$inner" }
+        }
+        w.leaf(bodies[i].0, label, bodies[i].1.clone(), place)?
+    }
+    for i in 0..w.groups[g].below.len() {
+        let c = w.groups[g].below[i].clone()
+        w.count += 1
+        if w.count > STEP_PLACES { fail .TooMany(STEP_PLACES) }
+        let at: Option<cad.Placement> = match (c.place, place) { (.Some(first), .Some(next)) => .Some(first.then(next)), _ => .None }
+        w.visit(b, c.group, c.name, at)?
+    }
+    let _ = w.open.try_pop()
+}
+
+/// A word of the format as people say it, such as `geometric curve set`
+fn step_plain_word(word: str) -> str {
+    if word.is_empty() { return "unknown shape" }
+    let out = ""
+    for c in std.bytes.of_str(word) { out.push(if c == '_' { " " } else if c >= 'A' && c <= 'Z' { std.text.from_utf8_lossy([c + 32]) } else { std.text.from_utf8_lossy([c]) }) }
+    out
+}
+
+/// The name that a record gives itself
+fn StepBook.label(b: StepBook, id: u64) -> str {
+    let name = if (try b.only(id)).ok() is .Some(e) { e.told(0) } else { "" }
+    if name == "NONE" { "" } else { name }
+}
+
+fn StepWalk.leaf(mut w: StepWalk, id: u64, name: str, move fault: Option<StepFault>, place: Option<cad.Placement>) fails { cad.ImportError } {
+    let at = w.found.lookup(id) ?? w.leaves.len()
+    if at == w.leaves.len() {
+        let (scale, angle) = w.unit_of.lookup(id) ?? (w.groups[w.open[w.open.len() - 1]].scale, w.groups[w.open[w.open.len() - 1]].angle)
+        w.found.insert(id, at)
+        w.leaves.push(StepLeaf { id, name: name.clone(), places: [], scale, angle, fault })
+    }
+    if place is .Some(p) { w.leaves[at].places.push(p) } else if w.leaves[at].fault is .None { w.leaves[at].fault = .Some(.BadPlace) }
+}
+
+/// Makes every name of a body the only one of its kind
+fn StepWalk.number_names(mut w: StepWalk) {
+    let used: Set<str> = Set.new()
+    for i in 0..w.leaves.len() {
+        let name = if w.leaves[i].name.is_empty() { "body" } else { w.leaves[i].name.clone() }
+        let n: u64 = 1
+        let shown = name.clone()
+        while used.contains(shown) {
+            n += 1
+            shown = "$name $n"
+        }
+        used.insert(shown.clone())
+        w.leaves[i].name = shown
+    }
+}
+
+/// The name of the product behind a definition
+fn StepBook.part_name(b: StepBook, definition: u64) -> str fails { cad.ImportError } {
+    let version = b.only(b.ref(b.only(definition)?, 2)?)?
+    let product = b.only(b.ref(version, 2)?)?
+    let name = product.told(1)
+    if name.is_empty() { name = product.told(0) }
+    // what a well known writer puts there when nobody named the part
+    if name.starts_with("Open CASCADE STEP translator") { "" } else { name }
+}
+
+/// Where an axis placement is, in millimeters
+fn StepBook.placement(b: StepBook, id: u64, scale: f64) -> cad.Placement fails { cad.ImportError } {
+    let f = b.frame(id, scale)?
+    let map = cad.Affine.from_columns(f.x, f.y, f.z, f.at) catch { e => fail .Shape(e) }
+    cad.Placement.new(map) catch { _ => fail .BadSyntax(b.line(b.only(id)?.at)) }
+}
+
+/// Millimeters and degrees in the units of a context
+fn StepBook.units(b: StepBook, context: u64) -> (f64, f64) fails { cad.ImportError } {
+    let words = b.words_of(context)?
+    let length: Option<f64> = .None
+    let angle: f64 = 180.0 / std.f64.PI
+    for e in words {
+        if e.word != "GLOBAL_UNIT_ASSIGNED_CONTEXT" { continue }
+        for u in b.refs(e, 0)? {
+            let size = b.unit(u, 0)?
+            if size.1 == .Length { length = .Some(size.0) }
+            if size.1 == .Angle { angle = size.0 }
+        }
+    }
+    let line = b.line(b.at.lookup(context) ?? 0)
+    let scale = length ?? fail .BadUnit(line)
+    if !(scale > 1e-9 && scale < 1e9 && angle > 0.0) { fail .BadUnit(line) }
+    (scale, angle)
+}
+
+@derive(Copy, Eq) enum StepQuantity { Length, Angle, Other }
+
+/// A unit in millimeters or degrees
+fn StepBook.unit(b: StepBook, id: u64, depth: u64) -> (f64, StepQuantity) fails { cad.ImportError } {
+    if depth > 8 { fail .Cycle }
+    let words = b.words_of(id)?
+    let kind = StepQuantity.Other
+    for e in words {
+        if e.word == "LENGTH_UNIT" { kind = .Length }
+        if e.word == "PLANE_ANGLE_UNIT" { kind = .Angle }
+    }
+    if kind == .Other { return (1.0, kind) }
+    for e in words {
+        if e.word == "CONVERSION_BASED_UNIT" {
+            // so many of another unit
+            let measure = b.words_of(b.ref(e, 1)?)?
+            for m in measure { if m.values.len() >= 2 && m.values[0].real() is .Some(x) { return (x * b.unit(b.ref(m, 1)?, depth + 1)?.0, kind) } }
+        }
+        if e.word == "SI_UNIT" {
+            if kind == .Angle { return (180.0 / std.f64.PI, kind) }
+            let prefix = if e.values.len() > 0 && e.values[0] is .Flag(p) { p.clone() } else { "" }
+            return (match prefix {
+                "" => 1000.0
+                "MILLI" => 1.0
+                "CENTI" => 10.0
+                "DECI" => 100.0
+                "MICRO" => 0.001
+                "NANO" => 0.000001
+                "KILO" => 1000000.0
+                _ => fail .BadUnit(b.line(e.at))
+            }, kind)
+        }
+    }
+    fail .BadUnit(b.line(b.at.lookup(id) ?? 0))
+}
+
+/// The color of each body that has one of its own, or that of most of its styled faces
+///
+/// A color that cannot be read is no reason to lose the shape
+fn StepBook.colors(b: StepBook) -> Map<u64, cad.Color> {
+    let out: Map<u64, cad.Color> = Map.new()
+    let of_face: Map<u64, cad.Color> = Map.new()
+    for word in ["STYLED_ITEM", "OVER_RIDING_STYLED_ITEM"] {
+        for id in b.all(word) {
+            let .Some((item, c)) = (try b.styled(id)).ok() ?? .None else { continue }
+            if step_is_body(b.word(item)) { out.insert(item, c) } else { of_face.insert(item, c) }
+        }
+    }
+    if of_face.len() == 0 { return out }
+    for word in STEP_BODIES {
+        for id in b.all(word) {
+            if out.contains(id) { continue }
+            if ((try b.color_of_faces(id, of_face)).ok() ?? .None) is .Some(c) { out.insert(id, c) }
+        }
+    }
+    out
+}
+
+/// What a style is for, and its color
+fn StepBook.styled(b: StepBook, id: u64) -> Option<(u64, cad.Color)> fails { cad.ImportError } {
+    let e = b.only(id)?
+    let item = b.ref(e, 2)?
+    let found: Option<(u64, cad.Color)> = .None
+    for s in b.refs(e, 1)? { if b.color_in(s, 0) is .Some(c) { found = .Some((item, c)) } }
+    found
+}
+
+fn StepBook.color_of_faces(b: StepBook, body: u64, of_face: Map<u64, cad.Color>) -> Option<cad.Color> fails { cad.ImportError } {
+    let shell = b.ref(b.only(body)?, 1)?
+    let count: Map<str, u64> = Map.new()
+    let best: Option<cad.Color> = of_face.lookup(shell)
+    for f in b.refs(b.only(shell)?, 1)? {
+        let .Some(c) = of_face.lookup(f) else { continue }
+        let n = (count.lookup(c.to_hex()) ?? 0) + 1
+        count.insert(c.to_hex(), n)
+        if best is .Some(old) { if n > (count.lookup(old.to_hex()) ?? 0) { best = .Some(c) } } else { best = .Some(c) }
+    }
+    best
+}
+
+/// The first color of a surface that a style leads to
+fn StepBook.color_in(b: StepBook, id: u64, depth: u64) -> Option<cad.Color> {
+    if depth > 8 { return .None }
+    // a color is no reason to refuse a body
+    let .Some(e) = (try b.only(id)).ok() else { return .None }
+    if e.word == "CURVE_STYLE" { return .None }
+    if e.word == "COLOUR_RGB" {
+        let (red, green, blue) = ((try b.real(e, 1)).ok(), (try b.real(e, 2)).ok(), (try b.real(e, 3)).ok())
+        return (try cad.Color.shares(red ?? return .None, green ?? return .None, blue ?? return .None)).ok()
+    }
+    if e.word == "DRAUGHTING_PRE_DEFINED_COLOUR" {
+        let code = match e.told(0) {
+            "red" => "#FF0000"
+            "green" => "#00FF00"
+            "blue" => "#0000FF"
+            "yellow" => "#FFFF00"
+            "magenta" => "#FF00FF"
+            "cyan" => "#00FFFF"
+            "black" => "#000000"
+            "white" => "#FFFFFF"
+            _ => { return .None }
+        }
+        return (try cad.Color.hex(code)).ok()
+    }
+    for v in e.values {
+        match v {
+            .Ref(to) => { if b.color_in(to, depth + 1) is .Some(c) { return .Some(c) } }
+            .List(row) => { for x in row { if x is .Ref(to) { if b.color_in(to, depth + 1) is .Some(c) { return .Some(c) } } } }
+            _ => {}
+        }
+    }
+    .None
+}

@@ -1,0 +1,302 @@
+namespace files
+
+/// The faces of a body while they are read, in millimeters
+struct StepDrawing {
+    corners: Vec<cad.V3>
+    edges: Vec<cad.TrimmedEdge>
+    faces: Vec<cad.TrimmedFace>
+    corner_of: Map<u64, u64>
+    edge_of: Map<u64, u64>
+    /// The edges of faces that only name their corners
+    side_of: Map<(u64, u64), u64>
+    /// The kinds of surfaces that nobody can read here, with the number of their faces
+    strange: Vec<(str, u64)>
+    strange_curve: Option<str>
+    scale: f64
+    angle: f64
+}
+
+/// Where an axis placement is and how it lies
+struct StepFrame { at: cad.V3, x: cad.V3, y: cad.V3, z: cad.V3 }
+
+fn StepDrawing.new(scale: f64, angle: f64) -> StepDrawing {
+    StepDrawing {
+        corners: [], edges: [], faces: [], corner_of: Map.new(), edge_of: Map.new(), side_of: Map.new(), strange: [], strange_curve: .None, scale, angle,
+    }
+}
+
+/// Why the body cannot be made from what was read: the kind of surface with the most faces, or else a curve
+fn StepDrawing.fault(d: StepDrawing) -> Option<StepFault> {
+    let best: u64 = 0
+    for i in 0..d.strange.len() { if d.strange[i].1 > d.strange[best].1 { best = i } }
+    if !d.strange.is_empty() {
+        let names = [s.0.clone() for s in d.strange]
+        let faces: u64 = 0
+        for s in d.strange { faces += s.1 }
+        return .Some(.Surface { kind: if names.len() == 1 { names[0].clone() } else { std.text.join(names, ", ") }, faces })
+    }
+    if d.strange_curve is .Some(kind) { .Some(.Curve { kind: kind.clone() }) } else { .None }
+}
+
+/// Reads the shells of a body
+fn StepBook.draw(b: StepBook, id: u64, mut d: StepDrawing) fails { cad.ImportError } {
+    let e = b.only(id)?
+    match e.word {
+        "MANIFOLD_SOLID_BREP" | "FACETED_BREP" => b.shell(b.ref(e, 1)?, false, mut d)?
+        "BREP_WITH_VOIDS" => {
+            b.shell(b.ref(e, 1)?, false, mut d)?
+            for v in b.refs(e, 2)? { b.shell(v, false, mut d)? }
+        }
+        _ => b.shell(id, false, mut d)?
+    }
+}
+
+/// `flip` turns the whole shell inside out
+fn StepBook.shell(b: StepBook, id: u64, flip: bool, mut d: StepDrawing) fails { cad.ImportError } {
+    let e = b.only(id)?
+    if e.word == "ORIENTED_CLOSED_SHELL" {
+        b.shell(b.ref(e, 2)?, flip == b.truth(e, 3)?, mut d)?
+        return
+    }
+    if e.word != "CLOSED_SHELL" { fail .BadSyntax(b.line(e.at)) }
+    for f in b.refs(e, 1)? { b.face(f, flip, mut d)? }
+}
+
+fn StepBook.face(b: StepBook, id: u64, flip: bool, mut d: StepDrawing) fails { cad.ImportError } {
+    let e = b.only(id)?
+    if e.word != "ADVANCED_FACE" && e.word != "FACE_SURFACE" {
+        d.note(step_plain_word(e.word))
+        return
+    }
+    let sense = b.truth(e, 3)?
+    let surface = match b.surface(b.ref(e, 2)?, sense != flip, d)? {
+        .Known(s) => s
+        .Strange(kind) => {
+            d.note(kind)
+            return
+        }
+    }
+    let outlines: Vec<Vec<cad.EdgeUse>> = []
+    for bound in b.refs(e, 1)? {
+        let o = b.only(bound)?
+        let row = b.outline(b.ref(o, 1)?, mut d)?
+        // seen from the outside of a shell that is turned inside out, everything runs the other way
+        if b.truth(o, 2)? == flip {
+            row.reverse()
+            row = [cad.EdgeUse { edge: u.edge, forward: !u.forward } for u in row]
+        }
+        if !row.is_empty() { outlines.push(row) }
+    }
+    d.faces.push(cad.TrimmedFace { surface, outlines })
+}
+
+fn StepDrawing.note(mut d: StepDrawing, kind: str) {
+    for i in 0..d.strange.len() {
+        if d.strange[i].0 == kind {
+            d.strange[i].1 += 1
+            return
+        }
+    }
+    d.strange.push((kind.clone(), 1))
+}
+
+fn StepBook.outline(b: StepBook, id: u64, mut d: StepDrawing) -> Vec<cad.EdgeUse> fails { cad.ImportError } {
+    let e = b.only(id)?
+    let out: Vec<cad.EdgeUse> = []
+    match e.word {
+        // the tip of a cone or a point of a ball, which goes around nothing
+        "VERTEX_LOOP" => {}
+        "EDGE_LOOP" => {
+            for o in b.refs(e, 1)? {
+                let use_of = b.only(o)?
+                let edge = b.edge(b.ref(use_of, 3)?, mut d)?
+                // a program may write the tip of a cone as an edge without length
+                if d.edges[edge].from == d.edges[edge].to && d.edges[edge].curve is .Line { continue }
+                out.push(cad.EdgeUse { edge, forward: b.truth(use_of, 4)? })
+            }
+        }
+        "POLY_LOOP" => {
+            let row: Vec<u64> = []
+            for p in b.refs(e, 1)? { row.push(b.corner(p, mut d)?) }
+            for i in 0..row.len() {
+                let (from, to) = (row[i], row[(i + 1) % row.len()])
+                if from == to { continue }
+                let key = (std.num.min(from, to), std.num.max(from, to))
+                let edge = d.side_of.lookup(key) ?? d.edges.len()
+                if edge == d.edges.len() {
+                    d.side_of.insert(key, edge)
+                    d.edges.push(cad.TrimmedEdge { from: key.0, to: key.1, curve: .Line })
+                }
+                out.push(cad.EdgeUse { edge, forward: from == key.0 })
+            }
+        }
+        _ => fail .Unsupported(b.line(e.at))
+    }
+    out
+}
+
+/// The number of a corner, by the record of its vertex or point
+fn StepBook.corner(b: StepBook, id: u64, mut d: StepDrawing) -> u64 fails { cad.ImportError } {
+    if d.corner_of.lookup(id) is .Some(i) { return i }
+    let e = b.only(id)?
+    let p = b.point(if e.word == "VERTEX_POINT" { b.ref(e, 1)? } else { id }, d.scale)?
+    d.corner_of.insert(id, d.corners.len())
+    d.corners.push(p)
+    d.corners.len() - 1
+}
+
+fn StepBook.edge(b: StepBook, id: u64, mut d: StepDrawing) -> u64 fails { cad.ImportError } {
+    if d.edge_of.lookup(id) is .Some(i) { return i }
+    let e = b.only(id)?
+    if e.word != "EDGE_CURVE" { fail .Unsupported(b.line(e.at)) }
+    let (from, to) = (b.corner(b.ref(e, 1)?, mut d)?, b.corner(b.ref(e, 2)?, mut d)?)
+    let curve = match b.curve(b.ref(e, 3)?, d, 0)? {
+        .Known(c) => c
+        .Strange(kind) => {
+            d.strange_curve = .Some(kind)
+            cad.EdgeCurve.Line
+        }
+    }
+    d.edge_of.insert(id, d.edges.len())
+    d.edges.push(cad.TrimmedEdge { from, to, curve, reversed: !b.truth(e, 4)? })
+    d.edges.len() - 1
+}
+
+/// Something that the reader knows, or the name of its kind
+enum StepKnown<T> { Known(T), Strange(str) }
+
+fn StepBook.curve(b: StepBook, id: u64, d: StepDrawing, depth: u64) -> StepKnown<cad.EdgeCurve> fails { cad.ImportError } {
+    if depth > 8 { fail .Cycle }
+    let words = b.words_of(id)?
+    if words.len() > 1 { return b.spline(words, d)? }
+    let e = b.only(id)?
+    match e.word {
+        "LINE" => .Known(.Line)
+        "CIRCLE" => {
+            let (f, r) = (b.frame(b.ref(e, 1)?, d.scale)?, b.size(e, 2, d)?)
+            .Known(.Ellipse { center: f.at, x: f.x.times(r), y: f.y.times(r) })
+        }
+        "ELLIPSE" => {
+            let f = b.frame(b.ref(e, 1)?, d.scale)?
+            .Known(.Ellipse { center: f.at, x: f.x.times(b.size(e, 2, d)?), y: f.y.times(b.size(e, 3, d)?) })
+        }
+        "HYPERBOLA" => {
+            let f = b.frame(b.ref(e, 1)?, d.scale)?
+            .Known(.Hyperbola { center: f.at, x: f.x.times(b.size(e, 2, d)?), y: f.y.times(b.size(e, 3, d)?) })
+        }
+        "PARABOLA" => {
+            let (f, focus) = (b.frame(b.ref(e, 1)?, d.scale)?, b.size(e, 2, d)?)
+            .Known(.Parabola { tip: f.at, x: f.x.times(focus), y: f.y.times(2.0 * focus) })
+        }
+        "SURFACE_CURVE" | "SEAM_CURVE" | "INTERSECTION_CURVE" => b.curve(b.ref(e, 1)?, d, depth + 1)?
+        "TRIMMED_CURVE" => if b.truth(e, 4)? { b.curve(b.ref(e, 1)?, d, depth + 1)? } else { .Strange("trimmed curve that runs backward") }
+        "B_SPLINE_CURVE_WITH_KNOTS" => b.knotted(b.count(e, 1)?, b.refs(e, 2)?, b.reals(e, 6)?, b.reals(e, 7)?, [], d, e.at)?
+        "POLYLINE" => {
+            let points = b.refs(e, 1)?
+            let times: Vec<f64> = [if i == 0 || i + 1 == points.len() { 2.0 } else { 1.0 } for i in 0..points.len()]
+            let knots: Vec<f64> = [i.to_f64() for i in 0..points.len()]
+            b.knotted(1, points, times, knots, [], d, e.at)?
+        }
+        _ => .Strange(step_plain_word(e.word))
+    }
+}
+
+/// A curve whose record has a word for each thing that it is, such as a spline with weights
+fn StepBook.spline(b: StepBook, words: [StepEntity], d: StepDrawing) -> StepKnown<cad.EdgeCurve> fails { cad.ImportError } {
+    let find = [words.find_index({ e => e.word == name }) for name in ["B_SPLINE_CURVE", "B_SPLINE_CURVE_WITH_KNOTS", "RATIONAL_B_SPLINE_CURVE"]]
+    let (.Some(c), .Some(k)) = (find[0], find[1]) else { return .Strange(if words.is_empty() { "unknown curve" } else { step_plain_word(words[0].word) }) }
+    let weights: Vec<f64> = if find[2] is .Some(w) { b.reals(words[w], 0)? } else { [] }
+    b.knotted(b.count(words[c], 0)?, b.refs(words[c], 1)?, b.reals(words[k], 0)?, b.reals(words[k], 1)?, weights, d, words[c].at)?
+}
+
+fn StepBook.knotted(b: StepBook, degree: u64, points: [u64], times: [f64], knots: [f64], move weights: Vec<f64>, d: StepDrawing, at: u64) -> StepKnown<cad.EdgeCurve> fails { cad.ImportError } {
+    let controls: Vec<cad.V3> = []
+    for p in points { controls.push(b.point(p, d.scale)?) }
+    let all: Vec<f64> = []
+    for i in 0..std.num.min(times.len(), knots.len()) {
+        if !(times[i] >= 1.0 && times[i] <= 100.0) { fail .BadNumber(b.line(at)) }
+        for _ in 0..times[i].to_u64() { all.push(knots[i]) }
+    }
+    .Known(.Spline(cad.EdgeSpline.new(degree, controls, all, weights) catch { e => fail .Shape(e) }))
+}
+
+/// A surface with the material behind it if `outward`, or in front of it
+fn StepBook.surface(b: StepBook, id: u64, outward: bool, d: StepDrawing) -> StepKnown<cad.Surface> fails { cad.ImportError } {
+    let word = b.word(id)
+    if word.is_empty() || word.starts_with("B_SPLINE_SURFACE") { return .Strange("spline") }
+    let e = b.only(id)?
+    if !["PLANE", "CYLINDRICAL_SURFACE", "CONICAL_SURFACE", "SPHERICAL_SURFACE", "TOROIDAL_SURFACE"].any({ w => w == word }) {
+        return .Strange(match word {
+            "SURFACE_OF_REVOLUTION" => "turned curve"
+            "SURFACE_OF_LINEAR_EXTRUSION" => "extruded curve"
+            _ => step_plain_word(word)
+        })
+    }
+    let f = b.frame(b.ref(e, 1)?, d.scale)?
+    let z = cad.Direction.new(f.z) catch { e => fail .Shape(e) }
+    let (axis, hollow) = (cad.Axis { through: f.at, direction: z }, !outward)
+    .Known(match word {
+        "PLANE" => .Flat { through: f.at, outward: if outward { z } else { z.reversed() } }
+        "CYLINDRICAL_SURFACE" => .Cylinder { axis, radius: b.size(e, 2, d)?, hollow }
+        "SPHERICAL_SURFACE" => .Sphere { center: f.at, radius: b.size(e, 2, d)?, hollow }
+        "TOROIDAL_SURFACE" => .Torus { axis, ring_radius: b.size(e, 2, d)?, tube_radius: b.size(e, 3, d)?, hollow }
+        _ => {
+            let (radius, degrees) = (b.real(e, 2)? * d.scale, b.real(e, 3)? * d.angle)
+            if !(radius >= 0.0 && degrees > 1e-9 && degrees < 90.0) { fail .BadNumber(b.line(e.at)) }
+            let (sin, cos) = cad.sin_cos_degrees(degrees)
+            .Cone { axis: cad.Axis { through: f.at.minus(f.z.times(radius * cos / sin)), direction: z }, degrees, hollow }
+        }
+    })
+}
+
+/// A length above zero, in millimeters
+fn StepBook.size(b: StepBook, e: StepEntity, i: u64, d: StepDrawing) -> f64 fails { cad.ImportError } {
+    let x = b.real(e, i)? * d.scale
+    if !(x > 0.0 && x <= cad.REACH) { fail .BadNumber(b.line(e.at)) }
+    x
+}
+
+fn StepBook.count(b: StepBook, e: StepEntity, i: u64) -> u64 fails { cad.ImportError } {
+    let x = b.real(e, i)?
+    if !(x >= 0.0 && x <= 1000.0) { fail .BadNumber(b.line(e.at)) }
+    x.to_u64()
+}
+
+fn StepBook.point(b: StepBook, id: u64, scale: f64) -> cad.V3 fails { cad.ImportError } {
+    let p = b.triple(id)?.times(scale)
+    if !p.in_reach() { fail .Shape(.OutOfReach) }
+    p
+}
+
+/// The three numbers of a point or a direction
+fn StepBook.triple(b: StepBook, id: u64) -> cad.V3 fails { cad.ImportError } {
+    let e = b.only(id)?
+    let x = b.reals(e, 1)?
+    if x.len() != 3 { fail .BadSyntax(b.line(e.at)) }
+    cad.v3(x[0], x[1], x[2])
+}
+
+/// The place and the directions of an axis placement, where the file may leave out directions
+fn StepBook.frame(b: StepBook, id: u64, scale: f64) -> StepFrame fails { cad.ImportError } {
+    let e = b.only(id)?
+    if e.word != "AXIS2_PLACEMENT_3D" { fail .BadSyntax(b.line(e.at)) }
+    let at = b.point(b.ref(e, 1)?, scale)?
+    let z = b.way(e, 2, cad.v3(0.0, 0.0, 1.0))?
+    let x = b.way(e, 3, cad.v3(1.0, 0.0, 0.0))?
+    let across = x.minus(z.times(x.dot(z)))
+    // a direction along the axis says nothing, and the format then takes another one
+    if across.len() < 1e-9 {
+        let other = if z.x.abs() < 0.9 { cad.v3(1.0, 0.0, 0.0) } else { cad.v3(0.0, 1.0, 0.0) }
+        across = other.minus(z.times(other.dot(z)))
+    }
+    x = across.unit()
+    StepFrame { at, x, y: z.cross(x), z }
+}
+
+/// A direction of length one, or `other` where the file has none
+fn StepBook.way(b: StepBook, e: StepEntity, i: u64, other: cad.V3) -> cad.V3 fails { cad.ImportError } {
+    if i >= e.values.len() || e.values[i] is .Nothing { return other }
+    let v = b.triple(b.ref(e, i)?)?
+    if !(v.len() > 1e-12) { fail .BadSyntax(b.line(e.at)) }
+    v.unit()
+}
