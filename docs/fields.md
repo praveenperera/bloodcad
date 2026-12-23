@@ -20,6 +20,7 @@ let light = part.infilled(gyroid, 1.2, cad.Sampling.cell(0.5)?)?
 | Fill a solid | `Solid.infilled` with a closed wall, `Solid.latticed` without |
 | Grow, hollow or combine solids | `Solid.voxel_offset`, `Solid.voxel_shell`, `voxel_union`, `voxel_cut`, `voxel_intersect` |
 | Do several such steps on one grid | `Solid.sampled_on`, then `Field.union`, `Field.offset`, `Field.shell` and `Field.to_solid` |
+| Join two solids with a smooth blend, and keep the rest exact | `blend` |
 | Close a mesh with holes | `Mesh.voxel_repair` |
 | Tell inside from outside | `Mesh.winding_numbers`, `Mesh.surrounds` |
 
@@ -28,6 +29,45 @@ Prefer the plain Booleans for ordinary parts. They keep edges sharp.
 These steps run on all processor cores, so a program provides
 `std.tasks.PoolTasks` around them. In a model of `kit`, write
 `layer Build: kit.Builder needs { std.tasks.Tasks }`, as [models.md](models.md) says.
+
+## Smooth joins
+
+`blend` joins two solids and fills the seam between them, as if a ball had been
+pressed along it. It works where `fillet` refuses, and for solids from fields:
+
+```blood
+// a post on a plate, with a blend of 3 mm around its foot
+let part = cad.blend(plate, post, 3.0)?
+```
+
+Only the filling comes from a grid. The exact Booleans join it to the solids, so
+all other faces keep their place, edges stay sharp and the outer size stays the
+same. Where both solids end in the same plane, the blend ends flush with it.
+
+- **The cells** are a tenth of the radius, unless you give a size of up to a quarter of it. With that, the
+  surface of the filling was within 0.015 mm of the ball for a radius of 3 mm
+- **At its rim** the filling runs into the faces about one cell early. A step of up
+  to a twentieth of a cell stays there
+- **Volume** added, against the formula, for a radius of 3 mm:
+
+  | Seam | Exact | 0.6 mm cells | 0.3 mm | 0.15 mm |
+  | --- | ---: | ---: | ---: | ---: |
+  | Post of radius 6 on a plate | 80.94 mm³ | 81.20 | 80.76 | 80.90 |
+  | Two crossing cylinders of radius 5 | 46.96 mm³ | 46.52 | 46.96 | 46.82 |
+
+- **Gaps fill up** where they lie between the two solids and are too narrow for the
+  ball. That includes a bore below a post, so join first and cut holes after it. A
+  cavity that closes beside the filling fills up too, if the ball does not fit in it
+- **Other edges stay as they are.** Inner corners of one solid alone get no blend.
+  Where the seam runs into such a corner, the blend stops with a small flat end, and
+  that is rough in a sharp corner. To avoid it, blend the parts of that solid first, and then the next one onto it
+- **Edges of the filling** are rounded by up to a cell, as everywhere on a grid. That is where it
+  ends flush with a face, and where the seam crosses a sharp edge. The ridge there can get small
+  teeth. Smaller cells make them smaller
+- **Ends that are almost in one plane** can lose or gain up to half a cell at the end
+  of the blend, but never beyond the outer size of the part
+- Solids whose surfaces do not meet are refused, as `ImplicitError.Apart`. Use
+  `fillet` for plain edges, as it is exact and makes fewer triangles
 
 ## How exact it is
 
@@ -46,8 +86,8 @@ a quarter of the error:
 - **Sharp edges and corners are rounded** by up to 0.9 of a cell. That was
   measured with `check` on a box in four directions, with three sizes of cells.
   An edge at an angle to the grid also gets small teeth
-- **Tapered tips get shorter.** Material ends where it gets thinner than a cell,
-  so an edge of 30 degrees loses up to 2 cells and one of 8 degrees up to 8
+- **Tapered tips get shorter.** Material ends where it gets thinner than a cell, as
+  [below](#what-is-refused)
 - **Curves and flat faces** are much closer: a sphere of radius 10 is within
   0.009 mm with 0.5 mm cells
 - **Lattice walls in mm** are within 3% up to a fifth of the period. A period
@@ -70,6 +110,9 @@ a quarter of the error:
   holes below 1.64 cells are refused, and walls below 1 to 1.42 cells, depending
   on their direction. A wall along the grid may pass when it is thinner, if the
   samples hit it. A thin tool beside the part does no harm
+- A separate body or cavity with less volume than a ball two cells across, and a
+  pointed one of up to 12 cells of volume
+- A pin or slot below 1.64 cells of thickness that is more than a cell long
 - Two faces that meet at less than about 8 degrees, with any size of cells. They
   count as a wall that gets too thin
 - An offset or shell that leaves such a thin wall, bar or gap, and a shell whose
@@ -79,16 +122,21 @@ a quarter of the error:
 - A shape without end, unless it gets bounds or is shared with a part
 - An operation that leaves nothing
 
-Two kinds of thin pieces are not refused and can vanish:
+Three kinds of small pieces are not refused and can vanish:
 
-- One thinner than a cell that sticks out or cuts in by less than three cells,
-  such as a short pin
+- One that sticks out or cuts in by less than a cell, such as fine engraving. Of 300
+  random short pins, the ones that were kept lost at most 1.1 cells of their reach
+- The end of a tapered tip, below a thickness of about one cell. The worst of 25
+  directions lost 2 cells of the length of a wedge of 30 degrees, and 6 cells at 10
+  degrees. A cone lost 2.6 cells at 30 degrees and 8 cells at 10, which is a volume of
+  1.3 and 4 cubic cells. A flat blade can come out in several pieces
 - A film or tooth that is left over where two fields cut each other. Offsets and
   shells round the inside of such places too
 
-Where a lattice meets the wall around it, tiny closed pockets of up to about
-0.01 mm³ can remain. The tip of a sharp corner can come loose as a crumb that is
-smaller than a cell.
+Loose crumbs and closed pockets below half the volume of a cell are left out of the
+result if they are within a cell of a larger surface, so they do not count as bodies.
+They come from sharp corners and from places where a lattice meets a wall. A body that
+stands alone stays, also when an offset leaves little of it.
 
 A step that is refused leaves the field as it was.
 
@@ -115,3 +163,8 @@ running, in a release build:
 | Hollow it | 1,141,000 | 0.5 to 1.6 s |
 | Grow it by 2 mm | 623,000 | 0.5 to 1.4 s |
 | Repair it with a triangle missing | 588,000 | 4 to 5 s |
+
+A blend of 3 mm around a post of radius 6 takes 0.6 s of processor time with 0.3 mm
+cells, and 4 s with 0.15 mm. All cores share most of it. Its grid spans the
+place where the bounds of both solids overlap, so a small radius between two large
+parts can need larger cells.
