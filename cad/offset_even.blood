@@ -26,7 +26,8 @@ fn Layer.evened_below(l: Layer, step: f64) -> Option<Layer> {
     let of = [if l.kept[t] { s.faces.of[t] } else { FaceNumber { index: s.faces.of[t].index + count } } for t in 0..s.triangle_count()]
     let surfaces = s.faces.surfaces.clone()
     for x in s.faces.surfaces { surfaces.push(x) }
-    let .Some(made) = Solid { faces: Faces { of, surfaces, names: [], sides: .None }, ..s.clone() }.cleaned_near(steps, step) else { return .None }
+    let split = s.clone().with_faces(Faces { of, surfaces, names: [], sides: .None })
+    let .Some(made) = split.cleaned_near(steps, step) else { return .None }
     // the far side of the layer is off by no more than the surface has moved
     let (old, new) = (s.facets(), made.solid.facets())
     if !made.solid.stays_near(old, l.tolerance.chord) || !s.stays_near(new, l.tolerance.chord) { return .None }
