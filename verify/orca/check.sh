@@ -19,4 +19,4 @@ for file; do
     names+=("$name")
 done
 image=$("$here/image.sh")
-exec docker run --rm --network none -e "BED=$bed" -v "$here/..:/check:ro" "${mounts[@]}" "$image" node /check/orca/check.ts "${names[@]}"
+exec docker run --rm --init --network none -e "BED=$bed" -v "$here/..:/check:ro" "${mounts[@]}" "$image" node /check/orca/check.ts "${names[@]}"

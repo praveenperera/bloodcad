@@ -191,6 +191,8 @@ function answer(q,   out) {
   if (q ~ /^[A-Za-z_][A-Za-z0-9_.]*(\(.*)?$/) { out = call_named(q); if (out != "") return out }
   out = message(q)
   if (out != "") return out
+  # STEP is the page about those files, and not each section with a step
+  if ((tolower(q) ".md") in known_page) return section_named(tolower(q) ".md")
   # words would find something else than a name with a mistake
   if (q ~ /^(cad|kit|print|view|files|check)\.[A-Za-z0-9_.]+$/) return ""
   return found(q)

@@ -10,4 +10,4 @@ verify=$(cd "$(dirname "$0")/.." && pwd)
 folder=$(realpath "$1")
 shift
 image=$("$verify/orca/image.sh")
-exec docker run --rm --network none -v "$verify:/check:ro" -v "$folder:/parts:ro" "$image" node /check/ladder/slice.ts /parts "$@"
+exec docker run --rm --init --network none -v "$verify:/check:ro" -v "$folder:/parts:ro" "$image" node /check/ladder/slice.ts /parts "$@"

@@ -22,7 +22,7 @@ starts with the area's name or with a name from its row.
 
 A change to a core file is small, only adds, and gets its own commit.
 
-`files/` reads 3MF, SVG, and image files. It is its own package because it
+`files/` reads 3MF, SVG, and image files, and writes STEP files. It is its own package because it
 depends on `xml`, `zip`, and `image`, while `cad` builds with no external packages. Shared reader code
 lives in `cad/import*`: the error types, limits, mesh-to-body splitting,
 and outline pen. `Drawing.from_loops` sorts outlines into profiles.
@@ -39,9 +39,9 @@ answer in `check/facts.blood`. `verify/ladder/lines.ts` holds the lines of `veri
 ladder: a wrong version for which every line holds is a gap in what lines can say. The 3MF reader in `check/threemf.blood` is its own for the same reason
 as the STL reader.
 
-`kit/` brings `cad`, `check`, `print`, and `view` behind one command, as [models.md](models.md) explains. Its only geometry
+`kit/` brings `cad`, `check`, `print`, `files`, and `view` behind one command, as [models.md](models.md) explains. Its only geometry
 code is first-layer relief and splitting large parts; `cad` knows nothing about them. Everything
-`export` writes comes from `files` in `kit/run.blood`, which is also where new output file types go.
+`export` writes comes from `written` in `kit/run.blood`, which is also where new output file types go.
 `kit/pictures.blood` renders pictures with `view`.
 `kit/hint.blood` names the command of the guide after a check that did not pass.
 
@@ -65,6 +65,21 @@ standalone parts rather than cutting both halves out of an existing solid.
 All files of the package share one namespace. Start the names of free helper
 functions and constants with the area's word, or make them methods of a type
 that the area owns. Two areas that both add `fn trim(...)` will not merge.
+
+### STEP files
+
+A STEP file describes each body by flat faces that share their edges (`files/step_faces.blood`), and `files/step_text.blood`
+writes the lines. Triangles that touch, lie in one plane and have one color make a face, whatever feature they came from. An
+edge drops the points that lie on it, and both of its faces drop the same ones, so no corner sits in the middle of a
+neighbor's edge. Everything stays within 0.0000001 mm, the precision that the file states and most programs assume.
+
+Each face is then proven: one outline, the holes inside it, the area of its triangles, no point that it passes twice, no two sides
+closer than 0.00000025 mm, and at most 1,000 corners. A face that fails comes apart into pieces with a plain outline and no holes, a
+piece that fails into its triangles, and a triangle that fails is the error `TooThin`. So is a wall
+that thin beside a hollow, since Open CASCADE takes the hollow for a second body then. The result is a file that no reader has to
+repair. Two of these rules exist for Open CASCADE. It breaks some faces that meet themselves at a corner, and it takes minutes for a
+face with thousands of corners. It is also slow when neighbors are far apart in the list, so every face in it touches an earlier one.
+Above 45 MB the file lists the corners of each face without its edges, which takes less than half the space.
 
 ## Where input is checked
 

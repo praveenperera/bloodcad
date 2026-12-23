@@ -26,7 +26,7 @@ measurements, and a bed of another size, go into a `printer.json` in your folder
 
 ## Known limits
 
-- Curves are flat facets within 0.01 mm, or [finer](recipes.md#finer-curves) if you ask. There are no STEP files.
+- Curves are flat facets within 0.01 mm, or [finer](recipes.md#finer-curves) if you ask. A STEP file has the same flat facets, see [step.md](step.md).
 - `fillet` and `chamfer` refuse corners where edges of different sizes meet.
   [features.md](features.md) lists the limits of each feature. `blend` rounds the seam between any two solids, see [fields.md](fields.md#smooth-joins).
 - `shell` and `offset` refuse some parts, such as pipes from a circle to a long oval. `any_shell` and

@@ -139,6 +139,8 @@ if (import.meta.main) {
   // what does not fit is named in one command, and the short answers behind it still come
   const many = await run(awks[0]!, ["models.md#fits", "models.md#parts", "models.md#test", "models.md#dimensions", "FeatureError.TooLarge"]);
   if (many.text.length > ALL || !many.text.includes("(models.md#fits)") || !/^There was no room for these, so ask again: .* models\.md#dimensions\b/m.test(many.text)) problems.push(`several long answers at once give: ${many.text.slice(-300)}`);
+  const page = await run(awks[0]!, ["STEP"]);
+  if (!page.text.startsWith("(step.md)")) problems.push(`the name of a page does not lead to it: ${page.text.slice(0, 200)}`);
   const none = await run(awks[0]!, ["cad.filet"]);
   if (none.status !== 1 || !none.text.startsWith("Nothing about") || !none.text.includes("cad.fillet")) problems.push(`a name with a mistake does not lead to the right one: ${none.text}`);
 
