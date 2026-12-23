@@ -1,0 +1,214 @@
+namespace stress
+
+/// The round faces that a drawing goes on
+@derive(Copy, Eq) enum SkinHost { Tube, Funnel, Shell }
+const SKIN_HOSTS: [(str, SkinHost); 3] = [("tube", .Tube), ("funnel", .Funnel), ("shell", .Shell)]
+
+/// A wall between two round faces, with a place on one of them
+///
+/// `radius` is that of the face at the place, and `lean` the angle of a cone from its axis. `side` is 1
+/// outside and -1 inside. The drawing has room up to `reach` from the place
+struct SkinTask { part: cad.Solid, at: cad.V3, up: cad.Direction, host: SkinHost, radius: f64, lean: f64, side: f64, wall: f64, reach: f64 }
+
+fn skin_task(host: SkinHost, mut d: Dice) -> SkinTask fails { cad.ShapeError } {
+    let radius = d.between(4.0, 20.0)
+    let side: f64 = if d.pick(2) == 0 { 1.0 } else { -1.0 }
+    let lean = d.between(0.1, 1.1)
+    let reach = d.between(0.1, 0.9) * radius
+    // level with the place, a leaning wall takes up more of the radius
+    let wall = d.between(0.1, 0.45) * radius * if host == .Funnel { std.f64.cos(lean) } else { 1.0 }
+    let (outside, inside) = if side > 0.0 { (0.0f64, wall) } else { (wall, 0.0f64) }
+    let (outer, inner) = match host {
+        .Tube => {
+            let half = reach + 1.0
+            (cad.cylinder(radius + outside, 2.0 * half, .{ at: cad.v3(0.0, 0.0, -half) })?,
+                cad.cylinder(radius - inside, 2.0 * half + 2.0, .{ at: cad.v3(0.0, 0.0, -half - 1.0) })?)
+        }
+        .Shell => (cad.sphere(radius + outside)?, cad.sphere(radius - inside)?)
+        // the wall is as thick as `wall` square to both cones
+        .Funnel => {
+            let (s, c) = std.f64.sin_cos(lean)
+            // the way through the wall leans, so it needs more room at the ends
+            let room = reach * c + wall * s + 0.5
+            let (low, high) = (room, room.min(0.95 * radius * c / s))
+            (skin_cone(radius, s / c, outside / c, low, high)?, skin_cone(radius, s / c, -inside / c, low + 1.0, high + 1.0)?)
+        }
+    }
+    let m = d.turn()
+    SkinTask {
+        part: cad.cut(outer, inner)?.moved(m)?, at: m.point(cad.v3(radius, 0.0, 0.0)), up: cad.Direction.new(m.vector(cad.v3(0.0, 0.0, 1.0)))?,
+        host, radius, lean, side, wall, reach,
+    }
+}
+
+/// A cone that gets narrower upwards, between two heights below and above the place
+fn skin_cone(radius: f64, slope: f64, off: f64, low: f64, high: f64) -> cad.Solid fails { cad.ShapeError } {
+    // above its tip a cone ends
+    let tip = (radius + off) / slope
+    let top = if high > tip - 1e-3 { tip } else { high }
+    cad.cone(radius + off + slope * low, if high > tip - 1e-3 { 0.0 } else { radius + off - slope * top }, low + top, .{ at: cad.v3(0.0, 0.0, -low) })?
+}
+
+/// What a drawing takes up between the face and a height over it, from integrals along its outline
+///
+/// Over a point of the face, the space grows by the curvature of the face. The integrals of that over an area
+/// become ones along its edge
+fn SkinTask.space(k: SkinTask, d: cad.Drawing, height: f64) -> f64 fails { cad.ShapeError } {
+    let area = d.area()
+    let bent: f64 = 0.0
+    let tip = cad.v2(0.0, k.radius / std.f64.sin(k.lean))
+    for l in d.loops() {
+        let points = l.points(cad.Tolerance.new(0.0001, 1.0)?)?
+        for i in 0..points.len() {
+            let (p, q) = (points[i], points[(i + 1) % points.len()])
+            // five places on each short side
+            for (share, weight) in [(0.0f64, 7.0f64 / 90.0), (0.25, 32.0 / 90.0), (0.5, 12.0 / 90.0), (0.75, 32.0 / 90.0), (1.0, 7.0 / 90.0)] {
+                let at = p.plus(q.minus(p).times(share))
+                let arm = if k.host == .Funnel { at.minus(tip) } else { at }
+                let far = arm.len()
+                if far < 1e-9 { continue }
+                let turn = arm.cross(q.minus(p)) / (far * far)
+                bent += weight * turn * match k.host {
+                    .Tube => 0.0
+                    .Funnel => far * std.f64.cos(k.lean) / std.f64.sin(k.lean)
+                    .Shell => 1.0 - std.f64.cos(far / k.radius)
+                }
+            }
+        }
+    }
+    let other = k.radius + k.side * height
+    (match k.host {
+        .Tube => area * height * (1.0 + k.side * height / (2.0 * k.radius))
+        .Funnel => area * height + k.side * height * height / 2.0 * bent
+        .Shell => k.side * bent * (other * other * other - k.radius * k.radius * k.radius) / 3.0
+    }).abs()
+}
+
+fn skin_judge(host: SkinHost, seed: u64) -> FlatVerdict {
+    let v = FlatVerdict { faults: [], refused: [], samples: 0, solids: 0 }
+    let d = Dice.new(seed)
+    let (kind, family) = FLATS[d.pick(6)]
+    let .Ok(drawn) = (try flat_shape(family, mut d)) else { return v }
+    let task = match (try skin_task(host, mut d)) {
+        .Ok(t) => t
+        .Err(e) => {
+            v.faults.push("the wall fails with ${std.text.show(e)}")
+            return v
+        }
+    }
+    let b = drawn.bounds()
+    let c = b.center()
+    // the drawing fills a part of the room around the place, anywhere in it
+    let size = std.f64.hypot(b.width(), b.height()) / 2.0
+    let scale = d.between(0.3, 1.0) * task.reach / size
+    let free = 0.7 * (task.reach - scale * size)
+    let place = cad.Affine2.shift(-c.x, -c.y).then(cad.Affine2.turn(d.between(0.0, 360.0))).then(cad.Affine2.scale(scale, scale))
+        .then(cad.Affine2.shift(d.between(-free, free), d.between(-free, free)))
+    let .Ok(shape) = (try drawn.moved(place)) else { return v }
+    let depth = d.between(0.2, 0.8) * task.wall
+    // the height over the face where the drawing ends
+    let (name, height, made) = match d.pick(3) {
+        0 => ("raised", depth, skin_made(task, shape, .Raise(depth)))
+        1 => ("engraved", -depth, skin_made(task, shape, .Engrave(depth)))
+        _ => ("pierced", -task.wall, skin_made(task, shape, .Pierce))
+    }
+    let what = "$kind $name by $height on a radius of ${task.radius}, side ${task.side}, lean ${task.lean}"
+    let solid = match made {
+        .Ok(s) => s
+        .Err(why) => {
+            v.refused.push(why.clone())
+            // facets may meet where two edges are this close, or leave a corner side by side
+            let gap = match (try skin_nearest_areas(shape)) { .Ok(gap) => gap, .Err(_) => std.f64.INFINITY }
+            let notched = shape.profiles().any({ p => p.corners().any({ c => c.turn.abs() > 175.0 }) })
+            if !((gap < 0.02 || notched) && why.starts_with("AreasMeet")) { v.faults.push("$what fails with $why") }
+            return v
+        }
+    }
+    let taken = (solid.volume() - task.part.volume()).abs()
+    let .Ok(wanted) = (try task.space(shape, height)) else { return v }
+    // two faces, each off by a chord of 0.01 mm at most, and the facets of round walls
+    if (taken - wanted).abs() > 0.022 * shape.area() * (1.0 + height.abs() / task.radius) + 0.012 * height.abs() * shape.edge_length() {
+        v.faults.push("$what has $taken mm3 and not $wanted")
+    }
+    v.samples += 1
+    match (try solid.to_stl()) {
+        .Err(e) => v.faults.push("$what saves with ${std.text.show(e)}")
+        .Ok(bytes) => match (try check.Mesh.parse(bytes)) {
+            .Err(_) => v.faults.push("$what has a bad file")
+            .Ok(m) => { v.solids += 1; if !m.report_here().is_clean() { v.faults.push("$what is not clean") } }
+        }
+    }
+    v
+}
+
+/// The gap between the two areas of a drawing that lie nearest to each other
+fn skin_nearest_areas(d: cad.Drawing) -> f64 fails { cad.ShapeError } {
+    let gap = std.f64.INFINITY
+    let areas = d.profiles()
+    for i in 0..areas.len() {
+        for k in 0..areas.len() {
+            if i == k { continue }
+            let other = areas[k].drawing()
+            for l in areas[i].loops() { for p in l.points(cad.Tolerance.new(0.001, 5.0)?)? { gap = gap.min(flat_gap(other, p)) } }
+        }
+    }
+    gap
+}
+
+/// What happens to a wall: a drawing raised or engraved by a depth, or cut through
+@derive(Copy) enum SkinWork { Raise(f64), Engrave(f64), Pierce }
+
+/// The part with the drawing on it, or the reason in words
+fn skin_made(k: SkinTask, shape: cad.Drawing, work: SkinWork) -> Result<cad.Solid, str> {
+    let drawing = shape.profiles()
+    let why = try {
+        let on = k.part.skin_at(k.at, k.up)?
+        let made = match work {
+            .Raise(h) => k.part.raised(drawing, on, h)?
+            .Engrave(h) => k.part.engraved(drawing, on, h)?
+            .Pierce => k.part.pierced(drawing, on)?
+        }
+        return .Ok(made)
+    } catch {
+        cad.DetailError.OverlapsItself(p) => "OverlapsItself at $p"
+        cad.DetailError.TooDeep(p) => "TooDeep at $p"
+        cad.DetailError.OffFace(p) => "OffFace at $p"
+        cad.DetailError.Blocked(p) => "Blocked at $p"
+        cad.DetailError.TooSteep(p) => "TooSteep at $p"
+        cad.DetailError.AreasMeet(p) => "AreasMeet at $p"
+        cad.DetailError.TooFine => "TooFine"
+        cad.DetailError.BadDepth => "BadDepth"
+        cad.DetailError.NoFace => "NoFace"
+        cad.ShapeError.Degenerate => "Degenerate"
+        cad.ShapeError.SelfCrossing => "SelfCrossing"
+        cad.ShapeError.StrayHole => "StrayHole"
+        cad.ShapeError.Open => "Open"
+        cad.ShapeError.Tangled => "Tangled"
+        _ => return .Err("another error")
+    }
+    .Err(why)
+}
+
+/// Runs one kind of wall or all and prints a line per fault. Returns the number of faults, or none for an unknown name
+fn skin_all(name: str, first: u64, count: u64) -> Option<u64> needs { std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    let bad: u64 = 0
+    let known = false
+    for h in SKIN_HOSTS {
+        if name != "all" && name != h.0 { continue }
+        known = true
+        let seeds = Vec.from_fn<u64>(count) { i => first + i }
+        let verdicts = std.tasks.par_map_dynamic(seeds, 1, { s => skin_judge(h.1, s) })
+        let (faults, solids, refused): (u64, u64, u64) = (0, 0, 0)
+        for i in 0..verdicts.len() {
+            for f in verdicts[i].faults {
+                faults += 1
+                if faults <= 30 { std.sys.Stdio.write_out("  ${h.0} ${first + i}: $f\n")? }
+            }
+            refused += verdicts[i].refused.len()
+            solids += verdicts[i].solids
+        }
+        std.sys.Stdio.write_out("${h.0}: $count cases, $faults faults, $refused refused, $solids solids\n")?
+        bad += faults
+    }
+    if known { .Some(bad) } else { .None }
+}
