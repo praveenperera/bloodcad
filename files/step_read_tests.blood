@@ -346,3 +346,114 @@ test "parts with one name are told apart" {
     assert m.bodies.len() == 2 && m.bodies[0].name != m.bodies[1].name && m.bodies.all({ b => b.name.contains("Bar") })
     assert "$m".starts_with("StepModel(2 bodies: ") && "${m.bodies[0].shape}" == "Solid(${m.bodies[0].solid()?.triangle_count()} triangles)"
 }
+
+test "a list of shapes and its links are read as one word or as several" {
+    let text = two_bars(false).text()
+    let base = read_step(std.bytes.of_str(text))?
+    // the part keeps its body in a list of its own, linked in three ways
+    for link in ["SHAPE_REPRESENTATION_RELATIONSHIP('','',#%,#&)", "REPRESENTATION_RELATIONSHIP('','',#%,#&)", "(REPRESENTATION_RELATIONSHIP('','',#%,#&)SHAPE_REPRESENTATION_RELATIONSHIP())"] {
+        for list in ["ADVANCED_BREP_SHAPE_REPRESENTATION('',(#@),#!)", "(ADVANCED_BREP_SHAPE_REPRESENTATION()REPRESENTATION('',(#@),#!)SHAPE_REPRESENTATION())", "REPRESENTATION('',(#@),#!)"] {
+            let s = StepSample.new()
+            let b = s.bar("bar", 1.0, 2.0)
+            let c = s.context()
+            let home = s.frame((0.0, 0.0, 0.0))
+            let there = s.frame((10.0, 0.0, 0.0))
+            let (part, shape) = s.part("Bar", "#$home", c, "SHAPE_REPRESENTATION")
+            let own = s.add(list.replace("@", "$b").replace("!", "$c"))
+            let _ = s.add(link.replace("%", "$shape").replace("&", "$own"))
+            let (whole, all) = s.part("All", "#$there", c, "SHAPE_REPRESENTATION")
+            let use_id = s.add("NEXT_ASSEMBLY_USAGE_OCCURRENCE('1','one','',#$whole,#$part,$)")
+            let about = s.add("PRODUCT_DEFINITION_SHAPE('','',#$use_id)")
+            let way = s.add("ITEM_DEFINED_TRANSFORMATION('','',#$home,#$there)")
+            let placed = s.add("REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION('','',#$shape,#$all,#$way)")
+            let _ = s.add("CONTEXT_DEPENDENT_SHAPE_REPRESENTATION(#$placed,#$about)")
+            let m = s.read()?
+            assert m.bodies.len() == 1 && m.bodies[0].name == "Bar" && m.bodies[0].places.len() == 1
+            assert m.bodies[0].places[0].point(cad.v3(0.0, 0.0, 0.0)).x == 10.0
+        }
+    }
+    // a place that leads to something unknown is no reason to leave the part at the origin
+    let lost = text.replace("=SHAPE_REPRESENTATION('',", "=ODD_LIST('',")
+    assert base.bodies[0].places.len() == 2 && lost != text
+    assert (try read_step(std.bytes.of_str(lost))).err() is .Some(cad.ImportError.Unsupported(_))
+}
+
+test "each place counts in the unit of its own list" {
+    let s = StepSample.new()
+    let inch = s.add("LENGTH_MEASURE_WITH_UNIT(LENGTH_MEASURE(25.4),#2)")
+    let _ = s.add(MILLI)
+    let none = s.add("DIMENSIONAL_EXPONENTS(1.,0.,0.,0.,0.,0.,0.)")
+    let b = s.bar("bar", 1.0, 2.0)
+    let (c, mm) = (s.context("(CONVERSION_BASED_UNIT('INCH',#$inch)LENGTH_UNIT()NAMED_UNIT(#$none))"), s.context())
+    let own = s.add("ADVANCED_BREP_SHAPE_REPRESENTATION('',(#$b),#$c)")
+    let (home, there) = (s.frame((10.0, 0.0, 0.0)), s.frame((0.0, 0.0, 0.0)))
+    let (part, shape) = s.part("Bar", "#$home", mm, "SHAPE_REPRESENTATION")
+    let _ = s.add("SHAPE_REPRESENTATION_RELATIONSHIP('','',#$shape,#$own)")
+    let (whole, all) = s.part("All", "#$there", mm, "SHAPE_REPRESENTATION")
+    let use_id = s.add("NEXT_ASSEMBLY_USAGE_OCCURRENCE('1','one','',#$whole,#$part,$)")
+    let about = s.add("PRODUCT_DEFINITION_SHAPE('','',#$use_id)")
+    let way = s.add("ITEM_DEFINED_TRANSFORMATION('','',#$home,#$there)")
+    let link = s.add("(REPRESENTATION_RELATIONSHIP('','',#$shape,#$all)REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION(#$way)SHAPE_REPRESENTATION_RELATIONSHIP())")
+    let _ = s.add("CONTEXT_DEPENDENT_SHAPE_REPRESENTATION(#$link,#$about)")
+    let m = s.read()?
+    // the bar is 2 inches long, but 10 mm is no 10 inches
+    assert m.bodies.len() == 1 && m.bodies[0].places[0].point(cad.v3(0.0, 0.0, 0.0)).x == -10.0
+    assert is_close(m.bodies[0].solid()?.bounds().size().z, 50.8, 1e-9)
+}
+
+test "a list without a unit only matters to its own bodies" {
+    let s = StepSample.new()
+    let good = s.bar("good", 1.0, 2.0)
+    let c = s.context()
+    let bare = s.add("REPRESENTATION_CONTEXT('','')")
+    let at = s.point(1.0, 2.0, 3.0)
+    let _ = s.add("SHAPE_REPRESENTATION('note',(#$at),#$bare)")
+    let _ = s.part("Good", "#$good", c)
+    assert s.read()?.solids()?.len() == 1
+    let odd = s.bar("odd", 3.0, 4.0)
+    let _ = s.part("Odd", "#$odd", bare)
+    let all = s.read()?
+    assert all.bodies.len() == 2 && all.bodies[0].name == "Good" && (try all.body("Odd")?.solid()).err() is .Some(StepMissing.Unread { fault: .Damaged(.BadUnit(_)), .. })
+    assert all.body("Odd")?.span is .None
+}
+
+test "a body in a second list that nobody uses is there once" {
+    let s = two_bars(false)
+    let _ = s.add("SHAPE_REPRESENTATION('x',(#${[i for i in 0..s.lines.len() if s.lines[i].contains("MANIFOLD_SOLID_BREP")][0] + 1}),#${[i for i in 0..s.lines.len() if s.lines[i].contains("GEOMETRIC_REPRESENTATION_CONTEXT")][0] + 1})")
+    let m = s.read()?
+    assert m.bodies.len() == 1 && m.bodies[0].name == "Bar"
+    assert [p.point(cad.v3(0.0, 0.0, 0.0)).len() for p in m.bodies[0].places] == [10.0, 20.0]
+}
+
+test "closed surfaces inside each other are no two bodies" {
+    let s = StepSample.new()
+    let _ = s.bar("outer", 5.0, 6.0)
+    let _ = s.bar("inner", 1.0, 2.0)
+    let shells = [i + 1 for i in 0..s.lines.len() if s.lines[i].contains("CLOSED_SHELL")]
+    let c = s.context()
+    let both = s.add("SHELL_BASED_SURFACE_MODEL('',(#${shells[0]},#${shells[1]}))")
+    let _ = s.part("Case", "#$both", c, "MANIFOLD_SURFACE_SHAPE_REPRESENTATION")
+    // the solids only stand on the same shells
+    let text = s.text().replace("MANIFOLD_SOLID_BREP(", "NOTHING(")
+    let m = read_step(std.bytes.of_str(text))?
+    assert m.bodies.len() == 2 && m.bodies.all({ b => b.shape is .Missing(.Nested) })
+    // one alone is a body
+    let one = read_step(std.bytes.of_str(text.replace("(#${shells[0]},#${shells[1]})", "(#${shells[0]})")))?
+    assert one.bodies.len() == 1 && is_close(one.bodies[0].solid()?.volume(), 150.0 * std.f64.PI, 1.0)
+}
+
+test "styles that lead to each other many times over cost no time" {
+    let s = StepSample.new()
+    let b = s.bar("bar", 1.0, 2.0)
+    let c = s.context()
+    let _ = s.part("Bar", "#$b", c)
+    // each of 12 levels leads to all 40 of the next one, and none has a color but the last
+    let first = s.lines.len() + 1
+    for level in 0u64..12 {
+        let next = std.text.join(["#${first + (level + 1) * 40 + i}" for i in 0u64..40], ",")
+        for _ in 0u64..40 { let _ = s.add("PRESENTATION_STYLE_ASSIGNMENT(($next))") }
+    }
+    for i in 0u64..40 { let _ = s.add(if i < 39 { "NOTHING()" } else { "COLOUR_RGB('',1.,0.,0.)" }) }
+    let _ = s.add("STYLED_ITEM('',(#$first),#$b)")
+    assert s.read()?.bodies[0].painted()?.color() == .Some(cad.Color.hex("#FF0000")?)
+}

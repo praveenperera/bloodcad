@@ -23,6 +23,11 @@ fn Bounds.none() -> Bounds {
 @inline fn Bounds.with(b: Bounds, p: V3) -> Bounds { Bounds { low: b.low.low(p), high: b.high.high(p) } }
 /// The box around both
 @inline pub fn Bounds.join(a: Bounds, b: Bounds) -> Bounds { Bounds { low: a.low.low(b.low), high: a.high.high(b.high) } }
+/// Whether all of `b` is inside of `a`, where it may touch the sides
+pub fn Bounds.holds(a: Bounds, b: Bounds) -> bool {
+    a.low.x <= b.low.x && a.low.y <= b.low.y && a.low.z <= b.low.z
+        && a.high.x >= b.high.x && a.high.y >= b.high.y && a.high.z >= b.high.z
+}
 /// The length of each side
 @inline pub fn Bounds.size(b: Bounds) -> V3 { b.high.minus(b.low) }
 

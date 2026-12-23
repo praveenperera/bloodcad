@@ -199,3 +199,38 @@ test "holes that share a corner leave a body that touches itself there" {
     // the line in the middle belongs to four walls, two on each side
     assert near(s.volume(), 182.0, 1e-9) && s.shell_count() == 1 && s.face_count() == 12
 }
+
+/// A bar of 10 mm in width and 4 mm in height with a round foot of 1 mm, whose ring runs against its neighbors
+fn ring_foot(is_round_above: bool) -> TrimmedBody {
+    let axis = Axis { through: v3(0.0, 0.0, 1.0), direction: Z_AXIS }
+    let ring = Surface.Torus { axis, ring_radius: 4.0, tube_radius: 1.0, hollow: false }
+    let above = if is_round_above { 4.0f64 } else { 5.0 }
+    TrimmedBody {
+        corners: [v3(4.0, 0.0, 0.0), v3(5.0, 0.0, 1.0), v3(above, 0.0, if is_round_above { 2.0 } else { 4.0 })],
+        edges: [TrimmedEdge { from: 0, to: 0, curve: circle_at(0.0, 4.0) }, TrimmedEdge { from: 1, to: 1, curve: circle_at(1.0, 5.0) }, TrimmedEdge { from: 2, to: 2, curve: circle_at(if is_round_above { 2.0 } else { 4.0 }, above) }],
+        faces: [
+            TrimmedFace { surface: flat(0.0, 0.0, 0.0, v3(0.0, 0.0, -1.0)), outlines: [[use_of(0, false)]] },
+            TrimmedFace { surface: flat(0.0, 0.0, if is_round_above { 2.0 } else { 4.0 }, v3(0.0, 0.0, 1.0)), outlines: [[use_of(2, true)]] },
+            TrimmedFace { surface: ring, outlines: [[use_of(0, false)], [use_of(1, true)]] },
+            TrimmedFace { surface: if is_round_above { ring } else { .Cylinder { axis, radius: 5.0, hollow: false } }, outlines: if is_round_above { [[use_of(1, false)], [use_of(2, true)]] } else { [[use_of(1, true)], [use_of(2, false)]] } },
+        ],
+    }
+}
+
+test "a ring that runs against all its neighbors is turned around" {
+    // a square corner of 1 mm without its round part, on its way around the axis
+    let gone = 2.0 * std.f64.PI * (5.0 - (10.0 - 3.0 * std.f64.PI) / (12.0 - 3.0 * std.f64.PI)) * (1.0 - std.f64.PI / 4.0)
+    let foot = ring_foot(false)
+    assert (try foot.to_solid()).err() is .Some(TrimmedError.OpenEdge(_))
+    let s = ring_foot(false).with_outlines_agreeing().to_solid(Tolerance.new(0.002, 2.0)?)?
+    assert (s.volume() - (100.0 * std.f64.PI - gone)).abs() < 0.2 && s.bounds().size().z == 4.0
+    // two rings in a row agree with each other, but not with the rest
+    let both = ring_foot(true).with_outlines_agreeing().to_solid(Tolerance.new(0.002, 2.0)?)?
+    assert (both.volume() - (50.0 * std.f64.PI - 2.0 * gone)).abs() < 0.2
+    // what fits stays as it is, and what no turn can mend too
+    let (before, after) = (trimmed_block().faces[0].outlines[0][0], trimmed_block().with_outlines_agreeing().faces[0].outlines[0][0])
+    assert before.edge == after.edge && before.forward == after.forward
+    let open = trimmed_block()
+    let _ = open.faces.try_pop()
+    assert (try open.with_outlines_agreeing().to_solid()).err() is .Some(TrimmedError.OpenEdge(_))
+}

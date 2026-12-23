@@ -43,6 +43,8 @@ pub enum StepShapeRead {
     Apart { gap: f64 }
     /// A place in the assembly that stretches or mirrors the body
     BadPlace
+    /// Closed surfaces inside each other, where the file does not say which of them is a hollow
+    Nested
     /// The faces do not make a solid
     Broken(cad.TrimmedError)
     /// Records that are missing or malformed
@@ -107,12 +109,21 @@ pub fn read_step(data: [u8], tolerance: cad.Tolerance = cad.Tolerance.standard()
         out.push(StepRead { name: l.name.clone(), places: l.places.clone(), shape, off, span })
     }
     if out.is_empty() { fail .Empty }
+    // one surface of a model inside another one is a hollow or a body of its own, and nothing tells which
+    for i in 0..out.len() {
+        for j in 0..out.len() {
+            if i == j || tree.leaves[i].model is .None || tree.leaves[i].model != tree.leaves[j].model { continue }
+            if out[i].span is .Some(inner) && out[j].span is .Some(outer) { if outer.holds(inner) { for k in [i, j] { out[k].shape = .Missing(.Nested) } } }
+        }
+    }
     StepModel { bodies: out, unit: tree.unit }
 }
 
 /// The shape of a body, how far its edges miss its surfaces, and the box around them
 fn StepBook.shape_of(b: StepBook, l: StepLeaf, tolerance: cad.Tolerance) -> (StepShapeRead, f64, Option<cad.Bounds>) {
-    let d = StepDrawing.new(l.scale, l.angle)
+    // not even the size of a damaged one is known
+    if l.fault is .Some(.Damaged(e)) { return (.Missing(.Damaged(e)), 0.0, .None) }
+    let d = StepDrawing.new(l.unit.scale, l.unit.angle)
     let drawn = try b.draw(l.id, mut d)
     let unknown = d.fault()
     let body = cad.TrimmedBody { corners: d.corners, edges: d.edges, faces: d.faces }
@@ -125,6 +136,8 @@ fn StepBook.shape_of(b: StepBook, l: StepLeaf, tolerance: cad.Tolerance) -> (Ste
     if fault is .Some(f) { return (.Missing(f), 0.0, span) }
     // some files give each face its own corners and edges
     if (try body.off(tolerance)).err() is .Some(cad.TrimmedError.OpenEdge(_) | cad.TrimmedError.BrokenOutline { .. }) { body = (move body).sewn(STEP_SEW) }
+    // and some have a face whose outline runs against all its neighbors
+    if (try body.off(tolerance)).err() is .Some(cad.TrimmedError.OpenEdge(_)) { body = (move body).with_outlines_agreeing() }
     let off = try { body.off(tolerance)? } catch { e => { return (.Missing(.Broken(e)), 0.0, span) } }
     if off > STEP_GAP { return (.Missing(.Apart { gap: off }), off, span) }
     let shape: StepShapeRead = try { .Solid(body.to_solid(tolerance)?.painted()) } catch { e => .Missing(.Broken(e)) }

@@ -54,3 +54,58 @@ fn TrimmedEdge.runs_like(e: TrimmedEdge, o: TrimmedEdge, corners: [V3], reach: f
     if [i for i in 0..own.len()].all({ i => own[i].distance_to(row[row.len() - 1 - i]) <= reach }) && e.from == o.to { return .Some(false) }
     .None
 }
+
+/// The body with the outlines of some faces turned around, so that each edge runs one way for one face and the other
+/// way for the other
+///
+/// Some programs write a full ring, such as the rounding of a round edge, with an outline that contradicts all faces
+/// around it. The outlines that most faces agree on stay as they are. So does everything when no choice fits
+pub fn TrimmedBody.with_outlines_agreeing(move b: TrimmedBody) -> TrimmedBody {
+    // the faces at each edge with their ways. Seams stay inside of one face
+    let uses: Vec<Vec<(u64, bool)>> = Vec.from_fn<Vec<(u64, bool)>>(b.edges.len()) { _ => [] }
+    for f in 0..b.faces.len() {
+        for o in without_edge_seams(b.faces[f].outlines) { for u in o { if u.edge < uses.len() { uses[u.edge].push((f, u.forward)) } } }
+    }
+    // the faces beside each face, and whether the two contradict each other
+    let beside: Vec<Vec<(u64, bool)>> = Vec.from_fn<Vec<(u64, bool)>>(b.faces.len()) { _ => [] }
+    for row in uses {
+        if row.len() != 2 || row[0].0 == row[1].0 { continue }
+        beside[row[0].0].push((row[1].0, row[0].1 == row[1].1))
+        beside[row[1].0].push((row[0].0, row[0].1 == row[1].1))
+    }
+    let turned: Vec<Option<bool>> = Vec.filled(b.faces.len(), Option<bool>.None)
+    for f in 0..b.faces.len() {
+        if turned[f] is .Some(_) { continue }
+        turned[f] = .Some(false)
+        let group: Vec<u64> = [f]
+        let k: u64 = 0
+        while k < group.len() {
+            let own = turned[group[k]] ?? false
+            for (other, differs) in beside[group[k]] {
+                if turned[other] is .Some(t) {
+                    if t != (own != differs) { return b }
+                    continue
+                }
+                turned[other] = .Some(own != differs)
+                group.push(other)
+            }
+            k += 1
+        }
+        // the outline of a flat face shows by itself whether it runs the right way, so these count more
+        let weight: i64 = 0
+        for g in group { weight += (if turned[g] == .Some(true) { 1 } else { -1 }) * (if b.faces[g].surface is .Flat { .. } { 1000 } else { 1 }) }
+        if weight > 0 { for g in group { turned[g] = .Some(!(turned[g] ?? false)) } }
+    }
+    let faces: Vec<TrimmedFace> = []
+    for f in 0..b.faces.len() {
+        let outlines = b.faces[f].outlines.clone()
+        if turned[f] == .Some(true) {
+            for i in 0..outlines.len() {
+                outlines[i].reverse()
+                outlines[i] = [EdgeUse { edge: u.edge, forward: !u.forward } for u in outlines[i]]
+            }
+        }
+        faces.push(TrimmedFace { surface: b.faces[f].surface, outlines })
+    }
+    TrimmedBody { corners: b.corners, edges: b.edges, faces }
+}
