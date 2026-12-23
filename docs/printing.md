@@ -109,8 +109,10 @@ let sign = print.Part.of_bodies(print.PartId.new("sign")?, bodies, print.STILL, 
 - The bodies stay together as one object. Each mesh lies where it belongs in the
   part, and the lowest one stands at z = 0.
 - Bodies may touch, and must not overlap. For an inlay, cut its shape out of the
-  other body. A shared space thicker than 0.001 mm is refused with the kind
+  other body. A shared space thicker than 0.0009 mm is refused with the kind
   `Overlap` and its volume. So are bodies that touch in a way that leaves this open.
+  Thickness is the widest ball that fits into the shared space. In a long, thin space
+  with thousands of edges that bend inward, the search ends early and may miss it.
 - Comparing bodies that lie inside or around each other takes time: 200 round inlays in
   one plate take about ten seconds. Bodies that would take over a minute or so are refused
   with `TooLarge`.
@@ -233,7 +235,8 @@ It prints a line for each fault. It looks for:
 - a mesh with another number of separate pieces than its `pieces`, such as
   `hinge has 2 separate pieces, and parts.json lists 1`
 - bodies of one part that share a space thicker than 0.001 mm. A sheet or sharp edge that
-  is thinner is reported too when it goes deeper than that into another body
+  is thinner may go into another body. `print` refuses all that this finds, as it asks for
+  slightly less, 0.0009 mm
 - parts that share a space thicker than 0.0004 mm on a plate or in the finished object, or
   that touch on a plate
 - a part that does not lie at z = 0, runs off the bed or is on no plate or on two
