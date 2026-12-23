@@ -18,9 +18,10 @@ namespace cad
 /// Outer edges lose material and inner edges gain some. An edge that goes on smoothly is rounded as a
 /// whole, also around the rim of a hole. Where three or more chosen edges meet, the ball rounds the
 /// corner between them. Fails with `TooLarge` when the round does not fit on its faces, and with
-/// `BadEdge` at corners that it cannot follow
+/// `BadEdge` at corners that it cannot follow. A radius of 0 changes nothing
 pub fn fillet(s: Solid, edges: ChosenEdges, radius: f64, tolerance: Tolerance = Tolerance.standard()) -> Solid
 fails { FeatureError } {
+    if is_off(radius) { return unworked(s, edges)? }
     if !(radius > SPECK && radius <= REACH) { fail .BadSize }
     worked_edges(s, core(try edges.sides_on(s))?, .Round([(0.0, radius), (1.0, radius)]), tolerance)?
 }
@@ -29,25 +30,34 @@ fails { FeatureError } {
 ///
 /// The stops have to rise from 0 to 1. They count towards greater x along each edge, or towards
 /// greater y or z where both ends are level. Every edge has to end without meeting two other chosen ones,
-/// so the rim of a hole is refused
+/// so the rim of a hole is refused. Nothing changes when every radius is 0
 pub fn fillet_varying(s: Solid, edges: ChosenEdges, stops: [FilletStop], tolerance: Tolerance = Tolerance.standard()) -> Solid
 fails { FeatureError } {
     if stops.len() < 2 || stops[0].share != 0.0 || stops[stops.len() - 1].share != 1.0 { fail .Mismatch }
+    let off = true
+    for x in stops { if !is_off(x.radius) { off = false } }
     for i in 0..stops.len() {
-        if !(stops[i].radius > SPECK && stops[i].radius <= REACH) { fail .BadSize }
+        if !off && !(stops[i].radius > SPECK && stops[i].radius <= REACH) { fail .BadSize }
         if i > 0 && !(stops[i].share > stops[i - 1].share) { fail .Mismatch }
     }
+    if off { return unworked(s, edges)? }
     worked_edges(s, core(try edges.sides_on(s))?, .Round([(x.share, x.radius) for x in stops]), tolerance)?
 }
 
 /// Replaces the chosen edges by flats
 ///
 /// Works where `fillet` does. Sizes that differ need `reference`, a face beside every edge, and are
-/// refused at corners where three chosen edges meet
+/// refused at corners where three chosen edges meet. Sizes of 0 change nothing
 pub fn chamfer(s: Solid, edges: ChosenEdges, size: ChamferSize, reference: Option<ChosenFaces> = .None) -> Solid
 fails { FeatureError } {
     let sides = core(try edges.sides_on(s))?.to_vec()
     let tolerance = Tolerance.standard()
+    let off = match size {
+        .Even(d) => is_off(d)
+        .Uneven { on, across } => is_off(on) && is_off(across)
+        .Angled { on, degrees } => is_off(on) && degrees > 0.0 && degrees < 90.0
+    }
+    if off { return s.clone() }
     if size is .Even(d) {
         if !(d > SPECK && d <= REACH) { fail .BadSize }
         return worked_edges(s, sides, .Flat { left: d, right: d }, tolerance)?
@@ -86,6 +96,12 @@ fails { FeatureError } {
     worked_edges(s, sides, form, tolerance)?
 }
 
+/// The solid as it is, once it is certain that the edges are its own
+fn unworked(s: Solid, edges: ChosenEdges) -> Solid fails { FeatureError } {
+    core(try edges.sides_on(s))?
+    s.clone()
+}
+
 /// Adds the sides that carry the given ones on without a corner, in both directions
 fn Solid.whole_edges(s: Solid, sides: [u64]) -> Vec<u64> {
     let seen: Vec<bool> = Vec.filled(s.corners.len(), false)
@@ -108,7 +124,7 @@ fn Solid.whole_edges(s: Solid, sides: [u64]) -> Vec<u64> {
         let many = false
         for k in s.fan(back) {
             if k == back || s.is_smooth(k) || s.bulge(k) * s.bulge(h) <= 0.0 { continue }
-            if s.along(k).dot(s.along(h)) < SAME_FACE { continue }
+            if s.along(k).dot(s.along(h)) < SAME_FACE && s.heading(k).dot(s.heading(back)) > -SAME_FACE { continue }
             if next is .Some(_) { many = true }
             next = .Some(k)
         }
@@ -123,8 +139,38 @@ fn Solid.whole_edges(s: Solid, sides: [u64]) -> Vec<u64> {
     out
 }
 
+/// The direction from the start of an edge to a point some way along it
+///
+/// Where two curved faces meet, the facets of both leave tiny sides that point here and there
+fn Solid.heading(s: Solid, h: u64) -> V3 {
+    let start = s.corner(h)
+    let k = h
+    loop {
+        let way = s.corner(after(k)).minus(start)
+        if way.len() >= HEADING { return way.unit() }
+        let next: Option<u64> = .None
+        let back = s.pair[k]
+        for o in s.fan(back) {
+            if o == back || s.is_smooth(o) { continue }
+            // at a real corner the way ends
+            if next is .Some(_) || s.bulge(o) * s.bulge(h) <= 0.0 { return way.unit() }
+            next = .Some(o)
+        }
+        let .Some(o) = next else { return way.unit() }
+        if o == h { return way.unit() }
+        k = o
+    }
+}
+
+/// Sides shorter than this, in mm, say nothing about the direction of an edge
+const HEADING: f64 = 0.1
+
 /// A straight part of a chosen edge as a place in space, to find it again on a changed solid
 @derive(Copy) struct EdgeMark { from: V3, to: V3, outer: bool }
+
+/// A corner where an early edge ends between two later ones, with the marks of each of the two in the order
+/// in which it leaves the corner
+struct SplitCorner { one: Vec<EdgeMark>, other: Vec<EdgeMark> }
 
 /// Works on all sides in an order that leaves simple corners for the later ones
 fn worked_edges(s: Solid, sides: [u64], form: EdgeForm, tolerance: Tolerance) -> Solid fails { FeatureError } {
@@ -150,6 +196,13 @@ fn worked_edges(s: Solid, sides: [u64], form: EdgeForm, tolerance: Tolerance) ->
         }
     }
     for h in 0..s.corners.len() { if early[h] { for k in s.whole_edges([h]) { early[k] = true; early[s.pair[k]] = true } } }
+    // corners where an early edge ends between two later ones, which are apart once it is gone
+    let split: Vec<SplitCorner> = []
+    for h in 0..s.corners.len() {
+        if !early[h] { continue }
+        let later = [k for k in s.fan(h) if chosen[k] && !early[k]]
+        if later.len() == 2 { split.push(SplitCorner { one: s.edge_marks(later[0]), other: s.edge_marks(later[1]) }) }
+    }
     let steps: Vec<Vec<EdgeMark>> = [[], [], [], []]
     for h in all {
         let outer = s.bulge(h) > 0.0
@@ -160,7 +213,7 @@ fn worked_edges(s: Solid, sides: [u64], form: EdgeForm, tolerance: Tolerance) ->
     let changed = false
     for step in steps {
         if step.len() == 0 { continue }
-        let found = if changed { made.refound(step)? } else { step_sides(s, all, step) }
+        let found = if changed { made.refound(step, split)? } else { step_sides(s, all, step) }
         let marks: Vec<bool> = Vec.filled(made.corners.len(), false)
         let leads: Vec<bool> = Vec.filled(made.corners.len(), false)
         for h in found {
@@ -174,6 +227,37 @@ fn worked_edges(s: Solid, sides: [u64], form: EdgeForm, tolerance: Tolerance) ->
     made
 }
 
+/// Marks of the whole edge that leaves a corner with side `h`, from there on
+fn Solid.edge_marks(s: Solid, h: u64) -> Vec<EdgeMark> {
+    let outer = s.bulge(h) > 0.0
+    let on: Vec<bool> = Vec.filled(s.corners.len(), false)
+    for k in s.whole_edges([h]) {
+        on[k] = true
+        on[s.pair[k]] = true
+    }
+    let out: Vec<EdgeMark> = []
+    let k = h
+    loop {
+        out.push(EdgeMark { from: s.corner(k), to: s.corner(after(k)), outer })
+        on[k] = false
+        on[s.pair[k]] = false
+        let next: Option<u64> = .None
+        for o in s.fan(s.pair[k]) { if on[o] { next = .Some(o) } }
+        let .Some(o) = next else { return out }
+        k = o
+    }
+}
+
+/// How far along a marked edge a point is, counted in marks
+fn place_on(marks: [EdgeMark], p: V3) -> Option<f64> {
+    for i in 0..marks.len() {
+        let (from, to) = (marks[i].from, marks[i].to)
+        if edge_gap2(p, p, from, to) > 1e-8 { continue }
+        return .Some(i.to_f64() + p.minus(from).len() / to.minus(from).len())
+    }
+    .None
+}
+
 /// The sides of the unchanged solid that belong to a step
 fn step_sides(s: Solid, all: [u64], step: [EdgeMark]) -> Vec<u64> {
     let out: Vec<u64> = []
@@ -184,7 +268,9 @@ fn step_sides(s: Solid, all: [u64], step: [EdgeMark]) -> Vec<u64> {
 }
 
 /// Finds marked edges again after an earlier step shortened or moved their ends
-fn Solid.refound(s: Solid, marks: [EdgeMark]) -> Vec<u64> fails { FeatureError } {
+///
+/// Two that met at a `split` corner are now joined by the edges that the earlier step left there
+fn Solid.refound(s: Solid, marks: [EdgeMark], split: [SplitCorner]) -> Vec<u64> fails { FeatureError } {
     let out: Vec<u64> = []
     for h in 0..s.corners.len() {
         if !s.leads(h) || s.bulge(h).abs() < FLAT_EDGE { continue }
@@ -198,5 +284,63 @@ fn Solid.refound(s: Solid, marks: [EdgeMark]) -> Vec<u64> fails { FeatureError }
         }
     }
     if out.len() == 0 { fail .TooLarge }
-    s.whole_edges(out)
+    let whole = s.whole_edges(out)
+    for corner in split { for h in s.gap_near(whole, corner) { whole.push(h) } }
+    whole
+}
+
+/// The edges that join the loose ends of the two edges that met at a corner
+fn Solid.gap_near(s: Solid, chosen: [u64], corner: SplitCorner) -> Vec<u64> {
+    let on: Vec<bool> = Vec.filled(s.corners.len(), false)
+    for h in chosen {
+        on[h] = true
+        on[s.pair[h]] = true
+    }
+    let outer = s.bulge(chosen[0]) > 0.0
+    if corner.one[0].outer != outer { return [] }
+    // the chosen side that now comes first on each of the two edges, arriving at the corner
+    let first: Vec<u64> = []
+    for marks in [corner.one.clone(), corner.other.clone()] {
+        let best: Option<(u64, f64)> = .None
+        for side in chosen { for h in [side, s.pair[side]] {
+            let .Some(end) = place_on(marks, s.corner(after(h))) else { continue }
+            let .Some(start) = place_on(marks, s.corner(h)) else { continue }
+            if end >= start { continue }
+            if best is .Some(b) && b.1 <= end { continue }
+            best = .Some((h, end))
+        } }
+        let .Some((h, _)) = best else { return [] }
+        // where another chosen side goes on, the earlier step has joined the two already
+        let others: u64 = 0
+        for k in s.fan(s.pair[h]) { if on[k] { others += 1 } }
+        if others != 1 { return [] }
+        first.push(h)
+    }
+    let (from, to) = (first[0], first[1])
+    let start = s.corner(after(from))
+    let reach = 2.0 * s.corner(after(to)).minus(start).len() + SPECK
+    // the way with the fewest sides that bulge the same way, each with the place of the one before it
+    let seen: Vec<bool> = Vec.filled(s.points.len(), false)
+    let work: Vec<(u64, u64)> = [(from, 0)]
+    let next: u64 = 0
+    while next < work.len() {
+        let h = work[next].0
+        for k in s.fan(s.pair[h]) {
+            let tip = s.corners[after(k)]
+            if seen[tip] || on[k] || s.is_smooth(k) || s.bulge(k) * s.bulge(from) <= 0.0 { continue }
+            if s.points[tip].minus(start).len() > reach { continue }
+            seen[tip] = true
+            work.push((k, next))
+            if tip != s.corners[after(to)] { continue }
+            let out: Vec<u64> = []
+            let i = work.len() - 1
+            while i > 0 {
+                out.push(work[i].0)
+                i = work[i].1
+            }
+            return out
+        }
+        next += 1
+    }
+    []
 }

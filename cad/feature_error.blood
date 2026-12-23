@@ -30,6 +30,11 @@ namespace cad
     Flat
     /// The solid does not reach the plane, face or tool
     Missed
+    /// The axis of a hole leaves the solid at the mouth. Reverse the axis
+    Backwards
+    /// The mouth of a hole lies inside the solid, or the axis runs along the surface there. Put the mouth where
+    /// the drill enters
+    Buried
 }
 
 /// Turns a refusal of the core into one of this area

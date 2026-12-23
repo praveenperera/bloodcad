@@ -231,10 +231,11 @@ pub fn extrude(profile: Profile, height: f64, tolerance: Tolerance = Tolerance.s
 
 /// Prism with a flat 45 degree bevel along all edges of both ends
 ///
-/// The profile has to survive `Profile.inset(bevel)`
+/// The profile has to survive `Profile.inset(bevel)`. A bevel of 0 gives a plain prism
 pub fn extrude_beveled(profile: Profile, height: f64, bevel: f64, tolerance: Tolerance = Tolerance.standard()) -> Solid
 fails { ShapeError } {
-    if !(bevel > JOIN && height > 2.0 * bevel + JOIN) { fail .EdgeTooLarge }
+    if is_off(bevel) && height > 0.0 { return extrude(profile, height, tolerance)? }
+    if !(bevel > SPECK && height > 2.0 * bevel + SPECK) { fail .EdgeTooLarge }
     let small = profile.inset(bevel)?
     loft([
         Section.at_height(small.clone(), 0.0),

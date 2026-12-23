@@ -130,7 +130,8 @@ Solids come from the package `cad`, in millimeters and degrees:
 | --- | --- |
 | `cad.box(x, y, z)?` | A box with its lowest corner at the origin. `.Center(cad.v3(x, y, z))` or `.Corner(...)` as a fourth input puts it elsewhere |
 | `cad.cylinder(radius, height)?` | Stands on the origin and rises along z |
-| `cad.cone(bottom_radius, top_radius, height)?` | The same, for a cone or a countersink |
+| `cad.cone(bottom_radius, top_radius, height)?` | The same, for a cone |
+| `cad.drill(solid, .{ at: cad.v3(x, y, z), axis: cad.Z_AXIS.reversed(), radius, mouth: .Countersink { radius, degrees: 90.0 } })` | A screw hole from the top, with a cone for the head. Without `mouth` a plain hole, and with `depth: .Some(d)` one that ends. It fails with `cad.FeatureError` |
 | `cad.sphere(radius)?`, `cad.torus(ring_radius, tube_radius)?` | Around the origin |
 | `cad.extrude(profile, height)?` | Raises an outline. `examples/bracket/` draws one |
 | `cad.union(a, b)?`, `cad.cut(a, b)?`, `cad.intersect(a, b)?` | Joins, takes `b` out of `a`, or keeps what both share |
@@ -178,7 +179,7 @@ Two rules for shapes:
 - Let solids overlap a little before you join them, and let a tool stick out of the solid that it cuts. Faces that only
   meet leave separate bodies or thin skins.
 - Curves are flat facets on the inside of the true curve, within 0.01 mm. Two round surfaces of the same size can
-  leave tiny ledges between their facets, so start a countersink a little inside of its hole.
+  leave tiny ledges between their facets. `cad.drill` makes a hole and its countersink as one tool.
 
 ## Steps that fail
 
