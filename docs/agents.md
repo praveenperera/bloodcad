@@ -249,7 +249,7 @@ with a star; the rest are up to you.
 | Edges in the air * | The lowest edge of a bar or link needs something below it, even when its sides are steep: [recipes.md](recipes.md#what-to-do-about-mid-air) |
 | Gaps between parts * | `printer.gap(.Sliding)` and other fits give the size, and `clearance` checks it. When the person gives a number, use that and check it with `.Gap(0.2)`: [models.md](models.md#fits). For a part with several `bodies` that prints in one piece, `body-gap` checks the gaps between them automatically |
 | Round holes | Print slightly undersized. `printer.hole(8.0)` gives the size to model for an 8 mm vertical hole |
-| Letters | Strokes and gaps of at least 0.4 mm: [text.md](text.md#sizes) |
+| Letters | Strokes of at least 0.5 mm, and gaps of at least 0.4 mm: [text.md](text.md#sizes) |
 | Parts that move * | Loose parts settle until they touch, so leave room above and beside them for the combined gaps below them. `movement` checks a full turn or slide, including with the parts settled: [models.md](models.md#parts-that-move). `play` checks that a lid comes off, or that a stop catches a slider: [models.md](models.md#how-far-a-part-can-go) |
 | Bed * | Each part must fit. Multiple parts are distributed across plates automatically: [models.md](models.md#parts). `split` cuts an oversized part into pieces with pins or dovetails: [models.md](models.md#parts-larger-than-the-bed) |
 
@@ -336,7 +336,7 @@ A refused step or a failed check writes no file. Do not work around it by droppi
 | `FAIL contact` | The part stands on a point or an edge. Turn it with `print` |
 | `FAIL overlap`, `FAIL clearance` | Two parts interfere, or their gap does not match the required size. Inspect it with `--zoom` |
 | `FAIL overlap ... body` | Two bodies of a part share material. Cut one out of the other, see [models.md](models.md#several-filaments) |
-| `WARN body-width` | A stroke of one color is narrower than a line of a 0.4 mm nozzle, so the slicer may leave it out. Make the letters larger or bolder |
+| `WARN body-width` | A stroke of one color is hardly wider than a line of a 0.4 mm nozzle, so the slicer may leave it out, and an empty groove stays. Make the letters larger or bolder |
 | `FAIL movement` | Two parts meet while they move. The message has the angle or travel, the place and the depth. Move them apart there, or check the axis that you gave |
 | `FAIL rest ... to climb` | The parts settle lower than modeled, and one hits an obstacle there. Reduce the gaps below it, lower what is in its way, or give it more room. The message reports how far each part sinks |
 | `FAIL rest ... falls off` | Nothing is under a loose part. Name what keeps it with `holds` or `joins`, or the design lets it fall out |
