@@ -270,8 +270,8 @@ fn lid_play(lid: cad.Solid, box: cad.Solid) -> Option<f64> fails { cad.ShapeErro
 - `stop` has the name of the `part` that is in the way and the `place` where the two meet. Without a `stop`, a slide has
   left all others behind after `travel` mm, and a turn went all around, which is 360 degrees
 - The other parts stay where they are. To move two parts together, make them one with `union`
-- A part that is modeled in contact may slide along the other one. One that is pressed in, or shares more than 0.02 mm with
-  another one, has a travel of 0
+- A part may slide along others that it touches, from the start or on its way. One that is pressed in, or 0.02 mm deep in
+  another one from the start, has a travel of 0
 
 In a model of `kit`, [`design.play`](models.md#how-far-a-part-can-go) asks the same in every `check`.
 

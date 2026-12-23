@@ -106,6 +106,9 @@ compares a file with the numbers that were asked for.
 - `interference` and `interferences`: whether parts are clear of each other, closer
   than a clearance, touching or overlapping
 
+`solid.widest_ball()` gives the widest ball inside of a solid, with its `center` and `radius`. For what `intersect` says that two
+parts share, it tells how deep they reach into each other, and where.
+
 `interference(a, b, clearance)` has four answers, and fails with `cad.InspectError`. Each answer carries what belongs to it:
 
 ```blood

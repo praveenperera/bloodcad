@@ -538,8 +538,9 @@ design.play(lid, .Along(cad.X_AXIS), .Locked(0.5), without: [screw.clone()])?
 - The other parts stay where they are, and nothing sinks first. A part goes one way in a straight line or a circle: one that
   has to be tilted or turned on its way out is not found to come free
 - A press fit from `clearance` holds: neither part goes anywhere without the other one in `with`
-- A part that is modeled in contact may slide along its neighbor. The two are compared after every 0.2 mm, so a bump on the
-  neighbor that is thinner than that may be missed. With a gap between them, nothing is missed
+- A part may touch others and slide along them, also those that it reaches on the way. One of them stops it when the two get
+  0.02 mm deep into each other anywhere. From the first contact on, the two are compared after every 0.2 mm, so a bump that is
+  thinner than that may be missed. Before it, nothing is missed
 - Parts do not bend, so a snap fit stops where its hook meets the edge
 
 ## Parts larger than the bed

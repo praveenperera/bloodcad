@@ -54,3 +54,42 @@ test "a part that pushes from the start goes nowhere, by a slide or a turn" {
     let wanted = (std.f64.atan2(3.0, 9.0) - std.f64.asin(1.0 / 90.0f64.sqrt())) * 180.0 / std.f64.PI
     assert turned.stop is .Some(_) && near(turned.travel, wanted, 0.02)
 }
+
+test "a post stops a slider however little that shares with its floor" {
+    let slider = rest_box((0.0, 60.0), (0.0, 60.0), (0.0, 5.0))?
+    for deep in [0.0f64, 0.00002, 0.0005, 0.01, 0.018] {
+        let floor = union(rest_box((0.0, 200.0), (0.0, 60.0), (-5.0, deep))?, rest_box((70.0, 72.0), (29.0, 31.0), (-1.0, 3.0))?)?
+        let run = play_of(slider, [("floor", floor)], .Slide { along: X_AXIS, ratio: 1.0 })?
+        assert run.stop is .Some(s) && near(run.travel, 10.0, 0.02) && near(s.place.x, 70.0, 0.05) && near(s.place.y, 30.0, 1.1)
+    }
+}
+
+test "a neighbor in line with the first one is no stop, and a step up to it is" {
+    let slider = rest_box((0.0, 20.0), (0.0, 20.0), (0.0, 5.0))?
+    let first = rest_box((0.0, 50.0), (0.0, 20.0), (-5.0, 0.0))?
+    for (high, free) in [(0.0f64, true), (0.5, false)] {
+        let rails = [("rail-a", first.clone()), ("rail-b", rest_box((50.0, 100.0), (0.0, 20.0), (-5.0, high))?)]
+        let run = play_of(slider, rails, .Slide { along: X_AXIS, ratio: 1.0 })?
+        assert run.stop.is_none() == free && near(run.travel, if free { 100.0 } else { 30.0 }, 0.001)
+    }
+}
+
+test "a knob that fills its hole turns up to a post" {
+    let knob = union(cylinder(10.0, 10.0)?, rest_box((8.0, 20.0), (-1.5, 1.5), (8.0, 10.0))?)?
+    let plate = cut(rest_box((-25.0, 25.0), (-25.0, 25.0), (0.0, 7.0))?, cylinder(10.0, 20.0, .{ at: v3(0.0, 0.0, -5.0) })?)?
+    // the post begins 11 mm out and 1.5 mm to the side, so its corner is as far off the axis line as the side of the arm
+    let post = rest_box((-1.5, 1.5), (11.0, 14.0), (5.0, 12.0))?.moved(Affine.turn(-60.0, Axis {}))?
+    let run = play_of(knob, [("plate", union(plate, post)?)], .Turn { around: Axis {}, ratio: 1.0 })?
+    let wanted = 30.0 - 2.0 * std.f64.asin(1.5 / (1.5f64 * 1.5 + 121.0).sqrt()) * 180.0 / std.f64.PI
+    assert run.stop is .Some(s) && near(run.travel, wanted, 0.01) && near(s.place.len(), (1.5f64 * 1.5 + 121.0 + 90.25).sqrt(), 0.2)
+}
+
+test "the widest ball is as wide as a wall, and stays inside" {
+    let sheet = rest_box((0.0, 30.0), (0.0, 20.0), (0.0, 0.4))?
+    let step = union(sheet, rest_box((0.0, 3.0), (0.0, 20.0), (0.0, 1.0))?)?
+    assert sheet.widest_ball() is .Some(thin) && near(thin.radius, 0.2, 1e-6) && near(thin.center.z, 0.2, 1e-6)
+    // a small thick place counts, however large the thin one is
+    assert step.widest_ball() is .Some(thick) && thick.radius > 0.45 && thick.center.x < 3.0
+    assert step.widest_ball(0.6) is .None
+    assert step.widest_ball(0.0, 0.3) is .Some(some) && near(some.radius, 0.3, 1e-6)
+}

@@ -55,7 +55,9 @@ fn Piece.check_body_gaps(p: Piece, printer: Printer, mut checks: Vec<Check>) fai
         if box.low.z >= layer / 2.0 { continue }
         let (size, middle) = (box.size(), box.center())
         let slab = cad.box(size.x + 2.0, size.y + 2.0, layer / 2.0 + 1.0, .Center(cad.v3(middle.x, middle.y, layer / 4.0 - 0.5)))?
-        low.push(if box.high.z <= layer / 2.0 { all[i].clone() } else { cad.intersect(all[i], slab)? })
+        // a body that starts just below the middle has nothing there that a printer could lay down
+        let there = cad.intersect(all[i], slab) catch { cad.ShapeError.Nothing => continue, _ => ? }
+        low.push(there)
         owner.push(i)
     }
     let lost = 2.0 * spread

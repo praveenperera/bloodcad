@@ -34,7 +34,7 @@ struct PlayLimit { parts: Vec<PartName>, way: Going, reach: Reach, taken: Vec<Pa
 /// Asks how far a part can go before another one stops it, and whether that is right
 ///
 /// All others of the design are in the way, also those that come later. They start where the finished object has them and stay
-/// there, so a part that is modeled in contact may slide along its neighbor, but not push it. Every `check` and `export` tells
+/// there, so a part may slide along those that it touches, but not push them. Every `check` and `export` tells
 /// how far the part goes and what stops it where
 pub fn Design.play(mut d: Design, part: PartName, way: Going, reach: Reach, options: PlayOptions = PlayOptions {}) fails { Error } {
     let parts = [part.clone()].to_vec()

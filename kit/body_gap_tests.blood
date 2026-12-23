@@ -46,3 +46,13 @@ test "a gap that the first layer closes only warns, and relief opens it" {
         assert eased.len() == 1 && eased[0].outcome == .Passed && eased[0].measured == .Some(0.3)
     }
 }
+
+test "a body that starts in the middle of the first layer does not end the check" {
+    provide { std.tasks.PoolTasks } { for low in [0.09999f64, 0.1, 0.05] {
+        let design = Design.new(Printer.unmeasured())
+        let pair = cad.union(walls((0.0, 10.0), (0.0, 10.0), (0.0, 5.0))?, walls((10.3, 20.0), (0.0, 10.0), (low, 5.0))?)?
+        let _ = design.part("pair", pair, .{ bodies: 2 })?
+        let low_ones = of_kind(checks_of(design)?, .FirstLayer)
+        assert low_ones.len() == if low == 0.05 { 1 } else { 0 }
+    } }
+}

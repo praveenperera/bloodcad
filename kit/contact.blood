@@ -116,50 +116,9 @@ fn Design.pressed(d: Design, i: u64, j: u64) -> Option<Clearance> {
 }
 
 /// How deep two parts reach into each other, zero for parts that only touch
-///
-/// It is the widest ball in the shared material that touches one of twelve places on each triangle. Where walls
-/// overlap, the material is a thin skin and the ball is as wide as the skin. Where one part sits inside of the
-/// other, the ball is large. In a corner where two pressed walls meet, a ball between those places would be wider
-/// than the skin of both walls, by 17 percent at a right angle. No limit for the walls could allow for that, so
-/// such places are not searched
 fn Meeting.depth(m: Meeting) -> f64 {
     let .Shares { shared, .. } = m else { return 0.0 }
-    let points = shared.points()
-    let corners = shared.corners()
-    let size = shared.bounds().size()
-    // no ball inside is wider than the narrowest side of the box
-    let most = size.x.min(size.y).min(size.z) / 2.0
-    let radius: f64 = 0.0
-    let near = shared.near_surface()
-    for t in 0..(corners.len() / 3) {
-        let (a, b, c) = (points[corners[3 * t]], points[corners[3 * t + 1]], points[corners[3 * t + 2]])
-        let across = b.minus(a).cross(c.minus(a))
-        if across.len() == 0.0 { continue }
-        let inward = across.unit().times(-1.0)
-        // the corners of a triangle hold no ball, but the middle of a face can be on the edge of two triangles
-        for i in 0..5u64 { for j in 0..(5 - i) {
-            let k = 4 - i - j
-            if i == 4 || j == 4 || k == 4 { continue }
-            let p = a.times(i.to_f64() / 4.0).plus(b.times(j.to_f64() / 4.0)).plus(c.times(k.to_f64() / 4.0))
-            // balls that touch the surface in one place lie inside each other, so a wider one is worth a search
-            if !holds_ball(near, p, inward, radius + LEAST_STEP) { continue }
-            let (low, high) = (radius + LEAST_STEP, most)
-            if holds_ball(near, p, inward, high) { low = high }
-            while high - low > LEAST_STEP {
-                let half = (low + high) / 2.0
-                if holds_ball(near, p, inward, half) { low = half } else { high = half }
-            }
-            radius = low
-        } }
-    }
-    2.0 * radius
-}
-
-/// How exact the radius of the widest ball is, in mm
-const LEAST_STEP: f64 = 1e-7
-
-fn holds_ball(s: cad.NearSurface, at: cad.V3, inward: cad.V3, radius: f64) -> bool {
-    s.distance_to(at.plus(inward.times(radius))) >= radius * (1.0 - 1e-9) - 1e-9
+    if shared.widest_ball() is .Some(ball) { 2.0 * ball.radius } else { 0.0 }
 }
 
 /// What a check calls a part or a body, and its solid
