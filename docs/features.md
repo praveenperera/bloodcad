@@ -222,11 +222,11 @@ each step. To stay within 0.01 mm over two such steps, give both of them half of
 ```blood
 fn pipe_tee() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
     let fine = cad.Tolerance.new(0.005, 8.0)?
-    let bar = cad.cylinder(10.0, 60.0, .{ centered: true, axis: cad.X_AXIS, tolerance: fine })?
-    let tee = cad.union(bar, cad.cylinder(6.0, 40.0, .{ tolerance: fine })?)?
-    let soft = cad.fillet(tee, tee.edges_at([cad.v3(6.0, 0.0, 10.0)])?, 2.0, fine)?
-    let ends = soft.faces_at([cad.v3(-30.0, 0.0, 0.0), cad.v3(30.0, 0.0, 0.0), cad.v3(0.0, 0.0, 40.0)])?
-    cad.shell(soft, ends, 1.2, fine)?
+    let bar = cad.cylinder(3.0, 16.0, .{ centered: true, axis: cad.X_AXIS, tolerance: fine })?
+    let tee = cad.union(bar, cad.cylinder(2.0, 10.0, .{ tolerance: fine })?)?
+    let soft = cad.fillet(tee, tee.edges_at([cad.v3(2.0, 0.0, 3.0)])?, 0.6, fine)?
+    let ends = soft.faces_at([cad.v3(-8.0, 0.0, 0.0), cad.v3(8.0, 0.0, 0.0), cad.v3(0.0, 0.0, 10.0)])?
+    cad.shell(soft, ends, 0.6, fine)?
 }
 ```
 
