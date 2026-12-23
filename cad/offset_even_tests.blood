@@ -82,3 +82,50 @@ fn open_area(l: Layer) -> f64 {
     for t in 0..l.kept.len() { if !l.kept[t] { sum += 0.5 * l.solid.normal(t).len() } }
     sum
 }
+
+test "a wall ends exactly in the plane of the open face" {
+    let t = Tolerance.new(0.05, 12.0)?
+    let s = waisted_handle(t)?
+    let open = s.faces_at([v3(0.0, 0.0, 60.0)])?
+    let kept: Vec<bool> = Vec.filled(s.triangle_count(), true)
+    for i in open.triangles_on(s)? { kept[i] = false }
+    let l = Layer.checked(s, kept, 1.0, 3.0, t)?
+    // the side of the handle leans there, and facets around a point ask for slightly different moves
+    let p = l.plan()
+    let count: u64 = 0
+    for h in 0..s.corners.len() {
+        if p.place[h] == s.corners.len() || (s.corner(h).z - 60.0).abs() > 1e-9 { continue }
+        count += 1
+        assert p.near[p.place[h]].z.abs() < 1e-12 && p.far[p.place[h]].z.abs() < 1e-12
+    }
+    assert count > 50
+    // a wall that rose above it by a hair left a film with four holes on the handle
+    let made = shell_around(s, open, 3.0, t)?
+    assert sound(made) && made.shell_count() == 1 && made.euler() == 2 && made.bounds().high.z == 60.0
+}
+
+test "a layer goes past every facet of a round side where it ends" {
+    let t = Tolerance.new(0.05, 12.0)?
+    let cuts: Vec<Section> = []
+    for i in 0..=4u64 {
+        let turn = Affine2.turn(12.0 * i.to_f64())
+        cuts.push(Section.at_height(Profile.new(Loop.ellipse(15.0 - 0.5 * i.to_f64(), 9.0)?.moved(turn)?)?, 5.0 * i.to_f64()))
+    }
+    let s = loft_shaped(cuts, .{ ruled: false, tolerance: t })?
+    let kept = [s.normal(i).unit().z > 0.99999 && s.corner(3 * i).z > 19.9 for i in 0..s.triangle_count()]
+    // the side is twisted, so its two facets at a corner lean in different ways
+    let l = Layer.checked(s, kept, -1.0, 2.0, t)?
+    let p = l.plan()
+    let count: u64 = 0
+    for h in 0..s.corners.len() { if l.kept[h / 3] {
+        let place = p.place[h]
+        assert near(p.far[place].z, -2.0, 1e-9)
+        for side in s.fan(h) { for k in [side, before(side)] {
+            if !l.kept[k / 3] || l.kept[s.pair[k] / 3] { continue }
+            let n = s.normal(s.pair[k] / 3).unit()
+            assert p.near[place].dot(n) > l.skin - 1e-9 && p.far[place].dot(n) > l.skin - 1e-9
+            count += 1
+        } }
+    } }
+    assert count > 60
+}

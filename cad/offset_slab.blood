@@ -9,6 +9,8 @@ const SLAB_LAP: f64 = 0.05
 const ONE_WAY: f64 = 0.99966
 /// How far a piece may bridge a hollow of the surface, as a share of the tolerance
 const BRIDGE: f64 = 0.2
+/// Directions with a smaller sine between them give no safe way to move along one and keep the place on the other
+const LEAST_TURN: f64 = 0.1
 /// Up to this many triangles that turn over are narrow ones on a wide face, and more are a tight round
 const FEW_NARROW: u64 = 4
 
@@ -106,6 +108,7 @@ fn Layer.plan(l: Layer) -> LayerPlan {
             for o in far.seen { if o.dot(round) > ONE_WAY { known = true } }
             if !known { far.add(round, l.side * l.depth) }
         }
+        let ends: Vec<V3> = []
         if open_ends { for side in [first, before(k)] {
             let own = s.normal(side / 3).unit()
             let across = s.pair[side] / 3
@@ -122,9 +125,12 @@ fn Layer.plan(l: Layer) -> LayerPlan {
             let height = if l.kept[across] { -l.side * l.skin } else { l.end_height() }
             far.add(n, height)
             near.add(n, height)
+            if !l.kept[across] { ends.push(n) }
         } }
-        out.far.push(if s.on_round(main_at) is .None { on_level(far.solve(), main.unit(), out.heights[main_at / 3]) } else { far.solve() })
-        out.near.push(on_level(near.solve(), main.unit(), -l.side * l.skin))
+        let up = main.unit()
+        let by = if s.on_round(main_at) is .None { on_level(far.solve(), up, out.heights[main_at / 3]) } else { far.solve() }
+        out.far.push(l.ended(by, up, ends))
+        out.near.push(l.ended(on_level(near.solve(), up, -l.side * l.skin), up, ends))
     }
     l.part_tips(mut out)
     out
@@ -308,6 +314,28 @@ fn Layer.straight_up(l: Layer, p: LayerPlan, t: u64) -> V3 {
 
 /// How far past the face beyond a layer ends. One in the material opens a hollow, which must not keep a skin there
 fn Layer.end_height(l: Layer) -> f64 { if l.side < 0.0 { l.skin } else { 0.0 } }
+
+/// Shifts a move so that it ends right at the faces `ends` beyond the layer, and keeps its height along `up`
+///
+/// Facets around a point share the error where they ask for different moves. A wall that rose above an open face by a
+/// hair would leave a film with holes on it, and one in the material that ended before it would leave a skin. So where
+/// the ends do not agree, the move satisfies all of them
+fn Layer.ended(l: Layer, by: V3, up: V3, ends: [V3]) -> V3 {
+    let sum = ORIGIN
+    for n in ends { sum = sum.plus(n) }
+    let way = sum.minus(up.times(sum.dot(up)))
+    if way.len() <= LEAST_TURN { return by }
+    way = way.unit()
+    let shift: Option<f64> = .None
+    for n in ends {
+        let lean = n.dot(way)
+        // ends that face different ways leave no room to move
+        if lean <= LEAST_TURN { return by }
+        let need = (l.end_height() - n.dot(by)) / lean
+        shift = .Some(if shift is .Some(o) { if l.side < 0.0 { o.max(need) } else { o.min(need) } } else { need })
+    }
+    if shift is .Some(most) { by.plus(way.times(most)) } else { by }
+}
 
 /// The layer over a single triangle, as over one so narrow that its far corners change places
 ///
