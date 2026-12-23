@@ -137,6 +137,7 @@ To read 3MF, SVG or PNG files, add `bloodcad/files` in the same way and run
 | `models/ladder/` | All 31 parts of `docs/ladder.md`, from a wall plate to a gearbox that prints in one go |
 | `models/channel/` | A curved cable channel of 615 mm, cut into pieces that fit the bed |
 | `models/crank/` | A crank that pushes a slider, with a check that it does not jam |
+| `models/handle/` | A grip for a file or a scraper, a smooth surface through four ovals |
 | `stress/` | Tries the Booleans and drawings on random hard shapes, and gears and joints of many sizes |
 | `view/` | Draws pictures of parts |
 | `examples/bracket/` | The part above |
@@ -156,7 +157,7 @@ To read 3MF, SVG or PNG files, add `bloodcad/files` in the same way and run
 | `docs/mechanisms.md` | Assemblies, mates, gears and motion, with an example |
 | `docs/joints.md` | Hinges, snap fits, latches and pockets for bought parts, and how they print |
 | `docs/text.md` | Labels: sizes, exact heights, stroke widths, fonts and what is refused |
-| `docs/freeform.md` | Smooth surfaces through points, as plates, walls and blocks |
+| `docs/freeform.md` | Smooth surfaces through points, across loops and through outlines with guides, as plates, walls and blocks |
 | `docs/surface-detail.md` | Text and drawings on curved faces, grips and textures |
 | `docs/kernel.md` | How far to trust the kernel: evidence, limits and speed |
 | `docs/inspect.md` | How to select, measure, check, repair and color a part |
