@@ -1,12 +1,18 @@
 # BloodCAD
 
-Exact solid modeling in [Blood](https://github.com/anomalyco/blood) on native
-Open CASCADE. Models are ordinary Blood programs that write STEP and STL files.
+**Parametric CAD for 3D printing, designed for AI agents.**
 
-BloodCAD is early. It covers sketches made of lines, circular arcs and
-ellipses, straight lofts, extrusions, boxes, cuts, joins, rigid moves,
-measurements, and STEP and STL export. The goal is to match the documented
-features of [brepjs](https://github.com/andymai/brepjs).
+Describe a part to an agent, then refine its dimensions in a
+[Blood](https://github.com/anomalyco/blood) program. BloodCAD uses native
+Open CASCADE to build the solid. Export an STL for OrcaSlicer, where you
+can adjust orientation, walls, infill and supports before printing.
+Export STEP to work on the solid in another CAD tool.
+
+BloodCAD is early. It supports sketches with lines, circular arcs and
+ellipses, straight lofts, extrusions, boxes, cuts, joins, rigid moves
+and measurements. The roadmap focuses on the
+[brepjs](https://github.com/andymai/brepjs) features needed to design,
+check and export printable parts.
 
 ```blood
 namespace plate
