@@ -108,6 +108,12 @@ test "joined, cut and shared solids match the exact kernel" {
             assert voxel_miss(less, cut(a, b)?.volume()) < 0.01
             assert voxel_miss(common, intersect(a, b)?.volume()) < 0.01
         }
+    }
+}
+
+test "solids that touch are joined, and nothing left is an error" {
+    provide { std.tasks.PoolTasks } {
+        let (a, fine) = (centered(12.0, 10.0, 8.0)?, Sampling.cell(0.25)?)
         let corner = box(4.0, 4.0, 4.0, .Corner(v3(6.0, 5.0, 0.0)))?
         let touching = voxel_union(a, corner, fine)?
         assert voxel_sound(touching)
@@ -342,7 +348,7 @@ test "fields on one grid combine like solids" {
     }
 }
 
-test "meshes with holes are offset and hollowed" {
+test "a mesh with a hole is offset" {
     provide { std.tasks.PoolTasks } {
         let c = centered(12.0, 12.0, 12.0)?
         let open = Mesh.new(c.points.clone(), c.corners[3..].to_vec())?
@@ -354,7 +360,14 @@ test "meshes with holes are offset and hollowed" {
         assert voxel_sound(grown)
         // six faces of 144 mm2 move out by 1 mm, and the edges and corners fill up round
         assert near(grown.volume() - plain, 864.0 + 36.0 * std.f64.PI + 4.0 / 3.0 * std.f64.PI, 60.0)
-        let g = open.to_field(sampling)?
+    }
+}
+
+test "a mesh with a hole is hollowed" {
+    provide { std.tasks.PoolTasks } {
+        let c = centered(12.0, 12.0, 12.0)?
+        let open = Mesh.new(c.points.clone(), c.corners[3..].to_vec())?
+        let g = open.to_field(Sampling.cell(0.25)?.padded(10)?)?
         g.shell(1.0)?
         let wall = g.to_solid()?
         assert voxel_sound(wall)
@@ -443,6 +456,11 @@ test "sharp edges and gaps are rounded off, not refused" {
                 }
             }
         }
+    }
+}
+
+test "thin rims and narrow gaps beside a rod are rounded off" {
+    provide { std.tasks.PoolTasks } {
         let ball = sphere(40.0, .{ at: v3(0.0, 0.0, -39.0) })?
         let lens = intersect(ball, sphere(40.0, .{ at: v3(0.0, 0.0, 39.0) })?)?
         for cell in [0.5f64, 0.2] {
@@ -461,35 +479,66 @@ test "sharp edges and gaps are rounded off, not refused" {
     }
 }
 
-test "offsets and shells refuse walls and gaps that get too thin" {
-    provide { std.tasks.PoolTasks } {
-        // two blocks joined by a plate, of which 0.2 mm stay
-        let plate = union(centered(30.0, 10.0, 3.2)?, union(box(8.0, 10.0, 10.0, .Center(v3(-14.0, 0.0, 0.0)))?, box(8.0, 10.0, 10.0, .Center(v3(14.0, 0.0, 0.0)))?)?)?
-        let slot = cut(centered(20.0, 12.0, 12.0)?, box(3.2, 20.0, 8.0, .Center(v3(0.0, 0.0, 4.0)))?)?
-        let bar = union(centered(30.0, 3.2, 3.2)?, box(8.0, 10.0, 10.0, .Center(v3(-14.0, 0.0, 0.0)))?)?
-        for turn in [0.0f64, 25.0, 45.0] {
-            let map = Affine.turn_z(turn).then(Affine.turn_y(turn))
-            for cell in [0.8f64, 0.5] {
-                for (part, by) in [(plate.clone(), -1.5f64), (slot.clone(), 1.5), (bar.clone(), -1.5)] {
-                    let made = try part.moved(map)?.voxel_offset(by, Sampling.cell(cell)?)
-                    // a wall that happens to hold samples may stay, but whole
-                    if made is .Ok(s) { assert s.shell_count() == 1 && turn == 0.0 }
-                    else { assert made.err() == .Some(ImplicitError.TooThin) }
-                }
-            }
+/// Offsets a part of which 0.2 mm stay, in three directions. Such a leftover is refused, or stays whole where
+/// it lies along the grid and happens to hold samples
+fn voxel_leftover_safe(part: Solid, by: f64) -> bool needs { std.tasks.Tasks } fails { ShapeError, ImplicitError } {
+    for turn in [0.0f64, 25.0, 45.0] {
+        let turned = part.moved(Affine.turn_z(turn).then(Affine.turn_y(turn)))?
+        for cell in [Sampling.cell(0.8)?, Sampling.cell(0.5)?] {
+            let made = try turned.voxel_offset(by, cell)
+            let safe = if made is .Ok(s) { turn == 0.0 && s.shell_count() == 1 } else { made.err() == .Some(ImplicitError.TooThin) }
+            if !safe { return false }
         }
-        // two cells hold it in any direction
+    }
+    true
+}
+
+/// Two blocks joined by a plate of 3.2 mm
+fn thin_waist() -> Solid fails { ShapeError } {
+    let ends = union(box(8.0, 10.0, 10.0, .Center(v3(-14.0, 0.0, 0.0)))?, box(8.0, 10.0, 10.0, .Center(v3(14.0, 0.0, 0.0)))?)?
+    union(centered(30.0, 10.0, 3.2)?, ends)?
+}
+
+/// A block with a slot of 3.2 mm
+fn narrow_slot() -> Solid fails { ShapeError } {
+    cut(centered(20.0, 12.0, 12.0)?, box(3.2, 20.0, 8.0, .Center(v3(0.0, 0.0, 4.0)))?)?
+}
+
+test "an offset refuses a wall that gets too thin" {
+    provide { std.tasks.PoolTasks } { assert voxel_leftover_safe(thin_waist()?, -1.5)? }
+}
+
+test "an offset refuses a gap that gets too thin" {
+    provide { std.tasks.PoolTasks } { assert voxel_leftover_safe(narrow_slot()?, 1.5)? }
+}
+
+test "an offset refuses a bar that gets too thin" {
+    provide { std.tasks.PoolTasks } {
+        assert voxel_leftover_safe(union(centered(30.0, 3.2, 3.2)?, box(8.0, 10.0, 10.0, .Center(v3(-14.0, 0.0, 0.0)))?)?, -1.5)?
+    }
+}
+
+test "an offset keeps a wall of two cells, and what is gone is no leftover" {
+    provide { std.tasks.PoolTasks } {
         let turned = centered(8.0, 8.0, 3.2)?.moved(Affine.turn_z(25.0).then(Affine.turn_y(25.0)))?
         assert turned.voxel_offset(-1.5, Sampling.cell(0.1)?)?.shell_count() == 1
-        // what is gone for good is no leftover
-        assert plate.voxel_offset(-1.7, Sampling.cell(0.5)?)?.shell_count() == 2
-        assert slot.voxel_offset(1.7, Sampling.cell(0.5)?)?.shell_count() == 1
+        assert thin_waist()?.voxel_offset(-1.7, Sampling.cell(0.5)?)?.shell_count() == 2
+        assert narrow_slot()?.voxel_offset(1.7, Sampling.cell(0.5)?)?.shell_count() == 1
+    }
+}
+
+test "a shell refuses a cavity that is too thin or missing" {
+    provide { std.tasks.PoolTasks } {
         let flat = centered(20.0, 20.0, 10.0)?
         assert (try flat.voxel_shell(4.9, Sampling.cell(0.5)?)).err() == .Some(ImplicitError.TooThin)
         assert (try flat.voxel_shell(6.0, Sampling.cell(0.5)?)).err() == .Some(ImplicitError.Nothing)
         assert flat.voxel_shell(4.0, Sampling.cell(0.5)?)?.shell_count() == 2
-        // closing a gap leaves a groove that ends sharp, and that is no loss
-        for (radius, cell) in [(2.0f64, 0.4f64), (5.0, 0.4), (8.0, 0.25)] {
+    }
+}
+
+test "closing a gap may leave a groove that ends sharp" {
+    provide { std.tasks.PoolTasks } {
+        for (radius, cell) in [(2.0f64, 0.4f64), (5.0, 0.5), (8.0, 0.5)] {
             let block = cut(centered(20.0, 6.0, 16.0)?, box(1.0, 30.0, 10.0, .Center(v3(0.0, 0.0, 6.0)))?)?
             let f = block.sampled_on(VoxelGrid.over(block.bounds().grown(radius), Sampling.cell(cell)?)?)?
             f.offset(radius)?

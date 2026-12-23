@@ -35,19 +35,25 @@ test "a strut lattice has round bars at every period" {
     assert near(share, bars / 1000.0, 0.001)
 }
 
+test "a lattice takes the outline of a solid" {
+    provide { std.tasks.PoolTasks } {
+        let part = centered(24.0, 24.0, 16.0)?
+        let bare = part.latticed(Implicit.lattice(.Gyroid, Graded.constant(8.0)?, LatticeWall.mm(0.8)?)?, Sampling.cell(0.25)?)?
+        assert voxel_sound(bare)
+        assert near(bare.volume() / part.volume(), 0.305, 0.006)
+    }
+}
+
 test "a solid is filled with a lattice inside a wall" {
     provide { std.tasks.PoolTasks } {
         let fine = Sampling.cell(0.25)?
-        let part = centered(24.0, 24.0, 16.0)?
+        let part = centered(16.0, 16.0, 16.0)?
         let gyroid = Implicit.lattice(.Gyroid, Graded.constant(8.0)?, LatticeWall.mm(0.8)?)?
-        let bare = part.latticed(gyroid, fine)?
         let filled = part.infilled(gyroid, 1.2, fine)?
-        let shell = part.voxel_shell(1.2, fine)?
-        assert voxel_sound(bare) && voxel_sound(filled)
-        assert near(bare.volume() / part.volume(), 0.305, 0.006)
+        assert voxel_sound(filled)
         // the outside stays where it was, and the wall is whole
-        assert near(filled.bounds().size().x, 24.0, 0.01)
-        assert filled.volume() > shell.volume() && filled.volume() < part.volume()
+        assert near(filled.bounds().size().x, 16.0, 0.01)
+        assert filled.volume() > part.voxel_shell(1.2, fine)?.volume() && filled.volume() < part.volume()
         assert (try part.infilled(gyroid, 0.3, fine)).err() == .Some(ImplicitError.TooThin)
         assert (try part.infilled(gyroid, 1.2, Sampling.cell(0.5)?)).err() == .Some(ImplicitError.TooThin)
     }
@@ -62,6 +68,8 @@ test "a block of lattice is closed at its bounds" {
         assert voxel_miss(s, 8000.0 * lattice_share(l, 10.0)) < 0.01
         assert near(s.bounds().size().z, 20.0, 0.01)
         assert (try l.to_solid()).err() == .Some(ImplicitError.Unbounded)
+        // walls that change, and bars
+        let block = Bounds { low: ORIGIN, high: v3(10.0, 10.0, 20.0) }
         let graded = Graded.along(Axis { through: ORIGIN, direction: Z_AXIS }, Ramp { from: 0.0, to: 20.0, first: 0.6, last: 1.6 })?
         let uneven = Implicit.lattice(.Gyroid, Graded.constant(10.0)?, .Thick(graded))?.to_field_in(block, Sampling.cell(0.25)?)?.to_solid()?
         assert voxel_sound(uneven)

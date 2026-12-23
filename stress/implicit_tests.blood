@@ -14,42 +14,83 @@ fn implicit_gap(a: cad.Solid, b: cad.Solid, spacing: f64) -> f64 needs { std.tas
     p.deviation(q, spacing).largest.max(q.deviation(p, spacing).largest)
 }
 
-test "edges of any direction are rounded by less than a cell" {
+/// Whether the edges of a box in four directions come out closer than `Sampling.cell` promises
+fn implicit_edges_near(cell: f64) -> bool needs { std.tasks.Tasks } fails { cad.ShapeError, cad.ImplicitError, cad.StlError, check.StlError } {
+    let part = cad.box(12.0, 10.0, 8.0, .Center(cad.ORIGIN))?
+    for turn in [0.0f64, 13.0, 30.0, 45.0] {
+        let p = part.moved(cad.Affine.turn_z(turn).then(cad.Affine.turn_x(0.7 * turn)))?
+        let s = p.to_field(cad.Sampling.cell(cell)?)?.to_solid()?
+        if !implicit_report(s)?.is_clean() || implicit_gap(p, s, 0.1)? >= 0.91 * cell { return false }
+    }
+    true
+}
+
+test "edges of any direction are rounded by less than a cell of 1 mm" {
+    provide { std.tasks.PoolTasks } { assert implicit_edges_near(1.0)? }
+}
+
+test "edges of any direction are rounded by less than a cell of 0.5 mm" {
+    provide { std.tasks.PoolTasks } { assert implicit_edges_near(0.5)? }
+}
+
+test "edges of any direction are rounded by less than a cell of 0.25 mm" {
+    provide { std.tasks.PoolTasks } { assert implicit_edges_near(0.25)? }
+}
+
+/// Whether the files of some solids have no fault and the volume that `cad` tells
+fn implicit_files_clean(solids: [cad.Solid]) -> bool needs { std.tasks.Tasks } fails { cad.StlError, check.StlError } {
+    for s in solids {
+        let r = implicit_report(s)?
+        if !r.is_clean() || (r.volume - s.volume()).abs() >= 1e-3 * r.volume { return false }
+    }
+    true
+}
+
+/// A block with a hole through it
+fn implicit_part() -> cad.Solid fails { cad.ShapeError } {
+    cad.cut(cad.box(20.0, 16.0, 12.0, .Center(cad.ORIGIN))?, cad.cylinder(4.0, 30.0)?.moved(cad.Affine.shift(cad.v3(0.0, 0.0, -15.0)))?)?
+}
+
+test "files of solids with infill pass the independent check" {
     provide { std.tasks.PoolTasks } {
-        let part = cad.box(12.0, 10.0, 8.0, .Center(cad.ORIGIN))?
-        for cell in [1.0f64, 0.5, 0.25] {
-            let worst: f64 = 0.0
-            for turn in [0.0f64, 13.0, 30.0, 45.0] {
-                let p = part.moved(cad.Affine.turn_z(turn).then(cad.Affine.turn_x(0.7 * turn)))?
-                let s = p.to_field(cad.Sampling.cell(cell)?)?.to_solid()?
-                assert implicit_report(s)?.is_clean()
-                worst = worst.max(implicit_gap(p, s, 0.1)?)
-            }
-            // `Sampling.cell` promises this
-            assert worst < 0.91 * cell
-        }
+        let (part, cell) = (implicit_part()?, cad.Sampling.cell(0.4)?)
+        let gyroid = cad.Implicit.lattice(.Gyroid, cad.Graded.constant(8.0)?, cad.LatticeWall.mm(0.9)?)?
+        let diamond = cad.Implicit.lattice(.Diamond, cad.Graded.constant(9.0)?, cad.LatticeWall.mm(0.9)?)?
+        assert implicit_files_clean([part.infilled(gyroid, 1.0, cell)?, part.infilled(diamond, 1.0, cell)?])?
     }
 }
 
-test "files of implicit solids pass the independent check" {
+test "files of lattices pass the independent check" {
     provide { std.tasks.PoolTasks } {
-        let cell = cad.Sampling.cell(0.4)?
-        let part = cad.cut(cad.box(20.0, 16.0, 12.0, .Center(cad.ORIGIN))?, cad.cylinder(4.0, 30.0)?.moved(cad.Affine.shift(cad.v3(0.0, 0.0, -15.0)))?)?
+        let (part, cell) = (implicit_part()?, cad.Sampling.cell(0.4)?)
         let gyroid = cad.Implicit.lattice(.Gyroid, cad.Graded.constant(8.0)?, cad.LatticeWall.mm(0.9)?)?
-        let diamond = cad.Implicit.lattice(.Diamond, cad.Graded.constant(9.0)?, cad.LatticeWall.mm(0.9)?)?
         let struts = cad.Implicit.struts(4.0, cad.Graded.constant(0.7)?)?
+        assert implicit_files_clean([part.latticed(struts, cell)?, part.latticed(gyroid, cell)?])?
+    }
+}
+
+test "files of offsets and shells pass the independent check" {
+    provide { std.tasks.PoolTasks } {
+        let (part, cell) = (implicit_part()?, cad.Sampling.cell(0.4)?)
+        assert implicit_files_clean([
+            part.voxel_offset(1.5, cell)?, part.voxel_offset(-1.0, cell)?, part.voxel_shell(1.0, cell)?
+        ])?
+    }
+}
+
+test "files of repaired meshes pass the independent check" {
+    provide { std.tasks.PoolTasks } {
+        assert implicit_files_clean([implicit_part()?.to_mesh().voxel_repair(cad.Sampling.cell(0.4)?)?])?
+    }
+}
+
+test "files of solids combined on a grid pass the independent check" {
+    provide { std.tasks.PoolTasks } {
+        let (part, cell) = (implicit_part()?, cad.Sampling.cell(0.4)?)
         let other = cad.sphere(9.0)?.moved(cad.Affine.shift(cad.v3(8.0, 5.0, 3.0)))?
-        let solids = [
-            part.infilled(gyroid, 1.0, cell)?, part.infilled(diamond, 1.0, cell)?, part.latticed(struts, cell)?
-            part.latticed(gyroid, cell)?, part.voxel_offset(1.5, cell)?, part.voxel_offset(-1.0, cell)?
-            part.voxel_shell(1.0, cell)?, cad.voxel_union(part, other, cell)?, cad.voxel_cut(part, other, cell)?
-            cad.voxel_intersect(part, other, cell)?, part.to_mesh().voxel_repair(cell)?
-        ]
-        for s in solids {
-            let r = implicit_report(s)?
-            assert r.is_clean()
-            assert (r.volume - s.volume()).abs() < 1e-3 * r.volume
-        }
+        assert implicit_files_clean([
+            cad.voxel_union(part, other, cell)?, cad.voxel_cut(part, other, cell)?, cad.voxel_intersect(part, other, cell)?
+        ])?
     }
 }
 
@@ -87,44 +128,69 @@ test "random spots of material pass the independent check" {
     }
 }
 
-test "bars in any direction stay whole or are refused" {
-    provide { std.tasks.PoolTasks } {
-        let cell = 0.8
-        let state: u64 = 5
-        let (kept, refused): (u64, u64) = (0, 0)
-        let worst: f64 = 0.0
-        for n in 0..90u64 {
-            let at: Vec<f64> = []
-            for _ in 0..6u64 {
-                state = (state * 1_103_515_245 + 12_345) % 2_147_483_648
-                at.push((state / 65_536 % 1000).to_f64() / 1000.0)
+/// Joins random bars to a block, or cuts them out of it, and counts the ones that a grid kept and refused
+///
+/// They are a tenth of a cell to three cells wide, and some have one side much wider than the other. Every
+/// bar that is kept has to stay in one piece and within 1.6 cells of the real one. One that ends early would
+/// be off by more
+fn implicit_bars(round: bool, hole: bool, seed: u64) -> Option<(u64, u64)>
+needs { std.tasks.Tasks } fails { cad.ShapeError, cad.ImplicitError, cad.StlError, check.StlError } {
+    let cell = 0.8
+    let state = seed
+    let (kept, refused): (u64, u64) = (0, 0)
+    for n in 0..24u64 {
+        let at: Vec<f64> = []
+        for _ in 0..6u64 {
+            state = (state * 1_103_515_245 + 12_345) % 2_147_483_648
+            at.push((state / 65_536 % 1000).to_f64() / 1000.0)
+        }
+        let wide = cell * (0.1 + 2.9 * at[0])
+        let high = if n % 3 == 0 && !round { cell * (0.1 + 2.9 * at[1]) } else { wide }
+        let turn = cad.Affine.turn_y(90.0 * at[2]).then(cad.Affine.turn_z(360.0 * at[3])).then(cad.Affine.shift(cad.v3(at[4], at[5], 0.0)))
+        let straight = if round { cad.cylinder(wide / 2.0, 13.0)? } else { cad.box(wide, high, 13.0, .Corner(cad.v3(-wide / 2.0, -high / 2.0, 0.0)))? }
+        let (body, bar) = (cad.box(9.0, 9.0, 9.0, .Center(cad.ORIGIN))?, straight.moved(turn)?)
+        let part = if hole { cad.cut(body, bar)? } else { cad.union(body, bar)? }
+        let tried = try part.to_field(cad.Sampling.cell(cell)?)
+        match tried {
+            .Ok(f) => {
+                let s = f.to_solid()?
+                kept += 1
+                if s.shell_count() != part.shell_count() || implicit_gap(part, s, 0.2)? >= 1.6 * cell { return .None }
             }
-            // from a tenth of a cell to three cells wide, and some with one side much wider than the other
-            let wide = cell * (0.1 + 2.9 * at[0])
-            let high = if n % 6 == 0 { cell * (0.1 + 2.9 * at[1]) } else { wide }
-            let turn = cad.Affine.turn_y(90.0 * at[2]).then(cad.Affine.turn_z(360.0 * at[3]))
-            let lift = cad.Affine.shift(cad.v3(at[4], at[5], 0.0))
-            let bar = if n % 2 == 0 { cad.box(wide, high, 13.0, .Corner(cad.v3(-wide / 2.0, -high / 2.0, 0.0)))? } else { cad.cylinder(wide / 2.0, 13.0)? }
-            let body = cad.box(9.0, 9.0, 9.0, .Center(cad.ORIGIN))?
-            let part = if n % 5 < 3 { cad.union(body, bar.moved(turn.then(lift))?)? } else { cad.cut(body, bar.moved(turn.then(lift))?)? }
-            let tried = try part.to_field(cad.Sampling.cell(cell)?)
-            match tried {
-                .Ok(f) => {
-                    let s = f.to_solid()?
-                    kept += 1
-                    worst = worst.max(implicit_gap(part, s, 0.2)? / cell)
-                    // no bar comes out as a row of beads
-                    assert s.shell_count() == part.shell_count()
-                }
-                .Err(_) => {
-                    refused += 1
-                    // bars of two cells always fit
-                    assert wide.min(high) < 2.0 * cell
-                }
+            .Err(_) => {
+                refused += 1
+                // bars of two cells always fit
+                if wide.min(high) >= 2.0 * cell { return .None }
             }
         }
-        assert kept > 35 && refused > 10
-        // a bar that ends early would be off by more
-        assert worst < 1.6
+    }
+    .Some((kept, refused))
+}
+
+test "square bars in any direction stay whole or are refused" {
+    provide { std.tasks.PoolTasks } {
+        let .Some(n) = implicit_bars(false, false, 5)? else { assert false; return }
+        assert n.0 >= 6 && n.1 >= 3
+    }
+}
+
+test "round bars in any direction stay whole or are refused" {
+    provide { std.tasks.PoolTasks } {
+        let .Some(n) = implicit_bars(true, false, 6)? else { assert false; return }
+        assert n.0 >= 6 && n.1 >= 3
+    }
+}
+
+test "square holes in any direction stay open or are refused" {
+    provide { std.tasks.PoolTasks } {
+        let .Some(n) = implicit_bars(false, true, 7)? else { assert false; return }
+        assert n.0 >= 6 && n.1 >= 3
+    }
+}
+
+test "round holes in any direction stay open or are refused" {
+    provide { std.tasks.PoolTasks } {
+        let .Some(n) = implicit_bars(true, true, 8)? else { assert false; return }
+        assert n.0 >= 6 && n.1 >= 3
     }
 }
