@@ -145,8 +145,7 @@ fn try_sweep(seed: u64) -> SweepOutcome fails { cad.ShapeError, cad.DrawingError
 /// One line for each wrong sweep, and how many were built and refused
 struct SweepRun { made: u64, refused: u64, wrong: Vec<str>, reasons: Vec<str> }
 
-fn sweep_run(first: u64, count: u64) -> SweepRun needs { std.tasks.Tasks } {
-    let seeds = Vec.from_fn<u64>(count) { i => first + i }
+fn sweep_run(seeds: Vec<u64>) -> SweepRun needs { std.tasks.Tasks } {
     let done = std.tasks.par_map_dynamic(seeds, 1, { s => (try try_sweep(s)).ok() })
     let run = SweepRun { made: 0, refused: 0, wrong: [], reasons: [] }
     for i in 0..done.len() {
@@ -154,10 +153,10 @@ fn sweep_run(first: u64, count: u64) -> SweepRun needs { std.tasks.Tasks } {
             .Some(.Right) => { run.made += 1 }
             .Some(.Refused(why)) => {
                 run.refused += 1
-                run.reasons.push("sweep ${first + i}: $why")
+                run.reasons.push("sweep ${seeds[i]}: $why")
             }
-            .Some(.Wrong(why)) => run.wrong.push("sweep ${first + i}: $why")
-            .None => run.wrong.push("sweep ${first + i}: no outline or path")
+            .Some(.Wrong(why)) => run.wrong.push("sweep ${seeds[i]}: $why")
+            .None => run.wrong.push("sweep ${seeds[i]}: no outline or path")
         }
     }
     run

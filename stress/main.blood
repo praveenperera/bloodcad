@@ -168,15 +168,15 @@ fails { std.sys.IoError, std.Malformed, std.Overflow, cad.FontError, cad.TextErr
         return if thinned_campaign(args[1], std.num.parse_u64(args[2])?, std.num.parse_u64(args[3])?)? == 0 { 0 } else { 1 }
     }
     if args.len() != 3 { return usage() }
+    let first = std.num.parse_u64(args[1])?
+    let count = std.num.parse_u64(args[2])?
     if args[0] == "sweeps" {
-        let done = sweep_run(std.num.parse_u64(args[1])?, std.num.parse_u64(args[2])?)
+        let done = sweep_run(Vec.from_fn<u64>(count) { i => first + i })
         for r in done.reasons { std.sys.Stdio.write_out("  refused $r\n")? }
         for w in done.wrong { std.sys.Stdio.write_out("  $w\n")? }
         std.sys.Stdio.write_out("sweeps: ${done.made} right, ${done.refused} refused with a place, ${done.wrong.len()} wrong\n")?
         return if done.wrong.len() == 0 { 0 } else { 1 }
     }
-    let first = std.num.parse_u64(args[1])?
-    let count = std.num.parse_u64(args[2])?
     let bad: u64 = 0
     let known = false
     for f in FAMILIES {
