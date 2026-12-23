@@ -1,0 +1,101 @@
+# Selecting, measuring, checking and repairing
+
+A solid is a closed mesh of triangles. `Solid.topology` groups them into the
+faces, edges and corners that a person sees:
+
+```blood
+let t = part.topology()?
+let top = t.find_face(cad.face_finder().flat().facing(cad.Z_AXIS))?
+let rims = t.find_edges(cad.edge_finder().round().beside(cad.face_finder().cylinder().with_radius(2.0)))?.all()?
+let opened = part.choose_faces(top.triangles())?
+```
+
+## How triangles become faces
+
+1. Neighboring triangles in one plane, to within 0.0001 mm, are one flat patch.
+   That is wide enough for the rounding of an STL file.
+2. Patches that meet at a turn of up to 15 degrees and have a similar breadth are
+   facets of one round face. `part.topology(bend)` takes another angle.
+3. Four or more facets that fit a cylinder or a cone get that kind, with axis and
+   radius. Eight or more can be a sphere, or `Smooth` if they fit nothing simple,
+   such as a ring. Fewer facets stay flat faces, so a hexagon is a hexagon.
+4. A flat face that runs smoothly into a rounded edge stays a face of its own.
+5. The border between two faces is one edge up to the next corner. A corner is
+   where three borders meet, or where one turns by more than 30 degrees.
+
+A round face has no seam. So a cylinder has 3 faces, 2 edges and no corner, where
+exact kernels count a third edge along its side.
+
+The areas and lengths are those of the facets. Radius, axis and the direction of a
+cylinder, cone or sphere are those of the surface that the facets follow.
+
+## Finders
+
+A finder is a description. Every call narrows it, and `not`, `or`, `and` and
+`any_of` combine them.
+
+| Finder | Searched with |
+| --- | --- |
+| `face_finder()` | `find_faces`, `find_face`, `find_faces_where`, `sorted_faces`, `first_face` |
+| `edge_finder()` | `find_edges`, `find_edge`, `find_edges_where`, `sorted_edges`, `first_edge` |
+| `vertex_finder()` | `find_vertices`, `find_vertex`, `nearest_vertex` |
+| `loop_finder()` | `find_loops` |
+| `corner_finder()` | `Loop.find_corners`, for the corners of a sketch |
+
+A search gives `None`, `One` or `Many`, never the first of several. `one()` fails
+with `NotFound` or `Several`. `first_face` and `first_edge` need an order, such as
+`Largest`.
+
+Faces and edges belong to the solid they were found on. Used on another one they
+fail with `Foreign`, so search again after each change.
+
+## Measuring
+
+- `Solid.volume_props`, `parts_volume_props`: volume, center, inertia and weight
+- `Solid.surface_props`, `Topology.linear_props`, `Solid.main_box`
+- `closest_points`, and `DistanceQuery` for many questions about one part
+- `interference` and `interferences`: whether parts are clear of each other, closer
+  than a clearance, touching or overlapping
+
+## Before a print
+
+`Solid.print_problems(rules)` lists what is wrong for a printer: too large for the
+bed, not on the bed, a small first layer, steep overhangs, thin walls, narrow gaps,
+several bodies, and a surface that passes through itself. Each check has a function
+of its own too:
+
+- `thinnest_wall` and `narrowest_gap` measure from every point of every face straight
+  across to a face that is parallel to within 30 degrees. The answer is exact for the
+  triangles, not sampled. A knife edge sharper than 30 degrees has a thickness of 0
+- `bed_fit`, `bed_contact`, `first_layer_area`, `section_area`, `overhang`, `bodies`,
+  `self_crossing`
+
+A part of 127,000 triangles takes about 0.4 seconds per check, and 0.9 for
+`print_problems`.
+
+## Repair
+
+`Mesh.repair` turns an imported mesh into a solid. It welds open borders, drops
+doubled and collapsed triangles, turns triangles that face the wrong way, closes
+holes and joins bodies that run into each other. `Repaired.report` lists every
+change: each hole with its size, each dropped piece with its volume, and the volume
+and area before and after.
+
+It closes holes up to 10 mm wide and drops only pieces without volume, unless
+`RepairOptions` say otherwise. If the result would still be open, inside out or pass
+through itself, the repair fails.
+
+2,000 solids with shaken points, turned, doubled and up to two missing triangles
+were repaired. All but one came back closed and with the right volume, judged by
+`check`. The last one, a box without two of its twelve triangles, was refused.
+
+## Colors
+
+`Solid.painted()` gives a solid that carries colors and tags on its faces.
+`Painted.moved`, `union`, `cut` and `intersect` keep them, and a cut face looks like
+the tool. `triangle_colors` gives one color per triangle for a file writer.
+
+Where flush faces of two parts overlap, the first part wins. If such faces agree only
+up to rounding, as after a turn, a triangle can reach over the border between two
+colors. `Painted.unsure_area` is then above zero. Join the parts first and turn them
+afterward to avoid it.

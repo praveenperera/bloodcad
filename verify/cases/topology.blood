@@ -199,6 +199,7 @@ fn face_queries() -> Found fails { Refused } {
         .value("wall-axis-from-center", .Distance(axis.through.x))
         .value("wall-radius", .Distance(radius))
         .value("outer-length", .Length(need(try t.outer_outline_of(up))?.length()))
+        .value("all-walks", many(every(need(try t.outlines_of(up))?)))
         .value("inner-walks", many(every(need(try t.holes_of(up))?)))
 }
 
@@ -283,7 +284,8 @@ fn bodies_and_surfaces() -> Found fails { Refused } {
     Found.new()
         .value("bodies", .Count(whole_count(bodies.len()))).value("surfaces", .Count(whole_count(both.surfaces().len())))
         .value("faces", .Count(whole_count(sum.faces))).value("edges", .Count(whole_count(sum.edges))).value("corners", .Count(whole_count(sum.corners)))
-        .value("crosses-itself", .Flag(sum.crosses_itself))
+        .value("crosses-itself", .Flag(sum.crosses_itself)).value("walks", .Count(whole_count(sum.loops)))
+        .value("bounds", .Bounds([sum.bounds.low.x, sum.bounds.low.y, sum.bounds.low.z, sum.bounds.high.x, sum.bounds.high.y, sum.bounds.high.z]))
         .part("hollow", bodies[first])?.part("small", bodies[1 - first])?
 }
 

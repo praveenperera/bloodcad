@@ -1,5 +1,5 @@
 import {
-  adjacentFaces, box, checkAllInterferences, checkInterference, classifyPointOnFace, clone, colorFaces, colorShape, compound, cornerFinder, createDistanceQuery, curveAxis, curveEndPoint, curveIsClosed, curveLength, curvePointAt, curveStartPoint, curveTangentAt, cut, cylinder, describe, draw, drawingToSketchOnPlane, edgeFinder, edgesOfFace, extrude, faceAxis, faceCenter, faceFinder, facesOfEdge, facesOfVertex, findFacesByTag, flipOrientation, fuse, getBounds, getEdges, getFaceColor, getFaces, getOrientation, getShapeColor, getShells, getSolids, getSurfaceType, getTagMetadata, getVertices, innerWires, intersect, isSameShape, isValid, measureArea, measureCurvatureAt, measureDistance, measureDistanceProps, measureLength, measureLinearProps, measureSurfaceProps, measureVolume, measureVolumeProps, normalAt, outerWire, polygon, principalBoundingBox, projectPointOnFace, removeHolesFromFace, rotate, setTagMetadata, sharedEdges, simplify, sketchExtrude, solidFromShell, sphere, tagFaces, translate, unwrap, uvCoordinates, vertex, vertexFinder, vertexPosition, verticesOfEdge, verticesOfFace, wireFinder, type Vec3,
+  adjacentFaces, box, checkAllInterferences, checkInterference, classifyPointOnFace, clone, colorFaces, colorShape, compound, cornerFinder, createDistanceQuery, curveAxis, curveEndPoint, curveIsClosed, curveLength, curvePointAt, curveStartPoint, curveTangentAt, cut, cylinder, describe, draw, drawingToSketchOnPlane, edgeFinder, edgesOfFace, extrude, faceAxis, faceCenter, faceFinder, facesOfEdge, facesOfVertex, findFacesByTag, flipOrientation, fuse, getBounds, getEdges, getFaceColor, getFaces, getOrientation, getShapeColor, getShells, getSolids, getSurfaceType, getTagMetadata, getVertices, innerWires, intersect, isSameShape, isValid, measureArea, measureCurvatureAt, measureDistance, measureDistanceProps, measureLength, measureLinearProps, measureSurfaceProps, measureVolume, measureVolumeProps, normalAt, outerWire, polygon, principalBoundingBox, projectPointOnFace, removeHolesFromFace, rotate, setTagMetadata, sharedEdges, simplify, sketchExtrude, solidFromShell, sphere, tagFaces, translate, unwrap, uvCoordinates, vertex, vertexFinder, vertexPosition, verticesOfEdge, verticesOfFace, wireFinder, wiresOfFace, type Vec3,
 } from "brepjs/quick";
 import { builds, refuses, refusesAlone, type Cases } from "../harness.ts";
 import { area, bounds, count, distance, flag, length, point, text, volume } from "../measure.ts";
@@ -121,7 +121,7 @@ export default {
         "area": areaOf([up]), "projected": spot(unwrap(projectPointOnFace(up, [-10, 3, 9])).point),
         "on-material": placed([-10, 3, 5]), "in-the-hole": placed([5, 0, 5]), "at-the-edge": placed([15, 3, 5]),
         "wall-axis": distance(Math.abs(axis.direction[2])), "wall-axis-from-center": distance(axis.origin[0]), "wall-radius": distance(3),
-        "outer-length": length(curveLength(outerWire(up))), "inner-walks": count(innerWires(up).length),
+        "outer-length": length(curveLength(outerWire(up))), "all-walks": count(wiresOfFace(up).length), "inner-walks": count(innerWires(up).length),
       },
     };
   }, facets),
@@ -181,7 +181,8 @@ export default {
     return {
       values: {
         "bodies": count(bodies.length), "surfaces": count(getShells(both).length), "faces": count(sum.faceCount), "edges": count(sum.edgeCount),
-        "corners": count(sum.vertexCount), "crosses-itself": flag(!sum.valid || !isValid(both)),
+        "corners": count(sum.vertexCount), "crosses-itself": flag(!sum.valid || !isValid(both)), "walks": count(sum.wireCount),
+        "bounds": bounds([sum.bounds.xMin, sum.bounds.yMin, sum.bounds.zMin, sum.bounds.xMax, sum.bounds.yMax, sum.bounds.zMax]),
       },
       parts: { hollow: bodies[0], small: bodies[1] },
     };

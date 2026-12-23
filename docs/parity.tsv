@@ -741,103 +741,103 @@ solids	printing	WrappedFace.revolve(options){angle at axis}	topology/wrapperFns	
 solids	printing	shape	topology/wrapperFns	missing			no wrapper; functions and methods are called one by one
 solids	printing	shape(sketchOrFace){face}	topology/wrapperFns	missing			no wrapper; functions and methods are called one by one
 solids	later	BrepWrapperError(brepError){code kind message metadata suggestion}	topology/wrapperFns	n/a			JavaScript exception thrown by shape(); Blood functions declare `fails` instead
-topology	printing	checkAllInterferences	measurement/interferenceFns	missing			two solids at a time
-topology	printing	checkInterference	measurement/interferenceFns	partial	cad.fit	case:topology/interference; cad.fit looks inside: a core overlaps, the same core in a cavity is apart	tells an overlap with its volume from a gap; the nearest points and a tolerance are missing
-topology	printing	createDistanceQuery	measurement/measureFns	missing			every distance is measured from the start
+topology	printing	checkAllInterferences	measurement/interferenceFns	done	cad.interferences; cad.Clash	case:topology/clashes; cad.interference tells clear, tight, touching and overlapping parts apart	between solids. It also tells how the parts clash
+topology	printing	checkInterference	measurement/interferenceFns	done	cad.interference; cad.Interference; cad.fit	case:topology/interference; cad.interference tells clear, tight, touching and overlapping parts apart; cad.fit looks inside: a core overlaps, the same core in a cavity is apart	between solids. `clearance` is the tolerance, 0 by default. The answer is clear, tight, touching or overlapping with its volume
+topology	printing	createDistanceQuery	measurement/measureFns	partial	cad.DistanceQuery.new; cad.DistanceQuery.between; cad.DistanceQuery.nearest	case:topology/nearest-points; cad.closest points of solids that face each other by face, edge and corner	for solids and points; faces and edges alone are missing
 topology	printing	measureArea	measurement/measureFns	done	cad.Solid.area	case:topology/measurements	
-topology	printing	measureCurvatureAt	measurement/measureFns	missing			faces cannot be reached; a flat, round or conical face could still have a known curvature
-topology	printing	measureCurvatureAtMid	measurement/measureFns	missing			faces cannot be reached; a flat, round or conical face could still have a known curvature
-topology	printing	measureDistance	measurement/measureFns	partial	cad.fit; cad.Solid.distance_to	case:foundation/gap-between-boxes; case:topology/distance-to-a-point; case:topology/interference	between two solids or a point and a solid; other shapes are missing, and solids that touch give no distance
-topology	printing	measureDistanceProps	measurement/measureFns	missing			only the volume, area, center, bounds and distance of solids can be measured
-topology	printing	measureLength	measurement/measureFns	missing			only the volume, area, center, bounds and distance of solids can be measured
-topology	printing	measureLinearProps	measurement/measureFns	missing			only the volume, area, center, bounds and distance of solids can be measured
-topology	printing	measureSurfaceProps	measurement/measureFns	missing			only the volume, area, center, bounds and distance of solids can be measured
+topology	printing	measureCurvatureAt	measurement/measureFns	partial	cad.Topology.curvature_at; cad.Curvature	case:topology/curvature; cad.curvature of flat and round faces	flat faces, cylinders, cones and spheres, at a point instead of u and v. The directions of the bends and all other faces are missing
+topology	printing	measureCurvatureAtMid	measurement/measureFns	partial	cad.Topology.curvature_at; cad.Curvature	case:topology/curvature; cad.curvature of flat and round faces	flat faces, cylinders, cones and spheres, at a point that the caller gives. The directions of the bends and all other faces are missing
+topology	printing	measureDistance	measurement/measureFns	partial	cad.closest_points; cad.fit; cad.Solid.distance_to; cad.Topology.nearest_on	case:foundation/gap-between-boxes; case:topology/distance-to-a-point; case:topology/nearest-points	between two solids, and from a point to a solid or a face; other pairs are missing
+topology	printing	measureDistanceProps	measurement/measureFns	partial	cad.closest_points; cad.Closest	case:topology/nearest-points; cad.closest points of solids that face each other by face, edge and corner	between two solids; faces and edges alone are missing
+topology	printing	measureLength	measurement/measureFns	done	cad.Edge.length; cad.FaceLoop.length; cad.Topology.linear_props	case:topology/edge-curves; case:topology/mass-properties; cad.surface and edge measures of a box and a cone	along the facets, so a round edge is shorter than its circle by the tolerance
+topology	printing	measureLinearProps	measurement/measureFns	done	cad.Topology.linear_props; cad.LinearProps	case:topology/mass-properties; cad.surface and edge measures of a box and a cone	of all edges of a solid. A mesh has no seam edge on a round face
+topology	printing	measureSurfaceProps	measurement/measureFns	done	cad.Solid.surface_props; cad.Face.surface_props; cad.SurfaceProps	case:topology/mass-properties; cad.surface and edge measures of a box and a cone	
 topology	printing	measureVolume	measurement/measureFns	done	cad.Solid.volume	case:topology/measurements	
-topology	printing	measureVolumeProps	measurement/measureFns	partial	cad.Solid.volume; cad.Solid.centroid	case:topology/measurements	volume and center of mass; the matrix of inertia is missing
-topology	printing	principalBoundingBox	measurement/principalBoxFns	missing			no principal axes
-topology	printing	measurement	ns/measurement	missing			the functions it repeats have rows of their own, and most are missing
-topology	printing	query	ns/query	missing			the functions it repeats have rows of their own, and most are missing
-topology	printing	CornerFilter.shouldKeep	query/cornerFinder	missing			no finders: faces, edges and vertices cannot be reached
-topology	printing	CornerFinderFn.atDistance	query/cornerFinder	missing			no finders: faces, edges and vertices cannot be reached
-topology	printing	CornerFinderFn.atPoint	query/cornerFinder	missing			no finders: faces, edges and vertices cannot be reached
-topology	printing	CornerFinderFn.either	query/cornerFinder	missing			no finders: faces, edges and vertices cannot be reached
-topology	printing	CornerFinderFn.find	query/cornerFinder	missing			no finders: faces, edges and vertices cannot be reached
-topology	printing	CornerFinderFn.inBox	query/cornerFinder	missing			no finders: faces, edges and vertices cannot be reached
-topology	printing	CornerFinderFn.inList	query/cornerFinder	missing			no finders: faces, edges and vertices cannot be reached
-topology	printing	CornerFinderFn.not	query/cornerFinder	missing			no finders: faces, edges and vertices cannot be reached
-topology	printing	CornerFinderFn.ofAngle	query/cornerFinder	missing			no finders: faces, edges and vertices cannot be reached
-topology	printing	CornerFinderFn.when	query/cornerFinder	missing			no finders: faces, edges and vertices cannot be reached
-topology	printing	cornerFinder	query/cornerFinder	missing			no finders: faces, edges and vertices cannot be reached
-topology	printing	ShapeFinder.and	query/finderCore	missing			no finders: faces, edges and vertices cannot be reached
-topology	printing	ShapeFinder.either	query/finderCore	missing			no finders: faces, edges and vertices cannot be reached
-topology	printing	ShapeFinder.findAll	query/finderCore	missing			no finders: faces, edges and vertices cannot be reached
-topology	printing	ShapeFinder.findUnique	query/finderCore	missing			no finders: faces, edges and vertices cannot be reached
-topology	printing	ShapeFinder.inList	query/finderCore	missing			no finders: faces, edges and vertices cannot be reached
-topology	printing	ShapeFinder.negate	query/finderCore	missing			no finders: faces, edges and vertices cannot be reached
-topology	printing	ShapeFinder.not	query/finderCore	missing			no finders: faces, edges and vertices cannot be reached
-topology	printing	ShapeFinder.or	query/finderCore	missing			no finders: faces, edges and vertices cannot be reached
-topology	printing	ShapeFinder.shouldKeep	query/finderCore	missing			no finders: faces, edges and vertices cannot be reached
-topology	printing	ShapeFinder.when	query/finderCore	missing			no finders: faces, edges and vertices cannot be reached
-topology	printing	getSingleFace	query/helpers	missing			no finders: faces, edges and vertices cannot be reached
-topology	printing	EdgeFinderFn.atDistance	query/shapeFinders	missing			no finders: faces, edges and vertices cannot be reached
-topology	printing	EdgeFinderFn.inDirection	query/shapeFinders	missing			no finders: faces, edges and vertices cannot be reached
-topology	printing	EdgeFinderFn.ofCurveType	query/shapeFinders	missing			no finders: faces, edges and vertices cannot be reached
-topology	printing	EdgeFinderFn.ofLength	query/shapeFinders	missing			no finders: faces, edges and vertices cannot be reached
-topology	printing	EdgeFinderFn.parallelTo	query/shapeFinders	missing			no finders: faces, edges and vertices cannot be reached
-topology	printing	FaceFinderFn.atDistance	query/shapeFinders	missing			no finders: faces, edges and vertices cannot be reached
-topology	printing	FaceFinderFn.inDirection	query/shapeFinders	missing			no finders: faces, edges and vertices cannot be reached
-topology	printing	FaceFinderFn.ofArea	query/shapeFinders	missing			no finders: faces, edges and vertices cannot be reached
-topology	printing	FaceFinderFn.ofSurfaceType	query/shapeFinders	missing			no finders: faces, edges and vertices cannot be reached
-topology	printing	FaceFinderFn.parallelTo	query/shapeFinders	missing			no finders: faces, edges and vertices cannot be reached
-topology	printing	WireFinderFn.isClosed	query/shapeFinders	missing			no finders: faces, edges and vertices cannot be reached
-topology	printing	WireFinderFn.isOpen	query/shapeFinders	missing			no finders: faces, edges and vertices cannot be reached
-topology	printing	WireFinderFn.ofEdgeCount	query/shapeFinders	missing			no finders: faces, edges and vertices cannot be reached
-topology	printing	edgeFinder	query/shapeFinders	missing			no finders: faces, edges and vertices cannot be reached
-topology	printing	faceFinder	query/shapeFinders	missing			no finders: faces, edges and vertices cannot be reached
-topology	printing	wireFinder	query/shapeFinders	missing			no finders: faces, edges and vertices cannot be reached
-topology	printing	VertexFinderFn.atDistance	query/vertexFinder	missing			no finders: faces, edges and vertices cannot be reached
-topology	printing	VertexFinderFn.atPosition	query/vertexFinder	missing			no finders: faces, edges and vertices cannot be reached
-topology	printing	VertexFinderFn.nearestTo	query/vertexFinder	missing			no finders: faces, edges and vertices cannot be reached
-topology	printing	VertexFinderFn.withinBox	query/vertexFinder	missing			no finders: faces, edges and vertices cannot be reached
-topology	printing	vertexFinder	query/vertexFinder	missing			no finders: faces, edges and vertices cannot be reached
-topology	printing	adjacentFaces	topology/adjacencyFns	missing			a Solid has points and triangles, but no faces or edges to reach
-topology	printing	edgesOfFace	topology/adjacencyFns	missing			a Solid has points and triangles, but no faces or edges to reach
-topology	printing	facesOfEdge	topology/adjacencyFns	missing			a Solid has points and triangles, but no faces or edges to reach
-topology	printing	facesOfVertex	topology/adjacencyFns	missing			a Solid has points and triangles, but no faces or edges to reach
-topology	printing	sharedEdges	topology/adjacencyFns	missing			a Solid has points and triangles, but no faces or edges to reach
-topology	printing	verticesOfEdge	topology/adjacencyFns	missing			a Solid has points and triangles, but no faces or edges to reach
-topology	printing	verticesOfFace	topology/adjacencyFns	missing			a Solid has points and triangles, but no faces or edges to reach
-topology	printing	wiresOfFace	topology/adjacencyFns	missing			a Solid has points and triangles, but no faces or edges to reach
-topology	printing	clone	topology/api	missing			solids are values that never change, so a copy has no function of its own
-topology	printing	describe	topology/api	missing			no summary of a solid
-topology	printing	heal	topology/api	missing			no repair; Mesh.to_solid refuses a mesh that is open or faces in
-topology	printing	isEmpty	topology/api	missing			a Solid is never empty, so there is nothing to ask
-topology	printing	isValid	topology/api	missing			a Solid is always closed and faces out, but surfaces that cross each other are not found
-topology	printing	simplify	topology/api	missing			booleans merge flat faces on their own; there is no function for it
+topology	printing	measureVolumeProps	measurement/measureFns	done	cad.Solid.volume_props; cad.parts_volume_props; cad.VolumeProps	case:topology/mass-properties; cad.inertia, center and weight match the formulas; cad.several parts weigh as one body	also gives the inertia and the weight. A list without parts fails, brepjs gives 0
+topology	printing	principalBoundingBox	measurement/principalBoxFns	done	cad.Solid.main_box; cad.MainBox	case:topology/main-box; cad.the main box finds a part that lies at an angle	the longest side comes first. brepjs orders them by inertia
+topology	printing	measurement	ns/measurement	partial	cad.Solid.volume; cad.closest_points; cad.Solid.volume_props	case:topology/mass-properties; case:topology/nearest-points	there is no name for the group. Its functions have rows of their own, and some are partial
+topology	printing	query	ns/query	partial	cad.face_finder; cad.edge_finder; cad.vertex_finder; cad.loop_finder; cad.corner_finder	case:topology/face-finders; case:topology/edge-finders; case:topology/vertex-and-loop-finders	there is no name for the group. Its functions have rows of their own, and some are partial
+topology	printing	CornerFilter.shouldKeep	query/cornerFinder	done	cad.CornerFinder.matches	cad.sketch corners by place and angle	
+topology	printing	CornerFinderFn.atDistance	query/cornerFinder	done	cad.CornerFinder.at_distance	case:topology/sketch-corners; cad.sketch corners by place and angle	
+topology	printing	CornerFinderFn.atPoint	query/cornerFinder	done	cad.CornerFinder.at	case:topology/sketch-corners; cad.sketch corners by place and angle	
+topology	printing	CornerFinderFn.either	query/cornerFinder	done	cad.CornerFinder.any_of	case:topology/sketch-corners; cad.sketch corners by place and angle	
+topology	printing	CornerFinderFn.find	query/cornerFinder	done	cad.Loop.find_corners; cad.Loop.corners	case:topology/sketch-corners; cad.sketch corners by place and angle	gives none, one or many as distinct answers
+topology	printing	CornerFinderFn.inBox	query/cornerFinder	done	cad.CornerFinder.within	case:topology/sketch-corners; cad.sketch corners by place and angle	
+topology	printing	CornerFinderFn.inList	query/cornerFinder	done	cad.CornerFinder.among	case:topology/sketch-corners; cad.sketch corners by place and angle	
+topology	printing	CornerFinderFn.not	query/cornerFinder	done	cad.CornerFinder.not	case:topology/sketch-corners; cad.sketch corners by place and angle	
+topology	printing	CornerFinderFn.ofAngle	query/cornerFinder	done	cad.CornerFinder.with_angle; cad.SketchCorner.angle	case:topology/sketch-corners; cad.sketch corners by place and angle	the angle inside the outline, so 270 at an inner corner of a square notch. brepjs takes 90 for that too
+topology	printing	CornerFinderFn.when	query/cornerFinder	done	cad.Loop.find_corners_where	case:topology/sketch-corners; cad.sketch corners by place and angle	the test of the caller goes to the search, not into the finder
+topology	printing	cornerFinder	query/cornerFinder	done	cad.corner_finder; cad.CornerFinder	case:topology/sketch-corners; cad.sketch corners by place and angle	
+topology	printing	ShapeFinder.and	query/finderCore	done	cad.FaceFinder.and; cad.EdgeFinder.and; cad.VertexFinder.and	case:topology/face-finders; cad.finders combine, and refuse what has no single answer	loops are narrowed by further calls
+topology	printing	ShapeFinder.either	query/finderCore	done	cad.FaceFinder.any_of; cad.EdgeFinder.any_of; cad.VertexFinder.any_of; cad.LoopFinder.any_of	case:topology/face-finders; cad.finders combine, and refuse what has no single answer	
+topology	printing	ShapeFinder.findAll	query/finderCore	done	cad.Topology.find_faces; cad.Topology.find_edges; cad.Topology.find_vertices; cad.Topology.find_loops; cad.Found	case:topology/face-finders; case:topology/edge-finders; case:topology/vertex-and-loop-finders	gives none, one or many as distinct answers
+topology	printing	ShapeFinder.findUnique	query/finderCore	done	cad.Topology.find_face; cad.Topology.find_edge; cad.Topology.find_vertex; cad.Found.one	case:topology/face-finders; case:topology/two-faces-match; case:topology/no-edge-matches; cad.finders combine, and refuse what has no single answer	none and several fail with errors of their own
+topology	printing	ShapeFinder.inList	query/finderCore	done	cad.FaceFinder.among; cad.EdgeFinder.among; cad.VertexFinder.among	case:topology/face-finders; case:topology/edge-finders; cad.finders combine, and refuse what has no single answer	not for loops. Faces, edges and corners of another solid are refused
+topology	printing	ShapeFinder.negate	query/finderCore	done	cad.FaceFinder.not; cad.EdgeFinder.not; cad.VertexFinder.not; cad.LoopFinder.not	case:topology/face-finders; cad.finders combine, and refuse what has no single answer	as `face_finder().not(finder)`
+topology	printing	ShapeFinder.not	query/finderCore	done	cad.FaceFinder.not; cad.EdgeFinder.not; cad.VertexFinder.not; cad.LoopFinder.not	case:topology/face-finders; case:topology/edge-finders; cad.finders combine, and refuse what has no single answer	
+topology	printing	ShapeFinder.or	query/finderCore	done	cad.FaceFinder.or; cad.EdgeFinder.or; cad.VertexFinder.or	case:topology/face-finders; cad.finders combine, and refuse what has no single answer	for loops through `any_of`
+topology	printing	ShapeFinder.shouldKeep	query/finderCore	done	cad.Topology.face_matches; cad.Topology.edge_matches; cad.Topology.vertex_matches	case:topology/face-finders; cad.single faces, edges and corners are tested against a finder	not for loops
+topology	printing	ShapeFinder.when	query/finderCore	done	cad.Topology.find_faces_where; cad.Topology.find_edges_where	case:topology/face-finders; cad.finders combine, and refuse what has no single answer	for faces and edges. The test of the caller goes to the search, not into the finder
+topology	printing	getSingleFace	query/helpers	done	cad.Topology.find_face	case:topology/face-finders; case:topology/two-faces-match; cad.finders combine, and refuse what has no single answer	
+topology	printing	EdgeFinderFn.atDistance	query/shapeFinders	done	cad.EdgeFinder.at_distance	case:topology/edge-finders	
+topology	printing	EdgeFinderFn.inDirection	query/shapeFinders	done	cad.EdgeFinder.in_direction; cad.EdgeFinder.at_angle	case:topology/edge-finders; cad.exact angles and directions of round faces	`at_angle` takes the exact angle, as brepjs does. The angle of `in_direction` is the most that an edge may be off
+topology	printing	EdgeFinderFn.ofCurveType	query/shapeFinders	partial	cad.EdgeFinder.straight; cad.EdgeFinder.round; cad.EdgeFinder.curved	case:topology/edge-finders; cad.a drilled plate: the hole is a hollow cylinder with two closed rims	lines and circles; ellipses and all other curves count as one kind
+topology	printing	EdgeFinderFn.ofLength	query/shapeFinders	done	cad.EdgeFinder.with_length	case:topology/edge-finders	along the facets
+topology	printing	EdgeFinderFn.parallelTo	query/shapeFinders	done	cad.EdgeFinder.in_direction	case:topology/edge-finders; cad.a box has 6 faces, 12 edges and 8 corners, found by direction, plane, size and place	
+topology	printing	FaceFinderFn.atDistance	query/shapeFinders	done	cad.FaceFinder.at_distance	case:topology/face-finders	
+topology	printing	FaceFinderFn.inDirection	query/shapeFinders	done	cad.FaceFinder.in_direction; cad.FaceFinder.at_angle; cad.FaceFinder.facing	case:topology/face-finders; cad.exact angles and directions of round faces	`at_angle` takes the exact angle, as brepjs does, on flat faces. The angle of `in_direction` is the most that a face may be off. A round face counts by its mean direction, and a closed one has none
+topology	printing	FaceFinderFn.ofArea	query/shapeFinders	done	cad.FaceFinder.with_area	case:topology/face-finders	of the facets
+topology	printing	FaceFinderFn.ofSurfaceType	query/shapeFinders	partial	cad.FaceFinder.flat; cad.FaceFinder.cylinder; cad.FaceFinder.cone; cad.FaceFinder.sphere; cad.FaceFinder.round	case:topology/face-finders; cad.cones, spheres and rings are recognized with their sizes	planes, cylinders, cones and spheres; rings and all other surfaces count as one kind
+topology	printing	FaceFinderFn.parallelTo	query/shapeFinders	done	cad.FaceFinder.in_direction	case:topology/face-finders; cad.a box has 6 faces, 12 edges and 8 corners, found by direction, plane, size and place	
+topology	printing	WireFinderFn.isClosed	query/shapeFinders	done	cad.Topology.loops	case:topology/vertex-and-loop-finders	every loop of a solid is closed
+topology	printing	WireFinderFn.isOpen	query/shapeFinders	missing			a solid has no open loops, so there is nothing to find
+topology	printing	WireFinderFn.ofEdgeCount	query/shapeFinders	done	cad.LoopFinder.with_edge_count	case:topology/vertex-and-loop-finders; cad.loops around faces, and a flat face as a profile	
+topology	printing	edgeFinder	query/shapeFinders	done	cad.edge_finder; cad.EdgeFinder	case:topology/edge-finders; cad.finders combine, and refuse what has no single answer	
+topology	printing	faceFinder	query/shapeFinders	done	cad.face_finder; cad.FaceFinder	case:topology/face-finders; cad.finders combine, and refuse what has no single answer	
+topology	printing	wireFinder	query/shapeFinders	done	cad.loop_finder; cad.LoopFinder	case:topology/vertex-and-loop-finders; cad.loops around faces, and a flat face as a profile	
+topology	printing	VertexFinderFn.atDistance	query/vertexFinder	done	cad.VertexFinder.at_distance	case:topology/vertex-and-loop-finders	within 0.0001 mm
+topology	printing	VertexFinderFn.atPosition	query/vertexFinder	done	cad.VertexFinder.at	case:topology/vertex-and-loop-finders	within 0.0001 mm
+topology	printing	VertexFinderFn.nearestTo	query/vertexFinder	done	cad.Topology.nearest_vertex	case:topology/vertex-and-loop-finders	
+topology	printing	VertexFinderFn.withinBox	query/vertexFinder	done	cad.VertexFinder.within	case:topology/vertex-and-loop-finders	
+topology	printing	vertexFinder	query/vertexFinder	done	cad.vertex_finder; cad.VertexFinder	case:topology/vertex-and-loop-finders; cad.a box has 6 faces, 12 edges and 8 corners, found by direction, plane, size and place	
+topology	printing	adjacentFaces	topology/adjacencyFns	done	cad.Topology.neighbors_of	case:topology/neighbors	
+topology	printing	edgesOfFace	topology/adjacencyFns	done	cad.Topology.edges_of	case:topology/neighbors	
+topology	printing	facesOfEdge	topology/adjacencyFns	done	cad.Topology.faces_of	case:topology/neighbors	always two
+topology	printing	facesOfVertex	topology/adjacencyFns	done	cad.Topology.faces_at	case:topology/neighbors	
+topology	printing	sharedEdges	topology/adjacencyFns	done	cad.Topology.edges_between	case:topology/neighbors	
+topology	printing	verticesOfEdge	topology/adjacencyFns	done	cad.Topology.ends_of	case:topology/neighbors	a closed edge has none. brepjs gives the end of its seam
+topology	printing	verticesOfFace	topology/adjacencyFns	done	cad.Topology.vertices_of	case:topology/neighbors	
+topology	printing	wiresOfFace	topology/adjacencyFns	done	cad.Topology.outlines_of; cad.FaceLoop	case:topology/face-queries; cad.loops around faces, and a flat face as a profile; cad.a drilled plate: the hole is a hollow cylinder with two closed rims	
+topology	printing	clone	topology/api	done	cad.Solid	case:topology/copies	a solid is a value that never changes, so `solid.clone()` of the language is a copy
+topology	printing	describe	topology/api	done	cad.Solid.describe; cad.SolidSummary	case:topology/bodies-and-surfaces; cad.a summary counts bodies, surfaces, faces, edges and corners	also counts bodies and triangles, and says whether the surface crosses itself
+topology	printing	heal	topology/api	partial	cad.Mesh.repair; cad.Repaired	case:topology/broken-mesh-repaired; cad.loose, cracked and turned triangles come together; cad.what cannot be repaired fails with a reason	whole meshes; single faces and outlines are missing
+topology	printing	isEmpty	topology/api	done	cad.Mesh.is_empty	cad.what cannot be repaired fails with a reason	a Solid is never empty, and an operation that would leave nothing fails with `Nothing`
+topology	printing	isValid	topology/api	done	cad.Solid.self_crossing; cad.Mesh.faults	case:topology/bodies-and-surfaces; cad.a surface that passes through itself is found, one that touches itself is not	a Solid is always closed and faces out, so only crossings are left to find
+topology	printing	simplify	topology/api	done	cad.Solid.simplified	case:topology/simplified; cad.simplifying merges the triangles of flat faces	flat faces and straight edges. Booleans do it on their own
 topology	later	asTopo	topology/cast	n/a			wraps a raw WebAssembly shape in a JavaScript type
 topology	later	cast	topology/cast	n/a			wraps a raw WebAssembly shape in a JavaScript type
 topology	printing	deserializeShape	topology/cast	exact-only			the text format of Open CASCADE holds exact curved surfaces
 topology	later	downcast	topology/cast	n/a			wraps a raw WebAssembly shape in a JavaScript type
-topology	printing	isCompSolid	topology/cast	missing			a Solid has points and triangles, but no faces or edges to reach
-topology	printing	iterTopo	topology/cast	missing			a Solid has points and triangles, but no faces or edges to reach
-topology	printing	shapeType	topology/cast	missing			a Solid has points and triangles, but no faces or edges to reach
-topology	printing	ApproximateCurveOptions{degMax degMin smoothing tolerance}	topology/curveFns	missing			edges cannot be reached, so no curve can be queried
-topology	printing	InterpolateCurveOptions{periodic tolerance}	topology/curveFns	missing			edges cannot be reached, so no curve can be queried
-topology	printing	approximateCurve	topology/curveFns	missing			edges cannot be reached, so no curve can be queried
-topology	printing	curveAxis	topology/curveFns	missing			edges cannot be reached, so no curve can be queried
-topology	printing	curveEndPoint	topology/curveFns	missing			edges cannot be reached, so no curve can be queried
-topology	printing	curveIsClosed	topology/curveFns	missing			edges cannot be reached, so no curve can be queried
+topology	printing	isCompSolid	topology/cast	missing			there are no solids that share a face. Parts are a list
+topology	printing	iterTopo	topology/cast	done	cad.Topology.faces; cad.Topology.edges; cad.Topology.vertices; cad.Topology.loops	case:topology/neighbors; case:topology/vertex-and-loop-finders	one function per kind
+topology	printing	shapeType	topology/cast	missing			the type of a value says it when the program is built, so nothing asks later
+topology	printing	ApproximateCurveOptions{degMax degMin smoothing tolerance}	topology/curveFns	missing			no curve through or near given points
+topology	printing	InterpolateCurveOptions{periodic tolerance}	topology/curveFns	missing			no curve through or near given points
+topology	printing	approximateCurve	topology/curveFns	missing			no curve through or near given points
+topology	printing	curveAxis	topology/curveFns	done	cad.EdgeKind; cad.Edge.kind	case:topology/edge-curves; cad.a drilled plate: the hole is a hollow cylinder with two closed rims	of circles and parts of circles
+topology	printing	curveEndPoint	topology/curveFns	done	cad.Edge.end	case:topology/edge-curves; cad.single faces, edges and corners are tested against a finder	
+topology	printing	curveIsClosed	topology/curveFns	done	cad.Edge.is_closed	case:topology/edge-curves	
 topology	printing	curveIsPeriodic	topology/curveFns	exact-only			only an exact curve has a parameter that repeats
-topology	printing	curveLength	topology/curveFns	missing			edges cannot be reached, so no curve can be queried
+topology	printing	curveLength	topology/curveFns	done	cad.Edge.length	case:topology/edge-curves	along the facets
 topology	printing	curvePeriod	topology/curveFns	exact-only			only an exact curve has a parameter that repeats
-topology	printing	curvePointAt	topology/curveFns	missing			edges cannot be reached, so no curve can be queried
-topology	printing	curveStartPoint	topology/curveFns	missing			edges cannot be reached, so no curve can be queried
-topology	printing	curveTangentAt	topology/curveFns	missing			edges cannot be reached, so no curve can be queried
-topology	printing	flipOrientation	topology/curveFns	missing			edges cannot be reached, so no curve can be queried
-topology	printing	getCurveType	topology/curveFns	missing			edges cannot be reached, so no curve can be queried
-topology	printing	getOrientation	topology/curveFns	missing			edges cannot be reached, so no curve can be queried
-topology	printing	interpolateCurve	topology/curveFns	missing			edges cannot be reached, so no curve can be queried
-topology	printing	offsetWire2D	topology/curveFns	missing			edges cannot be reached, so no curve can be queried
+topology	printing	curvePointAt	topology/curveFns	done	cad.Edge.point_at	case:topology/edge-curves; cad.points and directions along edges	on the facets
+topology	printing	curveStartPoint	topology/curveFns	done	cad.Edge.start	case:topology/edge-curves; cad.single faces, edges and corners are tested against a finder	
+topology	printing	curveTangentAt	topology/curveFns	done	cad.Edge.tangent_at	case:topology/edge-curves; cad.points and directions along edges	of the facets, so on a round edge it is off by up to half a facet
+topology	printing	flipOrientation	topology/curveFns	done	cad.Edge.reversed	case:topology/edge-curves; cad.single faces, edges and corners are tested against a finder	for edges
+topology	printing	getCurveType	topology/curveFns	partial	cad.Edge.kind; cad.EdgeKind	case:topology/edge-finders; cad.a drilled plate: the hole is a hollow cylinder with two closed rims	lines and circles; ellipses and all other curves count as one kind
+topology	printing	getOrientation	topology/curveFns	done	cad.Edge.is_reversed	case:topology/edge-curves; cad.single faces, edges and corners are tested against a finder	for edges. It compares with the way the edge was found
+topology	printing	interpolateCurve	topology/curveFns	missing			no curve through or near given points
+topology	printing	offsetWire2D	topology/curveFns	partial	cad.Loop.inset	cad.inset moves lines and arcs, and refuses to erase them	lines and arcs, inward and outward, with corners that stay sharp; the kinds arc, tangent and chamfer are missing
 topology	later	chamferWithEvolution	topology/evolutionFns	missing			operations do not report which faces changed
 topology	later	cutWithEvolution	topology/evolutionFns	missing			operations do not report which faces changed
 topology	later	filletWithEvolution	topology/evolutionFns	missing			operations do not report which faces changed
@@ -846,43 +846,43 @@ topology	later	intersectWithEvolution	topology/evolutionFns	missing			operations
 topology	later	moveFacesWithEvolution	topology/evolutionFns	missing			operations do not report which faces changed
 topology	later	shellWithEvolution	topology/evolutionFns	missing			operations do not report which faces changed
 topology	later	stretchWithEvolution	topology/evolutionFns	missing			operations do not report which faces changed
-topology	printing	classifyPointOnFace	topology/faceFns	missing			faces cannot be reached
-topology	printing	faceAxis	topology/faceFns	missing			faces cannot be reached
-topology	printing	faceCenter	topology/faceFns	missing			faces cannot be reached
-topology	printing	faceGeomType	topology/faceFns	missing			faces cannot be reached
-topology	printing	faceOrientation	topology/faceFns	missing			faces cannot be reached
-topology	printing	flipFaceOrientation	topology/faceFns	missing			faces cannot be reached
-topology	printing	getSurfaceType	topology/faceFns	missing			faces cannot be reached
-topology	printing	innerWires	topology/faceFns	missing			faces cannot be reached
-topology	printing	normalAt	topology/faceFns	missing			faces cannot be reached
-topology	printing	outerWire	topology/faceFns	missing			faces cannot be reached
-topology	printing	pointOnSurface	topology/faceFns	missing			faces cannot be reached; a flat, round or conical face could still have u and v coordinates
-topology	printing	projectPointOnFace	topology/faceFns	missing			faces cannot be reached
-topology	printing	removeHolesFromFace	topology/faceFns	missing			faces cannot be reached
-topology	printing	uvBounds	topology/faceFns	missing			faces cannot be reached; a flat, round or conical face could still have u and v coordinates
-topology	printing	uvCoordinates	topology/faceFns	missing			faces cannot be reached; a flat, round or conical face could still have u and v coordinates
-topology	printing	AutoHealOptions{fixFaces fixSelfIntersection fixSolids fixWires sewTolerance}	topology/healingFns	missing			no repair; Mesh.to_solid refuses a mesh that is open or faces in
-topology	printing	autoHeal	topology/healingFns	missing			no repair; Mesh.to_solid refuses a mesh that is open or faces in
-topology	printing	fixSelfIntersection	topology/healingFns	missing			no repair; Mesh.to_solid refuses a mesh that is open or faces in
-topology	printing	fixShape	topology/healingFns	missing			no repair; Mesh.to_solid refuses a mesh that is open or faces in
-topology	printing	healFace	topology/healingFns	missing			no repair; Mesh.to_solid refuses a mesh that is open or faces in
-topology	printing	healSolid	topology/healingFns	missing			no repair; Mesh.to_solid refuses a mesh that is open or faces in
-topology	printing	healWire	topology/healingFns	missing			no repair; Mesh.to_solid refuses a mesh that is open or faces in
-topology	printing	solidFromShell	topology/healingFns	missing			no repair; Mesh.to_solid refuses a mesh that is open or faces in
-topology	printing	colorFaces	topology/metadata/colorFns	missing			faces cannot be reached, so they carry no tags, colors or origins
-topology	printing	colorShape	topology/metadata/colorFns	missing			faces cannot be reached, so they carry no tags, colors or origins
-topology	printing	getFaceColor	topology/metadata/colorFns	missing			faces cannot be reached, so they carry no tags, colors or origins
-topology	printing	getShapeColor	topology/metadata/colorFns	missing			faces cannot be reached, so they carry no tags, colors or origins
-topology	printing	findFacesByTag	topology/metadata/faceTagFns	missing			faces cannot be reached, so they carry no tags, colors or origins
-topology	printing	getFaceTags	topology/metadata/faceTagFns	missing			faces cannot be reached, so they carry no tags, colors or origins
-topology	printing	getTagMetadata	topology/metadata/faceTagFns	missing			faces cannot be reached, so they carry no tags, colors or origins
-topology	printing	setTagMetadata	topology/metadata/faceTagFns	missing			faces cannot be reached, so they carry no tags, colors or origins
-topology	printing	tagFaces	topology/metadata/faceTagFns	missing			faces cannot be reached, so they carry no tags, colors or origins
-topology	later	getFaceOrigins	topology/metadata/originTrackingFns	missing			faces cannot be reached, so they carry no tags, colors or origins
-topology	later	setShapeOrigin	topology/metadata/originTrackingFns	missing			faces cannot be reached, so they carry no tags, colors or origins
-topology	later	getHashCode	topology/shapeFns	missing			solids cannot be compared or hashed
-topology	printing	isEqualShape	topology/shapeFns	missing			solids cannot be compared or hashed
-topology	printing	isSameShape	topology/shapeFns	missing			solids cannot be compared or hashed
+topology	printing	classifyPointOnFace	topology/faceFns	done	cad.Topology.spot_on; cad.FaceSpot	case:topology/face-queries; cad.a drilled plate: the hole is a hollow cylinder with two closed rims	a point above the face is off it. brepjs drops it onto the face first
+topology	printing	faceAxis	topology/faceFns	partial	cad.Face.kind; cad.FaceKind	case:topology/face-queries; cad.cones, spheres and rings are recognized with their sizes	cylinders and cones; rings and turned surfaces are missing
+topology	printing	faceCenter	topology/faceFns	done	cad.Face.center	case:topology/face-queries	
+topology	printing	faceGeomType	topology/faceFns	partial	cad.Face.kind; cad.FaceKind	case:topology/face-finders; cad.cones, spheres and rings are recognized with their sizes	planes, cylinders, cones and spheres; rings and all other surfaces count as one kind
+topology	printing	faceOrientation	topology/faceFns	missing			every face looks away from the material. `hollow` in FaceKind tells a hole from a pin
+topology	printing	flipFaceOrientation	topology/faceFns	missing			every face looks away from the material, so none can be turned alone
+topology	printing	getSurfaceType	topology/faceFns	partial	cad.Face.kind; cad.FaceKind	case:topology/face-finders; cad.cones, spheres and rings are recognized with their sizes	planes, cylinders, cones and spheres; rings and all other surfaces count as one kind
+topology	printing	innerWires	topology/faceFns	done	cad.Topology.holes_of	case:topology/face-queries; cad.loops around faces, and a flat face as a profile	of flat faces. `Topology.outlines_of` gives all loops of any face
+topology	printing	normalAt	topology/faceFns	done	cad.Topology.outward_at	case:topology/face-queries; cad.exact angles and directions of round faces	exact for cylinders, cones and spheres, and of the facet on other round faces
+topology	printing	outerWire	topology/faceFns	done	cad.Topology.outer_outline_of	case:topology/face-queries; cad.loops around faces, and a flat face as a profile	of flat faces. `Topology.outlines_of` gives all loops of any face
+topology	printing	pointOnSurface	topology/faceFns	missing			faces have no u and v coordinates
+topology	printing	projectPointOnFace	topology/faceFns	done	cad.Topology.nearest_on	case:topology/face-queries	the point on the facets, without u and v
+topology	printing	removeHolesFromFace	topology/faceFns	done	cad.Topology.profile_of	case:topology/profile-of-a-face; cad.loops around faces, and a flat face as a profile	with `holes` off. For flat faces, as a profile in their plane
+topology	printing	uvBounds	topology/faceFns	missing			faces have no u and v coordinates
+topology	printing	uvCoordinates	topology/faceFns	missing			faces have no u and v coordinates
+topology	printing	AutoHealOptions{fixFaces fixSelfIntersection fixSolids fixWires sewTolerance}	topology/healingFns	partial	cad.RepairOptions	cad.loose, cracked and turned triangles come together; cad.holes are closed and reported, wide ones are refused	sewTolerance is `weld`, 0.001 mm by default. fixFaces, fixSolids and fixWires cannot be switched off, and fixSelfIntersection is missing
+topology	printing	autoHeal	topology/healingFns	done	cad.Mesh.repair; cad.RepairReport; cad.Repaired	case:topology/broken-mesh-repaired; cad.holes are closed and reported, wide ones are refused; cad.what cannot be repaired fails with a reason	a mesh becomes a sound solid with a list of all changes, or fails. brepjs can return a shape that is still broken
+topology	printing	fixSelfIntersection	topology/healingFns	missing			outlines that cross themselves are refused, not repaired
+topology	printing	fixShape	topology/healingFns	partial	cad.Mesh.repair	case:topology/broken-mesh-repaired; cad.loose, cracked and turned triangles come together	whole meshes; single faces and outlines are missing
+topology	printing	healFace	topology/healingFns	missing			only whole meshes are repaired
+topology	printing	healSolid	topology/healingFns	done	cad.Mesh.repair	case:topology/broken-mesh-repaired; cad.loose, cracked and turned triangles come together; cad.what cannot be repaired fails with a reason	
+topology	printing	healWire	topology/healingFns	missing			only whole meshes are repaired
+topology	printing	solidFromShell	topology/healingFns	done	cad.Mesh.to_solid	case:topology/open-surface-as-a-solid; cad.open, inward and broken meshes are refused	
+topology	printing	colorFaces	topology/metadata/colorFns	done	cad.Painted.with_face_color; cad.ChosenFaces	case:topology/colors-and-tags; cad.a move and a mirror keep colors and tags on their faces; cad.a drilled hole shows the color of the drill; cad.a border between colors that moved is told	without transparency. Moves and Booleans keep the colors. Where flush faces overlap the first solid wins, in brepjs the last. `Painted.unsure_area` tells of borders that a Boolean could not keep in place
+topology	printing	colorShape	topology/metadata/colorFns	done	cad.Solid.painted; cad.Painted.with_color; cad.Color.hex; cad.Color.shares	case:topology/colors-and-tags; case:topology/color-without-digits; cad.colors are read and written as hex	without transparency. A text that is no color fails, brepjs takes it
+topology	printing	getFaceColor	topology/metadata/colorFns	done	cad.Painted.face_color; cad.Painted.triangle_colors	case:topology/colors-and-tags; cad.a drilled hole shows the color of the drill	a face with several colors fails
+topology	printing	getShapeColor	topology/metadata/colorFns	done	cad.Painted.color	case:topology/colors-and-tags	
+topology	printing	findFacesByTag	topology/metadata/faceTagFns	done	cad.Painted.faces_tagged	case:topology/colors-and-tags; cad.tags carry notes, and wrong input is refused	an unknown tag fails
+topology	printing	getFaceTags	topology/metadata/faceTagFns	done	cad.Painted.face_tags	cad.a move and a mirror keep colors and tags on their faces; cad.tags carry notes, and wrong input is refused	the tags of one face
+topology	printing	getTagMetadata	topology/metadata/faceTagFns	done	cad.Painted.tag_note	case:topology/colors-and-tags; cad.tags carry notes, and wrong input is refused	text values, read one by one
+topology	printing	setTagMetadata	topology/metadata/faceTagFns	done	cad.Painted.with_tag_note	case:topology/colors-and-tags; cad.tags carry notes, and wrong input is refused	text values, set one by one
+topology	printing	tagFaces	topology/metadata/faceTagFns	done	cad.Painted.with_tag	case:topology/colors-and-tags; cad.a move and a mirror keep colors and tags on their faces; cad.tags carry notes, and wrong input is refused	
+topology	later	getFaceOrigins	topology/metadata/originTrackingFns	missing			tags follow faces through Booleans, but a result does not say which input a face came from
+topology	later	setShapeOrigin	topology/metadata/originTrackingFns	missing			tags follow faces through Booleans, but a result does not say which input a face came from
+topology	later	getHashCode	topology/shapeFns	missing			solids can be compared, but have no public hash
+topology	printing	isEqualShape	topology/shapeFns	done	cad.Solid.is_same	case:topology/copies; cad.a summary counts bodies, surfaces, faces, edges and corners	compares points and triangles, because a solid is a value. So a copy is equal too
+topology	printing	isSameShape	topology/shapeFns	done	cad.Solid.is_same	case:topology/copies; cad.a summary counts bodies, surfaces, faces, edges and corners	compares points and triangles, because a solid is a value. So a copy is the same too
 topology	later	createDerivedFaceRef	topology/shapeRef/derivedFaceRefFns	missing			no lasting references to faces, edges or vertices
 topology	later	resolveDerivedFaceRef	topology/shapeRef/derivedFaceRefFns	missing			no lasting references to faces, edges or vertices
 topology	later	createEdgeRef	topology/shapeRef/edgeRefFns	missing			no lasting references to faces, edges or vertices
@@ -904,48 +904,48 @@ topology	later	updateRoles	topology/shapeRef/shapeRefFns	missing			no lasting re
 topology	later	createVertexRef	topology/shapeRef/vertexRefFns	missing			no lasting references to faces, edges or vertices
 topology	later	resolveVertexRef	topology/shapeRef/vertexRefFns	missing			no lasting references to faces, edges or vertices
 topology	printing	getBounds	topology/topologyQueryFns	done	cad.Solid.bounds; cad.Bounds	case:topology/measurements	
-topology	printing	getCompSolids	topology/topologyQueryFns	missing			a Solid has points and triangles, but no faces or edges to reach
-topology	printing	getEdges	topology/topologyQueryFns	missing			a Solid has points and triangles, but no faces or edges to reach
-topology	printing	getFaces	topology/topologyQueryFns	missing			a Solid has points and triangles, but no faces or edges to reach
-topology	printing	getShells	topology/topologyQueryFns	missing			a Solid has points and triangles, but no faces or edges to reach
-topology	printing	getSolids	topology/topologyQueryFns	missing			Solid.shell_count counts separate surfaces, but does not return them
-topology	printing	getVertices	topology/topologyQueryFns	missing			a Solid has points and triangles, but no faces or edges to reach
-topology	printing	getWires	topology/topologyQueryFns	missing			a Solid has points and triangles, but no faces or edges to reach
-topology	printing	invalidateShapeCache	topology/topologyQueryFns	missing			a Solid has points and triangles, but no faces or edges to reach
-topology	printing	iterCompSolids	topology/topologyQueryFns	missing			a Solid has points and triangles, but no faces or edges to reach
-topology	printing	iterEdges	topology/topologyQueryFns	missing			a Solid has points and triangles, but no faces or edges to reach
-topology	printing	iterFaces	topology/topologyQueryFns	missing			a Solid has points and triangles, but no faces or edges to reach
-topology	printing	iterShells	topology/topologyQueryFns	missing			a Solid has points and triangles, but no faces or edges to reach
-topology	printing	iterSolids	topology/topologyQueryFns	missing			a Solid has points and triangles, but no faces or edges to reach
-topology	printing	iterVertices	topology/topologyQueryFns	missing			a Solid has points and triangles, but no faces or edges to reach
-topology	printing	iterWires	topology/topologyQueryFns	missing			a Solid has points and triangles, but no faces or edges to reach
-topology	printing	vertexPosition	topology/topologyQueryFns	missing			a Solid has points and triangles, but no faces or edges to reach
+topology	printing	getCompSolids	topology/topologyQueryFns	missing			there are no solids that share a face. Parts are a list
+topology	printing	getEdges	topology/topologyQueryFns	done	cad.Topology.edges	case:topology/neighbors; cad.a box has 6 faces, 12 edges and 8 corners, found by direction, plane, size and place	a round face has no seam edge
+topology	printing	getFaces	topology/topologyQueryFns	done	cad.Topology.faces; cad.Solid.topology	case:topology/neighbors; case:topology/face-finders; cad.large faces stay whole through the rounding of a file	triangles grouped by `Solid.topology`, whose documentation has the rules
+topology	printing	getShells	topology/topologyQueryFns	done	cad.Solid.surfaces	case:topology/bodies-and-surfaces; cad.a summary counts bodies, surfaces, faces, edges and corners	as meshes, because the wall of a cavity alone is no solid
+topology	printing	getSolids	topology/topologyQueryFns	done	cad.Solid.bodies	case:topology/bodies-and-surfaces; cad.bodies come apart with their cavities	
+topology	printing	getVertices	topology/topologyQueryFns	done	cad.Topology.vertices	case:topology/vertex-and-loop-finders; cad.a box has 6 faces, 12 edges and 8 corners, found by direction, plane, size and place	the rim of a round face has none
+topology	printing	getWires	topology/topologyQueryFns	done	cad.Topology.loops	case:topology/vertex-and-loop-finders; cad.loops around faces, and a flat face as a profile	a face without an edge, such as a sphere, has none
+topology	printing	invalidateShapeCache	topology/topologyQueryFns	missing			nothing is cached, so there is nothing to clear
+topology	printing	iterCompSolids	topology/topologyQueryFns	missing			there are no solids that share a face. Parts are a list
+topology	printing	iterEdges	topology/topologyQueryFns	done	cad.Topology.edges	case:topology/neighbors	a list
+topology	printing	iterFaces	topology/topologyQueryFns	done	cad.Topology.faces	case:topology/neighbors	a list
+topology	printing	iterShells	topology/topologyQueryFns	done	cad.Solid.surfaces	case:topology/bodies-and-surfaces	a list
+topology	printing	iterSolids	topology/topologyQueryFns	done	cad.Solid.bodies	case:topology/bodies-and-surfaces	a list
+topology	printing	iterVertices	topology/topologyQueryFns	done	cad.Topology.vertices	case:topology/vertex-and-loop-finders	a list
+topology	printing	iterWires	topology/topologyQueryFns	done	cad.Topology.loops	case:topology/vertex-and-loop-finders	a list
+topology	printing	vertexPosition	topology/topologyQueryFns	done	cad.Vertex.at	case:topology/vertex-and-loop-finders	
 topology	printing	Wrapped.bounds	topology/wrapperFns	done	cad.Solid.bounds; cad.Bounds	case:topology/measurements	
-topology	printing	Wrapped.describe	topology/wrapperFns	missing			shape() wrapper: the function of the same name is missing too
-topology	printing	Wrapped.heal	topology/wrapperFns	missing			shape() wrapper: the function of the same name is missing too
-topology	printing	Wrapped.isEmpty	topology/wrapperFns	missing			shape() wrapper: the function of the same name is missing too
-topology	printing	Wrapped.isValid	topology/wrapperFns	missing			a Solid is always closed and faces out, but surfaces that cross each other are not found
-topology	printing	Wrapped.simplify	topology/wrapperFns	missing			shape() wrapper: the function of the same name is missing too
+topology	printing	Wrapped.describe	topology/wrapperFns	done	cad.Solid.describe	case:topology/bodies-and-surfaces	
+topology	printing	Wrapped.heal	topology/wrapperFns	partial	cad.Mesh.repair	case:topology/broken-mesh-repaired	whole meshes; single faces and outlines are missing
+topology	printing	Wrapped.isEmpty	topology/wrapperFns	done	cad.Mesh.is_empty	cad.what cannot be repaired fails with a reason	a Solid is never empty
+topology	printing	Wrapped.isValid	topology/wrapperFns	done	cad.Solid.self_crossing	case:topology/bodies-and-surfaces; cad.a surface that passes through itself is found, one that touches itself is not	a Solid is always closed and faces out, so only crossings are left to find
+topology	printing	Wrapped.simplify	topology/wrapperFns	done	cad.Solid.simplified	case:topology/simplified	
 topology	printing	Wrapped3D.area	topology/wrapperFns	done	cad.Solid.area	case:topology/measurements	
-topology	printing	Wrapped3D.edges	topology/wrapperFns	missing			shape() wrapper: the function of the same name is missing too
-topology	printing	Wrapped3D.faces	topology/wrapperFns	missing			shape() wrapper: the function of the same name is missing too
-topology	printing	Wrapped3D.surfaceProps	topology/wrapperFns	missing			shape() wrapper: the function of the same name is missing too
-topology	printing	Wrapped3D.vertices	topology/wrapperFns	missing			shape() wrapper: the function of the same name is missing too
+topology	printing	Wrapped3D.edges	topology/wrapperFns	done	cad.Topology.edges	case:topology/neighbors	
+topology	printing	Wrapped3D.faces	topology/wrapperFns	done	cad.Topology.faces	case:topology/neighbors	
+topology	printing	Wrapped3D.surfaceProps	topology/wrapperFns	done	cad.Solid.surface_props	case:topology/mass-properties	
+topology	printing	Wrapped3D.vertices	topology/wrapperFns	done	cad.Topology.vertices	case:topology/vertex-and-loop-finders	
 topology	printing	Wrapped3D.volume	topology/wrapperFns	done	cad.Solid.volume	case:topology/measurements	
-topology	printing	Wrapped3D.volumeProps	topology/wrapperFns	partial	cad.Solid.volume; cad.Solid.centroid	case:topology/measurements	volume and center of mass; the matrix of inertia is missing
-topology	printing	Wrapped3D.wires	topology/wrapperFns	missing			shape() wrapper: the function of the same name is missing too
-topology	printing	WrappedCurve.endPoint	topology/wrapperFns	missing			shape() wrapper: edges cannot be reached
-topology	printing	WrappedCurve.isClosed	topology/wrapperFns	missing			shape() wrapper: edges cannot be reached
-topology	printing	WrappedCurve.length	topology/wrapperFns	missing			shape() wrapper: edges cannot be reached
-topology	printing	WrappedCurve.pointAt	topology/wrapperFns	missing			shape() wrapper: edges cannot be reached
-topology	printing	WrappedCurve.startPoint	topology/wrapperFns	missing			shape() wrapper: edges cannot be reached
-topology	printing	WrappedCurve.tangentAt	topology/wrapperFns	missing			shape() wrapper: edges cannot be reached
-topology	printing	WrappedFace.area	topology/wrapperFns	missing			shape() wrapper: faces cannot be reached
-topology	printing	WrappedFace.center	topology/wrapperFns	missing			shape() wrapper: faces cannot be reached
-topology	printing	WrappedFace.innerWires	topology/wrapperFns	missing			shape() wrapper: faces cannot be reached
-topology	printing	WrappedFace.normalAt	topology/wrapperFns	missing			shape() wrapper: faces cannot be reached
-topology	printing	WrappedFace.outerWire	topology/wrapperFns	missing			shape() wrapper: faces cannot be reached
-topology	printing	WrappedFace.surfaceType	topology/wrapperFns	missing			shape() wrapper: faces cannot be reached
+topology	printing	Wrapped3D.volumeProps	topology/wrapperFns	done	cad.Solid.volume_props	case:topology/mass-properties	
+topology	printing	Wrapped3D.wires	topology/wrapperFns	done	cad.Topology.loops	case:topology/vertex-and-loop-finders	
+topology	printing	WrappedCurve.endPoint	topology/wrapperFns	done	cad.Edge.end	case:topology/edge-curves	
+topology	printing	WrappedCurve.isClosed	topology/wrapperFns	done	cad.Edge.is_closed	case:topology/edge-curves	
+topology	printing	WrappedCurve.length	topology/wrapperFns	done	cad.Edge.length	case:topology/edge-curves	along the facets
+topology	printing	WrappedCurve.pointAt	topology/wrapperFns	done	cad.Edge.point_at	case:topology/edge-curves	on the facets
+topology	printing	WrappedCurve.startPoint	topology/wrapperFns	done	cad.Edge.start	case:topology/edge-curves	
+topology	printing	WrappedCurve.tangentAt	topology/wrapperFns	done	cad.Edge.tangent_at	case:topology/edge-curves	
+topology	printing	WrappedFace.area	topology/wrapperFns	done	cad.Face.area	case:topology/face-queries	
+topology	printing	WrappedFace.center	topology/wrapperFns	done	cad.Face.center	case:topology/face-queries	
+topology	printing	WrappedFace.innerWires	topology/wrapperFns	done	cad.Topology.holes_of	case:topology/face-queries	of flat faces
+topology	printing	WrappedFace.normalAt	topology/wrapperFns	done	cad.Topology.outward_at	case:topology/face-queries	
+topology	printing	WrappedFace.outerWire	topology/wrapperFns	done	cad.Topology.outer_outline_of	case:topology/face-queries	of flat faces
+topology	printing	WrappedFace.surfaceType	topology/wrapperFns	partial	cad.Face.kind	case:topology/face-finders	planes, cylinders, cones and spheres; rings and all other surfaces count as one kind
 io	later	DXFExportOptions{curveSegments layer}	io/dxfExportFns	missing			DXF files can be read but not written, as printing does not need them
 io	later	blueprintToDXF	io/dxfExportFns	missing			DXF files can be read but not written, as printing does not need them
 io	later	exportDXF	io/dxfExportFns	missing			DXF files can be read but not written, as printing does not need them
