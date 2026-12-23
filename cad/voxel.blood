@@ -163,10 +163,14 @@ pub fn Field.cut(mut f: Field, tool: Field) needs { std.tasks.Tasks } fails { Im
 pub fn Field.offset(mut f: Field, distance: f64) needs { std.tasks.Tasks } fails { ImplicitError } {
     if !(distance.abs() <= REACH) { fail .BadSize }
     if distance == 0.0 { return }
-    if distance > 0.0 && !f.exact.outside || distance < 0.0 && !f.exact.inside { f.measure()? }
-    // material at the rim would hide where the surface goes, so nothing is changed yet
-    if f.at_rim(distance.to_f32()) { fail .LeavesGrid }
     let by = distance.to_f32()
+    let stale = distance > 0.0 && !f.exact.outside || distance < 0.0 && !f.exact.inside
+    let fresh: Option<Vec<f32>> = if stale { .Some(f.measured()?) } else { .None }
+    // material at the rim would hide where the surface goes. A refused field keeps its old values
+    if fresh is .Some(values) {
+        if f.grid.at_rim(values, by) { fail .LeavesGrid }
+        f.values = values
+    } else if f.grid.at_rim(f.values, by) { fail .LeavesGrid }
     std.tasks.par_for_chunks_mut(mut f.values, f.grid.x, { _, mut out => for v in mut out { v = v - by } })
     f.exact = if distance > 0.0 { Exact { inside: false, outside: true } } else { Exact { inside: true, outside: false } }
 }
@@ -190,25 +194,30 @@ pub fn Field.shell(mut f: Field, wall: f64) needs { std.tasks.Tasks } fails { Im
 /// Offsets and shells do this when they need it. brepjs calls it `reinit`
 pub fn Field.measure(mut f: Field) needs { std.tasks.Tasks } fails { ImplicitError } {
     if f.exact == EXACT { return }
-    let around = f.to_solid()?.distances_on(f.grid)
-    let row = f.grid.x
-    // the sign stays as it is, as it says which side of the surface a place is on
-    std.tasks.par_for_chunks_mut(mut f.values, row, { i, mut out =>
-        let more = around[(i * row)..((i + 1) * row)]
-        for x in 0..row { out[x] = if out[x] < 0.0f32 { -more[x] } else { more[x] } }
-    })
+    f.values = f.measured()?
     f.exact = EXACT
 }
 
+/// The distance to the surface at every place, measured from its triangles
+fn Field.measured(f: Field) -> Vec<f32> needs { std.tasks.Tasks } fails { ImplicitError } {
+    let far = f.to_solid()?.distances_on(f.grid)
+    let row = f.grid.x
+    // the sign stays as it is, as it says which side of the surface a place is on
+    std.tasks.par_for_chunks_mut(mut far, row, { i, mut out =>
+        let old = f.values[(i * row)..((i + 1) * row)]
+        for x in 0..row { if old[x] < 0.0f32 { out[x] = -out[x] } }
+    })
+    far
+}
+
 /// Whether a value on the outermost places is below `level`
-fn Field.at_rim(f: Field, level: f32) -> bool {
-    let g = f.grid
+fn VoxelGrid.at_rim(g: VoxelGrid, values: [f32], level: f32) -> bool {
     for z in 0..g.z {
         for y in 0..g.y {
             let row = (z * g.y + y) * g.x
             let whole = z == 0 || y == 0 || z + 1 == g.z || y + 1 == g.y
-            if whole { for x in 0..g.x { if f.values[row + x] < level { return true } } }
-            else if f.values[row] < level || f.values[row + g.x - 1] < level { return true }
+            if whole { for x in 0..g.x { if values[row + x] < level { return true } } }
+            else if values[row] < level || values[row + g.x - 1] < level { return true }
         }
     }
     false
