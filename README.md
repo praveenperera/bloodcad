@@ -201,7 +201,7 @@ To read 3MF, SVG or PNG files, add `bloodcad/files` in the same way and run
 - Assemblies of named parts, mates that place them, and a check that they keep
   their clearance
 - Spur, helical, herringbone, ring, rack, bevel and worm gears with backlash, and
-  planetary sets that also print in one piece
+  planetary sets that also print in one piece, and step drives
 - A check that moving parts stay clear of each other in every position, not only in
   some of them
 - Pin hinges, hinges that print in place, snap fits, dovetails, latches, ball joints, lids,

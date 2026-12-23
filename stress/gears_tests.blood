@@ -135,6 +135,17 @@ test "wide bevel gears with a module of 0.3 mm make clean files" { assert bevel_
 test "wide bevel gears with a module of 2 mm make clean files" { assert bevel_flaws(2.0, [(20, 25, 130.0)])? == "" }
 test "wide bevel gears with a module of 9 mm make clean files" { assert bevel_flaws(9.0, [(20, 25, 130.0)])? == "" }
 
+test "step drives from 24 to 400 mm make clean files" {
+    let bad = ""
+    for (steps, distance, pin, arm_width) in [
+        (3u64, 24.0f64, 2.0f64, Option<f64>.None), (4, 30.0, 3.0, .Some(4.0)), (5, 60.0, 8.0, .None), (8, 120.0, 10.0, .Some(40.0)), (12, 400.0, 30.0, .None), (24, 400.0, 10.0, .None),
+    ] {
+        let g = cad.geneva_drive(cad.GenevaSpec { steps, distance, pin, arm_width, wall: 1.6, gap: 0.3, wheel_bore: .Some(1.2) })?
+        bad.push(drive_part_flaws("$steps steps at $distance mm", [g.crank, g.wheel])?)
+    }
+    assert bad == ""
+}
+
 fn worm_flaws(module_size: f64, worm_diameter: f64, threads: [(u64, cad.GearHand)], plane: cad.ToothPlane = .Normal) -> str fails { cad.StlError, check.StlError, cad.ShapeError, cad.GearError } {
     let bad = ""
     for (starts, hand) in threads {

@@ -18,7 +18,7 @@ starts with the area's name or with a name from its row.
 | Files | `stl*` `obj*` `dxf*` `import*`, and all of `files/` |
 | Text, outlines of faces, detail on surfaces | `text*` `font*` `projection*` `detail*` |
 | Implicit: fields, lattices, voxels | `implicit*` `lattice*` `voxel*` |
-| Mechanisms | `placement*` `assembly*` `mate*` `gear*` `motion*` `joint*` |
+| Mechanisms | `placement*` `assembly*` `mate*` `gear*` `geneva*` `motion*` `joint*` |
 
 A change to a core file is small, only adds, and gets its own commit.
 

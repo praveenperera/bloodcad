@@ -1,0 +1,186 @@
+namespace cad
+
+/// A crank with a pin, and the wheel that it moves on by one step for each of its turns
+@derive(Copy) pub struct GenevaSpec {
+    /// How many turns of the crank move the wheel around once, 3 to 24
+    pub steps: u64
+    /// From the axis of the crank to that of the wheel
+    pub distance: f64
+    /// Diameter of the pin
+    pub pin: f64
+    /// Of the wheel
+    pub thickness: f64 = 6.0
+    /// The gap on each side of the pin in its slot
+    pub clearance: f64 = 0.2
+    /// The gap everywhere else: around the disk that holds the wheel, at the end of a slot, and between wheel and arm
+    pub gap: f64 = 0.4
+    /// The least material between a slot and the hollow beside it, at the rim of the wheel
+    pub wall: f64 = 2.4
+    /// Of the arm that joins the pin to the disk
+    pub arm_thickness: f64 = 4.0
+    /// Makes the arm a bar with round ends. By default it is as wide as the disk, which hangs over a
+    /// narrower one and needs supports there
+    pub arm_width: Option<f64> = .None
+    /// Diameters of the holes for the axles
+    pub crank_bore: Option<f64> = .None
+    pub wheel_bore: Option<f64> = .None
+    pub tolerance: Tolerance = Tolerance.standard()
+}
+
+/// The two parts of a step drive, also known as a Geneva drive
+///
+/// Both stand on z = 0 the way they print, without supports unless `arm_width` is set. Turn the whole drive over to have the arm above the wheel
+pub struct GenevaDrive {
+    /// Turns around z. The arm lies on the bed, and the pin points up at -x, away from the wheel
+    pub crank: Solid
+    /// Turns around z, with a hollow for the disk of the crank at -x
+    pub wheel: Solid
+    /// Where the wheel goes, above the arm and beside the disk
+    pub place: Placement
+    priv steps: u64
+    priv distance: f64
+}
+
+/// How far the pin is from the axis of the crank, so that it enters its slot along the slot, without a knock
+fn GenevaSpec.reach(s: GenevaSpec) -> f64 { s.distance * std.f64.sin(std.f64.PI / s.steps.to_f64()) }
+
+/// How far the corners between the rim and the hollows get from where the axis of the wheel is when the pin points at it,
+/// seen from the crank. They swing out farther than the rim while they pass the disk
+fn GenevaSpec.relief(s: GenevaSpec, disk: f64) -> f64 {
+    let half = std.f64.PI / s.steps.to_f64()
+    let (d, share, rim, hollow) = (s.distance, std.f64.sin(half), s.distance * std.f64.cos(half), disk + s.gap)
+    let corner = half - std.f64.acos((rim * rim + d * d - hollow * hollow) / (2.0 * rim * d))
+    let most = rim
+    for i in -200..=200i64 {
+        let angle = (std.f64.HALF_PI - half) * i.to_f64() / 200.0
+        let (sine, cosine) = std.f64.sin_cos(angle)
+        let along = std.f64.PI - std.f64.atan2(share * sine, 1.0 - share * cosine) + corner
+        let at = v2(d + rim * std.f64.cos(along), rim * std.f64.sin(along))
+        if at.len() > hollow { continue }
+        most = most.max(v2(at.x * cosine + at.y * sine - d, at.y * cosine - at.x * sine).len())
+    }
+    most
+}
+
+/// A drive that turns a wheel by even steps and holds it still between them
+///
+/// The pin moves the wheel while it is in a slot, which is less than half of each turn. Then the disk of the crank lies in
+/// a hollow of the wheel and holds it. All other sizes come from the number of steps, the distance and the pin
+///
+/// `NoHold` says that the disk lets go before the pin is in its slot. A smaller `gap` or `wall` or a larger drive helps
+pub fn geneva_drive(spec: GenevaSpec) -> GenevaDrive fails { ShapeError, JointError } {
+    let (c, gap, wall) = (spec.clearance, spec.gap, spec.wall)
+    if spec.steps < 3 || spec.steps > 24 { fail JointError.BadSize { name: "steps" } }
+    joint_size("clearance", c, JOINT_GAP)?
+    joint_size("gap", gap, JOINT_GAP)?
+    joint_size("wall", wall, JOINT_WALL)?
+    joint_size("thickness", spec.thickness, JOINT_WALL)?
+    joint_size("arm thickness", spec.arm_thickness, JOINT_WALL)?
+    joint_size("distance", spec.distance, 1.0)?
+    let half = std.f64.PI / spec.steps.to_f64()
+    let (d, r, slot) = (spec.distance, spec.pin / 2.0, spec.pin / 2.0 + c)
+    let (reach, rim) = (spec.reach(), d * std.f64.cos(half))
+    // the end of a slot is as deep as the pin gets, and leaves a wall to the slots beside it and to the axle
+    let deep = d - reach - gap
+    let axle = match spec.wheel_bore { .Some(bore) => { joint_size("wheel bore", bore, 1.0)?; bore / 2.0 }, .None => 0.0 }
+    joint_size("pin", spec.pin, 2.0 * JOINT_WALL, 2.0 * (deep * std.f64.sin(half) - JOINT_WALL / 2.0 - c).min(deep - JOINT_WALL - c).max(0.0))?
+    joint_size("wheel bore", 2.0 * axle, 0.0, 2.0 * (deep - slot - JOINT_WALL))?
+    let disk = reach - slot - wall - gap
+    joint_size("disk", disk, 2.0 * JOINT_WALL)?
+    joint_size("wheel bore", 2.0 * axle, 0.0, 2.0 * (d - disk - gap - JOINT_WALL))?
+
+    let wheel = cylinder(rim, spec.thickness, .{ tolerance: spec.tolerance })?
+    let (low, tall) = (v3(0.0, 0.0, -1.0), spec.thickness + 2.0)
+    let round = RoundOptions { at: low, tolerance: spec.tolerance }
+    let hollow = cylinder(disk + gap, tall, .{ at: v3(-d, 0.0, -1.0), ..round })?
+    // the slot is open beyond the rim
+    let long = rim - deep + 2.0 * slot + 1.0
+    let track = extrude(Profile.new(Loop.rounded_rectangle(long, 2.0 * slot, slot)?.moved(Affine2.shift(-(deep - slot + long / 2.0), 0.0))?)?, tall, spec.tolerance)?
+        .moved(Affine.shift(low).then(Affine.turn_z(180.0 / spec.steps.to_f64())))?
+    for i in 0..spec.steps {
+        let turn = Affine.turn_z(360.0 * i.to_f64() / spec.steps.to_f64())
+        wheel = cut(cut(wheel, hollow.moved(turn)?)?, track.moved(turn)?)?
+    }
+    if axle > 0.0 { wheel = cut(wheel, cylinder(axle + JOINT_FACET, tall, round)?)? }
+
+    // the disk lacks what the rim of the wheel needs while the pin is in a slot, so on the side of the pin
+    let floor = spec.arm_thickness
+    let relief = spec.relief(disk) + gap
+    // the disk lets go when its end passes the line between both axes, and by then the pin has to be in the slot
+    let last = std.f64.acos((disk * disk + d * d - relief * relief) / (2.0 * disk * d)).max(std.f64.HALF_PI - half)
+    let away = (reach * reach + d * d - 2.0 * reach * d * std.f64.cos(last)).sqrt()
+    joint_overlap(rim + r - away)?
+    let moon = cut(
+        cylinder(disk, gap + spec.thickness, .{ at: v3(0.0, 0.0, floor), tolerance: spec.tolerance })?,
+        cylinder(relief, gap + tall, .{ at: v3(-d, 0.0, floor - 1.0), tolerance: spec.tolerance })?,
+    )?
+    let boss = r + 2.0
+    let arm = match spec.arm_width {
+        .Some(width) => {
+            joint_size("arm width", width, spec.pin)?
+            Loop.rounded_rectangle(reach + width, width, width / 2.0)?.moved(Affine2.shift(-reach / 2.0, 0.0))?
+        }
+        .None => geneva_arm(disk, boss, reach)?
+    }
+    let crank = union(moon, extrude(Profile.new(arm)?, floor, spec.tolerance)?)?
+    crank = union(crank, cylinder(r, floor + spec.thickness - 1.0, .{ at: v3(-reach, 0.0, 1.0), tolerance: spec.tolerance })?)?
+    if spec.crank_bore is .Some(bore) {
+        // the hole stays in the full part of the disk
+        joint_size("crank bore", bore, 1.0, 2.0 * (disk.min(d - relief) - JOINT_WALL))?
+        crank = cut(crank, cylinder(bore / 2.0 + JOINT_FACET, floor + gap + tall, round)?)?
+    }
+    GenevaDrive { crank, wheel, place: joint_shift(d, 0.0, floor + gap), steps: spec.steps, distance: d }
+}
+
+/// The outline around the disk and the end of the arm, with both straight sides against the rounds
+fn geneva_arm(disk: f64, boss: f64, reach: f64) -> Loop fails { ShapeError } {
+    let c = (disk - boss) / reach
+    let s = (1.0 - c * c).sqrt()
+    let p = Path.start(v2(disk * c, -disk * s))?
+    p.arc_through(v2(disk, 0.0), v2(disk * c, disk * s))?
+    p.line_to(v2(boss * c - reach, boss * s))?
+    p.arc_through(v2(-boss - reach, 0.0), v2(boss * c - reach, -boss * s))?
+    p.close()?
+}
+
+/// How far the wheel has turned around z, in degrees, once the crank has turned by `crank` degrees
+///
+/// Both start at 0 as they are made, with the pin away from the wheel. A positive turn of the crank takes the wheel the
+/// other way, by 360 / steps for each whole turn
+pub fn GenevaDrive.wheel_turn(g: GenevaDrive, crank: f64) -> f64 {
+    let turns = std.f64.floor(crank / 360.0)
+    let step = 360.0 / g.steps.to_f64()
+    // the angle of the pin against the line from the crank to the wheel
+    let angle = crank - 360.0 * turns - 180.0
+    let engaged = 90.0 - step / 2.0
+    let past = if angle <= -engaged { 0.0 } else if angle >= engaged { step } else {
+        let reach = std.f64.sin(std.f64.PI / g.steps.to_f64())
+        let (s, c) = sin_cos_degrees(angle)
+        step / 2.0 + std.f64.atan2(reach * s, 1.0 - reach * c) * 180.0 / std.f64.PI
+    }
+    -(step * turns + past)
+}
+
+/// The drive in motion for one turn of the crank, with the parts `crank` and `wheel`
+///
+/// Every step is the same, so this shows all that can happen. Add your own parts to see whether they stay clear too
+pub fn GenevaDrive.motion(g: GenevaDrive) -> Motion fails { ShapeError, MotionError } {
+    let wheel = g.wheel.moved(g.place.map())?
+    let (there, back) = (Affine.shift(v3(-g.distance, 0.0, 0.0)), Affine.shift(v3(g.distance, 0.0, 0.0)))
+    let path = PartPath.new(0.0, 360.0, wheel.bounds(), { turn => there.then(Affine.turn_z(g.wheel_turn(turn))).then(back) })?
+    Motion.new(0.0, 360.0)?.with_part("crank", g.crank, [.Turn { around: Axis {}, ratio: 1.0 }])?.with_path("wheel", wheel, path)?
+}
+
+/// Proves that crank and wheel keep `gap` mm apart for a whole turn of the crank
+pub fn GenevaDrive.check(g: GenevaDrive, gap: f64 = 0.0) fails { ShapeError, MotionError } {
+    // a finer look than a tenth of the gap finds nothing that matters
+    g.motion()?.check_clearance(gap, (gap / 10.0).max(0.001).min(1.0))?
+}
+
+/// Both parts in place, as an assembly that also knows how they print
+///
+/// The names of the parts start with that of the drive, such as `counter-crank` and `counter-wheel`
+pub fn GenevaDrive.assembly(g: GenevaDrive, name: str) -> AssemblyNode fails { AssemblyError } {
+    AssemblyNode.new(name)?.add_child(AssemblyNode.new("$name-crank")?.with_shape(g.crank.clone()))?
+        .add_child(AssemblyNode.new("$name-wheel")?.with_shape(g.wheel.clone()).with_placement(g.place))?
+}

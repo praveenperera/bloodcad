@@ -129,7 +129,7 @@ fn hose_elbow() -> Vec<Piece> fails { cad.ShapeError, cad.DrawingError, cad.Feat
 }
 
 /// `step-drive`: a wheel that a crank moves by one sixth of a turn at a time
-fn step_drive() -> Vec<Piece> fails { cad.ShapeError, cad.DrawingError } {
+fn step_drive() -> Vec<Piece> fails { cad.ShapeError, cad.DrawingError, cad.JointError } {
     let corners = [cad.v2(-29.0, -43.0), cad.v2(-29.0, 43.0), cad.v2(93.0, -43.0), cad.v2(93.0, 43.0)]
     let plate = cad.Loop.rounded_rectangle(136.0, 100.0, 8.0)?.moved(cad.Affine2.shift(32.0, 0.0))?.drawing()?
     let base = plate.extrude(4.0)?
@@ -143,22 +143,18 @@ fn step_drive() -> Vec<Piece> fails { cad.ShapeError, cad.DrawingError } {
     for c in corners { openings.push(cad.Loop.circle(1.7)?.moved(cad.Affine2.shift(c.x, c.y))?.drawing()?) }
     let cover = plate.cut_all(openings)?.on(cad.Plane.named(.Xy, 16.0)?).extrude(3.0)?
 
-    let slot = cad.Loop.rounded_rectangle(40.0, 6.4, 3.2)?.moved(cad.Affine2.shift(41.4, 0.0))?.drawing()?
-    let hollow = cad.Loop.circle(19.4)?.moved(cad.Affine2.shift(50.0, 0.0))?.drawing()?
-    let outline = cad.Loop.circle(43.3)?.drawing()?.cut(cad.Loop.circle(4.2)?.drawing()?)?
+    // the drive is made with its arm on the bed, and turns over
+    let drive = cad.geneva_drive(.{ steps: 6, distance: 50.0, pin: 6.0, arm_width: .Some(10.0), wheel_bore: .Some(8.4) })?
+    let over = cad.Affine.turn_x(180.0).then(cad.Affine.shift(cad.v3(0.0, 0.0, 14.8)))
     let dots: Vec<cad.Affine2> = []
-    for i in 0..6u64 {
-        let turn = cad.Affine2.turn(60.0 * i.to_f64())
-        outline = outline.cut(hollow.moved(turn)?)?.cut(slot.moved(cad.Affine2.turn(30.0).then(turn))?)?
-        for k in 0..=i { dots.push(cad.Affine2.shift(if k < 3 { 26.0 } else { 21.0 }, 4.5 - 4.5 * (k % 3).to_f64()).then(turn)) }
-    }
-    let wheel = outline.on(cad.Plane.named(.Xy, 4.4)?).extrude(6.0)?
+    for i in 0..6u64 { for k in 0..=i {
+        let turn = cad.Affine2.turn(60.0 * i.to_f64()).then(cad.Affine2.shift(50.0, 0.0))
+        dots.push(cad.Affine2.shift(if k < 3 { 26.0 } else { 21.0 }, 4.5 - 4.5 * (k % 3).to_f64()).then(turn))
+    } }
+    let wheel = drive.wheel.moved(drive.place.map().then(over))?
     wheel = cad.cut(wheel, cad.Loop.circle(1.2)?.drawing()?.copies(dots)?.on(cad.Plane.named(.Xy, 9.6)?).extrude(2.0)?)?
-    wheel = wheel.moved(cad.Affine.shift(cad.v3(50.0, 0.0, 0.0)))?
 
-    let moon = cad.Loop.circle(19.0)?.drawing()?.cut(cad.Loop.circle(44.0)?.moved(cad.Affine2.shift(-50.0, 0.0))?.drawing()?)?
-    let crank = cad.union(moon.on(cad.Plane.named(.Xy, 4.4)?).extrude(6.4)?, cad.Loop.rounded_rectangle(35.0, 10.0, 5.0)?.moved(cad.Affine2.shift(-12.5, 0.0))?.drawing()?.on(cad.Plane.named(.Xy, 10.8)?).extrude(4.0)?)?
-    crank = cad.union(crank, cad.cylinder(3.0, 7.0, .{ at: cad.v3(-25.0, 0.0, 4.8) })?)?
+    let crank = drive.crank.moved(over)?
     let hub = cad.Loop.circle(7.0)?.drawing()?
     let flat = hub.common(cad.Loop.rectangle(10.0, 20.0)?.drawing()?)?
     crank = cad.union(crank, hub.on(cad.Plane.named(.Xy, 10.8)?).extrude(9.2)?)?

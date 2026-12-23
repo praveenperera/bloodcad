@@ -61,6 +61,13 @@ fn gears_in_one() -> cad.Solid fails { cad.GearError, cad.ShapeError } {
     cad.Solid.group(cad.cut(set.sun.solid, key)?, others)?
 }
 
+/// A wheel that a crank moves by a quarter turn at a time, on axles of 5 mm that are 40 mm apart
+fn quarter_turns() -> cad.GenevaDrive fails { cad.ShapeError, cad.JointError, cad.MotionError } {
+    let drive = cad.geneva_drive(.{ steps: 4, distance: 40.0, pin: 4.0, crank_bore: .Some(5.2), wheel_bore: .Some(5.2) })?
+    drive.check(0.15)?
+    drive
+}
+
 /// The same kind of train from single gears, so that each one can have a size or a hole of its own
 fn single_gears() -> cad.AssemblyNode fails { cad.GearError, cad.ShapeError, cad.AssemblyError } {
     let train = cad.PlanetarySpec { module_size: 1.5, sun_teeth: 12, planet_teeth: 18, planets: 3 }
@@ -205,6 +212,14 @@ test "a gearbox from the sizes on a drawing" {
     }
     // the flanks set the gap, 0.25 mm along the pitch circle and 0.223 mm square to them
     for i in 0..parts.len() { for k in 0..i { assert cad.closest_points(parts[k], parts[i]).distance > 0.22 } }
+}
+
+test "a step drive for quarter turns" {
+    let drive = quarter_turns()?
+    // the pin is 40 sin 45 = 28.284 mm from its axis, and 2 mm of the arm go around it
+    let (crank, wheel) = (drive.crank.bounds(), drive.wheel.bounds())
+    assert (crank.low.x + 32.284).abs() < 0.01 && (crank.high.z - 10.4).abs() < 1e-9 && (wheel.high.z - 6.0).abs() < 1e-9
+    assert (drive.wheel_turn(180.0) + 45.0).abs() < 1e-9 && (drive.wheel_turn(400.0) + 90.0).abs() < 1e-9
 }
 
 test "a train of single gears" {
