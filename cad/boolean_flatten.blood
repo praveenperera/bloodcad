@@ -77,11 +77,17 @@ fn Workshop.area_vector(w: Workshop, t: u64) -> V3 {
 struct Outline { at: Vec<V2>, follower: Vec<u64>, spot: Vec<u64>, notches: Vec<Notch>, spots: u64 }
 
 fn Outline.new(move at: Vec<V2>, move follower: Vec<u64>, speck: f64) -> Outline {
+    // the box around a side holds its first corner as well
+    let sides = BoxTree.new([line_box(at[i], at[follower[i]]).grown(speck) for i in 0..at.len()])
+    let stack: Vec<u64> = []
+    let near: Vec<u64> = []
     let spot = Vec.from_fn<u64>(at.len()) { i => i }
     let leader: Vec<u64> = Vec.filled(at.len(), 0u64)
     for i in 0..at.len() { leader[follower[i]] = i }
     for i in 0..at.len() {
-        for j in 0..i {
+        sides.neighbors(line_box(at[i], at[i]), mut stack, mut near)
+        for j in near {
+            if j >= i { break }
             // a side must not shrink to a point, that would leave a hole in the mesh
             if spot[follower[i]] == spot[j] || spot[leader[i]] == spot[j] { continue }
             if at[j].minus(at[i]).len() <= speck {
@@ -97,7 +103,8 @@ fn Outline.new(move at: Vec<V2>, move follower: Vec<u64>, speck: f64) -> Outline
         let places: Vec<u64> = [o.spot[i], o.spot[o.follower[i]]]
         let a = o.at[i]
         let d = o.at[o.follower[i]].minus(a)
-        for k in 0..o.at.len() {
+        sides.neighbors(line_box(a, a.plus(d)).grown(speck), mut stack, mut near)
+        for k in near {
             let p = o.at[k].minus(a)
             // not a number on a side without length, so the test below asks for what has to be true
             let along = p.dot(d) / d.dot(d)
@@ -110,7 +117,9 @@ fn Outline.new(move at: Vec<V2>, move follower: Vec<u64>, speck: f64) -> Outline
     for i in 0..o.at.len() {
         let a = o.at[i]
         let b = o.at[o.follower[i]]
-        for j in (i + 1)..o.at.len() {
+        sides.neighbors(line_box(a, b), mut stack, mut near)
+        for j in near {
+            if j <= i { continue }
             let c = o.at[j]
             let d = o.at[o.follower[j]]
             if a.x.max(b.x) < c.x.min(d.x) || c.x.max(d.x) < a.x.min(b.x) { continue }
@@ -294,6 +303,9 @@ fn Workshop.numbers_of(w: Workshop, members: [u64], first: u64, normal: V3) -> V
     let count = w.corners.len() / 3
     if !mixed { return Vec.filled(count - first, w.face[largest]) }
     let flat: Vec<[V2; 3]> = [w.flat_corners(m, normal) for m in members]
+    let boxes = BoxTree.new([line_box(f[0], f[1]).join(line_box(f[1], f[2])).grown(SPECK) for f in flat])
+    let stack: Vec<u64> = []
+    let near: Vec<u64> = []
     let out: Vec<FaceNumber> = []
     for t in first..count {
         let at = w.flat_corners(t, normal)
@@ -301,12 +313,10 @@ fn Workshop.numbers_of(w: Workshop, members: [u64], first: u64, normal: V3) -> V
         // folded pieces cover a place several times, once forward for every time back. Slivers of a
         // neighbor can lie in the plane too, so of two faces the one with the larger triangle counts
         let layers: Vec<(FaceNumber, i64, f64)> = []
-        let nearest: (f64, FaceNumber) = (std.f64.INFINITY, w.face[largest])
-        for i in 0..members.len() {
+        boxes.neighbors(line_box(middle, middle), mut stack, mut near)
+        for i in near {
+            if triangle_gap(middle, flat[i]) > 0.0 { continue }
             let number = w.face[members[i]]
-            let gap = triangle_gap(middle, flat[i])
-            if gap < nearest.0 { nearest = (gap, number) }
-            if gap > 0.0 { continue }
             let area = triangle_turn(flat[i]).abs()
             let step: i64 = if (triangle_turn(flat[i]) > 0.0) == (triangle_turn(at) > 0.0) { 1 } else { -1 }
             let known = false
@@ -320,7 +330,7 @@ fn Workshop.numbers_of(w: Workshop, members: [u64], first: u64, normal: V3) -> V
             if !known { layers.push((number, step, area)) }
         }
         // a middle that nothing covers lies on a border, and the closest face will do
-        let best = nearest.1
+        let best = if layers.len() > 0 { layers[0].0 } else { w.face[members[nearest_triangle(middle, flat)]] }
         let most: f64 = 0.0
         for l in layers {
             if l.1 > 0 && l.2 > most {
@@ -331,6 +341,20 @@ fn Workshop.numbers_of(w: Workshop, members: [u64], first: u64, normal: V3) -> V
         out.push(best)
     }
     out
+}
+
+/// The first of the triangles closest to a point
+fn nearest_triangle(p: V2, flat: [[V2; 3]]) -> u64 {
+    let least = std.f64.INFINITY
+    let nearest: u64 = 0
+    for i in 0..flat.len() {
+        let gap = triangle_gap(p, flat[i])
+        if gap < least {
+            least = gap
+            nearest = i
+        }
+    }
+    nearest
 }
 
 fn Workshop.flat_corners(w: Workshop, t: u64, normal: V3) -> [V2; 3] {
@@ -414,19 +438,27 @@ fn facing_up(nodes: [Node]) -> Vec<bool> {
         }
         loops.push((area, middle))
     }
+    let edges = BoxTree.new([line_box(n.at, nodes[n.next].at) for n in nodes])
+    let stack: Vec<u64> = []
+    let near: Vec<u64> = []
     let up: Vec<bool> = []
     for l in 0..loops.len() {
         let p = loops[l].1
-        let around: Vec<bool> = Vec.filled(loops.len(), false)
-        for i in 0..nodes.len() {
+        // the loops with an odd number of sides right of the point go around it
+        let around: Set<u64> = Set.new()
+        let depth: i64 = 0
+        edges.neighbors(line_box(p, v2(2.0 * REACH, p.y)).grown(SPECK), mut stack, mut near)
+        for i in near {
             let a = nodes[i].at
             let b = nodes[nodes[i].next].at
-            if (a.y > p.y) != (b.y > p.y) && p.x < a.x + (b.x - a.x) * (p.y - a.y) / (b.y - a.y) {
-                around[loop_of[i] - 1] = !around[loop_of[i] - 1]
+            let k = loop_of[i] - 1
+            if k == l || (a.y > p.y) == (b.y > p.y) || p.x >= a.x + (b.x - a.x) * (p.y - a.y) / (b.y - a.y) { continue }
+            let way: i64 = if loops[k].0 > 0.0 { 1 } else { -1 }
+            if around.insert(k) { depth += way } else {
+                around.remove(k)
+                depth -= way
             }
         }
-        let depth: i64 = 0
-        for k in 0..loops.len() { if k != l && around[k] { depth += if loops[k].0 > 0.0 { 1 } else { -1 } } }
         up.push(if loops[l].0 >= 0.0 { depth >= 0 } else { depth > 0 })
     }
     [up[l - 1] for l in loop_of]

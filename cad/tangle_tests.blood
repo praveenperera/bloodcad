@@ -61,6 +61,14 @@ test "faces that lie on each other and face opposite ways are a skin" {
     assert !extrude(wedge, 3.0, Tolerance.standard())?.has_skin()
 }
 
+test "a skin is found where each of its triangles is narrow" {
+    // a rod that fills a ring, in strips of 0.0087 mm
+    let fine = Tolerance.new(10.0, 0.1)?
+    let ring = extrude(Profile.with_holes(Loop.circle(8.0)?, [Loop.circle(5.0)?])?, 0.5, fine)?
+    assert side_by_side(ring, extrude(Profile.new(Loop.circle(5.0)?)?, 0.5, fine)?)?.has_skin()
+    assert !side_by_side(ring, extrude(Profile.new(Loop.circle(4.999)?)?, 0.5, fine)?)?.has_skin()
+}
+
 test "a Boolean does not refuse a skin that one of its solids brought along" {
     let pair = side_by_side(cube(4.0, 0.0, 0.0, 0.0)?, cube(4.0, 4.0, 0.0, 0.0)?)?
     // a notch far from the skin

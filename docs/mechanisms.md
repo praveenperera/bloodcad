@@ -103,8 +103,12 @@ fn gear_pair() -> (cad.Solid, cad.Solid) fails { cad.GearError, cad.ShapeError }
   therefore wider than a straight one with the same number of teeth
 - If a drawing gives them across the axis, set `plane` to `cad.ToothPlane.Transverse`. The
   pitch diameter is then module times teeth whatever the lean, and the teeth are taller. Both
-  gears, or the gear and its rack, need the same `plane`. Trains and worms take only sizes
-  square to the teeth
+  gears, or the gear and its rack, need the same `plane`. Trains have it too. Worms take only
+  sizes square to the teeth
+- Every gear stands on z = 0. There, a gear with teeth that point out has a tooth on +x, and a
+  ring has a space between two teeth on +x
+- A bore, and the outside of a ring, are round and straight however the teeth lean, and count as
+  one cylinder for a mate
 - `flank_thinning` comes off each flank. The gap on each side of a tooth is the
   thinning of both gears together, along the pitch circle. For a train, `backlash` is that gap
 - The shortest distance between the teeth is that gap times the cosine of the pressure angle:
@@ -113,7 +117,6 @@ fn gear_pair() -> (cad.Solid, cad.Solid) fails { cad.GearError, cad.ShapeError }
   `check_clearance` measure this distance, so ask them for less than the gap
 - `GearSpec.clearance` is something else: how much deeper the root is than the tip of the
   other gear reaches, in modules. 0.25 at module 2 is 0.5 mm
-- Before you turn them, an outer gear has a tooth on +x, and a ring a space
 - Facets never narrow the gap, because they only take material off the flanks
 - Gears side by side need opposite hands, a gear in a ring needs the same one
 - The root has the shape that a rolling rack with a round tip leaves, so there is
@@ -122,11 +125,99 @@ fn gear_pair() -> (cad.Solid, cad.Solid) fails { cad.GearError, cad.ShapeError }
   turn freely, even 5 teeth against 30, but they are thinner and touch for a
   shorter time. With a `contact` below 1, the gears lose touch between two teeth
   and turn unevenly. `undercut` tells how much `shift` avoids that
-- Ring teeth of full height can run into the root of the gear inside.
-  `mesh_gears` gives the `tip_cut` that the ring needs, and `planetary_gear` uses
-  it. A ring with fewer than about 8 teeth more than its gear collides anyway,
-  which `check_clearance` finds
-- The stress of a loaded train is an estimate for teeth without undercut
+- Ring teeth of full height can run into the feet of the gear inside, and
+  [one of the two has to give way](#rings-that-press-on-the-feet-of-a-gear). A ring with fewer
+  than about 8 teeth more than its gear collides anyway, which `check_clearance` finds
+- The stress of a loaded train is an estimate for teeth without undercut or hollow feet
+- Gears that lean have many facets. Build a model of a whole train with `--release`. The gearbox
+  below then builds for about 20 seconds instead of 6, but each check of it needs 4 seconds of
+  processor time instead of 20. Add `--release` to `blood test` for a train too
+
+### Rings that press on the feet of a gear
+
+`mesh_gears` with a ring as the second gear says how much is missing, in modules. If neither is
+needed, both are 0:
+
+| Answer | Goes into | What changes |
+| --- | --- | --- |
+| `tip_cut` | `tip_cut` of the ring | The teeth of the ring get shorter. The gears touch as long as before |
+| `foot_relief` | `foot_relief` of the gear inside | Its feet get hollow, with a slimmer tooth above the root. All tips and root circles stay where they are. `None` if no foot makes enough room |
+
+So take `foot_relief` when a drawing gives the height of the teeth. It leaves a small gear weaker,
+and under about 18 teeth the gears touch for a shorter time. If the height is free, take `tip_cut`.
+
+With a wide gap, short teeth still pass the foot up to about 5% closer than the flanks. `foot_relief`
+then stays above 0 after the `tip_cut`. Leave it, or add it too if you need all of the gap.
+
+`planetary_gear` and `print_in_place_planetary` do this on their own. `gives_way` chooses `RingTips`,
+which is the default, or `InnerFeet`. The other sizes of a drawing go in like this:
+
+| On the drawing | In the train |
+| --- | --- |
+| Module across the axis | `plane: .Transverse` |
+| Tips 1 module from the pitch circle | Nothing. For 0.8 modules, `tip_cut: 0.2` |
+| Roots 1.25 modules from the pitch circle | `clearance: 0.25` |
+| Teeth thinner than half the pitch by 0.25 mm | `backlash: 0.25` in `planetary_gear`. For a set that prints in place, give the `gap` between the teeth instead |
+| Outside of the ring | `ring_wall`, counted from the pitch circle of the ring |
+
+`BadClearance`, `RingTooTall` and `ShallowRoot` say which of these does not fit. `ShallowRoot` also
+gives the `clearance` that the gap of a set needs.
+
+```blood
+/// Sun, three planets and ring of a gearbox that prints in one go, from the sizes on a drawing: 12 mm thick, 74 mm wide,
+/// module 1.25 across the axis, tips 1 module and roots 1.25 modules from the pitch circles
+fn gears_in_one() -> cad.Solid fails { cad.GearError, cad.ShapeError } {
+    // the teeth of the sun turn by 10 degrees on the 6 mm from each face to the middle, 11.25 mm from the axis
+    let degrees = std.f64.atan(11.25 * (10.0 * std.f64.PI / 180.0) / 6.0) * 180.0 / std.f64.PI
+    let train = cad.PlanetarySpec {
+        module_size: 1.25, plane: .Transverse, sun_teeth: 18, planet_teeth: 15, lean: .Herringbone { degrees, hand: .Right },
+    }
+    let set = cad.planetary_gear(cad.PlanetaryGearOptions {
+        train, thickness: 12.0, clearance: 0.25, gives_way: .InnerFeet,
+        // each tooth is 0.25 mm thinner than half the pitch, and the ring ends 37 mm from the axis
+        backlash: 0.25, ring_wall: .Some(37.0 - 1.25 * 48.0 / 2.0), planet_bore: .Some(5.0),
+    })?
+    // a hexagon with 8 mm between its flat sides goes through the sun
+    let (_, cosine) = cad.sin_cos_degrees(30.0)
+    let key = cad.extrude(cad.Profile.new(cad.Loop.polysides(4.0 / cosine, 6)?)?, 14.0)?.moved(cad.Affine.shift(cad.v3(0.0, 0.0, -1.0)))?
+    let others = [set.planet.solid.moved(p.placement.map())? for p in set.layout.planet_placements()]
+    others.push(set.ring.solid.moved(set.ring_placement.map())?)
+    cad.Solid.group(cad.cut(set.sun.solid, key)?, others)?
+}
+```
+
+A train of single gears goes together with `planetary_layout`. The sun stays as it is made, and
+`planet_placements` and `ring_placement` turn the others so that teeth meet spaces:
+
+```blood
+/// The same kind of train from single gears, so that each one can have a size or a hole of its own
+fn single_gears() -> cad.AssemblyNode fails { cad.GearError, cad.ShapeError, cad.AssemblyError } {
+    let train = cad.PlanetarySpec { module_size: 1.5, sun_teeth: 12, planet_teeth: 18, planets: 3 }
+    let layout = cad.planetary_layout(train)?
+    let teeth = cad.GearSpec { teeth: 12, module_size: 1.5, flank_thinning: 0.1 }
+    let planet = cad.GearSpec { teeth: 18, lean: teeth.lean.mirrored(), ..teeth }
+    let ring = cad.GearSpec { teeth: layout.ring_teeth(), ..planet }
+    // either the ring or the planets make room, and here it is the planets
+    let mesh = cad.mesh_gears(cad.gear_geometry(planet)?, cad.gear_geometry(ring, .Internal)?, 5.0)?
+    planet.foot_relief = mesh.foot_relief ?? { fail cad.GearError.RingTooTall }
+
+    // the sun is taller than the others
+    let sun = cad.external_gear(teeth, 9.0, .{ bore: .Some(5.0) })?
+    let rim = cad.internal_gear(ring, 5.0)?
+    let made = cad.external_gear(planet, 5.0, .{ bore: .Some(8.0) })?
+    let tree = cad.AssemblyNode.new("train")?
+        .add_child(cad.AssemblyNode.new("sun")?.with_shape(sun.solid.clone()))?
+        .add_child(cad.AssemblyNode.new("ring")?.with_shape(rim.solid.clone()).with_placement(layout.ring_placement()))?
+    let places = layout.planet_placements()
+    for i in 0..places.len() {
+        tree = tree.add_child(cad.AssemblyNode.new("planet-${i + 1}")?.with_shape(made.solid.clone()).with_placement(places[i].placement))?
+    }
+    tree
+}
+```
+
+For two gears alone, `mesh_gears` gives the `place` of the second one. It puts a gear on the +x side
+of the first, and a ring around it.
 
 ### Racks, bevel gears and worms
 
@@ -162,7 +253,7 @@ fn lift() -> cad.GearDrive fails { cad.GearError, cad.ShapeError, cad.MotionErro
 - The wheel of a worm is a helical gear, so the teeth touch in points. That is fine
   for light loads, and wears faster than a wheel that wraps around the worm
 - A set that prints in place needs herringbone teeth, which keep the gears from
-  falling out. `gap` is the smallest gap between the teeth. The set tells how far the
+  falling out. `gap` is the smallest gap between the teeth, and the roots get as deep as it needs. The set tells how far the
   gears can `play` along their axes. `check` proves the gap and that nothing falls out,
   and `print_parts` keeps the gears where they belong
 - `PlanetaryGear.motion` moves a whole train by one tooth, with your own parts if you

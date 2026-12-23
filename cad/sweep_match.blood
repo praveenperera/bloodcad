@@ -7,12 +7,11 @@ const SAME_SHARE: f64 = 1e-6
 /// How many starts are tried around an outline before the best ones are refined
 const START_TRIES: u64 = 360
 
-/// Samples one loop of every section with the same number of points, so that point `i` of one joins point `i` of the next
+/// Samples one loop of every section, with as many facets as given or more, by the same number of points, so that point `i` of one joins point `i` of the next
 ///
 /// `walls` tells how neighbors join. Those that join by the share of the way around are turned so that their walls are
 /// as short as possible, and every corner of one gets a point on all others
-fn matched_loops(loops: [Loop], walls: [LoftWalls], places: [Affine], tolerance: [Tolerance]) -> Vec<Vec<V2>> {
-    let facets = [loops[k].facets(tolerance[k]) for k in 0..loops.len()]
+fn matched_loops(loops: [Loop], move facets: Vec<Vec<u64>>, walls: [LoftWalls], places: [Affine]) -> Vec<Vec<V2>> {
     // neighbors that are alike need as many facets as the roundest of them
     let first: Vec<u64> = [0]
     for k in 1..loops.len() { first.push(if walls[k - 1] == .Edges { first[k - 1] } else { k }) }

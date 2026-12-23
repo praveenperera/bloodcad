@@ -1,6 +1,6 @@
 namespace stress
 
-const USAGE: str = "usage: stress FAMILY|all FIRST_SEED COUNT | stress drawings|pockets FAMILY|all FIRST_SEED COUNT | stress arrays FAMILY|all FIRST_SEED COUNT | stress skins WALL|all FIRST_SEED COUNT | stress outlines alike|unlike|all FIRST_SEED COUNT | stress grilles COUNT | stress freeform KIND|all FIRST_SEED COUNT | stress strokes | stress draw FAMILY SEED | stress save FAMILY SEED OUT_DIR"
+const USAGE: str = "usage: stress FAMILY|all FIRST_SEED COUNT | stress drawings|pockets FAMILY|all FIRST_SEED COUNT | stress arrays FAMILY|all FIRST_SEED COUNT | stress skins WALL|all FIRST_SEED COUNT | stress outlines alike|unlike|all FIRST_SEED COUNT | stress grilles COUNT | stress freeform KIND|all FIRST_SEED COUNT | stress simplify FAMILY|gaps|all FIRST_SEED COUNT | stress strokes | stress draw FAMILY SEED | stress save FAMILY SEED OUT_DIR"
 
 /// The outcome of one seed. `None` means the shapes themselves could not be built
 struct Outcome { seed: u64, verdict: Option<Verdict> }
@@ -18,12 +18,32 @@ fn label(f: Fault) -> str {
         .Crossing => "crossing"
         .Folded => "folded"
         .Export => "export"
+        .Film => "film"
     }
 }
 
 fn find_family(name: str) -> Option<Family> {
     for f in FAMILIES { if f.0 == name { return .Some(f.1) } }
     .None
+}
+
+/// Takes triangles from the solids of every seed, and prints what is wrong. Returns the number of faults
+fn thinned_campaign(name: str, first: u64, count: u64) -> u64 needs { std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    let bad: u64 = 0
+    for (n, family) in FAMILIES {
+        if name != "all" && name != n { continue }
+        let all = std.tasks.par_map_dynamic(Vec.from_fn<u64>(count) { i => first + i }, 1, { s => provide { std.tasks.Tasks.Deterministic } { thinned_seed(family, s, 24) } })
+        let (solids, before, gone) = (0u64, 0u64, 0u64)
+        for t in all {
+            solids += t.solids
+            before += t.before
+            gone += t.gone
+            bad += t.faults.len()
+            for f in t.faults { std.sys.Stdio.write_out("$n $f\n")? }
+        }
+        std.sys.Stdio.write_out("$n: $solids solids, $before triangles, ${before - gone} left\n")?
+    }
+    bad
 }
 
 /// Runs one family and prints a line for the first faulty and misnamed seeds. Returns the number of faulty seeds
@@ -123,6 +143,22 @@ fails { std.sys.IoError, std.Malformed, std.Overflow, cad.FontError, cad.TextErr
     if args.len() == 4 && args[0] == "freeform" {
         let .Some(bad) = free_all(args[1], std.num.parse_u64(args[2])?, std.num.parse_u64(args[3])?)? else { return usage() }
         return if bad == 0 { 0 } else { 1 }
+    }
+    if args.len() == 4 && args[0] == "simplify" && args[1] == "gaps" {
+        let first = std.num.parse_u64(args[2])?
+        let seeds: Vec<u64> = [s for s in first..(first + std.num.parse_u64(args[3])?)]
+        let faults = std.tasks.par_map(seeds, { s => gap_fault(s) })
+        let bad: u64 = 0
+        for f in faults { if f is .Some(text) {
+            bad += 1
+            std.sys.Stdio.write_out("$text\n")?
+        } }
+        std.sys.Stdio.write_out("${seeds.len()} gaps, $bad faults\n")?
+        return if bad == 0 { 0 } else { 1 }
+    }
+    if args.len() == 4 && args[0] == "simplify" {
+        if args[1] != "all" && find_family(args[1]).is_none() { return usage() }
+        return if thinned_campaign(args[1], std.num.parse_u64(args[2])?, std.num.parse_u64(args[3])?)? == 0 { 0 } else { 1 }
     }
     if args.len() != 3 { return usage() }
     let first = std.num.parse_u64(args[1])?

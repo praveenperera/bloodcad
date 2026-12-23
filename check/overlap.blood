@@ -10,6 +10,9 @@ const SPOTS: [[f64; 3]; 7] = [
     [0.495, 0.495, 0.01], [0.01, 0.495, 0.495], [0.495, 0.01, 0.495],
 ]
 
+/// Where on the line in which two triangles cross the overlap test looks
+const STOPS: [f64; 5] = [0.5, 0.25, 0.75, 0.02, 0.98]
+
 /// A mesh at its place, ready for many questions. `owner` is the part it belongs to, or 0 while a part
 /// is looked at alone
 struct Solid { mesh: Mesh, tree: Tree, low: Point, high: Point, owner: u64 }
@@ -50,10 +53,63 @@ fn boxes_meet(low: Point, high: Point, other_low: Point, other_high: Point) -> b
     low.x <= other_high.x && other_low.x <= high.x && low.y <= other_high.y && other_low.y <= high.y && low.z <= other_high.z && other_low.z <= high.z
 }
 
-/// Whether a triangle of `a` goes through one of `b`
+/// Whether a triangle of `a` goes through one of `b`, next to a place where both are `least` mm thick
+///
+/// How far an edge runs beyond a face tells nothing about that. The edges of a slightly tilted peg run far
+/// through the sides of its hole, in a gap much thinner than their length
 fn Solid.cuts(a: Solid, b: Solid, least: f64) -> bool {
-    for t in a.mesh.triangles { if boxes_meet(t.low, t.high, b.low, b.high) && b.tree.is_cut_by(t, least) { return true } }
+    let stack: Vec<u64> = []
+    for t in a.mesh.triangles {
+        if !boxes_meet(t.low, t.high, b.low, b.high) { continue }
+        // long parts that lie turned on the bed are rounded there, so back in place their flush faces cross a little
+        for u in b.tree.cut_by(t, if least == 0.0 { 2.0 * BELOW } else { 0.0 }) {
+            if least == 0.0 { return true }
+            for p in t.corner_spots(u, least / 2.0) { if a.holds_ball(b, p, least / 2.0, mut stack) { return true } }
+        }
+    }
     false
+}
+
+/// The middles of balls that touch two crossing triangles from inside, along the line that both share
+fn Triangle.corner_spots(t: Triangle, u: Triangle, radius: f64) -> Vec<Point> {
+    let (m, n) = (t.normal(), u.normal())
+    let line = m.cross(n)
+    // back from both planes. Between faces that nearly oppose each other no ball is near the line
+    let open = 1.0 + m.dot(n)
+    if line.len() < 1e-9 || open < 1e-9 { return [] }
+    let way = Point { x: 0.0, y: 0.0, z: 0.0 }.along(line, 1.0 / line.len())
+    let (p, q) = (t.slice(u.at[0], n, way), u.slice(t.at[0], m, way))
+    let (from, to) = (p.low.max(q.low), p.high.min(q.high))
+    if !(from < to) { return [] }
+    let back = p.on.along(way, -p.on.dot(way)).along(m, -radius / open).along(n, -radius / open)
+    [back.along(way, from + (to - from) * s) for s in STOPS]
+}
+
+/// Where a plane cuts a triangle: a point on the line, and the ends along it
+struct Slice { on: Point, low: f64, high: f64 }
+
+fn Triangle.slice(t: Triangle, base: Point, normal: Point, way: Point) -> Slice {
+    let cut = Slice { on: base, low: std.f64.INFINITY, high: -std.f64.INFINITY }
+    for k in 0..3 {
+        let (p, q) = (t.at[k], t.at[(k + 1) % 3])
+        let (dp, dq) = (p.minus(base).dot(normal), q.minus(base).dot(normal))
+        if dp > 0.0 == dq > 0.0 { continue }
+        let x = p.along(q.minus(p), dp / (dp - dq))
+        cut = Slice { on: x, low: cut.low.min(x.dot(way)), high: cut.high.max(x.dot(way)) }
+    }
+    cut
+}
+
+fn Triangle.normal(t: Triangle) -> Point {
+    let n = t.at[1].minus(t.at[0]).cross(t.at[2].minus(t.at[0]))
+    Point { x: 0.0, y: 0.0, z: 0.0 }.along(n, 1.0 / n.len())
+}
+
+/// Whether a ball fits into both solids, but for a hundredth of its radius
+fn Solid.holds_ball(a: Solid, b: Solid, p: Point, radius: f64, mut stack: Vec<u64>) -> bool {
+    let clear = 0.99 * 0.99 * radius * radius
+    boxes_meet(p, p, b.low, b.high) && b.tree.turns(p) > 0 && a.tree.turns(p) > 0
+        && a.tree.distance2(p, clear, mut stack) >= clear && b.tree.distance2(p, clear, mut stack) >= clear
 }
 
 /// Whether a ball just below a face of `a` fits into both
@@ -61,17 +117,14 @@ fn Solid.cuts(a: Solid, b: Solid, least: f64) -> bool {
 /// Crossing triangles miss overlaps along shared planes. This does not. A spot alone could lie in a much
 /// thinner overlap, right below a face that runs across it
 fn Solid.digs_into(a: Solid, b: Solid, radius: f64) -> bool {
-    let clear = 0.99 * 0.99 * radius * radius
     let stack: Vec<u64> = []
     for t in a.mesh.triangles {
         if !boxes_meet(t.low, t.high, b.low, b.high) { continue }
-        let n = t.at[1].minus(t.at[0]).cross(t.at[2].minus(t.at[0]))
+        let n = t.normal()
         for w in SPOTS {
             let on = Point { x: 0.0, y: 0.0, z: 0.0 }
             for k in 0..3 { on = on.along(t.at[k], w[k]) }
-            let p = on.along(n, -radius / n.len())
-            if boxes_meet(p, p, b.low, b.high) && b.tree.turns(p) > 0 && a.tree.turns(p) > 0
-                && a.tree.distance2(p, clear, mut stack) >= clear && b.tree.distance2(p, clear, mut stack) >= clear { return true }
+            if a.holds_ball(b, on.along(n, -radius), radius, mut stack) { return true }
         }
     }
     false

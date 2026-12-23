@@ -63,23 +63,23 @@ fails { FeatureError } {
         if !(s.stretch() > 0.0 && s.stretch() <= REACH && s.place.origin.in_reach()) { fail .BadSize }
         if s.profile.loops().len() != loops { fail .Mismatch }
     }
+    let regions = core(try facets_apart({ => any_section_meets(sections) }, { times => try matched_regions(sections, walls, tolerance, times) }))?
+    let rows: Vec<Vec<V3>> = [regions[k].placed(sections[k].place) for k in 0..sections.len()]
+    (regions[0].outline(), rows, regions)
+}
+
+/// The sections with the same number of points in each loop, and `times` as many facets as usual
+fn matched_regions(sections: [Section], walls: [Vec<LoftWalls>], tolerance: Tolerance, times: u64) -> Vec<Region> fails { ShapeError } {
     let places = [s.place for s in sections]
-    let tolerances = [tolerance.shrunk(s.stretch()) for s in sections]
+    let counts = [s.profile.finer(s.profile.facets(tolerance.shrunk(s.stretch())), times) for s in sections]
     let flats: Vec<Vec<Vec<V2>>> = [[] for _ in sections]
-    for i in 0..loops {
+    for i in 0..walls.len() {
         let chain = [s.profile.loops[i].clone() for s in sections]
-        let same = matched_loops(chain, walls[i], places, tolerances)
+        let facets = [c[i].clone() for c in counts]
+        let same = matched_loops(chain, facets, walls[i], places)
         for k in 0..sections.len() { flats[k].push(same[k].clone()) }
     }
-    let outline = [l.len() for l in flats[0]]
-    let rows: Vec<Vec<V3>> = []
-    let regions: Vec<Region> = []
-    for k in 0..sections.len() {
-        let flat = core(try Region.new(flats[k].clone()))?
-        rows.push(flat.placed(sections[k].place))
-        regions.push(flat)
-    }
-    (outline, rows, regions)
+    [Region.new(l.clone())? for l in flats]
 }
 
 /// How many steps `ruled_rows` takes from one ring to the next

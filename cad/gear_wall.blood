@@ -1,0 +1,103 @@
+namespace cad
+
+/// Teeth that wind around the axis, with a round wall beside them that does not
+///
+/// Without a hollow, the wall is the bore of the gear. With it, the solid `teeth` is the space of a ring, and the wall
+/// goes around it. Both ends are filled anew between the teeth and the wall
+fn gear_with_wall(teeth: Solid, radius: f64, thickness: f64, hollow: bool, tolerance: Tolerance) -> Solid fails { ShapeError } {
+    let circle = Loop.circle(radius)?
+    let wanted = circle.facets(tolerance)
+    // the outline is one of facets already, so only the wall can get more of them where a strip is thin
+    facets_apart({ => false }, { times => try gear_wall_with(teeth, circle.sample(circle.finer(wanted, times)), radius, thickness, hollow) })?
+}
+
+fn gear_wall_with(teeth: Solid, wall: [V2], radius: f64, thickness: f64, hollow: bool) -> Solid fails { ShapeError } {
+    let points = teeth.points.clone()
+    let n = wall.len()
+    let low = points.len()
+    for z in [0.0f64, thickness] { for p in wall { points.push(v3(p.x, p.y, z)) } }
+    // facets of the teeth lie nearer to the axis than their corners, and so do those of the wall
+    let (least, most) = teeth.gear_reach()
+    if (if hollow { most >= radius * std.f64.cos(std.f64.PI / n.to_f64()) } else { least <= radius }) { fail .SelfCrossing }
+
+    let soup = Soup { points: move points, corners: [] }
+    let circle = Vec.from_fn<u64>(n) { i => low + i }
+    let ends = [(START_FACE, 0.0f64, 0u64, Z_AXIS.reversed()), (END_FACE, thickness, n, Z_AXIS)]
+    for (face, z, start, outward) in ends {
+        soup.begin(.Flat { through: v3(0.0, 0.0, z), outward })
+        let rim = teeth.gear_rim(face)
+        let round = [i + start for i in circle]
+        // holes run clockwise
+        let loops = if hollow { [move round, gear_backwards(rim)] } else { [move rim, gear_backwards(round)] }
+        let flat = Region.new([[v2(soup.points[i].x, soup.points[i].y) for i in l] for l in loops])?
+        let ids: Vec<u64> = []
+        for l in loops { for i in l { ids.push(i) } }
+        let cap = flat.triangles()
+        for t in 0..(cap.len() / 3) {
+            let (a, b, c) = (ids[cap[3 * t]], ids[cap[3 * t + 1]], ids[cap[3 * t + 2]])
+            if face == END_FACE { soup.triangle(a, b, c) } else { soup.triangle(c, b, a) }
+        }
+    }
+    let side = Surface.Cylinder { axis: Axis {}, radius, hollow: !hollow }
+    // the outline comes before the holes, as in any sweep
+    if hollow { soup.gear_side(circle, n, true, side) }
+    let last = START_FACE
+    for t in 0..teeth.triangle_count() {
+        let face = teeth.faces.of[t]
+        if face == START_FACE || face == END_FACE { continue }
+        if face != last {
+            let surface = teeth.faces.surfaces[face.index]
+            soup.begin(if hollow { surface.flipped() } else { surface })
+            last = face
+        }
+        let (a, b, c) = (teeth.corners[3 * t], teeth.corners[3 * t + 1], teeth.corners[3 * t + 2])
+        if hollow { soup.triangle(a, c, b) } else { soup.triangle(a, b, c) }
+    }
+    if !hollow { soup.gear_side(circle, n, false, side) }
+    (move soup).to_solid()?
+}
+
+/// Adds a round wall between a circle of points and the one that lies `above` points further
+fn Soup.gear_side(mut s: Soup, circle: [u64], above: u64, outside: bool, surface: Surface) {
+    s.begin(surface)
+    for i in 0..circle.len() {
+        let (a, b) = (circle[i], circle[(i + 1) % circle.len()])
+        if outside { s.quad(a, b, b + above, a + above) } else { s.quad(b, a, a + above, b + above) }
+    }
+}
+
+fn gear_backwards(ids: [u64]) -> Vec<u64> { [ids[ids.len() - 1 - i] for i in 0..ids.len()] }
+
+/// The points around one end of a sweep without holes, counterclockwise as seen from above
+fn Solid.gear_rim(s: Solid, face: FaceNumber) -> Vec<u64> {
+    let next: Map<u64, u64> = Map.new()
+    let start: u64 = 0
+    for h in 0..s.corners.len() {
+        if s.faces.of[h / 3] == face || s.faces.of[s.pair[h] / 3] != face { continue }
+        start = s.corners[h]
+        next.insert(start, s.corners[after(h)])
+    }
+    let out: Vec<u64> = []
+    let at = start
+    loop {
+        out.push(at)
+        at = next.lookup(at) ?? start
+        if at == start { break }
+    }
+    // the walls run along the lower rim counterclockwise, and along the upper one the other way
+    if face == END_FACE { gear_backwards(out) } else { out }
+}
+
+/// The least and the largest distance from the z axis to the walls between the two ends
+fn Solid.gear_reach(s: Solid) -> (f64, f64) {
+    let least = std.f64.INFINITY
+    let most: f64 = 0.0
+    for h in 0..s.corners.len() {
+        if s.faces.of[h / 3] == START_FACE || s.faces.of[h / 3] == END_FACE { continue }
+        let (a, b) = (s.corner(h), s.corner(after(h)))
+        // no triangle of a wall holds the axis, so the nearest place lies on an edge
+        least = least.min(segment_gap(v2(0.0, 0.0), v2(a.x, a.y), v2(b.x, b.y)))
+        most = most.max(std.f64.hypot(a.x, a.y))
+    }
+    (least, most)
+}

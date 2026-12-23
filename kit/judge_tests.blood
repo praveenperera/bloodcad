@@ -236,6 +236,22 @@ test "surfaces that fold or touch are found in the triangles of the file" {
     }
 }
 
+test "a ceiling without thickness is refused, and a thin one is not" {
+    provide { std.tasks.PoolTasks } {
+        for top in [10.0f64, 9.0] {
+            // a cavity from z = 2 up, turned inside out in the same solid, as a Boolean would refuse to make it
+            let (cube, hollow) = (cad.box(10.0, 10.0, 10.0)?, cad.box(6.0, 6.0, top - 2.0, .Corner(cad.v3(2.0, 2.0, 2.0)))?)
+            let (points, corners) = (cube.points().to_vec(), cube.corners().to_vec())
+            for p in hollow.points() { points.push(p) }
+            for t in 0..hollow.triangle_count() { for k in [2u64, 1, 0] { corners.push(hollow.corners()[3 * t + k] + cube.points().len()) } }
+            let d = Design.new(Printer.unmeasured())
+            let _ = d.part("box", cad.Mesh.new(points, corners)?.to_solid()?)?
+            let all = [c.clone() for c in checks_of(d)? if c.kind == .Crossing]
+            assert all.len() == 1 && (all[0].outcome == .Failed) == (top == 10.0) && all[0].text.contains("no thickness at (") == (top == 10.0)
+        }
+    }
+}
+
 test "parts of the finished object may touch, but not overlap by 0.05 mm" {
     provide { std.tasks.PoolTasks } {
         assert found(pair(0.0)?.0)?.is_empty()
@@ -378,12 +394,18 @@ test "a design refuses parts and gaps that make no sense" {
     assert (try d.plates([])).is_err()
 }
 
-test "the report tells a sharp edge from a thin wall" {
-    let wedge = cad.extrude(cad.Profile.new(cad.Loop.polygon([cad.v2(0.0, 0.0), cad.v2(40.0, 0.0), cad.v2(40.0, 5.0)])?)?, 10.0)?
-    let .Some(tip) = wedge.thinnest_wall()? else { assert false; return }
-    let e = std.json.decode<WallEntry>(std.json.encode(wall_entry(tip)))?
-    assert e.is_sharp_edge && e.size_mm == 0.0 && e.at[0].abs() < 1e-3 && e.at[1].abs() < 1e-3
-    let .Some(plate) = cad.box(10.0, 10.0, 0.4)?.thinnest_wall()? else { assert false; return }
-    let e = std.json.decode<WallEntry>(std.json.encode(wall_entry(plate)))?
-    assert !e.is_sharp_edge && (e.size_mm - 0.4).abs() < 1e-6
+test "the report names the thinnest wall and also a sharp edge" {
+    provide { std.tasks.PoolTasks } {
+        // a wedge that runs out to nothing, on a plate with a rim 1.2 mm thick
+        let wedge = cad.extrude(cad.Profile.new(cad.Loop.polygon([cad.v2(0.0, 0.0), cad.v2(40.0, 0.0), cad.v2(40.0, 5.0)])?)?, 10.0)?
+        let both = cad.union(wedge, cad.box(1.2, 20.0, 10.0, .Corner(cad.v3(38.8, 0.0, 0.0)))?)?
+        for (solid, text) in [
+            (both.clone(), ", thinnest wall 1.2 mm at ("), (wedge, ", thinnest wall 10 mm at ("), (cad.box(10.0, 10.0, 0.4)?, ", thinnest wall 0.4 mm at ("),
+        ] {
+            let found = solid.thinnest()?
+            let told = wall_text(found.wall, found.edge, false)
+            assert told.starts_with(text) && told.contains("a sharp edge at (") == (found.edge.is_some()) && found.edge.is_some() == !text.contains("0.4")
+        }
+        assert both.thinnest()?.edge is .Some(tip) && middle(tip)[0].abs() < 1e-3 && middle(tip)[1].abs() < 1e-3
+    }
 }

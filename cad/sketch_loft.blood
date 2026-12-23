@@ -40,7 +40,9 @@ pub fn Sheet.loft(s: Sheet, others: [Sheet], options: LoftOptions = .{}) -> Soli
     for o in others {
         let last = floors[floors.len() - 1].middle()
         let way = o.plane.to_world(o.drawing.bounds().center()).minus(last)
-        let along = o.plane.normal().vector().dot(way) > 0.0
+        let rise = o.plane.normal().vector().dot(way)
+        if rise.abs() <= JOIN { fail .Shape(.Folded) }
+        let along = rise > 0.0
         let first = onward ?? (s.plane.normal().vector().dot(way) > 0.0)
         onward = .Some(first)
         // a drawing on a plane that looks back is seen from behind
