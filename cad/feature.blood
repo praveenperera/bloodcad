@@ -28,8 +28,8 @@ namespace cad
 /// On a slope or beside a wall, the drill also takes away what stands over the mouth
 ///
 /// With a depth or a head, the axis has to enter the solid at the mouth. One that leaves it there fails with
-/// `Backwards`, and a mouth inside the solid with `Buried`. brepjs has only the plain hole. A hole that misses the solid is refused, also when it does so only
-/// by its direction
+/// `Backwards`, and a mouth inside the solid, or an axis along its surface, with `Buried`. brepjs has only the
+/// plain hole. A hole that misses the solid is refused, also when it does so only by its direction
 pub fn drill(s: Solid, options: DrillOptions) -> Solid fails { FeatureError } {
     let o = options
     if !(o.radius > SPECK && o.radius <= REACH) { fail .BadSize }
@@ -107,7 +107,8 @@ fn Solid.check_mouth(s: Solid, at: V3, along: V3, reach: f64) fails { FeatureErr
         // a point on a wall beside the mouth counts as half inside
         if ahead > behind + 0.25 { return }
         if behind > ahead + 0.25 { fail .Backwards }
-        if step >= reach { if ahead > 0.75 { fail .Buried } else { return } }
+        // a half on both sides is an axis along the surface, which enters nothing
+        if step >= reach { if ahead > 0.25 { fail .Buried } else { return } }
         step = (2.0 * step).min(reach)
     }
 }

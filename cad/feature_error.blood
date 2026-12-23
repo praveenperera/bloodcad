@@ -32,7 +32,8 @@ namespace cad
     Missed
     /// The axis of a hole leaves the solid at the mouth. Reverse the axis
     Backwards
-    /// The mouth of a hole lies inside the solid. Put it on the surface
+    /// The mouth of a hole lies inside the solid, or the axis runs along the surface there. Put the mouth where
+    /// the drill enters
     Buried
 }
 
