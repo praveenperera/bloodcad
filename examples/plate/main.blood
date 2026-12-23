@@ -1,0 +1,13 @@
+namespace plate
+
+pub fn main() -> u8 needs { std.sys.Fs } fails { cad.KernelError, cad.SketchError, std.sys.IoError } {
+    provide { cad.Native } {
+        let k = cad.Kernel.open()?
+        defer cad.Kernel.close(move k)
+        let plate = k.extrude(cad.rounded_rectangle(60.0, 40.0, 5.0)?, cad.plane_xy(0.0), 4.0)?
+        let hole = k.cylinder(6.0, 6.0, .{ at: cad.Vector { x: 0.0, y: 0.0, z: -1.0 } })?
+        let part = k.single(k.cut(plate, hole)?)?
+        std.sys.Fs.write("plate.step", k.step(part)?)?
+        0
+    }
+}

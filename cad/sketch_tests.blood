@@ -1,0 +1,33 @@
+namespace cad
+
+test "sketches become solids with the exact volume" {
+    provide { Native } {
+        let k = Kernel.open()?
+        defer Kernel.close(move k)
+        let plate = k.extrude(unit_plate(4.0, 3.0), plane_xy(1.0), 2.0)?
+        assert near(k.volume(plate)?, 24.0, 1e-9)
+        assert near(k.bounds(plate)?.high.z, 3.0, 1e-6)
+        // a stretched and turned ellipse keeps area pi times both radii
+        let map = Affine.rotate(30.0).then_move(5.0, 2.0)
+        let disc = k.extrude(ellipse(3.0, 1.0)?.mapped(map).mapped(Affine.scale(1.0, 2.0)), plane_yz(0.0), -1.0)?
+        assert near(k.volume(disc)?, 6.0 * PI, 1e-6)
+        let rounded = k.extrude(rounded_rectangle(10.0, 6.0, 1.0)?, plane_xy(0.0), 1.0)?
+        assert near(k.volume(rounded)?, 56.0 + PI, 1e-9)
+        // half a slot with one tangent end, closed by its mirror image
+        let slot = path_from(0.0, 0.0).line_to(4.0, 0.0).tangent_arc_to(4.0, 2.0)?.line_to(0.0, 2.0).close_with_mirror()?
+        assert near(k.volume(k.extrude(slot, plane_xy(0.0), 1.0)?)?, 16.0 + PI, 1e-9)
+        let dome = path_from(-1.0, 0.0).arc_through(Point { x: 0.0, y: 1.0 }, Point { x: 1.0, y: 0.0 })?.close()
+        assert near(k.volume(k.extrude(dome, plane_xy(0.0), 1.0)?)?, PI / 2.0, 1e-9)
+    }
+}
+
+test "sketches that cannot exist are refused" {
+    provide { Native } {
+        let k = Kernel.open()?
+        defer Kernel.close(move k)
+        assert why(try k.outline(unit_plate(std.f64.INFINITY, 1.0), plane_xy(0.0))) == "outline: a number is not finite"
+        assert refusal(try k.outline(unit_plate(1.0, 1.0), plane_xy(0.0 / 0.0))) == .Some(.BadInput)
+        assert (try rounded_rectangle(4.0, 4.0, 2.0)) is .Err(.BadCorner { .. })
+        assert (try path_from(0.0, 0.0).tangent_arc_to(1.0, 1.0)) is .Err(.NoArc)
+    }
+}

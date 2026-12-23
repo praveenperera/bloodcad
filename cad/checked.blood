@@ -1,0 +1,52 @@
+namespace cad
+
+/// The calls in `bridge/checked.h`
+pub extern service CheckedNative {
+    priv fn kind_of(session: u64, shape: u64, mut out: i32) -> i32 = "bc_kind_of"
+    priv fn narrow(session: u64, shape: u64, kind: i32, mut out: u64) -> i32 = "bc_narrow"
+    priv fn single(session: u64, shape: u64, mut out: u64) -> i32 = "bc_single"
+    priv fn is_valid(session: u64, shape: u64, mut out: i32) -> i32 = "bc_is_valid"
+}
+
+/// Finds the kind of a shape
+pub fn Kernel.parse<K>(k: Kernel, shape: Shape<K>) -> AnyShape needs { Native } fails { KernelError } {
+    let code: i32 = 0
+    check(CheckedNative.kind_of(k.session, shape.id, mut code), "parse")?
+    let id = shape.id
+    match code {
+        1 => .Vertex(Shape { id }),
+        2 => .Edge(Shape { id }),
+        3 => .Wire(Shape { id }),
+        4 => .Face(Shape { id }),
+        5 => .Shell(Shape { id }),
+        6 => .Solid(Shape { id }),
+        7 => .CompSolid(Shape { id }),
+        8 => .Compound(Shape { id }),
+        _ => fail KernelError { kind: .Internal, step: "parse", reason: "unknown kind of shape" },
+    }
+}
+
+/// Proves that a shape is of a kind, as in `k.narrow<cad.ValidSolid>(solid.any())`
+///
+/// This is the only way from a general kind to a checked one. A shape of another kind fails with
+/// `WrongKind`, and one that misses the promise of a checked kind with `NotClosed`, `NotFlat`,
+/// `NotValid` or `Empty`
+pub fn Kernel.narrow<K: Kind>(k: Kernel, shape: Shape<Any>) -> Shape<K> needs { Native } fails { KernelError } {
+    let id: u64 = 0
+    check(CheckedNative.narrow(k.session, shape.id, K.proof().code, mut id), "narrow")?
+    Shape { id }
+}
+
+/// Takes the only solid, and fails with `NotSingle` when there are none or several
+pub fn Kernel.single<K: SolidsLike>(k: Kernel, solids: Shape<K>) -> Shape<Solid> needs { Native } fails { KernelError } {
+    let id: u64 = 0
+    check(CheckedNative.single(k.session, solids.id, mut id), "take the single solid")?
+    Shape { id }
+}
+
+/// Runs the kernel's check of topology and geometry
+pub fn Kernel.is_valid<K>(k: Kernel, shape: Shape<K>) -> bool needs { Native } fails { KernelError } {
+    let valid: i32 = 0
+    check(CheckedNative.is_valid(k.session, shape.id, mut valid), "check topology")?
+    valid != 0
+}

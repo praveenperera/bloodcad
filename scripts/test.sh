@@ -7,6 +7,7 @@ cd "$(dirname "$0")/.."
 blood check
 blood lint
 blood test --release
+./scripts/test-outside.sh
 ./scripts/example.sh bassinet
 [ -d verify/node_modules ] || npm --prefix verify ci
 verify/node_modules/.bin/tsc -p verify

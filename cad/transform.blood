@@ -1,0 +1,135 @@
+namespace cad
+
+/// The calls in `bridge/transform.h`
+pub extern service TransformNative {
+    priv fn place(session: u64, shape: u64, matrix: [f64], mut out: u64) -> i32 = "bc_place"
+    priv fn transform(session: u64, shape: u64, matrix: [f64], kind: i32, mut out: u64) -> i32 = "bc_transform"
+    priv fn copy(session: u64, shape: u64, mut out: u64) -> i32 = "bc_copy"
+}
+
+/// Any straight map of space that can be undone: a move, turn, mirror, scale, stretch or shear
+pub struct Matrix { priv rows: [f64; 12] }
+
+/// Reads three rows of four numbers, with the move in the last column
+pub fn Matrix.from_rows(rows: [[f64; 4]; 3]) -> Matrix fails { GeometryError } {
+    let flat = [0.0f64; 12]
+    for i in 0..12u64 { flat[i] = rows[i / 4][i % 4] }
+    checked_matrix(flat)?
+}
+/// Reads four rows of four numbers, as OpenSCAD's `multmatrix` does
+pub fn Matrix.from_rows_4(rows: [[f64; 4]; 4]) -> Matrix fails { GeometryError } {
+    let last = rows[3]
+    // written so that NaN fails too
+    if !(last[0].abs() <= 1e-10 && last[1].abs() <= 1e-10 && last[2].abs() <= 1e-10 && (last[3] - 1.0).abs() <= 1e-10) { fail .BadLastRow }
+    Matrix.from_rows([rows[0], rows[1], rows[2]])?
+}
+
+priv fn checked_matrix(m: [f64; 12]) -> Matrix fails { GeometryError } {
+    for n in m { if n - n != 0.0 { fail .NotFinite } }
+    let x = Vector { x: m[0], y: m[1], z: m[2] }
+    let y = Vector { x: m[4], y: m[5], z: m[6] }
+    let z = Vector { x: m[8], y: m[9], z: m[10] }
+    // compares with the size of the rows, so a small scale is not mistaken for a flat map
+    if !(x.dot(y.cross(z)).abs() > 1e-12 * x.length() * y.length() * z.length()) { fail .FlatMatrix }
+    Matrix { rows: m }
+}
+
+/// The same move as a matrix
+pub fn Placement.matrix(p: Placement) -> Matrix { Matrix { rows: encode_placement(p) } }
+
+/// Scales evenly around a center. A negative factor also turns the shape inside out through the center
+pub fn scaling(factor: f64, center: Vector = ORIGIN) -> Matrix fails { GeometryError } {
+    let keep = 1.0 - factor
+    checked_matrix([factor, 0.0, 0.0, center.x * keep, 0.0, factor, 0.0, center.y * keep, 0.0, 0.0, factor, center.z * keep])?
+}
+/// Mirrors through a plane
+pub fn mirroring(plane: Plane) -> Matrix {
+    let n = plane.normal.vector()
+    let shift = 2.0 * plane.origin.dot(n)
+    Matrix { rows: [
+        1.0 - 2.0 * n.x * n.x, -2.0 * n.x * n.y, -2.0 * n.x * n.z, shift * n.x,
+        -2.0 * n.y * n.x, 1.0 - 2.0 * n.y * n.y, -2.0 * n.y * n.z, shift * n.y,
+        -2.0 * n.z * n.x, -2.0 * n.z * n.y, 1.0 - 2.0 * n.z * n.z, shift * n.z,
+    ] }
+}
+/// Applies `m` first and `next` after it
+pub fn Matrix.then(m: Matrix, next: Matrix) -> Matrix fails { GeometryError } {
+    let out = [0.0f64; 12]
+    for row in 0..3u64 {
+        for column in 0..4u64 {
+            let sum = if column == 3 { next.rows[row * 4 + 3] } else { 0.0 }
+            for i in 0..3u64 { sum += next.rows[row * 4 + i] * m.rows[i * 4 + column] }
+            out[row * 4 + column] = sum
+        }
+    }
+    checked_matrix(out)?
+}
+
+/// Another instance of a shape, which shares its geometry in a STEP file. brepjs calls this `locate`
+pub fn Kernel.place<K>(k: Kernel, shape: Shape<K>, at: Placement) -> Shape<K> needs { Native } fails { KernelError } {
+    let id: u64 = 0
+    let matrix = encode_placement(at)
+    check(TransformNative.place(k.session, shape.id, matrix, mut id), "place")?
+    Shape { id }
+}
+/// Moves a shape
+pub fn Kernel.translate<K>(k: Kernel, shape: Shape<K>, by: Vector) -> Shape<K> needs { Native } fails { KernelError } {
+    k.place(shape, moved(by.x, by.y, by.z))?
+}
+/// Turns a shape counterclockwise around an axis, seen from its tip
+pub fn Kernel.rotate<K>(k: Kernel, shape: Shape<K>, degrees: f64, around: Axis = Axis { through: ORIGIN, direction: Z_AXIS }) -> Shape<K> needs { Native } fails { KernelError } {
+    k.place(shape, turned(degrees, around))?
+}
+
+/// Applies any matrix, and proves again that the result is of the kind `K`. brepjs calls this `applyMatrix`
+///
+/// Moves, turns, mirrors and even scales keep exact surfaces. A stretch or shear turns them into splines
+pub fn Kernel.transform<K: Kind>(k: Kernel, shape: Shape<K>, by: Matrix) -> Shape<K> needs { Native } fails { KernelError } {
+    transform_as(k, shape, by, "transform")?
+}
+priv fn transform_as<K: Kind>(k: Kernel, shape: Shape<K>, by: Matrix, step: str) -> Shape<K> needs { Native } fails { KernelError } {
+    let id: u64 = 0
+    check(TransformNative.transform(k.session, shape.id, by.rows, K.proof().code, mut id), step)?
+    Shape { id }
+}
+/// Mirrors a shape through a plane
+pub fn Kernel.mirror<K: Kind>(k: Kernel, shape: Shape<K>, through: Plane = Plane.named(.Zx, 0.0)) -> Shape<K> needs { Native } fails { KernelError } {
+    transform_as(k, shape, mirroring(through), "mirror")?
+}
+/// Scales a shape evenly around a center
+pub fn Kernel.scale<K: Kind>(k: Kernel, shape: Shape<K>, factor: f64, center: Vector = ORIGIN) -> Shape<K> needs { Native } fails { KernelError, GeometryError } {
+    transform_as(k, shape, scaling(factor, center)?, "scale")?
+}
+
+/// The size that `Kernel.resize` gives a shape along each axis
+@derive(Copy) pub struct NewSize {
+    pub x: Option<f64> = .None,
+    pub y: Option<f64> = .None,
+    pub z: Option<f64> = .None,
+    /// Scales the axes without a size like the first one that has a size. Otherwise they keep theirs
+    pub keep_shape: bool = false,
+}
+
+/// Scales a shape around the origin until its bounds have the given size
+pub fn Kernel.resize<K: Kind>(k: Kernel, shape: Shape<K>, to: NewSize) -> Shape<K> needs { Native } fails { KernelError, GeometryError } {
+    let size = k.bounds(shape)?.size()
+    let x = size_factor(to.x, size.x)?
+    let y = size_factor(to.y, size.y)?
+    let z = size_factor(to.z, size.z)?
+    let other = if to.keep_shape { x ?? y ?? z ?? 1.0 } else { 1.0 }
+    let by = checked_matrix([x ?? other, 0.0, 0.0, 0.0, 0.0, y ?? other, 0.0, 0.0, 0.0, 0.0, z ?? other, 0.0])?
+    transform_as(k, shape, by, "resize")?
+}
+priv fn size_factor(wanted: Option<f64>, size: f64) -> Option<f64> fails { KernelError } {
+    let .Some(to) = wanted else { return .None }
+    if !(to > 0.0) { fail KernelError { kind: .BadInput, step: "resize", reason: "a size must be above zero" } }
+    if size < 1e-9 { fail KernelError { kind: .BadInput, step: "resize", reason: "a flat side cannot get a size" } }
+    .Some(to / size)
+}
+
+/// Copies a shape with its geometry, so the two share nothing. brepjs calls this `clone`
+pub fn Kernel.deep_copy<K>(k: Kernel, shape: Shape<K>) -> Shape<K> needs { Native } fails { KernelError } {
+    let id: u64 = 0
+    check(TransformNative.copy(k.session, shape.id, mut id), "copy")?
+    Shape { id }
+}

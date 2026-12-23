@@ -1,0 +1,95 @@
+namespace cad
+
+/// The calls in `bridge/primitive.h`
+pub extern service PrimitiveNative {
+    priv fn vertex(session: u64, x: f64, y: f64, z: f64, mut out: u64) -> i32 = "bc_vertex"
+    priv fn cuboid(session: u64, x: f64, y: f64, z: f64, mut out: u64) -> i32 = "bc_box"
+    priv fn cone(session: u64, axis: [f64], bottom: f64, top: f64, height: f64, turn: f64, mut out: u64) -> i32 = "bc_cone"
+    priv fn sphere(session: u64, axis: [f64], radius: f64, turn: f64, mut out: u64) -> i32 = "bc_sphere"
+    priv fn torus(session: u64, axis: [f64], major: f64, minor: f64, turn: f64, mut out: u64) -> i32 = "bc_torus"
+    priv fn ellipsoid(session: u64, center: [f64], x: f64, y: f64, z: f64, mut out: u64) -> i32 = "bc_ellipsoid"
+}
+
+/// Which point of a box is given
+@derive(Copy) pub enum BoxPosition {
+    /// The corner with the lowest coordinates
+    Corner(Vector),
+    Center(Vector),
+}
+
+/// Where a cylinder or cone stands
+@derive(Copy) pub struct RoundOptions {
+    /// The middle of the base, or of the whole shape if `centered`
+    pub at: Vector = ORIGIN,
+    pub axis: Direction = Z_AXIS,
+    pub centered: bool = false,
+    /// How far the shape goes around. It starts at x for an upright axis
+    pub turn: Turn = FULL_TURN,
+}
+/// Where a sphere or torus sits
+@derive(Copy) pub struct RingOptions {
+    /// The center
+    pub at: Vector = ORIGIN,
+    pub axis: Direction = Z_AXIS,
+    /// How far the shape goes around. It starts at x for an upright axis
+    pub turn: Turn = FULL_TURN,
+}
+
+/// A point
+pub fn Kernel.vertex(k: Kernel, at: Vector) -> Shape<Vertex> needs { Native } fails { KernelError } {
+    let id: u64 = 0
+    check(PrimitiveNative.vertex(k.session, at.x, at.y, at.z, mut id), "vertex")?
+    Shape { id }
+}
+
+/// A box with sides along the axes
+pub fn Kernel.box(k: Kernel, x: f64, y: f64, z: f64, position: BoxPosition = .Corner(ORIGIN)) -> Shape<ValidSolid> needs { Native } fails { KernelError } {
+    let corner = match position {
+        .Corner(at) => at,
+        .Center(at) => Vector { x: at.x - x / 2.0, y: at.y - y / 2.0, z: at.z - z / 2.0 },
+    }
+    k.scoped_shape() { k.translate(box_at_origin(k, x, y, z)?, corner)? }?
+}
+priv fn box_at_origin(k: Kernel, x: f64, y: f64, z: f64) -> Shape<ValidSolid> needs { Native } fails { KernelError } {
+    let id: u64 = 0
+    check(PrimitiveNative.cuboid(k.session, x, y, z, mut id), "box")?
+    Shape { id }
+}
+
+/// A cylinder
+pub fn Kernel.cylinder(k: Kernel, radius: f64, height: f64, options: RoundOptions = RoundOptions {}) -> Shape<ValidSolid> needs { Native } fails { KernelError } {
+    round(k, radius, radius, height, options, "cylinder")?
+}
+/// A cone, or a frustum if both radii are above zero
+pub fn Kernel.cone(k: Kernel, bottom_radius: f64, top_radius: f64, height: f64, options: RoundOptions = RoundOptions {}) -> Shape<ValidSolid> needs { Native } fails { KernelError } {
+    round(k, bottom_radius, top_radius, height, options, "cone")?
+}
+priv fn round(k: Kernel, bottom: f64, top: f64, height: f64, options: RoundOptions, step: str) -> Shape<ValidSolid> needs { Native } fails { KernelError } {
+    let id: u64 = 0
+    let through = if options.centered { options.at.minus(options.axis.vector().times(height / 2.0)) } else { options.at }
+    let axis = encode_axis(Axis { through, direction: options.axis })
+    check(PrimitiveNative.cone(k.session, axis, bottom, top, height, options.turn.radians, mut id), step)?
+    Shape { id }
+}
+
+/// A ball
+pub fn Kernel.sphere(k: Kernel, radius: f64, options: RingOptions = RingOptions {}) -> Shape<ValidSolid> needs { Native } fails { KernelError } {
+    let id: u64 = 0
+    let axis = encode_axis(Axis { through: options.at, direction: options.axis })
+    check(PrimitiveNative.sphere(k.session, axis, radius, options.turn.radians, mut id), "sphere")?
+    Shape { id }
+}
+/// A ring with the radius of its center line and the radius of its tube
+pub fn Kernel.torus(k: Kernel, ring_radius: f64, tube_radius: f64, options: RingOptions = RingOptions {}) -> Shape<ValidSolid> needs { Native } fails { KernelError } {
+    let id: u64 = 0
+    let axis = encode_axis(Axis { through: options.at, direction: options.axis })
+    check(PrimitiveNative.torus(k.session, axis, ring_radius, tube_radius, options.turn.radians, mut id), "torus")?
+    Shape { id }
+}
+/// An ellipsoid with its three radii along the axes
+pub fn Kernel.ellipsoid(k: Kernel, x: f64, y: f64, z: f64, center: Vector = ORIGIN) -> Shape<ValidSolid> needs { Native } fails { KernelError } {
+    let id: u64 = 0
+    let at = [center.x, center.y, center.z]
+    check(PrimitiveNative.ellipsoid(k.session, at, x, y, z, mut id), "ellipsoid")?
+    Shape { id }
+}

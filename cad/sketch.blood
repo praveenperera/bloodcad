@@ -1,0 +1,17 @@
+namespace cad
+
+/// The calls in `bridge/sketch.h`
+pub extern service SketchNative {
+    priv fn outline(session: u64, curves: [f64], plane: [f64], mut out: u64) -> i32 = "bc_outline"
+}
+
+/// Draws a profile on a plane
+pub fn Kernel.outline(k: Kernel, profile: Profile, on: Plane) -> Shape<Outline> needs { Native } fails { KernelError } {
+    let id: u64 = 0
+    let plane = encode_plane(on)
+    check(SketchNative.outline(k.session, encode_profile(profile), plane, mut id), "outline")?
+    Shape { id }
+}
+
+/// The native calls of curves and sketches
+pub bundle SketchArea = { SessionNative, SketchNative }

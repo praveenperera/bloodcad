@@ -81,16 +81,16 @@ const INSIDE: [Ring; 12] = [
     Ring { z: 55.0, end: 0.8, inset: 8.0, radius: 23.0 },
 ]
 
-fn shell(k: cad.Kernel, size: Size, rings: [Ring]) -> cad.Shape needs { cad.Native } fails { cad.KernelError, cad.SketchError } {
-    let sections: Vec<cad.Wire> = []
+fn shell(k: cad.Kernel, size: Size, rings: [Ring]) -> cad.Shape<cad.Solid> needs { cad.Native } fails { cad.KernelError, cad.SketchError } {
+    let sections: Vec<cad.Shape<cad.Outline>> = []
     for r in rings {
         let outline = cad.rounded_rectangle(size.inside_length + 2.0 * r.end, size.rim_width - 2.0 * r.inset, r.radius)?
-        sections.push(k.wire(outline, cad.plane_xy(r.z))?)
+        sections.push(k.outline(outline, cad.plane_xy(r.z))?)
     }
     k.loft(sections)?
 }
 
-fn star(k: cad.Kernel) -> cad.Shape needs { cad.Native } fails { cad.KernelError } {
+fn star(k: cad.Kernel) -> cad.Shape<cad.Solid> needs { cad.Native } fails { cad.KernelError } {
     let path = cad.path_from(0.0, 5.2)
     for i in 1..10u64 {
         let (s, c) = std.f64.sin_cos(cad.radians(90.0 + 36.0 * i.to_f64()))
@@ -101,10 +101,10 @@ fn star(k: cad.Kernel) -> cad.Shape needs { cad.Native } fails { cad.KernelError
     k.place(flat, cad.turned_x(90.0))?
 }
 
-fn make_basket(k: cad.Kernel, size: Size) -> cad.Shape needs { cad.Native } fails { cad.KernelError, cad.SketchError } {
+fn make_basket(k: cad.Kernel, size: Size) -> cad.Shape<cad.Solids> needs { cad.Native } fails { cad.KernelError, cad.SketchError } {
     let basket = k.cut(shell(k, size, OUTSIDE)?, shell(k, size, INSIDE)?)?
     // the cutter turns around the slot entrance so the tabs seat on the underside
-    let slot = k.centered_box(FRAME + 2.0 * CLEARANCE, TAB_WIDTH + 2.0 * CLEARANCE, 16.0)?
+    let slot = k.box(FRAME + 2.0 * CLEARANCE, TAB_WIDTH + 2.0 * CLEARANCE, 16.0, .Center(cad.ORIGIN))?
     let stamp = star(k)?
     for end in SIDES {
         for side in SIDES {
@@ -165,21 +165,21 @@ fn opening(size: Size, inset: f64) -> cad.Profile {
 }
 
 /// Joins a plain and an inset copy of a profile into a plate with beveled edges
-fn bevel(k: cad.Kernel, plain: cad.Profile, inset: cad.Profile) -> cad.Shape needs { cad.Native } fails { cad.KernelError } {
+fn bevel(k: cad.Kernel, plain: cad.Profile, inset: cad.Profile) -> cad.Shape<cad.Solid> needs { cad.Native } fails { cad.KernelError } {
     // the stretch and shift undo the tilt, so the runners and the basket seats are level
     let (s, c) = tilt()
     let half = FRAME / 2.0
-    let sections: Vec<cad.Wire> = []
+    let sections: Vec<cad.Shape<cad.Outline>> = []
     for i in 0..4u64 {
         let z = [-half, -half + 1.2, half - 1.2, half][i]
         let level = cad.Affine.scale(1.0, 1.0 / c).then_move(0.0, -z * s / c)
         let profile = if i == 0 || i == 3 { inset.mapped(level) } else { plain.mapped(level) }
-        sections.push(k.wire(profile, cad.plane_xy(z))?)
+        sections.push(k.outline(profile, cad.plane_xy(z))?)
     }
     k.loft(sections)?
 }
 
-fn make_frame(k: cad.Kernel, size: Size) -> cad.Shape needs { cad.Native } fails { cad.KernelError, cad.SketchError } {
+fn make_frame(k: cad.Kernel, size: Size) -> cad.Shape<cad.Solids> needs { cad.Native } fails { cad.KernelError, cad.SketchError } {
     let (s, c) = tilt()
     let plate = bevel(k, outline(size, 0.0)?, outline(size, 0.9)?)?
     let frame = k.cut(plate, bevel(k, opening(size, 0.0), opening(size, 0.9))?)?
@@ -201,10 +201,10 @@ fn cap(r: f64) -> cad.Profile fails { cad.SketchError } {
 
 /// Checked parts, ready to export
 @derive(Copy) pub struct Bassinet {
-    pub basket: cad.Shape,
-    pub frame: cad.Shape,
-    pub frame_pair: cad.Shape,
-    pub assembly: cad.Shape,
+    pub basket: cad.Shape<cad.Solids>,
+    pub frame: cad.Shape<cad.Solids>,
+    pub frame_pair: cad.Shape<cad.Compound>,
+    pub assembly: cad.Shape<cad.Compound>,
 }
 
 pub struct Files { pub step: Vec<u8>, pub basket: Vec<u8>, pub frames: Vec<u8>, pub spare: Vec<u8> }
@@ -234,7 +234,7 @@ pub fn model(k: cad.Kernel, size: Size) -> Bassinet needs { cad.Native } fails {
     parts
 }
 
-fn check_part(k: cad.Kernel, name: str, part: cad.Shape, expected: u64) needs { cad.Native } fails { cad.KernelError, ModelError } {
+fn check_part<K>(k: cad.Kernel, name: str, part: cad.Shape<K>, expected: u64) needs { cad.Native } fails { cad.KernelError, ModelError } {
     let solids = k.solid_count(part)?
     if solids != expected || !k.is_valid(part)? { fail .BadPart { name: name.clone(), solids, expected } }
 }

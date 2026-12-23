@@ -9,8 +9,9 @@ can adjust orientation, walls, infill and supports before printing.
 Export STEP to work on the solid in another CAD tool.
 
 BloodCAD is early. It supports sketches with lines, circular arcs and
-ellipses, straight lofts, extrusions, boxes, cuts, joins, rigid moves
-and measurements. The roadmap focuses on the
+ellipses, straight lofts, extrusions, boxes, cylinders, cones, balls, rings
+and ellipsoids, cuts, joins, moves, mirrors, scales and other matrices, access
+to the parts of a shape, meshes and measurements. The roadmap focuses on the
 [brepjs](https://github.com/andymai/brepjs) features needed to design,
 check and export printable parts.
 
@@ -22,16 +23,23 @@ pub fn main() -> u8 needs { std.sys.Fs } fails { cad.KernelError, cad.SketchErro
         let k = cad.Kernel.open()?
         defer cad.Kernel.close(move k)
         let plate = k.extrude(cad.rounded_rectangle(60.0, 40.0, 5.0)?, cad.plane_xy(0.0), 4.0)?
-        let hole = k.extrude(cad.ellipse(6.0, 6.0)?, cad.plane_xy(-1.0), 6.0)?
-        std.sys.Fs.write("plate.step", k.step(k.cut(plate, hole)?)?)?
+        let hole = k.cylinder(6.0, 6.0, .{ at: cad.Vector { x: 0.0, y: 0.0, z: -1.0 } })?
+        let part = k.single(k.cut(plate, hole)?)?
+        std.sys.Fs.write("plate.step", k.step(part)?)?
         0
     }
 }
 ```
 
-A `Kernel` owns every shape, and the compiler requires it to be closed. Errors
-from Open CASCADE return as a step name and a reason. Shapes from another
-kernel are refused.
+A shape's type says what it is. `cad.Shape<cad.Solid>` is one solid, while a
+cut returns `cad.Shape<cad.Solids>`, which may hold none or several.
+`k.single` takes the only one or fails. `k.narrow<cad.ValidSolid>` checks a
+shape before a step that needs a valid one.
+
+A `Kernel` owns every shape, and the compiler requires it to be closed.
+`k.scoped`, `k.scoped_shape` and `k.release` free shapes earlier, during a long
+run. A `cad.KernelError` holds a kind to match on, the step and a reason.
+Freed shapes and shapes from another kernel are refused.
 
 ## Build
 
@@ -45,6 +53,11 @@ scripts/example.sh bassinet   # writes out/bassinet/
 scripts/test.sh               # every check, needs Node.js and npm
 ```
 
+To use the library in your own package, put this repository in a folder of your
+workspace, as in `Workspace { members: ["plate", "bloodcad/cad"] }`, run its
+`scripts/setup.sh`, and depend on `cad` by path. `examples/plate/package.blood`
+shows the dependency.
+
 The first setup downloads 22 MB of Ubuntu packages into `.deps/`, checks their
 hashes and unpacks them there. It needs no root access and installs nothing.
 
@@ -52,6 +65,8 @@ hashes and unpacks them there. It needs no root access and installs nothing.
 | --- | --- |
 | `cad/` | The library |
 | `cad/bridge/` | C interface to Open CASCADE |
+| `docs/design.md` | How the library is built, for contributors |
+| `examples/plate/` | The program above, in a package of its own |
 | `examples/bassinet/` | A doll bassinet with a 170 mm rim, for a 256 mm print bed |
 | `verify/` | Checks the exported files with brepjs |
 
@@ -72,7 +87,7 @@ kernel, and compares them with measurements of the same model made in brepjs.
 
 - It runs only on x86-64 Linux with Ubuntu 26.04 packages.
 - Blood 0.0.19 refuses relative library paths, so programs store the full path
-  of the bridge. Delete `cad/build` and rebuild after moving the folder.
+  of the bridge. Run `scripts/setup.sh` and rebuild them after moving the folder.
 - Nothing has been sliced or printed from these files.
 
 ## License
