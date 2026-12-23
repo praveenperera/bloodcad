@@ -1,0 +1,210 @@
+namespace cad
+
+/// How often each kind of face occurs: flat, cylinder, cone, sphere, smooth
+fn face_kinds(t: Topology) -> [u64; 5] {
+    let n = [0u64, 0, 0, 0, 0]
+    for f in t.faces() {
+        n[match f.kind() { .Flat(_) => 0, .Cylinder { .. } => 1, .Cone { .. } => 2, .Sphere { .. } => 3, .Smooth => 4 }] += 1
+    }
+    n
+}
+
+/// A profile with corners of radius `r`, twice `x` by twice `y` in size
+fn rounded_bar(x: f64, y: f64, r: f64, height: f64, tolerance: Tolerance) -> Solid fails { ShapeError } {
+    let p = Path.start(v2(-x + r, -y))?
+    p.line_to(v2(x - r, -y))?
+    p.tangent_arc_to(v2(x, -y + r))?
+    p.line_to(v2(x, y - r))?
+    p.tangent_arc_to(v2(x - r, y))?
+    p.line_to(v2(-x + r, y))?
+    p.tangent_arc_to(v2(-x, y - r))?
+    p.line_to(v2(-x, -y + r))?
+    p.tangent_arc_to(v2(-x + r, -y))?
+    extrude(Profile.new(Path.close(move p)?)?, height, tolerance)?
+}
+
+/// The same solid with coordinates rounded as in an STL file
+fn as_stored(s: Solid) -> Solid fails { ShapeError } {
+    let points = [v3(p.x.to_f32().to_f64(), p.y.to_f32().to_f64(), p.z.to_f32().to_f64()) for p in s.points()]
+    Mesh.new(move points, s.corners().to_vec())?.to_solid()?
+}
+
+test "a box has 6 faces, 12 edges and 8 corners, found by direction, plane, size and place" {
+    for size in [v3(0.4, 1.0, 2.0), v3(400.0, 300.0, 0.4)] {
+        let t = box(size.x, size.y, size.z)?.topology()?
+        assert t.faces().len() == 6 && t.edges().len() == 12 && t.vertices().len() == 8
+        assert face_kinds(t) == [6u64, 0, 0, 0, 0]
+        let top = t.find_face(face_finder().flat().facing(Z_AXIS))?
+        assert near(top.area(), size.x * size.y, 1e-9 * size.x * size.y) && near(top.center().z, size.z, 1e-12)
+        assert t.find_faces(face_finder().in_direction(Z_AXIS))?.count() == 2
+        assert t.find_face(face_finder().on_plane(Plane.named(.Xy, size.z)?))?.same(top)
+        assert t.first_face(face_finder(), .Farthest(Z_AXIS))?.same(top)
+        assert t.find_edges(edge_finder().in_direction(X_AXIS))?.count() == 4
+        assert t.find_edges(edge_finder().beside(face_finder().facing(Z_AXIS)))?.count() == 4
+        assert t.find_edges(edge_finder().with_angle(90.0, 90.0).convex().straight())?.count() == 12
+        let corner = t.nearest_vertex(vertex_finder(), size.times(2.0))?
+        assert corner.at().minus(size).len() < 1e-12
+        assert t.edges_at(corner)?.count() == 3 && t.faces_at(corner)?.count() == 3
+        assert t.edges_of(top)?.count() == 4 && t.vertices_of(top)?.count() == 4 && t.neighbors_of(top)?.count() == 4
+        let edge = t.find_edge(edge_finder().between(face_finder().facing(Z_AXIS), face_finder().facing(X_AXIS)))?
+        assert near(edge.length(), size.y, 1e-9)
+        let (a, b) = t.faces_of(edge)?
+        assert t.edges_between(a, b)?.one()?.same(edge) && (a.same(top) || b.same(top))
+    }
+}
+
+test "a drilled plate: the hole is a hollow cylinder with two closed rims" {
+    let plate = cut(centered(30.0, 20.0, 5.0)?, cylinder(3.0, 10.0, .{ at: v3(4.0, 1.0, 0.0), centered: true })?)?
+    for s in [plate.clone(), as_stored(plate)?] {
+        let t = s.topology()?
+        assert face_kinds(t) == [6u64, 1, 0, 0, 0] && t.edges().len() == 14 && t.vertices().len() == 8
+        let wall = t.find_face(face_finder().cylinder().with_radius(3.0))?
+        let .Cylinder { axis, radius, hollow } = wall.kind() else { assert false; return }
+        assert hollow && near(radius, 3.0, 1e-5) && near(axis.direction.vector().z, 1.0, 1e-9)
+        assert near(axis.through.x, 4.0, 1e-5) && near(axis.through.y, 1.0, 1e-5)
+        assert wall.outward() is .None
+        let rims = t.edges_of(wall)?.all()?
+        assert rims.len() == 2
+        for rim in rims {
+            let .Round { center, axis, radius, whole } = rim.kind() else { assert false; return }
+            assert whole && rim.is_closed() && near(radius, 3.0, 1e-5) && near(axis.vector().z.abs(), 1.0, 1e-9)
+            assert center.minus(v3(4.0, 1.0, center.z)).len() < 1e-5 && near(rim.angle(), 90.0, 1e-3)
+        }
+        let top = t.find_face(face_finder().facing(Z_AXIS))?
+        assert t.holes_of(top)?.count() == 1
+        assert near(t.outer_outline_of(top)?.length(), 100.0, 1e-4)
+        // the center of the hole is in no face, a point on the plate is, and a corner is on the border
+        assert t.spot_on(top, v3(4.0, 1.0, 2.5))? == .Off && t.spot_on(top, v3(-8.0, 0.0, 2.5))? == .Inside
+        assert t.spot_on(top, v3(15.0, 10.0, 2.5))? == .Border && t.spot_on(top, v3(-8.0, 0.0, 9.0))? == .Off
+        assert t.nearest_on(top, v3(-8.0, 0.0, 9.0))?.minus(v3(-8.0, 0.0, 2.5)).len() < 1e-6
+        assert t.outward_at(wall, v3(4.5, 1.0, 0.0))?.vector().x < -0.99
+        // both rims are equally large, so there is no largest closed edge
+        assert (try t.first_edge(edge_finder().closed(), .Largest)).err() == .Some(InspectError.Several)
+        assert t.first_edge(edge_finder().closed(), .Farthest(Z_AXIS))?.center().z > 2.4
+    }
+}
+
+test "round corners stay apart from the flat faces they run into" {
+    for tolerance in [Tolerance.standard(), Tolerance.new(0.002, 3.0)?, Tolerance.new(0.1, 15.0)?] {
+        for scale in [1.0f64, 40.0] {
+            let bar = rounded_bar(5.0 * scale, 3.0 * scale, scale, 4.0, tolerance)?
+            for s in [bar.clone(), as_stored(bar.moved(Affine.turn(33.0, Axis { direction: Direction.new(v3(1.0, 2.0, 3.0))? }))?)?] {
+                let t = s.topology()?
+                assert face_kinds(t) == [6u64, 4, 0, 0, 0] && t.edges().len() == 24
+                assert t.find_faces(face_finder().cylinder().with_radius(scale, 1e-3 * scale))?.count() == 4
+            }
+        }
+    }
+}
+
+test "cones, spheres and rings are recognized with their sizes" {
+    let c = cone(4.0, 2.0, 3.0)?.topology()?
+    assert face_kinds(c) == [2u64, 0, 1, 0, 0]
+    let .Cone { axis, degrees, hollow } = c.find_face(face_finder().cone())?.kind() else { assert false; return }
+    assert !hollow && near(degrees, std.f64.atan(2.0 / 3.0) * 180.0 / std.f64.PI, 1e-6)
+    assert axis.through.minus(v3(0.0, 0.0, 6.0)).len() < 1e-6 && near(axis.direction.vector().z, -1.0, 1e-9)
+    let whole = cone(4.0, 0.0, 3.0)?.topology()?
+    assert face_kinds(whole) == [1u64, 0, 1, 0, 0] && whole.edges().len() == 1
+    let ball = sphere(7.0, .{ at: v3(1.0, 2.0, 3.0) })?.topology()?
+    let .Sphere { center, radius, hollow } = ball.find_face(face_finder())?.kind() else { assert false; return }
+    assert !hollow && near(radius, 7.0, 1e-9) && center.minus(v3(1.0, 2.0, 3.0)).len() < 1e-9
+    assert ball.edges().len() == 0 && ball.edges_of(ball.faces()[0])? is .None
+    assert face_kinds(torus(10.0, 2.0)?.topology()?) == [0u64, 0, 0, 0, 1]
+    // half a ball in a block leaves a hollow one
+    let bowl = cut(centered(20.0, 20.0, 10.0)?, sphere(6.0, .{ at: v3(0.0, 0.0, 5.0) })?)?.topology()?
+    let .Sphere { center, radius, hollow } = bowl.find_face(face_finder().sphere())?.kind() else { assert false; return }
+    assert hollow && near(radius, 6.0, 0.01) && center.minus(v3(0.0, 0.0, 5.0)).len() < 0.02
+}
+
+test "faces that Booleans cut through keep their shape" {
+    // a shaft with a flat, and a cross hole through it
+    let shaft = cylinder(5.0, 40.0)?
+    let flat = cut(shaft, box(10.0, 20.0, 15.0, .Corner(v3(3.5, -10.0, 25.0)))?)?
+    let t = flat.topology()?
+    assert face_kinds(t) == [4u64, 1, 0, 0, 0]
+    let drilled = cut(flat, cylinder(1.5, 20.0, .{ at: v3(0.0, 0.0, 10.0), axis: X_AXIS, centered: true })?)?.topology()?
+    assert face_kinds(drilled) == [4u64, 2, 0, 0, 0]
+    assert drilled.find_face(face_finder().with_radius(5.0))?.area() < t.find_face(face_finder().with_radius(5.0))?.area()
+    assert drilled.edges_of(drilled.find_face(face_finder().with_radius(1.5))?)?.all()?.all { e => e.is_closed() }
+    // two flush boxes give one top face, and a step an inner edge
+    let step = union(box(10.0, 10.0, 4.0)?, box(5.0, 10.0, 9.0, .Corner(v3(10.0, 0.0, 0.0)))?)?.topology()?
+    assert step.faces().len() == 8
+    let inner = step.find_edge(edge_finder().concave())?
+    assert near(inner.angle(), 270.0, 1e-9) && near(inner.length(), 10.0, 1e-9)
+}
+
+test "finders combine, and refuse what has no single answer" {
+    let t = box(1.0, 2.0, 3.0)?.topology()?
+    let z = face_finder().in_direction(Z_AXIS)
+    assert t.find_faces(face_finder().not(z.clone()))?.count() == 4
+    assert t.find_faces(z.clone().or(face_finder().facing(X_AXIS)))?.count() == 3
+    assert t.find_faces(z.clone().and(face_finder().facing(Z_AXIS)))?.count() == 1
+    assert t.find_faces(face_finder().any_of([face_finder().with_area(6.0), face_finder().with_area(2.0)]))?.count() == 4
+    assert t.find_faces(z.clone().and(face_finder().facing(X_AXIS)))? is .None
+    assert t.find_faces(face_finder().beside(face_finder().facing(Z_AXIS)))?.count() == 4
+    assert t.find_faces_where(face_finder(), { f => f.area() > 2.5 })?.count() == 4
+    assert t.find_faces(face_finder().at_distance(3.0))?.count() == 1
+    assert t.find_faces(face_finder().at_distance(0.0))?.count() == 3
+    assert t.find_faces(face_finder().within(v3(-1.0, 5.0, 0.5), v3(5.0, -1.0, -0.5)))?.count() == 1
+    assert t.find_faces(face_finder().facing(Direction.new(v3(0.0, 1.0, 1.0))?, 45.0))?.count() == 2
+    assert [f.area() for f in t.sorted_faces(z.clone().or(face_finder().facing(X_AXIS)), .Largest)?][0] == 6.0
+    let top = t.find_face(face_finder().facing(Z_AXIS))?
+    assert t.find_face(face_finder().among([top.clone()]))?.same(top)
+    assert t.find_edges(edge_finder().with_length(3.0))?.count() == 4
+    assert t.find_edges(edge_finder().on_plane(Plane.named(.Xy)?).not(edge_finder().in_direction(X_AXIS)))?.count() == 2
+    assert t.find_edges(edge_finder().straight().in_direction(X_AXIS).or(edge_finder().with_length(2.0)))?.count() == 8
+    assert t.find_edges(edge_finder().at_distance(0.0))?.count() == 3
+    assert t.find_edges(edge_finder().within(v3(0.0, 0.0, 0.0), v3(1.0, 2.0, 0.0)))?.count() == 4
+    assert t.find_edges_where(edge_finder(), { e => e.length() < 1.5 })?.count() == 4
+    assert t.find_edges(edge_finder().round())? is .None && t.find_edges(edge_finder().concave())? is .None
+    assert t.find_vertices(vertex_finder().within(ORIGIN, v3(1.0, 2.0, 0.0)))?.count() == 4
+    assert t.find_vertex(vertex_finder().at(v3(1.0, 2.0, 3.0)))?.at().z == 3.0
+    assert t.find_vertices(vertex_finder().at_distance(1.0))?.count() == 1
+    assert t.find_vertices(vertex_finder().beside(z.clone()).not(vertex_finder().at(ORIGIN)))?.count() == 7
+
+    assert (try t.find_face(z)).err() == .Some(InspectError.Several)
+    assert (try t.find_face(z.clone().round())).err() == .Some(InspectError.NotFound)
+    assert (try t.find_faces(face_finder().round())?.all()).err() == .Some(InspectError.NotFound)
+    assert (try t.first_face(z, .Largest)).err() == .Some(InspectError.Several)
+    assert (try t.nearest_vertex(vertex_finder(), v3(0.5, 1.0, 1.5))).err() == .Some(InspectError.Several)
+    for bad in [-1.0f64, std.f64.NAN, std.f64.INFINITY] {
+        assert (try t.find_faces(face_finder().with_area(bad))).err() == .Some(InspectError.BadNumber)
+        assert (try t.find_faces(face_finder().not(face_finder().facing(Z_AXIS, bad)))).err() == .Some(InspectError.BadNumber)
+        assert (try t.find_edges(edge_finder().with_length(bad))).err() == .Some(InspectError.BadNumber)
+        assert (try t.find_vertices(vertex_finder().at_distance(bad))).err() == .Some(InspectError.BadNumber)
+        assert (try t.solid().topology(bad)).err() == .Some(InspectError.BadNumber)
+        assert (try t.edges()[0].point_at(bad)).err() == .Some(InspectError.BadNumber)
+    }
+    assert (try t.find_faces(face_finder().any_of([]))).err() == .Some(InspectError.Empty)
+    // parts of another solid are refused, never an empty answer
+    let other = box(1.0, 2.0, 3.5)?.topology()?
+    assert (try other.edges_of(top)).err() == .Some(InspectError.Foreign)
+    assert (try other.find_faces(face_finder().among([top.clone()]))).err() == .Some(InspectError.Foreign)
+    assert (try other.faces_of(t.edges()[0])).err() == .Some(InspectError.Foreign)
+    assert (try other.pick_faces([top.clone()])).err() == .Some(InspectError.Foreign)
+}
+
+test "points and directions along edges" {
+    let t = cylinder(2.0, 5.0)?.topology()?
+    let rim = t.first_edge(edge_finder().closed(), .Farthest(Z_AXIS))?
+    let start = rim.point_at(0.0)?
+    assert rim.point_at(1.0)?.minus(start).len() < 1e-9
+    assert rim.point_at(0.5)?.plus(start).minus(v3(0.0, 0.0, 10.0)).len() < 1e-9
+    // at a corner of the facets the direction is that of the circle
+    assert near(rim.tangent_at(0.0)?.vector().dot(start), 0.0, 1e-9)
+    let line = box(4.0, 1.0, 1.0)?.topology()?.first_edge(edge_finder().in_direction(X_AXIS).at_distance(0.0), .Largest)?
+    assert near(line.point_at(0.25)?.x.min(line.point_at(0.75)?.x), 1.0, 1e-12)
+    let .Some((a, b)) = box(4.0, 1.0, 1.0)?.topology()?.ends_of(line)? else { assert false; return }
+    assert near(a.at().minus(b.at()).len(), 4.0, 1e-12)
+}
+
+test "picked faces and edges reach the operations, on their own solid only" {
+    let s = box(1.0, 2.0, 3.0)?
+    let t = s.topology()?
+    let top = t.find_face(face_finder().facing(Z_AXIS))?
+    assert top.chosen().triangles_on(s)?.to_vec() == top.triangles().to_vec()
+    assert t.pick_faces(t.faces())?.triangles_on(s)?.len() == 12
+    assert t.pick_edges(t.edges())?.sides_on(s)?.len() == 12
+    assert (try t.pick_edges([])).err() == .Some(InspectError.Empty)
+    assert (try top.chosen().triangles_on(box(1.0, 2.0, 4.0)?)).err() == .Some(ShapeError.WrongSolid)
+}

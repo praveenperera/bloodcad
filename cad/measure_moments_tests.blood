@@ -1,0 +1,14 @@
+namespace cad
+
+test "main axes and solving give back the matrix they came from" {
+    let m = Moments { xx: 4.0, yy: 3.0, zz: 7.0, xy: 1.0, xz: -2.0, yz: 0.5 }
+    let axes = m.main_axes()
+    assert axes[0].value >= axes[1].value && axes[1].value >= axes[2].value
+    assert near(axes[0].value + axes[1].value + axes[2].value, 14.0, 1e-12)
+    for a in axes { assert m.times(a.axis).minus(a.axis.times(a.value)).len() < 1e-12 }
+    let .Some(x) = m.solve(m.times(v3(1.0, -2.0, 3.0))) else { assert false; return }
+    assert x.minus(v3(1.0, -2.0, 3.0)).len() < 1e-12
+    let flat = Moments.zero()
+    flat.add(v3(1.0, 2.0, 3.0), 2.0)
+    assert flat.solve(v3(1.0, 1.0, 1.0)) is .None
+}

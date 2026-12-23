@@ -1,0 +1,315 @@
+namespace cad
+
+/// What a finder asks of an edge
+enum EdgeRule {
+    Kind(EdgeName)
+    Along { direction: Direction, degrees: f64 }
+    Length { size: f64, slack: f64 }
+    Radius { size: f64, slack: f64 }
+    Angle { from: f64, to: f64 }
+    Distance { size: f64, from: V3 }
+    OnPlane(Plane)
+    Within(Bounds)
+    Closed
+    Beside(FaceFinder)
+    Between(FaceFinder, FaceFinder)
+    Among(Vec<Edge>)
+    Any(Vec<EdgeFinder>)
+    Not(EdgeFinder)
+}
+
+@derive(Copy, Eq) enum EdgeName { Straight, Round, Curved }
+
+/// A description of edges. Every call narrows it, so all conditions have to hold
+pub struct EdgeFinder { priv rules: Vec<EdgeRule> }
+
+/// Every edge. brepjs calls this `edgeFinder`
+pub fn edge_finder() -> EdgeFinder { EdgeFinder { rules: [] } }
+
+fn EdgeFinder.with(move f: EdgeFinder, move rule: EdgeRule) -> EdgeFinder {
+    f.rules.push(rule)
+    f
+}
+
+/// Straight edges
+pub fn EdgeFinder.straight(move f: EdgeFinder) -> EdgeFinder { f.with(.Kind(.Straight)) }
+/// Circles and parts of circles
+pub fn EdgeFinder.round(move f: EdgeFinder) -> EdgeFinder { f.with(.Kind(.Round)) }
+/// Edges that are neither straight nor part of a circle
+pub fn EdgeFinder.curved(move f: EdgeFinder) -> EdgeFinder { f.with(.Kind(.Curved)) }
+/// Edges that run along a direction or against it, up to `degrees` off, measured at half their length
+pub fn EdgeFinder.in_direction(move f: EdgeFinder, direction: Direction, degrees: f64 = 0.0) -> EdgeFinder {
+    f.with(.Along { direction, degrees })
+}
+/// Edges of this length in mm
+pub fn EdgeFinder.with_length(move f: EdgeFinder, size: f64, slack: f64 = 1e-3) -> EdgeFinder { f.with(.Length { size, slack }) }
+/// Parts of a circle with this radius in mm
+pub fn EdgeFinder.with_radius(move f: EdgeFinder, size: f64, slack: f64 = 1e-3) -> EdgeFinder { f.with(.Radius { size, slack }) }
+/// Edges where the angle through the material lies between two values in degrees, both included
+pub fn EdgeFinder.with_angle(move f: EdgeFinder, from: f64, to: f64) -> EdgeFinder { f.with(.Angle { from, to }) }
+/// Edges that stick out, as on a box
+pub fn EdgeFinder.convex(move f: EdgeFinder) -> EdgeFinder { f.with(.Angle { from: 0.0, to: 180.0 - EDGE_LEVEL }) }
+/// Inner edges, as between a wall and a floor
+pub fn EdgeFinder.concave(move f: EdgeFinder) -> EdgeFinder { f.with(.Angle { from: 180.0 + EDGE_LEVEL, to: 360.0 }) }
+/// Edges whose nearest point is this far from `from`. A distance of 0 finds the edges through a point
+pub fn EdgeFinder.at_distance(move f: EdgeFinder, size: f64, from: V3 = ORIGIN) -> EdgeFinder { f.with(.Distance { size, from }) }
+/// Edges that lie in a plane
+pub fn EdgeFinder.on_plane(move f: EdgeFinder, plane: Plane) -> EdgeFinder { f.with(.OnPlane(plane)) }
+/// Edges that lie wholly in a box, given by any two opposite corners
+pub fn EdgeFinder.within(move f: EdgeFinder, a: V3, b: V3) -> EdgeFinder { f.with(.Within(finder_box(a, b))) }
+/// Edges without ends, such as the rim of a cylinder
+pub fn EdgeFinder.closed(move f: EdgeFinder) -> EdgeFinder { f.with(.Closed) }
+/// Edges of a face that fits `face`
+pub fn EdgeFinder.beside(move f: EdgeFinder, move face: FaceFinder) -> EdgeFinder { f.with(.Beside(face)) }
+/// Edges with a face that fits `one` on one side and a face that fits `other` on the other side
+pub fn EdgeFinder.between(move f: EdgeFinder, move one: FaceFinder, move other: FaceFinder) -> EdgeFinder {
+    f.with(.Between(one, other))
+}
+/// Edges of this list. brepjs calls this `inList`
+pub fn EdgeFinder.among(move f: EdgeFinder, list: [Edge]) -> EdgeFinder { f.with(.Among([x.clone() for x in list])) }
+/// Edges that fit at least one of the finders. brepjs calls this `either`
+pub fn EdgeFinder.any_of(move f: EdgeFinder, move others: Vec<EdgeFinder>) -> EdgeFinder { f.with(.Any(others)) }
+/// Edges that do not fit `other`
+pub fn EdgeFinder.not(move f: EdgeFinder, move other: EdgeFinder) -> EdgeFinder { f.with(.Not(other)) }
+/// Edges that fit both finders
+pub fn EdgeFinder.and(move f: EdgeFinder, move other: EdgeFinder) -> EdgeFinder {
+    let EdgeFinder { rules } = move other
+    f.rules.append_move(rules)
+    f
+}
+/// Edges that fit this finder or the other one
+pub fn EdgeFinder.or(move f: EdgeFinder, move other: EdgeFinder) -> EdgeFinder { edge_finder().any_of([move f, move other]) }
+
+/// Edges this close to level, in degrees, are neither convex nor concave
+const EDGE_LEVEL: f64 = 1e-4
+
+fn EdgeFinder.check(f: EdgeFinder) fails { InspectError } {
+    for rule in f.rules {
+        match rule {
+            .Kind(_) | .OnPlane(_) | .Closed => {}
+            .Along { degrees, .. } => { if !finder_angle(degrees) { fail .BadNumber } }
+            .Length { size, slack } => { if !finder_size(size) || !finder_size(slack) { fail .BadNumber } }
+            .Radius { size, slack } => { if !finder_size(size) || !finder_size(slack) { fail .BadNumber } }
+            .Angle { from, to } => { if !(from >= 0.0 && to >= from && to <= 360.0) { fail .BadNumber } }
+            .Distance { size, from } => { if !finder_size(size) || !from.in_reach() { fail .BadNumber } }
+            .Within(box) => { if !box.low.in_reach() || !box.high.in_reach() { fail .BadNumber } }
+            .Beside(face) => { face.check()? }
+            .Between(one, other) => {
+                one.check()?
+                other.check()?
+            }
+            .Among(list) => { if list.len() == 0 { fail .Empty } }
+            .Any(others) => {
+                if others.len() == 0 { fail .Empty }
+                for o in others { o.check()? }
+            }
+            .Not(other) => { other.check()? }
+        }
+    }
+}
+
+fn Topology.edge_fits(t: Topology, e: Edge, finder: EdgeFinder) -> bool fails { InspectError } {
+    for rule in finder.rules {
+        let fits = match rule {
+            .Kind(name) => match e.kind {
+                .Straight(_) => name == .Straight
+                .Round { .. } => name == .Round
+                .Curved => name == .Curved
+            }
+            .Along { direction, degrees } => points_along(e.tangent_at(0.5)?.vector(), direction.vector(), degrees, true)
+            .Length { size, slack } => (e.length - size).abs() <= slack
+            .Radius { size, slack } => if e.kind is .Round { radius, .. } { (radius - size).abs() <= slack } else { false }
+            .Angle { from, to } => e.angle >= from - EDGE_LEVEL && e.angle <= to + EDGE_LEVEL
+            .Distance { size, from } => (e.gap_to(from) - size).abs() <= FINDER_PLACE
+            .OnPlane(plane) => e.path.all { p => p.minus(plane.origin()).dot(plane.normal().vector()).abs() <= FINDER_PLACE }
+            .Within(box) => e.path.all { p => box.grown(FINDER_PLACE).touches(Bounds { low: p, high: p }) }
+            .Closed => e.is_closed()
+            .Beside(face) => t.face_fits(t.faces[e.faces.0], face)? || t.face_fits(t.faces[e.faces.1], face)?
+            .Between(one, other) => {
+                t.face_fits(t.faces[e.faces.0], one)? && t.face_fits(t.faces[e.faces.1], other)?
+                    || t.face_fits(t.faces[e.faces.1], one)? && t.face_fits(t.faces[e.faces.0], other)?
+            }
+            .Among(list) => {
+                for x in list { t.own_edge(x)? }
+                list.any { x => x.id == e.id }
+            }
+            .Any(others) => {
+                let any = false
+                for o in others { if !any { any = t.edge_fits(e, o)? } }
+                any
+            }
+            .Not(other) => !t.edge_fits(e, other)?
+        }
+        if !fits { return false }
+    }
+    true
+}
+
+fn Topology.edge_ids(t: Topology, finder: EdgeFinder) -> Vec<u64> fails { InspectError } {
+    finder.check()?
+    let out: Vec<u64> = []
+    for e in t.edges { if t.edge_fits(e, finder)? { out.push(e.id) } }
+    out
+}
+
+fn Topology.edge_keys(t: Topology, finder: EdgeFinder, order: FinderOrder) -> Vec<(f64, u64)> fails { InspectError } {
+    order.check()?
+    let keyed: Vec<(f64, u64)> = []
+    for i in t.edge_ids(finder)? {
+        let e = t.edges[i].clone()
+        keyed.push((match order {
+            .Largest => -e.length
+            .Smallest => e.length
+            .Farthest(d) => -e.center().dot(d.vector())
+            .Nearest(p) => e.gap_to(p)
+        }, i))
+    }
+    finder_sort(mut keyed)
+    keyed
+}
+
+/// The balance point of the edge as a thin wire
+pub fn Edge.center(e: Edge) -> V3 {
+    let sum = ORIGIN
+    for i in 0..e.pieces() {
+        let d = e.piece(i)
+        sum = sum.plus(e.path[i].minus(e.path[0]).plus(d.times(0.5)).times(d.len()))
+    }
+    e.path[0].plus(sum.times(1.0 / e.length))
+}
+
+/// The edges that fit, as none, one or many
+pub fn Topology.find_edges(t: Topology, finder: EdgeFinder) -> Found<Edge> fails { InspectError } {
+    gathered([t.edges[i].clone() for i in t.edge_ids(finder)?])
+}
+
+/// The only edge that fits. Fails with `NotFound` or `Several`. brepjs calls this `findUnique`
+pub fn Topology.find_edge(t: Topology, finder: EdgeFinder) -> Edge fails { InspectError } { t.find_edges(finder)?.one()? }
+
+/// The edges that fit and also pass a test of your own. brepjs calls this `when`
+pub fn Topology.find_edges_where(t: Topology, finder: EdgeFinder, keep: (Edge) -> bool) -> Found<Edge> fails { InspectError } {
+    let out: Vec<Edge> = []
+    for i in t.edge_ids(finder)? { if keep(t.edges[i]) { out.push(t.edges[i].clone()) } }
+    gathered(out)
+}
+
+/// The edges that fit, in order. Fails with `NotFound` when there are none
+pub fn Topology.sorted_edges(t: Topology, finder: EdgeFinder, order: FinderOrder) -> Vec<Edge> fails { InspectError } {
+    let keyed = t.edge_keys(finder, order)?
+    if keyed.len() == 0 { fail .NotFound }
+    [t.edges[k.1].clone() for k in keyed]
+}
+
+/// The first edge in order. Fails with `Several` when two are equally good
+pub fn Topology.first_edge(t: Topology, finder: EdgeFinder, order: FinderOrder) -> Edge fails { InspectError } {
+    t.edges[finder_first(t.edge_keys(finder, order)?)?].clone()
+}
+
+/// What a finder asks of a corner
+enum VertexRule {
+    At(V3)
+    Distance { size: f64, from: V3 }
+    Within(Bounds)
+    Beside(FaceFinder)
+    Among(Vec<Vertex>)
+    Any(Vec<VertexFinder>)
+    Not(VertexFinder)
+}
+
+/// A description of corners. Every call narrows it, so all conditions have to hold
+pub struct VertexFinder { priv rules: Vec<VertexRule> }
+
+/// Every corner. brepjs calls this `vertexFinder`
+pub fn vertex_finder() -> VertexFinder { VertexFinder { rules: [] } }
+
+fn VertexFinder.with(move f: VertexFinder, move rule: VertexRule) -> VertexFinder {
+    f.rules.push(rule)
+    f
+}
+
+/// The corner at a place, to within 0.0001 mm
+pub fn VertexFinder.at(move f: VertexFinder, place: V3) -> VertexFinder { f.with(.At(place)) }
+/// Corners this far from `from`
+pub fn VertexFinder.at_distance(move f: VertexFinder, size: f64, from: V3 = ORIGIN) -> VertexFinder { f.with(.Distance { size, from }) }
+/// Corners in a box, given by any two opposite corners
+pub fn VertexFinder.within(move f: VertexFinder, a: V3, b: V3) -> VertexFinder { f.with(.Within(finder_box(a, b))) }
+/// Corners of a face that fits `face`
+pub fn VertexFinder.beside(move f: VertexFinder, move face: FaceFinder) -> VertexFinder { f.with(.Beside(face)) }
+/// Corners of this list. brepjs calls this `inList`
+pub fn VertexFinder.among(move f: VertexFinder, list: [Vertex]) -> VertexFinder { f.with(.Among(list.to_vec())) }
+/// Corners that fit at least one of the finders. brepjs calls this `either`
+pub fn VertexFinder.any_of(move f: VertexFinder, move others: Vec<VertexFinder>) -> VertexFinder { f.with(.Any(others)) }
+/// Corners that do not fit `other`
+pub fn VertexFinder.not(move f: VertexFinder, move other: VertexFinder) -> VertexFinder { f.with(.Not(other)) }
+/// Corners that fit both finders
+pub fn VertexFinder.and(move f: VertexFinder, move other: VertexFinder) -> VertexFinder {
+    let VertexFinder { rules } = move other
+    f.rules.append_move(rules)
+    f
+}
+/// Corners that fit this finder or the other one
+pub fn VertexFinder.or(move f: VertexFinder, move other: VertexFinder) -> VertexFinder { vertex_finder().any_of([move f, move other]) }
+
+fn VertexFinder.check(f: VertexFinder) fails { InspectError } {
+    for rule in f.rules {
+        match rule {
+            .At(place) => { if !place.in_reach() { fail .BadNumber } }
+            .Distance { size, from } => { if !finder_size(size) || !from.in_reach() { fail .BadNumber } }
+            .Within(box) => { if !box.low.in_reach() || !box.high.in_reach() { fail .BadNumber } }
+            .Beside(face) => { face.check()? }
+            .Among(list) => { if list.len() == 0 { fail .Empty } }
+            .Any(others) => {
+                if others.len() == 0 { fail .Empty }
+                for o in others { o.check()? }
+            }
+            .Not(other) => { other.check()? }
+        }
+    }
+}
+
+fn Topology.vertex_fits(t: Topology, c: Vertex, finder: VertexFinder) -> bool fails { InspectError } {
+    for rule in finder.rules {
+        let fits = match rule {
+            .At(place) => c.at.minus(place).len() <= FINDER_PLACE
+            .Distance { size, from } => (c.at.minus(from).len() - size).abs() <= FINDER_PLACE
+            .Within(box) => box.grown(FINDER_PLACE).touches(Bounds { low: c.at, high: c.at })
+            .Beside(face) => {
+                let beside = false
+                if t.faces_at(c)? is .Many(around) { for f in around { if !beside { beside = t.face_fits(f, face)? } } }
+                beside
+            }
+            .Among(list) => {
+                for x in list { t.own_vertex(x)? }
+                list.any { x => x.id == c.id }
+            }
+            .Any(others) => {
+                let any = false
+                for o in others { if !any { any = t.vertex_fits(c, o)? } }
+                any
+            }
+            .Not(other) => !t.vertex_fits(c, other)?
+        }
+        if !fits { return false }
+    }
+    true
+}
+
+/// The corners that fit, as none, one or many
+pub fn Topology.find_vertices(t: Topology, finder: VertexFinder) -> Found<Vertex> fails { InspectError } {
+    finder.check()?
+    let out: Vec<Vertex> = []
+    for c in t.vertices { if t.vertex_fits(c, finder)? { out.push(c) } }
+    gathered(out)
+}
+
+/// The only corner that fits. Fails with `NotFound` or `Several`. brepjs calls this `findUnique`
+pub fn Topology.find_vertex(t: Topology, finder: VertexFinder) -> Vertex fails { InspectError } { t.find_vertices(finder)?.one()? }
+
+/// The corner that fits and lies nearest to a place. Fails with `Several` when two are equally near
+pub fn Topology.nearest_vertex(t: Topology, finder: VertexFinder, place: V3) -> Vertex fails { InspectError } {
+    if !place.in_reach() { fail .BadNumber }
+    let fitting = t.find_vertices(finder)?.all()?
+    let keyed = [(c.at.minus(place).len(), c.id) for c in fitting]
+    finder_sort(mut keyed)
+    t.vertices[finder_first(keyed)?]
+}

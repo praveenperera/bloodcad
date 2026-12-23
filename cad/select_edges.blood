@@ -1,0 +1,239 @@
+namespace cad
+
+/// What an edge looks like
+@derive(Copy) pub enum EdgeKind {
+    /// All its points lie on one line
+    Straight { along: Direction }
+    /// Part of a circle, or a whole one if `whole`
+    Round { center: V3, axis: Direction, radius: f64, whole: bool }
+    /// Any other curve
+    Curved
+}
+
+/// One edge of a solid: the border between two faces, from corner to corner
+///
+/// A border that closes without a corner, such as the rim of a cylinder, is one edge too
+pub struct Edge {
+    priv of: Mark
+    priv id: u64
+    priv sides: Vec<u64>
+    priv path: Vec<V3>
+    priv kind: EdgeKind
+    priv length: f64
+    priv angle: f64
+    priv faces: (u64, u64)
+    priv ends: Option<(u64, u64)>
+}
+
+/// A point where three or more edges meet, or where an edge turns sharply
+@derive(Copy) pub struct Vertex { priv of: Mark, priv id: u64, priv at: V3, priv point: u64 }
+
+/// A border may turn by this much between two mesh edges and still be one edge, in degrees
+const EDGE_TURN: f64 = 30.0
+
+/// Whether two values are the same edge of equal solids
+pub fn Edge.same(a: Edge, b: Edge) -> bool { a.of == b.of && a.id == b.id }
+/// What the edge looks like
+pub fn Edge.kind(e: Edge) -> EdgeKind { e.kind }
+/// Length in mm, along the facets
+pub fn Edge.length(e: Edge) -> f64 { e.length }
+/// The angle through the material between both faces, in degrees and measured at the longest piece
+///
+/// It is 90 at the edge of a box and 270 at an inner corner
+pub fn Edge.angle(e: Edge) -> f64 { e.angle }
+/// Whether the edge sticks out, as on a box
+pub fn Edge.is_convex(e: Edge) -> bool { e.angle < 180.0 }
+/// Whether the edge has no ends
+pub fn Edge.is_closed(e: Edge) -> bool { e.ends is .None }
+/// The points along the edge. A closed edge does not repeat its first point
+pub fn Edge.points(e: Edge) -> [V3] { e.path }
+/// The edge as a selection for operations such as rounding
+pub fn Edge.chosen(e: Edge) -> ChosenEdges { ChosenEdges { of: e.of, sides: sorted_once(e.sides.clone()) } }
+
+/// Whether two values are the same corner of equal solids
+pub fn Vertex.same(a: Vertex, b: Vertex) -> bool { a.of == b.of && a.id == b.id }
+/// The place of the corner. brepjs calls this `vertexPosition`
+pub fn Vertex.at(c: Vertex) -> V3 { c.at }
+
+/// The place at `part` of the way along the edge, from 0 to 1. brepjs calls this `curvePointAt`
+pub fn Edge.point_at(e: Edge, part: f64) -> V3 fails { InspectError } {
+    let (i, rest) = e.piece_at(part)?
+    e.path[i].plus(e.piece(i).unit().times(rest))
+}
+
+/// The direction of travel at `part` of the way along the edge. brepjs calls this `curveTangentAt`
+///
+/// Inside a facet it is the direction of the facet, and at a point between two facets the mean of both
+pub fn Edge.tangent_at(e: Edge, part: f64) -> Direction fails { InspectError } {
+    let (i, rest) = e.piece_at(part)?
+    let n = e.pieces()
+    let here = e.piece(i).unit()
+    let slack = 1e-9 * e.length
+    let other = if rest <= slack && (i > 0 || e.is_closed()) { e.piece((i + n - 1) % n).unit() }
+        else if rest >= e.piece(i).len() - slack && (i + 1 < n || e.is_closed()) { e.piece((i + 1) % n).unit() }
+        else { here }
+    Direction { v: here.plus(other).unit() }
+}
+
+fn Edge.pieces(e: Edge) -> u64 { if e.is_closed() { e.path.len() } else { e.path.len() - 1 } }
+fn Edge.piece(e: Edge, i: u64) -> V3 { e.path[(i + 1) % e.path.len()].minus(e.path[i]) }
+
+/// The piece at a part of the length, and how far into it that is
+fn Edge.piece_at(e: Edge, part: f64) -> (u64, f64) fails { InspectError } {
+    if !(part >= 0.0 && part <= 1.0) { fail .BadNumber }
+    let left = part * e.length
+    let last = e.pieces() - 1
+    for i in 0..last {
+        let n = e.piece(i).len()
+        if left < n { return (i, left) }
+        left -= n
+    }
+    (last, left.min(e.piece(last).len()))
+}
+
+/// Mesh sides that lie on the border between two faces
+struct Borders { on: Vec<bool>, at_point: Vec<u64> }
+
+fn Solid.borders(s: Solid, face_of: [u64]) -> Borders {
+    let on: Vec<bool> = Vec.filled(s.corners.len(), false)
+    let at_point: Vec<u64> = Vec.filled(s.points.len(), 0u64)
+    for h in 0..s.corners.len() {
+        if face_of[h / 3] == face_of[s.pair[h] / 3] { continue }
+        on[h] = true
+        at_point[s.corners[h]] += 1
+    }
+    Borders { on, at_point }
+}
+
+/// The next side along the border of the face on the left of `h`
+fn Borders.next(b: Borders, s: Solid, h: u64) -> u64 {
+    let k = after(h)
+    while !b.on[k] { k = after(s.pair[k]) }
+    k
+}
+
+/// Whether an edge ends where side `h` hands over to `next`
+fn Borders.ends(b: Borders, s: Solid, h: u64, next: u64) -> bool {
+    if b.at_point[s.corners[next]] != 2 { return true }
+    let u = s.corner(after(h)).minus(s.corner(h))
+    let v = s.corner(after(next)).minus(s.corner(next))
+    angle_between(u, v) > EDGE_TURN * std.f64.PI / 180.0
+}
+
+/// Collects the edges and corners between the faces
+fn Solid.group_edges(s: Solid, faces: [Face], face_of: [u64]) -> (Vec<Edge>, Vec<Vertex>) {
+    let of = s.mark()
+    let borders = s.borders(face_of)
+    let edges: Vec<Edge> = []
+    let vertices: Vec<Vertex> = []
+    let vertex_of: Map<u64, u64> = Map.new()
+    let seen: Vec<bool> = Vec.filled(s.corners.len(), false)
+    // edges with ends first, so that what is left has none
+    for closed in [false, true] {
+        for h in 0..s.corners.len() {
+            // both sides name the same edge, and the lower face leads
+            if !borders.on[h] || seen[h] || face_of[h / 3] > face_of[s.pair[h] / 3] { continue }
+            if !closed {
+                let from = s.pair[borders.next(s, s.pair[h])]
+                // `from` arrives at the start of `h` when only these two meet there
+                if borders.at_point[s.corners[h]] == 2 && !borders.ends(s, from, h) { continue }
+            }
+            let sides: Vec<u64> = []
+            let k = h
+            loop {
+                sides.push(k)
+                seen[k] = true
+                let next = borders.next(s, k)
+                if borders.ends(s, k, next) || next == h { break }
+                k = next
+            }
+            let ends: Option<(u64, u64)> = .None
+            if !closed {
+                let tips: Vec<u64> = []
+                for p in [s.corners[h], s.corners[after(k)]] {
+                    let id = vertex_of.lookup(p) ?? vertices.len()
+                    if id == vertices.len() {
+                        vertex_of.insert(p, id)
+                        vertices.push(Vertex { of, id, at: s.points[p], point: p })
+                    }
+                    tips.push(id)
+                }
+                ends = .Some((tips[0], tips[1]))
+            }
+            let path = [s.corner(k) for k in sides]
+            if !closed { path.push(s.corner(after(k))) }
+            let length: f64 = 0.0
+            let longest = sides[0]
+            for k in sides {
+                let n = s.corner(after(k)).minus(s.corner(k)).len()
+                length += n
+                if n > s.corner(after(longest)).minus(s.corner(longest)).len() { longest = k }
+            }
+            let id = edges.len()
+            edges.push(Edge {
+                of, id, kind: edge_kind(path, closed), path, length, angle: s.angle_at(longest),
+                faces: (face_of[h / 3], face_of[s.pair[h] / 3]), sides, ends,
+            })
+        }
+    }
+    (edges, vertices)
+}
+
+/// The angle through the material at mesh side `h`, in degrees
+fn Solid.angle_at(s: Solid, h: u64) -> f64 {
+    let n = s.normal(h / 3)
+    let m = s.normal(s.pair[h] / 3)
+    let turn = angle_between(n, m) * 180.0 / std.f64.PI
+    if n.cross(m).dot(s.corner(after(h)).minus(s.corner(h))) >= 0.0 { 180.0 - turn } else { 180.0 + turn }
+}
+
+fn edge_kind(path: [V3], closed: bool) -> EdgeKind {
+    let n = path.len()
+    let from = path[0]
+    let line = path[n - 1].minus(from)
+    if !closed && line.len() > 0.0 {
+        let d = line.unit()
+        let straight = true
+        for p in path { if p.minus(from).cross(d).len() > FACE_FLAT { straight = false } }
+        if straight { return .Straight(Direction { v: d }) }
+    }
+    // three points always lie on a circle, so they prove none
+    if n < 5 { return .Curved }
+    let count = n.to_f64()
+    let mean = ORIGIN
+    for p in path { mean = mean.plus(p.minus(from).times(1.0 / count)) }
+    let spread = Moments.zero()
+    for p in path { spread.add(p.minus(from).minus(mean), 1.0) }
+    let axes = spread.main_axes()
+    let u = axes[0].axis
+    let v = axes[1].axis
+    let turned = ORIGIN
+    for i in 0..n { turned = turned.plus(path[i].minus(from).minus(mean).cross(path[(i + 1) % n].minus(from).minus(mean))) }
+    let axis = if turned.dot(axes[2].axis) < 0.0 { axes[2].axis.times(-1.0) } else { axes[2].axis }
+    let square: f64 = 0.0
+    for p in path { let d = p.minus(from).minus(mean); square += d.dot(d) / count }
+    let fit = Moments.zero()
+    let right = ORIGIN
+    for p in path {
+        let d = p.minus(from).minus(mean)
+        fit.add(v3(d.dot(u), d.dot(v), 0.0), 2.0)
+        right = right.plus(v3(d.dot(u), d.dot(v), 0.0).times(d.dot(d) - square))
+    }
+    fit.zz = 1.0
+    let .Some(c) = fit.solve(right) else { return .Curved }
+    let center = from.plus(mean).plus(u.times(c.x)).plus(v.times(c.y))
+    let low: f64 = std.f64.INFINITY
+    let high: f64 = 0.0
+    let widest: f64 = 0.0
+    for i in 0..n {
+        let d = path[i].minus(center)
+        if d.dot(axis).abs() > FACE_FLAT { return .Curved }
+        low = low.min(d.len())
+        high = high.max(d.len())
+        if i + 1 < n || closed { widest = widest.max(path[(i + 1) % n].minus(path[i]).len()) }
+    }
+    // a cut through a facet leaves points between the arc and its chord
+    let sag = widest * widest / (8.0 * high)
+    if high - low > 1.1 * sag + FACE_FLAT { return .Curved }
+    .Round { center, axis: Direction { v: axis }, radius: high, whole: closed }
+}

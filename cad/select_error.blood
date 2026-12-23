@@ -1,0 +1,19 @@
+namespace cad
+
+/// Why a selection, a measurement, a check or a repair has no answer
+@derive(Copy, Eq, std.Show) pub enum InspectError {
+    /// No face, edge, corner or solid fits the request
+    NotFound
+    /// More than one fits, or several are equally near, where exactly one was asked for
+    Several
+    /// A face, edge or corner of another solid
+    Foreign
+    /// A length, area, angle or place that is not a number, negative or out of range
+    BadNumber
+    /// A question that only a flat face can answer
+    NotFlat
+    /// A point without a clear answer, because it lies on the surface
+    OnSurface
+    /// An empty list of solids or points
+    Empty
+}

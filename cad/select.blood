@@ -1,0 +1,249 @@
+namespace cad
+
+/// What a finder asks of a face
+enum FaceRule {
+    Kind(FaceName)
+    Facing { direction: Direction, degrees: f64, both: bool }
+    Area { size: f64, slack: f64 }
+    Radius { size: f64, slack: f64 }
+    Distance { size: f64, from: V3 }
+    OnPlane(Plane)
+    Within(Bounds)
+    Beside(FaceFinder)
+    Among(Vec<Face>)
+    Any(Vec<FaceFinder>)
+    Not(FaceFinder)
+}
+
+/// The kinds of face without their sizes. `Round` is every kind but `Flat`
+@derive(Copy, Eq) enum FaceName { Flat, Round, Cylinder, Cone, Sphere }
+
+/// A description of faces. Every call narrows it, so all conditions have to hold
+///
+/// `face_finder().flat().facing(Z_AXIS)` describes the flat faces that look straight up. A finder holds no
+/// solid. `Topology.find_faces` and its relatives apply it, and refuse numbers that make no sense
+pub struct FaceFinder { priv rules: Vec<FaceRule> }
+
+/// Every face. brepjs calls this `faceFinder`
+pub fn face_finder() -> FaceFinder { FaceFinder { rules: [] } }
+
+/// How far a direction may be off and still count as equal, in radians
+const FINDER_TILT: f64 = 1e-6
+/// How far a place may be off and still count as equal, in mm. It covers the rounding of an STL file
+const FINDER_PLACE: f64 = 1e-4
+
+fn FaceFinder.with(move f: FaceFinder, move rule: FaceRule) -> FaceFinder {
+    f.rules.push(rule)
+    f
+}
+
+/// Faces in one plane
+pub fn FaceFinder.flat(move f: FaceFinder) -> FaceFinder { f.with(.Kind(.Flat)) }
+/// Faces that are not flat
+pub fn FaceFinder.round(move f: FaceFinder) -> FaceFinder { f.with(.Kind(.Round)) }
+/// Parts of a cylinder, such as the wall of a hole
+pub fn FaceFinder.cylinder(move f: FaceFinder) -> FaceFinder { f.with(.Kind(.Cylinder)) }
+/// Parts of a cone
+pub fn FaceFinder.cone(move f: FaceFinder) -> FaceFinder { f.with(.Kind(.Cone)) }
+/// Parts of a sphere
+pub fn FaceFinder.sphere(move f: FaceFinder) -> FaceFinder { f.with(.Kind(.Sphere)) }
+
+/// Faces that look along `direction`, up to `degrees` off
+///
+/// A round face counts by its mean direction. One that closes around itself has none and never fits
+pub fn FaceFinder.facing(move f: FaceFinder, direction: Direction, degrees: f64 = 0.0) -> FaceFinder {
+    f.with(.Facing { direction, degrees, both: false })
+}
+
+/// Faces that look along `direction` or against it, up to `degrees` off, as `inDirection` does in brepjs
+pub fn FaceFinder.in_direction(move f: FaceFinder, direction: Direction, degrees: f64 = 0.0) -> FaceFinder {
+    f.with(.Facing { direction, degrees, both: true })
+}
+
+/// Faces of this area in mm2
+pub fn FaceFinder.with_area(move f: FaceFinder, size: f64, slack: f64 = 1e-3) -> FaceFinder { f.with(.Area { size, slack }) }
+/// Parts of a cylinder or sphere of this radius in mm
+pub fn FaceFinder.with_radius(move f: FaceFinder, size: f64, slack: f64 = 1e-3) -> FaceFinder { f.with(.Radius { size, slack }) }
+/// Faces whose nearest point is this far from `from`. A distance of 0 finds the faces through a point
+pub fn FaceFinder.at_distance(move f: FaceFinder, size: f64, from: V3 = ORIGIN) -> FaceFinder { f.with(.Distance { size, from }) }
+/// Faces that lie in a plane, whichever way they look
+pub fn FaceFinder.on_plane(move f: FaceFinder, plane: Plane) -> FaceFinder { f.with(.OnPlane(plane)) }
+/// Faces that lie wholly in a box, given by any two opposite corners
+pub fn FaceFinder.within(move f: FaceFinder, a: V3, b: V3) -> FaceFinder { f.with(.Within(finder_box(a, b))) }
+/// Faces that share an edge with a face that fits `other`
+pub fn FaceFinder.beside(move f: FaceFinder, move other: FaceFinder) -> FaceFinder { f.with(.Beside(other)) }
+/// Faces of this list. brepjs calls this `inList`
+pub fn FaceFinder.among(move f: FaceFinder, list: [Face]) -> FaceFinder { f.with(.Among([x.clone() for x in list])) }
+/// Faces that fit at least one of the finders. brepjs calls this `either`
+pub fn FaceFinder.any_of(move f: FaceFinder, move others: Vec<FaceFinder>) -> FaceFinder { f.with(.Any(others)) }
+/// Faces that do not fit `other`
+pub fn FaceFinder.not(move f: FaceFinder, move other: FaceFinder) -> FaceFinder { f.with(.Not(other)) }
+/// Faces that fit both finders
+pub fn FaceFinder.and(move f: FaceFinder, move other: FaceFinder) -> FaceFinder {
+    let FaceFinder { rules } = move other
+    f.rules.append_move(rules)
+    f
+}
+/// Faces that fit this finder or the other one
+pub fn FaceFinder.or(move f: FaceFinder, move other: FaceFinder) -> FaceFinder { face_finder().any_of([move f, move other]) }
+
+fn finder_box(a: V3, b: V3) -> Bounds { Bounds.of([a, b]) }
+
+fn finder_size(x: f64) -> bool { x >= 0.0 && x <= std.f64.MAX }
+fn finder_angle(x: f64) -> bool { x >= 0.0 && x <= 180.0 }
+
+/// Refuses numbers that no shape can fit, since they would look like an empty result
+fn FaceFinder.check(f: FaceFinder) fails { InspectError } {
+    for rule in f.rules {
+        match rule {
+            .Kind(_) | .OnPlane(_) => {}
+            .Facing { degrees, .. } => { if !finder_angle(degrees) { fail .BadNumber } }
+            .Area { size, slack } => { if !finder_size(size) || !finder_size(slack) { fail .BadNumber } }
+            .Radius { size, slack } => { if !finder_size(size) || !finder_size(slack) { fail .BadNumber } }
+            .Distance { size, from } => { if !finder_size(size) || !from.in_reach() { fail .BadNumber } }
+            .Within(box) => { if !box.low.in_reach() || !box.high.in_reach() { fail .BadNumber } }
+            .Beside(other) => { other.check()? }
+            .Not(other) => { other.check()? }
+            .Among(list) => { if list.len() == 0 { fail .Empty } }
+            .Any(others) => {
+                if others.len() == 0 { fail .Empty }
+                for o in others { o.check()? }
+            }
+        }
+    }
+}
+
+fn Topology.face_fits(t: Topology, f: Face, finder: FaceFinder) -> bool fails { InspectError } {
+    for rule in finder.rules {
+        let fits = match rule {
+            .Kind(name) => match f.kind {
+                .Flat(_) => name == .Flat
+                .Cylinder { .. } => name == .Round || name == .Cylinder
+                .Cone { .. } => name == .Round || name == .Cone
+                .Sphere { .. } => name == .Round || name == .Sphere
+                .Smooth => name == .Round
+            }
+            .Facing { direction, degrees, both } => if f.outward() is .Some(d) {
+                points_along(d.vector(), direction.vector(), degrees, both)
+            } else { false }
+            .Area { size, slack } => (f.area - size).abs() <= slack
+            .Radius { size, slack } => match f.kind {
+                .Cylinder { radius, .. } => (radius - size).abs() <= slack
+                .Sphere { radius, .. } => (radius - size).abs() <= slack
+                _ => false
+            }
+            .Distance { size, from } => (t.face_gap(f, from) - size).abs() <= FINDER_PLACE
+            .OnPlane(plane) => t.face_corners(f).all { p => p.minus(plane.origin()).dot(plane.normal().vector()).abs() <= FINDER_PLACE }
+            .Within(box) => t.face_corners(f).all { p => box.grown(FINDER_PLACE).touches(Bounds { low: p, high: p }) }
+            .Beside(other) => {
+                let beside = false
+                for e in t.edges {
+                    if beside { break }
+                    if e.faces.0 == f.id { beside = t.face_fits(t.faces[e.faces.1], other)? }
+                    if e.faces.1 == f.id && !beside { beside = t.face_fits(t.faces[e.faces.0], other)? }
+                }
+                beside
+            }
+            .Among(list) => {
+                for x in list { t.own_face(x)? }
+                list.any { x => x.id == f.id }
+            }
+            .Any(others) => {
+                let any = false
+                for o in others { if !any { any = t.face_fits(f, o)? } }
+                any
+            }
+            .Not(other) => !t.face_fits(f, other)?
+        }
+        if !fits { return false }
+    }
+    true
+}
+
+fn Topology.face_corners(t: Topology, f: Face) -> Vec<V3> {
+    let out: Vec<V3> = []
+    for k in f.triangles { for h in (3 * k)..(3 * k + 3) { out.push(t.solid.corner(h)) } }
+    out
+}
+
+/// Whether two unit vectors differ by at most `degrees`
+fn points_along(a: V3, b: V3, degrees: f64, both: bool) -> bool {
+    let turn = angle_between(a, b)
+    let least = if both { turn.min(std.f64.PI - turn) } else { turn }
+    least <= degrees * std.f64.PI / 180.0 + FINDER_TILT
+}
+
+/// The order of an ordered search
+@derive(Copy) pub enum FinderOrder {
+    /// By area or length
+    Largest
+    Smallest
+    /// By the center, farthest along the direction first. `Farthest(Z_AXIS)` gives the highest
+    Farthest(Direction)
+    /// By the distance of the nearest point
+    Nearest(V3)
+}
+
+/// Sorts by key. The smallest key comes first and equal ones keep their order
+fn finder_sort(mut keyed: Vec<(f64, u64)>) { keyed.sort_by { a, b => by_key(a, b) } }
+
+/// The first of sorted keys. Fails when the second is as good, since the choice would be chance
+fn finder_first(keyed: [(f64, u64)]) -> u64 fails { InspectError } {
+    if keyed.len() == 0 { fail .NotFound }
+    if keyed.len() > 1 && keyed[1].0 - keyed[0].0 <= 1e-9 * keyed[0].0.abs().max(1.0) { fail .Several }
+    keyed[0].1
+}
+
+fn FinderOrder.check(o: FinderOrder) fails { InspectError } {
+    if o is .Nearest(p) { if !p.in_reach() { fail .BadNumber } }
+}
+
+fn Topology.face_ids(t: Topology, finder: FaceFinder) -> Vec<u64> fails { InspectError } {
+    finder.check()?
+    let out: Vec<u64> = []
+    for f in t.faces { if t.face_fits(f, finder)? { out.push(f.id) } }
+    out
+}
+
+fn Topology.face_keys(t: Topology, finder: FaceFinder, order: FinderOrder) -> Vec<(f64, u64)> fails { InspectError } {
+    order.check()?
+    let keyed: Vec<(f64, u64)> = []
+    for i in t.face_ids(finder)? {
+        let f = t.faces[i].clone()
+        keyed.push((match order {
+            .Largest => -f.area
+            .Smallest => f.area
+            .Farthest(d) => -f.center.dot(d.vector())
+            .Nearest(p) => t.face_gap(f, p)
+        }, i))
+    }
+    finder_sort(mut keyed)
+    keyed
+}
+
+/// The faces that fit, as none, one or many
+pub fn Topology.find_faces(t: Topology, finder: FaceFinder) -> Found<Face> fails { InspectError } {
+    gathered([t.faces[i].clone() for i in t.face_ids(finder)?])
+}
+
+/// The only face that fits. Fails with `NotFound` or `Several`. brepjs calls this `findUnique`
+pub fn Topology.find_face(t: Topology, finder: FaceFinder) -> Face fails { InspectError } { t.find_faces(finder)?.one()? }
+
+/// The faces that fit and also pass a test of your own. brepjs calls this `when`
+pub fn Topology.find_faces_where(t: Topology, finder: FaceFinder, keep: (Face) -> bool) -> Found<Face> fails { InspectError } {
+    let out: Vec<Face> = []
+    for i in t.face_ids(finder)? { if keep(t.faces[i]) { out.push(t.faces[i].clone()) } }
+    gathered(out)
+}
+
+/// The faces that fit, in order. Fails with `NotFound` when there are none
+pub fn Topology.sorted_faces(t: Topology, finder: FaceFinder, order: FinderOrder) -> Vec<Face> fails { InspectError } {
+    let keyed = t.face_keys(finder, order)?
+    if keyed.len() == 0 { fail .NotFound }
+    [t.faces[k.1].clone() for k in keyed]
+}
+
+/// The first face in order. Fails with `Several` when two are equally good
+pub fn Topology.first_face(t: Topology, finder: FaceFinder, order: FinderOrder) -> Face fails { InspectError } {
+    t.faces[finder_first(t.face_keys(finder, order)?)?].clone()
+}
