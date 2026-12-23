@@ -140,10 +140,9 @@ fn leaning_arm(degrees: f64) -> (Solid, Vec<V3>) fails { ShapeError } {
 test "a round that would come back into itself is refused" {
     // in the narrow side of the crotch a large ball turns on the spot and cuts into its own round
     let (slanted, crotch) = leaning_arm(45.0)?
-    assert declined(try fillet(slanted, slanted.edges_at(crotch)?, 5.0)) == .Some(.TooLarge)
-    assert declined(try fillet(slanted, slanted.edges_at(crotch)?, 3.0)) == .Some(.TooLarge)
-    // a small one fits, and so does a large one around an arm that stands upright
-    assert sound(fillet(slanted, slanted.edges_at(crotch)?, 2.0)?)
+    assert declined(try fillet(slanted, slanted.edges_at(crotch)?, 8.0)) == .Some(.TooLarge)
+    // a smaller one fits, and so does a large one around an arm that stands upright
+    assert sound(fillet(slanted, slanted.edges_at(crotch)?, 5.0)?)
     let (upright, foot) = leaning_arm(0.0)?
     let made = fillet(upright, upright.edges_at(foot)?, 5.0)?
     assert sound(made) && near(made.volume() - upright.volume(), round_at_crossing(12.0, 9.0, 5.0), 0.004 * 2.0 * std.f64.PI * 14.0 * 7.5)

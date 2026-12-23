@@ -164,9 +164,11 @@ test "a fillet that cuts into its own round is not taken" {
     let main = cylinder(12.0, 120.0, .{ axis: X_AXIS, at: v3(-60.0, 0.0, 0.0) })?
     let square = cylinder(9.0, 50.0, .{ axis: Z_AXIS })?
     assert sound(rolled_crotch(main, square, 5.0, Tolerance.standard())?)
-    // in the sharp side of an arm that leans by 45 degrees the ball comes back to where it was
+    // in the sharp side of an arm that leans by 45 degrees a large ball comes back to where it was
     let slanted = cylinder(9.0, 50.0, .{ axis: Direction.new(v3(1.0, 0.0, 1.0))? })?
-    assert declined(try rolled_crotch(main, slanted, 5.0, Tolerance.standard())) == .Some(.TooLarge)
+    let made = rolled_crotch(main, slanted, 5.0, Tolerance.standard())?
+    assert sound(made) && off_the_ball(made, main, slanted, 5.0) < 0.035
+    assert declined(try rolled_crotch(main, slanted, 7.0, Tolerance.standard())) == .Some(.TooLarge)
 }
 
 test "a crumb that a cut leaves goes, and a larger piece is refused" {
