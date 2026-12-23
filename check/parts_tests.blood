@@ -181,3 +181,29 @@ test "a line from a point tells how often a surface closes around it" {
         assert tree.turns(Point { x, y, z }) == want
     }
 }
+
+/// A box of 20 x 20 x 3 mm whose sides have a line of points `band` below the top
+fn banded(band: f64) -> Vec<Point> {
+    let points = block_at([20.0, 20.0, 3.0], 0.0, 0.0, 0.0)[0..12].to_vec()
+    let ring: [(f64, f64); 4] = [(0.0, 0.0), (20.0, 0.0), (20.0, 20.0), (0.0, 20.0)]
+    for (low, high) in [(0.0f64, 3.0 - band), (3.0 - band, 3.0)] {
+        for i in 0..4u64 {
+            let (from, to) = (ring[i], ring[(i + 1) % 4])
+            let a = Point { x: from.0, y: from.1, z: low }
+            let b = Point { x: to.0, y: to.1, z: low }
+            let c = Point { x: to.0, y: to.1, z: high }
+            let d = Point { x: from.0, y: from.1, z: high }
+            for p in [a, b, c, a, c, d] { points.push(p) }
+        }
+    }
+    points
+}
+
+test "the thickness of a shared layer decides, not how finely the sides are cut" {
+    for band in [0.001f64, 0.01, 1.0] {
+        for (deep, fine) in [(0.0005f64, true), (0.002, false)] {
+            let got = said([banded(band), block_at([20.0, 20.0, 3.0], 0.0, 0.0, 3.0 - deep)])?
+            std.test.assert_eq("a layer of $deep with a band of $band gave $got", got.contains("no faults found"), fine)
+        }
+    }
+}

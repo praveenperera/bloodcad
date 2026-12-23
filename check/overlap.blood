@@ -1,6 +1,6 @@
 namespace check
 
-/// How far below a surface the overlap test looks, in mm. Contact leaves these spots outside, also
+/// The least radius of the balls that the overlap test tries, in mm. None fits where parts only touch, also
 /// after rounding, and thinner overlaps stay unseen
 const BELOW: f64 = 2.0 * ROUNDING
 
@@ -29,7 +29,7 @@ fn bounds(points: [Point]) -> (Point, Point) {
     (low, high)
 }
 
-/// The pairs of solids that share material of more than `least` mm, except two of one part. A `least` of
+/// The pairs of solids that share material at least `least` mm thick, except two of one part. A `least` of
 /// zero stands for as little as can be told from rounding
 fn clashes(all: [Solid], least: f64) -> Vec<(u64, u64)> needs { std.tasks.Tasks } {
     let near: Vec<(u64, u64)> = []
@@ -39,9 +39,9 @@ fn clashes(all: [Solid], least: f64) -> Vec<(u64, u64)> needs { std.tasks.Tasks 
             if boxes_meet(all[i].low, all[i].high, all[j].low, all[j].high) { near.push((i, j)) }
         }
     }
-    let deep = BELOW.max(least)
+    let radius = BELOW.max(least / 2.0)
     let bad = std.tasks.par_map(near, { p =>
-        all[p.0].cuts(all[p.1], least) || all[p.0].digs_into(all[p.1], deep) || all[p.1].digs_into(all[p.0], deep)
+        all[p.0].cuts(all[p.1], least) || all[p.0].digs_into(all[p.1], radius) || all[p.1].digs_into(all[p.0], radius)
     })
     [near[k] for k in 0..near.len() if bad[k]]
 }
@@ -56,18 +56,22 @@ fn Solid.cuts(a: Solid, b: Solid, least: f64) -> bool {
     false
 }
 
-/// Whether a spot just below a face of `a` lies inside both
+/// Whether a ball just below a face of `a` fits into both
 ///
-/// Crossing triangles miss overlaps along shared planes. This does not
-fn Solid.digs_into(a: Solid, b: Solid, below: f64) -> bool {
+/// Crossing triangles miss overlaps along shared planes. This does not. A spot alone could lie in a much
+/// thinner overlap, right below a face that runs across it
+fn Solid.digs_into(a: Solid, b: Solid, radius: f64) -> bool {
+    let clear = 0.99 * 0.99 * radius * radius
+    let stack: Vec<u64> = []
     for t in a.mesh.triangles {
         if !boxes_meet(t.low, t.high, b.low, b.high) { continue }
         let n = t.at[1].minus(t.at[0]).cross(t.at[2].minus(t.at[0]))
         for w in SPOTS {
             let on = Point { x: 0.0, y: 0.0, z: 0.0 }
             for k in 0..3 { on = on.along(t.at[k], w[k]) }
-            let p = on.along(n, -below / n.len())
-            if boxes_meet(p, p, b.low, b.high) && b.tree.turns(p) > 0 && a.tree.turns(p) > 0 { return true }
+            let p = on.along(n, -radius / n.len())
+            if boxes_meet(p, p, b.low, b.high) && b.tree.turns(p) > 0 && a.tree.turns(p) > 0
+                && a.tree.distance2(p, clear, mut stack) >= clear && b.tree.distance2(p, clear, mut stack) >= clear { return true }
         }
     }
     false
