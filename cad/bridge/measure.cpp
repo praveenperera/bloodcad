@@ -19,7 +19,8 @@ bc_status bc_volume(bc_session* s, bc_shape handle, double* out) {
         for (TopExp_Explorer shells(shape, TopAbs_SHELL); shells.More(); shells.Next())
             if (!BRep_Tool::IsClosed(shells.Current())) refuse(BC_NOT_CLOSED, "an open shell has no volume");
         GProp_GProps properties;
-        BRepGProp::VolumeProperties(shape, properties);
+        // the plain routine takes too few samples on splines, and is 0.9% off on a sheared cylinder
+        BRepGProp::VolumeProperties(shape, properties, 1e-9);
         *out = properties.Mass();
     });
 }

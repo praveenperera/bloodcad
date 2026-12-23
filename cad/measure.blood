@@ -9,7 +9,7 @@ pub extern service MeasureNative {
 
 /// The volume of all solids and closed shells in a shape
 ///
-/// Exact on planes, cylinders, cones, spheres and tori, and within about 0.05% on spline surfaces.
+/// Exact on planes, cylinders, cones, spheres and tori, and usually within a millionth on spline surfaces.
 /// A shape with loose faces fails with `WrongKind`, and one with an open shell with `NotClosed`
 pub fn Kernel.volume<K>(k: Kernel, shape: Shape<K>) -> f64 needs { Native } fails { KernelError } {
     let volume: f64 = 0.0

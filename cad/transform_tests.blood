@@ -33,7 +33,7 @@ test "matrices compose, stretch and shear" {
         defer Kernel.close(move k)
         let ball = k.sphere(1.0)?
         let stretch = Matrix.from_rows([[2.0, 0.0, 0.0, 5.0], [0.0, 3.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]])?
-        assert near(k.volume(k.transform(ball, stretch)?)?, 8.0 * PI, 0.02)
+        assert near(k.volume(k.transform(ball, stretch)?)?, 8.0 * PI, 1e-5)
         let shear = Matrix.from_rows_4([[1.0, 0.0, 1.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]])?
         let leaned = k.transform(k.box(1.0, 1.0, 1.0)?, shear)?
         assert near(k.volume(leaned)?, 1.0, 1e-9) && close_to(k.bounds(leaned)?.high, at(2.0, 1.0, 1.0), 1e-5)
@@ -65,7 +65,7 @@ test "a tiny stretch or shear is kept, and a turn stays exact" {
         let longer = k.bounds(k.resize(k.box(1e3, 1e3, 1e3)?, .{ x: .Some(1000.004) })?)?.size()
         assert close_to(longer, at(1000.004, 1e3, 1e3), 1e-5)
 
-        // a ball made of splines would lose far more volume than this allows
+        // a ball made of splines would be further off than this allows
         let turns = scaling(1.7)?
         for i in 0..50u64 { turns = turns.then(turned(37.0, Axis { through: at(1.0, 2.0, 3.0), direction: Direction.new(1.0, i.to_f64(), 2.0)? }).matrix())? }
         assert near(k.volume(k.transform(k.sphere(1.0)?, turns)?)? / (4.913 * 4.0 * PI / 3.0), 1.0, 1e-9)

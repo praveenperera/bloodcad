@@ -16,3 +16,20 @@ test "gaps, bounds and volumes, and shapes that have none" {
         assert refusal(try k.volume(k.faces(a)?[0])) == .Some(.WrongKind)
     }
 }
+
+test "volumes stay precise on spline surfaces" {
+    provide { Native } {
+        let k = Kernel.open()?
+        defer Kernel.close(move k)
+        // a shear keeps the volume, but turns round faces into splines
+        let slight = Matrix.from_rows([[1.0, 1e-9, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]])?
+        let leaned = Matrix.from_rows([[1.0, 0.5, 0.3, 1e3], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]])?
+        let bar = k.cylinder(6.0, 10.0)?
+        for by in [slight, leaned] {
+            assert near(k.volume(k.transform(bar, by)?)? / (360.0 * PI), 1.0, 1e-6)
+            assert near(k.volume(k.transform(k.torus(10.0, 3.0)?, by)?)? / (180.0 * PI * PI), 1.0, 1e-6)
+            let drilled = k.cut(k.box(20.0, 20.0, 10.0, .Corner(at(-10.0, -10.0, 0.0)))?, bar)?
+            assert near(k.volume(k.transform(drilled, by)?)? / (4000.0 - 360.0 * PI), 1.0, 1e-6)
+        }
+    }
+}

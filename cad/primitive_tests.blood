@@ -12,8 +12,7 @@ test "primitives have their exact volume" {
         assert near(k.volume(k.cone(2.0, 1.0, 3.0)?)?, 7.0 * PI, 1e-9)
         assert near(k.volume(k.sphere(3.0)?)?, 36.0 * PI, 1e-9)
         assert near(k.volume(k.torus(5.0, 1.0)?)?, 10.0 * PI * PI, 1e-6)
-        // its spline surface is exact, but the kernel's volume of one is not
-        assert near(k.volume(k.ellipsoid(1.0, 2.0, 3.0)?)?, 8.0 * PI, 0.02)
+        assert near(k.volume(k.ellipsoid(1.0, 2.0, 3.0)?)?, 8.0 * PI, 1e-5)
         let third = Turn.degrees(120.0)?
         assert near(k.volume(k.cylinder(2.0, 5.0, .{ turn: third })?)?, 20.0 * PI / 3.0, 1e-9)
         assert near(k.volume(k.cone(3.0, 0.0, 4.0, .{ turn: third })?)?, 4.0 * PI, 1e-9)
