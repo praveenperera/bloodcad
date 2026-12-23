@@ -30,7 +30,8 @@ pub fn GearGeometry.outline(g: GearGeometry, tolerance: Tolerance = Tolerance.st
         }
         path.line_to(gear_polar(inner, middle + foot))?
         let next = middle + g.tooth_pitch()
-        if next - middle > 2.0 * foot { path.arc_through(gear_polar(inner, (middle + next) / 2.0), gear_polar(inner, next - foot))? }
+        // a fully round cutter leaves nothing of the root circle
+        if (g.tooth_pitch() - 2.0 * foot) * inner > SPECK { path.arc_through(gear_polar(inner, (middle + next) / 2.0), gear_polar(inner, next - foot))? }
     }
     Path.close(move path)?
 }

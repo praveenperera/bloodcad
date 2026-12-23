@@ -186,7 +186,8 @@ fn GearGeometry.ring_corners(g: GearGeometry, radius: f64, angle: f64, tolerance
             let p = center.plus(gear_polar(radius / std.f64.cos(step / 2.0), from - (k.to_f64() + 0.5) * step))
             out.push(v2(p.len(), std.f64.atan2(p.y, p.x)))
         }
+        out.push(v2(g.root, angle))
     }
-    out.push(v2(g.root, angle))
+    // without a rounding, the flank ends on the root circle
     out
 }

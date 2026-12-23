@@ -159,10 +159,17 @@ pub fn gear_geometry(spec: GearSpec, kind: GearKind = .External) -> GearGeometry
     if !(g.half_angle(g.flank_end) * outer > SPECK) { fail .PointedTooth }
     if kind == .External {
         let cutter = spec.cutter(helix, pitch, 2.0 * pitch * (std.f64.PI / z - half_tooth), pitch - root)?
-        return (move g).joined(cutter)?
+        return (move g).joined(cutter)?.with_flank()?
     }
     if !((std.f64.PI / z - g.half_angle(g.flank_start)) * inner > SPECK) { fail .ClosedRoot }
-    (move g).rounded()
+    (move g).rounded().with_flank()?
+}
+
+/// Refuses a gear if its root reaches the tips of the teeth, so that nothing of the involute is left
+fn GearGeometry.with_flank(move g: GearGeometry) -> GearGeometry fails { GearError } {
+    let rolled = g.base * (std.f64.tan(g.flank_end) - std.f64.tan(g.flank_start))
+    if !(rolled > SPECK) { fail .NoFlank }
+    g
 }
 
 /// Half the angle of a tooth where the involute has rolled this far

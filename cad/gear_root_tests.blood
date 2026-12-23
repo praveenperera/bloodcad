@@ -78,3 +78,34 @@ test "a tooth that is cut through from both sides is refused" {
         assert (try gear_geometry(GearSpec { teeth, module_size: 1.0, shift })).err() == .Some(.CutOffTooth)
     }
 }
+
+test "every accepted gear has an outline between its two circles" {
+    let spec = GearSpec { teeth: 24, module_size: 2.0 }
+    // a fully round cutter leaves nothing of the root circle, and one without clearance is sharp
+    assert external_gear(GearSpec { pressure_angle: 25.0, ..spec }, 3.0)?.solid.volume() > 0.0
+    assert internal_gear(GearSpec { clearance: 0.0, ..spec }, 3.0)?.solid.volume() > 0.0
+    // shorter teeth than this have nothing left over the root
+    assert (try gear_geometry(GearSpec { tip_cut: 1.68, ..spec })).err() == .Some(.NoFlank)
+    assert (try gear_geometry(GearSpec { tip_cut: 2.1, ..spec }, .Internal)).err() == .Some(.NoFlank)
+    let coarse = Tolerance.new(0.05, 20.0)?
+    let made: u64 = 0
+    for kind in [GearKind.External, .Internal] { for teeth in [5u64, 9, 24, 70] { for angle in [14.5f64, 20.0, 22.5, 25.0, 28.0] {
+        for clearance in [0.0f64, 1e-6, 0.1, 0.25, 0.4] { for tip_cut in [0.0f64, 0.5, 1.2, 1.6, 1.9] { for shift in [-0.4f64, 0.0, 0.3] {
+            let one = GearSpec { teeth, module_size: 2.0, pressure_angle: angle, clearance, tip_cut, shift }
+            let g = gear_geometry(one, kind) catch {
+                GearError.NoFlank | GearError.PointedTooth | GearError.ClosedRoot | GearError.CutOffTooth => continue
+                _ => ?
+            }
+            let (inner, outer) = (g.tip.min(g.root), g.tip.max(g.root))
+            let points = Profile.new(g.outline(coarse)?)?.region(coarse)?.loops[0].clone()
+            let last = points[points.len() - 1]
+            for p in points {
+                assert p.minus(last).len() > SPECK / 2.0
+                assert p.len() > inner - 1e-6 && p.len() < outer / std.f64.cos(0.2)
+                last = p
+            }
+            made += 1
+        } } }
+    } } }
+    assert made > 1000
+}
