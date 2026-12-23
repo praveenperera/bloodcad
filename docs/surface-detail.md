@@ -93,6 +93,30 @@ let grip = knob.gripped(side, .{ pattern: .Diamond(30.0), pitch: 2.0, depth: 0.6
 - Nothing stands out, so the part still fits where it did. The crests lie about
   0.03 mm below the old surface. `Grip.crest` tells how far.
 
+## Textures
+
+`Solid.raised_texture` and `Solid.engraved_texture` put a height map on a face, from 0 for
+the lowest place to 1 for the highest:
+
+```blood
+// from numbers, or from a gray picture, black as 0 and white as 1
+let map = cad.HeightMap.stretched(rows)?
+let map = files.read_height_map(png)?
+let t = knob.raised_texture(map, side, .{ span: .Around(8), height: 12.0, relief: 0.6 })?
+// t.solid, t.cell, t.triangles, t.overhang
+```
+
+- `.Width(20.0)` makes a patch on a flat, cylindrical or conical face. `.Around(8)` goes
+  around a cylinder with 8 copies, which fit if the left edge of the map fits its right edge.
+- `cell` is the resolution, 0.4 mm if you name none. Finer parts of the map are averaged, and
+  `Texture.cell` tells the size that came out.
+- `most_triangles` limits the textured face, to 200,000 if you name none. A larger one is
+  refused as `TooFine`, so take larger cells.
+- The whole texture stays at least 0.01 mm off the old surface, and a little more on a round
+  one, so its lowest places are not flush with it. `Texture.margin` tells how far.
+- Pictures can have up to 16 million pixels. Color and transparency are refused. Of 16 bits
+  per pixel, the upper 8 count.
+
 ## What a nozzle can print
 
 `Nozzle` tells before you print whether a detail survives a line of 0.4 mm in layers
@@ -103,6 +127,7 @@ let nozzle = cad.Nozzle.standard()
 let letters = nozzle.legibility(name.profiles())?   // strokes_hold, gaps_hold
 let relief = nozzle.relief(0.6, .Upright)           // depth_shows, ledges_hold
 let print = nozzle.grip(grip)                       // depth_left, overhang, holds
+let waves = nozzle.texture(t, .Upright)             // detail_left, depth_shows, overhang, holds
 ```
 
 | Check | Passes when |
@@ -111,6 +136,7 @@ let print = nozzle.grip(grip)                       // depth_left, overhang, hol
 | `depth_shows` | The detail is at least two layers deep on a face that looks up, or half a line on an upright face |
 | `ledges_hold` | Letters on an upright face stand out by two lines at most, 0.8 mm here. Farther out their lower side needs support |
 | `holds` for a grip | After the line has rounded crests and grooves, half of the depth and 0.2 mm are left, and no flank leans out by more than 45 degrees |
+| `holds` for a texture | The depth shows, at least half of the ups and downs is left after the line has rounded them, and nothing on an upright face leans out by more than 45 degrees |
 
 The first is geometry. The others are rules of thumb, which no print has tested yet.
 [examples/knob](../examples/knob) uses all of them.
@@ -128,7 +154,8 @@ The first is geometry. The others are rules of thumb, which no print has tested 
 | `TooSteep` | The surface leans too much for a projection |
 | `CannotUnroll` | A ball, a ring or a free shape. Project instead |
 | `AcrossCut` | The edge of a face winds back and forth across the line where it is cut open. Another place moves that line |
-| `CannotClose` | A grip on a flat face |
+| `CannotClose` | A grip on a flat face, or a texture around a cone |
+| `BadTexture` | A height map with uneven rows or numbers outside 0 to 1, or a texture without a size |
 | `BadPitch`, `BadBand`, `BadLean` | Fewer than 6 grooves, run-outs longer than the band, or a lean outside 5 to 85 degrees |
 | `NoFace`, `NoDirection` | The place is not on one face, or "up" points out of it |
 

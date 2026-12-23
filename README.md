@@ -121,13 +121,13 @@ other.
 To use the library in your own package, put this repository in a folder of your
 workspace, as in `Workspace { members: ["bracket", "bloodcad/cad"] }`, and
 depend on `cad` by path. `examples/bracket/package.blood` shows the dependency.
-To read 3MF or SVG files, add `bloodcad/files` in the same way and run
+To read 3MF, SVG or PNG files, add `bloodcad/files` in the same way and run
 `blood pkg lock` once.
 
 | Folder | Contents |
 | --- | --- |
 | `cad/` | The library |
-| `files/` | Reads 3MF and SVG files. Needs two more Blood packages, `xml` and `zip` |
+| `files/` | Reads 3MF and SVG files and gray PNG pictures. Needs three more Blood packages, `xml`, `zip` and `image` |
 | `check/` | Checks and compares STL files, with code of its own |
 | `print/` | Writes named parts as 3MF files, also in several filaments |
 | `kit/` | Dimensions, parts and checks of a model behind one command |
@@ -152,7 +152,7 @@ To read 3MF or SVG files, add `bloodcad/files` in the same way and run
 | `docs/mechanisms.md` | Assemblies, mates, gears and motion, with an example |
 | `docs/joints.md` | Hinges, snap fits, latches and pockets for bought parts, and how they print |
 | `docs/text.md` | Labels: sizes, fonts and what is refused |
-| `docs/surface-detail.md` | Text and drawings on curved faces, and grips |
+| `docs/surface-detail.md` | Text and drawings on curved faces, grips and textures |
 | `docs/kernel.md` | How far to trust the kernel: evidence, limits and speed |
 | `docs/inspect.md` | How to select, measure, check, repair and color a part |
 | `docs/orcaslicer.md` | What stays when you change a part you already set up in OrcaSlicer |

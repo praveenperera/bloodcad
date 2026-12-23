@@ -157,3 +157,31 @@ test "a fine grip on a pin gives clean meshes" { assert all_grips_clean(4.0, 1.5
 test "a grip on a knob gives clean meshes" { assert all_grips_clean(18.0, 2.0, 0.6)? }
 
 test "a coarse grip on a wheel gives clean meshes" { assert all_grips_clean(60.0, 9.0, 3.0)? }
+
+/// Whether a bumpy texture gives clean files, raised and engraved, as a patch and all the way around
+fn all_textures_clean(radius: f64, cell: f64, relief: f64) -> bool
+fails { cad.DetailError, cad.ShapeError, cad.StlError, check.StlError } {
+    let dice = Dice.new(7)
+    let rows: Vec<Vec<f64>> = []
+    // noise has every slope next to every other, and steps at the edges of the copies
+    for _ in 0..12 {
+        let row: Vec<f64> = []
+        for _ in 0..12 { row.push(dice.between(0.0, 1.0)) }
+        rows.push(row)
+    }
+    let map = cad.HeightMap.new(rows)?
+    let good = true
+    for (part, at, round) in [(cad.cylinder(radius, 20.0)?, radius, true), (cad.cone(radius, 1.3 * radius, 20.0)?, 1.15 * radius, false)] {
+        let on = part.skin_at(cad.v3(0.0, -at, 10.0), cad.Direction.new(cad.v3(if round { 0.0 } else { 0.4 }, 0.0, 1.0))?)?
+        let span = if round { cad.TextureSpan.Around(3) } else { cad.TextureSpan.Width(radius) }
+        let o = cad.TextureOptions { span, height: 12.0, relief, cell }
+        for s in [part.raised_texture(map, on, o)?.solid, part.engraved_texture(map, on, o)?.solid] {
+            if !(s.shell_count() == 1 && is_text_printable(s)?) { good = false }
+        }
+    }
+    good
+}
+
+test "a fine texture on a pin gives clean meshes" { assert all_textures_clean(4.0, 0.3, 0.5)? }
+
+test "a texture on a knob gives clean meshes" { assert all_textures_clean(18.0, 0.8, 1.0)? }

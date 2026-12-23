@@ -1,0 +1,256 @@
+namespace cad
+
+/// A picture of a surface: a grid of heights from 0, the lowest, to 1, the highest
+///
+/// Each number stands for a small square, like a pixel, and they blend into each other
+pub struct HeightMap { priv columns: u64, priv rows: u64, priv heights: Vec<f64> }
+
+/// The heights row by row from the top, each row from left to right. At least 2 x 2 numbers from 0 to 1
+pub fn HeightMap.new(rows: [Vec<f64>]) -> HeightMap fails { DetailError } {
+    if rows.len() < 2 || rows[0].len() < 2 { fail .BadTexture }
+    let heights: Vec<f64> = []
+    for row in rows {
+        if row.len() != rows[0].len() { fail .BadTexture }
+        for h in row {
+            if !(h >= 0.0 && h <= 1.0) { fail .BadTexture }
+            heights.push(h)
+        }
+    }
+    HeightMap { columns: rows[0].len(), rows: rows.len(), heights }
+}
+
+/// Takes heights in any unit, and stretches them so that the lowest becomes 0 and the highest 1
+pub fn HeightMap.stretched(rows: [Vec<f64>]) -> HeightMap fails { DetailError } {
+    let (low, high) = (std.f64.INFINITY, std.f64.NEG_INFINITY)
+    for row in rows {
+        for h in row {
+            low = low.min(h)
+            high = high.max(h)
+        }
+    }
+    if !(high > low) { fail .BadTexture }
+    let shares: Vec<Vec<f64>> = [[std.f64.clamp((h - low) / (high - low), 0.0, 1.0) for h in row] for row in rows]
+    HeightMap.new(shares)?
+}
+
+pub fn HeightMap.columns(m: HeightMap) -> u64 { m.columns }
+/// How many rows of numbers the map has
+pub fn HeightMap.rows(m: HeightMap) -> u64 { m.rows }
+
+/// How far a texture reaches around its place
+@derive(Copy) pub enum TextureSpan {
+    /// This wide in mm, with the place in the middle
+    Width(f64)
+    /// All the way around a cylinder, with this many copies of the map side by side. The left edge of the map
+    /// has to fit its right edge, or a step shows between them
+    Around(u64)
+}
+
+/// Sizes of a texture, in mm
+@derive(Copy) pub struct TextureOptions {
+    pub span: TextureSpan
+    /// Along the surface, with the place in the middle
+    pub height: f64
+    /// The highest point over the surface, or the lowest below it, measured square to the surface
+    pub relief: f64 = 0.6
+    /// The resolution: no triangle is wider or taller than this. Finer parts of the map are averaged
+    pub cell: f64 = 0.4
+    /// The most triangles that the textured face may have
+    pub most_triangles: u64 = 200_000
+    /// The thickness of the wall, to be told when an engraved texture is as deep
+    pub wall: Option<f64> = .None
+}
+
+/// A part with a texture, and how it came out. `Nozzle.texture` tells how it prints
+pub struct Texture {
+    pub solid: Solid
+    /// Width and height of the cells that the face is made of, in mm. Each has two triangles
+    pub cell: V2
+    /// Triangles of the textured face
+    pub triangles: u64
+    /// How far the map stays off the surface where it comes closest, in mm, so that no scraps of the old
+    /// surface show. The map runs from here to the full relief
+    pub margin: f64
+    /// How far the steepest triangle leans out from the straight lines of a round surface, or from the up
+    /// direction on a flat one, in degrees. The edges of the texture do not count
+    pub overhang: f64
+    priv net: TextureNet
+}
+
+/// Heights over the surface at the corners of the cells, row by row from below
+///
+/// A net that `closes` leaves out the last column, which is the first one again
+struct TextureNet { across: u64, up: u64, closes: bool, heights: Vec<f64> }
+
+fn TextureNet.columns(n: TextureNet) -> u64 { if n.closes { n.across } else { n.across + 1 } }
+
+fn TextureNet.point(n: TextureNet, i: u64, j: u64) -> u64 { j * n.columns() + i % n.columns() }
+
+fn TextureNet.at(n: TextureNet, i: u64, j: u64) -> f64 { n.heights[n.point(i, j)] }
+
+/// The shares of the pixels that lie within one cell around each of `count + 1` points, or within one pixel
+/// when that is wider. That blends neighbors, and keeps all of a fine map
+fn pixel_shares(pixels: u64, copies: u64, count: u64, closes: bool) -> Vec<Vec<(u64, f64)>> {
+    let all = (pixels * copies).to_f64()
+    let wide = (all / count.to_f64()).max(1.0)
+    let out: Vec<Vec<(u64, f64)>> = []
+    for i in 0..(count + 1) {
+        let from = all * i.to_f64() / count.to_f64() - 0.5 * wide
+        let to = from + wide
+        let shares: Vec<(u64, f64)> = []
+        for p in std.f64.floor(from).to_i64()..std.f64.ceil(to).to_i64() {
+            let part = to.min(p.to_f64() + 1.0) - from.max(p.to_f64())
+            // beyond the edge, the last pixel goes on
+            let n = pixels.to_i64()
+            let pixel = if closes { ((p % n) + n) % n } else if p < 0 { 0 } else if p >= n { n - 1 } else { p }
+            if part > 0.0 { shares.push((pixel.to_u64(), part / wide)) }
+        }
+        out.push(shares)
+    }
+    out
+}
+
+/// The map at the corners of a net, still from 0 to 1
+fn HeightMap.net(m: HeightMap, across: u64, up: u64, copies: u64, closes: bool) -> TextureNet {
+    let net = TextureNet { across, up, closes, heights: [] }
+    let (columns, rows) = (pixel_shares(m.columns, copies, across, closes), pixel_shares(m.rows, 1, up, false))
+    // first along each row of the map, and then across the rows
+    let lines: Vec<Vec<f64>> = []
+    for r in 0..m.rows {
+        let line: Vec<f64> = []
+        for i in 0..net.columns() {
+            let sum: f64 = 0.0
+            for (p, share) in columns[i] { sum += share * m.heights[r * m.columns + p] }
+            line.push(sum)
+        }
+        lines.push(line)
+    }
+    for j in 0..(up + 1) {
+        for i in 0..net.columns() {
+            let sum: f64 = 0.0
+            for (r, share) in rows[up - j] { sum += share * lines[r][i] }
+            net.heights.push(std.f64.clamp(sum, 0.0, 1.0))
+        }
+    }
+    net
+}
+
+/// Raises a height map from a surface
+///
+/// The map stands upright on the skin, and a 1 in it reaches `relief` over the surface. The textured face gets
+/// `END_FACE` and the edges `FaceNumber.wall`, counted behind the faces of the part. Works on flat,
+/// cylindrical and conical faces, but only goes `Around` a cylinder
+pub fn Solid.raised_texture(s: Solid, map: HeightMap, on: Skin, options: TextureOptions) -> Texture fails { DetailError, ShapeError } {
+    s.textured(map, on, options, true)?
+}
+
+/// Engraves a height map into a surface. A 0 in it reaches the depth `relief`, and a 1 stays just below the
+/// surface. The textured face gets `START_FACE`, counted behind the faces of the part
+pub fn Solid.engraved_texture(s: Solid, map: HeightMap, on: Skin, options: TextureOptions) -> Texture fails { DetailError, ShapeError } {
+    s.textured(map, on, options, false)?
+}
+
+/// The narrowest cells that go around a part: 16 of them
+const TEXTURE_LEAST_AROUND: f64 = 16.0
+
+fn Solid.textured(s: Solid, map: HeightMap, on: Skin, o: TextureOptions, up: bool) -> Texture fails { DetailError, ShapeError } {
+    let k = on.shape
+    check_detail_depth(o.relief, if up { .None } else { o.wall })?
+    let (width, copies, closes) = match o.span {
+        .Width(w) => (w, 1u64, false)
+        .Around(n) => {
+            let .Cylinder { radius, turn, .. } = k else { fail .CannotClose }
+            if turn.y.x.abs() > 1e-9 { fail .NoDirection }
+            if n == 0 || n > MOST_POINTS { fail .BadTexture }
+            (std.f64.TAU * radius, n, true)
+        }
+    }
+    for size in [width, o.height, o.cell] { if !(size > SPECK && size <= REACH) { fail .BadTexture } }
+    let edge = Loop.rectangle(width, o.height)?
+    // the radius where the surface is narrowest and where it is widest
+    let (narrow, wide) = (std.f64.INFINITY, 0.0f64)
+    let corners = [k.unrolled(c.from_point()) for c in edge.curves()]
+    if !(k is .Flat { .. }) {
+        for i in 0..4 {
+            wide = wide.max(k.radius_at(corners[i], 0.0))
+            narrow = narrow.min(k.radius_at(nearest_to_origin(corners[i], corners[(i + 1) % 4]), 0.0))
+        }
+        // refuses what overlaps itself or reaches the axis
+        if !closes { let _ = k.strips(Profile.new(edge)?, if up { (0.0, o.relief) } else { (-o.relief, 0.0) }, Tolerance.standard())? }
+    }
+    let most = o.cell.min(std.f64.TAU * narrow / TEXTURE_LEAST_AROUND)
+    let (across, tall) = (std.f64.ceil(width / most - 1e-9), std.f64.ceil(o.height / most - 1e-9))
+    let allowed = if o.most_triangles < MOST_TRIANGLES / 4 { o.most_triangles } else { MOST_TRIANGLES / 4 }
+    if !(2.0 * across * tall <= allowed.to_f64()) { fail DetailError.TooFine }
+    let cell = v2(width / across, o.height / tall)
+    // flat cells lie off a round surface
+    let sag = if narrow == std.f64.INFINITY { 0.0 } else { wide * (1.0 - std.f64.cos(0.5 * cell.len() / narrow)) }
+    let margin = on.sag + sag + DETAIL_REACH
+    if !(o.relief > margin + SPECK) { fail .BadDepth }
+    let inward = match k {
+        .Flat { .. } => 0.0
+        .Cylinder { side, .. } | .Cone { side, .. } => if up == (side < 0.0) { o.relief } else { margin }
+    }
+    if !(narrow - inward > LEAST_SKIN_RADIUS) { fail .TooDeep }
+    let net = map.net(across.to_u64(), tall.to_u64(), copies, closes)
+    net.heights = [if up { margin + h * (o.relief - margin) } else { h * (o.relief - margin) - o.relief } for h in net.heights]
+    let tool = net.tool(k, cell, if up { -margin } else { margin })?
+    let solid = if up { tool.raise(s)? } else { tool.engrave(s)? }
+    on.check_way(s, tool)?
+    let face = if up { END_FACE } else { START_FACE }
+    Texture { solid, cell, triangles: 2 * net.across * net.up, margin, overhang: k.overhang(solid, face.behind(s)), net }
+}
+
+/// The place in space of a point of the drawing at a height over the surface
+fn SkinShape.over(k: SkinShape, p: V2, height: f64) -> V3 {
+    if k is .Flat { plane } { return plane.to_world(p).plus(plane.normal.v.times(height)) }
+    let q = k.unrolled(p)
+    k.place(k.sweep(q), k.along(q), height)
+}
+
+/// The space between the net and a smooth surface at the height `smooth`
+fn TextureNet.tool(n: TextureNet, k: SkinShape, cell: V2, smooth: f64) -> DetailTool fails { ShapeError } {
+    let soup = Soup { points: [], corners: [] }
+    let columns = n.columns()
+    let half = v2(0.5 * cell.x * n.across.to_f64(), 0.5 * cell.y * n.up.to_f64())
+    let raised = smooth < 0.0
+    for low in [true, false] {
+        for j in 0..(n.up + 1) {
+            for i in 0..columns {
+                let p = v2(cell.x * i.to_f64(), cell.y * j.to_f64()).minus(half)
+                soup.points.push(k.over(p, if low == raised { smooth } else { n.at(i, j) }))
+            }
+        }
+    }
+    let lift = columns * (n.up + 1)
+    for low in [true, false] {
+        soup.begin(if low == raised { k.surface_at(smooth, low) } else { .Free })
+        for j in 0..n.up {
+            for i in 0..n.across {
+                let (a, b, c, d) = (n.point(i, j), n.point(i + 1, j), n.point(i + 1, j + 1), n.point(i, j + 1))
+                // the crease follows the ridge or the valley
+                let first = (n.at(i, j) - n.at(i + 1, j + 1)).abs() <= (n.at(i + 1, j) - n.at(i, j + 1)).abs()
+                for (x, y, z) in if first { [(a, b, c), (a, c, d)] } else { [(a, b, d), (b, c, d)] } {
+                    if low { soup.triangle(z, y, x) } else { soup.triangle(lift + x, lift + y, lift + z) }
+                }
+            }
+        }
+    }
+    for (j, below) in [(0u64, true), (n.up, false)] {
+        soup.begin(.Free)
+        for i in 0..n.across {
+            let (a, b) = if below { (n.point(i, j), n.point(i + 1, j)) } else { (n.point(i + 1, j), n.point(i, j)) }
+            soup.quad(a, b, lift + b, lift + a)
+        }
+    }
+    if !n.closes {
+        for (i, left) in [(0u64, true), (n.across, false)] {
+            soup.begin(.Free)
+            for j in 0..n.up {
+                let (a, b) = if left { (n.point(i, j + 1), n.point(i, j)) } else { (n.point(i, j), n.point(i, j + 1)) }
+                soup.quad(a, b, lift + b, lift + a)
+            }
+        }
+    }
+    DetailTool { solid: (move soup).to_solid()?, lows: [START_FACE], highs: [END_FACE] }
+}

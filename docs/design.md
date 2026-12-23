@@ -22,8 +22,8 @@ starts with the area's name or with a name from its row.
 
 A change to a core file is small, only adds, and gets its own commit.
 
-`files/` reads 3MF and SVG files. It is a package of its own because it needs the
-packages `xml` and `zip`, and `cad` builds without downloads. The parts that all
+`files/` reads 3MF and SVG files and gray pictures. It is a package of its own because it
+needs the packages `xml`, `zip` and `image`, and `cad` builds without downloads. The parts that all
 readers share are in `cad/import*`: the error, the limits, the split of a mesh
 into bodies and the pen for outlines. `Drawing.from_loops` sorts the outlines into
 profiles.
@@ -62,6 +62,7 @@ cannot fail. Every step that takes numbers into a shape checks them, once:
 | `Sheet` | A drawing on a plane | `Drawing.on`, `Wire.sheet`, `Solid.sheet` |
 | `Wire` | At least one curve in space, each starting where the last one ends | `Wire.lines`, `Path.on` and others |
 | `Skin` | A place on a flat, cylindrical or conical face | `Solid.skin_at` |
+| `HeightMap` | A full grid of at least 2 x 2 numbers from 0 to 1 | `HeightMap.new`, `HeightMap.stretched`, `files.read_height_map` |
 | `Mesh` | Finite points, and every corner has a point. It may be open or empty | `Mesh.new`, `Mesh.from_places` |
 | `Solid` | Closed, within 1 km of the origin, every surface facing the right way, a volume above zero | `Mesh.to_solid`, sweeps, Booleans, `Solid.moved` |
 | `ChosenEdges`, `ChosenFaces` | At least one, and bound to one solid | `Solid.choose_edges`, `Solid.choose_faces` |

@@ -324,6 +324,12 @@ fn strip_at(cuts: [f64], sweep: f64) -> u64 {
     low
 }
 
+/// The point of a side that lies nearest to the origin
+fn nearest_to_origin(p: V2, q: V2) -> V2 {
+    let along = q.minus(p)
+    p.plus(along.times(std.f64.clamp(-p.dot(along) / along.dot(along), 0.0, 1.0)))
+}
+
 fn SkinShape.strips(k: SkinShape, drawing: Profile, heights: (f64, f64), tolerance: Tolerance) -> SkinStrips fails { DetailError, ShapeError } {
     let facets = drawing.facets(tolerance)
     let flat = drawing.region_with(facets)?
@@ -341,9 +347,7 @@ fn SkinShape.strips(k: SkinShape, drawing: Profile, heights: (f64, f64), toleran
             low = low.min(sweep)
             high = high.max(sweep)
             // a side that passes the tip of a cone comes nearest to it between its ends
-            let along = q.minus(p)
-            let share = std.f64.clamp(-p.dot(along) / along.dot(along), 0.0, 1.0)
-            let inner = p.plus(along.times(share))
+            let inner = nearest_to_origin(p, q)
             for h in [heights.0, heights.1] {
                 thinnest = thinnest.min(k.radius_at(inner, h))
                 widest = widest.max(k.radius_at(p, h))

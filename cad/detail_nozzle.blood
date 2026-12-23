@@ -64,6 +64,76 @@ pub fn Nozzle.grip(n: Nozzle, grip: Grip) -> GripPrint {
     GripPrint { depth_left: left, overhang: grip.overhang, holds: left >= 0.5 * full && left >= 0.2 && grip.overhang <= 45.0 }
 }
 
+/// What becomes of a texture
+@derive(Copy) pub struct TexturePrint {
+    /// How much of the ups and downs is left after a round line has rounded them, from 0 to 1. A wave as long
+    /// as two lines has nothing left
+    pub detail_left: f64
+    /// From the lowest to the highest point there are at least two layers on a face that looks up, or half a
+    /// line on an upright one
+    pub depth_shows: bool
+    /// How far the steepest flank leans out over the layers below it, in degrees from upright. Zero on a face
+    /// that looks up
+    pub overhang: f64
+    /// The depth shows, at least half of the detail is left, and nothing leans out by more than 45 degrees
+    pub holds: bool
+}
+
+/// Tells how a texture prints. A round part stands upright on the bed, and so does the up direction of a flat face
+pub fn Nozzle.texture(n: Nozzle, texture: Texture, face: PrintedFace) -> TexturePrint {
+    let r = v2(0.5 * n.line / texture.cell.x, 0.5 * n.line / texture.cell.y)
+    // the line leaves out ridges that are narrower, and fills valleys that are narrower
+    let drawn = texture.net.outermost(r, -1.0).outermost(r, 1.0).outermost(r, 1.0).outermost(r, -1.0)
+    let (low, high) = (std.f64.INFINITY, std.f64.NEG_INFINITY)
+    for h in texture.net.heights {
+        low = low.min(h)
+        high = high.max(h)
+    }
+    let before = texture.net.spread()
+    let detail_left = if before > SPECK { (drawn.spread() / before).min(1.0) } else { 1.0 }
+    let overhang = if face == .Up { 0.0 } else { texture.overhang }
+    let depth_shows = n.relief(high - low, face).depth_shows
+    TexturePrint { detail_left, depth_shows, overhang, holds: depth_shows && detail_left >= 0.5 && overhang <= 45.0 }
+}
+
+/// The highest of the heights within a radius in cells around each corner, or the lowest for a `sign` of -1
+fn TextureNet.outermost(t: TextureNet, radius: V2, sign: f64) -> TextureNet {
+    let around: Vec<V2> = [v2(0.0, 0.0)]
+    for turn in 0..NOZZLE_CELLS {
+        let (s, c) = std.f64.sin_cos(std.f64.TAU * turn.to_f64() / NOZZLE_CELLS.to_f64())
+        around.push(v2(c * radius.x, s * radius.y))
+    }
+    let heights: Vec<f64> = []
+    for j in 0..(t.up + 1) {
+        for i in 0..t.columns() {
+            let best = std.f64.NEG_INFINITY
+            for d in around { best = best.max(sign * t.between(i.to_f64() + d.x, j.to_f64() + d.y)) }
+            heights.push(sign * best)
+        }
+    }
+    TextureNet { heights, ..t }
+}
+
+/// The height between the corners. Beyond an edge the map goes on as it ends, or starts anew around the part
+fn TextureNet.between(t: TextureNet, x: f64, y: f64) -> f64 {
+    let across = t.across.to_f64()
+    let u = if t.closes { x - across * std.f64.floor(x / across) } else { std.f64.clamp(x, 0.0, across) }
+    let v = std.f64.clamp(y, 0.0, t.up.to_f64())
+    let (i, j) = (std.f64.floor(u).min(across - 1.0), std.f64.floor(v).min(t.up.to_f64() - 1.0))
+    let (a, b) = (i.to_u64(), j.to_u64())
+    let (p, q) = (u - i, v - j)
+    (t.at(a, b) * (1.0 - p) + t.at(a + 1, b) * p) * (1.0 - q) + (t.at(a, b + 1) * (1.0 - p) + t.at(a + 1, b + 1) * p) * q
+}
+
+/// How far the heights lie from their mean, as a standard deviation
+fn TextureNet.spread(t: TextureNet) -> f64 {
+    let (sum, squares) = (0.0f64, 0.0f64)
+    let n = t.heights.len().to_f64()
+    for h in t.heights { sum += h / n }
+    for h in t.heights { squares += (h - sum) * (h - sum) / n }
+    squares.sqrt()
+}
+
 /// Cells of the picture along one line of the nozzle
 const NOZZLE_CELLS: i64 = 8
 /// Fewer cells than this are what a line leaves in a corner, and no area of their own

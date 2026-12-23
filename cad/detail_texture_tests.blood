@@ -1,0 +1,175 @@
+namespace cad
+
+/// A map from a function of the place from the left and from the top, both 0 to 1
+fn texture_map(columns: u64, rows: u64, f: |f64, f64| -> f64) -> HeightMap fails { DetailError } {
+    let all: Vec<Vec<f64>> = []
+    for r in 0..rows {
+        let row: Vec<f64> = []
+        for c in 0..columns { row.push(f((c.to_f64() + 0.5) / columns.to_f64(), (r.to_f64() + 0.5) / rows.to_f64())) }
+        all.push(row)
+    }
+    HeightMap.new(all)?
+}
+
+fn texture_error(s: Solid, map: HeightMap, on: Skin, o: TextureOptions, up: bool = true) -> str fails { DetailError, ShapeError } {
+    try {
+        if up { s.raised_texture(map, on, o)? } else { s.engraved_texture(map, on, o)? }
+        "fine"
+    } catch {
+        DetailError.BadTexture => "BadTexture"
+        DetailError.BadDepth => "BadDepth"
+        DetailError.TooFine => "TooFine"
+        DetailError.OffFace => "OffFace"
+        DetailError.OverlapsItself => "OverlapsItself"
+        DetailError.ThroughWall => "ThroughWall"
+        DetailError.CannotClose => "CannotClose"
+        DetailError.TooDeep => "TooDeep"
+        DetailError.NoDirection => "NoDirection"
+        _ => ?
+    }
+}
+
+test "a texture has the height of its map on a flat face" {
+    let part = box(30.0, 20.0, 5.0)?
+    let top = part.skin_at(v3(15.0, 10.0, 5.0), Y_AXIS)?
+    // all high, and all low, which leaves the margin
+    for (value, high) in [(1.0f64, 0.8f64), (0.0, 0.01)] {
+        let t = part.raised_texture(texture_map(4, 4) { _, _ => value }?, top, .{ span: .Width(20.0), height: 10.0, relief: 0.8, cell: 1.0 })?
+        assert near(t.solid.volume() - part.volume(), 200.0 * high, 1e-6) && t.triangles == 400 && near(t.margin, 0.01, 1e-12)
+        assert near(t.solid.bounds().high.z, 5.0 + high, 1e-9)
+        let e = part.engraved_texture(texture_map(4, 4) { _, _ => 1.0 - value }?, top, .{ span: .Width(20.0), height: 10.0, relief: 0.8, cell: 1.0 })?
+        assert near(part.volume() - e.solid.volume(), 200.0 * high, 1e-6)
+    }
+    // half of the map is high. The top row of the map lies at the upper end, and the left column on the left
+    let corner = part.raised_texture(texture_map(20, 10) { x, y => if x < 0.5 && y < 0.5 { 1.0 } else { 0.0 } }?, top, .{ span: .Width(20.0), height: 10.0, relief: 1.01, cell: 0.5 })?.solid
+    assert sound(corner) && !corner.is_tangled() && corner.shell_count() == 1
+    for (x, y, inside) in [(10.0f64, 13.0f64, true), (20.0, 13.0, false), (10.0, 7.0, false), (20.0, 7.0, false)] { assert (corner.winding_at(v3(x, y, 5.9)) > 0.5) == inside }
+    // the flank blends over one number of the map, so the middle of the step stays in place
+    assert near(corner.volume() - part.volume(), 200.0 * 0.01 + 50.0, 0.3)
+}
+
+test "a texture keeps the steps between its numbers" {
+    let part = box(30.0, 30.0, 5.0)?
+    let top = part.skin_at(v3(15.0, 15.0, 5.0), Y_AXIS)?
+    // a ramp across, at the resolution of the map, finer and coarser
+    for cell in [0.5f64, 1.0, 2.0] {
+        let t = part.raised_texture(texture_map(20, 3) { x, _ => x }?, top, .{ span: .Width(20.0), height: 9.0, relief: 1.01, cell })?
+        assert near(t.solid.volume() - part.volume(), 180.0 * (0.01 + 0.5), 1e-6)
+        for h in detail_corners(t.solid, END_FACE.behind(part)) {
+            let share = (h.x - 5.0) / 20.0
+            // half a number at each end is flat
+            if share > 0.06 && share < 0.94 { assert near(h.z, 5.01 + share, 1e-9) }
+        }
+        assert t.cell.x <= cell && t.cell.y <= cell && near(t.overhang, 0.0, 1e-9)
+    }
+    // the same ramp upwards leans out by 1 in 20
+    let t = part.raised_texture(texture_map(3, 20) { _, y => 1.0 - y }?, top, .{ span: .Width(9.0), height: 20.0, relief: 1.01, cell: 0.5 })?
+    assert near(t.overhang, std.f64.atan(0.05) * 180.0 / std.f64.PI, 1e-6)
+}
+
+test "a texture goes around a cylinder and closes" {
+    let part = cylinder(12.0, 20.0)?
+    let bore = cut(cylinder(16.0, 20.0)?, cylinder(12.0, 30.0, .{ at: v3(0.0, 0.0, -5.0) })?)?
+    // waves with their full height at both edges, so the copies fit
+    let wave = texture_map(24, 6) { x, _ => 0.5 + 0.5 * std.f64.cos(std.f64.TAU * x) }?
+    for (s, side) in [(part, 1.0f64), (bore, -1.0)] {
+        let on = s.skin_at(v3(0.0, -12.0, 10.0), Z_AXIS)?
+        for up in [true, false] {
+            let o = TextureOptions { span: .Around(20), height: 12.0, relief: 0.7, cell: 0.4 }
+            let t = if up { s.raised_texture(wave, on, o)? } else { s.engraved_texture(wave, on, o)? }
+            assert sound(t.solid) && !t.solid.is_tangled() && t.solid.shell_count() == 1 && t.solid.euler() == s.euler()
+            assert near(t.cell.x * (t.triangles / 60).to_f64(), std.f64.TAU * 12.0, 1e-9)
+            // the mean of the wave, which is half of the relief above the margin
+            let mean = t.margin + 0.5 * (0.7 - t.margin)
+            let area = std.f64.TAU * 12.0 * 12.0
+            assert near((t.solid.volume() - s.volume()).abs(), area * mean * (1.0 + (if up { side } else { -side }) * mean / 24.0), 0.012 * area)
+            // the highest and the lowest points lie where the options say
+            let (low, high) = (100.0f64, 0.0f64)
+            for p in detail_corners(t.solid, (if up { END_FACE } else { START_FACE }).behind(s)) {
+                low = low.min(std.f64.hypot(p.x, p.y))
+                high = high.max(std.f64.hypot(p.x, p.y))
+            }
+            let reach = 12.0 + (if up { side } else { -side }) * 0.7
+            // the averages of a wave stay a little below its peaks
+            let off = if reach > 12.0 { reach - high } else { low - reach }
+            assert off > -1e-9 && off < 0.02
+        }
+    }
+}
+
+test "a patch of texture lies on a cylinder and a cone at any angle" {
+    let bumps = texture_map(30, 30) { x, y => 0.5 - 0.25 * std.f64.cos(3.0 * std.f64.TAU * x) - 0.25 * std.f64.cos(3.0 * std.f64.TAU * y) }?
+    let lean = Direction.new(v3(0.6, 0.0, 0.8))?
+    for (part, at) in [(cylinder(12.0, 24.0)?, v3(0.0, -12.0, 12.0)), (cone(16.0, 8.0, 24.0)?, v3(0.0, -12.0, 12.0))] {
+        for up in [Z_AXIS, lean] {
+            let on = part.skin_at(at, up)?
+            for raise in [true, false] {
+                let o = TextureOptions { span: .Width(12.0), height: 12.0, relief: 0.8, cell: 0.4 }
+                let t = if raise { part.raised_texture(bumps, on, o)? } else { part.engraved_texture(bumps, on, o)? }
+                assert sound(t.solid) && !t.solid.is_tangled() && t.solid.shell_count() == 1 && t.solid.euler() == 2
+                assert near((t.solid.volume() - part.volume()).abs(), 144.0 * (t.margin + 0.5 * (0.8 - t.margin)), 144.0 * 0.03)
+            }
+        }
+    }
+}
+
+test "textures that do not fit are refused with the reason" {
+    let part = cylinder(12.0, 20.0)?
+    let on = part.skin_at(v3(0.0, -12.0, 10.0), Z_AXIS)?
+    let map = texture_map(4, 4) { x, _ => x }?
+    let good = TextureOptions { span: .Width(10.0), height: 8.0 }
+    assert texture_error(part, map, on, good)? == "fine"
+    let cases = [
+        (TextureOptions { span: .Width(0.0), ..good }, "BadTexture"), (TextureOptions { height: std.f64.NAN, ..good }, "BadTexture")
+        (TextureOptions { cell: 0.0, ..good }, "BadTexture"), (TextureOptions { span: .Around(0), ..good }, "BadTexture")
+        (TextureOptions { relief: 0.01, ..good }, "BadDepth"), (TextureOptions { relief: -1.0, ..good }, "BadDepth")
+        // 25 x 20 cells of two triangles
+        (TextureOptions { most_triangles: 1000, ..good }, "fine"), (TextureOptions { most_triangles: 999, ..good }, "TooFine")
+        (TextureOptions { cell: 1e-4, ..good }, "TooFine"), (TextureOptions { height: 21.0, ..good }, "OffFace")
+        (TextureOptions { span: .Width(75.5), ..good }, "OverlapsItself")
+    ]
+    for (o, why) in cases { assert texture_error(part, map, on, o)? == why }
+    assert texture_error(part, map, on, .{ relief: 2.0, wall: .Some(2.0), ..good }, false)? == "ThroughWall"
+    assert texture_error(part, map, on, .{ relief: 12.0, ..good }, false)? == "TooDeep"
+    let plate = box(20.0, 20.0, 5.0)?
+    assert texture_error(plate, map, plate.skin_at(v3(10.0, 10.0, 5.0), Y_AXIS)?, .{ span: .Around(2), ..good })? == "CannotClose"
+    assert texture_error(part, map, part.skin_at(v3(0.0, -12.0, 10.0), X_AXIS)?, .{ span: .Around(2), ..good })? == "NoDirection"
+}
+
+/// Whether a map is refused
+fn is_bad_map(rows: [Vec<f64>], stretched: bool = false) -> bool fails { DetailError } {
+    try {
+        if stretched { HeightMap.stretched(rows)? } else { HeightMap.new(rows)? }
+        false
+    } catch { DetailError.BadTexture => true, _ => ? }
+}
+
+test "a height map is a full grid of numbers from 0 to 1" {
+    assert !is_bad_map([[0.0f64, 1.0], [0.5, 0.25]])?
+    assert is_bad_map([[0.0f64, 1.0]])? && is_bad_map([[0.0f64], [1.0]])? && is_bad_map([[0.0f64, 1.0], [0.5]])?
+    assert is_bad_map([[0.0f64, 1.1], [0.5, 0.5]])? && is_bad_map([[0.0f64, std.f64.NAN], [0.5, 0.5]])?
+    let m = HeightMap.stretched([[-3.0f64, 5.0], [1.0, 5.0], [-1.0, 3.0]])?
+    assert m.columns() == 2 && m.rows() == 3 && m.heights[2] == 0.5 && m.heights[4] == 0.25 && m.heights[1] == 1.0
+    assert is_bad_map([[2.0f64, 2.0], [2.0, 2.0]], true)? && is_bad_map([[2.0f64, std.f64.INFINITY], [2.0, 2.0]], true)?
+}
+
+test "a nozzle loses waves as long as two lines and keeps long ones" {
+    let part = cylinder(12.0, 20.0)?
+    let on = part.skin_at(v3(0.0, -12.0, 10.0), Z_AXIS)?
+    let n = Nozzle.standard()
+    let wave = texture_map(24, 4) { x, _ => 0.5 + 0.5 * std.f64.cos(std.f64.TAU * x) }?
+    // once around is 75.4 mm
+    for (copies, low, high) in [(94u64, 0.0f64, 0.15f64), (47, 0.6, 0.8), (12, 0.97, 1.0)] {
+        let p = n.texture(part.raised_texture(wave, on, .{ span: .Around(copies), height: 6.0, cell: 0.1, most_triangles: 200_000 })?, .Upright)
+        assert p.detail_left >= low && p.detail_left <= high && p.depth_shows && p.holds == (copies < 90)
+        assert near(p.overhang, 0.0, 1e-6)
+    }
+    // waves up the part: 0.54 mm high and 1.5 mm long lean out by 49 degrees, and less when longer
+    for (length, holds) in [(1.5f64, false), (3.0, true)] {
+        let up = texture_map(4, 96) { _, y => 0.5 + 0.5 * std.f64.cos(4.0 * std.f64.TAU * y) }?
+        let t = part.raised_texture(up, on, .{ span: .Width(8.0), height: 4.0 * length, cell: 0.1 })?
+        let p = n.texture(t, .Upright)
+        assert near(p.overhang, std.f64.atan(std.f64.PI * (0.6 - t.margin) / length) * 180.0 / std.f64.PI, 2.0) && p.holds == holds
+        assert n.texture(t, .Up).overhang == 0.0 && n.texture(t, .Up).holds
+    }
+}
