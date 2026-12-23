@@ -80,7 +80,8 @@ depend on `cad` by path. `examples/bracket/package.blood` shows the dependency.
 | `examples/bassinet/` | A doll bassinet on two leg frames, with checked fits |
 | `docs/design.md` | How the library is built, for contributors |
 | `docs/kernel.md` | How far to trust the kernel: evidence, limits and speed |
-| `verify/` | Compares the bassinet with measurements from brepjs |
+| `docs/parity.md` | What works compared with brepjs, and how to add a check |
+| `verify/` | Builds the bassinet and small models in brepjs too, and compares them |
 
 ## What it does
 
@@ -98,7 +99,14 @@ depend on `cad` by path. `examples/bracket/package.blood` shows the dependency.
 ## Checks
 
 `scripts/test.sh` runs every check in under a minute. It needs Node.js and npm
-for the comparison with brepjs, which is only a test tool.
+for the comparison with brepjs, which is only a test tool. On a new Ubuntu 24.04
+or 26.04, `sudo scripts/setup-ubuntu.sh` and then `scripts/setup-blood.sh`
+install what the checks need.
+
+Small models are built in BloodCAD and in brepjs, and their meshes are
+compared. Sketches with rules, overhangs and bed contact are only checked by
+tests in Blood. [docs/parity.md](docs/parity.md) lists the whole API of
+brepjs and how much of it works here.
 
 In 48,000 pairs of shapes chosen to break Booleans, no result had a wrong
 volume or an open surface. But 258 pairs gave a solid with folded or crossing
