@@ -152,11 +152,11 @@ cad.union(p: Solid, q: Solid)
 cad.cut(p: Solid, q: Solid)
 cad.intersect(p: Solid, q: Solid)
 solid.moved(m: Affine)
-cad.Loop.circle(radius) -> Loop  // outlines lie around the origin
-cad.Loop.rectangle(width, height) -> Loop
-cad.Loop.rounded_rectangle(width, height, radius) -> Loop  // a slot, if radius is half of height
+cad.Loop.circle(radius) -> Loop  // all lie around the origin
+cad.Loop.rectangle(width, height, ..) -> Loop  // or `.Corner(at)`
+cad.Loop.rounded_rectangle(width, height, radius, ..) -> Loop  // a slot if radius = height / 2
 cad.Loop.polygon(points: [V2]) -> Loop
-cad.Loop.polysides(radius, sides: u64, sagitta = 0.0) -> Loop  // radius to a corner, the first one on +y
+cad.Loop.polysides(radius, sides: u64, sagitta = 0.0) -> Loop  // radius to a corner, first on +y
 loop.drawing() -> Drawing
 cad.Path.start(at: V2) -> Path
 path.line_to(to: V2) -> ()
@@ -206,7 +206,7 @@ BoxPosition { Corner(V3), Center(V3) }
 DrillOptions { at: V3, axis: Direction = Z_AXIS, radius, depth: Option<f64> = .None, mouth: HoleMouth = .Plain }
 HoleMouth { Plain, Counterbore { radius, depth }, Countersink { radius, degrees } }
 ChamferSize { Even(f64), .. }
-PunchOptions { depth: Option<f64> = .None, .. }  // through everything without a depth
+PunchOptions { depth: Option<f64> = .None, .. }  // no depth: right through
 PlaneName { Xy, Yz, Zx, Xz, .. }  // `Xz` faces -y, `Yz` +x, `Zx` +y
 ```
 

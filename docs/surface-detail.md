@@ -121,8 +121,10 @@ engraved face then has no single shape, and is `Free`. A drawing on a cylinder g
 its smooth neighbors too, and so does a grip on any round face. On a cone and a ball a drawing
 bends in its own way, so it has to stay on that face.
 
-One drawing can go nearly all around a part, as long as it is shorter than `Skin.turn_length`. A whole turn is refused as
-`OverlapsItself`.
+On a barrel and on a cylinder one drawing may go nearly all the way around, such as a band with
+an opening of 0.3 mm. It has to be shorter than `Skin.turn_length`, or it is
+refused as `OverlapsItself`. For a pattern without
+ends use a grip or a texture with `.Around`.
 
 ## Free shapes
 
@@ -234,6 +236,19 @@ let grip = knob.gripped(side, .{ pattern: .Diamond(30.0), pitch: 2.0, depth: 0.6
 | `.Diagonal(30.0)` | Rise to the right by 30 degrees from the axis, or to the left with -30 |
 | `.Diamond(30.0)` | Both ways, with a pyramid between them |
 
+The grooves are V-shaped and meet in a sharp ridge, so `pitch` and `depth` set their angle: about
+120 degrees for a pitch of 2 mm and a depth of 0.6 mm. A grip leaves no flat land between them. For
+that, draw one groove and its land as a height map, and engrave it as a [texture](#textures):
+
+```blood
+// grooves of 90 degrees, 1.2 mm wide, one every 3 mm: 1 is the land and 0 the bottom
+let line: Vec<f64> = [((0.03 * (i.to_f64() + 0.5) - 1.5).abs() / 0.6).min(1.0) for i in 0u64..100]
+let groove = cad.HeightMap.new([line.clone(), line])?
+let ribbed = knob.engraved_texture(groove, side, .{ span: .Around(38), height: 20.0, relief: 0.6, cell: 0.15 })?
+```
+
+The rest of this section is about `gripped`:
+
 - The pattern closes around the part, so a whole number of grooves has to fit.
   `Grip` tells the number, and the pitch and lean that came out.
 - On a cone, a barrel or a ball the pitch changes with the distance from the axis.
@@ -283,15 +298,16 @@ let t = knob.raised_texture(map, side, .{ span: .Around(8), height: 12.0, relief
 - `.Width(20.0)` creates a patch. `.Around(8)` wraps around a cylinder, a cone, a sphere, or any
   face that `revolve` makes, with 8 tiled copies, which join seamlessly if the map's left and right
   edges match.
-- `fade: 3.0` tapers the relief over 3 mm from each edge, down to a step of `Texture.margin`.
+- `fade: 3.0` tapers the relief over 3 mm from each edge, down to the surface. Without a fade, the texture
+  ends in a small wall.
 - `cell` sets the resolution (0.4 mm by default). Finer map details are averaged, and
   `Texture.cell` reports the resulting cell size.
 - Cells merge into larger triangles where no height changes by more than the `tolerance`
   (0.01 mm by default). A tolerance of 0.03 mm makes a smaller file.
 - `most_triangles` caps the textured face of the finished part at 200,000 triangles by default; exceeding it fails
   with `TooFine`, so choose a coarser tolerance or a larger `cell`.
-- The entire texture stays at least 0.01 mm off the original surface, so its lowest points are never
-  flush with it. On a curved surface the offset grows by twice the `tolerance` and by how far the
+- The texture stays at least 0.01 mm off the original surface, so its lowest points are never
+  flush with it. Only where it runs out over a `fade` does it go through the surface. On a curved surface the offset grows by twice the `tolerance` and by how far the
   facets of the part lie below it: 0.05 mm by default, but 0.15 mm at a tolerance of 0.05 mm.
   `Texture.margin` reports it.
 - `read_height_map(png, .Brightness)` converts a color image by luminance, and
@@ -336,8 +352,43 @@ let (least, largest) = (relief.least_cell(), relief.largest_cell())   // 0.24 an
 - A raised texture cannot have `.Open` ends. Leave some space to the end of the part.
 - `TooDeep(place)` tells where the relief is deeper than the surface is round, so that it
   would fold into itself.
+- `models/vase/` is a whole model: a hollow vase of 100 mm with a picture in its wall, which a light
+  inside shows. It takes about 60,000 triangles. For your own picture, read it with `read_height_map`.
 - A patch on a ball shrinks away from its place, as a drawing does. One on a cone or a cylinder
   is true to its size everywhere.
+
+### A loft, a sweep or a shade
+
+A texture also goes on a [free surface](freeform.md). The solid does not know its surface there,
+so keep the surface, make the solid from it, and lay the skin on the surface:
+
+```blood
+let shade = cad.FreeSurface.along(9, 48, .{ closed_rows: true }) { u, v =>
+    let (s, c) = cad.sin_cos_degrees(360.0 * u)
+    let (wave, _) = cad.sin_cos_degrees(360.0 * 4.0 * u)
+    let radius = 20.0 + 2.0 * wave * v
+    cad.v3(radius * c, radius * s, 40.0 * v)
+}?
+let on = shade.whole_skin()?
+let lamp = shade.with_thickness(3.0, .Back)?.engraved_free_texture(waves, on, .{
+    span: .Around(6), height: on.size().y, relief: 1.2, low: .Open, high: .Open
+})?
+let narrow = lamp.least_cell()   // 0.36 mm wide, and largest_cell() is 0.4 mm wide
+```
+
+- `whole_skin` covers all of the surface, and `skin_at(along, up)` takes a place by its shares of the
+  way, from 0 to 1, as `spot` does. The right of the map runs along the rows, seen from outside.
+  Where the surface ends in a curved edge, make the texture 0.03 mm smaller than `size`.
+- `size` has the lengths of the row and of the column through the place. On those two lines the map is
+  true to its size. Elsewhere it gets longer or shorter both ways, since no sheet fits such a surface.
+  `Texture.scale` has the factors of the least and the largest cell, and how far a cell leans out of
+  its right angle.
+- For the other face of a wall, name its `height` over the surface. With `with_thickness(3.0, .Back)`
+  the inside of the shade is `shade.whole_skin(-3.0)`.
+- For a loft use `FreeSurface.loft`, and for a sweep `FreeSurface.sweep` or `sweep_between`. The solids
+  of `loft_shaped` can lie farther from these surfaces. More than 0.1 mm is refused with `OffFace` or
+  `NoFace`.
+- `Creased(place)` tells where the surface has a sharp edge. A texture fits beside it, not over it.
 
 ## What a nozzle can print
 
@@ -382,6 +433,7 @@ Errors about a drawing carry the place on the part where it does not fit, in mm.
 | `OverlapsItself(place)` | The drawing exceeds one full wrap. `Skin.turn_length` returns the circumference |
 | `AreasMeet(place)` | Two regions overlap, or collide once wrapped |
 | `TooDeep(place)` | The feature reaches the axis or center of the part, or folds into itself over a sharp bend, or a freeform surface ends too early for an inlay of that depth. For `pierced`, solid material extends all the way to the axis |
+| `Creased(place)` | A texture reaches over a sharp edge of a free surface |
 | `ThroughWall` | The cut reaches or exceeds the specified `wall` thickness |
 | `OffFace(place)` | The drawing crosses an edge, hole, or step, or exits the opposite side. On a coarse hole, this can also happen if the height stays below the chordal facets |
 | `Blocked(place)` | Extra material lies over the region or closely behind a hole wall where the cut would hit it |
@@ -389,7 +441,7 @@ Errors about a drawing carry the place on the part where it does not fit, in mm.
 | `TooSteep(place)` | The surface slopes too steeply for projection, the drawing wraps too far around a sphere, or it reaches a place on a turned face that is 1.25 times wider or narrower |
 | `CannotUnroll` | A freeform surface (project instead), or an unrolled edge on a sphere or a bulging face |
 | `AcrossCut` | The face boundary winds back and forth across the unwrap seam. Choosing another origin point moves that seam |
-| `CannotClose` | A grip, a wrapped texture, or `whole_skin_at` on a flat face |
+| `CannotClose` | A grip, a wrapped texture, or `whole_skin_at` on a flat face, or a free surface whose rows do not close |
 | `BadTexture` | A height map with uneven rows or values outside 0 to 1, or a texture with no size or with a `fade` over more than half of it |
 | `BadPitch`, `BadBand`, `BadLean` | Fewer than 6 grooves, run-outs longer than the band, or an angle outside 5 to 85 degrees |
 | `NoFace`, `NoDirection` | The point does not lie on a single face, or "up" points off the surface |

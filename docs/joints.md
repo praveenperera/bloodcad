@@ -22,6 +22,7 @@ fn case() -> cad.Joint fails { cad.ShapeError, cad.JointError, cad.MotionError, 
 | --- | --- | --- |
 | `pin_hinge` | Two leaves and a pin, or a piece of wire. Folds by 180 degrees | All three lie flat |
 | `print_in_place_hinge` | The same in one print, with cones for a pin | Flat and open |
+| `flat_hinge` | Two flat bars that turn beside each other, in one print. The pin is widest halfway up, and its socket is open for the other bar | Flat, at the angle `at` |
 | `snap_fit` | A beam with a hook, and a housing with a ledge | On their sides, so that layers run along the beam |
 | `snap_tongue` | A tongue with a hook for your own plate, and its window for your own wall | As your part does. The hook hangs over a little, and the top of the window is a bridge |
 | `snap_ring` | A plug with a bead, and a cap with a groove | Upright, the cap with its opening up |
@@ -117,6 +118,29 @@ fn cabinet() -> cad.Joint fails { cad.ShapeError, cad.JointError, cad.MotionErro
     whole
 }
 ```
+
+### `flat_hinge`
+
+```blood
+/// The arm of a lamp with a joint in its middle, printed flat and in one piece
+fn folding_arm() -> cad.Joint fails { cad.ShapeError, cad.JointError, cad.MotionError, cad.JointFault } {
+    let j = cad.flat_hinge(cad.FlatHingeSpec {
+        pin: 16.0, neck: 6.0, width: 10.0, reach: 20.0, thickness: 8.0, from: 0.0, to: 80.0, clearance: 0.3,
+    })?
+    // your own parts overlap the bars, and are not in the way at 80 degrees
+    let foot = cad.box(40.0, 10.0, 8.0, .Corner(cad.v3(-55.0, -5.0, 0.0)))?
+    let arm = cad.box(60.0, 10.0, 8.0, .Corner(cad.v3(15.0, -5.0, 0.0)))?
+    let whole = j.join_first(foot)?.join_second(arm)?
+    whole.check()?
+    whole
+}
+```
+
+Angles are those of the second bar, where 0 is straight on. The range from `from` to `to` cannot be wider than about 90
+degrees, as the pin slips out of a socket that is open too far. A thicker `pin` or a narrower `neck` gives more:
+the error `NoHold` says that the range is too wide, or the `grip` too small. For a chain or a clamp with several of them,
+move the halves of each hinge to its axis and join those that belong to one bar, as `lock_clamp` in
+`models/ladder/level7.blood` does. Then check all bars together with a `Motion`.
 
 ### `snap_fit`
 
