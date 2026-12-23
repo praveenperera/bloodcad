@@ -428,3 +428,35 @@ test "repair turns around the one surface that faces the wrong way" {
         assert voxel_miss(s, 1216.0) < 0.01
     }
 }
+
+test "sharp edges and gaps are rounded off, not refused" {
+    provide { std.tasks.PoolTasks } {
+        for angle in [12.0f64, 20.0, 24.0, 40.0] {
+            let half = 20.0 * std.f64.tan(angle * std.f64.PI / 360.0)
+            let wedge = extrude(Profile.new(Loop.polygon([v2(0.0, 0.0), v2(20.0, -half), v2(20.0, half)])?)?, 6.0)?
+            for turn in [0.0f64, 17.0, 45.0] {
+                let part = wedge.moved(Affine.turn_z(turn).then(Affine.turn_x(turn)))?
+                for cell in [0.8f64, 0.5, 0.3] {
+                    let s = part.to_field(Sampling.cell(cell)?)?.to_solid()?
+                    assert voxel_sound(s)
+                    assert voxel_miss(s, part.volume()) < 0.12 * cell
+                }
+            }
+        }
+        let ball = sphere(40.0, .{ at: v3(0.0, 0.0, -39.0) })?
+        let lens = intersect(ball, sphere(40.0, .{ at: v3(0.0, 0.0, 39.0) })?)?
+        for cell in [0.5f64, 0.2] {
+            assert voxel_miss(lens.to_field(Sampling.cell(cell)?)?.to_solid()?, lens.volume()) < 0.15 * cell
+        }
+        // a rod sunk a little into a plate leaves a narrow gap on both sides
+        let rod = union(centered(16.0, 16.0, 4.0)?, cylinder(5.0, 10.0, .{ at: v3(0.0, 0.0, 6.9), axis: X_AXIS, centered: true })?)?
+        for cell in [0.8f64, 0.5, 0.25] {
+            let grown = rod.voxel_offset(1.0, Sampling.cell(cell)?)?
+            assert voxel_sound(grown)
+            assert near(grown.bounds().high.z, 12.9, 0.05)
+        }
+        // faces that hardly meet at an angle are a wall
+        let blade = extrude(Profile.new(Loop.polygon([v2(0.0, 0.0), v2(20.0, -0.4), v2(20.0, 0.4)])?)?, 12.0)?
+        assert (try blade.to_field(Sampling.cell(0.5)?)).err() == .Some(ImplicitError.TooThin)
+    }
+}

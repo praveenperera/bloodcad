@@ -5,8 +5,21 @@ namespace cad
 // the surface are looked at too
 
 /// Around a point on the surface, this many cells in each direction hold both air and material, unless
-/// the grid lost a part. Edges of 60 degrees and the points of cones of 50 degrees need no more
+/// the grid lost a part. Edges of 30 degrees and more need no more
 const SEEN_NEAR: i64 = 3
+/// The same around the end of a sharper edge or gap, which is thinner than a cell for longer. Eight degrees
+/// need this many
+const SEEN_SHARP: i64 = 8
+/// Two faces whose normals have a product below this meet in a sharp edge or gap, about 26 degrees or less
+const SHARP: f64 = -0.9
+/// Below this they count as parallel, about 8 degrees or less. They make a wall, which must not vanish.
+/// Faces at a wider angle make an edge, and rounding its end off is all that a grid can do
+const PARALLEL: f64 = -0.99
+/// Thinner bars, in cells, may come out as a row of beads even where samples hit them
+///
+/// A bar along the diagonal of the cells is the worst case. Around one sample in its middle, the next ones
+/// lie at the square root of 2/3
+const BAR_BREAKS: f64 = 1.64
 /// Surface points are looked at in this many groups, which run at the same time
 const POINT_GROUPS: u64 = 256
 
@@ -49,7 +62,7 @@ needs { std.tasks.Tasks } {
 
 /// Whether some line passes a wall or a gap between two samples
 ///
-/// The lines also clip sharp edges this way. Only two faces that nearly oppose each other make a wall
+/// The lines also clip sharp edges this way, so only two faces that are nearly parallel count
 fn Facets.loses_wall(f: Facets, lines: FacetHits, search: LostSearch, d: u64) -> bool {
     let g = search.grid
     let row = [g.x, g.y, g.z][(d + 1) % 3]
@@ -72,7 +85,7 @@ fn Facets.loses_wall(f: Facets, lines: FacetHits, search: LostSearch, d: u64) ->
             let u = g.first.part((d + 1) % 3) + (r % row).to_f64() * g.cell
             let v = g.first.part((d + 2) % 3) + (r / row).to_f64() * g.cell
             let middle = if d == 0 { v3(at, u, v) } else if d == 1 { v3(v, at, u) } else { v3(u, v, at) }
-            if search.near.has(middle) && f.opposed(a.triangle, b.triangle) { return true }
+            if search.near.has(middle) && f.facing(a.triangle, b.triangle) < PARALLEL { return true }
         }
     }
     false
@@ -109,15 +122,19 @@ fn Facets.loses_point(f: Facets, values: [f32], search: LostSearch, group: u64) 
             for i in begin.to_u64()..=end.to_u64() {
                 let p = first.plus(side.times((i.to_f64() + 0.5) / steps))
                 let seen = search.seen(values, p, 1)
-                if seen == .Both || seen == .Unknown { continue }
-                if search.skin == .Closed && search.seen(values, p, SEEN_NEAR) == seen {
-                    // a face inside of the material is no loss
+                if seen == .Unknown { continue }
+                let reach = SEEN_NEAR
+                for side in [-1.0f64, 1.0] {
+                    // a slanted edge can hide between the samples up to a thickness of 1.7 cells
+                    let .Some(o) = f.opposite(t, p, side * 2.0 * cell, mut stack) else { continue }
+                    if o.product < SHARP { reach = SEEN_SHARP }
+                    if o.product < PARALLEL && o.gap < BAR_BREAKS * cell && search.near.has(o.middle) && f.breaks_up(t, o, cell, mut stack) { return true }
+                }
+                if seen == .Both { continue }
+                // every triangle of closed shells ends the material, unless it lies inside of another shell
+                if search.skin == .Closed && search.seen(values, p, SEEN_NEAR) == seen && search.seen(values, p, reach) == seen {
                     let step = f.normal(t).times(cell * 1e-3)
                     if f.encloses(p.plus(step), mut stack) != f.encloses(p.minus(step), mut stack) { return true }
-                }
-                for side in [-1.0f64, 1.0] {
-                    let .Some(middle) = f.thin_at(t, p, side * cell, mut stack) else { continue }
-                    if f.encloses(middle, mut stack) != (seen == .Material) { return true }
                 }
             }
         }
@@ -127,6 +144,64 @@ fn Facets.loses_point(f: Facets, values: [f32], search: LostSearch, group: u64) 
 
 /// Whether a place lies in the material
 fn Facets.encloses(f: Facets, p: V3, mut stack: Vec<u64>) -> bool { f.winding(p, mut stack).abs() > 0.5 }
+
+/// Walls thinner than this many cells may come out in pieces, even where samples hit them
+///
+/// Hits next to each other along a diagonal do not join. A wall along the grid has none of those. It is whole
+/// or falls between the samples, and the lines of samples tell
+fn wall_breaks(n: V3) -> f64 {
+    let (x, y, z) = (n.x.abs(), n.y.abs(), n.z.abs())
+    if x.max(y).max(z) > 1.0 - 1e-6 { 0.0 } else { x + y + z - x.min(y).min(z) }
+}
+
+/// Whether the two faces belong to a wall or bar, or to a gap or hole, that cells of this size may break up
+///
+/// It has to go on for a cell to all sides, or for a bar in both directions, as ends get rounded anyway. A rib
+/// or groove on something larger is no bar, since nothing closes it on one side
+fn Facets.breaks_up(f: Facets, t: u64, o: Opposite, cell: f64, mut stack: Vec<u64>) -> bool {
+    let inside = f.encloses(o.middle, mut stack)
+    let n = f.normal(t)
+    for k in 0..3u64 {
+        let edge = f.triangles[t][(k + 1) % 3].minus(f.triangles[t][k])
+        if edge.len() == 0.0 { continue }
+        let step = edge.unit().times(cell)
+        if f.encloses(o.middle.plus(step), mut stack) != inside || f.encloses(o.middle.minus(step), mut stack) != inside { continue }
+        let side = n.cross(edge.unit())
+        let over = side.times(cell)
+        if f.encloses(o.middle.plus(over), mut stack) == inside && f.encloses(o.middle.minus(over), mut stack) == inside {
+            if o.gap < wall_breaks(n) * cell { return true }
+            continue
+        }
+        let width = 0.0
+        for way in [side, side.times(-1.0), n, n.times(-1.0)] {
+            // faces inside of other shells do not end the material, so only a place beyond counts
+            let far = std.f64.INFINITY
+            if f.crossed(o.middle, way.times(BAR_BREAKS * cell), mut stack) is .Some(hit) {
+                let reach = hit.0 * BAR_BREAKS * cell
+                if f.encloses(o.middle.plus(way.times(reach + 1e-3 * cell)), mut stack) != inside { far = reach }
+            }
+            // the last two ways are across the faces that are known to be close
+            width += far
+            if width == std.f64.INFINITY { break }
+        }
+        if width < BAR_BREAKS * cell + o.gap * 1.01 && o.gap < BAR_BREAKS * cell { return true }
+    }
+    false
+}
+
+/// How many samples within `reach` cells of one lie below `level`, or above it for a `side` of -1
+fn VoxelGrid.count_past(g: VoxelGrid, values: [f32], level: f64, side: f64, at: (u64, u64, u64), reach: u64) -> u64 {
+    let count: u64 = 0
+    let (columns, rows, layers) = (samples_near(at.0, reach, g.x), samples_near(at.1, reach, g.y), samples_near(at.2, reach, g.z))
+    for z in layers.0..layers.1 { for y in rows.0..rows.1 { for x in columns.0..columns.1 {
+        if side * (values[(z * g.y + y) * g.x + x].to_f64() - level) < 0.0 { count += 1 }
+    } } }
+    count
+}
+
+fn samples_near(at: u64, reach: u64, count: u64) -> (u64, u64) {
+    (if at > reach { at - reach } else { 0 }, if at + reach < count { at + reach + 1 } else { count })
+}
 
 /// What the samples show in the cell of a place and `reach` cells around it
 fn LostSearch.seen(s: LostSearch, values: [f32], p: V3, reach: i64) -> Seen {
@@ -151,13 +226,23 @@ fn LostSearch.seen(s: LostSearch, values: [f32], p: V3, reach: i64) -> Seen {
     if air { .Air } else { .Material }
 }
 
-/// The middle between a place on triangle `t` and the face that opposes it no farther than `limit` away,
-/// in front of the triangle or, for a limit below zero, behind it
-fn Facets.thin_at(f: Facets, t: u64, p: V3, limit: f64, mut stack: Vec<u64>) -> Option<V3> {
+/// What lies across a wall or gap: how far, the place halfway, and the product of both normals
+@derive(Copy) struct Opposite { gap: f64, middle: V3, product: f64 }
+
+/// The nearest face no farther than `limit` from a place on triangle `t`, in front of the triangle or, for a
+/// limit below zero, behind it
+fn Facets.opposite(f: Facets, t: u64, p: V3, limit: f64, mut stack: Vec<u64>) -> Option<Opposite> {
     let way = f.normal(t).times(limit)
+    let .Some(hit) = f.crossed(p, way, mut stack) else { return .None }
+    .Some(Opposite { gap: hit.0 * limit.abs(), middle: p.plus(way.times(hit.0 / 2.0)), product: f.facing(t, hit.1) })
+}
+
+/// The first triangle that a straight path from `p` passes through, and the share of the path up to it
+fn Facets.crossed(f: Facets, p: V3, way: V3, mut stack: Vec<u64>) -> Option<(f64, u64)> {
     let box = Bounds.of([p, p.plus(way)])
+    let least = LEVEL / way.len()
+    let found: Option<(f64, u64)> = .None
     let nearest: f64 = 1.0
-    let facing: Option<u64> = .None
     stack.clear()
     stack.push(0)
     while stack.try_pop() is .Some(i) {
@@ -166,10 +251,10 @@ fn Facets.thin_at(f: Facets, t: u64, p: V3, limit: f64, mut stack: Vec<u64>) -> 
             .Leaf { first, count } => {
                 for k in first..(first + count) {
                     let .Some(at) = facet_crossing(f.triangles[k], p, way) else { continue }
-                    // a doubled triangle is no wall
-                    if at * limit.abs() > LEVEL && at < nearest {
+                    // the path starts on a triangle, and a doubled one is no wall
+                    if at > least && at < nearest {
                         nearest = at
-                        facing = .Some(k)
+                        found = .Some((at, k))
                     }
                 }
             }
@@ -179,8 +264,7 @@ fn Facets.thin_at(f: Facets, t: u64, p: V3, limit: f64, mut stack: Vec<u64>) -> 
             }
         }
     }
-    let .Some(k) = facing else { return .None }
-    if f.opposed(t, k) { .Some(p.plus(way.times(nearest / 2.0))) } else { .None }
+    found
 }
 
 /// How far along `way` a line from `p` passes through a triangle (Möller and Trumbore 1997)
@@ -197,8 +281,8 @@ fn facet_crossing(t: [V3; 3], p: V3, way: V3) -> Option<f64> {
     if u < 0.0 || v < 0.0 || u + v > 1.0 { .None } else { .Some(ac.dot(q) / det) }
 }
 
-/// Whether two triangles nearly face away from each other or toward each other
-fn Facets.opposed(f: Facets, a: u64, b: u64) -> bool { f.normal(a).dot(f.normal(b)) < -0.9 }
+/// The product of the normals, -1 where two triangles face away from each other or toward each other
+fn Facets.facing(f: Facets, a: u64, b: u64) -> f64 { f.normal(a).dot(f.normal(b)) }
 
 fn Facets.normal(f: Facets, t: u64) -> V3 {
     let o = f.triangles[t][0]

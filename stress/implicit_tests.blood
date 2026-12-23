@@ -113,6 +113,8 @@ test "bars in any direction stay whole or are refused" {
                     let s = f.to_solid()?
                     kept += 1
                     worst = worst.max(implicit_gap(part, s, 0.2)? / cell)
+                    // no bar comes out as a row of beads
+                    assert s.shell_count() == part.shell_count()
                 }
                 .Err(_) => {
                     refused += 1
@@ -121,7 +123,7 @@ test "bars in any direction stay whole or are refused" {
                 }
             }
         }
-        assert kept > 50 && refused > 10
+        assert kept > 35 && refused > 10
         // a bar that ends early would be off by more
         assert worst < 1.6
     }
