@@ -246,3 +246,29 @@ test "a wall that runs back over itself is refused and not cut short" {
     let back = FreeSurface.loft(rings, .{ start: .Along(Z_AXIS.reversed()), bulge: 100.0 })?
     assert (try back.filled()).err() is .Some(.Pinched { .. })
 }
+
+test "a wall that runs back for a short way only is refused too" {
+    // on 2 m the first runs back for 0.03 mm and the second for 0.0003 mm
+    for f in [(3.1837228418969072f64, 2.8093703547145803f64), (3.0001, 3.0001)] {
+        let s = FreeSurface.loft([loft_ring(0.0, 10.0, 0.0)?, loft_ring(0.0, 10.0, 2000.0)?], .{ start: .Leaning(0.0), end: .Leaning(0.0), start_pull: f.0, end_pull: f.1 })?
+        assert (try s.filled()).err() is .Some(.Pinched { .. })
+        assert (try s.with_thickness(1.0, .Back)).err() is .Some(.Pinched { .. })
+    }
+    // this one gets slow in the middle and goes on
+    let slow = FreeSurface.loft([loft_ring(0.0, 10.0, 0.0)?, loft_ring(0.0, 10.0, 2000.0)?], .{ start: .Leaning(0.0), end: .Leaning(0.0), start_pull: 2.9, end_pull: 2.9 })?
+    assert slow.filled()?.bounds().high.z == 2000.0
+}
+
+test "a surface that turns back right between two of its pieces is refused" {
+    let there: Vec<Vec<V3>> = [[v3(10.0 * c.to_f64(), 0.0, h) for c in 0u64..3] for h in [0.0f64, 6.0, 10.0, 6.0, 0.0]]
+    assert (try FreeSurface.through(there)?.with_thickness(1.0)).err() is .Some(.Pinched { .. })
+}
+
+/// A straight curve of two control points with a weight of 2
+fn fold_line(p: V3, q: V3) -> Vec<FreePole> { [FreePole { at: p.times(2.0), weight: 2.0 }, FreePole { at: q.times(2.0), weight: 2.0 }] }
+
+test "a path that goes straight back where two curves meet is a fold and a sharp corner is none" {
+    let tip = v3(5.0, 0.0, 0.0)
+    assert fold_on([fold_line(ORIGIN, tip), fold_line(tip, ORIGIN)]) == .Some(tip)
+    assert fold_on([fold_line(ORIGIN, tip), fold_line(tip, v3(0.0, 0.1, 0.0))]) is .None
+}
