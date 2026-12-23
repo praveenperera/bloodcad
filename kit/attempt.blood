@@ -288,6 +288,7 @@ fn attempt(chosen: Chosen, printer: Printer) -> Attempt needs { Builder } {
         cad.FrameError.Nothing => .Stopped(told(cad.FrameError.Nothing))
         cad.FrameError.Shape(e) => .Stopped(told(cad.FrameError.Shape(e)))
         cad.TrimmedError.BrokenOutline { face } => .Stopped(told(cad.TrimmedError.BrokenOutline { face }))
+        cad.TrimmedError.NoCorner { edge } => .Stopped(told(cad.TrimmedError.NoCorner { edge }))
         cad.TrimmedError.OpenEdge(at) => .Stopped(told(cad.TrimmedError.OpenEdge(at)))
         cad.TrimmedError.BadEdge(at) => .Stopped(told(cad.TrimmedError.BadEdge(at)))
         cad.TrimmedError.NoPlainSurface { face } => .Stopped(told(cad.TrimmedError.NoPlainSurface { face }))

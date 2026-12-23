@@ -19,9 +19,13 @@ fn Round.widths(r: Round, back: bool) -> str {
         let (start, end) = if back { (p.end, p.start) } else { (p.start, p.end) }
         // the bottom that a drill leaves
         if r.hollow && end < SAME && n > 1 { continue }
-        let length = p.length() + (if n == 1 { r.high() - r.low() - p.length() } else { 0.0 })
-        out.push(if r.slot is .Some((long, v)) { "${short(start)} wide, ${short(long)} long along ${line(v)} and ${short(length)} deep" }
-            else if start == end { "${short(start)} wide and ${short(length)} $word" } else { "a cone from ${short(start)} to ${short(end)} wide and ${short(p.length())} $word" })
+        // with a chamfer the only piece still has the whole length
+        let from = if n == 1 || p.from == r.low() { r.start() } else { p.from }
+        let to = if n == 1 || p.to == r.high() { r.end() } else { p.to }
+        let is_uneven = (from == r.low() && r.low_rim is .Uneven) || (to == r.high() && r.high_rim is .Uneven)
+        let length = "${if is_uneven { "up to " } else { "" }}${short(to - from)}"
+        out.push(if r.slot is .Some((long, v)) { "${short(start)} wide, ${short(long)} long along ${line(v)} and $length deep" }
+            else if start == end { "${short(start)} wide and $length $word" } else { "a cone from ${short(start)} to ${short(end)} wide and $length $word" })
     }
     if most < n {
         let (least, wide): (f64, f64) = (std.f64.INFINITY, 0.0)
@@ -29,7 +33,7 @@ fn Round.widths(r: Round, back: bool) -> str {
             least = least.min(r.pieces[i].start).min(r.pieces[i].end)
             wide = wide.max(r.pieces[i].start).max(r.pieces[i].end)
         }
-        out.push("${n - most} more steps, all between ${short(least)} and ${short(wide)} wide, ${short(r.high() - r.low())} $word in all")
+        out.push("${n - most} more steps, all between ${short(least)} and ${short(wide)} wide, ${short(r.end() - r.start())} $word in all")
     }
     "${std.text.join(out, ", then ")}${if n < r.pieces.len() && !(n + 1 == r.pieces.len() && r.has_drill_tip()) { ", chamfered" } else { "" }}"
 }
@@ -54,7 +58,7 @@ fn Round.told(r: Round) -> (str, str, cad.V3, cad.V3) {
     let v = r.axis.direction.vector()
     // a hole counts from where it opens, and a shaft from where it ends
     let back = r.high_end.points() > r.low_end.points()
-    let (first, last) = if back { (r.place(r.high()), r.place(r.low())) } else { (r.place(r.low()), r.place(r.high())) }
+    let (first, last) = if back { (r.place(r.end()), r.place(r.start())) } else { (r.place(r.start()), r.place(r.end())) }
     let kind = if !r.hollow { if r.pieces.any({ p => p.length() >= p.start.max(p.end) }) || r.high() - r.low() >= r.widest() { "shaft" } else { "disc" } }
         else if r.inside == .Core { "round groove" }
         else if r.slot is .Some(_) { "slot" }
@@ -64,7 +68,8 @@ fn Round.told(r: Round) -> (str, str, cad.V3, cad.V3) {
         "${ends_words(mouth, bottom, v.times(if back { 1.0 } else { -1.0 }))}${if r.inside == .Post { ", with something standing in it" } else { "" }}"
     }
     let part = if r.share < 0.98 { ", round for ${short(360.0 * r.share)} of 360 degrees" } else { "" }
-    (kind, "${r.widths(back)}, $ends$part", first, last)
+    let sloped = if r.low_rim is .Sloped(_) || r.high_rim is .Sloped(_) { ", measured on its axis as it ends on a slope" } else { "" }
+    (kind, "${r.widths(back)}$sloped, $ends$part", first, last)
 }
 
 /// How a hole opens toward `v` and what is at its other end. It is only through when nothing of the body follows
@@ -219,7 +224,7 @@ fn flat_features(s: cad.Solid) -> Vec<Feature> {
         let .Some(.Flat { through, outward }) = s.surface(cad.FaceNumber { index: f }) else { continue }
         let .Some(b) = boxes[f] else { continue }
         let v = outward.vector()
-        let own: Vec<Rim> = [r.clone() for r in rims if r.v.dot(v).abs() > 1.0 - 1e-9 && r.at.minus(through).dot(v).abs() < SAME]
+        let own: Vec<Hoop> = [r.clone() for r in rims if r.v.dot(v).abs() > 1.0 - 1e-9 && r.at.minus(through).dot(v).abs() < SAME]
         let b = rounded_out(b, own)
         out.push(Feature { text: "flat face toward ${way(v)}, about ${about(areas[f])} mm2, from ${place(b.low)} to ${place(b.high)}", worth: areas[f] })
     }

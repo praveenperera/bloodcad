@@ -234,3 +234,11 @@ test "a ring that runs against all its neighbors is turned around" {
     let _ = open.faces.try_pop()
     assert (try open.with_outlines_agreeing().to_solid()).err() is .Some(TrimmedError.OpenEdge(_))
 }
+
+test "an edge that no face uses is checked too" {
+    let b = trimmed_block()
+    let n = b.edges.len()
+    b.edges.push(TrimmedEdge { from: 99, to: 99, curve: .Line })
+    assert (try b.to_solid()).err() == .Some(TrimmedError.NoCorner { edge: n }) && (try b.off()).err() == .Some(TrimmedError.NoCorner { edge: n })
+    assert (try (move b).sewn(1e-5).to_solid()).err() == .Some(TrimmedError.NoCorner { edge: n })
+}

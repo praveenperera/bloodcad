@@ -2,8 +2,11 @@ namespace cad
 
 /// The body with one number for all corners within `reach` of each other, and one edge for those that run alike
 ///
-/// Some programs give every face its own corners and edges, so the faces hang together by their places only
+/// Some programs give every face its own corners and edges, so the faces hang together by their places only. A body with
+/// numbers that lead nowhere stays as it is
 pub fn TrimmedBody.sewn(move b: TrimmedBody, reach: f64) -> TrimmedBody {
+    let (corners, edges) = (b.corners.len(), b.edges.len())
+    if b.edges.any({ e => std.num.max(e.from, e.to) >= corners }) || b.faces.any({ f => f.outlines.any({ o => o.any({ u => u.edge >= edges }) }) }) { return b }
     let order: Vec<u64> = [i for i in 0..b.corners.len()]
     order.sort_by { i, j => if b.corners[i].x < b.corners[j].x { Ordering.Less } else if b.corners[i].x > b.corners[j].x { Ordering.Greater } else { i.cmp(j) } }
     let first = Vec.from_fn<u64>(b.corners.len()) { i => i }

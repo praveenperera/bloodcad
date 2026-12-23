@@ -148,11 +148,11 @@ fn Round.look(mut r: Round, s: cad.Solid, parts: [bool]) {
     let back = [Pass { at: -p.at, enters: !p.enters } for p in ahead]
     back.reverse()
     let is_plain = r.slot is .None && r.inside == .Empty
-    r.low_end = mouth(free_after(back, beyond - low), beyond, is_plain && sight.count_at(angles, at_low, low - beyond) > 0)
-    r.high_end = mouth(free_after(ahead, high + beyond), beyond, is_plain && sight.count_at(angles, at_high, high + beyond) > 0)
+    r.low_end = mouth(free_after(back, beyond - low), beyond + r.start() - low, is_plain && sight.count_at(angles, at_low, low - beyond) > 0)
+    r.high_end = mouth(free_after(ahead, high + beyond), beyond + high - r.end(), is_plain && sight.count_at(angles, at_high, high + beyond) > 0)
 }
 
-/// `free` counts from a place that lies `beyond` the end
+/// `free` counts from a place that lies `beyond` the end on the axis
 fn mouth(free: Option<f64>, beyond: f64, narrow: bool) -> Mouth {
     let .Some(d) = free else { return .Open { narrow, free: .None } }
     if d == 0.0 { .Shut } else { .Open { narrow, free: .Some(d + beyond) } }

@@ -31,8 +31,10 @@ pub struct TrimmedFace { pub surface: Surface, pub outlines: Vec<Vec<EdgeUse>> }
 
 /// Why a `TrimmedBody` is not a solid. Faces count from 0
 @derive(Copy, Eq, std.Show) pub enum TrimmedError {
-    /// An outline names an edge or a corner that is not there, or the next edge starts elsewhere than the last one ended
+    /// An outline names an edge that is not there, or the next edge starts elsewhere than the last one ended
     BrokenOutline { face: u64 }
+    /// The edge with this number, from 0, names a corner that is not there
+    NoCorner { edge: u64 }
     /// The edge that starts here does not have a face on both sides, equally often each way
     OpenEdge(V3)
     /// The curve of the edge that starts here does not lead to its other corner
@@ -167,12 +169,12 @@ fn TrimmedWork.point(mut w: TrimmedWork, p: V3) -> u64 {
 
 /// Every outline is closed, and every edge has a face on each side
 fn TrimmedBody.check_edges(b: TrimmedBody) fails { TrimmedError } {
+    for i in 0..b.edges.len() { if std.num.max(b.edges[i].from, b.edges[i].to) >= b.corners.len() { fail .NoCorner { edge: i } } }
     let seen: Vec<(u64, u64)> = Vec.filled(b.edges.len(), (0u64, 0u64))
     for f in 0..b.faces.len() {
         for o in b.faces[f].outlines {
             for u in o {
                 if u.edge >= b.edges.len() { fail .BrokenOutline { face: f } }
-                if b.edges[u.edge].from >= b.corners.len() || b.edges[u.edge].to >= b.corners.len() { fail .BrokenOutline { face: f } }
             }
         }
         // two faces may meet right on the seam of a third one, so seams do not count

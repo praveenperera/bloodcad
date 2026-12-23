@@ -9,6 +9,9 @@ struct Round {
     /// A hole, which has its material around it
     hollow: bool
     pieces: Vec<Piece>
+    /// Where the first and the last piece end
+    low_rim: Rim
+    high_rim: Rim
     /// How it ends. A shaft is shut where the body goes on
     low_end: Mouth
     high_end: Mouth
@@ -34,7 +37,10 @@ const SAME: f64 = 1e-3
 const PARTS: u64 = 72
 
 /// A round face while its triangles are looked at
-struct RoundFace { axis: cad.Axis, hollow: bool, radius: f64, degrees: f64, low: f64, high: f64, parts: Vec<bool> }
+///
+/// `places` are its corners, with the direction from the axis in x and y and the place along it in z. `lows` and `highs`
+/// are where it starts and ends in the middle of each part of the circle
+struct RoundFace { axis: cad.Axis, hollow: bool, radius: f64, degrees: f64, low: f64, high: f64, parts: Vec<bool>, places: Vec<cad.V3>, lows: Vec<f64>, highs: Vec<f64> }
 
 /// Two directions at a right angle to one, and to each other
 fn sides_of(d: cad.V3) -> (cad.V3, cad.V3) {
@@ -73,7 +79,7 @@ fn round_faces(s: cad.Solid) -> Vec<RoundFace> {
             }
         }
         row.push(.Some(faces.len()))
-        faces.push(RoundFace { axis, hollow, radius, degrees, low: std.f64.INFINITY, high: -std.f64.INFINITY, parts: Vec.filled(PARTS, false) })
+        faces.push(RoundFace { axis, hollow, radius, degrees, low: std.f64.INFINITY, high: -std.f64.INFINITY, parts: Vec.filled(PARTS, false), places: [], lows: Vec.filled(PARTS, std.f64.INFINITY), highs: Vec.filled(PARTS, -std.f64.INFINITY) })
     }
     let (points, corners, numbers) = (s.points(), s.corners(), s.face_numbers())
     for t in 0..numbers.len() {
@@ -81,21 +87,36 @@ fn round_faces(s: cad.Solid) -> Vec<RoundFace> {
         let axis = faces[i].axis
         let v = axis.direction.vector()
         let (x, y) = sides_of(v)
-        let turns: Vec<f64> = []
+        let (turns, along): (Vec<f64>, Vec<f64>) = ([], [])
         for k in 0u64..3 {
             let d = points[corners[3 * t + k]].minus(axis.through)
             faces[i].low = faces[i].low.min(d.dot(v))
             faces[i].high = faces[i].high.max(d.dot(v))
             // the tip of a cone is at no angle
-            if std.f64.hypot(d.dot(x), d.dot(y)) > 1e-6 { turns.push(std.f64.atan2(d.dot(y), d.dot(x)) / (2.0 * std.f64.PI) + 0.5) }
+            let far = std.f64.hypot(d.dot(x), d.dot(y))
+            if far > 1e-6 {
+                faces[i].places.push(cad.v3(d.dot(x) / far, d.dot(y) / far, d.dot(v)))
+                along.push(d.dot(v))
+                turns.push(std.f64.atan2(d.dot(y), d.dot(x)) / (2.0 * std.f64.PI) + 0.5)
+            }
         }
-        for a in turns {
-            for b in turns {
+        for m in 0..turns.len() {
+            for n in 0..turns.len() {
+                let (a, b) = (turns[m], turns[n])
                 let way = b - a - (b - a).round()
                 if way <= 0.0 { continue }
                 let first = (a * PARTS.to_f64() + 0.02).floor().to_i64()
                 let last = ((a + way) * PARTS.to_f64() - 0.02).floor().to_i64()
-                for p in first..=last { faces[i].parts[((p + 2 * PARTS.to_i64()) % PARTS.to_i64()).to_u64()] = true }
+                for p in first..=last {
+                    let k = ((p + 2 * PARTS.to_i64()) % PARTS.to_i64()).to_u64()
+                    faces[i].parts[k] = true
+                    // where this side of the triangle passes the middle of the part
+                    let share = ((p.to_f64() + 0.5) / PARTS.to_f64() - a) / way
+                    if share < 0.0 || share > 1.0 { continue }
+                    let z = along[m] + share * (along[n] - along[m])
+                    faces[i].lows[k] = faces[i].lows[k].min(z)
+                    faces[i].highs[k] = faces[i].highs[k].max(z)
+                }
             }
         }
     }
@@ -111,10 +132,76 @@ fn round_faces(s: cad.Solid) -> Vec<RoundFace> {
         if home is .Some(i) {
             out[i].low = out[i].low.min(f.low)
             out[i].high = out[i].high.max(f.high)
-            for p in 0..PARTS { if f.parts[p] { out[i].parts[p] = true } }
+            for p in f.places { out[i].places.push(p) }
+            for p in 0..PARTS {
+                if f.parts[p] { out[i].parts[p] = true }
+                out[i].lows[p] = out[i].lows[p].min(f.lows[p])
+                out[i].highs[p] = out[i].highs[p].max(f.highs[p])
+            }
         } else { out.push(f.clone()) }
     }
     out
+}
+
+/// How a round face ends on one side
+@derive(Copy) enum Rim {
+    Level
+    /// On a slope that meets the axis at this place along it
+    Sloped(f64)
+    /// On another round face or on a step, so it ends elsewhere at each angle
+    Uneven
+}
+
+/// The low and the high end of a face
+fn RoundFace.rims(f: RoundFace) -> (Rim, Rim) {
+    let (low, high): (Vec<cad.V3>, Vec<cad.V3>) = ([], [])
+    for p in f.places {
+        let k = std.num.min(((std.f64.atan2(p.y, p.x) / (2.0 * std.f64.PI) + 0.5) * PARTS.to_f64()).floor().to_u64(), PARTS - 1)
+        if !(f.lows[k] <= f.highs[k]) { continue }
+        if 2.0 * p.z < f.lows[k] + f.highs[k] { low.push(p) } else { high.push(p) }
+    }
+    let down = [-z for z in f.lows]
+    (if at_most(down) { .Level } else { rim_of(low) }, if at_most(f.highs) { .Level } else { rim_of(high) })
+}
+
+/// Whether an eighth of the circle goes equally far, and nothing goes farther. Flats or grooves may take off the rest
+///
+/// On a slope or a round face less of it does, unless the whole end differs by under 0.1 mm
+fn at_most(ends: [f64]) -> bool {
+    let (count, most, same): (u64, f64, u64) = (0, -std.f64.INFINITY, 0)
+    for z in ends { if z.abs() < std.f64.INFINITY { most = most.max(z) } }
+    for z in ends {
+        if z.abs() < std.f64.INFINITY { count += 1 }
+        if z > most - 2.0 * SAME && z.abs() < std.f64.INFINITY { same += 1 }
+    }
+    8 * same >= count
+}
+
+/// Fits z = a + b x + c y to the places around the axis, which is a level or a slope when all of them lie on it
+fn rim_of(places: [cad.V3]) -> Rim {
+    if places.is_empty() { return .Level }
+    let (least, most): (f64, f64) = (std.f64.INFINITY, -std.f64.INFINITY)
+    let middle = cad.v3(0.0, 0.0, 0.0)
+    for p in places {
+        least = least.min(p.z)
+        most = most.max(p.z)
+        middle = middle.plus(p.times(1.0 / places.len().to_f64()))
+    }
+    if most - least < 2.0 * SAME { return .Level }
+    let (xx, xy, yy, xz, yz): (f64, f64, f64, f64, f64) = (0.0, 0.0, 0.0, 0.0, 0.0)
+    for p in places {
+        let d = p.minus(middle)
+        xx += d.x * d.x
+        xy += d.x * d.y
+        yy += d.y * d.y
+        xz += d.x * d.z
+        yz += d.y * d.z
+    }
+    let whole = xx * yy - xy * xy
+    if whole <= 1e-9 * (xx + yy) * (xx + yy) { return .Uneven }
+    let (b, c) = ((xz * yy - yz * xy) / whole, (yz * xx - xz * xy) / whole)
+    let a = middle.z - b * middle.x - c * middle.y
+    if places.all({ p => (a + b * p.x + c * p.y - p.z).abs() < 2.0 * SAME }) { .Sloped(a) } else { .Uneven }
 }
 
 fn RoundFace.share(f: RoundFace) -> f64 {
@@ -140,6 +227,23 @@ fn RoundFace.plain_parts(f: RoundFace) -> Vec<bool> {
     if plain_axis(f.axis).direction.vector().dot(f.axis.direction.vector()) > 0.0 { f.parts.clone() } else { [f.parts[(PARTS + PARTS / 2 - 1 - p) % PARTS] for p in 0..PARTS] }
 }
 
+/// The two ends along the plain axis. A cone gets wider on a slope, so only a cylinder has a place for it
+fn RoundFace.plain_rims(f: RoundFace) -> (Rim, Rim) {
+    let (low, high) = f.rims()
+    if f.degrees == 0.0 { return (low, high) }
+    let of_cone = [if r is .Level { Rim.Level } else { Rim.Uneven } for r in [low, high]]
+    if plain_axis(f.axis).direction.vector().dot(f.axis.direction.vector()) > 0.0 { (of_cone[0], of_cone[1]) } else { (of_cone[1], of_cone[0]) }
+}
+
+/// The end that two halves of a slot have together
+fn Rim.with(a: Rim, b: Rim) -> Rim {
+    match (a, b) {
+        (.Level, .Level) => .Level
+        (.Sloped(x), .Sloped(y)) => .Sloped((x + y) / 2.0)
+        _ => .Uneven
+    }
+}
+
 /// The holes and shafts of a solid. Roundings of corners, which cover less than half of a circle, are none
 fn rounds_of(s: cad.Solid) -> Vec<Round> {
     let faces = round_faces(s)
@@ -160,12 +264,14 @@ fn rounds_of(s: cad.Solid) -> Vec<Round> {
             if home is .None && o.slot is .None && o.hollow == hollow && is_same_line(o.axis, axis) && (o.pieces[o.pieces.len() - 1].to - piece.from).abs() < SAME { home = .Some(i) }
         }
         let own = faces[face].plain_parts()
+        let (low_rim, high_rim) = faces[face].plain_rims()
         if home is .Some(i) {
             out[i].pieces.push(piece)
+            out[i].high_rim = high_rim
             out[i].share = out[i].share.min(faces[face].share())
             for p in 0..PARTS { if !own[p] { parts[i][p] = false } }
         } else {
-            out.push(Round { axis, hollow, pieces: [piece], low_end: .Shut, high_end: .Shut, inside: .Empty, share: faces[face].share(), slot: .None })
+            out.push(Round { axis, hollow, pieces: [piece], low_rim, high_rim, low_end: .Shut, high_end: .Shut, inside: .Empty, share: faces[face].share(), slot: .None })
             parts.push(own)
         }
     }
@@ -206,9 +312,10 @@ fn slots_of(s: cad.Solid, faces: [RoundFace]) -> (Vec<Round>, Vec<bool>) {
         used[j] = true
         let (p, q) = (a.axis.through, faces[j].axis.through)
         let wide = 2.0 * a.radius
+        let (one, two) = (a.rims(), faces[j].rims())
         out.push(Round {
             axis: cad.Axis { through: p.plus(q).times(0.5), direction: a.axis.direction }, hollow: true, pieces: [Piece { from: a.low, to: a.high, start: wide, end: wide }],
-            low_end: .Shut, high_end: .Shut, inside: .Empty, share: 1.0, slot: .Some((far + wide, q.minus(p).unit())),
+            low_rim: one.0.with(two.0), high_rim: one.1.with(two.1), low_end: .Shut, high_end: .Shut, inside: .Empty, share: 1.0, slot: .Some((far + wide, q.minus(p).unit())),
         })
     }
     (out, used)
@@ -249,28 +356,28 @@ fn RoundFace.is_there(f: RoundFace, way: cad.V3) -> bool {
 fn Piece.is_chamfer(p: Piece) -> bool { p.start != p.end && p.to - p.from <= 0.15 * p.start.max(p.end) && p.start.min(p.end) >= 0.7 * p.start.max(p.end) }
 
 /// A circle around an axis, where a round face ends. A ring or a ball reaches beyond it by `tube` on all sides
-struct Rim { at: cad.V3, v: cad.V3, radius: f64, tube: f64 }
+struct Hoop { at: cad.V3, v: cad.V3, radius: f64, tube: f64 }
 
-fn rims_of(faces: [RoundFace]) -> Vec<Rim> {
-    let out: Vec<Rim> = []
+fn rims_of(faces: [RoundFace]) -> Vec<Hoop> {
+    let out: Vec<Hoop> = []
     for f in faces {
         let (axis, p) = f.piece()
         let v = axis.direction.vector()
-        for (along, wide) in [(p.from, p.start), (p.to, p.end)] { out.push(Rim { at: axis.through.plus(v.times(along)), v, radius: wide / 2.0, tube: 0.0 }) }
+        for (along, wide) in [(p.from, p.start), (p.to, p.end)] { out.push(Hoop { at: axis.through.plus(v.times(along)), v, radius: wide / 2.0, tube: 0.0 }) }
     }
     out
 }
 
 /// What tells the box around a solid at any place
-struct Extent { points: Vec<cad.V3>, rims: Vec<Rim> }
+struct Extent { points: Vec<cad.V3>, rims: Vec<Hoop> }
 
 fn extent_of(s: cad.Solid) -> Extent {
     let faces: Vec<RoundFace> = [f.clone() for f in round_faces(s) if !f.hollow]
     let rims = rims_of(faces)
     for i in 0..s.face_count() {
         match s.surface(cad.FaceNumber { index: i }) {
-            .Some(.Sphere { center, radius, hollow: false }) => rims.push(Rim { at: center, v: cad.v3(0.0, 0.0, 1.0), radius: 0.0, tube: radius })
-            .Some(.Torus { axis, ring_radius, tube_radius, hollow: false }) => rims.push(Rim { at: axis.through, v: axis.direction.vector(), radius: ring_radius, tube: tube_radius })
+            .Some(.Sphere { center, radius, hollow: false }) => rims.push(Hoop { at: center, v: cad.v3(0.0, 0.0, 1.0), radius: 0.0, tube: radius })
+            .Some(.Torus { axis, ring_radius, tube_radius, hollow: false }) => rims.push(Hoop { at: axis.through, v: axis.direction.vector(), radius: ring_radius, tube: tube_radius })
             _ => {}
         }
     }
@@ -286,12 +393,12 @@ fn Extent.box(e: Extent, by: cad.Affine) -> cad.Bounds {
         low = cad.v3(low.x.min(q.x), low.y.min(q.y), low.z.min(q.z))
         high = cad.v3(high.x.max(q.x), high.y.max(q.y), high.z.max(q.z))
     }
-    let rims = [Rim { at: by.point(r.at), v: by.vector(r.v), radius: r.radius, tube: r.tube } for r in e.rims]
+    let rims = [Hoop { at: by.point(r.at), v: by.vector(r.v), radius: r.radius, tube: r.tube } for r in e.rims]
     rounded_out(cad.Bounds { low, high }, rims)
 }
 
 /// The box with room for whole circles, where only facets of them were measured
-fn rounded_out(b: cad.Bounds, rims: [Rim]) -> cad.Bounds {
+fn rounded_out(b: cad.Bounds, rims: [Hoop]) -> cad.Bounds {
     let low = [b.low.x, b.low.y, b.low.z]
     let high = [b.high.x, b.high.y, b.high.z]
     let ways = [cad.v3(1.0, 0.0, 0.0), cad.v3(0.0, 1.0, 0.0), cad.v3(0.0, 0.0, 1.0)]
@@ -311,5 +418,8 @@ const FACET: f64 = 0.02
 
 fn Round.low(r: Round) -> f64 { r.pieces[0].from }
 fn Round.high(r: Round) -> f64 { r.pieces[r.pieces.len() - 1].to }
+/// Where the axis meets the ends, or how far the round side reaches when an end is uneven
+fn Round.start(r: Round) -> f64 { if r.low_rim is .Sloped(z) { z } else { r.low() } }
+fn Round.end(r: Round) -> f64 { if r.high_rim is .Sloped(z) { z } else { r.high() } }
 /// The place on the axis
 fn Round.place(r: Round, along: f64) -> cad.V3 { r.axis.through.plus(r.axis.direction.vector().times(along)) }

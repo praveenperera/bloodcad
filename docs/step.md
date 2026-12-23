@@ -76,6 +76,8 @@ the box around its edges. Ask for its drawing, or leave room for that box. Edges
 - A hole that is split into two halves is one hole. A rounded corner is no hole, and a slot has its full length
 - `through` means that the axis of a hole leaves the part. Otherwise the line says which way it opens and how much room is behind
   its round side, such as at a bottom like a ball, or that a narrower opening goes on
+- A hole that ends on a slope is measured on its axis. `up to 10 deep` means that an end is uneven, as where a hole goes across a round
+  shaft, and that this is the longest way
 - A `flat` on a shaft reaches from one round side to the other. A `groove or step` is narrower, such as the groove for a key
 - Copies that lie another way round have a line that starts with `turned`, with their own box. The holes and faces are told for the first copy only
 - A corner that lies more than 0.05 mm beside its face is an error of the file, and the body is `NOT READ`

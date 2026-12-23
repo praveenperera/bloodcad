@@ -357,7 +357,8 @@ fn StepBook.operator(b: StepBook, e: StepEntity, unit: StepUnit) -> Option<cad.P
     let at = b.point(b.ref(e, n - 3)?, unit.scale)?
     let size = if e.values[n - 2] is .Nothing { 1.0 } else { b.real(e, n - 2)? }
     let z = b.way(e, n - 1, cad.v3(0.0, 0.0, 1.0))?
-    let x = b.way(e, n - 5, cad.v3(1.0, 0.0, 0.0))?
+    // without a first axis the format takes x, or y when the third one runs along x
+    let x = b.way(e, n - 5, if z.x.abs() < 1.0 - 1e-12 { cad.v3(1.0, 0.0, 0.0) } else { cad.v3(0.0, 1.0, 0.0) })?
     let x = x.minus(z.times(x.dot(z)))
     let y = z.cross(x)
     if x.len() < 1e-9 || (size - 1.0).abs() > 1e-9 || b.way(e, n - 4, y)?.dot(y) <= 0.0 { return .None }

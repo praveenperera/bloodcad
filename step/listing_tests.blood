@@ -237,3 +237,17 @@ test "a ball and a ring are as large as their exact faces" {
 test "names cannot move the cursor or color the page" {
     assert tidy("a\n\"b\"\u{1b}[31m\u{202e}c\u{e9}") == "a  b  [31m c\u{e9}"
 }
+
+test "a hole that leans is as deep as its axis, and leaning copies are told apart" {
+    // through a plate of 10 mm along (1, 1, 2), so its axis meets the faces 5 mm apart in x and in y
+    let plate = cad.box(60.0, 60.0, 10.0, .Corner(cad.v3(-30.0, -30.0, 0.0)))?
+    let lean = [cad.Direction.new(cad.v3(1.0, 1.0, 2.0))?, cad.Direction.new(cad.v3(1.0, -1.0, 2.0))?]
+    let made = [cad.cut(plate, cad.cylinder(2.0, 60.0, .{ at: cad.v3(0.0, 0.0, 5.0).minus(d.vector().times(30.0)), axis: d })?)? for d in lean]
+    let one = listed([body("a", made[0])])
+    assert has(one, "  hole 4 wide and 12.247 deep, measured on its axis as it ends on a slope, through, along (0.408, 0.408, 0.816), from (-2.5, -2.5, 0) to (2.5, 2.5, 10)")
+    let both = listed([body("a", made[0]), body("b", made[1])])
+    assert !both.any({ l => l.contains("alike") }) && both.any({ l => l.contains("along (0.408, -0.408, 0.816), from (-2.5, 2.5, 0) to (2.5, -2.5, 10)") })
+    // the ends of a hole across a shaft are no planes
+    let shaft = cad.cut(cad.cylinder(5.0, 40.0)?, cad.cylinder(1.5, 30.0, .{ at: cad.v3(0.0, -15.0, 20.0), axis: cad.Y_AXIS })?)?
+    assert has(listed([body("a", shaft)]), "  hole 3 wide and up to 10 deep, through, along y, from (0, -5, 20) to (0, 5, 20)")
+}

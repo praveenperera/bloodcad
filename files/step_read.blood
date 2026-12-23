@@ -20,7 +20,7 @@ pub struct StepRead {
     /// How far the edges miss the surfaces beside them at most, in mm. Makers' files are often a little off
     pub off: f64
     /// The box around its edges where it was drawn, also for a missing body. A round side can reach beyond it, and `None`
-    /// means that no edge could be read
+    /// means that not all of its edges could be read
     pub span: Option<cad.Bounds>
 }
 
@@ -126,8 +126,10 @@ fn StepBook.shape_of(b: StepBook, l: StepLeaf, tolerance: cad.Tolerance) -> (Ste
     let d = StepDrawing.new(l.unit.scale, l.unit.angle)
     let drawn = try b.draw(l.id, mut d)
     let unknown = d.fault()
+    // the box around some of the edges would pass for that of the body
+    let is_whole = !d.is_partial && drawn is .Ok(_)
     let body = cad.TrimmedBody { corners: d.corners, edges: d.edges, faces: d.faces }
-    let span = body.span()
+    let span: Option<cad.Bounds> = if is_whole { body.span() } else { .None }
     let fault: Option<StepFault> = match (l.fault, drawn, unknown) {
         (.Some(f), _, _) => .Some(f.clone())
         (_, .Err(e), _) => .Some(StepFault.Damaged(e))

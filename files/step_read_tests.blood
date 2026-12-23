@@ -457,3 +457,31 @@ test "styles that lead to each other many times over cost no time" {
     let _ = s.add("STYLED_ITEM('',(#$first),#$b)")
     assert s.read()?.bodies[0].painted()?.color() == .Some(cad.Color.hex("#FF0000")?)
 }
+
+test "an operator without its first two axes takes those of the format" {
+    let s = StepSample.new()
+    let b = s.bar("bar", 1.0, 2.0)
+    let c = s.context()
+    let home = s.frame((0.0, 0.0, 0.0))
+    let shape = s.add("SHAPE_REPRESENTATION('',(#$b,#$home),#$c)")
+    let map = s.add("REPRESENTATION_MAP(#$home,#$shape)")
+    let at = s.point(50.0, 0.0, 0.0)
+    let up = s.add("DIRECTION('',(1.,0.,0.))")
+    let to = s.add("CARTESIAN_TRANSFORMATION_OPERATOR_3D('',$,$,#$at,1.,#$up)")
+    let used = s.add("MAPPED_ITEM('',#$map,#$to)")
+    let _ = s.part("Stack", "#$used", c, "SHAPE_REPRESENTATION")
+    // the bar stood along z, and now lies along x
+    let box = s.read()?.bodies[0].placed()?[0].bounds()
+    assert is_close(box.low.x, 50.0, 1e-9) && is_close(box.high.x, 52.0, 1e-9) && is_close(box.high.z, 1.0, 0.01)
+}
+
+test "a box is only told when it is around all edges" {
+    let whole = one_bar(MILLI).text()
+    // a damaged roof and a damaged wall leave only the rim of the floor
+    let first = whole.replace("ADVANCED_FACE('',(", "ADVANCED_FACE((")
+    let lost = read_step(std.bytes.of_str(first))?.bodies[0].clone()
+    assert lost.shape is .Missing(.Damaged(_)) && lost.span is .None
+    // faces on unknown surfaces still have their edges
+    let odd = read_step(std.bytes.of_str(whole.replace("PLANE('',", "ODD_SURFACE('',").replace("CYLINDRICAL_SURFACE(", "ODDER_SURFACE(")))?.bodies[0].clone()
+    assert odd.shape is .Missing(.Surface { faces: 3, .. }) && odd.span is .Some(box) && box.size().z == 2.0 && is_close(box.high.x, 1.0, 1e-9)
+}
