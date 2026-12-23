@@ -642,7 +642,7 @@ opening.bends(box.body_at(in_box), whole.pulled())?
 opening.moves(box.body_at(in_lid), [.Turn { around: axis, ratio: 1.0 }])?
 ```
 
-The shape has to keep the volume of the part. The movement then does not see the part at rest, so call `check` of the joint in
+The shape has to share most of the part, and what bends has to keep its volume. The movement then does not see the part at rest, so call `check` of the joint in
 your model as well: it proves that the latch keeps the lid shut. `models/cardbox` does both.
 
 `export` also renders the object at the ends of each movement (or in the middle of a full turn), as

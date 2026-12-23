@@ -26,8 +26,13 @@ namespace cad
     Tight { gap: f64 }
     /// The second half slips out along the hold with this number
     Slips { hold: u64 }
-    /// A latch lets go: it does not stop the second half before the drive is back at `value`
+    /// A latch lets go: it does not stop the second half before the drive is back at `value`, once that half has slid away from
+    /// the nose as far as the joint lets it
     Unlatched { value: f64 }
+    /// The foot of a latch is beside the wall and not on it, or the arm is no longer one body with the half that stays
+    ArmLoose
+    /// The arm of a latch cannot bend. Your own part is `gap` mm from it at rest or pulled out, which is 0 if they are one
+    ArmBlocked { gap: f64 }
 }
 
 /// Thinnest wall of a joint, which is two lines of a 0.4 mm nozzle
@@ -132,7 +137,7 @@ fn Joint.changed(j: Joint, first: bool, with: Solid, how: Operation) -> Joint fa
         new.forced = .Some(if first { JointForced { first: bent, second: f.second.clone() } } else { JointForced { first: f.first.clone(), second: bent } })
     }
     if first { if j.latched is .Some(l) {
-        new.latched = .Some(JointLatched { pulled: joint_bent(j.first, l.pulled, with, how)?, latches: l.latches.clone() })
+        new.latched = .Some(JointLatched { pulled: joint_bent(j.first, l.pulled, with, how)?, rest: combine(l.rest, with, how)?, latches: l.latches.clone() })
     } }
     // a half with something on one side no longer looks the same after a part of a turn
     if j.travel is .Some(t) { new.travel = .Some(JointTravel { repeats: .None, ..t.clone() }) }
@@ -189,6 +194,7 @@ pub fn Joint.check(j: Joint) fails { ShapeError, MotionError, JointFault } {
         let m = joint_motion(j.first, e.solid, .None, t)?.with_part("other", j.second.moved(j.place.map())?, [])?
         if !m.stays_clear(j.clearance)? { fail JointFault.Blocked { step } }
     } }
+    if j.latched is .Some(l) { j.check_arms(l)? }
     if j.travel is .Some(t) {
         let end = if t.repeats is .Some(r) { t.from + r } else { t.to }
         let m = joint_motion(j.pulled(), j.second, j.extra, JointTravel { place: t.place, from: t.from, to: end, moves: t.moves.clone() })?

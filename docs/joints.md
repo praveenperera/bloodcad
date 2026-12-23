@@ -65,7 +65,7 @@ fn case() -> cad.Joint fails { cad.ShapeError, cad.JointError, cad.MotionError, 
 `Joint.check` verifies the halves using the [motion](mechanisms.md#motion) checker. It
 proves that they assemble, keep their clearance across the full range of motion, and
 hold in every direction of `holds`. With a latch, the lid moves while the arm is pulled out, and has to stay shut
-once the arm is at rest. Call it again after joining your own
+once the arm is at rest, also after it has slid back as far as the hinge lets it. Call it again after joining your own
 parts. It takes about a second in a release build and several seconds in a debug build. Round
 halves check one facet of rotation on their own, and the full range once you attach parts to them; that takes
 3 seconds for a 20 mm ring and up to 30 seconds for a 200 mm ring in a release build. A screw lid
@@ -216,8 +216,10 @@ box: 200 g push with 2 N as they turn upside down, and with 20 N in a jolt of 10
 | --- | --- |
 | `TooMuchStrain`: the arm would break | A longer or thinner arm |
 | `WrongForce` above `most`, or it is hard to open | A longer arm. Twice the length takes an eighth of the force |
-| `WrongForce` below `least`, or it opens in a bag | A thicker or shorter arm. Twice the thickness holds with eight times the force |
-| `JointFault.Unlatched` from `check`: the lid lifts | `height` is the top of the shut lid above the bed, and the edge of the lid ends flush with the front wall. The foot of the arm has to reach into the wall, or the arm is loose |
+| `WrongForce` below `least`, or it opens in a bag | A thicker or shorter arm, or a shorter `tab`. Twice the thickness takes eight times the force to open |
+| `JointFault.Unlatched` from `check`: the lid lifts | `height` is the top of the shut lid above the bed, and the edge of the lid ends flush with the front wall. The hinge lets the lid slide back a little, and 0.3 mm of the grip have to be left then. A smaller `clearance` of the hinge helps |
+| `JointFault.ArmLoose` from `check` | The foot needs a wall behind it. It goes on for 2 thicknesses from the start of the arm toward -x, so keep that far from a corner of the box |
+| `JointFault.ArmBlocked` from `check` | Your own part is in the way of the arm or one with it, such as a base plate that is wider than the box. Leave a slot of 0.4 mm around the arm, and `latch.swing` in front of its tab |
 
 ```blood
 /// The same latch at twice the thickness, which is refused with `WrongForce`: a finger would have to pull with 17.6 N
@@ -226,6 +228,7 @@ fn stiff_latch() -> cad.SnapLatch fails { cad.ShapeError, cad.JointError } {
 }
 ```
 
+The level part of the nose prints without support, but `kit` warns about its overhang. `most_reach: .Some(1.0)` for that part answers it.
 For an arm that is used every day, stay below half of the strain that the data sheet allows. To print in one piece with a flat
 lid, the barrel of the hinge is as wide as the shut box is high. For a box deeper than about 25 mm, print the lid beside it instead, on a
 hinge of your own.
@@ -426,7 +429,7 @@ For a flat cut through a thick part, with pins, see `design.split` in [models.md
   Give it less strain than the data sheet allows
 - For a hinged lid that is opened often, use a `snap_latch`. On a lid that prints flat, a `snap_tongue` stands up, with its layers across the bend
 - Nothing stops the arm of a `snap_latch` when a finger pulls it farther than it has to go. At twice the way, the strain doubles too.
-  Its force and hold are estimates for a stiff wall
+  Its force and hold are estimates for a stiff wall, and for an arm that is longer than it is high
 - Nothing constrains a `snap_fit` along its width; use two, or add a guide
 - Only friction keeps a `bolt_latch` closed, or a `bayonet` or `screw_lid` locked
 - `screw_lid` chooses its own thread profile and lid dimensions. When a request specifies them, build both

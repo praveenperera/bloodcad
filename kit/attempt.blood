@@ -186,6 +186,8 @@ fn attempt(chosen: Chosen, printer: Printer) -> Attempt needs { Builder } {
         cad.JointFault.Tight { gap } => .Stopped(told(cad.JointFault.Tight { gap }))
         cad.JointFault.Slips { hold } => .Stopped(told(cad.JointFault.Slips { hold }))
         cad.JointFault.Unlatched { value } => .Stopped(told(cad.JointFault.Unlatched { value }))
+        cad.JointFault.ArmLoose => .Stopped(told(cad.JointFault.ArmLoose))
+        cad.JointFault.ArmBlocked { gap } => .Stopped(told(cad.JointFault.ArmBlocked { gap }))
         cad.InspectError.NotFound => .Stopped(told(cad.InspectError.NotFound))
         cad.InspectError.Several => .Stopped(told(cad.InspectError.Several))
         cad.InspectError.Foreign => .Stopped(told(cad.InspectError.Foreign))

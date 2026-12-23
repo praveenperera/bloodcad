@@ -106,8 +106,8 @@ pub fn Movement.touches(mut m: Movement, first: PartName, second: PartName) fail
 
 /// Gives a part another shape for this movement, such as a box whose latch a finger holds open while the lid turns
 ///
-/// `shape` is where the part is modeled, such as `Joint.pulled`. A spring that bends keeps its volume, so a shape with more or
-/// less is refused. Nothing here looks at the part at rest: `cad.Joint.check` proves that a latch then stops its lid
+/// `shape` is where the part is modeled, such as `Joint.pulled`. Most of the part stays where it is, and what bends keeps its
+/// volume. Anything else is refused. Nothing here looks at the part at rest: `cad.Joint.check` proves that a latch then stops its lid
 pub fn Movement.bends(mut m: Movement, part: PartName, shape: cad.Solid) fails { Error } {
     let _ = m.known(part)?
     if m.bent.any({ b => b.0.is_like(part) }) { fail problem(.BadModel, m.id, "${part.told()} bends in two ways") }
@@ -160,8 +160,16 @@ pub fn Design.moves(mut d: Design, m: Movement) fails { Error } {
             shaped.insert(b.label.clone(), n.told())
         }
         if bodies.len() != 1 || shape.bodies().len() != 1 { fail problem(.BadModel, m.id, "`bends` takes one body and gives it the shape of one body, and here ${bodies.len()} get that of ${shape.bodies().len()}. Name one body of ${n.id} with `body_at`") }
-        let (before, after) = (bodies[0].solid.volume(), shape.volume())
-        if !((after - before).abs() <= BENT_VOLUME * before) { fail problem(.BadModel, m.id, "${n.told()} has ${plain(before)} mm3, and the shape that `bends` gives it ${plain(after)}. A part that bends keeps its volume") }
+        let both = try cad.intersect(bodies[0].modeled, shape)
+        let still = match both {
+            .Ok(s) => s.volume()
+            .Err(cad.ShapeError.Nothing) => 0.0
+            .Err(e) => fail problem(.BadModel, m.id, "the shape that `bends` gives ${n.told()} is wrong: cad.$e")
+        }
+        let (before, after) = (bodies[0].modeled.volume(), shape.volume())
+        if still < before / 2.0 { fail problem(.BadModel, m.id, "the shape that `bends` gives ${n.told()} shares only ${plain(still)} of its ${plain(before)} mm3. Most of a part stays where it is as an arm of it bends. Move the shape to where the part is modeled") }
+        let (gone, new) = (before - still, after - still)
+        if (gone - new).abs() > BENT_VOLUME * gone.max(new) + 1e-6 * before { fail problem(.BadModel, m.id, "the shape that `bends` gives ${n.told()} lacks ${plain(gone)} mm3 of it, and has ${plain(new)} mm3 elsewhere. What bends keeps its volume, so the two differ by something else") }
     }
     d.movements.push(m.clone())
 }
@@ -182,8 +190,8 @@ fn PartName.is_like(a: PartName, b: PartName) -> bool {
 }
 fn PartName.told(p: PartName) -> str { if p.body is .Some(at) { "${p.id} at ${point_text(at)}" } else { p.id.clone() } }
 
-/// How much the volume of a part may change as it bends, as a share. A model of a bent beam is not exact
-const BENT_VOLUME: f64 = 0.01
+/// How much the volume of what bends may change, as a share. A model of a bent beam is not exact
+const BENT_VOLUME: f64 = 0.05
 /// How deep in a body the point that names it has to be, in mm. The numbers of the file move the surface by less, so it is in the
 /// same body there
 const WELL_INSIDE: f64 = 0.001
