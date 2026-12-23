@@ -1,6 +1,6 @@
 import type { Motion, Target } from "../facts.ts";
 import { cap, disk, frustum, hexagon, lens, rounded, sum } from "../hand.ts";
-import { FLAT, ROUND, at, bed, blocked, bodies, bounds, free, gap, holes, line, overhang, points, posts, section, tunnels, volume, wall } from "../say.ts";
+import { FLAT, ROUND, at, bed, blocked, bodies, bounds, free, gap, holes, line, overhang, points, posts, section, starts, tunnels, volume, wall } from "../say.ts";
 import { shift, type Vec } from "../vec.ts";
 
 /** The same movement to all four sides */
@@ -53,6 +53,7 @@ export const level2: Target[] = [
         ...SIDEWAYS((x, y) => (t) => ({ lid: shift(0.5 * x * t, 0.5 * y * t, 0.05) }), "0.5 mm"), "0.2 mm down": (t) => ({ lid: shift(0, 0, -0.2 * t) }),
       }, "The gap is 0.2 mm, so 0.5 mm sideways always meets the wall. The closed lid rests on the box, so 0.2 mm down does too."),
       overhang(1, "Walls stand upright. 1 mm² covers slivers in the mesh.", "box"), overhang(1, "The lid prints on its flat top, with the rim standing up. 1 mm² covers slivers in the mesh.", "lid"),
+      starts("box"), starts("lid"),
     ],
   },
   {
@@ -78,6 +79,7 @@ export const level2: Target[] = [
       points("roundings", [[48.5, 0, 1.5], [46, 28, 15]], [[49.5, 0, 0.5], [0, 31.5, 0.5], [48.5, 30.5, 15]], "Each point is at least 0.3 mm from the true surface, more than flat pieces cost."),
       wall(1.9, "The walls are 2 mm. Flat pieces may cost 0.05 mm on each side."),
       overhang(800, "The rounding on the bed hangs more than 60° from upright over the last 30° of its curve, 2.1 mm long, around 290 mm of edge. That is 610 mm², all within 0.6 mm of the bed, so it prints. Coarse flat pieces may each cover 18° and add up to 9° of the curve. No other face may hang.", "part", 60),
+      starts("part", [], undefined, 60),
       bed(4500, "The flat underside inside the rounding is 92 x 56 mm less the slots, about 4,640 mm²."),
     ],
   },
@@ -104,6 +106,7 @@ export const level2: Target[] = [
       points("rounded corners", [1, -1].flatMap((x) => [1, -1].map((y) => [33.5 * x, 10.5 * y, 1.5] as Vec)), [1, -1].flatMap((x) => [1, -1].map((y) => [34.3 * x, 11.3 * y, 1.5] as Vec)), "The points lie 0.5 mm on either side of the rounding, more than flat pieces cost."),
       points("text stays in its place", [], [[-25, 0, 3.6], [33, 0, 3.6], [0, 8, 3.6], [0, -8, 3.6]], "The points lie just outside the area given for the text."),
       overhang(1, "Everything rises straight up from the bed. 1 mm² covers slivers in the mesh."),
+      starts(),
     ],
   },
   {
@@ -120,6 +123,7 @@ export const level2: Target[] = [
       { ...holes("holes", 8, "z", at([0.2, 1.5, 2.8], CELLS)), material: 4.8, why: "A circle just inside the flat sides has to be open. A circle outside the corners, which lie 4.62 mm from the middle, has to be solid." },
       wall(1.55, "The bars are 1.6 mm thick with flat sides, so 0.05 mm is enough for rounding."),
       overhang(1, "Everything rises straight up from the bed. 1 mm² covers slivers in the mesh."),
+      starts(),
     ],
   },
   {
@@ -142,6 +146,7 @@ export const level2: Target[] = [
       points("round grooves", GROOVES(4.2), GROOVES(3.8), "The points lie 0.2 mm on either side of each groove, more than flat pieces cost."),
       points("evenly spaced grooves", Array.from({ length: 12 }, (_, i) => AT(17.5, 15 + 30 * i)), Array.from({ length: 12 }, (_, i) => AT(16, 30 * i)), "The points lie 0.5 mm from the true surface, more than flat pieces cost."),
       overhang(32, "Only the ceiling of the shaft hole hangs, 26 mm². It is a 6 mm bridge."),
+      starts(),
     ],
   },
   {
@@ -166,7 +171,8 @@ export const level2: Target[] = [
       line("slope to the collar", [-20, 0, 26], [20, 0, 26], [5, 15, 5], 0.13, "part", "On a slope of 45°, flat pieces cost 0.07 mm, and 0.05 mm in the bore."), line("collar and narrowing bore", [-20, 0, 30], [20, 0, 30], [8.2, 12.6, 8.2], 0.12, "part", "Flat pieces cost 0.05 mm on the outside and 0.06 mm in the sloping bore."),
       line("height of the collar", [13, 0, -5], [13, 0, 60], [5.5], 0.08, "part", "The line starts on a slope of 45°, where flat pieces cost 0.07 mm.", 31.5), posts("collar", 29, "z", [[0, 0, 30]]), holes("bore", 15, "z", at([0.2, 2, 20, 27.8], [[0, 0]])), holes("narrow bore", 9, "z", at([33.2, 38, 54, 55.8], [[0, 0]])),
       wall(1.9, "The wall is 2 mm at the thin end of each barb, and 2.06 mm where the bore narrows. Flat pieces may cost 0.05 mm on each side."),
-      overhang(100, "The two upper barbs start with a ledge 1 mm wide, 44 mm² each. That is one line of plastic, which prints without support."),
+      overhang(100, "The two upper barbs start with a flat ledge 1 mm wide, 44 mm² each. That is a little more than two lines of plastic, which may sag a little but hold without support."),
+      starts(),
     ],
   },
 ];

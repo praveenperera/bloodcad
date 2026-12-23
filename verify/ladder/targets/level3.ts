@@ -1,6 +1,6 @@
 import type { Target } from "../facts.ts";
 import { disk, gearArea, rounded, sum, toothAngle } from "../hand.ts";
-import { FLAT, ROUND, at, bed, blocked, bodies, bounds, free, gap, holes, line, overhang, pattern, points, posts, section, teeth, thin, thread, tunnels, volume } from "../say.ts";
+import { FLAT, ROUND, at, bed, blocked, bodies, bounds, free, gap, holes, line, overhang, pattern, points, posts, section, starts, teeth, thin, thread, tunnels, volume } from "../say.ts";
 import { shift, then, turn, type Move } from "../vec.ts";
 
 const Z = [0, 0, 1] as [number, number, number], Y = [0, 1, 0] as [number, number, number];
@@ -46,6 +46,7 @@ export const level3: Target[] = [
       blocked("lid holds", ["jar", "lid"], 12, { "2 mm straight up": (t) => ({ lid: shift(0, 0, 2 * t) }), "1 mm down": (t) => ({ lid: shift(0, 0, -t) }), "a turn to the right": (t) => ({ lid: unscrew(-t) }) },
         "The ridges have at most 0.6 mm of play along the axis, so 2 mm without turning must meet the thread. The rim stops the lid after 0.4 mm."),
       overhang(900, "The lower side of the ridge leans 59° from upright, 1.75 mm wide over 420 mm of thread, which is 740 mm². It is one line of plastic wide and prints well. The step to the neck faces up.", "jar"),
+      starts("jar"),
     ],
   },
   {
@@ -67,6 +68,7 @@ export const level3: Target[] = [
       blocked("cover holds", ["frame", "cover"], 4, { "1 mm up": (t) => ({ cover: shift(0, 0, t) }), "1 mm down": (t) => ({ cover: shift(0, 0, -t) }), "1 mm along x": (t) => ({ cover: shift(t, 0, 0) }), "1 mm against x": (t) => ({ cover: shift(-t, 0, 0) }), "1 mm along y": (t) => ({ cover: shift(0, t, 0) }), "1 mm against y": (t) => ({ cover: shift(0, -t, 0) }) },
         "No gap in the request is wider than 0.3 mm, so 1 mm always meets the frame. The hooks reach 1.2 mm under it."),
       overhang(28, "The cover prints on its flat top. The two hooks then hang over by 1.5 x 8 mm each, 24 mm² together, which is short enough to print.", "cover"),
+      starts("cover"),
       thin(1.9, 0.09, "The arms are 2 mm thick, and only the slanted hook tips are thinner. Those are 3% of the surface.", "cover"),
     ],
   },
@@ -86,6 +88,7 @@ export const level3: Target[] = [
       line("top", [12, 10, -5], [12, 10, 40], [2.4], 0.05, "part", FLAT, 34.6), ...[[-25, 10], [0, 10], [25, 10], [12, 0], [-40, 0]].map(([x, y]) => line(`rib depth at ${x}, ${y}`, [x, y, -5], [x, y, 40], [8.4], 0.05, "part", FLAT, 28.6)), line("rib along the length", [12, -45, 26], [12, 45, 26], [2, 32.325, 1.6, 32.325, 2]),
       thin(1.5, 0.015, "The thinnest parts are the ribs at 1.6 mm. 1.5% covers the lowest 0.4 mm of the walls, where straight through a slanted wall means out at the bottom."),
       overhang(1, "Upside down, the walls lean outward by 11° only. 1 mm² covers slivers in the mesh."),
+      starts(),
       bed(7200, "The top is 108 x 68 mm, 7,344 mm²."),
     ],
   },
@@ -114,6 +117,7 @@ export const level3: Target[] = [
       blocked("pin holds the right leaf", ["pin", "right"], 4, { "1 mm along x": (t) => ({ right: shift(t, 0, 0) }), "1 mm against x": (t) => ({ right: shift(-t, 0, 0) }), "1 mm down": (t) => ({ right: shift(0, 0, -t) }), "1 mm up": (t) => ({ right: shift(0, 0, t) }) }, "The pin has 0.2 mm of room, so 1 mm must meet it."),
       blocked("barrels hold the right leaf", ["left", "right"], 4, { "1 mm along y": (t) => ({ right: shift(0, t, 0) }), "1 mm against y": (t) => ({ right: shift(0, -t, 0) }) }, "The barrel sections are 0.5 mm apart, so 1 mm must meet."),
       overhang(330, "The lower quarter of the barrels lies on the bed or next to it, and the tops of the bores are arches 3.5 mm wide. Together that is 290 mm².", "left"), overhang(330, "The lower quarter of the barrels lies on the bed or next to it, and the tops of the bores are arches 3.5 mm wide. Together that is 290 mm².", "right"),
+      starts("left"), starts("right"),
     ],
   },
   {
@@ -155,6 +159,7 @@ export const level3: Target[] = [
       free("gears turn together", [["small", "large"]], 0.04, 24, (t) => ({ small: turn(Z, 40 * t), large: turn(Z, -24 * t, [48, 0, 0]) }), "Two teeth pass by, so every position of the mesh is seen. 0.04 mm leaves room for flat pieces on both flanks."),
       blocked("large gear cannot turn alone", ["small", "large"], 8, { "4° to the left": (t) => ({ large: turn(Z, 4 * t, [48, 0, 0]) }), "4° to the right": (t) => ({ large: turn(Z, -4 * t, [48, 0, 0]) }) }, "The play is 0.6°, and one tooth takes 12°."),
       overhang(1, "Everything rises straight up from the bed. 1 mm² covers slivers in the mesh.", "small"), overhang(1, "Everything rises straight up from the bed. 1 mm² covers slivers in the mesh.", "large"),
+      starts("small"), starts("large"),
     ],
   },
   {
@@ -172,6 +177,7 @@ export const level3: Target[] = [
       holes("screw holes", 4.5, "z", at([0.2, 1.5, 2.8], [[-112, -112], [112, -112], [-112, 112], [112, 112]])),
       points("rounded corners", CORNERS(9.85), CORNERS(10.15), "The circles lie 0.15 mm on either side of the rounding, more than flat pieces cost."),
       overhang(1, "Everything rises straight up from the bed. 1 mm² covers slivers in the mesh."),
+      starts(),
     ],
   },
 ];

@@ -587,3 +587,107 @@ export function sharpLength(t: Triangles, degrees: number): number {
   }
   return sum;
 }
+
+/**
+ * A place where a layer starts with nothing below it. An `edge` or `point` widens on its way up, and a `patch` starts
+ * with its full width. The length is all along an edge, or the longest way across the rest
+ */
+export type Start = { what: "point" | "edge" | "patch"; height: number; length: number; at: Vec };
+
+// flat pieces leave dents this deep in a curve, and a layer that starts so little below its surroundings rests on them
+const DENT = 0.05;
+// a layer of 0.2 mm on an edge that rises more slowly than this reaches more than 1 mm beyond the one below
+const LEVEL = Math.tan((10 * Math.PI) / 180);
+
+/**
+ * Every place above the bed where a layer starts in the air, from the lowest up.
+ *
+ * Most of them are lower than everything around them on the surface. An edge can also hang between two ends that hold it,
+ * like the ridge of a roof turned over. That counts if both faces beside it are within `limit` degrees of upright,
+ * because `hangingArea` sees all others
+ */
+export function startsOf(t: Triangles, limit: number): Start[] {
+  const ids = new Map<string, number>(), points: Vec[] = [], faces: [number, number, number][] = [];
+  // rounding leaves slivers along some edges, and corners this close together count as one
+  const name = (p: Vec) => {
+    const key = p.map((x) => Math.round(x * 1000)).join();
+    let id = ids.get(key);
+    if (id === undefined) { id = points.length; ids.set(key, id); points.push(p); }
+    return id;
+  };
+  for (let i = 0; i < t.length / 9; i++) {
+    const face: [number, number, number] = [name(corner(t, i, 0)), name(corner(t, i, 1)), name(corner(t, i, 2))];
+    if (new Set(face).size === 3) faces.push(face);
+  }
+  const z = (i: number) => points[i][2], floor = points.reduce((low, p) => Math.min(low, p[2]), Infinity);
+  const beside: number[][] = points.map(() => []);
+  faces.forEach((face, f) => face.forEach((a) => beside[a].push(f)));
+  const found: Start[] = [], taken = new Set<number>();
+
+  /** Looks at the lowest place of a pool that is filled up to `top`, where it runs into a deeper one */
+  const lowest = (first: number, top: number) => {
+    const from = z(first), high = from + DENT;
+    if (top <= high || from < floor + DENT) return;
+    const own = new Set([first]);
+    for (const i of own) for (const f of beside[i]) for (const j of faces[f]) if (z(j) <= high) own.add(j);
+    // a cut just above it runs one way around material, and the other way around the bottom of a hole
+    let turning = 0, flat = 0;
+    for (const f of new Set([...own].flatMap((i) => beside[i]))) {
+      const p = faces[f].map((i) => points[i]);
+      if (p.every((q) => q[2] <= high)) { flat += Math.max(0, -cross(sub(p[1], p[0]), sub(p[2], p[0]))[2]) / 2; continue; }
+      const [up, down] = [true, false].map((rises) => {
+        const j = p.findIndex((a, j) => a[2] <= high === rises && p[(j + 1) % 3][2] <= high !== rises), a = p[j], b = p[(j + 1) % 3];
+        return sub(add(a, scale(sub(b, a), (high - a[2]) / (b[2] - a[2]))), points[first]);
+      });
+      turning += cross(down, up)[2];
+    }
+    if (turning <= 0) return;
+    for (const i of own) taken.add(i);
+    const across = Math.max(...Array.from({ length: 36 }, (_, k) => {
+      const x = Math.cos((k * Math.PI) / 36), y = Math.sin((k * Math.PI) / 36);
+      let least = Infinity, most = -Infinity;
+      for (const i of own) { const at = points[i][0] * x + points[i][1] * y; least = Math.min(least, at); most = Math.max(most, at); }
+      return most - least;
+    }));
+    // a layer is 0.4 mm wide, and what starts narrower than that is no patch
+    found.push({ what: flat > 0.4 * across && across > 0.4 ? "patch" : across > 0.4 ? "edge" : "point", height: from - floor, length: across, at: points[first] });
+  };
+
+  // like water that rises on the outside of the surface: a pool starts at each low place, and ends where it meets a deeper one
+  const parent = new Int32Array(points.length).fill(-1), pools = new Set<number>();
+  const root = (i: number): number => { while (parent[i] !== i) { parent[i] = parent[parent[i]]; i = parent[i]; } return i; };
+  for (const i of points.map((_, i) => i).sort((a, b) => z(a) - z(b))) {
+    parent[i] = i;
+    pools.add(i);
+    for (const f of beside[i]) for (const j of faces[f]) {
+      if (parent[j] < 0) continue;
+      const [low, high] = [root(i), root(j)].sort((a, b) => z(a) - z(b));
+      if (low === high) continue;
+      lowest(high, z(i));
+      parent[high] = low;
+      pools.delete(high);
+    }
+  }
+  for (const pool of pools) lowest(pool, Infinity);
+
+  // edges between two faces that both rise from them
+  const steep = -Math.sin((limit * Math.PI) / 180), rising = new Map<string, number>(), next = new Map<number, number[]>();
+  for (const face of faces) face.forEach((a, j) => {
+    const b = face[(j + 1) % 3], c = points[face[(j + 2) % 3]], out = cross(sub(points[b], points[a]), sub(c, points[a])), along = sub(points[b], points[a]);
+    // the way from the edge into the face
+    const inward = cross(out, along);
+    if (z(a) < floor + DENT || Math.abs(along[2]) > LEVEL * Math.hypot(along[0], along[1]) || inward[2] <= 0 || out[2] >= 0 || out[2] < steep * length(out)) return;
+    const back = rising.get(`${b} ${a}`);
+    if (back === undefined) { rising.set(`${a} ${b}`, 1); return; }
+    for (const [from, to] of [[a, b], [b, a]]) next.set(from, [...(next.get(from) ?? []), to]);
+  });
+  for (const first of next.keys()) {
+    if (taken.has(first)) continue;
+    const own = new Set([first]);
+    let long = 0, low = first;
+    for (const i of own) for (const j of next.get(i)!) { long += length(sub(points[i], points[j])) / 2; own.add(j); }
+    for (const i of own) { taken.add(i); if (z(i) < z(low)) low = i; }
+    if (long > 0.4) found.push({ what: "edge", height: z(low) - floor, length: long, at: points[low] });
+  }
+  return found.sort((a, b) => a.height - b.height);
+}

@@ -92,7 +92,8 @@ error if one fails. \`--json\` prints the same for programs. \`--full\` cuts eac
 five times finer and looks for thin places at thirteen times as many points.
 
 A part prints without supports if nothing hangs more than 50° from upright, apart from
-short bridges and arches, ledges one line of plastic wide and what lies just above the bed.
+short bridges and arches, ledges up to 1 mm wide and what lies just above the bed. No layer may start in
+the air, not even with a small edge or point, unless a fact names the place.
 
 Every part has to pass three more facts:
 
