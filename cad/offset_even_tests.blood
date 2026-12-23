@@ -1,0 +1,210 @@
+namespace cad
+
+/// A handle that is thinner at its ends, with a round of 3 mm at the lower one
+fn waisted_handle(t: Tolerance) -> Solid fails { ShapeError, FeatureError } {
+    let cuts: Vec<Section> = []
+    for i in 0..=8u64 {
+        let z = 7.5 * i.to_f64()
+        let slim = 3.0 * ((z - 30.0) / 30.0) * ((z - 30.0) / 30.0)
+        cuts.push(Section.at_height(Profile.new(Loop.ellipse(15.0 - slim, 11.0 - slim)?)?, z))
+    }
+    let s = loft_shaped(cuts, .{ ruled: false, tolerance: t })?
+    fillet(s, s.edges_at([v3(12.0, 0.0, 0.0)])?, 3.0, t)?
+}
+
+fn whole_layer(s: Solid, depth: f64, t: Tolerance) -> Layer fails { FeatureError } {
+    Layer.checked(s, Vec.filled(s.triangle_count(), true), -1.0, depth, t)?
+}
+
+test "a round as large as the wall takes few pieces" {
+    let t = Tolerance.new(0.02, 12.0)?
+    let rod = cylinder(12.0, 20.0, .{ tolerance: t })?
+    let s = fillet(rod, rod.edges_at([v3(12.0, 0.0, 20.0)])?, 3.0, t)?
+    // all facets of the round meet on one circle inside of it, and took a piece or more each
+    assert whole_layer(s, 3.0, t)?.pieces()?.len() < 40
+    let made = offset(s, -3.0, t)?
+    // a rod with sharp edges is left
+    assert sound(made) && near(made.volume(), std.f64.PI * 81.0 * 14.0, 0.01 * made.area())
+}
+
+test "a strip goes across the round first" {
+    let t = Tolerance.new(0.02, 12.0)?
+    let rod = cylinder(12.0, 20.0, .{ tolerance: t })?
+    let s = fillet(rod, rod.edges_at([v3(12.0, 0.0, 20.0)])?, 3.0, t)?
+    let l = whole_layer(s, 3.0, t)?
+    let p = l.plan()
+    let tight = l.tight(p)
+    let round: Vec<u64> = [i for i in 0..tight.len() if tight[i]]
+    let left: Set<u64> = Set.new()
+    for i in round { left.insert(i) }
+    let first = round[0]
+    left.remove(first)
+    let none: Set<u64> = Set.new()
+    let along = l.along_round(p, round, 1.0)
+    let row = l.beside([first], left, none, along, true, 1000)
+    let box = Bounds.of([l.middle(first)])
+    for i in row { box = box.with(l.middle(i)) }
+    // from the side to the top of the round, over one of its steps of at most 12 degrees
+    assert row.len() > 8 && box.size().z > 2.3 && box.size().z < 3.0
+    let start = l.middle(first)
+    for i in row {
+        let m = l.middle(i)
+        assert (start.x * m.y - start.y * m.x).abs() / ((start.x * start.x + start.y * start.y) * (m.x * m.x + m.y * m.y)).sqrt() < 0.21
+    }
+    // the rest of the round comes after that
+    assert l.beside([first], left, none, along, false, round.len()).len() == round.len() - 1 && row.len() < round.len() / 10
+}
+
+test "a wall may be thicker than the round on the rim of a hole" {
+    let t = Tolerance.new(0.01, 8.0)?
+    let drilled = cut(box(40.0, 30.0, 12.0)?, cylinder(6.0, 14.0, .{ at: v3(20.0, 15.0, -1.0), tolerance: t })?)?
+    let s = fillet(drilled, drilled.edges_at([v3(26.0, 15.0, 12.0)])?, 1.5, t)?
+    // no piece is so large that measuring it takes longer than joining smaller ones
+    for piece in whole_layer(s, 2.0, t)?.pieces()? { assert piece.triangle_count() < 1000 }
+    let made = offset(s, -2.0, t)?
+    // the round is gone, and a sharp hole of 8 mm is left. Its facets are within 0.01 mm over 402 mm2
+    let left = 36.0 * 26.0 * 8.0 - std.f64.PI * 64.0 * 8.0
+    assert sound(made) && made.shell_count() == 1 && made.euler() == 0 && near(made.volume(), left, 4.0)
+}
+
+test "a piece around a whole body does not fill it" {
+    let ball = sphere(10.0)?
+    let l = whole_layer(ball, 2.0, Tolerance.standard())?
+    let p = l.plan()
+    // the surface of the hull is close to the ball everywhere, but its middle is 10 mm deep
+    let all = Vec.from_fn<u64>(ball.triangle_count()) { t => t }
+    assert l.convex_over(p, all, 1.0) is .None
+    // the one over a single facet is fine
+    assert l.convex_over(p, [0u64], 1.0) is .Some(_)
+    // facets on both sides that cancel each other out exactly
+    let block = box(10.0, 10.0, 10.0)?
+    let sides: Vec<(V3, V3, V3)> = [block.triangle_of(t) for t in 0..12u64]
+    let upper: Vec<(V3, V3, V3)> = [block.triangle_of(t) for t in 0..12u64 if block.normal(t).z > 0.0]
+    assert wraps(sides) && !wraps(upper)
+}
+
+test "tiny steps along a seam get no rounds" {
+    let t = Tolerance.new(0.03, 12.0)?
+    let s = waisted_handle(t)?
+    let l = whole_layer(s, 3.0, t)?
+    let .Some(even) = l.evened() else { assert false; return }
+    // no farther off than the tolerance, both ways
+    assert even.solid.stays_near(s.facets(), 0.03) && s.stays_near(even.solid.facets(), 0.03)
+    assert even.evened() is .None && count_triangles(even.pieces()?).to_f64() < 0.8 * count_triangles(l.pieces()?).to_f64()
+}
+
+test "a handle shrinks the same with its tiny steps and without them" {
+    let t = Tolerance.new(0.03, 12.0)?
+    let s = waisted_handle(t)?
+    let l = whole_layer(s, 3.0, t)?
+    let pace = LayerPace.Quick
+    let (made, slow) = (offset(s, -3.0, t)?, l.made_over(l, .Shrunk, mut pace)?.solid)
+    assert sound(made) && made.fits_file() && made.shell_count() == 1
+    assert near(made.volume(), slow.volume(), 1e-4 * slow.area()) && near(made.area(), slow.area(), 1e-4 * slow.area())
+}
+
+test "a wall thicker than the round is no deeper than asked" {
+    let t = Tolerance.new(0.03, 12.0)?
+    let s = waisted_handle(t)?
+    let made = offset(s, -4.0, t)?
+    let tree = s.tree(0.0)
+    let (least, most): (f64, f64) = (4.0, 4.0)
+    // corners alone are not enough, as a large facet can be too far off between them
+    for i in 0..made.triangle_count() { let x = made.triangle(i); for j in 0u64..=6 { for k in 0u64..=(6 - j) {
+        let (u, v) = (j.to_f64() / 6.0, k.to_f64() / 6.0)
+        let p = x[0].times(u).plus(x[1].times(v)).plus(x[2].times(1.0 - u - v))
+        let gap = s.nearest_point(tree, p).minus(p).len()
+        least = least.min(gap)
+        most = most.max(gap)
+    } } }
+    assert least > 3.97 && most < 4.03
+}
+
+test "a facet is near others only if all of it is" {
+    let block = box(10.0, 10.0, 10.0)?
+    // away from the corners, middles and centers of the two facets on top
+    let notched = cut(block, box(1.5, 1.5, 2.0, .Corner(v3(1.0, 6.0, 9.0)))?)?
+    // the middle of the opening is 0.75 mm from its rim
+    assert !block.stays_near(notched.facets(), 0.7) && block.stays_near(notched.facets(), 0.76)
+    assert notched.stays_near(block.facets(), 1.01) && !notched.stays_near(block.facets(), 0.99)
+}
+
+test "steps beside an open face stay" {
+    let t = Tolerance.new(0.03, 12.0)?
+    let s = waisted_handle(t)?
+    let open = s.faces_at([v3(0.0, 0.0, 60.0)])?
+    let kept: Vec<bool> = Vec.filled(s.triangle_count(), true)
+    for i in open.triangles_on(s)? { kept[i] = false }
+    let l = Layer.checked(s, kept.clone(), -1.0, 3.0, t)?
+    let .Some(even) = l.evened() else { assert false; return }
+    // the open face is as large as before
+    let (before, after_all) = (open_area(l), open_area(even))
+    assert before > 100.0 && near(before, after_all, 1e-6)
+    let made = shell(s, open, 3.0, t)?
+    assert sound(made) && made.shell_count() == 1 && made.euler() == 2 && near(made.bounds().high.z, 60.0, 1e-9)
+}
+
+fn open_area(l: Layer) -> f64 {
+    let sum: f64 = 0.0
+    for t in 0..l.kept.len() { if !l.kept[t] { sum += 0.5 * l.solid.normal(t).len() } }
+    sum
+}
+
+test "a wall ends exactly in the plane of the open face" {
+    let t = Tolerance.new(0.05, 12.0)?
+    let s = waisted_handle(t)?
+    let open = s.faces_at([v3(0.0, 0.0, 60.0)])?
+    let kept: Vec<bool> = Vec.filled(s.triangle_count(), true)
+    for i in open.triangles_on(s)? { kept[i] = false }
+    let l = Layer.checked(s, kept, 1.0, 3.0, t)?
+    // the side of the handle leans there, and facets around a point ask for slightly different moves
+    let p = l.plan()
+    let count: u64 = 0
+    for h in 0..s.corners.len() {
+        if p.place[h] == s.corners.len() || (s.corner(h).z - 60.0).abs() > 1e-9 { continue }
+        count += 1
+        assert p.near[p.place[h]].z.abs() < 1e-12 && p.far[p.place[h]].z.abs() < 1e-12
+    }
+    assert count > 50
+    // a wall that rose above it by a hair left a film with four holes on the handle
+    let made = shell_around(s, open, 3.0, t)?
+    assert sound(made) && made.shell_count() == 1 && made.euler() == 2 && made.bounds().high.z == 60.0
+}
+
+test "a layer goes past every facet of a round side where it ends" {
+    let t = Tolerance.new(0.05, 12.0)?
+    let cuts: Vec<Section> = []
+    for i in 0..=4u64 {
+        let turn = Affine2.turn(12.0 * i.to_f64())
+        cuts.push(Section.at_height(Profile.new(Loop.ellipse(15.0 - 0.5 * i.to_f64(), 9.0)?.moved(turn)?)?, 5.0 * i.to_f64()))
+    }
+    let s = loft_shaped(cuts, .{ ruled: false, tolerance: t })?
+    let kept = [s.normal(i).unit().z > 0.99999 && s.corner(3 * i).z > 19.9 for i in 0..s.triangle_count()]
+    // the side is twisted, so its two facets at a corner lean in different ways
+    let l = Layer.checked(s, kept, -1.0, 2.0, t)?
+    let p = l.plan()
+    let count: u64 = 0
+    for h in 0..s.corners.len() { if l.kept[h / 3] {
+        let place = p.place[h]
+        assert near(p.far[place].z, -2.0, 1e-9)
+        for side in s.fan(h) { for k in [side, before(side)] {
+            if !l.kept[k / 3] || l.kept[s.pair[k] / 3] { continue }
+            let n = s.normal(s.pair[k] / 3).unit()
+            assert p.near[place].dot(n) > l.skin - 1e-9 && p.far[place].dot(n) > l.skin - 1e-9
+            count += 1
+        } }
+    } }
+    assert count > 60
+}
+
+test "a wall without tiny steps still reaches the foot of an open riser" {
+    let t = Tolerance.new(0.05, 12.0)?
+    // two steps on top of a handle, whose round brings the tiny steps
+    let stair = union(box(60.0, 40.0, 30.0, .Corner(v3(-20.0, -20.0, 50.0)))?, box(20.0, 40.0, 20.0, .Corner(v3(-20.0, -20.0, 80.0)))?)?
+    let s = union(union(waisted_handle(t)?, stair)?, cylinder(10.0, 20.0, .{ at: v3(26.0, 0.0, 70.0), tolerance: t })?)?
+    let riser = s.faces_at([v3(0.0, 0.0, 90.0)])?
+    let made = shell(s, riser, 3.0, t)?
+    // the wall under the tread at 80 mm starts in the plane of the riser at 0
+    assert sound(made)
+    for y in [-10.0f64, 0.0, 10.0] { assert made.contains(v3(0.02, y, 78.5)) && !made.contains(v3(-0.02, y, 78.5)) && !made.contains(v3(0.02, y, 76.9)) }
+}
