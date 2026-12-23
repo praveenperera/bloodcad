@@ -46,10 +46,12 @@ pub fn screw_lid(spec: ScrewLidSpec) -> Joint fails { ShapeError, JointError, Fe
     let first = cut(union(flange, rod)?, joint_lathe([v2(0.0, -1.0), v2(hole, -1.0), v2(hole, spec.height + wall + 1.0), v2(0.0, spec.height + wall + 1.0)])?)?
 
     // the lid is made around the neck, and then turned over to print
-    let (rim, top) = (wall + c, wall + c + spec.height + wall)
+    // the cutter reaches this far past both ends of the thread, and must not thin the floor
+    let past = 0.01 * pitch
+    let (rim, top) = (wall + c, wall + c + spec.height + past + wall)
     let hand: f64 = if spec.left_handed { -1.0 } else { 1.0 }
     // the thread of the lid starts higher, and has to go on where that of the neck is by then
-    let ahead = hand * 360.0 * (c - 0.01 * pitch) / pitch
+    let ahead = hand * 360.0 * (c - past) / pitch
     let tool = thread_cutter(spec.diameter, pitch, spec.height, gap, options)?.moved(Affine.turn_z(ahead).then(Affine.shift(v3(0.0, 0.0, rim))))?
     let second = cut(joint_lathe([v2(0.0, rim), v2(edge, rim), v2(edge, top), v2(0.0, top)])?, tool)?
     let place = joint_flipped(top)

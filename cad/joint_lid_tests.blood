@@ -49,3 +49,12 @@ test "lids that cannot be printed or do not hold are refused" {
     // the crests would pass each other
     assert lid_refused(ScrewLidSpec { clearance: 0.4, ..lid })? == "no hold"
 }
+
+test "the floor of a lid is as thick as its walls" {
+    // the last one would lose all of its floor to the end of the thread cutter
+    for (diameter, pitch, height, wall) in [(14.0f64, 2.5f64, 5.0f64, 1.6f64), (40.0, 6.0, 12.0, 0.8), (100.0, 100.0, 150.0, 0.8)] {
+        let lid = screw_lid(ScrewLidSpec { diameter, pitch, height, wall })?.second()
+        let core = intersect(lid, box(1.0, 1.0, 400.0, .Corner(v3(-0.5, -0.5, -1.0)))?)?
+        assert near(core.volume(), wall, 1e-9)
+    }
+}
