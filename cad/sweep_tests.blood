@@ -82,6 +82,15 @@ test "a blade that turns from section to section keeps its thickness" {
     assert near(s.volume(), 26.0 * 3.14 * 70.0 * (1.0 + 2.0 * shrink * shrink) / 3.0, 0.01 * 58.4 * 70.0) && sound(s)
 }
 
+test "a thin strip turns around the axis" {
+    // the strip needs more facets than the tolerance asks for, and every one of them has to get a wall
+    let strip = Profile.with_holes(Loop.circle(5.0)?.moved(Affine2.shift(20.0, 0.0))?, [Loop.circle(4.997)?.moved(Affine2.turn(3.0).then(Affine2.shift(20.0, 0.0)))?])?
+    for degrees in [90.0f64, 360.0] {
+        let part = revolve(strip, degrees)?
+        assert sound(part) && near(part.volume(), strip.area() * 20.0 * degrees * std.f64.PI / 180.0, 0.02 * part.volume())
+    }
+}
+
 test "lines that join curves of a thin strip get the same facets" {
     let turn = Affine2.turn(3.0)
     let strip = Profile.with_holes(Loop.circle(5.0)?, [Loop.circle(4.997)?.moved(turn)?])?

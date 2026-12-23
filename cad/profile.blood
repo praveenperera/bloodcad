@@ -47,9 +47,19 @@ pub fn Profile.inset(p: Profile, distance: f64) -> Profile fails { ShapeError } 
 
 fn Profile.facets(p: Profile, tolerance: Tolerance) -> Vec<Vec<u64>> { [l.facets(tolerance) for l in p.loops] }
 
-fn Profile.region(p: Profile, tolerance: Tolerance) -> Region fails { ShapeError } {
+fn Profile.region(p: Profile, tolerance: Tolerance) -> Region fails { ShapeError } { p.faceted(tolerance)?.shape }
+
+/// A region, and how many facets each curve got in it. A thin strip gets more than `Profile.facets` says
+struct Faceted { shape: Region, facets: Vec<Vec<u64>> }
+
+fn Profile.faceted(p: Profile, tolerance: Tolerance) -> Faceted fails { ShapeError } {
     let facets = p.facets(tolerance)
-    facets_apart({ => loops_meet(p.loops) }, { times => try p.region_with(p.finer(facets, times)) })?
+    facets_apart({ => loops_meet(p.loops) }, { times => try p.faceted_with(p.finer(facets, times)) })?
+}
+
+fn Profile.faceted_with(p: Profile, move facets: Vec<Vec<u64>>) -> Faceted fails { ShapeError } {
+    let shape = p.region_with(facets)?
+    Faceted { shape, facets }
 }
 
 /// `times` as many facets on every curve. A line needs no more than it has
