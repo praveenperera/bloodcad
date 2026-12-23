@@ -49,7 +49,7 @@ cmp -s .claude/skills/bloodcad/SKILL.md "$root/skills/bloodcad/SKILL.md" || fail
 stops "is there already" ./bloodcad.sh new clip
 stops "BloodCAD has a package named kit" ./bloodcad.sh new kit
 stops "there is no design" ./bloodcad.sh ready clap
-# the guide answers without a build, also beside a design that does not compile
+# the guide answers while a design does not compile, as the program that looks things up is not part of the project
 passes ./bloodcad.sh guide cad.fillet 'FAIL overlap'
 tells "cad.fillet(s: Solid, edges: ChosenEdges"
 tells "Two parts interfere"
