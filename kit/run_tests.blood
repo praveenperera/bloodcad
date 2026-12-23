@@ -293,6 +293,25 @@ test "a broken file with values is refused" {
     }
 }
 
+test "export writes a STEP file of the finished object when asked to" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.tasks.PoolTasks, BuildBlocks } {
+        assert ran(["export", "--out", "plain"])?.0 == 0 && !std.sys.Fs.exists("plain/blocks.step")?
+        let (status, _, told) = ran(["export", "--out", "out", "--step"])?
+        assert status == 0 && told.contains("wrote out/blocks.step")
+        let text = std.sys.Fs.read_text("out/blocks.step")?
+        // two parts with their names, and the second one 50 mm away
+        for part in ["PRODUCT('blocks',", "PRODUCT('one',", "PRODUCT('two',", "CARTESIAN_POINT('',(60.,10.,10.))"] { std.test.assert_eq(part, text.contains(part), true) }
+        let (wrong, _, why) = ran(["check", "--step"])?
+        assert wrong == 2 && why.contains("--step: only `export` writes files")
+    }
+}
+
+test "ids that are longer than names in a STEP file keep their end" {
+    let long = std.text.join(["a" for _ in 0u64..60], "")
+    assert step_name("one", "one")?.text() == "one" && step_name(long, long)?.text() == long
+    std.test.assert_eq("body of a long part", step_name("p", "$long left")?.text(), "${long[0..55]} left")
+}
+
 test "a wrong command line is refused with the usage" {
     provide { std.sys.MemFs, std.sys.Stdio.Capture, std.tasks.PoolTasks, BuildBlocks } {
         let cases: [Vec<str>; 10] = [

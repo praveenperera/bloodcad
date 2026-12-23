@@ -79,6 +79,9 @@ layer Build: kit.Builder {
         let across = printer.hole(s.bit + 2.0 * printer.gap(.Sliding))
         let pitch = across + s.space
         let (width, depth) = (s.bits.to_f64() * pitch + s.space, across + 2.0 * s.space)
+        // sizes that are fine alone can be too much together
+        let bed = printer.bed().size()
+        if width > bed.x.max(bed.y) { fail kit.bad_combination("bits", "this row is ${std.text.fmt_f64_fixed(width, 0)} mm long, which is more than the bed has") }
         let corner = (depth / 2.0 - 0.1).min(3.0)
         let outline = cad.Loop.rounded_rectangle(width, depth, corner)?
         let body = cad.extrude(cad.Profile.new(outline)?, s.height)?
@@ -204,9 +207,9 @@ writes to `out/bitstand/` instead. For a design that comes in several sizes, `re
    ```
 
 7. **Try the ends of the ranges.** `./bloodcad.sh check bitstand --ends` checks every dimension at its smallest and its largest
-   value, one at a time, in a single command. Do not run `check` for each of them, and do not write a test for it.
+   value, alone and in pairs, in a single command. Do not run `check` for each of them, and do not write a test for it.
    For each `FAIL`, repair the model, make the range smaller, or refuse the size with `kit.bad_combination`.
-   Sizes that are extreme together need a [file with variants](models.md#the-ends-of-the-ranges).
+   Three or more sizes that matter together need a [file with variants](models.md#the-ends-of-the-ranges).
    The facts of a request belong to the sizes of the request, so `--ends` does not measure them:
    [facts.md](facts.md#facts-and-other-sizes).
 8. **Answer the warnings** that `ready` prints. An overhang warning is a question: does that place
@@ -480,7 +483,7 @@ Without `env.sh`, `blood` is not found, so load it again in every new shell.
 
 ## Known limits
 
-- Curves are flat facets within 0.01 mm, or [finer](recipes.md#finer-curves) if you ask. There are no STEP files.
+- Curves are flat facets within 0.01 mm, or [finer](recipes.md#finer-curves) if you ask. A STEP file has the same flat facets, see [step.md](step.md).
 - `fillet` and `chamfer` refuse corners where edges of different sizes meet.
   [features.md](features.md) lists the limits of each feature. `blend` rounds the seam between any two solids, see [fields.md](fields.md#smooth-joins).
 - `shell` and `offset` refuse some parts, such as pipes from a circle to a long oval. `any_shell` and

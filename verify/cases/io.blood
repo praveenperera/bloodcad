@@ -31,6 +31,7 @@ fn io(foreign: str) -> Report needs { std.sys.Fs } {
     r.case("svg-without-paths", try svg_without_paths())
     r.case("dxf", try dxf(foreign, "cut"))
     r.case("dxf-missing-layer", try dxf(foreign, "no such layer"))
+    step_cases(mut r)
     r
 }
 

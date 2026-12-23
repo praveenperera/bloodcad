@@ -1,4 +1,4 @@
-/// `files`: reads 3MF and SVG files into shapes of `cad`, and PNG pictures into height maps
+/// `files`: reads 3MF and SVG files into shapes of `cad`, and PNG pictures into height maps, and writes STEP files
 ///
 /// It is a package of its own because it needs `xml`, `zip` and `image`, and `cad` builds without downloads
 Package {

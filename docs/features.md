@@ -232,7 +232,9 @@ fn handle() -> cad.Solid fails { cad.ShapeError, cad.DrawingError, cad.FeatureEr
   This is measured before `size` scales the outline
 - `wall` creates a tube. `.Inside(2.0)` preserves the outer outline and `.Outside(2.0)` preserves
   the inner passage. The 2 mm wall is measured perpendicular to its surface, including where the
-  outline changes, twists, or bends. In a cut square to the path, a wall that leans by 9 degrees therefore shows as 2.025 mm
+  outline changes, twists, or bends. In a cut square to the path, a wall that leans by 9 degrees therefore shows as 2.025 mm.
+  At a sharp corner of the path or the outline both faces stay sharp, so from edge to edge the wall is thicker: 2.83 mm
+  at a right angle. Round the corner to keep it even there
 - A closed path produces a ring. The twist must bring the outline
   back onto itself: a quarter turn works for a square
 - All sides are tessellated into facets within the tolerance
@@ -264,8 +266,9 @@ sharp corner where the outline grows or shrinks. A strong twist around a sharp c
 can still be refused (`UnevenWall`), above all with a thick wall on a small outline with corners;
 round that corner of the path, or twist before or after it. The same error stops a tube that flares by more than about 45 degrees
 against its path; make the path longer or its two ends more similar. Slightly below
-that angle, the wall can thicken by up to a tenth in surface folds, but
-never gets thinner.
+that angle, the wall can thicken by up to a tenth in surface folds. With a
+tolerance of 0.02 mm or finer (0.01 is the default) it gets thinner by no more than a few hundredths
+of a mm, where its facets cut across a curve. Coarser facets cut deeper.
 
 ## Springs
 

@@ -10,14 +10,21 @@ trap 'rm -rf "${work:?}"' EXIT
 check() { "$root/verify/node_modules/.bin/node" "$root/verify/print.ts" "$@" > "$work/report" || { cat "$work/report"; exit 1; }; }
 # the same for the program that looks for faults in a folder of parts
 sound() { "$root/build/check" parts "$1" > "$work/faults" || { cat "$work/faults"; exit 1; }; }
+# the STEP file of a folder, against the assembled parts
+step() {
+  folder=$1 name=$2
+  shift 2
+  stls=$(printf "$folder/assembled/%s.stl," "$@")
+  "$root/verify/node_modules/.bin/node" "$root/verify/step.ts" "$folder/$name.step=${stls%,}" > "$work/step" || { cat "$work/step"; exit 1; }
+}
 # a program that runs away stops here, before it takes the memory of the whole machine
 run() { ( ulimit -v 8000000; exec timeout 60 "$@" ); }
 mkdir "$work/models"
-cp -r cad check print view kit "$work"
+cp -r cad check files print view kit "$work"
 cp -r models/starter "$work/models"
 cp package.lock "$work"
 rm -r "$work/print/pack" "$work/print/example" "$work/view/example"
-echo 'Workspace { members: ["cad", "check", "print", "view", "kit", "models/*"] }' > "$work/workspace.blood"
+echo 'Workspace { members: ["cad", "check", "files", "print", "view", "kit", "models/*"] }' > "$work/workspace.blood"
 cd "$work"
 cp -r models/starter models/mybox
 sed -i "s/starter/mybox/g" models/mybox/*.blood
@@ -41,12 +48,13 @@ sed -n '/^{$/,/^}$/p' "$root/docs/printers.md" > printer.json
 # base: 80 x 40 x 25 less 76 x 36 x 23. lid: 80 x 40 x 2 and a lip of 75.5 x 35.5 x 4, since
 # a loose fit has 0.25 mm in the profile. Files have single
 # precision, which holds these sizes exactly
-run ./mybox export width=80 fit=loose --printer printer.json --out box 2> written
+run ./mybox export width=80 fit=loose --printer printer.json --out box --step 2> written
 check box/parts.json box base=17072 lid=17121
 sound box
-(cd box && sha256sum *.3mf parts.json report.json parts/* assembled/* pictures/*.png pictures/parts/*) > before
-run ./mybox export width=80 fit=loose --printer printer.json --out box > /dev/null 2>&1
-run ./mybox export width=80 fit=loose --printer printer.json --out again > /dev/null 2>&1
+step box mybox base lid
+(cd box && sha256sum *.3mf *.step parts.json report.json parts/* assembled/* pictures/*.png pictures/parts/*) > before
+run ./mybox export width=80 fit=loose --printer printer.json --out box --step > /dev/null 2>&1
+run ./mybox export width=80 fit=loose --printer printer.json --out again --step > /dev/null 2>&1
 (cd box && sha256sum -c --quiet ../before)
 (cd again && sha256sum -c --quiet ../before)
 
@@ -98,9 +106,10 @@ grep -q "FAIL rest rod, base: 0.4 mm (must be at most 0.05) to climb at " jammed
 cp -r "$root/models/nameplate" models
 cp -r "$root/fonts" .
 blood build nameplate.main --dev -o nameplate
-run ./nameplate export lettering=inlaid --out two > /dev/null 2>&1
+run ./nameplate export lettering=inlaid --out two --step > /dev/null 2>&1
 "$root/verify/node_modules/.bin/node" "$root/verify/print.ts" two/parts.json two > bodies || { cat bodies; exit 1; }
 sound two
+step two nameplate plate.base plate.letters
 grep -q "OrcaSlicer reads .*plate.base in filament 1, plate.letters in filament 2" bodies
 rod 8 || { cat report-8; exit 1; }
 wait $small || { cat report-3; exit 1; }

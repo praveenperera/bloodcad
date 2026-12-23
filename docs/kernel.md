@@ -264,7 +264,7 @@ none was wrong. 3 shadows were refused with `Unclear`, all of two copies of one 
 ## Limits
 
 - **Curves are facets.** The default is within 0.01 mm. There are no exact
-  curved solids, no NURBS and no STEP
+  curved solids and no NURBS. A STEP file has the same facets
 - **Details below 0.00002 mm are removed.** Walls and gaps close to that size
   are what `Tangled` and `FoldedTriangles` refuse most often
 - **Coordinates end at 1 km from the origin.** Stay far below. An STL file holds

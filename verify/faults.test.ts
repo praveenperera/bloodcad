@@ -2,15 +2,17 @@
 // it changes copies of the real results and runs build/check, so run scripts/parity.sh and build check first
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { after, describe, test } from "node:test";
+import { box, exportSTEPConfigured, exportSTL, unwrap } from "brepjs/quick";
 import type { Area } from "./areas.ts";
 import { compareAll, loadCases, refuses, type Cases } from "./harness.ts";
 import { checkLedger, countTable, docs, readWorld, withTable } from "./ledger.ts";
 import { linesOf, missing } from "./docs.ts";
+import { compareStep } from "./step.ts";
 import { callOf, inlineCode, mentioned, says, typeOf } from "./quick.ts";
 import { difference, distance, count } from "./measure.ts";
 import { readStl, type Triangle, type Vec } from "./mesh.ts";
@@ -412,6 +414,18 @@ describe("the page of calls", () => {
   });
 });
 
+describe("the scripts that start a container", () => {
+  test("let an interrupt reach the program in it", () => {
+    const starts = ["../verify/orca/", "../verify/ladder/", "../scripts/"].flatMap((folder) => {
+      const path = fileURLToPath(new URL(folder, import.meta.url));
+      return readdirSync(path).filter((name) => name.endsWith(".sh")).flatMap((name) => readFileSync(join(path, name), "utf8").split("\n").filter((line) => /^[^#]*\bdocker run\b/.test(line)).map((line) => `${name}: ${line.trim()}`));
+    });
+    assert.deepEqual(starts.map((line) => line.split(":")[0]), ["check.sh", "slice.sh"]);
+    // the first process of a container ignores signals that it does not handle, so it needs one above it that passes them on
+    assert.deepEqual(starts.filter((line) => !line.includes(" --init ")), []);
+  });
+});
+
 describe("the check of G-code", () => {
   type Square = { feature: string; half: number; height?: number; object?: number };
   /** The layers of an object that a print has in the middle of the bed. Each layer has the height over the last one, and squares full of lines */
@@ -618,5 +632,22 @@ describe("the check of G-code", () => {
   test("still finds a plate that starts one layer too late", () => {
     const read = print(tops.map((top) => ({ top, squares: [wall(top >= 1 ? 5 : 2)] })));
     assert.deepEqual(leftOut([table], read), ["part is left out by filament 1 in 1 of 5 layers, first at z = 0.8"]);
+  });
+});
+
+describe("the check of STEP files", () => {
+  test("finds a tiny solid that should not be there", async () => {
+    const plate = box(10, 10, 10), stl = Buffer.from(await unwrap(exportSTL(plate, { binary: true })).arrayBuffer());
+    const problems = async (...shapes: ReturnType<typeof box>[]) =>
+      (await compareStep(Buffer.from(unwrap(exportSTEPConfigured(shapes.map((shape) => ({ shape }))))), [stl])).problems;
+    assert.deepEqual(await problems(plate), []);
+    // it changes volume and area by less than an STL file rounds
+    assert.deepEqual(await problems(plate, box(0.001, 0.001, 0.001, { at: [5, 5, 5] })), ["it has 2 solids, expected 1"]);
+  });
+
+  test("counts solids that touch one by one", async () => {
+    const shapes = [box(10, 10, 10), box(10, 10, 10, { at: [10, 0, 0] })];
+    const stls = await Promise.all(shapes.map(async (shape) => Buffer.from(await unwrap(exportSTL(shape, { binary: true })).arrayBuffer())));
+    assert.deepEqual((await compareStep(Buffer.from(unwrap(exportSTEPConfigured(shapes.map((shape) => ({ shape }))))), stls)).problems, []);
   });
 });

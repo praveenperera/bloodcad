@@ -46,6 +46,8 @@ pub fn Helpers.supports(h: Helpers) -> Option<Supports> { h.supports }
 pub fn Helpers.asks_supports(h: Helpers) -> bool { h.supports == .Some(.Everywhere) || h.supports == .Some(.FromBed) }
 /// The brim, if the part says one
 pub fn Helpers.brim(h: Helpers) -> Option<Brim> { h.brim }
+/// How wide the brim is that the part asks for, in mm. It is 0 for one whose width the slicer chooses
+pub fn Helpers.brim_width(h: Helpers) -> f64 { if h.brim is .Some(.Width(mm)) { mm } else { 0.0 } }
 
 /// The settings of an object by the names of OrcaSlicer, which reads them from any 3MF file
 fn Helpers.orca_settings(h: Helpers) -> Vec<(str, str)> {
