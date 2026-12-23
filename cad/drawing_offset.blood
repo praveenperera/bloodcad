@@ -16,9 +16,10 @@ const OFFSET_FIT: f64 = 1e-4
 /// Moves all edges outward by `distance`, or inward when negative. Holes shrink when outlines grow
 ///
 /// Parts may join, split or vanish on the way. Lines give lines and circles give arcs. Other curves
-/// become smooth chains of arcs that stay within 0.0001 mm
+/// become smooth chains of arcs that stay within 0.0001 mm. A distance of 0 returns the drawing unchanged
 pub fn Drawing.offset(d: Drawing, distance: f64, join: CornerJoin = .Round) -> Drawing fails { DrawingError } {
     if !(distance.abs() <= REACH) { fail .Shape(.OutOfReach) }
+    if size_is_zero(distance) { return d.clone() }
     if distance.abs() <= MEET { fail .BadSize }
     let strands: Vec<Strand> = []
     for l in d.loops() {

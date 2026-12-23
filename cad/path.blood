@@ -135,8 +135,9 @@ pub fn Loop.ellipse(rx: f64, ry: f64) -> Loop fails { ShapeError } {
 /// Circle around the origin
 pub fn Loop.circle(radius: f64) -> Loop fails { ShapeError } { Loop.ellipse(radius, radius)? }
 
-/// Rectangle with four circular corners, centered on the origin
+/// Rectangle with four circular corners, centered on the origin. A radius of 0 gives sharp corners
 pub fn Loop.rounded_rectangle(width: f64, height: f64, radius: f64) -> Loop fails { ShapeError } {
+    if size_is_zero(radius) { return Loop.rectangle(width, height)? }
     if !(radius > JOIN) { fail .Degenerate }
     // corners that use up a side leave no line there
     if !(width > 2.0 * radius + JOIN && height > 2.0 * radius + JOIN) { return Loop.soft_rectangle(width, height, radius, radius)? }

@@ -183,19 +183,21 @@ pub fn Drawing.copies(d: Drawing, places: [Affine2]) -> Drawing fails { DrawingE
     Drawing.join_all(all)?
 }
 
-/// Cuts the same way into every corner
+/// Cuts the same way into every corner. A radius of 0 returns the drawing unchanged
 ///
 /// Fails when a corner needs more room than its edges have. brepjs keeps such corners sharp
 pub fn Drawing.cut_corners(d: Drawing, cut: CornerCut) -> Drawing fails { DrawingError } {
     d.cut_corners_where(cut) { _c => true }?
 }
-/// Rounds every corner
+/// Rounds every corner. A radius of 0 returns the drawing unchanged
 pub fn Drawing.fillet(d: Drawing, radius: f64) -> Drawing fails { DrawingError } { d.cut_corners(.Round(radius))? }
-/// Bevels every corner, between the points where an arc of the radius would touch
+/// Bevels every corner, between the points where an arc of the radius would touch.
+/// A radius of 0 returns the drawing unchanged
 pub fn Drawing.chamfer(d: Drawing, radius: f64) -> Drawing fails { DrawingError } { d.cut_corners(.Bevel(radius))? }
 
-/// Cuts into the corners that `pick` accepts
+/// Cuts into the corners that `pick` accepts. A radius of 0 returns the drawing unchanged
 pub fn Drawing.cut_corners_where(d: Drawing, cut: CornerCut, pick: Corner -> bool) -> Drawing fails { DrawingError } {
+    if size_is_zero(cut.radius()) { return d.clone() }
     let found = false
     let profiles: Vec<Profile> = []
     for p in d.profiles {

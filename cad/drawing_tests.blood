@@ -164,7 +164,7 @@ test "offsets have the areas of Steiner's formula" {
     assert two.profiles().len() == 2 && near(two.area(), 2.0 * (2.8 * 2.8 + 2.0 * (0.3 - under)), 1e-9)
     assert two.offset(4.0)?.profiles().len() == 1
     assert (try d.offset(-3.0)).err() == .Some(DrawingError.Nothing)
-    assert (try d.offset(0.0)).err() == .Some(DrawingError.BadSize)
+    assert (try d.offset(-1e-5)).err() == .Some(DrawingError.BadSize)
     assert (try d.offset(std.f64.NAN)).err() == .Some(DrawingError.Shape(.OutOfReach))
     // an ellipse grows by perimeter * r + pi r²
     let e = Loop.ellipse(5.0, 3.0)?

@@ -56,6 +56,8 @@ fn frame() -> cad.Solid fails { cad.ShapeError, cad.DrawingError } {
   and vanish as they should. `CornerJoin` picks round, beveled or sharp corners
 - `fillet` and `chamfer` cut every corner that has one, and `cut_corners_where`
   only the ones that you pick
+- A distance or radius of 0 leaves the drawing unchanged, so a clearance of 0
+  needs no case of its own
 - `moved` takes an `Affine2`: `shift`, `turn_about`, `scale`, `mirror` or
   `stretch`. `copies` makes a pattern
 
