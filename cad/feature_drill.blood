@@ -1,0 +1,69 @@
+namespace cad
+
+/// Where a line goes through the surface of a solid, in order. `into` tells whether it enters the material there
+@derive(Copy) struct Crossing { place: f64, into: bool }
+
+fn Solid.crossings(s: Solid, from: V3, way: V3) -> Vec<Crossing> {
+    let out: Vec<Crossing> = []
+    for k in 0..s.triangle_count() {
+        let corners = [s.corner(h).minus(from) for h in (3 * k)..(3 * k + 3)]
+        let sides = [corners[i].cross(corners[(i + 1) % 3]).dot(way) for i in 0..3u64]
+        if !(sides.all({ x => x >= 0.0 }) || sides.all({ x => x < 0.0 })) { continue }
+        let slope = s.normal(k).dot(way)
+        if slope == 0.0 { continue }
+        out.push(Crossing { place: corners[0].dot(s.normal(k)) / slope, into: slope < 0.0 })
+    }
+    out.sort_by { a, b => if a.place < b.place { Ordering.Less } else if a.place > b.place { Ordering.Greater } else { Ordering.Equal } }
+    out
+}
+
+/// Cuts a hole of the kind of a feature into a part where that hole is closed, at another place or with another radius
+///
+/// The drill comes out of the wall around the mouth on all sides, also where that is round, and does not touch what stands
+/// behind the hole or before it
+fn Solid.drilled_like(s: Solid, feature: Feature, at: V3, radius: f64) -> Solid fails { FeatureError } {
+    let .Hole { depth, mouth, floor, .. } = feature.kind() else { fail .Mismatch }
+    let .Some(axis) = feature.axis() else { fail .Mismatch }
+    let head: (f64, f64) = match mouth {
+        .Counterbore { radius: wide, depth: deep } => (wide, deep)
+        .Countersink { radius: wide, degrees } => (wide, (wide - radius) / std.f64.tan(degrees * std.f64.PI / 360.0))
+        .Open => (radius, 0.0)
+        _ => fail .BadEdge
+    }
+    if head.0 < radius || head.1 >= depth { fail .TooLarge }
+    let start = s.clear_end(at, axis.reversed(), 0.0, head.0)?
+    let deep = if floor is .Open { s.clear_end(at, axis, depth, radius)? } else { depth }
+    let bit = core(try cylinder(radius, start + deep, .{ at: v3(0.0, 0.0, -start) }))?
+    // the parts of the tool are joined upright, where faces at one height match exactly
+    if head.1 > 0.0 { bit = core(try union(bit, core(try cylinder(head.0, start + if mouth is .Counterbore { .. } { head.1 } else { 0.0 }, .{ at: v3(0.0, 0.0, -start) }))?))? }
+    if mouth is .Countersink { .. } { bit = core(try union(bit, core(try cone(head.0, radius, head.1))?))? }
+    match floor {
+        .Open | .Flat => {}
+        .Pointed { degrees } => { bit = core(try union(bit, core(try cone(radius, 0.0, radius / std.f64.tan(degrees * std.f64.PI / 360.0), .{ at: v3(0.0, 0.0, depth) }))?))? }
+        .Ball => { bit = core(try union(bit, core(try sphere(radius, .{ at: v3(0.0, 0.0, depth) }))?))? }
+        // the hole behind it has its own size
+        _ => fail .BadEdge
+    }
+    let place = Affine.onto(core(try Plane.facing(at, axis))?)
+    core(try cut(s, core(try bit.moved(place))?))?.proven()?
+}
+
+/// How far beyond a point on an axis a drill of some radius has left the wall whose surface is about `near` away
+fn Solid.clear_end(s: Solid, at: V3, axis: Direction, near: f64, radius: f64) -> f64 fails { FeatureError } {
+    let (x, y) = axis.sides()
+    let (far, next) = (-std.f64.INFINITY, std.f64.INFINITY)
+    for i in 0..49u64 {
+        // angles and a radius that meet no ridge by chance, and the middle
+        let turn = 0.0123 + std.f64.TAU * i.to_f64() / 48.0
+        let out = if i == 48 { 1e-3 } else { 1.0003 } * radius
+        let from = at.plus(x.times(out * std.f64.cos(turn))).plus(y.times(out * std.f64.sin(turn)))
+        let found = s.crossings(from, axis.v)
+        let best: Option<u64> = .None
+        for k in 0..found.len() { if !found[k].into && (best is .None || best is .Some(b) && (found[k].place - near).abs() < (found[b].place - near).abs()) { best = .Some(k) } }
+        let .Some(b) = best else { fail .Missed }
+        far = far.max(found[b].place)
+        if b + 1 < found.len() { next = next.min(found[b + 1].place) }
+    }
+    if next <= far { fail .TooLarge }
+    far + (0.5 * (next - far)).min(1.0)
+}

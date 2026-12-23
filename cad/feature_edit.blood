@@ -58,7 +58,7 @@ pub fn push_faces(s: Solid, faces: ChosenFaces, distance: f64) -> Solid fails { 
 ///
 /// `by` is the way from the old place to the new one. What it leaves closes, and what it meets opens. Along its own axis
 /// a boss gets longer, and a blind hole deeper. Fails with `BadEdge` for a rounded edge, which has no place of its own, and
-/// where the wall around the feature is not flat, and with `TooLarge` when it would run into something else or over an edge
+/// where the wall around the feature is not flat. Only a round hole can also move along a round wall. Fails with `TooLarge` when it would run into something else or over an edge
 pub fn move_feature(s: Solid, feature: Feature, by: V3) -> Solid fails { FeatureError } {
     if !by.in_reach() || by == ORIGIN { fail .BadSize }
     if feature.kind() is .Round { .. } | .Chamfer { .. } { fail .BadEdge }
@@ -69,7 +69,11 @@ pub fn move_feature(s: Solid, feature: Feature, by: V3) -> Solid fails { Feature
         moves[t.face_of[k]] = FaceMove { shift: by, wider: 0.0 }
         strips[t.face_of[k]] = false
     }
-    t.dragged(moves, strips)?
+    let near = try t.dragged(moves, strips)
+    if near is .Ok(done) { return done.clone() }
+    let .Hole { radius, .. } = feature.kind() else { return near? }
+    let healed = remove_faces(s, feature.faces())?
+    healed.drilled_like(feature, feature.at().plus(by), radius)?
 }
 
 /// Gives a round hole or boss another diameter. Its place, depth, floor and head stay, and so do the rounds at its ends
@@ -96,7 +100,12 @@ pub fn resize_feature(s: Solid, feature: Feature, diameter: f64) -> Solid fails 
         }
     }
     if !moves.any({ m => m.wider != 0.0 }) { fail .Mismatch }
-    t.dragged(moves, strips)?
+    let near = try t.dragged(moves, strips)
+    if near is .Ok(done) { return done.clone() }
+    if !(feature.kind() is .Hole { .. }) { return near? }
+    // a rim on a round wall gets other corners, so this one is closed and drilled anew
+    let healed = remove_faces(s, feature.faces())?
+    healed.drilled_like(feature, feature.at(), diameter / 2.0)?
 }
 
 /// What an edge between two faces looks like

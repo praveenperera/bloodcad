@@ -1,0 +1,29 @@
+namespace cad
+
+test "a hole in a round or crossed wall gets another size and place" {
+    let tube = cut(cylinder(15.0, 40.0)?, cylinder(11.0, 60.0, .{ at: v3(0.0, 0.0, -10.0) })?)?
+    // the drill starts in the bore, so it goes through one wall only
+    let block = cut(box(40.0, 40.0, 40.0)?, cylinder(9.0, 60.0, .{ at: v3(20.0, 20.0, -10.0) })?)?
+    for r in [2.0f64, 3.5, 5.0] {
+        let first = cut(tube, cylinder(3.0, 30.0, .{ at: v3(0.0, 0.0, 20.0), axis: X_AXIS })?)?
+        let crossed = cut(block, cylinder(3.0, 60.0, .{ at: v3(-10.0, 20.0, 20.0), axis: X_AXIS })?)?
+        for (made, want) in [
+            (first, cut(tube, cylinder(r, 30.0, .{ at: v3(0.0, 0.0, 20.0), axis: X_AXIS })?)?),
+            (crossed, cut(block, cylinder(r, 60.0, .{ at: v3(-10.0, 20.0, 20.0), axis: X_AXIS })?)?),
+        ] {
+            for part in both_ways(made)? {
+                // the bore parts one drill hole in two
+                let done = part.clone()
+                for hole in part.topology()?.features() {
+                    if !(hole.kind() is .Hole { radius, .. } && near(radius, 3.0, 1e-3)) { continue }
+                    let now = done.topology()?.nearest_feature(feature_finder().hole().along(X_AXIS), hole.at())?
+                    done = resize_feature(done, now, 2.0 * r)?
+                }
+                assert is_same_part("$r", .Ok(done.clone()), want)?
+            }
+        }
+    }
+    let part = cut(tube, cylinder(3.0, 30.0, .{ at: v3(0.0, 0.0, 20.0), axis: X_AXIS })?)?
+    let hole = part.topology()?.find_feature(feature_finder().hole().along(X_AXIS))?
+    assert is_same_part("moved", try move_feature(part, hole, v3(0.0, 0.0, 9.0)), cut(tube, cylinder(3.0, 30.0, .{ at: v3(0.0, 0.0, 29.0), axis: X_AXIS })?)?)?
+}
