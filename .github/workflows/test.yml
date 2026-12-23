@@ -19,7 +19,7 @@ jobs:
       # one report shows every problem
       fail-fast: false
       matrix:
-        part: [library, programs, ladder]
+        part: [kernel, stress, library, programs, ladder]
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     steps:

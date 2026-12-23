@@ -177,6 +177,18 @@ test "a step that gives no shape is named" {
     std.test.assert_eq("message", said, "the round corners: it gave no shape: cad.FeatureError.TooLarge")
 }
 
+/// The face at the front of a block, for a pattern
+fn front(block: cad.Solid, at: cad.V3) -> cad.Skin fails { kit.Error } {
+    block.skin_at(at, cad.Z_AXIS) catch { _ => fail kit.no_shape("the pattern", "the block has no face at that place") }
+}
+
+test "a call with two types of errors gets a name too" {
+    let block = cad.box(20.0, 20.0, 20.0, .Corner(cad.ORIGIN))?
+    let _ = front(block, cad.v3(10.0, 0.0, 10.0))?
+    let said = try { let _ = front(block, cad.v3(10.0, 5.0, 10.0))?; "nothing" } catch { kit.Error { subject, reason, .. } => "$subject: $reason" }
+    std.test.assert_eq("message", said, "the pattern: the block has no face at that place")
+}
+
 /// A table on a stem and a pole, and the same two without any help for the printer
 struct Tables {}
 impl kit.Model for Tables {

@@ -1,0 +1,115 @@
+namespace cases
+
+/// STEP files. Open CASCADE reads each of them, and `io.ts` says what has to be in it
+fn step_cases(mut r: Report) {
+    r.case("step", try step_boss())
+    r.case("step-parts", try step_parts())
+    r.case("step-assembly", try step_assembly())
+    r.case("step-hollows", try step_hollows())
+    r.case("step-touching", try step_touching())
+    r.case("step-slits", try step_slits())
+    r.case("step-slanted-hole", try step_slanted_hole())
+    r.case("step-rounds", try step_rounds())
+    r.case("step-long-triangles", try step_long_triangles())
+    r.case("step-askew-specks", try step_askew_specks())
+}
+
+fn step_file_of(move found: Found, name: str, s: cad.Solid) -> Found fails { Refused } {
+    found.file("$name.step", need(try files.step(s))?.bytes())
+}
+fn step_brick(x: f64, y: f64, z: f64, at: (f64, f64, f64)) -> cad.Solid fails { Refused } { need(try cad.box(x, y, z, .Corner(cad.v3(at.0, at.1, at.2))))? }
+fn step_without(s: cad.Solid, tools: [cad.Solid]) -> cad.Solid fails { Refused } {
+    let left = s.clone()
+    for t in tools { left = need(try cad.cut(left, t))? }
+    left
+}
+fn step_joined(all: [cad.Solid]) -> cad.Solid fails { Refused } {
+    let whole = all[0].clone()
+    for s in all[1..all.len()] { whole = need(try cad.union(whole, s))? }
+    whole
+}
+
+fn step_boss() -> Found fails { Refused } { step_file_of(Found.new(), "boss", boss()?)? }
+
+/// A slab in two colors that meet in the middle of its flat top, and a red peg in two places
+fn step_parts() -> Found fails { Refused } {
+    let (red, blue) = (need(try cad.Color.hex("#FF0000"))?, need(try cad.Color.hex("#0000FF"))?)
+    let slab = need(try step_brick(10.0, 20.0, 2.0, (0.0, 0.0, 0.0))?.painted().with_color(blue).union(step_brick(10.0, 20.0, 2.0, (10.0, 0.0, 0.0))?.painted().with_color(red)))?
+    let peg = step_brick(4.0, 4.0, 10.0, (0.0, 0.0, 0.0))?.painted().with_color(red)
+    let places: Vec<cad.Placement> = []
+    for map in [cad.Affine.shift(cad.v3(0.0, 0.0, 2.0)), cad.Affine.turn_x(90.0).then(cad.Affine.shift(cad.v3(30.0, 0.0, 0.0)))] { places.push(need(try cad.Placement.new(map))?) }
+    let named = [need(try cad.PartName.new(n))? for n in ["Slab's half", "Zapfen Ø4 \\ 日本", "all"]]
+    let file = need(try files.step_parts([files.StepPart { name: named[0].clone(), shape: slab }, files.StepPart { name: named[1].clone(), shape: peg, places }], named[2]))?
+    Found.new().file("parts.step", file.bytes())
+}
+/// A group in a group, both turned and shifted
+fn step_assembly() -> Found fails { Refused } {
+    let turned = need(try cad.Placement.new(cad.Affine.turn_z(90.0).then(cad.Affine.shift(cad.v3(100.0, 0.0, 0.0)))))?
+    let higher = need(try cad.Placement.new(cad.Affine.turn_y(90.0).then(cad.Affine.shift(cad.v3(0.0, 0.0, 50.0)))))?
+    let peg = need(try cad.AssemblyNode.new("peg"))?.with_shape(step_brick(1.0, 2.0, 3.0, (0.0, 0.0, 0.0))?).with_placement(turned)
+    let arm = need(try need(try cad.AssemblyNode.new("arm"))?.with_shape(step_brick(10.0, 4.0, 2.0, (0.0, 0.0, 0.0))?).with_placement(higher).add_child(peg))?
+    let root = need(try need(try cad.AssemblyNode.new("machine"))?.add_child(arm))?
+    Found.new().file("machine.step", need(try files.step_assembly(root))?.bytes())
+}
+/// Three hollows, and a body inside one of them
+fn step_hollows() -> Found fails { Refused } {
+    let shell = step_without(step_brick(30.0, 30.0, 30.0, (0.0, 0.0, 0.0))?, [step_brick(10.0, 10.0, 10.0, (2.0, 2.0, 2.0))?, step_brick(5.0, 5.0, 5.0, (20.0, 20.0, 20.0))?, step_brick(3.0, 3.0, 3.0, (20.0, 3.0, 3.0))?])?
+    step_file_of(Found.new(), "hollows", step_joined([shell, step_brick(2.0, 2.0, 2.0, (6.0, 6.0, 6.0))?])?)?
+}
+/// Holes that meet at one point of the top, bodies that share only an edge, and tips that meet at one point
+fn step_touching() -> Found fails { Refused } {
+    let slab = step_brick(20.0, 20.0, 2.0, (0.0, 0.0, 0.0))?
+    let found = step_file_of(Found.new(), "holes", step_without(slab, [step_brick(5.0, 5.0, 4.0, (5.0, 5.0, -1.0))?, step_brick(5.0, 5.0, 4.0, (10.0, 10.0, -1.0))?])?)?
+    // the same with pockets, whose rims meet but not their floors
+    found = step_file_of(found, "pockets", step_without(slab, [step_brick(5.0, 5.0, 4.0, (5.0, 5.0, 1.0))?, step_brick(5.0, 5.0, 4.0, (10.0, 10.0, 0.5))?])?)?
+    // a corner of the pocket lies on the rim of the slab
+    found = step_file_of(found, "rim", step_without(slab, [prism(need(try cad.Loop.polygon([cad.v2(0.0, 10.0), cad.v2(5.0, 5.0), cad.v2(5.0, 15.0)]))?, 1.0)?])?)?
+    found = step_file_of(found, "edge", step_joined([step_brick(2.0, 2.0, 2.0, (0.0, 0.0, 0.0))?, step_brick(2.0, 2.0, 2.0, (2.0, 2.0, 0.0))?])?)?
+    let tip = need(try cad.cone(3.0, 0.0, 5.0))?
+    step_file_of(found, "tips", step_joined([tip, moved(tip, cad.Affine.turn_x(180.0).then(cad.Affine.shift(cad.v3(0.0, 0.0, 10.0))))?])?)?
+}
+/// Slits and walls that are far too thin for a printer, but not for the file
+fn step_slits() -> Found fails { Refused } {
+    let plate = step_brick(20.0, 20.0, 5.0, (0.0, 0.0, 0.0))?
+    let found = Found.new()
+    for (name, width) in [("3", 0.001f64), ("4", 0.0001), ("5", 0.00005)] {
+        found = step_file_of(found, "slit-$name", step_without(plate, [step_brick(width, 10.0, 10.0, (10.0, 5.0, -1.0))?])?)?
+        // one end of this slit is open
+        found = step_file_of(found, "gap-$name", step_without(plate, [step_brick(width, 10.0, 10.0, (10.0, -5.0, -1.0))?])?)?
+        found = step_file_of(found, "wall-$name", step_without(plate, [step_brick(5.0, 10.0, 10.0, (5.0, 5.0, -1.0))?, step_brick(5.0, 10.0, 10.0, (10.0 + width, 5.0, -1.0))?])?)?
+    }
+    found
+}
+fn step_slanted_hole() -> Found fails { Refused } {
+    let wedge = need(try cad.extrude(need(try cad.Profile.new(need(try cad.Loop.polygon([cad.v2(0.0, 0.0), cad.v2(30.0, 0.0), cad.v2(30.0, 10.0), cad.v2(0.0, 25.0)]))?))?, 20.0))?
+    let across = need(try cad.drill(wedge, .{ at: cad.v3(12.0, 5.0, 10.0), axis: cad.Y_AXIS, radius: 4.0 }))?
+    step_file_of(Found.new(), "wedge", need(try cad.drill(across, .{ at: cad.v3(12.0, 8.0, 10.0), axis: direction(1.0, 0.3, 0.2)?, radius: 2.5 }))?)?
+}
+/// A block with rounds along every edge, which meet in its corners
+fn step_rounds() -> Found fails { Refused } {
+    let s = block(20.0, 30.0, 10.0)?
+    step_file_of(Found.new(), "rounds", need(try cad.fillet(s, every_edge(s)?, 3.0))?)?
+}
+/// A disc of 700 sides with a tiny hole beside its rim, and a needle of 900 mm
+fn step_long_triangles() -> Found fails { Refused } {
+    let fine = need(try cad.Tolerance.new(0.002, 0.3))?
+    let disc = need(try cad.cylinder(200.0, 0.2, .{ tolerance: fine }))?
+    let found = step_file_of(Found.new(), "disc", step_without(disc, [need(try cad.cylinder(0.05, 1.0, .{ at: cad.v3(199.9, 0.0, -0.4) }))?])?)?
+    step_file_of(found, "needle", prism(need(try cad.Loop.polygon([cad.v2(-450.0, 0.0), cad.v2(450.0, -0.01), cad.v2(450.0, 0.01)]))?, 0.01)?)?
+}
+/// Blocks with a hollow that is 8 mm long and far narrower than any drill, turned so that no number of theirs is round
+fn step_askew_specks() -> Found fails { Refused } {
+    let found = Found.new()
+    for (name, wide) in [("speck-5", 0.00001f64), ("speck-6", 0.000005)] {
+        // `cad.box` and `cad.cut` refuse such a size, but a file may have it
+        let block = step_brick(10.0, 10.0, 10.0, (0.0, 0.0, 0.0))?
+        let narrower = cad.Affine.scale(wide, wide, 1.0).then(cad.Affine.shift(cad.v3(5.0, 5.0, 0.0)))
+        let speck = need(try step_brick(1.0, 1.0, 8.0, (0.0, 0.0, 1.0))?.moved(narrower))?
+        let (points, corners) = (block.points().to_vec(), block.corners().to_vec())
+        for p in speck.points() { points.push(p) }
+        for t in 0..speck.triangle_count() { for k in [0u64, 2, 1] { corners.push(speck.corners()[3 * t + k] + block.points().len()) } }
+        let whole = need(try need(try cad.Mesh.new(points, corners))?.to_solid())?
+        found = step_file_of(found, name, need(try whole.moved(cad.Affine.turn_x(33.0).then(cad.Affine.turn_z(21.0))))?)?
+    }
+    found
+}

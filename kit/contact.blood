@@ -45,23 +45,41 @@ fn shared(kind: CheckKind, move names: Vec<str>, m: Meeting, place: str) -> Chec
     Check { kind, outcome: .Failed, parts: names, measured, at_least: .None, at_most: .Some(0.0), unit: "mm3", text }
 }
 
+/// Why two parts on a plate need a gap
+@derive(Copy) enum PlateNeed {
+    Apart
+    /// The supports of both must not run into each other
+    Supports
+    /// Room for the brims, in mm
+    Brims(f64)
+}
+
+fn plate_need(a: print.Helpers, b: print.Helpers) -> PlateNeed {
+    let most: PlateNeed = if a.asks_supports() && b.asks_supports() { .Supports } else { .Apart }
+    let brims = settled(a.brim_width() + b.brim_width())
+    if brims > most.gap() { .Brims(brims) } else { most }
+}
+fn PlateNeed.gap(n: PlateNeed) -> f64 {
+    match n { .Apart => LEAST_PLATE_GAP, .Supports => LEAST_SUPPORTED_GAP, .Brims(mm) => mm }
+}
+
 /// Compares the parts on one plate, and tells about the closest two
 fn check_plate(parts: [Laid], solids: [cad.Solid], mut checks: Vec<Check>) fails { cad.ShapeError } {
     if parts.len() < 2 { return }
     let boxes = [s.bounds() for s in solids]
     // the two with the least room to spare. Two parts that touch are told at once, and the search goes on for more of them
-    let closest: Option<(f64, f64, Vec<str>)> = .None
+    let closest: Option<(f64, PlateNeed, Vec<str>)> = .None
     let is_touching = false
     for i in 0..parts.len() { for j in (i + 1)..parts.len() {
-        // the supports of two parts must not run into each other
-        let needed = if parts[i].piece.helpers.asks_supports() && parts[j].piece.helpers.asks_supports() { LEAST_SUPPORTED_GAP } else { LEAST_PLATE_GAP }
+        let reason = plate_need(parts[i].piece.helpers, parts[j].piece.helpers)
+        let needed = reason.gap()
         let near = box_gap(boxes[i], boxes[j])
-        if is_touching && near >= 0.0 || closest is .Some(c) && near - needed >= c.0 - c.1 { continue }
+        if is_touching && near >= 0.0 || closest is .Some(c) && near - needed >= c.0 - c.1.gap() { continue }
         let names: Vec<str> = [parts[i].piece.id.clone(), parts[j].piece.id.clone()]
         match meeting(solids[i], solids[j])? {
             .Apart(gap) => {
-                let is_closer = if closest is .Some(c) { gap - needed < c.0 - c.1 } else { true }
-                if is_closer && !is_touching { closest = .Some((gap, needed, names)) }
+                let is_closer = if closest is .Some(c) { gap - needed < c.0 - c.1.gap() } else { true }
+                if is_closer && !is_touching { closest = .Some((gap, reason, names)) }
             }
             other => {
                 is_touching = true
@@ -70,8 +88,13 @@ fn check_plate(parts: [Laid], solids: [cad.Solid], mut checks: Vec<Check>) fails
             }
         }
     } }
-    let .Some((least, needed, names)) = closest else { return }
-    let why = if needed > LEAST_PLATE_GAP { "Both ask for supports, whose lines may run into each other there. A slicer then refuses the plate" } else { "They may stick together when they are too close" }
+    let .Some((least, reason, names)) = closest else { return }
+    let needed = reason.gap()
+    let why = match reason {
+        .Apart => "They may stick together when they are too close"
+        .Supports => "Both ask for supports, whose lines may run into each other there. A slicer then refuses the plate"
+        .Brims(_) => "The brims that they ask for need that much. One ends where the next part or its brim begins, and then holds less"
+    }
     checks.push(Check {
         kind: .PlateGap, outcome: if settled(least) >= needed { .Passed } else if least > TOUCH { .Warned } else { .Failed },
         parts: names, measured: .Some(settled(least)), at_least: .Some(needed), at_most: .None, unit: "mm",

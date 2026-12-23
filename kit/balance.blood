@@ -28,7 +28,7 @@ const NARROW: f64 = 30.0
 /// Of 950 different pieces of our own, 18 were below those angles. The ones up to 23 mm high were chain links, a spring and
 /// thin rods, which print well. All others were 67 mm high or more, and lean over or stand on a thin edge
 const LOW: f64 = 25.0
-/// A wider brim is no answer, in mm
+/// A wider brim takes long to cut off and needs much of the bed, in mm
 const WIDEST_BRIM: f64 = 20.0
 
 fn Balance.needed(b: Balance) -> f64 { if b.width > NARROW { STEADY_WIDE } else { STEADY } }
@@ -170,7 +170,7 @@ enum Weight {
 }
 
 fn Piece.weight(p: Piece) -> Weight fails { cad.ShapeError } {
-    let brim = if p.helpers.brim() is .Some(.Width(mm)) { mm } else { 0.0 }
+    let brim = p.helpers.brim_width()
     let pieces = balances(p.lying, brim, [])
     let .Some(alone) = least_steady(pieces) else { return .Over }
     // supports that stand on the part itself add nothing to what holds it. Both kinds are the same where they stand on the bed
@@ -187,12 +187,15 @@ fn Piece.weight(p: Piece) -> Weight fails { cad.ShapeError } {
 /// The warning about a part whose weight is beside its foot
 fn Piece.beside(p: Piece, b: Balance, supports: bool, lacks: f64) -> Check {
     let missing = (b.missing() - 1e-6).ceil()
-    let has = if p.helpers.brim() is .Some(.Width(mm)) { mm } else { 0.0 }
+    let has = p.helpers.brim_width()
     let side = if b.margin < 0.0 { "past" } else { "inside" }
     let counted = if p.helpers.supports() is .Some(.Everywhere) || p.helpers.supports() is .Some(.FromBed) { ", with the supports that it asks for" } else { "" }
     let cures: Vec<str> = ["`print` turns it another way up"]
     if supports { cures.push("`supports: .Some(.Everywhere)` holds up what reaches out") }
-    if has + lacks <= WIDEST_BRIM { cures.push("`brim: .Some(.Width(${literal(has + lacks)}))` holds it down") }
+    let wide = has + lacks
+    cures.push(if wide <= WIDEST_BRIM { "`brim: .Some(.Width(${literal(wide)}))` holds it down" }
+        else if wide <= print.MAX_BRIM { "`brim: .Some(.Width(${literal(wide)}))` holds it down too, but such a wide one needs much of the bed" }
+        else { "no brim is wide enough to hold it down" })
     cures.push("or let the foot reach ${plain(missing)} mm further on that side")
     Check {
         kind: .Foot, outcome: .Warned, parts: [p.id.clone()], measured: .Some(settled(b.degrees)), at_least: .Some(b.needed()), at_most: .None, unit: "degrees",
