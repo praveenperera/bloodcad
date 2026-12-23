@@ -69,6 +69,14 @@ test "a flap folded back onto its neighbor is found, a thicker wedge is not" {
     }
 }
 
+test "a hair of a triangle at a square corner is no fold" {
+    provide { std.tasks.Tasks.Deterministic } {
+        // 0.00001 mm high and tilted by the last bit of its corner
+        let corner: Vec<[f64; 9]> = [[0.0, 0.0, 0.0, 4.0, 0.0, 0.0, 0.0, 4.0, 0.0], [4.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1e-6, -1e-5]]
+        assert Mesh.parse(file(corner))?.report().folded == 0
+    }
+}
+
 test "a part far away does not invent a fold" {
     provide { std.tasks.Tasks.Deterministic } {
         // the steps at 524 m are 0.06 mm, so this wedge would count as folded there

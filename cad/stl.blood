@@ -21,7 +21,8 @@ fn round32(x: f64) -> f32 { x.to_f32() + 0.0f32 }
 /// Triangles the way a slicer reads them: points rounded to 32 bits, with one number for each place
 ///
 /// Every edge has exactly two triangles, and no triangle is flat, folded onto its neighbor or passes
-/// through another one of the same solid
+/// through another one of the same solid. Triangles lower than a few hundredths of a micron are not judged as folds,
+/// because rounding decides which way they face
 struct FileMesh { points: Vec<[f32; 3]>, corners: Vec<u64>, normals: Vec<V3> }
 
 fn FileMesh.new(solids: [Solid]) -> FileMesh fails { StlError } {
@@ -58,7 +59,8 @@ fn FileMesh.new(solids: [Solid]) -> FileMesh fails { StlError } {
     for h in 0..corners.len() {
         if h > pair[h] { continue }
         let (a, b) = (places[h / 3], places[pair[h] / 3])
-        if are_folded(a, b, SPECK.max(grain(a).max(grain(b)))) { fail .FoldedTriangles }
+        let limit = SPECK.max(grain(a).max(grain(b)))
+        if are_folded(a, b, limit) && !is_needle(a, limit) && !is_needle(b, limit) { fail .FoldedTriangles }
     }
     let facets: Vec<Facet> = []
     for at in places {
@@ -76,6 +78,11 @@ fn FileMesh.new(solids: [Solid]) -> FileMesh fails { StlError } {
     let normals = [f.normal for f in facets]
     FileMesh { points, corners, normals }
 }
+
+/// Whether a triangle is so low that rounding could have turned it any way
+///
+/// It lies within the limit of every plane through its long side, also at a square corner
+fn is_needle(t: [V3; 3], limit: f64) -> bool { height_and_normal(t[0], t[1], t[2]).0 <= 1.5 * limit }
 
 /// The step between 32-bit numbers at the corner farthest from the origin
 fn grain(t: [V3; 3]) -> f64 {

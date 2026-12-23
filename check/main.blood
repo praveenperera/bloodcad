@@ -60,7 +60,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } fails { std
             2
         }
         std.sys.IoError { path, .. } => complain("cannot read $path", 1)
-        std.json.Bad { .. } => complain("parts.json is not JSON", 1)
+        std.json.Bad { at, field, expected, .. } => complain("parts.json does not fit at byte $at${if field is .Some(f) { ", in the field $f" } else { "" }}: it needs $expected there", 1)
         StlError.WrongLength => complain("not a binary STL file, or cut short", 1)
         StlError.Empty => complain("an STL file without triangles", 1)
         StlError.NotFinite => complain("an STL file with a coordinate that is not a number", 1)

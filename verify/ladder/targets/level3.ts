@@ -1,6 +1,6 @@
 import type { Target } from "../facts.ts";
 import { disk, gearArea, rounded, sum, toothAngle } from "../hand.ts";
-import { FLAT, ROUND, bed, blocked, bodies, bounds, free, gap, holes, line, overhang, pattern, points, posts, section, teeth, thin, thread, tunnels, volume } from "../say.ts";
+import { FLAT, ROUND, at, bed, blocked, bodies, bounds, free, gap, holes, line, overhang, pattern, points, posts, section, teeth, thin, thread, tunnels, volume } from "../say.ts";
 import { shift, then, turn, type Move } from "../vec.ts";
 
 const Z = [0, 0, 1] as [number, number, number], Y = [0, 1, 0] as [number, number, number];
@@ -37,7 +37,7 @@ export const level3: Target[] = [
       volume(disk(32) * 16 - disk(28) * 13 + heft(28, 26.5), "lid", 0.02, "2% covers curves cut into flat pieces, and thread ends that stop short or run out slowly."),
       section("jar wall", "z", 20, disk(30) - disk(23.5), 1, 1, "jar"),
       line("floor", [5, 5, -5], [5, 5, 55], [3], 0.05, "jar", FLAT, 5), line("lid top", [5, 5, 30], [5, 5, 60], [3], 0.05, "lid", FLAT, 20.4),
-      posts("jar outside", 60, "z", [[0, 0, 2], [0, 0, 35.5]], "jar"), holes("jar inside", 47, "z", [[0, 0, 4], [0, 0, 49]], "jar"), line("shoulder", [28.7, 0, -5], [28.7, 0, 55], [36], 0.05, "jar", FLAT, 5),
+      posts("jar outside", 60, "z", [[0, 0, 2], [0, 0, 35.5]], "jar"), holes("jar inside", 47, "z", at([3.2, 4, 49, 49.8], [[0, 0]]), "jar"), line("shoulder", [28.7, 0, -5], [28.7, 0, 55], [36], 0.05, "jar", FLAT, 5),
       posts("bare neck", 52, "z", [[0, 0, 36.5]], "jar"), { ...posts("neck", 52, "z", [[0, 0, 39], [0, 0, 43], [0, 0, 48]], "jar"), air: 27.65, why: THREAD },
       posts("lid outside", 64, "z", [[0, 0, 38], [0, 0, 53]], "lid"), { ...holes("lid inside", 56, "z", [[0, 0, 38], [0, 0, 44], [0, 0, 50]], "lid"), air: 26.35, why: THREAD },
       thread("jar", 26.75, 4, 1.7, 39.5, 47.5), thread("lid", 27.25, 4, 1.7, 41.5, 48),
@@ -59,7 +59,7 @@ export const level3: Target[] = [
       bodies(1, "frame"), bodies(1, "cover"), tunnels(2, "frame"), tunnels(0, "cover"),
       bounds([-30, -15, 0], [30, 15, 8], "frame"), bounds([-30, -15, -4.2], [30, 15, 11.2], "cover"),
       volume(60 * 30 * 8 - 2 * 4.1 * 8.6 * 8, "frame"), volume(60 * 30 * 3 + 2 * 8 * (2 * 12.4 + 1.5 * 2 + 1.5), "cover"),
-      line("slots", [-35, 0, 4], [35, 0, 4], [9.7, 4.1, 32.4, 4.1, 9.7], 0.05, "frame"), ...[-20, -16.5, 16.5, 20].map((x) => line(`slot width at x = ${x}`, [x, -20, 4], [x, 20, 4], [10.7, 8.6, 10.7], 0.05, "frame")),
+      line("slots", [-35, 0, 4], [35, 0, 4], [9.7, 4.1, 32.4, 4.1, 9.7], 0.05, "frame"), ...[0.2, 7.8].map((z) => line(`slots at z = ${z}`, [-35, 0, z], [35, 0, z], [9.7, 4.1, 32.4, 4.1, 9.7], 0.05, "frame")), ...[-20, -16.5, 16.5, 20].map((x) => line(`slot width at x = ${x}`, [x, -20, 4], [x, 20, 4], [10.7, 8.6, 10.7], 0.05, "frame")),
       line("arms", [-35, 0, 4], [35, 0, 4], [2, 36, 2], 0.05, "cover"), ...[-19, 19].flatMap((x) => [line(`arm width at x = ${x}`, [x, -20, 4], [x, 20, 4], [8], 0.05, "cover"), line(`arm length at x = ${x}`, [x, 0, -6], [x, 0, 15], [15.4], 0.05, "cover", FLAT, 1.8)]),
       ...[-21, 21].flatMap((x) => [line(`hook width at x = ${x}`, [x, -20, -1], [x, 20, -1], [8], 0.05, "cover"), line(`hook height at x = ${x}`, [x, 0, -6], [x, 0, 15], [8 / 3, 8.4, 3], 0.05, "cover", FLAT, 6 - 4.2 + 4 / 3)]),
       line("slanted hook tips", [-35, 0, -3.2], [35, 0, -3.2], [2.75, 36, 2.75], 0.05, "cover"), line("hooks", [-35, 0, -1], [35, 0, -1], [3.5, 36, 3.5], 0.05, "cover"),
@@ -102,7 +102,7 @@ export const level3: Target[] = [
       bounds([-4.5, -30, 1.5], [4.5, 32.2, 10.5], "pin", 0.1),
       volume(29.5 * 60 * 4 + 3 * 11.6 * KNUCKLE() - 2 * disk(2.25) * 4, "left"), volume(29.5 * 60 * 4 + 2 * 11.6 * KNUCKLE() - 2 * disk(2.25) * 4, "right"), volume(disk(2.5) * 60.2 + disk(4.5) * 2, "pin", 0.03, "3% covers curves cut into flat pieces, which matter more on a pin this thin. A pin 0.1 mm too thick or thin adds 4%."),
       line("barrel sections of the left leaf", [0, -35, 10.5], [0, 35, 10.5], [11.6, 12.6, 11.6, 12.6, 11.6], 0.1, "left"), line("barrel sections of the right leaf", [0, -35, 10.5], [0, 35, 10.5], [11.6, 12.6, 11.6], 0.1, "right"),
-      holes("screw holes of the left leaf", 4.5, "z", [[-22, -18, 2], [-22, 18, 2]], "left"), holes("screw holes of the right leaf", 4.5, "z", [[22, -18, 2], [22, 18, 2]], "right"),
+      holes("screw holes of the left leaf", 4.5, "z", at([0.2, 2, 3.8], [[-22, -18], [-22, 18]]), "left"), holes("screw holes of the right leaf", 4.5, "z", at([0.2, 2, 3.8], [[22, -18], [22, 18]]), "right"),
       holes("bores of the left leaf", 5.4, "y", [-24.2, 0, 24.2].map((y) => [0, y, 6]), "left"), holes("bores of the right leaf", 5.4, "y", [[0, -12.1, 6], [0, 12.1, 6]], "right"),
       posts("pin", 5, "y", [[0, -29, 6], [0, 0, 6], [0, 29.8, 6]], "pin"), posts("head of the pin", 9, "y", [[0, 31.2, 6]], "pin"), line("head thickness", [3.5, -35, 6], [3.5, 35, 6], [2], 0.05, "pin", FLAT, 65.2),
       ...[-12.1, 12.1].map((y) => line(`left leaf keeps away at y = ${y}`, [-40, y, 2], [10, y, 2], [29.5], 0.05, "left", FLAT, 4)), ...[-24.2, 0, 24.2].map((y) => line(`right leaf keeps away at y = ${y}`, [-10, y, 2], [40, y, 2], [29.5], 0.05, "right", FLAT, 16.5)),
@@ -119,7 +119,7 @@ export const level3: Target[] = [
   {
     id: "pull-handle", level: 3, title: "Curved drawer handle",
     ask: "A handle for a drawer: a flattened oval bar that rises from two round feet and bends smoothly into the grip. Screws come from behind, through the drawer front into the feet.",
-    sizes: ["Feet 24 mm across and 5 mm thick, 96 mm apart from middle to middle", "Bar with an oval cross-section, 16 mm wide and 10 mm thick, everywhere the same", "The middle line of the bar rises straight from the middle of each foot to z = 14, bends with a 16 mm radius, and runs level at z = 30", "Screw holes from behind in the middle of each foot, 3.4 mm across and 14 mm deep"],
+    sizes: ["Feet 24 mm across and 5 mm thick, 96 mm apart from middle to middle", "Bar with an oval cross-section, 16 mm wide and 10 mm thick, everywhere the same", "The middle line of the bar rises straight from the middle of each foot to z = 14, bends with a 16 mm radius, and runs level at z = 30", "Screw holes from behind in the middle of each foot, 3.4 mm across and 14 mm deep, with a flat bottom"],
     placement: "Feet on z = 0, their middles at x = -48 and 48, y = 0. The wide side of the bar lies along y.",
     does: "Leaves 25 mm for the fingers and has no sharp bend.",
     files: ["part"],
@@ -129,7 +129,7 @@ export const level3: Target[] = [
       section("grip", "x", 0, Math.PI * 40, 1, 0), section("both sides of the arch", "z", 15, 2 * Math.PI * 40, 2, 0, "part", 0.02, "2% covers curves cut into flat pieces and the first millimeter of the bend."),
       section("feet", "z", 2.5, 2 * (disk(12) - disk(1.7)), 2, 2),
       line("grip thickness", [0, 0, -1], [0, 0, 40], [10], 0.1, "part", ROUND, 26), line("grip width", [0, -15, 30], [0, 15, 30], [16], 0.1), ...[-48, 48].map((x) => line(`screw hole depth at x = ${x}`, [x, 0, -1], [x, 0, 40], [BEND_ABOVE() - 14], 0.1, "part", ROUND, 15)),
-      holes("screw holes", 3.4, "z", [[-48, 0, 2], [48, 0, 2], [-48, 0, 12], [48, 0, 12]]), posts("feet", 24, "z", [[-48, 0, 2.5], [48, 0, 2.5]]), ...[-57, 57].map((x) => line(`height of the foot at x = ${x}`, [x, 0, -5], [x, 0, 40], [5], 0.05, "part", FLAT, 5)),
+      holes("screw holes", 3.4, "z", at([0.2, 2, 13.8], [[-48, 0], [48, 0]])), posts("feet", 24, "z", [[-48, 0, 2.5], [48, 0, 2.5]]), ...[-57, 57].map((x) => line(`height of the foot at x = ${x}`, [x, 0, -5], [x, 0, 40], [5], 0.05, "part", FLAT, 5)),
       line("both legs", [-65, 5, 10], [65, 5, 10], [LEG, 96 - LEG, LEG], 0.13, "part", "The line meets the oval at a slant, which stretches the 0.05 mm of flat pieces on each side."), ...[-48, 48].map((x) => line(`width of the leg at x = ${x}`, [x + 3, -15, 10], [x + 3, 15, 10], [12.8], 0.13, "part", "The line meets the oval at a slant, which stretches the 0.05 mm of flat pieces on each side.")),
       line("thickness in the bend", [-32 - 25 * Math.SQRT1_2, 0, 14 + 25 * Math.SQRT1_2], [-32 - 5 * Math.SQRT1_2, 0, 14 + 5 * Math.SQRT1_2], [10], 0.1, "part", ROUND, 4),
       points("round bends", [[-43.3, 0, 25.3], [43.3, 0, 25.3]], [[-49.5, 0, 31.5], [49.5, 0, 31.5], [-39, 0, 21], [39, 0, 21], [0, 0, 24.5]], "A square corner or a wider bend would cross one of these points. Each is at least 0.5 mm from the true surface."),
@@ -150,7 +150,7 @@ export const level3: Target[] = [
       volume((gearArea(18, 2, 0.15) - disk(3)) * 10, "small", 0.015, "1.5% covers the rounding at the tooth roots, which the request leaves open."), volume((gearArea(30, 2, 0.15) - disk(4)) * 10, "large", 0.015, "1.5% covers the rounding at the tooth roots, which the request leaves open."),
       teeth("small", 18, 15.8, [17.3, 18, 19, 19.8], (r) => toothAngle(18, 2, 0.15, r), [0.5, 5, 9.5]), teeth("large", 30, 27.8, [29.3, 30, 31, 31.8], (r) => toothAngle(30, 2, 0.15, r), [0.5, 5, 9.5], undefined, [48, 0, 0]),
       { ...posts("roots and tips of the small gear", 40, "z", [[0, 0, 5]], "small"), material: 15.35, why: ROOT }, { ...posts("roots and tips of the large gear", 64, "z", [[48, 0, 5]], "large"), material: 27.35, why: ROOT },
-      holes("bore of the small gear", 6, "z", [[0, 0, 1], [0, 0, 9]], "small"), holes("bore of the large gear", 8, "z", [[48, 0, 1], [48, 0, 9]], "large"),
+      holes("bore of the small gear", 6, "z", at([0.2, 1, 9, 9.8], [[0, 0]]), "small"), holes("bore of the large gear", 8, "z", at([0.2, 1, 9, 9.8], [[48, 0]]), "large"),
       gap("between the teeth", ["small", "large"], [0.08, 0.2], "The thinner teeth leave 0.3 mm along the pitch circle, 0.14 mm on each side straight across the flank."),
       free("gears turn together", [["small", "large"]], 0.04, 24, (t) => ({ small: turn(Z, 40 * t), large: turn(Z, -24 * t, [48, 0, 0]) }), "Two teeth pass by, so every position of the mesh is seen. 0.04 mm leaves room for flat pieces on both flanks."),
       blocked("large gear cannot turn alone", ["small", "large"], 8, { "4° to the left": (t) => ({ large: turn(Z, 4 * t, [48, 0, 0]) }), "4° to the right": (t) => ({ large: turn(Z, -4 * t, [48, 0, 0]) }) }, "The play is 0.6°, and one tooth takes 12°."),
@@ -169,7 +169,7 @@ export const level3: Target[] = [
       volume(GRILLE * 3, "part", 0.02, PIERCED), section("grille", "z", 1.5, GRILLE, 1, 1133, "part", 0.02, PIERCED),
       line("middle row, near the bottom", [-14, 0, 0.3], [14, 0, 0.3], [2, 5, 2, 5, 2, 5, 2], 0.1), line("row beside it, near the top", [-17.5, 6, 2.7], [17.5, 6, 2.7], [2, 5, 2, 5, 2, 5, 2, 5, 2], 0.1), line("thickness", [3.5, 0, -2], [3.5, 0, 5], [3]),
       pattern("vents", 5, "z", [0.2, 1.5, 2.8], VENTS),
-      holes("screw holes", 4.5, "z", [0.2, 1.5, 2.8].flatMap((z): [number, number, number][] => [[-112, -112, z], [112, -112, z], [-112, 112, z], [112, 112, z]])),
+      holes("screw holes", 4.5, "z", at([0.2, 1.5, 2.8], [[-112, -112], [112, -112], [-112, 112], [112, 112]])),
       points("rounded corners", CORNERS(9.85), CORNERS(10.15), "The circles lie 0.15 mm on either side of the rounding, more than flat pieces cost."),
       overhang(1, "Everything rises straight up from the bed. 1 mm² covers slivers in the mesh."),
     ],

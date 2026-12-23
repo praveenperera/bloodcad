@@ -121,13 +121,13 @@ other.
 To use the library in your own package, put this repository in a folder of your
 workspace, as in `Workspace { members: ["bracket", "bloodcad/cad"] }`, and
 depend on `cad` by path. `examples/bracket/package.blood` shows the dependency.
-To read 3MF or SVG files, add `bloodcad/files` in the same way and run
+To read 3MF, SVG or PNG files, add `bloodcad/files` in the same way and run
 `blood pkg lock` once.
 
 | Folder | Contents |
 | --- | --- |
 | `cad/` | The library |
-| `files/` | Reads 3MF and SVG files. Needs two more Blood packages, `xml` and `zip` |
+| `files/` | Reads 3MF and SVG files and gray PNG pictures. Needs three more Blood packages, `xml`, `zip` and `image` |
 | `check/` | Checks and compares STL files, with code of its own |
 | `print/` | Writes named parts as 3MF files, also in several filaments |
 | `kit/` | Dimensions, parts and checks of a model behind one command |
@@ -141,7 +141,8 @@ To read 3MF or SVG files, add `bloodcad/files` in the same way and run
 | `examples/bassinet/` | A doll bassinet on two leg frames, with checked fits |
 | `examples/label/` | A raised and an engraved sign that a 0.4 mm nozzle can draw |
 | `examples/measure/` | Size, volume, thinnest wall and narrowest gap of an STL file |
-| `fonts/inter/` | A small font for the example and the tests, under its own license |
+| `examples/knob/` | A knob with a diamond grip and a name around it |
+| `fonts/inter/` | A small font for the examples and the tests, under its own license |
 | `docs/agents.md` | Guide for agents: set up, first part, way of working, refusals |
 | `docs/models.md` | How to make a model |
 | `docs/printers.md` | Fits, allowances and how to measure a printer |
@@ -150,7 +151,8 @@ To read 3MF or SVG files, add `bloodcad/files` in the same way and run
 | `docs/drawings.md` | Curves, drawings and what to make of them, with an example |
 | `docs/mechanisms.md` | Assemblies, mates, gears and motion, with an example |
 | `docs/joints.md` | Hinges, snap fits, latches and pockets for bought parts, and how they print |
-| `docs/text.md` | Labels: sizes, fonts and what is refused |
+| `docs/text.md` | Labels: sizes, exact heights, stroke widths, fonts and what is refused |
+| `docs/surface-detail.md` | Text and drawings on curved faces, grips and textures |
 | `docs/kernel.md` | How far to trust the kernel: evidence, limits and speed |
 | `docs/inspect.md` | How to select, measure, check, repair and color a part |
 | `docs/orcaslicer.md` | What stays when you change a part you already set up in OrcaSlicer |
@@ -170,6 +172,10 @@ To read 3MF or SVG files, add `bloodcad/files` in the same way and run
 - Boxes, cylinders, cones, spheres, rings and ellipsoids
 - Raised and engraved text from TTF and OTF fonts, with kerning, several lines
   and alignment
+- Text and other drawings wrapped around cylinders and cones, with true lengths
+  and depth, or projected onto balls and free shapes
+- Straight, diagonal and diamond grips for knobs and handles
+- A check whether a nozzle can draw letters, reliefs and grips
 - Union, cut and intersection, also with faces that lie on each other
 - Move, turn, mirror, scale and stretch
 - Faces that keep their number and exact surface through all of the above

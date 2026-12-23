@@ -613,7 +613,7 @@ fn Solid.with_bodies_joined(move s: Solid, mut report: RepairReport) -> Solid fa
         // the groups are clear of each other or only touch, so their surfaces stand side by side
         parts.push(one)
     }
-    if any { sketch_gather(parts) } else { s }
+    if any { Solid.gathered(parts) } else { s }
 }
 
 /// The same solid with fewer triangles. brepjs calls this `simplify`

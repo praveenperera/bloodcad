@@ -48,12 +48,12 @@ test "lines stand where start, spacing and alignment say" {
         let f = inter_font()?
         // 0.01 mm per unit. H is 1530 wide, with ink from 135 to 1395 and 1490 high
         let one = f.draw("H", .{ size: 20.48, start: v2(3.0, -2.0) })?.bounds()
-        assert near(one.0.x, 4.35, 1e-4) && near(one.1.x, 16.95, 1e-4) && near(one.0.y, -2.0, 1e-4) && near(one.1.y, 12.9, 1e-4)
+        assert near(one.low.x, 4.35, 1e-4) && near(one.high.x, 16.95, 1e-4) && near(one.low.y, -2.0, 1e-4) && near(one.high.y, 12.9, 1e-4)
         // the first line has two letters and the second one
         for (align, wide, narrow) in [(TextAlign.Left, 0.0f64, 0.0f64), (.Center, -15.3, -7.65), (.Right, -30.6, -15.3)] {
             let t = f.draw("HH\r\nH", .{ size: 20.48, start: v2(3.0, -2.0), align, line_spacing: 0.8 })?
             assert t.profiles().len() == 3
-            let (low, high) = t.bounds()
+            let Bounds2 { low, high } = t.bounds()
             assert near(low.x, 4.35 + wide, 1e-4) && near(high.x, 3.0 + 15.3 + 13.95 + wide, 1e-4)
             assert near(high.y, 12.9, 1e-4) && near(low.y, -2.0 - 0.8 * 24.78, 1e-4)
             let last: f64 = std.f64.INFINITY
@@ -61,10 +61,10 @@ test "lines stand where start, spacing and alignment say" {
             assert near(last, 4.35 + narrow, 1e-4)
         }
         let c = f.draw("H", .{ size: 20.48 })?.centered(v2(1.0, 2.0))?.bounds()
-        assert near(c.0.x, 1.0 - 6.3, 1e-4) && near(c.1.x, 1.0 + 6.3, 1e-4) && near(c.0.y, 2.0 - 7.45, 1e-4) && near(c.1.y, 2.0 + 7.45, 1e-4)
+        assert near(c.low.x, 1.0 - 6.3, 1e-4) && near(c.high.x, 1.0 + 6.3, 1e-4) && near(c.low.y, 2.0 - 7.45, 1e-4) && near(c.high.y, 2.0 + 7.45, 1e-4)
         // read from behind, as on a stamp
         let turned = f.draw("L", .{ size: 20.48 })?.moved(Affine2 { x: v2(-1.0, 0.0), y: v2(0.0, 1.0), origin: v2(0.0, 0.0) })?
-        assert turned.bounds().1.x < 0.0 && near(turned.area(), f.draw("L", .{ size: 20.48 })?.area(), 1e-9)
+        assert turned.bounds().high.x < 0.0 && near(turned.area(), f.draw("L", .{ size: 20.48 })?.area(), 1e-9)
     }
 }
 
@@ -146,6 +146,33 @@ test "a corner within one curve does not need endless facets" {
     }
 }
 
+test "text follows a circle with upright letters of the same shape" {
+    provide { std.sys.Host } {
+        let f = inter_font()?
+        let straight = f.draw("ABA", .{ size: 10.0, align: .Center })?
+        for radius in [20.0f64, -20.0] {
+            let bent = f.draw("ABA", .{ size: 10.0, align: .Center, start: v2(3.0, 4.0), bend: .Some(radius) })?
+            assert near(bent.area(), straight.area(), 0.001) && bent.profiles().len() == 3
+            // the middle of each letter keeps its distance along the line. An A is as wide as another
+            let center = v2(3.0, 4.0 - radius)
+            for i in 0..3 {
+                let Bounds2 { low, high } = straight.profiles()[i].clone().drawing().bounds()
+                let x = 0.5 * (low.x + high.x)
+                // the same letter, turned back upright around the center of the circle
+                let turned = bent.profiles()[i].moved(Affine2.shift(-center.x, -center.y).then(Affine2.turn(x / radius * 180.0 / std.f64.PI)))?.drawing()
+                let Bounds2 { low: bottom, high: top } = turned.bounds()
+                assert near(bottom.y, radius + low.y, 0.2) && near(top.y, radius + high.y, 0.2)
+                assert near(top.x - bottom.x, high.x - low.x, 0.2)
+            }
+        }
+        // both lines of a text have the center in common
+        let lines = f.draw("A\nA", .{ size: 10.0, align: .Center, bend: .Some(40.0) })?
+        assert near(lines.profiles()[0].area(), lines.profiles()[1].area(), 0.001)
+        for bend in [5.0f64, 0.0, std.f64.NAN, 3.0, -9.0] { assert text_refusal(f, "AB", .{ size: 10.0, bend: .Some(bend) })? == .Some("bend") }
+        assert text_refusal(f, "ABABABABABABAB", .{ size: 10.0, bend: .Some(11.0) })? == .Some("bend")
+    }
+}
+
 /// Why a text cannot be drawn, or nothing when it can
 fn text_refusal(f: Font, text: str, options: TextOptions = TextOptions {}) -> Option<str> fails { FontError, TextError, ShapeError } {
     try {
@@ -159,6 +186,7 @@ fn text_refusal(f: Font, text: str, options: TextOptions = TextOptions {}) -> Op
         TextError.NeedsShaping { character } => .Some("shaping $character")
         TextError.Blank => .Some("blank")
         TextError.TooLong => .Some("long")
+        TextError.BadBend => .Some("bend")
         _ => ?
     }
 }
@@ -198,7 +226,7 @@ test "text that cannot come out right is refused with its reason" {
 /// A plate from the corner 0, 0, 0
 fn text_plate(x: f64, y: f64, z: f64) -> Solid fails { ShapeError } { box(x, y, z)? }
 
-fn text_lifted(t: TextOutline, from: f64, to: f64) -> Solid fails { ShapeError } { t.extrude(to - from)?.moved(Affine.shift(v3(0.0, 0.0, from)))? }
+fn text_lifted(t: Drawing, from: f64, to: f64) -> Solid fails { ShapeError } { t.extrude(to - from)?.moved(Affine.shift(v3(0.0, 0.0, from)))? }
 
 test "raised and engraved letters change a plate by their own volume" {
     provide { std.sys.Host } {
@@ -237,21 +265,35 @@ test "raised and engraved letters change a plate by their own volume" {
     }
 }
 
+test "a letter grows by an offset like any drawing" {
+    provide { std.sys.Host } {
+        // H has 8 corners outwards and 4 inwards, all square
+        let h = inter_font()?.draw("H", .{ size: 20.0 })?
+        let edge: f64 = 0.0
+        for l in h.profiles()[0].loops { edge += l.length() }
+        let by: f64 = 0.4
+        let grown = h.offset(by)?
+        assert near(grown.area(), h.area() + by * edge + (2.0 * std.f64.PI - 4.0) * by * by, 1e-6)
+        // the rim between both, 1 mm high
+        assert near(grown.cut(h)?.extrude(1.0)?.volume(), grown.area() - h.area(), 0.02)
+    }
+}
+
 test "letters flush with an edge, and walls of 0.4 mm" {
     provide { std.sys.Host } {
         // the arms of T end in the sides of the plate, and its top and bottom too
         let t = inter_font()?.draw("T", .{ size: 20.48, start: v2(-0.75, 0.0) })?
-        let low = t.bounds().0
+        let low = t.bounds().low
         assert near(low.x, 0.0, 1e-4) && near(low.y, 0.0, 1e-4)
         let on = t.moved(Affine2.shift(-low.x, -low.y))?
-        let flush = text_plate(on.bounds().1.x, on.bounds().1.y, 0.8)?
+        let flush = text_plate(on.bounds().high.x, on.bounds().high.y, 0.8)?
         let raised = union(flush, text_lifted(on, 0.4, 1.2)?)?
         assert sound(raised) && near(raised.volume(), flush.volume() + 0.4 * on.area(), 1e-3)
         // the cut leaves a floor of 0.4 mm and runs out at three sides
         let engraved = cut(flush, text_lifted(on, 0.4, 1.2)?)?
         assert sound(engraved) && near(engraved.volume(), flush.volume() - 0.4 * on.area(), 1e-3)
         // a frame of 0.4 mm around a hole in the shape of the letter
-        let (w, h) = (on.bounds().1.x + 0.8, on.bounds().1.y + 0.8)
+        let (w, h) = (on.bounds().high.x + 0.8, on.bounds().high.y + 0.8)
         let frame = cut(text_plate(w, h, 2.0)?, text_lifted(on.moved(Affine2.shift(0.4, 0.4))?, -1.0, 3.0)?)?
         assert sound(frame) && frame.euler() == 0 && near(frame.volume(), 2.0 * (w * h - on.area()), 1e-3)
     }
@@ -270,5 +312,72 @@ test "letters bind to any face" {
         // downwards from the plane works as well
         let engraved = cut(block, t.extrude(-1.0)?.moved(Affine.onto(front))?)?
         assert sound(engraved) && near(engraved.volume(), 8000.0 - t.area(), 1e-3)
+    }
+}
+
+test "letters have the exact height that was asked for" {
+    provide { std.sys.Host } {
+        let f = inter_font()?
+        // Inter has capitals of 1490 units, with 2048 to a size
+        assert near(f.capital_height()?, 1490.0 / 2048.0, 1e-9)
+        let size = f.size_for_capitals(10.0)?
+        assert near(f.capital_height(size)?, 10.0, 1e-9) && near(f.draw("H", .{ size })?.bounds().height(), 10.0, 1e-3)
+        // round letters reach beyond the flat ones, unless they are made level
+        for c in ["O", "8", "S", "C", "3"] {
+            assert f.draw(c, .{ size })?.bounds().height() > 10.15
+            let b = f.draw(c, .{ size, round_letters: .Level })?.bounds()
+            assert near(b.low.y, 0.0, 1e-3) && near(b.high.y, 10.0, 1e-3)
+        }
+        let level = f.draw("BOX 8o", .{ size, round_letters: .Level })?
+        for p in level.profiles() { assert near(p.drawing().bounds().low.y, 0.0, 1e-3) }
+        let small = f.draw("x", .{ size })?.bounds().high.y
+        assert near(f.draw("o", .{ size, round_letters: .Level })?.bounds().high.y, small, 1e-3)
+        // flat letters, tails, accents and signs stay as they are
+        for c in ["H", "7", "-", "+"] { assert near(f.draw(c, .{ size, round_letters: .Level })?.area(), f.draw(c, .{ size })?.area(), 1e-9) }
+        // round dots end on the baseline, but do not grow to the height of an x
+        assert near(f.draw(":", .{ size, round_letters: .Level })?.bounds().high.y, f.draw(":", .{ size })?.bounds().high.y, 1e-3)
+        assert near(f.draw("g", .{ size, round_letters: .Level })?.bounds().low.y, f.draw("g", .{ size })?.bounds().low.y, 1e-3)
+        // the same in a font with outlines of the other kind
+        let other = Font.parse(std.sys.Fs.read("fonts/inter/Inter-Bold-subset.otf")?)?
+        assert near(other.capital_height()?, 1490.0 / 2048.0, 1e-9)
+    }
+}
+
+test "letters get bolder to reach a stroke width" {
+    provide { std.sys.Host } {
+        let f = inter_font()?
+        // capitals 10 mm high with strokes of 2.4 mm
+        let (height, stroke) = (10.0f64, 2.4f64)
+        let plain = f.draw("LOOP", .{ size: f.size_for_capitals(height)?, round_letters: .Level })?
+        // an offset adds the same to strokes and height, so the letters start smaller
+        let share = plain.widths()?.thinnest_stroke.width / height
+        let start = (height - stroke) / (1.0 - share)
+        let by = (stroke - share * start) / 2.0
+        let bold = f.draw("LOOP", .{ size: f.size_for_capitals(start)?, round_letters: .Level, letter_spacing: 2.0 * by })?.offset(by)?
+        // the gaps between the letters stay as wide as they were
+        assert bold.profiles().len() == 4
+        let thin = f.draw("LOOP", .{ size: f.size_for_capitals(start)?, round_letters: .Level })?
+        assert near((bold.widths()?.narrowest_gap ?? plain.widths()?.widest_stroke).width, (thin.widths()?.narrowest_gap ?? plain.widths()?.widest_stroke).width, 0.01)
+        assert near(bold.widths()?.thinnest_stroke.width, stroke, 0.01) && near(bold.bounds().height(), height, 0.01)
+    }
+}
+
+test "letters move apart by the letter spacing" {
+    provide { std.sys.Host } {
+        let f = inter_font()?
+        let (tight, wide) = (f.draw("IIII\nII", .{ size: 10.0 })?.bounds(), f.draw("IIII\nII", .{ size: 10.0, letter_spacing: 1.5 })?.bounds())
+        assert near(wide.width() - tight.width(), 4.5, 1e-3)
+        assert near(f.measure("IIII\nII", 10.0, 1.0, 1.5)?.width - f.measure("IIII\nII", 10.0)?.width, 4.5, 1e-9)
+        // the middle of each line stays
+        let middle = f.draw("IIII", .{ size: 10.0, align: .Center, letter_spacing: 1.5 })?.bounds().center().x
+        assert near(middle, f.draw("IIII", .{ size: 10.0, align: .Center })?.bounds().center().x, 1e-3)
+        // a dot that is moved back into a W ends before it does
+        let one = f.measure("W", 10.0)?.width
+        assert near(f.measure("W.", 10.0, 1.0, -8.0)?.width, one, 1e-9)
+        // an I is 2.7 mm wide with its room, so it cannot move back by 3
+                for bad in [-3.0f64, -5.0, -101.0, 101.0, std.f64.NAN] {
+            let got: Option<TextMetrics> = try f.measure("II", 10.0, 1.0, bad)
+            assert got is .None
+        }
     }
 }

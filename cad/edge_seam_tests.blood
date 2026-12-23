@@ -1,0 +1,96 @@
+namespace cad
+
+/// The volume that a ball of radius `r` leaves between a bar around x and a stem along z that it carries,
+/// integrated over the path of the ball without any facet
+///
+/// In the plane square to the path, rays from the center of the ball run on until they hit the bar or the stem
+fn round_at_crossing(bar: f64, stem: f64, r: f64) -> f64 {
+    let around: u64 = 360
+    let rays: u64 = 400
+    let step = 2.0 * std.f64.PI / around.to_f64()
+    let total: f64 = 0.0
+    for i in 0..around {
+        let phi = i.to_f64() * step
+        let c = ball_at(bar, stem, r, phi)
+        let speed = ball_at(bar, stem, r, phi + 1e-3).minus(ball_at(bar, stem, r, phi - 1e-3)).times(500.0)
+        let bend = ball_at(bar, stem, r, phi + 1e-3).plus(ball_at(bar, stem, r, phi - 1e-3)).minus(c.times(2.0)).times(1e6)
+        let way = speed.unit()
+        // how the unit direction of the path changes
+        let turn = bend.minus(way.times(bend.dot(way))).times(1.0 / speed.len())
+        let a = v3(0.0, -c.y, -c.z).unit()
+        let b = v3(-c.x, -c.y, 0.0).unit()
+        let angle = std.f64.atan2(a.cross(b).len(), a.dot(b))
+        for k in 0..rays {
+            let t = (k.to_f64() + 0.5) / rays.to_f64()
+            let d = a.times(std.f64.sin((1.0 - t) * angle)).plus(b.times(std.f64.sin(t * angle))).times(1.0 / std.f64.sin(angle))
+            let far = first_hit(c.y, c.z, d.y, d.z, bar).min(first_hit(c.x, c.y, d.x, d.y, stem))
+            total += (speed.len() * (far * far - r * r) / 2.0 - d.dot(turn) * (far * far * far - r * r * r) / 3.0) * step * angle / rays.to_f64()
+        }
+    }
+    total
+}
+
+/// The center of a ball that touches both
+fn ball_at(bar: f64, stem: f64, r: f64, phi: f64) -> V3 {
+    let y = (stem + r) * std.f64.sin(phi)
+    v3((stem + r) * std.f64.cos(phi), y, -std.f64.sqrt((bar + r) * (bar + r) - y * y))
+}
+
+/// How far a ray runs until it hits a circle around the origin
+fn first_hit(x: f64, y: f64, dx: f64, dy: f64, radius: f64) -> f64 {
+    let a = dx * dx + dy * dy
+    let b = x * dx + y * dy
+    let under = b * b - a * (x * x + y * y - radius * radius)
+    if under < 0.0 || a < 1e-12 { 1e9 } else { (-b - std.f64.sqrt(under)) / a }
+}
+
+/// Rounds the foot of three stems on a bar with four radii
+fn stems_on(bar: f64) -> str fails { FeatureError, ShapeError } {
+    let out = ""
+    for stem in [3.0f64, 6.0, 9.0] {
+        let s = union(cylinder(bar, 80.0, .{ centered: true, axis: X_AXIS })?, cylinder(stem, 80.0, .{ at: v3(0.0, 0.0, -80.0) })?)?
+        for r in [0.5f64, 2.0, 5.0, 8.0] {
+            let exact = round_at_crossing(bar, stem, r)
+            match (try fillet(s, s.edges_at([v3(stem, 0.0, -bar)])?, r)) {
+                .Ok(made) => {
+                    let off = made.volume() - s.volume() - exact
+                    // facets of up to 0.01 mm move the round by less than half of that on average
+                    let slack = 0.004 * 2.0 * std.f64.PI * (stem + r) * 1.5 * r
+                    if !sound(made) || off.abs() > slack { out = "$out| $stem $r: off $off of $exact slack $slack" }
+                }
+                .Err(e) => { out = "$out| $stem $r: $e" }
+            }
+        }
+    }
+    out
+}
+
+test "the integral of a round is right for a flat plate" {
+    // on a bar this wide the foot is almost flat, and Pappus gives the volume
+    let r: f64 = 2.0
+    let quarter = std.f64.PI / 4.0
+    let flat = 2.0 * std.f64.PI * (5.0 + r * (10.0 - 12.0 * quarter) / (12.0 - 12.0 * quarter)) * (1.0 - quarter) * r * r
+    assert near(round_at_crossing(1e6, 5.0, r), flat, 1e-3)
+}
+
+test "stems on a bar of 10 mm are rounded" { assert stems_on(10.0)? == "" }
+test "stems on a bar of 13 mm are rounded" { assert stems_on(13.0)? == "" }
+test "stems on a bar of 20 mm are rounded" { assert stems_on(20.0)? == "" }
+test "stems on a bar of 40 mm are rounded" { assert stems_on(40.0)? == "" }
+
+test "the rim between a swelling bar and a stem is rounded" {
+    let up = Path.start(v2(0.0, -35.0))?
+    up.line_to(v2(10.0, -35.0))?
+    up.arc_through(v2(13.0, 0.0), v2(10.0, 35.0))?
+    up.line_to(v2(0.0, 35.0))?
+    let bar = revolve(Profile.new(up.close()?)?)?.moved(Affine.turn_y(90.0))?
+    let grip = union(bar, cylinder(9.0, 50.0, .{ at: v3(0.0, 0.0, -50.0) })?)?
+    // the arc has a radius of 205.667 mm, so the bar is a little thinner beside its middle
+    let arc = 205.0 + 2.0 / 3.0
+    let rim = v3(9.0, 0.0, arc - 13.0 - std.f64.sqrt(arc * arc - 81.0))
+    // the volumes with facets of 0.001 mm. The ones on a straight bar are 12% larger
+    for (r, want) in [(0.2f64, 0.2183f64), (0.5, 1.3657), (2.0, 21.583), (4.0, 84.143), (8.0, 320.67)] {
+        let made = fillet(grip, grip.edges_at([rim])?, r)?
+        assert sound(made) && near(made.volume() - grip.volume(), want, 0.004 * 2.0 * std.f64.PI * (9.0 + r) * 1.5 * r)
+    }
+}

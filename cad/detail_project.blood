@@ -1,0 +1,180 @@
+namespace cad
+
+/// A solid with a drawing projected onto it, and how much the slope of the surface changed the drawing
+pub struct Projected {
+    pub solid: Solid
+    /// How much longer a line gets where the surface leans the most. 1 on a surface that faces the drawing
+    pub longest_stretch: f64
+    /// The least height or depth square to the surface, in mm. It is the full one where the surface
+    /// faces the drawing
+    pub least_depth: f64
+}
+
+/// The most that a projected drawing may stretch unless the caller allows more. The surface leans by
+/// 37 degrees there
+pub const MOST_STRETCH: f64 = 1.25
+
+/// A piece of the surface below a drawing, as triangles that hang together
+struct DetailPatch { points: Vec<V3>, corners: Vec<u64>, surface: Surface }
+
+/// The surface below one drawing, seen from the plane
+///
+/// `at` places the drawing, and `from` and `to` are the ends of a column through the whole part
+fn Solid.patch_below(s: Solid, drawing: Profile, plane: Plane, from: f64, to: f64, tolerance: Tolerance) -> DetailPatch
+fails { DetailError, ShapeError } {
+    let n = plane.normal().vector()
+    let column = extrude(drawing, to - from, tolerance)?.moved(Affine.shift(v3(0.0, 0.0, from)).then(Affine.onto(plane)))?
+    let below = try { intersect(s, column)? } catch { ShapeError.Nothing => fail .OffFace, _ => ? }
+    // triangles of the part that face the drawing, and one that lies nearest to it
+    let faces_it: Vec<bool> = []
+    let (first, highest): (Option<u64>, f64) = (.None, std.f64.NEG_INFINITY)
+    for t in 0..below.triangle_count() {
+        let of_part = below.faces.of[t].index < s.face_count()
+        faces_it.push(of_part && below.normal(t).dot(n) > 1e-9 * below.normal(t).len())
+        if !faces_it[t] { continue }
+        for p in below.triangle(t) {
+            if p.dot(n) > highest {
+                highest = p.dot(n)
+                first = .Some(t)
+            }
+        }
+    }
+    let .Some(seed) = first else { fail .OffFace }
+    let patch = DetailPatch { points: [], corners: [], surface: below.faces.surfaces[below.faces.of[seed].index] }
+    let fresh: Map<u64, u64> = Map.new()
+    let covered: f64 = 0.0
+    let open: Vec<u64> = [seed]
+    faces_it[seed] = false
+    while open.try_pop() is .Some(t) {
+        covered += below.normal(t).dot(n) / 2.0
+        if below.faces.of[t] != below.faces.of[seed] { patch.surface = .Free }
+        for h in (3 * t)..(3 * t + 3) {
+            let old = below.corners[h]
+            let id = fresh.lookup(old) ?? patch.points.len()
+            if id == patch.points.len() {
+                fresh.insert(old, id)
+                patch.points.push(below.points[old])
+            }
+            patch.corners.push(id)
+            let next = below.pair[h] / 3
+            if faces_it[next] {
+                faces_it[next] = false
+                open.push(next)
+            }
+        }
+    }
+    // one connected piece has to lie below the whole drawing, or it falls over an edge or into a hole
+    let wanted: f64 = 0.0
+    for l in drawing.region(tolerance)?.loops { wanted += polygon_area(l) }
+    if covered < wanted * (1.0 - 1e-6) - DETAIL_SPOT { fail .OffFace }
+    patch
+}
+
+/// The smallest cosine of the angle between the patch and the plane. Slivers have no direction
+fn DetailPatch.steepest(p: DetailPatch, n: V3) -> f64 {
+    let least: f64 = 1.0
+    for t in 0..(p.corners.len() / 3) {
+        let (height, normal) = height_and_normal(p.points[p.corners[3 * t]], p.points[p.corners[3 * t + 1]], p.points[p.corners[3 * t + 2]])
+        if height > 5.0 * SPECK { least = least.min(normal.dot(n)) }
+    }
+    least
+}
+
+/// The solid that the patch sweeps from one height to the other
+fn DetailPatch.swept(p: DetailPatch, n: V3, low: f64, high: f64) -> Solid fails { ShapeError } {
+    let soup = Soup { points: [], corners: [] }
+    let count = p.points.len()
+    for h in [low, high] { for at in p.points { soup.points.push(at.plus(n.times(h))) } }
+    soup.begin(p.surface.moved(Affine.shift(n.times(low))).flipped())
+    let (sides, triangles): (Set<(u64, u64)>, u64) = (Set.new(), p.corners.len() / 3)
+    for t in 0..triangles {
+        let (a, b, c) = (p.corners[3 * t], p.corners[3 * t + 1], p.corners[3 * t + 2])
+        for side in [(a, b), (b, c), (c, a)] { sides.insert(side) }
+        soup.triangle(c, b, a)
+    }
+    soup.begin(p.surface.moved(Affine.shift(n.times(high))))
+    for h in p.corners { soup.corners.push(count + h) }
+    soup.begin(.Free)
+    for h in 0..p.corners.len() {
+        let (a, b) = (p.corners[h], p.corners[after(h)])
+        if !sides.contains((b, a)) { soup.quad(a, b, count + b, count + a) }
+    }
+    (move soup).to_solid()?
+}
+
+/// The surface below each drawing, with the smallest cosine of its slope
+fn Solid.patches_below(s: Solid, drawing: [Profile], plane: Plane, most_stretch: f64, tolerance: Tolerance) -> (Vec<DetailPatch>, f64)
+fails { DetailError, ShapeError } {
+    let n = plane.normal().vector()
+    let (from, to) = (std.f64.INFINITY, std.f64.NEG_INFINITY)
+    for p in s.points {
+        let height = p.minus(plane.origin()).dot(n)
+        from = from.min(height)
+        to = to.max(height)
+    }
+    let least: f64 = 1.0
+    let patches: Vec<DetailPatch> = []
+    for p in drawing {
+        let patch = s.patch_below(p, plane, from - 1.0, to + 1.0, tolerance)?
+        least = least.min(patch.steepest(n))
+        if !(1.0 / least <= most_stretch) { fail .TooSteep }
+        patches.push(patch)
+    }
+    (patches, least)
+}
+
+/// Refuses a tool that shares more or less with the part than what lies up to `depth` below the patches, such
+/// as less where a cavity is in its way
+fn DetailTool.check_below(tool: DetailTool, part: Solid, patches: [DetailPatch], plane: Plane, depth: f64) fails { DetailError, ShapeError } {
+    let whole: f64 = 0.0
+    for p in patches { whole += p.shadow(plane.normal().vector()) * depth }
+    if (tool.shared(part)?.volume() - whole).abs() > DETAIL_SPOT + 1e-6 * whole { fail .OffFace }
+}
+
+/// The area of the patch, seen along the normal of the plane
+fn DetailPatch.shadow(p: DetailPatch, n: V3) -> f64 {
+    let sum: f64 = 0.0
+    for t in 0..(p.corners.len() / 3) {
+        let a = p.points[p.corners[3 * t]]
+        sum += p.points[p.corners[3 * t + 1]].minus(a).cross(p.points[p.corners[3 * t + 2]].minus(a)).dot(n) / 2.0
+    }
+    sum
+}
+
+/// The solids between two heights over the patches
+fn patches_swept(patches: [DetailPatch], plane: Plane, low: f64, high: f64) -> DetailTool fails { DetailError, ShapeError } {
+    let parts: Vec<Solid> = []
+    for p in patches { parts.push(p.swept(plane.normal().vector(), low, high)?) }
+    DetailTool.of(parts)?
+}
+
+/// Raises a drawing from any surface, such as a ball or a free shape
+///
+/// The drawing lies on `plane` and falls onto the part against the normal of the plane. The first
+/// surface that it meets rises along the normal by `height` and keeps its shape, so the letters follow
+/// the surface. Where the surface leans, the drawing gets longer and the height square to the surface
+/// smaller, and the result tells how much. More than `most_stretch` is refused.
+///
+/// Faces are numbered as in `Solid.raised`, but all walls of an area are `FaceNumber.wall(0)`
+pub fn Solid.raised_along(s: Solid, drawing: [Profile], plane: Plane, height: f64, most_stretch: f64 = MOST_STRETCH,
+    tolerance: Tolerance = Tolerance.standard()) -> Projected fails { DetailError, ShapeError } {
+    check_detail_depth(height, .None)?
+    let (patches, cosine) = s.patches_below(drawing, plane, most_stretch, tolerance)?
+    let tool = patches_swept(patches, plane, -DETAIL_REACH, height)?
+    let solid = tool.raise(s)?
+    tool.check_below(s, patches, plane, DETAIL_REACH)?
+    Projected { solid, longest_stretch: 1.0 / cosine, least_depth: height * cosine }
+}
+
+/// Engraves a drawing into any surface, such as a ball or a free shape. See `Solid.raised_along`
+///
+/// `wall` is the thickness of the part along the normal of the plane
+pub fn Solid.engraved_along(s: Solid, drawing: [Profile], plane: Plane, depth: f64, wall: Option<f64> = .None, most_stretch: f64 = MOST_STRETCH,
+    tolerance: Tolerance = Tolerance.standard()) -> Projected fails { DetailError, ShapeError } {
+    check_detail_depth(depth, wall)?
+    let (patches, cosine) = s.patches_below(drawing, plane, most_stretch, tolerance)?
+    let tool = patches_swept(patches, plane, -depth, DETAIL_REACH)?
+    let solid = tool.engrave(s)?
+    tool.check_below(s, patches, plane, depth)?
+    Projected { solid, longest_stretch: 1.0 / cosine, least_depth: depth * cosine }
+}
