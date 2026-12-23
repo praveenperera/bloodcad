@@ -18,6 +18,8 @@ const spot = (p?: readonly number[]) => (p ? ` at ${p.map((x) => x.toFixed(0)).j
 
 /** A thing needs this much room on every side, as printers are off by about that much */
 const ROOM = 0.1;
+/** The flat facets of a round hole lie inside the circle that somebody drew by up to about this much, which is no fault of the fit */
+const FACETS = 0.025;
 /** Pieces that go together need less, since a tight lid is no fault */
 const TIGHT = 0.05;
 /** So much surface has to rub before a piece holds by friction, in mm² */
@@ -75,7 +77,7 @@ export function check(scene: Scene): Outcome[] {
     const wish = real.thing.room ?? ROOM, found = roomiest(real.most, real.line.place, solids, Math.max(wish, 0.3), real.thing.near ?? NEAR);
     rooms.set(real.name, found);
     const bite = found.room > 0 ? 0 : biteOf(real.most, real.line.place, solids), { squeeze } = real.thing;
-    say(`fit: ${real.name}`, squeeze === undefined ? found.room >= wish : bite <= squeeze, squeeze === undefined ? `at least ${wish} mm of room on every side of the largest one` : `the largest one is squeezed by at most ${squeeze} mm on each side`, found.room > 0 ? `${n(found.room)} mm` : `it runs ${n(bite)} mm into the part`);
+    say(`fit: ${real.name}`, squeeze === undefined ? found.room >= wish - FACETS : bite <= squeeze, squeeze === undefined ? `at least ${wish} mm of room on every side of the largest one` : `the largest one is squeezed by at most ${squeeze} mm on each side`, found.room > 0 ? `${n(found.room)} mm` : `it runs ${n(bite)} mm into the part`);
   }
   /** A screw is turned until its head sits, so the play of a small one does not count */
   const tight = (item: Item): Tree => treeOf(item, STILL, item.kind === "thing" && item.thing.into ? "most" : "least");

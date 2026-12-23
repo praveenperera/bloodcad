@@ -143,7 +143,7 @@ build/check facts out/mypart facts.txt  # or mypart/print
 ```
 
 Also `volume`, `wall`, `face`, `edge round`, `thread`, `teeth`, `gap A B 0.2` and `free`: `scripts/guide.sh 'facts hole'`.
-In `build`, `let _ = dbg(body.volume())` prints at each `check`, by hand only with `--dev`. Or `dbg("$a $b")`. For parts that fit,
+In `build`, `let _ = dbg(body.volume())` prints at each `check`, but never with `--release`. Or `dbg("$a $b")`. For parts that fit,
 `design.clearance(base, lid, .Sliding)?` checks the gap. Run tests once, at the end:
 `blood test models/mypart --release --timeout 300`.
 

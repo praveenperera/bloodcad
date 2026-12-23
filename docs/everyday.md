@@ -37,7 +37,8 @@ in which a person puts everything together, so a thing leaves while all lines ab
 
 These lines are not trusted. They only say where to look, and what counts is measured there:
 
-- **Fit.** The largest thing that people own is put there. It needs 0.1 mm of room on every side, somewhere within 1 mm of the given place,
+- **Fit.** The largest thing that people own is put there. It needs 0.1 mm of room on every side, less 0.025 mm for the flat facets of a
+  round hole, somewhere within 1 mm of the given place,
   and the largest ones have to fit all at once
 - **Hold.** The smallest one is let loose. Its weight pulls down, or every way for a box in a bag, and each shake may lift it by 0.4 mm. It has
   to come to rest close by. If a line puts a thing beside the part, nothing holds it, so it falls. If the part has several pieces, each

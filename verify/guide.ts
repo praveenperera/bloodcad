@@ -13,8 +13,9 @@ const MOST = 6_000;
 const ALL = 12_000;
 /** What an agent reads before it writes its first model. More text here costs every part, so it has to push something else out */
 const ENTRY = { "AGENTS.md": 600, "docs/agents.md": 3_000, "docs/quick.md": 12_000 };
-/** ladder.md describes parts to make, and is no guide */
-const PAGES = ["AGENTS.md", "README.md", "skills/bloodcad/SKILL.md", ...readdirSync("docs").filter(name => name.endsWith(".md") && name !== "ladder.md").map(name => `docs/${name}`)];
+/** These describe parts to make and how they are judged, and are no guide. The same as in guide/main.blood */
+const TESTS = ["ladder.md", "everyday.md", "open-test.md"];
+const PAGES = ["AGENTS.md", "README.md", "skills/bloodcad/SKILL.md", ...readdirSync("docs").filter(name => name.endsWith(".md") && !TESTS.includes(name)).map(name => `docs/${name}`)];
 
 /** The headings of a page as GitHub names them */
 export function anchorsOf(page: string): Set<string> {
