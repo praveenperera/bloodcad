@@ -24,7 +24,9 @@ test "a drawer is locked by its pin, and comes out without it" {
         design.play(drawer, .Along(cad.X_AXIS), .Locked(0.2), with: [pin.clone()])?
         let lines = lines_of(checks_of(design)?, .Play)
         assert lines.len() == 6
-        assert lines[0].starts_with("  ok   play drawer: 0.2 mm (must be at most 0.5) towards -x, until it meets pin at (11.9")
+        let met = "  ok   play drawer: 0.2 mm (must be at most 0.5) towards -x, until it meets pin at ("
+        // the front of the pin is at 12 mm, and the two touch along all of its height
+        assert lines[0].starts_with("${met}12, 15, ") || lines[0].starts_with("${met}11.9")
         assert lines[1] == "  ok   play drawer: 37 mm towards -x, and then it is free\n"
         assert lines[2].starts_with("  ok   play drawer: 0.3 mm (must be at least 0.3) towards +y, until it meets case at (")
         assert lines[3] == "  ok   play pin: 9.5 mm towards +z, and then it is free\n"

@@ -519,10 +519,10 @@ design.play(lid, .Along(cad.X_AXIS), .Locked(0.5), without: [screw.clone()])?
 `check` tells how far it goes, and what stops it where:
 
 ```
-  ok   play lid: 0.6 mm (must be at most 1) towards +z, until it meets screw at (3.3757, 0.7224, 23.8)
+  ok   play lid: 0.6 mm (must be at most 1) towards +z, until it meets screw at (3.1734, 2.435, 23.8)
   ok   play lid: 4 mm towards +z, and then it is free
-  ok   play lid: 0.4 mm (must be at most 0.5) towards +x, until it meets box at (18, -8.2657, 16.7224)
-  ok   play lid: 0.4 mm (must be at most 0.5) towards -x, until it meets box at (-18, -12.6, 16)
+  ok   play lid: 0.4 mm (must be at most 0.5) towards +x, until it meets box at (18, 12.6, 16)
+  ok   play lid: 0.4 mm (must be at most 0.5) towards -x, until it meets box at (-18, 12.6, 20)
 ```
 
 | Reach | The part |
