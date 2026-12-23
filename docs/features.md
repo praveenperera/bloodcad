@@ -169,14 +169,32 @@ fn handle() -> cad.Solid fails { cad.ShapeError, cad.DrawingError, cad.FeatureEr
   a factor for x and y at each place. `.WidthTo` and `.ReachTo` follow a second
   path, which can have corners but no steps (`BadPath`). A handle that is thicker in
   the middle needs three stops
+- `size: .Guides` takes a path for each side: `right` and `left` for the largest and smallest
+  sketch x, `top` and `bottom` for y. The outline is stretched and moved until it touches them
 - Smooth outlines of `sweep_between` that swing past those of the stops by more than `bulge`,
-  0.1 mm by default, are refused with `Bulges`. `.Straight` and `.Eased` never swing
+  0.1 mm by default, are refused with `Bulges`. `.Straight` and `.Eased` never swing. This is
+  measured before `size` makes the outline larger
 - `wall` leaves a tube. `.Inside(2.0)` keeps the outline and `.Outside(2.0)` keeps
   the passage. The wall is 2 mm measured square to its surface, also where the
   outline changes, twists or bends
 - A path that ends where it starts gives a ring. The twist has to bring the outline
   back onto itself: a quarter turn works for a square
 - All sides are cut into facets within the tolerance
+
+```blood
+/// A bottle of 80 mm whose four sides follow lines of their own
+fn bottle() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
+    let belly = cad.Wire.through([cad.v3(20.0, 0.0, 0.0), cad.v3(26.0, 0.0, 30.0), cad.v3(12.0, 0.0, 80.0)])?
+    // the back is straight, and both flanks are alike
+    let back = cad.Wire.line(cad.v3(-14.0, 0.0, 0.0), cad.v3(-10.0, 0.0, 80.0))?
+    let flank = cad.Wire.through([cad.v3(0.0, 15.0, 0.0), cad.v3(0.0, 18.0, 40.0), cad.v3(0.0, 11.0, 80.0)])?
+    let guides = cad.SweepGuides {
+        right: .Some(belly), left: .Some(back), top: .Some(flank.clone()), bottom: .Some(flank.moved(cad.Affine.turn_z(180.0))?),
+    }
+    let outline = cad.Profile.new(cad.Loop.rounded_rectangle(30.0, 30.0, 8.0)?)?
+    cad.sweep(outline, cad.Wire.line(cad.ORIGIN, cad.v3(0.0, 0.0, 80.0))?, .{ up: cad.Y_AXIS, size: .Guides(guides), wall: .Inside(1.6) })?
+}
+```
 
 A duct with a `wall` stands on a plate with a round at its foot after
 [`blend`](fields.md#smooth-joins). Give it the duct and the plate, with the passage open in both. A
