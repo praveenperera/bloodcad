@@ -438,7 +438,9 @@ fn EdgeRow.cut_near(r: EdgeRow, w: EdgeWork, k: u64, target: V3, way: V3) -> (f6
     while (i + 1) % n != r.places[next] % n && r.points[(i + 1) % r.points.len()].minus(target).dot(line) < 0.0 { i = (i + 1) % n }
     let from = r.points[i]
     let to = r.points[(i + 1) % r.points.len()]
-    let t = std.f64.clamp(target.minus(from).dot(line) / to.minus(from).dot(line), 0.0, 1.0)
+    // the loop stops at a side that passes the point, so this only guards against rounding
+    let span = to.minus(from).dot(line)
+    let t = if span.abs() < 1e-9 { 0.5 } else { std.f64.clamp(target.minus(from).dot(line) / span, 0.0, 1.0) }
     let share = r.chain.share[i] + (r.chain.share[i + 1] - r.chain.share[i]) * t
     (share, w.cut_on(r.chain.sides[i], way, t, share)?)
 }
