@@ -168,7 +168,11 @@ fn StepText.part(mut t: StepText, s: StepShape, bodies: [StepBody], form: StepFo
     let styles: Vec<u64> = []
     for b in bodies { items.push(t.body(s.name, b, s.shape.color(), form, mut styles)) }
     let space = t.space()
-    let kind = match form { .Edges => "ADVANCED_BREP_SHAPE_REPRESENTATION", .Corners => "FACETED_BREP_SHAPE_REPRESENTATION" }
+    let kind = match form {
+        .Edges => "ADVANCED_BREP_SHAPE_REPRESENTATION"
+        // the list of a `FACETED_BREP_SHAPE_REPRESENTATION` may have nothing else in it
+        .Corners => if bodies.any({ b => !b.hollows.is_empty() }) { "SHAPE_REPRESENTATION" } else { "FACETED_BREP_SHAPE_REPRESENTATION" }
+    }
     let shape = t.line("$kind(${step_quoted(s.name)},${step_list(items)},#$space)")
     let _ = t.line("SHAPE_DEFINITION_REPRESENTATION(#$shown,#$shape)")
     if !styles.is_empty() { let _ = t.line("MECHANICAL_DESIGN_GEOMETRIC_PRESENTATION_REPRESENTATION('',${step_list(styles)},#$space)") }
@@ -229,12 +233,10 @@ fn StepText.body(mut t: StepText, name: str, b: StepBody, base: Option<cad.Color
         hollows.push(t.line("ORIENTED_CLOSED_SHELL('',*,#$shell,.F.)"))
     }
     let title = step_quoted(name)
-    let id = match (form, hollows.is_empty()) {
-        (.Edges, true) => t.line("MANIFOLD_SOLID_BREP($title,#$outside)")
-        (.Edges, false) => t.line("BREP_WITH_VOIDS($title,#$outside,${step_list(hollows)})")
-        (.Corners, true) => t.line("FACETED_BREP($title,#$outside)")
-        (.Corners, false) => t.line("(BREP_WITH_VOIDS(${step_list(hollows)})FACETED_BREP()GEOMETRIC_REPRESENTATION_ITEM()MANIFOLD_SOLID_BREP(#$outside)REPRESENTATION_ITEM($title)SOLID_MODEL())")
-    }
+    let id = if !hollows.is_empty() {
+        // the format also has a line that is this and a `FACETED_BREP` in one, but Open CASCADE loses the hollows of that
+        t.line("BREP_WITH_VOIDS($title,#$outside,${step_list(hollows)})")
+    } else { match form { .Edges => t.line("MANIFOLD_SOLID_BREP($title,#$outside)"), .Corners => t.line("FACETED_BREP($title,#$outside)") } }
     let own: Option<u64> = .None
     if whole is .Some(c) {
         let look = t.style(c)

@@ -203,6 +203,15 @@ test "parts with very many facets get the short form" {
     ]
 }
 
+test "hollows stay hollow in the short form" {
+    let shell = cad.cut(step_brick(10.0, 10.0, 10.0, (0.0, 0.0, 0.0))?, step_brick(8.0, 8.0, 8.0, (1.0, 1.0, 1.0))?)?
+    let r = step_read(step_file([StepShape { name: "shell", shape: shell.painted() }], .Shape(0), 0)?)
+    // Open CASCADE reads a solid of 488 mm3 from these lines, and one of 1000 mm3 when `FACETED_BREP` is among them
+    assert r.count("POLY_LOOP") == 12 && r.count("CLOSED_SHELL") == 2 && r.count("ORIENTED_CLOSED_SHELL") == 1
+    assert r.count("BREP_WITH_VOIDS") == 1 && r.count("SHAPE_REPRESENTATION") == 1
+    assert !r.all.any({ line => line.contains("FACETED_BREP") })
+}
+
 test "a face with too many corners comes in pieces" {
     let disc = cad.cylinder(100.0, 2.0, .{ tolerance: cad.Tolerance.new(0.0003, 0.28)? })?
     let f = step(disc)?
