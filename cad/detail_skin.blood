@@ -216,14 +216,14 @@ fn SkinShape.height_of(k: SkinShape, p: V3) -> f64 {
 /// Refuses a tool that meets more of the part than the surface itself, such as a step above the surface or
 /// a cavity below it
 fn Skin.check_way(k: Skin, part: Solid, tool: DetailTool) fails { DetailError, ShapeError } {
-    let shared = try { intersect(part, tool.solid)? } catch { ShapeError.Nothing => fail .OffFace, _ => ? }
+    let shared = tool.shared(part)?
     let strange: f64 = 0.0
     for t in 0..shared.triangle_count() {
         // faces of the tool come after those of the part
         if shared.faces.of[t].index >= part.face_count() { continue }
         let far: f64 = 0.0
         for p in shared.triangle(t) { far = far.max(k.shape.height_of(p).abs()) }
-        if far > k.sag + SPECK { strange += shared.normal(t).len() / 2.0 }
+        if far > k.sag + SPECK && tool.goes_on(shared.triangle(t)) { strange += shared.normal(t).len() / 2.0 }
     }
     if strange > DETAIL_SPOT { fail .OffFace }
 }

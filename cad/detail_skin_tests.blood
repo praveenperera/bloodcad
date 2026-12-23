@@ -216,6 +216,18 @@ test "a step or a cavity in the way of a drawing is refused" {
     assert detail_engrave_error(tube, detail_block(3.0, 3.0)?, side, 1.5)? is .None
 }
 
+test "a drawing may end exactly at the edge of its face" {
+    let flat = box(20.0, 20.0, 6.0)?
+    let top = flat.skin_at(v3(10.0, 10.0, 6.0), Y_AXIS)?
+    let bar = [detail_block(20.0, 4.0)?]
+    assert near(flat.raised(bar, top, 0.5)?.volume() - flat.volume(), 40.0, 1e-9)
+    assert near(flat.volume() - flat.engraved(bar, top, 0.5)?.volume(), 40.0, 1e-9)
+    let part = cylinder(10.0, 20.0)?
+    let side = part.skin_at(v3(10.0, 0.0, 10.0), Z_AXIS)?
+    let up = [detail_block(4.0, 20.0)?]
+    for s in [part.raised(up, side, 0.5)?, part.engraved(up, side, 0.5)?] { assert sound(s) && s.shell_count() == 1 }
+}
+
 test "a coarse part takes a fine drawing" {
     let coarse = Tolerance.new(0.2, 90.0)?
     let rod = cylinder(15.0, 24.0, .{ at: v3(0.0, 0.0, -2.0), tolerance: coarse })?

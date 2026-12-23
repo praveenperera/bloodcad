@@ -112,6 +112,20 @@ fn DetailTool.engrave(tool: DetailTool, part: Solid) -> Solid fails { DetailErro
     left
 }
 
+/// What a part and the tool have in common. Faces of the part come first
+fn DetailTool.shared(tool: DetailTool, part: Solid) -> Solid fails { DetailError, ShapeError } {
+    try { intersect(part, tool.solid)? } catch { ShapeError.Nothing => fail .OffFace, _ => ? }
+}
+
+/// Whether the tool goes on behind a triangle of the shared solid
+///
+/// It does behind a step or a cavity in its way. It does not where a face of the part is flush with its side
+fn DetailTool.goes_on(tool: DetailTool, t: [V3; 3]) -> bool {
+    let middle = t[0].plus(t[1]).plus(t[2]).times(1.0 / 3.0)
+    let (_, normal) = height_and_normal(t[0], t[1], t[2])
+    tool.solid.winding_at(middle.plus(normal.times(10.0 * SPECK))) > 0.5
+}
+
 /// Refuses a depth that is no depth, or as deep as the wall
 fn check_detail_depth(depth: f64, wall: Option<f64>) fails { DetailError } {
     if !(depth > SPECK && depth <= REACH) { fail .BadDepth }

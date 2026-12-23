@@ -63,6 +63,12 @@ test "a projected cut does not go through a cavity" {
     let block = detail_block(2.0, 2.0)?.moved(Affine2.shift(10.0, 10.0))?
     for depth in [3.0f64, 5.0] { assert detail_project_error(part, block, depth, false)? == .Some(DetailError.OffFace) }
     assert detail_project_error(part, block, 1.5, false)? is .None
+    // the same small cavity in a block of 10 m
+    let large = cut(box(10_000.0, 10_000.0, 10_000.0)?, box(10.0, 10.0, 1.0, .Corner(v3(4995.0, 4995.0, 9997.0)))?)?
+    let far = Plane.named(.Xy, 10_001.0)?
+    let there = [detail_block(2.0, 2.0)?.moved(Affine2.shift(5000.0, 5000.0))?]
+    let refused = try { large.engraved_along(there, far, 5.0)?; false } catch { DetailError.OffFace => true, _ => ? }
+    assert refused && sound(large.engraved_along(there, far, 1.5)?.solid)
 }
 
 test "a projection onto a thin shell leaves the inside alone" {

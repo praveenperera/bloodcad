@@ -123,12 +123,12 @@ fails { DetailError, ShapeError } {
     (patches, least)
 }
 
-/// Whether the change of the volume is what the drawing takes when nothing but the surface is in its way
-fn moves_all(patches: [DetailPatch], plane: Plane, height: f64, before_it: f64, after_it: f64) -> bool {
-    let area: f64 = 0.0
-    for p in patches { area += p.shadow(plane.normal().vector()) }
-    // rounding of the volume of a large part
-    ((after_it - before_it).abs() - area * height).abs() <= DETAIL_SPOT + 1e-6 * area * height + 1e-11 * before_it
+/// Refuses a tool that shares more or less with the part than what lies up to `depth` below the patches, such
+/// as less where a cavity is in its way
+fn DetailTool.check_below(tool: DetailTool, part: Solid, patches: [DetailPatch], plane: Plane, depth: f64) fails { DetailError, ShapeError } {
+    let whole: f64 = 0.0
+    for p in patches { whole += p.shadow(plane.normal().vector()) * depth }
+    if (tool.shared(part)?.volume() - whole).abs() > DETAIL_SPOT + 1e-6 * whole { fail .OffFace }
 }
 
 /// The area of the patch, seen along the normal of the plane
@@ -160,8 +160,9 @@ pub fn Solid.raised_along(s: Solid, drawing: [Profile], plane: Plane, height: f6
     tolerance: Tolerance = Tolerance.standard()) -> Projected fails { DetailError, ShapeError } {
     check_detail_depth(height, .None)?
     let (patches, cosine) = s.patches_below(drawing, plane, most_stretch, tolerance)?
-    let solid = patches_swept(patches, plane, -DETAIL_REACH, height)?.raise(s)?
-    if !moves_all(patches, plane, height, s.volume(), solid.volume()) { fail .OffFace }
+    let tool = patches_swept(patches, plane, -DETAIL_REACH, height)?
+    let solid = tool.raise(s)?
+    tool.check_below(s, patches, plane, DETAIL_REACH)?
     Projected { solid, longest_stretch: 1.0 / cosine, least_depth: height * cosine }
 }
 
@@ -172,8 +173,8 @@ pub fn Solid.engraved_along(s: Solid, drawing: [Profile], plane: Plane, depth: f
     tolerance: Tolerance = Tolerance.standard()) -> Projected fails { DetailError, ShapeError } {
     check_detail_depth(depth, wall)?
     let (patches, cosine) = s.patches_below(drawing, plane, most_stretch, tolerance)?
-    let solid = patches_swept(patches, plane, -depth, DETAIL_REACH)?.engrave(s)?
-    // a cut through a cavity takes less
-    if !moves_all(patches, plane, depth, s.volume(), solid.volume()) { fail .OffFace }
+    let tool = patches_swept(patches, plane, -depth, DETAIL_REACH)?
+    let solid = tool.engrave(s)?
+    tool.check_below(s, patches, plane, depth)?
     Projected { solid, longest_stretch: 1.0 / cosine, least_depth: depth * cosine }
 }
