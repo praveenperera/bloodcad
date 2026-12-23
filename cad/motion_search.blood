@@ -1,0 +1,317 @@
+namespace cad
+
+/// Parts this close count as meeting, in mm. It is far above rounding, so the search always ends
+const MOTION_TOUCH: f64 = 1e-4
+/// The first contact is found to within this share of the range
+const MOTION_INSTANT: f64 = 1e-7
+/// Most pairs of boxes and triangles that one search looks at
+const MOTION_EFFORT: u64 = 100_000_000
+
+/// The search gave up at this share of the range
+@derive(Copy) struct MotionStop { share: f64 }
+
+/// One move of the first part as seen from the second, with its speed for each unit of the range
+@derive(Copy) struct MotionLink { step: PartMove, spin: V3, center: V3, slide: V3 }
+
+/// Two parts, with the first one moving as seen from the second
+///
+/// Relative motion is slow where gears roll on each other, although both teeth are fast
+struct MotionSearch { first: Solid, second: Solid, tree: BoxTree, other: BoxTree, from: f64, span: f64, links: Vec<MotionLink>, effort: u64 }
+
+/// Where the first part comes nearest to the second, as a share of the range, seen from the second
+@derive(Copy) struct MotionNear { gap: f64, share: f64, place: V3 }
+
+/// Something of each part that may come near something of the other: tree nodes, or triangles
+@derive(Copy) enum MotionPair { Nodes { a: u64, b: u64 }, Facets { a: u64, b: u64 } }
+
+/// The motion around one moment: where points are, how they move, and `half` the time that it stands for
+struct MotionFrame { share: f64, half: f64, map: Affine, spin: V3, drift: V3, before: Vec<Affine> }
+
+/// A stretch of the range, and all pairs that are not proven apart in it
+struct MotionStretch { middle: f64, half: f64, pairs: Vec<MotionPair> }
+
+/// What a search is after, and the best it has found
+@derive(Copy) enum MotionGoal { FirstContact { until: f64 }, SmallestGap { best: f64, accuracy: f64 } }
+
+/// The nearest points of two triangles
+@derive(Copy) struct MotionTouch { gap: f64, on_a: V3, on_b: V3 }
+
+fn PartMove.link(m: PartMove, span: f64) -> MotionLink {
+    match m {
+        .Turn { around, ratio } => MotionLink {
+            step: m, center: around.through, spin: around.direction.vector().times(ratio * span * std.f64.PI / 180.0), slide: ORIGIN,
+        }
+        .Slide { along, ratio } => MotionLink { step: m, center: ORIGIN, spin: ORIGIN, slide: along.vector().times(ratio * span) }
+    }
+}
+fn PartMove.ratio(m: PartMove) -> f64 { match m { .Turn { ratio, .. } | .Slide { ratio, .. } => ratio } }
+fn PartMove.backwards(m: PartMove) -> PartMove {
+    match m { .Turn { around, ratio } => .Turn { around, ratio: -ratio }, .Slide { along, ratio } => .Slide { along, ratio: -ratio } }
+}
+fn PartMove.is_like(m: PartMove, other: PartMove) -> bool {
+    match (m, other) {
+        (.Turn { around: a, ratio: r }, .Turn { around: b, ratio: q }) =>
+            r == q && a.through.minus(b.through).len() == 0.0 && a.direction.vector().minus(b.direction.vector()).len() == 0.0
+        (.Slide { along: a, ratio: r }, .Slide { along: b, ratio: q }) => r == q && a.vector().minus(b.vector()).len() == 0.0
+        _ => false
+    }
+}
+
+fn Motion.search(m: Motion, i: u64, j: u64, tree: BoxTree, other: BoxTree) -> MotionSearch {
+    let span = m.to - m.from
+    // a ratio of 0 is no move
+    let a: Vec<PartMove> = [v for v in m.parts[i].moves if v.ratio() != 0.0]
+    let b: Vec<PartMove> = [v for v in m.parts[j].moves if v.ratio() != 0.0]
+    // what both do last changes nothing between them, such as the carrier under a planet and its pin
+    while a.len() > 0 && b.len() > 0 && a[a.len() - 1].is_like(b[b.len() - 1]) {
+        let _ = a.try_pop()
+        let _ = b.try_pop()
+    }
+    let links: Vec<MotionLink> = []
+    for v in a { links.push(v.link(span)) }
+    // seen from the second part, its own moves run backwards and in the opposite order
+    for k in 0..b.len() { links.push(b[b.len() - 1 - k].backwards().link(span)) }
+    MotionSearch { first: m.parts[i].solid.clone(), second: m.parts[j].solid.clone(), tree: tree.clone(), other: other.clone(), from: m.from, span, links, effort: m.effort }
+}
+
+/// Whether the parts move against each other
+fn MotionSearch.moves(s: MotionSearch) -> bool { s.links.len() > 0 }
+
+fn MotionSearch.frame(s: MotionSearch, share: f64, half: f64) -> MotionFrame {
+    let f = MotionFrame { share, half, map: Affine.identity(), spin: ORIGIN, drift: ORIGIN, before: [] }
+    for l in s.links {
+        f.before.push(f.map)
+        let step = l.step.at(s.from + s.span * share)
+        // a point at x moves with spin x x + drift, and the next move carries that along and adds its own
+        let spin = step.vector(f.spin)
+        f.drift = step.vector(f.drift).minus(spin.cross(step.origin)).plus(l.slide).minus(l.spin.cross(l.center))
+        f.spin = spin.plus(l.spin)
+        f.map = f.map.then(step)
+    }
+    f
+}
+
+/// How far a point within `around` of `center` may leave its straight path during the time of the frame
+///
+/// `center` is a place of the first part before any move
+fn MotionSearch.bend(s: MotionSearch, f: MotionFrame, center: V3, around: f64) -> f64 {
+    if f.half == 0.0 { return 0.0 }
+    let speed: f64 = 0.0
+    let turn: f64 = 0.0
+    for i in 0..s.links.len() {
+        let l = s.links[i]
+        let rate = l.spin.len()
+        let before = speed
+        speed += l.slide.len()
+        if rate > 0.0 {
+            let from = f.before[i].point(center).minus(l.center)
+            // the earlier moves can take the point farther from this axis than it is in the middle
+            speed += from.cross(l.spin).len() + rate * (around + before * f.half)
+            turn += rate * (speed + before)
+        }
+    }
+    turn * f.half * f.half / 2.0
+}
+
+/// How far two parts of the solids stay apart at least during the time of the frame
+fn MotionSearch.nodes_apart(s: MotionSearch, f: MotionFrame, a: TreeNode, b: TreeNode, bend: f64) -> f64 {
+    let middle = f.map.point(a.bounds.center())
+    let e = a.bounds.size().times(0.5)
+    let wide = v3(
+        f.map.x.x.abs() * e.x + f.map.y.x.abs() * e.y + f.map.z.x.abs() * e.z,
+        f.map.x.y.abs() * e.x + f.map.y.y.abs() * e.y + f.map.z.y.abs() * e.z,
+        f.map.x.z.abs() * e.x + f.map.y.z.abs() * e.y + f.map.z.z.abs() * e.z,
+    )
+    let speed = f.spin.cross(middle).plus(f.drift)
+    let swing = f.spin.len() * e.len()
+    let box = Bounds { low: middle.minus(wide), high: middle.plus(wide) }
+    let any = box.gap2(b.bounds).sqrt() - (speed.len() + swing) * f.half - bend
+    // boxes that slide along each other stay apart across the slide
+    let x = (box.low.x - b.bounds.high.x).max(b.bounds.low.x - box.high.x) - speed.x.abs() * f.half
+    let y = (box.low.y - b.bounds.high.y).max(b.bounds.low.y - box.high.y) - speed.y.abs() * f.half
+    let z = (box.low.z - b.bounds.high.z).max(b.bounds.low.z - box.high.z) - speed.z.abs() * f.half
+    any.max(x.max(y).max(z) - swing * f.half - bend)
+}
+
+/// How fast a point of the first part moves in the middle of that time
+fn MotionFrame.speed(f: MotionFrame, p: V3) -> f64 { f.spin.cross(p).plus(f.drift).len() }
+
+/// The same for two triangles, from the gap between them in the middle of that time
+fn MotionFrame.facets_apart(f: MotionFrame, p: [V3; 3], q: [V3; 3], t: MotionTouch, bend: f64) -> f64 {
+    let n = t.on_a.minus(t.on_b).times(1.0 / t.gap)
+    // a plane across the shortest line between them separates them, and only motion towards it counts
+    let (low, high, fastest) = (std.f64.INFINITY, -std.f64.INFINITY, 0.0f64)
+    for k in 0..3 {
+        let speed = f.spin.cross(p[k]).plus(f.drift)
+        fastest = fastest.max(speed.len())
+        low = low.min(n.dot(p[k].minus(t.on_b)) - n.dot(speed).abs() * f.half)
+        high = high.max(n.dot(q[k].minus(t.on_b)))
+    }
+    (low - high).max(t.gap - fastest * f.half) - bend
+}
+
+/// The first moment before `until` at which the parts meet
+fn MotionSearch.earliest(s: MotionSearch, until: f64) -> Option<MotionNear> fails { MotionStop, ShapeError } {
+    let f = s.frame(0.0, 0.0)
+    let start = s.first.moved(if s.moves() { f.map } else { Affine.identity() })?
+    if fit(start, s.second) is .Overlaps { .. } {
+        return .Some(MotionNear { gap: 0.0, share: 0.0, place: intersect(start, s.second)?.centroid() })
+    }
+    if !s.moves() { return .None }
+    s.hunt(.FirstContact { until })?
+}
+
+/// The smallest gap, if it is below `limit`. The parts must not meet
+fn MotionSearch.nearest(s: MotionSearch, accuracy: f64, limit: f64) -> Option<MotionNear> fails { MotionStop } {
+    s.hunt(.SmallestGap { best: limit, accuracy })?
+}
+
+/// Looks at stretches of the range from its start on, and cuts them in half until all pairs are decided
+fn MotionSearch.hunt(s: MotionSearch, first: MotionGoal) -> Option<MotionNear> fails { MotionStop } {
+    let goal = first
+    let found: Option<MotionNear> = .None
+    let work: u64 = 0
+    let all: Vec<MotionPair> = [.Nodes { a: 0, b: 0 }]
+    let open: Vec<MotionStretch> = [MotionStretch { middle: 0.5, half: 0.5, pairs: all.clone() }]
+    // a few single moments first give a gap to beat, which spares most of the work
+    if goal is .SmallestGap { .. } { for k in 0..=8u64 { open.push(MotionStretch { middle: k.to_f64() / 8.0, half: 0.0, pairs: all.clone() }) } }
+    let left: Vec<MotionPair> = []
+    while open.try_pop() is .Some(now) {
+        if goal is .FirstContact { until } { if now.middle - now.half >= until { continue } }
+        let f = s.frame(now.middle, now.half)
+        let pairs = now.pairs.clone()
+        left.clear()
+        while pairs.try_pop() is .Some(pair) {
+            work += 1
+            if work > s.effort { fail MotionStop { share: if now.half > 0.0 { now.middle - now.half } else { 0.0 } } }
+            // parts farther apart than this need no closer look
+            let enough = match goal { .FirstContact { .. } => 0.0, .SmallestGap { best, accuracy } => best - accuracy }
+            match pair {
+                .Nodes { a, b } => {
+                    let (m, n) = (s.tree.nodes[a], s.other.nodes[b])
+                    let (big, small) = (m.bounds.size().len() / 2.0, n.bounds.size().len() / 2.0)
+                    let bend = s.bend(f, m.bounds.center(), big)
+                    if s.nodes_apart(f, m, n, bend) > enough { continue }
+                    if bend > (big + small) / 2.0 { left.push(pair) } else { s.open_up(pair, f, mut pairs) }
+                }
+                .Facets { a, b } => {
+                    let (p, q) = (s.first.triangle(a), s.second.triangle(b))
+                    let there = [f.map.point(p[0]), f.map.point(p[1]), f.map.point(p[2])]
+                    let middle = p[0].plus(p[1]).plus(p[2]).times(1.0 / 3.0)
+                    let around = p[0].minus(middle).len().max(p[1].minus(middle).len()).max(p[2].minus(middle).len())
+                    let bend = s.bend(f, middle, around)
+                    // most triangles of nearby nodes are far apart, which their boxes show at once
+                    let speed = f.speed(there[0]).max(f.speed(there[1])).max(f.speed(there[2]))
+                    if Bounds.of(there).gap2(Bounds.of(q)).sqrt() - speed * f.half - bend > enough { continue }
+                    let t = motion_touch(there, q)
+                    let place = t.on_a.plus(t.on_b).times(0.5)
+                    match goal {
+                        .FirstContact { until } => if t.gap <= MOTION_TOUCH {
+                            if f.share < until {
+                                goal = .FirstContact { until: f.share }
+                                found = .Some(MotionNear { gap: 0.0, share: f.share, place })
+                            }
+                            if f.half > MOTION_INSTANT { left.push(pair) }
+                            continue
+                        }
+                        .SmallestGap { best, accuracy } => if t.gap < best {
+                            goal = .SmallestGap { best: t.gap, accuracy }
+                            found = .Some(MotionNear { gap: t.gap, share: f.share, place })
+                            enough = t.gap - accuracy
+                        }
+                    }
+                    if f.half == 0.0 { continue }
+                    if f.facets_apart(there, q, t, bend) <= enough { left.push(pair) }
+                }
+            }
+        }
+        if left.len() > 0 {
+            let half = now.half / 2.0
+            open.push(MotionStretch { middle: now.middle + half, half, pairs: left.clone() })
+            open.push(MotionStretch { middle: now.middle - half, half, pairs: left.clone() })
+        }
+    }
+    found
+}
+
+/// Replaces two nodes by the smaller ones or the triangles in them, the nearest ones last
+fn MotionSearch.open_up(s: MotionSearch, pair: MotionPair, f: MotionFrame, mut out: Vec<MotionPair>) {
+    let .Nodes { a, b } = pair else { return }
+    let (m, n) = (s.tree.nodes[a], s.other.nodes[b])
+    let first_is_larger = m.bounds.size().len() >= n.bounds.size().len()
+    match (m.kind, n.kind) {
+        (.Leaf { first, count }, .Leaf { first: second, count: more }) => {
+            for i in first..(first + count) { for k in second..(second + more) { out.push(.Facets { a: s.tree.order[i], b: s.other.order[k] }) } }
+        }
+        (.Branch { right }, .Leaf { .. }) => s.nearer_last(f, .Nodes { a: a + 1, b }, .Nodes { a: right, b }, mut out)
+        (.Leaf { .. }, .Branch { right }) => s.nearer_last(f, .Nodes { a, b: b + 1 }, .Nodes { a, b: right }, mut out)
+        (.Branch { right }, .Branch { right: far }) =>
+            if first_is_larger { s.nearer_last(f, .Nodes { a: a + 1, b }, .Nodes { a: right, b }, mut out) }
+            else { s.nearer_last(f, .Nodes { a, b: b + 1 }, .Nodes { a, b: far }, mut out) }
+    }
+}
+fn MotionSearch.nearer_last(s: MotionSearch, f: MotionFrame, one: MotionPair, two: MotionPair, mut out: Vec<MotionPair>) {
+    if s.pair_gap(f, one) <= s.pair_gap(f, two) { out.push(two); out.push(one) } else { out.push(one); out.push(two) }
+}
+fn MotionSearch.pair_gap(s: MotionSearch, f: MotionFrame, pair: MotionPair) -> f64 {
+    let .Nodes { a, b } = pair else { return 0.0 }
+    f.map.point(s.tree.nodes[a].bounds.center()).minus(s.other.nodes[b].bounds.center()).len()
+}
+
+/// The nearest points of two triangles, or a shared point with a gap of 0 if they cross
+fn motion_touch(p: [V3; 3], q: [V3; 3]) -> MotionTouch {
+    if motion_crossing(p, q) is .Some(x) { return MotionTouch { gap: 0.0, on_a: x, on_b: x } }
+    if motion_crossing(q, p) is .Some(x) { return MotionTouch { gap: 0.0, on_a: x, on_b: x } }
+    let best = MotionTouch { gap: std.f64.INFINITY, on_a: p[0], on_b: q[0] }
+    for i in 0..3 {
+        best = best.nearer(p[i], motion_on_triangle(p[i], q)).nearer(motion_on_triangle(q[i], p), q[i])
+        for k in 0..3 {
+            let ends = motion_between(p[i], p[(i + 1) % 3], q[k], q[(k + 1) % 3])
+            best = best.nearer(ends.0, ends.1)
+        }
+    }
+    best
+}
+fn MotionTouch.nearer(t: MotionTouch, on_a: V3, on_b: V3) -> MotionTouch {
+    let gap = on_a.minus(on_b).len()
+    if gap < t.gap { MotionTouch { gap, on_a, on_b } } else { t }
+}
+
+/// Where an edge of `p` goes through `q`
+fn motion_crossing(p: [V3; 3], q: [V3; 3]) -> Option<V3> {
+    let n = q[1].minus(q[0]).cross(q[2].minus(q[0]))
+    let h = [p[0].minus(q[0]).dot(n), p[1].minus(q[0]).dot(n), p[2].minus(q[0]).dot(n)]
+    for i in 0..3 {
+        let j = (i + 1) % 3
+        if (h[i] > 0.0) == (h[j] > 0.0) { continue }
+        let x = p[i].plus(p[j].minus(p[i]).times(h[i] / (h[i] - h[j])))
+        if motion_over(x, q, n) { return .Some(x) }
+    }
+    .None
+}
+/// Whether a point is straight above or below a triangle with the normal `n`
+fn motion_over(x: V3, q: [V3; 3], n: V3) -> bool {
+    for e in 0..3 { if n.dot(q[(e + 1) % 3].minus(q[e]).cross(x.minus(q[e]))) < 0.0 { return false } }
+    true
+}
+/// The point of a triangle nearest to `p`
+fn motion_on_triangle(p: V3, q: [V3; 3]) -> V3 {
+    let n = q[1].minus(q[0]).cross(q[2].minus(q[0]))
+    if n.dot(n) > 0.0 && motion_over(p, q, n) { return p.minus(n.times(p.minus(q[0]).dot(n) / n.dot(n))) }
+    let best = q[0]
+    for e in 0..3 {
+        let on = motion_between(p, p, q[e], q[(e + 1) % 3]).1
+        if on.minus(p).len() < best.minus(p).len() { best = on }
+    }
+    best
+}
+/// The nearest points of two segments, either of which may be a point
+fn motion_between(a: V3, b: V3, c: V3, d: V3) -> (V3, V3) {
+    let (u, v, w) = (b.minus(a), d.minus(c), a.minus(c))
+    let (uu, vv, uv, uw, vw) = (u.dot(u), v.dot(v), u.dot(v), u.dot(w), v.dot(w))
+    let wide = uu * vv - uv * uv
+    let s: f64 = if wide > 1e-14 * uu * vv { std.f64.clamp((uv * vw - vv * uw) / wide, 0.0, 1.0) } else { 0.0 }
+    let t: f64 = if vv > 0.0 { std.f64.clamp((uv * s + vw) / vv, 0.0, 1.0) } else { 0.0 }
+    s = if uu > 0.0 { std.f64.clamp((uv * t - uw) / uu, 0.0, 1.0) } else { 0.0 }
+    (a.plus(u.times(s)), c.plus(v.times(t)))
+}

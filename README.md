@@ -135,7 +135,7 @@ To read 3MF or SVG files, add `bloodcad/files` in the same way and run
 | `docs/printing.md` | The printable files |
 | `docs/design.md` | How the library is built, for contributors |
 | `docs/drawings.md` | Curves, drawings and what to make of them, with an example |
-| `docs/mechanisms.md` | Assemblies, mates and gears, with an example |
+| `docs/mechanisms.md` | Assemblies, mates, gears and motion, with an example |
 | `docs/text.md` | Labels: sizes, fonts and what is refused |
 | `docs/kernel.md` | How far to trust the kernel: evidence, limits and speed |
 | `docs/orcaslicer.md` | What stays when you change a part you already set up in OrcaSlicer |
@@ -162,6 +162,8 @@ To read 3MF or SVG files, add `bloodcad/files` in the same way and run
 - Assemblies of named parts, mates that place them, and a check that they keep
   their clearance
 - Spur, helical, herringbone, ring and planetary gears with backlash
+- A check that moving parts stay clear of each other in every position, not only in
+  some of them
 - STL files, checked the way a slicer reads them before they are written, and OBJ files
 - Reading STL, OBJ and 3MF files as solids, with units, names, colors and places
 - Reading outlines from DXF and SVG files, to extrude or cut. Curves stay curves.

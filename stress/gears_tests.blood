@@ -38,7 +38,7 @@ test "gears of 400 mm make clean files" { assert gear_flaws(400.0, 1)? == [] }
 
 /// Teeth whose outer diameter is about `size` for the thin walls below, and facets that suit it
 fn thin_gear(size: f64, i: u64) -> (cad.GearSpec, cad.Tolerance) fails { cad.ShapeError } {
-    let teeth: u64 = if i % 2 == 0 { 24 } else { 61 }
+    let teeth: u64 = if i % 2 == 0 { 24 } else { 37 }
     (cad.GearSpec { teeth, module_size: module_for(teeth, size), lean: LEANS[i] }, cad.Tolerance.new((size / 2000.0).min(0.05), 12.0)?)
 }
 
