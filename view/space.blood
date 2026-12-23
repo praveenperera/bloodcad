@@ -1,0 +1,66 @@
+namespace view
+
+/// A place or direction in space, in millimeters
+@derive(Copy, std.Show) pub struct Point { pub x: f64, pub y: f64, pub z: f64 }
+
+/// The point at the given coordinates
+pub fn at(x: f64, y: f64, z: f64) -> Point { Point { x, y, z } }
+
+fn Point.plus(a: Point, b: Point) -> Point { at(a.x + b.x, a.y + b.y, a.z + b.z) }
+fn Point.minus(a: Point, b: Point) -> Point { at(a.x - b.x, a.y - b.y, a.z - b.z) }
+fn Point.times(a: Point, k: f64) -> Point { at(a.x * k, a.y * k, a.z * k) }
+fn Point.dot(a: Point, b: Point) -> f64 { a.x * b.x + a.y * b.y + a.z * b.z }
+fn Point.cross(a: Point, b: Point) -> Point {
+    at(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x)
+}
+fn Point.len(a: Point) -> f64 { a.dot(a).sqrt() }
+fn Point.unit(a: Point) -> Point {
+    let n = a.len()
+    if n > 0.0 { a.times(1.0 / n) } else { a }
+}
+fn Point.is_finite(a: Point) -> bool {
+    std.f64.is_finite(a.x) && std.f64.is_finite(a.y) && std.f64.is_finite(a.z)
+}
+fn Point.low(a: Point, b: Point) -> Point { at(a.x.min(b.x), a.y.min(b.y), a.z.min(b.z)) }
+fn Point.high(a: Point, b: Point) -> Point { at(a.x.max(b.x), a.y.max(b.y), a.z.max(b.z)) }
+
+/// The smallest box around something, in millimeters
+@derive(Copy, std.Show) pub struct Extent { pub low: Point, pub high: Point }
+
+/// The box around at least one point
+fn Extent.of(points: [Point]) -> Extent requires points.len() > 0 {
+    let e = Extent { low: points[0], high: points[0] }
+    for p in points { e = Extent { low: e.low.low(p), high: e.high.high(p) } }
+    e
+}
+/// The lengths of the sides
+pub fn Extent.size(e: Extent) -> Point { e.high.minus(e.low) }
+fn Extent.with(e: Extent, f: Extent) -> Extent { Extent { low: e.low.low(f.low), high: e.high.high(f.high) } }
+fn Extent.middle(e: Extent) -> Point { e.low.plus(e.high).times(0.5) }
+
+/// The size of the errors that 32-bit STL coordinates bring at this place
+fn Extent.rounding(e: Extent) -> f64 {
+    let far = e.low.len().max(e.high.len())
+    1e-6 * (e.size().len() + far)
+}
+
+/// A direction to look from, without perspective
+///
+/// `right`, `up` and `toward` are unit vectors at right angles. `toward` points to the viewer
+@derive(Copy) struct Camera { right: Point, up: Point, toward: Point }
+
+/// Looks from the direction `toward`, with z up. Straight views from above or below have y or -y up
+fn Camera.from(toward: Point) -> Camera {
+    let t = toward.unit()
+    if t.x.abs() < 1e-9 && t.y.abs() < 1e-9 {
+        let s = if t.z > 0.0 { 1.0 } else { -1.0 }
+        return Camera { right: at(1.0, 0.0, 0.0), up: at(0.0, s, 0.0), toward: at(0.0, 0.0, s) }
+    }
+    let right = at(-t.y, t.x, 0.0).unit()
+    Camera { right, up: t.cross(right), toward: t }
+}
+
+/// The point as seen: x to the right, y up and z toward the viewer
+fn Camera.see(c: Camera, p: Point) -> Point { at(p.dot(c.right), p.dot(c.up), p.dot(c.toward)) }
+
+fn radians(degrees: f64) -> f64 { degrees * std.f64.PI / 180.0 }

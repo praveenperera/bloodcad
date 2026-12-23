@@ -1,0 +1,387 @@
+namespace view
+
+/// A plane that opens parts up. Material on the side of `away` is gone, and the viewer looks at the
+/// cut from there
+@derive(Copy) pub struct Cut { priv through: Point, priv away: Point }
+
+/// Cuts at the given x and takes away what is beyond it, to be seen from the right
+pub fn Cut.x(place: f64) -> Cut { Cut { through: at(place, 0.0, 0.0), away: at(1.0, 0.0, 0.0) } }
+/// Cuts at the given y and takes away what is before it, to be seen from the front
+pub fn Cut.y(place: f64) -> Cut { Cut { through: at(0.0, place, 0.0), away: at(0.0, -1.0, 0.0) } }
+/// Cuts at the given z and takes away what is above it, to be seen from the top
+pub fn Cut.z(place: f64) -> Cut { Cut { through: at(0.0, 0.0, place), away: at(0.0, 0.0, 1.0) } }
+/// Cuts through a place and takes away the side that `away` points to. Fails if that has no length
+pub fn Cut.plane(through: Point, away: Point) -> Cut fails { SheetError } {
+    if !through.is_finite() || !away.is_finite() || away.len() < 1e-9 { fail .NoDirection }
+    Cut { through, away: away.unit() }
+}
+/// The same plane with the other side taken away
+pub fn Cut.flipped(c: Cut) -> Cut { Cut { through: c.through, away: c.away.times(-1.0) } }
+
+fn Cut.name(c: Cut) -> str {
+    let (p, n) = (c.through, c.away)
+    if n.x.abs() > 1.0 - 1e-12 { "x = ${short(p.x)}" }
+    else if n.y.abs() > 1.0 - 1e-12 { "y = ${short(p.y)}" }
+    else if n.z.abs() > 1.0 - 1e-12 { "z = ${short(p.z)}" }
+    else { "a slanted plane" }
+}
+
+/// One picture on a sheet
+@derive(Copy) pub enum View {
+    Front
+    Back
+    Left
+    Right
+    Top
+    Bottom
+    /// From above, over the corner between the front and the right side
+    Corner
+    /// From below, over the corner between the back and the left side
+    Under
+    /// Straight at a cut
+    Cut(Cut)
+    /// At a cut from a corner
+    Opened(Cut)
+}
+
+const LEAN: f64 = 30.0
+const TURN: f64 = 35.0
+
+fn corner_toward(x: f64, y: f64, z: f64) -> Point {
+    let level = std.f64.cos(radians(LEAN))
+    at(x * std.f64.sin(radians(TURN)) * level, y * std.f64.cos(radians(TURN)) * level, z * std.f64.sin(radians(LEAN)))
+}
+
+fn View.camera(v: View) -> Camera {
+    match v {
+        .Front => Camera.from(at(0.0, -1.0, 0.0))
+        .Back => Camera.from(at(0.0, 1.0, 0.0))
+        .Left => Camera.from(at(-1.0, 0.0, 0.0))
+        .Right => Camera.from(at(1.0, 0.0, 0.0))
+        .Top => Camera.from(at(0.0, 0.0, 1.0))
+        .Bottom => Camera.from(at(0.0, 0.0, -1.0))
+        .Corner => Camera.from(corner_toward(1.0, -1.0, 1.0))
+        .Under => Camera.from(corner_toward(-1.0, 1.0, -1.0))
+        .Cut(c) => Camera.from(c.away)
+        .Opened(c) => {
+            // the usual corner if it looks at the cut, or else the one that does so best
+            let best = corner_toward(1.0, -1.0, 1.0)
+            if best.dot(c.away) < 0.4 {
+                for z in [1.0f64, -1.0] { for y in [-1.0f64, 1.0] { for x in [1.0f64, -1.0] {
+                    let other = corner_toward(x, y, z)
+                    if other.dot(c.away) > best.dot(c.away) + 1e-9 { best = other }
+                } } }
+            }
+            Camera.from(best)
+        }
+    }
+}
+
+fn View.cut(v: View) -> Option<Cut> {
+    match v {
+        .Cut(c) | .Opened(c) => .Some(c)
+        _ => .None
+    }
+}
+
+fn View.title(v: View) -> (str, str) {
+    match v {
+        .Front => ("FRONT", "from -y")
+        .Back => ("BACK", "from +y")
+        .Left => ("LEFT", "from -x")
+        .Right => ("RIGHT", "from +x")
+        .Top => ("TOP", "from +z")
+        .Bottom => ("BOTTOM", "from -z")
+        .Corner => ("CORNER", "from above, front right")
+        .Under => ("UNDER", "from below, back left")
+        .Cut(c) => ("CUT", "at ${c.name()}")
+        .Opened(c) => ("CUT OPEN", "at ${c.name()}")
+    }
+}
+
+/// Samples per pixel in each direction
+const FINE: u64 = 3
+
+/// Where a view is on a finished sheet, to find a place of the part in the picture
+///
+/// `left`, `top`, `width` and `height` are in pixels, and `scale` is in pixels per millimeter
+pub struct Pane {
+    pub view: View
+    pub left: u64
+    pub top: u64
+    pub width: u64
+    pub height: u64
+    pub scale: f64
+    priv camera: Camera
+    priv middle_x: f64
+    priv middle_y: f64
+    priv middle: Point
+    /// Whether it has a larger scale than the other straight views
+    pub enlarged: bool
+    /// Width of one dot of the letters in pixels
+    priv size: u64
+}
+
+/// Where a point shows, in pixels from the left and top of its pane
+fn Pane.inside(p: Pane, q: Point) -> (f64, f64) {
+    let s = p.camera.see(q)
+    (p.middle_x + (s.x - p.middle.x) * p.scale, p.middle_y - (s.y - p.middle.y) * p.scale)
+}
+
+/// Where a point of the part shows on the sheet, in pixels from the left and the top
+pub fn Pane.pixel_of(p: Pane, q: Point) -> (f64, f64) {
+    let (x, y) = p.inside(q)
+    (p.left.to_f64() + x, p.top.to_f64() + y)
+}
+
+/// A point on the sample grid of the pane, with its height toward the viewer in mm
+fn Pane.sample(p: Pane, q: Point) -> Point {
+    let (x, y) = p.inside(q)
+    at(x * FINE.to_f64(), y * FINE.to_f64(), p.camera.see(q).z)
+}
+
+fn Pane.blade(p: Pane, c: Cut, slack: f64) -> Blade {
+    // the distance past the plane is linear on the sample grid, so three steps give its slopes
+    let per_mm = p.scale * FINE.to_f64()
+    let (a, b, d) = (c.away.dot(p.camera.right) / per_mm, -c.away.dot(p.camera.up) / per_mm, c.away.dot(p.camera.toward))
+    let o = p.sample(c.through)
+    Blade { a, b, c: d, d: -(a * o.x + b * o.y + d * o.z), slack }
+}
+
+const PAPER: Color = Color { red: 255, green: 255, blue: 255 }
+const INK: Color = Color { red: 24, green: 29, blue: 38 }
+const QUIET: Color = Color { red: 105, green: 113, blue: 125 }
+const GRID: Color = Color { red: 230, green: 234, blue: 239 }
+const PROBLEM: Color = Color { red: 220, green: 15, blue: 35 }
+const HANGING: Color = Color { red: 255, green: 145, blue: 30 }
+const CHOSEN: Color = Color { red: 220, green: 70, blue: 210 }
+const SPOT: Color = Color { red: 170, green: 0, blue: 160 }
+const INSIDE: Color = Color { red: 205, green: 60, blue: 60 }
+const CUT_COLOR: Color = Color { red: 255, green: 222, blue: 95 }
+const AXES: [Color; 3] = [
+    Color { red: 205, green: 40, blue: 30 }, Color { red: 20, green: 135, blue: 45 }, Color { red: 35, green: 80, blue: 220 },
+]
+const PARTS: [Color; 8] = [
+    Color { red: 166, green: 190, blue: 218 }, Color { red: 146, green: 205, blue: 150 },
+    Color { red: 190, green: 166, blue: 224 }, Color { red: 120, green: 206, blue: 206 },
+    Color { red: 232, green: 176, blue: 196 }, Color { red: 196, green: 170, blue: 144 },
+    Color { red: 196, green: 206, blue: 128 }, Color { red: 190, green: 190, blue: 190 },
+]
+
+fn part_color(i: u64) -> Color { PARTS[i % PARTS.len()] }
+
+/// How bright a face looks that points to `n`, seen from the viewer
+fn brightness(n: Point) -> f64 {
+    let lit = 0.5 + 0.5 * (-0.38 * n.x + 0.53 * n.y + 0.76 * n.z)
+    0.38 + 0.66 * std.f64.pow(lit.max(0.0), 1.3)
+}
+
+fn shaded(c: Color, by: f64) -> Color {
+    rgb((c.red.to_f64() * by).min(255.0).to_u8(), (c.green.to_f64() * by).min(255.0).to_u8(), (c.blue.to_f64() * by).min(255.0).to_u8())
+}
+
+/// What is common to all panes of a sheet
+struct Scene { parts: Vec<Part>, first: Vec<u32>, solid_extent: Extent, extent: Extent, bed: Option<Bed>, spots: Vec<Point>, overlaps: Vec<Overlap>, slack: f64 }
+
+/// A drawn pane, and how many of its samples show the inner side of a surface
+struct Drawn { picture: Picture, inner: u64 }
+
+fn Pane.draw(pane: Pane, s: Scene) -> Drawn {
+    let (width, height) = (pane.width * FINE, pane.height * FINE)
+    let blade: Option<Blade> = match pane.view.cut() {
+        .Some(c) => .Some(pane.blade(c, s.slack))
+        .None => .None
+    }
+    let solid = Layer.new(width, height)
+    let glass = Layer.new(if s.has_glass() { width } else { 0 }, if s.has_glass() { height } else { 0 })
+    let ink = Ink { width, height, level: Vec.filled(width * height, NO_INK) }
+    let seen = [[pane.sample(q) for q in p.mesh.points] for p in s.parts]
+    let colors: Vec<Color> = []
+    for i in 0..s.parts.len() {
+        let p = s.parts[i]
+        let through = p.look == Look.SeeThrough
+        let tally = if blade.is_some() { Tally.over(seen[i], width, height) } else { Tally { left: 0, right: 0, top: 0, bottom: 0, count: [] } }
+        for t in 0..p.mesh.triangle_count() {
+            let base = match p.paint[t] {
+                .Plain => part_color(i)
+                .Overhang => HANGING
+                .Chosen => CHOSEN
+            }
+            colors.push(shaded(base, brightness(pane.camera.see(p.mesh.normal(t)))))
+            let c = p.mesh.corners
+            let patch = Patch.of(seen[i][c[3 * t]], seen[i][c[3 * t + 1]], seen[i][c[3 * t + 2]], width, height)
+            if patch is .Some(f) {
+                let owner = s.first[i] + t.to_u32()
+                match blade {
+                    .Some(b) => if through { glass.draw_cut(f, owner, s.slack, b, mut tally) } else { solid.draw_cut(f, owner, s.slack, b, mut tally) }
+                    .None => if through { glass.draw(f, owner, s.slack) } else { solid.draw(f, owner, s.slack) }
+                }
+            }
+        }
+        if blade is .Some(b) { solid.close_cut(b, tally, i.to_u32(), s.slack) }
+    }
+    // an edge is a line without width, so the surface beside it may stand in front by its slope
+    let slack = 2.0 * s.slack + 1.0 / (pane.scale * FINE.to_f64())
+    for i in 0..s.parts.len() { pane.outline(s.parts[i], seen[i], blade, solid, glass, mut ink, slack) }
+    pane.finish(s, solid, glass, ink, colors)
+}
+
+fn Scene.has_glass(s: Scene) -> bool { s.parts.any { p => p.look == Look.SeeThrough } }
+
+/// Draws the edges of one part
+fn Pane.outline(pane: Pane, p: Part, seen: [Point], blade: Option<Blade>, solid: Layer, glass: Layer, mut ink: Ink, slack: f64) {
+    let facing: Vec<bool> = Vec.with_capacity<bool>(p.mesh.triangle_count())
+    // a face seen edge-on counts as turned away
+    for t in 0..p.mesh.triangle_count() { facing.push(p.mesh.normal(t).dot(pane.camera.toward) > 1e-7) }
+    let lines: Vec<(Point, Point, u8)> = []
+    for e in p.mesh.edges {
+        let level = match e.bend {
+            .Smooth { left, right } => if facing[left] != facing[right] { OUTLINE } else { NO_INK }
+            .Sharp { left, right } => if facing[left] != facing[right] { OUTLINE } else { CREASE_INK }
+            .Crowded => CREASE_INK
+            .Open => TORN
+        }
+        if level == NO_INK { continue }
+        if blade is .Some(b) {
+            // an edge in the plane goes with a face that is gone, and stays with one that is left
+            if b.holds(seen[e.a]) && b.holds(seen[e.b]) {
+                let left_over = match e.bend {
+                    .Smooth { left, right } | .Sharp { left, right } => pane.stays(p, seen, b, facing, left) || pane.stays(p, seen, b, facing, right)
+                    .Crowded | .Open => true
+                }
+                if !left_over { continue }
+            }
+            if b.keep(seen[e.a], seen[e.b]) is .Some(rest) { lines.push((rest.0, rest.1, level)) }
+        } else { lines.push((seen[e.a], seen[e.b], level)) }
+    }
+    if blade is .Some(b) {
+        let c = p.mesh.corners
+        for t in 0..p.mesh.triangle_count() {
+            if b.crossing(seen[c[3 * t]], seen[c[3 * t + 1]], seen[c[3 * t + 2]]) is .Some(rim) { lines.push((rim.0, rim.1, OUTLINE)) }
+        }
+    }
+    for l in lines {
+        if l.2 == TORN { ink.trace(.None, l.0, l.1, TORN, slack) }
+        else if p.look == Look.SeeThrough {
+            ink.trace(.Some(solid), l.0, l.1, FAINT, slack)
+            ink.trace_both(solid, glass, l.0, l.1, l.2, slack)
+        } else { ink.trace(.Some(solid), l.0, l.1, l.2, slack) }
+    }
+}
+
+/// Whether a cut leaves any of a triangle that has a side in its plane
+fn Pane.stays(pane: Pane, p: Part, seen: [Point], b: Blade, facing: [bool], t: u64) -> bool {
+    let flat = true
+    for h in (3 * t)..(3 * t + 3) {
+        let q = seen[p.mesh.corners[h]]
+        if b.past(q) < -b.slack { return true }
+        if !b.holds(q) { flat = false }
+    }
+    flat && facing[t]
+}
+
+/// Mixes samples into pixels and adds soft shade in corners
+fn Pane.finish(pane: Pane, s: Scene, solid: Layer, glass: Layer, ink: Ink, colors: [Color]) -> Drawn {
+    let picture = Picture.blank(pane.width, pane.height, PAPER)
+    pane.draw_paper(mut picture, s.bed)
+    let inner: u64 = 0
+    let marks = pane.overlap_mask(s)
+    for y in 0..pane.height { for x in 0..pane.width {
+        let paper = picture.pixel(x, y)
+        let shade = solid.shade(x, y, pane.scale)
+        let (red, green, blue): (u64, u64, u64) = (0, 0, 0)
+        for v in (y * FINE)..(y * FINE + FINE) { for u in (x * FINE)..(x * FINE + FINE) {
+            let i = v * solid.width + u
+            let owner = solid.owner[i]
+            let c = paper
+            if owner != NOTHING {
+                if owner >= SHARED { c = PROBLEM }
+                else if owner >= CUT_FACE {
+                    let part = (owner - CUT_FACE).to_u64()
+                    // hatching runs the other way in every second part
+                    let along = if part % 2 == 0 { u + v } else { u + solid.height - v }
+                    c = if along % 27 < 4 { shaded(part_color(part), 0.62) } else { CUT_COLOR }
+                } else if owner >= INNER {
+                    inner += 1
+                    c = INSIDE
+                } else { c = colors[owner.to_u64()] }
+                if shade < 1.0 { c = shaded(c, shade) }
+            }
+            if glass.owner.len() > 0 && glass.owner[i] != NOTHING && glass.depth[i] > solid.depth[i] {
+                let g = glass.owner[i]
+                c = c.toward(if g >= INNER { INSIDE } else { colors[g.to_u64()] }, 0.34)
+            }
+            let level = ink.level[i]
+            if level != NO_INK {
+                c = if level == TORN { PROBLEM } else if level == FAINT { c.toward(INK, 0.3) } else { c.toward(INK, if level == OUTLINE { 0.95 } else { 0.85 }) }
+            }
+            red += c.red.to_u64()
+            green += c.green.to_u64()
+            blue += c.blue.to_u64()
+        } }
+        let n = FINE * FINE
+        let c = rgb(((red + n / 2) / n).to_u8(), ((green + n / 2) / n).to_u8(), ((blue + n / 2) / n).to_u8())
+        if marks.len() > 0 && marks[y * pane.width + x] { c = c.toward(PROBLEM, 0.6) }
+        picture.put(x.to_i64(), y.to_i64(), c)
+    } }
+    Drawn { picture, inner }
+}
+
+/// Like `trace`, for an edge that neither layer hides
+fn Ink.trace_both(mut k: Ink, one: Layer, two: Layer, a: Point, b: Point, level: u8, slack: f64) {
+    let long = (b.x - a.x).abs().max((b.y - a.y).abs())
+    let steps = long.ceil().max(1.0)
+    for i in 0..(steps.to_u64() + 1) {
+        let p = a.plus(b.minus(a).times(i.to_f64() / steps))
+        let (x, y) = (p.x.floor().to_i64(), p.y.floor().to_i64())
+        if one.shows(x, y, p.z + slack) && two.shows(x, y, p.z + slack) { k.stamp(x, y, level) }
+    }
+}
+
+/// How much light reaches a pixel, from places that stand in front of it on both sides or one
+///
+/// It tells a pocket from a boss, which look alike from straight above
+fn Layer.shade(l: Layer, x: u64, y: u64, scale: f64) -> f64 {
+    let (u, v) = ((x * FINE + FINE / 2).to_i64(), (y * FINE + FINE / 2).to_i64())
+    let here = l.depth[v.to_u64() * l.width + u.to_u64()]
+    if here == std.f64.NEG_INFINITY { return 1.0 }
+    let sum: f64 = 0.0
+    for r in [1i64, 2i64, 3i64, 5i64, 8i64, 12i64] {
+        let most = 1.5 * r.to_f64()
+        for d in [(1i64, 0i64), (0i64, 1i64), (1i64, 1i64), (1i64, -1i64)] {
+            let (du, dv) = (d.0 * r * FINE.to_i64(), d.1 * r * FINE.to_i64())
+            let one = std.f64.clamp((l.height_at(u + du, v + dv) - here) * scale, -most, most)
+            let two = std.f64.clamp((l.height_at(u - du, v - dv) - here) * scale, -most, most)
+            sum += (one + two).max(0.0) / most
+        }
+    }
+    1.0 - (sum / 24.0 * 0.7).min(0.45)
+}
+
+fn Layer.height_at(l: Layer, x: i64, y: i64) -> f64 {
+    if x < 0 || y < 0 || x >= l.width.to_i64() || y >= l.height.to_i64() { return -1e12 }
+    l.depth[y.to_u64() * l.width + x.to_u64()].max(-1e12)
+}
+
+/// The pixels in front of or behind an overlap of two parts, or nothing if there is none to mark
+///
+/// A cut shows overlaps in its cut face instead
+fn Pane.overlap_mask(pane: Pane, s: Scene) -> Vec<bool> {
+    if s.overlaps.len() == 0 || pane.view.cut().is_some() { return [] }
+    let marks: Vec<bool> = Vec.filled(pane.width * pane.height, false)
+    for o in s.overlaps {
+        let half = (o.spacing * pane.scale / 2.0).ceil().max(1.0)
+        for stroke in o.strokes {
+            let ((x0, y0), (x1, y1)) = (pane.inside(stroke.0), pane.inside(stroke.1))
+            let steps = ((x1 - x0).abs().max((y1 - y0).abs()) / half).ceil().max(1.0)
+            for i in 0..(steps.to_u64() + 1) {
+                let t = i.to_f64() / steps
+                let (x, y) = ((x0 + (x1 - x0) * t - half / 2.0).round().to_i64(), (y0 + (y1 - y0) * t - half / 2.0).round().to_i64())
+                for v in y..(y + half.to_i64()) { for u in x..(x + half.to_i64()) {
+                    if u >= 0 && v >= 0 && u < pane.width.to_i64() && v < pane.height.to_i64() { marks[v.to_u64() * pane.width + u.to_u64()] = true }
+                } }
+            }
+        }
+    }
+    marks
+}

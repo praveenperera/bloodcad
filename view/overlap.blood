@@ -1,0 +1,128 @@
+namespace view
+
+/// Where the material of two parts is in the same place
+///
+/// `size` and `middle` are of the box around it, and `volume` is an estimate in cubic millimeters
+pub struct Overlap { pub first: str, pub second: str, pub middle: Point, pub size: Point, pub volume: f64, priv strokes: Vec<(Point, Point)>, priv spacing: f64 }
+
+/// Shorter common stretches of a ray do not count, in millimeters
+///
+/// Parts that touch agree only up to rounding, and round surfaces that fit are made of flat pieces
+pub const LEAST_OVERLAP: f64 = 0.05
+
+/// Rays along the longer side of the searched box
+const RAYS: f64 = 256.0
+
+@derive(Copy) struct Hit { cell: u64, z: f64, step: i32, second: bool }
+
+/// Searches with rays along x, y and z where the boxes of both parts meet
+///
+/// An overlap counts when neighboring rays find it. One that is smaller than a hundredth of the
+/// common box in two directions may be missed
+fn overlap(a: Part, b: Part) -> Option<Overlap> {
+    let (p, q) = (a.extent(), b.extent())
+    let window = Extent { low: p.low.high(q.low), high: p.high.low(q.high) }
+    let side = window.size()
+    if side.x < LEAST_OVERLAP || side.y < LEAST_OVERLAP || side.z < LEAST_OVERLAP { return .None }
+    let whole = p.with(q).size().len()
+    let strokes: Vec<(Point, Point)> = []
+    let volume: f64 = 0.0
+    let wide: f64 = 0.0
+    for toward in [at(1.0, 0.0, 0.0), at(0.0, -1.0, 0.0), at(0.0, 0.0, 1.0)] {
+        let c = Camera.from(toward)
+        let (one, two) = (c.see(window.low), c.see(window.high))
+        let (low, high) = (one.low(two), one.high(two))
+        // a cell is never so small that a far corner leaves the range of whole numbers
+        let cell = ((high.x - low.x).max(high.y - low.y) / RAYS).max(whole / 1e6)
+        wide = wide.max(cell)
+        let width = ((high.x - low.x) / cell).ceil().to_u64() + 2
+        let height = ((high.y - low.y) / cell).ceil().to_u64() + 2
+        let corner = at(low.x - cell, high.y + cell, 0.0)
+        let hits: Vec<Hit> = []
+        collect(mut hits, a.mesh, c, corner, cell, width, height, false)
+        collect(mut hits, b.mesh, c, corner, cell, width, height, true)
+        volume = volume.max(shared_stretches(mut strokes, hits, c, corner, cell, width, height))
+    }
+    if strokes.len() == 0 { return .None }
+    let ends: Vec<Point> = []
+    for s in strokes {
+        ends.push(s.0)
+        ends.push(s.1)
+    }
+    let e = Extent.of(ends)
+    .Some(Overlap { first: a.name.clone(), second: b.name.clone(), middle: e.middle(), size: e.size(), volume, strokes, spacing: 2.0 * wide })
+}
+
+fn collect(mut hits: Vec<Hit>, m: Mesh, c: Camera, corner: Point, cell: f64, width: u64, height: u64, second: bool) {
+    let seen = [at((s.x - corner.x) / cell, (corner.y - s.y) / cell, s.z) for s in [c.see(p) for p in m.points]]
+    for t in 0..m.triangle_count() {
+        let patch = Patch.of(seen[m.corners[3 * t]], seen[m.corners[3 * t + 1]], seen[m.corners[3 * t + 2]], width, height)
+        let .Some(p) = patch else { continue }
+        for y in p.top..p.bottom {
+            let (from, to) = p.row(y)
+            let base = p.start(y)
+            for x in from..to {
+                let z = (base + p.slope_x * x.to_f64()).max(p.low).min(p.high)
+                hits.push(Hit { cell: y.to_u64() * width + x.to_u64(), z, step: if p.front { 1 } else { -1 }, second })
+            }
+        }
+    }
+}
+
+/// Adds the stretches of rays that run through both parts, and returns their volume
+fn shared_stretches(mut strokes: Vec<(Point, Point)>, hits: [Hit], c: Camera, corner: Point, cell: f64, width: u64, height: u64) -> f64 {
+    // sort by cell with a count, then each short list by depth
+    let start: Vec<u64> = Vec.filled(width * height + 1, 0u64)
+    for h in hits { start[h.cell + 1] += 1 }
+    for i in 0..(width * height) { start[i + 1] += start[i] }
+    let next = start.clone()
+    let order: Vec<u64> = Vec.filled(hits.len(), 0u64)
+    for i in 0..hits.len() {
+        let at_cell = hits[i].cell
+        let j = next[at_cell]
+        next[at_cell] += 1
+        while j > start[at_cell] && hits[order[j - 1]].z < hits[i].z {
+            order[j] = order[j - 1]
+            j -= 1
+        }
+        order[j] = i
+    }
+    let found: Vec<(u64, f64, f64)> = []
+    let flagged: Vec<bool> = Vec.filled(width * height, false)
+    for k in 0..(width * height) {
+        let (first, second): (i32, i32) = (0, 0)
+        let since: Option<f64> = .None
+        for i in start[k]..start[k + 1] {
+            let h = hits[order[i]]
+            if h.second { second += h.step } else { first += h.step }
+            let both = first > 0 && second > 0
+            if since is .Some(from) {
+                if !both {
+                    if from - h.z >= LEAST_OVERLAP {
+                        found.push((k, from, h.z))
+                        flagged[k] = true
+                    }
+                    since = .None
+                }
+            } else if both { since = .Some(h.z) }
+        }
+    }
+    let volume: f64 = 0.0
+    for f in found {
+        let (x, y) = (f.0 % width, f.0 / width)
+        // a face that both parts share may slip between two rays, but then it is one ray wide
+        let backed = false
+        for (left, top) in [(x, y), (x + 1, y), (x, y + 1), (x + 1, y + 1)] {
+            if left == 0 || top == 0 || left >= width || top >= height { continue }
+            let k = top * width + left
+            if flagged[k] && flagged[k - 1] && flagged[k - width] && flagged[k - width - 1] { backed = true }
+        }
+        if !backed { continue }
+        volume += (f.1 - f.2) * cell * cell
+        // every second ray is enough to mark the place, and a square of four always holds one
+        if x % 2 == 1 || y % 2 == 1 { continue }
+        let place = c.right.times(corner.x + (x.to_f64() + 0.5) * cell).plus(c.up.times(corner.y - (y.to_f64() + 0.5) * cell))
+        strokes.push((place.plus(c.toward.times(f.1)), place.plus(c.toward.times(f.2))))
+    }
+    volume
+}

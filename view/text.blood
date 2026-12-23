@@ -1,0 +1,15 @@
+namespace view
+
+/// A number with at most two decimals and no zeros at the end
+fn short(x: f64) -> str {
+    let text = std.text.fmt_f64_fixed(x, 2)
+    if text == "-0.00" { return "0" }
+    let end = text.len()
+    while text.byte(end - 1) == 48 { end -= 1 }
+    if text.byte(end - 1) == 46 { end -= 1 }
+    let kept = "${text[0..end]}"
+    kept
+}
+
+fn place(p: Point) -> str { "${short(p.x)}, ${short(p.y)}, ${short(p.z)}" }
+fn lengths(p: Point) -> str { "${short(p.x)} x ${short(p.y)} x ${short(p.z)} mm" }

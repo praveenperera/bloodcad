@@ -1,0 +1,84 @@
+namespace view
+
+/// What a triangle is marked as
+@derive(Copy, Eq) enum Paint { Plain, Overhang, Chosen }
+
+/// How a part is drawn
+@derive(Copy, Eq) pub enum Look {
+    Solid
+    /// Shows what is inside and behind it, with its hidden edges as faint lines
+    SeeThrough
+}
+
+/// A named mesh as it appears in a picture
+///
+/// A part is either closed and faces outward, or it is known to be flawed and every picture says so
+pub struct Part { priv name: str, priv mesh: Mesh, priv look: Look, priv flawed: bool, priv overhang: Option<f64>, priv paint: Vec<Paint> }
+
+/// A part from a closed surface that faces outward. Anything else is refused
+pub fn Part.new(name: str, move mesh: Mesh) -> Part fails { MeshError } {
+    if mesh.open_edges() > 0 { fail .Open { edges: mesh.open_edges() } }
+    if mesh.volume() <= 0.0 { fail .InsideOut }
+    Part.flawed(name, move mesh)
+}
+
+/// A part from any surface, to look for the place where it is broken
+///
+/// Open edges are drawn in red on top of everything, and the picture names the fault in its heading
+pub fn Part.flawed(name: str, move mesh: Mesh) -> Part {
+    let flawed = mesh.open_edges() > 0 || mesh.volume() <= 0.0
+    let paint: Vec<Paint> = Vec.filled(mesh.triangle_count(), Paint.Plain)
+    Part { name: name.clone(), mesh, look: .Solid, flawed, overhang: .None, paint }
+}
+
+pub fn Part.name(p: Part) -> str { p.name.clone() }
+pub fn Part.extent(p: Part) -> Extent { p.mesh.extent() }
+
+/// The same part drawn see-through
+pub fn Part.see_through(move p: Part) -> Part { Part { look: .SeeThrough, ..p } }
+
+/// Marks the face nearest to a place, up to the sharp edges around it
+pub fn Part.with_face(move p: Part, near: Point) -> Part {
+    let chosen = p.mesh.face_near(near)
+    let paint = [if chosen[t] { Paint.Chosen } else { p.paint[t] } for t in 0..chosen.len()]
+    Part { paint, ..p }
+}
+
+/// How far a corner may be off the lowest point of a part and still count as lying on the bed
+const ON_BED: f64 = 1e-3
+
+/// Marks the faces that need support in the position the part is in
+///
+/// `limit` is an angle in degrees: 0 marks every face that looks down, 45 those that lean out more
+/// than a corner of 45 degrees, and 90 none. Faces on the lowest level lie on the bed
+pub fn Part.with_overhangs(move p: Part, limit: f64) -> Part requires limit >= 0.0 && limit <= 90.0 {
+    // a slope of exactly the limit is allowed, whatever rounding did to it
+    let least = std.f64.sin(radians(limit)) + 1e-4
+    let bed = p.mesh.extent().low.z + ON_BED
+    let paint: Vec<Paint> = []
+    for t in 0..p.mesh.triangle_count() {
+        let rests = p.mesh.corner(t, 0).z <= bed && p.mesh.corner(t, 1).z <= bed && p.mesh.corner(t, 2).z <= bed
+        let hangs = !rests && -p.mesh.normal(t).z > least
+        paint.push(if hangs && p.paint[t] == Paint.Plain { Paint.Overhang } else { p.paint[t] })
+    }
+    Part { paint, overhang: .Some(limit), ..p }
+}
+
+/// Area of the marked triangles in square millimeters
+fn Part.painted(p: Part, paint: Paint) -> f64 {
+    let sum: f64 = 0.0
+    for t in 0..p.paint.len() { if p.paint[t] == paint { sum += p.mesh.area(t) } }
+    sum
+}
+
+/// What is wrong with a flawed part, in words
+fn Part.fault(p: Part) -> str {
+    let open = p.mesh.open_edges()
+    if open > 0 { "${p.name} is not closed: $open open edges" } else { "${p.name} faces inward or encloses nothing" }
+}
+
+fn whole_extent(parts: [Part]) -> Extent requires parts.len() > 0 {
+    let e = parts[0].extent()
+    for p in parts { e = e.with(p.extent()) }
+    e
+}

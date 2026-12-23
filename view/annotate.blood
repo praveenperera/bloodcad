@@ -1,0 +1,238 @@
+namespace view
+
+const AXIS_NAMES: [str; 3] = ["x", "y", "z"]
+
+/// Marks of a ruler: where each shows in the pane, and its coordinate
+fn Pane.ticks(p: Pane, along: Point, from: f64, to: f64) -> Vec<(f64, f64)> {
+    let .Some(axis) = axis_of(along) else { return [] }
+    let k = p.size.to_f64()
+    let step = round_length(30.0 * k / p.scale)
+    let unit = axis_vector(axis)
+    // coordinate of the pane's middle on this axis, and which way it grows on the picture
+    let center = p.camera.right.times(p.middle.x).plus(p.camera.up.times(p.middle.y)).dot(unit)
+    let level = along.dot(p.camera.right).abs() > 0.5
+    let grows = along.dot(unit)
+    let list: Vec<(f64, f64)> = []
+    let reach = (p.width + p.height).to_f64() / p.scale
+    let i = ((center - reach) / step).ceil()
+    while i * step <= center + reach {
+        let off = (i * step - center) * grows * p.scale
+        let spot = if level { p.middle_x + off } else { p.middle_y - off }
+        if spot >= from && spot <= to { list.push((spot, i * step + 0.0)) }
+        i += 1.0
+    }
+    list
+}
+
+fn axis_vector(axis: u64) -> Point { at(if axis == 0 { 1.0 } else { 0.0 }, if axis == 1 { 1.0 } else { 0.0 }, if axis == 2 { 1.0 } else { 0.0 }) }
+
+/// Left, right, top and bottom of the field between the rulers
+fn Pane.field(p: Pane) -> (f64, f64, f64, f64) {
+    let k = p.size.to_f64()
+    (30.0 * k, p.width.to_f64() - 6.0 * k, 18.0 * k, p.height.to_f64() - 29.0 * k)
+}
+
+/// Draws what lies behind the parts: ruler lines and the outline of the bed
+fn Pane.draw_paper(p: Pane, mut picture: Picture, bed: Option<Bed>) {
+    if p.camera.is_square() {
+        let (left, right, top, bottom) = p.field()
+        for t in p.ticks(p.camera.right, left, right) { picture.fill(t.0.floor().to_i64(), top.to_i64(), 1, (bottom - top).to_i64(), GRID) }
+        for t in p.ticks(p.camera.up, top, bottom) { picture.fill(left.to_i64(), t.0.floor().to_i64(), (right - left).to_i64(), 1, GRID) }
+    }
+    if bed is .Some(b) {
+        let c = b.corners()
+        for i in 0..4 {
+            let ((x0, y0), (x1, y1)) = (p.inside(c[i]), p.inside(c[(i + 1) % 4]))
+            picture.line(x0, y0, x1, y1, 2.0, rgb(150, 158, 170))
+        }
+    }
+}
+
+/// Text with a white rim, to be read on any ground
+fn Picture.clear_text(mut p: Picture, left: i64, top: i64, size: u64, color: Color, text: str) {
+    for dx in [-2i64, 0i64, 2i64] { for dy in [-2i64, 0i64, 2i64] { p.text(left + dx, top + dy, size, PAPER, text) } }
+    p.text(left, top, size, color, text)
+}
+
+/// Draws names, rulers, axes, scale and numbered marks over the picture of a pane
+fn Picture.annotate(mut p: Picture, pane: Pane, s: Scene) {
+    let (x0, y0, size) = (pane.left.to_i64(), pane.top.to_i64(), pane.size)
+    let k = size.to_i64()
+    let (width, height) = (pane.width.to_i64(), pane.height.to_i64())
+    p.frame(x0, y0, width, height, rgb(190, 197, 207))
+    let (name, from) = pane.view.title()
+    let after = if pane.enlarged { "$from, larger scale" } else { from.clone() }
+    p.text(x0 + 5 * k, y0 + 5 * k, size, INK, name)
+    // a second print one pixel to the right makes the name bold
+    p.text(x0 + 5 * k + 1, y0 + 5 * k, size, INK, name)
+    p.text(x0 + 5 * k + (text_width(name, size) + 6 * size).to_i64(), y0 + 5 * k, size, QUIET, after)
+
+    let square = pane.camera.is_square()
+    if square {
+        let (left, right, top, bottom) = pane.field()
+        let (across, up) = (axis_of(pane.camera.right) ?? 0, axis_of(pane.camera.up) ?? 0)
+        let base = y0 + bottom.to_i64()
+        for t in pane.ticks(pane.camera.right, left, right) {
+            let (x, text) = (x0 + t.0.floor().to_i64(), short(t.1))
+            p.fill(x, base, 1, 3 * k, QUIET)
+            p.text(x - (text_width(text, size) / 2).to_i64(), base + 4 * k, size, QUIET, text)
+        }
+        for t in pane.ticks(pane.camera.up, top + 6.0 * size.to_f64(), bottom - 5.0 * size.to_f64()) {
+            let (y, text) = (y0 + t.0.floor().to_i64(), short(t.1))
+            p.fill(x0 + left.to_i64() - 3 * k, y, 3 * k, 1, QUIET)
+            p.text(x0 + left.to_i64() - 4 * k - text_width(text, size).to_i64(), y - 3 * k, size, QUIET, text)
+        }
+        p.fill(x0 + left.to_i64(), base, (right - left).to_i64(), 1, QUIET)
+        p.fill(x0 + left.to_i64(), y0 + top.to_i64(), 1, (bottom - top).to_i64(), QUIET)
+    }
+    p.axes(pane, x0 + if square { 14 * k } else { 26 * k }, y0 + height - if square { 9 * k } else { 14 * k }, square)
+    p.scale_bar(pane, x0 + width - 8 * k, y0 + height - 5 * k)
+
+    for i in 0..s.overlaps.len() {
+        if pane.view.cut().is_some() { break }
+        // the ring goes around the place, so that it does not hide it
+        let o = s.overlaps[i]
+        let radius = (o.size.len() * pane.scale / 2.0).max(4.0 * pane.size.to_f64()) + 3.0 * pane.size.to_f64()
+        p.call_out(pane, o.middle, radius, "collision ${i + 1}", PROBLEM)
+    }
+    for i in 0..s.spots.len() { p.spot(pane, s.spots[i], "P${i + 1}", SPOT) }
+}
+
+/// A ring around a place with its name, or nothing if the place is outside the pane
+fn Picture.call_out(mut p: Picture, pane: Pane, place: Point, radius: f64, name: str, color: Color) {
+    let (x, y) = pane.pixel_of(place)
+    let k = pane.size.to_f64()
+    let (left, top) = (pane.left.to_f64(), pane.top.to_f64())
+    let (right, bottom) = (left + pane.width.to_f64(), top + pane.height.to_f64())
+    if x < left || y < top || x >= right || y >= bottom { return }
+    p.ring(x, y, radius, 2.5 * k, PAPER)
+    p.ring(x, y, radius, 1.2 * k, color)
+    let wide = text_width(name, pane.size).to_f64()
+    let reach = 0.8 * radius + 3.0 * k
+    let from = if x + reach + wide < right - 2.0 * k { x + reach } else { (x - reach - wide).max(left + 2.0 * k) }
+    let height = (y - 0.8 * radius - 7.0 * k).max(top + 18.0 * k)
+    p.clear_text(from.to_i64(), height.to_i64(), pane.size, color, name)
+}
+
+/// A ring with a cross at a place
+fn Picture.spot(mut p: Picture, pane: Pane, place: Point, name: str, color: Color) {
+    let (x, y) = pane.pixel_of(place)
+    let k = pane.size.to_f64()
+    for (thick, c) in [(1.7 * k, PAPER), (0.7 * k, color)] {
+        p.line(x - 10.0 * k, y, x + 10.0 * k, y, thick, c)
+        p.line(x, y - 10.0 * k, x, y + 10.0 * k, thick, c)
+    }
+    p.call_out(pane, place, 7.0 * k, name, color)
+}
+
+/// The three axes as they point in this pane. One that points at the viewer
+/// or away from it is left out
+fn Picture.axes(mut p: Picture, pane: Pane, x: i64, y: i64, square: bool) {
+    let k = pane.size.to_f64()
+    let long = if square { 11.0 * k } else { 15.0 * k }
+    let (cx, cy) = (x.to_f64(), y.to_f64())
+    for axis in 0..3 {
+        let d = pane.camera.see(axis_vector(axis))
+        let color = AXES[axis]
+        if d.x.abs() < 1e-9 && d.y.abs() < 1e-9 { continue }
+        let (ex, ey) = (cx + d.x * long, cy - d.y * long)
+        p.line(cx, cy, ex, ey, 1.1 * k, color)
+        let far = 1.0 + 6.0 * k / (long * std.f64.hypot(d.x, d.y))
+        let (nx, ny) = (cx + d.x * long * far, cy - d.y * long * far)
+        p.clear_text((nx - 2.5 * k).to_i64(), (ny - 4.0 * k).to_i64(), pane.size, color, AXIS_NAMES[axis])
+    }
+}
+
+fn Picture.scale_bar(mut p: Picture, pane: Pane, right: i64, bottom: i64) {
+    let k = pane.size.to_i64()
+    // at most a third of the pane, with a round length
+    let most = pane.width.to_f64() / 3.0 / pane.scale
+    let long = round_length(most / 2.5)
+    let wide = (long * pane.scale).round().to_i64()
+    let text = "${short(long)} mm"
+    p.fill(right - wide, bottom - k, wide, k, INK)
+    p.fill(right - wide, bottom - 4 * k, k, 4 * k, INK)
+    p.fill(right - k, bottom - 4 * k, k, 4 * k, INK)
+    p.text(right - wide / 2 - (text_width(text, pane.size) / 2).to_i64(), bottom - 10 * k, pane.size, INK, text)
+}
+
+/// One entry of the heading, with a sample of the color it explains
+struct Entry { sample: Option<Sample>, text: str }
+
+@derive(Copy) enum Sample { Flat(Color), Hatched(Color) }
+
+fn Scene.heading(s: Scene, views: [View]) -> Vec<Entry> {
+    let e = s.solid_extent
+    let triangles: u64 = 0
+    let volume: f64 = 0.0
+    for p in s.parts {
+        triangles += p.mesh.triangle_count()
+        volume += p.mesh.volume()
+    }
+    let list: Vec<Entry> = [
+        Entry { sample: .None, text: "size ${lengths(e.size())} (x, y, z)" },
+        Entry { sample: .None, text: "from ${place(e.low)} to ${place(e.high)}" },
+    ]
+    if !s.parts.any({ p => p.flawed }) { list.push(Entry { sample: .None, text: "volume ${short(volume)} mm3" }) }
+    list.push(Entry { sample: .None, text: "$triangles triangles" })
+    for i in 0..s.parts.len() {
+        let p = s.parts[i]
+        let glass = if p.look == Look.SeeThrough { ", see-through" } else { "" }
+        if s.parts.len() > 1 { list.push(Entry { sample: .Some(.Flat(part_color(i))), text: "${p.name}: ${lengths(p.extent().size())}$glass" }) }
+    }
+    if views.any({ v => v.cut().is_some() }) { list.push(Entry { sample: .Some(.Hatched(CUT_COLOR)), text: "cut face" }) }
+    let (hangs, limit, chosen): (f64, Option<f64>, f64) = (0.0, .None, 0.0)
+    for p in s.parts {
+        if p.overhang is .Some(d) { limit = .Some(d) }
+        hangs += p.painted(.Overhang)
+        chosen += p.painted(.Chosen)
+    }
+    if limit is .Some(d) { list.push(Entry { sample: .Some(.Flat(HANGING)), text: "overhang past ${short(d)} degrees: ${short(hangs)} mm2" }) }
+    if chosen > 0.0 { list.push(Entry { sample: .Some(.Flat(CHOSEN)), text: "chosen face: ${short(chosen)} mm2" }) }
+    for i in 0..s.spots.len() { list.push(Entry { sample: .Some(.Flat(SPOT)), text: "P${i + 1}: ${place(s.spots[i])}" }) }
+    list
+}
+
+/// Where each entry goes, and the height that all of them take, in letters and lines
+fn flow(entries: [Entry], width: u64, size: u64) -> (Vec<(u64, u64)>, u64) {
+    let spots: Vec<(u64, u64)> = []
+    let (x, line): (u64, u64) = (8 * size, 0)
+    for e in entries {
+        let wide = text_width(e.text, size) + if e.sample.is_some() { 12 * size } else { 0 }
+        if x > 8 * size && x + wide + 8 * size > width {
+            x = 8 * size
+            line += 1
+        }
+        spots.push((x, line))
+        x += wide + 14 * size
+    }
+    (spots, line + 1)
+}
+
+fn heading_height(entries: [Entry], problems: u64, width: u64, size: u64) -> u64 {
+    20 * size + (flow(entries, width, size).1 + problems) * 12 * size + 3 * size
+}
+
+fn draw_heading(mut p: Picture, title: str, entries: [Entry], problems: [str], size: u64) {
+    let k = size.to_i64()
+    p.text(8 * k, 6 * k, size + 1, INK, title)
+    p.text(8 * k + 1, 6 * k, size + 1, INK, title)
+    let (spots, lines) = flow(entries, p.width, size)
+    for i in 0..entries.len() {
+        let (x, y) = (spots[i].0.to_i64(), 20 * k + spots[i].1.to_i64() * 12 * k)
+        let from = x
+        if entries[i].sample is .Some(sample) {
+            let color = match sample { .Flat(c) | .Hatched(c) => c }
+            p.fill(x, y, 9 * k, 8 * k, color)
+            if sample is .Hatched(_) { for d in 0..(9 * k) { p.fill(x + d, y + (d * 2) % (8 * k), 1, k, INK) } }
+            p.frame(x, y, 9 * k, 8 * k, INK)
+            from += 12 * k
+        }
+        p.text(from, y, size, INK, entries[i].text)
+    }
+    for i in 0..problems.len() {
+        let y = 20 * k + (lines + i).to_i64() * 12 * k
+        p.fill(0, y - 2 * k, p.width.to_i64(), 12 * k, PROBLEM)
+        p.text(8 * k, y, size, PAPER, "PROBLEM: ${problems[i]}")
+    }
+}

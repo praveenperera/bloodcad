@@ -1,0 +1,249 @@
+namespace view
+
+/// Why triangles cannot be drawn as a part
+@derive(Copy, Eq, std.Show) pub enum MeshError {
+    /// Neither a whole binary STL file nor a whole text one
+    NotStl
+    /// No triangles
+    Empty
+    /// A coordinate that is infinite or not a number
+    NotFinite
+    /// A coordinate beyond a kilometer, or over four billion points
+    TooLarge
+    /// A triangle with a corner that is not in the list of points
+    MissingPoint
+    /// No triangle with an area
+    Flat
+    /// Edges without one triangle on each side, so the surface has a hole or a stray sheet
+    Open { edges: u64 }
+    /// A surface that encloses no volume, or faces inward
+    InsideOut
+}
+
+/// How the triangles at an edge meet
+@derive(Copy, Eq) enum Bend {
+    /// Two triangles that go on in nearly the same direction
+    Smooth { left: u64, right: u64 }
+    /// Two triangles at a clear angle
+    Sharp { left: u64, right: u64 }
+    /// Several pairs of triangles, where surfaces touch
+    Crowded
+    /// A border of the surface
+    Open
+}
+
+@derive(Copy) struct Edge { a: u64, b: u64, bend: Bend }
+
+/// Triangles that can be drawn: at least one has an area, and every coordinate is finite
+///
+/// Equal positions share one point. The surface may still have holes. `Part` decides about those
+pub struct Mesh { priv points: Vec<Point>, priv corners: Vec<u64>, priv edges: Vec<Edge>, priv open: u64, priv volume: f64 }
+
+/// Farthest coordinate, in millimeters
+const FAR: f64 = 1e6
+
+/// Smallest angle between two triangles that is drawn as a line, in degrees
+const CREASE: f64 = 30.0
+
+/// Joins triangles into a mesh. `corners` holds three point numbers per triangle, counterclockwise
+/// from outside
+pub fn Mesh.from_triangles(points: [Point], corners: [u64]) -> Mesh fails { MeshError } {
+    if corners.len() == 0 { fail .Empty }
+    if corners.len() % 3 != 0 { fail .MissingPoint }
+    if points.len() >= 4_294_967_296 || corners.len() >= 4_294_967_296 { fail .TooLarge }
+    // equal places get one number, whatever numbers they had
+    let seen: Map<(u64, u64, u64), u64> = Map.with_capacity<(u64, u64, u64), u64>(points.len())
+    let kept: Vec<Point> = []
+    let number: Vec<u64> = Vec.with_capacity<u64>(points.len())
+    for p in points {
+        if !p.is_finite() { fail .NotFinite }
+        if p.x.abs() > FAR || p.y.abs() > FAR || p.z.abs() > FAR { fail .TooLarge }
+        // adding zero turns -0 into 0, as both are the same place
+        let q = at(p.x + 0.0, p.y + 0.0, p.z + 0.0)
+        let key = (std.f64.to_bits(q.x), std.f64.to_bits(q.y), std.f64.to_bits(q.z))
+        let id = seen.lookup(key) ?? kept.len()
+        if id == kept.len() {
+            seen.insert(key, id)
+            kept.push(q)
+        }
+        number.push(id)
+    }
+    let sides: Vec<u64> = Vec.with_capacity<u64>(corners.len())
+    let any_area = false
+    for t in 0..(corners.len() / 3) {
+        for h in (3 * t)..(3 * t + 3) { if corners[h] >= number.len() { fail .MissingPoint } }
+        let (a, b, c) = (number[corners[3 * t]], number[corners[3 * t + 1]], number[corners[3 * t + 2]])
+        // a triangle with two equal corners covers nothing and opens nothing
+        if a == b || b == c || c == a { continue }
+        sides.push(a)
+        sides.push(b)
+        sides.push(c)
+        if kept[b].minus(kept[a]).cross(kept[c].minus(kept[a])).len() > 0.0 { any_area = true }
+    }
+    if !any_area { fail .Flat }
+    let (edges, open) = edges_of(kept, sides)
+    let volume = volume_of(kept, sides)
+    Mesh { points: kept, corners: sides, edges, open, volume }
+}
+
+/// Reads an STL file, binary or text
+pub fn Mesh.from_stl(data: [u8]) -> Mesh fails { MeshError } {
+    let points = stl_points(data)?
+    let corners: Vec<u64> = Vec.with_capacity<u64>(points.len())
+    for i in 0..points.len() { corners.push(i) }
+    Mesh.from_triangles(points, corners)?
+}
+
+fn volume_of(points: [Point], corners: [u64]) -> f64 {
+    // measuring from a point of the mesh keeps the sum accurate far from the origin
+    let o = points[corners[0]]
+    let six: f64 = 0.0
+    for t in 0..(corners.len() / 3) {
+        let a = points[corners[3 * t]].minus(o)
+        let b = points[corners[3 * t + 1]].minus(o)
+        let c = points[corners[3 * t + 2]].minus(o)
+        six += a.dot(b.cross(c))
+    }
+    six / 6.0
+}
+
+/// Finds each edge once, in a fixed order, and counts the open ones
+fn edges_of(points: [Point], corners: [u64]) -> (Vec<Edge>, u64) {
+    // the key names the edge, and the value its triangle and direction
+    let sides: Vec<(u64, u64)> = Vec.with_capacity<(u64, u64)>(corners.len())
+    for h in 0..corners.len() {
+        let a = corners[h]
+        let b = corners[if h % 3 == 2 { h - 2 } else { h + 1 }]
+        sides.push(if a < b { (a << 32 | b, h / 3 * 2) } else { (b << 32 | a, h / 3 * 2 + 1) })
+    }
+    sides.sort()
+    let normals: Vec<Point> = Vec.with_capacity<Point>(corners.len() / 3)
+    for t in 0..(corners.len() / 3) {
+        let a = points[corners[3 * t]]
+        normals.push(points[corners[3 * t + 1]].minus(a).cross(points[corners[3 * t + 2]].minus(a)).unit())
+    }
+    let least = std.f64.cos(radians(CREASE))
+    let edges: Vec<Edge> = Vec.with_capacity<Edge>(corners.len() / 2)
+    let open: u64 = 0
+    let i: u64 = 0
+    while i < sides.len() {
+        let j = i
+        let backward: u64 = 0
+        while j < sides.len() && sides[j].0 == sides[i].0 {
+            backward += sides[j].1 % 2
+            j += 1
+        }
+        let bend = if 2 * backward != j - i {
+            open += 1
+            Bend.Open
+        } else if j - i == 2 {
+            let (left, right) = (sides[i].1 / 2, sides[i + 1].1 / 2)
+            let (m, n) = (normals[left], normals[right])
+            // a triangle without area has no direction, so it cannot make an edge sharp
+            if m.len() == 0.0 || n.len() == 0.0 || m.dot(n) >= least - 1e-6 { Bend.Smooth { left, right } } else { Bend.Sharp { left, right } }
+        } else { Bend.Crowded }
+        edges.push(Edge { a: sides[i].0 >> 32, b: sides[i].0 & 0xffff_ffff, bend })
+        i = j
+    }
+    (edges, open)
+}
+
+/// Number of triangles, without those that have two corners in one place
+pub fn Mesh.triangle_count(m: Mesh) -> u64 { m.corners.len() / 3 }
+/// The smallest box around the mesh
+pub fn Mesh.extent(m: Mesh) -> Extent { Extent.of(m.points) }
+/// Number of edges without one triangle on each side. Zero for a closed surface
+pub fn Mesh.open_edges(m: Mesh) -> u64 { m.open }
+/// The enclosed volume in cubic millimeters. It has a meaning only for a closed surface
+pub fn Mesh.volume(m: Mesh) -> f64 { m.volume }
+
+/// The mesh after a turn and move that keep its shape
+///
+/// The twelve numbers of a 3MF transform: where the x, y and z directions go, and then the move
+fn Mesh.placed(m: Mesh, by: [f64]) -> Mesh fails { MeshError } requires by.len() == 12 {
+    let points = [at(
+        p.x * by[0] + p.y * by[3] + p.z * by[6] + by[9],
+        p.x * by[1] + p.y * by[4] + p.z * by[7] + by[10],
+        p.x * by[2] + p.y * by[5] + p.z * by[8] + by[11],
+    ) for p in m.points]
+    Mesh.from_triangles(points, m.corners)?
+}
+
+fn Mesh.corner(m: Mesh, t: u64, k: u64) -> Point { m.points[m.corners[3 * t + k]] }
+
+/// The outward direction of a triangle, or zero if it has no area
+fn Mesh.normal(m: Mesh, t: u64) -> Point {
+    let a = m.corner(t, 0)
+    m.corner(t, 1).minus(a).cross(m.corner(t, 2).minus(a)).unit()
+}
+
+fn Mesh.area(m: Mesh, t: u64) -> f64 {
+    let a = m.corner(t, 0)
+    m.corner(t, 1).minus(a).cross(m.corner(t, 2).minus(a)).len() / 2.0
+}
+
+/// The triangle nearest to a place, and its squared distance
+fn Mesh.nearest(m: Mesh, p: Point) -> (u64, f64) {
+    let nearest: u64 = 0
+    let best = std.f64.INFINITY
+    for t in 0..m.triangle_count() {
+        let d = distance2(p, m.corner(t, 0), m.corner(t, 1), m.corner(t, 2))
+        if d < best {
+            best = d
+            nearest = t
+        }
+    }
+    (nearest, best)
+}
+
+/// The triangles of the face nearest to a place: all that are reached without crossing a sharp edge
+fn Mesh.face_near(m: Mesh, p: Point) -> Vec<bool> {
+    let nearest = m.nearest(p).0
+    // neighbors over smooth edges, as a list per triangle of at most three
+    let beside: Vec<u64> = Vec.filled(m.corners.len(), m.corners.len())
+    let count: Vec<u64> = Vec.filled(m.triangle_count(), 0u64)
+    for e in m.edges {
+        if e.bend is .Smooth { left, right } {
+            beside[3 * left + count[left]] = right
+            count[left] += 1
+            beside[3 * right + count[right]] = left
+            count[right] += 1
+        }
+    }
+    let chosen: Vec<bool> = Vec.filled(m.triangle_count(), false)
+    chosen[nearest] = true
+    let stack: Vec<u64> = [nearest]
+    while stack.try_pop() is .Some(t) {
+        for k in 0..count[t] {
+            let other = beside[3 * t + k]
+            if !chosen[other] {
+                chosen[other] = true
+                stack.push(other)
+            }
+        }
+    }
+    chosen
+}
+
+/// Squared distance from a point to a triangle
+fn distance2(p: Point, a: Point, b: Point, c: Point) -> f64 {
+    let n = b.minus(a).cross(c.minus(a))
+    let area = n.dot(n)
+    if area > 0.0 {
+        let inside = b.minus(a).cross(p.minus(a)).dot(n) >= 0.0
+            && c.minus(b).cross(p.minus(b)).dot(n) >= 0.0 && a.minus(c).cross(p.minus(c)).dot(n) >= 0.0
+        if inside {
+            let d = p.minus(a).dot(n)
+            return d * d / area
+        }
+    }
+    to_segment2(p, a, b).min(to_segment2(p, b, c)).min(to_segment2(p, c, a))
+}
+
+fn to_segment2(p: Point, a: Point, b: Point) -> f64 {
+    let d = b.minus(a)
+    let long = d.dot(d)
+    let t = if long > 0.0 { std.f64.clamp(p.minus(a).dot(d) / long, 0.0, 1.0) } else { 0.0 }
+    let e = p.minus(a.plus(d.times(t)))
+    e.dot(e)
+}
