@@ -1,0 +1,167 @@
+namespace cad
+
+/// A mesh with loose triangles: no two share a point number
+fn loose(s: Solid, skip: Vec<u64>, turn: Vec<u64>) -> Mesh fails { ShapeError } {
+    let points: Vec<V3> = []
+    let corners: Vec<u64> = []
+    for t in 0..s.triangle_count() {
+        if skip.contains(t) { continue }
+        for k in 0..3 {
+            corners.push(points.len())
+            points.push(s.corner(3 * t + if turn.contains(t) { 2 - k } else { k }))
+        }
+    }
+    Mesh.new(move points, move corners)?
+}
+
+/// Whether a repaired solid is closed, clean and as large as reported
+fn whole(r: Repaired) -> bool {
+    sound(r.solid) && r.solid.self_crossing() is .None && r.solid.volume() > 0.0
+        && near(r.solid.volume(), r.report.volume_after, 1e-9) && near(r.solid.area(), r.report.area_after, 1e-9)
+}
+
+test "a clean mesh comes back unchanged" {
+    for s in [box(1.0, 2.0, 3.0)?, cut(cube(6.0, 0.0, 0.0, 0.0)?, cube(4.0, 0.0, 0.0, 0.0)?)?, torus(10.0, 3.0)?] {
+        let r = s.to_mesh().repair()?
+        assert whole(r) && r.report.is_unchanged() && r.solid.corners().to_vec() == s.corners().to_vec()
+        assert near(r.report.volume_before, s.volume(), 1e-9) && s.to_mesh().faults().is_clean()
+    }
+}
+
+test "loose, cracked and turned triangles come together" {
+    let s = cut(box(30.0, 20.0, 10.0)?, cylinder(4.0, 30.0, .{ at: v3(15.0, 10.0, 0.0), centered: true })?)?
+    let turned: Vec<u64> = [1, 5, 20, 33]
+    let m = loose(s, [], turned)?
+    assert m.faults().open_edges == 3 * s.triangle_count()
+    let r = m.repair()?
+    assert whole(r) && r.report.flipped == 4 && r.report.holes.len() == 0 && !r.report.was_closed
+    assert near(r.solid.volume(), s.volume(), 1e-9) && r.solid.points().len() == s.points().len()
+    // cracks of up to half a micron, larger than the rounding of a file
+    let points = m.points().to_vec()
+    for i in 0..points.len() { points[i].x += 5e-4 * ((i * 7 % 11).to_f64() / 10.0 - 0.5) }
+    let torn = Mesh.new(move points, m.corners().to_vec())?
+    let cracked = torn.repair()?
+    assert whole(cracked) && near(cracked.solid.volume(), s.volume(), 0.2) && cracked.report.farthest_move > 0.0
+    assert cracked.report.farthest_move <= 0.001
+    // without welding the same mesh stays in pieces, and the repair says so
+    assert (try torn.repair(.{ weld: 0.0, largest_hole: 1.0 })).err() is .Some(_)
+}
+
+test "a surface that is inside out as a whole is turned over, a cavity is not" {
+    let s = cut(cube(6.0, 0.0, 0.0, 0.0)?, cube(4.0, 0.0, 0.0, 0.0)?)?
+    let all = [t for t in 0..s.triangle_count()]
+    let r = loose(s, [], all)?.repair()?
+    assert whole(r) && near(r.solid.volume(), 152.0, 1e-9) && r.report.flipped == s.triangle_count()
+    assert near(r.report.volume_before, -152.0, 1e-9)
+}
+
+test "holes are closed and reported, wide ones are refused" {
+    let s = cube(4.0, 0.0, 0.0, 0.0)?
+    // one triangle missing, a whole face missing, and two faces that meet at an edge
+    let cases: Vec<Vec<u64>> = [[0], [0, 1], [0, 1, 2, 3]]
+    for skip in cases {
+        let r = loose(s, skip, [])?.repair()?
+        assert whole(r) && r.report.holes.len() == 1 && near(r.report.area_after, r.solid.area(), 1e-9)
+        if skip.len() < 4 { assert near(r.solid.volume(), 64.0, 1e-9) && near(r.report.holes[0].area, 8.0 * skip.len().to_f64(), 1e-9) }
+        assert (try loose(s, skip, [])?.repair(.{ largest_hole: 4.0 })).err() == .Some(InspectError.HoleTooLarge)
+    }
+    // the ring between two walls is one hole with an island, not two covers on top of each other
+    let pipe = cut(cylinder(4.0, 5.0)?, cylinder(2.0, 20.0, .{ centered: true })?)?
+    let top = pipe.topology()?.find_face(face_finder().facing(Z_AXIS))?
+    let r = loose(pipe, top.triangles().to_vec(), [])?.repair(.{ largest_hole: 20.0 })?
+    assert whole(r) && near(r.solid.volume(), pipe.volume(), 1e-9) && near(r.report.holes[0].area, top.area(), 1e-9)
+    // a hole in a round wall has a bent cover
+    let ball = sphere(5.0)?
+    let gap = [t for t in 0..ball.triangle_count() if ball.corner(3 * t).minus(v3(5.0, 0.0, 0.0)).len() < 1.5]
+    let mended = loose(ball, gap, [])?.repair()?
+    assert whole(mended) && mended.report.holes.len() == 1 && near(mended.solid.volume(), ball.volume(), 1.5)
+    assert mended.solid.volume() < ball.volume()
+}
+
+test "a point in the middle of a neighbor's edge does not leave a crack" {
+    // the top of the box is cut in three, the wall below it is not
+    let p = [v3(0.0, 0.0, 0.0), v3(4.0, 0.0, 0.0), v3(4.0, 3.0, 0.0), v3(0.0, 3.0, 0.0), v3(0.0, 0.0, 2.0), v3(4.0, 0.0, 2.0),
+        v3(4.0, 3.0, 2.0), v3(0.0, 3.0, 2.0), v3(1.0, 0.0, 2.0), v3(2.5, 0.0, 2.0)]
+    let corners: Vec<u64> = [0, 2, 1, 0, 3, 2, 4, 8, 7, 8, 9, 7, 9, 6, 7, 9, 5, 6, 0, 1, 5, 0, 5, 4, 1, 2, 6, 1, 6, 5, 2, 3, 7, 2, 7, 6, 3, 0, 4, 3, 4, 7]
+    let m = Mesh.new(p.to_vec(), move corners)?
+    assert m.faults() == MeshFaults { open_edges: 4, crowded_edges: 0, turned_edges: 0, collapsed: 0 }
+    let r = m.repair()?
+    assert whole(r) && near(r.solid.volume(), 24.0, 1e-12) && r.report.split_edges == 2 && r.report.holes.len() == 0
+}
+
+test "copies, flat scraps and tiny pieces go, and the report lists them" {
+    let s = cube(4.0, 0.0, 0.0, 0.0)?
+    let points = s.points().to_vec()
+    let corners = s.corners().to_vec()
+    for k in 0..3 { corners.push(s.corners()[k]) }
+    for c in [0u64, 0, 1] { corners.push(c) }
+    let crumb = cube(0.1, 9.0, 0.0, 0.0)?
+    for c in crumb.corners() { corners.push(c + s.points().len()) }
+    for p in crumb.points() { points.push(p) }
+    let m = Mesh.new(move points, move corners)?
+    let r = m.repair(.{ smallest_piece: 0.01 })?
+    assert whole(r) && r.report.copies == 1 && r.report.collapsed == 1 && r.report.dropped.len() == 1
+    assert near(r.report.dropped[0].volume, 0.001, 1e-9) && r.report.dropped[0].triangles == 12
+    assert near(r.report.dropped[0].center.x, 9.0, 1e-9) && near(r.solid.volume(), 64.0, 1e-9)
+    let kept = m.repair()?
+    assert kept.report.dropped.len() == 0 && kept.solid.bodies().len() == 2
+}
+
+/// Puts the triangles of several solids into one mesh
+fn heap(solids: [Solid]) -> Mesh fails { ShapeError } {
+    let points: Vec<V3> = []
+    let corners: Vec<u64> = []
+    for s in solids {
+        for c in s.corners() { corners.push(c + points.len()) }
+        for p in s.points() { points.push(p) }
+    }
+    Mesh.new(move points, move corners)?
+}
+
+test "bodies that run into each other become one, those that touch stay apart" {
+    let a = cube(2.0, 0.0, 0.0, 0.0)?
+    let r = heap([a.clone(), cube(2.0, 1.0, 0.5, 0.25)?])?.repair()?
+    assert whole(r) && r.report.joined == 1 && near(r.solid.volume(), 16.0 - 1.0 * 1.5 * 1.75, 1e-9)
+    assert near(r.report.volume_before, 16.0, 1e-9)
+    let swallowed = heap([cube(6.0, 0.0, 0.0, 0.0)?, a.clone()])?.repair()?
+    assert whole(swallowed) && swallowed.report.joined == 1 && near(swallowed.solid.volume(), 216.0, 1e-9)
+    // two cubes on one edge, with common point numbers there
+    let b = cube(2.0, 2.0, 2.0, 0.0)?
+    let places: Vec<[V3; 3]> = []
+    for s in [a.clone(), b.clone()] { for t in 0..12 { places.push(s.triangle(t)) } }
+    let pair = Mesh.from_places(places)?
+    assert pair.faults().crowded_edges == 1
+    let two = pair.repair()?
+    assert whole(two) && two.solid.bodies().len() == 2 && near(two.solid.volume(), 16.0, 1e-9)
+}
+
+test "what cannot be repaired fails with a reason" {
+    // a twisted band has one side
+    let points: Vec<V3> = []
+    for i in 0..12 {
+        let (s, c) = sin_cos_degrees(30.0 * i.to_f64())
+        let (t, d) = sin_cos_degrees(15.0 * i.to_f64())
+        for w in [-1.0f64, 1.0] { points.push(v3((10.0 + w * d) * c, (10.0 + w * d) * s, w * t)) }
+    }
+    let corners: Vec<u64> = []
+    for i in 0..12u64 {
+        let a = 2 * i
+        let (c, d) = if i < 11 { (a + 2, a + 3) } else { (1u64, 0u64) }
+        for k in [a, c, a + 1, a + 1, c, d] { corners.push(k) }
+    }
+    let band = Mesh.new(move points, move corners)?
+    assert (try band.repair(.{ largest_hole: 100.0 })).err() == .Some(InspectError.OneSided)
+    // a wall inside a box, joined to it along four edges
+    let s = box(2.0, 2.0, 2.0)?
+    let fin: Vec<[V3; 3]> = [s.triangle(t) for t in 0..12]
+    fin.push([v3(0.0, 0.0, 0.0), v3(2.0, 0.0, 2.0), v3(2.0, 2.0, 2.0)])
+    assert (try Mesh.from_places(fin)?.repair()).err() == .Some(InspectError.BranchingEdge)
+    // one body that passes through itself
+    let ring = cut(cube(6.0, 0.0, 0.0, 0.0)?, cube(4.0, 0.0, 0.0, 0.0)?)?
+    let pushed = [if p.x > 2.5 { v3(1.0, p.y, p.z) } else { p } for p in ring.points()]
+    assert (try Mesh.new(move pushed, ring.corners().to_vec())?.repair()).err() == .Some(InspectError.CrossesItself)
+    assert (try Mesh.new([], [])?.repair()).err() == .Some(InspectError.Empty)
+    let sheet = Mesh.from_places([[ORIGIN, v3(1.0, 0.0, 0.0), v3(0.0, 1.0, 0.0)]])?
+    assert (try sheet.repair()).err() == .Some(InspectError.Nothing)
+    for bad in [-1.0f64, std.f64.NAN] { assert (try s.to_mesh().repair(.{ weld: bad })).err() == .Some(InspectError.BadNumber) }
+}

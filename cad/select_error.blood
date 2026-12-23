@@ -16,4 +16,14 @@ namespace cad
     OnSurface
     /// An empty list of solids or points
     Empty
+    /// A hole wider than the repair may close
+    HoleTooLarge
+    /// An edge where three or more triangles meet without enclosing separate bodies
+    BranchingEdge
+    /// A surface with one side only, like a twisted band
+    OneSided
+    /// A surface that passes through itself
+    CrossesItself
+    /// A repair that leaves no volume
+    Nothing
 }
