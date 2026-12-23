@@ -1,6 +1,7 @@
 // asks what a loose body can do between bodies that stand still: how much room it has, whether it stays, and whether it gets out
 import { gapBetween, type Closest } from "../ladder/gap.ts";
 import { boundsOf, corner, surfacePoints, Tree, type Triangles } from "../ladder/mesh.ts";
+import type { Step } from "./places.ts";
 import { add, cross, dot, length, place, scale, shift, sub, then, turn, unit, type Move, type Vec } from "../ladder/vec.ts";
 
 /** A body with its middle of mass, and how far its material lies from there on average */
@@ -118,8 +119,8 @@ export function biteOf(body: Body, move: Move, still: Still): number {
 
 /** A body that lies on another one keeps this distance, because the measure cannot tell touching from overlapping */
 const FILM = 0.01;
-/** How far a body goes straight on until it meets something, or `most` */
-export function slideOf(body: Body, from: Move, still: Still, way: Vec, most: number): number {
+/** How far a body goes straight on until it meets something, or `most`. What touches another one does not move at all */
+function slideOf(body: Body, from: Move, still: Still, way: Vec, most: number): number {
   let far = 0, look = 0.1;
   while (far < most) {
     // to look far ahead costs much where many places are close, so it does that only while the way is free
@@ -130,6 +131,33 @@ export function slideOf(body: Body, from: Move, still: Still, way: Vec, most: nu
     far += Math.max(room - FILM, FILM / 2);
   }
   return Math.min(far, most);
+}
+
+/**
+ * How far a body can be pulled straight in one of these ways, up to `most`. It starts a little beside its place if there is
+ * more room, because bodies that only touch are not locked
+ */
+export function pullOf(body: Body, at: Move, still: Still, ways: Vec[], most: number): number {
+  const start = roomiest(body, at, still, 0.3, 0.6).move;
+  let far = 0;
+  for (const way of ways) { far = Math.max(far, slideOf(body, start, still, way, most)); if (far >= most) break; }
+  return far;
+}
+
+/** Up to this much room on each side, two surfaces hold each other by friction */
+export const SNUG = 0.12;
+/**
+ * How much of its surface rubs along other bodies when a body starts to move, in mm². `first` is that movement. What it only
+ * rests on does not count, and neither does what hardly moves, such as the pin of a hinge
+ */
+export function rubbingOf(body: Body, at: Move, still: Still, first: (part: number) => Move): number {
+  const COUNT = 6000, by = first(0.001), turned = [...at.slice(0, 3), [0, 0, 0]] as unknown as Move, t = body.triangles;
+  let whole = 0;
+  for (let i = 0; i < t.length / 9; i++) whole += length(cross(sub(corner(t, i, 1), corner(t, i, 0)), sub(corner(t, i, 2), corner(t, i, 0)))) / 2;
+  const places = [...surfacePoints(t, COUNT)].map(({ point, out }) => { const p = place(at, point), goes = sub(place(by, p), p); return { p, out: place(turned, out), goes, far: length(goes) }; });
+  const most = places.reduce((far, p) => Math.max(far, p.far), 0);
+  const rubs = places.filter(({ p, out, goes, far }) => far > most / 2 && Math.abs(dot(goes, out)) < far / 2 && still.some(({ tree }) => tree.depth(add(p, scale(out, SNUG))) > 0));
+  return (rubs.length / COUNT) * whole;
 }
 
 /** How much a shake lifts a thing, in mm. A rim lower than this holds nothing */
@@ -145,8 +173,11 @@ const STEPS = [1.5, 0.4, 0.12];
 /** Where a small move ends, how much deeper that is, and how far it went */
 type Hop = { move: Move; gain: number; cost: number; drag: number };
 
-/** How far a body moves until it lies still, or `most` if it goes on. `down` is the way of its weight */
-export function driftOf(body: Body, at: Move, still: Still, down: Vec, most: number): { far: number; move: Move } {
+/**
+ * How far a body moves until it lies still, or `most` if it goes on. `down` is the way of its weight. `opens` is how a lid is said to
+ * open, which it does first of all if nothing holds it
+ */
+export function driftOf(body: Body, at: Move, still: Still, down: Vec, most: number, opens?: Step): { far: number; move: Move } {
   const way = unit(down), side = unit(cross(way, Math.abs(way[0]) < 0.6 ? [1, 0, 0] : [0, 1, 0])), other = cross(way, side);
   const middle = (m: Move) => place(m, body.middle), start = middle(at);
   /** How far a body reaches down from its middle */
@@ -186,6 +217,7 @@ export function driftOf(body: Body, at: Move, still: Still, down: Vec, most: num
     }
     const offer = (next: Hop | undefined) => { if (next && (!best || next.gain > best.gain)) best = next; };
     for (const size of STEPS) {
+      if (opens && opens.length > 0) offer(hop((m) => then(m, opens.at(Math.min(1, size / opens.length))), size, opens.degrees && !opens.rise ? ROLLING : FRICTION));
       for (let k = 0; k < 12; k++) {
         const a = (k * Math.PI) / 6, by = add(scale(side, size * Math.cos(a)), scale(other, size * Math.sin(a)));
         offer(hop((m) => then(m, shift(...by)), size, FRICTION));

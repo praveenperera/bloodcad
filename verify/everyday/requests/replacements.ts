@@ -1,5 +1,5 @@
 // parts that replace something lost or broken
-import { driftOf, roomAt } from "../hold.ts";
+import { driftOf, pullOf, roomAt } from "../hold.ts";
 import type { Request } from "../request.ts";
 import { block, lathe, rod, together, turned } from "../shapes.ts";
 import { nutM4, sized } from "../things.ts";
@@ -58,6 +58,11 @@ export const replacements: Request[] = [{
   rules: [
     { id: "goes into the hole", kind: "opens", piece: "pin", why: "a wooden hole does not give way" },
     { id: "stays in the hole", kind: "mounted", on: ["side"], ways: [[0, 0, -1], [0, 0.17, -1], [0, -0.17, -1]], most: 2, why: "the weight of the shelf must not lever it out" },
+    { id: "holds the shelf", kind: "own", wanted: "the shelf rests on it within 2.5 mm of its place, and at least 6 mm of the pin are below it", why: "the shelf must not slip off its end", look: (scene) => {
+      const shelf = scene.things("shelf")[0], tree = scene.part("pin").body.tree, far = pullOf(shelf.least, shelf.line.place, [{ tree }], [[0, 0, -1]], 5), under = place(shelf.line.place, [0, 0, 0])[2] - far - 0.7;
+      const reach = [-3, 0, 3].reduce((most, y) => Math.max(most, tree.stretches([1, y, under], [15, y, under]).reduce((end, s) => (s.depth > 0 ? s.to : end), 0)), 0);
+      return { ok: far <= 2.5 && reach >= 6, measured: far > 2.5 ? "nothing is below the shelf" : `it sinks by ${far.toFixed(2)} mm, and ${reach.toFixed(1)} mm are below it` };
+    } },
     { id: "is strong enough", kind: "carries", thing: "shelf", newtons: 40, on: ["side"], why: "16 kg of books and boards on four pins" },
   ],
   judge: ["Does the shelf lie on a flat surface rather than on a thin edge?"],

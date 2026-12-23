@@ -85,7 +85,7 @@ export const JUDGE = [
 export const HAND_IN = `HAND IN
 
 One STL file for each piece, or one 3MF file with a named object for each piece. Sizes are in millimeters. Each piece lies the way it
-prints, with z up. The printer has a 0.4 mm nozzle and a bed of 256 x 256 mm, 256 mm high, and it prints without supports. Use nothing but
+prints, with z up, and is one solid body. The printer has a 0.4 mm nozzle and a bed of 256 x 256 mm, 256 mm high, and it prints without supports. Use nothing but
 the pieces and the things named here: no glue, no magnets, no other screws.
 
 And a file places.txt, which says where everything sits when it is in use, there with z up too. It has a line for each piece and for each

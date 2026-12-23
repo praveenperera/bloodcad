@@ -40,17 +40,18 @@ These lines are not trusted. They only say where to look, and what counts is mea
 - **Fit.** The largest thing that people own is put there. It needs 0.1 mm of room on every side, somewhere within 1 mm of the given place
 - **Hold.** The smallest one is let loose. Its weight pulls down, or every way for a box in a bag, and each shake may lift it by 0.4 mm. It has
   to come to rest close by. If a line puts a thing beside the part, nothing holds it, so it falls. If the part has several pieces, each
-  of them has to hold too while the others stand still
+  of them has to hold too while the others stand still. Pieces that only touch are not joined
 - **The way out.** The largest one goes along its way and then on for 300 mm, and must not touch anything. What lies below it in the file
-  counts as gone only if it comes off itself
-- **Lids and hinges.** A lid has to come off or swing open the same way, may snap over a small ridge, and has to stay shut by itself
+  counts as gone only if it comes off itself, and a piece that stays has to get to its place on some straight way
+- **Lids and hinges.** A lid has to come off or swing open the same way, may snap over a small ridge, and has to stay shut by itself.
+  Friction counts if at least 10 mm² of it rub with 0.12 mm of room or less when it starts to open
 - **Strength.** Straight cuts between the load and the place where the part is held must be thick enough for it. Cuts between layers
   count half
 - **Screws and cables.** A screw has to reach 20 mm into the wall, and a screwdriver has to reach its head. A cable or a pipe that is
   pressed into a clip leaves through a narrower gap than it needs once it is in, because it or the clip gives way. A clamp may be a
   little narrower than the desk it grips
 - **Changes.** Some requests go on from an earlier one. Their answer lies in a folder beside the earlier answer and is measured against it
-- **Print.** Closed and clean meshes, the size of the bed, nothing in the air, walls of 0.8 mm, gaps of 0.2 mm. OrcaSlicer has to slice
+- **Print.** Closed and clean meshes, one body for each piece, the size of the bed, nothing in the air, walls of 0.8 mm, gaps of 0.2 mm. OrcaSlicer has to slice
   each plate without a warning
 
 ## Whether it judges rightly
@@ -62,7 +63,8 @@ air, walls too thin and others. Some requests have a second good answer with qui
 ## What it cannot see
 
 - Nothing was printed. How well a snap holds, how much it takes to press something in, and how smoothly a thread or a hinge turns is
-  not measured. A lid that is held by friction counts as shut if it has at most 0.12 mm of room
+  not measured. Whatever overlaps by up to about 1 mm counts as something that snaps, be it a catch or the pin of a hinge
+- Whether something is watertight. Only the pipes are looked at, and there only holes of more than 4 mm count
 - Strength is a rough sum with solid cuts. It knows no notches, no tired plastic, no heat and no thin walls that buckle
 - A thing is loose or it is stuck. Nothing bends, so a cable is a straight stick
 - The slicer does not warn of every ledge in the air. The checker looks for them itself, but only knows bridges and how far walls lean
@@ -207,6 +209,7 @@ For the judge: Can a hand get a good grip on the lid? Is the thread coarse enoug
 - **the wide pipe sits**: `wide pipe` moves by at most 7 mm, whichever of 5 ways its weight pulls. The pipe is 200 mm long here. If it sits less than about 15 mm deep, or loosely, its middle swings further
 - **the narrow pipe sits**: `narrow pipe` moves by at most 7 mm, whichever of 5 ways its weight pulls. As for the wide one
 - **water gets through**: a ball of 20 mm rolls from one pipe into the other. Leaves must not clog it
+- **water stays inside**: a ball of 4 mm finds no way out beside the pipes. Rain water has no pressure, but it runs out of every hole
 
 For the judge: Does the inside get narrower without a step where leaves would get stuck?
 
@@ -231,6 +234,7 @@ For the judge: Is there a rim or a narrow neck that fingers can pull at?
 
 - **goes into the hole**: `pin` comes off. A wooden hole does not give way
 - **stays in the hole**: the part with all that is in it moves by at most 2 mm on the side. The weight of the shelf must not lever it out
+- **holds the shelf**: the shelf rests on it within 2.5 mm of its place, and at least 6 mm of the pin are below it. The shelf must not slip off its end
 - **is strong enough**: every straight cut between `shelf` and what holds the part is strong enough for 40 N. 16 kg of books and boards on four pins
 
 For the judge: Does the shelf lie on a flat surface rather than on a thin edge?
@@ -256,6 +260,7 @@ For the judge: Can fingers reach the coins without tipping the holder? Is it cle
 > My kitchen drawer is 420 mm long from front to back on the inside, 300 mm wide and 90 mm high. I want one divider that goes all the way from front to back, so that the spatulas stay on one side. It should stand there by itself, without glue or screws. My printer can't print anything that long, so it will have to come in pieces that hold together.
 
 - **goes from front to back**: 412 to 419 mm long, and 40 to 90 mm high. A drawer is off by up to 1 mm, and nothing should slip through at the ends
+- **nothing slips through**: no hole of more than 15 mm along the drawer, 10, 20 and 35 mm above its floor. It has to keep the spatulas on one side all the way
 - **stands by itself**: it can be tilted by 8° before it falls over. Spatulas lean on it
 - **the pieces hold together**: no piece can be pulled off level by more than 2 mm, along or across the drawer. It is lifted out in one go for cleaning
 

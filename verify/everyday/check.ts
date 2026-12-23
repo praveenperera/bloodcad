@@ -1,12 +1,13 @@
 // checks an answer to an everyday request
 // node check.ts REQUEST FOLDER [--no-slice] [--json] [--more FOLDER]
-import { roomiest, biteOf, Body, driftOf, EVERY_WAY, middleOf, roomAt, slideOf, WAYS, type Still } from "./hold.ts";
+import { roomiest, biteOf, Body, driftOf, EVERY_WAY, middleOf, pullOf, roomAt, rubbingOf, SNUG, WAYS, type Still } from "./hold.ts";
 import { isGone, outOf } from "./places.ts";
 import { airUnder, bedArea, LAYERS, LINES, SLIT, slits, thinWalls } from "./prints.ts";
 import { strainOf, tipOf, touchOf } from "./sturdy.ts";
 import { away, readScene, Unreadable, type Outcome, type Part, type Real, type Scene } from "./scene.ts";
-import { boundsOf, moved, volumeOf, type Tree } from "../ladder/mesh.ts";
-import { place, STILL, then, type Move, type Vec } from "../ladder/vec.ts";
+import { gapBetween } from "../ladder/gap.ts";
+import { boundsOf, moved, volumeOf, type Solid, type Tree } from "../ladder/mesh.ts";
+import { place, scale, shift, STILL, then, type Move, type Vec } from "../ladder/vec.ts";
 import { requestsOf } from "./requests/index.ts";
 import type { Rule } from "./request.ts";
 import { block, together } from "./shapes.ts";
@@ -19,8 +20,8 @@ const spot = (p?: readonly number[]) => (p ? ` at ${p.map((x) => x.toFixed(0)).j
 const ROOM = 0.1;
 /** Pieces that go together need less, since a tight lid is no fault */
 const TIGHT = 0.05;
-/** Up to this much room all around, a piece holds by friction */
-const SNUG = 0.12;
+/** So much surface has to rub before a piece holds by friction, in mm² */
+const RUBS = 10;
 /** A catch may give way by this much when a piece is taken off that no rule is about */
 const CATCH = 1;
 /** Where a piece that rests on others may still settle to, in mm */
@@ -44,6 +45,8 @@ export function check(scene: Scene): Outcome[] {
   const open = parts.filter((p) => p.print.openEdges > 0);
   say("mesh: closed", open.length === 0, "every edge joins two triangles", open.map((p) => `${p.name} has ${p.print.openEdges} open edges`).join(", ") || "closed");
   if (open.length) return out;
+  // two bodies in one file would count as one stiff part, although nothing joins them
+  if (!request.colors) for (const { name, print } of parts) { const count = clumps(print); say(`mesh: ${name} is one piece`, count === 1, "all of it hangs together", count === 1 ? "one piece" : `${count} pieces that do not touch`); }
 
   // the way it prints
   for (const plate of plates) {
@@ -107,9 +110,19 @@ export function check(scene: Scene): Outcome[] {
 
   // a thing above a piece in the file only comes out if that piece really comes off first
   for (const [i, part] of items.entries()) {
-    if (part.kind !== "piece" || part.line.out.length === 0 || request.rules.some((r) => r.kind === "opens" && r.piece === part.name)) continue;
-    const still = around(i, "most"), bite = biteAlong(part.body, roomiest(part.body, STILL, still, 0.3, 0.6).move, part, still, CATCH);
-    say(`way: ${part.name}`, bite <= CATCH, `it comes off, and snaps over at most ${CATCH} mm`, bite ? `it runs into something by ${n(bite)} mm` : "free all the way");
+    if (part.kind !== "piece") continue;
+    if (isGone(part.line.out)) {
+      if (request.rules.some((r) => r.kind === "opens" && r.piece === part.name)) continue;
+      const still = around(i, "most"), start = roomiest(part.body, STILL, still, 0.3, 0.6).move, bite = biteAlong(part.body, start, outOf(part.line.out, 0.4), still, CATCH + 1);
+      say(`way: ${part.name}`, bite <= CATCH, `it comes off, and snaps over at most ${CATCH} mm`, bite ? `it runs into something by ${n(bite)} mm` : "free all the way");
+      continue;
+    }
+    // what stays or hangs on a hinge does not say how it got there, so any straight way will do, from its place or from where it ends
+    const own = plates.find((p) => p.parts.includes(part))!, there = items.slice(0, i).filter((other) => other.kind === "thing" || !own.parts.includes(other));
+    if (!there.some((other) => other.kind === "piece")) continue;
+    const still = there.map((other) => ({ tree: treeOf(other) })), starts = [STILL, away(part.line)].map((from) => roomiest(part.body, from, still, 0.3, 0.6).move);
+    const fits = starts.some((start) => WAYS.some((way) => biteAlong(part.body, start, straight(way), still, CATCH) <= CATCH));
+    say(`way: ${part.name}`, fits, `it can be put to its place on some straight way, and snaps over at most ${CATCH} mm`, fits ? "it can" : "it is locked in, and does not print together with the rest");
   }
 
   for (const rule of request.rules) for (const outcome of judged(rule)) out.push(outcome);
@@ -150,19 +163,20 @@ export function check(scene: Scene): Outcome[] {
         // what springs onto a thing has no room there, and that is no fault. Everything else still needs its room
         const soft = reals.filter((r) => r.thing.squeeze !== undefined), squeeze = Math.max(0, ...soft.map((r) => r.thing.squeeze!)), rest = roomiest(part.body, STILL, still, 0.3, 0.6);
         const room = soft.length ? roomiest(part.body, STILL, around(index, "most", soft), 0.3, 0.6).room : rest.room, grip = rest.room > 0 ? 0 : biteOf(part.body, rest.move, still);
-        const free = room >= TIGHT && grip <= squeeze, bite = free ? biteAlong(part.body, rest.move, part, still, snap) : 0;
+        const free = room >= TIGHT && grip <= squeeze, bite = free ? biteAlong(part.body, rest.move, outOf(steps, 0.4), still, snap + 1) : 0;
         const ok = free && bite <= snap && angle >= (rule.degrees ?? 0);
         return [about(ok, `${rule.piece} has at least ${TIGHT} mm of room and opens${rule.degrees ? ` by at least ${rule.degrees}°` : ""}${snap ? `, and snaps over at most ${snap} mm` : " without running into anything"}`,
           !free ? "it is stuck" : `${grip ? `it grips by ${n(grip)} mm` : `${n(rest.room)} mm of room`}, ${bite ? `runs into something by ${n(bite)} mm` : "free all the way"}${rule.degrees ? `, ${n(angle)}°` : ""}`)];
       }
       case "shut": {
         const part = scene.part(rule.piece), still = items.filter((i) => i !== part).map((i) => ({ tree: treeOf(i) })), rest = roomiest(part.body, STILL, still, 0.3, 0.6);
-        const far = Math.max(...EVERY_WAY.map((way) => driftOf(part.body, rest.move, still, way, rule.most + 0.5).far)), snug = rest.room <= SNUG;
-        return [about(far <= rule.most || snug, `${rule.piece} moves by at most ${rule.most} mm whichever way is down, or sits tight with ${SNUG} mm of room or less`, `${far > rule.most ? "it falls off" : `${n(far)} mm`}, ${n(rest.room)} mm of room`)];
+        const far = Math.max(...EVERY_WAY.map((way) => driftOf(part.body, rest.move, still, way, rule.most + 0.5, part.line.out[0]).far));
+        const rubs = far > rule.most && part.line.out.length ? rubbingOf(part.body, rest.move, still, part.line.out[0].at) : 0;
+        return [about(far <= rule.most || rubs >= RUBS, `${rule.piece} moves by at most ${rule.most} mm whichever way is down, or rubs along at least ${RUBS} mm² with ${SNUG} mm of room or less when it opens`, far > rule.most ? `it falls off, and ${n(rubs)} mm² rub` : `${n(far)} mm`)];
       }
       case "joined": {
-        const part = scene.part(rule.piece), still = around(items.indexOf(part)), open = roomiest(part.body, away(part.line), still, 0.3, 0.6).move;
-        const lost = WAYS.filter((way) => slideOf(part.body, open, still, way, 5) >= 5);
+        const part = scene.part(rule.piece), still = around(items.indexOf(part)), open = away(part.line);
+        const lost = WAYS.filter((way) => pullOf(part.body, open, still, [way], 5) >= 5);
         return [about(lost.length === 0, `${rule.piece} is open, and nobody can pull it off straight by 5 mm in any of ${WAYS.length} ways`, lost.length ? `it comes off in ${lost.length} ways` : "it stays on")];
       }
       case "stands": {
@@ -203,13 +217,30 @@ export function check(scene: Scene): Outcome[] {
 /** The way that is up in the printer, for a piece in use */
 const upOf = ({ line }: Part): Vec => [line.place[0][2], line.place[1][2], line.place[2][2]];
 
-/** How deep a piece runs into something on its way out, in mm. It stops looking when that is clearly more than `most` */
-function biteAlong(body: Body, start: Move, part: Part, still: Still, most: number): number {
+/** Straight on for 60 mm */
+function* straight(way: Vec): Generator<Move> { for (let far = 0.5; far <= 60; far += far < 10 ? 0.5 : 2) yield shift(...scale(way, far)); }
+
+/** How many parts of a mesh do not even touch each other */
+function clumps({ bodies }: Solid): number {
+  const left = [...bodies];
+  let count = 0;
+  while (left.length) {
+    count++;
+    for (const next = [left.pop()!]; next.length; ) {
+      const { tree } = next.pop()!;
+      for (let i = left.length - 1; i >= 0; i--) if (gapBetween(tree, left[i].tree, 0.05) <= 0.01) next.push(...left.splice(i, 1));
+    }
+  }
+  return count;
+}
+
+/** How deep a piece runs into something on a way, in mm. It stops looking when that is more than `enough` */
+function biteAlong(body: Body, start: Move, way: Iterable<Move>, still: Still, enough: number): number {
   let bite = 0;
-  for (const move of outOf(part.line.out, 0.4)) {
+  for (const move of way) {
     const now = then(start, move);
     if (roomAt(body, now, still, 1e-3) === 0) bite = Math.max(bite, biteOf(body, now, still));
-    if (bite > most + 1) break;
+    if (bite > enough) break;
   }
   return bite;
 }
@@ -231,8 +262,7 @@ if (import.meta.main) {
   const requests = await requestsOf(extra), request = requests.find((r) => r.id === id), json = flags.includes("--json");
   if (!request) { console.error(`no request "${id}", only ${requests.map((r) => r.id).join(", ")}`); process.exit(2); }
   try {
-    const before = request.after ? readScene(requests.find((r) => r.id === request.after)!, `${folder}/../${request.after}`) : undefined;
-    const scene = readScene(request, folder, before), facts = check(scene);
+    const scene = readScene(request, folder, () => readScene(requests.find((r) => r.id === request.after)!, `${folder}/../${request.after}`)), facts = check(scene);
     if (!flags.includes("--no-slice") && facts.length > 1) facts.push(...await sliceOf(scene));
     const failed = facts.filter((f) => !f.ok).length;
     if (json) console.log(JSON.stringify({ request: id, facts, sliced: !flags.includes("--no-slice") }));

@@ -23,15 +23,18 @@ export class Scene {
   /** In the order in which they are put together */
   readonly items: (Part | Real)[];
   readonly plates: Plate[];
-  /** The answer that this one goes on from */
-  readonly before?: Scene;
-  constructor(request: Request, items: (Part | Real)[], plates: Plate[], before?: Scene) {
+  readonly before?: () => Scene;
+  constructor(request: Request, items: (Part | Real)[], plates: Plate[], before?: () => Scene) {
     this.request = request; this.items = items; this.plates = plates; this.before = before;
   }
   get parts(): Part[] { return this.items.filter((i) => i.kind === "piece"); }
   get reals(): Real[] { return this.items.filter((i) => i.kind === "thing"); }
   /** All things with a name, whatever their number */
   things(name: string): Real[] { return this.reals.filter((r) => r.thing.name === name); }
+  /** The answer that this one goes on from. It is only read when a rule needs it, so that a lost one spoils nothing else */
+  earlier(): Scene {
+    try { return this.before!(); } catch (error) { throw error instanceof Unreadable ? new Unreadable(`the answer to "${this.request.after}", which this one goes on from: ${error.message}`) : error; }
+  }
   part(name: string): Part { return this.parts.find((p) => p.name === name)!; }
   /** All pieces as one mesh, in use */
   whole(): Triangles { return together(...this.parts.map((p) => p.body.triangles)); }
@@ -45,15 +48,15 @@ export class Unreadable extends Error {}
 /** Where the mesh files of an answer are */
 export const meshesIn = (folder: string): string[] => (existsSync(folder) && statSync(folder).isDirectory() ? readdirSync(folder).filter((n) => /^[^.].*\.(stl|3mf)$/i.test(n)).sort() : []);
 
-/** Reads the pieces from the files of a folder, each with the number of the file it came from */
-function readPieces(folder: string): { name: string; file: number; mesh: Triangles }[] {
+/** Reads the pieces from the files of a folder, each with the number of the file it came from. `known` are the names in places.txt */
+function readPieces(folder: string, known: string[]): { name: string; file: number; mesh: Triangles }[] {
   const files = meshesIn(folder), found: { name: string; file: number; mesh: Triangles }[] = [];
-  if (files.length === 0) throw new Unreadable("there is no STL or 3MF file");
   files.forEach((file, i) => {
     const path = join(folder, file), stem = file.replace(/\.[^.]*$/, "").toLowerCase();
     if (/\.stl$/i.test(file)) { found.push({ name: stem, file: i, mesh: readMesh(path) }); return; }
     const { items, objects } = parse3mf(readFileSync(path), path, true), names = items.map(({ id }) => objects.get(id)?.name);
-    if (items.length === 1) { found.push({ name: (names[0] ?? stem).toLowerCase(), file: i, mesh: readMesh(path) }); return; }
+    // many tools give an only object a name of their own, and then the file has the right one
+    if (items.length === 1) { const own = names[0]?.toLowerCase(); found.push({ name: own !== undefined && known.includes(own) ? own : stem, file: i, mesh: readMesh(path) }); return; }
     const own = names.map((name) => { if (!name) throw new Unreadable(`${file} has several objects, and one has no name`); return name; });
     if (new Set(own).size < own.length) throw new Unreadable(`${file} has two objects with the same name`);
     for (const [name, mesh] of read3mf(path, own)) found.push({ name: name.toLowerCase(), file: i, mesh });
@@ -65,11 +68,12 @@ function readPieces(folder: string): { name: string; file: number; mesh: Triangl
 const list = (names: string[]) => names.map((n) => `"${n}"`).join(", ");
 
 /** Reads an answer, and says what is wrong if its files do not fit the request */
-export function readScene(request: Request, folder: string, before?: Scene): Scene {
+export function readScene(request: Request, folder: string, before?: () => Scene): Scene {
   try {
-    const pieces = readPieces(folder), path = join(folder, "places.txt");
+    if (meshesIn(folder).length === 0) throw new Unreadable("there is no STL or 3MF file");
+    const path = join(folder, "places.txt");
     if (!existsSync(path)) throw new Unreadable("there is no places.txt");
-    const { lines, together: groups } = readPlaces(readFileSync(path, "utf8"));
+    const { lines, together: groups } = readPlaces(readFileSync(path, "utf8")), pieces = readPieces(folder, lines.map((l) => l.name));
     const wanted = request.things.flatMap((thing) => (thing.count ? Array.from({ length: thing.count }, (_, i) => ({ thing, name: `${thing.name} ${i + 1}` })) : [{ thing, name: thing.name }]));
     const needed = [...(request.pieces ?? []).map((p) => p.name)].filter((name) => !pieces.some((p) => p.name === name));
     if (needed.length) throw new Unreadable(`there is no piece ${list(needed)}, only ${list(pieces.map((p) => p.name))}`);

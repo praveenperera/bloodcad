@@ -2,7 +2,7 @@
 import { scale, shift, STILL, then, turn, unit, type Move, type Vec } from "../ladder/vec.ts";
 
 /** One movement. `part` runs from 0 to 1, and `length` is about how far the furthest point goes, in mm */
-export type Step = { at: (part: number) => Move; length: number; way?: Vec; degrees: number };
+export type Step = { at: (part: number) => Move; length: number; way?: Vec; degrees: number; /** How far a turn rises on the way, as a thread does */ rise: number };
 /** One line: a piece or a thing, how it gets to its place, and how it comes out */
 export type Line = { name: string; place: Move; out: Step[] };
 export type Places = {
@@ -25,10 +25,10 @@ function step(text: string, line: string): Step {
   const [, x, y, z, axis, degrees, a, b, c, rise] = found;
   if (axis === undefined) {
     const by = [x, y, z].map(Number) as Vec, length = Math.hypot(...by);
-    return { at: (part) => shift(by[0] * part, by[1] * part, by[2] * part), length, way: length > 0 ? by : undefined, degrees: 0 };
+    return { at: (part) => shift(by[0] * part, by[1] * part, by[2] * part), length, way: length > 0 ? by : undefined, degrees: 0, rise: 0 };
   }
   const way = AXES[axis.toLowerCase()], angle = Number(degrees), up = Number(rise ?? 0), middle = [a ?? 0, b ?? 0, c ?? 0].map(Number) as Vec;
-  return { at: (part) => then(turn(way, angle * part, middle), shift(...(way.map((w) => w * up * part) as Vec))), length: Math.hypot((Math.abs(angle) * Math.PI * LEVER) / 180, up), degrees: angle };
+  return { at: (part) => then(turn(way, angle * part, middle), shift(...(way.map((w) => w * up * part) as Vec))), length: Math.hypot((Math.abs(angle) * Math.PI * LEVER) / 180, up), degrees: angle, rise: up };
 }
 const steps = (text: string, line: string): Step[] => text.split(",").map((s) => s.trim()).filter(Boolean).map((s) => step(s, line));
 

@@ -3,7 +3,7 @@ import { block, cone, cut, flip, join, lathe, prism, prismX, prismY, rod, slide,
 import { rounded } from "../shapes.ts";
 import { answer } from "./answer.ts";
 
-const hook = answer<"tight" | "flat" | "thin" | "upright", "grips">({
+const hook = answer<"tight" | "flat" | "thin" | "upright" | "broken", "grips">({
   request: "headphone-hook",
   make: (flaw) => {
     const slot = flaw === "tight" ? 23.6 : flaw === "grips" ? 24.9 : 25.6, rim = flaw === "flat" ? 0 : 12, thick = flaw === "thin" ? 1.2 : 6;
@@ -11,7 +11,7 @@ const hook = answer<"tight" | "flat" | "thin" | "upright", "grips">({
     const shape = prism(rim ? outline : outline.filter((_, i) => i !== 8), 0, 30);
     const places = "headphones: move 30 0 -54, out move 0 0 14, move 150 0 0";
     return flaw === "upright" ? { pieces: { hook: prismY(outline, -30, 0) }, places: `desk:\nhook: move 0 15 0, out move 80 0 0\n${places}` }
-      : { pieces: { hook: shape }, places: `desk:\nhook: turn x 90, move 0 15 0, out move 80 0 0\n${places}` };
+      : { pieces: { hook: flaw === "broken" ? cut(shape, block([-10, -45, -5], [20, -44, 40])) : shape }, places: `desk:\nhook: turn x 90, move 0 15 0, out move 80 0 0\n${places}` };
   },
   shapes: { grips: "the slot is a little narrower than the desk, so it springs open and grips" },
   flaws: {
@@ -19,27 +19,29 @@ const hook = answer<"tight" | "flat" | "thin" | "upright", "grips">({
     flat: { what: "the arm has no rim at its end", caughtBy: ["held: keeps the headphones"] },
     thin: { what: "everything is 1.2 mm thick", caughtBy: ["carries: is strong enough"] },
     upright: { what: "it prints the way it hangs, so that both jaws start in the air", caughtBy: ["print: hook hangs on something"], sliced: true },
+    broken: { what: "there is a gap of 1 mm between the clamp and the arm", caughtBy: ["mesh: hook is one piece"] },
   },
 });
 
-const batteries = answer<"tight" | "loose" | "thin" | "deep">({
+const batteries = answer<"tight" | "loose" | "thin" | "deep", "plug">({
   request: "battery-box",
   make: (flaw) => {
     const hole = flaw === "tight" ? 14.4 : 15, high = 54.2, spots = [-1, 1].flatMap((y) => [-1.5, -0.5, 0.5, 1.5].map((x): [number, number] => [x * 16.2, y * 8.1]));
-    const [x, y, step] = [36, 19.5, 1.8], room = flaw === "loose" ? 0.6 : 0.2, wall = flaw === "thin" ? 0.5 : step;
+    const [x, y, step] = [36, 19.5, 1.8], room = flaw === "loose" ? 0.6 : flaw === "plug" ? 0.1 : 0.2, wall = flaw === "thin" ? 0.5 : step;
     // the catch is a ridge along both long sides, and the lid has a groove for it
     const ridge = (grow: number) => [1, -1].map((side) => { const r = prismX([[y - step - 1, 24 - grow], [y - step, 24 - grow], [y - step + 0.6 + grow, 25.5], [y - step, 27 + grow], [y - step - 1, 27 + grow]], -15 - grow, 15 + grow); return side > 0 ? r : flip(r, [0, 1, 0]); });
     const body = join(block([-x, -y, 0], [x, y, 20]), block([-x + step, -y + step, 20], [x - step, y - step, 32]));
-    const box = cut(flaw === "loose" ? body : join(body, ...ridge(0)), ...spots.map(([a, b]) => rod(hole / 2, 60, [a, b, 1.6])));
+    const box = cut(flaw === "loose" || flaw === "plug" ? body : join(body, ...ridge(0)), ...spots.map(([a, b]) => rod(hole / 2, 60, [a, b, 1.6])));
     const inside = flaw === "deep" ? 60 : 52.6;
     const hollow = join(block([-x + wall, -y + wall, 20], [x - wall, y - wall, 33]), block([-x + step + 1, -y + step + 1, 32], [x - step - 1, y - step - 1, inside]));
-    const cap = cut(block([-x, -y, 20], [x, y, inside + 1.6]), flaw === "thin" ? hollow : join(block([-x + step - room, -y + step - room, 20], [x - step + room, y - step + room, inside]), ...(flaw === "loose" ? [] : ridge(0.15))));
+    const cap = cut(block([-x, -y, 20], [x, y, inside + 1.6]), flaw === "thin" ? hollow : join(block([-x + step - room, -y + step - room, 20], [x - step + room, y - step + room, inside]), ...(flaw === "loose" || flaw === "plug" ? [] : ridge(0.15))));
     const top = inside + 1.6;
     return {
       pieces: { box, lid: slide(flip(cap, [0, 0, 1]), 0, 0, top) },
       places: ["box:", ...spots.map(([a, b], i) => `battery ${i + 1}: move ${a} ${b} 1.6, out move 0 0 70`), `lid: turn y 180, move 0 0 ${top}, out move 0 0 10`].join("\n"),
     };
   },
+  shapes: { plug: "the lid has no catch, but it is tight enough to hold by friction" },
   flaws: {
     tight: { what: "the holes are as wide as an average battery", caughtBy: ["fit: battery *", "way: battery *"] },
     loose: { what: "the lid has no catch and much room, so it falls off", caughtBy: ["shut: the lid stays shut"] },
@@ -48,29 +50,30 @@ const batteries = answer<"tight" | "loose" | "thin" | "deep">({
   },
 });
 
-const adapter = answer<"tight" | "loose" | "shut" | "ledge", "elbow">({
+const adapter = answer<"tight" | "loose" | "shut" | "ledge" | "window", "elbow">({
   request: "pipe-adapter",
   make: (flaw) => {
     if (flaw === "elbow") {
-      // holes on their side get a pointed roof, so that they print
-      const drop = (r: number, from: number, to: number) => prismX(Array.from({ length: 28 }, (_, i): [number, number] => { const a = ((i * 10 + 135) * Math.PI) / 180; return [r * Math.cos(a), 45 + r * Math.sin(a)]; }).concat([[0, 45 + r * Math.SQRT2]]), from, to);
+      // holes on their side get a roof that leans in and ends in a short bridge, so that they print
+      const drop = (r: number, from: number, to: number) => prismX(Array.from({ length: 28 }, (_, i): [number, number] => { const a = ((i * 10 + 135) * Math.PI) / 180; return [r * Math.cos(a), 45 + r * Math.sin(a)]; }).concat([[r * (Math.SQRT2 - 1.03), 45 + 1.03 * r], [-r * (Math.SQRT2 - 1.03), 45 + 1.03 * r]]), from, to);
       const hole = join(rod(20.4, 26, [0, 0, -1]), cone(20.4, 14.4, 6, [0, 0, 25]), rod(14.4, 20.01, [0, 0, 25]), cone(14.4, 0, 14.4, [0, 0, 45]), drop(14.4, 0, 50), drop(16.4, 37, 80));
       return { pieces: { adapter: cut(block([-25, -25, 0], [62, 25, 72]), hole) }, places: "adapter:\nwide pipe: turn x 180, move 0 0 25, out move 0 0 -240\nnarrow pipe: turn y 90, move 37 0 45, out move 40 0 0" };
     }
     const wide = (flaw === "tight" ? 40 : flaw === "loose" ? 43 : 40.8) / 2, small = 32.8 / 2, inner = flaw === "shut" ? 9 : 14.4, slope = flaw === "ledge" ? 0.01 : wide - inner;
     const shape = lathe([[wide, 0], [24, 0], [24, 28], [19, 34], [19, 62], [small, 62], [small, 37], [inner, 37], [inner, 25 + slope], [wide, 25]]);
-    return { pieces: { adapter: shape }, places: `adapter:\nwide pipe: turn x 180, move 0 0 25, out move 0 0 -240\nnarrow pipe: move 0 0 37, out move 0 0 40` };
+    return { pieces: { adapter: flaw === "window" ? cut(shape, block([0, -6, 27], [30, 6, 35])) : shape }, places: `adapter:\nwide pipe: turn x 180, move 0 0 25, out move 0 0 -240\nnarrow pipe: move 0 0 37, out move 0 0 40` };
   },
   shapes: { elbow: "it goes around a corner" },
   flaws: {
     tight: { what: "the wide socket is as wide as the pipe is said to be", caughtBy: ["fit: wide pipe", "way: wide pipe"] },
     loose: { what: "the wide socket has 3 mm too much", caughtBy: ["held: the wide pipe sits"] },
     shut: { what: "the middle is only 18 mm wide", caughtBy: ["own: water gets through"] },
+    window: { what: "there is a hole of 12 mm in the side, between the two pipes", caughtBy: ["own: water stays inside"] },
     ledge: { what: "a flat ledge of 6 mm in the socket prints in the air", caughtBy: ["print: adapter hangs on something"] },
   },
 });
 
-const cardBox = answer<"tight" | "stuck" | "unhinged" | "unlatched">({
+const cardBox = answer<"tight" | "stuck" | "unhinged" | "unlatched" | "close" | "locked">({
   request: "card-box",
   make: (flaw) => {
     const [x, y] = flaw === "tight" ? [42.8, 27] : [43.6, 27.7], wall = 1.6, high = 6.05, axis = y + wall + 4.6;
@@ -81,22 +84,24 @@ const cardBox = answer<"tight" | "stuck" | "unhinged" | "unlatched">({
       const r = 3.6, t = 1.5, outline: [number, number][] = [[0, -r], [way * r, 0], [way * r, t], [way * t, r], [-way * t, r], [-way * r, t], [-way * r, 0]];
       return join(prismX(outline.map(([a, b]): [number, number] => [axis + a, high + b]), from, to), block([from, Math.min(axis, axis - 4.6 * way), 0], [to, Math.max(axis, axis - 4.6 * way), high]));
     };
-    const gap = flaw === "stuck" ? 0.08 : 0.35, pin = flaw === "unhinged" ? 0.1 : 1.4;
+    const gap = flaw === "stuck" ? 0.08 : flaw === "close" ? 0.14 : 0.35, pin = flaw === "unhinged" ? 0.1 : flaw === "locked" ? 4 : 1.4;
     const cones = (grow: number) => [1, -1].map((side) => cone(1.5 + grow, 0.5 + grow, pin + grow, [side * 19.6, axis, high], [side, 0, 0]));
     const front = -y - wall, snap = (grow: number) => prismX([[front - 1, high - 1.2 - grow], [front - 0.15, high - 1.2 - grow], [front + 0.35 + grow, high - 2.2], [front - 0.15, high - 3.2 - grow], [front - 1, high - 3.2 - grow]], -8 - grow, 8 + grow);
     const box = cut(join(tray, knuckle(-34, -19.6 - gap, 1), knuckle(19.6 + gap, 34, 1)), ...cones(gap * 0.9), snap(0.15));
     // the lid is made shut and then swings open to the bed
-    const shutLid = join(slide(flip(tray, [0, 0, 1]), 0, 0, 2 * high), block([-8, front - 1.75, high - 4], [8, front - 0.15, 2 * high]), block([-8, front - 1, high + 0.15], [8, front + 0.5, 2 * high]), ...(flaw === "unlatched" ? [] : [snap(0)]));
+    const shutLid = join(slide(flip(tray, [0, 0, 1]), 0, 0, 2 * high), block([-8, front - 1.75, high - 4], [8, front - 0.15, 2 * high]), block([-8, front - 1, high + 0.1], [8, front + 0.5, 2 * high]), ...(flaw === "unlatched" || flaw === "close" ? [] : [snap(0)]));
     const swung = slide(flip(flip(slide(shutLid, 0, -axis, -high), [0, 1, 0]), [0, 0, 1]), 0, axis, high);
     const lid = join(swung, knuckle(-19.6, 19.6, -1), ...cones(0));
     const swing = `at 0 ${axis} ${high}`;
-    return { pieces: { box, lid }, places: `box:\ncards: move 0 0 1.6, out move 0 0 40\nlid: turn x 180 ${swing}, out turn x -180 ${swing}\nprint together: box, lid` };
+    return { pieces: { box, lid }, places: `box:\ncards: move 0 0 1.6, out move 0 0 40\nlid: turn x 180 ${swing}, out turn x -180 ${swing}${flaw === "close" || flaw === "locked" ? "" : "\nprint together: box, lid"}` };
   },
   flaws: {
     tight: { what: "the tray is as large as a card", caughtBy: ["fit: cards", "way: cards", "opens: the lid swings open"] },
     stuck: { what: "the hinge has gaps of 0.08 mm, which stick together", caughtBy: ["print: gaps of box + lid", "opens: the lid swings open"] },
     unhinged: { what: "the pins of the hinge reach nowhere", caughtBy: ["joined: the lid cannot get lost", "shut: the lid stays shut"] },
     unlatched: { what: "nothing holds the lid shut", caughtBy: ["shut: the lid stays shut"] },
+    close: { what: "only the hinge has little room, and nothing holds the lid shut", caughtBy: ["shut: the lid stays shut", "way: lid"] },
+    locked: { what: "the pieces print apart, and then the lid does not get onto its pins", caughtBy: ["way: lid"] },
   },
 });
 export const first = [hook, batteries, adapter, cardBox];

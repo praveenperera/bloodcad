@@ -1,5 +1,5 @@
 // parts that keep things in order
-import { slideOf } from "../hold.ts";
+import { pullOf } from "../hold.ts";
 import type { Request } from "../request.ts";
 import { block, together } from "../shapes.ts";
 import { coins, sized } from "../things.ts";
@@ -29,11 +29,20 @@ export const organizers: Request[] = [{
       const { size, high } = scene.size();
       return { ok: size[1] >= 412 && size[1] <= 419 && high[2] >= 40 && high[2] <= 90, measured: `${size[1].toFixed(1)} mm long, ${high[2].toFixed(1)} mm high` };
     } },
+    { id: "nothing slips through", kind: "own", wanted: "no hole of more than 15 mm along the drawer, 10, 20 and 35 mm above its floor", why: "it has to keep the spatulas on one side all the way", look: (scene) => {
+      const { low, high } = scene.size(), trees = scene.parts.map((p) => p.body.tree);
+      let widest = 0;
+      for (const z of [10, 20, 35]) for (let y = low[1] + 1, open = 0; y < high[1]; y += 1) {
+        open = trees.some((tree) => tree.stretches([low[0] - 1, y, z], [high[0] + 1, y, z]).some((s) => s.depth > 0)) ? 0 : open + 1;
+        widest = Math.max(widest, open);
+      }
+      return { ok: widest <= 15, measured: widest ? `a hole of ${widest} mm` : "no hole" };
+    } },
     { id: "stands by itself", kind: "stands", degrees: 8, with: [], why: "spatulas lean on it" },
     { id: "the pieces hold together", kind: "own", wanted: "no piece can be pulled off level by more than 2 mm, along or across the drawer", why: "it is lifted out in one go for cleaning", look: (scene) => {
       const loose = scene.parts.filter((part) => {
         const still = scene.parts.filter((p) => p !== part).map((p) => ({ tree: p.body.tree }));
-        return still.length === 0 || ([[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0]] as Vec[]).some((way) => slideOf(part.body, STILL, still, way, 2.5) > 2);
+        return still.length === 0 || pullOf(part.body, STILL, still, [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0]], 2.5) > 2;
       });
       return { ok: scene.parts.length > 1 && loose.length === 0, measured: scene.parts.length < 2 ? "it is one piece" : loose.length ? `${loose.map((p) => p.name).join(", ")} can be pulled off` : "they hold" };
     } },

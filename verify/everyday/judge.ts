@@ -3,7 +3,7 @@
 // OUT gets a folder with a number for each answer, in a random order, and OUT.key.json says which is which. The judge must not see it
 import { randomInt } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { boundsOf, moved } from "../ladder/mesh.ts";
 import { STILL, then, type Vec } from "../ladder/vec.ts";
 import { draw, type Shown } from "./picture.ts";
@@ -37,10 +37,11 @@ function picturesOf(scene: Scene, folder: string): void {
   if (scene.parts.length > 1) draw(join(folder, "5-open.png"), open, [0.7, -1, 0.9]);
 }
 
-const args = process.argv.slice(2), more = args.indexOf("--more"), extra = more >= 0 ? args.splice(more, 2)[1] : undefined, [out, ...folders] = args;
+const args = process.argv.slice(2), more = args.indexOf("--more"), extra = more >= 0 ? args.splice(more, 2)[1] : undefined, [wish, ...folders] = args, out = wish && resolve(wish);
 if (!out || !folders.length || args.some((a) => a.startsWith("-")) || (more >= 0 && !extra)) { console.error("usage: node judge.ts OUT ANSWERS [ANSWERS ...] [--more FOLDER]"); process.exit(2); }
 if (existsSync(out) && readdirSync(out).length) { console.error(`${out} is not empty`); process.exit(2); }
 const requests = await requestsOf(extra), jobs = folders.flatMap((answers) => requests.filter((r) => meshesIn(join(answers, r.id)).length).map((request) => ({ answers, request })));
+mkdirSync(out, { recursive: true });
 for (let i = jobs.length - 1; i > 0; i--) { const j = randomInt(i + 1); [jobs[i], jobs[j]] = [jobs[j], jobs[i]]; }
 const key: Record<string, { answers: string; request: string } | { answers: string; request: string; unreadable: string }> = {};
 for (const [i, { answers, request }] of jobs.entries()) {

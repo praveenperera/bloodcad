@@ -1,5 +1,5 @@
 // boxes that close
-import { EVERY_WAY, slideOf } from "../hold.ts";
+import { EVERY_WAY, pullOf } from "../hold.ts";
 import type { Request } from "../request.ts";
 import { AA, cards, sized } from "../things.ts";
 import { rod } from "../shapes.ts";
@@ -37,7 +37,7 @@ export const boxes: Request[] = [{
     { id: "keeps the screws in", kind: "held", what: "content", ways: EVERY_WAY, most: 7, why: "with the lid on" },
     { id: "the lid screws off", kind: "opens", piece: "lid", degrees: 180, why: "less than half a turn is no screw. Nothing may be in the way while it turns and rises" },
     { id: "the lid stays on", kind: "own", wanted: "nobody can pull the lid off straight by 2 mm", why: "the thread has to hold it", look: (scene) => {
-      const lid = scene.part("lid"), far = slideOf(lid.body, STILL, [{ tree: scene.part("jar").body.tree }], [0, 0, 1], 2.5);
+      const lid = scene.part("lid"), far = pullOf(lid.body, STILL, [{ tree: scene.part("jar").body.tree }], [[0, 0, 1]], 2.5);
       return { ok: far <= 2, measured: far > 2 ? "it comes off" : `${far.toFixed(2)} mm` };
     } },
   ],

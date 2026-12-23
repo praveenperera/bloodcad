@@ -75,7 +75,7 @@ export const holders: Request[] = [{
   rules: [...bin.rules, {
     id: "20 mm deeper, and nothing else", kind: "own", wanted: "20 mm more along y than before, and the same along x and z, all within 1.5 mm", why: "the person asked for this change only",
     look: (scene) => {
-      const before = scene.before!.size().size, more = scene.size().size.map((x, k) => x - before[k]);
+      const before = scene.earlier().size().size, more = scene.size().size.map((x, k) => x - before[k]);
       return { ok: more.every((x, k) => Math.abs(x - (k === 1 ? 20 : 0)) <= 1.5), measured: `${more.map((x) => x.toFixed(1)).join(", ")} mm more along x, y, z` };
     },
   }],

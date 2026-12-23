@@ -18,20 +18,21 @@ const knob = answer<"round" | "through" | "thick" | "small">({
   },
 });
 
-const pin = answer<"thick" | "plain" | "short" | "upright">({
+const pin = answer<"thick" | "plain" | "short" | "upright" | "flush">({
   request: "shelf-pin",
   make: (flaw) => {
-    const r = flaw === "thick" ? 2.5 : 2.35, long = flaw === "short" ? 1 : 10, sides = [block([-20, 1.9, -5], [20, 5, 5]), block([-20, -5, -5], [20, -1.9, 5])];
+    const r = flaw === "thick" ? 2.5 : 2.35, long = flaw === "short" ? 1 : flaw === "flush" ? 11 : 10, sides = [block([-20, 1.9, -5], [20, 5, 5]), block([-20, -5, -5], [20, -1.9, 5])];
     const peg = cut(rod(r, long + 1, [-long, 0, 0], [1, 0, 0]), ...sides);
     // the arm goes down along the side of the cabinet, which takes the weight off the peg
     const arm = flaw === "plain" ? cut(rod(r, 13, [0, 0, 0], [1, 0, 0]), ...sides) : slide(spin(prism([[0, r], [13, r], [13, r - 4], [5.5, r - 12], [5.5, -24], [0, -24]].reverse() as [number, number][], 0, 7.9), 90, [1, 0, 0]), 0, 6, 0);
-    const whole = join(peg, arm);
+    const whole = flaw === "flush" ? peg : join(peg, arm);
     return { pieces: { pin: flaw === "upright" ? spin(whole, -90, [0, 1, 0]) : spin(whole, 90, [1, 0, 0]) }, places: `side:\npin: turn ${flaw === "upright" ? "y 90" : "x -90"}, out move 30 0 0\nshelf: move 0 0 ${r + 0.05}, out move 0 0 20` };
   },
   flaws: {
     thick: { what: "the peg is as wide as the hole", caughtBy: ["fit: side", "opens: goes into the hole"] },
     plain: { what: "a plain peg of 4.7 mm bends under books", caughtBy: ["carries: is strong enough"] },
     short: { what: "the peg goes only 1 mm into the hole", caughtBy: ["mounted: stays in the hole", "carries: is strong enough"] },
+    flush: { what: "it ends in the hole, so nothing carries the shelf", caughtBy: ["own: holds the shelf", "print: pin sticks to the bed"] },
     upright: { what: "it prints standing on its peg, so that the arm starts in the air", caughtBy: ["print: pin hangs on something", "print: pin sticks to the bed"] },
   },
 });
@@ -39,14 +40,14 @@ const pin = answer<"thick" | "plain" | "short" | "upright">({
 const jar = answer<"smooth" | "tight" | "small" | "thin">({
   request: "screw-jar",
   make: (flaw) => {
-    const room = flaw === "tight" ? 0.02 : 0.3, inner = flaw === "small" ? 16.5 : 18, wall = 20, bore = wall + 1.2 + room;
+    const rest = flaw === "smooth" ? 44.2 : 44.4, room = flaw === "tight" ? 0.02 : 0.3, inner = flaw === "small" ? 16.5 : 18, wall = 20, bore = wall + 1.2 + room;
     const thread = { pitch: 4, height: 7, depth: 1.2, root: 3.2, crest: 0.8 };
     const body = cut(rod(wall, 42), rod(inner, 60, [0, 0, 2])), cap = cut(rod(flaw === "thin" ? bore + 0.45 : 24, 14, [0, 0, 30.4]), rod(bore, 12, [0, 0, 30.2]));
     const lid = flaw === "smooth" ? cap : join(cap, ridge({ ...thread, radius: bore, inward: true, from: 34 }));
-    return { pieces: { jar: flaw === "smooth" ? body : join(body, ridge({ ...thread, radius: wall, from: 32 })), lid: slide(spin(lid, 180, [1, 0, 0]), 0, 0, 44.4) }, places: "jar:\ncontent: move 0 0 2, out move 0 0 60\nlid: turn x 180, move 0 0 44.4, out turn z 1080 rise 12, move 0 0 40" };
+    return { pieces: { jar: flaw === "smooth" ? body : join(body, ridge({ ...thread, radius: wall, from: 32 })), lid: slide(spin(lid, 180, [1, 0, 0]), 0, 0, 44.4) }, places: `jar:\ncontent: move 0 0 2, out move 0 0 60\nlid: turn x 180, move 0 0 ${rest}, out turn z 1080 rise 12, move 0 0 40` };
   },
   flaws: {
-    smooth: { what: "the lid has no thread", caughtBy: ["own: the lid stays on"] },
+    smooth: { what: "the lid has no thread and only lies on the jar", caughtBy: ["own: the lid stays on"] },
     tight: { what: "the threads have no room between them", caughtBy: ["opens: the lid screws off"] },
     small: { what: "the jar is 33 mm wide inside", caughtBy: ["fit: content", "way: content"] },
     thin: { what: "the skirt of the lid is 0.45 mm thin", caughtBy: ["print: walls of lid"] },
@@ -71,17 +72,19 @@ const coinHolder = answer<"tight" | "wide" | "flat" | "sealed">({
   },
 });
 
-const divider = answer<"loose" | "short" | "one" | "footless">({
+const divider = answer<"loose" | "short" | "one" | "footless" | "low">({
   request: "drawer-divider",
   make: (flaw) => {
     const end = flaw === "short" ? 190 : 208, [foot, high, joint] = flaw === "footless" ? [1.5, 88, 5.3] : [25, 60, 8];
-    const wall = (from: number, to: number): Shape => join(block([-1.5, from, 0], [1.5, to, high]), block([-foot, from, 0], [foot, to, 3]));
-    const front = join(wall(-end, 0), block([-1.5, -1, 0], [1.5, 5, high]), ...(flaw === "loose" ? [] : [rod(3.5, high, [0, 6, 0])]));
+    const wall = (from: number, to: number): Shape => join(block([-1.5, from, 0], [1.5, to, flaw === "low" ? 4 : high]), block([-foot, from, 0], [foot, to, 3]));
+    if (flaw === "loose") return { pieces: { front: wall(-end, 0), back: wall(0, end) }, places: "drawer:\nfront:\nback: out move 0 0 100" };
+    const front = join(wall(-end, 0), block([-1.5, -1, 0], [1.5, 5, high]), rod(3.5, high, [0, 6, 0]));
     const back = cut(join(wall(14, end), block([-joint, 0.4, 0], [joint, 15, high])), rod(3.8, 100, [0, 6, -5]), block([-1.8, -1, -5], [1.8, 6, 100]));
     return flaw === "one" ? { pieces: { divider: wall(-end, end) }, places: "drawer:\ndivider:" } : { pieces: { front, back }, places: "drawer:\nfront:\nback: out move 0 0 100" };
   },
   flaws: {
     loose: { what: "the pieces only touch", caughtBy: ["own: the pieces hold together"] },
+    low: { what: "it is only high at the joint", caughtBy: ["own: nothing slips through"] },
     short: { what: "it ends 40 mm before the end of the drawer", caughtBy: ["own: goes from front to back"] },
     one: { what: "it is one piece, which is longer than the bed", caughtBy: ["print: divider fits the bed", "own: the pieces hold together"] },
     footless: { what: "it is a high wall of 3 mm without a foot", caughtBy: ["stands: stands by itself"] },

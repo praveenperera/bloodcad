@@ -16,6 +16,8 @@ const args = process.argv.slice(2), at = args.indexOf("--more"), extra = at >= 0
 // another folder with requests has its answers in a folder of its own
 const requests = await requestsOf(extra), answers = extra ? await listsOf<AnswerKit, Answer>(join(extra, "answers"), "answers", answerKit) : [...first, ...second, ...third];
 const slice = args.includes("--slice"), only = args.filter((a) => !a.startsWith("--"));
+const lost = requests.filter((r) => !answers.some((a) => a.request === r.id)).map((r) => r.id), strange = only.filter((id) => !answers.some((a) => a.request === id));
+if (strange.length || lost.length) { console.error([...strange.map((id) => `no request "${id}" has answers`), ...lost.map((id) => `the request "${id}" has no answers`)].join("\n")); process.exit(2); }
 /** Requests that are judged at the same time, each by a program of its own */
 const BESIDE = 4;
 const wished = answers.map((a) => a.request).filter((id) => only.length === 0 || only.includes(id));
@@ -45,7 +47,7 @@ for (const a of answers) {
     // a change is measured against the good answer to the request before it
     const before = request.after ? `${root}before-${request.id}` : undefined;
     if (before) writeAnswer(before, answers.find((b) => b.request === request.after)!.make());
-    const scene = readScene(request, folder, before ? readScene(requests.find((r) => r.id === request.after)!, before) : undefined);
+    const scene = readScene(request, folder, before ? () => readScene(requests.find((r) => r.id === request.after)!, before) : undefined);
     const facts = check(scene);
     const sliced = slice && (!flaw || flaw.sliced);
     if (sliced) facts.push(...await sliceOf(scene));
