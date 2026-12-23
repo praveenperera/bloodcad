@@ -68,6 +68,9 @@ ladder_program() { blood build ladder.main --release -o build/ladder; }
 ladder_models() { ./scripts/test-models.sh; }
 read_back_program() { blood build read_back.main --release -o build/read-back; }
 read_back() { ./scripts/test-read-back.sh; }
+everyday_types() { verify/node_modules/.bin/tsc -p verify/everyday; }
+everyday_page() { $node verify/everyday/document.ts --check; }
+everyday() { $node verify/everyday/test.ts; }
 
 case "${1:-all}" in
   all) library=1 programs=1 ladder=1 tests=all ;;
@@ -96,7 +99,7 @@ if [ "$programs" ]; then
   expect build_cases programs print_programs view_programs package_outside print_files pictures kit_starter agents_guide quick_guide own_project
   expect guide_examples bassinet_160 bassinet_170 bassinet_revisions bassinet_brepjs types cases_mechanisms cases_others ledger faults step_program step_files
 fi
-if [ "$ladder" ]; then expect ladder_program read_back_program ladder_types ladder ladder_lines ladder_models read_back; fi
+if [ "$ladder" ]; then expect ladder_program read_back_program ladder_types ladder ladder_lines ladder_models read_back everyday_types everyday_page everyday; fi
 
 # commands on one workspace cancel each other, so these take turns
 if [ "$library" ]; then run compiler trait_names quick_page; fi
@@ -114,8 +117,8 @@ if [ "$programs" ]; then
 fi
 wait
 if [ "$programs" ]; then run bassinet_revisions; fi
-# each of the last four starts several programs of its own, so they run by themselves
-if [ "$ladder" ]; then run ladder_types ladder ladder_lines ladder_models read_back; fi
+# most of these start several programs of their own, so they take turns
+if [ "$ladder" ]; then run ladder_types ladder ladder_lines ladder_models read_back everyday_types everyday_page everyday; fi
 
 failed=
 for check in $all; do
