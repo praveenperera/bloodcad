@@ -1,7 +1,7 @@
 namespace cad
 
 /// The wire of a spring, by its cut
-@derive(Copy) pub enum SpringWire {
+@derive(Copy, std.Show) pub enum SpringWire {
     /// Diameter
     Round(f64)
     /// Rectangular, with its width across the axis of the spring and its height along it
@@ -9,7 +9,7 @@ namespace cad
 }
 
 /// How a compression spring ends
-@derive(Copy) pub enum SpringEnds {
+@derive(Copy, std.Show) pub enum SpringEnds {
     /// The coils run out at their pitch
     Open
     /// Open, and cut flat through the middle of the wire at its tip
@@ -230,7 +230,7 @@ pub fn compression_spring(spec: CompressionSpec) -> Spring fails { FeatureError 
     Spring {
         wire: spec.wire, path: Wire { curves }.handed(spec.left_handed), cuts, pitch, free,
         ground: if ground { .Some((0.0, free)) } else { .None },
-        solid: (if closed { 2.0 * fused } else { 0.0 }) + spec.turns * touching + 2.0 * spec.end(height, touching), tolerance: spec.tolerance,
+        solid: fixed + moving * touching + 2.0 * spec.end(height, touching), tolerance: spec.tolerance,
     }
 }
 
@@ -353,11 +353,25 @@ pub fn Spring.path(s: Spring) -> Wire { s.path.clone() }
 
 /// The spring as one body
 pub fn Spring.solid(s: Spring) -> Solid fails { FeatureError } {
+    // where the coils of a closed end run apart, two facets can lie within rounding of each other. Slightly finer
+    // ones lie elsewhere
+    for finer in [1.0f64, 1.1, 1.25] {
+        let made = try s.built(s.tolerance.shrunk(finer))
+        match move made {
+            .Ok(solid) => return solid.clone()
+            .Err(.Tangled) => {}
+            .Err(e) => { fail e }
+        }
+    }
+    fail .Tangled
+}
+
+fn Spring.built(s: Spring, tolerance: Tolerance) -> Solid fails { FeatureError } {
     let (width, height) = s.wire.size()?
     let profile = core(try { match s.wire { .Round(d) => Profile.new(Loop.circle(d / 2.0)?)?, .Flat { .. } => Profile.new(Loop.rectangle(width, height)?)? } })?
     // round wire need not stand upright, and a hook has no way that is up
     let frame: SweepFrame = if s.cuts.len() == 2 && s.wire is .Round(_) { .Steady } else { .Upright(Z_AXIS) }
-    let options = SweepOptions { frame, up: Z_AXIS, tolerance: s.tolerance }
+    let options = SweepOptions { frame, up: Z_AXIS, tolerance }
     let parts: Vec<Solid> = []
     for i in 1..s.cuts.len() {
         parts.push(sweep(profile, Wire { curves: s.path.curves[s.cuts[i - 1]..s.cuts[i]].to_vec() }, options)?)

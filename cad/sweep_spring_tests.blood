@@ -99,6 +99,21 @@ test "the legs of a torsion spring leave where its turns end" {
     assert near(made.bounds().low.z, 0.0, 0.01) && near(made.bounds().high.z, s.free_length(), 0.01)
 }
 
+test "a spring is never longer when its coils touch" {
+    for ends in [SpringEnds.Open, .OpenGround, .Closed, .ClosedGround] {
+        // coils that all but touch have next to nowhere to go
+        let s = compression_spring(.{ wire: .Round(2.0), coil: 20.0, turns: 2.0, rise: .Pitch(2.02), ends })?
+        assert s.solid_length() < s.free_length() && s.free_length() - s.solid_length() < 0.04
+    }
+}
+
+test "coils that part within rounding of each other are still joined" {
+    let tolerance = Tolerance.new(4.637917852087698 / 200.0, 10.0)?
+    let s = compression_spring(.{ wire: .Round(4.637917852087698), coil: 81.29770782010776, turns: 2.1677162656041933, rise: .Pitch(5.042608601074573), tolerance })?
+    let made = s.solid()?
+    assert made.euler() == -2 && made.shell_count() == 1 && sound(made)
+}
+
 test "springs that cannot be wound are refused" {
     let wire = SpringWire.Round(2.0)
     assert declined(try compression_spring(.{ wire, coil: 20.0, turns: 5.0, rise: .Pitch(2.0) })) == .Some(.CoilsTouch { pitch: 2.0, least: 2.01 })
