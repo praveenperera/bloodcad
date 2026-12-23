@@ -5,6 +5,8 @@ const SLAB_SKIN: f64 = 0.005
 /// How deep a wedge or ball reaches into the slabs beside it
 const SLAB_LAP: f64 = 0.05
 
+/// Two directions closer than this are one, as a cosine of 1.5 degrees
+const ONE_WAY: f64 = 0.99966
 /// Up to this many triangles that turn over are narrow ones on a wide face, and more are a tight round
 const FEW_NARROW: u64 = 4
 
@@ -21,6 +23,8 @@ struct LayerPlan {
     far: Vec<V3>
     /// The move from the surface to the near side of the layer, per place
     near: Vec<V3>
+    /// How far each triangle moves along its normal
+    heights: Vec<f64>
 }
 
 /// Whether the layer goes on evenly over a side, with one corner point for both faces
@@ -35,7 +39,7 @@ fn Layer.is_arc(l: Layer, h: u64) -> bool {
 fn Layer.plan(l: Layer) -> LayerPlan {
     let s = l.solid
     let none = s.corners.len()
-    let out = LayerPlan { place: Vec.filled(none, none), far: [], near: [] }
+    let out = LayerPlan { place: Vec.filled(none, none), far: [], near: [], heights: l.facet_heights() }
     for h in 0..none {
         if !l.kept[h / 3] || out.place[h] != none { continue }
         // all triangles around the point that the layer covers without a break
@@ -52,16 +56,28 @@ fn Layer.plan(l: Layer) -> LayerPlan {
         let open_ends = !l.is_joined(first)
         // the plane of the largest triangle, which holds exactly so that flat faces stay flat
         let main = s.normal(first / 3)
+        let main_at = first
+        // a round face asks for the distance from its true surface and not from its facets
+        let rounds: Vec<(V3, f64)> = []
         k = first
         loop {
             out.place[k] = out.far.len()
             let n = s.normal(k / 3).unit()
-            if s.normal(k / 3).len() > main.len() { main = s.normal(k / 3) }
-            far.add(n, l.side * l.depth)
+            if s.normal(k / 3).len() > main.len() {
+                main = s.normal(k / 3)
+                main_at = k
+            }
+            if s.on_round(k) is .Some(way) { rounds.push((way, l.side * l.depth)) } else { far.add(n, out.heights[k / 3]) }
             near.add(n, -l.side * l.skin)
             if open_ends && !l.is_joined(before(k)) { break }
             k = s.pair[before(k)]
             if k == first { break }
+        }
+        for round in rounds {
+            // two faces that run smoothly into each other ask for the same, apart from rounding
+            let known = false
+            for o in far.seen { if o.dot(round.0) > ONE_WAY { known = true } }
+            if !known { far.add(round.0, round.1) }
         }
         if open_ends { for side in [first, before(k)] {
             let own = s.normal(side / 3).unit()
@@ -80,8 +96,42 @@ fn Layer.plan(l: Layer) -> LayerPlan {
             far.add(n, height)
             near.add(n, height)
         } }
-        out.far.push(on_level(far.solve(), main.unit(), l.side * l.depth))
+        out.far.push(if s.on_round(main_at) is .None { on_level(far.solve(), main.unit(), out.heights[main_at / 3]) } else { far.solve() })
         out.near.push(on_level(near.solve(), main.unit(), -l.side * l.skin))
+    }
+    out
+}
+
+/// How far each facet moves along its normal
+///
+/// On a round face the corners move by the depth along the true surface, and the facet between them a little
+/// less. A place in the middle of the facet has to stay in line with that
+fn Layer.facet_heights(l: Layer) -> Vec<f64> {
+    let s = l.solid
+    let out = Vec.filled(s.triangle_count(), l.side * l.depth)
+    let seen: Vec<bool> = Vec.filled(s.triangle_count(), false)
+    for t in 0..s.triangle_count() {
+        if seen[t] || !l.kept[t] || !s.surface_at(3 * t).is_round() { continue }
+        let facet: Vec<u64> = [t]
+        seen[t] = true
+        let sum: f64 = 0.0
+        let count: f64 = 0.0
+        let next: u64 = 0
+        while next < facet.len() {
+            let k = facet[next]
+            next += 1
+            for h in (3 * k)..(3 * k + 3) {
+                if s.on_round(h) is .Some(way) {
+                    sum += way.dot(s.normal(t).unit())
+                    count += 1.0
+                }
+                let beside = s.pair[h] / 3
+                if seen[beside] || !l.kept[beside] || !s.is_level(h) { continue }
+                seen[beside] = true
+                facet.push(beside)
+            }
+        }
+        if count > 0.0 { for k in facet { out[k] = l.side * l.depth * sum / count } }
     }
     out
 }
@@ -191,7 +241,7 @@ fn Layer.slabs(l: Layer, p: LayerPlan, patch: [u64], tight: bool, mut out: Vec<S
 /// space between
 fn Layer.narrow_slab(l: Layer, p: LayerPlan, t: u64, mut out: Vec<Solid>) fails { FeatureError } {
     let s = l.solid
-    let up = s.normal(t).unit().times(l.side * l.depth)
+    let up = s.normal(t).unit().times(p.heights[t])
     let straight: Vec<V3> = []
     for h in (3 * t)..(3 * t + 3) {
         straight.push(s.corner(h).plus(p.near[p.place[h]]))
@@ -205,7 +255,7 @@ fn Layer.narrow_slab(l: Layer, p: LayerPlan, t: u64, mut out: Vec<Solid>) fails 
             ends.push(at.plus(p.near[p.place[k]]))
             ends.push(at.plus(p.far[p.place[k]]))
             ends.push(at.plus(up))
-            if l.is_joined(h) { ends.push(at.plus(s.normal(s.pair[h] / 3).unit().times(l.side * l.depth))) }
+            if l.is_joined(h) { ends.push(at.plus(s.normal(s.pair[h] / 3).unit().times(p.heights[s.pair[h] / 3]))) }
         }
         // it has the corners of the slabs beside it, so it reaches no farther than they do. Without a turn it is flat
         if (try hull_points(ends)) is .Ok(made) { out.push(made) }
@@ -253,10 +303,19 @@ fn Layer.plain_slab(l: Layer, p: LayerPlan, patch: [u64]) -> Solid fails { Featu
         soup.points.push(s.corner(h).plus(p.far[place]))
     } }
     let (top, bottom): (u64, u64) = if l.side > 0.0 { (1, 0) } else { (0, 1) }
+    let rounds: Vec<Surface> = []
+    let of: Vec<u64> = []
+    for surface in s.faces.surfaces {
+        let moved = surface.grown(l.side * l.depth)
+        rounds.push(if l.side > 0.0 { moved } else { moved.flipped() })
+    }
     for t in patch {
         let id = [ids.lookup(h) ?? 0 for h in (3 * t)..(3 * t + 3)]
+        let own = if s.faces.surfaces[s.faces.of[t].index].is_round() { s.faces.of[t].index + 1 } else { 0 }
         soup.triangle(id[0] + top, id[1] + top, id[2] + top)
+        while of.len() < soup.corners.len() / 3 { of.push(if top == 1 { own } else { 0 }) }
         soup.triangle(id[2] + bottom, id[1] + bottom, id[0] + bottom)
+        while of.len() < soup.corners.len() / 3 { of.push(if top == 1 { 0 } else { own }) }
         for i in 0..3 {
             let h = 3 * t + i
             if l.is_joined(h) && inside[s.pair[h] / 3] { continue }
@@ -264,9 +323,10 @@ fn Layer.plain_slab(l: Layer, p: LayerPlan, patch: [u64]) -> Solid fails { Featu
             // the side may be twisted. The slab beyond it takes the same diagonal, also when both are as long
             if h < s.pair[h] { soup.quad(id[j] + top, id[i] + top, id[i] + bottom, id[j] + bottom) }
             else { soup.quad(id[i] + top, id[i] + bottom, id[j] + bottom, id[j] + top) }
+            while of.len() < soup.corners.len() / 3 { of.push(0) }
         }
     }
-    soup.solid()?
+    soup.solid()?.with_rounds(of, rounds)
 }
 
 fn Layer.middle(l: Layer, t: u64) -> V3 {

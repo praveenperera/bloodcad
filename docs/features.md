@@ -193,20 +193,23 @@ thinner than a minimum**, ask for 0.02 mm more and check it with `thinnest_wall`
 
 A curved wall can come out slightly thinner than asked, since the facets of its outside lie
 inside of the curve. A tube cut from two cylinders lost up to 0.0096 mm with the default and
-0.0019 mm with `Tolerance.new(0.002, 4.0)`. `shell` measures from the facets, and boxes with
-rounded edges lost less than 0.001 mm. After `fillet` and `shell` on another shape, 0.018 mm
-was seen. In a bend, the facets of a swept passage reach a little into the wall on the inner
-side: 0.006 mm for a passage of 10 mm in a bend of 20 mm.
+0.0019 mm with `Tolerance.new(0.002, 4.0)`. In a bend, the facets of a swept passage reach a little into the
+wall on the inner side: 0.006 mm for a passage of 10 mm in a bend of 20 mm.
 
 A surface that curves both ways, such as a ball, can be off by twice the tolerance: a ball of 20 mm was
 0.019 mm off with the default. Where three rounds meet in a corner, `fillet` can miss the ball there by about 2.5 times the
 tolerance: 0.022 mm with the default, and 0.005 mm with `Tolerance.new(0.002, 4.0)`.
 [recipes.md](recipes.md#compare-a-curved-surface-with-its-true-shape) shows how to measure that.
 
-A step that starts from facets follows those facets, not the curve they stand for, so
-the errors add up. After a `fillet` and a `shell` the inside can be 0.01 mm off from the
-round and another 0.01 mm from the wall. To stay within 0.01 mm over two such steps,
-give both of them half of it:
+`shell` and `offset` put the new surface at the right distance from the true round face, not from
+its facets. That works for rods, cones, balls and rings, and for a `fillet` along a straight edge
+between flat faces, around the rim of a rod or hole, and at a corner of a block. A bowl with
+rounded edges and a 2 mm wall has its inside exactly in place, and the wall is 1.995 mm in the
+middle of its facets.
+
+Other round faces have no simple surface, such as the round where two rods cross or anything
+read from a file. A step that starts there follows the facets, so the errors add up: 0.01 mm for
+each step. To stay within 0.01 mm over two such steps, give both of them half of it:
 
 ```blood
 fn bowl() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {

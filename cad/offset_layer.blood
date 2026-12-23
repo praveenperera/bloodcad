@@ -44,21 +44,41 @@ fn Layer.made_once(l: Layer, what: LayerUse) -> Solid fails { FeatureError } {
         .Around => core(try cut(layer, s))?.proven()?
         .Wall => {
             // the hollow shows whether the wall has its thickness everywhere
-            let .Some(room) = beyond(try cut(s, layer))? else { fail .TooLarge }
+            let .Some(raw) = rest_of(try cut(s, layer))? else { fail .TooLarge }
+            let room = l.without_crumbs(raw)?
             l.holds(room)?
-            core(try intersect(s, layer))?.proven()?
+            l.tidied(core(try cut(s, room))?)?
         }
         .Grown => {
-            let made = core(try union(s, layer))?
+            let made = l.without_crumbs(core(try union(s, layer))?)?
             l.holds(made)?
-            made.proven()?
+            l.tidied(made)?
         }
         .Shrunk => {
-            let .Some(made) = beyond(try cut(s, layer))? else { fail .TooLarge }
+            let .Some(raw) = rest_of(try cut(s, layer))? else { fail .TooLarge }
+            let made = l.without_crumbs(raw)?
             l.holds(made)?
-            made.proven()?
+            l.tidied(made)?
         }
     }
+}
+
+/// What a cut leaves, or nothing. `tidied` proves it later
+fn rest_of(move r: Result<Solid, ShapeError>) -> Option<Solid> fails { FeatureError } {
+    if r is .Err(.Nothing) { return .None }
+    .Some(core(move r)?)
+}
+
+/// Proves the result. Where a narrow triangle folds over once a file has rounded it, the result is cleaned with
+/// a coarser speck, which is still far below the tolerance
+fn Layer.tidied(l: Layer, made: Solid) -> Solid fails { FeatureError } {
+    match (try made.clone().proven()) { .Ok(done) => return done, .Err(_) => {} }
+    for times in [4.0f64, 16.0, 64.0] {
+        let speck = times * SPECK
+        if speck > 0.1 * l.tolerance.chord { break }
+        if made.cleaned(speck) is .Some(clean) { if (try clean.proven()) is .Ok(done) { return done } }
+    }
+    fail .Tangled
 }
 
 fn Layer.checked(s: Solid, move kept: Vec<bool>, side: f64, depth: f64, tolerance: Tolerance) -> Layer fails { FeatureError } {
@@ -69,10 +89,61 @@ fn Layer.checked(s: Solid, move kept: Vec<bool>, side: f64, depth: f64, toleranc
     Layer { solid: s.clone(), kept, side, depth, skin: SLAB_SKIN.min(0.01 * depth), lap: SLAB_LAP.min(0.05 * depth), tolerance }
 }
 
+/// How far a corner of the result may be off, measured from the facets of the solid
+///
+/// The layer follows the true surface of a round face, which stands out over its facets
+fn Layer.slack(l: Layer) -> f64 {
+    let s = l.solid
+    let sag: f64 = 0.0
+    for t in 0..s.triangle_count() {
+        if !l.kept[t] { continue }
+        if s.surface_at(3 * t).height_over(l.middle(t)) is .Some(over) { sag = sag.max(over.abs()) }
+    }
+    2.0 * l.tolerance.chord + sag + 1e-3
+}
+
+/// The result without hair-thin crumbs, which two pieces of the layer left between them
+///
+/// A crumb is thinner than the tolerance and reaches into the layer, where nothing can be left. Everything
+/// else stays, and has to pass `holds`
+fn Layer.without_crumbs(l: Layer, made: Solid) -> Solid fails { FeatureError } {
+    let (shell, count) = made.shells()
+    if count <= 1 { return made.clone() }
+    let slack = l.slack()
+    let tree = l.solid.tree(0.0)
+    let keep: Vec<bool> = Vec.filled(count, true)
+    let left: u64 = 0
+    for i in 0..count {
+        let mask = [n == i for n in shell]
+        let part = made.body_part(mask)
+        if part.volume().abs() <= slack * part.area() && l.reaches_in(part, tree, slack) { keep[i] = false } else { left += 1 }
+    }
+    if left == 0 { fail .TooLarge }
+    if left == count { return made.clone() }
+    let mask = [keep[n] for n in shell]
+    made.body_part(mask)
+}
+
+/// Whether a corner lies closer to the kept faces than the depth of the layer
+fn Layer.reaches_in(l: Layer, part: Solid, tree: BoxTree, slack: f64) -> bool {
+    let s = l.solid
+    let stack: Vec<u64> = []
+    let found: Vec<u64> = []
+    for h in 0..part.corners.len() {
+        let p = part.corner(h)
+        found.clear()
+        tree.collect(Bounds { low: p, high: p }.grown(l.depth), mut stack, mut found)
+        for t in found {
+            if l.kept[t] && point_gap2(p, s.corner(3 * t), s.corner(3 * t + 1), s.corner(3 * t + 2)).sqrt() < l.depth - slack { return true }
+        }
+    }
+    false
+}
+
 /// Proves that every corner of a result that is not on the old surface lies at the right distance from it
 fn Layer.holds(l: Layer, made: Solid) fails { FeatureError } {
     let s = l.solid
-    let slack = 2.0 * l.tolerance.chord + 1e-3
+    let slack = l.slack()
     // smooth faces meet in a corner point that is a little farther away than their planes
     let most = l.depth * 1.04 + slack
     let tree = s.tree(0.0)
