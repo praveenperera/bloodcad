@@ -60,6 +60,8 @@ fn add_features(mut r: Report) {
     r.case("offset-a-cylinder", try feature_offset_a_cylinder())
     r.case("revolve-around-an-axis-in-space", try feature_revolve_around_an_axis_in_space())
     r.case("draft-four-sides", try feature_draft_four_sides())
+    r.case("boss-on-the-underside", try feature_boss_on_the_underside())
+    r.case("slices", try feature_slices())
     r.case("minkowski-with-a-ball", try feature_minkowski_with_a_ball())
     r.case("chamfer-with-two-distances", try feature_chamfer_with_two_distances())
     r.case("two-solids-from-one-cut", try feature_two_solids_from_one_cut())
@@ -320,4 +322,23 @@ fn feature_chamfer_with_two_distances() -> Found fails { Refused } {
 fn feature_two_solids_from_one_cut() -> Found fails { Refused } {
     let made = need(try block(6.0, 2.0, 2.0)?.split_by([block(1.0, 3.0, 3.0)?]))?
     Found.new().value("pieces", .Count(made.len().to_i64()))
+}
+
+/// Sketch y points away from world y on the underside, and with it in brepjs. So this wedge is upside down there
+fn feature_boss_on_the_underside() -> Found fails { Refused } {
+    let s = need(try cad.box(6.0, 5.0, 4.0))?
+    let wedge = outline(lines([cad.v2(-1.0, 1.0), cad.v2(0.2, -1.4), cad.v2(1.0, 1.0)])?)?
+    let under = faces(s, [cad.v3(3.0, 2.0, 0.0)])?
+    Found.new().part("raised", need(try cad.boss(s, wedge, 0.8, .Some(under.clone())))?)?.part("sunk", need(try cad.pocket(s, wedge, 0.8, .Some(under)))?)?
+}
+fn feature_slices() -> Found fails { Refused } {
+    let part = need(try cad.cut(need(try cad.box(9.0, 5.0, 4.0))?, need(try cad.cylinder(1.4, 12.0, .{ at: cad.v3(4.0, 2.0, -3.0) }))?))?
+    let planes = [need(try cad.Plane.named(.Xy, 1.5))?, need(try cad.Plane.named(.Yz, 1.5))?, need(try cad.Plane.facing(cad.v3(4.0, 2.0, 2.0), direction(1.0, 0.0, 2.0)?))?]
+    let all = need(try part.sections(planes))?
+    let f = Found.new().value("count", .Count(all.len().to_i64()))
+    for i in 0..all.len() {
+        let cut = all[i].drawing()
+        f = (move f).value("area-$i", .Area(cut.area())).value("edge-$i", .Length(cut.edge_length()))
+    }
+    f
 }

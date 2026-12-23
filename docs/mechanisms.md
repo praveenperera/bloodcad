@@ -86,6 +86,19 @@ edge needs at least 12 facets around, or it counts as a prism with flat sides.
 herringbone teeth. `mesh_gears` tells where the second gear goes, and how many
 teeth touch on average. `planetary_gear` makes a whole train.
 
+```blood
+/// Gears with 18 and 30 teeth of module 2, 8 mm thick, each in its place. The smaller one turns around the z axis
+fn gear_pair() -> (cad.Solid, cad.Solid) fails { cad.GearError, cad.ShapeError } {
+    // 0.1 mm off each flank of both gears leaves 0.2 mm on each side of a tooth
+    let spec = cad.GearSpec { teeth: 18, module_size: 2.0, flank_thinning: 0.1 }
+    let small = cad.external_gear(spec, 8.0, .{ bore: .Some(6.0) })?
+    let large = cad.external_gear(cad.GearSpec { teeth: 30, ..spec }, 8.0, .{ bore: .Some(8.0) })?
+    // 48 mm from axis to axis, and turned so that a tooth stands in a space
+    let mesh = cad.mesh_gears(small.geometry, large.geometry, 8.0)?
+    (small.solid, large.solid.moved(mesh.place.map())?)
+}
+```
+
 - Module and pressure angle are measured square to the teeth. A helical gear is
   therefore wider than a straight one with the same number of teeth
 - If a drawing gives them across the axis, set `plane` to `cad.ToothPlane.Transverse`. The
@@ -93,7 +106,14 @@ teeth touch on average. `planetary_gear` makes a whole train.
   gears, or the gear and its rack, need the same `plane`. Trains and worms take only sizes
   square to the teeth
 - `flank_thinning` comes off each flank. The gap on each side of a tooth is the
-  thinning of both gears together. For a train, `backlash` is that gap
+  thinning of both gears together, along the pitch circle. For a train, `backlash` is that gap
+- The shortest distance between the teeth is that gap times the cosine of the pressure angle:
+  0.188 mm for a gap of 0.2 mm at 20 degrees. With teeth that lean, multiply by the cosine of
+  the lean too: 0.163 mm at 30 degrees. Facets widen it by up to 0.01 mm. `clearance` and
+  `check_clearance` measure this distance, so ask them for less than the gap
+- `GearSpec.clearance` is something else: how much deeper the root is than the tip of the
+  other gear reaches, in modules. 0.25 at module 2 is 0.5 mm
+- Before you turn them, an outer gear has a tooth on +x, and a ring a space
 - Facets never narrow the gap, because they only take material off the flanks
 - Gears side by side need opposite hands, a gear in a ring needs the same one
 - The root has the shape that a rolling rack with a round tip leaves, so there is
@@ -167,15 +187,23 @@ fn turns_freely(first: cad.Gear, second: cad.Gear, mesh: cad.GearMesh) fails { c
 - Each part turns or slides by its own ratio to the drive. A screw does both,
   which `screw_moves` gives from its lead. A planet turns around its own axis
   first and then with its carrier. A part without moves stands still
-- `check` gives the first collision with its place, or the smallest gap with its
-  place and the position of the drive. `check_clearance` fails instead
+- A positive turn goes counterclockwise when the axis points at you. For a hinge away from the origin, take
+  `cad.Axis { through: cad.v3(0.0, 0.0, 5.0), direction: cad.Y_AXIS }`
+- `check` gives `.Collides(a)` for the first collision, or `.Clear { closest: .Some(a) }` for the smallest gap. `a.gap` is in mm,
+  `a.value` the position of the drive and `a.place` where it is. `check_clearance` fails instead
+- To find how far a joint moves until it stops, let the drive go further than that. `a.value` of the collision is the stop
 - Nothing slips between two positions. The check bounds how fast each triangle
   can come closer and looks at shorter and shorter stretches until that proves the
   parts apart. If that takes too long, it fails with `Unproven` and the position
   that it reached
 - Parts that touch count as meeting, even if they only slide on each other. Name
-  the pairs that are meant to with `with_touching`, which leaves them out
+  the pairs that are meant to with `with_touching`, which leaves them out. `positions` gives places of the drive to compare
+  such a pair at, with at most so many mm of movement between them
 - Parts do not bend. [Joints](joints.md) that snap in also come with their bent shapes
+- `collisions` gives the first contact of every pair that meets, and not only the first one
+
+In a model of `kit`, a [movement](models.md#parts-that-move) does all this with every
+`check`.
 
 A pair of round parts with a small gap all around takes longest: a pin that turns
 by 90 degrees in its hole needs about 2 seconds in a debug build. `check_clearance`
@@ -192,8 +220,8 @@ than the gap that you built. The proof gets much faster when it has a little to 
 
 ### Parts that do not move in step
 
-Every move in a `Motion` has a fixed ratio to the drive. The slider of a crank has none, so give the model a dimension
-`turn` and place the parts by it:
+The moves of a part have a fixed ratio to the drive. The slider of a crank has none, and neither has the rod between them.
+Give such a part a path, with a function that says where it is:
 
 ```blood
 /// How far the pin of a slider is from the middle of its crank, which is `turn` degrees from pointing at it
@@ -201,16 +229,40 @@ fn slider_at(turn: f64, crank: f64, rod: f64) -> f64 {
     let (sine, cosine) = cad.sin_cos_degrees(turn)
     crank * cosine + (rod * rod - crank * crank * sine * sine).sqrt()
 }
+
+/// The slider while the crank turns all around, in a rail that stands still. Both are modeled with the crank pointing at them
+fn sliding(slider: cad.Solid, rail: cad.Solid, crank: f64, rod: f64) -> cad.Motion fails { cad.MotionError } {
+    let path = cad.PartPath.new(0.0, 360.0, slider.bounds(), { turn => cad.Affine.shift(cad.v3(slider_at(turn, crank, rod) - crank - rod, 0.0, 0.0)) })?
+    cad.Motion.new(0.0, 360.0)?.with_path("slider", slider, path)?.with_part("rail", rail, [])?
+}
 ```
 
-- Prove what does have a ratio with a `Motion` for each pair: the crank in its bearing by a turn, and the slider in its
-  rail by a slide over the whole stroke. The rod turns on two pins, which makes two
-  more pairs
-- For the rest, run `kit.faults` in a test with `turn=0`, `turn=15` and so on. That checks each position, and nothing
-  between them, so take steps that are small beside the gaps
+The function gives the place for each value of the drive, as an `Affine` that starts from where the part is modeled. A path
+that jumps or stretches the part is refused. It is followed to within 0.004 mm. `models/crank` has the rod too.
 
-**Gravity closes gaps.** `kit` and `Motion` look at the parts where you put them, with a gap on every side. In real
-life a loose part lies on the one below. So also check the mechanism with each part sunk onto the next.
+### Parts that sink
+
+`Motion` looks at the parts where you put them, with a gap on every side. In real life a loose part lies on the one below,
+and then may hit what it clears in the model. `at_rest` finds that:
+
+```blood
+/// How deep the loose parts of a mechanism sink, and how much they climb again, with its base on a table
+fn settles(motion: cad.Motion) -> Vec<cad.PartRest> fails { cad.ShapeError, cad.MotionError } { motion.at_rest(["base"])? }
+```
+
+- You name the parts that are held, and which way is up. All others go straight down, as far as the upright distances
+  between their faces let them. The order comes from these distances, also for chains of parts and for parts that lock into
+  each other
+- `sinks` is the deepest place of a part among 73 positions of the drive, and `climbs` how much higher it has to be in
+  another one. The rest of the range is proven: with every part a little above its deepest place, no two may meet on the way.
+  This finds a bump that only shows between two positions, if it is higher than twice the limit. Parts named with
+  `with_touching` have no gap to prove it with, so it looks at them after every 0.2 mm that they move against each other
+- A part with nothing under it fails with `Falls`. Parts in a press fit or with glue go together with `with_joined`,
+  and have to move alike
+- Nothing tilts, shifts to the side or rolls. The planets of a gearbox on its edge do, on their way around. `at_rest` has no
+  answer there, and says that they climb although the gears turn
+
+It takes one to two seconds for a hinge or a ball mount in a release build.
 
 ## What is missing
 

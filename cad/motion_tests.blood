@@ -110,7 +110,8 @@ fn motion_random(mut dice: Vec<u64>, low: f64, high: f64) -> f64 {
 }
 fn motion_fit(m: Motion, value: f64) -> Fit fails { ShapeError } {
     let (a, b) = (m.parts[0].clone(), m.parts[1].clone())
-    fit(a.solid.moved(motion_map(a.moves, value))?, b.solid.moved(motion_map(b.moves, value))?)
+    let share = (value - m.from) / (m.to - m.from)
+    fit(a.solid.moved(m.pose(0, share))?, b.solid.moved(m.pose(1, share))?)
 }
 
 test "sampled positions never come closer than the check says" {

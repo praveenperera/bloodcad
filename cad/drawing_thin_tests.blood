@@ -25,7 +25,7 @@ test "strokes that are too thin are found and corners are not" {
     assert thin_plate(0.0, 0.0, 10.0, 6.0)?.thin_parts(2.0)?.len() == 0
     // a whisker with a free end, a thin wall around a hole, and a dot
     let whisker = thin_plate(0.0, 0.0, 10.0, 10.0)?.join(thin_plate(6.0, 0.0, 4.0, 0.5)?)?.thin_parts(0.8)?
-    assert whisker.len() == 1 && near(whisker[0].bounds().high().x, 8.0, 1e-9)
+    assert whisker.len() == 1 && near(whisker[0].bounds().high.x, 8.0, 1e-9)
     let wall = Loop.circle(10.0)?.drawing()?.cut(Loop.circle(3.0)?.moved(Affine2.shift(6.6, 0.0))?.drawing()?)?.thin_parts(0.8)?
     assert wall.len() == 1 && wall[0].side_of(v2(9.8, 0.0)) == .Inside && wall[0].side_of(v2(-9.0, 0.0)) == .Outside
     let dots = Drawing.join_all([thin_plate(0.0, 0.0, 3.0, 3.0)?, Loop.circle(0.3)?.moved(Affine2.shift(5.0, 0.0))?.drawing()?])?.thin_parts(1.0)?
@@ -69,7 +69,7 @@ test "an opened drawing can be cut from its own" {
         // its strokes are 2.3 mm wide, and the notch between them ends 1.775 mm below the upper edge
         let found = x.thin_parts(2.0 * w)?
         assert found.len() == if 2.0 * w > 1.775 { 1u64 } else { 0 }
-        for f in found { assert (f.bounds().center().x - 6.09).abs() < 0.1 && f.bounds().low().y > 5.9 }
+        for f in found { assert (f.bounds().center().x - 6.09).abs() < 0.1 && f.bounds().low.y > 5.9 }
     }
 }
 

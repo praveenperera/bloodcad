@@ -27,7 +27,7 @@ const LONGEST: f64 = 400.0
 /// Places the letters around the origin, and refuses those that the nozzle cannot draw or that no bed holds
 fn letters(font: cad.Font, words: str, size: f64) -> cad.Drawing fails { LabelError, cad.DetailError, cad.DrawingError, cad.FontError, cad.TextError, cad.ShapeError } {
     let outline = font.draw(words, .{ size, align: .Center })?.centered()?
-    let (low, high) = (outline.bounds().low(), outline.bounds().high())
+    let (low, high) = (outline.bounds().low, outline.bounds().high)
     if (high.x - low.x).max(high.y - low.y) + 2.0 * MARGIN > LONGEST { fail LabelError.TooLarge }
     let found = cad.Nozzle.standard().legibility(outline)?
     if !found.strokes_hold { fail .ThinStrokes }
@@ -37,7 +37,7 @@ fn letters(font: cad.Font, words: str, size: f64) -> cad.Drawing fails { LabelEr
 
 /// A plate with rounded corners that lies on the bed, with letters on its upper face
 fn sign(outline: cad.Drawing, relief: Relief) -> cad.Solid fails { cad.ShapeError } {
-    let (low, high) = (outline.bounds().low(), outline.bounds().high())
+    let (low, high) = (outline.bounds().low, outline.bounds().high)
     let size = high.minus(low).plus(cad.v2(2.0 * MARGIN, 2.0 * MARGIN))
     let plate = cad.extrude(cad.Profile.new(cad.Loop.rounded_rectangle(size.x, size.y, 2.0)?)?, PLATE)?
     // letters begin below the face, so that they grow out of the plate or cut into it

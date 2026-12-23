@@ -41,12 +41,13 @@ fn listed(s: cad.Solid) -> str fails { cad.InspectError } {
             ledges += 1
             continue
         }
-        out.push(match f.kind() {
-            .Flat { outward } => "flat, faces ${place(outward.vector())}, middle ${place(f.center())}"
+        out.push(match f.surface() {
+            .Flat { outward, .. } => "flat, faces ${place(outward.vector())}, middle ${place(f.center())}"
             .Cylinder { axis, radius, hollow } => "${if hollow { "hole or inner round" } else { "outer round" }}, radius ${short(radius)} mm, ${line(axis)}"
             .Cone { axis, degrees, hollow } => "${if hollow { "hollow cone" } else { "cone" }}, ${short(degrees)} degrees between axis and side, tip ${place(axis.through)}, opens along ${place(axis.direction.vector())}"
             .Sphere { center, radius, hollow } => "${if hollow { "hollow ball" } else { "ball" }}, radius ${short(radius)} mm, around ${place(center)}"
-            .Smooth => "curved, middle ${place(f.center())}"
+            .Torus { axis, ring_radius, tube_radius, hollow } => "${if hollow { "hollow ring" } else { "ring" }}, radius ${short(ring_radius)} mm, tube ${short(tube_radius)} mm, ${line(axis)}"
+            .Free | .Unknown { .. } => "curved, middle ${place(f.center())}"
         })
         out.push(", ${short(f.area())} mm2\n")
     }

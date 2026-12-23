@@ -85,3 +85,12 @@ test "group preserves separate faces and rejects contact between later parts" {
         assert (try Solid.group(a, [b.clone(), cube(2.0, x, 0.0, 0.0)?])).err() == .Some(ShapeError.Tangled)
     }
 }
+
+test "a prepared solid gives the same distances" {
+    let s = cut(box(10.0, 8.0, 6.0, .Center(v3(0.0, 0.0, 3.0)))?, cylinder(2.0, 20.0, .{ at: v3(1.0, 0.0, -5.0) })?)?
+    let near = s.near_surface()
+    // on the wall of the hole, in the hole, in the material, on a face, and far away
+    for (p, wanted) in [(v3(3.0, 0.0, 3.0), 0.0f64), (v3(1.0, 0.0, 3.0), 2.0), (v3(-3.0, 0.0, 3.0), 2.0), (v3(-4.0, 3.0, 6.0), 0.0), (v3(-4.0, 3.0, 106.0), 100.0)] {
+        assert (near.distance_to(p) - s.distance_to(p)).abs() < 1e-12 && (near.distance_to(p) - wanted).abs() < 0.02
+    }
+}

@@ -1,21 +1,28 @@
 namespace kit
 
 /// What one picture shows
-@derive(Copy) enum Scene {
+enum Scene {
     /// The finished object
     Assembled
     /// A plate, counting from 0
     Plate(u64)
     /// One part the way it prints, by its place in `Made.pieces`
     Single(u64)
+    /// A movement, by its place in `Made.movements`, with its drive at a value
+    Moved { movement: u64, value: f64, name: str }
 }
 
-/// Draws a model that passed, as PNG files: the finished object, every plate on its bed, and every part
+/// Draws a model that passed, as PNG files: the finished object, the ends of its movements, every plate on its bed, and
+/// every part
 ///
 /// Also gives what the pictures say is wrong, for the person who runs the program. It changes no result, as `checks`
 /// alone decide that. A pressed pair, for one, shows as a collision
 fn pictures(m: Made, project: print.Project) -> (Vec<print.File>, Vec<str>) needs { std.tasks.Tasks } fails { Error } {
     let scenes: Vec<Scene> = [.Assembled]
+    for i in 0..m.movements.len() {
+        let shown = m.movements[i].shown(movers_of(m.pieces.map({ l => l.piece.clone() }), m.movements[i]))
+        for k in 0..shown.len() { scenes.push(.Moved { movement: i, value: shown[k].0, name: shown[k].1.clone() }) }
+    }
     for i in 0..project.plates().len() { scenes.push(.Plate(i)) }
     for i in 0..m.pieces.len() { scenes.push(.Single(i)) }
     // drawing takes longer than all checks, and no picture needs another one
@@ -36,6 +43,15 @@ fn Scene.draw(s: Scene, m: Made, project: print.Project) -> (str, Vec<u8>, Vec<s
             let parts: Vec<view.Part> = []
             for l in m.pieces { parts.push(l.piece.drawn(l.piece.placed, cad.Affine.identity())?) }
             ("assembled", view.Sheet.new("${project.id()}, assembled", parts))
+        }
+        .Moved { movement, value, name } => {
+            let of = m.movements[movement]
+            let parts: Vec<view.Part> = []
+            for b in movers_of(m.pieces.map({ l => l.piece.clone() }), of) {
+                let there = b.at(value) catch { e => fail problem(.NoShape, project.id(), "its picture cannot be drawn: cad.$e") }
+                parts.push(part_drawn(b.label, there, cad.Affine.identity())?)
+            }
+            ("moves/${of.id}-$name", view.Sheet.new("${project.id()}, ${of.id} at ${of.drive.told(value)}", parts))
         }
         .Plate(i) => {
             let parts: Vec<view.Part> = []
@@ -65,9 +81,10 @@ fn Piece.on_bed(p: Piece, by: cad.Affine) -> view.Part fails { Error } {
     part.with_overhangs(HANGING)
 }
 
-fn Piece.drawn(p: Piece, s: cad.Solid, by: cad.Affine) -> view.Part fails { Error } {
+fn Piece.drawn(p: Piece, s: cad.Solid, by: cad.Affine) -> view.Part fails { Error } { part_drawn(p.id, s, by)? }
+fn part_drawn(name: str, s: cad.Solid, by: cad.Affine) -> view.Part fails { Error } {
     let points = [view.at(q.x, q.y, q.z) for q in [by.point(p) for p in s.points()]]
-    try { view.Part.new(p.id, view.Mesh.from_triangles(points, s.corners())?)? } catch {
-        e => fail problem(.NoShape, p.id, "its picture cannot be drawn: view.$e")
+    try { view.Part.new(name, view.Mesh.from_triangles(points, s.corners())?)? } catch {
+        e => fail problem(.NoShape, name, "its picture cannot be drawn: view.$e")
     }
 }

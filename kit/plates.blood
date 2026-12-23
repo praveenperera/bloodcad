@@ -178,8 +178,12 @@ fn Way.pack(way: Way, parcels: [Parcel], bed: Bed) -> Packed {
         let only = parcels[i].home.only()
         let least = if parcels[i].home is .From(plate) { std.num.max(plate, next) } else { next }
         if shapes.is_empty() {
-            // larger than the bed in every way, so the check of the bed tells about it. It shares no plate
+            // larger than the bed in every way, so the check of the bed tells about it. It shares no plate, and
+            // takes an empty one if it can, since the error about an empty plate would hide that check
             let plate = if only > 0 { only } else { sheets.len() + 1 }
+            if only == 0 { for k in 1..=sheets.len() {
+                if k >= least && k < plate && !spots.any({ s => s is .Some(s) && s.plate == k }) { plate = k }
+            } }
             while sheets.len() < plate { sheets.push(Deck.new(bed)) }
             sheets[plate - 1].free = []
             let shape = parcels[i].shapes[0]
@@ -243,6 +247,18 @@ fn Parcel.allowed(p: Parcel, bed: Bed, turning: bool) -> Vec<Shape> {
         if out.is_empty() || turning { out.push(s) }
     }
     out
+}
+
+/// What to do about a part that hangs over the bed, or nothing when another place on the plate is enough
+fn Piece.advice(p: Piece, bed: Bed) -> str {
+    let size = p.lying.bounds().size()
+    let flat = Parcel { home: .Anywhere, shapes: p.shapes() }.allowed(bed, true)
+    if size.z <= bed.height + SLACK && !flat.is_empty() { return "" }
+    // width, depth and height after the part tips over to one side or to the front
+    let tipped = [(size.z, size.y, size.x), (size.x, size.z, size.y)].any { t =>
+        t.2 <= bed.height && (t.0 <= bed.width && t.1 <= bed.depth || t.1 <= bed.width && t.0 <= bed.depth)
+    }
+    if tipped { ". It has room another way up, which `print` gives it" } else { ". It has no room along the sides of the bed, whichever side is down. `design.split` cuts it into pieces" }
 }
 
 /// Spreads the parts over as few plates as it finds, and gives them by plate in the order of the files

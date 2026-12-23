@@ -155,6 +155,9 @@ fn edge_gap2(a: V3, b: V3, c: V3, d: V3) -> f64 {
     e.dot(e)
 }
 
+/// Whether a point is inside. A point on the surface may count as either
+pub fn Solid.contains(s: Solid, p: V3) -> bool { s.winding_at(p) > 0.5 }
+
 /// Shortest distance from a point to the surface, whether the point is inside or outside
 pub fn Solid.distance_to(s: Solid, p: V3) -> f64 {
     let best = std.f64.INFINITY
@@ -162,6 +165,18 @@ pub fn Solid.distance_to(s: Solid, p: V3) -> f64 {
         best = best.min(point_gap2(p, s.corner(3 * t), s.corner(3 * t + 1), s.corner(3 * t + 2)))
     }
     best.sqrt()
+}
+
+/// A solid that is ready for many calls of `distance_to`
+pub struct NearSurface { priv facets: Facets }
+
+/// Prepares for the distances of many points, which only look at the triangles near each point then
+pub fn Solid.near_surface(s: Solid) -> NearSurface { NearSurface { facets: s.facets() } }
+
+/// Shortest distance from a point to the surface, the same as `Solid.distance_to`
+pub fn NearSurface.distance_to(n: NearSurface, p: V3) -> f64 {
+    let stack: Vec<(f64, u64)> = []
+    n.facets.nearest2(p, std.f64.INFINITY, mut stack).sqrt()
 }
 
 /// The point of a triangle that is closest to `p`

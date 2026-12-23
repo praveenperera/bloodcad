@@ -26,6 +26,7 @@ pub struct Made {
     priv files: Vec<FileEntry>
     /// By plate, in the order of the files. Also there when a check failed, since that is when somebody looks
     priv pieces: Vec<Laid>
+    priv movements: Vec<Movement>
     /// The thinnest wall of each piece
     priv walls: Vec<Option<cad.Span>>
     /// A better way to print each piece
@@ -113,7 +114,7 @@ fn make_choice<M: Model>(declared: Declared, choice: Choice, printer: Printer, f
         .Bad { checks } => checks.view_of()
     }
     let better = better_prints(pieces, checks, printer)?
-    Made { variant: choice.variant.clone(), specs: declared.specs.clone(), values: choice.values.clone(), printer: printer.clone(), files: [f.entry() for f in files], pieces, walls, better, verdict }
+    Made { variant: choice.variant.clone(), specs: declared.specs.clone(), values: choice.values.clone(), printer: printer.clone(), files: [f.entry() for f in files], pieces, movements: design.movements.clone(), walls, better, verdict }
 }
 
 /// Builds the parts. When a shape fails, looks for the value that breaks it

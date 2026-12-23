@@ -7,10 +7,14 @@ namespace cad
     pub box: Bounds
 }
 
+/// An overhang up to this area is a speck, in mm2. Slicers leave out supports for those
+pub const SMALL_OVERHANG: f64 = 1.0
+
 /// The places whose faces `overhang` counts, the largest first. Empty when nothing hangs
 pub fn Solid.overhang_places(s: Solid, degrees: f64) -> Vec<OverhangPlace> fails { ShapeError } { s.places_of(s.hanging(degrees)?) }
 
-fn Solid.places_of(s: Solid, hanging: [u64]) -> Vec<OverhangPlace> {
+/// The corners of the faces in sets, one set for each place
+fn Solid.joined_corners(s: Solid, hanging: [u64]) -> FaceSets {
     let sets = FaceSets { parent: Vec.from_fn<u64>(s.points.len()) { i => i }, count: [], breadth: [] }
     for t in hanging {
         for h in (3 * t)..(3 * t + 2) {
@@ -18,6 +22,11 @@ fn Solid.places_of(s: Solid, hanging: [u64]) -> Vec<OverhangPlace> {
             sets.parent[std.num.max(a, b)] = std.num.min(a, b)
         }
     }
+    sets
+}
+
+fn Solid.places_of(s: Solid, hanging: [u64]) -> Vec<OverhangPlace> {
+    let sets = s.joined_corners(hanging)
     let number: Map<u64, u64> = Map.new()
     let out: Vec<OverhangPlace> = []
     for t in hanging {
@@ -47,17 +56,15 @@ const WALL_TILT: f64 = 1e-5
 /// A slicer fills this room with a sparse pattern, or goes around it with a tree, so it uses less material. The
 /// room is exact below a flat face with one level below all of it, and otherwise an estimate from pieces of the
 /// face, about 160 along the part. Fails unless the angle is from 0 to 90 degrees
-pub fn Solid.support_volume(s: Solid, degrees: f64) -> f64 fails { ShapeError } { s.room_below(s.hanging(degrees)?) }
+pub fn Solid.support_volume(s: Solid, degrees: f64) -> f64 fails { ShapeError } { s.room_below(SupportGrid.over(s), s.hanging(degrees)?) }
 
 /// A face that looks up, in the list of a cell. `next` leads to another one of the same cell
 @derive(Copy) struct Landing { triangle: u64, next: Option<u64> }
 
-/// The faces that look up, by the cells of a grid seen from above
+/// The faces that look up, or those that look down, by the cells of a grid seen from above
 struct SupportGrid { low: V3, step: f64, wide: u64, deep: u64, first: Vec<Option<u64>>, landings: Vec<Landing> }
 
-fn Solid.room_below(s: Solid, hanging: [u64]) -> f64 {
-    if hanging.len() == 0 { return 0.0 }
-    let grid = SupportGrid.over(s)
+fn Solid.room_below(s: Solid, grid: SupportGrid, hanging: [u64]) -> f64 {
     let sum: f64 = 0.0
     for t in hanging { sum += grid.mean_gap(s, s.triangle(t)) * s.normal(t).z.abs() / 2.0 }
     sum
@@ -92,7 +99,10 @@ fn SupportGrid.mean_gap(g: SupportGrid, s: Solid, p: [V3; 3]) -> f64 {
     sum
 }
 
-fn SupportGrid.over(s: Solid) -> SupportGrid {
+fn SupportGrid.over(s: Solid) -> SupportGrid { SupportGrid.facing(s, 1.0) }
+
+/// The grid of the faces that look up for `way` 1, and of those that look down for -1
+fn SupportGrid.facing(s: Solid, way: f64) -> SupportGrid {
     let box = s.bounds()
     let size = box.size()
     let step = size.x.max(size.y) / SUPPORT_CELLS
@@ -100,7 +110,7 @@ fn SupportGrid.over(s: Solid) -> SupportGrid {
     let g = SupportGrid { low: box.low, step, wide, deep, first: Vec.filled(wide * deep, .None), landings: [] }
     for t in 0..s.triangle_count() {
         let n = s.normal(t)
-        if n.z <= WALL_TILT * n.len() { continue }
+        if way * n.z <= WALL_TILT * n.len() { continue }
         for c in g.cells_under(s.triangle(t)) {
             g.landings.push(Landing { triangle: t, next: g.first[c] })
             g.first[c] = .Some(g.landings.len() - 1)
@@ -120,6 +130,21 @@ fn SupportGrid.cells_under(g: SupportGrid, p: [V3; 3]) -> Vec<u64> {
         for ix in (first % g.wide)..(last % g.wide + 1) {
             let c = iy * g.wide + ix
             if covers(p, g.middle_of(c), { along => (along.x.abs() + along.y.abs()) * reach }) { out.push(c) }
+        }
+    }
+    out
+}
+
+/// The cells that the way between two places runs through
+fn SupportGrid.cells_along(g: SupportGrid, a: V3, b: V3) -> Vec<u64> {
+    let (first, last) = (g.cell_at(v2(a.x.min(b.x), a.y.min(b.y))), g.cell_at(v2(a.x.max(b.x), a.y.max(b.y))))
+    let along = v2(b.x - a.x, b.y - a.y)
+    let reach = (along.x.abs() + along.y.abs()) * 0.5001 * g.step
+    let out: Vec<u64> = []
+    for iy in (first / g.wide)..(last / g.wide + 1) {
+        for ix in (first % g.wide)..(last % g.wide + 1) {
+            let c = iy * g.wide + ix
+            if along.cross(g.middle_of(c).minus(v2(a.x, a.y))).abs() <= reach { out.push(c) }
         }
     }
     out
@@ -153,8 +178,27 @@ fn SupportGrid.middle_of(g: SupportGrid, cell: u64) -> V2 {
     v2(g.low.x + ((cell % g.wide).to_f64() + 0.5) * g.step, g.low.y + ((cell / g.wide).to_f64() + 0.5) * g.step)
 }
 
+/// The height of the next face above a place at height `z`, and infinity without one
+fn SupportGrid.next_above(g: SupportGrid, s: Solid, at: V2, z: f64) -> f64 {
+    let lowest = std.f64.INFINITY
+    let next = g.first[g.cell_at(at)]
+    while next is .Some(i) {
+        let l = g.landings[i]
+        next = l.next
+        let face = s.triangle(l.triangle)
+        if !covers(face, at, { along => (along.x.abs() + along.y.abs()) * ON_BORDER }) { continue }
+        let high = height_on(face, s.normal(l.triangle), at)
+        if high > z { lowest = lowest.min(high) }
+    }
+    lowest
+}
+
 /// The room straight below a place at height `z`, down to the part or to the bed
-fn SupportGrid.room_at(g: SupportGrid, s: Solid, at: V2, z: f64) -> f64 {
+fn SupportGrid.room_at(g: SupportGrid, s: Solid, at: V2, z: f64) -> f64 { g.room_beside(s, at, z, []) }
+
+/// The room straight below a place on edges between the points numbered in `own`. A face that rises from them does not
+/// hold them
+fn SupportGrid.room_beside(g: SupportGrid, s: Solid, at: V2, z: f64, own: [u64]) -> f64 {
     let highest: f64 = 0.0
     let next = g.first[g.cell_at(at)]
     while next is .Some(i) {
@@ -163,7 +207,8 @@ fn SupportGrid.room_at(g: SupportGrid, s: Solid, at: V2, z: f64) -> f64 {
         // the lengths of the sides added up are never less than their length
         if covers(face, at, { along => (along.x.abs() + along.y.abs()) * ON_BORDER }) {
             let floor = height_on(face, s.normal(l.triangle), at)
-            if floor <= z + ON_BED { highest = highest.max(floor) }
+            let grows = (floor - z).abs() <= ON_BED && s.corners[(3 * l.triangle)..(3 * l.triangle + 3)].any({ p => own.any({ o => o == p }) })
+            if floor <= z + ON_BED && !grows { highest = highest.max(floor) }
         }
         next = l.next
     }
