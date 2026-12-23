@@ -52,6 +52,11 @@ test "a hinge of two flat bars has its sizes" {
     // the gap across the slope of the pin
     let gap = closest_points(j.first, j.second).distance
     assert gap > 0.2499 && gap < 0.262
+    // it keeps its clearance at both ends, also where the facets of the socket end at the opening
+    for at in [-20.0f64, 60.0] {
+        let end = flat_hinge(FlatHingeSpec { at, ..joint_flat() })?
+        assert closest_points(end.first, end.second).distance >= 0.25
+    }
     // 1 degree past both ends, the neck runs into the socket or comes closer than the clearance
     let .Some(t) = j.travel else { assert false; return }
     for (from, to) in [(-21.0f64, -20.0f64), (60.0, 61.0)] {
