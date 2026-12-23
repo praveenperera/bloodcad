@@ -151,8 +151,14 @@ pub fn Design.moves(mut d: Design, m: Movement) fails { Error } {
             }
         } }
     }
+    // two points can be in the same body, which then has two shapes
+    let shaped: Map<str, str> = Map.new()
     for (n, shape) in m.bent {
         let bodies = d.bodies_named(n)
+        for b in bodies {
+            if shaped.lookup(b.label) is .Some(other) { fail problem(.BadModel, m.id, "$other and ${n.told()} are the same body, and it bends in two ways") }
+            shaped.insert(b.label.clone(), n.told())
+        }
         if bodies.len() != 1 || shape.bodies().len() != 1 { fail problem(.BadModel, m.id, "`bends` takes one body and gives it the shape of one body, and here ${bodies.len()} get that of ${shape.bodies().len()}. Name one body of ${n.id} with `body_at`") }
         let (before, after) = (bodies[0].solid.volume(), shape.volume())
         if !((after - before).abs() <= BENT_VOLUME * before) { fail problem(.BadModel, m.id, "${n.told()} has ${plain(before)} mm3, and the shape that `bends` gives it ${plain(after)}. A part that bends keeps its volume") }

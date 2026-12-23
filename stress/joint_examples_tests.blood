@@ -62,7 +62,7 @@ fn click_box() -> (cad.Solid, cad.Solid) fails { cad.ShapeError, cad.JointError,
 }
 
 /// A flat box that prints in one piece with its lid. The latch opens with a finger, over and over
-fn card_box() -> cad.Joint fails { cad.ShapeError, cad.JointError, cad.MotionError, cad.JointFault } {
+fn card_box() -> cad.Joint fails { cad.ShapeError, cad.PlacementError, cad.JointError, cad.MotionError, cad.JointFault } {
     // the lid turns over onto the box, so the axis is halfway up: the shut box is as high as the barrel, 2 x (8 / 2 + 2.2) mm
     let j = cad.print_in_place_hinge(cad.HingeSpec { length: 92.0, pin: 8.0, wall: 2.2, leaf: 12.0, thickness: 2.0, knuckles: 5, clearance: 0.3 })?
     // the rim ends 0.3 mm below the shut lid, and the front wall is at y = -69
@@ -70,7 +70,7 @@ fn card_box() -> cad.Joint fails { cad.ShapeError, cad.JointError, cad.MotionErr
     let lid = cad.box(92.0, 61.0, 2.0, .Corner(cad.v3(0.0, 8.0, 0.0)))?
     // both numbers of the filament come from its data sheet: the strain that it takes each time, and its stiffness in MPa
     let latch = cad.snap_latch(cad.SnapLatchSpec { length: 26.0, thickness: 1.6, height: 12.4, lid: 2.0, grip: 0.9, allowed_strain: 0.02, modulus: 2400.0 })?
-    let whole = j.join_first(tray)?.join_second(lid)?.with_latch(latch, cad.Affine.shift(cad.v3(17.0, -69.0, 0.0)))?
+    let whole = j.join_first(tray)?.join_second(lid)?.with_latch(latch, cad.Placement.new(cad.Affine.shift(cad.v3(17.0, -69.0, 0.0)))?)?
     // the lid opens with the arm pulled out, and stays shut with the arm at rest
     whole.check()?
     whole

@@ -260,6 +260,10 @@ test "a part bends out of the way for one movement, and keeps its volume" {
         assert not_moving(design, bare).contains("block has 2040 mm3, and the shape that `bends` gives it 2000. A part that bends keeps its volume")
         let twice = bent.clone()
         assert (try { twice.bends(block, catch_block(1.0)?)?; "" } catch { Error { reason, .. } => reason.clone(), _ => ? }) == "block bends in two ways"
+        // another point in the block is the same body, and so is the block without a point
+        let both = bent.clone()
+        both.bends(block.body_at(cad.v3(1.0, 5.0, 1.0)), catch_block(0.0)?)?
+        assert not_moving(design, both).contains("block and block at (1, 5, 1) are the same body, and it bends in two ways")
         let split = sliding.clone()
         split.bends(block, cad.union(catch_block(0.0)?, walls((40.0, 41.0), (0.0, 1.0), (0.0, 5.0))?)?)?
         assert not_moving(design, split).contains("here 1 get that of 2")

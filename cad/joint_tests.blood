@@ -345,9 +345,9 @@ test "joints that cannot be printed or put together are refused" {
         (.Arm(SnapLatchSpec { modulus: 12000.0, ..arm }), "force 11.00"),
         (.Arm(SnapLatchSpec { thickness: 3.2, ..arm }), "force 17.60"),
         (.Arm(SnapLatchSpec { thickness: 3.2, most_force: 25.0, ..arm }), "made"),
-        // shaking opens an arm this soft
-        (.Arm(SnapLatchSpec { length: 40.0, ..arm }), "force 0.60"),
-        (.Arm(SnapLatchSpec { length: 40.0, least_force: 0.5, ..arm }), "made"),
+        // the end of the tab opens an arm this soft
+        (.Arm(SnapLatchSpec { length: 40.0, ..arm }), "force 0.40"),
+        (.Arm(SnapLatchSpec { length: 40.0, least_force: 0.3, ..arm }), "made"),
         (.Arm(SnapLatchSpec { length: 4.5, ..arm }), "small length"),
         (.Arm(SnapLatchSpec { modulus: 0.0, ..arm }), "bad modulus"),
         (.Arm(SnapLatchSpec { modulus: std.f64.NAN, ..arm }), "bad modulus"),

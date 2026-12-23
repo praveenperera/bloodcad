@@ -26,9 +26,9 @@ namespace cad
     pub lead: f64 = 45.0
     /// How far the end of the arm goes on past the nose and away from the box, so that a finger fits behind it
     pub tab: f64 = 8.0
-    /// The least force in N that opens it. A softer arm opens on its own when something shakes it
+    /// The least force in N at the end of the tab that opens it. A softer arm opens on its own when something catches on it
     pub least_force: f64 = 1.0
-    /// The most force in N that opens it, which a finger has to give
+    /// The most force in N that opens it, which a finger has to give right behind the nose
     pub most_force: f64 = 10.0
 }
 
@@ -43,8 +43,10 @@ pub struct SnapLatch {
     pub pulled: Solid
     /// Arm and lid with a piece of wall, to check or to print as a trial. `Joint.strain` is how much the arm stretches
     pub joint: Joint
-    /// What it takes at the nose to pull the arm out of the way of the lid, in N. At the end of the tab it is a little less
+    /// What it takes at the nose to pull the arm out of the way of the lid, in N
     pub force: f64
+    /// What it takes at the end of the tab, in N. A finger that pulls between the two needs a force between both
+    pub tab_force: f64
     /// How hard the lid can push up before the arm twists out of its way, in N. It is a careful estimate
     pub hold: f64
     /// How far the end of the tab swings out. Leave that much room in front of it
@@ -95,7 +97,11 @@ pub fn snap_latch(spec: SnapLatchSpec) -> SnapLatch fails { ShapeError, JointErr
     let strain = 1.5 * t * out / (long * long)
     joint_strain(strain, spec.allowed_strain)?
     let force = spec.modulus * top * t * t * t * out / (4.0 * long * long * long)
-    if !(force >= spec.least_force && force <= spec.most_force) { fail .WrongForce { force, least: spec.least_force, most: spec.most_force } }
+    // the same beam pushed farther out has to give way by the same at the nose
+    let tab_force = force * 2.0 * long / (3.0 * (long + spec.nose + spec.tab) - long)
+    for f in [tab_force, force] {
+        if !(f >= spec.least_force && f <= spec.most_force) { fail .WrongForce { force: f, least: spec.least_force, most: spec.most_force } }
+    }
     // the lid pushes up beside the middle of the arm, and that turns the nose out by its grip
     let aside = spec.grip / 2.0 + gap + t / 2.0
     let hold = spec.grip * spec.modulus * t * t * t / (3.0 * LATCH_SHEAR * aside * long)
@@ -143,7 +149,7 @@ pub fn snap_latch(spec: SnapLatchSpec) -> SnapLatch fails { ShapeError, JointErr
         holds: [JointHold { along: Z_AXIS, play: c + 0.05 }, JointHold { along: Z_AXIS.reversed(), play: c + 0.05 }],
     }
     let swing = arm.bounds().low.y - pulled.bounds().low.y
-    SnapLatch { arm, pulled, joint, force, hold, swing, tip: v3(long + spec.nose / 2.0, spec.grip, under), clearance: c }
+    SnapLatch { arm, pulled, joint, force, tab_force, hold, swing, tip: v3(long + spec.nose / 2.0, spec.grip, under), clearance: c }
 }
 
 /// The latches of a joint
@@ -157,11 +163,11 @@ struct JointLatch { arm: Solid, tip: V3, clearance: f64 }
 /// Adds a latch to the half that stays, which keeps the other half at the end of its travel, such as a lid that is shut
 ///
 /// `place` moves the latch from where `snap_latch` draws it to the front wall of your box. `check` then moves the second half
-/// with the arm pulled out, and proves that the arm at rest keeps it shut. The clearance of the joint becomes that of the
+/// with the arm pulled out, and proves that the arm at rest keeps it shut and is one body with your box. The clearance of the joint becomes that of the
 /// latch if that is smaller. The joint needs a `travel`
-pub fn Joint.with_latch(j: Joint, latch: SnapLatch, place: Affine) -> Joint fails { ShapeError, JointError } {
+pub fn Joint.with_latch(j: Joint, latch: SnapLatch, place: Placement) -> Joint fails { ShapeError, JointError } {
     if j.travel.is_none() { fail JointError.BadSize { name: "travel of the joint" } }
-    let (arm, pulled) = (latch.arm.moved(place)?, latch.pulled.moved(place)?)
+    let (arm, pulled) = (latch.arm.moved(place.map())?, latch.pulled.moved(place.map())?)
     let latches: Vec<JointLatch> = if j.latched is .Some(l) { l.latches.clone() } else { [] }
     latches.push(JointLatch { arm: arm.clone(), tip: place.point(latch.tip), clearance: latch.clearance })
     let new = j.join_first(arm)?
@@ -182,6 +188,9 @@ fn Joint.check_latches(j: Joint, l: JointLatched, t: JointTravel) fails { ShapeE
         _ => 0.0
     }
     if gap < j.clearance - 1e-6 { fail JointFault.Tight { gap } }
+    let body = j.first.clone()
+    let most: f64 = 0.0
+    for b in j.first.bodies() { if b.volume() > most { most = b.volume(); body = b.clone() } }
     for latch in l.latches {
         // the lid may lift by the gap and a little more at the nose until it is stopped
         let under = shut.inverse()
@@ -190,8 +199,8 @@ fn Joint.check_latches(j: Joint, l: JointLatched, t: JointTravel) fails { ShapeE
             let value = (near + far) / 2.0
             if t.at(value).map().point(under.map().point(latch.tip)).distance_to(latch.tip) > latch.clearance + 0.1 { far = value } else { near = value }
         }
-        // your own part may have cut the arm since
-        let arm = intersect(latch.arm, j.first) catch {
+        // your own part may have cut the arm since, or never have met it. What is loose holds nothing
+        let arm = intersect(latch.arm, body) catch {
             ShapeError.Nothing => fail JointFault.Unlatched { value: far }
             _ => ?
         }

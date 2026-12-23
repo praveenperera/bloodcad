@@ -19,14 +19,14 @@ impl kit.Model for Sizes {
             inside: d.length("inside", .{ default: 8.5, min: 7.0, max: 14.0, about: "height inside. Ten cards take 8 mm" }),
             wall: d.length("wall", .{ default: 2.0, min: 1.2, max: 4.0, about: "sides" }),
             cover: d.length("cover", .{ default: 2.0, min: 1.2, max: 3.0, about: "floor and lid" }),
-            arm: d.length("arm", .{ default: 26.0, min: 18.0, max: 32.0, about: "of the latch. A longer one opens more easily" }),
+            arm: d.length("arm", .{ default: 26.0, min: 20.0, max: 28.0, about: "of the latch. A longer one opens more easily" }),
         }
     }
 }
 
 layer Build: kit.Builder {
     fn build(chosen: kit.Chosen, printer: kit.Printer) -> kit.Design
-    fails { kit.Error, cad.ShapeError, cad.FeatureError, cad.JointError, cad.MotionError, cad.JointFault } {
+    fails { kit.Error, cad.ShapeError, cad.FeatureError, cad.PlacementError, cad.JointError, cad.MotionError, cad.JointFault } {
         let s = chosen.read<Sizes>()?
         let (long, deep) = (s.long + 2.0 * s.wall, s.deep + 2.0 * s.wall)
         // the lid turns over by 180 degrees and lands on the rim, so the axis is halfway up the shut box
@@ -42,10 +42,10 @@ layer Build: kit.Builder {
         let lid = cad.box(long, deep, s.cover, .Corner(cad.v3(0.0, back, 0.0)))?
 
         let latch = cad.snap_latch(.{
-            length: s.arm, thickness: 1.6, height: high, lid: s.cover, grip: 0.9, allowed_strain: STRAIN, modulus: MODULUS,
+            length: s.arm, thickness: 1.8, height: high, lid: s.cover, grip: 0.9, allowed_strain: STRAIN, modulus: MODULUS,
         })?
         // the nose is at the middle of the front
-        let place = cad.Affine.shift(cad.v3(long / 2.0 - s.arm - 3.0, front, 0.0))
+        let place = cad.Placement.new(cad.Affine.shift(cad.v3(long / 2.0 - s.arm - 3.0, front, 0.0)))?
         let whole = hinge.join_first(tray)?.join_second(lid)?.with_latch(latch, place)?
         // the shut lid stays shut, and opens once the arm is out of its way
         whole.check()?

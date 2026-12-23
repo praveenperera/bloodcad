@@ -187,7 +187,7 @@ fn click_box() -> (cad.Solid, cad.Solid) fails { cad.ShapeError, cad.JointError,
 
 ```blood
 /// A flat box that prints in one piece with its lid. The latch opens with a finger, over and over
-fn card_box() -> cad.Joint fails { cad.ShapeError, cad.JointError, cad.MotionError, cad.JointFault } {
+fn card_box() -> cad.Joint fails { cad.ShapeError, cad.PlacementError, cad.JointError, cad.MotionError, cad.JointFault } {
     // the lid turns over onto the box, so the axis is halfway up: the shut box is as high as the barrel, 2 x (8 / 2 + 2.2) mm
     let j = cad.print_in_place_hinge(cad.HingeSpec { length: 92.0, pin: 8.0, wall: 2.2, leaf: 12.0, thickness: 2.0, knuckles: 5, clearance: 0.3 })?
     // the rim ends 0.3 mm below the shut lid, and the front wall is at y = -69
@@ -195,7 +195,7 @@ fn card_box() -> cad.Joint fails { cad.ShapeError, cad.JointError, cad.MotionErr
     let lid = cad.box(92.0, 61.0, 2.0, .Corner(cad.v3(0.0, 8.0, 0.0)))?
     // both numbers of the filament come from its data sheet: the strain that it takes each time, and its stiffness in MPa
     let latch = cad.snap_latch(cad.SnapLatchSpec { length: 26.0, thickness: 1.6, height: 12.4, lid: 2.0, grip: 0.9, allowed_strain: 0.02, modulus: 2400.0 })?
-    let whole = j.join_first(tray)?.join_second(lid)?.with_latch(latch, cad.Affine.shift(cad.v3(17.0, -69.0, 0.0)))?
+    let whole = j.join_first(tray)?.join_second(lid)?.with_latch(latch, cad.Placement.new(cad.Affine.shift(cad.v3(17.0, -69.0, 0.0)))?)?
     // the lid opens with the arm pulled out, and stays shut with the arm at rest
     whole.check()?
     whole
@@ -207,7 +207,8 @@ stands on the bed in front of the wall, so its layers run along it and take the 
 it comes down. To open it, put a finger behind the tab and pull it away from the box. `models/cardbox` is this box
 as a model with sizes to choose.
 
-`latch.force` is what the finger pulls with, 2.2 N here, and `latch.joint.strain` how much the arm stretches, 0.4 percent.
+`latch.force` is what the finger pulls with right at the nose, 2.2 N here, and `latch.tab_force` at the end of the tab, 1.2 N.
+`latch.joint.strain` is how much the arm stretches, 0.4 percent.
 `latch.hold` tells how hard the lid may push up from inside before the arm twists away, about 25 N. Compare it with what is in the
 box: 200 g push with 2 N as they turn upside down, and with 20 N in a jolt of 10 g.
 
@@ -216,7 +217,7 @@ box: 200 g push with 2 N as they turn upside down, and with 20 N in a jolt of 10
 | `TooMuchStrain`: the arm would break | A longer or thinner arm |
 | `WrongForce` above `most`, or it is hard to open | A longer arm. Twice the length takes an eighth of the force |
 | `WrongForce` below `least`, or it opens in a bag | A thicker or shorter arm. Twice the thickness holds with eight times the force |
-| `JointFault.Unlatched` from `check`: the lid lifts | `height` is the top of the shut lid above the bed, and the edge of the lid ends flush with the front wall |
+| `JointFault.Unlatched` from `check`: the lid lifts | `height` is the top of the shut lid above the bed, and the edge of the lid ends flush with the front wall. The foot of the arm has to reach into the wall, or the arm is loose |
 
 ```blood
 /// The same latch at twice the thickness, which is refused with `WrongForce`: a finger would have to pull with 17.6 N

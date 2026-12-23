@@ -10,6 +10,8 @@ test "a latch bends by its beam and holds its lid" {
     assert near(l.joint.strain ?? 0.0, 0.0039053, 1e-6)
     // the arm is 12.4 + 0.2 + 0.4 + 1.3 mm high: 2400 x 14.3 x 1.6^3 x 1.1 / (4 x 26^3)
     assert near(l.force, 2.19949, 1e-4)
+    // the end of the tab is 40 mm from the wall: 2 x 26 / (3 x 40 - 26) of that
+    assert near(l.tab_force, 1.21674, 1e-4)
     // 0.9 x 2400 x 1.6^3 / (3 x 2.7 x 1.65 x 26)
     assert near(l.hold, 25.4615, 1e-3)
     let b = l.arm.bounds()
@@ -34,7 +36,7 @@ fn latch_box_on(j: Joint, lift: f64, lid_to: f64) -> Joint fails { ShapeError, J
     let tray = cut(box(92.0, 61.0, 10.1, .Corner(v3(0.0, -69.0, 0.0)))?, box(88.0, 57.0, 10.0, .Corner(v3(2.0, -67.0, 2.0)))?)?
     let lid = box(92.0, lid_to - 8.0, 2.0, .Corner(v3(0.0, 8.0, 0.0)))?
     let latch = snap_latch(SnapLatchSpec { height: 12.4 + lift, lid: 2.0 + lift, ..LATCH_TESTED })?
-    j.join_first(tray)?.join_second(lid)?.with_latch(latch, Affine.shift(v3(30.0, -69.0, 0.0)))?
+    j.join_first(tray)?.join_second(lid)?.with_latch(latch, joint_shift(30.0, -69.0, 0.0))?
 }
 
 test "a box that prints with its lid stays shut and opens with a finger" {
@@ -45,7 +47,7 @@ test "a box that prints with its lid stays shut and opens with a finger" {
     let .Some(t) = j.travel else { assert false; return }
     // with the arm at rest, the lid meets the nose before it is shut
     let m = j.motion(t)?.check()?
-    assert m is .Collides(at) && at.value > 178.0 && at.value < 180.0
+    assert m is .Collides(at) && near(at.value, 177.32, 0.05)
     // your own parts also reach the arm that is pulled out
     let far = j.join_first(box(4.0, 4.0, 4.0, .Corner(v3(-3.0, -20.0, 0.0)))?)?
     assert near(far.pulled().volume() - j.pulled().volume(), 48.0, 1e-3)
@@ -68,8 +70,11 @@ test "a latch that does not reach its lid is found" {
     // without its nose, the arm holds nothing
     let cropped = latch_card_box()?.cut_first(box(20.0, 4.0, 4.0, .Corner(v3(50.0, -69.2, 12.45)))?)?
     assert joint_verdict(cropped)? == "open at 180"
+    // a cut near the foot leaves the arm loose, and an arm in front of the wall never was a part of the box
+    let loose = latch_card_box()?.cut_first(box(0.5, 4.0, 20.0, .Corner(v3(32.0, -72.0, -1.0)))?)?
+    assert loose.first().bodies().len() == 2 && joint_verdict(loose)? == "open at 180"
     // a latch needs a joint that moves
     let still = snap_fit(SnapFitSpec { length: 15.0, thickness: 1.6, width: 6.0, grip: 0.8, allowed_strain: 0.02 })?
-    let refused = try { let _ = still.with_latch(snap_latch(LATCH_TESTED)?, Affine.identity())?; "made" } catch { JointError.BadSize { name } => name.clone(), _ => ? }
+    let refused = try { let _ = still.with_latch(snap_latch(LATCH_TESTED)?, Placement.still())?; "made" } catch { JointError.BadSize { name } => name.clone(), _ => ? }
     assert refused == "travel of the joint"
 }
