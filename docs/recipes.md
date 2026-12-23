@@ -154,10 +154,10 @@ build/facts bracket.stl
 ```
 
 ```
-ok     whole angle: 90.000, asked for 90.0
-ok   radius of the inner corner: 6.000, asked for 6.0
-ok   thickness of the plate: 5.000, asked for 5.0
-ok   room around a screw of 4 mm: 0.249, asked for 0.25
+ok     whole angle: 90.000, asked for 90.000
+ok   radius of the inner corner: 6.000, asked for 6.000
+ok   thickness of the plate: 5.000, asked for 5.000
+ok   room around a screw of 4 mm: 0.249, asked for 0.250
 ```
 
 Copy it for a part of your own, and write the numbers of the request into the function `measured`. The exit status is 1
