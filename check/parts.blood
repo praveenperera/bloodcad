@@ -1,0 +1,168 @@
+namespace check
+
+/// The fields of `parts.json` that a reader needs to place the parts
+@derive(std.Json) struct PartList { format: str, version: u64, unit: str, bed_mm: Bed, parts: Vec<PartFile>, plates: Vec<PlateFile> }
+
+@derive(Copy, std.Json) struct Bed { width: f64, depth: f64 }
+
+@derive(std.Json) struct PartFile {
+    id: str
+    mesh: str
+    sha256: str
+    print_transform: Vec<f64>
+    assembly_transform: Vec<f64>
+}
+
+@derive(std.Json) struct PlateFile { number: u64, name: str, parts: Vec<str>, smallest_margin_mm: Option<f64> }
+
+/// How far rounding to 32 bits may move a finished measure
+const ROUNDING: f64 = 1e-4
+
+/// Checks a folder of named parts with nothing but its files, the way another program would read it
+///
+/// Prints one line per finding and returns whether everything holds
+fn check_parts(folder: str) -> bool needs { std.sys.Stdio, std.sys.Fs, std.tasks.Tasks }
+fails { std.sys.IoError, StlError, std.Malformed, std.json.Bad } {
+    let list: PartList = std.json.decode<PartList>(std.sys.Fs.read_text(std.path.join(folder, "parts.json"))?)?
+    let faults: Vec<str> = []
+    if list.format != "printable-parts" || list.version != 1 || list.unit != "mm" {
+        std.sys.Stdio.write_out("fault: not a version 1 list of printable parts in mm\n")?
+        return false
+    }
+    let meshes: Vec<Mesh> = []
+    let names: Set<str> = Set.new()
+    for p in list.parts {
+        if !names.insert(p.id.clone()) { faults.push("${p.id} is listed twice") }
+        let bytes = std.sys.Fs.read(std.path.join(folder, p.mesh))?
+        if digest(bytes) != p.sha256 { faults.push("${p.mesh} is not the file that parts.json describes") }
+        let mesh = Mesh.parse(bytes)?
+        let r = mesh.report()
+        if !r.is_clean() || r.parts != 1 { faults.push("${p.id} is not one clean solid") }
+        if r.low.z.abs() > ROUNDING { faults.push("${p.id} does not lie at z = 0") }
+        for m in [p.print_transform.clone(), p.assembly_transform.clone()] { if !is_rigid(m) { faults.push("${p.id} has a transform that is not a plain move and turn") } }
+        meshes.push(mesh)
+    }
+    if faults.len() > 0 { return tell(faults)? }
+
+    let placed: Set<str> = Set.new()
+    for plate in list.plates {
+        let corners: Vec<Point> = []
+        let together: Vec<Mesh> = []
+        for id in plate.parts {
+            let found = false
+            for i in 0..list.parts.len() {
+                if list.parts[i].id != id { continue }
+                found = true
+                let here = meshes[i].placed(list.parts[i].print_transform)
+                for c in here { corners.push(c) }
+                together.push(Mesh.from_corners(here))
+            }
+            if !found { faults.push("plate ${plate.number} names $id, which is not a part") }
+            if !placed.insert(id.clone()) { faults.push("$id is placed twice") }
+        }
+        let count = together.len()
+        if count == 0 {
+            faults.push("plate ${plate.number} is empty")
+            continue
+        }
+        let bed = Mesh.from_corners(corners)
+        let r = bed.report()
+        if r.crossing > 0 || r.parts != count || overlapping(together) { faults.push("parts on plate ${plate.number} touch or overlap") }
+        if r.low.z.abs() > ROUNDING { faults.push("plate ${plate.number} does not lie at z = 0") }
+        let (w, d) = (list.bed_mm.width / 2.0, list.bed_mm.depth / 2.0)
+        let margin = (w + r.low.x).min(w - r.high.x).min(d + r.low.y).min(d - r.high.y)
+        if margin <= 0.0 { faults.push("plate ${plate.number} runs off the bed") }
+        if plate.smallest_margin_mm is .Some(told) && (margin - told).abs() > ROUNDING { faults.push("plate ${plate.number} has a margin of $margin mm, not $told") }
+        let whole = std.path.join(folder, "print/${plate.name}.stl")
+        if std.sys.Fs.exists(whole)? {
+            let other = load(whole)?
+            let off = bed.deviation(other, 2.0).largest.max(other.deviation(bed, 2.0).largest)
+            if off > ROUNDING { faults.push("${plate.name}.stl differs from its named parts by $off mm") }
+        }
+        std.sys.Stdio.write_out("plate ${plate.number}: ${std.text.join(plate.parts, ", ")}, smallest margin ${fixed(margin, 4)} mm\n")?
+    }
+    for p in list.parts { if !placed.contains(p.id) { faults.push("${p.id} is on no plate") } }
+
+    let stand: Vec<Point> = []
+    let together: Vec<Mesh> = []
+    for i in 0..list.parts.len() {
+        let here = meshes[i].placed(list.parts[i].assembly_transform)
+        for c in here { stand.push(c) }
+        together.push(Mesh.from_corners(here))
+    }
+    let r = Mesh.from_corners(stand).report()
+    let size = r.high.minus(r.low)
+    if r.crossing > 0 || overlapping(together) { faults.push("parts overlap in the assembly") }
+    std.sys.Stdio.write_out("assembly: ${fixed(size.x, 2)} x ${fixed(size.y, 2)} x ${fixed(size.z, 2)} mm\n")?
+    tell(faults)?
+}
+
+/// How far below a surface the overlap test looks, in mm. Contact leaves these spots outside
+const BELOW: f64 = 0.005
+
+/// Whether material just below a face of `a` lies inside `b`
+///
+/// Crossing triangles miss overlaps along shared planes. The solid angle does not
+fn Mesh.digs_into(a: Mesh, b: Mesh) -> bool needs { std.tasks.Tasks } {
+    let r = b.triangles[0]
+    let low = r.low
+    let high = r.high
+    for t in b.triangles {
+        low = Point { x: low.x.min(t.low.x), y: low.y.min(t.low.y), z: low.z.min(t.low.z) }
+        high = Point { x: high.x.max(t.high.x), y: high.y.max(t.high.y), z: high.z.max(t.high.z) }
+    }
+    let spots: Vec<Point> = []
+    for t in a.triangles {
+        let n = t.at[1].minus(t.at[0]).cross(t.at[2].minus(t.at[0]))
+        let middle = Point {
+            x: (t.at[0].x + t.at[1].x + t.at[2].x) / 3.0, y: (t.at[0].y + t.at[1].y + t.at[2].y) / 3.0,
+            z: (t.at[0].z + t.at[1].z + t.at[2].z) / 3.0,
+        }
+        let p = middle.along(n, -BELOW / n.len())
+        if p.x > low.x && p.x < high.x && p.y > low.y && p.y < high.y && p.z > low.z && p.z < high.z { spots.push(p) }
+    }
+    std.tasks.par_map(spots, { p => b.surrounds(p) }).contains(true)
+}
+
+/// Whether the triangles close around a point, from the sum of their solid angles
+fn Mesh.surrounds(m: Mesh, p: Point) -> bool {
+    let sum: f64 = 0.0
+    for t in m.triangles {
+        let a = t.at[0].minus(p)
+        let b = t.at[1].minus(p)
+        let c = t.at[2].minus(p)
+        let bottom = a.len() * b.len() * c.len() + a.dot(b) * c.len() + b.dot(c) * a.len() + c.dot(a) * b.len()
+        sum += 2.0 * std.f64.atan2(a.dot(b.cross(c)), bottom)
+    }
+    sum > 2.0 * std.f64.PI
+}
+
+/// Whether any two of the meshes share material
+fn overlapping(all: [Mesh]) -> bool needs { std.tasks.Tasks } {
+    for i in 0..all.len() { for j in 0..all.len() { if i != j && all[i].digs_into(all[j]) { return true } } }
+    false
+}
+
+fn tell(faults: [str]) -> bool needs { std.sys.Stdio } fails { std.sys.IoError } {
+    for f in faults { std.sys.Stdio.write_out("fault: $f\n")? }
+    if faults.len() == 0 { std.sys.Stdio.write_out("no faults found\n")? }
+    faults.len() == 0
+}
+
+/// Whether the axes stay square, keep their length and are not mirrored
+fn is_rigid(m: [f64]) -> bool {
+    if m.len() != 12 { return false }
+    let x = Point { x: m[0], y: m[1], z: m[2] }
+    let y = Point { x: m[3], y: m[4], z: m[5] }
+    let z = Point { x: m[6], y: m[7], z: m[8] }
+    let off = x.cross(y).minus(z).len() + (x.len() - 1.0).abs() + (y.len() - 1.0).abs() + x.dot(y).abs()
+    off < 1e-9
+}
+
+fn digest(data: [u8]) -> str {
+    let raw: [u8; 32] = [0; 32]
+    std.crypto.sha256_into(data, mut raw)
+    let out = ""
+    std.enc.push_hex_in(mut out, raw, 32, .Lower)
+    out
+}

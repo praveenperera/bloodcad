@@ -1,6 +1,5 @@
-.deps/
 .blood/
-build/
-out/
+/build/
+/out/
 node_modules/
 _scratch/

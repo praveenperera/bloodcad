@@ -1,0 +1,158 @@
+namespace cad
+
+/// How two solids sit in relation to each other
+@derive(Copy) pub enum Fit {
+    /// The solids share `volume`
+    Overlaps { volume: f64 }
+    /// Proven apart. No two triangles are closer than `gap`, and neither solid lies inside the other
+    Apart { gap: f64 }
+    /// The surfaces meet, and no shared volume was found. That is contact, or an overlap too thin to
+    /// measure
+    Unclear
+}
+
+/// Surfaces this close count as meeting, in mm. Rounding is far smaller, so any larger gap is real
+const MEETING: f64 = 1e-7
+
+pub fn fit(a: Solid, b: Solid) -> Fit {
+    let gap = gap(a, b)
+    if gap > MEETING {
+        // the surfaces do not meet, so a shell lies wholly inside or wholly outside the other solid
+        let inside = false
+        for pair in [(a.clone(), b.clone()), (b.clone(), a.clone())] {
+            for p in pair.0.shell_points() {
+                let times = pair.1.winding_at(p)
+                if (times - times.round()).abs() > 0.01 { return .Unclear }
+                if times > 0.5 { inside = true }
+            }
+        }
+        if !inside { return .Apart(gap) }
+    }
+    // no intersection proves nothing, as shared parts thinner than a speck are dropped
+    if intersect(a, b) is .Some(s) { .Overlaps(s.volume()) } else { .Unclear }
+}
+
+/// One point of every connected surface
+fn Solid.shell_points(s: Solid) -> Vec<V3> {
+    let (shell, count) = s.shells()
+    let first: Vec<Option<V3>> = Vec.filled(count, .None)
+    for t in 0..shell.len() { if first[shell[t]] is .None { first[shell[t]] = .Some(s.corner(3 * t)) } }
+    let out: Vec<V3> = []
+    for p in first { if p is .Some(p) { out.push(p) } }
+    out
+}
+
+/// How often the solid surrounds a point off its surface, from the solid angle of every triangle
+fn Solid.winding_at(s: Solid, p: V3) -> f64 {
+    let sum: f64 = 0.0
+    for t in 0..s.triangle_count() {
+        let a = s.corner(3 * t).minus(p)
+        let b = s.corner(3 * t + 1).minus(p)
+        let c = s.corner(3 * t + 2).minus(p)
+        let bottom = a.len() * b.len() * c.len() + a.dot(b) * c.len() + b.dot(c) * a.len() + c.dot(a) * b.len()
+        sum += 2.0 * std.f64.atan2(a.dot(b.cross(c)), bottom)
+    }
+    sum / (4.0 * std.f64.PI)
+}
+
+/// Shortest distance between two surfaces, zero where they pass through each other
+fn gap(a: Solid, b: Solid) -> f64 {
+    let tree = b.tree(0.0)
+    let best = std.f64.INFINITY
+    let stack: Vec<u64> = []
+    for t in 0..a.triangle_count() {
+        let p = [a.corner(3 * t), a.corner(3 * t + 1), a.corner(3 * t + 2)]
+        let box = Box3.of(p)
+        stack.push(0)
+        while stack.try_pop() is .Some(i) {
+            let node = tree.nodes[i]
+            if node.bounds.gap2(box) >= best { continue }
+            match node.kind {
+                .Leaf { first, count } => {
+                    for k in first..(first + count) {
+                        let f = tree.order[k]
+                        if tree.boxes[f].gap2(box) >= best { continue }
+                        let d = triangle_gap2(p, [b.corner(3 * f), b.corner(3 * f + 1), b.corner(3 * f + 2)])
+                        if d < best { best = d }
+                    }
+                }
+                .Branch { right } => {
+                    // look at the nearer half first so the other one is often skipped
+                    let near_left = tree.nodes[i + 1].bounds.gap2(box) <= tree.nodes[right].bounds.gap2(box)
+                    stack.push(if near_left { right } else { i + 1 })
+                    stack.push(if near_left { i + 1 } else { right })
+                }
+            }
+        }
+    }
+    best.sqrt()
+}
+
+/// Squared distance between two triangles
+fn triangle_gap2(p: [V3; 3], q: [V3; 3]) -> f64 {
+    if pierces(p, q) || pierces(q, p) { return 0.0 }
+    let best = std.f64.INFINITY
+    for i in 0..3 {
+        best = best.min(point_gap2(p[i], q[0], q[1], q[2])).min(point_gap2(q[i], p[0], p[1], p[2]))
+        for j in 0..3 { best = best.min(edge_gap2(p[i], p[(i + 1) % 3], q[j], q[(j + 1) % 3])) }
+    }
+    best
+}
+
+/// Whether an edge of `p` passes through `q`. Where rounding makes this miss, an edge or corner is so
+/// close that the distance comes out near zero anyway
+fn pierces(p: [V3; 3], q: [V3; 3]) -> bool {
+    let n = q[1].minus(q[0]).cross(q[2].minus(q[0]))
+    let h = [p[0].minus(q[0]).dot(n), p[1].minus(q[0]).dot(n), p[2].minus(q[0]).dot(n)]
+    for i in 0..3 {
+        let j = (i + 1) % 3
+        if (h[i] > 0.0) == (h[j] > 0.0) { continue }
+        let x = p[i].plus(p[j].minus(p[i]).times(h[i] / (h[i] - h[j])))
+        let inside = true
+        for e in 0..3 { if n.dot(q[(e + 1) % 3].minus(q[e]).cross(x.minus(q[e]))) < 0.0 { inside = false } }
+        if inside { return true }
+    }
+    false
+}
+
+/// Squared distance from a point to a triangle
+fn point_gap2(p: V3, a: V3, b: V3, c: V3) -> f64 {
+    let n = b.minus(a).cross(c.minus(a))
+    let nn = n.dot(n)
+    if nn > 0.0 {
+        let inside = n.dot(b.minus(a).cross(p.minus(a))) >= 0.0 && n.dot(c.minus(b).cross(p.minus(b))) >= 0.0
+            && n.dot(a.minus(c).cross(p.minus(c))) >= 0.0
+        if inside {
+            let d = p.minus(a).dot(n)
+            return d * d / nn
+        }
+    }
+    edge_gap2(p, p, a, b).min(edge_gap2(p, p, b, c)).min(edge_gap2(p, p, c, a))
+}
+
+/// Squared distance between two segments, either of which may be a point
+fn edge_gap2(a: V3, b: V3, c: V3, d: V3) -> f64 {
+    let u = b.minus(a)
+    let v = d.minus(c)
+    let w = a.minus(c)
+    let uu = u.dot(u)
+    let vv = v.dot(v)
+    let uv = u.dot(v)
+    let uw = u.dot(w)
+    let vw = v.dot(w)
+    let wide = uu * vv - uv * uv
+    let s: f64 = if wide > 1e-14 * uu * vv { std.f64.clamp((uv * vw - vv * uw) / wide, 0.0, 1.0) } else { 0.0 }
+    let t: f64 = if vv > 0.0 { std.f64.clamp((uv * s + vw) / vv, 0.0, 1.0) } else { 0.0 }
+    s = if uu > 0.0 { std.f64.clamp((uv * t - uw) / uu, 0.0, 1.0) } else { 0.0 }
+    let e = w.plus(u.times(s)).minus(v.times(t))
+    e.dot(e)
+}
+
+/// Shortest distance from a point to the surface, whether the point is inside or outside
+pub fn surface_distance(s: Solid, p: V3) -> f64 {
+    let best = std.f64.INFINITY
+    for t in 0..s.triangle_count() {
+        best = best.min(point_gap2(p, s.corner(3 * t), s.corner(3 * t + 1), s.corner(3 * t + 2)))
+    }
+    best.sqrt()
+}

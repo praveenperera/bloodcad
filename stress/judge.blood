@@ -1,0 +1,114 @@
+namespace stress
+
+/// What went wrong with one result
+@derive(Copy, Eq) enum Fault {
+    /// Volumes of the parts do not add up
+    Volume
+    /// A sample point is on the wrong side
+    Membership
+    /// The mesh has an open or doubled edge
+    Open
+    /// Triangles pass through each other
+    Crossing
+    /// Triangles that share an edge lie on each other
+    Folded
+    /// The STL writer refused the result
+    Export
+}
+
+/// How often a closed surface surrounds a point, from the solid angle of every triangle
+///
+/// This has nothing in common with the shadow tests of the kernel, and has no special directions
+fn surrounds(s: cad.Solid, p: cad.V3) -> f64 {
+    let points = s.points()
+    let corners = s.corners()
+    let sum: f64 = 0.0
+    for t in 0..s.triangle_count() {
+        let a = points[corners[3 * t]].minus(p)
+        let b = points[corners[3 * t + 1]].minus(p)
+        let c = points[corners[3 * t + 2]].minus(p)
+        let la = a.len()
+        let lb = b.len()
+        let lc = c.len()
+        let top = a.dot(b.cross(c))
+        let bottom = la * lb * lc + a.dot(b) * lc + b.dot(c) * la + c.dot(a) * lb
+        sum += 2.0 * std.f64.atan2(top, bottom)
+    }
+    sum / (4.0 * std.f64.PI)
+}
+
+/// Distance a point must keep from the inputs to count. Cleaning may move a surface by less
+const MARGIN: f64 = 1e-3
+
+struct Verdict { faults: Vec<(str, Fault)>, samples: u64, touching: u64 }
+
+fn volume_of(result: Option<cad.Solid>) -> f64 { if result is .Some(s) { s.volume() } else { 0.0 } }
+
+fn judge(c: Case, seed: u64) -> Verdict {
+    let both: Option<cad.Solid> = .Some(cad.union(c.p, c.q))
+    let common = cad.intersect(c.p, c.q)
+    let less = (try cad.cut(c.p, c.q)).ok()
+    let v = Verdict { faults: [], samples: 0, touching: 0 }
+    // cleaning may move every spot of the surface by a speck
+    let slack = 3e-5 * (c.p.area() + c.q.area()) + 1e-9 * (c.p.volume() + c.q.volume())
+    let vp = c.p.volume()
+    let vq = c.q.volume()
+    let shared = volume_of(common)
+    if (volume_of(both) + shared - vp - vq).abs() > slack { v.faults.push(("union", .Volume)) }
+    if (volume_of(less) + shared - vp).abs() > slack { v.faults.push(("cut", .Volume)) }
+    if shared < 0.0 || shared > vp.min(vq) + slack { v.faults.push(("intersect", .Volume)) }
+    v.inspect("union", both)
+    v.inspect("cut", less)
+    v.inspect("intersect", common)
+
+    // points near the surfaces of both inputs find mistakes that random points in space miss
+    let d = Dice.new(seed ^ 0x5eed)
+    for i in 0u64..60 {
+        let host = if i % 2 == 0 { c.p } else { c.q }
+        let points = host.points()
+        let corners = host.corners()
+        let t = d.pick(host.triangle_count())
+        let a = points[corners[3 * t]]
+        let u = d.between(0.0, 1.0)
+        let w = d.between(0.0, 1.0 - u)
+        let on = a.plus(points[corners[3 * t + 1]].minus(a).times(u)).plus(points[corners[3 * t + 2]].minus(a).times(w))
+        let size = host.bounds().size().len()
+        let at = on.plus(d.shift(size * d.tiny(-3.5, -0.5)))
+        if cad.surface_distance(c.p, at) < MARGIN || cad.surface_distance(c.q, at) < MARGIN { continue }
+        let in_p = surrounds(c.p, at) > 0.5
+        let in_q = surrounds(c.q, at) > 0.5
+        v.samples += 1
+        v.expect("union", both, at, in_p || in_q)
+        v.expect("cut", less, at, in_p && !in_q)
+        v.expect("intersect", common, at, in_p && in_q)
+    }
+    v
+}
+
+fn Verdict.expect(mut v: Verdict, name: str, result: Option<cad.Solid>, at: cad.V3, inside: bool) {
+    let times: f64 = if result is .Some(s) { surrounds(s, at) } else { 0.0 }
+    let wanted: f64 = if inside { 1.0 } else { 0.0 }
+    // a repeat of the same fault says nothing new
+    if (times - wanted).abs() > 0.01 && !v.faults.contains((name.clone(), Fault.Membership)) { v.faults.push((name.clone(), .Membership)) }
+}
+
+fn Verdict.inspect(mut v: Verdict, name: str, result: Option<cad.Solid>) {
+    let .Some(s) = result else { return }
+    if (try cad.Solid.from_triangles(s.points().to_vec(), s.corners().to_vec())) is .Err(_) { v.faults.push((name.clone(), .Open)) }
+    // 32-bit numbers are finest near zero, so a far away result would only show the limits of the file
+    let box = s.bounds()
+    let near = s.moved(cad.Affine.shift(box.low.plus(box.high).times(-0.5)))
+    match (try near.to_stl()) {
+        .Err(e) => if e == .TouchingSurfaces { v.touching += 1 } else { v.faults.push((name.clone(), .Export)) }
+        .Ok(bytes) => {
+            let .Ok(mesh) = (try check.Mesh.parse(bytes)) else {
+                v.faults.push((name.clone(), .Export))
+                return
+            }
+            let r = mesh.report_here()
+            if r.bad_edges > 0 { v.faults.push((name.clone(), .Open)) }
+            if r.crossing > 0 { v.faults.push((name.clone(), .Crossing)) }
+            if r.folded > 0 { v.faults.push((name.clone(), .Folded)) }
+        }
+    }
+}

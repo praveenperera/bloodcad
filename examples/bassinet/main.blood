@@ -1,76 +1,98 @@
 namespace bassinet
 
-const INSIDE_LENGTH: f64 = 250.8
-const RIM_WIDTH: f64 = 170.0
+const USAGE: str = "usage: bassinet OUT_DIR [--inside-length MM] [--rim-width MM] [--clearance MM] [--chord MM]"
 
-@derive(Copy) struct Usage {}
-struct Request { folder: str, size: Size }
+@derive(Copy) enum UsageError { Usage }
 
-fn parse(args: [str]) -> Request fails { Usage, ModelError } {
-    if args.len() == 0 || args.len() > 2 { fail Usage {} }
-    let rim_width = if args.len() == 2 {
-        std.num.parse_f64(args[1]) catch { std.Malformed { .. } => fail Usage {} }
-    } else { RIM_WIDTH }
-    Request { folder: args[0].clone(), size: Size.new(INSIDE_LENGTH, rim_width)? }
-}
+struct Request { folder: str, dimensions: Dimensions, chord: f64, tolerance: cad.Tolerance }
 
-fn build(size: Size) -> Files needs { cad.Native, std.sys.Clock, std.sys.Stdio } fails { cad.KernelError, cad.SketchError, ModelError } {
-    let started = std.sys.Clock.now()
-    let k = cad.Kernel.open()?
-    defer cad.Kernel.close(move k)
-    let parts = model(k, size)?
-    let modeled = std.sys.Clock.now()
-    let files = export(k, parts)?
-    let exported = std.sys.Clock.now()
-    std.sys.Stdio.eprintln("model ${millis(started, modeled)} ms, export ${millis(modeled, exported)} ms")
-    files
-}
-
-fn millis(from: u64, to: u64) -> str { std.text.fmt_f64_fixed((to - from).to_f64() / 1e6, 1) }
-
-// std.sys.Fs.write makes files that only the owner can read
-fn put(path: str, bytes: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
-    let file = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), .Truncate, 0o644)?
-    defer std.sys.Fs.close_quiet(move file)
-    std.sys.Fs.write_all(file, bytes)?
-}
-
-fn save(folder: str, move files: Files) needs { std.sys.Fs } fails { std.sys.IoError } {
-    let Files { step, basket, frames, spare } = move files
-    std.sys.Fs.make_dir_all("$folder/print")?
-    std.sys.Fs.make_dir_all("$folder/spare")?
-    put("$folder/bassinet.step", step)?
-    put("$folder/print/basket.stl", basket)?
-    put("$folder/print/frames.stl", frames)?
-    put("$folder/spare/frame.stl", spare)?
-}
-
-fn run(args: [str]) -> u8 needs { cad.Native, std.sys.Clock, std.sys.Stdio, std.sys.Fs } {
-    let refused = try {
-        let request = parse(args)?
-        save(request.folder, build(request.size)?)?
-        return 0
-    } catch {
-        Usage {} => {
-            std.sys.Stdio.eprintln("usage: bassinet FOLDER [RIM_WIDTH_MM]")
-            return 2
-        },
-        ModelError.BadSize { inside_length, rim_width } =>
-            "inside length $inside_length mm and rim width $rim_width mm exceed the frame or bed limits",
-        ModelError.NotSeated { gap } => "a frame sits $gap mm away from the basket",
-        ModelError.FrameOverlapsBasket => "a frame overlaps the basket",
-        ModelError.BadPart { name, solids, expected } => "the $name is broken or has $solids solids in place of $expected",
-        cad.SketchError.NoArc => "a sketch has an arc without a direction",
-        cad.SketchError.NoMirror => "a sketch has no mirror line",
-        cad.SketchError.BadCorner { width, height, radius } => "a $width by $height mm outline cannot have $radius mm corners",
-        cad.SketchError.BadRadius => "an ellipse has no size",
-        cad.KernelError { step, reason, .. } => "$step failed: $reason",
-        std.sys.IoError { .. } => "could not save the files in the folder",
+fn parse(args: Vec<str>) -> Request fails { UsageError, DimensionError, cad.ShapeError, std.Malformed } {
+    if args.len() == 0 || args.len() % 2 == 0 || args[0].starts_with("--") { fail UsageError.Usage }
+    let Dimensions { inside_length: length, rim_width: width, clearance } = Dimensions.standard()
+    let chord = 0.01
+    let i: u64 = 1
+    while i < args.len() {
+        let value = std.num.parse_f64(args[i + 1])?
+        if args[i] == "--inside-length" { length = value }
+        else if args[i] == "--rim-width" { width = value }
+        else if args[i] == "--clearance" { clearance = value }
+        else if args[i] == "--chord" { chord = value }
+        else { fail UsageError.Usage }
+        i += 2
     }
-    std.sys.Stdio.eprintln("error: $refused")
-    1
+    Request {
+        folder: args[0].clone(),
+        dimensions: Dimensions.new(length, width, clearance)?,
+        chord,
+        tolerance: cad.Tolerance.new(chord, 8.0)?,
+    }
 }
 
-pub fn main() -> u8 needs { std.sys.Env, std.sys.Clock, std.sys.Stdio, std.sys.Fs } {
-    provide { cad.Native } { run(std.os.args()) }
+fn mm(x: f64) -> str { std.text.fmt_f64_fixed(x, 1) }
+
+fn describe(name: str, s: cad.Solid) -> str {
+    let size = s.bounds().size()
+    "$name: ${mm(size.x)} x ${mm(size.y)} x ${mm(size.z)} mm, ${mm(s.volume())} mm3, ${s.triangle_count()} triangles\n"
+}
+
+/// Builds and checks all parts before the first file is written
+fn run(args: Vec<str>) needs { std.sys.Stdio, std.sys.Fs }
+fails { UsageError, DimensionError, DesignError, cad.ShapeError, cad.StlError, std.sys.IoError, std.Malformed } {
+    let request = parse(args)?
+    let design = Design.new(request.dimensions, request.tolerance)?
+    // the assembly is for viewing. Its parts touch, and stay separate surfaces in the file
+    let shapes = [
+        ("print/basket.stl", design.plate(.Basket)), ("print/frames.stl", design.plate(.Frames)),
+        ("spare/frame.stl", design.right.mesh.clone()), ("assembly.stl", design.assembly()),
+    ]
+    let files: Vec<(str, Vec<u8>)> = []
+    let lines: Vec<str> = []
+    for s in shapes {
+        files.push((s.0.clone(), s.1.to_stl()?))
+        lines.push(describe(s.0, s.1))
+    }
+    let meshes: Vec<Vec<u8>> = []
+    for p in design.parts() {
+        let bytes = p.mesh.to_stl()?
+        files.push((mesh_path(p.id), bytes.clone()))
+        lines.push(describe(mesh_path(p.id), p.mesh))
+        meshes.push(bytes)
+    }
+    let sheet = Sheet.new(design, request.chord, meshes)
+    // the sheet names the digest of every mesh, so it goes last. A reader that finds other digests
+    // has caught a run that was cut short
+    files.push(("parts.json", std.bytes.of_str(sheet.to_json())))
+    for folder in ["print", "spare", "parts"] { std.sys.Fs.make_dir_all(std.path.join(request.folder, folder))? }
+    for f in files { std.sys.Fs.write_atomic(std.path.join(request.folder, f.0), f.1)? }
+    for line in lines { std.sys.Stdio.write_out(line)? }
+    std.sys.Stdio.write_out(sheet.summary())?
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } {
+    try {
+        run(std.os.args())?
+        0
+    } catch {
+        UsageError.Usage | std.Malformed { .. } => complain(USAGE, 2)
+        DimensionError.InsideLength => complain("inside length must be at least 160 mm and under 252.4 mm", 2)
+        DimensionError.RimWidth => complain("rim width must be at least 148 mm and under 216 mm", 2)
+        DimensionError.Clearance => complain("clearance must be from 0.05 to 1 mm", 2)
+        DesignError.FrameOverlapsBasket { volume } => complain("a frame overlaps the basket by $volume mm3", 1)
+        DesignError.FrameDoesNotSeat { gap } => complain("a frame hangs $gap mm below the basket", 1)
+        DesignError.UnclearFit => complain("cannot tell whether a frame overlaps the basket", 1)
+        DesignError.WrongClearance { measured } => complain("the tabs have $measured mm of clearance instead of the size asked for", 1)
+        DesignError.BrokenPart => complain("a part fell apart", 1)
+        DesignError.OffTheBed => complain("a plate exceeds the 256 mm bed", 1)
+        DesignError.FramesTouch => complain("the two frames touch on their plate", 1)
+        cad.ShapeError.BadTolerance => complain("chord must be above 0 and at most 10 mm", 2)
+        std.sys.IoError { .. } => complain("could not write the files", 1)
+        cad.StlError.TouchingSurfaces | cad.StlError.FlatTriangle | cad.StlError.TooLarge =>
+            complain("a part is not a clean solid at STL precision", 1)
+        other => complain("these sizes give an impossible shape: $other", 1)
+    }
+}
+
+fn complain(text: str, status: u8) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln(text)
+    status
 }

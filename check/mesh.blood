@@ -1,0 +1,340 @@
+namespace check
+
+@derive(Copy) pub struct Point { pub x: f64, pub y: f64, pub z: f64 }
+
+pub fn Point.minus(p: Point, q: Point) -> Point { Point { x: p.x - q.x, y: p.y - q.y, z: p.z - q.z } }
+pub fn Point.along(p: Point, d: Point, t: f64) -> Point { Point { x: p.x + d.x * t, y: p.y + d.y * t, z: p.z + d.z * t } }
+pub fn Point.dot(p: Point, q: Point) -> f64 { p.x * q.x + p.y * q.y + p.z * q.z }
+pub fn Point.cross(p: Point, q: Point) -> Point {
+    Point { x: p.y * q.z - p.z * q.y, y: p.z * q.x - p.x * q.z, z: p.x * q.y - p.y * q.x }
+}
+pub fn Point.len(p: Point) -> f64 { p.dot(p).sqrt() }
+
+/// A triangle with its box and the numbers of its corners. Equal positions have equal numbers
+@derive(Copy) pub struct Triangle { pub at: [Point; 3], pub ids: [u64; 3], pub low: Point, pub high: Point }
+
+@derive(Copy, Eq) pub enum StlError { WrongLength, Empty, NotFinite }
+
+/// A parsed binary STL file with at least one triangle
+pub struct Mesh { priv triangles: Vec<Triangle>, priv corners: u64 }
+
+fn number(data: [u8], at: u64) -> u32 {
+    data[at].to_u32() | data[at + 1].to_u32() << 8 | data[at + 2].to_u32() << 16 | data[at + 3].to_u32() << 24
+}
+
+pub fn Mesh.parse(data: [u8]) -> Mesh fails { StlError } {
+    if data.len() < 84 { fail .WrongLength }
+    let count = number(data, 80).to_u64()
+    if data.len() != 84 + 50 * count { fail .WrongLength }
+    if count == 0 { fail .Empty }
+    let points: Vec<Point> = []
+    for t in 0..count {
+        for c in 0..3 {
+            let v: Vec<f64> = []
+            for k in 0..3 {
+                let x = std.f32.from_bits(number(data, 84 + 50 * t + 12 + 12 * c + 4 * k)).to_f64()
+                if !std.f64.is_finite(x) { fail .NotFinite }
+                v.push(x)
+            }
+            points.push(Point { x: v[0], y: v[1], z: v[2] })
+        }
+    }
+    Mesh.from_corners(points)
+}
+
+/// Builds a mesh from three points per triangle, and numbers equal positions
+fn Mesh.from_corners(points: [Point]) -> Mesh {
+    let seen: Map<(u64, u64, u64), u64> = Map.new()
+    let triangles: Vec<Triangle> = []
+    for t in 0..(points.len() / 3) {
+        let ids: Vec<u64> = []
+        for p in points[(3 * t)..(3 * t + 3)] {
+            // adding zero turns -0 into 0, as both are the same place
+            let key = (std.f64.to_bits(p.x + 0.0), std.f64.to_bits(p.y + 0.0), std.f64.to_bits(p.z + 0.0))
+            let id = seen.lookup(key) ?? seen.len()
+            seen.insert(key, id)
+            ids.push(id)
+        }
+        let a = points[3 * t]
+        let b = points[3 * t + 1]
+        let c = points[3 * t + 2]
+        triangles.push(Triangle {
+            at: [a, b, c], ids: [ids[0], ids[1], ids[2]],
+            low: Point { x: a.x.min(b.x).min(c.x), y: a.y.min(b.y).min(c.y), z: a.z.min(b.z).min(c.z) },
+            high: Point { x: a.x.max(b.x).max(c.x), y: a.y.max(b.y).max(c.y), z: a.z.max(b.z).max(c.z) },
+        })
+    }
+    Mesh { triangles, corners: seen.len() }
+}
+
+/// Corners after a move. The twelve numbers are the images of the axes and of the origin
+fn Mesh.placed(m: Mesh, by: [f64]) -> Vec<Point> requires by.len == 12 {
+    let out: Vec<Point> = []
+    for t in m.triangles { for p in t.at {
+        out.push(Point {
+            x: p.x * by[0] + p.y * by[3] + p.z * by[6] + by[9],
+            y: p.x * by[1] + p.y * by[4] + p.z * by[7] + by[10],
+            z: p.x * by[2] + p.y * by[5] + p.z * by[8] + by[11],
+        })
+    } }
+    out
+}
+
+/// What a slicer needs to know about a file
+@derive(Copy) pub struct Report {
+    pub triangles: u64
+    /// Edges without exactly one triangle in each direction
+    pub bad_edges: u64
+    pub flat: u64
+    /// Triangle pairs that pass through each other
+    pub crossing: u64
+    /// Triangle pairs that share an edge and lie on each other. A wall or gap thinner than the
+    /// file can show looks the same
+    pub folded: u64
+    pub parts: u64
+    /// Points - edges + triangles
+    pub euler: i64
+    pub volume: f64
+    pub low: Point
+    pub high: Point
+}
+
+pub fn Report.is_clean(r: Report) -> bool { r.bad_edges == 0 && r.flat == 0 && r.crossing == 0 && r.folded == 0 && r.volume > 0.0 }
+
+/// Checks a file with all processor cores
+pub fn Mesh.report(m: Mesh) -> Report needs { std.tasks.Tasks } {
+    let tree = Tree.new(m.triangles)
+    let deep = m.grain()
+    let numbers = Vec.from_fn<u64>(m.triangles.len()) { i => i }
+    m.summary(std.tasks.par_map(numbers, { i => tree.crossings(i, deep) }))
+}
+
+/// Checks a file on the calling thread, for callers that already check many files at once
+pub fn Mesh.report_here(m: Mesh) -> Report {
+    let tree = Tree.new(m.triangles)
+    let deep = m.grain()
+    m.summary(Vec.from_fn<(u64, u64)>(m.triangles.len()) { i => tree.crossings(i, deep) })
+}
+
+/// Everything about a file, given the crossings and folds of each triangle
+fn Mesh.summary(m: Mesh, pairs: [(u64, u64)]) -> Report {
+    let sides: Map<(u64, u64), u64> = Map.new()
+    let flat: u64 = 0
+    let six = 0.0
+    let first = m.triangles[0]
+    let low = first.low
+    let high = first.high
+    let parent: Vec<u64> = Vec.from_fn<u64>(m.corners) { i => i }
+    for t in m.triangles {
+        let u = t.at[1].minus(t.at[0])
+        let v = t.at[2].minus(t.at[0])
+        if u.cross(v).len() == 0.0 { flat += 1 }
+        six += t.at[0].minus(first.low).dot(u.cross(v))
+        low = Point { x: low.x.min(t.low.x), y: low.y.min(t.low.y), z: low.z.min(t.low.z) }
+        high = Point { x: high.x.max(t.high.x), y: high.y.max(t.high.y), z: high.z.max(t.high.z) }
+        for k in 0..3 {
+            let key = (t.ids[k], t.ids[(k + 1) % 3])
+            sides.insert(key, (sides.lookup(key) ?? 0) + 1)
+            let a = root(mut parent, key.0)
+            let b = root(mut parent, key.1)
+            parent[a] = b
+        }
+    }
+    let bad: u64 = 0
+    let edges: u64 = 0
+    for key in sides.keys_view() {
+        let n = sides.lookup(key) ?? 0
+        let back = sides.lookup((key.1, key.0)) ?? 0
+        if n != 1 || back != 1 { bad += 1 }
+        if key.0 < key.1 || back == 0 { edges += 1 }
+    }
+    let parts: u64 = 0
+    for i in 0..m.corners { if parent[i] == i { parts += 1 } }
+    let crossing: u64 = 0
+    let folded: u64 = 0
+    for n in pairs {
+        crossing += n.0
+        folded += n.1
+    }
+    Report {
+        triangles: m.triangles.len(), bad_edges: bad, flat, crossing, folded, parts,
+        euler: m.corners.to_i64() - edges.to_i64() + m.triangles.len().to_i64(), volume: six / 6.0, low, high,
+    }
+}
+
+fn root(mut parent: Vec<u64>, i: u64) -> u64 {
+    let k = i
+    while parent[k] != k {
+        parent[k] = parent[parent[k]]
+        k = parent[k]
+    }
+    k
+}
+
+/// Crossings shallower than this do not count, in mm. No printer shows a fiftieth of a micron
+const DEEP: f64 = 2e-5
+
+/// How deep a crossing has to be to count in this file
+///
+/// Far from the origin the 32-bit coordinates get coarser than `DEEP`. Two rounded points can then
+/// be off by a whole step against each other, which says nothing about the shape
+fn Mesh.grain(m: Mesh) -> f64 {
+    let far: f64 = 0.0
+    for t in m.triangles { for p in [t.low, t.high] { far = far.max(p.x.abs()).max(p.y.abs()).max(p.z.abs()) } }
+    // a 32-bit number has 23 bits after the first
+    DEEP.max(far / 8_388_608.0)
+}
+
+/// Prints the corners of crossing pairs, for finding out where a mesh goes wrong
+pub fn Mesh.explain(m: Mesh, most: u64) -> str {
+    let out = ""
+    let shown: u64 = 0
+    let deep = m.grain()
+    for i in 0..m.triangles.len() {
+        for j in (i + 1)..m.triangles.len() {
+            let a = m.triangles[i]
+            let b = m.triangles[j]
+            if a.low.x > b.high.x || b.low.x > a.high.x || a.low.y > b.high.y || b.low.y > a.high.y
+                || a.low.z > b.high.z || b.low.z > a.high.z { continue }
+            let folds = a.folds_onto(b, deep)
+            if !(folds || a.pierced_by(b, deep) || b.pierced_by(a, deep)) { continue }
+            out.push(if folds { "folded\n" } else { "crossing\n" })
+            for t in [a, b] {
+                out.push("  $i/$j")
+                for p in t.at { out.push("  (${std.text.fmt_f64_fixed(p.x, 6)}, ${std.text.fmt_f64_fixed(p.y, 6)}, ${std.text.fmt_f64_fixed(p.z, 6)})") }
+                out.push("\n")
+            }
+            shown += 1
+            if shown == most { return out }
+        }
+    }
+    out
+}
+
+/// Whether an edge of `b` goes through the inside of `a`
+fn Triangle.pierced_by(a: Triangle, b: Triangle, deep: f64) -> bool {
+    let n = a.at[1].minus(a.at[0]).cross(a.at[2].minus(a.at[0]))
+    let size = n.len()
+    if size == 0.0 { return false }
+    for k in 0..3 {
+        let p = b.at[k]
+        let q = b.at[(k + 1) % 3]
+        let dp = p.minus(a.at[0]).dot(n) / size
+        let dq = q.minus(a.at[0]).dot(n) / size
+        if !(dp > deep && dq < -deep || dp < -deep && dq > deep) { continue }
+        let x = p.along(q.minus(p), dp / (dp - dq))
+        let inside = true
+        for e in 0..3 {
+            let d = a.at[(e + 1) % 3].minus(a.at[e])
+            if d.cross(x.minus(a.at[e])).dot(n) / (size * d.len()) <= deep { inside = false }
+        }
+        if inside { return true }
+    }
+    false
+}
+
+/// Whether two triangles share an edge and lie on each other, facing opposite ways
+///
+/// A thin wall or wedge also has faces that nearly oppose each other. Those count as separate once
+/// their far corners are more than `deep` apart
+fn Triangle.folds_onto(a: Triangle, b: Triangle, deep: f64) -> bool {
+    let shared: u64 = 0
+    let tip = b.at[0]
+    for j in 0..3 {
+        let found = false
+        for i in a.ids { if i == b.ids[j] { found = true } }
+        if found { shared += 1 } else { tip = b.at[j] }
+    }
+    if shared < 2 { return false }
+    if shared == 3 { return true }
+    let n = a.at[1].minus(a.at[0]).cross(a.at[2].minus(a.at[0]))
+    let m = b.at[1].minus(b.at[0]).cross(b.at[2].minus(b.at[0]))
+    n.dot(m) < 0.0 && tip.minus(a.at[0]).dot(n).abs() <= deep * n.len()
+}
+
+@derive(Copy) pub struct Deviation { pub samples: u64, pub mean: f64, pub largest: f64, pub at: Point }
+
+/// Distance from points spread over one mesh to the nearest place on the other
+pub fn Mesh.deviation(m: Mesh, other: Mesh, spacing: f64) -> Deviation needs { std.tasks.Tasks } {
+    let tree = Tree.new(other.triangles)
+    let parts = std.tasks.par_map(m.triangles, { t => t.samples(tree, spacing) })
+    let all = Deviation { samples: 0, mean: 0.0, largest: -1.0, at: m.triangles[0].at[0] }
+    let total = 0.0
+    for p in parts {
+        all.samples += p.samples
+        total += p.mean * p.samples.to_f64()
+        if p.largest > all.largest {
+            all.largest = p.largest
+            all.at = p.at
+        }
+    }
+    all.mean = total / all.samples.to_f64()
+    all
+}
+
+fn Triangle.samples(t: Triangle, other: Tree, spacing: f64) -> Deviation {
+    let u = t.at[1].minus(t.at[0])
+    let v = t.at[2].minus(t.at[0])
+    let longest = u.len().max(v.len()).max(v.minus(u).len())
+    let steps = std.f64.ceil(longest / spacing).to_u64()
+    if steps == 0 { steps = 1 }
+    let sum = 0.0
+    let result = Deviation { samples: 0, mean: 0.0, largest: -1.0, at: t.at[0] }
+    let stack: Vec<u64> = []
+    let last = t.at[0]
+    let reach = std.f64.INFINITY
+    for i in 0..=steps {
+        for j in 0..=(steps - i) {
+            let p = t.at[0].along(u, i.to_f64() / steps.to_f64()).along(v, j.to_f64() / steps.to_f64())
+            // the surface can be no farther away than from the last sample plus the step between them
+            let bound = reach + p.minus(last).len() + 1e-9
+            let gap = other.distance2(p, bound * bound, mut stack).sqrt()
+            last = p
+            reach = gap
+            result.samples += 1
+            sum += gap
+            if gap > result.largest {
+                result.largest = gap
+                result.at = p
+            }
+        }
+    }
+    result.mean = sum / result.samples.to_f64()
+    result
+}
+
+/// Squared distance by the regions around a triangle, from "Real-Time Collision Detection" 5.1.5
+pub fn Triangle.distance2(t: Triangle, p: Point) -> f64 {
+    let ab = t.at[1].minus(t.at[0])
+    let ac = t.at[2].minus(t.at[0])
+    let ap = p.minus(t.at[0])
+    let d1 = ab.dot(ap)
+    let d2 = ac.dot(ap)
+    if d1 <= 0.0 && d2 <= 0.0 { return ap.dot(ap) }
+    let bp = p.minus(t.at[1])
+    let d3 = ab.dot(bp)
+    let d4 = ac.dot(bp)
+    if d3 >= 0.0 && d4 <= d3 { return bp.dot(bp) }
+    let vc = d1 * d4 - d3 * d2
+    if vc <= 0.0 && d1 >= 0.0 && d3 <= 0.0 {
+        let e = ap.along(ab, -d1 / (d1 - d3))
+        return e.dot(e)
+    }
+    let cp = p.minus(t.at[2])
+    let d5 = ab.dot(cp)
+    let d6 = ac.dot(cp)
+    if d6 >= 0.0 && d5 <= d6 { return cp.dot(cp) }
+    let vb = d5 * d2 - d1 * d6
+    if vb <= 0.0 && d2 >= 0.0 && d6 <= 0.0 {
+        let e = ap.along(ac, -d2 / (d2 - d6))
+        return e.dot(e)
+    }
+    let va = d3 * d6 - d5 * d4
+    if va <= 0.0 && d4 - d3 >= 0.0 && d5 - d6 >= 0.0 {
+        let e = bp.along(ac.minus(ab), -(d4 - d3) / (d4 - d3 + d5 - d6))
+        return e.dot(e)
+    }
+    let s = 1.0 / (va + vb + vc)
+    let e = ap.along(ab, -vb * s).along(ac, -vc * s)
+    e.dot(e)
+}

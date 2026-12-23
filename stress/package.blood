@@ -1,0 +1,10 @@
+/// `stress`: random hard cases for the mesh Booleans, judged without the kernel's own logic
+Package {
+    name: "stress"
+    version: "0.1.0"
+    entry: "stress.main"
+    deps: [
+        Dep { name: "cad", source: .Path { path: "../cad" } }
+        Dep { name: "check", source: .Path { path: "../check" }, caps: [.Fs, .Stdio, .Env, .Scheduler] }
+    ]
+}

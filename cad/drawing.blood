@@ -1,4 +1,0 @@
-namespace cad
-
-/// The native calls of text and projection. There are none yet beyond the session
-pub bundle DrawingArea = { SessionNative }

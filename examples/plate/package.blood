@@ -1,5 +1,0 @@
-Package {
-    name: "plate"
-    entry: "plate.main"
-    deps: [Dep { name: "cad", source: .Path { path: "../bloodcad/cad" }, allow_ffi: true }]
-}

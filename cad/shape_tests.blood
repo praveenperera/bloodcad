@@ -1,0 +1,164 @@
+namespace cad
+
+test "arc profiles have exact areas" {
+    let pi = std.f64.PI
+    assert near(Loop.circle(3.0)?.area(), 9.0 * pi, 1e-12)
+    assert near(Loop.ellipse(3.0, 2.0)?.moved(Planar.turn(30.0))?.area(), 6.0 * pi, 1e-12)
+    assert near(Loop.rounded_rectangle(10.0, 6.0, 2.0)?.area(), 60.0 - (4.0 - pi) * 4.0, 1e-12)
+    // half disc from a mirrored quarter
+    let p = Path.start(v2(0.0, 0.0))?
+    p.line_to(v2(2.0, 0.0))?
+    p.arc_through(v2(2.0f64.sqrt(), 2.0f64.sqrt()), v2(0.0, 2.0))?
+    assert near(Path.close_mirrored(move p)?.area(), 2.0 * pi, 1e-12)
+}
+
+test "tangent arc leaves along the line" {
+    let p = Path.start(v2(0.0, 0.0))?
+    p.line_to(v2(4.0, 0.0))?
+    p.tangent_arc_to(v2(6.0, 2.0))?
+    let l = Path.close(move p)?
+    let .Arc { center, sweep, .. } = l.curves()[1] else { assert false; return }
+    assert near(center.x, 4.0, 1e-12) && near(center.y, 2.0, 1e-12) && near(sweep, std.f64.HALF_PI, 1e-12)
+}
+
+test "inset moves lines and arcs, and refuses to erase them" {
+    let p = Profile.new(Loop.rounded_rectangle(10.0, 6.0, 2.0)?)?
+    let small = p.inset(0.5)?
+    assert near(small.area(), 45.0 - (4.0 - std.f64.PI) * 2.25, 1e-12)
+    assert (try p.inset(2.0)).err() == .Some(ShapeError.BadInset)
+    let l = Profile.new(Loop.polygon([v2(0.0, 0.0), v2(4.0, 0.0), v2(4.0, 1.0), v2(1.0, 1.0), v2(1.0, 4.0), v2(0.0, 4.0)])?)?
+    assert near(l.inset(0.1)?.area(), 7.0 - 16.0 * 0.1 + 4.0 * 0.01, 1e-12)
+    assert (try l.inset(0.6)).err() == .Some(ShapeError.BadInset) || (try l.inset(0.6)).err() == .Some(ShapeError.SelfCrossing)
+}
+
+test "bad profiles are refused" {
+    let bow = Loop.polygon([v2(0.0, 0.0), v2(2.0, 2.0), v2(2.0, 0.0), v2(0.0, 2.0)])?
+    assert (try Profile.new(bow)).err() == .Some(ShapeError.SelfCrossing)
+    let square = Loop.rectangle(4.0, 4.0)?
+    let outside = Loop.circle(1.0)?.moved(Planar.shift(9.0, 0.0))?
+    assert (try Profile.with_holes(square, [outside])).err() == .Some(ShapeError.StrayHole)
+    assert (try Profile.with_holes(square, [Loop.circle(2.0)?])).err() == .Some(ShapeError.SelfCrossing)
+    assert (try Profile.with_holes(square, [Loop.circle(1.5)?, Loop.circle(0.5)?])).err() == .Some(ShapeError.StrayHole)
+    assert (try Loop.rounded_rectangle(4.0, 4.0, 2.5)).err() == .Some(ShapeError.Degenerate)
+    assert (try Loop.circle(std.f64.INFINITY)).err() == .Some(ShapeError.NotFinite)
+    assert (try Tolerance.new(0.0, 5.0)).err() == .Some(ShapeError.BadTolerance)
+    let p = Path.start(v2(0.0, 0.0))?
+    assert (try p.arc_through(v2(1.0, 0.0), v2(2.0, 0.0))).err() == .Some(ShapeError.StraightArc)
+    assert (try p.line_to(v2(0.0, 0.0))).err() == .Some(ShapeError.Degenerate)
+}
+
+test "facets stay within the tolerance of the circle" {
+    let t = Tolerance.new(0.02, 30.0)?
+    let n = Curve.facets(Loop.circle(10.0)?.curves()[0], t)
+    let gap = 10.0 * (1.0 - std.f64.cos(std.f64.HALF_PI / n.to_f64() / 2.0))
+    assert gap <= 0.02 && n < 20
+}
+
+test "beveled plate" {
+    let s = extrude_beveled(Profile.new(Loop.rectangle(10.0, 8.0)?)?, 3.0, 0.5, Tolerance.standard())?
+    // two frusta around a straight middle
+    let end = 0.5 / 3.0 * (80.0 + 63.0 + (80.0f64 * 63.0).sqrt())
+    assert near(s.volume(), 160.0 + 2.0 * end, 0.01)
+    assert (try extrude_beveled(Profile.new(Loop.rectangle(10.0, 8.0)?)?, 1.0, 0.5, Tolerance.standard())).err() == .Some(ShapeError.EdgeTooLarge)
+}
+
+test "chamfer and fillet take the right amount off a block edge" {
+    let b = block(10.0, 8.0, 6.0)?
+    let edge = v3(5.0, 4.0, 1.0)
+    let flat = chamfer_edge(b, edge, 1.0)?
+    assert near(flat.volume(), 480.0 - 3.0, 1e-9) && sound(flat) && flat.euler() == 2
+    let round = fillet_edge(b, edge, 1.0, Tolerance.new(0.0001, 2.0)?)?
+    assert near(round.volume(), 480.0 - 6.0 * (1.0 - std.f64.PI / 4.0), 1e-3) && sound(round)
+    // a second one across the end of the first
+    let both = fillet_edge(round, v3(0.0, 4.0, 3.0), 1.0, Tolerance.standard())?
+    assert sound(both) && both.euler() == 2 && both.volume() < round.volume()
+    assert (try chamfer_edge(b, v3(0.0, 0.0, 3.0), 1.0)).err() == .Some(ShapeError.NoSuchEdge)
+    assert (try chamfer_edge(b, edge, 9.0)).err() == .Some(ShapeError.EdgeTooLarge)
+}
+
+test "chamfer refuses inside corners and blocked ends" {
+    let step = union(block(10.0, 10.0, 2.0)?, block(4.0, 10.0, 6.0)?.moved(Affine.shift(v3(-3.0, 0.0, 2.0))))
+    assert (try chamfer_edge(step, v3(-1.0, 0.0, 1.0), 0.5)).err() == .Some(ShapeError.NoSuchEdge)
+    // the side edge of the slab runs into the wall of the upper block
+    let post = union(block(10.0, 10.0, 2.0)?, block(4.0, 12.0, 6.0)?.moved(Affine.shift(v3(-3.0, 0.0, 2.0))))
+    assert (try chamfer_edge(post, v3(2.0, 5.0, 1.0), 0.5)).err() == .Some(ShapeError.EdgeTooLarge)
+}
+
+test "fit proves a gap, measures an overlap, and admits what it cannot tell" {
+    let a = cube(2.0, 0.0, 0.0, 0.0)?
+    let .Overlaps(volume) = fit(a, cube(2.0, 1.5, 0.0, 0.0)?) else { assert false; return }
+    assert near(volume, 2.0, 1e-9)
+    let .Apart(gap) = fit(a, cube(2.0, 5.0, 6.0, 0.0)?) else { assert false; return }
+    assert near(gap, 5.0, 1e-12)
+    let tilted = cube(1.0, 0.0, 0.0, 0.0)?.moved(Affine.turn_y(45.0)).moved(Affine.shift(v3(3.0, 0.0, 0.0)))
+    let .Apart(edge) = fit(a, tilted) else { assert false; return }
+    assert near(edge, 2.0 - 0.5f64.sqrt(), 1e-12)
+    // contact, and an overlap of a hundredth of a micron that Booleans drop as a speck
+    assert fit(a, cube(2.0, 2.0, 0.5, 0.0)?) is .Unclear
+    assert intersect(a, cube(2.0, 1.99999, 0.5, 0.0)?) is .None
+    assert fit(a, cube(2.0, 1.99999, 0.5, 0.0)?) is .Unclear
+    let .Apart(hair) = fit(a, cube(2.0, 2.00001, 0.5, 0.0)?) else { assert false; return }
+    assert near(hair, 1e-5, 1e-12)
+}
+
+test "fit looks inside: a core overlaps, the same core in a cavity is apart" {
+    let shell = cube(6.0, 0.0, 0.0, 0.0)?
+    let core = cube(2.0, 0.0, 0.0, 0.0)?
+    let .Overlaps(volume) = fit(shell, core) else { assert false; return }
+    assert near(volume, 8.0, 1e-9)
+    let .Overlaps(other) = fit(core, shell) else { assert false; return }
+    assert near(other, 8.0, 1e-9)
+    let .Apart(gap) = fit(cut(shell, cube(4.0, 0.0, 0.0, 0.0)?)?, core) else { assert false; return }
+    assert near(gap, 1.0, 1e-12)
+    // a rod through a plate crosses it without a corner of one inside the other
+    let .Overlaps(rod) = fit(block(8.0, 8.0, 1.0)?, block(1.0, 1.0, 9.0)?) else { assert false; return }
+    assert near(rod, 1.0, 1e-9)
+}
+
+test "sketch rules find a right triangle" {
+    let s = Sketch.new()
+    let a = s.pin(0.1, -0.1)
+    let b = s.pin(3.0, 0.4)
+    let c = s.pin(0.3, 2.0)
+    s.require(.At { pin: a, place: v2(0.0, 0.0) })
+    s.require(.Horizontal { a, b })
+    s.require(.Distance { a, b, length: 4.0 })
+    s.require(.Angle { a, b, c: a, d: c, degrees: 90.0 })
+    let loose = s.solve()?
+    assert loose.freedom == 1
+    s.require(.Distance { a: b, b: c, length: 5.0 })
+    let done = s.solve()?
+    assert done.freedom == 0
+    assert near(done.place(b).x, 4.0, 1e-8) && near(done.place(c).y, 3.0, 1e-8) && near(done.place(c).x, 0.0, 1e-8)
+    s.require(.Distance { a, b: c, length: 1.0 })
+    assert (try s.solve()).err() == .Some(SketchError.Conflict)
+}
+
+test "sketch rules for lines, lengths and verticals" {
+    let s = Sketch.new()
+    let a = s.pin(0.0, 0.0)
+    let b = s.pin(6.0, 1.0)
+    let m = s.pin(2.0, 2.0)
+    let top = s.pin(3.0, 3.0)
+    s.require(.At { pin: a, place: v2(0.0, 0.0) })
+    s.require(.At { pin: b, place: v2(6.0, 0.0) })
+    s.require(.OnLine { pin: m, a, b })
+    s.require(.EqualLength { a, b: m, c: m, d: b })
+    s.require(.Vertical { a: m, b: top })
+    s.require(.Distance { a: m, b: top, length: 2.0 })
+    let done = s.solve()?
+    assert near(done.place(m).x, 3.0, 1e-8) && near(done.place(m).y, 0.0, 1e-8)
+    assert near(done.place(top).x, 3.0, 1e-8) && near(done.place(top).y, 2.0, 1e-8)
+}
+
+test "bed contact and overhang of a table and a wedge" {
+    // a slab on one leg: only the leg touches the bed, the rest of the slab hangs
+    let slab = block(10.0, 10.0, 2.0)?.moved(Affine.shift(v3(0.0, 0.0, 6.0)))
+    let table = union(slab, block(4.0, 4.0, 5.0)?.moved(Affine.shift(v3(0.0, 0.0, 2.5))))
+    assert near(table.bed_contact(), 16.0, 1e-9) && near(table.overhang(45.0), 84.0, 1e-9)
+    // a face 60 degrees from level holds itself, and counts only for a stricter limit
+    let side = Profile.new(Loop.polygon([v2(0.0, 0.0), v2(3.0, 0.0), v2(3.0 + 3.0f64.sqrt(), 3.0), v2(0.0, 3.0)])?)?
+    let wedge = extrude(side, 2.0, Tolerance.standard())?.moved(Affine.turn_x(90.0))
+    assert near(wedge.bed_contact(), 6.0, 1e-9) && wedge.overhang(45.0) == 0.0
+    assert near(wedge.overhang(70.0), 2.0 * 12.0f64.sqrt(), 1e-9)
+}

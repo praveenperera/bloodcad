@@ -1,0 +1,130 @@
+namespace cad
+
+/// A straight convex edge between two flat faces
+///
+/// `into_a` and `into_b` run along the faces, square to the edge. `along` runs from `from` to `to`
+@derive(Copy) struct Ridge { from: V3, to: V3, along: V3, normal_a: V3, into_a: V3, into_b: V3, normal_b: V3 }
+
+/// How far from an edge the picked place may be
+const PICK: f64 = 0.01
+
+/// Finds the whole straight edge that passes `at`
+fn Solid.ridge(s: Solid, at: V3) -> Ridge fails { ShapeError } {
+    let best: Option<u64> = .None
+    let nearest = PICK
+    for h in 0..s.corners.len() {
+        if h > s.pair[h] || !s.is_convex(h) { continue }
+        let a = s.corner(h)
+        let d = s.corner(after(h)).minus(a)
+        let t = std.f64.clamp(at.minus(a).dot(d) / d.dot(d), 0.0, 1.0)
+        let gap = at.minus(a.plus(d.times(t))).len()
+        if gap < nearest {
+            nearest = gap
+            best = .Some(h)
+        }
+    }
+    let .Some(h) = best else { fail .NoSuchEdge }
+    let origin = s.corner(h)
+    let along = s.corner(after(h)).minus(origin).unit()
+    let na = s.normal(h / 3).unit()
+    let nb = s.normal(s.pair[h] / 3).unit()
+    // the mesh may break one edge into pieces, so gather those between the same two planes
+    let pieces: Vec<(f64, f64)> = []
+    for k in 0..s.corners.len() {
+        let a = s.corner(k).minus(origin)
+        let b = s.corner(after(k)).minus(origin)
+        if a.cross(along).len() > LEVEL || b.cross(along).len() > LEVEL || a.dot(along) >= b.dot(along) { continue }
+        if s.normal(k / 3).unit().dot(na) < 1.0 - 1e-9 || s.normal(s.pair[k] / 3).unit().dot(nb) < 1.0 - 1e-9 { continue }
+        pieces.push((a.dot(along), b.dot(along)))
+    }
+    pieces.sort_by { a, b => if a.0 < b.0 { Ordering.Less } else if a.0 > b.0 { Ordering.Greater } else { Ordering.Equal } }
+    let place = at.minus(origin).dot(along)
+    let low = pieces[0].0
+    let high = pieces[0].1
+    for p in pieces {
+        if p.0 > high + LEVEL {
+            if place <= high + PICK { break }
+            low = p.0
+        }
+        high = p.1
+    }
+    Ridge {
+        from: origin.plus(along.times(low)), to: origin.plus(along.times(high)), along,
+        normal_a: na, into_a: na.cross(along), into_b: along.cross(nb), normal_b: nb,
+    }
+}
+
+/// Whether the two triangles at side `h` form an outward edge of at least one degree
+fn Solid.is_convex(s: Solid, h: u64) -> bool {
+    let na = s.normal(h / 3).unit()
+    let nb = s.normal(s.pair[h] / 3).unit()
+    na.cross(nb).dot(s.corner(after(h)).minus(s.corner(h)).unit()) > 0.017
+}
+
+/// Whether `p` lies on a triangle that faces `normal`
+fn Solid.has_face_at(s: Solid, p: V3, normal: V3) -> bool {
+    for t in 0..s.triangle_count() {
+        if s.normal(t).unit().dot(normal) < 1.0 - 1e-9 { continue }
+        if point_gap2(p, s.corner(3 * t), s.corner(3 * t + 1), s.corner(3 * t + 2)) < LEVEL * LEVEL * 4.0 { return true }
+    }
+    false
+}
+
+/// Replaces the straight edge at `at` by a flat face that reaches `size` into both neighbors
+///
+/// Works on convex edges between flat faces that are at least `size` wide along the whole edge.
+/// The tool runs straight on past both ends for a length of `size`, and must be clear of the solid
+/// after that. So it passes over a corner that was cut before, and also through a wall thinner than
+/// `size` that stands at the end
+pub fn chamfer_edge(s: Solid, at: V3, size: f64) -> Solid fails { ShapeError } {
+    if !(size > SPECK) { fail .Degenerate }
+    let r = s.ridge(at)?
+    let c = r.into_a.dot(r.into_b)
+    let n = r.into_b.minus(r.into_a.times(c)).len()
+    let p = Path.start(v2(size, 0.0))?
+    p.line_to(v2(size * c, size * n))?
+    shave(s, r, move p, size, Tolerance.standard())?
+}
+
+/// Rounds the straight edge at `at` with a circular arc that touches both faces
+///
+/// The same limits as for `chamfer_edge` apply to the width that the arc takes up
+pub fn fillet_edge(s: Solid, at: V3, radius: f64, tolerance: Tolerance) -> Solid fails { ShapeError } {
+    if !(radius > SPECK) { fail .Degenerate }
+    let r = s.ridge(at)?
+    let angle = std.f64.acos(std.f64.clamp(r.into_a.dot(r.into_b), -1.0, 1.0))
+    let size = radius / std.f64.tan(angle / 2.0)
+    let (sin, cos) = std.f64.sin_cos(angle)
+    let (half_sin, half_cos) = std.f64.sin_cos(angle / 2.0)
+    // the arc comes closest to the edge on the line that halves the corner
+    let reach = radius / half_sin - radius
+    let p = Path.start(v2(size, 0.0))?
+    p.arc_through(v2(reach * half_cos, reach * half_sin), v2(size * cos, size * sin))?
+    shave(s, r, move p, size, tolerance)?
+}
+
+/// Cuts along a ridge. `edge` runs from one face to the other in the plane square to the ridge
+fn shave(s: Solid, r: Ridge, move edge: Path, size: f64, tolerance: Tolerance) -> Solid fails { ShapeError } {
+    for t in [0.0f64, 0.25, 0.5, 0.75, 1.0] {
+        let p = r.from.plus(r.to.minus(r.from).times(t))
+        if !s.has_face_at(p.plus(r.into_a.times(size)), r.normal_a) { fail .EdgeTooLarge }
+        if !s.has_face_at(p.plus(r.into_b.times(size)), r.normal_b) { fail .EdgeTooLarge }
+    }
+    // the tool closes outside the solid
+    let past = size / 4.0
+    let x = r.into_a
+    let y = r.into_b.minus(x.times(x.dot(r.into_b))).unit()
+    let out = v2(1.0 + x.dot(r.into_b), y.dot(r.into_b))
+    edge.line_to(out.times(-past / out.len()))?
+    let profile = Profile.new(Path.close(move edge)?)?
+    let z = x.cross(y)
+    let ahead = z.dot(r.along) > 0.0
+    let start = if ahead { r.from } else { r.to }
+    let length = r.to.minus(r.from).len()
+    for end in [-size - past, length + size] {
+        let clear = extrude(profile, past, tolerance)?.moved(Affine.from_columns(x, y, z, start.plus(z.times(end)))?)
+        if intersect(s, clear) is .Some(_) { fail .EdgeTooLarge }
+    }
+    let tool = extrude(profile, length + 2.0 * size, tolerance)?
+    cut(s, tool.moved(Affine.from_columns(x, y, z, start.minus(z.times(size)))?))?
+}

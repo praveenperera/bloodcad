@@ -1,0 +1,93 @@
+namespace stress
+
+const USAGE: str = "usage: stress FAMILY|all FIRST_SEED COUNT | stress save FAMILY SEED OUT_DIR"
+
+/// The outcome of one seed. `None` means the shapes themselves could not be built
+struct Outcome { seed: u64, verdict: Option<Verdict> }
+
+fn attempt(family: Family, seed: u64) -> Outcome {
+    let verdict: Option<Verdict> = if (try build(family, seed)).ok() is .Some(c) { .Some(judge(c, seed)) } else { .None }
+    Outcome { seed, verdict }
+}
+
+fn label(f: Fault) -> str {
+    match f {
+        .Volume => "volume"
+        .Membership => "membership"
+        .Open => "open"
+        .Crossing => "crossing"
+        .Folded => "folded"
+        .Export => "export"
+    }
+}
+
+fn find_family(name: str) -> Option<Family> {
+    for f in FAMILIES { if f.0 == name { return .Some(f.1) } }
+    .None
+}
+
+/// Runs one family and prints a line per faulty seed. Returns the number of faulty seeds
+fn campaign(name: str, family: Family, first: u64, count: u64) -> u64
+needs { std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    let seeds = Vec.from_fn<u64>(count) { i => first + i }
+    let outcomes = std.tasks.par_map_dynamic(seeds, 4, { s => attempt(family, s) })
+    let bad: u64 = 0
+    let unbuilt: u64 = 0
+    let samples: u64 = 0
+    let touching: u64 = 0
+    for o in outcomes {
+        let .Some(v) = o.verdict else {
+            unbuilt += 1
+            continue
+        }
+        samples += v.samples
+        touching += v.touching
+        if v.faults.len() == 0 { continue }
+        bad += 1
+        let list = std.text.join([" ${f.0}:${label(f.1)}" for f in v.faults], "")
+        if bad <= 12 { std.sys.Stdio.write_out("  $name ${o.seed}$list\n")? }
+    }
+    std.sys.Stdio.write_out("$name: $count cases, $bad faulty, $unbuilt not built, $samples points checked, $touching results touch themselves\n")?
+    bad
+}
+
+fn run(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.tasks.Tasks }
+fails { std.sys.IoError, std.Malformed, std.Overflow } {
+    if args.len() == 4 && args[0] == "save" {
+        let .Some(family) = find_family(args[1]) else { return usage() }
+        let seed = std.num.parse_u64(args[2])?
+        let .Ok(c) = (try build(family, seed)) else { return usage() }
+        std.sys.Fs.make_dir_all(args[3])?
+        let parts = [
+            ("p", Option.Some(c.p.clone())), ("q", Option.Some(c.q.clone())), ("union", Option.Some(cad.union(c.p, c.q))),
+            ("cut", (try cad.cut(c.p, c.q)).ok()), ("intersect", cad.intersect(c.p, c.q)),
+        ]
+        for p in parts {
+            let .Some(s) = p.1 else { continue }
+            if (try s.to_stl()).ok() is .Some(bytes) { std.sys.Fs.write_atomic(std.path.join(args[3], "${p.0}.stl"), bytes)? }
+        }
+        return 0
+    }
+    if args.len() != 3 { return usage() }
+    let first = std.num.parse_u64(args[1])?
+    let count = std.num.parse_u64(args[2])?
+    let bad: u64 = 0
+    let known = false
+    for f in FAMILIES {
+        if args[0] == "all" || args[0] == f.0 {
+            known = true
+            bad += campaign(f.0, f.1, first, count)?
+        }
+    }
+    if !known { return usage() }
+    if bad == 0 { 0 } else { 1 }
+}
+
+fn usage() -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln(USAGE)
+    2
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.Overflow } {
+    provide { std.tasks.PoolTasks } { run(std.os.args())? }
+}

@@ -1,0 +1,211 @@
+{
+  "format": "printable-parts",
+  "version": 1,
+  "model": "doll-bassinet",
+  "unit": "mm",
+  "parameters": {
+    "inside_length_mm": 250.8,
+    "rim_width_mm": 160.0,
+    "clearance_mm": 0.25,
+    "chord_mm": 0.01
+  },
+  "bed_mm": {
+    "width": 256.0,
+    "depth": 256.0
+  },
+  "parts": [
+    {
+      "id": "basket",
+      "mesh": "parts/basket.stl",
+      "sha256": "92002b8c916bc92daa8d08bf8f734706623093934573164b46a06e7ed068cd10",
+      "triangles": 6740,
+      "volume_mm3": 269180.7262,
+      "low_mm": {
+        "x": -127.2,
+        "y": -80.0,
+        "z": 0.0
+      },
+      "high_mm": {
+        "x": 127.2,
+        "y": 80.0,
+        "z": 54.0
+      },
+      "bed_contact_mm2": 29499.3215,
+      "overhang_45_mm2": 11.362,
+      "print_transform": [
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "assembly_transform": [
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        0.0,
+        96.0
+      ]
+    },
+    {
+      "id": "frame-left",
+      "mesh": "parts/frame-left.stl",
+      "sha256": "fc5f66c8303477694f8084b08ba852926ccbb204bf52ece909734c61ac09af8b",
+      "triangles": 1648,
+      "volume_mm3": 54559.3662,
+      "low_mm": {
+        "x": -90.997,
+        "y": -68.1411,
+        "z": 0.0
+      },
+      "high_mm": {
+        "x": 90.997,
+        "y": 68.141,
+        "z": 10.0
+      },
+      "bed_contact_mm2": 4530.811,
+      "overhang_45_mm2": 639.7927,
+      "print_transform": [
+        -1.0,
+        0.0,
+        0.0,
+        0.0,
+        -1.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        -9.0,
+        57.649481726339,
+        0.0
+      ],
+      "assembly_transform": [
+        0.0,
+        -1.0,
+        0.0,
+        0.382683432365,
+        0.0,
+        0.923879532511,
+        -0.923879532511,
+        0.0,
+        0.382683432365,
+        -101.070970239315,
+        0.0,
+        59.586582838175
+      ]
+    },
+    {
+      "id": "frame-right",
+      "mesh": "parts/frame-right.stl",
+      "sha256": "fc5f66c8303477694f8084b08ba852926ccbb204bf52ece909734c61ac09af8b",
+      "triangles": 1648,
+      "volume_mm3": 54559.3662,
+      "low_mm": {
+        "x": -90.997,
+        "y": -68.1411,
+        "z": 0.0
+      },
+      "high_mm": {
+        "x": 90.997,
+        "y": 68.141,
+        "z": 10.0
+      },
+      "bed_contact_mm2": 4530.811,
+      "overhang_45_mm2": 639.7927,
+      "print_transform": [
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        9.0,
+        -57.649481726339,
+        0.0
+      ],
+      "assembly_transform": [
+        0.0,
+        1.0,
+        0.0,
+        -0.382683432365,
+        0.0,
+        0.923879532511,
+        0.923879532511,
+        0.0,
+        0.382683432365,
+        101.070970239315,
+        0.0,
+        59.586582838175
+      ]
+    }
+  ],
+  "plates": [
+    {
+      "number": 1,
+      "name": "basket",
+      "parts": [
+        "basket"
+      ],
+      "size_mm": {
+        "x": 254.4,
+        "y": 160.0,
+        "z": 54.0
+      },
+      "margin_mm": {
+        "left": 0.8,
+        "right": 0.8,
+        "front": 48.0,
+        "back": 48.0
+      },
+      "smallest_margin_mm": 0.8,
+      "smallest_part_gap_mm": null
+    },
+    {
+      "number": 2,
+      "name": "frames",
+      "parts": [
+        "frame-left",
+        "frame-right"
+      ],
+      "size_mm": {
+        "x": 199.994,
+        "y": 251.5812,
+        "z": 10.0
+      },
+      "margin_mm": {
+        "left": 28.003,
+        "right": 28.003,
+        "front": 2.2094,
+        "back": 2.2094
+      },
+      "smallest_margin_mm": 2.2094,
+      "smallest_part_gap_mm": 5.3342
+    }
+  ],
+  "fit": {
+    "tab_clearance_mm": 0.25,
+    "measured_left_mm": 0.25,
+    "measured_right_mm": 0.25
+  },
+  "notes": [
+    "Plate 1 (basket) leaves 0.8 mm to the edge of the bed, so a brim or skirt may not fit",
+    "Plate 2 (frames) leaves 2.2 mm to the edge of the bed, so a brim or skirt may not fit"
+  ]
+}

@@ -1,17 +1,195 @@
 namespace cad
 
-/// The calls in `bridge/sketch.h`
-pub extern service SketchNative {
-    priv fn outline(session: u64, curves: [f64], plane: [f64], mut out: u64) -> i32 = "bc_outline"
+/// A point of a `Sketch`. Only valid in the sketch that made it
+@derive(Copy, Eq) pub struct Pin { priv index: u64 }
+
+/// A condition between points of a sketch. Lengths in mm, angles in degrees
+@derive(Copy) pub enum Rule {
+    At { pin: Pin, place: V2 }
+    Horizontal { a: Pin, b: Pin }
+    Vertical { a: Pin, b: Pin }
+    Distance { a: Pin, b: Pin, length: f64 }
+    /// `pin` lies on the endless line through `a` and `b`
+    OnLine { pin: Pin, a: Pin, b: Pin }
+    EqualLength { a: Pin, b: Pin, c: Pin, d: Pin }
+    /// Counterclockwise angle from the direction a-b to the direction c-d
+    Angle { a: Pin, b: Pin, c: Pin, d: Pin, degrees: f64 }
 }
 
-/// Draws a profile on a plane
-pub fn Kernel.outline(k: Kernel, profile: Profile, on: Plane) -> Shape<Outline> needs { Native } fails { KernelError } {
-    let id: u64 = 0
-    let plane = encode_plane(on)
-    check(SketchNative.outline(k.session, encode_profile(profile), plane, mut id), "outline")?
-    Shape { id }
+@derive(Copy, Eq, std.Show) pub enum SketchError {
+    NotFinite
+    /// A rule names a point of another sketch
+    UnknownPin
+    /// No position near the starting guess meets all rules
+    Conflict
 }
 
-/// The native calls of curves and sketches
-pub bundle SketchArea = { SessionNative, SketchNative }
+/// Points at a starting guess with rules for their final place
+pub struct Sketch { priv pins: Vec<V2>, priv rules: Vec<Rule> }
+
+/// Positions that meet every rule. `freedom` counts the directions the rules leave open
+pub struct Solved { priv pins: Vec<V2>, pub freedom: u64 }
+
+/// Largest error of a rule in a solved sketch, in mm or radians
+const MET: f64 = 1e-9
+
+pub fn Sketch.new() -> Sketch { Sketch { pins: [], rules: [] } }
+
+/// Adds a point near its expected place
+pub fn Sketch.pin(mut s: Sketch, x: f64, y: f64) -> Pin {
+    s.pins.push(v2(x, y))
+    Pin { index: s.pins.len() - 1 }
+}
+
+pub fn Sketch.require(mut s: Sketch, rule: Rule) { s.rules.push(rule) }
+
+pub fn Solved.place(s: Solved, pin: Pin) -> V2 { s.pins[pin.index] }
+
+fn Rule.pins(r: Rule) -> Vec<u64> {
+    match r {
+        .At { pin, .. } => [pin.index]
+        .Horizontal { a, b } => [a.index, b.index]
+        .Vertical { a, b } => [a.index, b.index]
+        .Distance { a, b, .. } => [a.index, b.index]
+        .OnLine { pin, a, b } => [pin.index, a.index, b.index]
+        .EqualLength { a, b, c, d } => [a.index, b.index, c.index, d.index]
+        .Angle { a, b, c, d, .. } => [a.index, b.index, c.index, d.index]
+    }
+}
+
+/// Distance of the current places from meeting the rule
+fn Rule.errors(r: Rule, at: [V2]) -> Vec<f64> {
+    match r {
+        .At { pin, place } => [at[pin.index].x - place.x, at[pin.index].y - place.y]
+        .Horizontal { a, b } => [at[b.index].y - at[a.index].y]
+        .Vertical { a, b } => [at[b.index].x - at[a.index].x]
+        .Distance { a, b, length } => [at[b.index].minus(at[a.index]).len() - length]
+        .OnLine { pin, a, b } => [left_of(at[a.index], at[b.index], at[pin.index])]
+        .EqualLength { a, b, c, d } =>
+            [at[b.index].minus(at[a.index]).len() - at[d.index].minus(at[c.index]).len()]
+        .Angle { a, b, c, d, degrees } => {
+            let u = at[b.index].minus(at[a.index])
+            let v = at[d.index].minus(at[c.index])
+            let (s, k) = sin_cos_degrees(degrees)
+            let turned = v2(u.x * k - u.y * s, u.x * s + u.y * k)
+            [std.f64.atan2(turned.cross(v), turned.dot(v))]
+        }
+    }
+}
+
+fn Sketch.errors(s: Sketch, at: [V2]) -> Vec<f64> {
+    let all: Vec<f64> = []
+    for r in s.rules { for e in r.errors(at) { all.push(e) } }
+    all
+}
+
+fn square_sum(xs: [f64]) -> f64 {
+    let sum = 0.0
+    for x in xs { sum += x * x }
+    sum
+}
+
+/// Slope of every error with respect to every coordinate, one row per error
+fn Sketch.slopes(s: Sketch, at: [V2]) -> Vec<Vec<f64>> {
+    let rows: Vec<Vec<f64>> = []
+    let step = 1e-6
+    let moved = at.to_vec()
+    for r in s.rules {
+        let first = rows.len()
+        for _ in r.errors(at) { rows.push(Vec.filled(2 * at.len(), 0.0)) }
+        for p in r.pins() {
+            for axis in 0..2 {
+                let d = if axis == 0 { v2(step, 0.0) } else { v2(0.0, step) }
+                moved[p] = at[p].plus(d)
+                let high = r.errors(moved)
+                moved[p] = at[p].minus(d)
+                let low = r.errors(moved)
+                moved[p] = at[p]
+                // a pin can appear twice in one rule, the second visit gives the same slope
+                for i in 0..high.len() { rows[first + i][2 * p + axis] = (high[i] - low[i]) / (2.0 * step) }
+            }
+        }
+    }
+    rows
+}
+
+/// Moves the points until every rule holds, starting from the guesses
+///
+/// Damped least squares. With several solutions it finds one near the guess. Built for sketches of
+/// up to a few dozen points, as each step solves a dense system
+pub fn Sketch.solve(s: Sketch) -> Solved fails { SketchError } {
+    for p in s.pins { if !p.is_finite() { fail .NotFinite } }
+    for r in s.rules { for i in r.pins() { if i >= s.pins.len() { fail .UnknownPin } } }
+    let at = s.pins.clone()
+    let errors = s.errors(at)
+    if !std.f64.is_finite(square_sum(errors)) { fail .NotFinite }
+    let damping = 1e-3
+    for _ in 0..200 {
+        if square_sum(errors) <= MET * MET * 1e-4 { break }
+        let slopes = s.slopes(at)
+        let n = 2 * at.len()
+        let normal: Vec<Vec<f64>> = []
+        for i in 0..n {
+            let row: Vec<f64> = Vec.filled(n + 1, 0.0)
+            for k in 0..slopes.len() {
+                if slopes[k][i] == 0.0 { continue }
+                for j in 0..n { row[j] += slopes[k][i] * slopes[k][j] }
+                row[n] -= slopes[k][i] * errors[k]
+            }
+            row[i] += damping
+            normal.push(row)
+        }
+        let step = solve_dense(move normal)
+        let tried = [at[i].plus(v2(step[2 * i], step[2 * i + 1])) for i in 0..at.len()]
+        let next = s.errors(tried)
+        if square_sum(next) < square_sum(errors) {
+            at = tried
+            errors = next
+            damping = (damping / 10.0).max(1e-14)
+        } else {
+            damping *= 10.0
+            if damping > 1e12 { break }
+        }
+    }
+    for e in errors { if !(e.abs() <= MET) { fail .Conflict } }
+    let freedom = 2 * at.len() - rank(s.slopes(at))
+    Solved { pins: at, freedom }
+}
+
+/// Solves a positive definite system. The last column holds the right side
+fn solve_dense(move m: Vec<Vec<f64>>) -> Vec<f64> {
+    let n = m.len()
+    for i in 0..n {
+        for k in (i + 1)..n {
+            let f = m[k][i] / m[i][i]
+            if f == 0.0 { continue }
+            for j in i..=n { m[k][j] -= f * m[i][j] }
+        }
+    }
+    let x: Vec<f64> = Vec.filled(n, 0.0)
+    for back in 0..n {
+        let i = n - 1 - back
+        let sum = m[i][n]
+        for j in (i + 1)..n { sum -= m[i][j] * x[j] }
+        x[i] = sum / m[i][i]
+    }
+    x
+}
+
+/// Number of independent rows
+fn rank(move m: Vec<Vec<f64>>) -> u64 {
+    let found: u64 = 0
+    if m.len() == 0 { return 0 }
+    for column in 0..m[0].len() {
+        let best = found
+        for i in found..m.len() { if m[i][column].abs() > m[best][column].abs() { best = i } }
+        if found == m.len() || m[best][column].abs() < 1e-6 { continue }
+        m.swap(found, best)
+        for i in (found + 1)..m.len() {
+            let f = m[i][column] / m[found][column]
+            for j in column..m[i].len() { m[i][j] -= f * m[found][j] }
+        }
+        found += 1
+    }
+    found
+}

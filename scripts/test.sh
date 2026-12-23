@@ -1,14 +1,16 @@
 #!/bin/sh
-# runs every check: Blood tests, compiler checks, lint, and the brepjs comparison
+# runs the Blood checks, lint and tests, and checks a bassinet of each size
 set -eu
 cd "$(dirname "$0")/.."
-./scripts/setup.sh
 . ./scripts/env.sh
+mkdir -p build
 blood check
 blood lint
-blood test --release
-./scripts/test-outside.sh
-./scripts/example.sh bassinet
-[ -d verify/node_modules ] || npm --prefix verify ci
-verify/node_modules/.bin/tsc -p verify
-verify/node_modules/.bin/node verify/bassinet.ts out/bassinet
+blood test
+blood build bassinet.main --dev -o build/bassinet
+blood build check.main --release -o build/check
+for width in 170 160; do
+  ./build/bassinet "out/bassinet-$width" --rim-width "$width"
+  ./build/check parts "out/bassinet-$width"
+  cmp "out/bassinet-$width/parts.json" "examples/bassinet/bassinet-$width.json"
+done

@@ -1,0 +1,29 @@
+namespace cad
+
+/// How far a face may be off the bed and still count as lying on it
+const ON_BED: f64 = 1e-6
+
+/// Area that rests on a print bed at z = 0
+pub fn Solid.bed_contact(s: Solid) -> f64 {
+    let sum: f64 = 0.0
+    for t in 0..s.triangle_count() { if s.rests(t) { sum += s.normal(t).len() / 2.0 } }
+    sum
+}
+
+/// Area of the faces above the bed that look down and lie within `degrees` of level
+///
+/// Slicers support such faces by default. Short bridges count too, although they print without help
+pub fn Solid.overhang(s: Solid, degrees: f64) -> f64 {
+    let limit = sin_cos_degrees(degrees).1
+    let sum: f64 = 0.0
+    for t in 0..s.triangle_count() {
+        let n = s.normal(t)
+        if !s.rests(t) && -n.z > limit * n.len() { sum += n.len() / 2.0 }
+    }
+    sum
+}
+
+fn Solid.rests(s: Solid, t: u64) -> bool {
+    for h in (3 * t)..(3 * t + 3) { if s.corner(h).z.abs() > ON_BED { return false } }
+    true
+}

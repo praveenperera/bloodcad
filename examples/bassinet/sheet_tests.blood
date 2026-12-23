@@ -1,0 +1,40 @@
+namespace bassinet
+
+fn sheet_for(rim_width: f64) -> Sheet fails { cad.ShapeError, cad.StlError, DimensionError, DesignError } {
+    let d = Design.new(Dimensions.new(250.8, rim_width, 0.25)?, coarse()?)?
+    let meshes: Vec<Vec<u8>> = []
+    for p in d.parts() { meshes.push(p.mesh.to_stl()?) }
+    Sheet.new(d, 0.05, meshes)
+}
+
+test "a new rim width keeps names, plates and positions, and changes every mesh" {
+    let old = sheet_for(170.0)?
+    let new = sheet_for(160.0)?
+    assert [p.id.clone() for p in old.parts] == ["basket", "frame-left", "frame-right"]
+    assert [p.mesh.clone() for p in new.parts] == ["parts/basket.stl", "parts/frame-left.stl", "parts/frame-right.stl"]
+    for i in 0..3 {
+        assert old.parts[i].id == new.parts[i].id
+        assert old.parts[i].print_transform == new.parts[i].print_transform
+        assert old.parts[i].assembly_transform == new.parts[i].assembly_transform
+        assert old.parts[i].sha256 != new.parts[i].sha256 && old.parts[i].sha256.len() == 64
+        assert new.parts[i].low_mm.z == 0.0
+    }
+    assert new.parts[0].high_mm.y == 80.0 && old.parts[0].high_mm.y == 85.0
+    assert [p.number for p in new.plates] == [1u64, 2]
+    // the frames are the same shape, turned around
+    assert old.parts[1].sha256 == old.parts[2].sha256
+}
+
+test "the sheet reports margins, gaps and clearance of both plates" {
+    let s = sheet_for(160.0)?
+    assert s.plates[0].parts == ["basket"] && s.plates[1].parts == ["frame-left", "frame-right"]
+    assert s.plates[0].smallest_margin_mm == 0.8 && s.plates[0].smallest_part_gap_mm == .None
+    assert near(s.plates[0].margin_mm.front, 48.0, 1e-9) && near(s.plates[1].margin_mm.left, 28.0, 0.02)
+    assert near(s.plates[1].smallest_margin_mm, 2.2094, 0.001)
+    assert (s.plates[1].smallest_part_gap_mm ?? 0.0) > 5.0
+    assert near(s.fit.measured_left_mm, 0.25, 0.001) && near(s.fit.measured_right_mm, 0.25, 0.001)
+    assert s.notes.len() == 2 && s.notes[0].contains("0.8 mm")
+    // reading the file back gives the same list
+    let again: Sheet = std.json.decode<Sheet>(s.to_json())?
+    assert again.to_json() == s.to_json() && again.unit == "mm" && again.parameters.rim_width_mm == 160.0
+}

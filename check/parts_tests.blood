@@ -1,0 +1,59 @@
+namespace check
+
+fn moved(x: f64, z: f64) -> Vec<f64> { [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, x, 0.0, z] }
+
+/// Two tetrahedra, the second one `shift` along x on the plate and `lift` above the first in place
+fn list_of_two(shift: f64, lift: f64) -> PartList {
+    let sum = digest(file(wedge(0.0, 6.0)))
+    PartList {
+        format: "printable-parts", version: 1, unit: "mm", bed_mm: Bed { width: 40.0, depth: 40.0 },
+        parts: [
+            PartFile { id: "a", mesh: "a.stl", sha256: sum.clone(), print_transform: moved(0.0, 0.0), assembly_transform: moved(0.0, 0.0) },
+            PartFile { id: "b", mesh: "a.stl", sha256: sum, print_transform: moved(shift, 0.0), assembly_transform: moved(0.0, lift) },
+        ],
+        plates: [PlateFile { number: 1, name: "all", parts: ["a", "b"], smallest_margin_mm: .Some(14.0 - shift) }],
+    }
+}
+
+/// Whether the checker accepts the list next to a mesh file
+fn accepts(list: PartList, size: f64) -> bool
+fails { std.sys.IoError, StlError, std.Malformed, std.json.Bad } {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, std.tasks.Tasks.Deterministic } {
+        std.sys.Fs.make_dir_all("p")?
+        std.sys.Fs.write("p/a.stl", file(wedge(0.0, size)))?
+        std.sys.Fs.write("p/parts.json", std.bytes.of_str(std.json.encode(list)))?
+        check_parts("p")?
+    }
+}
+
+test "a sound folder of parts passes, and each kind of damage is found" {
+    assert accepts(list_of_two(8.0, 10.0), 6.0)?
+    // another mesh than the one listed
+    assert !accepts(list_of_two(8.0, 10.0), 5.0)?
+    // off the bed, crossing on the plate, crossing in place
+    assert !accepts(list_of_two(15.0, 10.0), 6.0)?
+    assert !accepts(list_of_two(1.0, 10.0), 6.0)?
+    assert !accepts(list_of_two(8.0, 1.0), 6.0)?
+    let inches = list_of_two(8.0, 10.0)
+    inches.unit = "inch"
+    assert !accepts(inches, 6.0)?
+    let twice = list_of_two(8.0, 10.0)
+    twice.parts[1].id = "a"
+    assert !accepts(twice, 6.0)?
+    let larger = list_of_two(8.0, 10.0)
+    larger.parts[1].print_transform[0] = 1.1
+    assert !accepts(larger, 6.0)?
+    let stray = list_of_two(8.0, 10.0)
+    stray.plates[0].parts = ["a"]
+    assert !accepts(stray, 6.0)?
+    let unknown = list_of_two(8.0, 10.0)
+    unknown.plates[0].parts.push("c")
+    assert !accepts(unknown, 6.0)?
+    // extra measures may be left out
+    let bare = list_of_two(8.0, 10.0)
+    bare.plates[0].smallest_margin_mm = .None
+    assert accepts(bare, 6.0)?
+    let wrong_margin = list_of_two(8.0, 10.0)
+    wrong_margin.plates[0].smallest_margin_mm = .Some(7.0)
+    assert !accepts(wrong_margin, 6.0)?
+}

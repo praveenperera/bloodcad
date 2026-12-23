@@ -1,17 +1,8 @@
-/// `cad`: solid modeling on Open CASCADE through the C ABI in `bridge/`
-///
-/// The native library runs as trusted code. Users need `Dep { name: "cad", allow_ffi: true }`
-/// and `provide { cad.Native }`.
+/// `cad`: solid modeling on triangle meshes, with the standard library only
 Package {
     name: "cad"
+    version: "0.1.0"
     src: "."
     caps: []
     deps: []
-    ffi: Ffi {
-        symbols: ["bc_*"]
-        linux: Link {
-            libs: ["bloodcad"]
-            lib_dirs: ["build"]
-        }
-    }
 }

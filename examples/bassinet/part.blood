@@ -1,0 +1,34 @@
+namespace bassinet
+
+/// Names of the printed parts. They stay the same when sizes change, so settings can be kept by name
+@derive(Copy, Eq) pub enum PartId { Basket, FrameLeft, FrameRight }
+
+pub fn PartId.name(id: PartId) -> str {
+    match id {
+        .Basket => "basket"
+        .FrameLeft => "frame-left"
+        .FrameRight => "frame-right"
+    }
+}
+
+/// Which bed a part is printed on
+@derive(Copy, Eq) pub enum Plate { Basket, Frames }
+
+pub fn Plate.number(p: Plate) -> u64 { if p == .Basket { 1 } else { 2 } }
+pub fn Plate.name(p: Plate) -> str { if p == .Basket { "basket" } else { "frames" } }
+
+/// One printed part
+///
+/// The mesh lies the way it prints, with its underside at z = 0. Its origin keeps its meaning when
+/// sizes change. `print` maps it to its plate, with the middle of the bed at the origin, and
+/// `assembly` to its place in the finished stand
+pub struct Part {
+    pub id: PartId
+    pub mesh: cad.Solid
+    pub plate: Plate
+    pub print: cad.Affine
+    pub assembly: cad.Affine
+}
+
+pub fn Part.on_plate(p: Part) -> cad.Solid { p.mesh.moved(p.print) }
+pub fn Part.in_place(p: Part) -> cad.Solid { p.mesh.moved(p.assembly) }

@@ -1,0 +1,97 @@
+namespace bassinet
+
+/// Outline of a frame, `inset` from its full size to form the beveled edges
+///
+/// Two feet, legs that lean in to the hinges, arms that lean out to round tips, and two tabs on the
+/// crossbar
+fn outline(d: Dimensions, inset: f64) -> cad.Loop fails { cad.ShapeError } {
+    let joint = d.joint()
+    let foot = joint + 18.0
+    let slope = (foot - joint) / (STAND_HEIGHT - 8.0)
+    let flare = 6.0 / (ARM_HEIGHT - 2.0)
+    let leg = std.f64.hypot(1.0, slope)
+    let arm = std.f64.hypot(1.0, flare)
+    let r = 5.0 - inset
+    let leg_x = r / leg
+    let arm_x = r / arm
+    let bend = r * (leg - arm) / (slope + flare)
+    let elbow = joint + r * leg - slope * bend
+    let shoulder = joint + flare * (3.0 - inset) - r * arm
+    let tip = joint + 6.0
+    let cap = STAND_HEIGHT + ARM_HEIGHT - 5.0
+    let roof = STAND_HEIGHT - inset
+    let tab_top = STAND_HEIGHT + TAB_HEIGHT
+    let outer = TAB_CENTER + TAB_WIDTH / 2.0
+    let inner = TAB_CENTER - TAB_WIDTH / 2.0
+    let p = cad.Path.start(cad.v2(0.0, inset))?
+    p.line_to(cad.v2(foot, inset))?
+    p.tangent_arc_to(cad.v2(foot + leg_x, 5.0 + slope * leg_x))?
+    p.line_to(cad.v2(elbow, STAND_HEIGHT - 3.0 + bend))?
+    p.line_to(cad.v2(tip + arm_x, cap - flare * arm_x))?
+    p.arc_through(cad.v2(tip, cap + r), cad.v2(tip - arm_x, cap + flare * arm_x))?
+    p.line_to(cad.v2(shoulder, roof))?
+    p.line_to(cad.v2(outer, roof))?
+    p.line_to(cad.v2(outer, tab_top))?
+    p.line_to(cad.v2(inner, tab_top))?
+    p.line_to(cad.v2(inner, roof))?
+    p.line_to(cad.v2(0.0, roof))?
+    cad.Path.close_mirrored(move p)?
+}
+
+/// The window between legs, runner and crossbar
+fn opening(d: Dimensions, inset: f64) -> cad.Loop fails { cad.ShapeError } {
+    let joint = d.joint()
+    let slope = 18.0 / (STAND_HEIGHT - 8.0)
+    let lower = 8.0 - inset
+    let upper = STAND_HEIGHT - 10.0 + inset
+    let edge = joint + 18.0 - (5.0 - inset) * std.f64.hypot(1.0, slope)
+    let base = edge - slope * (lower - 5.0)
+    let top = edge - slope * (upper - 5.0)
+    cad.Loop.polygon([cad.v2(-base, lower), cad.v2(base, lower), cad.v2(top, upper), cad.v2(-top, upper)])?
+}
+
+/// Which profile of the frame a rail follows
+@derive(Copy, Eq) enum Rail { Outline, Opening }
+
+/// A profile as thick as the frame with beveled edges, sheared to make up for the tilt
+///
+/// In the assembled stand the runners and the seats under the basket are level
+fn rail(d: Dimensions, which: Rail, tolerance: cad.Tolerance) -> cad.Solid fails { cad.ShapeError } {
+    let (s, c) = tilt()
+    let half = FRAME_THICKNESS / 2.0
+    let sections: Vec<cad.Section> = []
+    for level in [(-half, 0.9f64), (-half + 1.2, 0.0), (half - 1.2, 0.0), (half, 0.9)] {
+        let (z, inset) = level
+        let shape = if which == .Outline { outline(d, inset)? } else { opening(d, inset)? }
+        sections.push(cad.Section {
+            profile: cad.Profile.new(shape)?,
+            place: cad.Affine.from_columns(
+                cad.v3(1.0, 0.0, 0.0), cad.v3(0.0, 1.0 / c, 0.0), cad.v3(0.0, 0.0, 1.0),
+                cad.v3(0.0, -z * s / c, z))?,
+        })
+    }
+    cad.loft(sections, tolerance)?
+}
+
+/// Round hinge stub square to the arm on `side`, from `start` outside the joint for `depth`
+fn stub(d: Dimensions, side: f64, radius: f64, start: f64, depth: f64, tolerance: cad.Tolerance) -> cad.Solid
+fails { cad.ShapeError } {
+    let (s, c) = tilt()
+    // the shear turns the round hinge into an ellipse on the flat print
+    let round = cad.Loop.ellipse(radius * (1.0 + s).sqrt() / c, radius * (1.0 - s).sqrt() / c)?
+        .moved(cad.Planar.turn(TILT / 2.0 - 45.0))?
+        .moved(cad.Planar.shift((STAND_HEIGHT - 3.0) / c, 0.0))?
+    cad.extrude(cad.Profile.new(round)?, side * depth, tolerance)?.moved(cad.Affine.from_columns(
+        cad.v3(0.0, 1.0, 0.0), cad.v3(0.0, 0.0, 1.0), cad.v3(1.0, 0.0, 0.0),
+        cad.v3(side * (d.joint() + start), 0.0, 0.0))?)
+}
+
+/// One frame in its own coordinates: flat, centered in x and z, feet near y = 0
+pub fn frame(d: Dimensions, tolerance: cad.Tolerance) -> cad.Solid fails { cad.ShapeError } {
+    let body = cad.cut(rail(d, .Outline, tolerance)?, rail(d, .Opening, tolerance)?)?
+    for side in [-1.0f64, 1.0] {
+        body = cad.union(body, stub(d, side, 4.9, -1.5, 9.0, tolerance)?)
+        body = cad.cut(body, stub(d, side, 1.7, 6.6, 2.0, tolerance)?)?
+    }
+    body
+}

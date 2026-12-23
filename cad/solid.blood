@@ -1,65 +1,172 @@
 namespace cad
 
-/// The calls in `bridge/solid.h`
-pub extern service SolidNative {
-    priv fn face(session: u64, outline: u64, mut out: u64) -> i32 = "bc_face"
-    priv fn loft(session: u64, wires: [u64], ruled: i32, mut out: u64) -> i32 = "bc_loft"
-    priv fn extrude(session: u64, outline: u64, x: f64, y: f64, z: f64, mut out: u64) -> i32 = "bc_extrude"
-    priv fn boolean(session: u64, operation: i32, a: u64, b: u64, mut out: u64) -> i32 = "bc_boolean"
-    priv fn compound(session: u64, parts: [u64], kind: i32, mut out: u64) -> i32 = "bc_compound"
-}
-
-/// The flat face inside an outline
-pub fn Kernel.face(k: Kernel, outline: Shape<Outline>) -> Shape<PlanarFace> needs { Native } fails { KernelError } {
-    let id: u64 = 0
-    check(SolidNative.face(k.session, outline.id, mut id), "face")?
-    Shape { id }
-}
-/// Joins two or more sections with straight walls
-pub fn Kernel.loft<K: ClosedWireLike>(k: Kernel, sections: [Shape<K>]) -> Shape<Solid> needs { Native } fails { KernelError } {
-    let id: u64 = 0
-    let wires = [w.id for w in sections]
-    check(SolidNative.loft(k.session, wires, 1, mut id), "loft")?
-    Shape { id }
-}
-/// Extrudes a profile along the normal of its plane, or against it for a negative depth
-pub fn Kernel.extrude(k: Kernel, profile: Profile, on: Plane, depth: f64) -> Shape<Solid> needs { Native } fails { KernelError } {
-    k.scoped_shape() { extrude_outline(k, k.outline(profile, on)?, on.normal.vector().times(depth))? }?
-}
-priv fn extrude_outline(k: Kernel, outline: Shape<Outline>, by: Vector) -> Shape<Solid> needs { Native } fails { KernelError } {
-    let id: u64 = 0
-    check(SolidNative.extrude(k.session, outline.id, by.x, by.y, by.z, mut id), "extrude")?
-    Shape { id }
-}
-
-@derive(Copy) priv enum Boolean { Fuse, Cut, Common }
-
-priv fn combine(k: Kernel, operation: Boolean, a: u64, b: u64) -> Shape<Solids> needs { Native } fails { KernelError } {
-    let id: u64 = 0
-    let (code, step) = match operation { .Fuse => (0i32, "fuse"), .Cut => (1i32, "cut"), .Common => (2i32, "intersect") }
-    check(SolidNative.boolean(k.session, code, a, b, mut id), step)?
-    Shape { id }
-}
-/// Joins solids where they touch or overlap
-pub fn Kernel.fuse<A: SolidsLike, B: SolidsLike>(k: Kernel, a: Shape<A>, b: Shape<B>) -> Shape<Solids> needs { Native } fails { KernelError } { combine(k, .Fuse, a.id, b.id)? }
-/// Removes a tool from solids
-pub fn Kernel.cut<A: SolidsLike, B: SolidsLike>(k: Kernel, a: Shape<A>, tool: Shape<B>) -> Shape<Solids> needs { Native } fails { KernelError } { combine(k, .Cut, a.id, tool.id)? }
-/// Keeps what two sets of solids have in common, which may be nothing
-pub fn Kernel.intersect<A: SolidsLike, B: SolidsLike>(k: Kernel, a: Shape<A>, b: Shape<B>) -> Shape<Solids> needs { Native } fails { KernelError } { combine(k, .Common, a.id, b.id)? }
-
-priv fn compound<K, P: Kind>(k: Kernel, parts: [Shape<K>], step: str) -> Shape<P> needs { Native } fails { KernelError } {
-    let id: u64 = 0
-    let ids = [p.id for p in parts]
-    check(SolidNative.compound(k.session, ids, P.proof().code, mut id), step)?
-    Shape { id }
-}
-/// Groups shapes without joining them. Use `Shape.any` to mix kinds
-pub fn Kernel.group<K>(k: Kernel, parts: [Shape<K>]) -> Shape<Compound> needs { Native } fails { KernelError } { compound<K, Compound>(k, parts, "group")? }
-/// Groups solids without joining them, for use in boolean operations. They may overlap
+/// A closed surface of flat triangles that face outward
 ///
-/// Where they do, `cut` splits the solids it cuts, and `intersect` those of both sets, into pieces that touch.
-/// `fuse` joins them
-pub fn Kernel.gather<K: SolidsLike>(k: Kernel, parts: [Shape<K>]) -> Shape<Solids> needs { Native } fails { KernelError } { compound<K, Solids>(k, parts, "gather")? }
+/// `corners` holds three point numbers per triangle. Side `h` runs from corner `h` to the next
+/// corner of its triangle, and `pair[h]` is the same edge seen from the neighboring triangle.
+/// Private fields keep every `Solid` closed: each edge has exactly two triangles
+pub struct Solid { priv points: Vec<V3>, priv corners: Vec<u64>, priv pair: Vec<u64> }
 
-/// The native calls that make or change solids
-pub bundle SolidArea = { SessionNative, SolidNative }
+/// The next side of the same triangle
+fn after(h: u64) -> u64 { if h % 3 == 2 { h - 2 } else { h + 1 } }
+fn before(h: u64) -> u64 { if h % 3 == 0 { h + 2 } else { h - 1 } }
+
+/// Builds a solid from triangles that share point numbers
+///
+/// Fails unless every edge joins exactly two triangles in opposite directions and the surface
+/// faces outward. It does not search for triangles that pass through each other
+pub fn Solid.from_triangles(move points: Vec<V3>, move corners: Vec<u64>) -> Solid fails { ShapeError } {
+    if corners.len() < 12 || corners.len() % 3 != 0 { fail .Degenerate }
+    for p in points { if !p.is_finite() { fail .NotFinite } }
+    let n = points.len()
+    for c in corners { if c >= n { fail .Open } }
+    let open = Map.with_capacity<u64, u64>(corners.len())
+    for h in 0..corners.len() {
+        let from = corners[h]
+        let to = corners[after(h)]
+        if from == to { fail .Degenerate }
+        if open.contains(from * n + to) { fail .Open }
+        open.insert(from * n + to, h)
+    }
+    let pair: Vec<u64> = Vec.with_capacity<u64>(corners.len())
+    for h in 0..corners.len() {
+        let .Some(other) = open.lookup(corners[after(h)] * n + corners[h]) else { fail .Open }
+        pair.push(other)
+    }
+    let s = Solid.from_sides(points, corners, pair)
+    if s.volume() <= 0.0 { fail .InsideOut }
+    s
+}
+
+/// Numbers the points so that each belongs to a single fan of triangles
+///
+/// Surfaces that meet in one point or along one edge come apart into separate points here
+fn Solid.from_sides(points: [V3], corners: [u64], move pair: Vec<u64>) -> Solid {
+    let none = corners.len()
+    let fresh: Vec<u64> = Vec.filled(corners.len(), none)
+    let kept: Vec<V3> = Vec.with_capacity<V3>(points.len())
+    for h in 0..corners.len() {
+        if fresh[h] != none { continue }
+        let id = kept.len()
+        kept.push(points[corners[h]])
+        let k = h
+        loop {
+            fresh[k] = id
+            k = after(pair[k])
+            if k == h { break }
+        }
+    }
+    Solid { points: kept, corners: fresh, pair }
+}
+
+pub fn Solid.points(s: Solid) -> [V3] { s.points }
+/// Three point numbers per triangle, counterclockwise from outside
+pub fn Solid.corners(s: Solid) -> [u64] { s.corners }
+pub fn Solid.triangle_count(s: Solid) -> u64 { s.corners.len() / 3 }
+
+fn Solid.corner(s: Solid, h: u64) -> V3 { s.points[s.corners[h]] }
+
+/// Twice the area as a vector along the outward normal of triangle `t`
+fn Solid.normal(s: Solid, t: u64) -> V3 {
+    let a = s.corner(3 * t)
+    s.corner(3 * t + 1).minus(a).cross(s.corner(3 * t + 2).minus(a))
+}
+
+pub fn Solid.bounds(s: Solid) -> Box3 { Box3.of(s.points) }
+
+pub fn Solid.volume(s: Solid) -> f64 {
+    // measuring from a point on the solid keeps the sum accurate far from the origin
+    let o = s.points[0]
+    let six = 0.0
+    for t in 0..s.triangle_count() {
+        let a = s.corner(3 * t).minus(o)
+        let b = s.corner(3 * t + 1).minus(o)
+        let c = s.corner(3 * t + 2).minus(o)
+        six += a.dot(b.cross(c))
+    }
+    six / 6.0
+}
+
+pub fn Solid.area(s: Solid) -> f64 {
+    let twice = 0.0
+    for t in 0..s.triangle_count() { twice += s.normal(t).len() }
+    twice / 2.0
+}
+
+pub fn Solid.centroid(s: Solid) -> V3 {
+    let o = s.points[0]
+    let six = 0.0
+    let sum = v3(0.0, 0.0, 0.0)
+    for t in 0..s.triangle_count() {
+        let a = s.corner(3 * t).minus(o)
+        let b = s.corner(3 * t + 1).minus(o)
+        let c = s.corner(3 * t + 2).minus(o)
+        let v = a.dot(b.cross(c))
+        six += v
+        sum = sum.plus(a.plus(b).plus(c).times(v))
+    }
+    o.plus(sum.times(1.0 / (4.0 * six)))
+}
+
+/// Number of each triangle's connected surface, and how many there are
+fn Solid.shells(s: Solid) -> (Vec<u64>, u64) {
+    let none = s.triangle_count()
+    let shell: Vec<u64> = Vec.filled(none, none)
+    let count: u64 = 0
+    let stack: Vec<u64> = []
+    for t in 0..none {
+        if shell[t] != none { continue }
+        stack.push(t)
+        shell[t] = count
+        while stack.try_pop() is .Some(k) {
+            for h in (3 * k)..(3 * k + 3) {
+                let other = s.pair[h] / 3
+                if shell[other] == none {
+                    shell[other] = count
+                    stack.push(other)
+                }
+            }
+        }
+        count += 1
+    }
+    (shell, count)
+}
+
+/// Number of separate closed surfaces. A sealed cavity counts as one
+pub fn Solid.shell_count(s: Solid) -> u64 { s.shells().1 }
+
+/// Points - edges + triangles: 2 for each ball-like surface, less 2 for each tunnel through it
+pub fn Solid.euler(s: Solid) -> i64 {
+    s.points.len().to_i64() - (s.corners.len() / 2).to_i64() + s.triangle_count().to_i64()
+}
+
+pub fn Solid.moved(s: Solid, m: Affine) -> Solid {
+    let points = [m.point(p) for p in s.points]
+    if !m.mirrors() { return Solid { points, corners: s.corners.clone(), pair: s.pair.clone() } }
+    // a mirror swaps two corners of each triangle, so side 3t + k becomes side 3t + (2 - k)
+    let corners: Vec<u64> = []
+    let pair: Vec<u64> = []
+    for t in 0..s.triangle_count() {
+        corners.push(s.corners[3 * t])
+        corners.push(s.corners[3 * t + 2])
+        corners.push(s.corners[3 * t + 1])
+        for k in 0..3 {
+            let other = s.pair[3 * t + 2 - k]
+            pair.push(other / 3 * 3 + 2 - other % 3)
+        }
+    }
+    Solid { points, corners, pair }
+}
+
+/// Puts solids that stay apart into one value, without joining them
+pub fn Solid.group(first: Solid, rest: [Solid]) -> Solid {
+    let all = first.clone()
+    for s in rest {
+        let point_base = all.points.len()
+        let side_base = all.corners.len()
+        for p in s.points { all.points.push(p) }
+        for c in s.corners { all.corners.push(c + point_base) }
+        for h in s.pair { all.pair.push(h + side_base) }
+    }
+    all
+}

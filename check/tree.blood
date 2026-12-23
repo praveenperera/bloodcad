@@ -1,0 +1,100 @@
+namespace check
+
+/// Triangles sorted into nested boxes
+///
+/// Written apart from the kernel's own tree, so a mistake there cannot hide itself here
+struct Tree { triangles: Vec<Triangle>, order: Vec<u64>, cells: Vec<Cell> }
+
+/// A box around `order[first..end]`. `right` is the second half, and zero in a cell without halves
+@derive(Copy) struct Cell { low: Point, high: Point, first: u64, end: u64, right: u64 }
+
+fn Tree.new(triangles: [Triangle]) -> Tree {
+    let t = Tree { triangles: triangles.to_vec(), order: Vec.from_fn<u64>(triangles.len()) { i => i }, cells: [] }
+    t.divide(0, triangles.len())
+    t
+}
+
+fn Tree.divide(mut t: Tree, first: u64, end: u64) {
+    let low = t.triangles[t.order[first]].low
+    let high = t.triangles[t.order[first]].high
+    for i in first..end {
+        let b = t.triangles[t.order[i]]
+        low = Point { x: low.x.min(b.low.x), y: low.y.min(b.low.y), z: low.z.min(b.low.z) }
+        high = Point { x: high.x.max(b.high.x), y: high.y.max(b.high.y), z: high.z.max(b.high.z) }
+    }
+    let at = t.cells.len()
+    t.cells.push(Cell { low, high, first, end, right: 0 })
+    if end - first <= 8 { return }
+    let size = high.minus(low)
+    let keys: Vec<(f64, u64)> = []
+    for i in first..end {
+        let b = t.triangles[t.order[i]]
+        let middle = b.low.along(b.high.minus(b.low), 0.5)
+        keys.push((if size.x >= size.y && size.x >= size.z { middle.x } else if size.y >= size.z { middle.y } else { middle.z }, t.order[i]))
+    }
+    keys.sort_by { a, b => if a.0 < b.0 { Ordering.Less } else if a.0 > b.0 { Ordering.Greater } else { a.1.cmp(b.1) } }
+    for i in 0..keys.len() { t.order[first + i] = keys[i].1 }
+    let half = (first + end) / 2
+    t.divide(first, half)
+    t.cells[at].right = t.cells.len()
+    t.divide(half, end)
+}
+
+/// Squared distance to the closest triangle, when it is below `limit`
+fn Tree.distance2(t: Tree, p: Point, limit: f64, mut stack: Vec<u64>) -> f64 {
+    let best = limit
+    stack.clear()
+    stack.push(0)
+    while stack.try_pop() is .Some(i) {
+        let c = t.cells[i]
+        if box_distance2(p, c.low, c.high) >= best { continue }
+        if c.right == 0 {
+            for k in c.first..c.end { best = best.min(t.triangles[t.order[k]].distance2(p)) }
+            continue
+        }
+        let l = t.cells[i + 1]
+        let r = t.cells[c.right]
+        if box_distance2(p, l.low, l.high) <= box_distance2(p, r.low, r.high) {
+            stack.push(c.right)
+            stack.push(i + 1)
+        } else {
+            stack.push(i + 1)
+            stack.push(c.right)
+        }
+    }
+    best
+}
+
+/// Counts of triangles after number `i` that pass through it, and that lie folded onto it
+fn Tree.crossings(t: Tree, i: u64, deep: f64) -> (u64, u64) {
+    let a = t.triangles[i]
+    let crossing: u64 = 0
+    let folded: u64 = 0
+    let stack: Vec<u64> = [0]
+    while stack.try_pop() is .Some(at) {
+        let c = t.cells[at]
+        if a.low.x > c.high.x || c.low.x > a.high.x || a.low.y > c.high.y || c.low.y > a.high.y
+            || a.low.z > c.high.z || c.low.z > a.high.z { continue }
+        if c.right != 0 {
+            stack.push(c.right)
+            stack.push(at + 1)
+            continue
+        }
+        for k in c.first..c.end {
+            let j = t.order[k]
+            if j <= i { continue }
+            let b = t.triangles[j]
+            if a.folds_onto(b, deep) { folded += 1 } else if a.pierced_by(b, deep) || b.pierced_by(a, deep) { crossing += 1 }
+        }
+    }
+    (crossing, folded)
+}
+
+fn beyond(x: f64, low: f64, high: f64) -> f64 { (low - x).max(x - high).max(0.0) }
+
+fn box_distance2(p: Point, low: Point, high: Point) -> f64 {
+    let x = beyond(p.x, low.x, high.x)
+    let y = beyond(p.y, low.y, high.y)
+    let z = beyond(p.z, low.z, high.z)
+    x * x + y * y + z * z
+}

@@ -1,0 +1,399 @@
+namespace cad
+
+/// Fills flat faces again whose triangles lie on top of each other. Returns whether it changed any
+///
+/// When two faces agree only up to rounding, the line where they cut each other has no true place.
+/// It wanders over the common plane, and the pieces between can overlap. The outline of the whole
+/// flat face is still right, so this keeps the outline and drops what is inside
+fn Workshop.flatten(mut w: Workshop) -> bool {
+    let changed = false
+    let patch: Vec<u64> = Vec.filled(w.gone.len(), 0u64)
+    let number: u64 = 0
+    for h in 0..w.corners.len() {
+        if w.gone[h / 3] || !w.is_fold(h) { continue }
+        let mine = h / 3
+        let other = w.pair[h] / 3
+        // the larger triangle gives the more reliable plane
+        let seeds = if w.area_vector(mine).len() >= w.area_vector(other).len() { [mine, other] } else { [other, mine] }
+        for seed in seeds {
+            number += 1
+            let normal = w.area_vector(seed).unit()
+            let members = w.spread(seed, normal, mut patch, number)
+            if w.refill(members, patch, number, normal) {
+                while patch.len() < w.gone.len() { patch.push(0) }
+                changed = true
+                break
+            }
+        }
+    }
+    changed
+}
+
+/// Whether the triangles at side `h` lie on each other and face opposite ways
+fn Workshop.is_fold(w: Workshop, h: u64) -> bool {
+    let n = w.area_vector(h / 3)
+    let m = w.area_vector(w.pair[h] / 3)
+    if n.dot(m) >= 0.0 { return false }
+    let a = w.at(h)
+    let tip = w.at(before(w.pair[h])).minus(a)
+    let own = w.at(before(h)).minus(a)
+    tip.dot(n).abs() <= SPECK * n.len() || own.dot(m).abs() <= SPECK * m.len()
+}
+
+/// All triangles around `seed` that lie in its plane, marked with `number`
+fn Workshop.spread(w: Workshop, seed: u64, normal: V3, mut patch: Vec<u64>, number: u64) -> Vec<u64> {
+    let height = w.at(3 * seed).dot(normal)
+    let members: Vec<u64> = [seed]
+    patch[seed] = number
+    let at: u64 = 0
+    while at < members.len() {
+        let t = members[at]
+        at += 1
+        for h in (3 * t)..(3 * t + 3) {
+            let other = w.pair[h] / 3
+            if patch[other] == number { continue }
+            let flat = true
+            for k in (3 * other)..(3 * other + 3) { if (w.at(k).dot(normal) - height).abs() > SPECK { flat = false } }
+            if flat {
+                patch[other] = number
+                members.push(other)
+            }
+        }
+    }
+    members
+}
+
+fn Workshop.area_vector(w: Workshop, t: u64) -> V3 {
+    let a = w.at(3 * t)
+    w.at(3 * t + 1).minus(a).cross(w.at(3 * t + 2).minus(a))
+}
+
+/// A point on one side of an outline that belongs to place `spot`
+@derive(Copy) struct Notch { side: u64, along: f64, spot: u64 }
+
+/// An outline of a flat patch, with the places where it touches or crosses itself
+///
+/// Corners and crossings closer than a speck count as one place. `spot` holds the place of each corner
+struct Outline { at: Vec<V2>, follower: Vec<u64>, spot: Vec<u64>, notches: Vec<Notch>, spots: u64 }
+
+fn Outline.new(move at: Vec<V2>, move follower: Vec<u64>) -> Outline {
+    let spot = Vec.from_fn<u64>(at.len()) { i => i }
+    let leader: Vec<u64> = Vec.filled(at.len(), 0u64)
+    for i in 0..at.len() { leader[follower[i]] = i }
+    for i in 0..at.len() {
+        for j in 0..i {
+            // a side must not shrink to a point, that would leave a hole in the mesh
+            if spot[follower[i]] == spot[j] || spot[leader[i]] == spot[j] { continue }
+            if at[j].minus(at[i]).len() <= SPECK {
+                spot[i] = spot[j]
+                break
+            }
+        }
+    }
+    let o = Outline { spots: at.len(), at, follower, spot, notches: [] }
+    // which places each side runs through
+    let through: Vec<Vec<u64>> = []
+    for i in 0..o.at.len() {
+        let places: Vec<u64> = [o.spot[i], o.spot[o.follower[i]]]
+        let a = o.at[i]
+        let d = o.at[o.follower[i]].minus(a)
+        for k in 0..o.at.len() {
+            let p = o.at[k].minus(a)
+            // not a number on a side without length, so the test below asks for what has to be true
+            let along = p.dot(d) / d.dot(d)
+            if !(along > 0.0 && along < 1.0) || d.cross(p).abs() > SPECK * d.len() || places.contains(o.spot[k]) { continue }
+            places.push(o.spot[k])
+            o.notches.push(Notch { side: i, along, spot: o.spot[k] })
+        }
+        through.push(places)
+    }
+    for i in 0..o.at.len() {
+        let a = o.at[i]
+        let b = o.at[o.follower[i]]
+        for j in (i + 1)..o.at.len() {
+            let c = o.at[j]
+            let d = o.at[o.follower[j]]
+            if a.x.max(b.x) < c.x.min(d.x) || c.x.max(d.x) < a.x.min(b.x) { continue }
+            if a.y.max(b.y) < c.y.min(d.y) || c.y.max(d.y) < a.y.min(b.y) { continue }
+            let u = b.minus(a)
+            let v = d.minus(c)
+            let ha = v.cross(a.minus(c))
+            let hb = v.cross(b.minus(c))
+            let hc = u.cross(c.minus(a))
+            let hd = u.cross(d.minus(a))
+            if (ha > 0.0) == (hb > 0.0) || (hc > 0.0) == (hd > 0.0) { continue }
+            // two lines that already share a place do not cross again
+            let share = false
+            for p in through[i] { if through[j].contains(p) { share = true } }
+            if share { continue }
+            o.notches.push(Notch { side: i, along: ha / (ha - hb), spot: o.spots })
+            o.notches.push(Notch { side: j, along: hc / (hc - hd), spot: o.spots })
+            o.spots += 1
+        }
+    }
+    o.notches.sort_by { a, b => a.side.cmp(b.side).then(by_key((a.along, a.spot), (b.along, b.spot))) }
+    o
+}
+
+/// Replaces the triangles of one flat patch, unless the new ones overlap as much as before
+///
+/// An outline can cross itself where a face that looks up meets one that looks down. It is cut
+/// there, so each part gets filled in its own direction and they share only a point
+fn Workshop.refill(mut w: Workshop, members: [u64], patch: [u64], number: u64, normal: V3) -> bool {
+    let before_area: f64 = 0.0
+    for t in members { before_area += w.area_vector(t).len() }
+    let sides: Vec<u64> = []
+    for t in members {
+        for h in (3 * t)..(3 * t + 3) { if patch[w.pair[h] / 3] != number { sides.push(h) } }
+    }
+    sides.sort()
+    let follower: Vec<u64> = []
+    for h in sides {
+        // turning around the end of the side inside the patch leads to the next side of the outline
+        let k = after(h)
+        while patch[w.pair[k] / 3] == number { k = after(w.pair[k]) }
+        follower.push(place_of(sides, k))
+    }
+    // a side that starts and ends in one point has no triangle to go on
+    for i in 0..follower.len() { if follower[i] == i { return false } }
+    let outline = Outline.new([flatten(w.at(h), normal) for h in sides], follower)
+
+    // every piece of a side becomes a node, in order along the outline
+    let point_count = w.points.len()
+    let vertex: Vec<Option<u64>> = Vec.filled(outline.spots, .None)
+    for i in 0..sides.len() { if vertex[outline.spot[i]] == .None { vertex[outline.spot[i]] = .Some(w.corners[sides[i]]) } }
+    let nodes: Vec<Node> = []
+    let visits: Vec<Vec<u64>> = Vec.from_fn<Vec<u64>>(outline.spots) { _ => [] }
+    let first_node: Vec<u64> = []
+    let n: u64 = 0
+    for i in 0..sides.len() {
+        first_node.push(nodes.len())
+        visits[outline.spot[i]].push(nodes.len())
+        nodes.push(piece(w.points, vertex[outline.spot[i]] ?? 0, normal, nodes.len()))
+        while n < outline.notches.len() && outline.notches[n].side == i {
+            let notch = outline.notches[n]
+            let id = vertex[notch.spot] ?? w.points.len()
+            if id == w.points.len() {
+                w.points.push(w.at(sides[i]).plus(w.edge(sides[i]).times(notch.along)))
+                vertex[notch.spot] = .Some(id)
+            }
+            visits[notch.spot].push(nodes.len())
+            nodes.push(piece(w.points, id, normal, nodes.len()))
+            n += 1
+        }
+    }
+    for i in 0..sides.len() {
+        let end = if i + 1 < sides.len() { first_node[i + 1] } else { nodes.len() }
+        nodes[end - 1].next = first_node[outline.follower[i]]
+    }
+    for i in 0..nodes.len() { nodes[nodes[i].next].prev = i }
+    let fixed = nodes.clone()
+    for v in visits { if v.len() > 1 { uncross(fixed, v, mut nodes) } }
+
+    // new triangles go behind the old ones, so their sides already have their final numbers
+    let first = w.corners.len()
+    let weave = Weave { corners: std.mem.take(mut w.corners), joins: [] }
+    let edges = nodes.len()
+    let up = facing_up(nodes)
+    let turned = false
+    let after_area: f64 = 0.0
+    let from = first / 3
+    for side in [true, false] {
+        let clipper = Clipper.new()
+        clipper.next_edge = edges
+        for i in 0..nodes.len() {
+            let p = nodes[i].at
+            // swapping the axes looks at the plane from behind
+            clipper.nodes.push(if side { nodes[i] } else { Node { at: v2(p.y, p.x), ..nodes[i] } })
+        }
+        let seen: Vec<bool> = Vec.filled(nodes.len(), false)
+        for i in 0..nodes.len() {
+            if seen[i] || up[i] != side { continue }
+            clipper.close_loop(i)
+            let j = i
+            loop {
+                seen[j] = true
+                j = clipper.nodes[j].next
+                if j == i { break }
+            }
+        }
+        clipper.clip(mut weave)
+        edges = clipper.next_edge
+        for t in from..(weave.corners.len() / 3) {
+            let a = w.points[weave.corners[3 * t]]
+            let n = w.points[weave.corners[3 * t + 1]].minus(a).cross(w.points[weave.corners[3 * t + 2]].minus(a))
+            after_area += n.len()
+            if (n.dot(normal) > 0.0) != side && n.len() > SPECK * SPECK { turned = true }
+        }
+        from = weave.corners.len() / 3
+    }
+    let Weave { corners, joins } = move weave
+    w.corners = corners
+    if turned && after_area >= before_area * (1.0 - 1e-9) {
+        w.corners.truncate(first)
+        w.points.truncate(point_count)
+        return false
+    }
+    while w.pair.len() < w.corners.len() { w.pair.push(0) }
+    while w.gone.len() < w.corners.len() / 3 { w.gone.push(false) }
+    for t in members { w.gone[t] = true }
+
+    // the triangles outside have to be cut at the crossings too
+    let moved: Map<u64, u64> = Map.new()
+    let outside: Vec<(u64, u64)> = []
+    for i in 0..sides.len() {
+        let end = if i + 1 < sides.len() { first_node[i + 1] } else { nodes.len() }
+        let h = resolve(moved, w.pair[sides[i]])
+        // seen from outside the side runs backwards
+        let k = end - 1
+        while k > first_node[i] {
+            outside.push((h, k))
+            h = w.notch(h, nodes[k].vertex, mut moved)
+            k -= 1
+        }
+        outside.push((h, k))
+    }
+    for o in outside { joins.push((.Half(resolve(moved, o.0)), .Edge(2 * o.1 + 1))) }
+    for link in settle(joins) { w.link(link.0, link.1) }
+    // sides that now meet in one point have to agree on its number, and separate fans need their own
+    let done: Set<u64> = Set.new()
+    let used: Set<u64> = Set.new()
+    for o in outside {
+        let h = after(resolve(moved, o.0))
+        if done.contains(h) { continue }
+        let id = nodes[o.1].vertex
+        if !used.insert(id) {
+            w.points.push(w.points[id])
+            id = w.points.len() - 1
+        }
+        for k in w.fan(h) {
+            done.insert(k)
+            w.corners[k] = id
+        }
+    }
+    // a triangle outside can have been cut right at its own corner, which leaves nothing of it
+    for o in outside {
+        let h = resolve(moved, o.0)
+        for k in [h, after(h), before(h)] { if !w.gone[k / 3] && w.corners[k] == w.corners[after(k)] { w.merge(k, true) } }
+    }
+    true
+}
+
+/// One piece of an outline, starting at point `vertex`
+fn piece(points: [V3], vertex: u64, normal: V3, index: u64) -> Node {
+    Node { at: flatten(points[vertex], normal), vertex, opposite: .Edge(2 * index), prev: 0, next: index + 1, quality: BLOCKED }
+}
+
+/// A side seen from one of its ends. `edge` is the node it starts at
+@derive(Copy) struct Spoke { angle: f64, rank: i64, edge: u64, arrives: bool }
+
+/// Connects the sides that meet at one place anew, so that no path crosses another
+///
+/// Going around the place, an arriving side and a leaving side next to each other belong together,
+/// like brackets
+fn uncross(before: [Node], visits: [u64], mut nodes: Vec<Node>) {
+    let hub = before[visits[0]]
+    let spokes: Vec<Spoke> = []
+    for v in visits {
+        for side in [Spoke { angle: 0.0, rank: 0, edge: before[v].prev, arrives: true }, Spoke { angle: 0.0, rank: 0, edge: v, arrives: false }] {
+            let far = if side.arrives { before[side.edge] } else { before[before[v].next] }
+            let d = far.at.minus(hub.at)
+            // sides between the same two points lie side by side, so their order turns around at
+            // the other end
+            let rank = if hub.vertex < far.vertex { side.edge.to_i64() } else { -side.edge.to_i64() }
+            spokes.push(Spoke { angle: std.f64.atan2(d.y, d.x), rank, ..side })
+        }
+    }
+    spokes.sort_by { a, b =>
+        if a.angle < b.angle { Ordering.Less } else if a.angle > b.angle { Ordering.Greater } else { a.rank.cmp(b.rank) }
+    }
+    let open: Vec<(u64, bool)> = []
+    for s in spokes {
+        if open.len() > 0 && open[open.len() - 1].1 != s.arrives {
+            let top = open[open.len() - 1]
+            open.truncate(open.len() - 1)
+            if s.arrives { nodes[s.edge].next = top.0 } else { nodes[top.0].next = s.edge }
+        } else { open.push((s.edge, s.arrives)) }
+    }
+}
+
+/// For each node of simple loops, whether its loop bounds a part that looks up
+///
+/// A clockwise loop is either a hole in such a part, or the outside of a part that looks down
+fn facing_up(nodes: [Node]) -> Vec<bool> {
+    let loop_of: Vec<u64> = Vec.filled(nodes.len(), 0u64)
+    // twice the area, and a point in the middle of the longest side
+    let loops: Vec<(f64, V2)> = []
+    for i in 0..nodes.len() {
+        if loop_of[i] != 0 { continue }
+        let area = 0.0
+        let longest = -1.0
+        let middle = nodes[i].at
+        let j = i
+        loop {
+            loop_of[j] = loops.len() + 1
+            let a = nodes[j].at
+            j = nodes[j].next
+            let b = nodes[j].at
+            area += a.minus(nodes[i].at).cross(b.minus(nodes[i].at))
+            if b.minus(a).len() > longest {
+                longest = b.minus(a).len()
+                middle = a.plus(b).times(0.5)
+            }
+            if j == i { break }
+        }
+        loops.push((area, middle))
+    }
+    let up: Vec<bool> = []
+    for l in 0..loops.len() {
+        let p = loops[l].1
+        let around: Vec<bool> = Vec.filled(loops.len(), false)
+        for i in 0..nodes.len() {
+            let a = nodes[i].at
+            let b = nodes[nodes[i].next].at
+            if (a.y > p.y) != (b.y > p.y) && p.x < a.x + (b.x - a.x) * (p.y - a.y) / (b.y - a.y) {
+                around[loop_of[i] - 1] = !around[loop_of[i] - 1]
+            }
+        }
+        let depth: i64 = 0
+        for k in 0..loops.len() { if k != l && around[k] { depth += if loops[k].0 > 0.0 { 1 } else { -1 } } }
+        up.push(if loops[l].0 >= 0.0 { depth >= 0 } else { depth > 0 })
+    }
+    [up[l - 1] for l in loop_of]
+}
+
+/// Cuts the triangle at side `h` from a new point on that side to the opposite corner
+///
+/// Gives back the second part of the side. `moved` collects sides that got a new number
+fn Workshop.notch(mut w: Workshop, h: u64, vertex: u64, mut moved: Map<u64, u64>) -> u64 {
+    let h1 = after(h)
+    let fresh = w.corners.len()
+    let b = w.corners[h1]
+    let c = w.corners[before(h)]
+    for v in [vertex, b, c] { w.corners.push(v) }
+    for _ in 0..3 { w.pair.push(0) }
+    w.gone.push(false)
+    w.corners[h1] = vertex
+    w.link(fresh + 1, w.pair[h1])
+    w.link(h1, fresh + 2)
+    moved.insert(h1, fresh + 1)
+    fresh
+}
+
+/// Number of a side now
+fn resolve(moved: Map<u64, u64>, h: u64) -> u64 {
+    let k = h
+    while moved.lookup(k) is .Some(next) { k = next }
+    k
+}
+
+/// Index of `x` in a sorted list that contains it
+fn place_of(sorted: [u64], x: u64) -> u64 {
+    let low: u64 = 0
+    let high = sorted.len()
+    while low < high {
+        let middle = (low + high) / 2
+        if sorted[middle] < x { low = middle + 1 } else { high = middle }
+    }
+    low
+}

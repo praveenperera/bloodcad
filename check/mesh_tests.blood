@@ -1,0 +1,100 @@
+namespace check
+
+/// Binary STL bytes for triangles given by nine coordinates each
+fn file(triangles: Vec<[f64; 9]>) -> Vec<u8> {
+    let out: Vec<u8> = Vec.zeroed_u8(80)
+    out.push_u32_le(triangles.len().to_u32())
+    for t in triangles {
+        for _ in 0..3 { out.push_u32_le(0) }
+        for x in t { out.push_u32_le(std.f32.to_bits(x.to_f32())) }
+        out.push_u16_le(0)
+    }
+    out
+}
+
+/// A tetrahedron with one corner at `x, 0, 0` and legs of length `size`
+fn wedge(x: f64, size: f64) -> Vec<[f64; 9]> {
+    [
+        [x, 0.0, 0.0, x, size, 0.0, x + size, 0.0, 0.0],
+        [x, 0.0, 0.0, x + size, 0.0, 0.0, x, 0.0, size],
+        [x, 0.0, 0.0, x, 0.0, size, x, size, 0.0],
+        [x + size, 0.0, 0.0, x, size, 0.0, x, 0.0, size],
+    ]
+}
+
+test "clean solid reports its measures" {
+    provide { std.tasks.Tasks.Deterministic } {
+        let r = Mesh.parse(file(wedge(0.0, 6.0)))?.report()
+        assert r.is_clean() && r.volume == 36.0 && r.parts == 1 && r.euler == 2 && r.triangles == 4
+        assert r.high.x == 6.0 && r.low.z == 0.0
+    }
+}
+
+test "holes, flat triangles, crossings and inside-out solids are all found" {
+    provide { std.tasks.Tasks.Deterministic } {
+        let open = wedge(0.0, 6.0)
+        open.truncate(3)
+        assert Mesh.parse(file(open))?.report().bad_edges == 3
+        let flat = wedge(0.0, 6.0)
+        flat.push([0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 2.0, 0.0, 0.0])
+        assert Mesh.parse(file(flat))?.report().flat == 1
+        let crossed = wedge(0.0, 6.0)
+        let wedge_up = wedge(1.0, 6.0)
+        // lifted off the shared planes, with its tip poking out of the slanted side
+        for t in mut wedge_up { for k in 0..3 { t[3 * k + 1] += 1.0; t[3 * k + 2] += 1.0 } }
+        for t in wedge_up { crossed.push(t) }
+        let r = Mesh.parse(file(crossed))?.report()
+        assert r.parts == 2 && r.bad_edges == 0 && r.crossing > 0 && !r.is_clean()
+        let inward = wedge(0.0, 6.0)
+        for t in mut inward { for k in 0..3 {
+            let keep = t[k]
+            t[k] = t[3 + k]
+            t[3 + k] = keep
+        } }
+        assert !Mesh.parse(file(inward))?.report().is_clean()
+    }
+}
+
+/// Two triangles that share an edge and face opposite ways, the second tip `drop` below the first
+fn flap(drop: f64) -> Vec<[f64; 9]> {
+    [[0.0, 0.0, 0.0, 4.0, 0.0, 0.0, 0.0, 4.0, 0.0], [4.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, -drop]]
+}
+
+test "a flap folded back onto its neighbor is found, a thicker wedge is not" {
+    provide { std.tasks.Tasks.Deterministic } {
+        assert Mesh.parse(file(flap(0.0)))?.report().folded == 1
+        assert Mesh.parse(file(flap(1e-5)))?.report().folded == 1
+        let wedge = Mesh.parse(file(flap(1e-4)))?.report()
+        assert wedge.folded == 0 && wedge.crossing == 0
+    }
+}
+
+test "deviation finds a shift and a missing part" {
+    provide { std.tasks.Tasks.Deterministic } {
+        let a = Mesh.parse(file(wedge(0.0, 6.0)))?
+        let same = a.deviation(a, 0.5)
+        assert same.largest < 1e-12 && same.samples > 300
+        let moved = a.deviation(Mesh.parse(file(wedge(-0.25, 6.0)))?, 0.5)
+        assert (moved.largest - 0.25).abs() < 1e-6
+        let extra = wedge(0.0, 6.0)
+        for t in wedge(20.0, 1.0) { extra.push(t) }
+        assert Mesh.parse(file(extra))?.deviation(a, 0.5).largest > 14.0
+    }
+}
+
+test "distance to the inside, an edge and a corner of a triangle" {
+    let t = Mesh.parse(file([[0.0, 0.0, 0.0, 4.0, 0.0, 0.0, 0.0, 4.0, 0.0]]))?.triangles[0]
+    assert t.distance2(Point { x: 1.0, y: 1.0, z: 3.0 }) == 9.0
+    assert t.distance2(Point { x: 2.0, y: -2.0, z: 0.0 }) == 4.0
+    assert t.distance2(Point { x: -3.0, y: -4.0, z: 0.0 }) == 25.0
+    assert (t.distance2(Point { x: 4.0, y: 4.0, z: 1.0 }) - 9.0).abs() < 1e-12
+}
+
+test "broken files are refused" {
+    let good = file(wedge(0.0, 1.0))
+    assert (try Mesh.parse(good[0..100])).err() == .Some(StlError.WrongLength)
+    assert (try Mesh.parse(file([]))).err() == .Some(StlError.Empty)
+    let bad = good.clone()
+    bad.put_u32_le(96, 0x7fc0_0000)
+    assert (try Mesh.parse(bad)).err() == .Some(StlError.NotFinite)
+}

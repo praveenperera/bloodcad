@@ -1,0 +1,108 @@
+namespace cad
+
+/// Straight-edged loops that neither cross nor touch. The first runs counterclockwise, holes clockwise
+pub struct Region { priv loops: Vec<Vec<V2>> }
+
+fn polygon_area(points: [V2]) -> f64 {
+    let twice = 0.0
+    let last = points[points.len() - 1]
+    for p in points {
+        twice += last.cross(p)
+        last = p
+    }
+    twice / 2.0
+}
+
+/// Distance from `p` to the segment from `a` to `b`
+fn segment_gap(p: V2, a: V2, b: V2) -> f64 {
+    let d = b.minus(a)
+    let n = d.dot(d)
+    let t: f64 = if n > 0.0 { std.f64.clamp(p.minus(a).dot(d) / n, 0.0, 1.0) } else { 0.0 }
+    p.minus(a.plus(d.times(t))).len()
+}
+
+/// Whether two segments cross or come within `JOIN`
+fn segments_meet(a: V2, b: V2, c: V2, d: V2) -> bool {
+    if a.x.max(b.x) + JOIN < c.x.min(d.x) || c.x.max(d.x) + JOIN < a.x.min(b.x) { return false }
+    if a.y.max(b.y) + JOIN < c.y.min(d.y) || c.y.max(d.y) + JOIN < a.y.min(b.y) { return false }
+    let ab = b.minus(a)
+    let cd = d.minus(c)
+    let c_side = ab.cross(c.minus(a))
+    let d_side = ab.cross(d.minus(a))
+    let a_side = cd.cross(a.minus(c))
+    let b_side = cd.cross(b.minus(c))
+    if (c_side > 0.0) != (d_side > 0.0) && (a_side > 0.0) != (b_side > 0.0) { return true }
+    segment_gap(a, c, d) <= JOIN || segment_gap(b, c, d) <= JOIN
+        || segment_gap(c, a, b) <= JOIN || segment_gap(d, a, b) <= JOIN
+}
+
+/// Even-odd test. Points on the boundary may land on either side
+fn encloses(points: [V2], p: V2) -> bool {
+    let inside = false
+    let a = points[points.len() - 1]
+    for b in points {
+        if (a.y > p.y) != (b.y > p.y) && p.x < a.x + (b.x - a.x) * (p.y - a.y) / (b.y - a.y) {
+            inside = !inside
+        }
+        a = b
+    }
+    inside
+}
+
+fn Region.new(move loops: Vec<Vec<V2>>) -> Region fails { ShapeError } {
+    let n = loops.len()
+    for i in 0..n {
+        let a = loops[i]
+        let count = a.len()
+        if count < 3 { fail .Degenerate }
+        for p in a { if !p.is_finite() { fail .NotFinite } }
+        for j in 0..count {
+            let p = a[j]
+            let q = a[(j + 1) % count]
+            let r = a[(j + 2) % count]
+            if p.minus(q).len() <= JOIN { fail .Degenerate }
+            // neighbors share a point, so they only meet elsewhere if one folds back over the other
+            if segment_gap(r, p, q) <= JOIN || segment_gap(p, q, r) <= JOIN { fail .SelfCrossing }
+            for k in (j + 2)..count {
+                if (k + 1) % count != j && segments_meet(p, q, a[k], a[(k + 1) % count]) { fail .SelfCrossing }
+            }
+        }
+        for m in (i + 1)..n {
+            let b = loops[m]
+            for j in 0..count {
+                for k in 0..b.len() {
+                    if segments_meet(a[j], a[(j + 1) % count], b[k], b[(k + 1) % b.len()]) { fail .SelfCrossing }
+                }
+            }
+        }
+    }
+    for i in 1..n {
+        if !encloses(loops[0], loops[i][0]) { fail .StrayHole }
+        for m in 1..n { if m != i && encloses(loops[m], loops[i][0]) { fail .StrayHole } }
+    }
+    Region { loops }
+}
+
+fn Region.point_count(r: Region) -> u64 {
+    let n = 0
+    for l in r.loops { n += l.len() }
+    n
+}
+
+/// Triangles over the points of all loops in order, three indices each
+fn Region.triangles(r: Region) -> Vec<u64> {
+    let clipper = Clipper.new()
+    let start = 0
+    for l in r.loops {
+        let n = l.len()
+        // caps only need corners, so the edge names just have to be distinct
+        for i in 0..n { clipper.add(l[i], start + i, .Edge(2 * (start + i)), start + (i + 1) % n) }
+        clipper.close_loop(start)
+        start += n
+    }
+    clipper.next_edge = start
+    let weave = Weave.new()
+    clipper.clip(mut weave)
+    let Weave { corners, .. } = move weave
+    corners
+}
