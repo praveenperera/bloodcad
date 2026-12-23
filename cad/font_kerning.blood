@@ -6,8 +6,8 @@ fn FontTable.tag(t: FontTable, at: u64) -> u64 fails { FontError } { t.u32(at)? 
 fn FontTable.follow(t: FontTable, at: u64) -> FontTable fails { FontError } { t.tail(t.u16(at)?)? }
 
 /// Most lookups for kerning in one font, and most subtables in one of them. Large fonts have a few dozen
-const MOST_LOOKUPS: u64 = 128
-const MOST_SUBTABLES: u64 = 512
+const MOST_KERNING_LOOKUPS: u64 = 128
+const MOST_KERNING_SUBTABLES: u64 = 512
 
 /// Finds the last entry of a sorted list whose key is at most `wanted`
 ///
@@ -51,7 +51,7 @@ fn kerning_lookups(t: FontTable) -> Vec<u64> fails { FontError } {
                 if number >= feature_count { fail .Broken }
                 if features.tag(2 + 6 * number)? != font_tag("kern") { continue }
                 let feature = features.follow(6 + 6 * number)?
-                if chosen.len() + feature.u16(2)? > MOST_LOOKUPS { fail .TooComplex }
+                if chosen.len() + feature.u16(2)? > MOST_KERNING_LOOKUPS { fail .TooComplex }
                 for m in 0..feature.u16(2)? { chosen.push(feature.u16(4 + 2 * m)?) }
             }
             chosen.sort()
@@ -82,7 +82,7 @@ fn Font.kerning(f: Font, left: u64, right: u64) -> i64 fails { FontError } {
 
 /// The first subtable that knows the pair decides
 fn kerning_lookup(lookup: FontTable, left: u64, right: u64) -> i64 fails { FontError } {
-    if lookup.u16(4)? > MOST_SUBTABLES { fail .TooComplex }
+    if lookup.u16(4)? > MOST_KERNING_SUBTABLES { fail .TooComplex }
     for i in 0..lookup.u16(4)? {
         let kind = lookup.u16(0)?
         let sub = lookup.follow(6 + 2 * i)?
@@ -92,54 +92,54 @@ fn kerning_lookup(lookup: FontTable, left: u64, right: u64) -> i64 fails { FontE
             sub = sub.tail(sub.u32(4)?)?
         }
         if kind != 2 { continue }
-        if pair_adjustment(sub, left, right)? is .Some(by) { return by }
+        if kerning_adjustment(sub, left, right)? is .Some(by) { return by }
     }
     0
 }
 
 /// Size of an adjustment in bytes. Each set bit adds a 16 bit number
-fn adjustment_size(format: u64) -> u64 {
+fn kerning_adjustment_size(format: u64) -> u64 {
     let size: u64 = 0
     for bit in 0..8 { if (format >> bit) & 1 == 1 { size += 2 } }
     size
 }
 /// The change of width in the adjustment at `at`
-fn adjusted_width(t: FontTable, at: u64, format: u64) -> i64 fails { FontError } {
-    if format & 4 == 0 { 0 } else { t.i16(at + adjustment_size(format & 3))? }
+fn kerning_adjusted_width(t: FontTable, at: u64, format: u64) -> i64 fails { FontError } {
+    if format & 4 == 0 { 0 } else { t.i16(at + kerning_adjustment_size(format & 3))? }
 }
 
-fn pair_adjustment(t: FontTable, left: u64, right: u64) -> Option<i64> fails { FontError } {
-    let .Some(place) = coverage_place(t.follow(2)?, left)? else { return .None }
+fn kerning_adjustment(t: FontTable, left: u64, right: u64) -> Option<i64> fails { FontError } {
+    let .Some(place) = kerning_coverage(t.follow(2)?, left)? else { return .None }
     let first = t.u16(4)?
-    let step = adjustment_size(first) + adjustment_size(t.u16(6)?)
+    let step = kerning_adjustment_size(first) + kerning_adjustment_size(t.u16(6)?)
     match t.u16(0)? {
         1 => {
             if place >= t.u16(8)? { fail .Broken }
             let pairs = t.follow(10 + 2 * place)?
             let .Some(at) = pairs.search(2, pairs.u16(0)?, 2 + step, false, right)? else { return .None }
             if pairs.u16(at)? != right { return .None }
-            .Some(adjusted_width(pairs, at + 2, first)?)
+            .Some(kerning_adjusted_width(pairs, at + 2, first)?)
         }
         2 => {
-            let a = glyph_class(t.follow(8)?, left)?
-            let b = glyph_class(t.follow(10)?, right)?
+            let a = kerning_class(t.follow(8)?, left)?
+            let b = kerning_class(t.follow(10)?, right)?
             let columns = t.u16(14)?
             if a >= t.u16(12)? || b >= columns { return .None }
-            .Some(adjusted_width(t, 16 + (a * columns + b) * step, first)?)
+            .Some(kerning_adjusted_width(t, 16 + (a * columns + b) * step, first)?)
         }
         _ => fail .Broken
     }
 }
 
 /// Finds the range of three numbers, first, last and a value, that holds a glyph
-fn glyph_range(t: FontTable, glyph: u64) -> Option<u64> fails { FontError } {
+fn kerning_range(t: FontTable, glyph: u64) -> Option<u64> fails { FontError } {
     let .Some(entry) = t.search(4, t.u16(2)?, 6, false, glyph)? else { return .None }
     if glyph > t.u16(entry + 2)? { return .None }
     .Some(entry)
 }
 
 /// The place of a glyph in the list of those that a subtable covers
-fn coverage_place(t: FontTable, glyph: u64) -> Option<u64> fails { FontError } {
+fn kerning_coverage(t: FontTable, glyph: u64) -> Option<u64> fails { FontError } {
     match t.u16(0)? {
         1 => {
             let .Some(entry) = t.search(4, t.u16(2)?, 2, false, glyph)? else { return .None }
@@ -147,21 +147,21 @@ fn coverage_place(t: FontTable, glyph: u64) -> Option<u64> fails { FontError } {
             .Some((entry - 4) / 2)
         }
         2 => {
-            let .Some(entry) = glyph_range(t, glyph)? else { return .None }
+            let .Some(entry) = kerning_range(t, glyph)? else { return .None }
             .Some(t.u16(entry + 4)? + glyph - t.u16(entry)?)
         }
         _ => fail .Broken
     }
 }
 
-fn glyph_class(t: FontTable, glyph: u64) -> u64 fails { FontError } {
+fn kerning_class(t: FontTable, glyph: u64) -> u64 fails { FontError } {
     match t.u16(0)? {
         1 => {
             let first = t.u16(2)?
             if glyph < first || glyph - first >= t.u16(4)? { 0 } else { t.u16(6 + 2 * (glyph - first))? }
         }
         2 => {
-            let .Some(entry) = glyph_range(t, glyph)? else { return 0 }
+            let .Some(entry) = kerning_range(t, glyph)? else { return 0 }
             t.u16(entry + 4)?
         }
         _ => fail .Broken

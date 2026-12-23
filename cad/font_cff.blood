@@ -164,7 +164,7 @@ fn CffFont.own_routines(c: CffFont, glyph: u64) -> Option<CffIndex> fails { Font
 /// Most steps of the program that draws one glyph
 const MOST_CFF_STEPS: u64 = 200_000
 /// How deep subroutines may call each other
-const DEEPEST_ROUTINE: u64 = 10
+const DEEPEST_CFF_ROUTINE: u64 = 10
 
 /// Draws one glyph by running its program
 struct CffPen { stack: Vec<f64>, at: V2, contours: Vec<GlyphContour>, stems: u64, begun: bool, done: bool, steps: u64, points: u64 }
@@ -233,7 +233,7 @@ fn CffPen.curve(mut p: CffPen, a: V2, b: V2, c: V2) fails { FontError } {
 }
 
 fn CffPen.run(mut p: CffPen, code: FontTable, shared: CffIndex, own: Option<CffIndex>, depth: u64) fails { FontError } {
-    if depth > DEEPEST_ROUTINE { fail .TooDeep }
+    if depth > DEEPEST_CFF_ROUTINE { fail .TooDeep }
     let at: u64 = 0
     while at < code.len() && !p.done {
         p.steps += 1

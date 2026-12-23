@@ -83,7 +83,7 @@ fn text_cuts(e: TextEdge, f: TextEdge) -> (Vec<Spot>, Vec<Spot>) {
 /// Splits edges until they meet only at their ends
 ///
 /// Rounding a crossing to the grid bends both edges a little, which can make new crossings, so it repeats
-fn untangled(move edges: Vec<TextEdge>) -> Vec<TextEdge> fails { TextError } {
+fn text_untangled(move edges: Vec<TextEdge>) -> Vec<TextEdge> fails { TextError } {
     for _ in 0..100 {
         if edges.len() > MOST_TEXT_EDGES { fail .TooComplex }
         let cuts: Vec<Vec<Spot>> = Vec.filled(edges.len(), [])
@@ -124,7 +124,7 @@ fn untangled(move edges: Vec<TextEdge>) -> Vec<TextEdge> fails { TextError } {
 @derive(Copy) struct TextSide { from: Spot, to: Spot }
 
 /// Keeps the edges with filled area on exactly one side
-fn filled_sides(edges: [TextEdge]) -> Vec<TextSide> {
+fn text_filled_sides(edges: [TextEdge]) -> Vec<TextSide> {
     let sides: Vec<TextSide> = []
     for i in 0..edges.len() {
         let e = edges[i]
@@ -151,7 +151,7 @@ fn filled_sides(edges: [TextEdge]) -> Vec<TextSide> {
 }
 
 /// Orders directions clockwise from `back`, with `back` itself last
-fn clockwise_from(back: Spot, d: Spot) -> u64 {
+fn text_clockwise_from(back: Spot, d: Spot) -> u64 {
     let c = back.cross(d)
     if c < 0 { 0 } else if c > 0 { 2 } else if back.dot(d) < 0 { 1 } else { 3 }
 }
@@ -184,13 +184,13 @@ fn text_rings(move sides: Vec<TextSide>) -> Vec<TextRing> fails { TextError } {
             while end < sides.len() && sides[end].from == at { end += 1 }
             for k in start..end {
                 let (d, best) = (sides[k].to.minus(at), sides[next].to.minus(at))
-                let (turn, least) = (clockwise_from(back, d), clockwise_from(back, best))
+                let (turn, least) = (text_clockwise_from(back, d), text_clockwise_from(back, best))
                 if turn < least || turn == least && best.cross(d) > 0 { next = k }
             }
             let out = sides[next].to.minus(at)
             if end - start > 1 {
                 ring.pinched = true
-                ring.spots.push(stepped_back(at, back, out))
+                ring.spots.push(text_stepped_back(at, back, out))
             } else if back.cross(out) != 0 { ring.spots.push(at) }
             i = next
             if i == first { break }
@@ -202,7 +202,7 @@ fn text_rings(move sides: Vec<TextSide>) -> Vec<TextRing> fails { TextError } {
 }
 
 /// Moves a corner into the filled wedge between the ways out and back
-fn stepped_back(at: Spot, back: Spot, out: Spot) -> Spot {
+fn text_stepped_back(at: Spot, back: Spot, out: Spot) -> Spot {
     let (o, b) = (out.vector(), back.vector())
     let half = std.f64.rem_euclid(std.f64.atan2(o.cross(b), o.dot(b)), std.f64.TAU) / 2.0
     let (s, c) = std.f64.sin_cos(half)
@@ -224,12 +224,12 @@ fn TextRing.length(r: TextRing) -> f64 {
 }
 
 /// The outlines and holes of the filled area, which neither cross nor touch
-fn separate_rings(move contours: Vec<Vec<Spot>>) -> Vec<TextRing> fails { TextError } {
+fn text_separate_rings(move contours: Vec<Vec<Spot>>) -> Vec<TextRing> fails { TextError } {
     // stepping back from one spot can run into a side that is closer than the step, so fill again until nothing steps
     for _ in 0..8 {
         let edges = TextEdges.new()
         for c in contours { for i in 0..c.len() { edges.add(c[i], c[(i + 1) % c.len()], 1) } }
-        let rings = text_rings(filled_sides(untangled(TextEdges.sorted(move edges))?))?
+        let rings = text_rings(text_filled_sides(text_untangled(TextEdges.sorted(move edges))?))?
         if !rings.any({ r => r.pinched }) { return rings }
         contours = [r.spots.clone() for r in rings]
     }
@@ -237,8 +237,8 @@ fn separate_rings(move contours: Vec<Vec<Spot>>) -> Vec<TextRing> fails { TextEr
 }
 
 /// The filled area of contours as profiles, each an outline with its holes
-fn filled_area(move contours: Vec<Vec<Spot>>) -> Vec<Profile> fails { TextError, ShapeError } {
-    let rings = separate_rings(move contours)?
+fn text_filled_area(move contours: Vec<Vec<Spot>>) -> Vec<Profile> fails { TextError, ShapeError } {
+    let rings = text_separate_rings(move contours)?
     let outer: Vec<(f64, Vec<V2>)> = []
     let holes: Vec<Vec<V2>> = []
     for r in rings {

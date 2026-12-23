@@ -56,7 +56,7 @@ namespace cad
 pub struct TextOutline { priv profiles: Vec<Profile> }
 
 /// Most characters in one text
-const MOST_CHARACTERS: u64 = 10_000
+const MOST_TEXT_CHARACTERS: u64 = 10_000
 
 /// One mm for a font unit at a size
 fn Font.scale(f: Font, size: f64) -> f64 fails { TextError } {
@@ -71,7 +71,7 @@ fn Font.scale(f: Font, size: f64) -> f64 fails { TextError } {
 struct SetLine { glyphs: Vec<SetGlyph>, width: i64 }
 
 /// Whether letters of this script join, stack or run from right to left, or the character is an accent on its own
-fn needs_shaping(c: u32) -> bool {
+fn text_needs_shaping(c: u32) -> bool {
     c >= 0x0300 && c <= 0x036f || c >= 0x0590 && c <= 0x109f || c >= 0x1780 && c <= 0x18af || c >= 0x1ab0 && c <= 0x1aff
         || c >= 0x1dc0 && c <= 0x1dff || c == 0x200d || c >= 0x202a && c <= 0x202e || c >= 0x20d0 && c <= 0x20ff
         || c >= 0xa800 && c <= 0xabff || c >= 0xfb1d && c <= 0xfdff || c >= 0xfe00 && c <= 0xfe2f || c >= 0xfe70 && c <= 0xfeff
@@ -84,13 +84,13 @@ fn Font.set(f: Font, text: str) -> Vec<SetLine> fails { FontError, TextError } {
     // files from Windows break lines with two characters
     for c in text.replace("\r\n", "\n").chars() {
         count += 1
-        if count > MOST_CHARACTERS { fail .TooLong }
+        if count > MOST_TEXT_CHARACTERS { fail .TooLong }
         if c == 10 {
             lines.push(SetLine { glyphs: [], width: 0 })
             continue
         }
         if c < 32 || c >= 0x7f && c < 0xa0 { fail .Control { character: c } }
-        if needs_shaping(c) { fail .NeedsShaping { character: c } }
+        if text_needs_shaping(c) { fail .NeedsShaping { character: c } }
         let glyph = f.glyph(c)?
         if glyph == 0 { fail .Missing { character: c } }
         let last = lines.len() - 1
@@ -103,7 +103,7 @@ fn Font.set(f: Font, text: str) -> Vec<SetLine> fails { FontError, TextError } {
     lines
 }
 
-fn line_step(m: FontMetrics, spacing: f64) -> f64 fails { TextError } {
+fn text_line_step(m: FontMetrics, spacing: f64) -> f64 fails { TextError } {
     if !(spacing >= 0.1 && spacing <= 10.0) { fail .BadSize }
     m.line_height * spacing
 }
@@ -112,7 +112,7 @@ fn line_step(m: FontMetrics, spacing: f64) -> f64 fails { TextError } {
 pub fn Font.measure(f: Font, text: str, size: f64 = 1.0, line_spacing: f64 = 1.0) -> TextMetrics fails { FontError, TextError } {
     let scale = f.scale(size)?
     let m = f.metrics(size)?
-    let step = line_step(m, line_spacing)?
+    let step = text_line_step(m, line_spacing)?
     let lines = f.set(text)?
     let widest: i64 = lines[0].width
     for l in lines { widest = std.num.max(widest, l.width) }
@@ -131,7 +131,7 @@ pub fn Font.measure(f: Font, text: str, size: f64 = 1.0, line_spacing: f64 = 1.0
 /// break starts a new line below
 pub fn Font.draw(f: Font, text: str, options: TextOptions = TextOptions {}) -> TextOutline fails { FontError, TextError, ShapeError } {
     let scale = f.scale(options.size)?
-    let step = line_step(f.metrics(options.size)?, options.line_spacing)?
+    let step = text_line_step(f.metrics(options.size)?, options.line_spacing)?
     let groups = TextGroups { groups: [], points: 0 }
     let drawn: Map<u64, Vec<GlyphContour>> = Map.new()
     let lines = f.set(text)?
@@ -145,7 +145,7 @@ pub fn Font.draw(f: Font, text: str, options: TextOptions = TextOptions {}) -> T
         }
     }
     let profiles: Vec<Profile> = []
-    for g in groups.groups { profiles.append_move(filled_area(g.contours.clone())?) }
+    for g in groups.groups { profiles.append_move(text_filled_area(g.contours.clone())?) }
     if profiles.is_empty() { fail .Blank }
     TextOutline { profiles }
 }

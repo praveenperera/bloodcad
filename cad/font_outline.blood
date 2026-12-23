@@ -31,7 +31,7 @@ fn Font.contours(f: Font, glyph: u64) -> Vec<GlyphContour> fails { FontError } {
             let points: Vec<GlyphPoint> = []
             let parts: u64 = 0
             f.add_points(glyph, 0, mut parts, mut points)?
-            contours_through(points)?
+            glyph_contours(points)?
         }
     }
 }
@@ -166,7 +166,7 @@ fn FontTable.coordinates(t: FontTable, mut at: u64, flags: [u64], short: u64, sa
 }
 
 /// Joins points into curves. Between two points off the curve lies one on it, halfway
-fn contours_through(points: [GlyphPoint]) -> Vec<GlyphContour> fails { FontError } {
+fn glyph_contours(points: [GlyphPoint]) -> Vec<GlyphContour> fails { FontError } {
     let all: Vec<GlyphContour> = []
     let from: u64 = 0
     for end in 0..points.len() {

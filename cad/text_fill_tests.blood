@@ -8,7 +8,7 @@ fn filled(contours: [Vec<(f64, f64)>]) -> Vec<Profile> fails { TextError, ShapeE
         for (x, y) in c { ring.push(Spot.on_grid(v2(x, y))?) }
         spots.push(ring)
     }
-    filled_area(move spots)?
+    text_filled_area(move spots)?
 }
 
 /// A square around a center, clockwise for a negative size
