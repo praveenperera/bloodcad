@@ -55,12 +55,37 @@ thin" is a sound solid that `to_stl` refuses, because rounding to 32 bits would
 fold or flatten a wall, a gap or an edge. "Misnamed" is a sound solid with a piece of
 surface under the number of another face.
 
-@TABLE@
-@MILLION@
+| Family | Shapes | Pairs | Faulty | Refused | Too thin | Misnamed |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| `mixed` | Random shapes at random angles | 6,000 | 0 | 0 | 1 | 0 |
+| `turned-grid` | Blocks on one grid, turned so nothing is exact | 6,000 | 0 | 0 | 0 | 0 |
+| `nearly-flush` | Faces 1e-3 to 1e-13 mm apart | 6,000 | 0 | 0 | 0 | 0 |
+| `touching` | Contact at a corner, an edge, a face or a curve | 6,000 | 0 | 0 | 0 | 0 |
+| `thin` | Needles, sheets and wedges down to a micron | 6,000 | 0 | 0 | 0 | 0 |
+| `curved` | Round shapes that share an axis, a radius or a center | 6,000 | 0 | 0 | 2 | 0 |
+| `echo` | A shape and its own copy, moved or turned by almost nothing | 6,000 | 0 | 0 | 264 | 0 |
+| `scale` | Tiny and huge shapes, and shapes far from the origin | 6,000 | 0 | 0 | 1 | 0 |
 
 **A damaged result is an error, not a solid.** After each operation the kernel
 looks for triangles that pass through each other or fold back onto a neighbor,
-and fails with `Tangled` if cleaning with a finer speck does not help.
+and fails with `Tangled` if cleaning with a finer speck does not help. It also
+refuses a skin: two faces that lie on each other and look opposite ways, with
+nothing between them. A skin does not change the volume, so only a search finds it.
+
+**Parts made in many steps.** Two Booleans can be right one by one and still
+leave a flaw where the third one ends on their faces. `stress arrays` makes such
+parts: pockets, posts, ribs and holes that end on faces of earlier steps, in any
+order, one by one or joined first, straight or turned. Their positions are
+computed in three ways that differ in the last bits. Volume, area and the number of
+closed surfaces come from a grid of cells, without the kernel. This is
+`stress arrays all 1 10000`:
+
+| Family | What | Steps | Parts | Wrong | Refused |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `pockets` | A room in a block, and pockets flush with its sides and floor | 55,985 | 10,000 | 0 | 0 |
+| `bosses` | Posts and ribs that touch the sides of a room | 47,687 | 10,000 | 0 | 0 |
+| `bores` | Round holes flush with the floor of a room | 55,985 | 10,000 | 0 | 0 |
+| `blocks` | Blocks joined, cut and kept in any order | 37,686 | 10,000 | 0 | 0 |
 
 **Face numbers.** The judge picks 24 spots on each result and looks for the input
 face that each one names. A spot counts as misnamed when it lies more than 0.0001
@@ -114,7 +139,7 @@ nothing to compare with.
   32-bit numbers, so at 1 m a coordinate moves in steps of 0.00006 mm
 - **A result that touches itself** along an edge or at a point is a valid solid
   here, but `to_stl` refuses it, because the file cannot express it. That
-  happened for 677 results above, mostly for `turned-grid`
+  happened for 768 results above, mostly for `turned-grid`
 - **Holes that nearly touch** are compared as facets, and as curves only when the
   facets cross. So curves that cross by less than the chord can pass in a
   `Profile` where their facets do not. A sweep with a finer tolerance then fails
