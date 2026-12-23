@@ -98,8 +98,8 @@ fn Solid.shapes_in(s: Solid, noise: f64) -> Vec<FoundSurface> {
             let off: f64 = 0.0
             let sum: f64 = 0.0
             let corners = net.corners_on(s.points, c.growth.surface, c.growth.members, SHAPE_SLACK * noise)
-            // the corners of a ball lie on it but where something cuts it. A dent or an egg only touches one
-            if surface.curves_doubly() && 2 * corners.len() < net.corners_on(s.points, c.growth.surface, c.growth.members, std.f64.INFINITY).len() { continue }
+            // a dent or an egg only touches a ball here and there
+            if surface.curves_doubly() && !s.holds_inside(net, c.growth, SHAPE_SLACK * noise) { continue }
             for p in corners {
                 let gap = surface.round_gap(p).0
                 off = off.max(gap.abs())
@@ -119,6 +119,23 @@ fn Solid.shapes_in(s: Solid, noise: f64) -> Vec<FoundSurface> {
         }
     }
     if noise > SHAPE_ROUGH { s.gathered_shapes(move out, noise) } else { out }
+}
+
+/// Whether most corners inside a claimed patch lie on its surface. Those at its rim can lie on a facet that something cut
+fn Solid.holds_inside(s: Solid, net: ShapeNet, g: ShapeGrowth, within: f64) -> bool {
+    let (own, rim): (Set<u64>, Set<u64>) = (Set.new(), Set.new())
+    for i in g.members { own.insert(i) }
+    for i in g.members { for t in net.patches[i].triangles { for h in (3 * t)..(3 * t + 3) {
+        if !own.contains(net.owner[s.pair[h] / 3]) { for v in [s.corners[h], s.corners[after(h)]] { rim.insert(v) } }
+    } } }
+    let (inside, on): (u64, u64) = (0, 0)
+    for i in g.members { for v in net.patches[i].points {
+        // a corner of several patches gets in once
+        if !rim.insert(v) { continue }
+        inside += 1
+        if g.surface.round_gap(s.points[v]).0.abs() <= within { on += 1 }
+    } }
+    2 * on >= inside
 }
 
 /// Gives each surface the triangles beside it that lie on it too, and those of its smaller copies
