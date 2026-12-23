@@ -128,5 +128,6 @@ fn Layer.stays(l: Layer, made: Solid) fails { FeatureError } {
     // also a hollow inside of the layer is no material. On its near side a film can stay, as facets are cut anew
     let air = try cut(made, l.solid)
     if air is .Err(.Nothing) { return }
-    for part in core(move air)?.shell_parts() { if !part.is_thin(slack) { fail .TooLarge } }
+    // the ball that has no room in a film is as thick as twice its radius
+    for part in core(move air)?.shell_parts() { if !part.is_thin(0.5 * slack) { fail .TooLarge } }
 }
