@@ -59,6 +59,9 @@ pub fn thread_cutter(diameter: f64, pitch: f64, length: f64, clearance: f64 = 0.
 /// The ridge winds on a wall of `radius`, and all sizes count at that wall. What shows outside of it
 /// reaches from `-half_width` to `height + half_width`. The flanks go on for 0.3 mm inside the wall, so that
 /// both join. The hidden foot is wider by as much, and reaches further down and up
+///
+/// The middle of the tooth starts on +x at z = 0 and climbs to `height`, counterclockwise unless `left_handed`. Both ends are cut
+/// off flat, in a plane through the axis
 @derive(Copy) pub struct RidgeOptions {
     /// Height of the tooth. By default 0.6 of the pitch
     pub depth: Option<f64> = .None
