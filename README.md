@@ -64,7 +64,9 @@ curl -fsSL https://raw.githubusercontent.com/praveenperera/bloodcad/master/scrip
 ./bloodcad.sh ready mybox         # tests, checks, pictures, and a test in OrcaSlicer
 ```
 
-The first command also installs the compiler. [docs/agents.md](docs/agents.md) goes on from there, for people and agents alike.
+The first command also installs the compiler. Open `out/mybox/mybox.3mf` in OrcaSlicer to see the box. Once you change
+`mybox/main.blood` into a part of your own, its files go to `mybox/print/` instead.
+[docs/agents.md](docs/agents.md) goes on from there, for people and agents alike.
 
 No file is written unless every part is closed, rests on the bed, has no overlaps with other parts, and meets
 the clearance the model asks for. See [docs/models.md](docs/models.md).
