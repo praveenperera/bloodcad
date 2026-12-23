@@ -490,8 +490,9 @@ fn wraps(base: [(V3, V3, V3)]) -> bool {
     sum.len() < 1e-6 * ways.len().to_f64() || ways.any({ w => w.dot(sum) < -0.1 * sum.len() })
 }
 
-/// A triangle is split at most this often before it counts as too far off
-const MOST_SPLITS: u64 = 4000
+/// A triangle is split at most this often before it counts as too far off. One that lies flat across many others takes the
+/// most, up to 80,000 in a housing of 90 mm
+const MOST_SPLITS: u64 = 200_000
 
 /// Whether every place of the surface is at most this far from some facets
 ///
