@@ -35,6 +35,9 @@ namespace cad
     /// The mouth of a hole lies inside the solid, or the axis runs along the surface there. Put the mouth where
     /// the drill enters
     Buried
+    /// A smooth loft swells, dips or swings past its sections here, by so many mm. Add a section there, or allow it
+    /// with `bulge`
+    Bulges { x: f64, y: f64, z: f64, by: f64 }
 }
 
 /// Turns a refusal of the core into one of this area

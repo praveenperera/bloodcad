@@ -229,6 +229,7 @@ fn attempt(chosen: Chosen, printer: Printer) -> Attempt needs { Builder } {
         cad.FeatureError.Missed => .Stopped(told(cad.FeatureError.Missed))
         cad.FeatureError.Backwards => .Stopped(told(cad.FeatureError.Backwards))
         cad.FeatureError.Buried => .Stopped(told(cad.FeatureError.Buried))
+        cad.FeatureError.Bulges { x, y, z, by } => .Stopped(told(cad.FeatureError.Bulges { x, y, z, by }))
         cad.MateFailure.NoMates => .Stopped(told(cad.MateFailure.NoMates))
         cad.MateFailure.Unanchored { nodes } => .Stopped(told(cad.MateFailure.Unanchored { nodes }))
         cad.MateFailure.OwnChild { stays, moves } => .Stopped(told(cad.MateFailure.OwnChild { stays, moves }))
@@ -266,6 +267,8 @@ fn attempt(chosen: Chosen, printer: Printer) -> Attempt needs { Builder } {
         cad.FreeformError.Outside { x, y, z } => .Stopped(told(cad.FreeformError.Outside { x, y, z }))
         cad.FreeformError.Crowded { x, y, z } => .Stopped(told(cad.FreeformError.Crowded { x, y, z }))
         cad.FreeformError.Askew { x, y, z } => .Stopped(told(cad.FreeformError.Askew { x, y, z }))
+        cad.FreeformError.Astray { x, y, z } => .Stopped(told(cad.FreeformError.Astray { x, y, z }))
+        cad.FreeformError.Bulges { x, y, z, by } => .Stopped(told(cad.FreeformError.Bulges { x, y, z, by }))
         cad.FreeformError.TooThick { x, y, z, radius } => .Stopped(told(cad.FreeformError.TooThick { x, y, z, radius }))
     }
 }

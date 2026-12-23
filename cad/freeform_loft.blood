@@ -1,0 +1,410 @@
+namespace cad
+
+/// How a loft begins at its first outline or ends at its last one
+@derive(Copy) pub enum LoftEnd {
+    /// As the outlines nearby suggest
+    Free
+    /// Everywhere in this direction, which points onward along the loft. The way of an upright wall is `Z_AXIS`
+    Along(Direction)
+    /// Leaning outward by so many degrees from the way square to the outline, seen along the loft. 0 goes on from a
+    /// straight wall, and a negative number narrows
+    Leaning(f64)
+    /// A tip beyond the outline, like that of a cone
+    Point(V3)
+    /// A tip that is smooth and level there, like the top of a dome
+    Round(V3)
+}
+
+pub struct GuidedLoftOptions {
+    pub start: LoftEnd = .Free
+    pub end: LoftEnd = .Free
+    /// How far the direction at the start reaches, if it has one. 2 keeps it about twice as long as 1
+    pub start_pull: f64 = 1.0
+    pub end_pull: f64 = 1.0
+    /// Smooth curves from the first outline or tip to the last one that the surface follows. Each has to touch every
+    /// outline. Close to a guide the surface leaves the outlines as the guide does, not as `start` and `end` say
+    pub guides: Vec<Wire> = []
+    /// How far the loft may grow wider or narrower than all of its outlines, go farther to the side, or past the first or
+    /// the last one, in mm. Between two outlines a smooth surface swells before it leans in to the next one. With guides
+    /// nothing is refused, because they say how the sides run
+    pub bulge: f64 = LOFT_BULGE
+}
+
+/// The loft leaves its outlines and guides by no more than this
+const LOFT_HOLD: f64 = 0.002
+/// A guide touches an outline that is this close
+const LOFT_TOUCH: f64 = 0.01
+/// A guide ends level in the top of a dome up to this sine, about 6 degrees
+const LOFT_LEVEL: f64 = 0.1
+/// Columns that one loft may have
+const MOST_LOFT_COLUMNS: u64 = 1536
+
+/// Smooth surface through outlines, one after the other, with a say in how it begins and ends
+///
+/// All outlines are closed, or all are open. They join by the share of the way around from where they lie closest, or
+/// corner by corner if all have the same number of corners. The front is outside. `filled` makes a solid of it, and
+/// `with_thickness` a wall. One outline is enough if there is a tip.
+///
+/// Fails with `Bulges` where it would leave the range of its outlines by more than `bulge`. More outlines there, or a
+/// direction at the end, keep it in.
+///
+/// Fails with `Astray` where a guide does not touch an outline. brepjs calls guides `rails`
+pub fn FreeSurface.loft(outlines: [Wire], options: GuidedLoftOptions = .{}) -> FreeSurface fails { FreeformError } {
+    if outlines.is_empty() || !(options.start_pull > 0.0 && options.end_pull > 0.0 && options.start_pull <= 100.0 && options.end_pull <= 100.0 && options.bulge >= 0.0) { fail .BadSize }
+    let closed = outlines[0].is_closed()
+    for w in outlines { if w.is_closed() != closed { fail .NotClosed } }
+    let rings: Vec<LoftRing> = []
+    for w in outlines { rings.push(LoftRing.new(w, closed)?) }
+    let (first_tip, last_tip) = (options.start.tip(), options.end.tip())
+    free_face_onward(mut rings, first_tip, last_tip)
+    let marks = LoftMarks.new(mut rings, options)?
+    let columns = marks.columns(closed)
+    // the guides pull the surface when the columns already hold the outlines
+    let guided = false
+    for _ in 0..64 {
+        let plan = LoftPlan.new(rings, marks, columns.clone(), options)?
+        if guided { plan = plan.guided(marks)? }
+        let s = plan.surface()?
+        let coarse = plan.coarse(s, rings)
+        let more: u64 = 0
+        for c in coarse { if c { more += 1 } }
+        if more == 0 {
+            if guided { return s }
+            if marks.guides.is_empty() {
+                if plan.bulge(s.net, options, rings) is .Some(b) { fail .Bulges { x: b.at.x, y: b.at.y, z: b.at.z, by: b.by } }
+                return s
+            }
+            guided = true
+            continue
+        }
+        if columns.at.len() + more > MOST_LOFT_COLUMNS { break }
+        columns = columns.split(coarse)
+    }
+    fail .TooFine
+}
+
+fn LoftEnd.tip(e: LoftEnd) -> Option<V3> { match e { .Point(p) => .Some(p), .Round(p) => .Some(p), _ => .None } }
+
+/// Points of all rows, and which of them are the outlines, with the slopes at the first and the last one, before they become a
+/// surface
+struct LoftPlan { rows: Vec<Vec<V3>>, start: Option<Vec<V3>>, end: Option<Vec<V3>>, columns: LoftColumns, closed: bool, ring_rows: Vec<u64> }
+
+fn LoftPlan.new(rings: [LoftRing], marks: LoftMarks, move columns: LoftColumns, options: GuidedLoftOptions) -> LoftPlan fails { FreeformError } {
+    let rows: Vec<Vec<V3>> = []
+    let ring_rows: Vec<u64> = []
+    if options.start.tip() is .Some(p) { rows.push(Vec.filled(columns.at.len(), p)) }
+    for r in rings {
+        ring_rows.push(rows.len())
+        rows.push([r.at(u) for u in columns.at])
+    }
+    if options.end.tip() is .Some(p) { rows.push(Vec.filled(columns.at.len(), p)) }
+    let n = rows.len()
+    if n < 2 { fail .Uneven }
+    for r in rows { for p in r { if !p.in_reach() { fail .Shape(.OutOfReach) } } }
+    let start = options.start.ways(rings[0], columns.at, rows[1], true)?
+    let end = options.end.ways(rings[rings.len() - 1], columns.at, rows[n - 2], false)?
+    let (slow, fast): (Option<Vec<V3>>, Option<Vec<V3>>) = (.None, .None)
+    // the mean distance between rows is the measure of all slopes
+    let (first_step, last_step) = (free_mean_gap(rows[0], rows[1]), free_mean_gap(rows[n - 2], rows[n - 1]))
+    if !(first_step > SPECK && last_step > SPECK) { fail .Doubled }
+    let pulls = [(1.0f64, 1.0f64) for _ in columns.at]
+    for j in 0..columns.at.len() {
+        let (one, other) = (rows[1][j].minus(rows[0][j]), rows[n - 1][j].minus(rows[n - 2][j]))
+        let (a, b) = (if start is .Some(s) { free_leg(one, s[j].unit()) } else { one.len() }, if end is .Some(e) { free_leg(other, e[j].unit()) } else { other.len() })
+        if n == 2 && start is .Some(s) && end is .Some(e) {
+            let legs = free_legs(one, s[j].unit(), e[j].unit())
+            a = legs.0
+            b = legs.1
+        }
+        pulls[j] = (a * options.start_pull / first_step, b * options.end_pull / last_step)
+    }
+    if start is .Some(s) { slow = .Some([s[j].times(pulls[j].0) for j in 0..s.len()]) }
+    if end is .Some(e) { fast = .Some([e[j].times(pulls[j].1) for j in 0..e.len()]) }
+    LoftPlan { rows, start: slow, end: fast, columns, closed: rings[0].closed, ring_rows }
+}
+
+fn free_mean_gap(a: [V3], b: [V3]) -> f64 {
+    let sum = 0.0f64
+    for i in 0..a.len() { sum += a[i].minus(b[i]).len() }
+    sum / a.len().to_f64()
+}
+
+/// Length of the slope at one end of a chord if nothing is said about the other end
+///
+/// That is what an arc of a circle has, but by the way that the slope itself goes, so that a tall dome narrows
+/// all the way up and does not bulge first. A slope that leads away from the chord keeps a fifth of it
+fn free_leg(chord: V3, way: V3) -> f64 {
+    let whole = chord.len()
+    let ahead = chord.dot(way) / whole
+    if !(ahead > 0.0) { return 0.2 * whole }
+    whole * (2.0 * ahead / (1.0 + ahead)).max(0.2)
+}
+
+/// Lengths of the slopes that lead over a chord like an arc of an ellipse
+///
+/// That is a circle where both ends lean the same from the chord. The more the ends run side by side, the closer both
+/// come to the chord itself, so that nothing jumps from one column to the next
+fn free_legs(chord: V3, from: V3, to: V3) -> (f64, f64) {
+    let whole = chord.len()
+    let e = from.dot(to)
+    let size = 1.0 - e * e
+    if !(size > 1e-9) { return (whole, whole) }
+    let w = (0.5 * (1.0 + e)).max(0.0).sqrt()
+    let k = 4.0 * w / (1.0 + w) / size
+    let t = std.f64.min(1.0, 2.0 * size)
+    let much = t * t * (3.0 - 2.0 * t)
+    // no arc of a circle needs more than twice its chord
+    let out = [chord.dot(from) - e * chord.dot(to), chord.dot(to) - e * chord.dot(from)]
+    let legs = [whole + much * (std.f64.clamp(k * reach, 0.5 * whole, 2.0 * whole) - whole) for reach in out]
+    (legs[0], legs[1])
+}
+
+/// The directions in which the surface leaves the first outline, or arrives at the last one
+///
+/// `next` is the row beside it
+fn LoftEnd.ways(e: LoftEnd, ring: LoftRing, at: [f64], next: [V3], starts: bool) -> Option<Vec<V3>> fails { FreeformError } {
+    match e {
+        .Free => .None
+        .Point(_) => .None
+        .Along(d) => .Some(Vec.filled(at.len(), d.vector()))
+        .Leaning(degrees) => {
+            if !(degrees.abs() < 90.0) { fail .Shape(.BadAngle) }
+            if !ring.closed || ring.normal.len() == 0.0 { fail .NotClosed }
+            let (s, c) = sin_cos_degrees(degrees)
+            .Some([ring.onward.times(c).plus(ring.outward(ring.share_at(u)).times(s)) for u in at])
+        }
+        .Round(tip) => {
+            let level = if ring.normal.len() > 0.0 { ring.normal } else { fail .NotClosed }
+            let out: Vec<V3> = []
+            for p in next {
+                let way = if starts { p.minus(tip) } else { tip.minus(p) }
+                let flat = way.minus(level.times(way.dot(level)))
+                if !(flat.len() > SPECK) { fail free_pinched(tip) }
+                out.push(flat.unit())
+            }
+            .Some(free_fanned(out, at, level))
+        }
+    }
+}
+
+/// Level ways around a tip, turned a little where needed so that each lies onward from the one before
+///
+/// Seen from the tip, an outline with a rib runs back beside it, and ways that do the same would cross at the tip
+fn free_fanned(move ways: Vec<V3>, at: [f64], normal: V3) -> Vec<V3> {
+    let n = ways.len()
+    let angle = free_angles(ways, normal)
+    let whole = angle[n]
+    // begin at a column that has all others onward from it. A tip beside its outline has none
+    for s in 0..n {
+        let stretch = [angle[(s + k) % n] + (if s + k < n { 0.0 } else { whole }) for k in 0..=n]
+        let is_first = whole > 0.0
+        for a in stretch { if a < stretch[0] - 1e-9 || a > stretch[n] + 1e-9 { is_first = false } }
+        if !is_first { continue }
+        let places = [at[(s + k) % n] + (if s + k < n { 0.0 } else { 1.0 }) for k in 0..=n]
+        let ordered = free_ordered(stretch, places)
+        for k in 0..n {
+            let j = (s + k) % n
+            ways[j] = free_turned(ways[j], normal, ordered[k] - stretch[k])
+        }
+        break
+    }
+    ways
+}
+
+/// The angles from the first of level ways to all others, each counted on from the one before, and the whole way around
+fn free_angles(ways: [V3], normal: V3) -> Vec<f64> {
+    let out: Vec<f64> = [0.0]
+    for j in 0..ways.len() {
+        let next = ways[(j + 1) % ways.len()]
+        out.push(out[j] + ways[j].cross(next).dot(normal).atan2(ways[j].dot(next)))
+    }
+    out
+}
+
+fn free_turned(way: V3, normal: V3, angle: f64) -> V3 { way.times(angle.cos()).plus(normal.cross(way).times(angle.sin())) }
+
+/// The same angles where they rise evenly enough. Otherwise close ones that do, from the first to the last
+fn free_ordered(angles: [f64], at: [f64]) -> Vec<f64> {
+    let last = angles.len() - 1
+    let least = 0.05 * (angles[last] - angles[0]) / (at[last] - at[0])
+    let (stalls, jumps) = (false, false)
+    let before: Option<f64> = .None
+    for k in 0..last {
+        // the last column of a ring with corners is its first again
+        if !(at[k + 1] > at[k]) { continue }
+        let rate = (angles[k + 1] - angles[k]) / (at[k + 1] - at[k])
+        if rate < least { stalls = true }
+        if before is .Some(b) && b.min(rate) < 0.25 * b.max(rate) { jumps = true }
+        before = .Some(rate)
+    }
+    if !stalls && !jumps { return angles.to_vec() }
+    let out = angles.to_vec()
+    if stalls {
+        let (high, low): (Vec<f64>, Vec<f64>) = ([std.f64.clamp(a, angles[0], angles[last]) for a in angles], [std.f64.clamp(a, angles[0], angles[last]) for a in angles])
+        for k in 1..=last { high[k] = high[k].max(high[k - 1]) }
+        for b in 1..=last { low[last - b] = low[last - b].min(low[last - b + 1]) }
+        // the middle between both never runs back but may stand still, so half of an even turn comes with it
+        out = [0.25 * (high[k] + low[k]) + 0.5 * (angles[0] + (angles[last] - angles[0]) * (at[k] - at[0]) / (at[last] - at[0])) for k in 0..=last]
+    }
+    // a smooth line through uneven steps swings, so they get closer to each other
+    for _ in 0..16 {
+        let old = out.clone()
+        for k in 1..last {
+            if !(at[k + 1] > at[k - 1]) { continue }
+            let share = (at[k] - at[k - 1]) / (at[k + 1] - at[k - 1])
+            out[k] = 0.5 * (old[k] + old[k - 1] * (1.0 - share) + old[k + 1] * share)
+        }
+    }
+    out
+}
+
+/// The way out of the outline, square to its normal
+///
+/// At a corner it reaches farther, so that both sides move out by the same, and along a side it turns evenly from the
+/// one corner to the other
+fn LoftRing.outward(r: LoftRing, share: f64) -> V3 {
+    let (curve, t) = r.spot(share)
+    let way = curve.tangent(t).vector()
+    let out = way.cross(r.normal).unit()
+    let n = r.corners.len()
+    if n == 0 { return out }
+    let s = share - std.f64.floor(share)
+    let next: u64 = 0
+    while next < n && r.corners[next] <= s + LOFT_CORNER { next += 1 }
+    let (from, to) = (if next == 0 { r.corners[n - 1] - 1.0 } else { r.corners[next - 1] }, if next == n { r.corners[0] + 1.0 } else { r.corners[next] })
+    if s - from <= LOFT_CORNER { return r.corner_out(from) }
+    let (first, last) = (r.corner_out(from).dot(r.way_at(from + LOFT_CORNER)), r.corner_out(to).dot(r.way_at(to - LOFT_CORNER)))
+    let part = (s - from) / (to - from)
+    out.plus(way.times(first * (1.0 - part) + last * part))
+}
+
+/// Shares of an outline closer than this are the same place
+const LOFT_CORNER: f64 = 1e-7
+
+fn LoftRing.way_at(r: LoftRing, share: f64) -> V3 {
+    let (curve, t) = r.spot(share)
+    curve.tangent(t).vector()
+}
+
+/// The way out at a corner. A corner sharper than about 30 degrees moves out less than its sides
+fn LoftRing.corner_out(r: LoftRing, share: f64) -> V3 {
+    let both = r.way_at(share - LOFT_CORNER).plus(r.way_at(share + LOFT_CORNER))
+    both.cross(r.normal).unit().times(1.0 / (0.5 * both.len()).max(0.25))
+}
+
+fn LoftPlan.surface(p: LoftPlan) -> FreeSurface fails { FreeformError } {
+    let smooth = p.closed && p.columns.breaks.is_empty()
+    let g = FreeGrid.new(p.rows, .{ closed_rows: smooth })?
+    let (rows, columns) = (g.points.len(), g.points[0].len())
+    let wide = [free_broken_curve(g.step_along, r, smooth, p.columns.breaks) for r in g.points]
+    let ends: Vec<Option<Vec<V3>>> = []
+    for one in [p.start.clone(), p.end.clone()] {
+        if one is .Some(slopes) {
+            let line = slopes.clone()
+            if smooth { line.push(slopes[0]) }
+            ends.push(.Some(free_broken_curve(g.step_along, line, smooth, p.columns.breaks)))
+        } else { ends.push(.None) }
+    }
+    let along = 3 * (columns - 1) + 1
+    let up = 3 * (rows - 1) + 1
+    let poles: Vec<FreePole> = Vec.filled(along * up, FreePole.none())
+    for c in 0..along {
+        let places = [wide[r][c] for r in 0..rows]
+        let first: Option<V3> = if ends[0] is .Some(e) { .Some(e[c]) } else { .None }
+        let last: Option<V3> = if ends[1] is .Some(e) { .Some(e[c]) } else { .None }
+        let slopes = if first is .None && last is .None { slopes_over(g.step_up, places, false) } else { free_led_slopes(g.step_up, places, first, last) }
+        for r in 0..rows {
+            poles[3 * r * along + c] = FreePole { at: places[r], weight: 1.0 }
+            if r > 0 { poles[(3 * r - 1) * along + c] = FreePole { at: places[r].minus(slopes[r].times(g.step_up[r - 1] / 3.0)), weight: 1.0 } }
+            if r + 1 < rows { poles[(3 * r + 1) * along + c] = FreePole { at: places[r].plus(slopes[r].times(g.step_up[r] / 3.0)), weight: 1.0 } }
+        }
+    }
+    let net = FreeNet { poles, along, up, degree_up: 3, degree_along: 3, stops_up: free_stops(g.step_up), stops_along: free_stops(g.step_along) }
+    FreeSurface { net, closed_rows: smooth, closed_columns: false, may_crease: !p.columns.breaks.is_empty() }
+}
+
+/// Like `free_curve`, but with a corner at every point in `breaks`
+fn free_broken_curve(step: [f64], points: [V3], closed: bool, breaks: [u64]) -> Vec<V3> {
+    if breaks.is_empty() { return free_curve(step, points, closed) }
+    let out: Vec<V3> = []
+    let from: u64 = 0
+    for i in 1..points.len() {
+        let corner = false
+        for b in breaks { if b == i { corner = true } }
+        if i + 1 < points.len() && !corner { continue }
+        // marks of several outlines may lie close together, so the ends must bear very uneven steps
+        let slopes = free_led_slopes(step[from..i], points[from..(i + 1)], .None, .None)
+        if out.is_empty() { out.push(points[0]) }
+        for k in from..i {
+            out.push(points[k].plus(slopes[k - from].times(step[k] / 3.0)))
+            out.push(points[k + 1].minus(slopes[k + 1 - from].times(step[k] / 3.0)))
+            out.push(points[k + 1])
+        }
+        from = i
+    }
+    out
+}
+
+/// Slopes of a smooth curve through points, with those at the ends given or free. A free end bends evenly
+fn free_led_slopes(step: [f64], points: [V3], first: Option<V3>, last: Option<V3>) -> Vec<V3> {
+    let n = points.len()
+    let rise = [points[i + 1].minus(points[i]).times(1.0 / step[i]) for i in 0..(n - 1)]
+    if n == 2 && first is .None && last is .None { return Vec.filled(2, rise[0]) }
+    // one line of the equations per point, solved from the first to the last and back
+    let (over, right): (Vec<f64>, Vec<V3>) = ([], [])
+    for i in 0..n {
+        let (low, own, high, sum): (f64, f64, f64, V3) = if i == 0 {
+            if first is .Some(s) { (0.0f64, 1.0f64, 0.0f64, s) } else { (0.0, 1.0, 1.0, rise[0].times(2.0)) }
+        } else if i + 1 == n {
+            if last is .Some(s) { (0.0, 1.0, 0.0, s) } else { (1.0, 1.0, 0.0, rise[n - 2].times(2.0)) }
+        } else { (step[i], 2.0 * (step[i - 1] + step[i]), step[i - 1], rise[i - 1].times(3.0 * step[i]).plus(rise[i].times(3.0 * step[i - 1]))) }
+        let left = if i > 0 { own - low * over[i - 1] } else { own }
+        over.push(high / left)
+        right.push((if i > 0 { sum.minus(right[i - 1].times(low)) } else { sum }).times(1.0 / left))
+    }
+    for back in 1..n { let i = n - 1 - back; right[i] = right[i].minus(right[i + 1].times(over[i])) }
+    right
+}
+
+/// Where the surface leaves the range of its outlines by more than the options allow
+///
+/// A direction that was asked for may lead out of it to the side, so the way there counts as an outline
+fn LoftPlan.bulge(p: LoftPlan, net: FreeNet, options: GuidedLoftOptions, rings: [LoftRing]) -> Option<LoftBulge> {
+    let n = p.columns.at.len()
+    let (first, last) = (options.start.tip() is .Some(_), options.end.tip() is .Some(_))
+    let spans = p.rows.len() - 1
+    let tips = [k == 0 && first || k == spans && last for k in 0..=spans]
+    // an open outline has no inside, so nothing says to which side it may not go
+    let normals: Vec<V3> = if p.closed { [r.normal for r in rings] } else { [] }
+    let row = [[net.poles[r * net.along + 3 * j].at for j in 0..n] for r in 0..net.up]
+    let handles: Vec<LoftHandle> = []
+    if p.start is .Some(_) { handles.push(LoftHandle { ring: row[1].clone(), at_tip: first }) }
+    if p.end is .Some(_) { handles.push(LoftHandle { ring: row[net.up - 2].clone(), at_tip: last }) }
+    let reach = LoftReach.new([n], p.rows, tips, normals, handles)
+    for k in 0..spans { reach.look(row[(3 * k)..(3 * k + 4)], tips[k] || tips[k + 1], options.bulge) }
+    reach.beyond(options.bulge)
+}
+
+/// The steps between columns in which the surface leaves an outline
+fn LoftPlan.coarse(p: LoftPlan, s: FreeSurface, rings: [LoftRing]) -> Vec<bool> {
+    let columns = p.columns.at.len()
+    let out = Vec.filled((s.net.along - 1) / 3, false)
+    for i in 0..rings.len() {
+        let row = 3 * p.ring_rows[i] * s.net.along
+        for j in 0..out.len() {
+            if out[j] { continue }
+            let q = [s.net.poles[row + 3 * j + k].at for k in 0..4]
+            let from = p.columns.at[j]
+            let to = if j + 1 < columns { p.columns.at[j + 1] } else { p.columns.at[0] + 1.0 }
+            let line = [rings[i].at(from + (to - from) * k.to_f64() / 32.0) for k in 0..=32]
+            if free_piece_gap(q, line) > LOFT_HOLD { out[j] = true }
+        }
+    }
+    out
+}
+
+fn free_side_gap(p: V3, a: V3, b: V3) -> f64 {
+    let way = b.minus(a)
+    let share = if way.dot(way) > 0.0 { std.f64.clamp(p.minus(a).dot(way) / way.dot(way), 0.0, 1.0) } else { 0.0 }
+    p.minus(a.plus(way.times(share))).len()
+}

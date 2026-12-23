@@ -128,11 +128,13 @@ fn adapter() -> cad.Solid fails { cad.ShapeError, cad.DrawingError, cad.FeatureE
 Outlines with different edges, or with edges that fit badly, join by their share of the
 way around, at the turn with the shortest walls. So a wall between them is not quite even, here 1.99 to 2.1 mm measured
 level. Use the same edges at both ends, as in the duct, where the wall counts. Options
-make the walls smooth through three or more drawings, or end them in a point.
+make the walls smooth through three or more drawings, or end them in a point. Smooth walls
+that run past the drawings by more than `bulge`, 0.1 mm by default, are refused with `Bulges`.
 
 - `loft_shaped` does the same for sections that you place yourself. It takes outlines and
-  holes in the order they are given in, and joins equal ones from where they are drawn. No
-  loft takes rails, or faces to leave in a given direction
+  holes in the order they are given in, and joins equal ones from where they are drawn.
+  With guide curves, or a direction in which the walls leave an outline, use
+  [`FreeSurface.loft`](freeform.md#lofts-with-guides)
 - `sweep` follows a `Wire` of lines, arcs, curves or a helix. `sweep_between`
   changes the outline on the way. Sharp bends are mitered, never rounded. The origin of
   the outline lies on the path. `Wire.joined` takes the pieces in order, each starting where

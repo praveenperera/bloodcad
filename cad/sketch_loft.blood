@@ -31,7 +31,8 @@ fn grown_together(parts: [Solid]) -> Solid fails { FeatureError } {
 /// walls turn counterclockwise.
 ///
 /// Every drawing needs the same number of outlines, with the same number of holes in each. Fails with `Mismatch`
-/// otherwise, and with `Tangled` when the walls would pass through each other, also those of two bodies
+/// otherwise, and with `Tangled` when the walls would pass through each other, also those of two bodies. Smooth walls
+/// fail with `Bulges` where they leave the range of the drawings by more than `bulge`
 pub fn Sheet.loft(s: Sheet, others: [Sheet], options: LoftOptions = .{}) -> Solid fails { FeatureError } {
     if others.is_empty() && options.start_point is .None && options.end_point is .None { fail .Mismatch }
     let floors: Vec<LoftFloor> = [LoftFloor { profiles: s.drawing.profiles.clone(), plane: s.plane }]
