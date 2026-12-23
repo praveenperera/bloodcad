@@ -33,6 +33,12 @@ namespace kit
     /// clearly wider than the line of the printer warns, since a slicer may leave it out. A thin wall that you want needs its own width
     /// here, and 0 allows everything
     pub least_width: Option<f64> = .None
+    /// Where the slicer puts supports, which goes into the 3MF files: `.Everywhere`, `.FromBed` or `.Off`. Without it, the
+    /// settings of the slicer decide, and most have them off
+    pub supports: Option<print.Supports> = .None
+    /// The ring around the first layer that holds a tall part on the bed, which goes into the 3MF files: `.Auto`,
+    /// `.Width(5.0)` or `.Off`. Without it, the settings of the slicer decide
+    pub brim: Option<print.Brim> = .None
     /// Cuts a step around the first layer, which a printer squeezes wider than the rest
     pub relief: Relief = .No
     /// What it prints with, as `filament` gives it. Without one, OrcaSlicer takes slot 1. A part made with
@@ -86,6 +92,8 @@ struct Piece {
     least_contact: f64
     most_overhang: Option<f64>
     most_mid_air: Option<u64>
+    /// The supports and the brim that the files ask for
+    helpers: print.Helpers
 }
 
 /// The color of every triangle of `Piece.whole` and of `Piece.placed`, and none where nobody chose a filament
@@ -159,6 +167,7 @@ fn Design.add(mut d: Design, id: str, bodies: [Body], options: PartOptions) -> P
     let apart = d.printer.gap(options.body_gap)
     if options.body_gap == .Press || !(apart >= 0.0 && apart <= cad.REACH) { fail problem(.BadModel, id, "`body_gap` is 0 or more, and not `.Press`, since bodies that print together have to come apart") }
     if options.bed.is_some() && !leaves_all(options.print) { fail problem(.BadModel, id, "give `print` or `bed`, as each says which way the part prints") }
+    let helpers = print.Helpers.new(options.supports, options.brim) catch { print.Error { reason, .. } => fail problem(.BadModel, id, reason) }
     let slots = d.slots.with(id, bodies)?
     // joined before any turn, after which faces in one plane would only nearly be so
     let model = Joined.of(id, bodies)?
@@ -212,7 +221,7 @@ fn Design.add(mut d: Design, id: str, bodies: [Body], options: PartOptions) -> P
         id: id.clone(), bodies: on_bed, look: Look { whole: model.colors.clone(), placed: colors }, whole, relief, to_bed,
         lying, placed, assemble,
         home, pieces: options.bodies, body_gap: options.body_gap,
-        least_contact: options.least_contact, most_overhang: options.most_overhang, most_mid_air: options.most_mid_air,
+        least_contact: options.least_contact, most_overhang: options.most_overhang, most_mid_air: options.most_mid_air, helpers,
     })
     PartName { id: id.clone() }
 }

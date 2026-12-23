@@ -56,7 +56,7 @@ test "a text that cannot be shown is refused with the place, and a wrong choice 
             ("text=\u{1b}[31m", .WrongValue, "text: character 1, U+001B, cannot be shown. It takes one line of up to 12 characters"),
             ("note=ab\u{200b}", .WrongValue, "note: character 3, U+200B, cannot be shown. It takes one line of up to 5 characters, or nothing"),
             ("lettering=Raised", .WrongValue, "lettering: \"Raised\" is not in its list, which is raised, engraved or cut-through"),
-            ("text=who?", .NoShape, "tag: a step gave no shape: cad.TextError.Missing, as the font has no \"?\" (U+003F). It works with text at its default, \"My name\""),
+            ("text=who?", .NoShape, "tag: a step gave no shape: cad.TextError.Missing, as the font has no \"?\" (U+003F). It works with text at its default, \"My name\". The cause may still be another number of that step, such as its tolerance. `kit.step` around a call names the step"),
         ]
         for (value, kind, message) in cases {
             let found = refusals<Tag>([value.clone()])

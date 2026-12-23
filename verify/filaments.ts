@@ -1,4 +1,4 @@
-// writes a folder with parts.json whose parts have bodies and filaments, without any code from this library
+// writes a folder with parts.json whose parts have bodies, filaments, supports and brims, without any code from this library
 // node filaments.ts FOLDER [WIDTH_MM] [MARK_LOW_MM]
 import { createHash } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -40,10 +40,10 @@ const striped = { ...body("dice", "dice.stl", block([-5, -5, 0], [5, 5, 10]), wh
   { material: red, first: 2, count: 2 }, { material: { slot: 4, color: "#1E90FF" }, first: 10, count: 2 },
 ] };
 const parts = [
-  { id: "badge", bodies: badge, print_transform: at(0, 30, 0), assembly_transform: still },
-  { ...body("knob", "knob.stl", block([-6, -6, 0], [6, 6, 12]), red), print_transform: at(0, -30, 0), assembly_transform: at(0, 0, 4) },
+  { id: "badge", bodies: badge, supports: "everywhere", brim: "width", brim_mm: 4.123456789, print_transform: at(0, 30, 0), assembly_transform: still },
+  { ...body("knob", "knob.stl", block([-6, -6, 0], [6, 6, 12]), red), print_transform: at(0, -30, 0), assembly_transform: at(0, 0, 4), supports: "from-bed", brim: "auto" },
   // a filament without a color
-  { ...body("foot", "foot.stl", block([-8, -8, 0], [8, 8, 2]), { slot: 2 }), print_transform: still, assembly_transform: at(0, 0, -2) },
+  { ...body("foot", "foot.stl", block([-8, -8, 0], [8, 8, 2]), { slot: 2 }), print_transform: still, assembly_transform: at(0, 0, -2), supports: "off", brim: "off" },
   { ...body("spare", "spare.stl", block([-4, -4, 0], [4, 4, 2])), print_transform: at(40, 0, 0), assembly_transform: at(60, 0, 0) },
   // one body with sides in other filaments
   { ...striped, print_transform: at(-40, 0, 0), assembly_transform: at(-60, 0, 0) },

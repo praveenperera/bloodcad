@@ -29,6 +29,10 @@ grep -q "it shares 1 mm3 with body \"plate\"" "$work/report" || { cat "$work/rep
 sed 's/"slot": 4/"slot": 2/' "$work/badge/parts.json" > "$work/badge/wrong.json"
 if (check "$work/badge/wrong.json" "$work/badge-files") > "$work/wrong"; then echo "FAIL missed a wrong filament"; exit 1; fi
 grep -q "FAIL .* dot in filament 4" "$work/wrong" || { cat "$work/wrong"; exit 1; }
+# and supports that a part did not ask for
+sed 's/"supports": "from-bed"/"supports": "everywhere"/' "$work/badge/parts.json" > "$work/badge/wrong.json"
+if (check "$work/badge/wrong.json" "$work/badge-files") > "$work/wrong"; then echo "FAIL missed wrong supports"; exit 1; fi
+grep -q "FAIL .* knob asks OrcaSlicer for enable_support=1, support_on_build_plate_only=1, brim_type=auto_brim" "$work/wrong" || { cat "$work/wrong"; exit 1; }
 
 # a new size replaces the files and keeps names, order and origins
 ./build/print-example "$work/box" 50

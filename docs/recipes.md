@@ -436,18 +436,33 @@ shows up: `design.part("bracket", solid, .{ most_overhang: .Some(60.0) })?`. Tel
 
 When `check` prints a `tip` for the part, that orientation needs far less support, so try it first.
 
-When a part needs supports, tell the person to enable them for that part in OrcaSlicer: select the part, open the
-"Support" tab, and tick "Enable support". Supports are off in default profiles, and no BloodCAD file enables them.
+When a part needs supports, let the model ask for them: `design.part("arm", solid, .{ supports: .Some(.Everywhere) })?`. Supports are
+off in default profiles, and this turns them on for that part in the 3MF file. `.Some(.FromBed)` leaves no marks on the part itself,
+but reaches only what hangs over the bed. [models.md](models.md#supports-and-a-brim) has the details.
+
+## A tall part on a small foot
+
+`foot` warns about a part that is tall for what it stands on, such as a pole, or a thin wall on its edge. The nozzle can knock it off the bed
+or shake it, long before it is done. The first row that fits says what to do. These are common rules too, not tests of this project:
+
+| What stands there | What to do |
+| --- | --- |
+| It can print lying down | Turn it with `print`. It gets stronger too, since a load then runs along the layers |
+| It has to stand, and an extra 5 mm around it is easy to cut off | `brim: .Some(.Width(5.0))`, or `.Some(.Auto)` to leave the width to the slicer |
+| The foot must stay clean, or the part is higher than about ten times the width of its foot | Model a wider foot, or a rib to break off, or print it in pieces with `split` |
+
+A brim holds the foot, and does nothing about a thin part that sways higher up.
 
 ## What to do about mid-air
 
 `mid-air` flags an edge or point starting with nothing below it, such as the bottom edge of a bar whose sides lean at 45
-degrees. Its first printed line hangs in the air. Because it is not an overhang (or is at most 1 mm², like a blunted tip), OrcaSlicer
-neither warns nor generates supports.
+degrees. Its first printed line hangs in the air. It is not an overhang (or is at most 1 mm², like a blunted tip), so OrcaSlicer may not
+warn about it. With `supports` on, it held most such places in our tests, but it left out some edges with steep sides and some short
+ones. So the warning stays, and names what to look at in the preview.
 
 | What starts in the air | What to do |
 | --- | --- |
 | An edge between two posts, up to about 20 mm | It may print as a bridge, though a line on a sharp edge has little to anchor to. A 1 mm flat along the edge helps, and then counts as an overhang |
-| An edge or point with a free end | Reorient the part, connect it with a slope from the part or bed, or paint a support there in OrcaSlicer |
+| An edge or point with a free end | Reorient the part, connect it with a slope from the part or bed, or give it `supports: .Some(.Everywhere)` and look in the preview whether one stands there. If not, paint it in OrcaSlicer |
 
 When it is acceptable, record it with `most_mid_air: .Some(1)`. These are common rules too, not tests of this project.

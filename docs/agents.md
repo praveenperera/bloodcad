@@ -178,8 +178,10 @@ If you change the program repeatedly and `check` takes more than a second or two
    that the person may want.
 8. **Export**, and look at warnings. An overhang warning is a question: does that place
    print without supports, or can the part lie another way? See
-   [the usual cases](recipes.md#is-this-overhang-fine). If a part needs supports, tell the
-   person to switch them on in OrcaSlicer, since the exported project does not.
+   [the usual cases](recipes.md#is-this-overhang-fine). If a part needs supports, give it
+   `supports: .Some(.Everywhere)`, and if it is tall on a small foot, `brim: .Some(.Width(5.0))`. The 3MF file then turns
+   them on for that part, so the person has nothing to set:
+   [models.md](models.md#supports-and-a-brim).
 9. **Open the file in OrcaSlicer.** If you have Docker, this opens and slices it headlessly
    in OrcaSlicer: `verify/orca/check.sh out/bitstand/bitstand.3mf`. Do not skip it because of the download. Only the
    first run on a computer needs one, of about 500 MB, and an earlier project may have done it already. If
@@ -189,8 +191,8 @@ If you change the program repeatedly and `check` takes more than a second or two
    - `FAIL … is left out by filament 1`: the slicer prints nothing where the part has material. The cause is
      nearly always a wall, rib or stroke that is too thin, or a sheet of a single layer. Supports do not help. Make it thicker.
    - `note … needs supports, or has to lie another way`: every layer gets printed, but a part of it in the air.
-     Turn the part with `print`, give the place a slope of 45 degrees, or tell the person to
-     switch supports on for this part. With supports in the file the note is gone, and another one says how
+     Turn the part with `print`, give the place a slope of 45 degrees, or ask for supports with
+     `supports: .Some(.Everywhere)`. With supports in the file the note is gone, and another one says how
      much plastic they take. No note does not mean that no support is needed, so go by `overhang` and
      `mid-air` from step 8 too.
 
@@ -257,9 +259,9 @@ with a star; the rest are up to you.
 | Floors and lids | At least 0.8 mm |
 | Overhangs * | Angles up to 50° from vertical print without supports, as do ledges up to 1 mm wide, bridges up to 20 mm, horizontal round holes up to 8 mm, and rounded edges on the bed up to a 5 mm radius, although `check` warns about them. For all others: [recipes.md](recipes.md#is-this-overhang-fine) |
 | Edges in the air * | The lowest edge of a bar or link needs something below it, even when its sides are steep: [recipes.md](recipes.md#what-to-do-about-mid-air) |
+| Tall parts * | A part up to 25 mm high needs a foot about 5 mm wide, 10 mm up to 50 mm high, 15 mm up to 130. A thin rim counts for less than its size. Lay it down with `print`, or give it a `brim` |
 | Gaps between parts * | `printer.gap(.Sliding)` and other fits give the size, and `clearance` checks it. When the person gives a number, use that and check it with `.Gap(0.2)`: [models.md](models.md#fits). For a part with several `bodies` that prints in one piece, `body-gap` checks the gaps between them automatically |
 | Round holes | Print slightly undersized. `printer.hole(8.0)` gives the size to model for an 8 mm vertical hole |
-| Tall, thin parts | `check` does not tell when a part may tip over while it prints. Lay it down, or tell the person to switch on a brim in OrcaSlicer |
 | Letters * | Strokes and gaps of at least 0.5 mm: [text.md](text.md#sizes) |
 | Parts that move * | Loose parts settle until they touch, so leave room above and beside them for the combined gaps below them. `movement` checks a full turn or slide, including with the parts settled: [models.md](models.md#parts-that-move). `play` checks that a lid comes off, or that a stop catches a slider: [models.md](models.md#how-far-a-part-can-go) |
 | Bed * | Each part must fit. Multiple parts are distributed across plates automatically: [models.md](models.md#parts). `split` cuts an oversized part into pieces with pins or dovetails: [models.md](models.md#parts-larger-than-the-bed) |
@@ -306,8 +308,8 @@ A refused step or a failed check writes no file. Do not work around it by droppi
 
 | Message | What to do |
 | --- | --- |
-| `a step gave no shape: cad.ShapeError.X. It works with bit at its default` | That dimension breaks the step. Limit its range, or make the shape follow it |
-| `All dimensions have their defaults, so the model is wrong`, `It fails with all dimensions at their defaults too` | The step fails for every size, and the message cannot pinpoint which step. Remove features until it passes, or label the steps as `soft_box` does above |
+| `a step gave no shape: cad.ShapeError.X. It works with bit at its default` | That dimension takes part in it. Limit its range, or make the shape follow it. It is a hint: the wrong number may also be another one of the same step, such as a tolerance or a radius that you wrote in the code. If it is not clear which step it is, put `kit.step("name", try cad.fillet(...))?` around the likely ones: [models.md](models.md#steps-that-fail) |
+| `All dimensions have their defaults, so the model is wrong`, `It fails with all dimensions at their defaults too` | The step fails for every size, and the message cannot pinpoint which step. Name the steps with `kit.step`, or remove features until it passes |
 | `Degenerate` | A size is zero or negative, often a difference such as `width - 2.0 * wall` |
 | `SelfCrossing`, `BadInset` | An outline crosses itself, or a radius or inset is larger than the shape allows |
 | `TooFine` | One curve needs more than 10,000 points, or a solid more than 4,000,000 triangles. Give a coarser `Tolerance` |
@@ -321,7 +323,7 @@ A refused step or a failed check writes no file. Do not work around it by droppi
 | `FeatureError.Buried` | The hole's `at` point lies inside the part, or the axis runs along the surface there. Put `at` on the surface where the drill enters. For a branched pipe, an open end lies inside another arm's wall; make that arm longer. For `extrude_to`, part of the drawing starts inside the material, or where the surface comes down to it |
 | `FeatureError.Missed` | The part does not reach the plane, face or tool. For `extrude_to`, part of the drawing passes beside the solid |
 | `FeatureError.Hidden` | Something from the side covers part of the path of `extrude_to`. Start above it, or stop there with a height |
-| `FeatureError.TooLarge` | The rounding, chamfer, or wall does not fit on the surrounding faces, or the part is too thin there. Make it smaller. If a rounding clearly has room, its facets may just miss: try another tolerance as the last argument, such as `cad.Tolerance.new(0.003, 4.0)?`. Label the call as `soft_box` does to see which one fails. If the size of a wall or an offset is right, call `any_shell`, `any_hollow`, `any_shell_around`, or `any_offset` instead, with the same arguments. `Walled.way` in the answer says how exact it is: [fields.md](fields.md#walls-that-the-exact-way-refuses). For a branched pipe, start the arm in a wider one, make the arms longer, or use a smaller round. For a spring, make the wire lower or the coil wider |
+| `FeatureError.TooLarge` | The rounding, chamfer, or wall does not fit on the surrounding faces, or the part is too thin there. Make it smaller. With a `tolerance` that you gave, try the default first: a coarse one can be the only cause. If a rounding clearly has room, its facets may just miss: try another tolerance as the last argument, such as `cad.Tolerance.new(0.003, 4.0)?`. Label the call as `soft_box` does to see which one fails. If the size of a wall or an offset is right, call `any_shell`, `any_hollow`, `any_shell_around`, or `any_offset` instead, with the same arguments. `Walled.way` in the answer says how exact it is: [fields.md](fields.md#walls-that-the-exact-way-refuses). For a branched pipe, start the arm in a wider one, make the arms longer, or use a smaller round. For a spring, make the wire lower or the coil wider |
 | `FeatureError.TightBend` | A path bends tighter than its outline is wide. `along` says where, in mm from the start of the path. Bend it with the radius `least` or more, or make the outline narrower on the inside of the bend |
 | `FeatureError.ShortPiece` | Two corners of a path are too close, or an outline, size, or twist stop is too close to a corner. Make the segment between them longer than `least`, move the stop, or give `Wire.bent` a smaller radius |
 | `FeatureError.MeetsItself` | What follows the path runs into itself at `along` and `other`. Move these places apart, or make the outline smaller |

@@ -162,3 +162,46 @@ test "a lid is held by its screw and comes off without it" {
     design.play(lid, .Along(cad.Z_AXIS), .Free, without: [screw.clone()])?
     design.play(lid, .Along(cad.X_AXIS), .Locked(0.5), without: [screw.clone()])?
 }
+
+/// A box whose upright edges are round
+fn soft(width: f64, round: f64) -> cad.Solid fails { kit.Error, cad.ShapeError, cad.FeatureError } {
+    let box = cad.box(width, 40.0, 25.0)?
+    let upright = box.edges_at([cad.v3(0.0, 0.0, 12.5), cad.v3(width, 0.0, 12.5)])?
+    kit.step("the round corners", try cad.fillet(box, upright, round))?
+}
+
+test "a step that gives no shape is named" {
+    // 40 x 25 x 60 mm less what two rounds of 5 mm take off
+    assert (soft(60.0, 5.0)?.volume() - (60000.0 - 25.0 * 2.0 * 25.0 * (1.0 - std.f64.PI / 4.0))).abs() < 3.0
+    let said = try { soft(60.0, 80.0)?; "nothing" } catch { kit.Error { subject, reason, .. } => "$subject: $reason", _ => ? }
+    std.test.assert_eq("message", said, "the round corners: it gave no shape: cad.FeatureError.TooLarge")
+}
+
+/// A table on a stem and a pole, and the same two without any help for the printer
+struct Tables {}
+impl kit.Model for Tables {
+    fn id() -> str { "tables" }
+    fn about() -> str { "the example of supports and a brim" }
+    fn sizes(mut d: kit.Dimensions) -> Tables { Tables {} }
+}
+layer BuildTables: kit.Builder {
+    fn build(chosen: kit.Chosen, printer: kit.Printer) -> kit.Design fails { kit.Error, cad.ShapeError } {
+        let design = kit.Design.new(printer)
+        // a top of 60 x 40 mm on a stem, as it stands
+        let table = cad.union(block(20.0, 20.0, 30.0, 0.0)?, block(60.0, 40.0, 4.0, 28.0)?)?
+        let _ = design.part("table", table, .{ supports: .Some(.Everywhere) })?
+        let _ = design.part("pole", block(8.0, 8.0, 80.0, 0.0)?, .{ brim: .Some(.Width(5.0)), place: cad.Affine.shift(cad.v3(60.0, 0.0, 0.0)) })?
+        // and without
+        let _ = design.part("table-two", table, .{ place: cad.Affine.shift(cad.v3(0.0, 60.0, 0.0)) })?
+        let _ = design.part("pole-two", block(8.0, 8.0, 80.0, 0.0)?, .{ place: cad.Affine.shift(cad.v3(60.0, 60.0, 0.0)) })?
+        design
+    }
+}
+
+test "a table gets supports and a pole a brim" {
+    provide { std.tasks.PoolTasks, BuildTables } {
+        let made = kit.make<Tables>([])?
+        let warned = ["${c.parts[0]}: ${c.kind.name()}" for c in made.checks() if c.outcome == .Warned]
+        std.test.assert_eq("warnings", std.text.join(warned, ", "), "table-two: overhang, pole-two: foot")
+    }
+}
