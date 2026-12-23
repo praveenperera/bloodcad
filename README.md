@@ -194,6 +194,7 @@ To read 3MF, SVG, PNG or STEP files or write STEP files, add `bloodcad/files` th
 | `docs/pictures.md` | How to draw a part and read the picture |
 | `docs/ladder.md` | 47 real parts, from a wall plate to a worm gearbox, to test what BloodCAD can make |
 | `docs/open-test.md` | How to score any CAD tool or agent on these parts, without BloodCAD |
+| `docs/everyday.md` | 16 parts asked for in plain words, to test what an agent makes of them with any CAD tool |
 | `verify/` | Builds the bassinet and small models in brepjs too, and compares them |
 
 ## What it does

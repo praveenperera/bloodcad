@@ -44,8 +44,33 @@ These lines are not trusted. They only say where to look, and what counts is mea
 - **Lids and hinges.** A lid has to come off or swing open the same way, may snap over a small ridge, and has to stay shut by itself
 - **Strength.** Straight cuts between the load and the place where the part is held must be thick enough for it. Cuts between layers
   count half
+- **Screws and cables.** A screw has to reach 20 mm into the wall, and a screwdriver has to reach its head. A cable or a pipe that is
+  pressed into a clip leaves through a narrower gap than it needs once it is in, because it or the clip gives way
+- **Changes.** Some requests go on from an earlier one. Their answer lies in a folder beside the earlier answer and is measured against it
 - **Print.** Closed and clean meshes, the size of the bed, nothing in the air, walls of 0.8 mm, gaps of 0.2 mm. OrcaSlicer has to slice
   each plate without a warning
+
+## Whether it judges rightly
+
+`node verify/everyday/test.ts` makes a good answer to each request and three or more wrong ones: too tight, falls out, prints in the
+air, walls too thin and others. A wrong one has to fail the facts that belong to its flaw, and no others. They are made with
+[brepjs](https://github.com/andymai/brepjs) and not with BloodCAD. `--slice` also slices the good ones, and name a few requests to test only those.
+
+## What it cannot see
+
+- Nothing was printed. How well a snap holds, how much it takes to press something in, and how smoothly a thread or a hinge turns is
+  not measured. A lid that is held by friction counts as shut if it has at most 0.12 mm of room
+- Strength is a rough sum with solid cuts. It knows no notches, no tired plastic, no heat and no thin walls that buckle
+- A thing is loose or it is stuck. Nothing bends, so a cable is a straight stick
+- The slicer does not warn of every ledge in the air. The checker looks for them itself, but only knows bridges and how far walls lean
+- The smallest and the largest thing are measured, and none in between
+- Whether it looks good, is easy to use and would please the person. That is what the judge is for
+
+## Your own requests
+
+`check.ts`, `score.ts`, `requests.ts`, `judge.ts` and `test.ts` take `--more FOLDER` and then use the requests of that folder instead of
+these. Each TypeScript file in it exports a function `requests` that gets the [kit](../verify/everyday/kit.ts) and gives back a list.
+The answers for `test.ts` lie in its folder `answers` in the same way. A tool cannot have learned from requests that nobody published.
 
 <!-- requests: written by verify/everyday/document.ts -->
 
