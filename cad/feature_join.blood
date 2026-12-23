@@ -130,6 +130,11 @@ pub fn Solid.split_by(s: Solid, tools: [Solid]) -> Vec<Solid> fails { FeatureErr
 /// when the plane passes beside the solid or only touches it
 pub fn Solid.section(s: Solid, on: Plane) -> Sheet fails { FeatureError } {
     if s.plain_section(on) is .Some(d) { return d.on(on) }
+    s.cut_section(on)?
+}
+
+/// The section of any solid, by a cut
+fn Solid.cut_section(s: Solid, on: Plane) -> Sheet fails { FeatureError } {
     // a plane under the solid would show its underside
     let behind = false
     for p in s.points { if p.minus(on.origin()).dot(on.normal().vector()) < -LEVEL { behind = true } }
