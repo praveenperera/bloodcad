@@ -4,8 +4,10 @@ namespace cad
 ///
 /// Bridges only change what follows at both of their ends. So those corners are kept in a list of their own
 struct LoopIndex {
-    /// The boxes of the edges from each corner to the next one
+    /// The boxes of the edges from each corner to the next one, and the numbers of these corners. The clipper can
+    /// hold corners of loops that are left out
     tree: BoxTree
+    corners: Vec<u64>
     /// The loop of a corner by its number
     loop_of: Vec<u64>
     /// The outline that a loop is or became part of
@@ -33,24 +35,27 @@ const NEWEST: u64 = 256
 
 /// For loops that are short enough to walk around
 fn LoopIndex.none() -> LoopIndex {
-    LoopIndex { tree: BoxTree.new([]), loop_of: [], home: [], place: [], bridged: [], bridge_tree: BoxTree.new([]), newest: [], stack: [] }
+    LoopIndex { tree: BoxTree.new([]), corners: [], loop_of: [], home: [], place: [], bridged: [], bridge_tree: BoxTree.new([]), newest: [], stack: [] }
 }
 fn LoopIndex.is_used(x: LoopIndex) -> bool { x.loop_of.len() > 0 }
 
 fn LoopIndex.new(c: Clipper) -> LoopIndex {
     let loop_of: Vec<u64> = Vec.filled(c.nodes.len(), 0u64)
+    let corners: Vec<u64> = []
+    let boxes: Vec<Bounds> = []
     for l in 0..c.loops.len() {
         let i = c.loops[l]
         loop {
             loop_of[i] = l
+            corners.push(i)
+            boxes.push(c.edge_box(i))
             i = c.nodes[i].next
             if i == c.loops[l] { break }
         }
     }
     let home: Vec<Option<u64>> = Vec.from_fn<Option<u64>>(c.loops.len()) { _ => .None }
-    let boxes = Vec.from_fn<Bounds>(c.nodes.len()) { i => c.edge_box(i) }
     LoopIndex {
-        tree: BoxTree.new(move boxes), loop_of, home
+        tree: BoxTree.new(move boxes), corners, loop_of, home
         place: Vec.filled(c.nodes.len(), EdgePlace.Outline)
         bridged: [], bridge_tree: BoxTree.new([]), newest: [], stack: []
     }
@@ -77,7 +82,7 @@ fn LoopIndex.touching(mut x: LoopIndex, c: Clipper, box: Bounds, mut found: Vec<
     let old: Vec<u64> = []
     x.tree.collect(box, mut x.stack, mut old)
     // a bridge changes the edges behind its ends, so a tree can hold older ones
-    for i in old { if x.place[i] == .Outline { found.push(i) } }
+    for k in old { if x.place[x.corners[k]] == .Outline { found.push(x.corners[k]) } }
     old.clear()
     x.bridge_tree.collect(box, mut x.stack, mut old)
     for k in old { if x.place[x.bridged[k]] == .Bridge { found.push(x.bridged[k]) } }

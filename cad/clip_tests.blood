@@ -118,3 +118,32 @@ test "islands in holes keep their own holes" {
     }
     assert near(sum, area, 1e-6)
 }
+
+test "loops that are left out change nothing" {
+    // a plate with a long lower edge and a hole, and a loop beside the hole that the clipper is not told about
+    let clipper = Clipper.new()
+    let outline: Vec<V2> = [v2(0.05 * i.to_f64(), 0.0) for i in 0u64..=200]
+    outline.push(v2(10.0, 10.0))
+    outline.push(v2(0.0, 10.0))
+    let loops = [outline, [v2(4.0, 4.0), v2(4.0, 5.0), v2(5.0, 5.0), v2(5.0, 4.0)], [v2(7.0, 3.0), v2(7.0, 6.0), v2(8.0, 6.0), v2(8.0, 3.0)]]
+    let points: Vec<V2> = []
+    for k in 0..loops.len() {
+        let start = points.len()
+        let n = loops[k].len()
+        for i in 0..n {
+            clipper.add(loops[k][i], start + i, .Edge(2 * (start + i)), start + (i + 1) % n)
+            points.push(loops[k][i])
+        }
+        if k < 2 { clipper.close_loop(start) }
+    }
+    clipper.next_edge = points.len()
+    let weave = Weave.new()
+    clipper.clip(mut weave)
+    let sum: f64 = 0.0
+    let t = weave.corners
+    for i in 0..(t.len() / 3) {
+        let a = points[t[3 * i]]
+        sum += points[t[3 * i + 1]].minus(a).cross(points[t[3 * i + 2]].minus(a)) / 2.0
+    }
+    assert near(sum, 99.0, 1e-9)
+}
