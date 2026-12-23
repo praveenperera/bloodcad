@@ -87,8 +87,9 @@ pub fn HeightMap.rows(m: HeightMap) -> u64 { m.rows }
     /// The least is 0 at the top of a dome. `turn` is the angle between the up direction of the map and the way along
     /// the surface, in degrees from 0 to 90, as a turned map stretches both ways
     Around { least: f64, largest: f64, turn: f64 }
-    /// Cells shrink away from the place, sideways to the way there, by this factor at most
-    Ball { least: f64 }
+    /// Cells shrink away from the place, sideways to the way there. Their width x and their height y shrink by these
+    /// factors at most
+    Ball { least: V2 }
 }
 
 /// A part with a texture, and how it came out. `Nozzle.texture` tells how it prints
@@ -112,7 +113,7 @@ pub struct Texture {
 
 /// The size of the smallest cell, in mm. Next to the top of a dome its width gets close to 0
 pub fn Texture.least_cell(t: Texture) -> V2 {
-    match t.scale { .True => t.cell, .Around { least, turn, .. } => t.cell_around(least, turn), .Ball { least } => t.cell.times(least) }
+    match t.scale { .True => t.cell, .Around { least, turn, .. } => t.cell_around(least, turn), .Ball { least } => v2(least.x * t.cell.x, least.y * t.cell.y) }
 }
 
 /// The size of the largest cell, in mm
@@ -145,8 +146,10 @@ pub fn Solid.engraved_texture(s: Solid, map: HeightMap, on: Skin, options: Textu
 const OPEN_LEAN: f64 = 0.1
 /// The same for an end that does not meet the surface
 const FAR_OPEN_LEAN: f64 = 0.5
-/// The most places along an open edge that are compared with the ends of the part
-const MOST_EDGE_PLACES: u64 = 256
+/// The most places along an open edge that are compared with the ends of the part. The way between two of them is straight
+const MOST_EDGE_PLACES: u64 = 1024
+/// An end of the part that looks inwards by more than this, as a cosine, may be the inside of a hollow
+const HOLLOW_LEAN: f64 = 0.05
 /// The most cells of one texture. Each takes up some 300 bytes on the way
 const MOST_TEXTURE_CELLS: f64 = 4e6
 /// The most cells along the side of a square that becomes two triangles
@@ -187,8 +190,8 @@ fn Solid.textured(s: Solid, map: HeightMap, on: Skin, o: TextureOptions, up: boo
     let made = layout.tool(net, if up { -margin } else { margin }, o)?
     let whole = o.low == .Inside && o.high == .Inside
     let solid = if up { made.tool.raise(s)? } else { made.tool.engrave(s, whole)? }
-    let rim = if whole { [] } else { s.faces_beside { t => on.is_near(t) } }
-    made.tool.check_way(s, { t => on.is_near(t) }, { t, face, normal => ends_part(made.open, t, normal, rim[face.index]) })?
+    let rim = if whole { SurfaceRim { points: [], beside: [] } } else { s.rim_of { t => on.is_near(t) } }
+    made.tool.check_way(s, { t => on.is_near(t) }, { t, face, normal => rim.ends_part(made.open, t, face, normal) })?
     // close to an open end the inside of a thin wall can pass for the end of the part, but a hole does not
     if !whole && (solid.euler() != s.euler() || solid.shell_count() != s.shell_count()) { fail .OffFace(made.tool.break_out(s, made.open) { t => on.is_near(t) }) }
     // the part has to end before an open end does
@@ -199,33 +202,60 @@ fn Solid.textured(s: Solid, map: HeightMap, on: Skin, o: TextureOptions, up: boo
 
 /// The open lower or upper edge of a texture
 ///
-/// `at` has places along it, and `past` the way on past each of them. The end of the part may lie up to `reach` before it
-struct TextureEdge { at: Vec<V3>, past: Vec<V3>, reach: f64 }
+/// `at` has places along it, `past` the way on past each of them, and `out` the way out of the part there. The end of the
+/// part may lie up to `reach` before it
+struct TextureEdge { at: Vec<V3>, past: Vec<V3>, out: Vec<V3>, reach: f64 }
 
-/// Whether the part may end with a triangle: close to the edge, and looking the way that the surface goes on there
-///
-/// `beside` tells that its face meets the surface. Others, such as the lid behind a bevel, have to look that way more
-/// clearly, so that the inside of a wall is no end
-fn TextureEdge.ends_part(e: TextureEdge, t: [V3; 3], normal: V3, beside: bool) -> bool {
-    let least = if beside { OPEN_LEAN } else { FAR_OPEN_LEAN }
-    for p in t {
-        let (gap, ahead, past) = e.next_to(p)
-        if gap > 2.0 * e.reach || ahead < -e.reach || past.dot(normal) < least { return false }
-    }
-    true
-}
+/// The nearest place on an edge: how far a point is from it, and how far along the way on past it
+@derive(Copy) struct OpenPlace { gap: f64, ahead: f64, past: V3, out: V3 }
 
-/// How far a place is from the nearest one on the edge, how far that is along the way on past it, and this way
-fn TextureEdge.next_to(e: TextureEdge, p: V3) -> (f64, f64, V3) {
-    let (best, gap): (u64, f64) = (0, std.f64.INFINITY)
-    for i in 0..e.at.len() {
-        let far = p.minus(e.at[i]).len()
-        if far < gap {
-            best = i
-            gap = far
+fn TextureEdge.next_to(e: TextureEdge, p: V3) -> OpenPlace {
+    let best = OpenPlace { gap: std.f64.INFINITY, ahead: 0.0, past: e.past[0], out: e.out[0] }
+    for i in 1..e.at.len() {
+        let way = e.at[i].minus(e.at[i - 1])
+        let share = if way.dot(way) > 0.0 { (p.minus(e.at[i - 1]).dot(way) / way.dot(way)).clamp(0.0, 1.0) } else { 0.0 }
+        let off = p.minus(e.at[i - 1].plus(way.times(share)))
+        if off.len() < best.gap {
+            let near = if share < 0.5 { i - 1 } else { i }
+            best = OpenPlace { gap: off.len(), ahead: off.dot(e.past[near]), past: e.past[near], out: e.out[near] }
         }
     }
-    (gap, p.minus(e.at[best]).dot(e.past[best]), e.past[best])
+    best
+}
+
+/// The surface under a texture: its points, and for each face of the part whether it has an edge in common with it
+struct SurfaceRim { points: Vec<V3>, beside: Vec<bool> }
+
+/// Whether the part ends with a triangle: close to an open edge, and looking the way that the surface goes on there
+///
+/// Faces that do not meet the surface, such as the lid behind a bevel, have to look that way more clearly
+fn SurfaceRim.ends_part(r: SurfaceRim, open: [TextureEdge], t: [V3; 3], face: FaceNumber, normal: V3) -> bool {
+    let least = if r.beside[face.index] { OPEN_LEAN } else { FAR_OPEN_LEAN }
+    for e in open {
+        let (fits, inwards) = (true, false)
+        for p in t {
+            let near = e.next_to(p)
+            if near.gap > 2.0 * e.reach || near.ahead < -e.reach || near.past.dot(normal) < least { fits = false }
+            if near.out.dot(normal) < -HOLLOW_LEAN { inwards = true }
+        }
+        if fits && !(inwards && r.is_hollow(t)) { return true }
+    }
+    false
+}
+
+/// Whether a triangle belongs to the inside of a hollow, as in a funnel, since some of the surface lies in front of it
+///
+/// Nothing does at the end of a part, also where it was cut at an angle
+fn SurfaceRim.is_hollow(r: SurfaceRim, t: [V3; 3]) -> bool {
+    let (height, normal) = height_and_normal(t[0], t[1], t[2])
+    if !(height > SPECK) { return false }
+    // the direction of a narrow triangle is only as good as its corners
+    let lean = 4.0 * SPECK / height
+    for p in r.points {
+        let way = p.minus(t[0])
+        if way.dot(normal) > SKIN_GAP + lean * way.len() { return true }
+    }
+    false
 }
 
 /// The place where the tool comes out of a part farthest before an open end
@@ -237,10 +267,10 @@ fn DetailTool.break_out(tool: DetailTool, part: Solid, open: [TextureEdge], is_s
         let middle = triangle_middle(shared.triangle(t))
         let (gap, ahead) = (std.f64.INFINITY, 0.0f64)
         for e in open {
-            let (far, along, _) = e.next_to(middle)
-            if far < gap {
-                gap = far
-                ahead = along
+            let near = e.next_to(middle)
+            if near.gap < gap {
+                gap = near.gap
+                ahead = near.ahead
             }
         }
         if ahead < least {
@@ -251,23 +281,19 @@ fn DetailTool.break_out(tool: DetailTool, part: Solid, open: [TextureEdge], is_s
     best
 }
 
-fn ends_part(open: [TextureEdge], t: [V3; 3], normal: V3, beside: bool) -> bool {
-    for e in open { if e.ends_part(t, normal, beside) { return true } }
-    false
-}
-
-/// The faces that have an edge in common with a surface, and the surface itself
-fn Solid.faces_beside(s: Solid, is_surface: |[V3; 3]| -> bool) -> Vec<bool> {
+fn Solid.rim_of(s: Solid, is_surface: |[V3; 3]| -> bool) -> SurfaceRim {
     let near = Vec.filled(s.points.len(), false)
     for t in 0..s.triangle_count() { if is_surface(s.triangle(t)) { for k in 0u64..3 { near[s.corners[3 * t + k]] = true } } }
-    let out = Vec.filled(s.face_count(), false)
+    let beside = Vec.filled(s.face_count(), false)
     for t in 0..s.triangle_count() {
         // all corners of a lid can lie on the rim, as if it belonged to the surface
         let shared: u64 = 0
         for k in 0u64..3 { if near[s.corners[3 * t + k]] { shared += 1 } }
-        if shared > 1 { out[s.faces.of[t].index] = true }
+        if shared > 1 { beside[s.faces.of[t].index] = true }
     }
-    out
+    let points: Vec<V3> = []
+    for i in 0..near.len() { if near[i] { points.push(s.points[i]) } }
+    SurfaceRim { points, beside }
 }
 
 /// Lays a map of a size on the skin, with the place in its middle. Also returns the skin that it reaches over
@@ -483,11 +509,12 @@ fn TextureLayout.open_edges(l: TextureLayout, smooth: f64, o: TextureOptions) ->
     let out: Vec<TextureEdge> = []
     for (end, y) in [(o.low, -half), (o.high, half)] {
         if end == .Inside { continue }
-        let edge = TextureEdge { at: [], past: [], reach: l.open_reach(y, smooth, o) }
+        let edge = TextureEdge { at: [], past: [], out: [], reach: l.open_reach(y, smooth, o) }
         for i in 0..=count {
             let x = l.size.x * (i.to_f64() / count.to_f64() - 0.5)
             let at = l.ground.over(v2(x, y), 0.0)
             edge.at.push(at)
+            edge.out.push(l.ground.over(v2(x, y), DETAIL_REACH).minus(at).unit())
             edge.past.push(l.ground.over(v2(x, if y < 0.0 { y - DETAIL_REACH } else { y + DETAIL_REACH }), 0.0).minus(at).unit())
         }
         out.push(edge)

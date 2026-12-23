@@ -246,6 +246,7 @@ let (least, largest) = (relief.least_cell(), relief.largest_cell())   // 0.24 an
 - A ring closes both ways, so the top edge of the map has to fit its bottom edge as well.
 - An `.Open` end may cut through a rim, but not into a hole, a bore or a cavity behind it. A wall
   that is thinner than the relief is refused with `OffFace(place)` as well, also next to the rim.
+  So is a hollow like a funnel that leaves less of the rim than the relief, since the rim would get lower.
 - A raised texture cannot have `.Open` ends. Leave some space to the end of the part.
 - `TooDeep(place)` tells where the relief is deeper than the surface is round, so that it
   would fold into itself.

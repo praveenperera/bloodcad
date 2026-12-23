@@ -271,16 +271,18 @@ test "an open texture is refused over a cavity and a hole, but not over the ends
     let flat = texture_map(2, 2) { x, y => 0.0 }?
     let o = TextureOptions { span: .Around(1), height: 20.0, relief: 1.5, cell: 0.8, low: .Open, high: .Open }
     assert drum.engraved_texture(flat, on, o)?.solid.euler() == 2
-    // a bubble below the surface, a hole through it, a bore that leaves less wall than the depth, and a notch in the rim
+    // a bubble below the surface, a hole through it, a bore that leaves less wall than the depth, a notch in the rim, and
+    // a dish that leaves no rim, so that the end would get lower
     let bubble = sphere(0.7, .{ at: v3(8.5, 0.0, 10.0) })?
     let bar = cylinder(2.0, 12.0, .{ at: v3(0.0, 0.0, 10.0), axis: X_AXIS })?
     let bore = cylinder(9.0, 12.0, .{ at: v3(0.0, 0.0, -1.0) })?
     let notch = box(4.0, 3.0, 4.0, .Center(v3(10.0, 0.0, 20.0)))?
-    for hole in [bubble, bar, bore, notch] { assert texture_error(cut(drum, hole)?, flat, on, o, false)? == "OffFace" }
-    // ends of any shape are no obstacle: a dish in the lid, a bevel on the rim and a narrow bore
     let dish = sphere(20.0, .{ at: v3(0.0, 0.0, 37.0) })?
+    for hole in [bubble, bar, bore, notch, dish] { assert texture_error(cut(drum, hole)?, flat, on, o, false)? == "OffFace" }
+    // these are no obstacle: a narrow bore, a smaller dish in the lid and a bevel on the rim
+    let small = sphere(20.0, .{ at: v3(0.0, 0.0, 38.5) })?
     let narrow = cylinder(6.0, 22.0, .{ at: v3(0.0, 0.0, -1.0) })?
-    let ends = cut(cut(drum, dish)?, narrow)?
+    let ends = cut(cut(drum, small)?, narrow)?
     let t = ends.engraved_texture(flat, on, o)?
     assert sound(t.solid) && t.solid.euler() == 0
     let shallow = chamfer(drum, drum.edges_at([v3(10.0, 0.0, 20.0)])?, .Even(0.5))?
@@ -300,14 +302,20 @@ test "a dish takes an open texture up to its rim" {
     assert sound(t.solid) && t.solid.euler() == 2
 }
 
-test "the cells of a turned patch tell their size both ways" {
-    let part = turned_barrel(v2(-6.0, 0.0), 26.0, -40.0, 40.0)?
-    let on = part.skin_at(v3(20.0, 0.0, 0.0), Direction.new(v3(0.0, 1.0, 1.0))?)?
-    let t = part.engraved_texture(around_bumps(2, 2)?, on, .{ span: .Width(14.0), height: 14.0, relief: 0.6 })?
+test "the cells of a patch tell their size both ways" {
+    let barrel = turned_barrel(v2(-6.0, 0.0), 26.0, -40.0, 40.0)?
+    patch_cells(barrel, barrel.skin_at(v3(20.0, 0.0, 0.0), Direction.new(v3(0.0, 1.0, 1.0))?)?, v2(14.0, 14.0))?
+    let ball = sphere(20.0)?
+    for size in [v2(40.0, 2.0), v2(3.0, 34.0), v2(24.0, 24.0)] { patch_cells(ball, ball.skin_at(v3(20.0, 0.0, 0.0), Z_AXIS)?, size)? }
+}
+
+/// Compares the least and the largest cell of a patch with small steps on the skin
+fn patch_cells(part: Solid, on: Skin, size: V2) fails { DetailError, ShapeError } {
+    let t = part.engraved_texture(around_bumps(2, 2)?, on, .{ span: .Width(size.x), height: size.y, relief: 0.6 })?
     let (least, largest): (V2, V2) = (v2(9.0, 9.0), v2(0.0, 0.0))
     for i in 0u64..21 {
         for j in 0u64..21 {
-            let p = v2(-7.0 + 0.7 * i.to_f64(), -7.0 + 0.7 * j.to_f64())
+            let p = v2(size.x * (i.to_f64() / 20.0 - 0.5), size.y * (j.to_f64() / 20.0 - 0.5))
             let step = 0.001
             let (x, y) = (on.place(p.plus(v2(step, 0.0))).minus(on.place(p)).len() / step, on.place(p.plus(v2(0.0, step))).minus(on.place(p)).len() / step)
             least = v2(least.x.min(x), least.y.min(y))
