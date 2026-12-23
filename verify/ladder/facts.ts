@@ -404,14 +404,15 @@ export function check(target: Target, delivery: Delivery, effort: Effort = QUICK
             // how much of each step brings it closer. On a slope that is only a part
             let closing = 1;
             while (sunk < FAR) {
-              // no piece gets closer to another by more than it moves, so this much is safe. Past a wall it goes on in small steps
-              const safe = Math.max(now.room - FILM, FILM / 4), step = Math.max(safe, Math.min(0.3, safe / closing)), there = room(sunk + step);
-              if (there.room < 0.9 * FILM && there.room < now.room) {
-                if (step > safe) { closing = Math.min(1, 2 * closing); continue; }
-                now = there;
-                break;
-              }
-              closing = Math.min(1, Math.max(0.25, (now.room - there.room) / step));
+              // no piece gets closer to another by more than it moves, so the room at both ends of a step has to cover all of it.
+              // Past a wall it goes on in small steps
+              const safe = (at: number) => Math.max(at - FILM, FILM / 4);
+              const step = (2 * safe(now.room)) / (1 + closing), there = room(sunk + step);
+              const met = there.room < 0.9 * FILM && there.room < now.room;
+              // a longer step that meets something would end too high
+              if (step > 1.0001 * safe(now.room) && (met || step > safe(now.room) + safe(there.room))) { closing = 1; continue; }
+              if (met) { now = there; break; }
+              closing = Math.min(1, Math.max(0, (now.room - there.room) / step));
               sunk += step;
               now = there;
             }

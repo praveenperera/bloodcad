@@ -209,11 +209,13 @@ const pair = target(["base", "peg"], [
 ]);
 const peg = box([-1, -1, -1], [1, 1, 3]);
 // a block that hangs 0.3 mm above a plate slides 6 mm along it, toward a step that reaches as high as `step`
-const slides = (at: string, step: number, long = 20, climb?: number) => {
+const slides = (at: string, step: number, long = 20, climb?: number) =>
+  slid(at, all(box([0, 0, 0], [long, 4, 2]), box([14, 5, 0], [16, 9, step])), box([5, 0, 2.3], [9, 9, 4]), climb);
+const slid = (at: string, base: Triangles, peg: Triangles, climb?: number) => {
   const sliding = target(["base", "peg"], [sunk("slide", [["peg", ["base"]]], 12, (t) => ({ peg: shift(6 * t, 0, 0) }), "", undefined, climb)]), path = `${folder}${at}/`;
   mkdirSync(path, { recursive: true });
-  writeStl(`${path}base.stl`, all(box([0, 0, 0], [long, 4, 2]), box([14, 5, 0], [16, 9, step])));
-  writeStl(`${path}peg.stl`, box([5, 0, 2.3], [9, 9, 4]));
+  writeStl(`${path}base.stl`, base);
+  writeStl(`${path}peg.stl`, peg);
   const { ok, measured } = check(sliding, readDelivery(sliding, path)).find((r) => r.id === "sunk: slide")!;
   return `${ok ? "moves" : "jams"}: ${measured}`;
 };
@@ -221,6 +223,9 @@ say(slides("level", 1.9) === "moves: peg sinks 0.28 onto base", "a block that dr
 say(slides("step", 2.2) === "jams: peg sinks 0.28 onto base, but only 0.08 onto base at 83.333% of the way", "a step that only the dropped block meets is found");
 say(slides("step", 2.2, 20, 0.21).startsWith("moves"), "a block may climb as far as it is allowed");
 say(slides("tall", 2.5).startsWith("jams: peg touches base at"), "a step that the block meets before it drops is found too");
+// a plate slides along a wall that keeps it from ever having much room, and a thin ledge beside the wall comes under it
+const shelf = all(box([0, 0, 0], [20, 4, 1]), box([0, -1, 0], [20, -0.12, 4]), box([14, 5, 2.15], [16, 9, 2.2]));
+say(slid("ledge", shelf, box([5, 0, 2.4], [9, 9, 2.5])).startsWith("jams: peg sinks 1.38 onto base, but only 0.18 onto base at"), "a thin plate does not sink through a thin ledge");
 say(slides("short", 0.5, 8).startsWith("jams: peg sinks by 5 mm or more at"), "a block that falls off the end is found");
 const pack = (name: string, parts: Record<string, Triangles>, json?: unknown) => {
   mkdirSync(`${folder}${name}`, { recursive: true });
