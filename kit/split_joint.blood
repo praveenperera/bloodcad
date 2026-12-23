@@ -50,8 +50,10 @@ fails { Error, cad.ShapeError } {
     let left = solid.volume()
     let gaps: f64 = 0.0
     for i in 0..pieces.len() {
-        let print = if i < options.prints.len() { options.prints[i] } else { options.part.print }
-        out.pieces.push(d.part("$id-${i + 1}", pieces[i], PartOptions { print, ..options.part.clone() })?)
+        // a turn of its own takes the place of both ways to lie that all pieces share
+        let (print, bed): (cad.Affine, Option<cad.FaceName>) =
+            if i < options.prints.len() { (options.prints[i], .None) } else { (options.part.print, options.part.bed.clone()) }
+        out.pieces.push(d.part("$id-${i + 1}", pieces[i], PartOptions { print, bed, ..options.part.clone() })?)
         left -= pieces[i].volume()
         for c in cutters {
             let joined: Set<(u64, u64)> = Set.new()
