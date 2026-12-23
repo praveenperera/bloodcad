@@ -38,7 +38,7 @@ const spools = (count: number) => Array.from({ length: count }, (_, i) => {
   return path;
 }).join(";");
 
-type Slice = { path: string; project: Project; support: number; innerWall: number; layers: () => Layer[][] };
+type Slice = { path: string; project: Project; support: number; innerWall: number; warnings: string[]; layers: () => Layer[][] };
 
 /** Opens a file in OrcaSlicer, slices every plate and reads the project that it exports */
 async function slice(path: string, options: string[] = []): Promise<Slice> {
@@ -57,7 +57,17 @@ async function slice(path: string, options: string[] = []): Promise<Slice> {
     total + Object.entries<{ volume: number }>(features).reduce((part, [name, { volume }]) => part + (feature.test(name) ? volume : 0), 0), 0);
   // read only when asked for, since it is long
   const layers = () => plates.map((_, i) => readLayers(readFileSync(join(out, `plate_${i + 1}.gcode`), "utf8")));
-  return { path: exported, project, layers, support: sum(/^Support/), innerWall: sum(/^Inner wall$/) };
+  const { warnings = [] }: { warnings?: { text: string }[] } = JSON.parse(readFileSync(result, "utf8"));
+  return { path: exported, project, layers, warnings: warnings.map(({ text }) => text), support: sum(/^Support/), innerWall: sum(/^Inner wall$/) };
+}
+
+/** What a person should know about a file that slices: parts that need supports, other warnings, and supports that are there */
+function advice({ warnings, support }: Slice): string[] {
+  const notes = warnings.map((text) => {
+    const air = /^It seems object (.*) has (a floating cantilever|floating regions|large overhangs)\. Please re-orient the object or enable support generation\.$/.exec(text);
+    return air ? `${air[1]} needs supports, or has to lie another way: OrcaSlicer finds ${air[2]}, which would print in the air` : `OrcaSlicer says: ${text}`;
+  });
+  return support > 0 ? [...notes, `OrcaSlicer adds ${support < 10 ? support.toFixed(1) : support.toFixed(0)} mm³ of supports`] : notes;
 }
 
 /** Opens a portable file at the positions it gives, which the command line otherwise rearranges */
@@ -195,8 +205,8 @@ const block = (x: number, y: number, z: number): Mesh =>
   extrude([[-x / 2, 0], [x / 2, 0], [x / 2, z], [-x / 2, z]], y, [[0, 1, 2], [0, 2, 3]]);
 const raised = ({ points, triangles }: Mesh, z: number, x = 0): Mesh => ({ points: points.map((p): Point => [p[0] + x, p[1], p[2] + z]), triangles });
 /** A post with an arm on each side, so the undersides of the arms need support */
-const bracket = (right: number): Mesh => extrude(
-  [[-10, 0], [10, 0], [10, 25], [right, 25], [right, 31], [-30, 31], [-30, 25], [-10, 25]], 30,
+const bracket = (right: number, under = 25): Mesh => extrude(
+  [[-10, 0], [10, 0], [10, under], [right, under], [right, 31], [-30, 31], [-30, under], [-10, under]], 30,
   [[0, 1, 2], [0, 2, 7], [5, 6, 7], [5, 7, 2], [5, 2, 3], [5, 3, 4]]);
 
 const sample: Item[] = [
@@ -218,6 +228,18 @@ const twoPlates = {
     "Metadata/model_settings.config": `<?xml version="1.0" encoding="UTF-8"?>\n<config>${[1, 2].map((i) =>
       `<plate><metadata key="plater_id" value="${i}"/><metadata key="plater_name" value="plate ${i}"/><model_instance><metadata key="object_id" value="${i}"/><metadata key="instance_id" value="0"/></model_instance></plate>`).join("")}</config>`,
   },
+};
+
+/**
+ * Two brackets, of which only the first has its supports switched on. Their arms start in the middle of a layer, where
+ * the slicer cuts. The first one can have a rib on top that is too thin to print
+ */
+const supported = (rib = false): string => {
+  const mesh = bracket(30, 6.1), held = { name: "held", transform: move(80, 128, 0) };
+  return write(`supported-${rib}`, [
+    rib ? { ...held, bodies: [{ name: "bracket", mesh }, { name: "rib", mesh: raised(block(0.3, 28, 0.6), 31) }] } : { ...held, mesh },
+    { name: "loose", mesh, transform: move(170, 128, 0) },
+  ], { files: { "Metadata/model_settings.config": `<?xml version="1.0" encoding="UTF-8"?>\n<config><object id="1"><metadata key="name" value="held"/><metadata key="enable_support" value="1"/></object></config>` } });
 };
 
 /** A badge of three bodies and a knob. The rest of the badge follows its object, which has the first filament */
@@ -309,8 +331,17 @@ const write = (name: string, items: Item[], extra?: Parameters<typeof writePorta
 
 const given = process.argv.slice(2);
 if (given.length) {
-  for (const path of given) await check(`${basename(path)}: every part has its name, size, place and filament, and slices`, async () => partProblems(readParts(path), (await open(path)).project)).then(() =>
-    check(`${basename(path)}: every body is printed in its filament, with "Classic" walls`, () => slotProblems(path)));
+  for (const path of given) {
+    const name = basename(path);
+    let notes: string[] = [];
+    await check(`${name}: every part has its name, size, place and filament, and slices`, async () => {
+      const sliced = await open(path);
+      notes = advice(sliced);
+      return partProblems(readParts(path), sliced.project);
+    });
+    await check(`${name}: every body is printed in its filament, with "Classic" walls`, () => slotProblems(path));
+    for (const note of notes) console.log(`note ${name}: ${note}`);
+  }
 } else {
   const plain = open(write("plain", sample));
   await Promise.all([
@@ -334,6 +365,14 @@ if (given.length) {
       const path = write("rib", [{ name: "comb", transform: move(128, 128, 0), bodies: [{ name: "plate", mesh: block(20, 40, 1.4) }, { name: "rib", mesh: raised(block(0.3, 30, 0.6), 1.4) }] }]);
       return refused(await slotProblems(path), "comb, rib is left out by filament 1 in 3 of 3 layers, first at z = 1.6");
     }),
+    check("supports: parts are whole with and without them, and only the one without is told that it needs them", async () => {
+      const path = supported(), [notes, problems] = await Promise.all([open(path).then(advice), slotProblems(path)]);
+      const [need, added, ...more] = notes;
+      return [...problems, .../^loose needs supports, or has to lie another way: OrcaSlicer finds .+, which would print in the air$/.test(need) && /^OrcaSlicer adds \d+ mm³ of supports$/.test(added) && !more.length
+        ? [] : [`expected that loose needs supports and that some are added, got ${JSON.stringify(notes)}`]];
+    }),
+    check("supports: a rib that is too thin is still found on a part that has them", async () =>
+      refused(await slotProblems(supported(true)), "held, rib is left out by filament 1 in 3 of 3 layers, first at z = 31.2")),
     check("paint: a cube in slot 1 with faces in slot 2 prints in both", async () => {
       const path = write("painted", [{ ...sample[1], transform: move(128, 128, 0) }]), files = readZip(path), model = "3D/3dmodel.model";
       // a brush with the code 8 is slot 2

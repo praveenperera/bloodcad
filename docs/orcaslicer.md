@@ -170,7 +170,11 @@ downloads about 500 MB on the first run. It opens and slices sample files in
 OrcaSlicer and checks names, sizes, positions, filament slots, face colors, plates,
 settings, a modifier block, and paint. It also reads the G-code and
 finds bodies that their filament leaves out by 1 mm² or more on a layer, which takes up to two minutes
-for a large part. It verifies that a wrong size, wrong slot,
+for a large part. Lines of supports do not count as a part of a body, and layers that only
+supports have are skipped. A face in the exact middle of a layer, where OrcaSlicer cuts, may
+start with this layer or the next one. For your own files, notes pass on what OrcaSlicer warns about, such as a part that
+needs supports, and how much plastic supports take. Notes do not fail the check.
+It verifies that a wrong size, wrong slot,
 missing part, stroke that is too narrow, or lost setting is caught. Pass your own files to check them instead:
 
 ```sh

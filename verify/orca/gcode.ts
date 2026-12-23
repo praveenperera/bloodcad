@@ -5,20 +5,22 @@ import type { Point } from "../threemf.ts";
 type Line = { from: [number, number]; to: [number, number]; width: number; slot: number };
 export type Layer = { top: number; height: number; lines: Line[] };
 
-/** Reads the lines of every layer. OrcaSlicer writes their width and the height of the layer as comments */
+/**
+ * Reads the lines of every layer without those of supports, which are no part of a body. OrcaSlicer writes the width and
+ * height of the lines as comments. Supports have layers of their own between those of the parts, and these are left out
+ */
 export function readLayers(gcode: string): Layer[] {
   const layers: Layer[] = [];
-  let [x, y, e, width, slot, feature] = [0, 0, 0, 0, 1, ""], layer: Layer | undefined;
+  let [x, y, e, width, height, slot, feature] = [0, 0, 0, 0, 0, 1, ""], layer: Layer | undefined;
   for (const line of gcode.split("\n")) {
     const comment = /^;(LAYER_CHANGE|Z:|HEIGHT:|WIDTH:|TYPE:)(.*)/.exec(line);
     if (comment) {
       const [, what, value] = comment;
-      if (what === "LAYER_CHANGE") layers.push(layer = { top: 0, height: 0, lines: [] });
+      if (what === "LAYER_CHANGE") layers.push(layer = { top: 0, height: Infinity, lines: [] });
       else if (what === "WIDTH:") width = +value;
       else if (what === "TYPE:") feature = value;
       else if (layer && what === "Z:") layer.top = +value;
-      // lines such as bridges have a height of their own, and the first one is that of the layer
-      else if (layer && what === "HEIGHT:") layer.height ||= +value;
+      else if (what === "HEIGHT:") height = +value;
       continue;
     }
     const tool = /^T(\d+)/.exec(line);
@@ -28,7 +30,11 @@ export function readLayers(gcode: string): Layer[] {
     if (/^G[23] /.test(line)) throw new Error("the G-code has arcs, which this does not read");
     if (!/^G[01] /.test(line)) continue;
     const [toX, toY, toE] = [word("X") ?? x, word("Y") ?? y, word("E") ?? e];
-    if (toE > e && (toX !== x || toY !== y) && feature !== "Custom") layer?.lines.push({ from: [x, y], to: [toX, toY], width, slot });
+    if (layer && toE > e && (toX !== x || toY !== y) && feature !== "Custom" && !feature.startsWith("Support")) {
+      layer.lines.push({ from: [x, y], to: [toX, toY], width, slot });
+      // bridges can be thicker than their layer, and the height at its start only reaches down to the last supports
+      layer.height = Math.min(layer.height, height);
+    }
     [x, y, e] = [toX, toY, toE];
   }
   const printed = layers.filter(({ lines }) => lines.length);
@@ -38,6 +44,8 @@ export function readLayers(gcode: string): Layer[] {
 
 /** Size of a cell of the grid that a layer is drawn into, in mm */
 const CELL = 0.05;
+/** Up to this far above and below the middle of a layer a body has to go on, in mm. A face right there counts for the slicer or not, by rounding */
+const LEVEL = 1e-3;
 
 /** A body as triangles where it stands on its plate. `paint` has the slots of its painted faces, which may reach any place */
 export type Placed = { name: string; slot: number; paint: number[]; triangles: Point[][] };
@@ -99,14 +107,19 @@ export function leftOut(bodies: Placed[], printed: Layer[]): string[] {
     let [missing, all, first] = [0, 0, 0];
     for (const { top, height, lines } of withSkipped(printed, z1)) {
       const z = top - height / 2;
-      if (z <= z0 || z >= z1) continue;
+      if (z - LEVEL <= z0 || z + LEVEL >= z1) continue;
       all++;
       // cells of a row whose middle lies between two places
-      const fill = (j: number, from: number, to: number, value: number) =>
-        open.fill(value, j * columns + Math.min(columns, Math.max(0, Math.ceil((from - x0) / CELL - 0.5))), j * columns + Math.min(columns, Math.max(0, Math.ceil((to - x0) / CELL - 0.5))));
+      const fill = (j: number, from: number, to: number, value: number, cells = open) =>
+        cells.fill(value, j * columns + Math.min(columns, Math.max(0, Math.ceil((from - x0) / CELL - 0.5))), j * columns + Math.min(columns, Math.max(0, Math.ceil((to - x0) / CELL - 0.5))));
       // 1 where the body is without its own filament
-      open.fill(0);
-      rowsAt(triangles, z, y0, rows).forEach((row, j) => { for (let k = 0; k + 1 < row.length; k += 2) fill(j, row[k], row[k + 1], 1); });
+      const draw = (height: number, cells: typeof open) => {
+        cells.fill(0);
+        rowsAt(triangles, height, y0, rows).forEach((row, j) => { for (let k = 0; k + 1 < row.length; k += 2) fill(j, row[k], row[k + 1], 1, cells); });
+      };
+      draw(z - LEVEL, open);
+      draw(z + LEVEL, inside);
+      for (let i = 0; i < open.length; i++) open[i] &= inside[i];
       inside.set(open);
       for (const line of lines) {
         const [ay, by, r] = [line.from[1], line.to[1], line.width / 2];
