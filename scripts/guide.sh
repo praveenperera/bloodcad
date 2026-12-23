@@ -3,6 +3,8 @@
 # a section such as models.md#fits, or an error message. The program is guide/. This file only starts it, and builds it
 # before that when it is missing or older than its source
 set -eu
+# the answers name this command the way somebody called it, also from a folder around BloodCAD
+export BLOODCAD_GUIDE="${BLOODCAD_GUIDE:-$0}"
 cd "$(dirname "$0")/.."
 built=build/guide
 is_ready() { [ -x "$built/guide" ] && [ -z "$(find guide -newer "$built/guide")" ]; }
@@ -21,7 +23,7 @@ if ! is_ready; then
     echo 'Workspace { members: ["guide"] }' > "$built/workspace/workspace.blood"
     said=$(root=$PWD; cd "$built/workspace" && . "$root/scripts/env.sh" && blood build guide.main --dev -o ../new --db ../db 2>&1 9>&-) || {
       echo "$said" >&2
-      echo "guide: could not build the lookup. The guides themselves are in $PWD/docs, and docs/start.md tells how to install the compiler" >&2
+      echo "guide: could not build the lookup. The guides themselves are in $PWD/docs. In a clone, scripts/setup-blood.sh installs the compiler" >&2
       exit 2
     }
     # a change of the source during the build has to lead to another one

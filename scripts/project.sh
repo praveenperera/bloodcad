@@ -27,7 +27,8 @@ say() { echo "$*" >&2; }
 stop() { say "bloodcad: $*"; exit "${status:-2}"; }
 
 # the compiler, and the programs that it needs from the system
-setup() {
+# the compiler, and the programs that it needs from the system
+install() {
   bloodcad/scripts/setup-blood.sh >"$logs/blood" 2>&1 || { cat "$logs/blood" >&2; status=1; stop "could not install Blood"; }
   if ! { command -v clang && { command -v ld.lld || command -v rustc; }; } >/dev/null; then
     local as=()
@@ -38,6 +39,9 @@ setup() {
       status=1; stop "Blood needs clang and lld. Run this, and then the same command again: sudo bloodcad/scripts/setup-ubuntu.sh design"
     }
   fi
+}
+setup() {
+  install
   . bloodcad/scripts/env.sh
   mkdir -p build/db out
 }
@@ -328,7 +332,8 @@ case $verb in
   ready) ready "$@" ;;
   view | measure) setup; share; build "$verb" >"$logs/build" 2>&1 || not_built; "build/$verb" "$@" ;;
   calibrate) calibrate "$@" ;;
-  guide) BLOODCAD_GUIDE="./bloodcad.sh guide" bloodcad/scripts/guide.sh "$@" ;;
+  # it builds its own program, and does not read the packages of the project, which may have an error
+  guide) install; share; BLOODCAD_GUIDE="./bloodcad.sh guide" bloodcad/scripts/guide.sh "$@" ;;
   blood) setup; share; exec 7>build/db/own.lock; flock 7; blood "$@" ;;
   update) updated ;;
   help | --help | -h) usage ;;

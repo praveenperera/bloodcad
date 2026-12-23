@@ -14,6 +14,9 @@ if [ -e models/broken ] && ( . scripts/env.sh; blood check models/broken ) > /de
 for i in 1 2 3; do scripts/guide.sh cad.fillet > "said$i" 2>&1 & done
 wait
 for i in 1 2 3; do head -1 "said$i" | grep -q '^cad\.fillet(s: Solid' || { cat "said$i"; fail "no answer beside a design with an error"; }; done
+# somebody may have put BloodCAD into a folder of a workspace
+(cd .. && "${work##*/}/scripts/guide.sh" cad.fillet) > said
+grep -q "^In the guides: ${work##*/}/scripts/guide\.sh features" said || { cat said; fail "its answer names another command than the one that was called"; }
 before=$(stat -c %Y.%i build/guide/guide)
 scripts/guide.sh cad.shell > /dev/null
 [ "$(stat -c %Y.%i build/guide/guide)" = "$before" ] || fail "it was built again without a change"

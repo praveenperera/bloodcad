@@ -144,6 +144,7 @@ To read 3MF, SVG, or PNG files or write STEP files, add `bloodcad/files` the sam
 | `check/` | Checks and compares STL files, and measures parts against the lines of a request, with its own code |
 | `print/` | Writes named parts as 3MF files, including multi-filament parts |
 | `kit/` | Wraps a model's dimensions, parts, and checks behind one command |
+| `guide/` | Looks up the part of the guides, or the call, that somebody asks for. `scripts/guide.sh` starts it |
 | `models/starter/` | A box with a lid, to copy for a new model |
 | `models/sensorbox/` | The box of [docs/quick.md](docs/quick.md), with posts, vents, a notch and letters |
 | `models/nameplate/` | A plate with your text, raised, engraved or in a second color, from a font file |

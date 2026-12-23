@@ -40,7 +40,7 @@ fn names_in(folder: str, end: str) -> Vec<str> needs { std.sys.Fs } fails { std.
 /// `--sizes` is for verify/guide.ts. It takes each argument as one topic, and prints how long the answer is, the topic, and the first line
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
     let args = std.os.args()
-    // a project calls it through its own script
+    // scripts/guide.sh says how somebody called it
     let command = std.sys.Env.var("BLOODCAD_GUIDE") ?? "scripts/guide.sh"
     if args.is_empty() || args[0] != "--sizes" { return run(".", command, args)? }
     let g = Guide.read(".", command)?
