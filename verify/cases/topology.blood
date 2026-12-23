@@ -121,6 +121,7 @@ fn vertex_and_loop_finders() -> Found fails { Refused } {
     let t = looked(upright()?)?
     let find = cad.vertex_finder()
     let around = cad.loop_finder()
+    let long = every(need(try t.find_loops(around.clone().with_edge_count(6)))?)
     Found.new()
         .value("all", many(t.vertices().to_vec()))
         .value("at", many(every(need(try t.find_vertices(find.clone().at(cad.v3(4.0, 1.0, 2.0))))?)))
@@ -129,7 +130,11 @@ fn vertex_and_loop_finders() -> Found fails { Refused } {
         .value("nearest", spot(need(try t.nearest_vertex(find, cad.v3(5.0, 3.0, 5.0)))?.at()))
         .value("walks", many(t.loops()))
         .value("short-walks", many(every(need(try t.find_loops(around.clone().with_edge_count(4)))?)))
-        .value("long-walks", many(every(need(try t.find_loops(around.clone().with_edge_count(6)))?)))
+        .value("long-walks", many(long))
+        .value("upper", many(every(need(try t.find_vertices_where(cad.vertex_finder(), { c => c.at().z > 1.0 }))?)))
+        .value("listed-walks", many(every(need(try t.find_loops(around.clone().among([long[0].clone()])))?)))
+        .value("walks-by-test", many(every(need(try t.find_loops_where(around.clone(), { l => l.length() > 11.0 }))?)))
+        .value("walk-fits", .Flag(need(try t.loop_matches(long[0], around.clone().with_edge_count(6)))?))
 }
 
 fn neighbors() -> Found fails { Refused } {
@@ -182,7 +187,7 @@ fn face_queries() -> Found fails { Refused } {
     let find = cad.face_finder()
     let up = need(try t.find_face(find.clone().facing(cad.Z_AXIS)))?
     let wall = need(try t.find_face(find.clone().cylinder()))?
-    let (radius, axis) = match wall.kind() {
+    let (radius, axis) = match wall.surface() {
         .Cylinder { axis, radius, .. } => (radius, axis),
         _ => fail Refused { reason: "the wall is not round" },
     }

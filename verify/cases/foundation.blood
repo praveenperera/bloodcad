@@ -135,7 +135,7 @@ fn checked_shapes() -> Found fails { Refused } {
     let open = need(try cad.Mesh.from_places(without_end))?
     Found.new().value("closed-wire", .Flag(around.is_closed())).value("open-wire", .Flag(need(try cad.Wire.lines(flat[0..3]))?.is_closed()))
         .value("flat-wire", .Flag((try around.sheet()).is_ok())).value("bent-wire", .Flag((try need(try cad.Wire.lines(bent))?.sheet()).is_ok()))
-        .value("flat-face", .Flag(end.kind().is_flat())).value("round-face", .Flag(side.kind().is_flat()))
+        .value("flat-face", .Flag(end.surface() is .Flat { .. })).value("round-face", .Flag(side.surface() is .Flat { .. }))
         .value("whole-surface", .Flag(whole.faults().is_clean())).value("open-surface", .Flag(open.faults().is_clean()))
         .value("solid", .Flag((try whole.to_solid()).is_ok()))
 }

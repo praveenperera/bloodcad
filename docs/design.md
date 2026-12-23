@@ -185,7 +185,7 @@ the solid knows the exact surface behind each number:
 | Call | Answer |
 | --- | --- |
 | `solid.face_numbers()` | A `FaceNumber` for each triangle |
-| `solid.surface(number)` | `Flat`, `Cylinder`, `Cone`, `Sphere` or `Torus` with its place, size and the side of the material, or `Free` |
+| `solid.surface(number)` | `Flat`, `Cylinder`, `Cone`, `Sphere` or `Torus` with its place, size and the side of the material, `Free` for other shapes, or `Unknown` for triangles from a file |
 | `solid.face_count()` | How many numbers were given out, with those of vanished faces |
 
 **Who hands out numbers.** Sweeps and primitives do:
@@ -220,8 +220,8 @@ solid stays right:
 
 **Colors use the same numbers.** `Painted` has one color for each. When only a part
 of a face gets a color, that part gets a number behind all others and keeps the
-exact surface. Topology finds the same faces as before, because it looks at the
-triangles.
+exact surface. Topology still finds one face there, because both parts are flush. Only
+a `Free` face counts as two then.
 
 **Flush faces stay apart.** A union of two blocks side by side has two faces on
 top, with a line between them that costs a few more triangles. To treat them as
@@ -231,7 +231,8 @@ the next Boolean drops the line. `Surface.is_flush_with` compares two surfaces.
 
 **Files know no faces.** `Mesh.to_solid` puts neighbors that meet at 15 degrees
 or less into one face, and `Solid.with_faces_by_angle` does so for another
-angle. Only flat faces get a surface.
+angle. Only flat faces get a surface, and the others are `Unknown`. `Solid.topology` fits
+round faces to those, and takes the known surfaces of all others.
 
 **In a new operation**, pass the numbers with the triangles:
 `Solid.from_triangles(points, corners, .Some(Faces { of, surfaces }))`. `Soup`

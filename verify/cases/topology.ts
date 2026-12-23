@@ -74,11 +74,14 @@ export default {
   }),
   "vertex-and-loop-finders": builds(() => {
     const part = upright(), find = vertexFinder(), wires = wireFinder(), all = (f: any) => count(f.findAll(part).length);
+    const long = wires.ofEdgeCount(6).findAll(part)[0]!;
     return {
       values: {
         "all": count(getVertices(part).length), "at": all(find.atPosition([4, 1, 2])), "within": all(find.withinBox([0, 0, 0], [1, 1, 2])),
         "at-distance": all(find.atDistance(3)), "nearest": spot(vertexPosition(unwrap(find.nearestTo([5, 3, 5]).findUnique(part)))),
         "walks": all(wires.isClosed()), "short-walks": all(wires.ofEdgeCount(4)), "long-walks": all(wires.ofEdgeCount(6)),
+        "upper": all(vertexFinder().when((v) => vertexPosition(v)[2] > 1)), "listed-walks": all(wires.inList([long])),
+        "walks-by-test": all(wires.when((w) => curveLength(w) > 11)), "walk-fits": flag(wires.ofEdgeCount(6).shouldKeep(long)),
       },
     };
   }),

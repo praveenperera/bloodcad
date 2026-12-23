@@ -317,7 +317,7 @@ fn Solid.upward_choices(s: Solid) -> Vec<Direction> fails { InspectError } {
     for n in s.hull_sides()? { if !ups.any({ u => u.dot(n) < -SAME_WAY }) { ups.push(n.times(-1.0)) } }
     let faces: Vec<(f64, u64)> = []
     let looks: Vec<V3> = []
-    for f in s.topology()?.faces() { if f.kind() is .Flat { outward } {
+    for f in s.topology()?.faces() { if f.surface() is .Flat { outward } {
         faces.push((-f.area(), looks.len()))
         looks.push(outward.vector())
     } }

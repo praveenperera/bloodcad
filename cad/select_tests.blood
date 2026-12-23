@@ -1,10 +1,10 @@
 namespace cad
 
-/// How often each kind of face occurs: flat, cylinder, cone, sphere, smooth
+/// How often each kind of face occurs: flat, cylinder, cone, sphere, any other
 fn face_kinds(t: Topology) -> [u64; 5] {
     let n = [0u64, 0, 0, 0, 0]
     for f in t.faces() {
-        n[match f.kind() { .Flat(_) => 0, .Cylinder { .. } => 1, .Cone { .. } => 2, .Sphere { .. } => 3, .Smooth => 4 }] += 1
+        n[match f.surface() { .Flat { .. } => 0, .Cylinder { .. } => 1, .Cone { .. } => 2, .Sphere { .. } => 3, .Torus { .. } | .Free | .Unknown { .. } => 4 }] += 1
     }
     n
 }
@@ -59,7 +59,7 @@ test "a drilled plate: the hole is a hollow cylinder with two closed rims" {
         let t = s.topology()?
         assert face_kinds(t) == [6u64, 1, 0, 0, 0] && t.edges().len() == 14 && t.vertices().len() == 8
         let wall = t.find_face(face_finder().cylinder().with_radius(3.0))?
-        let .Cylinder { axis, radius, hollow } = wall.kind() else { assert false; return }
+        let .Cylinder { axis, radius, hollow } = wall.surface() else { assert false; return }
         assert hollow && near(radius, 3.0, 1e-5) && near(axis.direction.vector().z, 1.0, 1e-9)
         assert near(axis.through.x, 4.0, 1e-5) && near(axis.through.y, 1.0, 1e-5)
         assert wall.outward() is .None
@@ -100,19 +100,24 @@ test "round corners stay apart from the flat faces they run into" {
 test "cones, spheres and rings are recognized with their sizes" {
     let c = cone(4.0, 2.0, 3.0)?.topology()?
     assert face_kinds(c) == [2u64, 0, 1, 0, 0]
-    let .Cone { axis, degrees, hollow } = c.find_face(face_finder().cone())?.kind() else { assert false; return }
+    let .Cone { axis, degrees, hollow } = c.find_face(face_finder().cone())?.surface() else { assert false; return }
     assert !hollow && near(degrees, std.f64.atan(2.0 / 3.0) * 180.0 / std.f64.PI, 1e-6)
     assert axis.through.minus(v3(0.0, 0.0, 6.0)).len() < 1e-6 && near(axis.direction.vector().z, -1.0, 1e-9)
     let whole = cone(4.0, 0.0, 3.0)?.topology()?
     assert face_kinds(whole) == [1u64, 0, 1, 0, 0] && whole.edges().len() == 1
     let ball = sphere(7.0, .{ at: v3(1.0, 2.0, 3.0) })?.topology()?
-    let .Sphere { center, radius, hollow } = ball.find_face(face_finder())?.kind() else { assert false; return }
+    let .Sphere { center, radius, hollow } = ball.find_face(face_finder())?.surface() else { assert false; return }
     assert !hollow && near(radius, 7.0, 1e-9) && center.minus(v3(1.0, 2.0, 3.0)).len() < 1e-9
     assert ball.edges().len() == 0 && ball.edges_of(ball.faces()[0])? is .None
-    assert face_kinds(torus(10.0, 2.0)?.topology()?) == [0u64, 0, 0, 0, 1]
+    let ring = torus(10.0, 2.0)?
+    let .Torus { ring_radius, tube_radius, hollow, .. } = ring.topology()?.find_face(face_finder().torus())?.surface() else { assert false; return }
+    assert ring_radius == 10.0 && tube_radius == 2.0 && !hollow
+    // in a file it fits nothing simple
+    let stored = as_stored(ring)?.topology()?
+    assert stored.faces().len() == 1 && stored.faces()[0].surface() is .Free && !stored.faces()[0].is_exact()
     // half a ball in a block leaves a hollow one
     let bowl = cut(centered(20.0, 20.0, 10.0)?, sphere(6.0, .{ at: v3(0.0, 0.0, 5.0) })?)?.topology()?
-    let .Sphere { center, radius, hollow } = bowl.find_face(face_finder().sphere())?.kind() else { assert false; return }
+    let .Sphere { center, radius, hollow } = bowl.find_face(face_finder().sphere())?.surface() else { assert false; return }
     assert hollow && near(radius, 6.0, 0.01) && center.minus(v3(0.0, 0.0, 5.0)).len() < 0.02
 }
 
@@ -172,7 +177,6 @@ test "finders combine, and refuse what has no single answer" {
         assert (try t.find_faces(face_finder().not(face_finder().facing(Z_AXIS, bad)))).err() == .Some(InspectError.BadNumber)
         assert (try t.find_edges(edge_finder().with_length(bad))).err() == .Some(InspectError.BadNumber)
         assert (try t.find_vertices(vertex_finder().at_distance(bad))).err() == .Some(InspectError.BadNumber)
-        assert (try t.solid().topology(bad)).err() == .Some(InspectError.BadNumber)
         assert (try t.edges()[0].point_at(bad)).err() == .Some(InspectError.BadNumber)
     }
     assert (try t.find_faces(face_finder().any_of([]))).err() == .Some(InspectError.Empty)
@@ -239,7 +243,7 @@ test "large faces stay whole through the rounding of a file" {
 
 test "faces, edges and corners of another grouping are foreign" {
     let s = cylinder(3.0, 4.0)?
-    let (round, flat) = (s.topology()?, s.topology(0.0)?)
+    let (round, flat) = (s.topology()?, s.with_faces_by_angle(0.0)?.topology()?)
     assert round.faces().len() == 3 && flat.faces().len() > 24
     assert (try round.ends_of(flat.edges()[0])).err() == .Some(InspectError.Foreign)
     assert (try round.edges_of(flat.faces()[0])).err() == .Some(InspectError.Foreign)
@@ -247,10 +251,25 @@ test "faces, edges and corners of another grouping are foreign" {
     assert (try flat.find_faces(face_finder().among(round.faces()))).err() == .Some(InspectError.Foreign)
     assert (try flat.find_edges(edge_finder().among(round.edges()))).err() == .Some(InspectError.Foreign)
     assert !round.faces()[0].same(flat.faces()[0])
-    // the same bend on an equal solid is the same grouping
+    // the same three faces have two round edges, or one for each side of a coarse circle whose surface nobody recorded
+    let coarse = extrude(Profile.new(Loop.circle(3.0)?)?, 10.0, Tolerance.new(5.0, 45.0)?)?
+    let (known, fitted) = (coarse.topology()?, coarse.with_faces_by_angle(50.0)?.topology()?)
+    assert known.faces().len() == 3 && fitted.faces().len() == 3 && known.edges().len() == 2 && fitted.edges().len() > 2
+    assert (try known.ends_of(fitted.edges()[0])).err() == .Some(InspectError.Foreign)
+    assert (try known.edges_at(fitted.vertices()[0])).err() == .Some(InspectError.Foreign)
+    // a foreign face or a number that no face has is refused, also behind a rule that nothing fits
+    for bad in [face_finder().cylinder().among(round.faces()), face_finder().cone().not(face_finder().torus().among(round.faces()))] {
+        assert (try fitted.find_faces(bad)).err() == .Some(InspectError.Foreign)
+    }
+    assert (try round.find_edges(edge_finder().with_length(1e6).among(flat.edges()))).err() == .Some(InspectError.Foreign)
+    assert (try round.find_vertices(vertex_finder().among(flat.vertices()))).err() == .Some(InspectError.Foreign)
+    for bad in [face_finder().cone().numbered(FaceNumber.wall(9)), face_finder().not(face_finder().cone().numbered(FaceNumber.wall(9)))] {
+        assert (try round.find_faces(bad)).err() == .Some(InspectError.BadNumber)
+    }
+    // equal solids are grouped alike
     let again = cylinder(3.0, 4.0)?.topology()?
     assert again.faces()[0].same(round.faces()[0]) && round.edges_of(again.faces()[0])?.count() == round.edges_of(round.faces()[0])?.count()
-    // a selection holds triangles, so it fits the solid whatever the bend was
+    // a selection holds triangles, so it fits the solid however its faces were grouped
     let side = flat.face_matches(flat.faces()[0], face_finder())?
     assert side && flat.faces()[0].chosen().triangles_on(s)?.len() > 0
 }
@@ -266,4 +285,82 @@ test "a finder refuses a box with a corner that is no number" {
         }
     }
     assert t.find_faces(face_finder().within(far, v3(-1.0, -1.0, -1.0)))?.count() == 6
+}
+
+test "a built part gives its exact surfaces, however few facets it has" {
+    let rough = Tolerance.new(5.0, 45.0)?
+    // eight facets, whose corners lie on the true cylinder. In a file they are eight flat faces
+    let pin = extrude(Profile.new(Loop.circle(3.0)?)?, 10.0, rough)?.moved(Affine.shift(v3(1.0, 2.0, 0.0)))?
+    let t = pin.topology()?
+    assert t.faces().len() == 3 && t.edges().len() == 2 && t.vertices().is_empty() && t.faces().all({ f => f.is_exact() })
+    // so has a pin with a flat, whose two corners are real
+    let cut_pin = cut(pin, box(9.0, 9.0, 12.0, .Corner(v3(3.0, -2.0, -1.0)))?)?.topology()?
+    assert cut_pin.faces().len() == 4 && cut_pin.edges().len() == 6 && cut_pin.vertices().len() == 4
+    let side = t.find_face(face_finder().with_radius(3.0, 0.0))?
+    assert side.surface() is .Cylinder { axis, radius, hollow } && radius == 3.0 && !hollow && axis.through.minus(v3(1.0, 2.0, axis.through.z)).len() < 1e-12
+    assert side.number() == FaceNumber.wall(0) && t.find_face(face_finder().numbered(FaceNumber.wall(0)))?.same(side)
+    assert t.outward_at(side, v3(9.0, 2.0, 5.0))?.vector().minus(v3(1.0, 0.0, 0.0)).len() < 1e-9
+    assert (try t.find_faces(face_finder().numbered(FaceNumber.wall(9)))).err() == .Some(InspectError.BadNumber)
+    let stored = as_stored(pin)?
+    let count = pin.triangle_count() / 4 + 1
+    assert stored.topology()?.faces().len() == count + 2
+    // a wider angle finds the pin again
+    let wide = stored.with_faces_by_angle(50.0)?.topology()?
+    assert wide.faces().len() == 3
+    let found = wide.find_face(face_finder().cylinder())?
+    assert !found.is_exact() && found.surface() is .Cylinder { radius, .. } && near(radius, 3.0, 1e-5)
+}
+
+test "a built polygon with many sides has as many flat faces" {
+    // nobody asked for a circle here, so there is none. In a file nobody knows
+    let points = [v2(5.0 * std.f64.cos(i.to_f64() * std.f64.TAU / 40.0), 5.0 * std.f64.sin(i.to_f64() * std.f64.TAU / 40.0)) for i in 0..40u64]
+    let s = extrude(Profile.new(Loop.polygon(points)?)?, 3.0)?
+    assert face_kinds(s.topology()?) == [42u64, 0, 0, 0, 0]
+    assert face_kinds(as_stored(s)?.topology()?) == [2u64, 1, 0, 0, 0]
+}
+
+test "arcs that run into each other stay faces of their own" {
+    // a quarter circle of radius 2 in two pieces goes on as a quarter of radius 6, without a corner
+    let p = Path.start(v2(6.0, -4.0))?
+    p.line_to(v2(6.0, 0.0))?
+    p.arc_through(round_at(2.0, 0.0, 22.5), round_at(2.0, 0.0, 45.0))?
+    p.arc_through(round_at(2.0, 0.0, 67.5), v2(4.0, 2.0))?
+    p.arc_through(round_at(6.0, -4.0, 135.0), v2(-2.0, -4.0))?
+    let t = extrude(Profile.new(Path.close(move p)?)?, 3.0)?.topology()?
+    assert face_kinds(t) == [4u64, 2, 0, 0, 0]
+    let small = t.find_face(face_finder().with_radius(2.0, 1e-9))?
+    let large = t.find_face(face_finder().with_radius(6.0, 1e-9))?
+    assert near(small.area(), std.f64.PI * 3.0, 0.02) && near(large.area(), 9.0 * std.f64.PI, 0.05)
+    // both pieces are flush and make one face, which has the lower number and answers to both
+    assert small.number() == FaceNumber.wall(1) && large.number() == FaceNumber.wall(3)
+    for n in [1u64, 2] { assert t.find_face(face_finder().numbered(FaceNumber.wall(n)))?.same(small) }
+}
+
+/// A point on a circle around (4, y)
+fn round_at(r: f64, y: f64, degrees: f64) -> V2 {
+    let (sin, cos) = sin_cos_degrees(degrees)
+    v2(4.0 + r * cos, y + r * sin)
+}
+
+test "a file and a built part keep their own kind of faces after a union" {
+    let plate = box(40.0, 40.0, 4.0, .Corner(v3(-20.0, -20.0, 0.0)))?
+    let post = as_stored(cylinder(5.0, 20.0)?)?
+    let s = cut(union(plate, post)?, cylinder(2.0, 50.0, .{ centered: true })?)?
+    let t = s.topology()?
+    let hole = t.find_face(face_finder().with_radius(2.0, 0.0))?
+    let side = t.find_face(face_finder().with_radius(5.0))?
+    assert hole.is_exact() && !side.is_exact()
+    assert hole.surface() is .Cylinder { hollow, .. } && hollow && side.surface() is .Cylinder { hollow, .. } && !hollow
+    assert t.faces().len() == 9
+}
+
+test "a ring bends by its tube, and around its axis by its size" {
+    let t = torus(10.0, 2.0)?.topology()?
+    let ring = t.faces()[0]
+    let outside = t.curvature_at(ring, v3(12.0, 0.0, 0.0))?
+    assert near(outside.most, 0.5, 1e-6) && near(outside.least, 1.0 / 12.0, 1e-3)
+    let inside = t.curvature_at(ring, v3(8.0, 0.0, 0.0))?
+    assert near(inside.most, 0.5, 1e-6) && near(inside.least, -1.0 / 8.0, 1e-3)
+    assert near(t.curvature_at(ring, v3(10.0, 0.0, 2.0))?.least, 0.0, 1e-2)
+    assert t.outward_at(ring, v3(0.0, 8.0, 0.0))?.vector().minus(v3(0.0, -1.0, 0.0)).len() < 1e-3
 }
