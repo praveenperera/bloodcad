@@ -107,8 +107,12 @@ other. The first build takes about 10 seconds, and `blood test` with a model abo
 
 1. **Write down the sizes first.** Each number in the request becomes a dimension
    with a range. Choose what is missing, and tell the person what you chose. Decide
-   where the origin is and which side lies on the bed.
-2. **Look up calls, do not guess them.** The first command lists every public call
+   where the origin is.
+2. **Choose which side lies on the bed.** Layers part most easily from each other. Lay the
+   part so that the load runs along the layers: a hook prints lying on its side, not
+   standing. Weigh that against the supports it then needs. If the request does not
+   decide it, tell the person which side you chose and why.
+3. **Look up calls, do not guess them.** The first command lists every public call
    with one line about it, the second shows the fields and the meaning of a name.
    Both need a workspace without errors, so make the list before you write:
 
@@ -117,9 +121,9 @@ other. The first build takes about 10 seconds, and `blood test` with a model abo
    blood show cad.RoundOptions cad.Loop.polysides
    ```
 
-3. **Build in small steps.** Get the main body through `check`, then add one feature
+4. **Build in small steps.** Get the main body through `check`, then add one feature
    at a time. It is then clear which one a refusal is about.
-4. **Compare the numbers.** `check` prints the size, the volume and the thinnest wall of
+5. **Compare the numbers.** `check` prints the size, the volume and the thinnest wall of
    each part. Work out all three by hand, at least roughly. A volume that is off by the
    size of a hole means that the hole is missing. A test at the end of `main.blood` keeps
    what matters. `made.solid("stand")?` is a whole part to measure:
@@ -138,7 +142,7 @@ other. The first build takes about 10 seconds, and `blood test` with a model abo
    ```
 
    Exported files, gaps and distances: [recipes.md](recipes.md#measure-a-part).
-5. **Look at the pictures.** `export` writes the finished object, each plate and each
+6. **Look at the pictures.** `export` writes the finished object, each plate and each
    part with a cut, here into `out/bitstand/pictures/`. Check each feature of the
    request: is it there, on the right side, the right way up, open where it should be?
    The usual cut goes through the middle and may run along a wall. Then draw one
@@ -149,12 +153,13 @@ other. The first build takes about 10 seconds, and `blood test` with a model abo
    build/view out/bitstand/parts/stand.stl --cut z=10 -o out/stand.png
    ```
 
-6. **Try the ends of the ranges.** Run `check` with the smallest and largest values
+7. **Try the ends of the ranges.** Run `check` with the smallest and largest values
    that the person may want.
-7. **Export**, and look at warnings. An overhang warning is a question: does that place
+8. **Export**, and look at warnings. An overhang warning is a question: does that place
    print without supports, or can the part lie another way? See
-   [the usual cases](recipes.md#is-this-overhang-fine).
-8. **Open the file in OrcaSlicer.** If you have Docker, this opens and slices it in
+   [the usual cases](recipes.md#is-this-overhang-fine). If a part needs supports, tell the
+   person to switch them on in OrcaSlicer, since the exported project does not.
+9. **Open the file in OrcaSlicer.** If you have Docker, this opens and slices it in
    the real program, without a window. The first run downloads about 500 MB:
    `verify/orca/check.sh out/bitstand/bitstand.3mf`.
 
