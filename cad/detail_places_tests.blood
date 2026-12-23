@@ -85,6 +85,18 @@ test "a curve that ends above its start keeps its turns" {
     assert near(around.length(), below.curves[0].length(), 1e-3)
 }
 
+test "a straight wire is one piece, however long it is" {
+    let along = Path.start(v2(0.0, 0.0))?
+    along.line_to(v2(0.0, 9998.0))?
+    let rod = along.on_skin(cylinder(1.0, 10_000.0)?.skin_at(v3(1.0, 0.0, 1.0), Z_AXIS)?)?
+    assert rod.curves().len() == 1 && near(rod.length(), 9998.0, 1e-6)
+    // up the side of a cone with a slope of 45 degrees
+    let up = Path.start(v2(0.0, 0.0))?
+    up.line_to(v2(0.0, 700.0))?
+    let side = up.on_skin(cone(500.0, 1.0, 499.0)?.skin_at(v3(0.0, -499.0, 1.0), Z_AXIS)?)?
+    assert side.curves().len() == 1 && near(side.length(), 700.0, 1e-6)
+}
+
 test "a rod follows a wire on a face" {
     // a rib along a helix, half sunk into the part
     let part = cylinder(10.0, 30.0)?

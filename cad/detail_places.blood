@@ -28,7 +28,7 @@ pub fn Loop.on_skin(l: Loop, skin: Skin) -> Wire fails { DetailError, ShapeError
 
 /// The largest distance between a wire on a skin and the drawing it follows, in mm
 const SKIN_WIRE_SLACK: f64 = 1e-5
-/// The longest curve that one piece of a wire follows, in radii of the surface
+/// How far around the surface one piece of a wire may go, in radians
 const MOST_WIRE_TURN: f64 = 0.5
 
 fn Skin.wire(k: Skin, curves: [Curve]) -> Wire fails { DetailError, ShapeError } {
@@ -44,10 +44,9 @@ fn Skin.wire(k: Skin, curves: [Curve]) -> Wire fails { DetailError, ShapeError }
 fn Skin.follow(k: Skin, c: Curve, from: f64, to: f64, mut out: Vec<SpaceCurve>) fails { DetailError, ShapeError } {
     let (p, q) = (c.at(from), c.at(to))
     // a longer piece could go around the surface and still meet it at every place that is looked at
-    let around = k.base.radius_near(p)
-    let short = c.piece(from, to).longest_way() <= MOST_WIRE_TURN * around
+    let short = k.base.most_turn(c.piece(from, to)) <= MOST_WIRE_TURN
     // only a line, or a short curve, stays close to the line between its ends
-    if short || c is .Line { .. } || around <= LEAST_SKIN_RADIUS { k.check_side(p, q)? }
+    if short || c is .Line { .. } || k.base.radius_near(p) <= LEAST_SKIN_RADIUS { k.check_side(p, q)? }
     let (a, b) = (k.place(p), k.place(q))
     let third = (to - from) / 3.0
     let piece = SpaceCurve.Bezier { from: a, a: a.plus(k.velocity(c, from).times(third)), b: b.minus(k.velocity(c, to).times(third)), to: b }
@@ -72,6 +71,42 @@ fn Curve.longest_way(c: Curve) -> f64 {
         .Arc { u, v, sweep, .. } => std.f64.hypot(u.len(), v.len()) * sweep.abs()
         .Bezier { from, a, b, to } => a.minus(from).len() + b.minus(a).len() + to.minus(b).len()
     }
+}
+
+/// Points whose hull holds the whole curve
+fn Curve.hull(c: Curve) -> Vec<V2> {
+    match c {
+        .Line { from, to } => [from, to]
+        .Arc { from, .. } => {
+            let r = c.longest_way()
+            [from.plus(v2(r, r)), from.plus(v2(-r, r)), from.plus(v2(-r, -r)), from.plus(v2(r, -r))]
+        }
+        .Bezier { from, a, b, to } => [from, a, b, to]
+    }
+}
+
+/// An angle that the curve does not exceed on its way around the surface, in radians
+///
+/// The way along a cylinder or towards the tip of a cone does not count, however long it is
+fn SkinBase.most_turn(k: SkinBase, c: Curve) -> f64 {
+    let shape = match k { .Unrolls(shape) => shape, .Ball(ball) => return c.longest_way() / ball.radius }
+    let hull = [shape.unrolled(p) for p in c.hull()]
+    let (low, high) = (0.0f64, 0.0f64)
+    match shape {
+        .Flat { .. } => return 0.0
+        .Cylinder { radius, .. } => for p in hull {
+            low = low.min((p.x - hull[0].x) / radius)
+            high = high.max((p.x - hull[0].x) / radius)
+        }
+        .Cone { sin, .. } => for p in hull {
+            // a hull that reaches a quarter turn to one side could hold the tip
+            if !(hull[0].dot(p) > 0.0) { return std.f64.INFINITY }
+            let turn = std.f64.atan2(hull[0].cross(p), hull[0].dot(p)) / sin
+            low = low.min(turn)
+            high = high.max(turn)
+        }
+    }
+    high - low
 }
 
 /// Distance from the axis or the center at a place of the drawing
