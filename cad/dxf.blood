@@ -74,6 +74,8 @@ pub fn read_dxf(data: [u8], options: DxfOptions = DxfOptions {}) -> Dxf fails { 
             continue
         }
         let (pen, height) = move d
+        // the points are checked as they are drawn, but the height is not one of them
+        if !(height.abs() <= REACH) { fail .Shape(.OutOfReach) }
         count += pen.curve_count()
         if count > IMPORT_CURVES { fail .TooMany(IMPORT_CURVES) }
         match ChainPen.finish(move pen, false)? {
@@ -398,6 +400,29 @@ fn DxfSpline.at(s: DxfSpline, k: u64, t: f64) -> (V2, V2, f64) {
     (place, v2(slope.x, slope.y).minus(place.times(slope.z)).times(1.0 / c.z), c.z)
 }
 
+/// A bound that the weight stays above between two places of span `k`. It gets closer as they do
+fn DxfSpline.least_weight(s: DxfSpline, k: u64, from: f64, to: f64) -> f64 {
+    let p = s.degree
+    let least = std.f64.INFINITY
+    // these are the weights of the control points that the piece would have as a Bezier curve. The
+    // weights of the whole spline would not do: a tiny one may have no share in the lowest weight
+    for ends in 0..=p {
+        let w = [s.points[k - p + i].z for i in 0..=p]
+        for r in 1..=p {
+            let t = if r <= ends { to } else { from }
+            for back in 0..(p + 1 - r) {
+                let j = p - back
+                let low = s.knots[j + k - p]
+                let high = s.knots[j + 1 + k - r]
+                let a: f64 = if high > low { (t - low) / (high - low) } else { 0.0 }
+                w[j] = w[j - 1] * (1.0 - a) + w[j] * a
+            }
+        }
+        least = least.min(w[p])
+    }
+    least
+}
+
 /// Splits a span until a cubic curve with the same ends and end slopes follows each piece
 fn DxfSpline.follow(s: DxfSpline, mut pen: ChainPen, k: u64, from: f64, to: f64, chord: f64, depth: u64) fails { ImportError } {
     let (a, da, _) = s.at(k, from)
@@ -414,10 +439,7 @@ fn DxfSpline.follow(s: DxfSpline, mut pen: ChainPen, k: u64, from: f64, to: f64,
         let (p, _, w) = s.at(k, from + (to - from) * t)
         off = off.max(3.0 * w * spline_at(c, t).minus(p).len())
     }
-    // the weight in between is never below the lowest one of the points
-    let least = s.points[k].z
-    for i in (k - s.degree)..k { least = least.min(s.points[i].z) }
-    off = off / least
+    off = off / s.least_weight(k, from, to)
     if !std.f64.is_finite(off) { fail .Shape(.OutOfReach) }
     if off <= chord {
         pen.cubic_to(c[1], c[2], c[3])?

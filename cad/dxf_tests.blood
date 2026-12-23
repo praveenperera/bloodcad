@@ -87,6 +87,8 @@ test "damaged DXF files are refused with the line" {
     assert dxf_refused("0 SPLINE 71 3 40 0 40 1 10 0 20 0 10 1 20 1") == .Some(ImportError.BadSyntax(12))
     assert dxf_refused("0 SPLINE 71 3 11 0 21 0 11 4 21 4") == .Some(ImportError.Unsupported(12))
     assert dxf_refused("0 CIRCLE 10 0 20 0 40 2e6") == .Some(ImportError.Shape(.OutOfReach))
+    assert dxf_refused("0 LINE 10 0 20 0 30 1e20 11 10 21 0 31 1e20") == .Some(ImportError.Shape(.OutOfReach))
+    assert dxf_refused("0 CIRCLE 10 0 20 0 30 -1e20 40 5") == .Some(ImportError.Shape(.OutOfReach))
     assert dxf_refused("") == .Some(ImportError.Empty)
 }
 
@@ -103,6 +105,21 @@ test "a spline of high degree keeps the bends between its regular places" {
     let low: f64 = 0.0
     for c in path.curves { low = low.min(c.to_point().y) }
     assert near(low, -3.5229552612672914, 0.05)
+}
+
+test "a control point with next to no weight has next to no pull" {
+    // each hides the middle point, so what is left is the line between the ends
+    for w in ["1e-3", "1e-10", "1e-100"] {
+        let d = dxf("0 SPLINE 8 0 71 2 40 0 40 0 40 0 40 1 40 1 40 1 10 0 20 0 10 5 20 5 10 10 20 0 41 1 41 $w 41 1")?
+        let .Open(path) = d.outlines[0].chain else { fail ImportError.Empty }
+        let pull = std.num.parse_f64(w)?
+        for c in path.curves { assert c.to_point().y >= -1e-6 && c.to_point().y <= 5.0 * pull / (1.0 + pull) + 1e-4 }
+        assert near(path.last.x, 10.0, 1e-9)
+    }
+    // the middle point of a quarter circle weighs half the root of two
+    let round = dxf("0 SPLINE 8 0 71 2 40 0 40 0 40 0 40 1 40 1 40 1 10 5 20 0 10 5 20 5 10 0 20 5 41 1 41 0.7071067811865476 41 1")?
+    let .Open(arc) = round.outlines[0].chain else { fail ImportError.Empty }
+    for c in arc.curves { assert near(c.to_point().len(), 5.0, 1e-3) }
 }
 
 test "outlines above each other join at their own heights" {
