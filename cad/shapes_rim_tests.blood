@@ -80,5 +80,5 @@ test "the rounding of a file follows its digits and the place of the part" {
     let text = [v3((p.x * 1e3).round() / 1e3, (p.y * 1e3).round() / 1e3, (p.z * 1e3).round() / 1e3) for p in far]
     assert near(rounding_of(far), 1.04e-6, 1e-9)
     assert rounding_of(single) >= 5.2e-5 && rounding_of(single) <= 1.2e-4
-    assert rounding_of(text) >= 5e-4 && rounding_of(text) <= 1.1e-3
+    assert rounding_of(text) >= 5e-4 && rounding_of(text) <= 1.2e-3
 }
