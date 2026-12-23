@@ -72,10 +72,11 @@ pub fn insert_pocket(spec: InsertSpec) -> Pocket fails { ShapeError, JointError 
     pub screw: f64
     /// The material between the nut and the face that the screw goes in from
     pub grip: f64 = 2.0
-    /// How far the tip of the screw comes out behind the nut
+    /// How far the tip of the screw comes out behind the nut. For a nut from behind, how deep it sits below the rim
     pub tip: f64 = 2.0
     pub wall: f64 = 1.6
     pub clearance: f64 = 0.15
+    /// How the nut goes in, which also turns the screw: along y for `Across`, and along z for `Along`
     pub way: NutWay = .Across
 }
 
