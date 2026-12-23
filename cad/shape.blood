@@ -1,0 +1,123 @@
+namespace cad
+
+/// A handle to a shape of the kind `K`, such as `Shape<Solid>`
+///
+/// Only a kernel makes handles, after checking the kind. A handle works until its kernel closes
+/// or frees it, and copying it does not copy the shape
+@derive(Copy) pub struct Shape<K> { priv id: u64 }
+
+// outside code cannot name this type, so it cannot add kinds
+@derive(Copy) priv struct Proof { code: i32 }
+
+/// What a handle is known to be. The number is the `bc_kind` in `bridge/abi.h` that the bridge proves
+pub trait Kind { fn proof() -> Proof; }
+
+/// A shape whose kind is not known yet. `Kernel.parse` finds it
+@derive(Copy) pub struct Any {}
+impl Kind for Any { fn proof() -> Proof { Proof { code: 0 } } }
+/// A point
+@derive(Copy) pub struct Vertex {}
+impl Kind for Vertex { fn proof() -> Proof { Proof { code: 1 } } }
+/// A piece of a curve between two points
+@derive(Copy) pub struct Edge {}
+impl Kind for Edge { fn proof() -> Proof { Proof { code: 2 } } }
+/// Edges joined end to end
+@derive(Copy) pub struct Wire {}
+impl Kind for Wire { fn proof() -> Proof { Proof { code: 3 } } }
+/// A wire that forms one closed loop
+@derive(Copy) pub struct ClosedWire {}
+impl Kind for ClosedWire { fn proof() -> Proof { Proof { code: 10 } } }
+/// A closed wire that lies in one plane, so it can bound a flat face
+@derive(Copy) pub struct Outline {}
+impl Kind for Outline { fn proof() -> Proof { Proof { code: 11 } } }
+/// A bounded piece of a surface
+@derive(Copy) pub struct Face {}
+impl Kind for Face { fn proof() -> Proof { Proof { code: 4 } } }
+/// A face that passes the kernel's check, so its outer side is defined
+@derive(Copy) pub struct OrientedFace {}
+impl Kind for OrientedFace { fn proof() -> Proof { Proof { code: 12 } } }
+/// An oriented face that lies in one plane
+@derive(Copy) pub struct PlanarFace {}
+impl Kind for PlanarFace { fn proof() -> Proof { Proof { code: 13 } } }
+/// Faces joined along their edges
+@derive(Copy) pub struct Shell {}
+impl Kind for Shell { fn proof() -> Proof { Proof { code: 5 } } }
+/// A valid shell without open edges, whose faces agree on which side is out
+@derive(Copy) pub struct ManifoldShell {}
+impl Kind for ManifoldShell { fn proof() -> Proof { Proof { code: 14 } } }
+/// A volume bounded by shells
+@derive(Copy) pub struct Solid {}
+impl Kind for Solid { fn proof() -> Proof { Proof { code: 6 } } }
+/// A solid that passes the kernel's check
+@derive(Copy) pub struct ValidSolid {}
+impl Kind for ValidSolid { fn proof() -> Proof { Proof { code: 15 } } }
+/// Any number of solids, also none, as boolean operations return. `Kernel.single` takes the only one
+@derive(Copy) pub struct Solids {}
+impl Kind for Solids { fn proof() -> Proof { Proof { code: 9 } } }
+/// Solids that share faces
+@derive(Copy) pub struct CompSolid {}
+impl Kind for CompSolid { fn proof() -> Proof { Proof { code: 7 } } }
+/// A group of any shapes
+@derive(Copy) pub struct Compound {}
+impl Kind for Compound { fn proof() -> Proof { Proof { code: 8 } } }
+
+/// Takes any wire
+pub trait WireLike {}
+/// Takes a wire that is closed
+pub trait ClosedWireLike {}
+/// Takes any face
+pub trait FaceLike {}
+/// Takes a face with a defined outer side
+pub trait OrientedFaceLike {}
+/// Takes any shell
+pub trait ShellLike {}
+/// Takes one solid
+pub trait SolidLike {}
+/// Takes any number of solids
+pub trait SolidsLike {}
+impl WireLike for Wire {}
+impl WireLike for ClosedWire {}
+impl ClosedWireLike for ClosedWire {}
+impl WireLike for Outline {}
+impl ClosedWireLike for Outline {}
+impl FaceLike for Face {}
+impl FaceLike for OrientedFace {}
+impl OrientedFaceLike for OrientedFace {}
+impl FaceLike for PlanarFace {}
+impl OrientedFaceLike for PlanarFace {}
+impl ShellLike for Shell {}
+impl ShellLike for ManifoldShell {}
+impl SolidLike for Solid {}
+impl SolidsLike for Solid {}
+impl SolidLike for ValidSolid {}
+impl SolidsLike for ValidSolid {}
+impl SolidsLike for Solids {}
+
+/// Forgets what is known about a shape
+pub fn Shape.any<K>(s: Shape<K>) -> Shape<Any> { Shape { id: s.id } }
+/// Forgets the checks that a wire passed
+pub fn Shape.wire<K: WireLike>(s: Shape<K>) -> Shape<Wire> { Shape { id: s.id } }
+/// Forgets that a closed wire is flat
+pub fn Shape.closed_wire<K: ClosedWireLike>(s: Shape<K>) -> Shape<ClosedWire> { Shape { id: s.id } }
+/// Forgets the checks that a face passed
+pub fn Shape.face<K: FaceLike>(s: Shape<K>) -> Shape<Face> { Shape { id: s.id } }
+/// Forgets that an oriented face is flat
+pub fn Shape.oriented_face<K: OrientedFaceLike>(s: Shape<K>) -> Shape<OrientedFace> { Shape { id: s.id } }
+/// Forgets the checks that a shell passed
+pub fn Shape.shell<K: ShellLike>(s: Shape<K>) -> Shape<Shell> { Shape { id: s.id } }
+/// Forgets the checks that a solid passed
+pub fn Shape.solid<K: SolidLike>(s: Shape<K>) -> Shape<Solid> { Shape { id: s.id } }
+/// Treats one solid as a set of solids
+pub fn Shape.solids<K: SolidsLike>(s: Shape<K>) -> Shape<Solids> { Shape { id: s.id } }
+
+/// A shape with its kind, as `Kernel.parse` finds it
+@derive(Copy) pub enum AnyShape {
+    Vertex(Shape<Vertex>),
+    Edge(Shape<Edge>),
+    Wire(Shape<Wire>),
+    Face(Shape<Face>),
+    Shell(Shape<Shell>),
+    Solid(Shape<Solid>),
+    CompSolid(Shape<CompSolid>),
+    Compound(Shape<Compound>),
+}

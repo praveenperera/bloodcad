@@ -1,0 +1,15 @@
+namespace cad
+
+/// The call in `bridge/step.h`
+pub extern service StepNative {
+    priv fn write(session: u64, shape: u64) -> i32 = "bc_write_step"
+}
+
+/// Writes a shape and its shared parts as a STEP file
+pub fn Kernel.step<K>(k: Kernel, shape: Shape<K>) -> Vec<u8> needs { Native } fails { KernelError } {
+    check(StepNative.write(k.session, shape.id), "STEP export")?
+    take_bytes(k, "STEP export")?
+}
+
+/// The native calls that read and write meshes and files
+pub bundle ExchangeArea = { SessionNative, MeshNative, StepNative }

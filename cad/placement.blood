@@ -1,0 +1,52 @@
+namespace cad
+
+/// A turn followed by a move, so a placed part keeps its size
+pub struct Placement { priv x: Vector, priv y: Vector, priv z: Vector, priv move_by: Vector }
+
+const STILL: Placement = Placement {
+    x: Vector { x: 1.0, y: 0.0, z: 0.0 },
+    y: Vector { x: 0.0, y: 1.0, z: 0.0 },
+    z: Vector { x: 0.0, y: 0.0, z: 1.0 },
+    move_by: Vector { x: 0.0, y: 0.0, z: 0.0 },
+}
+
+/// Moves without turning
+pub fn moved(x: f64, y: f64, z: f64) -> Placement { Placement { move_by: Vector { x, y, z }, ..STILL } }
+/// Turns around the x axis
+pub fn turned_x(degrees: f64) -> Placement {
+    let (s, c) = std.f64.sin_cos(radians(degrees))
+    Placement { y: Vector { x: 0.0, y: c, z: s }, z: Vector { x: 0.0, y: -s, z: c }, ..STILL }
+}
+/// Turns around the y axis
+pub fn turned_y(degrees: f64) -> Placement {
+    let (s, c) = std.f64.sin_cos(radians(degrees))
+    Placement { x: Vector { x: c, y: 0.0, z: -s }, z: Vector { x: s, y: 0.0, z: c }, ..STILL }
+}
+/// Turns around the z axis
+pub fn turned_z(degrees: f64) -> Placement {
+    let (s, c) = std.f64.sin_cos(radians(degrees))
+    Placement { x: Vector { x: c, y: s, z: 0.0 }, y: Vector { x: -s, y: c, z: 0.0 }, ..STILL }
+}
+/// Turns counterclockwise around an axis, seen from its tip
+pub fn turned(degrees: f64, around: Axis) -> Placement {
+    let (s, c) = std.f64.sin_cos(radians(degrees))
+    let d = around.direction.vector()
+    let still = Placement { x: turn_around(X_AXIS, d, s, c), y: turn_around(Y_AXIS, d, s, c), z: turn_around(Z_AXIS, d, s, c), ..STILL }
+    Placement { move_by: around.through.minus(still.turn(around.through)), ..still }
+}
+// splits the vector into a part along the axis, which stays, and a part that turns
+priv fn turn_around(v: Direction, axis: Vector, s: f64, c: f64) -> Vector {
+    let from = v.vector()
+    from.times(c).plus(axis.cross(from).times(s)).plus(axis.times(axis.dot(from) * (1.0 - c)))
+}
+/// Turns a vector without moving it
+pub fn Placement.turn(p: Placement, v: Vector) -> Vector { p.x.times(v.x).plus(p.y.times(v.y)).plus(p.z.times(v.z)) }
+/// Turns and moves a point
+pub fn Placement.apply(p: Placement, v: Vector) -> Vector { p.turn(v).plus(p.move_by) }
+/// Applies `p` first and `next` after it
+pub fn Placement.then(p: Placement, next: Placement) -> Placement {
+    Placement { x: next.turn(p.x), y: next.turn(p.y), z: next.turn(p.z), move_by: next.turn(p.move_by).plus(next.move_by) }
+}
+priv fn encode_placement(p: Placement) -> [f64; 12] {
+    [p.x.x, p.y.x, p.z.x, p.move_by.x, p.x.y, p.y.y, p.z.y, p.move_by.y, p.x.z, p.y.z, p.z.z, p.move_by.z]
+}

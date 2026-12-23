@@ -1,0 +1,88 @@
+namespace cad
+
+test "a box has its parts and shares its edges" {
+    provide { Native } {
+        let k = Kernel.open()?
+        defer Kernel.close(move k)
+        let box = k.box(1.0, 2.0, 3.0)?
+        assert k.solids(box)?.len() == 1 && k.shells(box)?.len() == 1 && k.faces(box)?.len() == 6
+        assert k.wires(box)?.len() == 6 && k.edges(box)?.len() == 12 && k.vertices(box)?.len() == 8
+        assert k.solids(k.faces(box)?[0])?.is_empty()
+
+        let faces = k.faces(box)?
+        assert k.orientation(faces[0])? == .Reversed && k.orientation(faces[1])? == .Forward
+        // each edge is found again in two faces, there with opposite orientations
+        let edge = k.edges(box)?[0]
+        let uses: Vec<Orientation> = []
+        for face in faces {
+            for other in k.edges(face)? {
+                if !k.is_same(edge, other)? { continue }
+                assert k.hash(edge)? == k.hash(other)?
+                uses.push(k.orientation(other)?)
+                assert k.is_equal(edge, other)? == (k.orientation(edge)? == k.orientation(other)?)
+            }
+        }
+        assert uses.len() == 2 && uses[0] != uses[1]
+        let twin = k.box(1.0, 2.0, 3.0)?
+        assert !k.is_same(box, twin)? && k.is_same(box, box.solid())?
+        // every move is a step of its own, even one that ends in the same place
+        let there = k.translate(box, at(1.0, 0.0, 0.0))?
+        assert !k.is_same(box, there)? && !k.is_same(there, k.translate(box, at(1.0, 0.0, 0.0))?)?
+        assert !k.is_same(box, k.translate(there, at(-1.0, 0.0, 0.0))?)?
+    }
+}
+
+test "shapes of unknown kind are parsed" {
+    provide { Native } {
+        let k = Kernel.open()?
+        defer Kernel.close(move k)
+        let box = k.box(1.0, 1.0, 1.0)?
+        assert k.parse(box.any())? is .Solid(_)
+        assert k.parse(k.vertex(ORIGIN)?.any())? is .Vertex(_)
+        assert k.parse(k.edges(box)?[0])? is .Edge(_) && k.parse(k.wires(box)?[0])? is .Wire(_)
+        assert k.parse(k.faces(box)?[0])? is .Face(_) && k.parse(k.shells(box)?[0])? is .Shell(_)
+        assert k.parse(k.group([box.any(), k.vertex(ORIGIN)?.any()])?)? is .Compound(_)
+        let back = k.narrow<Solid>(box.any())?
+        assert near(k.volume(back)?, 1.0, 1e-12) && k.is_equal(back, box)?
+        assert why(try k.narrow<Wire>(box.any())) == "narrow: expected a wire, found a solid"
+    }
+}
+
+test "checked kinds are proven" {
+    provide { Native } {
+        let k = Kernel.open()?
+        defer Kernel.close(move k)
+        let can = k.cylinder(1.0, 2.0)?
+        assert refusal(try k.narrow<ManifoldShell>(k.shells(can)?[0].any())) == .None
+        let flat: u64 = 0
+        for face in k.faces(can)? {
+            assert refusal(try k.narrow<OrientedFace>(face.any())) == .None
+            let found = refusal(try k.narrow<PlanarFace>(face.any()))
+            if found == .None { flat += 1 } else { assert found == .Some(.NotFlat) }
+            // the side is bounded by a closed wire that does not lie in a plane
+            let wire = k.wires(face)?[0].any()
+            assert refusal(try k.narrow<ClosedWire>(wire)) == .None && refusal(try k.narrow<Outline>(wire)) == found
+        }
+        assert flat == 2
+
+        // the outline crosses itself, so the solid has a wall through its inside
+        let bow = path_from(0.0, 0.0).line_to(2.0, 2.0).line_to(2.0, 0.0).line_to(0.0, 2.0).close()
+        let broken = k.extrude(bow, plane_xy(0.0), 1.0)?
+        assert refusal(try k.narrow<ValidSolid>(broken.any())) == .Some(.NotValid) && !k.is_valid(broken)?
+        assert k.is_valid(can)?
+    }
+}
+
+test "the only solid is taken on purpose" {
+    provide { Native } {
+        let k = Kernel.open()?
+        defer Kernel.close(move k)
+        let a = k.box(1.0, 1.0, 1.0)?
+        let far = k.translate(a, at(5.0, 0.0, 0.0))?
+        assert near(k.volume(k.single(k.cut(a, far)?)?)?, 1.0, 1e-9)
+        assert why(try k.single(k.intersect(a, far)?)) == "take the single solid: expected one solid, found 0"
+        assert why(try k.single(k.fuse(a, far)?)) == "take the single solid: expected one solid, found 2"
+        assert refusal(try k.narrow<Solids>(k.group([a, far])?.any())) == .None
+        assert refusal(try k.narrow<Solids>(k.group([a.any(), k.vertex(ORIGIN)?.any()])?.any())) == .Some(.WrongKind)
+    }
+}

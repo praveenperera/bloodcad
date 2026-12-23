@@ -1,0 +1,130 @@
+namespace cad
+
+/// The session calls in `bridge/session.h`
+pub extern service SessionNative {
+    priv fn last_error(mut text: [u8]) -> std.ffi.CSize = "bc_last_error"
+    priv fn kernel_version(mut text: [u8]) -> std.ffi.CSize = "bc_kernel_version"
+    priv fn open(mut session: u64) -> i32 = "bc_open"
+    priv fn close(session: u64) = "bc_close"
+    priv fn release(session: u64, shape: u64) -> i32 = "bc_release"
+    priv fn mark(session: u64, mut mark: u64) -> i32 = "bc_mark"
+    priv fn release_since(session: u64, mark: u64, kept: [u64]) -> i32 = "bc_release_since"
+    priv fn live_shapes(session: u64, mut out: u64) -> i32 = "bc_live_shapes"
+    priv fn numbers_length(session: u64, mut out: u64) -> i32 = "bc_numbers_length"
+    priv fn take_numbers(session: u64, mut out: [f64]) -> i32 = "bc_take_numbers"
+    priv fn indices_length(session: u64, mut out: u64) -> i32 = "bc_indices_length"
+    priv fn take_indices(session: u64, mut out: [u32]) -> i32 = "bc_take_indices"
+    priv fn bytes_length(session: u64, mut out: u64) -> i32 = "bc_bytes_length"
+    priv fn take_bytes(session: u64, mut out: [u8]) -> i32 = "bc_take_bytes"
+    priv fn shapes_length(session: u64, mut out: u64) -> i32 = "bc_shapes_length"
+    priv fn take_shapes(session: u64, mut out: [u64]) -> i32 = "bc_take_shapes"
+}
+
+/// Owns every shape made with it and must be closed once
+pub linear struct Kernel { priv session: u64 }
+
+priv fn text(read: (mut [u8]) -> std.ffi.CSize) -> str {
+    let buffer = [0u8; 1024]
+    let length = std.num.min(read(mut buffer).to_u64(), 1024)
+    std.text.from_utf8_lossy(buffer[0..length])
+}
+
+/// Turns the status of a bridge call into a typed failure of the named step
+priv fn check(status: i32, step: str) needs { SessionNative } fails { KernelError } {
+    if status != 0 {
+        fail KernelError { kind: error_kind(status), step: step.clone(), reason: text({ mut b => SessionNative.last_error(mut b) }) }
+    }
+}
+
+// each of these takes the next array that the last bridge call returned
+
+priv fn take_numbers(k: Kernel, step: str) -> Vec<f64> needs { SessionNative } fails { KernelError } {
+    let count: u64 = 0
+    check(SessionNative.numbers_length(k.session, mut count), step)?
+    let out = std.Vec.filled(count, 0.0f64)
+    check(SessionNative.take_numbers(k.session, mut out), step)?
+    out
+}
+priv fn take_indices(k: Kernel, step: str) -> Vec<u32> needs { SessionNative } fails { KernelError } {
+    let count: u64 = 0
+    check(SessionNative.indices_length(k.session, mut count), step)?
+    let out = std.Vec.filled(count, 0u32)
+    check(SessionNative.take_indices(k.session, mut out), step)?
+    out
+}
+priv fn take_bytes(k: Kernel, step: str) -> Vec<u8> needs { SessionNative } fails { KernelError } {
+    let count: u64 = 0
+    check(SessionNative.bytes_length(k.session, mut count), step)?
+    let out = std.Vec.filled(count, 0u8)
+    check(SessionNative.take_bytes(k.session, mut out), step)?
+    out
+}
+/// The bridge must have checked that every shape is of the kind `K`
+priv fn take_shapes<K>(k: Kernel, step: str) -> Vec<Shape<K>> needs { SessionNative } fails { KernelError } {
+    let count: u64 = 0
+    check(SessionNative.shapes_length(k.session, mut count), step)?
+    let ids = std.Vec.filled(count, 0u64)
+    check(SessionNative.take_shapes(k.session, mut ids), step)?
+    let out: Vec<Shape<K>> = [Shape { id } for id in ids]
+    out
+}
+
+/// The version of Open CASCADE in use
+pub fn kernel_version() -> str needs { Native } { text({ mut b => SessionNative.kernel_version(mut b) }) }
+
+/// Starts a kernel without shapes
+pub fn Kernel.open() -> Kernel needs { Native } fails { KernelError } {
+    let session: u64 = 0
+    check(SessionNative.open(mut session), "open")?
+    Kernel { session }
+}
+/// Frees the kernel and every shape in it
+pub fn Kernel.close(move k: Kernel) needs { Native } {
+    let Kernel { session } = move k
+    SessionNative.close(session)
+}
+
+/// Frees one shape. Shapes made from it stay usable, and later use of its handle fails with `Released`
+pub fn Kernel.release<K>(k: Kernel, shape: Shape<K>) needs { Native } fails { KernelError } {
+    check(SessionNative.release(k.session, shape.id), "release")?
+}
+/// The number of shapes that the kernel holds
+pub fn Kernel.live_shapes(k: Kernel) -> u64 needs { Native } fails { KernelError } {
+    let count: u64 = 0
+    check(SessionNative.live_shapes(k.session, mut count), "count shapes")?
+    count
+}
+
+priv fn mark(k: Kernel) -> u64 needs { SessionNative } fails { KernelError } {
+    let mark: u64 = 0
+    check(SessionNative.mark(k.session, mut mark), "scope")?
+    mark
+}
+priv fn drop_since(k: Kernel, mark: u64) needs { SessionNative } { let _ = SessionNative.release_since(k.session, mark, []) }
+
+/// Runs part of a model and frees every shape made in it, also when it fails. Use it for measurements and files
+pub fn Kernel.scoped<T>(k: Kernel, body: () -> T fails E) -> T needs { Native } fails { KernelError, E } {
+    let start = mark(k)?
+    defer drop_since(k, start)
+    body()?
+}
+/// Runs part of a model and frees every shape made in it except the result
+pub fn Kernel.scoped_shape<K>(k: Kernel, body: () -> Shape<K> fails E) -> Shape<K> needs { Native } fails { KernelError, E } {
+    let start = mark(k)?
+    errdefer drop_since(k, start)
+    let made = body()?
+    check(SessionNative.release_since(k.session, start, [made.id]), "scope")?
+    made
+}
+/// Runs part of a model and frees every shape made in it except the results
+pub fn Kernel.scoped_shapes<K>(k: Kernel, body: () -> Vec<Shape<K>> fails E) -> Vec<Shape<K>> needs { Native } fails { KernelError, E } {
+    let start = mark(k)?
+    errdefer drop_since(k, start)
+    let made = body()?
+    let kept = [s.id for s in made]
+    check(SessionNative.release_since(k.session, start, kept), "scope")?
+    made
+}
+
+/// The native calls that every area may use
+pub bundle CoreArea = { SessionNative, PrimitiveNative, TransformNative }

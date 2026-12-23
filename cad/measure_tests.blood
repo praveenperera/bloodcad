@@ -1,0 +1,38 @@
+namespace cad
+
+test "gaps, bounds and volumes, and shapes that have none" {
+    provide { Native } {
+        let k = Kernel.open()?
+        defer Kernel.close(move k)
+        let a = k.box(2.0, 2.0, 2.0)?
+        let far = k.translate(a, at(5.0, 0.0, 0.0))?
+        assert near(k.distance(a, far)?, 3.0, 1e-9)
+        let b = k.bounds(k.group([a, far])?)?
+        assert close_to(b.size(), at(7.0, 2.0, 2.0), 1e-6) && close_to(b.center(), at(3.5, 1.0, 1.0), 1e-6)
+        assert near(k.volume(k.shells(a)?[0])?, 8.0, 1e-9)
+        let nothing = k.intersect(a, far)?
+        assert k.volume(nothing)? == 0.0
+        assert refusal(try k.bounds(nothing)) == .Some(.Empty) && refusal(try k.distance(a, nothing)) == .Some(.Empty)
+        let hollow = k.shells(k.cut(a, k.box(1.0, 1.0, 1.0, .Center(at(1.0, 1.0, 1.0)))?)?)?
+        assert hollow.len() == 2 && near(k.volume(hollow[0])? + k.volume(hollow[1])?, 7.0, 1e-9)
+        assert near(k.volume(hollow[0])?.min(k.volume(hollow[1])?), -1.0, 1e-9)
+        assert refusal(try k.volume(k.faces(a)?[0])) == .Some(.WrongKind)
+    }
+}
+
+test "volumes stay precise on spline surfaces" {
+    provide { Native } {
+        let k = Kernel.open()?
+        defer Kernel.close(move k)
+        // a shear keeps the volume, but turns round faces into splines
+        let slight = Matrix.from_rows([[1.0, 1e-9, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]])?
+        let leaned = Matrix.from_rows([[1.0, 0.5, 0.3, 1e3], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]])?
+        let bar = k.cylinder(6.0, 10.0)?
+        for by in [slight, leaned] {
+            assert near(k.volume(k.transform(bar, by)?)? / (360.0 * PI), 1.0, 1e-6)
+            assert near(k.volume(k.transform(k.torus(10.0, 3.0)?, by)?)? / (180.0 * PI * PI), 1.0, 1e-6)
+            let drilled = k.cut(k.box(20.0, 20.0, 10.0, .Corner(at(-10.0, -10.0, 0.0)))?, bar)?
+            assert near(k.volume(k.transform(drilled, by)?)? / (4000.0 - 360.0 * PI), 1.0, 1e-6)
+        }
+    }
+}

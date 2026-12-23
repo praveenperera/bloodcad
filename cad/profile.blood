@@ -1,5 +1,6 @@
 namespace cad
 
+/// A place in a flat sketch, in millimeters
 @derive(Copy) pub struct Point { pub x: f64, pub y: f64 }
 
 fn Point.plus(p: Point, q: Point) -> Point { Point { x: p.x + q.x, y: p.y + q.y } }
@@ -11,13 +12,16 @@ fn Point.cross(p: Point, q: Point) -> f64 { p.x * q.y - p.y * q.x }
 /// A flat linear map followed by a move
 @derive(Copy) pub struct Affine { priv x: Point, priv y: Point, priv move_by: Point }
 
+/// Stretches along x and y
 pub fn Affine.scale(x: f64, y: f64) -> Affine {
     Affine { x: Point { x, y: 0.0 }, y: Point { x: 0.0, y }, move_by: Point { x: 0.0, y: 0.0 } }
 }
+/// Turns counterclockwise around the origin
 pub fn Affine.rotate(degrees: f64) -> Affine {
     let (s, c) = std.f64.sin_cos(radians(degrees))
     Affine { x: Point { x: c, y: s }, y: Point { x: -s, y: c }, move_by: Point { x: 0.0, y: 0.0 } }
 }
+/// Moves after the map
 pub fn Affine.then_move(a: Affine, x: f64, y: f64) -> Affine {
     Affine { move_by: a.move_by.plus(Point { x, y }), ..a }
 }
@@ -91,6 +95,7 @@ pub struct Path { priv start: Point, priv curves: Vec<Curve> }
 /// A closed outline, made only by closing a path or by a ready-made shape
 pub struct Profile { priv curves: Vec<Curve> }
 
+/// A sketch that cannot exist
 @derive(Copy) pub enum SketchError {
     /// The arc has no direction, no size or three points on one line
     NoArc,
@@ -102,12 +107,14 @@ pub struct Profile { priv curves: Vec<Curve> }
     BadRadius,
 }
 
+/// Starts a path at a point
 pub fn path_from(x: f64, y: f64) -> Path { Path { start: Point { x, y }, curves: [] } }
 
 fn Path.end(p: Path) -> Point {
     if p.curves.is_empty() { p.start } else { p.curves[p.curves.len() - 1].to() }
 }
 
+/// Adds a straight line to a point
 pub fn Path.line_to(move p: Path, x: f64, y: f64) -> Path {
     p.curves.push(.Line { from: p.end(), to: Point { x, y } })
     p
@@ -154,12 +161,13 @@ fn arc_between(center: Point, from: Point, to: Point, counterclockwise: bool) ->
     round_arc(center, std.f64.hypot(a.x, a.y), std.f64.atan2(a.y, a.x), sweep)
 }
 
-/// Closes the path with a straight line
+/// Closes the path with a straight line, unless it already ends where it started
 pub fn Path.close(move p: Path) -> Profile {
     let from = p.end()
     let to = p.start
     let Path { curves, .. } = move p
-    curves.push(.Line { from, to })
+    // the bridge joins curves whose ends are this close
+    if curves.is_empty() || std.f64.hypot(to.x - from.x, to.y - from.y) > 1e-7 { curves.push(.Line { from, to }) }
     Profile { curves }
 }
 
@@ -177,6 +185,7 @@ pub fn Path.close_with_mirror(move p: Path) -> Profile fails { SketchError } {
     Profile { curves }
 }
 
+/// The same outline after a flat map
 pub fn Profile.mapped(p: Profile, a: Affine) -> Profile {
     Profile { curves: [c.mapped(a) for c in p.curves] }
 }
@@ -211,10 +220,8 @@ pub fn ellipse(x_radius: f64, y_radius: f64) -> Profile fails { SketchError } {
     Profile { curves: [.Arc { center, u, v, start: 0.0, sweep: half }, .Arc { center, u, v, start: half, sweep: half }] }
 }
 
-pub fn radians(degrees: f64) -> f64 { degrees * std.f64.PI / 180.0 }
-
-/// Twelve numbers per curve in the order that `bc_wire` reads
-fn Profile.encode(p: Profile) -> Vec<f64> {
+/// Twelve numbers per curve in the order that `bc_outline` reads
+priv fn encode_profile(p: Profile) -> Vec<f64> {
     let out: Vec<f64> = []
     for c in p.curves {
         let a = c.from()

@@ -1,0 +1,76 @@
+namespace cad
+
+/// The calls in `bridge/topology.h`
+pub extern service TopologyNative {
+    priv fn parts(session: u64, shape: u64, kind: i32) -> i32 = "bc_parts"
+    priv fn count_parts(session: u64, shape: u64, kind: i32, mut out: u64) -> i32 = "bc_count_parts"
+    priv fn orientation(session: u64, shape: u64, mut out: i32) -> i32 = "bc_orientation"
+    priv fn same(session: u64, a: u64, b: u64, oriented: i32, mut out: i32) -> i32 = "bc_same"
+    priv fn hash(session: u64, shape: u64, mut out: u64) -> i32 = "bc_hash"
+}
+
+priv fn parts<P: Kind, K>(k: Kernel, shape: Shape<K>, step: str) -> Vec<Shape<P>> needs { Native } fails { KernelError } {
+    check(TopologyNative.parts(k.session, shape.id, P.proof().code), step)?
+    take_shapes<P>(k, step)?
+}
+
+// each list holds every part once, in the order in which the shape stores them.
+// a shape also counts as a part of itself
+
+/// Lists every distinct solid in a shape
+pub fn Kernel.solids<K>(k: Kernel, shape: Shape<K>) -> Vec<Shape<Solid>> needs { Native } fails { KernelError } { parts<Solid, K>(k, shape, "list solids")? }
+/// Lists every distinct shell in a shape
+pub fn Kernel.shells<K>(k: Kernel, shape: Shape<K>) -> Vec<Shape<Shell>> needs { Native } fails { KernelError } { parts<Shell, K>(k, shape, "list shells")? }
+/// Lists every distinct face in a shape
+pub fn Kernel.faces<K>(k: Kernel, shape: Shape<K>) -> Vec<Shape<Face>> needs { Native } fails { KernelError } { parts<Face, K>(k, shape, "list faces")? }
+/// Lists every distinct wire in a shape
+pub fn Kernel.wires<K>(k: Kernel, shape: Shape<K>) -> Vec<Shape<Wire>> needs { Native } fails { KernelError } { parts<Wire, K>(k, shape, "list wires")? }
+/// Lists every distinct edge in a shape
+pub fn Kernel.edges<K>(k: Kernel, shape: Shape<K>) -> Vec<Shape<Edge>> needs { Native } fails { KernelError } { parts<Edge, K>(k, shape, "list edges")? }
+/// Lists every distinct vertex in a shape
+pub fn Kernel.vertices<K>(k: Kernel, shape: Shape<K>) -> Vec<Shape<Vertex>> needs { Native } fails { KernelError } { parts<Vertex, K>(k, shape, "list vertices")? }
+
+/// Counts solids without making a handle for each
+pub fn Kernel.solid_count<K>(k: Kernel, shape: Shape<K>) -> u64 needs { Native } fails { KernelError } {
+    let count: u64 = 0
+    check(TopologyNative.count_parts(k.session, shape.id, Solid.proof().code, mut count), "count solids")?
+    count
+}
+
+/// How a shape is used where it was found, relative to its own geometry
+@derive(Copy, Eq) pub enum Orientation { Forward, Reversed, Internal, External }
+
+/// Reads the orientation with which a handle was found
+pub fn Kernel.orientation<K>(k: Kernel, shape: Shape<K>) -> Orientation needs { Native } fails { KernelError } {
+    let code: i32 = 0
+    check(TopologyNative.orientation(k.session, shape.id, mut code), "read orientation")?
+    match code {
+        0 => .Forward,
+        1 => .Reversed,
+        2 => .Internal,
+        3 => .External,
+        _ => fail KernelError { kind: .Internal, step: "read orientation", reason: "unknown orientation" },
+    }
+}
+
+priv fn compare(k: Kernel, a: u64, b: u64, oriented: i32) -> bool needs { Native } fails { KernelError } {
+    let same: i32 = 0
+    check(TopologyNative.same(k.session, a, b, oriented, mut same), "compare shapes")?
+    same != 0
+}
+/// Tells whether two handles name one part that was placed by the same steps, whatever its orientation
+///
+/// Two boxes of one size are not the same, and neither is a copy. Each move is a step of its own, so two instances
+/// moved to one place are not the same, and neither is a shape that was moved away and back
+pub fn Kernel.is_same<A, B>(k: Kernel, a: Shape<A>, b: Shape<B>) -> bool needs { Native } fails { KernelError } { compare(k, a.id, b.id, 0)? }
+/// Tells whether `is_same` holds and the orientations agree
+pub fn Kernel.is_equal<A, B>(k: Kernel, a: Shape<A>, b: Shape<B>) -> bool needs { Native } fails { KernelError } { compare(k, a.id, b.id, 1)? }
+/// A number that agrees for all shapes that `is_same` accepts. It changes from run to run
+pub fn Kernel.hash<K>(k: Kernel, shape: Shape<K>) -> u64 needs { Native } fails { KernelError } {
+    let hash: u64 = 0
+    check(TopologyNative.hash(k.session, shape.id, mut hash), "hash")?
+    hash
+}
+
+/// The native calls that check, walk and measure shapes
+pub bundle QueryArea = { SessionNative, CheckedNative, TopologyNative, MeasureNative }

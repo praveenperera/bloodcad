@@ -64,7 +64,7 @@ fn run(args: [str]) -> u8 needs { cad.Native, std.sys.Clock, std.sys.Stdio, std.
         cad.SketchError.NoMirror => "a sketch has no mirror line",
         cad.SketchError.BadCorner { width, height, radius } => "a $width by $height mm outline cannot have $radius mm corners",
         cad.SketchError.BadRadius => "an ellipse has no size",
-        cad.KernelError { step, reason } => "$step failed: $reason",
+        cad.KernelError { step, reason, .. } => "$step failed: $reason",
         std.sys.IoError { .. } => "could not save the files in the folder",
     }
     std.sys.Stdio.eprintln("error: $refused")

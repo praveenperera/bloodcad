@@ -1,0 +1,78 @@
+namespace cad
+
+/// What went wrong in a step of a model, for a caller to match on
+@derive(Copy, Eq) pub enum ErrorKind {
+    /// A number, count or option is outside what the step accepts
+    BadInput,
+    /// The shape is of another kind than the step needs
+    WrongKind,
+    /// The shape has nothing in it
+    Empty,
+    /// A wire does not form one loop, or a shell has an open edge
+    NotClosed,
+    /// A wire or face does not lie in one plane
+    NotFlat,
+    /// The kernel's check found broken topology or geometry
+    NotValid,
+    /// There are none or several where one was expected
+    NotSingle,
+    /// Nothing matches the request
+    NotFound,
+    /// The shape belongs to another kernel
+    Foreign,
+    /// The shape was freed
+    Released,
+    /// Open CASCADE could not finish the step
+    Failed,
+    /// BloodCAD or Open CASCADE cannot do this
+    Unsupported,
+    /// A file or its data is broken
+    BadFile,
+    /// A bug in BloodCAD
+    Internal,
+}
+
+/// The kernel refused a step of the model
+pub struct KernelError {
+    pub kind: ErrorKind,
+    /// The operation that failed
+    pub step: str,
+    /// Details for a person to read
+    pub reason: str,
+}
+
+/// Reads a status from the bridge, with the numbers of `bc_status` in `bridge/abi.h`
+priv fn error_kind(status: i32) -> ErrorKind {
+    match status {
+        1 => .BadInput,
+        2 => .WrongKind,
+        3 => .Empty,
+        4 => .NotClosed,
+        5 => .NotFlat,
+        6 => .NotValid,
+        7 => .NotSingle,
+        8 => .NotFound,
+        9 => .Foreign,
+        10 => .Released,
+        11 => .Failed,
+        12 => .Unsupported,
+        13 => .BadFile,
+        _ => .Internal,
+    }
+}
+
+/// A direction, plane, matrix or angle that cannot exist
+@derive(Copy, Eq) pub enum GeometryError {
+    /// A number is infinite or not a number
+    NotFinite,
+    /// A direction needs a length
+    ZeroDirection,
+    /// The x direction of a plane runs along its normal
+    ParallelAxes,
+    /// The matrix flattens space, so it cannot be undone
+    FlatMatrix,
+    /// The last row of a 4 by 4 matrix must be 0, 0, 0, 1
+    BadLastRow,
+    /// A turn must be above 0 and at most 360 degrees
+    BadTurn,
+}

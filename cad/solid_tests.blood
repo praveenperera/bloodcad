@@ -1,0 +1,64 @@
+namespace cad
+
+test "lofts and booleans" {
+    provide { Native } {
+        let k = Kernel.open()?
+        defer Kernel.close(move k)
+        // a frustum from 4 by 4 to 2 by 2 over 3
+        let base = k.outline(unit_plate(4.0, 4.0), plane_xy(0.0))?
+        let top = k.outline(path_from(1.0, 1.0).line_to(3.0, 1.0).line_to(3.0, 3.0).line_to(1.0, 3.0).close(), plane_xy(3.0))?
+        assert near(k.volume(k.loft([base, top])?)?, 28.0, 1e-9)
+
+        let a = k.box(2.0, 2.0, 2.0, .Center(ORIGIN))?
+        let b = k.place(a, turned_z(90.0).then(moved(1.0, 0.0, 0.0)))?
+        assert near(k.volume(k.fuse(a, b)?)?, 12.0, 1e-9)
+        assert near(k.volume(k.cut(a, b)?)?, 4.0, 1e-9)
+        assert near(k.volume(k.intersect(a, b)?)?, 4.0, 1e-9)
+        let far = k.place(a, moved(5.0, 0.0, 0.0))?
+        assert k.solid_count(k.intersect(a, far)?)? == 0 && k.solid_count(k.group([a, far])?)? == 2
+        // a set of solids is one tool
+        let bar = k.box(9.0, 1.0, 1.0, .Center(at(2.5, 0.0, 0.0)))?
+        assert near(k.volume(k.cut(bar, k.gather([a, far])?)?)?, 5.0, 1e-9)
+    }
+}
+
+test "bad input is refused with a reason" {
+    provide { Native } {
+        let k = Kernel.open()?
+        defer Kernel.close(move k)
+        let one = k.outline(unit_plate(1.0, 1.0), plane_xy(0.0))?
+        assert why(try k.loft([one])) == "loft: a loft needs at least two sections"
+        assert why(try k.extrude(unit_plate(1.0, 1.0), plane_xy(0.0), 0.0)) == "extrude: an extrusion needs a length"
+        assert refusal(try k.extrude(unit_plate(1.0, 1.0), plane_xy(0.0), 0.0 / 0.0)) == .Some(.BadInput)
+    }
+}
+
+test "gathered solids may overlap" {
+    provide { Native } {
+        let k = Kernel.open()?
+        defer Kernel.close(move k)
+        let bar = k.box(10.0, 1.0, 1.0)?
+        let one = k.box(2.0, 1.0, 1.0, .Corner(at(2.0, 0.0, 0.0)))?
+        let two = k.box(2.0, 1.0, 1.0, .Corner(at(3.0, 0.0, 0.0)))?
+        let both = k.gather([one, two])?
+        assert near(k.volume(k.cut(bar, both)?)?, 7.0, 1e-9) && near(k.volume(k.intersect(bar, both)?)?, 3.0, 1e-9)
+        assert near(k.volume(k.fuse(bar, both)?)?, 10.0, 1e-9)
+        // on the other side, twice the same solid, and a set inside a set
+        assert near(k.volume(k.intersect(both, bar)?)?, 3.0, 1e-9) && near(k.volume(k.fuse(both, bar)?)?, 10.0, 1e-9)
+        assert near(k.volume(k.cut(both, k.box(0.5, 1.0, 1.0, .Corner(at(3.25, 0.0, 0.0)))?)?)?, 2.5, 1e-9)
+        assert near(k.volume(k.cut(bar, k.gather([one, one])?)?)?, 8.0, 1e-9)
+        assert near(k.volume(k.cut(bar, k.gather([both, k.gather([bar])?])?)?)?, 0.0, 1e-9)
+        assert near(k.volume(k.cut(bar, k.gather([both, k.gather([k.translate(one, at(4.0, 0.0, 0.0))?])?])?)?)?, 5.0, 1e-9)
+        // nothing gathered takes nothing away
+        let none: [Shape<ValidSolid>] = []
+        assert near(k.volume(k.cut(bar, k.gather(none)?)?)?, 10.0, 1e-9)
+
+        let slab = k.box(10.0, 10.0, 1.0)?
+        let hole = k.cylinder(2.0, 1.0, .{ at: at(4.0, 5.0, 0.0) })?
+        let holes = k.gather([hole, k.translate(hole, at(2.0, 0.0, 0.0))?])?
+        let drilled = k.cut(slab, holes)?
+        // two circles of radius 2 whose centers are 2 apart
+        let area = 16.0 * PI / 3.0 + 2.0 * 3.0f64.sqrt()
+        assert near(k.volume(drilled)?, 100.0 - area, 1e-6) && k.solid_count(drilled)? == 1
+    }
+}
