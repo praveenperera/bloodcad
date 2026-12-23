@@ -46,6 +46,8 @@ test "a wall that bulges is not taken for one beside a corner" {
 }
 test "sweeps that were refused without a place stay right" {
     provide { std.tasks.PoolTasks } { assert sweeps_hold([293u64, 423, 493], 0) == "" }
+    // a path that turns straight back is refused, with its place
+    provide { std.tasks.PoolTasks } { assert sweeps_hold([1728u64], 1) == "" }
 }
 
 test "random springs are closed, as high as they say and as heavy as their wire" {

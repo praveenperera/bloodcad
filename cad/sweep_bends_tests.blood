@@ -28,6 +28,8 @@ test "bends without room name the leg and what it needs" {
     assert declined(try Wire.bent(points, 8.0)) == .Some(.ShortPiece { along: 36.0, length: 12.0, least: 16.0 })
     assert Wire.bent(points, 6.0)?.curves().len() == 4
     assert declined(try Wire.bent(points, 0.0)) == .Some(.BadSize)
-    assert declined(try Wire.bent([ORIGIN, v3(0.0, 0.0, 30.0), v3(0.0, 0.0, 10.0)], 2.0)) == .Some(.BadPath)
+    assert declined(try Wire.bent([ORIGIN, v3(0.0, 0.0, 30.0), v3(0.0, 0.0, 10.0)], 2.0)) == .Some(.TurnsBack { along: 30.0 })
+    // a ring that comes back to its start the way it left
+    assert declined(try Wire.bent([ORIGIN, v3(20.0, 0.0, 0.0), v3(20.0, 20.0, 0.0), v3(10.0, 0.0, 0.0), ORIGIN], 0.1)) == .Some(.TurnsBack { along: 0.0 })
     assert declined(try Wire.bent([ORIGIN], 2.0)) == .Some(.BadPath)
 }

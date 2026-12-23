@@ -237,6 +237,7 @@ fn attempt(chosen: Chosen, printer: Printer) -> Attempt needs { Builder } {
         cad.FeatureError.Backwards => .Stopped(told(cad.FeatureError.Backwards))
         cad.FeatureError.Buried => .Stopped(told(cad.FeatureError.Buried))
         cad.FeatureError.Hidden => .Stopped(told(cad.FeatureError.Hidden))
+        cad.FeatureError.TurnsBack { along } => .Stopped(told(cad.FeatureError.TurnsBack { along }))
         cad.FeatureError.TightBend { along, radius, least } => .Stopped(told(cad.FeatureError.TightBend { along, radius, least }))
         cad.FeatureError.ShortPiece { along, length, least } => .Stopped(told(cad.FeatureError.ShortPiece { along, length, least }))
         cad.FeatureError.MeetsItself { along, other } => .Stopped(told(cad.FeatureError.MeetsItself { along, other }))

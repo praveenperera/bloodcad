@@ -15,12 +15,14 @@ pub fn Wire.bent(points: [V3], radius: f64) -> Wire fails { FeatureError } {
     // how much of the legs before and after each point its arc takes
     let taken: Vec<f64> = Vec.filled(points.len(), 0.0)
     let first: u64 = if closed { 0 } else { 1 }
+    let way: f64 = if closed { 0.0 } else { legs[0].len() }
     for i in first..n {
         let (a, b) = (legs[(i + n - 1) % n].unit(), legs[i].unit())
         let cos = a.dot(b)
         // a leg that turns right back has no arc
-        if cos < -1.0 + 1e-9 { fail .BadPath }
+        if cos < -1.0 + 1e-9 { fail .TurnsBack { along: sweep_mm(way) } }
         taken[i] = radius * a.cross(b).len() / (1.0 + cos)
+        way += legs[i].len()
     }
     taken[n] = taken[0]
     let along: f64 = 0.0

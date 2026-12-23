@@ -55,9 +55,9 @@ fn Wire.stations(w: Wire, reach: f64, tolerance: Tolerance) -> Vec<Station> fail
         out[0].before = out[end].before
         out[end].after = out[0].after
     }
-    for o in mut out { o.share = o.share / way }
     // a path that turns straight back has no plane between its two directions
-    for o in out { if o.before.dot(o.after) < -0.999 { fail .BadPath } }
+    for o in out { if o.before.dot(o.after) < -0.999 { fail .TurnsBack { along: sweep_mm(o.share) } } }
+    for o in mut out { o.share = o.share / way }
     out
 }
 
