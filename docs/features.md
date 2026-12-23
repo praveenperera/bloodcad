@@ -198,7 +198,8 @@ rounded edges lost less than 0.001 mm. After `fillet` and `shell` on another sha
 was seen. In a bend, the facets of a swept passage reach a little into the wall on the inner
 side: 0.006 mm for a passage of 10 mm in a bend of 20 mm.
 
-Where three rounds meet in a corner, `fillet` can miss the ball there by about 2.5 times the
+A surface that curves both ways, such as a ball, can be off by twice the tolerance: a ball of 20 mm was
+0.019 mm off with the default. Where three rounds meet in a corner, `fillet` can miss the ball there by about 2.5 times the
 tolerance: 0.022 mm with the default, and 0.005 mm with `Tolerance.new(0.002, 4.0)`.
 [recipes.md](recipes.md#compare-a-curved-surface-with-its-true-shape) shows how to measure that.
 

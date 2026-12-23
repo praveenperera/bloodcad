@@ -95,9 +95,10 @@ fn peg() -> cad.Solid fails { cad.ShapeError } {
     cad.revolve(cad.Profile.new(half.close()?)?)?
 }
 
-/// The largest distance between the surface of a part and its true shape, where `off` is the distance of a point from that shape
+/// How far the surface of a part is from its true shape, where `off` is the distance of a point from that shape
 ///
-/// It looks at the corners and the middle of every triangle, so also at the places where flat pieces miss a curve most
+/// It looks at seven points of every triangle: its corners, and the middle of its sides and of itself. Flat pieces miss a
+/// curve most near these, so the result is close to the largest distance. It is no proof, and large triangles can hide more
 fn farthest_off(part: cad.Solid, off: cad.V3 -> f64) -> f64 {
     let (points, corners) = (part.points(), part.corners())
     let worst = 0.0f64
@@ -127,6 +128,45 @@ fn pebble(tolerance: cad.Tolerance) -> cad.Solid fails { cad.ShapeError, cad.Fea
         at.push(cad.v3(20.0 * a, 15.0 * b, 0.0))
     } }
     cad.fillet(block, block.edges_at(at)?, 4.0, tolerance)?
+}
+
+/// What a thread around the z axis measures, `radius` mm from that axis
+@derive(Copy) struct ThreadSizes {
+    /// Of the tooth along the axis
+    width: f64
+    /// From one turn to the next, along the axis
+    rise: f64
+    /// To within a twelfth
+    turns: f64
+    right_handed: bool
+}
+
+/// From where to where a part has material on an upright line beside the z axis, from low to high
+///
+/// A thin needle goes through the part, and each piece of it is one turn of the thread
+fn turns_along(part: cad.Solid, radius: f64, degrees: f64) -> Vec<(f64, f64)> fails { cad.ShapeError } {
+    let (sine, cosine) = cad.sin_cos_degrees(degrees)
+    let all = part.bounds()
+    let needle = cad.cylinder(0.01, all.size().z + 2.0, .{ at: cad.v3(radius * cosine, radius * sine, all.low.z - 1.0) })?
+    let shared = cad.intersect(part, needle) catch { cad.ShapeError.Nothing => return [], _ => ? }
+    let found: Vec<(f64, f64)> = [(b.bounds().low.z, b.bounds().high.z) for b in shared.bodies()]
+    found.sort_by({ a, b => a.0.cmp(b.0) })
+    found
+}
+
+/// Measures a thread, or gives `None` where it has less than two turns
+///
+/// Take a `radius` between the foot and the crest of the tooth, so that the needles meet nothing else
+fn thread_sizes(part: cad.Solid, radius: f64) -> Option<ThreadSizes> fails { cad.ShapeError } {
+    let (here, further) = (turns_along(part, radius, 45.0)?, turns_along(part, radius, 135.0)?)
+    if here.len() < 2 || further.is_empty() { return .None }
+    let (low, high) = here[0]
+    let rise = here[1].0 - low
+    // a quarter turn further, a right-handed thread is a quarter of its rise higher, and another one three quarters
+    let higher = (further[0].0 - low) / rise
+    let pieces = 0u64
+    for i in 0..12u64 { pieces += turns_along(part, radius, 15.0 + 30.0 * i.to_f64())?.len() }
+    .Some(ThreadSizes { width: high - low, rise, turns: pieces.to_f64() / 12.0, right_handed: higher - higher.floor() < 0.5 })
 }
 
 /// Within 0.3 percent, which leaves room for the facets of curves
@@ -171,6 +211,9 @@ test "how far a rounded block is from its true shape" {
     let coarse = farthest_off(pebble(.standard())?, { p => off_pebble(p) })
     let fine = farthest_off(pebble(cad.Tolerance.new(0.002, 4.0)?)?, { p => off_pebble(p) })
     assert coarse > 0.01 && coarse < 0.025 && fine > 0.002 && fine < 0.006
+    // a ball curves both ways
+    let ball = farthest_off(cad.sphere(10.0)?, { p => p.len() - 10.0 })
+    assert ball > 0.01 && ball < 0.02
     // a plain block misses the rounded one by its corners
     let off = farthest_off(cad.box(40.0, 30.0, 20.0, .Center(cad.ORIGIN))?, { p => off_pebble(p) })
     assert (off - 4.0 * (3.0f64.sqrt() - 1.0)).abs() < 1e-9
@@ -181,4 +224,24 @@ test "two passages that cross can be closer than the thinnest wall" {
     let least = cad.closest_points(first, second).distance
     let block = cad.cut_all(cad.box(40.0, 60.0, 40.0, .Center(cad.v3(0.0, 6.0, 0.0)))?, [first, second])?
     assert block.thinnest_wall()? is .Some(wall) && dbg(wall.size) > dbg(least) + 0.001 && (least - 2.5).abs() < 0.01
+}
+test "the sizes of a thread outside and inside" {
+    // half of the width goes from 1.5 mm at a radius of 14.7 mm to 0.4 mm at 16.5 mm
+    let width = 2.0 * (1.5 - 1.1 * 1.05 / 1.8)
+    for left_handed in [false, true] {
+        let tooth = cad.RidgeOptions { depth: .Some(1.5), half_width: .Some(1.5), crest: 0.4, left_handed }
+        let neck = cad.union(cad.cylinder(15.0, 14.0, .{ at: cad.v3(0.0, 0.0, -3.0) })?, cad.thread_ridge(15.0, 4.0, 8.0, tooth)?)?
+        let .Some(found) = thread_sizes(neck, 15.75)? else {
+            assert false
+            return
+        }
+        assert found.right_handed == !left_handed
+        assert (dbg(found.width) - dbg(width)).abs() < 0.02 && (found.rise - 4.0).abs() < 0.01 && dbg(found.turns) == 2.0
+    }
+    // a hole of 34 mm whose tooth points inward, up to a radius of 15.5 mm
+    let hole = cad.cut(cad.cylinder(19.0, 14.0, .{ at: cad.v3(0.0, 0.0, -3.0) })?, cad.cylinder(17.0, 16.0, .{ at: cad.v3(0.0, 0.0, -4.0) })?)?
+    let lid = cad.union(hole, cad.thread_ridge(17.0, 3.0, 9.0, .{ depth: .Some(1.5), half_width: .Some(1.2), inward: true })?)?
+    assert thread_sizes(lid, 16.25)? is .Some(inside) && inside.right_handed && inside.turns == 3.0 && (inside.rise - 3.0).abs() < 0.01
+    // no thread, and none that far out
+    assert thread_sizes(lid, 18.0)? is .None && thread_sizes(lid, 25.0)? is .None
 }

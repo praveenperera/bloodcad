@@ -194,6 +194,7 @@ when the text is no number. `examples/label` does so.
 | The depth of a pocket, the height of a step | `place(faces, direction, a, b)` for both faces. It gives the middle of each, so subtract their `z` |
 | Holes, rounded corners, the angle of a cone | `find_faces` and `kind()` |
 | The gap between two parts | `cad.closest_points(a, b).distance` |
+| The width, rise, turns and hand of a thread | [`thread_sizes`](#measure-a-thread) |
 | How far a curved surface is from its formula | [`farthest_off`](#compare-a-curved-surface-with-its-true-shape) |
 
 [inspect.md](inspect.md#measuring) lists what else can be measured. In a test, the same calls take
@@ -234,9 +235,10 @@ between two holes, measure the two solids that cut them: `cad.closest_points(fir
 Write how far a point is from the true surface as a formula, and ask it for points all over the part:
 
 ```blood
-/// The largest distance between the surface of a part and its true shape, where `off` is the distance of a point from that shape
+/// How far the surface of a part is from its true shape, where `off` is the distance of a point from that shape
 ///
-/// It looks at the corners and the middle of every triangle, so also at the places where flat pieces miss a curve most
+/// It looks at seven points of every triangle: its corners, and the middle of its sides and of itself. Flat pieces miss a
+/// curve most near these, so the result is close to the largest distance. It is no proof, and large triangles can hide more
 fn farthest_off(part: cad.Solid, off: cad.V3 -> f64) -> f64 {
     let (points, corners) = (part.points(), part.corners())
     let worst = 0.0f64
@@ -257,10 +259,59 @@ fn off_pebble(p: cad.V3) -> f64 {
 }
 ```
 
-`farthest_off(part, { p => off_pebble(p) })` then gives the largest error in mm. For a ball with a radius of 10 mm around `middle`, the
+`farthest_off(part, { p => off_pebble(p) })` then gives the error in mm. For a ball with a radius of 10 mm around `middle`, the
 formula is `p.minus(middle).len() - 10.0`. For a rod along z with that radius, it is `(p.x * p.x + p.y * p.y).sqrt() - 10.0`, but only on
-its round face, so leave out points at its ends. Expect up to the tolerance, and up to 2.5 times as much
-[where rounds meet](features.md#accuracy).
+its round face, so leave out points at its ends. Expect up to the tolerance on a rod, twice as much on a ball, which curves
+both ways, and up to 2.5 times as much [where rounds meet](features.md#accuracy).
+
+## Measure a thread
+
+Needles along the axis show each turn of a thread as a piece:
+
+```blood
+/// What a thread around the z axis measures, `radius` mm from that axis
+@derive(Copy) struct ThreadSizes {
+    /// Of the tooth along the axis
+    width: f64
+    /// From one turn to the next, along the axis
+    rise: f64
+    /// To within a twelfth
+    turns: f64
+    right_handed: bool
+}
+
+/// From where to where a part has material on an upright line beside the z axis, from low to high
+///
+/// A thin needle goes through the part, and each piece of it is one turn of the thread
+fn turns_along(part: cad.Solid, radius: f64, degrees: f64) -> Vec<(f64, f64)> fails { cad.ShapeError } {
+    let (sine, cosine) = cad.sin_cos_degrees(degrees)
+    let all = part.bounds()
+    let needle = cad.cylinder(0.01, all.size().z + 2.0, .{ at: cad.v3(radius * cosine, radius * sine, all.low.z - 1.0) })?
+    let shared = cad.intersect(part, needle) catch { cad.ShapeError.Nothing => return [], _ => ? }
+    let found: Vec<(f64, f64)> = [(b.bounds().low.z, b.bounds().high.z) for b in shared.bodies()]
+    found.sort_by({ a, b => a.0.cmp(b.0) })
+    found
+}
+
+/// Measures a thread, or gives `None` where it has less than two turns
+///
+/// Take a `radius` between the foot and the crest of the tooth, so that the needles meet nothing else
+fn thread_sizes(part: cad.Solid, radius: f64) -> Option<ThreadSizes> fails { cad.ShapeError } {
+    let (here, further) = (turns_along(part, radius, 45.0)?, turns_along(part, radius, 135.0)?)
+    if here.len() < 2 || further.is_empty() { return .None }
+    let (low, high) = here[0]
+    let rise = here[1].0 - low
+    // a quarter turn further, a right-handed thread is a quarter of its rise higher, and another one three quarters
+    let higher = (further[0].0 - low) / rise
+    let pieces = 0u64
+    for i in 0..12u64 { pieces += turns_along(part, radius, 15.0 + 30.0 * i.to_f64())?.len() }
+    .Some(ThreadSizes { width: high - low, rise, turns: pieces.to_f64() / 12.0, right_handed: higher - higher.floor() < 0.5 })
+}
+```
+
+For a thread around a neck of 30 mm whose tooth is 1.5 mm high, `thread_sizes(part, 15.75)?` measures in the middle of the tooth.
+Ask close to the wall for the width of its foot, and close to the crest for the width there. Move the part first when
+its axis is not the z axis.
 
 ## Is this overhang fine?
 

@@ -10,6 +10,9 @@ test "the forms that docs/blood.md gives work" {
     let parts: Vec<cad.Solid> = [cad.box(1.0, 1.0, 1.0)?]
     parts.push(cad.box(2.0, 2.0, 2.0)?)
     let sizes: Vec<f64> = parts.map({ p => p.volume() })
+    let largest_first = [parts[1].clone(), parts[0].clone()].to_vec()
+    largest_first.sort_by({ a, b => a.volume().cmp(b.volume()) })
+    assert largest_first[0].volume() == 1.0
     sizes.push(0.5)
     sizes.sort()
     assert sizes == [0.5, 1.0, 8.0]

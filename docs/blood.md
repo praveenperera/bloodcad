@@ -8,10 +8,11 @@ What stopped people who wrote their first parts in Blood 0.0.19. `blood guide la
 | ``expected `cad.Loop.polygon<T0>`, found `[cad.V2]` `` | A list made with `for` cannot stand inside a call. Name it first: `let points: Vec<cad.V2> = [cad.v2(x, y) for (x, y) in corners]`, then `polygon(points)` |
 | `no method .push on [cad.Solid; 1]` | A list keeps the length that it starts with. Give one that grows a type: `let parts: Vec<cad.Solid> = [first]` |
 | `no method .iter` | `for x in list`, or `list.map({ x => ... })` and `list.any({ x => ... })` right on the list |
-| A list in order of a decimal number | `sizes.sort()` for a list of `f64`, `parts.sort_by({ a, b => a.volume.cmp(b.volume) })` for others. There is no `total_cmp` |
+| A list in order of a decimal number | `sizes.sort()` for a list of `f64`, `parts.sort_by({ a, b => a.volume().cmp(b.volume()) })` for others. There is no `total_cmp` |
 | A closure in an `if` | In parentheses: `if walls.any({ w => w > 1.0 })` works, and `if walls.any { w => w > 1.0 }` does not |
 | A closure in a variable | It cannot be stored. Write a named `fn`, or put the closure right into the call |
 | `use of moved value` | A solid that goes into a list, or into a call that keeps it, is gone afterwards. Give a copy: `cad.cut_all(block, [first.clone(), second])` |
+| `wall.size is not bound` after `is .Some(wall)` | The name holds only in that one expression. For later lines, write `let .Some(wall) = part.thinnest_wall()? else { return }` |
 | A value is gone after `dbg` | `dbg` takes lists and structs and gives them back: `let parts = dbg(parts)`. Numbers stay |
 | `no impl of std.Show` from `dbg` | Most types of `cad` cannot be shown. Show a field: `dbg(closest.distance)` |
 | `rejected view_escapes` | The value in the middle of a chain is gone at its end. Name it first: `let made = kit.make<Sizes>([])?`, then `made.checks()` |
