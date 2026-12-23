@@ -8,64 +8,205 @@ fn Solid.proven(move s: Solid) -> Solid fails { FeatureError } {
     move s
 }
 
+/// The same for the result of a Boolean, which has already passed a stricter search for crossings
+fn Solid.proven_made(move s: Solid) -> Solid fails { FeatureError } {
+    if s.folds_in_file() || !s.is_layered_in(s.bounds()) { fail .Tangled }
+    move s
+}
+
+/// The same where the Boolean changed `before` only inside of `room`
+///
+/// Flat faces that reach into `room` may have new triangles all over, but they lie where the old ones did. What
+/// was wrong with `before` elsewhere stays, as nobody asked for a change there
+fn Solid.proven_near(move s: Solid, before: Solid, room: Bounds) -> Solid fails { FeatureError } {
+    if s.folds_since(before) || !s.is_layered_in(room.grown(SPECK)) { fail .Tangled }
+    move s
+}
+
 /// Whether the surface is free of flaws that the search for crossings alone would miss
 ///
 /// It must also stay free of folds in a file, and there must be no material in front of any triangle
 /// and exactly one layer behind it
-fn Solid.is_sound(s: Solid) -> bool {
-    if s.is_tangled() || s.folds_in_file() { return false }
-    let n = s.triangle_count()
-    let tree = BoxTree.new([Bounds.of(s.triangle(t)) for t in 0..n])
-    let normals = [s.normal(t).unit() for t in 0..n]
-    let stack: Vec<u64> = []
-    let found: Vec<u64> = []
-    for t in 0..n { if !s.is_layered(t, normals, tree, mut stack, mut found) { return false } }
-    true
-}
+fn Solid.is_sound(s: Solid) -> bool { !s.is_tangled() && !s.folds_in_file() && s.is_layered_in(s.bounds()) }
 
 /// Whether two triangles lie folded onto each other once coordinates are rounded to 32 bits
 ///
 /// Rounded around the middle of the part, because it is often moved before it is written
 fn Solid.folds_in_file(s: Solid) -> bool {
     let middle = s.bounds().center()
-    let rounded: Vec<V3> = []
-    for p in s.points {
-        let d = p.minus(middle)
-        rounded.push(v3(round32(d.x).to_f64(), round32(d.y).to_f64(), round32(d.z).to_f64()))
-    }
-    let c = s.corners
-    let places: Vec<[V3; 3]> = [[rounded[c[3 * t]], rounded[c[3 * t + 1]], rounded[c[3 * t + 2]]] for t in 0..s.triangle_count()]
+    let places: Vec<[V3; 3]> = [s.in_file(t, middle) for t in 0..s.triangle_count()]
     fold_in_file(places, s.pair) is .Some(_)
 }
 
-/// Whether the front of a triangle is outside and its back inside, counted along one axis
-fn Solid.is_layered(s: Solid, t: u64, normals: [V3], tree: BoxTree, mut stack: Vec<u64>, mut found: Vec<u64>) -> bool {
-    let a = s.corner(3 * t)
-    // uneven weights keep the line off the edges of neat models
-    let p = a.times(0.391).plus(s.corner(3 * t + 1).times(0.276)).plus(s.corner(3 * t + 2).times(0.333))
-    let n = normals[t]
-    let axis: u64 = if n.z.abs() >= n.x.abs() && n.z.abs() >= n.y.abs() { 2 } else if n.x.abs() >= n.y.abs() { 0 } else { 1 }
+/// The corners of a triangle as a file holds them when `middle` is its origin
+fn Solid.in_file(s: Solid, t: u64, middle: V3) -> [V3; 3] {
+    let at = s.triangle(t)
+    [rounded_from(at[0], middle), rounded_from(at[1], middle), rounded_from(at[2], middle)]
+}
+
+fn rounded_from(p: V3, middle: V3) -> V3 {
+    let d = p.minus(middle)
+    v3(round32(d.x).to_f64(), round32(d.y).to_f64(), round32(d.z).to_f64())
+}
+
+/// Whether the surface folds in a file at any triangle that `before` does not have
+fn Solid.folds_since(s: Solid, before: Solid) -> bool {
+    let middle = s.bounds().center()
+    // around another middle, all corners round to other places
+    if middle.minus(before.bounds().center()).len() > 0.0 { return s.folds_in_file() }
+    let fresh = s.fresh_since(before)
+    let chosen: Vec<u64> = [t for t in 0..fresh.len() if fresh[t]]
+    let place: Vec<u64> = Vec.filled(fresh.len(), fresh.len())
+    for i in 0..chosen.len() { place[chosen[i]] = i }
+    let facets = [file_facet(s.in_file(t, middle)) for t in chosen]
+    let sides = Sides.of(facets)
+    let near = Bounds.none()
+    for f in facets { near = near.join(f.file_box()) }
+    let news = chosen.len()
+    for i in 0..news { for h in (3 * chosen[i])..(3 * chosen[i] + 3) {
+        let t = s.pair[h] / 3
+        if place[t] != fresh.len() { continue }
+        place[t] = chosen.len()
+        chosen.push(t)
+        facets.push(file_facet(s.in_file(t, middle)))
+    } }
+    let found: Vec<u64> = []
+    for t in 0..fresh.len() {
+        if place[t] != fresh.len() || !sides.may_face(s.triangle(t), middle, near) { continue }
+        let f = file_facet(s.in_file(t, middle))
+        sides.collect_opposite(f, mut found)
+        if found.len() == 0 { continue }
+        place[t] = chosen.len()
+        chosen.push(t)
+        facets.push(f)
+    }
+    // a side that leads away from these triangles pairs with itself, which is never a fold
+    let pair: Vec<u64> = []
+    for t in chosen { for h in (3 * t)..(3 * t + 3) {
+        let other = s.pair[h]
+        let at = place[other / 3]
+        pair.push(if at == fresh.len() { pair.len() } else { 3 * at + other % 3 })
+    } }
+    // two surfaces that touch are no fold, but here all count as one. So a find needs a second look
+    folded_among(facets, pair, Vec.filled(facets.len(), 0u64), 1) is .Some(_) && s.folds_in_file()
+}
+
+/// Whether a triangle can face the back of any that the groups were made of, by its box and its direction. `near` is
+/// the box around all of those, and `middle` the origin of the file
+fn Sides.may_face(s: Sides, at: [V3; 3], middle: V3, near: Bounds) -> bool {
+    let box = Bounds { low: at[0].low(at[1]).low(at[2]).minus(middle), high: at[0].high(at[1]).high(at[2]).minus(middle) }.grown(SPECK)
+    if !box.touches(near) { return false }
+    let n = at[1].minus(at[0]).cross(at[2].minus(at[0]))
+    let parts = axis_parts(n.times(-1.0))
+    let most = 0.6 * n.x.abs().max(n.y.abs()).max(n.z.abs())
+    for k in 0..6 { if parts[k] >= most && s.trees[k].nodes.len() > 0 && s.trees[k].nodes[0].bounds.touches(box) { return true } }
+    false
+}
+
+/// Which triangles another solid does not have, by the exact places of their corners
+fn Solid.fresh_since(s: Solid, before: Solid) -> Vec<bool> {
+    let size: u64 = 16
+    while size < 2 * before.triangle_count() { size = 2 * size }
+    // numbers of triangles counted from 1, each at the first free place from its key on
+    let table: Vec<u64> = Vec.filled(size, 0u64)
+    for t in 0..before.triangle_count() {
+        let at = triangle_key(before.triangle(t)) & (size - 1)
+        while table[at] != 0 { at = (at + 1) & (size - 1) }
+        table[at] = t + 1
+    }
+    [{
+        let own = s.triangle(t)
+        let at = triangle_key(own) & (size - 1)
+        while table[at] != 0 && !is_same_triangle(own, before.triangle(table[at] - 1)) { at = (at + 1) & (size - 1) }
+        table[at] == 0
+    } for t in 0..s.triangle_count()]
+}
+
+/// The same number for the same three corners, with whichever the triangle begins
+@overflow(wrap) fn triangle_key(t: [V3; 3]) -> u64 {
+    let sum: u64 = 0
+    for p in t {
+        // no sign on a zero
+        let k = (p.x + 0.0).to_bits() * 0x9e37_79b9_7f4a_7c15 ^ (p.y + 0.0).to_bits() * 0xc2b2_ae3d_27d4_eb4f ^ (p.z + 0.0).to_bits() * 0x1656_67b1_9e37_79f9
+        sum += (k ^ k >> 29) * 0xbf58_476d_1ce4_e5b9
+    }
+    sum ^ sum >> 32
+}
+
+fn is_same_triangle(a: [V3; 3], b: [V3; 3]) -> bool {
+    for k in 0..3 { if a[0] == b[k] && a[1] == b[(k + 1) % 3] && a[2] == b[(k + 2) % 3] { return true } }
+    false
+}
+
+/// The place inside a triangle from which `is_layered` looks. Uneven weights keep the line off the edges of neat
+/// models
+fn Solid.lookout(s: Solid, t: u64) -> V3 { s.corner(3 * t).times(0.391).plus(s.corner(3 * t + 1).times(0.276)).plus(s.corner(3 * t + 2).times(0.333)) }
+
+/// The triangles that a line can meet that starts in `room` and goes up along an axis
+fn Solid.met_from(s: Solid, room: Bounds) -> Vec<u64> {
+    let far = 2.0 * REACH
+    let (x, y, z) = (Bounds { high: v3(far, room.high.y, room.high.z), ..room }, Bounds { high: v3(room.high.x, far, room.high.z), ..room },
+        Bounds { high: v3(room.high.x, room.high.y, far), ..room })
+    let out: Vec<u64> = []
+    for t in 0..s.triangle_count() {
+        let box = Bounds.of(s.triangle(t))
+        if box.touches(x) || box.touches(y) || box.touches(z) { out.push(t) }
+    }
+    out
+}
+
+/// Whether the front of each triangle inside of `room` is outside and its back inside
+fn Solid.is_layered_in(s: Solid, room: Bounds) -> bool {
+    let chosen = s.met_from(room)
+    let boxes = [Bounds.of(s.triangle(t)) for t in chosen]
+    let normals = [s.normal(t).unit() for t in chosen]
+    let size = s.bounds().size()
+    let tree = BoxTree.new(move boxes)
+    let stack: Vec<u64> = []
+    let found: Vec<u64> = []
+    for i in 0..chosen.len() {
+        let p = s.lookout(chosen[i])
+        if room.touches(Bounds { low: p, high: p }) && !s.is_layered(i, p, line_axis(normals[i], size), chosen, normals, tree, mut stack, mut found) { return false }
+    }
+    true
+}
+
+/// The axis for a line that leaves a triangle with the unit normal `n` in a clear way and is soon out of the solid
+fn line_axis(n: V3, size: V3) -> u64 {
+    let best: u64 = 0
+    let most: f64 = 0.0
+    for axis in 0u64..3 {
+        let slant = part_along(n, axis).abs()
+        // one of the three is always more than half
+        let value = if slant < 0.5 { 0.0 } else { slant / part_along(size, axis) }
+        if value > most {
+            most = value
+            best = axis
+        }
+    }
+    best
+}
+
+/// Whether the front of a triangle is outside and its back inside, counted along an axis from the place `p` on it
+///
+/// The triangle is number `i` of `chosen`, which has all those that the line can meet
+fn Solid.is_layered(s: Solid, i: u64, p: V3, axis: u64, chosen: [u64], normals: [V3], tree: BoxTree, mut stack: Vec<u64>, mut found: Vec<u64>) -> bool {
+    let n = normals[i]
     let far = Bounds { low: p, high: p }
     if axis == 0 { far.high.x = 2.0 * REACH } else if axis == 1 { far.high.y = 2.0 * REACH } else { far.high.z = 2.0 * REACH }
     found.clear()
     tree.collect(far, mut stack, mut found)
     let depth: i64 = 0
     for o in found {
-        if o == t { continue }
+        if o == i { continue }
         let m = part_along(normals[o], axis)
         // a wall along the line has no side to count
         if m.abs() < 1e-7 { continue }
-        let q = s.corner(3 * o)
-        let up = q.minus(p).dot(normals[o]) / m
+        let up = s.corner(3 * chosen[o]).minus(p).dot(normals[o]) / m
         if up < -SPECK { continue }
         let x = p
         if axis == 0 { x.x += up } else if axis == 1 { x.y += up } else { x.z += up }
-        let least = std.f64.INFINITY
-        for e in 0..3 {
-            let from = s.corner(3 * o + e)
-            let side = s.corner(3 * o + (e + 1) % 3).minus(from)
-            least = least.min(side.cross(x.minus(from)).dot(normals[o]) / side.len())
-        }
+        let least = s.room_in(chosen[o], normals[o], x)
         if least < -1e-9 { continue }
         // on an edge nobody can tell which triangle is hit, and a face this close only touches
         if least <= 1e-9 || up <= SPECK { return true }
@@ -74,4 +215,46 @@ fn Solid.is_layered(s: Solid, t: u64, normals: [V3], tree: BoxTree, mut stack: V
     depth == (if part_along(n, axis) > 0.0 { 0 } else { 1 })
 }
 
+/// How far a point in the plane of a triangle is inside of its nearest side. Below 0 it lies outside
+fn Solid.room_in(s: Solid, t: u64, normal: V3, x: V3) -> f64 {
+    let least = std.f64.INFINITY
+    for e in 0..3 {
+        let from = s.corner(3 * t + e)
+        let side = s.corner(3 * t + (e + 1) % 3).minus(from)
+        least = least.min(side.cross(x.minus(from)).dot(normal) / side.len())
+    }
+    least
+}
+
 @inline fn part_along(v: V3, axis: u64) -> f64 { if axis == 0 { v.x } else if axis == 1 { v.y } else { v.z } }
+
+/// How often the surface surrounds a point: 1 inside and 0 outside
+///
+/// Counts along a line. Gives nothing when the point lies on the surface, or every line that it tries runs
+/// along a wall or through an edge. `among` has all triangles that those lines can meet, see `met_from`
+fn Solid.depth_at(s: Solid, p: V3, among: [u64]) -> Option<i64> {
+    let here = Bounds { low: p, high: p }.grown(LEVEL)
+    for axis in 0u64..3 {
+        let far = here
+        if axis == 0 { far.high.x = 2.0 * REACH } else if axis == 1 { far.high.y = 2.0 * REACH } else { far.high.z = 2.0 * REACH }
+        let depth: i64 = 0
+        let clear = true
+        for t in among {
+            let at = s.triangle(t)
+            if !Bounds.of(at).touches(far) { continue }
+            if Bounds.of(at).touches(here) && point_gap2(p, at[0], at[1], at[2]) < LEVEL * LEVEL { return .None }
+            let normal = s.normal(t).unit()
+            let m = part_along(normal, axis)
+            if m.abs() < 1e-4 { clear = false; break }
+            let up = at[0].minus(p).dot(normal) / m
+            let x = p
+            if axis == 0 { x.x += up } else if axis == 1 { x.y += up } else { x.z += up }
+            let least = s.room_in(t, normal, x)
+            if least < -1e-7 { continue }
+            if least < 1e-7 { clear = false; break }
+            if up > 0.0 { depth += if m > 0.0 { 1 } else { -1 } }
+        }
+        if clear { return .Some(depth) }
+    }
+    .None
+}

@@ -55,37 +55,67 @@ pub fn drill(s: Solid, options: DrillOptions) -> Solid fails { FeatureError } {
     }
     // only a drill that goes through and has no head can start from outside
     let from_outside = o.depth is .None && o.mouth is .Plain
-    if !from_outside { s.check_mouth(o.at, along, 2.0 * s.gap_to_round(o.at, along, o.tolerance.chord.max(0.01)))? }
+    let enters = !from_outside && s.check_mouth(o.at, along, 2.0 * s.gap_to_round(o.at, along, o.tolerance.chord.max(0.01)))?
     let end = o.depth ?? high + 1.0
     let place = Affine.onto(core(try Plane.facing(o.at, o.axis))?)
     let widest = match o.mouth { .Plain => o.radius, .Counterbore { radius, .. } => radius, .Countersink { radius, .. } => radius }
     // material that is only behind the mouth is no reason to drill
     let ahead = if from_outside { low - 1.0 } else { 0.0 }
     if !(end > ahead) { fail .Missed }
-    let probe = core(try cylinder(widest, end - ahead, .{ at: v3(0.0, 0.0, ahead), tolerance: o.tolerance }))?
-    if (try intersect(s, core(try probe.moved(place))?)) is .Err(e) { if e == .Nothing { fail .Missed } }
+    // a drill that enters the solid at its mouth finds something there
+    if !from_outside && !enters { s.has_part_in(core(try core(try cylinder(widest, end - ahead, .{ at: v3(0.0, 0.0, ahead), tolerance: o.tolerance }))?.moved(place))?)? }
     let above = if from_outside { low - 1.0 } else { -s.standing_over(place, widest, low, o.tolerance)? }
     let start = if o.depth is .None { low - 1.0 } else { above }
-    // the parts of the tool are joined upright, where faces at one height match exactly
-    let bit = core(try cylinder(o.radius, end - start, .{ at: v3(0.0, 0.0, start), tolerance: o.tolerance }))?
-    let head: Option<Solid> = match o.mouth {
-        .Plain => .None
+    // one outline turned around the axis, so that the head and the hole below it have the same facets
+    let side: Vec<V2> = [v2(0.0, start)]
+    if o.mouth is .Plain || above - start > SPECK { side.push(v2(o.radius, start)) }
+    let foot = start
+    match o.mouth {
+        .Plain => {}
         .Counterbore { radius, depth } => {
-            .Some(core(try cylinder(radius, depth - above, .{ at: v3(0.0, 0.0, above), tolerance: o.tolerance }))?)
+            foot = depth
+            if above - start > SPECK { side.push(v2(o.radius, above)) }
+            side.push(v2(radius, above))
+            side.push(v2(radius, depth))
+            if end - depth > SPECK { side.push(v2(o.radius, depth)) }
         }
         .Countersink { radius, degrees } => {
-            let depth = (radius - o.radius) / std.f64.tan(degrees * std.f64.PI / 360.0)
-            let throat = core(try cylinder(radius, -above, .{ at: v3(0.0, 0.0, above), tolerance: o.tolerance }))?
-            .Some(core(try union(throat, core(try cone(radius, o.radius, depth, .{ tolerance: o.tolerance }))?))?)
+            foot = (radius - o.radius) / std.f64.tan(degrees * std.f64.PI / 360.0)
+            if above - start > SPECK { side.push(v2(o.radius, above)) }
+            side.push(v2(radius, above))
+            side.push(v2(radius, 0.0))
+            side.push(v2(o.radius, foot))
         }
     }
-    let upright = if head is .Some(h) { core(try union(bit, h))? } else { bit }
-    let tool = core(try upright.moved(place))?
-    core(try cut(s, tool))?.proven()?
+    // a hole that ends in its head has no part below it
+    if o.mouth is .Plain || end - foot > SPECK {
+        side.push(v2(o.radius, end))
+        foot = end
+    }
+    side.push(v2(0.0, foot))
+    let upright = core(try revolve(core(try Profile.new(core(try Loop.polygon(side))?))?, 360.0, o.tolerance))?
+    s.without(core(try upright.moved(place))?)?
+}
+
+/// The solid without the tool, which has to take something away
+fn Solid.without(s: Solid, tool: Solid) -> Solid fails { FeatureError } {
+    let made = try cut(s, tool)
+    // only where nothing seems to change is it worth the time to look whether the two meet at all
+    let gone = if made is .Ok(left) { s.volume() - left.volume() } else { 0.0 }
+    if gone < 1e-6 * s.volume() + 0.001 { s.has_part_in(tool)? }
+    core(move made)?.proven_near(s, tool.bounds())?
+}
+
+/// Refuses a tool that misses the solid
+fn Solid.has_part_in(s: Solid, tool: Solid) fails { FeatureError } {
+    if (try intersect(s, tool)) is .Err(e) { if e == .Nothing { fail .Missed } }
 }
 
 /// The share of all directions from a point that lead into the solid: 1 inside, 0 outside, a half on a face
-fn Solid.share_around(s: Solid, p: V3) -> f64 {
+///
+/// `among` has all triangles that `depth_at` needs there
+fn Solid.share_around(s: Solid, p: V3, among: [u64]) -> f64 {
+    if s.depth_at(p, among) is .Some(depth) { return depth.to_f64() }
     let sum: f64 = 0.0
     for t in 0..s.triangle_count() {
         // seen from a point on it, a triangle has no side
@@ -99,16 +129,18 @@ fn Solid.share_around(s: Solid, p: V3) -> f64 {
 ///
 /// The facets of a round face lie a little beside the true one, so a mouth may be up to `reach` off the
 /// surface. The nearest place where both sides differ decides, because another part of the solid may be close
-fn Solid.check_mouth(s: Solid, at: V3, along: V3, reach: f64) fails { FeatureError } {
+/// Returns whether it saw the axis go in
+fn Solid.check_mouth(s: Solid, at: V3, along: V3, reach: f64) -> bool fails { FeatureError } {
     let step = 0.001
+    let among = s.met_from(Bounds { low: at, high: at }.grown(reach.max(step) + 2.0 * LEVEL))
     loop {
-        let behind = s.share_around(at.minus(along.times(step)))
-        let ahead = s.share_around(at.plus(along.times(step)))
+        let behind = s.share_around(at.minus(along.times(step)), among)
+        let ahead = s.share_around(at.plus(along.times(step)), among)
         // a point on a wall beside the mouth counts as half inside
-        if ahead > behind + 0.25 { return }
+        if ahead > behind + 0.25 { return true }
         if behind > ahead + 0.25 { fail .Backwards }
         // a half on both sides is an axis along the surface, which enters nothing
-        if step >= reach { if ahead > 0.25 { fail .Buried } else { return } }
+        if step >= reach { if ahead > 0.25 { fail .Buried } else { return false } }
         step = (2.0 * step).min(reach)
     }
 }
@@ -224,8 +256,7 @@ pub fn pocket(s: Solid, profile: Profile, depth: f64, face: Option<ChosenFaces> 
     let on = s.sketch_plane(face)?
     // a hair above the face, so that rounding on a slanted one leaves no skin
     let tool = core(try face_tool(profile, -depth, LEVEL, tolerance)?.moved(Affine.onto(on)))?
-    if (try intersect(s, tool)) is .Err(e) { if e == .Nothing { fail .Missed } }
-    core(try cut(s, tool))?.proven()?
+    s.without(tool)?
 }
 
 /// A prism between two heights, given in any order
@@ -240,7 +271,7 @@ pub fn boss(s: Solid, profile: Profile, height: f64, face: Option<ChosenFaces> =
     let on = s.sketch_plane(face)?
     // a hair into the face, so that rounding on a slanted one leaves no gap
     let tool = core(try face_tool(profile, height, -LEVEL, tolerance)?.moved(Affine.onto(on)))?
-    core(try union(s, tool))?.proven()?
+    core(try union(s, tool))?.proven_near(s, tool.bounds())?
 }
 
 /// Heights on a grid as a solid block, such as a landscape or a picture in relief
