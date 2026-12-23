@@ -321,7 +321,8 @@ A refused step or a failed check writes no file. Do not work around it by droppi
 | `FAIL rest ... to climb` | The parts rest on each other lower than you modeled them, and one hits something there. Make smaller gaps below it, lower what is in its way, or give it more room. The message says how far each part sinks |
 | `FAIL rest ... falls off` | Nothing is under a loose part. Name what keeps it with `holds` or `joins`, or the design lets it fall out |
 | `... are one because of a press fit or `joins`, and yet they move against each other` | Give both parts the same moves. If they are meant to slip, name them with `touches` |
-| `nothing is proven from ...` | Two parts slide along each other almost without a gap. Leave one, or name them with `touches` |
+| `nothing is proven from ...` | Two parts slide along each other almost without a gap. Leave one, or name them with `touches` if they are modeled in contact |
+| `FAIL movement ... They may touch in ..., but share more than that` | `touches` allows contact, not a part in the way of another one. Move or shorten what is in the way |
 | `FAIL bed` | Turn the part with `print`, make it smaller, or cut it with `split`. A bed of another size goes into the printer profile |
 | `WARN hollows` | A sealed cavity, often a cut that does not reach the outside. The message gives its size and place |
 | `the model needs this file, and it does not exist` | `folder` in `impl kit.Model` is a path from where you run the program. Run it from the folder of the repository |

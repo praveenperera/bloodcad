@@ -411,7 +411,7 @@ and it is 0 where the parts are modeled. Each `check` then tells two things:
 | `follows(part, { value => ... })` | Any other way. The function gives the `cad.Affine` that takes the part from where it is modeled to where it is at that value |
 | `holds(part)` | Something keeps the part in place, such as the table under a base, or screws. At least one part needs it |
 | `joins([a, b])` | Glue or screws make these parts one, so they have to move the same way. A `.Press` fit or a gap below 0 from `clearance` does that by itself |
-| `touches(a, b)` | These two are modeled without a gap between them, or slip in a press fit. Then `movement` leaves them out, and only `rest` looks at them |
+| `touches(a, b)` | These two are modeled without a gap between them, or slip in a press fit. They may reach 0.05 mm into each other, or as far as a press fit does. `check` looks at that after every 0.4 mm that they move, or less often on a way of more than 288 mm, and says how often |
 | `stands("standing", cad.Y_AXIS)` | A way up in which the object is used, with the direction that points up. Give one for each. Without any, it stands as modeled |
 | `skips_rest("reason")` | Leaves out `rest`, and warns with the reason |
 
@@ -441,7 +441,7 @@ What `rest` does not know:
   what that closes, add a `stands` with the direction against the push.
 - It finds the lowest place of a part at 73 positions of the drive. A dip that is passed between two of them is not seen.
   Something that lifts a part is found anywhere, but between them only from twice `climb` on. Parts named with `touches`
-  are looked at after every 0.2 mm that they move against each other, so something narrower than that can stay hidden.
+  are looked at after every 0.2 mm that they move against each other, and what lifts one for less than that stays hidden.
 - Round parts have facets, which can lift a part by about 0.01 mm, and more where it rests on a steep side, such as a ball
   that hangs in a narrow ring. A finer `Tolerance` helps.
 

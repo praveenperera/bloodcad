@@ -126,6 +126,19 @@ test "parts that may touch are lifted by a narrow rib too" {
     }
 }
 
+test "positions on the way are close where both parts can meet" {
+    // a knob 8 mm wide turns five times on a plate of 240 mm. Its rim moves 126 mm, and its corners 178 mm
+    let plate = rest_box((-120.0, 120.0), (-120.0, 120.0), (-3.0, 0.0))?
+    let knob = rest_box((-4.0, 4.0), (-4.0, 4.0), (0.2, 5.0))?
+    let turns = Motion.new(0.0, 1800.0)?.with_part("plate", plate, [])?.with_part("knob", knob, [MOTION_SPIN])?
+    let looks = turns.positions("plate", "knob", 0.2)?
+    assert looks[0] == 0.0 && looks[looks.len() - 1] == 1800.0 && looks.len() > 880 && looks.len() < 1300
+    for k in 1..looks.len() { assert looks[k] > looks[k - 1] && (looks[k] - looks[k - 1]) * std.f64.PI / 180.0 * 32.0f64.sqrt() < 0.2 + 1e-9 }
+    let rest = rest_of(turns.clone().with_touching("plate", "knob")?.at_rest(["plate"])?, "knob")
+    assert near(rest.sinks, 0.2, 1e-9) && near(rest.climbs, 0.0, 1e-9)
+    assert (try turns.positions("plate", "ghost", 0.2)).err() is .Some(.NoSuchPart { .. }) && (try turns.positions("plate", "knob", 0.0)).err() is .Some(.BadSize)
+}
+
 test "a path finds the same gaps as an even turn" {
     let key = centered(20.0, 20.0, 4.0)?
     let post = centered(2.0, 2.0, 4.0)?.moved(Affine.shift(v3(0.0, 15.5, 0.0)))?

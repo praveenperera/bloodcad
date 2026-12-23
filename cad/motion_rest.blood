@@ -9,8 +9,6 @@ const REST_ROOM: f64 = 0.002
 /// How far a part moves at most against one that it may touch before the next look at the two, in mm. Printed parts have
 /// nothing as narrow as that
 const REST_STRIDE: f64 = 0.2
-/// Most looks at such a pair, enough for a way of 4 m
-const REST_STRIDES: u64 = 20_000
 
 /// What a loose part does in a finished object that stands in one way
 pub struct PartRest {
@@ -51,7 +49,8 @@ struct Resting { motion: Motion, hanging: Vec<Hanging>, up: Affine, held: Vec<bo
 /// nothing is proven about the others then. It fails with `Falls` for a part with nothing under it
 ///
 /// Parts named with `with_touching` have no gap that could prove anything. So this looks at them each time that they have
-/// moved by 0.2 mm against each other, and does not see what lifts one for less than that
+/// moved by 0.2 mm against each other, and does not see what lifts one for less than that. What one runs into from the side
+/// is no lift: `with_touching` says how to look for that
 ///
 /// Parts go straight down only. They do not tilt, roll or shift to the side, as a round part between the teeth of gears does
 pub fn Motion.at_rest(m: Motion, held: [str], up: Direction = Z_AXIS, most: f64 = 0.05) -> Vec<PartRest> fails { ShapeError, MotionError } {
@@ -129,7 +128,7 @@ fn Resting.look(mut r: Resting, share: f64) -> RestLook fails { MotionError } {
             let known: Option<Option<Landing>> = if r.known is .Some(k) && r.still[i] && r.still[j] { .Some(k.falls[i * n + j]) } else { .None }
             // what stays the same is kept for all positions, also for those where nothing held is as near
             let far = if r.still[i] && r.still[j] { std.f64.INFINITY } else { limit }
-            let fall = if known is .Some(f) { f } else { r.hanging[i].landing(r.hanging[j], far) }
+            let fall = if known is .Some(f) { f } else { r.hanging[i].landing(r.hanging[j], far, r.motion.depth(i, j)) }
             falls[i * n + j] = fall
             if fall is .Some(l) && is_held { limit = limit.min(l.fall) }
         } }
@@ -148,32 +147,21 @@ fn Resting.lifts(mut r: Resting, looks: [RestLook]) -> Vec<f64> fails { MotionEr
     let out: Vec<f64> = []
     for i in 0..n { for j in (i + 1)..n {
         if r.held[i] && r.held[j] || r.bodies[i] == r.bodies[j] || !r.motion.may_touch(i, j) { continue }
-        let p = r.motion.pair(i, j, r.hanging[i].tree, r.hanging[j].tree)
-        let corners = r.motion.parts[i].solid.bounds().corners()
-        let count: u64 = 0
-        for (one, two) in [(i, j), (j, i)] {
-            if r.held[one] { continue }
-            let best = if least[one * n + two] is .Some(l) { l.fall } else { std.f64.INFINITY }
-            let found: Option<f64> = .None
-            for k in 0..p.legs.len() {
-                if !p.legs[k].moves() { continue }
-                p.search.leg = p.legs[k].clone()
-                let within: f64 = 0.0
-                while within < 1.0 && best > 0.0 {
-                    let share = p.ends[k] + (p.ends[k + 1] - p.ends[k]) * within
-                    for part in [one, two] { if !r.still[part] { r.hanging[part].put(r.motion.pose(part, share).then(r.up)) } }
-                    if r.hanging[one].landing(r.hanging[two], best) is .Some(l) { best = l.fall; found = .Some(share) }
-                    count += 1
-                    if count > REST_STRIDES { fail p.unproven(k, within) }
-                    let f = p.search.frame(within, 0.0)
-                    let speed: f64 = 0.0
-                    for c in corners { speed = speed.max(f.speed(f.map.point(c))) }
-                    // the speed is that of the moment, so no step is long enough for it to change much
-                    within += (REST_STRIDE / speed).min(1.0 / REST_LOOKS.to_f64())
-                }
+        let pair = r.motion.pair(i, j, r.hanging[i].tree, r.hanging[j].tree)
+        if !pair.moves() { continue }
+        let deep = r.motion.depth(i, j)
+        // the shortest way of each onto the other one, and where it is
+        let ways = [(o.0, o.1, if least[o.0 * n + o.1] is .Some(l) { l.fall } else { std.f64.INFINITY }, Option<f64>.None) for o in [(i, j), (j, i)] if !r.held[o.0]]
+        for share in r.motion.steps(pair, REST_STRIDE)? {
+            // nothing is less than no way at all
+            if ways.all({ w => w.2 == 0.0 }) { break }
+            for part in [i, j] { if !r.still[part] { r.hanging[part].put(r.motion.pose(part, share).then(r.up)) } }
+            for k in 0..ways.len() {
+                let (one, two, best, _) = ways[k]
+                if r.hanging[one].landing(r.hanging[two], best, deep) is .Some(l) { ways[k] = (one, two, l.fall, .Some(share)) }
             }
-            if found is .Some(share) { out.push(share) }
         }
+        for w in ways { if w.3 is .Some(share) { out.push(share) } }
     } }
     out
 }

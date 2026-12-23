@@ -37,6 +37,9 @@ namespace cad
 /// How a part follows the drive over the range
 enum PartTrack { Moves(Vec<PartMove>), Path(PartPath) }
 
+/// Parts that may touch, and how far they may reach into each other
+struct MayTouch { first: str, second: str, deep: f64 }
+
 /// `sunk` is how far the part is from there on top of its moves
 struct MovingPart { name: str, solid: Solid, track: PartTrack, sunk: V3 = ORIGIN }
 
@@ -44,7 +47,7 @@ struct MovingPart { name: str, solid: Solid, track: PartTrack, sunk: V3 = ORIGIN
 ///
 /// Add every part where it is when the drive is at 0. A hinge has one part that turns and one that stays.
 /// For two gears, each turns at its own ratio. A screw turns and slides at once
-pub struct Motion { priv from: f64, priv to: f64, priv parts: Vec<MovingPart>, priv touching: Vec<Touching>, priv joined: Vec<Touching>, priv effort: u64 }
+pub struct Motion { priv from: f64, priv to: f64, priv parts: Vec<MovingPart>, priv touching: Vec<MayTouch>, priv joined: Vec<Touching>, priv effort: u64 }
 
 /// Moves the drive from one value to another, which may also be lower
 pub fn Motion.new(from: f64, to: f64) -> Motion fails { MotionError } {
@@ -84,10 +87,30 @@ pub fn Motion.with_path(move m: Motion, name: str, solid: Solid, path: PartPath)
 }
 
 /// Leaves two parts out of the check, because they are meant to touch or to press on each other
-pub fn Motion.with_touching(move m: Motion, first: str, second: str) -> Motion fails { MotionError } {
+///
+/// `deep` is how far they reach into each other then, in mm, by a press fit or by the facets of round faces. Nothing here
+/// looks whether they stay within that. Compare them at their `positions` for it
+pub fn Motion.with_touching(move m: Motion, first: str, second: str, deep: f64 = 0.05) -> Motion fails { MotionError } {
     for name in [first.clone(), second.clone()] { if !m.parts.any({ p => p.name == name }) { fail .NoSuchPart { name: name.clone() } } }
-    m.touching.push(Touching { first: first.clone(), second: second.clone() })
+    if !(deep >= 0.0 && deep <= REACH) { fail .BadSize }
+    m.touching.push(MayTouch { first: first.clone(), second: second.clone(), deep })
     m
+}
+
+/// Values of the drive, from one end to the other, between which two parts move by at most `stride` mm against each other
+///
+/// They are for parts that touch, which have no gap that could prove anything. Something in the way of a part is then seen
+/// at one of them if it and the part are at least as wide as `stride`. The parts are compared where both can meet, so what
+/// moves far away from the other part does not count. Fails with `Unproven` for more than 20000 values
+pub fn Motion.positions(m: Motion, first: str, second: str, stride: f64) -> Vec<f64> fails { MotionError } {
+    if !(stride >= 0.001 && stride <= REACH) { fail .BadSize }
+    for name in [first.clone(), second.clone()] { if !m.parts.any({ p => p.name == name }) { fail .NoSuchPart { name: name.clone() } } }
+    let (i, j) = (m.index(first), m.index(second))
+    let shares = m.steps(m.pair(i, j, m.parts[i].solid.tree(0.0), m.parts[j].solid.tree(0.0)), stride)?
+    [m.value(s) for s in shares]
+}
+fn Motion.steps(m: Motion, move pair: MotionParts, stride: f64) -> Vec<f64> fails { MotionError } {
+    pair.steps(stride, MOTION_POSITIONS) catch { MotionStop { share } => fail .Unproven { first: pair.names.0.clone(), second: pair.names.1.clone(), value: m.value(share) } }
 }
 
 /// Makes two parts one, because a press fit, a screw or glue holds them together
@@ -224,6 +247,15 @@ pub fn Motion.collisions(m: Motion) -> Vec<Approach> fails { ShapeError, MotionE
 fn Motion.may_touch(m: Motion, i: u64, j: u64) -> bool {
     let (first, second) = (m.parts[i].name.clone(), m.parts[j].name.clone())
     m.touching.any({ t => t.is_of(first, second) }) || m.joined.any({ t => t.is_of(first, second) })
+}
+/// How much too deep in each other two parts may be and still rest on each other
+fn Motion.depth(m: Motion, i: u64, j: u64) -> f64 {
+    let deep = DROP_SUNK
+    for t in m.touching { if t.is_of(m.parts[i].name, m.parts[j].name) { deep = deep.max(t.deep) } }
+    deep
+}
+fn MayTouch.is_of(t: MayTouch, first: str, second: str) -> bool {
+    t.first == first && t.second == second || t.first == second && t.second == first
 }
 fn Touching.is_of(t: Touching, first: str, second: str) -> bool {
     t.first == first && t.second == second || t.first == second && t.second == first

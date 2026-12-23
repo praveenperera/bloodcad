@@ -178,6 +178,10 @@ test "the bodies of a part that prints in one piece move against each other" {
             let folding = design.movement("folding", .Degrees(0.0, -180.0))?
             folding.holds(hinge.body_at(cad.v3(-20.0, 0.0, 2.0)))?
             folding.moves(hinge.body_at(cad.v3(20.0, 0.0, 2.0)), [.Turn { around: HINGE, ratio: 1.0 }])?
+            // another point in the same leaf is the same body
+            let twice = folding.clone()
+            twice.moves(hinge.body_at(cad.v3(21.0, 0.0, 2.0)), [.Turn { around: HINGE, ratio: 0.1 }])?
+            assert not_moving(design, twice).contains("are the same body, and it moves in two ways")
             design.moves(folding)?
             let checks = checks_of(design)?
             let moving = of_kind(checks, .Movement)[0].clone()
@@ -255,6 +259,56 @@ test "pressed parts that move against each other are refused, unless they are me
             let refused = try { let _ = checks_of(design)?; "" } catch { Error { subject, reason, .. } => "$subject: $reason", _ => ? }
             assert refused.starts_with("pushing: base and peg are one because of a press fit")
         }
+    }
+}
+
+test "parts that touch may slide on each other, but not go through each other" {
+    provide { std.tasks.PoolTasks } {
+        // a sled lies on the floor and slides 120 mm, over a rib in its way
+        for rib in [0.0f64, 0.2, 3.0] {
+            let floor = walls((0.0, 200.0), (0.0, 30.0), (-5.0, 0.0))?
+            if rib > 0.0 { floor = cad.union(floor, walls((100.0, 105.0), (0.0, 30.0), (-1.0, rib))?)? }
+            let design = Design.new(Printer.unmeasured())
+            let base = design.part("floor", floor)?
+            let sled = design.part("sled", walls((10.0, 40.0), (5.0, 25.0), (0.0, 10.0))?)?
+            let slide = design.movement("slide", .Millimeters(0.0, 120.0))?
+            slide.moves(sled, [.Slide { along: cad.X_AXIS, ratio: 1.0 }])?
+            slide.holds(base)?
+            slide.touches(base, sled)?
+            design.moves(slide)?
+            let checks = checks_of(design)?
+            let moving = of_kind(checks, .Movement)
+            if rib == 0.0 {
+                std.test.assert_eq("free", moving[0].text, "in `slide`. Those that `touches` names were looked at after every 0.4 mm that they move, and reach no farther into each other than they may")
+                assert moving[0].outcome == .Passed && of_kind(checks, .Rest)[0].outcome == .Passed && of_kind(checks, .Rest)[0].measured == .Some(0.0)
+                continue
+            }
+            assert moving.len() == 1 && moving[0].outcome == .Failed && moving[0].parts == ["floor", "sled"] && of_kind(checks, .Rest).is_empty()
+            assert ((moving[0].measured ?? 0.0) - rib).abs() < 0.02
+        }
+    }
+}
+
+test "an axle that slips in a press fit rests in it" {
+    provide { std.tasks.PoolTasks } {
+
+        let design = Design.new(Printer.unmeasured())
+        let across = cad.Affine.turn_y(90.0).then(cad.Affine.shift(cad.v3(-10.0, 0.0, 10.0)))
+        // few facets, since the overlap is measured at each of 73 angles. They reach up to 0.03 mm deeper than the model says
+        let coarse = cad.Tolerance.new(0.03, 15.0)?
+        let hole = cad.cylinder(4.0, 30.0, .{ tolerance: coarse })?.moved(across.then(cad.Affine.shift(cad.v3(-5.0, 0.0, 0.0))))?
+        let block = design.part("block", cad.cut(walls((-10.0, 10.0), (-10.0, 10.0), (0.0, 20.0))?, hole)?)?
+        let axle = design.part("axle", cad.cylinder(4.04, 40.0, .{ tolerance: coarse })?.moved(across)?)?
+        design.clearance(block, axle, .Gap(-0.04), .{ within: 0.04 })?
+        let turning = design.movement("turning", .Degrees(0.0, 90.0))?
+        turning.moves(axle, [.Turn { around: cad.Axis { through: cad.v3(0.0, 0.0, 10.0), direction: cad.X_AXIS }, ratio: 1.0 }])?
+        turning.holds(block)?
+        turning.touches(block, axle)?
+        design.moves(turning)?
+        let checks = checks_of(design)?
+        assert of_kind(checks, .Movement)[0].outcome == .Passed
+        let rest = of_kind(checks, .Rest)[0].clone()
+        assert rest.outcome == .Passed && rest.text.contains("axle sinks 0 mm onto block")
     }
 }
 

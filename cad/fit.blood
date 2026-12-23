@@ -167,6 +167,18 @@ pub fn Solid.distance_to(s: Solid, p: V3) -> f64 {
     best.sqrt()
 }
 
+/// A solid that is ready for many calls of `distance_to`
+pub struct NearSurface { priv facets: Facets }
+
+/// Prepares for the distances of many points, which only look at the triangles near each point then
+pub fn Solid.near_surface(s: Solid) -> NearSurface { NearSurface { facets: s.facets() } }
+
+/// Shortest distance from a point to the surface, the same as `Solid.distance_to`
+pub fn NearSurface.distance_to(n: NearSurface, p: V3) -> f64 {
+    let stack: Vec<(f64, u64)> = []
+    n.facets.nearest2(p, std.f64.INFINITY, mut stack).sqrt()
+}
+
 /// The point of a triangle that is closest to `p`
 fn closest_on_triangle(p: V3, a: V3, b: V3, c: V3) -> V3 {
     let n = b.minus(a).cross(c.minus(a))

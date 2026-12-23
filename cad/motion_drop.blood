@@ -68,23 +68,25 @@ fn Hanging.put(mut h: Hanging, place: Affine) {
 ///
 /// This is the smallest distance along the upright lines through both, from a face of `a` that looks down to one of `b` that
 /// looks up. Faces above each other in another order hold nothing, so sides that touch do not count as a rest
-fn Hanging.landing(a: Hanging, b: Hanging, limit: f64) -> Option<Landing> {
+///
+/// `sunk` is how much too deep `a` may be in `b` and still rest on it
+fn Hanging.landing(a: Hanging, b: Hanging, limit: f64, sunk: f64 = DROP_SUNK) -> Option<Landing> {
     let best = limit
     let found: Option<Landing> = .None
     let open: Vec<(u64, u64)> = [(0, 0)]
     while open.try_pop() is .Some(pair) {
         let (i, j) = pair
-        if !falls_onto(a.lower[i], b.upper[j], best) { continue }
+        if !falls_onto(a.lower[i], b.upper[j], best, sunk) { continue }
         match (a.tree.nodes[i].kind, b.tree.nodes[j].kind) {
             (.Leaf { first, count }, .Leaf { first: second, count: more }) => {
                 for s in b.tree.order[second..(second + more)] {
                     let q = b.faces[s]
                     let box = Bounds.of(q)
-                    if !falls_onto(a.lower[i], box, best) { continue }
+                    if !falls_onto(a.lower[i], box, best, sunk) { continue }
                     for t in a.tree.order[first..(first + count)] {
                         let p = a.faces[t]
-                        if !falls_onto(Bounds.of(p), box, best) { continue }
-                        if facet_landing(p, q) is .Some(l) { if l.fall < best {
+                        if !falls_onto(Bounds.of(p), box, best, sunk) { continue }
+                        if facet_landing(p, q, sunk) is .Some(l) { if l.fall < best {
                             best = l.fall
                             found = .Some(l)
                         } }
@@ -110,12 +112,12 @@ fn Hanging.higher_first(b: Hanging, i: u64, one: u64, two: u64, mut open: Vec<(u
 }
 
 /// Whether something in the first box can fall onto something in the second by less than `best`
-fn falls_onto(a: Bounds, b: Bounds, best: f64) -> bool {
-    a.low.x < b.high.x && b.low.x < a.high.x && a.low.y < b.high.y && b.low.y < a.high.y && a.high.z >= b.low.z - DROP_SUNK && a.low.z - b.high.z < best
+fn falls_onto(a: Bounds, b: Bounds, best: f64, sunk: f64) -> bool {
+    a.low.x < b.high.x && b.low.x < a.high.x && a.low.y < b.high.y && b.low.y < a.high.y && a.high.z >= b.low.z - sunk && a.low.z - b.high.z < best
 }
 
 /// How far one triangle falls until it meets another one below it
-fn facet_landing(p: [V3; 3], q: [V3; 3]) -> Option<Landing> {
+fn facet_landing(p: [V3; 3], q: [V3; 3], sunk: f64) -> Option<Landing> {
     let (m, n) = (p[1].minus(p[0]).cross(p[2].minus(p[0])), q[1].minus(q[0]).cross(q[2].minus(q[0])))
     if m.z >= -DROP_UPRIGHT * m.len() || n.z <= DROP_UPRIGHT * n.len() { return .None }
     // what both cover, seen from above. The lower one goes around to the left
@@ -147,7 +149,7 @@ fn facet_landing(p: [V3; 3], q: [V3; 3]) -> Option<Landing> {
     }
     let (least, most) = (falls[0], falls[0])
     for f in falls { least = least.min(f); most = most.max(f) }
-    if most < -DROP_SUNK { return .None }
+    if most < -sunk { return .None }
     // the middle of the corners that meet first
     let (sum, count) = (v2(0.0, 0.0), 0.0f64)
     for k in 0..shape.len() { if falls[k] <= least + 1e-6 { sum = sum.plus(shape[k]); count += 1.0 } }

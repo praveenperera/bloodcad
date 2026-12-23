@@ -6,6 +6,10 @@ const MOTION_TOUCH: f64 = 1e-4
 const MOTION_INSTANT: f64 = 1e-7
 /// How far parts may move against each other, compared with their size, before a look at smaller parts pays
 const MOTION_STRIDE: f64 = 0.5
+/// The longest step between two positions, as a share of the range
+const MOTION_STEP: f64 = 1.0 / 72.0
+/// Most positions that `Motion.positions` gives
+const MOTION_POSITIONS: u64 = 20_000
 /// Most pairs of boxes and triangles that one search looks at
 const MOTION_EFFORT: u64 = 100_000_000
 
@@ -163,6 +167,43 @@ fn Motion.pair(m: Motion, i: u64, j: u64, tree: BoxTree, other: BoxTree) -> Moti
     let (ends, legs) = m.legs(i, j)
     let search = MotionSearch { first: m.parts[i].solid.clone(), second: m.parts[j].solid.clone(), tree: tree.clone(), other: other.clone(), leg: legs[0].clone(), effort: m.effort }
     MotionParts { names: (m.parts[i].name.clone(), m.parts[j].name.clone()), from: m.from, to: m.to, ends, legs, search }
+}
+
+/// Shares of the range, close enough that the parts move by at most `stride` mm against each other from one to the next
+///
+/// Only the places where both can meet count, so a small part on a large one takes no more of them than on a small one.
+/// Fails with the share that it got to when that takes more than `most`
+fn MotionParts.steps(mut p: MotionParts, stride: f64, most: u64) -> Vec<f64> fails { MotionStop } {
+    let (one, two) = (p.search.first.bounds(), p.search.second.bounds())
+    let out: Vec<f64> = []
+    for k in 0..p.legs.len() {
+        let long = p.ends[k + 1] - p.ends[k]
+        p.search.leg = p.legs[k].clone()
+        let within: f64 = 0.0
+        while within < 1.0 {
+            let share = p.ends[k] + long * within
+            if out.len() >= most { fail MotionStop { share } }
+            out.push(share)
+            if !p.legs[k].moves() { break }
+            let f = p.search.frame(within, 0.0)
+            let (first, second): (f64, f64) = (0.0, 0.0)
+            for c in one.corners() { first = first.max(f.speed(f.map.point(c))) }
+            for c in two.corners() { second = second.max(f.speed(c)) }
+            let speed = first.min(second)
+            // a little room, for what comes in before the next step
+            let (a, b) = (f.moved(one).grown(2.0 * stride), two.grown(2.0 * stride))
+            let both = Bounds { low: a.low.high(b.low), high: a.high.low(b.high) }
+            if a.touches(b) {
+                let there: f64 = 0.0
+                for c in both.corners() { there = there.max(f.speed(c)) }
+                speed = speed.min(there)
+            }
+            // the speed is that of the moment, so no step is long enough for it to change much
+            within += (stride / speed).min(MOTION_STEP / long)
+        }
+    }
+    out.push(1.0)
+    out
 }
 
 /// The error for a search that stopped in one of the legs

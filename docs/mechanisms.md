@@ -174,7 +174,8 @@ fn turns_freely(first: cad.Gear, second: cad.Gear, mesh: cad.GearMesh) fails { c
   parts apart. If that takes too long, it fails with `Unproven` and the position
   that it reached
 - Parts that touch count as meeting, even if they only slide on each other. Name
-  the pairs that are meant to with `with_touching`, which leaves them out
+  the pairs that are meant to with `with_touching`, which leaves them out. `positions` gives places of the drive to compare
+  such a pair at, with at most so many mm of movement between them
 - Parts do not bend. [Joints](joints.md) that snap in also come with their bent shapes
 - `collisions` gives the first contact of every pair that meets, and not only the first one
 
