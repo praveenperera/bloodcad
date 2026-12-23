@@ -14,14 +14,14 @@ namespace cad
     Pointed { degrees: f64 }
     /// A floor like the inside of a ball
     Ball
-    /// A step or a cone that leads into a narrower hole
-    Narrower { radius: f64 }
+    /// A step or a cone that leads into a narrower hole. `open` tells whether a drill could leave through that one
+    Narrower { radius: f64, open: bool }
     /// Closed by something else, such as a slope
     Closed
 }
 
 /// Whether a drill could leave there
-pub fn HoleEnd.is_open(e: HoleEnd) -> bool { match e { .Open | .Counterbore { .. } | .Countersink { .. } | .Narrower { .. } => true, _ => false } }
+pub fn HoleEnd.is_open(e: HoleEnd) -> bool { match e { .Open | .Counterbore { .. } | .Countersink { .. } => true, .Narrower { open, .. } => open, _ => false } }
 
 /// The outline of a pocket or a post
 @derive(Copy) pub enum OutlineShape {
@@ -115,7 +115,7 @@ fn HoleEnd.in_words(e: HoleEnd) -> str {
         .Flat => ", flat floor"
         .Pointed { degrees } => ", pointed floor of ${feature_mm(degrees)} degrees"
         .Ball => ", round floor"
-        .Narrower { radius } => ", narrows to ${feature_mm(2.0 * radius)} mm"
+        .Narrower { radius, .. } => ", narrows to ${feature_mm(2.0 * radius)} mm"
         .Closed => ", closed"
     }
 }

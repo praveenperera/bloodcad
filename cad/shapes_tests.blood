@@ -94,3 +94,8 @@ test "a part that knows its faces keeps them" {
     let same = part.with_surfaces_found()?
     assert same.face_count() == 7 && same.surface(same.face_numbers()[0]) is .Some(_)
 }
+
+test "the error is that of the surface with whole numbers" {
+    let found = read_stl(cylinder(3.0005, 5.0)?.to_stl()?)?.to_solid()?.find_surfaces(.Some(0.01))?
+    assert found.len() == 1 && found[0].surface is .Cylinder { radius, .. } && radius == 3.0 && near(found[0].off, 0.0005, 1e-6)
+}

@@ -120,9 +120,10 @@ fn Topology.round_walls(t: Topology) -> Vec<RoundWall> {
         let (low, high) = t.reach_along([f.id], axis)
         pieces.push(RoundWall { axis, radius, hollow, faces: [f.id], low, high, covered: 0.0 })
     }
+    let rounding = t.solid.rounding().min(1e-3)
     let out: Vec<RoundWall> = []
     for p in move pieces {
-        let home = wall_of(out, p)
+        let home = wall_of(out, p, rounding)
         if home is .Some(i) {
             // another direction or point of the axis counts from elsewhere
             let (low, high) = t.reach_along(p.faces, out[i].axis)
@@ -135,11 +136,15 @@ fn Topology.round_walls(t: Topology) -> Vec<RoundWall> {
     out
 }
 
-fn RoundWall.takes(w: RoundWall, p: RoundWall) -> bool {
+fn RoundWall.takes(w: RoundWall, p: RoundWall, rounding: f64) -> bool {
     if w.hollow != p.hollow || (w.radius - p.radius).abs() > 1e-3 + 1e-3 * w.radius || !w.axis.is_same_line(p.axis, w.radius) { return false }
-    let shift = p.axis.through.minus(w.axis.through).dot(w.axis.direction.v)
-    let (low, high) = if w.axis.direction.v.dot(p.axis.direction.v) > 0.0 { (shift + p.low, shift + p.high) } else { (shift - p.high, shift - p.low) }
-    low < w.high + 1e-3 && high > w.low - 1e-3
+    // over a long wall, a small angle leads far away
+    let near = (0.01 * w.radius).max(0.01)
+    let (one, two) = (w.axis.view(p.axis.through.plus(p.axis.direction.v.times(p.low))), w.axis.view(p.axis.through.plus(p.axis.direction.v.times(p.high))))
+    if one.out > near || two.out > near { return false }
+    // a gap between two walls can be a thin floor
+    let slack = 1e-9 * (1.0 + w.high.abs() + w.low.abs()) + rounding
+    one.along.min(two.along) < w.high + slack && one.along.max(two.along) > w.low - slack
 }
 
 /// The end of a hole, where it is measured from, and the faces that belong to it
@@ -187,7 +192,7 @@ fn FeatureSearch.hole_end(s: FeatureSearch, t: Topology, w: RoundWall, seen: Bor
             let (small, large) = s.cone_ends(t, rim.other, axis)
             let narrows = (small.1 - large.1) * axis.direction.v.dot(w.axis.direction.v) > 0.0
             if narrows == upper {
-                return if small.0 > 0.01 * w.radius { EndFind { end: .Narrower { radius: small.0 }, place: seen.place, faces: [] } }
+                return if small.0 > 0.01 * w.radius { EndFind { end: .Narrower { radius: small.0, open: s.is_open_beyond(t, rim.other, w.axis, upper) }, place: seen.place, faces: [] } }
                     else { EndFind { end: .Pointed { degrees: 2.0 * degrees }, place: seen.place, faces: [rim.other] } }
             }
             let radius = w.radius
@@ -201,8 +206,46 @@ fn FeatureSearch.hole_end(s: FeatureSearch, t: Topology, w: RoundWall, seen: Bor
         .Torus { hollow, .. } => if hollow && rim.smooth { EndFind { end: .Flat, place: s.beyond(t, rim.other, w.axis, upper), faces: [] } }
             // and the one at a mouth
             else if rim.smooth { EndFind { end: .Open, place: s.beyond(t, rim.other, w.axis, upper), faces: [] } } else { plain }
+        // nobody knows the shape there, but the hole can go on behind it
+        .Free | .Unknown { .. } => {
+            let from = w.axis.through.plus(w.axis.direction.v.times(seen.place)).plus(w.axis.direction.sides().0.times(0.0137 * w.radius))
+            let way = w.axis.direction.v.times(if upper { 1.0 } else { -1.0 })
+            if plain.end is .Closed && t.solid.is_free_along(from, way) { EndFind { end: .Open, place: seen.place, faces: [] } } else { plain }
+        }
         _ => plain
     }
+}
+
+/// Whether a line from a point runs out of the box around the solid without touching it
+fn Solid.is_free_along(s: Solid, from: V3, way: V3) -> bool {
+    for k in 0..s.triangle_count() {
+        let corners = [s.corner(h).minus(from) for h in (3 * k)..(3 * k + 3)]
+        // the line passes a triangle on the same side of all its edges
+        let sides = [corners[i].cross(corners[(i + 1) % 3]).dot(way) for i in 0..3u64]
+        if !(sides.all({ x => x >= 0.0 }) || sides.all({ x => x <= 0.0 })) { continue }
+        let n = s.normal(k)
+        if corners[0].dot(n) * way.dot(n) > 0.0 { return false }
+    }
+    true
+}
+
+/// Whether a way leads out of a part at the narrow end of a cone, through the hole that begins there
+fn FeatureSearch.is_open_beyond(s: FeatureSearch, t: Topology, cone: u64, axis: Axis, upper: bool) -> bool {
+    let ends = t.wall_ends(s.rims, [cone], axis)
+    let end = if upper { ends.1 } else { ends.0 }
+    if end.is_closed(t) {
+        // a floor can hold a narrower hole
+        return end.touching.any({ r => t.faces[r.other].surface is .Flat { .. } && s.rims.of[r.other].any({ next => next.convex && s.leads_out(t, next.other, axis) == .Some(true) }) })
+    }
+    let .Some(rim) = end.longest(t, s.rims, [cone]) else { return true }
+    s.leads_out(t, rim.other, axis) ?? true
+}
+
+/// Whether the hole with this wall on the axis goes through. Narrow holes come first in the search, so they are known
+fn FeatureSearch.leads_out(s: FeatureSearch, t: Topology, wall: u64, axis: Axis) -> Option<bool> {
+    let .Cylinder { axis: line, radius, hollow: true } = t.faces[wall].surface else { return .None }
+    let i = s.owner[wall]?
+    if line.is_same_line(axis, radius) { s.finds[i].kind.goes_through() } else { .None }
 }
 
 /// How far a face reaches along an axis
@@ -335,7 +378,7 @@ fn BoreEnd.stands(w: BoreEnd, t: Topology, rims: Rims, walls: [u64]) -> bool {
     t.faces[r.other].surface is .Torus { hollow: true, .. } && r.smooth || w.is_closed(t) && !r.smooth
 }
 
-fn wall_of(walls: [RoundWall], p: RoundWall) -> Option<u64> {
-    for i in 0..walls.len() { if walls[i].takes(p) { return .Some(i) } }
+fn wall_of(walls: [RoundWall], p: RoundWall, rounding: f64) -> Option<u64> {
+    for i in 0..walls.len() { if walls[i].takes(p, rounding) { return .Some(i) } }
     .None
 }

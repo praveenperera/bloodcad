@@ -31,11 +31,12 @@ path. In those cases, faces are fitted to the triangles:
 Only surfaces that are `Sure` become faces. A polygon with 9 to 14 sides is only `Likely` a circle, and you decide.
 
 The search reads the number of decimals from the file. When something else moved the points, such as another program,
-say how far in mm: `part.with_surfaces_found(0.002)?`. Make the same call before a long series of changes, so the search
-runs only once.
+say how far in mm: `part.with_surfaces_found(.Some(0.002))?`. Make the same call before a long series of changes, so
+the search runs only once.
 
-`face.is_exact()` tells whether a face is exact or fitted. Booleans preserve this per face, so a hole drilled into an
-imported part is exact.
+`face.is_exact()` tells whether the solid has the surface on record or fitted it just now. `with_surfaces_found` puts
+fitted surfaces on record, so ask `find_surfaces` first when you need to know how far they are off. Booleans preserve
+this per face, so a hole drilled into an imported part is exact.
 
 The border between two faces is one edge up to the next corner. A corner is where three
 borders meet, or where one turns by more than 30 degrees and the surfaces do not explain it.

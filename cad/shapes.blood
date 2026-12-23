@@ -45,7 +45,8 @@ pub fn Solid.find_surfaces(s: Solid, within: Option<f64> = .None) -> Vec<FoundSu
 /// this each wall, hole and round is a face of its own, with the plane, cylinder, cone, ball or ring that its corners lie
 /// on. So `stretch`, the details and the searches treat it like a built part. Only what is `Sure` counts, and the rest stays
 /// `Unknown`. Numbers that lie closer to whole hundredths than the rounding of the file become whole. Names of faces are
-/// gone after it. `within` is the same as in `find_surfaces`
+/// gone after it. The solid has these surfaces on record from then on, so `Face.is_exact` is true for them, and only
+/// `find_surfaces` tells how far the corners are off. `within` is the same as there
 pub fn Solid.with_surfaces_found(s: Solid, within: Option<f64> = .None) -> Solid fails { ShapeError } {
     if within is .Some(w) && !(w > 0.0 && w <= 0.1) { fail .BadTolerance }
     let of = s.faces.of.clone()
@@ -96,7 +97,7 @@ fn Solid.shapes_in(s: Solid, noise: f64) -> Vec<FoundSurface> {
             for t in triangles { open[t] = false }
             triangles.sort()
             out.push(FoundSurface {
-                surface, sureness: c.proof.sureness, off: c.growth.off, sag: c.growth.sag,
+                surface, sureness: c.proof.sureness, off: proof.off(surface), sag: c.growth.sag,
                 facets: c.growth.members.len(), around: c.proof.around, across: c.proof.across, triangles,
             })
         }

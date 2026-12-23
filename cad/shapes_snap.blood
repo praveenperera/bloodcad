@@ -140,3 +140,10 @@ fn Surface.with_round_sizes(s: Surface, step: f64) -> Surface {
         .Flat { .. } | .Turned { .. } | .Free | .Unknown { .. } => s
     }
 }
+
+/// How far the points lie from a surface at most
+fn SnapProof.off(p: SnapProof, s: Surface) -> f64 {
+    let most: f64 = 0.0
+    for x in p.points { most = most.max(s.round_gap(x).0.abs()) }
+    most
+}

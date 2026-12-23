@@ -241,3 +241,29 @@ test "a feature is picked by what it is and where" {
     }
     assert (try t.nearest_feature(feature_finder(), v3(std.f64.NAN, 0.0, 0.0))).err() == .Some(InspectError.BadNumber)
 }
+
+test "a hole goes through only where a drill could leave" {
+    let down = Z_AXIS.reversed()
+    let block = box(20.0, 20.0, 10.0)?
+    // two holes from both sides that leave a wall of 0.0005 mm
+    let blind = drill(drill(block, .{ at: v3(10.0, 10.0, 10.0), axis: down, radius: 2.0, depth: .Some(4.99975) })?, .{ at: v3(10.0, 10.0, 0.0), radius: 2.0, depth: .Some(4.99975) })?
+    // a wall that narrows to a floor, to a blind hole and to a hole that goes on
+    let taper = cut(block, union(cylinder(3.0, 6.0, .{ at: v3(10.0, 10.0, 5.0) })?, cone(1.0, 3.0, 2.0, .{ at: v3(10.0, 10.0, 3.0) })?)?)?
+    let onward = drill(taper, .{ at: v3(10.0, 10.0, 3.0), axis: down, radius: 1.0, depth: .Some(2.0) })?
+    let out = drill(taper, .{ at: v3(10.0, 10.0, 3.0), axis: down, radius: 1.0 })?
+    // the same with a step in between
+    let stepped = drill(taper, .{ at: v3(10.0, 10.0, 3.0), axis: down, radius: 0.7, depth: .Some(2.0) })?
+    let below = drill(taper, .{ at: v3(10.0, 10.0, 3.0), axis: down, radius: 0.7 })?
+    // two bores from one mouth that leave each other over 100 mm
+    let bores = drill(box(20.0, 20.0, 100.0)?, .{ at: v3(10.0, 10.0, 100.0), axis: down, radius: 0.2 })?
+    bores = drill(bores, .{ at: v3(10.0, 10.0, 100.0), axis: Direction.new(v3(0.008, 0.0, -1.0))?, radius: 0.2 })?
+    for (made, through, shut) in [(blind, 0u64, 2u64), (taper.clone(), 0, 1), (onward, 0, 2), (out, 2, 0), (stepped, 0, 2), (below, 2, 0), (bores, 2, 0)] {
+        for part in [made.clone(), read_back(made)?] {
+            let t = part.topology()?
+            let holes = [f.kind().goes_through() for f in t.features() if f.kind() is .Hole { .. }]
+            let (yes, no) = ([h for h in holes if h == .Some(true)].len(), [h for h in holes if h == .Some(false)].len())
+            assert (yes, no) == (through, shut)
+        }
+    }
+    assert told(taper)?[0] == "hole, 6 mm, blind, 5 mm deep, narrows to 2 mm, at (10, 10, 10) along -z"
+}

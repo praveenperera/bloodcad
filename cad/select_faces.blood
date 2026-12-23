@@ -15,11 +15,12 @@ pub struct Face {
 
 /// Whether two values are the same face of equal solids that fall into the same faces
 pub fn Face.same(a: Face, b: Face) -> bool { a.of == b.of && a.id == b.id }
-/// The surface that the triangles follow. A part that was built knows it exactly
+/// The surface that the triangles follow. A face that was built knows it exactly
 ///
 /// For triangles from a file it is fitted, as far as the facets prove it, and `Free` when they fit nothing simple
 pub fn Face.surface(f: Face) -> Surface { f.surface }
-/// Whether the surface was recorded when the part was built. When not, it was fitted to the triangles
+/// Whether the solid has the surface on record, from building the face or from `with_surfaces_found`. When not, the search
+/// fitted it to the triangles just now
 pub fn Face.is_exact(f: Face) -> bool { f.exact }
 /// The number of the face for `Solid.surface`, `Painted` and the details that go on a face
 ///
