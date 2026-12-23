@@ -78,14 +78,14 @@ struct Outline { at: Vec<V2>, follower: Vec<u64>, spot: Vec<u64>, notches: Vec<N
 
 fn Outline.new(move at: Vec<V2>, move follower: Vec<u64>, speck: f64) -> Outline {
     // the box around a side holds its first corner as well
-    let sides = BoxTree.new([flat_box(at[i], at[follower[i]]).grown(speck) for i in 0..at.len()])
+    let sides = BoxTree.new([line_box(at[i], at[follower[i]]).grown(speck) for i in 0..at.len()])
     let stack: Vec<u64> = []
     let near: Vec<u64> = []
     let spot = Vec.from_fn<u64>(at.len()) { i => i }
     let leader: Vec<u64> = Vec.filled(at.len(), 0u64)
     for i in 0..at.len() { leader[follower[i]] = i }
     for i in 0..at.len() {
-        sides.neighbors(flat_box(at[i], at[i]), mut stack, mut near)
+        sides.neighbors(line_box(at[i], at[i]), mut stack, mut near)
         for j in near {
             if j >= i { break }
             // a side must not shrink to a point, that would leave a hole in the mesh
@@ -103,7 +103,7 @@ fn Outline.new(move at: Vec<V2>, move follower: Vec<u64>, speck: f64) -> Outline
         let places: Vec<u64> = [o.spot[i], o.spot[o.follower[i]]]
         let a = o.at[i]
         let d = o.at[o.follower[i]].minus(a)
-        sides.neighbors(flat_box(a, a.plus(d)).grown(speck), mut stack, mut near)
+        sides.neighbors(line_box(a, a.plus(d)).grown(speck), mut stack, mut near)
         for k in near {
             let p = o.at[k].minus(a)
             // not a number on a side without length, so the test below asks for what has to be true
@@ -117,7 +117,7 @@ fn Outline.new(move at: Vec<V2>, move follower: Vec<u64>, speck: f64) -> Outline
     for i in 0..o.at.len() {
         let a = o.at[i]
         let b = o.at[o.follower[i]]
-        sides.neighbors(flat_box(a, b), mut stack, mut near)
+        sides.neighbors(line_box(a, b), mut stack, mut near)
         for j in near {
             if j <= i { continue }
             let c = o.at[j]
@@ -303,7 +303,7 @@ fn Workshop.numbers_of(w: Workshop, members: [u64], first: u64, normal: V3) -> V
     let count = w.corners.len() / 3
     if !mixed { return Vec.filled(count - first, w.face[largest]) }
     let flat: Vec<[V2; 3]> = [w.flat_corners(m, normal) for m in members]
-    let boxes = BoxTree.new([flat_box(f[0], f[1]).join(flat_box(f[1], f[2])).grown(SPECK) for f in flat])
+    let boxes = BoxTree.new([line_box(f[0], f[1]).join(line_box(f[1], f[2])).grown(SPECK) for f in flat])
     let stack: Vec<u64> = []
     let near: Vec<u64> = []
     let out: Vec<FaceNumber> = []
@@ -313,7 +313,7 @@ fn Workshop.numbers_of(w: Workshop, members: [u64], first: u64, normal: V3) -> V
         // folded pieces cover a place several times, once forward for every time back. Slivers of a
         // neighbor can lie in the plane too, so of two faces the one with the larger triangle counts
         let layers: Vec<(FaceNumber, i64, f64)> = []
-        boxes.neighbors(flat_box(middle, middle), mut stack, mut near)
+        boxes.neighbors(line_box(middle, middle), mut stack, mut near)
         for i in near {
             if triangle_gap(middle, flat[i]) > 0.0 { continue }
             let number = w.face[members[i]]
@@ -438,7 +438,7 @@ fn facing_up(nodes: [Node]) -> Vec<bool> {
         }
         loops.push((area, middle))
     }
-    let edges = BoxTree.new([flat_box(n.at, nodes[n.next].at) for n in nodes])
+    let edges = BoxTree.new([line_box(n.at, nodes[n.next].at) for n in nodes])
     let stack: Vec<u64> = []
     let near: Vec<u64> = []
     let up: Vec<bool> = []
@@ -447,7 +447,7 @@ fn facing_up(nodes: [Node]) -> Vec<bool> {
         // the loops with an odd number of sides right of the point go around it
         let around: Set<u64> = Set.new()
         let depth: i64 = 0
-        edges.neighbors(flat_box(p, v2(2.0 * REACH, p.y)).grown(SPECK), mut stack, mut near)
+        edges.neighbors(line_box(p, v2(2.0 * REACH, p.y)).grown(SPECK), mut stack, mut near)
         for i in near {
             let a = nodes[i].at
             let b = nodes[nodes[i].next].at
@@ -499,9 +499,4 @@ fn place_of(sorted: [u64], x: u64) -> u64 {
         if sorted[middle] < x { low = middle + 1 } else { high = middle }
     }
     low
-}
-
-/// The box around a line in the plane
-fn flat_box(a: V2, b: V2) -> Bounds {
-    Bounds { low: v3(a.x.min(b.x), a.y.min(b.y), 0.0), high: v3(a.x.max(b.x), a.y.max(b.y), 0.0) }
 }
