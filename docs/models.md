@@ -445,6 +445,44 @@ What `rest` does not know:
 - Round parts have facets, which can lift a part by about 0.01 mm, and more where it rests on a steep side, such as a ball
   that hangs in a narrow ring. A finer `Tolerance` helps.
 
+### How far a part can go
+
+`design.play` slides or turns a part until another one stops it. Use it to say that a lid comes off, that a slider stays in its
+rail, or that a knob has a stop:
+
+```blood
+// the lid is held by its screw, and comes off upward without it. To the side it shifts by 0.5 mm at most
+design.play(lid, .Along(cad.Z_AXIS), .AtMost(1.0))?
+design.play(lid, .Along(cad.Z_AXIS), .Free, without: [screw.clone()])?
+design.play(lid, .Along(cad.X_AXIS), .Locked(0.5), without: [screw.clone()])?
+```
+
+`check` tells how far it goes, and what stops it where:
+
+```
+  ok   play lid: 0.6 mm (must be at most 1) towards +z, until it meets screw at (3.3757, 0.7224, 23.8)
+  ok   play lid: 4 mm towards +z, and then it is free
+  ok   play lid: 0.4 mm (must be at most 0.5) towards +x, until it meets box at (18, -8.2657, 16.7224)
+  ok   play lid: 0.4 mm (must be at most 0.5) towards -x, until it meets box at (-18, -12.6, 16)
+```
+
+| Reach | The part |
+| --- | --- |
+| `.Free` | Is not stopped. A slide takes it out of the object, and a turn goes all around |
+| `.AtMost(1.0)` | Is stopped before it has gone farther than this |
+| `.AtLeast(90.0)` | Is not stopped before it has gone this far |
+| `.Locked(0.5)` | Goes no farther than this, neither this way nor back. That makes two checks |
+
+- `.Along(direction)` slides, and the reach is in mm. `.Around(axis)` turns counterclockwise as seen from the tip of the
+  axis, and the reach is in degrees. `cad.Z_AXIS.reversed()` goes the other way
+- `with: [knob.clone()]` names parts that go along, and `without` parts that were taken out before. All others are in the way.
+  A part that prints in one piece with others goes by its bodies, with `hinge.body_at(...)` as in a movement
+- The other parts stay where they are, and nothing sinks first. A part goes one way in a straight line or a circle: one that
+  has to be tilted or turned on its way out is not found to come free
+- A part that is modeled in contact may slide along its neighbor. The two are compared after every 0.2 mm, so a bump on the
+  neighbor that is thinner than that may be missed. With a gap between them, nothing is missed
+- Parts do not bend, so a snap fit stops where its hook meets the edge
+
 ## Parts larger than the bed
 
 `design.split(id, solid, seams)` cuts a part by planes and adds the pieces as parts, with joints that line them up:
@@ -509,6 +547,7 @@ of dovetails look at the pieces before that.
 | `slide` | Material in the way of a dovetail while it slides in, in mm³ | 0 | fails |
 | `movement` | The smallest gap between parts of a [movement](#parts-that-move), in mm, to within 0.05. For parts that meet, how deep they go into each other | `gap`, or no contact | fails |
 | `rest` | How far a part has to climb in a movement after all have sunk onto each other, in mm | `climb`, 0.05 | fails |
+| `play` | How far a part [can go](#how-far-a-part-can-go) one way before another one stops it, in mm or degrees | the reach that you ask for | fails |
 | `plate-gap` | Gap between the closest parts on a plate, in mm | at least 1 | **only warns**, but fails if they touch |
 | `hollows` | Sealed hollows in a part. The text gives the volume, size and place of the largest ones | 0 | **only warns** |
 | `overhang` | Area above the bed that faces down within 40 degrees of level, in mm². The text counts the places and describes the largest | 1 | **only warns**, but fails above `most_overhang` |
@@ -524,7 +563,7 @@ count from the origin of the part as it lies on the bed, before it moves to its 
   FAIL overlap base, lid: 19.2 mm3 (must be at most 0) of shared material in the finished object, inside 60 x 40 x 0.05 mm around (0, 0, 24.975)
 ```
 
-The text shows only clearances, movements and checks that did not pass. `--json` shows all.
+The text shows only clearances, movements, plays and checks that did not pass. `--json` shows all.
 
 When `overhang`, `contact` or `bed` did not pass for a part, `check` also looks for a better way to print it, and says what to
 type in the options of `design.part`:

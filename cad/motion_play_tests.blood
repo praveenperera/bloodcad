@@ -1,0 +1,43 @@
+namespace cad
+
+test "a lid goes up freely, and stops at its box to all sides" {
+    // a cup with walls 2 mm thick, and a lid whose plug goes 3 mm into it with 0.3 mm to all sides. It lies on the rim
+    let cup = cut(rest_box((0.0, 40.0), (0.0, 30.0), (0.0, 20.0))?, rest_box((2.0, 38.0), (2.0, 28.0), (2.0, 30.0))?)?
+    let lid = union(rest_box((0.0, 40.0), (0.0, 30.0), (20.0, 22.0))?, rest_box((2.3, 37.7), (2.3, 27.7), (17.0, 21.0))?)?
+    let others = [("cup", cup)]
+    let up = play_of(lid, others, .Slide { along: Z_AXIS, ratio: 1.0 })?
+    assert up.stop is .None && near(up.travel, 3.0, 1e-9)
+    // it lies on the cup, so it cannot go down
+    let down = play_of(lid, others, .Slide { along: Z_AXIS, ratio: -2.0 })?
+    assert down.stop is .Some(s) && s.part == "cup" && down.travel == 0.0
+    // to the side it slides on the rim, until the plug meets the wall
+    let side = play_of(lid, others, .Slide { along: X_AXIS, ratio: 1.0 })?
+    assert side.stop is .Some(wall) && near(side.travel, 0.3, 0.025) && wall.place.x > 37.9 && wall.place.z < 20.0
+    // lifted by 0.5 mm, it touches nothing and the way is exact
+    let lifted = lid.moved(Affine.shift(v3(0.0, 0.0, 0.5)))?
+    let loose = play_of(lifted, others, .Slide { along: X_AXIS, ratio: 1.0 })?
+    assert loose.stop is .Some(_) && near(loose.travel, 0.3, 1e-3)
+    assert near(play_of(lifted, others, .Slide { along: Z_AXIS, ratio: -1.0 })?.travel, 0.5, 1e-3)
+}
+
+test "a turn stops at the nearest part, or goes all around" {
+    let arm = rest_box((2.0, 20.0), (-1.0, 1.0), (0.0, 2.0))?
+    // two posts at 90 and at 200 degrees
+    let posts = [("far", rest_box((-20.0, -10.0), (-7.0, -4.0), (0.0, 5.0))?), ("near", rest_box((-1.0, 1.0), (10.0, 14.0), (0.0, 5.0))?)]
+    let ahead = play_of(arm, posts, .Turn { around: Axis {}, ratio: 5.0 })?
+    // the side of the arm meets the near corner of the post. Both are 1 mm off the middle, and the corner is sqrt(101) away
+    assert ahead.stop is .Some(s) && s.part == "near" && near(ahead.travel, 78.579, 0.01) && near(s.place.y, 10.0, 0.05)
+    let back = play_of(arm, posts, .Turn { around: Axis {}, ratio: -1.0 })?
+    assert back.stop is .Some(t) && t.part == "far" && back.travel > 130.0 && back.travel < 160.0
+    let free = play_of(arm, [("above", rest_box((-20.0, 20.0), (-20.0, 20.0), (3.0, 5.0))?)], .Turn { around: Axis {}, ratio: 1.0 })?
+    assert free.stop is .None && free.travel == 360.0
+    // nobody else is there
+    let alone = play_of(arm, [], .Slide { along: X_AXIS, ratio: 1.0 })?
+    assert alone.stop is .None && alone.travel == 0.0
+    let refused = false
+    let _ = play_of(arm, posts, .Turn { around: Axis {}, ratio: 0.0 }) catch {
+        MotionError.BadRatio => { refused = true; Play { travel: 0.0, stop: .None } }
+        _ => ?
+    }
+    assert refused
+}

@@ -110,8 +110,15 @@ teeth touch on average. `planetary_gear` makes a whole train.
 
 ### Racks, bevel gears and worms
 
-These come as a `GearDrive`: two parts, the place of the second one, how it follows
-the first, and `check`, which moves them past each other by a whole tooth.
+These come as a `GearDrive`, and `check` moves its two parts past each other by a whole tooth:
+
+| Field | What it is |
+| --- | --- |
+| `first`, `second` | The two parts. The first is a gear or worm around the z axis, and stays where it is |
+| `place` | Where the second part goes, with a tooth in a space of the first: `drive.second.moved(drive.place.map())?` |
+| `follow` | How the second part moves for each degree that the first one turns, as a `PartMove` |
+| `tooth` | The degrees from one tooth of the first part to the next |
+| `contact` | The average number of teeth that touch, which should be at least 1.2 |
 
 ```blood
 /// A motor gear that lifts a rack, with 0.2 mm between the teeth along the rack
@@ -164,6 +171,8 @@ fn turns_freely(first: cad.Gear, second: cad.Gear, mesh: cad.GearMesh) fails { c
 }
 ```
 
+- A `Turn` with a positive ratio goes counterclockwise as seen from the tip of the axis, looking back at its start. Around z,
+  x goes to y. Around y, z goes to x, so what sticks out to +x goes down. Around x, y goes to z
 - Each part turns or slides by its own ratio to the drive. A screw does both,
   which `screw_moves` gives from its lead. A planet turns around its own axis
   first and then with its carrier. A part without moves stands still
@@ -216,6 +225,30 @@ fn sliding(slider: cad.Solid, rail: cad.Solid, crank: f64, rod: f64) -> cad.Moti
 
 The function gives the place for each value of the drive, as an `Affine` that starts from where the part is modeled. A path
 that jumps or stretches the part is refused. It is followed to within 0.004 mm. `models/crank` has the rod too.
+
+### How far a part can go
+
+`play_of` slides or turns one part until another one stops it, and tells whether it comes free at all:
+
+```blood
+/// How far a lid can shift to the side on its box, in mm, if it comes off upward
+fn lid_play(lid: cad.Solid, box: cad.Solid) -> Option<f64> fails { cad.ShapeError, cad.MotionError } {
+    let others = [("box", box.clone())]
+    let up = cad.play_of(lid, others, .Slide { along: cad.Z_AXIS, ratio: 1.0 })?
+    if up.stop is .Some(_) { return .None }
+    let side = cad.play_of(lid, others, .Slide { along: cad.X_AXIS, ratio: 1.0 })?
+    .Some(side.travel)
+}
+```
+
+- `travel` is in mm, or in degrees for a `.Turn`. Only the sign of the ratio counts: with -1.0 the part goes the other way
+- `stop` has the name of the `part` that is in the way and the `place` where the two meet. Without a `stop`, a slide has
+  left all others behind after `travel` mm, and a turn went all around, which is 360 degrees
+- The other parts stay where they are. To move two parts together, make them one with `union`
+- A part that is modeled in contact may slide along the other one. One that is pressed in, or shares more than 0.02 mm with
+  another one, has a travel of 0
+
+In a model of `kit`, [`design.play`](models.md#how-far-a-part-can-go) asks the same in every `check`.
 
 ### Parts that sink
 

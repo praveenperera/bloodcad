@@ -28,7 +28,7 @@ namespace cad
 
 /// How a part follows the drive of a mechanism, such as the angle of a hinge or the travel of a slider
 @derive(Copy) pub enum PartMove {
-    /// Turns by `ratio` degrees for each unit of the drive
+    /// Turns by `ratio` degrees for each unit of the drive, counterclockwise as seen from the tip of the axis
     Turn { around: Axis, ratio: f64 }
     /// Slides by `ratio` mm for each unit of the drive
     Slide { along: Direction, ratio: f64 }

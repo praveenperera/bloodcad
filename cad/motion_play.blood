@@ -1,0 +1,113 @@
+namespace cad
+
+/// How deep a part that touches another one from the start may go into it before that stops it, in mm. The facets of round
+/// faces that touch reach into each other by about half as much
+const PLAY_DEEP: f64 = 0.02
+/// How far such a part moves between two looks, in mm, as long as that takes no more than so many looks
+const PLAY_STRIDE: f64 = 0.2
+const PLAY_LOOKS: u64 = 720
+/// Parts that meet within this way were modeled in contact, in mm or degrees
+const PLAY_START: f64 = 1e-3
+
+/// What stops a part
+pub struct PlayStop {
+    /// The name of the other part
+    pub part: str
+    /// Where the two meet
+    pub place: V3
+}
+
+/// How far a part can go one way
+pub struct Play {
+    /// In mm, or in degrees for a turn, until something stops it. Without a stop, a slide has left all others behind after
+    /// this many mm, and a turn has gone all around, which is 360 degrees
+    pub travel: f64
+    pub stop: Option<PlayStop>
+}
+
+/// How far a part can slide or turn before another one stops it, or whether it comes free
+///
+/// `going` tells the direction by its ratio, whose size does not matter. All others stay where they are, and each has a name.
+/// Nothing slips between two positions, as in `Motion.check`. A part that is modeled in contact with another one may slide
+/// along it. That one stops it when they reach 0.02 mm into each other. The two are only compared every 0.2 mm, or 720 times on
+/// a long way, so something thinner on that neighbor may be missed. Parts that share more than that from the start give a
+/// travel of 0. If two parts stay so close for so long that nothing can be proven, it fails with `Unproven` and the name of the
+/// other one
+pub fn play_of(part: Solid, others: [(str, Solid)], going: PartMove) -> Play fails { ShapeError, MotionError } {
+    if !(going.ratio().abs() > 0.0 && going.ratio().abs() <= REACH) { fail MotionError.BadRatio }
+    let going = going.towards()
+    let best = Play { travel: if going is .Turn { .. } { 360.0 } else { 0.0 }, stop: .None }
+    if going is .Slide { .. } { for (_, other) in others { best.travel = best.travel.max(part.way_past(other, going)) } }
+    for (name, other) in others {
+        // what is behind the part, or so far that another one stops it first, is in nobody's way
+        let reach = best.travel.min(part.way_past(other, going))
+        if !(reach > PLAY_START) { continue }
+        let motion = Motion.new(0.0, reach)?.with_part("part", part, [going])?.with_part("other", other, [])?
+        let hits = motion.collisions() catch {
+            MotionError.Unproven { value, .. } => fail MotionError.Unproven { first: "part", second: name.clone(), value }
+            _ => ?
+        }
+        if hits.is_empty() { continue }
+        if hits[0].value > PLAY_START {
+            best = Play { travel: hits[0].value, stop: .Some(PlayStop { part: name.clone(), place: hits[0].place }) }
+            continue
+        }
+        if motion.pushes(part, other, going)? is .Some((travel, place)) { best = Play { travel, stop: .Some(PlayStop { part: name.clone(), place }) } }
+    }
+    best
+}
+
+/// The same way with a ratio of 1 or -1, so that the drive is the travel
+fn PartMove.towards(m: PartMove) -> PartMove {
+    match m {
+        .Turn { around, ratio } => .Turn { around, ratio: if ratio < 0.0 { -1.0 } else { 1.0 } }
+        .Slide { along, ratio } => .Slide { along, ratio: if ratio < 0.0 { -1.0 } else { 1.0 } }
+    }
+}
+
+/// How far a part has to slide until all of it is past another one. A turn never is
+fn Solid.way_past(s: Solid, other: Solid, going: PartMove) -> f64 {
+    let .Slide { along, ratio } = going else { return 360.0 }
+    let way = along.vector().times(ratio)
+    let (low, high) = (std.f64.INFINITY, -std.f64.INFINITY)
+    for p in s.points { low = low.min(p.dot(way)) }
+    for p in other.points { high = high.max(p.dot(way)) }
+    high - low
+}
+
+/// When a part that touches another one from the start goes into it, and where
+fn Motion.pushes(m: Motion, part: Solid, other: Solid, going: PartMove) -> Option<(f64, V3)> fails { ShapeError, MotionError } {
+    let before: f64 = 0.0
+    for value in m.play_looks()? {
+        let there = part.shared_after(other, going, value)?
+        if there is .None { before = value; continue }
+        if value == 0.0 { return .Some((0.0, there ?? ORIGIN)) }
+        let (low, high, place) = (before, value, there ?? ORIGIN)
+        while high - low > PLAY_START {
+            let half = (low + high) / 2.0
+            if part.shared_after(other, going, half)? is .Some(at) { high = half; place = at } else { low = half }
+        }
+        // what it pushes against from the start gives way by as much as may be shared
+        return .Some((if high <= 2.0 * PLAY_DEEP && before == 0.0 { 0.0 } else { high }, place))
+    }
+    .None
+}
+
+fn Motion.play_looks(m: Motion) -> Vec<f64> fails { MotionError } {
+    let stride = PLAY_STRIDE
+    loop {
+        // it gives up when they are far too many
+        let values = m.positions("part", "other", stride) catch { MotionError.Unproven { .. } => [], _ => ? }
+        if values.len() > 0 && (values.len() <= PLAY_LOOKS || stride > 100.0) { return values }
+        stride *= 2.0
+    }
+}
+
+/// The middle of what two parts share after a move, if that is thicker than `PLAY_DEEP`
+fn Solid.shared_after(s: Solid, other: Solid, going: PartMove, value: f64) -> Option<V3> fails { ShapeError } {
+    let there = s.moved(going.at(value))?
+    if !there.bounds().touches(other.bounds()) { return .None }
+    let .Some(shared) = (try intersect(there, other)).ok() else { return .None }
+    // a flat sheet has two large sides, so this is its thickness
+    if 2.0 * shared.volume() / shared.area() > PLAY_DEEP { .Some(shared.bounds().center()) } else { .None }
+}

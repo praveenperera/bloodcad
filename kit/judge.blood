@@ -30,6 +30,8 @@ namespace kit
     Movement
     /// How much parts climb that rest on each other while they move
     Rest
+    /// How far a part can go one way before another one stops it
+    Play
 }
 
 fn CheckKind.name(k: CheckKind) -> str {
@@ -48,6 +50,7 @@ fn CheckKind.name(k: CheckKind) -> str {
         .Slide => "slide"
         .Movement => "movement"
         .Rest => "rest"
+        .Play => "play"
     }
 }
 
@@ -93,7 +96,7 @@ fn Design.judge(d: Design, id: str, plates: [Vec<Laid>]) -> Verdict needs { std.
     let checks: Vec<Check> = []
     let parts: Vec<Vec<print.Part>> = []
     // files round every point, so all checks look at the rounded parts
-    let filed = Design { printer: d.printer.clone(), pieces: [], clearances: d.clearances.clone(), movements: d.movements.clone(), extra: [] }
+    let filed = Design { printer: d.printer.clone(), pieces: [], clearances: d.clearances.clone(), movements: d.movements.clone(), plays: d.plays.clone(), extra: [] }
     for on_it in plates {
         let there: Vec<Laid> = []
         let files: Vec<print.Part> = []
@@ -112,6 +115,7 @@ fn Design.judge(d: Design, id: str, plates: [Vec<Laid>]) -> Verdict needs { std.
     filed.check_overlaps(mut checks)?
     for c in filed.clearances { checks.push(filed.measure(c)?) }
     for m in filed.movements { filed.check_movement(m, mut checks)? }
+    filed.check_plays(mut checks)?
     for c in d.extra { checks.push(c.clone()) }
     if checks.any({ c => c.outcome == .Failed }) { return .Bad(checks) }
     let project = project_of(id, d.printer.bed(), parts) catch { print.Error { kind, subject, reason } => fail from_print(print.Error { kind, subject, reason }) }

@@ -251,7 +251,7 @@ with a star, the rest is up to you.
 | Gaps between parts * | `printer.gap(.Sliding)` and other fits give the size, and `clearance` checks it. When the person gives a number, use that and check it with `.Gap(0.2)`: [models.md](models.md#fits) |
 | Round holes | Come out a little small. `printer.hole(8.0)` gives the size to model for an upright hole of 8 mm |
 | Letters | Strokes and gaps of at least 0.4 mm: [text.md](text.md#sizes) |
-| Parts that move * | Loose parts sink until they touch, so leave room above and beside them for all the gaps below them together. `movement` checks a whole turn or slide, also with the parts sunk: [models.md](models.md#parts-that-move) |
+| Parts that move * | Loose parts sink until they touch, so leave room above and beside them for all the gaps below them together. `movement` checks a whole turn or slide, also with the parts sunk: [models.md](models.md#parts-that-move). `play` checks that a lid comes off, or that something stops a slider: [models.md](models.md#how-far-a-part-can-go) |
 | Bed * | Each part has to fit. Several parts spread over plates by themselves: [models.md](models.md#parts). `split` cuts a larger one into pieces with pins or dovetails: [models.md](models.md#parts-larger-than-the-bed) |
 
 The gaps, the hole allowance and the bed are defaults that nobody has measured on the
@@ -326,6 +326,8 @@ A refused step or a failed check writes no file. Do not work around it by droppi
 | `... are one because of a press fit or `joins`, and yet they move against each other` | Give both parts the same moves. If they are meant to slip, name them with `touches` |
 | `nothing is proven from ...` | Two parts slide along each other almost without a gap. Leave one, or name them with `touches` if they are modeled in contact |
 | `FAIL movement ... They may touch in ..., but share more than that` | `touches` allows contact, not a part in the way of another one. Move or shorten what is in the way |
+| `FAIL play ... until it meets` | Another part is in the way. The message has the distance, the part and the place. Make room there, name parts that go along in `with`, or those that come off first in `without` |
+| `FAIL play ... and then it is free` | Nothing keeps the part. Give it a stop, or ask for `.Free` if it is meant to come out |
 | `FAIL bed` | Turn the part with `print`, make it smaller, or cut it with `split`. A bed of another size goes into the printer profile |
 | `WARN hollows` | A sealed cavity, often a cut that does not reach the outside. The message gives its size and place |
 | `the model needs this file, and it does not exist` | `folder` in `impl kit.Model` is a path from where you run the program. Run it from the folder of the repository |
