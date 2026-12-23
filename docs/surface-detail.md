@@ -50,6 +50,32 @@ Where the surface leans, the drawing gets longer by `longest_stretch` at most, a
 the detail gets thinner. `least_depth` is its smallest thickness square to the surface.
 A stretch above 1.25 is refused, unless you allow more.
 
+## Grips
+
+`Solid.gripped` cuts grooves into a band around a cylinder or a cone, such as a knob,
+or into the wall of a hole:
+
+```blood
+let side = knob.skin_at(cad.v3(0.0, -18.0, 17.0), cad.Z_AXIS)?
+let grip = knob.gripped(side, .{ pattern: .Diamond(30.0), pitch: 2.0, depth: 0.6, length: 14.0 })?
+// grip.solid, and grip.pitch, which is 1.98 mm here because 57 grooves fit
+```
+
+| `GripPattern` | Grooves |
+| --- | --- |
+| `.Straight` | Along the axis |
+| `.Diagonal(30.0)` | Rise to the right by 30 degrees from the axis, or to the left with -30 |
+| `.Diamond(30.0)` | Both ways, with a pyramid between them |
+
+- The pattern closes around the part, so a whole number of grooves has to fit.
+  `Grip` tells the number, and the pitch and lean that came out.
+- `length` is the whole band, with the place in its middle. At each end the grooves
+  get shallower and narrower over 1 mm, or over the length in `.RunOut(3.0)`.
+- With `high: .Open`, the grooves run through the upper end of the part. Make the band
+  reach a little past it. `low` is the other end.
+- Nothing stands out, so the part still fits where it did. The crests lie about
+  0.03 mm below the old surface. `Grip.crest` tells how far.
+
 ## What is refused
 
 | `DetailError` | Meaning |
@@ -62,7 +88,11 @@ A stretch above 1.25 is refused, unless you allow more.
 | `Blocked` | More material lies over the place, and the cut would hit it |
 | `TooSteep` | The surface leans too much for a projection |
 | `CannotUnroll` | A ball, a ring or a free shape. Project instead |
+| `CannotClose` | A grip on a flat face |
+| `BadPitch`, `BadBand`, `BadLean` | Fewer than 6 grooves, run-outs longer than the band, or a lean outside 5 to 85 degrees |
 | `NoFace`, `NoDirection` | The place is not on one face, or "up" points out of it |
+
+A grip with an `Open` end is not checked for holes and steps below it.
 
 A cut that leaves a thin wall is only refused if you name the wall, since the part
 does not know how thick it should be.
@@ -71,4 +101,5 @@ does not know how thick it should be.
 
 The outer face of raised areas and the floor of engraved ones know their surface: a
 cylinder or cone, moved by the depth. `END_FACE` and `START_FACE` number them
-for each area, counted behind the faces of the part.
+for each area, counted behind the faces of the part. The floor of a grip is
+`START_FACE` too, but has no exact surface.

@@ -1,0 +1,264 @@
+namespace cad
+
+/// How the grooves of a grip run, as seen from outside with the skin upright
+///
+/// The angle is the lean from the straight up direction in degrees, 5 to 85
+@derive(Copy) pub enum GripPattern {
+    /// Along the axis
+    Straight
+    /// Rising to the right, or to the left for a negative angle
+    Diagonal(f64)
+    /// Both ways, with a pyramid between the grooves. 30 degrees is common for knurled metal
+    Diamond(f64)
+}
+
+/// How a grip ends
+@derive(Copy) pub enum GripEnd {
+    /// The grooves get shallower and narrower over this length in mm, as if the cutter lifts, until nothing is
+    /// left of them. A diamond pattern takes the next whole row
+    RunOut(f64)
+    /// The grooves run at full depth to the end of the band, for a band that reaches past the end of the part
+    Open
+}
+
+/// Sizes of a grip, in mm
+@derive(Copy) pub struct GripOptions {
+    pub pattern: GripPattern = .Diamond(30.0)
+    /// From one groove to the next, measured around the part at the place. A whole number of grooves has
+    /// to fit, so `Grip.pitch` can differ a little
+    pub pitch: f64 = 2.0
+    /// Depth of the grooves below the surface, measured square to it
+    pub depth: f64 = 0.6
+    /// Length of the band along the surface, with the place in its middle
+    pub length: f64
+    /// The end that "up" points away from
+    pub low: GripEnd = .RunOut(1.0)
+    /// The end that "up" points to
+    pub high: GripEnd = .RunOut(1.0)
+    /// The thickness of the wall, to be told when the grooves are as deep
+    pub wall: Option<f64> = .None
+}
+
+/// A part with a grip, and the sizes that made the pattern close around it
+pub struct Grip {
+    pub solid: Solid
+    /// Grooves around the part, in each direction
+    pub grooves: u64
+    /// The pitch that this gives at the place, in mm. On a cone it gets smaller towards the tip
+    pub pitch: f64
+    /// How far the crests lie below the surface, in mm. The whole band is cut anew, so that no scraps of the
+    /// old surface stay on them
+    pub crest: f64
+    /// The lean of the grooves in degrees. A diamond changes it a little, so that whole rows fill the band
+    pub degrees: f64
+}
+
+/// The fewest grooves around a part
+const LEAST_GROOVES: u64 = 6
+
+/// Share of the full depth at a phase: 1 in the middle of a groove, 0 on the crest between two
+fn groove_share(phase: f64) -> f64 { (1.0 - 2.0 * (phase - std.f64.floor(phase))).abs() }
+
+/// How far the cutter is down at a distance along the band, from 0 at an end that runs out to 1
+fn GripOptions.end_share(o: GripOptions, y: f64) -> f64 {
+    let share: f64 = 1.0
+    for (end, away) in [(o.low, 0.5 * o.length + y), (o.high, 0.5 * o.length - y)] {
+        if end is .RunOut(run) { share = share.min(away / run) }
+    }
+    share.max(0.0)
+}
+
+/// How far diagonal grooves go around the part while they run out, in mm
+fn GripOptions.steepest_run(o: GripOptions) -> f64 {
+    let .Diagonal(degrees) = o.pattern else { return 0.0 }
+    let longest: f64 = 0.0
+    for end in [o.low, o.high] { if end is .RunOut(run) { longest = longest.max(run) } }
+    longest * std.f64.tan(degrees * std.f64.PI / 180.0).abs()
+}
+
+/// Checks the numbers, and turns the ends around for a skin that is upside down
+fn GripOptions.checked(o: GripOptions, upside_down: bool) -> GripOptions fails { DetailError } {
+    check_detail_depth(o.depth, o.wall)?
+    if !(o.pitch > SPECK && o.pitch <= REACH) { fail .BadPitch }
+    if !(o.length > SPECK && o.length <= REACH) { fail .BadBand }
+    let runs: f64 = 0.0
+    for end in [o.low, o.high] {
+        if end is .RunOut(run) {
+            if !(run > SPECK && run <= o.length) { fail .BadBand }
+            runs += run
+        }
+    }
+    if runs > o.length { fail .BadBand }
+    let lean = match o.pattern { .Straight => 45.0f64, .Diagonal(d) => d.abs(), .Diamond(d) => d }
+    if !(lean >= 5.0 && lean <= 85.0) { fail .BadLean }
+    if upside_down { GripOptions { low: o.high, high: o.low, ..o } } else { o }
+}
+
+/// The floor of a grip as a net of points that closes around the part
+///
+/// Row `j` lies at `rows[j]` along the surface and is turned by `turns[j]`. `share` holds the part of the
+/// full depth at each point, and `rising` whether the crease in the cell after it rises to the right
+struct GripNet { around: u64, rows: Vec<f64>, turns: Vec<f64>, share: Vec<f64>, rising: Vec<bool>, degrees: f64 }
+
+/// Lays the points on the crests, on the bottoms of the grooves and where they cross
+///
+/// `halves` is the number of points from the bottom of a groove to the next crest
+fn GripNet.new(o: GripOptions, grooves: u64, halves: u64, radius: f64, step: f64) -> GripNet fails { DetailError } {
+    let around = 2 * grooves * halves
+    let pitch = std.f64.TAU * radius / grooves.to_f64()
+    let rows: Vec<f64> = []
+    let turns: Vec<f64> = []
+    let share: Vec<f64> = []
+    let rising: Vec<bool> = []
+    let half = 0.5 * o.length
+    match o.pattern {
+        .Diamond(degrees) => {
+            let wanted = 0.5 * pitch / std.f64.tan(degrees * std.f64.PI / 180.0)
+            let count = std.f64.round(o.length / wanted).max(1.0)
+            if !(count * (2 * around * halves).to_f64() <= MOST_TRIANGLES.to_f64()) { fail .TooFine }
+            let lines = count.to_u64() * halves
+            for j in 0..(lines + 1) {
+                rows.push(o.length * j.to_f64() / lines.to_f64() - half)
+                turns.push(0.0)
+                let fade = o.end_share(rows[j])
+                for i in 0..around {
+                    // both families of grooves, and the deeper one wins
+                    let (p, q) = (i.to_f64() / (2 * halves).to_f64(), j.to_f64() / (2 * halves).to_f64())
+                    share.push((groove_share(p + q).max(groove_share(p - q)) + fade - 1.0).max(0.0))
+                    rising.push((i / halves + j / halves) % 2 == 0)
+                }
+            }
+            let lean = std.f64.atan(0.5 * pitch * count / o.length) * 180.0 / std.f64.PI
+            GripNet { around, rows, turns, share, rising, degrees: lean }
+        }
+        _ => {
+            let degrees = if o.pattern is .Diagonal(d) { d } else { 0.0 }
+            let slope = std.f64.tan(degrees * std.f64.PI / 180.0) / radius
+            let stops: Vec<f64> = [-half]
+            if o.low is .RunOut(run) { stops.push(run - half) }
+            if o.high is .RunOut(run) { if half - run > stops[stops.len() - 1] + SPECK { stops.push(half - run) } }
+            if half > stops[stops.len() - 1] + SPECK { stops.push(half) }
+            rows.push(-half)
+            for k in 1..stops.len() {
+                let (from, to) = (stops[k - 1], stops[k])
+                // where a groove gets narrower, its edge moves on by one point in each row
+                let runs = o.end_share(from) != o.end_share(to)
+                let count = if runs { halves.to_f64() } else { std.f64.ceil((to - from) * slope.abs() / step).max(1.0) }
+                if !(((rows.len()).to_f64() + count) * (2 * around).to_f64() <= MOST_TRIANGLES.to_f64()) { fail .TooFine }
+                for n in 1..(count.to_u64() + 1) { rows.push(from + (to - from) * n.to_f64() / count) }
+            }
+            for j in 0..rows.len() {
+                turns.push(rows[j] * slope)
+                let fade = o.end_share(rows[j])
+                let lifts = j + 1 < rows.len() && o.end_share(rows[j + 1]) < fade
+                for i in 0..around {
+                    share.push((groove_share(i.to_f64() / (2 * halves).to_f64()) + fade - 1.0).max(0.0))
+                    rising.push(((i / halves) % 2 == 0) != lifts)
+                }
+            }
+            GripNet { around, rows, turns, share, rising, degrees }
+        }
+    }
+}
+
+/// Cuts a grip into a cylinder or a cone, outside or in a hole, in a band around the place
+///
+/// The grooves are V-shaped and `depth` deep below the surface. Nothing stands out beyond the surface, so
+/// the part still fits where it fitted before. The floor of the grip gets `START_FACE`, counted behind the
+/// faces of the part. A band whose end is `Open` may reach past the end of the part, and is then not
+/// checked for holes and steps below it
+pub fn Solid.gripped(s: Solid, on: Skin, options: GripOptions, tolerance: Tolerance = Tolerance.standard()) -> Grip
+fails { DetailError, ShapeError } {
+    let (radius, turn) = match on.shape {
+        .Flat { .. } => fail .CannotClose
+        .Cylinder { radius, turn, .. } => (radius, turn)
+        .Cone { start, sin, turn, .. } => (start * sin, turn)
+    }
+    if turn.y.x.abs() > 1e-9 { fail .NoDirection }
+    let o = options.checked(turn.y.y < 0.0)?
+    let crest = on.sag + tolerance.chord + DETAIL_REACH
+    if !(o.depth > crest + SPECK) { fail .BadDepth }
+    let count = std.f64.round(std.f64.TAU * radius / o.pitch)
+    if !(count >= LEAST_GROOVES.to_f64()) { fail .BadPitch }
+    if !(count <= MOST_POINTS.to_f64()) { fail DetailError.TooFine }
+    let grooves = count.to_u64()
+    let widest = on.shape.radius_at(v2(0.0, on.shape.middle() + 0.5 * o.length), 0.0).max(on.shape.radius_at(v2(0.0, on.shape.middle() - 0.5 * o.length), 0.0))
+    let step = (2.0 * std.f64.acos((1.0 - tolerance.chord / widest).max(-1.0))).min(tolerance.step)
+    let halves = std.f64.ceil((std.f64.PI / count).max(o.steepest_run() / radius) / step).to_u64()
+    let net = GripNet.new(o, grooves, halves, radius, step)?
+    let tool = net.tool(on, crest, o.depth, tolerance.chord)?
+    let whole = o.low is .RunOut(_) && o.high is .RunOut(_)
+    Grip { solid: tool.engrave(s, whole)?, grooves, pitch: std.f64.TAU * radius / count, crest, degrees: net.degrees }
+}
+
+/// Where the place lies along the straight lines of the surface
+fn SkinShape.middle(k: SkinShape) -> f64 { if k is .Cone { start, .. } { start } else { 0.0 } }
+
+/// The space between the floor of the grip and a smooth surface over the part
+fn GripNet.tool(n: GripNet, on: Skin, crest: f64, depth: f64, chord: f64) -> DetailTool fails { DetailError, ShapeError } {
+    let k = on.shape
+    let last = n.rows.len() - 1
+    let turn = std.f64.TAU / n.around.to_f64()
+    let soup = Soup { points: [], corners: [] }
+    // the smallest and the largest distance from the axis, both have to stay clear of it
+    let (thinnest, widest) = (std.f64.INFINITY, 0.0f64)
+    for j in 0..n.rows.len() {
+        let along = k.middle() + n.rows[j]
+        if k is .Cone { .. } && !(along > LEAST_SKIN_RADIUS) { fail .TooDeep }
+        for h in [0.0f64, -depth] {
+            thinnest = thinnest.min(k.radius_at(v2(0.0, along), h))
+            widest = widest.max(k.radius_at(v2(0.0, along), h))
+        }
+        for i in 0..n.around {
+            let height = -(crest + n.share[j * n.around + i] * (depth - crest))
+            soup.points.push(k.place(turn * i.to_f64() + n.turns[j], along, height))
+        }
+    }
+    if !(thinnest > LEAST_SKIN_RADIUS) { fail .TooDeep }
+    // the facets of the outer surface sag towards the part, and those of a hole towards the axis
+    let over = on.sag + widest * (1.0 - std.f64.cos(turn / 2.0)) + chord + DETAIL_REACH
+    if !(k.radius_at(v2(0.0, k.middle() + n.rows[0]), over) > LEAST_SKIN_RADIUS && k.radius_at(v2(0.0, k.middle() + n.rows[last]), over) > LEAST_SKIN_RADIUS) { fail .TooDeep }
+    // the ends lean by 45 degrees, so no step stays where the band begins
+    let lid = soup.points.len()
+    for (j, y) in [(0u64, n.rows[0] - crest - over), (last, n.rows[last] + crest + over)] {
+        for i in 0..n.around { soup.points.push(k.place(turn * i.to_f64() + n.turns[j], k.middle() + y, over)) }
+    }
+    soup.begin(.Free)
+    for j in 0..last {
+        for i in 0..n.around {
+            let (a, b) = (j * n.around + i, j * n.around + (i + 1) % n.around)
+            let (c, d) = (b + n.around, a + n.around)
+            if n.rising[a] {
+                soup.triangle(c, b, a)
+                soup.triangle(d, c, a)
+            } else {
+                soup.triangle(d, b, a)
+                soup.triangle(d, c, b)
+            }
+        }
+    }
+    soup.begin(k.surface_at(over, false))
+    // the two rings of the lid can be turned against each other by whole points
+    let shift = std.f64.round((n.turns[last] - n.turns[0]) / turn)
+    let back = (shift - std.f64.floor(shift / n.around.to_f64()) * n.around.to_f64()).to_u64() % n.around
+    for i in 0..n.around {
+        let j = (i + 1) % n.around
+        let up = lid + n.around
+        soup.quad(lid + i, lid + j, up + (j + n.around - back) % n.around, up + (i + n.around - back) % n.around)
+    }
+    let top = last * n.around
+    soup.begin(.Free)
+    for i in 0..n.around {
+        let j = (i + 1) % n.around
+        soup.quad(i, j, lid + j, lid + i)
+    }
+    soup.begin(.Free)
+    for i in 0..n.around {
+        let j = (i + 1) % n.around
+        soup.quad(top + j, top + i, lid + n.around + i, lid + n.around + j)
+    }
+    let solid = (move soup).to_solid()?
+    // steep flanks on a cone can lean over each other
+    if solid.is_tangled() { fail ShapeError.Tangled }
+    DetailTool { solid, lows: [START_FACE], highs: [END_FACE] }
+}

@@ -29,6 +29,14 @@ namespace cad
     TooSteep
     /// Two areas of the drawing that overlap, or come so close to each other that they meet when they bend
     AreasMeet
+    /// A flat face, which a pattern cannot go around
+    CannotClose
+    /// A pitch that is not a length, or one that leaves fewer than 6 grooves around the part
+    BadPitch
+    /// A band without length, or with ends that run out over more than the band
+    BadBand
+    /// Grooves that lean by less than 5 or more than 85 degrees
+    BadLean
     /// Curves that need too many facets, or points too close to each other to cut between them
     TooFine
 }
@@ -106,12 +114,14 @@ fn DetailTool.raise(tool: DetailTool, part: Solid) -> Solid fails { DetailError,
     all
 }
 
-/// Takes the tool out of a part. Its low faces have to end up whole as the floor, and its high ones in the air
-fn DetailTool.engrave(tool: DetailTool, part: Solid) -> Solid fails { DetailError, ShapeError } {
+/// Takes the tool out of a part. Its high faces have to end up in the air
+///
+/// With `whole`, its low faces have to end up whole as the floor
+fn DetailTool.engrave(tool: DetailTool, part: Solid, whole: bool = true) -> Solid fails { DetailError, ShapeError } {
     let left = cut(part, tool.solid)?
     if left.area_of_faces(faces_behind(tool.highs, part)) > DETAIL_SPOT { fail .Blocked }
     let floor = tool.solid.area_of_faces(tool.lows)
-    if left.area_of_faces(faces_behind(tool.lows, part)) < floor * (1.0 - 1e-6) - DETAIL_SPOT { fail .OffFace }
+    if whole && left.area_of_faces(faces_behind(tool.lows, part)) < floor * (1.0 - 1e-6) - DETAIL_SPOT { fail .OffFace }
     left
 }
 

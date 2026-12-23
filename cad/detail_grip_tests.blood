@@ -1,0 +1,171 @@
+namespace cad
+
+/// Cross section of a ring of `n` grooves with bottoms at `low` and crests at `high`
+fn grip_star_area(n: u64, low: f64, high: f64) -> f64 { n.to_f64() * low * high * std.f64.sin(std.f64.PI / n.to_f64()) }
+
+test "straight grooves have the exact cross section of a star" {
+    let part = cylinder(15.0, 30.0, .{ tolerance: DETAIL_FINE })?
+    let on = part.skin_at(v3(0.0, -15.0, 15.0), Z_AXIS)?
+    let g = part.gripped(on, .{ pattern: .Straight, pitch: 2.05, depth: 0.8, length: 34.0, low: .Open, high: .Open })?
+    // 94.25 around the part make 46 grooves of 2.049 mm
+    assert g.grooves == 46 && near(g.pitch, std.f64.TAU * 15.0 / 46.0, 1e-12) && g.degrees == 0.0
+    let s = g.solid
+    assert near(s.volume(), 30.0 * grip_star_area(46, 14.2, 15.0 - g.crest), 1e-6)
+    let (least, most) = (20.0f64, 0.0f64)
+    for p in detail_corners(s, START_FACE.behind(part)) {
+        least = least.min(detail_radius(p))
+        most = most.max(detail_radius(p))
+    }
+    assert near(least, 14.2, 1e-9) && near(most, 15.0 - g.crest, 1e-9) && g.crest < 0.03
+    assert sound(s) && !s.is_tangled() && s.shell_count() == 1 && s.euler() == 2
+}
+
+/// Volume that grooves take from a band around a cylinder, from their mean depth and mean square of it
+fn grip_volume(radius: f64, length: f64, mean: f64, square: f64) -> f64 { std.f64.TAU * length * (radius * mean - 0.5 * square) }
+
+test "diamond grooves leave pyramids that close around the part" {
+    let part = cylinder(15.0, 40.0, .{ tolerance: DETAIL_FINE })?
+    let on = part.skin_at(v3(0.0, -15.0, 20.0), Z_AXIS)?
+    let g = part.gripped(on, .{ pitch: 2.0, depth: 0.6, length: 50.0, low: .Open, high: .Open }, DETAIL_FINE)?
+    // 47 grooves each way. 50 mm hold 29 rows of half diamonds of 1.737 mm, so the lean moves to 30.2 degrees
+    assert g.grooves == 47 && near(g.pitch, std.f64.TAU * 15.0 / 47.0, 1e-12)
+    assert near(std.f64.tan(g.degrees * std.f64.PI / 180.0), 0.5 * g.pitch * 29.0 / 50.0, 1e-9)
+    // the mean height of a pyramid is a third of its tip
+    let deep = 0.6 - g.crest
+    let mean = g.crest + deep * 2.0 / 3.0
+    let square = g.crest * g.crest + 2.0 * g.crest * deep * 2.0 / 3.0 + deep * deep / 2.0
+    assert near(part.volume() - g.solid.volume(), grip_volume(15.0, 40.0, mean, square), 0.02 * 40.0 * std.f64.TAU * 15.0 * 0.4)
+    let (crests, bottoms): (u64, u64) = (0, 0)
+    for p in g.solid.points() {
+        if p.z < 0.5 || p.z > 39.5 { continue }
+        if near(detail_radius(p), 14.4, 1e-9) { bottoms += 1 }
+        if near(detail_radius(p), 15.0 - g.crest, 1e-9) { crests += 1 }
+    }
+    assert crests > 1000 && bottoms > 1000
+    assert sound(g.solid) && !g.solid.is_tangled() && g.solid.shell_count() == 1 && g.solid.euler() == 2
+}
+
+test "a grip runs out at its ends and leaves the rest of the part alone" {
+    let part = cylinder(12.0, 30.0)?
+    let on = part.skin_at(v3(12.0, 0.0, 15.0), Z_AXIS)?
+    for pattern in [GripPattern.Straight, .Diagonal(30.0), .Diagonal(-45.0), .Diamond(30.0), .Diamond(45.0)] {
+        let g = part.gripped(on, .{ pattern, pitch: 2.5, depth: 0.7, length: 20.0, low: .RunOut(2.0), high: .RunOut(4.0) })?
+        let least = 12.0f64
+        for t in 0..g.solid.triangle_count() {
+            for p in g.solid.triangle(t) {
+                if p.z > JOIN && p.z < 30.0 - JOIN {
+                    least = least.min(detail_radius(p))
+                    assert p.z > 4.9 && p.z < 25.1
+                    // at an end only the crest is left, and half way through the run half of the depth
+                    if p.z < 6.0 { assert detail_radius(p) > 12.0 - g.crest - 0.5 * 0.7 - 0.01 }
+                }
+            }
+        }
+        assert near(least, 11.3, 1e-9)
+        assert sound(g.solid) && !g.solid.is_tangled() && g.solid.shell_count() == 1 && g.solid.euler() == 2
+        assert g.solid.to_stl()?.len() > 84
+    }
+}
+
+test "a grip leans to the side that its angle says, also upside down" {
+    let part = cylinder(12.0, 30.0)?
+    for up in [Z_AXIS, Z_AXIS.reversed()] {
+        let on = part.skin_at(v3(0.0, -12.0, 15.0), up)?
+        for degrees in [30.0f64, -30.0] {
+            let s = part.gripped(on, .{ pattern: .Diagonal(degrees), pitch: 7.0, depth: 1.0, length: 20.0 })?.solid
+            // the groove through the place, 4 mm higher up, seen from the front
+            let nearest = 100.0f64
+            let x = 0.0f64
+            for t in 0..s.triangle_count() {
+                let c = s.triangle(t)
+                for k in 0..3 {
+                    let (p, q) = (c[k], c[(k + 1) % 3])
+                    // where a bottom line crosses the height
+                    if !(near(detail_radius(p), 11.0, 1e-9) && near(detail_radius(q), 11.0, 1e-9)) || (p.z - 19.0) * (q.z - 19.0) > 0.0 || p.z == q.z || p.y > 0.0 { continue }
+                    let hit = p.plus(q.minus(p).times((19.0 - p.z) / (q.z - p.z)))
+                    let gap = (hit.x - degrees.signum() * 4.0 * std.f64.tan(std.f64.PI / 6.0)).abs()
+                    if gap < nearest {
+                        nearest = gap
+                        x = hit.x
+                    }
+                }
+            }
+            assert near(x, degrees.signum() * 2.3, 0.3)
+        }
+    }
+}
+
+test "grips fit cones and holes" {
+    let taper = cone(14.0, 10.0, 20.0)?
+    let ring = cut(cylinder(20.0, 20.0)?, cylinder(15.0, 30.0, .{ at: v3(0.0, 0.0, -5.0) })?)?
+    let funnel = cut(cylinder(20.0, 20.0)?, taper)?
+    for (part, place) in [(taper.clone(), v3(12.0, 0.0, 10.0)), (ring, v3(15.0, 0.0, 10.0)), (funnel, v3(12.0, 0.0, 10.0))] {
+        let on = part.skin_at(place, Z_AXIS)?
+        for pattern in [GripPattern.Straight, .Diagonal(30.0), .Diamond(30.0)] {
+            let g = part.gripped(on, .{ pattern, length: 14.0 })?
+            assert near(g.pitch * g.grooves.to_f64(), on.turn_length() ?? 0.0, 1e-9)
+            assert sound(g.solid) && !g.solid.is_tangled() && g.solid.shell_count() == 1 && g.solid.euler() == part.euler()
+            assert g.solid.to_stl()?.len() > 84
+            // the grooves go into the material, outside and in a hole
+            let taken = part.volume() - g.solid.volume()
+            let mean = if pattern is .Diamond(_) { 0.4 } else { 0.3 }
+            assert near(taken, std.f64.TAU * place.x * 13.0 * mean, 0.1 * std.f64.TAU * place.x * 13.0 * mean)
+        }
+    }
+}
+
+test "a groove gets narrower as it gets shallower" {
+    let part = cylinder(20.0, 30.0, .{ tolerance: DETAIL_FINE })?
+    let on = part.skin_at(v3(0.0, -20.0, 15.0), Z_AXIS)?
+    for (pattern, low, high) in [(GripPattern.Straight, 4.0f64, 6.0f64), (.Diagonal(20.0), 6.0, 4.0)] {
+        let g = part.gripped(on, .{ pattern, pitch: 4.0, depth: 0.8, length: 20.0, low: .RunOut(low), high: .RunOut(high) }, DETAIL_FINE)?
+        // over a run the middle section of a wedge that shrinks both ways is a third of the full one
+        let deep = 0.8 - g.crest
+        let mean = g.crest + deep * (10.0 / 2.0 + 10.0 / 6.0) / 20.0
+        let square = deep * deep * (10.0 / 3.0 + 10.0 / 12.0) / 20.0
+        assert near(part.volume() - g.solid.volume(), grip_volume(20.0, 20.0, mean, square), 0.01 * 20.0 * std.f64.TAU * 20.0 * mean)
+    }
+}
+
+fn grip_error(s: Solid, on: Skin, o: GripOptions) -> Option<DetailError> fails { DetailError, ShapeError } {
+    try {
+        s.gripped(on, o)?
+        .None
+    } catch {
+        DetailError.CannotClose => .Some(.CannotClose)
+        DetailError.BadPitch => .Some(.BadPitch)
+        DetailError.BadBand => .Some(.BadBand)
+        DetailError.BadLean => .Some(.BadLean)
+        DetailError.BadDepth => .Some(.BadDepth)
+        DetailError.ThroughWall => .Some(.ThroughWall)
+        DetailError.OffFace => .Some(.OffFace)
+        DetailError.Blocked => .Some(.Blocked)
+        DetailError.NoDirection => .Some(.NoDirection)
+        DetailError.TooDeep => .Some(.TooDeep)
+        DetailError.TooFine => .Some(.TooFine)
+        _ => ?
+    }
+}
+
+test "a grip that cannot be made is refused with the reason" {
+    let part = cylinder(10.0, 20.0)?
+    let at = v3(0.0, -10.0, 10.0)
+    let on = part.skin_at(at, Z_AXIS)?
+    assert grip_error(part, on, .{ length: 16.0 })? is .None
+    assert grip_error(part, part.skin_at(v3(0.0, 0.0, 20.0), Y_AXIS)?, .{ length: 4.0 })? == .Some(DetailError.CannotClose)
+    assert grip_error(part, part.skin_at(at, X_AXIS)?, .{ length: 4.0 })? == .Some(DetailError.NoDirection)
+    for pitch in [0.0f64, -1.0, std.f64.NAN, 11.5] { assert grip_error(part, on, .{ length: 16.0, pitch })? == .Some(DetailError.BadPitch) }
+    for pitch in [0.0005f64, 0.005] { assert grip_error(part, on, .{ length: 16.0, pitch })? == .Some(DetailError.TooFine) }
+    for length in [0.0f64, std.f64.NAN, 1.9] { assert grip_error(part, on, .{ length })? == .Some(DetailError.BadBand) }
+    assert grip_error(part, on, .{ length: 16.0, low: .RunOut(std.f64.NAN) })? == .Some(DetailError.BadBand)
+    for lean in [0.0f64, 90.0, std.f64.NAN, -30.0] { assert grip_error(part, on, .{ length: 16.0, pattern: .Diamond(lean) })? == .Some(DetailError.BadLean) }
+    for depth in [0.0f64, 0.01, std.f64.INFINITY] { assert grip_error(part, on, .{ length: 16.0, depth })? == .Some(DetailError.BadDepth) }
+    assert grip_error(part, on, .{ length: 16.0, depth: 10.0 })? == .Some(DetailError.TooDeep)
+    assert grip_error(part, on, .{ length: 16.0, wall: .Some(0.6) })? == .Some(DetailError.ThroughWall)
+    // over the end of the part, over a hole, and under a collar
+    assert grip_error(part, on, .{ length: 21.0 })? == .Some(DetailError.OffFace)
+    let drilled = cut(part, cylinder(2.0, 30.0, .{ at: v3(0.0, 0.0, 10.0), axis: X_AXIS })?)?
+    assert grip_error(drilled, on, .{ length: 16.0 })? == .Some(DetailError.OffFace)
+    let collar = union(part, cylinder(12.0, 4.0)?)?
+    assert grip_error(collar, collar.skin_at(at, Z_AXIS)?, .{ length: 16.0 })? == .Some(DetailError.Blocked)
+}

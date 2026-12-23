@@ -136,3 +136,24 @@ test "text around a steep cone gives clean meshes" {
 test "text around a cylinder gives clean meshes" {
     provide { std.sys.Host } { assert all_text_around(26.0, 26.0, 16.0, [("8SB", 9.0)])? }
 }
+
+/// Whether every pattern gives a clean file on a cylinder and a cone, with ends that run out or stay open
+fn all_grips_clean(radius: f64, pitch: f64, depth: f64) -> bool
+fails { cad.DetailError, cad.ShapeError, cad.StlError, check.StlError } {
+    let good = true
+    for (part, at) in [(cad.cylinder(radius, 20.0)?, radius), (cad.cone(radius, 1.3 * radius, 20.0)?, 1.15 * radius)] {
+        let on = part.skin_at(cad.v3(0.0, -at, 10.0), cad.Z_AXIS)?
+        for (pattern, end, length) in [(cad.GripPattern.Straight, cad.GripEnd.RunOut(3.0), 17.0f64), (.Diagonal(-40.0), .Open, 22.0),
+            (.Diagonal(25.0), .RunOut(3.0), 17.0), (.Diamond(30.0), .Open, 22.0), (.Diamond(45.0), .RunOut(3.0), 17.0)] {
+            let s = part.gripped(on, .{ pattern, pitch, depth, length, low: end, high: end })?.solid
+            if !(s.shell_count() == 1 && is_text_printable(s)?) { good = false }
+        }
+    }
+    good
+}
+
+test "a fine grip on a pin gives clean meshes" { assert all_grips_clean(4.0, 1.5, 0.4)? }
+
+test "a grip on a knob gives clean meshes" { assert all_grips_clean(18.0, 2.0, 0.6)? }
+
+test "a coarse grip on a wheel gives clean meshes" { assert all_grips_clean(60.0, 9.0, 3.0)? }
