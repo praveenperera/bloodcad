@@ -1,0 +1,1289 @@
+area	target	brepjs	module	status	blood	tests	note
+foundation	later	GeometryCleanupError	core/cleanupError	n/a			reports a failure to free WebAssembly memory
+foundation	later	GeometryCleanupError.resourceKind	core/cleanupError	n/a			reports a failure to free WebAssembly memory
+foundation	later	GeometryCleanupError(options){cause message resourceKind}	core/cleanupError	n/a			reports a failure to free WebAssembly memory
+foundation	printing	DEG2RAD	core/constants	missing			every angle in BloodCAD is in degrees, and there is no constant for radians
+foundation	later	HASH_CODE_MAX	core/constants	missing			solids have no hash code, so there is no limit for one
+foundation	printing	RAD2DEG	core/constants	missing			every angle in BloodCAD is in degrees, and there is no constant for radians
+foundation	later	createCurve2DHandle	core/curve2dHandle	n/a			wraps a raw WebAssembly pointer
+foundation	printing	as2D	core/dimensionTypes	missing			Loop and Profile are flat and Solid is not, but there is no type for both and nothing to ask
+foundation	printing	as3D	core/dimensionTypes	missing			Loop and Profile are flat and Solid is not, but there is no type for both and nothing to ask
+foundation	printing	is2D	core/dimensionTypes	missing			Loop and Profile are flat and Solid is not, but there is no type for both and nothing to ask
+foundation	printing	is3D	core/dimensionTypes	missing			Loop and Profile are flat and Solid is not, but there is no type for both and nothing to ask
+foundation	later	DisposalScope	core/disposal	n/a			frees WebAssembly memory by hand; Blood frees a solid on its own
+foundation	later	DisposalScope.register	core/disposal	n/a			frees WebAssembly memory by hand; Blood frees a solid on its own
+foundation	later	DisposalScope.track	core/disposal	n/a			frees WebAssembly memory by hand; Blood frees a solid on its own
+foundation	later	createHandle	core/disposal	n/a			frees WebAssembly memory by hand; Blood frees a solid on its own
+foundation	later	createKernelHandle	core/disposal	n/a			frees WebAssembly memory by hand; Blood frees a solid on its own
+foundation	later	getDisposalStats	core/disposal	n/a			frees WebAssembly memory by hand; Blood frees a solid on its own
+foundation	later	isLive	core/disposal	n/a			frees WebAssembly memory by hand; Blood frees a solid on its own
+foundation	later	resetDisposalStats	core/disposal	n/a			frees WebAssembly memory by hand; Blood frees a solid on its own
+foundation	later	withScope	core/disposal	n/a			frees WebAssembly memory by hand; Blood frees a solid on its own
+foundation	later	withScopeResult	core/disposal	n/a			frees WebAssembly memory by hand; Blood frees a solid on its own
+foundation	later	withScopeResultAsync	core/disposal	n/a			frees WebAssembly memory by hand; Blood frees a solid on its own
+foundation	printing	BrepErrorCode	core/errors	partial	cad.ShapeError; cad.SketchError; cad.StlError	case:foundation/box-without-width; case:foundation/flat-matrix; case:solids/fillet-too-large	every refusal has a variant to match on; there are no kinds, details or suggestions
+foundation	printing	computationError	core/errors	missing			errors are enums per part of the kernel, with no shared kind or code
+foundation	printing	ioError	core/errors	missing			errors are enums per part of the kernel, with no shared kind or code
+foundation	printing	kernelError	core/errors	missing			errors are enums per part of the kernel, with no shared kind or code
+foundation	printing	moduleInitError	core/errors	missing			errors are enums per part of the kernel, with no shared kind or code
+foundation	printing	queryError	core/errors	missing			errors are enums per part of the kernel, with no shared kind or code
+foundation	printing	sketcherStateError	core/errors	missing			errors are enums per part of the kernel, with no shared kind or code
+foundation	printing	typeCastError	core/errors	missing			errors are enums per part of the kernel, with no shared kind or code
+foundation	printing	unsupportedError	core/errors	missing			errors are enums per part of the kernel, with no shared kind or code
+foundation	printing	validationError	core/errors	missing			errors are enums per part of the kernel, with no shared kind or code
+foundation	later	fromKernelDir	core/kernelBoundary	n/a			converts JavaScript values to raw WebAssembly kernel values
+foundation	later	fromKernelPnt	core/kernelBoundary	n/a			converts JavaScript values to raw WebAssembly kernel values
+foundation	later	fromKernelVec	core/kernelBoundary	n/a			converts JavaScript values to raw WebAssembly kernel values
+foundation	later	toKernelVec	core/kernelBoundary	n/a			converts JavaScript values to raw WebAssembly kernel values
+foundation	later	withKernelDir	core/kernelBoundary	n/a			converts JavaScript values to raw WebAssembly kernel values
+foundation	later	withKernelPnt	core/kernelBoundary	n/a			converts JavaScript values to raw WebAssembly kernel values
+foundation	later	withKernelVec	core/kernelBoundary	n/a			converts JavaScript values to raw WebAssembly kernel values
+foundation	later	kernelCall	core/kernelCall	n/a			wraps raw WebAssembly kernel calls for JavaScript errors
+foundation	later	kernelCallRaw	core/kernelCall	n/a			wraps raw WebAssembly kernel calls for JavaScript errors
+foundation	later	kernelCallScoped	core/kernelCall	n/a			wraps raw WebAssembly kernel calls for JavaScript errors
+foundation	printing	createNamedPlane	core/planeOps	partial	cad.Plane.named; cad.PlaneName	case:foundation/named-planes	every name and an offset along the normal; a free origin is missing
+foundation	printing	createPlane	core/planeOps	done	cad.Plane.new; cad.Plane.facing	case:foundation/free-planes; case:foundation/plane-with-parallel-axes	without an x direction it is Plane.facing; parallel axes are refused, where brepjs returns a flat plane
+foundation	printing	makePlane	core/planeOps	missing			planes cannot be moved or tilted, only named, or made from an origin and directions
+foundation	printing	pivotPlane	core/planeOps	missing			planes cannot be moved or tilted, only named, or made from an origin and directions
+foundation	printing	resolvePlane	core/planeOps	partial	cad.Plane.named; cad.PlaneName	case:foundation/named-planes	every name and an offset along the normal; a free origin is missing
+foundation	printing	translatePlane	core/planeOps	missing			planes cannot be moved or tilted, only named, or made from an origin and directions
+foundation	later	OK	core/result	n/a			adds typed errors to JavaScript; Blood has them built in as `fails`, Result and Option
+foundation	later	ResultPipeline.then	core/result	n/a			adds typed errors to JavaScript; Blood has them built in as `fails`, Result and Option
+foundation	later	all	core/result	n/a			adds typed errors to JavaScript; Blood has them built in as `fails`, Result and Option
+foundation	later	andThen	core/result	n/a			adds typed errors to JavaScript; Blood has them built in as `fails`, Result and Option
+foundation	later	collect	core/result	n/a			adds typed errors to JavaScript; Blood has them built in as `fails`, Result and Option
+foundation	later	err	core/result	n/a			adds typed errors to JavaScript; Blood has them built in as `fails`, Result and Option
+foundation	later	flatMap	core/result	n/a			adds typed errors to JavaScript; Blood has them built in as `fails`, Result and Option
+foundation	later	flatten	core/result	n/a			adds typed errors to JavaScript; Blood has them built in as `fails`, Result and Option
+foundation	later	fromNullable	core/result	n/a			adds typed errors to JavaScript; Blood has them built in as `fails`, Result and Option
+foundation	later	isErr	core/result	n/a			adds typed errors to JavaScript; Blood has them built in as `fails`, Result and Option
+foundation	later	isOk	core/result	n/a			adds typed errors to JavaScript; Blood has them built in as `fails`, Result and Option
+foundation	later	map	core/result	n/a			adds typed errors to JavaScript; Blood has them built in as `fails`, Result and Option
+foundation	later	mapBoth	core/result	n/a			adds typed errors to JavaScript; Blood has them built in as `fails`, Result and Option
+foundation	later	mapErr	core/result	n/a			adds typed errors to JavaScript; Blood has them built in as `fails`, Result and Option
+foundation	later	match	core/result	n/a			adds typed errors to JavaScript; Blood has them built in as `fails`, Result and Option
+foundation	later	match(handlers){err ok}	core/result	n/a			adds typed errors to JavaScript; Blood has them built in as `fails`, Result and Option
+foundation	later	ok	core/result	n/a			adds typed errors to JavaScript; Blood has them built in as `fails`, Result and Option
+foundation	later	or	core/result	n/a			adds typed errors to JavaScript; Blood has them built in as `fails`, Result and Option
+foundation	later	orElse	core/result	n/a			adds typed errors to JavaScript; Blood has them built in as `fails`, Result and Option
+foundation	later	pipeline	core/result	n/a			adds typed errors to JavaScript; Blood has them built in as `fails`, Result and Option
+foundation	later	tap	core/result	n/a			adds typed errors to JavaScript; Blood has them built in as `fails`, Result and Option
+foundation	later	tapErr	core/result	n/a			adds typed errors to JavaScript; Blood has them built in as `fails`, Result and Option
+foundation	later	tryCatch	core/result	n/a			adds typed errors to JavaScript; Blood has them built in as `fails`, Result and Option
+foundation	later	tryCatchAsync	core/result	n/a			adds typed errors to JavaScript; Blood has them built in as `fails`, Result and Option
+foundation	later	unwrap	core/result	n/a			adds typed errors to JavaScript; Blood has them built in as `fails`, Result and Option
+foundation	later	unwrapErr	core/result	n/a			adds typed errors to JavaScript; Blood has them built in as `fails`, Result and Option
+foundation	later	unwrapOr	core/result	n/a			adds typed errors to JavaScript; Blood has them built in as `fails`, Result and Option
+foundation	later	unwrapOrElse	core/result	n/a			adds typed errors to JavaScript; Blood has them built in as `fails`, Result and Option
+foundation	later	zipResults	core/result	n/a			adds typed errors to JavaScript; Blood has them built in as `fails`, Result and Option
+foundation	printing	castResultShape	core/shapeTypes	missing			Solid, Loop and Profile are types of their own; faces, edges and vertices have none
+foundation	printing	castShape	core/shapeTypes	missing			Solid, Loop and Profile are types of their own; faces, edges and vertices have none
+foundation	printing	castShape3D	core/shapeTypes	missing			Solid, Loop and Profile are types of their own; faces, edges and vertices have none
+foundation	printing	createCompound	core/shapeTypes	missing			Solid, Loop and Profile are types of their own; faces, edges and vertices have none
+foundation	printing	createEdge	core/shapeTypes	missing			Solid, Loop and Profile are types of their own; faces, edges and vertices have none
+foundation	printing	createFace	core/shapeTypes	missing			Solid, Loop and Profile are types of their own; faces, edges and vertices have none
+foundation	printing	createShell	core/shapeTypes	missing			Solid, Loop and Profile are types of their own; faces, edges and vertices have none
+foundation	printing	createSolid	core/shapeTypes	missing			Solid, Loop and Profile are types of their own; faces, edges and vertices have none
+foundation	printing	createVertex	core/shapeTypes	missing			Solid, Loop and Profile are types of their own; faces, edges and vertices have none
+foundation	printing	createWire	core/shapeTypes	missing			Solid, Loop and Profile are types of their own; faces, edges and vertices have none
+foundation	printing	isCompound	core/shapeTypes	missing			Solid, Loop and Profile are types of their own; faces, edges and vertices have none
+foundation	printing	isEdge	core/shapeTypes	missing			Solid, Loop and Profile are types of their own; faces, edges and vertices have none
+foundation	printing	isFace	core/shapeTypes	missing			Solid, Loop and Profile are types of their own; faces, edges and vertices have none
+foundation	printing	isShape1D	core/shapeTypes	missing			Solid, Loop and Profile are types of their own; faces, edges and vertices have none
+foundation	printing	isShape3D	core/shapeTypes	missing			Solid, Loop and Profile are types of their own; faces, edges and vertices have none
+foundation	printing	isShell	core/shapeTypes	missing			Solid, Loop and Profile are types of their own; faces, edges and vertices have none
+foundation	printing	isSolid	core/shapeTypes	missing			Solid, Loop and Profile are types of their own; faces, edges and vertices have none
+foundation	printing	isVertex	core/shapeTypes	missing			Solid, Loop and Profile are types of their own; faces, edges and vertices have none
+foundation	printing	isWire	core/shapeTypes	missing			Solid, Loop and Profile are types of their own; faces, edges and vertices have none
+foundation	printing	getShapeKind	core/typeDiscriminants	missing			Solid, Loop and Profile are types of their own, with no common type to ask
+foundation	printing	resolveDirection	core/types	missing			X_AXIS, Y_AXIS, Z_AXIS and Direction.reversed cover the names, but no test covers them and there is no text form
+foundation	later	toVec2	core/types	n/a			accepts several JavaScript forms of a point; V2 is one type
+foundation	later	toVec3	core/types	n/a			accepts several JavaScript forms of a vector; V3 is one type
+foundation	printing	closedWire	core/validityTypes	missing			a Loop is always closed and a Solid always closed and facing out, but there are no wires, faces or shells to check
+foundation	printing	isClosedWire	core/validityTypes	missing			a Loop is always closed and a Solid always closed and facing out, but there are no wires, faces or shells to check
+foundation	printing	isManifoldShell	core/validityTypes	missing			a Loop is always closed and a Solid always closed and facing out, but there are no wires, faces or shells to check
+foundation	printing	isOrientedFace	core/validityTypes	missing			a Loop is always closed and a Solid always closed and facing out, but there are no wires, faces or shells to check
+foundation	printing	isPlanarFace	core/validityTypes	missing			a Loop is always closed and a Solid always closed and facing out, but there are no wires, faces or shells to check
+foundation	printing	isPlanarWire	core/validityTypes	missing			a Loop is always closed and a Solid always closed and facing out, but there are no wires, faces or shells to check
+foundation	printing	isValidSolid	core/validityTypes	missing			a Loop is always closed and a Solid always closed and facing out, but there are no wires, faces or shells to check
+foundation	printing	manifoldShell	core/validityTypes	missing			a Loop is always closed and a Solid always closed and facing out, but there are no wires, faces or shells to check
+foundation	printing	orientedFace	core/validityTypes	missing			a Loop is always closed and a Solid always closed and facing out, but there are no wires, faces or shells to check
+foundation	printing	planarFace	core/validityTypes	missing			a Loop is always closed and a Solid always closed and facing out, but there are no wires, faces or shells to check
+foundation	printing	planarWire	core/validityTypes	missing			a Loop is always closed and a Solid always closed and facing out, but there are no wires, faces or shells to check
+foundation	printing	validSolid	core/validityTypes	missing			a Loop is always closed and a Solid always closed and facing out, but there are no wires, faces or shells to check
+foundation	printing	vecAdd	core/vecOps	done	cad.V3.plus	case:foundation/vector-arithmetic	
+foundation	printing	vecAngle	core/vecOps	missing			no function for the angle between two vectors
+foundation	printing	vecCross	core/vecOps	done	cad.V3.cross	case:foundation/vector-arithmetic	
+foundation	printing	vecDistance	core/vecOps	missing			no function; V3.minus and then V3.len give it
+foundation	printing	vecDot	core/vecOps	done	cad.V3.dot	case:foundation/vector-arithmetic	
+foundation	printing	vecEquals	core/vecOps	missing			no comparison with a tolerance
+foundation	printing	vecIsZero	core/vecOps	missing			no test for a zero vector
+foundation	printing	vecLength	core/vecOps	done	cad.V3.len	case:foundation/vector-arithmetic	
+foundation	printing	vecLengthSq	core/vecOps	missing			no function; V3.dot with itself gives it
+foundation	printing	vecNegate	core/vecOps	missing			no function; V3.times(-1.0) gives it
+foundation	printing	vecNormalize	core/vecOps	done	cad.Direction.new; cad.Direction.vector	case:foundation/vector-arithmetic; case:foundation/direction-of-nothing	a vector without length is refused, where brepjs returns it
+foundation	printing	vecProjectToPlane	core/vecOps	missing			no projection onto a plane
+foundation	printing	vecRepr	core/vecOps	missing			no text form
+foundation	printing	vecRotate	core/vecOps	done	cad.Affine.turn; cad.Affine.vector	case:foundation/vector-arithmetic	in degrees
+foundation	printing	vecScale	core/vecOps	done	cad.V3.times	case:foundation/vector-arithmetic	
+foundation	printing	vecSub	core/vecOps	done	cad.V3.minus	case:foundation/vector-arithmetic	
+foundation	later	BrepkitAdapter	kernel/brepkit/brepkitAdapter	n/a			wraps a WebAssembly kernel
+foundation	later	DEFAULT_CAPABILITIES	kernel/capabilities	n/a			describes interchangeable WebAssembly kernels
+foundation	later	EXACT_BREP_CAPABILITIES	kernel/capabilities	n/a			describes interchangeable WebAssembly kernels
+foundation	later	getKernel	kernel/index	n/a			loads and chooses WebAssembly kernels; BloodCAD has one kernel, written in Blood
+foundation	later	getKernelCapabilities	kernel/index	n/a			loads and chooses WebAssembly kernels; BloodCAD has one kernel, written in Blood
+foundation	later	getKernelTier	kernel/index	n/a			loads and chooses WebAssembly kernels; BloodCAD has one kernel, written in Blood
+foundation	later	init	kernel/index	n/a			loads and chooses WebAssembly kernels; BloodCAD has one kernel, written in Blood
+foundation	later	initFromManifold	kernel/index	n/a			loads and chooses WebAssembly kernels; BloodCAD has one kernel, written in Blood
+foundation	later	initFromOC	kernel/index	n/a			loads and chooses WebAssembly kernels; BloodCAD has one kernel, written in Blood
+foundation	later	prewarm	kernel/index	n/a			loads and chooses WebAssembly kernels; BloodCAD has one kernel, written in Blood
+foundation	later	registerKernel	kernel/index	n/a			loads and chooses WebAssembly kernels; BloodCAD has one kernel, written in Blood
+foundation	later	registerKernelTier	kernel/index	n/a			loads and chooses WebAssembly kernels; BloodCAD has one kernel, written in Blood
+foundation	later	withKernel	kernel/index	n/a			loads and chooses WebAssembly kernels; BloodCAD has one kernel, written in Blood
+foundation	later	withTier	kernel/index	n/a			loads and chooses WebAssembly kernels; BloodCAD has one kernel, written in Blood
+foundation	later	OcctWasmAdapter	kernel/occtWasm/occtWasmAdapter	n/a			wraps a WebAssembly kernel
+foundation	later	getPerformanceStats	kernel/perfStats	missing			no counts or timings
+foundation	later	resetPerformanceStats	kernel/perfStats	missing			no counts or timings
+foundation	later	BrepBugError	utils/bug	n/a			JavaScript exception for internal faults; Blood traps
+foundation	later	BrepBugError.location	utils/bug	n/a			JavaScript exception for internal faults; Blood traps
+foundation	later	bug	utils/bug	n/a			JavaScript exception for internal faults; Blood traps
+foundation	later	isBatchRequest	worker/protocol	n/a			messages between a browser page and a Web Worker
+foundation	later	isDisposeRequest	worker/protocol	n/a			messages between a browser page and a Web Worker
+foundation	later	isErrorResponse	worker/protocol	n/a			messages between a browser page and a Web Worker
+foundation	later	isInitRequest	worker/protocol	n/a			messages between a browser page and a Web Worker
+foundation	later	isOperationRequest	worker/protocol	n/a			messages between a browser page and a Web Worker
+foundation	later	isSuccessResponse	worker/protocol	n/a			messages between a browser page and a Web Worker
+foundation	later	createTaskQueue	worker/taskQueue	n/a			queue for a Web Worker
+foundation	later	dequeueTask	worker/taskQueue	n/a			queue for a Web Worker
+foundation	later	enqueueTask	worker/taskQueue	n/a			queue for a Web Worker
+foundation	later	isQueueEmpty	worker/taskQueue	n/a			queue for a Web Worker
+foundation	later	pendingCount	worker/taskQueue	n/a			queue for a Web Worker
+foundation	later	rejectAll	worker/taskQueue	n/a			queue for a Web Worker
+foundation	later	WorkerClient.execute	worker/workerClient	n/a			runs WebAssembly kernels in a Web Worker
+foundation	later	WorkerClient.executeBatch	worker/workerClient	n/a			runs WebAssembly kernels in a Web Worker
+foundation	later	WorkerClient.init	worker/workerClient	n/a			runs WebAssembly kernels in a Web Worker
+foundation	later	WorkerClientOptions{wasmUrl worker}	worker/workerClient	n/a			runs WebAssembly kernels in a Web Worker
+foundation	later	createWorkerClient	worker/workerClient	n/a			runs WebAssembly kernels in a Web Worker
+foundation	later	createOperationRegistry	worker/workerHandler	n/a			runs WebAssembly kernels in a Web Worker
+foundation	later	createWorkerHandler	worker/workerHandler	n/a			runs WebAssembly kernels in a Web Worker
+foundation	later	registerHandler	worker/workerHandler	n/a			runs WebAssembly kernels in a Web Worker
+foundation	later	WorkerPool.execute	worker/workerPool	n/a			runs WebAssembly kernels in Web Workers
+foundation	later	WorkerPool.executeBatch	worker/workerPool	n/a			runs WebAssembly kernels in Web Workers
+foundation	later	WorkerPool.inFlight	worker/workerPool	n/a			runs WebAssembly kernels in Web Workers
+foundation	later	WorkerPool.init	worker/workerPool	n/a			runs WebAssembly kernels in Web Workers
+foundation	later	WorkerPoolOptions{wasmUrl workers}	worker/workerPool	n/a			runs WebAssembly kernels in Web Workers
+foundation	later	createWorkerPool	worker/workerPool	n/a			runs WebAssembly kernels in Web Workers
+curves-2d	printing	BaseSketcher2d	2d/blueprints/baseSketcher2d	missing			Path has only lines, tangent arcs and arcs through a point, all to absolute points
+curves-2d	printing	BaseSketcher2d.bezierCurveTo	2d/blueprints/baseSketcher2d	missing			Path has only lines, tangent arcs and arcs through a point, all to absolute points
+curves-2d	printing	BaseSketcher2d.bulgeArc	2d/blueprints/baseSketcher2d	missing			Path has only lines, tangent arcs and arcs through a point, all to absolute points
+curves-2d	printing	BaseSketcher2d.bulgeArcTo	2d/blueprints/baseSketcher2d	missing			Path has only lines, tangent arcs and arcs through a point, all to absolute points
+curves-2d	printing	BaseSketcher2d.cubicBezierCurveTo	2d/blueprints/baseSketcher2d	missing			Path has only lines, tangent arcs and arcs through a point, all to absolute points
+curves-2d	printing	BaseSketcher2d.customCorner	2d/blueprints/baseSketcher2d	missing			Path has only lines, tangent arcs and arcs through a point, all to absolute points
+curves-2d	printing	BaseSketcher2d.ellipse	2d/blueprints/baseSketcher2d	missing			Path has only lines, tangent arcs and arcs through a point, all to absolute points
+curves-2d	printing	BaseSketcher2d.ellipseTo	2d/blueprints/baseSketcher2d	missing			Path has only lines, tangent arcs and arcs through a point, all to absolute points
+curves-2d	printing	BaseSketcher2d.hBulgeArc	2d/blueprints/baseSketcher2d	missing			Path has only lines, tangent arcs and arcs through a point, all to absolute points
+curves-2d	printing	BaseSketcher2d.hLine	2d/blueprints/baseSketcher2d	missing			Path has only lines, tangent arcs and arcs through a point, all to absolute points
+curves-2d	printing	BaseSketcher2d.hLineTo	2d/blueprints/baseSketcher2d	missing			Path has only lines, tangent arcs and arcs through a point, all to absolute points
+curves-2d	printing	BaseSketcher2d.hSagittaArc	2d/blueprints/baseSketcher2d	missing			Path has only lines, tangent arcs and arcs through a point, all to absolute points
+curves-2d	printing	BaseSketcher2d.halfEllipse	2d/blueprints/baseSketcher2d	missing			Path has only lines, tangent arcs and arcs through a point, all to absolute points
+curves-2d	printing	BaseSketcher2d.halfEllipseTo	2d/blueprints/baseSketcher2d	missing			Path has only lines, tangent arcs and arcs through a point, all to absolute points
+curves-2d	printing	BaseSketcher2d.line	2d/blueprints/baseSketcher2d	missing			Path has only lines, tangent arcs and arcs through a point, all to absolute points
+curves-2d	printing	BaseSketcher2d.lineTo	2d/blueprints/baseSketcher2d	done	cad.Path.line_to	case:curves-2d/polygon; case:curves-2d/infinite-corner	
+curves-2d	printing	BaseSketcher2d.movePointerTo	2d/blueprints/baseSketcher2d	missing			Path has only lines, tangent arcs and arcs through a point, all to absolute points
+curves-2d	printing	BaseSketcher2d.penAngle	2d/blueprints/baseSketcher2d	missing			Path has only lines, tangent arcs and arcs through a point, all to absolute points
+curves-2d	printing	BaseSketcher2d.penPosition	2d/blueprints/baseSketcher2d	missing			Path has only lines, tangent arcs and arcs through a point, all to absolute points
+curves-2d	printing	BaseSketcher2d.polarLine	2d/blueprints/baseSketcher2d	missing			Path has only lines, tangent arcs and arcs through a point, all to absolute points
+curves-2d	printing	BaseSketcher2d.polarLineTo	2d/blueprints/baseSketcher2d	missing			Path has only lines, tangent arcs and arcs through a point, all to absolute points
+curves-2d	printing	BaseSketcher2d.quadraticBezierCurveTo	2d/blueprints/baseSketcher2d	missing			Path has only lines, tangent arcs and arcs through a point, all to absolute points
+curves-2d	printing	BaseSketcher2d.sagittaArc	2d/blueprints/baseSketcher2d	missing			Path has only lines, tangent arcs and arcs through a point, all to absolute points
+curves-2d	printing	BaseSketcher2d.sagittaArcTo	2d/blueprints/baseSketcher2d	missing			Path has only lines, tangent arcs and arcs through a point, all to absolute points
+curves-2d	printing	BaseSketcher2d.smoothSpline	2d/blueprints/baseSketcher2d	missing			Path has only lines, tangent arcs and arcs through a point, all to absolute points
+curves-2d	printing	BaseSketcher2d.smoothSplineTo	2d/blueprints/baseSketcher2d	missing			Path has only lines, tangent arcs and arcs through a point, all to absolute points
+curves-2d	printing	BaseSketcher2d.tangentArc	2d/blueprints/baseSketcher2d	missing			Path has only lines, tangent arcs and arcs through a point, all to absolute points
+curves-2d	printing	BaseSketcher2d.tangentArcTo	2d/blueprints/baseSketcher2d	done	cad.Path.tangent_arc_to	case:curves-2d/tangent-arc; case:curves-2d/tangent-arc-first; case:curves-2d/tangent-arc-straight-on	an end point straight ahead is refused, where brepjs draws the line
+curves-2d	printing	BaseSketcher2d.tangentLine	2d/blueprints/baseSketcher2d	missing			Path has only lines, tangent arcs and arcs through a point, all to absolute points
+curves-2d	printing	BaseSketcher2d.threePointsArc	2d/blueprints/baseSketcher2d	missing			Path has only lines, tangent arcs and arcs through a point, all to absolute points
+curves-2d	printing	BaseSketcher2d.threePointsArcTo	2d/blueprints/baseSketcher2d	done	cad.Path.arc_through	case:curves-2d/three-point-arc; case:curves-2d/arc-through-a-line	the middle point comes first; three points on a line are refused, where brepjs draws the line
+curves-2d	printing	BaseSketcher2d.vBulgeArc	2d/blueprints/baseSketcher2d	missing			Path has only lines, tangent arcs and arcs through a point, all to absolute points
+curves-2d	printing	BaseSketcher2d.vLine	2d/blueprints/baseSketcher2d	missing			Path has only lines, tangent arcs and arcs through a point, all to absolute points
+curves-2d	printing	BaseSketcher2d.vLineTo	2d/blueprints/baseSketcher2d	missing			Path has only lines, tangent arcs and arcs through a point, all to absolute points
+curves-2d	printing	BaseSketcher2d.vSagittaArc	2d/blueprints/baseSketcher2d	missing			Path has only lines, tangent arcs and arcs through a point, all to absolute points
+curves-2d	printing	Blueprint	2d/blueprints/blueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	printing	Blueprint.boundingBox	2d/blueprints/blueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	printing	Blueprint.clone	2d/blueprints/blueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	printing	Blueprint.curves	2d/blueprints/blueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	printing	Blueprint.firstPoint	2d/blueprints/blueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	printing	Blueprint.intersects	2d/blueprints/blueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	printing	Blueprint.isClosed	2d/blueprints/blueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	printing	Blueprint.isInside	2d/blueprints/blueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	printing	Blueprint.lastPoint	2d/blueprints/blueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	printing	Blueprint.mirror	2d/blueprints/blueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	printing	Blueprint.orientation	2d/blueprints/blueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	printing	Blueprint.punchHole	2d/blueprints/blueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	printing	Blueprint.punchHole(options){draftAngle height origin}	2d/blueprints/blueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	later	Blueprint.repr	2d/blueprints/blueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	printing	Blueprint.rotate	2d/blueprints/blueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	printing	Blueprint.scale	2d/blueprints/blueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	printing	Blueprint.sketchOnFace	2d/blueprints/blueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	printing	Blueprint.sketchOnPlane	2d/blueprints/blueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	printing	Blueprint.stretch	2d/blueprints/blueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	later	Blueprint.toSVG	2d/blueprints/blueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	later	Blueprint.toSVGPath	2d/blueprints/blueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	later	Blueprint.toSVGPathD	2d/blueprints/blueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	later	Blueprint.toSVGPaths	2d/blueprints/blueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	later	Blueprint.toSVGViewBox	2d/blueprints/blueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	printing	Blueprint.translate	2d/blueprints/blueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	printing	createBlueprint	2d/blueprints/blueprintFns	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	printing	createCompoundBlueprint	2d/blueprints/blueprintFns	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	printing	getBounds2D	2d/blueprints/blueprintFns	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	printing	getOrientation2D	2d/blueprints/blueprintFns	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	printing	isInside2D	2d/blueprints/blueprintFns	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	printing	mirror2D	2d/blueprints/blueprintFns	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	printing	rotate2D	2d/blueprints/blueprintFns	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	printing	scale2D	2d/blueprints/blueprintFns	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	printing	sketchOnFace2D	2d/blueprints/blueprintFns	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	printing	sketchOnPlane2D	2d/blueprints/blueprintFns	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	printing	stretch2D	2d/blueprints/blueprintFns	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	printing	toSVGPathD	2d/blueprints/blueprintFns	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	printing	translate2D	2d/blueprints/blueprintFns	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	printing	Drawing.offset(offsetConfig){lineJoinType}	2d/blueprints/blueprintOffset	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	printing	BlueprintSketcher	2d/blueprints/blueprintSketcher	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	printing	BlueprintSketcher.close	2d/blueprints/blueprintSketcher	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	printing	BlueprintSketcher.closeWithCustomCorner	2d/blueprints/blueprintSketcher	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	printing	BlueprintSketcher.closeWithMirror	2d/blueprints/blueprintSketcher	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	printing	BlueprintSketcher.done	2d/blueprints/blueprintSketcher	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	printing	Blueprints	2d/blueprints/blueprints	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	printing	Blueprints.blueprints	2d/blueprints/blueprints	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	printing	Blueprints.boundingBox	2d/blueprints/blueprints	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	printing	Blueprints.clone	2d/blueprints/blueprints	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	printing	Blueprints.mirror	2d/blueprints/blueprints	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	printing	Blueprints.punchHole	2d/blueprints/blueprints	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	printing	Blueprints.punchHole(options){draftAngle height origin}	2d/blueprints/blueprints	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	later	Blueprints.repr	2d/blueprints/blueprints	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	printing	Blueprints.rotate	2d/blueprints/blueprints	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	printing	Blueprints.scale	2d/blueprints/blueprints	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	printing	Blueprints.sketchOnFace	2d/blueprints/blueprints	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	printing	Blueprints.sketchOnPlane	2d/blueprints/blueprints	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	printing	Blueprints.stretch	2d/blueprints/blueprints	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	later	Blueprints.toSVG	2d/blueprints/blueprints	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	later	Blueprints.toSVGPaths	2d/blueprints/blueprints	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	later	Blueprints.toSVGViewBox	2d/blueprints/blueprints	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	printing	Blueprints.translate	2d/blueprints/blueprints	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	printing	cut2D	2d/blueprints/boolean2D	missing			outlines cannot be combined before they become solids, only given holes that lie inside
+curves-2d	printing	fuse2D	2d/blueprints/boolean2D	missing			outlines cannot be combined before they become solids, only given holes that lie inside
+curves-2d	printing	intersect2D	2d/blueprints/boolean2D	missing			outlines cannot be combined before they become solids, only given holes that lie inside
+curves-2d	printing	cutBlueprints	2d/blueprints/booleanOperations	missing			outlines cannot be combined before they become solids, only given holes that lie inside
+curves-2d	printing	fuseBlueprints	2d/blueprints/booleanOperations	missing			outlines cannot be combined before they become solids, only given holes that lie inside
+curves-2d	printing	intersectBlueprints	2d/blueprints/booleanOperations	missing			outlines cannot be combined before they become solids, only given holes that lie inside
+curves-2d	printing	polysidesBlueprint	2d/blueprints/cannedBlueprints	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	printing	roundedRectangleBlueprint	2d/blueprints/cannedBlueprints	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	printing	roundedRectangleBlueprint(r){rx ry}	2d/blueprints/cannedBlueprints	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	printing	CompoundBlueprint	2d/blueprints/compoundBlueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	printing	CompoundBlueprint.blueprints	2d/blueprints/compoundBlueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	printing	CompoundBlueprint.boundingBox	2d/blueprints/compoundBlueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	printing	CompoundBlueprint.clone	2d/blueprints/compoundBlueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	printing	CompoundBlueprint.mirror	2d/blueprints/compoundBlueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	printing	CompoundBlueprint.punchHole	2d/blueprints/compoundBlueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	printing	CompoundBlueprint.punchHole(options){draftAngle height origin}	2d/blueprints/compoundBlueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	later	CompoundBlueprint.repr	2d/blueprints/compoundBlueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	printing	CompoundBlueprint.rotate	2d/blueprints/compoundBlueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	printing	CompoundBlueprint.scale	2d/blueprints/compoundBlueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	printing	CompoundBlueprint.sketchOnFace	2d/blueprints/compoundBlueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	printing	CompoundBlueprint.sketchOnPlane	2d/blueprints/compoundBlueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	printing	CompoundBlueprint.stretch	2d/blueprints/compoundBlueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	later	CompoundBlueprint.toSVG	2d/blueprints/compoundBlueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	later	CompoundBlueprint.toSVGGroup	2d/blueprints/compoundBlueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	later	CompoundBlueprint.toSVGPaths	2d/blueprints/compoundBlueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	later	CompoundBlueprint.toSVGViewBox	2d/blueprints/compoundBlueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	printing	CompoundBlueprint.translate	2d/blueprints/compoundBlueprint	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	printing	BaseSketcher2d.smoothSpline(splineConfig){endFactor endTangent startFactor startTangent}	2d/blueprints/genericSketcher	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	printing	BaseSketcher2d.smoothSplineTo(config){endFactor endTangent startFactor startTangent}	2d/blueprints/genericSketcher	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	printing	organiseBlueprints	2d/blueprints/lib	missing			Loop and Profile have an area, moves, holes and an inset, but not this
+curves-2d	printing	BSpline2dOptions{continuity degMax degMin smoothing tolerance}	2d/curve2dGeometryFns	missing			Curve has end points, a reversal and a point and direction along it, but not this; only lines and arcs exist
+curves-2d	printing	Ellipse2dOptions{sense xDir}	2d/curve2dGeometryFns	missing			Curve has end points, a reversal and a point and direction along it, but not this; only lines and arcs exist
+curves-2d	printing	arc2d	2d/curve2dGeometryFns	missing			Curve has end points, a reversal and a point and direction along it, but not this; only lines and arcs exist
+curves-2d	printing	arc2dTangent	2d/curve2dGeometryFns	missing			Curve has end points, a reversal and a point and direction along it, but not this; only lines and arcs exist
+curves-2d	printing	bezier2d	2d/curve2dGeometryFns	missing			Curve has end points, a reversal and a point and direction along it, but not this; only lines and arcs exist
+curves-2d	printing	boundsCurve2d	2d/curve2dGeometryFns	missing			Curve has end points, a reversal and a point and direction along it, but not this; only lines and arcs exist
+curves-2d	printing	bspline2d	2d/curve2dGeometryFns	missing			Curve has end points, a reversal and a point and direction along it, but not this; only lines and arcs exist
+curves-2d	printing	circle2d	2d/curve2dGeometryFns	missing			Curve has end points, a reversal and a point and direction along it, but not this; only lines and arcs exist
+curves-2d	printing	copyCurve2d	2d/curve2dGeometryFns	missing			Curve has end points, a reversal and a point and direction along it, but not this; only lines and arcs exist
+curves-2d	printing	distanceBetweenCurves2d	2d/curve2dGeometryFns	missing			Curve has end points, a reversal and a point and direction along it, but not this; only lines and arcs exist
+curves-2d	printing	distanceBetweenCurves2d(bounds1){first last}	2d/curve2dGeometryFns	missing			Curve has end points, a reversal and a point and direction along it, but not this; only lines and arcs exist
+curves-2d	printing	distanceBetweenCurves2d(bounds2){first last}	2d/curve2dGeometryFns	missing			Curve has end points, a reversal and a point and direction along it, but not this; only lines and arcs exist
+curves-2d	printing	ellipse2d	2d/curve2dGeometryFns	missing			Curve has end points, a reversal and a point and direction along it, but not this; only lines and arcs exist
+curves-2d	printing	ellipseArc2d	2d/curve2dGeometryFns	missing			Curve has end points, a reversal and a point and direction along it, but not this; only lines and arcs exist
+curves-2d	printing	evaluateCurve2d	2d/curve2dGeometryFns	missing			Curve has end points, a reversal and a point and direction along it, but not this; only lines and arcs exist
+curves-2d	printing	extractCurve2dFromEdge	2d/curve2dGeometryFns	missing			Curve has end points, a reversal and a point and direction along it, but not this; only lines and arcs exist
+curves-2d	printing	intersectCurves2d	2d/curve2dGeometryFns	missing			Curve has end points, a reversal and a point and direction along it, but not this; only lines and arcs exist
+curves-2d	printing	liftCurve2dToPlane	2d/curve2dGeometryFns	missing			Curve has end points, a reversal and a point and direction along it, but not this; only lines and arcs exist
+curves-2d	printing	line2d	2d/curve2dGeometryFns	missing			Curve has end points, a reversal and a point and direction along it, but not this; only lines and arcs exist
+curves-2d	printing	mirrorCurve2d	2d/curve2dGeometryFns	missing			Curve has end points, a reversal and a point and direction along it, but not this; only lines and arcs exist
+curves-2d	printing	mirrorCurve2dAcrossAxis	2d/curve2dGeometryFns	missing			Curve has end points, a reversal and a point and direction along it, but not this; only lines and arcs exist
+curves-2d	printing	offsetCurve2d	2d/curve2dGeometryFns	missing			Curve has end points, a reversal and a point and direction along it, but not this; only lines and arcs exist
+curves-2d	printing	projectPointOnCurve2d	2d/curve2dGeometryFns	missing			Curve has end points, a reversal and a point and direction along it, but not this; only lines and arcs exist
+curves-2d	printing	rotateCurve2d	2d/curve2dGeometryFns	missing			Curve has end points, a reversal and a point and direction along it, but not this; only lines and arcs exist
+curves-2d	printing	scaleCurve2d	2d/curve2dGeometryFns	missing			Curve has end points, a reversal and a point and direction along it, but not this; only lines and arcs exist
+curves-2d	printing	splitCurve2d	2d/curve2dGeometryFns	missing			Curve has end points, a reversal and a point and direction along it, but not this; only lines and arcs exist
+curves-2d	printing	tangentCurve2d	2d/curve2dGeometryFns	missing			Curve has end points, a reversal and a point and direction along it, but not this; only lines and arcs exist
+curves-2d	printing	translateCurve2d	2d/curve2dGeometryFns	missing			Curve has end points, a reversal and a point and direction along it, but not this; only lines and arcs exist
+curves-2d	printing	trimCurve2d	2d/curve2dGeometryFns	missing			Curve has end points, a reversal and a point and direction along it, but not this; only lines and arcs exist
+curves-2d	printing	typeCurve2d	2d/curve2dGeometryFns	missing			Curve has end points, a reversal and a point and direction along it, but not this; only lines and arcs exist
+curves-2d	printing	Drawing.approximate(options){continuity maxSegments tolerance}	2d/lib/approximations	missing			Curve has end points, a reversal and a point and direction along it, and no test compares them; there is no 2D box
+curves-2d	printing	BoundingBox2d	2d/lib/boundingBox2d	missing			Curve has end points, a reversal and a point and direction along it, and no test compares them; there is no 2D box
+curves-2d	printing	BoundingBox2d.add	2d/lib/boundingBox2d	missing			Curve has end points, a reversal and a point and direction along it, and no test compares them; there is no 2D box
+curves-2d	printing	BoundingBox2d.bounds	2d/lib/boundingBox2d	missing			Curve has end points, a reversal and a point and direction along it, and no test compares them; there is no 2D box
+curves-2d	printing	BoundingBox2d.center	2d/lib/boundingBox2d	missing			Curve has end points, a reversal and a point and direction along it, and no test compares them; there is no 2D box
+curves-2d	printing	BoundingBox2d.containsPoint	2d/lib/boundingBox2d	missing			Curve has end points, a reversal and a point and direction along it, and no test compares them; there is no 2D box
+curves-2d	printing	BoundingBox2d.height	2d/lib/boundingBox2d	missing			Curve has end points, a reversal and a point and direction along it, and no test compares them; there is no 2D box
+curves-2d	printing	BoundingBox2d.isOut	2d/lib/boundingBox2d	missing			Curve has end points, a reversal and a point and direction along it, and no test compares them; there is no 2D box
+curves-2d	printing	BoundingBox2d.outsidePoint	2d/lib/boundingBox2d	missing			Curve has end points, a reversal and a point and direction along it, and no test compares them; there is no 2D box
+curves-2d	later	BoundingBox2d.repr	2d/lib/boundingBox2d	missing			Curve has end points, a reversal and a point and direction along it, and no test compares them; there is no 2D box
+curves-2d	printing	BoundingBox2d.width	2d/lib/boundingBox2d	missing			Curve has end points, a reversal and a point and direction along it, and no test compares them; there is no 2D box
+curves-2d	printing	Curve2D	2d/lib/curve2D	missing			Curve has end points, a reversal and a point and direction along it, and no test compares them; there is no 2D box
+curves-2d	printing	Curve2D.boundingBox	2d/lib/curve2D	missing			Curve has end points, a reversal and a point and direction along it, and no test compares them; there is no 2D box
+curves-2d	printing	Curve2D.clone	2d/lib/curve2D	missing			Curve has end points, a reversal and a point and direction along it, and no test compares them; there is no 2D box
+curves-2d	printing	Curve2D.distanceFrom	2d/lib/curve2D	missing			Curve has end points, a reversal and a point and direction along it, and no test compares them; there is no 2D box
+curves-2d	printing	Curve2D.firstParameter	2d/lib/curve2D	missing			Curve has end points, a reversal and a point and direction along it, and no test compares them; there is no 2D box
+curves-2d	printing	Curve2D.firstPoint	2d/lib/curve2D	missing			Curve has end points, a reversal and a point and direction along it, and no test compares them; there is no 2D box
+curves-2d	printing	Curve2D.geomType	2d/lib/curve2D	missing			Curve has end points, a reversal and a point and direction along it, and no test compares them; there is no 2D box
+curves-2d	printing	Curve2D.isOnCurve	2d/lib/curve2D	missing			Curve has end points, a reversal and a point and direction along it, and no test compares them; there is no 2D box
+curves-2d	printing	Curve2D.lastParameter	2d/lib/curve2D	missing			Curve has end points, a reversal and a point and direction along it, and no test compares them; there is no 2D box
+curves-2d	printing	Curve2D.lastPoint	2d/lib/curve2D	missing			Curve has end points, a reversal and a point and direction along it, and no test compares them; there is no 2D box
+curves-2d	printing	Curve2D.parameter	2d/lib/curve2D	missing			Curve has end points, a reversal and a point and direction along it, and no test compares them; there is no 2D box
+curves-2d	later	Curve2D.repr	2d/lib/curve2D	missing			Curve has end points, a reversal and a point and direction along it, and no test compares them; there is no 2D box
+curves-2d	printing	Curve2D.reverse	2d/lib/curve2D	missing			Curve has end points, a reversal and a point and direction along it, and no test compares them; there is no 2D box
+curves-2d	later	Curve2D.serialize	2d/lib/curve2D	missing			Curve has end points, a reversal and a point and direction along it, and no test compares them; there is no 2D box
+curves-2d	printing	Curve2D.splitAt	2d/lib/curve2D	missing			Curve has end points, a reversal and a point and direction along it, and no test compares them; there is no 2D box
+curves-2d	printing	Curve2D.tangentAt	2d/lib/curve2D	missing			Curve has end points, a reversal and a point and direction along it, and no test compares them; there is no 2D box
+curves-2d	printing	Curve2D.value	2d/lib/curve2D	missing			Curve has end points, a reversal and a point and direction along it, and no test compares them; there is no 2D box
+curves-2d	printing	curve2dBoundingBox	2d/lib/curve2dFns	missing			Curve has end points, a reversal and a point and direction along it, and no test compares them; there is no 2D box
+curves-2d	printing	curve2dDistanceFrom	2d/lib/curve2dFns	missing			Curve has end points, a reversal and a point and direction along it, and no test compares them; there is no 2D box
+curves-2d	printing	curve2dFirstPoint	2d/lib/curve2dFns	missing			Curve has end points, a reversal and a point and direction along it, and no test compares them; there is no 2D box
+curves-2d	printing	curve2dIsOnCurve	2d/lib/curve2dFns	missing			Curve has end points, a reversal and a point and direction along it, and no test compares them; there is no 2D box
+curves-2d	printing	curve2dLastPoint	2d/lib/curve2dFns	missing			Curve has end points, a reversal and a point and direction along it, and no test compares them; there is no 2D box
+curves-2d	printing	curve2dParameter	2d/lib/curve2dFns	missing			Curve has end points, a reversal and a point and direction along it, and no test compares them; there is no 2D box
+curves-2d	printing	curve2dSplitAt	2d/lib/curve2dFns	missing			Curve has end points, a reversal and a point and direction along it, and no test compares them; there is no 2D box
+curves-2d	printing	curve2dTangentAt	2d/lib/curve2dFns	missing			Curve has end points, a reversal and a point and direction along it, and no test compares them; there is no 2D box
+curves-2d	printing	reverseCurve	2d/lib/curve2dFns	missing			Curve has end points, a reversal and a point and direction along it, and no test compares them; there is no 2D box
+curves-2d	printing	BlueprintContourOptions{tolerance}	sketching/blueprintContourFns	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
+curves-2d	printing	blueprintToContour	sketching/blueprintContourFns	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
+curves-2d	printing	polysideInnerRadius	sketching/cannedSketches	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
+curves-2d	printing	sketchCircle	sketching/cannedSketches	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
+curves-2d	printing	sketchCircle(planeConfig){origin plane}	sketching/cannedSketches	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
+curves-2d	printing	sketchEllipse	sketching/cannedSketches	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
+curves-2d	printing	sketchEllipse(planeConfig){origin plane}	sketching/cannedSketches	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
+curves-2d	printing	sketchFaceOffset	sketching/cannedSketches	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
+curves-2d	printing	sketchHelix	sketching/cannedSketches	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
+curves-2d	printing	sketchParametricFunction	sketching/cannedSketches	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
+curves-2d	printing	sketchParametricFunction(options){pointsCount start stop}	sketching/cannedSketches	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
+curves-2d	printing	sketchParametricFunction(planeConfig){origin plane}	sketching/cannedSketches	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
+curves-2d	printing	sketchPolysides	sketching/cannedSketches	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
+curves-2d	printing	sketchPolysides(planeConfig){origin plane}	sketching/cannedSketches	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
+curves-2d	printing	sketchRectangle	sketching/cannedSketches	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
+curves-2d	printing	sketchRectangle(planeConfig){origin plane}	sketching/cannedSketches	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
+curves-2d	printing	sketchRoundedRectangle	sketching/cannedSketches	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
+curves-2d	printing	sketchRoundedRectangle(planeConfig){origin plane}	sketching/cannedSketches	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
+curves-2d	printing	sketchRoundedRectangle(r){rx ry}	sketching/cannedSketches	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
+curves-2d	printing	CompoundSketch	sketching/compoundSketch	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
+curves-2d	printing	CompoundSketch.extrude	sketching/compoundSketch	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
+curves-2d	printing	CompoundSketch.extrude(config){extrusionDirection extrusionProfile origin twistAngle}	sketching/compoundSketch	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
+curves-2d	printing	CompoundSketch.face	sketching/compoundSketch	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
+curves-2d	printing	CompoundSketch.innerSketches	sketching/compoundSketch	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
+curves-2d	printing	CompoundSketch.loftWith	sketching/compoundSketch	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
+curves-2d	printing	CompoundSketch.outerSketch	sketching/compoundSketch	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
+curves-2d	printing	CompoundSketch.revolve	sketching/compoundSketch	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
+curves-2d	printing	CompoundSketch.revolve(config){origin}	sketching/compoundSketch	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
+curves-2d	printing	CompoundSketch.sketches	sketching/compoundSketch	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
+curves-2d	printing	CompoundSketch.sweepSketch	sketching/compoundSketch	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
+curves-2d	printing	CompoundSketch.wires	sketching/compoundSketch	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
+curves-2d	printing	drawingChamfer	sketching/drawFns	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
+curves-2d	printing	drawingCut	sketching/drawFns	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
+curves-2d	printing	drawingFillet	sketching/drawFns	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
+curves-2d	printing	drawingFuse	sketching/drawFns	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
+curves-2d	printing	drawingIntersect	sketching/drawFns	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
+curves-2d	printing	drawingToSketchOnPlane	sketching/drawFns	missing			a profile goes onto a plane through a loft Section, or by moving the finished solid with Affine.onto
+curves-2d	printing	mirrorDrawing	sketching/drawFns	missing			no function for it; an Affine2 with its own columns can mirror an outline
+curves-2d	printing	rotateDrawing	sketching/drawFns	partial	cad.Affine2.turn; cad.Loop.moved	case:curves-2d/moved-outline	only around the origin; a center is missing
+curves-2d	printing	scaleDrawing	sketching/drawFns	missing			no function for it; an Affine2 with its own columns can scale an outline
+curves-2d	printing	translateDrawing	sketching/drawFns	done	cad.Affine2.shift; cad.Loop.moved	case:curves-2d/moved-outline	
+curves-2d	printing	Drawing	sketching/drawing	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
+curves-2d	printing	Drawing.approximate	sketching/drawing	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
+curves-2d	printing	Drawing.blueprint	sketching/drawing	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
+curves-2d	printing	Drawing.boundingBox	sketching/drawing	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
+curves-2d	printing	Drawing.chamfer	sketching/drawing	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
+curves-2d	printing	Drawing.clone	sketching/drawing	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
+curves-2d	printing	Drawing.cut	sketching/drawing	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
+curves-2d	printing	Drawing.fillet	sketching/drawing	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
+curves-2d	printing	Drawing.fuse	sketching/drawing	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
+curves-2d	printing	Drawing.intersect	sketching/drawing	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
+curves-2d	printing	Drawing.mirror	sketching/drawing	missing			no function for it; an Affine2 with its own columns can mirror an outline
+curves-2d	printing	Drawing.offset	sketching/drawing	partial	cad.Loop.inset	case:curves-2d/inset-outline; cad.inset moves lines and arcs, and refuses to erase them	only sharp corners between two lines and joints that share a tangent; round and beveled joints are missing
+curves-2d	printing	Drawing.punchHole	sketching/drawing	missing			no cut through a solid along a drawing in one step
+curves-2d	printing	Drawing.punchHole(options){draftAngle height origin}	sketching/drawing	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
+curves-2d	later	Drawing.repr	sketching/drawing	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
+curves-2d	printing	Drawing.rotate	sketching/drawing	partial	cad.Affine2.turn; cad.Loop.moved	case:curves-2d/moved-outline	only around the origin; a center is missing
+curves-2d	printing	Drawing.scale	sketching/drawing	missing			no function for it; an Affine2 with its own columns can scale an outline
+curves-2d	later	Drawing.serialize	sketching/drawing	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
+curves-2d	printing	Drawing.sketchOnFace	sketching/drawing	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
+curves-2d	printing	Drawing.sketchOnPlane	sketching/drawing	missing			a profile goes onto a plane through a loft Section, or by moving the finished solid with Affine.onto
+curves-2d	printing	Drawing.stretch	sketching/drawing	missing			no function for it; an Affine2 with its own columns can stretch an outline
+curves-2d	later	Drawing.toSVG	sketching/drawing	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
+curves-2d	later	Drawing.toSVGPaths	sketching/drawing	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
+curves-2d	later	Drawing.toSVGViewBox	sketching/drawing	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
+curves-2d	printing	Drawing.translate	sketching/drawing	done	cad.Affine2.shift; cad.Loop.moved	case:curves-2d/moved-outline	
+curves-2d	later	deserializeDrawing	sketching/drawing	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
+curves-2d	printing	drawCircle	sketching/drawingFactories	done	cad.Loop.circle	case:curves-2d/circle	
+curves-2d	printing	drawEllipse	sketching/drawingFactories	done	cad.Loop.ellipse	case:curves-2d/ellipse; case:curves-2d/tall-ellipse; case:curves-2d/ellipse-without-width	
+curves-2d	printing	drawParametricFunction	sketching/drawingFactories	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
+curves-2d	printing	drawParametricFunction(options){closeShape pointsCount start stop}	sketching/drawingFactories	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
+curves-2d	printing	drawPointsInterpolation	sketching/drawingFactories	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
+curves-2d	printing	drawPointsInterpolation(options){closeShape}	sketching/drawingFactories	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
+curves-2d	printing	drawPolysides	sketching/drawingFactories	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
+curves-2d	printing	drawRectangle	sketching/drawingFactories	done	cad.Loop.rectangle	case:curves-2d/rectangle	round corners are another function, cad.Loop.rounded_rectangle
+curves-2d	printing	drawRectangle(r){rx ry}	sketching/drawingFactories	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
+curves-2d	printing	drawRoundedRectangle	sketching/drawingFactories	partial	cad.Loop.rounded_rectangle	case:curves-2d/rounded-rectangle; case:curves-2d/corner-too-large	one radius above zero; elliptical corners and fully rounded ends are missing, and corners that do not fit are refused, where brepjs draws another outline
+curves-2d	printing	drawRoundedRectangle(r){rx ry}	sketching/drawingFactories	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
+curves-2d	printing	drawSingleCircle	sketching/drawingFactories	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
+curves-2d	printing	drawSingleEllipse	sketching/drawingFactories	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
+curves-2d	printing	DrawingPen	sketching/drawingPen	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
+curves-2d	printing	DrawingPen.close	sketching/drawingPen	done	cad.Path.close	case:curves-2d/polygon; case:curves-2d/closed-at-the-start	
+curves-2d	printing	DrawingPen.closeWithCustomCorner	sketching/drawingPen	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
+curves-2d	printing	DrawingPen.closeWithMirror	sketching/drawingPen	done	cad.Path.close_mirrored	case:curves-2d/mirrored-outline	
+curves-2d	printing	DrawingPen.done	sketching/drawingPen	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
+curves-2d	printing	draw	sketching/drawingPen	done	cad.Path.start	case:curves-2d/polygon	the start point must be given; brepjs starts at the origin by default
+curves-2d	printing	FaceSketcher	sketching/faceSketcher	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
+curves-2d	printing	FaceSketcher.close	sketching/faceSketcher	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
+curves-2d	printing	FaceSketcher.closeWithCustomCorner	sketching/faceSketcher	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
+curves-2d	printing	FaceSketcher.closeWithMirror	sketching/faceSketcher	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
+curves-2d	printing	FaceSketcher.done	sketching/faceSketcher	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
+curves-2d	printing	makeBaseBox	sketching/shortcuts	missing			no function for this; outlines have lines, circular arcs, ellipses, holes, moves and an inset
+curves-2d	printing	Sketch	sketching/sketch	missing			a sketch has no plane of its own: a Profile goes to extrude, revolve or a loft Section, and Affine.onto places the solid
+curves-2d	printing	Sketch.baseFace	sketching/sketch	missing			a sketch has no plane of its own: a Profile goes to extrude, revolve or a loft Section, and Affine.onto places the solid
+curves-2d	printing	Sketch.clone	sketching/sketch	missing			a sketch has no plane of its own: a Profile goes to extrude, revolve or a loft Section, and Affine.onto places the solid
+curves-2d	printing	Sketch.defaultDirection	sketching/sketch	missing			a sketch has no plane of its own: a Profile goes to extrude, revolve or a loft Section, and Affine.onto places the solid
+curves-2d	printing	Sketch.defaultOrigin	sketching/sketch	missing			a sketch has no plane of its own: a Profile goes to extrude, revolve or a loft Section, and Affine.onto places the solid
+curves-2d	printing	Sketch.extrude	sketching/sketch	partial	cad.extrude	case:solids/extrude-down; case:solids/extrude-sideways; case:solids/extrude-by-nothing; case:curves-2d/outline-with-holes	only along the normal, up or down from the x-y plane, and Affine.onto puts the solid on another plane; a free direction, twist and end scale are missing
+curves-2d	printing	Sketch.extrude(config){extrusionDirection extrusionProfile origin twistAngle}	sketching/sketch	missing			a sketch has no plane of its own: a Profile goes to extrude, revolve or a loft Section, and Affine.onto places the solid
+curves-2d	printing	Sketch.face	sketching/sketch	missing			a sketch has no plane of its own: a Profile goes to extrude, revolve or a loft Section, and Affine.onto places the solid
+curves-2d	printing	Sketch.faces	sketching/sketch	missing			a sketch has no plane of its own: a Profile goes to extrude, revolve or a loft Section, and Affine.onto places the solid
+curves-2d	printing	Sketch.loftWith	sketching/sketch	missing			a sketch has no plane of its own: a Profile goes to extrude, revolve or a loft Section, and Affine.onto places the solid
+curves-2d	printing	Sketch.revolve	sketching/sketch	partial	cad.revolve	case:solids/revolve; case:solids/revolve-partly	only a profile beside the z axis; another axis, a center and faces in space are missing
+curves-2d	printing	Sketch.revolve(config){origin}	sketching/sketch	missing			a sketch has no plane of its own: a Profile goes to extrude, revolve or a loft Section, and Affine.onto places the solid
+curves-2d	printing	Sketch.sweepSketch	sketching/sketch	missing			a sketch has no plane of its own: a Profile goes to extrude, revolve or a loft Section, and Affine.onto places the solid
+curves-2d	printing	Sketch.wire	sketching/sketch	missing			a sketch has no plane of its own: a Profile goes to extrude, revolve or a loft Section, and Affine.onto places the solid
+curves-2d	printing	Sketch.wires	sketching/sketch	missing			a sketch has no plane of its own: a Profile goes to extrude, revolve or a loft Section, and Affine.onto places the solid
+curves-2d	printing	Sketch(options){defaultDirection defaultOrigin}	sketching/sketch	missing			a sketch has no plane of its own: a Profile goes to extrude, revolve or a loft Section, and Affine.onto places the solid
+curves-2d	printing	compoundSketchExtrude	sketching/sketchFns	missing			a sketch has no plane of its own: a Profile goes to extrude, revolve or a loft Section, and Affine.onto places the solid
+curves-2d	printing	compoundSketchExtrude(options){extrusionDirection extrusionProfile origin twistAngle}	sketching/sketchFns	missing			a sketch has no plane of its own: a Profile goes to extrude, revolve or a loft Section, and Affine.onto places the solid
+curves-2d	printing	compoundSketchFace	sketching/sketchFns	missing			a sketch has no plane of its own: a Profile goes to extrude, revolve or a loft Section, and Affine.onto places the solid
+curves-2d	printing	compoundSketchLoft	sketching/sketchFns	missing			a sketch has no plane of its own: a Profile goes to extrude, revolve or a loft Section, and Affine.onto places the solid
+curves-2d	printing	compoundSketchRevolve	sketching/sketchFns	missing			a sketch has no plane of its own: a Profile goes to extrude, revolve or a loft Section, and Affine.onto places the solid
+curves-2d	printing	compoundSketchRevolve(options){origin}	sketching/sketchFns	missing			a sketch has no plane of its own: a Profile goes to extrude, revolve or a loft Section, and Affine.onto places the solid
+curves-2d	printing	sketchExtrude	sketching/sketchFns	partial	cad.extrude	case:solids/extrude-down; case:solids/extrude-sideways; case:solids/extrude-by-nothing; case:curves-2d/outline-with-holes	only along the normal, up or down from the x-y plane, and Affine.onto puts the solid on another plane; a free direction, twist and end scale are missing
+curves-2d	printing	sketchExtrude(config){extrusionDirection extrusionProfile origin twistAngle}	sketching/sketchFns	missing			a sketch has no plane of its own: a Profile goes to extrude, revolve or a loft Section, and Affine.onto places the solid
+curves-2d	printing	sketchFace	sketching/sketchFns	missing			a sketch has no plane of its own: a Profile goes to extrude, revolve or a loft Section, and Affine.onto places the solid
+curves-2d	printing	sketchLoft	sketching/sketchFns	missing			a sketch has no plane of its own: a Profile goes to extrude, revolve or a loft Section, and Affine.onto places the solid
+curves-2d	printing	sketchRevolve	sketching/sketchFns	partial	cad.revolve	case:solids/revolve; case:solids/revolve-partly	only a profile beside the z axis; another axis, a center and faces in space are missing
+curves-2d	printing	sketchRevolve(config){origin}	sketching/sketchFns	missing			a sketch has no plane of its own: a Profile goes to extrude, revolve or a loft Section, and Affine.onto places the solid
+curves-2d	printing	sketchSweep	sketching/sketchFns	missing			a sketch has no plane of its own: a Profile goes to extrude, revolve or a loft Section, and Affine.onto places the solid
+curves-2d	printing	sketchWires	sketching/sketchFns	missing			a sketch has no plane of its own: a Profile goes to extrude, revolve or a loft Section, and Affine.onto places the solid
+curves-2d	printing	Sketcher	sketching/sketcher	missing			a sketch has no plane of its own: a Profile goes to extrude, revolve or a loft Section, and Affine.onto places the solid
+curves-2d	printing	Sketcher.close	sketching/sketcher	missing			a sketch has no plane of its own: a Profile goes to extrude, revolve or a loft Section, and Affine.onto places the solid
+curves-2d	printing	Sketcher.closeWithCustomCorner	sketching/sketcher	missing			a sketch has no plane of its own: a Profile goes to extrude, revolve or a loft Section, and Affine.onto places the solid
+curves-2d	printing	Sketcher.closeWithMirror	sketching/sketcher	missing			a sketch has no plane of its own: a Profile goes to extrude, revolve or a loft Section, and Affine.onto places the solid
+curves-2d	printing	Sketcher.done	sketching/sketcher	missing			a sketch has no plane of its own: a Profile goes to extrude, revolve or a loft Section, and Affine.onto places the solid
+curves-2d	printing	Sketcher.sagittaArcTo	sketching/sketcher	missing			a sketch has no plane of its own: a Profile goes to extrude, revolve or a loft Section, and Affine.onto places the solid
+curves-2d	printing	Sketches	sketching/sketches	missing			a sketch has no plane of its own: a Profile goes to extrude, revolve or a loft Section, and Affine.onto places the solid
+curves-2d	printing	Sketches.extrude	sketching/sketches	missing			a sketch has no plane of its own: a Profile goes to extrude, revolve or a loft Section, and Affine.onto places the solid
+curves-2d	printing	Sketches.extrude(extrusionConfig){extrusionDirection extrusionProfile origin twistAngle}	sketching/sketches	missing			a sketch has no plane of its own: a Profile goes to extrude, revolve or a loft Section, and Affine.onto places the solid
+curves-2d	printing	Sketches.face	sketching/sketches	missing			a sketch has no plane of its own: a Profile goes to extrude, revolve or a loft Section, and Affine.onto places the solid
+curves-2d	printing	Sketches.faces	sketching/sketches	missing			a sketch has no plane of its own: a Profile goes to extrude, revolve or a loft Section, and Affine.onto places the solid
+curves-2d	printing	Sketches.loftWith	sketching/sketches	missing			a sketch has no plane of its own: a Profile goes to extrude, revolve or a loft Section, and Affine.onto places the solid
+curves-2d	printing	Sketches.revolve	sketching/sketches	missing			a sketch has no plane of its own: a Profile goes to extrude, revolve or a loft Section, and Affine.onto places the solid
+curves-2d	printing	Sketches.revolve(config){origin}	sketching/sketches	missing			a sketch has no plane of its own: a Profile goes to extrude, revolve or a loft Section, and Affine.onto places the solid
+curves-2d	printing	Sketches.sketches	sketching/sketches	missing			a sketch has no plane of its own: a Profile goes to extrude, revolve or a loft Section, and Affine.onto places the solid
+curves-2d	printing	Sketches.sweepSketch	sketching/sketches	missing			a sketch has no plane of its own: a Profile goes to extrude, revolve or a loft Section, and Affine.onto places the solid
+curves-2d	printing	Sketches.wires	sketching/sketches	missing			a sketch has no plane of its own: a Profile goes to extrude, revolve or a loft Section, and Affine.onto places the solid
+curves-2d	printing	BSplineApproximationOptions{degMax degMin smoothing tolerance}	topology/curveBuilders	missing			no curves through points
+curves-2d	printing	getNurbsCurveData	topology/nurbsFns	exact-only			it reads the control points of an exact curve or surface, which flat triangles do not have
+curves-2d	printing	getNurbsSurfaceData	topology/nurbsFns	exact-only			it reads the control points of an exact curve or surface, which flat triangles do not have
+curves-2d	printing	CircleOptions{at axis}	topology/primitiveFns	missing			no wires, faces or edges on their own; outlines are drawn as a Path or made as a Loop
+curves-2d	printing	EllipseArcOptions{at axis xDir}	topology/primitiveFns	missing			no wires, faces or edges on their own; outlines are drawn as a Path or made as a Loop
+curves-2d	printing	EllipseOptions{at axis xDir}	topology/primitiveFns	missing			no wires, faces or edges on their own; outlines are drawn as a Path or made as a Loop
+curves-2d	printing	HelixOptions{at axis lefthand}	topology/primitiveFns	missing			no wires, faces or edges on their own; outlines are drawn as a Path or made as a Loop
+curves-2d	printing	addHoles	topology/primitiveFns	missing			no wires, faces or edges on their own; outlines are drawn as a Path or made as a Loop
+curves-2d	printing	bezier	topology/primitiveFns	missing			no wires, faces or edges on their own; outlines are drawn as a Path or made as a Loop
+curves-2d	printing	bsplineApprox	topology/primitiveFns	missing			no wires, faces or edges on their own; outlines are drawn as a Path or made as a Loop
+curves-2d	printing	circle	topology/primitiveFns	missing			no wires, faces or edges on their own; outlines are drawn as a Path or made as a Loop
+curves-2d	printing	edgeOnFace	topology/primitiveFns	missing			no wires, faces or edges on their own; outlines are drawn as a Path or made as a Loop
+curves-2d	printing	ellipse	topology/primitiveFns	missing			no wires, faces or edges on their own; outlines are drawn as a Path or made as a Loop
+curves-2d	printing	ellipseArc	topology/primitiveFns	missing			no wires, faces or edges on their own; outlines are drawn as a Path or made as a Loop
+curves-2d	printing	face	topology/primitiveFns	missing			no wires, faces or edges on their own; outlines are drawn as a Path or made as a Loop
+curves-2d	printing	filledFace	topology/primitiveFns	missing			no wires, faces or edges on their own; outlines are drawn as a Path or made as a Loop
+curves-2d	printing	helix	topology/primitiveFns	missing			no wires, faces or edges on their own; outlines are drawn as a Path or made as a Loop
+curves-2d	printing	line	topology/primitiveFns	missing			no wires, faces or edges on their own; outlines are drawn as a Path or made as a Loop
+curves-2d	printing	polygon	topology/primitiveFns	missing			no wires, faces or edges on their own; outlines are drawn as a Path or made as a Loop
+curves-2d	printing	subFace	topology/primitiveFns	missing			no wires, faces or edges on their own; outlines are drawn as a Path or made as a Loop
+curves-2d	printing	tangentArc	topology/primitiveFns	missing			no wires, faces or edges on their own; outlines are drawn as a Path or made as a Loop
+curves-2d	printing	threePointArc	topology/primitiveFns	missing			no wires, faces or edges on their own; outlines are drawn as a Path or made as a Loop
+curves-2d	printing	vertex	topology/primitiveFns	missing			no wires, faces or edges on their own; outlines are drawn as a Path or made as a Loop
+curves-2d	printing	wire	topology/primitiveFns	missing			no wires, faces or edges on their own; outlines are drawn as a Path or made as a Loop
+curves-2d	printing	wireLoop	topology/primitiveFns	missing			no wires, faces or edges on their own; outlines are drawn as a Path or made as a Loop
+solids	printing	NurbsSurfaceInput{degreeU degreeV isPeriodicU isPeriodicV knotsU knotsV multiplicitiesU multiplicitiesV poles weights}	kernel/interfaces/builderOps	missing			no single faces, free-form surfaces or sewing
+solids	printing	BooleanOptions{fuzzyValue optimisation signal simplify strategy trackEvolution unsafe}	kernel/types	missing			booleans take no options
+solids	later	supportsConstraintSketch	kernel/types	n/a			asks which WebAssembly kernel is loaded
+solids	later	supportsProjection	kernel/types	n/a			asks which WebAssembly kernel is loaded
+solids	printing	booleans	ns/booleans	missing			the functions it repeats have rows of their own, and most are missing
+solids	printing	construction	ns/construction	missing			the functions it repeats have rows of their own, and most are missing
+solids	printing	modifiers	ns/modifiers	missing			the functions it repeats have rows of their own, and most are missing
+solids	printing	patterns	ns/patterns	missing			the functions it repeats have rows of their own, and most are missing
+solids	printing	primitives	ns/primitives	missing			the functions it repeats have rows of their own, and most are missing
+solids	printing	transforms	ns/transforms	missing			the functions it repeats have rows of their own, and most are missing
+solids	printing	RevolveOptions{angle at axis}	operations/api	partial	cad.revolve	case:solids/revolve-partly	angle works, in degrees; at and axis are missing
+solids	printing	extrude	operations/api	partial	cad.extrude	case:solids/extrude-down; case:solids/extrude-sideways; case:solids/extrude-by-nothing; case:curves-2d/outline-with-holes	only along the normal, up or down from the x-y plane, and Affine.onto puts the solid on another plane; a free direction, twist and end scale are missing
+solids	printing	loft	operations/api	partial	cad.loft; cad.Section.at_height	case:solids/straight-loft; case:solids/round-loft; case:solids/loft-one-section	only straight walls between sections with the same edges; smooth lofts, end points and rails are missing
+solids	printing	revolve	operations/api	partial	cad.revolve	case:solids/revolve; case:solids/revolve-partly	only a profile beside the z axis; another axis, a center and faces in space are missing
+solids	printing	boss	operations/compoundOpsFns	missing			no ready-made feature operations or patterns
+solids	printing	drill	operations/compoundOpsFns	missing			no ready-made feature operations or patterns
+solids	printing	mirrorJoin	operations/compoundOpsFns	missing			no ready-made feature operations or patterns
+solids	printing	pocket	operations/compoundOpsFns	missing			no ready-made feature operations or patterns
+solids	printing	rectangularPattern	operations/compoundOpsFns	missing			no ready-made feature operations or patterns
+solids	printing	convexHull	operations/convexHullFns	missing			no hulls
+solids	printing	extrudeAll	operations/extrudeFns	missing			one outline at a time, and no sweeps
+solids	printing	ExtrudeAllEntry{face height}	operations/extrudeFns	missing			one outline at a time, and no sweeps
+solids	printing	ExtrusionProfile{endFactor profile}	operations/extrudeUtils	missing			an extrusion keeps its size; loft makes a straight taper between two sections
+solids	printing	SweepOptions{angularTolerance auxiliarySpine boundTolerance forceProfileSpineOthogonality frenet law maxDegree maxSegments mode support tolerance transitionMode withContact}	operations/extrudeUtils	missing			one outline at a time, and no sweeps
+solids	printing	LoftOptions{end endPoint rails ruled start startPoint tolerance}	operations/loftFns	partial	cad.loft; cad.Tolerance.new	case:solids/straight-loft; case:solids/round-loft	ruled is always on and tolerance works; every other option is missing
+solids	printing	loftAll	operations/loftFns	missing			only straight walls between closed outlines with the same edges
+solids	printing	LoftAllEntry{endPoint ruled startPoint tolerance wires}	operations/loftFns	missing			only straight walls between closed outlines with the same edges
+solids	printing	LoftOptions.end{face kind weight}	operations/loftFns	missing			only straight walls between closed outlines with the same edges
+solids	printing	LoftOptions.start{face kind weight}	operations/loftFns	missing			only straight walls between closed outlines with the same edges
+solids	printing	circularPattern	operations/patternFns	missing			no patterns
+solids	printing	gridPattern	operations/patternFns	missing			no patterns
+solids	printing	linearPattern	operations/patternFns	missing			no patterns
+solids	printing	RoofOptions{angle}	operations/roofFns	missing			no roofs
+solids	printing	roof	operations/roofFns	missing			no roofs
+solids	printing	computeStraightSkeleton	operations/straightSkeleton	missing			no straight skeleton
+solids	printing	GuidedSweepOptions{solid tolerance transition}	operations/sweepFns	missing			no sweeps, twists or guides
+solids	printing	MultiSweepOptions{ruled solid tolerance}	operations/sweepFns	missing			no sweeps, twists or guides
+solids	printing	complexExtrude	operations/sweepFns	missing			no sweeps, twists or guides
+solids	printing	guidedSweep	operations/sweepFns	missing			no sweeps, twists or guides
+solids	printing	multiSectionSweep	operations/sweepFns	missing			no sweeps, twists or guides
+solids	printing	supportExtrude	operations/sweepFns	missing			no sweeps, twists or guides
+solids	printing	sweep	operations/sweepFns	missing			no sweeps, twists or guides
+solids	printing	twistExtrude	operations/sweepFns	missing			no sweeps, twists or guides
+solids	printing	SweepSectionConfig{location wire}	operations/sweepFns	missing			no sweeps, twists or guides
+solids	printing	ThreadOptions{crest depth height inward lefthand pitch radius sectionsPerTurn toothHalfWidth}	operations/threadFns	missing			no threads
+solids	printing	thread	operations/threadFns	missing			no threads
+solids	printing	MirrorOptions{at normal}	topology/api	done	cad.Affine.mirror; cad.Plane.facing; cad.Solid.moved	case:foundation/mirrored	the plane is always given; brepjs mirrors through x = 0 by default
+solids	printing	RotateOptions{at axis}	topology/api	done	cad.Affine.turn; cad.Axis; cad.Solid.moved	case:foundation/turned-around-an-axis	
+solids	printing	ScaleOptions{center}	topology/api	done	cad.Affine.scale	case:foundation/scaled	
+solids	printing	applyMatrix	topology/api	done	cad.Affine; cad.Solid.moved	case:foundation/sheared; case:foundation/flat-matrix	the matrix is given by its columns
+solids	printing	chamfer	topology/api	partial	cad.chamfer_edge	case:solids/chamfer-one-edge; cad.chamfer refuses inside corners and blocked ends	one straight outward edge between flat faces at a time, found by a point on it
+solids	printing	cut	topology/api	done	cad.cut	case:solids/cut; case:solids/cut-through-hole; case:solids/cut-out-a-cavity; case:solids/cut-everything	options have a row of their own; cutting everything away is refused, where brepjs gives a shape without a solid
+solids	printing	draft	topology/api	missing			no drafts
+solids	printing	fillet	topology/api	partial	cad.fillet_edge	case:solids/fillet-one-edge; case:solids/fillet-too-large	one straight outward edge between flat faces at a time, found by a point on it
+solids	printing	fuse	topology/api	done	cad.union	case:solids/fuse; case:solids/fuse-several	options have a row of their own
+solids	printing	intersect	topology/api	done	cad.intersect	case:solids/intersect; case:solids/nothing-in-common	options have a row of their own; solids with nothing in common are refused, where brepjs gives a shape without a solid
+solids	printing	locate	topology/api	missing			no function that takes a list of moves and turns; Affine.then chains two
+solids	printing	mirror	topology/api	done	cad.Affine.mirror; cad.Plane.facing; cad.Solid.moved	case:foundation/mirrored	the plane is always given; brepjs mirrors through x = 0 by default
+solids	printing	moveFaces	topology/api	missing			faces cannot be reached
+solids	printing	offset	topology/api	missing			no offsets of solids; Profile.inset moves an outline
+solids	printing	offset(options){tolerance}	topology/api	missing			no offsets of solids; Profile.inset moves an outline
+solids	printing	removeFaces	topology/api	missing			faces cannot be reached
+solids	printing	rotate	topology/api	done	cad.Affine.turn; cad.Axis; cad.Solid.moved	case:foundation/turned-around-an-axis; case:foundation/placed-box	
+solids	printing	scale	topology/api	done	cad.Affine.scale; cad.Solid.moved	case:foundation/scaled; case:foundation/turned-inside-out; case:foundation/scaled-to-nothing	a factor per axis; zero is refused, where brepjs gives a solid without a size
+solids	printing	section	topology/api	missing			no sections
+solids	printing	section(options){approximation planeSize}	topology/api	missing			no sections
+solids	printing	sectionToFace	topology/api	missing			no sections
+solids	printing	sectionToFace(options){approximation planeSize}	topology/api	missing			no sections
+solids	printing	shell	topology/api	missing			no shells
+solids	printing	shell(options){tolerance}	topology/api	missing			no shells
+solids	printing	slice	topology/api	missing			no sections
+solids	printing	slice(options){approximation planeSize}	topology/api	missing			no sections
+solids	printing	split	topology/api	missing			no splits
+solids	printing	stretch	topology/api	missing			no stretching
+solids	printing	thicken	topology/api	missing			no offsets of solids; Profile.inset moves an outline
+solids	printing	transformCopy	topology/api	missing			values never change, so Solid.moved always gives a new solid; no function has this name
+solids	printing	translate	topology/api	done	cad.Affine.shift; cad.Solid.moved	case:foundation/placed-box; case:foundation/gap-between-boxes	
+solids	printing	cutAll	topology/api topology/booleanFns	missing			booleans take two solids; call them again for more
+solids	printing	fuseAll	topology/api topology/booleanFns	missing			booleans take two solids; call them again for more
+solids	printing	BossOptions{face height profile}	topology/apiTypes	missing			no drafts or ready-made feature operations
+solids	printing	DraftOptions{angle neutralPlane pullDirection}	topology/apiTypes	missing			no drafts or ready-made feature operations
+solids	printing	DrillOptions{at axis depth radius}	topology/apiTypes	missing			no drafts or ready-made feature operations
+solids	printing	MirrorJoinOptions{at normal}	topology/apiTypes	missing			no drafts or ready-made feature operations
+solids	printing	MoveFacesOptions{others tolerance}	topology/apiTypes	missing			no drafts or ready-made feature operations
+solids	printing	PocketOptions{depth face profile}	topology/apiTypes	missing			no drafts or ready-made feature operations
+solids	printing	RectangularPatternOptions{xCount xDir xSpacing yCount yDir ySpacing}	topology/apiTypes	missing			no drafts or ready-made feature operations
+solids	printing	Wrapped3D.chamfer(distance){angle distance}	topology/apiTypes	missing			a chamfer has the same distance on both faces
+solids	printing	chamfer(distance){angle distance}	topology/apiTypes	missing			a chamfer has the same distance on both faces
+solids	later	resolve	topology/apiTypes	n/a			unwraps the JavaScript wrapper made by shape()
+solids	later	resolve3D	topology/apiTypes	n/a			unwraps the JavaScript wrapper made by shape()
+solids	later	cutAllBisect	topology/booleanBatchFns	missing			booleans take two solids; call them again for more
+solids	later	cutAllBisect(options){unsafe}	topology/booleanBatchFns	missing			booleans take two solids; call them again for more
+solids	later	fuseAllBisect	topology/booleanBatchFns	missing			booleans take two solids; call them again for more
+solids	later	fuseAllBisect(options){unsafe}	topology/booleanBatchFns	missing			booleans take two solids; call them again for more
+solids	printing	checkBoolean	topology/booleanDiagnosticFns	missing			a boolean cannot be checked first
+solids	printing	booleanPipeline	topology/booleanFns	missing			booleans cannot be chained in one operation
+solids	printing	booleanPipeline(options){optimisation}	topology/booleanFns	missing			booleans cannot be chained in one operation
+solids	printing	cutAll(options){unsafe}	topology/booleanFns	missing			booleans cannot be chained in one operation
+solids	printing	fuseAll(options){unsafe}	topology/booleanFns	missing			booleans cannot be chained in one operation
+solids	printing	BooleanPipelineStep{op tool}	topology/booleanFns	missing			booleans cannot be chained in one operation
+solids	printing	chamferDistAngleShape	topology/chamferAngleFns	missing			a chamfer has the same distance on both faces
+solids	printing	HullOptions{tolerance}	topology/hullFns	missing			no hulls
+solids	printing	hull	topology/hullFns	missing			no hulls
+solids	printing	MinkowskiOptions{tolerance}	topology/minkowskiFns	missing			no Minkowski sums
+solids	printing	minkowski	topology/minkowskiFns	missing			no Minkowski sums
+solids	printing	FilletCorner.setbacks{distance edge}	topology/modifierFns	missing			one edge at a time, so no corner where rounds meet
+solids	printing	FilletCorner{corner setbacks vertex}	topology/modifierFns	missing			one edge at a time, so no corner where rounds meet
+solids	printing	FilletOptions{corners trackEvolution}	topology/modifierFns	missing			one radius per edge, and one edge at a time
+solids	printing	variableFillet	topology/modifierFns	missing			one radius per edge, and one edge at a time
+solids	printing	VariableFilletRadius{param radius}	topology/modifierFns	missing			one radius per edge, and one edge at a time
+solids	printing	PolyhedronOptions{tolerance}	topology/polyhedronFns	missing			no tolerance: triangles must share point numbers
+solids	printing	polyhedron	topology/polyhedronFns	partial	cad.Mesh.new; cad.Mesh.to_solid	case:solids/polyhedron; cad.open, inward and broken meshes are refused	triangles only; faces with more corners are missing
+solids	printing	positionOnCurve	topology/positionFns	missing			nothing can be placed along a curve
+solids	printing	BoxOptions{at centered}	topology/primitiveFns	done	cad.BoxPosition	case:solids/box-around-a-point; case:foundation/centered-box	a corner or the center, so both options are one
+solids	printing	ConeOptions{at axis centered}	topology/primitiveFns	done	cad.RoundOptions	case:solids/leaning-cone	
+solids	printing	CylinderOptions{at axis centered}	topology/primitiveFns	done	cad.RoundOptions	case:solids/leaning-cylinder	
+solids	printing	EllipsoidOptions{at}	topology/primitiveFns	done	cad.ellipsoid	case:solids/ellipsoid	
+solids	printing	SphereOptions{at}	topology/primitiveFns	done	cad.RingOptions	case:solids/sphere	
+solids	printing	TorusOptions{at axis}	topology/primitiveFns	done	cad.RingOptions	case:solids/torus	
+solids	printing	box	topology/primitiveFns	done	cad.box	case:solids/box-from-its-corner; case:foundation/centered-box; case:foundation/box-without-width	
+solids	printing	compound	topology/primitiveFns	missing			no type for several solids; union keeps solids that stay apart as separate surfaces, and stl_file writes them to one file
+solids	printing	cone	topology/primitiveFns	done	cad.cone	case:solids/cone; case:solids/cone-without-radius	
+solids	printing	cylinder	topology/primitiveFns	done	cad.cylinder	case:solids/cylinder; case:solids/cylinder-with-a-negative-height	
+solids	printing	ellipsoid	topology/primitiveFns	done	cad.ellipsoid	case:solids/ellipsoid; case:solids/ellipsoid-without-depth	a radius of zero is refused, where brepjs gives a solid without a volume
+solids	printing	nSidedFace	topology/primitiveFns	missing			no single faces, free-form surfaces or sewing
+solids	printing	nurbsSurface	topology/primitiveFns	missing			no single faces, free-form surfaces or sewing
+solids	printing	offsetFace	topology/primitiveFns	missing			no single faces, free-form surfaces or sewing
+solids	printing	sewShells	topology/primitiveFns	missing			no single faces, free-form surfaces or sewing
+solids	printing	solid	topology/primitiveFns	missing			no single faces, free-form surfaces or sewing
+solids	printing	sphere	topology/primitiveFns	done	cad.sphere	case:solids/sphere; case:solids/sphere-without-radius	a radius of zero is refused, where brepjs gives a solid without a volume
+solids	printing	torus	topology/primitiveFns	done	cad.torus	case:solids/torus; case:solids/thick-torus	a tube thicker than the ring is refused, because the surface would cross itself
+solids	printing	applyGlue	topology/shapeBooleans	missing			booleans take no options
+solids	printing	applyGlue(op){SetGlue}	topology/shapeBooleans	missing			booleans take no options
+solids	later	isChamferRadius	topology/shapeModifiers	n/a			checks the JavaScript type of a value
+solids	later	isFilletRadius	topology/shapeModifiers	n/a			checks the JavaScript type of a value
+solids	later	isNumber	topology/shapeModifiers	n/a			checks the JavaScript type of a value
+solids	printing	BlendSurfaceOptions{continuity weights}	topology/surfaceBlendFns	exact-only			it bends one exact surface to match the slope or curvature of another
+solids	printing	FairSurfaceOptions{tolerance}	topology/surfaceBlendFns	exact-only			it bends one exact surface to match the slope or curvature of another
+solids	printing	MatchSurfaceOptions{continuity targetFace}	topology/surfaceBlendFns	exact-only			it bends one exact surface to match the slope or curvature of another
+solids	printing	blendSurface	topology/surfaceBlendFns	exact-only			it bends one exact surface to match the slope or curvature of another
+solids	printing	fairSurface	topology/surfaceBlendFns	exact-only			it bends one exact surface to match the slope or curvature of another
+solids	printing	matchSurface	topology/surfaceBlendFns	exact-only			it bends one exact surface to match the slope or curvature of another
+solids	printing	EdgeOnFaceOptions{closed tolerance}	topology/surfaceBuilders	missing			no free-form surfaces
+solids	printing	NSidedFaceOptions{angularTolerance degree guides initSurface iterations maxDegree maxSegments points pointsOnCurve tolerance}	topology/surfaceBuilders	missing			no free-form surfaces
+solids	printing	fill	topology/surfaceBuilders	missing			no free-form surfaces
+solids	printing	NSidedBoundaryEdge{continuity edge support}	topology/surfaceBuilders	missing			no single faces, free-form surfaces or sewing
+solids	printing	SurfaceFromGridOptions{depth scaleZ width}	topology/surfaceFns	missing			no free-form surfaces
+solids	printing	SurfaceFromImageOptions{channel depth downsample scaleZ width}	topology/surfaceFns	missing			no free-form surfaces
+solids	printing	surfaceFromGrid	topology/surfaceFns	missing			no free-form surfaces
+solids	printing	surfaceFromImage	topology/surfaceFns	missing			no free-form surfaces
+solids	later	ComposedTransform.cleanup	topology/transformFns	n/a			frees WebAssembly memory by hand; Blood frees a solid on its own
+solids	printing	composeTransforms	topology/transformFns	done	cad.Affine.then	case:foundation/placed-box	two at a time
+solids	printing	locate(placement){angle axis center type v}	topology/transformFns	missing			no function that scales to a given size
+solids	printing	resize	topology/transformFns	missing			no function that scales to a given size
+solids	printing	resize(options){auto}	topology/transformFns	missing			no function that scales to a given size
+solids	printing	composeTransforms(ops){angle axis center type v}	topology/transformFns	done	cad.Affine.turn; cad.Affine.shift; cad.Axis	case:foundation/placed-box; case:foundation/turned-around-an-axis; case:foundation/vector-arithmetic	a function for each type
+solids	later	BrepWrapperError	topology/wrapperFns	n/a			JavaScript exception thrown by shape(); Blood functions declare `fails` instead
+solids	later	BrepWrapperError.code	topology/wrapperFns	n/a			field of a JavaScript exception
+solids	later	BrepWrapperError.kind	topology/wrapperFns	n/a			field of a JavaScript exception
+solids	later	BrepWrapperError.metadata	topology/wrapperFns	n/a			field of a JavaScript exception
+solids	later	BrepWrapperError.suggestion	topology/wrapperFns	n/a			field of a JavaScript exception
+solids	printing	Wrapped.apply	topology/wrapperFns	missing			no wrapper; functions and methods are called one by one
+solids	printing	Wrapped.applyMatrix	topology/wrapperFns	done	cad.Affine; cad.Solid.moved	case:foundation/sheared; case:foundation/flat-matrix	the matrix is given by its columns
+solids	printing	Wrapped.applyResult	topology/wrapperFns	missing			no wrapper; functions and methods are called one by one
+solids	printing	Wrapped.clone	topology/wrapperFns	missing			no wrapper; functions and methods are called one by one
+solids	printing	Wrapped.done	topology/wrapperFns	missing			no wrapper; functions and methods are called one by one
+solids	printing	Wrapped.mirror	topology/wrapperFns	done	cad.Affine.mirror; cad.Plane.facing; cad.Solid.moved	case:foundation/mirrored	the plane is always given; brepjs mirrors through x = 0 by default
+solids	printing	Wrapped.mirror(options){at normal}	topology/wrapperFns	done	cad.Affine.mirror; cad.Plane.facing; cad.Solid.moved	case:foundation/mirrored	the plane is always given; brepjs mirrors through x = 0 by default
+solids	printing	Wrapped.moveX	topology/wrapperFns	done	cad.Affine.shift; cad.Solid.moved	case:foundation/placed-box; case:foundation/gap-between-boxes	
+solids	printing	Wrapped.moveY	topology/wrapperFns	done	cad.Affine.shift; cad.Solid.moved	case:foundation/placed-box; case:foundation/gap-between-boxes	
+solids	printing	Wrapped.moveZ	topology/wrapperFns	done	cad.Affine.shift; cad.Solid.moved	case:foundation/placed-box; case:foundation/gap-between-boxes	
+solids	printing	Wrapped.rotate	topology/wrapperFns	done	cad.Affine.turn; cad.Axis; cad.Solid.moved	case:foundation/turned-around-an-axis; case:foundation/placed-box	
+solids	printing	Wrapped.rotate(options){at axis}	topology/wrapperFns	done	cad.Affine.turn; cad.Axis; cad.Solid.moved	case:foundation/turned-around-an-axis	
+solids	printing	Wrapped.rotateX	topology/wrapperFns	done	cad.Affine.turn_x; cad.Solid.moved	case:foundation/placed-box	
+solids	printing	Wrapped.rotateY	topology/wrapperFns	done	cad.Affine.turn_y; cad.Solid.moved	case:foundation/placed-box	
+solids	printing	Wrapped.rotateZ	topology/wrapperFns	done	cad.Affine.turn_z; cad.Solid.moved	case:foundation/placed-box	
+solids	printing	Wrapped.scale	topology/wrapperFns	done	cad.Affine.scale; cad.Solid.moved	case:foundation/scaled; case:foundation/turned-inside-out; case:foundation/scaled-to-nothing	a factor per axis; zero is refused, where brepjs gives a solid without a size
+solids	printing	Wrapped.scale(options){center}	topology/wrapperFns	done	cad.Affine.scale	case:foundation/scaled	
+solids	printing	Wrapped.translate	topology/wrapperFns	done	cad.Affine.shift; cad.Solid.moved	case:foundation/placed-box; case:foundation/gap-between-boxes	
+solids	printing	Wrapped3D.boss	topology/wrapperFns	missing			shape() wrapper: the function of the same name is missing too
+solids	printing	Wrapped3D.chamfer	topology/wrapperFns	partial	cad.chamfer_edge	case:solids/chamfer-one-edge; cad.chamfer refuses inside corners and blocked ends	one straight outward edge between flat faces at a time, found by a point on it
+solids	printing	Wrapped3D.circularPattern	topology/wrapperFns	missing			shape() wrapper: the function of the same name is missing too
+solids	printing	Wrapped3D.cut	topology/wrapperFns	done	cad.cut	case:solids/cut; case:solids/cut-through-hole; case:solids/cut-out-a-cavity; case:solids/cut-everything	options have a row of their own; cutting everything away is refused, where brepjs gives a shape without a solid
+solids	printing	Wrapped3D.cutAll	topology/wrapperFns	missing			shape() wrapper: the function of the same name is missing too
+solids	printing	Wrapped3D.draft	topology/wrapperFns	missing			shape() wrapper: the function of the same name is missing too
+solids	printing	Wrapped3D.drill	topology/wrapperFns	missing			shape() wrapper: the function of the same name is missing too
+solids	printing	Wrapped3D.fillet	topology/wrapperFns	partial	cad.fillet_edge	case:solids/fillet-one-edge; case:solids/fillet-too-large	one straight outward edge between flat faces at a time, found by a point on it
+solids	printing	Wrapped3D.fuse	topology/wrapperFns	done	cad.union	case:solids/fuse; case:solids/fuse-several	options have a row of their own
+solids	printing	Wrapped3D.fuseAll	topology/wrapperFns	missing			shape() wrapper: the function of the same name is missing too
+solids	printing	Wrapped3D.intersect	topology/wrapperFns	done	cad.intersect	case:solids/intersect; case:solids/nothing-in-common	options have a row of their own; solids with nothing in common are refused, where brepjs gives a shape without a solid
+solids	printing	Wrapped3D.linearPattern	topology/wrapperFns	missing			shape() wrapper: the function of the same name is missing too
+solids	printing	Wrapped3D.mirrorJoin	topology/wrapperFns	missing			shape() wrapper: the function of the same name is missing too
+solids	printing	Wrapped3D.offset	topology/wrapperFns	missing			shape() wrapper: the function of the same name is missing too
+solids	printing	Wrapped3D.offset(options){tolerance}	topology/wrapperFns	missing			shape() wrapper: the function of the same name is missing too
+solids	printing	Wrapped3D.pocket	topology/wrapperFns	missing			shape() wrapper: the function of the same name is missing too
+solids	printing	Wrapped3D.rectangularPattern	topology/wrapperFns	missing			shape() wrapper: the function of the same name is missing too
+solids	printing	Wrapped3D.removeFaces	topology/wrapperFns	missing			shape() wrapper: the function of the same name is missing too
+solids	printing	Wrapped3D.section	topology/wrapperFns	missing			shape() wrapper: the function of the same name is missing too
+solids	printing	Wrapped3D.section(options){approximation planeSize}	topology/wrapperFns	missing			shape() wrapper: the function of the same name is missing too
+solids	printing	Wrapped3D.shell	topology/wrapperFns	missing			shape() wrapper: the function of the same name is missing too
+solids	printing	Wrapped3D.shell(options){tolerance}	topology/wrapperFns	missing			shape() wrapper: the function of the same name is missing too
+solids	printing	Wrapped3D.slice	topology/wrapperFns	missing			shape() wrapper: the function of the same name is missing too
+solids	printing	Wrapped3D.slice(options){approximation planeSize}	topology/wrapperFns	missing			shape() wrapper: the function of the same name is missing too
+solids	printing	Wrapped3D.split	topology/wrapperFns	missing			shape() wrapper: the function of the same name is missing too
+solids	printing	WrappedCurve.sweep	topology/wrapperFns	missing			shape() wrapper: the function of the same name is missing too
+solids	printing	WrappedFace.extrude	topology/wrapperFns	missing			shape() wrapper: the function of the same name is missing too
+solids	printing	WrappedFace.revolve	topology/wrapperFns	missing			shape() wrapper: the function of the same name is missing too
+solids	printing	WrappedFace.revolve(options){angle at axis}	topology/wrapperFns	missing			shape() wrapper: the function of the same name is missing too
+solids	printing	shape	topology/wrapperFns	missing			no wrapper; functions and methods are called one by one
+solids	printing	shape(sketchOrFace){face}	topology/wrapperFns	missing			no wrapper; functions and methods are called one by one
+solids	later	BrepWrapperError(brepError){code kind message metadata suggestion}	topology/wrapperFns	n/a			JavaScript exception thrown by shape(); Blood functions declare `fails` instead
+topology	printing	checkAllInterferences	measurement/interferenceFns	missing			two solids at a time
+topology	printing	checkInterference	measurement/interferenceFns	partial	cad.fit	case:topology/interference; cad.fit looks inside: a core overlaps, the same core in a cavity is apart	tells an overlap with its volume from a gap; the nearest points and a tolerance are missing
+topology	printing	createDistanceQuery	measurement/measureFns	missing			every distance is measured from the start
+topology	printing	measureArea	measurement/measureFns	done	cad.Solid.area	case:topology/measurements	
+topology	printing	measureCurvatureAt	measurement/measureFns	missing			faces cannot be reached; a flat, round or conical face could still have a known curvature
+topology	printing	measureCurvatureAtMid	measurement/measureFns	missing			faces cannot be reached; a flat, round or conical face could still have a known curvature
+topology	printing	measureDistance	measurement/measureFns	partial	cad.fit; cad.Solid.distance_to	case:foundation/gap-between-boxes; case:topology/distance-to-a-point; case:topology/interference	between two solids or a point and a solid; other shapes are missing, and solids that touch give no distance
+topology	printing	measureDistanceProps	measurement/measureFns	missing			only the volume, area, center, bounds and distance of solids can be measured
+topology	printing	measureLength	measurement/measureFns	missing			only the volume, area, center, bounds and distance of solids can be measured
+topology	printing	measureLinearProps	measurement/measureFns	missing			only the volume, area, center, bounds and distance of solids can be measured
+topology	printing	measureSurfaceProps	measurement/measureFns	missing			only the volume, area, center, bounds and distance of solids can be measured
+topology	printing	measureVolume	measurement/measureFns	done	cad.Solid.volume	case:topology/measurements	
+topology	printing	measureVolumeProps	measurement/measureFns	partial	cad.Solid.volume; cad.Solid.centroid	case:topology/measurements	volume and center of mass; the matrix of inertia is missing
+topology	printing	principalBoundingBox	measurement/principalBoxFns	missing			no principal axes
+topology	printing	measurement	ns/measurement	missing			the functions it repeats have rows of their own, and most are missing
+topology	printing	query	ns/query	missing			the functions it repeats have rows of their own, and most are missing
+topology	printing	CornerFilter.shouldKeep	query/cornerFinder	missing			no finders: faces, edges and vertices cannot be reached
+topology	printing	CornerFinderFn.atDistance	query/cornerFinder	missing			no finders: faces, edges and vertices cannot be reached
+topology	printing	CornerFinderFn.atPoint	query/cornerFinder	missing			no finders: faces, edges and vertices cannot be reached
+topology	printing	CornerFinderFn.either	query/cornerFinder	missing			no finders: faces, edges and vertices cannot be reached
+topology	printing	CornerFinderFn.find	query/cornerFinder	missing			no finders: faces, edges and vertices cannot be reached
+topology	printing	CornerFinderFn.inBox	query/cornerFinder	missing			no finders: faces, edges and vertices cannot be reached
+topology	printing	CornerFinderFn.inList	query/cornerFinder	missing			no finders: faces, edges and vertices cannot be reached
+topology	printing	CornerFinderFn.not	query/cornerFinder	missing			no finders: faces, edges and vertices cannot be reached
+topology	printing	CornerFinderFn.ofAngle	query/cornerFinder	missing			no finders: faces, edges and vertices cannot be reached
+topology	printing	CornerFinderFn.when	query/cornerFinder	missing			no finders: faces, edges and vertices cannot be reached
+topology	printing	cornerFinder	query/cornerFinder	missing			no finders: faces, edges and vertices cannot be reached
+topology	printing	ShapeFinder.and	query/finderCore	missing			no finders: faces, edges and vertices cannot be reached
+topology	printing	ShapeFinder.either	query/finderCore	missing			no finders: faces, edges and vertices cannot be reached
+topology	printing	ShapeFinder.findAll	query/finderCore	missing			no finders: faces, edges and vertices cannot be reached
+topology	printing	ShapeFinder.findUnique	query/finderCore	missing			no finders: faces, edges and vertices cannot be reached
+topology	printing	ShapeFinder.inList	query/finderCore	missing			no finders: faces, edges and vertices cannot be reached
+topology	printing	ShapeFinder.negate	query/finderCore	missing			no finders: faces, edges and vertices cannot be reached
+topology	printing	ShapeFinder.not	query/finderCore	missing			no finders: faces, edges and vertices cannot be reached
+topology	printing	ShapeFinder.or	query/finderCore	missing			no finders: faces, edges and vertices cannot be reached
+topology	printing	ShapeFinder.shouldKeep	query/finderCore	missing			no finders: faces, edges and vertices cannot be reached
+topology	printing	ShapeFinder.when	query/finderCore	missing			no finders: faces, edges and vertices cannot be reached
+topology	printing	getSingleFace	query/helpers	missing			no finders: faces, edges and vertices cannot be reached
+topology	printing	EdgeFinderFn.atDistance	query/shapeFinders	missing			no finders: faces, edges and vertices cannot be reached
+topology	printing	EdgeFinderFn.inDirection	query/shapeFinders	missing			no finders: faces, edges and vertices cannot be reached
+topology	printing	EdgeFinderFn.ofCurveType	query/shapeFinders	missing			no finders: faces, edges and vertices cannot be reached
+topology	printing	EdgeFinderFn.ofLength	query/shapeFinders	missing			no finders: faces, edges and vertices cannot be reached
+topology	printing	EdgeFinderFn.parallelTo	query/shapeFinders	missing			no finders: faces, edges and vertices cannot be reached
+topology	printing	FaceFinderFn.atDistance	query/shapeFinders	missing			no finders: faces, edges and vertices cannot be reached
+topology	printing	FaceFinderFn.inDirection	query/shapeFinders	missing			no finders: faces, edges and vertices cannot be reached
+topology	printing	FaceFinderFn.ofArea	query/shapeFinders	missing			no finders: faces, edges and vertices cannot be reached
+topology	printing	FaceFinderFn.ofSurfaceType	query/shapeFinders	missing			no finders: faces, edges and vertices cannot be reached
+topology	printing	FaceFinderFn.parallelTo	query/shapeFinders	missing			no finders: faces, edges and vertices cannot be reached
+topology	printing	WireFinderFn.isClosed	query/shapeFinders	missing			no finders: faces, edges and vertices cannot be reached
+topology	printing	WireFinderFn.isOpen	query/shapeFinders	missing			no finders: faces, edges and vertices cannot be reached
+topology	printing	WireFinderFn.ofEdgeCount	query/shapeFinders	missing			no finders: faces, edges and vertices cannot be reached
+topology	printing	edgeFinder	query/shapeFinders	missing			no finders: faces, edges and vertices cannot be reached
+topology	printing	faceFinder	query/shapeFinders	missing			no finders: faces, edges and vertices cannot be reached
+topology	printing	wireFinder	query/shapeFinders	missing			no finders: faces, edges and vertices cannot be reached
+topology	printing	VertexFinderFn.atDistance	query/vertexFinder	missing			no finders: faces, edges and vertices cannot be reached
+topology	printing	VertexFinderFn.atPosition	query/vertexFinder	missing			no finders: faces, edges and vertices cannot be reached
+topology	printing	VertexFinderFn.nearestTo	query/vertexFinder	missing			no finders: faces, edges and vertices cannot be reached
+topology	printing	VertexFinderFn.withinBox	query/vertexFinder	missing			no finders: faces, edges and vertices cannot be reached
+topology	printing	vertexFinder	query/vertexFinder	missing			no finders: faces, edges and vertices cannot be reached
+topology	printing	adjacentFaces	topology/adjacencyFns	missing			a Solid has points and triangles, but no faces or edges to reach
+topology	printing	edgesOfFace	topology/adjacencyFns	missing			a Solid has points and triangles, but no faces or edges to reach
+topology	printing	facesOfEdge	topology/adjacencyFns	missing			a Solid has points and triangles, but no faces or edges to reach
+topology	printing	facesOfVertex	topology/adjacencyFns	missing			a Solid has points and triangles, but no faces or edges to reach
+topology	printing	sharedEdges	topology/adjacencyFns	missing			a Solid has points and triangles, but no faces or edges to reach
+topology	printing	verticesOfEdge	topology/adjacencyFns	missing			a Solid has points and triangles, but no faces or edges to reach
+topology	printing	verticesOfFace	topology/adjacencyFns	missing			a Solid has points and triangles, but no faces or edges to reach
+topology	printing	wiresOfFace	topology/adjacencyFns	missing			a Solid has points and triangles, but no faces or edges to reach
+topology	printing	clone	topology/api	missing			solids are values that never change, so a copy has no function of its own
+topology	printing	describe	topology/api	missing			no summary of a solid
+topology	printing	heal	topology/api	missing			no repair; Mesh.to_solid refuses a mesh that is open or faces in
+topology	printing	isEmpty	topology/api	missing			a Solid is never empty, so there is nothing to ask
+topology	printing	isValid	topology/api	missing			a Solid is always closed and faces out, but surfaces that cross each other are not found
+topology	printing	simplify	topology/api	missing			booleans merge flat faces on their own; there is no function for it
+topology	later	asTopo	topology/cast	n/a			wraps a raw WebAssembly shape in a JavaScript type
+topology	later	cast	topology/cast	n/a			wraps a raw WebAssembly shape in a JavaScript type
+topology	printing	deserializeShape	topology/cast	exact-only			the text format of Open CASCADE holds exact curved surfaces
+topology	later	downcast	topology/cast	n/a			wraps a raw WebAssembly shape in a JavaScript type
+topology	printing	isCompSolid	topology/cast	missing			a Solid has points and triangles, but no faces or edges to reach
+topology	printing	iterTopo	topology/cast	missing			a Solid has points and triangles, but no faces or edges to reach
+topology	printing	shapeType	topology/cast	missing			a Solid has points and triangles, but no faces or edges to reach
+topology	printing	ApproximateCurveOptions{degMax degMin smoothing tolerance}	topology/curveFns	missing			edges cannot be reached, so no curve can be queried
+topology	printing	InterpolateCurveOptions{periodic tolerance}	topology/curveFns	missing			edges cannot be reached, so no curve can be queried
+topology	printing	approximateCurve	topology/curveFns	missing			edges cannot be reached, so no curve can be queried
+topology	printing	curveAxis	topology/curveFns	missing			edges cannot be reached, so no curve can be queried
+topology	printing	curveEndPoint	topology/curveFns	missing			edges cannot be reached, so no curve can be queried
+topology	printing	curveIsClosed	topology/curveFns	missing			edges cannot be reached, so no curve can be queried
+topology	printing	curveIsPeriodic	topology/curveFns	exact-only			only an exact curve has a parameter that repeats
+topology	printing	curveLength	topology/curveFns	missing			edges cannot be reached, so no curve can be queried
+topology	printing	curvePeriod	topology/curveFns	exact-only			only an exact curve has a parameter that repeats
+topology	printing	curvePointAt	topology/curveFns	missing			edges cannot be reached, so no curve can be queried
+topology	printing	curveStartPoint	topology/curveFns	missing			edges cannot be reached, so no curve can be queried
+topology	printing	curveTangentAt	topology/curveFns	missing			edges cannot be reached, so no curve can be queried
+topology	printing	flipOrientation	topology/curveFns	missing			edges cannot be reached, so no curve can be queried
+topology	printing	getCurveType	topology/curveFns	missing			edges cannot be reached, so no curve can be queried
+topology	printing	getOrientation	topology/curveFns	missing			edges cannot be reached, so no curve can be queried
+topology	printing	interpolateCurve	topology/curveFns	missing			edges cannot be reached, so no curve can be queried
+topology	printing	offsetWire2D	topology/curveFns	missing			edges cannot be reached, so no curve can be queried
+topology	later	chamferWithEvolution	topology/evolutionFns	missing			operations do not report which faces changed
+topology	later	cutWithEvolution	topology/evolutionFns	missing			operations do not report which faces changed
+topology	later	filletWithEvolution	topology/evolutionFns	missing			operations do not report which faces changed
+topology	later	fuseWithEvolution	topology/evolutionFns	missing			operations do not report which faces changed
+topology	later	intersectWithEvolution	topology/evolutionFns	missing			operations do not report which faces changed
+topology	later	moveFacesWithEvolution	topology/evolutionFns	missing			operations do not report which faces changed
+topology	later	shellWithEvolution	topology/evolutionFns	missing			operations do not report which faces changed
+topology	later	stretchWithEvolution	topology/evolutionFns	missing			operations do not report which faces changed
+topology	printing	classifyPointOnFace	topology/faceFns	missing			faces cannot be reached
+topology	printing	faceAxis	topology/faceFns	missing			faces cannot be reached
+topology	printing	faceCenter	topology/faceFns	missing			faces cannot be reached
+topology	printing	faceGeomType	topology/faceFns	missing			faces cannot be reached
+topology	printing	faceOrientation	topology/faceFns	missing			faces cannot be reached
+topology	printing	flipFaceOrientation	topology/faceFns	missing			faces cannot be reached
+topology	printing	getSurfaceType	topology/faceFns	missing			faces cannot be reached
+topology	printing	innerWires	topology/faceFns	missing			faces cannot be reached
+topology	printing	normalAt	topology/faceFns	missing			faces cannot be reached
+topology	printing	outerWire	topology/faceFns	missing			faces cannot be reached
+topology	printing	pointOnSurface	topology/faceFns	missing			faces cannot be reached; a flat, round or conical face could still have u and v coordinates
+topology	printing	projectPointOnFace	topology/faceFns	missing			faces cannot be reached
+topology	printing	removeHolesFromFace	topology/faceFns	missing			faces cannot be reached
+topology	printing	uvBounds	topology/faceFns	missing			faces cannot be reached; a flat, round or conical face could still have u and v coordinates
+topology	printing	uvCoordinates	topology/faceFns	missing			faces cannot be reached; a flat, round or conical face could still have u and v coordinates
+topology	printing	AutoHealOptions{fixFaces fixSelfIntersection fixSolids fixWires sewTolerance}	topology/healingFns	missing			no repair; Mesh.to_solid refuses a mesh that is open or faces in
+topology	printing	autoHeal	topology/healingFns	missing			no repair; Mesh.to_solid refuses a mesh that is open or faces in
+topology	printing	fixSelfIntersection	topology/healingFns	missing			no repair; Mesh.to_solid refuses a mesh that is open or faces in
+topology	printing	fixShape	topology/healingFns	missing			no repair; Mesh.to_solid refuses a mesh that is open or faces in
+topology	printing	healFace	topology/healingFns	missing			no repair; Mesh.to_solid refuses a mesh that is open or faces in
+topology	printing	healSolid	topology/healingFns	missing			no repair; Mesh.to_solid refuses a mesh that is open or faces in
+topology	printing	healWire	topology/healingFns	missing			no repair; Mesh.to_solid refuses a mesh that is open or faces in
+topology	printing	solidFromShell	topology/healingFns	missing			no repair; Mesh.to_solid refuses a mesh that is open or faces in
+topology	printing	colorFaces	topology/metadata/colorFns	missing			faces cannot be reached, so they carry no tags, colors or origins
+topology	printing	colorShape	topology/metadata/colorFns	missing			faces cannot be reached, so they carry no tags, colors or origins
+topology	printing	getFaceColor	topology/metadata/colorFns	missing			faces cannot be reached, so they carry no tags, colors or origins
+topology	printing	getShapeColor	topology/metadata/colorFns	missing			faces cannot be reached, so they carry no tags, colors or origins
+topology	printing	findFacesByTag	topology/metadata/faceTagFns	missing			faces cannot be reached, so they carry no tags, colors or origins
+topology	printing	getFaceTags	topology/metadata/faceTagFns	missing			faces cannot be reached, so they carry no tags, colors or origins
+topology	printing	getTagMetadata	topology/metadata/faceTagFns	missing			faces cannot be reached, so they carry no tags, colors or origins
+topology	printing	setTagMetadata	topology/metadata/faceTagFns	missing			faces cannot be reached, so they carry no tags, colors or origins
+topology	printing	tagFaces	topology/metadata/faceTagFns	missing			faces cannot be reached, so they carry no tags, colors or origins
+topology	later	getFaceOrigins	topology/metadata/originTrackingFns	missing			faces cannot be reached, so they carry no tags, colors or origins
+topology	later	setShapeOrigin	topology/metadata/originTrackingFns	missing			faces cannot be reached, so they carry no tags, colors or origins
+topology	later	getHashCode	topology/shapeFns	missing			solids cannot be compared or hashed
+topology	printing	isEqualShape	topology/shapeFns	missing			solids cannot be compared or hashed
+topology	printing	isSameShape	topology/shapeFns	missing			solids cannot be compared or hashed
+topology	later	createDerivedFaceRef	topology/shapeRef/derivedFaceRefFns	missing			no lasting references to faces, edges or vertices
+topology	later	resolveDerivedFaceRef	topology/shapeRef/derivedFaceRefFns	missing			no lasting references to faces, edges or vertices
+topology	later	createEdgeRef	topology/shapeRef/edgeRefFns	missing			no lasting references to faces, edges or vertices
+topology	later	resolveEdgeRef	topology/shapeRef/edgeRefFns	missing			no lasting references to faces, edges or vertices
+topology	later	isDerivedFaceRef	topology/shapeRef/refResolveFns	missing			no lasting references to faces, edges or vertices
+topology	later	isEdgeRef	topology/shapeRef/refResolveFns	missing			no lasting references to faces, edges or vertices
+topology	later	isFaceRef	topology/shapeRef/refResolveFns	missing			no lasting references to faces, edges or vertices
+topology	later	isLineageRef	topology/shapeRef/refResolveFns	missing			no lasting references to faces, edges or vertices
+topology	later	isVertexRef	topology/shapeRef/refResolveFns	missing			no lasting references to faces, edges or vertices
+topology	later	resolveLineageRef	topology/shapeRef/refResolveFns	missing			no lasting references to faces, edges or vertices
+topology	later	resolveRefIn	topology/shapeRef/refResolveFns	missing			no lasting references to faces, edges or vertices
+topology	later	resolveRefParams	topology/shapeRef/refResolveFns	missing			no lasting references to faces, edges or vertices
+topology	later	defaultScorer	topology/shapeRef/scoring	missing			no lasting references to faces, edges or vertices
+topology	later	assignRoles	topology/shapeRef/shapeRefFns	missing			no lasting references to faces, edges or vertices
+topology	later	captureHint	topology/shapeRef/shapeRefFns	missing			no lasting references to faces, edges or vertices
+topology	later	createRef	topology/shapeRef/shapeRefFns	missing			no lasting references to faces, edges or vertices
+topology	later	resolveRef	topology/shapeRef/shapeRefFns	missing			no lasting references to faces, edges or vertices
+topology	later	updateRoles	topology/shapeRef/shapeRefFns	missing			no lasting references to faces, edges or vertices
+topology	later	createVertexRef	topology/shapeRef/vertexRefFns	missing			no lasting references to faces, edges or vertices
+topology	later	resolveVertexRef	topology/shapeRef/vertexRefFns	missing			no lasting references to faces, edges or vertices
+topology	printing	getBounds	topology/topologyQueryFns	done	cad.Solid.bounds; cad.Bounds	case:topology/measurements	
+topology	printing	getCompSolids	topology/topologyQueryFns	missing			a Solid has points and triangles, but no faces or edges to reach
+topology	printing	getEdges	topology/topologyQueryFns	missing			a Solid has points and triangles, but no faces or edges to reach
+topology	printing	getFaces	topology/topologyQueryFns	missing			a Solid has points and triangles, but no faces or edges to reach
+topology	printing	getShells	topology/topologyQueryFns	missing			a Solid has points and triangles, but no faces or edges to reach
+topology	printing	getSolids	topology/topologyQueryFns	missing			Solid.shell_count counts separate surfaces, but does not return them
+topology	printing	getVertices	topology/topologyQueryFns	missing			a Solid has points and triangles, but no faces or edges to reach
+topology	printing	getWires	topology/topologyQueryFns	missing			a Solid has points and triangles, but no faces or edges to reach
+topology	printing	invalidateShapeCache	topology/topologyQueryFns	missing			a Solid has points and triangles, but no faces or edges to reach
+topology	printing	iterCompSolids	topology/topologyQueryFns	missing			a Solid has points and triangles, but no faces or edges to reach
+topology	printing	iterEdges	topology/topologyQueryFns	missing			a Solid has points and triangles, but no faces or edges to reach
+topology	printing	iterFaces	topology/topologyQueryFns	missing			a Solid has points and triangles, but no faces or edges to reach
+topology	printing	iterShells	topology/topologyQueryFns	missing			a Solid has points and triangles, but no faces or edges to reach
+topology	printing	iterSolids	topology/topologyQueryFns	missing			a Solid has points and triangles, but no faces or edges to reach
+topology	printing	iterVertices	topology/topologyQueryFns	missing			a Solid has points and triangles, but no faces or edges to reach
+topology	printing	iterWires	topology/topologyQueryFns	missing			a Solid has points and triangles, but no faces or edges to reach
+topology	printing	vertexPosition	topology/topologyQueryFns	missing			a Solid has points and triangles, but no faces or edges to reach
+topology	printing	Wrapped.bounds	topology/wrapperFns	done	cad.Solid.bounds; cad.Bounds	case:topology/measurements	
+topology	printing	Wrapped.describe	topology/wrapperFns	missing			shape() wrapper: the function of the same name is missing too
+topology	printing	Wrapped.heal	topology/wrapperFns	missing			shape() wrapper: the function of the same name is missing too
+topology	printing	Wrapped.isEmpty	topology/wrapperFns	missing			shape() wrapper: the function of the same name is missing too
+topology	printing	Wrapped.isValid	topology/wrapperFns	missing			a Solid is always closed and faces out, but surfaces that cross each other are not found
+topology	printing	Wrapped.simplify	topology/wrapperFns	missing			shape() wrapper: the function of the same name is missing too
+topology	printing	Wrapped3D.area	topology/wrapperFns	done	cad.Solid.area	case:topology/measurements	
+topology	printing	Wrapped3D.edges	topology/wrapperFns	missing			shape() wrapper: the function of the same name is missing too
+topology	printing	Wrapped3D.faces	topology/wrapperFns	missing			shape() wrapper: the function of the same name is missing too
+topology	printing	Wrapped3D.surfaceProps	topology/wrapperFns	missing			shape() wrapper: the function of the same name is missing too
+topology	printing	Wrapped3D.vertices	topology/wrapperFns	missing			shape() wrapper: the function of the same name is missing too
+topology	printing	Wrapped3D.volume	topology/wrapperFns	done	cad.Solid.volume	case:topology/measurements	
+topology	printing	Wrapped3D.volumeProps	topology/wrapperFns	partial	cad.Solid.volume; cad.Solid.centroid	case:topology/measurements	volume and center of mass; the matrix of inertia is missing
+topology	printing	Wrapped3D.wires	topology/wrapperFns	missing			shape() wrapper: the function of the same name is missing too
+topology	printing	WrappedCurve.endPoint	topology/wrapperFns	missing			shape() wrapper: edges cannot be reached
+topology	printing	WrappedCurve.isClosed	topology/wrapperFns	missing			shape() wrapper: edges cannot be reached
+topology	printing	WrappedCurve.length	topology/wrapperFns	missing			shape() wrapper: edges cannot be reached
+topology	printing	WrappedCurve.pointAt	topology/wrapperFns	missing			shape() wrapper: edges cannot be reached
+topology	printing	WrappedCurve.startPoint	topology/wrapperFns	missing			shape() wrapper: edges cannot be reached
+topology	printing	WrappedCurve.tangentAt	topology/wrapperFns	missing			shape() wrapper: edges cannot be reached
+topology	printing	WrappedFace.area	topology/wrapperFns	missing			shape() wrapper: faces cannot be reached
+topology	printing	WrappedFace.center	topology/wrapperFns	missing			shape() wrapper: faces cannot be reached
+topology	printing	WrappedFace.innerWires	topology/wrapperFns	missing			shape() wrapper: faces cannot be reached
+topology	printing	WrappedFace.normalAt	topology/wrapperFns	missing			shape() wrapper: faces cannot be reached
+topology	printing	WrappedFace.outerWire	topology/wrapperFns	missing			shape() wrapper: faces cannot be reached
+topology	printing	WrappedFace.surfaceType	topology/wrapperFns	missing			shape() wrapper: faces cannot be reached
+io	later	DXFExportOptions{curveSegments layer}	io/dxfExportFns	missing			no DXF files
+io	later	blueprintToDXF	io/dxfExportFns	missing			no DXF files
+io	later	exportDXF	io/dxfExportFns	missing			no DXF files
+io	later	exportDXF(entities){closed end layer points start type}	io/dxfExportFns	missing			no DXF files
+io	printing	DXFImportOptions{layer}	io/dxfImportFns	missing			no DXF files
+io	printing	importDXF	io/dxfImportFns	missing			no DXF files
+io	later	GltfExportOptions{materials upAxis}	io/gltfExportFns	missing			no glTF or GLB files
+io	later	exportGlb	io/gltfExportFns	missing			no glTF or GLB files
+io	later	exportGltf	io/gltfExportFns	missing			no glTF or GLB files
+io	later	importGLB	io/gltfImportFns	missing			no glTF or GLB files
+io	later	importIGES	io/importFns	exact-only			IGES keeps exact curved surfaces, and a BloodCAD solid is made of flat triangles
+io	printing	importSTEP	io/importFns	exact-only			STEP keeps exact curved surfaces, and a BloodCAD solid is made of flat triangles
+io	printing	importSTL	io/importFns	missing			no file can be imported
+io	printing	exportOBJ	io/objExportFns	missing			no OBJ files
+io	printing	importOBJ	io/objImportFns	missing			no OBJ files
+io	printing	StepExportOptions{modelUnit schema unit}	io/stepConfigFns	exact-only			STEP keeps exact curved surfaces, and a BloodCAD solid is made of flat triangles
+io	printing	exportSTEPConfigured	io/stepConfigFns	exact-only			STEP keeps exact curved surfaces, and a BloodCAD solid is made of flat triangles
+io	printing	StepExportPart{color name shape}	io/stepConfigFns	exact-only			STEP keeps exact curved surfaces, and a BloodCAD solid is made of flat triangles
+io	printing	importSVG	io/svgImportFns	missing			no SVG import
+io	printing	importSVGPathD	io/svgImportFns	missing			no SVG import
+io	printing	ThreeMFExportOptions{colors materials name unit}	io/threemfExportFns	missing			no 3MF files
+io	printing	exportThreeMF	io/threemfExportFns	missing			no 3MF files
+io	printing	importThreeMF	io/threemfImportFns	missing			no 3MF files
+io	printing	withQuality	kernel/index	missing			no named quality levels; each curved shape takes its own Tolerance
+io	printing	currentQuality	kernel/quality	missing			no named quality levels; each curved shape takes its own Tolerance
+io	printing	io	ns/ioNs	missing			the functions it repeats have rows of their own, and most are missing
+io	printing	exportAssemblySTEP	operations/exporterFns	exact-only			STEP keeps exact curved surfaces, and a BloodCAD solid is made of flat triangles
+io	printing	exportAssemblySTEP(options){modelUnit unit}	operations/exporterFns	exact-only			STEP keeps exact curved surfaces, and a BloodCAD solid is made of flat triangles
+io	printing	ShapeOptions{alpha color name shape}	operations/exporterFns	exact-only			it fills a STEP assembly: STEP keeps exact curved surfaces, and a BloodCAD solid is made of flat triangles
+io	printing	createAssembly	operations/exporters	exact-only			it fills a STEP assembly: STEP keeps exact curved surfaces, and a BloodCAD solid is made of flat triangles
+io	printing	createAssembly(shapes){alpha color name shape}	operations/exporters	exact-only			it fills a STEP assembly: STEP keeps exact curved surfaces, and a BloodCAD solid is made of flat triangles
+io	printing	fromBREP	topology/api	exact-only			the text format of Open CASCADE holds exact curved surfaces
+io	printing	mesh	topology/api	missing			Mesh.points and Mesh.corners give the triangles, but no test compares them; there are no normals or detail levels
+io	printing	mesh(options){cache includeUVs skipNormals}	topology/api	missing			Mesh.points and Mesh.corners give the triangles, but no test compares them; there are no normals or detail levels
+io	later	meshEdges	topology/api	missing			edges cannot be meshed
+io	later	meshEdges(options){cache}	topology/api	missing			edges cannot be meshed
+io	printing	toBREP	topology/api	exact-only			the text format of Open CASCADE holds exact curved surfaces
+io	later	MeshCacheContext.clear	topology/meshCache	missing			a Solid is its own mesh, so there is nothing to cache
+io	later	MeshCacheContext.getEdgeMesh	topology/meshCache	missing			a Solid is its own mesh, so there is nothing to cache
+io	later	MeshCacheContext.getMesh	topology/meshCache	missing			a Solid is its own mesh, so there is nothing to cache
+io	later	MeshCacheContext.setEdgeMesh	topology/meshCache	missing			a Solid is its own mesh, so there is nothing to cache
+io	later	MeshCacheContext.setMesh	topology/meshCache	missing			a Solid is its own mesh, so there is nothing to cache
+io	later	clearMeshCache	topology/meshCache	missing			a Solid is its own mesh, so there is nothing to cache
+io	later	createMeshCache	topology/meshCache	missing			a Solid is its own mesh, so there is nothing to cache
+io	later	MeshLODsOptions{angularTolerance cache levels relativeTolerance signal spacing tolerances}	topology/meshFns	missing			Mesh.points and Mesh.corners give the triangles, but no test compares them; there are no normals or detail levels
+io	later	MeshLODsProgressiveOptions{angularTolerance cache levels meshLevel onLevel relativeTolerance signal spacing tolerances}	topology/meshFns	missing			Mesh.points and Mesh.corners give the triangles, but no test compares them; there are no normals or detail levels
+io	printing	MeshOptions{angularTolerance signal tolerance}	topology/meshFns	partial	cad.Tolerance.new	case:io/stl-ellipse; case:io/stl-fine-angle; case:io/stl-without-tolerance	tolerance and angularTolerance work, when a curved shape is made; signal is missing
+io	later	exportIGES	topology/meshFns	exact-only			IGES keeps exact curved surfaces, and a BloodCAD solid is made of flat triangles
+io	printing	exportSTEP	topology/meshFns	exact-only			STEP keeps exact curved surfaces, and a BloodCAD solid is made of flat triangles
+io	printing	exportSTL	topology/meshFns	partial	cad.Solid.to_stl; cad.stl_file	case:io/stl-box; case:io/stl-ellipse; case:io/stl-two-parts	binary files only; the tolerance belongs to the curved shape, not the export
+io	printing	exportSTL(opts){binary}	topology/meshFns	partial	cad.Solid.to_stl	case:io/stl-box	binary is always on; brepjs writes text by default
+io	later	meshLODs	topology/meshFns	missing			Mesh.points and Mesh.corners give the triangles, but no test compares them; there are no normals or detail levels
+io	later	meshLODsProgressive	topology/meshFns	missing			Mesh.points and Mesh.corners give the triangles, but no test compares them; there are no normals or detail levels
+io	later	meshMultiLOD	topology/meshFns	missing			Mesh.points and Mesh.corners give the triangles, but no test compares them; there are no normals or detail levels
+io	later	meshMultiLOD(options){angularTolerance coarseTolerance fineTolerance}	topology/meshFns	missing			Mesh.points and Mesh.corners give the triangles, but no test compares them; there are no normals or detail levels
+io	later	toBufferGeometryData	topology/threeHelpers	n/a			arranges mesh arrays for three.js, a JavaScript library; the mesh rows cover the data
+io	later	toGroupedBufferGeometryData	topology/threeHelpers	n/a			arranges mesh arrays for three.js, a JavaScript library; the mesh rows cover the data
+io	later	toLODGeometryData	topology/threeHelpers	n/a			arranges mesh arrays for three.js, a JavaScript library; the mesh rows cover the data
+io	later	toLODGeometryData(distances){coarse fine}	topology/threeHelpers	n/a			arranges mesh arrays for three.js, a JavaScript library; the mesh rows cover the data
+io	later	toLODGeometryLevels	topology/threeHelpers	n/a			arranges mesh arrays for three.js, a JavaScript library; the mesh rows cover the data
+io	later	toLODGeometryLevels(options){distances step}	topology/threeHelpers	n/a			arranges mesh arrays for three.js, a JavaScript library; the mesh rows cover the data
+io	later	toLineGeometryData	topology/threeHelpers	n/a			arranges mesh arrays for three.js, a JavaScript library; the mesh rows cover the data
+io	printing	Wrapped.mesh	topology/wrapperFns	missing			shape() wrapper: the function of the same name is missing too
+io	printing	Wrapped.mesh(options){cache includeUVs skipNormals}	topology/wrapperFns	missing			shape() wrapper: the function of the same name is missing too
+io	later	Wrapped.meshEdges	topology/wrapperFns	missing			shape() wrapper: the function of the same name is missing too
+io	later	Wrapped.meshEdges(options){cache}	topology/wrapperFns	missing			shape() wrapper: the function of the same name is missing too
+io	printing	Wrapped.toBREP	topology/wrapperFns	exact-only			the text format of Open CASCADE holds exact curved surfaces
+text-projection	later	cameraFromPlane	projection/cameraFns	missing			no cameras or projected edges
+text-projection	later	cameraLookAt	projection/cameraFns	missing			no cameras or projected edges
+text-projection	later	createCamera	projection/cameraFns	missing			no cameras or projected edges
+text-projection	later	projectEdges	projection/cameraFns	missing			no cameras or projected edges
+text-projection	later	makeProjectedEdges	projection/makeProjectedEdges	missing			no cameras or projected edges
+text-projection	later	PROJECTION_PLANES	projection/projectionPlanes	missing			no cameras or projected edges
+text-projection	later	isProjectionPlane	projection/projectionPlanes	missing			no cameras or projected edges
+text-projection	printing	drawFaceOutline	sketching/draw3d	missing			no projected drawings
+text-projection	later	drawProjection	sketching/draw3d	missing			no projected drawings
+text-projection	printing	drawText	sketching/drawingFactories	missing			no text or fonts
+text-projection	printing	drawText(options){fontFamily fontSize startX startY}	sketching/drawingFactories	missing			no text or fonts
+text-projection	printing	getFont	text/fontRegistry	missing			no text or fonts
+text-projection	printing	loadFont	text/fontRegistry	missing			no text or fonts
+text-projection	printing	setFallbackFont	text/fontRegistry	missing			no text or fonts
+text-projection	printing	sketchText	text/sketchText	missing			no text or fonts
+text-projection	printing	sketchText(planeConfig){origin plane}	text/sketchText	missing			no text or fonts
+text-projection	printing	sketchText(textConfig){fontFamily fontSize startX startY}	text/sketchText	missing			no text or fonts
+text-projection	printing	textBlueprints	text/textBlueprints	missing			no text or fonts
+text-projection	printing	textBlueprints(options){fontFamily fontSize startX startY}	text/textBlueprints	missing			no text or fonts
+text-projection	printing	fontMetrics	text/textMetrics	missing			no text or fonts
+text-projection	printing	fontMetrics(options){fontFamily fontSize}	text/textMetrics	missing			no text or fonts
+text-projection	printing	textMetrics	text/textMetrics	missing			no text or fonts
+text-projection	printing	textMetrics(options){fontFamily fontSize}	text/textMetrics	missing			no text or fonts
+implicit	printing	SdfHandle.difference	implicit/sdfFns	missing			no signed distance fields
+implicit	printing	SdfHandle.intersection	implicit/sdfFns	missing			no signed distance fields
+implicit	printing	SdfHandle.offset	implicit/sdfFns	missing			no signed distance fields
+implicit	printing	SdfHandle.offsetField	implicit/sdfFns	missing			no signed distance fields
+implicit	printing	SdfHandle.onion	implicit/sdfFns	missing			no signed distance fields
+implicit	printing	SdfHandle.rasterize	implicit/sdfFns	missing			no signed distance fields
+implicit	printing	SdfHandle.rasterizeIn	implicit/sdfFns	missing			no signed distance fields
+implicit	printing	SdfHandle.rotate	implicit/sdfFns	missing			no signed distance fields
+implicit	printing	SdfHandle.round	implicit/sdfFns	missing			no signed distance fields
+implicit	printing	SdfHandle.roundField	implicit/sdfFns	missing			no signed distance fields
+implicit	printing	SdfHandle.scale	implicit/sdfFns	missing			no signed distance fields
+implicit	printing	SdfHandle.shell	implicit/sdfFns	missing			no signed distance fields
+implicit	printing	SdfHandle.shellField	implicit/sdfFns	missing			no signed distance fields
+implicit	printing	SdfHandle.smoothDifference	implicit/sdfFns	missing			no signed distance fields
+implicit	printing	SdfHandle.smoothIntersection	implicit/sdfFns	missing			no signed distance fields
+implicit	printing	SdfHandle.smoothUnion	implicit/sdfFns	missing			no signed distance fields
+implicit	printing	SdfHandle.smoothUnionField	implicit/sdfFns	missing			no signed distance fields
+implicit	printing	SdfHandle.translate	implicit/sdfFns	missing			no signed distance fields
+implicit	printing	SdfHandle.union	implicit/sdfFns	missing			no signed distance fields
+implicit	printing	SdfSweepOptions{closed}	implicit/sdfFns	missing			no signed distance fields
+implicit	printing	sdfBox	implicit/sdfFns	missing			no signed distance fields
+implicit	printing	sdfCapsule	implicit/sdfFns	missing			no signed distance fields
+implicit	printing	sdfCone	implicit/sdfFns	missing			no signed distance fields
+implicit	printing	sdfCylinder	implicit/sdfFns	missing			no signed distance fields
+implicit	printing	sdfFieldAxialRamp	implicit/sdfFns	missing			no signed distance fields
+implicit	printing	sdfFieldClamp	implicit/sdfFns	missing			no signed distance fields
+implicit	printing	sdfFieldConst	implicit/sdfFns	missing			no signed distance fields
+implicit	printing	sdfFieldFromSdf	implicit/sdfFns	missing			no signed distance fields
+implicit	printing	sdfFieldRadialRamp	implicit/sdfFns	missing			no signed distance fields
+implicit	printing	sdfLattice	implicit/sdfFns	missing			no signed distance fields
+implicit	printing	sdfPlane	implicit/sdfFns	missing			no signed distance fields
+implicit	printing	sdfRoundedBox	implicit/sdfFns	missing			no signed distance fields
+implicit	printing	sdfSphere	implicit/sdfFns	missing			no signed distance fields
+implicit	printing	sdfStrutLattice	implicit/sdfFns	missing			no signed distance fields
+implicit	printing	sdfSweep	implicit/sdfFns	missing			no signed distance fields
+implicit	printing	sdfTorus	implicit/sdfFns	missing			no signed distance fields
+implicit	printing	LatticeOptions{padding period resolution thickness type}	lattice/latticeFns	missing			no lattices
+implicit	printing	latticeInfill	lattice/latticeFns	missing			no lattices
+implicit	printing	latticeInfillShape	lattice/latticeFns	missing			no lattices
+implicit	printing	tpmsLattice	lattice/latticeFns	missing			no lattices
+implicit	printing	VoxelFieldHandle.boolean	voxel/fieldFns	missing			no voxel fields or mesh repair
+implicit	printing	VoxelFieldHandle.contour	voxel/fieldFns	missing			no voxel fields or mesh repair
+implicit	printing	VoxelFieldHandle.offset	voxel/fieldFns	missing			no voxel fields or mesh repair
+implicit	printing	VoxelFieldHandle.reinit	voxel/fieldFns	missing			no voxel fields or mesh repair
+implicit	printing	VoxelFieldHandle.shell	voxel/fieldFns	missing			no voxel fields or mesh repair
+implicit	printing	VoxelFieldOptions{padding resolution}	voxel/fieldFns	missing			no voxel fields or mesh repair
+implicit	printing	fieldBoolean	voxel/fieldFns	missing			no voxel fields or mesh repair
+implicit	printing	fieldContour	voxel/fieldFns	missing			no voxel fields or mesh repair
+implicit	printing	fieldOffset	voxel/fieldFns	missing			no voxel fields or mesh repair
+implicit	printing	fieldReinit	voxel/fieldFns	missing			no voxel fields or mesh repair
+implicit	printing	fieldShell	voxel/fieldFns	missing			no voxel fields or mesh repair
+implicit	printing	voxelBooleanField	voxel/fieldFns	missing			no voxel fields or mesh repair
+implicit	printing	voxelBooleanFieldShapes	voxel/fieldFns	missing			no voxel fields or mesh repair
+implicit	printing	voxelField	voxel/fieldFns	missing			no voxel fields or mesh repair
+implicit	printing	voxelFieldFromShape	voxel/fieldFns	missing			no voxel fields or mesh repair
+implicit	printing	VoxelOpOptions{padding resolution}	voxel/meshOpsFns	missing			no voxel fields or mesh repair
+implicit	printing	offsetMesh	voxel/meshOpsFns	missing			no voxel fields or mesh repair
+implicit	printing	offsetShape	voxel/meshOpsFns	missing			no voxel fields or mesh repair
+implicit	printing	shellMesh	voxel/meshOpsFns	missing			no voxel fields or mesh repair
+implicit	printing	shellShape	voxel/meshOpsFns	missing			no voxel fields or mesh repair
+implicit	printing	voxelBoolean	voxel/meshOpsFns	missing			no voxel fields or mesh repair
+implicit	printing	voxelBooleanShapes	voxel/meshOpsFns	missing			no voxel fields or mesh repair
+implicit	later	getActiveVoxelId	voxel/registry	n/a			loads and chooses a WebAssembly voxel engine
+implicit	later	getVoxel	voxel/registry	n/a			loads and chooses a WebAssembly voxel engine
+implicit	later	initVoxel	voxel/registry	n/a			loads and chooses a WebAssembly voxel engine
+implicit	later	registerVoxel	voxel/registry	n/a			loads and chooses a WebAssembly voxel engine
+implicit	printing	RepairOptions{padding resolution}	voxel/repairFns	missing			no voxel fields or mesh repair
+implicit	printing	repairMesh	voxel/repairFns	missing			no voxel fields or mesh repair
+implicit	printing	shapeToMeshInput	voxel/shapeMesh	missing			no voxel fields or mesh repair
+implicit	printing	pointsInside	voxel/signFns	missing			no voxel fields or mesh repair
+implicit	printing	windingNumbers	voxel/signFns	missing			no voxel fields or mesh repair
+mechanisms	printing	ExternalGearParams{bore clearance flankThinning moduleSize pressureAngleDeg samples shift teeth thickness}	gear/gearFns	missing			no gears
+mechanisms	printing	InternalGearParams{clearance flankThinning moduleSize pressureAngleDeg ringWallThickness samples shift teeth thickness}	gear/gearFns	missing			no gears
+mechanisms	printing	PlanetaryGearParams{appliedTorque backlash clearance moduleSize numPlanets planetBore planetShift planetTeeth pressureAngleDeg ringShift ringWallThickness samples sunBore sunShift sunTeeth thickness}	gear/gearFns	missing			no gears
+mechanisms	printing	makeExternalGear	gear/gearFns	missing			no gears
+mechanisms	printing	makeInternalGear	gear/gearFns	missing			no gears
+mechanisms	printing	makePlanetaryGear	gear/gearFns	missing			no gears
+mechanisms	printing	PlanetPlacementParams{moduleSize numPlanets planetShift planetTeeth pressureAngleDeg sunShift sunTeeth}	gear/gearMath	missing			no gears
+mechanisms	printing	gearGeometry	gear/gearMath	missing			no gears
+mechanisms	printing	planetPlacements	gear/gearMath	missing			no gears
+mechanisms	printing	validatePlanetary	gear/gearMath	missing			no gears
+mechanisms	printing	AssemblyNodeOptions{metadata rotate shape translate}	operations/assemblyFns	missing			no assembly tree; stl_file writes placed solids without names
+mechanisms	printing	addChild	operations/assemblyFns	missing			no assembly tree; stl_file writes placed solids without names
+mechanisms	printing	collectShapes	operations/assemblyFns	missing			no assembly tree; stl_file writes placed solids without names
+mechanisms	printing	countNodes	operations/assemblyFns	missing			no assembly tree; stl_file writes placed solids without names
+mechanisms	printing	createAssemblyNode	operations/assemblyFns	missing			no assembly tree; stl_file writes placed solids without names
+mechanisms	printing	findNode	operations/assemblyFns	missing			no assembly tree; stl_file writes placed solids without names
+mechanisms	printing	removeChild	operations/assemblyFns	missing			no assembly tree; stl_file writes placed solids without names
+mechanisms	printing	updateNode	operations/assemblyFns	missing			no assembly tree; stl_file writes placed solids without names
+mechanisms	printing	walkAssembly	operations/assemblyFns	missing			no assembly tree; stl_file writes placed solids without names
+mechanisms	printing	AssemblyNodeOptions.rotate{angle axis}	operations/assemblyFns	missing			no assembly tree; stl_file writes placed solids without names
+mechanisms	later	DHOptions{base}	operations/dhFns	missing			no joints
+mechanisms	later	jointsFromDH	operations/dhFns	missing			no joints
+mechanisms	later	DHRow{a alpha d max min name theta type value}	operations/dhFns	missing			no joints
+mechanisms	later	IKOptions{damping maxIterations seed tip tolerance}	operations/ikFns	missing			no joints or solvers
+mechanisms	later	IKTarget{position rotation}	operations/ikFns	missing			no joints or solvers
+mechanisms	later	inverseKinematics	operations/ikFns	missing			no joints or solvers
+mechanisms	later	jointTrajectory	operations/ikFns	missing			no joints or solvers
+mechanisms	later	InstanceGridOptions{cols pitchX pitchY rows}	operations/instanceFns	missing			no instance type; every moved copy has its own triangles
+mechanisms	later	MaterializeOptions{fuse}	operations/instanceFns	missing			no instance type; every moved copy has its own triangles
+mechanisms	later	instance	operations/instanceFns	missing			no instance type; every moved copy has its own triangles
+mechanisms	later	instanceCount	operations/instanceFns	missing			no instance type; every moved copy has its own triangles
+mechanisms	later	instanceGrid	operations/instanceFns	missing			no instance type; every moved copy has its own triangles
+mechanisms	later	instancedMesh	operations/instanceFns	missing			no instance type; every moved copy has its own triangles
+mechanisms	later	isInstanced	operations/instanceFns	missing			no instance type; every moved copy has its own triangles
+mechanisms	later	materialize	operations/instanceFns	missing			no instance type; every moved copy has its own triangles
+mechanisms	later	CylindricalOptions{rotation translation}	operations/jointFns	missing			no joints
+mechanisms	later	JointOptions{max min value}	operations/jointFns	missing			no joints
+mechanisms	later	PlanarOptions{rotation u uDirection v}	operations/jointFns	missing			no joints
+mechanisms	later	SphericalOptions{x y z}	operations/jointFns	missing			no joints
+mechanisms	later	addJoint	operations/jointFns	missing			no joints
+mechanisms	later	cylindricalJoint	operations/jointFns	missing			no joints
+mechanisms	later	forwardKinematics	operations/jointFns	missing			no joints
+mechanisms	later	jointTransform	operations/jointFns	missing			no joints
+mechanisms	later	mechanismDOF	operations/jointFns	missing			no joints
+mechanisms	later	planarJoint	operations/jointFns	missing			no joints
+mechanisms	later	prismaticJoint	operations/jointFns	missing			no joints
+mechanisms	later	revoluteJoint	operations/jointFns	missing			no joints
+mechanisms	later	setJointValue	operations/jointFns	missing			no joints
+mechanisms	later	setJointValues	operations/jointFns	missing			no joints
+mechanisms	later	sphericalJoint	operations/jointFns	missing			no joints
+mechanisms	printing	MateEntity{edge face node point}	operations/mateFns	missing			no mates; the rules of a Sketch only place points in a plane
+mechanisms	printing	addMate	operations/mateFns	missing			no mates; the rules of a Sketch only place points in a plane
+mechanisms	printing	addMate(constraint){angle axisA axisB distance entity entityA entityB type}	operations/mateFns	missing			no mates; the rules of a Sketch only place points in a plane
+mechanisms	printing	solveAssembly	operations/mateFns	missing			no mates; the rules of a Sketch only place points in a plane
+mechanisms	later	UrdfExportOptions{effort meshes name velocity}	operations/urdfFns	missing			no robot description files
+mechanisms	later	exportURDF	operations/urdfFns	missing			no robot description files
+mechanisms	later	importURDF	operations/urdfFns	missing			no robot description files
+csg-history	printing	defineParams	core/paramFns	missing			no named model parameters
+csg-history	printing	isParams	core/paramFns	missing			no named model parameters
+csg-history	printing	resolveParams	core/paramFns	missing			no named model parameters
+csg-history	later	csg.box	csg/builders	missing			no model tree
+csg-history	later	csg.chamfer	csg/builders	missing			no model tree
+csg-history	later	csg.circle	csg/builders	missing			no model tree
+csg-history	later	csg.color	csg/builders	missing			no model tree
+csg-history	later	csg.compound	csg/builders	missing			no model tree
+csg-history	later	csg.cone	csg/builders	missing			no model tree
+csg-history	later	csg.cut	csg/builders	missing			no model tree
+csg-history	later	csg.cutAll	csg/builders	missing			no model tree
+csg-history	later	csg.cylinder	csg/builders	missing			no model tree
+csg-history	later	csg.emptyFace	csg/builders	missing			no model tree
+csg-history	later	csg.emptySolid	csg/builders	missing			no model tree
+csg-history	later	csg.emptyWire	csg/builders	missing			no model tree
+csg-history	later	csg.extension	csg/builders	missing			no model tree
+csg-history	later	csg.extension(options){children data params}	csg/builders	missing			no model tree
+csg-history	later	csg.extrude	csg/builders	missing			no model tree
+csg-history	later	csg.fillet	csg/builders	missing			no model tree
+csg-history	later	csg.fuse	csg/builders	missing			no model tree
+csg-history	later	csg.fuseAll	csg/builders	missing			no model tree
+csg-history	later	csg.instance	csg/builders	missing			no model tree
+csg-history	later	csg.intersect	csg/builders	missing			no model tree
+csg-history	later	csg.line	csg/builders	missing			no model tree
+csg-history	later	csg.loft	csg/builders	missing			no model tree
+csg-history	later	csg.loft(options){ruled}	csg/builders	missing			no model tree
+csg-history	later	csg.mirror	csg/builders	missing			no model tree
+csg-history	later	csg.mirror(options){at normal}	csg/builders	missing			no model tree
+csg-history	later	csg.path	csg/builders	missing			no model tree
+csg-history	later	csg.polygon	csg/builders	missing			no model tree
+csg-history	later	csg.profile	csg/builders	missing			no model tree
+csg-history	later	csg.revolve	csg/builders	missing			no model tree
+csg-history	later	csg.revolve(options){at axis}	csg/builders	missing			no model tree
+csg-history	later	csg.rotate	csg/builders	missing			no model tree
+csg-history	later	csg.rotate(options){at axis}	csg/builders	missing			no model tree
+csg-history	later	csg.scale	csg/builders	missing			no model tree
+csg-history	later	csg.scale(options){center}	csg/builders	missing			no model tree
+csg-history	later	csg.shell	csg/builders	missing			no model tree
+csg-history	later	csg.sphere	csg/builders	missing			no model tree
+csg-history	later	csg.sweep	csg/builders	missing			no model tree
+csg-history	later	csg.sweep(options){frenet}	csg/builders	missing			no model tree
+csg-history	later	csg.torus	csg/builders	missing			no model tree
+csg-history	later	csg.translate	csg/builders	missing			no model tree
+csg-history	later	csg.vertex	csg/builders	missing			no model tree
+csg-history	later	csg.forEachNode	csg/edit	missing			no model tree
+csg-history	later	csg.nodeCount	csg/edit	missing			no model tree
+csg-history	later	csg.replaceNode	csg/edit	missing			no model tree
+csg-history	later	csg.Evaluator	csg/evaluate	missing			no model tree
+csg-history	later	csg.Evaluator.cacheStats	csg/evaluate	missing			no model tree
+csg-history	later	csg.Evaluator.evaluate	csg/evaluate	missing			no model tree
+csg-history	later	csg.Evaluator.evaluateMesh	csg/evaluate	missing			no model tree
+csg-history	later	csg.Evaluator.evaluateMesh(meshOpts){cache includeUVs skipNormals}	csg/evaluate	missing			no model tree
+csg-history	later	csg.Evaluator.resetStats	csg/evaluate	missing			no model tree
+csg-history	later	csg.withEvaluator	csg/evaluate	missing			no model tree
+csg-history	later	csg.withEvaluator(options){extensions kernel maxCacheEntries maxMeshCacheEntries onStep tolerance}	csg/evaluate	missing			no model tree
+csg-history	later	csg.Evaluator(options){extensions kernel maxCacheEntries maxMeshCacheEntries onStep tolerance}	csg/evaluate	missing			no model tree
+csg-history	later	csg.add	csg/expressions	missing			no model tree
+csg-history	later	csg.asScalarExpr	csg/expressions	missing			no model tree
+csg-history	later	csg.asVec2Expr	csg/expressions	missing			no model tree
+csg-history	later	csg.asVec3Expr	csg/expressions	missing			no model tree
+csg-history	later	csg.binOp	csg/expressions	missing			no model tree
+csg-history	later	csg.buildVec	csg/expressions	missing			no model tree
+csg-history	later	csg.component	csg/expressions	missing			no model tree
+csg-history	later	csg.mul	csg/expressions	missing			no model tree
+csg-history	later	csg.numLit	csg/expressions	missing			no model tree
+csg-history	later	csg.param	csg/expressions	missing			no model tree
+csg-history	later	csg.unaryOp	csg/expressions	missing			no model tree
+csg-history	later	csg.vec2Lit	csg/expressions	missing			no model tree
+csg-history	later	csg.vec3Lit	csg/expressions	missing			no model tree
+csg-history	later	csg.foldExpr	csg/optimize	missing			no model tree
+csg-history	later	csg.optimize	csg/optimize	missing			no model tree
+csg-history	later	csg.arbitraryClosedProfile	csg/profiles	missing			no ready-made structural sections
+csg-history	later	csg.arbitraryProfileWithVoids	csg/profiles	missing			no ready-made structural sections
+csg-history	later	csg.asymmetricIProfile	csg/profiles	missing			no ready-made structural sections
+csg-history	later	csg.asymmetricIProfile(p){bottomFlangeThickness bottomFlangeWidth overallDepth topFlangeThickness topFlangeWidth webThickness}	csg/profiles	missing			no ready-made structural sections
+csg-history	later	csg.cShapeProfile	csg/profiles	missing			no ready-made structural sections
+csg-history	later	csg.cShapeProfile(p){depth girth wallThickness width}	csg/profiles	missing			no ready-made structural sections
+csg-history	later	csg.circleHollowProfile	csg/profiles	missing			no ready-made structural sections
+csg-history	later	csg.circleHollowProfile(p){radius wallThickness}	csg/profiles	missing			no ready-made structural sections
+csg-history	later	csg.circularProfile	csg/profiles	missing			no ready-made structural sections
+csg-history	later	csg.ellipseProfile	csg/profiles	missing			no ready-made structural sections
+csg-history	later	csg.iBeamProfile	csg/profiles	missing			no ready-made structural sections
+csg-history	later	csg.iBeamProfile(p){flangeThickness overallDepth overallWidth webThickness}	csg/profiles	missing			no ready-made structural sections
+csg-history	later	csg.lShapeProfile	csg/profiles	missing			no ready-made structural sections
+csg-history	later	csg.lShapeProfile(p){depth legThickness width}	csg/profiles	missing			no ready-made structural sections
+csg-history	later	csg.rectangleHollowProfile	csg/profiles	missing			no ready-made structural sections
+csg-history	later	csg.rectangleHollowProfile(p){wallThickness xDim yDim}	csg/profiles	missing			no ready-made structural sections
+csg-history	later	csg.rectangularProfile	csg/profiles	missing			no ready-made structural sections
+csg-history	later	csg.tShapeProfile	csg/profiles	missing			no ready-made structural sections
+csg-history	later	csg.tShapeProfile(p){depth flangeThickness flangeWidth webThickness}	csg/profiles	missing			no ready-made structural sections
+csg-history	later	csg.trapeziumProfile	csg/profiles	missing			no ready-made structural sections
+csg-history	later	csg.trapeziumProfile(p){bottomXDim topXDim topXOffset yDim}	csg/profiles	missing			no ready-made structural sections
+csg-history	later	csg.uShapeProfile	csg/profiles	missing			no ready-made structural sections
+csg-history	later	csg.uShapeProfile(p){depth flangeThickness flangeWidth webThickness}	csg/profiles	missing			no ready-made structural sections
+csg-history	later	csg.zShapeProfile	csg/profiles	missing			no ready-made structural sections
+csg-history	later	csg.zShapeProfile(p){depth flangeThickness flangeWidth webThickness}	csg/profiles	missing			no ready-made structural sections
+csg-history	later	csg.arcTo	csg/segments	missing			no model tree
+csg-history	later	csg.arcTo(options){clockwise largeArc}	csg/segments	missing			no model tree
+csg-history	later	csg.bezierTo	csg/segments	missing			no model tree
+csg-history	later	csg.contour	csg/segments	missing			no model tree
+csg-history	later	csg.ellipseArcTo	csg/segments	missing			no model tree
+csg-history	later	csg.ellipseArcTo(options){clockwise largeArc rotation}	csg/segments	missing			no model tree
+csg-history	later	csg.lineTo	csg/segments	missing			no model tree
+csg-history	later	csg.CSG_VERSION	csg/serialize	missing			no model tree
+csg-history	later	csg.fromJSON	csg/serialize	missing			no model tree
+csg-history	later	csg.toJSON	csg/serialize	missing			no model tree
+csg-history	later	csg.outputKindOf	csg/types	missing			no model tree
+csg-history	later	csg	ns/csg	missing			no model tree
+csg-history	later	addStep	operations/historyFns	missing			no operation history
+csg-history	later	createHistory	operations/historyFns	missing			no operation history
+csg-history	later	createRegistry	operations/historyFns	missing			no operation history
+csg-history	later	deserializeHistory	operations/historyFns	missing			no operation history
+csg-history	later	findStep	operations/historyFns	missing			no operation history
+csg-history	later	getHistoryShape	operations/historyFns	missing			no operation history
+csg-history	later	modifyStep	operations/historyFns	missing			no operation history
+csg-history	later	registerOperation	operations/historyFns	missing			no operation history
+csg-history	later	registerShape	operations/historyFns	missing			no operation history
+csg-history	later	replayFrom	operations/historyFns	missing			no operation history
+csg-history	later	replayHistory	operations/historyFns	missing			no operation history
+csg-history	later	serializeHistory	operations/historyFns	missing			no operation history
+csg-history	later	stepCount	operations/historyFns	missing			no operation history
+csg-history	later	stepsFrom	operations/historyFns	missing			no operation history
+csg-history	later	undoLast	operations/historyFns	missing			no operation history
