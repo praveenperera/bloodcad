@@ -27,17 +27,17 @@ pub fn LoopFinder.any_of(move f: LoopFinder, move others: Vec<LoopFinder>) -> Lo
 /// Walks that do not fit `other`
 pub fn LoopFinder.not(move f: LoopFinder, move other: LoopFinder) -> LoopFinder { f.with(.Not(other)) }
 
-fn LoopFinder.check(f: LoopFinder) fails { InspectError } {
+fn LoopFinder.check(f: LoopFinder, t: Topology) fails { InspectError } {
     for rule in f.rules {
         match rule {
             .EdgeCount(_) => {}
             .Length { size, slack } => { if !finder_size(size) || !finder_size(slack) { fail .BadNumber } }
-            .Around(face) => { face.check()? }
+            .Around(face) => { face.check(t)? }
             .Any(others) => {
                 if others.len() == 0 { fail .Empty }
-                for o in others { o.check()? }
+                for o in others { o.check(t)? }
             }
-            .Not(other) => { other.check()? }
+            .Not(other) => { other.check(t)? }
         }
     }
 }
@@ -70,7 +70,7 @@ pub fn Topology.loops(t: Topology) -> Vec<FaceLoop> {
 
 /// The walks that fit, as none, one or many
 pub fn Topology.find_loops(t: Topology, finder: LoopFinder) -> Found<FaceLoop> fails { InspectError } {
-    finder.check()?
+    finder.check(t)?
     let out: Vec<FaceLoop> = []
     for l in t.loops() { if t.loop_fits(l, finder)? { out.push(l.clone()) } }
     gathered(out)
@@ -101,21 +101,21 @@ pub fn Topology.profile_of(t: Topology, f: Face, holes: bool = true) -> (Profile
 /// Whether a face fits. brepjs calls this `shouldKeep`
 pub fn Topology.face_matches(t: Topology, f: Face, finder: FaceFinder) -> bool fails { InspectError } {
     t.own_face(f)?
-    finder.check()?
+    finder.check(t)?
     t.face_fits(f, finder)?
 }
 
 /// Whether an edge fits
 pub fn Topology.edge_matches(t: Topology, e: Edge, finder: EdgeFinder) -> bool fails { InspectError } {
     t.own_edge(e)?
-    finder.check()?
+    finder.check(t)?
     t.edge_fits(e, finder)?
 }
 
 /// Whether a corner fits
 pub fn Topology.vertex_matches(t: Topology, v: Vertex, finder: VertexFinder) -> bool fails { InspectError } {
     t.own_vertex(v)?
-    finder.check()?
+    finder.check(t)?
     t.vertex_fits(v, finder)?
 }
 

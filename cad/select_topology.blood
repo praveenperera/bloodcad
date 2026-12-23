@@ -17,7 +17,7 @@ namespace cad
 /// more than 30 degrees
 ///
 /// Faces, edges and corners belong to the solid that they came from. Every call that takes one refuses those of another
-/// solid with `Foreign`, and those of the same one when its triangles fall into other faces
+/// solid with `Foreign`, and those of the same one when its triangles fall into other faces or its faces meet in other edges
 pub struct Topology { priv solid: Solid, priv of: Grouping, priv faces: Vec<Face>, priv edges: Vec<Edge>,
     priv vertices: Vec<Vertex>, priv face_of: Vec<u64> }
 
@@ -57,8 +57,15 @@ pub fn Found.all<T>(move f: Found<T>) -> Vec<T> fails { InspectError } {
 /// call `with_faces_by_angle` first with a larger angle
 pub fn Solid.topology(s: Solid) -> Topology fails { InspectError } {
     let (faces, face_of) = s.group_faces()
-    let of = faces[0].of
-    let (edges, vertices) = s.group_edges(of, faces, face_of)
+    let (edges, vertices) = s.group_edges(faces[0].of, faces, face_of)
+    // the same faces can have other edges between them, when their surfaces are known in one case only
+    let groups = DIGEST
+    for i in face_of { groups = stir(groups, i) }
+    for e in edges { for k in e.sides { groups = stir(groups, k) }; groups = stir(groups, s.corners.len()) }
+    let of = Grouping { solid: faces[0].of.solid, groups }
+    for i in 0..faces.len() { faces[i].of = of }
+    for i in 0..edges.len() { edges[i].of = of }
+    for i in 0..vertices.len() { vertices[i].of = of }
     Topology { solid: s.clone(), of, faces, edges, vertices, face_of }
 }
 

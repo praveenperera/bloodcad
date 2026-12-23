@@ -165,13 +165,15 @@ fn FaceSets.join(mut f: FaceSets, a: u64, b: u64) {
 /// The angle between two vectors in radians, accurate near zero too
 fn angle_between(a: V3, b: V3) -> f64 { std.f64.atan2(a.cross(b).len(), a.dot(b)) }
 
-/// Where a face, edge or corner comes from: the solid, and the face that each triangle went to
+/// Where a face, edge or corner comes from: the solid, the face that each triangle went to, and the edges
+/// between them
 ///
-/// The same triangles in other groups have other faces, so those are foreign too
+/// The same triangles in other groups have other faces or edges, so those are foreign too
 @derive(Copy, Eq) struct Grouping { solid: Mark, groups: u64 }
 
 /// Groups the triangles into faces, in the order of their first triangle, and tells which face each of them went to
 fn Solid.group_faces(s: Solid) -> (Vec<Face>, Vec<u64>) {
+    // `topology` fills in the groups, once the edges are known too
     let of = Grouping { solid: s.mark(), groups: DIGEST }
     // how far neighbors turn inside a face that nobody recorded. A turn of exactly that comes out a little more after
     // rounding in a file
@@ -182,11 +184,7 @@ fn Solid.group_faces(s: Solid) -> (Vec<Face>, Vec<u64>) {
     faces.sort_by { a, b => a.triangles[0].cmp(b.triangles[0]) }
     let face_of: Vec<u64> = Vec.filled(s.triangle_count(), 0u64)
     for i in 0..faces.len() { for t in faces[i].triangles { face_of[t] = i } }
-    for i in face_of { of.groups = stir(of.groups, i) }
-    for i in 0..faces.len() {
-        faces[i].id = i
-        faces[i].of = of
-    }
+    for i in 0..faces.len() { faces[i].id = i }
     (faces, face_of)
 }
 

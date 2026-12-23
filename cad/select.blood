@@ -110,23 +110,29 @@ fn FinderBox.holds(x: FinderBox, p: V3) -> bool { Bounds.of([x.a, x.b]).grown(FI
 fn finder_size(x: f64) -> bool { x >= 0.0 && x <= std.f64.MAX }
 fn finder_angle(x: f64) -> bool { x >= 0.0 && x <= 180.0 }
 
-/// Refuses numbers that no shape can fit, since they would look like an empty result
-fn FaceFinder.check(f: FaceFinder) fails { InspectError } {
+/// Refuses numbers that no shape can fit, and faces of another solid, since they would look like an empty result
+///
+/// This looks at every rule. The search itself stops at the first one that does not fit
+fn FaceFinder.check(f: FaceFinder, t: Topology) fails { InspectError } {
     for rule in f.rules {
         match rule {
-            .Kind(_) | .Numbered(_) | .OnPlane(_) => {}
+            .Kind(_) | .OnPlane(_) => {}
+            .Numbered(n) => { if n.index >= t.solid.face_count() { fail .BadNumber } }
             .Facing { degrees, .. } => { if !finder_angle(degrees) { fail .BadNumber } }
             .Tilted { degrees, .. } => { if !finder_angle(degrees) { fail .BadNumber } }
             .Area { size, slack } => { if !finder_size(size) || !finder_size(slack) { fail .BadNumber } }
             .Radius { size, slack } => { if !finder_size(size) || !finder_size(slack) { fail .BadNumber } }
             .Distance { size, from } => { if !finder_size(size) || !from.in_reach() { fail .BadNumber } }
             .Within(box) => { if !box.a.in_reach() || !box.b.in_reach() { fail .BadNumber } }
-            .Beside(other) => { other.check()? }
-            .Not(other) => { other.check()? }
-            .Among(list) => { if list.len() == 0 { fail .Empty } }
+            .Beside(other) => { other.check(t)? }
+            .Not(other) => { other.check(t)? }
+            .Among(list) => {
+                if list.len() == 0 { fail .Empty }
+                for x in list { t.own_face(x)? }
+            }
             .Any(others) => {
                 if others.len() == 0 { fail .Empty }
-                for o in others { o.check()? }
+                for o in others { o.check(t)? }
             }
         }
     }
@@ -143,10 +149,7 @@ fn Topology.face_fits(t: Topology, f: Face, finder: FaceFinder) -> bool fails { 
                 .Torus { .. } => name == .Round || name == .Torus
                 .Free | .Unknown { .. } => name == .Round
             }
-            .Numbered(n) => {
-                if n.index >= t.solid.face_count() { fail .BadNumber }
-                f.triangles.any { k => t.solid.faces.of[k] == n }
-            }
+            .Numbered(n) => f.triangles.any { k => t.solid.faces.of[k] == n }
             .Tilted { direction, degrees } => if f.outward() is .Some(d) { tilted_by(d.vector(), direction.vector(), degrees) } else { false }
             .Facing { direction, degrees, both } => if f.outward() is .Some(d) {
                 points_along(d.vector(), direction.vector(), degrees, both)
@@ -169,10 +172,7 @@ fn Topology.face_fits(t: Topology, f: Face, finder: FaceFinder) -> bool fails { 
                 }
                 beside
             }
-            .Among(list) => {
-                for x in list { t.own_face(x)? }
-                list.any { x => x.id == f.id }
-            }
+            .Among(list) => list.any { x => x.id == f.id }
             .Any(others) => {
                 let any = false
                 for o in others { if !any { any = t.face_fits(f, o)? } }
@@ -229,7 +229,7 @@ fn FinderOrder.check(o: FinderOrder) fails { InspectError } {
 }
 
 fn Topology.face_ids(t: Topology, finder: FaceFinder) -> Vec<u64> fails { InspectError } {
-    finder.check()?
+    finder.check(t)?
     let out: Vec<u64> = []
     for f in t.faces { if t.face_fits(f, finder)? { out.push(f.id) } }
     out

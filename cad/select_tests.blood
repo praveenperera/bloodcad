@@ -251,6 +251,21 @@ test "faces, edges and corners of another grouping are foreign" {
     assert (try flat.find_faces(face_finder().among(round.faces()))).err() == .Some(InspectError.Foreign)
     assert (try flat.find_edges(edge_finder().among(round.edges()))).err() == .Some(InspectError.Foreign)
     assert !round.faces()[0].same(flat.faces()[0])
+    // the same three faces have two round edges, or one for each side of a coarse circle whose surface nobody recorded
+    let coarse = extrude(Profile.new(Loop.circle(3.0)?)?, 10.0, Tolerance.new(5.0, 45.0)?)?
+    let (known, fitted) = (coarse.topology()?, coarse.with_faces_by_angle(50.0)?.topology()?)
+    assert known.faces().len() == 3 && fitted.faces().len() == 3 && known.edges().len() == 2 && fitted.edges().len() > 2
+    assert (try known.ends_of(fitted.edges()[0])).err() == .Some(InspectError.Foreign)
+    assert (try known.edges_at(fitted.vertices()[0])).err() == .Some(InspectError.Foreign)
+    // a foreign face or a number that no face has is refused, also behind a rule that nothing fits
+    for bad in [face_finder().cylinder().among(round.faces()), face_finder().cone().not(face_finder().torus().among(round.faces()))] {
+        assert (try fitted.find_faces(bad)).err() == .Some(InspectError.Foreign)
+    }
+    assert (try round.find_edges(edge_finder().with_length(1e6).among(flat.edges()))).err() == .Some(InspectError.Foreign)
+    assert (try round.find_vertices(vertex_finder().among(flat.vertices()))).err() == .Some(InspectError.Foreign)
+    for bad in [face_finder().cone().numbered(FaceNumber.wall(9)), face_finder().not(face_finder().cone().numbered(FaceNumber.wall(9)))] {
+        assert (try round.find_faces(bad)).err() == .Some(InspectError.BadNumber)
+    }
     // equal solids are grouped alike
     let again = cylinder(3.0, 4.0)?.topology()?
     assert again.faces()[0].same(round.faces()[0]) && round.edges_of(again.faces()[0])?.count() == round.edges_of(round.faces()[0])?.count()

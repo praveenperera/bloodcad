@@ -945,7 +945,7 @@ topology	printing	WrappedFace.center	topology/wrapperFns	done	cad.Face.center	ca
 topology	printing	WrappedFace.innerWires	topology/wrapperFns	done	cad.Topology.holes_of	case:topology/face-queries	of flat faces
 topology	printing	WrappedFace.normalAt	topology/wrapperFns	done	cad.Topology.outward_at	case:topology/face-queries	
 topology	printing	WrappedFace.outerWire	topology/wrapperFns	done	cad.Topology.outer_outline_of	case:topology/face-queries	of flat faces
-topology	printing	WrappedFace.surfaceType	topology/wrapperFns	partial	cad.Face.kind	case:topology/face-finders	planes, cylinders, cones, spheres and rings; all other surfaces, and rings from a file, count as one kind
+topology	printing	WrappedFace.surfaceType	topology/wrapperFns	partial	cad.Face.surface; cad.Surface	case:topology/face-finders	planes, cylinders, cones, spheres and rings; all other surfaces, and rings from a file, count as one kind
 io	later	DXFExportOptions{curveSegments layer}	io/dxfExportFns	missing			DXF files can be read but not written, as printing does not need them
 io	later	blueprintToDXF	io/dxfExportFns	missing			DXF files can be read but not written, as printing does not need them
 io	later	exportDXF	io/dxfExportFns	missing			DXF files can be read but not written, as printing does not need them
