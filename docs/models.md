@@ -9,7 +9,7 @@ Copy the starter, a box with a lid, and give it a name of your own. Use one lowe
 `id` and `about` what you make:
 
 ```sh
-. scripts/env.sh                                  # puts Blood on the PATH
+. scripts/env.sh                                  # puts Blood on the PATH, in this shell only
 cp -r models/starter models/mybox
 sed -i 's/starter/mybox/g' models/mybox/*.blood
 mkdir -p build
@@ -35,7 +35,8 @@ and `pictures/parts/base.png` one part the way it prints, with a cut through it.
 orange. When a picture shows a problem, `export` prints a line that starts with `look at`. That is no failed check: a
 pressed pair, for one, shows as a collision. [pictures.md](pictures.md) says how to read the pictures.
 
-The first build takes about 11 seconds of processor time, and later ones about 2. On a busy machine it takes longer. To change a size, no rebuild is needed:
+The first build takes about 11 seconds of processor time, and later ones about 2. On a busy
+machine you may wait a minute. To change a size, no rebuild is needed:
 
 ```sh
 build/mybox export width=80 --out out/mybox

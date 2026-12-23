@@ -11,9 +11,12 @@ git clone https://github.com/praveenperera/bloodcad
 cd bloodcad
 sudo scripts/setup-ubuntu.sh    # compiler, linker and npm, for Ubuntu 24.04 or 26.04
 scripts/setup-blood.sh          # Blood 0.0.19
-. scripts/env.sh                # puts Blood on the PATH. Repeat it in every new shell
+. scripts/env.sh                # puts Blood on the PATH
 mkdir -p build
 ```
+
+**Load `scripts/env.sh` in every new shell**, also when each of your commands runs in a shell of its own:
+`. scripts/env.sh && blood check`. Without it, `blood` is not found.
 
 Blood is a young language, and it is not Rust. Read two pages before you write any:
 `blood guide language` and `blood guide effects`.
@@ -109,7 +112,7 @@ bitstand
 Give the person `out/bitstand/bitstand.3mf` for OrcaSlicer. A new size needs no new
 build. Build one program at a time, since two builds in one workspace cancel each
 other. The first build takes about 11 seconds of processor time and later ones about 2, the first `blood test` about 15. On
-a busy machine you wait several times as long, so give a command two minutes before you call it stuck.
+a busy machine the first build has taken a minute, so give a command two minutes before you call it stuck.
 
 ## Way of working
 
