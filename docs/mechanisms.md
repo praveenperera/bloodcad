@@ -191,16 +191,18 @@ fn turns_freely(first: cad.Gear, second: cad.Gear, mesh: cad.GearMesh) fails { c
 }
 ```
 
-- A `Turn` with a positive ratio goes counterclockwise as seen from the tip of the axis, looking back at its start. Around z,
-  x goes to y. Around y, z goes to x, so what sticks out to +x goes down. Around x, y goes to z
 - Each part turns or slides by its own ratio to the drive. A screw does both,
   which `screw_moves` gives from its lead. A planet turns around its own axis
   first and then with its carrier. A part without moves stands still
-- A positive turn goes counterclockwise when the axis points at you. For a hinge away from the origin, take
+- A positive turn goes counterclockwise when the axis points at you. Around z, x goes to y. Around y, z goes to x, so what
+  sticks out to +x goes down. Around x, y goes to z. For a hinge away from the origin, take
   `cad.Axis { through: cad.v3(0.0, 0.0, 5.0), direction: cad.Y_AXIS }`
 - `check` gives `.Collides(a)` for the first collision, or `.Clear { closest: .Some(a) }` for the smallest gap. `a.gap` is in mm,
-  `a.value` the position of the drive and `a.place` where it is. `check_clearance` fails instead
-- To find how far a joint moves until it stops, let the drive go further than that. `a.value` of the collision is the stop
+  `a.value` the position of the drive and `a.place` where it is. `check_clearance` fails instead, and
+  `m.check_clearance(0.2) catch { e => fail dbg(e) }` in a test shows a sentence:
+  `MotionError.Collision: base and ring meet at (5, -1, -1) when the drive is at -14`
+- To find how far a joint moves until it stops, take [`play_of`](#how-far-a-part-can-go), or let the drive go further than
+  that. `a.value` of the collision is the stop
 - Nothing slips between two positions. The check bounds how fast each triangle
   can come closer and looks at shorter and shorter stretches until that proves the
   parts apart. If that takes too long, it fails with `Unproven` and the position

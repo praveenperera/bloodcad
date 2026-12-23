@@ -136,3 +136,8 @@ test "a pair of gears with the gap that its thinning gives" {
     let leaning = closest - 0.2 * cad.sin_cos_degrees(20.0).1 * cad.sin_cos_degrees(30.0).1
     assert leaning > 0.0 && leaning < 0.01
 }
+
+test "a motion that fails can say so in a sentence" {
+    let m = cad.Motion.new(0.0, 5.0)?.with_part("base", cad.box(1.0, 1.0, 1.0)?, [])?.with_part("ring", cad.box(1.0, 1.0, 1.0, .Center(cad.v3(9.0, 0.0, 0.0)))?, [.Slide { along: cad.X_AXIS, ratio: 1.0 }])?
+    m.check_clearance(0.2) catch { e => fail dbg(e) }
+}
