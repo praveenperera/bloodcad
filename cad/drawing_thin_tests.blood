@@ -1,0 +1,166 @@
+namespace cad
+
+fn thin_plate(x: f64, y: f64, width: f64, height: f64) -> Drawing fails { ShapeError } {
+    Loop.rectangle(width, height)?.moved(Affine2.shift(x, y))?.drawing()?
+}
+
+fn thin_area(parts: [Drawing]) -> f64 {
+    let sum: f64 = 0.0
+    for p in parts { sum += p.area() }
+    sum
+}
+
+test "strokes that are too thin are found and corners are not" {
+    let pi = std.f64.PI
+    // two plates of 10 x 10 with a bridge of 4 x 0.8 between them
+    let bridge = Drawing.join_all([thin_plate(-7.0, 0.0, 10.0, 10.0)?, thin_plate(7.0, 0.0, 10.0, 10.0)?, thin_plate(0.0, 0.0, 6.0, 0.8)?])?
+    assert bridge.thin_parts(0.8)?.len() == 0 && bridge.thin_parts(0.7)?.len() == 0
+    let found = bridge.thin_parts(1.0)?
+    // a disc of 1 mm sinks into both ends. Its radius is half a slack below 0.5
+    let r = 0.4995
+    let lens = r * r * std.f64.asin(0.4 / r) - 0.4 * (r * r - 0.16).sqrt()
+    assert found.len() == 1 && near(found[0].area(), 4.0 * 0.8 - 2.0 * lens, 1e-6)
+    assert found[0].bounds().center().len() < 1e-9
+    // plain plates have eight thin corners, but no thin stroke
+    assert thin_plate(0.0, 0.0, 10.0, 6.0)?.thin_parts(2.0)?.len() == 0
+    // a whisker with a free end, a thin wall around a hole, and a dot
+    let whisker = thin_plate(0.0, 0.0, 10.0, 10.0)?.join(thin_plate(6.0, 0.0, 4.0, 0.5)?)?.thin_parts(0.8)?
+    assert whisker.len() == 1 && near(whisker[0].bounds().high.x, 8.0, 1e-9)
+    let wall = Loop.circle(10.0)?.drawing()?.cut(Loop.circle(3.0)?.moved(Affine2.shift(6.6, 0.0))?.drawing()?)?.thin_parts(0.8)?
+    assert wall.len() == 1 && wall[0].side_of(v2(9.8, 0.0)) == .Inside && wall[0].side_of(v2(-9.0, 0.0)) == .Outside
+    let dots = Drawing.join_all([thin_plate(0.0, 0.0, 3.0, 3.0)?, Loop.circle(0.3)?.moved(Affine2.shift(5.0, 0.0))?.drawing()?])?.thin_parts(1.0)?
+    assert dots.len() == 1 && near(dots[0].area(), 0.09 * pi, 1e-9)
+    // nothing is wide enough
+    assert near(thin_area(bridge.thin_parts(50.0)?), bridge.area(), 1e-9)
+    // of two wedges only the one that is sharper than 30 degrees has a thin tip
+    for (half, count) in [(1.0f64, 1u64), (4.0, 0)] {
+        assert Loop.polygon([v2(0.0, 0.0), v2(10.0, -half), v2(10.0, half)])?.drawing()?.thin_parts(0.5)?.len() == count
+    }
+    for bad in [0.0f64, -1.0, std.f64.NAN, 1e-3] { assert (try bridge.thin_parts(bad)).err() == .Some(DrawingError.BadSize) }
+}
+
+test "parts that meet in a point come on their own" {
+    // a bar across the middle of a rhombus leaves two triangles, and a rhombus on its corner four
+    let rhombus = Loop.polygon([v2(5.0, 0.0), v2(0.0, 5.0), v2(-5.0, 0.0), v2(0.0, -5.0)])?.drawing()?
+    let square = thin_plate(0.0, 0.0, 5.0, 5.0)?
+    assert rhombus.cut_parts(thin_plate(0.0, 0.0, 20.0, 1.0)?)?.len() == 2
+    let four = rhombus.cut_parts(square)?
+    assert (try rhombus.cut(square)) is .Err(.Touching(_))
+    assert four.len() == 4
+    for p in four { assert near(p.area(), 25.0 / 4.0, 1e-9) && sound(p.extrude(1.0)?) }
+    // two discs that touch the sides of a plate leave its corners and the middle between them
+    let two = Drawing.join_all([Loop.circle(1.0)?.moved(Affine2.shift(-1.5, 0.0))?.drawing()?, Loop.circle(1.0)?.moved(Affine2.shift(1.5, 0.0))?.drawing()?])?
+    let holes = thin_plate(0.0, 0.0, 5.0, 2.0)?.cut_parts(two)?
+    assert holes.len() == 5 && near(thin_area(holes), 10.0 - 2.0 * std.f64.PI, 1e-9)
+    assert rhombus.cut_parts(rhombus)?.len() == 0 && near(thin_area(rhombus.cut_parts(square.moved(Affine2.shift(50.0, 0.0))?)?), 50.0, 1e-9)
+}
+
+test "an opened drawing can be cut from its own" {
+    // the upper half of an X whose corners are nearly straight, as fonts have them
+    let x = Loop.polygon([
+        v2(3.254883, 0.0), v2(4.979004, 2.513672), v2(5.241272, 2.912476), v2(5.458801, 3.260254), v2(5.631592, 3.557007),
+        v2(6.09082, 4.398926), v2(6.321472, 3.965881), v2(6.546021, 3.552979), v2(6.715637, 3.258484), v2(6.929138, 2.912048),
+        v2(7.186523, 2.513672), v2(8.854248, 0.0), v2(11.770752, 0.0), v2(7.524902, 6.21167), v2(4.721191, 6.13916), v2(0.410889, 0.0),
+    ])?.drawing()?
+    for w in [0.3f64, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0] {
+        let wide = x.offset(-w)?.offset(w)?
+        // opening never adds anything
+        assert near(thin_area(x.cut_parts(wide)?), x.area() - wide.area(), 1e-4)
+        // its strokes are 2.3 mm wide, and the notch between them ends 1.775 mm below the upper edge
+        let found = x.thin_parts(2.0 * w)?
+        assert found.len() == if 2.0 * w > 1.775 { 1u64 } else { 0 }
+        for f in found { assert (f.bounds().center().x - 6.09).abs() < 0.1 && f.bounds().low.y > 5.9 }
+    }
+}
+
+/// The place that a refusal names
+fn refused_at(e: Option<DrawingError>) -> Option<V2> {
+    match e { .Some(.Touching(at)) => .Some(at), .Some(.Unclear(at)) => .Some(at), _ => .None }
+}
+
+test "a refusal says where the outlines meet" {
+    let a = thin_plate(0.0, 0.0, 4.0, 2.0)?
+    let .Some(p) = refused_at((try a.join(thin_plate(4.0, 2.0, 4.0, 2.0)?)).err()) else { assert false; return }
+    assert p.minus(v2(2.0, 1.0)).len() <= MEET
+    let .Some(p) = refused_at((try Drawing.from_loops([Loop.circle(50.0)?, Loop.circle(1.0)?.moved(Affine2.shift(49.0, 0.0))?])).err()) else { assert false; return }
+    assert p.minus(v2(50.0, 0.0)).len() < 0.01
+    // the floor of a waist whose walls have passed each other ends where the round corners cross
+    let waist = Drawing.join_all([thin_plate(-5.0, 0.0, 6.0, 6.0)?, thin_plate(5.0, 0.0, 6.0, 6.0)?, thin_plate(0.0, 0.0, 6.0, 2.0)?])?
+    let block = extrude(Profile.new(Loop.rectangle(30.0, 20.0)?)?, 10.0)?
+    let top = Plane.named(.Xy, 10.0)?
+    let .Some(p) = refused_at((try block.punch(waist.on(top), .{ depth: .Some(2.0), draft: 45.0 })).err()) else { assert false; return }
+    assert near(p.x.abs(), 2.0 + 3.0f64.sqrt(), 0.01) && p.y.abs() < 0.01
+}
+
+test "tiny holes and slots stay" {
+    let plate = thin_plate(0.0, 0.0, 10.0, 10.0)?
+    for r in [0.00004f64, 0.0001, 0.001] {
+        let left = plate.cut(Loop.circle(r)?.drawing()?)?
+        assert left.loops().len() == 2 && near(left.area(), 100.0 - std.f64.PI * r * r, 1e-12)
+    }
+    let slotted = plate.cut(thin_plate(0.0, 0.0, 5.0, 0.0001)?)?
+    let pierced = plate.cut(Loop.circle(0.0001)?.drawing()?)?
+    for d in [slotted.clone(), pierced] {
+        assert d.loops().len() == 2 && d.area() < 100.0
+        // a hole that both drawings have stays too
+        assert d.join(d)?.loops().len() == 2 && near(d.join(d)?.area(), d.area(), 1e-12)
+        assert d.common(d)?.loops().len() == 2 && near(d.common(d)?.area(), d.area(), 1e-12)
+    }
+    // of two slots in one line, the join keeps what both have and the common part what either has
+    let short = plate.cut(thin_plate(0.0, 0.0, 3.0, 0.0001)?)?
+    assert near(slotted.join(short)?.area(), 100.0 - 0.0003, 1e-12) && near(slotted.common(short)?.area(), 100.0 - 0.0005, 1e-12)
+}
+
+test "walls that a corner makes thin are found" {
+    // a groove, a diamond and a slot with a point, each 0.1 mm or 0.8 mm away from the lower edge
+    let grooved = Loop.polygon([v2(0.0, 0.0), v2(20.0, 0.0), v2(20.0, 5.0), v2(14.9, 5.0), v2(10.0, 0.1), v2(5.1, 5.0), v2(0.0, 5.0)])?.drawing()?
+    let diamond = Loop.polygon([v2(0.0, -1.9), v2(3.0, 1.1), v2(0.0, 4.1), v2(-3.0, 1.1)])?.drawing()?
+    let pierced = thin_plate(0.0, 3.0, 10.0, 10.0)?.cut(diamond)?
+    let slotted = Loop.polygon([v2(0.0, 0.0), v2(20.0, 0.0), v2(20.0, 5.0), v2(10.1, 5.0), v2(10.0, 0.8), v2(9.9, 5.0), v2(0.0, 5.0)])?.drawing()?
+    for (d, at, wall) in [(grooved, v2(10.0, 0.0), 0.1f64), (pierced, v2(0.0, -2.0), 0.1), (slotted, v2(10.0, 0.0), 0.8)] {
+        let found = d.thin_parts(1.0)?
+        assert found.len() == 1 && found[0].side_of(at.plus(v2(0.0, 0.05))) == .Inside
+        assert d.thin_parts(0.95 * wall)?.len() == 0
+    }
+}
+
+test "a part that meets itself ends before that point" {
+    // a disc in a plate that touches its lower side leaves a frame that is open there
+    let plate = thin_plate(0.0, 0.0, 10.0, 10.0)?
+    let left = plate.cut_parts(Loop.circle(2.0)?.moved(Affine2.shift(0.0, -3.0))?.drawing()?)?
+    assert left.len() == 1 && left[0].loops().len() == 1 && near(left[0].area(), 100.0 - 4.0 * std.f64.PI, 1e-6)
+    assert left[0].side_of(v2(0.0, -5.0)) == .Outside && left[0].side_of(v2(0.1, -4.999)) == .Inside
+    assert sound(left[0].extrude(1.0)?)
+    // a square that stands on its corner on the side of a hole, so the material has a wide angle there
+    let room = plate.cut(thin_plate(0.0, 0.0, 4.0, 4.0)?)?
+    let stood = room.cut_parts(Loop.polygon([v2(2.0, 0.0), v2(3.5, -1.5), v2(5.0, 0.0), v2(3.5, 1.5)])?.drawing()?)?
+    assert stood.len() == 1 && near(stood[0].area(), 84.0 - 4.5, 1e-5) && sound(stood[0].extrude(1.0)?)
+}
+
+/// A symmetric bowl on the origin, whose right side is this curve and then goes up to `top`
+fn thin_bowl(a: V2, b: V2, end: V2, top: f64) -> Drawing fails { DrawingError, ShapeError } {
+    let curves = [Curve.bezier(v2(0.0, 0.0), a, b, end)?, Curve.line(end, v2(end.x, top))?, Curve.line(v2(end.x, top), v2(-end.x, top))?,
+        Curve.line(v2(-end.x, top), v2(-end.x, end.y))?, Curve.bezier(v2(-end.x, end.y), v2(-b.x, b.y), v2(-a.x, a.y), v2(0.0, 0.0))?]
+    Loop.from_curves(curves)?.drawing()?
+}
+
+test "curves that leave a point in the same direction keep their order" {
+    // two bowls on the origin. The place at the same share of both curves lies at quite different distances
+    let deep = thin_bowl(v2(5.0 / 3.0, 0.0), v2(10.0 / 3.0, 2.5 / 3.0), v2(5.0, 2.5), 8.0)?
+    let flat = thin_bowl(v2(0.05, 0.0), v2(3.0, 0.0015), v2(5.0, 3.5), 9.0)?
+    let strands: Vec<Strand> = []
+    for l in deep.loops() { l.strands(1, 0, mut strands) }
+    for l in flat.loops() { l.strands(0, 1, mut strands) }
+    let parts = mix_strands(strands, .Cut, true)?
+    assert parts.len() == 2 && near(parts[0].area(), 1.40932, 1e-5) && near(parts[1].area(), 1.40932, 1e-5)
+}
+
+test "thin parts of large drawings are found" {
+    let square = thin_plate(0.0, 0.0, 1.5, 1.5)?
+    let places: Vec<Affine2> = []
+    for i in 0u64..52 { for j in 0u64..52 { places.push(Affine2.shift(1.9 * (i.to_f64() - 25.5), 1.9 * (j.to_f64() - 25.5))) } }
+    let grid = thin_plate(0.0, 0.0, 100.0, 100.0)?.cut(square.copies(places)?)?
+    let edges: u64 = 4 * 52 * 52 + 4
+    assert grid.as_arcs()?.loops().len() == 52 * 52 + 1
+    assert (try grid.as_arcs(0.001, 10_000)).err() == .Some(DrawingError.Shape(.TooManyPoints(Excess { count: edges, most: 10_000 })))
+}

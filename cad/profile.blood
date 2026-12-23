@@ -121,7 +121,10 @@ fn facets_apart<T>(meet: () -> bool, build: u64 -> Result<T, ShapeError>) -> T f
 /// Whether two curves of the loops touch or cross anywhere but at the corner that joins them
 ///
 /// Without `own`, only curves of different loops count
-fn loops_meet(loops: [Loop], own: bool = true) -> bool {
+fn loops_meet(loops: [Loop], own: bool = true) -> bool { loops_meeting(loops, own).is_some() }
+
+/// A place where `loops_meet`
+fn loops_meeting(loops: [Loop], own: bool) -> Option<V2> {
     let all: Vec<LoopCurve> = []
     // the box of a whole circle would hold everything inside it, so every curve has a box per piece
     let boxes: Vec<Bounds> = []
@@ -165,11 +168,11 @@ fn loops_meet(loops: [Loop], own: bool = true) -> bool {
                 let l = loops[a.of]
                 let after = same && l.runs_on(a.index, b.index) && a.curve.same_until(b.curve, p.s, 1.0)
                 let before = same && l.runs_on(b.index, a.index) && a.curve.same_until(b.curve, p.s, 0.0)
-                if !after && !before { return true }
+                if !after && !before { return .Some(a.curve.at(p.s)) }
             }
         }
     }
-    false
+    .None
 }
 
 /// Whether curve `m` starts where curve `k` ends, or behind edges that are too short to keep the two apart

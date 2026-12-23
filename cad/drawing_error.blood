@@ -4,10 +4,11 @@ namespace cad
 @derive(Copy, Eq, std.Show) pub enum DrawingError {
     /// Nothing is left
     Nothing
-    /// Outlines that touch at a point or along an edge, which no printer can make
-    Touching
-    /// Edges so close together that inside and outside cannot be told apart
-    Unclear
+    /// Outlines that touch or cross, and one place where they do. No printer can make two parts that hang
+    /// together in a point. `Drawing.cut_parts` gives such parts one by one
+    Touching(V2)
+    /// Edges so close together near this place that inside and outside cannot be told apart
+    Unclear(V2)
     /// A rounded or cut corner that is larger than the edges beside it
     CornerTooLarge
     /// No corner at the end of the pen, or none that the filter picks

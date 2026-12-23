@@ -82,11 +82,11 @@ test "holes that close or come apart on the way down are refused" {
     assert draft_refusal(neck, 1.1, 45.0)? != .None
     let waist = drawing_disc(4.0, -3.5, 0.0)?.join(drawing_disc(4.0, 3.5, 0.0)?)?
     assert draft_refusal(waist, 1.9, 45.0)? == .None
-    assert draft_refusal(waist, 2.1, 45.0)? == .Some(.Touching)
+    assert draft_refusal(waist, 2.1, 45.0)? is .Some(.Touching(_))
     // a post 2 mm from the wall
     let post = drawing_plate(12.0, 12.0)?.cut(drawing_disc(2.0, 2.0, 0.0)?)?
     assert draft_refusal(post, 0.95, 45.0)? == .None
-    assert draft_refusal(post, 1.05, 45.0)? == .Some(.Touching)
+    assert draft_refusal(post, 1.05, 45.0)? is .Some(.Touching(_))
 }
 
 test "a miter at its limit is the same at every distance" {
@@ -149,5 +149,6 @@ test "a wall does not jump to the far side of a circle" {
     // before that, the pocket ends on the outline offset inward
     let part = block.punch(shape.on(plane), .{ depth: .Some(0.28 / slope), draft: lean, join: .Bevel })?
     assert near(part.section_area(-0.2799 / slope)?, 400.0 - shape.offset(-0.2799, .Bevel)?.area(), 0.02)
-    assert (try block.punch(shape.on(plane), .{ depth: .Some(0.5 / slope), draft: lean, join: .Bevel })).err() == .Some(DrawingError.Unclear)
+    let refusal = (try block.punch(shape.on(plane), .{ depth: .Some(0.5 / slope), draft: lean, join: .Bevel })).err()
+    assert refusal is .Some(.Unclear(at)) && at.minus(v2(0.35, 0.34)).len() < 0.8
 }

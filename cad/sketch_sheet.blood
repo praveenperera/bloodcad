@@ -183,7 +183,7 @@ pub fn Solid.sheet(s: Solid, faces: ChosenFaces) -> Sheet fails { DrawingError }
     for t in triangles {
         for h in (3 * t)..(3 * t + 3) {
             if chosen.contains(s.pair[h] / 3) { continue }
-            if next.contains(s.corners[h]) { fail .Touching }
+            if next.contains(s.corners[h]) { fail .Touching(plane.to_local(s.corner(h))) }
             next.insert(s.corners[h], h)
             sides.push(h)
         }
@@ -197,7 +197,7 @@ pub fn Solid.sheet(s: Solid, faces: ChosenFaces) -> Sheet fails { DrawingError }
         while used.insert(h) {
             let to = s.corners[after(h)]
             curves.push(Curve.Line { from: plane.to_local(s.corner(h)), to: plane.to_local(s.points[to]) })
-            let .Some(k) = next.lookup(to) else { fail .Unclear }
+            let .Some(k) = next.lookup(to) else { fail .Unclear(plane.to_local(s.points[to])) }
             h = k
         }
         loops.push(Loop { curves: tidy_curves(curves) })
