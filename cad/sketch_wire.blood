@@ -62,6 +62,6 @@ pub fn Sheet.with_holes(s: Sheet, holes: [Wire]) -> Sheet fails { DrawingError }
 /// This fits a drawing to a face from `Solid.sheet`, whatever the size of the face
 pub fn Sheet.fitted(s: Sheet, d: Drawing) -> Sheet fails { DrawingError } {
     let b = s.drawing.bounds()
-    let place = Affine2 { x: v2(b.width(), 0.0), y: v2(0.0, b.height()), origin: b.low() }
+    let place = Affine2 { x: v2(b.width(), 0.0), y: v2(0.0, b.height()), origin: b.low }
     Sheet { drawing: d.moved(place)?, plane: s.plane }
 }

@@ -168,6 +168,9 @@ cp -r examples/facts models/standfacts
 sed -i 's/facts/standfacts/g' models/standfacts/*.blood
 ```
 
+To take a number from the command line too, read it with `std.num.parse_f64(text)?`. It fails with `std.Malformed`
+when the text is no number. `examples/label` does so.
+
 | To find | The program shows |
 | --- | --- |
 | The size, and where the part lies | `part.bounds()`, with `low`, `high` and `size()` |
