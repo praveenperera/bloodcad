@@ -33,3 +33,37 @@ test "a flap folded onto its neighbor counts, a thin wedge does not" {
     // the flat neighbor on the other side of the edge
     assert !are_folded(floor, [v3(4.0, 0.0, 0.0), v3(0.0, 0.0, 0.0), v3(1.0, -1.0, 0.0)], 1e-5)
 }
+
+/// Two solids in one, however they lie
+fn side_by_side(a: Solid, b: Solid) -> Solid fails { ShapeError } {
+    let points: Vec<V3> = []
+    let corners: Vec<u64> = []
+    for s in [a.clone(), b.clone()] {
+        let before = points.len()
+        for p in s.points() { points.push(p) }
+        for c in s.corners() { corners.push(c + before) }
+    }
+    Mesh.new(points, corners)?.to_solid()?
+}
+
+test "faces that lie on each other and face opposite ways are a skin" {
+    let base = cube(4.0, 0.0, 0.0, 0.0)?
+    // face on face, whole or in part
+    assert side_by_side(base, cube(4.0, 4.0, 0.0, 0.0)?)?.has_skin()
+    assert side_by_side(base, cube(4.0, 4.0, 3.5, 1.0)?)?.has_skin()
+    // contact along an edge, a gap, and a face that ends where the other one starts
+    assert !side_by_side(base, cube(4.0, 4.0, 4.0, 0.0)?)?.has_skin()
+    assert !side_by_side(base, cube(4.0, 4.001, 0.0, 0.0)?)?.has_skin()
+    assert !side_by_side(base, cube(4.0, 4.0, 0.0, 4.0)?)?.has_skin()
+    // a sheet of real thickness, and a wedge whose sides come close at its edge
+    assert !box(4.0, 4.0, 0.0001)?.has_skin()
+    let wedge = Profile.new(Loop.polygon([v2(0.0, 0.0), v2(5.0, -0.001), v2(5.0, 0.001)])?)?
+    assert !extrude(wedge, 3.0, Tolerance.standard())?.has_skin()
+}
+
+test "a Boolean does not refuse a skin that one of its solids brought along" {
+    let pair = side_by_side(cube(4.0, 0.0, 0.0, 0.0)?, cube(4.0, 4.0, 0.0, 0.0)?)?
+    // a notch far from the skin
+    let less = cut(pair, box(1.0, 1.0, 1.0)?.moved(Affine.shift(v3(-2.0, -2.0, 0.0)))?)?
+    assert near(pair.volume() - less.volume(), 1.0, 1e-9) && less.has_skin()
+}

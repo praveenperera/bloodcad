@@ -1,0 +1,398 @@
+namespace stress
+
+/// A family of parts made in many steps whose faces lie on faces of earlier steps
+///
+/// All of them have an exact volume, area and number of shells, taken from the cells of a grid
+@derive(Copy, Eq) enum Array {
+    /// A room cut into a block, and pockets that end at its sides and at its floor
+    Pockets
+    /// Posts and ribs that stand in a room and touch its sides
+    Bosses
+    /// Round holes that end at the floor of a room and touch its sides
+    Bores
+    /// Blocks joined, cut and kept in any order
+    Blocks
+}
+const ARRAYS: [(str, Array); 4] = [("pockets", .Pockets), ("bosses", .Bosses), ("bores", .Bores), ("blocks", .Blocks)]
+
+/// The lines of one axis: a line outside, the low side, start and end of `count` cells, the high side and
+/// another line outside
+@derive(Copy) struct Ruler { size: f64, wall: f64, gap: f64, count: u64 }
+
+fn Ruler.lines(r: Ruler) -> u64 { 2 * r.count + 4 }
+fn Ruler.cell(r: Ruler) -> f64 { (r.size - 2.0 * r.wall - (r.count.to_f64() - 1.0) * r.gap) / r.count.to_f64() }
+
+/// Where a line lies. The three ways agree up to rounding, as in models that measure from either side or
+/// from the middle
+fn Ruler.at(r: Ruler, line: u64, way: u64) -> f64 {
+    let last = r.lines() - 1
+    if line == 0 { return -r.size / 2.0 - 1.0 }
+    if line == 1 { return -r.size / 2.0 }
+    if line == last - 1 { return r.size / 2.0 }
+    if line == last { return r.size / 2.0 + 1.0 }
+    let k = (line / 2 - 1).to_f64()
+    let ends = line % 2 == 1
+    let cell = r.cell()
+    let inner = r.size - 2.0 * r.wall
+    let pitch = cell + r.gap
+    let n = r.count.to_f64()
+    match way {
+        0 => -inner / 2.0 + k * pitch + (if ends { cell } else { 0.0 })
+        1 => inner / 2.0 - (n - 1.0 - k) * pitch - (if ends { 0.0 } else { cell })
+        _ => (k - (n - 1.0) / 2.0) * pitch + (if ends { cell / 2.0 } else { -cell / 2.0 })
+    }
+}
+
+@derive(Copy, Eq) enum Act {
+    Add
+    Remove
+    /// Only what lies in the block stays
+    Keep
+}
+
+/// A block between lines of the three rulers
+@derive(Copy) struct Brick { low: [u64; 3], high: [u64; 3] }
+
+/// Blocks that are joined first, and then added to the part, cut from it or kept
+struct Step { act: Act, bricks: Vec<Brick> }
+
+struct Plan { rulers: [Ruler; 3], steps: Vec<Step>, around: cad.Affine }
+
+fn some_ruler(mut d: Dice, count: u64) -> Ruler {
+    let size = 0.1 * (200 + d.pick(2300)).to_f64()
+    let wall = (0.1 * (5 + d.pick(60)).to_f64()).min(size / 5.0)
+    let gap = (0.1 * (4 + d.pick(50)).to_f64()).min(size / (3.0 * count.to_f64()))
+    Ruler { size, wall, gap, count }
+}
+
+fn some_plan(family: Array, seed: u64) -> Plan {
+    let d = Dice.new(seed)
+    let (nx, ny) = if family == .Blocks { (2u64, 2u64) } else { (1 + d.pick(6), 1 + d.pick(6)) }
+    let rulers = [some_ruler(mut d, nx), some_ruler(mut d, ny), some_ruler(mut d, 2)]
+    let around = match d.pick(3) {
+        0 => cad.Affine.shift(cad.v3(0.0, 0.0, 0.0))
+        1 => cad.Affine.turn_z(d.between(0.0, 360.0))
+        _ => d.turn().then(cad.Affine.shift(d.shift(50.0)))
+    }
+    let (x, y, z) = (rulers[0].lines() - 1, rulers[1].lines() - 1, rulers[2].lines() - 1)
+    let steps: Vec<Step> = [Step { act: .Add, bricks: [Brick { low: [1, 1, 1], high: [x - 1, y - 1, z - 1] }] }]
+    // the floor of the room lies on one of the lines above the lowest cell
+    let floor = 3 + d.pick(3)
+    let room = Brick { low: [2, 2, floor], high: [x - 2, y - 2, z] }
+    let parts: Vec<Brick> = []
+    match family {
+        .Blocks => {
+            for _ in 0..(2 + d.pick(6)) {
+                let low: [u64; 3] = [0, 0, 0]
+                let high: [u64; 3] = [0, 0, 0]
+                for a in 0..3 {
+                    let lines = rulers[a].lines()
+                    low[a] = d.pick(lines - 1)
+                    high[a] = low[a] + 1 + d.pick(lines - 1 - low[a])
+                }
+                parts.push(Brick { low, high })
+            }
+            while parts.len() > 0 {
+                let act: Act = match d.pick(9) { 0 => .Keep, 1 | 2 | 3 | 4 => .Add, _ => .Remove }
+                steps.push(Step { act, bricks: d.handful(mut parts) })
+            }
+        }
+        .Pockets | .Bores => {
+            // where the tools end above: at the floor of the room, inside the room, at its top or over it
+            let top = floor + d.pick(z - floor + 1)
+            for i in 0..nx {
+                for j in 0..ny {
+                    if d.pick(6) > 0 { parts.push(Brick { low: [2 + 2 * i, 2 + 2 * j, 2], high: [3 + 2 * i, 3 + 2 * j, top] }) }
+                }
+            }
+            // the room comes first, last or somewhere between
+            let first = d.pick(3)
+            if first == 2 { parts.push(room) }
+            d.shuffle(mut parts)
+            if first == 0 { steps.push(Step { act: .Remove, bricks: [room] }) }
+            if first == 1 { parts.push(room) }
+            if parts.len() > 0 && d.pick(3) == 0 { steps.push(Step { act: .Remove, bricks: parts }) } else {
+                while parts.len() > 0 { steps.push(Step { act: .Remove, bricks: d.handful(mut parts) }) }
+            }
+        }
+        .Bosses => {
+            steps.push(Step { act: .Remove, bricks: [room] })
+            for _ in 0..(1 + d.pick(8)) {
+                // posts fill cells, ribs go from side to side
+                let i = 2 + d.pick(x - 3)
+                let j = 2 + d.pick(y - 3)
+                let top = floor + 1 + d.pick(z - floor)
+                parts.push(match d.pick(3) {
+                    0 => Brick { low: [2, j, floor], high: [x - 2, j + 1, top] }
+                    1 => Brick { low: [i, 2, floor], high: [i + 1, y - 2, top] }
+                    _ => Brick { low: [i, j, floor], high: [i + 1, j + 1, top] }
+                })
+            }
+            while parts.len() > 0 { steps.push(Step { act: .Add, bricks: d.handful(mut parts) }) }
+        }
+    }
+    Plan { rulers, steps, around }
+}
+
+fn Dice.shuffle(mut d: Dice, mut bricks: Vec<Brick>) {
+    for i in 1..bricks.len() {
+        let k = d.pick(i + 1)
+        let b = bricks[i]
+        bricks[i] = bricks[k]
+        bricks[k] = b
+    }
+}
+
+/// Takes the first brick, and sometimes some more
+fn Dice.handful(mut d: Dice, mut from: Vec<Brick>) -> Vec<Brick> {
+    let some = if d.pick(2) == 0 { 1 } else { 1 + d.pick(5) }
+    let n = if some < from.len() { some } else { from.len() }
+    let taken = [from[i] for i in 0..n]
+    let rest = [from[i] for i in n..from.len()]
+    from = rest
+    taken
+}
+
+/// Whether a block of the plan is a round bar in the solid
+fn is_round(family: Array, b: Brick) -> bool { family == .Bores && b.low[2] == 2 }
+
+fn Plan.shape(p: Plan, b: Brick, family: Array, mut d: Dice) -> cad.Solid fails { cad.ShapeError } {
+    let low: [f64; 3] = [0.0, 0.0, 0.0]
+    let high: [f64; 3] = [0.0, 0.0, 0.0]
+    for a in 0..3 {
+        low[a] = p.rulers[a].at(b.low[a], d.pick(3))
+        high[a] = p.rulers[a].at(b.high[a], d.pick(3))
+    }
+    let from = cad.v3(low[0], low[1], low[2])
+    let to = cad.v3(high[0], high[1], high[2])
+    let size = to.minus(from)
+    let middle = from.plus(to).times(0.5)
+    let s = if is_round(family, b) {
+        cad.cylinder(size.x.min(size.y) / 2.0, size.z, .{ tolerance: cad.Tolerance.new(0.05, 20.0)? })?
+            .moved(cad.Affine.shift(cad.v3(middle.x, middle.y, from.z)))?
+    } else if d.pick(2) == 0 { block_at(size, middle)? } else { cad.box(size.x, size.y, size.z, .Corner(from))? }
+    s.moved(p.around)?
+}
+
+/// Makes the part. `None` when nothing is left
+fn Plan.solid(p: Plan, family: Array, seed: u64) -> Option<cad.Solid> fails { cad.ShapeError } {
+    let d = Dice.new(seed ^ 0xa11a)
+    let part: Option<cad.Solid> = .None
+    for step in p.steps {
+        let row: Vec<cad.Solid> = []
+        for b in step.bricks { row.push(p.shape(b, family, mut d)?) }
+        while row.len() > 1 {
+            let next: Vec<cad.Solid> = []
+            for i in 0..(row.len() + 1) / 2 {
+                next.push(if 2 * i + 1 < row.len() { cad.union(row[2 * i], row[2 * i + 1])? } else { row[2 * i].clone() })
+            }
+            row = move next
+        }
+        part = match move part {
+            .None => if step.act == .Add { .Some(row[0].clone()) } else { .None }
+            .Some(s) => match step.act {
+                .Add => .Some(cad.union(s, row[0])?)
+                .Remove => some_left(try cad.cut(s, row[0]))?
+                .Keep => some_left(try cad.intersect(s, row[0]))?
+            }
+        }
+    }
+    part
+}
+
+fn some_left(move r: Result<cad.Solid, cad.ShapeError>) -> Option<cad.Solid> fails { cad.ShapeError } {
+    match move r {
+        .Ok(s) => .Some(s)
+        .Err(e) => if e == .Nothing { .None } else { fail e }
+    }
+}
+
+/// What a part has to measure. `shells` is `None` where cells meet at nothing but an edge or a corner, since
+/// both answers are right there
+struct Measure { volume: f64, area: f64, shells: Option<u64> }
+
+/// The cells of a plan, with a layer outside the rulers so that every surface has two sides
+struct Cells { count: [u64; 3], full: Vec<bool> }
+
+fn Cells.index(c: Cells, at: [u64; 3]) -> u64 { (at[2] * c.count[1] + at[1]) * c.count[0] + at[0] }
+
+fn Plan.cells(p: Plan) -> Cells {
+    let count = [p.rulers[0].lines() + 1, p.rulers[1].lines() + 1, p.rulers[2].lines() + 1]
+    let c = Cells { count, full: Vec.filled(count[0] * count[1] * count[2], false) }
+    for step in p.steps {
+        for z in 0..count[2] { for y in 0..count[1] { for x in 0..count[0] {
+            // cell `i` lies between line `i - 1` and line `i`
+            let at = [x, y, z]
+            let inside = false
+            for b in step.bricks {
+                let holds = true
+                for a in 0..3 { if at[a] <= b.low[a] || at[a] > b.high[a] { holds = false } }
+                if holds { inside = true }
+            }
+            let i = c.index(at)
+            c.full[i] = match step.act {
+                .Add => c.full[i] || inside
+                .Remove => c.full[i] && !inside
+                .Keep => c.full[i] && inside
+            }
+        } } }
+    }
+    c
+}
+
+fn Plan.measure(p: Plan, family: Array) -> Measure fails { cad.ShapeError } {
+    let square = Plan { rulers: p.rulers, steps: [], around: p.around }
+    // round holes are added to the measure of the part without them
+    for s in p.steps {
+        let bricks: Vec<Brick> = []
+        for b in s.bricks { if !is_round(family, b) { bricks.push(b) } }
+        if bricks.len() > 0 { square.steps.push(Step { act: s.act, bricks }) }
+    }
+    let c = square.cells()
+    let wide: Vec<Vec<f64>> = []
+    for a in 0..3 {
+        let r = p.rulers[a]
+        wide.push([if i == 0 || i == c.count[a] - 1 { 0.0 } else { r.at(i, 0) - r.at(i - 1, 0) } for i in 0..c.count[a]])
+    }
+    let volume: f64 = 0.0
+    let area: f64 = 0.0
+    let clear = true
+    for z in 0..c.count[2] { for y in 0..c.count[1] { for x in 0..c.count[0] {
+        let at = [x, y, z]
+        let size = [wide[0][x], wide[1][y], wide[2][z]]
+        let full = c.full[c.index(at)]
+        if full { volume += size[0] * size[1] * size[2] }
+        for a in 0..3 {
+            if at[a] + 1 == c.count[a] { continue }
+            let next = at
+            next[a] += 1
+            if c.full[c.index(next)] != full { area += size[(a + 1) % 3] * size[(a + 2) % 3] }
+        }
+        if x + 1 < c.count[0] && y + 1 < c.count[1] && z + 1 < c.count[2] && c.pinched(at) { clear = false }
+    } } }
+    for s in p.steps {
+        for b in s.bricks {
+            if !is_round(family, b) { continue }
+            let d = Dice.new(0)
+            let bar = p.shape(b, family, mut d)?
+            let height = p.rulers[2].at(b.high[2], 0) - p.rulers[2].at(b.low[2], 0)
+            let base = bar.volume() / height
+            // the room starts at or below the top of the hole
+            let deep = p.rulers[2].at(square.steps[1].bricks[0].low[2], 0) - p.rulers[2].at(b.low[2], 0)
+            volume -= base * deep
+            area += (bar.area() - 2.0 * base) * deep / height
+        }
+    }
+    Measure { volume, area, shells: if clear { .Some(c.pieces()) } else { .None } }
+}
+
+/// Whether the 8 cells around the high corner of a cell meet at nothing but an edge or a corner
+fn Cells.pinched(c: Cells, at: [u64; 3]) -> bool {
+    // the 8 cells fall into full and empty groups that share faces. A plain surface has one of each at most
+    let full: [bool; 8] = [false; 8]
+    for i in 0u64..8 { full[i] = c.full[c.index([at[0] + i % 2, at[1] + i / 2 % 2, at[2] + i / 4])] }
+    let seen: [bool; 8] = [false; 8]
+    let groups: [u64; 2] = [0, 0]
+    for i in 0u64..8 {
+        if seen[i] { continue }
+        groups[if full[i] { 1 } else { 0 }] += 1
+        let stack: Vec<u64> = [i]
+        seen[i] = true
+        while (try stack.pop()).ok() is .Some(k) {
+            for bit in [1u64, 2, 4] {
+                let n = k ^ bit
+                if !seen[n] && full[n] == full[i] { seen[n] = true; stack.push(n) }
+            }
+        }
+    }
+    groups[0] > 1 || groups[1] > 1
+}
+
+/// The number of closed surfaces. Every full or empty group of cells but the space around has one outside
+fn Cells.pieces(c: Cells) -> u64 {
+    let seen: Vec<bool> = Vec.filled(c.full.len(), false)
+    let groups: u64 = 0
+    for z in 0..c.count[2] { for y in 0..c.count[1] { for x in 0..c.count[0] {
+        let first = c.index([x, y, z])
+        if seen[first] { continue }
+        groups += 1
+        seen[first] = true
+        let stack: Vec<[u64; 3]> = [[x, y, z]]
+        while (try stack.pop()).ok() is .Some(at) {
+            for a in 0..3 {
+                for up in [false, true] {
+                    if if up { at[a] + 1 == c.count[a] } else { at[a] == 0 } { continue }
+                    let next = at
+                    next[a] = if up { at[a] + 1 } else { at[a] - 1 }
+                    let i = c.index(next)
+                    if !seen[i] && c.full[i] == c.full[first] { seen[i] = true; stack.push(next) }
+                }
+            }
+        }
+    } } }
+    groups - 1
+}
+
+/// `moved` is the error of the area over the size of the part, so about how far its largest face moved
+struct ArrayVerdict { faults: Vec<str>, refused: bool, counted: bool, steps: u64, moved: f64 }
+
+/// How far cleaning may move a corner, in mm. A skin or a missing face is thousands of times more
+const SPECK: f64 = 2e-5
+
+fn array_judge(family: Array, seed: u64) -> ArrayVerdict {
+    let plan = some_plan(family, seed)
+    let v = ArrayVerdict { faults: [], refused: false, counted: false, steps: plan.steps.len(), moved: 0.0 }
+    let .Ok(want) = (try plan.measure(family)) else {
+        v.faults.push("not built")
+        return v
+    }
+    match (try plan.solid(family, seed)) {
+        .Err(_) => { v.refused = true }
+        .Ok(.None) => { if want.volume > 0.0 { v.faults.push("nothing left") } }
+        .Ok(.Some(s)) => {
+            let size = s.bounds().size().len()
+            v.moved = (s.area() - want.area).abs() / size
+            if (s.volume() - want.volume).abs() > SPECK * size * size { v.faults.push("volume ${s.volume() - want.volume}") }
+            if v.moved > SPECK { v.faults.push("area ${s.area() - want.area}") }
+            if want.shells is .Some(n) {
+                v.counted = true
+                if s.shell_count() != n { v.faults.push("${s.shell_count()} shells instead of $n") }
+            }
+            if (try s.to_mesh().to_solid()) is .Err(_) { v.faults.push("open") }
+        }
+    }
+    v
+}
+
+fn array_all(name: str, first: u64, count: u64) -> Option<u64> needs { std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    let bad: u64 = 0
+    let known = false
+    for f in ARRAYS {
+        if name != "all" && name != f.0 { continue }
+        known = true
+        let seeds = Vec.from_fn<u64>(count) { i => first + i }
+        let verdicts = std.tasks.par_map_dynamic(seeds, 4, { s => array_judge(f.1, s) })
+        let wrong: u64 = 0
+        let refused: u64 = 0
+        let counted: u64 = 0
+        let steps: u64 = 0
+        let moved: u64 = 0
+        let farthest: f64 = 0.0
+        for i in 0..verdicts.len() {
+            let v = verdicts[i]
+            steps += v.steps
+            farthest = farthest.max(v.moved)
+            // rounding alone stays far below this
+            if v.moved > 1e-7 { moved += 1 }
+            if v.counted { counted += 1 }
+            if v.refused { refused += 1 }
+            if v.refused && refused <= 12 { std.sys.Stdio.write_out("  ${f.0} ${seeds[i]} refused\n")? }
+            if v.faults.len() == 0 { continue }
+            wrong += 1
+            if wrong <= 12 { std.sys.Stdio.write_out("  ${f.0} ${seeds[i]} ${std.text.join(v.faults, ", ")}\n")? }
+        }
+        std.sys.Stdio.write_out("${f.0}: $count parts in $steps steps, $wrong wrong, $refused refused, shells counted on $counted, $moved with a face that moved, ${std.text.fmt_f64_fixed(farthest, 6)} mm at most\n")?
+        bad += wrong
+    }
+    if known { .Some(bad) } else { .None }
+}

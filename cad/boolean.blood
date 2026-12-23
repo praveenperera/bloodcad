@@ -124,23 +124,27 @@ fn combine(p: Solid, q: Solid, op: Operation) -> Solid fails { ShapeError } {
     let points: Vec<V3> = []
     let kept_p = keep_points(p, [base_p + sign * w for w in k.winding(tree_q, .FirstCuts)], mut points)
     let kept_q = keep_points(q, [base_q + sign * w for w in k.winding(tree_p, .SecondCuts)], mut points)
+    // the same points with the hair, where the outlines of all faces are free of crossings and contacts
+    let nudged: Vec<V3> = []
+    keep_points(k.p, kept_p.times.clone(), mut nudged)
+    keep_points(q, kept_q.times.clone(), mut nudged)
     let new_p: Vec<u64> = []
     for h in hits_p {
         new_p.push(points.len())
-        for _ in 0..times_over(h.s) { points.push(h.at) }
+        for _ in 0..times_over(h.s) { points.push(h.at); nudged.push(h.nudged) }
     }
     let new_q: Vec<u64> = []
     for h in hits_q {
         new_q.push(points.len())
-        for _ in 0..times_over(h.s) { points.push(h.at) }
+        for _ in 0..times_over(h.s) { points.push(h.at); nudged.push(h.nudged) }
     }
     let seams: Vec<Seam> = []
     let traces: Vec<Trace> = []
     let faces_p = p.triangle_count()
     let faces = faces_p + q.triangle_count()
-    cut_edges(p, kept_p, hits_p, new_p, sign, .FirstCuts, 0, points, mut seams, mut traces)
-    cut_edges(q, kept_q, hits_q, new_q, sign, .SecondCuts, faces_p, points, mut seams, mut traces)
-    trace_seams(mut traces, faces_p, points, mut seams)
+    cut_edges(k.p, kept_p, hits_p, new_p, sign, .FirstCuts, 0, nudged, mut seams, mut traces)
+    cut_edges(q, kept_q, hits_q, new_q, sign, .SecondCuts, faces_p, nudged, mut seams, mut traces)
+    trace_seams(mut traces, faces_p, nudged, mut seams)
     if seams.len() == 0 { fail .Nothing }
 
     let weave = Weave.new()
@@ -150,34 +154,45 @@ fn combine(p: Solid, q: Solid, op: Operation) -> Solid fails { ShapeError } {
     let inputs = p.faces.followed_by(q.faces)
     let of: Vec<FaceNumber> = []
     for f in 0..faces {
-        let normal = if f < faces_p { p.normal(f) } else {
+        let normal = if f < faces_p { k.p.normal(f) } else {
             let n = q.normal(f - faces_p)
             if op == .Cut { n.times(-1.0) } else { n }
         }
-        sides.fill(f, seams, points, normal, mut clipper, mut weave)
+        sides.fill(f, seams, nudged, normal, mut clipper, mut weave)
         while of.len() < weave.corners.len() / 3 { of.push(inputs.of[f]) }
     }
     if op == .Cut {
         for i in p.face_count()..inputs.surfaces.len() { inputs.surfaces[i] = inputs.surfaces[i].flipped() }
     }
     let .Some(raw) = weave.finish(points, Faces { of, surfaces: inputs.surfaces.clone() }) else { fail .Nothing }
-    raw.settled()?
+    let done = raw.proven_clean()?
+    // a skin that came with one of the solids is not for the Boolean to judge
+    if done.skin && !p.has_skin() && !q.has_skin() { fail .Tangled }
+    done.solid
 }
 
 /// The surface without specks, slivers and folds
 ///
 /// A wall close to a speck in thickness can get holes when specks are merged away, and its sides then
 /// pass through each other. So a damaged result is cleaned again with a finer speck
-fn Solid.settled(raw: Solid) -> Solid fails { ShapeError } {
-    let fair: Option<Solid> = .None
+fn Solid.settled(raw: Solid) -> Solid fails { ShapeError } { raw.proven_clean()?.solid }
+
+/// A solid free of tangles, and whether it has a skin
+struct Settled { solid: Solid, skin: bool }
+
+fn Solid.proven_clean(raw: Solid) -> Settled fails { ShapeError } {
+    let fair: Option<Settled> = .None
     for speck in [SPECK, SPECK / 10.0, FINEST] {
         let .Some(clean) = raw.cleaned(speck) else {
             if speck == SPECK { fail .Nothing }
             break
         }
         let (crease, needle) = (0.5 * speck, 1.5 * speck)
-        if !clean.is_tangled(LEVEL / 10.0, crease, needle) { return clean }
-        if fair is .None && !clean.is_tangled(DEEP, crease, needle) { fair = .Some(clean) }
+        let strict = clean.flaws(LEVEL / 10.0, crease, needle)
+        if !strict.tangled { return Settled { solid: clean, skin: strict.skin } }
+        if fair is .Some(_) { continue }
+        let mild = clean.flaws(DEEP, crease, needle)
+        if !mild.tangled { fair = .Some(Settled { solid: clean, skin: mild.skin }) }
     }
     // a flaw too small to see is better than no result
     let .Some(s) = fair else { fail .Tangled }

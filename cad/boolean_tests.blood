@@ -139,3 +139,36 @@ test "chains of blocks on a grid match a cell count" (seed: u64) {
         }
     }
 }
+
+/// A block with a shallow room, and `n` x `n` compartments whose outer sides lie on the sides of the room
+fn compartments(size: f64, n: u64, wall: f64, div: f64, room_first: bool) -> Solid fails { ShapeError } {
+    let inner = size - 2.0 * wall
+    let cell = (inner - (n.to_f64() - 1.0) * div) / n.to_f64()
+    let s = centered(size, size, 100.0)?.moved(Affine.shift(v3(0.0, 0.0, 50.0)))?
+    let room = centered(inner, inner, 2.0)?.moved(Affine.shift(v3(0.0, 0.0, 100.0)))?
+    if room_first { s = cut(s, room)? }
+    for i in 0..n {
+        for j in 0..n {
+            let x = -inner / 2.0 + cell / 2.0 + i.to_f64() * (cell + div)
+            let y = -inner / 2.0 + cell / 2.0 + j.to_f64() * (cell + div)
+            s = cut(s, centered(cell, cell, 99.0 - wall)?.moved(Affine.shift(v3(x, y, (99.0 + wall) / 2.0)))?)?
+        }
+    }
+    if room_first { s } else { cut(s, room)? }
+}
+
+test "compartments below a room open into it" {
+    // sides of the cells and of the room differ in the last bits. A skin of no thickness was left between
+    // them, which the volume does not show
+    for (size, n, wall, div) in [(250.0f64, 8u64, 5.0f64, 5.0f64), (120.0, 3, 2.0, 1.6), (173.0, 7, 2.3, 1.1)] {
+        let inner = size - 2.0 * wall
+        let cell = (inner - (n.to_f64() - 1.0) * div) / n.to_f64()
+        let count = (n * n).to_f64()
+        for room_first in [true, false] {
+            let s = compartments(size, n, wall, div, room_first)?
+            assert near(s.volume(), size * size * 100.0 - inner * inner - count * cell * cell * (99.0 - wall), 1e-6)
+            assert near(s.area(), 2.0 * size * size + 400.0 * size + 4.0 * inner + count * 4.0 * cell * (99.0 - wall), 1e-7)
+            assert s.shell_count() == 1 && sound(s)
+        }
+    }
+}

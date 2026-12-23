@@ -29,8 +29,16 @@ fn facet_of(at: [V3; 3], deep: f64 = DEEP) -> Facet {
 ///
 /// The defaults are the mildest that a Boolean uses, so everything it returns can be read back
 fn Solid.is_tangled(s: Solid, deep: f64 = DEEP, crease: f64 = CREASE, needle: f64 = NEEDLE) -> bool {
+    s.flaws(deep, crease, needle).tangled
+}
+
+/// What is wrong with a closed surface. After a tangle the search ends, so `skin` can be missed then
+struct Flaws { tangled: bool, skin: bool }
+
+fn Solid.flaws(s: Solid, deep: f64, crease: f64, needle: f64) -> Flaws {
     let facets = [facet_of(s.triangle(t), deep) for t in 0..s.triangle_count()]
-    s.fold(facets, crease, needle) is .Some(_) || any_pierced(facets)
+    if s.fold(facets, crease, needle) is .Some(_) { return Flaws { tangled: true, skin: false } }
+    facet_flaws(facets)
 }
 
 /// An edge at which the surface folds back onto itself, by the limits of `is_tangled`
@@ -42,23 +50,65 @@ fn Solid.fold(s: Solid, facets: [Facet], crease: f64, needle: f64) -> Option<u64
     .None
 }
 
-/// Whether any triangle passes through another
+/// Whether any triangle passes through another or forms a skin with it
 ///
 /// The search looks for edges that go through the inside of a triangle, so it misses surfaces that
 /// cross at nothing but edges and corners
-fn any_pierced(facets: [Facet]) -> bool {
-    let tree = BoxTree.new([Bounds.of([f.at[0], f.at[1], f.at[2]]) for f in facets])
+fn facet_flaws(facets: [Facet]) -> Flaws {
+    let tree = BoxTree.new([Bounds.of([f.at[0], f.at[1], f.at[2]]).grown(SKIN) for f in facets])
     let stack: Vec<u64> = []
     let found: Vec<u64> = []
+    let skin = false
     for t in 0..facets.len() {
         found.clear()
         tree.collect(tree.boxes[t], mut stack, mut found)
         for other in found {
             if other <= t { continue }
-            if facets[t].is_pierced_by(facets[other]) || facets[other].is_pierced_by(facets[t]) { return true }
+            if facets[t].is_pierced_by(facets[other]) || facets[other].is_pierced_by(facets[t]) { return Flaws { tangled: true, skin } }
+            if !skin && facets[t].is_skin_with(facets[other]) { skin = true }
         }
     }
-    false
+    Flaws { tangled: false, skin }
+}
+
+/// Two faces with less than this between them have nothing between them, in mm. A Boolean joins faces that
+/// are this close
+const SKIN: f64 = HAIR
+
+/// How far two faces have to cover each other to count as a skin, in mm. Surfaces that touch along an edge
+/// can cover each other by what cleaning moves
+const COVER: f64 = 5.0 * SPECK
+
+/// Whether two faces lie on each other and face opposite ways, with nothing between them
+///
+/// Such a skin has no volume and passes through nothing, so neither the volume nor `is_tangled` shows it
+fn Solid.has_skin(s: Solid) -> bool {
+    let facets = [facet_of(s.triangle(t)) for t in 0..s.triangle_count()]
+    facet_flaws(facets).skin
+}
+
+/// Whether two triangles face opposite ways, lie in one plane and cover each other
+fn Facet.is_skin_with(a: Facet, b: Facet) -> bool {
+    // a triangle lower than the cover cannot cover enough
+    if a.normal.dot(b.normal) > -0.999999 || a.height <= COVER || b.height <= COVER { return false }
+    // both ways, since a narrow triangle next to a sharp edge is close to the other side of the wedge
+    for i in 0..3 { if a.over(b.at[i]).abs() > SKIN || b.over(a.at[i]).abs() > SKIN { return false } }
+    a.reaches_over(b) && b.reaches_over(a)
+}
+
+/// Whether `b` reaches over every side of `a` by more than `COVER`
+///
+/// Two triangles in one plane cover each other when this holds both ways, since one of their sides
+/// separates them otherwise
+fn Facet.reaches_over(a: Facet, b: Facet) -> bool {
+    for e in 0..3 {
+        let side = a.at[(e + 1) % 3].minus(a.at[e])
+        let inward = a.normal.cross(side).times(1.0 / side.len())
+        let reach = b.at[0].minus(a.at[e]).dot(inward)
+        for p in b.at { reach = reach.max(p.minus(a.at[e]).dot(inward)) }
+        if reach <= COVER { return false }
+    }
+    true
 }
 
 /// Whether two triangles that share an edge face opposite ways and lie within `limit` of each other

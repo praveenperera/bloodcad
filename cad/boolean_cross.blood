@@ -154,7 +154,10 @@ fn Pairing.settled(k: Pairing, edge: u64, face: u64, first: bool, at: V3) -> V3 
     let d = to.minus(from)
     let t = low / (low - high)
     let there = if t < 0.5 { from.plus(d.times(t)) } else { to.plus(d.times(high / (low - high))) }
-    if there.minus(at).len() <= 100.0 * HAIR { return there }
+    // the hair moves the crossing farther along an edge that meets the face at a small angle. That edge still
+    // crosses there when both of its ends are well off the face
+    let clear = low * high < 0.0 && low.abs().min(high.abs()) > 1000.0 * HAIR
+    if there.minus(at).len() <= (if clear { 10000.0 } else { 100.0 }) * HAIR { return there }
     let (starts, ends) = (low.abs() <= 0.01 * HAIR, high.abs() <= 0.01 * HAIR)
     // an edge that starts on the face and leaves it crosses there, however flat it leaves
     if starts && high.abs() > 100.0 * HAIR { return from }
@@ -166,10 +169,11 @@ fn Pairing.settled(k: Pairing, edge: u64, face: u64, first: bool, at: V3) -> V3 
     if along <= SPECK { return from }
     if along >= d.len() - SPECK { return to }
     for i in 0..3 {
-        let inward = up.cross(g[(i + 1) % 3].minus(g[i]))
+        let inward = up.cross(g[(i + 1) % 3].minus(g[i])).unit()
+        if at.minus(g[i]).dot(inward).abs() > SPECK { continue }
         let start = from.minus(g[i]).dot(inward)
         let spot = from.plus(d.times(start / (start - to.minus(g[i]).dot(inward))))
-        if spot.minus(at).len() <= SPECK { return spot }
+        if spot.minus(at).len() <= 1000.0 * HAIR { return spot }
     }
     from.plus(d.unit().times(along))
 }

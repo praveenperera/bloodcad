@@ -42,7 +42,10 @@ fn Workshop.repair(mut w: Workshop) -> bool {
     let changed = false
     for h in 0..w.corners.len() {
         if w.gone[h / 3] { continue }
-        let done = if w.edge(h).len() <= w.speck { w.merge(h, true) }
+        let done = if w.edge(h).len() <= w.speck {
+            // a point that lies along an edge goes to the corner next to it, and not the corner to the point
+            w.merge(h, false) || w.merge(w.pair[h], false) || w.merge(h, true)
+        }
             else if w.is_sliver(h) { w.turn(h) || w.pinch(h) }
             else { w.unfold(h) || w.merge(h, false) }
         if done { changed = true }

@@ -1,0 +1,37 @@
+namespace stress
+
+test "faces that lie on faces of earlier steps leave no skin behind" {
+    let cases: u64 = 0
+    for f in ARRAYS {
+        for seed in 1u64..41 {
+            let v = array_judge(f.1, seed)
+            assert v.faults.len() == 0 && !v.refused && v.moved < 1e-7
+            cases += 1
+        }
+    }
+    // these four had a corner that moved with the hair, or was merged into the wrong neighbor
+    for f in [(Array.Bosses, 480u64), (.Bosses, 1788), (.Blocks, 1924), (.Bosses, 962)] {
+        let v = array_judge(f.0, f.1)
+        assert v.faults.len() == 0 && !v.refused && v.moved < 1e-7
+        cases += 1
+    }
+    assert cases == 164
+}
+
+test "the measure of a plan is that of its cells" {
+    // a block of 30 x 30 x 30 with walls of 5 around one cell of 20
+    let r = Ruler { size: 30.0, wall: 5.0, gap: 1.0, count: 1 }
+    let whole = Step { act: .Add, bricks: [Brick { low: [1, 1, 1], high: [4, 4, 4] }] }
+    let around = cad.Affine.shift(cad.v3(0.0, 0.0, 0.0))
+    let hollow = Plan { rulers: [r, r, r], steps: [whole.clone(), Step { act: .Remove, bricks: [Brick { low: [2, 2, 2], high: [3, 3, 3] }] }], around }
+    let m = hollow.measure(.Blocks)?
+    assert (m.volume - 19000.0).abs() < 1e-9 && (m.area - 7800.0).abs() < 1e-9 && m.shells == .Some(2)
+    let open = Plan { rulers: [r, r, r], steps: [whole.clone(), Step { act: .Remove, bricks: [Brick { low: [2, 2, 2], high: [3, 3, 5] }] }], around }
+    let n = open.measure(.Blocks)?
+    assert (n.volume - 17000.0).abs() < 1e-9 && (n.area - 7400.0).abs() < 1e-9 && n.shells == .Some(1)
+    // two blocks that meet along an edge can be one body or two
+    let pair = Plan { rulers: [r, r, r], steps: [Step { act: .Add, bricks: [
+        Brick { low: [1, 1, 1], high: [2, 2, 2] }, Brick { low: [2, 2, 1], high: [3, 3, 2] },
+    ] }], around }
+    assert pair.measure(.Blocks)?.shells == .None
+}

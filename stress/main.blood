@@ -1,6 +1,6 @@
 namespace stress
 
-const USAGE: str = "usage: stress FAMILY|all FIRST_SEED COUNT | stress drawings FAMILY|all FIRST_SEED COUNT | stress draw FAMILY SEED | stress save FAMILY SEED OUT_DIR"
+const USAGE: str = "usage: stress FAMILY|all FIRST_SEED COUNT | stress drawings FAMILY|all FIRST_SEED COUNT | stress arrays FAMILY|all FIRST_SEED COUNT | stress draw FAMILY SEED | stress save FAMILY SEED OUT_DIR"
 
 /// The outcome of one seed. `None` means the shapes themselves could not be built
 struct Outcome { seed: u64, verdict: Option<Verdict> }
@@ -91,6 +91,10 @@ fails { std.sys.IoError, std.Malformed, std.Overflow } {
     }
     if args.len() == 4 && args[0] == "drawings" {
         let .Some(bad) = flat_all(args[1], std.num.parse_u64(args[2])?, std.num.parse_u64(args[3])?)? else { return usage() }
+        return if bad == 0 { 0 } else { 1 }
+    }
+    if args.len() == 4 && args[0] == "arrays" {
+        let .Some(bad) = array_all(args[1], std.num.parse_u64(args[2])?, std.num.parse_u64(args[3])?)? else { return usage() }
         return if bad == 0 { 0 } else { 1 }
     }
     if args.len() != 3 { return usage() }
