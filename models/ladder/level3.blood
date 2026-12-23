@@ -22,10 +22,8 @@ fn screw_jar() -> Vec<Piece> fails { cad.ShapeError, cad.FeatureError } {
 }
 
 fn screw_ridge(r: Ridge) -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
-    // `thread_ridge` measures the width 0.3 mm inside the wall, where the slanted sides are further apart
-    let half = r.foot / 2.0 + (r.foot - r.crest) / 2.0 / r.tall * 0.3
     let ridge = cad.thread_ridge(r.wall, r.pitch, r.pitch * r.turns, .{
-        depth: .Some(r.tall), half_width: .Some(half), crest: r.crest / 2.0, inward: r.inward,
+        depth: .Some(r.tall), half_width: .Some(r.foot / 2.0), crest: r.crest / 2.0, inward: r.inward,
     })?
     ridge.moved(cad.Affine.shift(cad.v3(0.0, 0.0, r.from)))?
 }
