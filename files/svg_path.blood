@@ -1,0 +1,213 @@
+namespace files
+
+/// Walks through path data, point lists and transforms
+struct SvgWords { text: Vec<u8>, at: u64, line: u64 }
+
+fn SvgWords.new(text: str, line: u64) -> SvgWords { SvgWords { text: std.bytes.of_str(text), at: 0, line } }
+
+fn SvgWords.skip(mut w: SvgWords) {
+    while w.at < w.text.len() && (std.bytes.is_space(w.text[w.at]) || w.text[w.at] == ',') { w.at += 1 }
+}
+
+/// Whether a number may start here
+fn SvgWords.has_number(mut w: SvgWords) -> bool {
+    w.skip()
+    if w.at == w.text.len() { return false }
+    let b = w.text[w.at]
+    std.text.is_ascii_digit(b) || b == '.' || b == '-' || b == '+'
+}
+
+/// The next number. A sign or a second point starts a new one, as in `1-2` and `1.5.5`
+fn SvgWords.number(mut w: SvgWords) -> f64 fails { cad.ImportError } {
+    w.skip()
+    let start = w.at
+    if w.byte_is('-') || w.byte_is('+') { w.at += 1 }
+    while w.on_digit() { w.at += 1 }
+    if w.byte_is('.') {
+        w.at += 1
+        while w.on_digit() { w.at += 1 }
+    }
+    if w.at > start && (w.byte_is('e') || w.byte_is('E')) {
+        w.at += 1
+        if w.byte_is('-') || w.byte_is('+') { w.at += 1 }
+        while w.on_digit() { w.at += 1 }
+    }
+    cad.import_number(w.text[start..w.at], w.line)?
+}
+
+fn SvgWords.byte_is(w: SvgWords, b: u8) -> bool { w.at < w.text.len() && w.text[w.at] == b }
+fn SvgWords.on_digit(w: SvgWords) -> bool { w.at < w.text.len() && std.text.is_ascii_digit(w.text[w.at]) }
+
+/// A flag of an arc: one digit, which the next number may follow without a gap
+fn SvgWords.flag(mut w: SvgWords) -> bool fails { cad.ImportError } {
+    w.skip()
+    if !(w.byte_is('0') || w.byte_is('1')) { fail .BadNumber(w.line) }
+    w.at += 1
+    w.text[w.at - 1] == '1'
+}
+
+fn SvgWords.point(mut w: SvgWords) -> cad.V2 fails { cad.ImportError } {
+    let x = w.number()?
+    cad.v2(x, w.number()?)
+}
+
+/// The shape of the last curve, which `S` and `T` continue
+@derive(Copy) enum SvgBend { None, Cubic(cad.V2), Quadratic(cad.V2) }
+
+/// The chains of one shape while they are drawn
+struct SvgPen { place: cad.Affine2, pen: Option<cad.ChainPen>, at: cad.V2, start: cad.V2, chains: Vec<cad.Chain>, curves: u64 }
+
+fn SvgPen.new(place: cad.Affine2) -> SvgPen {
+    let zero = cad.v2(0.0, 0.0)
+    SvgPen { place, pen: .None, at: zero, start: zero, chains: [], curves: 0 }
+}
+
+fn SvgPen.move_to(mut s: SvgPen, to: cad.V2) fails { cad.ImportError } {
+    s.end(false)?
+    s.at = to
+    s.start = to
+}
+
+/// Ends the open chain, if there is one
+fn SvgPen.end(mut s: SvgPen, closed: bool) fails { cad.ImportError } {
+    let open = std.mem.replace(mut s.pen, .None)
+    if move open is .Some(p) {
+        s.curves += p.curve_count()
+        if s.curves > cad.IMPORT_CURVES { fail .TooMany(cad.IMPORT_CURVES) }
+        match cad.ChainPen.finish(p.clone(), closed)? { .Some(c) => { s.chains.push(c) }, .None => {} }
+    }
+    if closed { s.at = s.start }
+}
+
+/// The open chain, or a new one at the current point
+fn SvgPen.draw(mut s: SvgPen, line: SvgCurve) fails { cad.ImportError } {
+    let open = std.mem.replace(mut s.pen, .None)
+    let p = match move open { .Some(p) => p, .None => cad.ChainPen.new(s.place, s.at)? }
+    match line {
+        .Line(to) => p.line_to(to)?
+        .Quadratic { a, to } => p.quadratic_to(a, to)?
+        .Cubic { a, b, to } => p.cubic_to(a, b, to)?
+        .Arc { to, center, u, v, start, sweep } => p.arc_to(to, center, u, v, start, sweep)?
+    }
+    if s.curves + p.curve_count() > cad.IMPORT_CURVES { fail .TooMany(cad.IMPORT_CURVES) }
+    s.at = p.at()
+    s.pen = .Some(move p)
+}
+
+@derive(Copy) enum SvgCurve {
+    Line(cad.V2)
+    Quadratic { a: cad.V2, to: cad.V2 }
+    Cubic { a: cad.V2, b: cad.V2, to: cad.V2 }
+    Arc { to: cad.V2, center: cad.V2, u: cad.V2, v: cad.V2, start: f64, sweep: f64 }
+}
+
+/// The arc of an SVG path by the steps in appendix B.2.4 of SVG 2, or a line when a radius is zero
+///
+/// Radii that are too short for the distance grow. An arc without distance is left out
+fn SvgPen.arc(mut s: SvgPen, rx: f64, ry: f64, turned: f64, large: bool, positive: bool, to: cad.V2) fails { cad.ImportError } {
+    let from = s.at
+    let d = from.minus(to).times(0.5)
+    if d.len() == 0.0 { return }
+    let (a, b) = (rx.abs(), ry.abs())
+    if a == 0.0 || b == 0.0 {
+        s.draw(.Line(to))?
+        return
+    }
+    let (sine, cosine) = cad.sin_cos_degrees(turned)
+    let (x, y) = (cad.v2(cosine, sine), cad.v2(-sine, cosine))
+    // half the way from end to start in units of the radii, where the ellipse is a circle
+    let h = cad.v2(d.dot(x) / a, d.dot(y) / b)
+    let grow = h.len()
+    if grow > 1.0 {
+        a *= grow
+        b *= grow
+        h = h.times(1.0 / grow)
+    }
+    let off = std.f64.sqrt((1.0 - h.dot(h)).max(0.0)) / h.len()
+    let c = if large == positive { cad.v2(h.y * off, -h.x * off).times(-1.0) } else { cad.v2(h.y * off, -h.x * off) }
+    let (u, v) = (x.times(a), y.times(b))
+    let center = from.plus(to).times(0.5).plus(u.times(c.x)).plus(v.times(c.y))
+    let first = h.minus(c)
+    let last = h.times(-1.0).minus(c)
+    let start = std.f64.atan2(first.y, first.x)
+    let sweep = std.f64.atan2(first.cross(last), first.dot(last))
+    if positive && sweep < 0.0 { sweep += std.f64.TAU }
+    if !positive && sweep > 0.0 { sweep -= std.f64.TAU }
+    s.draw(.Arc { to, center, u, v, start, sweep })?
+}
+
+/// Draws path data: every command of SVG, with places from the origin or from the last point
+fn SvgPen.path(mut s: SvgPen, text: str, line: u64) fails { cad.ImportError } {
+    let w = SvgWords.new(text, line)
+    let bend: SvgBend = .None
+    let first = true
+    loop {
+        w.skip()
+        if w.at == w.text.len() { break }
+        let letter = w.text[w.at]
+        if !std.text.is_ascii_alpha(letter) { fail .BadSyntax(line) }
+        w.at += 1
+        let relative = letter >= 'a'
+        let command = if relative { letter - 32 } else { letter }
+        if first && command != 'M' { fail .BadSyntax(line) }
+        first = false
+        if command == 'Z' {
+            s.end(true)?
+            bend = .None
+            continue
+        }
+        let again = false
+        // a command repeats as long as numbers follow it
+        loop {
+            let base = if relative { s.at } else { cad.v2(0.0, 0.0) }
+            let next: SvgBend = .None
+            match command {
+                'M' => {
+                    let to = base.plus(w.point()?)
+                    // more points after a move are lines
+                    if again { s.draw(.Line(to))? } else { s.move_to(to)? }
+                }
+                'L' => s.draw(.Line(base.plus(w.point()?)))?
+                'H' => s.draw(.Line(cad.v2(base.x + w.number()?, s.at.y)))?
+                'V' => s.draw(.Line(cad.v2(s.at.x, base.y + w.number()?)))?
+                'C' | 'S' => {
+                    let a = if command == 'C' { base.plus(w.point()?) } else if bend is .Cubic(b) { s.at.times(2.0).minus(b) } else { s.at }
+                    let b = base.plus(w.point()?)
+                    s.draw(.Cubic { a, b, to: base.plus(w.point()?) })?
+                    next = .Cubic(b)
+                }
+                'Q' | 'T' => {
+                    let a = if command == 'Q' { base.plus(w.point()?) } else if bend is .Quadratic(b) { s.at.times(2.0).minus(b) } else { s.at }
+                    s.draw(.Quadratic { a, to: base.plus(w.point()?) })?
+                    next = .Quadratic(a)
+                }
+                'A' => {
+                    let r = w.point()?
+                    let turned = w.number()?
+                    let large = w.flag()?
+                    let positive = w.flag()?
+                    s.arc(r.x, r.y, turned, large, positive, base.plus(w.point()?))?
+                }
+                _ => fail .BadSyntax(line)
+            }
+            bend = next
+            again = true
+            if !w.has_number() { break }
+        }
+    }
+    s.end(false)?
+}
+
+/// Reads the `d` text of one SVG path. `scale` is the size of its unit in mm
+///
+/// The y axis of SVG points down, so y changes its sign
+pub fn read_svg_path(d: str, scale: f64 = 1.0) -> Vec<cad.Chain> fails { cad.ImportError } {
+    if d.len() > cad.IMPORT_BYTES { fail .TooLong { bytes: d.len(), most: cad.IMPORT_BYTES } }
+    let s = SvgPen.new(svg_upright(scale, scale))
+    s.path(d, 1)?
+    let SvgPen { chains, .. } = move s
+    if chains.len() == 0 { fail .Empty }
+    chains
+}
+
+fn svg_upright(x: f64, y: f64) -> cad.Affine2 { cad.Affine2 { x: cad.v2(x, 0.0), y: cad.v2(0.0, -y), origin: cad.v2(0.0, 0.0) } }

@@ -1,0 +1,143 @@
+namespace kit
+
+/// A plate with holes on legs, with every kind of dimension
+@derive(Copy) struct Shelf { width: f64, lean: f64, holes: u64, legs: bool }
+
+impl Model for Shelf {
+    fn id() -> str { "shelf" }
+    fn about() -> str { "a plate with holes" }
+    fn read(mut d: Dimensions) -> Shelf {
+        Shelf {
+            width: d.length("width", .{ default: 60.0, min: 20.0, max: 300.0, about: "from left to right" }),
+            lean: d.angle("lean", .{ default: 0.0, min: -45.0, max: 45.0, about: "turn of the leg" }),
+            holes: d.count("holes", .{ default: 2, min: 0, max: 8, about: "holes in a row" }),
+            legs: d.switch("legs", .{ default: true, about: "with a leg of its own" }),
+        }
+    }
+    fn build(s: Shelf) -> Design fails { Error, cad.ShapeError } {
+        if s.holes.to_f64() * 10.0 > s.width { fail bad_combination("holes", "each takes 10 mm of the width") }
+        let plate = slab(s.width, 20.0, 4.0, 0.0)?
+        for i in 0..s.holes {
+            let x = 10.0 * (i.to_f64() - (s.holes.to_f64() - 1.0) / 2.0)
+            plate = cad.cut(plate, cad.box(6.0, 6.0, 6.0, .Center(cad.v3(x, 0.0, 2.0)))?)?
+        }
+        let design = Design.new()
+        let _ = design.part("plate", plate)?
+        if s.legs {
+            // no box is flat enough for a full turn, so this fails for a lean that is too small to cut
+            let leg = slab(10.0, 10.0, 30.0, -30.0)?
+            if s.lean != 0.0 { leg = cad.chamfer_edge(leg, cad.v3(5.0, 0.0, 0.0), s.lean)? }
+            let _ = design.part("leg", leg, .{ plate: 2 })?
+        }
+        design
+    }
+}
+
+fn slab(x: f64, y: f64, z: f64, low: f64) -> cad.Solid fails { cad.ShapeError } {
+    cad.box(x, y, z, .Center(cad.v3(0.0, 0.0, low + z / 2.0)))?
+}
+
+/// The kinds and messages of everything that is wrong with the values
+fn refusals<M: Model>(values: [str]) -> Vec<(ErrorKind, str)> needs { std.tasks.Tasks } {
+    try {
+        let _ = make<M>(values)?
+        []
+    } catch {
+        Error { kind, subject, reason } => [(kind, "$subject: $reason")]
+        Problems { all } => [(e.kind, e.message()) for e in all]
+    }
+}
+
+test "a model gets its defaults and the values that a user sets" {
+    provide { std.tasks.PoolTasks } {
+        let made = make<Shelf>([])?
+        assert made.passed()
+        let parts = made.parts()
+        assert parts.len() == 2 && parts[0].id == "plate" && parts[0].plate == 1 && parts[1].id == "leg" && parts[1].plate == 2
+        assert (parts[0].volume - (60.0 * 20.0 - 2.0 * 36.0) * 4.0).abs() < 1e-6
+        assert (parts[1].volume - 3000.0).abs() < 1e-6
+
+        let wide = make<Shelf>(["width=80 mm", "holes=0", "legs=off", "lean=10deg"])?
+        assert wide.parts().len() == 1 && (wide.parts()[0].volume - 6400.0).abs() < 1e-6
+        assert wide.parts()[0].size.x == 80.0 && wide.parts()[0].size.z == 4.0
+    }
+}
+
+test "every kind of wrong value is refused with the name and the range" {
+    provide { std.tasks.PoolTasks } {
+        let cases: [(str, ErrorKind, str); 14] = [
+            ("widht=60", .UnknownDimension, "\"widht\": there is no such dimension. shelf has width, lean, holes, legs"),
+            ("width=45deg", .WrongValue, "width: \"45deg\" is an angle, but this is a length, from 20 to 300 mm"),
+            ("lean=5mm", .WrongValue, "lean: \"5mm\" is a length, but this is an angle, from -45 to 45 degrees"),
+            ("width=6in", .WrongValue, "width: \"6in\" is not a number in mm. It takes a value from 20 to 300 mm"),
+            ("width=", .WrongValue, "width: \"\" is not a number in mm. It takes a value from 20 to 300 mm"),
+            ("width=19.99", .OutOfRange, "width: \"19.99\" is outside its range, from 20 to 300 mm"),
+            ("width=300.01", .OutOfRange, "width: \"300.01\" is outside its range, from 20 to 300 mm"),
+            ("width=nan", .OutOfRange, "width: \"nan\" is outside its range, from 20 to 300 mm"),
+            ("holes=2.5", .WrongValue, "holes: \"2.5\" is not a whole number from 0 to 8, without a unit"),
+            ("holes=2mm", .WrongValue, "holes: \"2mm\" is not a whole number from 0 to 8, without a unit"),
+            ("holes=9", .OutOfRange, "holes: \"9\" is outside its range, a whole number from 0 to 8"),
+            ("legs=2", .WrongValue, "legs: \"2\" is not a switch, which is on or off"),
+            ("legs=onmm", .WrongValue, "legs: \"onmm\" is not a switch, which is on or off"),
+            ("holes=7", .BadCombination, "holes: each takes 10 mm of the width"),
+        ]
+        for (value, kind, message) in cases {
+            let found = refusals<Shelf>([value.clone()])
+            assert found.len() == 1
+            std.test.assert_eq(value, found[0].1, message)
+            assert found[0].0 == kind
+        }
+        // one run shows all of them
+        assert refusals<Shelf>(["width=1", "holes=99", "nope=1"]).len() == 3
+        assert refusals<Shelf>(["width=30", "width=40"])[0].1 == "\"width\": it is there twice"
+    }
+}
+
+test "a shape that fails names the dimension that breaks it" {
+    provide { std.tasks.PoolTasks } {
+        let found = refusals<Shelf>(["width=90", "lean=44"])
+        assert found.len() == 1 && found[0].0 == .NoShape
+        std.test.assert_eq("blame", found[0].1, "shelf: a step gave no solid: cad.ShapeError.EdgeTooLarge. It works with lean at its default, 0 degrees")
+    }
+}
+
+/// Two dimensions of one name
+@derive(Copy) struct Twice { a: f64 }
+impl Model for Twice {
+    fn id() -> str { "twice" }
+    fn about() -> str { "a mistake" }
+    fn read(mut d: Dimensions) -> Twice {
+        let _ = d.switch("size", .{ default: true, about: "first" })
+        Twice { a: d.length("size", .{ default: 1.0, min: 1.0, max: 2.0, about: "second" }) }
+    }
+    fn build(t: Twice) -> Design fails { Error, cad.ShapeError } { Design.new() }
+}
+/// A default outside of the range
+@derive(Copy) struct Outside { a: u64 }
+impl Model for Outside {
+    fn id() -> str { "outside" }
+    fn about() -> str { "a mistake" }
+    fn read(mut d: Dimensions) -> Outside { Outside { a: d.count("size", .{ default: 9, min: 1, max: 2, about: "too many" }) } }
+    fn build(t: Outside) -> Design fails { Error, cad.ShapeError } { Design.new() }
+}
+/// A range that follows another value, and no parts
+@derive(Copy) struct Moving { a: f64, b: f64 }
+impl Model for Moving {
+    fn id() -> str { "moving" }
+    fn about() -> str { "a mistake" }
+    fn read(mut d: Dimensions) -> Moving {
+        let a = d.length("outer", .{ default: 10.0, min: 1.0, max: 20.0, about: "outside" })
+        Moving { a, b: d.length("inner", .{ default: 1.0, min: 1.0, max: a, about: "inside" }) }
+    }
+    fn build(t: Moving) -> Design fails { Error, cad.ShapeError } { Design.new() }
+}
+
+test "a model with wrong declarations is refused" {
+    provide { std.tasks.PoolTasks } {
+        std.test.assert_eq("twice", refusals<Twice>([])[0].1, "size: the model declares this dimension twice")
+        std.test.assert_eq("outside", refusals<Outside>([])[0].1, "size: the model gives it a default outside of its range, a whole number from 1 to 2")
+        assert refusals<Moving>(["outer=12"])[0].1.starts_with("moving: its list of dimensions changes with their values")
+        std.test.assert_eq("empty", refusals<Moving>([])[0].1, "design: it has no parts")
+        for e in [refusals<Twice>([])[0].0, refusals<Outside>([])[0].0, refusals<Moving>(["outer=12"])[0].0, refusals<Moving>([])[0].0] { assert e == .BadModel }
+    }
+}

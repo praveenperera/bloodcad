@@ -4,6 +4,7 @@ test "touching along an edge is refused by the exporter" {
     let a = cube(2.0, 0.0, 0.0, 0.0)?
     let b = cube(2.0, 2.0, 2.0, 0.0)?
     assert (try stl_file([a.clone(), b.clone()])).err() == .Some(StlError.TouchingSurfaces)
+    assert (try stl_text_file([a.clone(), b.clone()])).err() == .Some(StlError.TouchingSurfaces)
     assert (try union(a, b)?.to_stl()).err() == .Some(StlError.TouchingSurfaces)
     assert (try stl_file([])).err() == .Some(StlError.Empty)
 }
@@ -34,4 +35,75 @@ test "a part far away does not make a thin one count as folded" {
     assert stl_file([flat_pyramid(0.03125)?, far.clone()])?.len() == 84 + 50 * 16
     let there = flat_pyramid(0.03125)?.moved(Affine.shift(v3(524_288.0, 0.0, 0.0)))?
     assert (try there.to_stl()).err() == .Some(StlError.FoldedTriangles)
+}
+
+test "a cylinder comes back from binary and text STL with every corner in place" {
+    let rod = cylinder(7.5, 40.0, .{ at: v3(100.0, -30.0, 0.4) })?
+    let binary = read_stl(rod.to_stl()?)?
+    let text = read_stl(std.bytes.of_str(rod.to_stl_text(PartName.new("rod 1")?)?))?
+    assert binary.corners() == text.corners() && binary.points().len() == rod.points().len()
+    for i in 0..binary.points().len() {
+        // the text has the shortest digits of a 32-bit number, so it is off by less than one step
+        assert binary.points()[i].minus(text.points()[i]).len() < 8e-6
+    }
+    let bodies = binary.to_solids()?
+    assert bodies.len() == 1 && sound(bodies[0])
+    assert near(bodies[0].volume(), rod.volume(), 1e-3) && near(bodies[0].bounds().low.z, 0.4, 1e-7)
+}
+
+test "the unit of an STL file scales the solid" {
+    let inches = read_stl(cube(2.0, 1.0, 0.0, 0.0)?.to_stl()?, .Inch)?
+    let s = inches.to_solids()?
+    assert near(s[0].volume(), 8.0 * 25.4 * 25.4 * 25.4, 1e-6) && near(s[0].bounds().high.x, 50.8, 1e-9)
+}
+
+test "a wall of 0.4 mm and a part of 400 mm survive the 32-bit file" {
+    let tall = box(0.4, 60.0, 400.0, .Corner(v3(128.0, 0.0, 0.0)))?
+    let back = read_stl(tall.to_stl()?)?.to_solids()?
+    // coordinates near 128 mm have steps of 0.000015 mm
+    assert near(back[0].bounds().size().x, 0.4, 1.6e-5) && near(back[0].volume(), 9600.0, 0.4)
+}
+
+fn stl_refused(data: [u8]) -> Option<ImportError> { (try read_stl(data)).err() }
+
+test "damaged STL files are refused with the place" {
+    let good = cube(2.0, 0.0, 0.0, 0.0)?.to_stl()?
+    assert stl_refused(good[0..600]) == .Some(ImportError.WrongLength { wanted: 684, found: 600 })
+    assert stl_refused(good[0..40]) == .Some(ImportError.WrongLength { wanted: 84, found: 40 })
+    let huge = good.clone()
+    huge.put_u32_le(80, 4_294_967_295)
+    assert stl_refused(huge) == .Some(ImportError.WrongLength { wanted: 214_748_364_834, found: 684 })
+    let nan = good.clone()
+    nan.put_u32_le(96, 0x7fc0_0000)
+    assert stl_refused(nan) == .Some(ImportError.Shape(.OutOfReach))
+    assert stl_refused(good[0..84]) == .Some(ImportError.WrongLength { wanted: 684, found: 84 })
+    let none = good[0..84].to_vec()
+    none.put_u32_le(80, 0)
+    assert stl_refused(none) == .Some(ImportError.Empty)
+}
+
+test "damaged text STL files are refused with the line" {
+    let good = cube(2.0, 0.0, 0.0, 0.0)?.to_stl_text()?
+    let lines = good.lines()
+    let cut = std.text.join(lines[0..20].to_vec(), "\n")
+    assert stl_refused(std.bytes.of_str(cut)) == .Some(ImportError.Truncated(20))
+    assert stl_refused(std.bytes.of_str(good.replace("vertex -1.0 -1.0 -1.0", "vertex -1.0 -1.0").replace("vertex -1 -1 -1", "vertex -1 -1"))) is .Some(.BadNumber(_))
+    assert stl_refused(std.bytes.of_str(good.replace("endloop", "vertex 0 0 0"))) == .Some(ImportError.BadSyntax(7))
+    assert stl_refused(std.bytes.of_str("solid part\nendsolid part\n")) == .Some(ImportError.Empty)
+    assert stl_refused(std.bytes.of_str("hello")) == .Some(ImportError.WrongLength { wanted: 84, found: 5 })
+}
+
+test "text STL allows capitals, tabs, empty lines and Windows line ends" {
+    let text = cube(2.0, 0.0, 0.0, 0.0)?.to_stl_text()?
+    let odd = text.replace("vertex ", "\tVERTEX\t").replace("facet normal", "Facet Normal").replace("\n", "\r\n\r\n")
+    assert near(read_stl(std.bytes.of_str(odd))?.to_solids()?[0].volume(), 8.0, 1e-12)
+}
+
+test "part names hold one line of text" {
+    assert PartName.new("  left bracket ")?.text() == "left bracket"
+    assert (try PartName.new(" ")).err() == .Some(NameError.BadLength)
+    assert (try PartName.new("a\nvertex 0 0 0")).err() == .Some(NameError.BadCharacter)
+    // an OBJ file would go on with the name in the next line
+    assert (try PartName.new("clip\\")).err() == .Some(NameError.BadCharacter)
+    assert PartName.new("a\\b")?.text() == "a\\b"
 }

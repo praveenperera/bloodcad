@@ -1,0 +1,22 @@
+namespace view
+
+/// A number without zeros at the end: two decimals from 1 on, and four below
+fn short(x: f64) -> str { trimmed(x, if x.abs() < 0.99995 { 4 } else { 2 }) }
+
+/// A number with at most so many decimals, without zeros at the end
+fn trimmed(x: f64, decimals: u64) -> str {
+    let text = std.text.fmt_f64_fixed(x, decimals)
+    let end = text.len()
+    if decimals > 0 {
+        while text.byte(end - 1) == 48 { end -= 1 }
+        if text.byte(end - 1) == 46 { end -= 1 }
+    }
+    let kept = "${text[0..end]}"
+    if kept == "-0" { "0" } else { kept }
+}
+
+/// Decimals that tell the multiples of a round length apart
+fn decimals_of(step: f64) -> u64 { (-std.f64.log10(step) - 1e-9).ceil().max(0.0).min(9.0).to_u64() }
+
+fn place(p: Point) -> str { "${short(p.x)}, ${short(p.y)}, ${short(p.z)}" }
+fn lengths(p: Point) -> str { "${short(p.x)} x ${short(p.y)} x ${short(p.z)} mm" }

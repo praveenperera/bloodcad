@@ -70,6 +70,16 @@ pub fn save(folder: str, files: [File]) -> Saved needs { std.sys.Fs } fails { Er
     saved
 }
 
+/// Refuses files that `save` may not replace, and writes nothing
+///
+/// For somebody who fills several folders and wants all of them or none. A disk may still fail later
+pub fn check_save(folder: str, files: [File]) needs { std.sys.Fs } fails { Error } {
+    let record = read_record(folder)?
+    for f in files {
+        if current(folder, f.path)? is .Some(now) && now != hash(f.bytes) { check_ours(folder, f.path, now, record)? }
+    }
+}
+
 priv fn check_ours(folder: str, path: str, now: str, record: Record) fails { Error } {
     for e in record.files {
         if e.path != path { continue }

@@ -1,0 +1,140 @@
+namespace view
+
+/// A color with 8 bits each for red, green and blue
+@derive(Copy, Eq, std.Show) pub struct Color { pub red: u8, pub green: u8, pub blue: u8 }
+
+/// The color with the given red, green and blue
+pub fn rgb(red: u8, green: u8, blue: u8) -> Color { Color { red, green, blue } }
+
+fn mixed(a: u8, b: u8, part: f64) -> u8 { (a.to_f64() * (1.0 - part) + b.to_f64() * part + 0.5).to_u8() }
+/// This color with `part` of the other one, from 0 to 1
+fn Color.toward(a: Color, b: Color, part: f64) -> Color {
+    rgb(mixed(a.red, b.red, part), mixed(a.green, b.green, part), mixed(a.blue, b.blue, part))
+}
+
+/// A finished picture. Its first pixel is at the top left
+pub struct Picture { priv width: u64, priv height: u64, priv data: Vec<u8> }
+
+fn Picture.blank(width: u64, height: u64, color: Color) -> Picture {
+    let data: Vec<u8> = Vec.with_capacity<u8>(3 * width * height)
+    for _ in 0..(width * height) {
+        data.push(color.red)
+        data.push(color.green)
+        data.push(color.blue)
+    }
+    Picture { width, height, data }
+}
+
+/// Width in pixels
+pub fn Picture.width(p: Picture) -> u64 { p.width }
+/// Height in pixels
+pub fn Picture.height(p: Picture) -> u64 { p.height }
+/// The color of a pixel, counted from the top left
+pub fn Picture.pixel(p: Picture, x: u64, y: u64) -> Color requires x < p.width && y < p.height {
+    let i = 3 * (y * p.width + x)
+    rgb(p.data[i], p.data[i + 1], p.data[i + 2])
+}
+
+/// Paints over a pixel, or nothing if it is outside the picture
+fn Picture.put(mut p: Picture, x: i64, y: i64, color: Color) {
+    if x < 0 || y < 0 || x >= p.width.to_i64() || y >= p.height.to_i64() { return }
+    let i = 3 * (y.to_u64() * p.width + x.to_u64())
+    p.data[i] = color.red
+    p.data[i + 1] = color.green
+    p.data[i + 2] = color.blue
+}
+
+/// Mixes a color into a pixel
+fn Picture.blend(mut p: Picture, x: i64, y: i64, color: Color, part: f64) {
+    if x < 0 || y < 0 || x >= p.width.to_i64() || y >= p.height.to_i64() { return }
+    let old = p.pixel(x.to_u64(), y.to_u64())
+    p.put(x, y, old.toward(color, part))
+}
+
+fn Picture.fill(mut p: Picture, left: i64, top: i64, width: i64, height: i64, color: Color) {
+    for y in top..(top + height) { for x in left..(left + width) { p.put(x, y, color) } }
+}
+
+fn Picture.frame(mut p: Picture, left: i64, top: i64, width: i64, height: i64, color: Color) {
+    p.fill(left, top, width, 1, color)
+    p.fill(left, top + height - 1, width, 1, color)
+    p.fill(left, top, 1, height, color)
+    p.fill(left + width - 1, top, 1, height, color)
+}
+
+/// The pixels from one place to another that are in a picture of the given size
+fn between(from: f64, to: f64, size: u64) -> (u64, u64) {
+    let most = size.to_f64()
+    (std.f64.clamp(from.floor(), 0.0, most).to_u64(), std.f64.clamp(to.ceil(), 0.0, most).to_u64())
+}
+
+/// Draws a straight line with smooth borders. Pixel centers lie at halves
+fn Picture.line(mut p: Picture, x0: f64, y0: f64, x1: f64, y1: f64, thick: f64, color: Color) {
+    let (dx, dy) = (x1 - x0, y1 - y0)
+    let long = dx * dx + dy * dy
+    let reach = thick / 2.0 + 1.0
+    let (left, right) = between(x0.min(x1) - reach, x0.max(x1) + reach, p.width)
+    let (top, bottom) = between(y0.min(y1) - reach, y0.max(y1) + reach, p.height)
+    for y in top..bottom { for x in left..right {
+        let (px, py) = (x.to_f64() + 0.5 - x0, y.to_f64() + 0.5 - y0)
+        let t = if long > 0.0 { std.f64.clamp((px * dx + py * dy) / long, 0.0, 1.0) } else { 0.0 }
+        let off = std.f64.hypot(px - t * dx, py - t * dy)
+        let part = std.f64.clamp(thick / 2.0 + 0.5 - off, 0.0, 1.0)
+        if part > 0.0 { p.blend(x.to_i64(), y.to_i64(), color, part) }
+    } }
+}
+
+fn Picture.ring(mut p: Picture, cx: f64, cy: f64, radius: f64, thick: f64, color: Color) {
+    let reach = radius + thick / 2.0 + 1.0
+    let (left, right) = between(cx - reach, cx + reach, p.width)
+    let (top, bottom) = between(cy - reach, cy + reach, p.height)
+    for y in top..bottom {
+        for x in left..right {
+            let off = (std.f64.hypot(x.to_f64() + 0.5 - cx, y.to_f64() + 0.5 - cy) - radius).abs()
+            let part = std.f64.clamp(thick / 2.0 + 0.5 - off, 0.0, 1.0)
+            if part > 0.0 { p.blend(x.to_i64(), y.to_i64(), color, part) }
+        }
+    }
+}
+
+/// Copies another picture in, with its top left corner at the given pixel
+fn Picture.place(mut p: Picture, left: u64, top: u64, other: Picture) requires left + other.width <= p.width && top + other.height <= p.height {
+    for y in 0..other.height {
+        let to = 3 * ((top + y) * p.width + left)
+        let from = 3 * y * other.width
+        for i in 0..(3 * other.width) { p.data[to + i] = other.data[from + i] }
+    }
+}
+
+fn chunk(mut out: std.bytes.Bytes, name: str, body: [u8]) {
+    let whole = std.bytes.Bytes.with_capacity(4 + body.len())
+    whole.push_str(name)
+    whole.push_bytes(body)
+    out.push_u32_be(body.len().to_u32())
+    out.push_bytes(whole)
+    out.push_u32_be(std.hash.crc32(whole))
+}
+
+/// The picture as a PNG file. The same picture always gives the same bytes
+pub fn Picture.to_png(p: Picture) -> Vec<u8> {
+    let head = std.bytes.Bytes.new()
+    head.push_u32_be(p.width.to_u32())
+    head.push_u32_be(p.height.to_u32())
+    // 8 bits per color, red, green and blue, and the only packing, filter set and row order
+    for b in [8u8, 2u8, 0u8, 0u8, 0u8] { head.push_byte(b) }
+    // each row holds the difference to the row above, which packs flat areas well
+    let stride = 3 * p.width
+    let rows: Vec<u8> = Vec.with_capacity<u8>((stride + 1) * p.height)
+    for y in 0..p.height {
+        rows.push(2)
+        for i in (y * stride)..((y + 1) * stride) {
+            rows.push(if y == 0 { p.data[i] } else { p.data[i].wrapping_sub(p.data[i - stride]) })
+        }
+    }
+    let out = std.bytes.Bytes.new()
+    for b in [137u8, 80u8, 78u8, 71u8, 13u8, 10u8, 26u8, 10u8] { out.push_byte(b) }
+    chunk(mut out, "IHDR", head)
+    chunk(mut out, "IDAT", std.compress.deflate.deflate_zlib_level(rows, 6))
+    chunk(mut out, "IEND", [])
+    std.bytes.Bytes.into_vec(move out)
+}

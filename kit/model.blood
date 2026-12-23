@@ -1,0 +1,16 @@
+namespace kit
+
+/// A design with named dimensions
+///
+/// The type that implements this holds the values of the dimensions. `kit.run` gives every model the same
+/// commands
+pub trait Model {
+    /// Names the files. Lowercase letters, digits and single dashes
+    fn id() -> str
+    /// One line that says what the model is
+    fn about() -> str
+    /// Declares every dimension and takes its value. It only reads, since it also runs to list them
+    fn read(mut d: Dimensions) -> Self
+    /// Makes the parts and says how they fit
+    fn build(m: Self) -> Design fails { Error, cad.ShapeError }
+}

@@ -1,13 +1,33 @@
 namespace cases
 
-/// Mesh files. Every part of every area is also written as STL and read back
-fn io() -> Report {
+/// Files. Every part of every area is also written as STL and read back
+///
+/// `foreign` holds the files that `verify/foreign.ts` wrote with brepjs
+fn io(foreign: str) -> Report needs { std.sys.Fs } {
     let r = Report.new("io")
     r.case("stl-box", try stl_box())
     r.case("stl-ellipse", try stl_ellipse())
     r.case("stl-fine-angle", try stl_fine_angle())
     r.case("stl-two-parts", try stl_two_parts())
     r.case("stl-without-tolerance", try stl_without_tolerance())
+    r.case("stl-text", try stl_text())
+    r.case("obj", try obj())
+    r.case("threemf", try threemf())
+    r.case("mesh", try mesh_of_a_box())
+    r.case("read-stl", try read_stl(foreign, "two-bodies.stl"))
+    r.case("read-stl-text", try read_stl(foreign, "two-bodies-text.stl"))
+    r.case("read-stl-cut-short", try read_stl(foreign, "cut-short.stl"))
+    r.case("read-obj", try read_obj(foreign, "plate.obj"))
+    r.case("read-obj-bad-face", try read_obj(foreign, "bad-face.obj"))
+    r.case("read-3mf", try read_threemf(foreign, "plate-in-inches.3mf"))
+    r.case("read-3mf-cut-short", try read_threemf(foreign, "cut-short.3mf"))
+    r.case("svg-path", try svg_path("M2 3h20a6 4 0 0 1 6 4v8c0 5-4 8-9 7s-8 3-12 1Q1 22 2 14T2 9z"))
+    r.case("svg-path-empty", try svg_path(""))
+    r.case("svg-path-arc-cut-short", try svg_path("M 0 0 A 5 5 0 0 1 10"))
+    r.case("svg", try svg(foreign))
+    r.case("svg-without-paths", try svg_without_paths())
+    r.case("dxf", try dxf(foreign, "cut"))
+    r.case("dxf-missing-layer", try dxf(foreign, "no such layer"))
     r
 }
 
@@ -34,4 +54,103 @@ fn stl_two_parts() -> Found fails { Refused } {
 fn stl_without_tolerance() -> Found fails { Refused } {
     let none = need(try cad.Tolerance.new(0.0, 8.0))?
     Found.new().file("rod.stl", stl(need(try cad.cylinder(1.0, 1.0, .{ tolerance: none }))?)?)
+}
+
+/// A part with a hole and curved sides, away from the origin
+fn boss() -> cad.Solid fails { Refused } {
+    let outline = need(try need(try cad.Loop.rounded_rectangle(30.0, 18.0, 4.0))?.moved(cad.Affine2.shift(12.0, -5.0)))?
+    let hole = need(try need(try cad.Loop.ellipse(5.0, 3.0))?.moved(cad.Affine2.shift(9.0, -4.0)))?
+    shifted(need(try cad.extrude(need(try cad.Profile.with_holes(outline, [hole]))?, 6.0))?, 0.0, 0.0, 2.0)?
+}
+fn stl_text() -> Found fails { Refused } {
+    let text = need(try boss()?.to_stl_text(need(try cad.PartName.new("boss with a hole"))?))?
+    Found.new().file("boss.stl", std.bytes.of_str(text))
+}
+fn obj() -> Found fails { Refused } {
+    let text = need(try boss()?.to_obj(need(try cad.PartName.new("boss"))?))?
+    Found.new().file("boss.obj", std.bytes.of_str(text))
+}
+/// The error of the package `print` as the reason that the case reports
+fn printed<T>(move got: Result<T, print.Error>) -> T fails { Refused } {
+    match move got { .Ok(made) => made, .Err(e) => fail Refused { reason: e.message() } }
+}
+fn threemf() -> Found fails { Refused } {
+    // a part prints from z = 0
+    let s = shifted(boss()?, 0.0, 0.0, -2.0)?
+    let points = [print.Point { x: p.x, y: p.y, z: p.z } for p in s.points()]
+    let c = s.corners()
+    let triangles = Vec.from_fn<[u32; 3]>(s.triangle_count()) { t => [c[3 * t].to_u32(), c[3 * t + 1].to_u32(), c[3 * t + 2].to_u32()] }
+    let mesh = printed(try print.Mesh.new(points, triangles))?
+    let part = printed(try print.Part.new(printed(try print.PartId.new("boss"))?, mesh, print.STILL, print.STILL))?
+    let plate = printed(try print.Plate.new("all", [part]))?
+    let project = printed(try print.Project.new("project", printed(try print.Bed.new(100.0, 100.0))?, [plate]))?
+    let found = Found.new()
+    for f in printed(try project.threemf_files())? {
+        if f.path() == "assembly.3mf" { found = found.file("assembly.3mf", f.bytes().to_vec()) }
+    }
+    found
+}
+fn mesh_of_a_box() -> Found fails { Refused } {
+    let s = block(2.0, 4.0, 6.0)?
+    // the directions of all triangles that face each way, so a wrong normal shows
+    let found = Found.new().value("triangles", .Count(s.triangle_count().to_i64()))
+    for (name, way) in [("x", cad.v3(1.0, 0.0, 0.0)), ("y", cad.v3(0.0, 1.0, 0.0)), ("z", cad.v3(0.0, 0.0, 1.0))] {
+        let up: i64 = 0
+        let down: i64 = 0
+        for n in s.facet_normals() {
+            let along: f64 = n.dot(way)
+            if along > 0.999999 { up += 1 }
+            if along < -0.999999 { down += 1 }
+        }
+        found = found.value("facing $name", .Count(up)).value("facing against $name", .Count(down))
+    }
+    found
+}
+
+fn opened(foreign: str, name: str) -> Vec<u8> needs { std.sys.Fs } fails { Refused } { need(try std.sys.Fs.read("$foreign/$name"))? }
+/// Every body as a part of its own, in the order of the file
+fn bodies(mesh: cad.Mesh) -> Found fails { Refused } {
+    let found = Found.new()
+    let all = need(try mesh.to_solids())?
+    for i in 0..all.len() { found = found.part("body-${i + 1}", all[i])? }
+    found
+}
+fn read_stl(foreign: str, name: str) -> Found needs { std.sys.Fs } fails { Refused } {
+    bodies(need(try cad.read_stl(opened(foreign, name)?))?)?
+}
+fn read_obj(foreign: str, name: str) -> Found needs { std.sys.Fs } fails { Refused } {
+    let parts = need(try cad.read_obj(opened(foreign, name)?))?
+    if parts.len() != 1 { fail Refused { reason: "${parts.len()} parts" } }
+    bodies(parts[0].mesh)?
+}
+fn read_threemf(foreign: str, name: str) -> Found needs { std.sys.Fs } fails { Refused } {
+    let file = need(try files.read_threemf(opened(foreign, name)?))?
+    if file.parts.len() != 1 { fail Refused { reason: "${file.parts.len()} parts" } }
+    let part = file.parts[0]
+    let color = match part.color { .Some(c) => "${c[0]} ${c[1]} ${c[2]} ${c[3]}", .None => "none" }
+    bodies(part.mesh)?.value("name", .Text(part.name.clone())).value("color", .Text(color))
+}
+
+/// Every profile, extruded by 2
+fn slabs(profiles: [cad.Profile]) -> Found fails { Refused } {
+    let found = Found.new()
+    for i in 0..profiles.len() { found = found.part("outline-${i + 1}", need(try cad.extrude(profiles[i], 2.0))?)? }
+    found
+}
+fn svg_path(d: str) -> Found fails { Refused } {
+    let chains = need(try files.read_svg_path(d))?
+    let loops = need(try cad.closed_loops(chains))?
+    one(need(try cad.extrude(need(try cad.profiles_of(loops))?[0], 2.0))?)?
+}
+fn svg_text(text: [u8]) -> Found fails { Refused } {
+    let drawing = need(try files.read_svg(text))?
+    let profiles = need(try drawing.profiles())?
+    slabs(profiles)?
+}
+fn svg(foreign: str) -> Found needs { std.sys.Fs } fails { Refused } { svg_text(opened(foreign, "drawing.svg")?)? }
+fn svg_without_paths() -> Found fails { Refused } { svg_text(std.bytes.of_str("<svg></svg>"))? }
+fn dxf(foreign: str, layer: str) -> Found needs { std.sys.Fs } fails { Refused } {
+    let drawing = need(try cad.read_dxf(opened(foreign, "outlines.dxf")?, .{ layer: .Some(layer.clone()) }))?
+    let profiles = need(try drawing.profiles())?
+    slabs(profiles)?
 }

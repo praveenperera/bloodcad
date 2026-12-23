@@ -171,3 +171,17 @@ test "a mesh from a file gets its faces by angle" {
     let .Some(.Flat { outward, .. }) = box(1.0, 2.0, 3.0)?.to_mesh().to_solid()?.surface(face(0)) else { fail ShapeError.Nothing }
     assert near(outward.v.z, -1.0, 1e-12)
 }
+
+test "a file with two bodies gives each its own faces" {
+    let cube_mesh = cube(2.0, 0.0, 0.0, 0.0)?.to_mesh()
+    let points = cube_mesh.points().to_vec()
+    let corners = cube_mesh.corners().to_vec()
+    let rod = cylinder(1.0, 3.0, .{ at: v3(9.0, 0.0, 0.0) })?
+    for c in rod.corners() { corners.push(8 + c) }
+    for p in rod.points() { points.push(p) }
+    let bodies = Mesh.new(points, corners)?.to_solids()?
+    assert bodies.len() == 2 && bodies[0].face_count() == 6 && bodies[1].face_count() == 3
+    let around = areas(bodies[1])
+    around.sort_by { a, b => if a < b { Ordering.Less } else { Ordering.Greater } }
+    assert near(around[2], areas(rod)[2], 1e-9)
+}

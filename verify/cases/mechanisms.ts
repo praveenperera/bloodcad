@@ -1,3 +1,188 @@
-import type { Cases } from "../harness.ts";
+import {
+  addChild, addMate, box, collectShapes, countNodes, createAssemblyNode, cylinder, DEG2RAD, draw, drawingToSketchOnPlane, edgeFinder, faceFinder, findNode, gearGeometry,
+  makeExternalGear, makeInternalGear, makePlanetaryGear, measureVolume, planetPlacements, RAD2DEG, removeChild, rotate, sketchExtrude, solveAssembly, translate, unwrap,
+  updateNode, validatePlanetary, walkAssembly, type AssemblyNode, type ExternalGearParams, type InternalGearParams, type MateConstraint, type PlanetaryGearParams, type PlanetPlacementParams,
+} from "brepjs/quick";
+import { builds, refuses, refusesAlone, type Built, type Cases } from "../harness.ts";
+import { angle, count, distance, flag, point, text } from "../measure.ts";
 
-export default {} satisfies Cases;
+type Point = [number, number, number];
+
+const sized = (gear: ReturnType<typeof makeExternalGear>, more: (made: any) => Built["values"] = () => ({})) => {
+  const made = unwrap(gear);
+  return {
+    parts: { part: made.solid },
+    values: {
+      "pitch-diameter": distance(made.pitchDiameter), "base-diameter": distance(made.baseDiameter),
+      "tip-diameter": distance(made.tipDiameter), "root-diameter": distance(made.rootDiameter),
+      ...more(made),
+    },
+  };
+};
+// 20 points for each flank put the curve of brepjs far closer to the involute than the facets that it judges
+const external = (params: ExternalGearParams, more?: (made: any) => Built["values"]) => builds(() => sized(makeExternalGear({ samples: 20, ...params }), more));
+const internal = (params: InternalGearParams) => builds(() => sized(makeInternalGear({ samples: 20, ...params })));
+
+const train = (params: PlanetaryGearParams, more: (made: any) => Built["values"] = () => ({})) => builds(() => {
+  const made = unwrap(makePlanetaryGear({ samples: 20, ...params }));
+  return {
+    parts: { sun: made.sun, ring: made.ring, [`planet-${made.planets.length}`]: made.planets.at(-1) },
+    values: {
+      "ring-teeth": count(made.ringTeeth), "center-distance": distance(made.centerDistance), "working-angle": angle(made.workingPressureAngle * RAD2DEG),
+      "sun-contact": distance(made.contactRatio.sunPlanet), "ring-contact": distance(made.contactRatio.planetRing),
+      "warnings": text(made.diagnostics.map((d) => d.code).join(", ")),
+      ...more(made),
+    },
+  };
+});
+
+const planets = (params: PlanetPlacementParams) => builds(() => ({
+  values: Object.fromEntries(unwrap(planetPlacements(params)).flatMap((p, i) => [
+    [`degrees-${i + 1}`, angle(p.rotationDeg)], [`center-${i + 1}`, point([...p.position])],
+  ])),
+}));
+
+const lamp = () => {
+  // the arm gets its shape and its place later, as an edit does
+  let arm = createAssemblyNode("arm", { shape: box(1, 1, 1) });
+  arm = addChild(arm, createAssemblyNode("head", { shape: cylinder(3, 4), translate: [1, 0, 9], rotate: { angle: -20 }, metadata: { color: "red" } }));
+  arm = updateNode(arm, { shape: box(2, 3, 10, { centered: true }), translate: [4, 5, 6], rotate: { angle: 35, axis: [1, 2, 2] } });
+  return addChild(addChild(createAssemblyNode("lamp"), createAssemblyNode("foot", { shape: box(12, 8, 2, { centered: true }) })), arm);
+};
+/** brepjs stores the place of a node but never applies it, so this does it from the leaves to the root */
+const placedParts = (node: AssemblyNode): Record<string, any> => {
+  const inside = [...(node.shape ? [[node.name, node.shape]] : []), ...node.children.flatMap((child) => Object.entries(placedParts(child)))] as [string, any][];
+  return Object.fromEntries(inside.map(([name, shape]) => {
+    const turned = node.rotate ? rotate(shape, node.rotate.angle, { axis: node.rotate.axis ?? [0, 0, 1] }) : shape;
+    return [name, node.translate ? translate(turned, node.translate) : turned];
+  }));
+};
+
+const wedge = () => sketchExtrude(drawingToSketchOnPlane(draw([1, 1]).lineTo([6, 1]).lineTo([1, 3]).close(), "XY", 1) as any, 3) as any;
+/** The wedge at the place that the mates give to a node */
+const settled = (tree: AssemblyNode, mates: MateConstraint[], name: string) => {
+  const { position, rotation: [w, x, y, z] } = unwrap(solveAssembly(mates.reduce(addMate, tree))).transforms.get(name)!;
+  const half = Math.hypot(x, y, z);
+  const turned = half < 1e-15 ? wedge() : rotate(wedge(), 2 * Math.atan2(half, w) * RAD2DEG, { axis: [x / half, y / half, z / half] });
+  return translate(turned, position) as any;
+};
+const nodes = (...names: string[]) => names.reduce((tree, name) => addChild(tree, createAssemblyNode(name)), createAssemblyNode("pair"));
+const mated = (mate: MateConstraint) => settled(nodes("a", "b"), [mate], "b");
+const side = (shape: any, direction: Point, at: Point) => faceFinder().inDirection(direction).atDistance(0, at).findUnique(shape);
+
+const block = () => box(10, 8, 6);
+const top = () => ({ node: "a", face: unwrap(side(block(), [0, 0, 1], [5, 4, 6])) as any });
+// the lid stands on z = 1 and its front is at y = 1
+const lid = () => box(5, 5, 3, { at: [3.5, 3.5, 2.5] });
+const lidFace = (direction: Point, at: Point) => ({ node: "b", face: unwrap(side(lid(), direction, at)) as any });
+const under = () => lidFace([0, 0, 1], [3.5, 3.5, 1]);
+const wallOf = (node: string, radius: number, at: Point, axis: Point) => {
+  const rod = cylinder(radius, 7, { at, axis });
+  return { node, face: unwrap(faceFinder().ofSurfaceType("CYLINDRE").findUnique(rod)) as any };
+};
+const bush = () => wallOf("a", 3, [4, 6, 1], [1, 2, 2]);
+const pin = () => wallOf("b", 2, [-1, 2, 3], [1, 0, 0]);
+const straight = () => ({ node: "b", edge: unwrap(edgeFinder().inDirection([1, 0, 0]).atDistance(0, [2, 1, 1]).findUnique(box(5, 2, 3, { at: [3.5, 2, 2.5] }))) as any });
+const tip = { node: "b", point: [6, 1, 4] as Point }, far = { node: "a", point: [-3, 8, 2] as Point };
+const pairs: Record<string, () => [any, any]> = {
+  "point-on-plane": () => [top(), tip], "plane-on-point": () => [far, under()], "point-on-point": () => [far, tip],
+  "point-on-axis": () => [bush(), tip], "axis-on-point": () => [far, straight()],
+};
+
+const gear = { teeth: 24, moduleSize: 2 };
+
+export default {
+  "external-gear": external({ ...gear, thickness: 5 }),
+  "external-gear-with-every-option": external({ teeth: 17, moduleSize: 1.5, pressureAngleDeg: 25, shift: 0.3, clearance: 0.2, flankThinning: 0.08, thickness: 8, bore: 6 }),
+  "undercut-gear": external({ teeth: 9, moduleSize: 3, thickness: 4 }, (made) => ({ "missing-shift": distance(made.diagnostics[0].context.deficit) })),
+  "large-gear": external({ teeth: 30, moduleSize: 12, thickness: 25, bore: 300 }),
+  "ring-gear": internal({ teeth: 40, moduleSize: 2, thickness: 5 }),
+  "ring-gear-with-every-option": internal({ teeth: 50, moduleSize: 1.25, pressureAngleDeg: 22.5, shift: 0.4, clearance: 0.3, flankThinning: 0.06, thickness: 7, ringWallThickness: 3 }),
+  "planetary-gear": train({ thickness: 10 }),
+  "planetary-gear-with-every-option": train({
+    moduleSize: 1.5, sunTeeth: 14, planetTeeth: 18, numPlanets: 4, pressureAngleDeg: 22, sunShift: 0.25, planetShift: 0.1, thickness: 6, clearance: 0.2, backlash: 0.16,
+    ringShift: 0.4, ringWallThickness: 5, sunBore: 5, planetBore: 7, appliedTorque: 3,
+  }, (made) => ({
+    "sun-stress": distance(made.lewisStress.sun), "planet-stress": distance(made.lewisStress.planet), "ring-stress": distance(made.lewisStress.ring),
+    "sun-concentration": distance(made.stressConcentrationFactor.sun), "planet-concentration": distance(made.stressConcentrationFactor.planet),
+    "ring-concentration": distance(made.stressConcentrationFactor.ring),
+  })),
+  "gear-geometry": builds(() => ({
+    values: Object.fromEntries([false, true].flatMap((internal) => {
+      const name = internal ? "internal" : "external";
+      const g = gearGeometry(21, 2.5, 17.5 * DEG2RAD, -0.1, 0.15, 0.04, internal);
+      return [
+        [`${name}-pitch`, distance(g.rPitch)], [`${name}-base`, distance(g.rb)], [`${name}-tip`, distance(g.rTip)], [`${name}-root`, distance(g.rRoot)],
+        [`${name}-half-tooth`, distance(g.halfToothAngle)], [`${name}-flank-end`, distance(g.alphaTip)], [`${name}-tooth-pitch`, distance(g.toothPitch)],
+      ];
+    })),
+  })),
+  "planet-placements": planets({}),
+  "planet-placements-with-shift": planets({ moduleSize: 0.8, sunTeeth: 21, planetTeeth: 19, numPlanets: 5, pressureAngleDeg: 25, sunShift: 0.2, planetShift: -0.05 }),
+  "gear-with-three-teeth": refuses(/\.TooFewTeeth$/, /≥ 4 teeth/, () => makeExternalGear({ ...gear, teeth: 3, thickness: 5 })),
+  "gear-without-module": refuses(/\.BadModule$/, /module must be > 0/, () => makeExternalGear({ teeth: 24, moduleSize: 0, thickness: 5 })),
+  "gear-without-thickness": refuses(/\.BadThickness$/, /thickness must be > 0/, () => makeExternalGear({ ...gear, thickness: 0 })),
+  "gear-with-a-wide-bore": refuses(/\.BoreTooLarge$/, /would erase the gear teeth/, () => makeExternalGear({ ...gear, thickness: 5, bore: 43 })),
+  "gear-with-pointed-teeth": refuses(/\.PointedTooth$/, /flanks cross/, () => makeExternalGear({ ...gear, teeth: 8, shift: 1.2, thickness: 5 })),
+  "ring-gear-without-a-wall": refuses(/\.BadWall$/, /ringWallThickness must be > 0/, () => makeInternalGear({ ...gear, thickness: 5, ringWallThickness: 0 })),
+  "ring-gear-with-a-wall-inside-its-teeth": refusesAlone(/\.WallTooThin$/, "the ring falls apart into single teeth",
+    () => makeInternalGear({ ...gear, thickness: 5, ringWallThickness: 1 })),
+  "uneven-planets": refuses(/\.UnevenPlanets$/, /divisible|integer/, () => validatePlanetary(16, 12, 3, 0)),
+  "planets-that-touch": refuses(/\.PlanetsCollide$/, /collide|interfere|overlap/, () => validatePlanetary(12, 24, 6, 0)),
+  "a-single-planet": refuses(/\.TooFewPlanets$/, /N ≥ 2 required/, () => validatePlanetary(15, 12, 1, 0)),
+  "planetary-gear-with-pointed-teeth": refuses(/\.PointedTooth$/, /flanks cross/, () => makePlanetaryGear({ sunTeeth: 9, planetTeeth: 18, sunShift: 1.2, thickness: 5 })),
+  "assembly-tree": builds(() => {
+    const tree = lamp(), order: string[] = [];
+    walkAssembly(tree, (node, depth) => { order.push(`${depth} ${node.name}`); });
+    const less = removeChild(tree, "arm");
+    return {
+      values: {
+        "order": text(order.join(", ")), "nodes": count(countNodes(tree)), "shapes": count(collectShapes(tree).length),
+        "nodes-of-the-arm": count(countNodes(findNode(tree, "arm")!)), "finds-a-shade": flag(findNode(tree, "shade") !== undefined),
+        "color-of-the-head": text(String(findNode(tree, "head")!.metadata!.color)), "nodes-without-the-arm": count(countNodes(less)),
+        "head-after-the-arm-is-gone": flag(findNode(less, "head") !== undefined), "nodes-of-the-first-tree": count(countNodes(tree)),
+      },
+    };
+  }),
+  "assembly-parts": builds(() => ({ parts: placedParts(lamp()) })),
+  "mated-faces": builds(() => ({
+    parts: {
+      "on-top": mated({ type: "coincident", entityA: top(), entityB: under() }),
+      "above": mated({ type: "distance", entityA: top(), entityB: under(), distance: 1.5 }),
+      "sunk": mated({ type: "distance", entityA: top(), entityB: under(), distance: -0.5 }),
+    },
+    values: { "side": distance(10) },
+  })),
+  "mated-pin": builds(() => ({
+    parts: {
+      "concentric": mated({ type: "concentric", axisA: bush(), axisB: pin() }),
+      "coincident": mated({ type: "coincident", entityA: bush(), entityB: pin() }),
+    },
+  })),
+  "mated-edges": builds(() => ({ parts: { "spaced": mated({ type: "distance", entityA: bush(), entityB: straight(), distance: 3 }) } })),
+  "mated-points": builds(() => ({
+    parts: Object.fromEntries(Object.entries(pairs).flatMap(([name, pair]) => {
+      const [entityA, entityB] = pair();
+      return [
+        [name, mated({ type: "coincident", entityA, entityB })],
+        [`${name}-apart`, mated({ type: "distance", entityA, entityB, distance: 2.5 })],
+      ];
+    })),
+  })),
+  "mated-angle": builds(() => ({ parts: { "tilted": mated({ type: "angle", entityA: top(), entityB: lidFace([0, 1, 0], [3.5, 1, 2.5]), angle: 30 }) } })),
+  "mated-chain": builds(() => {
+    const mates: MateConstraint[] = [
+      { type: "coincident", entityA: { node: "b", point: [6, 1, 4] }, entityB: { node: "c", point: [1, 1, 1] } },
+      { type: "concentric", axisA: bush(), axisB: pin() },
+    ];
+    const tree = nodes("a", "b", "c");
+    return { parts: { "b": settled(tree, mates, "b"), "c": settled(tree, mates, "c") } };
+  }),
+  "assembly-without-mates": refuses(/\.NoMates$/, /no mates defined/, () => solveAssembly(createAssemblyNode("alone"))),
+  "mated-plane-and-axis": refuses(/\.PlaneWithAxis$/, /plane-axis/, () => solveAssembly(addMate(nodes("a", "b"), { type: "coincident", entityA: top(), entityB: pin() }))),
+  "mates-that-hold-nothing": refuses(/\.Unanchored/, /unanchored/, () => {
+    const at = (node: string, x: number) => ({ node, point: [x, 0, 0] as Point });
+    return solveAssembly([["a", "b"], ["b", "a"]].reduce((tree, [stays, moves]) =>
+      addMate(tree, { type: "coincident", entityA: at(stays!, 0), entityB: at(moves!, 1) }), nodes("a", "b")));
+  }),
+} satisfies Cases;

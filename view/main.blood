@@ -1,0 +1,351 @@
+namespace view
+
+const USAGE: str = "usage: view PART.stl [PART.stl ...] -o OUT.png [options]
+       view FOLDER -o OUT.png [--plate N] [options]   a folder with parts.json, assembled or on a plate
+  --sides LIST      any of top,corner,under,front,right,back,left,bottom,cut,open
+  --cut PLACE       where cut and open cut: x, y or z for the middle, or x=MM. A minus before it,
+                    as in -x=MM, takes the other side away. NX,NY,NZ@X,Y,Z cuts through a point
+                    and takes away the side that the direction NX,NY,NZ points to
+  --size PIXELS     width of the picture, 900 to 3000, normally 1500
+  --title TEXT      heading of the picture
+  --see-through P   draws part P see-through, by its name, or all
+  --overhangs DEG   marks faces that lean out more than DEG degrees, 45 if DEG is left out
+  --zoom X,Y,Z,MM   shows only what is around a place, MM millimeters across
+  --point X,Y,Z     marks a place
+  --face X,Y,Z      marks the face nearest to a place
+  --flawed          draws surfaces that are not closed or inside out, with the fault in red"
+
+/// Why the command line cannot be followed
+@derive(Eq, std.Show) enum UsageError {
+    Help
+    Missing { option: str }
+    Unknown { option: str }
+    BadValue { option: str, value: str }
+    NoSuchPart { name: str }
+    SameName { name: str }
+    /// A cut that no view shows
+    UnusedCut
+}
+
+/// Why a folder with `parts.json` cannot be shown
+@derive(Eq, std.Show) enum FolderError {
+    NotParts
+    ChangedMesh { name: str }
+    NoSuchPlate { number: u64 }
+    MissingPart { name: str }
+    BadPlace { name: str }
+}
+
+/// Where a cut goes, before the size of the parts is known
+@derive(Copy) enum CutPlace { Middle { axis: u64, flipped: bool }, Plane(Cut) }
+
+/// Which parts of the command line's files to show
+enum Source { Files(Vec<str>), Assembled(str), Plate { folder: str, number: u64 } }
+
+@derive(Copy) enum Side { Fixed(View), Cut, Opened }
+
+enum Glass { Nothing, All, Named(Vec<str>) }
+
+struct Request {
+    source: Source
+    out: str
+    title: Option<str>
+    /// Or the usual views
+    sides: Option<Vec<Side>>
+    cut: Option<CutPlace>
+    width: u64
+    glass: Glass
+    overhangs: Option<f64>
+    zoom: Option<Vec<f64>>
+    points: Vec<Point>
+    faces: Vec<Point>
+    flawed: bool
+}
+
+fn numbers(text: str, option: str, count: u64) -> Vec<f64> fails { UsageError } {
+    let list: Vec<f64> = []
+    for word in text.split(",") {
+        let x = try { std.num.parse_f64(word)? } catch { std.Malformed { .. } => fail UsageError.BadValue { option: option.clone(), value: text.clone() } }
+        if !std.f64.is_finite(x) { fail UsageError.BadValue { option: option.clone(), value: text.clone() } }
+        list.push(x)
+    }
+    if list.len() != count { fail UsageError.BadValue { option: option.clone(), value: text.clone() } }
+    list
+}
+
+fn read_point(text: str, option: str) -> Point fails { UsageError } {
+    let n = numbers(text, option, 3)?
+    at(n[0], n[1], n[2])
+}
+
+/// The number after `x=`, `y=` or `z=`
+fn one_number(text: str) -> f64 fails { UsageError } {
+    let rest = "${text[2..text.len()]}"
+    let n = numbers(rest, "--cut", 1)?
+    n[0]
+}
+
+fn read_cut(text: str) -> CutPlace fails { UsageError } {
+    // a minus before the axis takes the other side away
+    if text.starts_with("-") && !text.contains("@") {
+        return match read_cut("${text[1..text.len()]}")? {
+            .Middle { axis, flipped } => CutPlace.Middle { axis, flipped: !flipped }
+            .Plane(c) => CutPlace.Plane(c.flipped())
+        }
+    }
+    if text == "x" { return .Middle { axis: 0, flipped: false } }
+    if text == "y" { return .Middle { axis: 1, flipped: false } }
+    if text == "z" { return .Middle { axis: 2, flipped: false } }
+    if text.starts_with("x=") { return .Plane(Cut.x(one_number(text)?)) }
+    if text.starts_with("y=") { return .Plane(Cut.y(one_number(text)?)) }
+    if text.starts_with("z=") { return .Plane(Cut.z(one_number(text)?)) }
+    let halves = text.split("@")
+    if halves.len() != 2 { fail UsageError.BadValue { option: "--cut", value: text.clone() } }
+    let (away, through) = (read_point(halves[0], "--cut")?, read_point(halves[1], "--cut")?)
+    try { .Plane(Cut.plane(through, away)?) } catch { _ => fail UsageError.BadValue { option: "--cut", value: text.clone() } }
+}
+
+fn read_side(word: str) -> Side fails { UsageError } {
+    if word == "front" { return .Fixed(.Front) }
+    if word == "back" { return .Fixed(.Back) }
+    if word == "left" { return .Fixed(.Left) }
+    if word == "right" { return .Fixed(.Right) }
+    if word == "top" { return .Fixed(.Top) }
+    if word == "bottom" { return .Fixed(.Bottom) }
+    if word == "corner" { return .Fixed(.Corner) }
+    if word == "under" { return .Fixed(.Under) }
+    if word == "cut" { return .Cut }
+    if word == "open" { return .Opened }
+    fail UsageError.BadValue { option: "--sides", value: word.clone() }
+}
+
+fn Request.parse(args: [str]) -> Request fails { UsageError } {
+    let files: Vec<str> = []
+    let (out, title, plate): (Option<str>, Option<str>, Option<u64>) = (.None, .None, .None)
+    let sides: Option<Vec<Side>> = .None
+    let cut: Option<CutPlace> = .None
+    let width: u64 = 1500
+    let named: Vec<str> = []
+    let all_glass = false
+    let overhangs: Option<f64> = .None
+    let zoom: Option<Vec<f64>> = .None
+    let points: Vec<Point> = []
+    let faces: Vec<Point> = []
+    let flawed = false
+    let i: u64 = 0
+    while i < args.len() {
+        let word = args[i].clone()
+        i += 1
+        if word == "--help" || word == "-h" { fail UsageError.Help }
+        if word == "--flawed" {
+            flawed = true
+            continue
+        }
+        if word == "--overhangs" {
+            // the angle may be left out, since 45 degrees is what most printers manage
+            let angle: f64 = 45.0
+            if i < args.len() && (try std.num.parse_f64(args[i])) is .Ok(x) {
+                if !(x >= 0.0 && x <= 90.0) { fail UsageError.BadValue { option: word, value: args[i].clone() } }
+                angle = x
+                i += 1
+            }
+            overhangs = .Some(angle)
+            continue
+        }
+        if !word.starts_with("-") {
+            files.push(word)
+            continue
+        }
+        if i == args.len() { fail UsageError.Missing { option: word } }
+        let value = args[i].clone()
+        i += 1
+        if word == "-o" {
+            // a swapped file name must not cost the mesh
+            if !value.ends_with(".png") { fail UsageError.BadValue { option: word, value } }
+            out = .Some(value)
+        }
+        else if word == "--title" { title = .Some(value) }
+        else if word == "--sides" { sides = .Some([read_side(s)? for s in value.split(",")]) }
+        else if word == "--cut" { cut = .Some(read_cut(value)?) }
+        else if word == "--size" {
+            width = std.num.parse_u64(value) ?? 0
+            if width < NARROWEST || width > WIDEST { fail UsageError.BadValue { option: word, value } }
+        }
+        else if word == "--plate" {
+            plate = .Some(try { std.num.parse_u64(value)? } catch { _ => fail UsageError.BadValue { option: word, value } })
+        }
+        else if word == "--see-through" { if value == "all" { all_glass = true } else { named.push(value) } }
+        else if word == "--zoom" { zoom = .Some(numbers(value, word, 4)?) }
+        else if word == "--point" { points.push(read_point(value, word)?) }
+        else if word == "--face" { faces.push(read_point(value, word)?) }
+        else { fail UsageError.Unknown { option: word } }
+    }
+    let .Some(path) = out else { fail UsageError.Missing { option: "-o" } }
+    if files.len() == 0 { fail UsageError.Missing { option: "PART.stl" } }
+    let folder = files.len() == 1 && !files[0].ends_with(".stl") && !files[0].ends_with(".STL")
+    let source: Source = if plate is .Some(number) {
+        if !folder { fail UsageError.Unknown { option: "--plate" } }
+        .Plate { folder: files[0].clone(), number }
+    } else if folder { .Assembled(files[0].clone()) } else { .Files(files) }
+    // a cut that was asked for is shown straight on and from a corner
+    if cut.is_some() && sides is .Some(list) { if !list.any({ s => s is .Cut | .Opened }) { fail UsageError.UnusedCut } }
+    if sides.is_none() && cut.is_some() { sides = .Some([.Fixed(.Top), .Fixed(.Corner), .Opened, .Fixed(.Front), .Fixed(.Right), .Cut]) }
+    let glass: Glass = if all_glass { .All } else if named.len() > 0 { .Named(named) } else { .Nothing }
+    Request { source, out: path, title, sides, cut, width, glass, overhangs, zoom, points, faces, flawed }
+}
+
+fn file_name(path: str) -> str {
+    let parts = path.split("/")
+    parts[parts.len() - 1].clone()
+}
+
+/// A named mesh before it is known to be a sound part
+struct Loaded { name: str, mesh: Mesh }
+
+fn load(r: Request) -> (Vec<Loaded>, str, Option<Bed>) needs { std.sys.Fs }
+fails { std.sys.IoError, NamedMeshError, FolderError, UsageError, std.Malformed, std.json.Bad } {
+    match r.source {
+        .Files(paths) => {
+            let list: Vec<Loaded> = []
+            for path in paths {
+                let whole = file_name(path)
+                let name = if whole.len() > 4 { "${whole[0..(whole.len() - 4)]}" } else { "$whole" }
+                for l in list { if l.name == name { fail UsageError.SameName { name } } }
+                let bytes = std.sys.Fs.read(path)?
+                list.push(Loaded { mesh: named(name, try Mesh.from_stl(bytes))?, name })
+            }
+            let title = std.text.join([file_name(p) for p in paths], ", ")
+            (list, title, .None)
+        }
+        .Assembled(folder) => {
+            let set = read_folder(folder)?
+            (set.assembled()?, "${set.model}, assembled", .None)
+        }
+        .Plate { folder, number } => {
+            let set = read_folder(folder)?
+            let title = "${set.model}, plate $number of ${set.plates.len()}"
+            (set.on_plate(number)?, title, .Some(set.bed))
+        }
+    }
+}
+
+/// A mesh that cannot be drawn, with the name of its part
+struct NamedMeshError { name: str, error: MeshError }
+
+fn named<T>(name: str, move r: Result<T, MeshError>) -> T fails { NamedMeshError } {
+    match move r {
+        .Ok(m) => m
+        .Err(error) => fail NamedMeshError { name: name.clone(), error }
+    }
+}
+
+fn run(args: [str]) needs { std.sys.Fs, std.sys.Stdio }
+fails { std.sys.IoError, NamedMeshError, FolderError, UsageError, SheetError, std.Malformed, std.json.Bad } {
+    let r = Request.parse(args)?
+    let (loaded, usual_title, bed) = load(r)?
+    if r.glass is .Named(names) {
+        for n in names { if !loaded.any({ l => l.name == n }) { fail UsageError.NoSuchPart { name: n.clone() } } }
+    }
+    let parts: Vec<Part> = []
+    for l in move loaded {
+        let Loaded { name, mesh } = move l
+        let part = if r.flawed { Part.flawed(name, move mesh) } else { named(name, try Part.new(name, move mesh))? }
+        if r.overhangs is .Some(limit) { part = Part.with_overhangs(move part, limit) }
+        let glass = match r.glass {
+            .Nothing => false
+            .All => true
+            .Named(names) => names.contains(name)
+        }
+        if glass { part = Part.see_through(move part) }
+        parts.push(move part)
+    }
+    for p in r.faces {
+        // the part that is nearest to the place owns the face
+        let (nearest, best): (u64, f64) = (0, std.f64.INFINITY)
+        for i in 0..parts.len() {
+            let d = parts[i].mesh.nearest(p).1
+            if d < best {
+                best = d
+                nearest = i
+            }
+        }
+        parts[nearest] = Part.with_face(parts[nearest].clone(), p)
+    }
+
+    let cut: Option<Cut> = match r.cut {
+        .None => usual_cut(parts)
+        .Some(.Plane(c)) => .Some(c)
+        .Some(.Middle { axis, flipped }) => {
+            let middle = whole_extent(parts).middle()
+            let c = if axis == 0 { Cut.x(middle.x) } else if axis == 1 { Cut.y(middle.y) } else { Cut.z(middle.z) }
+            .Some(if flipped { c.flipped() } else { c })
+        }
+    }
+    let sheet = Sheet.with_width(Sheet.new(r.title ?? usual_title, move parts), r.width)
+    if r.sides is .Some(sides) {
+        let views: Vec<View> = []
+        for s in sides {
+            views.push(match s {
+                .Fixed(v) => v
+                .Cut => View.Cut(cut ?? fail SheetError.CutMisses)
+                .Opened => View.Opened(cut ?? fail SheetError.CutMisses)
+            })
+        }
+        sheet = Sheet.with_views(move sheet, move views)
+    }
+    for p in r.points { sheet = Sheet.with_point(move sheet, p) }
+    if r.zoom is .Some(z) { sheet = Sheet.zoomed(move sheet, at(z[0], z[1], z[2]), z[3]) }
+    if bed is .Some(b) { sheet = Sheet.on_bed(move sheet, b) }
+    let drawing = sheet.draw()?
+    std.sys.Fs.write_atomic(r.out, drawing.picture.to_png())?
+    std.sys.Stdio.write_out("${r.out}: ${drawing.picture.width()} x ${drawing.picture.height()} pixels, ${drawing.panes.len()} views\n")?
+    for p in drawing.problems { std.sys.Stdio.write_out("problem: $p\n")? }
+}
+
+fn why(e: MeshError) -> str {
+    match e {
+        .NotStl => "is not a whole STL file"
+        .Empty => "has no triangles"
+        .NotFinite => "has a coordinate that is not a number"
+        .TooLarge => "is larger than a kilometer"
+        .MissingPoint => "has a triangle without all of its corners"
+        .Flat => "has no triangle with an area"
+        .Open { edges } => "is not closed: $edges open edges. Use --flawed to see them"
+        .InsideOut => "is inside out, or one of its bodies is. Use --flawed to see it"
+    }
+}
+
+fn complain(text: str, code: u8) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln(text)
+    code
+}
+
+/// Exits with 0 for a picture, 1 for input that cannot be drawn and 2 for a wrong command line
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } {
+    try {
+        run(std.os.args())?
+        0
+    } catch {
+        UsageError.Help => complain(USAGE, 2)
+        UsageError.Missing { option } => complain("view: $option is missing\n$USAGE", 2)
+        UsageError.UnusedCut => complain("view: --cut needs cut or open among the --sides", 2)
+        UsageError.Unknown { option } => complain("view: $option does not fit here\n$USAGE", 2)
+        UsageError.BadValue { option, value } => complain("view: $option cannot be $value", 2)
+        UsageError.NoSuchPart { name } => complain("view: no part is named $name", 2)
+        UsageError.SameName { name } => complain("view: two files are named $name", 2)
+        FolderError.NotParts => complain("view: parts.json is not a version 1 list of printable parts in mm", 1)
+        FolderError.ChangedMesh { name } => complain("view: the mesh of $name is not the one that parts.json describes", 1)
+        FolderError.NoSuchPlate { number } => complain("view: there is no plate $number", 1)
+        FolderError.MissingPart { name } => complain("view: a plate names $name, which is not a part", 1)
+        FolderError.BadPlace { name } => complain("view: $name has a transform that is not a plain move and turn", 1)
+        NamedMeshError { name, error } => complain("view: $name ${why(error)}", 1)
+        SheetError.CutMisses => complain("view: the cut does not go through the parts", 1)
+        SheetError.TooManyViews => complain("view: more than twelve sides do not fit", 2)
+        SheetError.TooManyTriangles => complain("view: too many triangles", 1)
+        SheetError.BadZoom => complain("view: the zoom must be at least a thousandth of the parts and at most a kilometer", 1)
+        SheetError.BadPoint => complain("view: a point is farther than a kilometer away", 1)
+        SheetError.NoParts | SheetError.NoViews | SheetError.BadWidth | SheetError.NoDirection => complain("view: nothing to draw", 1)
+        std.sys.IoError { path, .. } => complain("view: cannot read or write $path", 1)
+        std.Malformed { .. } | std.json.Bad { .. } => complain("view: parts.json cannot be read", 1)
+    }
+}

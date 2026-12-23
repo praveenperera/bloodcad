@@ -14,8 +14,8 @@ export type ThreeMf = {
 };
 
 /** Reads every entry of a ZIP archive, by the list at its end */
-export function readZip(path: string): Map<string, Buffer> {
-  const data = readFileSync(path);
+export const readZip = (path: string): Map<string, Buffer> => parseZip(readFileSync(path), path);
+function parseZip(data: Buffer, path: string): Map<string, Buffer> {
   const end = data.lastIndexOf(Buffer.from([0x50, 0x4b, 5, 6]));
   if (end < 0) throw new Error(`${path} is not a ZIP archive`);
   const entries = new Map<string, Buffer>();
@@ -69,8 +69,10 @@ const transform = (text?: string) => {
 };
 
 /** Reads a 3MF file. Positions are rounded to single precision, as in slicers */
-export function read3mf(path: string): ThreeMf {
-  const entries = readZip(path);
+export const read3mf = (path: string): ThreeMf => parse3mf(readFileSync(path), path);
+/** Reads a 3MF file from memory. `path` is for messages */
+export function parse3mf(data: Buffer, path: string): ThreeMf {
+  const entries = parseZip(data, path);
   const text = new Map([...entries].map(([name, bytes]) => [name, bytes.toString("utf8")]));
   const relation = tags(text.get("_rels/.rels") ?? "").find((t) => t.attributes.Type === "http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel");
   const model = text.get(relation?.attributes.Target?.slice(1) ?? "");

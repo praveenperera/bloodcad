@@ -1,0 +1,294 @@
+namespace view
+
+/// Steps of the grid that corners are rounded to, per sample
+const STEPS: i64 = 256
+
+/// One side of a flat triangle, from the corner at `x`, `y`
+@derive(Copy) struct Border { run: i64, x: i64, y: i64, across: i64, own: i64 }
+
+/// A triangle on the sample grid. Corners are x to the right, y down, and z toward the viewer in mm
+///
+/// Corners are rounded to a fine grid first, and then every test is exact. Triangles that share
+/// an edge therefore cover each sample along it exactly once
+struct Patch {
+    borders: [Border; 3]
+    /// Whether the outside faces the viewer
+    front: bool
+    left: i64
+    right: i64
+    top: i64
+    bottom: i64
+    x: f64
+    y: f64
+    z: f64
+    slope_x: f64
+    slope_y: f64
+    low: f64
+    high: f64
+}
+
+
+fn grid(x: f64) -> i64 { (x * STEPS.to_f64()).round().to_i64() }
+
+/// First sample whose center is at or after a grid place
+fn first_center(x: i64) -> i64 { -std.i64.div_floor(STEPS / 2 - x, STEPS) }
+
+fn border(ax: i64, ay: i64, bx: i64, by: i64) -> Border {
+    let (dx, dy) = (bx - ax, by - ay)
+    // of two triangles at one edge, which run along it in opposite directions, exactly one owns it
+    let own = if dy < 0 || (dy == 0 && dx > 0) { 0i64 } else { -1i64 }
+    Border { run: dy, x: ax, y: ay, across: dx, own }
+}
+
+/// Lays out a triangle for a grid of the given size, or nothing if it covers no sample
+fn Patch.of(a: Point, b: Point, c: Point, width: u64, height: u64) -> Option<Patch> {
+    let (ax, ay, bx, by, cx, cy) = (grid(a.x), grid(a.y), grid(b.x), grid(b.y), grid(c.x), grid(c.y))
+    let left = std.num.max(first_center(std.num.min(ax, std.num.min(bx, cx))), 0)
+    let top = std.num.max(first_center(std.num.min(ay, std.num.min(by, cy))), 0)
+    let right = std.num.min(first_center(std.num.max(ax, std.num.max(bx, cx)) + 1), width.to_i64())
+    let bottom = std.num.min(first_center(std.num.max(ay, std.num.max(by, cy)) + 1), height.to_i64())
+    if left >= right || top >= bottom { return .None }
+    let twice = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax)
+    if twice == 0 { return .None }
+    // y runs down, so a triangle that is counterclockwise for the viewer has a negative area here
+    let front = twice < 0
+    let borders = if front {
+        [border(ax, ay, cx, cy), border(cx, cy, bx, by), border(bx, by, ax, ay)]
+    } else {
+        [border(ax, ay, bx, by), border(bx, by, cx, cy), border(cx, cy, ax, ay)]
+    }
+    let (ux, uy, uz) = (b.x - a.x, b.y - a.y, b.z - a.z)
+    let (vx, vy, vz) = (c.x - a.x, c.y - a.y, c.z - a.z)
+    let flat = ux * vy - uy * vx
+    let (low, high) = (a.z.min(b.z).min(c.z), a.z.max(b.z).max(c.z))
+    // a triangle seen almost edge-on has no useful slope. Its nearest corner stands for it
+    let (z, slope_x, slope_y) = if flat.abs() < 1e-7 { (high, 0.0f64, 0.0f64) } else {
+        (a.z, (uz * vy - uy * vz) / flat, (ux * vz - uz * vx) / flat)
+    }
+    .Some(Patch { borders, front, left, right, top, bottom, x: a.x, y: a.y, z, slope_x, slope_y, low, high })
+}
+
+/// The samples of row `y` inside the triangle, as the first one and the one after the last
+fn Patch.row(p: Patch, y: i64) -> (i64, i64) {
+    let (from, to) = (p.left, p.right)
+    let middle = y * STEPS + STEPS / 2
+    for k in 0..3 {
+        let b = p.borders[k]
+        let reach = b.across * (middle - b.y) + b.run * (b.x - STEPS / 2) + b.own
+        if b.run > 0 { to = std.num.min(to, std.i64.div_floor(reach, b.run * STEPS) + 1) }
+        else if b.run < 0 { from = std.num.max(from, -std.i64.div_floor(reach, -b.run * STEPS)) }
+        else if reach < 0 { return (0, 0) }
+    }
+    (from, to)
+}
+
+/// Height at the start of row `y`, before it is kept between `low` and `high`
+fn Patch.start(p: Patch, y: i64) -> f64 { p.z + p.slope_y * (y.to_f64() + 0.5 - p.y) + p.slope_x * (0.5 - p.x) }
+
+/// The nearest surface at every sample
+///
+/// `depth` is the height toward the viewer in mm, or minus infinity where nothing is. `owner` tells
+/// what is there: a triangle, or one of the marks below
+struct Layer { width: u64, height: u64, depth: Vec<f64>, owner: Vec<u32> }
+
+/// Nothing at this sample
+const NOTHING: u32 = 0xffff_ffff
+/// Added to a triangle that is seen from its inner side
+const INNER: u32 = 0x4000_0000
+/// Added to the number of a part whose material is cut here
+const CUT_FACE: u32 = 0x8000_0000
+/// Material of two parts at once in a cut
+const SHARED: u32 = 0xc000_0000
+
+fn Layer.new(width: u64, height: u64) -> Layer {
+    Layer { width, height, depth: Vec.filled(width * height, std.f64.NEG_INFINITY), owner: Vec.filled(width * height, NOTHING) }
+}
+
+/// A cut in the coordinates of a layer. Places where `x * a + y * b + z * c + d` is positive are gone
+@derive(Copy) struct Blade { a: f64, b: f64, c: f64, d: f64, slack: f64 }
+
+fn Blade.past(s: Blade, p: Point) -> f64 { s.a * p.x + s.b * p.y + s.c * p.z + s.d }
+
+/// Draws a triangle. `slack` is how much nearer it must be than what is there
+fn Layer.draw(mut l: Layer, p: Patch, owner: u32, slack: f64) {
+    // an inner side that meets the outline of the part lies behind the outer one there
+    let back = if p.front { 0.0 } else { 2.0 * slack }
+    let name = if p.front { owner } else { owner + INNER }
+    for y in p.top..p.bottom {
+        let (from, to) = p.row(y)
+        if from >= to { continue }
+        let base = p.start(y)
+        let row = y.to_u64() * l.width
+        for x in from.to_u64()..to.to_u64() {
+            let z = (base + p.slope_x * x.to_f64()).max(p.low).min(p.high) - back
+            if z > l.depth[row + x] + slack {
+                l.depth[row + x] = z
+                l.owner[row + x] = name
+            }
+        }
+    }
+}
+
+/// How deep each sample of the cutting plane lies inside one part
+///
+/// Looking on from the plane, every surface that is left behind and every one that is entered count
+/// against each other. The sum is positive exactly where the plane passes through material
+struct Tally { left: i64, right: i64, top: i64, bottom: i64, count: Vec<i32> }
+
+fn Tally.over(points: [Point], width: u64, height: u64) -> Tally requires points.len() > 0 {
+    let e = Extent.of(points)
+    let left = std.num.max(e.low.x.floor().to_i64() - 1, 0)
+    let top = std.num.max(e.low.y.floor().to_i64() - 1, 0)
+    let right = std.num.max(std.num.min(e.high.x.ceil().to_i64() + 1, width.to_i64()), left)
+    let bottom = std.num.max(std.num.min(e.high.y.ceil().to_i64() + 1, height.to_i64()), top)
+    Tally { left, right, top, bottom, count: Vec.filled(((right - left) * (bottom - top)).to_u64(), 0i32) }
+}
+
+/// Draws the part of a triangle that a cut leaves over
+fn Layer.draw_cut(mut l: Layer, p: Patch, owner: u32, slack: f64, blade: Blade, mut tally: Tally) {
+    let back = if p.front { 0.0 } else { 2.0 * slack }
+    let name = if p.front { owner } else { owner + INNER }
+    // a face that lies in the plane stays if it faces the viewer, and goes with the rest if not
+    let farthest = if p.front { blade.slack } else { -blade.slack }
+    let step: i32 = if p.front { -1 } else { 1 }
+    for y in p.top..p.bottom {
+        let (from, to) = p.row(y)
+        if from >= to { continue }
+        let base = p.start(y)
+        let row = y.to_u64() * l.width
+        let line = (y - tally.top) * (tally.right - tally.left) - tally.left
+        let past = blade.a * 0.5 + blade.b * (y.to_f64() + 0.5) + blade.d
+        for x in from..to {
+            let z = (base + p.slope_x * x.to_f64()).max(p.low).min(p.high)
+            if past + blade.a * x.to_f64() + blade.c * z > farthest { continue }
+            tally.count[(line + x).to_u64()] += step
+            let i = row + x.to_u64()
+            if z - back > l.depth[i] + slack {
+                l.depth[i] = z - back
+                l.owner[i] = name
+            }
+        }
+    }
+}
+
+/// Fills the cut through one part with its cut face
+fn Layer.close_cut(mut l: Layer, blade: Blade, tally: Tally, part: u32, slack: f64) {
+    // seen from behind or edge-on, the cut face is hidden
+    if blade.c <= 1e-9 { return }
+    for y in tally.top..tally.bottom {
+        for x in tally.left..tally.right {
+            if tally.count[((y - tally.top) * (tally.right - tally.left) + x - tally.left).to_u64()] <= 0 { continue }
+            let z = -(blade.a * (x.to_f64() + 0.5) + blade.b * (y.to_f64() + 0.5) + blade.d) / blade.c
+            let i = y.to_u64() * l.width + x.to_u64()
+            let there = l.owner[i]
+            if there != NOTHING && there >= CUT_FACE && (z - l.depth[i]).abs() <= slack { l.owner[i] = SHARED }
+            else if z > l.depth[i] + slack {
+                l.depth[i] = z
+                l.owner[i] = CUT_FACE + part
+            }
+        }
+    }
+}
+
+/// Lines over a layer, one level per sample. A higher level paints over a lower one
+struct Ink { width: u64, height: u64, level: Vec<u8> }
+
+const NO_INK: u8 = 0
+/// An edge behind the surface of a see-through part
+const FAINT: u8 = 1
+/// A sharp edge
+const CREASE_INK: u8 = 2
+/// An outline
+const OUTLINE: u8 = 3
+/// An edge without a triangle on each side
+const TORN: u8 = 4
+
+/// Squared half width of a line in samples
+fn half_width2(level: u8) -> i64 {
+    if level == TORN { 20 } else if level == OUTLINE { 5 } else if level == CREASE_INK { 2 } else { 1 }
+}
+
+/// Whether a place on the surface can be seen
+///
+/// The surface next to an edge may stand in front of it by a fraction of a sample, so the farthest
+/// of the samples around it decides
+fn Layer.shows(l: Layer, x: i64, y: i64, z: f64) -> bool {
+    for v in (y - 1)..(y + 2) { for u in (x - 1)..(x + 2) {
+        if u < 0 || v < 0 || u >= l.width.to_i64() || v >= l.height.to_i64() { return true }
+        if l.depth[v.to_u64() * l.width + u.to_u64()] <= z { return true }
+    } }
+    false
+}
+
+fn Ink.stamp(mut k: Ink, x: i64, y: i64, level: u8) {
+    let limit = half_width2(level)
+    let reach: i64 = if limit >= 16 { 4 } else if limit >= 4 { 2 } else { 1 }
+    for v in -reach..(reach + 1) { for u in -reach..(reach + 1) {
+        if u * u + v * v > limit { continue }
+        let (px, py) = (x + u, y + v)
+        if px < 0 || py < 0 || px >= k.width.to_i64() || py >= k.height.to_i64() { continue }
+        let i = py.to_u64() * k.width + px.to_u64()
+        if k.level[i] < level { k.level[i] = level }
+    } }
+}
+
+/// Draws a line where it can be seen, or all of it without `over`
+fn Ink.trace(mut k: Ink, over: Option<view Layer>, a: Point, b: Point, level: u8, slack: f64) {
+    let long = (b.x - a.x).abs().max((b.y - a.y).abs())
+    let steps = long.ceil().max(1.0)
+    for i in 0..(steps.to_u64() + 1) {
+        let p = a.plus(b.minus(a).times(i.to_f64() / steps))
+        let (x, y) = (p.x.floor().to_i64(), p.y.floor().to_i64())
+        let seen = match over {
+            .Some(l) => l.shows(x, y, p.z + slack)
+            .None => true
+        }
+        if seen { k.stamp(x, y, level) }
+    }
+}
+
+/// Whether a point lies in the plane
+fn Blade.holds(s: Blade, p: Point) -> bool { s.past(p).abs() <= s.slack }
+
+/// The part of a line that a cut leaves over
+///
+/// A line that only starts in the plane and leads away from what is left goes completely
+fn Blade.keep(s: Blade, a: Point, b: Point) -> Option<(Point, Point)> {
+    let (p, q) = (s.past(a), s.past(b))
+    if s.holds(a) && s.holds(b) { return .Some((a, b)) }
+    if p >= -s.slack && q >= -s.slack { return .None }
+    if p <= 0.0 && q <= 0.0 { return .Some((a, b)) }
+    let middle = a.plus(b.minus(a).times(p / (p - q)))
+    if p > 0.0 { .Some((middle, b)) } else { .Some((a, middle)) }
+}
+
+/// Where a cut crosses a triangle, if it does so along a line
+fn Blade.crossing(s: Blade, a: Point, b: Point, c: Point) -> Option<(Point, Point)> {
+    // a triangle that only touches the plane has a side in it, or nothing
+    let (p, q, r) = (s.past(a), s.past(b), s.past(c))
+    if p.min(q).min(r) >= -s.slack || p.max(q).max(r) <= s.slack { return .None }
+    let ends: Vec<Point> = []
+    for side in [(a, b), (b, c), (c, a)] {
+        let (p, q) = (s.past(side.0), s.past(side.1))
+        // a corner in the plane belongs to the side below it
+        if (p > 0.0) != (q > 0.0) { ends.push(side.0.plus(side.1.minus(side.0).times(p / (p - q)))) }
+    }
+    if ends.len() == 2 { .Some((ends[0], ends[1])) } else { .None }
+}
+
+/// The part of a line that is on a layer of the given size, with room for its width
+fn on_layer(a: Point, b: Point, width: u64, height: u64) -> Option<(Point, Point)> {
+    let (from, to): (f64, f64) = (0.0, 1.0)
+    let d = b.minus(a)
+    for (start, step, size) in [(a.x, d.x, width), (a.y, d.y, height)] {
+        let (low, high) = (-8.0 - start, size.to_f64() + 8.0 - start)
+        if step == 0.0 {
+            if low > 0.0 || high < 0.0 { return .None }
+            continue
+        }
+        from = from.max((low / step).min(high / step))
+        to = to.min((low / step).max(high / step))
+    }
+    if from > to { return .None }
+    .Some((a.plus(d.times(from)), a.plus(d.times(to))))
+}

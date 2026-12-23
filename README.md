@@ -46,8 +46,37 @@ std.sys.Fs.write_atomic("bracket.stl", part.to_stl()?)?
 ```
 
 A `cad.Solid` is always closed. A step that cannot give one fails with a kind of
-error, such as `EdgeTooLarge` for a chamfer that does not fit. Whether triangles
-pass through each other is not proven, so check the file as shown below.
+error, such as `EdgeTooLarge` for a chamfer that does not fit, or `Tangled` for a
+surface that passes through itself. That search is not a proof, so check the file
+as shown below.
+
+## Make a printable model
+
+The package `kit` joins everything. A model declares its dimensions with ranges and names its parts, and gets
+one command that builds, checks and exports. To start from a box with a lid:
+
+```sh
+. scripts/env.sh
+cp -r models/starter models/mybox
+sed -i 's/starter/mybox/g' models/mybox/*.blood
+mkdir -p build
+blood build mybox.main --dev -o build/mybox
+build/mybox export width=80 --out out/mybox
+```
+
+No file is written unless every part is closed, lies on the bed, overlaps no other part and has the clearance
+that the model asks for. See [docs/models.md](docs/models.md).
+
+## Look
+
+The command `view` draws six views of a part in one PNG file, with rulers, a cut
+through the inside and marks on overhangs and collisions, so an agent can see what it
+made. See [docs/pictures.md](docs/pictures.md).
+
+```sh
+blood build view.main --release -o build/view
+build/view bracket.stl -o bracket.png
+```
 
 ## Print
 
@@ -56,6 +85,14 @@ for OrcaSlicer, and one file per plate for any slicer. It takes parts from Blood
 code, or from a folder that another program wrote, and never replaces a file that
 you changed. See [docs/printing.md](docs/printing.md).
 
+Reading files gives meshes and outlines, which turn into solids:
+
+```blood
+let parts = cad.read_stl(std.sys.Fs.read("clip.stl")?)?.to_solids()?
+let logo = files.read_svg(std.sys.Fs.read("logo.svg")?)?.profiles()?
+let plate = cad.extrude(logo[0], 2.0)?
+```
+
 ## Build
 
 You need Blood 0.0.19 and the LLD linker. The scripts take LLD from Rust if
@@ -63,7 +100,7 @@ there is no `ld.lld` on the `PATH`. Set `BLOOD_HOME` if Blood is not in
 `~/.local/opt/blood-0.0.19`. Tested on Linux x86-64 only.
 
 ```sh
-. scripts/env.sh                  # puts Blood and LLD on the PATH
+. scripts/env.sh                  # finds Blood and LLD, and fetches packages once
 mkdir -p build
 blood build bracket.main --release -o build/bracket
 blood build check.main --release -o build/check
@@ -77,18 +114,29 @@ other.
 To use the library in your own package, put this repository in a folder of your
 workspace, as in `Workspace { members: ["bracket", "bloodcad/cad"] }`, and
 depend on `cad` by path. `examples/bracket/package.blood` shows the dependency.
+To read 3MF or SVG files, add `bloodcad/files` in the same way and run
+`blood pkg lock` once.
 
 | Folder | Contents |
 | --- | --- |
 | `cad/` | The library |
+| `files/` | Reads 3MF and SVG files. Needs two more Blood packages, `xml` and `zip` |
 | `check/` | Checks and compares STL files, with code of its own |
-| `stress/` | Tries the Booleans on random hard shapes |
+| `print/` | Writes named parts as 3MF files |
+| `kit/` | Dimensions, parts and checks of a model behind one command |
+| `models/starter/` | A box with a lid, to copy for a new model |
+| `stress/` | Tries the Booleans on random hard shapes, and gears of many sizes |
+| `view/` | Draws pictures of parts |
 | `examples/bracket/` | The part above |
 | `examples/bassinet/` | A doll bassinet on two leg frames, with checked fits |
+| `docs/models.md` | How to make a model |
+| `docs/printing.md` | The printable files |
 | `docs/design.md` | How the library is built, for contributors |
+| `docs/mechanisms.md` | Assemblies, mates and gears, with an example |
 | `docs/kernel.md` | How far to trust the kernel: evidence, limits and speed |
 | `docs/orcaslicer.md` | What stays when you change a part you already set up in OrcaSlicer |
 | `docs/parity.md` | What works compared with brepjs, and how to add a check |
+| `docs/pictures.md` | How to draw a part and read the picture |
 | `verify/` | Builds the bassinet and small models in brepjs too, and compares them |
 
 ## What it does
@@ -103,7 +151,13 @@ depend on `cad` by path. `examples/bracket/package.blood` shows the dependency.
 - Chamfer or round one straight edge at a time
 - Volume, area, bounds, bed contact, overhangs, and the gap or overlap between
   two parts
-- STL files, checked the way a slicer reads them before they are written
+- Assemblies of named parts, mates that place them, and a check that they keep
+  their clearance
+- Spur, helical, herringbone, ring and planetary gears with backlash
+- STL files, checked the way a slicer reads them before they are written, and OBJ files
+- Reading STL, OBJ and 3MF files as solids, with units, names, colors and places
+- Reading outlines from DXF and SVG files, to extrude or cut. Splines become arcs
+  within 0.001 mm. Damaged files are refused with the line where they go wrong
 
 ## Checks
 

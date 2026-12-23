@@ -1,0 +1,138 @@
+namespace cad
+
+fn assembly_refused(r: Result<AssemblyNode, AssemblyError>) -> str {
+    match r {
+        .Ok(_) => "accepted"
+        .Err(.BadName { name }) => "bad $name"
+        .Err(.DuplicateName { name }) => "duplicate $name"
+        .Err(.NoSuchNode { name }) => "no $name"
+    }
+}
+fn assembly_shift(x: f64, y: f64, z: f64) -> Placement fails { PlacementError } { Placement.new(Affine.shift(v3(x, y, z)))? }
+
+test "an assembly is a tree of unique names" {
+    let arm = AssemblyNode.new("arm")?.add_child(AssemblyNode.new("hand")?)?
+    let robot = AssemblyNode.new("robot")?.add_child(AssemblyNode.new("base-2")?)?.add_child(arm.clone())?
+    assert robot.count_nodes() == 4 && robot.names() == ["robot", "base-2", "arm", "hand"]
+    let depths: Vec<u64> = []
+    robot.walk({ _, depth, _ => depths.push(depth) })
+    assert depths == [0, 1, 1, 2]
+    let .Some(found) = robot.find("arm") else { assert false; return }
+    assert found.name() == "arm" && found.children().len() == 1 && robot.find("leg").is_none()
+
+    for name in ["", "Lid", "2lid", "lid-", "lid--b", "lid.stl", "a/b"] { assert assembly_refused(try AssemblyNode.new(name)) == "bad $name" }
+    assert assembly_refused(try robot.clone().add_child(AssemblyNode.new("hand")?)) == "duplicate hand"
+    assert assembly_refused(try AssemblyNode.new("hand")?.add_child(robot.clone())) == "duplicate hand"
+    // only direct children can be removed, and the name is free afterwards
+    assert assembly_refused(try robot.clone().remove_child("hand")) == "no hand"
+    let smaller = robot.remove_child("arm")?
+    assert smaller.names() == ["robot", "base-2"]
+    assert smaller.add_child(AssemblyNode.new("hand")?)?.count_nodes() == 3
+}
+
+test "nodes keep their data and place their solids" {
+    let part = AssemblyNode.new("lid")?.with_shape(box(1.0, 2.0, 3.0)?).with_metadata("material", "PLA").with_metadata("material", "PETG")
+        .with_placement(assembly_shift(3.0, 0.0, 0.0)?)
+    assert part.metadata("material") == .Some("PETG") && part.metadata("mass").is_none() && part.metadata_keys() == ["material"]
+    assert part.shape() is .Some(shape) && near(shape.volume(), 6.0, 1e-12)
+    // the parent turns the part around the origin after the part has moved
+    let root = AssemblyNode.new("root")?.with_placement(Placement.new(Affine.turn_z(90.0))?).add_child(part)?
+    assert root.shape().is_none()
+    let placed = root.placed_parts()?
+    assert placed.len() == 1 && placed[0].name == "lid"
+    let b = placed[0].solid.bounds()
+    assert close_to(b.low, v3(-2.0, 3.0, 0.0), 1e-12) && close_to(b.high, v3(0.0, 4.0, 3.0), 1e-12)
+}
+
+test "parts leave for the printer on the bed and find their way back" {
+    // a lid that hangs upside down in the finished box prints on its flat top
+    let lid = AssemblyNode.new("lid")?.with_shape(cone(10.0, 6.0, 4.0)?)
+        .with_placement(Placement.new(Affine.turn_x(180.0).then(Affine.shift(v3(0.0, 0.0, 30.0))))?)
+        .with_print_placement(Placement.new(Affine.turn_y(90.0).then(Affine.turn_z(30.0)).then(Affine.shift(v3(40.0, -20.0, 99.0))))?)
+    let whole = AssemblyNode.new("tin")?.with_placement(assembly_shift(1.0, 2.0, 3.0)?).add_child(lid)?
+    let parts = whole.print_parts()?
+    assert parts.len() == 1 && parts[0].name == "lid"
+    assert parts[0].mesh.bounds().low.z == 0.0
+    let on_bed = parts[0].mesh.moved(parts[0].on_plate.map())?
+    assert on_bed.bounds().low.z == 0.0 && near(on_bed.bounds().high.z, 20.0, 0.01)
+    // the axis of the cone points along x turned by 30 degrees, from the place asked for
+    let c = lid_center(4.0)
+    assert close_to(on_bed.centroid(), v3(40.0 + c * 0.75f64.sqrt(), c / 2.0 - 20.0, 10.0), 0.01)
+    let back = parts[0].mesh.moved(parts[0].in_assembly.map())?
+    let want = whole.placed_parts()?[0].solid.clone()
+    for i in 0..want.points().len() { assert close_to(back.points()[i], want.points()[i], 1e-12) }
+}
+/// How high a cone from radius 10 to 6 balances
+fn lid_center(height: f64) -> f64 { height / 4.0 * (100.0 + 2.0 * 60.0 + 3.0 * 36.0) / (100.0 + 60.0 + 36.0) }
+
+fn assembly_pair(gap: f64) -> AssemblyNode fails { AssemblyError, ShapeError, PlacementError } {
+    AssemblyNode.new("tin")?
+        .add_child(AssemblyNode.new("cup")?.with_shape(cut(box(20.0, 20.0, 10.0)?, box(16.0, 16.0, 9.0, .Corner(v3(2.0, 2.0, 2.0)))?)?))?
+        .add_child(AssemblyNode.new("plug")?.with_shape(box(16.0 - 2.0 * gap, 16.0 - 2.0 * gap, 5.0)?).with_placement(assembly_shift(2.0 + gap, 2.0 + gap, 4.0)?))?
+}
+fn assembly_verdict(n: AssemblyNode, clearance: f64, touching: [Touching]) -> str fails { ShapeError } {
+    try { n.check_clearance(clearance, touching)?; "fits" } catch {
+        ClearanceError.Collision { first, second, volume } => "$first $second share ${volume.round()}"
+        ClearanceError.TooClose { first, second, gap } => "$first $second ${std.text.fmt_f64_fixed(gap, 4)} apart"
+        ClearanceError.Contact { first, second } => "$first $second touch"
+        ClearanceError.NoSuchPart { name } => "no $name"
+        ClearanceError.BadClearance { .. } => "bad clearance"
+        _ => ?
+    }
+}
+
+test "a check of the clearance tells what does not fit" {
+    let loose = assembly_pair(0.3)?
+    assert assembly_verdict(loose, 0.3 - 1e-6, [])? == "fits"
+    assert assembly_verdict(loose, 0.4, [])? == "cup plug 0.3000 apart"
+    assert loose.part_fits(0.1)?.len() == 1 && loose.part_fits()?[0].fit is .Apart { gap } && near(gap, 0.3, 1e-9)
+    // walls 0.1 mm into each other share a frame 0.1 wide, 16 to 16.2 mm around and 5 high
+    let tight = assembly_pair(-0.1)?
+    assert tight.part_fits()?[0].fit is .Overlaps { volume } && near(volume, 5.0 * (16.2 * 16.2 - 256.0), 1e-3)
+    assert assembly_verdict(tight, 0.0, [Touching { first: "plug", second: "cup" }])? == "cup plug share 32.0"
+    let snug = assembly_pair(0.0)?
+    assert assembly_verdict(snug, 0.0, [])? == "cup plug touch"
+    assert assembly_verdict(snug, 0.2, [Touching { first: "plug", second: "cup" }])? == "fits"
+    assert assembly_verdict(snug, 0.2, [Touching { first: "plug", second: "tin" }])? == "no tin"
+    assert assembly_verdict(snug, std.f64.NAN, [])? == "bad clearance"
+    // parts far from each other need no measuring
+    let far = AssemblyNode.new("far")?.with_shape(box(1.0, 1.0, 1.0)?).with_placement(assembly_shift(100.0, 0.0, 0.0)?)
+    assert loose.add_child(far)?.part_fits()?.len() == 1
+}
+
+/// Two blocks of `size` mm in a frame of their own, the second moved by `step` sizes, and all of it turned by `around`
+fn assembly_blocks(size: f64, step: V3, around: Affine) -> AssemblyNode fails { AssemblyError, ShapeError, PlacementError } {
+    let block = box(size, size, size)?
+    AssemblyNode.new("all")?.with_placement(Placement.new(around)?)
+        .add_child(AssemblyNode.new("a")?.with_shape(block.clone()))?
+        .add_child(AssemblyNode.new("b")?.with_shape(block).with_placement(Placement.new(Affine.shift(step.times(size)))?))?
+}
+
+test "parts that touch on a face, an edge or a corner are neither apart nor in each other" {
+    let turned = Affine.turn_x(17.0).then(Affine.turn_z(31.0)).then(Affine.shift(v3(5.0, -7.0, 3.0)))
+    let meant = [Touching { first: "a", second: "b" }]
+    for size in [1.0f64, 20.0, 400.0] {
+        for around in [Affine.identity(), turned] {
+            for step in [v3(1.0, 0.0, 0.0), v3(1.0, 0.4, 0.3), v3(1.0, 1.0, 0.0), v3(1.0, 1.0, 1.0)] {
+                let tree = assembly_blocks(size, step, around)?
+                assert assembly_verdict(tree, 0.0, [])? == "a b touch" && assembly_verdict(tree, 0.2, meant)? == "fits"
+            }
+            // a gap and an overlap of 0.01 mm are told from contact at every size
+            let gap = 0.01 / size
+            assert assembly_verdict(assembly_blocks(size, v3(1.0 + gap, 0.0, 0.0), around)?, 0.0, [])? == "fits"
+            let fits = assembly_blocks(size, v3(1.0 - gap, 0.0, 0.0), around)?.part_fits()?
+            assert fits.len() == 1 && fits[0].fit is .Overlaps { volume } && near(volume / (0.01 * size * size), 1.0, 1e-4)
+        }
+    }
+}
+
+test "a part that is caught inside another one is apart from it, and one in solid material is not" {
+    // a cage with walls of 0.4 mm around a ball
+    let hollow = cut(box(10.0, 10.0, 10.0, .Center(ORIGIN))?, box(9.2, 9.2, 9.2, .Center(ORIGIN))?)?
+    let ball = AssemblyNode.new("ball")?.with_shape(sphere(4.0)?)
+    let cage = AssemblyNode.new("cage")?.with_shape(hollow).add_child(ball.clone())?
+    assert assembly_verdict(cage, 0.5, [])? == "fits" && assembly_verdict(cage, 0.7, [])? == "cage ball 0.6000 apart"
+    let full = AssemblyNode.new("block")?.with_shape(box(10.0, 10.0, 10.0, .Center(ORIGIN))?).add_child(ball)?
+    let fits = full.part_fits()?
+    assert fits.len() == 1 && fits[0].fit is .Overlaps { volume } && near(volume, sphere(4.0)?.volume(), 1e-6)
+}

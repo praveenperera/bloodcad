@@ -1,0 +1,7 @@
+namespace view
+
+/// The surface of a solid from `cad`. This file is the only one that knows `cad`
+pub fn Mesh.from_solid(s: cad.Solid) -> Mesh fails { MeshError } {
+    let points = [at(p.x, p.y, p.z) for p in s.points()]
+    Mesh.from_triangles(points, s.corners())?
+}

@@ -1,0 +1,9 @@
+/// `files`: reads 3MF and SVG files into shapes of `cad`
+///
+/// It is a package of its own because it needs `xml` and `zip`, and `cad` builds without downloads
+Package {
+    name: "files"
+    src: "."
+    caps: []
+    deps: [Dep { name: "cad", source: .Path { path: "../cad" } }, Dep { name: "xml", source: .Blood }, Dep { name: "zip", source: .Blood }]
+}

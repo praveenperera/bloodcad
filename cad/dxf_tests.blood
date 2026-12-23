@@ -1,0 +1,148 @@
+namespace cad
+
+/// A DXF file from codes and values between blanks, one entity per line
+fn dxf_text(entities: str, header: str = "") -> str {
+    let out = "0\nSECTION\n2\nHEADER\n$header  0\nENDSEC\n  0\nSECTION\n  2\nENTITIES\n"
+    for word in std.text.split_whitespace(entities) { out.push("$word\n") }
+    out.push("0\nENDSEC\n0\nEOF\n")
+    out
+}
+fn dxf(entities: str, header: str = "") -> Dxf fails { ImportError } { read_dxf(std.bytes.of_str(dxf_text(entities, header)))? }
+fn dxf_refused(entities: str) -> Option<ImportError> { (try dxf(entities)).err() }
+
+test "lines and an arc in any order and direction make one profile" {
+    // a door shape of 10 by 20 with a round top, and a round hole
+    let d = dxf("0 LINE 8 cut 10 0 20 0 11 10 21 0  0 ARC 8 cut 10 5 20 20 40 5 50 0 51 180  0 LINE 8 cut 10 10 20 20 11 10 21 0  0 LINE 8 cut 10 0 20 20 11 0 21 0  0 CIRCLE 8 holes 10 5 20 10 40 2")?
+    assert d.outlines.len() == 2 && d.outlines[0].layer == "cut" && d.outlines[1].layer == "holes" && d.skipped.len() == 0
+    let p = d.profiles()?
+    assert p.len() == 1 && near(p[0].area(), 200.0 + 12.5 * std.f64.PI - 4.0 * std.f64.PI, 1e-9)
+    let s = extrude(p[0], 3.0)?
+    assert sound(s) && near(s.volume(), 3.0 * p[0].area(), 0.6) && s.euler() == 0
+}
+
+fn arched(bulge: str, extra: str) -> str { "0 LWPOLYLINE 8 0 90 4 70 1 $extra 10 0 20 0 10 10 20 0 10 10 20 10 42 $bulge 10 0 20 10" }
+
+test "bulges turn to the side of their sign, also in a mirrored plane" {
+    // the top runs from (10, 10) to (0, 10) as half a circle
+    let up = dxf(arched("1", ""))?.profiles()?
+    assert near(up[0].area(), 100.0 + 12.5 * std.f64.PI, 1e-9)
+    assert near(dxf(arched("-1", ""))?.profiles()?[0].area(), 100.0 - 12.5 * std.f64.PI, 1e-9)
+    let below = extrude(dxf(arched("1", "210 0 220 0 230 -1 38 4"))?.profiles()?[0], 1.0)?.bounds()
+    assert near(below.low.x, -10.0, 1e-9) && near(below.high.x, 0.0, 1e-9) && near(below.high.y, 15.0, 0.0101)
+    assert dxf(arched("1", "230 -1 38 4"))?.outlines[0].height == -4.0
+}
+
+test "old polylines, ellipses and splines are read" {
+    let old = dxf("0 POLYLINE 8 a 66 1 70 1 30 2 0 VERTEX 8 a 10 0 20 0 0 VERTEX 8 a 10 6 20 0 42 0.5 0 VERTEX 8 a 10 6 20 6 0 SEQEND 8 a")?
+    // a bulge of a half over a chord of 6: the radius is 3.75
+    let turn = 4.0 * std.f64.atan(0.5)
+    assert near(old.profiles()?[0].area(), 18.0 + 3.75 * 3.75 / 2.0 * (turn - std.f64.sin(turn)), 1e-9) && old.outlines[0].height == 2.0
+    let e = dxf("0 ELLIPSE 8 0 10 1 20 2 11 3 21 4 40 0.5 41 0 42 6.283185307179586")?
+    assert near(e.profiles()?[0].area(), 12.5 * std.f64.PI, 1e-9)
+    // nine points with weights give an exact circle of radius 5
+    let w = "0.7071067811865476"
+    let circle = "0 SPLINE 8 0 70 8 71 2 72 12 73 9 40 0 40 0 40 0 40 1 40 1 40 2 40 2 40 3 40 3 40 4 40 4 40 4 41 1 41 $w 41 1 41 $w 41 1 41 $w 41 1 41 $w 41 1 10 5 20 0 10 5 20 5 10 0 20 5 10 -5 20 5 10 -5 20 0 10 -5 20 -5 10 0 20 -5 10 5 20 -5 10 5 20 0"
+    let c = dxf(circle)?.profiles()?
+    // the arcs may be 0.0011 mm off along a length of 31 mm
+    assert near(c[0].area(), 25.0 * std.f64.PI, 0.035)
+    for k in c[0].loops()[0].curves() { assert near(k.at(0.5).len(), 5.0, 0.0011) }
+}
+
+test "the unit comes from the file, or from the caller when named" {
+    let square = "0 LWPOLYLINE 70 1 10 0 20 0 10 1 20 0 10 1 20 1 10 0 20 1"
+    let inch = dxf(square, "9\n$$INSUNITS\n 70\n     1\n")?
+    assert near(inch.profiles()?[0].area(), 25.4 * 25.4, 1e-9)
+    let text = std.bytes.of_str(dxf_text(square, "9\n$$INSUNITS\n70\n1\n"))
+    assert near(read_dxf(text, .{ unit: .Some(.Centimeter) })?.profiles()?[0].area(), 100.0, 1e-9)
+    assert (try dxf(square, "9\n$$INSUNITS\n70\n3\n")).err() == .Some(ImportError.BadUnit(8))
+}
+
+test "a layer can be chosen, and what is left out is counted" {
+    let all = "0 CIRCLE 8 a 10 0 20 0 40 2 0 CIRCLE 8 b 10 9 20 0 40 3 0 TEXT 8 a 1 hi 0 TEXT 8 b 1 ho 0 INSERT 8 a 2 bolt"
+    let d = read_dxf(std.bytes.of_str(dxf_text(all)), .{ layer: .Some("a") })?
+    assert d.outlines.len() == 1 && d.skipped.len() == 2 && d.skipped[0].0 == "TEXT" && d.skipped[0].1 == 1
+    assert (try read_dxf(std.bytes.of_str(dxf_text(all)), .{ layer: .Some("c") })).err() == .Some(ImportError.Empty)
+}
+
+test "open and branching lines stay open and make no profile" {
+    let open = dxf("0 LINE 10 0 20 0 11 5 21 0 0 LINE 10 5 20 5 11 5 21 0")?
+    assert open.outlines.len() == 1 && open.outlines[0].chain is .Open(_)
+    assert (try open.profiles()).err() == .Some(ImportError.OpenOutline)
+    // a triangle with a fourth line at one corner
+    let star = dxf("0 LINE 10 0 20 0 11 5 21 0 0 LINE 10 5 20 0 11 5 21 5 0 LINE 10 5 20 5 11 0 21 0 0 LINE 10 0 20 0 11 -5 21 0")?
+    assert star.outlines.len() == 2 && (try star.profiles()).err() == .Some(ImportError.OpenOutline)
+}
+
+test "damaged DXF files are refused with the line" {
+    let good = dxf_text("0 CIRCLE 8 0 10 0 20 0 40 5")
+    assert (try read_dxf(std.bytes.of_str(good[0..(good.len() - 6)]))).err() is .Some(.Truncated(_))
+    assert (try read_dxf(std.bytes.of_str("not a dxf file"))).err() == .Some(ImportError.BadNumber(1))
+    assert (try read_dxf(std.bytes.of_str(""))).err() == .Some(ImportError.Truncated(0))
+    assert (try read_dxf(b"AutoCAD Binary DXF\r\n\x1a\x00")).err() == .Some(ImportError.Unsupported(1))
+    assert dxf_refused("0 CIRCLE 8 0 10 0 20 0 40 five") == .Some(ImportError.BadNumber(20))
+    assert dxf_refused("0 CIRCLE 8 0 10 0 20 0") == .Some(ImportError.BadNumber(12))
+    assert dxf_refused("0 CIRCLE 10 0 20 0 40 -5") == .Some(ImportError.BadNumber(12))
+    assert dxf_refused("0 LINE 10 0 20 0 30 0 11 5 21 0 31 1") == .Some(ImportError.Unsupported(12))
+    assert dxf_refused("0 CIRCLE 10 0 20 0 40 5 210 1 220 0 230 0") == .Some(ImportError.Unsupported(12))
+    assert dxf_refused("0 SPLINE 71 3 40 0 40 1 10 0 20 0 10 1 20 1") == .Some(ImportError.BadSyntax(12))
+    assert dxf_refused("0 SPLINE 71 3 11 0 21 0 11 4 21 4") == .Some(ImportError.Unsupported(12))
+    assert dxf_refused("0 CIRCLE 10 0 20 0 40 2e6") == .Some(ImportError.Shape(.OutOfReach))
+    assert dxf_refused("0 LINE 10 0 20 0 30 1e20 11 10 21 0 31 1e20") == .Some(ImportError.Shape(.OutOfReach))
+    assert dxf_refused("0 CIRCLE 10 0 20 0 30 -1e20 40 5") == .Some(ImportError.Shape(.OutOfReach))
+    assert dxf_refused("") == .Some(ImportError.Empty)
+}
+
+test "many lines from one point stay apart and do not take forever" {
+    let text = Vec.from_fn<str>(20_000) { i => "0 LINE 8 0 10 0 20 0 11 ${i + 1} 21 1  " }
+    let d = dxf(std.text.join(text, ""))?
+    assert d.outlines.len() == 20_000 && d.outlines[7].chain is .Open(_)
+}
+
+test "a spline of high degree keeps the bends between its regular places" {
+    // it crosses the line between its ends at a quarter, a half and three quarters
+    let d = dxf("0 SPLINE 8 0 71 7 40 0 40 0 40 0 40 0 40 0 40 0 40 0 40 0 40 1 40 1 40 1 40 1 40 1 40 1 40 1 40 1 10 0.0 20 0.0 10 1.4285714285714286 20 0.0 10 2.857142857142857 20 -44.642857142857146 10 4.285714285714286 20 116.07142857142857 10 5.714285714285714 20 -116.07142857142857 10 7.142857142857143 20 44.642857142857146 10 8.571428571428571 20 0.0 10 10.0 20 0.0")?
+    let .Open(path) = d.outlines[0].chain else { fail ImportError.Empty }
+    let low: f64 = 0.0
+    for c in path.curves { low = low.min(c.to_point().y) }
+    assert near(low, -3.5229552612672914, 0.05)
+}
+
+test "a control point with next to no weight has next to no pull" {
+    // each hides the middle point, so what is left is the line between the ends
+    for w in ["1e-3", "1e-10", "1e-100"] {
+        let d = dxf("0 SPLINE 8 0 71 2 40 0 40 0 40 0 40 1 40 1 40 1 10 0 20 0 10 5 20 5 10 10 20 0 41 1 41 $w 41 1")?
+        let .Open(path) = d.outlines[0].chain else { fail ImportError.Empty }
+        let pull = std.num.parse_f64(w)?
+        for c in path.curves { assert c.to_point().y >= -1e-6 && c.to_point().y <= 5.0 * pull / (1.0 + pull) + 1e-4 }
+        assert near(path.last.x, 10.0, 1e-9)
+    }
+    // the middle point of a quarter circle weighs half the root of two
+    let round = dxf("0 SPLINE 8 0 71 2 40 0 40 0 40 0 40 1 40 1 40 1 10 5 20 0 10 5 20 5 10 0 20 5 41 1 41 0.7071067811865476 41 1")?
+    let .Open(arc) = round.outlines[0].chain else { fail ImportError.Empty }
+    for c in arc.curves { assert near(c.to_point().len(), 5.0, 1e-3) }
+}
+
+test "outlines above each other join at their own heights" {
+    let square = "0 LINE 8 0 10 0 20 0 30 Z 11 5 21 0 31 Z  0 LINE 8 0 10 5 20 0 30 Z 11 5 21 5 31 Z  0 LINE 8 0 10 5 20 5 30 Z 11 0 21 5 31 Z  0 LINE 8 0 10 0 20 5 30 Z 11 0 21 0 31 Z  "
+    let d = dxf("${square.replace("Z", "0")}${square.replace("Z", "1")}${square.replace("Z", "2")}${square.replace("Z", "-3")}")?
+    assert d.outlines.len() == 4 && d.outlines[3].height == -3.0
+    for o in d.outlines { assert o.chain is .Closed(l) && near(l.area().abs(), 25.0, 1e-9) }
+}
+
+test "rounding, dots and invisible entities do not spoil the others" {
+    // a side with a bulge that turns around a center 2500 m away
+    let flat = dxf("0 LWPOLYLINE 8 0 70 1 10 0 20 0 42 0.00001 10 100 20 0 10 100 20 50 10 0 20 50")?
+    assert near(flat.profiles()?[0].area(), 5000.0, 0.1)
+    let noisy = dxf("0 LINE 8 0 10 0 20 0 30 0 11 5 21 0 31 1e-15")?
+    assert noisy.outlines.len() == 1 && noisy.outlines[0].height == 0.0
+    // the third side is shorter than the distance over which ends meet
+    let short = dxf("0 LINE 10 0 20 0 11 10 21 0 0 LINE 10 10 20 0 11 0 21 10 0 LINE 10 0 20 10 11 0 21 9.9995 0 LINE 10 0 20 9.9995 11 0 21 0")?
+    assert short.outlines.len() == 1 && near(short.profiles()?[0].area(), 50.0, 0.01)
+    let dot = dxf("0 LWPOLYLINE 8 0 70 0 10 3 20 3 0 CIRCLE 10 0 20 0 40 5")?
+    assert dot.outlines.len() == 1 && dot.skipped.len() == 0
+    let secret = dxf("0 CIRCLE 10 0 20 0 40 5 0 CIRCLE 60 1 10 0 20 0 40 2")?
+    assert secret.profiles()?[0].loops().len() == 1 && secret.skipped[0].1 == 1
+    let marked = b"\xef\xbb\xbf".to_vec()
+    for b in std.bytes.of_str(dxf_text("0 CIRCLE 10 0 20 0 40 5")) { marked.push(b) }
+    assert read_dxf(marked)?.outlines.len() == 1
+}

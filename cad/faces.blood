@@ -162,9 +162,23 @@ fn Faces.followed_by(first: Faces, next: Faces) -> Faces {
     Faces { of, surfaces }
 }
 
-/// The faces of some of the triangles, in the order given. All numbers stay
-fn Faces.of_triangles(f: Faces, triangles: [u64]) -> Faces {
-    Faces { of: [f.of[t] for t in triangles], surfaces: f.surfaces.clone() }
+/// The faces of some of the triangles, in the order given, numbered anew without gaps
+///
+/// For taking a solid apart into many, where a full list of surfaces in every piece would add up
+fn Faces.taken_from(f: Faces, triangles: [u64]) -> Faces {
+    let fresh: Map<u64, u64> = Map.new()
+    let of: Vec<FaceNumber> = Vec.with_capacity<FaceNumber>(triangles.len())
+    let surfaces: Vec<Surface> = []
+    for t in triangles {
+        let old = f.of[t].index
+        let id = fresh.lookup(old) ?? surfaces.len()
+        if id == surfaces.len() {
+            fresh.insert(old, id)
+            surfaces.push(f.surfaces[old])
+        }
+        of.push(FaceNumber { index: id })
+    }
+    Faces { of, surfaces }
 }
 
 /// The same faces numbered anew: `order[i]` is the old number of face `i`, and must name every face
