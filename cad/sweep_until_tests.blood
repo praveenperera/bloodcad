@@ -62,6 +62,10 @@ test "a prism without a single next surface is refused" {
     for (into, want) in [(0.9f64, Option<FeatureError>.None), (1.1, .Some(.TooLarge))] {
         assert declined(try Loop.circle(1.0)?.drawing()?.on(Plane.named(.Xy)?).extrude_to(high, into)) == want
     }
+    // no gap beside the step of the ledge, and a roof that comes down to the start of the drawing
+    assert declined(try Loop.circle(3.0)?.drawing()?.on(Plane.facing(v3(-2.0, 0.0, 0.0), Z_AXIS)?).extrude_to(ledge, -0.5)) == .Some(.TooLarge)
+    let slanted = Loop.polygon([v2(-5.0, 0.0), v2(5.0, 10.0), v2(5.0, 15.0), v2(-5.0, 15.0)])?.drawing()?.on(Plane.new(v3(0.0, 5.0, 0.0), X_AXIS, Y_AXIS.reversed())?).extrude(10.0)?
+    assert declined(try Loop.rectangle(10.0, 4.0)?.drawing()?.on(Plane.named(.Xy)?).extrude_to(slanted, 0.0)) == .Some(.Buried)
     // a shelf from the side covers a part of the way
     let hook = union(roof, union(box(3.0, 20.0, 9.0, .Corner(v3(7.0, -10.0, 2.0)))?, box(9.0, 20.0, 2.0, .Corner(v3(0.0, -10.0, 4.0)))?)?)?
     assert declined(try Loop.circle(3.0)?.drawing()?.on(Plane.named(.Xy)?).extrude_to(hook)) == .Some(.Hidden)

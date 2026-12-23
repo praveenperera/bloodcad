@@ -303,7 +303,7 @@ A refused step or a failed check writes no file. Do not work around it by droppi
 | `FeatureError.Unclear` | Several edges or faces meet at the point that you gave. Take a point in the middle of the one you mean |
 | `DrawingError.Unclear` | Edges of a drawing lie almost on each other. Move or resize one by 0.01 mm or more |
 | `FeatureError.Backwards` | The axis of a hole leaves the part at `at`. Reverse it. From the top, a hole runs along `cad.Z_AXIS.reversed()` |
-| `FeatureError.Buried` | The point `at` of a hole lies inside the part, or the axis runs along the surface there. Put `at` on the surface where the drill enters. For `extrude_to`, a part of the drawing starts in the material |
+| `FeatureError.Buried` | The point `at` of a hole lies inside the part, or the axis runs along the surface there. Put `at` on the surface where the drill enters. For `extrude_to`, a part of the drawing starts in the material, or where the surface comes down to it |
 | `FeatureError.Missed` | The part does not reach the plane, face or tool. For `extrude_to`, a part of the drawing passes beside the solid |
 | `FeatureError.Hidden` | Something from the side covers a part of the way of `extrude_to`. Start above it, or stop there with a height |
 | `FeatureError.TooLarge` | The rounding, chamfer or wall does not fit on the faces around it, or the part is thin there. Make it smaller |

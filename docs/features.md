@@ -79,7 +79,8 @@ fn blade() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
 ```
 
 - `Sheet.extrude_to` goes up to the next surface of a solid, whatever its shape and height there. It ends 0.2 mm inside, so
-  that `union` makes one piece. A negative `into` leaves a gap, for a part of its own:
+  that `union` makes one piece. A negative `into` leaves a gap, for a part of its own. That gap is measured along the way, so it is narrower beside
+  a surface that leans:
 
 ```blood
 /// A cap with a domed roof, from which two posts hang down to 4 mm above the ground
