@@ -96,6 +96,10 @@ engraved face then has no single shape, and is `Free`. A drawing on a cylinder g
 its smooth neighbors too, and so does a grip on any round face. On a cone and a ball a drawing
 bends in its own way, so it has to stay on that face.
 
+On a barrel and on a cylinder one drawing may go nearly all the way around, such as a band with
+an opening of 0.3 mm. Where its ends meet it is refused as `OverlapsItself`. For a pattern without
+ends use a grip or a texture with `.Around`.
+
 ## Free shapes
 
 `Solid.raised_along` and `Solid.engraved_along` project a drawing along a plane's
@@ -203,6 +207,19 @@ let grip = knob.gripped(side, .{ pattern: .Diamond(30.0), pitch: 2.0, depth: 0.6
 | `.Straight` | Along the axis |
 | `.Diagonal(30.0)` | Rise to the right by 30 degrees from the axis, or to the left with -30 |
 | `.Diamond(30.0)` | Both ways, with a pyramid between them |
+
+The grooves are V-shaped and meet in a sharp ridge, so `pitch` and `depth` set their angle: about
+120 degrees for a pitch of 2 mm and a depth of 0.6 mm. A grip leaves no flat land between them. For
+that, draw one groove and its land as a height map, and engrave it as a [texture](#textures):
+
+```blood
+// grooves of 90 degrees, 1.2 mm wide, one every 3 mm: 1 is the land and 0 the bottom
+let line: Vec<f64> = [((0.03 * (i.to_f64() + 0.5) - 1.5).abs() / 0.6).min(1.0) for i in 0u64..100]
+let groove = cad.HeightMap.new([line.clone(), line])?
+let ribbed = knob.engraved_texture(groove, side, .{ span: .Around(38), height: 20.0, relief: 0.6, cell: 0.15 })?
+```
+
+The rest of this section is about `gripped`:
 
 - The pattern closes around the part, so a whole number of grooves has to fit.
   `Grip` tells the number, and the pitch and lean that came out.

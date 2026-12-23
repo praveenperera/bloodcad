@@ -56,6 +56,17 @@ test "a knob gets a grip and a texture that a nozzle can print" {
         let grip = knob.gripped(side, .{ pattern: .Diamond(30.0), pitch: 2.0, depth: 0.6, length: 14.0 })?
         // grip.solid, and grip.pitch, which is 1.98 mm here because 57 grooves fit
         assert (grip.pitch - 1.98).abs() < 0.01 && grip.solid.volume() < knob.volume()
+        // half of an even V-groove over the pitch, less the crests
+        assert (2.0 * std.f64.atan2(0.5 * grip.pitch, grip.depth - grip.crest) * 180.0 / std.f64.PI - 120.0).abs() < 1.0
+
+        // grooves of 90 degrees, 1.2 mm wide, one every 3 mm: 1 is the land and 0 the bottom
+        let line: Vec<f64> = [((0.03 * (i.to_f64() + 0.5) - 1.5).abs() / 0.6).min(1.0) for i in 0u64..100]
+        let groove = cad.HeightMap.new([line.clone(), line])?
+        let ribbed = knob.engraved_texture(groove, side, .{ span: .Around(38), height: 20.0, relief: 0.6, cell: 0.15 })?
+        // at half of the height the land takes 60% of the way around, and the cut is as deep as the margin there
+        let land = 1.0 - ribbed.solid.section_area(17.0)? / (std.f64.PI * 18.0 * 18.0)
+        let grooves = (38.0 * 0.5 * 1.19 * (0.6 - ribbed.margin) + ribbed.margin * 36.0 * std.f64.PI) / (std.f64.PI * 18.0 * 18.0)
+        assert (land - grooves).abs() < 0.001
 
         let rows: Vec<Vec<f64>> = [[0.0, 1.0, 2.0, 1.0], [2.0, 1.0, 0.0, 1.0]]
         let png = gray_picture()?
