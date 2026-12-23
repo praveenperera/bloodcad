@@ -126,6 +126,10 @@ the facts are derived by hand from the dimensions and match the reference
 meshes. \`node test.ts --full\` takes longer and checks more densely. Reference meshes
 are written to \`out/ladder/\` for comparison.
 
+All versions of a part run in one program. A version builds only the shapes, and checks only the facts, that differ from
+the versions before it. \`node test-one.ts PART reference\` runs a single version, and \`LADDER_TIME=1\` prints how long
+each part takes.
+
 \`node audit.ts PART\` looks for dimensions no fact constrains. It shifts each surface of the
 reference mesh by 0.6 mm and prints any shifts that still pass. What remains unconstrained is intentionally open in
 the request, such as exact glyph shapes on the tag, thread run-outs,
