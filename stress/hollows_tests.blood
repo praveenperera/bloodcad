@@ -43,3 +43,18 @@ test "the judge of walls knows walls around a part and parts that grow and shrin
     let (a, b, c, d) = judged(known_case(rod, ends, .Around, 1.0), tube)
     assert a < 0.02 && b < 0.02 && c == 0 && d == 0
 }
+
+/// The exact way refused these, or took minutes
+fn check_exact_wall(family: str, seed: u64) fails { cad.ShapeError, cad.DrawingError, cad.FeatureError, cad.FreeformError } {
+    let c = hollow_case(family, seed)?
+    let made = c.exact()?
+    let v = judge_wall(c, made, 0.05, seed)
+    assert v.spots > 3000 && v.missing == 0 && v.extra == 0 && v.thin.by < 0.05 && v.thick.by < 0.05
+}
+
+test "a wall in a pipe that twists from round to oval" { check_exact_wall("pipes", 19)? }
+test "a wall in a pipe with an oval end sharper than the wall" { check_exact_wall("pipes", 5)? }
+test "a hollow in a vase whose rim flares" { check_exact_wall("vases", 57)? }
+test "a dome shrinks by more than the round on its edge" { check_exact_wall("domes", 51)? }
+test "a wall around a rounded box whose edge has a narrow strip of facets" { check_exact_wall("domes", 63)? }
+test "a wall in a short pipe whose oval is little wider than its round end" { check_exact_wall("pipes", 1016)? }

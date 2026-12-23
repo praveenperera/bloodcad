@@ -167,8 +167,9 @@ fn judge_wall(c: HollowCase, made: cad.Solid, slack: f64, seed: u64) -> WallVerd
             if c.open.any({ o => p.minus(o.at).dot(o.out) > -2.0 * slack }) { continue }
             let .Some((gap, on)) = faces.nearest(p, 1e9) else { continue }
             if gap < 1e-4 { continue }
-            // where a Boolean cut the old faces anew
-            if gap < 0.02 && old.nearest(p, 0.02) is .Some(_) { continue }
+            // where a Boolean cut the old faces anew. The near side of a wall looks the other way than its far side
+            // and a groove there as thin as a hair takes nothing from the wall that counts
+            if gap < 2.0 * slack && c.is_near_side(s, faces.triangles[on]) { continue }
             out.spots += 1
             out.thin = out.thin.most(d - gap, p)
             let over = height_over(faces, c, p, gap, on)
@@ -217,6 +218,12 @@ fn judge_wall(c: HollowCase, made: cad.Solid, slack: f64, seed: u64) -> WallVerd
         if !wanted && has { out.extra += 1; if out.first_extra is .None { out.first_extra = .Some(p) } }
     }
     out
+}
+
+/// Whether a new triangle beside an old one is the side of the wall that lies on the part
+fn HollowCase.is_near_side(c: HollowCase, made: [cad.V3; 3], old: [cad.V3; 3]) -> bool {
+    let same = made[1].minus(made[0]).cross(made[2].minus(made[0])).dot(old[1].minus(old[0]).cross(old[2].minus(old[0])))
+    match c.what { .Inside => same >= 0.0, .Around => same <= 0.0, .Grown => false, .Shrunk => false }
 }
 
 /// The first place in a rising row that is not below `x`
