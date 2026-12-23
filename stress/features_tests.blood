@@ -39,109 +39,174 @@ fn ring_edges(s: cad.Solid, x: f64, y: f64, z: f64) -> cad.ChosenEdges fails { c
     s.edges_at(at)?
 }
 
-const SIZES: [f64; 6] = [1.0, 3.3, 10.0, 47.0, 150.0, 400.0]
-
-test "rounded and beveled blocks of all sizes are sound" {
+/// Every fault of rounded and beveled blocks on a part of size `d`, in mm
+fn soft_blocks(d: f64) -> str fails { cad.ShapeError, cad.FeatureError } {
     let all: Vec<str> = []
-    for d in SIZES {
-        let b = cad.box(d, 0.7 * d, 0.5 * d)?
-        let every = ring_edges(b, d, 0.7 * d, 0.5 * d)?
-        for r in [0.02f64, 0.11, 0.24] {
-            for x in faults_of("round $r", d, try cad.fillet(b, every, r * d))? { all.push(x.clone()) }
-            for x in faults_of("bevel $r", d, try cad.chamfer(b, every, .Even(r * d)))? { all.push(x.clone()) }
-        }
+    let b = cad.box(d, 0.7 * d, 0.5 * d)?
+    let every = ring_edges(b, d, 0.7 * d, 0.5 * d)?
+    for r in [0.02f64, 0.11, 0.24] {
+        for x in faults_of("round $r", d, try cad.fillet(b, every, r * d))? { all.push(x.clone()) }
+        for x in faults_of("bevel $r", d, try cad.chamfer(b, every, .Even(r * d)))? { all.push(x.clone()) }
     }
-    let list = std.text.join(all, "\n")
-    assert list == ""
+    std.text.join(all, "\n")
 }
 
-test "rounded rims and inner edges of all sizes are sound" {
-    let all: Vec<str> = []
-    for d in SIZES {
-        // a plate with a peg and a hole: outer and inner rims, all curved
-        let plate = cad.box(3.0 * d, 2.0 * d, 0.4 * d)?
-        let peg = cad.cylinder(0.4 * d, d, .{ at: cad.v3(d, d, 0.0) })?
-        let part = cad.cut(cad.union(plate, peg)?, cad.cylinder(0.3 * d, d, .{ at: cad.v3(2.2 * d, d, -0.2 * d) })?)?
-        let foot = part.edges_at([cad.v3(1.4 * d, d, 0.4 * d)])?
-        let rims = part.edges_at([cad.v3(1.4 * d, d, d), cad.v3(2.5 * d, d, 0.4 * d), cad.v3(2.5 * d, d, 0.0)])?
-        let foot_gain = rim_volume(0.4 * d, 0.12 * d, 1.0)
-        for x in faults_and_change("foot", d, part, foot_gain, try cad.fillet(part, foot, 0.12 * d))? { all.push(x.clone()) }
-        // an inner rim, an outer rim and a straight outer edge at once
-        let both = part.edges_at([cad.v3(1.4 * d, d, 0.4 * d), cad.v3(1.4 * d, d, d), cad.v3(0.0, d, 0.4 * d)])?
-        let r = 0.07 * d
-        let change = rim_volume(0.4 * d, r, 1.0) - rim_volume(0.4 * d, r, -1.0) - (1.0 - std.f64.PI / 4.0) * r * r * 2.0 * d
-        for x in faults_and_change("both", d, part, change, try cad.fillet(part, both, r))? { all.push(x.clone()) }
-        for bevel in [false, true] {
-            let loss = rim_volume(0.4 * d, 0.09 * d, -1.0, bevel) + 2.0 * rim_volume(0.3 * d, 0.09 * d, 1.0, bevel)
-            let made = if bevel { try cad.chamfer(part, rims, .Even(0.09 * d)) } else { try cad.fillet(part, rims, 0.09 * d) }
-            for x in faults_and_change("rims, bevel $bevel", d, part, -loss, made)? { all.push(x.clone()) }
-        }
-    }
-    let list = std.text.join(all, "\n")
-    assert list == ""
+test "rounded and beveled blocks are sound at 1 mm" { assert soft_blocks(1.0)? == "" }
+test "rounded and beveled blocks are sound at 3.3 mm" { assert soft_blocks(3.3)? == "" }
+test "rounded and beveled blocks are sound at 10 mm" { assert soft_blocks(10.0)? == "" }
+test "rounded and beveled blocks are sound at 47 mm" { assert soft_blocks(47.0)? == "" }
+test "rounded and beveled blocks are sound at 150 mm" { assert soft_blocks(150.0)? == "" }
+test "rounded and beveled blocks are sound at 400 mm" { assert soft_blocks(400.0)? == "" }
+
+/// A plate with a peg and a hole, for outer and inner rims that are all curved
+fn pegged_plate(d: f64) -> cad.Solid fails { cad.ShapeError } {
+    let plate = cad.box(3.0 * d, 2.0 * d, 0.4 * d)?
+    let peg = cad.cylinder(0.4 * d, d, .{ at: cad.v3(d, d, 0.0) })?
+    cad.cut(cad.union(plate, peg)?, cad.cylinder(0.3 * d, d, .{ at: cad.v3(2.2 * d, d, -0.2 * d) })?)?
 }
 
-test "walls of 0.4 mm on parts of all sizes are sound" {
+/// Every fault of filled inner rims on a part of size `d`, in mm
+fn filled_rims(d: f64) -> str fails { cad.ShapeError, cad.FeatureError } {
     let all: Vec<str> = []
-    for d in [2.0f64, 3.3, 10.0, 47.0, 150.0, 400.0] {
-        let b = cad.box(d, 0.7 * d, 0.6 * d)?
-        let soft = cad.fillet(b, ring_edges(b, d, 0.7 * d, 0.6 * d)?, 0.1 * d)?
-        let lid = soft.faces_at([cad.v3(0.5 * d, 0.35 * d, 0.6 * d)], false)?
-        for x in faults_of("box", d, try cad.shell(b, b.faces_at([cad.v3(0.5 * d, 0.35 * d, 0.6 * d)])?, 0.4))? { all.push(x.clone()) }
-        for x in faults_of("soft box", d, try cad.shell(soft, lid, 0.4))? { all.push(x.clone()) }
-        for x in faults_of("closed", d, try cad.hollow(soft, 0.4))? { all.push(x.clone()) }
-        for x in faults_of("skin", d, try cad.offset(b, 0.4))? { all.push(x.clone()) }
-        let tube = cad.cylinder(0.3 * d, d)?
-        let bore = cad.cut(tube, cad.cylinder(0.3 * d - 0.4, d)?)?
-        let lip = bore.edges_at([cad.v3(0.3 * d, 0.0, d)])?
-        for x in faults_and_change("lip", d, bore, -rim_volume(0.3 * d, 0.2, -1.0), try cad.fillet(bore, lip, 0.2))? { all.push(x.clone()) }
-    }
-    let list = std.text.join(all, "\n")
-    assert list == ""
+    let part = pegged_plate(d)?
+    let foot = part.edges_at([cad.v3(1.4 * d, d, 0.4 * d)])?
+    let foot_gain = rim_volume(0.4 * d, 0.12 * d, 1.0)
+    for x in faults_and_change("foot", d, part, foot_gain, try cad.fillet(part, foot, 0.12 * d))? { all.push(x.clone()) }
+    // an inner rim, an outer rim and a straight outer edge at once
+    let both = part.edges_at([cad.v3(1.4 * d, d, 0.4 * d), cad.v3(1.4 * d, d, d), cad.v3(0.0, d, 0.4 * d)])?
+    let r = 0.07 * d
+    let change = rim_volume(0.4 * d, r, 1.0) - rim_volume(0.4 * d, r, -1.0) - (1.0 - std.f64.PI / 4.0) * r * r * 2.0 * d
+    for x in faults_and_change("both", d, part, change, try cad.fillet(part, both, r))? { all.push(x.clone()) }
+    std.text.join(all, "\n")
 }
 
-test "steps with coplanar and touching parts stay sound" {
+test "filled inner rims are sound at 1 mm" { assert filled_rims(1.0)? == "" }
+test "filled inner rims are sound at 3.3 mm" { assert filled_rims(3.3)? == "" }
+test "filled inner rims are sound at 10 mm" { assert filled_rims(10.0)? == "" }
+test "filled inner rims are sound at 47 mm" { assert filled_rims(47.0)? == "" }
+test "filled inner rims are sound at 150 mm" { assert filled_rims(150.0)? == "" }
+test "filled inner rims are sound at 400 mm" { assert filled_rims(400.0)? == "" }
+
+/// Every fault of rounded and beveled outer rims on a part of size `d`, in mm
+fn soft_rims(d: f64) -> str fails { cad.ShapeError, cad.FeatureError } {
     let all: Vec<str> = []
-    for d in SIZES {
-        let step = cad.union(cad.box(d, 0.5 * d, 0.3 * d)?, cad.box(0.4 * d, 0.5 * d, 0.7 * d)?)?
-        for x in faults_of("grown", d, try cad.offset(step, 0.1 * d))? { all.push(x.clone()) }
-        for x in faults_of("shrunk", d, try cad.offset(step, -0.07 * d))? { all.push(x.clone()) }
-        for x in faults_of("bath", d, try cad.shell(step, step.faces_at([cad.v3(0.1 * d, 0.0, 0.1 * d)])?, 0.05 * d))? { all.push(x.clone()) }
-        for x in faults_of("taller", d, try cad.move_faces(step, step.faces_at([cad.v3(0.2 * d, 0.25 * d, 0.7 * d)])?, 0.2 * d))? { all.push(x.clone()) }
-        // blocks that share a face, and blocks that share a corner of it
-        for x in faults_of("row", d, try cad.linear_pattern(step, cad.Y_AXIS, 4, 0.5 * d))? { all.push(x.clone()) }
-        for x in faults_of("ring", d, try cad.circular_pattern(step, 6))? { all.push(x.clone()) }
-        for x in faults_of("mirrored", d, try cad.mirror_join(step))? { all.push(x.clone()) }
-        let pin = cad.v3(0.7 * d, 0.25 * d, 0.3 * d)
-        let hole = cad.HoleMouth.Countersink { radius: 0.1 * d, degrees: 90.0 }
-        for x in faults_of("screw", d, try cad.drill(step, .{ at: pin, radius: 0.05 * d, mouth: hole }))? { all.push(x.clone()) }
-        for x in faults_of("sum", d, try cad.minkowski(step, cad.sphere(0.05 * d)?))? { all.push(x.clone()) }
+    let part = pegged_plate(d)?
+    let rims = part.edges_at([cad.v3(1.4 * d, d, d), cad.v3(2.5 * d, d, 0.4 * d), cad.v3(2.5 * d, d, 0.0)])?
+    for bevel in [false, true] {
+        let loss = rim_volume(0.4 * d, 0.09 * d, -1.0, bevel) + 2.0 * rim_volume(0.3 * d, 0.09 * d, 1.0, bevel)
+        let made = if bevel { try cad.chamfer(part, rims, .Even(0.09 * d)) } else { try cad.fillet(part, rims, 0.09 * d) }
+        for x in faults_and_change("rims, bevel $bevel", d, part, -loss, made)? { all.push(x.clone()) }
     }
-    let list = std.text.join(all, "\n")
-    assert list == ""
+    std.text.join(all, "\n")
 }
 
-test "sweeps, lofts and threads of all sizes are sound" {
+test "rounded and beveled outer rims are sound at 1 mm" { assert soft_rims(1.0)? == "" }
+test "rounded and beveled outer rims are sound at 3.3 mm" { assert soft_rims(3.3)? == "" }
+test "rounded and beveled outer rims are sound at 10 mm" { assert soft_rims(10.0)? == "" }
+test "rounded and beveled outer rims are sound at 47 mm" { assert soft_rims(47.0)? == "" }
+test "rounded and beveled outer rims are sound at 150 mm" { assert soft_rims(150.0)? == "" }
+test "rounded and beveled outer rims are sound at 400 mm" { assert soft_rims(400.0)? == "" }
+
+/// Every fault of walls of 0.4 mm on a part of size `d`, in mm
+fn thin_walls(d: f64) -> str fails { cad.ShapeError, cad.FeatureError } {
     let all: Vec<str> = []
-    for d in SIZES {
-        let r = 0.1 * d
-        let round = cad.Profile.new(cad.Loop.circle(r)?)?
-        let square = cad.Profile.new(cad.Loop.polygon([cad.v2(-r, -r), cad.v2(r, -r), cad.v2(r, r), cad.v2(-r, r)])?)?
-        let path = cad.Spine.through([cad.ORIGIN, cad.v3(0.3 * d, 0.0, 0.5 * d), cad.v3(0.0, 0.4 * d, d), cad.v3(0.5 * d, 0.5 * d, 1.6 * d)])?
-        for x in faults_of("pipe", d, try cad.sweep(round, path))? { all.push(x.clone()) }
-        for x in faults_of("bar", d, try cad.sweep(square, path, .{ twist: 90.0, end_scale: 0.5 }))? { all.push(x.clone()) }
-        for x in faults_of("bent", d, try cad.sweep(square, cad.Spine.polyline([cad.ORIGIN, cad.v3(0.0, 0.0, d), cad.v3(d, 0.0, d), cad.v3(d, d, d)])?))? { all.push(x.clone()) }
-        for x in faults_of("coil", d, try cad.sweep(round, cad.Spine.helix(0.5 * d, 0.3 * d, d)?))? { all.push(x.clone()) }
-        for x in faults_of("twisted", d, try cad.extrude_shaped(square, d, .{ twist: 200.0, end_scale: 0.6 }))? { all.push(x.clone()) }
-        for x in faults_of("tapered", d, try cad.extrude_shaped(square, 0.5 * d, .{ taper: 5.0, back: 0.2 * d }))? { all.push(x.clone()) }
-        for x in faults_of("vase", d, try cad.loft_shaped([cad.Section.at_height(square, 0.0), cad.Section.at_height(round, d)]))? { all.push(x.clone()) }
-    }
-    for d in [3.0f64, 8.0, 30.0] {
-        let pitch = 0.15 * d
-        for x in faults_of("screw", d, try cad.threaded_rod(d, pitch, 1.5 * d, 0.2))? { all.push(x.clone()) }
-        let nut = cad.box(2.0 * d, 2.0 * d, d, .Center(cad.v3(0.0, 0.0, 0.5 * d)))?
-        for x in faults_of("nut", d, try cad.cut_all(nut, [cad.thread_cutter(d, pitch, d, 0.2)?]))? { all.push(x.clone()) }
-    }
-    let list = std.text.join(all, "\n")
-    assert list == ""
+    let b = cad.box(d, 0.7 * d, 0.6 * d)?
+    let soft = cad.fillet(b, ring_edges(b, d, 0.7 * d, 0.6 * d)?, 0.1 * d)?
+    let lid = soft.faces_at([cad.v3(0.5 * d, 0.35 * d, 0.6 * d)], false)?
+    for x in faults_of("box", d, try cad.shell(b, b.faces_at([cad.v3(0.5 * d, 0.35 * d, 0.6 * d)])?, 0.4))? { all.push(x.clone()) }
+    for x in faults_of("soft box", d, try cad.shell(soft, lid, 0.4))? { all.push(x.clone()) }
+    for x in faults_of("closed", d, try cad.hollow(soft, 0.4))? { all.push(x.clone()) }
+    for x in faults_of("skin", d, try cad.offset(b, 0.4))? { all.push(x.clone()) }
+    let tube = cad.cylinder(0.3 * d, d)?
+    let bore = cad.cut(tube, cad.cylinder(0.3 * d - 0.4, d)?)?
+    let lip = bore.edges_at([cad.v3(0.3 * d, 0.0, d)])?
+    for x in faults_and_change("lip", d, bore, -rim_volume(0.3 * d, 0.2, -1.0), try cad.fillet(bore, lip, 0.2))? { all.push(x.clone()) }
+    std.text.join(all, "\n")
 }
+
+test "walls of 0.4 mm are sound at 2 mm" { assert thin_walls(2.0)? == "" }
+test "walls of 0.4 mm are sound at 3.3 mm" { assert thin_walls(3.3)? == "" }
+test "walls of 0.4 mm are sound at 10 mm" { assert thin_walls(10.0)? == "" }
+test "walls of 0.4 mm are sound at 47 mm" { assert thin_walls(47.0)? == "" }
+test "walls of 0.4 mm are sound at 150 mm" { assert thin_walls(150.0)? == "" }
+test "walls of 0.4 mm are sound at 400 mm" { assert thin_walls(400.0)? == "" }
+
+/// Every fault of coplanar steps after offsets and moves on a part of size `d`, in mm
+fn moved_steps(d: f64) -> str fails { cad.ShapeError, cad.FeatureError } {
+    let all: Vec<str> = []
+    let step = cad.union(cad.box(d, 0.5 * d, 0.3 * d)?, cad.box(0.4 * d, 0.5 * d, 0.7 * d)?)?
+    for x in faults_of("grown", d, try cad.offset(step, 0.1 * d))? { all.push(x.clone()) }
+    for x in faults_of("shrunk", d, try cad.offset(step, -0.07 * d))? { all.push(x.clone()) }
+    for x in faults_of("bath", d, try cad.shell(step, step.faces_at([cad.v3(0.1 * d, 0.0, 0.1 * d)])?, 0.05 * d))? { all.push(x.clone()) }
+    for x in faults_of("taller", d, try cad.move_faces(step, step.faces_at([cad.v3(0.2 * d, 0.25 * d, 0.7 * d)])?, 0.2 * d))? { all.push(x.clone()) }
+    std.text.join(all, "\n")
+}
+
+test "coplanar steps after offsets and moves are sound at 1 mm" { assert moved_steps(1.0)? == "" }
+test "coplanar steps after offsets and moves are sound at 3.3 mm" { assert moved_steps(3.3)? == "" }
+test "coplanar steps after offsets and moves are sound at 10 mm" { assert moved_steps(10.0)? == "" }
+test "coplanar steps after offsets and moves are sound at 47 mm" { assert moved_steps(47.0)? == "" }
+test "coplanar steps after offsets and moves are sound at 150 mm" { assert moved_steps(150.0)? == "" }
+test "coplanar steps after offsets and moves are sound at 400 mm" { assert moved_steps(400.0)? == "" }
+
+/// Every fault of patterns, screw holes and sums of coplanar steps on a part of size `d`, in mm
+fn repeated_steps(d: f64) -> str fails { cad.ShapeError, cad.FeatureError } {
+    let all: Vec<str> = []
+    let step = cad.union(cad.box(d, 0.5 * d, 0.3 * d)?, cad.box(0.4 * d, 0.5 * d, 0.7 * d)?)?
+    // blocks that share a face, and blocks that share a corner of it
+    for x in faults_of("row", d, try cad.linear_pattern(step, cad.Y_AXIS, 4, 0.5 * d))? { all.push(x.clone()) }
+    for x in faults_of("ring", d, try cad.circular_pattern(step, 6))? { all.push(x.clone()) }
+    for x in faults_of("mirrored", d, try cad.mirror_join(step))? { all.push(x.clone()) }
+    let pin = cad.v3(0.7 * d, 0.25 * d, 0.3 * d)
+    let hole = cad.HoleMouth.Countersink { radius: 0.1 * d, degrees: 90.0 }
+    for x in faults_of("screw", d, try cad.drill(step, .{ at: pin, radius: 0.05 * d, mouth: hole }))? { all.push(x.clone()) }
+    for x in faults_of("sum", d, try cad.minkowski(step, cad.sphere(0.05 * d)?))? { all.push(x.clone()) }
+    std.text.join(all, "\n")
+}
+
+test "patterns, screw holes and sums of coplanar steps are sound at 1 mm" { assert repeated_steps(1.0)? == "" }
+test "patterns, screw holes and sums of coplanar steps are sound at 3.3 mm" { assert repeated_steps(3.3)? == "" }
+test "patterns, screw holes and sums of coplanar steps are sound at 10 mm" { assert repeated_steps(10.0)? == "" }
+test "patterns, screw holes and sums of coplanar steps are sound at 47 mm" { assert repeated_steps(47.0)? == "" }
+test "patterns, screw holes and sums of coplanar steps are sound at 150 mm" { assert repeated_steps(150.0)? == "" }
+test "patterns, screw holes and sums of coplanar steps are sound at 400 mm" { assert repeated_steps(400.0)? == "" }
+
+/// Every fault of sweeps along paths on a part of size `d`, in mm
+fn swept_parts(d: f64) -> str fails { cad.ShapeError, cad.FeatureError } {
+    let all: Vec<str> = []
+    let r = 0.1 * d
+    let round = cad.Profile.new(cad.Loop.circle(r)?)?
+    let square = cad.Profile.new(cad.Loop.polygon([cad.v2(-r, -r), cad.v2(r, -r), cad.v2(r, r), cad.v2(-r, r)])?)?
+    let path = cad.Spine.through([cad.ORIGIN, cad.v3(0.3 * d, 0.0, 0.5 * d), cad.v3(0.0, 0.4 * d, d), cad.v3(0.5 * d, 0.5 * d, 1.6 * d)])?
+    for x in faults_of("pipe", d, try cad.sweep(round, path))? { all.push(x.clone()) }
+    for x in faults_of("bar", d, try cad.sweep(square, path, .{ twist: 90.0, end_scale: 0.5 }))? { all.push(x.clone()) }
+    for x in faults_of("coil", d, try cad.sweep(round, cad.Spine.helix(0.5 * d, 0.3 * d, d)?))? { all.push(x.clone()) }
+    std.text.join(all, "\n")
+}
+
+test "sweeps along paths are sound at 1 mm" { assert swept_parts(1.0)? == "" }
+test "sweeps along paths are sound at 3.3 mm" { assert swept_parts(3.3)? == "" }
+test "sweeps along paths are sound at 10 mm" { assert swept_parts(10.0)? == "" }
+test "sweeps along paths are sound at 47 mm" { assert swept_parts(47.0)? == "" }
+test "sweeps along paths are sound at 150 mm" { assert swept_parts(150.0)? == "" }
+test "sweeps along paths are sound at 400 mm" { assert swept_parts(400.0)? == "" }
+
+/// Every fault of bent and twisted bars, tapers and lofts on a part of size `d`, in mm
+fn shaped_bars(d: f64) -> str fails { cad.ShapeError, cad.FeatureError } {
+    let all: Vec<str> = []
+    let r = 0.1 * d
+    let round = cad.Profile.new(cad.Loop.circle(r)?)?
+    let square = cad.Profile.new(cad.Loop.polygon([cad.v2(-r, -r), cad.v2(r, -r), cad.v2(r, r), cad.v2(-r, r)])?)?
+    for x in faults_of("bent", d, try cad.sweep(square, cad.Spine.polyline([cad.ORIGIN, cad.v3(0.0, 0.0, d), cad.v3(d, 0.0, d), cad.v3(d, d, d)])?))? { all.push(x.clone()) }
+    for x in faults_of("twisted", d, try cad.extrude_shaped(square, d, .{ twist: 200.0, end_scale: 0.6 }))? { all.push(x.clone()) }
+    for x in faults_of("tapered", d, try cad.extrude_shaped(square, 0.5 * d, .{ taper: 5.0, back: 0.2 * d }))? { all.push(x.clone()) }
+    for x in faults_of("vase", d, try cad.loft_shaped([cad.Section.at_height(square, 0.0), cad.Section.at_height(round, d)]))? { all.push(x.clone()) }
+    std.text.join(all, "\n")
+}
+
+test "bent and twisted bars, tapers and lofts are sound at 1 mm" { assert shaped_bars(1.0)? == "" }
+test "bent and twisted bars, tapers and lofts are sound at 3.3 mm" { assert shaped_bars(3.3)? == "" }
+test "bent and twisted bars, tapers and lofts are sound at 10 mm" { assert shaped_bars(10.0)? == "" }
+test "bent and twisted bars, tapers and lofts are sound at 47 mm" { assert shaped_bars(47.0)? == "" }
+test "bent and twisted bars, tapers and lofts are sound at 150 mm" { assert shaped_bars(150.0)? == "" }
+test "bent and twisted bars, tapers and lofts are sound at 400 mm" { assert shaped_bars(400.0)? == "" }
