@@ -136,7 +136,8 @@ take `.{ at: ... }` for their center.
 | `map.vector(v)`, `map.point(p)` | A direction, or a point, after the turn or move |
 | `cad.sin_cos_degrees(degrees)` | The pair `(sine, cosine)` |
 
-Everything else is in this list. Make it before you write a model, since it needs a workspace without errors:
+[mechanisms.md](mechanisms.md) describes gears, and mates that place one part against another. Everything else is in
+this list. Make it before you write a model, since it needs a workspace without errors:
 
 ```sh
 blood map --sig 'cad.*' > build/cad.txt
