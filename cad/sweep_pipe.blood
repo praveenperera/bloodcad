@@ -52,6 +52,23 @@ fn near_path(points: [V3], p: V3) -> NearPath {
 /// Fails with `Missed` if an arm does not reach the others, and with `TooLarge` if one is wider than the arm
 /// that it starts in
 pub fn branched_pipe(arms: [PipeArm], options: PipeOptions) -> Solid fails { FeatureError } {
+    let parts = pipe_parts(arms, options)?
+    opened(join_checked(parts.outsides)?, join_checked(parts.insides)?)?
+}
+
+/// Cuts the passage out of the outside, and proves that there is one of each
+fn opened(outside: Solid, inside: Solid) -> Solid fails { FeatureError } {
+    // passages that do not meet would be pipes of their own
+    if inside.shell_count() != 1 { fail .Missed }
+    let made = core(try cut(outside, inside))?.proven()?
+    if made.shell_count() != 1 { fail .Missed }
+    made
+}
+
+/// The full outsides and passages, balls first
+struct PipeParts { outsides: Vec<Solid>, insides: Vec<Solid> }
+
+fn pipe_parts(arms: [PipeArm], options: PipeOptions) -> PipeParts fails { FeatureError } {
     let (wall, tolerance) = (options.wall, options.tolerance)
     if arms.len() == 0 { fail .Mismatch }
     if !(wall > SPECK && wall <= REACH) { fail .BadSize }
@@ -87,21 +104,16 @@ pub fn branched_pipe(arms: [PipeArm], options: PipeOptions) -> Solid fails { Fea
     }
     let outsides: Vec<Solid> = []
     let insides: Vec<Solid> = []
+    for b in balls {
+        outsides.push(core(try sphere(b.radius + wall, .{ at: b.at, tolerance }))?)
+        insides.push(core(try sphere(b.radius, .{ at: b.at, tolerance }))?)
+    }
     for i in 0..arms.len() {
         let a = arms[i]
         outsides.push(sweep(core(try disc(a.bore / 2.0 + wall))?, a.path, .{ tolerance })?)
         insides.push(sweep(core(try disc(a.bore / 2.0))?, a.longer(ends[i], wall.min(1.0))?, .{ tolerance })?)
     }
-    for b in balls {
-        outsides.push(core(try sphere(b.radius + wall, .{ at: b.at, tolerance }))?)
-        insides.push(core(try sphere(b.radius, .{ at: b.at, tolerance }))?)
-    }
-    let inside = join_checked(insides)?
-    // passages that do not meet would be pipes of their own
-    if inside.shell_count() != 1 { fail .Missed }
-    let made = core(try cut(join_checked(outsides)?, inside))?.proven()?
-    if made.shell_count() != 1 { fail .Missed }
-    made
+    PipeParts { outsides, insides }
 }
 
 fn disc(radius: f64) -> Profile fails { ShapeError } { Profile.new(Loop.circle(radius)?)? }
