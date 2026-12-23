@@ -151,7 +151,7 @@ To read 3MF, SVG or PNG files, add `bloodcad/files` in the same way and run
 | `docs/drawings.md` | Curves, drawings and what to make of them, with an example |
 | `docs/mechanisms.md` | Assemblies, mates, gears and motion, with an example |
 | `docs/joints.md` | Hinges, snap fits, latches and pockets for bought parts, and how they print |
-| `docs/text.md` | Labels: sizes, fonts and what is refused |
+| `docs/text.md` | Labels: sizes, exact heights, stroke widths, fonts and what is refused |
 | `docs/surface-detail.md` | Text and drawings on curved faces, grips and textures |
 | `docs/kernel.md` | How far to trust the kernel: evidence, limits and speed |
 | `docs/inspect.md` | How to select, measure, check, repair and color a part |

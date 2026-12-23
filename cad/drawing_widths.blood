@@ -1,0 +1,266 @@
+namespace cad
+
+/// A circle that shows how much room there is at a place of a drawing
+@derive(Copy) pub struct WidthAt {
+    /// The diameter in mm
+    pub width: f64
+    /// The center
+    pub at: V2
+}
+
+/// The widths of the strokes of a drawing and of the gaps around them
+///
+/// Every width is the diameter of a circle that fits between the edges there
+pub struct DrawingWidths {
+    /// The narrowest circle that touches two edges of a stroke which face each other. An area without such
+    /// edges, such as a triangle, counts with the largest circle that fits into it
+    pub thinnest_stroke: WidthAt
+    /// The largest circle that fits into the drawing. Where strokes join, it is wider than each of them
+    pub widest_stroke: WidthAt
+    /// Like the thinnest stroke, but between areas, between parts of one area and in holes
+    pub narrowest_gap: Option<WidthAt>
+    /// The hole that fills up first: the one whose largest circle is the smallest
+    pub smallest_opening: Option<WidthAt>
+}
+
+/// Edges face each other when they are parallel within 15 degrees
+const WIDTH_FACING: f64 = 0.9659258262890683
+/// Most edges of a drawing that is measured
+const WIDTH_MOST_EDGES: u64 = 100_000
+
+/// A straight piece of an edge, with the ink on its left. `turn` tells how the line bends at its start, and
+/// `ring` and `number` which piece of which line it is
+@derive(Copy) struct WidthEdge { ring: u64, number: u64, a: V2, b: V2, along: V2, length: f64, left: V2, before: V2, turn: f64 }
+
+/// The edges from left to right, and the closed lines that they come from
+struct WidthEdges { edges: Vec<WidthEdge>, rings: Vec<Vec<V2>> }
+
+/// Measures the thinnest and the widest stroke, the narrowest gap and the smallest hole, and tells where they are
+///
+/// Curves are measured as they print, as short lines within the tolerance, and circles are found to a
+/// thousandth of the size of an area. Fails with `TooFine` for more than 100,000 lines
+pub fn Drawing.widths(d: Drawing, tolerance: Tolerance = Tolerance.standard()) -> DrawingWidths fails { ShapeError } {
+    let all = WidthEdges { edges: [], rings: [] }
+    let outlines: Vec<Vec<V2>> = []
+    let holes: Vec<Vec<V2>> = []
+    let thinnest: Option<WidthAt> = .None
+    let widest: Option<WidthAt> = .None
+    for p in d.profiles {
+        let shape = p.region(tolerance)?
+        for l in shape.loops {
+            if all.edges.len() + l.len() > WIDTH_MOST_EDGES { fail .TooFine }
+            all.add(l)
+        }
+        let inner = [shape.loops[i].clone() for i in 1..shape.loops.len()]
+        let room = widest_circle(shape.loops[0], inner)
+        thinnest = .Some(narrower(thinnest, room))
+        widest = .Some(if widest is .Some(w) && w.width >= room.width { w } else { room })
+        outlines.push(shape.loops[0].clone())
+        for h in inner { holes.push(h.clone()) }
+    }
+    let smallest: Option<WidthAt> = .None
+    for h in holes {
+        let islands: Vec<Vec<V2>> = []
+        for o in outlines { if polygon_holds(h, o[0]) { islands.push(o.clone()) } }
+        smallest = .Some(narrower(smallest, widest_circle(h, islands)))
+    }
+    let (.Some(least), .Some(most)) = (thinnest, widest) else { fail .Nothing }
+    // near ones come first, so that most pairs of edges are too far apart to look at
+    all.edges.sort_by { a, b => if a.a.x.min(a.b.x) < b.a.x.min(b.b.x) { Ordering.Less } else if a.a.x.min(a.b.x) > b.a.x.min(b.b.x) { Ordering.Greater } else { Ordering.Equal } }
+    let gap = smallest
+    let box = d.bounds()
+    let reach = box.width().max(box.height())
+    let limit = least.width
+    while true {
+        let found = all.narrowest_facing(-1.0, limit.min((gap ?? WidthAt { width: limit, at: least.at }).width))
+        if found is .Some(_) { gap = found }
+        if gap is .Some(g) && g.width <= limit || limit > reach { break }
+        limit *= 4.0
+    }
+    DrawingWidths {
+        thinnest_stroke: all.narrowest_facing(1.0, least.width) ?? least
+        widest_stroke: most
+        narrowest_gap: gap
+        smallest_opening: smallest
+    }
+}
+
+fn narrower(a: Option<WidthAt>, b: WidthAt) -> WidthAt { if a is .Some(w) && w.width <= b.width { w } else { b } }
+
+fn WidthEdges.add(mut w: WidthEdges, points: [V2]) {
+    let n = points.len()
+    for i in 0..n {
+        let (p, a, b) = (points[(i + n - 1) % n], points[i], points[(i + 1) % n])
+        let length = b.minus(a).len()
+        let (before, along) = (a.minus(p).times(1.0 / a.minus(p).len()), b.minus(a).times(1.0 / length))
+        w.edges.push(WidthEdge { ring: w.rings.len(), number: i, a, b, along, length, left: along.left(), before: before.left(), turn: before.cross(along) })
+    }
+    w.rings.push(points.to_vec())
+}
+
+/// The distance from a point to the nearest edge, negative outside of the outline or inside of another loop
+fn room_at(p: V2, outline: [V2], others: [Vec<V2>]) -> f64 {
+    let near = std.f64.INFINITY
+    let good = polygon_holds(outline, p)
+    let last = outline[outline.len() - 1]
+    for q in outline {
+        near = near.min(segment_gap(p, last, q))
+        last = q
+    }
+    for o in others {
+        if polygon_holds(o, p) { good = false }
+        let last = o[o.len() - 1]
+        for q in o {
+            near = near.min(segment_gap(p, last, q))
+            last = q
+        }
+    }
+    if good { near } else { -near }
+}
+
+/// The largest circle inside an outline that stays out of other loops
+fn widest_circle(outline: [V2], others: [Vec<V2>]) -> WidthAt {
+    let box = Bounds2.around(outline[0])
+    for p in outline { box = box.with(p) }
+    let side = box.width().min(box.height())
+    let half = 0.5 * side
+    let open: Vec<V2> = []
+    for i in 0..std.f64.ceil(box.width() / side).to_u64() {
+        for j in 0..std.f64.ceil(box.height() / side).to_u64() { open.push(box.low.plus(v2(side * (i.to_f64() + 0.5), side * (j.to_f64() + 0.5)))) }
+    }
+    let best = WidthAt { width: 0.0, at: outline[0] }
+    // squares that can still hold a better center fall into four smaller ones
+    while !open.is_empty() {
+        let kept: Vec<(V2, f64)> = []
+        for c in open {
+            let r = room_at(c, outline, others)
+            if 2.0 * r > best.width { best = WidthAt { width: 2.0 * r, at: c } }
+            kept.push((c, r))
+        }
+        open = []
+        for (c, r) in kept {
+            if 2.0 * (r + half * std.f64.sqrt(2.0)) <= best.width + 0.001 * side { continue }
+            for (x, y) in [(-0.5f64, -0.5f64), (0.5, -0.5), (-0.5, 0.5), (0.5, 0.5)] { open.push(c.plus(v2(x * half, y * half))) }
+        }
+        half *= 0.5
+    }
+    best
+}
+
+/// The narrowest circle below a width that touches two edges which face each other, in the ink for a `side` of 1
+/// and between the ink for -1.
+fn WidthEdges.narrowest_facing(w: WidthEdges, side: f64, below: f64) -> Option<WidthAt> {
+    let best: Option<WidthAt> = .None
+    let limit = below
+    for i in 0..w.edges.len() {
+        let e = w.edges[i]
+        let (right, low, high) = (e.a.x.max(e.b.x), e.a.y.min(e.b.y), e.a.y.max(e.b.y))
+        for j in (i + 1)..w.edges.len() {
+            let f = w.edges[j]
+            if f.a.x.min(f.b.x) > right + limit { break }
+            if f.a.y.min(f.b.y) > high + limit || f.a.y.max(f.b.y) < low - limit { continue }
+            for found in [w.facing_circle(e, f, side, limit), w.corner_circle(e, f, side, limit), w.corner_circle(f, e, side, limit)] {
+                if found is .Some(c) && c.width < limit {
+                    limit = c.width
+                    best = found
+                }
+            }
+        }
+    }
+    best
+}
+
+/// Whether no edge comes into a circle by more than a thousandth of its size
+fn WidthEdges.is_free(w: WidthEdges, c: WidthAt) -> bool {
+    let r = 0.499 * c.width
+    for e in w.edges {
+        if e.a.x.min(e.b.x) > c.at.x + r { break }
+        if e.a.x.max(e.b.x) < c.at.x - r { continue }
+        if segment_gap(c.at, e.a, e.b) < r { return false }
+    }
+    true
+}
+
+/// The circle that touches the line of `f` and touches `e` at a share of its length, and the share of `f` where they touch
+fn circle_between(e: WidthEdge, f: WidthEdge, side: f64, t: f64) -> (WidthAt, f64) {
+    let p = e.a.plus(e.b.minus(e.a).times(t))
+    let r = side * p.minus(f.a).dot(f.left) / (1.0 - e.left.dot(f.left))
+    let at = p.plus(e.left.times(side * r))
+    (WidthAt { width: 2.0 * r, at }, at.minus(f.left.times(side * r)).minus(f.a).dot(f.along) / f.length)
+}
+
+/// The narrowest free circle that touches both edges between their ends
+fn WidthEdges.facing_circle(w: WidthEdges, e: WidthEdge, f: WidthEdge, side: f64, limit: f64) -> Option<WidthAt> {
+    if e.left.dot(f.left) > -WIDTH_FACING { return .None }
+    // both change evenly along the edge
+    let (first, last) = (circle_between(e, f, side, 0.0), circle_between(e, f, side, 1.0))
+    let (from, to) = (0.0f64, 1.0f64)
+    for (a, b) in [(first.1, last.1), (1.0 - first.1, 1.0 - last.1), (first.0.width, last.0.width)] {
+        if a < 0.0 && b < 0.0 { return .None }
+        if a < 0.0 { from = from.max(a / (a - b)) }
+        if b < 0.0 { to = to.min(a / (a - b)) }
+    }
+    if from > to { return .None }
+    let (narrow, wide) = if circle_between(e, f, side, from).0.width <= circle_between(e, f, side, to).0.width { (from, to) } else { (to, from) }
+    let bad = narrow
+    for k in 0..(WIDTH_STEPS + 1) {
+        let good = narrow + (wide - narrow) * k.to_f64() / WIDTH_STEPS.to_f64()
+        let c = circle_between(e, f, side, good).0
+        if !(c.width > SPECK && c.width < limit) {
+            if c.width >= limit { return .None }
+            bad = good
+            continue
+        }
+        if !w.is_free(c) {
+            bad = good
+            continue
+        }
+        if w.is_tip(e, f, c.width, e.along) { return .None }
+        // the narrowest one lies between the last bad place and this one
+        for _ in 0..20 {
+            let t = 0.5 * (bad + good)
+            if w.is_free(circle_between(e, f, side, t).0) { good = t } else { bad = t }
+        }
+        return .Some(circle_between(e, f, side, good).0)
+    }
+    .None
+}
+
+/// Places that are tried along an edge
+const WIDTH_STEPS: u64 = 16
+
+/// The circle between the start of an edge, where it is a corner that points into the room, and the nearest place of
+/// another edge
+fn WidthEdges.corner_circle(w: WidthEdges, e: WidthEdge, f: WidthEdge, side: f64, limit: f64) -> Option<WidthAt> {
+    if side * e.turn >= 0.0 { return .None }
+    let t = std.f64.clamp(e.a.minus(f.a).dot(f.along) / f.length, 0.0, 1.0)
+    let way = f.a.plus(f.b.minus(f.a).times(t)).minus(e.a)
+    let width = way.len()
+    if !(width > SPECK && width < limit) || side * way.dot(e.left.plus(e.before)) <= 0.0 { return .None }
+    let c = WidthAt { width, at: e.a.plus(way.times(0.5)) }
+    if w.is_free(c) && !w.is_tip(e, f, width, way.times(1.0 / width).left()) { .Some(c) } else { .None }
+}
+
+/// Whether two places on one line lie at both sides of its tip, so that the room between them ends in a point
+///
+/// A blunt end has edges across the room, which are together at least half as long as it is wide. `along` is the
+/// direction of the room
+fn WidthEdges.is_tip(w: WidthEdges, e: WidthEdge, f: WidthEdge, width: f64, along: V2) -> bool {
+    if e.ring != f.ring { return false }
+    let points = w.rings[e.ring]
+    let n = points.len()
+    for (from, to) in [(e.number, f.number), (f.number, e.number)] {
+        let across: f64 = 0.0
+        let i = from
+        while i != to && across < 0.5 * width {
+            let step = points[(i + 1) % n].minus(points[i])
+            if step.dot(along).abs() < WIDTH_ACROSS * step.len() { across += step.len() }
+            i = (i + 1) % n
+        }
+        if across < 0.5 * width { return true }
+    }
+    false
+}
+
+/// An edge that leans by more than 25 degrees from the direction of a room lies across it
+const WIDTH_ACROSS: f64 = 0.9063077870366499

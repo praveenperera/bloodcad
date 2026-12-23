@@ -2,7 +2,7 @@ namespace cad
 
 /// Why a text cannot become a shape
 @derive(Copy, Eq, std.Show) pub enum TextError {
-    /// A size outside 0.5 to 2000 mm, or a line spacing outside 0.1 to 10
+    /// A size outside 0.5 to 2000 mm, a line spacing outside 0.1 to 10, or a letter spacing above 10 sizes or below -1
     BadSize
     /// A line that is longer than its circle, or a circle that is smaller than the letters
     BadBend
@@ -26,15 +26,28 @@ namespace cad
 /// Which part of each line stands at the start position
 @derive(Copy, Eq) pub enum TextAlign { Left, Center, Right }
 
+/// How tall round letters are
+@derive(Copy, Eq) pub enum RoundLetters {
+    /// As the font has them. O and 8 reach a little beyond B and X, so that they look as tall
+    AsDrawn
+    /// As tall as flat ones, for text of an exact height. O and 8 end where B and X do, and o ends where x
+    /// does. Accents and tails stay as they are
+    Level
+}
+
 /// How to set a text. The defaults are those of brepjs
 @derive(Copy) pub struct TextOptions {
-    /// Size of the letters in mm, as the height of a line without gaps. Capitals reach about 0.7 of it
+    /// Size of the letters in mm, as the height of a line without gaps. Capitals reach about 0.7 of it,
+    /// and `Font.size_for_capitals` gives the size for an exact height
     pub size: f64 = 16.0
     /// Where the baseline of the first line starts, or its middle or end, as `align` says
     pub start: V2 = V2 { x: 0.0, y: 0.0 }
     pub align: TextAlign = .Left
     /// From one baseline to the next, as a multiple of what the font asks for
     pub line_spacing: f64 = 1.0
+    /// Added between two letters, in mm. Letters that get bolder by an offset need twice the offset here
+    pub letter_spacing: f64 = 0.0
+    pub round_letters: RoundLetters = .AsDrawn
     /// Sets the text along a circle of this radius, for dials and cones. Letters turn with it and keep
     /// their shape. The first baseline touches the circle at `start`, with the center below it, or
     /// above it for a negative radius. `Skin.bend` gives the one that keeps level on a cone
@@ -112,16 +125,26 @@ fn text_line_step(m: FontMetrics, spacing: f64) -> f64 fails { TextError } {
     m.line_height * spacing
 }
 
+/// The extra room between letters, after a check
+fn text_letter_spacing(spacing: f64, size: f64) -> f64 fails { TextError } {
+    if !(spacing >= -size && spacing <= 10.0 * size) { fail .BadSize }
+    spacing
+}
+
+/// How wide a line gets with extra room between its letters
+fn SetLine.width_at(l: SetLine, scale: f64, spacing: f64) -> f64 { l.width.to_f64() * scale + spacing * (if l.glyphs.is_empty() { 0 } else { l.glyphs.len() - 1 }).to_f64() }
+
 /// Measures a text without drawing it. brepjs calls this `textMetrics`
-pub fn Font.measure(f: Font, text: str, size: f64 = 1.0, line_spacing: f64 = 1.0) -> TextMetrics fails { FontError, TextError } {
+pub fn Font.measure(f: Font, text: str, size: f64 = 1.0, line_spacing: f64 = 1.0, letter_spacing: f64 = 0.0) -> TextMetrics fails { FontError, TextError } {
     let scale = f.scale(size)?
     let m = f.metrics(size)?
     let step = text_line_step(m, line_spacing)?
     let lines = f.set(text)?
-    let widest: i64 = lines[0].width
-    for l in lines { widest = std.num.max(widest, l.width) }
+    let spacing = text_letter_spacing(letter_spacing, size)?
+    let widest = lines[0].width_at(scale, spacing)
+    for l in lines { widest = widest.max(l.width_at(scale, spacing)) }
     TextMetrics {
-        width: widest.to_f64() * scale
+        width: widest
         height: m.ascender - m.descender + step * (lines.len() - 1).to_f64()
         ascender: m.ascender
         descender: m.descender
@@ -152,22 +175,34 @@ fn place_on_line(at: V2, half: f64, start: V2, bend: Option<f64>, scale: f64) ->
 pub fn Font.draw(f: Font, text: str, options: TextOptions = TextOptions {}) -> Drawing fails { FontError, TextError, ShapeError } {
     let scale = f.scale(options.size)?
     let step = text_line_step(f.metrics(options.size)?, options.line_spacing)?
+    let spacing = text_letter_spacing(options.letter_spacing, options.size)?
     let groups = TextGroups { groups: [], points: 0 }
     let drawn: Map<u64, Vec<GlyphContour>> = Map.new()
+    // the baseline, and the flat tops of small letters, capitals and digits
+    let levels: Vec<f64> = []
+    if options.round_letters == .Level {
+        levels.push(0.0)
+        for c in ["xzvw", "HIETBP", "75"] { if f.flat_top(c)? is .Some(y) { levels.push(y) } }
+    }
     let lines = f.set(text)?
     for i in 0..lines.len() {
+        let width = lines[i].width_at(scale, spacing)
         let shift = match options.align { .Left => 0.0, .Center => -0.5, .Right => -1.0 }
-        let origin = options.start.plus(v2(shift * lines[i].width.to_f64() * scale, -step * i.to_f64()))
+        let origin = options.start.plus(v2(shift * width, -step * i.to_f64()))
         if options.bend is .Some(radius) {
             let own = radius - step * i.to_f64()
             // lines that cross the center would turn around
-            let fits = own * radius > 0.0 && own.abs() >= options.size && lines[i].width.to_f64() * scale <= std.f64.TAU * own.abs()
+            let fits = own * radius > 0.0 && own.abs() >= options.size && width <= std.f64.TAU * own.abs()
             if !fits { fail .BadBend }
         }
-        for g in lines[i].glyphs {
-            if !drawn.contains(g.glyph) { drawn.insert(g.glyph, f.contours(g.glyph)?) }
+        for k in 0..lines[i].glyphs.len() {
+            let g = lines[i].glyphs[k]
+            if !drawn.contains(g.glyph) {
+                let contours = f.contours(g.glyph)?
+                drawn.insert(g.glyph, if levels.is_empty() { contours } else { level_glyph(contours, levels, MOST_OVERSHOOT * f.units.to_f64()) })
+            }
             let half = 0.5 * scale * f.advance(g.glyph)?.to_f64()
-            let at = place_on_line(origin.plus(v2(g.x.to_f64() * scale, 0.0)), half, options.start, options.bend, scale)
+            let at = place_on_line(origin.plus(v2(g.x.to_f64() * scale + spacing * k.to_f64(), 0.0)), half, options.start, options.bend, scale)
             if drawn.get_view(g.glyph) is .Some(contours) { for c in contours.view_of() { groups.add(c.spots(at, options.tolerance)?)? } }
         }
     }
