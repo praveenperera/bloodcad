@@ -21,7 +21,7 @@ pub trait Model {
 /// `main` and every test provide it beside `std.tasks.PoolTasks`. It is no method of `Model`, since only a layer may
 /// list just the errors that it meets, and only a layer may use other threads. For those, write
 /// `layer Build: kit.Builder needs { std.tasks.Tasks }`
-pub service Builder {
+pub shareable service Builder {
     /// Makes the parts for a printer and says how they fit
     ///
     /// `chosen.read<Sizes>()?` gives the dimensions. Any error of `cad` may go on with `?`, if it stands after `fails`

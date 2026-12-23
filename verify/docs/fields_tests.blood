@@ -44,10 +44,11 @@ test "a blend works on a slanted arm where the fillet is too large" {
         let whole = cad.union(main, arm)?
         // the low side of the seam, where the two pipes meet at the wide angle
         let seam = whole.edges_at([cad.v3(12.0, 0.0, 12.0 - 9.0 * cad.v3(1.0, 1.0, 0.0).len())])?
-        assert (try cad.fillet(whole, seam, 2.0)) is .Ok(_)
-        assert (try cad.fillet(whole, seam, 3.0)) is .Err(.TooLarge)
-        let part = cad.blend(main, arm, 3.0)?
-        assert part.shell_count() == 1 && part.volume() > whole.volume() + 20.0
+        let round = cad.fillet(whole, seam, 5.0)?
+        assert (try cad.fillet(whole, seam, 7.0)) is .Err(.TooLarge)
+        // the larger ball leaves more material in the seam
+        let part = cad.blend(main, arm, 7.0)?
+        assert part.shell_count() == 1 && part.volume() > round.volume() + 100.0
     }
 }
 

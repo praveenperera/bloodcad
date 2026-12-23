@@ -112,7 +112,7 @@ test "each fault of a single part is found with its measured value" {
             let rise = reach * cad.sin_cos_degrees(OVERHANG_DEGREES).0 / cad.sin_cos_degrees(OVERHANG_DEGREES).1
             let side = [cad.v2(0.0, 0.0), cad.v2(10.0, 0.0), cad.v2(10.0, 10.0), cad.v2(10.0 + reach, 10.0 + rise), cad.v2(10.0 + reach, 60.0), cad.v2(-4.0, 60.0), cad.v2(-4.0, 20.0), cad.v2(0.0, 20.0)]
             let arm = cad.extrude(cad.Profile.new(cad.Loop.polygon(side)?)?, 10.0)?.moved(cad.Affine.turn_x(90.0))?
-            let ledge = fault(arm, .{ print: cad.Affine.turn_z(7.0), brim: .Some(.Auto) })?
+            let ledge = fault(arm, .{ print: cad.Affine.turn_z(7.0), brim: .Some(.Width(20.0)) })?
             assert ledge.kind == .Overhang && settled(ledge.measured ?? 0.0) == 40.0 && ledge.text.contains("Those faces lie inside")
         }
         // a part that allows none is told where even a speck is

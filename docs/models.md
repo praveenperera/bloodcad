@@ -23,7 +23,7 @@ mybox
   part base: 60 x 40 x 25 mm, 13632.0 mm3, plate 1, thinnest wall 2 mm at (27, -18, 1)
   part lid: 60 x 40 x 6 mm, 12717.4 mm3, plate 1, thinnest wall 2 mm at (-30, -20, 1)
   ok   clearance base, lid: 0.2 mm (must be 0.18 to 0.22), sliding
-  21 checks passed
+  23 checks passed
 wrote out/mybox/mybox.3mf
 ...
 ```
@@ -51,6 +51,7 @@ the place of the old one.
 | --- | --- |
 | `mybox list` | Shows every dimension with its default, range and meaning |
 | `mybox check [NAME=VALUE ...]` | Builds and checks. Writes nothing |
+| `mybox check --ends [NAME=VALUE ...]` | Checks each dimension at the [ends of its range](#the-ends-of-the-ranges) |
 | `mybox export --out FOLDER [NAME=VALUE ...]` | The same, and writes the files if no check failed |
 
 | Option | |
@@ -397,8 +398,12 @@ let _ = design.part("pole", block(8.0, 8.0, 80.0, 0.0)?, .{ brim: .Some(.Width(5
 - `supports` answers the `overhang` warning. With `.FromBed` the check still warns when more than 1 mm² hangs over the part itself,
   since no support can stand there. A `most_overhang` keeps its limit either way.
 - `mid-air` still warns, because a slicer may leave out an edge or a point. Look at those places in the preview.
-- A `foot` warning means that the part is tall for what it stands on. `brim` answers it, and so does `print` with the part lying down.
-  Loose pins of a `split` part have an automatic brim already.
+- A `foot` warning means that the part may come loose or fall over while it prints. There is one at most, and it says which of the two reasons it has:
+  - The part is tall for its foot. `brim` answers it, and so does `print` with the part lying down. Loose pins of a `split` part have
+    an automatic brim already.
+  - The weight is beside the foot, as on a hook or a bent pipe, so the part tips over by itself. `supports` that hold what reaches out answer
+    it, and so does a brim of the width that the warning names. `.Auto` does not, since the slicer may then print none. The limits come from
+    failed prints in [a study](https://doi.org/10.1007/s12008-021-00786-w). A part that sticks well to the bed may print with less.
 - Say `.Off` only when the part must not have any, even if the person has supports or a brim on for everything else. An `overhang` or a `foot` still warns.
 - Without these options, no file mentions supports or a brim, and the settings of the slicer decide.
 - Where supports stand all around the foot, OrcaSlicer prints them in place of the brim.
@@ -706,7 +711,7 @@ are checked before that rounding.
 | `first-layer` | What the spread of the first layer leaves of the gap between such bodies, in mm | at least 0.03 | **only warns** |
 | `bed` | How far the part sticks out of the printer's space, in mm | 0 | fails |
 | `contact` | Area on the bed in mm² | at least `least_contact` | fails |
-| `foot` | How firmly each separate body stands for its height: the width of the square foot that would hold as well against a push from the weakest side, in mm. A rule of thumb, and not a test in a print | 5 mm up to 25 mm high, 10 mm up to 50, 15 mm up to 132 and 20 mm up to 314. None with a `brim` | **only warns** |
+| `foot` | How firmly each separate body stands for its height: the width of the square foot that would hold as well against a push from the weakest side, in mm. A rule of thumb, and not a test in a print | 5 mm up to 25 mm high, 10 mm up to 50, 15 mm up to 132 and 20 mm up to 314. None with a `brim`. When the weight is beside the foot, the check instead gives how far the part can lean until it falls over, in degrees, and wants 5, or 10 for a body more than 30 mm wide | **only warns** |
 | `body-width` | The narrowest wall, rib or stroke of each body, in mm, seen from above in cuts between its flat faces, and near both ends where walls lean. Pointed ends and thin floors do not count. OrcaSlicer may leave out thinner ones without a message, see [orcaslicer.md](orcaslicer.md#several-filaments) | 0.5, and 0.55 for one that starts on the bed, or `least_width` | **only warns**, but fails below `least_width` |
 | `overlap` | Material that two parts share in the finished object, in mm³. Also that of two bodies of one part. For pressed parts, how deep they overlap, in mm | 0, or what the model says | fails |
 | `clearance` | A gap that you asked for, in mm. An overlap counts below zero | the gap ± `within` | fails |
@@ -766,6 +771,41 @@ build/mybox export --file models/mybox/variants.json --out out/mybox-sizes
 
 Each variant gets a folder with its name, here `out/mybox-sizes/small/` and `out/mybox-sizes/large/`, with the same
 file names in each.
+
+## The ends of the ranges
+
+A model that works with its defaults may break at the sizes that somebody else needs. One command tries them:
+
+```sh
+build/mybox check --ends
+```
+
+```
+mybox, each dimension at the ends of its range
+  ok   as given: 23 checks passed
+  ok   width=20: 23 checks passed
+  ok   width=250: 23 checks passed
+...
+  12 builds: 12 passed
+```
+
+It moves one dimension at a time. Numbers go to their smallest and largest value, and switches, fits and choices through
+all of theirs. Texts and files stay as they are. The others keep their defaults, or what `NAME=VALUE`, `--file` and
+`--variant` give them.
+
+| Line | Meaning |
+| --- | --- |
+| `ok` | It was built, and no check complains |
+| `WARN` | A check warns, with its line below. `as above` marks one that the first line has too, with the same cure |
+| `FAIL` | A check fails, or a step gives no shape. Repair the model, or make the range smaller |
+| `no` | The model refuses the size with `kit.bad_combination`. That is an answer, so it is no failure |
+
+The exit status is 1 if there is a `FAIL`. With `--json`, the report has the format `kit-ends` and lists the `ends`, each with
+its `dimension`, `value`, `result` (`passed`, `failed` or `refused`), the `problem` if there is no object, and the `checks` that did
+not pass. The first one has no `dimension`: there, all of them have the values under `dimensions`.
+
+Two sizes that only fail together stay unseen, because six dimensions already have 64 combinations of their
+ends. Put the ones that matter, such as the widest box with the thinnest wall, into a [file with variants](#variants).
 
 ## The report
 

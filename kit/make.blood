@@ -59,12 +59,7 @@ impl std.Show for Made {
 /// Whether no check failed. Only then `export` writes files
 pub fn Made.passed(m: Made) -> bool { m.verdict is .Good { .. } }
 /// Every check, also those that passed
-pub fn Made.checks(m: Made) -> [Check] {
-    match m.verdict {
-        .Good { checks, .. } => checks.view_of()
-        .Bad { checks } => checks.view_of()
-    }
-}
+pub fn Made.checks(m: Made) -> [Check] { m.verdict.checks() }
 /// A part where it goes in the finished object, to measure it in a test
 pub fn Made.solid(m: Made, id: str) -> cad.Solid fails { Error } {
     for l in m.pieces { if l.piece.id == id { return l.piece.placed.clone() } }
@@ -120,15 +115,29 @@ pub fn faults<M: Model>(values: [str], printer: Printer = Printer.unmeasured(), 
     }
 }
 
-fn make_choice<M: Model>(declared: Declared, choice: Choice, printer: Printer, files: [File], before: [OrderedPart]) -> Made needs { std.tasks.Tasks, Builder } fails { Error } {
-    let design = shaped<M>(declared, choice.values, printer, files)?
+/// A model with its checks, before anything is measured that only informs
+struct Judged { design: Design, plates: Vec<Vec<Laid>>, verdict: Verdict }
+
+fn judged<M: Model>(declared: Declared, values: Map<str, Value>, printer: Printer, files: [File], before: [OrderedPart]) -> Judged needs { std.tasks.Tasks, Builder } fails { Error } {
+    let design = shaped<M>(declared, values, printer, files)?
     let plates = design.plates(before)?
-    let pieces: Vec<Laid> = []
-    for plate in plates { for l in plate { pieces.push(l.clone()) } }
     let verdict = design.judge(M.id(), plates) catch {
         Error { kind, subject, reason } => fail Error { kind, subject, reason }
         e => fail problem(.NoShape, M.id(), "a check could not move or compare the parts: ${why(e)}")
     }
+    Judged { design, plates, verdict }
+}
+fn Verdict.checks(v: Verdict) -> [Check] {
+    match v {
+        .Good { checks, .. } => checks.view_of()
+        .Bad { checks } => checks.view_of()
+    }
+}
+
+fn make_choice<M: Model>(declared: Declared, choice: Choice, printer: Printer, files: [File], before: [OrderedPart]) -> Made needs { std.tasks.Tasks, Builder } fails { Error } {
+    let Judged { design, plates, verdict } = judged<M>(declared, choice.values, printer, files, before)?
+    let pieces: Vec<Laid> = []
+    for plate in plates { for l in plate { pieces.push(l.clone()) } }
     let walls: Vec<cad.Thinnest> = []
     // `whole` is without the relief of the first layer, whose step is no wall
     for w in move std.tasks.par_map(pieces, { l => try l.piece.whole.thinnest() }) {
@@ -137,11 +146,7 @@ fn make_choice<M: Model>(declared: Declared, choice: Choice, printer: Printer, f
             .Err(e) => fail problem(.NoShape, M.id(), "its walls cannot be measured: cad.$e")
         }
     }
-    let checks = match verdict {
-        .Good { checks, .. } => checks.view_of()
-        .Bad { checks } => checks.view_of()
-    }
-    let better = better_prints(pieces, checks, printer)?
+    let better = better_prints(pieces, verdict.checks(), printer)?
     Made { variant: choice.variant.clone(), specs: declared.specs.clone(), values: choice.values.clone(), printer: printer.clone(), files: [f.entry() for f in files], pieces, filaments: design.slots.filaments(), movements: design.movements.clone(), walls, better, verdict }
 }
 
