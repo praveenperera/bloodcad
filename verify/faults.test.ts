@@ -11,8 +11,11 @@ import type { Area } from "./areas.ts";
 import { compareAll, loadCases, refuses, type Cases } from "./harness.ts";
 import { checkLedger, countTable, docs, readWorld, withTable } from "./ledger.ts";
 import { linesOf, missing } from "./docs.ts";
+import { callOf, inlineCode, mentioned, says, typeOf } from "./quick.ts";
 import { difference, distance, count } from "./measure.ts";
 import { readStl, type Triangle, type Vec } from "./mesh.ts";
+import { parse3mf, parseZip, tags } from "./threemf.ts";
+import { draw, leftOut, readObjects, rowsThrough, type Layer, type Placed } from "./orca/gcode.ts";
 
 const out = fileURLToPath(new URL("../out/", import.meta.url));
 const temporary = mkdtempSync(join(tmpdir(), "bloodcad-faults-"));
@@ -303,4 +306,263 @@ describe("the check of the examples in the guides", () => {
   test("names the line of an example whose call changed", () => assert.deepEqual(missing(page, [linesOf(built.replace("f(a)", "g(a)"))]), [3]));
   test("refuses an example with a line in between", () => assert.deepEqual(missing(page, [linesOf(built.replace("let b", "a += 1\nlet b"))]), [3]));
   test("refuses a block without an end", () => assert.throws(() => missing("```blood\nlet a = 1", [])));
+});
+
+describe("the reader of archives", () => {
+  /** An archive of files that are not packed, in the form ZIP64 with all its numbers in the wide fields */
+  const wide = (files: Record<string, string>, spoil?: (tail: Buffer) => void) => {
+    const bodies: Buffer[] = [], list: Buffer[] = [];
+    let at = 0;
+    for (const [name, text] of Object.entries(files)) {
+      const [label, content, head, entry, extra] = [Buffer.from(name), Buffer.from(text), Buffer.alloc(30), Buffer.alloc(46), Buffer.alloc(33)];
+      head.writeUInt32LE(0x04034b50, 0);
+      head.writeUInt16LE(label.length, 26);
+      entry.writeUInt32LE(0x02014b50, 0);
+      for (const field of [20, 24, 42]) entry.writeUInt32LE(0xffffffff, field);
+      entry.writeUInt16LE(label.length, 28);
+      entry.writeUInt16LE(extra.length, 30);
+      // another extra field comes first
+      extra.writeUInt16LE(0x5455, 0);
+      extra.writeUInt16LE(1, 2);
+      extra.writeUInt16LE(1, 5);
+      extra.writeUInt16LE(24, 7);
+      [content.length, content.length, at].forEach((x, i) => extra.writeBigUInt64LE(BigInt(x), 9 + 8 * i));
+      bodies.push(head, label, content);
+      list.push(entry, label, extra);
+      at += 30 + label.length + content.length;
+    }
+    const directory = Buffer.concat(list), tail = Buffer.alloc(56 + 20 + 22);
+    tail.writeUInt32LE(0x06064b50, 0);
+    tail.writeBigUInt64LE(BigInt(Object.keys(files).length), 32);
+    tail.writeBigUInt64LE(BigInt(at), 48);
+    tail.writeUInt32LE(0x07064b50, 56);
+    tail.writeBigUInt64LE(BigInt(at + directory.length), 64);
+    tail.writeUInt32LE(0x06054b50, 76);
+    tail.writeUInt16LE(0xffff, 86);
+    tail.writeUInt32LE(0xffffffff, 92);
+    spoil?.(tail);
+    return Buffer.concat([...bodies, directory, tail]);
+  };
+  /** A file with one triangle, whose parts can be replaced */
+  const model = (change: Record<string, string> = {}) => wide({
+    "[Content_Types].xml": `<Types><Default Extension="rels" ContentType="r"/><Override PartName="/3D/3dmodel.model" ContentType="m"/></Types>`,
+    "_rels/.rels": `<Relationships><Relationship Target="3D/3dmodel.model" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>`,
+    "3D/3dmodel.model": `<model><resources><object id="1"><mesh><vertices><vertex x="0" y="0" z="0"/><vertex x="1" y="0" z="0"/><vertex x="0" y="1" z="0"/></vertices><triangles><triangle v1="0" v2="1" v3="2"/></triangles></mesh></object></resources><build><item objectid="1"/></build></model>`,
+    ...change,
+  });
+  test("reads the forms of XML that are legal, and refuses broken ones", () => {
+    const names = (xml: string) => tags(xml).filter(({ open }) => open).map(({ name, attributes }) => [name, attributes.n]);
+    for (const head of ["", '<?xml version="1.0"?>\n', "\uFEFF<?xml version='1.0' encoding='utf-8' standalone='yes'?>", "<!-- a > b -->"]) {
+      assert.deepEqual(names(`${head}<a n='1 "x"'><b n="&lt;&amp;lt;&#65;&#x42;&apos;"/></a>`), [["a", '1 "x"'], ["b", "<&lt;AB'"]]);
+    }
+    for (const broken of ['<?xml version="1.0" encoding="utf-16"?><a/>', "<a><b></a></b>", "<a", '<a n="1/>']) assert.throws(() => tags(broken), broken);
+  });
+  test("reads a model at a path without a slash, with its type for itself, and without a name or a unit", () => {
+    const { objects, unit, untyped } = parse3mf(model(), "x");
+    assert.deepEqual([objects.get("1")!.name, objects.get("1")!.mesh!.triangles, unit, untyped], [undefined, [[0, 1, 2]], undefined, []]);
+  });
+  test("refuses an entry without a type unless asked not to", () => {
+    const file = model({ "Metadata/a.config": "" });
+    assert.throws(() => parse3mf(file, "x"), /^Error: Metadata\/a\.config has no content type$/);
+    assert.deepEqual(parse3mf(file, "x", true).untyped, ["Metadata/a.config"]);
+  });
+  test("reads the ZIP64 form that OpenSCAD writes", () => {
+    const read = parseZip(wide({ "a.txt": "first", "b/c.txt": "the second" }), "x");
+    assert.deepEqual([...read].map(([name, data]) => [name, data.toString()]), [["a.txt", "first"], ["b/c.txt", "the second"]]);
+  });
+  test("refuses broken ones", () => {
+    assert.throws(() => parseZip(wide({ a: "b" }, (tail) => tail.writeUInt32LE(0, 56)), "x"), /x has a broken end/);
+    assert.throws(() => parseZip(wide({ a: "b" }, (tail) => tail.writeBigUInt64LE(1n << 60n, 64)), "x"), /x has a broken end/);
+    assert.throws(() => parseZip(wide({ a: "b" }, (tail) => tail.writeBigUInt64LE(9n, 32)), "x"), /x has a broken list of entries/);
+    assert.throws(() => parseZip(wide({ a: "b" }, (tail) => tail.writeBigUInt64LE(1n << 60n, 48)), "x"), /x has a broken list of entries/);
+  });
+});
+
+describe("the page of calls", () => {
+  const tolerance = ", tolerance: Tolerance = Tolerance.standard()";
+  test("shortens a function, a method and a pair", () => {
+    assert.deepEqual(callOf("cad.cone", `pub fn cone(r: f64, sides: u64, o: Options = Options {}${tolerance}) -> Solid fails { ShapeError }`), { call: "cad.cone(r, sides: u64, o: Options = .{})", fails: "cad.ShapeError" });
+    assert.deepEqual(callOf("cad.Path.line_to", "pub fn Path.line_to(mut p: Path, to: V2) fails { ShapeError, DrawingError }"), { call: "path.line_to(to: V2) -> ()", fails: "cad.ShapeError, cad.DrawingError" });
+    assert.deepEqual(callOf("cad.ends", "pub fn ends(at: (f64, f64)) -> (f64, f64)"), { call: "cad.ends(at: (f64, f64)) -> (f64, f64)", fails: "nothing" });
+  });
+  test("reads a struct and an enum", () => {
+    assert.equal(typeOf("Ring", "// cad.Ring  cad/a.blood\n1 | namespace cad;\n2 | /// A ring\n3 | @derive(Copy) pub struct Ring {\n4 |     /// Its middle\n5 |     pub at: V3 = ORIGIN\n6 |     pub radius: f64\n7 |     pub tolerance: Tolerance = Tolerance.standard()\n8 | }"), "Ring { at: V3 = ORIGIN, radius }");
+    assert.equal(typeOf("Size", "1 | pub enum Size { Even(f64), Uneven { on: f64, across: f64 } }"), "Size { Even(f64), Uneven { on, across } }");
+  });
+  test("notices another default, and takes only a true start before two dots", () => {
+    assert.ok(says("cad.revolve(p: Profile, degrees = 360.0)", "cad.revolve(p: Profile, degrees = 360.0)"));
+    assert.ok(!says("cad.revolve(p: Profile, degrees = 180.0)", "cad.revolve(p: Profile, degrees = 360.0)"));
+    assert.ok(says("cad.chamfer(s: Solid, ..)", "cad.chamfer(s: Solid, size = 1.0, other = 2.0)"));
+    assert.ok(!says("cad.chamfer(s: Mesh, ..)", "cad.chamfer(s: Solid, size = 1.0, other = 2.0)"));
+    assert.ok(says("Size { Even(f64), .. }", "Size { Even(f64), Uneven { on, across } }"));
+  });
+  test("refuses to cut a type or a default, and to leave out what has no default", () => {
+    const pick = "solid.pick(places: [V3], smooth: bool = true) -> Chosen", punch = "Options { depth: Option<f64> = .None, side: Side = .Up }";
+    assert.ok(says("solid.pick(places: [V3], ..) -> Chosen", pick) && !says("solid.pick(places, ..) -> Chosen", pick) && !says("solid.pick(..) -> Chosen", pick));
+    assert.ok(!says("solid.pick(places: [V3], ..)", pick) && !says("solid.pick(places: [V3], smooth: bool = true, ..) -> Chosen", pick));
+    assert.ok(says("Options { depth: Option<f64> = .None, .. }", punch) && !says("Options { depth: Option<f64>, .. }", punch));
+  });
+  test("collects the code between the lines, but not names, nor what is wrong on purpose", () => {
+    const page = "`before(it)`\n\n`namespace` and `kit.make([])?`\n- `let w: f64 = 2.0`, `d.length(\"a\", ...)`, `cut_all`, not `for x in [-1.0, 1.0]`\n\n## Calls\n\n`after(it)`";
+    assert.deepEqual(inlineCode(page), ["kit.make([])?", "let w: f64 = 2.0", 'd.length("a"']);
+  });
+  test("collects the names outside of the signatures", () => {
+    const page = "`a.plus(b)`\ncad.Turn.by(x) -> Turn  // also `turn_x`, `turn_y`\nprinter.gap(fit: Fit) -> f64  // `.Press` or `.Loose`\n\n`design.part(id, solid)?` takes `print: up` and `bodies: 2`. Also\n`d.angle` and `d.fit`.\n\n`d.later`";
+    assert.deepEqual(mentioned(page), { definitions: ["cad.Turn.turn_x", "cad.Turn.turn_y", "kit.Dimensions.angle", "kit.Dimensions.fit", "cad.V3.plus"], options: ["print", "bodies"], fits: ["Press", "Loose"] });
+  });
+});
+
+describe("the check of G-code", () => {
+  type Square = { feature: string; half: number; height?: number; object?: number };
+  /** The layers of an object that a print has in the middle of the bed. Each layer has the height over the last one, and squares full of lines */
+  const print = (layers: { top: number; squares: Square[] }[], object = 0, settings = ""): Layer[] => {
+    let e = 0, last = 0;
+    const all = layers.flatMap(({ top, squares }) => {
+      const lines = [";LAYER_CHANGE", `;Z:${top}`, `;HEIGHT:${+(top - last).toFixed(5)}`];
+      last = top;
+      for (const { feature, half, height = 0.2, object = 0 } of squares) {
+        lines.push(`; printing object part, id:9 copy 9 id:${object} copy 0`, `;TYPE:${feature}`, ";WIDTH:0.42", `;HEIGHT:${height}`);
+        for (let y = -half + 0.2; y < half; y += 0.4) lines.push(`G1 X${-half + 0.2} Y${y.toFixed(3)} F9000`, `G1 X${half - 0.2} E${++e}`);
+        lines.push(`; stop printing object part, id:9 copy 9 id:${object} copy 0`);
+      }
+      return lines;
+    });
+    return readObjects([...all, settings].join("\n")).get(object) ?? [];
+  };
+  /** A square block between two heights */
+  const block = (half: number, low: number, high: number) => {
+    const p = Array.from({ length: 8 }, (_, i): [number, number, number] => [i & 1 ? half : -half, i & 2 ? half : -half, i & 4 ? high : low]);
+    return [[0, 2, 3], [0, 3, 1], [4, 5, 7], [4, 7, 6], [0, 1, 5], [0, 5, 4], [2, 6, 7], [2, 7, 3], [0, 4, 6], [0, 6, 2], [1, 3, 7], [1, 7, 5]].map((t) => t.map((i) => p[i]!));
+  };
+  const body = (...triangles: ReturnType<typeof block>[]): Placed => ({ name: "part", slot: 1, paint: [], triangles: triangles.flat() });
+  const wall = (half: number): Square => ({ feature: "Outer wall", half }), support: Square = { feature: "Support", half: 5, height: 0.3 };
+  const tops = [0.2, 0.4, 0.6, 0.8, 1];
+
+  test("draws a line over exactly the places that are half its width from it", () => {
+    const [columns, rows, x0, y0] = [240, 200, -1, 2];
+    const ends: [number, number][] = [[0.013, 3.021], [9.512, 3.021], [0.013, 10.507], [9.512, 10.507], [0.024, 3.03], [5.021, 11.92], [13, 1]];
+    for (const from of ends) for (const to of ends) for (const width of [0.42, 1.3]) {
+      if (from === to) continue;
+      const cells = new Uint8Array(columns * rows), long = Math.hypot(to[0] - from[0], to[1] - from[1]);
+      draw({ cells, columns, rows, x0, y0 }, { from, to, width });
+      for (let at = 0; at < cells.length; at++) {
+        // cells of 0.05 mm
+        const x = x0 + ((at % columns) + 0.5) * 0.05 - from[0], y = y0 + (Math.floor(at / columns) + 0.5) * 0.05 - from[1];
+        const part = Math.max(0, Math.min(1, (x * (to[0] - from[0]) + y * (to[1] - from[1])) / long ** 2));
+        const beyond = Math.hypot(x - part * (to[0] - from[0]), y - part * (to[1] - from[1])) - width / 2;
+        if (Math.abs(beyond) > 1e-9 && (cells[at] === 1) !== beyond < 0) assert.fail(`${from} to ${to}, ${width} wide: wrong ${beyond} from its edge`);
+      }
+    }
+  });
+  test("cuts a body at any height, also at a lower one after a higher one", () => {
+    // a pyramid 2 mm high and 4 mm wide, on a block 1 mm high
+    const foot = block(2, 0, 1), top = [[-2, -2], [2, -2], [2, 2], [-2, 2]].map(([x, y]): [number, number, number] => [x!, y!, 1]);
+    const cut = rowsThrough([...foot, ...top.map((p, i): [number, number, number][] => [p, top[(i + 1) % 4]!, [0, 0, 3]])], -2, 80);
+    for (const [z, half] of [[0.5, 2], [1.5, 1.5], [2.9, 0.1], [2, 1], [0.1, 2], [2.5, 0.5]] as const) {
+      const rows = cut(z, false);
+      assert.equal(rows.filter((row) => row.length).length, Math.round(half * 40));
+      for (const row of rows) if (row.length) assert.ok(row.length === 2 && Math.abs(row[0]! + half) < 1e-9 && Math.abs(row[1]! - half) < 1e-9, `${row} at ${z}`);
+    }
+    assert.deepEqual(cut(3.5, false).filter((row) => row.length), []);
+  });
+  test("leaves out the layers that only supports have", () => {
+    const layers = [{ top: 0.2, squares: [support, wall(3)] }, { top: 0.35, squares: [support] }, { top: 0.4, squares: [wall(3)] }, { top: 0.55, squares: [support] }, { top: 0.6, squares: [support, wall(3)] }];
+    const read = print(layers);
+    assert.deepEqual(read.map(({ top }) => top), [0.2, 0.4, 0.6]);
+    assert.deepEqual(leftOut([body(block(3, 0, 0.6))], read), []);
+  });
+  test("does not take supports for the part that is missing in their place", () => {
+    const layers = tops.map((top) => ({ top, squares: [top === 0.6 ? support : wall(3)] }));
+    assert.deepEqual(leftOut([body(block(3, 0, 1))], print(layers)), ["part is left out by filament 1 in 1 of 5 layers, first at z = 0.6"]);
+  });
+  test("finds a lost line in a layer that only has lines over air", () => {
+    const sheet = body(block(3, 0.4, 1)), bridge: Square = { feature: "Bridge", half: 3, height: 0.4 }, settings = "; layer_height = 0.2";
+    const sheets = (first: Square) => leftOut([sheet], print([0.6, 0.8, 1].map((top) => ({ top, squares: [support, top === 0.6 ? first : wall(3)] })), 0, settings));
+    assert.deepEqual(sheets(bridge), []);
+    assert.deepEqual(sheets({ ...bridge, half: 1 }), ["part is left out by filament 1 in 1 of 3 layers, first at z = 0.6"]);
+    // with nothing but a bridge, the settings tell the height
+    assert.deepEqual(print([{ top: 0.6, squares: [bridge] }], 0, settings).map(({ height }) => height), [0.2]);
+    assert.deepEqual(print([{ top: 0.6, squares: [bridge] }], 0, "; layer_height = 0.12").map(({ height }) => height), [0.12]);
+  });
+  test("expects a sheet that ends in the middle of its layer once, and a lower one never", () => {
+    const read = print([{ top: 0.2, squares: [wall(3)] }]);
+    for (const high of [0.1, 0.1005]) {
+      assert.deepEqual(leftOut([body(block(3, 0, high))], read), []);
+      assert.deepEqual(leftOut([body(block(5, 0, high))], read), ["part is left out by filament 1 in 1 of 1 layers, first at z = 0.2"]);
+    }
+    assert.deepEqual(leftOut([body(block(3, 0, 0.09))], read), ["part is too low for a layer"]);
+  });
+  test("lifts a part onto its raft, and still finds what is missing there", () => {
+    const raft = [0.3, 0.6, 0.9].map((top) => ({ top, squares: [support] })), part = body(block(3, 0, 1));
+    const read = (lost: number) => print([...raft, ...[1.1, 1.3, 1.5, 1.7, 1.9].map((top) => ({ top, squares: [wall(top === lost ? 1 : 3)] }))]);
+    assert.deepEqual(leftOut([part], read(0), true), []);
+    assert.deepEqual(leftOut([part], read(1.5), true), ["part is left out by filament 1 in 1 of 5 layers, first at z = 1.5"]);
+  });
+  test("does not mind that another part has its layers at other heights", () => {
+    const plate = (lost: boolean) => print([0.2, 0.3, 0.4, 0.5, 0.6].map((top, i) => ({ top, squares: i % 2 ? [{ ...wall(3), object: 1 }] : lost && i === 2 ? [] : [wall(3)] })));
+    assert.deepEqual(leftOut([body(block(3, 0, 0.6))], plate(false)), []);
+    assert.deepEqual(leftOut([body(block(3, 0, 0.6))], plate(true)), ["part is left out by filament 1 in 1 of 3 layers, first at z = 0.4"]);
+  });
+  test("does not mind that another part has thinner layers", () => {
+    const plate = print([0.1, 0.2, 0.3, 0.4, 0.5, 0.6].map((top, i) => ({ top, squares: [{ ...wall(3), object: 1, height: 0.1 }, ...(i % 2 ? [wall(3)] : [])] })));
+    assert.deepEqual(leftOut([body(block(3, 0, 0.6))], plate), []);
+  });
+  test("does not take the lines of another part in the same place for its own", () => {
+    const plate = tops.map((top) => ({ top, squares: [{ ...wall(3), object: 1 }, ...(top === 0.6 ? [] : [wall(3)])] }));
+    assert.deepEqual(leftOut([body(block(3, 0, 1))], print(plate, 1)), []);
+    assert.deepEqual(leftOut([body(block(3, 0, 1))], print(plate)), ["part is left out by filament 1 in 1 of 5 layers, first at z = 0.6"]);
+  });
+  test("does not take ironing for a layer, nor for the lines below it", () => {
+    const ironed = (half: number) => print(tops.map((top) => ({ top, squares: [wall(top === 1 ? half : 3), ...(top === 1 ? [{ feature: "Ironing", half: 3, height: 0.05 }] : [])] })));
+    assert.deepEqual(leftOut([body(block(3, 0, 1))], ironed(3)), []);
+    assert.deepEqual(leftOut([body(block(3, 0, 1))], ironed(1)), ["part is left out by filament 1 in 1 of 5 layers, first at z = 1"]);
+  });
+  test("takes the thinnest lines for the height of a layer, as infill can fill two at once", () => {
+    const infill: Square = { feature: "Sparse infill", half: 2, height: 0.4 };
+    assert.deepEqual(print(tops.map((top) => ({ top, squares: [infill, wall(3)] }))).map(({ height }) => height), tops.map(() => 0.2));
+  });
+  test("refuses G-code that does not tell what belongs to an object", () => {
+    const lines = [";LAYER_CHANGE", ";Z:0.2", ";TYPE:Outer wall", ";WIDTH:0.42", ";HEIGHT:0.2", "G1 X0 Y0", "G1 X5 E1"];
+    assert.throws(() => readObjects(lines.join("\n")), /does not tell which object/);
+    assert.equal(readObjects(["; printing object a id:3 copy 0", ...lines].join("\n")).get(3)?.[0]?.lines.length, 1);
+  });
+  test("wants a sheet between the middles of two layers once, in either of them", () => {
+    // the foot ends and the sheet starts at 0.5, the middle of the third layer. The sheet ends at 0.7, that of the fourth
+    const sheet = (third: number, fourth: number) => leftOut([body(block(2, 0, 0.5), block(5, 0.5, 0.7))], print([0.2, 0.4, 0.6, 0.8].flatMap((top, i) => { const half = [2, 2, third, fourth][i]!; return half ? [{ top, squares: [wall(half)] }] : []; })));
+    assert.deepEqual([sheet(5, 0), sheet(2, 5), sheet(5, 5)], [[], [], []]);
+    assert.deepEqual(sheet(2, 0), ["part is left out by filament 1 in 1 of 3 layers, first at z = 0.6"]);
+  });
+  // the middle of the third layer is at 0.5
+  const table = body(block(2, 0, 0.5), block(5, 0.5, 1));
+  test("lets a face in the middle of a layer count for the slicer or not", () => {
+    for (const first of [0.6, 0.8]) assert.deepEqual(leftOut([table], print(tops.map((top) => ({ top, squares: [wall(top >= first ? 5 : 2)] })))), []);
+  });
+  /** Rows of lines over a part of a sheet that is 20 mm deep */
+  const strip = (top: number, from: number, to: number): Layer =>
+    ({ top, height: 0.2, lines: Array.from({ length: 50 }, (_, i) => ({ from: [from + 0.2, 0.2 + 0.4 * i], to: [to - 0.2, 0.2 + 0.4 * i], width: 0.42, height: 0.2, overAir: false, slot: 1 })) });
+  /** A sheet 20 mm deep whose underside and top each run straight from one height to another */
+  const wedge = (long: number, [low, lowEnd]: [number, number], [high, highEnd]: [number, number]) => {
+    const p = [low, lowEnd, low, lowEnd, high, highEnd, high, highEnd].map((z, i): [number, number, number] => [i & 1 ? long : 0, i & 2 ? 20 : 0, z]);
+    return body([[0, 2, 3], [0, 3, 1], [4, 5, 7], [4, 7, 6], [0, 1, 5], [0, 5, 4], [2, 6, 7], [2, 7, 3], [0, 4, 6], [0, 6, 2], [1, 3, 7], [1, 7, 5]].map((t) => t.map((i) => p[i]!)));
+  };
+  test("cuts a nearly flat slope where the slicer does", () => {
+    // half of the sheet lies above the middle of the first layer, the other half above that of the second
+    const ramp = wedge(40, [0, 0.2], [0.2, 0.4]);
+    assert.deepEqual(leftOut([ramp], [strip(0.2, 0, 20), strip(0.4, 20, 40)]), []);
+    assert.deepEqual(leftOut([ramp], [strip(0.2, 0, 20), strip(0.4, 22, 40)]), ["part is left out by filament 1 in 1 of 2 layers, first at z = 0.4"]);
+    // a lip with a level top, which no later layer goes on with, and a shim on the bed
+    const lip = wedge(54, [0.7, 0.97], [1, 1]), shim = wedge(60, [0, 0], [0.05, 0.35]);
+    assert.deepEqual(leftOut([lip], [strip(0.8, 0, 0.1), strip(1, 0, 40)]), []);
+    assert.deepEqual(leftOut([lip], [strip(0.8, 0, 0.1), strip(1, 0, 39)]), ["part is left out by filament 1 in 1 of 1 layers, first at z = 1"]);
+    assert.deepEqual(leftOut([shim], [strip(0.2, 10, 60), strip(0.4, 50, 60)]), []);
+    assert.deepEqual(leftOut([shim], [strip(0.2, 10, 60), strip(0.4, 51, 60)]), ["part is left out by filament 1 in 1 of 2 layers, first at z = 0.4"]);
+  });
+  test("tells a level face at the height of the cut from both sides", () => {
+    const table = [...block(1, 0, 1), ...block(2, 1, 2)], cut = rowsThrough(table, -2, 80), filled = (over: boolean) => cut(1, over).filter((row) => row.length).length;
+    assert.deepEqual([filled(false), filled(true), filled(false)], [40, 80, 40]);
+  });
+  test("still finds a plate that starts one layer too late", () => {
+    const read = print(tops.map((top) => ({ top, squares: [wall(top >= 1 ? 5 : 2)] })));
+    assert.deepEqual(leftOut([table], read), ["part is left out by filament 1 in 1 of 5 layers, first at z = 0.8"]);
+  });
 });

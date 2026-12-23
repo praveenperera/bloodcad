@@ -144,15 +144,19 @@ fn Surface.outward_beside(s: Surface, p: V3) -> Option<V3> {
 fn Solid.gap_to_round(s: Solid, at: V3, along: V3, least: f64) -> f64 {
     let nearest = std.f64.INFINITY
     let best: u64 = 0
+    let here = Bounds { low: at, high: at }
     for t in 0..s.triangle_count() {
-        let gap = point_gap2(at, s.corner(3 * t), s.corner(3 * t + 1), s.corner(3 * t + 2))
+        let p = s.triangle(t)
+        if Bounds.of(p).gap2(here) >= nearest { continue }
+        let gap = point_gap2(at, p[0], p[1], p[2])
         if gap < nearest {
             nearest = gap
             best = t
         }
     }
-    let facet = s.facet(best)
     let most = least
+    // a flat face is where its triangles are, also beside a round one
+    let facet = if s.surface_at(3 * best) is .Flat { .. } { Vec<u64>.new() } else { s.facet(best) }
     // a flat face with sharp edges only, such as a plate full of holes, has none of these
     let bends: Vec<u64> = []
     for t in facet { for h in (3 * t)..(3 * t + 3) { if s.is_smooth(h) && !s.is_level(h) { bends.push(h) } } }

@@ -3,7 +3,7 @@ namespace cad
 /// The exact shape that the triangles of a face follow, and the side its material is on
 ///
 /// `hollow` means that the material lies around the surface, as in a hole, and not inside of it
-@derive(Copy) pub enum Surface {
+@derive(Copy, std.Show) pub enum Surface {
     /// A plane. The material lies behind `outward`
     Flat { through: V3, outward: Direction }
     /// The axis runs either way

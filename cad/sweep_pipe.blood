@@ -3,14 +3,14 @@ namespace cad
 /// One arm of a branched pipe
 ///
 /// It is open at both ends of its path, except where an end lies inside another arm. There it joins that one
-pub struct PipeArm {
+@derive(std.Show) pub struct PipeArm {
     pub path: Wire
     /// Diameter of the passage
     pub bore: f64
 }
 
 /// How a branched pipe is made
-pub struct PipeOptions {
+@derive(std.Show) pub struct PipeOptions {
     /// Thickness of the wall around the passage
     pub wall: f64
     pub tolerance: Tolerance = Tolerance.standard()

@@ -1,7 +1,7 @@
 namespace cad
 
 /// A rail with sides that lean out, and a slider around it
-@derive(Copy) pub struct DovetailSpec {
+@derive(Copy, std.Show) pub struct DovetailSpec {
     /// How long the rail is
     pub length: f64
     /// How wide the rail is where it stands on its plate, which is its narrowest place
@@ -51,7 +51,7 @@ pub fn dovetail(spec: DovetailSpec) -> Joint fails { ShapeError, JointError } {
 }
 
 /// A bolt that slides in a housing, and a keeper that it slides into
-@derive(Copy) pub struct LatchSpec {
+@derive(Copy, std.Show) pub struct LatchSpec {
     /// How far the bolt comes out
     pub travel: f64
     /// How wide the bolt is where it comes out, without the ridges on its sides

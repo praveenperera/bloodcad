@@ -268,3 +268,15 @@ refuses("a transform that stretches", /more than turn and move/, () => readDeliv
 const other = listed(numbers(back));
 other.parts[1].sha256 = "0".repeat(64);
 refuses("a mesh that is not the one in parts.json", /not the file that parts.json lists/, () => readDelivery(pair, pack("packed", parts, other)));
+// both pieces as bodies of one part, which lies on its side to print
+const bodiesOf = (id: string, names: string[]) => { const { mesh: _mesh, sha256: _sum, ...part } = entry("base", numbers(back)); return { ...part, id, bodies: names.map((name) => { const { mesh, sha256 } = entry(name, []); return { id: name, mesh, sha256 }; }) }; };
+const grouped = (...list: unknown[]) => ({ ...listed([]), parts: list }), tipped = { base: moved(frame(), lying), peg: moved(peg, lying) };
+pack("packed", tipped);
+say(failures(pair, pack("packed", tipped, grouped(bodiesOf("pair", ["base", "peg"])))) === "", "the bodies of one part are found by their names and moved with the part");
+const lone = target(["part"], [bounds([-5, -5, 0], [5, 5, 2], "part", 1e-3)]);
+say(failures(lone, pack("packed", tipped, grouped(bodiesOf("frame", ["base"])))) === "", "the only body of the only part may have any name");
+refuses("a name that fits a part and a body", /more than one mesh "peg", in part "peg" and part "pair"/, () => readDelivery(pair, pack("packed", tipped, grouped(entry("peg", numbers(back)), bodiesOf("pair", ["base", "peg"])))));
+refuses("a body that is missing", /no part or body "peg", only "base"/, () => readDelivery(pair, pack("packed", tipped, grouped(bodiesOf("pair", ["base"])))));
+const swapped = bodiesOf("pair", ["base", "peg"]);
+swapped.bodies[1].sha256 = swapped.bodies[0].sha256;
+refuses("a body that is not the one in parts.json", /peg.stl is not the file that parts.json lists/, () => readDelivery(pair, pack("packed", tipped, grouped(swapped))));

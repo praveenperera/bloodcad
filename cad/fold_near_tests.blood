@@ -1,0 +1,38 @@
+namespace cad
+
+/// Both solids as one, just as they are, with the second one turned inside out or not
+fn both_of(a: Solid, b: Solid, is_cavity: bool) -> Solid fails { ShapeError } {
+    let points = a.points.clone()
+    for p in b.points { points.push(p) }
+    let corners = a.corners.clone()
+    let order: [u64; 3] = if is_cavity { [0, 2, 1] } else { [0, 1, 2] }
+    for t in 0..b.triangle_count() { for k in order { corners.push(b.corners[3 * t + k] + a.points.len()) } }
+    Mesh.new(points, corners)?.to_solid()?
+}
+
+test "only what a Boolean did counts as too thin after it" {
+    // two faces 0.000015 mm apart, which a file cannot tell apart
+    let thin = plate(0.000015, 0.0)?
+    let far = box(1.0, 1.0, 1.0, .Corner(v3(20.0, 0.0, 0.0)))?
+    let both = both_of(thin, far, false)?
+    let all: Vec<bool> = Vec.filled(both.triangle_count(), true)
+    assert !both.is_thin_near(all, 1.0, thin, far)
+    // the same triangles count when neither solid had them
+    assert both.is_thin_near(all, 1.0, far, far)
+    // a mark on none of them leaves nothing to look at
+    assert !both.is_thin_near(Vec.filled(both.triangle_count(), false), 1.0, far, far)
+}
+
+test "a wall without thickness beside a cavity counts as too thin after a Boolean" {
+    let block = box(10.0, 10.0, 10.0)?
+    for (wall, thin) in [(0.00001f64, true), (0.001, false)] {
+        let inside = box(4.0, 4.0, 4.0, .Corner(v3(3.0, 3.0, 6.0 - wall)))?
+        let hollow = both_of(block, inside, true)?
+        assert near(hollow.volume(), 936.0, 1e-9)
+        assert hollow.is_thin_near(Vec.filled(hollow.triangle_count(), true), 1.0, block, inside) == thin
+        assert (try hollow.to_stl()).is_ok() == !thin
+    }
+    // so the Boolean opens such a cavity rather than leave a film over it
+    let open = cut(block, box(4.0, 4.0, 4.0, .Corner(v3(3.0, 3.0, 5.99999)))?)?
+    assert open.shell_count() == 1 && near(open.volume(), 936.0, 0.001) && (try open.to_stl()).is_ok()
+}

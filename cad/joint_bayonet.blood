@@ -1,7 +1,7 @@
 namespace cad
 
 /// A plug with lugs that go into a socket and lock when it is turned
-@derive(Copy) pub struct BayonetSpec {
+@derive(Copy, std.Show) pub struct BayonetSpec {
     /// Diameter of the plug without its lugs
     pub diameter: f64
     /// How far the lugs grip behind the rim of the socket

@@ -41,6 +41,28 @@ test "a table prints on its top, and says why" {
     std.test.assert_eq("why", reason, "Turn the part so that (0, 0, -1) points up. Of 6 directions, 1 needs no support.")
 }
 
+test "a scan loses its ragged bottom, or gets a new surface on a grid" {
+    provide { std.sys.MemFs, std.tasks.PoolTasks } {
+        // a figure whose lowest triangles are gone, as the only part of a scan
+        let whole = cad.ellipsoid(10.0, 8.0, 16.0)?
+        let corners: Vec<u64> = []
+        for t in 0..whole.triangle_count() {
+            let own = [whole.corners()[3 * t], whole.corners()[3 * t + 1], whole.corners()[3 * t + 2]]
+            let ragged = -11.0 + 1.5 * std.f64.sin(whole.points()[own[0]].x)
+            if own.all({ c => whole.points()[c].z > ragged }) { for c in own { corners.push(c) } }
+        }
+        let at = [cad.v3(p.x, p.z, -p.y).times(1e-3) for p in whole.points()]
+        let scan = cad.read_glb(glb_file(at, corners))?
+        let mesh = scan.parts[0].mesh.clone()
+        // the border goes up and down by 5 mm, so the lowest 6 mm go
+        let base = cad.Plane.named(.Xy, mesh.bounds()?.low.z + 6.0)?
+        let figure = mesh.repair(.{ cut: .Some(base) })?.solid
+        assert (figure.bounds().low.z - mesh.bounds()?.low.z - 6.0).abs() < 1e-9
+        let figure = mesh.voxel_repair(cad.Sampling.cell(0.5)?, .LeaveOut)?
+        assert figure.volume() > 0.8 * whole.volume() && figure.volume() < whole.volume()
+    }
+}
+
 test "a named face is found again after an edit" {
     let plate = cad.box(60.0, 40.0, 4.0)?.named("plate")?
     let boss = cad.cylinder(6.0, 14.0, .{ at: cad.v3(20.0, 20.0, 2.0) })?.named("boss")?
@@ -68,16 +90,21 @@ test "a scan loses triangles, and a report tells how far it moved" {
 fn glb_figure() -> Vec<u8> fails { cad.ShapeError } {
     // y is up in the file
     let s = cad.union(cad.box(0.5, 0.96, 0.5)?, cad.box(0.03, 0.05, 0.03, .Corner(cad.v3(0.2, 0.95, 0.2)))?)?
-    let body = std.bytes.Bytes.new()
-    for p in s.points() { for x in [p.x, p.y, p.z] { body.push_u32_le(x.to_f32().to_bits()) } }
-    let count: u64 = 0
+    let corners: Vec<u64> = []
     for t in 0..s.triangle_count() {
         if s.points()[s.corners()[3 * t]].y > 0.99 && s.facet_normals()[t].y > 0.5 { continue }
-        for k in 0..3 { body.push_u16_le(s.corners()[3 * t + k].to_u16()) }
-        count += 3
+        for k in 0..3 { corners.push(s.corners()[3 * t + k]) }
     }
+    glb_file(s.points(), corners)
+}
+
+/// A GLB file with one mesh, in meters
+fn glb_file(at: [cad.V3], corners: [u64]) -> Vec<u8> {
+    let body = std.bytes.Bytes.new()
+    for p in at { for x in [p.x, p.y, p.z] { body.push_u32_le(x.to_f32().to_bits()) } }
+    for c in corners { body.push_u16_le(c.to_u16()) }
     while body.len() % 4 != 0 { body.push_byte(0) }
-    let points = s.points().len()
+    let (points, count) = (at.len(), corners.len())
     let text = "{\"asset\":{\"version\":\"2.0\"},\"buffers\":[{\"byteLength\":${body.len()}}],\"bufferViews\":[{\"buffer\":0,\"byteLength\":${12 * points}},{\"buffer\":0,\"byteOffset\":${12 * points},\"byteLength\":${2 * count}}],\"accessors\":[{\"bufferView\":0,\"componentType\":5126,\"count\":$points,\"type\":\"VEC3\"},{\"bufferView\":1,\"componentType\":5123,\"count\":$count,\"type\":\"SCALAR\"}],\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0},\"indices\":1}]}],\"nodes\":[{\"mesh\":0}]}"
     while text.len() % 4 != 0 { text.push(" ") }
     let out = std.bytes.Bytes.new()

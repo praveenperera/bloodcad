@@ -32,7 +32,7 @@ const MOST_DRAWN: u64 = 500_000
 const MOST_TRIANGLES: u64 = 4_000_000
 
 /// How closely flat facets follow a curve
-@derive(Copy) pub struct Tolerance { priv chord: f64, priv step: f64 }
+@derive(Copy, std.Show) pub struct Tolerance { priv chord: f64, priv step: f64 }
 
 /// `chord` is the largest gap between curve and facet in mm, `degrees` the largest turn per facet of a
 /// circle

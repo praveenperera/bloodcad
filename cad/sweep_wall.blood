@@ -1,7 +1,7 @@
 namespace cad
 
 /// What `sweep` leaves of the inside
-@derive(Copy) pub enum SweepWall {
+@derive(Copy, std.Show) pub enum SweepWall {
     /// All of it
     Solid
     /// A tube with this wall inside the outline, open at both ends

@@ -1,7 +1,7 @@
 namespace kit
 
 /// A part of a finished model, measured the way it prints
-pub struct PartFact {
+@derive(std.Show) pub struct PartFact {
     pub id: str
     pub plate: u64
     pub size: cad.V3
@@ -14,6 +14,8 @@ pub struct PartFact {
     pub bodies: Vec<BodyFact>
     /// How much narrower the first layer is on each side, for a part with `relief`
     pub relief: Option<f64>
+    /// Which supports and brim its files ask the slicer for
+    pub helpers: print.Helpers
     /// The thinnest wall and where it is, with the part the way it prints around the origin. `Solid.thinnest` says how it
     /// measures. For a part with `relief` it leaves out the first layer, which is thinner by twice that number
     pub wall: Option<cad.Span>
@@ -57,12 +59,7 @@ impl std.Show for Made {
 /// Whether no check failed. Only then `export` writes files
 pub fn Made.passed(m: Made) -> bool { m.verdict is .Good { .. } }
 /// Every check, also those that passed
-pub fn Made.checks(m: Made) -> [Check] {
-    match m.verdict {
-        .Good { checks, .. } => checks.view_of()
-        .Bad { checks } => checks.view_of()
-    }
-}
+pub fn Made.checks(m: Made) -> [Check] { m.verdict.checks() }
 /// A part where it goes in the finished object, to measure it in a test
 pub fn Made.solid(m: Made, id: str) -> cad.Solid fails { Error } {
     for l in m.pieces { if l.piece.id == id { return l.piece.placed.clone() } }
@@ -80,7 +77,7 @@ pub fn Made.parts(m: Made) -> Vec<PartFact> {
         let slots: Vec<u64> = []
         for b in bodies { for slot in b.slots { if !slots.contains(slot) { slots.push(slot) } } }
         slots.sort()
-        out.push(PartFact { slots, bodies, id: l.piece.id.clone(), plate: l.spot.plate, size: s.bounds().size(), volume: s.volume(), triangles: s.triangle_count(), relief: l.piece.relief, wall: m.walls[i].wall, edge: m.walls[i].edge, better: m.better[i].clone() })
+        out.push(PartFact { slots, bodies, id: l.piece.id.clone(), plate: l.spot.plate, size: s.bounds().size(), volume: s.volume(), triangles: s.triangle_count(), relief: l.piece.relief, helpers: l.piece.helpers, wall: m.walls[i].wall, edge: m.walls[i].edge, better: m.better[i].clone() })
     }
     out
 }
@@ -118,15 +115,29 @@ pub fn faults<M: Model>(values: [str], printer: Printer = Printer.unmeasured(), 
     }
 }
 
-fn make_choice<M: Model>(declared: Declared, choice: Choice, printer: Printer, files: [File], before: [OrderedPart]) -> Made needs { std.tasks.Tasks, Builder } fails { Error } {
-    let design = shaped<M>(declared, choice.values, printer, files)?
+/// A model with its checks, before anything is measured that only informs
+struct Judged { design: Design, plates: Vec<Vec<Laid>>, verdict: Verdict }
+
+fn judged<M: Model>(declared: Declared, values: Map<str, Value>, printer: Printer, files: [File], before: [OrderedPart]) -> Judged needs { std.tasks.Tasks, Builder } fails { Error } {
+    let design = shaped<M>(declared, values, printer, files)?
     let plates = design.plates(before)?
-    let pieces: Vec<Laid> = []
-    for plate in plates { for l in plate { pieces.push(l.clone()) } }
     let verdict = design.judge(M.id(), plates) catch {
         Error { kind, subject, reason } => fail Error { kind, subject, reason }
         e => fail problem(.NoShape, M.id(), "a check could not move or compare the parts: ${why(e)}")
     }
+    Judged { design, plates, verdict }
+}
+fn Verdict.checks(v: Verdict) -> [Check] {
+    match v {
+        .Good { checks, .. } => checks.view_of()
+        .Bad { checks } => checks.view_of()
+    }
+}
+
+fn make_choice<M: Model>(declared: Declared, choice: Choice, printer: Printer, files: [File], before: [OrderedPart]) -> Made needs { std.tasks.Tasks, Builder } fails { Error } {
+    let Judged { design, plates, verdict } = judged<M>(declared, choice.values, printer, files, before)?
+    let pieces: Vec<Laid> = []
+    for plate in plates { for l in plate { pieces.push(l.clone()) } }
     let walls: Vec<cad.Thinnest> = []
     // `whole` is without the relief of the first layer, whose step is no wall
     for w in move std.tasks.par_map(pieces, { l => try l.piece.whole.thinnest() }) {
@@ -135,11 +146,7 @@ fn make_choice<M: Model>(declared: Declared, choice: Choice, printer: Printer, f
             .Err(e) => fail problem(.NoShape, M.id(), "its walls cannot be measured: cad.$e")
         }
     }
-    let checks = match verdict {
-        .Good { checks, .. } => checks.view_of()
-        .Bad { checks } => checks.view_of()
-    }
-    let better = better_prints(pieces, checks, printer)?
+    let better = better_prints(pieces, verdict.checks(), printer)?
     Made { variant: choice.variant.clone(), specs: declared.specs.clone(), values: choice.values.clone(), printer: printer.clone(), files: [f.entry() for f in files], pieces, filaments: design.slots.filaments(), movements: design.movements.clone(), walls, better, verdict }
 }
 
@@ -150,7 +157,9 @@ fn shaped<M: Model>(declared: Declared, values: Map<str, Value>, printer: Printe
     let failed = match attempt(Chosen { declared: declared.clone(), values: values.clone(), files: files.to_vec() }, printer) {
         .Built(design) => return design
         .Refused(e) => e
-        .Stopped(name) => problem(.NoShape, M.id(), "a step gave no shape: $name")
+        .Stopped(name) => {
+            fail problem(.NoShape, M.id(), "a step gave no shape: $name. ${declared.blame<M>(values, printer, files)}. `kit.step` around a call names the step")
+        }
     }
     if failed.kind != .NoShape { fail failed }
     fail problem(.NoShape, failed.subject, "${failed.reason}. ${declared.blame<M>(values, printer, files)}")
@@ -165,7 +174,7 @@ fn Declared.blame<M: Model>(declared: Declared, values: Map<str, Value>, printer
         others.insert(s.name.clone(), s.range.default())
         if attempt(Chosen { declared: declared.clone(), values: others, files: files.to_vec() }, printer) is .Built(_) { blamed.push("${s.name} at its default, ${s.range.show(s.range.default())}") }
     }
-    if !blamed.is_empty() { return "It works with ${std.text.join(blamed, ", or with ")}" }
+    if !blamed.is_empty() { return "It works with ${std.text.join(blamed, ", or with ")}. The cause may still be another number of that step, such as its tolerance" }
     let wrong = if files.is_empty() { "the model is wrong" } else { "the model is wrong, or a file that it needs: ${std.text.join([std.path.join(M.folder(), f.path) for f in files], ", ")}" }
     if changed.is_empty() { return "All dimensions have their defaults, so $wrong" }
     if attempt(Chosen { declared: declared.clone(), values: Map.new(), files: files.to_vec() }, printer) is .Built(_) {

@@ -25,10 +25,10 @@ namespace cad
 }
 
 /// Which part of each line stands at the start position
-@derive(Copy, Eq) pub enum TextAlign { Left, Center, Right }
+@derive(Copy, Eq, std.Show) pub enum TextAlign { Left, Center, Right }
 
 /// How tall round letters are
-@derive(Copy, Eq) pub enum RoundLetters {
+@derive(Copy, Eq, std.Show) pub enum RoundLetters {
     /// As the font has them. O and 8 reach a little beyond B and X, so that they look as tall
     AsDrawn
     /// As tall as flat ones, for text of an exact height. O and 8 end where B and X do, and o ends where x
@@ -37,7 +37,7 @@ namespace cad
 }
 
 /// How to set a text. The defaults are those of brepjs
-@derive(Copy) pub struct TextOptions {
+@derive(Copy, std.Show) pub struct TextOptions {
     /// Size of the letters in mm, as the height of a line without gaps. Capitals reach about 0.7 of it,
     /// and `Font.size_for_capitals` gives the size for an exact height
     pub size: f64 = 16.0
@@ -63,7 +63,7 @@ namespace cad
 }
 
 /// The size of a text in mm
-@derive(Copy) pub struct TextMetrics {
+@derive(Copy, std.Show) pub struct TextMetrics {
     /// The widest line, with the free space around its letters
     pub width: f64
     /// From the top of the first line to the bottom of the last, for any letters

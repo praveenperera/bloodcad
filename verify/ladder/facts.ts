@@ -87,12 +87,14 @@ export type Fact = { id: string; why: string } & (
 
 export type Target = {
   id: string;
-  level: 1 | 2 | 3 | 4 | 5 | 6;
+  level: 1 | 2 | 3 | 4 | 5 | 6 | 7;
   title: string;
   /** The request, in the words of someone who wants the part */
   ask: string;
   /** Every size that the request leaves open */
   sizes: string[];
+  /** Files that the request comes with, in `given/` */
+  given?: { file: string; what: string }[];
   /** Where the part has to lie, so that it can be measured */
   placement: string;
   /** What the part has to do */
@@ -115,8 +117,27 @@ export type Outcome = { id: string; ok: boolean; wanted: string; measured: strin
 /** The meshes of one delivery, in the coordinates of the target */
 export type Delivery = { solids: Map<string, Solid>; printed: Map<string, Triangles> };
 
+/**
+ * What was found out about the meshes of one target so far. The versions of a part often differ in one file only, and what
+ * depends on the others alone need not be measured again
+ */
+export class Known {
+  private readonly answers = new Map<string, unknown>();
+  private readonly numbers = new Map<object, number>();
+  /** The answer for these meshes. `question` has to name everything else that it depends on */
+  about<T>(question: string, meshes: Iterable<object>, find: () => T): T {
+    const key = [question, ...[...meshes].map((mesh) => this.numbers.get(mesh) ?? this.numbers.set(mesh, this.numbers.size).get(mesh))].join("|");
+    if (!this.answers.has(key)) this.answers.set(key, find());
+    return this.answers.get(key) as T;
+  }
+  /** The first mesh with these triangles */
+  same(mesh: Triangles): Triangles {
+    return this.about(`mesh ${createHash("sha256").update(new Uint8Array(mesh.buffer, mesh.byteOffset, mesh.byteLength)).digest("hex")}`, [], () => mesh);
+  }
+}
+
 /** Reads one STL file, a folder of them, or a folder with a parts.json file */
-export function readDelivery(target: Target, path: string): Delivery {
+export function readDelivery(target: Target, path: string, known = new Known()): Delivery {
   const raw = new Map<string, Triangles>(), printed = new Map<string, Triangles>();
   if (statSync(path).isFile()) {
     if (target.files.length !== 1) throw new Error(`${target.id} needs a folder with ${target.files.map((f) => `${f}.stl`).join(", ")}`);
@@ -124,21 +145,33 @@ export function readDelivery(target: Target, path: string): Delivery {
   } else if (existsSync(join(path, "parts.json"))) {
     const list = JSON.parse(readFileSync(join(path, "parts.json"), "utf8"));
     if (list?.format !== "printable-parts" || list.version !== 1 || list.unit !== "mm" || !Array.isArray(list.parts)) throw new Error("parts.json is not a list of printable parts, version 1, in mm");
+    const meshes = listedMeshes(list.parts);
     for (const file of target.files) {
-      const part = list.parts.find((p: any) => p?.id === file) ?? (target.files.length === 1 && list.parts.length === 1 ? list.parts[0] : undefined);
-      if (typeof part?.mesh !== "string") throw new Error(`parts.json has no part "${file}"`);
-      const mesh = readStl(join(path, part.mesh));
-      const hash = createHash("sha256").update(readFileSync(join(path, part.mesh))).digest("hex");
-      if (part.sha256 !== hash) throw new Error(`${part.mesh} is not the file that parts.json lists, its sha256 is ${hash}`);
-      raw.set(file, moved(mesh, rigid(part.assembly_transform, file)));
+      // the name of an only mesh does not matter if only one is wanted
+      const named = meshes.filter((m) => m.id === file), found = named.length || target.files.length > 1 || meshes.length > 1 ? named : meshes;
+      if (found.length > 1) throw new Error(`parts.json has more than one mesh "${file}", in ${found.map((m) => `part "${m.part}"`).join(" and ")}`);
+      if (!found.length) throw new Error(`parts.json has no part or body "${file}", only ${meshes.map((m) => `"${m.id}"`).join(", ") || "parts without a mesh"}`);
+      const [{ mesh: name, sha256, transform }] = found, mesh = readStl(join(path, name));
+      const hash = createHash("sha256").update(readFileSync(join(path, name))).digest("hex");
+      if (sha256 !== hash) throw new Error(`${name} is not the file that parts.json lists, its sha256 is ${hash}`);
+      raw.set(file, moved(mesh, rigid(transform, file)));
       // such a mesh lies the way it prints
       printed.set(file, mesh);
     }
   } else {
     for (const file of target.files) raw.set(file, readStl(join(path, `${file}.stl`)));
   }
-  for (const [file, mesh] of raw) if (!printed.has(file)) printed.set(file, moved(mesh, upright(target.up?.[file] ?? [0, 0, 1])));
-  return { solids: new Map([...raw].map(([file, mesh]) => [file, solidOf(mesh)])), printed };
+  for (const [file, mesh] of raw) raw.set(file, known.same(mesh));
+  for (const [file, mesh] of raw) if (!printed.has(file)) printed.set(file, known.about(`printed ${file}`, [mesh], () => moved(mesh, upright(target.up?.[file] ?? [0, 0, 1]))));
+  return { solids: new Map([...raw].map(([file, mesh]) => [file, known.about("solid", [mesh], () => solidOf(mesh))])), printed };
+}
+
+type ListedMesh = { id: string; part: string; mesh: string; sha256: unknown; transform: unknown };
+
+/** Every mesh of a parts.json file. A part of several materials has one for each of its bodies, which all lie in the part as it prints */
+function listedMeshes(parts: any[]): ListedMesh[] {
+  return parts.flatMap((part) => [part, ...(Array.isArray(part?.bodies) ? part.bodies : [])].flatMap((m: any): ListedMesh[] =>
+    typeof m?.id === "string" && typeof m.mesh === "string" ? [{ id: m.id, part: String(part.id), mesh: m.mesh, sha256: m.sha256, transform: part.assembly_transform }] : []));
 }
 
 /** Reads the 12 numbers of a 3MF transform: where x, y and z go, then the shift */
@@ -186,14 +219,14 @@ export const QUICK: Effort = { points: 3000, finer: 1, lines: 24 };
 export const FULL: Effort = { points: 40000, finer: 5, lines: 90 };
 
 /** Checks every fact of a target against a delivery */
-export function check(target: Target, delivery: Delivery, effort: Effort = QUICK): Outcome[] {
+export function check(target: Target, delivery: Delivery, effort: Effort = QUICK, known = new Known()): Outcome[] {
   const { solids, printed } = delivery;
   const out: Outcome[] = [];
   const open = [...solids].filter(([, solid]) => solid.openEdges > 0);
   out.push({ id: "closed", ok: open.length === 0, wanted: "every edge joins two triangles", measured: open.length ? open.map(([file, solid]) => `${solid.openEdges} open edges in ${file}`).join(", ") : "closed" });
   // nothing else can be measured on a surface with holes
   if (open.length) return out;
-  const twice = [...solids].map(([file, solid]) => ({ file, most: doubled(solid, effort.lines) }));
+  const twice = [...solids].map(([file, solid]) => ({ file, most: known.about(`doubled ${effort.lines}`, [solid], () => doubled(solid, effort.lines)) }));
   out.push({ id: "clean", ok: twice.every((t) => t.most <= 0.02), wanted: "no overlapping or inside-out surfaces", measured: twice.map((t) => `${t.file}: ${n(t.most)} mm covered twice or inside out`).join(", ") });
   const widest = [...printed].map(([file, mesh]) => { const b = boundsOf(mesh); return { file, size: Math.max(...b.high.map((h, k) => h - b.low[k])) }; });
   out.push({ id: "fits the printer", ok: widest.every((w) => w.size <= 256), wanted: "at most 256 mm each way", measured: widest.map((w) => `${w.file}: ${n(w.size)}`).join(", ") });
@@ -221,25 +254,32 @@ export function check(target: Target, delivery: Delivery, effort: Effort = QUICK
     if (piece(a).body === piece(b).body) throw new Problem(`"${a}" and "${b}" are one piece`);
     return gapBetween(treeAt(a, pose), treeAt(b, pose), most);
   };
-  for (const { piece: name, against, turn: way, tries } of target.align ?? []) {
+  for (const [number, { piece: name, against, turn: way, tries }] of (target.align ?? []).entries()) {
     if (!pieces.has(name) || !pieces.has(against)) continue;
-    let best = { room: -1, time: 0 };
-    const attempt = (time: number) => {
-      const room = gapBetween(piece(name).tree.moved(way(time)), treeAt(against, {}), 1, Math.max(0, best.room));
-      if (room > best.room + 1e-9) best = { room, time };
-    };
-    for (let i = 0; i < tries; i++) attempt(i / tries);
-    for (let step = 1 / tries; best.room > 0 && step > 0.02 / tries; ) { step /= 2; const { time } = best; attempt(time - step); attempt(time + step); }
-    turned.set(name, way(best.time));
+    const time = known.about(`align ${number}`, solids.values(), () => {
+      let best = { room: -1, time: 0 };
+      const attempt = (time: number) => {
+        const room = gapBetween(piece(name).tree.moved(way(time)), treeAt(against, {}), 1, Math.max(0, best.room));
+        if (room > best.room + 1e-9) best = { room, time };
+      };
+      for (let i = 0; i < tries; i++) attempt(i / tries);
+      for (let step = 1 / tries; best.room > 0 && step > 0.02 / tries; ) { step /= 2; const { time } = best; attempt(time - step); attempt(time + step); }
+      return best.time;
+    });
+    turned.set(name, way(time));
   }
 
   for (const fact of target.facts) {
-    try {
-      out.push({ id: fact.id, ...answer(fact) });
-    } catch (problem) {
-      if (!(problem instanceof Problem)) throw problem;
-      out.push({ id: fact.id, ok: false, wanted: wanted(fact), measured: problem.message });
-    }
+    // where a piece is turned until it fits another one, its place depends on that one too
+    const files = target.align ? solids.keys() : new Set(namesIn(fact).map((name) => target.pieces?.[name]?.file ?? name));
+    out.push(known.about(`fact ${fact.id}, ${effort.points}`, [...files].flatMap((file) => [solids.get(file)!, printed.get(file)!]), () => {
+      try {
+        return { id: fact.id, ...answer(fact) };
+      } catch (problem) {
+        if (!(problem instanceof Problem)) throw problem;
+        return { id: fact.id, ok: false, wanted: wanted(fact), measured: problem.message };
+      }
+    }));
   }
   return out;
 
@@ -457,6 +497,14 @@ export function check(target: Target, delivery: Delivery, effort: Effort = QUICK
 }
 
 class Problem extends Error {}
+
+/** The files and pieces that a fact looks at */
+function namesIn(fact: Fact): string[] {
+  if ("file" in fact) return [fact.file];
+  if ("piece" in fact) return [fact.piece];
+  if ("between" in fact) return fact.between;
+  return fact.kind === "free" ? fact.pairs.flat() : fact.order.flatMap(([piece, onto]) => [piece, ...onto]);
+}
 
 /** The longest stretch along sample lines that is covered twice or turned inside out */
 function doubled(solid: Solid, lines: number): number {

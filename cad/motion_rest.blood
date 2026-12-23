@@ -11,7 +11,7 @@ const REST_ROOM: f64 = 0.002
 const REST_STRIDE: f64 = 0.2
 
 /// What a loose part does in a finished object that stands in one way
-pub struct PartRest {
+@derive(std.Show) pub struct PartRest {
     pub name: str
     /// How far it goes down from where it is modeled, in mm, at the deepest
     pub sinks: f64

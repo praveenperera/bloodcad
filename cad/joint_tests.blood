@@ -18,7 +18,7 @@ fn joint_flaws(j: Joint, bridges: f64 = 0.0) -> str fails { ShapeError, MotionEr
     for (name, s) in parts {
         if s.bounds().low.z.abs() > 1e-9 || s.bed_contact() < 1.0 { out.push("$name does not stand on the bed. ") }
         if s.shell_count() != 1 { out.push("$name is in ${s.shell_count()} pieces. ") }
-        if s.is_tangled() { out.push("$name is tangled. ") }
+        if s.self_crossing() is .Some(_) { out.push("$name is tangled. ") }
         hanging += s.overhang(44.5)?
     }
     if (hanging - bridges).abs() > 0.05 * bridges + 1e-6 { out.push("$hanging mm2 hang over. ") }

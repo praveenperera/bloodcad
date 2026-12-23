@@ -175,10 +175,10 @@ fn Blemish.is_worth(b: Blemish, n: Nudge) -> bool {
     }
 }
 
-/// The worst that is wrong with the result
-fn Settled.flaw(s: Settled) -> Blemish {
-    if !s.solid.is_thin_near(s.changed, ROOM_TO_MOVE) { return s.blemish }
-    let thin: Blemish = if s.solid.is_thin_near(s.changed, 1.0) { .Unfit } else { .Tight }
+/// The worst that is wrong with a result of `p` and `q`
+fn Settled.flaw(s: Settled, p: Solid, q: Solid) -> Blemish {
+    if !s.solid.is_thin_near(s.changed, ROOM_TO_MOVE, p, q) { return s.blemish }
+    let thin: Blemish = if s.solid.is_thin_near(s.changed, 1.0, p, q) { .Unfit } else { .Tight }
     if thin.weight() > s.blemish.weight() { thin } else { s.blemish }
 }
 
@@ -232,7 +232,7 @@ fn combine_marked(p: Solid, q: Solid, op: Operation, look: Look = .Changed) -> S
                 fail e
             }
         }
-        let blemish = s.flaw()
+        let blemish = s.flaw(p, q)
         if blemish == .None { return s }
         let is_better = match best { .None => true, .Some((_, b)) => blemish.weight() < b.weight() }
         if is_better { best = .Some((s, blemish)) }

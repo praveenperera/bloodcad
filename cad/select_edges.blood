@@ -1,7 +1,7 @@
 namespace cad
 
 /// What an edge looks like
-@derive(Copy) pub enum EdgeKind {
+@derive(Copy, std.Show) pub enum EdgeKind {
     /// All its points lie on one line
     Straight { along: Direction }
     /// Part of a circle, or a whole one if `whole`
@@ -26,8 +26,15 @@ pub struct Edge {
     priv reversed: bool
 }
 
+/// What it is and where, since a curve can have thousands of points
+impl std.Show for Edge {
+    fn show(e: Edge, mut s: str) { s.push("Edge(${e.kind}, ${e.length} mm from ${e.start()} to ${e.end()}, ${e.angle} degrees)") }
+}
+
 /// A point where three or more edges meet, or where an edge turns sharply
 @derive(Copy) pub struct Vertex { priv of: Grouping, priv id: u64, priv at: V3, priv point: u64 }
+
+impl std.Show for Vertex { fn show(c: Vertex, mut s: str) { s.push("Vertex(${c.at})") } }
 
 /// A border may turn by this much between two mesh edges and still be one edge, in degrees
 const EDGE_TURN: f64 = 30.0

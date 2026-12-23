@@ -1,8 +1,8 @@
 // short names for the brepjs calls that the reference models share
-import * as brep from "brepjs/quick";
 import type { Triangles } from "../mesh.ts";
 import type { Vec } from "../vec.ts";
 import { isFormula, type Formula } from "./formula.ts";
+import { brep, once } from "./once.ts";
 
 export type Shape = any;
 const { unwrap } = brep;
@@ -39,23 +39,23 @@ export const ring = (count: number, make: (i: number) => Shape): Shape[] => Arra
 export const lip = (radius: number, at: Vec, way: Vec = [0, 0, 1]): Shape => cut(rod(radius + 0.2, 0.7, at, way), cone(radius - 0.5, radius, 0.7, at, way));
 
 /** An outline with straight sides, raised from z = `from` to `to` */
-export function prism(points: [number, number][], from: number, to: number): Shape {
+export const prism = once("prism", (points: [number, number][], from: number, to: number): Shape => {
   const pen = brep.draw(points[0]);
   for (const p of points.slice(1)) pen.lineTo(p);
   return (pen.close().sketchOnPlane("XY", from) as any).extrude(to - from);
-}
+});
 /** The same outline in x and z, reaching from y = `from` to `to` */
 export const prismY = (points: [number, number][], from: number, to: number): Shape => spin(prism(points, -to, -from), 90, [1, 0, 0]);
 /** The same outline in y and z, reaching from x = `from` to `to` */
 export const prismX = (points: [number, number][], from: number, to: number): Shape => spin(spin(prism(points, from, to), 90, [1, 0, 0]), 90);
 /** A plate with rounded corners around x = y = 0 */
-export const plate = (x: number, y: number, radius: number, from: number, to: number): Shape => (brep.drawRoundedRectangle(x, y, radius).sketchOnPlane("XY", from) as any).extrude(to - from);
+export const plate = once("plate", (x: number, y: number, radius: number, from: number, to: number): Shape => (brep.drawRoundedRectangle(x, y, radius).sketchOnPlane("XY", from) as any).extrude(to - from));
 /** An outline of radius and height, turned around z */
-export function lathe(points: [number, number][]): Shape {
+export const lathe = once("lathe", (points: [number, number][]): Shape => {
   const pen = brep.draw(points[0]);
   for (const p of points.slice(1)) pen.lineTo(p);
   return (pen.close().sketchOnPlane("XZ") as any).revolve([0, 0, 1], { origin: [0, 0, 0] });
-}
+});
 /** A screw thread on the outside of `radius`, or pointing inward from it. `root` and `crest` are the widths of the ridge at its foot and top */
 export const ridge = (o: { radius: number; pitch: number; height: number; depth: number; root: number; crest: number; inward?: boolean; from: number }): Shape =>
   slide(unwrap(brep.thread({
@@ -77,11 +77,14 @@ export const FINE: Fineness = { off: 0.02, turn: 0.15 };
 /** The coarsest mesh that a delivered part may have, 0.05 mm off */
 export const COARSE: Fineness = { off: 0.1, turn: 1.5 };
 
-/** The kernel keeps the finest mesh it ever made of a shape, so a coarser one needs a new shape */
+/** The kernel keeps the finest mesh it ever made of a face, and other shapes may share that face, so each mesh gets a copy */
+const meshOf = once("mesh", (s: Shape, off: number, turn: number) => brep.mesh(unwrap(brep.clone(s)), { tolerance: off, angularTolerance: turn, cache: false }));
+
+/** The triangles of one file, which may hold several loose shapes */
 export function trianglesOf(shapes: Shape | Formula | Shape[], { off, turn }: Fineness = FINE): Triangles {
   // the kernel stays within half of `off`, and so does a formula
   if (isFormula(shapes)) return shapes.mesh(off / 2);
-  const meshes = (Array.isArray(shapes) ? shapes : [shapes]).map((s) => brep.mesh(s, { tolerance: off, angularTolerance: turn, cache: false }));
+  const meshes = (Array.isArray(shapes) ? shapes : [shapes]).map((s) => meshOf(s, off, turn));
   const out = new Float64Array(meshes.reduce((sum, m) => sum + m.triangles.length * 3, 0));
   let at = 0;
   for (const m of meshes) for (const corner of m.triangles) for (let k = 0; k < 3; k++) {

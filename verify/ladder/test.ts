@@ -10,32 +10,46 @@ const start = performance.now();
 let failed = 0;
 const fail = (text: string) => { failed++; console.log(`FAIL ${text}`); };
 
-const jobs: { id: string; version: string; level: number }[] = [];
+const jobs: { id: string; level: number; versions: string[] }[] = [];
 const flaws = new Map<number, number>(), sure = new Map<number, Set<string>>();
 for (const target of chosen) {
   const model = await modelOf(target);
   if (!model) { fail(`${target.id}: has no reference model`); continue; }
   const wrong = Object.keys(model.flaws);
   flaws.set(target.level, (flaws.get(target.level) ?? 0) + wrong.length);
-  for (const version of ["reference", "coarse", ...wrong]) jobs.push({ id: target.id, version, level: target.level });
+  jobs.push({ id: target.id, level: target.level, versions: ["reference", "coarse", ...wrong] });
 }
-const total = jobs.length;
-if (!names.length) for (const file of ["test-checker.ts", "document.ts"]) {
+const total = jobs.reduce((sum, { versions }) => sum + versions.length, 0);
+if (!names.length) for (const file of ["test-checker.ts", "document.ts", "given.ts"]) {
   try { process.stdout.write(execFileSync(process.execPath, [new URL(file, import.meta.url).pathname, "--check"])); } catch (error: any) { process.stdout.write(error.stdout ?? ""); fail(`${file} found errors`); }
 }
 // the last parts of the ladder take the longest, so they go first
 jobs.reverse();
 const script = new URL("test-one.ts", import.meta.url).pathname;
-// each version gets a process of its own, so a kernel that runs out of memory takes nothing else with it
-await Promise.all(Array.from({ length: Math.max(1, Math.min(12, availableParallelism() >> 1)) }, async () => {
+/** Runs one program for some versions of a part, and tells which of them it did not get to */
+const run = (id: string, level: number, versions: string[]) => new Promise<string[]>((done) => execFile(process.execPath, [script, id, ...versions, ...(full ? ["--full"] : [])], { maxBuffer: 1 << 26 }, (error, out, err) => {
+  if (/^sure/m.test(out)) sure.set(level, (sure.get(level) ?? new Set()).add(id));
+  const ends = [...out.matchAll(/^done (.+): (right|wrong)\n/gm)], left = versions.filter((v) => !ends.some(([, version]) => version === v));
+  const wrong = ends.filter(([, , how]) => how === "wrong").length;
+  failed += wrong;
+  process.stdout.write(out.replace(/^done .*\n/gm, ""));
+  // a version that fails even in a program of its own has no other chance
+  if (left.length && versions.length === 1) { fail(`${id}, ${versions[0]}: ${err || error?.message}`); left.pop(); }
+  // it ends with 1 after a wrong version, and with 0 otherwise
+  const end = error ? error.code ?? error.signal : 0;
+  if (ends.length === versions.length && end !== (wrong ? 1 : 0)) fail(`${id}, ${versions.join(", ")}: the program ended with ${end} after its checks: ${err || error?.message}`);
+  done(left);
+}));
+// the versions of a part share a program, as they share most of their shapes, and starting the kernel takes longer than
+// most versions do. If the kernel ends one early, the version that it stopped at gets a program of its own
+await Promise.all(Array.from({ length: Math.min(12, availableParallelism()) }, async () => {
   for (let job = jobs.shift(); job; job = jobs.shift()) {
-    const { id, version, level } = job;
-    await new Promise<void>((done) => execFile(process.execPath, [script, id, version, ...(full ? ["--full"] : [])], { maxBuffer: 1 << 26 }, (error, out, err) => {
-      if (error) failed++;
-      if (/^sure/m.test(out)) sure.set(level, (sure.get(level) ?? new Set()).add(id));
-      process.stdout.write(out + (error && !/^FAIL/m.test(out) ? `FAIL ${id}, ${version}: ${err || error.message}\n` : ""));
-      done();
-    }));
+    const { id, level } = job;
+    for (let versions = job.versions; versions.length; ) {
+      const [stopped, ...rest] = await run(id, level, versions);
+      if (stopped) await run(id, level, [stopped]);
+      versions = rest;
+    }
   }
 }));
 

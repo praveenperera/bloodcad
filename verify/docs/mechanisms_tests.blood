@@ -251,3 +251,57 @@ test "a train of single gears" {
     assert tree.placed_parts()?.len() == 5
     tree.check_clearance(0.17, [])?
 }
+
+/// A worm with one start whose sides are straight in a cut along its axis: module 2 and 20 degrees in that cut, 20 mm
+/// across at the pitch circle, 30 mm long
+fn straight_worm() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
+    let (module, middle, length) = (2.0f64, 10.0f64, 30.0f64)
+    let (rise, root, tip) = (std.f64.PI * module, middle - 1.25 * module, middle + module)
+    let (sine, cosine) = cad.sin_cos_degrees(20.0)
+    // half of a tooth at the pitch circle, 0.1 mm thinner on each side for the gap
+    let half = rise / 4.0 - 0.1
+    let tooth = cad.RidgeOptions {
+        depth: .Some(tip - root), half_width: .Some(half + (middle - root) * sine / cosine), crest: half - module * sine / cosine,
+    }
+    // one turn too many at each end, which the cut takes away
+    let ridge = cad.thread_ridge(root, rise, length + 2.0 * rise, tooth)?.moved(cad.Affine.shift(cad.v3(0.0, 0.0, -rise)))?
+    let core = cad.cylinder(root, length + 4.0 * rise, .{ at: cad.v3(0.0, 0.0, -2.0 * rise) })?
+    cad.intersect(cad.union(core, ridge)?, cad.box(40.0, 40.0, length, .Center(cad.v3(0.0, 0.0, length / 2.0)))?)?
+}
+
+test "a worm with straight sides" {
+    let worm = straight_worm()?
+    let b = worm.bounds()
+    assert b.low.z.abs() < 1e-9 && (b.high.z - 30.0).abs() < 1e-9 && (b.high.x - 12.0).abs() < 0.01 && worm.shell_count() == 1
+    let rise = 2.0 * std.f64.PI
+    // on +x the middle of a tooth is at each whole turn, and a quarter turn further it is a quarter higher
+    assert worm.contains(cad.v3(11.9, 0.0, rise)) && !worm.contains(cad.v3(11.9, 0.0, 1.5 * rise))
+    assert worm.contains(cad.v3(0.0, 11.9, 1.25 * rise)) && !worm.contains(cad.v3(0.0, 11.9, 1.75 * rise))
+    // the flank is a straight line. Half of a tooth is 1.4708 mm at the pitch circle, and 0.364 mm less for each mm further out
+    for from_axis in [8.0f64, 9.0, 10.0, 11.0, 11.8] {
+        let half = 1.4708 - 0.36397 * (from_axis - 10.0)
+        assert worm.contains(cad.v3(from_axis, 0.0, rise + half - 0.02)) && !worm.contains(cad.v3(from_axis, 0.0, rise + half + 0.02))
+    }
+}
+
+/// How far the wheel of a step drive can turn by itself where it is loosest, in degrees
+fn loosest(drive: cad.GenevaDrive) -> f64 fails { cad.ShapeError, cad.MotionError } {
+    let wheel = drive.wheel.moved(drive.place.map())?
+    let axle = cad.Axis { through: drive.place.map().point(cad.ORIGIN), direction: cad.Z_AXIS }
+    let most = 0.0f64
+    // half a turn of the crank, as the other half is its mirror image
+    for i in 0..=18u64 {
+        let crank = 10.0 * i.to_f64()
+        let others = [("crank", drive.crank.moved(cad.Affine.turn_z(crank))?)]
+        let there = wheel.moved(cad.Affine.turn(drive.wheel_turn(crank), axle))?
+        let ahead = cad.play_of(there, others, .Turn { around: axle, ratio: 1.0 })?.travel
+        let back = cad.play_of(there, others, .Turn { around: axle, ratio: -1.0 })?.travel
+        most = most.max(ahead + back)
+    }
+    most
+}
+
+test "a wheel is loosest just before the pin comes in" {
+    let play = loosest(quarter_turns()?)?
+    assert play > 3.3 && play < 3.45
+}

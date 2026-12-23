@@ -1,0 +1,102 @@
+namespace kit
+
+fn post(side: f64, height: f64) -> cad.Solid fails { cad.ShapeError } { cad.box(side, side, height, .Corner(cad.ORIGIN))? }
+/// The check of this kind for a part, whatever came of it
+fn check_of(kind: CheckKind, solid: cad.Solid, options: PartOptions) -> Check needs { std.tasks.Tasks } fails { Error, cad.ShapeError } {
+    let d = Design.new(Printer.unmeasured())
+    let _ = d.part("thing", solid, options)?
+    let all = [c.clone() for c in checks_of(d)? if c.kind == kind]
+    assert all.len() == 1
+    all[0].clone()
+}
+
+test "a tall part on a small foot is warned about, until it asks for a brim" {
+    provide { std.tasks.PoolTasks } {
+        // a square foot of 15 mm holds up to 15 * 15 * 15 * 0.11785 / 3 = 132.6 mm of height, and a part up to 5 times as
+        // high as its foot is wide does not tip
+        for (side, height, outcome) in [(15.0f64, 132.0f64, Outcome.Passed), (15.0f64, 133.0f64, Outcome.Warned), (4.0f64, 20.0f64, Outcome.Passed), (4.0f64, 20.1f64, Outcome.Warned)] {
+            let c = check_of(.Foot, post(side, height)?, .{})?
+            assert is_fault(c, .Foot, outcome, side)
+        }
+        let c = check_of(.Foot, post(5.0, 100.0)?, .{})?
+        // the cube root of 100 * 3 / 0.11785
+        assert c.at_least == .Some(13.65)
+        std.test.assert_eq("text", c.text, "wide is the square foot that would hold as well as what lies on the bed, inside 5 x 5 x 0 mm around (2.5, 2.5, 0), with the part turned the way it prints. The part is 100 mm high. That is tall for its foot, so it may come loose or tip over while it prints. `print` lays it down, and `brim: .Some(.Auto)` or `.Some(.Width(5.0))` holds it on the bed")
+        // turned on the bed, the weakest side is still the same
+        for degrees in [17.0f64, 45.0] { assert ((check_of(.Foot, post(5.0, 100.0)?, .{ print: cad.Affine.turn_z(degrees) })?.measured ?? 0.0) - 5.0).abs() < 0.01 }
+        for brim in [print.Brim.Auto, print.Brim.Width(4.0)] {
+            let c = check_of(.Foot, post(5.0, 100.0)?, .{ brim: .Some(brim) })?
+            assert c.outcome == .Passed && c.at_least.is_none()
+        }
+        assert check_of(.Foot, post(5.0, 100.0)?, .{ brim: .Some(.Off) })?.outcome == .Warned
+
+        // a thin wall holds as little as a small post: 100 x 2 mm of foot has 66.7 mm3
+        let wall = cad.box(100.0, 2.0, 200.0, .Corner(cad.ORIGIN))?
+        let thin = check_of(.Foot, wall, .{})?
+        assert thin.outcome == .Warned && ((thin.measured ?? 0.0) - 8.2697).abs() < 1e-3
+        // bent around, the same wall stands by itself
+        let bent = cad.cut(cad.cylinder(17.0, 200.0)?, cad.cylinder(15.0, 200.0)?)?
+        assert check_of(.Foot, bent, .{})?.outcome == .Passed
+    }
+}
+
+test "of several pieces, the one that stands worst counts" {
+    provide { std.tasks.PoolTasks } {
+        let both = cad.union(post(20.0, 80.0)?, post(4.0, 60.0)?.moved(cad.Affine.shift(cad.v3(30.0, 0.0, 0.0)))?)?
+        let c = check_of(.Foot, both, .{ bodies: 2 })?
+        assert is_fault(c, .Foot, .Warned, 4.0) && c.text.contains("around (32, 2, 0)") && c.text.contains("60 mm high")
+        // the arm hangs over, and only the post stands
+        let crane = cad.union(post(12.0, 60.0)?, cad.box(60.0, 12.0, 5.0, .Corner(cad.v3(0.0, 0.0, 55.0)))?)?
+        assert is_fault(check_of(.Foot, crane, .{ supports: .Some(.Everywhere) })?, .Foot, .Passed, 12.0)
+    }
+}
+
+/// A plate with a post, and a larger plate on top. Half of the upper one is over the lower one
+fn wide_top() -> cad.Solid fails { cad.ShapeError } {
+    let foot = cad.box(30.0, 20.0, 5.0, .Corner(cad.v3(-10.0, -10.0, 0.0)))?
+    let post = cad.box(10.0, 10.0, 26.0, .Corner(cad.v3(-5.0, -5.0, 4.0)))?
+    cad.union(cad.union(foot, post)?, cad.box(60.0, 20.0, 5.0, .Corner(cad.v3(-40.0, -10.0, 30.0)))?)?
+}
+
+test "supports answer an overhang, but not where they cannot stand" {
+    provide { std.tasks.PoolTasks } {
+        // the lower side of the top without the post, of which 30 x 20 mm less the post lies over the foot
+        let hangs = 60.0f64 * 20.0 - 100.0
+        let said = check_of(.Overhang, wide_top()?, .{})?
+        assert is_fault(said, .Overhang, .Warned, hangs) && said.at_most == .Some(1.0)
+        assert said.text.contains("`supports` turns them on in the 3MF file")
+        let everywhere = check_of(.Overhang, wide_top()?, .{ supports: .Some(.Everywhere) })?
+        assert is_fault(everywhere, .Overhang, .Passed, hangs) && everywhere.at_most.is_none()
+        let from_bed = check_of(.Overhang, wide_top()?, .{ supports: .Some(.FromBed) })?
+        assert is_fault(from_bed, .Overhang, .Warned, hangs)
+        assert from_bed.text.contains("supports from the bed only, which cannot stand below 499.5 mm2 with the part under them. `supports: .Some(.Everywhere)` lets")
+        assert (wide_top()?.overhang_above_itself(OVERHANG_DEGREES)? - 500.0).abs() < 1.0
+        // without the foot, all of it is over the bed
+        let bare = cad.union(cad.box(10.0, 10.0, 30.0, .Corner(cad.v3(-5.0, -5.0, 0.0)))?, cad.box(60.0, 20.0, 5.0, .Corner(cad.v3(-40.0, -10.0, 30.0)))?)?
+        assert check_of(.Overhang, bare, .{ supports: .Some(.FromBed) })?.outcome == .Passed
+        assert check_of(.Overhang, bare, .{ supports: .Some(.Off) })?.text == check_of(.Overhang, bare, .{})?.text
+        // a limit of the model holds with supports too
+        assert is_fault(check_of(.Overhang, bare, .{ supports: .Some(.Everywhere), most_overhang: .Some(100.0) })?, .Overhang, .Failed, hangs)
+        // the supports of a slicer skip some edges, so these are still named
+        let edge = check_of(.MidAir, edge_in_the_air(10.3)?, .{ supports: .Some(.Everywhere) })?
+        assert is_fault(edge, .MidAir, .Warned, 1.0) && edge.text.contains("may leave them out, so look below them in the preview")
+    }
+}
+
+test "the files carry what the parts ask for" {
+    provide { std.tasks.PoolTasks } {
+        let d = Design.new(Printer.unmeasured())
+        let _ = d.part("table", wide_top()?, .{ supports: .Some(.Everywhere), brim: .Some(.Width(3.0)) })?
+        let _ = d.part("plain", post(20.0, 5.0)?, .{ place: cad.Affine.shift(cad.v3(100.0, 0.0, 0.0)) })?
+        let low = Body.new("low", post(20.0, 5.0)?)
+        let high = Body.new("high", post(20.0, 5.0)?.moved(cad.Affine.shift(cad.v3(0.0, 0.0, 5.0)))?)
+        let _ = d.part_of_bodies("pair", [low, high], .{ supports: .Some(.Off), place: cad.Affine.shift(cad.v3(200.0, 0.0, 0.0)) })?
+        let .Good { project, .. } = d.judge("sample", d.plates([])?)? else { assert false; return }
+        let got: Map<str, print.Helpers> = Map.new()
+        for plate in project.plates() { for p in plate.parts() { got.insert(p.id(), p.helpers()) } }
+        assert got.lookup("table") == .Some(print.Helpers.new(.Some(.Everywhere), .Some(.Width(3.0)))?)
+        assert got.lookup("plain") == .Some(print.Helpers.unsaid())
+        assert got.lookup("pair") == .Some(print.Helpers.new(.Some(.Off))?)
+        for mm in [0.0f64, 0.1, 101.0] { assert refused(d, "bad", post(5.0, 5.0)?, .{ brim: .Some(.Width(mm)) })? }
+    }
+}

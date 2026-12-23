@@ -214,7 +214,7 @@ fn points_along(a: V3, b: V3, degrees: f64, both: bool) -> bool {
 }
 
 /// The order of an ordered search
-@derive(Copy) pub enum FinderOrder {
+@derive(Copy, std.Show) pub enum FinderOrder {
     /// By area or length
     Largest
     Smallest

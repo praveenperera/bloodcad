@@ -22,7 +22,7 @@ test "both signs are whole, sized by their text and readable" {
     }
 }
 
-/// Whether strokes and gaps of a text survive a line of 0.4 mm
+/// Whether strokes and gaps of a text survive a line of 0.45 mm
 fn read_as(font: cad.Font, words: str, size: f64) -> (bool, bool) fails { cad.DetailError, cad.FontError, cad.TextError, cad.ShapeError } {
     let l = cad.Nozzle.standard().legibility(font.draw(words, .{ size })?)?
     (l.strokes_hold, l.gaps_hold)
@@ -31,10 +31,10 @@ fn read_as(font: cad.Font, words: str, size: f64) -> (bool, bool) fails { cad.De
 test "letters that a nozzle cannot draw or a bed cannot hold are refused" {
     provide { std.sys.Host } {
         let font = font_from("Inter-Bold-subset.ttf")?
-        // the bar of I is 305 of 2048 units wide, which is 0.4 mm at a size of 2.69
-        assert read_as(font, "I", 2.65)? == (false, true) && read_as(font, "I", 3.1)? == (true, true)
-        // the gap between two of them is 270 units, which is 0.4 mm at a size of 3.03
-        assert read_as(font, "II", 3.0)? == (true, false) && read_as(font, "II", 3.5)? == (true, true)
+        // the bar of I is 305 of 2048 units wide, which is 0.5 mm at a size of 3.36
+        assert read_as(font, "I", 3.3)? == (false, true) && read_as(font, "I", 3.4)? == (true, true)
+        // the gap between two of them is 270 units, which is 0.45 mm at a size of 3.41
+        assert read_as(font, "II", 3.36)? == (true, false) && read_as(font, "II", 3.8)? == (true, true)
         assert read_as(font, "BloodCAD", 10.0)? == (true, true) && read_as(font, "BloodCAD", 3.0)? == (false, false)
         let refused = try {
             letters(font, "BloodCAD", 2.0)?

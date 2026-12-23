@@ -1,7 +1,7 @@
 namespace cad
 
 /// Faces that hang and share corners, on a part that stands on the bed
-@derive(Copy) pub struct OverhangPlace {
+@derive(Copy, std.Show) pub struct OverhangPlace {
     /// Area in mm2
     pub area: f64
     pub box: Bounds
@@ -58,6 +58,45 @@ const WALL_TILT: f64 = 1e-5
 /// face, about 160 along the part. Fails unless the angle is from 0 to 90 degrees
 pub fn Solid.support_volume(s: Solid, degrees: f64) -> f64 fails { ShapeError } { s.room_below(SupportGrid.over(s), s.hanging(degrees)?) }
 
+/// Area that hangs with the part itself straight below in place of the bed, in mm2
+///
+/// It is the part of `overhang` that a support from the bed cannot reach. It is exact where the edge of what lies below
+/// does not cut through a face, and otherwise an estimate from pieces of the face, about 160 along the part. Fails unless
+/// the angle is from 0 to 90 degrees
+pub fn Solid.overhang_above_itself(s: Solid, degrees: f64) -> f64 fails { ShapeError } {
+    let grid = SupportGrid.over(s)
+    let sum: f64 = 0.0
+    for t in s.hanging(degrees)? { sum += grid.below(s, s.triangle(t)).itself * s.normal(t).len() / 2.0 }
+    sum
+}
+
+/// Points where supports from the bed hold the part, each with the number of its triangle
+///
+/// They are the corners of those pieces of the hanging faces that have nothing below them but the bed, so an outline around the points is
+/// what the supports carry. A place with up to `SMALL_OVERHANG` of such area does not count. The pieces are about 160 along the part.
+/// Fails unless the angle is from 0 to 90 degrees
+pub fn Solid.held_from_bed(s: Solid, degrees: f64) -> Vec<(u64, V3)> fails { ShapeError } {
+    let grid = SupportGrid.over(s)
+    let hanging = s.hanging(degrees)?
+    let sets = s.joined_corners(hanging)
+    let areas: Map<u64, f64> = Map.new()
+    let points: Vec<(u64, V3)> = []
+    for t in hanging {
+        let whole = s.normal(t).len() / 2.0
+        let set = sets.root(s.corners[3 * t])
+        for (q, share) in grid.pieces(s.triangle(t)) {
+            let middle = q[0].plus(q[1]).plus(q[2]).times(1.0 / 3.0)
+            if middle.z - grid.room_at(s, v2(middle.x, middle.y), middle.z) > ON_BED { continue }
+            areas.insert(set, (areas.lookup(set) ?? 0.0) + share * whole)
+            for p in q { points.push((t, p)) }
+        }
+    }
+    [p for p in points if (areas.lookup(sets.root(s.corners[3 * p.0])) ?? 0.0) > SMALL_OVERHANG]
+}
+
+/// What is straight below a face: the mean height of the room, and the share of the face with the part below it
+@derive(Copy) struct Below { gap: f64, itself: f64 }
+
 /// A face that looks up, in the list of a cell, with the heights that it lies between. `next` leads to another one of the
 /// same cell
 @derive(Copy) struct Landing { triangle: u64, low: f64, high: f64, next: Option<u64> }
@@ -67,14 +106,26 @@ struct SupportGrid { low: V3, step: f64, wide: u64, deep: u64, first: Vec<Option
 
 fn Solid.room_below(s: Solid, grid: SupportGrid, hanging: [u64]) -> f64 {
     let sum: f64 = 0.0
-    for t in hanging { sum += grid.mean_gap(s, s.triangle(t)) * s.normal(t).z.abs() / 2.0 }
+    for t in hanging { sum += grid.below(s, s.triangle(t)).gap * s.normal(t).z.abs() / 2.0 }
     sum
 }
 
-/// The mean height of the room below a face, from pieces that are no longer than a cell
-fn SupportGrid.mean_gap(g: SupportGrid, s: Solid, p: [V3; 3]) -> f64 {
+/// Looks below a face from pieces that are no longer than a cell
+fn SupportGrid.below(g: SupportGrid, s: Solid, p: [V3; 3]) -> Below {
     // the middle of a piece has the mean height of the piece, so a slope over level ground is exact too
-    let sum: f64 = 0.0
+    let (gap, itself): (f64, f64) = (0.0, 0.0)
+    for (q, share) in g.pieces(p) {
+        let middle = q[0].plus(q[1]).plus(q[2]).times(1.0 / 3.0)
+        let room = g.room_at(s, v2(middle.x, middle.y), middle.z)
+        gap += share * room
+        if middle.z - room > ON_BED { itself += share }
+    }
+    Below { gap, itself }
+}
+
+/// A face in pieces that are no longer than a cell, each with its share of the area
+fn SupportGrid.pieces(g: SupportGrid, p: [V3; 3]) -> Vec<([V3; 3], f64)> {
+    let out: Vec<([V3; 3], f64)> = []
     let open: Vec<([V3; 3], [f64; 3], f64)> = [(p, [flat_length(p[0], p[1]), flat_length(p[1], p[2]), flat_length(p[2], p[0])], 1.0)]
     while open.try_pop() is .Some(piece) {
         let (q, lengths, share) = piece
@@ -90,12 +141,9 @@ fn SupportGrid.mean_gap(g: SupportGrid, s: Solid, p: [V3; 3]) -> f64 {
             let across = flat_length(half, c)
             open.push(([a, half, c], [flat_length(a, half), across, lengths[(side + 2) % 3]], share / 2.0))
             open.push(([half, b, c], [flat_length(half, b), lengths[(side + 1) % 3], across], share / 2.0))
-        } else {
-            let middle = a.plus(b).plus(c).times(1.0 / 3.0)
-            sum += share * g.room_at(s, v2(middle.x, middle.y), middle.z)
-        }
+        } else { out.push((q, share)) }
     }
-    sum
+    out
 }
 
 /// The length of the way between two points as seen from above

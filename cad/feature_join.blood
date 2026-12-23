@@ -24,7 +24,7 @@ fn join_checked(solids: [Solid]) -> Solid fails { FeatureError } {
 /// Material in `base` and in none of the tools. No tools leave the base unchanged
 pub fn cut_all(base: Solid, tools: [Solid]) -> Solid fails { FeatureError } {
     if tools.len() == 0 { return base.clone() }
-    core(try cut(base, join_checked(tools)?))?.proven()?
+    core(try cut(base, join_checked(tools)?))?.proven_made()?
 }
 
 /// One step of `boolean_steps`
@@ -90,7 +90,7 @@ pub fn Solid.halved(s: Solid, by: Plane) -> Halves fails { FeatureError } {
 /// Nothing on one side of a plane is an answer, and any other refusal is not
 fn beyond(move r: Result<Solid, ShapeError>) -> Option<Solid> fails { FeatureError } {
     if r is .Err(.Nothing) { return .None }
-    .Some(core(move r)?.proven()?)
+    .Some(core(move r)?.proven_made()?)
 }
 
 /// A block on the front of a plane that is larger than the solid on all other sides
@@ -129,6 +129,12 @@ pub fn Solid.split_by(s: Solid, tools: [Solid]) -> Vec<Solid> fails { FeatureErr
 /// Where the plane runs along a face, the section is the one just in front of it. Fails with `Missed`
 /// when the plane passes beside the solid or only touches it
 pub fn Solid.section(s: Solid, on: Plane) -> Sheet fails { FeatureError } {
+    if s.plain_section(on) is .Some(d) { return d.on(on) }
+    s.cut_section(on)?
+}
+
+/// The section of any solid, by a cut
+fn Solid.cut_section(s: Solid, on: Plane) -> Sheet fails { FeatureError } {
     // a plane under the solid would show its underside
     let behind = false
     for p in s.points { if p.minus(on.origin()).dot(on.normal().vector()) < -LEVEL { behind = true } }
@@ -152,6 +158,48 @@ pub fn Solid.section(s: Solid, on: Plane) -> Sheet fails { FeatureError } {
     }
     drawn(try Drawing.from_loops(loops))?.on(on)
 }
+
+/// The section where the plane is clear of every corner and the outlines are clear of each other, or `None`
+///
+/// It only follows the triangles that cross the plane, so it is much faster than cutting the solid. Everything else
+/// needs that cut: faces in the plane, and shells that touch or overlap
+fn Solid.plain_section(s: Solid, on: Plane) -> Option<Drawing> {
+    let normal = on.normal().vector()
+    let height = [p.minus(on.origin()).dot(normal) for p in s.points]
+    if height.any({ h => h.abs() < CLEAR_OF_PLANE }) { return .None }
+    let seen: Vec<bool> = Vec.filled(s.corners.len(), false)
+    let loops: Vec<Loop> = []
+    let (area, around) = (0.0f64, 0.0f64)
+    for start in 0..s.corners.len() {
+        if seen[start] || !(height[s.corners[start]] > 0.0 && height[s.corners[after(start)]] < 0.0) { continue }
+        let points: Vec<V2> = []
+        // from the side that goes down through the plane to the one that goes up, with the material on the left
+        let h = start
+        loop {
+            seen[h] = true
+            let (i, k) = (s.corners[h], s.corners[after(h)])
+            let p = on.to_local(s.points[i].plus(s.points[k].minus(s.points[i]).times(height[i] / (height[i] - height[k]))))
+            if !(points.len() > 0 && p.minus(points[points.len() - 1]).len() <= MEET) { points.push(p) }
+            let up = if height[s.corners[before(h)]] > 0.0 { after(h) } else { before(h) }
+            h = s.pair[up]
+            if h == start { break }
+        }
+        while points.len() > 1 && points[0].minus(points[points.len() - 1]).len() <= MEET { points.truncate(points.len() - 1) }
+        let sides: Vec<Curve> = [Curve.Line { from: points[i], to: points[(i + 1) % points.len()] } for i in 0..points.len()]
+        let curves = tidy_curves(sides)
+        if curves.len() < 3 { return .None }
+        area += polygon_area(points)
+        for i in 0..points.len() { around += points[(i + 1) % points.len()].minus(points[i]).len() }
+        loops.push(Loop { curves })
+    }
+    if loops.len() == 0 { return .None }
+    let .Some(d) = (try Drawing.from_loops(loops)).ok() else { return .None }
+    // a shell inside of the material of another one is no hole
+    if (d.area() - area).abs() > 2.0 * MEET * around { .None } else { .Some(d) }
+}
+
+/// A corner closer to a plane than this counts as on it, in mm
+const CLEAR_OF_PLANE: f64 = 1e-4
 
 /// Sections at several planes, in the order of the planes. brepjs calls this `slice`
 pub fn Solid.sections(s: Solid, on: [Plane]) -> Vec<Sheet> fails { FeatureError } { [s.section(p)? for p in on] }

@@ -7,7 +7,7 @@ namespace cad
 pub struct Graded { priv node: GradedNode, priv low: f64, priv high: f64 }
 
 /// A straight change from `first` at the distance `from` to `last` at the distance `to`, level outside of them
-@derive(Copy) pub struct Ramp { pub from: f64, pub to: f64, pub first: f64, pub last: f64 }
+@derive(Copy, std.Show) pub struct Ramp { pub from: f64, pub to: f64, pub first: f64, pub last: f64 }
 
 enum GradedNode {
     Constant(f64)

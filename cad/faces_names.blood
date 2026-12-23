@@ -1,7 +1,7 @@
 namespace cad
 
 /// Which faces of a feature a name stands for
-@derive(Copy, Eq) enum FacePart {
+@derive(Copy, Eq, std.Show) enum FacePart {
     /// Every face, or in a row a face that has no part
     All
     Start

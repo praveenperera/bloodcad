@@ -62,7 +62,8 @@ test "a needle that rounding turns over is no fold" {
         lowest = lowest.min(height_and_normal(at[0], at[1], at[2]).0)
     }
     assert lowest < 0.00003
-    assert read_stl(part.to_stl()?)?.corners().len() == 3 * part.triangle_count()
+    let back = read_stl(part.to_stl()?)?
+    assert back.corners().len() == 3 * part.triangle_count() && back.to_solids()?.len() == 1
 }
 
 /// A plate 10 mm wide and `thin` high, whose rim leans out by `lean` all around

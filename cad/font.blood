@@ -86,7 +86,7 @@ pub struct Font {
 }
 
 /// Sizes that hold for every text in a font, in mm for the size they were asked for
-@derive(Copy) pub struct FontMetrics {
+@derive(Copy, std.Show) pub struct FontMetrics {
     /// From the baseline to the top of tall letters with accents
     pub ascender: f64
     /// From the baseline to the bottom of letters such as g. It is negative

@@ -20,7 +20,7 @@ fn draft_check(d: Drawing) fails { DrawingError, ShapeError } {
     let tolerance = Tolerance.new(0.002, 4.0)?
     for join in [CornerJoin.Round, CornerJoin.Bevel, CornerJoin.Miter] {
         let part = block.punch(d.on(Plane.named(.Xy, 5.0)?), .{ depth: .Some(4.0), draft: 15.0, join, tolerance })?
-        assert sound(part) && !part.is_tangled()
+        assert sound(part) && part.self_crossing() is .None
         // facets of curved walls stay within the tolerance
         let far = 0.002 * d.edge_length()
         assert (36000.0 - part.volume() - draft_volume(d, 4.0, lean, join)?).abs() < 4.0 * far + 1e-6
@@ -160,7 +160,7 @@ fn draft_check_wider(d: Drawing) fails { DrawingError, ShapeError, InspectError 
     let tolerance = Tolerance.new(0.002, 4.0)?
     for join in [CornerJoin.Round, CornerJoin.Bevel, CornerJoin.Miter] {
         let part = block.punch(d.on(Plane.named(.Xy, 5.0)?), .{ depth: .Some(4.0), draft: -15.0, join, tolerance })?
-        assert sound(part) && !part.is_tangled()
+        assert sound(part) && part.self_crossing() is .None
         let far = 0.002 * d.offset(4.0 * lean, join)?.edge_length()
         assert (36000.0 - part.volume() - draft_volume(d, 4.0, -lean, join)?).abs() < 4.0 * far + 1e-6
         // the opening at the top is the drawing itself

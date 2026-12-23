@@ -288,3 +288,59 @@ test "a bracket finds its faces at every size" {
     let refused: Option<cad.Solid> = try bracket(60.0, 2, 28.0)
     assert refused.is_none()
 }
+
+/// The width and height of a part in cuts square to a path, from its start to its end
+///
+/// The width counts across `up` and the path, and the height along `up`
+fn cuts_along(part: cad.Solid, path: cad.Wire, up: cad.Direction, cuts: u64) -> Vec<(f64, f64)> fails { cad.ShapeError, cad.FeatureError } {
+    let found: Vec<(f64, f64)> = []
+    for i in 0..cuts {
+        // from the middle of the first piece to that of the last one, as a cut at the very end finds nothing
+        let share = (i.to_f64() + 0.5) / cuts.to_f64()
+        let ahead = path.tangent(share)?
+        let across = cad.Direction.new(up.vector().cross(ahead.vector()))?
+        let size = part.section(cad.Plane.new(path.at(share)?, across, ahead)?)?.drawing().bounds()
+        found.push((size.width(), size.height()))
+    }
+    found
+}
+
+test "a bent bar has the same size in every cut" {
+    let path = cad.Wire.bent([cad.ORIGIN, cad.v3(0.0, 0.0, 40.0), cad.v3(40.0, 0.0, 40.0)], 20.0)?
+    let bar = cad.sweep(cad.Profile.new(cad.Loop.rectangle(6.0, 10.0)?)?, path, .{ up: cad.Y_AXIS })?
+    let sizes = cuts_along(bar, path, cad.Y_AXIS, 7)?
+    assert sizes.len() == 7
+    for (width, height) in sizes { assert (width - 6.0).abs() < 0.01 && (height - 10.0).abs() < 1e-6 }
+}
+
+/// The same as in `examples/facts`
+priv fn material(part: cad.Solid, from: cad.V3, to: cad.V3) -> f64 fails { cad.ShapeError } {
+    let way = to.minus(from)
+    let needle = cad.cylinder(0.01, way.len(), .{ at: from, axis: cad.Direction.new(way)? })?
+    let shared = cad.intersect(part, needle) catch { cad.ShapeError.Nothing => return 0.0, _ => ? }
+    way.len() * shared.volume() / needle.volume()
+}
+
+/// How deep and how wide a groove is in a round part around the z axis with this `radius`, at an angle around it and a height
+fn groove_size(part: cad.Solid, radius: f64, degrees: f64, z: f64) -> (f64, f64) fails { cad.ShapeError } {
+    let (s, c) = cad.sin_cos_degrees(degrees)
+    let (out, across) = (cad.v3(c, s, 0.0), cad.v3(-s, c, 0.0))
+    // from 5 mm inside the part to its old surface. What is missing there is the depth
+    let outside = cad.v3(0.0, 0.0, z).plus(out.times(radius))
+    let depth = 5.0 - material(part, outside.minus(out.times(5.0)), outside)?
+    // to both sides, halfway down. This has to stay inside the part, and reach past the groove
+    let middle = outside.minus(out.times(depth / 2.0))
+    let width = 4.0 - material(part, middle.minus(across.times(2.0)), middle.plus(across.times(2.0)))?
+    (depth, width)
+}
+
+test "a stroke in a knob has the depth and width of its drawing" {
+    let knob = cad.cylinder(18.0, 20.0)?
+    let place = knob.skin_at(cad.v3(18.0, 0.0, 10.0), cad.Z_AXIS)?
+    let part = knob.engraved(cad.Loop.rectangle(1.2, 8.0)?.drawing()?.profiles(), place, 0.6)?
+    let (depth, width) = groove_size(part, 18.0, 0.0, 10.0)?
+    // its sides point at the axis, so halfway down it is narrower by a sixtieth
+    assert (depth - 0.6).abs() < 0.02 && (width - 1.18).abs() < 0.01
+    // and there is none beside it
+    assert groove_size(part, 18.0, 90.0, 10.0)?.0.abs() < 0.02
+}

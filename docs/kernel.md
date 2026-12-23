@@ -14,7 +14,8 @@ normals—outward for union, inward for cut and intersection. Faces that are flu
 rounding then lie cleanly on one side of each other, while output coordinates still come
 from the original solid.
 
-A result can still have a flaw, so the kernel looks at every one. If it finds a flaw, it tries again with
+A result can still have a flaw, so the kernel looks at every one. A flaw that one of the solids already had does
+not count, since no shift takes it away. If the kernel finds a new flaw, it tries again with
 another shift, and stops at the first result without one:
 
 - **The shift is 0.000025 mm.** Two faces that nearly meet then count as one. This happens only when
@@ -112,8 +113,8 @@ gap, or wedge, causing a slicer to drop it or fill the wrong side. `to_stl` and
 `print` therefore refuse a surface that collapses onto itself:
 
 - Two triangles fold onto each other across a shared edge
-- Two opposing faces lie back to back over regions totaling more than
-  0.01 mm wide, even if they are not neighbors
+- Two opposing faces lie back to back over a place more than 0.01 mm wide, even if they are not neighbors. A place may
+  consist of many triangles beside each other. Narrow places with a gap between them do not add up
 - Rounding can flip a triangle with a minimum height below 0.00003 mm in any direction. Because such a
   sliver can look like a fold in a valid part, it counts only if the surface also comes
   that close to itself over more than 0.01 mm
@@ -133,6 +134,10 @@ at the surface itself, so `check` probes slightly further: empty space on both s
 zero-thickness wall, while material on both sides is benign contact. Where other bodies cover
 part of such a wall, the uncovered portion still counts. Two touching bodies that are both thinner
 than about 0.0001 mm are also flagged as a zero-thickness wall.
+
+`to_stl`, OBJ files, `print` and `Mesh.to_solids` refuse the same walls by one rule of their own: two faces back to back,
+closer than a file can tell (0.00002 mm, or the step between two numbers across the wall far from the origin), over more than 0.01 mm of width, between two surfaces
+of one body. They look at each body alone, so a body that covers such a wall does not help there.
 
 **A damaged result is an error, not a solid.** After each operation the kernel
 checks for triangles that intersect each other or fold back onto a neighbor,
@@ -200,15 +205,14 @@ per pair by summing angles, and lets `check` read the file of every solid. This 
 | --- | --- | ---: | ---: |
 | `grid` | Blocks and round bars on a common grid | 3,000 | 0 |
 | `turned` | The same, turned so nothing is exact | 3,000 | 0 |
-| `flush` | Shared edges that miss by 1e-10 to 0.1 mm | 3,000 | 2 |
+| `flush` | Shared edges that miss by 1e-10 to 0.1 mm | 3,000 | 0 |
 | `walls` | Frames with walls from 0.4 to 0.6 mm | 3,000 | 0 |
 | `sizes` | Large and small shapes in one drawing | 3,000 | 1 |
 | `bent` | Ellipses, dented polygons and smooth curves | 3,000 | 0 |
 
-In all 3 a step failed with an error, though a result exists. They have strips of
-0.00002 mm, or arcs of 0.002 mm on a part of 400 mm. No area and no point was
-wrong, and no solid was damaged. Besides these, 744 results were refused because
-outlines met in a single corner.
+In the one, `to_stl` refused a solid that has arcs of 0.002 mm on a part of 400 mm. No area and no
+point was wrong, and no solid was damaged. Besides this, 745 results were refused, nearly all because
+outlines met in a single corner, and a few because a wall or neck was thinner than 0.0001 mm.
 
 `stress strokes` opens the capitals and digits of a bold font: it shrinks each
 letter by 20 distances up to 1.97 mm, grows it again and takes the result away
@@ -285,8 +289,8 @@ none was wrong. 3 shadows were refused with `Unclear`, all of two copies of one 
 - **`Loop.inset`** keeps every edge, and refuses when one would vanish or a sharp
   corner touches an arc. `Drawing.offset` has neither limit
 - **`Sketch`** solves up to a few dozen points numerically, starting from a guess
-- **The test for crossings** misses surfaces that cross at nothing but edges and
-  corners
+- **Booleans** do not see surfaces of one solid that cross at nothing but edges and corners. `Solid.self_crossing`
+  does, and every other operation that can bend a surface through itself asks it
 - **A Boolean can return a solid that `to_stl` refuses**, when what is left really is too thin for a file.
   It does not fail there, because the next Boolean may join the thin part to something thicker
 - **`check parts`** can miss thin overlaps of two parts. Below seven spots of every triangle, and where
