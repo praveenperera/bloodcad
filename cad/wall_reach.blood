@@ -50,8 +50,8 @@ struct WallReach {
     face: V3
     /// Points out of the layer
     out: V3
-    /// How far the plane moves along the face for each mm above it. None for an end square to the face, which
-    /// counts only for spots on the side itself
+    /// How far the plane moves along the face for each mm above it. None for an end that counts only for spots on
+    /// the side itself, as it is square to the face or the side is a point
     lean: Option<f64>
     /// Whether it also counts for spots beyond the start of the side, and beyond its end
     past_from: bool
@@ -120,6 +120,9 @@ fn WallReach.new(s: Solid, kept: [bool], side: f64, depth: f64, cell: f64) -> Wa
         rims.push(WallRim { from: s.corners[h], to: s.corners[after(h)], face, over, length, part })
     }
     lean_together(rims, mut ends)
+    for h in 0..s.corners.len() {
+        if kept[h / 3] && !kept[s.pair[h] / 3] { for at_end in [false, true] { s.ends_at_point(kept, h, at_end, side, mut ends) } }
+    }
     let parts: Vec<WallPart> = Vec.filled(corners.len() / 3, .Face)
     let edges: Vec<Option<StripEdge>> = Vec.filled(corners.len() / 3, .None)
     // a strip can go on far along an edge that leans, and the end at its rim holds for all of it
@@ -154,6 +157,38 @@ fn Solid.ends_past(s: Solid, kept: [bool], rim: u64, at_end: bool) -> bool {
         if !s.is_smooth(next) { return angle <= std.f64.PI + 1e-6 }
         k = s.pair[next]
         if k / 3 == rim / 3 { return true }
+    }
+}
+
+/// Adds the ends for the triangles around a point of a rim that touch the open face only there, and face another way
+/// than the one at the rim. Long triangles between two curves that differ do so
+///
+/// Where the rim goes on smoothly the ends reach as far as others. At a corner of it they count only right above the
+/// point, as the plane of the open face can cross the layer farther away
+fn Solid.ends_at_point(s: Solid, kept: [bool], rim: u64, at_end: bool, side: f64, mut ends: Vec<WallEnd>) {
+    let at = s.corner(if at_end { after(rim) } else { rim })
+    let (first, open) = (s.normal(rim / 3).unit(), s.normal(s.pair[rim] / 3).unit())
+    let out = open.times(side)
+    let angle: f64 = 0.0
+    let faces: Vec<V3> = []
+    let k = rim
+    let next_rim: Option<u64> = loop {
+        let (on, back) = if at_end { (after(k), k) } else { (k, before(k)) }
+        angle += angle_between(s.along(on), s.along(back).times(-1.0))
+        // the rest lies on the other side of the rim, which can turn by 20 degrees and still go on smoothly
+        if angle > std.f64.PI * 200.0 / 180.0 { break Option<u64>.None }
+        let last = if at_end { on } else { back }
+        k = s.pair[last]
+        if !kept[k / 3] { break Option<u64>.Some(last) }
+        if k / 3 == rim / 3 { break Option<u64>.None }
+        let face = s.normal(k / 3).unit()
+        if face.dot(open).abs() > SAME_FACE || face.dot(first) > SAME_FACE { continue }
+        if [c for c in s.triangle(k / 3) if c.minus(at).dot(out) > SPECK].len() == 0 { faces.push(face) }
+    }
+    let goes_on = if next_rim is .Some(other) { s.along(rim).dot(s.along(other)) > SAME_FACE } else { false }
+    for face in faces {
+        let turn = face.dot(open).abs()
+        ends.push(WallEnd { from: at, to: at, face, out, lean: if goes_on { .Some(turn / (1.0 - turn * turn).sqrt()) } else { .None }, past_from: true, past_to: true })
     }
 }
 
