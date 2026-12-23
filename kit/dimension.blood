@@ -212,10 +212,19 @@ fn Value.written(v: Value) -> str {
         .Whole(n) => "$n"
         .OnOff(on) => if on { "on" } else { "off" }
         .Fits(fit) => fit.name()
-        // a shell takes blanks apart
-        .Text(text) => if text.is_empty() || text.contains(" ") { "\"$text\"" } else { text.clone() }
+        .Text(text) => shell_word(text)
         .OneOf(name) => name.clone()
     }
+}
+/// A text as one word of a shell command
+fn shell_word(text: str) -> str {
+    let is_plain = !text.is_empty() && ![c for c in text.chars()].any({ c => is_blank(c) || c < 0x80 && !is_plain_ascii(c) })
+    // a single quote ends the quoted part, so it goes between two such parts
+    if is_plain { text.clone() } else { "'${text.replace("'", "'\\''")}'" }
+}
+/// Letters, digits and `+ , - . / : = @ _`, which mean nothing to a shell
+fn is_plain_ascii(c: u32) -> bool {
+    c >= 0x61 && c <= 0x7a || c >= 0x40 && c <= 0x5a || c >= 0x2b && c <= 0x3a || c == 0x3d || c == 0x5f
 }
 fn one_of(names: Vec<str>) -> str {
     if names.len() < 2 { return std.text.join(names, "") }
@@ -277,7 +286,7 @@ fn Spec.parse(s: Spec, text: str) -> Value fails { Error } {
                 if !can_show(c) { fail problem(.WrongValue, s.name, "character $at, ${code(c)}, cannot be shown. It takes ${s.range.text()}") }
             }
             if at > max_len { fail problem(.OutOfRange, s.name, "$told has $at characters, but it takes ${s.range.text()}") }
-            if at == 0 && !may_be_empty { fail problem(.WrongValue, s.name, "it is empty, but it takes ${s.range.text()}") }
+            if !may_be_empty && [c for c in line.chars()].all({ c => is_blank(c) }) { fail problem(.WrongValue, s.name, "it is empty, but it takes ${s.range.text()}") }
             .Text(line.clone())
         }
         .OneOf { names, .. } => {
@@ -289,12 +298,18 @@ fn Spec.parse(s: Spec, text: str) -> Value fails { Error } {
 }
 /// Whether a character has a place in one line of text. A font may still lack it
 fn can_show(c: u32) -> bool {
-    // control characters, invisible ones, marks for the direction of text, private ones, and those that are none
-    let hidden: [(u32, u32); 13] = [
-        (0, 0x1f), (0x7f, 0x9f), (0xad, 0xad), (0x61c, 0x61c), (0x180e, 0x180e), (0x200b, 0x200f), (0x2028, 0x202e), (0x2060, 0x206f),
-        (0xe000, 0xf8ff), (0xfdd0, 0xfdef), (0xfeff, 0xfeff), (0xfff0, 0xffff), (0xe0000, 0x10ffff),
+    // control characters, all that Unicode lists as `Default_Ignorable_Code_Point` since they show nothing, marks for
+    // the direction of text, private ones, and those that are none
+    let hidden: [(u32, u32); 20] = [
+        (0, 0x1f), (0x7f, 0x9f), (0xad, 0xad), (0x34f, 0x34f), (0x61c, 0x61c), (0x115f, 0x1160), (0x17b4, 0x17b5), (0x180b, 0x180f),
+        (0x200b, 0x200f), (0x2028, 0x202e), (0x2060, 0x206f), (0x3164, 0x3164), (0xe000, 0xf8ff), (0xfdd0, 0xfdef), (0xfe00, 0xfe0f),
+        (0xfeff, 0xfeff), (0xffa0, 0xffa0), (0xfff0, 0xffff), (0x1bca0, 0x1bca3), (0x1d173, 0x1d17a),
     ]
-    !hidden.to_vec().any({ span => c >= span.0 && c <= span.1 })
+    c < 0xe0000 && !hidden.to_vec().any({ span => c >= span.0 && c <= span.1 })
+}
+/// Whether a character only leaves room
+fn is_blank(c: u32) -> bool {
+    c == 0x20 || c == 0xa0 || c == 0x1680 || c >= 0x2000 && c <= 0x200a || c == 0x202f || c == 0x205f || c == 0x2800 || c == 0x3000
 }
 /// The number of a character, as Unicode tables have it
 fn code(c: u32) -> str {

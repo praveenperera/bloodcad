@@ -43,9 +43,12 @@ test "a model gets its text and its choice" {
 
 test "a text that cannot be shown is refused with the place, and a wrong choice with the list" {
     provide { std.tasks.PoolTasks, BuildTag } {
-        let cases: [(str, ErrorKind, str); 8] = [
+        let cases: [(str, ErrorKind, str); 11] = [
             ("text=", .WrongValue, "text: it is empty, but it takes one line of up to 12 characters"),
             ("text=   ", .WrongValue, "text: it is empty, but it takes one line of up to 12 characters"),
+            ("text=\u{2003}\u{a0}\u{2800}", .WrongValue, "text: it is empty, but it takes one line of up to 12 characters"),
+            ("text=\u{115f}", .WrongValue, "text: character 1, U+115F, cannot be shown. It takes one line of up to 12 characters"),
+            ("text=a\u{fe0f}", .WrongValue, "text: character 2, U+FE0F, cannot be shown. It takes one line of up to 12 characters"),
             ("text=Øéabcdefghijk", .OutOfRange, "text: \"Øéabcdefghijk\" has 13 characters, but it takes one line of up to 12 characters"),
             ("text=a\nb", .WrongValue, "text: character 2, U+000A, cannot be shown. It takes one line of up to 12 characters"),
             ("text=\u{1b}[31m", .WrongValue, "text: character 1, U+001B, cannot be shown. It takes one line of up to 12 characters"),
@@ -61,12 +64,19 @@ test "a text that cannot be shown is refused with the place, and a wrong choice 
     }
 }
 
+test "a text in the list can be copied into a shell" {
+    for (text, word) in [
+        ("Ada", "Ada"), ("Øé-1.5/2", "Øé-1.5/2"), ("", "''"), ("A \"B\"", "'A \"B\"'"), ("O'Reilly", "'O'\\''Reilly'"), ("a;b", "'a;b'"), ("~", "'~'"),
+        ("$$HOME", "'$$HOME'"),
+    ] { std.test.assert_eq(text, shell_word(text), word) }
+}
+
 test "the list and the report show a text and a choice" {
     provide { std.tasks.PoolTasks, BuildTag } {
         let declared = Declared.of<Tag>()?
         std.test.assert_eq(
             "list", declared.list_text<Tag>(),
-            "tag: as long as its text\n  text=\"My name\"  one line of up to 12 characters. on the tag\n  note=\"\"  one line of up to 5 characters, or nothing. below it\n  lettering=raised  raised, engraved or cut-through. how letters look\n"
+            "tag: as long as its text\n  text='My name'  one line of up to 12 characters. on the tag\n  note=''  one line of up to 5 characters, or nothing. below it\n  lettering=raised  raised, engraved or cut-through. how letters look\n"
         )
         let list = std.json.decode<ListFile>(declared.list_json<Tag>())?
         assert list.dimensions[0].unit == "text" && list.dimensions[0].min == .Some(1.0) && list.dimensions[0].max == .Some(12.0)
