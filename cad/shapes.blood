@@ -137,6 +137,14 @@ fn Solid.shape_claims(s: Solid, net: ShapeNet) -> Vec<ShapeClaim> {
         if !free[i] || tired[i] >= SHAPE_TIRED { continue }
         net.claim(s.points, net.curved_one_way(i), i, mut free, mut tired, mut claims)
     }
+    // a failed start tells about its neighbors too
+    tired = Vec.filled(net.patches.len(), 0u8)
+    for i in 0..net.patches.len() {
+        if !free[i] || tired[i] > 0 { continue }
+        let was = claims.len()
+        net.claim(s.points, net.scattered(s.points, i, free), i, mut free, mut tired, mut claims)
+        if claims.len() == was { for k in net.around[i] { tired[net.bends[k].other(i)] = 1 } }
+    }
     net.join_pieces(s.points, mut free, mut claims)
     claims
 }

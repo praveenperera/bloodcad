@@ -1,0 +1,86 @@
+namespace cad
+
+/// Patches around a place that are enough to tell a cylinder or cone
+const SCATTER_PATCHES: u64 = 24
+
+/// The cylinder and the cone that a patch and those around it lie on, however their triangles are laid
+///
+/// A program that makes a new net of a part leaves no ridges along the axis. Then the directions of the facets tell the
+/// axis, and the corners the rest
+fn ShapeNet.scattered(net: ShapeNet, points: [V3], seed: u64, free: [bool]) -> Vec<Surface> {
+    let near: Vec<u64> = [seed]
+    let seen: Set<u64> = Set.new()
+    seen.insert(seed)
+    let at: u64 = 0
+    while at < near.len() && near.len() < SCATTER_PATCHES {
+        for k in net.around[near[at]] {
+            let other = net.bends[k].other(near[at])
+            if net.bends[k].turn > net.turn || !free[other] || !seen.insert(other) { continue }
+            near.push(other)
+        }
+        at += 1
+    }
+    let out: Vec<Surface> = []
+    if near.len() < 8 { return out }
+    let (whole, mean) = (Moments.zero(), ORIGIN)
+    let used: Set<u64> = Set.new()
+    let places: Vec<V3> = []
+    for i in near {
+        // a net of strips has its ridges, and a wall between rounds has many corners
+        if net.patches[i].points.len() > 6 { return out }
+        whole.add(net.patches[i].normal, 1.0)
+        mean = mean.plus(net.patches[i].normal.times(1.0 / near.len().to_f64()))
+        for v in net.patches[i].points { if used.insert(v) { places.push(points[v]) } }
+    }
+    let spread = Moments.zero()
+    for i in near { spread.add(net.patches[i].normal.minus(mean), 1.0) }
+    let slack = 8.0 * net.noise
+    let round = whole.main_axes()[2].axis
+    if circle_beside(places, Direction { v: round }) is .Some((through, radius)) {
+        let hollow = net.patches[seed].middle.minus(through).dot(net.patches[seed].normal) < 0.0
+        let first = Surface.Cylinder { axis: Axis { through, direction: Direction { v: round } }, radius, hollow }
+        if first.fitted_to(places) is .Some(s) && !places.any({ p => s.round_gap(p).0.abs() > slack }) { out.push(s) }
+    }
+    if !out.is_empty() { return out }
+    // the planes of all facets of a cone meet near its tip
+    let (planes, right) = (Moments.zero(), ORIGIN)
+    for i in near {
+        let p = net.patches[i]
+        planes.add(p.normal, 1.0)
+        right = right.plus(p.normal.times(p.middle.minus(places[0]).dot(p.normal)))
+    }
+    let .Some(to) = planes.solve(right) else { return out }
+    let tip = places[0].plus(to)
+    let lean = spread.main_axes()[2].axis
+    let axis = Direction { v: if lean.dot(net.patches[seed].middle.minus(tip)) < 0.0 { lean.times(-1.0) } else { lean } }
+    let (sine, _) = (net.patches[seed].normal.dot(axis.v), 0.0f64)
+    let degrees = std.f64.asin(sine.abs().min(1.0)) * 180.0 / std.f64.PI
+    if !(degrees > 0.1 && degrees < 89.9) { return out }
+    let first = Surface.Cone { axis: Axis { through: tip, direction: axis }, degrees, hollow: sine > 0.0 }
+    if first.fitted_to(places) is .Some(s) && !places.any({ p => s.round_gap(p).0.abs() > slack }) { out.push(s) }
+    out
+}
+
+/// The circle that points make when seen along a direction, by least squares: its middle and radius
+fn circle_beside(places: [V3], along: Direction) -> Option<(V3, f64)> {
+    let (x, y) = along.sides()
+    let o = places[0]
+    let count = places.len().to_f64()
+    let (mean, square) = (ORIGIN, 0.0f64)
+    let flat = [v3(p.minus(o).dot(x), p.minus(o).dot(y), 0.0) for p in places]
+    for p in flat {
+        mean = mean.plus(p.times(1.0 / count))
+        square += p.dot(p) / count
+    }
+    let (fit, right) = (Moments.zero(), ORIGIN)
+    for p in flat {
+        fit.add(p.minus(mean), 2.0)
+        right = right.plus(p.minus(mean).times(p.dot(p) - square))
+    }
+    fit.zz = 1.0
+    let .Some(c) = fit.solve(right) else { return .None }
+    let radius: f64 = 0.0
+    for p in flat { radius += v3(p.x - c.x, p.y - c.y, 0.0).len() / count }
+    if !(radius < 1e5) { return .None }
+    .Some((o.plus(x.times(c.x)).plus(y.times(c.y)), radius))
+}

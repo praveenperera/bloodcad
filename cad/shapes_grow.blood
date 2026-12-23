@@ -44,14 +44,14 @@ fn Surface.is_hollow(s: Surface) -> bool {
     }
 }
 
-/// Whether a patch can be a facet of a surface whose other facets reach `sag` deep
+/// Whether a patch can be a facet of a surface whose first facet reaches `sag` deep, and the others `most`
 ///
 /// A facet either has all corners on the surface, or a cut went through it. Then corners lie on its plane, which is no
 /// deeper than those of its neighbors
-fn ShapeNet.takes(net: ShapeNet, fit: ShapeFit, i: u64, sag: f64, within: f64) -> bool {
+fn ShapeNet.takes(net: ShapeNet, fit: ShapeFit, i: u64, sag: f64, most: f64, within: f64) -> bool {
     if !fit.level { return false }
     if fit.on == net.patches[i].points.len() { return fit.sag <= SHAPE_SPREAD * SHAPE_SPREAD * sag + within }
-    fit.worst <= 1.3 * sag + within && fit.sag <= 1.3 * sag + within
+    fit.worst <= 1.3 * most + within && fit.sag <= 1.3 * most + within
 }
 
 /// Follows a surface from facet to facet, and fits it again each time that the number of facets has doubled
@@ -73,6 +73,8 @@ fn ShapeNet.spread(net: ShapeNet, points: [V3], first: Surface, seed: u64, free:
     let sag = net.fit_of(points, surface, seed, 8.0 * net.noise).sag
     // a flat wall between two rounds is no facet
     if !(sag > 0.0) { return .None }
+    // near the pole of a ball the facets are smaller than at its equator
+    let most_sag = sag
     let still: u64 = 0
     let round: u64 = 0
     while still < 2 && round < 60 {
@@ -90,7 +92,8 @@ fn ShapeNet.spread(net: ShapeNet, points: [V3], first: Surface, seed: u64, free:
                 let other = bend.other(i)
                 if bend.turn > net.turn || !free[other] || inside.contains(other) { continue }
                 let fit = net.fit_of(points, surface, other, within)
-                if !net.takes(fit, other, sag, within) { continue }
+                if !net.takes(fit, other, sag, most_sag, within) { continue }
+                if fit.on == net.patches[other].points.len() { most_sag = most_sag.max(fit.sag) }
                 inside.insert(other)
                 members.push(other)
             }
@@ -106,7 +109,7 @@ fn ShapeNet.spread(net: ShapeNet, points: [V3], first: Surface, seed: u64, free:
     let on: u64 = 0
     for i in members {
         let fit = net.fit_of(points, surface, i, within)
-        if !net.takes(fit, i, sag, within) { continue }
+        if !net.takes(fit, i, sag, most_sag, within) { continue }
         kept.push(i)
         off = off.max(fit.off)
         deep = deep.max(fit.sag)

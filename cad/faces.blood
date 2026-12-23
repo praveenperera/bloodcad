@@ -86,7 +86,9 @@ fn root_of(parent: [u64], i: u64) -> u64 {
 ///
 /// Neighbors that meet at a turn of at most `degrees` belong to one face. That is how a file gets its
 /// numbers when it becomes a solid, at 15 degrees. A flat face that runs smoothly into a rounding is
-/// one face with it. Only flat faces get a surface, the others are `Unknown`. Names of faces are gone after it
+/// one face with it. Only flat faces get a surface, the others are `Unknown`. At 15 degrees and more, so is a flat one with
+/// two neighbors that lean by less than 41 degrees, since it can be a facet of a coarse circle. `topology` and
+/// `with_surfaces_found` look closer. Names of faces are gone after it
 pub fn Solid.with_faces_by_angle(s: Solid, degrees: f64 = SMOOTH) -> Solid fails { ShapeError } {
     if !(degrees >= 0.0 && degrees < 90.0) { fail .BadAngle }
     let faces = Faces.by_angle(s.points, s.corners, s.pair, degrees)
@@ -139,7 +141,32 @@ fn Faces.by_angle(points: [V3], corners: [u64], pair: [u64], degrees: f64) -> Fa
         }
         if !wants_sliver { follow_neighbors(pair, mut of, none) }
     }
+    if degrees >= SMOOTH { for i in doubtful_flats(of, pair, surfaces, degrees) { surfaces[i] = .Unknown { degrees } } }
     Faces { of, surfaces, names: [], sides: .None }
+}
+
+/// The flat faces that at least two others meet at a small turn
+fn doubtful_flats(of: [FaceNumber], pair: [u64], surfaces: [Surface], degrees: f64) -> Vec<u64> {
+    let least = std.f64.cos(SHAPE_TURN.max(degrees * std.f64.PI / 180.0))
+    let first: Vec<Option<u64>> = Vec.filled(surfaces.len(), Option<u64>.None)
+    let out: Vec<u64> = []
+    let seen: Vec<bool> = Vec.filled(surfaces.len(), false)
+    for h in 0..pair.len() {
+        let (f, g) = (of[h / 3].index, of[pair[h] / 3].index)
+        if f == g || seen[f] { continue }
+        let .Flat { outward, .. } = surfaces[f] else { continue }
+        let .Flat { outward: theirs, .. } = surfaces[g] else { continue }
+        if outward.v.dot(theirs.v) < least { continue }
+        match first[f] {
+            .None => { first[f] = .Some(g) }
+            .Some(other) => {
+                if other == g { continue }
+                seen[f] = true
+                out.push(f)
+            }
+        }
+    }
+    out
 }
 
 /// Gives each triangle without a number that of a neighbor, from triangle to triangle

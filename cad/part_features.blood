@@ -1,0 +1,153 @@
+namespace cad
+
+/// What is at one end of a hole
+@derive(Copy) pub enum HoleEnd {
+    /// The hole opens there, with a sharp or a rounded edge
+    Open
+    /// A flat step for the head of a cap screw. `depth` is how deep it goes
+    Counterbore { radius: f64, depth: f64 }
+    /// A cone for a flat head screw, with its full angle in degrees
+    Countersink { radius: f64, degrees: f64 }
+    /// A flat floor at a right angle to the hole
+    Flat
+    /// The tip that a drill leaves, with its full angle in degrees
+    Pointed { degrees: f64 }
+    /// A floor like the inside of a ball
+    Ball
+    /// A step or a cone that leads into a narrower hole
+    Narrower { radius: f64 }
+    /// Closed by something else, such as a slope
+    Closed
+}
+
+/// Whether a drill could leave there
+pub fn HoleEnd.is_open(e: HoleEnd) -> bool { match e { .Open | .Counterbore { .. } | .Countersink { .. } | .Narrower { .. } => true, _ => false } }
+
+/// The outline of a pocket or a post
+@derive(Copy) pub enum OutlineShape {
+    /// Equal sides at equal angles, `across` from flat to flat. With an odd number of sides, twice the way from the middle
+    /// to a side. A round hole of few facets looks the same
+    Regular { sides: u64, across: f64 }
+    /// Its corners may be rounded
+    Rectangle { width: f64, length: f64 }
+    /// Anything else, with the sizes of the smallest box along its longest side
+    Other { sides: u64, width: f64, length: f64 }
+}
+
+/// A part of the shape that has a name in a workshop
+@derive(Copy) pub enum FeatureKind {
+    /// `depth` runs from the edge at the mouth to the floor without the tip, or to the other side
+    Hole { radius: f64, depth: f64, mouth: HoleEnd, floor: HoleEnd }
+    /// A round pin, or a part that is round itself. The rounds and chamfers at its ends do not count into its height
+    Boss { radius: f64, height: f64 }
+    /// A hole with two half circles as ends. `length` is all of it. An `open` one leaves the part on one side
+    Slot { width: f64, length: f64, depth: f64, through: bool, open: bool }
+    /// A hole with upright walls
+    Pocket { shape: OutlineShape, depth: f64, through: bool }
+    /// A block with upright walls that stands on a flat face
+    Post { shape: OutlineShape, height: f64 }
+    /// A rounded edge, or a chain of them with one radius. An `inner` one fills a corner between two walls
+    Round { radius: f64, inner: bool, length: f64 }
+    /// A flat or conical cut along an edge, `width` across. An `inner` one fills a corner
+    Chamfer { width: f64, inner: bool, length: f64 }
+    /// The side of a cone from the radius at `at` to the other one
+    Cone { from: f64, to: f64, height: f64, hollow: bool }
+    /// A ball or a part of one
+    Ball { radius: f64, hollow: bool }
+    /// A ring or a bent pipe
+    Ring { ring_radius: f64, tube_radius: f64, hollow: bool }
+    /// A part of a cylinder that is neither a hole nor a rounded edge
+    Arc { radius: f64, degrees: f64, height: f64, hollow: bool }
+}
+
+/// A hole, boss, rounded edge or the like, as `Topology.features` found it
+pub struct Feature {
+    priv of: Grouping
+    priv number: u64
+    priv kind: FeatureKind
+    priv at: V3
+    priv axis: Option<Direction>
+    priv faces: Vec<u64>
+    priv triangles: Vec<u64>
+}
+
+/// The place in the list, from 1. It is the number in the picture of `view --features` as well
+///
+/// The same solid gives the same numbers. After a change to the part they can be others, so choose anew by place and size
+pub fn Feature.number(f: Feature) -> u64 { f.number }
+/// What it is, with its sizes
+pub fn Feature.kind(f: Feature) -> FeatureKind { f.kind }
+/// The middle of the mouth of a hole or pocket, the middle of the foot of a boss or post, the center of a ball, or a point
+/// on a round or chamfer
+pub fn Feature.at(f: Feature) -> V3 { f.at }
+/// The way that a drill goes into a hole, up a boss, or along a straight round. A ball or a chain of rounds has none
+pub fn Feature.axis(f: Feature) -> Option<Direction> { f.axis }
+/// Its faces, for the operations that take a choice of them
+pub fn Feature.faces(f: Feature) -> ChosenFaces { ChosenFaces { of: f.of.solid, triangles: f.triangles.clone() } }
+/// Whether two values are the same feature of equal solids that fall into the same faces
+pub fn Feature.same(a: Feature, b: Feature) -> bool { a.of == b.of && a.number == b.number }
+
+fn feature_mm(x: f64) -> str {
+    let text = ""
+    std.text.push_f64_trimmed(mut text, (x * 1e3).round() / 1e3 + 0.0, 3)
+    text
+}
+/// For lengths and angles that follow from the facets, so the last digits mean nothing
+fn feature_about(x: f64) -> str {
+    let text = ""
+    std.text.push_f64_trimmed(mut text, (x * 10.0).round() / 10.0 + 0.0, 1)
+    text
+}
+fn feature_place(p: V3) -> str { "(${feature_mm(p.x)}, ${feature_mm(p.y)}, ${feature_mm(p.z)})" }
+fn Direction.in_words(d: Direction) -> str {
+    let names = ["x", "y", "z"]
+    let parts = [d.v.x, d.v.y, d.v.z]
+    for i in 0..3u64 { if parts[i].abs() > 1.0 - 1e-6 { return if parts[i] < 0.0 { "-${names[i]}" } else { names[i].clone() } } }
+    feature_place(d.v)
+}
+
+fn HoleEnd.in_words(e: HoleEnd) -> str {
+    match e {
+        .Open => ""
+        .Counterbore { radius, depth } => ", counterbore ${feature_mm(2.0 * radius)} mm wide and ${feature_mm(depth)} mm deep"
+        .Countersink { radius, degrees } => ", countersink ${feature_mm(2.0 * radius)} mm wide at ${feature_mm(degrees)} degrees"
+        .Flat => ", flat floor"
+        .Pointed { degrees } => ", pointed floor of ${feature_mm(degrees)} degrees"
+        .Ball => ", round floor"
+        .Narrower { radius } => ", narrows to ${feature_mm(2.0 * radius)} mm"
+        .Closed => ", closed"
+    }
+}
+
+fn OutlineShape.in_words(o: OutlineShape) -> str {
+    match o {
+        .Regular { sides, across } => "$sides equal sides, ${feature_mm(across)} mm across${if sides >= 8 { ", maybe a coarse circle of ${feature_mm(across / std.f64.cos(std.f64.PI / sides.to_f64()))} mm" } else { "" }}"
+        .Rectangle { width, length } => "${feature_mm(width)} x ${feature_mm(length)} mm"
+        .Other { sides, width, length } => "$sides flat sides, ${feature_mm(width)} x ${feature_mm(length)} mm"
+    }
+}
+
+/// The feature in one line, such as `hole, 4.2 mm, through, 12 mm long, at (10, 5, 12) along -z`
+///
+/// Holes and bosses are given by their diameter, rounds by their radius
+pub fn Feature.in_words(f: Feature) -> str {
+    let along = if f.axis is .Some(d) { " along ${d.in_words()}" } else { "" }
+    let what = match f.kind {
+        .Hole { radius, depth, mouth, floor } => {
+            let run = if mouth.is_open() && floor.is_open() { "through, ${feature_mm(depth)} mm long" } else { "blind, ${feature_mm(depth)} mm deep" }
+            "hole, ${feature_mm(2.0 * radius)} mm, $run${mouth.in_words()}${floor.in_words()}"
+        }
+        .Boss { radius, height } => "boss, ${feature_mm(2.0 * radius)} mm, ${feature_mm(height)} mm high"
+        .Slot { width, length, depth, through, open } =>
+            "${if open { "open slot" } else { "slot" }}, ${feature_mm(width)} x ${feature_mm(length)} mm, ${if through { "through, " } else { "" }}${feature_mm(depth)} mm deep"
+        .Pocket { shape, depth, through } => "pocket, ${shape.in_words()}, ${if through { "through, " } else { "" }}${feature_mm(depth)} mm deep"
+        .Post { shape, height } => "post, ${shape.in_words()}, ${feature_mm(height)} mm high"
+        .Round { radius, inner, length } => "${if inner { "inner round" } else { "round" }}, radius ${feature_mm(radius)} mm, ${feature_about(length)} mm long"
+        .Chamfer { width, inner, length } => "${if inner { "inner chamfer" } else { "chamfer" }}, ${feature_mm(width)} mm wide, ${feature_about(length)} mm long"
+        .Cone { from, to, height, hollow } => "${if hollow { "hollow cone" } else { "cone" }}, ${feature_mm(2.0 * from)} to ${feature_mm(2.0 * to)} mm, ${feature_mm(height)} mm high"
+        .Ball { radius, hollow } => "${if hollow { "hollow ball" } else { "ball" }}, ${feature_mm(2.0 * radius)} mm"
+        .Ring { ring_radius, tube_radius, hollow } => "${if hollow { "hollow ring" } else { "ring" }}, ${feature_mm(2.0 * ring_radius)} mm, tube ${feature_mm(2.0 * tube_radius)} mm"
+        .Arc { radius, degrees, height, hollow } => "${if hollow { "hollow arc" } else { "arc" }}, radius ${feature_mm(radius)} mm, ${feature_about(degrees)} degrees, ${feature_mm(height)} mm high"
+    }
+    "$what, at ${feature_place(f.at)}$along"
+}

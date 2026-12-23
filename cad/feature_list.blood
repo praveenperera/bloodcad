@@ -1,0 +1,307 @@
+namespace cad
+
+/// A feature before it has a number, with the faces that it takes
+struct FeatureFind { kind: FeatureKind, at: V3, axis: Option<Direction>, faces: Vec<u64> }
+
+/// The search for features: what was found, and which find owns a face
+struct FeatureSearch { rims: Rims, owner: Vec<Option<u64>>, finds: Vec<FeatureFind> }
+
+fn FeatureSearch.add(mut s: FeatureSearch, move find: FeatureFind) {
+    for f in find.faces { if s.owner[f].is_none() { s.owner[f] = .Some(s.finds.len()) } }
+    s.finds.push(find)
+}
+
+/// More than half of a circle is a hole or a boss, and less is a rounded edge or an arc
+const FEATURE_WHOLE: f64 = 200.0
+
+/// The holes, bosses, slots, pockets, rounded edges and the like of the solid, with a number each
+///
+/// This is how to see what a part from a file consists of. `Feature.in_words` tells each in a line, and
+/// `find_feature` or `nearest_feature` picks one. The numbers go by kind in the order of `FeatureKind`, then by size, then by
+/// place. A flat face alone is no feature. Neither is a curved face whose surface nobody knows: look for `Free` in
+/// `Topology.faces`. Two holes on one line with a gap between them are two
+pub fn Topology.features(t: Topology) -> Vec<Feature> {
+    let s = FeatureSearch { rims: t.rims(), owner: Vec.filled(t.faces.len(), Option<u64>.None), finds: [] }
+    let walls = t.round_walls()
+    s.add_holes(t, walls)
+    s.add_slots(t)
+    s.add_bosses(t, walls)
+    s.add_rounds(t)
+    s.add_chamfers(t)
+    s.add_cones(t)
+    s.add_pockets(t)
+    s.add_arcs(t, walls)
+    s.add_rest(t)
+    let FeatureSearch { finds, .. } = move s
+    finds.sort_by { a, b => a.order(b) }
+    let out: Vec<Feature> = []
+    for x in move finds {
+        let FeatureFind { kind, at, axis, faces } = move x
+        let triangles: Vec<u64> = []
+        for f in faces { for k in t.faces[f].triangles { triangles.push(k) } }
+        triangles.sort()
+        out.push(Feature { of: t.of, number: out.len() + 1, kind, at, axis, faces, triangles })
+    }
+    out
+}
+
+/// The place of a kind in the list, and its main size
+fn FeatureKind.rank(k: FeatureKind) -> (u64, f64) {
+    match k {
+        .Hole { radius, .. } => (0, radius)
+        .Slot { width, .. } => (1, width)
+        .Pocket { shape, .. } => (2, shape.size())
+        .Boss { radius, .. } => (3, radius)
+        .Post { shape, .. } => (4, shape.size())
+        .Round { radius, .. } => (5, radius)
+        .Chamfer { width, .. } => (6, width)
+        .Cone { from, .. } => (7, from)
+        .Ball { radius, .. } => (8, radius)
+        .Ring { ring_radius, .. } => (9, ring_radius)
+        .Arc { radius, .. } => (10, radius)
+    }
+}
+
+fn OutlineShape.size(o: OutlineShape) -> f64 { match o { .Regular { across, .. } => across, .Rectangle { width, .. } | .Other { width, .. } => width } }
+
+fn FeatureFind.order(a: FeatureFind, b: FeatureFind) -> Ordering {
+    let (one, two) = (a.kind.rank(), b.kind.rank())
+    // a file and the part itself differ in the last digits, which must not change the order
+    let first = [one.0.to_f64(), (one.1 * 1e3).round(), (a.at.x * 1e2).round(), (a.at.y * 1e2).round(), (a.at.z * 1e2).round()]
+    let second = [two.0.to_f64(), (two.1 * 1e3).round(), (b.at.x * 1e2).round(), (b.at.y * 1e2).round(), (b.at.z * 1e2).round()]
+    for i in 0..5u64 {
+        if first[i] < second[i] { return .Less }
+        if first[i] > second[i] { return .Greater }
+    }
+    Ordering.Equal
+}
+
+/// Faces of one cylinder that lie side by side
+struct RoundWall { axis: Axis, radius: f64, hollow: bool, faces: Vec<u64>, low: f64, high: f64, covered: f64 }
+
+/// The cylinders of a solid, where faces that a cut parted come together again
+fn Topology.round_walls(t: Topology) -> Vec<RoundWall> {
+    let pieces: Vec<RoundWall> = []
+    for f in t.faces {
+        let .Cylinder { axis, radius, hollow } = f.surface else { continue }
+        let (low, high) = t.reach_along([f.id], axis)
+        pieces.push(RoundWall { axis, radius, hollow, faces: [f.id], low, high, covered: 0.0 })
+    }
+    let out: Vec<RoundWall> = []
+    for p in move pieces {
+        let home = wall_of(out, p)
+        if home is .Some(i) {
+            // another direction or point of the axis counts from elsewhere
+            let (low, high) = t.reach_along(p.faces, out[i].axis)
+            out[i].low = out[i].low.min(low)
+            out[i].high = out[i].high.max(high)
+            for f in p.faces { out[i].faces.push(f) }
+        } else { out.push(move p) }
+    }
+    for i in 0..out.len() { out[i].covered = t.covered_around(out[i].faces, out[i].axis) }
+    out
+}
+
+fn RoundWall.takes(w: RoundWall, p: RoundWall) -> bool {
+    if w.hollow != p.hollow || (w.radius - p.radius).abs() > 1e-3 + 1e-3 * w.radius || !w.axis.is_same_line(p.axis, w.radius) { return false }
+    let shift = p.axis.through.minus(w.axis.through).dot(w.axis.direction.v)
+    let (low, high) = if w.axis.direction.v.dot(p.axis.direction.v) > 0.0 { (shift + p.low, shift + p.high) } else { (shift - p.high, shift - p.low) }
+    low < w.high + 1e-3 && high > w.low - 1e-3
+}
+
+/// The end of a hole, where it is measured from, and the faces that belong to it
+struct EndFind { end: HoleEnd, place: f64, faces: Vec<u64> }
+
+fn FeatureSearch.add_holes(mut s: FeatureSearch, t: Topology, walls: [RoundWall]) {
+    let order: Vec<(f64, u64)> = [(walls[i].radius, i) for i in 0..walls.len() if walls[i].hollow && walls[i].covered > FEATURE_WHOLE]
+    // the narrow part of a stepped hole takes the wide one as its counterbore
+    order.sort_by { a, b => by_key(a, b) }
+    for (_, i) in order {
+        let w = walls[i]
+        if s.owner[w.faces[0]].is_some() { continue }
+        let ends = t.wall_ends(s.rims, w.faces, w.axis)
+        let (low, high) = (s.hole_end(t, w, ends.0, false), s.hole_end(t, w, ends.1, true))
+        // a drill comes from the side with the head, or from above
+        let headed = high.end is .Counterbore { .. } | .Countersink { .. }
+        let from_high = if low.end.is_open() != high.end.is_open() { high.end.is_open() }
+            else if headed || low.end is .Counterbore { .. } | .Countersink { .. } { headed }
+            else { w.axis.direction.upward().v.dot(w.axis.direction.v) > 0.0 }
+        let (mouth, floor) = if from_high { (high, low) } else { (low, high) }
+        let faces = w.faces.clone()
+        for f in mouth.faces { faces.push(f) }
+        for f in floor.faces { faces.push(f) }
+        let axis = if from_high { w.axis.direction.reversed() } else { w.axis.direction }
+        s.add(FeatureFind {
+            kind: .Hole { radius: w.radius, depth: (mouth.place - floor.place).abs(), mouth: mouth.end, floor: floor.end },
+            at: w.axis.through.plus(w.axis.direction.v.times(mouth.place)), axis: .Some(axis), faces,
+        })
+    }
+}
+
+fn FeatureSearch.hole_end(s: FeatureSearch, t: Topology, w: RoundWall, seen: WallEnd, upper: bool) -> EndFind {
+    let plain = EndFind { end: if seen.is_closed(t) { .Closed } else { .Open }, place: seen.place, faces: [] }
+    let .Some(rim) = seen.longest(t, s.rims, w.faces) else { return plain }
+    let next = t.faces[rim.other]
+    match next.surface {
+        .Flat { outward, .. } => {
+            if outward.v.dot(w.axis.direction.v).abs() < 0.999 { return plain }
+            if plain.end is .Closed { return EndFind { end: .Flat, place: seen.place, faces: [] } }
+            s.counterbore(t, w, rim.other, seen.place, upper) ?? plain
+        }
+        .Cone { axis, degrees, hollow } => {
+            if !hollow || !w.axis.is_same_line(axis, w.radius) { return plain }
+            // it can lead into the wall of the hole, or out of it
+            let (small, large) = s.cone_ends(t, rim.other, axis)
+            let narrows = (small.1 - large.1) * axis.direction.v.dot(w.axis.direction.v) > 0.0
+            if narrows == upper {
+                return if small.0 > 0.01 * w.radius { EndFind { end: .Narrower { radius: small.0 }, place: seen.place, faces: [] } }
+                    else { EndFind { end: .Pointed { degrees: 2.0 * degrees }, place: seen.place, faces: [rim.other] } }
+            }
+            let radius = w.radius
+            for r in s.rims.of[rim.other] { for p in t.edges[r.edge].path { radius = radius.max(w.axis.view(p).out) } }
+            let ends = t.wall_ends(s.rims, [rim.other], w.axis)
+            EndFind { end: .Countersink { radius, degrees: 2.0 * degrees }, place: if upper { ends.1.place } else { ends.0.place }, faces: [rim.other] }
+        }
+        // a hole into a hollow ball opens there, and only its floor bulges away from it
+        .Sphere { center, hollow, .. } => if hollow && (center.minus(w.axis.through).dot(w.axis.direction.v) - seen.place) * (if upper { 1.0 } else { -1.0 }) < 0.05 * w.radius { EndFind { end: .Ball, place: seen.place, faces: [rim.other] } } else { plain }
+        // the round between the wall and a floor
+        .Torus { hollow, .. } => if hollow && rim.smooth { EndFind { end: .Flat, place: s.beyond(t, rim.other, w.axis, upper), faces: [] } }
+            // and the one at a mouth
+            else if rim.smooth { EndFind { end: .Open, place: s.beyond(t, rim.other, w.axis, upper), faces: [] } } else { plain }
+        _ => plain
+    }
+}
+
+/// How far a face reaches along an axis
+fn FeatureSearch.beyond(_: FeatureSearch, t: Topology, f: u64, axis: Axis, upper: bool) -> f64 {
+    let (low, high) = t.reach_along([f], axis)
+    if upper { high } else { low }
+}
+
+/// The wider hole that ends in the flat face around a narrow one
+fn FeatureSearch.counterbore(s: FeatureSearch, t: Topology, w: RoundWall, floor: u64, place: f64, upper: bool) -> Option<EndFind> {
+    for r in s.rims.of[floor] {
+        if r.convex || s.owner[r.other].is_some() { continue }
+        let .Cylinder { axis, radius, hollow } = t.faces[r.other].surface else { continue }
+        if !hollow || radius <= w.radius || !w.axis.is_same_line(axis, w.radius) { continue }
+        // a cut can part the wall
+        let wall: Vec<u64> = []
+        for other in s.rims.of[floor] {
+            if !wall.contains(other.other) && t.faces[other.other].surface is .Cylinder { axis: line, radius: size, hollow: true } && (size - radius).abs() < 1e-3
+                && w.axis.is_same_line(line, w.radius) { wall.push(other.other) }
+        }
+        if t.covered_around(wall, w.axis) < FEATURE_WHOLE { continue }
+        let ends = t.wall_ends(s.rims, wall, w.axis)
+        if if upper { ends.1.is_closed(t) } else { ends.0.is_closed(t) } { continue }
+        let far = if upper { ends.1.place } else { ends.0.place }
+        wall.push(floor)
+        return .Some(EndFind { end: .Counterbore { radius, depth: (far - place).abs() }, place: far, faces: wall })
+    }
+    .None
+}
+
+/// The flat faces that a part of a cylinder runs into along its axis
+fn FeatureSearch.smooth_walls(s: FeatureSearch, t: Topology, f: u64, axis: Axis) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for r in s.rims.of[f] {
+        if !r.smooth || out.contains(r.other) || !(t.faces[r.other].surface is .Flat { .. }) { continue }
+        if t.edges[r.edge].kind is .Straight(along) && along.v.dot(axis.direction.v).abs() > 0.99 { out.push(r.other) }
+    }
+    out.sort()
+    out
+}
+
+fn FeatureSearch.add_slots(mut s: FeatureSearch, t: Topology) {
+    // the half circle that waits for its partner between the same two walls
+    let half: Vec<(u64, Vec<u64>)> = []
+    for f in t.faces {
+        let .Cylinder { axis, hollow: true, .. } = f.surface else { continue }
+        if s.owner[f.id].is_some() || (t.covered_around([f.id], axis) - 180.0).abs() > 8.0 { continue }
+        let walls = s.smooth_walls(t, f.id, axis)
+        if walls.len() == 2 { half.push((f.id, walls)) }
+    }
+    let done: Set<u64> = Set.new()
+    for i in 0..half.len() {
+        if done.contains(i) { continue }
+        let (f, walls) = half[i]
+        let .Cylinder { axis, radius, .. } = t.faces[f].surface else { continue }
+        let partner: Option<u64> = .None
+        for k in i + 1..half.len() {
+            if done.contains(k) || half[k].1 != walls { continue }
+            if t.faces[half[k].0].surface is .Cylinder { radius: size, .. } && (size - radius).abs() < 1e-3 + 1e-3 * radius { partner = .Some(k) }
+        }
+        let faces: Vec<u64> = [f, walls[0], walls[1]]
+        let middle = axis.through
+        let (length, open) = if partner is .Some(k) {
+            done.insert(k)
+            faces.push(half[k].0)
+            let .Cylinder { axis: other, .. } = t.faces[half[k].0].surface else { continue }
+            let to = axis.leveled(other.through)
+            let from = axis.through
+            middle = from.plus(to.minus(from).times(0.5))
+            (2.0 * radius + to.minus(from).len(), false)
+        } else {
+            // how far the walls run out of the half circle
+            let .Flat { outward, .. } = t.faces[walls[0]].surface else { continue }
+            let way = outward.v.cross(axis.direction.v).unit()
+            let line = Axis { through: axis.through, direction: Direction { v: way } }
+            let (low, high) = t.reach_along([walls[0], walls[1]], line)
+            let run = if high > -low { high } else { low }
+            middle = middle.plus(way.times(run / 2.0))
+            (radius + run.abs(), true)
+        }
+        let line = Axis { through: middle, direction: axis.direction }
+        let hole = s.straight_ends(t, faces, line)
+        s.add(FeatureFind { kind: .Slot { width: 2.0 * radius, length, depth: hole.depth, through: hole.through, open }, at: hole.at, axis: .Some(hole.axis), faces })
+    }
+}
+
+/// The depth and direction of a hole with upright walls
+struct StraightEnds { at: V3, axis: Direction, depth: f64, through: bool }
+
+fn FeatureSearch.straight_ends(s: FeatureSearch, t: Topology, walls: [u64], line: Axis) -> StraightEnds {
+    let ends = t.wall_ends(s.rims, walls, line)
+    let (low, high) = (ends.0.is_closed(t), ends.1.is_closed(t))
+    let from_high = if low != high { low } else { line.direction.upward().v.dot(line.direction.v) > 0.0 }
+    let (mouth, axis) = if from_high { (ends.1.place, line.direction.reversed()) } else { (ends.0.place, line.direction) }
+    StraightEnds { at: line.through.plus(line.direction.v.times(mouth)), axis, depth: ends.1.place - ends.0.place, through: !low && !high }
+}
+
+fn FeatureSearch.add_bosses(mut s: FeatureSearch, t: Topology, walls: [RoundWall]) {
+    for w in walls {
+        if w.hollow || w.covered <= FEATURE_WHOLE || s.owner[w.faces[0]].is_some() { continue }
+        let ends = t.wall_ends(s.rims, w.faces, w.axis)
+        let (low, high) = (ends.0.stands(t, s.rims, w.faces), ends.1.stands(t, s.rims, w.faces))
+        let from_low = if low != high { low } else { w.axis.direction.upward().v.dot(w.axis.direction.v) > 0.0 }
+        let (foot, axis) = if from_low { (ends.0.place, w.axis.direction) } else { (ends.1.place, w.axis.direction.reversed()) }
+        s.add(FeatureFind {
+            kind: .Boss { radius: w.radius, height: ends.1.place - ends.0.place },
+            at: w.axis.through.plus(w.axis.direction.v.times(foot)), axis: .Some(axis), faces: w.faces.clone(),
+        })
+    }
+}
+
+fn FeatureSearch.add_arcs(mut s: FeatureSearch, t: Topology, walls: [RoundWall]) {
+    for w in walls {
+        let faces = [f for f in w.faces if s.owner[f].is_none()]
+        if faces.is_empty() { continue }
+        let (low, high) = t.reach_along(faces, w.axis)
+        let up = w.axis.direction.upward()
+        let foot = if up.v.dot(w.axis.direction.v) > 0.0 { low } else { high }
+        s.add(FeatureFind {
+            kind: .Arc { radius: w.radius, degrees: t.covered_around(faces, w.axis), height: high - low, hollow: w.hollow },
+            at: w.axis.through.plus(w.axis.direction.v.times(foot)), axis: .Some(up), faces,
+        })
+    }
+}
+
+/// Whether a boss grows out of something there, straight or over a round
+fn WallEnd.stands(w: WallEnd, t: Topology, rims: Rims, walls: [u64]) -> bool {
+    let .Some(r) = w.longest(t, rims, walls) else { return false }
+    t.faces[r.other].surface is .Torus { hollow: true, .. } && r.smooth || w.is_closed(t) && !r.smooth
+}
+
+fn wall_of(walls: [RoundWall], p: RoundWall) -> Option<u64> {
+    for i in 0..walls.len() { if walls[i].takes(p) { return .Some(i) } }
+    .None
+}

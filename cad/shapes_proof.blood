@@ -177,6 +177,7 @@ fn ShapeNet.without_bands(net: ShapeNet, points: [V3], move claims: Vec<ShapeCla
         if b.turn > net.turn { continue }
         // a pipe that ends in a bend has one slope with it where they meet
         if x != none && y != none {
+            let middle = b.from.plus(b.to).times(0.5)
             let (one, two) = (claims[x].growth.surface.round_gap(middle).1, claims[y].growth.surface.round_gap(middle).1)
             let off = angle_between(one, two)
             if off.min(std.f64.PI - off) < 0.3 * b.turn { continue }

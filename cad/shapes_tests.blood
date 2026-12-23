@@ -1,0 +1,96 @@
+namespace cad
+
+/// A solid out of the points of a hull, as a file holds it
+fn shape_file(points: [V3]) -> Solid fails { ShapeError, FeatureError, StlError, ImportError } { read_stl(hull_points(points)?.to_stl()?)?.to_solid()? }
+
+fn drilled_with(sides: u64, radius: f64) -> Solid fails { ShapeError, StlError, ImportError } {
+    let hole = extrude(Profile.new(Loop.polysides(radius, sides)?)?, 10.0)?
+    read_stl(cut(box(60.0, 60.0, 5.0, .Center(v3(0.0, 0.0, 5.0)))?, hole)?.to_stl()?)?.to_solid()?
+}
+
+test "a hexagon stays a hexagon, and a circle of 15 sides and more is one" {
+    for radius in [0.8f64, 2.5, 20.0] {
+        for sides in [15u64, 16, 24, 37, 200] {
+            let found = drilled_with(sides, radius)?.find_surfaces()?
+            assert found.len() == 1 && found[0].sureness == Sureness.Sure && found[0].facets == sides
+            assert found[0].surface.is_flush_with(.Cylinder { axis: Axis {}, radius, hollow: true }) && near(found[0].around, 360.0, 1e-6)
+            assert found[0].off < 1e-5 && near(found[0].sag, radius * (1.0 - std.f64.cos(std.f64.PI / sides.to_f64())), 1e-5)
+            assert found[0].triangles().len() == 2 * sides
+        }
+        // nobody knows whether these were meant round
+        for sides in [9u64, 12, 14] {
+            let found = drilled_with(sides, radius)?.find_surfaces()?
+            assert found.len() == 1 && found[0].sureness == Sureness.Likely
+            assert face_kinds(drilled_with(sides, radius)?.topology()?) == [6 + sides, 0, 0, 0, 0]
+        }
+        for sides in [3u64, 4, 5, 6, 7, 8] { assert drilled_with(sides, radius)?.find_surfaces()?.is_empty() }
+    }
+}
+
+test "a surface is found however its triangles lie" {
+    for (count, seed) in [(80u64, 5u64), (300, 6), (900, 7)] {
+        let r = Rolls { state: seed }
+        let (rod, tip, ball): (Vec<V3>, Vec<V3>, Vec<V3>) = ([], [], [])
+        for i in 0..count {
+            let a = r.between(0.0, std.f64.TAU)
+            let z = if i % 4 == 0 { 0.0 } else if i % 4 == 1 { 10.0 } else { r.between(0.0, 10.0) }
+            let way = v3(std.f64.cos(a), std.f64.sin(a), 0.0)
+            rod.push(way.times(5.0).plus(v3(3.0, 0.0, z)))
+            tip.push(way.times(6.0 - 0.5 * z).plus(v3(3.0, 0.0, z)))
+            let up = r.between(-1.0, 1.0)
+            ball.push(way.times(7.0 * (1.0 - up * up).sqrt()).plus(v3(3.0, 0.0, 7.0 * up)))
+        }
+        for (points, surface) in [
+            (rod, Surface.Cylinder { axis: Axis { through: v3(3.0, 0.0, 0.0) }, radius: 5.0, hollow: false }),
+            (tip, Surface.Cone { axis: Axis { through: v3(3.0, 0.0, 12.0), direction: Z_AXIS.reversed() }, degrees: std.f64.atan(0.5) * 180.0 / std.f64.PI, hollow: false }),
+            (ball, Surface.Sphere { center: v3(3.0, 0.0, 0.0), radius: 7.0, hollow: false }),
+        ] {
+            let found = shape_file(points)?.find_surfaces()?
+            assert found.len() == 1 && found[0].sureness == Sureness.Sure && found[0].facets >= count
+            let gaps = [found[0].surface.round_gap(p).0.abs() for p in points]
+            assert gaps.all({ g => g < 1e-5 })
+            assert match (found[0].surface, surface) {
+                (.Cylinder { radius, axis, .. }, .Cylinder { radius: r, axis: a, .. }) => near(radius, r, 1e-5) && axis.is_same_line(a, 0.0)
+                (.Cone { degrees, axis, .. }, .Cone { degrees: d, axis: a, .. }) => near(degrees, d, 1e-3) && axis.through.minus(a.through).len() < 1e-3
+                (.Sphere { radius, center, .. }, .Sphere { radius: r, center: c, .. }) => near(radius, r, 1e-5) && center.minus(c).len() < 1e-5
+                _ => false
+            }
+        }
+    }
+}
+
+test "points that were moved need to be told how far" {
+    let r = Rolls { state: 11 }
+    let s = drill(box(20.0, 20.0, 5.0)?, .{ at: v3(10.0, 10.0, 0.0), radius: 4.0 })?
+    let points = [p.plus(v3(r.between(-0.005, 0.005), r.between(-0.005, 0.005), r.between(-0.005, 0.005))) for p in s.points()]
+    let read = Mesh.new(points, s.corners().to_vec())?.to_solid()?
+    assert read.find_surfaces()?.is_empty()
+    let found = read.find_surfaces(.Some(0.01))?
+    assert found.len() == 1 && found[0].surface is .Cylinder { radius, hollow, .. } && hollow && near(radius, 4.0, 0.003) && found[0].off < 0.015
+    let known = read.with_surfaces_found(.Some(0.01))?
+    assert known.face_count() == 7 && known.triangle_count() == s.triangle_count() && known.volume() == read.volume()
+    for bad in [0.0f64, -1.0, 0.2, std.f64.NAN] {
+        assert (try read.find_surfaces(.Some(bad))).err() == .Some(ShapeError.BadTolerance)
+        assert (try read.with_surfaces_found(.Some(bad))).err() == .Some(ShapeError.BadTolerance)
+    }
+}
+
+test "free curves give no false cylinders" {
+    // an egg curve and a wave, which no circle follows for long
+    let p = Path.start(v2(20.0, 0.0))?
+    p.cubic_to(v2(20.0, 16.0), v2(-28.0, 13.0), v2(-28.0, 0.0))?
+    p.cubic_to(v2(-28.0, -13.0), v2(20.0, -16.0), v2(20.0, 0.0))?
+    for tolerance in [Tolerance.new(0.01, 6.0)?, Tolerance.new(0.1, 12.0)?] {
+        let read = read_stl(extrude(Profile.new(p.clone().close()?)?, 7.0, tolerance)?.to_stl()?)?.to_solid()?
+        assert read.find_surfaces()?.is_empty()
+        let faces = read.topology()?.faces()
+        assert faces.len() == 3 && [f.id for f in faces if f.surface() is .Free].len() == 1
+    }
+}
+
+test "a part that knows its faces keeps them" {
+    let part = drill(box(20.0, 20.0, 5.0)?, .{ at: v3(10.0, 10.0, 0.0), radius: 4.0 })?
+    assert part.find_surfaces()?.is_empty()
+    let same = part.with_surfaces_found()?
+    assert same.face_count() == 7 && same.surface(same.face_numbers()[0]) is .Some(_)
+}

@@ -155,8 +155,9 @@ fn Solid.group_faces(s: Solid) -> (Vec<Face>, Vec<u64>) {
     let faces = s.recorded_faces(of)
     if s.faces.surfaces.any({ x => x is .Unknown { .. } }) {
         for f in s.surfaces_shown(s.rounding()) {
-            // a face that only its triangles describe
-            faces.push(s.gather_face(of, f.triangles.clone(), if f.surface is .Unknown { .. } { .Free } else { f.surface }, false))
+            // a face that only its triangles describe. A cut can part a surface into several
+            let surface: Surface = if f.surface is .Unknown { .. } { .Free } else { f.surface }
+            for piece in move s.pieces_of(f.triangles) { faces.push(s.gather_face(of, move piece, surface, false)) }
         }
     }
     faces.sort_by { a, b => a.triangles[0].cmp(b.triangles[0]) }

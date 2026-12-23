@@ -1,0 +1,239 @@
+namespace cad
+
+/// The lines of the features of a part
+fn told(s: Solid) -> Vec<str> fails { InspectError } { [f.in_words() for f in s.topology()?.features()] }
+
+/// The same part out of a binary STL file
+fn read_back(s: Solid) -> Solid fails { ShapeError, StlError, ImportError } { read_stl(s.to_stl()?)?.to_solid()? }
+
+test "a plate from a file tells every kind of hole in it" {
+    let down = Z_AXIS.reversed()
+    let part = box(100.0, 50.0, 10.0)?
+    part = drill(part, .{ at: v3(10.0, 25.0, 10.0), axis: down, radius: 2.1 })?
+    part = drill(part, .{ at: v3(20.0, 25.0, 10.0), axis: down, radius: 2.0, depth: .Some(6.0) })?
+    part = drill(part, .{ at: v3(32.0, 25.0, 10.0), axis: down, radius: 1.5, mouth: .Countersink { radius: 3.0, degrees: 90.0 } })?
+    part = drill(part, .{ at: v3(44.0, 25.0, 10.0), axis: down, radius: 1.7, mouth: .Counterbore { radius: 3.0, depth: 4.0 } })?
+    // the tip of a drill, and the end of a ball cutter
+    part = cut(part, union(cylinder(2.5, 6.0, .{ at: v3(56.0, 25.0, 5.0) })?, cone(0.0, 2.5, 1.5, .{ at: v3(56.0, 25.0, 3.5) })?)?)?
+    part = cut(part, union(cylinder(3.0, 6.0, .{ at: v3(68.0, 25.0, 5.0) })?, sphere(3.0, .{ at: v3(68.0, 25.0, 5.0) })?)?)?
+    part = cut(part, cylinder(1.0, 60.0, .{ at: v3(80.0, 0.0, 5.0), axis: Y_AXIS })?)?
+    let expected = [
+        "hole, 2 mm, through, 50 mm long, at (80, 50, 5) along -y",
+        "hole, 3 mm, through, 10 mm long, countersink 6 mm wide at 90 degrees, at (32, 25, 10) along -z",
+        "hole, 3.4 mm, through, 10 mm long, counterbore 6 mm wide and 4 mm deep, at (44, 25, 10) along -z",
+        "hole, 4 mm, blind, 6 mm deep, flat floor, at (20, 25, 10) along -z",
+        "hole, 4.2 mm, through, 10 mm long, at (10, 25, 10) along -z",
+        "hole, 5 mm, blind, 5 mm deep, pointed floor of 118.072 degrees, at (56, 25, 10) along -z",
+        "hole, 6 mm, blind, 5 mm deep, round floor, at (68, 25, 10) along -z",
+    ]
+    assert told(part)? == expected
+    assert told(read_back(part)?)? == expected
+}
+
+/// What a random part was built with, before it is turned and scaled
+struct Known { kind: FeatureKind, at: V3, axis: Option<Direction> }
+
+fn known_size(a: f64, b: f64) -> bool { (a - b).abs() <= 0.004 + 1e-3 * b }
+
+fn HoleEnd.is_close(a: HoleEnd, b: HoleEnd, k: f64) -> bool {
+    match (a, b) {
+        (.Open, .Open) | (.Flat, .Flat) | (.Ball, .Ball) => true
+        (.Counterbore { radius, depth }, .Counterbore { radius: r, depth: d }) => known_size(radius, k * r) && known_size(depth, k * d)
+        (.Countersink { radius, degrees }, .Countersink { radius: r, degrees: d }) => known_size(radius, k * r) && (degrees - d).abs() < 0.3
+        _ => false
+    }
+}
+
+/// Whether a feature is the known one, `+"`k`"+` times as large
+fn FeatureKind.is_close(a: FeatureKind, b: FeatureKind, k: f64) -> bool {
+    match (a, b) {
+        (.Hole { radius, depth, mouth, floor }, .Hole { radius: r, depth: d, mouth: m, floor: f }) =>
+            known_size(radius, k * r) && known_size(depth, k * d) && mouth.is_close(m, k) && floor.is_close(f, k)
+        (.Boss { radius, height }, .Boss { radius: r, height: h }) => known_size(radius, k * r) && known_size(height, k * h)
+        (.Slot { width, length, depth, through, open }, .Slot { width: w, length: l, depth: d, through: t, open: o }) =>
+            known_size(width, k * w) && known_size(length, k * l) && known_size(depth, k * d) && through == t && open == o
+        (.Pocket { shape: .Rectangle { width, length }, depth, through }, .Pocket { shape: .Rectangle { width: w, length: l }, depth: d, through: t }) =>
+            known_size(width, k * w) && known_size(length, k * l) && known_size(depth, k * d) && through == t
+        (.Pocket { shape: .Regular { sides, across }, depth, through }, .Pocket { shape: .Regular { sides: n, across: c }, depth: d, through: t }) =>
+            sides == n && known_size(across, k * c) && known_size(depth, k * d) && through == t
+        (.Round { radius, inner, .. }, .Round { radius: r, inner: i, .. }) => known_size(radius, k * r) && inner == i
+        (.Chamfer { width, inner, .. }, .Chamfer { width: w, inner: i, .. }) => known_size(width, k * w) && inner == i
+        _ => false
+    }
+}
+
+fn slot_loop(length: f64, radius: f64) -> Loop fails { ShapeError } {
+    let x = length / 2.0 - radius
+    let p = Path.start(v2(-x, -radius))?
+    p.line_to(v2(x, -radius))?
+    p.arc_through(v2(x + radius, 0.0), v2(x, radius))?
+    p.line_to(v2(-x, radius))?
+    p.arc_through(v2(-x - radius, 0.0), v2(-x, -radius))?
+    p.close()?
+}
+
+/// Whether a feature is the known one after a move that scales by `k`. Nothing tells the mouth of a plain hole from its floor
+fn Feature.is_known(f: Feature, x: Known, to: Affine, k: f64) -> bool {
+    let .Some(way) = f.axis else { return false }
+    let .Some(was) = x.axis else { return false }
+    let either = x.kind is .Hole { mouth: .Open, floor: .Open, .. } | .Pocket { through: true, .. } | .Round { .. } | .Chamfer { .. }
+    let place = to.point(x.at)
+    let deep = match x.kind { .Hole { depth, .. } => depth, .Pocket { depth, .. } => depth, _ => 0.0 }
+    let other = to.point(x.at.plus(was.v.times(deep)))
+    let turned = way.v.cross(to.vector(was.v).unit()).len() < 1e-3 && (either || way.v.dot(to.vector(was.v)) > 0.0)
+    let near = 0.01 + 1e-3 * k
+    turned && f.kind.is_close(x.kind, k) && (f.at.minus(place).len() < near || either && f.at.minus(other).len() < near)
+}
+
+/// A plate of 90 x 30 x `thick` mm with one random cut in each of six fields, and random edges
+fn random_plate(mut r: Rolls, tolerance: Tolerance) -> (Solid, Vec<Known>) fails { ShapeError, FeatureError, InspectError } {
+    let thick = r.between(6.0, 12.0)
+    let known: Vec<Known> = []
+    let down = Z_AXIS.reversed()
+    let plate = box(90.0, 30.0, thick)?
+    let radius = r.between(1.0, 5.0)
+    plate = fillet(plate, plate.edges_at([v3(0.0, 0.0, thick / 2.0)])?, radius, tolerance)?
+    known.push(Known { kind: .Round { radius, inner: false, length: thick }, at: v3(1.0, 1.0, 0.0).times(radius * (1.0 - std.f64.sqrt(0.5))).plus(v3(0.0, 0.0, thick / 2.0)), axis: .Some(Z_AXIS) })
+    let size = r.between(0.5, 3.0)
+    plate = chamfer(plate, plate.edges_at([v3(90.0, 0.0, thick / 2.0)])?, .Even(size))?
+    known.push(Known { kind: .Chamfer { width: size * std.f64.sqrt(2.0), inner: false, length: thick }, at: v3(90.0 - size / 2.0, size / 2.0, thick / 2.0), axis: .Some(Z_AXIS) })
+    for field in 0..6u64 {
+        let at = v3(7.5 + 15.0 * field.to_f64() + r.between(-1.0, 1.0), 15.0 + r.between(-4.0, 4.0), thick)
+        let (radius, deep) = (r.between(0.8, 3.0), r.between(0.3, 0.8) * thick)
+        let wide = radius + r.between(0.5, 2.5)
+        match r.between(0.0, 8.0).floor().to_u64() {
+            0 => {
+                plate = drill(plate, .{ at, axis: down, radius, tolerance })?
+                known.push(Known { kind: .Hole { radius, depth: thick, mouth: .Open, floor: .Open }, at, axis: .Some(down) })
+            }
+            1 => {
+                plate = drill(plate, .{ at, axis: down, radius, depth: .Some(deep), tolerance })?
+                known.push(Known { kind: .Hole { radius, depth: deep, mouth: .Open, floor: .Flat }, at, axis: .Some(down) })
+            }
+            2 => {
+                plate = drill(plate, .{ at, axis: down, radius, mouth: .Countersink { radius: wide, degrees: 90.0 }, tolerance })?
+                known.push(Known { kind: .Hole { radius, depth: thick, mouth: .Countersink { radius: wide, degrees: 90.0 }, floor: .Open }, at, axis: .Some(down) })
+            }
+            3 => {
+                plate = drill(plate, .{ at, axis: down, radius, mouth: .Counterbore { radius: wide, depth: deep }, tolerance })?
+                known.push(Known { kind: .Hole { radius, depth: thick, mouth: .Counterbore { radius: wide, depth: deep }, floor: .Open }, at, axis: .Some(down) })
+            }
+            4 => {
+                if deep + radius > thick - 0.5 { continue }
+                let ball = union(cylinder(radius, thick, .{ at: at.minus(v3(0.0, 0.0, deep)), tolerance })?, sphere(radius, .{ at: at.minus(v3(0.0, 0.0, deep)), tolerance })?)?
+                plate = cut(plate, ball)?
+                known.push(Known { kind: .Hole { radius, depth: deep, mouth: .Open, floor: .Ball }, at, axis: .Some(down) })
+            }
+            5 => {
+                plate = union(plate, cylinder(radius, deep + 1.0, .{ at: at.minus(v3(0.0, 0.0, 1.0)), tolerance })?)?
+                known.push(Known { kind: .Boss { radius, height: deep }, at, axis: .Some(Z_AXIS) })
+            }
+            6 => {
+                let long = 2.0 * wide + 1.0
+                let tool = extrude(Profile.new(slot_loop(long, radius)?)?, thick, tolerance)?.moved(Affine.shift(at.minus(v3(0.0, 0.0, deep))))?
+                plate = cut(plate, tool)?
+                known.push(Known { kind: .Slot { width: 2.0 * radius, length: long, depth: deep, through: false, open: false }, at, axis: .Some(down) })
+            }
+            _ => {
+                let sides = 3 + field
+                plate = cut(plate, extrude(Profile.new(Loop.polysides(wide, sides)?)?, 3.0 * thick)?.moved(Affine.shift(at.minus(v3(0.0, 0.0, 2.0 * thick))))?)?
+                let across = 2.0 * wide * std.f64.cos(std.f64.PI / sides.to_f64())
+                let shape: OutlineShape = if sides == 4 { .Rectangle { width: across, length: across } } else { .Regular { sides, across } }
+                known.push(Known { kind: .Pocket { shape, depth: thick, through: true }, at, axis: .Some(down) })
+            }
+        }
+    }
+    (plate, known)
+}
+
+test "random plates from a file, turned and scaled, tell what they were built with" (seed: u64) {
+    let r = Rolls { state: seed * 7919 + 17 }
+    let sag = std.f64.pow(10.0, r.between(-2.7, -1.3))
+    let (plate, known) = random_plate(mut r, Tolerance.new(sag, r.between(4.0, 12.0))?)?
+    let k = r.between(0.4, 4.0)
+    let to = Affine.scale(k, k, k).then(Affine.turn(r.between(0.0, 360.0), Axis { through: v3(r.between(-9.0, 9.0), 3.0, 1.0), direction: Direction.new(v3(r.between(-1.0, 1.0), r.between(-1.0, 1.0), 1.0))? }))
+    let read = read_back(plate.moved(to)?)?
+    let found = read.topology()?.features()
+    // each has to be there once, and nothing else
+    let missing = [i for i in 0..known.len() if !found.any({ f => f.is_known(known[i], to, k) })]
+    assert missing == [] && found.len() == known.len()
+}
+
+/// A part with a rounded rim, an open slot, a pocket with round corners and a post with a round foot
+fn mixed_plate() -> Solid fails { ShapeError, FeatureError } {
+    let part = box(80.0, 50.0, 10.0)?
+    let rim = part.edges_at([v3(40.0, 0.0, 10.0), v3(40.0, 50.0, 10.0), v3(0.0, 25.0, 10.0), v3(80.0, 25.0, 10.0),
+        v3(0.0, 0.0, 5.0), v3(80.0, 0.0, 5.0), v3(0.0, 50.0, 5.0), v3(80.0, 50.0, 5.0)])?
+    part = fillet(part, rim, 2.0)?
+    part = cut(part, extrude(Profile.new(slot_loop(20.0, 3.0)?)?, 20.0)?.moved(Affine.turn_z(90.0).then(Affine.shift(v3(20.0, 46.0, -5.0))))?)?
+    part = cut(part, extrude(Profile.new(Loop.rounded_rectangle(16.0, 10.0, 2.0)?)?, 20.0)?.moved(Affine.shift(v3(40.0, 25.0, 6.0)))?)?
+    part = union(part, box(8.0, 8.0, 7.0, .Corner(v3(60.0, 20.0, 8.0)))?)?
+    fillet(part, part.edges_at([v3(64.0, 20.0, 10.0), v3(64.0, 28.0, 10.0), v3(60.0, 24.0, 10.0), v3(68.0, 24.0, 10.0)])?, 1.0)?
+}
+
+/// A plate with round corners and flat strips and cones around its lower rim
+fn beveled_plate() -> Solid fails { ShapeError, FeatureError } {
+    let posts: Vec<Solid> = []
+    let tolerance = Tolerance.new(0.1, 5.0)?
+    for x in [2.0f64, 78.0] { for y in [2.0f64, 48.0] {
+        posts.push(cylinder(2.0, 9.0, .{ at: v3(x, y, 1.0), tolerance })?)
+        posts.push(cone(1.0, 2.0, 1.0, .{ at: v3(x, y, 0.0), tolerance })?)
+    } }
+    hull(posts)?
+}
+
+test "slots, pockets, posts, chains of rounds and chamfers have their sizes" {
+    let part = mixed_plate()?
+    let expected = [
+        "open slot, 6 x 14 mm, through, 10 mm deep, at (20, 44.5, 10) along -z",
+        "pocket, 10 x 16 mm, 4 mm deep, at (40, 25, 10) along -z",
+        "post, 8 x 8 mm, 5 mm high, at (64, 24, 10) along z",
+        "inner round, radius 1 mm, 8.7 mm long, at (59.684, 24, 10.27) along y",
+        "inner round, radius 1 mm, 8.7 mm long, at (64, 19.684, 10.27) along x",
+        "inner round, radius 1 mm, 8.7 mm long, at (64, 28.316, 10.27) along x",
+        "inner round, radius 1 mm, 8.7 mm long, at (68.316, 24, 10.27) along y",
+        "inner round, radius 2 mm, 4 mm long, at (32.586, 20.586, 8) along z",
+        "inner round, radius 2 mm, 4 mm long, at (32.586, 29.414, 8) along z",
+        "round, radius 2 mm, 269.8 mm long, at (40, 0.586, 9.414)",
+        "inner round, radius 2 mm, 4 mm long, at (47.414, 20.586, 8) along z",
+        "inner round, radius 2 mm, 4 mm long, at (47.414, 29.414, 8) along z",
+    ]
+    assert told(part)? == expected
+    assert told(read_back(part)?)? == expected
+    // the strips and the cones between them are one chamfer
+    assert told(read_back(beveled_plate()?)?)? == [
+        "round, radius 2 mm, 9 mm long, at (0.586, 0.586, 5.5) along z",
+        "round, radius 2 mm, 9 mm long, at (0.586, 49.414, 5.5) along z",
+        "round, radius 2 mm, 9 mm long, at (79.414, 0.586, 5.5) along z",
+        "round, radius 2 mm, 9 mm long, at (79.414, 49.414, 5.5) along z",
+        "chamfer, 1.414 mm wide, 253.4 mm long, at (40, 49.5, 0.5)",
+    ]
+}
+
+test "a feature is picked by what it is and where" {
+    let part = box(60.0, 20.0, 5.0)?
+    for x in [10.0f64, 30.0, 50.0] { part = drill(part, .{ at: v3(x, 10.0, 5.0), axis: Z_AXIS.reversed(), radius: 2.1 })? }
+    part = drill(part, .{ at: v3(20.0, 10.0, 5.0), axis: Z_AXIS.reversed(), radius: 1.0, depth: .Some(2.0) })?
+    let t = read_back(part)?.topology()?
+    assert t.find_features(feature_finder().hole())?.count() == 4 && t.find_features(feature_finder().hole().with_radius(2.1))?.count() == 3
+    let small = t.find_feature(feature_finder().hole().blind())?
+    assert small.number() == 1 && t.numbered_feature(1)?.same(small) && small.at().minus(v3(20.0, 10.0, 5.0)).len() < 1e-6
+    assert small.kind() is .Hole { radius, depth, .. } && near(radius, 1.0, 1e-6) && near(depth, 2.0, 1e-6)
+    assert t.nearest_feature(feature_finder().hole().through(), v3(33.0, 9.0, 0.0))?.at().minus(v3(30.0, 10.0, 5.0)).len() < 1e-6
+    assert t.find_feature(feature_finder().at(v3(50.0, 10.0, 5.0)))?.number() == 4
+    assert t.find_features(feature_finder().along(Z_AXIS))?.count() == 4 && t.find_features(feature_finder().along(X_AXIS))? is .None
+    assert t.find_features(feature_finder().within(v3(0.0, 0.0, 0.0), v3(25.0, 20.0, 6.0)))?.count() == 2
+    // the faces of a feature choose them for other operations
+    assert t.find_face(face_finder().with_radius(1.0))?.chosen().triangles_on(t.solid())?.len() > 0
+    let filled = remove_faces(part, part.topology()?.find_feature(feature_finder().hole().blind())?.faces())?
+    assert near(filled.volume(), part.volume() + 2.0 * cylinder(1.0, 1.0)?.volume(), 1e-3)
+    assert (try t.find_feature(feature_finder().slot())).err() == .Some(InspectError.NotFound)
+    assert (try t.find_feature(feature_finder().hole())).err() == .Some(InspectError.Several)
+    assert (try t.numbered_feature(5)).err() == .Some(InspectError.NotFound)
+    // two holes are equally far from a point between them
+    assert (try t.nearest_feature(feature_finder().through(), v3(40.0, 10.0, 5.0))).err() == .Some(InspectError.Several)
+    for bad in [feature_finder().with_radius(-1.0), feature_finder().with_radius(std.f64.NAN), feature_finder().along(X_AXIS, 400.0), feature_finder().at(v3(1e12, 0.0, 0.0))] {
+        assert (try t.find_features(bad)).err() == .Some(InspectError.BadNumber)
+    }
+    assert (try t.nearest_feature(feature_finder(), v3(std.f64.NAN, 0.0, 0.0))).err() == .Some(InspectError.BadNumber)
+}

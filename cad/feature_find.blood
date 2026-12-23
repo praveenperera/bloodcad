@@ -1,0 +1,148 @@
+namespace cad
+
+/// The kinds of feature without their sizes
+@derive(Copy, Eq) enum FeatureName { Hole, Slot, Pocket, Boss, Post, Round, Chamfer, Ball }
+
+enum FeatureRule {
+    Kind(FeatureName)
+    Radius { size: f64, slack: f64 }
+    Along { direction: Direction, degrees: f64 }
+    At { place: V3, slack: f64 }
+    Within(FinderBox)
+    Through(bool)
+}
+
+/// A description of features. Every call narrows it, so all conditions have to hold
+///
+/// `feature_finder().hole().with_radius(2.1)` describes the holes of 4.2 mm. It holds no solid. `Topology.find_features` and
+/// its relatives apply it, and refuse numbers that make no sense
+pub struct FeatureFinder { priv rules: Vec<FeatureRule> }
+
+/// Every feature
+pub fn feature_finder() -> FeatureFinder { FeatureFinder { rules: [] } }
+
+fn FeatureFinder.with(move f: FeatureFinder, move rule: FeatureRule) -> FeatureFinder {
+    f.rules.push(rule)
+    f
+}
+
+/// Round holes
+pub fn FeatureFinder.hole(move f: FeatureFinder) -> FeatureFinder { f.with(.Kind(.Hole)) }
+/// Slots with round ends
+pub fn FeatureFinder.slot(move f: FeatureFinder) -> FeatureFinder { f.with(.Kind(.Slot)) }
+/// Other holes with upright walls
+pub fn FeatureFinder.pocket(move f: FeatureFinder) -> FeatureFinder { f.with(.Kind(.Pocket)) }
+/// Round pins
+pub fn FeatureFinder.boss(move f: FeatureFinder) -> FeatureFinder { f.with(.Kind(.Boss)) }
+/// Other blocks on a flat face
+pub fn FeatureFinder.post(move f: FeatureFinder) -> FeatureFinder { f.with(.Kind(.Post)) }
+/// Rounded edges, inner ones too
+pub fn FeatureFinder.rounded(move f: FeatureFinder) -> FeatureFinder { f.with(.Kind(.Round)) }
+/// Edges that were cut off, inner ones too
+pub fn FeatureFinder.chamfered(move f: FeatureFinder) -> FeatureFinder { f.with(.Kind(.Chamfer)) }
+/// Balls and parts of them
+pub fn FeatureFinder.ball(move f: FeatureFinder) -> FeatureFinder { f.with(.Kind(.Ball)) }
+/// Holes, bosses, rounds, balls and arcs of this radius in mm, and slots of twice that width. Other kinds have none
+///
+/// A coarse file moves a radius by a few thousandths
+pub fn FeatureFinder.with_radius(move f: FeatureFinder, size: f64, slack: f64 = 0.01) -> FeatureFinder { f.with(.Radius { size, slack }) }
+/// Features whose axis runs along `direction` or against it, up to `degrees` off
+pub fn FeatureFinder.along(move f: FeatureFinder, direction: Direction, degrees: f64 = 0.1) -> FeatureFinder { f.with(.Along { direction, degrees }) }
+/// Features at a place, as `Feature.at` gives it
+pub fn FeatureFinder.at(move f: FeatureFinder, place: V3, slack: f64 = 0.01) -> FeatureFinder { f.with(.At { place, slack }) }
+/// Features whose place lies in a box, given by any two opposite corners
+pub fn FeatureFinder.within(move f: FeatureFinder, a: V3, b: V3) -> FeatureFinder { f.with(.Within(FinderBox { a, b })) }
+/// Holes, slots and pockets that go through the part
+pub fn FeatureFinder.through(move f: FeatureFinder) -> FeatureFinder { f.with(.Through(true)) }
+/// Holes, slots and pockets with a floor
+pub fn FeatureFinder.blind(move f: FeatureFinder) -> FeatureFinder { f.with(.Through(false)) }
+
+fn FeatureKind.name(k: FeatureKind) -> Option<FeatureName> {
+    match k {
+        .Hole { .. } => .Some(.Hole)
+        .Slot { .. } => .Some(.Slot)
+        .Pocket { .. } => .Some(.Pocket)
+        .Boss { .. } => .Some(.Boss)
+        .Post { .. } => .Some(.Post)
+        .Round { .. } => .Some(.Round)
+        .Chamfer { .. } => .Some(.Chamfer)
+        .Ball { .. } => .Some(.Ball)
+        .Cone { .. } | .Ring { .. } | .Arc { .. } => .None
+    }
+}
+
+fn FeatureKind.size(k: FeatureKind) -> Option<f64> {
+    match k {
+        .Hole { radius, .. } | .Boss { radius, .. } | .Round { radius, .. } | .Ball { radius, .. } | .Arc { radius, .. } => .Some(radius)
+        .Slot { width, .. } => .Some(width / 2.0)
+        .Pocket { .. } | .Post { .. } | .Chamfer { .. } | .Cone { .. } | .Ring { .. } => .None
+    }
+}
+
+fn FeatureKind.goes_through(k: FeatureKind) -> Option<bool> {
+    match k {
+        .Hole { mouth, floor, .. } => .Some(mouth.is_open() && floor.is_open())
+        .Slot { through, .. } | .Pocket { through, .. } => .Some(through)
+        _ => .None
+    }
+}
+
+fn FeatureFinder.check(f: FeatureFinder) fails { InspectError } {
+    for rule in f.rules {
+        let good = match rule {
+            .Kind(_) | .Through(_) => true
+            .Radius { size, slack } => finder_size(size) && finder_size(slack)
+            .Along { degrees, .. } => finder_angle(degrees)
+            .At { place, slack } => place.in_reach() && finder_size(slack)
+            .Within(box) => box.a.in_reach() && box.b.in_reach()
+        }
+        if !good { fail .BadNumber }
+    }
+}
+
+fn FeatureFinder.fits(f: FeatureFinder, x: Feature) -> bool {
+    f.rules.all { rule => match rule {
+        .Kind(name) => x.kind.name() == .Some(name)
+        .Radius { size, slack } => x.kind.size() is .Some(r) && (r - size).abs() <= slack
+        .Along { direction, degrees } => x.axis is .Some(d) && {
+            let off = angle_between(d.v, direction.v) * 180.0 / std.f64.PI
+            off.min(180.0 - off) <= degrees
+        }
+        .At { place, slack } => x.at.minus(place).len() <= slack
+        .Within(box) => box.holds(x.at)
+        .Through(yes) => x.kind.goes_through() == .Some(yes)
+    } }
+}
+
+/// The features that fit, in the order of `features`
+pub fn Topology.find_features(t: Topology, finder: FeatureFinder) -> Found<Feature> fails { InspectError } {
+    finder.check()?
+    let all: Vec<Feature> = []
+    for f in move t.features() { if finder.fits(f) { all.push(f) } }
+    gathered(all)
+}
+
+/// The only feature that fits. Fails with `NotFound` or `Several`
+pub fn Topology.find_feature(t: Topology, finder: FeatureFinder) -> Feature fails { InspectError } { t.find_features(finder)?.one()? }
+
+/// The feature that fits and whose place is closest to `place`. Fails with `Several` when two are equally close
+///
+/// The place of a hole is the middle of its mouth, so a point that was read off a picture leads to it
+pub fn Topology.nearest_feature(t: Topology, finder: FeatureFinder, place: V3) -> Feature fails { InspectError } {
+    if !place.in_reach() { fail .BadNumber }
+    let all = t.find_features(finder)?.all()?
+    let (best, next): (u64, f64) = (0, std.f64.INFINITY)
+    for i in 1..all.len() {
+        let (gap, old) = (all[i].at.minus(place).len(), all[best].at.minus(place).len())
+        if gap < old { best = i }
+        next = next.min(gap.max(old))
+    }
+    if next - all[best].at.minus(place).len() <= FINDER_PLACE { fail .Several }
+    all[best].clone()
+}
+
+/// The feature with a number of the list, from 1. Fails with `NotFound`
+pub fn Topology.numbered_feature(t: Topology, number: u64) -> Feature fails { InspectError } {
+    for f in move t.features() { if f.number == number { return f } }
+    fail .NotFound
+}

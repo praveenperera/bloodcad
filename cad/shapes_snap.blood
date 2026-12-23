@@ -77,8 +77,10 @@ fn Surface.upright(s: Surface) -> Surface {
 }
 
 fn Direction.upward(d: Direction) -> Direction {
-    let main = d.nearest_world().v
-    if main.x + main.y + main.z < 0.0 { d.reversed() } else { d }
+    let most = d.v.x.abs().max(d.v.y.abs()).max(d.v.z.abs()) - 1e-3
+    // the last digits do not decide between two axes at 45 degrees
+    let main = if d.v.z.abs() >= most { d.v.z } else if d.v.y.abs() >= most { d.v.y } else { d.v.x }
+    if main < 0.0 { d.reversed() } else { d }
 }
 
 fn Direction.nearest_world(d: Direction) -> Direction {

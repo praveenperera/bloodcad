@@ -33,6 +33,26 @@ fn Solid.surfaces_shown(s: Solid, noise: f64) -> Vec<ShapeFace> {
     out
 }
 
+/// The pieces of some triangles that hang together, in the order of their first triangle
+fn Solid.pieces_of(s: Solid, triangles: [u64]) -> Vec<Vec<u64>> {
+    let left: Set<u64> = Set.new()
+    for t in triangles { left.insert(t) }
+    let out: Vec<Vec<u64>> = []
+    for seed in triangles {
+        if !left.remove(seed) { continue }
+        let piece: Vec<u64> = [seed]
+        let next: u64 = 0
+        while next < piece.len() {
+            let t = piece[next]
+            next += 1
+            for h in (3 * t)..(3 * t + 3) { if left.remove(s.pair[h] / 3) { piece.push(s.pair[h] / 3) } }
+        }
+        piece.sort()
+        out.push(piece)
+    }
+    out
+}
+
 fn Solid.unknown_in(s: Solid, net: ShapeNet, members: [u64]) -> Vec<u64> {
     let out: Vec<u64> = []
     for i in members { for t in net.patches[i].triangles { if s.is_unknown(t) { out.push(t) } } }
