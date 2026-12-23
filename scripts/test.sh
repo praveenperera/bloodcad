@@ -35,6 +35,11 @@ cases_mechanisms() { $node verify/cases.ts out/cases --only mechanisms; }
 cases_others() { $node verify/cases.ts out/cases --without mechanisms; }
 ledger() { $node verify/ledger.ts out/blood-map.json; }
 faults() { $node --test verify/faults.test.ts; }
+# the examples in the guide are the ones that a test builds
+joint_examples() {
+  sed -n "/^\`\`\`blood\$/,/^\`\`\`\$/p" docs/joints.md | grep -v "^\`\`\`\|^\$" > out/test/shown
+  sed 1d stress/joint_examples_tests.blood | grep -v "^\$" | cmp - out/test/shown || { echo "docs/joints.md shows other examples than stress/joint_examples_tests.blood"; return 1; }
+}
 ladder_types() { verify/node_modules/.bin/tsc -p verify/ladder; }
 ladder() { $node verify/ladder/test.ts; }
 
@@ -55,7 +60,7 @@ run() {
 all=
 # the checks of a part, which the report below expects
 expect() { all="$all $*"; }
-if [ "$library" ]; then expect compiler units markers; fi
+if [ "$library" ]; then expect compiler units markers joint_examples; fi
 if [ "$programs" ]; then
   expect build_cases programs print_programs view_programs package_outside print_files pictures kit_starter agents_guide
   expect bassinet_160 bassinet_170 bassinet_brepjs types cases_mechanisms cases_others ledger faults
@@ -67,7 +72,7 @@ if [ "$library" ]; then run compiler; fi
 if [ "$programs" ]; then run build_cases programs print_programs view_programs; fi
 # only checks without the compiler run beside the tests, and at most four of them, because other
 # work may share the machine
-if [ "$library" ]; then run units markers & fi
+if [ "$library" ]; then run units markers joint_examples & fi
 if [ "$programs" ]; then
   run bassinet_170 pictures bassinet_brepjs types kit_starter &
   run bassinet_160 print_files cases_others &
