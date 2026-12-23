@@ -194,7 +194,8 @@ hook that is too narrow for its wire (`TightBend`).
   seconds and works on several threads, as a [blend](fields.md#smooth-joins) does
 
 Refused: an arm that starts in a narrower one, and rounds that leave less than four
-fifths of the wall (`TooLarge`), and an arm that does not reach the others (`Missed`).
+fifths of the wall (`TooLarge`), an arm that does not reach the others (`Missed`), and an
+open end that stays inside the wall of another arm (`Buried`).
 
 ## Springs, handles and pipes to copy
 

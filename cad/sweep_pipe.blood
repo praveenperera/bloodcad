@@ -50,7 +50,7 @@ fn near_path(points: [V3], p: V3) -> NearPath {
 /// meet in a ball as wide as the widest one.
 ///
 /// Fails with `Missed` if an arm does not reach the others, and with `TooLarge` if one is wider than the arm
-/// that it starts in
+/// that it starts in. An open end that does not get out of the wall of another arm fails with `Buried`
 pub fn branched_pipe(arms: [PipeArm], options: PipeOptions) -> Solid fails { FeatureError } {
     let parts = pipe_parts(arms, options)?
     opened(join_checked(parts.outsides)?, join_checked(parts.insides)?)?
@@ -71,8 +71,8 @@ pub fn rounded_branched_pipe(arms: [PipeArm], radius: f64, options: PipeOptions)
 needs { std.tasks.Tasks } fails { FeatureError, ImplicitError } {
     if !(radius > SPECK && radius <= REACH) { fail FeatureError.BadSize }
     let parts = pipe_parts(arms, options)?
-    let outside = blend_row(parts.outsides, parts.balls, radius)?
-    let made = opened(outside, blend_row(parts.insides, parts.balls, radius + options.wall)?)?
+    let outside = blend_row(parts.outsides, parts.balls, radius, options.tolerance)?
+    let made = opened(outside, blend_row(parts.insides, parts.balls, radius + options.wall, options.tolerance)?)?
     // it can only refuse an angle, and the usual one is right
     let thinnest = made.thinnest_wall() catch { _ => fail FeatureError.BadAngle }
     if thinnest is .Some(least) && least.size < PIPE_WALL_LEFT * options.wall { fail FeatureError.TooLarge }
@@ -81,9 +81,12 @@ needs { std.tasks.Tasks } fails { FeatureError, ImplicitError } {
 
 /// Joins solids one after another, with blends. The balls take part in the first step, since their seams
 /// are no crotches
-fn blend_row(solids: [Solid], balls: u64, radius: f64) -> Solid needs { std.tasks.Tasks } fails { FeatureError, ImplicitError } {
+fn blend_row(solids: [Solid], balls: u64, radius: f64, tolerance: Tolerance) -> Solid needs { std.tasks.Tasks } fails { FeatureError, ImplicitError } {
     let whole = join_checked(solids[0..=balls])?
-    for i in (balls + 1)..solids.len() { whole = blend(whole, solids[i], radius)? }
+    // a straight cell strays from a round by an eighth of its square over the radius. Half of the tolerance is
+    // for that, and small rounds along wide pipes would take many times longer with the cells that `blend` picks
+    let cell = std.f64.clamp((4.0 * radius * tolerance.chord).sqrt(), radius / 10.0, radius / 5.0)
+    for i in (balls + 1)..solids.len() { whole = blend(whole, solids[i], radius, .Some(cell))? }
     whole
 }
 
@@ -144,6 +147,13 @@ fn pipe_parts(arms: [PipeArm], options: PipeOptions) -> PipeParts fails { Featur
         outsides.push(sweep(core(try disc(a.bore / 2.0 + wall))?, a.path, .{ tolerance })?)
         insides.push(sweep(core(try disc(a.bore / 2.0))?, a.longer(ends[i], wall.min(1.0))?, .{ tolerance })?)
     }
+    // an end that does not get through the wall of another arm would be a passage without an opening
+    for i in 0..arms.len() {
+        for last in [false, true] {
+            if if last { ends[i].last } else { ends[i].first } { continue }
+            for p in arms[i].rim(last, wall.min(1.0)) { for o in outsides { if o.winding_at(p).abs() > 0.5 { fail .Buried } } }
+        }
+    }
     PipeParts { outsides, insides, balls: balls.len() }
 }
 
@@ -163,6 +173,20 @@ fn PipeArm.longer(a: PipeArm, ends: ArmEnds, by: f64) -> Wire fails { FeatureErr
 fn PipeArm.way_in(a: PipeArm, last: bool) -> V3 {
     let c = a.path.curves
     if last { c[c.len() - 1].velocity(1.0).unit().times(-1.0) } else { c[0].velocity(0.0).unit() }
+}
+
+/// Points around the passage at one of its ends, or this far beyond it
+fn PipeArm.rim(a: PipeArm, last: bool, beyond: f64) -> Vec<V3> {
+    let way = a.way_in(last)
+    let at = (if last { a.path.last_place() } else { a.path.first_place() }).minus(way.times(beyond))
+    let side = way.cross(if way.z.abs() < 0.9 { v3(0.0, 0.0, 1.0) } else { v3(1.0, 0.0, 0.0) }).unit()
+    let up = way.cross(side)
+    let out: Vec<V3> = []
+    for t in 0u64..24 {
+        let (s, c) = std.f64.sin_cos(t.to_f64() / 24.0 * std.f64.TAU)
+        out.push(at.plus(side.times(c * a.bore / 2.0)).plus(up.times(s * a.bore / 2.0)))
+    }
+    out
 }
 
 /// An end joins another arm if it lies in its passage. Two arms that start in one place and run the same way
@@ -185,13 +209,7 @@ fn arm_ends(arms: [PipeArm], lines: [Vec<V3>], i: u64) -> ArmEnds {
 
 /// Whether the flat end of an arm lies in the passages of arms that go past it
 fn is_covered(arms: [PipeArm], lines: [Vec<V3>], i: u64, last: bool) -> bool {
-    let at = if last { arms[i].path.last_place() } else { arms[i].path.first_place() }
-    let way = arms[i].way_in(last)
-    let side = way.cross(if way.z.abs() < 0.9 { v3(0.0, 0.0, 1.0) } else { v3(1.0, 0.0, 0.0) }).unit()
-    let up = way.cross(side)
-    for t in 0u64..24 {
-        let (s, c) = std.f64.sin_cos(t.to_f64() / 24.0 * std.f64.TAU)
-        let p = at.plus(side.times(c * arms[i].bore / 2.0)).plus(up.times(s * arms[i].bore / 2.0))
+    for p in arms[i].rim(last, 0.0) {
         let inside = false
         for k in 0..arms.len() {
             if k == i { continue }

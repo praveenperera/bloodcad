@@ -65,6 +65,13 @@ test "a manifold has an opening for every arm" {
 }
 
 test "arms that do not make one pipe are refused" {
+    // a branch that ends inside the ball or the wall of another arm would have no opening
+    let inlet = PipeArm { path: Wire.line(v3(0.0, 0.0, -30.0), ORIGIN)?, bore: 20.0 }
+    assert declined(try branched_pipe([inlet, .{ path: Wire.line(ORIGIN, v3(3.0, 0.0, 3.0))?, bore: 10.0 }], .{ wall: 2.0 })) == .Some(.Buried)
+    let through = PipeArm { path: Wire.line(v3(-30.0, 0.0, 0.0), v3(30.0, 0.0, 0.0))?, bore: 20.0 }
+    assert declined(try branched_pipe([through.clone(), .{ path: Wire.line(ORIGIN, v3(0.0, 0.0, 10.5))?, bore: 10.0 }], .{ wall: 2.0 })) == .Some(.Buried)
+    let short = branched_pipe([through, .{ path: Wire.line(ORIGIN, v3(0.0, 0.0, 12.5))?, bore: 10.0 }], .{ wall: 2.0 })?
+    assert short.euler() == -2
     let run = PipeArm { path: Wire.line(v3(-40.0, 0.0, 0.0), v3(40.0, 0.0, 0.0))?, bore: 12.0 }
     let wide = PipeArm { path: Wire.line(ORIGIN, v3(0.0, 0.0, 40.0))?, bore: 20.0 }
     let apart = PipeArm { path: Wire.line(v3(0.0, 30.0, 0.0), v3(0.0, 30.0, 40.0))?, bore: 10.0 }
@@ -131,7 +138,7 @@ fn blunt(arms: [PipeArm], radius: f64) -> Option<FeatureError> needs { std.tasks
 test "a round without a size or without room is refused" {
     provide { std.tasks.PoolTasks } {
         for radius in [0.0f64, -3.0, std.f64.NAN] { assert blunt(fork(30.0)?, radius)? == .Some(.BadSize) }
-        // the passages are only 2 mm apart where they end, so there is no room for two walls and a round
-        assert blunt(fork(12.0)?, 12.0)? == .Some(.TooLarge)
+        // the passages are only 5 mm apart where they end, so there is no room for two walls and a round
+        assert blunt(fork(15.0)?, 12.0)? == .Some(.TooLarge)
     }
 }

@@ -33,7 +33,7 @@ namespace cad
     /// The axis of a hole leaves the solid at the mouth. Reverse the axis
     Backwards
     /// The mouth of a hole lies inside the solid, or the axis runs along the surface there. Put the mouth where
-    /// the drill enters
+    /// the drill enters. For a pipe, an open end lies inside another arm, so its own arm has to be longer
     Buried
     /// A path bends too tightly for the outline that follows it. All in mm
     ///
