@@ -101,7 +101,16 @@ fn Mesh.placed(m: Mesh, by: [f64]) -> Vec<Point> requires by.len == 12 {
     /// Triangle pairs of one surface that lie on each other. A wall or gap thinner than the file can
     /// show looks the same
     pub folded: u64
+    /// Triangle pairs of two surfaces that have a wall without thickness between them, such as a cavity that
+    /// reaches the outer face. Bodies that touch each other do not count
+    pub skins: u64
+    /// The middle of the widest place of such a wall
+    pub skin_at: Option<Point>
     pub parts: u64
+    /// Closed surfaces that face outward, each of which is a solid of its own. Two that meet at a corner count as two
+    pub pieces: u64
+    /// Surfaces that face inward, around a sealed hollow
+    pub hollows: u64
     /// Points - edges + triangles
     pub euler: i64
     pub volume: f64
@@ -109,7 +118,20 @@ fn Mesh.placed(m: Mesh, by: [f64]) -> Vec<Point> requires by.len == 12 {
     pub high: Point
 }
 
-pub fn Report.is_clean(r: Report) -> bool { r.bad_edges == 0 && r.flat == 0 && r.crossing == 0 && r.folded == 0 && r.volume > 0.0 }
+pub fn Report.is_clean(r: Report) -> bool { r.bad_edges == 0 && r.flat == 0 && r.crossing == 0 && r.folded == 0 && r.skins == 0 && r.volume > 0.0 }
+
+/// What keeps a file from being clean, with the number of each kind. Empty for a clean one
+fn Report.troubles(r: Report) -> str {
+    let out: Vec<str> = []
+    if r.bad_edges > 0 { out.push("it is not closed, with ${r.bad_edges} edges that do not join two triangles") }
+    if r.flat > 0 { out.push("${r.flat} of its triangles are flat") }
+    if r.crossing > 0 { out.push("${r.crossing} pairs of its triangles cross") }
+    if r.folded > 0 { out.push("${r.folded} pairs of its triangles lie folded onto each other") }
+    if r.skins > 0 { out.push("${r.skins} pairs of its triangles have a wall without thickness between them") }
+    // the volume of an open surface says nothing
+    if r.bad_edges == 0 && !(r.volume > 0.0) { out.push("it is inside out") }
+    std.text.join(out, ", ")
+}
 
 /// Checks a file with all processor cores
 pub fn Mesh.report(m: Mesh) -> Report needs { std.tasks.Tasks } {
@@ -156,15 +178,19 @@ fn Mesh.summary(m: Mesh, surface: [u64], contacts: [Contacts]) -> Report {
     let sides: Map<(u64, u64), u64> = Map.new()
     let flat: u64 = 0
     let six = 0.0
+    // six times the volume of each surface, measured from a point on it, which keeps a small one far away accurate
+    let volumes: Vec<f64> = Vec.filled(m.triangles.len(), 0.0)
     let first = m.triangles[0]
     let low = first.low
     let high = first.high
     let parent: Vec<u64> = Vec.from_fn<u64>(m.corners) { i => i }
-    for t in m.triangles() {
+    for i in 0..m.triangles.len() {
+        let t = m.triangles[i]
         let u = t.at[1].minus(t.at[0])
         let v = t.at[2].minus(t.at[0])
         if u.cross(v).len() == 0.0 { flat += 1 }
         six += t.at[0].minus(first.low).dot(u.cross(v))
+        volumes[surface[i]] += t.at[0].minus(m.triangles[surface[i]].at[0]).dot(u.cross(v))
         low = Point { x: low.x.min(t.low.x), y: low.y.min(t.low.y), z: low.z.min(t.low.z) }
         high = Point { x: high.x.max(t.high.x), y: high.y.max(t.high.y), z: high.z.max(t.high.z) }
         for k in 0..3 {
@@ -185,16 +211,23 @@ fn Mesh.summary(m: Mesh, surface: [u64], contacts: [Contacts]) -> Report {
     }
     let parts: u64 = 0
     for i in 0..m.corners { if parent[i] == i { parts += 1 } }
+    let (pieces, hollows): (u64, u64) = (0, 0)
+    for i in 0..surface.len() { if surface[i] == i { if volumes[i] > 0.0 { pieces += 1 } else { hollows += 1 } } }
     // what one surface does says nothing about another one
     let on_surface: Vec<Contacts> = Vec.filled(m.triangles.len(), Contacts.none())
     for i in 0..contacts.len() { on_surface[surface[i]] = on_surface[surface[i]].plus(contacts[i]) }
-    let (crossing, folded): (u64, u64) = (0, 0)
+    let (crossing, folded, skins): (u64, u64, u64) = (0, 0, 0)
+    let widest = Patch.none()
     for c in on_surface {
         crossing += c.crossing
         folded += c.folded()
+        if c.skin.width() > WIDE {
+            skins += c.skins
+            widest = widest.plus(c.skin)
+        }
     }
     Report {
-        triangles: m.triangles.len(), bad_edges: bad, flat, crossing, folded, parts,
+        triangles: m.triangles.len(), bad_edges: bad, flat, crossing, folded, skins, skin_at: if skins > 0 { .Some(widest.middle) } else { .None }, parts, pieces, hollows,
         euler: m.corners.to_i64() - edges.to_i64() + m.triangles.len().to_i64(), volume: six / 6.0, low, high,
     }
 }
@@ -223,19 +256,20 @@ fn grain_of(corners: [Point]) -> f64 {
     DEEP.max(far / 8_388_608.0)
 }
 
-/// Prints the corners of crossing and folded pairs, for finding out where a mesh goes wrong
+/// Prints the corners of crossing and folded pairs, and of walls without thickness, for finding out where a mesh goes wrong
 pub fn Mesh.explain(m: Mesh, most: u64) -> str {
     let out = ""
     let shown: u64 = 0
     let surface = m.surfaces()
+    let tree = Tree.new(m.triangles)
     for i in 0..m.triangles.len() {
-        for j in (i + 1)..m.triangles.len() {
-            let a = m.triangles[i]
+        let a = m.triangles[i]
+        for j in tree.beside(i) {
             let b = m.triangles[j]
             let deep = a.grain(b)
-            if a.low.x - deep > b.high.x || b.low.x - deep > a.high.x || a.low.y - deep > b.high.y || b.low.y - deep > a.high.y
-                || a.low.z - deep > b.high.z || b.low.z - deep > a.high.z { continue }
-            let kind = if a.pierced_by(b, deep) || b.pierced_by(a, deep) { "crossing" } else if surface[i] != surface[j] { "" } else {
+            let kind = if a.pierced_by(b, deep) || b.pierced_by(a, deep) { "crossing" } else if surface[i] != surface[j] {
+                if tree.skin(a, b, deep) is .Some(p) { "a wall without thickness at ${fixed(p.middle.x, 3)}, ${fixed(p.middle.y, 3)}, ${fixed(p.middle.z, 3)}" } else { "" }
+            } else {
                 match a.contact(b, deep) {
                     .Fold => "folded"
                     .Turned(_) => "folded behind a needle"

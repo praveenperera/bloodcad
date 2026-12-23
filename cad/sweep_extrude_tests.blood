@@ -90,3 +90,16 @@ test "lofts join different outlines, end in tips and run smoothly" {
     let holed = Profile.with_holes(Loop.rectangle(6.0, 6.0)?, [Loop.circle(1.0)?])?
     assert declined(try loft_shaped([Section.at_height(square.clone(), 0.0), Section.at_height(holed, 5.0)])) == .Some(.Mismatch)
 }
+
+test "a thin strip shrinks and joins sections as it does in a plain extrusion" {
+    // 0.003 mm of wall, less than the chord of its curves
+    let strip = Profile.with_holes(Loop.circle(5.0)?, [Loop.circle(4.997)?.moved(Affine2.turn(3.0))?])?
+    let plain = strip.area() * 10.0
+    // area falls with the square of the size, so 7/12 of the plain volume is left
+    let narrow = extrude_shaped(strip, 10.0, .{ end_scale: 0.5 })?
+    assert sound(narrow) && near(narrow.volume(), plain * 7.0 / 12.0, 0.01 * plain)
+    let joined = loft_shaped([Section.at_height(strip.clone(), 0.0), Section.at_height(strip.clone(), 4.0), Section.at_height(strip.clone(), 10.0)], .{ ruled: false })?
+    assert sound(joined) && near(joined.volume(), plain, 0.01 * plain)
+    // between two steps of a twist the walls bulge by more than the strip is thick
+    assert (try extrude_shaped(strip, 10.0, .{ twist: 90.0 })).err() == .Some(FeatureError.Tangled)
+}

@@ -18,11 +18,13 @@ namespace stress
     Echo
     /// Tiny and huge shapes, and shapes far from the origin
     Scale
+    /// Blocks that meet in one corner from all sides, against others that miss them by almost nothing
+    Corner
 }
 
-const FAMILIES: [(str, Family); 8] = [
+const FAMILIES: [(str, Family); 9] = [
     ("mixed", .Mixed), ("turned-grid", .TurnedGrid), ("nearly-flush", .NearlyFlush), ("touching", .Touching),
-    ("thin", .Thin), ("curved", .Curved), ("echo", .Echo), ("scale", .Scale),
+    ("thin", .Thin), ("curved", .Curved), ("echo", .Echo), ("scale", .Scale), ("corner", .Corner),
 ]
 
 struct Case { p: cad.Solid, q: cad.Solid }
@@ -97,7 +99,30 @@ fn build(family: Family, seed: u64) -> Case fails { cad.ShapeError } {
             let q = some_shape(mut d)?.moved(d.turn().then(cad.Affine.shift(d.shift(4.0))))?
             Case { p: p.moved(grow)?, q: q.moved(grow)? }
         }
+        .Corner => {
+            let p = cells(MANY_SIDED[d.pick(MANY_SIDED.len())], cad.ORIGIN)?
+            let miss = cad.v3(d.sign() * d.tiny(-8.0, -5.5), d.sign() * d.tiny(-8.0, -5.5), d.sign() * d.tiny(-8.0, -5.5))
+            let q = cells(1 + d.pick(255), miss)?
+            // straight blocks have exact planes, and turned ones only nearly
+            if d.pick(2) == 0 { Case { p, q } } else { Case { p: p.moved(around)?, q: q.moved(around)? } }
+        }
     }
+}
+
+/// The fillings of the eight cells around a point where they leave no way out of their corner
+const MANY_SIDED: [u64; 8] = [118, 124, 185, 188, 217, 218, 229, 230]
+
+/// The cells of 1 mm around a point whose bits are set. Bits 1, 2 and 4 of a cell's number pick its side
+fn cells(full: u64, by: cad.V3) -> cad.Solid fails { cad.ShapeError } {
+    let all: Option<cad.Solid> = .None
+    for k in 0u64..8 {
+        if full >> k & 1 == 0 { continue }
+        let at = cad.v3((k & 1).to_f64() - 0.5, (k >> 1 & 1).to_f64() - 0.5, (k >> 2 & 1).to_f64() - 0.5)
+        let next = block_at(cad.v3(1.0, 1.0, 1.0), at.plus(by))?
+        all = .Some(match all { .Some(s) => cad.union(s, next)?, .None => next })
+    }
+    let .Some(s) = all else { fail .Nothing }
+    s
 }
 
 fn Dice.sign(mut d: Dice) -> f64 { if d.pick(2) == 0 { 1.0 } else { -1.0 } }

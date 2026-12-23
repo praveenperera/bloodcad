@@ -30,21 +30,25 @@ priv fn cut(text: str) -> str { if text.len() <= 64 { text.clone() } else { "${t
 /// The id as text
 pub fn PartId.text(id: PartId) -> str { id.text.clone() }
 
-/// Material in one piece of a part, such as raised letters in another color
-pub struct Body { priv id: PartId, priv mesh: Mesh, priv material: Option<Material>, priv faces: Vec<Faces> }
+/// The material of a part that has one filament, such as raised letters in another color
+pub struct Body { priv id: PartId, priv mesh: Mesh, priv material: Option<Material>, priv faces: Vec<Faces>, priv pieces: Option<u64> }
 
 /// Triangles next to each other in the list of a mesh that have another filament than the body
 struct Faces { material: Material, first: u64, count: u64 }
 
-/// `mesh` lies where it belongs in the part. Without a material, OrcaSlicer uses the filament of the part
-pub fn Body.new(move id: PartId, move mesh: Mesh, move material: Option<Material> = .None) -> Body { Body { id, mesh, material, faces: [] } }
+/// `mesh` lies where it belongs in the part. Without a material, OrcaSlicer uses the filament of the part.
+/// `pieces` is how many separate solids the mesh should have, which goes into `parts.json` and is not looked at
+/// here. `check` compares it. Without it, one of several bodies may have any number, and a body that is alone has 1
+pub fn Body.new(move id: PartId, move mesh: Mesh, move material: Option<Material> = .None, pieces: Option<u64> = .None) -> Body {
+    Body { id, mesh, material, faces: [], pieces }
+}
 
 /// A body from a solid with colors, each of which needs a filament with the same color in `filaments`
 ///
 /// The color of the whole solid gives the filament of the body, and faces with a color of their own have
 /// another one. Where the solid has no color, every face needs one, and the body has the filament of the
-/// largest area. The triangles of the mesh are sorted by their filament
-pub fn Body.painted(move id: PartId, shape: cad.Painted, filaments: [Material]) -> Body fails { Error } {
+/// largest area. The triangles of the mesh are sorted by their filament. `pieces` means the same as in `Body.new`
+pub fn Body.painted(move id: PartId, shape: cad.Painted, filaments: [Material], pieces: Option<u64> = .None) -> Body fails { Error } {
     let name = "body \"${id.text}\""
     let solid = shape.solid()
     let (at, c) = (solid.points(), solid.corners())
@@ -73,7 +77,7 @@ pub fn Body.painted(move id: PartId, shape: cad.Painted, filaments: [Material]) 
     }
     let points: Vec<Point> = [Point { x: p.x, y: p.y, z: p.z } for p in at]
     let read = traced(points, triangles) catch { Error { kind, reason, .. } => fail problem(kind, name, reason) }
-    Body.faced(id, read, .Some(filaments[main].clone()), faces)?
+    Body.faced(id, read, .Some(filaments[main].clone()), faces, pieces)?
 }
 /// The place in the list of the filament with a color
 priv fn filament_of(color: cad.Color, filaments: [Material], name: str) -> u64 fails { Error } {
@@ -81,7 +85,7 @@ priv fn filament_of(color: cad.Color, filaments: [Material], name: str) -> u64 f
     fail problem(.BadMaterial, name, "it has faces in ${color.to_hex()}, and no filament in the list has this color")
 }
 /// Checks the faces, whose numbers count all triangles that the mesh was made from
-fn Body.faced(move id: PartId, move read: Traced, move material: Option<Material>, faces: [Faces]) -> Body fails { Error } {
+fn Body.faced(move id: PartId, move read: Traced, move material: Option<Material>, faces: [Faces], pieces: Option<u64>) -> Body fails { Error } {
     let name = "body \"${id.text}\""
     let Traced { mesh, kept, of } = move read
     let found: Vec<Faces> = []
@@ -98,7 +102,7 @@ fn Body.faced(move id: PartId, move read: Traced, move material: Option<Material
     // the 3MF standard wants a color for the whole object once a triangle has one
     let bare = !(material is .Some(m) && m.color.is_some()) || found.any { f => f.material.color.is_none() }
     if !found.is_empty() && bare { fail problem(.BadMaterial, name, "a body with several filaments needs a color for each") }
-    Body { id, mesh, material, faces: found }
+    Body { id, mesh, material, faces: found, pieces }
 }
 /// The id, which is unique in the part
 pub fn Body.id(b: Body) -> str { b.id.text.clone() }
@@ -106,6 +110,8 @@ pub fn Body.id(b: Body) -> str { b.id.text.clone() }
 pub fn Body.mesh(b: Body) -> view Mesh { b.mesh }
 /// The filament, if it has a slot
 pub fn Body.material(b: Body) -> Option<Material> { b.material.clone() }
+/// How many separate solids the mesh should have, if its maker said so
+pub fn Body.pieces(b: Body) -> Option<u64> { b.pieces }
 /// The filament of each triangle of the mesh: that of its face, or that of the body
 pub fn Body.triangle_materials(b: Body) -> Vec<Option<Material>> {
     let out: Vec<Option<Material>> = Vec.filled(b.mesh.triangles.len(), b.material.clone())
@@ -123,9 +129,10 @@ const SLACK: f64 = 0.001
 ///
 /// `on_plate` puts it on its plate, where x = y = 0 is the middle of the bed. It may turn around the z axis
 /// and move sideways. `in_assembly` puts it in its place in the finished object. Keep the meaning of the
-/// mesh's origin when sizes change, since slicers use it to exchange a mesh in a saved project
-pub fn Part.new(move id: PartId, move mesh: Mesh, on_plate: Pose, in_assembly: Pose, move material: Option<Material> = .None) -> Part fails { Error } {
-    let bodies: Vec<Body> = [Body.new(id.clone(), mesh, material)]
+/// mesh's origin when sizes change, since slicers use it to exchange a mesh in a saved project. A part that prints
+/// linked in one go, such as a hinge, has several `pieces`, and `check` refuses any other number
+pub fn Part.new(move id: PartId, move mesh: Mesh, on_plate: Pose, in_assembly: Pose, move material: Option<Material> = .None, pieces: u64 = 1) -> Part fails { Error } {
+    let bodies: Vec<Body> = [Body.new(id.clone(), mesh, material, .Some(pieces))]
     Part.of_bodies(id, bodies, on_plate, in_assembly)?
 }
 
@@ -140,6 +147,7 @@ pub fn Part.of_bodies(move id: PartId, move bodies: Vec<Body>, on_plate: Pose, i
     let low = std.f64.INFINITY
     for i in 0..bodies.len() {
         low = std.f64.min(low, bodies[i].mesh.bounds().low.z)
+        if bodies[i].pieces == .Some(0) { fail problem(.BadProject, name, "the mesh of its body \"${bodies[i].id.text}\" should have 0 pieces, and needs at least 1") }
         for j in 0..i { if bodies[i].id.text == bodies[j].id.text { fail problem(.BadProject, name, "two of its bodies are called \"${bodies[i].id.text}\"") } }
     }
     if low.abs() > SLACK { fail problem(.BadPlacement, name, "its underside is at z = ${short(low)} mm in place of 0") }

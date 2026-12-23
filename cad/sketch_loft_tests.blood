@@ -233,3 +233,94 @@ test "places pair up by the smallest sum of squares" {
     let one = [ORIGIN]
     assert pair_up(grid, one, { _, _ => true }) is .None
 }
+
+/// A 20 mm plate with 2 mm square holes at these places, turned by `degrees`
+fn holed_plate(places: [V2], degrees: f64, height: f64) -> Sheet fails { DrawingError, ShapeError } {
+    let plate = drawing_plate(20.0, 20.0)?
+    for p in places { plate = plate.cut(drawing_plate(2.0, 2.0)?.moved(Affine2.shift(p.x, p.y))?)? }
+    sheet_at(plate.moved(Affine2.turn(degrees))?, height)?
+}
+
+/// Halfway up from a place to where it is after a turn
+fn halfway(p: V2, degrees: f64) -> V3 {
+    let q = p.plus(Affine2.turn(degrees).point(p)).times(0.5)
+    v3(q.x, q.y, 5.0)
+}
+
+test "holes turn the same way as their outline" {
+    for away in [5.0f64, 8.0] {
+        let places = [Affine2.turn(90.0 * i.to_f64()).point(v2(away, away)) for i in 0..4]
+        let up = holed_plate(places, 0.0, 0.0)?
+        // the plate and its holes each have two ways that are as good
+        for degrees in [45.0f64, -45.0, 135.0] {
+            let top = holed_plate(places, degrees, 10.0)?
+            for order in [[0u64, 1, 2, 3], [3, 2, 1, 0], [2, 0, 3, 1]] {
+                let mixed = [places[i] for i in order]
+                let s = holed_plate(mixed, 0.0, 0.0)?.loft([top.clone()])?
+                assert sound(s) && !s.contains(halfway(places[0], 45.0))
+                // farther out, that place is outside of the plate
+                assert away == 8.0 || s.contains(halfway(places[0], -45.0))
+            }
+        }
+        // past the middle, both turn back by 40 degrees
+        let s = up.loft([holed_plate(places, 50.0, 10.0)?])?
+        assert sound(s) && !s.contains(halfway(places[0], -40.0))
+    }
+    // six holes in a ring look the same after 60 degrees, so by themselves they would turn back by 20
+    let ring = [Affine2.turn(60.0 * i.to_f64()).point(v2(7.0, 0.0)) for i in 0..6]
+    let s = holed_plate(ring, 0.0, 0.0)?.loft([holed_plate(ring, 40.0, 10.0)?])?
+    assert sound(s) && !s.contains(halfway(ring[0], 40.0)) && s.contains(halfway(ring[0], -20.0))
+    // in a disc nothing leads them
+    let discs: Vec<Sheet> = []
+    for (degrees, height) in [(0.0f64, 0.0f64), (40.0, 10.0)] {
+        let d = drawing_disc(10.0, 0.0, 0.0)?
+        for p in ring { d = d.cut(drawing_plate(2.0, 2.0)?.moved(Affine2.shift(p.x, p.y))?)? }
+        discs.push(sheet_at(d.moved(Affine2.turn(degrees))?, height)?)
+    }
+    let free = discs[0].loft([discs[1].clone()])?
+    assert sound(free) && free.contains(halfway(ring[0], 40.0)) && !free.contains(halfway(ring[0], -20.0))
+}
+
+/// A door 8 mm wide with straight sides of 6 mm under a half circle, whose arc is drawn in this many pieces
+fn arch(pieces: u64) -> Drawing fails { DrawingError, ShapeError } {
+    let pen = Path.start(v2(4.0, 2.0))?
+    for i in 0..pieces {
+        let step = std.f64.PI / pieces.to_f64()
+        let (middle, end) = (step * (i.to_f64() + 0.5), step * (i.to_f64() + 1.0))
+        pen.arc_through(v2(4.0 * middle.cos(), 2.0 + 4.0 * middle.sin()), v2(4.0 * end.cos(), 2.0 + 4.0 * end.sin()))?
+    }
+    pen.line_to(v2(-4.0, -4.0))?
+    pen.line_to(v2(4.0, -4.0))?
+    pen.close()?.drawing()?
+}
+
+test "edges that fit badly join by the share of the way around" {
+    let low = sheet_at(arch(1)?, 0.0)?
+    let straight = low.loft([sheet_at(arch(1)?, 10.0)?])?
+    assert near(straight.volume(), 10.0 * (48.0 + 8.0 * std.f64.PI), 1.0)
+    // edge by edge, a turn by half a round would meet in one line
+    for degrees in [90.0f64, 150.0, 180.0, -120.0] {
+        for pieces in [1u64, 2] {
+            let s = low.loft([sheet_at(arch(pieces)?.moved(Affine2.turn(degrees))?, 10.0)?])?
+            assert sound(s) && s.volume() > 0.95 * straight.volume() && s.volume() < 1.02 * straight.volume()
+        }
+    }
+    // a small turn keeps the edges together. A straight way from p to p turned has 1 - 2/3 sin^2(turn/2) of its area
+    let some = low.loft([sheet_at(arch(1)?.moved(Affine2.turn(30.0))?, 10.0)?])?
+    let lean = (std.f64.PI / 12.0).sin()
+    let kept = 1.0 - 2.0 / 3.0 * lean * lean
+    assert sound(some) && near(some.volume(), kept * straight.volume(), 1.0)
+}
+
+test "a loft cannot end on its own start" {
+    // around a ring of radius 20, upright planes through the z axis
+    let stops: Vec<Sheet> = []
+    for i in 0..7 {
+        let (s, c) = std.f64.sin_cos(std.f64.TAU / 6.0 * (i % 6).to_f64())
+        let plane = Plane.new(v3(20.0 * c, 20.0 * s, 0.0), Direction.new(v3(c, s, 0.0))?, Direction.new(v3(-s, c, 0.0))?)?
+        stops.push(drawing_plate(4.0, 4.0)?.on(plane))
+    }
+    assert (try stops[0].loft(stops[1..])).err() == .Some(FeatureError.Tangled)
+    // all but the last step is a part
+    assert sound(stops[0].loft(stops[1..6])?)
+}

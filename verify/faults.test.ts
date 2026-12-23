@@ -1,6 +1,7 @@
 // proves that the harness and the ledger checker catch deliberate faults
-// it changes copies of the real results, so run scripts/parity.sh first
+// it changes copies of the real results and runs build/check, so run scripts/parity.sh and build check first
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -24,6 +25,39 @@ const SAMPLE: Partial<Record<Area, string[]>> = {
   solids: ["fuse", "cut", "cylinder"],
   io: ["stl-box"],
 };
+
+describe("check", () => {
+  /** The triangles of a block, inside out for a cavity */
+  const block = (low: Vec, high: Vec, cavity = false): Triangle[] => {
+    const p = Array.from({ length: 8 }, (_, i): Vec => [i & 1 ? high[0] : low[0], i & 2 ? high[1] : low[1], i & 4 ? high[2] : low[2]]);
+    return [[0, 2, 3], [0, 3, 1], [4, 5, 7], [4, 7, 6], [0, 1, 5], [0, 5, 4], [2, 6, 7], [2, 7, 3], [0, 4, 6], [0, 6, 2], [1, 3, 7], [1, 7, 5]]
+      .map(([a, b, c]): Triangle => cavity ? [p[a!]!, p[c!]!, p[b!]!] : [p[a!]!, p[b!]!, p[c!]!]);
+  };
+  const cube = block([0, 0, 0], [10, 10, 10]);
+  /** Runs the program on a file with these triangles */
+  const run = (name: string, triangles: Triangle[]) => {
+    const file = join(temporary, `${name}.stl`), data = Buffer.alloc(84 + 50 * triangles.length);
+    data.writeUInt32LE(triangles.length, 80);
+    triangles.forEach((t, i) => t.flat().forEach((x, k) => data.writeFloatLE(x, 84 + 50 * i + 12 + 4 * k)));
+    writeFileSync(file, data);
+    return spawnSync(fileURLToPath(new URL("../build/check", import.meta.url)), [file], { encoding: "utf8" });
+  };
+
+  test("a cavity below the top face and a body on top are sound", () => {
+    for (const other of [block([2, 2, 2], [8, 8, 9], true), block([2, 2, 10], [8, 8, 12])]) {
+      const { status, stdout } = run("sound", [...cube, ...other]);
+      assert.equal(status, 0, stdout);
+      assert.match(stdout, /^24 triangles, 2 parts, /);
+    }
+  });
+  test("a ceiling without thickness, with its place", () => {
+    const { status, stdout } = run("ceiling", [...cube, ...block([2, 2, 2], [8, 8, 10], true)]);
+    assert.equal(status, 1, stdout);
+    assert.match(stdout, /, 0 bad edges, 0 flat, 0 crossing, 0 folded, [1-9]\d* without thickness\n/);
+    const at = /^a wall without thickness at ([\d.]+), ([\d.]+), 10\.000$/m.exec(stdout);
+    assert.ok(at && [at[1], at[2]].every((x) => Number(x) > 2 && Number(x) < 8), stdout);
+  });
+});
 
 describe("cases", async () => {
   const all = await loadCases();

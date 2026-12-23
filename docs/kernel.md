@@ -11,8 +11,12 @@ result is closed and does not cross itself, but for the last rounding of places.
 Faces that lie on each other have no line where they meet. Before the questions,
 the points of the first solid therefore move by 0.000001 mm along their
 normals, outward for a union and inward for the others. Faces that are flush up to
-rounding then lie clearly on one side of each other. The places in the result
-come from the solid as it was.
+rounding then lie clearly on one side of each other. The places in the result come
+from the solid as it was.
+
+A corner in which blocks come together from all sides has no direction that is outward
+for all of its faces. If the result is damaged there, the kernel tries again with that
+corner held still, and then moved the other way.
 
 A cleaning step then removes specks and slivers below 0.00002 mm. Where pieces of
 a flat face overlap, it keeps their outline, cuts it where it crosses itself and
@@ -41,14 +45,16 @@ the face it opens.
 ## Booleans
 
 `stress` builds pairs of shapes that tend to break mesh Booleans and runs all
-three operations on each pair. Every result is judged four ways:
+three operations on each pair. Every result is judged five ways:
 
 - The volumes of union, cut and intersection must add up
 - About 56 points per pair, most of them close to a surface, must be on the
   right side. This uses solid angles, not the kernel's own test
 - The mesh must be closed when it is rebuilt from bare triangles
-- `check` reads the STL file and looks for open edges, crossing triangles, and
-  folds, where a surface lies on itself
+- `check` reads the STL file and looks for open edges, crossing triangles,
+  folds, where a surface lies on itself, and walls without thickness
+- No film may be left: two flat faces back to back, less than 0.000001 mm apart over
+  a width of 0.01 mm or more
 
 `stress all 10000 3000` and `stress all 20000 3000` give the counts below. "Too
 thin" is a sound solid that `to_stl` refuses, because rounding to 32 bits would
@@ -65,6 +71,7 @@ surface under the number of another face.
 | `curved` | Round shapes that share an axis, a radius or a center | 6,000 | 0 | 0 | 1 | 0 |
 | `echo` | A shape and its own copy, moved or turned by almost nothing | 6,000 | 0 | 0 | 126 | 0 |
 | `scale` | Tiny and huge shapes, and shapes far from the origin | 6,000 | 0 | 0 | 0 | 0 |
+| `corner` | Blocks that meet in one corner from all sides, against others that miss them by almost nothing | 6,000 | 0 | 2 | 21 | 0 |
 
 **Too thin for a file.** STL and 3MF files have 32-bit numbers, with steps up to
 0.00006 mm within one meter of the origin. Rounding to them can close a thin wall,
@@ -81,11 +88,20 @@ gap or wedge, and a slicer then loses it or fills the wrong side. So `to_stl` an
 A wedge below 0.1 degrees can pass or not, depending on its triangles. Most of the
 refused results are a `cut` of a shape and its almost equal copy, which leaves a film. `check` finds folds by the same rule in its own code.
 
+`check` also finds a wall without thickness between two surfaces, such as a cavity that
+reaches the outer face of a part, and names its place. Two bodies that touch look the same
+at the faces themselves. So it looks a little farther: nothing on both sides is such a
+wall, and material on both sides is contact, which is fine. Where other bodies cover a
+part of such a wall, the rest still counts. Two bodies that touch and are both thinner
+than about 0.0001 mm are taken for a wall without thickness too.
+
 **A damaged result is an error, not a solid.** After each operation the kernel
 looks for triangles that pass through each other or fold back onto a neighbor,
 and fails with `Tangled` if cleaning with a finer speck does not help. It also
-refuses a skin: two faces that lie on each other and look opposite ways, with
-nothing between them. A skin does not change the volume, so only a search finds it.
+refuses a skin: two faces that look opposite ways and lie less than 0.000001 mm apart,
+over a width of 0.01 mm or more. A skin hardly changes the volume, so only a search
+finds it. The tip of a wedge is as thin, but its sides go on to where they are farther
+apart, so it passes.
 
 **Parts made in many steps.** Two Booleans can be right one by one and still
 leave a flaw where the third one ends on their faces. `stress arrays` makes such
@@ -104,10 +120,17 @@ closed surfaces come from a grid of cells, without the kernel. This is
 
 **Face numbers.** The judge picks 24 spots on each result and looks for the input
 face that each one names. A spot counts as misnamed when it lies more than 0.0001
-mm from that face, or looks another way. The surface itself is right in these
-cases. They come from flush faces, equal only up to rounding, that folded over
+mm from that face, or looks another way and is wider than that. The surface itself
+is right in these cases. They come from flush faces, equal only up to rounding, that folded over
 each other. The kernel fills both as one patch, and the border between them can
 move.
+
+**Fewer triangles.** `stress simplify all 1000 180` takes triangles away from solids of
+these families and from fields made of them, each within a random distance. Code that
+shares nothing with the search measures how far the surfaces are apart in both
+directions, and `check` reads each file. 4,978 solids went from 21,622,840 to 4,889,958
+triangles, with no fault. `stress simplify gaps` puts two bodies 0.05 to 0.8 mm apart and
+allows up to four times that distance. Of 8,000 gaps, none lost more than half of its width.
 
 Run `check FILE.stl` on every part before printing it.
 
@@ -190,7 +213,8 @@ test makes itself, after it has tried 1,440 turns for the shortest. In `stress o
   chord holds everywhere
 - **A strip between curves thinner than the chord** gets up to 32 times as many
   facets as the tolerance asks for, which is enough down to about 0.0001 mm. Below
-  that it can be refused with `SelfCrossing`
+  that it can be refused with `SelfCrossing`. A twisted strip needs a tolerance finer
+  than it is thick, or it fails with `Tangled`
 - **`loft`** needs the same number of edges in every section and refuses
   sections in the wrong order. A loft twisted until its walls pass through each
   other fails with `Tangled`
@@ -201,12 +225,20 @@ test makes itself, after it has tried 1,440 turns for the shortest. In `stress o
 - **`Sketch`** solves up to a few dozen points numerically, starting from a guess
 - **The test for crossings** misses surfaces that cross at nothing but edges and
   corners
+- **Faces that miss each other by about 0.000001 mm** can be refused with `Tangled`,
+  most of all next to a corner in which blocks meet from all sides. That happens in
+  about 1 of 2,000 pairs of `corner`, and hardly ever in the other families
 - **`check`** does not report overlaps along shared planes in a single file.
-  `check parts` does, for named parts. Below seven spots of every triangle it tries
-  a ball that has to fit into both solids, 0.0004 mm across, or 0.001 mm for bodies
-  of one part. A thinner overlap, or one that misses all spots, stays unseen
-- **Large meshes are slow to make.** A cylinder with 40,000 triangles takes about
-  2 seconds in a release build
+  `check parts` does, for named parts. Below seven spots of every triangle, and where
+  triangles cross, it tries a ball that has to fit into both solids, 0.0004 mm across,
+  or 0.001 mm for bodies of one part. A thinner overlap, or one that misses all spots,
+  stays unseen. A body of 0.03 mm that is barely thick enough can miss them. `print`
+  searches everywhere, and refuses such bodies before it writes the file
+- **A Boolean looks at both solids as a whole**, however small the cut. So 400 cuts
+  one after the other take far longer than one `cut_all` with 400 tools
+- **Round faces with thousands of strips are slow to cut.** A bore through a cylinder
+  with 20,000 triangles takes about 1 second, and with 40,000 about 8. The normal
+  tolerances give a few hundred strips
 
 ## Speed
 
@@ -216,6 +248,14 @@ On a 16-core desktop processor with other work running, in a release build:
 | --- | ---: |
 | Build and check the bassinet, 12 Booleans, 6,740 and 1,680 triangles | 0.13 s |
 | 24,000 stress pairs with their judge, on all cores | 25 s |
+
+Large parts, as processor time on one core. A ball is made and cut by its copy:
+
+| Step | Time | Memory |
+| --- | ---: | ---: |
+| Two balls of 100,000 triangles each | 0.3 s | 70 MB |
+| Two balls of 1,000,000 triangles each | 4.1 s | 600 MB |
+| Join 125 balls of 1,300 triangles each with `join_all` | 3.4 s | 125 MB |
 
 Tested on Linux x86-64 only.
 

@@ -4,8 +4,6 @@ namespace cad
 struct Nest {
     /// The innermost hole around each outline, as the number of its outline and of the loop in it
     homes: Vec<Option<(u64, u64)>>
-    /// The number of holes around each outline
-    depths: Vec<u64>
     /// What each hole holds, and then what the outline holds with all of its holes. Equal words mean the same nesting
     kinds: Vec<(Vec<str>, str)>
 }
@@ -43,7 +41,7 @@ fn Nest.new(profiles: [Profile]) -> Nest fails { DrawingError } {
         if homes[i] is .Some(h) { inside[h.0][h.1].push(all.clone()) }
         kinds[i] = (holes, all)
     }
-    Nest { homes, depths, kinds }
+    Nest { homes, kinds }
 }
 
 /// One word for several, whatever their order
@@ -55,49 +53,80 @@ fn one_kind(move words: Vec<str>) -> str {
     all
 }
 
+/// Outlines in one hole each of two drawings, which can only go to each other. No hole for those in none
+struct Group { hole: Option<(u64, u64)>, next_hole: Option<(u64, u64)>, turn: f64 }
+
 /// The outlines of the next drawing in the order of the first one, and their holes in the order of its holes
 ///
 /// Each goes to the one at the same place. What lies in a hole stays in it, however its size changes, and
-/// only outlines that hold the same go together. `place` and
-/// `carry` put both drawings along one plane. Returns none if they do not come out even
-fn paired_profiles(first: [Profile], next: [Profile], place: Affine, carry: Affine) -> Option<Vec<Profile>> fails { DrawingError } {
+/// only outlines that hold the same go together. `place` and `carry` put both drawings along one plane, and `own` is
+/// the place of the next one. Returns none if they do not come out even
+fn paired_profiles(first: [Profile], next: [Profile], place: Affine, own: Affine) -> Option<Vec<Profile>> fails { DrawingError } {
     if first.len() != next.len() { return .None }
+    let (carry, up) = (carried(own, place), place.normal())
     let (a, b) = (Nest.new(first)?, Nest.new(next)?)
-    let partner: Vec<u64> = Vec.filled(first.len(), 0)
-    // the holes of the partner, the outline first
-    let loops: Vec<Vec<u64>> = Vec.from_fn<Vec<u64>>(first.len()) { _ => [] }
-    let done: u64 = 0
-    let depth: u64 = 0
+    let out: Vec<Option<Profile>> = Vec.filled(first.len(), .None)
     // from the outside in, so that the partners of the holes around an outline are known
-    while done < first.len() {
-        let here = [i for i in 0..first.len() if a.depths[i] == depth]
-        let there = [i for i in 0..next.len() if b.depths[i] == depth]
+    let groups: Vec<Group> = [Group { hole: .None, next_hole: .None, turn: 0.0 }]
+    let at: u64 = 0
+    while at < groups.len() {
+        let (hole, next_hole, turn) = (groups[at].hole, groups[at].next_hole, groups[at].turn)
+        at += 1
+        let here = [i for i in 0..first.len() if a.homes[i] == hole]
+        let there = [i for i in 0..next.len() if b.homes[i] == next_hole]
         let marks = [loop_mark(first[i].loops[0], place) for i in here]
         let next_marks = [loop_mark(next[i].loops[0], carry) for i in there]
-        let pairs = pair_up(marks, next_marks, { x, y => {
-            let (i, j) = (here[x], there[y])
-            let home = match (a.homes[i], b.homes[j]) {
-                (.None, .None) => true
-                (.Some(h), .Some(g)) => partner[h.0] == g.0 && loops[h.0][h.1] == g.1
-                _ => false
-            }
-            home && a.kinds[i].1 == b.kinds[j].1
-        } })
-        let .Some(order) = pairs else { return .None }
+        let .Some(order) = pair_turned(marks, next_marks, up, turn, { x, y => a.kinds[here[x]].1 == b.kinds[there[y]].1 }) else { return .None }
         for x in 0..here.len() {
             let (i, j) = (here[x], there[order[x]])
-            partner[i] = j
-            let inner = [loop_mark(first[i].loops[k], place) for k in 1..first[i].loops.len()]
-            let next_inner = [loop_mark(next[j].loops[k], carry) for k in 1..next[j].loops.len()]
-            let .Some(within) = pair_up(inner, next_inner, { k, l => a.kinds[i].0[k] == b.kinds[j].0[l] }) else { return .None }
-            let all: Vec<u64> = [0]
-            for k in within { all.push(k + 1) }
-            loops[i] = all
+            let loops: Vec<Loop> = [next[j].loops[0].clone()]
+            if first[i].loops.len() > 1 {
+                let walls = next[j].loops[0].joined_to(own, first[i].loops[0], place)
+                let inner = [loop_mark(first[i].loops[k], place) for k in 1..first[i].loops.len()]
+                let next_inner = [loop_mark(next[j].loops[k], carry) for k in 1..next[j].loops.len()]
+                let .Some(within) = pair_turned(inner, next_inner, up, walls.turn, { k, l => a.kinds[i].0[k] == b.kinds[j].0[l] }) else { return .None }
+                for k in 0..within.len() {
+                    loops.push(next[j].loops[within[k] + 1].clone())
+                    groups.push(Group { hole: .Some((i, k + 1)), next_hole: .Some((j, within[k] + 1)), turn: walls.turn })
+                }
+            }
+            out[i] = .Some(Profile { loops })
         }
-        done += here.len()
-        depth += 1
     }
-    .Some([Profile { loops: [next[partner[i]].loops[k].clone() for k in loops[i]] } for i in 0..first.len()])
+    let all: Vec<Profile> = []
+    for p in out { if p is .Some(p) { all.push(p.clone()) } }
+    if all.len() == first.len() { .Some(all) } else { .None }
+}
+
+/// `pair_up` for places inside an outline whose walls turn by `turn` radians around `up`
+///
+/// The places go straight to the nearest ones, or turn with the outline if they fit together at least as well that
+/// way. If two ways are as good, they turn counterclockwise
+fn pair_turned(a: [V3], b: [V3], up: V3, turn: f64, open: (u64, u64) -> bool) -> Option<Vec<u64>> {
+    let near = [q.turned(up, -AS_GOOD) for q in b]
+    let .Some(straight) = pair_up(a, near, open) else { return .None }
+    // too little to change anything but which of two equal ways is found
+    if turn.abs() < 1e-4 { return .Some(straight) }
+    let back = [q.turned(up, -turn - AS_GOOD) for q in b]
+    let .Some(along) = pair_up(a, back, open) else { return .None }
+    .Some(if turned_worth(a, b, along, up) >= turned_worth(a, b, straight, up) * (1.0 - AS_GOOD) { along } else { straight })
+}
+
+/// How well the pairs fit when the second places turn around `up` as they like. Only pairs of the same places compare
+fn turned_worth(a: [V3], b: [V3], order: [u64], up: V3) -> f64 {
+    let (a, b) = (around_middle(a), around_middle(b))
+    let (along, across) = (0.0f64, 0.0f64)
+    for i in 0..a.len() {
+        let q = b[order[i]]
+        along += a[i].dot(q)
+        across += up.dot(a[i].cross(q))
+    }
+    std.f64.hypot(along, across)
+}
+
+fn V3.turned(p: V3, up: V3, angle: f64) -> V3 {
+    let (s, c) = std.f64.sin_cos(angle)
+    p.times(c).plus(up.cross(p).times(s)).plus(up.times(up.dot(p) * (1.0 - c)))
 }
 
 /// The place of a loop in its drawing, turned as `place` says, with a little of its size as the third measure
