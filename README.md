@@ -10,8 +10,8 @@ infill and supports before printing.
 
 BloodCAD is early. Names still change, and nothing made with it has been printed
 yet. It works on triangle meshes: curves become flat facets, within 0.01 mm
-unless you ask for something else. There are no exact curved solids and no STEP
-files. The roadmap focuses on the [brepjs](https://github.com/andymai/brepjs)
+unless you ask for something else. There are no exact curved solids, and a STEP
+file has the same flat facets. The roadmap focuses on the [brepjs](https://github.com/andymai/brepjs)
 features needed to design, check and export printable parts.
 
 **Agents start with [docs/quick.md](docs/quick.md)**, one page that is enough for most parts.
@@ -104,6 +104,16 @@ let plate = cad.extrude(logo[0], 2.0)?
 `cad` reads STL, OBJ, DXF and GLB, and `files` reads 3MF and SVG. GLB is what 3D generators and
 scan apps write. See [docs/inspect.md](docs/inspect.md#models-from-scan-apps-and-3d-generators).
 
+Writing a STEP file for a CAD program:
+
+```blood
+std.sys.Fs.write_atomic("bracket.step", files.step(part)?.bytes())?
+```
+
+Every body is one valid solid with flat faces. **Curves are flat facets in the file**: a round hole is a ring of narrow
+faces, not a cylinder that a CAD program could change to another diameter. `files.step_parts` adds names, colors and
+places. See [docs/step.md](docs/step.md).
+
 ## Build
 
 You need Blood 0.0.19 and the LLD linker. The scripts pull LLD from Rust if
@@ -125,13 +135,13 @@ other.
 To use the library in your own package, put this repository in a folder inside
 your workspace, as in `Workspace { members: ["bracket", "bloodcad/cad"] }`, and
 depend on `cad` by path. `examples/bracket/package.blood` shows the dependency.
-To read 3MF, SVG, or PNG files, add `bloodcad/files` the same way and run
+To read 3MF, SVG, or PNG files or write STEP files, add `bloodcad/files` the same way and run
 `blood pkg lock` once.
 
 | Folder | Contents |
 | --- | --- |
 | `cad/` | The library |
-| `files/` | Reads 3MF, SVG, and PNG files. Needs three extra Blood packages: `xml`, `zip`, and `image` |
+| `files/` | Reads 3MF, SVG, and PNG files, and writes STEP files. Needs three extra Blood packages: `xml`, `zip`, and `image` |
 | `check/` | Checks and compares STL files with its own code |
 | `print/` | Writes named parts as 3MF files, including multi-filament parts |
 | `kit/` | Wraps a model's dimensions, parts, and checks behind one command |
@@ -219,6 +229,7 @@ To read 3MF, SVG, or PNG files, add `bloodcad/files` the same way and run
   latches, ball joints, lids, bayonets, tongues along bent walls, and pockets for
   inserts, nuts and bearings
 - STL export (checked the way a slicer reads it before writing) and OBJ export
+- STEP export with names, colors and places. Faces are flat, so curves are facets
 - Reading STL, OBJ, 3MF and GLB files as solids, with units, names, colors, filaments
   and places
 - Reading outlines from DXF and SVG files to extrude or cut, keeping curves as curves.

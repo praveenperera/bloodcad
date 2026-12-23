@@ -408,7 +408,7 @@ git clone https://github.com/praveenperera/bloodcad
 cp -r bloodcad/models/starter mybox
 sed -i 's/starter/mybox/g; s|"../../|"../bloodcad/|' mybox/*.blood
 rm mybox/variants.json          # sizes of the starter. Write your own if you need variants
-echo 'Workspace { members: ["mybox", "bloodcad/cad", "bloodcad/check", "bloodcad/print", "bloodcad/kit", "bloodcad/view", "bloodcad/examples/measure"] }' > workspace.blood
+echo 'Workspace { members: ["mybox", "bloodcad/cad", "bloodcad/check", "bloodcad/files", "bloodcad/print", "bloodcad/kit", "bloodcad/view", "bloodcad/examples/measure"] }' > workspace.blood
 . bloodcad/scripts/env.sh
 blood pkg lock                  # once
 mkdir -p build
@@ -437,7 +437,7 @@ An error in one package stops every other build in the workspace, and a package 
 
 ## Known limits
 
-- Curves are flat facets within 0.01 mm, or [finer](recipes.md#finer-curves) if you ask. There are no STEP files.
+- Curves are flat facets within 0.01 mm, or [finer](recipes.md#finer-curves) if you ask. A STEP file has the same flat facets, see [step.md](step.md).
 - `fillet` and `chamfer` refuse corners where edges of different sizes meet.
   [features.md](features.md) lists the limits of each feature. `blend` rounds the seam between any two solids, see [fields.md](fields.md#smooth-joins).
 - `shell` and `offset` refuse some parts, such as pipes from a circle to a long oval. `any_shell` and

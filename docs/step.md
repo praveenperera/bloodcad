@@ -1,0 +1,65 @@
+# STEP files
+
+A CAD program such as Fusion, FreeCAD or SolidWorks opens a STEP file as solids, which it can measure, cut and join with
+others. For printing you do not need one: give the slicer the 3MF or STL files.
+
+```blood
+std.sys.Fs.write_atomic("bracket.step", files.step(bracket)?.bytes())?
+```
+
+The package needs `files` in its `deps`, as [README.md](../README.md#build) shows for `cad`. A model of the `kit` writes one with
+`export --step`.
+
+## What is exact, and what is not
+
+- **Curves are flat facets.** A round hole is a ring of narrow flat faces, as fine as the tolerance of the solid: within
+  0.01 mm by default, or [finer](recipes.md#finer-curves). A CAD program cannot read a diameter from it, pick an axis, or
+  change a radius. Tell the other person the diameters, or let them put their own hole over it.
+- Flat faces are whole. The top of a plate with ten holes is one face with ten holes in it, however many triangles
+  the solid has there.
+- Corners and faces are within 0.0000001 mm of the solid. `StepFile.off` has the largest difference.
+- Every separate body is a solid of its own, and hollows stay hollow.
+- The file is in millimeters, in the format AP214 (`AUTOMOTIVE_DESIGN`), which almost all programs read.
+
+## Names, colors and places
+
+```blood
+let bolt = files.StepPart { name: cad.PartName.new("bolt")?, shape: bolt.painted().with_color(steel), places: [left, right] }
+let plate = files.StepPart { name: cad.PartName.new("plate")?, shape: plate.painted() }
+let file = files.step_parts([plate, bolt], cad.PartName.new("mount")?)?
+```
+
+- A part with several places is in the file once, and a CAD program shows it as copies.
+- Several parts, or a part that goes somewhere else, make an assembly with the name in the second argument.
+- `cad.Painted` can have other colors on some faces. Colors in one plane split it into a face for each.
+- `files.step_assembly(root)` writes a `cad.AssemblyNode` with its groups, names and places.
+
+## Size
+
+| Part | Triangles | File |
+| --- | ---: | ---: |
+| A wall plate with a cable hole and four screw holes | 1,696 | 0.4 MB |
+| A gear with 30 teeth | 4,992 | 1.3 MB |
+| A power tool grip with soft shapes | 17,252 | 10.8 MB |
+| A planetary gearbox that prints in one piece | 105,700 | 28.9 MB |
+| A grille with 1,133 openings | 222,368 | 19.9 MB |
+
+A curved surface costs about 0.7 kB for each facet. A file that would have more than 45 MB lists the corners of each face
+without its edges (`FACETED_BREP`), which takes less than half of the space. `StepFile.form` tells which form it has. Open CASCADE
+reads both, and with it FreeCAD. How other programs take the shorter form is not tested. If one refuses it, use a coarser
+`Tolerance` for large curved surfaces, or fewer cells for a texture.
+
+Opening takes much longer than writing. Open CASCADE takes one to two minutes for 100,000 facets.
+
+A flat face with more than 1,000 corners, such as the top of a grille, comes in several pieces side by side, since Open CASCADE
+needs minutes for each such face otherwise.
+
+## Errors
+
+| Error | Meaning |
+| --- | --- |
+| `StepError.Empty` | There is no part, or no node of the assembly has a shape |
+| `StepError.TooThin(place)` | Two faces or edges are closer than about 0.0000003 mm there. A program would take them for one and make an open or broken solid of it. Move them apart, or let them overlap |
+
+Every other solid gives a valid file. `scripts/test.sh` opens the files of hard shapes and of the
+[ladder](ladder.md) with Open CASCADE and compares volume, area, size and number of bodies.
