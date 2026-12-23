@@ -286,13 +286,11 @@ fn grip_drop(z: f64, drop: f64) -> f64 {
 
 /// The outside of `sensor_housing`
 fn domed_block() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
-    // with the usual 0.01 mm, `fillet` refuses the radius of 6 mm
-    let fine = cad.Tolerance.new(0.008, 8.0)?
-    let upright = cad.Loop.rounded_rectangle(90.0, 60.0, 12.0)?.drawing()?.on(cad.Plane.named(.Xy, 0.0)?).extrude(50.0, fine)?
-    let block = cad.intersect(upright, cad.sphere(150.0, .{ at: cad.v3(0.0, 0.0, -110.0), tolerance: fine })?)?
+    let upright = cad.Loop.rounded_rectangle(90.0, 60.0, 12.0)?.drawing()?.on(cad.Plane.named(.Xy, 0.0)?).extrude(50.0)?
+    let block = cad.intersect(upright, cad.sphere(150.0, .{ at: cad.v3(0.0, 0.0, -110.0) })?)?
     // the edge between the dome and the front wall, halfway along
     let edge = block.edges_at([cad.v3(0.0, -30.0, std.f64.sqrt(150.0 * 150.0 - 30.0 * 30.0) - 110.0)])?
-    cad.fillet(block, edge, 6.0, fine)?
+    cad.fillet(block, edge, 6.0)?
 }
 
 /// `sensor-housing`: a shell with a domed top, posts under it, and a bottom plate that clicks in

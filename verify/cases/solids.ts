@@ -138,6 +138,12 @@ export default {
     const size = (e: Edge) => { const k = ways.findIndex((is) => is(e)); return k < 0 ? 0 : k % 2 ? 1 : 3; };
     return unwrap(fillet(s, getEdges(s).filter((e: Edge) => size(e) > 0), (e: Edge) => size(e)));
   }),
+  "fillet-under-a-dome": single(() => {
+    const block = box(90, 60, 50);
+    const upright = unwrap(fillet(block, getEdges(block).filter((e) => { const b = getBounds(e); return b.zMax - b.zMin > 40; }), 12));
+    const s = unwrap(intersect(upright, sphere(150, { at: [45, 30, -110] })));
+    return unwrap(fillet(s, getEdges(s).filter((e) => getBounds(e).zMin > 25), 6));
+  }),
   "fillet-crossed-bars": single(() => {
     const bar = (z: number) => box(30, 10, 6, { at: [0, 0, z], centered: true });
     return unwrap(fillet(unwrap(fuse(bar(0), rotate(bar(6), 60, { axis: [0, 0, 1] }))), 1));

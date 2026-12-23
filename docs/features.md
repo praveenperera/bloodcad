@@ -636,5 +636,5 @@ fn pipe_tee() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
 }
 ```
 
-`verify/` compares 66 of these cases with brepjs. `stress/features_tests.blood` runs them
+`verify/` compares 67 of these cases with brepjs. `stress/features_tests.blood` runs them
 on parts from 1 to 400 mm with walls down to 0.4 mm and reads every result with `check`.

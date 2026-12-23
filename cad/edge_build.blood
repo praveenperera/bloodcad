@@ -301,7 +301,7 @@ fn EdgeRow.of(w: EdgeWork, c: EdgeChain, corners: [EdgeCorner], patch_of: Map<u6
     let steady = w.with_even_radius()
     let square = edge_ways(along_edge, sharp, c.closed, reach)
     let ways = square.clone()
-    if steady.form is .Round(stops) { reach = reach.max(0.25 * stops[0].1) }
+    if steady.form is .Round(stops) { reach = reach.max(0.5 * stops[0].1) }
     // first square to the edge, and then twice square to the path of the ball that this gives
     for turn in 0..3 {
         if turn > 0 && !(w.form is .Round(_)) { break }
