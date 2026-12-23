@@ -23,7 +23,7 @@ test "every container has a process that passes an interrupt on" {
         let ladder = std.text.join(Job.Ladder { folder: one.clone(), parts: ["t-grip"] }.arguments("/v")?, " ")
         assert ladder.contains(" --init ") && ladder.ends_with("/one:/parts:ro IMAGE node /check/ladder/slice.ts /parts t-grip")
         for bad in [Job.Files { bed: BED, walls: 2, paths: ["$one/none.3mf"] }, Job.Files { bed: BED, walls: 2, paths: [one.clone()] }, Job.Ladder { folder: "$one/box.3mf", parts: [] }] {
-            let refused = try { let _ = bad.arguments("/v")?; false } catch { problem => problem is .Refused { .. } }
+            let refused = try { let _ = bad.arguments("/v")?; false } catch { Problem.Refused { .. } => true, Problem.NoImage { .. } | std.sys.IoError { .. } => false }
             assert refused
         }
     }
