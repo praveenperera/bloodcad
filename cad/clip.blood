@@ -130,13 +130,16 @@ fn Clipper.visible(c: Clipper, head: u64, m: V2) -> Option<u64> {
     let target = c.nodes[first].at
     let crossing = v2(hit, m.y)
     let winner = first
-    let slope = std.f64.INFINITY
+    // a corner has to beat the one already found, which can lie at the same height as m
+    let slope = if target.x > m.x { (target.y - m.y).abs() / (target.x - m.x) } else { std.f64.INFINITY }
     let up = target.y >= m.y
+    // where the look right ends in a corner, corners behind it lie on the same line and are hidden
+    let farthest = hit.max(target.x)
     i = head
     loop {
         let p = c.nodes[i].at
         let same = p.x == target.x && p.y == target.y
-        if !same && p.x > m.x {
+        if !same && p.x > m.x && p.x <= farthest {
             let inside = if up {
                 left_of(m, crossing, p) >= -FLAT && left_of(crossing, target, p) >= -FLAT && left_of(target, m, p) >= -FLAT
             } else {
@@ -144,7 +147,10 @@ fn Clipper.visible(c: Clipper, head: u64, m: V2) -> Option<u64> {
             }
             if inside {
                 let s = (p.y - m.y).abs() / (p.x - m.x)
-                if s < slope || s == slope && p.x < c.nodes[winner].at.x {
+                let best = c.nodes[winner].at
+                // of two corners in one line the nearer one hides the other, whatever rounding does to the angles
+                let lined_up = if p.x < best.x { left_of(m, best, p) } else { left_of(m, p, best) }.abs() <= FLAT
+                if if lined_up { p.x < best.x } else { s < slope } {
                     slope = s
                     winner = i
                 }
@@ -226,18 +232,23 @@ fn Clipper.rate(c: Clipper, i: u64) -> f64 {
     if u.dot(v) < 0.0 && u.cross(v).abs() / u.len().max(v.len()) <= FLAT { return FIRST }
     // the corner has to lie right of the cut
     if height >= -FLAT { return BLOCKED }
+    let close = false
     let k = c.nodes[n.next].next
     while k != n.prev {
         let p = c.nodes[k].at
         let shared = p.x == a.x && p.y == a.y || p.x == b.x && p.y == b.y || p.x == d.x && p.y == d.y
+        let gap = left_of(a, d, p)
         // a point on the cut itself also blocks, it would leave a flat triangle behind
-        if !shared && left_of(a, d, p) <= FLAT && left_of(a, b, p) > FLAT && left_of(b, d, p) > FLAT {
-            return BLOCKED
+        if !shared && gap <= SPECK && left_of(a, b, p) > FLAT && left_of(b, d, p) > FLAT {
+            if gap <= FLAT { return BLOCKED }
+            close = true
         }
         k = c.nodes[k].next
     }
     let longest = b.minus(a).len().max(d.minus(b).len()).max(d.minus(a).len())
-    a.minus(b).cross(d.minus(b)).abs() / (longest * longest)
+    let quality = a.minus(b).cross(d.minus(b)).abs() / (longest * longest)
+    // a point just beyond the cut leaves a triangle that a file could not hold, so other ears go first
+    if close { quality * 1e-9 } else { quality }
 }
 
 /// Triangulates every loop into `w`

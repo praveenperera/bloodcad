@@ -186,10 +186,11 @@ fn degrees_of(across: f64, along: f64) -> f64 { std.f64.atan2(across.abs(), alon
 
 fn Affine.flat(m: Affine, p: V2) -> V3 { m.point(v3(p.x, p.y, 0.0)) }
 
+/// Whether an arc turns clockwise. A line does not turn, and a Bezier can do both
 fn Curve.turns_right(c: Curve) -> bool {
     match c {
-        .Line { .. } => false
         .Arc { u, v, sweep, .. } => u.cross(v) * sweep < 0.0
+        _ => false
     }
 }
 
@@ -321,5 +322,6 @@ fn Curve.turned_surface(c: Curve) -> Surface {
             if center.x < 0.0 { return .Free }
             .Torus { axis: Axis { through: at }, ring_radius: center.x, tube_radius: u.len(), hollow }
         }
+        .Bezier { .. } => .Free
     }
 }

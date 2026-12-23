@@ -1,8 +1,8 @@
 # Design
 
 The Blood package `cad` is the library, and uses only the standard library. A
-solid is a closed mesh of triangles. Lines, circular and elliptical arcs stay
-exact in 2D and become facets when a profile turns into a solid.
+solid is a closed mesh of triangles. Lines, arcs and Bezier curves stay exact in
+2D and become facets when a profile turns into a solid.
 
 ## Layout
 
@@ -16,7 +16,7 @@ starts with the area's name or with a name from its row.
 | Solids: making and changing them | `sweep*` `edge*` `shell*` `draft*` `offset*` `thread*` `hull*` `pattern*` `feature*` |
 | Topology: selecting, measuring, repairing | `select*` `measure*` `fit*` `printing*` `repair*` `color*` |
 | Files | `stl*` `obj*` `dxf*` `import*`, and all of `files/` |
-| Text | `text*` `font*` |
+| Text and outlines of faces | `text*` `font*` `projection*` |
 | Implicit: fields, lattices, voxels | `implicit*` `lattice*` `voxel*` |
 | Mechanisms | `placement*` `assembly*` `mate*` `gear*` |
 
@@ -25,11 +25,12 @@ A change to a core file is small, only adds, and gets its own commit.
 `files/` reads 3MF and SVG files. It is a package of its own because it needs the
 packages `xml` and `zip`, and `cad` builds without downloads. The parts that all
 readers share are in `cad/import*`: the error, the limits, the split of a mesh
-into bodies and the sorting of outlines into profiles.
+into bodies and the pen for outlines. `Drawing.from_loops` sorts the outlines into
+profiles.
 
 `check/` reads STL files and shares no code with `cad`, so a mistake in one does
-not hide in the other. `stress/` tries the Booleans on random hard cases and the
-gears at many sizes.
+not hide in the other. `stress/` tries the Booleans and drawings on random hard
+cases and the gears at many sizes.
 
 `kit/` joins `cad`, `check` and `print` behind one command, as [models.md](models.md) says. It has no geometry of its
 own. `cad` knows nothing about it. Everything that `export` writes comes from `files` in `kit/run.blood`, which is
@@ -50,6 +51,11 @@ cannot fail. Every step that takes numbers into a shape checks them, once:
 | `Tolerance` | A chord from 0.00002 to 10 mm, a turn from 0.1 to 90 degrees | `Tolerance.new` |
 | `Loop` | Closed. It may still cross itself | `Path.close`, `Loop.polygon` and others |
 | `Profile` | An outline with holes that neither cross nor touch at the standard tolerance | `Profile.new`, `Profile.with_holes` |
+| `Font` | Tables that lie within the file. A glyph is checked when a text uses it | `Font.parse`, `Fonts.load` |
+| `TextOutline` | At least one area. The areas neither cross nor touch | `Font.draw` |
+| `Drawing` | At least one profile. Profiles neither cross nor touch | `Loop.drawing`, `Drawing.from_loops`, its Booleans and offsets |
+| `Sheet` | A drawing on a plane | `Drawing.on`, `Wire.sheet`, `Solid.sheet` |
+| `Wire` | At least one curve in space, each starting where the last one ends | `Wire.lines`, `Path.on` and others |
 | `Mesh` | Finite points, and every corner has a point. It may be open or empty | `Mesh.new`, `Mesh.from_places` |
 | `Solid` | Closed, within 1 km of the origin, every surface facing the right way, a volume above zero | `Mesh.to_solid`, sweeps, Booleans, `Solid.moved` |
 | `ChosenEdges`, `ChosenFaces` | At least one, and bound to one solid | `Solid.choose_edges`, `Solid.choose_faces` |
@@ -101,8 +107,8 @@ Lengths are in millimeters and angles in degrees. The constants are in
 - Expected errors are typed `fails` rows. A failure is never an empty result, a
   default value or a comment.
 - `ShapeError` belongs to the core. Every other area has an enum of its own in
-  its own file, such as `StlError` and `SketchError`, with `std.Show` derived
-  and one doc comment per kind.
+  its own file, such as `StlError`, `SketchError` and `DrawingError`, with
+  `std.Show` derived and one doc comment per kind.
 - An operation or selection that leaves nothing fails with `ShapeError.Nothing`.
 - A result that cannot be told from a wrong one is refused, or has a name of its
   own, such as `Fit.Unclear`.

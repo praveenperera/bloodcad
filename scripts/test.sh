@@ -29,6 +29,8 @@ types() { verify/node_modules/.bin/tsc -p verify; }
 cases() { $node verify/cases.ts out/cases; }
 ledger() { $node verify/ledger.ts out/blood-map.json; }
 faults() { $node --test verify/faults.test.ts; }
+ladder_types() { verify/node_modules/.bin/tsc -p verify/ladder; }
+ladder() { $node verify/ladder/test.ts; }
 
 rm -rf out/test out/bassinet-160 out/bassinet-170
 mkdir -p build out/test
@@ -47,9 +49,11 @@ run bassinet_170 pictures bassinet_brepjs types kit_starter &
 run bassinet_160 print_files cases &
 run package_outside ledger faults &
 wait
+# starts up to 12 programs of its own, so it runs by itself
+run ladder_types ladder
 
 failed=
-for check in compiler build_cases programs print_programs view_programs units markers package_outside print_files pictures kit_starter bassinet_160 bassinet_170 bassinet_brepjs types cases ledger faults; do
+for check in compiler build_cases programs print_programs view_programs units markers package_outside print_files pictures kit_starter bassinet_160 bassinet_170 bassinet_brepjs types cases ledger faults ladder_types ladder; do
   echo "== $check"
   cat "out/test/$check.log" 2>/dev/null || echo "did not run"
   [ -e "out/test/$check.passed" ] || failed="$failed $check"

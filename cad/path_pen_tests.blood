@@ -1,0 +1,86 @@
+namespace cad
+
+test "relative and polar pen moves" {
+    let p = Path.start(v2(1.0, 1.0))?
+    assert p.pen_angle() == 0.0
+    p.line(3.0, 0.0)?
+    p.v_line(2.0)?
+    assert near(p.pen_angle(), 90.0, 1e-12)
+    p.polar_line(2.0, 180.0)?
+    assert path_close(p.place(), 2.0, 3.0, 1e-12)
+    p.h_line(-1.0)?
+    p.v_line_to(2.0)?
+    p.tangent_line(0.5)?
+    assert path_close(p.place(), 1.0, 1.5, 1e-12)
+    p.h_line_to(-1.0)?
+    p.polar_line_to(2.0f64.sqrt(), 225.0)?
+    assert path_close(p.place(), -1.0, -1.0, 1e-12)
+    assert (try p.h_line(0.0)).err() == .Some(ShapeError.Degenerate)
+    let fresh = Path.start(v2(0.0, 0.0))?
+    assert (try fresh.tangent_line(1.0)).err() == .Some(ShapeError.Degenerate)
+    // a rectangle of 3 x 2 and a trapezoid of area 3 beside it
+    assert near(Path.close(move p)?.area(), 9.0, 1e-12)
+}
+
+/// The area between an arc and its chord, positive when the path runs around it counterclockwise
+fn path_cap(mut p: Path) -> f64 fails { ShapeError } {
+    let c = p.curves()[0]
+    (c.swept() - c.from_point().cross(c.to_point())) / 2.0
+}
+
+test "arcs by height, bulge and ellipse" {
+    let pi = std.f64.PI
+    let p = Path.start(v2(0.0, 0.0))?
+    // positive heights lie left of the way, so the arc runs clockwise
+    p.sagitta_arc(4.0, 0.0, 2.0)?
+    assert path_close(p.curves()[0].at(0.5), 2.0, 2.0, 1e-12) && near(path_cap(mut p)?, -2.0 * pi, 1e-12)
+    let p = Path.start(v2(0.0, 0.0))?
+    p.h_bulge_arc(4.0, 1.0)?
+    assert path_close(p.curves()[0].at(0.5), 2.0, -2.0, 1e-12) && near(path_cap(mut p)?, 2.0 * pi, 1e-12)
+    // a bulge is the tangent of a quarter of the angle
+    let p = Path.start(v2(0.0, 0.0))?
+    p.v_bulge_arc(3.0, std.f64.tan(pi / 8.0))?
+    let .Arc { sweep, .. } = p.curves()[0] else { assert false; return }
+    assert near(sweep, pi / 2.0, 1e-12)
+    let p = Path.start(v2(0.0, 0.0))?
+    p.half_ellipse(6.0, 0.0, 1.0, true)?
+    assert path_close(p.curves()[0].at(0.5), 3.0, -1.0, 1e-9) && near(path_cap(mut p)?, 1.5 * pi, 1e-9)
+    // the four quarter arcs of an ellipse with half axes 3 and 2
+    for (long, ccw, area) in [(false, true, 1.5 * pi - 3.0), (true, true, 4.5 * pi + 3.0), (false, false, 3.0 - 1.5 * pi), (true, false, -4.5 * pi - 3.0)] {
+        let p = Path.start(v2(3.0, 0.0))?
+        p.ellipse_to(v2(0.0, 2.0), 3.0, 2.0, .{ long, counterclockwise: ccw })?
+        assert near(path_cap(mut p)?, area, 1e-9)
+    }
+    // half axes that are too short grow in proportion
+    let p = Path.start(v2(0.0, 0.0))?
+    p.ellipse(8.0, 0.0, 2.0, 1.0)?
+    assert near(path_cap(mut p)?, -4.0 * pi, 1e-9)
+    assert (try p.sagitta_arc(1.0, 0.0, 0.0)).err() == .Some(ShapeError.StraightArc)
+    assert (try p.ellipse(1.0, 0.0, 0.0, 1.0)).err() == .Some(ShapeError.Degenerate)
+    assert (try p.half_ellipse_to(v2(std.f64.NAN, 0.0), 1.0)).err() == .Some(ShapeError.OutOfReach)
+}
+
+test "Bezier curves of any degree and smooth curves" {
+    let p = Path.start(v2(-1.0, 1.0))?
+    p.quadratic_to(v2(0.0, -1.0), v2(1.0, 1.0))?
+    assert near(path_cap(mut p)?, 4.0 / 3.0, 1e-12)
+    // a cubic written with four control points instead of two
+    let ends = [v2(0.0, 0.0), v2(1.0, 3.0), v2(4.0, -2.0), v2(5.0, 1.0)]
+    let fourth = [curve_blend(ends[0], ends[1], 0.75), curve_blend(ends[1], ends[2], 0.5), curve_blend(ends[2], ends[3], 0.25)]
+    let long = Path.start(ends[0])?
+    long.bezier_to(fourth, ends[3])?
+    let short = Path.start(ends[0])?
+    short.bezier_to([ends[1], ends[2]], ends[3])?
+    let line = Curve.Line { from: ends[3], to: ends[0] }
+    let area = 0.0
+    for c in long.curves() { area += c.swept() }
+    assert near(area, short.curves()[0].swept(), 1e-5)
+    assert short.curves().len() == 1 && line.length() > 5.0
+    let p = Path.start(v2(0.0, 0.0))?
+    p.line_to(v2(0.0, 2.0))?
+    p.smooth(4.0, 0.0, .{ arrive: .Symmetric, leave_factor: 2.0 })?
+    let .Bezier { a, b, .. } = p.curves()[1] else { assert false; return }
+    assert path_close(a, 0.0, 4.0, 1e-12) && path_close(b, 4.0, 3.0, 1e-12)
+    assert (try p.smooth(1.0, 0.0, .{ leave: .Some(v2(0.0, 0.0)) })).err() == .Some(ShapeError.Degenerate)
+    assert (try p.cubic_to(v2(std.f64.INFINITY, 0.0), v2(0.0, 0.0), v2(1.0, 0.0))).err() == .Some(ShapeError.OutOfReach)
+}

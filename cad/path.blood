@@ -63,7 +63,8 @@ pub fn Path.tangent_arc_to(mut p: Path, to: V2) fails { ShapeError } {
 /// Closes the chain, with a line if the ends are apart
 pub fn Path.close(move p: Path) -> Loop fails { ShapeError } {
     if p.first.minus(p.last).len() > JOIN { p.line_to(p.first)? }
-    if p.curves.len() < 2 { fail .Degenerate }
+    // a lone Bezier can end where it starts and still go around an area
+    if p.curves.len() == 0 || p.curves.len() == 1 && p.curves[0].swept().abs() <= 1e-9 { fail .Degenerate }
     let Path { curves, .. } = move p
     Loop { curves }
 }
@@ -136,7 +137,9 @@ pub fn Loop.circle(radius: f64) -> Loop fails { ShapeError } { Loop.ellipse(radi
 
 /// Rectangle with four circular corners, centered on the origin
 pub fn Loop.rounded_rectangle(width: f64, height: f64, radius: f64) -> Loop fails { ShapeError } {
-    if !(radius > JOIN && width > 2.0 * radius + JOIN && height > 2.0 * radius + JOIN) { fail .Degenerate }
+    if !(radius > JOIN) { fail .Degenerate }
+    // corners that use up a side leave no line there
+    if !(width > 2.0 * radius + JOIN && height > 2.0 * radius + JOIN) { return Loop.soft_rectangle(width, height, radius, radius)? }
     let x = width / 2.0
     let y = height / 2.0
     let p = Path.start(v2(radius - x, -y))?
@@ -154,14 +157,7 @@ pub fn Loop.rounded_rectangle(width: f64, height: f64, radius: f64) -> Loop fail
 /// Exact enclosed area, positive for a counterclockwise loop
 pub fn Loop.area(l: Loop) -> f64 {
     let twice = 0.0
-    for c in l.curves {
-        twice += c.from_point().cross(c.to_point())
-        match c {
-            .Line { .. } => {}
-            // Green's theorem leaves the segment between chord and arc
-            .Arc { u, v, sweep, .. } => { twice += u.cross(v) * (sweep - std.f64.sin(sweep)) }
-        }
-    }
+    for c in l.curves { twice += c.swept() }
     twice / 2.0
 }
 
@@ -172,8 +168,8 @@ fn Loop.reversed(l: Loop) -> Loop {
 
 /// Moves every edge `distance` to the inside, or to the outside when negative
 ///
-/// Supports corners between two lines, and joints where both curves share a tangent.
-/// Fails when an edge disappears. Only circular arcs work
+/// Keeps every edge, which `loft` needs. It supports corners between two lines and joints where both
+/// curves share a tangent, and fails when an edge disappears. `Drawing.offset` has none of these limits
 pub fn Loop.inset(l: Loop, distance: f64) -> Loop fails { ShapeError } {
     if !(distance.abs() <= REACH) { fail .OutOfReach }
     let d = if l.area() >= 0.0 { distance } else { -distance }
@@ -213,13 +209,32 @@ pub fn Loop.inset(l: Loop, distance: f64) -> Loop fails { ShapeError } {
                 if scale * r <= JOIN { fail .BadInset }
                 curves.push(Curve.Arc { from, to, center, u: u.times(scale), v: v.times(scale), start, sweep })
             }
+            .Bezier { .. } => { fail .BadInset }
         }
     }
     Loop { curves }
 }
 
 /// Facet count of every curve in a loop
-fn Loop.facets(l: Loop, tolerance: Tolerance) -> Vec<u64> { [c.facets(tolerance) for c in l.curves] }
+fn Loop.facets(l: Loop, tolerance: Tolerance) -> Vec<u64> {
+    let counts = [c.facets(tolerance) for c in l.curves]
+    let n = counts.len()
+    // two arcs that leave a thin tip side by side need facets of equal length, or the longer ones cut
+    // across the shorter ones
+    for i in 0..n {
+        let k = (i + 1) % n
+        let (a, b) = (l.curves[i], l.curves[k])
+        if i == k || a.kind() is .Line || b.kind() is .Line || a.heading(1.0).dot(b.heading(0.0)) > -0.9 { continue }
+        let step = (a.length() / counts[i].to_f64()).min(b.length() / counts[k].to_f64())
+        for j in [i, k] {
+            let wanted = std.f64.ceil(l.curves[j].length() / step - 1e-6)
+            counts[j] = std.num.max(counts[j], if wanted > MOST_POINTS.to_f64() { MOST_POINTS + 1 } else { wanted.to_u64() })
+        }
+    }
+    // a sliver between two edges still needs a third point
+    if n == 2 && counts[0] + counts[1] == 2 { for i in 0..2 { if !(l.curves[i].kind() is .Line) { counts[i] = 2 } } }
+    counts
+}
 
 fn Loop.sample(l: Loop, facets: [u64]) -> Vec<V2> {
     let points: Vec<V2> = []

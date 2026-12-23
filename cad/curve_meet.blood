@@ -1,0 +1,276 @@
+namespace cad
+
+/// Points of two curves closer than this are one point, in mm
+///
+/// It equals the size below which edges disappear in a solid, so a sketch never leaves an edge that
+/// a Boolean on solids would then have to remove
+const MEET: f64 = SPECK
+
+/// A place that two curves share, as places on both
+@derive(Copy) struct Contact { s: f64, t: f64 }
+
+/// What two curves have in common: single points, and the ends of stretches where they coincide
+struct Meeting { points: Vec<Contact>, shared: Vec<(Contact, Contact)> }
+
+/// A piece of a curve that bends by less than about 30 degrees
+///
+/// Its ends lie on the curve itself and not on the stored end points, which may be up to `MEET` away.
+/// So half of the way along `t` is never more than half of the length left to search
+@derive(Copy) struct Bow { t0: f64, t1: f64, p0: V2, p1: V2, h0: V2, h1: V2 }
+
+fn Bow.of(c: Curve, t0: f64, t1: f64) -> Bow {
+    Bow { t0, t1, p0: c.raw(t0), p1: c.raw(t1), h0: c.heading(t0), h1: c.heading(t1) }
+}
+
+/// The half angle between the headings at both ends, in radians
+fn Bow.turn(b: Bow) -> f64 { std.f64.atan2(b.h0.cross(b.h1), b.h0.dot(b.h1)).abs() / 2.0 }
+
+/// The farthest that the piece can be from its chord
+fn Bow.height(b: Bow) -> f64 {
+    let chord = b.p1.minus(b.p0)
+    let n = chord.len()
+    if n == 0.0 { return 0.0 }
+    // the piece lies in the triangle of its chord and end headings. Its height is below half of the
+    // chord times the larger slope
+    let slope: f64 = 0.0
+    for h in [b.h0, b.h1] {
+        let along = h.dot(chord) / n
+        let across = h.cross(chord).abs() / n
+        slope = slope.max(if along > 0.1 { across / along } else { 10.0 })
+    }
+    slope * n / 2.0
+}
+
+fn Bow.halves(b: Bow, c: Curve) -> [Bow; 2] {
+    let mid = 0.5 * (b.t0 + b.t1)
+    let p = c.raw(mid)
+    let h = c.heading(mid)
+    [Bow { t1: mid, p1: p, h1: h, ..b }, Bow { t0: mid, p0: p, h0: h, ..b }]
+}
+
+/// Cuts a curve into pieces that bend gently and never back
+fn Curve.bows(c: Curve, t0: f64, t1: f64) -> Vec<Bow> {
+    if c is .Line { .. } { return [Bow.of(c, t0, t1)] }
+    let out: Vec<Bow> = []
+    let stack: Vec<Bow> = []
+    let stops: Vec<f64> = [t0, t1]
+    // between inflections a Bezier turns one way, so the headings at the ends bound those between
+    if c is .Bezier { from, a, b, to } {
+        let p = a.minus(from)
+        let q = b.minus(a).minus(p)
+        let r = to.minus(b).minus(b.minus(a)).minus(q)
+        for t in curve_quadratic(p.cross(q), p.cross(r), q.cross(r)) { if t > t0 && t < t1 { stops.push(t) } }
+    }
+    for i in 1..8 { stops.push(t0 + (t1 - t0) * i.to_f64() / 8.0) }
+    stops.sort_by { a, b => curve_order(a, b) }
+    for i in 1..stops.len() {
+        if stops[i] - stops[i - 1] > 1e-12 { stack.push(Bow.of(c, stops[i - 1], stops[i])) }
+    }
+    while stack.try_pop() is .Some(b) {
+        if b.turn() > 0.25 && b.t1 - b.t0 > 1e-7 { for h in b.halves(c) { stack.push(h) } } else { out.push(b) }
+    }
+    out
+}
+
+/// Where two curves meet
+fn Curve.meeting(c: Curve, d: Curve) -> Meeting {
+    let found = Meeting { points: [], shared: [] }
+    if !c.bounds().comes_within(d.bounds(), MEET) { return found }
+    let touches: Vec<Contact> = []
+    for t in [0.0f64, 1.0] {
+        let on = d.nearest(c.at(t))
+        if on.distance <= MEET { touches.push(Contact { s: t, t: on.t }) }
+        let on = c.nearest(d.at(t))
+        if on.distance <= MEET { touches.push(Contact { s: on.t, t }) }
+    }
+    touches.sort_by { a, b => curve_order(a.s, b.s) }
+    // two curves that coincide do so up to an end of one of them
+    let free: Vec<(f64, f64)> = []
+    let done: f64 = 0.0
+    for i in 0..touches.len() {
+        let a = touches[i]
+        found.add(c, a)
+        if i + 1 == touches.len() { break }
+        let b = touches[i + 1]
+        if !c.coincides(d, a.s, b.s) { continue }
+        if a.s > done { free.push((done, a.s)) }
+        done = b.s
+        found.shared.push((a, b))
+    }
+    if done < 1.0 { free.push((done, 1.0)) }
+    let across = d.bows(0.0, 1.0)
+    for f in free {
+        for a in c.bows(f.0, f.1) { for b in across { found.search(c, d, a, b) } }
+    }
+    found
+}
+
+/// Whether the whole stretch of `c` lies on `d`
+fn Curve.coincides(c: Curve, d: Curve, s0: f64, s1: f64) -> bool {
+    if c.length_between(s0, s1) <= 2.0 * MEET { return false }
+    for k in [0.5f64, 0.23, 0.77, 0.06, 0.94] {
+        if d.nearest(c.at(s0 + (s1 - s0) * k)).distance > MEET { return false }
+    }
+    true
+}
+
+/// Adds a contact unless it is there already
+fn Meeting.add(mut m: Meeting, c: Curve, new: Contact) {
+    for old in m.points {
+        if (old.s - new.s).abs() < 1e-12 && (old.t - new.t).abs() < 1e-12 { return }
+        // both ends of a closed curve are one place, but two different contacts
+        if c.at(old.s).minus(c.at(new.s)).len() <= 2.0 * MEET && (old.s - new.s).abs() < 0.5 && (old.t - new.t).abs() < 0.5 {
+            return
+        }
+    }
+    m.points.push(new)
+}
+
+/// Finds the contacts of two gentle pieces by halving the larger one until a single solution is left
+///
+/// This ends because only a piece larger than `MEET` is halved. Its size is at most a fixed multiple of
+/// its step in `t`, and that step halves each time
+fn Meeting.search(mut m: Meeting, c: Curve, d: Curve, first: Bow, second: Bow) {
+    let stack: Vec<(Bow, Bow)> = [(first, second)]
+    while stack.try_pop() is .Some(pair) {
+        let (a, b) = pair
+        let high_a = a.height()
+        let high_b = b.height()
+        if a.misses(b, high_a, high_b) || b.misses(a, high_b, high_a) { continue }
+        let lean = a.p1.minus(a.p0)
+        let other = b.p1.minus(b.p0)
+        let angle = std.f64.asin((lean.cross(other).abs() / (lean.len() * other.len()).max(1e-300)).min(1.0))
+        if angle > 1.5 * (a.turn() + b.turn()) * 2.0 + 1e-7 {
+            // the pieces can cross only once
+            if c.crossing(d, a, b) is .Some(at) {
+                m.add(c, at)
+                continue
+            }
+        }
+        let size_a = lean.len() + 4.0 * high_a
+        let size_b = other.len() + 4.0 * high_b
+        let tiny = !(size_a.max(size_b) > MEET)
+        if tiny || high_a <= MEET / 4.0 && high_b <= MEET / 4.0 && angle < 1e-2 {
+            if c.touch(d, a, b) is .Some(at) { m.add(c, at) }
+            continue
+        }
+        if size_a >= size_b {
+            for h in a.halves(c) { stack.push((h, b)) }
+        } else {
+            for h in b.halves(d) { stack.push((a, h)) }
+        }
+    }
+}
+
+/// Whether `b` lies entirely beside, before or beyond the strip around the chord of `a`
+fn Bow.misses(a: Bow, b: Bow, high_a: f64, high_b: f64) -> bool {
+    let d = a.p1.minus(a.p0)
+    let n = d.len()
+    if n == 0.0 { return a.p0.minus(b.p0).len() > b.p1.minus(b.p0).len() + high_a + high_b + MEET }
+    let e = d.times(1.0 / n)
+    let gap = high_a + high_b + MEET
+    let y0 = e.cross(b.p0.minus(a.p0))
+    let y1 = e.cross(b.p1.minus(a.p0))
+    if y0.min(y1) > gap || y0.max(y1) < -gap { return true }
+    let x0 = e.dot(b.p0.minus(a.p0))
+    let x1 = e.dot(b.p1.minus(a.p0))
+    x0.min(x1) > n + gap || x0.max(x1) < -gap
+}
+
+/// Newton steps to the one crossing of two pieces. None when it lies beyond their ends
+fn Curve.crossing(c: Curve, d: Curve, a: Bow, b: Bow) -> Option<Contact> {
+    let s = 0.5 * (a.t0 + a.t1)
+    let t = 0.5 * (b.t0 + b.t1)
+    for _ in 0..40 {
+        let gap = d.raw(t).minus(c.raw(s))
+        let v = c.velocity(s)
+        let w = d.velocity(t)
+        let k = v.cross(w)
+        if k == 0.0 { return .None }
+        let ds = gap.cross(w) / k
+        let dt = gap.cross(v) / k
+        s += ds
+        t += dt
+        if !(s.abs() < 10.0 && t.abs() < 10.0) { return .None }
+        if (ds * v.len()).abs() < 1e-13 * REACH.sqrt() && (dt * w.len()).abs() < 1e-13 * REACH.sqrt() { break }
+    }
+    if c.raw(s).minus(d.raw(t)).len() > 1e-7 { return .None }
+    let slack_s = 0.5 * MEET / c.velocity(s).len().max(1e-300)
+    let slack_t = 0.5 * MEET / d.velocity(t).len().max(1e-300)
+    if s < a.t0 - slack_s || s > a.t1 + slack_s || t < b.t0 - slack_t || t > b.t1 + slack_t { return .None }
+    .Some(Contact { s: s.max(0.0).min(1.0), t: t.max(0.0).min(1.0) })
+}
+
+/// The place where two nearly parallel pieces come closest, if that is within `MEET`
+fn Curve.touch(c: Curve, d: Curve, a: Bow, b: Bow) -> Option<Contact> {
+    let s = 0.5 * (a.t0 + a.t1)
+    let t = d.nearest(c.at(s)).t
+    let start = c.at(s)
+    // at a touching point the headings agree and the way across stands at a right angle to them
+    for _ in 0..20 {
+        let v = c.velocity(s)
+        let w = d.velocity(t)
+        let gap = c.raw(s).minus(d.raw(t))
+        let f = v.cross(w)
+        let g = gap.dot(v)
+        let fs = c.bend(s).cross(w)
+        let ft = v.cross(d.bend(t))
+        let gs = v.dot(v) + gap.dot(c.bend(s))
+        let gt = -w.dot(v)
+        let k = fs * gt - ft * gs
+        if k.abs() <= 1e-9 * v.len() * w.len() * v.len() * v.len() { break }
+        s -= (f * gt - ft * g) / k
+        t -= (fs * g - gs * f) / k
+        if !(s >= -1.0 && s <= 2.0 && t >= -1.0 && t <= 2.0) { break }
+    }
+    let at = Contact { s: s.max(0.0).min(1.0), t: t.max(0.0).min(1.0) }
+    if s == s && t == t && c.at(at.s).minus(d.at(at.t)).len() <= MEET && c.at(at.s).minus(start).len() <= 1.0 {
+        return .Some(at)
+    }
+    // lines and equal bends have no such point, so take the middle of the stretch
+    let low = c.nearest(b.p0).t.max(a.t0).min(a.t1)
+    let high = c.nearest(b.p1).t.max(a.t0).min(a.t1)
+    let s = 0.5 * (low + high)
+    let on = d.nearest(c.at(s))
+    if on.distance <= MEET { .Some(Contact { s, t: on.t }) } else { .None }
+}
+
+/// One place that two curves share, or a stretch where they coincide
+@derive(Copy) pub enum Shared {
+    Point(V2)
+    /// Both places are on the first curve
+    Stretch { from: f64, to: f64 }
+}
+
+/// Where the curves cross, touch or coincide
+pub fn Curve.meets(c: Curve, other: Curve) -> Vec<Shared> {
+    let m = c.meeting(other)
+    let out: Vec<Shared> = [Shared.Stretch { from: a.s, to: b.s } for (a, b) in m.shared]
+    for p in m.points {
+        let covered = false
+        for r in m.shared { if p.s >= r.0.s && p.s <= r.1.s { covered = true } }
+        if !covered { out.push(Shared.Point(c.at(p.s))) }
+    }
+    out
+}
+
+/// The smallest distance between two curves
+pub fn Curve.gap(c: Curve, other: Curve) -> f64 {
+    if c.meeting(other).points.len() > 0 { return 0.0 }
+    let best = c.nearest(other.from_point()).distance.min(c.nearest(other.to_point()).distance)
+    best = best.min(other.nearest(c.from_point()).distance).min(other.nearest(c.to_point()).distance)
+    // from every start, step from curve to curve until neither side gets closer
+    for i in 0..=16 {
+        let p = c.at(i.to_f64() / 16.0)
+        let last = std.f64.INFINITY
+        for _ in 0..200 {
+            let on = other.nearest(p)
+            let back = c.nearest(on.at)
+            p = back.at
+            if back.distance > last - 1e-13 { break }
+            last = back.distance
+        }
+        best = best.min(last)
+    }
+    best
+}

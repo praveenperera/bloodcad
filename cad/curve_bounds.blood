@@ -1,0 +1,51 @@
+namespace cad
+
+/// A box along the sketch axes. It always holds at least one point
+@derive(Copy) pub struct Bounds2 { priv low: V2, priv high: V2 }
+
+/// The box that holds nothing but one point
+pub fn Bounds2.around(p: V2) -> Bounds2 { Bounds2 { low: p, high: p } }
+/// The box around several points
+pub fn Bounds2.of(points: [V2]) -> Bounds2 fails { ShapeError } {
+    if points.len() == 0 { fail .Nothing }
+    let b = Bounds2.around(points[0])
+    for p in points {
+        if !p.in_reach() { fail .OutOfReach }
+        b = b.with(p)
+    }
+    b
+}
+
+/// The box that also holds `p`
+pub fn Bounds2.with(b: Bounds2, p: V2) -> Bounds2 {
+    Bounds2 { low: v2(b.low.x.min(p.x), b.low.y.min(p.y)), high: v2(b.high.x.max(p.x), b.high.y.max(p.y)) }
+}
+/// The box around both
+pub fn Bounds2.join(a: Bounds2, b: Bounds2) -> Bounds2 { a.with(b.low).with(b.high) }
+
+/// The corner with the lowest coordinates
+pub fn Bounds2.low(b: Bounds2) -> V2 { b.low }
+/// The corner with the highest coordinates
+pub fn Bounds2.high(b: Bounds2) -> V2 { b.high }
+/// The middle of the box
+pub fn Bounds2.center(b: Bounds2) -> V2 { b.low.plus(b.high).times(0.5) }
+/// Size along x
+pub fn Bounds2.width(b: Bounds2) -> f64 { b.high.x - b.low.x }
+/// Size along y
+pub fn Bounds2.height(b: Bounds2) -> f64 { b.high.y - b.low.y }
+
+/// Whether `p` lies in the box or on its edge
+pub fn Bounds2.holds(b: Bounds2, p: V2) -> bool {
+    p.x >= b.low.x && p.x <= b.high.x && p.y >= b.low.y && p.y <= b.high.y
+}
+/// Whether two boxes share at least a point
+pub fn Bounds2.meets(a: Bounds2, b: Bounds2) -> bool { a.comes_within(b, 0.0) }
+
+fn Bounds2.comes_within(a: Bounds2, b: Bounds2, gap: f64) -> bool {
+    a.low.x <= b.high.x + gap && b.low.x <= a.high.x + gap && a.low.y <= b.high.y + gap && b.low.y <= a.high.y + gap
+}
+
+/// A point that is certainly outside, beyond the highest corner
+pub fn Bounds2.outside_point(b: Bounds2) -> V2 {
+    b.high.plus(v2(b.width() / 2.0 + 1.0, b.height() / 2.0 + 1.0))
+}

@@ -1,0 +1,258 @@
+namespace cad
+
+// every way to continue a path besides plain lines and the arcs in path.blood
+
+/// The direction at an angle in degrees, counterclockwise from x, with length one
+pub fn toward(degrees: f64) -> V2 {
+    let (s, c) = sin_cos_degrees(degrees)
+    v2(c, s)
+}
+
+/// Where the pen is
+pub fn Path.place(p: Path) -> V2 { p.last }
+/// Where the path began
+pub fn Path.first_place(p: Path) -> V2 { p.first }
+/// The curves so far
+pub fn Path.curves(p: Path) -> [Curve] { p.curves }
+
+/// Unit direction in which the last curve arrived, or +x before the first curve
+pub fn Path.heading(p: Path) -> V2 {
+    if p.curves.len() == 0 { v2(1.0, 0.0) } else { p.curves[p.curves.len() - 1].heading(1.0) }
+}
+/// The angle of `heading` in degrees, above -180 and up to 180
+pub fn Path.pen_angle(p: Path) -> f64 {
+    let h = p.heading()
+    std.f64.atan2(h.y, h.x) * 180.0 / std.f64.PI
+}
+
+/// Adds a finished curve that starts at the pen
+fn Path.follow(mut p: Path, c: Curve) {
+    p.last = c.to_point()
+    p.curves.push(c)
+}
+
+/// Straight line by a distance
+pub fn Path.line(mut p: Path, dx: f64, dy: f64) fails { ShapeError } { p.line_to(p.last.plus(v2(dx, dy)))? }
+/// Level line to an x coordinate
+pub fn Path.h_line_to(mut p: Path, x: f64) fails { ShapeError } { p.line_to(v2(x, p.last.y))? }
+/// Level line by a distance, to the left when negative
+pub fn Path.h_line(mut p: Path, distance: f64) fails { ShapeError } { p.line(distance, 0.0)? }
+/// Upright line to a y coordinate
+pub fn Path.v_line_to(mut p: Path, y: f64) fails { ShapeError } { p.line_to(v2(p.last.x, y))? }
+/// Upright line by a distance, down when negative
+pub fn Path.v_line(mut p: Path, distance: f64) fails { ShapeError } { p.line(0.0, distance)? }
+/// Straight line to the point at a distance and angle from the origin, not from the pen
+pub fn Path.polar_line_to(mut p: Path, radius: f64, degrees: f64) fails { ShapeError } {
+    p.line_to(toward(degrees).times(radius))?
+}
+/// Straight line from the pen by a distance at an angle
+pub fn Path.polar_line(mut p: Path, distance: f64, degrees: f64) fails { ShapeError } {
+    p.line_to(p.last.plus(toward(degrees).times(distance)))?
+}
+/// Straight line that carries on in the direction of the last curve
+pub fn Path.tangent_line(mut p: Path, distance: f64) fails { ShapeError } {
+    if p.curves.len() == 0 || !(distance > JOIN) { fail .Degenerate }
+    p.line_to(p.last.plus(p.heading().times(distance)))?
+}
+
+/// Circular arc through a point to another one, both as distances from the pen
+pub fn Path.arc_through_by(mut p: Path, middle: V2, to: V2) fails { ShapeError } {
+    p.arc_through(p.last.plus(middle), p.last.plus(to))?
+}
+/// Circular arc by a distance that leaves in the direction of the last curve
+pub fn Path.tangent_arc(mut p: Path, dx: f64, dy: f64) fails { ShapeError } {
+    p.tangent_arc_to(p.last.plus(v2(dx, dy)))?
+}
+
+/// Circular arc whose middle is `sagitta` away from the straight way, to the left when positive
+pub fn Path.sagitta_arc_to(mut p: Path, to: V2, sagitta: f64) fails { ShapeError } {
+    if !(to.in_reach() && sagitta.abs() <= REACH) { fail .OutOfReach }
+    let chord = to.minus(p.last)
+    if chord.len() <= JOIN { fail .Degenerate }
+    if sagitta.abs() <= 1e-9 * chord.len() { fail .StraightArc }
+    let middle = p.last.plus(chord.times(0.5)).plus(chord.left().times(sagitta / chord.len()))
+    p.arc_through(middle, to)?
+}
+/// The same by a distance from the pen
+pub fn Path.sagitta_arc(mut p: Path, dx: f64, dy: f64, sagitta: f64) fails { ShapeError } {
+    p.sagitta_arc_to(p.last.plus(v2(dx, dy)), sagitta)?
+}
+/// Arc with a level chord
+pub fn Path.h_sagitta_arc(mut p: Path, distance: f64, sagitta: f64) fails { ShapeError } {
+    p.sagitta_arc(distance, 0.0, sagitta)?
+}
+/// Arc with an upright chord
+pub fn Path.v_sagitta_arc(mut p: Path, distance: f64, sagitta: f64) fails { ShapeError } {
+    p.sagitta_arc(0.0, distance, sagitta)?
+}
+
+/// Circular arc by its bulge as DXF files give it: the tangent of a quarter of its angle
+///
+/// Positive runs counterclockwise, so the arc lies right of the straight way. 1 is half a circle and
+/// 0 a straight line
+pub fn Path.bulge_arc_to(mut p: Path, to: V2, bulge: f64) fails { ShapeError } {
+    if bulge == 0.0 { return p.line_to(to)? }
+    p.sagitta_arc_to(to, -bulge * to.minus(p.last).len() / 2.0)?
+}
+/// The same by a distance from the pen
+pub fn Path.bulge_arc(mut p: Path, dx: f64, dy: f64, bulge: f64) fails { ShapeError } {
+    p.bulge_arc_to(p.last.plus(v2(dx, dy)), bulge)?
+}
+/// Arc with a level chord
+pub fn Path.h_bulge_arc(mut p: Path, distance: f64, bulge: f64) fails { ShapeError } {
+    p.bulge_arc(distance, 0.0, bulge)?
+}
+/// Arc with an upright chord
+pub fn Path.v_bulge_arc(mut p: Path, distance: f64, bulge: f64) fails { ShapeError } {
+    p.bulge_arc(0.0, distance, bulge)?
+}
+
+/// Which of the four arcs of an ellipse through two points to draw
+@derive(Copy) pub struct EllipseOptions {
+    /// Turn of the ellipse in degrees
+    pub rotation: f64 = 0.0
+    /// The arc of more than half the ellipse
+    pub long: bool = false
+    /// Counterclockwise instead of clockwise
+    pub counterclockwise: bool = false
+}
+
+/// Part of an ellipse with the given half axes, as an SVG path describes it
+///
+/// Both half axes grow by the same factor when they are too short to reach
+pub fn Path.ellipse_to(mut p: Path, to: V2, rx: f64, ry: f64, options: EllipseOptions = .{}) fails { ShapeError } {
+    if !(to.in_reach() && v2(rx, ry).in_reach() && options.rotation.abs() <= REACH) { fail .OutOfReach }
+    if !(rx > JOIN && ry > JOIN) || to.minus(p.last).len() <= JOIN { fail .Degenerate }
+    let (s, c) = sin_cos_degrees(options.rotation)
+    // where the ellipse is the unit circle
+    let half = v2((to.minus(p.last).x * c + to.minus(p.last).y * s) / rx, (to.minus(p.last).y * c - to.minus(p.last).x * s) / ry).times(0.5)
+    let n = half.len()
+    let grow = n.max(1.0)
+    let h = half.times(1.0 / grow)
+    let away = (1.0 - h.dot(h)).max(0.0).sqrt()
+    // the shorter counterclockwise arc has its center on the left
+    let side = if options.long == options.counterclockwise { -away } else { away }
+    let center = h.plus(h.left().times(side / h.len()))
+    let a = v2(0.0, 0.0).minus(center)
+    let b = h.times(2.0).minus(center)
+    let angle = std.f64.atan2(a.cross(b), a.dot(b))
+    let sweep = if options.counterclockwise { if angle <= 0.0 { angle + std.f64.TAU } else { angle } }
+        else if angle >= 0.0 { angle - std.f64.TAU } else { angle }
+    let u = v2(c, s).times(rx * grow)
+    let v = v2(-s, c).times(ry * grow)
+    if !(u.in_reach() && v.in_reach()) { fail .OutOfReach }
+    p.follow(Curve.Arc {
+        from: p.last, to, center: p.last.plus(u.times(center.x)).plus(v.times(center.y)), u, v,
+        start: std.f64.atan2(a.y, a.x), sweep,
+    })
+}
+/// The same by a distance from the pen
+pub fn Path.ellipse(mut p: Path, dx: f64, dy: f64, rx: f64, ry: f64, options: EllipseOptions = .{}) fails { ShapeError } {
+    p.ellipse_to(p.last.plus(v2(dx, dy)), rx, ry, options)?
+}
+/// Half an ellipse whose one axis is the straight way to `to`. `radius` is the half axis across it
+pub fn Path.half_ellipse_to(mut p: Path, to: V2, radius: f64, counterclockwise: bool = false) fails { ShapeError } {
+    let way = to.minus(p.last)
+    let rotation = std.f64.atan2(way.y, way.x) * 180.0 / std.f64.PI
+    if !way.in_reach() { fail .OutOfReach }
+    p.ellipse_to(to, way.len() / 2.0, radius, .{ rotation, long: true, counterclockwise })?
+}
+/// The same by a distance from the pen
+pub fn Path.half_ellipse(mut p: Path, dx: f64, dy: f64, radius: f64, counterclockwise: bool = false) fails { ShapeError } {
+    p.half_ellipse_to(p.last.plus(v2(dx, dy)), radius, counterclockwise)?
+}
+
+/// Bezier curve with two control points
+pub fn Path.cubic_to(mut p: Path, a: V2, b: V2, to: V2) fails { ShapeError } {
+    if !(a.in_reach() && b.in_reach() && to.in_reach()) { fail .OutOfReach }
+    if a.minus(p.last).len() + b.minus(p.last).len() + to.minus(p.last).len() <= 3.0 * JOIN { fail .Degenerate }
+    p.follow(Curve.Bezier { from: p.last, a, b, to })
+}
+/// Bezier curve with one control point
+pub fn Path.quadratic_to(mut p: Path, control: V2, to: V2) fails { ShapeError } {
+    p.cubic_to(curve_blend(p.last, control, 2.0 / 3.0), curve_blend(to, control, 2.0 / 3.0), to)?
+}
+
+/// Bezier curve with any number of control points
+///
+/// With three or more it becomes a chain of cubic pieces that stays within 0.00001 mm of the curve
+pub fn Path.bezier_to(mut p: Path, controls: [V2], to: V2) fails { ShapeError } {
+    match controls.len() {
+        0 => { return p.line_to(to)? }
+        1 => { return p.quadratic_to(controls[0], to)? }
+        2 => { return p.cubic_to(controls[0], controls[1], to)? }
+        _ => {}
+    }
+    let poles = [p.last]
+    let all: Vec<V2> = poles.to_vec()
+    for c in controls { all.push(c) }
+    all.push(to)
+    for c in all { if !c.in_reach() { fail .OutOfReach } }
+    let count: u64 = 1
+    while count <= 1024 {
+        let pieces: Vec<Curve> = []
+        let worst: f64 = 0.0
+        let (from, leave) = path_pole(all, 0.0)
+        for i in 1..=count {
+            let h = 1.0 / count.to_f64()
+            let (at, arrive) = if i == count { (to, path_pole(all, 1.0).1) } else { path_pole(all, i.to_f64() * h) }
+            let c = Curve.Bezier { from, a: from.plus(leave.times(h / 3.0)), b: at.minus(arrive.times(h / 3.0)), to: at }
+            for k in [0.25f64, 0.5, 0.75] {
+                worst = worst.max(c.at(k).minus(path_pole(all, ((i - 1).to_f64() + k) * h).0).len())
+            }
+            pieces.push(c)
+            from = at
+            leave = arrive
+        }
+        if worst <= 1e-5 {
+            for c in pieces { p.follow(c) }
+            return
+        }
+        count *= 2
+    }
+    fail .TooFine
+}
+
+/// Point and derivative of a Bezier curve of any degree
+fn path_pole(poles: [V2], t: f64) -> (V2, V2) {
+    let row = poles.to_vec()
+    while row.len() > 2 { row = [curve_blend(row[i], row[i + 1], t) for i in 0..(row.len() - 1)] }
+    (curve_blend(row[0], row[1], t), row[1].minus(row[0]).times((poles.len() - 1).to_f64()))
+}
+
+/// How a smooth curve arrives
+@derive(Copy) pub enum Arrival {
+    Along(V2)
+    /// Opposite to the direction in which it left
+    Symmetric
+}
+
+/// The ends of a smooth curve. Larger factors keep to the end directions for longer
+@derive(Copy) pub struct SmoothOptions {
+    /// The direction in which it leaves. By default that of the last curve
+    pub leave: Option<V2> = .None
+    pub arrive: Arrival = .Along(V2 { x: 1.0, y: 0.0 })
+    pub leave_factor: f64 = 1.0
+    pub arrive_factor: f64 = 1.0
+}
+
+/// Smooth curve that leaves in the direction of the last curve and arrives in a chosen one
+pub fn Path.smooth_to(mut p: Path, to: V2, options: SmoothOptions = .{}) fails { ShapeError } {
+    if !to.in_reach() { fail .OutOfReach }
+    let reach = to.minus(p.last).len() / 4.0
+    if reach <= JOIN { fail .Degenerate }
+    let leave = path_unit(options.leave ?? p.heading())?
+    let arrive = match options.arrive { .Along(d) => path_unit(d)?, .Symmetric => leave.times(-1.0) }
+    let a = p.last.plus(leave.times(reach * options.leave_factor))
+    p.cubic_to(a, to.minus(arrive.times(reach * options.arrive_factor)), to)?
+}
+/// The same by a distance from the pen
+pub fn Path.smooth(mut p: Path, dx: f64, dy: f64, options: SmoothOptions = .{}) fails { ShapeError } {
+    p.smooth_to(p.last.plus(v2(dx, dy)), options)?
+}
+
+fn path_unit(v: V2) -> V2 fails { ShapeError } {
+    if !v.in_reach() { fail .OutOfReach }
+    if v.len() <= 1e-12 { fail .Degenerate }
+    v.times(1.0 / v.len())
+}

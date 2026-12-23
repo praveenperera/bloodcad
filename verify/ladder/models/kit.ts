@@ -1,0 +1,76 @@
+// short names for the brepjs calls that the reference models share
+import * as brep from "brepjs/quick";
+import type { Triangles } from "../mesh.ts";
+import type { Vec } from "../vec.ts";
+
+export type Shape = any;
+const { unwrap } = brep;
+
+/** A reference model: one shape, or several loose ones, for each file of its target */
+export type Model<Flaw extends string = string> = {
+  build: (flaw?: Flaw) => Record<string, Shape | Shape[]>;
+  /** Wrong versions, each with every fact that has to catch it and no other. A star at the end stands for all facts that start like this */
+  flaws: Record<Flaw, { what: string; caughtBy: string[] }>;
+};
+export const model = <Flaw extends string>(m: Model<Flaw>): Model => m as unknown as Model;
+
+export const block = (low: Vec, high: Vec): Shape => brep.translate(brep.box(high[0] - low[0], high[1] - low[1], high[2] - low[2]), low);
+export const rod = (radius: number, height: number, at: Vec = [0, 0, 0], axis: Vec = [0, 0, 1]): Shape => brep.cylinder(radius, height, { at, axis });
+export const cone = (from: number, to: number, height: number, at: Vec = [0, 0, 0], axis: Vec = [0, 0, 1]): Shape => brep.cone(from, to, height, { at, axis });
+export const ball = (radius: number, at: Vec = [0, 0, 0]): Shape => brep.sphere(radius, { at });
+export const join = (first: Shape, ...rest: Shape[]): Shape => rest.reduce((a, b) => unwrap(brep.fuse(a, b)), first);
+export const cut = (from: Shape, ...tools: Shape[]): Shape => tools.reduce((a, b) => unwrap(brep.cut(a, b)), from);
+export const common = (a: Shape, b: Shape): Shape => unwrap(brep.intersect(a, b));
+export const slide = (s: Shape, x: number, y: number, z: number): Shape => brep.translate(s, [x, y, z]);
+export const spin = (s: Shape, degrees: number, axis: Vec = [0, 0, 1], at: Vec = [0, 0, 0]): Shape => brep.rotate(s, degrees, { at, axis });
+export const flip = (s: Shape, normal: Vec, at: Vec = [0, 0, 0]): Shape => brep.mirror(s, { normal, at });
+export const ring = (count: number, make: (i: number) => Shape): Shape[] => Array.from({ length: count }, (_, i) => spin(make(i), (360 * i) / count));
+
+/** An outline with straight sides, raised from z = `from` to `to` */
+export function prism(points: [number, number][], from: number, to: number): Shape {
+  const pen = brep.draw(points[0]);
+  for (const p of points.slice(1)) pen.lineTo(p);
+  return (pen.close().sketchOnPlane("XY", from) as any).extrude(to - from);
+}
+/** The same outline in x and z, reaching from y = `from` to `to` */
+export const prismY = (points: [number, number][], from: number, to: number): Shape => spin(prism(points, -to, -from), 90, [1, 0, 0]);
+/** The same outline in y and z, reaching from x = `from` to `to` */
+export const prismX = (points: [number, number][], from: number, to: number): Shape => spin(spin(prism(points, from, to), 90, [1, 0, 0]), 90);
+/** A plate with rounded corners around x = y = 0 */
+export const plate = (x: number, y: number, radius: number, from: number, to: number): Shape => (brep.drawRoundedRectangle(x, y, radius).sketchOnPlane("XY", from) as any).extrude(to - from);
+/** An outline of radius and height, turned around z */
+export function lathe(points: [number, number][]): Shape {
+  const pen = brep.draw(points[0]);
+  for (const p of points.slice(1)) pen.lineTo(p);
+  return (pen.close().sketchOnPlane("XZ") as any).revolve([0, 0, 1], { origin: [0, 0, 0] });
+}
+/** A screw thread on the outside of `radius`, or pointing inward from it. `root` and `crest` are the widths of the ridge at its foot and top */
+export const ridge = (o: { radius: number; pitch: number; height: number; depth: number; root: number; crest: number; inward?: boolean; from: number }): Shape =>
+  slide(unwrap(brep.thread({
+    radius: o.radius, pitch: o.pitch, height: o.height, depth: o.depth, toothHalfWidth: o.root / 2, crest: o.crest / 2, inward: o.inward ?? false,
+    // brepjs joins the sections with straight pieces, so there have to be enough to stay within 0.045 mm of the curve
+    sectionsPerTurn: Math.ceil(Math.PI / Math.acos(1 - 0.045 / o.radius)),
+  })), 0, 0, o.from);
+/** Rounds the edges that `pick` says yes to */
+export function round(s: Shape, radius: number, pick?: (middle: Vec, edge: Shape) => boolean): Shape {
+  const edges = brep.getEdges(s).filter((e: any) => !pick || pick(brep.curvePointAt(e, 0.5) as Vec, e));
+  if (edges.length === 0) throw new Error("no edge to round");
+  return unwrap(brep.fillet(s, edges as any, radius));
+}
+
+/** The limits given to the mesher. It keeps flat pieces within half of `off` millimeters of the true surface, and lets them turn by `turn` radians */
+export type Fineness = { off: number; turn: number };
+export const FINE: Fineness = { off: 0.02, turn: 0.15 };
+/** The coarsest mesh that a delivered part may have, 0.05 mm off */
+export const COARSE: Fineness = { off: 0.1, turn: 1.5 };
+
+/** The kernel keeps the finest mesh it ever made of a shape, so a coarser one needs a new shape */
+export function trianglesOf(shapes: Shape | Shape[], { off, turn }: Fineness = FINE): Triangles {
+  const meshes = (Array.isArray(shapes) ? shapes : [shapes]).map((s) => brep.mesh(s, { tolerance: off, angularTolerance: turn, cache: false }));
+  const out = new Float64Array(meshes.reduce((sum, m) => sum + m.triangles.length * 3, 0));
+  let at = 0;
+  for (const m of meshes) for (const corner of m.triangles) for (let k = 0; k < 3; k++) out[at++] = Math.fround(m.vertices[corner * 3 + k]);
+  return out;
+}
+
+export { brep };

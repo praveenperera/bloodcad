@@ -125,26 +125,35 @@ To read 3MF or SVG files, add `bloodcad/files` in the same way and run
 | `print/` | Writes named parts as 3MF files |
 | `kit/` | Dimensions, parts and checks of a model behind one command |
 | `models/starter/` | A box with a lid, to copy for a new model |
-| `stress/` | Tries the Booleans on random hard shapes, and gears of many sizes |
+| `stress/` | Tries the Booleans and drawings on random hard shapes, and gears of many sizes |
 | `view/` | Draws pictures of parts |
 | `examples/bracket/` | The part above |
 | `examples/bassinet/` | A doll bassinet on two leg frames, with checked fits |
+| `examples/label/` | A raised and an engraved sign that a 0.4 mm nozzle can draw |
+| `fonts/inter/` | A small font for the example and the tests, under its own license |
 | `docs/models.md` | How to make a model |
 | `docs/printing.md` | The printable files |
 | `docs/design.md` | How the library is built, for contributors |
+| `docs/drawings.md` | Curves, drawings and what to make of them, with an example |
 | `docs/mechanisms.md` | Assemblies, mates and gears, with an example |
+| `docs/text.md` | Labels: sizes, fonts and what is refused |
 | `docs/kernel.md` | How far to trust the kernel: evidence, limits and speed |
 | `docs/orcaslicer.md` | What stays when you change a part you already set up in OrcaSlicer |
 | `docs/parity.md` | What works compared with brepjs, and how to add a check |
 | `docs/pictures.md` | How to draw a part and read the picture |
+| `docs/ladder.md` | 30 real parts, from a wall plate to a gearbox, to test what BloodCAD can make |
 | `verify/` | Builds the bassinet and small models in brepjs too, and compares them |
 
 ## What it does
 
-- Profiles from lines, circular and elliptical arcs, with holes, and sketches
-  with rules such as lengths and angles
+- Drawings from lines, arcs, ellipses, Bezier and smooth curves, with Booleans,
+  offsets, rounded corners, holes and SVG text
+- Sketches with rules such as lengths and angles
+- Drawings on any plane or flat face, and wires in space such as a helix
 - Extrude, loft between similar sections, and revolve by any angle
 - Boxes, cylinders, cones, spheres, rings and ellipsoids
+- Raised and engraved text from TTF and OTF fonts, with kerning, several lines
+  and alignment
 - Union, cut and intersection, also with faces that lie on each other
 - Move, turn, mirror, scale and stretch
 - Faces that keep their number and exact surface through all of the above
@@ -156,12 +165,12 @@ To read 3MF or SVG files, add `bloodcad/files` in the same way and run
 - Spur, helical, herringbone, ring and planetary gears with backlash
 - STL files, checked the way a slicer reads them before they are written, and OBJ files
 - Reading STL, OBJ and 3MF files as solids, with units, names, colors and places
-- Reading outlines from DXF and SVG files, to extrude or cut. Splines become arcs
-  within 0.001 mm. Damaged files are refused with the line where they go wrong
+- Reading outlines from DXF and SVG files, to extrude or cut. Curves stay curves.
+  Damaged files are refused with the line where they go wrong
 
 ## Checks
 
-`scripts/test.sh` runs every check in under a minute. It needs Node.js and npm
+`scripts/test.sh` runs every check in one to two minutes. It needs Node.js and npm
 for the comparison with brepjs, which is only a test tool. On a new Ubuntu 24.04
 or 26.04, `sudo scripts/setup-ubuntu.sh` and then `scripts/setup-blood.sh`
 install what the checks need.

@@ -1,0 +1,79 @@
+namespace cad
+
+/// The path as the `d` attribute of an SVG `path` element
+///
+/// Lines, circular and elliptical arcs and Beziers stay what they are. SVG counts y downward, so y
+/// changes its sign and the picture looks the same. Numbers have six decimals
+pub fn Path.svg_path(p: Path) -> str { path_text(p.first, p.curves) }
+/// The loop as the `d` attribute of an SVG `path` element, as `Path.svg_path` writes it
+pub fn Loop.svg_path(l: Loop) -> str { "${path_text(l.curves[0].from_point(), l.curves)} Z" }
+/// All loops as one `d` attribute. Holes run the other way round, so both fill rules of SVG leave them open
+pub fn Drawing.svg_path(d: Drawing) -> str {
+    std.text.join([l.svg_path() for l in d.loops()], " ")
+}
+
+fn path_text(from: V2, curves: [Curve]) -> str {
+    let words: Vec<str> = ["M ${path_spot(from)}"]
+    for c in curves {
+        match c {
+            .Line { to, .. } => words.push("L ${path_spot(to)}")
+            .Bezier { a, b, to, .. } => words.push("C ${path_spot(a)} ${path_spot(b)} ${path_spot(to)}")
+            .Arc { u, v, sweep, .. } => {
+                let (rx, ry, tilt) = path_axes(u, v)
+                // mirroring turns the way around the center
+                let way: u64 = if u.cross(v) * sweep > 0.0 { 0 } else { 1 }
+                // an arc back to its own start would vanish, and half a turn needs no choice of side
+                let count = std.f64.ceil(sweep.abs() / std.f64.PI - 1e-9).to_u64()
+                for i in 1..=count {
+                    let to = c.at(i.to_f64() / count.to_f64())
+                    words.push("A ${path_number(rx)} ${path_number(ry)} ${path_number(-tilt)} 0 $way ${path_spot(to)}")
+                }
+            }
+        }
+    }
+    std.text.join(words, " ")
+}
+
+/// Both radii of an ellipse and the angle of the first one in degrees, from any two half axes that span it
+fn path_axes(u: V2, v: V2) -> (f64, f64, f64) {
+    if curve_is_round(u, v) { return (u.len(), u.len(), 0.0) }
+    let (s, k) = std.f64.sin_cos(0.5 * std.f64.atan2(2.0 * u.dot(v), u.dot(u) - v.dot(v)))
+    let a = u.times(k).plus(v.times(s))
+    let b = v.times(k).minus(u.times(s))
+    (a.len(), b.len(), std.f64.atan2(a.y, a.x) * 180.0 / std.f64.PI)
+}
+
+fn path_spot(p: V2) -> str { "${path_number(p.x)} ${path_number(-p.y)}" }
+fn path_number(x: f64) -> str {
+    // adding zero turns -0 into 0
+    let r = std.f64.round(x * 1e6) / 1e6 + 0.0
+    "$r"
+}
+
+/// Whether a drawn path turns counterclockwise on the whole, seen as closed with a line
+///
+/// Only a path knows this. A loop always runs counterclockwise, however it was drawn
+pub fn Path.is_counterclockwise(p: Path) -> bool {
+    let twice = p.last.cross(p.first)
+    for c in p.curves { twice += c.swept() }
+    twice > 0.0
+}
+
+/// Points along the loop that keep straight lines between them within the tolerance
+///
+/// They run counterclockwise, and the last one is not a copy of the first
+pub fn Loop.points(l: Loop, tolerance: Tolerance = Tolerance.standard()) -> Vec<V2> fails { ShapeError } {
+    let out: Vec<V2> = []
+    for c in l.curves {
+        let n = c.facets(tolerance)
+        if n > MOST_POINTS - out.len() { fail .TooFine }
+        for i in 0..n { out.push(c.at(i.to_f64() / n.to_f64())) }
+    }
+    out
+}
+
+/// Whether the edges of two loops touch or cross. A loop that lies inside of another one does not meet it
+pub fn Loop.meets(l: Loop, other: Loop) -> bool {
+    for a in l.curves { for b in other.curves { if a.meets(b).len() > 0 { return true } } }
+    false
+}
