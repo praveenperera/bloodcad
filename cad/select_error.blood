@@ -16,7 +16,7 @@ namespace cad
     OnSurface
     /// An empty list of solids or points
     Empty
-    /// A hole wider than the repair may close
+    /// A hole wider than the repair may close, or one with more than 200 corners that is not flat
     HoleTooLarge
     /// Holes whose covers could change the volume by more than the repair may leave open
     UncertainVolume
