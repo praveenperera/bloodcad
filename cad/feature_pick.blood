@@ -64,11 +64,17 @@ fn Solid.is_level(s: Solid, h: u64) -> bool { s.is_smooth(h) && s.bulge(h).abs()
 /// The triangles of the flat face around one
 fn Solid.facet(s: Solid, first: u64) -> Vec<u64> {
     let out: Vec<u64> = [first]
+    // a list over the whole solid would cost more than most faces have triangles
+    let seen: Set<u64> = Set.new()
+    seen.insert(first)
     let next: u64 = 0
     while next < out.len() {
         let t = out[next]
         next += 1
-        for k in (3 * t)..(3 * t + 3) { if s.is_level(k) && !out.contains(s.pair[k] / 3) { out.push(s.pair[k] / 3) } }
+        for k in (3 * t)..(3 * t + 3) {
+            let beside = s.pair[k] / 3
+            if s.is_level(k) && seen.insert(beside) { out.push(beside) }
+        }
     }
     out
 }
@@ -134,12 +140,14 @@ fn Solid.gap_to_round(s: Solid, at: V3, along: V3, least: f64) -> f64 {
     }
     let facet = s.facet(best)
     let most = least
-    for t in facet { for h in (3 * t)..(3 * t + 3) {
-        if s.is_level(h) || !s.is_smooth(h) { continue }
+    // a flat face with sharp edges only, such as a plate full of holes, has none of these
+    let bends: Vec<u64> = []
+    for t in facet { for h in (3 * t)..(3 * t + 3) { if s.is_smooth(h) && !s.is_level(h) { bends.push(h) } } }
+    for h in bends {
         for o in facet { for k in (3 * o)..(3 * o + 3) {
             most = most.max(s.sag(h, s.corner(k).minus(s.corner(h)).cross(s.along(h)).len()))
         } }
-    } }
+    }
     most / s.normal(best).unit().dot(along).abs().max(0.1)
 }
 
