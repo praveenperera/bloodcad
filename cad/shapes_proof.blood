@@ -192,6 +192,9 @@ fn ShapeNet.breadth(net: ShapeNet, points: [V3], i: u64, bend: ShapeBend) -> f64
 /// Facets of one smooth face differ in breadth by up to this factor
 const BAND_SPREAD: f64 = 4.0
 
+/// Cones side by side that differ by less than this angle are steps of a curve, about 6 degrees. Nobody draws two like that
+const BAND_TURN: f64 = 0.1
+
 /// Drops surfaces that are only a band of a shape that nobody knows
 ///
 /// Each step of a pipe along a free path is a cylinder, and each step of a vase is a cone. Such a band goes on smoothly
@@ -204,6 +207,7 @@ fn ShapeNet.without_bands(net: ShapeNet, points: [V3], move claims: Vec<ShapeCla
     // how much of its border each claim shares with unknown patches, and with every other claim
     let whole: Vec<f64> = Vec.filled(none, 0.0)
     let shared: Vec<Vec<(u64, f64)>> = Vec.from_fn<Vec<(u64, f64)>>(none) { _ => [] }
+    let steps: Vec<bool> = Vec.filled(none, false)
     for b in net.bends {
         let (x, y) = (owner[b.a], owner[b.b])
         if x == y || x == none && net.is_left_over(points, claims[y].growth, b.a) || y == none && net.is_left_over(points, claims[x].growth, b.b) { continue }
@@ -219,6 +223,10 @@ fn ShapeNet.without_bands(net: ShapeNet, points: [V3], move claims: Vec<ShapeCla
         }
         let (wide, narrow) = (net.breadth(points, b.a, b), net.breadth(points, b.b, b))
         if wide.max(narrow) > BAND_SPREAD * wide.min(narrow) { continue }
+        if x != none && y != none && b.turn < BAND_TURN && claims[x].growth.surface is .Cone { .. } && claims[y].growth.surface is .Cone { .. } {
+            steps[x] = true
+            steps[y] = true
+        }
         if x != none { shared[x].push((y, b.len())) }
         if y != none { shared[y].push((x, b.len())) }
     }
@@ -234,7 +242,7 @@ fn ShapeNet.without_bands(net: ShapeNet, points: [V3], move claims: Vec<ShapeCla
             if other == none || !bands[other] { open += long }
         }
         if claims[c].proof.solid || all <= 0.25 * whole[c] { holds[c] = true }
-        if !bands[c] || claims[c].proof.around < 180.0 || open > 0.25 * whole[c] { size[c] = 9 }
+        if !bands[c] || claims[c].proof.around < 180.0 || open > 0.25 * whole[c] || steps[c] { size[c] = 9 }
     }
     // two or three cones side by side that go more than halfway around were drawn that way, and more of them are the steps
     // of a curve

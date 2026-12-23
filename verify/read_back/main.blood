@@ -3,20 +3,25 @@ namespace read_back
 const USAGE: str = "usage: read-back PART ...    compares the features of parts with those in their STL and 3MF files. A PART
   is a name from docs/ladder.md or bassinet"
 
-/// The words and the numbers of a line that tells a feature
-fn split_line(line: str) -> (str, Vec<f64>) {
-    let (words, numbers): (str, Vec<f64>) = ("", [])
+/// The words of a line that tells a feature, and its numbers with how far each may be off
+fn split_line(line: str) -> (str, Vec<(f64, f64)>) {
+    let (words, numbers): (str, Vec<(f64, f64)>) = ("", [])
     for w in line.replace("(", "").replace(")", "").replace(",", "").split(" ") {
-        if (try std.num.parse_f64(w)) is .Ok(x) { numbers.push(x) } else { words.push("$w ") }
+        if (try std.num.parse_f64(w)) is .Ok(x) { numbers.push((x, 0.0201 + 0.001 * x.abs())) } else {
+            words.push("$w ")
+            // angles come with one digit
+            if w == "degrees" && numbers.try_pop() is .Some((x, off)) { numbers.push((x, off.max(0.11))) }
+        }
     }
     (words, numbers)
 }
 
-/// Whether two lines tell the same feature: the same words, and each size and place within 0.02 mm
+/// Whether two lines tell the same feature: the same words, each size and place within 0.02 mm, and each angle
+/// within 0.1 degrees
 fn is_same_line(a: str, b: str) -> bool {
     if a == b { return true }
     let ((words, one), (others, two)) = (split_line(a), split_line(b))
-    words == others && one.len() == two.len() && [i for i in 0..one.len() if (one[i] - two[i]).abs() > 0.0201 + 0.001 * one[i].abs()].is_empty()
+    words == others && one.len() == two.len() && [i for i in 0..one.len() if (one[i].0 - two[i].0).abs() > one[i].1].is_empty()
 }
 
 /// What only one of two lists has

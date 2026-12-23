@@ -50,8 +50,9 @@ pub fn HoleEnd.is_open(e: HoleEnd) -> bool { match e { .Open | .Counterbore { ..
     Round { radius: f64, inner: bool, length: f64 }
     /// A flat or conical cut along an edge, `width` across. An `inner` one fills a corner
     Chamfer { width: f64, inner: bool, length: f64 }
-    /// The side of a cone from the radius at `at` to the other one
-    Cone { from: f64, to: f64, height: f64, hollow: bool }
+    /// The side of a cone from the radius at `at` to the other one. `around` is 360 for a whole one, and less for a
+    /// part of it, such as the rounded corner between two leaning walls
+    Cone { from: f64, to: f64, height: f64, around: f64, hollow: bool }
     /// A ball or a part of one
     Ball { radius: f64, hollow: bool }
     /// A ring or a bent pipe
@@ -145,7 +146,11 @@ pub fn Feature.in_words(f: Feature) -> str {
         .Post { shape, height } => "post, ${shape.in_words()}, ${feature_mm(height)} mm high"
         .Round { radius, inner, length } => "${if inner { "inner round" } else { "round" }}, radius ${feature_mm(radius)} mm, ${feature_about(length)} mm long"
         .Chamfer { width, inner, length } => "${if inner { "inner chamfer" } else { "chamfer" }}, ${feature_mm(width)} mm wide, ${feature_about(length)} mm long"
-        .Cone { from, to, height, hollow } => "${if hollow { "hollow cone" } else { "cone" }}, ${feature_mm(2.0 * from)} to ${feature_mm(2.0 * to)} mm, ${feature_mm(height)} mm high"
+        .Cone { from, to, height, around, hollow } => {
+            let part = if around < 359.5 { "part of a " } else { "" }
+            let turn = if around < 359.5 { ", ${feature_about(around)} degrees" } else { "" }
+            "$part${if hollow { "hollow cone" } else { "cone" }}, ${feature_mm(2.0 * from)} to ${feature_mm(2.0 * to)} mm$turn, ${feature_mm(height)} mm high"
+        }
         .Ball { radius, hollow } => "${if hollow { "hollow ball" } else { "ball" }}, ${feature_mm(2.0 * radius)} mm"
         .Ring { ring_radius, tube_radius, hollow } => "${if hollow { "hollow ring" } else { "ring" }}, ${feature_mm(2.0 * ring_radius)} mm, tube ${feature_mm(2.0 * tube_radius)} mm"
         .Arc { radius, degrees, height, hollow } => "${if hollow { "hollow arc" } else { "arc" }}, radius ${feature_mm(radius)} mm, ${feature_about(degrees)} degrees, ${feature_mm(height)} mm high"

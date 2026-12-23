@@ -245,11 +245,31 @@ fn FeatureSearch.add_cones(mut s: FeatureSearch, t: Topology) {
         let .Cone { axis, hollow, .. } = f.surface else { continue }
         if s.owner[f.id].is_some() { continue }
         let (small, large) = s.cone_ends(t, f.id, axis)
+        let faces: Vec<u64> = [f.id]
+        // ribs, slits and letters cut one side into pieces
+        for g in t.faces {
+            let .Cone { hollow: theirs, .. } = g.surface else { continue }
+            if theirs != hollow || g.id == f.id || s.owner[g.id].is_some() || !t.goes_on(f.id, g.id) { continue }
+            let (low, high) = s.cone_ends(t, g.id, axis)
+            if low.1 < small.1 { small = low }
+            if high.1 > large.1 { large = high }
+            faces.push(g.id)
+        }
         s.add(FeatureFind {
-            kind: .Cone { from: large.0, to: small.0, height: large.1 - small.1, hollow },
-            at: axis.through.plus(axis.direction.v.times(large.1)), axis: .Some(axis.direction.reversed()), faces: [f.id],
+            kind: .Cone { from: large.0, to: small.0, height: large.1 - small.1, around: t.covered_around(faces, axis), hollow },
+            at: axis.through.plus(axis.direction.v.times(large.1)), axis: .Some(axis.direction.reversed()), faces,
         })
     }
+}
+
+/// Whether the surface of one face goes on in another one. A corner can lie on a flat facet, below both surfaces
+fn Topology.goes_on(t: Topology, f: u64, other: u64) -> bool {
+    let (one, two) = (t.faces[f].surface, t.faces[other].surface)
+    for k in t.faces[other].triangles { for h in (3 * k)..(3 * k + 3) {
+        let p = t.solid.corner(h)
+        if (one.round_gap(p).0 - two.round_gap(p).0).abs() > 0.01 { return false }
+    } }
+    true
 }
 
 fn FeatureSearch.add_rest(mut s: FeatureSearch, t: Topology) {

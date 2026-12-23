@@ -96,7 +96,7 @@ middle of its mouth, or of the foot of a boss, and the direction is the way that
 | `.Pocket`, `.Post` | `shape` of the outline with its sides and width, and `depth` or `height` |
 | `.Boss` | `radius` and `height` |
 | `.Round`, `.Chamfer` | `radius` or `width`, the whole `length`, and `inner` in a corner |
-| `.Cone`, `.Ball`, `.Ring`, `.Arc` | What is left of round faces |
+| `.Cone`, `.Ball`, `.Ring`, `.Arc` | What is left of round faces. `around` of a cone is 360 for a whole one, and less for a part of it, such as the corner between two leaning walls |
 
 `feature.faces()` chooses its faces for other operations. `number()` is the place in the list. The same file always gives the
 same numbers, and `measure --features`, `view --features` and `numbered_feature` agree on them. After a change to the part

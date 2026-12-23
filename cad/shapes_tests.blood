@@ -116,3 +116,20 @@ test "the error is that of the surface with whole numbers" {
     let seen = Mesh.new(rod, corners)?.to_solid()?.find_surfaces(.Some(0.001))?
     assert seen.len() == 1 && seen[0].surface is .Cylinder { radius, .. } && radius == 3.0 && near(seen[0].off, 0.0005, 1e-6)
 }
+
+test "the bands of a curve that grooves cut are no cones" {
+    let side = Path.start(v2(25.0, 0.0))?
+    side.line_to(v2(30.0, 0.0))?
+    side.arc_through(v2(33.0, 15.0), v2(30.0, 30.0))?
+    side.line_to(v2(25.0, 30.0))?
+    let ring = revolve(Profile.new(side.close()?)?)?
+    // the two lowest bands stay whole, and the grooves cut those above
+    let grooves = [box(4.0, 1.6, 20.0, .Center(v3(33.0, 0.0, 14.0)))?.moved(Affine.turn_z(10.0 * i.to_f64()))? for i in 0..36u64]
+    let part = read_stl(cut_all(ring, grooves)?.to_stl()?)?.to_solid()?
+    assert ![f.surface for f in part.find_surfaces()?].any({ s => s is .Cone { .. } })
+    // two cones that were drawn stay
+    let lead = Path.start(v2(10.0, 0.0))?
+    for p in [v2(20.0, 0.0), v2(18.0, 4.0), v2(17.0, 9.0), v2(10.0, 9.0)] { lead.line_to(p)? }
+    let turned = read_stl(revolve(Profile.new(lead.close()?)?)?.to_stl()?)?.to_solid()?
+    assert [f.surface for f in turned.find_surfaces()? if f.surface is .Cone { .. }].len() == 2
+}

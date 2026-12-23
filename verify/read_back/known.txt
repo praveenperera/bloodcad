@@ -30,20 +30,25 @@ scalloped-knob/part STL: 26 built, 20 read, 19 the same
 name-tag/part 3MF: 14 built, 5 read, 5 the same
 name-tag/part STL: 14 built, 5 read, 5 the same
 
-# Bands of a scaled turned part, cut into short pieces by the scales, pass as cones
-scale-ring/part 3MF: 1 built, 23 read, 1 the same
-scale-ring/part STL: 1 built, 23 read, 1 the same
+# The numbers of the scale cut one band of the bulge off from those beside it, so it passes as a cone
+scale-ring/part 3MF: 1 built, 2 read, 1 the same
+scale-ring/part STL: 1 built, 2 read, 1 the same
 
-# The corners of these lofts and leaning walls are cones, which the built part calls free. Two arcs of the blower are three
-# facets wide, the ring of its cover is a narrow strip, and the blend at the foot of the posts of the case hides their ends
+# The corners of the leaning walls are parts of cones, and those of the loft lie within 0.005 mm of one. The built part
+# calls both free. Two arcs of the blower are three facets wide, the ring of its cover is a narrow strip, and the blend at
+# the foot of the posts of the case hides their ends
 blower/cover 3MF: 13 built, 11 read, 11 the same
 blower/cover STL: 13 built, 11 read, 11 the same
 blower/housing 3MF: 18 built, 24 read, 17 the same
 blower/housing STL: 18 built, 25 read, 17 the same
-meter-case/case 3MF: 16 built, 32 read, 12 the same
-meter-case/case STL: 16 built, 36 read, 12 the same
-meter-case/lid 3MF: 37 built, 41 read, 33 the same
-meter-case/lid STL: 37 built, 41 read, 33 the same
+meter-case/case 3MF: 18 built, 16 read, 14 the same
+meter-case/case STL: 18 built, 20 read, 14 the same
+meter-case/lid 3MF: 33 built, 37 read, 29 the same
+meter-case/lid STL: 33 built, 37 read, 29 the same
+
+# The corners of the inside lie up to 0.006 mm beside the rounds that the shell gives them, too far for a file
+sensor-housing/housing 3MF: 34 built, 25 read, 25 the same
+sensor-housing/housing STL: 34 built, 25 read, 25 the same
 
 # Rounds that the built part calls free, and the file shows. A sliver at the end of an arc makes it a little longer or shorter
 marble-track/lower 3MF: 10 built, 10 read, 9 the same

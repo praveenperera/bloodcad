@@ -173,8 +173,10 @@ fn Topology.covered_around(t: Topology, faces: [u64], axis: Axis) -> f64 {
     let (x, y) = axis.direction.sides()
     let spans: Vec<(f64, f64)> = []
     for f in faces { for k in t.faces[f].triangles {
-        let ways = [axis.view(t.solid.corner(h)).way for h in (3 * k)..(3 * k + 3)]
-        let angles: Vec<f64> = [std.f64.atan2(w.dot(y), w.dot(x)) for w in ways]
+        let seen = [axis.view(t.solid.corner(h)) for h in (3 * k)..(3 * k + 3)]
+        // the tip of a cone lies on no side of the axis
+        let far = seen[0].out.max(seen[1].out).max(seen[2].out)
+        let angles: Vec<f64> = [std.f64.atan2(a.way.dot(y), a.way.dot(x)) for a in seen if a.out > 1e-3 * far]
         spans.push(arc_over(angles))
     } }
     covered_by(spans)
