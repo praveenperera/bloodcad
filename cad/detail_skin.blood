@@ -372,6 +372,8 @@ fn strip_at(cuts: [f64], sweep: f64) -> u64 {
 /// The point of a side that lies nearest to the origin
 fn nearest_to_origin(p: V2, q: V2) -> V2 {
     let along = q.minus(p)
+    // a curve that ends where it starts has no side between its ends
+    if !(along.dot(along) > 0.0) { return p }
     p.plus(along.times(std.f64.clamp(-p.dot(along) / along.dot(along), 0.0, 1.0)))
 }
 

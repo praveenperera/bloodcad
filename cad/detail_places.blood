@@ -28,6 +28,8 @@ pub fn Loop.on_skin(l: Loop, skin: Skin) -> Wire fails { DetailError, ShapeError
 
 /// The largest distance between a wire on a skin and the drawing it follows, in mm
 const SKIN_WIRE_SLACK: f64 = 1e-5
+/// The longest curve that one piece of a wire follows, in radii of the surface
+const MOST_WIRE_TURN: f64 = 0.5
 
 fn Skin.wire(k: Skin, curves: [Curve]) -> Wire fails { DetailError, ShapeError } {
     if k.base is .Unrolls(.Flat { plane }) { return curve_in_plane(curves, plane) }
@@ -41,13 +43,18 @@ fn Skin.wire(k: Skin, curves: [Curve]) -> Wire fails { DetailError, ShapeError }
 /// Adds the pieces that follow a curve between two of its places
 fn Skin.follow(k: Skin, c: Curve, from: f64, to: f64, mut out: Vec<SpaceCurve>) fails { DetailError, ShapeError } {
     let (p, q) = (c.at(from), c.at(to))
-    k.check_side(p, q)?
+    // a longer piece could go around the surface and still meet it at every place that is looked at
+    let around = k.base.radius_near(p)
+    let short = c.piece(from, to).longest_way() <= MOST_WIRE_TURN * around
+    // only a line, or a short curve, stays close to the line between its ends
+    if short || c is .Line { .. } || around <= LEAST_SKIN_RADIUS { k.check_side(p, q)? }
     let (a, b) = (k.place(p), k.place(q))
     let third = (to - from) / 3.0
     let piece = SpaceCurve.Bezier { from: a, a: a.plus(k.velocity(c, from).times(third)), b: b.minus(k.velocity(c, to).times(third)), to: b }
-    let off: f64 = 0.0
-    // uneven places, so that whole turns between them do not hide a miss
-    for share in [0.2f64, 0.5, 0.7] { off = off.max(piece.at(share).minus(k.place(c.at(from + share * (to - from)))).len()) }
+    let off = if short { 0.0f64 } else { std.f64.INFINITY }
+    if short {
+        for share in [0.2f64, 0.5, 0.7] { off = off.max(piece.at(share).minus(k.place(c.at(from + share * (to - from)))).len()) }
+    }
     if off <= SKIN_WIRE_SLACK {
         out.push(piece)
         return
@@ -56,6 +63,20 @@ fn Skin.follow(k: Skin, c: Curve, from: f64, to: f64, mut out: Vec<SpaceCurve>) 
     let middle = (from + to) / 2.0
     k.follow(c, from, middle, mut out)?
     k.follow(c, middle, to, mut out)?
+}
+
+/// A length that the curve does not exceed
+fn Curve.longest_way(c: Curve) -> f64 {
+    match c {
+        .Line { from, to } => to.minus(from).len()
+        .Arc { u, v, sweep, .. } => std.f64.hypot(u.len(), v.len()) * sweep.abs()
+        .Bezier { from, a, b, to } => a.minus(from).len() + b.minus(a).len() + to.minus(b).len()
+    }
+}
+
+/// Distance from the axis or the center at a place of the drawing
+fn SkinBase.radius_near(k: SkinBase, p: V2) -> f64 {
+    match k { .Unrolls(shape) => shape.radius_at(shape.unrolled(p), 0.0), .Ball(ball) => ball.radius }
 }
 
 /// Refuses a side of a drawing that reaches the tip of a cone or the line behind it, or too far around a ball

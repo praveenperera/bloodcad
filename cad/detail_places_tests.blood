@@ -65,6 +65,26 @@ test "a wire over the tip of a cone or too far around a ball is refused" {
     assert try { far.on_skin(sphere(10.0)?.skin_at(v3(0.0, -10.0, 0.0), Z_AXIS)?)?; false } catch { DetailError.TooSteep(_) => true, _ => ? }
 }
 
+test "a curve that ends above its start keeps its turns" {
+    // every place at a fifth, half or 0.7 of this cubic lies above its start
+    let on = cylinder(1.0, 20.0)?.skin_at(v3(1.0, 0.0, 1.0), Z_AXIS)?
+    let end = v2(250.0 * std.f64.TAU, 10.0)
+    let climb = Path.start(v2(0.0, 0.0))?
+    climb.cubic_to(v2(0.0, 0.0), end, end)?
+    assert near(climb.on_skin(on)?.length(), std.f64.hypot(end.x, end.y), 1e-2)
+    // one cubic that comes back to where it began, on a cone
+    let leaf = Path.start(v2(0.0, 0.0))?
+    leaf.cubic_to(v2(2.0, 2.0), v2(-2.0, 2.0), v2(0.0, 0.0))?
+    let ring = leaf.on_skin(cone(20.0, 10.0, 24.0)?.skin_at(v3(0.0, -15.0, 12.0), Z_AXIS)?)?
+    assert ring.is_closed() && near(ring.length(), leaf.curves[0].length(), 1e-3)
+    // half a circle around the tip, where the line between its ends passes the tip on the other side
+    let slope = cone(20.0, 0.0, 20.0)?.skin_at(v3(0.0, -10.0, 10.0), Z_AXIS)?
+    let below = Path.start(v2(-6.0, 12.0))?
+    below.cubic_to(v2(-12.0, 0.0), v2(12.0, 0.0), v2(6.0, 12.0))?
+    let around = below.on_skin(slope)?
+    assert near(around.length(), below.curves[0].length(), 1e-3)
+}
+
 test "a rod follows a wire on a face" {
     // a rib along a helix, half sunk into the part
     let part = cylinder(10.0, 30.0)?
