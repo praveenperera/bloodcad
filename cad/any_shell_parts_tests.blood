@@ -11,7 +11,7 @@ fn round_to_oval(long: f64, tolerance: Tolerance) -> Solid fails { ShapeError, F
         SweepStop { profile: Profile.new(Loop.ellipse(12.0, 12.0)?)?, at: 0.0 },
         SweepStop { profile: Profile.new(Loop.ellipse(7.0, long)?)?, at: 1.0 },
     ]
-    sweep_between(stops, Wire.line(ORIGIN, v3(0.0, 0.0, 40.0))?, .{ up: Y_AXIS, tolerance }, true)?
+    sweep_between(stops, Wire.line(ORIGIN, v3(0.0, 0.0, 40.0))?, .{ up: Y_AXIS, tolerance }, .Straight)?
 }
 
 /// A handle that is thicker in the middle, with one end rounded

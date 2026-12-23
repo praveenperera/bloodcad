@@ -1,0 +1,58 @@
+namespace kit
+
+/// Three blocks in one part, 0.1 and 5 mm apart, which print upside down
+fn body_row(options: PartOptions) -> Vec<Check> needs { std.tasks.Tasks } fails { Error, cad.ShapeError } {
+    let row = cad.union(walls((0.0, 10.0), (0.0, 10.0), (0.0, 5.0))?, walls((10.1, 20.0), (0.0, 10.0), (0.0, 5.0))?)?
+    let design = Design.new(Printer.unmeasured())
+    let _ = design.part("row", cad.union(row, walls((25.0, 30.0), (0.0, 10.0), (0.0, 3.0))?)?, PartOptions { bodies: 3, print: cad.Affine.turn_x(180.0), ..options.clone() })?
+    checks_of(design)?
+}
+
+test "bodies of one part that come too close are named with the gap and the place" {
+    provide { std.tasks.PoolTasks } {
+        let checks = body_row(PartOptions {})?
+        let gaps = lines_of(checks, .BodyGap)
+        assert gaps.len() == 1 && gaps[0].starts_with("  FAIL body-gap row body 1 around (5, 5, 2.5), row body 2 around (15.05, 5, 2.5): 0.1 mm (must be at least 0.18) at (10.05, ")
+        assert gaps[0].contains(". Wanted 0.2 mm for a sliding fit, or they may print as one")
+        // the third block hangs 2 mm above the bed and does not count there
+        let low = lines_of(checks, .FirstLayer)
+        assert low.len() == 1 && low[0].starts_with("  WARN first-layer row body 1 around (5, 5, 2.5), row body 2 around (15.05, 5, 2.5): 0 mm (must be at least 0.03) left between these bodies in the first layer at (10.05, ")
+        // the top of the blocks is on the bed
+        assert low[0].contains(", 5). They are 0.1 mm apart there") || low[0].contains(", 4.9). They are 0.1 mm apart there")
+        // the part may ask for less
+        let asked = lines_of(body_row(PartOptions { body_gap: .Gap(0.1) })?, .BodyGap)
+        assert asked.len() == 1 && asked[0].starts_with("  ok   body-gap row body 1") && asked[0].contains(": 0.1 mm (must be at least 0.08) at (10.05, ")
+        // and for more, which the closest two of all three miss first
+        let wide = lines_of(body_row(PartOptions { body_gap: .Gap(6.0) })?, .BodyGap)
+        assert wide.len() == 2 && wide[0].contains(": 0.1 mm (must be at least 5.98)") && wide[1].contains("row body 3") && wide[1].contains(": 5 mm (must be at least 5.98)")
+        let empty = Design.new(Printer.unmeasured())
+        let none: Option<PartName> = try empty.part("row", walls((0.0, 10.0), (0.0, 10.0), (0.0, 5.0))?, .{ body_gap: .Press })
+        assert none is .None
+    }
+}
+
+test "a gap that the first layer closes only warns, and relief opens it" {
+    provide { std.tasks.PoolTasks } {
+        // 0.3 mm between the barrels, which the bed squeezes by 0.15 mm on each side
+        let checks = checks_of(printed_hinge(false)?.0)?
+        let gaps = of_kind(checks, .BodyGap)
+        assert gaps.len() == 1 && gaps[0].outcome == .Passed && gaps[0].measured is .Some(mm) && mm > 0.29 && mm <= 0.3
+        let low = of_kind(checks, .FirstLayer)
+        assert low.len() == 1 && low[0].outcome == .Warned && low[0].measured == .Some(0.0)
+        let parts = [walls((0.0, 10.0), (0.0, 10.0), (0.0, 5.0))?, walls((10.3, 20.0), (0.0, 10.0), (0.0, 5.0))?]
+        let design = Design.new(Printer.unmeasured())
+        let _ = design.part("pair", cad.union(parts[0], parts[1])?, .{ bodies: 2, relief: .ByPrinter })?
+        let eased = of_kind(checks_of(design)?, .FirstLayer)
+        assert eased.len() == 1 && eased[0].outcome == .Passed && eased[0].measured == .Some(0.3)
+    }
+}
+
+test "a body that starts in the middle of the first layer does not end the check" {
+    provide { std.tasks.PoolTasks } { for low in [0.09999f64, 0.1, 0.05] {
+        let design = Design.new(Printer.unmeasured())
+        let pair = cad.union(walls((0.0, 10.0), (0.0, 10.0), (0.0, 5.0))?, walls((10.3, 20.0), (0.0, 10.0), (low, 5.0))?)?
+        let _ = design.part("pair", pair, .{ bodies: 2 })?
+        let low_ones = of_kind(checks_of(design)?, .FirstLayer)
+        assert low_ones.len() == if low == 0.05 { 1 } else { 0 }
+    } }
+}

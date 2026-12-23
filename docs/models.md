@@ -62,10 +62,25 @@ the place of the old one.
 
 ### Dev or release
 
-Build with `--dev` first, which compiles fast. When `check` takes more than about 10 seconds, or you use finer curves,
-build with `--release`. That compiles about three times longer and then runs four to five times faster. A lattice of 64 bars went from 22 to
-5 seconds of processor time, a gearbox of five gears from 6 to 1, and a grille with 1,129 holes from 10 to 2. `export`
-prints nothing until it ends.
+Make the first build with `--dev`. When you go on to change the program and run `check` again and again, build with
+`--release`. Both options write the same files, but a release build runs three to nine times faster:
+
+| | Dev | Release |
+| --- | --- | --- |
+| First build, processor time | 20 s | 76 s |
+| Build after a change, processor time | 1 to 2 s | 2 to 4 s |
+| Build after a change, time you wait | 0.5 to 3 s | 1 to 4 s |
+| `check` of a lattice of 64 bars, processor time | 34 s | 9 s |
+| `check` of a gearbox of five gears | 19 s | 4 s |
+| `check` of a grille with 1,129 holes | 14 s | 4 s |
+| `check` of a crank with its movement | 18 s | 2 s |
+
+So after a change to the lattice, the new verdict takes about 10 seconds in place of 37. These times are from a busy machine,
+where the first build was that of a program with 31 models.
+
+`--dev` stays the better choice for the first build, for a program that runs only once, and as long as `check` takes no
+more than a second or two. It is also the one for `dbg`, which prints nothing in a release build. A dimension on the
+command line, such as `check width=80`, needs no build at all. `export` prints nothing until it ends.
 
 The exit status is 0 when all is well, 1 when a check failed or a file could not be written, and 2 when a
 value or the command line is wrong. Errors and the list of written files go to stderr, the rest to stdout.
@@ -168,7 +183,7 @@ inputs is `cad.RoundOptions`. A sphere and a torus take `.{ at: ... }` for their
 Many holes go into one drawing that is cut once, which is faster still: [recipes.md](recipes.md#many-holes-at-once).
 
 [mechanisms.md](mechanisms.md) describes gears, and mates that place one part against another, and
-[features.md](features.md) describes shells, rounds, threads, sweeps and patterns. Everything else is in
+[features.md](features.md) describes shells, rounds, threads, springs, pipes, sweeps and patterns. Everything else is in
 this list. Make it before you write a model, since it needs a workspace without errors:
 
 ```sh
@@ -227,13 +242,18 @@ layer Build: kit.Builder {
         let (low, high) = (words.bounds().low, words.bounds().high)
         let outline = cad.Loop.rounded_rectangle(high.x - low.x + 2.0 * MARGIN, high.y - low.y + 2.0 * MARGIN, 3.0)?
         let plate = cad.extrude(cad.Profile.new(outline)?, THICK)?
-        // the letters begin or end 1 mm away from the face of the plate, so that no skin stays between them
-        let solid = match p.lettering {
-            .Raised => cad.union(plate, standing(words, THICK - 1.0, THICK + p.relief)?)?
-            .Engraved => cad.cut(plate, standing(words, THICK - p.relief, THICK + 1.0)?)?
-        }
         let design = kit.Design.new(printer)
-        let _ = design.part("plate", solid)?
+        // the letters begin or end 1 mm away from the face of the plate, so that no skin stays between them
+        match p.lettering {
+            .Raised => { let _ = design.part("plate", cad.union(plate, standing(words, THICK - 1.0, THICK + p.relief)?)?)?; }
+            .Engraved => { let _ = design.part("plate", engraved(plate, words, p.relief)?)?; }
+            // flush with the face, in a filament of their own
+            .Inlaid => {
+                let base = kit.Body.new("base", engraved(plate, words, p.relief)?, .Some(kit.filament(1, "white", WHITE)?))
+                let inlay = kit.Body.new("letters", standing(words, THICK - p.relief, THICK)?, .Some(kit.filament(2, "blue", BLUE)?))
+                let _ = design.part_of_bodies("plate", [base, inlay])?
+            }
+        }
         design
     }
 }
@@ -327,11 +347,14 @@ twice, call `part` twice with the same solid, two ids, and a `place` for each. T
 | `print` | no turn | Turns the part the way it prints. It then drops onto the bed by itself |
 | `place` | no move | Moves the part to its place in the finished object, for a part that is modeled somewhere else, or used twice |
 | `spot` | where there is room | `.Some(cad.v2(x, y))` puts the origin of the part there, from the middle of the bed. It is on plate 1 without a `plate` |
-| `bodies` | `1` | How many separate bodies the part has |
+| `bodies` | `1` | How many separate bodies the part has. A sign with letters on it has 1, also when they are `kit.Body` values |
+| `body_gap` | `.Sliding` | The least gap between those bodies, as a fit or as `.Gap(0.3)`. See [below](#parts-that-print-linked-in-one-piece) |
 | `least_contact` | `10.0` | The least area on the bed in mm² |
 | `most_overhang` | none | The largest overhang in mm². With this, more of it fails. Without, more than 1 mm² warns |
+| `bed` | none | The name of a flat face that lies on the bed, such as `.Some(cad.feature("lid").end())`, in place of `print`. [inspect.md](inspect.md#names) says how a face gets a name. Refused when a part of the solid reaches below it |
 | `most_mid_air` | none | How many places may start in the air. With this, more of them fail. Without, any one warns |
 | `relief` | `.No` | `.ByPrinter` makes the first layer narrower, by as much as the printer needs. `.By(0.2)` gives the number |
+| `filament` | slot 1 | What it prints with, see [Several filaments](#several-filaments) |
 
 `print` and `place` take a `cad.Affine` that turns and moves. Both start from the part as you modeled it, and neither
 changes the other. A mirrored part is a new solid: `solid.moved(cad.Affine.mirror(plane))`.
@@ -342,6 +365,44 @@ too, unless an earlier plate takes it and that saves one. It is a good layout, n
 sees every part as a rectangle.
 `kit.Design.new(printer)` takes the printer that `build` gets, with its bed. A bed of another size goes into the
 [printer profile](printers.md).
+
+## Several filaments
+
+A filament is a slot in OrcaSlicer, with a name and a color for people:
+
+```blood
+let white = kit.filament(1, "PLA white", cad.Color.hex("#F0F0F0")?)?
+let red = kit.filament(2, "PLA red", cad.Color.hex("#C01020")?)?
+let _ = design.part("stand", stand, .{ filament: .Some(white.clone()) })?
+```
+
+For two filaments in one part, make each a body. Bodies touch and share no material, so cut the inlay out of the rest:
+
+```blood
+let bodies = [kit.Body.new("plate", cad.cut(plate, letters)?, .Some(white.clone())), kit.Body.new("letters", letters, .Some(red.clone()))]
+let _ = design.part_of_bodies("sign", bodies)?
+```
+
+To print faces in another color, paint them. The body needs a filament for each color that it shows:
+
+```blood
+let top = tile.faces_at([cad.v3(0.0, 0.0, 3.0)])?
+let painted = tile.painted().with_color(cad.Color.hex("#F0F0F0")?).with_face_color(top, cad.Color.hex("#C01020")?)?
+let _ = design.part_of_bodies("tile", [kit.Body.painted("tile", painted, [white, red])])?
+```
+
+- The color of the whole solid needs a filament too, also when every face has another one. The inside prints with it
+- The slicer decides how deep a painted color goes. Make letters a body when their depth matters
+- OrcaSlicer shows painted faces only from the file with all plates, `sign.3mf` here. `plate-1.3mf` and `assembly.3mf`
+  lose them there. Bodies keep their filaments in all files
+- A painted body refuses a filament that neither a face nor the whole solid shows
+- A slot stands for one filament in all of a design. Another name or color for it is refused, with both parts
+- A part or body without a filament prints with slot 1. `filament` in the options of `part_of_bodies` goes to the
+  bodies that have none, and is refused when all have one
+- The checks look at the part as a whole. In addition, `closed` and `crossing` look at each body, `overlap` finds
+  material that two bodies share, and `body-width` finds strokes and marks that are too narrow for their color
+- The pictures show the colors. A part or body without a filament has that of slot 1, if another one says what it is. OrcaSlicer needs the filaments set up in the same slots, as
+  [printing.md](printing.md#several-filaments) says
 
 ## Fits
 
@@ -381,6 +442,9 @@ measured straight across the shared material from twelve places on each of its t
 face each other and close for round ones. In a corner where two pressed walls meet, the parts overlap a little deeper
 than the number says. It says nothing about the force that you need, or whether the part cracks.
 
+The bodies of a part that [prints in one piece](#parts-that-print-linked-in-one-piece) have a check of their own. A press fit is
+always between whole parts.
+
 `relief: .ByPrinter` in the options of a part makes its first layer narrower, since it spreads on the bed. The step goes
 around the outline and around every hole. The fits are measured after that, and a place that is too narrow for it is
 refused. Leave it out if your slicer does the same. The pictures leave the step out, since it is too small to see.
@@ -400,27 +464,35 @@ fn spinner() -> cad.Solid fails { cad.ShapeError } {
     ])?
     cad.Solid.group(cad.revolve(cad.Profile.new(pin)?)?, [cad.revolve(cad.Profile.new(wheel)?)?])?
 }
-
-/// The smallest gap between any two bodies of a part
-fn smallest_gap(part: cad.Solid) -> f64 {
-    let bodies = part.bodies()
-    let least = std.f64.INFINITY
-    for i in 0..bodies.len() { for j in 0..i { least = least.min(cad.closest_points(bodies[i], bodies[j]).distance) } }
-    least
-}
 ```
 
 ```blood
-let _ = design.part("spinner", spinner()?, .{ bodies: 2 })?
+let _ = design.part("spinner", spinner()?, .{ bodies: 2, body_gap: .Gap(0.3) })?
 ```
 
-- `Solid.group` refuses bodies that touch or overlap, and `check` counts them. `clearance` looks at whole
-  parts, so test the gap between bodies: `smallest_gap(made.solid("spinner")?) > 0.3`. For bodies that move against each
-  other, a [movement](#parts-that-move) with `.{ gap: 0.3 }` checks it all the way
+`check` then tells how close any two bodies come, and where. The text shows the closest two:
+
+```
+  ok   body-gap spinner body 1 around (0.005, 0, 5), spinner body 2 around (0.005, 0, 5): 0.4206 mm (must be at least 0.28) at (-5.392, 6.1097, 0.1487), where these bodies come closest
+```
+
+- `Solid.group` refuses bodies that touch or overlap
+- `body-gap` fails below the `body_gap` of the part, less 0.02 mm for the facets of curves. Without one, it wants the gap of a
+  `.Sliding` fit
+- `first-layer` warns when the spread of the first layer leaves less than 0.03 mm between two bodies. It gives the place, and
+  only warns, since many slicers narrow the first layer on their own. `relief: .ByPrinter` or a bevel on the bed opens the gap
+- For bodies that move against each other, a [movement](#parts-that-move) with `.{ gap: 0.3 }` checks the gap all the way
 - Leave 0.3 to 0.5 mm. Lying faces need more than upright ones, since the first line above a gap hangs down into it
 - Every body has to start on the bed, or on a support that you can still reach
 - `export` writes them as one file, `parts/spinner.stl`, and they keep their places in the slicer. `parts.json` lists
   `"pieces": 2` for it, so `check parts` refuses a file that has [another number](printing.md#check-a-folder)
+
+To ask for the exact gap of two bodies, name each with a point well inside of it, where the part goes in the finished object:
+
+```blood
+let hinge = design.part("hinge", cad.union(left, right)?, .{ bodies: 2 })?
+design.clearance(hinge.body_at(cad.v3(-20.0, 0.0, 2.0)), hinge.body_at(cad.v3(20.0, 0.0, 2.0)), .Gap(0.3))?
+```
 
 [joints.md](joints.md) has hinges, slides and ball joints that come like this.
 
@@ -492,6 +564,46 @@ What `rest` does not know:
 - Round parts have facets, which can lift a part by about 0.01 mm, and more where it rests on a steep side, such as a ball
   that hangs in a narrow ring. A finer `Tolerance` helps.
 
+### How far a part can go
+
+`design.play` slides or turns a part until another one stops it. Use it to say that a lid comes off, that a slider stays in its
+rail, or that a knob has a stop:
+
+```blood
+// the lid is held by its screw, and comes off upward without it. To the side it shifts by 0.5 mm at most
+design.play(lid, .Along(cad.Z_AXIS), .AtMost(1.0))?
+design.play(lid, .Along(cad.Z_AXIS), .Free, without: [screw.clone()])?
+design.play(lid, .Along(cad.X_AXIS), .Locked(0.5), without: [screw.clone()])?
+```
+
+`check` tells how far it goes, and what stops it where:
+
+```
+  ok   play lid: 0.6 mm (must be at most 1) towards +z, until it meets screw at (3.1734, 2.435, 23.8)
+  ok   play lid: 4 mm towards +z, and then it is free
+  ok   play lid: 0.4 mm (must be at most 0.5) towards +x, until it meets box at (18, 12.6, 16)
+  ok   play lid: 0.4 mm (must be at most 0.5) towards -x, until it meets box at (-18, 12.6, 20)
+```
+
+| Reach | The part |
+| --- | --- |
+| `.Free` | Is not stopped. A slide takes it out of the object, and a turn goes all around |
+| `.AtMost(1.0)` | Is stopped before it has gone farther than this |
+| `.AtLeast(90.0)` | Is not stopped before it has gone this far |
+| `.Locked(0.5)` | Goes no farther than this, neither this way nor back. That makes two checks |
+
+- `.Along(direction)` slides, and the reach is in mm. `.Around(axis)` turns counterclockwise as seen from the tip of the
+  axis, and the reach is in degrees. `cad.Z_AXIS.reversed()` goes the other way
+- `with: [knob.clone()]` names parts that go along, and `without` parts that were taken out before. All others are in the way.
+  A part that prints in one piece with others goes by its bodies, with `hinge.body_at(...)` as in a movement
+- The other parts stay where they are, and nothing sinks first. A part goes one way in a straight line or a circle: one that
+  has to be tilted or turned on its way out is not found to come free
+- A press fit from `clearance` holds: neither part goes anywhere without the other one in `with`
+- A part may touch others and slide along them, also those that it reaches on the way. One of them stops it when the two get
+  0.02 mm deep into each other anywhere. From the first contact on, the two are compared after every 0.2 mm, so a bump that is
+  thinner than that may be missed. Before it, nothing is missed
+- Parts do not bend, so a snap fit stops where its hook meets the edge
+
 ## Parts larger than the bed
 
 `design.split(id, solid, seams)` cuts a part by planes and adds the pieces as parts, with joints that line them up:
@@ -548,14 +660,18 @@ of dovetails look at the pieces before that.
 | `closed` | Open edges and flat triangles, as in the file | 0 | fails |
 | `crossing` | Triangles that pass through each other or lie folded together, and walls without thickness | 0 | fails |
 | `bodies` | Separate bodies in a part | `bodies` | fails |
+| `body-gap` | The smallest gap between two bodies of one part, in mm. Each pair that is too close has its own line | `body_gap` of the part, `.Sliding` | fails |
+| `first-layer` | What the spread of the first layer leaves of the gap between such bodies, in mm | at least 0.03 | **only warns** |
 | `bed` | How far the part sticks out of the printer's space, in mm | 0 | fails |
 | `contact` | Area on the bed in mm² | at least `least_contact` | fails |
-| `overlap` | Material that two parts share in the finished object, in mm³. For pressed parts, how deep they overlap, in mm | 0, or what the model says | fails |
+| `body-width` | The narrowest stroke of a body in a part of several, in mm, in cuts between its flat faces and along them. A pointed end does not count. The part as a whole can be thick enough there | 0.4 | **only warns** |
+| `overlap` | Material that two parts share in the finished object, in mm³. Also that of two bodies of one part. For pressed parts, how deep they overlap, in mm | 0, or what the model says | fails |
 | `clearance` | A gap that you asked for, in mm. An overlap counts below zero | the gap ± `within` | fails |
 | `fill` | Material of a split part that none of its pieces and pins has, in mm³ | the gaps of its joints | fails |
 | `slide` | Material in the way of a dovetail while it slides in, in mm³ | 0 | fails |
 | `movement` | The smallest gap between parts of a [movement](#parts-that-move), in mm, to within 0.05. For parts that meet, how deep they go into each other | `gap`, or no contact | fails |
 | `rest` | How far a part has to climb in a movement after all have sunk onto each other, in mm | `climb`, 0.05 | fails |
+| `play` | How far a part [can go](#how-far-a-part-can-go) one way before another one stops it, in mm or degrees | the reach that you ask for | fails |
 | `plate-gap` | Gap between the closest parts on a plate, in mm | at least 1 | **only warns**, but fails if they touch |
 | `hollows` | Sealed hollows in a part. The text gives the volume, size and place of the largest ones | 0 | **only warns** |
 | `overhang` | Area above the bed that faces down within 40 degrees of level, in mm². The text counts the places and describes the largest | 1 | **only warns**, but fails above `most_overhang` |
@@ -572,7 +688,7 @@ count from the origin of the part as it lies on the bed, before it moves to its 
   FAIL overlap base, lid: 19.2 mm3 (must be at most 0) of shared material in the finished object, inside 60 x 40 x 0.05 mm around (0, 0, 24.975)
 ```
 
-The text shows only clearances, movements and checks that did not pass. `--json` shows all.
+The text shows only clearances, gaps between bodies, movements, plays and checks that did not pass. `--json` shows all.
 
 When `overhang`, `mid-air`, `contact` or `bed` did not pass for a part, `check` also looks for a better way to print it, and says what to
 type in the options of `design.part`:
@@ -625,7 +741,8 @@ file names in each.
       "name": null,
       "result": "passed",
       "dimensions": [{ "name": "width", "value": 60.0, "unit": "mm", "is_default": true }],
-      "parts": [{ "id": "base", "plate": 1, "size_mm": [60.0, 40.0, 25.0], "volume_mm3": 13632.0, "triangles": 28, "first_layer_relief_mm": null, "thinnest_wall": { "size_mm": 2.0, "at": [27.0, -18.0, 1.0] }, "sharp_edge_at": null, "better_print": null }],
+      "filaments": [],
+      "parts": [{ "id": "base", "plate": 1, "slots": [1], "bodies": [{ "id": "base", "slots": [1], "volume_mm3": 13632.0 }], "size_mm": [60.0, 40.0, 25.0], "volume_mm3": 13632.0, "triangles": 28, "first_layer_relief_mm": null, "thinnest_wall": { "size_mm": 2.0, "at": [27.0, -18.0, 1.0] }, "sharp_edge_at": null, "better_print": null }],
       "checks": [
         {
           "check": "clearance", "outcome": "passed", "parts": ["base", "lid"],
@@ -645,6 +762,8 @@ file names in each.
   without two faces that are about parallel, such as a pyramid. For a part with `relief`, it leaves out the first layer,
   which is thinner by twice `first_layer_relief_mm`.
 - `sharp_edge_at` is a place where two faces meet, as on a wedge, or null. Such faces are no wall for each other.
+- `filaments` has the `slot`, `name` and `color` of each filament that the model chose. `slots` says which a part and
+  each of its `bodies` print with, also 1 for those without a filament.
 - `better_print` is the tip for a part, with `print` to type and a `text`, or null when there is none.
 - `name` of a variant is null when the values come from no variant.
 - `files` has the `path`, `sha256` and size in `bytes` of each file that the model needs.

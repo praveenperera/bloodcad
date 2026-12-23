@@ -21,7 +21,7 @@ fn Solid.cleaned(s: Solid, speck: f64) -> Option<Solid> {
         if !w.flatten() { break }
         w.tidy()
     }
-    w.finish(s.faces.surfaces)
+    w.finish(s.faces)
 }
 
 /// Repeats the small repairs until none applies
@@ -347,8 +347,8 @@ fn Workshop.swap_edge(mut w: Workshop, h: u64, first: FaceNumber, second: FaceNu
 }
 
 /// Collects what is left, without surfaces that are thinner than a speck all over
-fn Workshop.finish(w: Workshop, surfaces: [Surface]) -> Option<Solid> {
-    let s = w.packed(surfaces)
+fn Workshop.finish(w: Workshop, faces: Faces) -> Option<Solid> {
+    let s = w.packed(faces)
     if s.corners.len() == 0 { return .None }
     let (shell, count) = s.shells()
     let volume: Vec<f64> = Vec.filled(count, 0.0)
@@ -367,11 +367,12 @@ fn Workshop.finish(w: Workshop, surfaces: [Surface]) -> Option<Solid> {
         points: s.points.clone(), corners: s.corners.clone(), pair: s.pair.clone(),
         face: s.faces.of.clone(), gone: [thin[i] for i in shell], speck: w.speck, level: w.level,
     }
-    let kept = rest.packed(surfaces)
+    let kept = rest.packed(faces)
     if kept.corners.len() == 0 { .None } else { .Some(kept) }
 }
 
-fn Workshop.packed(w: Workshop, surfaces: [Surface]) -> Solid {
+/// The solid of the triangles that are left. `faces` are those of the solid that the workshop began with
+fn Workshop.packed(w: Workshop, faces: Faces) -> Solid {
     let fresh: Vec<u64> = []
     let corners: Vec<u64> = []
     for h in 0..w.corners.len() {
@@ -381,5 +382,5 @@ fn Workshop.packed(w: Workshop, surfaces: [Surface]) -> Solid {
     let pair: Vec<u64> = []
     for h in 0..w.corners.len() { if !w.gone[h / 3] { pair.push(fresh[w.pair[h]]) } }
     let of = [w.face[t] for t in 0..w.gone.len() if !w.gone[t]]
-    Solid.from_sides(w.points, corners, pair, .Some(Faces { of, surfaces: surfaces.to_vec() }))
+    Solid.from_sides(w.points, corners, pair, .Some(faces.with_triangles(of)))
 }

@@ -9,15 +9,27 @@ fn sheet_cases(mut r: Report) {
     r.case("sheet-revolve-across", try sheet_revolve_across())
     r.case("sheet-loft", try sheet_loft())
     r.case("sheet-loft-holes", try sheet_loft_holes())
+    r.case("sheet-loft-round", try sheet_loft_round())
+    r.case("sheet-loft-smooth", try sheet_loft_smooth())
+    r.case("sheet-loft-order", try sheet_loft_order())
+    r.case("sheet-loft-tip", try sheet_loft_tip())
+    r.case("sheet-loft-uneven", try sheet_loft_uneven())
+    r.case("sheet-twist", try flat_shaped(.{ twist: 90.0 }))
+    r.case("sheet-shrink", try flat_shaped(.{ end_scale: 0.5 }))
+    r.case("sheet-s-curve", try flat_shaped(.{ end_scale: 0.5, law: .SCurve }))
     r.case("sheet-sweep", try sheet_sweep())
     r.case("base-box", try flat_base_box())
     r.case("punch", try flat_punch(.{}))
     r.case("punch-blind", try flat_punch(.{ depth: .Some(1.5) }))
     r.case("punch-draft", try flat_punch(.{ depth: .Some(1.5), draft: 10.0 }))
-    r.case("punch-draft-arcs", try flat_punch_arcs())
+    r.case("punch-draft-arcs", try flat_punch_arcs(10.0))
+    r.case("punch-wider-arcs", try flat_punch_arcs(-10.0))
     r.case("punch-draft-closed", try flat_punch_closed())
     r.case("punch-nothing", try flat_punch_nothing())
-    r.case("punch-that-widens", try flat_punch(.{ depth: .Some(1.5), draft: -10.0 }))
+    r.case("punch-that-widens", try flat_punch_wider())
+    r.case("shadow-from-above", try flat_shadow(.Xy))
+    r.case("shadow-from-the-front", try flat_shadow(.Xz))
+    r.case("shadow-of-a-cube-on-its-corner", try flat_shadow_hexagon())
     r.case("face-outline", try flat_face_outline())
     r.case("face-drawing", try flat_face_drawing())
     r.case("face-fitted", try flat_face_fitted())
@@ -26,6 +38,19 @@ fn sheet_cases(mut r: Report) {
 }
 
 fn flat_plane(name: cad.PlaneName, offset: f64) -> cad.Plane fails { Refused } { need(try cad.Plane.named(name, offset))? }
+/// A cap that sticks out on all sides of its stem, with a square hole through the cap beside the stem. From the front it is a T
+fn flat_shadow(way: cad.PlaneName) -> Found fails { Refused } {
+    let cap = need(try cad.box(10.0, 8.0, 2.0, .Center(cad.v3(1.0, 0.5, 7.0))))?
+    let stem = need(try cad.box(4.0, 3.0, 6.5, .Center(cad.v3(-0.5, 0.0, 3.25))))?
+    let part = need(try cad.cut(need(try cad.union(cap, stem))?, need(try cad.box(1.0, 2.0, 9.0, .Center(cad.v3(4.0, 1.0, 7.0))))?))?
+    let seen = need(try part.shadow(flat_plane(way, 0.0)?))?.drawing()
+    one(need(try seen.on(flat_plane(.Xy, 0.0)?).extrude(1.0))?)?
+}
+fn flat_shadow_hexagon() -> Found fails { Refused } {
+    let cube = need(try cad.box(2.0, 2.0, 2.0, .Center(cad.ORIGIN)))?
+    let plane = need(try cad.Plane.new(cad.ORIGIN, need(try cad.Direction.new(cad.v3(1.0, -1.0, 0.0)))?, need(try cad.Direction.new(cad.v3(1.0, 1.0, 1.0)))?))?
+    one(need(try need(try cube.shadow(plane))?.drawing().on(flat_plane(.Xy, 0.0)?).extrude(1.0))?)?
+}
 fn flat_holed() -> cad.Drawing fails { Refused } {
     need(try flat_rect_at(6.0, 4.0, 5.0, 1.0)?.cut(flat_circle_at(1.0, 5.5, 1.0)?))?
 }
@@ -55,6 +80,33 @@ fn sheet_loft() -> Found fails { Refused } {
     one(need(try low.loft([high]))?)?
 }
 /// The upper sheet leans, and has its hole in another place
+fn sheet_loft_round() -> Found fails { Refused } {
+    let fine = need(try cad.Tolerance.new(0.0005, 1.0))?
+    one(need(try flat_rect_at(6.0, 6.0, 1.0, 2.0)?.on(flat_plane(.Xz, 0.0)?).loft([flat_circle_at(2.0, 2.0, 2.5)?.on(flat_plane(.Xz, 7.0)?)], .{ tolerance: fine }))?)?
+}
+fn sheet_loft_smooth() -> Found fails { Refused } {
+    let fine = need(try cad.Tolerance.new(0.0005, 1.0))?
+    let circles: Vec<cad.Sheet> = []
+    for (r, z) in [(3.0f64, 4.0f64), (5.0, 8.0)] { circles.push(flat_circle_at(r, 0.0, 0.0)?.on(flat_plane(.Xy, z)?)) }
+    one(need(try flat_circle_at(5.0, 0.0, 0.0)?.on(flat_plane(.Xy, 0.0)?).loft(circles, .{ ruled: false, tolerance: fine }))?)?
+}
+/// A plate with two holes that differ, given in another order above
+fn sheet_loft_order() -> Found fails { Refused } {
+    let low = need(try need(try flat_rect_at(12.0, 6.0, 0.0, 0.0)?.cut(flat_rect_at(2.0, 1.0, -3.0, 0.0)?))?.cut(flat_rect_at(1.0, 3.0, 3.0, 0.0)?))?
+    let high = need(try need(try flat_rect_at(10.0, 5.0, 0.0, 0.0)?.cut(flat_rect_at(1.0, 2.0, 3.0, 0.5)?))?.cut(flat_rect_at(1.0, 1.0, -3.0, 0.5)?))?
+    one(need(try low.on(flat_plane(.Xy, 0.0)?).loft([high.on(flat_plane(.Xy, 4.0)?)]))?)?
+}
+fn sheet_loft_tip() -> Found fails { Refused } {
+    one(need(try flat_rect_at(6.0, 4.0, 0.0, 0.0)?.on(flat_plane(.Xy, 1.0)?).loft([], .{ end_point: .Some(cad.v3(1.0, 0.5, 9.0)) }))?)?
+}
+fn sheet_loft_uneven() -> Found fails { Refused } {
+    one(need(try flat_holed()?.on(flat_plane(.Xy, 0.0)?).loft([flat_rect_at(6.0, 4.0, 5.0, 1.0)?.on(flat_plane(.Xy, 4.0)?)]))?)?
+}
+/// A plate with a hole beside the middle of its plane
+fn flat_shaped(options: cad.ExtrudeOptions) -> Found fails { Refused } {
+    let fine = need(try cad.Tolerance.new(0.0005, 1.0))?
+    one(need(try flat_holed()?.on(flat_plane(.Yz, 3.0)?).extrude_shaped(8.0, .{ tolerance: fine, ..options }))?)?
+}
 fn sheet_loft_holes() -> Found fails { Refused } {
     let leaning = need(try cad.Plane.new(cad.v3(1.0, 0.0, 6.0), cad.X_AXIS, need(try cad.Direction.new(cad.v3(0.0, 0.2, 1.0)))?))?
     let sections: Vec<cad.Section> = []
@@ -76,10 +128,15 @@ fn flat_punch(options: cad.PunchOptions) -> Found fails { Refused } {
     let hole = need(try flat_rect_at(3.0, 2.0, 1.0, 0.5)?.join(flat_circle_at(1.0, 2.5, 0.5)?))?
     one(need(try block(10.0, 8.0, 4.0)?.punch(hole.on(flat_plane(.Xy, 2.0)?), options))?)?
 }
-fn flat_punch_arcs() -> Found fails { Refused } {
+fn flat_punch_wider() -> Found fails { Refused } {
+    // far enough apart to stay two holes at the bottom
+    let hole = need(try flat_rect_at(3.0, 2.0, 1.0, 0.5)?.join(flat_circle_at(0.5, 1.0, 3.0)?))?
+    one(need(try block(10.0, 8.0, 4.0)?.punch(hole.on(flat_plane(.Xy, 2.0)?), .{ depth: .Some(1.5), draft: -10.0, join: .Miter }))?)?
+}
+fn flat_punch_arcs(draft: f64) -> Found fails { Refused } {
     let hole = need(try need(try flat_rect_at(4.0, 3.0, 0.0, 0.0)?.join(flat_circle_at(1.2, 2.0, 0.0)?))?.cut(flat_circle_at(0.6, -2.0, 0.0)?))?
     let fine = need(try cad.Tolerance.new(0.0005, 1.0))?
-    let part = need(try block(10.0, 8.0, 4.0)?.punch(hole.on(flat_plane(.Xy, 2.0)?), .{ depth: .Some(1.5), draft: 10.0, tolerance: fine }))?
+    let part = need(try block(10.0, 8.0, 4.0)?.punch(hole.on(flat_plane(.Xy, 2.0)?), .{ depth: .Some(1.5), draft, tolerance: fine }))?
     // a cut at every depth has the area of the block without the offset outline
     Found.new().value("removed", .Volume(320.0 - part.volume()))
 }

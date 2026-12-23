@@ -24,6 +24,9 @@ fn topology() -> Report {
     r.case("copies", try copies())
     r.case("sketch-corners", try sketch_corners())
     r.case("colors-and-tags", try colors_and_tags())
+    r.case("named-faces", try named_faces())
+    r.case("named-face-in-two-pieces", try named_top_after(4.0, 20.0))
+    r.case("named-face-gone", try named_top_after(60.0, -5.0))
     r.case("two-faces-match", try two_faces_match())
     r.case("no-edge-matches", try no_edge_matches())
     r.case("color-without-digits", try color_without_digits())
@@ -366,6 +369,36 @@ fn colors_and_tags() -> Found fails { Refused } {
         .value("tagged", .Count(whole_count(need(try tagged.triangles_on(s))?.len() / 2)))
         .value("note", .Text(named.tag_note("lid", "layer") ?? "none"))
         .value("up-after-a-cut", .Text(shown(need(try bored.face_color(after))?)))
+}
+
+/// A plate with a hole, which has names for both
+fn named_plate(x: f64, thick: f64) -> cad.Solid fails { Refused } {
+    let raw = need(try need(try cad.box(x, 20.0, thick))?.named("plate"))?
+    let bore = need(try shifted(rod(3.0, 40.0)?, 10.0, 10.0, -20.0)?.named("bore"))?
+    need(try cad.cut(raw, bore))?
+}
+/// Names find the same faces and edges at two sizes, also after a rounding
+fn named_faces() -> Found fails { Refused } {
+    let (top, side) = (cad.feature("plate").end(), cad.feature("plate").side(1, 4))
+    let out = Found.new()
+    let sizes: Vec<(f64, f64)> = [(30.0, 10.0), (50.0, 6.0)]
+    for size in sizes {
+        let part = named_plate(size.0, size.1)?
+        let rim = need(try part.named_edges(top, side))?
+        let t = looked(part)?
+        let line = need(try need(try t.edges_between(need(try t.named_face(top))?, need(try t.named_face(side))?))?.one())?
+        let soft = need(try need(try cad.fillet(part, rim, 2.0))?.with_new_faces_named("round", part))?
+        let x = size.0.to_i64()
+        out = out.value("top-$x", .Area(need(try part.named_face(top))?.area())).value("rim-$x", .Length(line.length()))
+            .value("round-$x", .Area(need(try soft.named_face(cad.feature("round")))?.area()))
+            .value("top-after-$x", .Area(need(try soft.named_face(top))?.area()))
+    }
+    out
+}
+/// The top of the plate after a cut through the half of it that is above 5 mm
+fn named_top_after(width: f64, from: f64) -> Found fails { Refused } {
+    let part = need(try cad.cut(named_plate(30.0, 10.0)?, need(try cad.box(width, 40.0, 20.0, .Corner(cad.v3(from, -5.0, 5.0))))?))?
+    Found.new().value("top", .Area(need(try part.named_face(cad.feature("plate").end()))?.area()))
 }
 
 fn two_faces_match() -> Found fails { Refused } {

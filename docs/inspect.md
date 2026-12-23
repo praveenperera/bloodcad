@@ -90,6 +90,34 @@ Faces, edges, corners and loops belong to the solid they were found on. Used on 
 fail with `Foreign`, so search again after each change. So do those of the same
 triangles when they fall into other faces, as after `with_faces_by_angle`. A color changes no face.
 
+## Names
+
+A face, and the number of a face, belong to one solid. A name leads to a face after an edit, and when the program runs again
+with other sizes:
+
+```blood
+let plate = cad.box(60.0, 40.0, 4.0)?.named("plate")?
+let boss = cad.cylinder(6.0, 14.0, .{ at: cad.v3(20.0, 20.0, 2.0) })?.named("boss")?
+let part = cad.union(plate, boss)?
+let foot = part.named_edges(cad.feature("boss").side(0, 1), cad.feature("plate").end())?
+let round = cad.fillet(part, foot, 2.0)?.with_new_faces_named("foot", part)?
+let seat = round.named_surface(cad.feature("boss").end())?
+```
+
+`cad.feature("boss")` stands for all faces of the boss. `start()`, `end()` and `side(n, of)` are the parts of a sweep or primitive:
+the bottom, the top and one wall out of so many. A box has the walls front, right, back and left, and a cylinder has one.
+
+| Call | Gives | Take it to |
+| --- | --- | --- |
+| `named_surface(name)` | The exact plane, cylinder or other surface, however many pieces are left of it | Place and measure: sketch planes, distances, the axis of a hole |
+| `choose_named(name)` | The triangles of the feature, in any number of pieces | Change or color: shells, drafts, tags |
+| `named_face(name)` | One `Face`, and only when it is whole | Rely on the face being in one piece and not a part of a larger one |
+| `named_edges(a, b)` | The edges where two named faces meet | `fillet` and `chamfer` |
+| `face_finder().named(name)` | A rule for a search, beside others such as `flat()` | Find one of several copies |
+
+A name leads to its face or to a `cad.FaceNameError`, such as `Gone` when a cut took the face away. [design.md](design.md#names-for-features)
+lists what becomes of names in each step.
+
 ## Measuring
 
 An exported file is measured like any other solid: `cad.read_stl(bytes)?.to_solid()?` gives it.
@@ -105,6 +133,9 @@ compares a file with the numbers that were asked for.
   surfaces meet
 - `interference` and `interferences`: whether parts are clear of each other, closer
   than a clearance, touching or overlapping
+
+`solid.widest_ball()` gives the widest ball inside of a solid, with its `center` and `radius`. For what `intersect` says that two
+parts share, it tells how deep they reach into each other, and where.
 
 `interference(a, b, clearance)` has four answers, and fails with `cad.InspectError`. Each answer carries what belongs to it:
 
@@ -279,6 +310,45 @@ repair passed with an error over 1%, but some losses leave no trace in what rema
 
 So look at `holes` in the report when a file had wide ones.
 
+### Models from scan apps and 3D generators
+
+These apps write GLB files. `cad.read_glb` gives a part for every mesh in the scene, in place, with
+its name and with z up:
+
+```blood
+let scan = cad.read_glb(std.sys.Fs.read("figure.glb")?)?
+let figure = scan.parts[0].mesh.repair(.{ largest_hole: 50.0 })?.solid
+// a generator makes every model about 1 m high, so this one becomes 80 mm
+let size = 80.0 / figure.bounds().size().z
+let small = figure.moved(cad.Affine.scale(size, size, size))?
+```
+
+GLB files are in meters. When an app wrote other lengths, name them: `read_glb(bytes, .Millimeter)`.
+Look at `bounds` before you print.
+
+Most of these models have open borders, so `to_solids` refuses them and `repair` closes them. Holes
+are measured before you make the model smaller. If `repair` fails, `voxel_repair` in
+[fields.md](fields.md) makes a solid from a grid. A dense scan is slow to work with, so take
+[triangles away](#fewer-triangles).
+
+`color` on a part is its plain color, and `painted` gives the bodies with the plain colors of
+their faces. Pictures and colors of single corners are not read, so a part that only has those has
+no color.
+
+Hidden meshes are left out, and `scan.skipped` counts them.
+
+What the reader refuses, and what to do:
+
+| Error | Meaning |
+| --- | --- |
+| `Compressed` | Draco or meshopt packed the triangles, and the file has no plain ones beside them. Save it without compression |
+| `Posed` | A skeleton or a blend of shapes bends the mesh. Save it as a mesh in that pose |
+| `OtherFile` | The triangles lie in another file. Save everything in one GLB file |
+| `Unsupported` | The file is not in version 2 of glTF, needs an extension that changes shapes, repeats a mesh by the extension for many copies, or gives places as changes to others (sparse) |
+| `WrongLength` | The file was cut short. Download it again |
+| `BadSyntax` | This is no GLB file, or its text is damaged. A `.gltf` file is text, so save it as GLB |
+| `BadEntry` | An entry of the file is damaged. `list` and `index` say which |
+
 ## Fewer triangles
 
 A scan or a solid from a [field](fields.md) can have a hundred times the triangles that its
@@ -340,6 +410,9 @@ back.
 
 The result has the color of the first part as a whole, and faces without any color take
 it. When the first part has none, its faces stay without one.
+
+A tag is a [name](#names) of the solid: `faces_tagged` also finds the features that `Solid.named` named, and
+`named_surface` takes a tag.
 
 Colors hang on the [face numbers](design.md#names-that-survive-an-edit) of the solid,
 and one face has one color. When only a part of a face gets a color, that part gets a

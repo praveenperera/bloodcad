@@ -1,6 +1,6 @@
 namespace stress
 
-const USAGE: str = "usage: stress FAMILY|all FIRST_SEED COUNT | stress drawings|pockets FAMILY|all FIRST_SEED COUNT | stress arrays FAMILY|all FIRST_SEED COUNT | stress skins WALL|all FIRST_SEED COUNT | stress grilles COUNT | stress freeform KIND|all FIRST_SEED COUNT | stress simplify FAMILY|gaps|all FIRST_SEED COUNT | stress strokes | stress draw FAMILY SEED | stress save FAMILY SEED OUT_DIR"
+const USAGE: str = "usage: stress FAMILY|all FIRST_SEED COUNT | stress drawings|pockets|wide-pockets FAMILY|all FIRST_SEED COUNT | stress arrays FAMILY|all FIRST_SEED COUNT | stress skins WALL|all FIRST_SEED COUNT | stress shadows FAMILY|all FIRST_SEED COUNT | stress outlines alike|unlike|all FIRST_SEED COUNT | stress grilles COUNT | stress freeform KIND|all FIRST_SEED COUNT | stress simplify FAMILY|gaps|all FIRST_SEED COUNT | stress strokes | stress sweeps|ducts|necks|tight-bends|springs|pipes|rounded-pipes FIRST_SEED COUNT | stress save sweep SEED OUT_DIR | stress draw FAMILY SEED | stress save FAMILY SEED OUT_DIR"
 
 /// The outcome of one seed. `None` means the shapes themselves could not be built
 struct Outcome { seed: u64, verdict: Option<Verdict> }
@@ -86,6 +86,17 @@ needs { std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
 
 fn run(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.tasks.Tasks }
 fails { std.sys.IoError, std.Malformed, std.Overflow, cad.FontError, cad.TextError, cad.ShapeError, cad.DrawingError, cad.StlError, check.StlError } {
+    if args.len() == 4 && args[0] == "save" && args[1] == "sweep" {
+        let made: Option<SweepCase> = try sweep_case(std.num.parse_u64(args[2])?)
+        let .Some(c) = made else { return usage() }
+        std.sys.Stdio.write_out("${c.label}, wall ${c.wall}\n")?
+        std.sys.Fs.make_dir_all(args[3])?
+        for (name, o) in [("made", c.options.clone()), ("full", cad.SweepOptions { wall: .Solid, ..c.options.clone() })] {
+            let .Some(s) = (try cad.sweep(c.outline, c.path, o)).ok() else { continue }
+            if (try s.to_stl()).ok() is .Some(bytes) { std.sys.Fs.write_atomic(std.path.join(args[3], "$name.stl"), bytes)? }
+        }
+        return 0
+    }
     if args.len() == 4 && args[0] == "save" {
         let .Some(family) = find_family(args[1]) else { return usage() }
         let seed = std.num.parse_u64(args[2])?
@@ -123,8 +134,8 @@ fails { std.sys.IoError, std.Malformed, std.Overflow, cad.FontError, cad.TextErr
         std.sys.Stdio.write_out("${count * count} holes: honeycomb ${if honeycomb { "sound" } else { "faulty" }}, sieve ${if sieve { "sound" } else { "faulty" }}\n")?
         return if honeycomb && sieve { 0 } else { 1 }
     }
-    if args.len() == 4 && (args[0] == "drawings" || args[0] == "pockets") {
-        let task: FlatTask = if args[0] == "drawings" { .Drawings } else { .Pockets }
+    if args.len() == 4 && ["drawings", "pockets", "wide-pockets"].any({ t => t == args[0] }) {
+        let task: FlatTask = if args[0] == "drawings" { .Drawings } else if args[0] == "pockets" { .Pockets } else { .WidePockets }
         let .Some(bad) = flat_all(args[1], std.num.parse_u64(args[2])?, std.num.parse_u64(args[3])?, task)? else { return usage() }
         return if bad == 0 { 0 } else { 1 }
     }
@@ -132,8 +143,16 @@ fails { std.sys.IoError, std.Malformed, std.Overflow, cad.FontError, cad.TextErr
         let .Some(bad) = array_all(args[1], std.num.parse_u64(args[2])?, std.num.parse_u64(args[3])?)? else { return usage() }
         return if bad == 0 { 0 } else { 1 }
     }
+    if args.len() == 4 && args[0] == "shadows" {
+        let .Some(bad) = shadow_all(args[1], std.num.parse_u64(args[2])?, std.num.parse_u64(args[3])?)? else { return usage() }
+        return if bad == 0 { 0 } else { 1 }
+    }
     if args.len() == 4 && args[0] == "skins" {
         let .Some(bad) = skin_all(args[1], std.num.parse_u64(args[2])?, std.num.parse_u64(args[3])?)? else { return usage() }
+        return if bad == 0 { 0 } else { 1 }
+    }
+    if args.len() == 4 && args[0] == "outlines" {
+        let .Some(bad) = outline_all(args[1], std.num.parse_u64(args[2])?, std.num.parse_u64(args[3])?)? else { return usage() }
         return if bad == 0 { 0 } else { 1 }
     }
     if args.len() == 4 && args[0] == "freeform" {
@@ -159,6 +178,13 @@ fails { std.sys.IoError, std.Malformed, std.Overflow, cad.FontError, cad.TextErr
     if args.len() != 3 { return usage() }
     let first = std.num.parse_u64(args[1])?
     let count = std.num.parse_u64(args[2])?
+    if sweep_kind(args[0]) is .Some(kind) {
+        let done = sweep_run(Vec.from_fn<u64>(count) { i => first + i }, kind)
+        for r in done.reasons { std.sys.Stdio.write_out("  refused $r\n")? }
+        for w in done.wrong { std.sys.Stdio.write_out("  $w\n")? }
+        std.sys.Stdio.write_out("${args[0]}: ${done.made} right, ${done.refused} refused with a place, ${done.wrong.len()} wrong\n")?
+        return if done.wrong.len() == 0 { 0 } else { 1 }
+    }
     let bad: u64 = 0
     let known = false
     for f in FAMILIES {

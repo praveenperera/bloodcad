@@ -292,12 +292,14 @@ fn feature_drill_without_a_radius() -> Found fails { Refused } {
 }
 
 fn feature_thread_ridge() -> Found fails { Refused } {
-    one(need(try cad.thread_ridge(4.0, 1.5, 4.5, .{ depth: .Some(0.8), half_width: .Some(0.6), crest: 0.1 }))?)?
+    // brepjs gives the half width at the hidden foot, 0.6, and BloodCAD at the wall, 0.3 of the 1.1 mm further out
+    let half = 0.1 + (0.6 - 0.1) * 0.8 / 1.1
+    one(need(try cad.thread_ridge(4.0, 1.5, 4.5, .{ depth: .Some(0.8), half_width: .Some(half), crest: 0.1 }))?)?
 }
 fn feature_sweep_between_two_sections() -> Found fails { Refused } {
     let path = need(try cad.Wire.lines([cad.ORIGIN, cad.v3(0.0, 0.0, 5.0)]))?
     let stops: Vec<cad.SweepStop> = [cad.SweepStop { profile: outline(square(-1.0, 1.0)?)?, at: 0.0 }, cad.SweepStop { profile: outline(square(-0.5, 0.5)?)?, at: 1.0 }]
-    one(need(try cad.sweep_between(stops, path, cad.SweepOptions {}, true))?)?
+    one(need(try cad.sweep_between(stops, path, cad.SweepOptions {}, .Straight))?)?
 }
 fn feature_offset_a_cylinder() -> Found fails { Refused } {
     one(need(try cad.offset(rod(2.0, 3.0)?, 0.5))?)?

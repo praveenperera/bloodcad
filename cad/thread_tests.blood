@@ -47,11 +47,30 @@ test "ridges join a rod" {
     assert sound(square) && square.bounds().high.x < 6.31
 }
 
+test "a ridge is as wide at its wall as asked" {
+    let tooth = RidgeOptions { depth: .Some(1.5), half_width: .Some(1.3), crest: 0.4 }
+    let wall = cylinder(6.0, 30.0, .{ at: v3(0.0, 0.0, -10.0) })?
+    // only what shows, on the outside of a neck and on the inside of a lid
+    let outward = cut(thread_ridge(6.0, 4.0, 10.0, tooth)?, wall)?
+    let inward = intersect(thread_ridge(6.0, 4.0, 10.0, .{ inward: true, ..tooth })?, wall)?
+    assert near(outward.bounds().high.x, 7.5, 1e-9)
+    for shown in [outward, inward] {
+        assert sound(shown) && near(shown.bounds().low.z, -1.3, 0.005) && near(shown.bounds().high.z, 11.3, 0.005)
+    }
+    // the flanks go on into the wall at the same slope
+    let whole = thread_ridge(6.0, 4.0, 10.0, tooth)?
+    assert near(whole.bounds().low.z, -1.48, 1e-9) && near(whole.bounds().high.z, 11.48, 1e-9)
+}
+
 test "threads refuse sizes that leave no core" {
     assert declined(try threaded_rod(8.0, 0.0, 10.0)) == .Some(.BadSize)
     assert declined(try threaded_rod(2.0, 3.0, 10.0)) == .Some(.TooLarge)
     assert declined(try threaded_rod(8.0, 1.25, 0.5)) == .Some(.TooLarge)
     assert declined(try thread_ridge(6.0, 2.0, 8.0, .{ crest: 2.0 })) == .Some(.BadSize)
     assert declined(try thread_ridge(6.0, 2.0, 8.0, .{ half_width: .Some(1.2) })) == .Some(.TooLarge)
+    assert declined(try thread_ridge(6.0, 2.0, 8.0, .{ half_width: .Some(0.0) })) == .Some(.BadSize)
+    // apart at the wall, but not 0.3 mm further in, where each is 1.0625 to either side
+    assert declined(try thread_ridge(6.0, 2.0, 8.0, .{ half_width: .Some(0.85) })) == .Some(.TooLarge)
+    assert sound(thread_ridge(6.0, 2.0, 8.0, .{ half_width: .Some(0.75) })?)
     assert declined(try thread_ridge(1.0, 2.0, 8.0, .{ inward: true })) == .Some(.TooLarge)
 }

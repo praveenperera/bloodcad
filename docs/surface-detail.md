@@ -73,7 +73,7 @@ plane, and move the surface below it in that direction. This works on any surfac
 leans little enough, also on a ball:
 
 ```blood
-let front = cad.Plane.new(cad.v3(0.0, -40.0, 0.0), cad.X_AXIS, cad.Y_AXIS.reversed())?
+let front = cad.Plane.named(.Xz, 40.0)?
 let done = ball.raised_along(name.profiles(), front, 1.0)?
 // done.solid, done.longest_stretch and done.least_depth
 ```
@@ -166,8 +166,12 @@ let t = knob.raised_texture(map, side, .{ span: .Around(8), height: 12.0, relief
   refused as `TooFine`, so take larger cells.
 - The whole texture stays at least 0.01 mm off the old surface, and a little more on a round
   one, so its lowest places are not flush with it. `Texture.margin` tells how far.
-- Pictures can have up to 16 million pixels. Color and transparency are refused. Of 16 bits
-  per pixel, the upper 8 count.
+- `read_height_map(png, .Brightness)` takes a picture in color by how bright it looks, and
+  `.Red`, `.Green` or `.Blue` takes one of its colors. Without that, color is refused with
+  `NotGray`, as such a picture often holds something else than heights. A photo becomes
+  higher where it is lighter, and shadows become dents.
+- Pictures are PNG files of up to 16 million pixels. Save a photo as PNG first. Transparent
+  pixels are refused. Of 16 bits per color, and for how solid a pixel is, the upper 8 count.
 
 ## What a nozzle can print
 

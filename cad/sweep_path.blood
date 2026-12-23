@@ -15,219 +15,380 @@ pub enum SweepFrame {
 /// What `sweep` does along the path
 pub struct SweepOptions {
     pub frame: SweepFrame = .Steady
-    /// Sketch y points this way at the start, as nearly as the path allows
+    /// Sketch y points this way at the start, as nearly as the path allows. Sketch x then points to the left of
+    /// the way, seen with this up
     pub up: Direction = Z_AXIS
-    /// Extra turn over the whole path in degrees, counterclockwise seen from the end
-    pub twist: f64 = 0.0
-    /// Size of the end compared with the start
-    pub end_scale: f64 = 1.0
-    pub law: ScaleLaw = .Linear
+    pub twist: SweepTwist = .None
+    pub size: SweepSize = .Same
+    /// Leaves only a wall, for ducts and hoses
+    pub wall: SweepWall = .Solid
+    /// How far the `.Smooth` walls of `sweep_between` may leave the range of its outlines, in mm, before any size or
+    /// twist comes on top
+    pub bulge: f64 = LOFT_BULGE
     pub tolerance: Tolerance = Tolerance.standard()
 }
 
 /// Moves a profile along a path, with the sketch origin on the path and the profile square to it
 ///
-/// Sharp corners of the path get a miter. A closed path gives a ring without ends, and needs an end
-/// scale of 1. A bend that is tighter than the profile is wide fails with `Tangled`
+/// Sharp corners of the path get a miter. A closed path gives a ring without ends. Then the profile has to
+/// arrive the way it left, so its size is the same at both ends, and a twist turns it onto itself: any number of
+/// full turns, or a third of one for a triangle.
+///
+/// A bend that is tighter than the profile is wide fails with `TightBend`, which says where it is and which radius
+/// works. A wall works for a profile without holes
 pub fn sweep(profile: Profile, path: Wire, options: SweepOptions = SweepOptions {}) -> Solid fails { FeatureError } {
-    let o = options
-    if !(o.end_scale > 0.0 && o.end_scale <= 1e3) { fail .BadSize }
-    if !(o.twist.abs() <= 360_000.0) { fail .BadAngle }
-    if path.is_closed() && o.end_scale != 1.0 { fail .BadSize }
-    let largest = o.end_scale.max(1.0)
-    let fine = o.tolerance.shrunk(largest)
-    let reach = core(try profile.region(fine))?.reach() * largest
-    let motion = o.law.motion(reach / largest, o.end_scale)
-    let stops = path.stations_with(reach, o.twist.abs() * std.f64.PI / 180.0, motion, o.tolerance)?
-    let frames = sweep_frames(stops, path.is_closed(), o.frame, o.up, o.tolerance)?
-    let flat = core(try profile.region(fine))?
-    let rings = Rings { outline: flat.outline(), places: [] }
-    for i in 0..stops.len() {
-        if path.is_closed() && i + 1 == stops.len() { break }
-        let size = 1.0 + (o.end_scale - 1.0) * o.law.at(stops[i].share)
-        let turn = Affine.turn_z(o.twist * stops[i].share).then(Affine.scale(size, size, 1.0))
-        rings.places.push(mitered(flat.placed(turn.then(frames[i])), stops[i], frames[i].z))
+    // the largest size decides how many facets a curve needs
+    let laws = options.size.laws()?
+    let flat = core(try profile.region(options.tolerance.shrunk(laws.most())))?
+    if laws is .Guided { guide, both } {
+        laws = SweepOutline.still(flat).guided(path, options, guide, both)?
+        flat = core(try profile.region(options.tolerance.shrunk(laws.most())))?
     }
-    if path.is_closed() {
-        // the profile has to arrive the way it left
-        let last = frames.len() - 1
-        let slip = o.twist - 360.0 * (o.twist / 360.0).round()
-        if slip.abs() > 1e-6 || frames[last].x.dot(frames[0].x) < 1.0 - 1e-9 { fail .BadAngle }
-        // the walls back to the start may lean as well
-        rings.places.push(rings.places[0].clone())
-        core(try rings.split_sides(o.tolerance))?
-        rings.places.truncate(stops.len() - 1)
-        return rings.solid(.Joined)?
-    }
-    let pieces = core(try rings.split_sides(o.tolerance))?
-    let cap = core(try flat.triangles_split(pieces))?
-    rings.solid(.Capped { first: cap.clone(), last: cap })?
-}
-
-/// Turns a vector the short way that takes one direction to another
-fn carry(v: V3, from: V3, to: V3) -> V3 {
-    let axis = from.cross(to)
-    let c = from.dot(to)
-    // halfway around there is no short way, and no path gets this far
-    if axis.len() < 1e-15 || c < -0.9999999 { return v }
-    v.times(c).plus(axis.cross(v)).plus(axis.times(axis.dot(v) / (1.0 + c)))
-}
-
-/// A frame for every stop, with z along the way into it. The first one looks along the way out
-fn sweep_frames(stops: [Station], closed: bool, frame: SweepFrame, up: Direction, tolerance: Tolerance) -> Vec<Affine>
-fails { FeatureError } {
-    let out: Vec<Affine> = []
-    let first = stops[0].after
-    let y = level_to(up.vector(), first)
-    // a path that sets off along `up` keeps sketch x along world x where it can
-    let x = if y is .Some(y) { y.cross(first) } else { level_to(v3(1.0, 0.0, 0.0), first) ?? level_to(v3(0.0, 1.0, 0.0), first) ?? fail .BadPath }
-    let guide: Vec<Station> = if frame is .Toward(g) { g.stations(0.0, tolerance)? } else { [] }
-    let at: u64 = 0
-    for i in 0..stops.len() {
-        let z = if i == 0 { first } else { stops[i].before }
-        if i > 0 {
-            // the frame leaves each stop along the new direction, then moves on to the next
-            x = carry(carry(x, stops[i - 1].before, stops[i - 1].after), stops[i - 1].after, z)
-            if i == 1 { x = carry(out[0].x, first, z) }
-        }
-        match frame {
-            .Steady => {}
-            .Bending => {
-                // the bend points to where the path is heading next
-                let ahead = if i + 1 < stops.len() { stops[i + 1].before } else { stops[i].after }
-                let behind = if i > 0 { stops[i - 1].after } else { stops[i].after }
-                if level_to(ahead.minus(behind), z) is .Some(b) { if ahead.minus(behind).len() > 1e-9 { x = b } }
-            }
-            .Upright(d) => {
-                let .Some(y) = level_to(d.vector(), z) else { fail .BadPath }
-                x = y.cross(z)
-            }
-            .Toward(_) => {
-                while at + 2 < guide.len() && guide[at + 1].share < stops[i].share { at += 1 }
-                let a = guide[at]
-                let b = guide[at + 1]
-                let t = std.f64.clamp((stops[i].share - a.share) / (b.share - a.share), 0.0, 1.0)
-                let aim = a.at.plus(b.at.minus(a.at).times(t)).minus(stops[i].at)
-                x = level_to(aim, z) ?? fail .BadPath
-            }
-        }
-        // carrying adds rounding that would otherwise grow along the path
-        x = x.minus(z.times(x.dot(z))).unit()
-        out.push(Affine { x, y: z.cross(x), z, origin: stops[i].at })
-    }
-    if closed && frame is .Steady {
-        // spread the turn that is left at the seam over the whole path
-        let last = out.len() - 1
-        let end = carry(out[last].x, stops[last].before, first)
-        let slip = std.f64.atan2(first.dot(end.cross(out[0].x)), end.dot(out[0].x))
-        for i in 0..out.len() {
-            let (s, c) = std.f64.sin_cos(slip * stops[i].share)
-            let f = out[i]
-            out[i] = Affine { x: f.x.times(c).plus(f.y.times(s)), y: f.y.times(c).minus(f.x.times(s)), z: f.z, origin: f.origin }
-        }
-        out[last] = Affine { x: carry(out[last].x, stops[last].before, first), y: out[0].y, z: first, origin: out[0].origin }
-    } else if closed {
-        let last = out.len() - 1
-        out[last].x = carry(out[last].x, stops[last].before, first)
-    }
-    out
-}
-
-/// The part of a direction square to the path, unless it runs along the path
-fn level_to(v: V3, z: V3) -> Option<V3> {
-    let flat = v.minus(z.times(v.dot(z)))
-    if flat.len() > 1e-6 * v.len() && v.len() > 0.0 { .Some(flat.unit()) } else { .None }
-}
-
-/// Slides a ring at a corner along the path into the plane halfway between both directions
-fn mitered(move ring: Vec<V3>, stop: Station, along: V3) -> Vec<V3> {
-    let normal = stop.before.plus(stop.after)
-    let slope = along.dot(normal)
-    if stop.before.dot(stop.after) > 1.0 - 1e-12 { return ring }
-    [p.minus(along.times(p.minus(stop.at).dot(normal) / slope)) for p in ring]
+    let outside: f64 = if options.wall is .Outside(w) { w } else { 0.0 }
+    if outside > 0.0 && outside <= REACH { flat = core(try profile.region(options.tolerance.shrunk(laws.most() + outside / flat.reach())))? }
+    SweepOutline.still(flat).swept(path, options)?
 }
 
 /// A profile at a share of the way along a path, from 0 to 1
 pub struct SweepStop { pub profile: Profile, pub at: f64 }
 
-/// Moves along a path while the profile changes from stop to stop
-///
-/// The stops have to rise from 0 to 1. Outlines join as in `loft_shaped`: straight between stops when
-/// `ruled`, otherwise smoothly through all of them. `end_scale` and `law` have no use here
-pub fn sweep_between(stops: [SweepStop], path: Wire, options: SweepOptions = SweepOptions {}, ruled: bool = false) -> Solid
-fails { FeatureError } {
-    let o = options
-    if stops.len() < 2 || path.is_closed() { fail .Mismatch }
-    if stops[0].at != 0.0 || stops[stops.len() - 1].at != 1.0 { fail .Mismatch }
-    for i in 1..stops.len() { if !(stops[i].at > stops[i - 1].at) { fail .Mismatch } }
-    if !(o.twist.abs() <= 360_000.0) { fail .BadAngle }
-    let flat: Vec<Section> = [Section.at_height(s.profile.clone(), 0.0) for s in stops]
-    let (outline, rows, flats) = matched_rings(flat, o.tolerance)?
-    let reach: f64 = 0.0
-    for r in rows { for p in r { reach = reach.max(p.len()) } }
-    let way = [s.at for s in stops]
-    let n = rows[0].len()
-    let bends: Vec<Vec<V3>> = []
-    let most: f64 = 0.0
-    for i in 0..n {
-        let through: Vec<V3> = [r[i] for r in rows]
-        let own = if ruled { Vec.filled(rows.len(), ORIGIN) } else { spline_bends(way, through) }
-        for b in own { most = most.max(b.len()) }
-        bends.push(own)
-    }
-    // the fastest change between two stops, and what a curve adds to it
-    let rate = most / 3.0
-    for i in 1..rows.len() { for j in 0..n { rate = rate.max(rows[i][j].minus(rows[i - 1][j]).len() / (way[i] - way[i - 1]) + most / 3.0) } }
-    let line = path.stations_with(reach, o.twist.abs() * std.f64.PI / 180.0, (rate, most), o.tolerance)?
-    // where outlines turn against each other from stop to stop, only the way between those two needs more rings
-    let extra: Vec<f64> = []
-    for i in 1..rows.len() {
-        let steps = twist_steps(ring_twist(outline, rows[i - 1], rows[i]), o.tolerance)
-        if !(steps <= MOST_POINTS.to_f64()) { fail .Shape(.TooFine) }
-        for j in 1..steps.to_u64() { extra.push(way[i - 1] + (way[i] - way[i - 1]) * j.to_f64() / steps) }
-    }
-    // every stop needs a ring of its own
-    let full: Vec<Station> = [line[0]]
-    for i in 1..line.len() {
-        let a = line[i - 1]
-        let b = line[i]
-        let cuts: Vec<f64> = []
-        for row in [way.view_of(), extra.view_of()] { for w in row { if w > a.share + 1e-9 && w < b.share - 1e-9 { cuts.push(w) } } }
-        cuts.sort_by { a, b => if a < b { Ordering.Less } else if a > b { Ordering.Greater } else { Ordering.Equal } }
-        for w in cuts {
-            if w <= full[full.len() - 1].share + 1e-9 { continue }
-            let t = (w - a.share) / (b.share - a.share)
-            full.push(Station { share: w, ..a.toward(b, t) })
-        }
-        full.push(b)
-    }
-    let frames = sweep_frames(full, false, o.frame, o.up, o.tolerance)?
-    let rings = Rings { outline, places: [] }
-    let k: u64 = 0
-    for i in 0..full.len() {
-        while k + 2 < way.len() && full[i].share > way[k + 1] { k += 1 }
-        let h = way[k + 1] - way[k]
-        let t = std.f64.clamp((full[i].share - way[k]) / h, 0.0, 1.0)
-        let turn = Affine.turn_z(o.twist * full[i].share).then(frames[i])
-        rings.places.push(mitered([turn.point(spline_point(rows[k][j], rows[k + 1][j], bends[j][k], bends[j][k + 1], h, t)) for j in 0..n], full[i], frames[i].z))
-    }
-    let sides = core(try rings.split_sides(o.tolerance))?
-    rings.solid(.Capped { first: core(try flats[0].triangles_split(sides))?, last: core(try flats[flats.len() - 1].triangles_split(sides))? })?
+/// How a profile changes between two stops of `sweep_between`
+@derive(Copy, Eq) pub enum SweepChange {
+    /// On smooth curves through the outlines of all stops. Fails with `Bulges` where they swing past them by more than
+    /// `bulge`
+    Smooth
+    /// Straight from stop to stop, with a crease at each
+    Straight
+    /// Slowly near every stop. Two equal profiles leave a straight piece between them, such as a collar for a hose
+    Eased
 }
 
-/// Moves a solid from the origin to a share of the way along a path, from 0 to 1
+/// Moves along a path while the profile changes from stop to stop
 ///
-/// Its z axis then follows the path, turned as `Steady` turns a profile. brepjs calls this
-/// `positionOnCurve`
-pub fn Solid.placed_along(s: Solid, path: Wire, share: f64, up: Direction = Z_AXIS) -> Solid fails { FeatureError } {
-    if !(share >= 0.0 && share <= 1.0) { fail .Mismatch }
-    let line = path.stations(0.0, Tolerance { chord: 0.001, step: 0.02 })?
-    let frames = sweep_frames(line, path.is_closed(), .Steady, up, Tolerance.standard())?
-    let i: u64 = 0
-    while i + 2 < line.len() && line[i + 1].share <= share { i += 1 }
-    let t = (share - line[i].share) / (line[i + 1].share - line[i].share)
-    let z = line[i].after.times(1.0 - t).plus(line[i + 1].before.times(t)).unit()
-    let x = carry(carry(frames[i].x, frames[i].z, line[i].after), line[i].after, z)
-    let at = line[i].at.plus(line[i + 1].at.minus(line[i].at).times(t))
-    core(try s.moved(Affine { x, y: z.cross(x), z, origin: at }))?
+/// The stops have to rise from 0 to 1. Outlines join as in `loft_shaped`. The path cannot be closed. Twist, size
+/// and wall come on top
+pub fn sweep_between(stops: [SweepStop], path: Wire, options: SweepOptions = SweepOptions {}, change: SweepChange = .Smooth) -> Solid
+fails { FeatureError } {
+    if path.is_closed() { fail .Mismatch }
+    let way = [s.at for s in stops]
+    check_shares(way)?
+    if !(options.bulge >= 0.0) { fail .BadSize }
+    let flat: Vec<Section> = [Section.at_height(s.profile.clone(), 0.0) for s in stops]
+    let laws = options.size.laws()?
+    let outline = matched_outline(flat, way, change, options.tolerance.shrunk(laws.most()))?
+    if laws is .Guided { guide, both } { laws = outline.guided(path, options, guide, both)? }
+    // the largest size decides how many facets a curve needs, and a wall around the outside makes it larger
+    let size = laws.most() + (if options.wall is .Outside(w) && w > 0.0 && w <= REACH { w / outline.reach } else { 0.0 })
+    if size > 1.0 { outline = matched_outline(flat, way, change, options.tolerance.shrunk(size))? }
+    if outline.bulge(options.bulge) is .Some((share, by)) {
+        let at = core(try path.at(share))?
+        fail .Bulges { x: at.x, y: at.y, z: at.z, by }
+    }
+    outline.swept(path, options)?
+}
+
+fn matched_outline(flat: [Section], way: [f64], change: SweepChange, tolerance: Tolerance) -> SweepOutline fails { FeatureError } {
+    let (turned, walls) = turned_sections(flat)?
+    let (outline, rows, flats) = matched_rings(turned, walls, tolerance)?
+    SweepOutline.between(outline, flats, rows, way, change, tolerance)?
+}
+
+/// The outline of a sweep at every share of the way, flat and before its size and twist
+///
+/// `bends` holds the second derivative of every point at each of `way`, for the smooth change
+struct SweepOutline {
+    outline: Vec<u64>
+    first: Region
+    last: Region
+    way: Vec<f64>
+    rows: Vec<Vec<V3>>
+    bends: Vec<Vec<V3>>
+    change: SweepChange
+    /// How fast the points move from each stop to the next and how sharply their way bends, over the whole path
+    motion: Vec<(f64, f64)>
+    /// Shares between two stops where the outlines turn against each other
+    extra: Vec<f64>
+    reach: f64
+}
+
+/// The same outline all the way
+fn SweepOutline.still(flat: Region) -> SweepOutline {
+    let row = flat.placed(Affine.identity())
+    SweepOutline {
+        outline: flat.outline(), first: flat.clone(), last: flat.clone(), way: [0.0, 1.0], rows: [row.clone(), row],
+        bends: [], change: .Straight, motion: [(0.0, 0.0)], extra: [], reach: flat.reach(),
+    }
+}
+
+fn SweepOutline.between(outline: [u64], flats: [Region], rows: [Vec<V3>], way: [f64], change: SweepChange, tolerance: Tolerance) -> SweepOutline
+fails { FeatureError } {
+    let reach: f64 = 0.0
+    for r in rows { for p in r { reach = reach.max(p.len()) } }
+    let bends: Vec<Vec<V3>> = []
+    let most: f64 = 0.0
+    if change == .Smooth {
+        for i in 0..rows[0].len() {
+            let through: Vec<V3> = [r[i] for r in rows]
+            let own = spline_bends(way, through)
+            for b in own { most = most.max(b.len()) }
+            bends.push(own)
+        }
+    }
+    let motion: Vec<(f64, f64)> = []
+    let extra: Vec<f64> = []
+    for k in 1..rows.len() {
+        let h = way[k] - way[k - 1]
+        let far: f64 = 0.0
+        for j in 0..rows[k].len() { far = far.max(rows[k][j].minus(rows[k - 1][j]).len()) }
+        motion.push(match change {
+            .Straight => (far / h, 0.0)
+            .Eased => (1.5 * far / h, 6.0 * far / (h * h))
+            .Smooth => (far / h + most * h / 3.0, most)
+        })
+        // where outlines turn against each other from stop to stop, only the way between those two needs more rings
+        let steps = twist_steps(ring_twist(outline, rows[k - 1], rows[k]), tolerance)
+        if !(steps <= MOST_POINTS.to_f64()) { fail .Shape(.TooFine) }
+        for j in 1..steps.to_u64() { extra.push(way[k - 1] + h * j.to_f64() / steps) }
+    }
+    SweepOutline {
+        outline: outline.to_vec(), first: flats[0].clone(), last: flats[flats.len() - 1].clone(), way: way.to_vec(), rows: rows.to_vec(), bends,
+        change, motion, extra, reach,
+    }
+}
+
+/// Where smooth walls swing past the outlines of the stops by more than allowed, as a share of the way, and by how much
+fn SweepOutline.bulge(s: SweepOutline, allowed: f64) -> Option<(f64, f64)> {
+    if s.change != .Smooth { return .None }
+    // the height tells the share of the way, and rises evenly
+    let rings = [[v3(p.x, p.y, s.way[k]) for p in s.rows[k]] for k in 0..s.rows.len()]
+    let walls = SmoothWalls { rings, at: s.way.clone(), bends: s.bends.clone() }
+    let tips: Vec<bool> = Vec.filled(s.rows.len(), false)
+    let normals: Vec<V3> = Vec.filled(s.rows.len(), v3(0.0, 0.0, 1.0))
+    let reach = LoftReach.new(s.outline, walls.rings, tips, normals, [])
+    for k in 0..(walls.rings.len() - 1) { reach.look(walls.poles(k), false, allowed) }
+    let worst = reach.beyond(allowed)?
+    .Some((std.f64.clamp(worst.at.z, 0.0, 1.0), worst.by))
+}
+
+fn SweepOutline.at(s: SweepOutline, share: f64) -> Vec<V3> {
+    let k: u64 = 0
+    while k + 2 < s.way.len() && share > s.way[k + 1] { k += 1 }
+    let h = s.way[k + 1] - s.way[k]
+    let t = std.f64.clamp((share - s.way[k]) / h, 0.0, 1.0)
+    let a = s.rows[k]
+    let b = s.rows[k + 1]
+    match s.change {
+        .Smooth => [spline_point(a[j], b[j], s.bends[j][k], s.bends[j][k + 1], h, t) for j in 0..a.len()]
+        .Straight | .Eased => {
+            let t = if s.change == .Eased { t * t * (3.0 - 2.0 * t) } else { t }
+            [a[j].plus(b[j].minus(a[j]).times(t)) for j in 0..a.len()]
+        }
+    }
+}
+
+/// The largest motion between two shares
+fn SweepOutline.motion_between(s: SweepOutline, from: f64, to: f64) -> (f64, f64) {
+    let most: (f64, f64) = (0.0, 0.0)
+    for k in 0..s.motion.len() {
+        if s.way[k + 1] <= from + 1e-9 && k + 1 < s.motion.len() || s.way[k] >= to - 1e-9 && k > 0 { continue }
+        most = (most.0.max(s.motion[k].0), most.1.max(s.motion[k].1))
+    }
+    most
+}
+
+/// The size along the path that a guide asks for
+fn SweepOutline.guided(s: SweepOutline, path: Wire, o: SweepOptions, guide: Wire, both: bool) -> SizeLaws fails { FeatureError } {
+    let rough = path.stations(s.reach, o.tolerance)?
+    let line = core(try guide.points(o.tolerance))?
+    // the points of the guide say little about its straight pieces beside a bent path
+    let count: u64 = 64
+    let even: Vec<Station> = [rough[0]]
+    for i in 1..rough.len() {
+        let (a, b) = (rough[i - 1], rough[i])
+        let n = std.f64.ceil((b.share - a.share) * count.to_f64() - 1e-9).max(1.0).to_u64()
+        for j in 1..n { even.push(a.toward(b, j.to_f64() / n.to_f64())) }
+        even.push(b)
+    }
+    let marked = guide_stops(guide, line, even)
+    let stops = [m.stop for m in marked]
+    let frames = sweep_frames(stops, path.is_closed(), o.frame, o.up, o.tolerance)?
+    let wide: Vec<f64> = []
+    for q in stops {
+        let most: f64 = 0.0
+        for p in s.at(q.share) { most = most.max(p.x) }
+        if !(most > SPECK) { fail .BadSize }
+        wide.push(most)
+    }
+    let factors = guide_factors(line, stops, frames, o.twist.law(path.length())?, wide, o.tolerance)?
+    let (at, corners) = ([q.share for q in stops], [m.corner for m in marked])
+    let law = SweepLaw.with_corners(at, factors, corners)
+    if path.is_closed() {
+        let end = law.knots.len() - 1
+        // the guide is closed as well when its ends agree, and rounding must not leave a step
+        if (law.knots[end].value - law.knots[0].value).abs() > 1e-6 { fail .BadSize }
+        law.knots[end].value = law.knots[0].value
+    }
+    let y = if both { law.clone() } else { SweepLaw.even(1.0, 1.0) }
+    .Known { x: law, y }
+}
+
+/// Follows the path and proves the result
+fn SweepOutline.swept(s: SweepOutline, path: Wire, o: SweepOptions) -> Solid fails { FeatureError } {
+    let closed = path.is_closed()
+    let length = path.length()
+    // positive toward the inside
+    let (asked, thickness): (f64, f64) = match o.wall { .Solid => (0.0, 0.0), .Inside(w) => (w, w), .Outside(w) => (w, -w) }
+    if !(o.wall is .Solid) {
+        if !(asked > SPECK && asked <= REACH) { fail .BadSize }
+        // a hole would have no wall of its own
+        if s.outline.len() != 1 { fail .Mismatch }
+    }
+    let turn = o.twist.law(length)?
+    let guided = o.size is .WidthTo(_) | .ReachTo(_)
+    let laws = o.size.laws()?
+    if laws is .Guided { guide, both } { laws = s.guided(path, o, guide, both)? }
+    let .Known { x, y } = move laws else { fail .Mismatch }
+    if closed && ((x.at(0.0) - x.at(1.0)).abs() > 1e-9 || (y.at(0.0) - y.at(1.0)).abs() > 1e-9) { fail .BadSize }
+    let plan = SweepMotion { turn: turn.clone(), x: x.clone(), y: y.clone(), guided }
+    let stops = path.stations_with(s, plan, length, o.tolerance)?
+    let rows = s.rows_along(stops, plan, closed, o)?
+    let more = more_stations(stops, rows, s.outline, o.tolerance)
+    if more.len() > stops.len() {
+        stops = move more
+        rows = s.rows_along(stops, plan, closed, o)?
+    }
+    let shift: Option<Vec<u64>> = if closed { .Some(seam_shift(s.outline, rows[0], rows[rows.len() - 1], s.reach) ?? fail .BadAngle) } else { .None }
+    clear_corners(mut stops, mut rows)
+    // a wall around the outside needs a wider bend than its passage
+    if o.wall is .Outside(w) { check_bends(rough_wall(rows, stops, w), stops, length)? }
+    check_bends(rows, stops, length)?
+    let outline = s.outline.clone()
+    if !(o.wall is .Solid) {
+        let own: Option<u64> = if shift is .Some(by) { .Some(by[0]) } else { .None }
+        let cuts = wall_cuts(rows, stops, own, thickness.abs())
+        if own is .Some(by) { own = .Some(shift_of_cut(cuts, 0, by)) }
+        let n: u64 = 0
+        for c in cuts { n += c }
+        let known = WallProgress.start(rows.len())
+        // more rings go where the wall between two of them is not even yet
+        let most = WALL_RINGS * rows.len()
+        let halved: u64 = 0
+        let walled = loop {
+            if 4 * n * rows.len() > MOST_TRIANGLES { fail .Shape(.TooFine) }
+            rows = [ring_cut(r, cuts) for r in rows]
+            let made = walled_rows(rows, stops, known, own, thickness, length, o.tolerance)?
+            let .Some((more, kept)) = made.finer(stops) else { break made }
+            if more.len() > most || halved == WALL_HALVES { break made }
+            halved += 1
+            stops = move more
+            known = move kept
+            rows = s.rows_along(stops, plan, closed, o)?
+        }
+        for k in 0..walled.gaps.len() { if walled.gaps[k].uneven { fail .UnevenWall { along: sweep_mm(stops[k].share * length), wall: thickness.abs() } } }
+        let moved = [r.points.clone() for r in walled.rings]
+        check_bends(moved, stops, length)?
+        for k in 0..rows.len() {
+            let (outer, inner) = if thickness > 0.0 { (rows[k].clone(), moved[k].clone()) } else { (moved[k].clone(), rows[k].clone()) }
+            // a hole runs the other way around
+            for i in 0..n { outer.push(inner[(n - i) % n]) }
+            rows[k] = move outer
+        }
+        outline = [n, n]
+        if own is .Some(by) { shift = .Some([by, (n - by) % n]) }
+    }
+    let last = stops.len() - 1
+    let rings = Rings { outline: outline.clone(), places: move rows }
+    let ends: RingEnds = if shift is .Some(by) {
+        let pieces = core(try rings.split_joined_sides(o.tolerance, by))?
+        rings.places.truncate(last)
+        let on: Vec<u64> = []
+        let start: u64 = 0
+        for l in 0..by.len() {
+            on.push(shift_of_cut(pieces, start, by[l]))
+            start += outline[l]
+        }
+        .Joined { shift: on }
+    } else {
+        let pieces = core(try rings.split_sides(o.tolerance))?
+        if o.wall is .Solid {
+            .Capped { first: core(try s.first.triangles_split(pieces))?, last: core(try s.last.triangles_split(pieces))? }
+        } else {
+            let caps: Vec<Vec<u64>> = []
+            for k in [0u64, last] {
+                let normal = stops[k].before
+                let outer = [rings.places[k][i] for i in 0..rings.outline[0]]
+                let inner = [rings.places[k][i] for i in rings.outline[0]..(rings.outline[0] + rings.outline[1])]
+                // the strip between two loops without dents never folds
+                if ring_convex(outer, normal) && ring_convex(inner, normal.times(-1.0)) {
+                    caps.push(strip_cap(outline[0], pieces))
+                    continue
+                }
+                let cap = try wall_cap(rings.places[k], rings.outline, normal)
+                match move cap { .Ok(c) => caps.push(move c), .Err(_) => fail .NoRoom { along: sweep_mm(stops[k].share * length), wall: thickness.abs() } }
+            }
+            .Capped { first: caps[0].clone(), last: caps[1].clone() }
+        }
+    }
+    let made = try rings.solid(ends)
+    match move made {
+        .Ok(solid) => solid
+        .Err(e) => {
+            // walls that meet in one ring leave no single passage
+            if e == .Tangled && thickness != 0.0 {
+                for k in 0..rings.places.len() {
+                    let cap = try wall_cap(rings.places[k], rings.outline, stops[k].before.plus(stops[k].after).unit())
+                    if cap is .Err(_) { fail .NoRoom { along: sweep_mm(stops[k].share * length), wall: thickness.abs() } }
+                }
+            }
+            if e == .Tangled { if rings.meeting(stops) is .Some(m) {
+                // the inside of a wall that crosses itself in one place has no room there
+                if thickness != 0.0 && (m.1 - m.0) * length <= thickness.abs() { fail .UnevenWall { along: sweep_mm(m.0 * length), wall: thickness.abs() } }
+                fail .MeetsItself { along: sweep_mm(m.0 * length), other: sweep_mm(m.1 * length) }
+            } }
+            fail e
+        }
+    }
+}
+
+/// The outline in space at every stop
+fn SweepOutline.rows_along(s: SweepOutline, stops: [Station], m: SweepMotion, closed: bool, o: SweepOptions) -> Vec<Vec<V3>>
+fails { FeatureError } {
+    let frames = sweep_frames(stops, closed, o.frame, o.up, o.tolerance)?
+    let last = stops.len() - 1
+    if closed {
+        // the last ring is the first one again, so it looks along the way out
+        let f = frames[last]
+        let z = stops[last].after
+        let side = if f.z.dot(z) > 1.0 - 1e-15 { f.x } else { f.x.minus(z.times(f.x.dot(z))).unit() }
+        frames[last] = Affine { x: side, y: z.cross(side), z, origin: stops[0].at }
+    }
+    let rows: Vec<Vec<V3>> = []
+    for i in 0..=last {
+        let share = stops[i].share
+        let place = Affine.scale(m.x.at(share), m.y.at(share), 1.0).then(Affine.turn_z(m.turn.at(share))).then(frames[i])
+        rows.push(mitered([place.point(p) for p in s.at(share)], stops[i], frames[i].z))
+    }
+    rows
+}
+
+/// How many points further each loop of the last ring lies on the first one, if it does
+fn seam_shift(outline: [u64], first: [V3], last: [V3], reach: f64) -> Option<Vec<u64>> {
+    let out: Vec<u64> = []
+    let start: u64 = 0
+    let slack = JOIN.max(1e-8 * reach)
+    for n in outline {
+        let found: Option<u64> = .None
+        for by in 0..n {
+            if found is .Some(_) { break }
+            let fits = true
+            for i in 0..n { if last[start + i].minus(first[start + (i + by) % n]).len() > slack {
+                fits = false
+                break
+            } }
+            if fits { found = .Some(by) }
+        }
+        out.push(found ?? return .None)
+        start += n
+    }
+    .Some(out)
 }

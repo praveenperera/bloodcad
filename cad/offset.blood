@@ -21,7 +21,9 @@ fails { FeatureError } {
     for t in core(try faces.triangles_on(s))? { kept[t] = true }
     let l = Layer.checked(s, kept.clone(), if thickness > 0.0 { 1.0 } else { -1.0 }, thickness.abs(), tolerance)?
     // the plate stands on the faces alone: other faces do not trim it
-    Layer { skin: 0.0, ..l }.made_into(.Plate)?
+    let made = Layer { skin: 0.0, ..l }.made_into(.Plate)?
+    let faces = Faces { names: s.faces.names_gone(), ..made.faces.clone() }
+    Solid { faces, ..made }
 }
 
 /// Moves faces along their normals by `distance`, outward for a positive one. All others move by `others`

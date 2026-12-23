@@ -1,0 +1,77 @@
+namespace kit
+
+/// How much smaller than asked for a gap between bodies may be, in mm. Facets of curves take that much
+const BODY_GAP_ERROR: f64 = 0.02
+/// So many pairs of bodies that are too close get a check of their own
+const PAIRS_SHOWN: u64 = 8
+
+/// Two bodies of a part and the place between them where they come closest, in the finished object
+struct BodyPair { first: u64, second: u64, gap: f64, at: cad.V3 }
+
+/// Every pair of bodies that is closer than `least`, the closest first. Without any, only the closest pair of all
+fn close_pairs(bodies: [cad.Solid], least: f64) -> Vec<BodyPair> {
+    let near = [cad.DistanceQuery.new(b) for b in bodies]
+    let boxes = [b.bounds() for b in bodies]
+    let found: Vec<BodyPair> = []
+    let best = std.f64.INFINITY
+    for i in 0..bodies.len() { for j in (i + 1)..bodies.len() {
+        if box_gap(boxes[i], boxes[j]) >= least.max(best) { continue }
+        let closest = near[j].between(bodies[i])
+        best = best.min(closest.distance)
+        found.push(BodyPair { first: i, second: j, gap: closest.distance, at: closest.first.plus(closest.second).times(0.5) })
+    } }
+    found.sort_by({ a, b => if a.gap < b.gap { .Less } else if a.gap > b.gap { .Greater } else { .Equal } })
+    let close = [p.clone() for p in found if p.gap < least]
+    if close.is_empty() && !found.is_empty() { [found[0].clone()] } else { close }
+}
+
+/// Whether the bodies of a part that prints in one piece come apart: how far they are from each other, and what is left of that
+/// in the first layer, which a printer squeezes wider
+fn Piece.check_body_gaps(p: Piece, printer: Printer, mut checks: Vec<Check>) fails { cad.ShapeError } {
+    if p.pieces < 2 { return }
+    let labels = [b.label.clone() for b in loose_bodies([p.clone()])]
+    let wanted = printer.gap(p.body_gap)
+    let least = tidy((wanted - BODY_GAP_ERROR).max(0.0))
+    let class = if p.body_gap is .Gap(_) { "" } else { " for a ${p.body_gap.name()} fit" }
+    let pairs = close_pairs(p.placed.bodies(), least)
+    for k in 0..pairs.len() {
+        if k == PAIRS_SHOWN { break }
+        let c = pairs[k]
+        let good = tidy(c.gap) >= least
+        let more = if k + 1 == PAIRS_SHOWN && pairs.len() > PAIRS_SHOWN { ". ${pairs.len() - PAIRS_SHOWN} more pairs of bodies are too close" } else { "" }
+        checks.push(Check {
+            kind: .BodyGap, outcome: if good { .Passed } else { .Failed }, parts: [labels[c.first].clone(), labels[c.second].clone()],
+            measured: .Some(settled(c.gap)), at_least: .Some(least), at_most: .None, unit: "mm", fit: .None,
+            text: "at ${place_text(c.at)}, where these bodies come closest${if good { "" } else { ". Wanted ${plain(wanted)} mm$class, or they may print as one. Move them apart, or set `body_gap` of the part$more" }}",
+        })
+    }
+    // a slicer looks at the middle of a layer
+    let (layer, spread) = printer.first_layer()
+    let low: Vec<cad.Solid> = []
+    let owner: Vec<u64> = []
+    let all = p.lying.bodies()
+    for i in 0..all.len() {
+        let box = all[i].bounds()
+        if box.low.z >= layer / 2.0 { continue }
+        let (size, middle) = (box.size(), box.center())
+        let slab = cad.box(size.x + 2.0, size.y + 2.0, layer / 2.0 + 1.0, .Center(cad.v3(middle.x, middle.y, layer / 4.0 - 0.5)))?
+        // a body that starts just below the middle has nothing there that a printer could lay down
+        let there = cad.intersect(all[i], slab) catch { cad.ShapeError.Nothing => continue, _ => ? }
+        low.push(there)
+        owner.push(i)
+    }
+    let lost = 2.0 * spread
+    let met = close_pairs(low, lost + LEAST_GAP)
+    for k in 0..met.len() {
+        if k == PAIRS_SHOWN { break }
+        let c = met[k]
+        let left = settled((c.gap - lost).max(0.0))
+        let good = left >= LEAST_GAP
+        let more = if k + 1 == PAIRS_SHOWN && met.len() > PAIRS_SHOWN { ". ${met.len() - PAIRS_SHOWN} more pairs of bodies come that close" } else { "" }
+        checks.push(Check {
+            kind: .FirstLayer, outcome: if good { .Passed } else { .Warned }, parts: [labels[owner[c.first]].clone(), labels[owner[c.second]].clone()],
+            measured: .Some(left), at_least: .Some(LEAST_GAP), at_most: .None, unit: "mm", fit: .None,
+            text: "left between these bodies in the first layer at ${place_text(p.assembly().point(c.at))}. They are ${plain(settled(c.gap))} mm apart there, and each side spreads by ${plain(spread)} mm, so they may stick together. Give the part `relief: .ByPrinter`, bevel the edges on the bed, or let the slicer narrow the first layer$more",
+        })
+    }
+}

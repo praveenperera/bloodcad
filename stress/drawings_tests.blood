@@ -40,7 +40,8 @@ test "pockets with leaning walls that went wrong before stay right" {
 /// The test runs per family, as slow machines stop a test after 30 s
 fn pockets_hold(name: str, family: Flat) -> bool {
     let own = flat_campaign(name, family, 1, 6, .Pockets)
-    own.faults == [] && own.solids >= 2
+    let wide = flat_campaign(name, family, 1, 6, .WidePockets)
+    own.faults == [] && own.solids >= 2 && wide.faults == [] && wide.solids >= 2
 }
 
 test "pockets with leaning walls have the volume of their offset outlines, on a grid" { assert pockets_hold("grid", .Grid) }

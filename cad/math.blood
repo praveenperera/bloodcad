@@ -1,5 +1,8 @@
 namespace cad
 
+// `@inline` is on what the inner loops of the kernel call. The compiler leaves each one as a call without it, which
+// makes release builds up to twice as slow
+
 /// A point or direction in a sketch plane, in millimeters
 @derive(Copy, Eq, std.Show) pub struct V2 { pub x: f64, pub y: f64 }
 
@@ -12,52 +15,56 @@ namespace cad
 pub const ORIGIN: V3 = V3 { x: 0.0, y: 0.0, z: 0.0 }
 
 /// Short for `V2 { x, y }`
-pub fn v2(x: f64, y: f64) -> V2 { V2 { x, y } }
+@inline pub fn v2(x: f64, y: f64) -> V2 { V2 { x, y } }
 /// Short for `V3 { x, y, z }`
-pub fn v3(x: f64, y: f64, z: f64) -> V3 { V3 { x, y, z } }
+@inline pub fn v3(x: f64, y: f64, z: f64) -> V3 { V3 { x, y, z } }
 
 /// Adds each part
-pub fn V2.plus(a: V2, b: V2) -> V2 { v2(a.x + b.x, a.y + b.y) }
+@inline pub fn V2.plus(a: V2, b: V2) -> V2 { v2(a.x + b.x, a.y + b.y) }
 /// Leads from `b` to `a`
-pub fn V2.minus(a: V2, b: V2) -> V2 { v2(a.x - b.x, a.y - b.y) }
+@inline pub fn V2.minus(a: V2, b: V2) -> V2 { v2(a.x - b.x, a.y - b.y) }
 /// Multiplies each part
-pub fn V2.times(a: V2, k: f64) -> V2 { v2(a.x * k, a.y * k) }
+@inline pub fn V2.times(a: V2, k: f64) -> V2 { v2(a.x * k, a.y * k) }
 /// The product of both lengths and the cosine between them
-pub fn V2.dot(a: V2, b: V2) -> f64 { a.x * b.x + a.y * b.y }
+@inline pub fn V2.dot(a: V2, b: V2) -> f64 { a.x * b.x + a.y * b.y }
 /// The product of both lengths and the sine of the turn from `a` to `b`
-pub fn V2.cross(a: V2, b: V2) -> f64 { a.x * b.y - a.y * b.x }
+@inline pub fn V2.cross(a: V2, b: V2) -> f64 { a.x * b.y - a.y * b.x }
 /// The distance from the origin
-pub fn V2.len(a: V2) -> f64 { std.f64.hypot(a.x, a.y) }
+@inline pub fn V2.len(a: V2) -> f64 { std.f64.hypot(a.x, a.y) }
+/// How far apart two points are
+@inline pub fn V2.distance_to(a: V2, b: V2) -> f64 { a.minus(b).len() }
 /// The vector turned a quarter turn counterclockwise
-pub fn V2.left(a: V2) -> V2 { v2(-a.y, a.x) }
+@inline pub fn V2.left(a: V2) -> V2 { v2(-a.y, a.x) }
 /// Whether both parts are numbers within `REACH`
 pub fn V2.in_reach(a: V2) -> bool { a.x.abs() <= REACH && a.y.abs() <= REACH }
 
 /// Adds each part
-pub fn V3.plus(a: V3, b: V3) -> V3 { v3(a.x + b.x, a.y + b.y, a.z + b.z) }
+@inline pub fn V3.plus(a: V3, b: V3) -> V3 { v3(a.x + b.x, a.y + b.y, a.z + b.z) }
 /// Leads from `b` to `a`
-pub fn V3.minus(a: V3, b: V3) -> V3 { v3(a.x - b.x, a.y - b.y, a.z - b.z) }
+@inline pub fn V3.minus(a: V3, b: V3) -> V3 { v3(a.x - b.x, a.y - b.y, a.z - b.z) }
 /// Multiplies each part
-pub fn V3.times(a: V3, k: f64) -> V3 { v3(a.x * k, a.y * k, a.z * k) }
+@inline pub fn V3.times(a: V3, k: f64) -> V3 { v3(a.x * k, a.y * k, a.z * k) }
 /// The product of both lengths and the cosine between them
-pub fn V3.dot(a: V3, b: V3) -> f64 { a.x * b.x + a.y * b.y + a.z * b.z }
+@inline pub fn V3.dot(a: V3, b: V3) -> f64 { a.x * b.x + a.y * b.y + a.z * b.z }
 /// A vector at a right angle to both, by the right-hand rule
-pub fn V3.cross(a: V3, b: V3) -> V3 {
+@inline pub fn V3.cross(a: V3, b: V3) -> V3 {
     v3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x)
 }
 /// The distance from the origin
-pub fn V3.len(a: V3) -> f64 { a.dot(a).sqrt() }
+@inline pub fn V3.len(a: V3) -> f64 { a.dot(a).sqrt() }
+/// How far apart two points are
+@inline pub fn V3.distance_to(a: V3, b: V3) -> f64 { a.minus(b).len() }
 /// Whether all parts are numbers within `REACH`
 pub fn V3.in_reach(a: V3) -> bool { a.x.abs() <= REACH && a.y.abs() <= REACH && a.z.abs() <= REACH }
 /// The vector with length one, or zero for a zero vector. `Direction` refuses zero instead
-pub fn V3.unit(a: V3) -> V3 {
+@inline pub fn V3.unit(a: V3) -> V3 {
     let n = a.len()
     if n > 0.0 { a.times(1.0 / n) } else { ORIGIN }
 }
 /// The smaller of each part
-pub fn V3.low(a: V3, b: V3) -> V3 { v3(a.x.min(b.x), a.y.min(b.y), a.z.min(b.z)) }
+@inline pub fn V3.low(a: V3, b: V3) -> V3 { v3(a.x.min(b.x), a.y.min(b.y), a.z.min(b.z)) }
 /// The larger of each part
-pub fn V3.high(a: V3, b: V3) -> V3 { v3(a.x.max(b.x), a.y.max(b.y), a.z.max(b.z)) }
+@inline pub fn V3.high(a: V3, b: V3) -> V3 { v3(a.x.max(b.x), a.y.max(b.y), a.z.max(b.z)) }
 
 /// Sine and cosine of an angle in degrees, exact at quarter turns
 ///

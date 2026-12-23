@@ -109,7 +109,7 @@ test "a wall in crossing rods comes from a grid and keeps its thickness" {
 }
 
 /// The flat faces at the very top
-fn top_of(s: Solid) -> ChosenFaces fails { ShapeError } {
+fn top_face_of(s: Solid) -> ChosenFaces fails { ShapeError } {
     let high = s.bounds().high.z
     let out: Vec<u64> = []
     for t in 0..s.triangle_count() { if s.triangle(t)[0].z + s.triangle(t)[1].z + s.triangle(t)[2].z > 3.0 * high - 1e-6 { out.push(t) } }
@@ -119,7 +119,7 @@ fn top_of(s: Solid) -> ChosenFaces fails { ShapeError } {
 test "an open wall in crossing rods" {
     provide { std.tasks.PoolTasks } {
         let s = crossing_rods()?
-        let made = s.layer_on_grid(top_of(s)?.others(s)?, .Wall, 1.2, .None)?
+        let made = s.layer_on_grid(top_face_of(s)?.others(s)?, .Wall, 1.2, .None)?
         assert wall_holds(made, 1, 0.2) && made.solid.euler() == 2
         // the rim is a flat ring between the rod and its hollow
         let rim = made.solid.section(Plane.named(.Xy, 17.9)?)?.drawing()
@@ -169,7 +169,7 @@ test "a narrow gap that closes between grown walls is reported" {
 test "a wall around crossing rods ends in line with the open face" {
     provide { std.tasks.PoolTasks } {
         let s = crossing_rods()?
-        let made = s.layer_on_grid(top_of(s)?.others(s)?, .Around, 1.2, .None)?
+        let made = s.layer_on_grid(top_face_of(s)?.others(s)?, .Around, 1.2, .None)?
         assert wall_holds(made, 1, 0.3) && made.solid.euler() == 2 && near(made.solid.bounds().high.z, 18.0, 0.02)
         let rim = made.solid.section(Plane.named(.Xy, 17.5)?)?.drawing()
         assert rim.loops().len() == 2 && near(rim.area(), std.f64.PI * (7.2 * 7.2 - 36.0), 0.6)
@@ -356,7 +356,7 @@ test "an opening too narrow for the grid is refused" {
     provide { std.tasks.PoolTasks } {
         // the open top of the ridge is 3.1 mm wide, so its walls of 1.2 mm leave 0.7 mm of it
         let s = union(box(20.0, 12.0, 6.0)?, box(20.0, 3.1, 12.0, .Corner(v3(0.0, 4.45, 0.0)))?)?
-        let kept = top_of(s)?.others(s)?
+        let kept = top_face_of(s)?.others(s)?
         assert refused_with(try s.layer_on_grid(kept, .Wall, 1.2, .Some(0.6))) == .Some(.TooThin)
         let made = s.layer_on_grid(kept, .Wall, 1.2, .Some(0.2))?
         assert wall_holds(made, 1, 0.1)
@@ -379,7 +379,7 @@ test "a wall around a thin plate does not come through its open face" {
     provide { std.tasks.PoolTasks } {
         // the plate is thinner than the wall
         let s = box(20.0, 14.0, 1.0)?
-        let made = s.layer_on_grid(top_of(s)?.others(s)?, .Around, 1.6, .None)?
+        let made = s.layer_on_grid(top_face_of(s)?.others(s)?, .Around, 1.6, .None)?
         assert wall_holds(made, 1, 0.3) && near(made.solid.bounds().high.z, 1.0, 0.03)
         // the plates below and beside it, the rounds over the edges, and those over the corners
         let round = std.f64.PI * 1.6 * 1.6

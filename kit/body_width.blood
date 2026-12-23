@@ -1,0 +1,135 @@
+namespace kit
+
+/// A body narrower than this may not print in its color, in mm. It is the width of a usual nozzle
+pub const LEAST_BODY_WIDTH: f64 = 0.4
+
+/// Faces that lean by up to 45 degrees show their outline from above. Steeper ones are the sides of it
+const LEAST_RISE: f64 = 0.707
+/// Of all area that lies like that, a direction needs this share. The many small faces of a round surface have less
+const BROAD: f64 = 0.1
+/// Faces are parallel up to this, as a difference of the cosine
+const PARALLEL: f64 = 1e-8
+/// Faces closer than this are on one level, in mm
+const ONE_LEVEL: f64 = 1e-3
+/// How far a cut goes into a body that has a single level, in mm. It is the height of a usual layer
+const SKIN: f64 = 0.2
+/// The largest levels of one direction are looked at, up to this many
+const MOST_LEVELS: u64 = 32
+
+/// A direction with broad flat faces across it, and the area of those
+@derive(Copy) struct Broad { way: cad.V3, area: f64 }
+
+/// Flat faces at one height along a direction. `up` counts the area that looks that way, less what looks back
+@derive(Copy) struct Level { at: f64, area: f64, up: f64 }
+
+/// Looks for strokes, rims and marks of a body that are too narrow to print in its color. `lying` is the way it prints
+///
+/// The part as a whole can be thick enough there, since other bodies are around them
+fn Body.check_width(lying: Body, part: str) -> Check {
+    let limit: Option<f64> = .Some(LEAST_BODY_WIDTH)
+    let found = lying.narrowest() catch { e => return Check {
+        kind: .BodyWidth, outcome: .Warned, parts: [part.clone()], measured: .None, at_least: limit, at_most: .None, unit: "mm",
+        text: "the strokes of body ${quoted(lying.id)} cannot be measured (cad.$e), so look at them in the slicer",
+    } }
+    let (width, at) = (settled(found.0), found.1)
+    Check {
+        kind: .BodyWidth, outcome: if width >= LEAST_BODY_WIDTH { .Passed } else { .Warned }, parts: [part.clone()], measured: .Some(width),
+        at_least: limit, at_most: .None, unit: "mm",
+        text: "wide at the narrowest place of body ${quoted(lying.id)}, around (${plain(settled(at.x))}, ${plain(settled(at.y))}, ${plain(settled(at.z))}) with the part turned the way it prints. The slicer may leave its color out there",
+    }
+}
+
+/// The width of the thinnest stroke, and where it is
+///
+/// It cuts the body between its flat faces and along them, so a slope counts neither as a side of a stroke nor as an edge.
+/// A body that is round all over is cut level through its middle
+fn Body.narrowest(lying: Body) -> (f64, cad.V3) fails { cad.FeatureError } {
+    let solid = lying.shape.solid()
+    let best: Option<(f64, cad.V3)> = .None
+    for plane in cuts_along_faces(solid)? { best = narrower_in(solid, plane, best)? }
+    if best is .Some(b) { return b }
+    for piece in solid.bodies() {
+        best = narrower_in(piece, level_at(piece.bounds().center(), cad.Z_AXIS)?, best)?
+    }
+    let .Some(b) = best else { fail .Missed }
+    b
+}
+
+fn narrower_in(solid: cad.Solid, plane: cad.Plane, best: Option<(f64, cad.V3)>) -> Option<(f64, cad.V3)> fails { cad.FeatureError } {
+    let sheet = solid.section(plane) catch {
+        // between two pieces, one above the other
+        cad.FeatureError.Missed => return best
+        e => fail e
+    }
+    let stroke = (sheet.drawing().widths() catch { e => fail .Shape(e) }).thinnest_stroke
+    if best is .Some(b) && b.0 <= stroke.width { best } else { .Some((stroke.width, plane.to_world(stroke.at))) }
+}
+
+fn level_at(place: cad.V3, normal: cad.Direction) -> cad.Plane fails { cad.FeatureError } {
+    cad.Plane.facing(place, normal) catch { e => fail .Shape(e) }
+}
+
+/// Planes between the levels of the flat faces, for every direction that broad ones have
+fn cuts_along_faces(solid: cad.Solid) -> Vec<cad.Plane> fails { cad.FeatureError } {
+    let (points, corners) = (solid.points(), solid.corners())
+    // twice the area of each triangle along its normal, and a corner of it
+    let faces: Vec<(cad.V3, cad.V3)> = []
+    let sums: Map<(i64, i64, i64), cad.V3> = Map.new()
+    let total: f64 = 0.0
+    for t in 0..corners.len() / 3 {
+        let (a, b, c) = (points[corners[3 * t]], points[corners[3 * t + 1]], points[corners[3 * t + 2]])
+        let n = b.minus(a).cross(c.minus(a))
+        let size = n.len()
+        if !(n.z.abs() >= LEAST_RISE * size) || size == 0.0 { continue }
+        faces.push((n, a))
+        total += size
+        let up = if n.z < 0.0 { n.times(-1.0) } else { n }
+        let key = ((up.x / size * 1e4).round().to_i64(), (up.y / size * 1e4).round().to_i64(), (up.z / size * 1e4).round().to_i64())
+        sums.insert(key, (sums.get(key) ?? cad.ORIGIN).plus(up))
+    }
+    // rounding can put faces of one direction into two entries, so each looks at all that are not tiny
+    let some = [Broad { way: sum.times(1.0 / sum.len()), area: sum.len() } for sum in sums.values() if sum.len() >= BROAD * BROAD * total]
+    some.sort_by { a, b => if a.area == b.area { order(a.way.x, b.way.x) } else { order(b.area, a.area) } }
+    let ways: Vec<cad.V3> = []
+    for s in some {
+        if ways.any({ w => w.dot(s.way) > 1.0 - PARALLEL }) { continue }
+        let area: f64 = 0.0
+        for other in some { if other.way.dot(s.way) > 1.0 - PARALLEL { area += other.area } }
+        if area >= BROAD * total { ways.push(s.way) }
+    }
+    let out: Vec<cad.Plane> = []
+    for way in ways {
+        let normal = cad.Direction.new(way) catch { e => fail .Shape(e) }
+        for at in cut_heights(levels_along(faces, way)) { out.push(level_at(way.times(at), normal)?) }
+    }
+    out
+}
+
+/// The levels from low to high
+fn levels_along(faces: [(cad.V3, cad.V3)], way: cad.V3) -> Vec<Level> {
+    let all: Vec<Level> = []
+    for (n, a) in faces {
+        let (size, up) = (n.len(), n.dot(way))
+        if up.abs() > (1.0 - PARALLEL) * size { all.push(Level { at: a.dot(way), area: size, up }) }
+    }
+    all.sort_by { a, b => order(a.at, b.at) }
+    let out: Vec<Level> = []
+    for l in all {
+        if !out.is_empty() && l.at - out[out.len() - 1].at < ONE_LEVEL {
+            let last = out.len() - 1
+            out[last] = Level { at: out[last].at, area: out[last].area + l.area, up: out[last].up + l.up }
+        } else { out.push(l) }
+    }
+    if out.len() <= MOST_LEVELS { return out }
+    out.sort_by { a, b => order(b.area, a.area) }
+    out.truncate(MOST_LEVELS)
+    out.sort_by { a, b => order(a.at, b.at) }
+    out
+}
+
+fn order(a: f64, b: f64) -> Ordering { if a < b { .Less } else if a > b { .Greater } else { .Equal } }
+
+fn cut_heights(levels: [Level]) -> Vec<f64> {
+    if levels.len() == 1 { return [levels[0].at + (if levels[0].up > 0.0 { -SKIN } else { SKIN })] }
+    [(levels[i - 1].at + levels[i].at) / 2.0 for i in 1..levels.len()]
+}

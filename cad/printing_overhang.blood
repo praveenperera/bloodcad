@@ -58,8 +58,9 @@ const WALL_TILT: f64 = 1e-5
 /// face, about 160 along the part. Fails unless the angle is from 0 to 90 degrees
 pub fn Solid.support_volume(s: Solid, degrees: f64) -> f64 fails { ShapeError } { s.room_below(SupportGrid.over(s), s.hanging(degrees)?) }
 
-/// A face that looks up, in the list of a cell. `next` leads to another one of the same cell
-@derive(Copy) struct Landing { triangle: u64, next: Option<u64> }
+/// A face that looks up, in the list of a cell, with the heights that it lies between. `next` leads to another one of the
+/// same cell
+@derive(Copy) struct Landing { triangle: u64, low: f64, high: f64, next: Option<u64> }
 
 /// The faces that look up, or those that look down, by the cells of a grid seen from above
 struct SupportGrid { low: V3, step: f64, wide: u64, deep: u64, first: Vec<Option<u64>>, landings: Vec<Landing> }
@@ -74,23 +75,21 @@ fn Solid.room_below(s: Solid, grid: SupportGrid, hanging: [u64]) -> f64 {
 fn SupportGrid.mean_gap(g: SupportGrid, s: Solid, p: [V3; 3]) -> f64 {
     // the middle of a piece has the mean height of the piece, so a slope over level ground is exact too
     let sum: f64 = 0.0
-    let open: Vec<([V3; 3], f64)> = [(p, 1.0)]
+    let open: Vec<([V3; 3], [f64; 3], f64)> = [(p, [flat_length(p[0], p[1]), flat_length(p[1], p[2]), flat_length(p[2], p[0])], 1.0)]
     while open.try_pop() is .Some(piece) {
-        let (q, share) = piece
+        let (q, lengths, share) = piece
         let (longest, side): (f64, u64) = (0.0, 0)
-        for k in 0..3u64 {
-            let along = q[(k + 1) % 3].minus(q[k])
-            let far = v2(along.x, along.y).len()
-            if far > longest {
-                longest = far
-                side = k
-            }
-        }
+        for k in 0..3u64 { if lengths[k] > longest {
+            longest = lengths[k]
+            side = k
+        } }
         let (a, b, c) = (q[side], q[(side + 1) % 3], q[(side + 2) % 3])
         if longest > g.step {
+            // each half keeps one side as it is, and both share the cut
             let half = a.plus(b).times(0.5)
-            open.push(([a, half, c], share / 2.0))
-            open.push(([half, b, c], share / 2.0))
+            let across = flat_length(half, c)
+            open.push(([a, half, c], [flat_length(a, half), across, lengths[(side + 2) % 3]], share / 2.0))
+            open.push(([half, b, c], [flat_length(half, b), lengths[(side + 1) % 3], across], share / 2.0))
         } else {
             let middle = a.plus(b).plus(c).times(1.0 / 3.0)
             sum += share * g.room_at(s, v2(middle.x, middle.y), middle.z)
@@ -98,6 +97,9 @@ fn SupportGrid.mean_gap(g: SupportGrid, s: Solid, p: [V3; 3]) -> f64 {
     }
     sum
 }
+
+/// The length of the way between two points as seen from above
+fn flat_length(a: V3, b: V3) -> f64 { v2(b.x - a.x, b.y - a.y).len() }
 
 fn SupportGrid.over(s: Solid) -> SupportGrid { SupportGrid.facing(s, 1.0) }
 
@@ -108,11 +110,18 @@ fn SupportGrid.facing(s: Solid, way: f64) -> SupportGrid {
     let step = size.x.max(size.y) / SUPPORT_CELLS
     let (wide, deep) = ((size.x / step).ceil().to_u64() + 1, (size.y / step).ceil().to_u64() + 1)
     let g = SupportGrid { low: box.low, step, wide, deep, first: Vec.filled(wide * deep, .None), landings: [] }
+    let faces: Vec<(f64, u64)> = []
     for t in 0..s.triangle_count() {
         let n = s.normal(t)
-        if way * n.z <= WALL_TILT * n.len() { continue }
-        for c in g.cells_under(s.triangle(t)) {
-            g.landings.push(Landing { triangle: t, next: g.first[c] })
+        if way * n.z > WALL_TILT * n.len() { faces.push((Bounds.of(s.triangle(t)).high.z, t)) }
+    }
+    // the last face of a cell becomes the first one in its list
+    faces.sort_by { a, b => by_key(a, b) }
+    for (high, t) in faces {
+        let face = s.triangle(t)
+        let low = Bounds.of(face).low.z
+        for c in g.cells_under(face) {
+            g.landings.push(Landing { triangle: t, low, high, next: g.first[c] })
             g.first[c] = .Some(g.landings.len() - 1)
         }
     }
@@ -185,6 +194,8 @@ fn SupportGrid.next_above(g: SupportGrid, s: Solid, at: V2, z: f64) -> f64 {
     while next is .Some(i) {
         let l = g.landings[i]
         next = l.next
+        // most faces cannot be the next one at any place, which is cheaper to see than whether they cover this one
+        if l.high <= z || l.low >= lowest { continue }
         let face = s.triangle(l.triangle)
         if !covers(face, at, { along => (along.x.abs() + along.y.abs()) * ON_BORDER }) { continue }
         let high = height_on(face, s.normal(l.triangle), at)
@@ -203,6 +214,10 @@ fn SupportGrid.room_beside(g: SupportGrid, s: Solid, at: V2, z: f64, own: [u64])
     let next = g.first[g.cell_at(at)]
     while next is .Some(i) {
         let l = g.landings[i]
+        next = l.next
+        // neither this face nor those after it reach above the floor
+        if l.high <= highest { break }
+        if l.low > z + ON_BED { continue }
         let face = s.triangle(l.triangle)
         // the lengths of the sides added up are never less than their length
         if covers(face, at, { along => (along.x.abs() + along.y.abs()) * ON_BORDER }) {
@@ -210,7 +225,6 @@ fn SupportGrid.room_beside(g: SupportGrid, s: Solid, at: V2, z: f64, own: [u64])
             let grows = (floor - z).abs() <= ON_BED && s.corners[(3 * l.triangle)..(3 * l.triangle + 3)].any({ p => own.any({ o => o == p }) })
             if floor <= z + ON_BED && !grows { highest = highest.max(floor) }
         }
-        next = l.next
     }
     z - highest.min(z)
 }
