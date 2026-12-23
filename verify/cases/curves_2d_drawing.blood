@@ -19,6 +19,8 @@ fn drawing_cases(mut r: Report) {
     r.case("offset-ellipse", try flat_offset_ellipse())
     r.case("offset-away", try flat_offset_away())
     r.case("maps", try flat_maps())
+    r.case("maps-about-the-middle", try flat_maps_about_the_middle())
+    r.case("copies", try flat_copies())
     r.case("nested-loops", try flat_nested_loops())
     r.case("measures", try flat_measures())
     r.case("svg-path", try flat_svg_path())
@@ -134,4 +136,19 @@ fn flat_directions() -> Found fails { Refused } {
     let right = flat_pen(0.0, 0.0)?
     need(try right.arc_through(flat_at(1.0, 1.0), flat_at(3.0, 0.0)))?
     Found.new().value("left", .Flag(left.is_counterclockwise())).value("right", .Flag(right.is_counterclockwise()))
+}
+
+/// brepjs scales about the middle of the box when no center is given, and mirrors at a point by default
+fn flat_maps_about_the_middle() -> Found fails { Refused } {
+    let d = flat_bent()?
+    let plane = need(try cad.Plane.named(.Xy))?
+    Found.new().part("larger", need(try need(try d.moved(cad.Affine2.scale(1.3, 1.3, d.bounds().center())))?.on(plane).extrude(2.0))?)?
+        .part("mirrored", need(try need(try d.moved(cad.Affine2.turn_about(180.0, flat_at(1.0, 2.0))))?.on(plane).extrude(2.0))?)?
+}
+/// A copy moves, and what it was copied from stays
+fn flat_copies() -> Found fails { Refused } {
+    let d = need(try flat_bent()?.cut(flat_circle_at(1.0, 1.5, 1.5)?))?
+    let copy = d.clone()
+    let moved = need(try copy.moved(cad.Affine2.shift(20.0, 0.0)))?
+    Found.new().part("first", need(try d.extrude(2.0))?)?.part("copy", need(try moved.extrude(2.0))?)?
 }

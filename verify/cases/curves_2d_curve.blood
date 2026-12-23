@@ -6,6 +6,7 @@ fn curve_cases(mut r: Report) {
     r.case("curve-parts", try curve_parts())
     r.case("curve-part-gaps", try curve_part_gaps())
     r.case("wire-near-points", try wire_near_points())
+    r.case("wire-through-points", try wire_through_points())
     r.case("curve-on-plane", try curve_on_plane())
     r.case("boxes", try flat_boxes())
     r.case("path-ends", try flat_path_ends())
@@ -140,4 +141,17 @@ fn sketch_pen() -> Found fails { Refused } {
         ("cut", need(try cad.Path.close_cut(move cut, .Round(0.4)))?),
     ] { f = (move f).part(name, need(try need(try l.drawing())?.on(plane).extrude(1.0))?)? }
     f
+}
+
+/// Points on a screw line, close enough together that every smooth curve through them is the same within 0.005 mm
+fn wire_through_points() -> Found fails { Refused } {
+    let points: Vec<cad.V3> = Vec.from_fn<cad.V3>(41) { i =>
+        let turn = std.f64.PI * i.to_f64() / 20.0
+        cad.v3(5.0 * std.f64.cos(turn), 5.0 * std.f64.sin(turn), 0.1 * i.to_f64())
+    }
+    let screw = need(try cad.Wire.through(points))?
+    let level = [cad.v3(p.x, p.y, 1.0) for p in points[0..40]]
+    let ring = need(try cad.Wire.through(level, true))?
+    Found.new().value("length", .Length(screw.length())).value("start", spot(screw.first_place())).value("end", spot(screw.last_place())).value("middle", spot(need(try screw.at(0.5))?))
+        .value("closed", .Flag(ring.is_closed())).value("around", .Length(ring.length()))
 }
