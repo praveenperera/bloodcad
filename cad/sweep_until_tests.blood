@@ -54,6 +54,11 @@ test "a prism without a single next surface is refused" {
         let start = Loop.circle(3.0)?.drawing()?.on(Plane.facing(at, Z_AXIS)?)
         assert declined(try start.extrude_to(solid, into)) == want
     }
+    // out by 0.1 mm, after a long way
+    let high = box(20.0, 20.0, 1.0, .Corner(v3(-10.0, -10.0, 1000.0)))?
+    for (into, want) in [(0.9f64, Option<FeatureError>.None), (1.1, .Some(.TooLarge))] {
+        assert declined(try Loop.circle(1.0)?.drawing()?.on(Plane.named(.Xy)?).extrude_to(high, into)) == want
+    }
     // a shelf from the side covers a part of the way
     let hook = union(roof, union(box(3.0, 20.0, 9.0, .Corner(v3(7.0, -10.0, 2.0)))?, box(9.0, 20.0, 2.0, .Corner(v3(0.0, -10.0, 4.0)))?)?)?
     assert declined(try Loop.circle(3.0)?.drawing()?.on(Plane.named(.Xy)?).extrude_to(hook)) == .Some(.Hidden)

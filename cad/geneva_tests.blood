@@ -33,7 +33,7 @@ test "a step drive has the sizes of the formulas" {
     assert near(g.place.point(ORIGIN).minus(v3(50.0, 0.0, 4.4)).len(), 0.0, 1e-9)
     // the disk keeps 25 - 3 - 0.2 - 2.4 - 0.4 = 19 mm, and lacks at least what is 43.7 mm from the wheel
     assert near(crank.high.y, 19.0, 0.01)
-    for (x, z, there) in [(18.9f64, 5.0f64, true), (19.1, 5.0, false), (-6.0, 5.0, true), (-6.3, 5.0, false), (-25.0, 9.9, true), (-25.0, 10.1, false), (4.6, 3.0, true), (3.9, 3.0, false)] {
+    for (x, z, there) in [(18.9f64, 5.0f64, true), (19.1, 5.0, false), (-6.0, 5.0, true), (-6.3, 5.0, false), (-25.0, 10.3, true), (-25.0, 10.5, false), (4.6, 3.0, true), (3.9, 3.0, false)] {
         assert g.crank.contains(v3(x, 0.0, z)) == there
     }
     // the arm is a bar of 10 mm under it
@@ -59,6 +59,12 @@ fn geneva_refused(s: GenevaSpec) -> str fails { ShapeError } {
         _ => ?
     }
 }
+test "a thin step drive has its pin on the arm and beside the whole wheel" {
+    let g = geneva_drive(GenevaSpec { steps: 6, distance: 50.0, pin: 6.0, thickness: 0.8, arm_thickness: 0.8, gap: 1.0 })?
+    // the wheel lies from 1.8 to 2.6 mm
+    assert g.crank.shell_count() == 1 && near(g.wheel.moved(g.place.map())?.bounds().low.z, 1.8, 1e-9) && near(g.crank.bounds().high.z, 2.6, 1e-9)
+    assert g.crank.contains(v3(-25.0, 0.0, 2.55)) && g.crank.contains(v3(-25.0, 0.0, 0.05))
+}
 test "step drives that cannot work are refused" {
     let spec = GenevaSpec { steps: 6, distance: 50.0, pin: 6.0 }
     for (s, want) in [
@@ -75,6 +81,8 @@ test "step drives that cannot work are refused" {
         (GenevaSpec { wheel_bore: .Some(41.4), ..spec }, "large wheel bore"),
         // the rim of the wheel comes within 6.3 mm of the axis of the crank, and the disk needs 0.8 mm around the hole
         (GenevaSpec { crank_bore: .Some(11.2), ..spec }, "large crank bore"), (GenevaSpec { arm_width: .Some(5.0), ..spec }, "small arm width"),
+        // the wheel stays 50 - 43.301 = 6.699 mm from the axis of the crank, so a disk of 5.4 mm holds nothing, nor one of 6.9 mm
+        (GenevaSpec { wall: 16.0, ..spec }, "no hold"), (GenevaSpec { wall: 14.5, ..spec }, "no hold"),
         // the pin is 6.5 mm from its axis then, and its disk of 5 mm lets go 16 degrees early
         (GenevaSpec { steps: 24, pin: 2.0, ..spec }, "no hold"),
     ] { assert geneva_refused(s)? == want }
