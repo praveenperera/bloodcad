@@ -1,6 +1,6 @@
 import type { Motion, Pose, Target } from "../facts.ts";
 import { disk, gearArea, hexagon, ringOpening, sum, toothAngle } from "../hand.ts";
-import { FLAT, bed, blocked, bodies, bounds, free, gap, holes, line, overhang, points, posts, section, teeth, thin, thread, tunnels, volume, wall } from "../say.ts";
+import { FLAT, at, bed, blocked, bodies, bounds, free, gap, holes, line, overhang, points, posts, section, teeth, thin, thread, tunnels, volume, wall } from "../say.ts";
 import { shift, then, turn, type Vec } from "../vec.ts";
 
 const X: Vec = [1, 0, 0], Z: Vec = [0, 0, 1];
@@ -87,6 +87,11 @@ function sCurve(dx: number, dy: number): { radius: number; at: (x: number) => nu
 }
 /** The direction halfway through such an S */
 const slope = (dx: number, dy: number, way: number): Vec => { const half = Math.asin(dx / 2 / sCurve(dx, dy).radius); return [Math.cos(half), way * Math.sin(half), 0]; };
+/** The middle of the first arc of such an S, and the direction there. The second arc has the same, seen from the other end */
+function arcMiddle(dx: number, dy: number): { at: [along: number, across: number]; way: [along: number, across: number] } {
+  const { radius } = sCurve(dx, dy), half = Math.asin(dx / 2 / radius) / 2;
+  return { at: [radius * Math.sin(half), radius * (1 - Math.cos(half))], way: [Math.cos(half), Math.sin(half)] };
+}
 const side = sCurve(40, 16), rise = sCurve(30, 12.5);
 const BRANCH = [10, 20, 30, 39].map((x) => [x, side.at(x)] as const);
 const ARCH = [0, 5, 10, 15, 20, 25, 29].map((y) => [y, 10 + rise.at(30 - y)] as const);
@@ -120,8 +125,8 @@ export const level5: Target[] = [
       section("all gears", "z", 3, disk(37) - ringOpening(48, 1.25, 0.25) + gearArea(18, 1.25, 0.25) - hexagon(8) + 3 * (gearArea(15, 1.25, 0.25) - disk(2.5)), 5, 5, "part", 0.02, ROOTS),
       teeth("sun", 18, 9.94, [10.85, 11.25, 12.35], (r) => toothAngle(18, 1.25, 0.25, r), HEIGHTS, ARROW(10)), ...PLANETS.map(({ name, at }) => teeth(name, 15, 8.06, [8.975, 9.375, 10.475], (r) => toothAngle(15, 1.25, 0.25, r), HEIGHTS, ARROW(12), at)),
       teeth("ring", 48, 31.31, [28.9, 30, 31], (r) => 7.5 - toothAngle(48, 1.25, -0.25, r), HEIGHTS, ARROW(3.75)),
-      posts("ring outside", 74, "z", [[0, 0, 1], [0, 0, 11]]), holes("holes of the planets", 5, "z", PLANETS.flatMap(({ at }) => [2, 10].map((z) => [at[0], at[1], z] as Vec))),
-      { ...holes("hole of the sun", 8, "z", [[0, 0, 1], [0, 0, 11]]), material: 4.8, why: "The hole may point in any direction. A circle just inside its flat sides has to be open. A circle outside its corners, which lie 4.62 mm from the axis, has to be solid." },
+      posts("ring outside", 74, "z", [[0, 0, 1], [0, 0, 11]]), holes("holes of the planets", 5, "z", PLANETS.flatMap(({ at }) => [0.2, 2, 10, 11.8].map((z) => [at[0], at[1], z] as Vec))),
+      { ...holes("hole of the sun", 8, "z", at([0.2, 1, 11, 11.8], [[0, 0]])), material: 4.8, why: "The hole may point in any direction. A circle just inside its flat sides has to be open. A circle outside its corners, which lie 4.62 mm from the axis, has to be solid." },
       ...PLANETS.flatMap(({ name }) => [["sun", name], [name, "ring"]] as [string, string][]).map((pair) => gap(pair.join(" to "), pair, [0.15, 0.32], "The thinner teeth leave 0.23 mm on each side of a tooth. Below 0.15 mm the gears fuse in the printer, and above 0.32 mm the teeth are thinner than asked.")),
       free("gears turn", PLANETS.flatMap(({ name }) => [["sun", name], [name, "ring"]] as [string, string][]), 0.1, 20, (t) => gearbox(40 * t), "The sun turns by two teeth. The mesh repeats after that. The room of 0.23 mm may shrink to 0.1 mm where flat pieces meet."),
       ...PLANETS.map(({ name }) => blocked(`${name} cannot fall out`, [name, "ring"], 4, { "2 mm up": (t) => ({ [name]: shift(0, 0, 2 * t) }), "2 mm down": (t) => ({ [name]: shift(0, 0, -2 * t) }) }, "The teeth lean 18°, so 2 mm along the axis takes 0.65 mm sideways, and there is less than half of that.")),
@@ -145,7 +150,7 @@ export const level5: Target[] = [
         "The sides of a blade lie 1 mm from its middle line. The points lie 0.3 mm on either side of them, more than flat pieces cost. This holds at three heights.")),
       points("length of the blades", BLADES.map(([i, z, a]) => around(32.7, a + i * SEVENTH, z)), BLADES.map(([i, z, a]) => around(33.3, a + i * SEVENTH, z)), "The points lie 0.3 mm on either side of the end of each blade."),
       points("height of the blades", [0, 1, 2, 3, 4, 5, 6].flatMap((i) => [12, 30].map((r) => around(r, 35 + i * SEVENTH, 20.8))), [0, 1, 2, 3, 4, 5, 6].flatMap((i) => [12, 30].map((r) => around(r, 35 + i * SEVENTH, 21.2))), "The points lie 0.2 mm below and above the top."),
-      posts("hub", 18, "z", [[0, 0, 22]]), holes("bore", 5, "z", [[0, 0, 1], [0, 0, 22]]), posts("plate", 70, "z", [[0, 0, 1.5]]), line("plate thickness", [34, 0, -5], [34, 0, 30], [3], 0.05, "part", FLAT, 5),
+      posts("hub", 18, "z", [[0, 0, 22]]), holes("bore", 5, "z", at([0.2, 1, 22, 22.8], [[0, 0]])), posts("plate", 70, "z", [[0, 0, 1.5]]), line("plate thickness", [34, 0, -5], [34, 0, 30], [3], 0.05, "part", FLAT, 5),
       thin(1.25, 0.03, "The blades are 2 mm thick measured level, and 1.34 mm straight through at the outer end, where they lean 48°. 3% covers their edges."),
       overhang(30, "At its outer end a blade leans 48° from upright, and less further in. 30 mm² covers coarse flat pieces that lean more than the true surface."),
       bed(3700, "The plate lies flat, 3,829 mm²."),
@@ -188,7 +193,7 @@ export const level5: Target[] = [
       volume(disk(25) * 6 + disk(13.8) * 24 - (disk(10.2) * 10.2 * 2) / 3 - 3 * disk(2.25) * 6 + SCREW(13.8, 15), "base", 0.02, "2% covers curves cut into flat pieces, and thread ends that stop short or run out slowly."),
       volume((disk(10) * 40) / 3 + sum(Math.sqrt(84), 30, 10, () => disk(4)), "ball", 0.025, "2.5% covers curves cut into flat pieces, which matter more on parts this small."),
       volume(disk(20) * 21 - disk(15.3) * 14 - sum(1, 6, 1000, (z) => Math.PI * (10.3 ** 2 - z * z)) - Math.PI * (10.3 ** 2 - 36) * 2 + SCREW(15.3, 14.1), "ring", 0.02, "2% covers curves cut into flat pieces, and thread ends that stop short or run out slowly."),
-      holes("screw holes", 4.5, "z", [0, 120, 240].flatMap((a) => [1, 5].map((z) => around(20, a, z))), "base"), posts("foot", 50, "z", [[0, 0, 3]], "base"), line("foot thickness", [23.5, 0, -5], [23.5, 0, 40], [6], 0.05, "base", FLAT, 5),
+      holes("screw holes", 4.5, "z", [0, 120, 240].flatMap((a) => [0.2, 1, 5, 5.8].map((z) => around(20, a, z))), "base"), posts("foot", 50, "z", [[0, 0, 3]], "base"), line("foot thickness", [23.5, 0, -5], [23.5, 0, 40], [6], 0.05, "base", FLAT, 5),
       posts("bare post", 27.6, "z", [[0, 0, 7], [0, 0, 15]], "base"), { ...posts("post", 27.6, "z", [[0, 0, 19.5], [0, 0, 23], [0, 0, 27]], "base"), air: 15.15, why: RIDGE },
       thread("base", 14.4, 3, 1.3, 20.2, 26.8), thread("ring", 14.7, 3, 1.3, 21.7, 28.3),
       points("round cup", CUP(10.4), CUP(10), "The points lie 0.2 mm on either side of the hollow, more than flat pieces cost.", "base"),
@@ -219,8 +224,11 @@ export const level5: Target[] = [
       line("both flows where they cross", [-12, 0, -5], [-12, 0, 35], [5, 10, 2.5, 10, 2.5], 0.1), line("branches near the outlets", [38, -35, 10], [38, 35, 10], [30 - side.at(38) - 5.012, 10.024, 2 * side.at(38) - 10.024, 10.024, 30 - side.at(38) - 5.012], 0.1),
       points("S-shaped branches", [[20, 0, 10], [20, 14.5, 10], [20, -14.5, 10]], [[-39, 0, 10], [-20, 0, 10], [0, 0, 10], ...BRANCH.flatMap(([x, y]) => [[x, y, 10], [x, -y, 10]] as Vec[])], "The points lie on the middle lines of the channels, or at least 1 mm beside the channels."),
       points("arched channel", [[-12, -15, 24], [-12, 15, 24], [-12, 15, 9]], ARCH.flatMap(([y, z]) => [[-12, y, z], [-12, -y, z]] as Vec[]), "The points lie on the middle line of the channel, or at least 1 mm beside the channel."),
-      holes("inlet", 10, "x", [[-39, 0, 10], [-20, 0, 10]]), holes("outlets", 10, "x", [[39.9, 16, 10], [39.9, -16, 10]]), holes("arch at the faces", 10, "y", [[-12, -29.9, 10], [-12, 29.9, 10]]), holes("top of the arch", 10, "y", [[-12, 0, 22.5]]),
+      holes("inlet", 10, "x", [[-39.8, 0, 10], [-39, 0, 10], [-20, 0, 10]]), holes("outlets", 10, "x", [[39.9, 16, 10], [39.9, -16, 10]]), holes("arch at the faces", 10, "y", [[-12, -29.9, 10], [-12, 29.9, 10]]), holes("top of the arch", 10, "y", [[-12, 0, 22.5]]),
       ...[1, -1].map((way) => holes(`turning point of the branch toward ${way > 0 ? "+" : "-"}y`, 10, slope(40, 16, way), [[20, 8 * way, 10]])),
+      // the first arcs of the two branches overlap, so only the second ones are round all around
+      ...[1, -1].map((way) => { const { at: [x, y], way: [along, across] } = arcMiddle(40, 16); return holes(`second arc of the branch toward ${way > 0 ? "+" : "-"}y`, 10, [along, way * across, 0], [[40 - x, way * (16 - y), 10]]); }),
+      ...[1, -1].map((way) => { const { at: [y, z], way: [along, up] } = arcMiddle(30, 12.5); return holes(`arcs of the arch toward ${way > 0 ? "-" : "+"}y`, 10, [0, along, way * up], [[-12, way * (y - 30), 10 + z], [-12, -way * y, 22.5 - z]]); }),
       ...[1, -1].map((way) => { const [along, rise] = slope(30, 12.5, way); return holes(`turning point of the arch at y = ${-15 * way}`, 10, [0, along, rise], [[-12, -15 * way, 16.25]]); }),
       wall(2.4, "The flows are 2.5 mm apart where they cross, and flat pieces may cost 0.05 mm on each side. The space ends before the branches part, since the wedge between them belongs to one flow.", [[-40, -30, 0], [0, 30, 30]]),
       thin(2.2, 0.004, "The thinnest places are 2.5 mm above and below the arch. 0.4% covers the sharp wedge where the branches part."),

@@ -1,5 +1,5 @@
 import type { Target } from "../facts.ts";
-import { FLAT, ROUND, bodies, bounds, holes, line, overhang, points, posts, section, tunnels, volume } from "../say.ts";
+import { FLAT, ROUND, at, bodies, bounds, holes, line, overhang, points, posts, section, tunnels, volume } from "../say.ts";
 import type { Vec } from "../vec.ts";
 
 const PI = Math.PI;
@@ -21,7 +21,7 @@ export const level1: Target[] = [
         "0.4% covers curves cut into flat pieces. The four widened holes together are 1.7%, so leaving them out shows."),
       section("back half", "z", 1, 80 * 50 - (4 - PI) * 36 - PI * 100 - 4 * PI * 2.25 ** 2, 1, 5),
       line("two screw holes near the back", [-45, 17, 1], [45, 17, 1], [5.75, 4.5, 59.5, 4.5, 5.75], 0.1),
-      holes("screw holes", 4.5, "z", CORNERS(32, 17, 1)), holes("cable hole across", 20, "z", [[0, 0, 1], [0, 0, 4]]),
+      holes("screw holes", 4.5, "z", at([0.2, 1, 2.6], CORNERS(32, 17, 0))), holes("cable hole across", 20, "z", at([0.2, 1, 4, 4.8], [[0, 0]])),
       ...[-17, 17].map((y) => line(`two screw holes near the front at y = ${y}`, [-45, y, 4.75], [45, y, 4.75], [3.75, 8.5, 55.5, 8.5, 3.75], 0.15, "part", "The hole is 8.5 mm wide 0.25 mm below the front. 0.15 mm covers flat pieces on a cone, whose width changes twice as fast as its depth.")),
       line("cable hole", [0, -30, 2.5], [0, 30, 2.5], [15, 20, 15], 0.1),
       points("rounded corners", CORNERS(37.8, 22.8, 2.5), CORNERS(39, 24, 2.5), "The points lie 0.6 mm inside and 1.1 mm outside the rounding, far more than the 0.05 mm that flat pieces cost."),
@@ -42,7 +42,7 @@ export const level1: Target[] = [
       section("wall side", "x", 3, 70 * 40 - 2 * PI * 2.75 ** 2, 1, 2),
       line("brace thickness", [20, -25, 20], [20, 25, 20], [6]), line("wall side below the brace", [-5, 15, 30], [15, 15, 30], [6], 0.05, "part", FLAT, 5), line("shelf side beside the brace", [30, 15, -5], [30, 15, 15], [6], 0.05, "part", FLAT, 5),
       ...[20, 40].map((x) => line(`brace height at x = ${x}`, [x, 0, -5], [x, 0, 75], [6 + (54 * (50 - x)) / 44], 0.05, "part", FLAT, 5)),
-      holes("shelf screw holes in place", 5.5, "z", [[45, -12, 3], [45, 12, 3]]), holes("wall screw holes in place", 5.5, "x", [[3, -12, 55], [3, 12, 55]]),
+      holes("shelf screw holes in place", 5.5, "z", at([0.2, 3, 5.8], [[45, -12], [45, 12]])), holes("wall screw holes in place", 5.5, "x", [0.2, 3, 5.8].flatMap((x): Vec[] => [[x, -12, 55], [x, 12, 55]])),
       line("shelf screw holes", [45, -25, 3], [45, 25, 3], [5.25, 5.5, 18.5, 5.5, 5.25], 0.1),
       line("wall screw holes", [3, -25, 55], [3, 25, 55], [5.25, 5.5, 18.5, 5.5, 5.25], 0.1),
       overhang(60, HOLE_TOPS),
@@ -80,12 +80,12 @@ export const level1: Target[] = [
       section("posts", "z", 7, 90 * 60 - 85 * 55 + 4 * PI * (16 - 2.25), 5, 5),
       section("below the screw holes", "z", 3, 90 * 60 - 85 * 55 + 4 * PI * 16, 5, 1),
       line("two posts", [-50, 20, 7], [50, 20, 7], [2.5, 3.5, 2.5, 3, 2.5, 62, 2.5, 3, 2.5, 3.5, 2.5], 0.1),
-      posts("posts in place", 8, "z", CORNERS(35, 20, 6)), holes("screw holes", 3, "z", CORNERS(35, 20, 7)),
+      posts("posts in place", 8, "z", CORNERS(35, 20, 6)), holes("screw holes", 3, "z", at([4.5, 7, 10.3], CORNERS(35, 20, 0))),
       ...CORNERS(35, 20, 0).flatMap(([x, y]) => [line(`screw hole depth at ${x}, ${y}`, [x, y, -5], [x, y, 40], [3.5], 0.05, "part", FLAT, 5), line(`post height at ${x}, ${y}`, [x, y + 2.7, -5], [x, y + 2.7, 40], [10.5], 0.05, "part", FLAT, 5)]),
       line("floor", [0, 0, -5], [0, 0, 40], [2.5], 0.05, "part", FLAT, 5), line("side walls", [0, -35, 30], [0, 35, 30], [2.5, 55, 2.5]), line("end walls", [-50, 0, 30], [50, 0, 30], [2.5, 85, 2.5]),
-      holes("cable hole in place", 12.5, "x", [[43.75, 0, 20]]),
+      holes("cable hole in place", 12.5, "x", [[42.7, 0, 20], [43.75, 0, 20], [44.8, 0, 20]]),
       line("cable hole", [43.75, -35, 20], [43.75, 35, 20], [23.75, 12.5, 23.75], 0.1),
-      line("slot width", [-43.75, -35, 16], [-43.75, 35, 16], [23, 14, 23]),
+      line("slot width", [-43.75, -35, 16], [-43.75, 35, 16], [23, 14, 23]), ...[-44.8, -42.7].map((x) => line(`slot width at x = ${x}`, [x, -35, 16], [x, 35, 16], [23, 14, 23])),
       line("slot height", [-43.75, 0, -5], [-43.75, 0, 40], [12, 8, 15], 0.05, "part", FLAT, 5),
       overhang(80, "The flat top of the slot is 35 mm² and the arch of the cable hole 22 mm². Both are bridges that print without support."),
     ],
@@ -104,7 +104,7 @@ export const level1: Target[] = [
       line("opening", [-20, 0, 6], [20, 0, 6], [Math.sqrt(16.75 ** 2 - 36) - Math.sqrt(12.75 ** 2 - 36), 2 * Math.sqrt(12.75 ** 2 - 36), Math.sqrt(16.75 ** 2 - 36) - Math.sqrt(12.75 ** 2 - 36)], 0.13, "part", "The line meets the curves at a slant, which stretches the 0.05 mm of flat pieces on each side to 0.06 mm."),
       line("strap at the top", [0, 0, -1], [0, 0, 20], [4], 0.1, "part", ROUND, 13.75),
       ...[-28, 28].map((x) => line(`foot at x = ${x}`, [x, 5, -2], [x, 5, 10], [4], 0.05, "part", FLAT, 2)),
-      holes("screw holes", 5, "z", [[-25, 0, 2], [25, 0, 2]]), points("room around the pipe", [15, 45, 75, 105, 135, 165].map((a) => ARC(12.9, a)), [15, 30, 45, 60, 75, 90, 105, 120, 135, 150, 165].map((a) => ARC(12.65, a)), "The pipe has a 12.5 mm radius and the strap 12.75 mm. The points lie 0.1 mm inside the edge and 0.15 mm outside it, and flat pieces cost 0.05 mm."), points("round strap", [30, 60, 90, 120, 150].map((a) => ARC(14.75, a)), [30, 60, 90, 120, 150].flatMap((a) => [ARC(12.55, a), ARC(16.95, a)]), "The points lie in the middle of the strap and 0.2 mm outside it on both sides, more than flat pieces cost."),
+      holes("screw holes", 5, "z", at([0.2, 2, 3.8], [[-25, 0], [25, 0]])), points("room around the pipe", [15, 45, 75, 105, 135, 165].map((a) => ARC(12.9, a)), [15, 30, 45, 60, 75, 90, 105, 120, 135, 150, 165].map((a) => ARC(12.65, a)), "The pipe has a 12.5 mm radius and the strap 12.75 mm. The points lie 0.1 mm inside the edge and 0.15 mm outside it, and flat pieces cost 0.05 mm."), points("round strap", [30, 60, 90, 120, 150].map((a) => ARC(14.75, a)), [30, 60, 90, 120, 150].flatMap((a) => [ARC(12.55, a), ARC(16.95, a)]), "The points lie in the middle of the strap and 0.2 mm outside it on both sides, more than flat pieces cost."),
       overhang(40, "Printed on its side, only the tops of the two screw holes hang, 14 mm² each. They are short arches."),
     ],
   },
@@ -125,8 +125,8 @@ export const level1: Target[] = [
       line("between the corners", [0, -15, 23], [0, 15, 23], [12 - 13.3 / Math.sqrt(3), (2 * 13.3) / Math.sqrt(3), 12 - 13.3 / Math.sqrt(3)], 0.1),
       line("pocket depth", [5.5, 0, -2], [5.5, 0, 30], [19.2], 0.05, "part", FLAT, 2),
       line("flange thickness", [14, 14, -2], [14, 14, 30], [6], 0.05, "part", FLAT, 2),
-      posts("hub and flange", 24, "z", [[0, 0, 7], [0, 0, 25]]), posts("flange", 40, "z", [[0, 0, 3]]), holes("bolt hole", 8.4, "z", [[0, 0, 1], [0, 0, 18]]),
-      holes("screw holes", 3.4, "z", [0, 60, 120, 180, 240, 300].map((a) => [16 * Math.cos((a * PI) / 180), 16 * Math.sin((a * PI) / 180), 3])),
+      posts("hub and flange", 24, "z", [[0, 0, 7], [0, 0, 25]]), posts("flange", 40, "z", [[0, 0, 3]]), holes("bolt hole", 8.4, "z", at([0.2, 1, 18, 19], [[0, 0]])),
+      holes("screw holes", 3.4, "z", at([0.2, 3, 5.8], [0, 60, 120, 180, 240, 300].map((a) => [16 * Math.cos((a * PI) / 180), 16 * Math.sin((a * PI) / 180)]))),
       overhang(1, "Every wall is upright and the pocket opens upward. 1 mm² covers slivers in the mesh."),
     ],
   },

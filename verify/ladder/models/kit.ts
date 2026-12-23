@@ -28,6 +28,9 @@ export const spin = (s: Shape, degrees: number, axis: Vec = [0, 0, 1], at: Vec =
 export const flip = (s: Shape, normal: Vec, at: Vec = [0, 0, 0]): Shape => brep.mirror(s, { normal, at });
 export const ring = (count: number, make: (i: number) => Shape): Shape[] => Array.from({ length: count }, (_, i) => spin(make(i), (360 * i) / count));
 
+/** Narrows the end of a round hole by half a millimeter. It starts at `at`, runs out after 0.7 mm along `way`, and hangs over by no more than 36° */
+export const lip = (radius: number, at: Vec, way: Vec = [0, 0, 1]): Shape => cut(rod(radius + 0.2, 0.7, at, way), cone(radius - 0.5, radius, 0.7, at, way));
+
 /** An outline with straight sides, raised from z = `from` to `to` */
 export function prism(points: [number, number][], from: number, to: number): Shape {
   const pen = brep.draw(points[0]);
