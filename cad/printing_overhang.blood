@@ -35,24 +35,22 @@ fn Solid.places_of(s: Solid, hanging: [u64]) -> Vec<OverhangPlace> {
     [out[o.1] for o in order]
 }
 
-/// Columns along the longer side of a part, for the room below its overhangs
-const SUPPORT_COLUMNS: f64 = 160.0
-/// A face that fewer columns pass through is measured at pieces of its own
-const ENOUGH_COLUMNS: u64 = 16
+/// Cells along the longer side of a part. Overhangs are measured in pieces no longer than a cell
+const SUPPORT_CELLS: f64 = 160.0
 /// A place this close to the border of a face lies on it, in mm, so that none falls between two faces
 const ON_BORDER: f64 = 1e-7
 
 /// Volume of the room straight below the overhangs, down to the bed at z = 0 or to the part itself, in mm3
 ///
 /// A slicer fills this room with a sparse pattern, or goes around it with a tree, so it uses less material. The
-/// room is exact below a level face with one level below all of it, and otherwise an estimate from about 160
-/// columns along the part. Fails unless the angle is from 0 to 90 degrees
+/// room is exact below a flat face with one level below all of it, and otherwise an estimate from pieces of the
+/// face, about 160 along the part. Fails unless the angle is from 0 to 90 degrees
 pub fn Solid.support_volume(s: Solid, degrees: f64) -> f64 fails { ShapeError } { s.room_below(s.hanging(degrees)?) }
 
 /// A face that looks up, in the list of a cell. `next` leads to another one of the same cell
 @derive(Copy) struct Landing { triangle: u64, next: Option<u64> }
 
-/// The faces that look up, by the cells of a grid seen from above. A column goes up through the middle of a cell
+/// The faces that look up, by the cells of a grid seen from above
 struct SupportGrid { low: V3, step: f64, wide: u64, deep: u64, first: Vec<Option<u64>>, landings: Vec<Landing> }
 
 fn Solid.room_below(s: Solid, hanging: [u64]) -> f64 {
@@ -63,21 +61,10 @@ fn Solid.room_below(s: Solid, hanging: [u64]) -> f64 {
     sum
 }
 
-/// The mean height of the room below a face
+/// The mean height of the room below a face, from pieces that are no longer than a cell
 fn SupportGrid.mean_gap(g: SupportGrid, s: Solid, p: [V3; 3]) -> f64 {
-    let size = Bounds.of(p).size()
+    // the middle of a piece has the mean height of the piece, so a slope over level ground is exact too
     let sum: f64 = 0.0
-    // most faces of a fine mesh are too small for enough columns
-    let cells: Vec<u64> = if size.x * size.y < ENOUGH_COLUMNS.to_f64() * g.step * g.step { [] } else { g.cells_under(p, 0.0) }
-    if cells.len() >= ENOUGH_COLUMNS {
-        let turn = p[1].minus(p[0]).cross(p[2].minus(p[0]))
-        for c in cells {
-            let at = g.middle_of(c)
-            sum += g.room_at(s, at, height_on(p, turn, at))
-        }
-        return sum / cells.len().to_f64()
-    }
-    // columns miss most of a narrow face, so it is halved until every piece is as short as a cell
     let open: Vec<([V3; 3], f64)> = [(p, 1.0)]
     while open.try_pop() is .Some(piece) {
         let (q, share) = piece
@@ -106,15 +93,12 @@ fn SupportGrid.mean_gap(g: SupportGrid, s: Solid, p: [V3; 3]) -> f64 {
 fn SupportGrid.over(s: Solid) -> SupportGrid {
     let box = s.bounds()
     let size = box.size()
-    let step = size.x.max(size.y) / SUPPORT_COLUMNS
+    let step = size.x.max(size.y) / SUPPORT_CELLS
     let (wide, deep) = ((size.x / step).ceil().to_u64() + 1, (size.y / step).ceil().to_u64() + 1)
-    // columns that miss round numbers run along no edge of a usual part
-    let low = box.low.minus(v3(0.3819 * step, 0.2763 * step, 0.0))
-    let g = SupportGrid { low, step, wide, deep, first: Vec.filled(wide * deep, .None), landings: [] }
+    let g = SupportGrid { low: box.low, step, wide, deep, first: Vec.filled(wide * deep, .None), landings: [] }
     for t in 0..s.triangle_count() {
         if s.normal(t).z <= 0.0 { continue }
-        // a little more than half a cell, as rounding must not lose a cell at the border
-        for c in g.cells_under(s.triangle(t), 0.5001 * step) {
+        for c in g.cells_under(s.triangle(t)) {
             g.landings.push(Landing { triangle: t, next: g.first[c] })
             g.first[c] = .Some(g.landings.len() - 1)
         }
@@ -122,10 +106,12 @@ fn SupportGrid.over(s: Solid) -> SupportGrid {
     g
 }
 
-/// The cells whose middle a face covers, or comes within `reach` of along x and along y
-fn SupportGrid.cells_under(g: SupportGrid, p: [V3; 3], reach: f64) -> Vec<u64> {
+/// The cells that a face reaches into
+fn SupportGrid.cells_under(g: SupportGrid, p: [V3; 3]) -> Vec<u64> {
     let box = Bounds.of(p)
     let out: Vec<u64> = []
+    // a little more than half a cell, as rounding must not lose a cell at the border
+    let reach = 0.5001 * g.step
     let (first, last) = (g.cell_at(v2(box.low.x, box.low.y)), g.cell_at(v2(box.high.x, box.high.y)))
     for iy in (first / g.wide)..(last / g.wide + 1) {
         for ix in (first % g.wide)..(last % g.wide + 1) {

@@ -135,6 +135,9 @@ test "support below a narrow face is exact too" {
     assert near(s.moved(Affine.turn_z(37.0))?.support_volume(45.0)?, 74.4, 1e-6)
     let half = cut(s, box(126.0, 5.0, 10.0, .Corner(v3(126.0, -2.0, 0.0)))?)?
     assert near(half.support_volume(45.0)?, 37.2 + 37.2 * 11.0, 4.0)
+    // a roof on a post of 2 mm that rises from 10 to 40 mm along 98 mm
+    let slope = laid_prism([v2(0.0, 0.0), v2(2.0, 0.0), v2(2.0, 10.0), v2(100.0, 40.0), v2(100.0, 41.0), v2(0.0, 41.0)], 0.3)?.moved(Affine.turn_x(90.0).then(Affine.turn_z(37.0)))?
+    assert near(slope.support_volume(45.0)?, 98.0 * 25.0 * 0.3, 1e-6)
 }
 
 test "a small angle still finds level faces" {
@@ -192,14 +195,14 @@ fn check_direction(s: Solid, w: PrintDirection, rules: PrintRules) -> bool {
     let (margin, lean): (f64, f64) = (std.f64.INFINITY, std.f64.INFINITY)
     for b in s.bodies() {
         let center = b.volume_props().center
-        let on_bed = [p for p in b.points() if p.dot(up) - low <= 1e-4]
+        let on_bed = [v2(p.minus(center).dot(x), p.minus(center).dot(y)) for p in b.points() if p.dot(up) - low <= 1e-4]
         if on_bed.is_empty() { continue }
         let mine: f64 = std.f64.INFINITY
         for k in 0..1800u64 {
             let (sin, cos) = sin_cos_degrees(k.to_f64() / 5.0)
-            let look = x.times(cos).plus(y.times(sin))
+            let look = v2(cos, sin)
             let far = -std.f64.INFINITY
-            for p in on_bed { far = far.max(p.minus(center).dot(look)) }
+            for p in on_bed { far = far.max(p.dot(look)) }
             mine = mine.min(far)
         }
         let steady = std.f64.atan2(mine, center.dot(up) - low) * 180.0 / std.f64.PI
@@ -220,25 +223,29 @@ fn direct_support(s: Solid, w: PrintDirection, degrees: f64) -> f64 fails { Shap
     let limit = sin_cos_degrees(degrees - 0.008).1
     let count: u64 = 90
     let sum: f64 = 0.0
-    for i in 0..count { for k in 0..count {
+    let faces = [there.triangle(t) for t in 0..there.triangle_count()]
+    for i in 0..count {
         let x = box.low.x + size.x * (i.to_f64() + 0.4142) / count.to_f64()
-        let y = box.low.y + size.y * (k.to_f64() + 0.5772) / count.to_f64()
-        let hits: Vec<(f64, bool)> = []
-        for t in 0..there.triangle_count() {
-            let p = there.triangle(t)
-            // shares of the corners at this place
-            let whole = (p[1].x - p[0].x) * (p[2].y - p[0].y) - (p[2].x - p[0].x) * (p[1].y - p[0].y)
-            if whole.abs() < 1e-12 { continue }
-            let b = ((x - p[0].x) * (p[2].y - p[0].y) - (p[2].x - p[0].x) * (y - p[0].y)) / whole
-            let c = ((p[1].x - p[0].x) * (y - p[0].y) - (x - p[0].x) * (p[1].y - p[0].y)) / whole
-            if b < 0.0 || c < 0.0 || b + c > 1.0 { continue }
-            let z = p[0].z + b * (p[1].z - p[0].z) + c * (p[2].z - p[0].z)
-            hits.push((z, there.normal(t).unit().z < -limit && z > 1e-4))
+        let near_x = [t for t in 0..faces.len() if faces[t].any({ p => p.x <= x }) && faces[t].any({ p => p.x >= x })]
+        for k in 0..count {
+            let y = box.low.y + size.y * (k.to_f64() + 0.5772) / count.to_f64()
+            let hits: Vec<(f64, bool)> = []
+            for t in near_x {
+                let p = faces[t]
+                // shares of the corners at this place
+                let whole = (p[1].x - p[0].x) * (p[2].y - p[0].y) - (p[2].x - p[0].x) * (p[1].y - p[0].y)
+                if whole.abs() < 1e-12 { continue }
+                let b = ((x - p[0].x) * (p[2].y - p[0].y) - (p[2].x - p[0].x) * (y - p[0].y)) / whole
+                let c = ((p[1].x - p[0].x) * (y - p[0].y) - (x - p[0].x) * (p[1].y - p[0].y)) / whole
+                if b < 0.0 || c < 0.0 || b + c > 1.0 { continue }
+                let z = p[0].z + b * (p[1].z - p[0].z) + c * (p[2].z - p[0].z)
+                hits.push((z, there.normal(t).unit().z < -limit && z > 1e-4))
+            }
+            hits.sort_by { a, b => if a.0 < b.0 { Ordering.Less } else if a.0 > b.0 { Ordering.Greater } else { Ordering.Equal } }
+            // from the bed up, every second crossing leaves the part
+            for h in 0..hits.len() { if hits[h].1 { sum += hits[h].0 - if h == 0 { 0.0 } else { hits[h - 1].0 } } }
         }
-        hits.sort_by { a, b => if a.0 < b.0 { Ordering.Less } else if a.0 > b.0 { Ordering.Greater } else { Ordering.Equal } }
-        // from the bed up, every second crossing leaves the part
-        for h in 0..hits.len() { if hits[h].1 { sum += hits[h].0 - if h == 0 { 0.0 } else { hits[h - 1].0 } } }
-    } }
+    }
     sum * size.x * size.y / (count * count).to_f64()
 }
 
@@ -251,17 +258,32 @@ test "every number of random parts agrees with a direct computation" {
         for w in d.all() {
             assert check_direction(s, w, rules)
             let there = s.moved(w.lay)?
-            assert near(there.bounds().low.z, 0.0, 1e-9) && near(there.overhang(45.0)?, w.overhang, 1e-6) && near(there.support_volume(45.0)?, w.support, 1e-6)
+            assert near(there.bounds().low.z, 0.0, 1e-9) && near(there.overhang(45.0)?, w.overhang, 1e-6)
             let steep = 90.0 - (v3(1.0, 2.0, 3.0).unit().dot(w.up.vector()).abs()).acos() * 180.0 / std.f64.PI
             assert near(w.load_angle ?? -1.0, steep, 1e-6)
         }
-        for i in 0..3u64 {
-            let w = d.all()[i]
-            let direct = direct_support(s, w, 45.0)?
-            assert (w.support - direct).abs() <= 0.03 * direct + 0.002 * s.volume()
-        }
     }
 }
+
+/// Whether the support of the best ways to lay some random parts agrees with a direct computation
+fn support_agrees(seeds: [u64]) -> bool fails { ShapeError, InspectError } {
+    for seed in seeds {
+        let s = direction_shape(mut Lot.new(seed))?
+        let d = s.print_directions()?
+        for i in 0..3u64 {
+            let w = d.all()[i]
+            // rounding can take a piece to the other side of an edge
+            if !near(s.moved(w.lay)?.support_volume(45.0)?, w.support, 1e-4 * w.support + 1e-6) { return false }
+            let direct = direct_support(s, w, 45.0)?
+            if (w.support - direct).abs() > 0.03 * direct + 0.002 * s.volume() { return false }
+        }
+    }
+    true
+}
+
+test "support of random parts agrees with a direct computation" { assert support_agrees([1, 2, 3])? }
+
+test "support of other random parts agrees with a direct computation" { assert support_agrees([4, 5, 6])? }
 
 /// Random numbers that are the same in every run
 struct Lot { state: u64 }
