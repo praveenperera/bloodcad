@@ -1,6 +1,6 @@
 # One page for most parts
 
-A model is a program in Blood, a young language that is **not Rust**. Start from the one below, and change it.
+A model is a program in Blood, a young language that is **not Rust**. Start from the one below.
 
 ## From nothing to a file
 
@@ -114,7 +114,7 @@ font: its test calls `kit.make<Sizes>([])?`.
 
 ## Measure inside the model
 
-Do not write a second program that measures the file. A line like `let _ = dbg(body.bounds().size())` in `build` prints its
+Write no second program to measure the file. A line like `let _ = dbg(body.bounds().size())` in `build` prints its
 value at each `check`. So do `body.volume()`, `body.contains(p)` and `cad.closest_points(a, b).distance`. For parts that fit,
 `design.clearance(base, lid, .Sliding)?` checks the gap, as in `models/starter`. Tests need a slow build of their own: run
 `blood test models/mypart` once, at the end.
@@ -124,7 +124,8 @@ value at each `check`. So do `body.volume()`, `body.contains(p)` and `cad.closes
 - Dimension names have dashes, never underscores: `d.length("wall-thickness", ...)`. The default lies within `min` and `max`
 - `?` follows every call that can fail, and no other: see the list below. Helpers say
   `fails { cad.ShapeError, cad.DrawingError, cad.FeatureError }`, and `build` adds `kit.Error`. One too many is fine
-- Numbers do not mix: `cad.box(10.0, 20.0, 5.0)`, `n.to_f64() * pitch`, `x.floor().to_u64()`. There is no `as` or `let mut`:
+- Arguments have no names: `cad.box(10.0, 20.0, 5.0, .Center(p))`. Only fields in `.{ }` have them
+- Numbers do not mix: `n.to_f64() * pitch`, `x.floor().to_u64()`. There is no `as` or `let mut`:
   every `let` may change. A `u64` below zero stops the program: convert before `i - 1`
 - A number that you name needs its type: `let w: f64 = 20.0`, `let (x, y): (f64, f64) = (8.0, 5.0)`. Without it, `[-w, w]` in a
   `for` and `w.sqrt()` are refused. So is `for x in [-1.0, 1.0]`: write `[-1.0f64, 1.0]`
@@ -157,7 +158,7 @@ cad.Loop.rounded_rectangle(width, height, radius) -> Loop  // a slot, if radius 
 cad.Loop.polygon(points: [V2]) -> Loop
 cad.Loop.polysides(radius, sides: u64, sagitta = 0.0) -> Loop  // radius to a corner, the first one on +y
 loop.drawing() -> Drawing
-cad.Path.start(at: V2) -> Path  // no names: `cad.Path.start(cad.v2(0.0, 0.0))?`
+cad.Path.start(at: V2) -> Path  // `cad.Path.start(cad.v2(0.0, 0.0))?`
 path.line_to(to: V2) -> ()
 path.arc_through(middle: V2, to: V2) -> ()
 path.close() -> Loop
@@ -185,7 +186,7 @@ cad.fillet(s: Solid, edges: ChosenEdges, radius)
 cad.chamfer(s: Solid, edges: ChosenEdges, size: ChamferSize, ..)
 cad.shell(s: Solid, open: ChosenFaces, thickness)
 cad.drill(s: Solid, options: DrillOptions)
-cad.threaded_rod(diameter, pitch, length, clearance = 0.0, ..)  // stands on z = 0
+cad.threaded_rod(diameter, pitch, length, clearance = 0.0, ..)
 cad.thread_cutter(diameter, pitch, length, clearance = 0.0, ..)  // its hole, same clearance
 cad.circular_pattern(s: Solid, count: u64, around: Axis = .{}, degrees = 360.0)
 
@@ -197,7 +198,7 @@ cad.Affine.turn_z(degrees) -> Affine
 affine.then(next: Affine) -> Affine
 cad.Affine2.shift(x, y) -> Affine2  // also `turn`
 cad.toward(degrees) -> V2
-printer.hole(diameter) -> f64  // wider, since holes print too small
+printer.hole(diameter) -> f64  // a bit wider
 printer.gap(fit: Fit) -> f64  // on each side, for `.Press`, `.Snug`, `.Sliding` or `.Loose`
 
 RoundOptions { at: V3 = ORIGIN, axis: Direction = Z_AXIS, centered: bool = false }
