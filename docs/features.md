@@ -143,6 +143,19 @@ fn duct() -> cad.Solid fails { cad.ShapeError } {
 The 2 mm wall is measured horizontally. Perpendicular to a slanted wall it is thinner, 1.9 mm here. For a uniform wall everywhere,
 including around a bend, use the `wall` option of `sweep_between`, as `models/duct/` does.
 
+A loft from a square to a circle bends the sides of the square at once, since each of them turns into a quarter of the circle.
+For flat sides that get narrower between corners that grow, draw both ends as a rounded rectangle:
+
+```blood
+/// A mouth 25 mm high from a square of 22 mm to a circle of 22 mm, whose sides stay flat
+fn square_to_round() -> cad.Solid fails { cad.ShapeError } {
+    // a corner of 0 or of half the width would change the number of edges
+    let square = cad.Profile.new(cad.Loop.rounded_rectangle(22.0, 22.0, 0.005)?)?
+    let circle = cad.Profile.new(cad.Loop.rounded_rectangle(22.0, 22.0, 10.995)?)?
+    cad.loft([cad.Section.at_height(square, 0.0), cad.Section.at_height(circle, 25.0)])?
+}
+```
+
 - `Sheet.loft` joins [drawings](drawings.md) on planes regardless of their outline shapes.
   Each hole pairs with the one matching its position, and outlines rotate to align.
   It does not matter where or in which direction a drawing starts, or what order its holes

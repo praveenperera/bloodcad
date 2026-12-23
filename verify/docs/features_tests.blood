@@ -394,3 +394,23 @@ test "outlines from a corner, and pieces of a ring" {
     // 97 degrees of a ring
     assert cad.near(cad.Loop.sector(13.0, 288.0, 25.0, 9.5)?.area(), std.f64.PI * (169.0 - 90.25) * 97.0 / 360.0, 1e-9)
 }
+
+/// A mouth 25 mm high from a square of 22 mm to a circle of 22 mm, whose sides stay flat
+fn square_to_round() -> cad.Solid fails { cad.ShapeError } {
+    // a corner of 0 or of half the width would change the number of edges
+    let square = cad.Profile.new(cad.Loop.rounded_rectangle(22.0, 22.0, 0.005)?)?
+    let circle = cad.Profile.new(cad.Loop.rounded_rectangle(22.0, 22.0, 10.995)?)?
+    cad.loft([cad.Section.at_height(square, 0.0), cad.Section.at_height(circle, 25.0)])?
+}
+
+test "a square that becomes a circle keeps flat sides" {
+    let made = square_to_round()?
+    // the radius of the corners grows evenly from 0 to 11 mm
+    assert (made.volume() - 25.0 * (484.0 - (4.0 - std.f64.PI) * 121.0 / 3.0)).abs() < 6.0
+    let half = made.section(cad.Plane.named(.Xy, 12.5)?)?.drawing()
+    assert (half.area() - (484.0 - (4.0 - std.f64.PI) * 30.25)).abs() < 0.2
+    // halfway up, each side is still flat for 11 mm
+    for y in [-5.4f64, 0.0, 5.4] { assert made.contains(cad.v3(10.99, y, 12.5)) && !made.contains(cad.v3(11.01, y, 12.5)) }
+    let plain = cad.Loop.rectangle(22.0, 22.0)?.drawing()?.on(cad.Plane.named(.Xy)?).loft([cad.Loop.circle(11.0)?.drawing()?.on(cad.Plane.named(.Xy, 25.0)?)])?
+    assert !plain.contains(cad.v3(10.8, 5.4, 12.5))
+}
