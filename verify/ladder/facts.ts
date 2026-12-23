@@ -36,10 +36,10 @@ export type Fact = { id: string; why: string } & (
   /** Round holes or posts along a direction. A circle of each radius around each middle lies wholly in air or in material */
   | { kind: "round"; file: string; what: "hole" | "post"; along: Vec; at: Vec[]; air: number; material: number }
   /**
-   * Many round holes in the cut where `axis` is `height`. The whole outline of each one lies between two circles around
-   * its middle. It says the same as `round`, but one cut is much faster than looking at thousands of places
+   * Many round holes in each cut where `axis` is one of `heights`. The whole outline of each one lies between two circles
+   * around its middle. It says the same as `round`, but a cut is much faster than looking at thousands of places
    */
-  | { kind: "pattern"; file: string; axis: Axis; height: number; at: Vec[]; air: number; material: number }
+  | { kind: "pattern"; file: string; axis: Axis; heights: number[]; at: Vec[]; air: number; material: number }
   /**
    * Evenly spaced teeth around z, seen on circles that cut them. `widths` has the angle that a tooth takes on each circle,
    * and nothing where only the gaps between the teeth have to be open.
@@ -275,8 +275,10 @@ export function check(target: Target, delivery: Delivery, effort: Effort = QUICK
       }
       case "pattern": {
         const axis = axisOf[fact.axis], [u, v] = [(axis + 1) % 3, (axis + 2) % 3];
-        const { rings } = sectionOf(solids.get(fact.file)!.triangles, axis, fact.height);
-        const wrong = fact.at.filter((middle) => !rings.some((ring) => isRound(ring, [middle[u], middle[v]], fact.air, fact.material)));
+        const wrong = fact.heights.flatMap((height) => {
+          const { rings } = sectionOf(solids.get(fact.file)!.triangles, axis, height);
+          return fact.at.filter((middle) => !rings.some((ring) => isRound(ring, [middle[u], middle[v]], fact.air, fact.material))).map((middle): Vec => { const at: Vec = [...middle]; at[axis] = height; return at; });
+        });
         return say(wrong.length === 0, wrong.length ? `no such hole at ${places(wrong)}` : `${some(fact.at.length, "hole")} in place`);
       }
       case "teeth": {
@@ -391,7 +393,7 @@ export function wanted(fact: Fact): string {
     case "section": return `${fact.file} cut at ${fact.axis} = ${n(fact.at)}: ${range(fact.area)} mm²${fact.outlines === undefined ? "" : `, ${some(fact.outlines, "outline")}`}${fact.holes === undefined ? "" : `, ${some(fact.holes, "hole")}`}${fact.holesInEach ? `, with ${fact.holesInEach.join(", ")} holes from left to right` : ""}${Object.entries(fact.reach ?? {}).map(([axis, [low, high, tolerance]]) => `, ${axis} from ${n(low)} to ${n(high)} within ${tolerance}`).join("")}`;
     case "line": return `${fact.file} from ${list(fact.from)} to ${list(fact.to)}: ${fact.lengths.map((x, i) => `${n(x)} ${i % 2 ? "air" : "material"}`).join(", ")}, after ${n(fact.start)} of air, within ${fact.tolerance}`;
     case "round": return `${fact.file}: ${fact.at.length === 1 ? `a round ${fact.what}` : `round ${fact.what}s`} along ${["x", "y", "z"].find((_, k) => fact.along[k] === 1) ?? `(${list(fact.along)})`} at ${places(fact.at)}, with ${fact.what === "hole" ? `only air ${n(fact.air)} mm and only material ${n(fact.material)} mm` : `only material ${n(fact.material)} mm and only air ${n(fact.air)} mm`} from the middle`;
-    case "pattern": return `${fact.file} cut at ${fact.axis} = ${n(fact.height)}: ${fact.at.length} round holes at ${places(fact.at)}, each with its whole edge between ${n(fact.air)} and ${n(fact.material)} mm from the middle`;
+    case "pattern": return `${fact.file} cut at ${fact.axis} = ${list(fact.heights)}: ${fact.at.length} round holes at ${places(fact.at)}, each with its whole edge between ${n(fact.air)} and ${n(fact.material)} mm from the middle`;
     case "teeth": return `${fact.piece}: ${fact.count} evenly spaced teeth, ${fact.radii.map((r, k) => { const width = fact.widths[k]; return width === undefined ? `open between them at ${n(r)} mm` : `${n(width)}° wide at ${n(r)} mm`; }).join(", ")} from the middle${fact.turned.some((a) => a) ? `, turned by ${list(fact.turned)}° at heights of ${list(fact.heights)}` : `, at heights of ${list(fact.heights)}`}, within ${n(2 * fact.tolerance)} mm`;
     case "thread": return `${fact.file}: a right-hand ridge that rises ${n(fact.pitch)} mm per turn and is ${n(fact.width)} mm wide at ${n(fact.radius)} mm from the middle, between z = ${n(fact.low)} and ${n(fact.high)}, within ${fact.tolerance}`;
     case "letters": return `${fact.file} cut at z = ${n(fact.at)} shows ${fact.letters.map((l) => `${l.name} (${[l.inside.length ? `material at ${l.inside.map((p) => `(${list(p)})`).join(" ")}` : "", l.outside.length ? `air at ${l.outside.map((p) => `(${list(p)})`).join(" ")}` : ""].filter(Boolean).join(", ")})`).join(", ")}, as shares of the width and height of each letter`;
