@@ -51,6 +51,20 @@ test "a flat needle that rounding folded over is no fault, and a wider fold is" 
     }
 }
 
+test "rounding along a fold does not hide it" {
+    let (a, b, m) = (v3(-2.0, -2.0, 2.0), v3(2.0, -2.0, 2.0), v3(0.125, -1.984375, 2.0))
+    let folded: Vec<[V3; 3]> = [[a, m, b]]
+    for t in loose([cube(4.0, 0.0, 0.0, 0.0)?]) {
+        if lower_corner(t, a, b) is .Some(c) { for part in [[a, c, m], [c, b, m]] { folded.push(part) } } else { folded.push(t) }
+    }
+    // far along x, 32-bit numbers have steps of 0.03 to 0.06 mm there, which is more than the fold is deep along y
+    for (x, y, fault) in [(0.0f64, 0.0f64, Option<ImportError>.Some(ImportError.CrossesItself)), (524288.0, 0.0, .Some(ImportError.CrossesItself)), (0.0, 524288.0, .None)] {
+        let by = v3(x, y, 0.0)
+        let moved: Vec<[V3; 3]> = [[t[0].plus(by), t[1].plus(by), t[2].plus(by)] for t in folded]
+        std.test.assert_eq("$x $y", bodies_refused(moved), fault)
+    }
+}
+
 /// The third corner of the triangle that has `a` and `b` and lies below them
 fn lower_corner(t: [V3; 3], a: V3, b: V3) -> Option<V3> {
     if !([p for p in t if p == a || p == b].len() == 2) { return .None }

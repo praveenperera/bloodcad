@@ -39,8 +39,8 @@ export function readLayers(gcode: string): Layer[] {
 /** Size of a cell of the grid that a layer is drawn into, in mm */
 const CELL = 0.05;
 
-/** A body as triangles where it stands on its plate. Faces of a painted one may print in other slots */
-export type Placed = { name: string; slot: number; painted: boolean; triangles: Point[][] };
+/** A body as triangles where it stands on its plate. `paint` has the slots of its painted faces, which may reach any place */
+export type Placed = { name: string; slot: number; paint: number[]; triangles: Point[][] };
 
 /** Where rows of cells enter and leave a body at a height */
 function rowsAt(triangles: Point[][], z: number, y0: number, rows: number): number[][] {
@@ -61,70 +61,97 @@ function rowsAt(triangles: Point[][], z: number, y0: number, rows: number): numb
   return crossings.map((row) => row.sort((p, q) => p - q));
 }
 
+/** The places of a row that a line covers, as the lowest and highest x. A line has round ends */
+function across({ from: [ax, ay], to: [bx, by], width }: Line, y: number): [number, number] | undefined {
+  const r = width / 2, dx = bx - ax, dy = by - ay, long = Math.hypot(dx, dy), reach: number[] = [];
+  for (const [x, up] of [[ax, y - ay], [bx, y - by]]) if (Math.abs(up) <= r) { const half = Math.sqrt(r * r - up * up); reach.push(x - half, x + half); }
+  // the corners of the straight piece between the ends, and where the row leaves its two sides
+  const corners = [[ax, ay, 1], [bx, by, 1], [bx, by, -1], [ax, ay, -1]].map(([x, up, side]) => [x - (side * r * dy) / long, up + (side * r * dx) / long]);
+  corners.forEach(([x, up], i) => {
+    const [nextX, nextUp] = corners[(i + 1) % 4];
+    if (up > y !== nextUp > y) reach.push(x + ((y - up) / (nextUp - up)) * (nextX - x));
+  });
+  return reach.length ? [Math.min(...reach), Math.max(...reach)] : undefined;
+}
+
+/** Adds the layers that a body needs and the G-code skips, as nothing is printed there, up to a height */
+function withSkipped(layers: Layer[], high: number): Layer[] {
+  // the first layer can be higher or lower than the others
+  const usual = layers[1]?.height ?? layers[0].height, all: Layer[] = [];
+  let below = 0;
+  const skip = (until: number) => { while (until - below > usual / 2) all.push({ top: below += usual, height: usual, lines: [] }); };
+  for (const layer of layers) { skip(layer.top - layer.height); all.push(layer); below = layer.top; }
+  skip(high);
+  return all;
+}
+
 /**
- * Lists the bodies that their own filament leaves out somewhere, by at least 1 mm² in one piece of a layer. The G-code has to be
- * filled to 100%. Gaps thinner than about 0.2 mm do not count, since they also lie between lines of a full layer
+ * Lists the bodies that their own filament leaves out somewhere, by at least 1 mm² in one piece of a layer, and paint that
+ * no layer has. The G-code has to be filled to 100%. Gaps thinner than about 0.2 mm do not count, since they also lie
+ * between lines of a full layer, nor do gaps behind the walls, such as between the infill of two filaments
  */
-export function leftOut(bodies: Placed[], layers: Layer[]): string[] {
-  const problems: string[] = [];
-  for (const { name, slot, painted, triangles } of bodies) {
+export function leftOut(bodies: Placed[], printed: Layer[]): string[] {
+  const problems: string[] = [], used = new Set(printed.flatMap(({ lines }) => [...new Set(lines.map(({ slot }) => slot))]));
+  for (const { name, slot, paint, triangles } of bodies) {
+    const own = new Set([slot, ...paint]);
     const [x0, y0, z0, x1, y1, z1] = [Math.min, Math.max].flatMap((most) => [0, 1, 2].map((axis) => triangles.reduce((far, t) => most(far, ...t.map((p) => p[axis])), most === Math.min ? Infinity : -Infinity)));
-    const columns = Math.ceil((x1 - x0) / CELL), rows = Math.ceil((y1 - y0) / CELL);
+    const columns = Math.ceil((x1 - x0) / CELL), rows = Math.ceil((y1 - y0) / CELL), open = new Uint8Array(columns * rows), inside = new Uint8Array(columns * rows);
     let [missing, all, first] = [0, 0, 0];
-    for (const { top, height, lines } of layers) {
+    for (const { top, height, lines } of withSkipped(printed, z1)) {
       const z = top - height / 2;
       if (z <= z0 || z >= z1) continue;
       all++;
+      // cells of a row whose middle lies between two places
+      const fill = (j: number, from: number, to: number, value: number) =>
+        open.fill(value, j * columns + Math.min(columns, Math.max(0, Math.ceil((from - x0) / CELL - 0.5))), j * columns + Math.min(columns, Math.max(0, Math.ceil((to - x0) / CELL - 0.5))));
       // 1 where the body is without its own filament
-      const open = new Uint8Array(columns * rows);
-      rowsAt(triangles, z, y0, rows).forEach((row, j) => {
-        for (let k = 0; k + 1 < row.length; k += 2) {
-          for (let i = Math.max(0, Math.ceil((row[k] - x0) / CELL - 0.5)); i < columns && x0 + (i + 0.5) * CELL < row[k + 1]; i++) open[j * columns + i] = 1;
-        }
-      });
+      open.fill(0);
+      rowsAt(triangles, z, y0, rows).forEach((row, j) => { for (let k = 0; k + 1 < row.length; k += 2) fill(j, row[k], row[k + 1], 1); });
+      inside.set(open);
       for (const line of lines) {
-        if (line.slot !== slot && !painted) continue;
-        const [ax, ay, bx, by] = [...line.from, ...line.to], r = line.width / 2, dx = bx - ax, dy = by - ay, long = dx * dx + dy * dy;
-        const [low, high] = [Math.min(ay, by) - r, Math.max(ay, by) + r].map((y) => Math.floor((y - y0) / CELL));
-        for (let j = Math.max(0, low); j <= Math.min(rows - 1, high); j++) {
-          // only the piece of the line that comes close to this row, since a long slanted one crosses many cells
-          const y = y0 + (j + 0.5) * CELL - ay, near = dy === 0 ? [0, 1] : [(y - r) / dy, (y + r) / dy].sort((p, q) => p - q).map((part) => Math.max(0, Math.min(1, part)));
-          const [left, right] = near.map((part) => ax + part * dx).sort((p, q) => p - q);
-          for (let i = Math.max(0, Math.floor((left - r - x0) / CELL)); i <= Math.min(columns - 1, Math.floor((right + r - x0) / CELL)); i++) {
-            const x = x0 + (i + 0.5) * CELL - ax, along = Math.max(0, Math.min(1, (x * dx + y * dy) / long));
-            if ((x - along * dx) ** 2 + (y - along * dy) ** 2 <= r * r) open[j * columns + i] = 0;
-          }
+        const [ay, by, r] = [line.from[1], line.to[1], line.width / 2];
+        if (!own.has(line.slot)) continue;
+        for (let j = Math.max(0, Math.ceil((Math.min(ay, by) - r - y0) / CELL - 0.5)); j < rows; j++) {
+          const reach = across(line, y0 + (j + 0.5) * CELL);
+          if (reach) fill(j, ...reach, 0);
+          else if (y0 + (j + 0.5) * CELL > Math.max(ay, by)) break;
         }
       }
-      if (largest(open, columns, rows) * CELL * CELL >= 1) { missing++; first ||= top; }
+      if (largest(open, inside, columns, rows) * CELL * CELL >= 1) { missing++; first ||= top; }
     }
     if (all === 0) problems.push(`${name} is too low for a layer`);
-    if (missing) problems.push(`${name} is left out by ${painted ? "its filaments" : `filament ${slot}`} in ${missing} of ${all} layers, first at z = ${+first.toFixed(2)}`);
+    if (missing) problems.push(`${name} is left out by ${paint.length ? "its filaments" : `filament ${slot}`} in ${missing} of ${all} layers, first at z = ${+first.toFixed(2)}`);
+    for (const color of new Set(paint)) if (!used.has(color)) problems.push(`${name} has faces in filament ${color}, which prints nothing`);
   }
   return problems;
 }
 
-/** The most cells of 1 that hang together. Pieces less than three cells wide do not count */
-function largest(open: Uint8Array, columns: number, rows: number): number {
-  const wide = new Uint8Array(open.length), counted = new Uint8Array(open.length), waiting: number[] = [];
-  for (let j = 1; j + 1 < rows; j++) for (let i = 1; i + 1 < columns; i++) {
-    const at = j * columns + i;
-    if (open[at] && [-1, 0, 1].every((d) => open[at + d - columns] && open[at + d] && open[at + d + columns])) wide[at] = 1;
+/** The most cells without plastic that hang together and reach the edge of the body. Pieces less than three cells wide do not count */
+function largest(open: Uint8Array, inside: Uint8Array, columns: number, rows: number): number {
+  const wide = new Uint8Array(open.length), counted = new Uint8Array(open.length), waiting: number[] = [], starts: number[] = [];
+  // nearly all cells are 0, which this skips quickly
+  for (let at = open.indexOf(1); at >= 0; at = open.indexOf(1, at + 1)) {
+    const i = at % columns, j = (at - i) / columns;
+    if (i > 0 && j > 0 && i + 1 < columns && j + 1 < rows && [-1, 0, 1].every((d) => open[at + d - columns] && open[at + d] && open[at + d + columns])) { wide[at] = 1; starts.push(at); }
   }
+  const atEdge = (at: number) => {
+    const i = at % columns;
+    return i === 0 || i + 1 === columns || at < columns || at + columns >= inside.length || !inside[at - 1] || !inside[at + 1] || !inside[at - columns] || !inside[at + columns];
+  };
   let most = 0;
-  for (let start = 0; start < wide.length; start++) {
+  for (const start of starts) {
     if (!wide[start]) continue;
-    let count = 0;
+    let [count, edge] = [0, false];
     waiting.push(start);
     wide[start] = 0;
     for (let at = waiting.pop(); at !== undefined; at = waiting.pop()) {
       for (const across of [-columns, 0, columns]) for (const along of [-1, 0, 1]) {
         const cell = at + across + along;
-        if (!counted[cell]) { counted[cell] = 1; count++; }
+        if (!counted[cell]) { counted[cell] = 1; count++; edge ||= atEdge(cell); }
       }
       for (const next of [at - 1, at + 1, at - columns, at + columns]) if (wide[next]) { wide[next] = 0; waiting.push(next); }
     }
-    most = Math.max(most, count);
+    if (edge) most = Math.max(most, count);
   }
   return most;
 }

@@ -112,8 +112,9 @@ things are good to know:
 - "Arachne" walls and "Detect thin wall" print strokes from 0.2 mm on. Arachne makes them 0.4 mm wide,
   over the filament beside them. Both leave out 0.1 mm.
 - `kit` therefore warns with `body-width` below 0.5 mm, and below 0.55 mm for a body on the bed.
-- Paint on a level top goes about four layers deep. On a wall it goes 2 to 3 mm deep, but the lowest layer
-  of the wall keeps the color of the bottom, and the second one is colored only 0.6 mm deep.
+- Paint on a level top goes about four layers deep. On a wall it goes to the middle of the part,
+  with the infill, but the lowest layer of the wall keeps the color of the bottom. The two layers above that are
+  colored only 0.6 and 1.4 mm deep.
 - From the command line, load as many filaments as there are slots. With one, everything prints in
   that one, without a message.
 
@@ -167,8 +168,9 @@ the G-code. The larger part and the file with two plates were a doll bassinet.
 `verify/orca/check.sh` automates the headless checks. It needs Docker and
 downloads about 500 MB on the first run. It opens and slices sample files in
 OrcaSlicer and checks names, sizes, positions, filament slots, face colors, plates,
-settings, a modifier block, and paint. In files with several filaments, it reads the G-code
-and finds bodies that their filament leaves out by 1 mm² or more on a layer. It also verifies that a wrong size, wrong slot,
+settings, a modifier block, and paint. It also reads the G-code and
+finds bodies that their filament leaves out by 1 mm² or more on a layer, which takes up to two minutes
+for a large part. It verifies that a wrong size, wrong slot,
 missing part, stroke that is too narrow, or lost setting is caught. Pass your own files to check them instead:
 
 ```sh

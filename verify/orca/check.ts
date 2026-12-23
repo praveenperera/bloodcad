@@ -63,6 +63,13 @@ async function slice(path: string, options: string[] = []): Promise<Slice> {
 /** Opens a portable file at the positions it gives, which the command line otherwise rearranges */
 const open = (path: string) => slice(path, ["--load-settings", `${machine};${process_}`, "--arrange", "0"]);
 
+/** The slot of a triangle that is painted all over. `print` has the same rule */
+function slotOf(brush: string): number {
+  const slot = Array.from({ length: 32 }, (_, i) => i + 1).find((n) => brush === (n < 3 ? `${4 * n}` : n < 18 ? `${(n - 3).toString(16).toUpperCase()}C` : `${(n - 18).toString(16).toUpperCase()}FC`));
+  if (!slot) throw new Error(`a triangle with the paint ${brush} is not painted all over with one filament`);
+  return slot;
+}
+
 /** Places the bodies of a portable file on their plates, by the number of the plate from 0 */
 function placedBodies(path: string): { plate: number; body: Placed }[] {
   const { objects, items, parts } = read3mf(path), chosen = filaments(parts.get("Metadata/model_settings.config") ?? "");
@@ -71,7 +78,7 @@ function placedBodies(path: string): { plate: number; body: Placed }[] {
     const pieces = object.mesh ? [{ name: object.name, piece: object, slot: own, local: move(0, 0, 0) }]
       : object.components.map(({ id: inner, transform: local }, i) => ({ name: `${object.name}, ${objects.get(inner)!.name}`, piece: objects.get(inner)!, slot: slots[i] || own, local }));
     const made = pieces.map(({ name, piece: { mesh, faces }, slot, local }): Placed => ({
-      name, slot: slot || 1, painted: [...faces.values()].some(({ brush }) => brush), triangles: mesh!.triangles.map((t) => t.map((i) => apply(transform, apply(local, mesh!.points[i])))),
+      name, slot: slot || 1, paint: [...new Set([...faces.values()].flatMap(({ brush }) => brush === undefined ? [] : [slotOf(brush)]))], triangles: mesh!.triangles.map((t) => t.map((i) => apply(transform, apply(local, mesh!.points[i])))),
     }));
     const { low } = bounds(made.flatMap(({ triangles }) => triangles.flat()));
     return made.map((body) => ({ corner: [0, 1].map((axis) => Math.floor(low[axis] / pitch)), body }));
@@ -84,15 +91,10 @@ function placedBodies(path: string): { plate: number; body: Placed }[] {
   }));
 }
 
-/**
- * Slices a file with as many filaments as it needs, and lists the bodies that theirs leaves out. In a file with one
- * filament, only its number is checked, since comparing every place takes minutes for a large part
- */
+/** Slices a file with as many filaments as it needs, and lists the bodies that theirs leaves out */
 async function slotProblems(path: string): Promise<string[]> {
-  const bodies = placedBodies(path), count = Math.max(...bodies.map(({ body }) => body.slot));
-  const single = bodies.every(({ body }) => body.slot === count && !body.painted);
-  const { layers } = await slice(path, ["--load-settings", `${machine};${single ? process_ : filled}`, "--load-filaments", spools(count), "--arrange", "0"]);
-  if (single) return layers().every((plate) => plate.every(({ lines }) => lines.every(({ slot }) => slot === count))) ? [] : [`another filament than ${count} is used`];
+  const bodies = placedBodies(path), count = Math.max(...bodies.flatMap(({ body: { slot, paint } }) => [slot, ...paint]));
+  const { layers } = await slice(path, ["--load-settings", `${machine};${filled}`, "--load-filaments", spools(count), "--arrange", "0"]);
   return layers().flatMap((plate, i) => leftOut(bodies.filter((b) => b.plate === i).map(({ body }) => body), plate));
 }
 
@@ -328,6 +330,17 @@ if (given.length) {
     check("two filaments: thinner bars are left out, so that a groove stays", async () => [
       ...refused(await slotProblems(inlaid(0.4, false)), "sign, bar is left out by filament 2 in 3 of 3 layers, first at z = 1.6"),
       ...refused(await slotProblems(inlaid(0.5, true)), "sign, bar is left out by filament 2 in 1 of 3 layers, first at z = 0.2")]),
+    check("one filament: a thin rib above everything else is left out", async () => {
+      const path = write("rib", [{ name: "comb", transform: move(128, 128, 0), bodies: [{ name: "plate", mesh: block(20, 40, 1.4) }, { name: "rib", mesh: raised(block(0.3, 30, 0.6), 1.4) }] }]);
+      return refused(await slotProblems(path), "comb, rib is left out by filament 1 in 3 of 3 layers, first at z = 1.6");
+    }),
+    check("paint: a cube in slot 1 with faces in slot 2 prints in both", async () => {
+      const path = write("painted", [{ ...sample[1], transform: move(128, 128, 0) }]), files = readZip(path), model = "3D/3dmodel.model";
+      // a brush with the code 8 is slot 2
+      files.set(model, Buffer.from(files.get(model)!.toString("utf8").replaceAll("<triangle ", '<triangle paint_color="8" ')));
+      zip(path, files);
+      return slotProblems(path);
+    }),
     check("project: settings, modifier and paint are kept and used", async () => {
       const before = await plain, path = join(folder, "tuned.3mf");
       tune(before.path, path);
