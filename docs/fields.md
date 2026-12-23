@@ -56,7 +56,9 @@ let part = cad.blend(wall, post, 2.0, .None, .Some(post.faces_at([cad.v3(15.0, 9
 ```
 
 The faces have to be flat and belong to one of the two solids. Beside each of them the
-blend ends in its plane; elsewhere it is unchanged.
+blend ends in its plane; elsewhere it is unchanged. Next to a chosen step, a taller part of
+the same solid loses its own seam just above the step: the blend there runs out at 45 degrees. To
+keep that seam down to the step, blend the taller part first, then blend the step onto the result.
 
 - **Cell size** defaults to a tenth of the radius, or you can specify up to a quarter of it. At the default, the
   blend surface stayed within 0.015 mm of the exact ball for a 3 mm radius
@@ -232,6 +234,6 @@ A pipe of 16 mm with a slanted branch, 42 mm high, takes 2 s of CPU time for a 1
 
 A 3 mm blend around a radius-6 post takes 0.6 s of CPU time with 0.3 mm
 cells, and 4 s with 0.15 mm, running across all cores. Only cells near
-both surfaces count, so the time grows with the length of the seam and not with
-the size of the parts: a 1 mm round between a disc 180 mm wide and a plate takes
-14 s of CPU time with 0.1 mm cells.
+the seam count, so the time grows with its length and not with
+the size of the parts or of the face they share: a 1 mm round between a disc 180 mm wide and a plate takes
+10 s of CPU time with 0.1 mm cells.

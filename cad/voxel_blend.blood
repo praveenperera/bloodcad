@@ -18,6 +18,8 @@ const LEAST_WEDGE: f64 = 0.9998
 /// How far above a shared face the grid is read, and how far off the nearest spots may be there, in cells
 const LID_PROBE: f64 = 2.0
 const LID_MISS: f64 = 0.25
+/// Beyond two radii, the place above a shared face from which it is seen is less than this many cells farther from it
+const LID_REACH: f64 = 10.0
 /// A seam that is flatter than this below a shared face counts as upright
 const LEAST_SLOPE: f64 = 0.3
 /// How far two planes may be apart to count as one, in mm
@@ -55,10 +57,10 @@ needs { std.tasks.Tasks } fails { ImplicitError } {
     // fewer cells do not show the shape of the ball
     if size > radius / LEAST_CELLS { fail .BadSampling }
     let lids = p.lids_with(q)
-    if flat is .Some(faces) { add_free_sides(p, q, faces, mut lids)? }
+    if flat is .Some(faces) { add_free_sides(p, q, faces, 2.0 * radius + LID_REACH * size, mut lids)? }
     if surface_gap(p, q) > MEETING { fail .Apart }
     let whole = blend_union(p, q)?
-    let made = try blend_filling(p, q, move lids, radius, Sampling.cell(size)?)
+    let made = try blend_filling(p, q, whole, move lids, radius, Sampling.cell(size)?)
     match move made {
         .Ok(filling) => blend_union(whole, filling)?.without_pockets(whole, radius),
         // surfaces that go on into each other leave no seam
@@ -108,18 +110,18 @@ fn Solid.without_pockets(s: Solid, whole: Solid, radius: f64) -> Solid {
 
 fn V3.bits(p: V3) -> (u64, u64, u64) { ((p.x + 0.0).to_bits(), (p.y + 0.0).to_bits(), (p.z + 0.0).to_bits()) }
 
-fn blend_filling(p: Solid, q: Solid, move lids: Vec<Lid>, radius: f64, sampling: Sampling) -> Solid
+/// The filling between two solids that are joined to `whole`
+fn blend_filling(p: Solid, q: Solid, whole: Solid, move lids: Vec<Lid>, radius: f64, sampling: Sampling) -> Solid
 needs { std.tasks.Tasks } fails { ImplicitError } {
     // the ball touches both solids, so the filling is within two radii of each
     let (a, b) = (p.bounds().grown(2.0 * radius), q.bounds().grown(2.0 * radius))
     let zone = Bounds { low: a.low.high(b.low), high: a.high.low(b.high) }
     let grid = VoxelGrid.sized(zone, sampling, MOST_AROUND_SEAM)?
     let (f, g) = (p.facets().weighed(), q.facets().weighed())
-    let seam = grid.near_both(f, g, 2.0 * radius + SEAM_MARGIN * grid.cell, (BLEND_ROOT + SEAM_MARGIN) * grid.cell)?
+    let seam = grid.near_both(f, g, whole.facets().weighed(), 2.0 * radius + SEAM_MARGIN * grid.cell, (BLEND_ROOT + SEAM_MARGIN) * grid.cell)?
     let (to_p, to_q) = (seam.side(p, f), seam.side(q, g))
     let nearest = seam.nearest_ball(to_p, to_q, radius, (2.0 * radius / grid.cell).ceil().to_u64())
-    let whole = p.bounds().join(q.bounds())
-    let both = BlendFields { seam, nearest, to_p, to_q, lids, whole, radius }
+    let both = BlendFields { seam, nearest, to_p, to_q, lids, whole: p.bounds().join(q.bounds()), radius }
     let parts = std.tasks.par_map(both.seam.runs, { run => [both.value(run, x).to_f32() for x in run.from..run.to] })
     both.seam.to_solid(joined_runs(parts, both.seam.count))?
 }
@@ -138,9 +140,17 @@ enum LidHold {
     /// Over all faces in its plane, where both solids have one that looks the same way
     OverBoth
     /// Over this face of the first solid, and not over others that lie in the same plane
-    OverFirst(Facets)
+    OverFirst(FreeSide)
     /// Over this face of the second solid
-    OverSecond(Facets)
+    OverSecond(FreeSide)
+}
+
+/// A flat face that stays free, with a box around all places from which it can be the nearest one
+struct FreeSide { face: Facets, around: Bounds }
+
+/// Whether a place is too far from the face of a lid for a look at the distances
+fn LidHold.is_far(h: LidHold, p: V3) -> bool {
+    match h { .OverBoth => false, .OverFirst(side) => !side.around.has(p), .OverSecond(side) => !side.around.has(p) }
 }
 
 /// Below zero in the filling, for place `x` of a run
@@ -158,18 +168,20 @@ fn BlendFields.value(f: BlendFields, run: SeamRun, x: u64) -> f64 {
     let (low, high) = (f.whole.low.minus(p), p.minus(f.whole.high))
     let outside = low.x.max(low.y).max(low.z).max(high.x).max(high.y).max(high.z)
     let lid = f.lid_at(p)
+    let is_shared = lid is .Some(l) && l.shared
+    let top = if lid is .Some(l) { l.plane.height(p).max(outside) } else { outside } + BLEND_DEPTH * g.cell
     // most places near the seam are so far from the ball that no slope has to be known. Moved to where the ball touches
     // one solid, a place gets no nearer to the other one than this
     let least = (b - (f.radius - a).abs()).max(a - (f.radius - b).abs()) - f.radius
-    if lid is .None && least > (BLEND_ROOT + SEAM_MARGIN) * g.cell { return g.cell }
-    let (level, lid_height) = match lid {
-        .None => (f.level(p, (a, f.seam.slope_at(f.to_p, x, y, z)), (b, f.seam.slope_at(f.to_q, x, y, z))), outside),
-        .Some(lid) => {
-            let q = f.under_lid(p, lid)
-            (f.level(q, f.seam.look(f.to_p, q), f.seam.look(f.to_q, q)), lid.height(p).max(outside))
-        }
+    if !is_shared && (least > (BLEND_ROOT + SEAM_MARGIN) * g.cell || top > SURE_REACH * g.cell) { return g.cell }
+    let level = if lid is .Some(l) && is_shared {
+        let q = f.under_lid(p, l.plane)
+        f.level(q, f.seam.look(f.to_p, q), f.seam.look(f.to_q, q))
+    } else {
+        f.level(p, (a, f.seam.slope_at(f.to_p, x, y, z)), (b, f.seam.slope_at(f.to_q, x, y, z)))
     }
-    level.max(lid_height + BLEND_DEPTH * g.cell)
+    let value = level.max(top)
+    if value < 0.0 && f.seam.is_last(x, y, z) { g.cell } else { value }
 }
 
 /// `BlendFields.value` without the lids, for a place with these distances to both solids and the directions in which
@@ -191,15 +203,20 @@ fn BlendFields.level(f: BlendFields, p: V3, to_p: (f64, V3), to_q: (f64, V3)) ->
     (level + depth).max(beyond - root).max(-near - root)
 }
 
-/// The shared face near a place, if the blend has to end flush with it there
-fn BlendFields.lid_at(f: BlendFields, p: V3) -> Option<LidPlane> {
+/// The lid near a place. Where it is `shared`, both solids end in its plane
+@derive(Copy) struct LidHere { plane: LidPlane, shared: bool }
+
+/// The face near a place that the blend has to end flush with there
+fn BlendFields.lid_at(f: BlendFields, p: V3) -> Option<LidHere> {
     let g = f.seam.grid
-    let found: Option<LidPlane> = .None
+    let found: Option<LidHere> = .None
     let highest = -LID_PROBE * g.cell
     for lid in f.lids {
         let plane = lid.plane
         let height = plane.height(p)
-        if height < highest { continue }
+        if height < highest || lid.holds.is_far(p) { continue }
+        // where both solids end in the plane of a face that stays free, the seam runs on up to it
+        if found is .Some(l) && l.shared && height < highest + SAME_LID { continue }
         // the lid holds only where the nearest spots of its solids are on it, seen from a little above
         let top = height.max(LID_PROBE * g.cell)
         let above = p.plus(plane.normal.times(top - height))
@@ -209,12 +226,12 @@ fn BlendFields.lid_at(f: BlendFields, p: V3) -> Option<LidPlane> {
         let miss = LID_MISS * g.cell
         let is_over = match lid.holds {
             .OverBoth => low.abs().max(high.abs()) < miss
-            .OverFirst(face) => low.abs() < miss && face.is_within(above, a + miss)
-            .OverSecond(face) => high.abs() < miss && face.is_within(above, b + miss)
+            .OverFirst(side) => low.abs() < miss && side.face.is_within(above, a + miss)
+            .OverSecond(side) => high.abs() < miss && side.face.is_within(above, b + miss)
         }
         if is_over {
             highest = height
-            found = .Some(plane)
+            found = .Some(LidHere { plane, shared: lid.holds is .OverBoth })
         }
     }
     found
@@ -322,8 +339,8 @@ fn Solid.lids_with(p: Solid, q: Solid) -> Vec<Lid> {
     out
 }
 
-/// Adds the lids over chosen faces, which belong to one of the solids
-fn add_free_sides(p: Solid, q: Solid, faces: ChosenFaces, mut out: Vec<Lid>) fails { ImplicitError } {
+/// Adds the lids over chosen faces, which belong to one of the solids. A face counts for places at most `reach` away
+fn add_free_sides(p: Solid, q: Solid, faces: ChosenFaces, reach: f64, mut out: Vec<Lid>) fails { ImplicitError } {
     let on_first = try faces.triangles_on(p)
     let is_first = on_first is .Ok(_)
     let s = if is_first { p.clone() } else { q.clone() }
@@ -354,8 +371,10 @@ fn add_free_sides(p: Solid, q: Solid, faces: ChosenFaces, mut out: Vec<Lid>) fai
                 corners.push(s.corners[h])
             }
         }
-        let face = Facets.new(s.points, corners)
-        out.push(Lid { plane, holds: if is_first { .OverFirst(face) } else { .OverSecond(face) } })
+        let at: Vec<V3> = [s.points[c] for c in corners]
+        let around = Bounds.of(at).grown(reach)
+        let side = FreeSide { face: Facets.new(s.points, corners), around }
+        out.push(Lid { plane, holds: if is_first { .OverFirst(side) } else { .OverSecond(side) } })
     }
 }
 

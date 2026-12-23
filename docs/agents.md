@@ -376,8 +376,8 @@ A refused step or a failed check writes no file. Do not work around it by droppi
 | `ImplicitError.Apart` | `blend` needs two solids that overlap or touch. Let them reach into each other |
 | `ImplicitError.TooThin` | From `any_shell` and the calls like it, the hollow, an open face or what is left of a shrunk part is too narrow for the cells of the grid. Pass smaller ones, as in `cad.any_hollow(part, 7.0, cad.Tolerance.standard(), .Some(0.5))`, or a thinner wall |
 | `ImplicitError.BadSampling` | The size of a cell is below 0.01 mm, above half of the wall for `any_shell` and the calls like it, or above a quarter of the radius for `blend` |
-| `ImplicitError.Feature(X)` | The exact way failed with `FeatureError.X`, and a grid does not help. See the row of X |
-| `ImplicitError.TooManySamples` | The grid gets too large. Pass larger cells, or work on a smaller piece. `any_shell` and the calls like it have already tried cells of half the wall, so make the wall thicker, or cut the part in pieces |
+| `ImplicitError.Feature(X)` | The exact way failed with `FeatureError.X`, and a grid does not help. See the row of X. `Feature(NotFlat)` comes from `blend`: one of the faces that should stay free is curved. Name flat ones only |
+| `ImplicitError.TooManySamples` | The grid gets too large. Pass larger cells, or work on a smaller piece. For `blend`, only cells near the seam count, but the box around it has a limit too. `any_shell` and the calls like it have already tried cells of half the wall, so make the wall thicker, or cut the part in pieces |
 | `JointError.TooSmall`, `JointError.TooLarge` | The message names the size of the joint, and the least or most that works |
 | `LapError.X` | A tongue along a wall does not fit there. The message names the place, and see [joints.md](joints.md#a-tongue-along-a-bent-wall) |
 | `JointError.TooMuchStrain` | The snap fit would break. Make its beam longer or thinner, or let it grip less |

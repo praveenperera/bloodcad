@@ -117,6 +117,18 @@ fn loop_ways(ring: [u64]) -> Vec<Vec<[u64; 3]>> {
     out
 }
 
+/// `CellPattern.best` for the cell above a place, with these values at its corners. `at` gets the points on its edges
+fn CellPattern.split(c: CellPattern, g: VoxelGrid, place: (u64, u64, u64), near: [f32; 8], mut at: Vec<V3>) -> Option<u64> {
+    let (x, y, z) = place
+    for e in 0..12u64 {
+        let (from, to) = cell_edge(e)
+        if (near[from] < 0.0f32) == (near[to] < 0.0f32) { continue }
+        at[e] = crossing_between(g.place(x + (from & 1), y + (from >> 1 & 1), z + (from >> 2)),
+            g.place(x + (to & 1), y + (to >> 1 & 1), z + (to >> 2)), near[from], near[to])
+    }
+    c.best(at)
+}
+
 /// Picks a way whose triangles stay apart, and among those the one with the shortest edges
 fn CellPattern.best(c: CellPattern, at: [V3]) -> Option<u64> {
     let best: Option<u64> = .None
@@ -379,15 +391,14 @@ fn Field.slab(f: Field, z: u64, first: [u64], patterns: [CellPattern]) -> Slab {
             if (full >> from & 1) == (full >> to & 1) { continue }
             let place = 3 * ((y + (from >> 1 & 1)) * g.x + x + (from & 1)) + e / 4
             ids[e] = if from >> 2 == 0 { low[place] } else { high[place] }
-            at[e] = crossing_between(g.place(x + (from & 1), y + (from >> 1 & 1), z + (from >> 2)),
-                g.place(x + (to & 1), y + (to >> 1 & 1), z + (to >> 2)), v[i + step[from]], v[i + step[to]])
         }
-        let c = patterns[full]
-        let .Some(best) = c.best(at) else {
+        let near = [0.0f32; 8]
+        for k in 0..8u64 { near[k] = v[i + step[k]] }
+        let .Some(best) = patterns[full].split(g, (x, y, z), near, mut at) else {
             out.tangled = true
             return out
         }
-        for t in c.ways[best] { for e in t { out.corners.push(ids[e].to_u64()) } }
+        for t in patterns[full].ways[best] { for e in t { out.corners.push(ids[e].to_u64()) } }
     } }
     out
 }
