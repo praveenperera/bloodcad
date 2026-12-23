@@ -181,7 +181,7 @@ If you change the program repeatedly and `check` takes more than a second or two
    [the usual cases](recipes.md#is-this-overhang-fine). If a part needs supports, tell the
    person to switch them on in OrcaSlicer, since the exported project does not.
 9. **Open the file in OrcaSlicer.** If you have Docker, this opens and slices it headlessly
-   in OrcaSlicer. The first run downloads about 500 MB:
+   in OrcaSlicer. The first run downloads about 500 MB. After that, a plate of four parts takes about 15 seconds:
    `verify/orca/check.sh out/bitstand/bitstand.3mf`. Two lines of it need care:
 
    - `FAIL … is left out by filament 1`: the slicer prints nothing where the part has material. The cause is

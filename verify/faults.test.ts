@@ -13,7 +13,7 @@ import { checkLedger, countTable, docs, readWorld, withTable } from "./ledger.ts
 import { linesOf, missing } from "./docs.ts";
 import { difference, distance, count } from "./measure.ts";
 import { readStl, type Triangle, type Vec } from "./mesh.ts";
-import { leftOut, readObjects, type Layer, type Placed } from "./orca/gcode.ts";
+import { draw, leftOut, readObjects, type Layer, type Placed } from "./orca/gcode.ts";
 
 const out = fileURLToPath(new URL("../out/", import.meta.url));
 const temporary = mkdtempSync(join(tmpdir(), "bloodcad-faults-"));
@@ -332,6 +332,22 @@ describe("the check of G-code", () => {
   const wall = (half: number): Square => ({ feature: "Outer wall", half }), support: Square = { feature: "Support", half: 5, height: 0.3 };
   const tops = [0.2, 0.4, 0.6, 0.8, 1];
 
+  test("draws a line over exactly the places that are half its width from it", () => {
+    const [columns, rows, x0, y0] = [240, 200, -1, 2];
+    const ends: [number, number][] = [[0.013, 3.021], [9.512, 3.021], [0.013, 10.507], [9.512, 10.507], [0.024, 3.03], [5.021, 11.92], [13, 1]];
+    for (const from of ends) for (const to of ends) for (const width of [0.42, 1.3]) {
+      if (from === to) continue;
+      const cells = new Uint8Array(columns * rows), long = Math.hypot(to[0] - from[0], to[1] - from[1]);
+      draw({ cells, columns, rows, x0, y0 }, { from, to, width });
+      for (let at = 0; at < cells.length; at++) {
+        // cells of 0.05 mm
+        const x = x0 + ((at % columns) + 0.5) * 0.05 - from[0], y = y0 + (Math.floor(at / columns) + 0.5) * 0.05 - from[1];
+        const part = Math.max(0, Math.min(1, (x * (to[0] - from[0]) + y * (to[1] - from[1])) / long ** 2));
+        const beyond = Math.hypot(x - part * (to[0] - from[0]), y - part * (to[1] - from[1])) - width / 2;
+        if (Math.abs(beyond) > 1e-9 && (cells[at] === 1) !== beyond < 0) assert.fail(`${from} to ${to}, ${width} wide: wrong ${beyond} from its edge`);
+      }
+    }
+  });
   test("leaves out the layers that only supports have", () => {
     const layers = [{ top: 0.2, squares: [support, wall(3)] }, { top: 0.35, squares: [support] }, { top: 0.4, squares: [wall(3)] }, { top: 0.55, squares: [support] }, { top: 0.6, squares: [support, wall(3)] }];
     const read = print(layers);

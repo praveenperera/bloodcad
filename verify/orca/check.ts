@@ -345,14 +345,13 @@ const given = process.argv.slice(2);
 if (given.length) {
   for (const path of given) {
     const name = basename(path);
-    let notes: string[] = [];
-    await check(`${name}: every part has its name, size, place and filament, and slices`, async () => {
-      const sliced = await open(path);
-      notes = advice(sliced);
-      return partProblems(readParts(path), sliced.project);
-    });
-    await check(`${name}: every body is printed in its filament, with "Classic" walls`, () => slotProblems(path));
-    for (const note of notes) console.log(`note ${name}: ${note}`);
+    const opened = open(path);
+    // both slice the file, so they run at the same time
+    await Promise.all([
+      check(`${name}: every part has its name, size, place and filament, and slices`, async () => partProblems(readParts(path), (await opened).project)),
+      check(`${name}: every body is printed in its filament, with "Classic" walls`, () => slotProblems(path)),
+    ]);
+    for (const note of await opened.then(advice, () => [])) console.log(`note ${name}: ${note}`);
   }
 } else {
   const plain = open(write("plain", sample));
