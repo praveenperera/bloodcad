@@ -812,9 +812,13 @@ mybox, each dimension at the ends of its range
   ok   width=250: 23 checks passed
 ...
   12 builds: 12 passed
+  ok   width=20 depth=20 height=10 wall=0.8: 23 checks passed
+  ok   width=250 depth=125 height=200 wall=5: 23 checks passed
+  together: all 48 pairs of ends in 9 builds
+  Values between the ends, and three or more ends together, can still go wrong
 ```
 
-It moves one dimension at a time. Numbers go to their smallest and largest value, and switches, fits and choices through
+It first moves one dimension at a time. Numbers go to their smallest and largest value, and switches, fits and choices through
 all of theirs. Texts and files stay as they are. The others keep their defaults, or what `NAME=VALUE`, `--file` and
 `--variant` give them.
 
@@ -825,12 +829,27 @@ all of theirs. Texts and files stay as they are. The others keep their defaults,
 | `FAIL` | A check fails, or a step gives no shape. Repair the model, or make the range smaller |
 | `no` | The model refuses the size with `kit.bad_combination`. That is an answer, so it is no failure |
 
+Then it moves them together: all numbers at their smallest, all at their largest, and after that every pair of ends of two
+dimensions. Many pairs share one build, so the 48 above need only 9. Ends that fail alone are left out until you repair
+them. One that the model refuses alone is tried too, as it may be fine beside another one. You see a line for all low and
+all high, and for what goes wrong:
+
+```
+  FAIL wall=3 slot=3 rib=3: rib: nothing to stand on
+  no   wall=3 slot=1: refused, slot: no room
+```
+
+Such a line names the fewest dimensions that it takes, as long as builds are left to find them, and you can give them to
+`check` as they are. The last lines say how many of the pairs were tried. The limit is 40 builds. `--builds 80` raises it, and
+`--builds 0` moves one dimension at a time only.
+
 The exit status is 1 if there is a `FAIL`. With `--json`, the report has the format `kit-ends` and lists the `ends`, each with
 its `dimension`, `value`, `result` (`passed`, `failed` or `refused`), the `problem` if there is no object, and the `checks` that did
-not pass. The first one has no `dimension`: there, all of them have the values under `dimensions`.
+not pass. The first one has no `dimension`: there, all of them have the values under `dimensions`. Under `together` are the
+`builds`, the `pairs`, the `pairs_tried`, and as `sets` the lines from above, each with its `dimensions`.
 
-Two sizes that only fail together stay unseen, because six dimensions already have 64 combinations of their
-ends. Put the ones that matter, such as the widest box with the thinnest wall, into a [file with variants](#variants).
+Three sizes that only fail together can stay unseen, and so can a value between the ends. Put the ones that matter, such as
+the widest box with the thinnest wall and the most holes, into a [file with variants](#variants).
 
 ## The report
 

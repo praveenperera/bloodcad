@@ -13,18 +13,21 @@ test "check --ends tells good, refused and broken ends apart" {
     provide { std.sys.MemFs, std.sys.Stdio.Capture, std.tasks.PoolTasks, BuildShelf } {
         let (status, told) = tried([])?
         assert status == 1
-        let lines = [l.clone() for l in told.split("\n") if l.contains("=") && !l.contains("Only one")]
-        std.test.assert_eq("ends", std.text.join([l[0..l.find(":") catch { std.NotFound {} => 0 }].clone() for l in lines], "\n"), "  ok   width=20\n  FAIL width=300\n  FAIL lean=-45\n  FAIL lean=45\n  ok   holes=0\n  no   holes=8\n  ok   legs=off")
+        let lines = [l.clone() for l in told.split("\n") if l.contains("=")]
+        std.test.assert_eq("ends", std.text.join([l[0..l.find(":") catch { std.NotFound {} => 0 }].clone() for l in lines], "\n"), "  ok   width=20\n  FAIL width=300\n  FAIL lean=-45\n  FAIL lean=45\n  ok   holes=0\n  no   holes=8\n  ok   legs=off\n  ok   width=20 holes=0")
         assert told.contains("  ok   as given: ") && told.contains("  no   holes=8: refused, holes: each takes 10 mm of the width\n")
         assert told.contains("       FAIL bed plate: 22 mm ") && told.contains("  8 builds: 4 passed, 1 refused by the model, which is no failure, 3 failed\n")
+        assert told.contains("  together: all 5 pairs of ends in 4 builds\n")
 
         // with room for all holes and a leg that nobody cuts, no end is left that fails
         std.sys.Fs.write("values.json", std.bytes.of_str("{\"dimensions\": {\"width\": 90}, \"variants\": {\"small\": {\"holes\": 1}, \"wide\": {\"legs\": \"off\"}}}"))?
         let (_, wide) = tried(["--file", "values.json", "--variant", "wide"])?
         assert wide.contains("  ok   holes=8: ") && wide.contains("  ok   lean=45: ") && wide.contains("  ok   legs=on: ") && wide.contains(", 1 failed\n")
+        assert wide.contains("  no   width=20 holes=8: refused") && wide.contains("  FAIL lean=45 legs=on: leg") && wide.contains(", 1 combination refused by the model, which is no failure, 2 combinations failed\n")
         // an end where a dimension stands already is not built twice
         assert !tried(["width=20", "legs=off"])?.1.contains(" width=20:")
         assert run<Shelf>(["check", "--ends", "--file", "values.json"])? == 2 && run<Shelf>(["export", "--ends", "--out", "out"])? == 2
+        assert run<Shelf>(["check", "--builds", "9"])? == 2 && run<Shelf>(["check", "--ends", "--builds", "few"])? == 2
         // values that already give nothing are the error that `check` has
         assert tried(["holes=8"])?.0 == 2
     }
@@ -41,6 +44,9 @@ test "check --ends --json has every end with its value and what is wrong" {
         assert wide.dimension == .Some("width") && wide.result == "failed" && wide.checks.len() == 1 && wide.checks[0].check == "bed" && wide.checks[0].measured == .Some(22.0)
         assert crowded.dimension == .Some("holes") && crowded.result == "refused" && crowded.checks.is_empty()
         assert (if crowded.problem is .Some(p) { p.kind.clone() } else { "" }) == "bad-combination"
+        assert file.together.pairs == 13 && file.together.pairs_tried == 13
+        let bad = [s.clone() for s in file.together.sets if s.result == "failed"]
+        assert bad.len() == 2 && bad[0].dimensions.len() == 2 && bad[0].dimensions[0].name == "lean" && bad[0].dimensions[1].name == "legs" && (bad[0].problem is .Some(_))
     }
 }
 
@@ -71,10 +77,63 @@ test "check --ends says as above only for the same words" {
     provide { std.sys.MemFs, std.sys.Stdio.Capture, std.tasks.PoolTasks, BuildReaching } {
         assert run<Reaching>(["check", "--ends"])? == 0
         let lines = [l.clone() for l in std.sys.Stdio.CaptureControl.stdout_text()?.split("\n") if l.contains("WARN foot thing: ")]
-        // as given, the longest arm, another block that changes nothing for the post, and an arm to the other side
-        assert lines.len() == 4 && lines[0].contains("That is tall for its foot")
+        // as given, the longest arm, another block that changes nothing for the post, an arm to the other side, and all high
+        assert lines.len() == 5 && lines[0].contains("That is tall for its foot")
         assert lines[1].contains(" degrees ") && lines[1].contains("The weight of the part is beside its foot") && !lines[1].contains("as above")
         assert lines[2].contains(" mm ") && lines[2].ends_with(", as above")
+        assert lines[4].contains("The weight of the part is beside its foot") && !lines[4].contains("as above")
         assert lines[3].contains("That is tall for its foot") && !lines[3].contains("as above")
+    }
+}
+
+/// Five sizes that are all good alone, a rod that is only good with a short throw, and what goes wrong with two or three of them
+@derive(Copy) struct Clashing { wall: f64, slot: f64, rib: u64, lid: bool, throw: f64, rod: f64 }
+impl Model for Clashing {
+    fn id() -> str { "clashing" }
+    fn about() -> str { "sizes that do not go together" }
+    fn sizes(mut d: Dimensions) -> Clashing {
+        Clashing {
+            wall: d.length("wall", .{ default: 2.0, min: 1.0, max: 3.0, about: "of the box" }),
+            slot: d.length("slot", .{ default: 2.0, min: 1.0, max: 3.0, about: "in it" }),
+            rib: d.count("rib", .{ default: 2, min: 1, max: 3, about: "ribs" }),
+            lid: d.switch("lid", .{ default: true, about: "with a lid" }),
+            throw: d.length("throw", .{ default: 2.0, min: 1.0, max: 3.0, about: "of the crank" }),
+            rod: d.length("rod", .{ default: 5.0, min: 3.0, max: 6.0, about: "of the crank" }),
+        }
+    }
+}
+layer BuildClashing: Builder {
+    fn build(chosen: Chosen, printer: Printer) -> Design fails { Error, cad.ShapeError } {
+        let c = chosen.read<Clashing>()?
+        if c.rod < 2.0 * c.throw { fail bad_combination("rod", "too short for the throw") }
+        if c.wall == 3.0 && c.slot == 1.0 { fail bad_combination("slot", "no room") }
+        if c.rib == 3 && c.wall == 3.0 && c.slot == 3.0 { fail no_shape("rib", "nothing to stand on") }
+        let d = Design.new(printer)
+        let _ = d.part("thing", cad.box(10.0, 10.0, 10.0, .Corner(cad.v3(0.0, 0.0, 0.0)))?)?
+        d
+    }
+}
+
+test "check --ends tries sizes together and names the fewest that go wrong" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.tasks.PoolTasks, BuildClashing } {
+        assert run<Clashing>(["check", "--ends"])? == 1
+        let told = std.sys.Stdio.CaptureControl.stdout_text()?
+        let lines = [l.clone() for l in told.split("\n") if l.contains("=")]
+        assert lines.contains("  no   rod=3: refused, rod: too short for the throw")
+        // all low is good with the short rod, and all high needs only three of its five to fail
+        assert lines.any { l => l.starts_with("  ok   wall=1 slot=1 rib=1 throw=1 rod=3: ") } 
+        assert lines.contains("  no   wall=3 slot=1: refused, slot: no room")
+        assert told.contains("  FAIL wall=3 slot=3 rib=3: rib: nothing to stand on")
+        assert told.contains(" pairs of ends in ") && told.contains(", 1 combination refused by the model, which is no failure, 1 combination failed\n")
+        assert told.contains("  together: all 50 pairs")
+
+        // the limit holds, and the line says what is left
+        std.sys.Stdio.CaptureControl.clear_stdout()
+        assert run<Clashing>(["check", "--ends", "--builds", "3"])? == 1
+        let few = std.sys.Stdio.CaptureControl.stdout_text()?
+        assert few.contains(" of 50 pairs of ends in 3 builds") && few.contains(". `--builds 6` tries more\n")
+        std.sys.Stdio.CaptureControl.clear_stdout()
+        assert run<Clashing>(["check", "--ends", "--builds", "0"])? == 0
+        assert std.sys.Stdio.CaptureControl.stdout_text()?.contains("  Only one dimension moves at a time. ")
     }
 }
