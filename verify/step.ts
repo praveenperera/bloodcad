@@ -17,12 +17,14 @@ export async function readStep(bytes: Buffer) {
 
 /** Lists how a STEP file differs from the triangles of the same solids */
 export async function compareStep(step: Buffer, stls: Buffer[]): Promise<{ problems: string[]; facts: string }> {
-  const got = await readStep(step), mesh = inspect(stls.flatMap(readStl)), problems: string[] = [];
+  const got = await readStep(step), parts = stls.map(readStl), mesh = inspect(parts.flat()), problems: string[] = [];
+  // counted file by file, as parts that touch would hang together
+  const bodies = parts.reduce((sum, part) => sum + inspect(part).bodies, 0);
   // an STL file rounds its places to 24 bits, so that much is no fault of the other file
   const far = Math.max(...mesh.box.map(Math.abs)), grain = far / 2 ** 23 + 2e-6;
   if (!got.valid) problems.push("Open CASCADE finds it invalid");
   // a tiny hollow that became a solid of its own changes no other number enough
-  if (got.solids.length !== mesh.bodies) problems.push(`it has ${got.solids.length} solids, expected ${mesh.bodies}`);
+  if (got.solids.length !== bodies) problems.push(`it has ${got.solids.length} solids, expected ${bodies}`);
   if (!(Math.abs(got.volume - mesh.volume) <= grain * mesh.area)) problems.push(`its volume is ${got.volume}, expected ${mesh.volume}`);
   if (!(Math.abs(got.area - mesh.area) <= 1e-6 * mesh.area + 1e-6)) problems.push(`its area is ${got.area}, expected ${mesh.area}`);
   // the box of Open CASCADE has a margin of its tolerance on every side

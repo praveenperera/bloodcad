@@ -578,4 +578,10 @@ describe("the check of STEP files", () => {
     // it changes volume and area by less than an STL file rounds
     assert.deepEqual(await problems(plate, box(0.001, 0.001, 0.001, { at: [5, 5, 5] })), ["it has 2 solids, expected 1"]);
   });
+
+  test("counts solids that touch one by one", async () => {
+    const shapes = [box(10, 10, 10), box(10, 10, 10, { at: [10, 0, 0] })];
+    const stls = await Promise.all(shapes.map(async (shape) => Buffer.from(await unwrap(exportSTL(shape, { binary: true })).arrayBuffer())));
+    assert.deepEqual((await compareStep(Buffer.from(unwrap(exportSTEPConfigured(shapes.map((shape) => ({ shape }))))), stls)).problems, []);
+  });
 });
