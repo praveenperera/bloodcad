@@ -1,0 +1,69 @@
+namespace kit
+
+/// How the part of a one-part design lies, or why it is refused
+fn laid(solid: cad.Solid, options: PartOptions) -> cad.Solid fails { Error, cad.ShapeError } {
+    let d = Design.new(Printer.unmeasured())
+    let _ = d.part("part", solid, options)?
+    d.pieces[0].lying.clone()
+}
+
+fn bed_refusal(solid: cad.Solid, options: PartOptions) -> str {
+    try { let _ = laid(solid, options)?; "built" } catch {
+        Error { kind, reason, .. } => "${kind.name()}: $reason"
+        e => "cad.$e"
+    }
+}
+
+test "a named face goes to the bed, whichever way it looks" {
+    let block = cad.box(10.0, 20.0, 30.0)?.named("block")?
+    let block = cad.cut(block, cad.box(4.0, 40.0, 2.0, .Center(cad.v3(5.0, 10.0, 30.0)))?.named("slot")?)?
+    let name = cad.feature("block")
+    // the face on the bed is as large as it was, less its slot, and the part stands on the side across
+    for (face, area, height) in [
+        (name.start(), 200.0f64, 30.0f64), (name.end(), 120.0, 30.0), (name.side(0, 4), 296.0, 20.0), (name.side(1, 4), 600.0, 10.0),
+        (name.side(2, 4), 296.0, 20.0), (name.side(3, 4), 600.0, 10.0),
+    ] {
+        // the start of the part may lean, and the place where it was modeled does not matter
+        for lean in [0.0f64, 37.0, 180.0] {
+            let s = block.moved(cad.Affine.turn_y(lean).then(cad.Affine.turn_x(lean / 3.0)).then(cad.Affine.shift(cad.v3(5.0, -7.0, 40.0))))?
+            let down = laid(s, .{ bed: .Some(face.clone()) })?
+            assert down.bounds().low.z.abs() < 1e-9 && (down.bounds().size().z - height).abs() < 1e-9
+            let cad.Surface.Flat { through, outward } = down.named_surface(face)? else { assert false; return }
+            assert through.z.abs() < 1e-9 && (outward.vector().z + 1.0).abs() < 1e-12
+            assert (down.bed_contact() - area).abs() < 1e-6
+        }
+    }
+}
+
+test "a bed that cannot be is refused" {
+    let foot = cad.box(10.0, 10.0, 5.0)?.named("foot")?
+    let bar = cad.cylinder(3.0, 8.0, .{ at: cad.v3(5.0, 5.0, -4.0) })?.named("bar")?
+    let part = cad.union(foot, bar)?
+    assert bed_refusal(part, .{ bed: .Some(cad.feature("foot").start()) }) == "no-shape: the part reaches 4.00 mm below the face for the bed, foot start"
+    assert bed_refusal(part, .{ bed: .Some(cad.feature("bar").side(0, 1)) }) == "no-shape: the face for the bed, bar side 0 of 1, is not flat"
+    assert bed_refusal(part, .{ bed: .Some(cad.feature("feet")) }).contains("no face for the bed: cad.FaceNameError.Unknown")
+    assert bed_refusal(part, .{ bed: .Some(cad.feature("bar").start()), print: cad.Affine.turn_x(90.0) }).starts_with("bad-model: give `print` or `bed`")
+    assert bed_refusal(part, .{ bed: .Some(cad.feature("bar").start()) }) == "built"
+}
+
+test "a named face of one body lays all bodies of a part on the bed, each in its filament" {
+    let plate = cad.box(40.0, 20.0, 3.0, .Corner(cad.ORIGIN))?.named("plate")?
+    let tool = cad.box(20.0, 4.0, 1.0, .Corner(cad.v3(10.0, 8.0, 2.2)))?
+    let letters = cad.box(20.0, 4.0, 0.8, .Corner(cad.v3(10.0, 8.0, 2.2)))?.named("letters")?
+    let bodies = [Body.new("plate", cad.cut(plate, tool)?, .Some(filament(1, "white", cad.Color { red: 240, green: 240, blue: 240 })?)), Body.new("letters", letters, .Some(filament(2, "blue", cad.Color { red: 30, green: 80, blue: 180 })?))]
+    for relief in [Relief.No, .By(0.3)] {
+        let d = Design.new(Printer.unmeasured())
+        let _ = d.part_of_bodies("sign", bodies, .{ bed: .Some(cad.feature("plate").end()), relief })?
+        let p = d.pieces[0].clone()
+        // the letters looked up, and are in the first layers now
+        assert (p.lying.bounds().size().z - 3.0).abs() < 1e-9 && p.lying.bounds().low.z.abs() < 1e-9
+        let low = p.bodies[1].shape.solid().bounds()
+        assert low.low.z.abs() < 1e-9 && (low.high.z - 0.8).abs() < 1e-9 && p.bodies[0].slots() == [1] && p.bodies[1].slots() == [2]
+        // the finished object stays as it was modeled
+        assert (p.placed.bounds().high.z - 3.0).abs() < 1e-9 && (relief is .No) == ((p.placed.volume() - 2400.0).abs() < 1e-6)
+    }
+    let d = Design.new(Printer.unmeasured())
+    let refused: Option<PartName> = try d.part_of_bodies("sign", bodies, .{ bed: .Some(cad.feature("stand").end()) })
+    assert refused.is_none()
+    assert d.pieces.is_empty() && d.slots.all.is_empty()
+}

@@ -120,7 +120,7 @@ fn gap2_to(edges: [(cad.V2, cad.V2)], p: cad.V2, enough: f64) -> f64 {
 fn Touch.circles(t: Touch) -> Vec<Circle> {
     let out: Vec<Circle> = []
     let length: f64 = 0.0
-    for (a, b) in t.edges { length += b.minus(a).len() }
+    for (a, b) in t.edges { length += a.distance_to(b) }
     let step = (length / 400.0).max(0.25)
     for (a, b) in t.edges {
         let side = b.minus(a)
@@ -338,8 +338,8 @@ fn spread(places: [cad.V2], count: u64, apart: f64) -> Vec<cad.V2> {
         let best = (places[0], -std.f64.INFINITY)
         for p in places {
             let far = std.f64.INFINITY
-            for q in out { far = far.min(p.minus(q).len()) }
-            if out.is_empty() { far = if count == 1 { -p.minus(middle).len() } else { p.minus(middle).len() } }
+            for q in out { far = far.min(p.distance_to(q)) }
+            if out.is_empty() { far = if count == 1 { -p.distance_to(middle) } else { p.distance_to(middle) } }
             // a hair more is rounding, and must not change the choice
             if far > best.1 + 1e-6 { best = (p, far) }
         }

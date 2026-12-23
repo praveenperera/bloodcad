@@ -214,7 +214,6 @@ test "a movement that says too little or the wrong things is refused" {
     let abroad = sweep.clone()
     abroad.holds(parts[0])?
     assert not_moving(bare, abroad) == "sweep: the design has no part \"arm\""
-    assert refusal_of(try design.clearance(parts[0].body_at(cad.ORIGIN), parts[1], .Snug)).contains("between whole parts")
     sweep.holds(parts[0])?
     design.moves(sweep)?
     assert not_moving(design, sweep).contains("two movements")

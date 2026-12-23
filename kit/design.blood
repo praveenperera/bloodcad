@@ -8,6 +8,9 @@ pub struct PartOptions {
     /// Turns the part from the way it was modeled to the way it prints. Its height does not matter, since the
     /// lowest point always goes to the bed
     pub print: cad.Affine = cad.Affine.identity()
+    /// The flat face that lies on the bed, by its name from `cad.Solid.named`, in place of `print`. Nothing of the part may
+    /// reach below it
+    pub bed: Option<cad.FaceName> = .None
     /// Moves the part from where it was modeled to its place in the finished object
     pub place: cad.Affine = cad.Affine.identity()
     /// Where the origin of the part goes on its plate, seen from the middle of the bed. It is on plate 1, unless
@@ -16,6 +19,8 @@ pub struct PartOptions {
     /// How many separate pieces the part has. Bodies of `part_of_bodies` that lie on each other are one, so a plate with
     /// letters on it has 1
     pub bodies: u64 = 1
+    /// The least gap between those bodies. The class `.Press` is not for them, as they print together
+    pub body_gap: Fit = .Sliding
     /// The least area on the bed in mm2. Less than this fails
     pub least_contact: f64 = 10.0
     /// The largest area that hangs over in mm2. More than this fails. Without a limit, more than
@@ -48,7 +53,7 @@ pub struct PartName { priv id: str, priv body: Option<cad.V3> = .None }
 
 /// One body of a part that prints in place, such as a leaf of a hinge, for a `Movement`
 ///
-/// `inside` is a point in that body, where the part goes in the finished object
+/// `inside` is a point 0.001 mm or deeper in that body, where the part goes in the finished object
 pub fn PartName.body_at(p: PartName, inside: cad.V3) -> PartName { PartName { id: p.id.clone(), body: .Some(inside) } }
 
 /// A part, already turned the way it prints
@@ -73,6 +78,7 @@ struct Piece {
     home: Home
     /// How many pieces it should have
     pieces: u64
+    body_gap: Fit
     least_contact: f64
     most_overhang: Option<f64>
     most_mid_air: Option<u64>
@@ -96,18 +102,20 @@ struct Look { whole: Vec<Option<cad.Color>>, placed: Vec<Option<cad.Color>> }
 /// A wanted gap between two parts of the finished object
 ///
 /// Below zero, the parts are pressed together and overlap by that much
-struct Clearance { first: str, second: str, gap: f64, within: f64, pull: cad.V3, fit: Fit, allowance: f64 }
+struct Clearance { first: PartName, second: PartName, gap: f64, within: f64, pull: cad.V3, fit: Fit, allowance: f64 }
 
+/// Whether it is about these two parts, whole or a body of each
+fn Clearance.is_between(c: Clearance, a: str, b: str) -> bool { c.first.id == a && c.second.id == b || c.first.id == b && c.second.id == a }
 fn Clearance.is_pressed(c: Clearance) -> bool { c.gap <= 0.0 || c.fit == .Press }
 
 /// Named parts, and how they fit
 ///
 /// Files list the parts by plate, and then in the order of the calls to `part`. Keep that order when sizes
 /// change, and put a part that a switch turns off after all others, or on a `plate` behind them
-pub struct Design { priv printer: Printer, priv pieces: Vec<Piece>, priv clearances: Vec<Clearance>, priv movements: Vec<Movement>, priv extra: Vec<Check>, priv slots: Slots }
+pub struct Design { priv printer: Printer, priv pieces: Vec<Piece>, priv clearances: Vec<Clearance>, priv movements: Vec<Movement>, priv plays: Vec<PlayLimit>, priv extra: Vec<Check>, priv slots: Slots }
 
 /// A design without parts, for the printer that `Builder.build` gets
-pub fn Design.new(printer: Printer) -> Design { Design { printer: printer.clone(), pieces: [], clearances: [], movements: [], extra: [], slots: Slots { all: [] } } }
+pub fn Design.new(printer: Printer) -> Design { Design { printer: printer.clone(), pieces: [], clearances: [], movements: [], plays: [], extra: [], slots: Slots { all: [] } } }
 
 /// Adds a part
 ///
@@ -133,12 +141,17 @@ fn Design.add(mut d: Design, id: str, bodies: [Body], options: PartOptions) -> P
     if options.bodies == 0 || !(options.least_contact >= 0.0) || options.most_overhang is .Some(most) && !(most >= 0.0) {
         fail problem(.BadModel, id, "it has a limit below zero, or no bodies")
     }
-    for map in [options.print, options.place] {
-        let _ = pose(map) catch { print.Error { .. } => fail problem(.BadModel, id, "`print` and `place` may only turn and move. To mirror or stretch, use `Solid.moved` first") }
-    }
+    let apart = d.printer.gap(options.body_gap)
+    if options.body_gap == .Press || !(apart >= 0.0 && apart <= cad.REACH) { fail problem(.BadModel, id, "`body_gap` is 0 or more, and not `.Press`, since bodies that print together have to come apart") }
+    if options.bed.is_some() && !leaves_all(options.print) { fail problem(.BadModel, id, "give `print` or `bed`, as each says which way the part prints") }
     let slots = d.slots.with(id, bodies)?
     // joined before any turn, after which faces in one plane would only nearly be so
     let model = Joined.of(id, bodies)?
+    // the rest of the way knows only `print`, so no step can forget the bed
+    let options = if options.bed is .Some(name) { PartOptions { print: laid_on(id, model.solid, name)?, bed: .None, ..options.clone() } } else { options.clone() }
+    for map in [options.print, options.place] {
+        let _ = pose(map) catch { print.Error { .. } => fail problem(.BadModel, id, "`print` and `place` may only turn and move. To mirror or stretch, use `Solid.moved` first") }
+    }
     let turned = model.solid.moved(options.print)?
     let drop = cad.Affine.shift(cad.v3(0.0, 0.0, -turned.bounds().low.z))
     let whole = turned.moved(drop)?
@@ -183,7 +196,7 @@ fn Design.add(mut d: Design, id: str, bodies: [Body], options: PartOptions) -> P
     d.pieces.push(Piece {
         id: id.clone(), bodies: on_bed, look: Look { whole: model.colors.clone(), placed: colors }, whole, relief, to_bed,
         lying, placed, assemble,
-        home, pieces: options.bodies,
+        home, pieces: options.bodies, body_gap: options.body_gap,
         least_contact: options.least_contact, most_overhang: options.most_overhang, most_mid_air: options.most_mid_air,
     })
     PartName { id: id.clone() }
@@ -193,16 +206,21 @@ fn Design.has(d: Design, id: str) -> bool { d.pieces.any { p => p.id == id } }
 /// Asks for a gap between two parts of the finished object, measured as the shortest distance
 ///
 /// The gap is that of the printer for a class such as `.Sliding`, or a number as in `.Gap(0.2)`. Parts with the
-/// class `.Press` or a gap below zero may overlap by that much, but nowhere deeper
+/// class `.Press` or a gap below zero may overlap by that much, but nowhere deeper. To measure between two bodies of one part
+/// that prints in place, name both with `PartName.body_at`
 pub fn Design.clearance(mut d: Design, first: PartName, second: PartName, fit: Fit, options: ClearanceOptions = ClearanceOptions {})
 fails { Error } {
     let gap = d.printer.gap(fit)
-    let names = "${first.id}, ${second.id}"
-    if first.id == second.id || !d.has(first.id) || !d.has(second.id) { fail problem(.BadModel, names, "a clearance is between two different parts of one design") }
-    if first.body.is_some() || second.body.is_some() { fail problem(.BadModel, names, "a clearance is between whole parts, not between bodies of them. A movement can ask for a gap between bodies") }
+    let names = "${first.told()}, ${second.told()}"
+    if !d.has(first.id) || !d.has(second.id) || first.id == second.id && (first.body.is_none() || second.body.is_none()) {
+        fail problem(.BadModel, names, "a clearance is between two different parts of one design, or two bodies of a part, which `body_at` names")
+    }
+    for n in [first.clone(), second.clone()] { if d.misnamed(n) is .Some(why) { fail problem(.BadModel, names, why) } }
+    if first.id == second.id && d.bodies_named(first).any({ b => b.is_named(second) }) { fail problem(.BadModel, names, "both points are in the same body") }
     if !(gap.abs() <= cad.REACH && options.within >= 0.0 && options.pull.in_reach()) { fail problem(.BadModel, names, "its clearance has a number that is out of reach") }
     let allowance = if options.hole { d.printer.hole(0.0) / 2.0 } else { 0.0 }
-    let c = Clearance { first: first.id.clone(), second: second.id.clone(), gap: gap + allowance, within: options.within, pull: options.pull, fit, allowance }
+    let c = Clearance { first: first.clone(), second: second.clone(), gap: gap + allowance, within: options.within, pull: options.pull, fit, allowance }
+    if c.is_pressed() && (first.body.is_some() || second.body.is_some()) { fail problem(.BadModel, names, "a press fit is between whole parts, not between bodies of them") }
     if !c.is_pressed() && c.within >= c.gap { fail problem(.BadModel, names, "a clearance of ${plain(c.gap)} mm may only be off by less than that") }
     d.clearances.push(c)
 }

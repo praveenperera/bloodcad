@@ -38,10 +38,10 @@ enum Resting {
     Refused(str)
 }
 
-fn Mover.is_named(b: Mover, name: PartName) -> bool { b.id == name.id && (if name.body is .Some(at) { holds_point(b.solid, at) } else { true }) }
+fn Mover.is_named(b: Mover, name: PartName) -> bool { b.id == name.id && (if name.body is .Some(at) { b.solid.contains(at) } else { true }) }
 
-/// Every body on its own. What the model says of a whole part counts for all its bodies, unless it names one of them
-fn movers_of(pieces: [Piece], m: Movement) -> Vec<Mover> {
+/// Every body on its own, standing still
+fn loose_bodies(pieces: [Piece]) -> Vec<Mover> {
     let out: Vec<Mover> = []
     for p in pieces {
         let bodies = p.placed.bodies()
@@ -49,13 +49,27 @@ fn movers_of(pieces: [Piece], m: Movement) -> Vec<Mover> {
         for body in bodies {
             let at = body.bounds().center()
             let label = if bodies.len() == 1 { p.id.clone() } else { "${p.id} body ${out.len() - before + 1} around (${plain(settled(at.x))}, ${plain(settled(at.y))}, ${plain(settled(at.z))})" }
-            let b = Mover { label, id: p.id.clone(), solid: body.clone(), track: .Moves([]), moves: false, held: false }
-            for is_body in [false, true] { for f in m.followers {
-                if f.name.body.is_some() == is_body && b.is_named(f.name) { b.track = f.track.clone(); b.moves = true }
-            } }
-            b.held = m.held.any({ n => b.is_named(n) })
-            out.push(b)
+            out.push(Mover { label, id: p.id.clone(), solid: body.clone(), track: .Moves([]), moves: false, held: false })
         }
+    }
+    out
+}
+
+/// The bodies that a name stands for, one unless it is a whole part
+fn Design.bodies_named(d: Design, n: PartName) -> Vec<Mover> {
+    let own = [p.clone() for p in d.pieces if p.id == n.id]
+    let all = loose_bodies(own)
+    [b.clone() for b in all if b.is_named(n)]
+}
+
+/// The bodies with their moves. What the model says of a whole part counts for all its bodies, unless it names one of them
+fn movers_of(pieces: [Piece], m: Movement) -> Vec<Mover> {
+    let out = loose_bodies(pieces)
+    for b in mut out {
+        for is_body in [false, true] { for f in m.followers {
+            if f.name.body.is_some() == is_body && b.is_named(f.name) { b.track = f.track.clone(); b.moves = true }
+        } }
+        b.held = m.held.any({ n => b.is_named(n) })
     }
     out
 }
@@ -72,7 +86,7 @@ fn Movement.shown(m: Movement, all: [Mover]) -> Vec<(f64, str)> {
 fn Mover.is_elsewhere(b: Mover, value: f64) -> bool {
     if !b.moves { return false }
     let .Some(there) = (try b.at(value)).ok() else { return true }
-    for i in 0..there.points().len() { if there.points()[i].minus(b.solid.points()[i]).len() > 0.01 { return true } }
+    for i in 0..there.points().len() { if there.points()[i].distance_to(b.solid.points()[i]) > 0.01 { return true } }
     false
 }
 /// The body at a value of the drive
@@ -100,7 +114,7 @@ fn is_pair(list: [(PartName, PartName)], a: Mover, b: Mover) -> bool {
 fn Design.is_pressed(d: Design, a: Mover, b: Mover) -> bool {
     d.clearances.any { c =>
         // parts with a gap of 0 may only lie on each other
-        if !(c.fit == .Press || c.gap < 0.0) || !(c.first == a.id && c.second == b.id || c.first == b.id && c.second == a.id) { false }
+        if !(c.fit == .Press || c.gap < 0.0) || !c.is_between(a.id, b.id) { false }
         else if cad.fit(a.solid, b.solid) is .Apart(gap) { gap <= c.gap + c.within } else { true }
     }
 }
@@ -113,7 +127,7 @@ fn Design.ties(d: Design, m: Movement, all: [Mover]) -> Vec<Tie> {
             else if d.is_pressed(a, b) { .Joined } else { .Never }
         let deep = TOUCHING_DEPTH
         // a press fit that slips overlaps by as much as the model says
-        for c in d.clearances { if c.first == a.id && c.second == b.id || c.first == b.id && c.second == a.id { deep = deep.max(c.within - c.gap) } }
+        for c in d.clearances { if c.is_between(a.id, b.id) { deep = deep.max(c.within - c.gap) } }
         out.push(Tie { first: i, second: j, contact, deep })
     } }
     out

@@ -187,6 +187,13 @@ file: 8,839 were right, and 135 seeds gave no drawing. The other 26 were refused
 `AreasMeet`. In 24 of them two areas lie closer than 0.02 mm, or an outline has a notch
 with no angle at its tip. The other two are one frame of 0.1 mm that could have worked.
 
+`stress outlines` lofts random drawings on planes turned any way. Half of them go to a smaller
+copy that is drawn from other corners, the other way around, with its holes in another order
+or on a plane that looks back, which has to give an exact frustum. The others go from a star to
+another star, an ellipse or a rounded rectangle. There the volume has to be that of walls the
+test makes itself, after it has tried 1,440 turns for the shortest. In `stress outlines all
+10000 5000` all of the 9,431 pairs that could be drawn were right and had a clean file.
+
 ## Limits
 
 - **Curves are facets.** The default is within 0.01 mm. There are no exact

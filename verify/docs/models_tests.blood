@@ -96,21 +96,13 @@ fn spinner() -> cad.Solid fails { cad.ShapeError } {
     cad.Solid.group(cad.revolve(cad.Profile.new(pin)?)?, [cad.revolve(cad.Profile.new(wheel)?)?])?
 }
 
-/// The smallest gap between any two bodies of a part
-fn smallest_gap(part: cad.Solid) -> f64 {
-    let bodies = part.bodies()
-    let least = std.f64.INFINITY
-    for i in 0..bodies.len() { for j in 0..i { least = least.min(cad.closest_points(bodies[i], bodies[j]).distance) } }
-    least
-}
 
 test "a wheel and its pin print together and stay apart" {
     let design = kit.Design.new(kit.Printer.unmeasured())
-    let _ = design.part("spinner", spinner()?, .{ bodies: 2 })?
-    let made = spinner()?
+    let _ = design.part("spinner", spinner()?, .{ bodies: 2, body_gap: .Gap(0.3) })?
+    let bodies = spinner()?.bodies()
     // the wheel cannot fall off, and has 0.6 mm less at 45 degrees between itself and the pin
-    assert made.bodies().len() == 2 && (smallest_gap(made) - 0.6 * cad.sin_cos_degrees(45.0).0).abs() < 0.01
-    assert smallest_gap(cad.box(1.0, 1.0, 1.0)?) == std.f64.INFINITY
+    assert bodies.len() == 2 && (cad.closest_points(bodies[0], bodies[1]).distance - 0.6 * cad.sin_cos_degrees(45.0).0).abs() < 0.01
 }
 
 test "the leaves of a hinge that prints in one piece fold" {
@@ -123,6 +115,7 @@ test "the leaves of a hinge that prints in one piece fold" {
     for y in [-6.65f64, 6.65] { right = cad.union(right, cad.box(12.0, 2.7, 6.0, .Center(cad.v3(3.0, y, 5.0)))?)? }
     let design = kit.Design.new(kit.Printer.unmeasured())
     let hinge = design.part("hinge", cad.union(left, right)?, .{ bodies: 2 })?
+    design.clearance(hinge.body_at(cad.v3(-20.0, 0.0, 2.0)), hinge.body_at(cad.v3(20.0, 0.0, 2.0)), .Gap(0.3))?
     let folding = design.movement("folding", .Degrees(0.0, -45.0))?
     folding.holds(hinge.body_at(cad.v3(-20.0, 0.0, 2.0)))?
     folding.moves(hinge.body_at(cad.v3(20.0, 0.0, 2.0)), [.Turn { around: axis, ratio: 1.0 }])?
@@ -150,4 +143,22 @@ test "bodies and painted faces print in filaments of their own" {
     let top = tile.faces_at([cad.v3(0.0, 0.0, 3.0)])?
     let painted = tile.painted().with_color(cad.Color.hex("#F0F0F0")?).with_face_color(top, cad.Color.hex("#C01020")?)?
     let _ = design.part_of_bodies("tile", [kit.Body.painted("tile", painted, [white, red])])?
+}
+
+test "a lid is held by its screw and comes off without it" {
+    let design = kit.Design.new(kit.Printer.unmeasured())
+    // a post in the middle of the box takes the screw. The lid lies 0.2 mm above the rim, with 0.4 mm around its plug
+    let post = cad.cylinder(5.0, 15.0, .{ at: cad.v3(0.0, 0.0, 1.0) })?
+    let box = cad.union(cad.cut(cad.box(40.0, 30.0, 20.0, .Center(cad.v3(0.0, 0.0, 10.0)))?, cad.box(36.0, 26.0, 20.0, .Center(cad.v3(0.0, 0.0, 12.0)))?)?, post)?
+    let box = cad.cut(box, cad.cylinder(1.6, 20.0, .{ at: cad.v3(0.0, 0.0, 4.0) })?)?
+    let lid = cad.union(cad.box(40.0, 30.0, 3.0, .Center(cad.v3(0.0, 0.0, 21.7)))?, cad.box(35.2, 25.2, 6.0, .Center(cad.v3(0.0, 0.0, 19.0)))?)?
+    let lid = cad.cut(lid, cad.cylinder(2.0, 20.0, .{ at: cad.v3(0.0, 0.0, 10.0) })?)?
+    let screw = cad.union(cad.cylinder(1.6, 18.8, .{ at: cad.v3(0.0, 0.0, 5.0) })?, cad.cylinder(4.0, 2.0, .{ at: cad.v3(0.0, 0.0, 23.8) })?)?
+    let _ = design.part("box", box)?
+    let lid = design.part("lid", lid, .{ print: cad.Affine.turn_x(180.0) })?
+    let screw = design.part("screw", screw, .{ print: cad.Affine.turn_x(180.0) })?
+    // the lid is held by its screw, and comes off upward without it. To the side it shifts by 0.5 mm at most
+    design.play(lid, .Along(cad.Z_AXIS), .AtMost(1.0))?
+    design.play(lid, .Along(cad.Z_AXIS), .Free, without: [screw.clone()])?
+    design.play(lid, .Along(cad.X_AXIS), .Locked(0.5), without: [screw.clone()])?
 }

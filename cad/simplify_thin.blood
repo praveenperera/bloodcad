@@ -414,7 +414,8 @@ fn Thinning.solid(t: Thinning, g: Ground) -> Solid {
         let f = w.face[h / 3].index
         if surfaces[f] is .Flat { through, outward } && w.at(h).minus(through).dot(outward.v).abs() > SPECK { surfaces[f] = .Free }
     }
-    w.packed(surfaces)
+    // the outline of a face can move inward and make it smaller, which takes no named part away
+    w.packed(Faces { surfaces, names: g.solid.rows_now(), ..g.solid.faces.clone() }).with_names_measured()
 }
 
 /// Places where a new surface passes through itself or folds back, places where one of the surfaces is too far

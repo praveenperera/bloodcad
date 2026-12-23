@@ -333,8 +333,10 @@ twice, call `part` twice with the same solid, two ids, and a `place` for each. T
 | `place` | no move | Moves the part to its place in the finished object, for a part that is modeled somewhere else, or used twice |
 | `spot` | where there is room | `.Some(cad.v2(x, y))` puts the origin of the part there, from the middle of the bed. It is on plate 1 without a `plate` |
 | `bodies` | `1` | How many separate bodies the part has. A sign with letters on it has 1, also when they are `kit.Body` values |
+| `body_gap` | `.Sliding` | The least gap between those bodies, as a fit or as `.Gap(0.3)`. See [below](#parts-that-print-linked-in-one-piece) |
 | `least_contact` | `10.0` | The least area on the bed in mm² |
 | `most_overhang` | none | The largest overhang in mm². With this, more of it fails. Without, more than 1 mm² warns |
+| `bed` | none | The name of a flat face that lies on the bed, such as `.Some(cad.feature("lid").end())`, in place of `print`. [inspect.md](inspect.md#names) says how a face gets a name. Refused when a part of the solid reaches below it |
 | `most_mid_air` | none | How many places may start in the air. With this, more of them fail. Without, any one warns |
 | `relief` | `.No` | `.ByPrinter` makes the first layer narrower, by as much as the printer needs. `.By(0.2)` gives the number |
 | `filament` | slot 1 | What it prints with, see [Several filaments](#several-filaments) |
@@ -425,6 +427,9 @@ measured straight across the shared material from twelve places on each of its t
 face each other and close for round ones. In a corner where two pressed walls meet, the parts overlap a little deeper
 than the number says. It says nothing about the force that you need, or whether the part cracks.
 
+The bodies of a part that [prints in one piece](#parts-that-print-linked-in-one-piece) have a check of their own. A press fit is
+always between whole parts.
+
 `relief: .ByPrinter` in the options of a part makes its first layer narrower, since it spreads on the bed. The step goes
 around the outline and around every hole. The fits are measured after that, and a place that is too narrow for it is
 refused. Leave it out if your slicer does the same. The pictures leave the step out, since it is too small to see.
@@ -444,27 +449,35 @@ fn spinner() -> cad.Solid fails { cad.ShapeError } {
     ])?
     cad.Solid.group(cad.revolve(cad.Profile.new(pin)?)?, [cad.revolve(cad.Profile.new(wheel)?)?])?
 }
-
-/// The smallest gap between any two bodies of a part
-fn smallest_gap(part: cad.Solid) -> f64 {
-    let bodies = part.bodies()
-    let least = std.f64.INFINITY
-    for i in 0..bodies.len() { for j in 0..i { least = least.min(cad.closest_points(bodies[i], bodies[j]).distance) } }
-    least
-}
 ```
 
 ```blood
-let _ = design.part("spinner", spinner()?, .{ bodies: 2 })?
+let _ = design.part("spinner", spinner()?, .{ bodies: 2, body_gap: .Gap(0.3) })?
 ```
 
-- `Solid.group` refuses bodies that touch or overlap, and `check` counts them. `clearance` looks at whole
-  parts, so test the gap between bodies: `smallest_gap(made.solid("spinner")?) > 0.3`. For bodies that move against each
-  other, a [movement](#parts-that-move) with `.{ gap: 0.3 }` checks it all the way
+`check` then tells how close any two bodies come, and where. The text shows the closest two:
+
+```
+  ok   body-gap spinner body 1 around (0.005, 0, 5), spinner body 2 around (0.005, 0, 5): 0.4206 mm (must be at least 0.28) at (-5.392, 6.1097, 0.1487), where these bodies come closest
+```
+
+- `Solid.group` refuses bodies that touch or overlap
+- `body-gap` fails below the `body_gap` of the part, less 0.02 mm for the facets of curves. Without one, it wants the gap of a
+  `.Sliding` fit
+- `first-layer` warns when the spread of the first layer leaves less than 0.03 mm between two bodies. It gives the place, and
+  only warns, since many slicers narrow the first layer on their own. `relief: .ByPrinter` or a bevel on the bed opens the gap
+- For bodies that move against each other, a [movement](#parts-that-move) with `.{ gap: 0.3 }` checks the gap all the way
 - Leave 0.3 to 0.5 mm. Lying faces need more than upright ones, since the first line above a gap hangs down into it
 - Every body has to start on the bed, or on a support that you can still reach
 - `export` writes them as one file, `parts/spinner.stl`, and they keep their places in the slicer. `parts.json` lists
   `"pieces": 2` for it, so `check parts` refuses a file that has [another number](printing.md#check-a-folder)
+
+To ask for the exact gap of two bodies, name each with a point well inside of it, where the part goes in the finished object:
+
+```blood
+let hinge = design.part("hinge", cad.union(left, right)?, .{ bodies: 2 })?
+design.clearance(hinge.body_at(cad.v3(-20.0, 0.0, 2.0)), hinge.body_at(cad.v3(20.0, 0.0, 2.0)), .Gap(0.3))?
+```
 
 [joints.md](joints.md) has hinges, slides and ball joints that come like this.
 
@@ -536,6 +549,46 @@ What `rest` does not know:
 - Round parts have facets, which can lift a part by about 0.01 mm, and more where it rests on a steep side, such as a ball
   that hangs in a narrow ring. A finer `Tolerance` helps.
 
+### How far a part can go
+
+`design.play` slides or turns a part until another one stops it. Use it to say that a lid comes off, that a slider stays in its
+rail, or that a knob has a stop:
+
+```blood
+// the lid is held by its screw, and comes off upward without it. To the side it shifts by 0.5 mm at most
+design.play(lid, .Along(cad.Z_AXIS), .AtMost(1.0))?
+design.play(lid, .Along(cad.Z_AXIS), .Free, without: [screw.clone()])?
+design.play(lid, .Along(cad.X_AXIS), .Locked(0.5), without: [screw.clone()])?
+```
+
+`check` tells how far it goes, and what stops it where:
+
+```
+  ok   play lid: 0.6 mm (must be at most 1) towards +z, until it meets screw at (3.1734, 2.435, 23.8)
+  ok   play lid: 4 mm towards +z, and then it is free
+  ok   play lid: 0.4 mm (must be at most 0.5) towards +x, until it meets box at (18, 12.6, 16)
+  ok   play lid: 0.4 mm (must be at most 0.5) towards -x, until it meets box at (-18, 12.6, 20)
+```
+
+| Reach | The part |
+| --- | --- |
+| `.Free` | Is not stopped. A slide takes it out of the object, and a turn goes all around |
+| `.AtMost(1.0)` | Is stopped before it has gone farther than this |
+| `.AtLeast(90.0)` | Is not stopped before it has gone this far |
+| `.Locked(0.5)` | Goes no farther than this, neither this way nor back. That makes two checks |
+
+- `.Along(direction)` slides, and the reach is in mm. `.Around(axis)` turns counterclockwise as seen from the tip of the
+  axis, and the reach is in degrees. `cad.Z_AXIS.reversed()` goes the other way
+- `with: [knob.clone()]` names parts that go along, and `without` parts that were taken out before. All others are in the way.
+  A part that prints in one piece with others goes by its bodies, with `hinge.body_at(...)` as in a movement
+- The other parts stay where they are, and nothing sinks first. A part goes one way in a straight line or a circle: one that
+  has to be tilted or turned on its way out is not found to come free
+- A press fit from `clearance` holds: neither part goes anywhere without the other one in `with`
+- A part may touch others and slide along them, also those that it reaches on the way. One of them stops it when the two get
+  0.02 mm deep into each other anywhere. From the first contact on, the two are compared after every 0.2 mm, so a bump that is
+  thinner than that may be missed. Before it, nothing is missed
+- Parts do not bend, so a snap fit stops where its hook meets the edge
+
 ## Parts larger than the bed
 
 `design.split(id, solid, seams)` cuts a part by planes and adds the pieces as parts, with joints that line them up:
@@ -592,6 +645,8 @@ of dovetails look at the pieces before that.
 | `closed` | Open edges and flat triangles, as in the file | 0 | fails |
 | `crossing` | Triangles that pass through each other or lie folded together, and walls without thickness | 0 | fails |
 | `bodies` | Separate bodies in a part | `bodies` | fails |
+| `body-gap` | The smallest gap between two bodies of one part, in mm. Each pair that is too close has its own line | `body_gap` of the part, `.Sliding` | fails |
+| `first-layer` | What the spread of the first layer leaves of the gap between such bodies, in mm | at least 0.03 | **only warns** |
 | `bed` | How far the part sticks out of the printer's space, in mm | 0 | fails |
 | `contact` | Area on the bed in mm² | at least `least_contact` | fails |
 | `body-width` | The narrowest stroke of a body in a part of several, in mm, in cuts between its flat faces and along them. A pointed end does not count. The part as a whole can be thick enough there | 0.4 | **only warns** |
@@ -601,6 +656,7 @@ of dovetails look at the pieces before that.
 | `slide` | Material in the way of a dovetail while it slides in, in mm³ | 0 | fails |
 | `movement` | The smallest gap between parts of a [movement](#parts-that-move), in mm, to within 0.05. For parts that meet, how deep they go into each other | `gap`, or no contact | fails |
 | `rest` | How far a part has to climb in a movement after all have sunk onto each other, in mm | `climb`, 0.05 | fails |
+| `play` | How far a part [can go](#how-far-a-part-can-go) one way before another one stops it, in mm or degrees | the reach that you ask for | fails |
 | `plate-gap` | Gap between the closest parts on a plate, in mm | at least 1 | **only warns**, but fails if they touch |
 | `hollows` | Sealed hollows in a part. The text gives the volume, size and place of the largest ones | 0 | **only warns** |
 | `overhang` | Area above the bed that faces down within 40 degrees of level, in mm². The text counts the places and describes the largest | 1 | **only warns**, but fails above `most_overhang` |
@@ -617,7 +673,7 @@ count from the origin of the part as it lies on the bed, before it moves to its 
   FAIL overlap base, lid: 19.2 mm3 (must be at most 0) of shared material in the finished object, inside 60 x 40 x 0.05 mm around (0, 0, 24.975)
 ```
 
-The text shows only clearances, movements and checks that did not pass. `--json` shows all.
+The text shows only clearances, gaps between bodies, movements, plays and checks that did not pass. `--json` shows all.
 
 When `overhang`, `mid-air`, `contact` or `bed` did not pass for a part, `check` also looks for a better way to print it, and says what to
 type in the options of `design.part`:

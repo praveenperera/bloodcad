@@ -40,4 +40,6 @@ namespace cad
     BadColor
     /// A tag without a name
     BadTag
+    /// A name that the solid does not have, or a part that the feature does not have
+    NoSuchName
 }

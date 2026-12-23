@@ -9,6 +9,7 @@ const levels = {
   3: "Threads, snap fits, ribs, hinges, swept bars and gears",
   4: "Joints printed in place, changing outlines, blends, lattices and split parts",
   5: "Machines",
+  6: "Surfaces that bend in two directions, changing outlines, springs, two materials and parts larger than the bed",
 } as const;
 
 const cell = (text: string) => text.replaceAll("|", "\\|");
@@ -115,8 +116,8 @@ Nor is a part fine because there is no warning. A bar that hangs from a post get
 
 ## Checking the ladder
 
-\`node test.ts\` builds a reference model of each part with brepjs 20.32.3 and checks that
-it meets every fact. It also builds wrong versions, such as one with a missing
+\`node test.ts\` builds a reference model of each part with brepjs 20.32.3, or straight from
+a formula, and checks that it meets every fact. It also builds wrong versions, such as one with a missing
 hole, and checks that exactly the facts that should notice do so. The volumes in
 the facts are worked out from the sizes by hand and agree with the reference
 meshes. \`node test.ts --full\` takes longer and looks closer. The reference meshes
@@ -128,7 +129,7 @@ the request, such as the shapes of the letters on the tag, the ends of the threa
 and the rounding at the roots of the gears.
 `;
 
-const text = [intro, ...([1, 2, 3, 4, 5] as const).flatMap((level) => {
+const text = [intro, ...([1, 2, 3, 4, 5, 6] as const).flatMap((level) => {
   const own = targets.filter((t) => t.level === level);
   return own.length ? [`## Level ${level}. ${levels[level]}\n`, ...own.map(describe)] : [];
 })].join("\n");

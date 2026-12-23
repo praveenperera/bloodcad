@@ -134,7 +134,7 @@ To read 3MF, SVG or PNG files, add `bloodcad/files` in the same way and run
 | `models/starter/` | A box with a lid, to copy for a new model |
 | `models/nameplate/` | A plate with your text, raised, engraved or in a second color, from a font file |
 | `models/calibration/` | A plate that measures the fits and allowances of a printer |
-| `models/ladder/` | All 31 parts of `docs/ladder.md`, from a wall plate to a gearbox that prints in one go |
+| `models/ladder/` | All 39 parts of `docs/ladder.md`, from a wall plate to a worm gearbox |
 | `models/channel/` | A curved cable channel of 615 mm, cut into pieces that fit the bed |
 | `models/crank/` | A crank that pushes a slider, with a check that it does not jam |
 | `stress/` | Tries the Booleans and drawings on random hard shapes, and gears and joints of many sizes |
@@ -164,7 +164,7 @@ To read 3MF, SVG or PNG files, add `bloodcad/files` in the same way and run
 | `docs/fields.md` | Shapes from distances, lattices and infill: use, accuracy and limits |
 | `docs/parity.md` | What works compared with brepjs, and how to add a check |
 | `docs/pictures.md` | How to draw a part and read the picture |
-| `docs/ladder.md` | 31 real parts, from a wall plate to a gearbox, to test what BloodCAD can make |
+| `docs/ladder.md` | 39 real parts, from a wall plate to a worm gearbox, to test what BloodCAD can make |
 | `verify/` | Builds the bassinet and small models in brepjs too, and compares them |
 
 ## What it does
@@ -191,6 +191,7 @@ To read 3MF, SVG or PNG files, add `bloodcad/files` in the same way and run
 - Holes, pockets, bosses, patterns, hulls, roofs, and threads with clearance. See
   [docs/features.md](docs/features.md)
 - Faces, edges and corners, found by direction, place, size, kind and neighbors
+- Names for features, which find the same face again at every size of a model
 - Shapes from distances with soft blends, gyroid and bar lattices, infill inside
   a wall, and offsets, hollowing and mesh repair on a grid
 - Volume, area, bounds, inertia, and the gap, contact or overlap between parts

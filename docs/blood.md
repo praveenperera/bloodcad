@@ -21,4 +21,4 @@ What stopped people who wrote their first parts in Blood 0.0.19. `blood guide la
 | `duplicate_definition` for a test | A test and a function cannot have the same name |
 | `blood lint` advises against `@derive(Copy)` | `Sizes` is larger than 64 bytes, about 8 numbers. Remove it there. The rest of the program stays as it is |
 
-Points are not added with `+`: write `a.plus(b)`, `a.minus(b)`, `a.times(2.0)`, `a.dot(b)`, `a.cross(b)`, `a.len()` and `a.unit()`.
+Points are not added with `+`: write `a.plus(b)`, `a.minus(b)`, `a.times(2.0)`, `a.dot(b)`, `a.cross(b)`, `a.len()`, `a.unit()` and `a.distance_to(b)`.
