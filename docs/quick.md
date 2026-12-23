@@ -6,7 +6,7 @@ all steps. **Look up only the two or three calls that your main body needs, then
 
 ```sh
 scripts/guide.sh snap fit           # a task
-scripts/guide.sh cad.threaded_rod   # calls or types
+scripts/guide.sh cad.threaded_rod   # call or option
 scripts/guide.sh 'FAIL overlap'     # an error
 ```
 

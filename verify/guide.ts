@@ -49,6 +49,28 @@ export function askedIn(text: string): string[][] {
   return calls.map(([, words = ""]) => [...words.matchAll(/'([^']+)'|(\S+)/g)].map(([, quoted, bare]) => quoted ?? bare ?? ""));
 }
 
+/** The public fields of the structs in a source and the cases of its enums, such as `PartOptions.brim` */
+export function fieldsOf(source: string): string[] {
+  return [...source.matchAll(/^(?:@derive\([^)]*\)\s*)?pub (?:struct|enum) (\w+)[^{\n]*\{(?:([^\n]*)\}$|\n(.*?)^\})/gms)].flatMap(([, type, line, lines]) => {
+    const names: string[] = [];
+    let depth = 0;
+    let item = "";
+    const end = () => {
+      const name = /^\s*(?:pub )?(\w+)/.exec(item)?.[1];
+      if (name !== undefined && name !== "priv") names.push(`${type}.${name}`);
+      item = "";
+    };
+    for (const c of (line ?? lines ?? "").replace(/\/\/.*$/gm, "")) {
+      if ("({[<".includes(c)) depth++;
+      if (")}]>".includes(c)) depth--;
+      if ((c === "," || c === "\n") && depth === 0) end();
+      else item += c;
+    }
+    end();
+    return names;
+  });
+}
+
 /** Where the tables of docs/facts.md differ from what `check facts --kinds` prints out of its source */
 export function differingFacts(page: string, source: string): string[] {
   const rows = (text: string) => [...text.matchAll(/^\| `.*\|$/gm)].map(([row]) => row);
@@ -110,7 +132,7 @@ async function firstUse(): Promise<string[]> {
     await ask(["cad.shell"]);
     expect(built() === before, "the program is built again without a change", before);
     const source = join(copy, "guide/answer.blood");
-    writeFileSync(source, readFileSync(source, "utf8").replace("Nothing about", "No word about"));
+    writeFileSync(source, readFileSync(source, "utf8").replaceAll("Nothing about", "No word about"));
     const changed = await ask(["qqqq"]);
     expect(changed.status === 1 && changed.text.startsWith('No word about "qqqq"'), "a change of the source does not count", changed);
     appendFileSync(source, "nonsense {\n");
@@ -153,20 +175,23 @@ if (import.meta.main) {
   const sources = (folder: string) => readdirSync(folder).filter(name => name.endsWith(".blood") && !name.endsWith("_tests.blood")).map(name => `${folder}/${name}`);
   // every public name, as the command has to find it by its full name
   const calls = ["cad", "kit"].flatMap(folder => sources(folder).flatMap(file => named(file, /^(?:@derive\([^)]*\) )?pub (?:fn|struct|enum) ([A-Za-z0-9_.]+)/gm).map(name => `${folder}.${name}`)));
-  // every kind of every error of a shape, and every check of a model, as a message names them
-  const errors = sources("cad").flatMap(file => [...readFileSync(file, "utf8").matchAll(/^(?:@derive\([^)]*\) )?pub enum (\w+(?:Error|Fault|Failure)) \{\n(.*?)^\}/gms)].flatMap(([, type, body = ""]) => [...body.matchAll(/^    ([A-Z]\w*)/gm)].map(([, kind]) => `${type}.${kind}`)));
+  // every field and case, with its type and alone
+  const fields = ["cad", "kit", "files", "print", "view", "step"].flatMap(folder => sources(folder).flatMap(file => fieldsOf(readFileSync(file, "utf8")).map(name => `${folder}.${name}`))).filter(name => !/(?:Error|Fault|Failure)\./.test(name));
+  const options = [...new Set(fields.map(name => name.split(".")[2]!))].filter(name => name.includes("_"));
+  // every kind of every error, and every check of a model, as a message names them
+  const errors = ["cad", "kit", "files", "print", "view", "step"].flatMap(folder => sources(folder).flatMap(file => [...readFileSync(file, "utf8").matchAll(/^(?:@derive\([^)]*\) )?pub enum (\w+(?:Error|Fault|Failure)) \{\n(.*?)^\}/gms)].flatMap(([, type, body = ""]) => [...body.matchAll(/^    ([A-Z]\w*)/gm)].map(([, kind]) => `${folder}.${type}.${kind}`))));
   const checks = named("kit/judge.blood", /^        \.\w+ => "([a-z-]+)"$/gm).map(kind => `FAIL ${kind} lid: 3 mm (must be 0)`);
   const texts = [...pages.values(), readFileSync("scripts/project.sh", "utf8")];
   const written = texts.flatMap(askedIn);
-  if (calls.length < 900 || errors.length < 100 || checks.length < 20 || written.length < 10 || sections.length < 200) {
-    throw new Error(`this check no longer finds its topics: ${calls.length} calls, ${errors.length} errors, ${checks.length} checks, ${written.length} commands and ${sections.length} sections`);
+  if (calls.length < 900 || fields.length < 1200 || options.length < 100 || errors.length < 100 || checks.length < 20 || written.length < 10 || sections.length < 200) {
+    throw new Error(`this check no longer finds its topics: ${calls.length} calls, ${fields.length} fields, ${options.length} options, ${errors.length} errors, ${checks.length} checks, ${written.length} commands and ${sections.length} sections`);
   }
 
   const facts = readFileSync("check/facts_kinds.blood", "utf8");
   problems.push(...differingFacts(pages.get("docs/facts.md")!, facts));
   const kinds = [...facts.matchAll(/^ +kind\("([a-z]+)"/gm)].map(([, kind = ""]) => `facts ${kind}`);
   if (kinds.length < 20) throw new Error(`this check finds only ${kinds.length} kinds of facts`);
-  const topics = [...sections, ...calls, ...errors, ...checks, ...kinds];
+  const topics = [...sections, ...calls, ...fields, ...options, ...errors, ...checks, ...kinds];
   const answers = await ask(topics);
   if (answers.length !== topics.length) throw new Error("some topics have no line in the test of the command");
   for (const { size, topic, first } of answers) {
@@ -213,6 +238,18 @@ if (import.meta.main) {
   }
   const page = await run(["STEP"]);
   if (!page.text.startsWith("(step.md)")) problems.push(`the name of a page does not lead to it: ${page.text.slice(0, 200)}`);
+  // what an agent looks up while it writes: an option, a name that several types have, and one from another program
+  for (const [word, start] of [["most_reach", "kit.PartOptions.most_reach: Option<f64> = .None\n  The farthest"], ["most_reech", 'Nothing about "most_reech". The nearest name is most_reach:\nkit.PartOptions.most_reach'],
+    ["min_wall", 'Nothing about "min_wall". The nearest names:\n  scripts/guide.sh cad.PrintRules.least_wall '], ["radius", "20 types have `radius`:\n  cad.DrillOptions.radius: f64\n"]] as const) {
+    const { text } = await run([word]);
+    if (!text.startsWith(start) || text.length > MOST) problems.push(`${word} gives another answer: ${text.slice(0, 300)}`);
+  }
+  // the start of a word is no name, and a type without a field says so. An error of another package has its own meaning
+  for (const [word, status, start] of [["widt", 1, 'Nothing about "widt". The nearest name is width:\n'], ["bde", 1, 'Nothing about "bde". The nearest name is bed:\n'],
+    ["cad.DrillOptions.most_reach", 0, "cad.DrillOptions has no `most_reach`. One type has it:\nkit.PartOptions.most_reach: "], ["view.MeshError.InsideOut", 0, "view.MeshError.InsideOut\n  A surface that encloses no volume"]] as const) {
+    const found = await run([word]);
+    if (found.status !== status || !found.text.startsWith(start)) problems.push(`${word} gives another answer: ${found.text.slice(0, 300)}`);
+  }
   const none = await run(["cad.filet"]);
   if (none.status !== 1 || !none.text.startsWith("Nothing about") || !none.text.includes("cad.fillet")) problems.push(`a name with a mistake does not lead to the right one: ${none.text}`);
 

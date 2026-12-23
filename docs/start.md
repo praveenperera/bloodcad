@@ -27,7 +27,7 @@ From then on the folder has a `bloodcad.sh` of its own. Run it from there:
 | `./bloodcad.sh test NAME` | Runs its tests |
 | `./bloodcad.sh ready NAME` | **Everything before a print**: lint, tests, all checks, also at the ends of the ranges, the files with their pictures, and OrcaSlicer |
 | `./bloodcad.sh view`, `./bloodcad.sh measure` | Draws a part, or prints its size and faces |
-| `./bloodcad.sh guide WORDS` | Looks something up: a task, a call, or an error message. `./bloodcad.sh guide` alone lists all tasks |
+| `./bloodcad.sh guide WORDS` | Looks something up: a task, a call, an option, or an error message. `./bloodcad.sh guide` alone lists all tasks |
 | `./bloodcad.sh blood ...` | The compiler |
 | `./bloodcad.sh update` | Moves BloodCAD to its newest commit. Nothing changes until you ask for it |
 

@@ -45,9 +45,9 @@ code is first-layer relief and splitting large parts; `cad` knows nothing about 
 `kit/pictures.blood` renders pictures with `view`.
 `kit/hint.blood` names the command of the guide after a check that did not pass.
 
-`guide/` prints the part of these documents, or the calls of the sources, that somebody asks for. The documents are its only
+`guide/` prints the part of these documents, or the calls, fields and cases of the sources, that somebody asks for. The documents are its only
 source, so advice about an error goes into [errors.md](errors.md), and a fault of the compiler into [blood.md](blood.md). It prints at most 6,000
-bytes. `scripts/guide.sh` builds it from a copy outside of the workspace, so that it still answers while a design has errors. `verify/guide.ts` looks up every heading, public name and error, checks all links, and limits the pages that an agent reads
+bytes. `scripts/guide.sh` builds it from a copy outside of the workspace, so that it still answers while a design has errors. `verify/guide.ts` looks up every heading, public name, field and error, checks all links, and limits the pages that an agent reads
 first. When a section gets too long to print, give its parts headings.
 
 `project/` is the program behind `./bloodcad.sh` in a folder of someone's own designs. `scripts/bloodcad.sh` does only what has to
