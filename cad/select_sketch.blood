@@ -1,0 +1,128 @@
+namespace cad
+
+/// A corner of a sketch outline: the place where one curve ends and the next one starts
+@derive(Copy) pub struct SketchCorner { priv at: V2, priv turn: f64, priv index: u64 }
+
+/// The place of the corner
+pub fn SketchCorner.at(c: SketchCorner) -> V2 { c.at }
+/// The angle inside the outline, in degrees from 0 to 360. It is 180 where the outline runs on smoothly
+pub fn SketchCorner.angle(c: SketchCorner) -> f64 { 180.0 - c.turn }
+/// Number of the curve that starts here
+pub fn SketchCorner.index(c: SketchCorner) -> u64 { c.index }
+
+enum SketchCornerRule {
+    At(V2)
+    Distance { size: f64, from: V2 }
+    Within { low: V2, high: V2 }
+    Angle { size: f64, slack: f64 }
+    Among(Vec<V2>)
+    Any(Vec<CornerFinder>)
+    Not(CornerFinder)
+}
+
+/// A description of sketch corners. Every call narrows it, so all conditions have to hold
+///
+/// `vertex_finder` finds the corners of a solid
+pub struct CornerFinder { priv rules: Vec<SketchCornerRule> }
+
+/// Every corner of an outline. brepjs calls this `cornerFinder`
+pub fn corner_finder() -> CornerFinder { CornerFinder { rules: [] } }
+
+fn CornerFinder.with(move f: CornerFinder, move rule: SketchCornerRule) -> CornerFinder {
+    f.rules.push(rule)
+    f
+}
+
+/// How far a sketch place may be off and still count as equal, in mm
+const SKETCH_PLACE: f64 = 1e-6
+
+/// The corner at a place. brepjs calls this `atPoint`
+pub fn CornerFinder.at(move f: CornerFinder, place: V2) -> CornerFinder { f.with(.At(place)) }
+/// Corners this far from `from`
+pub fn CornerFinder.at_distance(move f: CornerFinder, size: f64, from: V2 = V2 { x: 0.0, y: 0.0 }) -> CornerFinder {
+    f.with(.Distance { size, from })
+}
+/// Corners in a rectangle, given by any two opposite corners. brepjs calls this `inBox`
+pub fn CornerFinder.within(move f: CornerFinder, a: V2, b: V2) -> CornerFinder {
+    f.with(.Within { low: v2(a.x.min(b.x), a.y.min(b.y)), high: v2(a.x.max(b.x), a.y.max(b.y)) })
+}
+/// Corners with this angle inside the outline, in degrees from 0 to 360. brepjs calls this `ofAngle`
+///
+/// brepjs documents the inner angle, but compares the turn between the curves, which is 180 less the
+/// inner angle. Both agree only at 90 degrees
+pub fn CornerFinder.with_angle(move f: CornerFinder, size: f64, slack: f64 = 1e-6) -> CornerFinder { f.with(.Angle { size, slack }) }
+/// Corners at one of these places. brepjs calls this `inList`
+pub fn CornerFinder.among(move f: CornerFinder, places: [V2]) -> CornerFinder { f.with(.Among(places.to_vec())) }
+/// Corners that fit at least one of the finders. brepjs calls this `either`
+pub fn CornerFinder.any_of(move f: CornerFinder, move others: Vec<CornerFinder>) -> CornerFinder { f.with(.Any(others)) }
+/// Corners that do not fit `other`
+pub fn CornerFinder.not(move f: CornerFinder, move other: CornerFinder) -> CornerFinder { f.with(.Not(other)) }
+
+fn CornerFinder.check(f: CornerFinder) fails { InspectError } {
+    for rule in f.rules {
+        match rule {
+            .At(place) => { if !place.in_reach() { fail .BadNumber } }
+            .Distance { size, from } => { if !finder_size(size) || !from.in_reach() { fail .BadNumber } }
+            .Within { low, high } => { if !low.in_reach() || !high.in_reach() { fail .BadNumber } }
+            .Angle { size, slack } => { if !(size >= 0.0 && size <= 360.0) || !finder_size(slack) { fail .BadNumber } }
+            .Among(places) => {
+                if places.len() == 0 { fail .Empty }
+                for p in places { if !p.in_reach() { fail .BadNumber } }
+            }
+            .Any(others) => {
+                if others.len() == 0 { fail .Empty }
+                for o in others { o.check()? }
+            }
+            .Not(other) => { other.check()? }
+        }
+    }
+}
+
+/// Whether a corner fits. brepjs calls this `shouldKeep`
+pub fn CornerFinder.matches(f: CornerFinder, c: SketchCorner) -> bool fails { InspectError } {
+    f.check()?
+    f.fits(c)
+}
+
+fn CornerFinder.fits(f: CornerFinder, c: SketchCorner) -> bool {
+    f.rules.all { rule =>
+        match rule {
+            .At(place) => c.at.minus(place).len() <= SKETCH_PLACE
+            .Distance { size, from } => (c.at.minus(from).len() - size).abs() <= SKETCH_PLACE
+            .Within { low, high } => c.at.x >= low.x - SKETCH_PLACE && c.at.x <= high.x + SKETCH_PLACE
+                && c.at.y >= low.y - SKETCH_PLACE && c.at.y <= high.y + SKETCH_PLACE
+            .Angle { size, slack } => (c.angle() - size).abs() <= slack
+            .Among(places) => places.any { p => c.at.minus(p).len() <= SKETCH_PLACE }
+            .Any(others) => others.any { o => o.fits(c) }
+            .Not(other) => !other.fits(c)
+        }
+    }
+}
+
+/// The places where the curves of the outline meet, one per curve
+pub fn Loop.corners(l: Loop) -> Vec<SketchCorner> {
+    let n = l.curves.len()
+    // the inside lies on the left of a counterclockwise outline
+    let side = if l.area() >= 0.0 { 1.0 } else { -1.0 }
+    let out: Vec<SketchCorner> = []
+    for i in 0..n {
+        let a = l.curves[(i + n - 1) % n].heading(1.0)
+        let b = l.curves[i].heading(0.0)
+        out.push(SketchCorner { at: l.curves[i].from_point(), turn: side * std.f64.atan2(a.cross(b), a.dot(b)) * 180.0 / std.f64.PI, index: i })
+    }
+    out
+}
+
+/// The corners that fit, as none, one or many
+pub fn Loop.find_corners(l: Loop, finder: CornerFinder) -> Found<SketchCorner> fails { InspectError } {
+    finder.check()?
+    gathered([c for c in l.corners() if finder.fits(c)])
+}
+
+/// The corners that fit and also pass a test of your own. brepjs calls this `when`
+pub fn Loop.find_corners_where(l: Loop, finder: CornerFinder, keep: (SketchCorner) -> bool) -> Found<SketchCorner> fails { InspectError } {
+    finder.check()?
+    let out: Vec<SketchCorner> = []
+    for c in l.corners() { if finder.fits(c) { if keep(c) { out.push(c) } } }
+    gathered(out)
+}

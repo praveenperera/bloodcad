@@ -168,7 +168,7 @@ pub fn Topology.pick_edges(t: Topology, edges: [Edge]) -> ChosenEdges fails { In
 }
 
 /// A closed walk around a face, with the face on its left. brepjs calls this a wire
-pub struct FaceLoop { priv points: Vec<V3>, priv edges: Vec<u64>, priv length: f64 }
+pub struct FaceLoop { priv points: Vec<V3>, priv edges: Vec<u64>, priv length: f64, priv face: u64 }
 
 /// The points in order. The first is not repeated
 pub fn FaceLoop.points(o: FaceLoop) -> [V3] { o.points }
@@ -182,6 +182,13 @@ pub fn FaceLoop.edge_count(o: FaceLoop) -> u64 { o.edges.len() }
 /// The side of a whole cylinder has two that are equal in rank, and a whole sphere has none
 pub fn Topology.outlines_of(t: Topology, f: Face) -> Found<FaceLoop> fails { InspectError } {
     t.own_face(f)?
+    let out: Vec<FaceLoop> = []
+    t.walk_around(f, mut out)
+    gathered(out)
+}
+
+/// Adds the walks around a face to `out`
+fn Topology.walk_around(t: Topology, f: Face, mut out: Vec<FaceLoop>) {
     let borders = t.solid.borders(t.face_of)
     let edge_of: Map<u64, u64> = Map.new()
     for e in t.edges {
@@ -192,7 +199,6 @@ pub fn Topology.outlines_of(t: Topology, f: Face) -> Found<FaceLoop> fails { Ins
         }
     }
     let seen: Set<u64> = Set.new()
-    let out: Vec<FaceLoop> = []
     for k in f.triangles {
         for h in (3 * k)..(3 * k + 3) {
             if !borders.on[h] || seen.contains(h) { continue }
@@ -208,10 +214,9 @@ pub fn Topology.outlines_of(t: Topology, f: Face) -> Found<FaceLoop> fails { Ins
                 g = borders.next(t.solid, g)
                 if g == h { break }
             }
-            out.push(FaceLoop { points, edges: sorted_once(move edges), length })
+            out.push(FaceLoop { points, edges: sorted_once(move edges), length, face: f.id })
         }
     }
-    gathered(out)
 }
 
 /// The walk around the outside of a flat face. brepjs calls this `outerWire`

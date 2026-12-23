@@ -1,0 +1,111 @@
+namespace cad
+
+test "loops around faces, and a flat face as a profile" {
+    let plate = cut(box(30.0, 20.0, 5.0)?, box(4.0, 6.0, 20.0, .Center(v3(10.0, 8.0, 0.0)))?)?
+    let t = plate.topology()?
+    // 10 outer faces have one walk each, and the top and bottom one more around the hole
+    assert t.faces().len() == 10 && t.loops().len() == 12
+    assert t.find_loops(loop_finder().with_edge_count(4))?.count() == 12 && t.find_loops(loop_finder().with_edge_count(5))? is .None
+    let top = face_finder().facing(Z_AXIS)
+    assert t.find_loops(loop_finder().around(top.clone()))?.count() == 2
+    let hole = t.find_loops(loop_finder().around(top.clone()).with_length(20.0))?.one()?
+    assert near(hole.length(), 20.0, 1e-9) && hole.edge_count() == 4 && hole.points().len() == 4
+    assert t.find_loops(loop_finder().around(top.clone()).not(loop_finder().with_length(20.0)))?.one()?.length() == 100.0
+    assert t.find_loops(loop_finder().any_of([loop_finder().with_length(20.0), loop_finder().with_length(100.0)]))?.count() == 4
+    assert (try t.find_loops(loop_finder().with_length(-1.0))).err() == .Some(InspectError.BadNumber)
+
+    let face = t.find_face(top)?
+    let (profile, plane) = t.profile_of(face)?
+    assert near(profile.area(), 576.0, 1e-9) && near(plane.origin().z, 5.0, 1e-12)
+    let (filled, _) = t.profile_of(face, false)?
+    let lid = extrude(filled, 2.0)?.moved(Affine.onto(plane))?
+    assert near(lid.volume(), 1200.0, 1e-9) && near(lid.bounds().low.z, 5.0, 1e-9) && near(lid.bounds().high.x, 30.0, 1e-9)
+    let round = cylinder(2.0, 3.0)?.topology()?
+    assert (try round.profile_of(round.find_face(face_finder().cylinder())?)).err() == .Some(InspectError.NotFlat)
+    assert (try round.outer_outline_of(round.find_face(face_finder().cylinder())?)).err() == .Some(InspectError.NotFlat)
+}
+
+test "single faces, edges and corners are tested against a finder" {
+    let t = box(1.0, 2.0, 3.0)?.topology()?
+    let top = t.find_face(face_finder().facing(Z_AXIS))?
+    assert t.face_matches(top, face_finder().flat())? && !t.face_matches(top, face_finder().facing(X_AXIS))?
+    let edge = t.find_edges(edge_finder().with_length(3.0))?.all()?[0].clone()
+    assert t.edge_matches(edge, edge_finder().in_direction(Z_AXIS))? && !t.edge_matches(edge, edge_finder().concave())?
+    assert t.vertex_matches(t.vertices()[0], vertex_finder())?
+    let other = box(1.0, 2.0, 9.0)?.topology()?
+    assert (try other.face_matches(top, face_finder())).err() == .Some(InspectError.Foreign)
+    assert (try other.vertex_matches(t.vertices()[0], vertex_finder())).err() == .Some(InspectError.Foreign)
+    // an edge walked backwards
+    let back = edge.reversed()
+    assert back.same(edge) && back.start().minus(edge.end()).len() == 0.0 && back.is_reversed() && !edge.is_reversed()
+    assert back.tangent_at(0.5)?.vector().dot(edge.tangent_at(0.5)?.vector()) < -0.999
+}
+
+test "curvature of flat and round faces" {
+    let pin = cylinder(4.0, 9.0)?.topology()?
+    let side = pin.curvature_at(pin.find_face(face_finder().cylinder())?, v3(9.0, 0.0, 3.0))?
+    assert near(side.most, 0.25, 1e-9) && side.least == 0.0 && near(side.mean(), 0.125, 1e-9) && side.gaussian() == 0.0
+    let flat = pin.curvature_at(pin.find_face(face_finder().facing(Z_AXIS))?, ORIGIN)?
+    assert flat.most == 0.0 && flat.least == 0.0
+    let ball = sphere(5.0)?.topology()?
+    assert near(ball.curvature_at(ball.faces()[0], v3(9.0, 2.0, 1.0))?.gaussian(), 0.04, 1e-9)
+    let bore = cut(centered(9.0, 9.0, 9.0)?, cylinder(2.0, 20.0, .{ centered: true })?)?.topology()?
+    assert near(bore.curvature_at(bore.find_face(face_finder().cylinder())?, ORIGIN)?.most, -0.5, 1e-6)
+    // halfway up a cone with a half angle of 45 degrees, the normal meets the axis at r times the root of 2
+    let c = cone(4.0, 0.0, 4.0)?.topology()?
+    let half = c.curvature_at(c.find_face(face_finder().cone())?, v3(2.0, 0.0, 2.0))?
+    assert near(half.most, 1.0 / 8.0f64.sqrt(), 1e-3) && half.least == 0.0
+    let ring = torus(9.0, 2.0)?.topology()?
+    assert (try ring.curvature_at(ring.faces()[0], ORIGIN)).err() == .Some(InspectError.UnknownCurve)
+}
+
+test "a summary counts bodies, surfaces, faces, edges and corners" {
+    let hollow = cut(cube(6.0, 0.0, 0.0, 0.0)?, cube(4.0, 0.0, 0.0, 0.0)?)?
+    let s = union(hollow, cylinder(1.0, 2.0, .{ at: v3(9.0, 0.0, 0.0) })?)?
+    let d = s.describe()?
+    assert d == SolidSummary { bodies: 2, surfaces: 3, faces: 15, edges: 26, corners: 16, triangles: s.triangle_count(), crosses_itself: false }
+    let shells = s.surfaces()
+    let volumes = [for_volume(m) for m in shells]
+    volumes.sort_by { a, b => if a < b { Ordering.Less } else { Ordering.Greater } }
+    assert shells.len() == 3 && near(volumes[0], -64.0, 1e-9) && near(volumes[2], 216.0, 1e-9)
+    assert s.is_same(s) && !s.is_same(hollow) && !s.is_same(s.moved(Affine.shift(v3(1.0, 0.0, 0.0)))?)
+}
+
+fn for_volume(m: Mesh) -> f64 {
+    let six: f64 = 0.0
+    let p = m.points()
+    let c = m.corners()
+    for t in 0..m.triangle_count() { six += p[c[3 * t]].dot(p[c[3 * t + 1]].cross(p[c[3 * t + 2]])) }
+    six / 6.0
+}
+
+test "sketch corners by place and angle" {
+    // an L with a rounded outer corner
+    let p = Path.start(v2(0.0, 0.0))?
+    p.line_to(v2(6.0, 0.0))?
+    p.line_to(v2(6.0, 2.0))?
+    p.line_to(v2(2.0, 2.0))?
+    p.line_to(v2(2.0, 5.0))?
+    p.line_to(v2(1.0, 5.0))?
+    p.tangent_arc_to(v2(0.0, 4.0))?
+    let l = Path.close(move p)?
+    for outline in [l.clone(), l.moved(Affine2 { x: v2(-1.0, 0.0), y: v2(0.0, 1.0), origin: v2(0.0, 0.0) })?] {
+        assert outline.corners().len() == 7
+        assert outline.find_corners(corner_finder().with_angle(90.0))?.count() == 4
+        let inner = outline.find_corners(corner_finder().with_angle(270.0))?.one()?
+        assert near(inner.at().x.abs(), 2.0, 1e-12) && near(inner.at().y, 2.0, 1e-12) && inner.index() == 3
+        assert outline.find_corners(corner_finder().with_angle(180.0))?.count() == 2
+    }
+    assert l.find_corners(corner_finder().at(v2(6.0, 2.0)))?.one()?.index() == 2
+    assert l.find_corners(corner_finder().at_distance(6.0))?.count() == 1
+    assert l.find_corners(corner_finder().within(v2(3.0, 9.0), v2(-1.0, 1.0)))?.count() == 4
+    assert l.find_corners(corner_finder().within(v2(3.0, 9.0), v2(-1.0, 1.0)).not(corner_finder().with_angle(180.0)))?.count() == 2
+    assert l.find_corners(corner_finder().among([v2(0.0, 0.0), v2(7.0, 7.0)]))?.count() == 1
+    assert l.find_corners(corner_finder().any_of([corner_finder().at(v2(0.0, 0.0)), corner_finder().with_angle(270.0)]))?.count() == 2
+    assert l.find_corners_where(corner_finder(), { c => c.at().x > 5.0 })?.count() == 2
+    assert corner_finder().with_angle(270.0).matches(l.corners()[3])? && !corner_finder().with_angle(90.0).matches(l.corners()[3])?
+    assert (try l.find_corners(corner_finder().at(v2(9.0, 9.0)))?.one()).err() == .Some(InspectError.NotFound)
+    assert (try l.find_corners(corner_finder().with_angle(90.0))?.one()).err() == .Some(InspectError.Several)
+    assert (try l.find_corners(corner_finder().with_angle(std.f64.NAN))).err() == .Some(InspectError.BadNumber)
+    assert (try l.find_corners(corner_finder().among([]))).err() == .Some(InspectError.Empty)
+}

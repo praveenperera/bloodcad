@@ -23,6 +23,7 @@ pub struct Edge {
     priv angle: f64
     priv faces: (u64, u64)
     priv ends: Option<(u64, u64)>
+    priv reversed: bool
 }
 
 /// A point where three or more edges meet, or where an edge turns sharply
@@ -47,6 +48,22 @@ pub fn Edge.is_convex(e: Edge) -> bool { e.angle < 180.0 }
 pub fn Edge.is_closed(e: Edge) -> bool { e.ends is .None }
 /// The points along the edge. A closed edge does not repeat its first point
 pub fn Edge.points(e: Edge) -> [V3] { e.path }
+/// The point where the edge starts. A closed edge starts and ends in one point. brepjs calls this `curveStartPoint`
+pub fn Edge.start(e: Edge) -> V3 { e.path[0] }
+/// The point where the edge ends. brepjs calls this `curveEndPoint`
+pub fn Edge.end(e: Edge) -> V3 { if e.is_closed() { e.path[0] } else { e.path[e.path.len() - 1] } }
+/// The same edge walked the other way. brepjs calls this `flipOrientation`
+pub fn Edge.reversed(e: Edge) -> Edge {
+    let path = [e.path[e.path.len() - 1 - i] for i in 0..e.path.len()]
+    let kind = match e.kind {
+        .Straight(along) => EdgeKind.Straight(along.reversed())
+        .Round { center, axis, radius, whole } => EdgeKind.Round { center, axis: axis.reversed(), radius, whole }
+        .Curved => EdgeKind.Curved
+    }
+    Edge { path, kind, reversed: !e.reversed, ends: if e.ends is .Some(x) { .Some((x.1, x.0)) } else { .None }, ..e.clone() }
+}
+/// Whether the edge runs against the way it was found. brepjs calls this `getOrientation`
+pub fn Edge.is_reversed(e: Edge) -> bool { e.reversed }
 /// The edge as a selection for operations such as rounding
 pub fn Edge.chosen(e: Edge) -> ChosenEdges { ChosenEdges { of: e.of, sides: sorted_once(e.sides.clone()) } }
 
@@ -172,7 +189,7 @@ fn Solid.group_edges(s: Solid, faces: [Face], face_of: [u64]) -> (Vec<Edge>, Vec
             let id = edges.len()
             edges.push(Edge {
                 of, id, kind: edge_kind(path, closed), path, length, angle: s.angle_at(longest),
-                faces: (face_of[h / 3], face_of[s.pair[h] / 3]), sides, ends,
+                faces: (face_of[h / 3], face_of[s.pair[h] / 3]), sides, ends, reversed: false,
             })
         }
     }
