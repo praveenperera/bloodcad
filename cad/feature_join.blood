@@ -77,11 +77,9 @@ pub fn Solid.pieces(s: Solid) -> Vec<Solid> {
     let (shell, count) = s.shells()
     if count == 1 { return [s.clone()] }
     let volume: Vec<f64> = Vec.filled(count, 0.0)
-    let start: Vec<V3> = Vec.filled(count, ORIGIN)
     let o = s.points[0]
     for t in 0..shell.len() {
         volume[shell[t]] += s.corner(3 * t).minus(o).dot(s.normal(t)) / 6.0
-        start[shell[t]] = s.corner(3 * t)
     }
     let alone: Vec<Solid> = []
     for k in 0..count {
@@ -94,7 +92,7 @@ pub fn Solid.pieces(s: Solid) -> Vec<Solid> {
         if volume[k] > 0.0 { continue }
         let least = std.f64.INFINITY
         for j in 0..count {
-            if volume[j] > 0.0 && volume[j] < least && alone[j].winding_at(start[k]) > 0.5 {
+            if volume[j] > 0.0 && volume[j] < least && alone[j].surrounds(alone[k]) {
                 least = volume[j]
                 owner[k] = j
             }
@@ -107,6 +105,19 @@ pub fn Solid.pieces(s: Solid) -> Vec<Solid> {
         out.push(s.shells_only(mine))
     }
     out
+}
+
+/// Whether a shell that does not cross this one lies inside. The two may touch
+fn Solid.surrounds(s: Solid, other: Solid) -> bool {
+    let sum: f64 = 0.0
+    for t in 0..other.triangle_count() {
+        let middle = other.corner(3 * t).plus(other.corner(3 * t + 1)).plus(other.corner(3 * t + 2)).times(1.0 / 3.0)
+        let times = s.winding_at(middle)
+        // where the two touch, the point is neither inside nor outside, and the next one has to tell
+        if (times - times.round()).abs() < 0.01 { return times > 0.5 }
+        sum += times
+    }
+    sum > 0.5 * other.triangle_count().to_f64()
 }
 
 /// A solid from whole shells of another one
@@ -169,8 +180,13 @@ pub fn Solid.split_by(s: Solid, tools: [Solid]) -> Vec<Solid> fails { FeatureErr
 /// The flat outline of a solid on a plane, as a drawing on that plane with one profile per
 /// separate area
 ///
-/// Fails with `Missed` when the plane passes beside the solid or only touches it
+/// Where the plane runs along a face, the section is the one just in front of it. Fails with `Missed`
+/// when the plane passes beside the solid or only touches it
 pub fn Solid.section(s: Solid, on: Plane) -> Sheet fails { FeatureError } {
+    // a plane under the solid would show its underside
+    let behind = false
+    for p in s.points { if p.minus(on.origin()).dot(on.normal().vector()) < -LEVEL { behind = true } }
+    if !behind { fail .Missed }
     let .Some(half) = beyond(try intersect(s, half_space(s, on)?))? else { fail .Missed }
     let down = on.normal().vector().times(-1.0)
     let lies: Vec<bool> = []

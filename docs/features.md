@@ -28,7 +28,8 @@ fn cup() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
 - `chamfer` takes one distance, two, or a distance and an angle. The last two need
   a reference face
 
-Refused: a round that does not fit on its faces (`TooLarge`), and corners between
+Refused: a round that does not fit on its faces, or that has a second wall or part
+within 0.1 mm behind them (`TooLarge`), and corners between
 curved faces, corners with different sizes, and corners with two inner and two
 outer edges (`BadEdge`). There is no setback at corners.
 
@@ -57,7 +58,8 @@ an opening can fail with `Tangled`. Another thickness or radius helps.
   direction
 - `sweep` follows a `Wire` of lines, arcs, curves or a helix. `sweep_between`
   changes the outline on the way. Sharp bends are mitered, never rounded
-- Walls that twist are cut into facets within the tolerance. Only the quick `loft`
+- Walls that twist, grow or bend, also all at once, are cut into facets within the
+  tolerance. Only the quick `loft`
   leaves two flat triangles between two edges that turn against each other
 - `threaded_rod` and `thread_cutter` make a screw and the tool that cuts its nut.
   `clearance` is the gap between them on each side, measured along the radius
@@ -65,7 +67,8 @@ an opening can fail with `Tangled`. Another thickness or radius helps.
 ## Other features
 
 - `drill` with plain, counterbored or countersunk mouths, `pocket`, `boss`,
-  `stretch` and `relief`, a block with a top made from a grid of heights
+  `stretch` and `relief`, a block with a top made from a grid of heights. On a
+  slope, `drill` also clears what stands over the mouth of the hole
 - `linear_pattern`, `grid_pattern`, `circular_pattern` and `mirror_join`
 - `join_all`, `cut_all`, `boolean_steps`, and `check_boolean`, which names doubts
   before a Boolean
