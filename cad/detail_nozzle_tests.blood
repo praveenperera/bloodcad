@@ -46,11 +46,11 @@ test "a grip loses the tips that a round line cannot fill" {
     let full = 0.6 - common.crest
     let half = 0.5 * common.pitch
     assert near(p.depth_left, full - 0.4 * ((half * half + full * full).sqrt() / half - 1.0), 1e-9) && p.holds
-    // the pyramids rise by the depth over 1.75 mm of height, and the ends over 1 mm
-    assert near(p.overhang, std.f64.atan(full) * 180.0 / std.f64.PI, 1e-9)
+    // 12 rows fill the band, so the pyramids and the ends rise by the depth over 1.67 mm
+    assert near(p.overhang, std.f64.atan(full * 12.0 / 20.0) * 180.0 / std.f64.PI, 0.05)
     // too fine, too deep for the pitch, too steep for a print without support
     assert n.grip(part.gripped(on, .{ pitch: 0.7, depth: 0.4, length: 20.0 })?).depth_left == 0.0
-    assert !n.grip(part.gripped(on, .{ pitch: 1.0, depth: 1.0, length: 20.0 })?).holds
+    assert !n.grip(part.gripped(on, .{ pitch: 1.0, depth: 1.2, length: 20.0 })?).holds
     let steep = n.grip(part.gripped(on, .{ pattern: .Diamond(60.0), depth: 0.8, length: 20.0 })?)
     assert steep.overhang > 45.0 && !steep.holds
     // straight grooves only lean at their ends

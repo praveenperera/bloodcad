@@ -101,6 +101,15 @@ fn GripOptions.checked(o: GripOptions, upside_down: bool) -> GripOptions fails {
     if upside_down { GripOptions { low: o.high, high: o.low, ..o } } else { o }
 }
 
+/// The fewest points per groove, from `halves` on, that put a row of a diamond pattern at the full depth
+fn GripOptions.fine_enough(o: GripOptions, count: u64, halves: u64) -> u64 fails { DetailError } {
+    for finer in halves..(8 * halves + 1) {
+        let rows = count * finer
+        for j in 0..(rows + 1) { if o.end_share(o.length * (j.to_f64() / rows.to_f64() - 0.5)) > 1.0 - 1e-9 { return finer } }
+    }
+    fail .BadBand
+}
+
 /// The floor of a grip as a net of points that closes around the part
 ///
 /// Row `j` lies at `rows[j]` along the surface and is turned by `turns[j]`. `share` holds the part of the
@@ -109,9 +118,9 @@ struct GripNet { around: u64, rows: Vec<f64>, turns: Vec<f64>, share: Vec<f64>, 
 
 /// Lays the points on the crests, on the bottoms of the grooves and where they cross
 ///
-/// `halves` is the number of points from the bottom of a groove to the next crest
-fn GripNet.new(o: GripOptions, grooves: u64, halves: u64, radius: f64, step: f64) -> GripNet fails { DetailError } {
-    let around = 2 * grooves * halves
+/// `least` is the smallest number of points from the bottom of a groove to the next crest
+fn GripNet.new(o: GripOptions, grooves: u64, least: u64, radius: f64, step: f64) -> GripNet fails { DetailError } {
+    let halves = least
     let pitch = std.f64.TAU * radius / grooves.to_f64()
     let rows: Vec<f64> = []
     let turns: Vec<f64> = []
@@ -122,6 +131,10 @@ fn GripNet.new(o: GripOptions, grooves: u64, halves: u64, radius: f64, step: f64
         .Diamond(degrees) => {
             let wanted = 0.5 * pitch / std.f64.tan(degrees * std.f64.PI / 180.0)
             let count = std.f64.round(o.length / wanted).max(1.0)
+            if !(count * (4 * grooves * halves * halves).to_f64() <= MOST_TRIANGLES.to_f64()) { fail .TooFine }
+            // a row has to lie where the cutter is all the way down, or no groove gets its depth
+            halves = o.fine_enough(count.to_u64(), halves)?
+            let around = 2 * grooves * halves
             if !(count * (2 * around * halves).to_f64() <= MOST_TRIANGLES.to_f64()) { fail .TooFine }
             let lines = count.to_u64() * halves
             for j in 0..(lines + 1) {
@@ -140,6 +153,7 @@ fn GripNet.new(o: GripOptions, grooves: u64, halves: u64, radius: f64, step: f64
         }
         _ => {
             let degrees = if o.pattern is .Diagonal(d) { d } else { 0.0 }
+            let around = 2 * grooves * halves
             let slope = std.f64.tan(degrees * std.f64.PI / 180.0) / radius
             let stops: Vec<f64> = [-half]
             if o.low is .RunOut(run) { stops.push(run - half) }
@@ -201,10 +215,31 @@ fails { DetailError, ShapeError } {
     // along the surface, a flank rises by the depth over half a groove, and an end over its run
     let pitch = std.f64.TAU * radius / count
     let narrowest = pitch * narrow / radius
-    let steepest = 2.0 * (o.depth - crest) * std.f64.tan(net.degrees.abs() * std.f64.PI / 180.0) / narrowest
-    for end in [o.low, o.high] { if end is .RunOut(run) { steepest = steepest.max((o.depth - crest) / run) } }
-    let overhang = std.f64.atan(steepest) * 180.0 / std.f64.PI
+    let overhang = on.shape.overhang(solid, START_FACE.behind(s))
     Grip { solid, grooves, pitch, narrowest_pitch: narrowest, depth: o.depth, crest, degrees: net.degrees, overhang }
+}
+
+/// How far the steepest triangle of a face leans out from the straight lines of the surface, in degrees
+fn SkinShape.overhang(k: SkinShape, s: Solid, face: FaceNumber) -> f64 {
+    let steepest: f64 = 0.0
+    for t in 0..s.triangle_count() {
+        if s.faces.of[t] != face { continue }
+        let c = s.triangle(t)
+        steepest = steepest.max(s.normal(t).unit().dot(k.line_at(c[0].plus(c[1]).plus(c[2]).times(1.0 / 3.0))).abs())
+    }
+    std.f64.asin(steepest.min(1.0)) * 180.0 / std.f64.PI
+}
+
+/// The direction of the straight line of the surface next to a place
+fn SkinShape.line_at(k: SkinShape, p: V3) -> V3 {
+    match k {
+        .Flat { plane } => plane.normal.v.cross(plane.x.v)
+        .Cylinder { up, .. } => up
+        .Cone { tip, axis, sin, cos, .. } => {
+            let arm = p.minus(tip)
+            arm.minus(axis.times(arm.dot(axis))).unit().times(sin).plus(axis.times(cos))
+        }
+    }
 }
 
 /// Where the place lies along the straight lines of the surface

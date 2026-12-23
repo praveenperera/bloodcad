@@ -33,7 +33,8 @@ namespace cad
     CannotClose
     /// A pitch that is not a length, or one that leaves fewer than 6 grooves around the part
     BadPitch
-    /// A band without length, or with ends that run out over more than the band
+    /// A band without length, or with ends that run out over more than the band. A diamond pattern also needs
+    /// room for a row at the full depth between its ends
     BadBand
     /// Grooves that lean by less than 5 or more than 85 degrees
     BadLean

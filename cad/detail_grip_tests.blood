@@ -169,3 +169,43 @@ test "a grip that cannot be made is refused with the reason" {
     let collar = union(part, cylinder(12.0, 4.0)?)?
     assert grip_error(collar, collar.skin_at(at, Z_AXIS)?, .{ length: 16.0 })? == .Some(DetailError.Blocked)
 }
+
+test "a short diamond band reaches its depth or is refused" {
+    let part = cylinder(18.0, 30.0)?
+    let on = part.skin_at(v3(0.0, -18.0, 15.0), Z_AXIS)?
+    // the two ends meet in the middle, which needs a row there
+    for length in [2.0f64, 2.5, 3.0] {
+        let g = part.gripped(on, .{ length })?
+        let least = 18.0f64
+        for p in detail_corners(g.solid, START_FACE.behind(part)) { least = least.min(detail_radius(p)) }
+        assert near(least, 17.4, 1e-9) && sound(g.solid) && !g.solid.is_tangled()
+    }
+    // full depth is only reached 0.9001 mm above the lower end, and no row comes there
+    assert grip_error(part, on, .{ length: 2.0, low: .RunOut(0.9001), high: .RunOut(1.0999) })? == .Some(DetailError.BadBand)
+}
+
+test "the overhang of a grip is that of its steepest triangle" {
+    let part = cylinder(18.0, 30.0)?
+    let on = part.skin_at(v3(0.0, -18.0, 15.0), Z_AXIS)?
+    // the grooves lean by 30 degrees and rise over 1 mm at the ends, and both add up
+    let g = part.gripped(on, .{ pattern: .Diagonal(30.0), depth: 1.0, length: 20.0 })?
+    let steepest: f64 = 0.0
+    for t in 0..g.solid.triangle_count() {
+        if g.solid.faces.of[t] == START_FACE.behind(part) { steepest = steepest.max((g.solid.normal(t).z / g.solid.normal(t).len()).abs()) }
+    }
+    assert near(g.overhang, std.f64.asin(steepest) * 180.0 / std.f64.PI, 0.05) && g.overhang > 47.0
+    assert !Nozzle.standard().grip(g).holds
+    // straight grooves only lean at their ends
+    let s = part.gripped(on, .{ pattern: .Straight, depth: 0.6, length: 20.0, low: .Open, high: .Open })?
+    assert near(s.overhang, 0.0, 1e-6)
+}
+
+test "an end of a grip that lies beyond the part does not count" {
+    let part = cylinder(18.0, 30.0)?
+    let on = part.skin_at(v3(0.0, -18.0, 15.0), Z_AXIS)?
+    // the grooves run out below the part, so only their lean of 30 degrees stays
+    let g = part.gripped(on, .{ pattern: .Diagonal(30.0), depth: 1.0, length: 40.0, high: .Open })?
+    assert g.overhang > 20.0 && g.overhang < 30.0 && Nozzle.standard().grip(g).holds
+    // a pattern of 500 million rows is refused at once
+    assert grip_error(part, on, .{ pattern: .Diamond(85.0), pitch: 0.02, length: 1e6, low: .RunOut(5e5), high: .RunOut(5e5) })? == .Some(DetailError.TooFine)
+}
