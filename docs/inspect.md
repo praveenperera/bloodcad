@@ -66,6 +66,20 @@ An exported file is measured like any other solid: `cad.read_stl(bytes)?.to_soli
 - `interference` and `interferences`: whether parts are clear of each other, closer
   than a clearance, touching or overlapping
 
+`interference(a, b, clearance)` has four answers. Each carries what belongs to it:
+
+```blood
+let told = match cad.interference(base, lid, 0.15)? {
+    .Clear { closest } => "${closest.distance} mm apart, more than the clearance"
+    .Tight { closest } => "only ${closest.distance} mm apart"
+    .Touching { at } => "they meet at ${at.x}, ${at.y}, ${at.z}"
+    .Overlapping { volume } => "they share $volume mm3"
+}
+```
+
+For a single answer, `cad.interference(base, lid)? is .Touching { .. }` is enough. A lid that rests on its box is
+`Touching`, however wide the gap beside its lip is. Lift it a little first with `Solid.moved`.
+
 ## Before a print
 
 `Solid.print_problems(rules)` lists what is wrong for a printer: too large for the

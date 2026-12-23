@@ -70,6 +70,25 @@ needs { std.sys.Fs } fails { std.sys.IoError, cad.ImportError, cad.ShapeError, c
 }
 ```
 
+`clearance` in a model checks the shortest gap between two parts. This also finds a lid that sits off center. It
+moves the lid by half of the gap to each side, which must leave the other half:
+
+```blood
+/// Whether a lid has the same gap to a box on all four sides
+///
+/// `lift` takes it off its seat, by more than the gap and less than the depth of its lip
+fn has_even_gap(base: cad.Solid, lid: cad.Solid, gap: f64, lift: f64) -> bool fails { cad.ShapeError } {
+    for (x, y) in [(0.5f64, 0.0f64), (-0.5, 0.0), (0.0, 0.5), (0.0, -0.5)] {
+        let there = lid.moved(cad.Affine.shift(cad.v3(x * gap, y * gap, lift)))?
+        if (cad.closest_points(base, there).distance - gap / 2.0).abs() > 0.02 { return false }
+    }
+    true
+}
+```
+
+In a test, `has_even_gap(made.solid("base")?, made.solid("lid")?, 0.2, 2.0)?` asks it for the starter. With two files,
+load both parts from their places in the finished object.
+
 A wall counts where two faces are within 30 degrees of parallel. So the check says `a sharp edge` where they meet, as
 at the tip of a wedge or in the corner of a letter. That hides the thinnest wall elsewhere, so look at a cut then.
 

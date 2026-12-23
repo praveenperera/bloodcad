@@ -141,7 +141,8 @@ other. The first build takes about 10 seconds, and `blood test` with a model abo
    blood test bitstand
    ```
 
-   Exported files, gaps and distances: [recipes.md](recipes.md#measure-a-part).
+   Exported files, distances, and whether a gap is even on all sides:
+   [recipes.md](recipes.md#measure-a-part).
 6. **Look at the pictures.** `export` writes the finished object, each plate and each
    part with a cut, here into `out/bitstand/pictures/`. Check each feature of the
    request: is it there, on the right side, the right way up, open where it should be?
@@ -226,7 +227,7 @@ with a star, the rest is up to you.
 | Walls | At least 0.8 mm, which is two lines. 1.2 mm or more if they carry a load |
 | Floors and lids | At least 0.8 mm |
 | Overhangs * | Up to 50° from upright prints without supports, and so do short bridges and round holes on their side up to about 8 mm, although `check` warns about them: [recipes.md](recipes.md#is-this-overhang-fine). Else turn the part, or bevel the underside at 45° |
-| Gaps between parts * | `printer.gap(.Sliding)` and other fits give the size, and `clearance` checks it: [models.md](models.md#fits) |
+| Gaps between parts * | `printer.gap(.Sliding)` and other fits give the size, and `clearance` checks it. When the person gives a number, use that and check it with `.Gap(0.2)`: [models.md](models.md#fits) |
 | Round holes | Come out a little small. `printer.hole(8.0)` gives the size to model for an upright hole of 8 mm |
 | Letters | Strokes and gaps of at least 0.4 mm: [text.md](text.md#sizes) |
 | Bed * | Each part has to fit. Several parts spread over plates by themselves: [models.md](models.md#parts) |
@@ -326,6 +327,17 @@ blood pkg lock                  # once
 mkdir -p build
 blood build mybox.main --dev -o build/mybox
 build/mybox export --out out/mybox
+```
+
+Each further part is a package beside the first one. Name it in `workspace.blood` and lock again:
+
+```sh
+cp -r bloodcad/models/starter clip
+sed -i 's/starter/clip/g; s|"../../|"../bloodcad/|' clip/*.blood
+rm clip/variants.json
+sed -i 's/"mybox"/"mybox", "clip"/' workspace.blood
+blood pkg lock
+blood build clip.main --dev -o build/clip
 ```
 
 An error in one package stops the builds of all others in the workspace. So finish a part, or take it out of

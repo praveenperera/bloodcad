@@ -72,7 +72,7 @@ done
 if build/check nofile.stl 2> refused; then echo "FAIL took a file that is not there"; exit 1; fi
 grep -qx 'check: cannot read nofile.stl' refused
 
-# every function in the guide makes a solid of the volume worked out by hand, except for one that measures a file:
+# every function in the guide makes a solid of the volume worked out by hand, except for the last two, which measure:
 # a wedge of 90 mm from 2 to 20 mm high, a plate of 30 x 50 with a round hole of 9 mm and a slot of 4.5 mm,
 # a rounded box of 60 x 40 x 30 without its inside, a rounded plate with 28 holes, and one with a hole and its cone
 cp -r models/starter models/guide
@@ -89,6 +89,14 @@ test "guide hanger" { assert volume_near(hanger()?, 4164.0) }
 test "guide soft_box" { assert volume_near(soft_box()?, 11987.6) }
 test "guide perforated" { assert volume_near(perforated()?, 10309.5) }
 test "guide countersunk" { assert volume_near(countersunk()?, 4385.8) }
+test "guide has_even_gap" {
+    let base = cad.cut(cad.box(30.0, 20.0, 10.0)?, cad.box(26.0, 16.0, 10.0, .Corner(cad.v3(2.0, 2.0, 2.0)))?)?
+    for (off, even) in [(0.0f64, true), (0.1, false)] {
+        let lip = cad.box(25.6, 15.6, 5.0, .Corner(cad.v3(2.2 + off, 2.2, 6.0)))?
+        let lid = cad.union(cad.box(30.0, 20.0, 2.0, .Corner(cad.v3(off, 0.0, 10.0)))?, lip)?
+        assert has_even_gap(base, lid, 0.2, 2.0)? == even
+    }
+}
 test "guide hole_spacing" {
     provide { std.sys.MemFs } {
         let plate = cad.box(40.0, 20.0, 3.0)?
