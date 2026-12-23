@@ -876,7 +876,7 @@ fn EdgeWork.apply(w: EdgeWork) -> Solid fails { FeatureError } {
         // where an edge ends at a slanted face, the contact at its end may lie beyond that face
         if !tree.touches(result, p, slack) && w.solid.tree(0.0).touches(w.solid, p, slack) { fail .TooLarge }
     }
-    result.proven()?
+    result.proven_near(w.solid, made.bounds())?
 }
 
 /// Whether a point lies within `slack` of the surface that the tree is made of
