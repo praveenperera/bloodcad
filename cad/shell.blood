@@ -1,0 +1,33 @@
+namespace cad
+
+/// Hollows a solid out and leaves a wall of even thickness inside its surface
+///
+/// The `open` faces get no wall, so the hollow opens there. Fails with `TooLarge` when the wall leaves
+/// no hollow or cannot keep its thickness
+pub fn shell(s: Solid, open: ChosenFaces, thickness: f64, tolerance: Tolerance = Tolerance.standard()) -> Solid
+fails { FeatureError } {
+    let kept: Vec<bool> = Vec.filled(s.triangle_count(), true)
+    for t in core(try open.triangles_on(s))? { kept[t] = false }
+    walls(s, move kept, thickness, tolerance)?
+}
+
+/// Hollows a solid out and leaves the space inside closed
+///
+/// A printer needs a way for the powder or resin to get out, or walls that carry the top of the hollow
+pub fn hollow(s: Solid, thickness: f64, tolerance: Tolerance = Tolerance.standard()) -> Solid fails { FeatureError } {
+    walls(s, Vec.filled(s.triangle_count(), true), thickness, tolerance)?
+}
+
+/// Puts a wall of even thickness around the outside of a solid and takes the solid itself away
+///
+/// The `open` faces get no wall. The wall ends in line with them
+pub fn shell_around(s: Solid, open: ChosenFaces, thickness: f64, tolerance: Tolerance = Tolerance.standard()) -> Solid
+fails { FeatureError } {
+    let kept: Vec<bool> = Vec.filled(s.triangle_count(), true)
+    for t in core(try open.triangles_on(s))? { kept[t] = false }
+    Layer.checked(s, move kept, 1.0, thickness, tolerance)?.made_into(.Around)?
+}
+
+fn walls(s: Solid, move kept: Vec<bool>, thickness: f64, tolerance: Tolerance) -> Solid fails { FeatureError } {
+    Layer.checked(s, move kept, -1.0, thickness, tolerance)?.made_into(.Wall)?
+}

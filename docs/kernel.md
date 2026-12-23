@@ -97,8 +97,8 @@ single corner.
 - **`loft`** needs the same number of edges in every section and refuses
   sections in the wrong order. A loft twisted until its walls pass through each
   other fails with `Tangled`
-- **`chamfer_edge` and `fillet_edge`** handle one straight convex edge between
-  two flat faces
+- **Edges, shells, sweeps and other features** have limits of their own in
+  [features.md](features.md)
 - **`Loop.inset`** keeps every edge, and refuses when one would vanish or a sharp
   corner touches an arc. `Drawing.offset` has neither limit
 - **`Sketch`** solves up to a few dozen points numerically, starting from a guess

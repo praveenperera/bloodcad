@@ -26,7 +26,7 @@ impl Model for Shelf {
         if s.legs {
             // no box is flat enough for a full turn, so this fails for a lean that is too small to cut
             let leg = slab(10.0, 10.0, 30.0, -30.0)?
-            if s.lean != 0.0 { leg = cad.chamfer_edge(leg, cad.v3(5.0, 0.0, 0.0), s.lean)? }
+            if s.lean != 0.0 { leg = beveled(leg, s.lean) catch { e => fail no_shape("leg", "$e") } }
             let _ = design.part("leg", leg, .{ plate: .Some(2) })?
         }
         design
@@ -35,6 +35,10 @@ impl Model for Shelf {
 
 fn slab(x: f64, y: f64, z: f64, low: f64) -> cad.Solid fails { cad.ShapeError } {
     cad.box(x, y, z, .Center(cad.v3(0.0, 0.0, low + z / 2.0)))?
+}
+
+fn beveled(leg: cad.Solid, size: f64) -> cad.Solid fails { cad.FeatureError } {
+    cad.chamfer(leg, leg.edges_at([cad.v3(5.0, 0.0, 0.0)])?, .Even(size))?
 }
 
 /// The kinds and messages of everything that is wrong with the values
@@ -97,7 +101,7 @@ test "a shape that fails names the dimension that breaks it" {
     provide { std.tasks.PoolTasks } {
         let found = refusals<Shelf>(["width=90", "lean=44"])
         assert found.len() == 1 && found[0].0 == .NoShape
-        std.test.assert_eq("blame", found[0].1, "shelf: a step gave no solid: cad.ShapeError.EdgeTooLarge. It works with lean at its default, 0 degrees")
+        std.test.assert_eq("blame", found[0].1, "leg: FeatureError.TooLarge. It works with lean at its default, 0 degrees")
     }
 }
 

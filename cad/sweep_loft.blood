@@ -1,0 +1,263 @@
+namespace cad
+
+/// What `loft_shaped` does between and beyond its sections
+@derive(Copy) pub struct LoftOptions {
+    /// Straight walls from section to section. Otherwise the walls curve smoothly through all of them
+    pub ruled: bool = true
+    /// A tip before the first section
+    pub start_point: Option<V3> = .None
+    /// A tip after the last section
+    pub end_point: Option<V3> = .None
+    pub tolerance: Tolerance = Tolerance.standard()
+}
+
+/// Solid through sections with any outlines, straight or smooth, with an optional tip at either end
+///
+/// Sections with the same kinds of edges in the same order join edge by edge. Others join by the share of the way
+/// around, starting where they lie closest, and keep all of their corners. All sections need the same
+/// number of holes, in the same order. `loft` is the plain form for matching outlines
+pub fn loft_shaped(sections: [Section], options: LoftOptions = LoftOptions {}) -> Solid fails { FeatureError } {
+    let tips = (if options.start_point is .Some(_) { 1u64 } else { 0 }) + (if options.end_point is .Some(_) { 1u64 } else { 0 })
+    if sections.len() == 0 || sections.len() + tips < 2 { fail .Mismatch }
+    for p in [options.start_point, options.end_point] { if p is .Some(p) { if !p.in_reach() { fail .Shape(.OutOfReach) } } }
+    let (outline, rows, flats) = matched_rings(sections, options.tolerance)?
+    if options.start_point is .Some(p) {
+        let all: Vec<Vec<V3>> = [Vec.filled(rows[0].len(), p)]
+        for r in move rows { all.push(r) }
+        rows = move all
+    }
+    if options.end_point is .Some(p) { rows.push(Vec.filled(rows[0].len(), p)) }
+    if options.start_point is .Some(_) && sections[0].profile.loops().len() > 1 { fail .Mismatch }
+    if options.end_point is .Some(_) && sections[0].profile.loops().len() > 1 { fail .Mismatch }
+    let places = if options.ruled || rows.len() < 3 { core(try ruled_rows(outline, rows, options.tolerance))? } else { smooth_rows(outline, rows, options.tolerance)? }
+    let rings = Rings { outline, places }
+    let pieces = core(try rings.split_sides(options.tolerance))?
+    let first: Vec<u64> = if options.start_point is .Some(_) { [] } else { core(try flats[0].triangles_split(pieces))? }
+    let last: Vec<u64> = if options.end_point is .Some(_) { [] } else { core(try flats[flats.len() - 1].triangles_split(pieces))? }
+    rings.solid(.Capped { first, last })?
+}
+
+/// Samples every section with the same number of points per loop. Returns the points per loop, the
+/// placed rings and the same rings in their sketch planes
+fn matched_rings(sections: [Section], tolerance: Tolerance) -> (Vec<u64>, Vec<Vec<V3>>, Vec<Region>)
+fails { FeatureError } {
+    let loops = sections[0].profile.loops().len()
+    for s in sections {
+        if !(s.stretch() > 0.0 && s.stretch() <= REACH && s.place.origin.in_reach()) { fail .BadSize }
+        if s.profile.loops().len() != loops { fail .Mismatch }
+    }
+    let alike = true
+    for s in sections {
+        for i in 0..loops { if !same_edges(s.profile.loops()[i], sections[0].profile.loops()[i]) { alike = false } }
+    }
+    let flats: Vec<Vec<Vec<V2>>> = [[] for _ in sections]
+    if alike {
+        let facets = sections[0].profile.facets(tolerance.shrunk(sections[0].stretch()))
+        for s in sections {
+            let own = s.profile.facets(tolerance.shrunk(s.stretch()))
+            for i in 0..loops { for k in 0..own[i].len() { if own[i][k] > facets[i][k] { facets[i][k] = own[i][k] } } }
+        }
+        for k in 0..sections.len() { for i in 0..loops { flats[k].push(sections[k].profile.loops()[i].sample(facets[i])) } }
+    } else {
+        for i in 0..loops {
+            let rings: Vec<Vec<V2>> = []
+            for s in sections {
+                let l = s.profile.loops()[i]
+                rings.push(l.sample(l.facets(tolerance.shrunk(s.stretch()))))
+            }
+            let same = share_breaks(sections, rings)
+            for k in 0..sections.len() { flats[k].push(same[k].clone()) }
+        }
+    }
+    let outline = [l.len() for l in flats[0]]
+    let rows: Vec<Vec<V3>> = []
+    let regions: Vec<Region> = []
+    for k in 0..sections.len() {
+        let flat = core(try Region.new(flats[k].clone()))?
+        rows.push(flat.placed(sections[k].place))
+        regions.push(flat)
+    }
+    (outline, rows, regions)
+}
+
+/// Whether lines join lines and arcs join arcs. A circle has four arcs, which must not join four sides
+fn same_edges(a: Loop, b: Loop) -> bool {
+    let (x, y) = (a.curves(), b.curves())
+    if x.len() != y.len() { return false }
+    for i in 0..x.len() { if (x[i] is .Line { .. }) != (y[i] is .Line { .. }) { return false } }
+    true
+}
+
+/// Gives closed polygons the same number of points: every corner of one lands on all others at the
+/// same share of the way around
+fn share_breaks(sections: [Section], rings: [Vec<V2>]) -> Vec<Vec<V2>> {
+    let turned: Vec<Vec<V2>> = [rings[0].clone()]
+    for k in 1..rings.len() {
+        // start each ring at the point closest in direction to the start of the ring before
+        let place = sections[k].place
+        let last = turned[k - 1]
+        let hub = sections[k - 1].place.vector(ring_middle(last))
+        let want = sections[k - 1].place.vector(v3(last[0].x, last[0].y, 0.0)).minus(hub)
+        let own_hub = place.vector(ring_middle(rings[k]))
+        let best: u64 = 0
+        let most = -std.f64.INFINITY
+        for i in 0..rings[k].len() {
+            let d = place.vector(v3(rings[k][i].x, rings[k][i].y, 0.0)).minus(own_hub)
+            let score = d.unit().dot(want.unit())
+            if score > most + 1e-9 {
+                most = score
+                best = i
+            }
+        }
+        let n = rings[k].len()
+        turned.push([rings[k][(best + i) % n] for i in 0..n])
+    }
+    let shares = [shares_of(r) for r in turned]
+    let all: Vec<f64> = []
+    for s in shares { for x in s { all.push(x) } }
+    all.sort_by { a, b => if a < b { Ordering.Less } else if a > b { Ordering.Greater } else { Ordering.Equal } }
+    let stops: Vec<f64> = []
+    // stops closer than this would leave slivers
+    for x in all { if stops.len() == 0 || x > stops[stops.len() - 1] + 1e-6 { stops.push(x) } }
+    [walk_polygon(turned[k], shares[k], stops) for k in 0..turned.len()]
+}
+
+fn ring_middle(points: [V2]) -> V3 {
+    let sum = v2(0.0, 0.0)
+    for p in points { sum = sum.plus(p) }
+    let m = sum.times(1.0 / points.len().to_f64())
+    v3(m.x, m.y, 0.0)
+}
+
+/// How far around the polygon each corner lies, from 0 to 1
+fn shares_of(points: [V2]) -> Vec<f64> {
+    let sums: Vec<f64> = [0.0]
+    let n = points.len()
+    let total: f64 = 0.0
+    for i in 0..n {
+        total += points[(i + 1) % n].minus(points[i]).len()
+        if i + 1 < n { sums.push(total) }
+    }
+    [s / total for s in sums]
+}
+
+fn walk_polygon(points: [V2], shares: [f64], stops: [f64]) -> Vec<V2> {
+    let out: Vec<V2> = []
+    let i: u64 = 0
+    let n = points.len()
+    for s in stops {
+        while i + 1 < n && shares[i + 1] <= s + 1e-6 { i += 1 }
+        let end = if i + 1 < n { shares[i + 1] } else { 1.0 }
+        let t = std.f64.clamp((s - shares[i]) / (end - shares[i]), 0.0, 1.0)
+        // a corner stays exact
+        out.push(if s - shares[i] <= 1e-6 { points[i] } else { points[i].plus(points[(i + 1) % n].minus(points[i]).times(t)) })
+    }
+    out
+}
+
+/// Puts rings between the given ones where their sides turn against each other
+fn ruled_rows(outline: [u64], rows: [Vec<V3>], tolerance: Tolerance) -> Vec<Vec<V3>> fails { ShapeError } {
+    let out: Vec<Vec<V3>> = [rows[0].clone()]
+    for k in 1..rows.len() {
+        let wanted = twist_steps(ring_twist(outline, rows[k - 1], rows[k]), tolerance)
+        if !(wanted <= MOST_POINTS.to_f64()) { fail .TooFine }
+        for j in 1..wanted.to_u64() {
+            let t = j.to_f64() / wanted
+            out.push([rows[k - 1][i].plus(rows[k][i].minus(rows[k - 1][i]).times(t)) for i in 0..rows[k].len()])
+        }
+        out.push(rows[k].clone())
+    }
+    out
+}
+
+/// Puts rings between the given ones, on smooth curves through the points of all of them
+fn smooth_rows(outline: [u64], rows: [Vec<V3>], tolerance: Tolerance) -> Vec<Vec<V3>> fails { FeatureError } {
+    let n = rows[0].len()
+    // one common spacing keeps the rings from crossing
+    let at: Vec<f64> = [0.0]
+    for k in 1..rows.len() {
+        let sum: f64 = 0.0
+        for i in 0..n { sum += rows[k][i].minus(rows[k - 1][i]).len() }
+        if !(sum > 0.0) { fail .Mismatch }
+        at.push(at[k - 1] + sum / n.to_f64())
+    }
+    let bends: Vec<Vec<V3>> = []
+    for i in 0..n { 
+        let through: Vec<V3> = [r[i] for r in rows]
+        bends.push(spline_bends(at, through))
+    }
+    let out: Vec<Vec<V3>> = [rows[0].clone()]
+    for k in 0..(rows.len() - 1) {
+        let h = at[k + 1] - at[k]
+        let most: f64 = 0.0
+        for i in 0..n { most = most.max(bends[i][k].len()).max(bends[i][k + 1].len()) }
+        let pieces = std.f64.ceil(h * (most / (8.0 * tolerance.chord)).sqrt() - 1e-9)
+            .max(twist_steps(ring_twist(outline, rows[k], rows[k + 1]), tolerance))
+        if !(pieces <= MOST_POINTS.to_f64()) { fail .Shape(.TooFine) }
+        let steps = if pieces >= 1.0 { pieces.to_u64() } else { 1 }
+        for j in 1..=steps {
+            if j == steps { out.push(rows[k + 1].clone()) } else {
+                let b = j.to_f64() / steps.to_f64()
+                out.push([spline_point(rows[k][i], rows[k + 1][i], bends[i][k], bends[i][k + 1], h, b) for i in 0..n])
+            }
+        }
+    }
+    out
+}
+
+/// The point at share `b` between two stops `h` apart, from the places and second derivatives there
+fn spline_point(p: V3, q: V3, bend_p: V3, bend_q: V3, h: f64, b: f64) -> V3 {
+    let a = 1.0 - b
+    p.times(a).plus(q.times(b)).plus(bend_p.times((a * a * a - a) * h * h / 6.0)).plus(bend_q.times((b * b * b - b) * h * h / 6.0))
+}
+
+/// Second derivatives of the smoothest curve through points at rising stops
+///
+/// The first and last two pieces are one cubic each, so three points give a parabola
+fn spline_bends(at: [f64], points: [V3]) -> Vec<V3> {
+    let n = points.len()
+    if n < 3 { return Vec.filled(n, ORIGIN) }
+    let slope = [points[i + 1].minus(points[i]).times(1.0 / (at[i + 1] - at[i])) for i in 0..(n - 1)]
+    if n == 3 { return Vec.filled(3, slope[1].minus(slope[0]).times(2.0 / (at[2] - at[0]))) }
+    // rows of a band matrix over the inner points, with both ends written as straight continuations
+    let low: Vec<f64> = []
+    let mid: Vec<f64> = []
+    let high: Vec<f64> = []
+    let right: Vec<V3> = []
+    for i in 1..(n - 1) {
+        let h0 = at[i] - at[i - 1]
+        let h1 = at[i + 1] - at[i]
+        let (l, m, h) = (h0, 2.0 * (h0 + h1), h1)
+        if i == 1 {
+            // the first bend is b1 (1 + h0 / h1) - b2 h0 / h1
+            m += h0 * (1.0 + h0 / h1)
+            h -= h0 * h0 / h1
+        }
+        if i == n - 2 {
+            m += h1 * (1.0 + h1 / h0)
+            l -= h1 * h1 / h0
+        }
+        low.push(l)
+        mid.push(m)
+        high.push(h)
+        right.push(slope[i].minus(slope[i - 1]).times(6.0))
+    }
+    let c = n - 2
+    for i in 1..c {
+        let f = low[i] / mid[i - 1]
+        mid[i] -= f * high[i - 1]
+        right[i] = right[i].minus(right[i - 1].times(f))
+    }
+    let inner: Vec<V3> = Vec.filled(c, ORIGIN)
+    for back in 0..c {
+        let i = c - 1 - back
+        let rest = if i + 1 < c { right[i].minus(inner[i + 1].times(high[i])) } else { right[i] }
+        inner[i] = rest.times(1.0 / mid[i])
+    }
+    let r0 = (at[1] - at[0]) / (at[2] - at[1])
+    let r1 = (at[n - 1] - at[n - 2]) / (at[n - 2] - at[n - 3])
+    let out: Vec<V3> = [inner[0].times(1.0 + r0).minus(inner[1].times(r0))]
+    for b in inner { out.push(b) }
+    out.push(inner[c - 1].times(1.0 + r1).minus(inner[c - 2].times(r1)))
+    out
+}

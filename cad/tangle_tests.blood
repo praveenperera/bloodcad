@@ -10,11 +10,13 @@ fn twisted(degrees: f64) -> Result<Solid, ShapeError> {
 }
 
 test "a loft may turn until its walls pull through each other" {
-    let .Ok(gentle) = twisted(30.0) else { assert false; return }
-    assert gentle.euler() == 2 && gentle.volume() > 96.0 && gentle.volume() < 120.0
-    // the waist shrinks as the top turns, and at half a turn all walls meet in one point
-    let .Ok(slim) = twisted(170.0) else { assert false; return }
-    assert near(slim.volume(), 38.0429, 1e-3)
+    // straight lines from foot to top leave a waist, which shrinks to a point at half a turn
+    for degrees in [30.0f64, 90.0, 170.0] {
+        let .Ok(s) = twisted(degrees) else { assert false; return }
+        let want = 96.0 * (2.0 + std.f64.cos(degrees * std.f64.PI / 180.0)) / 3.0
+        // the tolerance on all four walls
+        assert s.euler() == 2 && near(s.volume(), want, 0.01 * 16.0 * 6.0)
+    }
     assert twisted(180.0).err() == .Some(ShapeError.Tangled)
 }
 

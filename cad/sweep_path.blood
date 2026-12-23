@@ -1,0 +1,233 @@
+namespace cad
+
+/// How the profile turns while it follows a path
+pub enum SweepFrame {
+    /// Never turns around the path more than it has to. The right choice for pipes and handles
+    Steady
+    /// Follows the bend of the path, as a screw thread does. A straight part keeps the turn before it
+    Bending
+    /// Keeps sketch y as close to a fixed direction as the path allows
+    Upright(Direction)
+    /// Keeps sketch x pointing at a second path, at the same share of the way along both
+    Toward(Wire)
+}
+
+/// What `sweep` does along the path
+pub struct SweepOptions {
+    pub frame: SweepFrame = .Steady
+    /// Sketch y points this way at the start, as nearly as the path allows
+    pub up: Direction = Z_AXIS
+    /// Extra turn over the whole path in degrees, counterclockwise seen from the end
+    pub twist: f64 = 0.0
+    /// Size of the end compared with the start
+    pub end_scale: f64 = 1.0
+    pub law: ScaleLaw = .Linear
+    pub tolerance: Tolerance = Tolerance.standard()
+}
+
+/// Moves a profile along a path, with the sketch origin on the path and the profile square to it
+///
+/// Sharp corners of the path get a miter. A closed path gives a ring without ends, and needs an end
+/// scale of 1. A bend that is tighter than the profile is wide fails with `Tangled`
+pub fn sweep(profile: Profile, path: Wire, options: SweepOptions = SweepOptions {}) -> Solid fails { FeatureError } {
+    let o = options
+    if !(o.end_scale > 0.0 && o.end_scale <= 1e3) { fail .BadSize }
+    if !(o.twist.abs() <= 360_000.0) { fail .BadAngle }
+    if path.is_closed() && o.end_scale != 1.0 { fail .BadSize }
+    let largest = o.end_scale.max(1.0)
+    let fine = o.tolerance.shrunk(largest)
+    let reach = core(try profile.region(fine))?.reach() * largest
+    let motion = o.law.motion(reach / largest, o.end_scale)
+    let stops = path.stations_with(reach, o.twist.abs() * std.f64.PI / 180.0, motion, o.tolerance)?
+    let frames = sweep_frames(stops, path.is_closed(), o.frame, o.up, o.tolerance)?
+    let flat = core(try profile.region(fine))?
+    let rings = Rings { outline: flat.outline(), places: [] }
+    for i in 0..stops.len() {
+        if path.is_closed() && i + 1 == stops.len() { break }
+        let size = 1.0 + (o.end_scale - 1.0) * o.law.at(stops[i].share)
+        let turn = Affine.turn_z(o.twist * stops[i].share).then(Affine.scale(size, size, 1.0))
+        rings.places.push(mitered(flat.placed(turn.then(frames[i])), stops[i], frames[i].z))
+    }
+    if path.is_closed() {
+        // the profile has to arrive the way it left
+        let last = frames.len() - 1
+        let slip = o.twist - 360.0 * (o.twist / 360.0).round()
+        if slip.abs() > 1e-6 || frames[last].x.dot(frames[0].x) < 1.0 - 1e-9 { fail .BadAngle }
+        // the walls back to the start may lean as well
+        rings.places.push(rings.places[0].clone())
+        core(try rings.split_sides(o.tolerance))?
+        rings.places.truncate(stops.len() - 1)
+        return rings.solid(.Joined)?
+    }
+    let pieces = core(try rings.split_sides(o.tolerance))?
+    let cap = core(try flat.triangles_split(pieces))?
+    rings.solid(.Capped { first: cap.clone(), last: cap })?
+}
+
+/// Turns a vector the short way that takes one direction to another
+fn carry(v: V3, from: V3, to: V3) -> V3 {
+    let axis = from.cross(to)
+    let c = from.dot(to)
+    // halfway around there is no short way, and no path gets this far
+    if axis.len() < 1e-15 || c < -0.9999999 { return v }
+    v.times(c).plus(axis.cross(v)).plus(axis.times(axis.dot(v) / (1.0 + c)))
+}
+
+/// A frame for every stop, with z along the way into it. The first one looks along the way out
+fn sweep_frames(stops: [Station], closed: bool, frame: SweepFrame, up: Direction, tolerance: Tolerance) -> Vec<Affine>
+fails { FeatureError } {
+    let out: Vec<Affine> = []
+    let first = stops[0].after
+    let y = level_to(up.vector(), first)
+    // a path that sets off along `up` keeps sketch x along world x where it can
+    let x = if y is .Some(y) { y.cross(first) } else { level_to(v3(1.0, 0.0, 0.0), first) ?? level_to(v3(0.0, 1.0, 0.0), first) ?? fail .BadPath }
+    let guide: Vec<Station> = if frame is .Toward(g) { g.stations(0.0, tolerance)? } else { [] }
+    let at: u64 = 0
+    for i in 0..stops.len() {
+        let z = if i == 0 { first } else { stops[i].before }
+        if i > 0 {
+            // the frame leaves each stop along the new direction, then moves on to the next
+            x = carry(carry(x, stops[i - 1].before, stops[i - 1].after), stops[i - 1].after, z)
+            if i == 1 { x = carry(out[0].x, first, z) }
+        }
+        match frame {
+            .Steady => {}
+            .Bending => {
+                // the bend points to where the path is heading next
+                let ahead = if i + 1 < stops.len() { stops[i + 1].before } else { stops[i].after }
+                let behind = if i > 0 { stops[i - 1].after } else { stops[i].after }
+                if level_to(ahead.minus(behind), z) is .Some(b) { if ahead.minus(behind).len() > 1e-9 { x = b } }
+            }
+            .Upright(d) => {
+                let .Some(y) = level_to(d.vector(), z) else { fail .BadPath }
+                x = y.cross(z)
+            }
+            .Toward(_) => {
+                while at + 2 < guide.len() && guide[at + 1].share < stops[i].share { at += 1 }
+                let a = guide[at]
+                let b = guide[at + 1]
+                let t = std.f64.clamp((stops[i].share - a.share) / (b.share - a.share), 0.0, 1.0)
+                let aim = a.at.plus(b.at.minus(a.at).times(t)).minus(stops[i].at)
+                x = level_to(aim, z) ?? fail .BadPath
+            }
+        }
+        // carrying adds rounding that would otherwise grow along the path
+        x = x.minus(z.times(x.dot(z))).unit()
+        out.push(Affine { x, y: z.cross(x), z, origin: stops[i].at })
+    }
+    if closed && frame is .Steady {
+        // spread the turn that is left at the seam over the whole path
+        let last = out.len() - 1
+        let end = carry(out[last].x, stops[last].before, first)
+        let slip = std.f64.atan2(first.dot(end.cross(out[0].x)), end.dot(out[0].x))
+        for i in 0..out.len() {
+            let (s, c) = std.f64.sin_cos(slip * stops[i].share)
+            let f = out[i]
+            out[i] = Affine { x: f.x.times(c).plus(f.y.times(s)), y: f.y.times(c).minus(f.x.times(s)), z: f.z, origin: f.origin }
+        }
+        out[last] = Affine { x: carry(out[last].x, stops[last].before, first), y: out[0].y, z: first, origin: out[0].origin }
+    } else if closed {
+        let last = out.len() - 1
+        out[last].x = carry(out[last].x, stops[last].before, first)
+    }
+    out
+}
+
+/// The part of a direction square to the path, unless it runs along the path
+fn level_to(v: V3, z: V3) -> Option<V3> {
+    let flat = v.minus(z.times(v.dot(z)))
+    if flat.len() > 1e-6 * v.len() && v.len() > 0.0 { .Some(flat.unit()) } else { .None }
+}
+
+/// Slides a ring at a corner along the path into the plane halfway between both directions
+fn mitered(move ring: Vec<V3>, stop: Station, along: V3) -> Vec<V3> {
+    let normal = stop.before.plus(stop.after)
+    let slope = along.dot(normal)
+    if stop.before.dot(stop.after) > 1.0 - 1e-12 { return ring }
+    [p.minus(along.times(p.minus(stop.at).dot(normal) / slope)) for p in ring]
+}
+
+/// A profile at a share of the way along a path, from 0 to 1
+pub struct SweepStop { pub profile: Profile, pub at: f64 }
+
+/// Moves along a path while the profile changes from stop to stop
+///
+/// The stops have to rise from 0 to 1. Outlines join as in `loft_shaped`: straight between stops when
+/// `ruled`, otherwise smoothly through all of them. `end_scale` and `law` have no use here
+pub fn sweep_between(stops: [SweepStop], path: Wire, options: SweepOptions = SweepOptions {}, ruled: bool = false) -> Solid
+fails { FeatureError } {
+    let o = options
+    if stops.len() < 2 || path.is_closed() { fail .Mismatch }
+    if stops[0].at != 0.0 || stops[stops.len() - 1].at != 1.0 { fail .Mismatch }
+    for i in 1..stops.len() { if !(stops[i].at > stops[i - 1].at) { fail .Mismatch } }
+    if !(o.twist.abs() <= 360_000.0) { fail .BadAngle }
+    let flat: Vec<Section> = [Section.at_height(s.profile.clone(), 0.0) for s in stops]
+    let (outline, rows, flats) = matched_rings(flat, o.tolerance)?
+    let reach: f64 = 0.0
+    for r in rows { for p in r { reach = reach.max(p.len()) } }
+    let way = [s.at for s in stops]
+    let n = rows[0].len()
+    let bends: Vec<Vec<V3>> = []
+    let most: f64 = 0.0
+    for i in 0..n {
+        let through: Vec<V3> = [r[i] for r in rows]
+        let own = if ruled { Vec.filled(rows.len(), ORIGIN) } else { spline_bends(way, through) }
+        for b in own { most = most.max(b.len()) }
+        bends.push(own)
+    }
+    // the fastest change between two stops, and what a curve adds to it
+    let rate = most / 3.0
+    for i in 1..rows.len() { for j in 0..n { rate = rate.max(rows[i][j].minus(rows[i - 1][j]).len() / (way[i] - way[i - 1]) + most / 3.0) } }
+    let line = path.stations_with(reach, o.twist.abs() * std.f64.PI / 180.0, (rate, most), o.tolerance)?
+    // where outlines turn against each other from stop to stop, only the way between those two needs more rings
+    let extra: Vec<f64> = []
+    for i in 1..rows.len() {
+        let steps = twist_steps(ring_twist(outline, rows[i - 1], rows[i]), o.tolerance)
+        if !(steps <= MOST_POINTS.to_f64()) { fail .Shape(.TooFine) }
+        for j in 1..steps.to_u64() { extra.push(way[i - 1] + (way[i] - way[i - 1]) * j.to_f64() / steps) }
+    }
+    // every stop needs a ring of its own
+    let full: Vec<Station> = [line[0]]
+    for i in 1..line.len() {
+        let a = line[i - 1]
+        let b = line[i]
+        let cuts: Vec<f64> = []
+        for row in [way.view_of(), extra.view_of()] { for w in row { if w > a.share + 1e-9 && w < b.share - 1e-9 { cuts.push(w) } } }
+        cuts.sort_by { a, b => if a < b { Ordering.Less } else if a > b { Ordering.Greater } else { Ordering.Equal } }
+        for w in cuts {
+            if w <= full[full.len() - 1].share + 1e-9 { continue }
+            let t = (w - a.share) / (b.share - a.share)
+            full.push(Station { share: w, ..a.toward(b, t) })
+        }
+        full.push(b)
+    }
+    let frames = sweep_frames(full, false, o.frame, o.up, o.tolerance)?
+    let rings = Rings { outline, places: [] }
+    let k: u64 = 0
+    for i in 0..full.len() {
+        while k + 2 < way.len() && full[i].share > way[k + 1] { k += 1 }
+        let h = way[k + 1] - way[k]
+        let t = std.f64.clamp((full[i].share - way[k]) / h, 0.0, 1.0)
+        let turn = Affine.turn_z(o.twist * full[i].share).then(frames[i])
+        rings.places.push(mitered([turn.point(spline_point(rows[k][j], rows[k + 1][j], bends[j][k], bends[j][k + 1], h, t)) for j in 0..n], full[i], frames[i].z))
+    }
+    let sides = core(try rings.split_sides(o.tolerance))?
+    rings.solid(.Capped { first: core(try flats[0].triangles_split(sides))?, last: core(try flats[flats.len() - 1].triangles_split(sides))? })?
+}
+
+/// Moves a solid from the origin to a share of the way along a path, from 0 to 1
+///
+/// Its z axis then follows the path, turned as `Steady` turns a profile. brepjs calls this
+/// `positionOnCurve`
+pub fn Solid.placed_along(s: Solid, path: Wire, share: f64, up: Direction = Z_AXIS) -> Solid fails { FeatureError } {
+    if !(share >= 0.0 && share <= 1.0) { fail .Mismatch }
+    let line = path.stations(0.0, Tolerance { chord: 0.001, step: 0.02 })?
+    let frames = sweep_frames(line, path.is_closed(), .Steady, up, Tolerance.standard())?
+    let i: u64 = 0
+    while i + 2 < line.len() && line[i + 1].share <= share { i += 1 }
+    let t = (share - line[i].share) / (line[i + 1].share - line[i].share)
+    let z = line[i].after.times(1.0 - t).plus(line[i + 1].before.times(t)).unit()
+    let x = carry(carry(frames[i].x, frames[i].z, line[i].after), line[i].after, z)
+    let at = line[i].at.plus(line[i + 1].at.minus(line[i].at).times(t))
+    core(try s.moved(Affine { x, y: z.cross(x), z, origin: at }))?
+}

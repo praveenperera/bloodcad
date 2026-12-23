@@ -68,7 +68,8 @@ if build/check nofile.stl 2> refused; then echo "FAIL took a file that is not th
 grep -qx 'check: cannot read nofile.stl' refused
 
 # every function in the guide makes a solid of the volume worked out by hand:
-# a wedge of 90 mm from 2 to 20 mm high, and a plate of 30 x 50 with a round hole of 9 mm and a slot of 4.5 mm
+# a wedge of 90 mm from 2 to 20 mm high, a plate of 30 x 50 with a round hole of 9 mm and a slot of 4.5 mm,
+# and a rounded box of 60 x 40 x 30 without its inside
 cp -r models/starter models/guide
 rm models/guide/variants.json
 sed -i 's/starter/guide/g' models/guide/package.blood
@@ -80,6 +81,7 @@ pub fn main() -> u8 { 0 }
 fn volume_near(solid: cad.Solid, volume: f64) -> bool { (solid.volume() - volume).abs() < 0.003 * volume }
 test "guide wedge" { assert volume_near(wedge()?, 29700.0) }
 test "guide hanger" { assert volume_near(hanger()?, 4164.0) }
+test "guide soft_box" { assert volume_near(soft_box()?, 11987.6) }
 END
 } > models/guide/main.blood
 for name in $(sed -n 's/^fn \([a-z_]*\).*/\1/p' "$work/functions"); do

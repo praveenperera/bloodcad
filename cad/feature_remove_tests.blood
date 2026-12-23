@@ -1,0 +1,51 @@
+namespace cad
+
+fn faces_within(s: Solid, low: V3, high: V3) -> ChosenFaces fails { ShapeError } {
+    let out: Vec<u64> = []
+    for t in 0..s.triangle_count() {
+        let b = Bounds.of([s.corner(3 * t), s.corner(3 * t + 1), s.corner(3 * t + 2)])
+        if b.low.x >= low.x && b.low.y >= low.y && b.low.z >= low.z && b.high.x <= high.x && b.high.y <= high.y && b.high.z <= high.z { out.push(t) }
+    }
+    s.choose_faces(out)?
+}
+
+test "holes, pockets, bosses and grooves go away" {
+    let plate = box(20.0, 20.0, 4.0)?
+    let holed = cut(plate, cylinder(3.0, 10.0, .{ at: v3(6.0, 6.0, -1.0) })?)?
+    let wall = faces_within(holed, v3(2.0, 2.0, -1.0), v3(10.0, 10.0, 5.0))?
+    let whole = remove_faces(holed, wall)?
+    assert near(whole.volume(), 1600.0, 1e-9)
+    // nothing is left of the rims either
+    assert whole.triangle_count() == 12
+    let pocketed = cut(holed, box(4.0, 4.0, 4.0, .Corner(v3(13.0, 13.0, 2.0)))?)?
+    let filled = remove_faces(pocketed, faces_within(pocketed, v3(12.0, 12.0, 1.0), v3(18.0, 18.0, 5.0))?)?
+    assert near(filled.volume(), holed.volume(), 1e-9) && sound(filled)
+    let bossed = union(plate, cylinder(3.0, 5.0, .{ at: v3(10.0, 10.0, 3.0) })?)?
+    assert near(remove_faces(bossed, faces_within(bossed, v3(5.0, 5.0, 3.9), v3(15.0, 15.0, 9.0))?)?.volume(), 1600.0, 1e-9)
+    let ring = cut(cylinder(8.0, 4.0, .{ at: v3(10.0, 10.0, 2.0) })?, cylinder(5.0, 9.0, .{ at: v3(10.0, 10.0, 0.0) })?)?
+    let grooved = cut(plate, ring)?
+    let inside: Vec<u64> = []
+    for t in 0..grooved.triangle_count() {
+        let low = grooved.corner(3 * t).z.min(grooved.corner(3 * t + 1).z).min(grooved.corner(3 * t + 2).z)
+        if low > 1.9 && low < 3.9 { inside.push(t) }
+    }
+    let smooth = remove_faces(grooved, grooved.choose_faces(inside)?)?
+    assert near(smooth.volume(), 1600.0, 1e-9) && sound(smooth)
+    // a round between two faces, and the outside of the part
+    let b = box(10.0, 8.0, 6.0)?
+    let soft = fillet(b, b.edges_at([v3(10.0, 8.0, 3.0)])?, 2.0)?
+    let round: Vec<u64> = []
+    for t in 0..soft.triangle_count() { let n = soft.normal(t).unit(); if n.x > 0.1 && n.y > 0.1 { round.push(t) } }
+    assert declined(try remove_faces(soft, soft.choose_faces(round)?)) != .None
+    assert declined(try remove_faces(b, sides_facing(b, UP)?)) == .Some(.BadEdge)
+}
+
+test "a solid gets a new size" {
+    let b = box(10.0, 8.0, 6.0)?
+    let wide = resize(b, .Some(20.0), .None, .Some(3.0))?.bounds().size()
+    assert wide.x == 20.0 && wide.y == 8.0 && wide.z == 3.0
+    let twice = resize(b, .None, .Some(16.0), .None, true)?
+    assert near(twice.volume(), 480.0 * 8.0, 1e-9)
+    assert declined(try resize(b)) == .Some(.Mismatch)
+    assert declined(try resize(b, .Some(0.0))) == .Some(.BadSize)
+}

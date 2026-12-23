@@ -48,8 +48,6 @@ namespace cad
     Nothing
     /// A selection of edges or faces made on another solid
     WrongSolid
-    /// No straight convex edge between two flat faces at that place
-    NoSuchEdge
-    /// A bevel, chamfer or fillet that does not fit on its faces, or runs into material at an end
+    /// A bevel that does not fit on its faces
     EdgeTooLarge
 }

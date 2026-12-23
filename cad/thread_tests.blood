@@ -1,0 +1,57 @@
+namespace cad
+
+/// Volume per turn of a ridge with straight flanks, from the area at every height
+fn turn_volume(inner: f64, outer: f64, pitch: f64, crest: f64, root: f64) -> f64 {
+    let flanks = (1.0 - crest - root) * pitch
+    std.f64.PI * (inner * inner * root * pitch + outer * outer * crest * pitch
+        + flanks * (inner * inner + inner * outer + outer * outer) / 3.0)
+}
+
+test "a threaded rod has the volume and the radii of its thread" {
+    let fine = Tolerance.new(0.002, 4.0)?
+    let rod = threaded_rod(8.0, 1.25, 10.0, 0.0, .{ lead_in: false, tolerance: fine })?
+    let depth = 0.625 / 2.0 * 1.25 * 3.0f64.sqrt()
+    assert near(rod.volume(), 8.0 * turn_volume(4.0 - depth, 4.0, 1.25, 0.125, 0.25), 0.6)
+    assert sound(rod) && rod.euler() == 2 && rod.shell_count() == 1
+    assert near(rod.bounds().low.z, 0.0, 1e-9) && near(rod.bounds().high.z, 10.0, 1e-9) && near(rod.bounds().high.x, 4.0, 0.01)
+    let left = threaded_rod(8.0, 1.25, 10.0, 0.0, .{ lead_in: false, left_handed: true, tolerance: fine })?
+    assert near(left.volume(), rod.volume(), 0.02) && sound(left)
+    // a mirror of the right-handed rod is the left-handed one
+    assert intersect(left, rod.moved(Affine.scale(1.0, -1.0, 1.0))?)?.volume() > rod.volume() - 0.1
+}
+
+test "a printed bolt turns in its nut with the clearance on all sides" {
+    let bolt = threaded_rod(10.0, 2.0, 12.0, 0.4)?
+    let block = cylinder(9.0, 8.0)?
+    let nut = cut(block, thread_cutter(10.0, 2.0, 8.0, 0.4)?)?
+    assert sound(nut) && nut.shell_count() == 1 && nut.euler() == 0
+    // one pitch lower is the same place in the thread, and the cutter starts 1% of a pitch early
+    let seated = bolt.moved(Affine.shift(v3(0.0, 0.0, -2.02)))?
+    // the gap of 0.4 between crest and groove is half as wide between the flanks
+    assert fit(seated, nut) is .Apart(gap) && gap > 0.19 && gap < 0.21
+    // without clearance both touch
+    let tight = cut(block, thread_cutter(10.0, 2.0, 8.0)?)?
+    let snug = threaded_rod(10.0, 2.0, 12.0)?.moved(Affine.shift(v3(0.0, 0.0, -2.02)))?
+    let apart = fit(snug, tight) is .Apart(_)
+    assert !apart
+}
+
+test "ridges join a rod" {
+    let ridge = thread_ridge(6.0, 2.5, 7.5, .{ tolerance: Tolerance.new(0.002, 4.0)? })?
+    assert sound(ridge) && near(ridge.bounds().low.z, -1.05, 1e-9) && near(ridge.bounds().high.z, 8.55, 1e-9)
+    // a triangle 1.8 high and 2.1 wide, whose middle circles at 5.7 + 0.6
+    assert near(ridge.volume(), 0.5 * 1.8 * 2.1 * std.f64.TAU * 6.3 * 3.0, 0.3)
+    let rod = union(cylinder(6.15, 7.5)?, ridge)?
+    assert rod.shell_count() == 1 && sound(rod)
+    let square = thread_ridge(6.0, 2.5, 5.0, .{ inward: true, crest: 0.5, left_handed: true })?
+    assert sound(square) && square.bounds().high.x < 6.31
+}
+
+test "threads refuse sizes that leave no core" {
+    assert declined(try threaded_rod(8.0, 0.0, 10.0)) == .Some(.BadSize)
+    assert declined(try threaded_rod(2.0, 3.0, 10.0)) == .Some(.TooLarge)
+    assert declined(try threaded_rod(8.0, 1.25, 0.5)) == .Some(.TooLarge)
+    assert declined(try thread_ridge(6.0, 2.0, 8.0, .{ crest: 2.0 })) == .Some(.BadSize)
+    assert declined(try thread_ridge(6.0, 2.0, 8.0, .{ half_width: .Some(1.2) })) == .Some(.TooLarge)
+    assert declined(try thread_ridge(1.0, 2.0, 8.0, .{ inward: true })) == .Some(.TooLarge)
+}

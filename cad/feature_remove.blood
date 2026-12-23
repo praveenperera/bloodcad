@@ -1,0 +1,96 @@
+namespace cad
+
+/// Takes a hole, pocket or boss away by its faces, and closes the flat faces around it
+///
+/// Faces that go on smoothly from a chosen one go with it. Every rim of what is taken away has to lie in
+/// one flat face. A round between two faces is refused with `BadEdge`, because its rims lie in both
+pub fn remove_faces(s: Solid, faces: ChosenFaces) -> Solid fails { FeatureError } {
+    let gone: Vec<bool> = Vec.filled(s.triangle_count(), false)
+    let work = core(try faces.triangles_on(s))?.to_vec()
+    while work.try_pop() is .Some(t) {
+        if gone[t] { continue }
+        gone[t] = true
+        for h in (3 * t)..(3 * t + 3) { if s.is_smooth(h) { work.push(s.pair[h] / 3) } }
+    }
+    let corners: Vec<u64> = []
+    for t in 0..gone.len() { if !gone[t] { for h in (3 * t)..(3 * t + 3) { corners.push(s.corners[h]) } } }
+    if corners.len() == 0 { fail .Mismatch }
+    let slack = 1e-6 * (1.0 + s.bounds().size().len())
+    let loops: Vec<Vec<u64>> = []
+    let levels: Vec<Level> = []
+    let seen: Vec<bool> = Vec.filled(s.corners.len(), false)
+    for h in 0..seen.len() {
+        if !gone[h / 3] || gone[s.pair[h] / 3] || seen[h] { continue }
+        let level = level_of(s, s.pair[h] / 3, 0.0)
+        let row: Vec<u64> = []
+        let k = h
+        loop {
+            seen[k] = true
+            let v = s.corners[k]
+            // the rim has to lie in the flat face behind it
+            if (level.normal.dot(s.points[v]) - level.height).abs() > slack
+                || s.normal(s.pair[k] / 3).unit().dot(level.normal) < 1.0 - 1e-6 { fail .BadEdge }
+            row.push(v)
+            k = after(k)
+            while gone[s.pair[k] / 3] { k = after(s.pair[k]) }
+            if k == h { break }
+        }
+        loops.push(row)
+        levels.push(level)
+    }
+    let areas: Vec<f64> = []
+    for i in 0..loops.len() { areas.push(polygon_area(flat_loop(s.points, loops[i], levels[i].normal))) }
+    let used: u64 = 0
+    for i in 0..loops.len() {
+        if areas[i] <= 0.0 { continue }
+        used += 1
+        let order = loops[i].clone()
+        let outline = flat_loop(s.points, loops[i], levels[i].normal)
+        let flat: Vec<Vec<V2>> = [outline.clone()]
+        for j in 0..loops.len() {
+            // a ring around something that stays, such as a groove
+            if areas[j] > 0.0 || levels[j].normal.dot(levels[i].normal) < 1.0 - 1e-6
+                || (levels[j].height - levels[i].height).abs() > slack { continue }
+            let inner = flat_loop(s.points, loops[j], levels[i].normal)
+            if !encloses(outline, inner[0]) { continue }
+            used += 1
+            flat.push(inner)
+            for v in loops[j] { order.push(v) }
+        }
+        for c in core(try Region.new(flat))?.triangles() { corners.push(order[c]) }
+    }
+    if used != loops.len() { fail .BadEdge }
+    let tidy: Vec<V3> = []
+    let number: Vec<u64> = Vec.filled(s.points.len(), s.points.len())
+    for c in mut corners {
+        if number[c] == s.points.len() {
+            number[c] = tidy.len()
+            tidy.push(s.points[c])
+        }
+        c = number[c]
+    }
+    let closed = core(try Solid.from_triangles(move tidy, move corners))?
+    // the old rims leave points inside the flat faces
+    (closed.cleaned([]) ?? fail .Shape(.Nothing)).solid.proven()?
+}
+
+/// Scales a solid to a size along x, y and z, measured on its bounds. The origin stays where it is
+///
+/// An axis without a size keeps its own, or with `in_proportion` scales like the first axis that has one
+pub fn resize(s: Solid, x: Option<f64> = .None, y: Option<f64> = .None, z: Option<f64> = .None, in_proportion: bool = false) -> Solid
+fails { FeatureError } {
+    let size = s.bounds().size()
+    let factors: Vec<Option<f64>> = []
+    let rest: f64 = 1.0
+    let found = false
+    for pair in [(x, size.x), (y, size.y), (z, size.z)] {
+        let .Some(want) = pair.0 else { factors.push(.None); continue }
+        if !(want > SPECK && want <= REACH) { fail .BadSize }
+        if !found && in_proportion { rest = want / pair.1 }
+        found = true
+        factors.push(.Some(want / pair.1))
+    }
+    if !found { fail .Mismatch }
+    let by = v3(factors[0] ?? rest, factors[1] ?? rest, factors[2] ?? rest)
+    core(try s.moved(Affine.scale(by.x, by.y, by.z)))?
+}
