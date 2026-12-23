@@ -273,3 +273,21 @@ test "pieces of a split part and its loose pins keep the filament" {
     assert d.pieces.len() > 3
     for p in d.pieces { std.test.assert_eq(p.id, p.bodies[0].slots(), [2]) }
 }
+
+test "a gap between parts of several bodies is measured as the files round it" {
+    provide { std.tasks.PoolTasks } {
+        // so far out a file has steps of 0.004 mm, and both sides of the first gap land on the same one
+        for (gap, outcome) in [(0.0015f64, Outcome.Failed), (0.0078125, .Passed)] {
+            let d = Design.new(Printer.unmeasured())
+            let names: Vec<PartName> = []
+            for (id, x, width) in [("left", 50000.0f64, 20.1015625f64), ("right", 50020.1015625 + gap, 10.0)] {
+                let first = cad.box(width / 2.0, 10.0, 3.0, .Corner(cad.v3(x, 0.0, 0.0)))?
+                let second = cad.box(width / 2.0, 10.0, 3.0, .Corner(cad.v3(x + width / 2.0, 0.0, 0.0)))?
+                names.push(d.part_of_bodies(id, [Body.new("first", first, .Some(white()?)), Body.new("second", second, .Some(red()?))])?)
+            }
+            d.clearance(names[0], names[1], .Gap(gap), .{ within: 0.0001 })?
+            let found = [c.outcome for c in checks_of(d)? if c.kind == .Clearance]
+            std.test.assert_eq("$gap", found, [outcome])
+        }
+    }
+}

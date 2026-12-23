@@ -191,9 +191,10 @@ fn Piece.filed(p: Piece, mut checks: Vec<Check>) -> Option<Filed> needs { std.ta
         })
         bodies.push(printed)
     }
-    // the files hold the bodies, so there are no rounded points of all of them together
-    if bodies.len() > 1 { return .Some(Filed { piece: p.clone(), bodies }) }
     let piece = p.rounded() catch { e => {
+        // each body has a file of its own, so bodies of one part may meet there where all of them in one
+        // give no solid. A gap to another part is then off by the rounding of its points
+        if bodies.len() > 1 { return .Some(Filed { piece: p.clone(), bodies }) }
         checks.push(p.fault(.Closed, "in a file, its rounded points give no solid: ${why(e)}. A wall or gap may be too thin"))
         return .None
     } }
