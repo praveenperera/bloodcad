@@ -105,7 +105,8 @@ fn drawn<T>(move r: Result<T, DrawingError>) -> T fails { FeatureError } {
     Hollow(f64)
     ShellAround(f64)
     Offset(f64)
-    /// No grid is fine enough either, as the part is too large for so thin a wall
+    /// No grid is fine enough either, as the part is too large for so thin a wall, or the wall is thinner than two of the
+    /// smallest cells, 0.02 mm
     Thicker
 }
 

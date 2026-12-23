@@ -153,4 +153,8 @@ test "a refusal names no grid where none is fine enough" {
     let large = box(250.0, 250.0, 250.0)?
     assert Layer.checked(large, every_face(large), -1.0, 0.4, Tolerance.standard())?.on_grid(.Wall) == .Some(.Thicker)
     assert Layer.checked(large, every_face(large), -1.0, 2.0, Tolerance.standard())?.on_grid(.Wall) == .Some(.Hollow(2.0))
+    // two of the smallest cells are 0.02 mm
+    let small = box(2.0, 2.0, 2.0)?
+    assert Layer.checked(small, every_face(small), 1.0, 0.019, Tolerance.standard())?.on_grid(.Around) == .Some(.Thicker)
+    assert Layer.checked(small, every_face(small), 1.0, 0.021, Tolerance.standard())?.on_grid(.Around) == .Some(.ShellAround(0.021))
 }
