@@ -58,7 +58,16 @@ fn runs_inside(p: [f64; 3], q: [f64; 3]) -> bool {
     from < to
 }
 
-/// Whether nothing in a box can hinder the ear
+/// The box around all places that can hinder the ear
+///
+/// Beyond the cut that is a strip as wide as a speck. It runs on past the ends of the cut, far if the ear is thin
+fn Ear.reach(e: Ear) -> Bounds {
+    let high = left_of(e.d, e.a, e.b)
+    let more = (high + SPECK + FLAT) / high
+    line_box(e.b.plus(e.a.minus(e.b).times(more)), e.b.plus(e.d.minus(e.b).times(more))).join(line_box(e.b, e.b)).grown(FLAT)
+}
+
+/// Whether nothing in a box can hinder the ear, apart from the box around it
 fn Ear.misses(e: Ear, s: EarSides, box: Bounds) -> bool {
     s.cut.farthest_left(e.d, box) < -(SPECK + FLAT) || s.one.farthest_left(e.a, box) <= 0.0 || s.two.farthest_left(e.b, box) <= 0.0
 }
@@ -176,8 +185,11 @@ fn EarIndex.fit(mut x: EarIndex, place: u64) {
                 for side in [t + 1, right] { if x.left[side] > 0 { box = box.join(x.tree.nodes[side].bounds) } }
             }
         }
+        let old = x.tree.nodes[t].bounds
         x.tree.nodes[t].bounds = box
-        if t == 0 { break }
+        let same = old.low.x == box.low.x && old.low.y == box.low.y && old.high.x == box.high.x && old.high.y == box.high.y
+        // the branches above only see the box, and whether there is one
+        if t == 0 || same && x.left[t] > 0 { break }
         t = x.above[t]
     }
 }
@@ -189,7 +201,10 @@ fn EarIndex.rate(mut x: EarIndex, corner: u64, quality: f64) {
     let k = (x.base + place) / 2
     while k > 0 {
         let (one, two) = (x.best[2 * k], x.best[2 * k + 1])
-        x.best[k] = if x.quality[two] > x.quality[one] { two } else { one }
+        let better = if x.quality[two] > x.quality[one] { two } else { one }
+        // the branches above only see the best corner
+        if better == x.best[k] && better != place { break }
+        x.best[k] = better
         k /= 2
     }
 }
@@ -239,12 +254,13 @@ fn EarIndex.best_from(x: EarIndex, head: u64) -> u64 {
 fn EarIndex.judge(mut x: EarIndex, ear: Ear) -> f64 {
     let close = false
     let sides = ear.sides()
+    let reach = ear.reach()
     x.stack.clear()
     x.stack.push(0)
     while x.stack.try_pop() is .Some(t) {
         if x.left[t] == 0 { continue }
         let node = x.tree.nodes[t]
-        if ear.misses(sides, node.bounds) { continue }
+        if !reach.touches(node.bounds) || ear.misses(sides, node.bounds) { continue }
         match node.kind {
             .Leaf { first, count } => {
                 for k in first..(first + count) {
