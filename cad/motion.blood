@@ -206,7 +206,7 @@ fn PartMove.at(m: PartMove, value: f64) -> Affine {
 }
 
 /// Where two parts are nearest to each other
-pub struct Approach {
+@derive(std.Show) pub struct Approach {
     pub first: str
     pub second: str
     /// In mm, and 0 if they meet
@@ -218,7 +218,7 @@ pub struct Approach {
 }
 
 /// What happens over the whole range of a motion
-pub enum MotionReport {
+@derive(std.Show) pub enum MotionReport {
     /// Two parts meet, and this is the first time
     Collides(Approach)
     /// Proven for every position in the range: no parts meet, and none come closer than this by more than
