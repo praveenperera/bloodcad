@@ -35,7 +35,7 @@ function run(version: string): boolean {
     // a star stands for every fact that starts like this
     const due = flaw.caughtBy.flatMap((f) => (f.endsWith("*") ? target.facts.map((t) => t.id).filter((name) => name.startsWith(f.slice(0, -1))) : [f]));
     const failed = wrong.map((r) => r.id), missed = due.filter((f) => !failed.includes(f)), extra = failed.filter((f) => !due.includes(f));
-    say(failed.length > 0 && !missed.length && !extra.length, `refused because ${flaw.what}${missed.length ? `, but not by ${missed.join(", ")}` : ""}${extra.length ? `, but also by ${extra.join(", ")}` : ""}`);
+    say(failed.length > 0 && !missed.length && !extra.length, `"${version}" is refused because ${flaw.what}${missed.length ? `, but not by ${missed.join(", ")}` : ""}${extra.length ? `, but also by ${extra.join(", ")}` : ""}`);
   } else {
     const count = [...delivery.solids.values()].reduce((sum, s) => sum + s.triangles.length / 9, 0);
     say(wrong.length === 0, `${version === "coarse" ? "coarse mesh" : "reference"} holds ${results.length - wrong.length} of ${results.length} facts, ${count} triangles`);

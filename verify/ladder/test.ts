@@ -30,10 +30,14 @@ const script = new URL("test-one.ts", import.meta.url).pathname;
 const run = (id: string, level: number, versions: string[]) => new Promise<string[]>((done) => execFile(process.execPath, [script, id, ...versions, ...(full ? ["--full"] : [])], { maxBuffer: 1 << 26 }, (error, out, err) => {
   if (/^sure/m.test(out)) sure.set(level, (sure.get(level) ?? new Set()).add(id));
   const ends = [...out.matchAll(/^done (.+): (right|wrong)\n/gm)], left = versions.filter((v) => !ends.some(([, version]) => version === v));
-  failed += ends.filter(([, , how]) => how === "wrong").length;
+  const wrong = ends.filter(([, , how]) => how === "wrong").length;
+  failed += wrong;
   process.stdout.write(out.replace(/^done .*\n/gm, ""));
   // a version that fails even in a program of its own has no other chance
   if (left.length && versions.length === 1) { fail(`${id}, ${versions[0]}: ${err || error?.message}`); left.pop(); }
+  // it ends with 1 after a wrong version, and with 0 otherwise
+  const end = error ? error.code ?? error.signal : 0;
+  if (ends.length === versions.length && end !== (wrong ? 1 : 0)) fail(`${id}, ${versions.join(", ")}: the program ended with ${end} after its checks: ${err || error?.message}`);
   done(left);
 }));
 // the versions of a part share a program, as they share most of their shapes, and starting the kernel takes longer than
