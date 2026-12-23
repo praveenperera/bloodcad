@@ -56,3 +56,17 @@ test "an overhang that starts in the air fails any limit in mm" {
 fn shelf_of(wide: f64, long: f64) -> cad.Solid fails { cad.ShapeError } {
     cad.union(span_block((0.0, 20.0), (0.0, long), (0.0, 30.0))?, span_block((0.0, 20.0 + wide), (0.0, long), (25.0, 30.0))?)?
 }
+
+test "what the first layer prints reaches nowhere, for the reach as for mid-air" {
+    provide { std.tasks.PoolTasks } {
+        // a rim 4 mm wide, 0.107 mm above the bed, and the same one a layer higher
+        for (low, height, far) in [(0.107f64, 0.2f64, 0.0f64), (0.307, 0.2, 4.0), (0.107, 0.1, 4.0)] {
+            let d = Design.new(Printer.parse("{\"format\": \"kit-printer\", \"version\": 1, \"first_layer\": {\"height_mm\": ${plain(height)}, \"relief_mm\": 0.1}}")?)
+            let foot = cad.union(span_block((0.0, 20.0), (0.0, 20.0), (0.0, 10.0))?, span_block((0.0, 24.0), (0.0, 20.0), (low, 10.0))?)?
+            let _ = d.part("frame", foot, .{ most_reach: .Some(1.0) })?
+            let all = [c.clone() for c in checks_of(d)? if c.kind == .Reach || c.kind == .MidAir]
+            assert all.len() == 2 && all[0].kind == .Reach && all[0].measured is .Some(found) && (found - far).abs() < 0.04
+            assert (all[0].outcome == .Passed) == (far == 0.0) && all[1].outcome == .Passed
+        }
+    }
+}
