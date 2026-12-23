@@ -57,6 +57,29 @@ test "the inside of a wall lies on the true surface behind a round" {
     assert triangles_on_surface(more, .Torus { axis: Axis { through: v3(20.0, 20.0, 8.0), direction: Z_AXIS }, ring_radius: 11.0, tube_radius: 2.0, hollow: true }) > 1000
 }
 
+test "the inside of a vase lies on the true surface" {
+    let side = Path.start(v2(0.0, 0.0))?
+    side.line_to(v2(12.0, 0.0))?
+    side.cubic_to(v2(20.0, 8.0), v2(20.0, 22.0), v2(12.0, 30.0))?
+    side.line_to(v2(0.0, 30.0))?
+    let half = Profile.new(side.close()?)?
+    let vase = revolve(half)?
+    let turned: Vec<Surface> = [x for x in vase.faces.surfaces if x is .Turned { .. }]
+    assert turned.len() == 1
+    let places: [(V3, f64)] = [(v3(18.0, 0.0, 15.0), 0.0), (v3(0.0, 21.0, 15.0), 3.0), (v3(-15.5, 0.0, 15.0), -2.5)]
+    for (p, height) in places { assert near(turned[0].height_over(p) ?? 100.0, height, 1e-9) }
+    let inside = offset(vase, -2.0)?
+    // the corners on the rims stand where flat faces would meet, up to a chord off
+    assert sound(inside) && worst_height(inside) < 0.011
+    for h in 0..inside.corners.len() { if inside.round_at(h) is .Some(at) { if (inside.corner(h).z - 15.0).abs() < 12.0 { assert at.1.abs() < 1e-6 } } }
+    let on_curve: Vec<u64> = [t for t in 0..inside.triangle_count() if inside.surface_at(3 * t) is .Turned { .. }]
+    assert on_curve.len() > 100
+    let fine = offset(revolve(half, 360.0, Tolerance.new(0.002, 4.0)?)?, -2.0)?
+    // facets lie up to 0.01 mm inside of a round face
+    let less = fine.volume() - inside.volume()
+    assert less > 0.0 && less < 0.01 * inside.area()
+}
+
 test "a pointed cone shrinks and can be hollow" {
     let s = cone(10.0, 0.0, 20.0)?
     // 1 mm from sides that rise by 2 for each mm, the tip comes down by the root of 5
