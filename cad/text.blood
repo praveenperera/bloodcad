@@ -4,6 +4,8 @@ namespace cad
 @derive(Copy, Eq, std.Show) pub enum TextError {
     /// A size outside 0.5 to 2000 mm, or a line spacing outside 0.1 to 10
     BadSize
+    /// A line that is longer than its circle, or a circle that is smaller than the letters
+    BadBend
     /// A letter that lies farther than 8000 mm from the origin
     TooLarge
     /// The font has no glyph for a character. `Font.has` tells beforehand
@@ -33,6 +35,10 @@ namespace cad
     pub align: TextAlign = .Left
     /// From one baseline to the next, as a multiple of what the font asks for
     pub line_spacing: f64 = 1.0
+    /// Sets the text along a circle of this radius, for dials and cones. Letters turn with it and keep
+    /// their shape. The first baseline touches the circle at `start`, with the center below it, or
+    /// above it for a negative radius. `Skin.bend` gives the one that keeps level on a cone
+    pub bend: Option<f64> = .None
     /// How closely lines follow the curves of the letters
     ///
     /// The points then go to a grid of 0.00006 mm, which turns very short facets a little more. A gap
@@ -125,6 +131,18 @@ pub fn Font.measure(f: Font, text: str, size: f64 = 1.0, line_spacing: f64 = 1.0
     }
 }
 
+/// Takes a glyph from its own units to its place, `half` its width before its middle
+///
+/// On a circle the middle of the glyph keeps its distance along the line and stands upright there
+fn place_on_line(at: V2, half: f64, start: V2, bend: Option<f64>, scale: f64) -> Affine2 {
+    let straight = Affine2 { x: v2(scale, 0.0), y: v2(0.0, scale), origin: at }
+    let .Some(radius) = bend else { return straight }
+    let own = radius + at.y - start.y
+    let (s, c) = std.f64.sin_cos((at.x + half - start.x) / own)
+    let middle = start.plus(v2(own * s, own * c - radius))
+    Affine2 { x: v2(scale * c, -scale * s), y: v2(scale * s, scale * c), origin: middle.minus(v2(half * c, -half * s)) }
+}
+
 /// Draws a text in the sketch plane. brepjs calls this `drawText`, `textBlueprints` or `sketchText`
 ///
 /// Letters read along x. Kerning is applied. A letter with holes keeps them, and letters or parts of
@@ -139,9 +157,16 @@ pub fn Font.draw(f: Font, text: str, options: TextOptions = TextOptions {}) -> T
     for i in 0..lines.len() {
         let shift = match options.align { .Left => 0.0, .Center => -0.5, .Right => -1.0 }
         let origin = options.start.plus(v2(shift * lines[i].width.to_f64() * scale, -step * i.to_f64()))
+        if options.bend is .Some(radius) {
+            let own = radius - step * i.to_f64()
+            // lines that cross the center would turn around
+            let fits = own * radius > 0.0 && own.abs() >= options.size && lines[i].width.to_f64() * scale <= std.f64.TAU * own.abs()
+            if !fits { fail .BadBend }
+        }
         for g in lines[i].glyphs {
             if !drawn.contains(g.glyph) { drawn.insert(g.glyph, f.contours(g.glyph)?) }
-            let at = Affine2 { x: v2(scale, 0.0), y: v2(0.0, scale), origin: origin.plus(v2(g.x.to_f64() * scale, 0.0)) }
+            let half = 0.5 * scale * f.advance(g.glyph)?.to_f64()
+            let at = place_on_line(origin.plus(v2(g.x.to_f64() * scale, 0.0)), half, options.start, options.bend, scale)
             if drawn.get_view(g.glyph) is .Some(contours) { for c in contours.view_of() { groups.add(c.spots(at, options.tolerance)?)? } }
         }
     }

@@ -146,6 +146,33 @@ test "a corner within one curve does not need endless facets" {
     }
 }
 
+test "text follows a circle with upright letters of the same shape" {
+    provide { std.sys.Host } {
+        let f = inter_font()?
+        let straight = f.draw("ABA", .{ size: 10.0, align: .Center })?
+        for radius in [20.0f64, -20.0] {
+            let bent = f.draw("ABA", .{ size: 10.0, align: .Center, start: v2(3.0, 4.0), bend: .Some(radius) })?
+            assert near(bent.area(), straight.area(), 0.001) && bent.profiles().len() == 3
+            // the middle of each letter keeps its distance along the line. An A is as wide as another
+            let center = v2(3.0, 4.0 - radius)
+            for i in 0..3 {
+                let (low, high) = TextOutline { profiles: [straight.profiles()[i].clone()] }.bounds()
+                let x = 0.5 * (low.x + high.x)
+                // the same letter, turned back upright around the center of the circle
+                let turned = TextOutline { profiles: [bent.profiles()[i].moved(Affine2.shift(-center.x, -center.y).then(Affine2.turn(x / radius * 180.0 / std.f64.PI)))?] }
+                let (bottom, top) = turned.bounds()
+                assert near(bottom.y, radius + low.y, 0.2) && near(top.y, radius + high.y, 0.2)
+                assert near(top.x - bottom.x, high.x - low.x, 0.2)
+            }
+        }
+        // both lines of a text have the center in common
+        let lines = f.draw("A\nA", .{ size: 10.0, align: .Center, bend: .Some(40.0) })?
+        assert near(lines.profiles()[0].area(), lines.profiles()[1].area(), 0.001)
+        for bend in [5.0f64, 0.0, std.f64.NAN, 3.0, -9.0] { assert text_refusal(f, "AB", .{ size: 10.0, bend: .Some(bend) })? == .Some("bend") }
+        assert text_refusal(f, "ABABABABABABAB", .{ size: 10.0, bend: .Some(11.0) })? == .Some("bend")
+    }
+}
+
 /// Why a text cannot be drawn, or nothing when it can
 fn text_refusal(f: Font, text: str, options: TextOptions = TextOptions {}) -> Option<str> fails { FontError, TextError, ShapeError } {
     try {
@@ -159,6 +186,7 @@ fn text_refusal(f: Font, text: str, options: TextOptions = TextOptions {}) -> Op
         TextError.NeedsShaping { character } => .Some("shaping $character")
         TextError.Blank => .Some("blank")
         TextError.TooLong => .Some("long")
+        TextError.BadBend => .Some("bend")
         _ => ?
     }
 }
