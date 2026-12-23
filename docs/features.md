@@ -38,6 +38,15 @@ part can switch it off. Negative sizes and sizes too small to show are refused.
 - Where three or more chosen edges meet, a spherical patch or flat joins them, even
   when a wall there is curved. If one of them is an inner edge, or the only outer one,
   it is applied first, so steps, posts, and pockets can round all their edges at once
+- Where two inner and two outer edges meet, as between two crossed bars, a smooth patch
+  joins the rounds. It needs flat faces around the corner, and it is for fillets only
+- `fillet_each` takes a radius for each group of edges and rounds them all at once, as
+  shown below. Where three edges of different sizes meet, a smooth patch joins them too.
+  Where two meet beside a sharp edge, their fillets cross in a line, also around the
+  outer corner of a post
+- `fillet_room` tells how large a radius can be. When a fillet fails with `TooLarge`, call it
+  with the same edges, as shown below. It gives the largest radius that works and a point
+  on the edge, or in the corner, that is in the way
 - Two curved edges that meet in a sharp corner, like the rim of half a disc, keep that
   corner between their fillets
 - `fillet_varying` varies the radius linearly between stops along an edge. A closed
@@ -45,13 +54,39 @@ part can switch it off. Negative sizes and sizes too small to show are refused.
 - `chamfer` takes one distance, two distances, or a distance and an angle. The last two need
   a reference face
 
-Refused: a fillet that does not fit on its faces, or has a second wall or part
-within 0.1 mm behind them (`TooLarge`); corners with different sizes, and
-corners with two inner and two outer edges (`BadEdge`). There is no setback at corners.
-A fillet is also `TooLarge` in the narrow side of a crotch, where a ball of that size
-would cut back into its own fillet. On a 24 mm pipe with an 18 mm arm leaning
-45 degrees, 5 mm fits and 7 mm does not. In a still narrower crotch, a large fillet can
-fail with `TooLarge` although the ball fits, and a smaller one works.
+```blood
+fn soft_post() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
+    let part = cad.union(cad.box(30.0, 30.0, 8.0)?, cad.box(12.0, 12.0, 20.0, .Corner(cad.v3(9.0, 9.0, 0.0)))?)?
+    let foot = part.edges_at([cad.v3(15.0, 9.0, 8.0), cad.v3(15.0, 21.0, 8.0), cad.v3(9.0, 15.0, 8.0), cad.v3(21.0, 15.0, 8.0)])?
+    let upright = part.edges_at([cad.v3(9.0, 9.0, 14.0), cad.v3(21.0, 9.0, 14.0), cad.v3(9.0, 21.0, 14.0), cad.v3(21.0, 21.0, 14.0)])?
+    cad.fillet_each(part, [cad.EdgeRound { edges: foot, radius: 2.5 }, cad.EdgeRound { edges: upright, radius: 1.0 }])?
+}
+```
+
+```blood
+/// Rounds an edge with 8 mm, or with as much as fits
+fn round_lid() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
+    let part = cad.box(40.0, 30.0, 5.0)?
+    let edge = part.edges_at([cad.v3(20.0, 0.0, 5.0)])?
+    match cad.fillet_room(part, edge, 8.0)? {
+        .Enough => cad.fillet(part, edge, 8.0)?
+        // the side is 5 mm high, so `radius` is just below 5 and `at` lies on the edge
+        .Limited { radius, at: _ } => cad.fillet(part, edge, radius)?
+    }
+}
+```
+
+Refused: fillets of different sizes around the outer corner between a curved wall and a
+flat one that meet at another angle than 90 degrees (`BadEdge`); a fillet that does not
+fit on its faces, or has a second wall or part within 0.1 mm behind them (`TooLarge`); two
+radii on one edge, also if one is 0, which includes a rim that goes on smoothly around its
+bends (`BadEdge`); and a chamfer at a corner with two inner and two outer edges
+(`BadEdge`). Where very different sizes meet between inner and outer edges, as at the foot
+of a post, a fillet can fail with `TooLarge` although it would fit. More similar sizes
+work. There is no setback at corners. A fillet is also `TooLarge` in the narrow side of a
+crotch, where a ball of that size would cut back into its own fillet. On a 24 mm pipe with
+an 18 mm arm leaning 45 degrees, 5 mm fits and 7 mm does not. In a still narrower crotch,
+a large fillet can fail with `TooLarge` although the ball fits, and a smaller one works.
 
 ## Walls
 
@@ -597,5 +632,5 @@ fn pipe_tee() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
 }
 ```
 
-`verify/` compares 60 of these cases with brepjs. `stress/features_tests.blood` runs them
+`verify/` compares 66 of these cases with brepjs. `stress/features_tests.blood` runs them
 on parts from 1 to 400 mm with walls down to 0.4 mm and reads every result with `check`.

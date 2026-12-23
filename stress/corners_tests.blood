@@ -1,0 +1,70 @@
+namespace stress
+
+/// Shapes with corners where several rounds meet
+enum CornerShape { Block, Pocket, Bars, Post }
+
+/// One of these shapes, some 30 mm wide. `skew` lets bars cross at another angle than 90 degrees
+fn CornerShape.build(k: CornerShape, mut d: Dice, skew: f64) -> cad.Solid fails { cad.ShapeError } {
+    match k {
+        .Block => cad.box(20.0, 16.0, 12.0)?
+        .Pocket => cad.cut(cad.box(40.0, 36.0, 20.0)?, cad.box(20.0, 16.0, 20.0, .Corner(cad.v3(10.0, 10.0, 8.0)))?)?
+        .Bars => {
+            let bar = cad.box(40.0, 12.0, 8.0, .Center(cad.v3(0.0, 0.0, 0.0)))?
+            cad.union(bar, bar.moved(cad.Affine.turn_z(90.0 + d.between(-skew, skew)))?.moved(cad.Affine.shift(cad.v3(0.0, 0.0, 8.0)))?)?
+        }
+        .Post => cad.union(cad.box(30.0, 30.0, 8.0)?, cad.box(12.0, 12.0, 20.0, .Corner(cad.v3(9.0, 9.0, 0.0)))?)?
+    }
+}
+
+/// The middle of every edge between two flat faces
+fn flat_edges(s: cad.Solid) -> Vec<cad.V3> {
+    let points = s.points()
+    let corners = s.corners()
+    let normals: Vec<cad.V3> = []
+    let by_ends: Map<(u64, u64), u64> = Map.new()
+    let out: Vec<cad.V3> = []
+    for t in 0..s.triangle_count() {
+        let (a, b, c) = (points[corners[3 * t]], points[corners[3 * t + 1]], points[corners[3 * t + 2]])
+        normals.push(b.minus(a).cross(c.minus(a)).unit())
+        for k in 0u64..3 { by_ends.insert((corners[3 * t + k], corners[3 * t + (k + 1) % 3]), t) }
+    }
+    for t in 0..s.triangle_count() { for k in 0u64..3 {
+        let (a, b) = (corners[3 * t + k], corners[3 * t + (k + 1) % 3])
+        if a > b { continue }
+        if (try by_ends.get((b, a))) is .Ok(other) { if normals[t].dot(normals[other]) < 0.999 { out.push(points[a].plus(points[b]).times(0.5)) } }
+    } }
+    out
+}
+
+/// Every fault of ten shapes with all edges rounded, by radii from `low` to `high` mm
+///
+/// With `is_even`, all edges of a shape get the same radius. Where a round does not fit, `TooLarge` is right, but at
+/// most `spare` times
+fn round_corners(k: CornerShape, seed: u64, low: f64, high: f64, spare: u64, is_even: bool = false, skew: f64 = 0.0) -> str fails { cad.ShapeError, cad.FeatureError } {
+    let d = Dice.new(seed)
+    let all: Vec<str> = []
+    let refused: u64 = 0
+    for i in 0u64..10 {
+        let s = k.build(mut d, skew)?
+        if i > 0 { s = s.moved(d.turn())? }
+        let r = d.between(low, high)
+        let rounds: Vec<cad.EdgeRound> = []
+        for p in flat_edges(s) {
+            if !is_even { r = d.between(low, high) }
+            rounds.push(cad.EdgeRound { edges: s.edges_at([p])?, radius: r })
+        }
+        let made = try cad.fillet_each(s, rounds)
+        if made is .Err(.TooLarge) { refused += 1; continue }
+        if made is .Ok(m) { if m.euler() != 2 || m.shell_count() != 1 { all.push("shape $i is torn") } }
+        for x in faults_of("shape $i", r, made)? { all.push(x.clone()) }
+    }
+    if refused > spare { all.push("$refused shapes refused") }
+    std.text.join(all, "\n")
+}
+
+test "rounds of any size meet at the corners of a block" { assert round_corners(.Block, 1, 0.2, 5.0, 0)? == "" }
+test "rounds of any size meet at the corners of a pocket" { assert round_corners(.Pocket, 3, 0.5, 3.0, 4)? == "" }
+test "rounds of one size meet where two bars cross" { assert round_corners(.Bars, 4, 0.5, 3.0, 0, true, 40.0)? == "" }
+test "rounds of any size meet where two bars cross" { assert round_corners(.Bars, 5, 0.5, 2.0, 2)? == "" }
+test "rounds of one size meet at the foot of a post" { assert round_corners(.Post, 7, 0.5, 2.0, 0, true)? == "" }
+test "rounds of any size meet at the foot of a post" { assert round_corners(.Post, 8, 0.5, 2.0, 3)? == "" }
