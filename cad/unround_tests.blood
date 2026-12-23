@@ -26,7 +26,6 @@ test "rounds and chamfers go away, and the edges are sharp again" {
                 if !theirs.faces().any({ g => g.surface().is_near(f.surface()) }) { for k in f.triangles() { gone.push(k) } }
             }
             let back = remove_faces(part, part.choose_faces(gone)?)?
-            let _ = dbg("${back.volume()} ${sharp.volume()} ${back.topology()?.faces().len()} ${sharp.topology()?.faces().len()} ${back.topology()?.edges().len()} ${sharp.topology()?.edges().len()}")
             assert near(back.volume(), sharp.volume(), 1e-3) && back.topology()?.faces().len() == sharp.topology()?.faces().len()
             assert back.topology()?.edges().len() == sharp.topology()?.edges().len()
         }
