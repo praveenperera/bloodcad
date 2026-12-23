@@ -4,6 +4,6 @@ Package {
     version: "0.1.0"
     src: "."
     caps: []
+    test_caps: [.Fs, .Scheduler]
     deps: []
-    test_caps: [.Fs]
 }
