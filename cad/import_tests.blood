@@ -105,8 +105,9 @@ test "a wall without thickness is refused, and a thin one is not" {
     let far: Vec<[V3; 3]> = [[t[0].plus(away), t[1].plus(away), t[2].plus(away)] for t in thin]
     assert near(import_mesh(far)?.to_solids()?[0].volume(), 784.0, 1e-3)
     // a part that is far out along all axes is not measured more coarsely than one step
-    assert near(least_depth(v3(0.06, 0.06, 0.06), v3(1.0, 1.0, 1.0)), 0.06 * std.f64.sqrt(3.0), 1e-12)
-    assert near(least_depth(v3(0.06, 0.0, 0.0), v3(0.0, 0.0, 5.0)), 5.0 * SPECK, 1e-12)
+    let out = 524288.0
+    assert near(file_facet([v3(out, out, out), v3(out - 4.0, out + 4.0, out), v3(out - 4.0, out, out + 4.0)]).across(), 0.0625, 1e-6)
+    assert file_facet([v3(out, 0.0, 5.0), v3(out, 4.0, 5.0), v3(0.0, 0.0, 5.0)]).across() == SPECK
 }
 
 /// A cube of 10 mm around the origin, whose side at x = 5 may be far out, with cavities
@@ -140,6 +141,21 @@ test "a far end or a far body does not change the verdict near the origin" {
     let there: Vec<[V3; 3]> = [[t[0].plus(far), t[1].plus(far), t[2].plus(far)] for t in block_with(thin, 5.0)?]
     assert bodies_refused(there) == .Some(ImportError.CrossesItself)
 }
+
+test "coarse steps along one axis do not hide a crossing across another" {
+    // the steps along x are 0.06 mm out there. The cavities go 0.03 mm into each other along z, one turned against the other
+    let turn = Affine.turn_z(45.0)
+    let outer: Vec<[V3; 3]> = loose([box(40.0, 40.0, 30.0, .Corner(v3(-20.0, -20.0, -10.0)))?])
+    for depth in [4.97f64, 5.03] {
+        let places = outer.clone()
+        for t in turned_over(loose([box(10.0, 10.0, 5.0, .Corner(v3(-5.0, -5.0, 0.0)))?, box(4.0, 4.0, 8.0 - depth, .Corner(v3(-2.0, -2.0, depth)))?.moved(turn)?])) { places.push(t) }
+        let there: Vec<[V3; 3]> = [[in_file(t[0]), in_file(t[1]), in_file(t[2])] for t in places]
+        assert bodies_refused(there) == if depth < 5.0 { .Some(ImportError.CrossesItself) } else { .None }
+    }
+}
+
+/// Where a file puts a point that is 524 m out along x
+fn in_file(p: V3) -> V3 { v3((p.x + 524288.0).to_f32().to_f64(), p.y.to_f32().to_f64(), p.z.to_f32().to_f64()) }
 
 test "a cavity may touch the outside of its body at a point" {
     // the six tips of an octahedron lie on the middles of the sides of its cube

@@ -108,7 +108,7 @@ pub fn Path.v_bulge_arc(mut p: Path, distance: f64, bulge: f64) fails { ShapeErr
 }
 
 /// Which of the four arcs of an ellipse through two points to draw
-@derive(Copy) pub struct EllipseOptions {
+@derive(Copy, std.Show) pub struct EllipseOptions {
     /// Turn of the ellipse in degrees
     pub rotation: f64 = 0.0
     /// The arc of more than half the ellipse
@@ -221,14 +221,14 @@ fn path_pole(poles: [V2], t: f64) -> (V2, V2) {
 }
 
 /// How a smooth curve arrives
-@derive(Copy) pub enum Arrival {
+@derive(Copy, std.Show) pub enum Arrival {
     Along(V2)
     /// Opposite to the direction in which it left
     Symmetric
 }
 
 /// The ends of a smooth curve. Larger factors keep to the end directions for longer
-@derive(Copy) pub struct SmoothOptions {
+@derive(Copy, std.Show) pub struct SmoothOptions {
     /// The direction in which it leaves. By default that of the last curve
     pub leave: Option<V2> = .None
     pub arrive: Arrival = .Along(V2 { x: 1.0, y: 0.0 })

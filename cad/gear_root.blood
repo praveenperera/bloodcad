@@ -1,7 +1,7 @@
 namespace cad
 
 /// How the flanks of a gear run into its root circle
-@derive(Copy) enum GearFoot {
+@derive(Copy, std.Show) enum GearFoot {
     /// An external gear has the root that a rack leaves when it rolls along the pitch circle
     Cut(GearCutter)
     /// A rack cannot cut a ring. Its tooth spaces get round corners with this radius, around a point at
@@ -16,7 +16,7 @@ namespace cad
 ///
 /// Sizes are in a cut square to the teeth, with v = 0 on the line that rolls along the pitch circle, and
 /// the rack tooth in the middle of the space at u = 0 when it points at the axis of the gear
-@derive(Copy) struct GearCutter {
+@derive(Copy, std.Show) struct GearCutter {
     round: f64
     /// The center of the rounding
     u: f64, v: f64

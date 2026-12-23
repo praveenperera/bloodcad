@@ -3,7 +3,7 @@ namespace cad
 /// How the grooves of a grip run, as seen from outside with the skin upright
 ///
 /// The angle is the lean from the straight up direction in degrees, 5 to 85
-@derive(Copy) pub enum GripPattern {
+@derive(Copy, std.Show) pub enum GripPattern {
     /// Along the axis
     Straight
     /// Rising to the right, or to the left for a negative angle
@@ -13,7 +13,7 @@ namespace cad
 }
 
 /// How a grip ends
-@derive(Copy) pub enum GripEnd {
+@derive(Copy, std.Show) pub enum GripEnd {
     /// The grooves get shallower and narrower over this length in mm, as if the cutter lifts, until nothing is
     /// left of them. A diamond pattern takes the next whole row
     RunOut(f64)
@@ -22,7 +22,7 @@ namespace cad
 }
 
 /// Sizes of a grip, in mm
-@derive(Copy) pub struct GripOptions {
+@derive(Copy, std.Show) pub struct GripOptions {
     pub pattern: GripPattern = .Diamond(30.0)
     /// From one groove to the next, measured around the part at the place. A whole number of grooves has
     /// to fit, so `Grip.pitch` can differ a little
@@ -227,28 +227,21 @@ fails { DetailError, ShapeError } {
     Grip { solid, grooves, pitch, narrowest_pitch: pitch * narrow / radius, widest_pitch: pitch * widest / radius, depth: o.depth, crest, degrees: net.degrees, overhang }
 }
 
-/// How far the steepest triangle of a face leans out over the ones below it, in degrees from upright
-///
-/// The axis of a round surface stands upright, with the end up that the skin points to. A skin that points
-/// around the part leaves the end open, so the worse one counts. A flat face stands upright with the skin
-fn SkinShape.overhang(k: SkinShape, s: Solid, face: FaceNumber) -> f64 {
-    let (up, rises) = match k {
-        .Flat { plane } => (plane.normal.v.cross(plane.x.v), 1.0f64)
-        .Cylinder { up, turn, .. } => (up, turn.y.y)
-        .Cone { axis, turn, .. } => (axis, turn.y.y)
-    }
-    s.steepest_lean(face, up, rises)
-}
-
-/// How far the steepest triangle of a face leans out when `up` points upwards, for `rises` above 0, or down for one below 0
+/// How far the steepest triangle of a face leans out over the ones below it, in degrees from upright, when `up` points
+/// upwards for `rises` above 0, or down for one below 0
 fn Solid.steepest_lean(s: Solid, face: FaceNumber, up: V3, rises: f64) -> f64 {
     let steepest: f64 = 0.0
-    for t in 0..s.triangle_count() {
-        if s.faces.of[t] != face { continue }
-        let down = -s.normal(t).unit().dot(up)
-        steepest = steepest.max(if rises.abs() < 1e-9 { down.abs() } else if rises > 0.0 { down } else { -down })
-    }
+    for t in 0..s.triangle_count() { if s.faces.of[t] == face { steepest = steepest.max(lean_out(s.normal(t), up, rises)) } }
     std.f64.asin(steepest.min(1.0)) * 180.0 / std.f64.PI
+}
+
+/// How far a surface leans out over what lies below it, as a sine. A part that lies on its side, with `rises` 0, may be
+/// turned to either end, so the worse one counts
+fn lean_out(normal: V3, up: V3, rises: f64) -> f64 {
+    let size = normal.len()
+    if !(size > 0.0) { return 0.0 }
+    let down = -normal.dot(up) / size
+    if rises.abs() < 1e-9 { down.abs() } else if rises > 0.0 { down } else { -down }
 }
 
 /// The rings of the lid over a grip: the place along the curve, the turn, and the points that a ring is turned back by
@@ -324,6 +317,6 @@ fn GripNet.tool(n: GripNet, k: TurnedShape, sag: f64, crest: f64, depth: f64, ch
     }
     let solid = (move soup).to_solid()?
     // steep flanks on a cone can lean over each other
-    if solid.is_tangled() { fail ShapeError.Tangled }
+    if solid.self_crossing() is .Some(_) { fail ShapeError.Tangled }
     DetailTool { solid, lows: [START_FACE], highs: [END_FACE] }
 }

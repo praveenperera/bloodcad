@@ -26,7 +26,7 @@ fn inlay_depths(part: Solid, inlay: Solid, down: V3) -> (f64, f64) {
 /// Whether both pieces are sound, fill the part together and share no volume
 fn inlay_fits(part: Solid, i: Inlay) -> bool {
     let shared = match fit(i.body, i.inlay) { .Unclear => 0.0, .Overlaps { volume } => volume, .Apart { .. } => 1.0 }
-    sound(i.body) && sound(i.inlay) && !i.body.is_tangled() && !i.inlay.is_tangled() && shared < 1e-6
+    sound(i.body) && sound(i.inlay) && i.body.self_crossing() is .None && i.inlay.self_crossing() is .None && shared < 1e-6
         && near(i.body.volume() + i.inlay.volume(), part.volume(), 1e-4) && i.body.bounds().high.minus(part.bounds().high).len() < 1e-9
 }
 

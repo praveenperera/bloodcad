@@ -87,12 +87,14 @@ export type Fact = { id: string; why: string } & (
 
 export type Target = {
   id: string;
-  level: 1 | 2 | 3 | 4 | 5 | 6;
+  level: 1 | 2 | 3 | 4 | 5 | 6 | 7;
   title: string;
   /** The request, in the words of someone who wants the part */
   ask: string;
   /** Every size that the request leaves open */
   sizes: string[];
+  /** Files that the request comes with, in `given/` */
+  given?: { file: string; what: string }[];
   /** Where the part has to lie, so that it can be measured */
   placement: string;
   /** What the part has to do */
@@ -124,13 +126,16 @@ export function readDelivery(target: Target, path: string): Delivery {
   } else if (existsSync(join(path, "parts.json"))) {
     const list = JSON.parse(readFileSync(join(path, "parts.json"), "utf8"));
     if (list?.format !== "printable-parts" || list.version !== 1 || list.unit !== "mm" || !Array.isArray(list.parts)) throw new Error("parts.json is not a list of printable parts, version 1, in mm");
+    const meshes = listedMeshes(list.parts);
     for (const file of target.files) {
-      const part = list.parts.find((p: any) => p?.id === file) ?? (target.files.length === 1 && list.parts.length === 1 ? list.parts[0] : undefined);
-      if (typeof part?.mesh !== "string") throw new Error(`parts.json has no part "${file}"`);
-      const mesh = readStl(join(path, part.mesh));
-      const hash = createHash("sha256").update(readFileSync(join(path, part.mesh))).digest("hex");
-      if (part.sha256 !== hash) throw new Error(`${part.mesh} is not the file that parts.json lists, its sha256 is ${hash}`);
-      raw.set(file, moved(mesh, rigid(part.assembly_transform, file)));
+      // the name of an only mesh does not matter if only one is wanted
+      const named = meshes.filter((m) => m.id === file), found = named.length || target.files.length > 1 || meshes.length > 1 ? named : meshes;
+      if (found.length > 1) throw new Error(`parts.json has more than one mesh "${file}", in ${found.map((m) => `part "${m.part}"`).join(" and ")}`);
+      if (!found.length) throw new Error(`parts.json has no part or body "${file}", only ${meshes.map((m) => `"${m.id}"`).join(", ") || "parts without a mesh"}`);
+      const [{ mesh: name, sha256, transform }] = found, mesh = readStl(join(path, name));
+      const hash = createHash("sha256").update(readFileSync(join(path, name))).digest("hex");
+      if (sha256 !== hash) throw new Error(`${name} is not the file that parts.json lists, its sha256 is ${hash}`);
+      raw.set(file, moved(mesh, rigid(transform, file)));
       // such a mesh lies the way it prints
       printed.set(file, mesh);
     }
@@ -139,6 +144,14 @@ export function readDelivery(target: Target, path: string): Delivery {
   }
   for (const [file, mesh] of raw) if (!printed.has(file)) printed.set(file, moved(mesh, upright(target.up?.[file] ?? [0, 0, 1])));
   return { solids: new Map([...raw].map(([file, mesh]) => [file, solidOf(mesh)])), printed };
+}
+
+type ListedMesh = { id: string; part: string; mesh: string; sha256: unknown; transform: unknown };
+
+/** Every mesh of a parts.json file. A part of several materials has one for each of its bodies, which all lie in the part as it prints */
+function listedMeshes(parts: any[]): ListedMesh[] {
+  return parts.flatMap((part) => [part, ...(Array.isArray(part?.bodies) ? part.bodies : [])].flatMap((m: any): ListedMesh[] =>
+    typeof m?.id === "string" && typeof m.mesh === "string" ? [{ id: m.id, part: String(part.id), mesh: m.mesh, sha256: m.sha256, transform: part.assembly_transform }] : []));
 }
 
 /** Reads the 12 numbers of a 3MF transform: where x, y and z go, then the shift */

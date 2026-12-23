@@ -171,26 +171,10 @@ priv fn Cell.is_all_close(c: Cell, f: Facet, reach: f64) -> bool {
 priv fn Facet.nearest_to(f: Facet, p: cad.V3) -> cad.V3 {
     let best = f.corners[0]
     for i in 1..f.corners.len() - 1 {
-        let on = nearest_on(p, f.corners[0], f.corners[i], f.corners[i + 1])
+        let on = cad.closest_on_triangle(p, f.corners[0], f.corners[i], f.corners[i + 1])
         if on.minus(p).len() < best.minus(p).len() { best = on }
     }
     best
-}
-
-/// The place of a triangle closest to `p`
-priv fn nearest_on(p: cad.V3, a: cad.V3, b: cad.V3, c: cad.V3) -> cad.V3 {
-    let n = b.minus(a).cross(c.minus(a))
-    let is_over = n.dot(n) > 0.0
-    let best = a
-    let least = std.f64.INFINITY
-    for (from, to) in [(a, b), (b, c), (c, a)] {
-        let way = to.minus(from)
-        if way.cross(p.minus(from)).dot(n) < 0.0 { is_over = false }
-        let share = if way.dot(way) > 0.0 { std.f64.clamp(p.minus(from).dot(way) / way.dot(way), 0.0, 1.0) } else { 0.0 }
-        let on = from.plus(way.times(share))
-        if on.minus(p).len() < least { best = on; least = on.minus(p).len() }
-    }
-    if is_over { p.minus(n.times(p.minus(a).dot(n) / n.dot(n))) } else { best }
 }
 
 /// The places `p` with `out.dot(p) <= most`

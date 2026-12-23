@@ -1,7 +1,7 @@
 namespace cad
 
 /// A planetary set that prints in one piece, already together
-@derive(Copy) pub struct PlanetarySetSpec {
+@derive(Copy, std.Show) pub struct PlanetarySetSpec {
     /// The sizes of the teeth. They have to be `Teeth.Herringbone`, up to 45 degrees. Only such teeth keep the
     /// gears from falling out, and they hang over by no more than their lean
     pub train: PlanetarySpec

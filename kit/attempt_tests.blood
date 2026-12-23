@@ -80,8 +80,8 @@ test "every kind of cad error goes on, and the message names it and the dimensio
         for (step, name) in cases {
             let found = refusals<Faulty>(["width=12", "fails=$step"])
             assert found.len() == 1 && found[0].0 == .NoShape
-            std.test.assert_eq(name, found[0].1, "faulty: a step gave no shape: $name. It works with fails at its default, 0")
+            std.test.assert_eq(name, found[0].1, "faulty: a step gave no shape: $name. It works with fails at its default, 0. The cause may still be another number of that step, such as its tolerance. `kit.step` around a call names the step")
         }
-        std.test.assert_eq("named", refusals<Faulty>(["fails=9"])[0].1, "slot: the cutter does not reach the outline. It works with fails at its default, 0")
+        std.test.assert_eq("named", refusals<Faulty>(["fails=9"])[0].1, "slot: the cutter does not reach the outline. It works with fails at its default, 0. The cause may still be another number of that step, such as its tolerance")
     }
 }

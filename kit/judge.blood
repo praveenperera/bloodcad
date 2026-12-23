@@ -22,11 +22,13 @@ namespace kit
     Overhang
     /// Points and edges that start in the air between steep sides, which no slicer marks as an overhang
     MidAir
+    /// How firmly a part stands on the bed for its height
+    Foot
     /// The gap between parts on one plate
     PlateGap
     /// Material that parts share in the finished object, or that bodies of one part share
     Overlap
-    /// The narrowest place of a body in a part of several, seen from above
+    /// Walls and strokes of a body that are too narrow for the line of a printer, seen from above
     BodyWidth
     /// A gap that the model asked for
     Clearance
@@ -54,6 +56,7 @@ fn CheckKind.name(k: CheckKind) -> str {
         .Contact => "contact"
         .Overhang => "overhang"
         .MidAir => "mid-air"
+        .Foot => "foot"
         .PlateGap => "plate-gap"
         .Overlap => "overlap"
         .BodyWidth => "body-width"
@@ -91,6 +94,8 @@ pub const OVERHANG_DEGREES: f64 = 40.0
 pub const SMALL_OVERHANG: f64 = cad.SMALL_OVERHANG
 /// Parts on a plate closer than this may stick together
 pub const LEAST_PLATE_GAP: f64 = 1.0
+/// The least gap between two parts on a plate that both ask for supports, in mm
+pub const LEAST_SUPPORTED_GAP: f64 = 6.0
 /// Overlaps less deep than this count as contact, in mm
 pub const TOUCH: f64 = 0.001
 
@@ -148,7 +153,7 @@ fn project_of(id: str, bed: Bed, move plates: Vec<Vec<print.Part>>) -> print.Pro
 
 /// The part for the files. Absent after a failed check, which looks at how its bodies fit
 fn Laid.file(l: Laid, bodies: [print.Body], mut checks: Vec<Check>) -> Option<print.Part> fails { Error } {
-    let part = try { print.Part.of_bodies(print.PartId.new(l.piece.id)?, bodies.to_vec(), pose(l.spot.map())?, l.piece.assemble)? } catch {
+    let part = try { print.Part.of_bodies(print.PartId.new(l.piece.id)?, bodies.to_vec(), pose(l.spot.map())?, l.piece.assemble)?.with_helpers(l.piece.helpers) } catch {
         print.Error { kind, subject, reason } => {
             let failed: CheckKind = match kind {
                 .Overlap => .Overlap
@@ -273,17 +278,27 @@ fn Laid.check_lying(l: Laid, there: cad.Solid, printer: Printer, mut checks: Vec
         kind: .Contact, outcome: if contact >= p.least_contact { .Passed } else { .Failed }, parts: name.clone(), measured: .Some(contact),
         at_least: .Some(p.least_contact), at_most: .None, unit: "mm2", text: "lies on the bed. `print` turns a part onto a flat side",
     })
+    if p.weakest_foot() is .Some(f) { checks.push(p.check_foot(f)) }
     let hanging = settled(p.whole.overhang(OVERHANG_DEGREES)?)
-    let most = p.most_overhang ?? SMALL_OVERHANG
     let places = overhangs(p.whole)?
     let where = if places.is_empty() { "" } else if places.len() == 1 { " Those faces lie ${inside_lying(places[0].box)}" } else {
         let largest = places[0]
         " Those faces are in ${places.len()} places. The largest has ${plain(settled(largest.area))} mm2 and lies ${inside_lying(largest.box)}"
     }
+    // supports from the bed end where the part itself is in the way
+    let missed = if p.helpers.supports() == .Some(.FromBed) { settled(p.whole.overhang_above_itself(OVERHANG_DEGREES)?) } else { 0.0 }
+    let (most, asks): (Option<f64>, str) = match (p.most_overhang, p.helpers.supports()) {
+        (.Some(limit), _) => (.Some(limit), "")
+        (.None, .Some(.Everywhere)) => (.None, "")
+        (.None, .Some(.FromBed)) if missed <= SMALL_OVERHANG => (.None, "")
+        (.None, .Some(.FromBed)) => (.Some(SMALL_OVERHANG), " and get supports from the bed only, which cannot stand below ${brief(missed)} mm2 with the part under them. `supports: .Some(.Everywhere)` lets them stand on the part")
+        (.None, _) => (.Some(SMALL_OVERHANG), " and may need supports, also for a short bridge. `print` turns the part another way up, and `supports` turns them on in the 3MF file")
+    }
+    let fine = if most is .Some(limit) { hanging <= limit } else { true }
     checks.push(Check {
-        kind: .Overhang, outcome: if hanging <= most { .Passed } else if p.most_overhang.is_some() { .Failed } else { .Warned },
-        parts: name, measured: .Some(hanging), at_least: .None, at_most: .Some(most), unit: "mm2",
-        text: "faces down within ${plain(OVERHANG_DEGREES)} degrees of level and may need supports, also for a short bridge. `print` turns the part another way up.$where",
+        kind: .Overhang, outcome: if fine { .Passed } else if p.most_overhang.is_some() { .Failed } else { .Warned },
+        parts: name, measured: .Some(hanging), at_least: .None, at_most: most, unit: "mm2",
+        text: "faces down within ${plain(OVERHANG_DEGREES)} degrees of level$asks.$where",
     })
     let starts = p.whole.air_starts(OVERHANG_DEGREES, printer.thin_layer()) catch { e => fail problem(.NoShape, p.id, "it could not be searched for places that start in the air: cad.$e") }
     // the others count as an overhang already
@@ -292,7 +307,7 @@ fn Laid.check_lying(l: Laid, there: cad.Solid, printer: Printer, mut checks: Vec
     checks.push(Check {
         kind: .MidAir, outcome: if steep.len() <= allowed { .Passed } else if p.most_mid_air.is_some() { .Failed } else { .Warned },
         parts: [p.id.clone()], measured: .Some(steep.len().to_f64()), at_least: .None, at_most: .Some(allowed.to_f64()), unit: "places",
-        text: "start in the air between sides too steep to count as an overhang. They need supports or a bridge, and a slicer may not say so${listed_starts(steep)}",
+        text: "start in the air between sides too steep to count as an overhang. ${if p.helpers.asks_supports() { "The supports that the part asks for may leave them out, so look below them in the preview of the slicer, and paint a support where one is missing" } else { "They need supports or a bridge, and a slicer may not say so" }}${listed_starts(steep)}",
     })
 }
 
@@ -352,35 +367,11 @@ fn listed_hollows(hollows: [Shell]) -> str {
 
 /// The bodies and the sealed hollows, told apart by the way that each surface faces
 fn surfaces(s: cad.Solid) -> (Vec<Shell>, Vec<Shell>) {
-    let points = s.points()
-    let corners = s.corners()
-    let parent: Vec<u64> = [i for i in 0..points.len()]
-    for h in 0..corners.len() {
-        let a = root(mut parent, corners[h])
-        let b = root(mut parent, corners[if h % 3 == 2 { h - 2 } else { h + 1 }])
-        parent[a] = b
-    }
-    let all: Vec<Shell> = [Shell { volume: 0.0, box: cad.Bounds { low: p, high: p } } for p in points]
-    for t in 0..(corners.len() / 3) {
-        let at = root(mut parent, corners[3 * t])
-        // measured from a point on the same surface, which keeps the sum accurate far from the origin
-        let o = points[at]
-        all[at].volume += points[corners[3 * t]].minus(o).dot(points[corners[3 * t + 1]].minus(o).cross(points[corners[3 * t + 2]].minus(o))) / 6.0
-        for h in (3 * t)..(3 * t + 3) { all[at].box = all[at].box.join(all[corners[h]].box) }
-    }
-    let bodies: Vec<Shell> = []
-    let hollows: Vec<Shell> = []
-    for i in 0..points.len() {
-        if root(mut parent, i) != i { continue }
-        if all[i].volume < 0.0 { hollows.push(Shell { volume: -all[i].volume, box: all[i].box }) } else { bodies.push(all[i]) }
+    let (bodies, hollows): (Vec<Shell>, Vec<Shell>) = ([], [])
+    for m in s.surfaces() {
+        let .Ok(box) = try m.bounds() else { continue }
+        let volume = m.volume()
+        if volume < 0.0 { hollows.push(Shell { volume: -volume, box }) } else { bodies.push(Shell { volume, box }) }
     }
     (bodies, hollows)
-}
-fn root(mut parent: Vec<u64>, of: u64) -> u64 {
-    let at = of
-    while parent[at] != at {
-        parent[at] = parent[parent[at]]
-        at = parent[at]
-    }
-    at
 }

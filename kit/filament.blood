@@ -226,3 +226,12 @@ fn almost_joined(s: cad.Solid) -> u64 {
     } }
     out
 }
+
+fn root(mut parent: Vec<u64>, of: u64) -> u64 {
+    let at = of
+    while parent[at] != at {
+        parent[at] = parent[parent[at]]
+        at = parent[at]
+    }
+    at
+}

@@ -88,6 +88,30 @@ test "the examples of springs, handles and pipes print as the guide says" {
     }
 }
 
+/// A spring of three turns whose wire of 2 x 3 mm stands upright all the way
+fn upright_spring() -> cad.Solid fails { cad.ShapeError } {
+    let wire = cad.Profile.new(cad.Loop.rectangle(2.0, 3.0)?)?
+    let cuts: Vec<cad.Section> = []
+    // every 4 degrees, 12 mm from the axis, and 6 mm higher after each turn
+    for i in 0..=270u64 {
+        let degrees = 4.0 * i.to_f64()
+        let (s, c) = cad.sin_cos_degrees(degrees)
+        // x of the outline points away from the axis, y up, and the last point is the place of its origin
+        let place = cad.Affine.from_columns(cad.v3(c, s, 0.0), cad.v3(0.0, 0.0, 1.0), cad.v3(s, -c, 0.0), cad.v3(12.0 * c, 12.0 * s, degrees / 60.0))?
+        cuts.push(cad.Section { profile: wire.clone(), place })
+    }
+    cad.loft(cuts)?
+}
+
+test "a spring with an upright wire" {
+    let s = upright_spring()?
+    let b = s.bounds()
+    // three turns of 6 mm, and half of the wire below and above. A swept wire leans, so it would end higher than -1.5
+    assert (b.low.z + 1.5).abs() < 1e-9 && (b.high.z - 19.5).abs() < 1e-9 && (b.high.x - 13.0).abs() < 1e-9
+    // 6 mm2 times the way around, as the climb adds nothing to an upright cut
+    assert (s.volume() / (6.0 * 3.0 * std.f64.TAU * 12.0) - 1.0).abs() < 0.002 && s.shell_count() == 1
+}
+
 test "the spring on a cone and the wave washer have the size of their wire" {
     let s = cone_spring()?
     let b = s.bounds()

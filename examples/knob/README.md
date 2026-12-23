@@ -13,7 +13,7 @@ The first argument is the name and the second is the font size in mm. Run
 the program from the repository root so it can find its font. It writes
 `knob.stl`, oriented on the bed with the shaft hole facing down.
 
-`cad.Nozzle` checks the letters and grip for a 0.4 mm line width and
+`cad.Nozzle` checks the letters and grip for a 0.45 mm line width and
 0.2 mm layers, and `check` inspects the mesh for defects. A file is written only if every
 check passes. Nothing made with it has been printed yet.
 

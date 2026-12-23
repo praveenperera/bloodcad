@@ -52,6 +52,28 @@ test "parts share plates, and turn or trade places only when that saves one" {
     assert plates.len() == 2 && plates[0][0].piece.id == "wide" && plates[1][0].piece.id == "small"
 }
 
+test "parts with supports get more room, as far as the bed has it" {
+    let d = Design.new(Printer.unmeasured())
+    for (id, supports) in [("a", Option<print.Supports>.Some(.Everywhere)), ("b", .Some(.FromBed)), ("c", .Some(.Off))] {
+        let _ = d.part(id, cad.box(40.0, 40.0, 2.0)?, .{ supports })?
+    }
+    let on_it = d.plates([])?[0].clone()
+    let x = [l.spot.to.x for l in on_it]
+    // 10 mm between two of them, and 7.5 mm beside one
+    assert (x[1] - x[0] - 50.0).abs() < 1e-3 && (x[2] - x[1] - 47.5).abs() < 1e-3
+    // one of the size of the bed still lies in its middle
+    let large = Design.new(Printer.unmeasured())
+    let _ = large.part("whole", cad.box(256.0, 253.0, 2.0, .Center(cad.v3(0.0, 0.0, 1.0)))?, .{ supports: .Some(.Everywhere) })?
+    let spot = large.plates([])?[0][0].spot
+    assert spot.plate == 1 && spot.to.x.abs() < 1e-3 && spot.to.y.abs() < 1e-3
+    // files from before the part asked for supports have it too close to the next one, so one of them moves
+    let before = [OrderedPart { id: "a", plate: 1, place: .Some(Place { turn: 0.0, x: -40.0, y: 0.0 }) }, OrderedPart { id: "b", plate: 1, place: .Some(Place { turn: 0.0, x: 5.0, y: 0.0 }) }]
+    let two = Design.new(Printer.unmeasured())
+    for id in ["a", "b"] { let _ = two.part(id, cad.box(40.0, 40.0, 2.0)?, .{ supports: .Some(.Everywhere) })? }
+    let on_it = two.plates(before)?[0].clone()
+    assert on_it[0].spot.to.x == -40.0 && ((on_it[1].spot.to.x - on_it[0].spot.to.x).abs() >= 50.0 - 1e-3 || (on_it[1].spot.to.y - on_it[0].spot.to.y).abs() >= 50.0 - 1e-3)
+}
+
 test "parts stay on the plates of the earlier files as long as they fit" {
     // two and two, though all four would fit on one plate
     let before = [OrderedPart { id: "p0", plate: 1, place: .None }, OrderedPart { id: "p1", plate: 1, place: .None }, OrderedPart { id: "p2", plate: 2, place: .None }]

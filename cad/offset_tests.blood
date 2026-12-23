@@ -34,7 +34,8 @@ test "a plate thicker than a ring is the whole ring" {
 test "a plate or wall that leaves its place is refused" {
     // it would come out of the bottom
     let b = centered(10.0, 8.0, 6.0)?
-    assert declined(try thicken(b, sides_facing(b, UP)?, -7.0)) == .Some(.TooLarge)
+    for by in [-6.03f64, -7.0] { assert declined(try thicken(b, sides_facing(b, UP)?, by)) == .Some(.TooLarge) }
+    assert near(thicken(b, sides_facing(b, UP)?, -6.0)?.volume(), b.volume(), 1e-6)
     assert near(thicken(b, sides_facing(b, UP)?, -5.0)?.volume(), 400.0, 1e-6)
     // there are 4 mm over a hollow inside of this one
     let block = cut(centered(20.0, 20.0, 10.0)?, cube(2.0, 0.0, 0.0, 0.0)?)?
@@ -67,4 +68,15 @@ test "plates end in line with the faces beside them" {
     // both sides, the end, the back, the wall over the step, and quarter rounds of 1.5 at the upright edges
     let round = std.f64.PI / 4.0 * 2.25
     assert near(made.volume(), 1.5 * (2.0 * 184.0 + 60.0 + 140.0 + 80.0) + round * (2.0 * 6.0 + 2.0 * 14.0 + 2.0 * 8.0), 0.05) && sound(made)
+}
+
+test "a plate goes past the end of another one beside it" {
+    // rounds at two edges keep the bottom and the back apart, and the end of each lies over the other
+    let block = centered(16.0, 14.0, 10.0)?
+    let soft = fillet(block, block.edges_at([v3(8.0, 7.0, 0.0), v3(8.0, 0.0, 5.0)])?, 2.0)?
+    let flat: Vec<u64> = [t for t in 0..soft.triangle_count() if soft.normal(t).unit().z < -0.9999 || soft.normal(t).unit().y > 0.9999]
+    let faces = soft.choose_faces(flat)?
+    // both faces at half a millimeter, less the strip that they share
+    let bottom = 224.0 - (4.0 - std.f64.PI)
+    assert near(thicken(soft, faces, -0.5)?.volume(), 0.5 * (bottom + 140.0) - 14.0 * 0.25, 0.02)
 }

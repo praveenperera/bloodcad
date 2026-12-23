@@ -98,8 +98,8 @@ gap, or wedge, causing a slicer to drop it or fill the wrong side. `to_stl` and
 `print` therefore refuse a surface that collapses onto itself:
 
 - Two triangles fold onto each other across a shared edge
-- Two opposing faces lie back to back over regions totaling more than
-  0.01 mm wide, even if they are not neighbors
+- Two opposing faces lie back to back over a place more than 0.01 mm wide, even if they are not neighbors. A place may
+  consist of many triangles beside each other. Narrow places with a gap between them do not add up
 - Rounding can flip a triangle with a minimum height below 0.00003 mm in any direction. Because such a
   sliver can look like a fold in a valid part, it counts only if the surface also comes
   that close to itself over more than 0.01 mm
@@ -118,6 +118,10 @@ at the surface itself, so `check` probes slightly further: empty space on both s
 zero-thickness wall, while material on both sides is benign contact. Where other bodies cover
 part of such a wall, the uncovered portion still counts. Two touching bodies that are both thinner
 than about 0.0001 mm are also flagged as a zero-thickness wall.
+
+`to_stl`, OBJ files, `print` and `Mesh.to_solids` refuse the same walls by one rule of their own: two faces back to back,
+closer than a file can tell (0.00002 mm, or the step between two numbers across the wall far from the origin), over more than 0.01 mm of width, between two surfaces
+of one body. They look at each body alone, so a body that covers such a wall does not help there.
 
 **A damaged result is an error, not a solid.** After each operation the kernel
 checks for triangles that intersect each other or fold back onto a neighbor,
@@ -202,6 +206,13 @@ with round holes of twelve sides. Both come out as one sound solid of the right
 volume. With the standard tolerance, a plate with 5,041 round holes of 3 mm has
 988,048 triangles.
 
+`stress plates all 0.01 8` lays plates and walls over blocks, rods, cones, tubes, steps,
+domes, balls, rings, bent pipes and leaning sides, outside and inside, from 0.5 mm to
+more than their smallest side. It compares each volume with a formula and lets `check` read
+the file. A plate that does not fit has to be refused. All of them come out right, also with
+the coarse tolerance `0.1 15` and the fine one `0.003 4`. Where a round turns over before the full
+depth, as deep in a dome, a plate may be refused, but it is never wrong.
+
 `stress pockets` cuts one drawing of each pair into a block with walls that lean
 by 0.0001 to 40 degrees. It compares the volume with the offsets of the drawing at 40
 depths and lets `check` read the file. In `stress pockets all 50000 3000` none of
@@ -258,8 +269,8 @@ none was wrong. 3 shadows were refused with `Unclear`, all of two copies of one 
 - **`Loop.inset`** keeps every edge, and refuses when one would vanish or a sharp
   corner touches an arc. `Drawing.offset` has neither limit
 - **`Sketch`** solves up to a few dozen points numerically, starting from a guess
-- **The test for crossings** misses surfaces that cross at nothing but edges and
-  corners
+- **Booleans** do not see surfaces of one solid that cross at nothing but edges and corners. `Solid.self_crossing`
+  does, and every other operation that can bend a surface through itself asks it
 - **Faces that miss each other by about 0.000001 mm** can be refused with `Tangled`,
   most of all next to a corner in which blocks meet from all sides. That happens in
   about 1 of 1,500 pairs of `corner`, and hardly ever in the other families

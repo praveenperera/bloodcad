@@ -62,7 +62,7 @@ fn Layer.made_over(l: Layer, base: Layer, what: LayerUse, mut pace: LayerPace) -
 }
 
 fn Layer.with_lap(l: Layer, lap: f64) -> Layer {
-    Layer { solid: l.solid.clone(), kept: l.kept.clone(), side: l.side, depth: l.depth, skin: l.skin * lap, sunk: l.sunk, lap: l.lap * lap, tolerance: l.tolerance, effort: l.effort }
+    Layer { solid: l.solid.clone(), kept: l.kept.clone(), side: l.side, depth: l.depth, skin: l.skin * lap, sunk: l.sunk, lap: l.lap * lap, tolerance: l.tolerance, effort: l.effort, ends: l.ends }
 }
 
 /// Pieces with more triangles than this can take a minute or more to join, and those with fewer took 15 s at most
@@ -99,7 +99,7 @@ fn Layer.made_once(l: Layer, base: Layer, what: LayerUse, mut pace: LayerPace) -
         .Plate => {
             let made = core(try added_up(layer)?.settled())?
             l.stays(made)?
-            l.tidied(made)?
+            l.tidied(l.full_to_faces(made)?)?
         }
         .Tool => l.tidied(core(try added_up(layer)?.settled())?)?
         .Around => {
@@ -126,6 +126,13 @@ fn Layer.made_once(l: Layer, base: Layer, what: LayerUse, mut pace: LayerPace) -
             l.tidied(made)?
         }
     }
+}
+
+/// A plate inside a part, with what is missing between its straight ends and a face that bends away there
+fn Layer.full_to_faces(l: Layer, made: Solid) -> Solid fails { FeatureError } {
+    if l.side > 0.0 || !l.plan().is_bent { return made.clone() }
+    let wide = joined_parts(Layer { ends: .InLine, ..l.clone() }.pieces()?, MOST_IN_PIECES)?
+    core(try union(made, core(try intersect(added_up(wide)?, l.solid))?))?
 }
 
 /// Joins the pieces of a layer into as few parts as possible, most often one
@@ -202,7 +209,7 @@ fn Layer.checked(s: Solid, move kept: Vec<bool>, side: f64, depth: f64, toleranc
     let any = false
     for k in kept { if k { any = true } }
     if !any { fail .Mismatch }
-    Layer { solid: s.clone(), kept, side, depth, skin: SLAB_SKIN.min(0.01 * depth), sunk: 0.0, lap: SLAB_LAP.min(0.05 * depth), tolerance, effort: .Any }
+    Layer { solid: s.clone(), kept, side, depth, skin: SLAB_SKIN.min(0.01 * depth), sunk: 0.0, lap: SLAB_LAP.min(0.05 * depth), tolerance, effort: .Any, ends: .OnFaces }
 }
 
 /// How far a corner of the result may be off, measured from the facets of the solid

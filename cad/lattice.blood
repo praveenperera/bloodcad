@@ -1,7 +1,7 @@
 namespace cad
 
 /// A surface that repeats in all three directions and splits space in two equal parts
-@derive(Copy, Eq) pub enum LatticeSurface { Gyroid, SchwarzP, Diamond }
+@derive(Copy, Eq, std.Show) pub enum LatticeSurface { Gyroid, SchwarzP, Diamond }
 
 /// How thick the walls of a lattice are
 pub enum LatticeWall {

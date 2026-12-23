@@ -25,6 +25,13 @@ pub struct SvgShape {
     pub chains: Vec<cad.Chain>
 }
 
+impl std.Show for Svg {
+    fn show(v: Svg, mut s: str) { s.push("Svg(${v.shapes.len()} shapes: ${cad.first_few(v.shapes)}, skipped: ${cad.first_few(v.skipped)})") }
+}
+impl std.Show for SvgShape {
+    fn show(p: SvgShape, mut s: str) { s.push("SvgShape { id: ${p.id}, rule: ${p.rule}, chains: ${cad.first_few(p.chains)} }") }
+}
+
 /// The filled area of the shape by its own fill rule. Fails when a chain is open
 pub fn SvgShape.profiles(s: SvgShape) -> Vec<cad.Profile> fails { cad.ImportError } {
     cad.profiles_of(cad.closed_loops(s.chains)?, s.rule)?

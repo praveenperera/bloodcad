@@ -11,6 +11,12 @@ pub struct Face {
     priv area: f64
     priv center: V3
     priv mean: V3
+    priv box: Bounds
+}
+
+/// What it is and where, since numbers of triangles tell nobody anything
+impl std.Show for Face {
+    fn show(f: Face, mut s: str) { s.push("Face(${f.surface}, ${f.area} mm2 around ${f.center})") }
 }
 
 /// Whether two values are the same face of equal solids that fall into the same faces
@@ -30,6 +36,8 @@ pub fn Face.number(f: Face) -> FaceNumber { f.number }
 pub fn Face.area(f: Face) -> f64 { f.area }
 /// The balance point of the face as a thin sheet. On a round face it lies off the surface
 pub fn Face.center(f: Face) -> V3 { f.center }
+/// The box around the face, from its lowest to its highest corner in x, y and z
+pub fn Face.bounds(f: Face) -> Bounds { f.box }
 /// Triangle numbers in rising order
 pub fn Face.triangles(f: Face) -> [u64] { f.triangles }
 /// The face as a selection for operations such as shelling
@@ -301,7 +309,9 @@ fn Solid.gather_face(s: Solid, of: Grouping, move triangles: Vec<u64>, surface: 
     let o = s.corner(3 * triangles[0])
     triangles.sort()
     let number = s.faces.of[triangles[0]]
+    let box = Bounds.none()
     for t in triangles {
+        for p in s.triangle(t) { box = box.with(p) }
         let n = s.normal(t)
         let a = n.len() / 2.0
         area += a
@@ -311,7 +321,7 @@ fn Solid.gather_face(s: Solid, of: Grouping, move triangles: Vec<u64>, surface: 
         if s.faces.of[t].index < number.index { number = s.faces.of[t] }
     }
     let center = if area > 0.0 { o.plus(sum.times(1.0 / area)) } else { o }
-    Face { of, id: 0, triangles, number, surface, exact, area, center, mean }
+    Face { of, id: 0, triangles, number, surface, exact, area, center, mean, box }
 }
 
 /// A round face and the patches that belong to it

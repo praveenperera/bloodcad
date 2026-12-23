@@ -1,7 +1,7 @@
 namespace cad
 
 /// A chain of curves from a file
-pub enum Chain {
+@derive(std.Show) pub enum Chain {
     /// The ends meet
     Closed(Loop)
     /// The ends are apart. `Path.close` joins them with a line
@@ -19,7 +19,7 @@ const OUTLINE_STEPS: u64 = 1000
 pub const IMPORT_CURVES: u64 = 200_000
 
 /// Collects the curves of one chain, places them and drops the ones without length
-pub struct ChainPen { priv place: Affine2, priv from: V2, priv chain: Path }
+@derive(std.Show) pub struct ChainPen { priv place: Affine2, priv from: V2, priv chain: Path }
 
 /// Starts a chain at a point of the file. `place` takes points of the file to millimeters
 pub fn ChainPen.new(place: Affine2, start: V2) -> ChainPen fails { ImportError } {

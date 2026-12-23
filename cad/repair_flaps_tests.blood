@@ -1,0 +1,104 @@
+namespace cad
+
+fn soup(parts: [Solid], more: [[V3; 3]]) -> Mesh fails { ShapeError } {
+    let places: Vec<[V3; 3]> = []
+    for s in parts { for t in 0..s.triangle_count() { places.push(s.triangle(t)) } }
+    for t in more { places.push(t) }
+    Mesh.from_places(places)?
+}
+
+/// Four corners of a level square around the z axis, counterclockwise from above
+fn square_at(half: f64, z: f64) -> [V3; 4] { [v3(-half, -half, z), v3(half, -half, z), v3(half, half, z), v3(-half, half, z)] }
+
+test "a lip around a face is dropped with its doubt, and the face stays" {
+    let s = box(4.0, 4.0, 4.0, .Center(v3(0.0, 0.0, 2.0)))?
+    // straight up holds 16 mm3 up to its rim, and one that opens outward more
+    for (wide, volume) in [(2.0f64, 16.0f64), (2.5, 61.0 / 3.0)] {
+        let (low, high) = (square_at(2.0, 4.0), square_at(wide, 5.0))
+        let lip: Vec<[V3; 3]> = []
+        for i in 0..4 {
+            let k = (i + 1) % 4
+            lip.push([low[i], low[k], high[k]])
+            lip.push([low[i], high[k], high[i]])
+        }
+        let m = soup([s.clone()], lip)?
+        assert (try m.repair()).err() == .Some(InspectError.UncertainVolume)
+        let r = m.repair(.{ largest_doubt: std.f64.INFINITY })?
+        assert r.solid.is_sound() && (r.solid.volume() - 64.0).abs() < 1e-9 && r.report.dropped.len() == 1 && r.report.holes.len() == 0
+        assert (r.report.volume_doubt - volume).abs() < 1e-9 && (r.report.dropped[0].volume - volume).abs() < 1e-9
+    }
+}
+
+test "a folded flap leaves neither a body nor a notch" {
+    let s = box(10.0, 30.0, 40.0, .Corner(ORIGIN))?
+    let (a, b) = (v3(0.0, 0.0, 40.0), v3(0.0, 30.0, 40.0))
+    for (p, q) in [(v3(-2.0, 10.0, 41.0), v3(-2.0, 20.0, 43.0)), (v3(2.0, 10.0, 39.0), v3(2.0, 20.0, 37.0))] {
+        for turned in [false, true] {
+            let flap: Vec<[V3; 3]> = if turned { [[a, p, b], [p, q, b]] } else { [[a, b, p], [p, b, q]] }
+            let r = soup([s.clone()], flap)?.repair()?
+            assert r.solid.is_sound() && (r.solid.volume() - 12000.0).abs() < 1e-6 && r.solid.bodies().len() == 1
+            assert r.report.dropped.len() == 1 && r.report.volume_doubt > 1.0 && r.report.volume_doubt < 100.0
+        }
+    }
+}
+
+test "a wall inside of a body goes, however it is bent, and the outside stays" {
+    let rim = square_at(3.0, 6.0)
+    let low = box(6.0, 6.0, 6.0, .Center(v3(0.0, 0.0, 3.0)))?
+    let high = box(6.0, 6.0, 6.0, .Center(v3(0.0, 0.0, 9.0)))?
+    // the outside of a box of 12 mm that has corners at half height
+    let outside: Vec<[V3; 3]> = []
+    for (s, z) in [(low, 6.0f64), (high, 6.0)] { for t in 0..12 { let c = s.triangle(t); if !c.all({ p => p.z == z }) { outside.push(c) } } }
+    for tip in [4.5f64, 6.0, 7.5] {
+        for turned in [false, true] {
+            let all = outside.clone()
+            for i in 0..4 {
+                let (p, q) = (rim[i], rim[(i + 1) % 4])
+                all.push(if turned { [q, p, v3(0.0, 0.0, tip)] } else { [p, q, v3(0.0, 0.0, tip)] })
+            }
+            let r = Mesh.from_places(all)?.repair()?
+            assert r.solid.is_sound() && (r.solid.volume() - 432.0).abs() < 1e-9 && r.solid.shell_count() == 1
+            assert r.report.dropped.len() == 1 && r.report.dropped[0].triangles == 4 && r.report.volume_doubt == 0.0
+            // the same with a hole in the upper half, which first has to close: nothing tells the half from a flap then
+            let holed: Vec<[V3; 3]> = [all[i] for i in 0..all.len() if i != all.len() - 5]
+            assert (try Mesh.from_places(holed)?.repair()).err() == .Some(InspectError.UncertainVolume)
+        }
+    }
+}
+
+test "a flat bottom is no wall when a bent one lies above it" {
+    // a pyramid with its base, and a lower pyramid inside of it that stands on the same edges
+    let rim = square_at(3.0, 0.0)
+    let all: Vec<[V3; 3]> = [[rim[0], rim[2], rim[1]], [rim[0], rim[3], rim[2]]]
+    for tip in [6.0f64, 2.0] { for i in 0..4 { all.push([rim[i], rim[(i + 1) % 4], v3(0.0, 0.0, tip)]) } }
+    let r = Mesh.from_places(all)?.repair()?
+    assert r.solid.is_sound() && (r.solid.volume() - 72.0).abs() < 1e-9 && r.report.dropped.len() == 1 && r.report.dropped[0].triangles == 4
+}
+
+test "several walls in one body all go" {
+    let all: Vec<[V3; 3]> = []
+    for k in 0..5 {
+        let (low, high) = (square_at(2.0, k.to_f64()), square_at(2.0, k.to_f64() + 1.0))
+        for i in 0..4 {
+            let n = (i + 1) % 4
+            all.push([low[i], low[n], high[n]])
+            all.push([low[i], high[n], high[i]])
+        }
+        all.push([low[0], low[2], low[1]])
+        all.push([low[0], low[3], low[2]])
+    }
+    let top = square_at(2.0, 5.0)
+    all.push([top[0], top[1], top[2]])
+    all.push([top[0], top[2], top[3]])
+    let r = Mesh.from_places(all)?.repair()?
+    assert r.solid.is_sound() && (r.solid.volume() - 80.0).abs() < 1e-9 && r.report.dropped.len() == 4 && r.solid.shell_count() == 1
+}
+
+test "a body that is inside out keeps its cavity beside others that are not" {
+    let hollow = cut(box(6.0, 6.0, 6.0, .Center(v3(30.0, 0.0, 9.0)))?, box(4.0, 4.0, 4.0, .Center(v3(30.0, 0.0, 9.0)))?)?
+    let good = box(10.0, 10.0, 20.0)?
+    let places: Vec<[V3; 3]> = [good.triangle(t) for t in 0..12]
+    for t in 0..hollow.triangle_count() { let c = hollow.triangle(t); places.push([c[1], c[0], c[2]]) }
+    let r = Mesh.from_places(places)?.repair()?
+    assert r.solid.is_sound() && (r.solid.volume() - 2152.0).abs() < 1e-9 && r.report.flipped == 24
+}

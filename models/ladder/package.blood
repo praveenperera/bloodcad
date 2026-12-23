@@ -2,5 +2,8 @@
 Package {
     name: "ladder"
     entry: "ladder.main"
-    deps: [Dep { name: "cad", source: .Path { path: "../../cad" }, caps: [] }]
+    deps: [
+        Dep { name: "cad", source: .Path { path: "../../cad" }, caps: [.Scheduler] },
+        Dep { name: "files", source: .Path { path: "../../files" }, caps: [] },
+    ]
 }
