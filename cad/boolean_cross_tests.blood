@@ -5,7 +5,7 @@ namespace cad
 /// Along an edge the crossings have to add up to the change in how often the other solid surrounds it.
 /// Around the line where two faces meet, as many crossings have to start it as end it
 fn contradictions(p: Solid, q: Solid, grow: f64) -> u64 {
-    let k = Pairing.new(p, q, grow)
+    let k = Pairing.new(p, q, grow, HAIR, .Pushed)
     let (tree_p, tree_q) = (p.tree(1e-8), q.tree(1e-8))
     let hits_p = k.hits(tree_q, .FirstCuts)
     let hits_q = k.hits(tree_p, .SecondCuts)
@@ -51,7 +51,7 @@ test "crossings agree with each other for blocks that share corners, edges and f
             let q = cube(size.to_f64(), x.to_f64() - 1.0, y.to_f64() - 1.0, z.to_f64())?.moved(place)?
             for grow in [1.0f64, -1.0] {
                 assert contradictions(p, q, grow) == 0
-                if Pairing.new(p, q, grow).hits(q.tree(1e-8), .FirstCuts).len() > 0 { met += 1 }
+                if Pairing.new(p, q, grow, HAIR, .Pushed).hits(q.tree(1e-8), .FirstCuts).len() > 0 { met += 1 }
             }
         } } } }
     }

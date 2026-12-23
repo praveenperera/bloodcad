@@ -2,7 +2,7 @@ namespace stress
 
 /// Seeds that once gave a wrong volume, an open mesh, an endless loop, folded or crossing faces, a wrong
 /// face number, or no result at all
-const FIXED: [(Family, u64); 49] = [
+const FIXED: [(Family, u64); 52] = [
     // ran out of memory
     (.Echo, 12295), (.Echo, 10929),
     (.TurnedGrid, 10610), (.TurnedGrid, 11103), (.NearlyFlush, 12353), (.TurnedGrid, 52), (.TurnedGrid, 68), (.TurnedGrid, 197), (.TurnedGrid, 524),
@@ -23,11 +23,15 @@ const FIXED: [(Family, u64); 49] = [
     // could not be read back, or had a triangle that is flat in the file
     (.Echo, 1085603), (.Echo, 1095590), (.NearlyFlush, 1088369),
     // a wedge next to a sharp edge was taken for a skin
-    (.NearlyFlush, 3045861), (.Echo, 100033), (.Echo, 105093),
+    (.Echo, 100033), (.Echo, 105093),
     // slivers of 0.00005 mm between two copies, turned by cleaning
     (.Echo, 3092397),
     // a face against a corner in which blocks meet from all sides
     (.TurnedGrid, 4072454),
+    // the tip of a wedge that is 0.026 mm wide was taken for a skin
+    (.Echo, 500199),
+    // films, one of them on triangles larger than itself, and one that goes on around a corner
+    (.Corner, 7000439), (.Corner, 7103275), (.Corner, 7105168),
 ]
 
 test "seeds that went wrong before stay right" {
@@ -36,6 +40,13 @@ test "seeds that went wrong before stay right" {
         // few random points come too close to a surface to count
         assert v.faults.len() == 0 && v.refused == 0 && v.misnamed == 0 && v.samples >= 40
     }
+}
+
+test "a film that no try can avoid is refused and not returned" {
+    // two faces 0.000003 radians apart, whose cut leaves a piece of 0.0000002 mm
+    let c = build(.NearlyFlush, 3045861)?
+    assert (try cad.cut(c.p, c.q)) is .Err(.Tangled)
+    assert cad.union(c.p, c.q)?.shell_count() == 1
 }
 
 test "every family of hostile shapes gives sound results" {
@@ -47,7 +58,7 @@ test "every family of hostile shapes gives sound results" {
             cases += 1
         }
     }
-    assert cases == 96
+    assert cases == 108
 }
 
 test "the judge notices a wrong side, a wrong volume and folded faces" {
@@ -60,6 +71,22 @@ test "the judge notices a wrong side, a wrong volume and folded faces" {
     v.expect("union", .Solid(a.clone()), cad.v3(0.0, 0.0, 1.0), true)
     v.expect("intersect", .Nothing, cad.v3(0.0, 0.0, 1.0), true)
     assert v.faults == [("union", Fault.Membership), ("intersect", Fault.Membership)]
+}
+
+test "the judge notices a film" {
+    // two blocks in one mesh, as a Boolean would leave them if it kept what lies between
+    let gaps: [(f64, bool); 2] = [(0.0, true), (0.001, false)]
+    for (gap, films) in gaps {
+        let points: Vec<cad.V3> = []
+        let corners: Vec<u64> = []
+        for b in [cad.box(4.0, 4.0, 4.0, .Center(cad.ORIGIN))?, cad.box(4.0, 4.0, 4.0, .Center(cad.v3(4.0 + gap, 1.0, 1.0)))?] {
+            let before = points.len()
+            for x in b.points() { points.push(x) }
+            for k in b.corners() { corners.push(k + before) }
+        }
+        let both = cad.Mesh.new(points, corners)?.to_solid()?
+        assert has_film(both, Case { p: both.clone(), q: cad.box(1.0, 1.0, 1.0)? }) == films
+    }
 }
 
 test "the judge notices a triangle under the wrong face number" {

@@ -14,6 +14,8 @@ namespace stress
     Folded
     /// The STL writer refused the result
     Export
+    /// Two faces lie back to back with nothing between them
+    Film
 }
 
 /// How often a closed surface surrounds a point, from the solid angle of every triangle
@@ -85,9 +87,9 @@ fn judge(c: Case, seed: u64) -> Verdict {
         if less.volume() is .Some(x) { if (x + shared - vp).abs() > slack { v.faults.push(("cut", .Volume)) } }
         if shared < 0.0 || shared > vp.min(vq) + slack { v.faults.push(("intersect", .Volume)) }
     }
-    v.inspect("union", both)
-    v.inspect("cut", less)
-    v.inspect("intersect", common)
+    v.inspect("union", both, c)
+    v.inspect("cut", less, c)
+    v.inspect("intersect", common, c)
 
     v.trace(both, c, false, seed)
     v.trace(less, c, true, seed)
@@ -128,10 +130,11 @@ fn Verdict.expect(mut v: Verdict, name: str, result: Answer, at: cad.V3, inside:
     if (times - wanted).abs() > 0.01 && !v.faults.contains((name.clone(), Fault.Membership)) { v.faults.push((name.clone(), .Membership)) }
 }
 
-fn Verdict.inspect(mut v: Verdict, name: str, result: Answer) {
+fn Verdict.inspect(mut v: Verdict, name: str, result: Answer, c: Case) {
     if result is .Refused { v.refused += 1 }
     let .Solid(s) = result else { return }
     if (try s.to_mesh().to_solid()) is .Err(_) { v.faults.push((name.clone(), .Open)) }
+    if has_film(s, c) { v.faults.push((name.clone(), .Film)) }
     // 32-bit numbers are finest near zero, so a far away result would only show the limits of the file
     let box = s.bounds()
     let .Ok(near) = (try s.moved(cad.Affine.shift(box.center().times(-1.0)))) else {
@@ -199,6 +202,73 @@ fn narrowest(s: cad.Solid, t: u64) -> f64 {
     let longest: f64 = 0.0
     for k in 0u64..3 { longest = longest.max(corner(s, 3 * t + k).minus(corner(s, 3 * t + (k + 1) % 3)).len()) }
     area_vector(s, t).len() / longest
+}
+
+/// Two faces closer than this are one face to a Boolean, so nothing may be left between them, in mm
+const FILM: f64 = 1e-6
+
+/// Whether two faces lie back to back with less than `FILM` between them, over more than `ASTRAY`
+///
+/// The tip of a wedge is as thin and sound, and so is the end of a thicker wall that lost its corners to
+/// cleaning. So this only looks at pieces of flat and parallel input faces that are this close themselves
+fn has_film(s: cad.Solid, c: Case) -> bool {
+    let planes = flat_faces(c.p)
+    for f in flat_faces(c.q) { planes.push(f) }
+    let wide: Vec<u64> = []
+    for t in 0..s.triangle_count() { if planes[s.face_numbers()[t].index] is .Some(_) && narrowest(s, t) > ASTRAY { wide.push(t) } }
+    let up = [area_vector(s, t).unit() for t in wide]
+    for i in 0..wide.len() {
+        let .Some(one) = planes[s.face_numbers()[wide[i]].index] else { continue }
+        for k in (i + 1)..wide.len() {
+            if up[i].dot(up[k]) > -0.999999 { continue }
+            let .Some(other) = planes[s.face_numbers()[wide[k]].index] else { continue }
+            if one.up.cross(other.up).len() > 1e-9 || one.up.dot(other.at.minus(one.at)).abs() >= FILM { continue }
+            if is_film(s, wide[i], up[i], wide[k]) { return true }
+        }
+    }
+    false
+}
+
+/// A flat face: one of its points and its direction
+@derive(Copy) struct Plane { at: cad.V3, up: cad.V3 }
+
+/// The faces by number, or nothing for one that is not flat
+fn flat_faces(s: cad.Solid) -> Vec<Option<Plane>> {
+    let faces: Vec<Option<Plane>> = Vec.filled(s.face_count(), Option<Plane>.None)
+    let bent: Vec<bool> = Vec.filled(s.face_count(), false)
+    for t in 0..s.triangle_count() {
+        let f = s.face_numbers()[t].index
+        let up = area_vector(s, t).unit()
+        if faces[f] is .Some(x) { if x.up.cross(up).len() > 1e-9 { bent[f] = true } } else { faces[f] = .Some(Plane { at: corner(s, 3 * t), up }) }
+    }
+    [if bent[f] { .None } else { faces[f] } for f in 0..faces.len()]
+}
+
+fn is_film(s: cad.Solid, a: u64, up: cad.V3, b: u64) -> bool {
+    let shared = [corner(s, 3 * b), corner(s, 3 * b + 1), corner(s, 3 * b + 2)].to_vec()
+    // the part of the second triangle over the first
+    for e in 0u64..3 {
+        let from = corner(s, 3 * a + e)
+        let inward = up.cross(corner(s, 3 * a + (e + 1) % 3).minus(from))
+        let left: Vec<cad.V3> = []
+        for i in 0..shared.len() {
+            let (p, q) = (shared[i], shared[(i + 1) % shared.len()])
+            let (x, y) = (p.minus(from).dot(inward), q.minus(from).dot(inward))
+            if x >= 0.0 { left.push(p) }
+            if (x >= 0.0) != (y >= 0.0) { left.push(p.plus(q.minus(p).times(x / (x - y)))) }
+        }
+        if left.len() < 3 { return false }
+        shared = left
+    }
+    let twice = cad.ORIGIN
+    let longest: f64 = 0.0
+    for i in 0..shared.len() {
+        let p = shared[i].minus(shared[0])
+        if (shared[i].minus(corner(s, 3 * a)).dot(up)).abs() >= FILM { return false }
+        twice = twice.plus(p.cross(shared[(i + 1) % shared.len()].minus(shared[0])))
+        for q in shared { longest = longest.max(q.minus(shared[i]).len()) }
+    }
+    twice.len() > ASTRAY * longest
 }
 
 fn gap_to_triangle(p: cad.V3, a: cad.V3, b: cad.V3, c: cad.V3) -> f64 {

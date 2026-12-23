@@ -18,6 +18,7 @@ fn label(f: Fault) -> str {
         .Crossing => "crossing"
         .Folded => "folded"
         .Export => "export"
+        .Film => "film"
     }
 }
 

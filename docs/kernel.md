@@ -11,9 +11,12 @@ result is closed and does not cross itself, but for the last rounding of places.
 Faces that lie on each other have no line where they meet. Before the questions,
 the points of the first solid therefore move by 0.000001 mm along their
 normals, outward for a union and inward for the others. Faces that are flush up to
-rounding then lie clearly on one side of each other. A corner in which blocks come
-together from all sides has no such direction, so it stays where it is. The places in
-the result come from the solid as it was.
+rounding then lie clearly on one side of each other. The places in the result come
+from the solid as it was.
+
+A corner in which blocks come together from all sides has no direction that is outward
+for all of its faces. If the result is damaged there, the kernel tries again with that
+corner held still, and then with half the distance.
 
 A cleaning step then removes specks and slivers below 0.00002 mm. Where pieces of
 a flat face overlap, it keeps their outline, cuts it where it crosses itself and
@@ -42,7 +45,7 @@ the face it opens.
 ## Booleans
 
 `stress` builds pairs of shapes that tend to break mesh Booleans and runs all
-three operations on each pair. Every result is judged four ways:
+three operations on each pair. Every result is judged five ways:
 
 - The volumes of union, cut and intersection must add up
 - About 56 points per pair, most of them close to a surface, must be on the
@@ -50,6 +53,7 @@ three operations on each pair. Every result is judged four ways:
 - The mesh must be closed when it is rebuilt from bare triangles
 - `check` reads the STL file and looks for open edges, crossing triangles, and
   folds, where a surface lies on itself
+- No film may be left: two flat faces back to back, less than 0.000001 mm apart
 
 `stress all 10000 3000` and `stress all 20000 3000` give the counts below. "Too
 thin" is a sound solid that `to_stl` refuses, because rounding to 32 bits would
@@ -66,6 +70,7 @@ surface under the number of another face.
 | `curved` | Round shapes that share an axis, a radius or a center | 6,000 | 0 | 0 | 1 | 0 |
 | `echo` | A shape and its own copy, moved or turned by almost nothing | 6,000 | 0 | 0 | 126 | 0 |
 | `scale` | Tiny and huge shapes, and shapes far from the origin | 6,000 | 0 | 0 | 0 | 0 |
+| `corner` | Blocks that meet in one corner from all sides, against others that miss them by almost nothing | 6,000 | 0 | 2 | 23 | 0 |
 
 **Too thin for a file.** STL and 3MF files have 32-bit numbers, with steps up to
 0.00006 mm within one meter of the origin. Rounding to them can close a thin wall,
@@ -82,16 +87,13 @@ gap or wedge, and a slicer then loses it or fills the wrong side. So `to_stl` an
 A wedge below 0.1 degrees can pass or not, depending on its triangles. Most of the
 refused results are a `cut` of a shape and its almost equal copy, which leaves a film. `check` finds folds by the same rule in its own code.
 
-**A million more.** The judge also saw 1,000,000 fresh pairs, 125,000 of each family,
-from number 4,000,000 on, with 56 million points. None was faulty and none was
-misnamed. One was refused, and works now: a face met a corner in which blocks came
-together from all sides.
-
 **A damaged result is an error, not a solid.** After each operation the kernel
 looks for triangles that pass through each other or fold back onto a neighbor,
 and fails with `Tangled` if cleaning with a finer speck does not help. It also
-refuses a skin: two faces that lie on each other and look opposite ways, with
-nothing between them. A skin does not change the volume, so only a search finds it.
+refuses a skin: two faces that look opposite ways and lie less than 0.000001 mm apart,
+over a width of 0.001 mm or more. A skin hardly changes the volume, so only a search
+finds it. The tip of a wedge is as thin, but its sides go on to where they are farther
+apart, so it passes.
 
 **Parts made in many steps.** Two Booleans can be right one by one and still
 leave a flaw where the third one ends on their faces. `stress arrays` makes such
@@ -186,6 +188,9 @@ nothing to compare with.
 - **`Sketch`** solves up to a few dozen points numerically, starting from a guess
 - **The test for crossings** misses surfaces that cross at nothing but edges and
   corners
+- **Faces that miss each other by about 0.000001 mm** can be refused with `Tangled`,
+  most of all next to a corner in which blocks meet from all sides. That happens in
+  about 1 of 2,000 pairs of `corner`, and hardly ever in the other families
 - **`check`** does not report overlaps along shared planes in a single file.
   `check parts` does, for named parts. Below seven spots of every triangle it tries
   a ball that has to fit into both solids, 0.0004 mm across, or 0.001 mm for bodies
