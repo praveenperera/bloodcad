@@ -280,6 +280,37 @@ test "repair joins shells that overlap by a thin film" {
     }
 }
 
+test "solids whose shells overlap are sampled as one" {
+    provide { std.tasks.PoolTasks } {
+        let a = centered(10.0, 10.0, 10.0)?
+        // the kernel takes both shells, though some faces of each lie inside of the other
+        for (shift, volume) in [(5.0f64, 1500.0f64), (9.8, 1980.0)] {
+            let (points, corners) = (a.points.clone(), a.corners.clone())
+            for p in a.points { points.push(p.plus(v3(shift, 0.0, 0.0))) }
+            for k in a.corners { corners.push(k + a.points.len()) }
+            let both = Mesh.new(move points, move corners)?.to_solid()?
+            let s = both.to_field(Sampling.cell(0.62)?)?.to_solid()?
+            assert sound(s)
+            assert s.shell_count() == 1
+            assert voxel_miss(s, volume) < 0.02
+        }
+    }
+}
+
+test "a small grid looks at no more of a huge face than it covers" {
+    let near = Bounds { low: v3(-0.05, -0.05, 499_999.95), high: v3(0.05, 0.05, 500_000.05) }
+    let z = 500_000.0
+    let rows = near.rows_across(v3(-500_000.0, -500_000.0, z), v3(0.0, 1.0, 0.0), 1e6, 1e8)
+    assert rows.1 - rows.0 >= 10 && rows.1 - rows.0 <= 12
+    assert near.rows_across(v3(0.0, 1.0, z), v3(0.0, 1.0, 0.0), 1e6, 1e8) == (0, 0)
+    provide { std.tasks.PoolTasks } {
+        let huge = centered(1e6, 1e6, 1e6)?
+        let f = huge.sampled_on(VoxelGrid.over(near, Sampling.cell(0.01)?)?)?
+        // the rim holds material, as the solid goes on beyond the grid
+        assert (try f.to_solid()).err() == .Some(ImplicitError.LeavesGrid)
+    }
+}
+
 /// Two boxes as meshes, where the second lacks a triangle, and the grid over both
 fn open_boxes() -> (Mesh, Mesh, VoxelGrid) fails { ShapeError, ImplicitError } {
     let a = centered(12.0, 10.0, 8.0)?

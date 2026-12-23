@@ -187,13 +187,12 @@ fn lines_between(low: f64, high: f64, first: f64, cell: f64, count: u64) -> (u64
 ///
 /// Fails when a wall, bar or gap of the solid falls between the samples
 pub fn Solid.sampled_on(s: Solid, grid: VoxelGrid) -> Field needs { std.tasks.Tasks } fails { ImplicitError } {
-    s.sampled_near(grid, grid.bounds(), .Clean)?
+    s.sampled_near(grid, grid.bounds())?
 }
 
 /// Samples like `sampled_on`, but walls and gaps outside of `within` may fall between the samples
-fn Solid.sampled_near(s: Solid, grid: VoxelGrid, within: Bounds, skin: FacetSkin) -> Field
-needs { std.tasks.Tasks } fails { ImplicitError } {
-    let f = if skin == .Raw { s.facets().weighed() } else { s.facets() }
+fn Solid.sampled_near(s: Solid, grid: VoxelGrid, within: Bounds) -> Field needs { std.tasks.Tasks } fails { ImplicitError } {
+    let f = s.facets().weighed()
     let hits = std.tasks.par_map([0u64, 1, 2], { d => f.hits_along(grid, d) })
     let values = f.distances_on(grid)
     let rows = hits[0]
@@ -214,7 +213,7 @@ needs { std.tasks.Tasks } fails { ImplicitError } {
             if inside { out[x] = -out[x] }
         }
     })
-    if f.loses(grid, values, hits, skin, within) { fail .TooThin }
+    if f.loses(grid, values, hits, .Closed, within) { fail .TooThin }
     Field { grid, values, exact: EXACT }
 }
 

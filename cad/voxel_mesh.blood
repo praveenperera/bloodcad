@@ -105,10 +105,7 @@ fn Facets.winding(f: Facets, p: V3, mut stack: Vec<u64>) -> f64 {
 pub fn Mesh.sampled_on(m: Mesh, grid: VoxelGrid) -> Field needs { std.tasks.Tasks } fails { ImplicitError } {
     if m.triangle_count() == 0 { fail .EmptyMesh }
     // counting lines through a closed surface is faster and exact
-    if (try Solid.from_triangles(m.points.clone(), m.corners.clone())).ok() is .Some(s) {
-        // its shells may still overlap each other
-        return s.sampled_near(grid, grid.bounds(), .Raw)?
-    }
+    if (try Solid.from_triangles(m.points.clone(), m.corners.clone())).ok() is .Some(s) { return s.sampled_on(grid)? }
     let f = Facets.weighed(Facets.new(m.points, m.corners))
     let turns: Vec<f32> = Vec.filled(grid.samples(), 0.0f32)
     std.tasks.par_for_chunks_mut(mut turns, grid.x, { i, mut out =>
@@ -131,7 +128,7 @@ pub fn Mesh.sampled_on(m: Mesh, grid: VoxelGrid) -> Field needs { std.tasks.Task
         }
     })
     let hits = std.tasks.par_map([0u64, 1, 2], { d => f.hits_along(grid, d) })
-    if f.loses(grid, values, hits, .Raw, grid.bounds()) { fail .TooThin }
+    if f.loses(grid, values, hits, .Open, grid.bounds()) { fail .TooThin }
     Field { grid, values, exact: INEXACT }
 }
 

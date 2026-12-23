@@ -10,9 +10,9 @@ const SEEN_NEAR: i64 = 3
 /// Surface points are looked at in this many groups, which run at the same time
 const POINT_GROUPS: u64 = 256
 
-/// How far to trust the triangles. `Clean` ones each have air on one side and material on the other, as
-/// in a solid. `Raw` ones may leave holes, hang loose or lie inside of the material
-@derive(Copy, Eq) enum FacetSkin { Clean, Raw }
+/// How far to trust the triangles. `Closed` shells may still overlap each other, so some triangles can lie
+/// inside of the material. `Open` ones may also leave holes or hang loose
+@derive(Copy, Eq) enum FacetSkin { Closed, Open }
 
 /// What the samples around a place show
 @derive(Copy, Eq) enum Seen { Air, Material, Both, Unknown }
@@ -30,8 +30,8 @@ struct LostSearch {
 /// The box from the first to the last sample
 fn VoxelGrid.bounds(g: VoxelGrid) -> Bounds { Bounds { low: g.first, high: g.place(g.x - 1, g.y - 1, g.z - 1) } }
 
-/// Whether the sampled values miss a wall, bar or gap that the surface has inside of `within`. Triangles
-/// that are `Raw` have to be `weighed`
+/// Whether the sampled values miss a wall, bar or gap that the surface has inside of `within`. Needs
+/// `weighed`
 fn Facets.loses(f: Facets, grid: VoxelGrid, values: [f32], hits: [FacetHits], skin: FacetSkin, within: Bounds) -> bool
 needs { std.tasks.Tasks } {
     let all = grid.bounds()
@@ -92,14 +92,16 @@ fn Facets.loses_point(f: Facets, values: [f32], search: LostSearch, group: u64) 
         let (from, to, top) = (c[long], c[(long + 1) % 3], c[(long + 2) % 3])
         let length = to.minus(from).len()
         if length == 0.0 { continue }
-        let height = to.minus(from).cross(top.minus(from)).len() / length
+        let foot = from.plus(to.minus(from).times(top.minus(from).dot(to.minus(from)) / (length * length)))
+        let height = top.minus(foot).len()
+        if height == 0.0 { continue }
         let rows = std.f64.ceil(height / cell).max(1.0)
-        for j in 0..rows.to_u64() {
+        let (lowest, highest) = search.near.rows_across(from, top.minus(foot).times(1.0 / height), height, rows)
+        for j in lowest..highest {
             let up = (j.to_f64() + 0.5) / rows
             let first = from.plus(top.minus(from).times(up))
             let side = to.minus(from).times(1.0 - up)
             let steps = std.f64.ceil(side.len() / cell).max(1.0)
-            // a triangle may be far larger than the grid
             let (enter, leave) = search.near.share(first, side)
             let begin = std.f64.ceil(enter * steps - 0.5).max(0.0)
             let end = std.f64.floor(leave * steps - 0.5)
@@ -108,16 +110,23 @@ fn Facets.loses_point(f: Facets, values: [f32], search: LostSearch, group: u64) 
                 let p = first.plus(side.times((i.to_f64() + 0.5) / steps))
                 let seen = search.seen(values, p, 1)
                 if seen == .Both || seen == .Unknown { continue }
-                if search.skin == .Clean && search.seen(values, p, SEEN_NEAR) == seen { return true }
+                if search.skin == .Closed && search.seen(values, p, SEEN_NEAR) == seen {
+                    // a face inside of the material is no loss
+                    let step = f.normal(t).times(cell * 1e-3)
+                    if f.encloses(p.plus(step), mut stack) != f.encloses(p.minus(step), mut stack) { return true }
+                }
                 for side in [-1.0f64, 1.0] {
                     let .Some(middle) = f.thin_at(t, p, side * cell, mut stack) else { continue }
-                    if search.skin == .Clean || (f.winding(middle, mut stack).abs() > 0.5) != (seen == .Material) { return true }
+                    if f.encloses(middle, mut stack) != (seen == .Material) { return true }
                 }
             }
         }
     }
     false
 }
+
+/// Whether a place lies in the material
+fn Facets.encloses(f: Facets, p: V3, mut stack: Vec<u64>) -> bool { f.winding(p, mut stack).abs() > 0.5 }
 
 /// What the samples show in the cell of a place and `reach` cells around it
 fn LostSearch.seen(s: LostSearch, values: [f32], p: V3, reach: i64) -> Seen {
@@ -197,6 +206,17 @@ fn Facets.normal(f: Facets, t: u64) -> V3 {
 }
 
 fn Bounds.has(b: Bounds, p: V3) -> bool { b.touches(Bounds { low: p, high: p }) }
+
+/// Which rows of points can lie in a box, as the first one and the end. The rows cover a height above
+/// `from` in direction `up` evenly. A triangle may be far larger than the box
+fn Bounds.rows_across(b: Bounds, from: V3, up: V3, height: f64, rows: f64) -> (u64, u64) {
+    let middle = b.center().minus(from).dot(up)
+    let half = b.size().times(0.5)
+    let reach = half.x * up.x.abs() + half.y * up.y.abs() + half.z * up.z.abs()
+    let first = std.f64.floor((middle - reach) / height * rows - 0.5).max(0.0)
+    let end = std.f64.ceil((middle + reach) / height * rows + 0.5).min(rows)
+    if end > first { (first.to_u64(), end.to_u64()) } else { (0, 0) }
+}
 
 /// The first and last share of a straight path that lies in a box, the wrong way around if none does
 fn Bounds.share(b: Bounds, from: V3, way: V3) -> (f64, f64) {
