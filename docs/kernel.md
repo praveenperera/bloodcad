@@ -48,7 +48,8 @@ three operations on each pair. Every result is judged four ways:
   right side. This uses solid angles, not the kernel's own test
 - The mesh must be closed when it is rebuilt from bare triangles
 - `check` reads the STL file and looks for open edges, crossing triangles, and
-  folds, where two triangles that share an edge lie on each other
+  folds, where two triangles that share an edge lie on each other. Triangles lower
+  than 0.00003 mm do not count as folds, because rounding to 32 bits turns them
 
 `stress all 10000 3000` and `stress all 20000 3000` give the counts below. "Too
 thin" is a sound solid that `to_stl` refuses, because rounding to 32 bits would

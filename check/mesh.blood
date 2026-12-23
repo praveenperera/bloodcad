@@ -239,10 +239,18 @@ fn Triangle.pierced_by(a: Triangle, b: Triangle, deep: f64) -> bool {
     false
 }
 
+/// The smallest height of a triangle
+fn Triangle.height(a: Triangle) -> f64 {
+    let (u, v) = (a.at[1].minus(a.at[0]), a.at[2].minus(a.at[0]))
+    let longest = u.len().max(v.len()).max(a.at[2].minus(a.at[1]).len())
+    if longest == 0.0 { 0.0 } else { u.cross(v).len() / longest }
+}
+
 /// Whether two triangles share an edge and lie on each other, facing opposite ways
 ///
 /// A thin wall or wedge also has faces that nearly oppose each other. Those count as separate once
-/// their far corners are more than `deep` apart
+/// their far corners are more than `deep` apart. A triangle lower than that is not judged. It lies within
+/// `deep` of any neighbor along its long side, and rounding decides which way it faces
 fn Triangle.folds_onto(a: Triangle, b: Triangle, deep: f64) -> bool {
     let shared: u64 = 0
     for i in a.ids { for j in b.ids { if i == j { shared += 1 } } }
@@ -250,7 +258,7 @@ fn Triangle.folds_onto(a: Triangle, b: Triangle, deep: f64) -> bool {
     if shared == 3 { return true }
     let n = a.at[1].minus(a.at[0]).cross(a.at[2].minus(a.at[0]))
     let m = b.at[1].minus(b.at[0]).cross(b.at[2].minus(b.at[0]))
-    if n.dot(m) >= 0.0 { return false }
+    if n.dot(m) >= 0.0 || a.height() <= 1.5 * deep || b.height() <= 1.5 * deep { return false }
     // the smaller triangle is measured against the plane of the larger, which rounding tilts less
     let (up, on, other) = if n.len() >= m.len() { (n, a, b) } else { (m, b, a) }
     let farthest: f64 = 0.0

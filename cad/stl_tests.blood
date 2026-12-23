@@ -29,6 +29,14 @@ test "a shape too thin for 32 bits is refused instead of written with a fold" {
     assert (try flat_pyramid(5e-8)).err() == .Some(ShapeError.Tangled)
 }
 
+test "a hair of a triangle at a square corner does not count as folded" {
+    // a box whose floor is cut 0.00001 mm beside its front edge, where the last bit tilts the narrow strip
+    let points: Vec<V3> = [v3(26.0, 0.0, 0.0), v3(30.0, 0.0, 0.0), v3(30.0, 4.0, 0.0), v3(26.0, 4.0, 0.0), v3(28.0, 0.00001, 0.0000019),
+        v3(26.0, 0.0, 4.0), v3(30.0, 0.0, 4.0), v3(30.0, 4.0, 4.0), v3(26.0, 4.0, 4.0)]
+    let sides: Vec<u64> = [0, 4, 1, 1, 4, 2, 2, 4, 3, 3, 4, 0, 5, 6, 7, 5, 7, 8, 0, 1, 6, 0, 6, 5, 1, 2, 7, 1, 7, 6, 2, 3, 8, 2, 8, 7, 3, 0, 5, 3, 5, 8]
+    assert Mesh.new(points, sides)?.to_solid()?.to_stl()?.len() == 84 + 50 * 14
+}
+
 test "a part far away does not make a thin one count as folded" {
     // the steps at 524 m are 0.06 mm, twice the height of the pyramid
     let far = cube(1.0, 524_288.0, 0.0, 0.0)?
