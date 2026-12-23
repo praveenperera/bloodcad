@@ -1,12 +1,16 @@
 namespace files
 
 /// What a 3MF file places on the bed
-@derive(std.Show) pub struct ThreeMf {
+pub struct ThreeMf {
     /// Every placed mesh, in the order of the build
     pub parts: Vec<ThreeMfPart>
     /// Placed meshes that are no solid material, such as supports and the modifiers of a slicer, or that
     /// have no triangles
     pub skipped: u64
+}
+
+impl std.Show for ThreeMf {
+    fn show(m: ThreeMf, mut s: str) { s.push("ThreeMf(${m.parts.len()} parts: ${cad.first_few(m.parts)}, skipped: ${m.skipped})") }
 }
 
 /// One placed mesh of a 3MF file, in millimeters and at its place on the bed

@@ -4,7 +4,7 @@ namespace cad
 @derive(Copy, std.Show) pub struct TwistStop { pub at: f64, pub degrees: f64 }
 
 /// How the profile turns around the path, on top of its frame. Counterclockwise seen from the end
-@derive(std.Show) pub enum SweepTwist {
+pub enum SweepTwist {
     None
     /// Degrees over the whole path, at an even rate
     Total(f64)
@@ -22,7 +22,7 @@ namespace cad
 @derive(Copy, std.Show) pub struct SizeStop { pub at: f64, pub x: f64 = 1.0, pub y: f64 = 1.0 }
 
 /// How the profile grows and shrinks around the path
-@derive(std.Show) pub enum SweepSize {
+pub enum SweepSize {
     Same
     /// Size of the end compared with the start, reached at an even rate
     To(f64)

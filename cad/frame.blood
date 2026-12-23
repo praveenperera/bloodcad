@@ -40,7 +40,7 @@ namespace cad
 }
 
 /// How thick the bars of a frame are
-@derive(std.Show) pub enum BarRadius {
+pub enum BarRadius {
     Even(f64)
     /// One for each bar, in their order
     Each(Vec<f64>)

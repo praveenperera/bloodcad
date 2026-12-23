@@ -28,7 +28,7 @@ namespace cad
 }
 
 /// One way to lay a solid on the bed, with everything that was measured
-@derive(std.Show) pub struct PrintDirection {
+pub struct PrintDirection {
     /// The direction of the solid, as it was given, that points away from the bed
     pub up: Direction
     /// Lays the solid on the bed at z = 0 with its middle at x = y = 0. When it only fits the bed after a turn
@@ -85,7 +85,7 @@ pub fn PrintDirection.steep_starts(d: PrintDirection) -> u64 { [a.length for a i
 @derive(Copy, std.Show) pub struct DirectionStep { pub rule: DirectionTest, pub among: u64, pub left: u64 }
 
 /// All directions that were compared, the best one first
-@derive(std.Show) pub struct PrintDirections {
+pub struct PrintDirections {
     priv ways: Vec<PrintDirection>
     priv steps: Vec<DirectionStep>
     priv rules: DirectionRules

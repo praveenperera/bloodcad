@@ -22,7 +22,7 @@ pub struct Topology { priv solid: Solid, priv of: Grouping, priv faces: Vec<Face
     priv vertices: Vec<Vertex>, priv face_of: Vec<u64> }
 
 /// None, one or several answers, so that no caller takes the first of many by mistake
-@derive(std.Show) pub enum Found<T> { None, One(T), Many(Vec<T>) }
+pub enum Found<T> { None, One(T), Many(Vec<T>) }
 
 fn gathered<T>(move all: Vec<T>) -> Found<T> {
     if all.len() == 0 { return .None }

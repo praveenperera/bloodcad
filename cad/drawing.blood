@@ -1,7 +1,7 @@
 namespace cad
 
 /// One or more separate profiles in one sketch. No two of them touch, and it is never empty
-@derive(std.Show) pub struct Drawing { priv profiles: Vec<Profile> }
+pub struct Drawing { priv profiles: Vec<Profile> }
 
 /// A drawing of a single profile
 pub fn Profile.drawing(p: Profile) -> Drawing { Drawing { profiles: [p.clone()] } }

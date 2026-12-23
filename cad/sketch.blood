@@ -32,10 +32,10 @@ namespace cad
 /// Points at a starting guess with rules for their final place
 ///
 /// `marks` holds a digest of the guesses up to and including each point
-@derive(std.Show) pub struct Sketch { priv pins: Vec<V2>, priv marks: Vec<u64>, priv rules: Vec<Rule> }
+pub struct Sketch { priv pins: Vec<V2>, priv marks: Vec<u64>, priv rules: Vec<Rule> }
 
 /// Positions that meet every rule. `freedom` counts the directions the rules leave open
-@derive(std.Show) pub struct Solved { priv pins: Vec<V2>, priv marks: Vec<u64>, pub freedom: u64 }
+pub struct Solved { priv pins: Vec<V2>, priv marks: Vec<u64>, pub freedom: u64 }
 
 /// Largest error of a rule in a solved sketch, in mm or radians
 const MET: f64 = 1e-9

@@ -6,7 +6,7 @@ namespace cad
 /// plane
 pub struct FreePatch { priv wire: Wire, priv plane: Plane, priv plate: FreePlate, priv through: Vec<V2>, priv turned: bool }
 
-@derive(std.Show) pub struct PatchOptions {
+pub struct PatchOptions {
     /// Places inside of the loop that the patch goes through
     pub points: Vec<V3> = []
     /// Curves inside of the loop that the patch follows. They may end on the loop, and may only cross where they meet

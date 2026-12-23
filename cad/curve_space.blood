@@ -118,7 +118,7 @@ fn SpaceCurve.moved(c: SpaceCurve, m: Affine) -> SpaceCurve {
 /// A chain of curves in space, open or closed, such as the way along which a profile is swept
 ///
 /// Every curve starts exactly where the last one ends. A wire is never empty
-@derive(std.Show) pub struct Wire { priv curves: Vec<SpaceCurve> }
+pub struct Wire { priv curves: Vec<SpaceCurve> }
 
 /// Where a round curve lies in space
 @derive(Copy, std.Show) pub struct TurnOptions {

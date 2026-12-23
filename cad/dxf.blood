@@ -10,7 +10,7 @@ namespace cad
 }
 
 /// The outlines of a DXF file, in millimeters
-@derive(std.Show) pub struct Dxf {
+pub struct Dxf {
     /// In the order of their first entities in the file
     pub outlines: Vec<DxfOutline>
     /// Kinds of entities that were left out, such as `TEXT` and `INSERT`, with their number

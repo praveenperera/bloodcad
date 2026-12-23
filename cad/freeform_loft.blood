@@ -15,7 +15,7 @@ namespace cad
     Round(V3)
 }
 
-@derive(std.Show) pub struct GuidedLoftOptions {
+pub struct GuidedLoftOptions {
     pub start: LoftEnd = .Free
     pub end: LoftEnd = .Free
     /// How far the direction at the start reaches, if it has one. 2 keeps it about twice as long as 1

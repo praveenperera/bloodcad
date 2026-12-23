@@ -6,7 +6,7 @@ namespace cad
 /// facets cross but the curves do not, up to 32 times as many are tried, so thin strips between curves
 /// work. Curves that cross by less than the 0.01 mm chord can still pass where their facets do not. A sweep
 /// looks again with its own tolerance, and fails with `SelfCrossing` instead of building a damaged solid
-@derive(std.Show) pub struct Profile { priv loops: Vec<Loop> }
+pub struct Profile { priv loops: Vec<Loop> }
 
 /// The area inside an outline
 pub fn Profile.new(outline: Loop) -> Profile fails { ShapeError } { Profile.with_holes(outline, [])? }

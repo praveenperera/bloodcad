@@ -120,7 +120,7 @@ pub fn Mates.add_mate(move m: Mates, stays: str, moves: str, rule: MateRule) -> 
 }
 
 /// A placement for every node that satisfies every mate
-@derive(std.Show) pub struct MateSolution { priv nodes: Vec<SolvedNode>, priv total: u64 }
+pub struct MateSolution { priv nodes: Vec<SolvedNode>, priv total: u64 }
 
 /// `own` is set for a node with a place of its own. All others follow their parent
 @derive(std.Show) struct SolvedNode { name: str, world: Placement, own: bool, freedom: u64 }

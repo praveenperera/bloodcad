@@ -96,7 +96,7 @@ namespace cad
 }
 
 /// A spring whose sizes fit together
-@derive(std.Show) pub struct Spring {
+pub struct Spring {
     priv wire: SpringWire
     priv path: Wire
     /// Shares of the curves at which the path is cut, so that no piece runs into itself

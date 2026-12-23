@@ -20,3 +20,35 @@ test "options and results print their fields" {
     let apart = fit(cube(1.0, 0.0, 0.0, 0.0)?, cube(1.0, 3.0, 0.0, 0.0)?)
     assert shown(PartFit { first: "lid", second: "box", fit: apart }).starts_with("PartFit { first: lid, second: box, fit: Fit.")
 }
+
+test "types with long lists show the first members and how many more there are" {
+    let round = Loop.polysides(100.0, 1000)?
+    let plate = Profile.new(round)?
+    let grid: Vec<Vec<f64>> = [[1.0f64 for _ in 0..100u64] for _ in 0..100u64]
+    let points: Vec<V3> = [v3(x.to_f64(), (x % 2).to_f64(), 0.0) for x in 0..1001u64]
+    let path = Wire.lines(points)?
+    let stops: Vec<TwistStop> = [TwistStop { at: i.to_f64() / 1000.0, degrees: 1.0 } for i in 0..1001u64]
+    let sketch = Sketch.new()
+    for i in 0..500u64 { let _ = sketch.pin(i.to_f64(), 0.0) }
+    let knots: Vec<f64> = [i.to_f64() for i in 0..104u64]
+    let faces = box(10.0, 20.0, 30.0)?.topology()?.faces().to_vec()
+    for (name, text, start) in [
+        ("loop", shown(round), "Loop(1000 curves: [Curve.Line {"), ("profile", shown(plate), "Profile(Loop(1000 curves: ["),
+        ("drawing", shown(plate.drawing()), "Drawing(1 profiles: [Profile("), ("wire", shown(path), "Wire(1000 curves: ["),
+        ("twist", shown(SweepTwist.Stops(stops)), "SweepTwist.Stops(1001 stops: ["), ("width", shown(SweepSize.WidthTo(path.clone())), "SweepSize.WidthTo(Wire(1000 curves: ["),
+        ("sketch", shown(sketch), "Sketch(500 pins: ["), ("bars", shown(BarRadius.Each(knots.clone())), "BarRadius.Each(104 bars: [0.0, 1.0, 2.0, and 101 more])"),
+        ("controls", shown(ControlOptions { weights: .Some(grid), knots_up: .Some(knots) }), "ControlOptions { degree_along: 3, degree_up: 3, weights: 100 rows, "),
+        ("guides", shown(GuidedLoftOptions { guides: [path.clone()] }), "GuidedLoftOptions { start: LoftEnd.Free, "), ("patch", shown(PatchOptions { guides: [path] }), "PatchOptions { points: [], guides: [Wire(1000 "),
+        ("faces", shown(Found<Face>.Many(faces)), "Found.Many(6: [Face(Surface."),
+    ] {
+        assert text.len() < 1500
+        std.test.assert_eq(name, text[0..start.len()], start)
+    }
+    std.test.assert_eq("all of a short list", first_few([1u64, 2, 3]), "[1, 2, 3]")
+    std.test.assert_eq("none", first_few([1u64, 2, 3], 0), "[and 3 more]")
+}
+
+test "the comparison of print directions fits on a screen" {
+    let text = shown(box(10.0, 20.0, 30.0)?.print_directions(DirectionRules {})?)
+    assert text.starts_with("PrintDirections(") && text.contains("the best one: PrintDirection { up: ") && text.len() < 4000
+}

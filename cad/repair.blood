@@ -32,7 +32,7 @@ namespace cad
 @derive(Copy, std.Show) pub struct DroppedPiece { pub center: V3, pub volume: f64, pub triangles: u64 }
 
 /// Everything that a repair changed
-@derive(std.Show) pub struct RepairReport {
+pub struct RepairReport {
     /// Points that moved onto another point, and the farthest that one moved
     pub welded: u64
     pub farthest_move: f64
