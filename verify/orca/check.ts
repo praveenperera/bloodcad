@@ -5,7 +5,7 @@ import { execFile } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { apply, read3mf, readZip, type Mesh, type Point, type ThreeMfObject } from "../threemf.ts";
-import { leftOut, readLayers, type Layer, type Placed } from "./gcode.ts";
+import { leftOut, readLayers, type Placed, type Plate } from "./gcode.ts";
 import { bounds, filaments, readProject, type Project, type Settings } from "./project.ts";
 import { move, writePortable, zip, type Item } from "./write.ts";
 
@@ -38,7 +38,7 @@ const spools = (count: number) => Array.from({ length: count }, (_, i) => {
   return path;
 }).join(";");
 
-type Slice = { path: string; project: Project; support: number; innerWall: number; warnings: string[]; layers: () => Layer[][] };
+type Slice = { path: string; project: Project; support: number; innerWall: number; warnings: string[]; layers: () => Plate[] };
 
 /** Opens a file in OrcaSlicer, slices every plate and reads the project that it exports */
 async function slice(path: string, options: string[] = []): Promise<Slice> {

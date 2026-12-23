@@ -333,16 +333,12 @@ describe("the check of G-code", () => {
   test("leaves out the layers that only supports have", () => {
     const layers = [{ top: 0.2, squares: [support, wall(3)] }, { top: 0.35, squares: [support] }, { top: 0.4, squares: [wall(3)] }, { top: 0.55, squares: [support] }, { top: 0.6, squares: [support, wall(3)] }];
     const read = readLayers(gcode(layers));
-    assert.deepEqual(read.map(({ top, height }) => [top, height]), [[0.2, 0.2], [0.4, 0.2], [0.6, 0.2]]);
+    assert.deepEqual(read.map(({ top }) => top), [0.2, 0.4, 0.6]);
     assert.deepEqual(leftOut([body(block(3, 0, 0.6))], read), []);
   });
   test("does not take supports for the part that is missing in their place", () => {
     const layers = tops.map((top) => ({ top, squares: [top === 0.6 ? support : wall(3)] }));
     assert.deepEqual(leftOut([body(block(3, 0, 1))], readLayers(gcode(layers))), ["part is left out by filament 1 in 1 of 5 layers, first at z = 0.6"]);
-  });
-  test("takes the height of a layer from its thinnest lines, not from a bridge", () => {
-    const [layer] = readLayers(gcode([{ top: 0.2, squares: [{ feature: "Bridge", half: 3, height: 0.4 }, wall(3)] }]));
-    assert.equal(layer!.height, 0.2);
   });
   test("finds a lost line in a layer that only has lines over air", () => {
     const sheet = body(block(3, 0.4, 1)), bridge: Square = { feature: "Bridge", half: 3, height: 0.4 }, settings = "\n; layer_height = 0.2\n";
@@ -368,6 +364,16 @@ describe("the check of G-code", () => {
     const plate = (lost: boolean) => readLayers(gcode([0.2, 0.3, 0.4, 0.5, 0.6].map((top, i) => ({ top, squares: i % 2 ? [{ ...wall(3), x: 40 }] : lost && i === 2 ? [] : [wall(3)] }))));
     assert.deepEqual(leftOut([body(block(3, 0, 0.6))], plate(false)), []);
     assert.deepEqual(leftOut([body(block(3, 0, 0.6))], plate(true)), ["part is left out by filament 1 in 1 of 3 layers, first at z = 0.4"]);
+  });
+  test("does not mind that another part has thinner layers", () => {
+    const plate = readLayers(gcode([0.1, 0.2, 0.3, 0.4, 0.5, 0.6].map((top, i) => ({ top, squares: [{ ...wall(3), x: 40, height: 0.1 }, ...(i % 2 ? [wall(3)] : [])] }))));
+    assert.deepEqual(leftOut([body(block(3, 0, 0.6))], plate), []);
+  });
+  test("wants a sheet between the middles of two layers once, in either of them", () => {
+    // the foot ends and the sheet starts at 0.5, the middle of the third layer. The sheet ends at 0.7, that of the fourth
+    const print = (third: number, fourth: number) => leftOut([body(block(2, 0, 0.5), block(5, 0.5, 0.7))], readLayers(gcode([0.2, 0.4, 0.6, 0.8].flatMap((top, i) => { const half = [2, 2, third, fourth][i]!; return half ? [{ top, squares: [wall(half)] }] : []; }))));
+    assert.deepEqual([print(5, 0), print(2, 5), print(5, 5)], [[], [], []]);
+    assert.deepEqual(print(2, 0), ["part is left out by filament 1 in 1 of 3 layers, first at z = 0.6"]);
   });
   // the middle of the third layer is at 0.5
   const table = body(block(2, 0, 0.5), block(5, 0.5, 1));

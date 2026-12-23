@@ -185,7 +185,7 @@ If you change the program repeatedly and `check` takes more than a second or two
    `verify/orca/check.sh out/bitstand/bitstand.3mf`. Two lines of it need care:
 
    - `FAIL … is left out by filament 1`: the slicer prints nothing where the part has material. The cause is
-     nearly always a wall, rib or stroke that is too thin. Supports do not help. Make it thicker.
+     nearly always a wall, rib or stroke that is too thin, or a sheet of a single layer. Supports do not help. Make it thicker.
    - `note … needs supports, or has to lie another way`: every layer gets printed, but a part of it in the air.
      Turn the part with `print`, give the place a slope of 45 degrees, or tell the person to
      switch supports on for this part. With supports in the file the note is gone, and another one says how
