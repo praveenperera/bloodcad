@@ -1,0 +1,117 @@
+namespace cad
+
+/// Prism along the normal of the plane that may twist, taper and change its size
+///
+/// All of that is centered on the origin of the plane, so put the drawing there or move the plane. Bodies that grow
+/// into each other become one
+pub fn Sheet.extrude_shaped(s: Sheet, height: f64, options: ExtrudeOptions = .{}) -> Solid fails { FeatureError } {
+    core(try s.drawing.regions(options.tolerance))?
+    let parts: Vec<Solid> = []
+    for p in s.drawing.profiles { parts.push(cad.extrude_shaped(p, height, options)?) }
+    // a straight prism, or one that only shrinks, stays inside its own outline
+    let apart = options.twist == 0.0 && options.end_scale == 1.0 && options.taper >= 0.0
+    let whole = if apart { core(try Solid.side_by_side(parts))? } else { grown_together(parts)? }
+    core(try whole.moved(Affine.onto(s.plane)))?
+}
+
+/// One solid of bodies that could meet, so that a Boolean has to look at them
+fn grown_together(parts: [Solid]) -> Solid fails { FeatureError } {
+    let whole = parts[0].clone()
+    for i in 1..parts.len() { whole = core(try union(whole, parts[i]))? }
+    whole
+}
+
+/// Solid from this drawing to the next ones, in order, with straight or smooth walls and an optional tip at either end
+///
+/// The outlines need not look alike. A square may become a circle, as in an adapter for a hose. Outlines and holes
+/// go to those that lie at the same place in the next drawing, whatever their order and size. Holes also turn with
+/// their outline. Outlines with the same kinds of edges join edge by edge, turned to where they fit best. Others join
+/// by the share of the way around, and all of their corners stay. So do outlines whose edges fit less than half as
+/// well, such as an arch and one on its head. Where two turns are as good, as from a square to one on its corner, the
+/// walls turn counterclockwise.
+///
+/// Every drawing needs the same number of outlines, with the same number of holes in each. Fails with `Mismatch`
+/// otherwise, and with `Tangled` when the walls would pass through each other, also those of two bodies. Smooth walls
+/// fail with `Bulges` where they leave the range of the drawings by more than `bulge`
+pub fn Sheet.loft(s: Sheet, others: [Sheet], options: LoftOptions = .{}) -> Solid fails { FeatureError } {
+    if others.is_empty() && options.start_point is .None && options.end_point is .None { fail .Mismatch }
+    let floors: Vec<LoftFloor> = [LoftFloor { profiles: s.drawing.profiles.clone(), plane: s.plane }]
+    // the way at the first sheet, along its normal or against it
+    let onward: Option<bool> = .None
+    for o in others {
+        let last = floors[floors.len() - 1].middle()
+        let way = o.plane.to_world(o.drawing.bounds().center()).minus(last)
+        let rise = o.plane.normal().vector().dot(way)
+        if rise.abs() <= JOIN { fail .Shape(.Folded) }
+        let along = rise > 0.0
+        let first = onward ?? (s.plane.normal().vector().dot(way) > 0.0)
+        onward = .Some(first)
+        // a drawing on a plane that looks back is seen from behind
+        let next = if along == first { LoftFloor { profiles: o.drawing.profiles.clone(), plane: o.plane } } else { LoftFloor.from_behind(o)? }
+        floors.push(floors[floors.len() - 1].lead_to(next)?)
+    }
+    let parts: Vec<Solid> = []
+    for i in 0..floors[0].profiles.len() {
+        let chains: Vec<Vec<Loop>> = []
+        let walls: Vec<Vec<LoftWalls>> = []
+        let places = [Affine.onto(f.plane) for f in floors]
+        for l in 0..floors[0].profiles[i].loops.len() {
+            let chain = [f.profiles[i].loops[l].clone() for f in floors]
+            let (turned, between) = turned_chain(chain, places)
+            chains.push(turned)
+            walls.push(between)
+        }
+        let sections: Vec<Section> = []
+        for k in 0..floors.len() { sections.push(Section { profile: Profile { loops: [c[k].clone() for c in chains] }, place: places[k] }) }
+        let alike = !walls.any({ all => all.any({ p => p == .Shares }) })
+        // the plain loft knows which walls are flat or round
+        let plain = alike && options.ruled && options.start_point is .None && options.end_point is .None
+        parts.push(if plain { core(try cad.loft(sections, options.tolerance))? } else { loft_joined(sections, walls, options)? })
+    }
+    let capped = options.start_point is .None && options.end_point is .None
+    if capped && floors.len() > 2 { if floors[0].lies_on(floors[floors.len() - 1])? { fail .Tangled } }
+    if parts.len() == 1 { return parts[0].clone() }
+    let whole = core(try Solid.side_by_side(parts))?
+    // bodies that change places run through each other on the way
+    if whole.is_tangled() { fail .Tangled }
+    whole
+}
+
+/// The outlines of one drawing on the way of a loft, in the order of the first drawing
+struct LoftFloor { profiles: Vec<Profile>, plane: Plane }
+
+/// The same outlines in space, on a plane that looks the other way
+fn LoftFloor.from_behind(s: Sheet) -> LoftFloor fails { FeatureError } {
+    let normal = Direction { v: ORIGIN.minus(s.plane.normal().vector()) }
+    let mirror = Affine2 { x: v2(1.0, 0.0), y: v2(0.0, -1.0), origin: v2(0.0, 0.0) }
+    let profiles: Vec<Profile> = []
+    for p in s.drawing.profiles { profiles.push(core(try p.moved(mirror))?) }
+    LoftFloor { profiles, plane: core(try Plane.new(s.plane.origin(), s.plane.x(), normal))? }
+}
+
+fn LoftFloor.middle(f: LoftFloor) -> V3 {
+    let b = f.profiles[0].bounds()
+    for p in f.profiles { b = b.join(p.bounds()) }
+    f.plane.to_world(b.center())
+}
+
+/// Whether outlines of both lie on each other, as when a loft around a ring ends where it began
+fn LoftFloor.lies_on(f: LoftFloor, last: LoftFloor) -> bool fails { FeatureError } {
+    let (a, b) = (f.plane, last.plane)
+    let up = a.normal().vector()
+    if up.dot(b.normal().vector()).abs() < 1.0 - 1e-12 || up.dot(b.origin().minus(a.origin())).abs() > JOIN { return false }
+    let origin = a.to_local(b.origin())
+    let onto = Affine2 { x: a.to_local(b.to_world(v2(1.0, 0.0))).minus(origin), y: a.to_local(b.to_world(v2(0.0, 1.0))).minus(origin), origin }
+    let other = drawn(try Drawing { profiles: last.profiles.clone() }.moved(onto))?
+    match (try Drawing { profiles: f.profiles.clone() }.common(other)) {
+        .Err(.Nothing) => false
+        _ => true
+    }
+}
+
+/// Puts the outlines and holes of the next drawing in the order of this one
+fn LoftFloor.lead_to(f: LoftFloor, next: LoftFloor) -> LoftFloor fails { FeatureError } {
+    let place = Affine.onto(f.plane)
+    let .Some(profiles) = drawn(try paired_profiles(f.profiles, next.profiles, place, Affine.onto(next.plane)))? else { fail .Mismatch }
+    LoftFloor { profiles, plane: next.plane }
+}

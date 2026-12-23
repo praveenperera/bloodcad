@@ -1,0 +1,146 @@
+namespace cad
+
+/// How deep a part that slides along another one may go into it before that stops it, in mm. The facets of round
+/// faces that touch reach into each other by about half as much
+const PLAY_DEEP: f64 = 0.02
+/// How far such a part moves between two looks, in mm, as long as that takes no more than so many looks
+const PLAY_STRIDE: f64 = 0.2
+const PLAY_LOOKS: u64 = 720
+/// Parts that meet within this way were modeled in contact, in mm or degrees
+const PLAY_START: f64 = 1e-3
+
+/// What stops a part
+pub struct PlayStop {
+    /// The name of the other part
+    pub part: str
+    /// Where the two meet
+    pub place: V3
+}
+
+/// How far a part can go one way
+pub struct Play {
+    /// In mm, or in degrees for a turn, until something stops it. Without a stop, a slide has left all others behind after
+    /// this many mm, and a turn has gone all around, which is 360 degrees
+    pub travel: f64
+    pub stop: Option<PlayStop>
+}
+
+/// How far a part can slide or turn before another one stops it, or whether it comes free
+///
+/// `going` tells the direction by its ratio, whose size does not matter. All others stay where they are, and each has a name.
+/// Nothing slips between two positions until a part touches another one, as in `Motion.check`. From there on it may slide along
+/// that one, which stops it when they reach 0.02 mm into each other anywhere. The two are only compared every 0.2 mm then, or
+/// 720 times on a long way, so something thinner on that neighbor may be missed. Parts that share more than that from the
+/// start give a travel of 0. If two parts stay so close for so long that nothing can be proven, it fails with `Unproven` and the name of the
+/// other one
+pub fn play_of(part: Solid, others: [(str, Solid)], going: PartMove) -> Play fails { ShapeError, MotionError } {
+    if !(going.ratio().abs() > 0.0 && going.ratio().abs() <= REACH) { fail MotionError.BadRatio }
+    let going = going.towards()
+    let best = Play { travel: if going is .Turn { .. } { 360.0 } else { 0.0 }, stop: .None }
+    if going is .Slide { .. } { for (_, other) in others { best.travel = best.travel.max(part.way_past(other, going)) } }
+    for (name, other) in others {
+        // what is behind the part, or so far that another one stops it first, is in nobody's way
+        let past = part.way_past(other, going)
+        let reach = best.travel.min(past)
+        if !(reach > PLAY_START) { continue }
+        let hits = Motion.new(0.0, reach)?.with_part("part", part, [going])?.with_part("other", other, [])?.collisions() catch {
+            MotionError.Unproven { value, .. } => fail MotionError.Unproven { first: "part", second: name.clone(), value }
+            _ => ?
+        }
+        if hits.is_empty() { continue }
+        let first = if hits[0].value > PLAY_START { hits[0].value } else { 0.0 }
+        // a stop shows when the part is a little way into it, which can be further than the best one so far
+        let motion = Motion.new(0.0, past)?.with_part("part", part, [going])?.with_part("other", other, [])?
+        let stop = motion.pushes(part, other, going, first, hits[0].place) catch {
+            // the part never gets there
+            MotionError.Unproven { value, .. } => { if value > best.travel { continue }; fail MotionError.Unproven { first: "part", second: name.clone(), value } }
+            _ => ?
+        }
+        if stop is .Some((travel, place)) && travel < best.travel { best = Play { travel, stop: .Some(PlayStop { part: name.clone(), place }) } }
+    }
+    best
+}
+
+/// The same way with a ratio of 1 or -1, so that the drive is the travel
+fn PartMove.towards(m: PartMove) -> PartMove {
+    match m {
+        .Turn { around, ratio } => .Turn { around, ratio: if ratio < 0.0 { -1.0 } else { 1.0 } }
+        .Slide { along, ratio } => .Slide { along, ratio: if ratio < 0.0 { -1.0 } else { 1.0 } }
+    }
+}
+
+/// How far a part has to slide until all of it is past another one. A turn never is
+fn Solid.way_past(s: Solid, other: Solid, going: PartMove) -> f64 {
+    let .Slide { along, ratio } = going else { return 360.0 }
+    let way = along.vector().times(ratio)
+    let (low, high) = (std.f64.INFINITY, -std.f64.INFINITY)
+    for p in s.points { low = low.min(p.dot(way)) }
+    for p in other.points { high = high.max(p.dot(way)) }
+    high - low
+}
+
+/// When a part stops against another one that it has touched from `first` on, and where. Without a stop, it slides along
+fn Motion.pushes(m: Motion, part: Solid, other: Solid, going: PartMove, first: f64, at: V3) -> Option<(f64, V3)> fails { ShapeError, MotionError } {
+    let enough = PLAY_DEEP / 2.0
+    if first == 0.0 && part.sunk_after(other, going, 0.0, enough - BALL_STEP, enough)? is .Some(b) { return .Some((0.0, b.center)) }
+    let looks = [v for v in m.play_looks()? if v > first]
+    if looks.is_empty() { return .None }
+    // something thin may be passed before the first look
+    let values = [first + (looks[0] - first) / 4.0, first + (looks[0] - first) / 2.0].to_vec()
+    for v in looks { values.push(v) }
+    let before = first
+    for value in values {
+        if part.sunk_after(other, going, value, enough - BALL_STEP, enough)? is .None { before = value; continue }
+        let (deep, place) = part.sinks_from(other, going, before, value, enough)?
+        if deep <= looks[0] {
+            // it goes on sinking in from the first contact on, and that is known exactly
+            let start = if part.sunk_after(other, going, first, 0.0, enough)? is .Some(b) { b.radius } else { 0.0 }
+            let halfway = if part.sunk_after(other, going, (first + deep) / 2.0, 0.0, enough)? is .Some(b) { b.radius } else { 0.0 }
+            if halfway - start >= 0.3 * (enough - start) { return .Some((first, if first > 0.0 { at } else { place })) }
+        }
+        // parts that slide along each other share a skin, which the stop adds to. How deep it is grows evenly from the first
+        // contact on, for a slide and a turn alike, so a place on the way there tells when that was
+        let skin = if part.sunk_after(other, going, before, 0.0, enough)? is .Some(b) { b.radius } else { 0.0 }
+        let middle = (skin + enough) / 2.0
+        let (half, _) = part.sinks_from(other, going, before, deep, middle)?
+        let begin = if enough - middle < 0.1 * enough { half } else { first.max(deep - enough * (deep - half) / (enough - middle)) }
+        return .Some((begin, place))
+    }
+    .None
+}
+
+/// When a ball of a radius fits into what two parts share, between two values, and where. It does at the second one
+fn Solid.sinks_from(s: Solid, other: Solid, going: PartMove, from: f64, to: f64, radius: f64) -> (f64, V3) fails { ShapeError, MotionError } {
+    let (low, high) = (from, to)
+    let place = ORIGIN
+    while high - low > PLAY_START / 10.0 {
+        let half = (low + high) / 2.0
+        if s.sunk_after(other, going, half, radius - BALL_STEP, radius)? is .Some(_) { high = half } else { low = half }
+    }
+    if s.sunk_after(other, going, high, radius - BALL_STEP, radius)? is .Some(b) { place = b.center }
+    (high, place)
+}
+
+fn Motion.play_looks(m: Motion) -> Vec<f64> fails { MotionError } {
+    let stride = PLAY_STRIDE
+    loop {
+        // it gives up when they are far too many
+        let values = m.positions("part", "other", stride) catch { MotionError.Unproven { .. } => [], _ => ? }
+        if values.len() > 0 && (values.len() <= PLAY_LOOKS || stride > 100.0) { return values }
+        stride *= 2.0
+    }
+}
+
+/// The widest ball in what two parts share after a move, if its radius is over `over`. Looks for none wider than `most`
+///
+/// Its width is how deep they are in each other at the worst place, however much they touch elsewhere
+fn Solid.sunk_after(s: Solid, other: Solid, going: PartMove, value: f64, over: f64, most: f64) -> Option<InnerBall> fails { ShapeError, MotionError } {
+    let there = s.moved(going.at(value))?
+    if !there.bounds().touches(other.bounds()) { return .None }
+    let shared = intersect(there, other) catch {
+        ShapeError.Nothing => return .None
+        // nobody knows what they share, so this is no way that is free
+        _ => fail MotionError.Unproven { first: "part", second: "other", value }
+    }
+    shared.widest_ball(over, most)
+}

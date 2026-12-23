@@ -260,7 +260,7 @@ fn off_pebble(p: cad.V3) -> f64 {
 ```
 
 `farthest_off(part, { p => off_pebble(p) })` then gives the error in mm. For a ball with a radius of 10 mm around `middle`, the
-formula is `p.minus(middle).len() - 10.0`. For a rod along z with that radius, it is `(p.x * p.x + p.y * p.y).sqrt() - 10.0`, but only on
+formula is `p.distance_to(middle) - 10.0`. For a rod along z with that radius, it is `(p.x * p.x + p.y * p.y).sqrt() - 10.0`, but only on
 its round face, so leave out points at its ends. Expect up to the tolerance on a rod, twice as much on a ball, which curves
 both ways, and up to 2.5 times as much [where rounds meet](features.md#accuracy).
 

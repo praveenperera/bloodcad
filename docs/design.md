@@ -59,7 +59,7 @@ cannot fail. Every step that takes numbers into a shape checks them, once:
 
 | Type | Promise | Made by |
 | --- | --- | --- |
-| `Direction`, `Plane` | Length one, axes at right angles | `Direction.new`, `Plane.new`, `Plane.facing`, `Plane.named` |
+| `Direction`, `Plane` | Length one, axes at right angles | `Direction.new`, `Plane.new`, `Plane.facing`, `Plane.named`, `Plane.at`, `Plane.moved` |
 | `Tolerance` | A chord from 0.00002 to 10 mm, a turn from 0.1 to 90 degrees | `Tolerance.new` |
 | `Loop` | Closed. It may still cross itself | `Path.close`, `Loop.polygon` and others |
 | `Profile` | An outline with holes that neither cross nor touch at the standard tolerance | `Profile.new`, `Profile.with_holes`, `Profile.without_holes` |
@@ -199,7 +199,8 @@ the solid knows the exact surface behind each number:
 | `sphere`, `torus` | Unused | Unused | 0 is all of it |
 
 `Loop.circle` and `Loop.ellipse` count as one edge. Several bodies made at once, as
-from a sheet or a text, get their numbers one body after the other. `extrude_shaped`,
+from a sheet or a text, get their numbers one body after the other. A `Sheet.loft` between
+outlines with the same edges numbers them like `loft`. `extrude_shaped`, other sheets,
 `loft_shaped`, sweeps along a path, `hull`, `roof` and `thread_ridge` find their
 faces by angle, as for a file.
 

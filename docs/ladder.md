@@ -1,6 +1,6 @@
 # The ladder
 
-31 parts that decide whether BloodCAD can make complex things. They were chosen
+39 parts that decide whether BloodCAD can make complex things. They were chosen
 before the features they need, so they show what is missing as well as what works.
 Each part has a request in plain words, its sizes, and facts that a finished
 part must meet. All sizes are in millimeters.
@@ -55,8 +55,8 @@ Nor is a part fine because there is no warning. A bar that hangs from a post get
 
 ## Checking the ladder
 
-`node test.ts` builds a reference model of each part with brepjs 20.32.3 and checks that
-it meets every fact. It also builds wrong versions, such as one with a missing
+`node test.ts` builds a reference model of each part with brepjs 20.32.3, or straight from
+a formula, and checks that it meets every fact. It also builds wrong versions, such as one with a missing
 hole, and checks that exactly the facts that should notice do so. The volumes in
 the facts are worked out from the sizes by hand and agree with the reference
 meshes. `node test.ts --full` takes longer and looks closer. The reference meshes
@@ -681,9 +681,9 @@ A small round jar with a screw lid for spices or screws. The lid turns on easily
 
 - Jar 60 mm across and 50 mm tall, inside 47 mm across, floor 3 mm
 - At z = 36 the jar steps in to a neck 52 mm across, which leaves a flat shoulder
-- Right-hand thread on the neck: 4 mm rise per turn, 2.5 turns between z = 37 and 50, 1.5 mm tall. The ridge is 2.6 mm wide at the neck and 0.8 mm at its crest
+- Right-hand thread on the neck: 4 mm rise per turn, 2.5 turns between z = 37 and 50, 1.5 mm tall. The ridge has straight sides and is 2.6 mm wide at the neck and 0.8 mm at its crest. Each end may run out over the last sixth of a turn
 - Lid 64 mm across, from z = 37.4 to 53.4, its top 3 mm thick
-- Inside of the lid 56 mm across, with a matching ridge that points inward. It has the same shape and also 2.5 turns, from the open end of the lid to its top
+- Inside of the lid 56 mm across, with a matching ridge that points inward. It has the same shape and also 2.5 turns, between the open end of the lid and its top
 
 **Placement.** Both parts as they sit when closed: axis along z through x = y = 0, underside of the jar at z = 0, 0.4 mm of air between the rim of the jar and the lid. The thread may start at any angle.
 
@@ -695,7 +695,7 @@ A small round jar with a screw lid for spices or screws. The lid turns on easily
 
 The request leaves the start of the thread open, so the checker first turns the lid to where it has the most room.
 
-<details><summary>25 facts</summary>
+<details><summary>29 facts</summary>
 
 | Fact | Wanted | Why these numbers |
 | --- | --- | --- |
@@ -717,8 +717,12 @@ The request leaves the start of the thread open, so the checker first turns the 
 | posts: neck | jar: round posts along z at (0, 0, 39) (0, 0, 43) (0, 0, 48), with only material 25.85 mm and only air 27.65 mm from the middle | The thread may start at any angle, so one circle lies just under the ridge and the other just beyond its crest. |
 | posts: lid outside | lid: round posts along z at (0, 0, 38) (0, 0, 53), with only material 31.85 mm and only air 32.15 mm from the middle | The circles lie 0.15 mm on either side of the edge. Flat pieces cost up to 0.05 mm of that, so the edge is within 0.2 mm of its place all around. |
 | holes: lid inside | lid: round holes along z at (0, 0, 38) (0, 0, 44) (0, 0, 50), with only air 26.35 mm and only material 28.15 mm from the middle | The thread may start at any angle, so one circle lies just under the ridge and the other just beyond its crest. |
-| thread: jar | jar: a right-hand ridge that rises 4 mm per turn and is 1.7 mm wide at 26.75 mm from the middle, between z = 39.5 and 47.5, within 0.2 | Flat pieces cost up to 0.06 mm on each slanted side. The rest allows for a ridge that is not quite even. The ends of the ridge are left out, since they may stop short or run out slowly. |
-| thread: lid | lid: a right-hand ridge that rises 4 mm per turn and is 1.7 mm wide at 27.25 mm from the middle, between z = 41.5 and 48, within 0.2 | Flat pieces cost up to 0.06 mm on each slanted side. The rest allows for a ridge that is not quite even. The ends of the ridge are left out, since they may stop short or run out slowly. |
+| thread: jar near its foot | jar: a right-hand ridge that rises 4 mm per turn and is 2.24 mm wide at 26.3 mm from the middle, both within 0.2. It lies between z = 37 and 50, and climbs at least 8.667 mm without a break | Flat pieces cost up to 0.06 mm on each slanted side. The rest allows for a ridge that is not quite even. Its ends do not count, since they may run out. |
+| thread: jar halfway up | jar: a right-hand ridge that rises 4 mm per turn and is 1.7 mm wide at 26.75 mm from the middle, both within 0.2. It lies between z = 37 and 50, and climbs at least 8.667 mm without a break | Flat pieces cost up to 0.06 mm on each slanted side. The rest allows for a ridge that is not quite even. Its ends do not count, since they may run out. |
+| thread: jar near its crest | jar: a right-hand ridge that rises 4 mm per turn and is 1.16 mm wide at 27.2 mm from the middle, both within 0.2. It lies between z = 37 and 50, and climbs at least 8.667 mm without a break | Flat pieces cost up to 0.06 mm on each slanted side. The rest allows for a ridge that is not quite even. Its ends do not count, since they may run out. |
+| thread: lid near its foot | lid: a right-hand ridge that rises 4 mm per turn and is 2.24 mm wide at 27.7 mm from the middle, both within 0.2. It lies between z = 37.4 and 50.4, and climbs at least 8.667 mm without a break | Flat pieces cost up to 0.06 mm on each slanted side. The rest allows for a ridge that is not quite even. Its ends do not count, since they may run out. |
+| thread: lid halfway up | lid: a right-hand ridge that rises 4 mm per turn and is 1.7 mm wide at 27.25 mm from the middle, both within 0.2. It lies between z = 37.4 and 50.4, and climbs at least 8.667 mm without a break | Flat pieces cost up to 0.06 mm on each slanted side. The rest allows for a ridge that is not quite even. Its ends do not count, since they may run out. |
+| thread: lid near its crest | lid: a right-hand ridge that rises 4 mm per turn and is 1.16 mm wide at 26.8 mm from the middle, both within 0.2. It lies between z = 37.4 and 50.4, and climbs at least 8.667 mm without a break | Flat pieces cost up to 0.06 mm on each slanted side. The rest allows for a ridge that is not quite even. Its ends do not count, since they may run out. |
 | gap: thread, closed | 0.25 to 0.55 mm between jar and lid | The drawn sizes leave 0.4 mm at the rim and 0.5 mm at the thread. Less than 0.25 mm binds on most printers, and more than 0.55 mm is not a thread of this size. |
 | free: lid unscrews | at least 0.25 mm between jar and lid all the way | The same room as in the closed lid, over three and a half turns. That is more than the thread is long, so the lid ends up free. |
 | blocked: lid holds | jar and lid stop each other: 2 mm straight up, 1 mm down, a turn to the right | The ridges have at most 0.6 mm of play along the axis, so 2 mm without turning must meet the thread. The rim stops the lid after 0.4 mm. |
@@ -1487,7 +1491,7 @@ A mount for a small camera or lamp: a ball on a stem that tilts in any direction
 - Foot 50 mm across and 6 mm thick, with three screw holes 4.5 mm across, evenly spaced on a circle 40 mm across
 - Cup on a post 27.6 mm across that ends at z = 30. The hollow in it is half a ball with a 10.2 mm radius
 - Ball 20 mm across with its middle at z = 30, on a stem 8 mm across that ends at z = 60
-- Right-hand thread on the post between z = 17 and 30: 3 mm rise per turn, 3 turns, 1.2 mm tall. The ridge is 2 mm wide at its foot and 0.6 mm at its crest
+- Right-hand thread on the post between z = 17 and 30: 3 mm rise per turn, 3 turns, 1.2 mm tall. The ridge has straight sides and is 2 mm wide at its foot and 0.6 mm at its crest. Each end may run out over the last sixth of a turn
 - Ring 40 mm across, from z = 17 to 38. Inside, it is 30.6 mm across up to z = 31, with a matching ridge that points inward. It has the same shape and also 3 turns
 - Above that, the inside of the ring follows the ball at a distance of 0.3 mm up to z = 36, and goes straight up from there
 
@@ -1501,7 +1505,7 @@ A mount for a small camera or lamp: a ball on a stem that tilts in any direction
 
 The request leaves the start of the thread open, so the checker first turns the ring to where it has the most room.
 
-<details><summary>37 facts</summary>
+<details><summary>41 facts</summary>
 
 | Fact | Wanted | Why these numbers |
 | --- | --- | --- |
@@ -1522,8 +1526,12 @@ The request leaves the start of the thread open, so the checker first turns the 
 | line: foot thickness | base from 23.5, 0, -5 to 23.5, 0, 40: 6 material, after 5 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
 | posts: bare post | base: round posts along z at (0, 0, 7) (0, 0, 15), with only material 13.65 mm and only air 13.95 mm from the middle | The circles lie 0.15 mm on either side of the edge. Flat pieces cost up to 0.05 mm of that, so the edge is within 0.2 mm of its place all around. |
 | posts: post | base: round posts along z at (0, 0, 19.5) (0, 0, 23) (0, 0, 27), with only material 13.65 mm and only air 15.15 mm from the middle | The thread may start at any angle, so one circle lies just under the ridge and the other just beyond its crest. |
-| thread: base | base: a right-hand ridge that rises 3 mm per turn and is 1.3 mm wide at 14.4 mm from the middle, between z = 20.2 and 26.8, within 0.2 | Flat pieces cost up to 0.06 mm on each slanted side. The rest allows for a ridge that is not quite even. The ends of the ridge are left out, since they may stop short or run out slowly. |
-| thread: ring | ring: a right-hand ridge that rises 3 mm per turn and is 1.3 mm wide at 14.7 mm from the middle, between z = 21.7 and 28.3, within 0.2 | Flat pieces cost up to 0.06 mm on each slanted side. The rest allows for a ridge that is not quite even. The ends of the ridge are left out, since they may stop short or run out slowly. |
+| thread: base near its foot | base: a right-hand ridge that rises 3 mm per turn and is 1.72 mm wide at 14.04 mm from the middle, both within 0.2. It lies between z = 17 and 30, and climbs at least 8 mm without a break | Flat pieces cost up to 0.06 mm on each slanted side. The rest allows for a ridge that is not quite even. Its ends do not count, since they may run out. |
+| thread: base halfway up | base: a right-hand ridge that rises 3 mm per turn and is 1.3 mm wide at 14.4 mm from the middle, both within 0.2. It lies between z = 17 and 30, and climbs at least 8 mm without a break | Flat pieces cost up to 0.06 mm on each slanted side. The rest allows for a ridge that is not quite even. Its ends do not count, since they may run out. |
+| thread: base near its crest | base: a right-hand ridge that rises 3 mm per turn and is 0.88 mm wide at 14.76 mm from the middle, both within 0.2. It lies between z = 17 and 30, and climbs at least 8 mm without a break | Flat pieces cost up to 0.06 mm on each slanted side. The rest allows for a ridge that is not quite even. Its ends do not count, since they may run out. |
+| thread: ring near its foot | ring: a right-hand ridge that rises 3 mm per turn and is 1.72 mm wide at 15.06 mm from the middle, both within 0.2. It lies between z = 17 and 31, and climbs at least 8 mm without a break | Flat pieces cost up to 0.06 mm on each slanted side. The rest allows for a ridge that is not quite even. Its ends do not count, since they may run out. |
+| thread: ring halfway up | ring: a right-hand ridge that rises 3 mm per turn and is 1.3 mm wide at 14.7 mm from the middle, both within 0.2. It lies between z = 17 and 31, and climbs at least 8 mm without a break | Flat pieces cost up to 0.06 mm on each slanted side. The rest allows for a ridge that is not quite even. Its ends do not count, since they may run out. |
+| thread: ring near its crest | ring: a right-hand ridge that rises 3 mm per turn and is 0.88 mm wide at 14.34 mm from the middle, both within 0.2. It lies between z = 17 and 31, and climbs at least 8 mm without a break | Flat pieces cost up to 0.06 mm on each slanted side. The rest allows for a ridge that is not quite even. Its ends do not count, since they may run out. |
 | points: round cup | base: material at (10.242, 0, 28.194) (5.121, 8.87, 28.194) (-5.121, 8.87, 28.194) (-10.242, 0, 28.194) (-5.121, -8.87, 28.194) (5.121, -8.87, 28.194) (7.967, 0, 23.315) (3.983, 6.9, 23.315) (-3.983, 6.9, 23.315) (-7.967, 0, 23.315) (-3.983, -6.9, 23.315) (3.983, -6.9, 23.315) and 6 more like them, air at (9.848, 0, 28.264) (4.924, 8.529, 28.264) (-4.924, 8.529, 28.264) (-9.848, 0, 28.264) (-4.924, -8.529, 28.264) (4.924, -8.529, 28.264) (7.66, 0, 23.572) (3.83, 6.634, 23.572) (-3.83, 6.634, 23.572) (-7.66, 0, 23.572) (-3.83, -6.634, 23.572) (3.83, -6.634, 23.572) and 6 more like them | The points lie 0.2 mm on either side of the hollow, more than flat pieces cost. |
 | points: round ball | ball: material at (9.651, 0, 28.298) (4.826, 8.358, 28.298) (-4.826, 8.358, 28.298) (-9.651, 0, 28.298) (-4.826, -8.358, 28.298) (4.826, -8.358, 28.298) (7.507, 0, 23.701) (3.754, 6.501, 23.701) (-3.754, 6.501, 23.701) (-7.507, 0, 23.701) (-3.754, -6.501, 23.701) (3.754, -6.501, 23.701) and 18 more like them, air at (10.045, 0, 28.229) (5.023, 8.699, 28.229) (-5.023, 8.699, 28.229) (-10.045, 0, 28.229) (-5.023, -8.699, 28.229) (5.023, -8.699, 28.229) (7.814, 0, 23.444) (3.907, 6.767, 23.444) (-3.907, 6.767, 23.444) (-7.814, 0, 23.444) (-3.907, -6.767, 23.444) (3.907, -6.767, 23.444) and 18 more like them | The points lie 0.2 mm on either side of the ball, more than flat pieces cost. |
 | posts: stem | ball: round posts along z at (0, 0, 42) (0, 0, 59), with only material 3.85 mm and only air 4.15 mm from the middle | The circles lie 0.15 mm on either side of the edge. Flat pieces cost up to 0.05 mm of that, so the edge is within 0.2 mm of its place all around. |
@@ -1683,5 +1691,569 @@ A small working model that turns a rotation into a back-and-forth movement: a ba
 | overhang: slider | at most 5 mm² of slider hangs more than 50° from upright | Everything rises straight up or leans inward. 5 mm² covers slivers in the mesh. |
 | starts: base | no layer of base starts in the air | Every layer needs something below it. A place that starts in the air can be too small for the overhang to notice, and still fails. Undersides that lean by less than 10° may reach 1 mm beyond the layer below. |
 | starts: slider | no layer of slider starts in the air | Every layer needs something below it. A place that starts in the air can be too small for the overhang to notice, and still fails. Undersides that lean by less than 10° may reach 1 mm beyond the layer below. |
+
+</details>
+
+## Level 6. Surfaces that bend in two directions, changing outlines, springs, two materials and parts larger than the bed
+
+### Ring with a scale on a bulging face
+
+`scale-ring`
+
+A ring for turning a dial by hand. Its outside bulges like a barrel, and a scale is cut into it: a mark every 10°, and a number at every third mark. Below the numbers, a band of upright grooves gives grip.
+
+- 30 mm tall. The outside is 60 mm across at both ends and 66 mm halfway up, and follows one circular arc in between
+- Bore 54 mm across, but only 50 mm from the underside up to z = 4
+- 36 marks, each 0.8 mm wide, from z = 20 to 25. Those at the numbers already begin at z = 18
+- The numbers 0, 30, 60 and so on up to 330, each centered below its mark, from z = 12 to 17
+- Digits as on a pocket calculator, made of straight strokes 0.8 mm wide with square ends. Each digit is 3 mm wide and 5 mm tall outside, and there is 1 mm between two. A 1 is the two strokes at the right of its 3 mm, and a 7 has three strokes. A 6 has a bar at the top and a 9 one at the bottom
+- Marks and digits are 0.6 mm deep everywhere, measured square to the bulging surface, and their sides go straight in
+- 72 evenly spaced grooves for grip, from z = 3 to 9 on the surface. Each is a V with 90° between its sides and 0.8 mm deep, also measured square to the surface
+
+**Placement.** Axis along z through x = y = 0, underside at z = 0. The mark and the number 0 are on the +x side, and so is the middle of one groove. Seen from above, the numbers grow counterclockwise. The digits stand upright, with their tops toward +z.
+
+**What it does.** Every mark and digit is equally deep, so that the scale can be filled with paint.
+
+**Deliver.** One STL file, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
+
+**Printing.** The part prints as placed, without supports.
+
+<details><summary>16 facts</summary>
+
+| Fact | Wanted | Why these numbers |
+| --- | --- | --- |
+| bodies: part | 1 separate body in part | A count has no tolerance. |
+| tunnels: part | 1 way through part | A count has no tolerance. |
+| bounds: part | part from -33, -33, 0 to 33, 33, 30 within 0.1 | The curve becomes flat pieces up to 0.05 mm inside or outside the true circle on each side, so 0.1 mm covers both sides. |
+| volume: part | part of 28591 to 28878 mm³ | 0.5% covers curves cut into flat pieces. The digits are 1%, the marks 0.6% and the grooves 1.7%. |
+| posts: bulge at z = 1.5 | part: a round post along z at (0, 0, 1.5), with only material 30.439 mm and only air 30.739 mm from the middle | The circles lie 0.15 mm on either side of the edge. Flat pieces cost up to 0.05 mm of that, so the edge is within 0.2 mm of its place all around. |
+| posts: bulge at z = 10.5 | part: a round post along z at (0, 0, 10.5), with only material 32.59 mm and only air 32.89 mm from the middle | The circles lie 0.15 mm on either side of the edge. Flat pieces cost up to 0.05 mm of that, so the edge is within 0.2 mm of its place all around. |
+| posts: bulge at z = 28.5 | part: a round post along z at (0, 0, 28.5), with only material 30.439 mm and only air 30.739 mm from the middle | The circles lie 0.15 mm on either side of the edge. Flat pieces cost up to 0.05 mm of that, so the edge is within 0.2 mm of its place all around. |
+| holes: stop in the bore | part: round holes along z at (0, 0, 0.2) (0, 0, 2) (0, 0, 3.8), with only air 24.85 mm and only material 25.15 mm from the middle | The circles lie 0.15 mm on either side of the edge. Flat pieces cost up to 0.05 mm of that, so the edge is within 0.2 mm of its place all around. |
+| holes: bore | part: round holes along z at (0, 0, 4.2) (0, 0, 15) (0, 0, 29.8), with only air 26.85 mm and only material 27.15 mm from the middle | The circles lie 0.15 mm on either side of the edge. Flat pieces cost up to 0.05 mm of that, so the edge is within 0.2 mm of its place all around. |
+| points: marks | part: material at (31.536, 0, 22.356) (31.973, 0.545, 22.442) (31.973, -0.545, 22.442) (32.607, 0, 17.679) (31.326, 0, 25.221) (31.057, 5.476, 22.356) (31.393, 6.089, 22.442) (31.582, 5.015, 22.442) (31.925, 5.629, 19.664) (30.85, 5.44, 25.221) (29.634, 10.786, 22.356) (29.858, 11.448, 22.442) and 168 more like them, air at (31.83, 0, 22.413) (31.977, 0.248, 22.442) (31.977, -0.248, 22.442) (32.561, 0, 18.275) (31.484, 0, 24.625) (31.347, 5.527, 22.413) (31.448, 5.797, 22.442) (31.534, 5.309, 22.442) (31.85, 5.616, 20.259) (31.006, 5.467, 24.625) (29.911, 10.887, 22.413) (29.964, 11.169, 22.442) and 168 more like them | The points lie 0.15 mm on either side of the floor and the sides of each mark, and 0.3 mm on either side of its ends. Flat pieces cost 0.05 mm. |
+| points: digits | part: material at (32.218, 0, 16.569) (32.228, -1.075, 15.539) (32.228, 1.075, 15.539) (32.202, -1.075, 13.48) (32.202, 1.075, 13.48) (32.165, 0, 12.45) (32.697, 0, 14.504) (32.761, 0, 13.259) (32.793, 0, 15.746) (32.751, -1.739, 14.503) (32.751, 1.739, 14.503) (32.665, 0, 11.767) and 391 more like them, air at (32.518, 0, 16.582) (32.528, -1.085, 15.544) (32.528, 1.085, 15.544) (32.501, -1.085, 13.468) (32.501, 1.085, 13.468) (32.464, 0, 12.43) (29.095, 14.521, 16.582) (28.619, 15.498, 15.544) (29.12, 14.536, 14.506) (28.596, 15.485, 13.468) (29.049, 14.495, 12.43) (27.123, 17.936, 16.582) and 145 more like them | Each stroke that belongs to a digit is open 0.45 mm deep and closed at 0.75 mm, and each of the seven that does not is closed. The insides of the digits and the places around them are closed too. |
+| points: sides of the strokes | part: material at (32.627, -1.634, 16.588) (32.627, 1.634, 16.588) (32.686, 0, 16.042) (32.641, 0, 17.133) (32.652, -1.634, 15.744) (32.688, -0.545, 15.744) (32.623, -1.09, 17.133) (32.688, 0.545, 15.744) (32.652, 1.634, 15.744) (32.623, 1.09, 17.133) (32.62, -1.634, 13.263) (32.656, -0.545, 13.263) and 523 more like them, air at (32.64, -1.337, 16.588) (32.64, 1.337, 16.588) (32.677, 0, 16.34) (32.656, 0, 16.836) (32.665, -1.337, 15.744) (32.682, -0.842, 15.744) (32.68, -1.09, 14.653) (32.638, -1.09, 16.836) (32.682, 0.842, 15.744) (32.665, 1.337, 15.744) (32.68, 1.09, 14.653) (32.638, 1.09, 16.836) and 616 more like them | The points lie 0.15 mm on either side of each long and each short side of the strokes, but where another stroke goes on. Flat pieces cost 0.05 mm. |
+| points: grooves | part: material at (30.358, 0, 3.78) (30.784, 0.492, 3.647) (30.784, -0.492, 3.647) (31.093, 1.358, 3.544) (31.023, 0, 6.219) (31.457, 0.492, 6.115) (31.457, -0.492, 6.115) (31.771, 1.387, 6.035) (31.518, 0, 8.658) (31.958, 0.492, 8.583) (31.958, -0.492, 8.583) (32.276, 1.409, 8.525) and 996 more like them, air at (30.645, 0, 3.692) (31.147, 0.498, 3.535) (31.147, -0.498, 3.535) (31.315, 0, 6.15) (31.827, 0.498, 6.028) (31.827, -0.498, 6.028) (31.814, 0, 8.608) (32.332, 0.498, 8.52) (32.332, -0.498, 8.52) (30.528, 2.671, 3.692) (30.985, 3.211, 3.535) (31.072, 2.218, 3.535) and 636 more like them | The points lie 0.15 mm above and below the bottom of each groove and 0.13 mm or more on either side of its flanks, at three heights, and 0.4 mm beyond its ends. |
+| line: stop | part from 26, 0, -5 to 26, 0, 40: 4 material, after 5 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
+| overhang: part | at most 165 mm² of part hangs more than 50° from upright | Only the upper ends of grooves, marks and strokes hang over, by 0.8 mm at most. Together they are 154 mm². |
+| starts: part | no layer of part starts in the air | Every layer needs something below it. A place that starts in the air can be too small for the overhang to notice, and still fails. Undersides that lean by less than 10° may reach 1 mm beyond the layer below. |
+
+</details>
+
+### Mudguard in three pieces
+
+`bike-fender`
+
+A mudguard for a bicycle wheel, bent around the wheel and arched across it, and wider at the rear than at the front. It is too long for the printer, so it comes in three pieces that slide into each other and get glued. Two lugs in the middle hold the stays.
+
+- It goes around the axle of the wheel from 42° to 138°. Angles count from +x toward +z, so 90° is straight above the axle
+- Cut at any angle by a plane through the axle, the wall shows as part of a ring: 70° to each side of its outermost point, around a middle that is 330 mm from the axle. The outer radius of this ring grows evenly from 26 mm at 42° to 34 mm at 138°, and the wall is 2.4 mm thick
+- The edges along both sides are cut toward the middle of that ring
+- The front piece goes from 42° to 74°, the middle one from 74.05° to 106°, and the rear one from 106.05° to 138°. All cuts lie in planes through the axle
+- At its rear end, the front piece goes on for another 2° with only the inner 1.1 mm of its wall, as a tongue. The middle piece has the same tongue at its rear end
+- For the tongue, the middle and rear pieces have only the outer 1.1 mm of their wall over their first 2.05°
+- Two lugs on the middle piece, one on each side: plates from y = 22 to 27 and from y = -27 to -22, 16 mm wide along x and centered on x = 0. Each has a flat top at z = 342 inside the mudguard and a round lower end with an 8 mm radius around a hole 4.2 mm across at z = 334
+
+**Placement.** All three pieces as they sit on the bicycle: axle of the wheel along y through x = z = 0. The front, at 42°, is toward +x.
+
+**What it does.** Each piece fits on a 256 mm bed, standing on one end. The tongues leave room for glue, and rain finds no straight way through the joints.
+
+**Deliver.** A folder with `front.stl`, `middle.stl`, `rear.stl`, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
+
+**Printing.** `front` prints with -x+z up, without supports. `middle` prints with -x+z up, with supports under both lugs. `rear` prints with +x+z up, without supports.
+
+<details><summary>34 facts</summary>
+
+| Fact | Wanted | Why these numbers |
+| --- | --- | --- |
+| bodies: front | 1 separate body in front | A count has no tolerance. |
+| bodies: middle | 1 separate body in middle | A count has no tolerance. |
+| bodies: rear | 1 separate body in rear | A count has no tolerance. |
+| tunnels: front | 0 ways through front | A count has no tolerance. |
+| tunnels: middle | 2 ways through middle | One hole in each lug. |
+| tunnels: rear | 0 ways through rear | A count has no tolerance. |
+| volume: front | front of 30545 to 31163 mm³ | 1% covers curves cut into flat pieces. It is less than the smallest feature that this fact has to notice, or another fact counts that feature. |
+| volume: middle | middle of 34744 to 35446 mm³ | 1% covers curves cut into flat pieces. It is less than the smallest feature that this fact has to notice, or another fact counts that feature. |
+| volume: rear | rear of 34910 to 35615 mm³ | 1% covers curves cut into flat pieces. It is less than the smallest feature that this fact has to notice, or another fact counts that feature. |
+| points: wall of the front piece | front: material at (251.8, -23.592, 229.2) (251.2, -21.765, 228.6) (257.6, -18.261, 234.4) (256.5, -16.847, 233.4) (262, -8.833, 238.4) (260.6, -8.149, 237.2) (263.2, 0, 239.5) (261.7, 0, 238.1) (262, 8.833, 238.4) (260.6, 8.149, 237.2) (257.6, 18.261, 234.4) (256.5, 16.847, 233.4) and 58 more like them, air at (252, -23.958, 229.3) (251.1, -21.4, 228.5) (257.8, -18.544, 234.6) (256.3, -16.564, 233.2) (262.3, -8.969, 238.7) (260.4, -8.012, 236.9) (263.5, 0, 239.7) (261.4, 0, 237.9) (262.3, 8.969, 238.7) (260.4, 8.012, 236.9) (257.8, 18.544, 234.6) (256.3, 16.564, 233.2) and 58 more like them | The points lie 0.2 mm on either side of the outside and the inside, more than flat pieces cost. |
+| points: wall of the middle piece | middle: material at (79.76, -26.196, 332.2) (79.57, -24.369, 331.4) (81.77, -20.276, 340.6) (81.44, -18.862, 339.2) (83.327, -9.807, 347.1) (82.889, -9.123, 345.3) (83.731, 0, 348.8) (83.264, 0, 346.8) (83.327, 9.807, 347.1) (82.889, 9.123, 345.3) (81.77, 20.276, 340.6) (81.44, 18.862, 339.2) and 72 more like them, air at (79.798, -26.561, 332.4) (79.532, -24.003, 331.3) (81.836, -20.559, 340.9) (81.374, -18.579, 338.9) (83.415, -9.944, 347.4) (82.801, -8.987, 344.9) (83.824, 0, 349.2) (83.171, 0, 346.4) (83.415, 9.944, 347.4) (82.801, 8.987, 344.9) (81.836, 20.559, 340.9) (81.374, 18.579, 338.9) and 72 more like them | The points lie 0.2 mm on either side of the outside and the inside, more than flat pieces cost. |
+| points: wall of the rear piece | rear: material at (-108.8, -28.632, 325) (-108.5, -26.805, 324.3) (-111.7, -22.162, 334) (-111.3, -20.748, 332.6) (-114.1, -10.719, 340.9) (-113.5, -10.035, 339.1) (-114.7, 0, 342.7) (-114, 0, 340.8) (-114.1, 10.719, 340.9) (-113.5, 10.035, 339.1) (-111.7, 22.162, 334) (-111.3, 20.748, 332.6) and 58 more like them, air at (-108.8, -28.997, 325.2) (-108.4, -26.44, 324.1) (-111.8, -22.445, 334.2) (-111.2, -20.465, 332.4) (-114.2, -10.856, 341.2) (-113.3, -9.899, 338.7) (-114.8, 0, 343) (-113.9, 0, 340.4) (-114.2, 10.856, 341.2) (-113.3, 9.899, 338.7) (-111.8, 22.445, 334.2) (-111.2, 20.465, 332.4) and 58 more like them | The points lie 0.2 mm on either side of the outside and the inside, more than flat pieces cost. |
+| points: tongue of the front piece | front: material at (92.291, -24.841, 328.3) (92.214, -24.201, 328.1) (94.501, -19.227, 336.2) (94.367, -18.732, 335.7) (96.212, -9.3, 342.3) (96.034, -9.061, 341.7) (96.656, 0, 343.9) (96.467, 0, 343.2) (96.212, 9.3, 342.3) (96.034, 9.061, 341.7) (94.501, 19.227, 336.2) (94.367, 18.732, 335.7) and 16 more like them, air at (92.335, -25.206, 328.5) (92.17, -23.836, 327.9) (94.578, -19.51, 336.5) (94.291, -18.45, 335.4) (96.314, -9.437, 342.6) (95.933, -8.924, 341.3) (96.764, 0, 344.3) (96.359, 0, 342.8) (96.314, 9.437, 342.6) (95.933, 8.924, 341.3) (94.578, 19.51, 336.5) (94.291, 18.45, 335.4) and 23 more like them | The points lie 0.2 mm on either side of the tongue and 1 mm beyond its end. |
+| points: tongue of the middle piece | middle: material at (-96.029, -27.277, 328.4) (-95.949, -26.637, 328.1) (-98.546, -21.113, 337) (-98.407, -20.618, 336.5) (-100.5, -10.212, 343.7) (-100.3, -9.973, 343) (-101, 0, 345.4) (-100.8, 0, 344.7) (-100.5, 10.212, 343.7) (-100.3, 9.973, 343) (-98.546, 21.113, 337) (-98.407, 20.618, 336.5) and 16 more like them, air at (-96.074, -27.642, 328.5) (-95.903, -26.272, 328) (-98.625, -21.396, 337.3) (-98.327, -20.335, 336.3) (-100.6, -10.349, 344) (-100.2, -9.836, 342.7) (-101.1, 0, 345.8) (-100.7, 0, 344.3) (-100.6, 10.349, 344) (-100.2, 9.836, 342.7) (-98.625, 21.396, 337.3) (-98.327, 20.335, 336.3) and 23 more like them | The points lie 0.2 mm on either side of the tongue and 1 mm beyond its end. |
+| points: room for the tongue in the middle piece | middle: material at (92.434, -26.028, 328.8) (92.357, -25.389, 328.6) (94.75, -20.147, 337.1) (94.616, -19.652, 336.6) (96.543, -9.745, 343.5) (96.365, -9.505, 342.8) (97.008, 0, 345.1) (96.819, 0, 344.4) (96.543, 9.745, 343.5) (96.365, 9.505, 342.8) (94.75, 20.147, 337.1) (94.616, 19.652, 336.6) and 16 more like them, air at (92.478, -26.394, 329) (92.313, -25.024, 328.4) (94.826, -20.429, 337.4) (94.539, -19.369, 336.3) (96.645, -9.882, 343.8) (96.263, -9.369, 342.5) (97.116, 0, 345.5) (96.71, 0, 344.1) (96.645, 9.882, 343.8) (96.263, 9.369, 342.5) (94.826, 20.429, 337.4) (94.539, 19.369, 336.3) and 23 more like them | The points lie 0.2 mm on either side of the thin wall and 1 mm before its end. |
+| points: room for the tongue in the rear piece | rear: material at (-96.177, -28.465, 328.9) (-96.097, -27.825, 328.6) (-98.804, -22.032, 337.9) (-98.665, -21.537, 337.4) (-100.8, -10.657, 344.8) (-100.7, -10.417, 344.2) (-101.4, 0, 346.6) (-101.2, 0, 346) (-100.8, 10.657, 344.8) (-100.7, 10.417, 344.2) (-98.804, 22.032, 337.9) (-98.665, 21.537, 337.4) and 16 more like them, air at (-96.223, -28.83, 329.1) (-96.051, -27.46, 328.5) (-98.883, -22.315, 338.2) (-98.585, -21.254, 337.1) (-100.9, -10.794, 345.2) (-100.5, -10.281, 343.8) (-101.5, 0, 347) (-101.1, 0, 345.6) (-100.9, 10.794, 345.2) (-100.5, 10.281, 343.8) (-98.883, 22.315, 338.2) (-98.585, 21.254, 337.1) and 23 more like them | The points lie 0.2 mm on either side of the thin wall and 1 mm before its end. |
+| points: side edges of the front piece | front: material at (217.9, -23.838, 259.7) (217.9, 23.838, 259.7) (138.1, -25.086, 310.1) (138.1, 25.086, 310.1), air at (217.6, -24.021, 259.3) (217.6, 24.021, 259.3) (137.8, -25.278, 309.6) (137.8, 25.278, 309.6) | The points lie 0.3 mm on either side of the edges. |
+| points: side edges of the middle piece | middle: material at (47.305, -26.334, 336.6) (47.305, 26.334, 336.6) (-59.114, -27.739, 335.3) (-59.114, 27.739, 335.3), air at (47.228, -26.536, 336) (47.228, 26.536, 336) (-59.013, -27.951, 334.7) (-59.013, 27.951, 334.7) | The points lie 0.3 mm on either side of the edges. |
+| points: side edges of the rear piece | rear: material at (-138.6, -28.831, 311.4) (-138.6, 28.831, 311.4) (-219.4, -30.079, 261.5) (-219.4, 30.079, 261.5), air at (-138.4, -29.051, 310.8) (-138.4, 29.051, 310.8) (-219, -30.309, 261) (-219, 30.309, 261) | The points lie 0.3 mm on either side of the edges. |
+| points: ends of the mudguard, front | front: material at (252.5, -22.66, 227.8) (258.1, -17.539, 232.8) (262.4, -8.484, 236.6) (263.5, 0, 237.6) (262.4, 8.484, 236.6) (258.1, 17.539, 232.8) (252.5, 22.66, 227.8), air at (252.9, -22.652, 227.3) (258.5, -17.533, 232.3) (262.8, -8.481, 236.2) (263.9, 0, 237.2) (262.8, 8.481, 236.2) (258.5, 17.533, 232.3) (252.9, 22.652, 227.3) | The points lie 0.3 mm on either side of the end. |
+| points: ends of the mudguard, rear | rear: material at (-255, -29.96, 230) (-262.3, -23.19, 236.6) (-267.9, -11.217, 241.7) (-269.4, 0, 243) (-267.9, 11.217, 241.7) (-262.3, 23.19, 236.6) (-255, 29.96, 230), air at (-255.4, -29.968, 229.5) (-262.7, -23.196, 236.1) (-268.4, -11.22, 241.2) (-269.8, 0, 242.5) (-268.4, 11.22, 241.2) (-262.7, 23.196, 236.1) (-255.4, 29.968, 229.5) | The points lie 0.3 mm on either side of the end. |
+| holes: holes for the stays | middle: round holes along y at (0, -26.5, 334) (0, -24.5, 334) (0, -22.5, 334) (0, 22.5, 334) (0, 24.5, 334) (0, 26.5, 334), with only air 1.95 mm and only material 2.25 mm from the middle | The circles lie 0.15 mm on either side of the edge. Flat pieces cost up to 0.05 mm of that, so the edge is within 0.2 mm of its place all around. |
+| line: thickness of the lug at y = -24.5 | middle from 0, -34.5, 329 to 0, -14.5, 329: 5 material, after 7.5 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
+| line: thickness of the lug at y = 24.5 | middle from 0, 14.5, 329 to 0, 34.5, 329: 5 material, after 7.5 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
+| points: lugs | middle: material at (7.7, -24.5, 336) (-7.7, -24.5, 336) (0, -24.5, 326.3) (5.4, -24.5, 328.6) (-5.4, -24.5, 328.6) (0, -22.4, 341.7) (7.7, 24.5, 336) (-7.7, 24.5, 336) (0, 24.5, 326.3) (5.4, 24.5, 328.6) (-5.4, 24.5, 328.6) (0, 22.4, 341.7), air at (8.3, -24.5, 336) (-8.3, -24.5, 336) (0, -24.5, 325.7) (5.9, -24.5, 328.1) (-5.9, -24.5, 328.1) (0, -22.4, 342.3) (8.3, 24.5, 336) (-8.3, 24.5, 336) (0, 24.5, 325.7) (5.9, 24.5, 328.1) (-5.9, 24.5, 328.1) (0, 22.4, 342.3) | The points lie 0.25 mm or more on either side of the outline. |
+| gap: front to middle | 0.12 to 0.3 mm between front and middle | The drawn gap is 0.2 mm between tongue and wall and 0.3 mm at the ends. Flat pieces may cost 0.05 mm on each part, but both bend alike. |
+| gap: middle to rear | 0.12 to 0.3 mm between middle and rear | The drawn gap is 0.2 mm between tongue and wall and 0.3 mm at the ends. Flat pieces may cost 0.05 mm on each part, but both bend alike. |
+| free: pieces slide together | at least 0.06 mm between front and middle, middle and rear all the way | The tongues bend by 0.06 mm over their length and get wider by 0.17 mm, which takes some of the 0.2 mm. A straight pull still brings them out. |
+| blocked: front piece is held sideways | front and middle stop each other: 1 mm along y, 1 mm against y | The tongue has 0.2 mm of room. |
+| blocked: rear piece is held sideways | rear and middle stop each other: 1 mm along y, 1 mm against y | The tongue has 0.2 mm of room. |
+| overhang: front | at most 1 mm² of front hangs more than 50° from upright | Standing on its end, the wall leans by at most 35°. 1 mm² covers slivers in the mesh. |
+| overhang: rear | at most 1 mm² of rear hangs more than 50° from upright | Standing on its end, the wall leans by at most 35°. 1 mm² covers slivers in the mesh. |
+| starts: front | no layer of front starts in the air | Every layer needs something below it. A place that starts in the air can be too small for the overhang to notice, and still fails. Undersides that lean by less than 10° may reach 1 mm beyond the layer below. |
+| starts: rear | no layer of rear starts in the air | Every layer needs something below it. A place that starts in the air can be too small for the overhang to notice, and still fails. Undersides that lean by less than 10° may reach 1 mm beyond the layer below. |
+
+</details>
+
+### Elbow from a round thread to a flat nozzle
+
+`hose-elbow`
+
+A pipe elbow that turns the flow by 90°. It starts with a round neck that has a thread for a nut, and ends in a wide and flat oval with a flange. On the way around the bend, the channel changes evenly from round to oval, and its wall is equally thick everywhere.
+
+- The middle line of the pipe comes up along z to the origin, bends toward +x around the line x = 45, z = 0 with a radius of 45 mm, and ends at x = 45, z = 45
+- Cut square to the middle line, the channel is an ellipse at every angle of the bend. At the start it is a circle 24 mm across. At the end it is 44 mm wide along y and 14 mm high. Width and height both change evenly with the angle
+- In each such cut, the wall is 2.4 mm thick all around, measured square to the edge of the channel
+- Round neck below the bend, from z = -22 to 0: bore 24 mm, outside 28.8 mm across
+- Collar around the neck, 36 mm across, from z = -3 to 0
+- Right-hand thread on the neck: 3 mm rise per turn, 4 turns between z = -20 and -6, 1.2 mm tall. The ridge has straight sides and is 2 mm wide at the neck and 0.8 mm at its crest. Each end may run out over the last sixth of a turn
+- Flange from x = 45 to 49. Its outline is the oval end of the channel, grown by 14 mm all around. The channel goes straight through it
+- Groove for a seal in the face of the flange, 1.6 mm deep. It follows the oval of the channel, from 3 mm to 5.4 mm outside its edge
+- Four screw holes 4.4 mm across through the flange, their middles 9.6 mm outside the edge of the channel: one at the middle of each long and each short side
+
+**Placement.** Everything as the sizes say. The bend lies in the plane y = 0, the neck opens toward -z and the flange faces +x.
+
+**What it does.** Water flows through without a step. The seal lies in its groove all around, and the wall is never thinner than 2.4 mm.
+
+**Deliver.** One STL file, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
+
+**Printing.** The part prints with -x up, with supports under the neck and the bend.
+
+<details><summary>23 facts</summary>
+
+| Fact | Wanted | Why these numbers |
+| --- | --- | --- |
+| bodies: part | 1 separate body in part | A count has no tolerance. |
+| tunnels: part | 5 ways through part | The channel and four screw holes. |
+| bounds: part | part from -18, -36, -22 to 49, 36, 66 within 0.1 | The curve becomes flat pieces up to 0.05 mm inside or outside the true circle on each side, so 0.1 mm covers both sides. |
+| volume: part | part of 28637 to 29509 mm³ | 1.5% covers curves cut into flat pieces on both sides of a thin wall, thread ends that run out slowly, and what the flange and the collar share with the bend. |
+| points: wall of the bend | part: material at (0.062, 12.533, 2.355) (0.062, 14.533, 2.355) (-3.051, 12.106, 2.518) (-3.588, 14.032, 2.546) (-5.95, 10.852, 2.67) (-6.98, 12.566, 2.724) (-8.438, 8.859, 2.801) (-9.88, 10.244, 2.876) (-10.347, 6.264, 2.901) (-12.094, 7.233, 2.992) (-11.546, 3.242, 2.963) (-13.481, 3.74, 3.065) and 324 more like them, air at (0.062, 0, 2.355) (0.062, 12.133, 2.355) (-2.943, 11.72, 2.513) (-5.744, 10.51, 2.659) (-8.15, 8.583, 2.785) (-9.998, 6.07, 2.882) (-11.159, 3.142, 2.943) (-11.556, 0, 2.964) (-11.159, -3.142, 2.943) (-9.998, -6.07, 2.882) (-8.15, -8.583, 2.785) (-5.744, -10.51, 2.659) and 283 more like them | The points lie 0.2 mm on either side of the inside and the outside, in 24 places around the pipe at seven angles. Flat pieces cost 0.05 mm. |
+| holes: bore of the neck | part: round holes along z at (0, 0, -21.8) (0, 0, -11) (0, 0, -0.5), with only air 11.85 mm and only material 12.15 mm from the middle | The circles lie 0.15 mm on either side of the edge. Flat pieces cost up to 0.05 mm of that, so the edge is within 0.2 mm of its place all around. |
+| posts: neck | part: round posts along z at (0, 0, -21.5) (0, 0, -13) (0, 0, -4), with only material 14.25 mm and only air 15.75 mm from the middle | The ridge of the thread may start at any angle, so one circle lies just under it and the other just beyond its crest. |
+| posts: collar | part: a round post along z at (0, 0, -1.5), with only material 17.85 mm and only air 18.15 mm from the middle | The circles lie 0.15 mm on either side of the edge. Flat pieces cost up to 0.05 mm of that, so the edge is within 0.2 mm of its place all around. |
+| line: collar at y = -16.5 | part from 0, -16.5, -25 to 0, -16.5, 5: 3 material, after 22 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
+| line: collar at y = 16.5 | part from 0, 16.5, -25 to 0, 16.5, 5: 3 material, after 22 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
+| thread: part near its foot | part: a right-hand ridge that rises 3 mm per turn and is 1.76 mm wide at 14.64 mm from the middle, both within 0.2. It lies between z = -20 and -6, and climbs at least 11 mm without a break | Flat pieces cost up to 0.06 mm on each slanted side. The rest allows for a ridge that is not quite even. Its ends do not count, since they may run out. |
+| thread: part halfway up | part: a right-hand ridge that rises 3 mm per turn and is 1.4 mm wide at 15 mm from the middle, both within 0.2. It lies between z = -20 and -6, and climbs at least 11 mm without a break | Flat pieces cost up to 0.06 mm on each slanted side. The rest allows for a ridge that is not quite even. Its ends do not count, since they may run out. |
+| thread: part near its crest | part: a right-hand ridge that rises 3 mm per turn and is 1.04 mm wide at 15.36 mm from the middle, both within 0.2. It lies between z = -20 and -6, and climbs at least 11 mm without a break | Flat pieces cost up to 0.06 mm on each slanted side. The rest allows for a ridge that is not quite even. Its ends do not count, since they may run out. |
+| section: flange | part cut at x = 46: 1898 to 1936 mm², 1 outline, 5 holes | 1% covers curves cut into flat pieces. A missing or wrongly sized feature changes this area by more. |
+| points: outline of the flange | part: material at (47, 35.8, 45) (47, 31.806, 55.701) (47, 25.713, 60.586) (47, 19.741, 63.1) (47, 13.493, 64.635) (47, 6.866, 65.512) (47, 0, 65.8) (47, -6.866, 65.512) (47, -13.493, 64.635) (47, -19.741, 63.1) (47, -25.713, 60.586) (47, -31.806, 55.701) and 12 more like them, air at (47, 36.2, 45) (47, 32.112, 55.959) (47, 25.906, 60.936) (47, 19.862, 63.481) (47, 13.566, 65.028) (47, 6.9, 65.91) (47, 0, 66.2) (47, -6.9, 65.91) (47, -13.566, 65.028) (47, -19.862, 63.481) (47, -25.906, 60.936) (47, -32.112, 55.959) and 12 more like them | The points lie 0.2 mm on either side of the outline. |
+| points: channel through the flange | part: material at (48.8, 22.2, 45) (48.8, 21.403, 46.941) (48.8, 19.149, 48.675) (48.8, 15.617, 50.14) (48.8, 11.036, 51.259) (48.8, 5.711, 51.961) (48.8, 0, 52.2) (48.8, -5.711, 51.961) (48.8, -11.036, 51.259) (48.8, -15.617, 50.14) (48.8, -19.149, 48.675) (48.8, -21.403, 46.941) and 12 more like them, air at (48.8, 21.8, 45) (48.8, 21.097, 46.683) (48.8, 18.956, 48.325) (48.8, 15.496, 49.759) (48.8, 10.964, 50.865) (48.8, 5.677, 51.562) (48.8, 0, 51.8) (48.8, -5.677, 51.562) (48.8, -10.964, 50.865) (48.8, -15.496, 49.759) (48.8, -18.956, 48.325) (48.8, -21.097, 46.683) and 12 more like them | The points lie 0.2 mm on either side of the edge of the channel. |
+| points: groove for the seal | part: material at (48.2, 24.8, 45) (48.2, 27.6, 45) (47.25, 26.2, 45) (48.2, 23.392, 48.615) (48.2, 25.534, 50.419) (47.25, 24.463, 49.517) (48.2, 20.404, 50.952) (48.2, 21.755, 53.405) (47.25, 21.08, 52.178) (48.2, 16.405, 52.618) (48.2, 17.254, 55.286) (47.25, 16.83, 53.952) and 60 more like them, air at (48.2, 25.2, 45) (48.2, 27.2, 45) (47.55, 26.2, 45) (48.2, 23.698, 48.873) (48.2, 25.228, 50.161) (47.55, 24.463, 49.517) (48.2, 20.597, 51.303) (48.2, 21.562, 53.054) (47.55, 21.08, 52.178) (48.2, 16.527, 52.999) (48.2, 17.133, 54.905) (47.55, 16.83, 53.952) and 60 more like them | The points lie 0.2 mm on either side of its walls and 0.15 mm above and below its floor. |
+| holes: screw holes | part: round holes along x at (45.2, 31.6, 45) (45.2, -31.6, 45) (45.2, 0, 61.6) (45.2, 0, 28.4) (48.8, 31.6, 45) (48.8, -31.6, 45) (48.8, 0, 61.6) (48.8, 0, 28.4), with only air 2.05 mm and only material 2.35 mm from the middle | The circles lie 0.15 mm on either side of the edge. Flat pieces cost up to 0.05 mm of that, so the edge is within 0.2 mm of its place all around. |
+| line: thickness of the flange beside the hole at 31.6, 45 | part from 40, 31.6, 48 to 55, 31.6, 48: 4 material, after 5 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
+| line: thickness of the flange beside the hole at -31.6, 45 | part from 40, -31.6, 48 to 55, -31.6, 48: 4 material, after 5 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
+| line: thickness of the flange beside the hole at 0, 61.6 | part from 40, 3, 61.6 to 55, 3, 61.6: 4 material, after 5 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
+| line: thickness of the flange beside the hole at 0, 28.4 | part from 40, 3, 28.4 to 55, 3, 28.4: 4 material, after 5 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
+| wall: part | no wall of part is thinner than 2.3 mm, from -40, -40, 0.2 to 44.8, 40, 80 | The wall is 2.4 mm. Flat pieces may cost 0.05 mm on each side. The space holds the bend alone. |
+
+</details>
+
+### Drive that moves in steps
+
+`step-drive`
+
+A counter to turn by hand. The crank turns evenly, but the wheel beside it moves by one sixth of a turn at a time and is held still in between. One to six dots on the wheel show through a window in the cover.
+
+- Base plate 136 x 100 mm, 4 mm thick, corners with an 8 mm radius. The axes of crank and wheel are 50 mm apart. The post for the crank is 8 mm across and ends at z = 13.6, the one for the wheel is 8 mm across and ends at z = 13
+- Four pillars 9 mm across from the plate up to z = 16, with screw holes 2.9 mm across and 10 mm deep from the top, with a flat end. Their middles are 7 mm from the edges beside them
+- Wheel 86.6 mm across, from z = 4.4 to 10.4, bore 8.4 mm
+- Six slots in the wheel, 6.4 mm wide and evenly spaced. Each runs from the rim toward the axis and ends round, with the middle of the round end 24.6 mm from the axis
+- Halfway between the slots, six hollows in the rim of the wheel. Each is part of a circle with a 19.4 mm radius around a place 50 mm from the axis of the wheel
+- Dots on top of the wheel, 2.4 mm across and 0.8 mm deep, in the fields between the slots. A field has room for two rows of three. Seen from above, with the rim of the wheel up, the outer row is 26 mm from the axis and the inner one 21 mm, and the dots of a row are 4.5 mm apart. They fill the outer row first, each row from left to right
+- Crank: a disk 38 mm across from z = 4.4 to 10.8, and on it an arm 10 mm wide with round ends from the axis to the pin, from z = 10.8 to 14.8. The pin is 6 mm across, hangs down from the arm to z = 4.8, and is 25 mm from the axis
+- The disk of the crank lacks everything that is within 44 mm of the axis of the wheel when the pin points straight at it
+- Hub of the crank, 14 mm across, from the disk up to z = 26. From z = 20 up it has two flat sides, 10 mm apart, that face along the arm and away from it. Bore from below, 8.4 mm across, up to z = 14, with a flat end
+- Cover with the same outline as the base plate, from z = 16 to 19, with holes 3.4 mm across for the four screws, a hole 14.8 mm across for the hub, and a window from x = 68 to 79 and from y = -7 to 7
+
+**Placement.** Crank axis along z through x = y = 0, wheel axis through x = 50 and y = 0, underside of the base plate at z = 0. The plate reaches from x = -36 to 100 and has y = 0 in its middle. The pin of the crank points toward -x. Two of the slots point along y, and the field with one dot faces +x. Seen from above, the fields with more dots follow counterclockwise.
+
+**What it does.** One turn of the crank moves the wheel by one field, and the wheel cannot turn while the pin is away. The window then shows one whole field.
+
+**Deliver.** A folder with `base.stl`, `crank.stl`, `wheel.stl`, `cover.stl`, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
+
+**Printing.** `base`, `wheel` and `cover` print as placed, without supports. `crank` prints as placed, with supports under the arm.
+
+<details><summary>65 facts</summary>
+
+| Fact | Wanted | Why these numbers |
+| --- | --- | --- |
+| bodies: base | 1 separate body in base | A count has no tolerance. |
+| bodies: crank | 1 separate body in crank | A count has no tolerance. |
+| bodies: wheel | 1 separate body in wheel | A count has no tolerance. |
+| bodies: cover | 1 separate body in cover | A count has no tolerance. |
+| tunnels: base | 0 ways through base | A count has no tolerance. |
+| tunnels: crank | 0 ways through crank | A count has no tolerance. |
+| tunnels: wheel | 1 way through wheel | A count has no tolerance. |
+| tunnels: cover | 6 ways through cover | Four screws, the hub and the window. |
+| bounds: base | base from -36, -50, 0 to 100, 50, 16 within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
+| bounds: crank | crank from -30, -19, 4.4 to 19, 19, 26 within 0.1 | The curve becomes flat pieces up to 0.05 mm inside or outside the true circle on each side, so 0.1 mm covers both sides. |
+| bounds: cover | cover from -36, -50, 16 to 100, 50, 19 within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
+| volume: base | base of 57326 to 58484 mm³ | 1% covers curves cut into flat pieces. It is less than the smallest feature that this fact has to notice, or another fact counts that feature. |
+| volume: cover | cover of 39153 to 39944 mm³ | 1% covers curves cut into flat pieces. It is less than the smallest feature that this fact has to notice, or another fact counts that feature. |
+| volume: wheel | wheel of 19251 to 19640 mm³ | 1% covers curves cut into flat pieces. It is less than the smallest feature that this fact has to notice, or another fact counts that feature. |
+| volume: crank | crank of 7961 to 8122 mm³ | 1% covers curves cut into flat pieces. It is less than the smallest feature that this fact has to notice, or another fact counts that feature. |
+| section: wheel | wheel cut at z = 7: 3221 to 3286 mm², 1 outline, 1 hole | 1% covers curves cut into flat pieces. A missing or wrongly sized feature changes this area by more. |
+| holes: bore of the wheel | wheel: round holes along z at (50, 0, 4.6) (50, 0, 7) (50, 0, 10.2), with only air 4.05 mm and only material 4.35 mm from the middle | The circles lie 0.15 mm on either side of the edge. Flat pieces cost up to 0.05 mm of that, so the edge is within 0.2 mm of its place all around. |
+| points: slots | wheel: material at (68.36, 10.6, 7) (76.013, 18.944, 7) (79.413, 13.056, 7) (69.951, 15.444, 7) (73.351, 9.556, 7) (50, 21.2, 7) (46.6, 32, 7) (53.4, 32, 7) (46.6, 25, 7) (53.4, 25, 7) (31.64, 10.6, 7) (20.587, 13.056, 7) and 18 more like them, air at (68.706, 10.8, 7) (70.151, 15.098, 7) (73.151, 9.902, 7) (77.945, 19.598, 7) (80.945, 14.402, 7) (85.739, 24.098, 7) (88.739, 18.902, 7) (50, 21.6, 7) (47, 25, 7) (53, 25, 7) (47, 34, 7) (53, 34, 7) and 30 more like them | The points lie 0.2 mm on either side of the edges. |
+| points: hollows | wheel: material at (83.026, -9.8, 7) (81.068, -5.073, 7) (80.4, 0, 7) (81.068, 5.073, 7) (83.026, 9.8, 7) (75, 23.701, 7) (69.927, 24.369, 7) (65.2, 26.327, 7) (61.141, 29.442, 7) (58.026, 33.501, 7) (41.974, 33.501, 7) (38.859, 29.442, 7) and 18 more like them, air at (83.372, -9.6, 7) (81.454, -4.969, 7) (80.8, 0, 7) (81.454, 4.969, 7) (83.372, 9.6, 7) (75, 24.101, 7) (70.031, 24.755, 7) (65.4, 26.674, 7) (61.424, 29.725, 7) (58.372, 33.701, 7) (41.628, 33.701, 7) (38.576, 29.725, 7) and 18 more like them | The points lie 0.2 mm on either side of the edges. |
+| points: dots | wheel: material at (76, 0, 10.2) (76, -4.5, 10.2) (71, 4.5, 10.2) (71, 0, 10.2) (71, -4.5, 10.2) (66.897, 20.267, 10.2) (56.603, 20.437, 10.2) (60.5, 18.187, 10.2) (64.397, 15.937, 10.2) (35.603, 15.937, 10.2) (39.5, 18.187, 10.2) (43.397, 20.437, 10.2) and 24 more like them, air at (76, 4.5, 10.2) (59.103, 24.767, 10.2) (63, 22.517, 10.2) (33.103, 20.267, 10.2) (37, 22.517, 10.2) (40.897, 24.767, 10.2) (24, -4.5, 10.2) (24, 0, 10.2) (24, 4.5, 10.2) (29, -4.5, 10.2) (40.897, -24.767, 10.2) (37, -22.517, 10.2) and 30 more like them | Every place of a field is open or closed near the surface, and each dot ends between 0.65 and 0.95 mm below it. |
+| holes: edges of the dots | wheel: round holes along z at (76, 4.5, 10) (59.103, 24.767, 10) (63, 22.517, 10) (33.103, 20.267, 10) (37, 22.517, 10) (40.897, 24.767, 10) (24, -4.5, 10) (24, 0, 10) (24, 4.5, 10) (29, -4.5, 10) (40.897, -24.767, 10) (37, -22.517, 10) and 9 more like them, with only air 1.05 mm and only material 1.35 mm from the middle | The circles lie 0.15 mm on either side of the edge. Flat pieces cost up to 0.05 mm of that, so the edge is within 0.2 mm of its place all around. |
+| points: corners of the base plate | base: material at (-35.33, -44.668, 2) (-33.515, -47.515, 2) (-30.668, -49.33, 2) (99.33, -44.668, 2) (97.515, -47.515, 2) (94.668, -49.33, 2) (-35.33, 44.668, 2) (-33.515, 47.515, 2) (-30.668, 49.33, 2) (99.33, 44.668, 2) (97.515, 47.515, 2) (94.668, 49.33, 2), air at (-35.705, -44.805, 2) (-33.798, -47.798, 2) (-30.805, -49.705, 2) (99.705, -44.805, 2) (97.798, -47.798, 2) (94.805, -49.705, 2) (-35.705, 44.805, 2) (-33.798, 47.798, 2) (-30.805, 49.705, 2) (99.705, 44.805, 2) (97.798, 47.798, 2) (94.805, 49.705, 2) | The points lie 0.2 mm on either side of each round. |
+| points: corners of the cover | cover: material at (-35.33, -44.668, 17.5) (-33.515, -47.515, 17.5) (-30.668, -49.33, 17.5) (99.33, -44.668, 17.5) (97.515, -47.515, 17.5) (94.668, -49.33, 17.5) (-35.33, 44.668, 17.5) (-33.515, 47.515, 17.5) (-30.668, 49.33, 17.5) (99.33, 44.668, 17.5) (97.515, 47.515, 17.5) (94.668, 49.33, 17.5), air at (-35.705, -44.805, 17.5) (-33.798, -47.798, 17.5) (-30.805, -49.705, 17.5) (99.705, -44.805, 17.5) (97.798, -47.798, 17.5) (94.805, -49.705, 17.5) (-35.705, 44.805, 17.5) (-33.798, 47.798, 17.5) (-30.805, 49.705, 17.5) (99.705, 44.805, 17.5) (97.798, 47.798, 17.5) (94.805, 49.705, 17.5) | The points lie 0.2 mm on either side of each round. |
+| posts: posts | base: round posts along z at (0, 0, 4.2) (0, 0, 13.4) (50, 0, 4.2) (50, 0, 12.8), with only material 3.85 mm and only air 4.15 mm from the middle | The circles lie 0.15 mm on either side of the edge. Flat pieces cost up to 0.05 mm of that, so the edge is within 0.2 mm of its place all around. |
+| line: height of the crank post | base from 0, 0, -5 to 0, 0, 20: 13.6 material, after 5 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
+| line: height of the wheel post | base from 50, 0, -5 to 50, 0, 20: 13 material, after 5 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
+| line: base plate | base from 20, 30, -5 to 20, 30, 20: 4 material, after 5 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
+| posts: pillars | base: round posts along z at (-29, -43, 4.2) (-29, 43, 4.2) (93, -43, 4.2) (93, 43, 4.2) (-29, -43, 15.8) (-29, 43, 15.8) (93, -43, 15.8) (93, 43, 15.8), with only material 4.35 mm and only air 4.65 mm from the middle | The circles lie 0.15 mm on either side of the edge. Flat pieces cost up to 0.05 mm of that, so the edge is within 0.2 mm of its place all around. |
+| holes: screw holes of the pillars | base: round holes along z at (-29, -43, 6.2) (-29, 43, 6.2) (93, -43, 6.2) (93, 43, 6.2) (-29, -43, 11) (-29, 43, 11) (93, -43, 11) (93, 43, 11) (-29, -43, 15.8) (-29, 43, 15.8) (93, -43, 15.8) (93, 43, 15.8), with only air 1.3 mm and only material 1.6 mm from the middle | The circles lie 0.15 mm on either side of the edge. Flat pieces cost up to 0.05 mm of that, so the edge is within 0.2 mm of its place all around. |
+| line: screw hole depth at -29, -43 | base from -29, -43, -5 to -29, -43, 20: 6 material, after 5 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
+| line: screw hole depth at -29, 43 | base from -29, 43, -5 to -29, 43, 20: 6 material, after 5 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
+| line: screw hole depth at 93, -43 | base from 93, -43, -5 to 93, -43, 20: 6 material, after 5 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
+| line: screw hole depth at 93, 43 | base from 93, 43, -5 to 93, 43, 20: 6 material, after 5 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
+| holes: screw holes of the cover | cover: round holes along z at (-29, -43, 16.2) (-29, 43, 16.2) (93, -43, 16.2) (93, 43, 16.2) (-29, -43, 18.8) (-29, 43, 18.8) (93, -43, 18.8) (93, 43, 18.8), with only air 1.55 mm and only material 1.85 mm from the middle | The circles lie 0.15 mm on either side of the edge. Flat pieces cost up to 0.05 mm of that, so the edge is within 0.2 mm of its place all around. |
+| holes: hole for the hub | cover: round holes along z at (0, 0, 16.2) (0, 0, 18.8), with only air 7.25 mm and only material 7.55 mm from the middle | The circles lie 0.15 mm on either side of the edge. Flat pieces cost up to 0.05 mm of that, so the edge is within 0.2 mm of its place all around. |
+| line: window along x | cover from -55, 6, 17.5 to 120, 6, 17.5: 31.67 material, 8.66 air, 63.67 material, 11 air, 21 material, after 19 of air, within 0.15 | The line also crosses the round hole for the hub away from its middle, where flat pieces cost up to 0.06 mm on each side. |
+| line: window along y | cover from 73.5, -55, 17.5 to 73.5, 55, 17.5: 43 material, 14 air, 43 material, after 5 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
+| points: corners of the window | cover: material at (67.8, -7.2, 17.5) (79.2, 7.2, 17.5) (67.8, 7.2, 17.5) (79.2, -7.2, 17.5), air at (68.2, -6.8, 17.5) (78.8, 6.8, 17.5) (68.2, 6.8, 17.5) (78.8, -6.8, 17.5) | The points lie 0.2 mm on either side of each corner. |
+| posts: pin | crank: round posts along z at (-25, 0, 5) (-25, 0, 10.6), with only material 2.85 mm and only air 3.15 mm from the middle | The circles lie 0.15 mm on either side of the edge. Flat pieces cost up to 0.05 mm of that, so the edge is within 0.2 mm of its place all around. |
+| line: length of the pin | crank from -25, 0, 0 to -25, 0, 20: 10 material, after 4.8 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
+| holes: bore of the crank | crank: round holes along z at (0, 0, 4.6) (0, 0, 9) (0, 0, 13.8), with only air 4.05 mm and only material 4.35 mm from the middle | The circles lie 0.15 mm on either side of the edge. Flat pieces cost up to 0.05 mm of that, so the edge is within 0.2 mm of its place all around. |
+| line: end of the bore | crank from 0, 0, 0 to 0, 0, 30: 12 material, after 14 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
+| posts: hub | crank: round posts along z at (0, 0, 15) (0, 0, 19.8), with only material 6.85 mm and only air 7.15 mm from the middle | The circles lie 0.15 mm on either side of the edge. Flat pieces cost up to 0.05 mm of that, so the edge is within 0.2 mm of its place all around. |
+| points: lower end of the hub | crank: material at (0, 6.8, 11) (0, -6.8, 11) (6.8, 0, 11), air at (0, 7.2, 11) (0, -7.2, 11) (7.2, 0, 11) | The points lie 0.2 mm on either side of the round, beside the arm. |
+| line: arm | crank from -15, -10, 13 to -15, 10, 13: 10 material, after 5 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
+| points: round end of the arm | crank: material at (-26.242, 4.636, 13) (-28.394, 3.394, 13) (-29.8, 0, 13) (-28.394, -3.394, 13) (-26.242, -4.636, 13), air at (-26.346, 5.023, 13) (-28.677, 3.677, 13) (-30.2, 0, 13) (-28.677, -3.677, 13) (-26.346, -5.023, 13) | The points lie 0.2 mm on either side of the round. |
+| line: thickness of the arm | crank from -19.5, 0, 0 to -19.5, 0, 30: 4 material, after 10.8 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
+| line: flat sides of the hub | crank from -10, 0, 23 to 10, 0, 23: 10 material, after 5 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
+| line: hub across its flat sides | crank from 0, -10, 23 to 0, 10, 23: 14 material, after 3 of air, within 0.1 | The curve becomes flat pieces up to 0.05 mm inside or outside the true circle on each side, so 0.1 mm covers both sides. |
+| points: disk of the crank | crank: material at (0, -18.8, 7) (9.4, -16.281, 7) (16.281, -9.4, 7) (18.8, 0, 7) (16.281, 9.4, 7) (9.4, 16.281, 7) (0, 18.8, 7) (-7.963, -13.659, 7) (-6.344, -6.914, 7) (-5.8, 0, 7) (-6.344, 6.914, 7) (-7.963, 13.659, 7), air at (0, -19.2, 7) (9.6, -16.628, 7) (16.628, -9.6, 7) (19.2, 0, 7) (16.628, 9.6, 7) (9.6, 16.628, 7) (0, 19.2, 7) (-8.344, -13.535, 7) (-6.739, -6.852, 7) (-6.2, 0, 7) (-6.739, 6.852, 7) (-8.344, 13.535, 7) | The points lie 0.2 mm on either side of the round and of the hollow. |
+| gap: crank on its post | 0.12 to 0.25 mm between base and crank | The drawn gap is 0.2 mm. Flat pieces may cost 0.05 mm on each part. |
+| gap: wheel on its post | 0.12 to 0.25 mm between base and wheel | The drawn gap is 0.2 mm. Flat pieces may cost 0.05 mm on each part. |
+| gap: disk in a hollow | 0.3 to 0.45 mm between crank and wheel | The drawn gap is 0.4 mm. Flat pieces may cost 0.05 mm on each part. |
+| free: one turn of the crank | at least 0.08 mm between crank and wheel, base and crank, base and wheel, cover and crank, cover and wheel all the way | The wheel stands still for 240° of the turn, and moves by 60° while the pin is in a slot. The pin has 0.2 mm of room in the slot, less 0.05 mm for flat pieces on each part. |
+| sunk: one turn after everything has dropped | after wheel has sunk onto base, crank has sunk onto base or wheel along 0, 0, -1, no piece has to climb by more than 0.05 mm all the way | A loose piece lies on the next one, so gravity closes the gaps between them. It must not have to climb while the parts move. 0.05 mm covers flat pieces. |
+| blocked: wheel is held with the pin away | crank and wheel stop each other: 5° alone, -5° alone | The disk has 0.4 mm of room in the hollow, which lets the wheel turn by about 1.5°. |
+| blocked: wheel is held just after its step | crank and wheel stop each other: 5° alone, -5° alone | The disk has 0.4 mm of room in the hollow, which lets the wheel turn by about 1.5°. |
+| blocked: wheel is held just before its step | crank and wheel stop each other: 5° alone, -5° alone | The disk has 0.4 mm of room in the hollow, which lets the wheel turn by about 1.5°. |
+| blocked: pin moves the wheel | crank and wheel stop each other: 15° alone | The pin has 0.2 mm of room in its slot. |
+| overhang: base | at most 5 mm² of base hangs more than 50° from upright | Everything rises straight up from the bed. 5 mm² covers slivers in the mesh. |
+| overhang: wheel | at most 5 mm² of wheel hangs more than 50° from upright | Everything rises straight up from the bed. 5 mm² covers slivers in the mesh. |
+| overhang: cover | at most 5 mm² of cover hangs more than 50° from upright | Everything rises straight up from the bed. 5 mm² covers slivers in the mesh. |
+| starts: base | no layer of base starts in the air | Every layer needs something below it. A place that starts in the air can be too small for the overhang to notice, and still fails. Undersides that lean by less than 10° may reach 1 mm beyond the layer below. |
+| starts: wheel | no layer of wheel starts in the air | Every layer needs something below it. A place that starts in the air can be too small for the overhang to notice, and still fails. Undersides that lean by less than 10° may reach 1 mm beyond the layer below. |
+| starts: cover | no layer of cover starts in the air | Every layer needs something below it. A place that starts in the air can be too small for the overhang to notice, and still fails. Undersides that lean by less than 10° may reach 1 mm beyond the layer below. |
+
+</details>
+
+### Push button with a printed spring
+
+`spring-button`
+
+A large push button for a game controller at home. A cone-shaped spring, printed too, lifts the button up again. The spring starts and ends almost flat so that it stands well, and is steepest in the middle.
+
+- Base: round plate 54 mm across and 4 mm thick. On it stand a post in the middle, 10 mm across, up to z = 14, and a ring that keeps the spring in place, 31.2 mm across inside and 35 mm outside, up to z = 6
+- Four screw holes 3.4 mm across through the base, with room below for heads 6.8 mm across: the holes widen at 45° to 6.8 mm at the underside
+- Spring: the wire is 2 x 2 mm. Wherever an upright plane through the axis cuts it, the cut is an upright square
+- Seen from above, the middle of the wire runs counterclockwise around the axis as it climbs, 4 turns in all. Its distance from the axis shrinks evenly with the angle, from 14 mm at the bottom to 8 mm at the top
+- Climb of the wire, as the height that a whole turn would gain: it grows evenly with the angle from 0 to 8 mm in the first one and a half turns, stays at 8 mm for one turn, and goes evenly back to 0 in the last one and a half turns
+- Both ends of the spring are cut flat: the lowest 0.4 mm and the highest 0.4 mm of the wire are taken off
+- Button: a flange 36 mm across from z = 25.4 to 28.4, above it a stem 26 mm across up to z = 41.6 whose top edge is rounded with a 3 mm radius, and below the flange a round peg 13 mm across that reaches down to z = 22 into the spring
+- Housing: a round block 54 mm across from z = 4 to 31.6, with a round room 37 mm across from below up to z = 28.6, and from there a hole 26.6 mm across through the top
+- Four screw holes 2.9 mm across from below into the housing, 10 mm deep with a flat end, above the ones in the base. All eight holes are 22.75 mm from the axis, at 45° to x and y
+
+**Placement.** As built together, with the axis of all pieces along z through x = y = 0 and the underside of the base at z = 0. The spring reaches from z = 4.1 to 25.3, and the lower end of its wire lies at +x.
+
+**What it does.** The button goes down by 8 mm until it meets the post, and cannot come out of the housing.
+
+**Deliver.** A folder with `base.stl`, `spring.stl`, `button.stl`, `housing.stl`, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
+
+**Printing.** `base` prints as placed, without supports. `spring` prints as placed, with supports between its turns. `button` prints as placed, with supports under the flange. `housing` prints with -z up, without supports.
+
+<details><summary>48 facts</summary>
+
+| Fact | Wanted | Why these numbers |
+| --- | --- | --- |
+| bodies: base | 1 separate body in base | A count has no tolerance. |
+| bodies: spring | 1 separate body in spring | A count has no tolerance. |
+| bodies: button | 1 separate body in button | A count has no tolerance. |
+| bodies: housing | 1 separate body in housing | A count has no tolerance. |
+| tunnels: base | 4 ways through base | A count has no tolerance. |
+| tunnels: spring | 0 ways through spring | A count has no tolerance. |
+| tunnels: button | 0 ways through button | A count has no tolerance. |
+| tunnels: housing | 1 way through housing | A count has no tolerance. |
+| bounds: base | base from -27, -27, 0 to 27, 27, 14 within 0.1 | The curve becomes flat pieces up to 0.05 mm inside or outside the true circle on each side, so 0.1 mm covers both sides. |
+| bounds: spring | spring from -14.25, -13.88, 4.1 to 15, 14.63, 25.3 within 0.1 | The curve becomes flat pieces up to 0.05 mm inside or outside the true circle on each side, so 0.1 mm covers both sides. |
+| bounds: button | button from -18, -18, 22 to 18, 18, 41.6 within 0.1 | The curve becomes flat pieces up to 0.05 mm inside or outside the true circle on each side, so 0.1 mm covers both sides. |
+| bounds: housing | housing from -27, -27, 4 to 27, 27, 31.6 within 0.1 | The curve becomes flat pieces up to 0.05 mm inside or outside the true circle on each side, so 0.1 mm covers both sides. |
+| volume: base | base of 10013 to 10215 mm³ | 1% covers curves cut into flat pieces. It is less than the smallest feature that this fact has to notice, or another fact counts that feature. |
+| volume: spring | spring of 1067 to 1088 mm³ | 1% covers curves cut into flat pieces. It is less than the smallest feature that this fact has to notice, or another fact counts that feature. |
+| volume: button | button of 10260 to 10467 mm³ | 1% covers curves cut into flat pieces. It is less than the smallest feature that this fact has to notice, or another fact counts that feature. |
+| volume: housing | housing of 34480 to 35177 mm³ | 1% covers curves cut into flat pieces. It is less than the smallest feature that this fact has to notice, or another fact counts that feature. |
+| points: wire of the spring | spring: material at (11.205, 8.141, 4.727) (11.852, 8.611, 5.527) (10.558, 7.671, 5.527) (4.234, 13.029, 4.807) (4.481, 13.79, 5.607) (3.986, 12.269, 5.607) (-4.187, 12.887, 4.94) (-4.434, 13.648, 5.74) (-3.94, 12.126, 5.74) (-10.841, 7.876, 5.127) (-11.488, 8.347, 5.927) (-11.488, 8.347, 4.327) and 171 more like them, air at (12.176, 8.846, 4.727) (10.234, 7.435, 4.727) (11.205, 8.141, 5.927) (12.176, 8.846, 5.527) (10.234, 7.435, 5.527) (4.604, 14.171, 4.807) (3.863, 11.888, 4.807) (4.234, 13.029, 6.007) (4.604, 14.171, 5.607) (3.863, 11.888, 5.607) (-4.558, 14.028, 4.94) (-3.816, 11.746, 4.94) and 278 more like them | Every tenth of a turn, the points lie 0.2 mm on either side of the four sides of the square. |
+| points: ends of the wire | spring: material at (13.986, 0.44, 4.7) (8.004, -0.252, 24.7), air at (14.001, -0.44, 4.7) (7.989, 0.251, 24.7) | The points lie 0.4 mm and 0.25 mm on either side of each end, along the wire. |
+| posts: post | base: round posts along z at (0, 0, 4.2) (0, 0, 13.8), with only material 4.85 mm and only air 5.15 mm from the middle | The circles lie 0.15 mm on either side of the edge. Flat pieces cost up to 0.05 mm of that, so the edge is within 0.2 mm of its place all around. |
+| posts: ring | base: round posts along z at (0, 0, 4.2) (0, 0, 5.8), with only material 17.35 mm and only air 17.65 mm from the middle | The circles lie 0.15 mm on either side of the edge. Flat pieces cost up to 0.05 mm of that, so the edge is within 0.2 mm of its place all around. |
+| line: inside of the ring | base from -30, 0, 5 to 30, 0, 5: 1.9 material, 10.6 air, 10 material, 10.6 air, 1.9 material, after 12.5 of air, within 0.1 | The curve becomes flat pieces up to 0.05 mm inside or outside the true circle on each side, so 0.1 mm covers both sides. |
+| line: height of the ring | base from 16.5, 0, -5 to 16.5, 0, 20: 6 material, after 5 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
+| line: base plate | base from 10, 0, -5 to 10, 0, 20: 4 material, after 5 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
+| holes: screw holes of the base | base: round holes along z at (16.087, 16.087, 1.9) (-16.087, 16.087, 1.9) (-16.087, -16.087, 1.9) (16.087, -16.087, 1.9) (16.087, 16.087, 3.8) (-16.087, 16.087, 3.8) (-16.087, -16.087, 3.8) (16.087, -16.087, 3.8), with only air 1.55 mm and only material 1.85 mm from the middle | The circles lie 0.15 mm on either side of the edge. Flat pieces cost up to 0.05 mm of that, so the edge is within 0.2 mm of its place all around. |
+| holes: room for screw heads | base: round holes along z at (16.087, 16.087, 0.5) (-16.087, 16.087, 0.5) (-16.087, -16.087, 0.5) (16.087, -16.087, 0.5), with only air 2.75 mm and only material 3.05 mm from the middle | The circles lie 0.15 mm on either side of the edge. Flat pieces cost up to 0.05 mm of that, so the edge is within 0.2 mm of its place all around. |
+| holes: wide end of the room for screw heads | base: round holes along z at (16.087, 16.087, 0.1) (-16.087, 16.087, 0.1) (-16.087, -16.087, 0.1) (16.087, -16.087, 0.1), with only air 3.15 mm and only material 3.45 mm from the middle | The circles lie 0.15 mm on either side of the edge. Flat pieces cost up to 0.05 mm of that, so the edge is within 0.2 mm of its place all around. |
+| posts: peg | button: round posts along z at (0, 0, 22.2) (0, 0, 25.2), with only material 6.35 mm and only air 6.65 mm from the middle | The circles lie 0.15 mm on either side of the edge. Flat pieces cost up to 0.05 mm of that, so the edge is within 0.2 mm of its place all around. |
+| posts: flange | button: round posts along z at (0, 0, 25.6) (0, 0, 28.2), with only material 17.85 mm and only air 18.15 mm from the middle | The circles lie 0.15 mm on either side of the edge. Flat pieces cost up to 0.05 mm of that, so the edge is within 0.2 mm of its place all around. |
+| posts: stem | button: round posts along z at (0, 0, 28.6) (0, 0, 38.4), with only material 12.85 mm and only air 13.15 mm from the middle | The circles lie 0.15 mm on either side of the edge. Flat pieces cost up to 0.05 mm of that, so the edge is within 0.2 mm of its place all around. |
+| line: flange under its rim | button from 15.5, 0, 10 to 15.5, 0, 50: 3 material, after 15.4 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
+| points: rounded edge | button: material at (12.425, 0, 40) (0, 12.425, 40) (-12.425, 0, 40) (0, -12.425, 40) (11.4, 0, 41.025) (0, 11.4, 41.025) (-11.4, 0, 41.025) (0, -11.4, 41.025), air at (12.771, 0, 40.2) (0, 12.771, 40.2) (-12.771, 0, 40.2) (0, -12.771, 40.2) (11.6, 0, 41.371) (0, 11.6, 41.371) (-11.6, 0, 41.371) (0, -11.6, 41.371) | The points lie 0.2 mm on either side of the round. |
+| holes: room in the housing | housing: round holes along z at (0, 0, 4.2) (0, 0, 28.4), with only air 18.35 mm and only material 18.65 mm from the middle | The circles lie 0.15 mm on either side of the edge. Flat pieces cost up to 0.05 mm of that, so the edge is within 0.2 mm of its place all around. |
+| holes: hole for the stem | housing: round holes along z at (0, 0, 28.8) (0, 0, 31.4), with only air 13.15 mm and only material 13.45 mm from the middle | The circles lie 0.15 mm on either side of the edge. Flat pieces cost up to 0.05 mm of that, so the edge is within 0.2 mm of its place all around. |
+| line: top of the housing | housing from 16, 0, 0 to 16, 0, 40: 3 material, after 28.6 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
+| holes: screw holes of the housing | housing: round holes along z at (16.087, 16.087, 4.2) (-16.087, 16.087, 4.2) (-16.087, -16.087, 4.2) (16.087, -16.087, 4.2) (16.087, 16.087, 9) (-16.087, 16.087, 9) (-16.087, -16.087, 9) (16.087, -16.087, 9) (16.087, 16.087, 13.8) (-16.087, 16.087, 13.8) (-16.087, -16.087, 13.8) (16.087, -16.087, 13.8), with only air 1.3 mm and only material 1.6 mm from the middle | The circles lie 0.15 mm on either side of the edge. Flat pieces cost up to 0.05 mm of that, so the edge is within 0.2 mm of its place all around. |
+| line: depth of screw hole 1 | housing from 16.087, 16.087, 0 to 16.087, 16.087, 40: 17.6 material, after 14 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
+| line: depth of screw hole 2 | housing from -16.087, 16.087, 0 to -16.087, 16.087, 40: 17.6 material, after 14 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
+| line: depth of screw hole 3 | housing from -16.087, -16.087, 0 to -16.087, -16.087, 40: 17.6 material, after 14 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
+| line: depth of screw hole 4 | housing from 16.087, -16.087, 0 to 16.087, -16.087, 40: 17.6 material, after 14 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
+| gap: spring on the base | 0.05 to 0.15 mm between spring and base | The drawn gap is 0.1 mm. Flat faces cost nothing. |
+| gap: spring under the button | 0.05 to 0.15 mm between spring and button | The drawn gap is 0.1 mm. Flat faces cost nothing. |
+| free: button goes down | at least 0.08 mm between button and housing, button and base all the way | The button has 8 mm to the post. At 7.9 mm it still has 0.1 mm, and flat faces cost nothing. |
+| blocked: post stops the button | button and base stop each other: 8.2 mm down | The peg meets the post after 8 mm. |
+| blocked: button stays in | button and housing stop each other: 0.5 mm up | The flange has 0.2 mm of room under the top of the housing. |
+| overhang: base | at most 5 mm² of base hangs more than 50° from upright | The room for screw heads widens at 45°, and everything else rises straight up. 5 mm² covers slivers in the mesh. |
+| overhang: housing | at most 5 mm² of housing hangs more than 50° from upright | Upside down, everything rises straight up from the bed. 5 mm² covers slivers in the mesh. |
+| starts: base | no layer of base starts in the air | Every layer needs something below it. A place that starts in the air can be too small for the overhang to notice, and still fails. Undersides that lean by less than 10° may reach 1 mm beyond the layer below. |
+| starts: housing | no layer of housing starts in the air | Every layer needs something below it. A place that starts in the air can be too small for the overhang to notice, and still fails. Undersides that lean by less than 10° may reach 1 mm beyond the layer below. |
+
+</details>
+
+### Worm gearbox for a turntable
+
+`worm-box`
+
+A small gearbox that turns a turntable slowly: a worm drives a wheel with 24 teeth. Both run in ball bearings that I have bought. The box comes apart through the middle, so that everything can be laid in, and four M4 screws hold it together.
+
+- Box 64 x 90 x 32 mm, upright edges with a 6 mm radius, split level at half its height
+- Bearings: size 608, 22 mm across outside, 8 mm inside and 7 mm wide. Their seats are 22.2 mm across. The seats of the wheel's bearings are 7 mm deep and those of the worm's bearings 7.2 mm long
+- The axes are 34 mm apart. The worm lies level in the split, and the wheel turns around an upright axis
+- Worm: one right-hand thread that moves 6.283 mm per turn, 24 mm across outside and 15 mm across at its bottom, from x = -18 to 18, ends cut flat. A cut along its axis shows straight sides that lean by 20°, and the thread is 2.94 mm wide halfway between, at 20 mm across
+- Shaft of the worm, in one piece with it: 11 mm across from the thread to x = -22 and 22, and 7.9 mm from there to x = -29 and 50. From x = 36 on, a flat 3 mm from its axis faces away from the wheel
+- Wheel: involute teeth with module 2 and a pressure angle of 20° in its flat plane, 52 mm across outside and 43 mm at the bottom of the teeth, 10 mm wide from z = 11 to 21. Each tooth is 2.94 mm wide along the circle of 48 mm across. The teeth are right-handed and lean by 5.71° there, just as the thread climbs
+- Shaft of the wheel, in one piece with it: 11 mm across from z = 10 to 22, and 7.9 mm from there down to z = 3.5 and up to z = 45. From z = 33 on, a flat 3 mm from its axis faces +y
+- Room in the box for the wheel: 55 mm across, from z = 3 to 29. In it, a ring 28 mm across around each bearing of the wheel, as tall as the bearing
+- Room for the worm: 26 mm across from x = -19 to 19, and 13 mm across from there to the bearings
+- The worm's shaft leaves the box at +x, and the wheel's shaft at the top, both through holes 9 mm across. The other ends are closed
+- Four screw holes 4.4 mm across straight through the box, 6 mm from the edges at the sides, and 6.5 mm from the front edge and 6 mm from the rear one. From below, six-sided pockets for M4 nuts, 7.2 mm between flat sides and 3.4 mm deep. From above, round room for the screw heads, 8 mm across and 4.4 mm deep
+
+**Placement.** As built together, with the wheel in the spaces of the thread. The wheel turns around z through x = y = 0, and the worm around the line along x through y = -34 and z = 16. The box stands on z = 0 and reaches from x = -32 to 32 and from y = -58 to 32.
+
+**What it does.** One turn of the worm moves the wheel by one tooth, and the wheel cannot turn the worm. Both turn without rubbing.
+
+**Deliver.** A folder with `bottom.stl`, `top.stl`, `worm.stl`, `wheel.stl`, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
+
+**Printing.** `bottom` prints as placed, without supports. `top` prints with -z up, without supports. `worm` prints as placed, with supports under the thread and the shaft. `wheel` prints as placed, with supports under the teeth.
+
+<details><summary>65 facts</summary>
+
+| Fact | Wanted | Why these numbers |
+| --- | --- | --- |
+| bodies: bottom | 1 separate body in bottom | A count has no tolerance. |
+| bodies: top | 1 separate body in top | A count has no tolerance. |
+| bodies: worm | 1 separate body in worm | A count has no tolerance. |
+| bodies: wheel | 1 separate body in wheel | A count has no tolerance. |
+| tunnels: bottom | 4 ways through bottom | The four screw holes. The way of the worm's shaft is open toward the other half. |
+| tunnels: top | 5 ways through top | The four screw holes and the way out of the wheel's shaft. |
+| tunnels: worm | 0 ways through worm | A count has no tolerance. |
+| tunnels: wheel | 0 ways through wheel | A count has no tolerance. |
+| bounds: bottom | bottom from -32, -58, 0 to 32, 32, 16 within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
+| bounds: top | top from -32, -58, 16 to 32, 32, 32 within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
+| bounds: worm | worm from -29, -46, 4 to 50, -22, 28 within 0.1 | The curve becomes flat pieces up to 0.05 mm inside or outside the true circle on each side, so 0.1 mm covers both sides. |
+| bounds: wheel | wheel from -26, -26, 3.5 to 26, 26, 45 within 0.2 | No tooth has to point along x or y. The tip of the nearest one is then up to 0.1 mm short, and flat pieces may cost 0.05 mm. |
+| volume: bottom | bottom of 48337 to 49314 mm³ | 1% covers curves cut into flat pieces. It is less than the smallest feature that this fact has to notice, or another fact counts that feature. |
+| volume: top | top of 47936 to 48904 mm³ | 1% covers curves cut into flat pieces. It is less than the smallest feature that this fact has to notice, or another fact counts that feature. |
+| volume: worm | worm of 13390 to 13661 mm³ | 1% covers curves cut into flat pieces. It is less than the smallest feature that this fact has to notice, or another fact counts that feature. |
+| volume: wheel | wheel of 18945 to 19328 mm³ | 1% covers curves cut into flat pieces. It is less than the smallest feature that this fact has to notice, or another fact counts that feature. |
+| thread: worm at 8.5 mm | worm: a right-hand ridge that rises 6.283 mm per turn and is 4.034 mm wide at 8.5 mm from the line along x through 0, -34, 16, both within 0.2. It lies between -18 and 18 on it, and climbs at least 31.766 mm without a break | Flat pieces cost up to 0.06 mm on each slanted side. The rest allows for a ridge that is not quite even. Its ends do not count, since they may run out. |
+| thread: worm at 10 mm | worm: a right-hand ridge that rises 6.283 mm per turn and is 2.942 mm wide at 10 mm from the line along x through 0, -34, 16, both within 0.2. It lies between -18 and 18 on it, and climbs at least 32.858 mm without a break | Flat pieces cost up to 0.06 mm on each slanted side. The rest allows for a ridge that is not quite even. Its ends do not count, since they may run out. |
+| thread: worm at 11.5 mm | worm: a right-hand ridge that rises 6.283 mm per turn and is 1.85 mm wide at 11.5 mm from the line along x through 0, -34, 16, both within 0.2. It lies between -18 and 18 on it, and climbs at least 33.95 mm without a break | Flat pieces cost up to 0.06 mm on each slanted side. The rest allows for a ridge that is not quite even. Its ends do not count, since they may run out. |
+| points: bottom of the thread | worm: material at (-17, -26.949, 17.889) (-17, -28.838, 21.162) (-17, -32.111, 23.051) (-17, -34, 23.3) (-17, -35.889, 23.051) (-17, -39.162, 21.162) (-17, -41.051, 17.889) (-15.5, -26.949, 17.889) (-15.5, -28.838, 21.162) (-15.5, -32.111, 23.051) (-15.5, -34, 23.3) (-15.5, -35.889, 23.051) and 65 more like them | The points lie 0.2 mm inside the core. |
+| posts: shaft of the worm | worm: round posts along x at (-28.8, -34, 16) (-22.2, -34, 16) (22.2, -34, 16) (35.8, -34, 16), with only material 3.8 mm and only air 4.1 mm from the middle | The circles lie 0.15 mm on either side of the edge. Flat pieces cost up to 0.05 mm of that, so the edge is within 0.2 mm of its place all around. |
+| posts: shoulders of the worm | worm: round posts along x at (-21.8, -34, 16) (-18.2, -34, 16) (18.2, -34, 16) (21.8, -34, 16), with only material 5.35 mm and only air 5.65 mm from the middle | The circles lie 0.15 mm on either side of the edge. Flat pieces cost up to 0.05 mm of that, so the edge is within 0.2 mm of its place all around. |
+| line: flat of the worm at x = 36.2 | worm from 36.2, -50, 16 to 36.2, -20, 16: 6.95 material, after 13 of air, within 0.1 | The curve becomes flat pieces up to 0.05 mm inside or outside the true circle on each side, so 0.1 mm covers both sides. |
+| line: flat of the worm at x = 49.8 | worm from 49.8, -50, 16 to 49.8, -20, 16: 6.95 material, after 13 of air, within 0.1 | The curve becomes flat pieces up to 0.05 mm inside or outside the true circle on each side, so 0.1 mm covers both sides. |
+| teeth: wheel | wheel: 24 evenly spaced teeth, open between them at 21.75 mm, 8.642° wide at 22.75 mm, 7.023° wide at 24 mm, 3.902° wide at 25.5 mm from the middle, turned by 0, 1.146, 2.292° at heights of 11.2, 16, 20.8, within 0.16 mm | Flat pieces cost up to 0.053 mm along the circle on each flank, so a tooth may be 0.11 mm wider or narrower. The teeth may point in any direction, and one of them sets the place of the others. The roots may be rounded, so near them only the gaps count. |
+| posts: shaft of the wheel | wheel: round posts along z at (0, 0, 3.7) (0, 0, 9.8) (0, 0, 22.2) (0, 0, 32.8), with only material 3.8 mm and only air 4.1 mm from the middle | The circles lie 0.15 mm on either side of the edge. Flat pieces cost up to 0.05 mm of that, so the edge is within 0.2 mm of its place all around. |
+| posts: shoulders of the wheel | wheel: round posts along z at (0, 0, 10.2) (0, 0, 10.8) (0, 0, 21.2) (0, 0, 21.8), with only material 5.35 mm and only air 5.65 mm from the middle | The circles lie 0.15 mm on either side of the edge. Flat pieces cost up to 0.05 mm of that, so the edge is within 0.2 mm of its place all around. |
+| line: flat of the wheel at z = 33.2 | wheel from 0, -20, 33.2 to 0, 20, 33.2: 6.95 material, after 16.05 of air, within 0.1 | The curve becomes flat pieces up to 0.05 mm inside or outside the true circle on each side, so 0.1 mm covers both sides. |
+| line: flat of the wheel at z = 44.8 | wheel from 0, -20, 44.8 to 0, 20, 44.8: 6.95 material, after 16.05 of air, within 0.1 | The curve becomes flat pieces up to 0.05 mm inside or outside the true circle on each side, so 0.1 mm covers both sides. |
+| points: upright edges of the bottom half | bottom: material at (-31.45, -53.984, 15) (-30.101, -56.101, 15) (-27.984, -57.45, 15) (31.45, -53.984, 15) (30.101, -56.101, 15) (27.984, -57.45, 15) (-31.45, 27.984, 15) (-30.101, 30.101, 15) (-27.984, 31.45, 15) (31.45, 27.984, 15) (30.101, 30.101, 15) (27.984, 31.45, 15) and 12 more like them, air at (-31.826, -54.121, 15) (-30.384, -56.384, 15) (-28.121, -57.826, 15) (31.826, -54.121, 15) (30.384, -56.384, 15) (28.121, -57.826, 15) (-31.826, 28.121, 15) (-30.384, 30.384, 15) (-28.121, 31.826, 15) (31.826, 28.121, 15) (30.384, 30.384, 15) (28.121, 31.826, 15) and 12 more like them | The points lie 0.2 mm on either side of each round. |
+| points: seats for the worm's bearings of the bottom half | bottom: material at (-28.9, -23.085, 13.075) (-28.9, -26.01, 8.01) (-28.9, -31.075, 5.085) (-28.9, -34, 4.7) (-28.9, -36.925, 5.085) (-28.9, -41.99, 8.01) (-28.9, -44.915, 13.075) (-22.1, -23.085, 13.075) (-22.1, -26.01, 8.01) (-22.1, -31.075, 5.085) (-22.1, -34, 4.7) (-22.1, -36.925, 5.085) and 16 more like them, air at (-28.9, -23.471, 13.179) (-28.9, -26.293, 8.293) (-28.9, -31.179, 5.471) (-28.9, -34, 5.1) (-28.9, -36.821, 5.471) (-28.9, -41.707, 8.293) (-28.9, -44.529, 13.179) (-22.1, -23.471, 13.179) (-22.1, -26.293, 8.293) (-22.1, -31.179, 5.471) (-22.1, -34, 5.1) (-22.1, -36.821, 5.471) and 16 more like them | The points lie 0.2 mm on either side of the round. |
+| points: room for the worm of the bottom half | bottom: material at (-18.8, -21.25, 12.584) (-18.8, -24.666, 6.666) (-18.8, -30.584, 3.25) (-18.8, -34, 2.8) (-18.8, -37.416, 3.25) (-18.8, -43.334, 6.666) (-18.8, -46.75, 12.584) (-9, -30.584, 3.25) (-9, -34, 2.8) (-9, -37.416, 3.25) (-9, -43.334, 6.666) (-9, -46.75, 12.584) and 17 more like them, air at (-18.8, -21.636, 12.687) (-18.8, -24.949, 6.949) (-18.8, -30.687, 3.636) (-18.8, -34, 3.2) (-18.8, -37.313, 3.636) (-18.8, -43.051, 6.949) (-18.8, -46.364, 12.687) (-9, -21.636, 12.687) (-9, -24.949, 6.949) (-9, -30.687, 3.636) (-9, -34, 3.2) (-9, -37.313, 3.636) and 23 more like them | The points lie 0.2 mm on either side of the round. |
+| points: way of the worm's shaft of the bottom half | bottom: material at (29.3, -29.46, 14.784) (29.3, -30.677, 12.677) (29.3, -32.784, 11.46) (29.3, -34, 11.3) (29.3, -35.216, 11.46) (29.3, -37.323, 12.677) (29.3, -38.54, 14.784) (31.8, -29.46, 14.784) (31.8, -30.677, 12.677) (31.8, -32.784, 11.46) (31.8, -34, 11.3) (31.8, -35.216, 11.46) and 2 more like them, air at (29.3, -29.847, 14.887) (29.3, -30.959, 12.959) (29.3, -32.887, 11.847) (29.3, -34, 11.7) (29.3, -35.113, 11.847) (29.3, -37.041, 12.959) (29.3, -38.153, 14.887) (31.8, -29.847, 14.887) (31.8, -30.959, 12.959) (31.8, -32.887, 11.847) (31.8, -34, 11.7) (31.8, -35.113, 11.847) and 2 more like them | The points lie 0.2 mm on either side of the round. |
+| points: ways from the worm to its bearings in the bottom half | bottom: material at (-21.7, -27.528, 14.266) (-21.7, -29.262, 11.262) (-21.7, -32.266, 9.528) (-21.7, -34, 9.3) (-21.7, -35.734, 9.528) (-21.7, -38.738, 11.262) (-21.7, -40.472, 14.266) (-19.3, -27.528, 14.266) (-19.3, -29.262, 11.262) (-19.3, -32.266, 9.528) (-19.3, -34, 9.3) (-19.3, -35.734, 9.528) and 18 more like them, air at (-21.7, -27.915, 14.369) (-21.7, -29.545, 11.545) (-21.7, -32.369, 9.915) (-21.7, -34, 9.7) (-21.7, -35.631, 9.915) (-21.7, -38.455, 11.545) (-21.7, -40.085, 14.369) (-19.3, -27.915, 14.369) (-19.3, -29.545, 11.545) (-19.3, -32.369, 9.915) (-19.3, -34, 9.7) (-19.3, -35.631, 9.915) and 18 more like them | The points lie 0.2 mm on either side of the round, and of the end of the room for the worm. |
+| points: length of the worm's seats in the bottom half | bottom: material at (-21.7, -34, 7) (21.7, -34, 7) (-29.3, -34, 7) (29.3, -34, 7), air at (-22.1, -34, 7) (22.1, -34, 7) (-28.9, -34, 7) (28.9, -34, 7) | The points lie 0.2 mm on either side of the ends. |
+| holes: seat for the wheel's bearing in the bottom half | bottom: round holes along z at (0, 0, 9.8) (0, 0, 3.2), with only air 10.95 mm and only material 11.25 mm from the middle | The circles lie 0.15 mm on either side of the edge. Flat pieces cost up to 0.05 mm of that, so the edge is within 0.2 mm of its place all around. |
+| points: ring around the wheel's bearing in the bottom half | bottom: material at (13.8, 0, 9.8) (6.9, 11.951, 9.8) (-6.9, 11.951, 9.8) (-13.8, 0, 9.8) (-6.9, -11.951, 9.8) (6.9, -11.951, 9.8), air at (14.2, 0, 3.2) (12.5, 0, 10.2) (7.1, 12.298, 3.2) (6.25, 10.825, 10.2) (-7.1, 12.298, 3.2) (-6.25, 10.825, 10.2) (-14.2, 0, 3.2) (-12.5, 0, 10.2) (-7.1, -12.298, 3.2) (-6.25, -10.825, 10.2) (7.1, -12.298, 3.2) (6.25, -10.825, 10.2) | The points lie 0.2 mm on either side of the ring and of its end. |
+| points: room for the wheel in the bottom half | bottom: material at (27.7, 0, 8) (23.989, 13.85, 8) (13.85, 23.989, 8) (0, 27.7, 8) (-13.85, 23.989, 8) (-23.989, 13.85, 8) (-27.7, 0, 8), air at (27.3, 0, 8) (23.642, 13.65, 8) (13.65, 23.642, 8) (0, 27.3, 8) (-13.65, 23.642, 8) (-23.642, 13.65, 8) (-27.3, 0, 8) | The points lie 0.2 mm on either side of the round. |
+| line: end of the wheel's room in the bottom half | bottom from 0, 20, -10 to 0, 20, 42: 3 material, after 10 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
+| holes: screw holes of the bottom half | bottom: round holes along z at (-26, -51.5, 3.6) (26, -51.5, 3.6) (-26, 26, 3.6) (26, 26, 3.6) (-26, -51.5, 15.8) (26, -51.5, 15.8) (-26, 26, 15.8) (26, 26, 15.8), with only air 2.05 mm and only material 2.35 mm from the middle | The circles lie 0.15 mm on either side of the edge. Flat pieces cost up to 0.05 mm of that, so the edge is within 0.2 mm of its place all around. |
+| points: upright edges of the top half | top: material at (-31.45, -53.984, 17) (-30.101, -56.101, 17) (-27.984, -57.45, 17) (31.45, -53.984, 17) (30.101, -56.101, 17) (27.984, -57.45, 17) (-31.45, 27.984, 17) (-30.101, 30.101, 17) (-27.984, 31.45, 17) (31.45, 27.984, 17) (30.101, 30.101, 17) (27.984, 31.45, 17) and 12 more like them, air at (-31.826, -54.121, 17) (-30.384, -56.384, 17) (-28.121, -57.826, 17) (31.826, -54.121, 17) (30.384, -56.384, 17) (28.121, -57.826, 17) (-31.826, 28.121, 17) (-30.384, 30.384, 17) (-28.121, 31.826, 17) (31.826, 28.121, 17) (30.384, 30.384, 17) (28.121, 31.826, 17) and 12 more like them | The points lie 0.2 mm on either side of each round. |
+| points: seats for the worm's bearings of the top half | top: material at (-28.9, -23.085, 18.925) (-28.9, -26.01, 23.99) (-28.9, -31.075, 26.915) (-28.9, -34, 27.3) (-28.9, -36.925, 26.915) (-28.9, -41.99, 23.99) (-28.9, -44.915, 18.925) (-22.1, -23.085, 18.925) (-22.1, -26.01, 23.99) (-22.1, -31.075, 26.915) (-22.1, -34, 27.3) (-22.1, -36.925, 26.915) and 16 more like them, air at (-28.9, -23.471, 18.821) (-28.9, -26.293, 23.707) (-28.9, -31.179, 26.529) (-28.9, -34, 26.9) (-28.9, -36.821, 26.529) (-28.9, -41.707, 23.707) (-28.9, -44.529, 18.821) (-22.1, -23.471, 18.821) (-22.1, -26.293, 23.707) (-22.1, -31.179, 26.529) (-22.1, -34, 26.9) (-22.1, -36.821, 26.529) and 16 more like them | The points lie 0.2 mm on either side of the round. |
+| points: room for the worm of the top half | top: material at (-18.8, -21.25, 19.416) (-18.8, -24.666, 25.334) (-18.8, -30.584, 28.75) (-18.8, -34, 29.2) (-18.8, -37.416, 28.75) (-18.8, -43.334, 25.334) (-18.8, -46.75, 19.416) (-9, -30.584, 28.75) (-9, -34, 29.2) (-9, -37.416, 28.75) (-9, -43.334, 25.334) (-9, -46.75, 19.416) and 17 more like them, air at (-18.8, -21.636, 19.313) (-18.8, -24.949, 25.051) (-18.8, -30.687, 28.364) (-18.8, -34, 28.8) (-18.8, -37.313, 28.364) (-18.8, -43.051, 25.051) (-18.8, -46.364, 19.313) (-9, -21.636, 19.313) (-9, -24.949, 25.051) (-9, -30.687, 28.364) (-9, -34, 28.8) (-9, -37.313, 28.364) and 23 more like them | The points lie 0.2 mm on either side of the round. |
+| points: way of the worm's shaft of the top half | top: material at (29.3, -29.46, 17.216) (29.3, -30.677, 19.323) (29.3, -32.784, 20.54) (29.3, -34, 20.7) (29.3, -35.216, 20.54) (29.3, -37.323, 19.323) (29.3, -38.54, 17.216) (31.8, -29.46, 17.216) (31.8, -30.677, 19.323) (31.8, -32.784, 20.54) (31.8, -34, 20.7) (31.8, -35.216, 20.54) and 2 more like them, air at (29.3, -29.847, 17.113) (29.3, -30.959, 19.041) (29.3, -32.887, 20.153) (29.3, -34, 20.3) (29.3, -35.113, 20.153) (29.3, -37.041, 19.041) (29.3, -38.153, 17.113) (31.8, -29.847, 17.113) (31.8, -30.959, 19.041) (31.8, -32.887, 20.153) (31.8, -34, 20.3) (31.8, -35.113, 20.153) and 2 more like them | The points lie 0.2 mm on either side of the round. |
+| points: ways from the worm to its bearings in the top half | top: material at (-21.7, -27.528, 17.734) (-21.7, -29.262, 20.738) (-21.7, -32.266, 22.472) (-21.7, -34, 22.7) (-21.7, -35.734, 22.472) (-21.7, -38.738, 20.738) (-21.7, -40.472, 17.734) (-19.3, -27.528, 17.734) (-19.3, -29.262, 20.738) (-19.3, -32.266, 22.472) (-19.3, -34, 22.7) (-19.3, -35.734, 22.472) and 18 more like them, air at (-21.7, -27.915, 17.631) (-21.7, -29.545, 20.455) (-21.7, -32.369, 22.085) (-21.7, -34, 22.3) (-21.7, -35.631, 22.085) (-21.7, -38.455, 20.455) (-21.7, -40.085, 17.631) (-19.3, -27.915, 17.631) (-19.3, -29.545, 20.455) (-19.3, -32.369, 22.085) (-19.3, -34, 22.3) (-19.3, -35.631, 22.085) and 18 more like them | The points lie 0.2 mm on either side of the round, and of the end of the room for the worm. |
+| points: length of the worm's seats in the top half | top: material at (-21.7, -34, 25) (21.7, -34, 25) (-29.3, -34, 25) (29.3, -34, 25), air at (-22.1, -34, 25) (22.1, -34, 25) (-28.9, -34, 25) (28.9, -34, 25) | The points lie 0.2 mm on either side of the ends. |
+| holes: seat for the wheel's bearing in the top half | top: round holes along z at (0, 0, 22.2) (0, 0, 28.8), with only air 10.95 mm and only material 11.25 mm from the middle | The circles lie 0.15 mm on either side of the edge. Flat pieces cost up to 0.05 mm of that, so the edge is within 0.2 mm of its place all around. |
+| points: ring around the wheel's bearing in the top half | top: material at (13.8, 0, 22.2) (6.9, 11.951, 22.2) (-6.9, 11.951, 22.2) (-13.8, 0, 22.2) (-6.9, -11.951, 22.2) (6.9, -11.951, 22.2), air at (14.2, 0, 28.8) (12.5, 0, 21.8) (7.1, 12.298, 28.8) (6.25, 10.825, 21.8) (-7.1, 12.298, 28.8) (-6.25, 10.825, 21.8) (-14.2, 0, 28.8) (-12.5, 0, 21.8) (-7.1, -12.298, 28.8) (-6.25, -10.825, 21.8) (7.1, -12.298, 28.8) (6.25, -10.825, 21.8) | The points lie 0.2 mm on either side of the ring and of its end. |
+| points: room for the wheel in the top half | top: material at (27.7, 0, 24) (23.989, 13.85, 24) (13.85, 23.989, 24) (0, 27.7, 24) (-13.85, 23.989, 24) (-23.989, 13.85, 24) (-27.7, 0, 24), air at (27.3, 0, 24) (23.642, 13.65, 24) (13.65, 23.642, 24) (0, 27.3, 24) (-13.65, 23.642, 24) (-23.642, 13.65, 24) (-27.3, 0, 24) | The points lie 0.2 mm on either side of the round. |
+| line: end of the wheel's room in the top half | top from 0, 20, -10 to 0, 20, 42: 3 material, after 39 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
+| holes: screw holes of the top half | top: round holes along z at (-26, -51.5, 16.2) (26, -51.5, 16.2) (-26, 26, 16.2) (26, 26, 16.2) (-26, -51.5, 27.4) (26, -51.5, 27.4) (-26, 26, 27.4) (26, 26, 27.4), with only air 2.05 mm and only material 2.35 mm from the middle | The circles lie 0.15 mm on either side of the edge. Flat pieces cost up to 0.05 mm of that, so the edge is within 0.2 mm of its place all around. |
+| points: closed end of the box at -x | bottom: material at (-30, -34, 15.8) (-31.8, -34, 15.8) | The points lie on the axis of the worm, just below the split. |
+| line: floor under the wheel's shaft | bottom from 0, 0, -5 to 0, 0, 20: 3 material, after 5 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
+| holes: way of the wheel's shaft | top: round holes along z at (0, 0, 29.2) (0, 0, 31.8), with only air 4.35 mm and only material 4.65 mm from the middle | The circles lie 0.15 mm on either side of the edge. Flat pieces cost up to 0.05 mm of that, so the edge is within 0.2 mm of its place all around. |
+| holes: room for screw heads | top: round holes along z at (-26, -51.5, 27.8) (26, -51.5, 27.8) (-26, 26, 27.8) (26, 26, 27.8) (-26, -51.5, 31.8) (26, -51.5, 31.8) (-26, 26, 31.8) (26, 26, 31.8), with only air 3.85 mm and only material 4.15 mm from the middle | The circles lie 0.15 mm on either side of the edge. Flat pieces cost up to 0.05 mm of that, so the edge is within 0.2 mm of its place all around. |
+| line: depth of nut pocket 1 | bottom from -23.1, -51.5, -5 to -23.1, -51.5, 20: 12.6 material, after 8.4 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
+| line: depth of nut pocket 2 | bottom from 28.9, -51.5, -5 to 28.9, -51.5, 20: 12.6 material, after 8.4 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
+| line: depth of nut pocket 3 | bottom from -23.1, 26, -5 to -23.1, 26, 20: 12.6 material, after 8.4 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
+| line: depth of nut pocket 4 | bottom from 28.9, 26, -5 to 28.9, 26, 20: 12.6 material, after 8.4 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
+| points: nut pockets | bottom: material at (-21.64, -51.5, 1.7) (-23.82, -47.724, 1.7) (-28.18, -47.724, 1.7) (-30.36, -51.5, 1.7) (-28.18, -55.276, 1.7) (-23.82, -55.276, 1.7) (30.36, -51.5, 1.7) (28.18, -47.724, 1.7) (23.82, -47.724, 1.7) (21.64, -51.5, 1.7) (23.82, -55.276, 1.7) (28.18, -55.276, 1.7) and 12 more like them, air at (-22.6, -51.5, 1.7) (-23.596, -49.096, 1.7) (-26, -48.1, 1.7) (-28.404, -49.096, 1.7) (-29.4, -51.5, 1.7) (-28.404, -53.904, 1.7) (-26, -54.9, 1.7) (-23.596, -53.904, 1.7) (29.4, -51.5, 1.7) (28.404, -49.096, 1.7) (26, -48.1, 1.7) (23.596, -49.096, 1.7) and 20 more like them | A pocket may point in any direction. The points lie 0.2 mm inside its flat sides and 0.2 mm outside its corners. |
+| gap: teeth of worm and wheel | 0.08 to 0.25 mm between worm and wheel | The slack of 0.4 mm along the circle leaves 0.19 mm on each side when the wheel stands in the middle. Flat pieces may cost 0.05 mm on each part. |
+| free: one turn of the worm | at least 0.05 mm between worm and wheel, worm and bottom, worm and top, wheel and bottom, wheel and top all the way | One turn of the worm moves the wheel by one of its 24 teeth. The least gap is the one between the teeth. |
+| blocked: wheel cannot turn alone | worm and wheel stop each other: 2° alone, -2° alone | The slack lets the wheel turn by about 1°. |
+| overhang: bottom | at most 130 mm² of bottom hangs more than 50° from upright | Only the roofs of the four nut pockets hang over, 30 mm² each. A hole in the middle of each lets the printer bridge the rest. |
+| overhang: top | at most 150 mm² of top hangs more than 50° from upright | Upside down, only the roofs of the four rooms for screw heads hang over, 35 mm² each. |
+
+</details>
+
+### File handle with a soft pad
+
+`tool-grip`
+
+A handle for a file, thicker in the middle and slightly bent, so that it fills the hand. The printer lays a soft material into the front of it, so the pad has to fit into the handle without any gap and must not peel off.
+
+- 120 mm long. Every level cut through handle and pad together is an ellipse
+- The ellipse is 24 mm along x and 20 mm along y at both ends, and 34 x 26 mm halfway up. Seen from the front and from the side, each half of the width follows one arc through these three sizes, measured from the middle of the ellipse
+- The middle of the ellipse lies on an arc too: at y = 0 at both ends and at y = 5 halfway up. It never leaves x = 0
+- Both ends are flat, and their edges are rounded with a 3 mm radius
+- Seen straight from the front, the pad is a rounded rectangle, 20 mm wide, from z = 20 to 100, with corners of 6 mm radius. Its edges go straight back along y
+- The pad is 3 mm thick, measured square to the surface everywhere. Its front is the surface of the handle
+- The lower 1.2 mm of these 3 mm reach 1 mm further on all sides, seen from the front, so that the handle holds the pad
+- Hole for the file from the lower end, 8 mm across and 70 mm deep with a flat end, straight up around x = 0 and y = 2
+
+**Placement.** Standing on its lower end at z = 0, front toward -y.
+
+**What it does.** Prints in two materials at once: the two pieces share their faces, with no gap and no overlap.
+
+**Deliver.** A folder with `body.stl`, `pad.stl`, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
+
+**Printing.** `pad` prints as placed, with supports none, because both pieces print together.
+
+<details><summary>16 facts</summary>
+
+| Fact | Wanted | Why these numbers |
+| --- | --- | --- |
+| bodies: body | 1 separate body in body | A count has no tolerance. |
+| bodies: pad | 1 separate body in pad | A count has no tolerance. |
+| tunnels: body | 0 ways through body | A count has no tolerance. |
+| tunnels: pad | 0 ways through pad | A count has no tolerance. |
+| volume: body | body of 60250 to 61467 mm³ | 1% covers flat pieces and the rounding at the ends, which is worked out for a straight wall. |
+| volume: pad | pad of 5214 to 5320 mm³ | 1% covers curves cut into flat pieces. It is less than the smallest feature that this fact has to notice, or another fact counts that feature. |
+| seam: pad in the body | pad lies against body within 0.12 mm, apart from 1574 to 1705 mm² of its surface, and they do not overlap | Only the front of the pad is open. Flat pieces may cost 0.05 mm on each part, and 4% covers the places that the checker happens to look at. |
+| points: surface of the body | body: material at (12.885, -1.228, 10.018) (12.887, 4.299, 10.035) (9.448, 9.103, 10.042) (3.462, 11.891, 10.043) (-3.462, 11.891, 10.043) (-9.448, 9.103, 10.042) (-12.887, 4.299, 10.035) (-12.885, -1.228, 10.018) (15.398, 0.972, 35.009) (15.399, 7.302, 35.018) (11.289, 12.804, 35.021) (4.136, 15.997, 35.022) and 28 more like them, air at (13.263, -1.353, 9.982) (13.261, 4.423, 9.965) (9.694, 9.408, 9.958) (3.544, 12.272, 9.957) (-3.544, 12.272, 9.957) (-9.694, 9.408, 9.958) (-13.261, 4.423, 9.965) (-13.263, -1.353, 9.982) (15.776, 0.841, 34.991) (15.775, 7.432, 34.982) (11.532, 13.119, 34.979) (4.217, 16.387, 34.978) and 28 more like them | The points lie 0.2 mm on either side of the surface. |
+| points: front above and below the pad | body: material at (-8.405, -6.817, 7.998) (0, -9.297, 7.988) (8.405, -6.817, 7.998) (-9.014, -6.305, 14.998) (0, -8.919, 14.99) (9.014, -6.305, 14.998) (-9.014, -6.305, 105) (0, -8.919, 105) (9.014, -6.305, 105) (-8.405, -6.817, 112) (0, -9.297, 112) (8.405, -6.817, 112), air at (-8.63, -7.148, 8.002) (0, -9.697, 8.012) (8.63, -7.148, 8.002) (-9.236, -6.637, 15.002) (0, -9.318, 15.01) (9.236, -6.637, 15.002) (-9.236, -6.637, 105) (0, -9.318, 105) (9.236, -6.637, 105) (-8.63, -7.148, 112) (0, -9.697, 112) (8.63, -7.148, 112) | The points lie 0.2 mm on either side of the surface. |
+| points: rounded ends | body: material at (0, -8.838, 1.084) (8.183, -6, 1.019) (11.269, 0.415, 0.869) (7.994, 6.688, 0.793) (0, 9.402, 0.787) (-7.994, 6.688, 0.793) (-11.269, 0.415, 0.869) (-8.183, -6, 1.019) (0, -8.838, 118.9) (8.183, -6, 119) (11.269, 0.415, 119.1) (7.994, 6.688, 119.2) and 4 more like them, air at (0, -9.13, 0.81) (8.363, -6.218, 0.736) (11.528, 0.415, 0.564) (8.151, 6.878, 0.478) (0, 9.647, 0.471) (-8.151, 6.878, 0.478) (-11.528, 0.415, 0.564) (-8.363, -6.218, 0.736) (0, -9.13, 119.2) (8.363, -6.218, 119.3) (11.528, 0.415, 119.4) (8.151, 6.878, 119.5) and 4 more like them | The points lie 0.2 mm on either side of the round, halfway along it. |
+| line: length | body from 0, -4, -10 to 0, -4, 130: 120 material, after 10 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
+| points: pad | pad: material at (0, -7.8, 60) (0, -6.5, 60) (0, -5.2, 60) (0, -8.474, 25) (0, -7.173, 25) (0, -5.872, 25) (0, -8.474, 95) (0, -7.173, 95) (0, -5.872, 95) (-8.5, -6.176, 40) (-8.5, -4.726, 40) (-8.5, -3.243, 40) and 21 more like them, air at (0, -8.2, 60) (0, -4.8, 60) (0, -8.875, 25) (0, -5.472, 25) (0, -8.875, 95) (0, -5.472, 95) (-8.5, -6.617, 40) (-8.5, -2.778, 40) (8.5, -6.617, 40) (8.5, -2.778, 40) (-8.5, -6.617, 80) (-8.5, -2.778, 80) and 10 more like them | The points lie 0.2 mm on either side of the front and of the back of the pad. |
+| points: edge of the pad | pad: material at (9.8, -5.483, 30) (-9.8, -5.483, 30) (9.8, -5.306, 50) (-9.8, -5.306, 50) (9.8, -5.306, 70) (-9.8, -5.306, 70) (9.8, -5.483, 90) (-9.8, -5.483, 90) (0, -8.573, 20.2) (0, -8.573, 99.8) (8.101, -6.593, 98.101) (8.101, -6.593, 21.899) and 16 more like them, air at (10.2, -5.22, 30) (-10.2, -5.22, 30) (10.2, -5.075, 50) (-10.2, -5.075, 50) (10.2, -5.075, 70) (-10.2, -5.075, 70) (10.2, -5.22, 90) (-10.2, -5.22, 90) (0, -8.591, 19.8) (0, -8.591, 100.2) (8.384, -6.449, 98.384) (8.384, -6.449, 21.616) and 16 more like them | The points lie 0.2 mm on either side of the edge, near its front and just above the wider part. |
+| points: wider part of the pad | pad: material at (10.8, -2.568, 30) (-10.8, -2.568, 30) (10.8, -2.612, 50) (-10.8, -2.612, 50) (10.8, -2.612, 70) (-10.8, -2.612, 70) (10.8, -2.568, 90) (-10.8, -2.568, 90) (0, -6.916, 19.2) (0, -6.916, 100.8) (8.808, -4.193, 98.808) (8.808, -4.193, 21.192) and 16 more like them, air at (10.8, -3.111, 30) (-10.8, -3.111, 30) (10.8, -3.115, 50) (-10.8, -3.115, 50) (10.8, -3.115, 70) (-10.8, -3.115, 70) (10.8, -3.111, 90) (-10.8, -3.111, 90) (0, -7.316, 19.2) (0, -7.316, 100.8) (8.808, -4.679, 98.808) (8.808, -4.679, 21.192) and 30 more like them | The points lie 0.2 mm on either side of each face of the part that reaches further. |
+| holes: hole for the file | body: round holes along z at (0, 2, 0.3) (0, 2, 35) (0, 2, 69.7), with only air 3.85 mm and only material 4.15 mm from the middle | The circles lie 0.15 mm on either side of the edge. Flat pieces cost up to 0.05 mm of that, so the edge is within 0.2 mm of its place all around. |
+| line: depth of the hole | body from 0, 3, -5 to 0, 3, 130: 50 material, after 75 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
+
+</details>
+
+### Housing with a domed top for an air sensor
+
+`sensor-housing`
+
+A small housing with a gently domed top for an air sensor on a shelf. Air goes in through slots in the dome, the circuit board hangs on four posts inside, and a bottom plate clicks in with four springy tongues.
+
+- Housing 90 x 60 mm, upright edges with a 12 mm radius, open below. The top is part of a ball with a 150 mm radius and is 40 mm tall in the middle
+- The edge between the walls and the dome is rounded with a 6 mm radius all around
+- Walls, dome and rounded edge are 2 mm thick everywhere, measured square to the surface
+- Seven slots 2.5 mm wide and 30 mm long in all, with round ends, straight up through the dome. They run along y, 5 mm apart from middle to middle, the middle one at x = 0
+- Four round posts 7 mm across hang from the inside of the dome down to z = 6, where they end flat, at x = -32 and 32 and y = -18 and 18. Screw holes from below, 2.5 mm across and 10 mm deep with a flat end
+- Four windows straight through the long walls, 8.6 mm wide, from z = 13.8 to 18, with their middles at x = -20 and 20
+- Bottom plate with the outline of the housing, 2.4 mm thick, and on it a raised field 85.4 x 55.4 mm, 1.6 mm tall, corners with a 9.7 mm radius
+- Four tongues stand along the edge of the plate, one behind each window: 8 mm wide and 1.4 mm thick, their outside flush with the raised field, up to z = 17.5
+- A hook as wide as the tongue on the outside of each one, reaching out 1.5 mm. Its underside is flat at z = 14, its outside upright up to z = 15, and then slants straight back to the tongue at z = 17.5
+
+**Placement.** As closed, with the middle at x = y = 0 and the long side along x. The housing stands on z = 0, and the bottom plate lies 0.2 mm below it, from z = -2.6 to -0.2.
+
+**What it does.** The hooks hold the bottom plate in the windows until someone presses them in from outside. The tongues have room to bend by 1.4 mm.
+
+**Deliver.** A folder with `housing.stl`, `plate.stl`, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
+
+**Printing.** `housing` prints as placed, with supports under the dome. `plate` prints as placed, without supports.
+
+<details><summary>49 facts</summary>
+
+| Fact | Wanted | Why these numbers |
+| --- | --- | --- |
+| bodies: housing | 1 separate body in housing | A count has no tolerance. |
+| bodies: plate | 1 separate body in plate | A count has no tolerance. |
+| tunnels: housing | 11 ways through housing | Seven slots and four windows. The open underside is no way through on its own. |
+| tunnels: plate | 0 ways through plate | A count has no tolerance. |
+| bounds: housing | housing from -45, -30, 0 to 45, 30, 40 within 0.1 | The curve becomes flat pieces up to 0.05 mm inside or outside the true circle on each side, so 0.1 mm covers both sides. |
+| bounds: plate | plate from -45, -30, -2.6 to 45, 30, 17.5 within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
+| volume: housing | housing of 29931 to 30536 mm³ | 1% covers curves cut into flat pieces. It is less than the smallest feature that this fact has to notice, or another fact counts that feature. |
+| volume: plate | plate of 20724 to 21143 mm³ | 1% covers curves cut into flat pieces. It is less than the smallest feature that this fact has to notice, or another fact counts that feature. |
+| points: dome | housing: material at (0, 25, 37.699) (0, 25, 36.065) (20, 0, 38.459) (20, 0, 36.844) (-20, 10, 38.122) (-20, 10, 36.503) (28, 20, 35.795) (28, 20, 34.15) (-35, 0, 35.654) (-35, 0, 34.008) (-28, -22, 35.506) (-28, -22, 33.858) and 4 more like them, air at (0, 25, 38.105) (0, 25, 35.652) (20, 0, 38.862) (20, 0, 36.441) (-20, 10, 38.526) (-20, 10, 36.099) (28, 20, 36.205) (28, 20, 33.739) (-35, 0, 36.065) (-35, 0, 33.596) (-28, -22, 35.918) (-28, -22, 33.446) and 4 more like them | The points lie 0.2 mm on either side of the outside and of the inside. |
+| points: rounded edge | housing: material at (0, 29.447, 33.979) (0, 28.43, 35.73) (0, 26.873, 37.024) (-20.281, 29.447, 32.544) (-20.527, 28.43, 34.277) (-20.71, 26.873, 35.558) (44.498, 0, 30.465) (43.623, 0, 32.12) (42.267, 0, 33.41) (41.236, 26.039, 29.122) (40.727, 25.351, 30.751) (39.867, 24.351, 32.034) and 42 more like them, air at (0, 29.822, 34.117) (0, 28.735, 35.988) (0, 27.071, 37.372) (-20.3, 29.822, 32.68) (-20.564, 28.735, 34.532) (-20.759, 27.071, 35.902) (44.877, 0, 30.593) (43.942, 0, 32.362) (42.493, 0, 33.741) (41.512, 26.3, 29.247) (40.967, 25.566, 30.988) (40.048, 24.496, 32.36) and 42 more like them | The points lie 0.2 mm on either side of the outside and of the inside. |
+| line: walls along x | housing from -50, 5, 10 to 50, 5, 10: 2 material, 86 air, 2 material, after 5 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
+| line: walls along y | housing from 0, -35, 10 to 0, 35, 10: 2 material, 56 air, 2 material, after 5 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
+| points: upright edges | housing: material at (40.212, 25.212, 2) (41.344, 26.344, 2) (40.212, 25.212, 20) (41.344, 26.344, 20) (40.212, -25.212, 2) (41.344, -26.344, 2) (40.212, -25.212, 20) (41.344, -26.344, 20) (-40.212, 25.212, 2) (-41.344, 26.344, 2) (-40.212, 25.212, 20) (-41.344, 26.344, 20) and 4 more like them, air at (39.93, 24.93, 2) (41.627, 26.627, 2) (39.93, 24.93, 20) (41.627, 26.627, 20) (39.93, -24.93, 2) (41.627, -26.627, 2) (39.93, -24.93, 20) (41.627, -26.627, 20) (-39.93, 24.93, 2) (-41.627, 26.627, 2) (-39.93, 24.93, 20) (-41.627, 26.627, 20) and 4 more like them | The points lie 0.2 mm on either side of the outside and of the inside, halfway around each edge. |
+| points: slots | housing: material at (-13.55, 0, 38.383) (-16.45, 0, 38.089) (-13.55, 13, 37.812) (-16.45, -13, 37.517) (-15, 15.2, 37.462) (-15, -15.2, 37.462) (-8.55, 0, 38.754) (-11.45, 0, 38.559) (-8.55, 13, 38.185) (-11.45, -13, 37.99) (-10, 15.2, 37.885) (-10, -15.2, 37.885) and 30 more like them, air at (-13.95, 0, 39.149) (-13.95, 0, 38.346) (-13.95, 0, 37.542) (-16.05, 0, 38.938) (-16.05, 0, 38.133) (-16.05, 0, 37.328) (-13.95, 13, 38.581) (-13.95, 13, 37.775) (-13.95, 13, 36.968) (-16.05, -13, 38.369) (-16.05, -13, 37.562) (-16.05, -13, 36.754) and 114 more like them | The points lie 0.2 mm on either side of the edges. |
+| points: round ends of the slots | housing: material at (-13.975, 14.775, 37.606) (-13.975, -14.775, 37.606) (-16.025, 14.775, 37.397) (-16.025, -14.775, 37.397) (-8.975, 14.775, 37.994) (-8.975, -14.775, 37.994) (-11.025, 14.775, 37.855) (-11.025, -14.775, 37.855) (-3.975, 14.775, 38.212) (-3.975, -14.775, 38.212) (-6.025, 14.775, 38.143) (-6.025, -14.775, 38.143) and 16 more like them, air at (-14.258, 14.492, 37.607) (-14.258, -14.492, 37.607) (-15.742, 14.492, 37.456) (-15.742, -14.492, 37.456) (-9.258, 14.492, 38.004) (-9.258, -14.492, 38.004) (-10.742, 14.492, 37.904) (-10.742, -14.492, 37.904) (-4.258, 14.492, 38.232) (-4.258, -14.492, 38.232) (-5.742, 14.492, 38.182) (-5.742, -14.492, 38.182) and 16 more like them | The points lie 0.2 mm on either side of the round, halfway to the straight sides. |
+| posts: posts | housing: round posts along z at (-32, -18, 6.2) (-32, 18, 6.2) (32, -18, 6.2) (32, 18, 6.2) (-32, -18, 20) (-32, 18, 20) (32, -18, 20) (32, 18, 20) (-32, -18, 31) (-32, 18, 31) (32, -18, 31) (32, 18, 31), with only material 3.35 mm and only air 3.65 mm from the middle | The circles lie 0.15 mm on either side of the edge. Flat pieces cost up to 0.05 mm of that, so the edge is within 0.2 mm of its place all around. |
+| holes: screw holes | housing: round holes along z at (-32, -18, 6.2) (-32, 18, 6.2) (32, -18, 6.2) (32, 18, 6.2) (-32, -18, 11) (-32, 18, 11) (32, -18, 11) (32, 18, 11) (-32, -18, 15.8) (-32, 18, 15.8) (32, -18, 15.8) (32, 18, 15.8), with only air 1.1 mm and only material 1.4 mm from the middle | The circles lie 0.15 mm on either side of the edge. Flat pieces cost up to 0.05 mm of that, so the edge is within 0.2 mm of its place all around. |
+| points: ends of the posts and of their holes | housing: material at (-29.6, -18, 6.2) (-32, -18, 16.2) (-29.6, 18, 6.2) (-32, 18, 16.2) (34.4, -18, 6.2) (32, -18, 16.2) (34.4, 18, 6.2) (32, 18, 16.2), air at (-29.6, -18, 5.8) (-32, -18, 15.8) (-29.6, 18, 5.8) (-32, 18, 15.8) (34.4, -18, 5.8) (32, -18, 15.8) (34.4, 18, 5.8) (32, 18, 15.8) | The points lie 0.2 mm on either side of each flat end. |
+| line: windows at y = -29 | housing from -50, -29, 16 to 50, -29, 16: 13.496 material, 8.6 air, 31.4 material, 8.6 air, 13.496 material, after 12.204 of air, within 0.15 | The line enters the rounded edges at a slant, where flat pieces cost up to 0.13 mm. |
+| line: windows at y = 29 | housing from -50, 29, 16 to 50, 29, 16: 13.496 material, 8.6 air, 31.4 material, 8.6 air, 13.496 material, after 12.204 of air, within 0.15 | The line enters the rounded edges at a slant, where flat pieces cost up to 0.13 mm. |
+| points: lower and upper ends of the windows | housing: material at (-24, -29, 13.6) (-24, -29, 18.2) (-16, -29, 13.6) (-16, -29, 18.2) (16, -29, 13.6) (16, -29, 18.2) (24, -29, 13.6) (24, -29, 18.2) (-24, 29, 13.6) (-24, 29, 18.2) (-16, 29, 13.6) (-16, 29, 18.2) and 4 more like them, air at (-24, -28.2, 14) (-24, -28.2, 17.8) (-24, -29.8, 14) (-24, -29.8, 17.8) (-16, -28.2, 14) (-16, -28.2, 17.8) (-16, -29.8, 14) (-16, -29.8, 17.8) (16, -28.2, 14) (16, -28.2, 17.8) (16, -29.8, 14) (16, -29.8, 17.8) and 20 more like them | The points lie 0.2 mm on either side of each end. |
+| line: plate along z | plate from 0, 0, -10 to 0, 0, 10: 4 material, after 7.4 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
+| points: corners of the bottom plate | plate: material at (-44.088, -22.036, -1.4) (-41.344, -26.344, -1.4) (-37.036, -29.088, -1.4) (44.088, -22.036, -1.4) (41.344, -26.344, -1.4) (37.036, -29.088, -1.4) (-44.088, 22.036, -1.4) (-41.344, 26.344, -1.4) (-37.036, 29.088, -1.4) (44.088, 22.036, -1.4) (41.344, 26.344, -1.4) (37.036, 29.088, -1.4), air at (-44.464, -22.173, -1.4) (-41.627, -26.627, -1.4) (-37.173, -29.464, -1.4) (44.464, -22.173, -1.4) (41.627, -26.627, -1.4) (37.173, -29.464, -1.4) (-44.464, 22.173, -1.4) (-41.627, 26.627, -1.4) (-37.173, 29.464, -1.4) (44.464, 22.173, -1.4) (41.627, 26.627, -1.4) (37.173, 29.464, -1.4) | The points lie 0.2 mm on either side of each round. |
+| line: raised field along x | plate from -50, 0, 1 to 50, 0, 1: 85.4 material, after 7.3 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
+| line: raised field along y | plate from 0, -35, 1 to 0, 35, 1: 55.4 material, after 7.3 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
+| line: edge of the plate | plate from 44, 0, -10 to 44, 0, 10: 2.4 material, after 7.4 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
+| points: corners of the raised field | plate: material at (39.718, 24.718, 1) (39.718, -24.718, 1) (-39.718, 24.718, 1) (-39.718, -24.718, 1), air at (40, 25, 1) (40, -25, 1) (-40, 25, 1) (-40, -25, 1) | The points lie 0.2 mm on either side of each round. |
+| line: tongues at x = -20 | plate from -20, -35, 8 to -20, 35, 8: 1.4 material, 52.6 air, 1.4 material, after 7.3 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
+| line: hooks at x = -20 | plate from -20, -35, 14.5 to -20, 35, 14.5: 2.9 material, 52.6 air, 2.9 material, after 5.8 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
+| line: slant of the hooks at x = -20 | plate from -20, -35, 16.25 to -20, 35, 16.25: 2.15 material, 52.6 air, 2.15 material, after 6.55 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
+| line: tongues at x = 20 | plate from 20, -35, 8 to 20, 35, 8: 1.4 material, 52.6 air, 1.4 material, after 7.3 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
+| line: hooks at x = 20 | plate from 20, -35, 14.5 to 20, 35, 14.5: 2.9 material, 52.6 air, 2.9 material, after 5.8 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
+| line: slant of the hooks at x = 20 | plate from 20, -35, 16.25 to 20, 35, 16.25: 2.15 material, 52.6 air, 2.15 material, after 6.55 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
+| line: width of the tongues at y = -27 | plate from -50, -27, 8 to 50, -27, 8: 8 material, 32 air, 8 material, after 26 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
+| line: width of the hooks at y = -28.5 | plate from -50, -28.5, 14.5 to 50, -28.5, 14.5: 8 material, 32 air, 8 material, after 26 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
+| line: width of the tongues at y = 27 | plate from -50, 27, 8 to 50, 27, 8: 8 material, 32 air, 8 material, after 26 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
+| line: width of the hooks at y = 28.5 | plate from -50, 28.5, 14.5 to 50, 28.5, 14.5: 8 material, 32 air, 8 material, after 26 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
+| line: height of the hook at -20, -28.4 | plate from -20, -28.4, 5 to -20, -28.4, 25: 2.333 material, after 9 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
+| line: height of the tongue at -20, -27 | plate from -20, -27, -10 to -20, -27, 25: 20.1 material, after 7.4 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
+| line: height of the hook at 20, -28.4 | plate from 20, -28.4, 5 to 20, -28.4, 25: 2.333 material, after 9 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
+| line: height of the tongue at 20, -27 | plate from 20, -27, -10 to 20, -27, 25: 20.1 material, after 7.4 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
+| line: height of the hook at -20, 28.4 | plate from -20, 28.4, 5 to -20, 28.4, 25: 2.333 material, after 9 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
+| line: height of the tongue at -20, 27 | plate from -20, 27, -10 to -20, 27, 25: 20.1 material, after 7.4 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
+| line: height of the hook at 20, 28.4 | plate from 20, 28.4, 5 to 20, 28.4, 25: 2.333 material, after 9 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
+| line: height of the tongue at 20, 27 | plate from 20, 27, -10 to 20, 27, 25: 20.1 material, after 7.4 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
+| gap: plate in the housing | 0.12 to 0.25 mm between housing and plate | The drawn gap is 0.2 mm below the housing and under the hooks, and 0.3 mm beside them. Below 0.12 mm the parts stick, above 0.25 mm the plate rattles. |
+| blocked: plate holds | housing and plate stop each other: 1 mm down, 1 mm up, 1 mm along x, 1 mm along y | No gap in the request is wider than 0.3 mm, so 1 mm always meets the housing. The hooks reach 1.2 mm into the windows. |
+| overhang: plate | at most 52 mm² of plate hangs more than 50° from upright | The four hooks hang over by 1.5 x 8 mm each, 48 mm² together, which is short enough to print. |
+| starts: plate | only these layers of plate start in the air: 4 patches, 16.5 to 16.7 mm above the bed and at most 8.3 mm long | Each hook starts with a flat ledge that the tongue holds along its whole width of 8 mm. It reaches out 1.5 mm, which is short enough to print. |
 
 </details>

@@ -56,12 +56,14 @@ pub fn thread_cutter(diameter: f64, pitch: f64, length: f64, clearance: f64 = 0.
 
 /// Only the ridge of a thread, to join to a rod or to cut from a hole. This is the `thread` of brepjs
 ///
-/// The ridge winds around a cylinder of `radius` and starts `half_width` below its first turn, so it
-/// reaches from `-half_width` to `height + half_width`. Its foot sits 0.3 mm inside the cylinder
+/// The ridge winds on a wall of `radius`, and all sizes count at that wall. What shows outside of it
+/// reaches from `-half_width` to `height + half_width`. The flanks go on for 0.3 mm inside the wall, so that
+/// both join. The hidden foot is wider by as much, and reaches further down and up
 @derive(Copy) pub struct RidgeOptions {
     /// Height of the tooth. By default 0.6 of the pitch
     pub depth: Option<f64> = .None
-    /// Half the width of the tooth at its foot. By default 0.42 of the pitch
+    /// Half the width of the tooth at the wall. By default as much as leaves 0.16 of the pitch between the
+    /// turns inside the wall. Turns that would meet there are `TooLarge`
     pub half_width: Option<f64> = .None
     /// Half the width of a flat crest. Zero gives a sharp edge
     pub crest: f64 = 0.0
@@ -71,17 +73,24 @@ pub fn thread_cutter(diameter: f64, pitch: f64, length: f64, clearance: f64 = 0.
     pub tolerance: Tolerance = Tolerance.standard()
 }
 
+/// How far a ridge goes into its wall, in mm
+const RIDGE_ROOT: f64 = 0.3
+
 /// See `RidgeOptions`
 pub fn thread_ridge(radius: f64, pitch: f64, height: f64, options: RidgeOptions = RidgeOptions {}) -> Solid
 fails { FeatureError } {
     let depth = options.depth ?? 0.6 * pitch
-    let half = options.half_width ?? 0.42 * pitch
     if !(radius > SPECK && pitch > SPECK && height > SPECK && depth > SPECK && radius <= REACH && height <= REACH) { fail .BadSize }
-    if !(options.crest >= 0.0 && options.crest < half && half > SPECK && depth <= REACH) { fail .BadSize }
+    // half the width at the hidden foot, where both flanks are further apart than at the wall
+    let half = match options.half_width {
+        .Some(wall) => wall + (wall - options.crest) / depth * RIDGE_ROOT
+        .None => 0.42 * pitch
+    }
+    if !(options.crest >= 0.0 && options.crest < half && (options.half_width ?? half) > SPECK && depth <= REACH) { fail .BadSize }
     // neighboring turns would merge, and an inward tooth has to stop short of the axis
-    if half > pitch / 2.0 || radius - (if options.inward { depth } else { 0.3 }) <= SPECK { fail .TooLarge }
+    if half > pitch / 2.0 || radius - (if options.inward { depth } else { RIDGE_ROOT }) <= SPECK { fail .TooLarge }
     let side: f64 = if options.inward { -1.0 } else { 1.0 }
-    let foot = radius - side * 0.3
+    let foot = radius - side * RIDGE_ROOT
     let tip = radius + side * depth
     let tooth: Vec<V2> = if options.crest > 0.0 {
         [v2(foot, -half), v2(tip, -options.crest), v2(tip, options.crest), v2(foot, half)]

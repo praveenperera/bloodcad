@@ -268,6 +268,18 @@ export default {
     const leaning = createPlane([1, 0, 6], [1, 0, 0], [0, 0.2, 1]);
     return on(bent().cut(round(1, 1.5, 1.5)), "XY").sketches[0].loftWith((bent().cut(round(0.6, 2, 2.5)).sketchOnPlane(leaning) as any).sketches[0], { ruled: true });
   }),
+  "sheet-loft-round": single(() => sketchLoft(on(at(6, 6, 1, 2), "XZ"), [on(round(2, 2, 2.5), "XZ", 7)], { ruled: true } as any)),
+  "sheet-loft-smooth": single(() => sketchLoft(on(round(5, 0, 0), "XY"), [on(round(3, 0, 0), "XY", 4), on(round(5, 0, 0), "XY", 8)], { ruled: false } as any)),
+  "sheet-loft-order": single(() => {
+    // brepjs takes holes in the order of both drawings
+    const low = at(12, 6, 0, 0).cut(at(2, 1, -3, 0)).cut(at(1, 3, 3, 0)), high = at(10, 5, 0, 0).cut(at(1, 1, -3, 0.5)).cut(at(1, 2, 3, 0.5));
+    return on(low, "XY").loftWith(on(high, "XY", 4), { ruled: true });
+  }),
+  "sheet-loft-tip": single(() => sketchLoft(on(at(6, 4, 0, 0), "XY", 1), [], { ruled: true, endPoint: [1, 0.5, 9] } as any)),
+  "sheet-loft-uneven": refuses(/\.Mismatch$/, /./, () => on(holed(), "XY").loftWith(on(at(6, 4, 5, 1), "XY", 4), { ruled: true })),
+  "sheet-twist": single(() => sketchExtrude(on(holed(), "YZ", 3), 8, { twistAngle: 90 })),
+  "sheet-shrink": single(() => sketchExtrude(on(holed(), "YZ", 3), 8, { extrusionProfile: { profile: "linear", endFactor: 0.5 } })),
+  "sheet-s-curve": single(() => sketchExtrude(on(holed(), "YZ", 3), 8, { extrusionProfile: { profile: "s-curve", endFactor: 0.5 } })),
   "sheet-sweep": single(() => (draw([1, 2]).lineTo([7, 2]).tangentArcTo([10, 5]).done().sketchOnPlane("XY", 3) as any)
     .sweepSketch((plane: any) => draw([0.5, -0.5]).lineTo([-1, -0.5]).lineTo([0.5, 0.8]).close().sketchOnPlane(plane))),
   "sheet-loft": single(() => sketchLoft(on(at(8, 6, 0, 0), "XY"), [on(at(4, 2, 1, 0.5), "XY", 5)], { ruled: true } as any)),

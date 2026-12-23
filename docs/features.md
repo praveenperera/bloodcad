@@ -65,6 +65,7 @@ an opening can fail with `Tangled`. Another thickness or radius helps.
 ## Sweeps
 
 - `extrude_shaped` twists, tapers and scales, up and down from the sketch.
+  `Sheet.extrude_shaped` does so on any plane, around its origin.
   [Sheets](drawings.md) go up along any way and turn around any axis in their plane.
   The twist goes over the whole height, `back` included, and starts at the lower end. So
   this blade has turned by 11.25 degrees at z = 0:
@@ -106,12 +107,34 @@ fn duct() -> cad.Solid fails { cad.ShapeError } {
 
 The 2 mm are measured level. Square to a slanted wall it is thinner, here 1.9 mm.
 
-- `loft_shaped` joins outlines with different edges, straight or smooth, and can
-  start or end in a point. It joins unlike outlines by their share of the way around, so a wall between
-  them can be uneven, such as 1.96 to 2.22 mm in place of 2 mm, or be refused with `Tangled`.
-  Use `loft` where the wall counts. Smooth walls that swell past the sections by more than
-  `bulge`, 0.1 mm by default, are refused with `Bulges`. With guide curves, or a direction
-  in which it leaves an outline, use [`FreeSurface.loft`](freeform.md#lofts-with-guides)
+- `Sheet.loft` joins [drawings](drawings.md) on planes, whatever their outlines look
+  like. Every hole goes to the one at its place, and the outlines turn to where they fit.
+  So it does not matter where or which way a drawing begins, or in which order its holes
+  come. Points in the middle of an edge do count, as walls run from edge to edge where
+  both outlines have as many:
+
+```blood
+/// An adapter from a flat nozzle, 60 x 30 mm, to a hose of 35 mm, 40 mm high with a wall of 2 mm
+fn adapter() -> cad.Solid fails { cad.ShapeError, cad.DrawingError, cad.FeatureError } {
+    let nozzle = cad.Loop.rounded_rectangle(60.0, 30.0, 4.0)?.drawing()?
+    let hose = cad.Loop.circle(17.5)?.drawing()?
+    // both ends with the same wall, one above the other
+    let foot = nozzle.cut(nozzle.offset(-2.0)?)?.on(cad.Plane.named(.Xy)?)
+    let top = hose.cut(hose.offset(-2.0)?)?.on(cad.Plane.named(.Xy, 40.0)?)
+    foot.loft([top])?
+}
+```
+
+Outlines with different edges, or with edges that fit badly, join by their share of the
+way around, at the turn with the shortest walls. So a wall between them is not quite even, here 1.99 to 2.1 mm measured
+level. Use the same edges at both ends, as in the duct, where the wall counts. Options
+make the walls smooth through three or more drawings, or end them in a point. Smooth walls
+that run past the drawings by more than `bulge`, 0.1 mm by default, are refused with `Bulges`.
+
+- `loft_shaped` does the same for sections that you place yourself. It takes outlines and
+  holes in the order they are given in, and joins equal ones from where they are drawn.
+  With guide curves, or a direction in which the walls leave an outline, use
+  [`FreeSurface.loft`](freeform.md#lofts-with-guides)
 - `sweep` follows a `Wire` of lines, arcs, curves or a helix. `sweep_between`
   changes the outline on the way. Sharp bends are mitered, never rounded. The origin of
   the outline lies on the path. `Wire.joined` takes the pieces in order, each starting where
@@ -142,12 +165,13 @@ fn handle() -> cad.Solid fails { cad.ShapeError, cad.DrawingError, cad.FeatureEr
 - `threaded_rod` and `thread_cutter` make a screw and the tool that cuts its nut.
   `clearance` is the gap between them on each side, measured along the radius
 - `thread_ridge` is the tooth alone, for a thread whose shape is given. Join it to a neck, or to the
-  inside of a lid with `inward`. It reaches `half_width` below 0 and above its height, so leave room for that:
+  inside of a lid with `inward`. All sizes count at the wall. It reaches `half_width` below 0 and above its
+  height, so leave room for that:
 
 ```blood
 /// The neck of a jar with a thread outside, and its lid with one inside, screwed on
 fn neck_and_lid() -> (cad.Solid, cad.Solid) fails { cad.ShapeError, cad.FeatureError } {
-    // two turns that rise by 4 mm each. The tooth is 1.5 mm high, 3 mm wide at its foot and 0.8 mm at its crest
+    // two turns that rise by 4 mm each. The tooth is 1.5 mm high, 3 mm wide at the wall and 0.8 mm at its crest
     let tooth = cad.RidgeOptions { depth: .Some(1.5), half_width: .Some(1.5), crest: 0.4 }
     let neck = cad.cut(cad.cylinder(15.0, 20.0)?, cad.cylinder(13.0, 22.0, .{ at: cad.v3(0.0, 0.0, -1.0) })?)?
     let outer = cad.thread_ridge(15.0, 4.0, 8.0, tooth)?.moved(cad.Affine.shift(cad.v3(0.0, 0.0, 8.0)))?

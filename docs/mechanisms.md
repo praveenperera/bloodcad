@@ -221,8 +221,15 @@ of the first, and a ring around it.
 
 ### Racks, bevel gears and worms
 
-These come as a `GearDrive`: two parts, the place of the second one, how it follows
-the first, and `check`, which moves them past each other by a whole tooth.
+These come as a `GearDrive`, and `check` moves its two parts past each other by a whole tooth:
+
+| Field | What it is |
+| --- | --- |
+| `first`, `second` | The two parts. The first is a gear or worm around the z axis, and stays where it is |
+| `place` | Where the second part goes, with a tooth in a space of the first: `drive.second.moved(drive.place.map())?` |
+| `follow` | How the second part moves for each degree that the first one turns, as a `PartMove` |
+| `tooth` | The degrees from one tooth of the first part to the next |
+| `contact` | The average number of teeth that touch, which should be at least 1.2 |
 
 ```blood
 /// A motor gear that lifts a rack, with 0.2 mm between the teeth along the rack
@@ -278,11 +285,15 @@ fn turns_freely(first: cad.Gear, second: cad.Gear, mesh: cad.GearMesh) fails { c
 - Each part turns or slides by its own ratio to the drive. A screw does both,
   which `screw_moves` gives from its lead. A planet turns around its own axis
   first and then with its carrier. A part without moves stands still
-- A positive turn goes counterclockwise when the axis points at you. For a hinge away from the origin, take
+- A positive turn goes counterclockwise when the axis points at you. Around z, x goes to y. Around y, z goes to x, so what
+  sticks out to +x goes down. Around x, y goes to z. For a hinge away from the origin, take
   `cad.Axis { through: cad.v3(0.0, 0.0, 5.0), direction: cad.Y_AXIS }`
 - `check` gives `.Collides(a)` for the first collision, or `.Clear { closest: .Some(a) }` for the smallest gap. `a.gap` is in mm,
-  `a.value` the position of the drive and `a.place` where it is. `check_clearance` fails instead
-- To find how far a joint moves until it stops, let the drive go further than that. `a.value` of the collision is the stop
+  `a.value` the position of the drive and `a.place` where it is. `check_clearance` fails instead, and
+  `m.check_clearance(0.2) catch { e => fail dbg(e) }` in a test shows a sentence:
+  `MotionError.Collision: base and ring meet at (5, -1, -1) when the drive is at -14`
+- To find how far a joint moves until it stops, take [`play_of`](#how-far-a-part-can-go), or let the drive go further than
+  that. `a.value` of the collision is the stop
 - Nothing slips between two positions. The check bounds how fast each triangle
   can come closer and looks at shorter and shorter stretches until that proves the
   parts apart. If that takes too long, it fails with `Unproven` and the position
@@ -330,6 +341,30 @@ fn sliding(slider: cad.Solid, rail: cad.Solid, crank: f64, rod: f64) -> cad.Moti
 
 The function gives the place for each value of the drive, as an `Affine` that starts from where the part is modeled. A path
 that jumps or stretches the part is refused. It is followed to within 0.004 mm. `models/crank` has the rod too.
+
+### How far a part can go
+
+`play_of` slides or turns one part until another one stops it, and tells whether it comes free at all:
+
+```blood
+/// How far a lid can shift to the side on its box, in mm, if it comes off upward
+fn lid_play(lid: cad.Solid, box: cad.Solid) -> Option<f64> fails { cad.ShapeError, cad.MotionError } {
+    let others = [("box", box.clone())]
+    let up = cad.play_of(lid, others, .Slide { along: cad.Z_AXIS, ratio: 1.0 })?
+    if up.stop is .Some(_) { return .None }
+    let side = cad.play_of(lid, others, .Slide { along: cad.X_AXIS, ratio: 1.0 })?
+    .Some(side.travel)
+}
+```
+
+- `travel` is in mm, or in degrees for a `.Turn`. Only the sign of the ratio counts: with -1.0 the part goes the other way
+- `stop` has the name of the `part` that is in the way and the `place` where the two meet. Without a `stop`, a slide has
+  left all others behind after `travel` mm, and a turn went all around, which is 360 degrees
+- The other parts stay where they are. To move two parts together, make them one with `union`
+- A part may slide along others that it touches, from the start or on its way. One that is pressed in, or 0.02 mm deep in
+  another one from the start, has a travel of 0
+
+In a model of `kit`, [`design.play`](models.md#how-far-a-part-can-go) asks the same in every `check`.
 
 ### Parts that sink
 

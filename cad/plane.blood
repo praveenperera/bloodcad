@@ -66,6 +66,21 @@ pub fn Plane.named(name: PlaneName, offset: f64 = 0.0) -> Plane fails { ShapeErr
     Plane.new(normal.v.times(offset), x, normal)?
 }
 
+/// The same directions with the sketch origin at another place
+pub fn Plane.at(p: Plane, origin: V3) -> Plane fails { ShapeError } {
+    if !origin.in_reach() { fail .OutOfReach }
+    Plane { origin, ..p }
+}
+/// Moves, turns or mirrors a plane like a solid, so that it stays on the same face of it
+///
+/// It faces out of that face after a mirror too. Sketch y then runs the other way, as a drawing on a plane is never mirrored
+pub fn Plane.moved(p: Plane, by: Affine) -> Plane fails { ShapeError } {
+    // a map that scales or shears does not keep the right angle of the normal, but this one stays square to the plane
+    let normal = by.vector(p.x.v).cross(by.vector(p.y().v))
+    let out = if by.mirrors() { normal.times(-1.0) } else { normal }
+    Plane.new(by.point(p.origin), Direction.new(by.vector(p.x.v))?, Direction.new(out)?)?
+}
+
 /// The place of the sketch origin
 pub fn Plane.origin(p: Plane) -> V3 { p.origin }
 /// The direction of sketch x
