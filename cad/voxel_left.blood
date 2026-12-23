@@ -1,0 +1,200 @@
+namespace cad
+
+// Finds what an offset or shell leaves of a wall or gap when that is too thin for the grid. A field has no
+// triangles to look at, but where its values are distances, the ones around a wall tell how thin it gets
+
+/// Leftovers thinner than this part of a cell count as gone, as distances are not exact enough to tell
+const GONE: f64 = 0.05
+/// Below this product of their normals two sides make a wall, about 3 degrees or less
+///
+/// This is stricter than `PARALLEL`. Closing a gap leaves a groove between two round edges whose sides are
+/// nearly parallel at its end, and to lose that end is no loss
+const LEVEL_SIDES: f64 = -0.9986
+
+/// Most samples in a bar thinner than `BAR_BREAKS`, among those up to two cells away from one beside it
+const AROUND_BAR: u64 = 18
+
+/// Distances around a sample that are off from one plane by more than this part of a cell come from two sides
+const MIXED: f64 = 0.05
+/// Planes whose normals have a product above this are the same side, about 2.5 degrees
+const SAME_SIDE: f64 = 0.999
+
+/// What the values around a sample say about the part next to it
+@derive(Copy) enum Beside {
+    None
+    /// A bar that may break
+    Bar
+    /// Something else. It is lost if no sample within this many cells hits it
+    Edge { reach: u64 }
+}
+
+/// Whether the part of a field on one side of `level` gets thin enough to fall between the samples
+///
+/// `side` is 1 for what has values below the level and -1 for what has values above it. The values have to
+/// be distances on the other side of the level
+fn Field.leaves_thin(f: Field, level: f64, side: f64) -> bool needs { std.tasks.Tasks } {
+    let layers = [z for z in 0..f.grid.z]
+    let found = std.tasks.par_map(layers, { z => f.leaves_thin_in(level, side, z) })
+    for lost in found { if lost { return true } }
+    false
+}
+
+fn Field.leaves_thin_in(f: Field, level: f64, side: f64, z: u64) -> bool {
+    let g = f.grid
+    if z == 0 || z + 1 == g.z { return false }
+    for y in 1..(g.y - 1) { for x in 1..(g.x - 1) {
+        let here = f.past(level, side, x, y, z)
+        // a wall between the samples has a sample less than a cell from its surface
+        if here < 0.0 || here > g.cell { continue }
+        if f.wall_after(level, side, x, y, z) { return true }
+        if f.near(level, side, x, y, z, 2) > AROUND_BAR { continue }
+        // the same rules as for solids
+        match f.beside(level, side, x, y, z) {
+            .None => {}
+            .Bar => { return true }
+            .Edge { reach } => { if f.near(level, side, x, y, z, reach) == 0 { return true } }
+        }
+    } }
+    false
+}
+
+/// Whether a wall lies between a sample and the next one in some direction
+///
+/// The samples around it may still hit the wall, which then comes out with holes
+fn Field.wall_after(f: Field, level: f64, side: f64, x: u64, y: u64, z: u64) -> bool {
+    let g = f.grid
+    let here = f.past(level, side, x, y, z)
+    for d in 0..3u64 {
+        let (i, j, k) = (if d == 0 { x + 1 } else { x }, if d == 1 { y + 1 } else { y }, if d == 2 { z + 1 } else { z })
+        if i + 1 == g.x || j + 1 == g.y || k + 1 == g.z { continue }
+        let there = f.past(level, side, i, j, k)
+        let steps: f64 = 1.0
+        if there < 0.0 {
+            // one sample hits the wall, and the one after it lies on the other side
+            if d == 0 { i += 1 } else if d == 1 { j += 1 } else { k += 1 }
+            if i + 1 >= g.x || j + 1 >= g.y || k + 1 >= g.z { continue }
+            there = f.past(level, side, i, j, k)
+            steps = 2.0
+        }
+        if there < 0.0 || here + there >= steps * g.cell { continue }
+        let (a, b) = (f.way_out(level, side, x, y, z), f.way_out(level, side, i, j, k))
+        if a.dot(b) >= LEVEL_SIDES { continue }
+        // both samples look at one wall along its normal, which is as thick as what their distances leave
+        let thickness = steps * (b.part(d) - a.part(d)).abs() / 2.0 - (here + there) / g.cell
+        if thickness > GONE && (steps == 1.0 || thickness < wall_breaks(a) - GONE) { return true }
+    }
+    false
+}
+
+/// How far a sample lies from the part that is looked for, below zero in it
+fn Field.past(f: Field, level: f64, side: f64, x: u64, y: u64, z: u64) -> f64 {
+    side * (f.values[(z * f.grid.y + y) * f.grid.x + x].to_f64() - level)
+}
+
+/// How many samples within `reach` cells lie in the part
+fn Field.near(f: Field, level: f64, side: f64, x: u64, y: u64, z: u64, reach: u64) -> u64 {
+    f.grid.count_past(f.values, level, side, (x, y, z), reach)
+}
+
+/// The way away from the part at a sample, as long as the distance grows over one cell
+///
+/// Close to the middle of a wall one neighbor lies beyond it. The one that is farther from the part is on
+/// the same side as the sample
+fn Field.climb(f: Field, level: f64, side: f64, x: u64, y: u64, z: u64) -> V3 {
+    let here = f.past(level, side, x, y, z)
+    let slope = [0.0f64, 0.0, 0.0]
+    for d in 0..3u64 {
+        let (i, j, k) = (if d == 0 { 1u64 } else { 0 }, if d == 1 { 1u64 } else { 0 }, if d == 2 { 1u64 } else { 0 })
+        let up = f.past(level, side, x + i, y + j, z + k)
+        let down = f.past(level, side, x - i, y - j, z - k)
+        slope[d] = if up >= down { up - here } else { here - down }
+    }
+    v3(slope[0], slope[1], slope[2])
+}
+
+/// Whether the neighbors of a sample look at different sides of the part, so that its climb is a plane that is
+/// not there
+///
+/// Distances grow by a cell per cell. And a real plane never lies above the distance at the next sample
+/// across the corner of the cell
+fn Field.is_mixed(f: Field, level: f64, side: f64, at: (u64, u64, u64), climb: V3) -> bool {
+    let room = MIXED * f.grid.cell
+    if (climb.len() - f.grid.cell).abs() > room { return true }
+    let across = f.past(level, side, sample_after(at.0, climb.x), sample_after(at.1, climb.y), sample_after(at.2, climb.z))
+    f.past(level, side, at.0, at.1, at.2) + climb.x.abs() + climb.y.abs() + climb.z.abs() > across + room
+}
+
+fn sample_after(n: u64, way: f64) -> u64 { if way > 0.0 { n + 1 } else { n - 1 } }
+
+/// The direction away from the part at a sample
+fn Field.way_out(f: Field, level: f64, side: f64, x: u64, y: u64, z: u64) -> V3 {
+    let way = f.climb(level, side, x, y, z)
+    if way.len() > 0.0 { way.unit() } else { way }
+}
+
+/// Looks for the part next to a sample by the planes that the values around it stand for
+fn Field.beside(f: Field, level: f64, side: f64, x: u64, y: u64, z: u64) -> Beside {
+    let g = f.grid
+    let out = f.way_out(level, side, x, y, z)
+    let planes: Vec<(V3, V3, f64)> = []
+    let (columns, rows, layers) = (samples_near(x, 2, g.x), samples_near(y, 2, g.y), samples_near(z, 2, g.z))
+    for k in layers.0..layers.1 { for j in rows.0..rows.1 { for i in columns.0..columns.1 {
+        // the outermost samples have no neighbors on one side
+        if i == 0 || j == 0 || k == 0 || i + 1 == g.x || j + 1 == g.y || k + 1 == g.z { continue }
+        let way = f.climb(level, side, i, j, k)
+        if f.is_mixed(level, side, (i, j, k), way) { continue }
+        planes.push((g.place(i, j, k), way.unit(), f.past(level, side, i, j, k)))
+    } } }
+    let p = g.place(x, y, z)
+    let deepest = -GONE / 2.0 * g.cell
+    let found: Option<V3> = .None
+    for step in 1..15u64 {
+        let q = p.minus(out.times(step.to_f64() / 8.0 * g.cell))
+        // no distance rises faster than along its plane, so the highest plane tells how near the part is
+        let most = highest(planes, q)
+        if most < deepest {
+            deepest = most
+            found = .Some(q)
+        }
+    }
+    let .Some(at) = found else { return .None }
+    // the sides around that place, each once
+    let sides: Vec<V3> = []
+    for a in planes {
+        if a.2 + a.1.dot(at.minus(a.0)) < -BAR_BREAKS * g.cell { continue }
+        let known = false
+        for n in sides { if n.dot(a.1) > SAME_SIDE { known = true } }
+        if !known { sides.push(a.1) }
+    }
+    let product: f64 = 1.0
+    for a in sides { for b in sides {
+        product = product.min(a.dot(b))
+        // two sides that are not parallel give the direction of a bar
+        let across = a.cross(b)
+        if across.len() < 0.3 { continue }
+        let along = across.unit()
+        if way_through(planes, at, along) < g.cell || way_through(planes, at, along.times(-1.0)) < g.cell { continue }
+        let v = along.cross(a)
+        let high = way_through(planes, at, a) + way_through(planes, at, a.times(-1.0))
+        let wide = way_through(planes, at, v) + way_through(planes, at, v.times(-1.0))
+        if high < BAR_BREAKS * g.cell && wide < BAR_BREAKS * g.cell { return .Bar }
+    } }
+    .Edge { reach: if product < SHARP { SEEN_SHARP.to_u64() } else { SEEN_NEAR.to_u64() } }
+}
+
+/// The highest value that a set of planes gives at a place
+fn highest(planes: [(V3, V3, f64)], q: V3) -> f64 {
+    let most = -std.f64.INFINITY
+    for a in planes { most = most.max(a.2 + a.1.dot(q.minus(a.0))) }
+    most
+}
+
+/// How far a path from a place in the part leads until it crosses one of the planes
+fn way_through(planes: [(V3, V3, f64)], at: V3, way: V3) -> f64 {
+    let least = std.f64.INFINITY
+    for a in planes {
+        let speed = a.1.dot(way)
+        if speed > 1e-3 { least = least.min(-(a.2 + a.1.dot(at.minus(a.0))) / speed) }
+    }
+    least
+}

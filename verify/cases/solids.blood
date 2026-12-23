@@ -115,7 +115,7 @@ fn round_loft() -> Found fails { Refused } {
     let high = need(try cad.Loop.circle(2.0))?
     one(need(try cad.loft([section(low, 0.0)?, section(high, 3.0)?]))?)?
 }
-fn chamfer_one_edge() -> Found fails { Refused } { 
+fn chamfer_one_edge() -> Found fails { Refused } {
     let s = block(6.0, 4.0, 2.0)?
     one(need(try cad.chamfer(s, edges(s, [cad.v3(3.0, 0.0, 1.0)])?, .Even(0.5)))?)?
  }

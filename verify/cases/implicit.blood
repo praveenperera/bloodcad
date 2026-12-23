@@ -1,3 +1,213 @@
 namespace cases
 
-fn implicit() -> Report { Report.new("implicit") }
+/// Shapes given by distances, fields on a grid, lattices and mesh repair
+fn implicit() -> Report needs { std.tasks.Tasks } {
+    let r = Report.new("implicit")
+    r.case("sphere", try implicit_sphere())
+    r.case("torus", try implicit_torus())
+    r.case("grown-sphere", try implicit_grown_sphere())
+    r.case("box", try implicit_box())
+    r.case("rounded-box", try implicit_rounded_box())
+    r.case("cylinder", try implicit_cylinder())
+    r.case("cone", try implicit_cone())
+    r.case("capsule", try implicit_capsule())
+    r.case("half-space", try implicit_half_space())
+    r.case("open-sweep", try implicit_open_sweep())
+    r.case("closed-sweep", try implicit_closed_sweep())
+    r.case("union", try implicit_union())
+    r.case("intersection", try implicit_intersection())
+    r.case("difference", try implicit_difference())
+    r.case("smooth-union", try implicit_smooth_union())
+    r.case("smooth-intersection", try implicit_smooth_intersection())
+    r.case("smooth-difference", try implicit_smooth_difference())
+    r.case("smooth-union-by-a-ramp", try implicit_smooth_union_by_a_ramp())
+    r.case("offset", try implicit_offset())
+    r.case("offset-by-a-radial-ramp", try implicit_offset_by_a_radial_ramp())
+    r.case("onion", try implicit_onion())
+    r.case("onion-by-a-clamped-distance", try implicit_onion_by_a_clamped_distance())
+    r.case("moved-turned-and-scaled", try implicit_moved())
+    r.case("gyroid", try implicit_gyroid())
+    r.case("schwarz-p", try implicit_schwarz_p())
+    r.case("diamond", try implicit_diamond())
+    r.case("graded-gyroid", try implicit_graded_gyroid())
+    r.case("struts", try implicit_struts())
+    r.case("lattice-in-a-solid", try implicit_lattice_in_a_solid())
+    r.case("voxel-union", try implicit_voxel_union())
+    r.case("voxel-intersection", try implicit_voxel_intersection())
+    r.case("voxel-difference", try implicit_voxel_difference())
+    r.case("offset-solid-outward", try implicit_offset_solid(1.5))
+    r.case("offset-solid-inward", try implicit_offset_solid(-1.0))
+    r.case("shelled-solid", try implicit_shelled_solid())
+    r.case("chained-field", try implicit_chained_field())
+    r.case("repaired-hole", try implicit_repaired_hole())
+    r.case("winding-numbers", try implicit_winding_numbers())
+    r.case("sphere-without-radius", try implicit_sphere_without_radius())
+    r.case("grid-too-large", try implicit_grid_too_large())
+    r.case("offset-that-leaves-nothing", try implicit_offset_solid(-6.0))
+    r.case("half-space-without-bounds", try implicit_half_space_without_bounds())
+    r.case("clamp-turned-around", try implicit_clamp_turned_around())
+    r
+}
+
+/// Saves a solid as a file only, since the grid of brepjs gives no exact measurements to compare
+fn implicit_file(s: cad.Solid) -> Found fails { Refused } { Found.new().file("part.stl", need(try s.to_stl())?) }
+/// 40 cells along the longest side, on both sides of the comparison
+fn implicit_grid() -> cad.Sampling fails { Refused } { need(try cad.Sampling.across(40))? }
+fn implicit_built(a: cad.Implicit) -> Found needs { std.tasks.Tasks } fails { Refused } {
+    implicit_file(need(try a.to_solid(implicit_grid()?))?)?
+}
+/// A box of 20 x 16 x 12 mm around the origin
+fn implicit_room() -> cad.Bounds { cad.Bounds { low: cad.v3(-10.0, -8.0, -6.0), high: cad.v3(10.0, 8.0, 6.0) } }
+/// A lattice in that box. It needs smaller cells, or crumbs at the edges of the box come out differently
+fn implicit_inside(a: cad.Implicit) -> Found needs { std.tasks.Tasks } fails { Refused } {
+    implicit_file(need(try need(try a.to_field_in(implicit_room(), need(try cad.Sampling.across(60))?))?.to_solid())?)?
+}
+
+fn implicit_ball(radius: f64) -> cad.Implicit fails { Refused } { need(try cad.Implicit.sphere(radius))? }
+fn implicit_at(a: cad.Implicit, x: f64, y: f64, z: f64) -> cad.Implicit fails { Refused } { need(try a.moved(cad.Affine.shift(cad.v3(x, y, z))))? }
+fn implicit_fine() -> cad.Sampling fails { Refused } { need(try cad.Sampling.cell(0.25))? }
+fn implicit_level(value: f64) -> cad.Graded fails { Refused } { need(try cad.Graded.constant(value))? }
+fn implicit_up() -> cad.Axis { cad.Axis { through: cad.ORIGIN, direction: cad.Z_AXIS } }
+
+fn implicit_sphere() -> Found needs { std.tasks.Tasks } fails { Refused } {
+    one(need(try implicit_at(implicit_ball(5.0)?, 1.0, 2.0, 3.0)?.to_solid(implicit_fine()?))?)?
+}
+fn implicit_torus() -> Found needs { std.tasks.Tasks } fails { Refused } {
+    one(need(try need(try cad.Implicit.torus(8.0, 3.0))?.to_solid(implicit_fine()?))?)?
+}
+fn implicit_grown_sphere() -> Found needs { std.tasks.Tasks } fails { Refused } {
+    let ball = need(try cad.sphere(4.0, .{ tolerance: need(try cad.Tolerance.new(0.001, 5.0))? }))?
+    one(need(try ball.voxel_offset(1.0, implicit_fine()?))?)?
+}
+fn implicit_block() -> cad.Implicit fails { Refused } { need(try cad.Implicit.box(16.0, 12.0, 8.0))? }
+fn implicit_box() -> Found needs { std.tasks.Tasks } fails { Refused } { implicit_built(implicit_block()?)? }
+fn implicit_rounded_box() -> Found needs { std.tasks.Tasks } fails { Refused } { implicit_built(need(try cad.Implicit.rounded_box(20.0, 16.0, 12.0, 2.0))?)? }
+fn implicit_cylinder() -> Found needs { std.tasks.Tasks } fails { Refused } { implicit_built(need(try cad.Implicit.cylinder(5.0, 16.0))?)? }
+fn implicit_cone() -> Found needs { std.tasks.Tasks } fails { Refused } { implicit_built(need(try cad.Implicit.cone(6.0, 14.0))?)? }
+fn implicit_capsule() -> Found needs { std.tasks.Tasks } fails { Refused } {
+    implicit_built(need(try cad.Implicit.capsule(cad.v3(-6.0, -2.0, 0.0), cad.v3(5.0, 3.0, 4.0), 3.0))?)?
+}
+fn implicit_half() -> cad.Implicit fails { Refused } {
+    cad.Implicit.half_space(need(try cad.Plane.facing(cad.v3(0.0, 0.0, 1.0), direction(0.0, 0.6, 0.8)?))?)
+}
+fn implicit_half_space() -> Found needs { std.tasks.Tasks } fails { Refused } { implicit_built(implicit_block()?.intersect(implicit_half()?))? }
+fn implicit_arc(degrees: f64, steps: u64, last: u64) -> Vec<cad.V3> {
+    Vec.from_fn<cad.V3>(last) { k =>
+        let (s, c) = std.f64.sin_cos(k.to_f64() / steps.to_f64() * degrees * std.f64.PI / 180.0)
+        cad.v3(8.0 * c, 8.0 * s, 0.0)
+    }
+}
+fn implicit_open_sweep() -> Found needs { std.tasks.Tasks } fails { Refused } {
+    implicit_built(need(try cad.Implicit.sweep(implicit_arc(180.0, 24, 25), implicit_ball(2.0)?))?)?
+}
+fn implicit_closed_sweep() -> Found needs { std.tasks.Tasks } fails { Refused } {
+    implicit_built(need(try cad.Implicit.sweep(implicit_arc(360.0, 48, 48), implicit_ball(2.0)?, true))?)?
+}
+fn implicit_bump() -> cad.Implicit fails { Refused } { implicit_at(implicit_ball(3.2)?, 7.5, 1.0, 0.3)? }
+fn implicit_union() -> Found needs { std.tasks.Tasks } fails { Refused } { implicit_built(implicit_block()?.union(implicit_bump()?))? }
+fn implicit_intersection() -> Found needs { std.tasks.Tasks } fails { Refused } { implicit_built(implicit_block()?.intersect(implicit_bump()?))? }
+fn implicit_difference() -> Found needs { std.tasks.Tasks } fails { Refused } { implicit_built(implicit_block()?.cut(implicit_bump()?))? }
+fn implicit_smooth_union() -> Found needs { std.tasks.Tasks } fails { Refused } {
+    implicit_built(need(try implicit_block()?.smooth_union(implicit_bump()?, 2.0))?)?
+}
+fn implicit_smooth_intersection() -> Found needs { std.tasks.Tasks } fails { Refused } {
+    implicit_built(need(try implicit_block()?.smooth_intersect(implicit_bump()?, 2.0))?)?
+}
+fn implicit_smooth_difference() -> Found needs { std.tasks.Tasks } fails { Refused } {
+    implicit_built(need(try implicit_block()?.smooth_cut(implicit_bump()?, 2.0))?)?
+}
+fn implicit_ramp(from: f64, to: f64, first: f64, last: f64) -> cad.Ramp { cad.Ramp { from, to, first, last } }
+fn implicit_smooth_union_by_a_ramp() -> Found needs { std.tasks.Tasks } fails { Refused } {
+    let blend = need(try cad.Graded.along(implicit_up(), implicit_ramp(-4.0, 4.0, 0.5, 4.0)))?
+    implicit_built(need(try implicit_block()?.smooth_union_by(implicit_bump()?, blend))?)?
+}
+fn implicit_offset() -> Found needs { std.tasks.Tasks } fails { Refused } { implicit_built(need(try implicit_block()?.offset(1.5))?)? }
+fn implicit_offset_by_a_radial_ramp() -> Found needs { std.tasks.Tasks } fails { Refused } {
+    let grown = need(try cad.Graded.around(implicit_up(), implicit_ramp(2.0, 8.0, 0.0, 1.5)))?
+    implicit_built(implicit_block()?.offset_by(grown))?
+}
+fn implicit_onion() -> Found needs { std.tasks.Tasks } fails { Refused } { implicit_built(need(try implicit_ball(6.0)?.onion(0.8))?)? }
+fn implicit_onion_by_a_clamped_distance() -> Found needs { std.tasks.Tasks } fails { Refused } {
+    let near = need(try need(try cad.Graded.distance(implicit_at(implicit_ball(2.0)?, 6.0, 0.0, 0.0)?, 0.2, 0.5))?.clamped(0.6, 1.6))?
+    implicit_built(need(try implicit_ball(6.0)?.onion_by(near))?)?
+}
+fn implicit_moved() -> Found needs { std.tasks.Tasks } fails { Refused } {
+    let turn = cad.Affine.turn(35.0, cad.Axis { through: cad.ORIGIN, direction: direction(1.0, 2.0, 2.0)? })
+    let map = cad.Affine.scale(1.5, 1.5, 1.5).then(turn).then(cad.Affine.shift(cad.v3(3.0, -4.0, 5.0)))
+    implicit_built(need(try implicit_block()?.moved(map))?)?
+}
+fn implicit_lattice(surface: cad.LatticeSurface) -> cad.Implicit fails { Refused } {
+    need(try cad.Implicit.lattice(surface, implicit_level(8.0)?, .Level(implicit_level(1.6)?)))?
+}
+fn implicit_gyroid() -> Found needs { std.tasks.Tasks } fails { Refused } { implicit_built(implicit_lattice(.Gyroid)?.intersect(implicit_ball(9.0)?))? }
+fn implicit_schwarz_p() -> Found needs { std.tasks.Tasks } fails { Refused } { implicit_inside(implicit_lattice(.SchwarzP)?)? }
+fn implicit_diamond() -> Found needs { std.tasks.Tasks } fails { Refused } { implicit_inside(implicit_lattice(.Diamond)?)? }
+fn implicit_graded_gyroid() -> Found needs { std.tasks.Tasks } fails { Refused } {
+    let wall = need(try cad.Graded.along(implicit_up(), implicit_ramp(-6.0, 6.0, 1.4, 2.4)))?
+    implicit_inside(need(try cad.Implicit.lattice(.Gyroid, implicit_level(10.0)?, .Level(wall)))?)?
+}
+fn implicit_struts() -> Found needs { std.tasks.Tasks } fails { Refused } {
+    implicit_built(need(try cad.Implicit.struts(5.0, implicit_level(1.0)?))?.intersect(implicit_ball(9.0)?))?
+}
+
+/// A block of 20 x 16 x 10 mm with a round hole through it
+fn implicit_part() -> cad.Solid fails { Refused } {
+    need(try cad.cut(block(20.0, 16.0, 10.0)?, shifted(need(try cad.cylinder(4.0, 14.0))?, 2.0, 1.0, -7.0)?))?
+}
+fn implicit_lattice_in_a_solid() -> Found needs { std.tasks.Tasks } fails { Refused } {
+    implicit_file(need(try implicit_part()?.latticed(implicit_lattice(.Gyroid)?, implicit_grid()?))?)?
+}
+fn implicit_tool() -> cad.Solid fails { Refused } { need(try cad.sphere(6.0, .{ at: cad.v3(8.0, 5.0, 3.0) }))? }
+fn implicit_voxel_union() -> Found needs { std.tasks.Tasks } fails { Refused } {
+    implicit_file(need(try cad.voxel_union(implicit_part()?, implicit_tool()?, implicit_grid()?))?)?
+}
+fn implicit_voxel_intersection() -> Found needs { std.tasks.Tasks } fails { Refused } {
+    implicit_file(need(try cad.voxel_intersect(implicit_part()?, implicit_tool()?, implicit_grid()?))?)?
+}
+fn implicit_voxel_difference() -> Found needs { std.tasks.Tasks } fails { Refused } {
+    implicit_file(need(try cad.voxel_cut(implicit_part()?, implicit_tool()?, implicit_grid()?))?)?
+}
+fn implicit_offset_solid(distance: f64) -> Found needs { std.tasks.Tasks } fails { Refused } {
+    implicit_file(need(try implicit_part()?.voxel_offset(distance, implicit_grid()?))?)?
+}
+fn implicit_shelled_solid() -> Found needs { std.tasks.Tasks } fails { Refused } {
+    implicit_file(need(try implicit_part()?.voxel_shell(1.2, implicit_grid()?))?)?
+}
+/// Union, offset, new distances and a shell on one grid
+fn implicit_chained_field() -> Found needs { std.tasks.Tasks } fails { Refused } {
+    let part = implicit_part()?
+    let tool = implicit_tool()?
+    let grid = need(try cad.VoxelGrid.over(part.bounds().join(tool.bounds()), need(try implicit_grid()?.padded(6))?))?
+    let f = need(try part.sampled_on(grid))?
+    need(try f.union(need(try tool.sampled_on(grid))?))?
+    need(try f.offset(1.0))?
+    need(try f.measure())?
+    need(try f.shell(1.2))?
+    implicit_file(need(try f.to_solid())?)?
+}
+/// The block without its first triangle
+fn implicit_open_block() -> cad.Mesh fails { Refused } {
+    let s = block(14.0, 12.0, 10.0)?
+    need(try cad.Mesh.new(s.points().to_vec(), s.corners()[3..].to_vec()))?
+}
+fn implicit_repaired_hole() -> Found needs { std.tasks.Tasks } fails { Refused } {
+    implicit_file(need(try implicit_open_block()?.voxel_repair(implicit_grid()?))?)?
+}
+fn implicit_winding_numbers() -> Found needs { std.tasks.Tasks } fails { Refused } {
+    let places: Vec<cad.V3> = [cad.v3(0.0, 0.0, 0.0), cad.v3(6.0, 5.0, 4.0), cad.v3(8.0, 0.0, 0.0), cad.v3(0.0, 0.0, 12.0), cad.v3(-6.5, 5.5, -4.5)]
+    let m = need(try block(14.0, 12.0, 10.0)?.to_mesh().winding_numbers(places))?
+    let inside = need(try block(14.0, 12.0, 10.0)?.to_mesh().surrounds(places))?
+    let f = Found.new()
+    for k in 0..places.len() {
+        f = (move f).value("turns-$k", .Distance(m[k])).value("inside-$k", .Flag(inside[k]))
+    }
+    f
+}
+fn implicit_sphere_without_radius() -> Found needs { std.tasks.Tasks } fails { Refused } { implicit_built(implicit_ball(0.0)?)? }
+fn implicit_grid_too_large() -> Found needs { std.tasks.Tasks } fails { Refused } {
+    implicit_file(need(try implicit_ball(5.0)?.to_solid(need(try cad.Sampling.across(900))?))?)?
+}
+fn implicit_half_space_without_bounds() -> Found needs { std.tasks.Tasks } fails { Refused } { implicit_built(implicit_half()?)? }
+fn implicit_clamp_turned_around() -> Found needs { std.tasks.Tasks } fails { Refused } {
+    implicit_built(implicit_ball(5.0)?.offset_by(need(try implicit_level(1.0)?.clamped(2.0, 1.0))?))?
+}

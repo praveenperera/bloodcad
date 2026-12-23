@@ -149,6 +149,7 @@ To read 3MF or SVG files, add `bloodcad/files` in the same way and run
 | `docs/kernel.md` | How far to trust the kernel: evidence, limits and speed |
 | `docs/inspect.md` | How to select, measure, check, repair and color a part |
 | `docs/orcaslicer.md` | What stays when you change a part you already set up in OrcaSlicer |
+| `docs/fields.md` | Shapes from distances, lattices and infill: use, accuracy and limits |
 | `docs/parity.md` | What works compared with brepjs, and how to add a check |
 | `docs/pictures.md` | How to draw a part and read the picture |
 | `docs/ladder.md` | 30 real parts, from a wall plate to a gearbox, to test what BloodCAD can make |
@@ -170,6 +171,8 @@ To read 3MF or SVG files, add `bloodcad/files` in the same way and run
 - Holes, pockets, bosses, patterns, hulls, roofs, and threads with clearance. See
   [docs/features.md](docs/features.md)
 - Faces, edges and corners, found by direction, place, size, kind and neighbors
+- Shapes from distances with soft blends, gyroid and bar lattices, infill inside
+  a wall, and offsets, hollowing and mesh repair on a grid
 - Volume, area, bounds, inertia, and the gap, contact or overlap between parts
 - Checks before a print: bed, first layer, overhangs, thin walls, narrow gaps and
   separate bodies

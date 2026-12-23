@@ -210,6 +210,7 @@ values go into a file for `--printer`: [printers.md](printers.md).
 | Fits, holes and the bed of the person's own printer | [printers.md](printers.md) |
 | Outlines with arcs, holes, offsets, rounded corners, patterns | [drawings.md](drawings.md) |
 | Rounded and beveled edges, hollow parts, holes for screws, threads, sweeps, lofts, patterns | [features.md](features.md) |
+| Lattices, infill inside a wall, smooth blends between shapes, offsets of difficult solids | [fields.md](fields.md) |
 | Letters and signs | [text.md](text.md), `examples/label/` |
 | Gears, and mates that place parts | [mechanisms.md](mechanisms.md), `examples/bassinet/` |
 | Logos and parts from SVG, DXF, STL, OBJ or 3MF files | [README](../README.md#print) |

@@ -182,7 +182,7 @@ fn smooth_rows(outline: [u64], rows: [Vec<V3>], tolerance: Tolerance) -> Vec<Vec
         at.push(at[k - 1] + sum / n.to_f64())
     }
     let bends: Vec<Vec<V3>> = []
-    for i in 0..n { 
+    for i in 0..n {
         let through: Vec<V3> = [r[i] for r in rows]
         bends.push(spline_bends(at, through))
     }

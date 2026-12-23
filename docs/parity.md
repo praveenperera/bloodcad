@@ -27,17 +27,17 @@ it with every other check.
 | topology | 131 | 19 | 18 | 3 | 0 | 171 |
 | io | 10 | 8 | 2 | 13 | 0 | 33 |
 | text-projection | 14 | 1 | 0 | 0 | 0 | 15 |
-| implicit | 0 | 0 | 67 | 0 | 0 | 67 |
+| implicit | 67 | 0 | 0 | 0 | 0 | 67 |
 | mechanisms | 24 | 0 | 0 | 0 | 0 | 24 |
 | csg-history | 0 | 0 | 3 | 0 | 0 | 3 |
-| All | 604 | 70 | 218 | 18 | 0 | 910 |
+| All | 671 | 70 | 151 | 18 | 0 | 910 |
 
 | Kind | done | partial | missing | exact-only | n/a | total |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Exports | 290 | 32 | 144 | 12 | 0 | 478 |
-| Methods | 234 | 17 | 35 | 1 | 0 | 287 |
-| Option objects | 80 | 21 | 39 | 5 | 0 | 145 |
-| All | 604 | 70 | 218 | 18 | 0 | 910 |
+| Exports | 328 | 32 | 106 | 12 | 0 | 478 |
+| Methods | 258 | 17 | 11 | 1 | 0 | 287 |
+| Option objects | 85 | 21 | 34 | 5 | 0 | 145 |
+| All | 671 | 70 | 151 | 18 | 0 | 910 |
 
 ### Everything else
 
@@ -115,7 +115,8 @@ Then `verify/cases.ts` builds the same cases in brepjs and compares them by name
    brepjs shape that is ten times finer, and from 400 points on that mesh back to the STL file.
    This finds a dent or a wrong feature that hardly changes the volume
 5. Every value that the case adds, such as a gap
-6. Every other file, with a check that the case gives. `meshOf` compares a mesh in any format
+6. Every other file, with a check that the case gives. `meshOf` compares a mesh in any format,
+   and `likeGrid` compares one from a grid, which has rounded edges, within the room that the case states
 
 A case or a value on one side only is a failure. A case can also expect a refusal, and then it
 fails when BloodCAD builds the model or when either library refuses it for another reason.
@@ -203,7 +204,9 @@ These are separate npm packages with their own versions, and the ledger does not
 `brepjs-viewer`, `brepjs-vscode`, `brepjs-mesh2solid` and `create-brepjs`. The packages that hold
 WebAssembly kernels and engines are not targets either: `brepjs-opencascade`, `brepjs-manifold`,
 `brepjs-voxel`, `brepjs-voxel-wasm`, `occt-wasm` and `brepkit-wasm`. The voxel, implicit and
-lattice functions that `brepjs` itself exports are in the ledger.
+lattice functions that `brepjs` itself exports are in the ledger. Their engine is not on npm, so
+`verify/voxel.ts` downloads its two compiled files from the brepjs repository at the tag of the release
+and checks their digests.
 
 The methods of the kernel adapters, such as `KernelAdapter` and `OcctWasmAdapter`, have no rows,
 because they are the internal contract between brepjs and its WebAssembly kernels.

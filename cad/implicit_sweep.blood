@@ -1,0 +1,121 @@
+namespace cad
+
+/// A path of straight parts, each with a frame that turns no more than the path itself
+struct SweepPath {
+    points: Vec<V3>
+    /// The direction of each straight part, and the direction of sketch x at a right angle to it
+    leads: Vec<V3>
+    across: Vec<V3>
+    /// Path length up to each point, and the whole length last if the path is closed
+    along: Vec<f64>
+    closed: bool
+    /// Angle in radians that the profile turns on the way around a closed path, so that its ends meet
+    twist: f64
+}
+
+/// Sweeps the outline that `profile` has at z = 0 along a path of straight parts. brepjs calls this `sdfSweep`
+///
+/// The profile keeps its angle to the path as well as it can and does not flip where the path bends the
+/// other way. It turns around the outside of each corner and keeps its size up to there, while brepjs makes
+/// it thicker toward a corner. An open path ends in flat caps. A profile that reaches past the inside of a
+/// tight bend is wrong there. A closed path needs three points and joins the last to the first
+pub fn Implicit.sweep(path: [V3], profile: Implicit, closed: bool = false) -> Implicit fails { ImplicitError } {
+    let frames = SweepPath.new(path, closed)?
+    Implicit { node: .Sweep { path: frames, profile: profile.node.clone() }, least: profile.least, exact: INEXACT }
+}
+
+fn SweepPath.new(path: [V3], closed: bool) -> SweepPath fails { ImplicitError } {
+    let points: Vec<V3> = []
+    for p in path {
+        if !p.in_reach() { fail .BadSpine }
+        // two equal points in a row have no direction between them
+        if points.len() == 0 || p.minus(points[points.len() - 1]).len() > JOIN { points.push(p) }
+    }
+    if closed && points.len() > 1 && points[0].minus(points[points.len() - 1]).len() <= JOIN { points.truncate(points.len() - 1) }
+    let n = points.len()
+    if n < (if closed { 3 } else { 2 }) || n > MOST_POINTS { fail .BadSpine }
+    let steps = if closed { n } else { n - 1 }
+    let along: Vec<f64> = [0.0]
+    let leads: Vec<V3> = []
+    for i in 0..steps {
+        let d = points[(i + 1) % n].minus(points[i])
+        along.push(along[i] + d.len())
+        leads.push(d.unit())
+    }
+    let across: Vec<V3> = [square_to(leads[0])]
+    for i in 1..steps { across.push(turned_with(across[i - 1], leads[i - 1], leads[i])) }
+    let twist = 0.0
+    if closed {
+        // what one round leaves over is spread over the whole path
+        let home = turned_with(across[steps - 1], leads[steps - 1], leads[0])
+        twist = std.f64.atan2(home.cross(across[0]).dot(leads[0]), home.dot(across[0]))
+    }
+    SweepPath { points, leads, across, along, closed, twist }
+}
+
+/// Some direction at a right angle to `d`
+fn square_to(d: V3) -> V3 {
+    let far = if d.x.abs() <= d.y.abs() && d.x.abs() <= d.z.abs() { v3(1.0, 0.0, 0.0) }
+        else if d.y.abs() <= d.z.abs() { v3(0.0, 1.0, 0.0) } else { v3(0.0, 0.0, 1.0) }
+    d.cross(far).unit()
+}
+
+/// Carries a direction at a right angle to `from` along the shortest turn from there to `to`
+fn turned_with(v: V3, from: V3, to: V3) -> V3 {
+    let both = 1.0 + from.dot(to)
+    // a path that turns straight back has no shortest turn, and the direction is at a right angle already
+    let next = if both > 1e-12 { v.minus(from.plus(to).times(v.dot(to) / both)) } else { v }
+    next.minus(to.times(next.dot(to))).unit()
+}
+
+/// The place in the plane of the profile, and the distance past the nearer end, below zero before it
+fn SweepPath.local(s: SweepPath, p: V3) -> (V3, f64) {
+    let n = s.points.len()
+    let steps = s.leads.len()
+    let best = std.f64.INFINITY
+    let found: u64 = 0
+    let share = 0.0
+    let foot = s.points[0]
+    for i in 0..steps {
+        let (c, t) = nearest_on(p, s.points[i], s.points[(i + 1) % n])
+        let d = p.minus(c)
+        if d.dot(d) < best {
+            best = d.dot(d)
+            found = i
+            share = t
+            foot = c
+        }
+    }
+    let w = p.minus(foot)
+    let (ahead, across) = (s.leads[found], s.across[found])
+    // which corner is nearest, as the part before it and the part after it
+    let bend: Option<(u64, u64)> = if share == 1.0 && (s.closed || found + 1 < steps) { .Some((found, (found + 1) % steps)) }
+        else if share == 0.0 && (s.closed || found > 0) { .Some(((found + steps - 1) % steps, found)) } else { .None }
+    if bend is .Some(b) {
+        // the frame turns with the path until its plane holds the place
+        let (last, next) = (s.leads[b.0], s.leads[b.1])
+        let mix = last.times(-w.dot(next)).plus(next.times(w.dot(last)))
+        across = s.across[b.0]
+        ahead = last
+        if mix.len() > 1e-9 * w.len() && w.dot(next) <= 0.0 && w.dot(last) >= 0.0 {
+            ahead = mix.unit()
+            across = turned_with(across, last, ahead)
+        }
+    }
+    let at = v3(w.dot(across), w.dot(ahead.cross(across)), 0.0)
+    if bend is .Some(_) {
+        // rounding, or a path that turns straight back, may leave the place outside of the plane
+        let size = at.len()
+        at = if size > 1e-9 * w.len() { at.times(w.len() / size) } else { v3(w.len(), 0.0, 0.0) }
+    }
+    let here = s.along[found] + share * (s.along[found + 1] - s.along[found])
+    if s.twist != 0.0 {
+        let (sine, cosine) = std.f64.sin_cos(s.twist * here / s.along[steps])
+        at = v3(at.x * cosine + at.y * sine, at.y * cosine - at.x * sine, 0.0)
+    }
+    if s.closed { return (at, -std.f64.INFINITY) }
+    let end = if found == 0 && share == 0.0 { -w.dot(ahead) }
+        else if found == steps - 1 && share == 1.0 { w.dot(ahead) }
+        else { (-here).max(here - s.along[steps]) }
+    (at, end)
+}

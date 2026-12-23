@@ -1,0 +1,116 @@
+# Shapes from distances, and lattices
+
+A field holds the distance to the surface at every place of a regular grid,
+negative inside. Shapes made this way blend, grow and get hollow without any
+trouble from the triangles they started with. The surface is built once at the
+end, and it is rounded a little by the grid.
+
+```blood
+// a block filled with a gyroid of 1.2 mm walls, inside of a solid wall
+let part = cad.box(100.0, 100.0, 100.0)?
+let gyroid = cad.Implicit.lattice(.Gyroid, cad.Graded.constant(12.0)?, cad.LatticeWall.mm(1.2)?)?
+let light = part.infilled(gyroid, 1.2, cad.Sampling.cell(0.5)?)?
+```
+
+| To | Use |
+| --- | --- |
+| Describe a shape by its distance | `Implicit`, with `union`, `cut`, `smooth_union`, `offset`, `onion`, `sweep` and more |
+| Let a number change from place to place | `Graded` |
+| Make a lattice | `Implicit.lattice` for walls, `Implicit.struts` for bars |
+| Fill a solid | `Solid.infilled` with a closed wall, `Solid.latticed` without |
+| Grow, hollow or combine solids | `Solid.voxel_offset`, `Solid.voxel_shell`, `voxel_union`, `voxel_cut`, `voxel_intersect` |
+| Do several such steps on one grid | `Solid.sampled_on`, then `Field.union`, `Field.offset`, `Field.shell` and `Field.to_solid` |
+| Close a mesh with holes | `Mesh.voxel_repair` |
+| Tell inside from outside | `Mesh.winding_numbers`, `Mesh.surrounds` |
+
+Prefer the plain Booleans for ordinary parts. They keep edges sharp.
+
+These steps run on all processor cores, so a program provides
+`std.tasks.PoolTasks` around them.
+
+## How exact it is
+
+Smaller cells bring the volume closer to the formula. Half the cell leaves about
+a quarter of the error:
+
+| Shape | 1 mm cells | 0.5 mm | 0.25 mm |
+| --- | ---: | ---: | ---: |
+| Sphere, radius 10 | 0.59% | 0.15% | 0.04% |
+| Cylinder, radius 8, height 20 | 0.74% | 0.19% | 0.05% |
+| Cone, radius 10, height 20 | 1.31% | 0.33% | 0.08% |
+| Ring, radii 10 and 3 | 2.08% | 0.52% | 0.13% |
+| Capsule, radius 4 | 1.91% | 0.48% | 0.12% |
+| Box, 20 x 14 x 9 | 0.83% | 0.21% | 0.05% |
+
+- **Sharp edges and corners are rounded** by up to 0.9 of a cell. That was
+  measured with `check` on a box in four directions, with three sizes of cells.
+  An edge at an angle to the grid also gets small teeth
+- **Tapered tips get shorter.** Material ends where it gets thinner than a cell,
+  so an edge of 30 degrees loses up to 2 cells and one of 8 degrees up to 8
+- **Curves and flat faces** are much closer: a sphere of radius 10 is within
+  0.009 mm with 0.5 mm cells
+- **Lattice walls in mm** are within 3% up to a fifth of the period. A period
+  that changes from place to place squeezes the pattern, and the walls still
+  keep their thickness
+- `LatticeWall.Level` takes the unit of brepjs, which is not a length. One unit
+  makes a wall between 0.09 and 0.16 times the period. Where the period changes,
+  such walls can get thinner than asked for without an error
+- **Sweeps** keep their section up to and around a corner. brepjs makes them
+  thicker there
+
+## What is refused
+
+- A grid of more than 134 million places, before it takes memory. That many
+  take 512 MB for each field
+- Walls, bars and gaps thinner than two cells, when the shape was asked for with
+  that size. So a wall of 0.4 mm needs cells of 0.2 mm
+- A solid or mesh with a wall, bar or gap that the grid would lose or break into
+  pieces, where the result depends on it. Two cells are always enough. Bars and
+  holes below 1.64 cells are refused, and walls below 1 to 1.42 cells, depending
+  on their direction. A wall along the grid may pass when it is thinner, if the
+  samples hit it. A thin tool beside the part does no harm
+- Two faces that meet at less than about 8 degrees, with any size of cells. They
+  count as a wall that gets too thin
+- An offset or shell that leaves such a thin wall, bar or gap, and a shell whose
+  walls leave no cavity
+- Material that reaches the rim of the grid. A field that grows needs more
+  padding, and `Solid.voxel_offset` adds it by itself
+- A shape without end, unless it gets bounds or is shared with a part
+- An operation that leaves nothing
+
+Two kinds of thin pieces are not refused and can vanish:
+
+- One thinner than a cell that sticks out or cuts in by less than three cells,
+  such as a short pin
+- A film or tooth that is left over where two fields cut each other. Offsets and
+  shells round the inside of such places too
+
+Where a lattice meets the wall around it, tiny closed pockets of up to about
+0.01 mm³ can remain. The tip of a sharp corner can come loose as a crumb that is
+smaller than a cell.
+
+A step that is refused leaves the field as it was.
+
+## Why the surface is sound
+
+Every edge of the grid between material and air gets one point. All cells around
+that edge share it, so nothing can open. Inside each cell the triangles are
+chosen so that none passes through another, and a triangle never leaves its cell.
+A test tries every one of the 256 ways to fill the corners of a cell, and others
+try random fields. The package `check` finds no fault in the STL files of
+offsets, shells, Booleans, repairs and lattices.
+
+## Speed
+
+A block of 100 x 100 x 100 mm with a round hole, with cells of 0.5 mm, which are
+8.5 million places. Measured on a 16-core desktop processor with other work
+running, in a release build:
+
+| Step | Triangles | Time |
+| --- | ---: | ---: |
+| Sample the solid | | 0.4 s |
+| Build the surface | 588,000 | 0.1 s |
+| Fill it with a gyroid inside a wall | 5,959,000 | 0.9 to 2.5 s |
+| Hollow it | 1,141,000 | 0.5 to 1.6 s |
+| Grow it by 2 mm | 623,000 | 0.5 to 1.4 s |
+| Repair it with a triangle missing | 588,000 | 4 to 5 s |

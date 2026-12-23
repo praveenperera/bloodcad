@@ -69,13 +69,16 @@ Lofts, Booleans and `Mesh.to_solid` search for triangles that pass through each
 other or fold back, and fail with `Tangled`. The search is not a proof.
 [kernel.md](kernel.md) says what it misses. A new operation that can bend a
 surface through itself has to call `Solid.is_tangled` before it returns.
+Solids from fields do not: a triangle never leaves its cell, and the ones in a
+cell are chosen apart. Their tests run that search instead.
 
 A reader of a file returns a `Mesh`. `Mesh.to_solid`, `Mesh.to_solids` and
-`Mesh.repair` are the only ways from there to a `Solid`. The first makes one solid and
+`Mesh.repair` are the ways from there to a `Solid`. The first makes one solid and
 changes nothing. `Mesh.repair` reports every change. `Mesh.to_solids` splits a file
 into its bodies, each with its cavities, and also refuses walls of no thickness. It
 has a search for crossings of its own, because 32-bit files get coarser far from the
-origin. Several parts are a list of solids. There is no solid that holds parts
+origin. Only `Mesh.voxel_repair` goes another way, as it builds a new surface on a
+grid. Several parts are a list of solids. There is no solid that holds parts
 nobody compared, and `fit` tells whether two solids overlap.
 
 A selection carries a digest of the solid it was made on. An operation reads it
