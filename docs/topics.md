@@ -45,5 +45,6 @@
 | Pictures: other sides, cuts, zoom, marks | [pictures.md](pictures.md) |
 | The files that `export` writes | [printing.md](printing.md#the-files) |
 | A STEP file for a CAD program, with `export --step` | [step.md](step.md) |
+| A motor, bearing or sensor from its STEP file: sizes, holes and shafts, with `step` | [step.md](step.md) |
 | Updating a part in an existing OrcaSlicer project | [orcaslicer.md](orcaslicer.md) |
 | How far to trust a result, and whether something works at all | [kernel.md](kernel.md), [parity.md](parity.md) |
