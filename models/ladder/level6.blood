@@ -292,11 +292,10 @@ fn domed_block() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
 }
 
 /// `sensor-housing`: a shell with a domed top, posts under it, and a bottom plate that clicks in
-fn sensor_housing() -> Vec<Piece> needs { std.tasks.Tasks } fails { cad.ShapeError, cad.DrawingError, cad.FeatureError, cad.JointError, cad.ImplicitError } {
+fn sensor_housing() -> Vec<Piece> fails { cad.ShapeError, cad.DrawingError, cad.FeatureError, cad.JointError } {
     let outline = cad.Loop.rounded_rectangle(90.0, 60.0, 12.0)?.drawing()?
-    // `shell` takes more than a minute for the domed block
     let block = domed_block()?
-    let housing = cad.any_shell(block, block.faces_at([cad.ORIGIN])?, 2.0)?.solid
+    let housing = cad.shell(block, block.faces_at([cad.ORIGIN])?, 2.0)?
     let slots: Vec<cad.Affine2> = [cad.Affine2.shift(5.0 * (i.to_f64() - 3.0), 0.0) for i in 0..7u64]
     let vents = cad.Loop.rounded_rectangle(2.5, 30.0, 1.25)?.drawing()?.copies(slots)?
     housing = cad.cut(housing, vents.on(cad.Plane.named(.Xy, 30.0)?).extrude(15.0)?)?
