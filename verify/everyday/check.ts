@@ -1,0 +1,203 @@
+// checks an answer to an everyday request
+// node check.ts REQUEST FOLDER [--no-slice] [--json] [--more FOLDER]
+import { roomiest, biteOf, Body, driftOf, EVERY_WAY, middleOf, roomAt, slideOf, WAYS, type Still } from "./hold.ts";
+import { isGone, outOf } from "./places.ts";
+import { airUnder, bedArea, LAYERS, LINES, SLIT, slits, thinWalls } from "./prints.ts";
+import { strainOf, tipOf, touchOf } from "./sturdy.ts";
+import { away, readScene, Unreadable, type Outcome, type Part, type Real, type Scene } from "./scene.ts";
+import { boundsOf, moved, volumeOf, type Tree } from "../ladder/mesh.ts";
+import { place, STILL, then, type Move, type Vec } from "../ladder/vec.ts";
+import { requestsOf } from "./requests/index.ts";
+import type { Rule } from "./request.ts";
+import { together } from "./shapes.ts";
+import { sliceOf } from "./slice.ts";
+
+const n = (x: number) => String(Number(x.toFixed(2)));
+const spot = (p?: readonly number[]) => (p ? ` at ${p.map((x) => x.toFixed(0)).join(" ")}` : "");
+
+/** A thing needs this much room on every side, as printers are off by about that much */
+const ROOM = 0.1;
+/** Pieces that go together need less, since a tight lid is no fault */
+const TIGHT = 0.05;
+/** Up to this much room all around, a piece holds by friction */
+const SNUG = 0.12;
+/** The places in the file may be off by this much */
+const NEAR = 1;
+/** Plastic of 0.4 mm lines weighs about this much with a normal amount of infill, in g/mm³ */
+const GRAMS = 0.0008;
+
+type Item = Part | Real;
+/** The tree of something at its place, or where a move takes it from there */
+const treeOf = (item: Item, move: Move = STILL, size: "least" | "most" = "least"): Tree => {
+  const all = item.kind === "piece" ? move : then(item.line.place, move), body = item.kind === "piece" ? item.body : item[size];
+  return all === STILL ? body.tree : body.tree.moved(all);
+};
+
+/** Measures everything that the request asks for. A mesh with holes cannot be measured, so then the list ends early */
+export function check(scene: Scene): Outcome[] {
+  const { request, items, parts, reals, plates } = scene, out: Outcome[] = [];
+  const say = (id: string, ok: boolean, wanted: string, measured: string) => { out.push({ id, ok, wanted, measured }); };
+  const open = parts.filter((p) => p.print.openEdges > 0);
+  say("mesh: closed", open.length === 0, "every edge joins two triangles", open.map((p) => `${p.name} has ${p.print.openEdges} open edges`).join(", ") || "closed");
+  if (open.length) return out;
+
+  // the way it prints
+  for (const plate of plates) {
+    const { low, high } = boundsOf(plate.mesh), size = high.map((h, k) => h - low[k]);
+    say(`print: ${plate.name} fits the bed`, size.every((s) => s <= 256), "at most 256 mm each way", size.map(n).join(" x "));
+    if (size.some((s) => s > 600)) continue;
+    const air = airUnder(new Body(plate.mesh).tree), twice = air.doubled;
+    say(`mesh: ${plate.name} is clean`, twice <= 0.02, "no surfaces that overlap or are inside out", `${n(twice)} mm covered twice`);
+    say(`print: ${plate.name} hangs on something`, air.area <= 3, "at most 3 mm² in the air, more than 50° from upright and too far for a bridge of 25 mm", `${n(air.area)} mm²${air.area ? `, first${spot(air.at)} of the print` : ""}`);
+    const bed = bedArea(plate.mesh);
+    say(`print: ${plate.name} sticks to the bed`, bed >= 40, "at least 40 mm² on the bed", `${n(bed)} mm²`);
+    for (const part of plate.parts) {
+      const thin = thinWalls(part.print);
+      say(`print: walls of ${part.name}`, thin.area <= 8, `at most 8 mm² with a wall below ${LINES} mm, or a floor below ${LAYERS} mm`, thin.area ? `${n(thin.area)} mm², as thin as ${n(thin.least)}${spot(thin.at)} of the print` : "none");
+    }
+    const slit = request.colors ? { area: 0, least: 0, at: undefined } : slits(plate.mesh);
+    say(`print: gaps of ${plate.name}`, slit.area <= 8, `at most 8 mm² with a gap below ${SLIT} mm, which sticks together`, slit.area ? `${n(slit.area)} mm², as narrow as ${n(slit.least)}${spot(slit.at)} of the print` : "none");
+  }
+
+  // the way it goes together
+  const solids: Still = parts.map((p) => ({ tree: p.body.tree }));
+  const rooms = new Map<string, { room: number; move: Move }>();
+  for (const real of reals) {
+    const wish = real.thing.room ?? ROOM, found = roomiest(real.most, real.line.place, solids, Math.max(wish, 0.3), real.thing.near ?? NEAR);
+    rooms.set(real.name, found);
+    const bite = found.room > 0 ? 0 : biteOf(real.most, real.line.place, solids);
+    say(`fit: ${real.name}`, found.room >= wish, `at least ${wish} mm of room on every side of the largest one`, found.room > 0 ? `${n(found.room)} mm` : `it runs ${n(bite)} mm into the part`);
+  }
+  const crowd = items.flatMap((a, i) => items.slice(i + 1).flatMap((b) => {
+    if (request.colors && a.kind === "piece" && b.kind === "piece") return [];
+    const bite = a.kind === "thing" && b.kind === "piece" || a.kind === "piece" && b.kind === "thing" ? 0 : biteOf(a.kind === "piece" ? a.body : a.least, a.kind === "piece" ? STILL : a.line.place, [{ tree: treeOf(b) }]);
+    return bite > 0.05 ? [`${a.name} and ${b.name} by ${n(bite)} mm`] : [];
+  }));
+  say("fit: nothing in the same place", crowd.length === 0, "no two pieces and no two things overlap", crowd.join(", ") || "nothing does");
+
+  /** All that is there while the item with this number comes out: what is above it in place, and what is below it gone or open */
+  const around = (index: number, size: "least" | "most" = "least"): Still => items.flatMap((other, i) => {
+    if (i === index || (i > index && isGone(other.line.out))) return [];
+    return [{ tree: treeOf(other, i < index || other.line.out.length === 0 ? STILL : away(other.line), size) }];
+  });
+  for (const [i, real] of items.entries()) {
+    if (real.kind !== "thing" || real.thing.fixed) continue;
+    if (real.line.out.length === 0) { say(`way: ${real.name}`, false, "a way in and out", 'its line has no "out"'); continue; }
+    const body = real.thing.bent ? new Body(real.thing.bent) : real.most, start = real.thing.bent ? real.line.place : rooms.get(real.name)!.move, still = around(i);
+    const met = firstMeeting(body, start, real, still), gone = isGone(real.line.out);
+    say(`way: ${real.name}`, met === undefined && gone, "the largest one comes out without running into anything", met ? `it runs into something at ${met}` : gone ? "free all the way" : "it is not out, as its line ends with a turn");
+  }
+
+  for (const rule of request.rules) for (const outcome of judged(rule)) out.push(outcome);
+  return out;
+
+  function judged(rule: Rule): Outcome[] {
+    const about = (ok: boolean, wanted: string, measured: string, name = ""): Outcome => ({ id: `${rule.kind === "own" ? "own" : rule.kind}: ${rule.id}${name}`, ok, wanted, measured });
+    switch (rule.kind) {
+      case "held": {
+        const some = items.filter((i) => i.name === rule.what || (i.kind === "thing" && i.thing.name === rule.what));
+        return some.map((item) => {
+          const still = items.filter((i) => i !== item).map((i) => ({ tree: treeOf(i) }));
+          const [body, start] = item.kind === "piece" ? [item.body, STILL] : [item.least, rooms.get(item.name)!.move];
+          const ways = rule.along ? rule.ways.map((way): Vec => place([...item.line.place.slice(0, 3), [0, 0, 0]] as unknown as Move, way)) : rule.ways;
+          const far = Math.max(...ways.map((way) => driftOf(body, start, still, way, rule.most + 0.5).far));
+          return about(far <= rule.most, `${item.name} moves by at most ${rule.most} mm, whichever of ${rule.ways.length} ways its weight pulls`, far > rule.most ? "it falls out" : `${n(far)} mm`, item.name === rule.what ? "" : `, ${item.name}`);
+        });
+      }
+      case "mounted": {
+        const fixed = items.filter((i) => rule.on.includes(i.kind === "thing" ? i.thing.name : i.name)), loose = items.filter((i) => !fixed.includes(i));
+        const body = heap(loose), far = Math.max(...rule.ways.map((way) => driftOf(body, STILL, fixed.map((i) => ({ tree: treeOf(i) })), way, rule.most + 0.5).far));
+        return [about(far <= rule.most, `everything moves by at most ${rule.most} mm on ${rule.on.join(" and ")}`, far > rule.most ? "it falls off" : `${n(far)} mm`)];
+      }
+      case "opens": {
+        const part = scene.part(rule.piece), { out: steps } = part.line;
+        if (steps.length === 0) return [about(false, `${rule.piece} opens`, 'its line has no "out"')];
+        const angle = steps.reduce((sum, s) => sum + Math.abs(s.degrees), 0), still = around(items.indexOf(part), "most"), snap = rule.snap ?? 0;
+        const rest = roomiest(part.body, STILL, still, 0.3, 0.6);
+        let bite = 0;
+        if (rest.room >= TIGHT) for (const move of outOf(steps, 0.4)) { const now = then(rest.move, move); if (roomAt(part.body, now, still, 1e-3) === 0) bite = Math.max(bite, biteOf(part.body, now, still)); if (bite > snap + 1) break; }
+        const ok = rest.room >= TIGHT && bite <= snap && angle >= (rule.degrees ?? 0);
+        return [about(ok, `${rule.piece} has at least ${TIGHT} mm of room and opens${rule.degrees ? ` by at least ${rule.degrees}°` : ""}${snap ? `, and snaps over at most ${snap} mm` : " without running into anything"}`,
+          rest.room < TIGHT ? "it is stuck" : `${n(rest.room)} mm of room, ${bite ? `runs into something by ${n(bite)} mm` : "free all the way"}${rule.degrees ? `, ${n(angle)}°` : ""}`)];
+      }
+      case "shut": {
+        const part = scene.part(rule.piece), still = items.filter((i) => i !== part).map((i) => ({ tree: treeOf(i) })), rest = roomiest(part.body, STILL, still, 0.3, 0.6);
+        const far = Math.max(...EVERY_WAY.map((way) => driftOf(part.body, rest.move, still, way, rule.most + 0.5).far)), snug = rest.room <= SNUG;
+        return [about(far <= rule.most || snug, `${rule.piece} moves by at most ${rule.most} mm whichever way is down, or sits tight with ${SNUG} mm of room or less`, `${far > rule.most ? "it falls off" : `${n(far)} mm`}, ${n(rest.room)} mm of room`)];
+      }
+      case "joined": {
+        const part = scene.part(rule.piece), still = around(items.indexOf(part)), open = roomiest(part.body, away(part.line), still, 0.3, 0.6).move;
+        const lost = WAYS.filter((way) => slideOf(part.body, open, still, way, 5) >= 5);
+        return [about(lost.length === 0, `${rule.piece} is open, and nobody can pull it off straight by 5 mm in any of ${WAYS.length} ways`, lost.length ? `it comes off in ${lost.length} ways` : "it stays on")];
+      }
+      case "stands": {
+        const body = heap([...parts, ...reals.filter((r) => rule.with.includes(r.thing.name))]), tip = tipOf(scene.whole(), body.middle);
+        return [about(tip >= rule.degrees, `it can be tilted by ${rule.degrees}° before it falls over`, `${n(tip)}°`)];
+      }
+      case "carries": {
+        const fixed = items.filter((i) => rule.on.includes(i.kind === "thing" ? i.thing.name : i.name)), whole = scene.whole();
+        return scene.things(rule.thing).map((real) => {
+          const load = place(real.line.place, real.least.middle), body = heap(items.filter((i) => !fixed.includes(i)));
+          // under its load the part sinks onto what holds it, and there it is held
+          const { move } = driftOf(body, STILL, fixed.map((i) => ({ tree: treeOf(i) })), [0, 0, -1], 5);
+          const hold = touchOf(moved(whole, move), fixed.map((i) => treeOf(i)), 0.1);
+          if (!hold) return about(false, `it carries ${rule.newtons} N`, `nothing of the part touches ${rule.on.join(" or ")}`);
+          const parts_ = parts.map((part) => strainOf(part.body.tree, load, hold, rule.newtons, upOf(part))), worst = parts_.reduce((a, b) => (b.used > a.used ? b : a));
+          return about(worst.used <= 1, `${rule.newtons} N at ${real.name} take at most all of the strength that solid cuts have`, `${n(worst.used * 100)}%, weakest${spot(worst.at)}`, scene.things(rule.thing).length > 1 ? `, ${real.name}` : "");
+        });
+      }
+      case "own": { const { ok, measured } = rule.look(scene); return [about(ok, rule.wanted, measured)]; }
+    }
+  }
+
+  /** Several items as one stiff body, with the middle of their mass */
+  function heap(some: Item[]): Body {
+    let whole = 0, sum: Vec = [0, 0, 0];
+    const meshes = some.map((item) => {
+      const mesh = item.kind === "piece" ? item.body.triangles : moved(item.least.triangles, item.line.place);
+      const grams = item.kind === "piece" ? volumeOf(mesh) * GRAMS : (item.thing.grams ?? 0), middle = middleOf(mesh);
+      whole += grams;
+      sum = sum.map((s, k) => s + middle[k] * grams) as Vec;
+      return mesh;
+    });
+    return new Body(together(...meshes), sum.map((s) => s / whole) as Vec);
+  }
+}
+
+/** The way that is up in the printer, for a piece in use */
+const upOf = ({ line }: Part): Vec => [line.place[0][2], line.place[1][2], line.place[2][2]];
+
+/** Where the middle of a thing is when it runs into something on its way out, if it does */
+function firstMeeting(body: Body, start: Move, real: Real, still: Still): string | undefined {
+  // the line says how to leave the place in the file, and the roomiest place is close to it
+  for (const move of outOf(real.line.out, 0.5)) { const now = then(start, move); if (roomAt(body, now, still, 1e-3) === 0) return place(now, body.middle).map((x) => x.toFixed(0)).join(" "); }
+  return undefined;
+}
+
+if (import.meta.main) {
+  const args = process.argv.slice(2), more = args.indexOf("--more"), extra = more >= 0 ? args.splice(more, 2)[1] : undefined;
+  const flags = args.filter((a) => a.startsWith("--")), [id, folder, rest] = args.filter((a) => !a.startsWith("--")), strange = flags.find((f) => f !== "--json" && f !== "--no-slice");
+  if (!id || !folder || rest || strange || (more >= 0 && !extra)) {
+    console.error(`${strange ? `unknown option ${strange}\n` : ""}usage: node check.ts REQUEST FOLDER [--no-slice] [--json] [--more FOLDER]`);
+    process.exit(2);
+  }
+  const requests = await requestsOf(extra), request = requests.find((r) => r.id === id), json = flags.includes("--json");
+  if (!request) { console.error(`no request "${id}", only ${requests.map((r) => r.id).join(", ")}`); process.exit(2); }
+  try {
+    const before = request.after ? readScene(requests.find((r) => r.id === request.after)!, `${folder}/../${request.after}`) : undefined;
+    const scene = readScene(request, folder, before), facts = check(scene);
+    if (!flags.includes("--no-slice") && facts.length > 1) facts.push(...await sliceOf(scene));
+    const failed = facts.filter((f) => !f.ok).length;
+    if (json) console.log(JSON.stringify({ request: id, facts, sliced: !flags.includes("--no-slice") }));
+    else {
+      for (const f of facts) console.log(`${f.ok ? "ok  " : "FAIL"} ${f.id}\n       wanted   ${f.wanted}\n       measured ${f.measured}`);
+      console.log(failed ? `${failed} of ${facts.length} facts failed` : `all ${facts.length} facts hold`);
+    }
+    process.exitCode = failed ? 1 : 0;
+  } catch (error) {
+    if (!(error instanceof Unreadable)) throw error;
+    if (json) console.log(JSON.stringify({ request: id, unreadable: error.message }));
+    else console.log(`unreadable: ${error.message}`);
+    process.exitCode = 1;
+  }
+}

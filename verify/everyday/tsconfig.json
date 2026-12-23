@@ -1,0 +1,1 @@
+{ "extends": "../ladder/tsconfig.json", "include": ["**/*.ts"] }

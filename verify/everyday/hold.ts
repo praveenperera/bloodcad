@@ -1,0 +1,185 @@
+// asks what a loose body can do between bodies that stand still: how much room it has, whether it stays, and whether it gets out
+import { gapBetween } from "../ladder/gap.ts";
+import { boundsOf, corner, surfacePoints, Tree, type Triangles } from "../ladder/mesh.ts";
+import { add, cross, dot, length, place, scale, shift, sub, then, turn, unit, type Move, type Vec } from "../ladder/vec.ts";
+
+/** A body with its middle of mass, and how far its material lies from there on average */
+export class Body {
+  readonly tree: Tree;
+  readonly middle: Vec;
+  readonly reach: number;
+  readonly size: number;
+  readonly triangles: Triangles;
+  constructor(triangles: Triangles, middle?: Vec) {
+    this.triangles = triangles;
+    this.tree = new Tree(triangles);
+    const { low, high } = boundsOf(triangles);
+    this.middle = middle ?? middleOf(triangles);
+    this.size = length(sub(high, low));
+    this.reach = this.size / Math.sqrt(12);
+  }
+}
+
+/** The middle of the mass of a closed mesh */
+export function middleOf(t: Triangles): Vec {
+  const base = corner(t, 0, 0);
+  let sum: Vec = [0, 0, 0], whole = 0;
+  for (let i = 0; i < t.length / 9; i++) {
+    const [a, b, c] = [0, 1, 2].map((j) => sub(corner(t, i, j), base)), v = dot(a, cross(b, c)) / 6;
+    sum = add(sum, scale(add(a, add(b, c)), v / 4));
+    whole += v;
+  }
+  return Math.abs(whole) < 1e-9 ? base : add(base, scale(sum, 1 / whole));
+}
+
+/** The way back */
+export const undo = (m: Move): Move => {
+  const column = (i: number): Vec => [m[0][i], m[1][i], m[2][i]], rows = [column(0), column(1), column(2)] as [Vec, Vec, Vec];
+  return [...rows, scale([dot(rows[0], m[3]), dot(rows[1], m[3]), dot(rows[2], m[3])], -1)];
+};
+
+/** Everything that stands still around a loose body */
+export type Still = { tree: Tree }[];
+
+/** How far a moved body is from all that stands still, up to `most`. It is 0 if it touches or overlaps something */
+export function roomAt(body: Body, move: Move, still: Still, most: number, enough = 0): number {
+  let least = most;
+  // moving a tree costs as much as it has triangles, so the smaller one moves
+  let own: Tree | undefined, back: Move | undefined;
+  for (const { tree } of still) {
+    if (least <= enough) break;
+    const small = body.triangles.length <= tree.triangles.length;
+    const there = small ? (own ??= body.tree.moved(move)) : tree.moved((back ??= undo(move)));
+    least = Math.min(least, small ? gapBetween(there, tree, least, enough) : gapBetween(body.tree, there, least, enough));
+  }
+  return least;
+}
+
+/** Straight and slanted ways to all sides */
+export const WAYS: Vec[] = [-1, 0, 1].flatMap((x) => [-1, 0, 1].flatMap((y) => [-1, 0, 1].map((z): Vec => [x, y, z]))).filter((v) => v.some((x) => x)).map(unit);
+
+/**
+ * The most room that a body finds all around it within `near` mm of a place, up to `most`, and where. A thing that is said to
+ * lie on a floor touches it, so only a small step away shows whether it fits
+ */
+export function roomiest(body: Body, at: Move, still: Still, most: number, near: number): { room: number; move: Move } {
+  const looks = (by: Vec) => { const move = then(at, shift(...by)); return { by, room: length(by) <= near + 1e-9 ? roomAt(body, move, still, most, Math.max(0, best.room)) : 0, move }; };
+  let best: { by: Vec; room: number; move: Move } = { by: [0, 0, 0], room: -1, move: at };
+  best = looks([0, 0, 0]);
+  for (const far of [0.1, 0.25, 0.5, 1, 2, 4]) {
+    if (best.room >= most || far > near) break;
+    for (const way of WAYS) { const next = looks(scale(way, far)); if (next.room > best.room) best = next; }
+  }
+  for (let step = near / 4; step > 0.01 && best.room < most; ) {
+    const next = WAYS.map((way) => looks(add(best.by, scale(way, step)))).reduce((a, b) => (b.room > a.room ? b : a));
+    if (next.room > best.room + 1e-4) best = next; else step /= 2;
+  }
+  return best;
+}
+
+/** How deep a body reaches into others, in mm, from the places of each surface that lie in the other one */
+export function biteOf(body: Body, move: Move, still: Still): number {
+  let deep = 0;
+  const own = body.tree.moved(move);
+  const look = (from: Tree, into: Tree) => {
+    const { low, high } = boundsOf(into.triangles);
+    const ask = (p: Vec) => {
+      if (p.some((x, k) => x < low[k] || x > high[k]) || into.depth(p) <= 0) return;
+      let least = Infinity;
+      for (const way of WAYS) {
+        const inside = into.stretches(p, add(p, scale(way, 10)))[0];
+        // a place on the surface itself is no deeper than nothing
+        least = Math.min(least, inside.depth > 0 ? inside.to : 0);
+      }
+      deep = Math.max(deep, Math.min(10, least));
+    };
+    for (const { point } of surfacePoints(from.triangles, 3000)) ask(point);
+    const count = from.triangles.length / 9, every = Math.max(1, Math.floor(count / 3000));
+    for (let i = 0; i < count; i += every) ask(corner(from.triangles, i, 0));
+  };
+  for (const { tree } of still) if (gapBetween(own, tree, 1e-3) === 0) { look(own, tree); look(tree, own); }
+  return deep;
+}
+
+/** A body that lies on another one keeps this distance, because the measure cannot tell touching from overlapping */
+const FILM = 0.01;
+/** How far a body goes straight on until it meets something, or `most` */
+export function slideOf(body: Body, from: Move, still: Still, way: Vec, most: number): number {
+  let far = 0;
+  while (far < most) {
+    const room = roomAt(body, then(from, shift(...scale(way, far))), still, most + 2 * FILM);
+    if (room <= FILM) break;
+    // no place of it gets closer to another one by more than it moves
+    far += Math.max(room - FILM, FILM / 2);
+  }
+  return Math.min(far, most);
+}
+
+/** How much a shake lifts a thing, in mm. A rim lower than this holds nothing */
+const HOP = 0.4;
+/** A body slides or tips only if it sinks by at least this share of its way, as plastic is not free of friction */
+const FRICTION = 0.15;
+
+/** How far it goes at a time, in mm. A hinge only turns in steps that are smaller than the play of its pin */
+const STEPS = [1.5, 0.4, 0.12];
+
+/** Where a small move ends, how much deeper that is, and how far it went */
+type Hop = { move: Move; gain: number; cost: number };
+
+/** How far a body moves until it lies still, or `most` if it goes on. `down` is the way of its weight */
+export function driftOf(body: Body, at: Move, still: Still, down: Vec, most: number): { far: number; move: Move } {
+  const way = unit(down), side = unit(cross(way, Math.abs(way[0]) < 0.6 ? [1, 0, 0] : [0, 1, 0])), other = cross(way, side);
+  const middle = (m: Move) => place(m, body.middle), start = middle(at);
+  const free = (m: Move) => roomAt(body, m, still, FILM, FILM / 2) > FILM / 2;
+  const fall = (from: Move, far: number) => slideOf(body, from, still, way, far);
+  let now = then(at, shift(...scale(way, fall(at, most + 1))));
+  // shaking lifts as far as there is room above
+  const roomAbove = () => [HOP, HOP / 4].find((h) => free(then(now, shift(...scale(way, -h))))) ?? 0;
+  let up = roomAbove();
+  /** Lifts a body a little, moves it once or more often and lets it fall. Tells how much deeper it lies then */
+  const hop = (move: (lifted: Move) => Move, cost: number, times = 1): Hop | undefined => {
+    let there = then(now, shift(...scale(way, -up)));
+    // every stop on the way has to be free, or it would jump through walls
+    for (let i = 0; i < times; i++) { there = move(there); if (!free(there)) return undefined; }
+    const deep = fall(there, up + 4), landed = then(there, shift(...scale(way, deep)));
+    const gain = dot(way, sub(middle(landed), middle(now))), across = length(sub(middle(landed), middle(now)));
+    return gain > Math.max(0.004, FRICTION * Math.max(cost, across)) ? { move: landed, gain, cost } : undefined;
+  };
+  let last: { by: Move; cost: number } | undefined;
+  for (let turns = 0; turns < 150; turns++) {
+    const far = length(sub(middle(now), start));
+    if (far >= most) return { far: most, move: now };
+    let best: Hop | undefined;
+    // what went well goes on, and further each time. A step of a lid on its hinge is a turn around the hinge, so this swings it on
+    if (last) {
+      const { by, cost } = last, times = Math.min(12, Math.max(1, Math.round(1.5 / cost))) * 2;
+      const next = hop((m) => then(m, by), times * cost, times) ?? hop((m) => then(m, by), cost);
+      if (next) { now = next.move; up = roomAbove(); continue; }
+    }
+    const offer = (next: Hop | undefined) => { if (next && (!best || next.gain > best.gain)) best = next; };
+    for (const size of STEPS) {
+      for (let k = 0; k < 12; k++) {
+        const a = (k * Math.PI) / 6, by = add(scale(side, size * Math.cos(a)), scale(other, size * Math.sin(a)));
+        offer(hop((m) => then(m, shift(...by)), size));
+      }
+      const degrees = ((size / body.reach) * 180) / Math.PI, about = middle(now);
+      for (let k = 0; k < 10; k++) {
+        const a = (k * Math.PI) / 4, axis = k < 8 ? add(scale(side, Math.cos(a)), scale(other, Math.sin(a))) : way;
+        offer(hop((m) => then(m, turn(axis, k === 9 ? -degrees : degrees, about)), size));
+      }
+      if (best) break;
+    }
+    if (!best) { if (!last) break; last = undefined; continue; }
+    last = { by: then(undo(now), best.move), cost: best.cost };
+    now = best.move;
+    up = roomAbove();
+  }
+  return { far: length(sub(middle(now), start)), move: now };
+}
+
+/** Down, tilted by some degrees to each of `count` sides */
+export const tilted = (degrees: number, count: number): Vec[] => Array.from({ length: count }, (_, k): Vec => {
+  const a = (2 * Math.PI * k) / count, t = (degrees * Math.PI) / 180;
+  return [Math.sin(t) * Math.cos(a), Math.sin(t) * Math.sin(a), -Math.cos(t)];
+});
+export const EVERY_WAY: Vec[] = [[0, 0, -1], [0, 0, 1], [1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0]];

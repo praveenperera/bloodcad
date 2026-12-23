@@ -1,0 +1,54 @@
+// shows that the checker accepts good answers, and refuses wrong ones for the right reason
+// node test.ts [REQUEST ...] [--slice]
+import { execFile } from "node:child_process";
+import { mkdirSync } from "node:fs";
+import { check } from "./check.ts";
+import type { Answer } from "./answers/answer.ts";
+import { writeAnswer } from "./answers/answer.ts";
+import { first } from "./answers/first.ts";
+import { requests } from "./requests/index.ts";
+import { readScene } from "./scene.ts";
+import { sliceOf } from "./slice.ts";
+
+const answers: Answer[] = [...first];
+const args = process.argv.slice(2), slice = args.includes("--slice"), only = args.filter((a) => !a.startsWith("--"));
+/** Requests that are judged at the same time, each by a program of its own */
+const BESIDE = 4;
+const wished = answers.map((a) => a.request).filter((id) => only.length === 0 || only.includes(id));
+if (wished.length > 1) {
+  const left = [...wished];
+  let bad = 0;
+  await Promise.all(Array.from({ length: BESIDE }, async () => {
+    for (let id = left.shift(); id; id = left.shift()) await new Promise<void>((done) => execFile(process.execPath, [import.meta.filename, id!, ...(slice ? ["--slice"] : [])], { maxBuffer: 1 << 26 }, (error, out, err) => {
+      process.stdout.write(out.replace(/^(\d+ answers are judged wrongly|every answer is judged rightly)\n/m, "") + err);
+      if (error) bad++;
+      done();
+    }));
+  }));
+  console.log(bad ? `${bad} of ${wished.length} requests have an answer that is judged wrongly` : `every answer to ${wished.length} requests is judged rightly`);
+  process.exit(bad ? 1 : 0);
+}
+const root = new URL("../../out/everyday/", import.meta.url).pathname;
+mkdirSync(root, { recursive: true });
+let wrong = 0;
+for (const a of answers) {
+  if (only.length && !only.includes(a.request)) continue;
+  const request = requests.find((r) => r.id === a.request)!;
+  for (const flaw of [undefined, ...Object.keys(a.flaws)]) {
+    const start = performance.now(), name = flaw ? `${a.request}, ${flaw}` : a.request, folder = `${root}${flaw ? `${a.request}-${flaw}` : a.request}`;
+    writeAnswer(folder, a.make(flaw));
+    const facts = check(readScene(request, folder));
+    const sliced = slice && (!flaw || a.flaws[flaw].sliced);
+    if (sliced) facts.push(...await sliceOf(readScene(request, folder)));
+    const failed = facts.filter((f) => !f.ok), wanted = flaw ? [...a.flaws[flaw].caughtBy, ...(sliced ? ["slice: *"] : [])] : [];
+    const fits = (id: string, rule: string) => (rule.endsWith("*") ? id.startsWith(rule.slice(0, -1)) : id === rule);
+    const extra = failed.filter((f) => !wanted.some((w) => fits(f.id, w))), missed = wanted.filter((w) => !failed.some((f) => fits(f.id, w)));
+    const ok = extra.length === 0 && missed.length === 0;
+    if (!ok) wrong++;
+    console.log(`${ok ? "ok  " : "FAIL"} ${name} (${((performance.now() - start) / 1000).toFixed(1)} s)${flaw ? `: ${a.flaws[flaw].what}` : ""}`);
+    for (const f of extra) console.log(`       should hold: ${f.id}\n         wanted   ${f.wanted}\n         measured ${f.measured}`);
+    for (const m of missed) console.log(`       should fail: ${m}\n         ${facts.filter((f) => fits(f.id, m)).map((f) => `${f.id}: ${f.measured}`).join("\n         ") || "no such fact"}`);
+  }
+}
+console.log(wrong ? `${wrong} answers are judged wrongly` : "every answer is judged rightly");
+process.exitCode = wrong ? 1 : 0;
