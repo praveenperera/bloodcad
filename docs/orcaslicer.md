@@ -1,0 +1,108 @@
+# Changing a part after you set it up in OrcaSlicer
+
+You can change a part in your program and bring the new shape into a saved
+OrcaSlicer project. Walls, infill, support settings, modifier blocks, names and
+positions stay. Painted supports and painted seams do not, so check them and
+paint them again.
+
+All of this was tried in OrcaSlicer 2.5.4.
+
+## Steps
+
+1. Open the 3MF file in OrcaSlicer and choose your printer, filament and
+   process. [printing.md](printing.md) shows how to write one.
+2. Set up the parts, and save the project in the same folder as the 3MF file,
+   under another name.
+3. Change the program and run it again. Keep the name of the 3MF file and the
+   order of the parts in it. Add new parts at the end.
+4. Open the project, right-click an empty spot of the plate and choose
+   **Reload All**. This updates every part on every plate.
+5. Look at modifier blocks and painted areas, fix them, slice, and look at the
+   preview.
+6. Save under a new name if you want to keep the old version.
+
+If OrcaSlicer cannot find the 3MF file, it asks for it. Pick the new file once,
+and all parts from it are updated.
+
+## What survives
+
+| | Reload All, or Reload from disk | Replace 3D file |
+| --- | --- | --- |
+| Walls, infill and support settings of a part | Kept | Kept |
+| Name and position on the plate | Kept | Kept |
+| Modifier block and its settings | Kept, same spot on the plate | Kept, same spot on the plate |
+| Where the changed part grows | From its middle, both ways | From its own origin, as in your program |
+| Painted supports and seam | Lost | Lost |
+| Painted supports and seam, with "keep painting" on | Partly kept, may be misplaced | Partly kept, may be misplaced |
+
+- **Modifier blocks do not follow the part.** We made one arm of a bracket 10 mm
+  longer. After a reload, the bracket had moved 5 mm on the plate, because its
+  middle stays where it was. The block no longer sat on the end of the other
+  arm. After "Replace 3D file" that arm had not moved, and the block still fit.
+- **Lost paint gives no message.** Supports stay switched on, but supports that
+  only go where you painted disappear. The bracket went from 1,339 mm³ of
+  support to none.
+- **"Keep painted feature after mesh change"** is in Preferences, under
+  experimental features, and is off by default. With it on, 83% of the painted
+  support area on the bracket was left, 5 mm away from where it belonged. On a
+  round knob that went from 128 to 1,024 triangles, 28% of the painted seam was
+  left. On a larger part whose wall moved 5 mm, 2% of the support area and none
+  of the seam were left.
+- **A renamed part** keeps its settings and its old name in the list. Only the
+  shape inside takes the new name.
+- **Changing the order of the parts silently puts one part's shape under another
+  part's settings.** OrcaSlicer finds a part by the file name and its place in the
+  file, not by its name. When we wrote the same three parts in another order, each
+  object got the shape of a different part, without a message.
+
+"Replace 3D file" is under **More** when you right-click a part. If the object
+has a modifier block, open the object in the list and right-click the part
+inside it. The new file must hold only one part, or OrcaSlicer says "Unable to
+replace with more than one volume".
+
+## Opening files
+
+- A 3MF file with only names, shapes and positions opens without questions. Every
+  part is a separate object with its own name and size. OrcaSlicer centers the
+  parts on the plate as a group.
+- To put a second file on another plate, click **Add plate** first, then **Add**,
+  and keep "Import geometry only".
+- One file can fill several plates. It opens as a new untitled project, and the
+  chosen printer, filament and process stay. If you have unsaved changes to a
+  process, OrcaSlicer first asks whether to keep them. Choose Save, and the
+  changed value stays.
+
+## Is a tool needed that updates saved projects?
+
+Not for now. Reloading keeps everything except paint, and a modifier block is
+quick to move. A tool would only pay off if you often repaint the same parts. It
+would have to match parts by name, shift blocks and paint together with the
+feature they belong to, and read and write a project format that OrcaSlicer can
+change in any release. It should always write a copy.
+
+## How this was tested
+
+The official Linux app ran offline with a window, using the profiles for a Bambu
+Lab P1S, 0.20 mm layers and PLA. We set up three small parts, saved, closed,
+opened, changed the shapes, and compared the saved projects and the sliced
+G-code before and after. The new wall counts, infill and supports were checked in
+the G-code. The larger part and the file with two plates were a doll bassinet.
+
+`verify/orca/check.sh` repeats what works without a window. It needs Docker and
+downloads about 500 MB the first time. It opens and slices sample files with the
+real app, and checks names, sizes, positions, plates, settings, a modifier block
+and paint. It also makes sure that a wrong size, a missing part and a lost setting
+are caught. Give it your own files to check those instead:
+
+```sh
+verify/orca/check.sh
+verify/orca/check.sh part.3mf
+```
+
+The check uses a 256 mm bed, so it refuses files made for a larger one.
+
+Reload and replace exist only in the window, so the table above was tested by hand
+and has to be tested again for another version.
+
+Not tested: other versions, Windows and macOS, painted colors, height ranges,
+several copies of one object, and cut objects. Nothing was printed.
