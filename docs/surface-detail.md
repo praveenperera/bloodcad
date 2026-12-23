@@ -113,6 +113,40 @@ Where the surface leans, the drawing gets longer by `longest_stretch` at most, a
 the detail gets thinner. `least_depth` is its smallest thickness square to the surface.
 A stretch above 1.25 is refused, unless you allow more.
 
+## Inlays in a second material
+
+`Solid.inlaid` and `Solid.inlaid_along` lay a drawing into a part as a piece of its own, for
+a soft pad or letters in another color. One call gives the body and the inlay. They share one
+surface, so there is no gap between them and no overlap, and together they look like the part.
+The inlay ends flush with the surface and has the same depth everywhere, square to it. A lip
+under the surface keeps it in the body:
+
+```blood
+// a handle, 34 x 26 mm wide in the middle and slimmer at the ends
+let cuts: Vec<cad.Section> = []
+for i in 0..=8u64 {
+    let z = 10.0 * i.to_f64()
+    let slim = (z - 40.0) * (z - 40.0) / 500.0
+    cuts.push(cad.Section.at_height(cad.Profile.new(cad.Loop.ellipse(17.0 - slim, 13.0 - slim)?)?, z))
+}
+let handle = cad.loft_shaped(cuts, .{ ruled: false })?
+let front = cad.Plane.new(cad.v3(0.0, -30.0, 40.0), cad.X_AXIS, cad.Y_AXIS.reversed())?
+let pad = cad.Loop.rounded_rectangle(14.0, 50.0, 4.0)?.drawing()?
+// 3 mm deep. From 1.8 mm below the surface it is 1 mm wider all around
+let soft = handle.inlaid_along(pad, front, 3.0, .Some(cad.InlayLip { width: 1.0, below: 1.8 }))?
+```
+
+- `inlaid` takes a place from `skin_at`, as `engraved` does. Its sides go in square to the
+  surface, so an inlay in a round part gets narrower on the way in.
+- `inlaid_along` projects the drawing along the normal of a plane, as `engraved_along` does. Its
+  sides go straight back, so from the front it keeps the outline of the drawing. It also goes over
+  edges between faces that lean by less than the stretch it allows. On a cone with a tip narrower
+  than the inlay is deep, use `inlaid`, as `inlaid_along` says `TooDeep` there.
+- A lip must not cut a piece of the body loose, such as the middle of a small ring. That is
+  refused as `Loose`. A narrower lip helps.
+- Print both as bodies of one part, each with its own filament, as
+  [printing.md](printing.md#several-filaments) shows.
+
 ## Drawings that follow the edge
 
 `Solid.face_outline_at` unrolls the outer edge of a flat or round face into a drawing
@@ -244,10 +278,11 @@ Errors about a drawing carry the place on the part where it does not fit, in mm.
 | --- | --- |
 | `OverlapsItself(place)` | The drawing is longer than one turn. `Skin.turn_length` tells how long that is |
 | `AreasMeet(place)` | Two areas overlap, or meet when they bend |
-| `TooDeep(place)` | The detail reaches the axis or the center of the part. For `pierced`, there is material as far as the axis |
+| `TooDeep(place)` | The detail reaches the axis or the center of the part, or a free face bends too sharply or ends too early for an inlay of that depth. For `pierced`, there is material as far as the axis |
 | `ThroughWall` | The cut is as deep as the `wall` that you named, or deeper |
 | `OffFace(place)` | The drawing runs over an edge, a hole or under a step, or the cut comes out on the other side. In a coarse hole, also a height that stays below the facets |
 | `Blocked(place)` | More material lies over the place, or close behind the wall of a hole, and the cut would hit it |
+| `Loose(place)` | The lip of an inlay cuts a piece out of the body |
 | `TooSteep(place)` | The surface leans too much for a projection, or a drawing goes too far around a ball, or to a place on a turned face that is 1.25 times wider or narrower |
 | `CannotUnroll` | A free shape. Project instead. Also a texture or an unrolled edge of a ball or a bulging face |
 | `AcrossCut` | The edge of a face winds back and forth across the line where it is cut open. Another place moves that line |

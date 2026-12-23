@@ -1,0 +1,144 @@
+namespace stress
+
+/// Where a wall stands: a point on its axis, level with the place, the way from there to the place, and the axis
+struct SkinFrame { center: cad.V3, out: cad.V3, up: cad.V3 }
+
+/// `normal` points out of the material at the place
+fn SkinTask.frame(k: SkinTask, normal: cad.V3) -> SkinFrame {
+    let up = k.up.vector()
+    let (s, c) = if k.host == .Tube || k.host == .Shell { (0.0f64, 1.0f64) } else { std.f64.sin_cos(k.lean) }
+    let out = normal.times(k.side).minus(up.times(s)).times(1.0 / c)
+    SkinFrame { center: k.at.minus(out.times(k.radius)), out, up }
+}
+
+/// How far a point lies under the ideal face, from its distance to the axis
+fn SkinTask.depth_at(k: SkinTask, f: SkinFrame, p: cad.V3) -> f64 {
+    let arm = p.minus(f.center)
+    let z = arm.dot(f.up)
+    let r = arm.minus(f.up.times(z)).len()
+    -k.side * match k.host {
+        .Tube => r - k.radius
+        .Funnel => (r - k.radius) * std.f64.cos(k.lean) + z * std.f64.sin(k.lean)
+        .Shell => std.f64.hypot(r, z) - k.radius
+        .Bulge => std.f64.hypot(r - k.radius + k.tube * std.f64.cos(k.lean), z + k.tube * std.f64.sin(k.lean)) - k.tube
+    }
+}
+
+/// The radius of a cone with its face outside at its narrow end, as `skin_task` makes it
+fn SkinTask.narrow_end(k: SkinTask) -> f64 {
+    let (s, c) = std.f64.sin_cos(k.lean)
+    k.radius - (k.reach * c + k.wall * s + 0.5).min(0.95 * k.radius * c / s) * s / c
+}
+
+/// An inlay in a random wall, laid on the face or projected onto it. Body and inlay have to fill the wall together
+fn inlay_judge(seed: u64) -> FlatVerdict {
+    let v = FlatVerdict { faults: [], refused: [], samples: 0, solids: 0 }
+    let d = Dice.new(seed)
+    let (kind, family) = FLATS[d.pick(6)]
+    let host: SkinHost = match d.pick(4) { 0 => .Tube, 1 => .Funnel, 2 => .Shell, _ => .Bulge }
+    let .Ok(drawn) = (try flat_shape(family, mut d)) else { return v }
+    let .Ok(task) = (try skin_task(host, mut d)) else { return v }
+    let b = drawn.bounds()
+    let c = b.center()
+    let size = std.f64.hypot(b.width(), b.height()) / 2.0
+    // the foot needs room too
+    let scale = d.between(0.2, 0.75) * task.reach / size
+    let place = cad.Affine2.shift(-c.x, -c.y).then(cad.Affine2.turn(d.between(0.0, 360.0))).then(cad.Affine2.scale(scale, scale))
+    let .Ok(shape) = (try drawn.moved(place)) else { return v }
+    let depth = d.between(0.2, 0.8) * task.wall
+    let lip = cad.InlayLip { width: d.between(0.02, 0.2) * task.reach, below: d.between(0.2, 0.8) * depth }
+    let held = d.pick(3) > 0
+    // a projection comes from outside, so it cannot reach the inside of a hollow
+    let faces_out = task.side * (if host == .Bulge { std.f64.cos(task.lean) } else { 1.0 }) > 0.0
+    let projected = faces_out && d.pick(2) == 0
+    let what = "$kind to $depth, foot $held ${lip.width} wide from ${lip.below}, projected $projected, on a radius of ${task.radius}, side ${task.side}, lean ${task.lean}"
+    let why = try {
+        let on = task.part.skin_at(task.at, task.up)?
+        let normal = on.place(cad.v2(0.0, 0.0), 1.0).minus(on.place(cad.v2(0.0, 0.0)))
+        let foot: Option<cad.InlayLip> = if held { .Some(lip) } else { .None }
+        let made = if projected {
+            let side = cad.Direction.new(task.up.vector().cross(normal))?
+            let plane = cad.Plane.new(task.at.plus(normal.times(5.0)), side, cad.Direction.new(normal)?)?
+            let made = task.part.inlaid_along(shape, plane, depth, foot)?
+            straight_checked(made.inlay, plane, shape, if held { shape.offset(lip.width)? } else { shape.clone() }, depth, if held { lip.below } else { 0.0 }, what, mut v)
+            made
+        } else { task.part.inlaid(shape, on, depth, foot)? }
+        let wanted: Option<f64> = if projected { .None } else if held {
+            let wide = shape.offset(lip.width)?
+            .Some(task.space(shape, -lip.below)? + task.space(wide, -depth)? - task.space(wide, -lip.below)?)
+        } else { .Some(task.space(shape, -depth)?) }
+        let levels: Vec<f64> = if held { [0.0, lip.below, depth] } else { [0.0, depth] }
+        inlay_checked(task, task.frame(normal), made, levels, wanted, shape, what, mut v)
+        return v
+    } catch {
+        cad.DetailError.OverlapsItself(p) => "OverlapsItself at $p"
+        cad.DetailError.TooDeep(p) => "TooDeep at $p"
+        cad.DetailError.OffFace(p) => "OffFace at $p"
+        cad.DetailError.Blocked(p) => "Blocked at $p"
+        cad.DetailError.TooSteep(p) => "TooSteep at $p"
+        cad.DetailError.Loose(p) => "Loose at $p"
+        cad.DetailError.AreasMeet(p) => "AreasMeet at $p"
+        cad.DetailError.TooFine => "TooFine"
+        cad.DrawingError.Unclear(p) => "Unclear at $p"
+        cad.DrawingError.Touching(p) => "Touching at $p"
+        cad.ShapeError.Open => "Open"
+        cad.ShapeError.Tangled => "Tangled"
+        _ => "another error"
+    }
+    v.refused.push(why.clone())
+    // facets run up to the narrow end of a cone, where the floor would pass the axis
+    let at_tip = why.starts_with("TooDeep") && projected && host == .Funnel && task.narrow_end() < depth * std.f64.cos(task.lean)
+    // the foot closes small holes, and a projection leans
+    let close = why.starts_with("AreasMeet") && (skin_too_close(shape) || held && match (try shape.offset(lip.width)) { .Ok(wide) => skin_too_close(wide), .Err(_) => true })
+    if !(why.starts_with("Loose") && held || why.starts_with("TooSteep") && projected || at_tip || close) { v.faults.push("$what fails with $why") }
+    v
+}
+
+/// A projected inlay keeps the outline of its drawings, and is nowhere thinner along the projection than its depth
+fn straight_checked(inlay: cad.Solid, plane: cad.Plane, shape: cad.Drawing, wide: cad.Drawing, depth: f64, below: f64, what: str, mut v: FlatVerdict) {
+    let (left, right, front, back) = (std.f64.INFINITY, std.f64.NEG_INFINITY, std.f64.INFINITY, std.f64.NEG_INFINITY)
+    for p in inlay.points() {
+        let q = plane.to_local(p)
+        left = left.min(q.x)
+        right = right.max(q.x)
+        front = front.min(q.y)
+        back = back.max(q.y)
+    }
+    let b = wide.bounds()
+    let (c, w, h) = (b.center(), b.width() / 2.0, b.height() / 2.0)
+    let off = (left - c.x + w).abs().max((right - c.x - w).abs()).max((front - c.y + h).abs()).max((back - c.y - h).abs())
+    // curves become chords
+    if off > 0.02 { v.faults.push("$what has an outline that is $off off") }
+    let least = shape.area() * below + wide.area() * (depth - below)
+    let slack = 0.022 * wide.area() + 0.012 * depth * 2.0 * wide.edge_length()
+    if inlay.volume() < least - slack { v.faults.push("$what has ${inlay.volume()} mm3, less than $least") }
+}
+
+fn inlay_checked(task: SkinTask, f: SkinFrame, made: cad.Inlay, levels: [f64], wanted: Option<f64>, shape: cad.Drawing, what: str, mut v: FlatVerdict) {
+    v.samples += 1
+    let whole = made.body.volume() + made.inlay.volume()
+    if (whole - task.part.volume()).abs() > 1e-6 * task.part.volume() { v.faults.push("$what fills $whole mm3 of ${task.part.volume()}") }
+    if cad.fit(made.body, made.inlay) is .Overlaps { volume } && volume > 1e-6 { v.faults.push("$what shares $volume mm3") }
+    let depth = levels[levels.len() - 1]
+    // each corner lies on the face, on the floor or on the top of the foot
+    let worst: f64 = 0.0
+    for p in made.inlay.points() {
+        let off = std.f64.INFINITY
+        for l in levels { off = off.min((task.depth_at(f, p) - l).abs()) }
+        worst = worst.max(off)
+    }
+    if worst > 0.021 + 0.01 * depth { v.faults.push("$what has a corner $worst off its level") }
+    if wanted is .Some(w) {
+        let taken = made.inlay.volume()
+        if (taken - w).abs() > 0.022 * shape.area() + 0.012 * depth * 2.0 * shape.edge_length() + 0.02 * w { v.faults.push("$what has $taken mm3 and not $w") }
+    }
+    for (name, s) in [("body", made.body.clone()), ("inlay", made.inlay.clone())] {
+        match (try s.to_stl()) {
+            .Err(e) => v.faults.push("$what: the $name saves with ${std.text.show(e)}")
+            .Ok(bytes) => match (try check.Mesh.parse(bytes)) {
+                .Err(_) => v.faults.push("$what: the $name has a bad file")
+                .Ok(m) => { v.solids += 1; if !m.report_here().is_clean() { v.faults.push("$what: the $name is not clean") } }
+            }
+        }
+    }
+}

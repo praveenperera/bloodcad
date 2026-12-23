@@ -67,7 +67,7 @@ cannot fail. Every step that takes numbers into a shape checks them, once:
 | `Drawing` | At least one profile. Profiles neither cross nor touch | `Loop.drawing`, `Drawing.from_loops`, `Font.draw`, its Booleans and offsets |
 | `Sheet` | A drawing on a plane | `Drawing.on`, `Wire.sheet`, `Solid.sheet` |
 | `Wire` | At least one curve in space, each starting where the last one ends | `Wire.lines`, `Path.on` and others |
-| `Skin` | A place on a flat, cylindrical or conical face | `Solid.skin_at` |
+| `Skin` | A place on a flat or turned face | `Solid.skin_at` |
 | `HeightMap` | A full grid of at least 2 x 2 numbers from 0 to 1 | `HeightMap.new`, `HeightMap.stretched`, `files.read_height_map` |
 | `Mesh` | Finite points, and every corner has a point. It may be open or empty | `Mesh.new`, `Mesh.from_places` |
 | `Solid` | Closed, within 1 km of the origin, every surface facing the right way, a volume above zero | `Mesh.to_solid`, sweeps, Booleans, `Solid.moved` |
