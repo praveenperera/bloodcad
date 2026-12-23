@@ -1,6 +1,6 @@
 import type { Motion, Target } from "../facts.ts";
 import { cap, disk, frustum, hexagon, lens, rounded, sum } from "../hand.ts";
-import { FLAT, ROUND, bed, blocked, bodies, bounds, free, gap, holes, line, overhang, points, posts, section, tunnels, volume, wall } from "../say.ts";
+import { FLAT, ROUND, at, bed, blocked, bodies, bounds, free, gap, holes, line, overhang, points, posts, section, tunnels, volume, wall } from "../say.ts";
 import { shift, type Vec } from "../vec.ts";
 
 /** The same movement to all four sides */
@@ -70,6 +70,7 @@ export const level2: Target[] = [
       section("floor", "z", 1, rounded(100 - 2 * inset(4, 1), 64 - 2 * inset(4, 1), 10 - inset(4, 1)) - 8 * (2.5 * 21.5 + disk(1.25)), 1, 8),
       ...[-9, 0, 9].map((y) => line(`slots at y = ${y}`, [-55, y, 1], [55, y, 1], [50 - inset(4, 1) - 25.75, ...Array.from({ length: 15 }, (_, i) => (i % 2 ? 4.5 : 2.5)), 50 - inset(4, 1) - 25.75], 0.1)),
       ...Array.from({ length: 8 }, (_, i) => line(`length of slot ${i + 1}`, [7 * i - 24.5, -40, 1], [7 * i - 24.5, 40, 1], [32 - inset(4, 1) - 12, 24, 32 - inset(4, 1) - 12], 0.1)),
+      ...[0.2, 1.8].map((z) => line(`slots at z = ${z}`, [-24.5, 0, z], [24.5, 0, z], Array.from({ length: 13 }, (_, i) => (i % 2 ? 2.5 : 4.5)), 0.1)),
       points("round ends of the slots", SLOT_ENDS(1.45), SLOT_ENDS(1.05), "The points lie 0.2 mm on either side of the round ends, more than flat pieces cost."),
       line("long walls", [0, -40, 15], [0, 40, 15], [2, 60, 2]), line("short walls", [-55, 0, 15], [55, 0, 15], [2, 96, 2]), line("floor", [0, 20, -5], [0, 20, 35], [2], 0.05, "part", FLAT, 5),
       ...[1, -1].flatMap((way) => [line(`rounded long edge at y = ${32 * way}`, [0, 28 * way, 4], [0, 33 * way, -1], [2], 0.1, "part", ROUND, 2), line(`rounded end at x = ${50 * way}`, [46 * way, 0, 4], [51 * way, 0, -1], [2], 0.1, "part", ROUND, 2)]),
@@ -99,7 +100,7 @@ export const level2: Target[] = [
         { name: "X", inside: [[0.5, 0.5]], outside: [[0.05, 0.5], [0.95, 0.5], [0.5, 0.05], [0.5, 0.95]] },
         { name: "8", inside: [], outside: BOX_CORNERS },
       ], why: "Together with the openings, these places tell the letters apart in any bold typeface without serifs. A B has a straight stem on its left, where an 8 has round corners, and an X is open on all four sides. How well the text looks takes an eye." },
-      line("tag thickness", [0, 9, -2], [0, 9, 8], [3], 0.05, "part", FLAT, 2), holes("string hole", 5, "z", [[-29, 0, 1.5]]),
+      line("tag thickness", [0, 9, -2], [0, 9, 8], [3], 0.05, "part", FLAT, 2), holes("string hole", 5, "z", at([0.2, 1.5, 2.8], [[-29, 0]])),
       points("rounded corners", [1, -1].flatMap((x) => [1, -1].map((y) => [33.5 * x, 10.5 * y, 1.5] as Vec)), [1, -1].flatMap((x) => [1, -1].map((y) => [34.3 * x, 11.3 * y, 1.5] as Vec)), "The points lie 0.5 mm on either side of the rounding, more than flat pieces cost."),
       points("text stays in its place", [], [[-25, 0, 3.6], [33, 0, 3.6], [0, 8, 3.6], [0, -8, 3.6]], "The points lie just outside the area given for the text."),
       overhang(1, "Everything rises straight up from the bed. 1 mm² covers slivers in the mesh."),
@@ -116,7 +117,7 @@ export const level2: Target[] = [
       bodies(1), tunnels(37), bounds([-45, -45, 0], [45, 45, 3], "part", 0.1),
       volume((disk(45) - 37 * hexagon(8)) * 3), section("grille", "z", 1.5, disk(45) - 37 * hexagon(8), 1, 37),
       ...[0, 60, 120].flatMap((angle) => [-3, -2, -1, 0, 1, 2, 3].map((row) => HONEYCOMB(angle, row))),
-      { ...holes("holes", 8, "z", CELLS), material: 4.8, why: "A circle just inside the flat sides has to be open. A circle outside the corners, which lie 4.62 mm from the middle, has to be solid." },
+      { ...holes("holes", 8, "z", at([0.2, 1.5, 2.8], CELLS)), material: 4.8, why: "A circle just inside the flat sides has to be open. A circle outside the corners, which lie 4.62 mm from the middle, has to be solid." },
       wall(1.55, "The bars are 1.6 mm thick with flat sides, so 0.05 mm is enough for rounding."),
       overhang(1, "Everything rises straight up from the bed. 1 mm² covers slivers in the mesh."),
     ],
@@ -134,6 +135,7 @@ export const level2: Target[] = [
       section("grooves and shaft hole", "z", 5, disk(18) - 12 * lens(18, 4, 19.5) - disk(3.1) + cap(3.1, 1.6), 1, 1),
       section("above the shaft hole", "z", 12, disk(18) - 12 * lens(18, 4, 19.5), 1, 0),
       line("through two grooves", [-20, 0, 5], [20, 0, 5], [12.4, 4.7, 13.9], 0.1), line("height", [10, 0, -2], [10, 0, 16], [14]), line("shaft hole across the flat", [0, -20, 5], [0, 20, 5], [12.4, 6.2, 12.4], 0.1),
+      ...[0.2, 9.8].flatMap((z) => [line(`shaft hole across the flat at z = ${z}`, [0, -20, z], [0, 20, z], [12.4, 6.2, 12.4], 0.1), line(`shaft hole and its flat side at z = ${z}`, [-20, 0, z], [20, 0, z], [12.4, 4.7, 13.9], 0.1)]),
       line("material above the shaft", [0, 0, -2], [0, 0, 16], [4], 0.05, "part", FLAT, 12),
       ...[15, 45, 75, 105, 135, 165].map((a) => line(`beveled edge at ${a}°`, [-AT(20, a)[0], -AT(20, a)[1], 13.25], [AT(20, a)[0], AT(20, a)[1], 13.25], [34.5], 0.15, "part", "Halfway up the bevel. On a slope of 45°, flat pieces cost 0.07 mm on each side.")),
       ...[15, 45, 75, 105, 135, 165].map((a) => line(`width at ${a}°`, [-AT(20, a)[0], -AT(20, a)[1], 5], AT(20, a), [18 - SHAFT(a + 180), SHAFT(a + 180) + SHAFT(a), 18 - SHAFT(a)], 0.1)),
@@ -162,7 +164,7 @@ export const level2: Target[] = [
         posts(`foot of the narrow barb at z = ${z + 32}, all around`, 14.9, "z", [[0, 0, z + 32.4]]), posts(`end of the narrow barb at z = ${z + 32}, all around`, 13.1, "z", [[0, 0, z + 39.6]]),
       ]),
       line("slope to the collar", [-20, 0, 26], [20, 0, 26], [5, 15, 5], 0.13, "part", "On a slope of 45°, flat pieces cost 0.07 mm, and 0.05 mm in the bore."), line("collar and narrowing bore", [-20, 0, 30], [20, 0, 30], [8.2, 12.6, 8.2], 0.12, "part", "Flat pieces cost 0.05 mm on the outside and 0.06 mm in the sloping bore."),
-      line("height of the collar", [13, 0, -5], [13, 0, 60], [5.5], 0.08, "part", "The line starts on a slope of 45°, where flat pieces cost 0.07 mm.", 31.5), posts("collar", 29, "z", [[0, 0, 30]]), holes("bore", 15, "z", [[0, 0, 2], [0, 0, 20]]), holes("narrow bore", 9, "z", [[0, 0, 38], [0, 0, 54]]),
+      line("height of the collar", [13, 0, -5], [13, 0, 60], [5.5], 0.08, "part", "The line starts on a slope of 45°, where flat pieces cost 0.07 mm.", 31.5), posts("collar", 29, "z", [[0, 0, 30]]), holes("bore", 15, "z", at([0.2, 2, 20, 27.8], [[0, 0]])), holes("narrow bore", 9, "z", at([33.2, 38, 54, 55.8], [[0, 0]])),
       wall(1.9, "The wall is 2 mm at the thin end of each barb, and 2.06 mm where the bore narrows. Flat pieces may cost 0.05 mm on each side."),
       overhang(100, "The two upper barbs start with a ledge 1 mm wide, 44 mm² each. That is one line of plastic, which prints without support."),
     ],
