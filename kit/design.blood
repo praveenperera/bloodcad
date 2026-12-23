@@ -1,0 +1,182 @@
+namespace kit
+
+/// The space that a printer can print in, in millimeters
+@derive(Copy) pub struct Bed { priv width: f64, priv depth: f64, priv height: f64 }
+
+/// Reads the size of a printer
+pub fn Bed.new(width: f64, depth: f64, height: f64) -> Bed fails { Error } {
+    for size in [width, depth, height] {
+        if !(size > 0.0 && size <= print.MAX_DISTANCE) { fail problem(.BadModel, "bed", "its width, depth and height must be above 0 mm") }
+    }
+    Bed { width, depth, height }
+}
+/// 256 x 256 mm, and 256 mm high
+pub fn Bed.standard() -> Bed { Bed { width: 256.0, depth: 256.0, height: 256.0 } }
+
+/// How a part prints, where it goes, and what its checks allow
+pub struct PartOptions {
+    /// Plates count from 1, and none may be left out
+    pub plate: u64 = 1
+    /// Turns the part from the way it was modeled to the way it prints. Its height does not matter, since the
+    /// lowest point always goes to the bed
+    pub print: cad.Affine = cad.Affine.identity()
+    /// Moves the part from where it was modeled to its place in the finished object
+    pub place: cad.Affine = cad.Affine.identity()
+    /// Where the origin of the part goes on its plate, seen from the middle of the bed. Parts without a spot
+    /// are put in rows
+    pub spot: Option<cad.V2> = .None
+    /// How many separate bodies the part has
+    pub bodies: u64 = 1
+    /// The least area on the bed in mm2. Less than this fails
+    pub least_contact: f64 = 10.0
+    /// The largest area that hangs over in mm2. More than this fails. Without a limit, any overhang only warns
+    pub most_overhang: Option<f64> = .None
+}
+
+/// Stands for a part of a `Design`, to say how it fits with others
+pub struct PartName { priv id: str }
+
+/// A part, already turned the way it prints
+struct Piece {
+    id: str
+    /// Lies on z = 0
+    lying: cad.Solid
+    /// Where it goes in the finished object
+    placed: cad.Solid
+    /// Takes `lying` to `placed`
+    assemble: print.Pose
+    plate: u64
+    spot: Option<cad.V2>
+    bodies: u64
+    least_contact: f64
+    most_overhang: Option<f64>
+}
+
+/// How far a measured clearance may be off, and how to measure it
+pub struct ClearanceOptions {
+    /// The largest difference between the wanted and the measured gap. Facets of curves take up to 0.02 mm
+    pub within: f64 = 0.02
+    /// Moves the second part before measuring. Without this, the gap between parts that rest on each other is
+    /// zero. Give the way the part comes off, far enough to clear its seat and short enough to stay in the gap
+    pub pull: cad.V3 = cad.ORIGIN
+}
+
+/// A wanted gap between two parts of the finished object
+struct Clearance { first: str, second: str, gap: f64, within: f64, pull: cad.V3 }
+
+/// Named parts, and how they fit
+///
+/// Files list the parts by plate, and then in the order of the calls to `part`. Keep that order when sizes
+/// change, and put a part that a switch turns off after all others
+pub struct Design { priv bed: Bed, priv pieces: Vec<Piece>, priv clearances: Vec<Clearance> }
+
+/// A design without parts
+pub fn Design.new(bed: Bed = Bed.standard()) -> Design { Design { bed, pieces: [], clearances: [] } }
+
+/// Adds a part
+///
+/// Model it where it goes in the finished object, and give `print` if it prints another way up. Two parts of
+/// a finished object may touch, but not overlap
+pub fn Design.part(mut d: Design, id: str, solid: cad.Solid, options: PartOptions = PartOptions {}) -> PartName
+fails { Error, cad.ShapeError } {
+    if !is_name(id) { fail problem(.BadModel, quoted(id), "a part id has lowercase letters, digits and single dashes, and starts with a letter") }
+    if d.has(id) { fail problem(.BadModel, id, "two parts have this id") }
+    if options.plate < 1 || options.plate > print.MAX_PLATES { fail problem(.BadModel, id, "it is on plate ${options.plate}, and plates go from 1 to ${print.MAX_PLATES}") }
+    if options.bodies == 0 || !(options.least_contact >= 0.0) || options.most_overhang is .Some(most) && !(most >= 0.0) {
+        fail problem(.BadModel, id, "it has a limit below zero, or no bodies")
+    }
+    for map in [options.print, options.place] {
+        let _ = pose(map) catch { print.Error { .. } => fail problem(.BadModel, id, "`print` and `place` may only turn and move. To mirror or stretch, use `Solid.moved` first") }
+    }
+    let turned = solid.moved(options.print)?
+    let drop = cad.Affine.shift(cad.v3(0.0, 0.0, -turned.bounds().low.z))
+    let to_bed = options.print.then(drop)
+    let assemble = pose(undone(to_bed).then(options.place)) catch { print.Error { reason, .. } => fail problem(.BadModel, id, reason) }
+    d.pieces.push(Piece {
+        id: id.clone(), lying: turned.moved(drop)?, placed: solid.moved(options.place)?, assemble,
+        plate: options.plate, spot: options.spot, bodies: options.bodies,
+        least_contact: options.least_contact, most_overhang: options.most_overhang,
+    })
+    PartName { id: id.clone() }
+}
+fn Design.has(d: Design, id: str) -> bool { d.pieces.any { p => p.id == id } }
+
+/// Asks for a gap between two parts of the finished object, measured as the shortest distance
+pub fn Design.clearance(mut d: Design, first: PartName, second: PartName, gap: f64, options: ClearanceOptions = ClearanceOptions {})
+fails { Error } {
+    let names = "${first.id}, ${second.id}"
+    if first.id == second.id || !d.has(first.id) || !d.has(second.id) { fail problem(.BadModel, names, "a clearance is between two different parts of one design") }
+    if !(gap > 0.0 && gap <= cad.REACH && options.within >= 0.0 && options.within < gap && options.pull.in_reach()) {
+        fail problem(.BadModel, names, "a clearance must be above 0 mm, and may only be off by less than that")
+    }
+    d.clearances.push(Clearance { first: first.id.clone(), second: second.id.clone(), gap, within: options.within, pull: options.pull })
+}
+
+/// The parts by plate, in the order of the files. Refuses a plate without parts
+fn Design.plates(d: Design) -> Vec<Vec<Piece>> fails { Error } {
+    let last: u64 = 0
+    for p in d.pieces { last = std.num.max(last, p.plate) }
+    if last == 0 { fail problem(.BadModel, "design", "it has no parts") }
+    let plates: Vec<Vec<Piece>> = []
+    for number in 1..=last {
+        let on_it = [p.clone() for p in d.pieces if p.plate == number]
+        if on_it.is_empty() { fail problem(.BadModel, "plate $number", "it has no parts, and a later plate has some") }
+        plates.push(on_it)
+    }
+    plates
+}
+
+fn pose(m: cad.Affine) -> print.Pose fails { print.Error } {
+    print.Pose.new([m.x.x, m.x.y, m.x.z, m.y.x, m.y.y, m.y.z, m.z.x, m.z.y, m.z.z, m.origin.x, m.origin.y, m.origin.z])?
+}
+/// The map back, for one that only turns and moves
+fn undone(m: cad.Affine) -> cad.Affine {
+    let back = cad.Affine {
+        x: cad.v3(m.x.x, m.y.x, m.z.x), y: cad.v3(m.x.y, m.y.y, m.z.y), z: cad.v3(m.x.z, m.y.z, m.z.z), origin: cad.ORIGIN,
+    }
+    cad.Affine { origin: back.vector(m.origin).times(-1.0), ..back }
+}
+
+/// Free space between parts in a row, wide enough for a brim on neither side to matter much
+const SPACING: f64 = 5.0
+
+/// Where the origin of each part goes on the plate
+///
+/// Parts without a spot go from left to right, and into a new row where the bed ends. All rows together are
+/// in the middle of the bed. The checks find what does not fit
+fn arrange(parts: [Piece], bed: Bed) -> Vec<cad.V2> {
+    let spots: Vec<cad.V2> = []
+    let rows: Vec<Vec<u64>> = []
+    let used = 0.0
+    for i in 0..parts.len() {
+        spots.push(parts[i].spot ?? cad.v2(0.0, 0.0))
+        if parts[i].spot.is_some() { continue }
+        let width = parts[i].lying.bounds().size().x
+        if rows.is_empty() || used + SPACING + width > bed.width {
+            rows.push([i])
+            used = width
+        } else {
+            rows[rows.len() - 1].push(i)
+            used += SPACING + width
+        }
+    }
+    let depths = [deepest(parts, row) for row in rows]
+    let y = SPACING * (rows.len().to_f64() - 1.0) / 2.0
+    for depth in depths { y += depth / 2.0 }
+    for r in 0..rows.len() {
+        let x = -SPACING * (rows[r].len().to_f64() - 1.0) / 2.0
+        for i in rows[r] { x -= parts[i].lying.bounds().size().x / 2.0 }
+        for i in rows[r] {
+            let box = parts[i].lying.bounds()
+            spots[i] = cad.v2(x - box.low.x, y - depths[r] / 2.0 - box.center().y)
+            x += box.size().x + SPACING
+        }
+        y -= depths[r] + SPACING
+    }
+    spots
+}
+fn deepest(parts: [Piece], row: [u64]) -> f64 {
+    let depth = 0.0
+    for i in row { depth = depth.max(parts[i].lying.bounds().size().y) }
+    depth
+}

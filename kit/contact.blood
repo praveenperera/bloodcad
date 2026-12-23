@@ -1,0 +1,115 @@
+namespace kit
+
+/// How two parts sit in relation to each other
+@derive(Copy) enum Meeting {
+    /// Proven apart. Zero means that they rest on each other
+    Apart { gap: f64 }
+    /// They share `volume`, inside of a box
+    Shares { volume: f64, inside: cad.Bounds }
+    /// They touch, and moving one by `TOUCH` in no direction frees it
+    Stuck
+}
+
+/// Compares two parts. An overlap less deep than `TOUCH` counts as contact
+fn meeting(a: cad.Solid, b: cad.Solid) -> Meeting fails { cad.ShapeError } {
+    if cad.fit(a, b) is .Apart(gap) { return .Apart(gap) }
+    // parts that come free after such a small move cannot overlap by more than that
+    for z in [1.0f64, -1.0, 0.0] { for x in [0.0f64, 1.0, -1.0] { for y in [0.0f64, 1.0, -1.0] {
+        let way = cad.v3(x, y, z)
+        if way.len() == 0.0 { continue }
+        if cad.fit(a, b.moved(cad.Affine.shift(way.unit().times(TOUCH)))?) is .Apart(_) { return .Apart(0.0) }
+    } } }
+    let shared = cad.intersect(a, b) catch { _ => return .Stuck }
+    .Shares { volume: shared.volume(), inside: shared.bounds() }
+}
+
+/// The distance between two boxes along the axis where it is largest, below zero when they meet
+fn box_gap(a: cad.Bounds, b: cad.Bounds) -> f64 {
+    (a.low.x - b.high.x).max(b.low.x - a.high.x).max(a.low.y - b.high.y).max(b.low.y - a.high.y)
+        .max(a.low.z - b.high.z).max(b.low.z - a.high.z)
+}
+
+/// Two parts that share material, or may do so
+fn shared(kind: CheckKind, move names: Vec<str>, m: Meeting, place: str) -> Check {
+    let (measured, text) = match m {
+        .Shares { volume, inside } => {
+            let (size, at) = (inside.size(), inside.center())
+            (Option<f64>.Some(volume), "of shared material $place, inside ${plain(size.x)} x ${plain(size.y)} x ${plain(size.z)} mm around (${plain(at.x)}, ${plain(at.y)}, ${plain(at.z)})")
+        }
+        _ => (Option<f64>.None, "they touch on several sides $place, so an overlap cannot be ruled out. Leave a gap between them")
+    }
+    Check { kind, outcome: .Failed, parts: names, measured, at_least: .None, at_most: .Some(0.0), unit: "mm3", text }
+}
+
+/// Compares the parts on one plate, and tells about the closest two
+fn check_plate(parts: [Piece], spots: [cad.V2], mut checks: Vec<Check>) fails { cad.ShapeError } {
+    if parts.len() < 2 { return }
+    let solids: Vec<cad.Solid> = []
+    for i in 0..parts.len() { solids.push(parts[i].lying.moved(cad.Affine.shift(cad.v3(spots[i].x, spots[i].y, 0.0)))?) }
+    let boxes = [s.bounds() for s in solids]
+    let least = std.f64.INFINITY
+    let closest: Vec<str> = []
+    for i in 0..parts.len() { for j in (i + 1)..parts.len() {
+        if box_gap(boxes[i], boxes[j]) >= least { continue }
+        let names: Vec<str> = [parts[i].id.clone(), parts[j].id.clone()]
+        match meeting(solids[i], solids[j])? {
+            .Apart(gap) => {
+                if gap < least {
+                    least = gap
+                    closest = names
+                }
+            }
+            other => {
+                least = 0.0
+                closest = []
+                checks.push(shared(.PlateGap, names, other, "on plate ${parts[i].plate}"))
+            }
+        }
+    } }
+    if closest.is_empty() { return }
+    checks.push(Check {
+        kind: .PlateGap, outcome: if least >= LEAST_PLATE_GAP { .Passed } else if least > 0.0 { .Warned } else { .Failed },
+        parts: closest, measured: .Some(least), at_least: .Some(LEAST_PLATE_GAP), at_most: .None, unit: "mm",
+        text: "between the two closest parts on plate ${parts[0].plate}. They may stick together when they are too close",
+    })
+}
+
+/// Requires that no two parts of the finished object share material
+fn Design.check_overlaps(d: Design, mut checks: Vec<Check>) fails { cad.ShapeError } {
+    let boxes = [p.placed.bounds() for p in d.pieces]
+    let good = true
+    for i in 0..d.pieces.len() { for j in (i + 1)..d.pieces.len() {
+        if box_gap(boxes[i], boxes[j]) > 0.0 { continue }
+        let m = meeting(d.pieces[i].placed, d.pieces[j].placed)?
+        if m is .Apart(_) { continue }
+        good = false
+        checks.push(shared(.Overlap, [d.pieces[i].id.clone(), d.pieces[j].id.clone()], m, "in the finished object"))
+    } }
+    if good && d.pieces.len() > 1 {
+        checks.push(Check {
+            kind: .Overlap, outcome: .Passed, parts: [p.id.clone() for p in d.pieces], measured: .Some(0.0), at_least: .None, at_most: .Some(0.0),
+            unit: "mm3", text: "no two parts share material in the finished object",
+        })
+    }
+}
+
+/// Measures a gap that the model asked for
+fn Design.measure(d: Design, c: Clearance) -> Check fails { cad.ShapeError } {
+    let sides = [p.placed.clone() for p in d.pieces if p.id == c.first]
+    let others = [p.placed.moved(cad.Affine.shift(c.pull))? for p in d.pieces if p.id == c.second]
+    let names: Vec<str> = [c.first.clone(), c.second.clone()]
+    let (low, high) = (c.gap - c.within, c.gap + c.within)
+    let pulled = if c.pull.len() > 0.0 { ", with the second part moved by (${plain(c.pull.x)}, ${plain(c.pull.y)}, ${plain(c.pull.z)})" } else { "" }
+    let gap = match meeting(sides[0], others[0])? {
+        .Apart(gap) => gap
+        other => {
+            let failed = shared(.Clearance, names, other, "where ${plain(c.gap)} mm of clearance is wanted$pulled")
+            return failed
+        }
+    }
+    let hint = if gap == 0.0 { ". They touch. If they should rest on each other, give `pull` in the clearance" } else { "" }
+    Check {
+        kind: .Clearance, outcome: if gap >= low - 1e-9 && gap <= high + 1e-9 { .Passed } else { .Failed }, parts: names,
+        measured: .Some(gap), at_least: .Some(low), at_most: .Some(high), unit: "mm", text: "wanted ${plain(c.gap)} mm$pulled$hint",
+    }
+}

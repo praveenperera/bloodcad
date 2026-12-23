@@ -1,0 +1,210 @@
+namespace kit
+
+/// What a check looks at
+@derive(Copy, Eq) pub enum CheckKind {
+    /// Every edge of the file's triangles joins two of them
+    Closed
+    /// Triangles pass through each other or lie folded onto each other
+    Crossing
+    /// Separate bodies in one part
+    Bodies
+    /// Sealed hollows inside of a part
+    Hollows
+    /// How far a part sticks out of the space of the printer
+    Bed
+    /// Area that rests on the bed
+    Contact
+    /// Area that faces down and may need supports
+    Overhang
+    /// The gap between parts on one plate
+    PlateGap
+    /// Material that parts share in the finished object
+    Overlap
+    /// A gap that the model asked for
+    Clearance
+}
+
+fn CheckKind.name(k: CheckKind) -> str {
+    match k {
+        .Closed => "closed"
+        .Crossing => "crossing"
+        .Bodies => "bodies"
+        .Hollows => "hollows"
+        .Bed => "bed"
+        .Contact => "contact"
+        .Overhang => "overhang"
+        .PlateGap => "plate-gap"
+        .Overlap => "overlap"
+        .Clearance => "clearance"
+    }
+}
+
+/// What a check found. Only `Failed` keeps files from being written
+@derive(Copy, Eq) pub enum Outcome { Passed, Warned, Failed }
+
+/// One check with its numbers
+pub struct Check {
+    pub kind: CheckKind
+    pub outcome: Outcome
+    pub parts: Vec<str>
+    /// Absent when there is no number, such as for parts that cannot be told from overlapping ones
+    pub measured: Option<f64>
+    pub at_least: Option<f64>
+    pub at_most: Option<f64>
+    pub unit: str
+    /// What it means and what may help, for a person to read
+    pub text: str
+}
+
+/// Faces that lean less than this from level count as hanging over. Slopes of 45 degrees do not
+pub const OVERHANG_DEGREES: f64 = 40.0
+/// Parts on a plate closer than this may stick together
+pub const LEAST_PLATE_GAP: f64 = 1.0
+/// Overlaps less deep than this count as contact, in mm
+pub const TOUCH: f64 = 0.001
+
+/// A part with its mesh as it goes into the files, and where it lies on its plate
+struct Ready { piece: Piece, mesh: print.Mesh, spot: cad.V2 }
+
+/// A design that passed, or the reasons why it did not
+enum Verdict {
+    Good { project: print.Project, checks: Vec<Check> }
+    Bad { checks: Vec<Check> }
+}
+
+/// Runs every check, also after one has failed, so that one run shows all faults
+fn Design.judge(d: Design, id: str) -> Verdict needs { std.tasks.Tasks } fails { Error, cad.ShapeError } {
+    let checks: Vec<Check> = []
+    let plates = d.plates()?
+    let ready: Vec<Vec<Ready>> = []
+    for parts in plates {
+        let spots = arrange(parts, d.bed)
+        let on_it: Vec<Ready> = []
+        for i in 0..parts.len() {
+            if mesh_of(parts[i], mut checks)? is .Some(mesh) { on_it.push(Ready { piece: parts[i].clone(), mesh, spot: spots[i] }) }
+            parts[i].check_lying(spots[i], d.bed, mut checks)?
+        }
+        check_plate(parts, spots, mut checks)?
+        ready.push(on_it)
+    }
+    d.check_overlaps(mut checks)?
+    for c in d.clearances { checks.push(d.measure(c)?) }
+    if checks.any({ c => c.outcome == .Failed }) { return .Bad(checks) }
+    let project = project_of(id, d.bed, ready) catch { print.Error { kind, subject, reason } => fail from_print(print.Error { kind, subject, reason }) }
+    .Good { project, checks }
+}
+
+fn project_of(id: str, bed: Bed, plates: [Vec<Ready>]) -> print.Project fails { print.Error } {
+    let out: Vec<print.Plate> = []
+    for i in 0..plates.len() {
+        let parts: Vec<print.Part> = []
+        for r in plates[i] {
+            let on_plate = print.Pose.moved(r.spot.x, r.spot.y, 0.0)?
+            parts.push(print.Part.new(print.PartId.new(r.piece.id)?, r.mesh.clone(), on_plate, r.piece.assemble)?)
+        }
+        let names = std.text.join([r.piece.id.clone() for r in plates[i]], ", ")
+        out.push(print.Plate.new(if names.len() <= 64 { names } else { "plate ${i + 1}" }, parts)?)
+    }
+    print.Project.new(id, print.Bed.new(bed.width, bed.depth)?, out)?
+}
+
+/// The triangles that go into the files, looked at with code that shares nothing with `cad`
+fn mesh_of(p: Piece, mut checks: Vec<Check>) -> Option<print.Mesh> needs { std.tasks.Tasks } fails { Error } {
+    let points = [print.Point { x: q.x, y: q.y, z: q.z } for q in p.lying.points()]
+    let corners = p.lying.corners()
+    let triangles: Vec<[u32; 3]> = Vec.with_capacity<[u32; 3]>(corners.len() / 3)
+    for t in 0..(corners.len() / 3) {
+        triangles.push([corners[3 * t].to_u32(), corners[3 * t + 1].to_u32(), corners[3 * t + 2].to_u32()])
+    }
+    let mesh = print.Mesh.new(points, triangles) catch { print.Error { kind, reason, .. } => {
+        if kind == .TooLarge { fail problem(.BadModel, p.id, reason) }
+        checks.push(Check {
+            kind: .Closed, outcome: .Failed, parts: [p.id.clone()], measured: .None, at_least: .None, at_most: .None, unit: "",
+            text: "in a file, $reason. A wall or gap may be too thin, or two surfaces touch along an edge",
+        })
+        return .None
+    } }
+    let read = check.Mesh.parse(mesh.to_stl()) catch {
+        check.StlError.WrongLength | check.StlError.Empty | check.StlError.NotFinite => fail problem(.BadModel, p.id, "its triangles cannot be read back")
+    }
+    let found = read.report()
+    let open = found.bad_edges + found.flat
+    checks.push(Check {
+        kind: .Closed, outcome: if open == 0 { .Passed } else { .Failed }, parts: [p.id.clone()], measured: .Some(open.to_f64()),
+        at_least: .None, at_most: .Some(0.0), unit: "edges", text: "open edges and flat triangles in the file",
+    })
+    let crossing = found.crossing + found.folded
+    checks.push(Check {
+        kind: .Crossing, outcome: if crossing == 0 { .Passed } else { .Failed }, parts: [p.id.clone()], measured: .Some(crossing.to_f64()),
+        at_least: .None, at_most: .Some(0.0), unit: "pairs", text: "pairs of triangles that pass through each other or lie folded together",
+    })
+    .Some(mesh)
+}
+
+/// The checks of one part the way it prints
+fn Piece.check_lying(p: Piece, spot: cad.V2, bed: Bed, mut checks: Vec<Check>) fails { cad.ShapeError } {
+    let name: Vec<str> = [p.id.clone()]
+    let (bodies, hollows) = count_bodies(p.lying)
+    checks.push(Check {
+        kind: .Bodies, outcome: if bodies == p.bodies { .Passed } else { .Failed }, parts: name.clone(), measured: .Some(bodies.to_f64()),
+        at_least: .Some(p.bodies.to_f64()), at_most: .Some(p.bodies.to_f64()), unit: "bodies", text: "separate bodies, which come apart unless the model wants them",
+    })
+    checks.push(Check {
+        kind: .Hollows, outcome: if hollows == 0 { .Passed } else { .Warned }, parts: name.clone(), measured: .Some(hollows.to_f64()),
+        at_least: .None, at_most: .Some(0.0), unit: "hollows", text: "sealed hollows, which nobody sees and no support can leave",
+    })
+    let box = p.lying.bounds()
+    let size = box.size()
+    let over = (box.high.x + spot.x - bed.width / 2.0).max(-box.low.x - spot.x - bed.width / 2.0)
+        .max(box.high.y + spot.y - bed.depth / 2.0).max(-box.low.y - spot.y - bed.depth / 2.0).max(box.high.z - bed.height)
+    checks.push(Check {
+        kind: .Bed, outcome: if over <= TOUCH { .Passed } else { .Failed }, parts: name.clone(), measured: .Some(over.max(0.0)),
+        at_least: .None, at_most: .Some(0.0), unit: "mm",
+        text: "over the edge. The part is ${plain(size.x)} x ${plain(size.y)} x ${plain(size.z)} mm on plate ${p.plate}, and the bed ${plain(bed.width)} x ${plain(bed.depth)} mm, ${plain(bed.height)} mm high",
+    })
+    let contact = p.lying.bed_contact()
+    checks.push(Check {
+        kind: .Contact, outcome: if contact >= p.least_contact { .Passed } else { .Failed }, parts: name.clone(), measured: .Some(contact),
+        at_least: .Some(p.least_contact), at_most: .None, unit: "mm2", text: "lies on the bed. `print` turns a part onto a flat side",
+    })
+    let hanging = p.lying.overhang(OVERHANG_DEGREES)?
+    checks.push(Check {
+        kind: .Overhang, outcome: if hanging <= (p.most_overhang ?? 0.0) { .Passed } else if p.most_overhang.is_some() { .Failed } else { .Warned },
+        parts: name, measured: .Some(hanging), at_least: .None, at_most: .Some(p.most_overhang ?? 0.0), unit: "mm2",
+        text: "faces down within ${plain(OVERHANG_DEGREES)} degrees of level and may need supports. Short bridges count too",
+    })
+}
+
+/// Bodies and sealed hollows, told apart by the way that each surface faces
+fn count_bodies(s: cad.Solid) -> (u64, u64) {
+    let points = s.points()
+    let corners = s.corners()
+    let parent: Vec<u64> = [i for i in 0..points.len()]
+    for h in 0..corners.len() {
+        let a = root(mut parent, corners[h])
+        let b = root(mut parent, corners[if h % 3 == 2 { h - 2 } else { h + 1 }])
+        parent[a] = b
+    }
+    let volumes: Vec<f64> = [0.0f64 for _ in 0..points.len()]
+    for t in 0..(corners.len() / 3) {
+        let at = root(mut parent, corners[3 * t])
+        // measured from a point on the same surface, which keeps the sum accurate far from the origin
+        let o = points[at]
+        volumes[at] += points[corners[3 * t]].minus(o).dot(points[corners[3 * t + 1]].minus(o).cross(points[corners[3 * t + 2]].minus(o)))
+    }
+    let bodies: u64 = 0
+    let hollows: u64 = 0
+    for i in 0..points.len() {
+        if root(mut parent, i) != i { continue }
+        if volumes[i] < 0.0 { hollows += 1 } else { bodies += 1 }
+    }
+    (bodies, hollows)
+}
+fn root(mut parent: Vec<u64>, of: u64) -> u64 {
+    let at = of
+    while parent[at] != at {
+        parent[at] = parent[parent[at]]
+        at = parent[at]
+    }
+    at
+}

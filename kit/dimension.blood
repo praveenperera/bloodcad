@@ -1,0 +1,175 @@
+namespace kit
+
+/// A size in millimeters that a user may set
+pub struct Length { pub default: f64, pub min: f64, pub max: f64, pub about: str }
+/// An angle in degrees that a user may set
+pub struct Angle { pub default: f64, pub min: f64, pub max: f64, pub about: str }
+/// A whole number that a user may set
+pub struct Count { pub default: u64, pub min: u64, pub max: u64, pub about: str }
+/// A choice between on and off
+pub struct Switch { pub default: bool, pub about: str }
+
+@derive(Copy, Eq) enum Unit { Millimeters, Degrees }
+
+/// What a dimension accepts
+@derive(Copy, Eq) enum Range {
+    Number { unit: Unit, default: f64, min: f64, max: f64 }
+    Whole { default: u64, min: u64, max: u64 }
+    OnOff { default: bool }
+}
+
+/// The value of a dimension, checked against its range
+@derive(Copy, Eq) enum Value { Number(f64), Whole(u64), OnOff(bool) }
+
+/// A dimension as the model declares it
+@derive(Eq) struct Spec { name: str, range: Range, about: str }
+
+/// Hands out the dimensions of a model
+///
+/// `Model.read` runs twice. The first run only collects what the model declares. Then every value from the
+/// command line and the file is checked against that, and the second run hands out the checked values. So
+/// a model never sees a value outside its range
+pub struct Dimensions { priv specs: Vec<Spec>, priv values: Map<str, Value> }
+
+/// Declares a length and gives its value in millimeters
+pub fn Dimensions.length(mut d: Dimensions, name: str, l: Length) -> f64 {
+    d.number(name, .Millimeters, l.default, l.min, l.max, l.about)
+}
+/// Declares an angle and gives its value in degrees
+pub fn Dimensions.angle(mut d: Dimensions, name: str, a: Angle) -> f64 {
+    d.number(name, .Degrees, a.default, a.min, a.max, a.about)
+}
+/// Declares a whole number and gives its value
+pub fn Dimensions.count(mut d: Dimensions, name: str, c: Count) -> u64 {
+    d.declare(name, .Whole { default: c.default, min: c.min, max: c.max }, c.about)
+    if d.values.lookup(name) is .Some(.Whole(n)) { n } else { c.default }
+}
+/// Declares a switch and gives its value
+pub fn Dimensions.switch(mut d: Dimensions, name: str, s: Switch) -> bool {
+    d.declare(name, .OnOff { default: s.default }, s.about)
+    if d.values.lookup(name) is .Some(.OnOff(on)) { on } else { s.default }
+}
+fn Dimensions.number(mut d: Dimensions, name: str, unit: Unit, default: f64, min: f64, max: f64, about: str) -> f64 {
+    d.declare(name, .Number { unit, default, min, max }, about)
+    if d.values.lookup(name) is .Some(.Number(x)) { x } else { default }
+}
+fn Dimensions.declare(mut d: Dimensions, name: str, range: Range, about: str) {
+    d.specs.push(Spec { name: name.clone(), range, about: about.clone() })
+}
+
+/// The dimensions that a model declares, each with a name of its own and a default in its range
+struct Declared { priv specs: Vec<Spec> }
+
+fn Declared.of<M: Model>() -> Declared fails { Error } {
+    let d = Dimensions { specs: [], values: Map.new() }
+    let _ = M.read(mut d)
+    let seen: Set<str> = Set.new()
+    for s in d.specs {
+        if !is_name(s.name) { fail problem(.BadModel, s.name, "the name of a dimension has lowercase letters, digits and single dashes, and starts with a letter") }
+        if !seen.insert(s.name.clone()) { fail problem(.BadModel, s.name, "the model declares this dimension twice") }
+        if s.about.trim().is_empty() { fail problem(.BadModel, s.name, "the model does not say what this dimension means") }
+        let good = match s.range {
+            .Number { default, min, max, .. } => min >= -cad.REACH && max <= cad.REACH && min <= default && default <= max
+            .Whole { default, min, max } => min <= default && default <= max
+            .OnOff { .. } => true
+        }
+        if !good { fail problem(.BadModel, s.name, "the model gives it a default outside of its range, ${s.range.text()}") }
+    }
+    Declared { specs: d.specs }
+}
+
+/// Names of dimensions, parts, models and variants have one form, which `print` defines
+fn is_name(text: str) -> bool { (try print.PartId.new(text)).is_ok() }
+
+/// Hands the checked values to the model
+fn Declared.fill<M: Model>(d: Declared, values: Map<str, Value>) -> M fails { Error } {
+    let given = Dimensions { specs: [], values: values.clone() }
+    let model = M.read(mut given)
+    // a range that moves with another value was not the one that the values were checked against
+    if given.specs != d.specs { fail problem(.BadModel, M.id(), "its list of dimensions changes with their values. Use `kit.bad_combination` in `build` for a limit that depends on another dimension") }
+    model
+}
+
+fn Declared.find(d: Declared, name: str) -> Option<Spec> {
+    for s in d.specs { if s.name == name { return .Some(s.clone()) } }
+    .None
+}
+
+fn Range.default(r: Range) -> Value {
+    match r {
+        .Number { default, .. } => .Number(default)
+        .Whole { default, .. } => .Whole(default)
+        .OnOff { default } => .OnOff(default)
+    }
+}
+fn Range.unit(r: Range) -> str {
+    match r {
+        .Number { unit: .Millimeters, .. } => "mm"
+        .Number { unit: .Degrees, .. } => "degrees"
+        .Whole { .. } => "count"
+        .OnOff { .. } => "switch"
+    }
+}
+fn Range.text(r: Range) -> str {
+    match r {
+        .Number { min, max, .. } => "from ${plain(min)} to ${plain(max)} ${r.unit()}"
+        .Whole { min, max, .. } => "a whole number from $min to $max"
+        .OnOff { .. } => "on or off"
+    }
+}
+fn Range.show(r: Range, v: Value) -> str {
+    match v {
+        .Number(x) => "${plain(x)} ${r.unit()}"
+        .Whole(n) => "$n"
+        .OnOff(on) => if on { "on" } else { "off" }
+    }
+}
+
+/// Up to six decimals, without zeros at the end
+fn plain(x: f64) -> str {
+    let text = ""
+    std.text.push_f64_trimmed(mut text, tidy(x), 6)
+    text
+}
+/// Six decimals, without a negative zero
+fn tidy(x: f64) -> f64 { (x * 1e6).round() / 1e6 + 0.0 }
+
+/// Reads a value, which is the only way to one
+fn Spec.parse(s: Spec, text: str) -> Value fails { Error } {
+    let (number, unit) = split_unit(text.trim())
+    let told = quoted(text)
+    match s.range {
+        .Number { unit: wanted, min, max, .. } => {
+            if unit is .Some(given) && given != wanted {
+                fail problem(.WrongValue, s.name, "$told is ${given.what()}, but this is ${wanted.what()}, ${s.range.text()}")
+            }
+            let x = std.num.parse_f64(number) catch {
+                std.Malformed { .. } => fail problem(.WrongValue, s.name, "$told is not a number in ${s.range.unit()}. It takes a value ${s.range.text()}")
+            }
+            // also refuses what is not a number
+            if !(x >= min && x <= max) { fail problem(.OutOfRange, s.name, "$told is outside its range, ${s.range.text()}") }
+            .Number(x + 0.0)
+        }
+        .Whole { min, max, .. } => {
+            let n = if unit is .Some(_) { Option<u64>.None } else { (try std.num.parse_u64(number)).ok() }
+            let .Some(n) = n else { fail problem(.WrongValue, s.name, "$told is not ${s.range.text()}, without a unit") }
+            if n < min || n > max { fail problem(.OutOfRange, s.name, "$told is outside its range, ${s.range.text()}") }
+            .Whole(n)
+        }
+        .OnOff { .. } => {
+            if number == "on" || number == "true" { return .OnOff(true) }
+            if number == "off" || number == "false" { return .OnOff(false) }
+            fail problem(.WrongValue, s.name, "$told is not a switch, which is on or off")
+        }
+    }
+}
+fn Unit.what(u: Unit) -> str { if u == .Millimeters { "a length" } else { "an angle" } }
+
+fn split_unit(text: str) -> (str, Option<Unit>) {
+    for (ending, unit) in [("mm", Unit.Millimeters), ("degrees", Unit.Degrees), ("deg", Unit.Degrees), ("°", Unit.Degrees)] {
+        if text.ends_with(ending) { return (text[0..text.len() - ending.len()].trim(), .Some(unit)) }
+    }
+    (text.clone(), .None)
+}
+// keeps an untrusted value from filling the message
+fn quoted(text: str) -> str { if text.len() <= 40 { "\"$text\"" } else { "\"${text[0..text.floor_char_boundary(40)]}...\"" } }

@@ -1,0 +1,116 @@
+namespace kit
+
+@derive(std.Json) struct ListFile { format: str, version: u64, model: str, about: str, dimensions: Vec<SpecEntry> }
+@derive(std.Json) struct SpecEntry { name: str, unit: str, default: std.json.Value, min: Option<f64>, max: Option<f64>, about: str }
+
+@derive(std.Json) struct ReportFile { format: str, version: u64, model: str, result: str, variants: Vec<MadeEntry> }
+@derive(std.Json) struct MadeEntry {
+    /// Null when there is only one set of values
+    name: Option<str>
+    result: str
+    dimensions: Vec<ValueEntry>
+    parts: Vec<PartEntry>
+    checks: Vec<CheckEntry>
+}
+@derive(std.Json) struct ValueEntry { name: str, value: std.json.Value, unit: str, is_default: bool }
+@derive(std.Json) struct PartEntry { id: str, plate: u64, size_mm: Vec<f64>, volume_mm3: f64, triangles: u64 }
+@derive(std.Json) struct CheckEntry {
+    check: str
+    outcome: str
+    parts: Vec<str>
+    measured: Option<f64>
+    at_least: Option<f64>
+    at_most: Option<f64>
+    unit: str
+    text: str
+}
+
+@derive(std.Json) struct RefusedFile { format: str, version: u64, model: str, result: str, problems: Vec<ProblemEntry> }
+@derive(std.Json) struct ProblemEntry { kind: str, subject: str, reason: str }
+
+const REPORT: str = "kit-report"
+
+fn Value.to_json(v: Value) -> std.json.Value {
+    match v {
+        .Number(x) => std.json.Value.from_f64(tidy(x))
+        .Whole(n) => std.json.Value.from_u64(n)
+        .OnOff(on) => std.json.Value.Bool { value: on }
+    }
+}
+
+fn Declared.list_json<M: Model>(d: Declared) -> str {
+    let entries: Vec<SpecEntry> = []
+    for s in d.specs {
+        let (min, max) = match s.range {
+            .Number { min, max, .. } => (Option.Some(min), Option.Some(max))
+            .Whole { min, max, .. } => (Option.Some(min.to_f64()), Option.Some(max.to_f64()))
+            .OnOff { .. } => (Option<f64>.None, Option<f64>.None)
+        }
+        entries.push(SpecEntry { name: s.name.clone(), unit: s.range.unit(), default: s.range.default().to_json(), min, max, about: s.about.clone() })
+    }
+    let file = ListFile { format: "kit-dimensions", version: 1, model: M.id(), about: M.about(), dimensions: entries }
+    "${std.json.encode_pretty(file)}\n"
+}
+
+fn Declared.list_text<M: Model>(d: Declared) -> str {
+    let out = "${M.id()}: ${M.about()}\n"
+    for s in d.specs { out.push("  ${s.name}=${s.range.show(s.range.default()).split(" ")[0]}  ${s.range.text()}. ${s.about}\n") }
+    out
+}
+
+fn result(good: bool) -> str { if good { "passed" } else { "failed" } }
+
+fn report_json(id: str, all: [Made]) -> str {
+    let good = true
+    let variants: Vec<MadeEntry> = []
+    for m in all {
+        good = good && m.passed()
+        variants.push(m.entry())
+    }
+    let file = ReportFile { format: REPORT.clone(), version: 1, model: id.clone(), result: result(good), variants }
+    "${std.json.encode_pretty(file)}\n"
+}
+
+fn rounded(x: Option<f64>) -> Option<f64> { if x is .Some(x) { .Some(tidy(x)) } else { .None } }
+
+fn Made.entry(m: Made) -> MadeEntry {
+    let dimensions: Vec<ValueEntry> = []
+    for s in m.specs {
+        let value = m.values.lookup(s.name) ?? s.range.default()
+        dimensions.push(ValueEntry { name: s.name.clone(), value: value.to_json(), unit: s.range.unit(), is_default: value == s.range.default() })
+    }
+    let checks: Vec<CheckEntry> = []
+    for c in m.checks() {
+        checks.push(CheckEntry {
+            check: c.kind.name(), outcome: match c.outcome { .Passed => "passed", .Warned => "warning", .Failed => "failed" }, parts: c.parts.clone(),
+            measured: rounded(c.measured), at_least: rounded(c.at_least), at_most: rounded(c.at_most), unit: c.unit.clone(), text: c.text.clone(),
+        })
+    }
+    let parts = [
+        PartEntry { id: p.id.clone(), plate: p.plate, size_mm: [tidy(p.size.x), tidy(p.size.y), tidy(p.size.z)], volume_mm3: tidy(p.volume), triangles: p.triangles }
+        for p in m.parts
+    ]
+    MadeEntry { name: m.variant.clone(), result: result(m.passed()), dimensions, parts, checks }
+}
+
+fn refusal_json(id: str, all: [Error]) -> str {
+    let problems = [ProblemEntry { kind: e.kind.name(), subject: e.subject.clone(), reason: e.reason.clone() } for e in all]
+    "${std.json.encode_pretty(RefusedFile { format: REPORT.clone(), version: 1, model: id.clone(), result: "refused", problems })}\n"
+}
+
+/// The line of a check for a person: what, which parts, and the measured value beside its limit
+fn Check.line(c: Check) -> str {
+    let mark = match c.outcome { .Passed => "ok  ", .Warned => "WARN", .Failed => "FAIL" }
+    let measured = if c.measured is .Some(x) { " ${plain(x)} ${c.unit}" } else { "" }
+    let limit = if c.at_least is .Some(low) {
+        if c.at_most is .Some(high) { if low == high { " (must be ${plain(low)})" } else { " (must be ${plain(low)} to ${plain(high)})" } } else { " (must be at least ${plain(low)})" }
+    } else if c.at_most is .Some(high) { " (must be at most ${plain(high)})" } else { "" }
+    "  $mark ${c.kind.name()} ${std.text.join(c.parts, ", ")}:$measured$limit${if c.outcome == .Passed { "" } else { " ${c.text}" }}\n"
+}
+
+fn Made.text(m: Made, id: str) -> str {
+    let out = if m.variant is .Some(name) { "$id, variant $name\n" } else { "$id\n" }
+    for p in m.parts { out.push("  part ${p.id}: ${plain(p.size.x)} x ${plain(p.size.y)} x ${plain(p.size.z)} mm, ${std.text.fmt_f64_fixed(p.volume, 1)} mm3, plate ${p.plate}\n") }
+    for c in m.checks() { out.push(c.line()) }
+    out
+}
