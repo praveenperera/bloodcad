@@ -93,9 +93,6 @@ fn rounded_pipe(bar: f64, stem: f64, r: f64, wall: f64) -> str fails { ShapeErro
     if whole && off.abs() < 0.004 && deepest < flat { "" } else { "| $bar $stem $r $wall: ${made.shell_count()} shells, off by $off and $deepest" }
 }
 
-test "a pipe tee with a rounded foot keeps an even wall" {
-    let out = rounded_pipe(10.0, 6.0, 2.0, 1.2)?
-    out.push(rounded_pipe(20.0, 5.0, 1.0, 0.8)?)
-    out.push(rounded_pipe(12.0, 4.0, 1.0, 2.0)?)
-    assert out == ""
-}
+test "a pipe tee with a rounded foot keeps an even wall" { assert rounded_pipe(10.0, 6.0, 2.0, 1.2)? == "" }
+test "a thin pipe tee with a rounded foot keeps an even wall" { assert rounded_pipe(20.0, 5.0, 1.0, 0.8)? == "" }
+test "a thick pipe tee with a rounded foot keeps an even wall" { assert rounded_pipe(12.0, 4.0, 1.0, 2.0)? == "" }
