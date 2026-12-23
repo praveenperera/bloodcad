@@ -77,6 +77,20 @@ fn blade() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
 }
 ```
 
+- `Sheet.extrude_to` goes up to the next surface of a solid, whatever its shape and height there. It ends 0.2 mm inside, so
+  that `union` makes one piece. A negative `into` leaves a gap, for a part of its own:
+
+```blood
+/// A cap with a domed roof, from which two posts hang down to 4 mm above the ground
+fn domed_cap() -> cad.Solid fails { cad.ShapeError, cad.DrawingError, cad.FeatureError } {
+    let outside = cad.intersect(cad.cylinder(25.0, 30.0)?, cad.sphere(60.0, .{ at: cad.v3(0.0, 0.0, -40.0) })?)?
+    let inside = cad.intersect(cad.cylinder(23.0, 31.0, .{ at: cad.v3(0.0, 0.0, -1.0) })?, cad.sphere(58.0, .{ at: cad.v3(0.0, 0.0, -40.0) })?)?
+    let cap = cad.cut(outside, inside)?
+    let posts = cad.Loop.circle(3.0)?.drawing()?.copies([cad.Affine2.shift(14.0, 0.0), cad.Affine2.shift(-14.0, 0.0)])?
+    cad.union(cap, posts.on(cad.Plane.named(.Xy, 4.0)?).extrude_to(cap)?)?
+}
+```
+
 - `loft` joins outlines with the same edges at different heights. That is the short way to a block with slanted sides:
 
 ```blood

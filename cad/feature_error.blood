@@ -35,6 +35,8 @@ namespace cad
     /// The mouth of a hole lies inside the solid, or the axis runs along the surface there. Put the mouth where
     /// the drill enters
     Buried
+    /// Something reaches into the way from the side, so a part of the surface behind it cannot be seen from the start
+    Hidden
 }
 
 /// Turns a refusal of the core into one of this area

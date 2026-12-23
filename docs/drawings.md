@@ -82,7 +82,7 @@ meets another one.
 
 - `Drawing.extrude` goes up from the x-y plane
 - `Drawing.on(plane)` gives a `Sheet`, which has `extrude`, `extrude_by` for a
-  slanted way, `revolve` and `loft`
+  slanted way, `extrude_to` for a prism up to the next surface of a solid, `revolve` and `loft`
 - `Solid.sheet` gives the outline of flat faces, for a lip or a pocket that
   follows them. `Sheet.fitted` stretches a drawing over a face
 - `Solid.punch` cuts a sheet into a solid, all the way or to a depth, and with

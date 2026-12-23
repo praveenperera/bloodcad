@@ -305,7 +305,7 @@ fn domed_block(below: f64) -> cad.Solid fails { cad.ShapeError, cad.FeatureError
 }
 
 /// `sensor-housing`: a shell with a domed top, posts under it, and a bottom plate that clicks in
-fn sensor_housing() -> Vec<Piece> fails { cad.ShapeError, cad.DrawingError, cad.FeatureError } {
+fn sensor_housing() -> Vec<Piece> fails { cad.ShapeError, cad.DrawingError, cad.FeatureError, cad.JointError } {
     let outline = cad.Loop.rounded_rectangle(90.0, 60.0, 12.0)?.drawing()?
     // `shell` refuses the domed block, so the room inside is a second block, 2 mm smaller everywhere
     let housing = cad.cut(domed_block(0.0)?, domed_block(2.0)?)?
@@ -313,20 +313,19 @@ fn sensor_housing() -> Vec<Piece> fails { cad.ShapeError, cad.DrawingError, cad.
     let vents = cad.Loop.rounded_rectangle(2.5, 30.0, 1.25)?.drawing()?.copies(slots)?
     housing = cad.cut(housing, vents.on(cad.Plane.named(.Xy, 30.0)?).extrude(15.0)?)?
     for (x, y) in [(-32.0f64, -18.0f64), (-32.0, 18.0), (32.0, -18.0), (32.0, 18.0)] {
-        // the post ends within the dome, which is 34.5 mm high above it
-        housing = cad.union(housing, cad.cylinder(3.5, 28.4, .{ at: cad.v3(x, y, 6.0) })?)?
+        let post = cad.Loop.circle(3.5)?.drawing()?.on(cad.Plane.facing(cad.v3(x, y, 6.0), cad.Z_AXIS)?).extrude_to(housing)?
+        housing = cad.union(housing, post)?
         housing = cad.cut(housing, cad.cylinder(1.25, 11.0, .{ at: cad.v3(x, y, 5.0) })?)?
     }
 
     let plate = outline.on(cad.Plane.named(.Xy, -2.6)?).extrude(2.4)?
     plate = cad.union(plate, cad.Loop.rounded_rectangle(85.4, 55.4, 9.7)?.drawing()?.on(cad.Plane.named(.Xy, -1.0)?).extrude(2.4)?)?
-    let hook = [cad.v2(27.7, -1.0), cad.v2(27.7, 14.0), cad.v2(29.2, 14.0), cad.v2(29.2, 15.0), cad.v2(27.7, 17.5), cad.v2(26.3, 17.5), cad.v2(26.3, -1.0)]
-    let half_turn = cad.Affine.turn_z(180.0)
-    for x in [-20.0f64, 20.0] {
-        let tongue = along(hook, x - 4.0, x + 4.0)?
-        let window = cad.box(8.6, 4.0, 4.2, .Corner(cad.v3(x - 4.3, 27.0, 13.8)))?
-        plate = cad.union(cad.union(plate, tongue)?, tongue.moved(half_turn)?)?
-        housing = cad.cut(cad.cut(housing, window)?, window.moved(half_turn)?)?
+    // the tongues stand on the raised field, beside the long walls
+    let snap = cad.snap_tongue(.{ length: 12.6, thickness: 1.4, width: 8.0, wall: 2.0, grip: 1.2, allowed_strain: 0.02, lead: 31.0 })?
+    for (x, turn) in [(-20.0f64, 0.0f64), (20.0, 0.0), (-20.0, 180.0), (20.0, 180.0)] {
+        let place = cad.Affine.shift(cad.v3(x, 28.0, 1.4)).then(cad.Affine.turn_z(turn))
+        plate = cad.union(plate, snap.tongue.moved(place)?)?
+        housing = cad.cut(housing, snap.window.moved(place)?)?
     }
     [Piece { name: "housing", solids: [housing] }, Piece { name: "plate", solids: [plate] }]
 }
