@@ -66,12 +66,12 @@ export type Fact = { id: string; why: string } & (
   /** No layer starts in the air when printed, except at these places. Heights count from the bed, and a length is the most allowed */
   | { kind: "starts"; file: string; allowed: ({ count: number; height: Range } & ({ what: "point" } | { what: "edge" | "patch"; length: number }))[] }
   | { kind: "bed"; file: string; area: number }
-  /** The smallest distance between two pieces that stand still */
   /**
    * Two files that share their faces, as for two materials. Everywhere on the surface of the first, the other one begins
    * within `off` mm, but for an open area in mm², and nowhere do they overlap by more
    */
   | { kind: "seam"; between: [string, string]; off: number; open: Range }
+  /** The smallest distance between two pieces that stand still */
   | { kind: "gap"; between: [string, string]; range: Range; pose?: Pose }
   /** Pieces keep this distance during a whole movement */
   | { kind: "free"; pairs: [string, string][]; atLeast: number; motion: Motion; steps: number }
