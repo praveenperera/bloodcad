@@ -1,5 +1,8 @@
 namespace cad
 
+/// How far from an edge or a face the picked place may be, in mm
+const PICK: f64 = 0.01
+
 /// Places this close to each other are the same place, in mm
 const SAME_PLACE: f64 = 1e-6
 
@@ -11,11 +14,11 @@ pub fn Solid.edges_at(s: Solid, places: [V3]) -> ChosenEdges fails { FeatureErro
     let sides: Vec<u64> = []
     for at in places {
         let near: Vec<(u64, f64)> = []
-        let nearest: f64 = 0.01
+        let nearest = PICK
         for h in 0..s.corners.len() {
             if h > s.pair[h] || s.bulge(h).abs() < FLAT_EDGE { continue }
             let gap = edge_gap2(at, at, s.corner(h), s.corner(after(h))).sqrt()
-            if gap >= 0.01 { continue }
+            if gap >= PICK { continue }
             near.push((h, gap))
             nearest = nearest.min(gap)
         }
@@ -47,11 +50,11 @@ pub fn Solid.faces_at(s: Solid, places: [V3], smooth: bool = true) -> ChosenFace
     let least = if smooth { SAME_FACE } else { 1.0 - 1e-9 }
     for at in places {
         let best: Option<u64> = .None
-        let nearest: f64 = 0.01
+        let nearest = PICK
         let near: Vec<(u64, f64)> = []
         for t in 0..s.triangle_count() {
             let gap = point_gap2(at, s.corner(3 * t), s.corner(3 * t + 1), s.corner(3 * t + 2)).sqrt()
-            if gap < 0.01 { near.push((t, gap)) }
+            if gap < PICK { near.push((t, gap)) }
             if gap < nearest {
                 nearest = gap
                 best = .Some(t)
