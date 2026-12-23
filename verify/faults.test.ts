@@ -13,6 +13,7 @@ import { checkLedger, countTable, docs, readWorld, withTable } from "./ledger.ts
 import { linesOf, missing } from "./docs.ts";
 import { difference, distance, count } from "./measure.ts";
 import { readStl, type Triangle, type Vec } from "./mesh.ts";
+import { leftOut, readLayers, type Placed } from "./orca/gcode.ts";
 
 const out = fileURLToPath(new URL("../out/", import.meta.url));
 const temporary = mkdtempSync(join(tmpdir(), "bloodcad-faults-"));
@@ -303,4 +304,53 @@ describe("the check of the examples in the guides", () => {
   test("names the line of an example whose call changed", () => assert.deepEqual(missing(page, [linesOf(built.replace("f(a)", "g(a)"))]), [3]));
   test("refuses an example with a line in between", () => assert.deepEqual(missing(page, [linesOf(built.replace("let b", "a += 1\nlet b"))]), [3]));
   test("refuses a block without an end", () => assert.throws(() => missing("```blood\nlet a = 1", [])));
+});
+
+describe("the check of G-code", () => {
+  type Square = { feature: string; half: number; height?: number };
+  /** G-code of a print in the middle of the bed. Each layer has the height over the last one, and squares full of lines */
+  const gcode = (layers: { top: number; squares: Square[] }[]) => {
+    let e = 0, last = 0;
+    return layers.flatMap(({ top, squares }) => {
+      const lines = [";LAYER_CHANGE", `;Z:${top}`, `;HEIGHT:${+(top - last).toFixed(5)}`];
+      last = top;
+      for (const { feature, half, height = 0.2 } of squares) {
+        lines.push(`;TYPE:${feature}`, ";WIDTH:0.42", `;HEIGHT:${height}`);
+        for (let y = -half + 0.2; y < half; y += 0.4) lines.push(`G1 X${-half + 0.2} Y${y.toFixed(3)} F9000`, `G1 X${half - 0.2} E${++e}`);
+      }
+      return lines;
+    }).join("\n");
+  };
+  /** A square block between two heights */
+  const block = (half: number, low: number, high: number) => {
+    const p = Array.from({ length: 8 }, (_, i): [number, number, number] => [i & 1 ? half : -half, i & 2 ? half : -half, i & 4 ? high : low]);
+    return [[0, 2, 3], [0, 3, 1], [4, 5, 7], [4, 7, 6], [0, 1, 5], [0, 5, 4], [2, 6, 7], [2, 7, 3], [0, 4, 6], [0, 6, 2], [1, 3, 7], [1, 7, 5]].map((t) => t.map((i) => p[i]!));
+  };
+  const body = (...triangles: ReturnType<typeof block>[]): Placed => ({ name: "part", slot: 1, paint: [], triangles: triangles.flat() });
+  const wall = (half: number): Square => ({ feature: "Outer wall", half }), support: Square = { feature: "Support", half: 5, height: 0.3 };
+  const tops = [0.2, 0.4, 0.6, 0.8, 1];
+
+  test("leaves out the layers that only supports have", () => {
+    const layers = [{ top: 0.2, squares: [support, wall(3)] }, { top: 0.35, squares: [support] }, { top: 0.4, squares: [wall(3)] }, { top: 0.55, squares: [support] }, { top: 0.6, squares: [support, wall(3)] }];
+    const read = readLayers(gcode(layers));
+    assert.deepEqual(read.map(({ top, height }) => [top, height]), [[0.2, 0.2], [0.4, 0.2], [0.6, 0.2]]);
+    assert.deepEqual(leftOut([body(block(3, 0, 0.6))], read), []);
+  });
+  test("does not take supports for the part that is missing in their place", () => {
+    const layers = tops.map((top) => ({ top, squares: [top === 0.6 ? support : wall(3)] }));
+    assert.deepEqual(leftOut([body(block(3, 0, 1))], readLayers(gcode(layers))), ["part is left out by filament 1 in 1 of 5 layers, first at z = 0.6"]);
+  });
+  test("takes the height of a layer from its thinnest lines, not from a bridge", () => {
+    const [layer] = readLayers(gcode([{ top: 0.2, squares: [{ feature: "Bridge", half: 3, height: 0.4 }, wall(3)] }]));
+    assert.equal(layer!.height, 0.2);
+  });
+  // the middle of the third layer is at 0.5
+  const table = body(block(2, 0, 0.5), block(5, 0.5, 1));
+  test("lets a face in the middle of a layer count for the slicer or not", () => {
+    for (const first of [0.6, 0.8]) assert.deepEqual(leftOut([table], readLayers(gcode(tops.map((top) => ({ top, squares: [wall(top >= first ? 5 : 2)] }))))), []);
+  });
+  test("still finds a plate that starts one layer too late", () => {
+    const read = readLayers(gcode(tops.map((top) => ({ top, squares: [wall(top >= 1 ? 5 : 2)] }))));
+    assert.deepEqual(leftOut([table], read), ["part is left out by filament 1 in 1 of 5 layers, first at z = 0.8"]);
+  });
 });
