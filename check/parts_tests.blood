@@ -8,8 +8,8 @@ fn list_of_two(shift: f64, lift: f64) -> PartList {
     PartList {
         format: "printable-parts", version: 1, unit: "mm", bed_mm: Bed { width: 40.0, depth: 40.0 },
         parts: [
-            PartFile { id: "a", mesh: .Some("a.stl"), sha256: .Some(sum.clone()), triangles: .None, volume_mm3: .None, low_mm: .None, high_mm: .None, bodies: .None, print_transform: moved(0.0, 0.0), assembly_transform: moved(0.0, 0.0) },
-            PartFile { id: "b", mesh: .Some("a.stl"), sha256: .Some(sum), triangles: .None, volume_mm3: .None, low_mm: .None, high_mm: .None, bodies: .None, print_transform: moved(shift, 0.0), assembly_transform: moved(0.0, lift) },
+            PartFile { id: "a", mesh: .Some("a.stl"), sha256: .Some(sum.clone()), pieces: .None, triangles: .None, volume_mm3: .None, low_mm: .None, high_mm: .None, bodies: .None, print_transform: moved(0.0, 0.0), assembly_transform: moved(0.0, 0.0) },
+            PartFile { id: "b", mesh: .Some("a.stl"), sha256: .Some(sum), pieces: .None, triangles: .None, volume_mm3: .None, low_mm: .None, high_mm: .None, bodies: .None, print_transform: moved(shift, 0.0), assembly_transform: moved(0.0, lift) },
         ],
         plates: [PlateFile { number: 1, name: "all", parts: ["a", "b"], smallest_margin_mm: .Some(14.0 - shift) }],
     }
@@ -139,8 +139,8 @@ test "bodies of one part may touch, and each has to be sound by itself" {
     assert said([base.clone(), lid.clone(), block_at([1.0, 1.0, 2.0], 9.0, 9.0, 1.0)])?.contains("sign.b0 and sign.b2 share material")
 
     // a hole, an outside in block, and a piece within a piece
-    assert said([base.clone(), word[3..word.len()].to_vec()])?.contains("fault: sign.b1 is not one clean solid")
-    assert said([base.clone(), block_at([4.0, 4.0, 1.0], 2.0, 2.0, 3.0, true)])?.contains("fault: sign.b1 is not one clean solid")
+    assert said([base.clone(), word[3..word.len()].to_vec()])?.contains("fault: sign.b1 is not a clean solid: it is not closed, with 3 edges that do not join two triangles\n")
+    assert said([base.clone(), block_at([4.0, 4.0, 1.0], 2.0, 2.0, 3.0, true)])?.contains("fault: sign.b1 is not a clean solid: it is inside out\n")
     for turned in [false, true] {
         let nested = base.clone()
         for p in block_at([4.0, 4.0, 1.0], 2.0, 2.0, 1.0, turned) { nested.push(p) }
@@ -152,6 +152,60 @@ test "bodies of one part may touch, and each has to be sound by itself" {
     assert said([beside])?.contains("sign.b0 has a piece that is inside out")
     assert said([block_at([20.0, 20.0, 3.0], 0.0, 0.0, 0.5)])?.contains("fault: sign does not lie at z = 0")
     assert said([block_at([20.0, 60.0, 3.0], 0.0, 0.0, 0.0)])?.contains("fault: plate 1 runs off the bed")
+}
+
+/// What the checker prints about a part with one mesh and further fields in the list
+fn said_alone(points: [Point], fields: str) -> str fails { std.sys.IoError, StlError, std.Malformed, std.json.Bad } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.tasks.Tasks.Deterministic } {
+        std.sys.Fs.make_dir_all("p")?
+        let data = cube_file(points)
+        std.sys.Fs.write("p/a.stl", data)?
+        let still = "[1,0,0, 0,1,0, 0,0,1, 0,0,0]"
+        std.sys.Fs.write("p/parts.json", std.bytes.of_str("{\"format\": \"printable-parts\", \"version\": 1, \"unit\": \"mm\", \"bed_mm\": {\"width\": 100, \"depth\": 100}, \"parts\": [{\"id\": \"hinge\", \"mesh\": \"a.stl\", \"sha256\": \"${digest(data)}\", $fields\"print_transform\": $still, \"assembly_transform\": $still}], \"plates\": [{\"number\": 1, \"name\": \"a\", \"parts\": [\"hinge\"]}]}"))?
+        let _ = check_parts("p")?
+        std.sys.Stdio.CaptureControl.stdout_text()?
+    }
+}
+/// The points of several blocks in one list
+fn both(a: Vec<Point>, b: [Point]) -> Vec<Point> {
+    let out = a.clone()
+    for p in b { out.push(p) }
+    out
+}
+
+test "a mesh has as many separate pieces as the list says, and 1 without a number" {
+    let one = block_at([20.0, 20.0, 3.0], 0.0, 0.0, 0.0)
+    let apart = both(one, block_at([4.0, 4.0, 1.0], 30.0, 0.0, 0.0))
+    // two blocks that meet at a corner only come apart too
+    let corner = both(one, block_at([4.0, 4.0, 1.0], 20.0, 20.0, 3.0))
+    let hollow = both(one, block_at([4.0, 4.0, 1.0], 2.0, 2.0, 1.0, true))
+    let open = apart[3..apart.len()].to_vec()
+    for (what, points, fields, wanted) in [
+        ("one", one.clone(), "", "no faults found"),
+        ("one told", one.clone(), "\"pieces\": 1, ", "no faults found"),
+        ("apart told", apart.clone(), "\"pieces\": 2, ", "hinge: 2 separate pieces\n"),
+        ("apart by mistake", apart.clone(), "", "fault: hinge has 2 separate pieces, and parts.json lists 1, which leaving out `pieces` means\n"),
+        ("apart told as 1", apart.clone(), "\"pieces\": 1, ", "fault: hinge has 2 separate pieces, and parts.json lists 1\n"),
+        ("apart told as 3", apart.clone(), "\"pieces\": 3, ", "fault: hinge has 2 separate pieces, and parts.json lists 3\n"),
+        ("grown together", one.clone(), "\"pieces\": 2, ", "fault: hinge has 1 separate piece, and parts.json lists 2\n"),
+        ("corner", corner, "", "fault: hinge has 2 separate pieces, and parts.json lists 1,"),
+        // a sealed hollow is a surface, but not a piece
+        ("hollow", hollow, "", "no faults found"),
+        ("open", open, "\"pieces\": 2, ", "fault: hinge is not a clean solid: it is not closed, with 3 edges that do not join two triangles\n"),
+    ] {
+        let got = said_alone(points, fields)?
+        std.test.assert_eq("$what gave $got", got.contains(wanted) && got.contains("fault: ") == wanted.starts_with("fault: "), true)
+        // a mesh that is not closed has no number of pieces
+        if what == "open" { assert !got.contains("separate pieces, and") }
+    }
+}
+
+test "each of several bodies has as many pieces as the list says, or any number" {
+    let bodies: Vec<Vec<Point>> = [block_at([20.0, 20.0, 3.0], 0.0, 0.0, 0.0), both(block_at([4.0, 4.0, 1.0], 2.0, 2.0, 3.0), block_at([4.0, 4.0, 1.0], 10.0, 2.0, 3.0))]
+    let from = "\"mesh\": \"1.stl\""
+    assert said(bodies)?.contains("no faults found") && said(bodies, from, "$from, \"pieces\": 2")?.contains("no faults found")
+    assert said(bodies, from, "$from, \"pieces\": 1")?.contains("fault: sign.b1 has 2 separate pieces, and parts.json lists 1\n")
+    assert said(bodies, "\"id\": \"sign\"", "\"id\": \"sign\", \"pieces\": 2")?.contains("fault: sign lists `pieces` beside its bodies, each of which has a number of its own\n")
 }
 
 test "what the list says about each body has to hold" {
@@ -256,5 +310,5 @@ test "a list without parts is a fault" {
 
 test "a very thin body is not taken for one that is inside out" {
     assert said([block_at([10.0, 10.0, 0.00004], 0.0, 0.0, 0.0)])?.contains("no faults found")
-    assert said([block_at([10.0, 10.0, 0.00004], 0.0, 0.0, 0.0, true)])?.contains("fault: sign.b0 is not one clean solid")
+    assert said([block_at([10.0, 10.0, 0.00004], 0.0, 0.0, 0.0, true)])?.contains("fault: sign.b0 is not a clean solid: it is inside out\n")
 }

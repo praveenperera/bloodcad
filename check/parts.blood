@@ -10,6 +10,7 @@ namespace check
     id: str
     mesh: Option<str>
     sha256: Option<str>
+    pieces: Option<u64>
     triangles: Option<u64>
     volume_mm3: Option<f64>
     low_mm: Option<Corner>
@@ -19,10 +20,12 @@ namespace check
     assembly_transform: Vec<f64>
 }
 
+/// Without `pieces`, a body of several ones may have any number, such as the letters of a word
 @derive(std.Json) struct BodyFile {
     id: str
     mesh: str
     sha256: str
+    pieces: Option<u64>
     triangles: Option<u64>
     volume_mm3: Option<f64>
     low_mm: Option<Corner>
@@ -43,7 +46,7 @@ const SHARED: f64 = 0.001
 fn PartFile.body_files(p: PartFile) -> Option<Vec<BodyFile>> {
     match (p.mesh, p.sha256, p.bodies) {
         (.Some(mesh), .Some(sha256), .None) => .Some([BodyFile {
-            id: p.id.clone(), mesh: mesh.clone(), sha256: sha256.clone(), triangles: p.triangles, volume_mm3: p.volume_mm3, low_mm: p.low_mm, high_mm: p.high_mm,
+            id: p.id.clone(), mesh: mesh.clone(), sha256: sha256.clone(), pieces: .Some(p.pieces ?? 1), triangles: p.triangles, volume_mm3: p.volume_mm3, low_mm: p.low_mm, high_mm: p.high_mm,
         }])
         (.None, .None, .Some(list)) => if list.len() > 0 { .Some(list.clone()) } else { .None }
         _ => .None
@@ -77,7 +80,7 @@ fn Measures.differences(r: Measures, triangles: Option<u64>, volume: Option<f64>
 /// Checks a folder of named parts with nothing but its files, the way another program would read it
 ///
 /// Prints one line per finding and returns whether everything holds
-fn check_parts(folder: str) -> bool needs { std.sys.Stdio, std.sys.Fs, std.tasks.Tasks }
+pub fn check_parts(folder: str) -> bool needs { std.sys.Stdio, std.sys.Fs, std.tasks.Tasks }
 fails { std.sys.IoError, StlError, std.Malformed, std.json.Bad } {
     let list: PartList = std.json.decode<PartList>(std.sys.Fs.read_text(std.path.join(folder, "parts.json"))?)?
     let faults: Vec<str> = []
@@ -100,6 +103,7 @@ fails { std.sys.IoError, StlError, std.Malformed, std.json.Bad } {
             continue
         }
         let several = p.bodies.is_some()
+        if several && p.pieces.is_some() { faults.push("${p.id} lists `pieces` beside its bodies, each of which has a number of its own") }
         let whole: Option<Measures> = .None
         let bodies: Vec<Mesh> = []
         let ids: Set<str> = Set.new()
@@ -110,9 +114,14 @@ fails { std.sys.IoError, StlError, std.Malformed, std.json.Bad } {
             if digest(bytes) != b.sha256 { faults.push("${b.mesh} is not the file that parts.json describes") }
             let mesh = Mesh.parse(bytes)?
             let r = mesh.report()
-            // a body may have several pieces, such as the letters of a word
-            if !r.is_clean() || !several && r.parts != 1 { faults.push("$name is not one clean solid") }
-            else if !mesh.is_nested() { faults.push("$name has a piece that is inside out or inside another one") }
+            if !r.is_clean() { faults.push("$name is not a clean solid: ${r.troubles()}") }
+            else {
+                if b.pieces is .Some(told) && told != r.pieces {
+                    let why = if several || p.pieces.is_some() { "" } else { ", which leaving out `pieces` means" }
+                    faults.push("$name has ${r.pieces} separate ${if r.pieces == 1 { "piece" } else { "pieces" }}, and parts.json lists $told$why")
+                }
+                if !mesh.is_nested() { faults.push("$name has a piece that is inside out or inside another one") }
+            }
             let size = Measures { triangles: r.triangles, volume: r.volume, area: mesh.area(), low: r.low, high: r.high }
             for w in size.differences(b.triangles, b.volume_mm3, b.low_mm, b.high_mm) { faults.push("$name $w") }
             whole = .Some(if whole is .Some(w) { w.join(size) } else { size })
@@ -124,6 +133,7 @@ fails { std.sys.IoError, StlError, std.Malformed, std.json.Bad } {
         }
         let solids: Vec<Solid> = [Solid.new(m.clone(), 0) for m in bodies]
         for pair in clashes(solids, SHARED) { faults.push("${p.id}.${files[pair.0].id} and ${p.id}.${files[pair.1].id} share material") }
+        if p.pieces is .Some(told) && told != 1 { std.sys.Stdio.write_out("${p.id}: $told separate pieces\n")? }
         if several { std.sys.Stdio.write_out("${p.id}: ${bodies.len()} bodies${if bodies.len() > 9 { "" } else { ", ${std.text.join([b.id.clone() for b in files], ", ")}" }}\n")? }
         meshes.push(bodies)
     }
