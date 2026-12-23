@@ -70,12 +70,18 @@ test "an open wall in crossing rods" {
     }
 }
 
-test "crossing rods grow and shrink" {
+test "crossing rods grow" {
     provide { std.tasks.PoolTasks } {
         let s = crossing_rods()?
-        let more = any_offset(s, 1.2)?
+        let more = any_offset(s, 1.2, Tolerance.standard(), .Some(0.5))?
         assert wall_holds(more, 1, 0.3) && near(more.solid.bounds().high.z, 19.2, 1e-3)
         assert wall_off(s, more.solid, 1.2, 0.0) <= 0.3
+    }
+}
+
+test "crossing rods shrink" {
+    provide { std.tasks.PoolTasks } {
+        let s = crossing_rods()?
         let less = any_offset(s, -1.2)?
         assert wall_holds(less, 1, 0.2) && near(less.solid.bounds().high.z, 16.8, 1e-3)
     }
@@ -177,5 +183,41 @@ test "the narrow end of a hollow is filled and reported" {
         let plain = crossing_rods()?
         let clear = any_hollow(plain, 1.2)?
         assert clear.way is .Grid { filled: false, .. }
+    }
+}
+
+test "an opening too narrow for the grid is refused" {
+    provide { std.tasks.PoolTasks } {
+        // the open top of the ridge is 3.1 mm wide, so its walls of 1.2 mm leave 0.7 mm of it
+        let s = union(box(20.0, 12.0, 6.0)?, box(20.0, 3.1, 12.0, .Corner(v3(0.0, 4.45, 0.0)))?)?
+        let kept = top_of(s)?.others(s)?
+        assert refused_with(try s.layer_on_grid(kept, .Wall, 1.2, .Some(0.6))) == .Some(.TooThin)
+        let made = s.layer_on_grid(kept, .Wall, 1.2, .Some(0.2))?
+        assert wall_holds(made, 1, 0.1)
+        assert near(made.solid.section(Plane.named(.Xy, 11.9)?)?.drawing().area(), 20.0 * 3.1 - 17.6 * 0.7, 0.5)
+    }
+}
+
+test "a wall around a thin plate does not come through its open face" {
+    provide { std.tasks.PoolTasks } {
+        // the plate is thinner than the wall
+        let s = box(20.0, 14.0, 1.0)?
+        let made = s.layer_on_grid(top_of(s)?.others(s)?, .Around, 1.6, .None)?
+        assert wall_holds(made, 1, 0.3) && near(made.solid.bounds().high.z, 1.0, 0.03)
+        assert near(made.solid.volume(), 20.0 * 14.0 * 1.6 + 2.0 * (20.0 + 14.0) * (1.6 + std.f64.PI * 0.64), 12.0)
+    }
+}
+
+test "a wall that runs on through an open face stays on its side" {
+    provide { std.tasks.PoolTasks } {
+        // the open lower face lies between the sides of the post, and one of them is close to the far side
+        let s = union(box(20.0, 14.0, 2.0)?, box(6.0, 14.0, 9.0, .Corner(v3(13.0, 0.0, 0.0)))?)?
+        let open: Vec<u64> = []
+        for t in 0..s.triangle_count() { if s.normal(t).unit().z > 0.9 && s.corner(3 * t).z < 3.0 { open.push(t) } }
+        let made = s.layer_on_grid(s.choose_faces(open)?.others(s)?, .Around, 1.6, .None)?
+        assert wall_holds(made, 1, 0.3)
+        // on both open strips there is only the wall of the post
+        assert !made.solid.bounds().has(v3(-1.7, 7.0, 1.0)) && made.solid.winding_at(v3(6.0, 7.0, 2.8)) < 0.5
+        assert made.solid.winding_at(v3(12.0, 7.0, 2.8)) > 0.5 && made.solid.winding_at(v3(6.0, 7.0, -0.8)) > 0.5
     }
 }

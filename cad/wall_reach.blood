@@ -21,8 +21,7 @@ struct WallReach {
     walls: Facets
     /// The numbers of the corners of each triangle in `walls`
     corners: Vec<[u64; 3]>
-    /// The end over the strip that each triangle in `walls` belongs to
-    strip_ends: Vec<Option<u64>>
+    parts: Vec<WallPart>
     /// The triangles in `walls` around each corner
     fans: Vec<Vec<u64>>
     ends: Vec<WallEnd>
@@ -31,6 +30,8 @@ struct WallReach {
     longest: f64
     side: f64
     depth: f64
+    /// Whether no face is open, so that the distance to the solid says it all
+    whole: bool
 }
 
 /// A plane in which the layer over a face ends, at a side that the face shares with an open one
@@ -41,8 +42,22 @@ struct WallReach {
     face: V3
     /// Points out of the layer
     out: V3
-    /// The plane counts for spots of the face up to this far from the side
-    reach: f64
+    /// How far the plane moves along the face for each mm above it. None for an end square to the face, which
+    /// counts only for spots on the side itself
+    lean: Option<f64>
+    /// Whether it also counts for spots beyond the start of the side, and beyond its end
+    past_from: bool
+    past_to: bool
+}
+
+/// What a triangle in `walls` belongs to
+@derive(Copy) enum WallPart {
+    Face
+    /// A strip on which the layer ends at the end with this number
+    Stopped { end: u64 }
+    /// A strip that carries the layer on through an open face. It counts only on the side of that face where the
+    /// layer comes from, as `out` points to the other one
+    Through { from: V3, out: V3 }
 }
 
 /// Memory for the searches of one thread
@@ -52,7 +67,7 @@ fn WallSearch.new() -> WallSearch { WallSearch { nodes: [], work: [], ends: [] }
 
 /// A side between a kept face and an open one. The plane of the kept face goes on by `length` in the
 /// direction `over`, or not at all if that is 0
-@derive(Copy) struct WallRim { from: u64, to: u64, face: V3, over: V3, length: f64, end: Option<u64> }
+@derive(Copy) struct WallRim { from: u64, to: u64, face: V3, over: V3, length: f64, part: WallPart }
 
 fn WallReach.new(s: Solid, kept: [bool], side: f64, depth: f64, cell: f64) -> WallReach {
     let points = s.points.clone()
@@ -68,8 +83,8 @@ fn WallReach.new(s: Solid, kept: [bool], side: f64, depth: f64, cell: f64) -> Wa
         let over = s.along(h).cross(face)
         let turn = face.dot(open)
         if turn.abs() > SAME_FACE {
-            ends.push(WallEnd { from, to, face, out: over, reach: 0.0 })
-            rims.push(WallRim { from: s.corners[h], to: s.corners[after(h)], face, over, length: 0.0, end: .None })
+            ends.push(WallEnd { from, to, face, out: over, lean: .None, past_from: true, past_to: true })
+            rims.push(WallRim { from: s.corners[h], to: s.corners[after(h)], face, over, length: 0.0, part: .Face })
             continue
         }
         // where the far side of the layer meets the plane of the open face, seen from the rim
@@ -77,13 +92,16 @@ fn WallReach.new(s: Solid, kept: [bool], side: f64, depth: f64, cell: f64) -> Wa
         let far = -side * depth * turn / rise
         // elsewhere the layer goes on through the open face, and a Boolean ends it there
         let stops = rise * side > 0.0
-        let end: Option<u64> = if stops { .Some(ends.len()) } else { .None }
-        if stops { ends.push(WallEnd { from, to, face, out: open.times(side), reach: CORNER_REACH * far.abs() + FACET_REACH * depth }) }
-        let length = if far > 0.0 || !stops { far.max(0.0) + STRIP_LAP * cell } else { 0.0 }
-        rims.push(WallRim { from: s.corners[h], to: s.corners[after(h)], face, over, length, end })
+        let part: WallPart = if stops { .Stopped { end: ends.len() } } else { .Through { from, out: open.times(-side) } }
+        if stops {
+            let lean = (turn / rise).abs()
+            ends.push(WallEnd { from, to, face, out: open.times(side), lean: .Some(lean), past_from: s.ends_past(kept, h, false), past_to: s.ends_past(kept, h, true) })
+        }
+        let length = if far > 1e-9 * depth || !stops { far.max(0.0) + STRIP_LAP * cell } else { 0.0 }
+        rims.push(WallRim { from: s.corners[h], to: s.corners[after(h)], face, over, length, part })
     }
-    let strip_ends: Vec<Option<u64>> = Vec.filled(corners.len() / 3, .None)
-    add_strips(rims, mut points, mut corners, mut strip_ends)
+    let parts: Vec<WallPart> = Vec.filled(corners.len() / 3, .Face)
+    add_strips(rims, mut points, mut corners, mut parts)
     let walls = Facets.new(points, corners)
     // the facets are in the order of their tree, and need the numbers of their corners in the same one
     let count = corners.len() / 3
@@ -93,58 +111,84 @@ fn WallReach.new(s: Solid, kept: [bool], side: f64, depth: f64, cell: f64) -> Wa
     let fans: Vec<Vec<u64>> = Vec.from_fn<Vec<u64>>(points.len()) { _ => [] }
     for t in 0..count { for v in sorted[t] { fans[v].push(t) } }
     let longest: f64 = 0.0
-    for e in ends { longest = longest.max(e.reach) }
+    for e in ends { longest = longest.max(e.reach(depth, depth)) }
     for r in rims { longest = longest.max(CORNER_REACH * r.length) }
     let sides: Vec<Bounds> = [Bounds.of([e.from, e.to]) for e in ends]
-    let sorted_ends: Vec<Option<u64>> = [strip_ends[t] for t in order.order]
-    WallReach { walls, corners: sorted, strip_ends: sorted_ends, fans, ends, ends_at: BoxTree.new(move sides), longest, side, depth }
+    let sorted_parts: Vec<WallPart> = [parts[t] for t in order.order]
+    WallReach { walls, corners: sorted, parts: sorted_parts, fans, ends, ends_at: BoxTree.new(move sides), longest, side, depth, whole: count == kept.len() }
+}
+
+/// Whether the plane that ends the layer at a rim goes on past the start of the rim or past its end
+///
+/// It does unless the kept face spreads out there, to the other side of the line along the rim
+fn Solid.ends_past(s: Solid, kept: [bool], rim: u64, at_end: bool) -> bool {
+    let angle: f64 = 0.0
+    // the sides of the face that leave the point, from the rim to its other side
+    let k = rim
+    loop {
+        let (out, back) = if at_end { (after(k), k) } else { (k, before(k)) }
+        angle += angle_between(s.along(out), s.along(back).times(-1.0))
+        let next = if at_end { out } else { back }
+        if !kept[s.pair[next] / 3] { return true }
+        if !s.is_smooth(next) { return angle <= std.f64.PI + 1e-6 }
+        k = s.pair[next]
+        if k / 3 == rim / 3 { return true }
+    }
 }
 
 /// Adds a strip of two triangles beyond each rim that needs one. Strips beside each other share their corners
-fn add_strips(rims: [WallRim], mut points: Vec<V3>, mut corners: Vec<u64>, mut ends: Vec<Option<u64>>) {
+fn add_strips(rims: [WallRim], mut points: Vec<V3>, mut corners: Vec<u64>, mut parts: Vec<WallPart>) {
     let at: Map<u64, Vec<u64>> = Map.new()
     for i in 0..rims.len() { for v in [rims[i].from, rims[i].to] {
         let known: Vec<u64> = (at.lookup(v) ?? []).clone()
         known.push(i)
         at.insert(v, known)
     } }
-    let far: Map<u64, u64> = Map.new()
-    for r in rims {
+    // the corner that two strips share beyond a point of the rim
+    let shared: Map<u64, u64> = Map.new()
+    for i in 0..rims.len() {
+        let r = rims[i]
         if r.length == 0.0 { continue }
-        for v in [r.from, r.to] {
-            if far.contains(v) { continue }
-            let beside: Vec<WallRim> = [rims[i] for i in at.lookup(v) ?? []]
-            far.insert(v, points.len())
-            points.push(points[v].plus(way_beyond(beside)))
+        let far = [0u64, 0]
+        for k in 0..2u64 {
+            let v = if k == 0 { r.from } else { r.to }
+            let beside = at.lookup(v) ?? []
+            let other: Option<WallRim> = if beside.len() == 2 { .Some(rims[if beside[0] == i { beside[1] } else { beside[0] }]) } else { .None }
+            let (way, both) = if other is .Some(o) { r.way_beyond(o) } else { (r.over.times(r.length), false) }
+            if both { if shared.lookup(v) is .Some(known) { far[k] = known; continue } }
+            far[k] = points.len()
+            points.push(points[v].plus(way))
+            if both { shared.insert(v, far[k]) }
         }
-        let (c, d) = (far.lookup(r.from) ?? 0, far.lookup(r.to) ?? 0)
-        for p in [r.to, r.from, c, r.to, c, d] { corners.push(p) }
-        ends.push(r.end)
-        ends.push(r.end)
+        for p in [r.to, r.from, far[0], r.to, far[0], far[1]] { corners.push(p) }
+        for _ in 0..2 { parts.push(r.part) }
     }
 }
 
-/// How the strips beyond the rims that meet at a point go on from there
-fn way_beyond(rims: [WallRim]) -> V3 {
-    let length: f64 = 0.0
-    for r in rims { length = length.max(r.length) }
-    if rims.len() == 2 {
-        // the edge between two faces goes on straight, as it lies in both planes
-        let edge = rims[0].face.cross(rims[1].face)
-        if edge.dot(rims[0].over.plus(rims[1].over)) < 0.0 { edge = edge.times(-1.0) }
-        let least = edge.dot(rims[0].over).min(edge.dot(rims[1].over))
-        if least > LEAST_CREASE { return edge.times(length / least) }
+/// How the side of a strip goes on from the point where its rim meets another one, and whether both strips
+/// have it as their side
+fn WallRim.way_beyond(r: WallRim, other: WallRim) -> (V3, bool) {
+    let length = r.length.max(other.length)
+    let edge = r.face.cross(other.face)
+    if edge.len() > LEAST_CREASE {
+        // the edge between the two faces goes on straight, as it lies in both planes
+        if edge.dot(r.over) < 0.0 { edge = edge.times(-1.0) }
+        let (own, across) = (edge.dot(r.over), edge.dot(other.over))
+        if own > LEAST_CREASE && across > LEAST_CREASE && other.length > 0.0 { return (edge.times(length / own.min(across)), true) }
+        if own > LEAST_CREASE { return (edge.times(r.length / own), false) }
+        return (r.over.times(r.length), false)
     }
-    let sum = ORIGIN
-    for r in rims { sum = sum.plus(r.over) }
     // the more the ways turn, the shorter their sum gets and the farther out the corner lies
-    if sum.dot(sum) > 0.5 { sum.times(length * rims.len().to_f64() / sum.dot(sum)) } else { rims[0].over.times(length) }
+    let sum = r.over.plus(other.over)
+    if sum.dot(sum) > 0.5 && other.length > 0.0 { (sum.times(2.0 * length / sum.dot(sum)), true) } else { (r.over.times(r.length), false) }
 }
 
 /// Which places count as over a spot of the surface
 @derive(Copy, Eq) enum WallSides {
     /// Those on the side where the layer is. A face does not reach through the solid or across a slit
     Own
+    /// The same, and also those behind an open face where the layer goes on through it
+    Through
     Both
 }
 
@@ -159,11 +203,11 @@ fn WallReach.level(w: WallReach, p: V3, slack: f64, short: f64, sides: WallSides
     search.ends.clear()
     if w.ends.len() > 0 { w.ends_at.collect(Bounds { low: p, high: p }.grown(most + w.longest), mut search.work, mut search.ends) }
     let gap = gap2.sqrt()
-    let foot = facet_foot(p, w.walls.triangles[on]).at
+    let FacetFoot { at: foot, on: spot } = facet_foot(p, w.walls.triangles[on])
     let cut_off = std.f64.INFINITY
     let past = w.past_end(p, foot, on, short, search.ends)
-    if past > 0.0 || sides == .Own && !w.is_over(p, foot, on) {
-        if past > 0.0 && gap < w.depth { cut_off = past }
+    if past > 0.0 || !w.is_over(p, foot, on, sides) || w.is_loose(on, spot) {
+        if past > 0.0 { cut_off = std.f64.hypot(past, (gap - w.depth).max(0.0)) }
         let next = w.nearest_kept(p, most * most, short, sides, mut search, mut cut_off)
         let .Some((next2, t)) = next else { return -slack.min(cut_off) }
         gap = next2.sqrt()
@@ -175,11 +219,16 @@ fn WallReach.level(w: WallReach, p: V3, slack: f64, short: f64, sides: WallSides
 }
 
 /// Whether a place is on the side of a triangle where the layer is
-fn WallReach.is_over(w: WallReach, p: V3, foot: V3, t: u64) -> bool {
+fn WallReach.is_over(w: WallReach, p: V3, foot: V3, t: u64, sides: WallSides) -> bool {
+    if sides == .Both { return true }
+    if sides == .Own && w.parts[t] is .Through { from, out } { if p.minus(from).dot(out) > 0.0 { return false } }
     let c = w.walls.triangles[t]
     let n = c[1].minus(c[0]).cross(c[2].minus(c[0]))
     w.side * p.minus(foot).dot(n) >= -1e-9 * n.len()
 }
+
+/// Whether a triangle is on a strip that an end belongs to
+fn WallReach.stops_at(w: WallReach, t: u64, i: u64) -> bool { match w.parts[t] { .Stopped { end } => end == i, _ => false } }
 
 /// How far a place lies beyond an end that holds for a spot of a triangle, or 0 if it is beyond none
 fn WallReach.past_end(w: WallReach, p: V3, foot: V3, t: u64, short: f64, ends: [u64]) -> f64 {
@@ -187,7 +236,7 @@ fn WallReach.past_end(w: WallReach, p: V3, foot: V3, t: u64, short: f64, ends: [
     for i in ends {
         let e = w.ends[i]
         let past = p.minus(e.from).dot(e.out) + short
-        if past > most && (w.strip_ends[t] == .Some(i) || w.is_end_of(e, foot, t, e.reach + SPECK)) { most = past }
+        if past > most && (w.stops_at(t, i) || w.is_end_of(e, foot, t, e.reach(p.minus(foot).len(), w.depth) + SPECK)) { most = past }
     }
     most
 }
@@ -198,16 +247,25 @@ fn WallReach.room_to_end(w: WallReach, p: V3, foot: V3, t: u64, slack: f64, shor
     for i in ends {
         let e = w.ends[i]
         let room = -p.minus(e.from).dot(e.out) - short
-        if room >= 0.0 && room < least && (w.strip_ends[t] == .Some(i) || w.is_end_of(e, foot, t, e.reach + slack)) { least = room }
+        if room >= 0.0 && room < least && (w.stops_at(t, i) || w.is_end_of(e, foot, t, e.reach(p.minus(foot).len(), w.depth) + slack)) { least = room }
     }
     least
+}
+
+/// How far from the side the spot under a place can be for the end to count, if the place is `gap` above it
+fn WallEnd.reach(e: WallEnd, gap: f64, depth: f64) -> f64 {
+    match e.lean { .Some(lean) => CORNER_REACH * lean * gap + FACET_REACH * depth, .None => 0.0 }
 }
 
 /// Whether an end belongs to the face of a triangle and lies within `reach` of a spot on it
 fn WallReach.is_end_of(w: WallReach, e: WallEnd, foot: V3, t: u64, reach: f64) -> bool {
     let c = w.walls.triangles[t]
     let n = c[1].minus(c[0]).cross(c[2].minus(c[0]))
-    n.dot(e.face) > SAME_FACE * n.len() && edge_gap2(foot, foot, e.from, e.to) <= reach * reach
+    if n.dot(e.face) <= SAME_FACE * n.len() || edge_gap2(foot, foot, e.from, e.to) > reach * reach { return false }
+    // a round face can come out through the plane again
+    if e.lean is .Some(_) && foot.minus(e.from).dot(e.out) > SPECK { return false }
+    let along = e.to.minus(e.from).unit()
+    (e.past_from || foot.minus(e.from).dot(along) > -SPECK) && (e.past_to || foot.minus(e.to).dot(along) < SPECK)
 }
 
 /// The distance to the kept faces and the strips, or `most` if they are farther away
@@ -248,10 +306,10 @@ fn WallReach.nearest_kept(w: WallReach, p: V3, limit: f64, short: f64, sides: Wa
                 for t in first..(first + count) {
                     let foot = facet_foot(p, w.walls.triangles[t])
                     let gap2 = p.minus(foot.at).dot(p.minus(foot.at))
-                    if gap2 >= best || sides == .Own && !w.is_over(p, foot.at, t) || w.slides_off(p, t, foot.on, gap2) { continue }
+                    if gap2 >= best || !w.is_over(p, foot.at, t, sides) || w.is_loose(t, foot.on) || w.slides_off(p, t, foot.on, gap2) { continue }
                     let past = w.past_end(p, foot.at, t, short, search.ends)
                     if past > 0.0 {
-                        if gap2 < w.depth * w.depth { cut_off = cut_off.min(past) }
+                        cut_off = cut_off.min(std.f64.hypot(past, (gap2.sqrt() - w.depth).max(0.0)))
                         continue
                     }
                     best = gap2
@@ -262,6 +320,24 @@ fn WallReach.nearest_kept(w: WallReach, p: V3, limit: f64, short: f64, sides: Wa
         }
     }
     found
+}
+
+/// Whether a spot lies on a side of a strip that no other triangle has. The layer has no round there
+fn WallReach.is_loose(w: WallReach, t: u64, on: FootOn) -> bool {
+    if w.parts[t] is .Face { return false }
+    let own = w.corners[t]
+    match on {
+        .Face => false
+        .Side(i) => !w.has_neighbor(t, own[i], own[(i + 1) % 3])
+        // at the end of a loose side
+        .Corner(i) => !w.has_neighbor(t, own[i], own[(i + 1) % 3]) || !w.has_neighbor(t, own[(i + 2) % 3], own[i])
+    }
+}
+
+/// Whether another triangle has the side between two corners
+fn WallReach.has_neighbor(w: WallReach, t: u64, a: u64, b: u64) -> bool {
+    for k in w.fans[a] { if k != t && w.has_corner(k, b) { return true } }
+    false
 }
 
 /// Whether the nearest spot of a triangle lies on its rim, and a triangle that shares it is nearer still
