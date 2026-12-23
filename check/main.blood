@@ -51,7 +51,7 @@ fn check_over(args: [str]) -> bool needs { std.sys.Stdio, std.sys.Fs, std.tasks.
     let (first, second) = (100.0 * found.shares.0, 100.0 * found.shares.1)
     std.sys.Stdio.write_out("the first part is ${found.lay.told()}\n")?
     std.sys.Stdio.write_out("${fixed(first, 1)} % of the first surface and ${fixed(second, 1)} % of the second are within ${fixed(SAME, 2)} mm of the other one\n")?
-    if first.min(second) < 50.0 { std.sys.Stdio.write_out("little of them is the same. Only quarter turns were tried, so a part that is turned by another angle does not fit\n")? }
+    if first.min(second) < 50.0 { std.sys.Stdio.write_out("little of them is the same. Either the part has changed all over, or it is turned by more than quarter turns, which are all that was tried\n")? }
     std.sys.Stdio.write_out(show("first to second", found.there))?
     std.sys.Stdio.write_out(show("second to first", found.back))?
     found.there.largest <= limit && found.back.largest <= limit

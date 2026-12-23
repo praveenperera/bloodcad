@@ -260,9 +260,9 @@ fails { Error } {
     }
     for n in [first.clone(), second.clone()] { if d.misnamed(n) is .Some(why) { fail problem(.BadModel, names, why) } }
     if first.id == second.id && d.bodies_named(first).any({ b => b.is_named(second) }) { fail problem(.BadModel, names, "both points are in the same body") }
-    if fit == .Gap(0.0) { fail problem(.BadModel, names, "0 mm is no gap. For a part that lies on another one, ask for `design.rests_on(upper, lower)`. For a tight one, ask for `.Press`") }
     if !(gap.abs() <= cad.REACH && options.within >= 0.0 && options.pull.in_reach()) { fail problem(.BadModel, names, "its clearance has a number that is out of reach") }
     let allowance = if options.hole { d.printer.hole(0.0) / 2.0 } else { 0.0 }
+    if fit == .Gap(0.0) && allowance == 0.0 { fail problem(.BadModel, names, "0 mm is no gap. For a part that lies on another one, ask for `design.rests_on(upper, lower)`. For a tight one, ask for `.Press`") }
     let c = Clearance { first: first.clone(), second: second.clone(), gap: gap + allowance, within: options.within, pull: options.pull, fit, allowance, sides: options.sides }
     if c.is_pressed() && (first.body.is_some() || second.body.is_some()) { fail problem(.BadModel, names, "a press fit is between whole parts, not between bodies of them") }
     if c.is_pressed() && !(c.sides is .Closest) { fail problem(.BadModel, names, "parts of a press fit have no gap on their sides") }

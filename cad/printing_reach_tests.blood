@@ -59,6 +59,25 @@ fn roofed(first: f64, middle: f64, other: f64) -> Solid fails { ShapeError } {
     extrude(Profile.new(outline), 10.0)?.moved(Affine.turn_x(90.0))?
 }
 
+test "a wall that starts in the air itself holds nothing" {
+    let post = slab_of((0.0, 30.0), (0.0, 30.0), (0.0, 40.0))?
+    let arm = union(post, slab_of((0.0, 60.0), (0.0, 30.0), (35.0, 40.0))?)?
+    assert is_near(hangs_out(arm)?, 30.0)
+    // a wedge below the end of the arm, which comes down to an edge or to a narrow face 20 mm above the bed
+    let sharp: Vec<V2> = [v2(50.0, 36.0), v2(60.0, 20.0), v2(60.0, 36.0)]
+    let blunt: Vec<V2> = [v2(50.0, 36.0), v2(59.98, 20.0), v2(60.0, 20.0), v2(60.0, 36.0)]
+    for outline in [sharp, blunt] {
+        let wedge = extrude(Profile.new(Loop.polygon(outline)?)?, 30.0)?.moved(Affine.turn_x(90.0).then(Affine.shift(v3(0.0, 30.0, 0.0))))?
+        // up to where the wedge meets the arm
+        assert is_near(hangs_out(union(arm, wedge)?)?, 20.625)
+    }
+    let leg = union(arm, slab_of((55.0, 60.0), (0.0, 30.0), (0.0, 36.0))?)?
+    assert is_near(hangs_out(leg)?, 12.5)
+    // the ceiling of a closed room stands on its floor
+    let room = cut(slab_of((0.0, 30.0), (0.0, 60.0), (0.0, 30.0))?, slab_of((5.0, 25.0), (5.0, 55.0), (5.0, 25.0))?)?
+    assert is_near(hangs_out(room)?, 10.0)
+}
+
 test "a wall holds only what is printed after it" {
     // a roof that sags starts in the air at its lowest edge, and one that rises to the middle does not
     let sags = roofed(20.0, 15.0, 20.0)?

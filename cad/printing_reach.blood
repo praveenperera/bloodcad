@@ -22,7 +22,7 @@ const HELD_BELOW: f64 = 0.2
 ///
 /// It looks at the faces that `overhang` counts, and tells about the place that is worst off. Each layer is printed over the air
 /// from the wall below its edge, so this distance and not the area decides whether it holds. A long ledge is no worse than a short one.
-/// A wall counts only up to the height that is printed by then, so a sloping roof reaches from its lower wall all the way to the other.
+/// A wall that starts in the air itself does not count, and others only up to the height that is printed by then, so a sloping roof reaches from its lower wall all the way to the other.
 /// Places up to `SMALL_OVERHANG` do not count. The distance is up to 0.5 % too small. It is measured straight, also over a gap
 /// between two arms. Fails unless the angle is from 0 to 90 degrees
 pub fn Solid.overhang_reach(s: Solid, degrees: f64) -> Option<OverhangHold> fails { ShapeError } {
@@ -41,6 +41,7 @@ pub fn Solid.overhang_reach(s: Solid, degrees: f64) -> Option<OverhangHold> fail
         for k in 0..3u64 { sides.insert((s.corners[3 * t + k], s.corners[3 * t + (k + 1) % 3]), i) }
     }
     let held: Vec<Vec<(V3, V3)>> = Vec.from_fn<Vec<(V3, V3)>>(places.len()) { _ => [] }
+    let walls: Vec<Wall> = []
     for t in 0..s.triangle_count() { for k in 0..3u64 {
         let (a, b) = (s.corners[3 * t + k], s.corners[3 * t + (k + 1) % 3])
         let (p, q) = (s.points[a], s.points[b])
@@ -51,8 +52,11 @@ pub fn Solid.overhang_reach(s: Solid, degrees: f64) -> Option<OverhangHold> fail
         let along = q.minus(p).unit()
         let side = s.points[s.corners[3 * t + (k + 2) % 3]].minus(p)
         let away = side.minus(along.times(side.dot(along)))
-        if is_on_bed || away.z < -HOLDS * away.len() { held[i].push((p, q)) }
+        if is_on_bed { held[i].push((p, q)) } else if away.z < -HOLDS * away.len() {
+            walls.push(Wall { place: i, line: (p, q), top: p.z.max(q.z), foot: s.lowest_corner(t) })
+        }
     } }
+    for w in s.standing(walls) { held[w.place].push(w.line) }
     // a ball touches the bed at one corner, without an edge
     for i in 0..places.len() { for t in places[i].1 { for p in s.triangle(t) { if p.z.abs() <= ON_BED { held[i].push((p, p)) } } } }
     let worst: Option<OverhangHold> = .None
@@ -65,6 +69,65 @@ pub fn Solid.overhang_reach(s: Solid, degrees: f64) -> Option<OverhangHold> fail
         }
     }
     worst
+}
+
+/// A face that goes down from an edge of a place that hangs. `foot` is its lowest corner
+@derive(Copy) struct Wall { place: u64, line: (V3, V3), top: f64, foot: u64 }
+
+fn Solid.lowest_corner(s: Solid, t: u64) -> u64 {
+    let out = s.corners[3 * t]
+    for h in (3 * t + 1)..(3 * t + 3) { if s.points[s.corners[h]].z < s.points[out].z { out = s.corners[h] } }
+    out
+}
+
+/// The walls that stand on something, and are no part of a piece that starts in the air and joins the rest higher up
+///
+/// The surface is swept from the bed up. A corner whose neighbors are all higher starts a new piece. It stands when it lies on the bed or
+/// is the bottom of a pit, and so does what it joins
+fn Solid.standing(s: Solid, walls: [Wall]) -> Vec<Wall> {
+    if walls.is_empty() { return [] }
+    let count = s.points.len()
+    let order: Vec<(f64, u64)> = [(s.points[i].z, i) for i in 0..count]
+    order.sort_by { a, b => by_key(a, b) }
+    // which way the surface looks at each corner, on the whole
+    let looks: Vec<f64> = Vec.filled(count, 0.0)
+    for t in 0..s.triangle_count() { for k in 0..3u64 {
+        let at = s.corners[3 * t + k]
+        let (a, b) = (s.points[s.corners[3 * t + (k + 1) % 3]].minus(s.points[at]), s.points[s.corners[3 * t + (k + 2) % 3]].minus(s.points[at]))
+        let n = a.cross(b)
+        if n.len() > 0.0 { looks[at] += n.z / n.len() * std.f64.atan2(n.len(), a.dot(b)) }
+    } }
+    let pairs: Vec<(u64, u64)> = [(s.corners[h], s.corners[after(h)]) for h in 0..s.corners.len()]
+    let beside = CornerLists.new(count, pairs)
+    let sets = FaceSets { parent: Vec.from_fn<u64>(count) { i => i }, count: [], breadth: [] }
+    let (seen, stands): (Vec<bool>, Vec<bool>) = (Vec.filled(count, false), Vec.filled(count, false))
+    let tops: Vec<(f64, u64)> = [(walls[i].top, i) for i in 0..walls.len()]
+    tops.sort_by { a, b => by_key(a, b) }
+    let out: Vec<Wall> = []
+    let next: u64 = 0
+    for (top, w) in tops {
+        // the ceiling at the top of the wall joins pieces only from there on
+        while next < count && order[next].0 < top - ON_BED {
+            let c = order[next].1
+            next += 1
+            seen[c] = true
+            let is_new = true
+            for k in beside.of(c) {
+                let other = beside.items[k]
+                if !seen[other] || other == c { continue }
+                is_new = false
+                let (a, b) = (sets.root(c), sets.root(other))
+                if a == b { continue }
+                let both = stands[a] || stands[b]
+                sets.parent[std.num.max(a, b)] = std.num.min(a, b)
+                stands[std.num.min(a, b)] = both
+            }
+            if is_new { stands[c] = order[next - 1].0 <= ON_BED || looks[c] > 0.0 }
+        }
+        // a wall lower than the slack of the sweep is only the side of the place itself
+        if seen[walls[w].foot] && stands[sets.root(walls[w].foot)] { out.push(walls[w]) }
+    }
+    out
 }
 
 /// The upper edges of walls, in a tree

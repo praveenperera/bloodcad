@@ -22,19 +22,44 @@ fn moved_by(lay: Lay, points: [Point]) -> Mesh {
     Mesh.from_corners(there)
 }
 
-test "a part is laid over itself from every quarter turn" {
+test "a part is laid over itself from another way up" {
     provide { std.tasks.PoolTasks } {
         let part = Mesh.from_corners(odd_part(40.0, 17.0))
-        for i in 0..24u64 {
+        for i in [0u64, 7, 13, 22] {
             let away = Lay { shift: Point { x: 131.7, y: -20.3, z: 4.45 }, ..quarter_turns()[i] }
             let moved = moved_by(away, odd_part(40.0, 17.0))
-            if i % 6 != 1 && i != 0 { continue }
             let found = moved.laid_over(part, 2.0)
             assert found.there.largest < 1e-6 && found.back.largest < 1e-6 && found.shares == (1.0, 1.0)
             // the way back brings a point to where it came from
             let p = Point { x: 3.0, y: 5.0, z: 7.0 }
             assert found.lay.place(away.place(p)).minus(p).len() < 1e-6
         }
+    }
+}
+
+/// A square plate that only a small pin through it tells from its turns
+fn pinned(thick: f64, pin: f64 = 6.0) -> Vec<Point> {
+    let out = crate([0.0, 0.0, 0.0], [100.0, 100.0, thick])
+    for p in crate([85.0 - pin / 2.0, 70.0 - pin / 2.0, -2.0], [85.0 + pin / 2.0, 70.0 + pin / 2.0, thick]) { out.push(p) }
+    out
+}
+
+test "a plate that got thicker lies flush, and a small pin tells which way up" {
+    provide { std.tasks.PoolTasks } {
+        let old = Mesh.from_corners(pinned(5.0))
+        for i in [1u64, 6] {
+            let away = Lay { shift: Point { x: 11.0, y: -70.0, z: 3.3 }, ..quarter_turns()[i] }
+            let found = moved_by(away, pinned(6.0)).laid_over(old, 10.0)
+            let p = Point { x: 3.0, y: 5.0, z: 0.0 }
+            assert found.lay.place(away.place(p)).minus(p).len() < 1e-6
+            assert (found.there.largest - 1.0).abs() < 1e-6 && (found.back.largest - 1.0).abs() < 1e-6 && found.shares.0 > 0.45
+        }
+        // a thinner pin has no side in common with the old one
+        let away = Lay { shift: Point { x: 11.0, y: -70.0, z: 3.3 }, ..quarter_turns()[6] }
+        let p = Point { x: 3.0, y: 5.0, z: 0.0 }
+        let back = moved_by(away, pinned(6.0, 3.0)).laid_over(old, 10.0).lay.place(away.place(p)).minus(p)
+        // flush above is as good as flush below
+        assert back.x.abs() < 1e-6 && back.y.abs() < 1e-6 && (back.z.abs() < 1e-6 || (back.z + 1.0).abs() < 1e-6)
     }
 }
 
