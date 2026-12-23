@@ -13,8 +13,12 @@ pub struct FreeSkin { priv surface: FreeSurface, priv row: FreeWay, priv column:
 /// `shares` rise from 0 to 1 and `lengths` with them
 struct FreeWay { shares: Vec<f64>, lengths: Vec<f64> }
 
-/// How many steps measure the length of each piece of a surface
-const FREE_WAY_STEPS: u64 = 32
+/// How many steps measure the length of each piece of a surface at least
+const FREE_WAY_STEPS: u64 = 16
+/// A length on a row or a column is true to this, in mm. Where the surface runs unevenly, a piece gets more steps
+const FREE_WAY_MISS: f64 = 0.0005
+/// The shortest step, as a share of a piece. Only a front that jumps asks for a shorter one
+const FREE_WAY_LEAST: f64 = 1e-9
 
 /// Measures along the rows of a net, at a height in front of it
 fn FreeWay.new(n: FreeNet, share: f64, height: f64) -> FreeWay {
@@ -24,12 +28,31 @@ fn FreeWay.new(n: FreeNet, share: f64, height: f64) -> FreeWay {
     let last = line.off(n, 0, 0.0, height)
     for piece in 0..(n.stops_along.len() - 1) {
         let (from, to) = (n.stops_along[piece], n.stops_along[piece + 1])
-        for k in 1..=FREE_WAY_STEPS {
-            let t = k.to_f64() / FREE_WAY_STEPS.to_f64()
-            let p = line.off(n, piece, t, height)
-            w.shares.push(from + (to - from) * t)
-            w.lengths.push(w.length() + p.minus(last).len())
-            last = p
+        for k in 0..FREE_WAY_STEPS {
+            let (start, end) = (k.to_f64() / FREE_WAY_STEPS.to_f64(), (k + 1).to_f64() / FREE_WAY_STEPS.to_f64())
+            // the next step to measure comes last
+            let waiting: Vec<(f64, V3)> = [(end, line.off(n, piece, end, height))]
+            while (try waiting.pop()) is .Ok(step) {
+                let (t, p) = step
+                let half = 0.5 * (start + t)
+                let middle = line.off(n, piece, half, height)
+                let (a, b) = (middle.minus(last).len(), p.minus(middle).len())
+                // lengths between the ends are taken from a straight line, which is off by half of this in the middle and by a
+                // quarter of that once the middle is known
+                if (a - b).abs() > 8.0 * FREE_WAY_MISS && t - start > FREE_WAY_LEAST {
+                    waiting.push(step)
+                    waiting.push((half, middle))
+                    continue
+                }
+                // two chords are too short by a third of what they are longer than one
+                let more = if a + b > 0.0 { 1.0 + (a + b - p.minus(last).len()) / (3.0 * (a + b)) } else { 1.0 }
+                w.shares.push(from + (to - from) * half)
+                w.lengths.push(w.length() + a * more)
+                w.shares.push(from + (to - from) * t)
+                w.lengths.push(w.length() + b * more)
+                start = t
+                last = p
+            }
         }
     }
     w
@@ -147,8 +170,71 @@ fn FreeWay.places(w: FreeWay, middle: f64, size: f64, count: u64, closes: bool) 
     out
 }
 
+/// Several places in each piece of a way between two lengths, as the piece and the share of the way through it
+///
+/// The lengths may go on past the ends of a ring by one round
+fn FreeWay.looks(w: FreeWay, stops: [f64], from: f64, to: f64, count: u64) -> Vec<(u64, f64)> requires count >= 2 {
+    let out: Vec<(u64, f64)> = []
+    for lap in [-w.length(), 0.0, w.length()] {
+        for piece in 0..(stops.len() - 1) {
+            let (first, last) = (stops[piece], stops[piece + 1])
+            let (low, high) = ((w.length_at(first) + lap).max(from), (w.length_at(last) + lap).min(to))
+            if !(high - low > SPECK) { continue }
+            let (start, end) = (w.share_at(low - lap), w.share_at(high - lap))
+            for i in 0..count {
+                let share = start + (end - start) * i.to_f64() / (count - 1).to_f64()
+                out.push((piece, std.f64.clamp((share - first) / (last - first), 0.0, 1.0)))
+            }
+        }
+    }
+    out
+}
+
+/// A bend somewhere on the surface, and how much longer a cell is there than on the row and the column through the place
+@derive(Copy) struct FreeProbe { bent: FreeBent, stretch: V2 }
+
+/// How many places tell the bends below a map in a piece. An odd number, as a bend is often the sharpest in the middle
+fn free_bend_looks(degree: u64, weighted: bool) -> u64 { std.num.max(free_looks(degree, weighted) / 2 * 2 + 1, 5) }
+
+/// Looks at several places of every piece below the map. A net whose corners lie farther apart than the bends would step
+/// over them
+fn FreeSkin.probes(k: FreeSkin, a: FreeArea, heights: (f64, f64)) -> Vec<FreeProbe> fails { DetailError } {
+    let n = k.surface.net
+    let weighted = n.is_weighted()
+    let looks = (free_bend_looks(n.degree_along, weighted), free_bend_looks(n.degree_up, weighted))
+    let half = a.size.times(0.5)
+    let columns: Vec<FreeShares> = []
+    for (piece, t) in k.row.looks(n.stops_along, a.middle.x - half.x, a.middle.x + half.x, looks.0) { columns.push(FreeShares.new(n.degree_along, piece, t)) }
+    let (up, along) = (free_piece(n.stops_up, k.column.share_at(k.place.y)), free_piece(n.stops_along, k.row.share_at(k.place.x)))
+    let reach = (k.height + a.side * heights.0, k.height + a.side * heights.1)
+    let middle = n.line(FreeShares.new(n.degree_up, up.0, up.1))
+    let own: Vec<Option<FreeBent>> = [middle.look(n.degree_along, c).bent(k.height, reach) for c in columns]
+    let place = FreeShares.new(n.degree_along, along.0, along.1)
+    let out: Vec<FreeProbe> = []
+    for (piece, t) in k.column.looks(n.stops_up, a.middle.y - half.y, a.middle.y + half.y, looks.1) {
+        let line = n.line(FreeShares.new(n.degree_up, piece, t))
+        let beside = line.look(n.degree_along, place).bent(k.height, reach)
+        for i in 0..columns.len() {
+            let l = line.look(n.degree_along, columns[i])
+            // a tip has no bend of its own, and the corners of the net tell of a place without a front
+            let .Some(b) = l.bent(k.height, reach) else { continue }
+            if !(b.left > LEAST_BEND) { fail .TooDeep(l.at.plus((l.front() ?? ORIGIN).times(k.height))) }
+            if own[i] is .Some(x) && beside is .Some(y) { out.push(FreeProbe { bent: b, stretch: v2(b.wide / x.wide, b.tall / y.tall) }) }
+        }
+    }
+    out
+}
+
+/// How many times more cells a net needs each way where the surface bends like this below a cell of `x` by `y` mm
+fn FreeBent.finer(b: FreeBent, x: f64, y: f64, t: Tolerance) -> V2 {
+    // how far the cell sags from the surface, along both sides and by its twist
+    let (sag_x, sag_y, twist) = (b.along * x * x / 8.0, b.up * y * y / 8.0, b.both * x * y / 8.0)
+    let gap = t.chord / 2.0
+    v2(((sag_x + twist) / gap).sqrt().max(b.along_turn * x / t.step), ((sag_y + twist) / gap).sqrt().max(b.up_turn * y / t.step))
+}
+
 /// Places a net on the surface, and looks at each of its corners
-fn FreeSkin.ground(k: FreeSkin, a: FreeArea, across: u64, up: u64, heights: (f64, f64), o: TextureOptions) -> (FreeGround, FreeCells)
+fn FreeSkin.ground(k: FreeSkin, a: FreeArea, across: u64, up: u64, heights: (f64, f64), probes: [FreeProbe], o: TextureOptions) -> (FreeGround, FreeCells)
 fails { DetailError } {
     let n = k.surface.net
     let (rings, laps) = (k.surface.is_ring(true), k.surface.is_ring(false))
@@ -164,8 +250,11 @@ fails { DetailError } {
     }
     let g = FreeGround { across, up, size: a.size, at: [], out: [], past: ([], []), slope: (1.0, 1.0), upright: k.upright() }
     let cell = v2(a.size.x / across.to_f64(), a.size.y / up.to_f64())
-    let gap = o.tolerance.chord / 2.0
     let c = FreeCells { finer: v2(0.0, 0.0), least: v2(std.f64.INFINITY, std.f64.INFINITY), largest: v2(0.0, 0.0), skew: 0.0 }
+    for p in probes {
+        let finer = p.bent.finer(cell.x * p.stretch.x, cell.y * p.stretch.y, o.tolerance)
+        c.finer = v2(c.finer.x.max(finer.x), c.finer.y.max(finer.y))
+    }
     let looks: Vec<Option<FreeBent>> = []
     for j in 0..(up + 1) {
         let at = free_piece(n.stops_up, rows[j])
@@ -199,12 +288,8 @@ fails { DetailError } {
             c.finer = v2(c.finer.x.max(x / o.cell), c.finer.y.max(y / o.cell))
             let .Some(b) = looks[m] else { continue }
             if x > JOIN && y > JOIN { c.skew = c.skew.max(std.f64.asin((wide.dot(tall) / (x * y)).abs().min(1.0)) * 180.0 / std.f64.PI) }
-            // how far the cell sags from the surface, along both sides and by its twist
-            let (sag_x, sag_y, twist) = (b.along * x * x / 8.0, b.up * y * y / 8.0, b.both * x * y / 8.0)
-            c.finer = v2(
-                c.finer.x.max(((sag_x + twist) / gap).sqrt()).max(b.along_turn * x / o.tolerance.step),
-                c.finer.y.max(((sag_y + twist) / gap).sqrt()).max(b.up_turn * y / o.tolerance.step)
-            )
+            let finer = b.finer(x, y, o.tolerance)
+            c.finer = v2(c.finer.x.max(finer.x), c.finer.y.max(finer.y))
         }
     }
     if c.finer.x > 1.0 + 1e-9 || c.finer.y > 1.0 + 1e-9 { return (g, c) }
@@ -257,15 +342,20 @@ fn FreeSkin.upright(k: FreeSkin) -> V3 {
 /// How the surface bends at a corner, by the way along its face in mm
 ///
 /// `along`, `up` and `both` say how fast it leaves its plane, and the `turn` ones how fast it turns, each at the worst of the
-/// two heights. `left` is the least share of a bend that is left there
-@derive(Copy) struct FreeBent { along: f64, up: f64, both: f64, along_turn: f64, up_turn: f64, left: f64 }
+/// two heights. `left` is the least share of a bend that is left there, and `wide` and `tall` are the lengths on the face
+/// by the way through the piece
+@derive(Copy) struct FreeBent { along: f64, up: f64, both: f64, along_turn: f64, up_turn: f64, left: f64, wide: f64, tall: f64 }
+
+fn FreeLook.bent(l: FreeLook, face: f64, heights: (f64, f64)) -> Option<FreeBent> {
+    if l.front() is .Some(front) { .Some(FreeBent.new(l, front, face, heights)) } else { .None }
+}
 
 fn FreeBent.new(l: FreeLook, front: V3, face: f64, heights: (f64, f64)) -> FreeBent {
     let b = l.bends(front)
     // lengths on the face, which lies in front of the surface
     let wide = (l.along.dot(l.along) - 2.0 * face * b.along + face * face * b.along_turn).max(JOIN * JOIN).sqrt()
     let tall = (l.up.dot(l.up) - 2.0 * face * b.up + face * face * b.up_turn).max(JOIN * JOIN).sqrt()
-    let out = FreeBent { along: 0.0, up: 0.0, both: 0.0, along_turn: b.along_turn.max(0.0).sqrt() / wide, up_turn: b.up_turn.max(0.0).sqrt() / tall, left: 1.0 }
+    let out = FreeBent { along: 0.0, up: 0.0, both: 0.0, along_turn: b.along_turn.max(0.0).sqrt() / wide, up_turn: b.up_turn.max(0.0).sqrt() / tall, left: 1.0, wide, tall }
     for h in [heights.0, heights.1] {
         out.along = out.along.max((b.along - h * b.along_turn).abs() / (wide * wide))
         out.up = out.up.max((b.up - h * b.up_turn).abs() / (tall * tall))
@@ -277,6 +367,9 @@ fn FreeBent.new(l: FreeLook, front: V3, face: f64, heights: (f64, f64)) -> FreeB
 
 /// The most corners of the rough net that tells how fine the cells have to be, each way
 const FREE_ROUGH: f64 = 96.0
+
+/// The fewest lines each way that tell how far the facets of a part lie from the surface
+const FREE_LEAST_LINES: f64 = 48.0
 
 /// Lays a map on a free surface, and tells how far the facets of the part lie from it. `side` is 1 for the face in front
 /// of the surface and -1 for the one behind
@@ -312,17 +405,21 @@ fn FreeSkin.lay(k: FreeSkin, part: Solid, side: f64, heights: (f64, f64), o: Tex
         }
     }
     // a rough net tells how fine the cells have to be, and the fine one may ask for a little more
-    let wanted = v2(cells_in(a.size.x, o.cell), cells_in(a.size.y, o.cell))
+    let wanted = v2(o.cells_in(a.size.x, o.cell), o.cells_in(a.size.y, o.cell))
     let (across, up) = (wanted.x.min(FREE_ROUGH), wanted.y.min(FREE_ROUGH))
+    let probes = k.probes(a, heights)?
     for _ in 0..8 {
         if !(across * up <= MOST_TEXTURE_CELLS) { fail .TooFine }
-        let (ground, c) = k.ground(a, across.to_u64(), up.to_u64(), heights, o)?
+        let (ground, c) = k.ground(a, across.to_u64(), up.to_u64(), heights, probes, o)?
         if across >= wanted.x && up >= wanted.y && c.finer.x <= 1.0 + 1e-9 && c.finer.y <= 1.0 + 1e-9 {
             let cell = v2(a.size.x / across, a.size.y / up)
             let cells = TextureCells {
                 across: across.to_u64(), up: up.to_u64(), copies, closes: a.closes, closes_up: a.closes_up, tips: a.tips, wide: ground.row_widths(cell.x)
             }
-            let sag = ground.sag(Facets.new(part.points, part.corners), o)?
+            // the facets of the part have nothing to do with the cells, and those may be larger
+            let looks = (across.max(FREE_LEAST_LINES).to_u64(), up.max(FREE_LEAST_LINES).to_u64())
+            let facets = Facets.new(part.points, part.corners)
+            let sag = if looks.0 == ground.across && looks.1 == ground.up { ground.sag(facets, o)? } else { k.ground(a, looks.0, looks.1, heights, probes, o)?.0.sag(facets, o)? }
             let layout = TextureLayout {
                 ground: .Free(ground), size: a.size, cells
                 scale: .Free { least: c.least, largest: c.largest, skew: c.skew }

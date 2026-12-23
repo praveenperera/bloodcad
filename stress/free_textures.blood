@@ -1,8 +1,18 @@
 namespace stress
 
-/// What gets a texture on a free surface: the wall of a ring of rings, one that is open, or a pipe along a path
-@derive(Copy, Eq) enum FreeTextureRun { Shade, Sheet, Pipe }
-const FREE_TEXTURE_RUNS: [(str, FreeTextureRun); 3] = [("free-shade", .Shade), ("free-sheet", .Sheet), ("free-pipe", .Pipe)]
+/// What gets a texture on a free surface: the wall of a ring of rings, one that is open, a pipe along a path, or a sheet pulled by
+/// uneven control points
+///
+/// `Pulled` takes an even map with cells as coarse as it likes, so nothing but the surface tells how fine the net has to be
+@derive(Copy, Eq) enum FreeTextureRun { Shade, Sheet, Pipe, Pulled }
+const FREE_TEXTURE_RUNS: [(str, FreeTextureRun); 4] = [("free-shade", .Shade), ("free-sheet", .Sheet), ("free-pipe", .Pipe), ("free-pulled", .Pulled)]
+
+/// Places on a line from 0 to `all` with random steps, some many times longer than others
+fn free_uneven(count: u64, all: f64, mut d: Dice) -> Vec<f64> {
+    let places: Vec<f64> = [0.0]
+    for i in 1..count { places.push(places[i - 1] + std.f64.exp(d.between(-2.5, 0.0))) }
+    [p * all / places[count - 1] for p in places]
+}
 
 fn free_texture_surface(run: FreeTextureRun, mut d: Dice) -> cad.FreeSurface fails { cad.FeatureError, cad.FreeformError, cad.ShapeError } {
     match run {
@@ -24,6 +34,26 @@ fn free_texture_surface(run: FreeTextureRun, mut d: Dice) -> cad.FreeSurface fai
                 let (x, y) = (wide * (u - 0.5), tall * (v - 0.5))
                 cad.v3(x + bend * y * (1.0 - v), y + 0.5 * bend * x, a * std.f64.sin(4.0 * u + p) + b * std.f64.cos(4.0 * v + q))
             }?
+        }
+        .Pulled => {
+            let (degree_along, degree_up) = (2 + d.pick(6), 1 + d.pick(4))
+            let (columns, rows) = (degree_along + 1 + d.pick(6), degree_up + 1 + d.pick(4))
+            let xs = free_uneven(columns, d.between(10.0, 40.0), mut d)
+            let ys = free_uneven(rows, d.between(10.0, 40.0), mut d)
+            let (high, weighted) = (d.between(0.1, 1.5), d.pick(2) == 0)
+            // where only a few points leave a flat sheet, all of its bends can lie between the corners of a coarse net
+            let calm = 1 + 3 * d.pick(2)
+            let (controls, weights): (Vec<Vec<cad.V3>>, Vec<Vec<f64>>) = ([], [])
+            for y in ys {
+                let (line, pull): (Vec<cad.V3>, Vec<f64>) = ([], [])
+                for x in xs {
+                    line.push(cad.v3(x, y, if d.pick(calm) == 0 { d.between(-high, high) } else { 0.0 }))
+                    pull.push(if weighted { d.between(0.5, 2.0) } else { 1.0 })
+                }
+                controls.push(line)
+                weights.push(pull)
+            }
+            cad.FreeSurface.from_controls(controls, .{ degree_along, degree_up, weights: .Some(weights) })?
         }
         .Pipe => {
             let far = d.between(12.0, 25.0)
@@ -97,6 +127,16 @@ fn FreeNetting.sharpest(g: FreeNetting) -> f64 {
     most
 }
 
+/// The least share of a cell that is left at a height. Near a fold it goes to 0, whichever way the surface bends
+fn FreeNetting.least_left(g: FreeNetting, height: f64) -> f64 {
+    let least: f64 = 1.0
+    for j in 0..g.n { for i in 0..g.n {
+        let here = g.area(i, j, 0.0)
+        if here > 1e-9 { least = least.min(g.area(i, j, height) / here) }
+    } }
+    least
+}
+
 fn free_texture_judge(run: FreeTextureRun, seed: u64) -> FlatVerdict {
     let d = Dice.new(seed)
     let empty = FlatVerdict { faults: [], refused: [], samples: 0, solids: 0 }
@@ -108,11 +148,12 @@ fn free_texture_judge(run: FreeTextureRun, seed: u64) -> FlatVerdict {
     // a wall that folds has nothing to do with a texture
     let .Ok(part) = (try surface.with_thickness(wall, .Back, tolerance)) else { return empty }
     let waves = TextureWaves.new(mut d)
+    if run == .Pulled { waves = TextureWaves { across: 0.0, up: 0.0, both: 0.0, ..waves } }
     let .Ok(map) = (try waves.map()) else { return empty }
     let (up, inside) = (d.pick(2) == 0, d.pick(2) == 0)
     let relief = d.between(0.2, 0.7) * wall
     let (face, side) = if inside { (-wall, -1.0f64) } else { (0.0f64, 1.0f64) }
-    let around = run != .Sheet && d.pick(2) == 0
+    let around = (run == .Shade || run == .Pipe) && d.pick(2) == 0
     let copies = if around { 1 + d.pick(5) } else { 1 }
     let (u, v) = (d.between(0.35, 0.65), d.between(0.35, 0.65))
     let measured: Option<FreeLine> = try FreeLine.new(surface, face, v, true)
@@ -125,7 +166,7 @@ fn free_texture_judge(run: FreeTextureRun, seed: u64) -> FlatVerdict {
         d.between(0.5, 1.8) * y0.min(column.length() - y0)
     )
     let fade = if d.pick(2) == 0 { 0.0 } else { d.between(0.05, 0.4) * size.x.min(size.y) }
-    let o = cad.TextureOptions { span: if around { .Around(copies) } else { .Width(size.x) }, height: size.y, relief, cell: d.between(0.3, 0.8), fade, tolerance, most_triangles: 1_000_000 }
+    let o = cad.TextureOptions { span: if around { .Around(copies) } else { .Width(size.x) }, height: size.y, relief, cell: if run == .Pulled { d.between(0.5, 20.0) } else { d.between(0.3, 0.8) }, fade, tolerance, most_triangles: 1_000_000 }
     let what = "$copies on ${size.x} x ${size.y}, around $around, relief $relief, up $up, inside $inside, fade $fade, chord $chord, wall $wall at ($u, $v)"
     let n: u64 = 200
     let net = FreeNetting { n, at: [], out: [] }
@@ -143,7 +184,7 @@ fn free_texture_judge(run: FreeTextureRun, seed: u64) -> FlatVerdict {
         .Ok(t) => t
         .Err(why) => {
             // the surface folds where it bends as sharply as the relief is deep
-            if why.starts_with("TooDeep") && relief * net.sharpest() > 0.85 { return FlatVerdict { faults: [], refused: [why.clone()], samples: 0, solids: 0 } }
+            if why.starts_with("TooDeep") && (relief * net.sharpest() > 0.85 || net.least_left(if up { relief } else { -relief }) < 0.05) { return FlatVerdict { faults: [], refused: [why.clone()], samples: 0, solids: 0 } }
             return texture_fault(why, "$what, sharpest ${net.sharpest()}")
         }
     }
@@ -161,7 +202,21 @@ fn free_texture_judge(run: FreeTextureRun, seed: u64) -> FlatVerdict {
         }
     }
     // the cells of a map get as long as its longest row, so a wave can lose a little more
-    texture_checked(part, t, sum, area.abs() * (2.0 * chord + 0.012 + 0.03 * relief) * (1.0 + relief * net.sharpest()), what)
+    // a fade shorter than a cell takes the whole cell
+    let coarse = if run == .Pulled && fade > 0.0 { (size.x + size.y) * fade.max(t.cell.x).max(t.cell.y) * relief } else { 0.0 }
+    let v = texture_checked(part, t, sum, area.abs() * (2.0 * chord + 0.012 + 0.03 * relief) * (1.0 + relief * net.sharpest()) + coarse, what)
+    if run == .Pulled {
+        let h = texture_height(t, relief, up, waves.at(0.0, 0.0))
+        for _ in 0u64..60 {
+            let (i, j) = (1 + d.pick(n - 1), 1 + d.pick(n - 1))
+            let near = (std.num.min(i, n - i).to_f64() * size.x).min(std.num.min(j, n - j).to_f64() * size.y) / n.to_f64()
+            // the fade and the walls at the edge have other heights
+            if near < relief + fade + (if fade > 0.0 { 1.5 * t.cell.x.max(t.cell.y) } else { 0.0 }) { continue }
+            let miss = t.solid.distance_to(net.corner(i, j, h))
+            if miss > chord + 0.002 { v.faults.push("$what is $miss mm off at ${net.corner(i, j, h)}, cells of ${t.cell}") }
+        }
+    }
+    v
 }
 
 /// The texture on a part, or the reason in words

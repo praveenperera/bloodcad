@@ -282,3 +282,71 @@ test "a texture tells of the lean of its fade" {
         assert near(t.overhang, std.f64.atan2(relief + t.margin, fade) * 180.0 / std.f64.PI, 0.1)
     }
 }
+
+/// How high a part reaches over a place of the floor
+fn Solid.top_over(s: Solid, at: V2) -> f64 {
+    let top: f64 = -std.f64.INFINITY
+    for t in 0..s.triangle_count() {
+        let corners = s.triangle(t)
+        let (a, b, c) = (corners[0], corners[1], corners[2])
+        let (p, q, r) = (v2(a.x, a.y).minus(at), v2(b.x, b.y).minus(at), v2(c.x, c.y).minus(at))
+        let (x, y, z) = (q.cross(r), r.cross(p), p.cross(q))
+        let all = x + y + z
+        if all > 0.0 && x >= 0.0 && y >= 0.0 && z >= 0.0 { top = top.max((a.z * x + b.z * y + c.z * z) / all) }
+    }
+    top
+}
+
+/// A sheet of 10 x 10 mm with `count` valleys side by side, each `deep` times (u - u^2)^3 deep over its own width
+fn free_valleys(count: u64, deep: f64) -> FreeSurface fails { FreeformError } {
+    let knots: Vec<f64> = [0.0]
+    for k in 0..=count { for _ in 0u64..6 { knots.push(k.to_f64()) } }
+    knots.push(count.to_f64())
+    let rows: Vec<Vec<V3>> = [[v3(10.0 * i.to_f64() / (6 * count).to_f64(), y, if i % 6 == 3 { -deep / 20.0 } else { 0.0 }) for i in 0..=6 * count] for y in [0.0f64, 10.0]]
+    FreeSurface.from_controls(rows, .{ degree_along: 6, degree_up: 1, knots_along: .Some(knots) })?
+}
+
+test "a bend between the corners of a coarse texture is not stepped over" {
+    let flat = texture_map(2, 2) { _, _ => 1.0 }?
+    let sheet = free_valleys(1, 1.792)?
+    let on = sheet.whole_skin()?
+    let t = sheet.with_thickness(2.0, .Back)?.raised_free_texture(flat, on, .{ span: .Width(on.size().x), height: 10.0, relief: 0.6, cell: 20.0 })?
+    // the valley is 0.028 mm deep in the middle, and the sheet does not bend at all at its corners
+    assert sound(t.solid) && near(t.solid.top_over(v2(5.0, 5.0)), 0.572, 0.01)
+    // every valley of a row bends with a radius of 1.49 mm, and all corners of the first net lie between them
+    let row = free_valleys(10, 1.792)?
+    let on = row.whole_skin()?
+    let part = row.with_thickness(1.0, .Back)?
+    let o = TextureOptions { span: .Width(on.size().x), height: 10.0, relief: 2.0, cell: on.size().x / 10.0 }
+    let (why, place) = free_error(part, on, o)?
+    assert why == "TooDeep" && place is .Some(p) && near(p.x - std.f64.floor(p.x), 0.5, 0.15)
+    assert free_error(part, on, .{ relief: 1.2, ..o })?.0 == "fine"
+}
+
+test "lengths on a free surface are true where it runs unevenly" {
+    // the points crowd at one end a thousand times closer than at the other
+    let rows: Vec<Vec<V3>> = [[v3(x, y, 0.0) for x in [0.0f64, 0.1, 0.2, 1000.0]] for y in [0.0f64, 20.0]]
+    let sheet = FreeSurface.from_controls(rows, .{ degree_up: 1 })?
+    let on = sheet.whole_skin()?
+    assert near(on.size().x, 1000.0, 1e-6)
+    for i in 0u64..=1000 { assert near(on.spot_at(i.to_f64(), 10.0).x, i.to_f64(), 0.001) }
+    // a quarter of a circle by weights, whose lengths are angles
+    let half = std.f64.sqrt(0.5)
+    let arc = [v3(50.0, 0.0, 0.0), v3(50.0, 50.0, 0.0), v3(0.0, 50.0, 0.0)]
+    let weights: Vec<Vec<f64>> = [[1.0, half, 1.0], [1.0, half, 1.0]]
+    let rows: Vec<Vec<V3>> = [[p.plus(v3(0.0, 0.0, z)) for p in arc] for z in [0.0f64, 20.0]]
+    let bent = FreeSurface.from_controls(rows, .{ degree_along: 2, degree_up: 1, weights: .Some(weights) })?
+    let on = bent.whole_skin()?
+    assert near(on.size().x, 25.0 * std.f64.PI, 1e-5)
+    for i in 0u64..=78 {
+        let s = std.f64.sin(i.to_f64() / 50.0)
+        assert near(on.spot_at(i.to_f64(), 10.0).y, 50.0 * s, 0.001)
+    }
+    // a ramp lies where its map says
+    let ramp = texture_map(100, 2) { x, _ => x }?
+    let on = sheet.whole_skin()?
+    let t = sheet.with_thickness(2.0, .Back)?.raised_free_texture(ramp, on, .{ span: .Width(10.0), height: 10.0, relief: 1.0, cell: 0.2 })?
+    for x in [-3.0f64, -0.7, 0.0, 1.1, 4.0] {
+        assert near(t.solid.top_over(v2(500.0 + x, 10.03)), t.margin + (0.5 + 0.1 * x) * (1.0 - t.margin), 0.003)
+    }
+}

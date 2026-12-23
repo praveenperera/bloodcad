@@ -62,7 +62,8 @@ pub fn HeightMap.rows(m: HeightMap) -> u64 { m.rows }
     pub height: f64
     /// The highest point over the surface, or the lowest below it, measured square to the surface
     pub relief: f64 = 0.6
-    /// The resolution: no cell is wider or taller than this at the place. Finer parts of the map are averaged
+    /// The resolution: no cell is wider or taller than this at the place. Finer parts of the map are averaged. A texture with a
+    /// fade has at least two cells each way
     pub cell: f64 = 0.4
     /// Over this length from its edges the texture runs out to the surface, without a step. For that it leaves out up to
     /// twice `Texture.margin` of its height, the most at the very edge. It does not run out at an open end. Without a fade it
@@ -192,7 +193,9 @@ struct TextureLayout { ground: TextureGround, size: V2, cells: TextureCells, sca
 fn TextureLayout.cell(l: TextureLayout) -> V2 { v2(l.size.x / l.cells.across.to_f64(), l.size.y / l.cells.up.to_f64()) }
 
 /// How many cells of at most `longest` a length needs
-fn cells_in(length: f64, longest: f64) -> f64 { std.f64.ceil(length / longest - 1e-9).max(1.0) }
+///
+/// A texture that runs out has nothing left at its edges, so it needs a corner between them
+fn TextureOptions.cells_in(o: TextureOptions, length: f64, longest: f64) -> f64 { std.f64.ceil(length / longest - 1e-9).max(if o.fade > 0.0 { 2.0 } else { 1.0 }) }
 
 fn Solid.textured(s: Solid, map: HeightMap, on: Skin, o: TextureOptions, up: bool) -> Texture fails { DetailError, ShapeError } {
     let heights = o.heights(up)?
@@ -390,7 +393,7 @@ fn Skin.lay_patch(on: Skin, size: V2, heights: (f64, f64), o: TextureOptions) ->
     let bends = on.base.bends(size, heights, o.tolerance)?
     // the widest cells count
     let most = o.cell / if bends.scale is .Around { largest, .. } { largest } else { 1.0 }
-    let (across, tall) = (cells_in(size.x, most.min(bends.longest.x)), cells_in(size.y, most.min(bends.longest.y)))
+    let (across, tall) = (o.cells_in(size.x, most.min(bends.longest.x)), o.cells_in(size.y, most.min(bends.longest.y)))
     if !(across * tall <= MOST_TEXTURE_CELLS) { fail DetailError.TooFine }
     let cells = TextureCells {
         across: across.to_u64(), up: tall.to_u64(), copies: 1, closes: false, closes_up: false, tips: (false, false)
@@ -420,7 +423,7 @@ fn Skin.lay_around(on: Skin, copies: u64, heights: (f64, f64), o: TextureOptions
     let bends = k.around(-0.5 * height, 0.5 * height, heights, is_tip, o.tolerance)?
     let .Around { largest, .. } = bends.scale else { fail .CannotClose }
     let size = v2(std.f64.TAU * k.radius, height)
-    let (across, tall) = (cells_in(size.x, (o.cell / largest).min(bends.longest.x)), cells_in(height, o.cell.min(bends.longest.y)))
+    let (across, tall) = (o.cells_in(size.x, (o.cell / largest).min(bends.longest.x)), o.cells_in(height, o.cell.min(bends.longest.y)))
     if !(across * tall <= MOST_TEXTURE_CELLS) { fail DetailError.TooFine }
     let tips = if k.turn.y.y > 0.0 { is_tip } else { (is_tip.1, is_tip.0) }
     let ground = TextureGround.Turned(k)
@@ -475,7 +478,10 @@ struct TextureSheet { net: NetSheet, kept: Vec<bool>, smooth: Option<f64> }
 /// little farther away where the texture runs out
 fn TextureLayout.tool(l: TextureLayout, net: TextureNet, margin: f64, raised: bool, o: TextureOptions) -> TextureTool fails { DetailError, ShapeError } {
     let (runs_out, cell) = (o.fade > 0.0, l.cell())
-    let away = if runs_out { margin + DETAIL_REACH } else { margin }
+    // where it runs out both sheets nearly meet. On a bent surface each may leave its corners by the tolerance, and so may their
+    // creases if they run across each other
+    let bent = if l.ground is .Unrolled(.Flat { .. }) { 0.0 } else { 3.0 * o.tolerance.chord }
+    let away = if runs_out { margin + DETAIL_REACH + bent } else { margin }
     let smooth = if raised { -away } else { away }
     let (shown, moved): (TextureNet, Vec<bool>) = if runs_out { l.come_out(net, margin, raised, o) } else { (net.clone(), []) }
     let sheets: Vec<TextureSheet> = [
