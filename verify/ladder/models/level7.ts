@@ -157,8 +157,8 @@ const track = ({ lean = 1, holes, posts }: Track) => {
 
 // ---- the case
 
-type Case = { lean?: number; soft?: boolean; edge?: "sharp"; vents?: number; lip?: number };
-const meterCase = ({ lean = 3, soft = true, edge, vents = 0, lip = 0.25 }: Case) => {
+type Case = { lean?: number; soft?: boolean; beside?: "bare"; edge?: "sharp"; vents?: number; lip?: number };
+const meterCase = ({ lean = 3, soft = true, beside, edge, vents = 0, lip = 0.25 }: Case) => {
   /** Everything within some distance of the flat rectangle, from one height to another */
   const around = (off: (z: number) => number, from: number, to: number) => {
     return loft([from, to].map((z) => wire(...edgesOf(off(z), z))), true);
@@ -178,8 +178,10 @@ const meterCase = ({ lean = 3, soft = true, edge, vents = 0, lip = 0.25 }: Case)
   const post = (_: Vec, e: Shape) => BOSSES.some(([a, b]) => a < 0 && all(e, ([x, y]) => near(hypot(x - a, y - b), 4))) && !all(e, ([, , z]) => z > 29.98);
   // the kernel can round the posts on the left only, so that half gives the other one too
   const eased = () => { const half = common(round(round(room, 2, rib), 2, post), block([-60, -90, 0], [0, 90, 40])); return join(half, flip(half, [1, 0, 0])); };
+  // takes the round between a post and the end wall away, without cutting into either
+  const bare = () => BOSSES.map(([x, y]) => { const [i, j] = [Math.sign(x), Math.sign(y)], one = [i * 29, j * 66.1], two = [i * 30.4, j * 67.4]; return block([Math.min(one[0], two[0]), Math.min(one[1], two[1]), 14], [Math.max(one[0], two[0]), Math.max(one[1], two[1]), 28]); });
   return {
-    case: cut(outer, soft ? eased() : room, ...bosses(1.45, 8, 31), ...slots),
+    case: cut(outer, soft ? eased() : room, ...(beside ? bare() : []), ...bosses(1.45, 8, 31), ...slots),
     lid: cut(join(round(top, 2, ([, , z]) => z > 36.99), cut(around(lipOut, 31, 34), around((z) => lipOut(z) - 1.6, 30, 35)), ...bosses(4, 30.2, 34).map((s) => common(s, around(lipOut, 30, 34)))),
     block([-22, 19, 33], [22, 45, 38]), loft([35.5, 37].map((z) => { const w = z - 35.5; return lines([[-22 - w, 19 - w, z], [22 + w, 19 - w, z], [22 + w, 45 + w, z], [-22 - w, 45 + w, z]]); }), true),
     ...[-16, 0, 16].flatMap((x) => [4, -10, -24, -38].map((y) => rod(4.5, 5, [x, y, 33]))), ...bosses(1.7, 30, 38), ...BOSSES.map(([x, y]) => cone(1.7, 3.4, 1.7, [x, y, 35.3]))),
@@ -255,12 +257,13 @@ export const level7 = {
       "posts in the groove": { what: "the posts go through the floor of the groove", caughtBy: ["volume: upper", "volume: lower", "points: room for the marble"] },
     },
   }),
-  "meter-case": model<"sharp corners" | "sharp inside edge" | "straight walls" | "slots missing" | "wide lip">({
-    build: (flaw) => meterCase(flaw === "sharp corners" ? { soft: false } : flaw === "sharp inside edge" ? { edge: "sharp" } : flaw === "straight walls" ? { lean: 0 } : flaw === "slots missing" ? { vents: 1 } : flaw === "wide lip" ? { lip: 0 } : {}),
+  "meter-case": model<"sharp corners" | "no round beside the posts" | "sharp inside edge" | "straight walls" | "slots missing" | "wide lip">({
+    build: (flaw) => meterCase(flaw === "sharp corners" ? { soft: false } : flaw === "no round beside the posts" ? { beside: "bare" } : flaw === "sharp inside edge" ? { edge: "sharp" } : flaw === "straight walls" ? { lean: 0 } : flaw === "slots missing" ? { vents: 1 } : flaw === "wide lip" ? { lip: 0 } : {}),
     flaws: {
       "sharp corners": { what: "the ribs and posts meet the case in sharp corners", caughtBy: ["volume: case", "points: rounds *"] },
+      "no round beside the posts": { what: "the rounds between the posts and the end walls are missing", caughtBy: ["points: rounds where the posts meet the walls"] },
       "sharp inside edge": { what: "the edge of the back is round on the outside only", caughtBy: ["volume: case", "points: round inside edge", "points: slots", "wall: case"] },
-      "straight walls": { what: "the case is as wide at the back as at the front", caughtBy: ["volume: case", "volume: lid", "points: outside at z = *", "points: round edge of the back", "points: inside at z = 16", "points: inside at z = 28", "points: round inside edge", "line: ribs across", "points: rounds where the ribs meet the walls", "points: open front of the case", "points: outside of the lid", "points: round edge of the lid", "points: outside of the lip", "points: inside of the lip", "points: lower edge of the lip", "holes: screw holes of the lid", "wall: lid", "starts: lid"] },
+      "straight walls": { what: "the case is as wide at the back as at the front", caughtBy: ["volume: case", "volume: lid", "points: outside at z = *", "points: round edge of the back", "points: inside at z = 16", "points: inside at z = 28", "points: round inside edge", "line: ribs across", "points: rounds where the ribs meet the walls", "points: rounds where the posts meet the walls", "points: open front of the case", "points: outside of the lid", "points: round edge of the lid", "points: outside of the lip", "points: inside of the lip", "points: lower edge of the lip", "holes: screw holes of the lid", "wall: lid", "starts: lid"] },
       "slots missing": { what: "one slot on each side is missing", caughtBy: ["tunnels: case", "points: slots"] },
       "wide lip": { what: "the lip has no gap to the walls", caughtBy: ["points: outside of the lip", "points: inside of the lip", "free: lid goes on"] },
     },
