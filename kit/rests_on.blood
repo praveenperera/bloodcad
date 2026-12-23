@@ -5,7 +5,7 @@ namespace kit
     /// The way its weight pulls it, straight down in the finished object unless you say otherwise. A part that hangs on a wall
     /// by a hook may rest on it to the side too
     pub down: cad.Direction = straight_down()
-    /// How far it may still go that way before it meets the other one, in mm
+    /// How far it may still go that way before it meets the other one, in mm. It is measured to 0.001 mm
     pub within: f64 = 0.05
 }
 
@@ -48,7 +48,7 @@ fn Design.check_rest(d: Design, r: Rest) -> Check fails { cad.ShapeError } {
         out.text = "$towards, it meets no more than 0.02 mm of $lower, so nothing holds it there"
         return out
     }
-    let gone = (found.travel * 1000.0).round() / 1000.0
+    let gone = slid(found.travel)
     out.measured = .Some(gone)
     if gone <= r.within { out.outcome = .Passed }
     out.text = "$towards until the two meet at ${place_text(stop.place)}${if gone <= r.within { "" } else { ". That much air is between them, so the part would drop. Move it, or make one of them longer" }}"

@@ -62,4 +62,10 @@ test "a rest names two parts, and a gap of nothing is refused" {
     std.test.assert_eq("itself", told_refusal(try d.rests_on(box, box)), "a part rests on another part, or on another body of its own that prints apart from it")
     std.test.assert_eq("within", told_refusal(try d.rests_on(lid, box, .{ within: -1.0 })), "how far it may still go down is 0 or more, and in reach")
     std.test.assert_eq("gap", told_refusal(try d.clearance(box, lid, .Gap(0.0))), "0 mm is no gap. For a part that lies on another one, ask for `design.rests_on(upper, lower)`. For a tight one, ask for `.Press`")
+    // a printer whose holes come out too wide
+    let wide = Design.new(Printer.parse("{\"format\": \"kit-printer\", \"version\": 1, \"hole_allowance_mm\": -0.2}")?)
+    let a = wide.part("a", cad.box(20.0, 20.0, 2.0, .Corner(cad.ORIGIN))?)?
+    let b = wide.part("b", cad.box(10.0, 10.0, 2.0, .Corner(cad.v3(5.0, 5.0, 1.9)))?)?
+    for gap in [0.0f64, 0.05, 0.1] { assert told_refusal(try wide.clearance(a, b, .Gap(gap), .{ hole: true })).starts_with("the hole allowance of the printer takes 0.1 mm from a gap of ${plain(gap)} mm") }
+    assert (try wide.clearance(a, b, .Gap(0.15), .{ hole: true })) is .Ok(_) && (try wide.clearance(a, b, .Gap(-0.05), .{ hole: true })) is .Ok(_)
 }

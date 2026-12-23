@@ -38,7 +38,7 @@ fn Design.check_side(d: Design, c: Clearance, way: cad.Direction) -> Check fails
         out.text = "$towards, it meets no more than 0.02 mm of $first, so there is no gap on that side$pulled"
         return out
     }
-    let gap = (found.travel * 1000.0).round() / 1000.0
+    let gap = slid(found.travel)
     out.measured = .Some(gap)
     if gap >= tidy(c.gap - c.within) && gap <= tidy(c.gap + c.within) { out.outcome = .Passed }
     out.text = "$towards, where they would meet at ${place_text(stop.place)}$pulled"
