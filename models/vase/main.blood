@@ -46,9 +46,7 @@ layer Build: kit.Builder {
             _ => ?
         }
         let design = kit.Design.new(printer)
-        // below the rim the picture ends in a step of some hundredths of a millimeter, which needs no supports
-        let step = std.f64.PI * RIM * s.width * lit.margin
-        let _ = design.part("vase", lit.solid, .{ most_overhang: .Some(step + cad.SMALL_OVERHANG) })?
+        let _ = design.part("vase", lit.solid)?
         design
     }
 }
