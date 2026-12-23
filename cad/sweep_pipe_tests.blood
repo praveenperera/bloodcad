@@ -142,3 +142,29 @@ test "a round without a size or without room is refused" {
         assert blunt(fork(15.0)?, 12.0)? == .Some(.TooLarge)
     }
 }
+
+test "a crotch is rounded with a fillet, and with a blend where a fillet does not fit" {
+    provide { std.tasks.PoolTasks } {
+        // the second branch is as wide as the main pipe, so its crotch comes to a point
+        for (bore, off) in [(16.0f64, 0.0101f64), (20.0, 0.02)] {
+            let arms: Vec<PipeArm> = [.{ path: Wire.line(v3(-40.0, 0.0, 0.0), v3(40.0, 0.0, 0.0))?, bore: 20.0 }, .{ path: Wire.line(ORIGIN, v3(0.0, 0.0, 40.0))?, bore }]
+            let pipe = rounded_branched_pipe(arms, 4.0, .{ wall: 2.0 })?
+            assert pipe.euler() == -2 && pipe.shell_count() == 1 && passages_open(pipe, arms)? && sound(pipe)
+            // in the plane of both middle lines the round is a quarter of a circle, outside and in the passage
+            let corner = v3(bore / 2.0 + 6.0, 0.0, 16.0)
+            for degrees in [15.0f64, 30.0, 45.0, 60.0, 75.0] {
+                let (s, c) = sin_cos_degrees(degrees)
+                for r in [4.0f64, 6.0] { assert pipe.distance_to(corner.minus(v3(r * c, 0.0, r * s))) < off }
+            }
+        }
+    }
+}
+
+test "a fillet that cuts into its own round is not taken" {
+    let main = cylinder(12.0, 120.0, .{ axis: X_AXIS, at: v3(-60.0, 0.0, 0.0) })?
+    let square = cylinder(9.0, 50.0, .{ axis: Z_AXIS })?
+    assert sound(rolled_crotch(main, square, 5.0, Tolerance.standard())?)
+    // in the sharp side of an arm that leans by 45 degrees the ball comes back to where it was
+    let slanted = cylinder(9.0, 50.0, .{ axis: Direction.new(v3(1.0, 0.0, 1.0))? })?
+    assert declined(try rolled_crotch(main, slanted, 5.0, Tolerance.standard())) == .Some(.Tangled)
+}

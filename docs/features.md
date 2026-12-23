@@ -191,8 +191,12 @@ hook that is too narrow for its wire (`TightBend`).
   the branches leave that place in the direction of the inlet and bend away
 - `rounded_branched_pipe` rounds the crotches outside with a radius, and the passage with one
   that is larger by the wall. So the wall goes around them evenly, but it gets a little
-  thinner where a round reaches an open end. Use longer arms there. It takes a few
-  seconds and works on several threads, as a [blend](fields.md#smooth-joins) does
+  thinner where a round reaches an open end. Use longer arms there. A crotch gets a
+  `fillet`, which is exact to the tolerance. Between two pipes of the same width, and with
+  larger rounds on arms that lean by 30 degrees or more, a fillet does not fit. There it gets
+  a [blend](fields.md#smooth-joins), which is within about 0.02 mm of the exact round up to a
+  radius of 12 mm, and within a hundredth of a larger one. A blend takes a few seconds and
+  works on several threads
 
 Refused: an arm that starts in a narrower one, and rounds that leave less than four
 fifths of the wall (`TooLarge`), an arm that does not reach the others (`Missed`), and an
