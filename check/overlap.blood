@@ -61,7 +61,8 @@ fn Solid.cuts(a: Solid, b: Solid, least: f64) -> bool {
     let stack: Vec<u64> = []
     for t in a.mesh.triangles {
         if !boxes_meet(t.low, t.high, b.low, b.high) { continue }
-        for u in b.tree.cut_by(t) {
+        // long parts that lie turned on the bed are rounded there, so back in place their flush faces cross a little
+        for u in b.tree.cut_by(t, if least == 0.0 { 2.0 * BELOW } else { 0.0 }) {
             if least == 0.0 { return true }
             for p in t.corner_spots(u, least / 2.0) { if a.holds_ball(b, p, least / 2.0, mut stack) { return true } }
         }

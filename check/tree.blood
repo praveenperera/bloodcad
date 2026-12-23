@@ -115,8 +115,9 @@ fn Tree.contacts(t: Tree, i: u64, surface: [u64]) -> Contacts {
     out
 }
 
-/// The triangles in the tree that go through one of another mesh, or it through them
-fn Tree.cut_by(t: Tree, a: Triangle) -> Vec<Triangle> {
+/// The triangles in the tree that go through one of another mesh, or it through them, by more than `least` mm and
+/// more than rounding
+fn Tree.cut_by(t: Tree, a: Triangle, least: f64) -> Vec<Triangle> {
     let out: Vec<Triangle> = []
     let stack: Vec<u64> = [0]
     while stack.try_pop() is .Some(at) {
@@ -129,7 +130,7 @@ fn Tree.cut_by(t: Tree, a: Triangle) -> Vec<Triangle> {
         }
         for k in c.first..c.end {
             let b = t.triangles[t.order[k]]
-            let deep = a.grain(b)
+            let deep = a.grain(b).max(least)
             if a.pierced_by(b, deep) || b.pierced_by(a, deep) { out.push(b) }
         }
     }
