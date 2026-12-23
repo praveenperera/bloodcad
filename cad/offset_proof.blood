@@ -1,0 +1,124 @@
+namespace cad
+
+/// A side where the layer ends, as the face beyond it is not covered
+struct LayerEnd {
+    from: V3
+    to: V3
+    /// Points across the end, away from the layer
+    across: V3
+    /// How far the layer may reach from the side, as it ends in line with the face beyond
+    reach: f64
+}
+
+/// Measures how far places are from the faces that a layer covers
+struct LayerRuler { solid: Solid, kept: Vec<bool>, tree: BoxTree, ends: Vec<LayerEnd>, end_tree: BoxTree }
+
+/// The distances of a place to the covered faces and to the other ones
+@derive(Copy) struct LayerGap { covered: f64, bare: f64 }
+
+fn Layer.ruler(l: Layer) -> LayerRuler {
+    let s = l.solid
+    let plan = l.plan()
+    let ends: Vec<LayerEnd> = []
+    let boxes: Vec<Bounds> = []
+    for h in 0..s.corners.len() {
+        let beyond = s.pair[h] / 3
+        if !l.kept[h / 3] || l.kept[beyond] { continue }
+        let (from, to) = (s.corner(h), s.corner(after(h)))
+        let own = s.normal(h / 3).unit()
+        let other = s.normal(beyond).unit()
+        let moves = [plan.far[plan.at_start(h)], plan.far[plan.at_end(h)]]
+        // next to a face that goes on almost straight, the layer ends square to the true surface
+        let across = if own.dot(other).abs() > SAME_FACE { s.along(h).cross(moves[0].plus(moves[1]).times(l.side)).unit() }
+            else if s.bulge(h) > 0.0 { other } else { other.times(-1.0) }
+        let reach = l.depth
+        for m in moves { reach = reach.max(m.len()) }
+        // a round at a sharp edge that ends here is cut at a slant, so it reaches farther too
+        for tip in [h, after(h)] { for k in s.fan(tip) {
+            let lean = s.along(k).dot(across).abs()
+            if l.is_arc(k) && lean > LEAST_LEAN { reach = reach.max(l.depth / lean) }
+        } }
+        ends.push(LayerEnd { from, to, across, reach })
+        boxes.push(Bounds.of([from, to]))
+    }
+    LayerRuler { solid: s.clone(), kept: l.kept.clone(), tree: s.tree(0.0), ends, end_tree: BoxTree.new(move boxes) }
+}
+
+/// Looks no farther than `most`
+fn LayerRuler.gap(r: LayerRuler, p: V3, most: f64, mut stack: Vec<u64>, mut found: Vec<u64>) -> LayerGap {
+    let s = r.solid
+    found.clear()
+    r.tree.collect(Bounds { low: p, high: p }.grown(most), mut stack, mut found)
+    let out = LayerGap { covered: std.f64.INFINITY, bare: std.f64.INFINITY }
+    for t in found {
+        let d = point_gap2(p, s.corner(3 * t), s.corner(3 * t + 1), s.corner(3 * t + 2)).sqrt()
+        if r.kept[t] { out.covered = out.covered.min(d) } else { out.bare = out.bare.min(d) }
+    }
+    out
+}
+
+/// The corners of a solid and the middles of its triangles
+fn Solid.spots(s: Solid) -> Vec<V3> {
+    let out = s.points.clone()
+    for t in 0..s.triangle_count() { out.push(s.corner(3 * t).plus(s.corner(3 * t + 1)).plus(s.corner(3 * t + 2)).times(1.0 / 3.0)) }
+    out
+}
+
+/// Proves that every corner of a result that is not on the old surface lies at the right distance from it
+fn Layer.holds(l: Layer, made: Solid) fails { FeatureError } {
+    let slack = l.slack()
+    // smooth faces meet in a corner point that is a little farther away than their planes
+    let most = l.depth * 1.04 + slack
+    let ruler = l.ruler()
+    let stack: Vec<u64> = []
+    let found: Vec<u64> = []
+    for p in made.points {
+        let gap = ruler.gap(p, most, mut stack, mut found)
+        // the hollow may end anywhere on an open face
+        if gap.bare < 1e-5 { continue }
+        if gap.covered < l.depth - slack || gap.covered > most {
+            let edge = false
+            // facets beside the end lean a little, so they can be somewhat closer than the end itself
+            for e in ruler.ends { if edge_gap2(p, p, e.from, e.to).sqrt() <= 1.05 * gap.covered + slack { edge = true } }
+            if !edge { fail .TooLarge }
+        }
+    }
+}
+
+/// Proves that a layer without its solid lies where it should
+///
+/// Its surface is the surface of the solid, the far side at the full depth, or the end in line with the face
+/// beyond. A layer in the material may not come out of the solid unless it `may_leave` it
+fn Layer.stays(l: Layer, made: Solid, may_leave: bool) fails { FeatureError } {
+    let slack = l.slack()
+    let most = l.depth * 1.04 + slack
+    let ruler = l.ruler()
+    let reach = most
+    for e in ruler.ends { reach = reach.max(e.reach + slack) }
+    let material = l.solid.facets().weighed()
+    let stack: Vec<u64> = []
+    let found: Vec<u64> = []
+    let row: Vec<u64> = []
+    for p in made.spots() {
+        let gap = ruler.gap(p, reach, mut stack, mut found)
+        // the rounds at sharp edges reach a little into the solid, so that they overlap the slabs beside them
+        if gap.bare < 1e-5 || gap.covered <= l.lap + slack { continue }
+        if !may_leave && l.side < 0.0 && gap.covered.min(gap.bare) > slack && !material.encloses(p, mut stack) { fail .TooLarge }
+        let full = gap.covered >= l.depth - slack
+        let right = full && gap.covered <= most
+        row.clear()
+        ruler.end_tree.collect(Bounds { low: p, high: p }.grown(reach), mut stack, mut row)
+        let (beside, past) = (false, false)
+        for i in row {
+            let e = ruler.ends[i]
+            let away = edge_gap2(p, p, e.from, e.to).sqrt()
+            if away > e.reach + slack { continue }
+            let over = p.minus(e.from).dot(e.across)
+            // on the end itself, or beyond the covered face on this side of it
+            let first = away <= gap.covered + 1e-6
+            if over.abs() <= slack || full && first && over <= slack { beside = true }
+            else if first { past = true }
+        }
+        if !beside && (past || !right) { fail .TooLarge }
+    }
+}

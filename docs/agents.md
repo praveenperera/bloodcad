@@ -418,7 +418,7 @@ An error in one package stops every other build in the workspace, and a package 
 - Curves are flat facets within 0.01 mm, or [finer](recipes.md#finer-curves) if you ask. There are no STEP files.
 - `fillet` and `chamfer` refuse corners where edges of different sizes meet.
   [features.md](features.md) lists the limits of each feature. `blend` rounds the seam between any two solids, see [fields.md](fields.md#smooth-joins).
-- `shell` and `offset` refuse some parts, such as pipes with a slanted branch. `any_shell` and
+- `shell` and `offset` refuse some parts, such as pipes from a circle to a long oval. `any_shell` and
   `any_offset` build those on a grid and say how far off they are.
 - The checks only inspect geometry. They know nothing about strength or whether a fit works after
   printing. `check` prints the thinnest wall found by `cad.Solid.thinnest`, but does not judge it.
