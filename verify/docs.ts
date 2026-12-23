@@ -1,7 +1,9 @@
 // finds every Blood example of the guides in a file that the compiler builds, so that no guide shows a call that is gone
 import { readdirSync, readFileSync } from "node:fs";
 
-const PAGES = ["agents", "models", "features", "drawings", "inspect", "recipes", "printing", "text"];
+// scripts/test.sh compares joints.md with tests of its own, and parity.md shows pieces of verify/cases to contributors
+const ELSEWHERE = ["docs/joints.md", "docs/parity.md"];
+const PAGES = ["README.md", ...readdirSync("docs").filter(name => name.endsWith(".md")).map(name => `docs/${name}`)].filter(path => !ELSEWHERE.includes(path));
 const TESTS = "verify/docs";
 // complete programs of the guides
 // (scripts/test-guide.sh builds the one in agents.md, by doing what the page says)
@@ -53,15 +55,15 @@ if (import.meta.main) {
   const files = [...PROGRAMS, ...tests].map(path => linesOf(readFileSync(path, "utf8")));
   let shown = 0;
   const problems: string[] = [];
-  for (const name of PAGES) {
-    const text = readFileSync(`docs/${name}.md`, "utf8");
-    const page = name === "agents" ? withoutProgram(text) : text;
+  for (const path of PAGES) {
+    const text = readFileSync(path, "utf8");
+    const page = path === "docs/agents.md" ? withoutProgram(text) : text;
     shown += examplesOf(page).length;
-    problems.push(...missing(page, files).map(line => `docs/${name}.md:${line}: no file builds this example. Put it into ${TESTS}/${name}_tests.blood`));
+    problems.push(...missing(page, files).map(line => `${path}:${line}: no file builds this example. Put it into a test in ${TESTS}`));
   }
   if (problems.length > 0) {
     console.error(problems.join("\n"));
     process.exit(1);
   }
-  console.log(`ok: ${shown} examples of ${PAGES.length} guides are built`);
+  console.log(`ok: ${shown} examples of the guides are built`);
 }

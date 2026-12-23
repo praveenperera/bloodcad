@@ -1,0 +1,14 @@
+namespace doc_examples.fields
+
+test "a block gets a lattice inside" {
+    provide { std.tasks.PoolTasks } {
+        // a block filled with a gyroid of 1.2 mm walls, inside of a solid wall
+        let part = cad.box(40.0, 40.0, 40.0)?
+        let gyroid = cad.Implicit.lattice(.Gyroid, cad.Graded.constant(12.0)?, cad.LatticeWall.mm(1.2)?)?
+        let light = part.infilled(gyroid, 1.2, cad.Sampling.cell(0.5)?)?
+        // inside of the wall of 1.2 mm, the lattice takes between a tenth and a half
+        let core = 37.6 * 37.6 * 37.6
+        let filled = (light.volume() - (64000.0 - core)) / core
+        assert (light.bounds().size().x - 40.0).abs() < 0.02 && filled > 0.1 && filled < 0.5
+    }
+}

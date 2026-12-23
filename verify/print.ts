@@ -31,7 +31,8 @@ const bodies = new Map(source.parts.map((part): [string, Known[]] => {
     if (body.assembled_mesh) {
       const [got, want] = [readStl(join(dirname(partsPath), body.assembled_mesh)), placed(stl, part.assembly_transform)];
       const corners = (mesh: Mesh) => mesh.triangles.flatMap((t) => t.flatMap((i) => mesh.points[i]));
-      check(same(corners(got), corners(want), 1e-4), `${body.assembled_mesh} is ${body.mesh} in its place in the finished object`);
+      // the file rounds to single precision, which is 0.0001 mm at 1 m from the origin
+      check(same(corners(got), corners(want).map(Math.fround), 1e-4), `${body.assembled_mesh} is ${body.mesh} in its place in the finished object`);
     }
     return { ...body, key: list.length === 1 ? part.id : `${part.id}.${body.id}`, stl };
   })];

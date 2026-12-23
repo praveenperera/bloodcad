@@ -1,15 +1,15 @@
 namespace facts
 
-/// What was asked for beside what the file has, a line for each, and how many are wrong
-struct Facts { text: str, wrong: u64 }
+/// Prints what the file has beside what was asked for, and counts what is wrong
+struct Facts { wrong: u64 }
 
 /// Compares a size in mm, an angle in degrees or a count with the number that was asked for
 ///
-/// Facets take up to 0.02 mm from a round part
-fn Facts.expect(mut f: Facts, what: str, found: f64, wanted: f64, within: f64 = 0.02) {
+/// Facets take up to 0.02 mm from a round part. The line comes out at once, so it stays when a later step fails
+fn Facts.expect(mut f: Facts, what: str, found: f64, wanted: f64, within: f64 = 0.02) needs { std.sys.Stdio } fails { std.sys.IoError } {
     let good = (found - wanted).abs() <= within
     if !good { f.wrong += 1 }
-    f.text.push("${if good { "ok  " } else { "FAIL" }} $what: ${std.text.fmt_f64_fixed(found, 3)}, asked for $wanted\n")
+    std.sys.Stdio.write_out("${if good { "ok  " } else { "FAIL" }} $what: ${std.text.fmt_f64_fixed(found, 3)}, asked for ${std.text.fmt_f64_fixed(wanted, 3)}\n")?
 }
 
 /// The solid in an STL file
@@ -35,38 +35,45 @@ fn place(faces: cad.Topology, facing: cad.Direction, a: cad.V3, b: cad.V3) -> f6
     faces.find_face(cad.face_finder().flat().facing(facing).within(a, b))?.center().dot(facing.vector())
 }
 
+/// Every face that a search finds, which may be none
+fn listed(move found: cad.Found<cad.Face>) -> Vec<cad.Face> fails { cad.InspectError } {
+    if found is .None { [] } else { found.all()? }
+}
+
 /// What is asked of `examples/bracket`: a wall plate of 50 mm and a shelf of 40 mm. Write those of your own part here
-fn measured(part: cad.Solid) -> Facts fails { cad.ShapeError, cad.InspectError } {
-    let f = Facts { text: "", wrong: 0 }
+///
+/// Returns how many numbers are wrong. A single face that is not there ends the comparison
+fn measured(part: cad.Solid) -> u64 needs { std.sys.Stdio } fails { std.sys.IoError, cad.ShapeError, cad.InspectError } {
+    let f = Facts { wrong: 0 }
     let size = part.bounds().size()
-    f.expect("depth of the shelf", size.x, 40.0)
-    f.expect("height", size.y, 50.0)
-    f.expect("width", size.z, 30.0)
+    f.expect("depth of the shelf", size.x, 40.0)?
+    f.expect("height", size.y, 50.0)?
+    f.expect("width", size.z, 30.0)?
 
     let faces = part.topology()?
-    let holes = faces.find_faces(cad.face_finder().cylinder().with_radius(2.25))?.all()?
-    f.expect("screw holes of 4.5 mm", holes.len().to_f64(), 2.0, 0.0)
+    let holes = listed(faces.find_faces(cad.face_finder().cylinder().with_radius(2.25))?)?
+    f.expect("screw holes of 4.5 mm", holes.len().to_f64(), 2.0, 0.0)?
     for hole in holes {
         // the point `through` may lie anywhere along the axis, here along x
-        if hole.kind() is .Cylinder { axis, hollow: true, .. } { f.expect("  from the side of the plate", axis.through.z, 15.0) }
+        if hole.kind() is .Cylinder { axis, hollow: true, .. } { f.expect("  from the side of the plate", axis.through.z, 15.0)? }
     }
-    let cones = faces.find_faces(cad.face_finder().cone())?.all()?
-    f.expect("countersinks", cones.len().to_f64(), 2.0, 0.0)
+    let cones = listed(faces.find_faces(cad.face_finder().cone())?)?
+    f.expect("countersinks", cones.len().to_f64(), 2.0, 0.0)?
     for cone in cones {
         // a screw head of 90 degrees is 45 degrees from the axis on each side
-        if cone.kind() is .Cone { degrees, hollow: true, .. } { f.expect("  whole angle", 2.0 * degrees, 90.0) }
+        if cone.kind() is .Cone { degrees, hollow: true, .. } { f.expect("  whole angle", 2.0 * degrees, 90.0)? }
     }
     // the only round face in the corner between plate and shelf
     let corner = faces.find_face(cad.face_finder().cylinder().within(cad.v3(4.0, 4.0, -1.0), cad.v3(12.0, 12.0, 31.0)))?
-    if corner.kind() is .Cylinder { radius, .. } { f.expect("radius of the inner corner", radius, 6.0) }
+    if corner.kind() is .Cylinder { radius, .. } { f.expect("radius of the inner corner", radius, 6.0)? }
 
-    f.expect("thickness of the plate", material(part, cad.v3(-1.0, 31.0, 15.0), cad.v3(9.0, 31.0, 15.0))?, 5.0)
-    f.expect("top of the shelf", place(faces, cad.Y_AXIS, cad.v3(10.0, 4.0, -1.0), cad.v3(41.0, 6.0, 31.0))?, 5.0)
+    f.expect("thickness of the plate", material(part, cad.v3(-1.0, 31.0, 15.0), cad.v3(9.0, 31.0, 15.0))?, 5.0)?
+    f.expect("top of the shelf", place(faces, cad.Y_AXIS, cad.v3(10.0, 4.0, -1.0), cad.v3(41.0, 6.0, 31.0))?, 5.0)?
 
     // the other part may come from a file of its own. Here it is a screw of 4 mm in the lower hole
     let screw = cad.cylinder(2.0, 8.0, .{ at: cad.v3(-4.0, 22.0, 15.0), axis: cad.X_AXIS })?
-    f.expect("room around a screw of 4 mm", cad.closest_points(part, screw).distance, 0.25)
-    f
+    f.expect("room around a screw of 4 mm", cad.closest_points(part, screw).distance, 0.25)?
+    f.wrong
 }
 
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs }
@@ -77,9 +84,7 @@ fails { std.sys.IoError, cad.ImportError, cad.ShapeError, cad.InspectError } {
         std.sys.Stdio.eprintln("usage: facts PART.stl")
         return 2
     }
-    let f = measured(load(paths[0])?)?
-    std.sys.Stdio.write_out(f.text)?
-    if f.wrong == 0 { 0 } else { 1 }
+    if measured(load(paths[0])?)? == 0 { 0 } else { 1 }
 }
 
 test "a pocket, a wall and a part of another size are measured" {
@@ -94,8 +99,21 @@ test "a pocket, a wall and a part of another size are measured" {
     assert (material(block, cad.v3(10.0, 10.0, -1.0), cad.v3(10.0, 10.0, 9.0))? - 3.0).abs() < 1e-4
     assert material(block, cad.v3(-1.0, -5.0, 8.0), cad.v3(21.0, -5.0, 8.0))? == 0.0
 
-    let f = Facts { text: "", wrong: 0 }
-    f.expect("floor", floor, 3.0)
-    f.expect("depth", top - floor, 7.5)
-    assert f.text == "ok   floor: 3.000, asked for 3\nFAIL depth: 7.000, asked for 7.5\n" && f.wrong == 1
+    provide { std.sys.Stdio.Capture } {
+        let f = Facts { wrong: 0 }
+        f.expect("floor", floor, 3.0)?
+        f.expect("depth", top - floor, 7.5)?
+        let text = std.sys.Stdio.CaptureControl.stdout_text()?
+        assert text == "ok   floor: 3.000, asked for 3.000\nFAIL depth: 7.000, asked for 7.500\n" && f.wrong == 1
+    }
+}
+
+test "a part without the holes and the corner still tells what else is wrong" {
+    provide { std.sys.Stdio.Capture } {
+        let ended = false
+        let _ = measured(cad.box(41.0, 50.0, 30.0)?) catch { cad.InspectError.NotFound => { ended = true; 0u64 }, _ => ? }
+        let text = std.sys.Stdio.CaptureControl.stdout_text()?
+        assert ended && text.starts_with("FAIL depth of the shelf: 41.000, asked for 40.000\nok   height: 50.000")
+        assert text.ends_with("FAIL screw holes of 4.5 mm: 0.000, asked for 2.000\nFAIL countersinks: 0.000, asked for 2.000\n")
+    }
 }
