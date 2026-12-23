@@ -55,12 +55,15 @@ fn folded_among(facets: [Facet], pair: [u64], shell: [u64], count: u64) -> Optio
         has_turned[shell[t]] = true
     }
     let sides = Sides.of(facets)
-    let found: Vec<u64> = []
+    let found: Vec<(u64, u64)> = []
     let (flat, close): (Vec<Places>, Vec<Places>) = ([Places.none() for _ in 0..count], [Places.none() for _ in 0..count])
-    for t in 0..facets.len() {
-        let own = shell[t]
-        sides.collect_opposite(facets[t], mut found)
-        for u in found {
+    let next: u64 = 0
+    while next < facets.len() {
+        let first = next
+        next = std.num.min(first + OPPOSITE_RUN, facets.len())
+        sides.collect_across(facets, first, next, mut found)
+        for (t, u) in found {
+            let own = shell[t]
             if u <= t || shell[u] != own || facets[t].normal.dot(facets[u].normal) > OPPOSITE { continue }
             let (a, b) = (facets[t], facets[u])
             let limit = a.deep.max(b.deep)
@@ -75,6 +78,10 @@ fn folded_among(facets: [Facet], pair: [u64], shell: [u64], count: u64) -> Optio
 
 /// Two faces count as back to back when the product of their directions is not above this, at 8 degrees
 const OPPOSITE: f64 = -0.99
+/// So many triangles in a row look for the ones that face them together. They mostly lie next to each other
+const OPPOSITE_RUN: u64 = 16
+/// A row with more triangles around it than this is too long or too bent to look together
+const MOST_OPPOSITE: u64 = 128
 
 /// A place where the wall between two surfaces of one body has no thickness, such as between a cavity and the outside
 ///
@@ -156,16 +163,52 @@ fn Facet.file_box(f: Facet) -> Bounds { Bounds.of(f.at).grown(f.deep) }
 /// How far a direction points along each axis, there and back
 fn axis_parts(n: V3) -> [f64; 6] { [n.x, -n.x, n.y, -n.y, n.z, -n.z] }
 
+/// The groups with triangles that can face the other way
+fn Facet.groups_across(f: Facet) -> [bool; 6] {
+    let parts = axis_parts(f.normal.times(-1.0))
+    let most: f64 = 0.0
+    for p in parts { most = most.max(p) }
+    // directions within 8 degrees differ by less than 0.15 along each axis, so no group with one is left out
+    let least = most - 0.3
+    [parts[0] >= least, parts[1] >= least, parts[2] >= least, parts[3] >= least, parts[4] >= least, parts[5] >= least]
+}
+
+/// Each of the triangles `from..to` with those that `collect_opposite` finds for it, in the same order
+fn Sides.collect_across(mut s: Sides, facets: [Facet], from: u64, to: u64, mut found: Vec<(u64, u64)>) {
+    found.clear()
+    let probes = [facets[t].file_box() for t in from..to]
+    let wanted = [facets[t].groups_across() for t in from..to]
+    let around: Vec<(u64, u64)> = []
+    for k in 0..6 {
+        let whole = Bounds.none()
+        for i in 0..probes.len() { if wanted[i][k] { whole = whole.join(probes[i]) } }
+        if whole.low.x > whole.high.x { continue }
+        s.near.clear()
+        s.trees[k].collect(whole, mut s.stack, mut s.near)
+        for i in s.near { around.push((k, i)) }
+    }
+    if around.len() > MOST_OPPOSITE {
+        let own: Vec<u64> = []
+        for t in from..to {
+            s.collect_opposite(facets[t], mut own)
+            for u in own { found.push((t, u)) }
+        }
+        return
+    }
+    for n in 0..probes.len() {
+        for (k, i) in around {
+            if wanted[n][k] && s.trees[k].boxes[i].touches(probes[n]) { found.push((from + n, s.numbers[k][i])) }
+        }
+    }
+}
+
 /// The triangles near this one that can face the other way
 fn Sides.collect_opposite(mut s: Sides, f: Facet, mut found: Vec<u64>) {
     found.clear()
     let probe = f.file_box()
-    let parts = axis_parts(f.normal.times(-1.0))
-    let most: f64 = 0.0
-    for p in parts { most = most.max(p) }
+    let wanted = f.groups_across()
     for k in 0..6 {
-        // directions within 8 degrees differ by less than 0.15 along each axis, so no group with one is left out
-        if parts[k] < most - 0.3 { continue }
+        if !wanted[k] { continue }
         s.near.clear()
         s.trees[k].collect(probe, mut s.stack, mut s.near)
         for i in s.near { found.push(s.numbers[k][i]) }
