@@ -180,6 +180,25 @@ test "export refuses parts in another order" {
     }
 }
 
+test "a fresh export forgets the parts of a starter, and keeps what somebody changed" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.tasks.PoolTasks, BuildBlocks } {
+        assert ran(["export", "spare=on", "--out", "out"])?.0 == 0
+        let (status, _, told) = ran(["export", "other=on", "--out", "out"])?
+        assert status == 1 && told.contains("export with --fresh, which replaces them all")
+        std.sys.Fs.write("out/pictures/parts/spare.png", [1, 2, 3])?
+        let (fresh, _, said) = ran(["export", "other=on", "--out", "out", "--fresh"])?
+        assert fresh == 0 && said.contains("removed out/parts/spare.stl\n") && said.contains("left over from an earlier run: out/pictures/parts/spare.png\n")
+        assert !std.sys.Fs.exists("out/parts/spare.stl")? && std.sys.Fs.read("out/pictures/parts/spare.png")? == [1, 2, 3]
+        assert !std.sys.Fs.read_text("out/part-order.json")?.contains("spare")
+        // the new order counts from now on
+        assert ran(["export", "other=on", "--out", "out"])?.0 == 0 && ran(["export", "spare=on", "--out", "out"])?.0 == 1
+        // a file of its own that somebody tuned still stops everything
+        std.sys.Fs.write("out/blocks.3mf", [4])?
+        assert ran(["export", "--out", "out", "--fresh"])?.0 == 1 && std.sys.Fs.read("out/blocks.3mf")? == [4]
+        assert ran(["check", "--fresh"])?.0 == 2
+    }
+}
+
 test "a part at the end may go, but no other one takes its place" {
     provide { std.sys.MemFs, std.sys.Stdio.Capture, std.tasks.PoolTasks, BuildBlocks } {
         assert ran(["export", "spare=on", "--out", "out"])?.0 == 0

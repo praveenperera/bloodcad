@@ -58,9 +58,14 @@ fn from_threemf(s: cad.Solid) -> cad.Solid fails { cad.ImportError, cad.ShapeErr
 fn solids_of(part: str) -> Vec<(str, cad.Solid)> needs { std.sys.Fs, std.tasks.Tasks }
 fails {
     std.sys.IoError, cad.ShapeError, cad.DrawingError, cad.DetailError, cad.FeatureError, cad.GearError, cad.JointError, cad.LapError,
-    cad.FontError, cad.TextError, cad.ImplicitError, cad.ImportError, cad.InspectError, cad.FreeformError, bassinet.DesignError
+    cad.FontError, cad.TextError, cad.ImplicitError, cad.ImportError, cad.InspectError, cad.FreeformError, kit.Problems, kit.Error
 } {
-    if part == "bassinet" { return [(p.id.name(), p.mesh.clone()) for p in bassinet.Design.new(bassinet.Dimensions.standard(), cad.Tolerance.new(0.02, 4.0)?)?.parts()] }
+    if part == "bassinet" {
+        let made = provide { bassinet.Build } { kit.make<bassinet.Dimensions>([])? }
+        let parts: Vec<(str, cad.Solid)> = []
+        for p in made.parts() { parts.push((p.id.clone(), made.solid(p.id)?)) }
+        return parts
+    }
     let out: Vec<(str, cad.Solid)> = []
     for piece in ladder.build(part)? { for s in piece.solids { out.push((piece.name.clone(), s.clone())) } }
     out
@@ -71,7 +76,7 @@ fn compared(part: str) -> str needs { std.sys.Fs, std.tasks.Tasks }
 fails {
     std.sys.IoError, cad.StlError, cad.ImportError, cad.ShapeError, cad.InspectError, cad.DrawingError, cad.FeatureError,
     cad.DetailError, cad.GearError, cad.JointError, cad.LapError, cad.FontError, cad.TextError, cad.ImplicitError, cad.FreeformError,
-    bassinet.DesignError, print.Error
+    kit.Problems, kit.Error, print.Error
 } {
     let out = ""
     for (name, s) in solids_of(part)? {
@@ -91,7 +96,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs }
 fails {
     std.sys.IoError, cad.StlError, cad.ImportError, cad.ShapeError, cad.InspectError, cad.DrawingError, cad.FeatureError,
     cad.DetailError, cad.GearError, cad.JointError, cad.LapError, cad.FontError, cad.TextError, cad.ImplicitError, cad.FreeformError,
-    bassinet.DesignError, print.Error
+    kit.Problems, kit.Error, print.Error
 } {
     let args = std.os.args()
     if args.is_empty() || args.any({ a => a != "bassinet" && !ladder.parts().contains(a) }) {

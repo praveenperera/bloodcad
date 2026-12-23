@@ -181,9 +181,22 @@ fn blade() -> Vec<[f64; 9]> {
     nine(points, corners)
 }
 
+test "a sliver along a sharp edge that is open is no fold" {
+    // the sliver is 0.000037 mm high and rises at 31 degrees, so its far side is less than 0.00002 mm over the bottom
+    let points: Vec<[f64; 3]> = []
+    for y in [0.0f64, 5.0] { for p in [(0.0f64, 0.0f64), (10.0, 0.0), (10.0, 7.0), (0.0000317, 0.0000191)] { points.push([p.0, y, p.1]) } }
+    let corners: Vec<[u64; 3]> = [[0, 1, 2], [0, 2, 3], [6, 5, 4], [7, 6, 4]]
+    for i in 0..4u64 {
+        let j = (i + 1) % 4
+        corners.push([j, i, i + 4])
+        corners.push([j, i + 4, j + 4])
+    }
+    provide { std.tasks.Tasks.Deterministic } { assert Mesh.parse(file(nine(points, corners)))?.report().is_clean() }
+}
+
 test "a plate thinner than a file can show is a fold, also when no neighbors fold" {
     provide { std.tasks.Tasks.Deterministic } {
-        for lean in [0.0f64, 0.00003] { for (thin, is_folded) in [(0.000015f64, true), (0.0001, false)] {
+        for lean in [0.0f64, 0.00003, 0.003] { for (thin, is_folded) in [(0.000015f64, true), (0.0001, false)] {
             let r = Mesh.parse(file(plate(thin, lean)))?.report()
             assert r.bad_edges == 0 && r.crossing == 0 && (r.folded > 0) == is_folded
         } }

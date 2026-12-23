@@ -1,0 +1,244 @@
+namespace check
+
+/// A mesh of a 3MF file at its place on the bed, in mm, three points for each triangle
+struct Placement { name: str, object: str, points: Vec<Point> }
+
+/// Why a file cannot be measured, in words for the person who named it
+struct BadModel { why: str }
+fn bad_model(why: str) -> BadModel { BadModel { why: why.clone() } }
+
+/// Most bytes of a file, also after it is unpacked
+const LARGEST: u64 = 1_500_000_000
+/// Most components inside each other
+const DEEPEST: u64 = 40
+/// Extensions that a file may require, as the first two carry no shape and the last is read
+const KNOWN: [str; 3] = [
+    "http://schemas.microsoft.com/3dmanufacturing/core/2015/02",
+    "http://schemas.microsoft.com/3dmanufacturing/material/2015/02",
+    "http://schemas.microsoft.com/3dmanufacturing/production/2015/06",
+]
+
+/// Where something lies: the images of the three axes, and of the origin
+@derive(Copy) struct Place { x: Point, y: Point, z: Point, at: Point }
+const AS_IT_IS: Place = Place { x: Point { x: 1.0, y: 0.0, z: 0.0 }, y: Point { x: 0.0, y: 1.0, z: 0.0 }, z: Point { x: 0.0, y: 0.0, z: 1.0 }, at: ORIGIN }
+
+fn Place.way(m: Place, p: Point) -> Point { m.x.times(p.x).along(m.y, p.y).along(m.z, p.z) }
+fn Place.point(m: Place, p: Point) -> Point { m.way(p).plus(m.at) }
+/// First this place, then the other one
+fn Place.then(m: Place, n: Place) -> Place { Place { x: n.way(m.x), y: n.way(m.y), z: n.way(m.z), at: n.point(m.at) } }
+/// The way back, for a place that only turns and moves
+fn Place.back(m: Place) -> Place {
+    let r = Place { x: Point { x: m.x.x, y: m.y.x, z: m.z.x }, y: Point { x: m.x.y, y: m.y.y, z: m.z.y }, z: Point { x: m.x.z, y: m.y.z, z: m.z.z }, at: ORIGIN }
+    r.at = r.way(m.at).times(-1.0)
+    r
+}
+
+/// An object of the file, which has a mesh or other objects
+struct Object { name: str, solid: bool, points: Vec<Point>, corners: Vec<u64>, inside: Vec<Reference> }
+struct Reference { file: str, id: u64, place: Place }
+
+/// The names that slicers keep beside the model, and the meshes that are no material, such as supports. A mesh is
+/// known by its object and its own number
+struct Labels { objects: Map<u64, str>, meshes: Map<(u64, u64), str>, other: Set<(u64, u64)> }
+
+struct Archive { zip: zip.Archive, options: zip.Options }
+
+/// Reads the placed meshes of a 3MF file with code of its own, apart from that of `files`
+fn read_threemf(data: [u8]) -> Vec<Placement> fails { BadModel } {
+    let options = zip.Options { max_archive_bytes: LARGEST, max_entry_bytes: LARGEST, max_inflated_bytes: LARGEST, max_inflate_bytes: LARGEST }
+    let archive = Archive { zip: try { zip.Archive.from_bytes_with(data, options)? } catch { _ => fail bad_model("this is no 3MF file, or it is cut short") }, options }
+    let start = archive.start()?
+    let objects: Map<(str, u64), Object> = Map.new()
+    let items: Vec<Reference> = []
+    let (waiting, seen): (Vec<str>, Set<str>) = ([start.clone()], Set.new())
+    while waiting.try_pop() is .Some(path) {
+        if !seen.insert(path.clone()) { continue }
+        let .Some(text) = archive.file(path)? else { fail bad_model("the 3MF file has no $path inside, which it names") }
+        let of = read_model(text, path, mut objects)?
+        for r in of { waiting.push(r.file.clone()); if path == start { items.push(r.clone()) } }
+    }
+    // the objects that belong to another file of the archive
+    let labels = if archive.file("Metadata/model_settings.config")? is .Some(text) { read_labels(text)? } else { Labels { objects: Map.new(), meshes: Map.new(), other: Set.new() } }
+    let out: Vec<Placement> = []
+    for i in items { if i.id > 0 { place_object(objects, i, AS_IT_IS, labels, i.id, "", 0, mut out)? } }
+    if out.is_empty() { fail bad_model("the 3MF file places no mesh") }
+    out
+}
+
+/// A file in the archive, whose names do not tell capitals from small letters
+fn Archive.file(a: Archive, path: str) -> Option<Vec<u8>> fails { BadModel } {
+    let entries = a.zip.entries()
+    for i in 0..entries.len() {
+        if std.text.eq_ignore_ascii_case(entries[i].path, path) { return .Some(try { a.zip.bytes_at(i, a.options)? } catch { _ => fail bad_model("$path in the 3MF file is damaged") }) }
+    }
+    .None
+}
+
+/// The path of the main model, which the list of relationships names
+fn Archive.start(a: Archive) -> str fails { BadModel } {
+    if a.file("_rels/.rels")? is .Some(text) {
+        let w = Tags.new(text)
+        while w.next()? is .Some(t) {
+            if t.closes { continue }
+            if (w.text(t.token, "Type") ?? "").ends_with("/3dmodel") && w.text(t.token, "Target") is .Some(path) { return inner_path(path) }
+        }
+    }
+    "3D/3dmodel.model"
+}
+
+/// Paths in a package begin with a slash, and names in its archive do not
+fn inner_path(path: str) -> str { if path.starts_with("/") { path[1..path.len()].clone() } else { path.clone() } }
+
+/// Walks the elements of an XML file. `open` has the names of those around the last one, itself included
+struct Tags { scanner: xml.Scanner, open: Vec<str>, empty: bool }
+@derive(Copy) struct Tag { token: xml.Token, closes: bool }
+
+fn Tags.new(data: [u8]) -> Tags {
+    let scanner = xml.Scanner.new()
+    scanner.push(data)
+    scanner.finish()
+    Tags { scanner, open: [], empty: false }
+}
+
+fn Tags.next(mut w: Tags) -> Option<Tag> fails { BadModel } {
+    if w.empty { w.empty = false; w.open.truncate(w.open.len() - 1) }
+    loop {
+        let step = try { w.scanner.next()? } catch { _ => fail bad_model("the XML inside of the 3MF file is broken") }
+        let .Token(t) = step else {
+            if !w.open.is_empty() { fail bad_model("the XML inside of the 3MF file is cut short") }
+            return .None
+        }
+        match t.kind {
+            .StartTag | .EmptyTag => {
+                w.open.push(std.text.from_utf8_slice(t.local(w.scanner.buffer())) ?? "")
+                w.empty = t.kind == xml.TokenKind.EmptyTag
+                return .Some(Tag { token: t, closes: false })
+            }
+            .EndTag => {
+                if w.open.is_empty() { fail bad_model("the XML inside of the 3MF file is broken") }
+                w.open.truncate(w.open.len() - 1)
+                return .Some(Tag { token: t, closes: true })
+            }
+            _ => {}
+        }
+    }
+}
+
+fn Tags.within(w: Tags, outer: str, name: str) -> bool { let n = w.open.len(); n >= 2 && w.open[n - 1] == name && w.open[n - 2] == outer }
+
+fn Tags.text(w: Tags, t: xml.Token, name: str) -> Option<str> {
+    match t.attr_qualified(w.scanner.buffer(), name) { .Some(a) => .Some(a.value(w.scanner.buffer())), .None => .None }
+}
+
+fn Tags.number(w: Tags, t: xml.Token, name: str) -> f64 fails { BadModel } {
+    let .Some(text) = w.text(t, name) else { fail bad_model("the 3MF file has a `${w.open[w.open.len() - 1]}` without `$name`") }
+    number_of(text)?
+}
+
+fn number_of(text: str) -> f64 fails { BadModel } {
+    let x = try { std.num.parse_f64(text.trim())? } catch { std.Malformed { .. } => fail bad_model("the 3MF file has `$text` where a number should be") }
+    if !std.f64.is_finite(x) { fail bad_model("the 3MF file has a number that is not finite") }
+    x
+}
+
+fn Tags.whole(w: Tags, t: xml.Token, name: str) -> u64 fails { BadModel } {
+    let x = w.number(t, name)?
+    if !(x >= 0.0 && x <= 4e9 && x == std.f64.floor(x)) { fail bad_model("the 3MF file has `$x` where a whole number should be") }
+    x.to_u64()
+}
+
+fn Tags.place(w: Tags, t: xml.Token, scale: f64) -> Place fails { BadModel } {
+    let .Some(text) = w.text(t, "transform") else { return AS_IT_IS }
+    let n: Vec<f64> = []
+    for word in std.text.split_whitespace(text) { n.push(number_of(word)?) }
+    if n.len() != 12 { fail bad_model("the 3MF file has a transform without 12 numbers") }
+    Place { x: Point { x: n[0], y: n[1], z: n[2] }, y: Point { x: n[3], y: n[4], z: n[5] }, z: Point { x: n[6], y: n[7], z: n[8] }, at: Point { x: n[9] * scale, y: n[10] * scale, z: n[11] * scale } }
+}
+
+/// Reads one model file into `objects`. Returns the items of its build, and with the number 0 the files that its
+/// components are in
+fn read_model(data: [u8], path: str, mut objects: Map<(str, u64), Object>) -> Vec<Reference> fails { BadModel } {
+    let w = Tags.new(data)
+    let items: Vec<Reference> = []
+    let scale: f64 = 1.0
+    let id: u64 = 0
+    let object = Object { name: "", solid: true, points: [], corners: [], inside: [] }
+    let found = false
+    while w.next()? is .Some(tag) {
+        let t = tag.token
+        if tag.closes {
+            // the element is gone from the list, so an object closed when only its parents are left
+            if id > 0 && w.open.len() == 2 {
+                for c in object.corners { if c >= object.points.len() { fail bad_model("the 3MF file has a triangle with a corner that is not there") } }
+                objects.insert((path.clone(), id), Object { name: object.name.clone(), solid: object.solid, points: object.points.clone(), corners: object.corners.clone(), inside: object.inside.clone() })
+                id = 0
+            }
+            continue
+        }
+        if w.open.len() == 1 {
+            if w.open[0] != "model" { fail bad_model("$path in the 3MF file is no model") }
+            found = true
+            for prefix in std.text.split_whitespace(w.text(t, "requiredextensions") ?? "") {
+                let space = w.text(t, "xmlns:$prefix") ?? ""
+                if !one_of(KNOWN, space) { fail bad_model("the 3MF file needs `$space`, which would lose part of its shape here") }
+            }
+            let unit = w.text(t, "unit") ?? "millimeter"
+            scale = match unit { "micron" => 0.001, "millimeter" => 1.0, "centimeter" => 10.0, "inch" => 25.4, "foot" => 304.8, "meter" => 1000.0, _ => fail bad_model("the 3MF file has the unknown unit $unit") }
+        } else if w.within("triangles", "triangle") {
+            for key in ["v1", "v2", "v3"] { object.corners.push(w.whole(t, key)?) }
+        } else if w.within("vertices", "vertex") {
+            object.points.push(Point { x: scale * w.number(t, "x")?, y: scale * w.number(t, "y")?, z: scale * w.number(t, "z")? })
+        } else if w.within("resources", "object") {
+            id = w.whole(t, "id")?
+            object = Object { name: (w.text(t, "name") ?? "").trim(), solid: (w.text(t, "type") ?? "model") == "model", points: [], corners: [], inside: [] }
+        } else if w.within("components", "component") || w.within("build", "item") {
+            // another file in the archive has a prefix of its own in front of the word
+            let file = match t.attr(w.scanner.buffer(), "path") { .Some(a) => inner_path(a.value(w.scanner.buffer())), .None => path.clone() }
+            let r = Reference { file, id: w.whole(t, "objectid")?, place: w.place(t, scale)? }
+            if id > 0 { items.push(Reference { file: r.file.clone(), id: 0, place: AS_IT_IS }); object.inside.push(r) } else { items.push(r) }
+        }
+    }
+    if !found { fail bad_model("$path in the 3MF file is empty") }
+    items
+}
+
+fn read_labels(data: [u8]) -> Labels fails { BadModel } {
+    let out = Labels { objects: Map.new(), meshes: Map.new(), other: Set.new() }
+    let w = Tags.new(data)
+    let (object, part): (u64, u64) = (0, 0)
+    while w.next()? is .Some(tag) {
+        let t = tag.token
+        if tag.closes { continue }
+        if w.within("config", "object") { object = w.whole(t, "id")? }
+        else if w.within("object", "part") {
+            part = w.whole(t, "id")?
+            if (w.text(t, "subtype") ?? "normal_part") != "normal_part" { out.other.insert((object, part)) }
+        } else if (w.text(t, "key") ?? "") == "name" && w.text(t, "value") is .Some(name) {
+            if w.within("object", "metadata") { out.objects.insert(object, name.trim()) }
+            if w.within("part", "metadata") { out.meshes.insert((object, part), name.trim()) }
+        }
+    }
+    out
+}
+
+/// Puts an object and all in it at its place. `top` is the object of the build that it belongs to
+fn place_object(objects: Map<(str, u64), Object>, r: Reference, around: Place, labels: Labels, top: u64, outer: str, depth: u64, mut out: Vec<Placement>) fails { BadModel } {
+    if depth == DEEPEST { fail bad_model("the 3MF file has objects that contain themselves") }
+    let .Some(o) = objects.get_view((r.file.clone(), r.id)) else { fail bad_model("the 3MF file places an object ${r.id} that is not there") }
+    let at = r.place.then(around)
+    let whole = labels.objects.lookup(top) ?? ""
+    let group = if depth > 0 { outer.clone() } else if o.name.is_empty() { whole.clone() } else { o.name.clone() }
+    for i in o.inside { place_object(objects, i, at, labels, top, group, depth + 1, mut out)? }
+    if !o.solid || o.corners.is_empty() || labels.other.contains((top, r.id)) { return }
+    let points: Vec<Point> = []
+    let mirrored = at.x.cross(at.y).dot(at.z) < 0.0
+    for k in 0..(o.corners.len() / 3) {
+        let (a, b, c) = (at.point(o.points[o.corners[3 * k]]), at.point(o.points[o.corners[3 * k + 1]]), at.point(o.points[o.corners[3 * k + 2]]))
+        points.push(a)
+        points.push(if mirrored { c } else { b })
+        points.push(if mirrored { b } else { c })
+    }
+    let own = labels.meshes.lookup((top, r.id)) ?? ""
+    let name = if !o.name.is_empty() { o.name.clone() } else if !own.is_empty() { own } else if depth == 0 { whole } else { "" }
+    out.push(Placement { name, object: outer.clone(), points })
+}

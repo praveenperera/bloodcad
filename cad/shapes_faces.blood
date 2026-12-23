@@ -74,13 +74,24 @@ fn Solid.unknown_like(s: Solid, triangles: [u64]) -> Surface {
 
 /// Fewer facets in a row than this are flat faces, and more of them are a curve
 const CURVED_LEAST: u64 = 4
+/// Facets that are narrower, or lean less from one side to the other, than this many times the rounding of the file do not count
+const FACET_LEAST: f64 = 20.0
 
 /// The group of each free patch that is a facet of an unknown curve, named by its largest patch. Others have the number of
 /// patches
 fn Solid.curved_groups(s: Solid, net: ShapeNet, free: [bool]) -> Vec<u64> {
     let none = net.patches.len()
     let parent: Vec<u64> = Vec.from_fn<u64>(none) { i => i }
-    let size: Vec<u64> = Vec.filled(none, 1u64)
+    // rounding turns a sliver any way, so slivers beside a flat side make no curve of it
+    let size: Vec<u64> = [if p.area < FACET_LEAST * net.noise * p.box.size().len() { 0 } else { 1 } for p in net.patches]
+    // it can also break one flat side into several, which are a single step of a curve at most
+    for b in net.bends {
+        if !free[b.a] || !free[b.b] || b.turn * net.breadth(s.points, b.a, b).min(net.breadth(s.points, b.b, b)) > FACET_LEAST * net.noise { continue }
+        let (x, y) = (root_of(parent, b.a), root_of(parent, b.b))
+        if x == y { continue }
+        parent[y] = x
+        size[x] = std.num.max(size[x], size[y])
+    }
     for b in net.bends {
         if !free[b.a] || !free[b.b] { continue }
         // a turn of exactly the limit comes out a little more after rounding in a file

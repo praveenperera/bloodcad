@@ -6,8 +6,9 @@ Package {
     deps: [
         Dep { name: "cad", source: .Path { path: "../../cad" }, caps: [.Scheduler] }
         Dep { name: "files", source: .Path { path: "../../files" } }
+        Dep { name: "kit", source: .Path { path: "../../kit" }, caps: [.Fs, .Stdio, .Env, .Scheduler] }
         Dep { name: "print", source: .Path { path: "../../print" } }
-        Dep { name: "bassinet", source: .Path { path: "../../examples/bassinet" } }
+        Dep { name: "bassinet", source: .Path { path: "../../examples/bassinet" }, caps: [.Fs, .Stdio, .Env, .Scheduler] }
         Dep { name: "ladder", source: .Path { path: "../../models/ladder" }, caps: [.Scheduler] }
     ]
 }

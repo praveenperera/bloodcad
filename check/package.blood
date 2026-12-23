@@ -1,7 +1,8 @@
-/// `check`: checks and compares STL files. Shares no code with `cad` on purpose
+/// `check`: checks and compares STL files, and measures printed parts. Shares no code with `cad` on purpose
 Package {
     name: "check"
     version: "0.1.0"
     entry: "check.main"
     caps: [.Fs, .Stdio, .Env, .Scheduler]
+    deps: [Dep { name: "xml", source: .Blood }, Dep { name: "zip", source: .Blood }]
 }

@@ -10,6 +10,8 @@ blood build view.main --release -o build/view
 build/view bracket.stl -o bracket.png
 ```
 
+In a folder of your own designs, `./bloodcad.sh view bracket.stl -o bracket.png` does the same.
+
 `-o` makes the folder of the picture if it is not there.
 
 ![A tray from four views, two of them cut open](pictures/tray.png)
@@ -105,7 +107,7 @@ With `--plate 1`, you see that plate's parts on the bed, plus warnings if any ha
 off the bed, float above it, or extend below it. Multi-body parts are treated as a whole here:
 
 ```sh
-build/view out/bassinet-170 --plate 2 --overhangs -o plate.png
+build/view out/bassinet --plate 2 --overhangs -o plate.png
 ```
 
 ## Mistakes

@@ -18,6 +18,15 @@ const MARK: str = "made-by-print"
     pub unchanged: Vec<str>,
     /// Files of an earlier run that this one no longer has. They stay in the folder
     pub leftover: Vec<str>,
+    /// Files of an earlier run that this one no longer has and took away, with `Leftovers.Remove`
+    pub removed: Vec<str>,
+}
+
+/// What `save` does with files of an earlier run that the new one no longer has
+@derive(Copy, Eq, std.Show) pub enum Leftovers {
+    Keep
+    /// Takes away those that nobody changed since. A changed one stays, since it may be somebody's work
+    Remove
 }
 
 struct Change { path: str, place: u64, old: Option<str> }
@@ -26,9 +35,9 @@ struct Change { path: str, place: u64, old: Option<str> }
 ///
 /// A file that changed since `save` wrote it may be somebody's work, such as a project saved by a slicer.
 /// `save` then refuses with `NotOurs` before it writes anything, and also for a file that it never wrote
-pub fn save(folder: str, files: [File]) -> Saved needs { std.sys.Fs } fails { Error } {
+pub fn save(folder: str, files: [File], leftovers: Leftovers = .Keep) -> Saved needs { std.sys.Fs } fails { Error } {
     let record = read_record(folder)?
-    let saved = Saved { written: [], unchanged: [], leftover: [] }
+    let saved = Saved { written: [], unchanged: [], leftover: [], removed: [] }
     let changes: Vec<Change> = []
     let during: Vec<Entry> = []
     let after: Vec<Entry> = []
@@ -51,8 +60,16 @@ pub fn save(folder: str, files: [File]) -> Saved needs { std.sys.Fs } fails { Er
     }
     for e in record.files {
         if [a.path.clone() for a in after].contains(e.path) { continue }
-        saved.leftover.push(e.path.clone())
         during.push(e.clone())
+        if leftovers == .Remove {
+            let now = current(folder, e.path)?
+            if now is .None { continue }
+            if now is .Some(there) && e.sha256.contains(there) {
+                saved.removed.push(e.path.clone())
+                continue
+            }
+        }
+        saved.leftover.push(e.path.clone())
         after.push(e.clone())
     }
     try {
@@ -62,6 +79,12 @@ pub fn save(folder: str, files: [File]) -> Saved needs { std.sys.Fs } fails { Er
         stage(folder, files, changes)?
         write_record(folder, during)?
         replace(folder, changes, record)?
+        // the list still has them here, so a run that stops now leaves nothing that a later one takes for foreign
+        for gone in saved.removed {
+            std.sys.Fs.remove("$folder/$gone") catch { std.sys.IoError { kind, .. } =>
+                fail problem(.FileSystem, "$folder/$gone", "the new files are there, but this old one could not be removed: ${why(kind)}. Run again")
+            }
+        }
         write_record(folder, after) catch { std.sys.IoError { kind, path } =>
             // the record from before the moves still counts the new files as written here
             fail problem(.FileSystem, path, "every file was written, but not the list of them: ${why(kind)}. Run again")
@@ -113,6 +136,8 @@ priv fn read_record(folder: str) -> Record needs { std.sys.Fs } fails { Error } 
         std.json.Bad { .. } => fail problem(.NotOurs, path, "it is broken, so it cannot tell which files may be replaced. Write to another folder")
     }
     if record.version != 1 { fail problem(.NotOurs, path, "a newer version wrote it. Write to another folder") }
+    // `save` can remove what is in this list, so a path that leads out of the folder must not get into it
+    for e in record.files { if !is_plain_path(e.path) { fail problem(.NotOurs, path, "it names \"${cut(e.path)}\", which this program never writes. Write to another folder") } }
     record
 }
 priv fn write_record(folder: str, entries: Vec<Entry>) needs { std.sys.Fs } fails { std.sys.IoError } {
