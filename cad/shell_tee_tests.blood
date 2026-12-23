@@ -58,3 +58,44 @@ test "a pipe tee is open at its three ends" {
     // no room is left in the bar
     assert declined(try hollow(s, 10.5)) == .Some(.TooLarge)
 }
+
+/// How much farther than the wall is thick the middle of a facet lies from the outside of a solid
+fn too_deep(outside: Solid, made: Solid, wall: f64) -> f64 {
+    let tree = outside.tree(0.0)
+    let stack: Vec<u64> = []
+    let found: Vec<u64> = []
+    let most: f64 = 0.0
+    for t in 0..made.triangle_count() {
+        let p = made.corner(3 * t).plus(made.corner(3 * t + 1)).plus(made.corner(3 * t + 2)).times(1.0 / 3.0)
+        found.clear()
+        tree.collect(Bounds { low: p, high: p }.grown(1.1 * wall), mut stack, mut found)
+        let gap = std.f64.INFINITY
+        for k in found { gap = gap.min(point_gap2(p, outside.corner(3 * k), outside.corner(3 * k + 1), outside.corner(3 * k + 2)).sqrt()) }
+        most = most.max(gap - wall)
+    }
+    most
+}
+
+/// Rounds the foot of a pipe tee, opens its three ends, and says what is wrong with the wall
+fn rounded_pipe(bar: f64, stem: f64, r: f64, wall: f64) -> str fails { ShapeError, FeatureError } {
+    let s = tee(bar, stem)?
+    let soft = fillet(s, s.edges_at([v3(stem, 0.0, -bar)])?, r)?
+    let made = shell(soft, soft.faces_at([v3(-30.0, 0.0, 0.0), v3(30.0, 0.0, 0.0), v3(0.0, 0.0, -40.0)])?, wall)?
+    // the inside is a thinner tee with a wider round at its foot
+    let room = union(cylinder(bar - wall, 60.0, .{ centered: true, axis: X_AXIS })?, cylinder(stem - wall, 40.0, .{ at: v3(0.0, 0.0, -40.0) })?)?.volume()
+        + round_at_crossing(bar - wall, stem - wall, r + wall)
+    let off = (soft.volume() - made.volume() - room) / made.area()
+    let deepest = too_deep(soft, made, wall)
+    // the facets of the round grow with its radius, and those of the outside count too
+    let flat = Tolerance.standard().chord * (1.0 + (r + wall) / r)
+    // a bubble in the wall would be a second shell
+    let whole = sound(made) && made.shell_count() == 1 && made.euler() == -2 && (try made.to_stl()) is .Ok(_)
+    if whole && off.abs() < 0.004 && deepest < flat { "" } else { "| $bar $stem $r $wall: ${made.shell_count()} shells, off by $off and $deepest" }
+}
+
+test "a pipe tee with a rounded foot keeps an even wall" {
+    let out = rounded_pipe(10.0, 6.0, 2.0, 1.2)?
+    out.push(rounded_pipe(20.0, 5.0, 1.0, 0.8)?)
+    out.push(rounded_pipe(12.0, 4.0, 1.0, 2.0)?)
+    assert out == ""
+}

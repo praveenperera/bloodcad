@@ -207,16 +207,21 @@ between flat faces, around the rim of a rod or hole, and at a corner of a block.
 rounded edges and a 2 mm wall has its inside exactly in place, and the wall is 1.995 mm in the
 middle of its facets.
 
+Behind a round in an inner corner the facets grow with the radius. A 1.2 mm wall behind a 2 mm round
+has its inside at 3.2 mm, so its facets stray 1.6 times as far, up to 0.016 mm.
+
 Other round faces have no simple surface, such as the round where two rods cross or anything
 read from a file. A step that starts there follows the facets, so the errors add up: 0.01 mm for
 each step. To stay within 0.01 mm over two such steps, give both of them half of it:
 
 ```blood
-fn bowl() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
+fn pipe_tee() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
     let fine = cad.Tolerance.new(0.005, 8.0)?
-    let block = cad.box(100.0, 64.0, 28.0)?
-    let soft = cad.fillet(block, block.edges_at([cad.v3(0.0, 0.0, 14.0)])?, 4.0, fine)?
-    cad.shell(soft, soft.faces_at([cad.v3(50.0, 32.0, 28.0)])?, 2.0, fine)?
+    let bar = cad.cylinder(10.0, 60.0, .{ centered: true, axis: cad.X_AXIS, tolerance: fine })?
+    let tee = cad.union(bar, cad.cylinder(6.0, 40.0, .{ tolerance: fine })?)?
+    let soft = cad.fillet(tee, tee.edges_at([cad.v3(6.0, 0.0, 10.0)])?, 2.0, fine)?
+    let ends = soft.faces_at([cad.v3(-30.0, 0.0, 0.0), cad.v3(30.0, 0.0, 0.0), cad.v3(0.0, 0.0, 40.0)])?
+    cad.shell(soft, ends, 1.2, fine)?
 }
 ```
 

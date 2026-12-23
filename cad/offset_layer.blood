@@ -14,71 +14,118 @@ namespace cad
     Plate
 }
 
+/// A proven result, and whether a file can hold it
+struct Tidied { solid: Solid, for_file: bool }
+
 /// Builds the result, proves it, and tries again with another overlap when a Boolean leaves a fold
 ///
 /// How far the pieces of a layer reach into each other does not show in the result, but it decides
 /// which nearly equal places the Booleans have to tell apart
 fn Layer.made_into(l: Layer, what: LayerUse) -> Solid fails { FeatureError } {
-    let worst = FeatureError.Tangled
+    // whole, but no file can hold it. That is still right for one that touches itself along an edge
+    let whole: Option<Solid> = .None
     for lap in [1.0f64, 0.6, 1.4, 0.8] {
         let attempt = try l.with_lap(lap).made_once(what)
-        match attempt {
-            .Ok(made) => return made
-            .Err(e) => { if e != .Tangled { fail e }; worst = e }
-        }
+        if attempt is .Err(e) { if e == .Tangled { continue } }
+        let made = attempt?
+        if made.for_file { return made.solid }
+        if whole is .None { whole = .Some(made.solid) }
     }
-    fail worst
+    whole ?? fail .Tangled
 }
 
 fn Layer.with_lap(l: Layer, lap: f64) -> Layer {
     Layer { solid: l.solid.clone(), kept: l.kept.clone(), side: l.side, depth: l.depth, skin: l.skin * lap, lap: l.lap * lap, tolerance: l.tolerance }
 }
 
-fn Layer.made_once(l: Layer, what: LayerUse) -> Solid fails { FeatureError } {
+fn Layer.made_once(l: Layer, what: LayerUse) -> Tidied fails { FeatureError } {
     // only the result has to be free of folds, not the part of the layer that goes away
-    // the pieces of one wall are one face
-    let layer = join_checked(l.pieces()?)?.with_flush_faces_joined()
+    let layer = joined_parts(l.pieces()?)?
     let s = l.solid
     match what {
-        .Plate => core(try layer.settled())?.proven()?
-        .Around => core(try cut(layer, s))?.proven()?
+        .Plate => l.tidied(core(try added_up(layer)?.settled())?)?
+        .Around => l.tidied(core(try cut(added_up(layer)?, s))?)?
         .Wall => {
             // the hollow shows whether the wall has its thickness everywhere
-            let .Some(raw) = rest_of(try cut(s, layer))? else { fail .TooLarge }
-            let room = l.without_crumbs(raw)?
+            let room = l.without_crumbs(without_parts(s, layer)?)
             l.holds(room)?
             l.tidied(core(try cut(s, room))?)?
         }
         .Grown => {
-            let made = l.without_crumbs(core(try union(s, layer))?)?
+            let made = s.clone()
+            for part in layer { made = core(try union(made, part))? }
+            made = l.without_crumbs(made)
             l.holds(made)?
             l.tidied(made)?
         }
         .Shrunk => {
-            let .Some(raw) = rest_of(try cut(s, layer))? else { fail .TooLarge }
-            let made = l.without_crumbs(raw)?
+            let made = l.without_crumbs(without_parts(s, layer)?)
             l.holds(made)?
             l.tidied(made)?
         }
     }
 }
 
-/// What a cut leaves, or nothing. `tidied` proves it later
-fn rest_of(move r: Result<Solid, ShapeError>) -> Option<Solid> fails { FeatureError } {
-    if r is .Err(.Nothing) { return .None }
-    .Some(core(move r)?)
+/// Joins the pieces of a layer into as few parts as possible, most often one
+///
+/// Where two of them touch at a hair's breadth, a Boolean may refuse to join them. They stay apart then
+fn joined_parts(move row: Vec<Solid>) -> Vec<Solid> fails { FeatureError } {
+    // a second try starts at the second one, so that each meets its other neighbor
+    let start: u64 = 0
+    while row.len() > 1 {
+        let next: Vec<Solid> = [row[i].clone() for i in 0..start]
+        let i = start
+        while i < row.len() {
+            if i + 1 == row.len() { next.push(row[i].clone()); break }
+            let made = try union(row[i], row[i + 1])
+            if made is .Err(.Tangled) {
+                next.push(row[i].clone())
+                next.push(row[i + 1].clone())
+            } else { next.push(core(move made)?) }
+            i += 2
+        }
+        let joined = next.len() < row.len()
+        row = move next
+        if joined { start = 0; continue }
+        if start == 1 { break }
+        start = 1
+    }
+    // the pieces of one wall are one face
+    [part.with_flush_faces_joined() for part in row]
+}
+
+/// The parts as one solid
+fn added_up(parts: [Solid]) -> Solid fails { FeatureError } {
+    let sum = parts[0].clone()
+    for i in 1..parts.len() { sum = core(try union(sum, parts[i]))? }
+    sum
+}
+
+/// The solid without any of the parts. `tidied` proves it later
+fn without_parts(s: Solid, parts: [Solid]) -> Solid fails { FeatureError } {
+    let left = s.clone()
+    for part in parts {
+        let made = try cut(left, part)
+        if made is .Err(.Nothing) { fail .TooLarge }
+        left = core(move made)?
+    }
+    left
 }
 
 /// Proves the result. Where a narrow triangle folds over once a file has rounded it, the result is cleaned with
 /// a coarser speck, which is still far below the tolerance
-fn Layer.tidied(l: Layer, made: Solid) -> Solid fails { FeatureError } {
-    match (try made.clone().proven()) { .Ok(done) => return done, .Err(_) => {} }
-    for times in [4.0f64, 16.0, 64.0] {
+fn Layer.tidied(l: Layer, made: Solid) -> Tidied fails { FeatureError } {
+    let whole: Option<Solid> = .None
+    for times in [1.0f64, 4.0, 16.0, 64.0] {
         let speck = times * SPECK
-        if speck > 0.1 * l.tolerance.chord { break }
-        if made.cleaned(speck) is .Some(clean) { if (try clean.proven()) is .Ok(done) { return done } }
+        if times > 1.0 && speck > 0.3 * l.tolerance.chord { break }
+        // a Boolean has already cleaned it once
+        let .Some(clean) = (if times == 1.0 { Option.Some(made.clone()) } else { made.cleaned(speck) }) else { break }
+        let .Ok(solid) = (try clean.proven()) else { continue }
+        if (try FileMesh.new([solid.clone()])) is .Ok(_) { return Tidied { solid, for_file: true } }
+        if whole is .None { whole = .Some(solid) }
     }
-    fail .Tangled
+    Tidied { solid: whole ?? fail .Tangled, for_file: false }
 }
 
 fn Layer.checked(s: Solid, move kept: Vec<bool>, side: f64, depth: f64, tolerance: Tolerance) -> Layer fails { FeatureError } {
@@ -102,42 +149,25 @@ fn Layer.slack(l: Layer) -> f64 {
     2.0 * l.tolerance.chord + sag + 1e-3
 }
 
-/// The result without hair-thin crumbs, which two pieces of the layer left between them
+/// The result without hair-thin crumbs, which two pieces of the layer left between them or at its far side
 ///
-/// A crumb is thinner than the tolerance and reaches into the layer, where nothing can be left. Everything
-/// else stays, and has to pass `holds`
-fn Layer.without_crumbs(l: Layer, made: Solid) -> Solid fails { FeatureError } {
+/// A crumb is thinner than the tolerance on average. As a loose part or a bubble in a wall it cannot be
+/// printed. Where nothing thicker is left, the result stays as it is
+fn Layer.without_crumbs(l: Layer, made: Solid) -> Solid {
     let (shell, count) = made.shells()
     if count <= 1 { return made.clone() }
     let slack = l.slack()
-    let tree = l.solid.tree(0.0)
-    let keep: Vec<bool> = Vec.filled(count, true)
+    let keep: Vec<bool> = []
     let left: u64 = 0
     for i in 0..count {
         let mask = [n == i for n in shell]
         let part = made.body_part(mask)
-        if part.volume().abs() <= slack * part.area() && l.reaches_in(part, tree, slack) { keep[i] = false } else { left += 1 }
+        keep.push(part.volume().abs() > slack * part.area())
+        if keep[i] { left += 1 }
     }
-    if left == 0 { fail .TooLarge }
-    if left == count { return made.clone() }
+    if left == 0 || left == count { return made.clone() }
     let mask = [keep[n] for n in shell]
     made.body_part(mask)
-}
-
-/// Whether a corner lies closer to the kept faces than the depth of the layer
-fn Layer.reaches_in(l: Layer, part: Solid, tree: BoxTree, slack: f64) -> bool {
-    let s = l.solid
-    let stack: Vec<u64> = []
-    let found: Vec<u64> = []
-    for h in 0..part.corners.len() {
-        let p = part.corner(h)
-        found.clear()
-        tree.collect(Bounds { low: p, high: p }.grown(l.depth), mut stack, mut found)
-        for t in found {
-            if l.kept[t] && point_gap2(p, s.corner(3 * t), s.corner(3 * t + 1), s.corner(3 * t + 2)).sqrt() < l.depth - slack { return true }
-        }
-    }
-    false
 }
 
 /// Proves that every corner of a result that is not on the old surface lies at the right distance from it

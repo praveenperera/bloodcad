@@ -7,6 +7,8 @@ const SLAB_LAP: f64 = 0.05
 
 /// Two directions closer than this are one, as a cosine of 1.5 degrees
 const ONE_WAY: f64 = 0.99966
+/// How far a piece may bridge a hollow of the surface, as a share of the tolerance
+const BRIDGE: f64 = 0.2
 /// Up to this many triangles that turn over are narrow ones on a wide face, and more are a tight round
 const FEW_NARROW: u64 = 4
 
@@ -58,7 +60,7 @@ fn Layer.plan(l: Layer) -> LayerPlan {
         let main = s.normal(first / 3)
         let main_at = first
         // a round face asks for the distance from its true surface and not from its facets
-        let rounds: Vec<(V3, f64)> = []
+        let rounds: Vec<V3> = []
         k = first
         loop {
             out.place[k] = out.far.len()
@@ -67,7 +69,8 @@ fn Layer.plan(l: Layer) -> LayerPlan {
                 main = s.normal(k / 3)
                 main_at = k
             }
-            if s.on_round(k) is .Some(way) { rounds.push((way, l.side * l.depth)) } else { far.add(n, out.heights[k / 3]) }
+            if s.on_round(k) is .Some(way) { rounds.push(way) }
+            else { far.add(n, out.heights[k / 3]) }
             near.add(n, -l.side * l.skin)
             if open_ends && !l.is_joined(before(k)) { break }
             k = s.pair[before(k)]
@@ -76,8 +79,8 @@ fn Layer.plan(l: Layer) -> LayerPlan {
         for round in rounds {
             // two faces that run smoothly into each other ask for the same, apart from rounding
             let known = false
-            for o in far.seen { if o.dot(round.0) > ONE_WAY { known = true } }
-            if !known { far.add(round.0, round.1) }
+            for o in far.seen { if o.dot(round) > ONE_WAY { known = true } }
+            if !known { far.add(round, l.side * l.depth) }
         }
         if open_ends { for side in [first, before(k)] {
             let own = s.normal(side / 3).unit()
@@ -195,7 +198,8 @@ fn Layer.slabs(l: Layer, p: LayerPlan, patch: [u64], tight: bool, mut out: Vec<S
     if !tight {
         match (try l.plain_slab(p, patch)) {
             .Ok(made) => { out.push(made); return }
-            .Err(e) => if e != .Tangled { fail e }
+            // one that runs through itself can also come out with no volume, or less
+            .Err(e) => if e != .Tangled && e != .Shape(.InsideOut) { fail e }
         }
     }
     if patch.len() == 1 || tight && patch.len() <= FEW_NARROW {
@@ -247,7 +251,8 @@ fn Layer.narrow_slab(l: Layer, p: LayerPlan, t: u64, mut out: Vec<Solid>) fails 
         straight.push(s.corner(h).plus(p.near[p.place[h]]))
         straight.push(s.corner(h).plus(up))
     }
-    out.push(l.convex_piece(straight, [(s.corner(3 * t), s.corner(3 * t + 1), s.corner(3 * t + 2))]) ?? fail .TooLarge)
+    // a triangle without an area has nothing over it
+    if l.convex_piece(straight, [(s.corner(3 * t), s.corner(3 * t + 1), s.corner(3 * t + 2))]) is .Some(made) { out.push(made) }
     for h in (3 * t)..(3 * t + 3) {
         let ends: Vec<V3> = []
         for k in [h, after(h)] {
@@ -262,10 +267,19 @@ fn Layer.narrow_slab(l: Layer, p: LayerPlan, t: u64, mut out: Vec<Solid>) fails 
     }
 }
 
-/// The hull of some points, if all of it lies within the depth of the layer from the triangles of `base`
+/// The hull of some points, if it reaches no farther from the triangles of `base` than the points themselves
+///
+/// One that bridges a hollow of the surface would leave a thicker wall there
 fn Layer.convex_piece(l: Layer, points: [V3], base: [(V3, V3, V3)]) -> Option<Solid> {
     let .Ok(made) = (try hull_points(points)) else { return .None }
-    let most = l.depth * 1.02 + l.tolerance.chord
+    let most = l.depth
+    for p in points {
+        let gap = std.f64.INFINITY
+        for k in base { gap = gap.min(point_gap2(p, k.0, k.1, k.2)) }
+        most = most.max(gap.sqrt())
+    }
+    // smooth faces meet in a corner point that is a little farther away than their planes
+    most = most.min(l.depth * 1.02 + l.tolerance.chord) + BRIDGE * l.tolerance.chord
     for t in 0..made.triangle_count() {
         let (a, b, c) = (made.corner(3 * t), made.corner(3 * t + 1), made.corner(3 * t + 2))
         for p in [a, a.plus(b).times(0.5), a.plus(b).plus(c).times(1.0 / 3.0)] {

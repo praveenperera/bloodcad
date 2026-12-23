@@ -21,6 +21,8 @@ const top = (shape: any, height: number) => faceFinder().inDirection("Z").atDist
 const side = (shape: any) => faceFinder().inDirection("X").findAll(shape).filter((f) => getBounds(f).xMin > 5.9);
 const holed = () => unwrap(cut(box(6, 6, 2, { centered: true }), cylinder(1.5, 4, { centered: true })));
 const holedBlock = () => unwrap(cut(box(6, 4, 2, { centered: true }), cylinder(1, 4, { at: [-1, 0, 0], centered: true })));
+const pipeTee = (bar: number, stem: number) => unwrap(fuse(cylinder(bar, 60, { centered: true, axis: [1, 0, 0] }), cylinder(stem, 40)));
+const roundedTee = (bar: number, stem: number, r: number) => { const s = pipeTee(bar, stem); return unwrap(fillet(s, at(s, [stem, 0, bar]), r)); };
 const step = () => unwrap(fuse(box(6, 4, 2), box(3, 4, 5)));
 
 // control points of a wavy plate, i along the third degree
@@ -98,12 +100,9 @@ export default {
   "chamfer-by-an-angle": single(() => { const s = slab(); return unwrap(chamfer(s, edge(s), { distance: 0.5, angle: 60 })); }),
   "shell-open-box": single(() => { const s = box(6, 5, 4); return unwrap(shell(s, top(s, 4), 0.4)); }),
   "shell-open-cylinder": single(() => { const s = cylinder(3, 5); return unwrap(shell(s, top(s, 5), 0.4)); }),
-  "shell-a-pipe-tee": // brepjs cannot hollow it with all three ends open, so its exact inside is cut out instead
-    single(() => {
-      const rods = (bar: number, stem: number) => unwrap(fuse(cylinder(bar, 60, { centered: true, axis: [1, 0, 0] }), cylinder(stem, 40)));
-      const inside = rods(8.8, 4.8);
-      return unwrap(cut(rods(10, 6), unwrap(fillet(inside, at(inside, [4.8, 0, 8.8]), 1.2))));
-    }),
+  // brepjs cannot hollow a tee with all three ends open, so its exact inside is cut out instead
+  "shell-a-pipe-tee": single(() => unwrap(cut(pipeTee(10, 6), roundedTee(8.8, 4.8, 1.2)))),
+  "shell-a-rounded-tee": single(() => unwrap(cut(roundedTee(10, 6, 2), roundedTee(8.8, 4.8, 3.2)))),
   "offset-outward": single(() => unwrap(offset(box(6, 5, 4, { centered: true }), 0.5))),
   "offset-inward": single(() => unwrap(offset(box(6, 5, 4, { centered: true }), -0.5))),
   "thicken-a-face": single(() => { const s = box(6, 5, 4); return unwrap(thicken(top(s, 4)[0]!, 0.5)); }),
