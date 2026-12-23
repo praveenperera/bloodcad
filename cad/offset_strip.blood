@@ -2,6 +2,9 @@ namespace cad
 
 /// A piece is done when this many triangles beside it did not fit in a row
 const MOST_MISSES: u64 = 12
+/// A piece with this many triangles does not grow any more. To measure a hull takes about as long as its number of
+/// triangles squared, since all of them are equally far from the middle of the round. Joining two pieces is faster
+const ENOUGH_IN_STRIP: u64 = 64
 
 /// Covers the layer over a tight round with as few convex pieces as it takes
 ///
@@ -27,7 +30,7 @@ fn Layer.strips(l: Layer, p: LayerPlan, patch: [u64], share: f64, mut out: Vec<S
         // first only across the round. Most neighbors along it do not fit, and each would take a hull to find out
         let across = true
         let misses: u64 = 0
-        while misses < MOST_MISSES {
+        while misses < MOST_MISSES && row.len() < ENOUGH_IN_STRIP {
             let more = l.beside(row, left, refused, along, across, step)
             if more.len() == 0 {
                 if !across { break }

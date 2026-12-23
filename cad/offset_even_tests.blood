@@ -55,6 +55,18 @@ test "a strip goes across the round first" {
     assert l.beside([first], left, none, along, false, round.len()).len() == round.len() - 1 && row.len() < round.len() / 10
 }
 
+test "a wall may be thicker than the round on the rim of a hole" {
+    let t = Tolerance.new(0.01, 8.0)?
+    let drilled = cut(box(40.0, 30.0, 12.0)?, cylinder(6.0, 14.0, .{ at: v3(20.0, 15.0, -1.0), tolerance: t })?)?
+    let s = fillet(drilled, drilled.edges_at([v3(26.0, 15.0, 12.0)])?, 1.5, t)?
+    // no piece is so large that measuring it takes longer than joining smaller ones
+    for piece in whole_layer(s, 2.0, t)?.pieces()? { assert piece.triangle_count() < 1000 }
+    let made = offset(s, -2.0, t)?
+    // the round is gone, and a sharp hole of 8 mm is left. Its facets are within 0.01 mm over 402 mm2
+    let left = 36.0 * 26.0 * 8.0 - std.f64.PI * 64.0 * 8.0
+    assert sound(made) && made.shell_count() == 1 && made.euler() == 0 && near(made.volume(), left, 4.0)
+}
+
 test "a piece around a whole body does not fill it" {
     let ball = sphere(10.0)?
     let l = whole_layer(ball, 2.0, Tolerance.standard())?
