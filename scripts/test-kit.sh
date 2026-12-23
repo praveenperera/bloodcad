@@ -85,6 +85,8 @@ split on &
 tails=$!
 # a mechanism with a check of its movement. With rails that the rod sinks onto, no file is written
 cp -r "$root/models/crank" models
+# the model itself takes no rails that high
+sed -i '/d.length("rail"/s/max: 6.0/max: 7.0/' models/crank/main.blood
 blood build crank.main --dev -o crank
 run ./crank export --out turns > /dev/null 2>&1
 [ -s turns/pictures/moves/turning-middle.png ]

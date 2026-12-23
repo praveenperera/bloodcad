@@ -483,6 +483,7 @@ fn EdgeRow.widened(r: EdgeRow, w: EdgeWork) -> Vec<EdgeCut> fails { FeatureError
     let cuts = [r.cuts[k]? for k in 0..many]
     let extra: Vec<f64> = Vec.filled(many, 0.0)
     let between: Vec<Vec<EdgeCut>> = []
+    let rises: Vec<f64> = []
     for k in 0..many {
         between.push([])
         if !r.chain.closed && k + 1 == many { break }
@@ -516,18 +517,187 @@ fn EdgeRow.widened(r: EdgeRow, w: EdgeWork) -> Vec<EdgeCut> fails { FeatureError
             }
         } } }
         row.sort_by { a, b => by_key((a.0, 0), (b.0, 0)) }
-        let before_it = cuts[k]
-        for (_, cut) in row {
+        between[k] = [cut for (_, cut) in row]
+        rises.push(rise)
+    }
+    let out = r.in_order(w, cuts, between, extra, rises)
+    if w.form is .Round(stops) { if stops.all({ s => s.1 == stops[0].1 }) && out.len() > 2 && !w.rolls_along(w.solid.tree(0.0), r.chain, out, 0.0) {
+        r.follow_the_ball(w, mut cuts, mut between)
+        return r.in_order(w, cuts, between, extra, rises)
+    } }
+    out
+}
+
+/// All sections in a row, without those that would run into others, and with the outside of the tool raised by `extra`
+/// at each place and by `rises` behind it
+fn EdgeRow.in_order(r: EdgeRow, w: EdgeWork, cuts: [EdgeCut], between: [Vec<EdgeCut>], extra: [f64], rises: [f64]) -> Vec<EdgeCut> {
+    let out: Vec<EdgeCut> = []
+    for k in 0..cuts.len() {
+        // the outside of a corner patch belongs to all of its edges
+        out.push(if cuts[k].loose && !r.chain.closed && (k == 0 || k + 1 == cuts.len()) { cuts[k] } else { cuts[k].raised(extra[k]) })
+        let before_it = cuts[k].slimmed(0.2)
+        for cut in between[k] {
             // a corner patch may reach over it
-            if !before_it.is_before(cut, w.weld()) || !cut.is_before(cuts[next], w.weld()) { continue }
-            between[k].push(cut.raised(rise))
-            before_it = cut
+            let slim = cut.slimmed(0.2)
+            if !before_it.is_before(slim, w.weld()) || !slim.is_before(cuts[r.on(k, 1)].slimmed(0.2), w.weld()) { continue }
+            out.push(cut.raised(rises[k]))
+            before_it = slim
         }
     }
+    with_ridges_in_order(out, r.chain.closed)
+}
+
+/// Turns the sections square to the path of the ball, and spreads those between two places evenly along it
+///
+/// Where the edge bends tightly the ball runs far ahead of it. Even steps along the edge would leave wide gaps there, and
+/// the directions of the edge say little. But any ball that touches both faces lies on the path, so the sections that
+/// there are show it, and better ones show it better
+fn EdgeRow.follow_the_ball(r: EdgeRow, w: EdgeWork, mut cuts: Vec<EdgeCut>, mut between: Vec<Vec<EdgeCut>>) {
+    let many = cuts.len()
+    let tree = w.solid.tree(0.0)
+    let reach = STEADY * w.tolerance.chord
+    let sharp: Vec<bool> = [r.is_sharp(w, k) for k in 0..many]
+    for _ in 0u64..12 {
+        let row: Vec<EdgeCut> = []
+        let start: Vec<u64> = []
+        let corners: Vec<bool> = []
+        for k in 0..many {
+            start.push(row.len())
+            row.push(cuts[k])
+            corners.push(sharp[k])
+            for cut in between[k] {
+                row.push(cut)
+                corners.push(false)
+            }
+        }
+        let n = row.len()
+        let path: Vec<V3> = [w.solid.center_beside(tree, cut) for cut in row]
+        let off: f64 = 0.0
+        for i in 0..n { off = off.max(path[i].minus(row[i].place(row[i].center)).len()) }
+        let points: Vec<Option<V3>> = [.Some(p) for p in path]
+        let planes: Vec<V3> = [cut.plane for cut in row]
+        let ways: Vec<V3> = [circle_way(steps_beside(points, corners, r.chain.closed, planes, reach, i)) ?? planes[i] for i in 0..n]
+        for k in 0..many {
+            let i = start[k]
+            let is_end = !r.chain.closed && (k == 0 || k + 1 == many)
+            let turns = !is_end && !sharp[k] && cuts[k].is_square()
+            if turns && r.cut_on_path(w, tree, path[i], ways[i], r.at(k), cuts[k]) is .Some(cut) { cuts[k] = cut }
+            if between[k].len() == 0 || !row[i].is_square() || !row[(i + 1) % n].is_square() { continue }
+            let end = i + between[k].len() + 1
+            let part: Vec<EdgeCut> = [row[j % n] for j in i..=end]
+            let part_path: Vec<V3> = [path[j % n] for j in i..=end]
+            let part_ways: Vec<V3> = [ways[j % n] for j in i..=end]
+            between[k] = r.spread_on_path(w, tree, k, part, part_path, part_ways)
+        }
+        // the sections of this turn are better than the ones that were measured
+        if off < 0.5 * w.tolerance.chord { break }
+    }
+}
+
+/// The sections between a place and the next one, at even steps of a path that sections there have shown
+fn EdgeRow.spread_on_path(r: EdgeRow, w: EdgeWork, tree: BoxTree, k: u64, cuts: [EdgeCut], path: [V3], ways: [V3]) -> Vec<EdgeCut> {
+    let last = path.len() - 1
+    // how far the ball has come, and how far the contacts swing and turn on the whole way
+    let far: Vec<f64> = [0.0]
+    let wide: f64 = 0.0
+    let turn: f64 = 0.0
+    for i in 1..=last {
+        let step = path[i].minus(path[i - 1]).len()
+        far.push(far[i - 1] + step)
+        let (a, b) = (cuts[i - 1], cuts[i])
+        wide += step.max(a.place(a.left).minus(b.place(b.left)).len()).max(a.place(a.right).minus(b.place(b.right)).len())
+        turn += std.f64.atan2(ways[i - 1].cross(ways[i]).len(), ways[i - 1].dot(ways[i]))
+    }
+    let steps = std.f64.ceil(std.f64.sqrt(wide * turn / 8.0 / w.tolerance.chord) - 0.05).max(1.0).min(500.0).to_u64()
     let out: Vec<EdgeCut> = []
-    for k in 0..many {
-        out.push(if cuts[k].loose { cuts[k] } else { cuts[k].raised(extra[k]) })
-        for c in between[k] { out.push(c) }
+    let i: u64 = 1
+    for step in 1..steps {
+        let share = step.to_f64() / steps.to_f64()
+        let goal = far[last] * share
+        while i < last && far[i] < goal { i += 1 }
+        let t = if far[i] - far[i - 1] < 1e-9 { 0.5 } else { (goal - far[i - 1]) / (far[i] - far[i - 1]) }
+        let way = ways[i - 1].times(1.0 - t).plus(ways[i].times(t)).unit()
+        let center = path[i - 1].times(1.0 - t).plus(path[i].times(t))
+        if r.cut_on_path(w, tree, center, way, r.along_edge(k, share), cuts[if t < 0.5 { i - 1 } else { i }]) is .Some(cut) { out.push(cut) }
+    }
+    out
+}
+
+/// The section through a point of the path, whose outer corner hangs on the edge at `foot`
+///
+/// Its plane may cross a bent edge at several places, and only one of them has this ball beside it
+/// Beside a very narrow crotch it may miss the edge that belongs to the ball, so there the ball alone gives the section
+fn EdgeRow.cut_on_path(r: EdgeRow, w: EdgeWork, tree: BoxTree, center: V3, way: V3, foot: V3, like: EdgeCut) -> Option<EdgeCut> {
+    let n = r.points.len()
+    let best: Option<EdgeCut> = .None
+    let nearest: f64 = std.f64.INFINITY
+    for i in 0..(if r.chain.closed { n } else { n - 1 }) {
+        let (a, b) = (r.points[i], r.points[(i + 1) % n])
+        let (before, past) = (a.minus(center).dot(way), b.minus(center).dot(way))
+        if before * past > 0.0 || before == past { continue }
+        let t = before / (before - past)
+        let share = r.chain.share[i] + (r.chain.share[i + 1] - r.chain.share[i]) * t
+        let .Ok(cut) = (try w.cut_on(r.chain.sides[i], way, t, share)) else { continue }
+        let gap = cut.place(cut.center).minus(center).len()
+        if gap >= nearest.min(0.5 * cut.radius) { continue }
+        nearest = gap
+        best = .Some(EdgeCut { beside: foot.minus(cut.at), ..cut })
+    }
+    if best is .Some(cut) { return .Some(cut) }
+    let from = like.place(like.center)
+    let (left, right) = (center.plus(like.place(like.left).minus(from)), center.plus(like.place(like.right).minus(from)))
+    let .Some(ball) = w.solid.ball_near(tree, center, left, right, like.radius) else { return .None }
+    .Some(w.cut_of_ball(ball, way, foot, like.radius))
+}
+
+/// A point of the edge between a place and the next one
+fn EdgeRow.along_edge(r: EdgeRow, k: u64, share: f64) -> V3 {
+    let n = r.points.len()
+    let row: Vec<V3> = [r.at(k)]
+    let i = r.places[k]
+    while i != r.places[r.on(k, 1)] {
+        i = (i + 1) % n
+        row.push(r.points[i])
+    }
+    let whole: f64 = 0.0
+    for j in 1..row.len() { whole += row[j].minus(row[j - 1]).len() }
+    let left = whole * share
+    for j in 1..row.len() {
+        let step = row[j].minus(row[j - 1]).len()
+        if left <= step && step > 0.0 { return row[j - 1].plus(row[j].minus(row[j - 1]).times(left / step)) }
+        left -= step
+    }
+    row[row.len() - 1]
+}
+
+/// Whether the edge turns sharply at a place
+fn EdgeRow.is_sharp(r: EdgeRow, w: EdgeWork, k: u64) -> bool {
+    let at = r.places[k]
+    if !r.chain.closed && (at == 0 || at == r.chain.sides.len()) { return false }
+    let (into, out) = r.chain.beside(at)
+    w.solid.turns_sharply(into, out)
+}
+
+/// The same sections, with the outer corner of the tool closer to the edge where it would run backward
+///
+/// In a narrow crotch the ball is far ahead of the edge, so the sections swing fast. Their outer corners lie on the
+/// other side of the edge and swing the other way
+fn with_ridges_in_order(cuts: [EdgeCut], closed: bool) -> Vec<EdgeCut> {
+    let out = [c for c in cuts]
+    let n = out.len()
+    for _ in 0u64..8 {
+        let back: Vec<bool> = Vec.filled(n, false)
+        for k in 0..(if closed { n } else { n - 1 }) {
+            let (a, b) = (out[k], out[(k + 1) % n])
+            let step = b.outer_corner().minus(a.outer_corner())
+            let along = b.at.plus(b.beside).minus(a.at.plus(a.beside))
+            let hangs = a.beside.len() > 0.0 || b.beside.len() > 0.0
+            if step.dot(along) >= 0.0 && (hangs || step.dot(a.plane).min(step.dot(b.plane)) >= 0.0) { continue }
+            back[k] = true
+            back[(k + 1) % n] = true
+        }
+        if !back.any({ b => b }) { break }
+        for k in 0..n { if back[k] { out[k] = out[k].slimmed(0.6) } }
     }
     out
 }
@@ -694,9 +864,9 @@ fn EdgeWork.apply(w: EdgeWork) -> Solid fails { FeatureError } {
     let chains = w.mitered(whole, mut miters)?
     let EdgeMade { tool: made, touches } = w.tool(chains, miters, turns)?
     // the tool reaches a little past the faces, where there may be a second wall or another part
-    if beyond(if turns > 0.0 { try intersect(w.solid, made) } else { try cut(made, w.solid) })? is .Some(change) {
-        for piece in change.bodies() { if !w.holds_edge(piece, chains) { fail .TooLarge } }
-    }
+    let change = if turns > 0.0 { try intersect(w.solid, made) } else { try cut(made, w.solid) }
+    // only its pieces count here, so it may hold a film that folds. The result is proven below
+    if !(change is .Err(.Nothing)) { for piece in core(move change)?.bodies() { if !w.holds_edge(piece, chains) { fail .TooLarge } } }
     let result = if turns > 0.0 { core(try cut(w.solid, made))? } else { core(try union(w.solid, made))? }
     let result = w.without_slivers(result, chains)?
     // a contact that is gone was taken away by the round of another edge
