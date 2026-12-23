@@ -81,7 +81,7 @@ function slotOf(brush: string): number {
 }
 
 /** Places the bodies of a portable file on their plates, by the number of the plate from 0 */
-function placedBodies(path: string): { plate: number; body: Placed }[] {
+function placedBodies(path: string): { plate: number; object: string; body: Placed }[] {
   const { objects, items, parts } = read3mf(path), chosen = filaments(parts.get("Metadata/model_settings.config") ?? "");
   const all = items.flatMap(({ id, transform }) => {
     const object = objects.get(id)!, { object: own = 0, parts: slots = [] } = chosen.get(id) ?? {};
@@ -91,11 +91,12 @@ function placedBodies(path: string): { plate: number; body: Placed }[] {
       name, slot: slot || 1, paint: [...new Set([...faces.values()].flatMap(({ brush }) => brush === undefined ? [] : [slotOf(brush)]))], triangles: mesh!.triangles.map((t) => t.map((i) => apply(transform, apply(local, mesh!.points[i])))),
     }));
     const { low } = bounds(made.flatMap(({ triangles }) => triangles.flat()));
-    return made.map((body) => ({ corner: [0, 1].map((axis) => Math.floor(low[axis] / pitch)), body }));
+    return made.map((body) => ({ object: object.name, corner: [0, 1].map((axis) => Math.floor(low[axis] / pitch)), body }));
   });
   // plates go along rows, from the back to the front
   const corners = [...new Set(all.map(({ corner: [x, y] }) => `${-y},${x}`))].map((c) => c.split(",").map(Number)).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-  return all.map(({ corner: [x, y], body }) => ({
+  return all.map(({ object, corner: [x, y], body }) => ({
+    object,
     plate: corners.findIndex((c) => c[0] === -y && c[1] === x),
     body: { ...body, triangles: body.triangles.map((t) => t.map(([px, py, pz]): Point => [px - x * pitch, py - y * pitch, pz])) },
   }));
@@ -104,8 +105,16 @@ function placedBodies(path: string): { plate: number; body: Placed }[] {
 /** Slices a file with as many filaments as it needs, and lists the bodies that theirs leaves out */
 async function slotProblems(path: string): Promise<string[]> {
   const bodies = placedBodies(path), count = Math.max(...bodies.flatMap(({ body: { slot, paint } }) => [slot, ...paint]));
-  const { layers } = await slice(path, ["--load-settings", `${machine};${filled}`, "--load-filaments", spools(count), "--arrange", "0"]);
-  return layers().flatMap((plate, i) => leftOut(bodies.filter((b) => b.plate === i).map(({ body }) => body), plate));
+  const { project, layers } = await slice(path, ["--load-settings", `${machine};${filled}`, "--load-filaments", spools(count), "--arrange", "0"]);
+  return layers().flatMap((printed, i) => {
+    const here = bodies.filter(({ plate }) => plate === i);
+    return [...new Set(here.map(({ object }) => object))].flatMap((name) => {
+      const own = here.filter(({ object }) => object === name).map(({ body }) => body);
+      // an object that names no plate has 0
+      const item = project.items.find(({ name: other, plate }) => other === name && (plate || i + 1) === i + 1);
+      return leftOut(own, printed, +(item?.settings.raft_layers ?? 0) > 0);
+    });
+  });
 }
 
 const text = (p: Point) => p.map((x) => +x.toFixed(3)).join(" x ");
@@ -373,6 +382,16 @@ if (given.length) {
     }),
     check("supports: a rib that is too thin is still found on a part that has them", async () =>
       refused(await slotProblems(supported(true)), "held, rib is left out by filament 1 in 3 of 3 layers, first at z = 31.2")),
+    check("supports: thin sheets are whole over supports, on a raft and on the bed", async () => {
+      const sheet = (name: string, y: number, high: number, low = 0): Item => ({ name, mesh: raised(block(20, 10, high), low), transform: move(128, y, 0) });
+      const held = (raft: number) => `<metadata key="enable_support" value="1"/><metadata key="raft_layers" value="${raft}"/>`;
+      const path = write("sheets", [
+        { name: "table", transform: move(60, 128, 0), bodies: [{ name: "foot", mesh: block(4, 4, 2) }, { name: "top", mesh: raised(block(24, 12, 0.2), 2) }] },
+        sheet("raft", 80, 1), sheet("bed", 170, 0.1),
+      ], { files: { "Metadata/model_settings.config": `<?xml version="1.0" encoding="UTF-8"?>\n<config>${
+        [["table", held(0)], ["raft", held(3)], ["bed", ""]].map(([name, settings], i) => `<object id="${i + 1}"><metadata key="name" value="${name}"/>${settings}</object>`).join("")}</config>` } });
+      return slotProblems(path);
+    }),
     check("paint: a cube in slot 1 with faces in slot 2 prints in both", async () => {
       const path = write("painted", [{ ...sample[1], transform: move(128, 128, 0) }]), files = readZip(path), model = "3D/3dmodel.model";
       // a brush with the code 8 is slot 2

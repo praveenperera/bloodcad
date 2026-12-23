@@ -5,6 +5,9 @@ import type { Point } from "../threemf.ts";
 type Line = { from: [number, number]; to: [number, number]; width: number; slot: number };
 export type Layer = { top: number; height: number; lines: Line[] };
 
+/** Lines over air, which can be thicker than their layer */
+const overAir = /^(Bridge|Internal Bridge|Overhang wall)$/;
+
 /**
  * Reads the lines of every layer without those of supports, which are no part of a body. OrcaSlicer writes the width and
  * height of the lines as comments. Supports have layers of their own between those of the parts, and these are left out
@@ -12,6 +15,8 @@ export type Layer = { top: number; height: number; lines: Line[] };
 export function readLayers(gcode: string): Layer[] {
   const layers: Layer[] = [];
   let [x, y, e, width, height, slot, feature] = [0, 0, 0, 0, 0, 1, ""], layer: Layer | undefined;
+  // the height of a layer where only lines over air say something about it, from the settings at the end
+  const usual = +(/^; layer_height = ([\d.]+)$/m.exec(gcode)?.[1] ?? NaN), inAir = new Map<Layer, number>();
   for (const line of gcode.split("\n")) {
     const comment = /^;(LAYER_CHANGE|Z:|HEIGHT:|WIDTH:|TYPE:)(.*)/.exec(line);
     if (comment) {
@@ -32,12 +37,14 @@ export function readLayers(gcode: string): Layer[] {
     const [toX, toY, toE] = [word("X") ?? x, word("Y") ?? y, word("E") ?? e];
     if (layer && toE > e && (toX !== x || toY !== y) && feature !== "Custom" && !feature.startsWith("Support")) {
       layer.lines.push({ from: [x, y], to: [toX, toY], width, slot });
-      // bridges can be thicker than their layer, and the height at its start only reaches down to the last supports
-      layer.height = Math.min(layer.height, height);
+      // the height at the start of a layer only reaches down to the last supports, so the lines tell it
+      if (overAir.test(feature)) inAir.set(layer, Math.min(inAir.get(layer) ?? Infinity, height));
+      else layer.height = Math.min(layer.height, height);
     }
     [x, y, e] = [toX, toY, toE];
   }
   const printed = layers.filter(({ lines }) => lines.length);
+  for (const layer of printed) if (layer.height === Infinity) layer.height = Math.min(inAir.get(layer)!, usual || Infinity);
   if (!printed.length || printed.some(({ top, height }) => !(top > 0 && height > 0))) throw new Error("the G-code has no layers with a height");
   return printed;
 }
@@ -49,6 +56,25 @@ const LEVEL = 1e-3;
 
 /** A body as triangles where it stands on its plate. `paint` has the slots of its painted faces, which may reach any place */
 export type Placed = { name: string; slot: number; paint: number[]; triangles: Point[][] };
+
+/** How far beyond its box an object may print, in mm */
+const BESIDE = 1;
+
+/**
+ * The layers of one object. Others on the plate can have theirs at other heights, as one on a raft does. A raft counts as
+ * supports, so the object starts with the first layer that has lines, and moves up there
+ */
+function ofObject(bodies: Placed[], printed: Layer[], raft: boolean): { bodies: Placed[]; layers: Layer[] } {
+  const [low, high] = [[Infinity, Infinity, Infinity], [-Infinity, -Infinity, -Infinity]];
+  for (const { triangles } of bodies) for (const t of triangles) for (const p of t) p.forEach((x, axis) => { low[axis] = Math.min(low[axis], x); high[axis] = Math.max(high[axis], x); });
+  const here = (p: [number, number]) => p.every((x, axis) => x > low[axis] - BESIDE && x < high[axis] + BESIDE);
+  const layers = printed.map((layer) => ({ ...layer, lines: layer.lines.filter(({ from, to }) => here(from) && here(to)) })).filter(({ lines }) => lines.length);
+  if (!raft || !layers.length) return { bodies, layers };
+  const start = layers[0].top - layers[0].height, lift = start - low[2];
+  return {
+    layers, bodies: bodies.map((body) => ({ ...body, triangles: body.triangles.map((t) => t.map(([x, y, z]): Point => [x, y, z + lift])) })),
+  };
+}
 
 /** Where rows of cells enter and leave a body at a height */
 function rowsAt(triangles: Point[][], z: number, y0: number, rows: number): number[][] {
@@ -83,10 +109,10 @@ function across({ from: [ax, ay], to: [bx, by], width }: Line, y: number): [numb
 }
 
 /** Adds the layers that a body needs and the G-code skips, as nothing is printed there, up to a height */
-function withSkipped(layers: Layer[], high: number): Layer[] {
+function withSkipped(layers: Layer[], high: number, low: number): Layer[] {
   // the first layer can be higher or lower than the others
-  const usual = layers[1]?.height ?? layers[0].height, all: Layer[] = [];
-  let below = 0;
+  const usual = layers[1]?.height ?? layers[0]?.height ?? 0.2, all: Layer[] = [];
+  let below = low;
   const skip = (until: number) => { while (until - below > usual / 2) all.push({ top: below += usual, height: usual, lines: [] }); };
   for (const layer of layers) { skip(layer.top - layer.height); all.push(layer); below = layer.top; }
   skip(high);
@@ -94,20 +120,25 @@ function withSkipped(layers: Layer[], high: number): Layer[] {
 }
 
 /**
- * Lists the bodies that their own filament leaves out somewhere, by at least 1 mm² in one piece of a layer, and paint that
+ * Lists the bodies of one object that their own filament leaves out somewhere, by at least 1 mm² in one piece of a layer, and paint that
  * no layer has. The G-code has to be filled to 100%. Gaps thinner than about 0.2 mm do not count, since they also lie
  * between lines of a full layer, nor do gaps behind the walls, such as between the infill of two filaments
  */
-export function leftOut(bodies: Placed[], printed: Layer[]): string[] {
+export function leftOut(object: Placed[], plate: Layer[], raft = false): string[] {
+  const { bodies, layers: printed } = ofObject(object, plate, raft);
   const problems: string[] = [], used = new Set(printed.flatMap(({ lines }) => [...new Set(lines.map(({ slot }) => slot))]));
+  // a raft holds what stands on it, and nothing of the object is missing there
+  const base = raft && printed.length ? printed[0].top - printed[0].height : 0;
   for (const { name, slot, paint, triangles } of bodies) {
     const own = new Set([slot, ...paint]);
     const [x0, y0, z0, x1, y1, z1] = [Math.min, Math.max].flatMap((most) => [0, 1, 2].map((axis) => triangles.reduce((far, t) => most(far, ...t.map((p) => p[axis])), most === Math.min ? Infinity : -Infinity)));
     const columns = Math.ceil((x1 - x0) / CELL), rows = Math.ceil((y1 - y0) / CELL), open = new Uint8Array(columns * rows), inside = new Uint8Array(columns * rows);
     let [missing, all, first] = [0, 0, 0];
-    for (const { top, height, lines } of withSkipped(printed, z1)) {
-      const z = top - height / 2;
-      if (z - LEVEL <= z0 || z + LEVEL >= z1) continue;
+    const layers = withSkipped(printed, z1, base).map((layer) => ({ ...layer, z: layer.top - layer.height / 2 }));
+    const through = layers.filter(({ z }) => z - LEVEL > z0 && z + LEVEL < z1);
+    // a thin sheet can end just where the slicer cuts, and it still has to print once
+    for (const { top, z, lines } of through.length ? through : layers.filter(({ z }) => z + LEVEL >= z0 && z - LEVEL <= z1).slice(0, 1)) {
+      const inner = Math.min(LEVEL, (z1 - z0) / 4);
       all++;
       // cells of a row whose middle lies between two places
       const fill = (j: number, from: number, to: number, value: number, cells = open) =>
@@ -117,8 +148,8 @@ export function leftOut(bodies: Placed[], printed: Layer[]): string[] {
         cells.fill(0);
         rowsAt(triangles, height, y0, rows).forEach((row, j) => { for (let k = 0; k + 1 < row.length; k += 2) fill(j, row[k], row[k + 1], 1, cells); });
       };
-      draw(z - LEVEL, open);
-      draw(z + LEVEL, inside);
+      draw(Math.max(z - LEVEL, z0 + inner), open);
+      draw(Math.min(z + LEVEL, z1 - inner), inside);
       for (let i = 0; i < open.length; i++) open[i] &= inside[i];
       inside.set(open);
       for (const line of lines) {
