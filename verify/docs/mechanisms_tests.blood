@@ -38,6 +38,18 @@ fn turns_freely(first: cad.Gear, second: cad.Gear, mesh: cad.GearMesh) fails { c
         .check_clearance(0.05)?
 }
 
+/// How far the pin of a slider is from the middle of its crank, which is `turn` degrees from pointing at it
+fn slider_at(turn: f64, crank: f64, rod: f64) -> f64 {
+    let (sine, cosine) = cad.sin_cos_degrees(turn)
+    crank * cosine + (rod * rod - crank * crank * sine * sine).sqrt()
+}
+
+test "a slider goes back and forth by twice its crank" {
+    assert slider_at(0.0, 10.0, 26.0) == 36.0 && slider_at(180.0, 10.0, 26.0) == 16.0
+    // a triangle of 10, 24 and 26 mm
+    assert (slider_at(90.0, 10.0, 26.0) - 24.0).abs() < 1e-9
+}
+
 test "a gearbox on its plate, a rack and two free gears" {
     // sun, three planets and ring, and the plate
     assert gearbox()?.placed_parts()?.len() == 6

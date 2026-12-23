@@ -77,7 +77,8 @@ An exported file is measured like any other solid: `cad.read_stl(bytes)?.to_soli
 [recipes.md](recipes.md#measure-a-part) has a command that lists the faces of a file, and a whole program to copy that
 compares a file with the numbers that were asked for.
 
-- `Solid.bounds()` has the corners `low` and `high`, and `size()`. All three are a `V3` with `x`, `y` and `z`
+- `Solid.bounds()` has the corners `low` and `high`, and `size()`. All three are a `V3` with `x`, `y` and `z`. The
+  box of a drawing has its corners as calls: `drawing.bounds().low()`
 - `Solid.volume_props`, `parts_volume_props`: volume, center, inertia and weight
 - `Solid.surface_props`, `Topology.linear_props`, `Solid.main_box`
 - `closest_points(a, b)`, and `DistanceQuery` for many questions about one part. The result has the
@@ -86,7 +87,7 @@ compares a file with the numbers that were asked for.
 - `interference` and `interferences`: whether parts are clear of each other, closer
   than a clearance, touching or overlapping
 
-`interference(a, b, clearance)` has four answers. Each carries what belongs to it:
+`interference(a, b, clearance)` has four answers, and fails with `cad.InspectError`. Each answer carries what belongs to it:
 
 ```blood
 let told = match cad.interference(base, lid, 0.15)? {

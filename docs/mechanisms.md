@@ -187,6 +187,31 @@ release build. A debug build was not done after 50. So test a motion with
 `blood test mybox --release --timeout 300`. For several turns, check each in a `Motion` of its own, and give
 `check_clearance` a coarser `accuracy`, such as 0.05, when the gap is much wider.
 
+A test may run for 30 seconds. If a motion needs more after that, check half turns, or ask for a slightly smaller clearance
+than the gap that you built. The proof gets much faster when it has a little to spare.
+
+### Parts that do not move in step
+
+Every move in a `Motion` has a fixed ratio to the drive. The slider of a crank has none, so give the model a dimension
+`turn` and place the parts by it:
+
+```blood
+/// How far the pin of a slider is from the middle of its crank, which is `turn` degrees from pointing at it
+fn slider_at(turn: f64, crank: f64, rod: f64) -> f64 {
+    let (sine, cosine) = cad.sin_cos_degrees(turn)
+    crank * cosine + (rod * rod - crank * crank * sine * sine).sqrt()
+}
+```
+
+- Prove what does have a ratio with a `Motion` for each pair: the crank in its bearing by a turn, and the slider in its
+  rail by a slide over the whole stroke. The rod turns on two pins, which makes two
+  more pairs
+- For the rest, run `kit.faults` in a test with `turn=0`, `turn=15` and so on. That checks each position, and nothing
+  between them, so take steps that are small beside the gaps
+
+**Gravity closes gaps.** `kit` and `Motion` look at the parts where you put them, with a gap on every side. In real
+life a loose part lies on the one below. So also check the mechanism with each part sunk onto the next.
+
 ## What is missing
 
 Inertia and robot description files.
