@@ -63,7 +63,7 @@ fn Room.testing(room: Room, args: [str]) -> std.sys.Command {
     at(with_variables(steps.child("blood", words), [("BLOOD_TEST_TIMEOUT_MS", "120000")]), room.repo)
 }
 
-/// Looks at the names of all tests, so that none falls between the parts
+/// Looks at the names of all tests, so that none falls between the parts, and that every check is on the list
 fn units_complete(room: Room) -> str needs { Shop } fails { Fault, std.sys.IoError } {
     let folders: Vec<str> = ["./check"]
     for units in [Units.Kernel, Units.Stress, Units.Others] { for folder in units.folders(room)? { folders.push(folder.clone()) } }
@@ -71,5 +71,10 @@ fn units_complete(room: Room) -> str needs { Shop } fails { Fault, std.sys.IoErr
     let all = room.test_names([])?
     let left = [name.clone() for name in all if !ran.contains(name)]
     need(!all.is_empty() && left.is_empty(), "FAIL these tests are in no part:\n${std.text.join(left, "\n")}")?
-    "ok: every one of ${all.len()} tests is in a part"
+    let listed = every_check()
+    for line in between(room.read("tests/checks.blood")?, "enum Check {\n", "\n}")?.lines() {
+        if line.contains("{") { continue }
+        for name in line.split(",") { need(listed.any({ one => "${one.check}" == name.trim() }), "FAIL every_check in tests/checks.blood leaves out ${name.trim()}")? }
+    }
+    "ok: every one of ${all.len()} tests is in a part, and every check on the list"
 }

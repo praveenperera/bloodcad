@@ -56,6 +56,12 @@ to it, with the lock of the folder as open file 9. Each design has a build cache
 beginning when another one in its cache or in `workspace.blood` changes. `check`, `view` and `measure` are built in the workspace
 of BloodCAD for the same reason.
 
+`tests/` is the program that runs the checks. `tests/checks.blood` lists each one with its part, the checks that have to pass
+before it, and the cache of the compiler that it keeps to itself. `tests/plan.blood` runs up to four at a time from that list, so
+a new check needs only its line there and its function. A check that needs a folder of its own gets one outside the repository.
+`steps/` is what this program and `project/` share: running a program, reading its end, and locks. Shell remains only where
+Blood may not be there yet: `scripts/bloodcad.sh`, `env.sh` and the two `setup-` scripts.
+
 Printer-dependent numbers have one owner, `kit/printer.blood`: the bed size, fit gaps, and allowances.
 `Builder.build` receives it, and it tracks which values came from a profile so a report cannot present a default as
 measured. A `Clearance` with a negative gap, or of class `Press`, is a press-fit pair. `.Gap(0.0)` is refused, as `rests_on` is for
@@ -191,26 +197,26 @@ the library, even in programs that never use the trait. When `kit.Model.sizes` w
 | `label` | 2932 items, 7.2 s | 516 items, 3.4 s |
 | `starter`, a model | 5494 items, 17.3 s | 1063 items, 5.8 s |
 
-`scripts/test-names.sh` refuses such a name.
+The check `trait_names` refuses such a name.
 
 ## What `dbg` prints
 
 Every type marked `pub` in `cad`, `kit`, `check`, `print` and `files` has `std.Show`, so that `dbg` prints it. Derive it, or
 write a short text by hand for a type that holds a mesh, the bytes of a file or a long list. `cad.first_few` shows the start
-of a list and how many more there are. `scripts/test-show.sh` refuses a type without `std.Show`, and in `cad` and `files` one
+of a list and how many more there are. The check `shown_types` refuses a type without `std.Show`, and in `cad` and `files` one
 that derives it although it holds a list.
 
 In `cad`, whole shapes such as `Solid`, `Mesh` and `Field` have none, as they would print pages of numbers, and neither has a
-type that holds one. The script lists the shapes and finds what holds them.
+type that holds one. `tests/show.blood` lists the shapes and finds what holds them.
 
 A new error type of `cad` also goes into `Builder.build` in `kit/model.blood`
-and `kit/attempt.blood`, so that a model may pass it on. `scripts/test-errors.sh` refuses one that is missing.
+and `kit/attempt.blood`, so that a model may pass it on. The check `passed_errors` refuses one that is missing.
 
 ## Solids that are clean
 
 A Boolean marks its result as `at_rest`, and the next one looks only at what it changes. So every function that
 changes the triangles or face numbers of a solid has to take the mark back, with `Solid.with_faces` or `at_rest: false`.
-`scripts/test-rest.sh` refuses one that does not.
+The check `clean_marks` refuses one that does not.
 
 ## Adding an operation
 
@@ -237,10 +243,10 @@ changes the triangles or face numbers of a solid has to take the mark back, with
   measurement and a stated tolerance.
 - Test one refusal for each way that a step can fail, by its kind.
 - Keep every failure that was fixed as a case with a name or a seed.
-- `scripts/test.sh` runs everything. The bassinet shows changes in the kernel,
-  because its part lists hold a digest of every file.
-- `scripts/test-units.sh`, a part of it, runs all tests as a release and fails if one of them did not run. GitHub runs
-  them in three parts at once, and each part also fails if a test is in none of them. A release keeps
+- `blood run tests.main` runs everything, and `blood run tests.main -- only NAME` one check and what it needs. The bassinet
+  shows changes in the kernel, because its part lists hold a digest of every file.
+- All tests in Blood run as a release, in three parts that GitHub runs at once. A part fails if one of its tests did not run,
+  and `tests_complete` if a test is in none of them. A release keeps
   the checks for overflow, indexes and asserts, but not the names in the trace of a crash: run the test again with
   `blood test PACKAGE -k 'TEXT'` to see them. `Tasks.Deterministic` only works without `--release`, so a test that needs
   it goes into `check`.

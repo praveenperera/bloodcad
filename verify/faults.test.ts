@@ -1,5 +1,5 @@
 // proves that the harness and the ledger checker catch deliberate faults
-// it changes copies of the real results and runs build/check, so run scripts/parity.sh and build check first
+// it changes copies of the real results and runs build/check. The check `faults` has both made first
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";

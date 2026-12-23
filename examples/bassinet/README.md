@@ -31,7 +31,7 @@ What it shows beyond the starter:
 
 `bassinet-170.json` and `bassinet-160.json` are the `parts.json` files expected for two
 rim widths. They hold a digest of every mesh, and the tests compare against them.
-`scripts/test-bassinet.sh` exports both sizes again after `scripts/test.sh` wrote
+The check `bassinet_revisions` exports both sizes again after two others wrote
 them to `out/`, compares all files byte for byte and checks that the parts keep their
 places across sizes.
 
