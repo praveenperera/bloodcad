@@ -77,6 +77,48 @@ const onFlange = (x: number, around: number, grown: number): Vec => { const [, y
 const THREADS = 4 * 2 * PI * 15 * 1.4 * 1.2;
 export const NOZZLE: Vec[] = [[0, 31.6, 45], [0, -31.6, 45], [0, 0, 61.6], [0, 0, 28.4]];
 
+/**
+ * The vase from the side: an arc of 80 mm around x = -50 that bulges, and above it one of 30 mm around x = 48 that bends the other
+ * way. They touch where the line between both middles crosses them
+ */
+const BELLY = 80, NECK = 30, WALL = 3, NECK_UP = 35 + sqrt((BELLY + NECK) ** 2 - 98 ** 2), LEAN = Math.asin((NECK_UP - 35) / (BELLY + NECK));
+const FOOT = Math.asin(-35 / BELLY), MOUTH = Math.asin((100 - NECK_UP) / NECK), JOIN = BELLY * (LEAN - FOOT);
+/** The way along the side from the foot to the rim */
+export const SIDE = JOIN + NECK * (LEAN + MOUTH);
+/** How far a place on the side is from the axis, how high it is, how much it looks up there, and how it bends */
+export function onSide(way: number): { r: number; z: number; up: number; bend: number } {
+  if (way < JOIN) { const a = FOOT + way / BELLY; return { r: BELLY * cos(a) - 50, z: 35 + BELLY * sin(a), up: a, bend: 1 / BELLY }; }
+  const a = LEAN - (way - JOIN) / NECK;
+  return { r: 48 - NECK * cos(a), z: NECK_UP - NECK * sin(a), up: a, bend: -1 / NECK };
+}
+/** A place `depth` mm below the side, square to it */
+export function underSide(degrees: number, way: number, depth: number): Vec {
+  const { r, z, up } = onSide(way), out = r - depth * cos(up);
+  return [out * cos(degrees * RAD), out * sin(degrees * RAD), z - depth * sin(up)];
+}
+/** The picture lies between these two places on the side */
+export const PICTURE = [5, SIDE - 5] as const;
+/** How deep the picture is at an angle and a place on the side */
+export function pictureDepth(degrees: number, way: number): number {
+  const [low, high] = PICTURE, share = (way - low) / (high - low), a = degrees * RAD;
+  if (share <= 0 || share >= 1) return 0;
+  return Math.min(1, (way - low) / 10, (high - way) / 10) * (1.2 + 0.7 * sin(4 * a - 4 * PI * share) + 0.4 * cos(a) * sin(PI * share));
+}
+/** How far the side is from the axis at a height, `depth` mm below the outside. Both arcs meet on the line between their middles */
+const vaseRadius = (z: number, depth: number) => (z < 35 + (BELLY - depth) * sin(LEAN) ? sqrt((BELLY - depth) ** 2 - (z - 35) ** 2) - 50 : 48 - sqrt((NECK + depth) ** 2 - (z - NECK_UP) ** 2));
+/** What the picture takes from the wall */
+const TAKEN = sum(PICTURE[0], PICTURE[1], 400, (way) => {
+  const { r, up, bend } = onSide(way);
+  // a layer at a depth is as wide as its own circle, and as tall as its own arc
+  return sum(0, 360, 360, (a) => { const d = pictureDepth(a, way); return RAD * (r * d - ((cos(up) + r * bend) * d ** 2) / 2 + (cos(up) * bend * d ** 3) / 3); });
+});
+
+/** How far the picture leaves the vase wide toward each side, by the angle of that side */
+const REACH = Object.fromEntries([0, 90, 180, 270].map((side) => [side, Math.max(...Array.from({ length: 91 }, (_, i) => side - 45 + i).flatMap((a) => Array.from({ length: 200 }, (_, i) => { const [x, y] = underSide(a, 20 + i / 4, pictureDepth(a, 20 + i / 4)); return x * cos(side * RAD) + y * sin(side * RAD); })))]));
+
+/** Angles and places on the side that are spread over the whole picture */
+const SHADES = Array.from({ length: 24 }, (_, i) => 15 * i + 4).flatMap((a) => Array.from({ length: 17 }, (_, i): [number, number] => [a, PICTURE[0] + 3 + (i * (PICTURE[1] - PICTURE[0] - 6)) / 16]));
+
 const Z: Vec = [0, 0, 1];
 /** The wheel of the step drive around its axis: six slots, and between them six hollows for the disk of the crank */
 const inWheel = (x: number, y: number) => {
@@ -398,6 +440,25 @@ export const level6: Target[] = [
       gap("plate in the housing", ["housing", "plate"], [0.12, 0.25], "The drawn gap is 0.2 mm below the housing and under the hooks, and 0.3 mm beside them. Below 0.12 mm the parts stick, above 0.25 mm the plate rattles."),
       blocked("plate holds", ["housing", "plate"], 4, { "1 mm down": (t) => ({ plate: shift(0, 0, -t) }), "1 mm up": (t) => ({ plate: shift(0, 0, t) }), "1 mm along x": (t) => ({ plate: shift(t, 0, 0) }), "1 mm along y": (t) => ({ plate: shift(0, t, 0) }) }, "No gap in the request is wider than 0.3 mm, so 1 mm always meets the housing. The hooks reach 1.2 mm into the windows."),
       overhang(52, "The four hooks hang over by 1.5 x 8 mm each, 48 mm² together, which is short enough to print.", "plate"), starts("plate", [{ what: "patch", count: 4, height: [16.5, 16.7], length: 8.3 }], "Each hook starts with a flat ledge that the tongue holds along its whole width of 8 mm. It reaches out 1.5 mm, which is short enough to print."),
+    ],
+  },
+  {
+    id: "picture-vase", level: 6, title: "Vase with a picture in its wall",
+    ask: "A vase for a small light. A picture goes all the way around it: the wall is thinner where the picture is bright, so that it shows when the light is on. The inside stays smooth.",
+    sizes: ["100 mm tall. From the side, the outside follows two circular arcs that join without a corner. The lower one bulges with an 80 mm radius, and is widest, 60 mm across, at z = 35. The upper one bends the other way with a 30 mm radius, and is narrowest at 36 mm across", "The wall is 3 mm thick before the picture, measured square to the outside. The floor is flat and 3 mm thick, and the vase is open above", "The picture is cut into the outside. It starts 5 mm above the foot and ends 5 mm below the rim, measured along the side, and closes all the way around", "Its depth in mm, measured square to the outside, is 1.2 + 0.7 sin(4a - 4πu) + 0.4 cos(a) sin(πu). Here a is the angle around the axis, and u rises from 0 at the lower edge of the picture to 1 at its upper edge, evenly along the side", "Over the first and the last 10 mm along the side, the picture fades: its depth is multiplied by a share that grows evenly from 0 at the edge to 1"],
+    placement: "Axis along z through x = y = 0, foot at z = 0. The angle a is 0 on the +x side and grows counterclockwise seen from above.",
+    does: "No spot of the picture is thinner than 0.7 mm, so the wall is closed, and it prints without supports.",
+    files: ["part"],
+    facts: [
+      bodies(1), tunnels(0), bounds([-REACH[180], -REACH[270], 0], [REACH[0], REACH[90], 100], "part", 0.1),
+      volume(sum(0, 100, 4000, (z) => disk(vaseRadius(z, 0))) - sum(3, 100, 4000, (z) => disk(vaseRadius(z, 3))) - TAKEN, "part", 0.01, "1% covers curves cut into flat pieces, and 0.02 mm of the depth. The picture takes a third of the wall."),
+      points("picture", SHADES.map(([a, w]) => underSide(a, w, pictureDepth(a, w) + 0.2)), SHADES.map(([a, w]) => underSide(a, w, pictureDepth(a, w) - 0.2)), "The points lie 0.2 mm on either side of the bottom of the picture, square to the outside, at 24 angles and 17 heights."),
+      points("inside of the wall", SHADES.map(([a, w]) => underSide(a, w, WALL - 0.2)), SHADES.map(([a, w]) => underSide(a, w, WALL + 0.2)), "The points lie 0.2 mm on either side of the smooth inside, 3 mm below the outside."),
+      posts("foot", 2 * vaseRadius(2, 0), "z", [[0, 0, 2]]), posts("rim", 2 * vaseRadius(98, 0), "z", [[0, 0, 98]]),
+      ...[0, 45, 90, 135].map((a) => { const w = BELLY * -FOOT, [front, back] = [a, a + 180].map((b) => WALL - pictureDepth(b, w)), way = (r: number): Vec => [r * cos(a * RAD), r * sin(a * RAD), 35]; return line(`through the belly at ${a}°`, way(-40), way(40), [back, 54, front], 0.1, "part", ROUND, 13 - back); }),
+      line("floor", [2, 1, -5], [2, 1, 50], [3], 0.05, "part", FLAT, 5),
+      wall(0.6, "Where the picture is deepest, 0.7 mm of the wall stay. Flat pieces cost up to 0.05 mm on each side."),
+      overhang(20, "The side leans by up to 30°, and the picture adds 15° where it ends below the rim. A step of 0.1 mm at its edge has 14 mm²."), starts(),
     ],
   },
 ];

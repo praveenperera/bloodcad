@@ -7,7 +7,7 @@ folder=out/ladder-models
 rm -rf "$folder"
 # a program that runs away stops before it takes the memory of the whole machine
 ( ulimit -v 8000000; timeout 120 build/ladder "$folder" ) > /dev/null
-[ "$(ls "$folder" | wc -l)" -ge 46 ] || { echo "FAIL build/ladder made only $(ls "$folder")"; exit 1; }
+[ "$(ls "$folder" | wc -l)" -ge 47 ] || { echo "FAIL build/ladder made only $(ls "$folder")"; exit 1; }
 
 # one part per process. A part of a single piece is checked as a file
 check() {

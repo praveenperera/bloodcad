@@ -64,10 +64,11 @@ fn sweep_case(seed: u64) -> SweepCase fails { cad.ShapeError, cad.DrawingError }
         _ => cad.Loop.polysides(a / 2.0, 3 + dice.pick(5))?
     }
     let round = path.is_closed()
-    let twist: cad.SweepTwist = match dice.pick(5) {
+    let twist: cad.SweepTwist = match dice.pick(6) {
         0 | 1 => .None
         2 => if round { .Total(360.0) } else { .Total(dice.between(-200.0, 200.0)) }
         3 => if round { .Eased(-360.0) } else { .PerMm(dice.between(-4.0, 4.0)) }
+        5 => if round { .None } else { .EvenStops([cad.TwistStop { at: 0.0, degrees: 0.0 }, cad.TwistStop { at: dice.between(0.2, 0.8), degrees: dice.between(-120.0, 120.0) }, cad.TwistStop { at: 1.0, degrees: dice.between(-120.0, 120.0) }]) }
         _ => if round { .None } else { .Stops([cad.TwistStop { at: 0.0, degrees: 0.0 }, cad.TwistStop { at: dice.between(0.2, 0.8), degrees: dice.between(-120.0, 120.0) }, cad.TwistStop { at: 1.0, degrees: dice.between(-120.0, 120.0) }]) }
     }
     let end = dice.between(0.4, 2.0)
@@ -78,7 +79,7 @@ fn sweep_case(seed: u64) -> SweepCase fails { cad.ShapeError, cad.DrawingError }
         _ => (.Same, 1.0)
     }
     let wall = dice.between(0.6, 2.5)
-    let turn = match twist { .None => "", .Total(d) => " total $d", .Eased(d) => " eased $d", .PerMm(d) => " per mm $d", .Stops(s) => " stops ${s[1].at} ${s[1].degrees} ${s[2].degrees}" }
+    let turn = match twist { .None => "", .Total(d) => " total $d", .Eased(d) => " eased $d", .PerMm(d) => " per mm $d", .Stops(s) => " stops ${s[1].at} ${s[1].degrees} ${s[2].degrees}", .EvenStops(s) => " even stops ${s[1].at} ${s[1].degrees} ${s[2].degrees}" }
     let grow = match size { .To(e) => " to $e", .EasedTo(e) => " eased to $e", _ => "" }
     let kind = dice.pick(4)
     let left: cad.SweepWall = if kind == 0 { .Inside(wall) } else if kind == 1 { .Outside(wall) } else { .Solid }
