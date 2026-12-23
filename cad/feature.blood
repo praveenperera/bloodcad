@@ -310,12 +310,18 @@ fn Solid.flat_planes(s: Solid) -> Vec<Option<FlatPlane>> {
     let widest: Vec<Option<u64>> = Vec.filled(s.face_count(), Option<u64>.None)
     for t in 0..s.triangle_count() {
         let f = s.faces.of[t].index
-        if !(s.faces.surfaces[f] is .Flat { .. } | .Turned { .. } | .Free | .Unknown { .. }) { continue }
+        let can_be_flat = match s.faces.surfaces[f] {
+            .Flat { .. } | .Free | .Unknown { .. } => true
+            // the corners of a few wide facets can lie in one plane on a low dome
+            .Turned { curve, .. } => curve.bounds().height() <= FLAT_ENOUGH
+            _ => false
+        }
+        if !can_be_flat { continue }
         if widest[f] is .Some(w) && s.normal(w).len() >= s.normal(t).len() { continue }
         widest[f] = .Some(t)
     }
     let planes: Vec<Option<FlatPlane>> = [if w is .Some(t) { Option.Some(FlatPlane { through: s.corner(3 * t), normal: s.normal(t).unit() }) } else { .None } for w in widest]
-    // a free or turned surface does not tell whether it is flat
+    // a free surface does not tell whether it is flat
     for t in 0..s.triangle_count() {
         let f = s.faces.of[t].index
         let .Some(plane) = planes[f] else { continue }

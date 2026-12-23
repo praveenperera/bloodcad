@@ -124,6 +124,13 @@ test "a sketch lies on a face that is flat, and never on a facet" {
     side.line_to(v2(10.0, 10.0))?
     side.cubic_to(v2(7.0, 10.0), v2(3.0, 10.0), v2(0.0, 10.0))?
     assert boss(revolve(Profile.new(side.close()?)?)?, Profile.new(Loop.circle(2.0)?)?, 1.0)?.bounds().high.z == 11.0
+    // a dome so low that all corners of its net lie in one plane is still round
+    let low = Path.start(v2(0.0, 0.0))?
+    low.line_to(v2(10.0, 0.0))?
+    low.line_to(v2(10.0, 10.0))?
+    low.cubic_to(v2(20.0 / 3.0, 10.01), v2(10.0 / 3.0, 10.01), v2(0.0, 10.0))?
+    // so its underside is the only flat face
+    assert revolve(Profile.new(low.close()?)?)?.sketch_plane()?.origin().z == 0.0
     // a face that is as high as the second highest, but not as the highest, does not matter, in any order
     let steps = [box(9.0, 9.0, 10.0)?, box(9.0, 9.0, 10.00009, .Corner(v3(20.0, 0.0, 0.0)))?, box(9.0, 9.0, 10.00018, .Corner(v3(40.0, 0.0, 0.0)))?]
     for order in [(0u64, 1u64, 2u64), (2, 1, 0), (1, 2, 0)] {
