@@ -157,7 +157,7 @@ cad.Loop.rounded_rectangle(width, height, radius) -> Loop  // a slot, if radius 
 cad.Loop.polygon(points: [V2]) -> Loop
 cad.Loop.polysides(radius, sides: u64, sagitta = 0.0) -> Loop  // radius to a corner, the first one on +y
 loop.drawing() -> Drawing
-cad.Path.start(at: V2) -> Path
+cad.Path.start(at: V2) -> Path  // no names: `cad.Path.start(cad.v2(0.0, 0.0))?`
 path.line_to(to: V2) -> ()
 path.arc_through(middle: V2, to: V2) -> ()
 path.close() -> Loop
@@ -166,7 +166,7 @@ cad.Plane.named(name: PlaneName, offset = 0.0) -> Plane
 sheet.extrude(distance)
 cad.Profile.new(outline: Loop) -> Profile
 cad.revolve(profile: Profile, degrees = 360.0)  // around z: x is the radius, y is the height
-cad.loft(sections: [Section])  // outlines with the same number of edges
+cad.loft(sections: [Section])  // outlines of equal edge count
 
 fails cad.DrawingError
 drawing.cut(other: Drawing) -> Drawing
@@ -193,10 +193,10 @@ fails nothing, so without `?`
 drawing.on(plane: Plane) -> Sheet
 cad.Section.at_height(profile: Profile, z) -> Section
 cad.Affine.shift(by: V3) -> Affine  // also `turn_x`, `turn_y`
-cad.Affine.turn_z(degrees) -> Affine  // counterclockwise
+cad.Affine.turn_z(degrees) -> Affine
 affine.then(next: Affine) -> Affine
 cad.Affine2.shift(x, y) -> Affine2  // also `turn`
-cad.toward(degrees) -> V2  // length 1
+cad.toward(degrees) -> V2
 printer.hole(diameter) -> f64  // wider, since holes print too small
 printer.gap(fit: Fit) -> f64  // on each side, for `.Press`, `.Snug`, `.Sliding` or `.Loose`
 
