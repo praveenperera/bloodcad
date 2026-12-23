@@ -75,7 +75,8 @@ same. Where both solids end in the same plane, the blend ends flush with it.
 with `TooLarge` or `Tangled` where that does not work. `any_shell`, `any_hollow`,
 `any_shell_around` and `any_offset` take the same arguments. They try the exact way
 first, and then build the new faces on a grid. They also do so if no file can hold
-the exact result. The result says which way it was:
+the exact result, or if it is clear that the exact way would take minutes, as for a
+pipe that goes from a circle to a long oval. The result says which way it was:
 
 ```blood
 // a pipe with a branch, open at the top, with a wall of 1.2 mm
@@ -103,9 +104,9 @@ let note = match made.way {
 - **`left_out`** tells how far the narrow parts that are missing reach from the new faces,
   or 0 if nothing more than a cell away is missing. A slit or a narrow end of a hollow gets
   filled if no ball with a radius of one cell fits, so the wall is thicker there. A thin
-  post that shrinks can go away, and a wall around a part can lose a sharp tip at its end. An open
-  face that would stay closed is refused, as `ImplicitError.TooThin`. Smaller cells
-  help with all of these
+  post that shrinks can go away, and a wall around a part can lose a sharp tip at its end.
+  Loose bits of a wall go away if they are smaller than 64 cells. An open face that would
+  stay closed is refused, as `ImplicitError.TooThin`. Smaller cells help with all of these
 - **The end of a wall around a part** lies in the plane of the open face, up to a
   twentieth of a cell short of it. Its outer edge can be off by up to a cell where it
   does not run along the grid

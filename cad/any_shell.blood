@@ -17,7 +17,7 @@ namespace cad
         ///
         /// Where no ball with a radius of one cell fits, a grid cannot build a hollow, the gap between two grown
         /// walls or a shrunk part. A wall is thicker there, and a thin post that shrinks is gone. A wall around a
-        /// part also loses its tip where it ends at a small angle
+        /// part also loses its tip where it ends at a small angle, and loose bits of 64 cells or less
         left_out: f64
     }
 }
@@ -46,7 +46,7 @@ const PAST_LAYER: f64 = 2.0
 /// box needs the square root of 3, and the center can lie between the samples
 const ROOMY: f64 = 2.6
 
-/// Loose pieces and bubbles below this volume in cubed cells are crumbs. The largest that random parts left had 45
+/// Loose pieces below this volume in cubed cells are crumbs. The largest that random parts left had 45
 const LOOSE_BIT: f64 = 64.0
 
 /// What to build on a grid from the layer over the kept faces of a solid
@@ -61,19 +61,20 @@ const LOOSE_BIT: f64 = 64.0
     Shrunk
 }
 
+/// 1 for a layer on the outside and -1 for one in the material
+fn GridLayer.side(l: GridLayer) -> f64 { if l == .Around || l == .Grown { 1.0 } else { -1.0 } }
+
 /// Hollows any solid out, also where `shell` refuses
 ///
-/// Tries `shell` first. Where that fails with `TooLarge` or `Tangled`, or makes a solid that no file can hold, the
-/// hollow comes from a grid, and everything outside stays exact. `Walled.way` says which one it was
+/// Goes the way of `shell` first. Where that fails with `TooLarge` or `Tangled`, would take minutes, or makes a solid
+/// that no file can hold, the hollow comes from a grid, and everything outside stays exact. `Walled.way` says which
+/// one it was
 ///
 /// The cells of the grid are a quarter of the thickness, up to half of it for a large part, and smaller for a thick
 /// wall on a small one. Give `cell` for another size, half of the thickness at most
 pub fn any_shell(s: Solid, open: ChosenFaces, thickness: f64, tolerance: Tolerance = Tolerance.standard(), cell: Option<f64> = .None) -> Walled
 needs { std.tasks.Tasks } fails { ImplicitError } {
-    check_cell(thickness, cell)?
-    let exact = s.if_built(try shell(s, open, thickness, tolerance))?
-    if move exact is .Some(solid) { return Walled { solid, way: .Exact } }
-    s.layer_on_grid(open.others(s)?, .Wall, thickness, cell)?
+    s.any_layer(open.others(s)?, .Wall, thickness, tolerance, cell)?
 }
 
 /// Hollows any solid out and leaves the space inside closed, also where `hollow` refuses
@@ -81,10 +82,7 @@ needs { std.tasks.Tasks } fails { ImplicitError } {
 /// It works like `any_shell`
 pub fn any_hollow(s: Solid, thickness: f64, tolerance: Tolerance = Tolerance.standard(), cell: Option<f64> = .None) -> Walled
 needs { std.tasks.Tasks } fails { ImplicitError } {
-    check_cell(thickness, cell)?
-    let exact = s.if_built(try hollow(s, thickness, tolerance))?
-    if move exact is .Some(solid) { return Walled { solid, way: .Exact } }
-    s.layer_on_grid(Vec.filled(s.triangle_count(), true), .Wall, thickness, cell)?
+    s.any_layer(Vec.filled(s.triangle_count(), true), .Wall, thickness, tolerance, cell)?
 }
 
 /// Puts a wall around the outside of any solid and takes the solid away, also where `shell_around` refuses
@@ -92,10 +90,7 @@ needs { std.tasks.Tasks } fails { ImplicitError } {
 /// It works like `any_shell`. The inside of the wall is exact, and its outside and ends come from the grid
 pub fn any_shell_around(s: Solid, open: ChosenFaces, thickness: f64, tolerance: Tolerance = Tolerance.standard(), cell: Option<f64> = .None) -> Walled
 needs { std.tasks.Tasks } fails { ImplicitError } {
-    check_cell(thickness, cell)?
-    let exact = s.if_built(try shell_around(s, open, thickness, tolerance))?
-    if move exact is .Some(solid) { return Walled { solid, way: .Exact } }
-    s.layer_on_grid(open.others(s)?, .Around, thickness, cell)?
+    s.any_layer(open.others(s)?, .Around, thickness, tolerance, cell)?
 }
 
 /// Moves the whole surface of any solid outward, or inward for a negative distance, also where `offset`
@@ -106,9 +101,23 @@ needs { std.tasks.Tasks } fails { ImplicitError } {
 pub fn any_offset(s: Solid, distance: f64, tolerance: Tolerance = Tolerance.standard(), cell: Option<f64> = .None) -> Walled
 needs { std.tasks.Tasks } fails { ImplicitError } {
     check_cell(distance.abs(), cell)?
-    let exact = s.if_built(try offset(s, distance, tolerance))?
+    if is_off(distance) { return Walled { solid: s.clone(), way: .Exact } }
+    s.any_layer(Vec.filled(s.triangle_count(), true), if distance > 0.0 { .Grown } else { .Shrunk }, distance.abs(), tolerance, cell)?
+}
+
+/// Goes the exact way as long as that takes seconds, and else over a grid
+fn Solid.any_layer(s: Solid, move kept: Vec<bool>, what: GridLayer, depth: f64, tolerance: Tolerance, cell: Option<f64>) -> Walled
+needs { std.tasks.Tasks } fails { ImplicitError } {
+    check_cell(depth, cell)?
+    let exact = s.if_built(try s.exact_layer(kept.clone(), what, depth, tolerance))?
     if move exact is .Some(solid) { return Walled { solid, way: .Exact } }
-    s.layer_on_grid(Vec.filled(s.triangle_count(), true), if distance > 0.0 { .Grown } else { .Shrunk }, distance.abs(), cell)?
+    s.layer_on_grid(kept, what, depth, cell)?
+}
+
+/// What `shell`, `shell_around` and `offset` build, or `TooLarge` if that would take minutes
+fn Solid.exact_layer(s: Solid, move kept: Vec<bool>, what: GridLayer, depth: f64, tolerance: Tolerance) -> Solid fails { FeatureError } {
+    let l = Layer.checked(s, kept, what.side(), depth, tolerance)?
+    Layer { effort: .Limited, ..l }.made_into(match what { .Wall => .Wall, .Around => .Around, .Grown => .Grown, .Shrunk => .Shrunk })?
 }
 
 /// Refuses a cell that no grid could have, also where the exact way does not need it
@@ -124,7 +133,8 @@ fn Solid.if_built(s: Solid, move made: Result<Solid, FeatureError>) -> Option<So
     match move made {
         // a grid does not help if the part itself is what a file cannot hold
         .Ok(solid) => if solid.fits_file() || !s.fits_file() { .Some(solid) } else { .None }
-        .Err(e) => { if e != .TooLarge && e != .Tangled { fail .Feature(e) }; .None }
+        // the steps of the exact way can also fail in the kernel
+        .Err(e) => { if e != .TooLarge && e != .Tangled && e != .Shape(.Tangled) && e != .Shape(.InsideOut) { fail .Feature(e) }; .None }
     }
 }
 
@@ -136,7 +146,7 @@ fn ChosenFaces.others(c: ChosenFaces, s: Solid) -> Vec<bool> fails { ImplicitErr
     let kept: Vec<bool> = Vec.filled(s.triangle_count(), true)
     match (try c.triangles_on(s)) {
         .Ok(chosen) => { for t in chosen { kept[t] = false } }
-        .Err(e) => { fail .Shape(e) }
+        .Err(e) => { fail .Feature(.Shape(e)) }
     }
     kept
 }
@@ -147,9 +157,8 @@ fn ChosenFaces.others(c: ChosenFaces, s: Solid) -> Vec<bool> fails { ImplicitErr
 /// it moves a little when they do so too close to a corner for a file
 fn Solid.layer_on_grid(s: Solid, kept: [bool], what: GridLayer, depth: f64, cell: Option<f64>) -> Walled
 needs { std.tasks.Tasks } fails { ImplicitError } {
-    let outward = what == .Around || what == .Grown
-    let grid = wall_grid(s.bounds().grown(if outward { depth } else { 0.0 }), depth, cell)?
-    let reach = WallReach.new(s, kept, if outward { 1.0 } else { -1.0 }, depth, grid.cell)
+    let grid = wall_grid(s.bounds().grown(depth * what.side().max(0.0)), depth, cell)?
+    let reach = WallReach.new(s, kept, what.side(), depth, grid.cell)
     let worst = ImplicitError.Tangled
     for by in GRID_SHIFTS {
         let moved = VoxelGrid { first: grid.first.plus(v3(by, 0.6 * by, 0.3 * by).times(grid.cell)), ..grid }
@@ -177,10 +186,11 @@ needs { std.tasks.Tasks } fails { ImplicitError } {
     let made = match what {
         .Wall => (try cut(s, far)).map { move m => m.without_crumbs(s, grid.cell) }
         .Around => (try cut(far, s)).map { move m => m.without_crumbs(s, grid.cell) }
-        .Grown | .Shrunk => Result<Solid, ShapeError>.Ok(far)
+        .Grown | .Shrunk => Result<(Solid, f64), ShapeError>.Ok((far, 0.0))
     }
     match move made {
-        .Ok(solid) => {
+        .Ok((solid, gone)) => {
+            if gone > LEAST_MISSING * grid.cell { left_out = left_out.max(gone) }
             let error = w.error_of(solid, f, grid.cell)
             Walled { solid, way: .Grid { cell: grid.cell, error, left_out } }
         }
@@ -189,18 +199,27 @@ needs { std.tasks.Tasks } fails { ImplicitError } {
 }
 
 /// Takes away the loose bits that a cut leaves beside an open face in an inner corner, where a layer can end within
-/// a cell of the old surface. `of` is the solid from before, and its own small pieces stay
-fn Solid.without_crumbs(move s: Solid, of: Solid, cell: f64) -> Solid {
+/// a cell of the old surface. `of` is the solid from before, and its own small pieces stay. A small hollow stays too,
+/// as somebody asked for it
+///
+/// Also returns how far the bits reached from what is left, or 0 without any
+fn Solid.without_crumbs(move s: Solid, of: Solid, cell: f64) -> (Solid, f64) {
     let (shell, count) = s.shells()
-    if count == 1 { return s }
+    if count == 1 { return (s, 0.0) }
     let (sizes, own) = (s.shell_sizes(shell, count), of.shells())
     let limit = LOOSE_BIT * cell * cell * cell
-    for v in of.shell_sizes(own.0, own.1) { limit = limit.min(v) }
-    let kept: Vec<u64> = [t for t in 0..shell.len() if sizes[shell[t]] >= limit]
-    if kept.len() == shell.len() { s } else { Solid.part_of(s, kept) }
+    for v in of.shell_sizes(own.0, own.1) { if v > 0.0 { limit = limit.min(v) } }
+    let is_crumb = [v > 0.0 && v < limit * (1.0 - 1e-9) for v in sizes]
+    let kept: Vec<u64> = [t for t in 0..shell.len() if !is_crumb[shell[t]]]
+    if kept.len() == shell.len() || kept.len() == 0 { return (s, 0.0) }
+    let left = Solid.part_of(s, kept)
+    let faces = left.facets()
+    let (gone, nodes): (f64, Vec<(f64, u64)>) = (0.0, [])
+    for h in 0..s.corners.len() { if is_crumb[shell[h / 3]] { gone = gone.max(faces.nearest2(s.corner(h), 1e18, mut nodes)) } }
+    (left, gone.sqrt())
 }
 
-/// The volume that each closed surface goes around
+/// The volume that each closed surface goes around, below zero for a hollow
 fn Solid.shell_sizes(s: Solid, shell: [u64], count: u64) -> Vec<f64> {
     let at: Vec<V3> = Vec.filled(count, ORIGIN)
     // places close to the surface keep the sums exact
@@ -211,7 +230,7 @@ fn Solid.shell_sizes(s: Solid, shell: [u64], count: u64) -> Vec<f64> {
         let o = at[shell[t]]
         sizes[shell[t]] += c[0].minus(o).dot(c[1].minus(o).cross(c[2].minus(o))) / 6.0
     }
-    [v.abs() for v in sizes]
+    sizes
 }
 
 /// The grid for a layer. Without a given cell it gets coarser until it fits, as long as a wall has two cells

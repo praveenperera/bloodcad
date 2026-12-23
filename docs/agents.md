@@ -318,6 +318,7 @@ A refused step or a failed check writes no file. Do not work around it by droppi
 | `JointFault.X` | The halves do not go together, move or hold, often because your own part is in the way. See [joints.md](joints.md#what-is-checked) |
 | `SimplifyError.Unproven` | `with_fewer_triangles` could not show that the surface stays as close as you allow. Try another distance, or keep the solid as it is |
 | `Nothing` | A cut removed everything, or two shapes do not meet. Check positions |
+| `Shape(InsideOut)` from `shell`, `hollow`, `shell_around` or `offset` | The pieces of the wall do not fit together. Call `any_shell` or the call like it instead |
 | `Tangled`, `Touching`, `TouchingSurfaces`, `FoldedTriangles` | Two surfaces nearly or just touch. Move or resize one by 0.01 mm or more, so that they clearly overlap or clearly stay apart. If it comes from `shell`, `hollow`, `shell_around` or `offset`, or from the file of what they made, call `any_shell` or the call like it instead |
 | `DrawingError.Touching`, `DrawingError.Unclear` | Two outlines meet in one corner or nearly lie on each other at the place in the message. Move one by 0.01 mm or more, or take `cut_parts` instead of `cut` |
 | `FAIL bodies` | Solids that should be one do not overlap. Let them reach into each other |

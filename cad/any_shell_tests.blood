@@ -16,13 +16,10 @@ fn wall_holds(w: Walled, shells: u64, most: f64) -> bool {
     sound(w.solid) && !w.solid.is_tangled() && w.solid.shell_count() == shells && error <= most
 }
 
-/// The same shape for the exact way
-fn GridLayer.exact(l: GridLayer) -> LayerUse { match l { .Wall => .Wall, .Around => .Around, .Grown => .Grown, .Shrunk => .Shrunk } }
-
 /// How much the volume of a wall from the grid differs from the exact one, as a part of it
 fn wall_differs(s: Solid, kept: [bool], what: GridLayer, depth: f64) -> f64
 needs { std.tasks.Tasks } fails { FeatureError, ImplicitError } {
-    let exact = Layer.checked(s, kept.to_vec(), if what == .Around || what == .Grown { 1.0 } else { -1.0 }, depth, Tolerance.standard())?.made_into(what.exact())?
+    let exact = s.exact_layer(kept.to_vec(), what, depth, Tolerance.standard())?
     let made = s.layer_on_grid(kept, what, depth, .None)?
     let .Grid { cell, error, .. } = made.way else { return 1.0 }
     if !sound(made.solid) || made.solid.is_tangled() || error > cell || made.solid.shell_count() != exact.shell_count() { return 1.0 }
