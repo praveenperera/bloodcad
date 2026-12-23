@@ -277,3 +277,62 @@ test "a tee with a rounded foot becomes a pipe" {
     // the three open ends make the hollow a part of the outside: two balls that three holes connect
     assert pipe.euler() == -2
 }
+
+fn truss() -> cad.Solid fails { cad.ShapeError, cad.FrameError } {
+    // the points below have the numbers 0 to 4, and those above 5 to 8
+    let points: Vec<cad.V3> = []
+    for i in 0..5u64 { points.push(cad.v3(20.0 * i.to_f64(), 0.0, 1.2)) }
+    for i in 0..4u64 { points.push(cad.v3(20.0 * i.to_f64() + 10.0, 0.0, 18.2)) }
+    let bars: Vec<(u64, u64)> = []
+    for i in 0..4u64 {
+        bars.push((i, i + 1))
+        bars.push((i, i + 5))
+        bars.push((i + 5, i + 1))
+        if i < 3 { bars.push((i + 5, i + 6)) }
+    }
+    // the lower bars are cut flat 1.2 mm below their middle, so that the truss stands on the bed
+    let room = cad.box(100.0, 10.0, 30.0, .Corner(cad.v3(-10.0, -5.0, 0.0)))?
+    cad.frame(points, bars, .Even(2.0), .{ trim: .Some(room) })?
+}
+
+fn panel() -> cad.Solid fails { cad.ShapeError, cad.FeatureError, cad.FrameError } {
+    let points: Vec<cad.V3> = []
+    let bars: Vec<(u64, u64)> = []
+    // 4 by 4 cells of 12 mm, 16 mm high. Each has a point in its middle, and bars from there to its 8 corners
+    for z in [2.0f64, 18.0] { for x in 0..5u64 { for y in 0..5u64 {
+        points.push(cad.v3(12.0 * x.to_f64(), 12.0 * y.to_f64(), z))
+    } } }
+    for x in 0..4u64 { for y in 0..4u64 {
+        let middle = points.len()
+        points.push(cad.v3(12.0 * x.to_f64() + 6.0, 12.0 * y.to_f64() + 6.0, 10.0))
+        for end in [0u64, 25] { for corner in [0u64, 1, 5, 6] { bars.push((middle, end + 5 * x + y + corner)) } }
+    } }
+    // the bars stop inside of the skins and in line with their sides
+    let room = cad.box(48.0, 48.0, 18.0, .Corner(cad.v3(0.0, 0.0, 1.0)))?
+    let core = cad.frame(points, bars, .Even(1.2), .{ trim: .Some(room), tolerance: cad.Tolerance.new(0.05, 15.0)? })?
+    cad.join_all([core, cad.box(48.0, 48.0, 2.0)?, cad.box(48.0, 48.0, 2.0, .Corner(cad.v3(0.0, 0.0, 18.0)))?])?
+}
+
+test "a truss that stands on the bed" {
+    let made = truss()?
+    let box = made.bounds()
+    assert box.low.z.abs() < 1e-9 && (box.high.z - 20.5).abs() < 0.02 && (box.low.x + 2.3).abs() < 0.02
+    // 15 bars between 9 points leave 7 ways through
+    assert made.shell_count() == 1 && made.euler() == 2 - 2 * 7
+    assert (cad.rod_lean(cad.ORIGIN, cad.v3(10.0, 0.0, 17.0))? - 30.47).abs() < 0.01
+    // only the three upper bars hang, as bridges
+    let places = made.overhang_places(40.0)?
+    assert places.len() == 3 && places.all({ p => (p.area - 35.3).abs() < 0.5 && p.box.low.z > 16.0 })
+}
+
+test "a panel of slanted bars between two skins" {
+    let made = panel()?
+    let box = made.bounds()
+    assert box.low.len() < 1e-9 && box.high.minus(cad.v3(48.0, 48.0, 20.0)).len() < 1e-9
+    // 16 crossings join the two skins through 8 bars each
+    assert made.shell_count() == 1 && made.euler() == 2 - 2 * 111
+    assert (cad.rod_lean(cad.ORIGIN, cad.v3(6.0, 6.0, 8.0))? - 46.69).abs() < 0.01
+    // only the upper skin hangs, as a bridge from bar to bar
+    let places = made.overhang_places(40.0)?
+    assert places.len() == 1 && places[0].area < 2304.0 - 100.0 && places[0].box.low.z > 17.9
+}
