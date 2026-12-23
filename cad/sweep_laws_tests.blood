@@ -200,6 +200,14 @@ test "even stops change at one rate from each to the next" {
     // the last piece has x = 20 - 10 t and y = 12 - 9 t
     assert near(flask.volume(), 60.0 * 20.0 * 7.0 / 3.0 + 240.0 * 10.0 + 20.0 * (240.0 - 150.0 + 30.0), 1e-6) && sound(flask)
     assert near(flask.bounds().high.x, 10.0, 1e-9)
+    // the wall of a tube stays even past a stop, where the turn starts at once
+    let tube = Profile.new(Loop.rounded_rectangle(40.0, 20.0, 4.0)?)?
+    let quarter = SweepTwist.EvenStops([.{ at: 0.0, degrees: 0.0 }, .{ at: 0.3, degrees: 0.0 }, .{ at: 0.7, degrees: 90.0 }, .{ at: 1.0, degrees: 90.0 }])
+    let duct = sweep(tube, Wire.lines([ORIGIN, v3(0.0, 0.0, 100.0)])?, .{ twist: quarter, wall: .Inside(2.0) })?
+    assert sound(duct)
+    // where it turns, the wall leans, and its level cut is a little wider
+    let level = 100.0 * (Loop.rounded_rectangle(40.0, 20.0, 4.0)?.area() - Loop.rounded_rectangle(36.0, 16.0, 2.0)?.area())
+    assert duct.volume() > 1.01 * level && duct.volume() < 1.04 * level
     assert declined(try sweep(bar, up, .{ twist: .EvenStops([.{ at: 0.1, degrees: 0.0 }, .{ at: 1.0, degrees: 9.0 }]) })) == .Some(.Mismatch)
     assert declined(try sweep(bar, up, .{ twist: .EvenStops([.{ at: 0.0, degrees: 0.0 }, .{ at: 1.0, degrees: std.f64.NAN }]) })) == .Some(.BadAngle)
     assert declined(try sweep(bar, up, .{ size: .EvenStops([.{ at: 0.0 }, .{ at: 1.0, y: -1.0 }]) })) == .Some(.BadSize)
