@@ -5,6 +5,7 @@ import { execFile } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { apply, read3mf, readZip, type Mesh, type Point, type ThreeMfObject } from "../threemf.ts";
+import { leftOut, readLayers, type Layer, type Placed } from "./gcode.ts";
 import { bounds, filaments, readProject, type Project, type Settings } from "./project.ts";
 import { move, writePortable, zip, type Item } from "./write.ts";
 
@@ -24,7 +25,20 @@ writeFileSync(process_, JSON.stringify({
   layer_height: "0.2", wall_loops: "2", sparse_infill_density: "15%", skirt_loops: "0", brim_type: "no_brim",
 }));
 
-type Slice = { path: string; project: Project; support: number; innerWall: number };
+// every place of a body gets a line, so what stays empty was left out. "Classic" walls and these widths are what most
+// profiles for a nozzle of 0.4 mm use. Two filaments are enough for the samples
+const filled = join(folder, "filled.json");
+writeFileSync(filled, JSON.stringify({
+  ...JSON.parse(readFileSync(process_, "utf8")), sparse_infill_density: "100%", sparse_infill_pattern: "zig-zag", wall_generator: "classic", detect_thin_wall: "0",
+  line_width: "0.42", outer_wall_line_width: "0.42", inner_wall_line_width: "0.45", sparse_infill_line_width: "0.45", internal_solid_infill_line_width: "0.42", top_surface_line_width: "0.42", initial_layer_line_width: "0.5",
+}));
+const spools = (count: number) => Array.from({ length: count }, (_, i) => {
+  const path = join(folder, `filament-${i + 1}.json`);
+  writeFileSync(path, JSON.stringify({ type: "filament", name: `check ${i + 1}`, from: "User", instantiation: "true", version: "2.5.4.0", filament_type: ["PLA"], filament_diameter: ["1.75"], compatible_printers: ["check printer"] }));
+  return path;
+}).join(";");
+
+type Slice = { path: string; project: Project; support: number; innerWall: number; layers: () => Layer[][] };
 
 /** Opens a file in OrcaSlicer, slices every plate and reads the project that it exports */
 async function slice(path: string, options: string[] = []): Promise<Slice> {
@@ -41,11 +55,46 @@ async function slice(path: string, options: string[] = []): Promise<Slice> {
   const plates = Array.from({ length: project.plates }, (_, i) => JSON.parse(readFileSync(join(out, `plate_${i + 1}.statistics.json`), "utf8")).summary);
   const sum = (feature: RegExp) => plates.reduce((total, { features }) =>
     total + Object.entries<{ volume: number }>(features).reduce((part, [name, { volume }]) => part + (feature.test(name) ? volume : 0), 0), 0);
-  return { path: exported, project, support: sum(/^Support/), innerWall: sum(/^Inner wall$/) };
+  // read only when asked for, since it is long
+  const layers = () => plates.map((_, i) => readLayers(readFileSync(join(out, `plate_${i + 1}.gcode`), "utf8")));
+  return { path: exported, project, layers, support: sum(/^Support/), innerWall: sum(/^Inner wall$/) };
 }
 
 /** Opens a portable file at the positions it gives, which the command line otherwise rearranges */
 const open = (path: string) => slice(path, ["--load-settings", `${machine};${process_}`, "--arrange", "0"]);
+
+/** Places the bodies of a portable file on their plates, by the number of the plate from 0 */
+function placedBodies(path: string): { plate: number; body: Placed }[] {
+  const { objects, items, parts } = read3mf(path), chosen = filaments(parts.get("Metadata/model_settings.config") ?? "");
+  const all = items.flatMap(({ id, transform }) => {
+    const object = objects.get(id)!, { object: own = 0, parts: slots = [] } = chosen.get(id) ?? {};
+    const pieces = object.mesh ? [{ name: object.name, piece: object, slot: own, local: move(0, 0, 0) }]
+      : object.components.map(({ id: inner, transform: local }, i) => ({ name: `${object.name}, ${objects.get(inner)!.name}`, piece: objects.get(inner)!, slot: slots[i] || own, local }));
+    const made = pieces.map(({ name, piece: { mesh, faces }, slot, local }): Placed => ({
+      name, slot: slot || 1, painted: [...faces.values()].some(({ brush }) => brush), triangles: mesh!.triangles.map((t) => t.map((i) => apply(transform, apply(local, mesh!.points[i])))),
+    }));
+    const { low } = bounds(made.flatMap(({ triangles }) => triangles.flat()));
+    return made.map((body) => ({ corner: [0, 1].map((axis) => Math.floor(low[axis] / pitch)), body }));
+  });
+  // plates go along rows, from the back to the front
+  const corners = [...new Set(all.map(({ corner: [x, y] }) => `${-y},${x}`))].map((c) => c.split(",").map(Number)).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  return all.map(({ corner: [x, y], body }) => ({
+    plate: corners.findIndex((c) => c[0] === -y && c[1] === x),
+    body: { ...body, triangles: body.triangles.map((t) => t.map(([px, py, pz]): Point => [px - x * pitch, py - y * pitch, pz])) },
+  }));
+}
+
+/**
+ * Slices a file with as many filaments as it needs, and lists the bodies that theirs leaves out. In a file with one
+ * filament, only its number is checked, since comparing every place takes minutes for a large part
+ */
+async function slotProblems(path: string): Promise<string[]> {
+  const bodies = placedBodies(path), count = Math.max(...bodies.map(({ body }) => body.slot));
+  const single = bodies.every(({ body }) => body.slot === count && !body.painted);
+  const { layers } = await slice(path, ["--load-settings", `${machine};${single ? process_ : filled}`, "--load-filaments", spools(count), "--arrange", "0"]);
+  if (single) return layers().every((plate) => plate.every(({ lines }) => lines.every(({ slot }) => slot === count))) ? [] : [`another filament than ${count} is used`];
+  return layers().flatMap((plate, i) => leftOut(bodies.filter((b) => b.plate === i).map(({ body }) => body), plate));
+}
 
 const text = (p: Point) => p.map((x) => +x.toFixed(3)).join(" x ");
 const near = (a: Point, b: Point) => a.every((x, i) => Math.abs(x - b[i]) < 0.01);
@@ -187,6 +236,19 @@ const coloredParts: Box[] = [
   { name: "knob", low: [190, 118, 0], high: [210, 138, 20], filament: 2 },
 ];
 
+/**
+ * A plate of 20 x 40 x 2 mm with a bar 30 mm long and 0.6 mm deep in it, flush with the top or with the bed. OrcaSlicer
+ * prints bodies below about 7 mm² with a line of 0.38 mm, so a short bar would not show what happens to long strokes
+ */
+const inlaid = (width: number, onBed: boolean, slot = 2): string => {
+  const [low, side] = [onBed ? 0 : 1.4, (20 - width) / 2], bodies = [
+    { name: "bar", mesh: raised(block(width, 30, 0.6), low) }, { name: "floor", mesh: raised(block(20, 40, 1.4), onBed ? 0.6 : 0) },
+    ...[-1, 1].map((way) => ({ name: `side ${way}`, mesh: raised(block(side, 40, 0.6), low, (way * (width + side)) / 2) })),
+  ];
+  return write(`inlaid-${width}-${onBed}-${slot}`, [{ name: "sign", transform: move(128, 128, 0), bodies }], { files: { "Metadata/model_settings.config": `<?xml version="1.0" encoding="UTF-8"?>\n<config><object id="1"><metadata key="name" value="sign"/>${
+    bodies.map(({ name }, i) => `<part id="${i + 2}" subtype="normal_part"><metadata key="name" value="${name}"/><metadata key="extruder" value="${name === "bar" ? slot : 1}"/></part>`).join("")}</object></config>` } });
+};
+
 const tunedSettings: Tuned[] = [
   { object: "bracket", settings: { wall_loops: "4", sparse_infill_density: "40%", enable_support: "1", support_type: "tree(manual)" }, paint: { paint_supports: 4 } },
   { object: "bracket", part: "denser", settings: { wall_loops: "3", sparse_infill_density: "80%" } },
@@ -245,7 +307,8 @@ const write = (name: string, items: Item[], extra?: Parameters<typeof writePorta
 
 const given = process.argv.slice(2);
 if (given.length) {
-  for (const path of given) await check(`${basename(path)}: every part has its name, size, place and filament, and slices`, async () => partProblems(readParts(path), (await open(path)).project));
+  for (const path of given) await check(`${basename(path)}: every part has its name, size, place and filament, and slices`, async () => partProblems(readParts(path), (await open(path)).project)).then(() =>
+    check(`${basename(path)}: every body is printed in its filament, with "Classic" walls`, () => slotProblems(path)));
 } else {
   const plain = open(write("plain", sample));
   await Promise.all([
@@ -259,6 +322,12 @@ if (given.length) {
     check("portable file with filaments: every part and body has its own", async () => partProblems(coloredParts, (await open(colored(3))).project)),
     check("bad input: a body in the wrong filament is refused", async () =>
       refused(partProblems(coloredParts, (await open(colored(2))).project), "badge, mark has filament 2, expected 3")),
+    // the least widths of the check `body-width` in kit/
+    check("two filaments: a bar of 0.5 mm in the top and one of 0.55 mm on the bed print in theirs", async () =>
+      [...await slotProblems(inlaid(0.5, false)), ...await slotProblems(inlaid(0.55, true))]),
+    check("two filaments: thinner bars are left out, so that a groove stays", async () => [
+      ...refused(await slotProblems(inlaid(0.4, false)), "sign, bar is left out by filament 2 in 3 of 3 layers, first at z = 1.6"),
+      ...refused(await slotProblems(inlaid(0.5, true)), "sign, bar is left out by filament 2 in 1 of 3 layers, first at z = 0.2")]),
     check("project: settings, modifier and paint are kept and used", async () => {
       const before = await plain, path = join(folder, "tuned.3mf");
       tune(before.path, path);

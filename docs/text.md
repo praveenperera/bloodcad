@@ -37,9 +37,10 @@ baseline. Fonts do that because round letters would look too small otherwise.
 `round_letters: .Level` stretches them to the height of the flat ones. Accents and tails
 stay as they are.
 
-For a nozzle of 0.4 mm, strokes and gaps need at least 0.4 mm. Bold letters
-without serifs, such as Inter Bold, need a size of about 7 mm for that. Two
-lines per stroke hold better, so 10 mm and more is a good start.
+For a nozzle of 0.4 mm, gaps need at least 0.4 mm, and strokes 0.5 mm: with many
+profiles, OrcaSlicer leaves out long raised strokes that are not wider than its line of
+0.42 to 0.45 mm. Bold letters without serifs, such as Inter Bold, need a size of about
+9 mm for that. Two lines per stroke hold better, which takes about 15 mm.
 
 ## Strokes and gaps
 

@@ -98,8 +98,42 @@ We loaded one filament and opened files with slots up to 4.
   filament. OrcaSlicer has this in an attribute of its own on each triangle, and `print`
   writes it only in the file with all plates.
 
-From its source, but not tried: on a printer with one nozzle and without a unit that
-changes filament, slicing may ask you to assign the added filaments first.
+We also sliced parts in two filaments with both loaded, and compared the G-code of every layer
+with the bodies: letters set into a plate, raised letters, a painted cube, and a cube
+with only slot 2. Every body was printed by the filament of its slot, and by no other. These
+things are good to know:
+
+- **Strokes that are not wider than a line are left out, without a message.** With "Classic" walls,
+  which most of the profiles use, an inlay 20 mm long needs more than the width of the outer
+  line. That is 0.42 mm in the Bambu profiles for a 0.4 mm nozzle, 0.5 mm on their first layer, and
+  0.45 mm without a setting. The filament around the inlay stays where it is, so an empty groove
+  remains. Small islands, below about 7 mm², get a line of 0.38 mm. The same happens to thin raised ribs in one filament.
+- "Arachne" walls and "Detect thin wall" print strokes from 0.2 mm on. Arachne makes them 0.4 mm wide,
+  over the filament beside them. Both leave out 0.1 mm.
+- `kit` therefore warns with `body-width` below 0.5 mm, and below 0.55 mm for a body on the bed.
+- Paint on a level top goes about four layers deep. On a wall it goes 2 to 3 mm deep, but the lowest layer
+  of the wall keeps the color of the bottom, and the second one is colored only 0.6 mm deep.
+- From the command line, load as many filaments as there are slots. With one, everything prints in
+  that one, without a message.
+
+From its source, but not tried: in the window, on a printer with one nozzle and without a unit that
+changes filament, slicing may ask you to assign the added filaments first. From the command line it did not.
+
+## Supports and starts in the air
+
+We sliced the parts of the [ladder](ladder.md) and of `models/`, 92 pieces the way they print, and compared
+the G-code with what `check` says:
+
+- What starts in the air is the same in both, piece by piece. "Floating regions" comes up exactly
+  where `check` finds a piece that nothing holds.
+- With supports from 40° on, also under bridges, only pieces with a face or an edge that `check` names
+  got any, and they end there. In a few other places a slanted wall grows into a support and ends it.
+- `check` also names what gets no support: overhangs so close to the bed that nothing fits below them,
+  and with the usual settings short bridges.
+- **No warning does not mean that no support is needed.** Three parts that need them, such as a handle whose
+  grip hangs between its feet, got none. An edge held at its ends gets none either, and `check` warns about it.
+- `support_volume` counts whole columns below an overhang. OrcaSlicer fills supports loosely, so its
+  numbers are different ones. Use the first to compare ways to lay a part, not to know how much plastic goes.
 
 ## Opening files
 
@@ -132,8 +166,9 @@ the G-code. The larger part and the file with two plates were a doll bassinet.
 `verify/orca/check.sh` repeats what works without a window. It needs Docker and
 downloads about 500 MB the first time. It opens and slices sample files with the
 real app, and checks names, sizes, positions, filament slots, colors of faces, plates,
-settings, a modifier block and paint. It also makes sure that a wrong size, a wrong slot,
-a missing part and a lost setting are caught. Give it your own files to check those instead:
+settings, a modifier block and paint. In files with several filaments, it reads the G-code and finds bodies
+that their filament leaves out by 1 mm² or more on a layer. It also makes sure that a wrong size, a wrong slot,
+a missing part, a stroke that is too narrow and a lost setting are caught. Give it your own files to check those instead:
 
 ```sh
 verify/orca/check.sh

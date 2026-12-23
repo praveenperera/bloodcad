@@ -1,7 +1,12 @@
 namespace kit
 
-/// A body narrower than this may not print in its color, in mm. It is the width of a usual nozzle
-pub const LEAST_BODY_WIDTH: f64 = 0.4
+/// A body narrower than this may not print, in mm
+///
+/// With "Classic" walls, which most profiles choose, OrcaSlicer leaves out what is not wider than its outer line. That is
+/// 0.42 to 0.45 mm for a nozzle of 0.4 mm. The bodies around it keep their edge, so an empty groove stays
+pub const LEAST_BODY_WIDTH: f64 = 0.5
+/// The same for a body that lies on the bed, in mm. The first layer often has lines of 0.5 mm, and needs more than one
+pub const LEAST_BODY_WIDTH_ON_BED: f64 = 0.55
 
 /// Faces that lean by up to 45 degrees show their outline from above. Steeper ones are the sides of it
 const LEAST_RISE: f64 = 0.707
@@ -26,16 +31,17 @@ const MOST_LEVELS: u64 = 32
 ///
 /// The part as a whole can be thick enough there, since other bodies are around them
 fn Body.check_width(lying: Body, part: str) -> Check {
-    let limit: Option<f64> = .Some(LEAST_BODY_WIDTH)
+    let least = if lying.shape.solid().bounds().low.z < TOUCH { LEAST_BODY_WIDTH_ON_BED } else { LEAST_BODY_WIDTH }
+    let limit: Option<f64> = .Some(least)
     let found = lying.narrowest() catch { e => return Check {
         kind: .BodyWidth, outcome: .Warned, parts: [part.clone()], measured: .None, at_least: limit, at_most: .None, unit: "mm",
         text: "the strokes of body ${quoted(lying.id)} cannot be measured (cad.$e), so look at them in the slicer",
     } }
     let (width, at) = (settled(found.0), found.1)
     Check {
-        kind: .BodyWidth, outcome: if width >= LEAST_BODY_WIDTH { .Passed } else { .Warned }, parts: [part.clone()], measured: .Some(width),
+        kind: .BodyWidth, outcome: if width >= least { .Passed } else { .Warned }, parts: [part.clone()], measured: .Some(width),
         at_least: limit, at_most: .None, unit: "mm",
-        text: "wide at the narrowest place of body ${quoted(lying.id)}, around (${plain(settled(at.x))}, ${plain(settled(at.y))}, ${plain(settled(at.z))}) with the part turned the way it prints. The slicer may leave its color out there",
+        text: "wide at the narrowest place of body ${quoted(lying.id)}, around (${plain(settled(at.x))}, ${plain(settled(at.y))}, ${plain(settled(at.z))}) with the part turned the way it prints. The slicer may leave it out there and print nothing in its place",
     }
 }
 
