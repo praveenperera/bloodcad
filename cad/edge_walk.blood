@@ -43,12 +43,12 @@ fn Solid.sector(s: Solid, first: u64, last: u64) -> Vec<u64> {
 }
 
 /// Where a trail is, the line on the surface where a plane cuts it: at the start of a side, or on a side
-@derive(Copy) enum Spot { Corner(u64), Side(u64) }
+@derive(Copy) enum TrailSpot { Corner(u64), Side(u64) }
 
 /// The first spot of a trail that leaves a corner over the given sides, listed counterclockwise
 ///
 /// `rising` tells whether these sides run from the back of the plane to its front
-fn Solid.leave_corner(s: Solid, sector: [u64], normal: V3, rising: bool) -> Option<Spot> {
+fn Solid.leave_corner(s: Solid, sector: [u64], normal: V3, rising: bool) -> Option<TrailSpot> {
     let at = s.corner(sector[0])
     let slack = 1e-9 * (1.0 + at.len())
     for k in sector {
@@ -62,7 +62,7 @@ fn Solid.leave_corner(s: Solid, sector: [u64], normal: V3, rising: bool) -> Opti
 }
 
 /// The first spot of a trail that leaves the middle of a side over the triangle of that side
-fn Solid.leave_side(s: Solid, h: u64, at: V3, normal: V3) -> Spot {
+fn Solid.leave_side(s: Solid, h: u64, at: V3, normal: V3) -> TrailSpot {
     let slack = 1e-9 * (1.0 + at.len())
     let tip = plane_height(s.corner(before(h)), at, normal, slack)
     if tip == 0.0 { return .Corner(before(h)) }
@@ -72,7 +72,7 @@ fn Solid.leave_side(s: Solid, h: u64, at: V3, normal: V3) -> Spot {
 /// Follows the cut of a plane through `at` over one face
 ///
 /// `barred` marks the sides that no trail may cross, besides those between two faces
-fn Solid.trail(s: Solid, at: V3, first: Option<Spot>, normal: V3, length: f64, barred: [bool]) -> Vec<V3> {
+fn Solid.trail(s: Solid, at: V3, first: Option<TrailSpot>, normal: V3, length: f64, barred: [bool]) -> Vec<V3> {
     let slack = 1e-9 * (1.0 + at.len())
     let out: Vec<V3> = [at]
     let spot = first

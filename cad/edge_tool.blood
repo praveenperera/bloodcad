@@ -144,7 +144,7 @@ fn EdgeWork.cut_on(w: EdgeWork, h: u64, share: f64) -> EdgeCut fails { FeatureEr
     w.solve_cut(h, at, n, .Some(s.leave_side(h, at, n)), .Some(s.leave_side(s.pair[h], at, n)), share)?
 }
 
-fn EdgeWork.solve_cut(w: EdgeWork, side: u64, at: V3, plane: V3, first_left: Option<Spot>, first_right: Option<Spot>, share: f64)
+fn EdgeWork.solve_cut(w: EdgeWork, side: u64, at: V3, plane: V3, first_left: Option<TrailSpot>, first_right: Option<TrailSpot>, share: f64)
 -> EdgeCut fails { FeatureError } {
     let s = w.solid
     let along = s.along(side)
