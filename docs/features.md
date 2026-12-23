@@ -104,13 +104,14 @@ fn duct() -> cad.Solid fails { cad.ShapeError } {
 }
 ```
 
-The 2 mm are measured level. Square to a slanted wall it is thinner, here 1.9 mm.
+The 2 mm are measured level. Square to a slanted wall it is thinner, here 1.9 mm. For the same wall everywhere,
+also around a bend, use the `wall` of `sweep_between`, as `models/duct/` does.
 
 - `loft_shaped` joins outlines with different edges, straight or smooth, and can
   start or end in a point. It takes no rails, and no faces to leave in a given
   direction. It joins unlike outlines by their share of the way around, so a wall between
   them can be uneven, such as 1.96 to 2.22 mm in place of 2 mm, or be refused with `Tangled`.
-  Use `loft` where the wall counts
+  Where the wall counts, use `sweep_between` with its `wall`
 - `sweep` follows a `Wire` of lines, arcs, curves or a helix. `sweep_between`
   changes the outline on the way. Sharp corners of the path are mitered. For soft
   ones, `Wire.bent` takes the corner points and the radius of the bends. The origin of the
@@ -154,7 +155,10 @@ outline is wide, with the radius that works (`TightBend`), two corners that are 
 close (`ShortPiece`), a path that comes too close to itself (`MeetsItself`), and an
 outline with no room for its wall (`NoRoom`). An outline that twists or grows
 around a sharp corner cannot keep an even wall (`UnevenWall`). Round that corner of
-the path.
+the path. The same error stops a tube that flares by more than about 45 degrees
+against its path. Make the way longer, or its two ends more alike. A little less
+steep, the wall can get up to a tenth thicker in the folds of the surface, but
+nowhere thinner.
 
 ## Springs
 
@@ -191,6 +195,54 @@ hook that is too narrow for its wire (`TightBend`).
 
 Refused: an arm that starts in a narrower one, and rounds that leave less than four
 fifths of the wall (`TooLarge`), and an arm that does not reach the others (`Missed`).
+
+## Springs, handles and pipes to copy
+
+These stand in a model of [`kit`](models.md). Copy one and change its numbers:
+
+```blood
+/// A spring of 30 mm that stands on its flat ends, with four turns that move
+fn spring() -> cad.Solid fails { cad.FeatureError } {
+    let s = cad.compression_spring(.{ wire: .Flat { width: 3.0, height: 2.0 }, coil: 20.0, turns: 4.0, rise: .Length(30.0) })?
+    s.solid()?
+}
+
+/// A handle for two screws 96 mm apart, thicker in the middle, with flat sides to print it on
+fn grip() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
+    // the bevels lean by 45 degrees where the handle is widest, so they print without supports
+    let corners = [cad.v2(-3.5, -6.0), cad.v2(3.5, -6.0), cad.v2(4.5, -4.5), cad.v2(4.5, 4.5), cad.v2(3.5, 6.0), cad.v2(-3.5, 6.0), cad.v2(-4.5, 4.5), cad.v2(-4.5, -4.5)]
+    let grip = cad.Profile.new(cad.Loop.polygon(corners)?)?
+    let path = cad.Wire.bent([cad.v3(-48.0, 0.0, 0.0), cad.v3(-48.0, 0.0, 28.0), cad.v3(48.0, 0.0, 28.0), cad.v3(48.0, 0.0, 0.0)], 16.0)?
+    // only x grows, so the sides stay flat
+    let size: cad.SweepSize = .Stops([.{ at: 0.0, x: 1.0, y: 1.0 }, .{ at: 0.5, x: 1.5, y: 1.0 }, .{ at: 1.0, x: 1.0, y: 1.0 }])
+    let bar = cad.sweep(grip, path, .{ up: cad.Y_AXIS, size })?
+    // holes for screws of 4 mm, which come through the door
+    let first = cad.drill(bar, .{ at: cad.v3(-48.0, 0.0, 0.0), axis: cad.Z_AXIS, radius: 1.7, depth: .Some(12.0) })?
+    cad.drill(first, .{ at: cad.v3(48.0, 0.0, 0.0), axis: cad.Z_AXIS, radius: 1.7, depth: .Some(12.0) })?
+}
+
+/// Joins two hoses of 20 mm to one, with soft bends and a rounded crotch
+fn splitter() -> cad.Solid needs { std.tasks.Tasks } fails { cad.ShapeError, cad.DrawingError, cad.FeatureError, cad.ImplicitError } {
+    let stem = cad.Wire.line(cad.ORIGIN, cad.v3(0.0, 0.0, 25.0))?
+    let arms: Vec<cad.PipeArm> = []
+    for side in [-1.0f64, 1.0] {
+        let top = cad.v3(side * 25.0, 0.0, 85.0)
+        arms.push(.{ path: cad.Wire.joined([stem.clone(), cad.Wire.tangent_arc(cad.v3(0.0, 0.0, 25.0), cad.Z_AXIS, top)?])?, bore: 16.0 })
+    }
+    cad.rounded_branched_pipe(arms, 4.0, .{ wall: 2.0 })?
+}
+```
+
+Which way they go on the bed, and what `check` says about that:
+
+| Part | On the bed | Supports |
+| --- | --- | --- |
+| Spring | On a flat end | Yes. Every coil hangs in the air, and `check` warns about it. Switch them on in OrcaSlicer |
+| Handle | On its side: `.{ print: cad.Affine.turn_x(90.0) }`. A pull then runs along the layers and cannot part them | None. The two screw holes hang by 53 mm², which is fine: `most_overhang: .Some(60.0)` |
+| Splitter | On its stem. The arms lean by 45 degrees at most | None. The round in the crotch is a bridge of 7 mm: `most_overhang: .Some(40.0)` |
+
+`models/duct/` is a whole model: a duct from a round hose to a flat mouth around a bend. It takes the hose, the mouth,
+the bend and the wall as dimensions, and says which bend works when one is too tight.
 
 ## Screws
 

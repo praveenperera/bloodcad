@@ -270,7 +270,8 @@ values go into a file for `--printer`: [printers.md](printers.md).
 | A part larger than the bed, in pieces | [models.md](models.md#parts-larger-than-the-bed), `models/channel/` |
 | Anything that turns, folds or slides: hinges, cranks, drawers, ball mounts, knobs, lids that swing. Always describe how it moves, since parts that fit in the model can still jam | [models.md](models.md#parts-that-move), `models/crank/` |
 | Outlines with arcs, holes, offsets, rounded corners, patterns | [drawings.md](drawings.md) |
-| Rounded and beveled edges, hollow parts, holes for screws, threads, slanted sides, ducts that change shape, sweeps, lofts, patterns | [features.md](features.md) |
+| Rounded and beveled edges, hollow parts, holes for screws, threads, slanted sides, sweeps, lofts, patterns | [features.md](features.md) |
+| Springs, bent handles, ducts and pipes with branches | [features.md](features.md#springs-handles-and-pipes-to-copy) to copy from, `models/duct/` |
 | Smooth surfaces through points: grips, dishes, lampshades, scans | [freeform.md](freeform.md) |
 | Lattices, infill inside a wall, smooth joins between solids, offsets of difficult solids | [fields.md](fields.md) |
 | Sizes, wall thickness, gaps and distances in numbers, picking faces and edges, repair, a scan with too many triangles, colors | [inspect.md](inspect.md) |
