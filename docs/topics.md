@@ -1,9 +1,9 @@
-# What to open for a task
+# What to look up for a task
 
-`scripts/guide.sh` prints any of these pages or sections by its name, such as `scripts/guide.sh models.md#fits`. In a folder of your own it is
+`scripts/guide.sh` prints the answer from any of these, such as `scripts/guide.sh models.md#fits`, which is shorter than the file. In a folder of your own it is
 `./bloodcad.sh guide`, and the folders below are inside of `bloodcad/`.
 
-| Task | Open |
+| Task | Look up |
 | --- | --- |
 | Commands of a folder with your own designs, from the first one on | [start.md](start.md) |
 | Steps from a request to a checked part: sizes, side on the bed, tests, pictures, warnings | [working.md](working.md) |
