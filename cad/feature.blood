@@ -294,11 +294,15 @@ fn Solid.highest_face(s: Solid) -> (Vec<u64>, Option<FlatPlane>) fails { Feature
     (best, if slack > FLAT_ENOUGH { .Some(best_plane) } else { .None })
 }
 
-/// Whether some triangles are too small to stand on, as a crumb that a cut left in a corner: less than 0.1 x 0.1 mm
+/// Whether some triangles are too small to stand on, as a crumb that a cut left in a corner: less than 0.1 x 0.1 mm. A strip
+/// of a file is too narrow when the digits of the file tilt it by about a degree
 fn Solid.is_crumb(s: Solid, face: [u64]) -> bool {
-    let area: f64 = 0.0
-    for t in face { area += s.normal(t).len() / 2.0 }
-    area < 0.01
+    let (area, long): (f64, f64) = (0.0, 0.0)
+    for t in face {
+        area += s.normal(t).len() / 2.0
+        for h in (3 * t)..(3 * t + 3) { long = long.max(s.corner(h).minus(s.corner(3 * face[0])).len()) }
+    }
+    area < 0.01 || area < 100.0 * s.file_rounding() * long
 }
 
 /// A corner this far from a plane still lies on it, in mm

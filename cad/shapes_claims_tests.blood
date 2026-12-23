@@ -164,3 +164,12 @@ test "a crumb inside a hole is no place for a sketch" {
         assert [X_AXIS.v, Y_AXIS.v].any({ a => turn.point(a).dot(on.normal.v).abs() > 0.999999 })
     }
 }
+
+test "a strip that rounding tilts beside a slanted hole is no place for a sketch" {
+    let way = Direction.new(v3(0.258819, 0.13, 0.965926))?
+    let part = cut(box(40.0, 30.0, 20.0)?, cylinder(3.0, 100.0, .{ at: v3(30.0, 15.0, 0.0).minus(way.v.times(20.0)), axis: way })?)?
+    for degrees in [-11.0f64, 11.0, 12.0, 16.0, 18.0, 20.0, 21.0] {
+        let turn = Affine.turn_y(degrees)
+        for r in each_file(part.moved(turn)?)? { assert r.sketch_plane()?.normal.v.dot(turn.point(Z_AXIS.v)) > 0.999999 }
+    }
+}
