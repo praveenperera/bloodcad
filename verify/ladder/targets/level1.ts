@@ -1,0 +1,147 @@
+import type { Target } from "../facts.ts";
+import { FLAT, ROUND, bodies, bounds, holes, line, overhang, points, posts, section, tunnels, volume } from "../say.ts";
+import type { Vec } from "../vec.ts";
+
+const PI = Math.PI;
+/** The area of the nut pocket, from the distance between its flat sides */
+const HEX = (13.3 ** 2 * Math.sqrt(3)) / 2;
+const HOLE_TOPS = "The tops of the sideways holes are short arches that print without support. Nothing else hangs.";
+
+export const level1: Target[] = [
+  {
+    id: "wall-plate", level: 1, title: "Wall plate with a cable hole",
+    ask: "A flat cover plate for the wall with rounded corners, a large hole in the middle for cables, and four holes for countersunk screws so that the heads sit flush.",
+    sizes: ["Plate 80 x 50 mm, 5 mm thick, corners rounded with a 6 mm radius", "Cable hole 20 mm across", "Screw holes 4.5 mm across, 64 mm apart along the length and 34 mm apart across it, centered on the plate", "Each screw hole widens at 90° to 9 mm at the front face"],
+    placement: "Long side along x, middle of the plate at x = y = 0, back at z = 0, front at z = 5.",
+    does: "Lies flat on the wall, holds with four screws whose heads do not stand out, and lets a plug 18 mm wide pass.",
+    files: ["part"],
+    facts: [
+      bodies(1), tunnels(5), bounds([-40, -25, 0], [40, 25, 5]),
+      volume((80 * 50 - (4 - PI) * 36 - PI * 100 - 4 * PI * 2.25 ** 2) * 5 - 4 * ((PI * 2.25 * (2.25 ** 2 + 2.25 * 4.5 + 4.5 ** 2)) / 3 - PI * 2.25 ** 3), "part", 0.004,
+        "0.4% covers curves cut into flat pieces. The four widened holes together are 1.7%, so leaving them out shows."),
+      section("back half", "z", 1, 80 * 50 - (4 - PI) * 36 - PI * 100 - 4 * PI * 2.25 ** 2, 1, 5),
+      line("two screw holes near the back", [-45, 17, 1], [45, 17, 1], [5.75, 4.5, 59.5, 4.5, 5.75], 0.1),
+      holes("screw holes", 4.5, "z", CORNERS(32, 17, 1)), holes("cable hole across", 20, "z", [[0, 0, 1], [0, 0, 4]]),
+      ...[-17, 17].map((y) => line(`two screw holes near the front at y = ${y}`, [-45, y, 4.75], [45, y, 4.75], [3.75, 8.5, 55.5, 8.5, 3.75], 0.15, "part", "The hole is 8.5 mm wide 0.25 mm below the front. 0.15 mm covers flat pieces on a cone, whose width changes twice as fast as its depth.")),
+      line("cable hole", [0, -30, 2.5], [0, 30, 2.5], [15, 20, 15], 0.1),
+      points("rounded corners", CORNERS(37.8, 22.8, 2.5), CORNERS(39, 24, 2.5), "The points lie 0.6 mm inside and 1.1 mm outside the rounding, far more than the 0.05 mm that flat pieces cost."),
+    ],
+  },
+  {
+    id: "shelf-bracket", level: 1, title: "Shelf bracket with a brace",
+    ask: "An angle bracket for a small shelf with a triangular brace in the corner. Two screws go into the wall and two into the shelf.",
+    sizes: ["Shelf side 60 mm long, wall side 70 mm tall, both 40 mm wide and 6 mm thick", "Brace 6 mm thick, in the middle of the width. It meets the shelf side 50 mm and the wall side 60 mm from the outer corner", "Four screw holes 5.5 mm across, 24 mm apart, 45 mm from the outer corner on the shelf side and 55 mm on the wall side"],
+    placement: "Outer corner along the y axis, shelf side along +x with its underside at z = 0, wall side along +z with its back at x = 0, middle of the width at y = 0.",
+    does: "Carries a shelf without the corner opening up. A screwdriver reaches every screw past the brace.",
+    files: ["part"],
+    facts: [
+      bodies(1), tunnels(4), bounds([0, -20, 0], [60, 20, 70]),
+      volume(60 * 40 * 6 + 6 * 40 * 64 + ((44 * 54) / 2) * 6 - 4 * PI * 2.75 ** 2 * 6),
+      section("middle", "y", 0, 60 * 6 + 6 * 64 + (44 * 54) / 2, 1, 0),
+      section("shelf side", "z", 3, 60 * 40 - 2 * PI * 2.75 ** 2, 1, 2),
+      section("wall side", "x", 3, 70 * 40 - 2 * PI * 2.75 ** 2, 1, 2),
+      line("brace thickness", [20, -25, 20], [20, 25, 20], [6]), line("wall side below the brace", [-5, 15, 30], [15, 15, 30], [6], 0.05, "part", FLAT, 5), line("shelf side beside the brace", [30, 15, -5], [30, 15, 15], [6], 0.05, "part", FLAT, 5),
+      ...[20, 40].map((x) => line(`brace height at x = ${x}`, [x, 0, -5], [x, 0, 75], [6 + (54 * (50 - x)) / 44], 0.05, "part", FLAT, 5)),
+      holes("shelf screw holes in place", 5.5, "z", [[45, -12, 3], [45, 12, 3]]), holes("wall screw holes in place", 5.5, "x", [[3, -12, 55], [3, 12, 55]]),
+      line("shelf screw holes", [45, -25, 3], [45, 25, 3], [5.25, 5.5, 18.5, 5.5, 5.25], 0.1),
+      line("wall screw holes", [3, -25, 55], [3, 25, 55], [5.25, 5.5, 18.5, 5.5, 5.25], 0.1),
+      overhang(60, HOLE_TOPS),
+    ],
+  },
+  {
+    id: "parts-tray", level: 1, title: "Tray with six compartments",
+    ask: "An open tray for screws and small parts, divided into six equal compartments. The dividers are lower than the outside walls.",
+    sizes: ["Outside 120 x 80 x 30 mm", "Outside walls 2 mm, floor 2.4 mm", "Dividers 1.6 mm thick, their top 24 mm above the table", "Three compartments along the length, two across, all the same size"],
+    placement: "Long side along x, middle at x = y = 0, underside at z = 0, open at the top.",
+    does: "Keeps six kinds of parts apart, with no gaps under the dividers.",
+    files: ["part"],
+    facts: [
+      bodies(1), tunnels(0), bounds([-60, -40, 0], [60, 40, 30]),
+      volume(120 * 80 * 30 - 116 * 76 * 27.6 + (2 * 1.6 * 76 + 1.6 * 116 - 2 * 1.6 * 1.6) * 21.6),
+      section("compartments", "z", 10, 120 * 80 - 116 * 76 + 2 * 1.6 * 76 + 1.6 * 116 - 2 * 1.6 * 1.6, 1, 6),
+      section("above the dividers", "z", 27, 120 * 80 - 116 * 76, 1, 1),
+      ...[-20, 20].map((y) => line(`three compartments at y = ${y}`, [-65, y, 10], [65, y, 10], [2, 37.6, 1.6, 37.6, 1.6, 37.6, 2])),
+      ...[-39, 0, 39].map((x) => line(`two compartments at x = ${x}`, [x + 0.5, -45, 10], [x + 0.5, 45, 10], [2, 37.2, 1.6, 37.2, 2])),
+      ...[-39, 0, 39].flatMap((x) => [-20, 20].map((y) => line(`floor at ${x}, ${y}`, [x, y, -5], [x, y, 35], [2.4], 0.05, "part", FLAT, 5))),
+      ...[[-39, 0], [1, 0], [39, 0], [-19.6, -20], [-19.6, 20], [19.6, -20], [19.6, 20]].map(([x, y]) => line(`divider height at ${x}, ${y}`, [x, y, -5], [x, y, 35], [24], 0.05, "part", FLAT, 5)),
+      overhang(1, "Walls stand upright on a flat floor, so nothing hangs. 1 mm² covers slivers in the mesh."),
+    ],
+  },
+  {
+    id: "electronics-box", level: 1, title: "Box for a circuit board",
+    ask: "An open box for a circuit board. The board sits on four posts with screw holes. One end wall has a round hole for a cable gland, the other a slot for a flat plug.",
+    sizes: ["Outside 90 x 60 x 35 mm, walls and floor 2.5 mm", "Posts 8 mm across, 8 mm tall above the floor, 70 mm apart along the length and 40 mm across", "Screw holes 3 mm across and 7 mm deep from the top of each post", "Cable hole 12.5 mm across, its middle 20 mm above the table, in the middle of the end wall at +x", "Slot 14 mm wide and 8 mm tall, from 12 to 20 mm above the table, in the middle of the end wall at -x"],
+    placement: "Long side along x, middle at x = y = 0, underside at z = 0, open at the top.",
+    does: "Holds a board level, with screws that do not come out at the bottom.",
+    files: ["part"],
+    facts: [
+      bodies(1), tunnels(2), bounds([-45, -30, 0], [45, 30, 35]),
+      volume(90 * 60 * 35 - 85 * 55 * 32.5 + 4 * PI * 16 * 8 - 4 * PI * 2.25 * 7 - PI * 6.25 ** 2 * 2.5 - 14 * 8 * 2.5),
+      section("posts", "z", 7, 90 * 60 - 85 * 55 + 4 * PI * (16 - 2.25), 5, 5),
+      section("below the screw holes", "z", 3, 90 * 60 - 85 * 55 + 4 * PI * 16, 5, 1),
+      line("two posts", [-50, 20, 7], [50, 20, 7], [2.5, 3.5, 2.5, 3, 2.5, 62, 2.5, 3, 2.5, 3.5, 2.5], 0.1),
+      posts("posts in place", 8, "z", CORNERS(35, 20, 6)), holes("screw holes", 3, "z", CORNERS(35, 20, 7)),
+      ...CORNERS(35, 20, 0).flatMap(([x, y]) => [line(`screw hole depth at ${x}, ${y}`, [x, y, -5], [x, y, 40], [3.5], 0.05, "part", FLAT, 5), line(`post height at ${x}, ${y}`, [x, y + 2.7, -5], [x, y + 2.7, 40], [10.5], 0.05, "part", FLAT, 5)]),
+      line("floor", [0, 0, -5], [0, 0, 40], [2.5], 0.05, "part", FLAT, 5), line("side walls", [0, -35, 30], [0, 35, 30], [2.5, 55, 2.5]), line("end walls", [-50, 0, 30], [50, 0, 30], [2.5, 85, 2.5]),
+      holes("cable hole in place", 12.5, "x", [[43.75, 0, 20]]),
+      line("cable hole", [43.75, -35, 20], [43.75, 35, 20], [23.75, 12.5, 23.75], 0.1),
+      line("slot width", [-43.75, -35, 16], [-43.75, 35, 16], [23, 14, 23]),
+      line("slot height", [-43.75, 0, -5], [-43.75, 0, 40], [12, 8, 15], 0.05, "part", FLAT, 5),
+      overhang(80, "The flat top of the slot is 35 mm² and the arch of the cable hole 22 mm². Both are bridges that print without support."),
+    ],
+  },
+  {
+    id: "pipe-saddle", level: 1, title: "Saddle clamp for a 25 mm pipe",
+    ask: "A saddle that holds a 25 mm pipe against the wall: a half-round strap with a flat foot on each side and one screw through each foot.",
+    sizes: ["Strap opening with a 12.75 mm radius, strap 4 mm thick", "20 mm wide", "Feet 4 mm thick, 62 mm from end to end", "One 5 mm screw hole in each foot, 50 mm apart"],
+    placement: "Wall at z = 0, pipe along y through x = z = 0, strap above it, width from y = -10 to 10.",
+    does: "Slides over a 25 mm pipe with 0.25 mm of room all around and holds it down.",
+    files: ["part"], up: { part: [0, 1, 0] },
+    facts: [
+      bodies(1), tunnels(2), bounds([-31, -10, 0], [31, 10, 16.75]),
+      volume(SADDLE() * 20 - 2 * PI * 2.5 ** 2 * 4),
+      section("through the strap", "y", 5, SADDLE(), 1, 0),
+      line("opening", [-20, 0, 6], [20, 0, 6], [Math.sqrt(16.75 ** 2 - 36) - Math.sqrt(12.75 ** 2 - 36), 2 * Math.sqrt(12.75 ** 2 - 36), Math.sqrt(16.75 ** 2 - 36) - Math.sqrt(12.75 ** 2 - 36)], 0.13, "part", "The line meets the curves at a slant, which stretches the 0.05 mm of flat pieces on each side to 0.06 mm."),
+      line("strap at the top", [0, 0, -1], [0, 0, 20], [4], 0.1, "part", ROUND, 13.75),
+      ...[-28, 28].map((x) => line(`foot at x = ${x}`, [x, 5, -2], [x, 5, 10], [4], 0.05, "part", FLAT, 2)),
+      holes("screw holes", 5, "z", [[-25, 0, 2], [25, 0, 2]]), points("round strap", [30, 60, 90, 120, 150].map((a) => ARC(14.75, a)), [30, 60, 90, 120, 150].flatMap((a) => [ARC(12.55, a), ARC(16.95, a)]), "The points lie in the middle of the strap and 0.2 mm outside it on both sides, more than flat pieces cost."),
+      overhang(40, "Printed on its side, only the tops of the two screw holes hang, 14 mm² each. They are short arches."),
+    ],
+  },
+  {
+    id: "flanged-hub", level: 1, title: "Flanged hub with a nut pocket",
+    ask: "A round hub on a flange, with a hole for an M8 bolt through the middle, a six-sided pocket at the top that keeps the nut from turning, and six screw holes around the flange.",
+    sizes: ["Flange 40 mm across, 6 mm thick", "Hub 24 mm across, its top 26 mm above the table", "Bolt hole 8.4 mm across", "Nut pocket 13.3 mm between flat sides, 6.8 mm deep", "Six screw holes 3.4 mm across on a circle 32 mm across"],
+    placement: "Axis along z through x = y = 0, flange underside at z = 0. One screw hole lies on the +x axis. Two flat sides of the pocket face +x and -x.",
+    does: "Takes an M8 nut, 13 mm across, flush with the top. The bolt can be tightened without holding the nut.",
+    files: ["part"],
+    facts: [
+      bodies(1), tunnels(7), bounds([-20, -20, 0], [20, 20, 26], "part", 0.1),
+      volume(PI * 400 * 6 + PI * 144 * 20 - PI * 4.2 ** 2 * 26 - (HEX - PI * 4.2 ** 2) * 6.8 - 6 * PI * 1.7 ** 2 * 6),
+      section("flange", "z", 3, PI * (400 - 4.2 ** 2 - 6 * 1.7 ** 2), 1, 7),
+      section("hub", "z", 12, PI * (144 - 4.2 ** 2), 1, 1),
+      section("nut pocket", "z", 23, PI * 144 - HEX, 1, 1),
+      line("between the flat sides", [-15, 0, 23], [15, 0, 23], [5.35, 13.3, 5.35], 0.1),
+      line("between the corners", [0, -15, 23], [0, 15, 23], [12 - 13.3 / Math.sqrt(3), (2 * 13.3) / Math.sqrt(3), 12 - 13.3 / Math.sqrt(3)], 0.1),
+      line("pocket depth", [5.5, 0, -2], [5.5, 0, 30], [19.2], 0.05, "part", FLAT, 2),
+      line("flange thickness", [14, 14, -2], [14, 14, 30], [6], 0.05, "part", FLAT, 2),
+      posts("hub and flange", 24, "z", [[0, 0, 7], [0, 0, 25]]), posts("flange", 40, "z", [[0, 0, 3]]), holes("bolt hole", 8.4, "z", [[0, 0, 1], [0, 0, 18]]),
+      holes("screw holes", 3.4, "z", [0, 60, 120, 180, 240, 300].map((a) => [16 * Math.cos((a * PI) / 180), 16 * Math.sin((a * PI) / 180), 3])),
+      overhang(1, "Every wall is upright and the pocket opens upward. 1 mm² covers slivers in the mesh."),
+    ],
+  },
+];
+
+/** The four points at these distances from the middle */
+function CORNERS(x: number, y: number, z: number): Vec[] {
+  return [[x, y, z], [-x, y, z], [x, -y, z], [-x, -y, z]];
+}
+/** A point around the middle of the pipe */
+function ARC(radius: number, degrees: number): Vec {
+  return [radius * Math.cos((degrees * PI) / 180), 5, radius * Math.sin((degrees * PI) / 180)];
+}
+/** The cut face of the saddle: half a ring, and the feet as far as they lie outside it */
+function SADDLE(): number {
+  const R = 16.75, under = (4 * Math.sqrt(R * R - 16) + R * R * Math.asin(4 / R)) / 2;
+  return (PI / 2) * (R * R - 12.75 ** 2) + 2 * (31 * 4 - under);
+}

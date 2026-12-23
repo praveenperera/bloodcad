@@ -1,0 +1,137 @@
+// checks the checker on small meshes whose answers are known, without a geometry kernel
+import { createHash } from "node:crypto";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { check, readDelivery, type Fact, type Target } from "./facts.ts";
+import { gapBetween } from "./gap.ts";
+import { corner, moved, readStl, sectionOf, sharpLength, solidOf, thinShare, writeStl, type Triangles } from "./mesh.ts";
+import { blocked, bodies, bounds, free, gap, holes, line, overhang, points, section, tunnels, volume } from "./say.ts";
+import { add, place, scale, shift, sub, then, turn, type Vec } from "./vec.ts";
+
+const say = (ok: boolean, text: string) => { if (!ok) process.exitCode = 1; console.log(`${ok ? "ok  " : "FAIL"} checker: ${text}`); };
+const near = (a: number, b: number) => Math.abs(a - b) < 1e-9;
+const all = (...parts: Triangles[]) => Float64Array.from(parts.flatMap((p) => [...p]));
+
+/** A box, or with `inward` a hollow of that shape */
+function box(low: Vec, high: Vec, inward = false): Triangles {
+  const p = (i: number): Vec => [i & 1 ? high[0] : low[0], i & 2 ? high[1] : low[1], i & 4 ? high[2] : low[2]];
+  const sides = [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]];
+  return Float64Array.from(sides.flatMap(([a, b, c, d]) => [[a, b, c], [a, c, d]]).flatMap((t) => (inward ? [...t].reverse() : t).flatMap(p)));
+}
+/** A square frame: a 10 x 10 x 2 plate with a 4 x 4 hole through it */
+function frame(): Triangles {
+  const at = (r: number, i: number, z: number): Vec => [i === 1 || i === 2 ? r : -r, i >= 2 ? r : -r, z];
+  const quads = [0, 1, 2, 3].flatMap((i) => {
+    const j = (i + 1) % 4;
+    return [[at(5, i, 0), at(5, j, 0), at(5, j, 2), at(5, i, 2)], [at(2, j, 0), at(2, i, 0), at(2, i, 2), at(2, j, 2)], [at(5, i, 2), at(5, j, 2), at(2, j, 2), at(2, i, 2)], [at(5, j, 0), at(5, i, 0), at(2, i, 0), at(2, j, 0)]];
+  });
+  return Float64Array.from(quads.flatMap(([a, b, c, d]) => [a, b, c, a, c, d]).flat());
+}
+const folder = new URL("../../out/ladder/checker/", import.meta.url).pathname;
+rmSync(folder, { recursive: true, force: true });
+mkdirSync(folder, { recursive: true });
+const target = (files: string[], facts: Fact[], more: Partial<Target> = {}): Target => ({ id: "test", level: 1, title: "", ask: "", sizes: [], placement: "", does: "", files, facts, ...more });
+const failures = (t: Target, path: string) => check(t, readDelivery(t, path)).filter((r) => !r.ok).map((r) => r.id).join(", ");
+const refuses = (what: string, words: RegExp, act: () => unknown) => {
+  try { act(); say(false, `accepts ${what}`); } catch (error) { say(words.test(String(error)), `refuses ${what}`); }
+};
+
+// what a mesh is
+const ring = solidOf(frame());
+say(ring.openEdges === 0 && ring.bodies.length === 1 && ring.bodies[0].tunnels === 1 && near(ring.bodies[0].volume, 168), "a square frame has one way through and 168 mm³");
+const hollow = solidOf(all(box([0, 0, 0], [10, 10, 10]), box([2, 2, 2], [8, 8, 8], true)));
+say(hollow.bodies.length === 1 && hollow.bodies[0].cavities === 1 && hollow.bodies[0].tunnels === 0 && near(hollow.bodies[0].volume, 784), "a hollow cube is one body with 784 mm³");
+const nested = solidOf(all(box([0, 0, 0], [10, 10, 10]), box([2, 2, 2], [8, 8, 8], true), box([4, 4, 4], [6, 6, 6])));
+say(nested.bodies.length === 2 && near(nested.bodies[1].volume, 8), "a cube loose inside a hollow one is a second body");
+const cut = sectionOf(frame(), 2, 1);
+say(near(cut.area, 84) && cut.outlines === 1 && cut.holes === 1, "a cut through the frame has 84 mm² and one hole");
+say(near(sharpLength(box([0, 0, 0], [1, 2, 3]), 45), 24) && sharpLength(box([0, 0, 0], [1, 2, 3]), 91) === 0, "a box has 24 mm of edges, all at 90°");
+/** The same surface with a rim of slivers inside every triangle */
+function rimmed(mesh: Triangles): Triangles {
+  const out: Vec[] = [];
+  for (let i = 0; i < mesh.length / 9; i++) {
+    const p = [0, 1, 2].map((j) => corner(mesh, i, j)), middle = scale(add(add(p[0], p[1]), p[2]), 1 / 3);
+    const inner = p.map((q) => add(q, scale(sub(middle, q), 1e-4)));
+    out.push(...inner, ...[0, 1, 2].flatMap((j) => { const k = (j + 1) % 3; return [p[j], p[k], inner[k], p[j], inner[k], inner[j]]; }));
+  }
+  return Float64Array.from(out.flat());
+}
+writeStl(`${folder}rimmed.stl`, rimmed(box([0, 0, 0], [1, 2, 3])));
+const cutUp = solidOf(readStl(`${folder}rimmed.stl`));
+say(cutUp.openEdges === 0 && Math.abs(sharpLength(cutUp.triangles, 45) - 24) < 0.01 && sharpLength(cutUp.triangles, 91) === 0, "slivers along the edges of a box hide none of them");
+/** A square bar whose four long edges are rounded by three flats, each cut into narrow strips */
+function rounded(size: number, high: number, radius: number, strips: number): Triangles {
+  const at = (i: number, angle: number) => { const way = (n: number) => Math.cos(((i * 90 + angle - n) * Math.PI) / 180), side = size / 2 - radius; return [side * (i === 0 || i === 3 ? 1 : -1) + radius * way(0), side * (i < 2 ? 1 : -1) + radius * way(90)]; };
+  const rim = [0, 1, 2, 3].flatMap((i) => [0, 1, 2].flatMap((flat) => {
+    const a = at(i, flat * 30), b = at(i, flat * 30 + 30);
+    return Array.from({ length: strips + (flat === 2 ? 1 : 0) }, (_, k) => a.map((x, n) => x + ((b[n] - x) * k) / strips));
+  }));
+  return Float64Array.from(rim.flatMap((p, i) => {
+    const q = rim[(i + 1) % rim.length];
+    return [...p, 0, ...q, 0, ...q, high, ...p, 0, ...q, high, ...p, high, 0, 0, high, ...p, high, ...q, high, 0, 0, 0, ...q, 0, ...p, 0];
+  }));
+}
+for (const strips of [1, 40, 160, 400]) {
+  writeStl(`${folder}rounded.stl`, rounded(10, 10, 0.06, strips));
+  const bar = solidOf(readStl(`${folder}rounded.stl`)), rims = 8 * (10 - 0.12);
+  // the ends of the narrowest strips are too short to count, and are 0.7 mm together
+  say(bar.openEdges === 0 && sharpLength(bar.triangles, 45) > rims - 0.01 && sharpLength(bar.triangles, 45) < rims + 0.8, `three bends of 30° are not one sharp edge, with ${strips} strips each`);
+}
+const thinOf = (height: number, limit: number) => thinShare(solidOf(box([0, 0, 0], [10, 10, height])), limit, 2000);
+say([0.0005, 0.01, 1.7].every((height) => thinOf(height, 1.8) > 0.7) && thinOf(1.9, 1.8) === 0 && thinOf(1.7, 1.6) === 0, "a sheet is thin at 0.0005, 0.01 and 1.7 mm, and not at 1.9 mm");
+
+// how far apart two meshes are
+const cube = solidOf(box([0, 0, 0], [2, 2, 2])).tree;
+const apart = (x: number, y: number, z: number) => gapBetween(cube, solidOf(moved(box([0, 0, 0], [2, 2, 2]), shift(x, y, z))).tree, 50);
+say(near(apart(5, 0.3, 0.2), 3) && near(apart(5, 6, 0), 5) && near(apart(3, 4, 4), 3), "faces, edges and corners are as far apart as they should be");
+say(apart(1, 1, 1) === 0 && apart(2, 0, 0) === 0 && gapBetween(cube, solidOf(box([0.5, 0.5, 0.5], [1, 1, 1])).tree, 50) === 0, "crossing, touching and enclosed boxes have no gap");
+const slanted = solidOf(moved(box([0, 0, 0], [2, 2, 2]), then(turn([0, 0, 1], 45), shift(6, -0.5, 0)))).tree;
+say(near(gapBetween(cube, slanted, 50), 4 - Math.SQRT2), "a corner that points at a face is measured to its tip");
+
+// what gets refused, and by which fact
+const plate = target(["part"], [bodies(1), tunnels(1), bounds([-5, -5, 0], [5, 5, 2]), volume(168), section("cut", "z", 1, 84, 1, 1), line("across", [-6, 0.3, 1], [6, 0.3, 1], [3, 4, 3]), points("hole", [[4, 0, 1]], [[0, 0, 1]], ""), overhang(0, "")]);
+const file = (name: string, mesh: Triangles) => { writeStl(`${folder}${name}.stl`, mesh); return `${folder}${name}.stl`; };
+say(failures(plate, file("frame", frame())) === "", "the frame passes its facts");
+say(failures(plate, file("open", frame().slice(9))) === "closed", "a missing triangle is an open mesh");
+say(failures(plate, file("aside", moved(frame(), shift(0.5, 0, 0)))) === "bounds: part, line: across", "a part of the right size in the wrong place fails");
+const hole = target(["part"], [holes("hole", 4, "z", [[0, 0, 1]])]), tube = (sides: number, x = 0) => {
+  const at = (r: number, i: number, z: number): Vec => [r * Math.cos(((i % sides) * 2 * Math.PI) / sides) + (r < 5 ? x : 0), r * Math.sin(((i % sides) * 2 * Math.PI) / sides), z];
+  return Float64Array.from(Array.from({ length: sides }, (_, i) => [[at(5, i, 0), at(5, i + 1, 0), at(5, i + 1, 2), at(5, i, 2)], [at(2, i + 1, 0), at(2, i, 0), at(2, i, 2), at(2, i + 1, 2)], [at(5, i, 2), at(5, i + 1, 2), at(2, i + 1, 2), at(2, i, 2)], [at(5, i + 1, 0), at(5, i, 0), at(2, i, 0), at(2, i + 1, 0)]]).flat().flatMap(([a, b, c, d]) => [a, b, c, a, c, d]).flat());
+};
+say(failures(hole, file("tube", tube(48))) === "" && failures(hole, file("tube-aside", tube(48, 0.3))) === "holes: hole" && failures(hole, file("tube-square", tube(4))) === "holes: hole", "a round hole has to be round and in its place");
+say(failures(plate, file("filled", box([-5, -5, 0], [5, 5, 2]))) === "tunnels: part, volume: part, section: cut, line: across, points: hole", "a filled hole fails every fact about it");
+say(failures(plate, file("overlapping", all(frame(), box([3, -1, 0.5], [4.5, 1, 1.5])))).startsWith("clean, bodies"), "material counted twice is not clean");
+say(failures(plate, file("raised", moved(frame(), shift(0, 0, 0.5)))) === "bounds: part", "a part in the wrong place fails");
+const text = (mesh: Triangles) => `solid x\n${Array.from({ length: mesh.length / 9 }, (_, i) => `facet normal 0 0 0\nouter loop\n${[0, 1, 2].map((j) => `vertex ${mesh.slice(i * 9 + j * 3, i * 9 + j * 3 + 3).join(" ")}`).join("\n")}\nendloop\nendfacet`).join("\n")}\nendsolid x\n`;
+writeFileSync(`${folder}text.stl`, text(frame()));
+say(failures(plate, `${folder}text.stl`) === "", "a text STL file reads the same");
+writeFileSync(`${folder}cut-off.stl`, readFileSync(`${folder}frame.stl`).subarray(0, 700));
+refuses("a file that is cut off", /not an STL file/, () => readDelivery(plate, `${folder}cut-off.stl`));
+
+// parts that move
+const pair = target(["base", "peg"], [
+  gap("peg", ["base", "peg"], [0.9, 1.1], ""), free("peg slides", [["base", "peg"]], 0.9, 4, (t) => ({ peg: shift(0, 0, 5 * t) }), ""),
+  blocked("peg is held", ["base", "peg"], 4, { "2 mm along x": (t) => ({ peg: shift(2 * t, 0, 0) }) }, ""),
+]);
+const peg = box([-1, -1, -1], [1, 1, 3]);
+const pack = (name: string, parts: Record<string, Triangles>, json?: unknown) => {
+  mkdirSync(`${folder}${name}`, { recursive: true });
+  for (const [part, mesh] of Object.entries(parts)) writeStl(`${folder}${name}/${part}.stl`, mesh);
+  if (json) writeFileSync(`${folder}${name}/parts.json`, JSON.stringify(json));
+  return `${folder}${name}`;
+};
+say(failures(pair, pack("pair", { base: frame(), peg })) === "", "a peg in the frame slides along it and is held across it");
+say(failures(pair, pack("wide", { base: frame(), peg: box([-2, -2, -1], [2, 2, 3]) })) === "gap: peg, free: peg slides", "a peg that fills the hole does not slide");
+say(failures(pair, pack("short", { base: frame(), peg: box([-1, -1, 5], [1, 1, 6]) })) === "gap: peg, blocked: peg is held", "a peg beside the hole is not held");
+
+// a folder in the format printable-parts: the peg lies on its side to print
+const lying = turn([0, 1, 0], 90), parts = { base: frame(), peg: moved(peg, lying) }, back = turn([0, 1, 0], -90);
+const numbers = (m: readonly Vec[]) => [0, 1, 2].flatMap((k) => [m[0][k], m[1][k], m[2][k]]).concat(m[3]);
+const entry = (id: string, transform: number[]) => ({ id, mesh: `${id}.stl`, sha256: createHash("sha256").update(readFileSync(`${folder}packed/${id}.stl`)).digest("hex"), print_transform: numbers(shift(0, 0, 0)), assembly_transform: transform });
+pack("packed", parts);
+const listed = (transform: number[]) => ({ format: "printable-parts", version: 1, unit: "mm", parts: [entry("base", numbers(shift(0, 0, 0))), entry("peg", transform)], plates: [] });
+const probe: Vec = [1, 2, 3], again = place(back, place(lying, probe));
+say(again.every((x, i) => near(x, probe[i])) && failures(pair, pack("packed", parts, listed(numbers(back)))) === "", "a parts.json folder is put together with its transforms");
+refuses("a transform that stretches", /more than turn and move/, () => readDelivery(pair, pack("packed", parts, listed(numbers(back).map((x, i) => (i < 9 ? x * 2 : x))))));
+const other = listed(numbers(back));
+other.parts[1].sha256 = "0".repeat(64);
+refuses("a mesh that is not the one in parts.json", /not the file that parts.json lists/, () => readDelivery(pair, pack("packed", parts, other)));
