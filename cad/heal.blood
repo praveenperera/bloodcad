@@ -31,8 +31,9 @@ fn Solid.openings(s: Solid, gone: [bool]) -> Vec<Opening> {
 
 /// Takes the marked triangles away and closes each rim within the one face around it
 ///
-/// A rim in a flat face gets a flat cap, and one in the wall of a cylinder or a cone gets the facets of that wall back.
-/// Fails with `BadEdge` when several faces meet along a rim, or when a rim runs around the whole wall
+/// A rim in a flat face gets a flat cap, and one in the wall of a cylinder or a cone gets the facets of that wall back, also
+/// where a groove ran around all of it.
+/// Fails with `BadEdge` when several faces meet along a rim, or when a single rim runs around the whole wall
 fn Solid.capped(s: Solid, gone: [bool], view: FaceView) -> Solid fails { FeatureError } {
     let corners: Vec<u64> = []
     let of: Vec<FaceNumber> = []
@@ -45,6 +46,7 @@ fn Solid.capped(s: Solid, gone: [bool], view: FaceView) -> Solid fails { Feature
     let slack = 1e-6 * (1.0 + s.bounds().size().len())
     let flat: Vec<Opening> = []
     let levels: Vec<Level> = []
+    let rings: Vec<(u64, Vec<u64>)> = []
     for o in s.openings(gone) {
         let behind = s.pair[o.sides[0]] / 3
         let surface = view.surfaces[view.of[behind]].clone()
@@ -58,13 +60,25 @@ fn Solid.capped(s: Solid, gone: [bool], view: FaceView) -> Solid fails { Feature
         }
         if round {
             let axis = match surface { .Cylinder { axis, .. } | .Cone { axis, .. } => axis, _ => fail .BadEdge }
-            for v in s.wall_cap(o, axis)? { corners.push(v) }
+            let normal = ORIGIN
+            for h in o.sides { normal = normal.plus(s.normal(s.pair[h] / 3)) }
+            if s.turn_of(o.row, axis).abs() < 1.0 { for v in s.wall_cap(o.row, normal, axis)? { corners.push(v) } } else {
+                // a groove all around leaves two rims on one wall
+                let other: Option<u64> = .None
+                for i in 0..rings.len() { if view.surfaces[rings[i].0].is_flush_with(surface) { other = .Some(i) } }
+                if other is .Some(i) {
+                    let first = rings[i].1.clone()
+                    rings = [rings[k].clone() for k in 0..rings.len() if k != i]
+                    for v in s.wall_cap(s.ring_joined(first, o.row, axis)?, ORIGIN, axis)? { corners.push(v) }
+                } else { rings.push((view.of[behind], o.row.clone())) }
+            }
             while of.len() < corners.len() / 3 { of.push(s.faces.of[behind]) }
             continue
         }
         flat.push(o.clone())
         levels.push(level)
     }
+    if !rings.is_empty() { fail .BadEdge }
     let outlines = [flat_loop(s.points, flat[i].row, levels[i].normal) for i in 0..flat.len()]
     let areas = [polygon_area(o) for o in outlines]
     let used: u64 = 0
@@ -111,21 +125,42 @@ fn Solid.rebuilt(s: Solid, points: [V3], move corners: Vec<u64>, move of: Vec<Fa
     (closed.with_names_measured().cleaned(SPECK) ?? fail .Shape(.Nothing)).proven()?
 }
 
+/// How far a closed line of points runs around an axis, in radians
+fn Solid.turn_of(s: Solid, line: [u64], axis: Axis) -> f64 {
+    let turn: f64 = 0.0
+    for i in 0..line.len() {
+        let (a, b) = (axis.view(s.points[line[i]]), axis.view(s.points[line[(i + 1) % line.len()]]))
+        turn += std.f64.atan2(a.way.cross(b.way).dot(axis.direction.v), a.way.dot(b.way))
+    }
+    turn
+}
+
+/// One line around the band between two rims: along the first, over to the second where a facet ends on both, and back
+fn Solid.ring_joined(s: Solid, a: [u64], b: [u64], axis: Axis) -> Vec<u64> fails { FeatureError } {
+    if s.turn_of(a, axis) * s.turn_of(b, axis) >= 0.0 { fail .BadEdge }
+    for i in 0..a.len() { for k in 0..b.len() {
+        if axis.view(s.points[a[i]]).way.minus(axis.view(s.points[b[k]]).way).len() > 1e-5 { continue }
+        let out: Vec<u64> = []
+        for j in 0..a.len() + 1 { out.push(a[(i + j) % a.len()]) }
+        for j in 0..b.len() + 1 { out.push(b[(k + j) % b.len()]) }
+        return out
+    } }
+    fail .BadEdge
+}
+
 /// The facets that a cylinder or a cone has within a rim on its wall, as corners of triangles
 ///
 /// The lines between facets run along the wall, and each crosses the rim at two of its points. Between two lines all is flat
-fn Solid.wall_cap(s: Solid, o: Opening, axis: Axis) -> Vec<u64> fails { FeatureError } {
+fn Solid.wall_cap(s: Solid, line: [u64], normal: V3, axis: Axis) -> Vec<u64> fails { FeatureError } {
     let out: Vec<u64> = []
-    let normal = ORIGIN
-    for h in o.sides { normal = normal.plus(s.normal(s.pair[h] / 3)) }
-    let n = o.row.len()
+    let n = line.len()
     // the wall unrolled: the way around it in mm, and along it
     let (places, turn): (Vec<V2>, f64) = ([], 0.0)
     let sum: f64 = 0.0
-    for i in 0..n { sum += axis.view(s.points[o.row[i]]).out }
+    for v in line { sum += axis.view(s.points[v]).out }
     let wide = sum / n.to_f64()
     for i in 0..n {
-        let (a, b) = (axis.view(s.points[o.row[i]]), axis.view(s.points[o.row[(i + 1) % n]]))
+        let (a, b) = (axis.view(s.points[line[i]]), axis.view(s.points[line[(i + 1) % n]]))
         places.push(v2(turn * wide, a.along))
         turn += std.f64.atan2(a.way.cross(b.way).dot(axis.direction.v), a.way.dot(b.way))
     }
@@ -144,9 +179,9 @@ fn Solid.wall_cap(s: Solid, o: Opening, axis: Axis) -> Vec<u64> fails { FeatureE
         }
         // the cap looks the same way as the wall around it
         let up = ORIGIN
-        for i in 0..piece.len() { up = up.plus(s.points[o.row[piece[i]]].cross(s.points[o.row[piece[(i + 1) % piece.len()]]])) }
-        if up.dot(normal) <= 0.0 { fail .BadEdge }
-        let row = [o.row[i] for i in piece]
+        for i in 0..piece.len() { up = up.plus(s.points[line[piece[i]]].cross(s.points[line[piece[(i + 1) % piece.len()]]])) }
+        if up.dot(normal) <= 0.0 && normal != ORIGIN { fail .BadEdge }
+        let row = [line[i] for i in piece]
         for c in core(try Region.new([flat_loop(s.points, row, up)]))?.triangles() { out.push(row[c]) }
     }
     out
