@@ -1,0 +1,86 @@
+namespace cad
+
+fn chain(p: ChainPen, closed: bool) -> Loop fails { ShapeError } {
+    if ChainPen.finish(p.clone(), closed)? is .Some(.Closed(l)) { l.clone() } else { fail .Nothing }
+}
+
+const AS_IS: Affine2 = Affine2 { x: V2 { x: 1.0, y: 0.0 }, y: V2 { x: 0.0, y: 1.0 }, origin: V2 { x: 0.0, y: 0.0 } }
+
+test "arcs follow a cubic curve within a thousandth of a millimeter" {
+    let p = ChainPen.new(AS_IS, v2(0.0, 0.0))?
+    let c = [v2(0.0, 0.0), v2(0.0, 40.0), v2(60.0, -30.0), v2(50.0, 20.0)]
+    p.cubic_to(c[1], c[2], c[3])?
+    let curves = p.chain.curves.clone()
+    assert curves.len() < 80
+    // the arcs share a direction where they meet
+    for i in 1..curves.len() { assert curves[i - 1].heading(1.0).dot(curves[i].heading(0.0)) > 0.99999 }
+    for i in 0..=1000 {
+        let gap = std.f64.INFINITY
+        for a in curves { gap = gap.min(spline_gap(a, spline_at(c, i.to_f64() / 1000.0))) }
+        assert gap < 0.00105
+    }
+    // Green's theorem on the cubic gives the area between it and the line back to the start
+    p.line_to(c[0])?
+    let twice = 0.6 * c[0].cross(c[1]) + 0.3 * c[0].cross(c[2]) + 0.1 * c[0].cross(c[3]) + 0.3 * c[1].cross(c[2]) + 0.3 * c[1].cross(c[3]) + 0.6 * c[2].cross(c[3])
+    assert near(chain(p, true)?.area(), twice / 2.0 + c[3].cross(c[0]) / 2.0, 0.02)
+}
+
+test "cusps, loops and straight curves do not run away" {
+    // the control points cross over, which gives a loop, and a cusp at 1 for the second
+    for ends in [30.0f64, 12.0, 4.0] {
+        let p = ChainPen.new(AS_IS, v2(0.0, 0.0))?
+        p.cubic_to(v2(10.0 + ends, 20.0), v2(10.0 - ends, 20.0), v2(20.0, 0.0))?
+        assert p.curve_count() < 200
+    }
+    let p = ChainPen.new(AS_IS, v2(0.0, 0.0))?
+    p.cubic_to(v2(1.0, 0.0), v2(2.0, 0.0), v2(9.0, 0.0))?
+    assert p.curve_count() == 1
+}
+
+test "a circle that is squeezed by its place becomes an ellipse, and a full turn is closed" {
+    let p = ChainPen.new(Affine2 { x: v2(2.0, 0.0), y: v2(0.0, -1.0), origin: v2(5.0, 5.0) }, v2(3.0, 0.0))?
+    p.arc_to(v2(3.0, 0.0), v2(0.0, 0.0), v2(3.0, 0.0), v2(0.0, 3.0), 0.0, std.f64.TAU)?
+    let l = chain(p, false)?
+    assert near(l.area(), -18.0 * std.f64.PI, 1e-9) && l.curves().len() == 2
+    assert (try ChainPen.new(Affine2 { x: v2(1.0, 0.0), y: v2(2.0, 0.0), origin: v2(0.0, 0.0) }, v2(0.0, 0.0))).err() == .Some(ShapeError.Singular)
+}
+
+test "ends that nearly meet close the chain, and others leave it open" {
+    let p = ChainPen.new(AS_IS, v2(0.0, 0.0))?
+    p.line_to(v2(4.0, 0.0))?
+    p.line_to(v2(4.0, 3.0))?
+    p.line_to(v2(0.00001, 0.0))?
+    assert near(chain(p, false)?.area(), 6.0, 1e-4)
+    let q = ChainPen.new(AS_IS, v2(0.0, 0.0))?
+    q.line_to(v2(4.0, 0.0))?
+    q.line_to(v2(4.0, 3.0))?
+    assert ChainPen.finish(q.clone(), false)? is .Some(.Open(_))
+    assert near(chain(q, true)?.area(), 6.0, 1e-12)
+}
+
+fn ring(radius: f64, x: f64) -> Loop fails { ShapeError } { Loop.circle(radius)?.moved(Affine2.shift(x, 0.0))? }
+
+test "nested outlines take turns between material and hole" {
+    let square = Loop.rectangle(40.0, 40.0)?
+    // in any order: an island in the hole of a plate, and a part next to it
+    let all = [ring(3.0, 0.0)?, ring(10.0, 0.0)?, ring(5.0, 40.0)?, square]
+    let made = profiles_of(all)?
+    assert made.len() == 3
+    let areas = [p.area() for p in made]
+    assert near(areas[0], 9.0 * std.f64.PI, 1e-9) && near(areas[1], 25.0 * std.f64.PI, 1e-9) && near(areas[2], 1600.0 - 100.0 * std.f64.PI, 1e-9)
+}
+
+test "under the nonzero rule only a loop that runs backward cuts" {
+    let out = ring(10.0, 0.0)?
+    let same = profiles_of([out.clone(), ring(4.0, 0.0)?], .NonZero)?
+    assert same.len() == 1 && near(same[0].area(), 100.0 * std.f64.PI, 1e-9)
+    let back = profiles_of([out, ring(4.0, 0.0)?.reversed()], .NonZero)?
+    assert back.len() == 1 && near(back[0].area(), 84.0 * std.f64.PI, 1e-9)
+}
+
+test "outlines that cross, touch or repeat are refused" {
+    assert (try profiles_of([ring(5.0, 0.0)?, ring(5.0, 6.0)?])).err() == .Some(ImportError.OutlinesMeet)
+    assert (try profiles_of([ring(5.0, 0.0)?, ring(5.0, 0.0)?])).err() == .Some(ImportError.OutlinesMeet)
+    assert (try profiles_of([ring(5.0, 0.0)?, ring(5.0, 10.0)?])).err() == .Some(ImportError.OutlinesMeet)
+    assert (try profiles_of([])).err() == .Some(ImportError.Empty)
+}

@@ -1,0 +1,318 @@
+namespace cad
+
+/// A chain of curves from a file
+pub enum Chain {
+    /// The ends meet
+    Closed(Loop)
+    /// The ends are apart. `Path.close` joins them with a line
+    Open(Path)
+}
+
+/// Which places inside nested outlines are material
+@derive(Copy, Eq, std.Show) pub enum FillRule {
+    /// Material and holes take turns from the outside in, whatever way the outlines run
+    EvenOdd
+    /// An outline makes a hole only if it runs against the one around it
+    NonZero
+}
+
+/// Ends closer than this belong together, in mm. Files round their numbers, and Booleans would drop a
+/// shorter edge anyway
+const OUTLINE_JOIN: f64 = SPECK
+/// How far the arcs that stand in for a spline may be from it, in mm
+const OUTLINE_CHORD: f64 = 0.001
+/// Most curves of one drawing
+pub const IMPORT_CURVES: u64 = 200_000
+
+/// Collects the curves of one chain, places them and drops the ones without length
+pub struct ChainPen { priv place: Affine2, priv from: V2, priv chain: Path }
+
+/// Starts a chain at a point of the file. `place` takes points of the file to millimeters
+pub fn ChainPen.new(place: Affine2, start: V2) -> ChainPen fails { ShapeError } {
+    if !(place.x.cross(place.y).abs() > 1e-9 * place.x.len() * place.y.len()) { fail .Singular }
+    ChainPen { place, from: start, chain: Path.start(place.point(start))? }
+}
+
+/// The last point, in the numbers of the file
+pub fn ChainPen.at(p: ChainPen) -> V2 { p.from }
+/// Number of curves so far
+pub fn ChainPen.curve_count(p: ChainPen) -> u64 { p.chain.curves.len() }
+
+/// Adds a placed curve that starts at the last point
+fn ChainPen.add(mut p: ChainPen, c: Curve) fails { ShapeError } {
+    if !c.to_point().in_reach() { fail .OutOfReach }
+    p.chain.curves.push(c)
+    p.chain.last = c.to_point()
+}
+
+/// A straight line
+pub fn ChainPen.line_to(mut p: ChainPen, to: V2) fails { ShapeError } {
+    p.from = to
+    let end = p.place.point(to)
+    if !end.in_reach() { fail .OutOfReach }
+    // a tiny step waits for the next curve, which starts where the last one ended
+    if end.minus(p.chain.last).len() > OUTLINE_JOIN { p.add(.Line { from: p.chain.last, to: end })? }
+}
+
+/// Part of an ellipse: `center + u cos t + v sin t`, from `start` through `sweep` radians, which ends at `to`
+pub fn ChainPen.arc_to(mut p: ChainPen, to: V2, center: V2, u: V2, v: V2, start: f64, sweep: f64) fails { ShapeError } {
+    if sweep.abs() > std.f64.PI {
+        // a closed loop needs two curves, so a full circle comes as two halves
+        let (s, k) = std.f64.sin_cos(start + sweep / 2.0)
+        p.arc_to(center.plus(u.times(k)).plus(v.times(s)), center, u, v, start, sweep / 2.0)?
+        p.arc_to(to, center, u, v, start + sweep / 2.0, sweep / 2.0)?
+        return
+    }
+    p.from = to
+    let m = p.place
+    let (middle, a, b) = (m.point(center), m.vector(u), m.vector(v))
+    if !(a.in_reach() && b.in_reach() && middle.in_reach()) { fail .OutOfReach }
+    // an arc shorter than the shortest edge has nothing to show
+    if !(a.len().max(b.len()) * sweep.abs() > OUTLINE_JOIN) { return }
+    p.add(.Arc { from: p.chain.last, to: m.point(to), center: middle, u: a, v: b, start, sweep })?
+}
+
+/// Ends the chain, with a line back to the start if `closed` says so. Nothing remains of a lone point
+pub fn ChainPen.finish(move p: ChainPen, closed: bool) -> Option<Chain> fails { ShapeError } {
+    let ChainPen { chain, .. } = move p
+    if chain.curves.len() == 0 { return .None }
+    let gap = chain.first.minus(chain.last).len()
+    if gap > OUTLINE_JOIN {
+        if !closed { return .Some(.Open(move chain)) }
+        return .Some(.Closed(Path.close(move chain)?))
+    }
+    let last = chain.curves.len() - 1
+    // one curve that ends where it starts is a cusp or a line there and back
+    if last == 0 { fail .Degenerate }
+    chain.curves[last] = chain.curves[last].ending_at(chain.first)
+    let Path { curves, .. } = move chain
+    .Some(.Closed(Loop { curves }))
+}
+
+/// The curve with a new end that is next to its old one
+fn Curve.ending_at(c: Curve, to: V2) -> Curve {
+    match c {
+        .Line { from, .. } => Curve.Line { from, to }
+        .Arc { from, center, u, v, start, sweep, .. } => Curve.Arc { from, to, center, u, v, start, sweep }
+    }
+}
+fn Curve.starting_at(c: Curve, from: V2) -> Curve { c.reversed().ending_at(from).reversed() }
+
+/// A cubic Bezier curve through its two control points, as arcs that stay within 0.001 mm of it
+pub fn ChainPen.cubic_to(mut p: ChainPen, a: V2, b: V2, to: V2) fails { ShapeError } {
+    let points = [p.chain.last, p.place.point(a), p.place.point(b), p.place.point(to)]
+    p.from = to
+    for q in points { if !q.in_reach() { fail .OutOfReach } }
+    p.follow(points, 0)?
+}
+
+/// A quadratic Bezier curve, which is a cubic one with its control points on the way to `a`
+pub fn ChainPen.quadratic_to(mut p: ChainPen, a: V2, to: V2) fails { ShapeError } {
+    let from = p.from
+    p.cubic_to(from.plus(a.minus(from).times(2.0 / 3.0)), to.plus(a.minus(to).times(2.0 / 3.0)), to)?
+}
+
+/// Splits a curve until two arcs that share a tangent follow each piece
+fn ChainPen.follow(mut p: ChainPen, c: [V2; 4], depth: u64) fails { ShapeError } {
+    let chord = c[3].minus(c[0])
+    // the curve stays within the hull of its points
+    let size = c[1].minus(c[0]).len().max(c[2].minus(c[0]).len()).max(chord.len())
+    if size <= OUTLINE_JOIN { return }
+    if spline_is_straight(c) {
+        p.add(.Line { from: p.chain.last, to: c[3] })?
+        return
+    }
+    if spline_arcs(c) is .Some(pair) {
+        p.add(pair.0.starting_at(p.chain.last))?
+        p.add(pair.1)?
+        return
+    }
+    if depth == 24 || p.chain.curves.len() >= IMPORT_CURVES { fail .TooFine }
+    let (first, second) = spline_split(c)
+    p.follow(first, depth + 1)?
+    p.follow(second, depth + 1)?
+}
+
+fn middle_of(a: V2, b: V2) -> V2 { a.plus(b).times(0.5) }
+
+/// Both halves of a cubic Bezier curve
+fn spline_split(c: [V2; 4]) -> ([V2; 4], [V2; 4]) {
+    let a = middle_of(c[0], c[1])
+    let b = middle_of(c[1], c[2])
+    let d = middle_of(c[2], c[3])
+    let ab = middle_of(a, b)
+    let bd = middle_of(b, d)
+    let m = middle_of(ab, bd)
+    ([c[0], a, ab, m], [m, bd, d, c[3]])
+}
+
+fn spline_at(c: [V2; 4], t: f64) -> V2 {
+    let s = 1.0 - t
+    c[0].times(s * s * s).plus(c[1].times(3.0 * s * s * t)).plus(c[2].times(3.0 * s * t * t)).plus(c[3].times(t * t * t))
+}
+
+/// Whether a line from end to end follows the curve, going forward all the way
+fn spline_is_straight(c: [V2; 4]) -> bool {
+    let d = c[3].minus(c[0])
+    let n = d.len()
+    if n <= OUTLINE_JOIN { return false }
+    let last: f64 = 0.0
+    for p in [c[1], c[2], c[3]] {
+        let from = p.minus(c[0])
+        if (d.cross(from) / n).abs() > OUTLINE_JOIN || d.dot(from) < last { return false }
+        last = d.dot(from)
+    }
+    true
+}
+
+/// Two arcs with the ends and end directions of the curve, if they stay close to it
+fn spline_arcs(c: [V2; 4]) -> Option<(Curve, Curve)> {
+    // a control point on an end leaves the direction to the next one
+    let t0 = spline_heading([c[0], c[1], c[2], c[3]])
+    let t1 = spline_heading([c[3], c[2], c[1], c[0]]).times(-1.0)
+    let v = c[3].minus(c[0])
+    let sum = t0.plus(t1)
+    // the arcs meet halfway: both have legs of the same length d
+    let k = 2.0 * (1.0 - t0.dot(t1))
+    let vt = v.dot(sum)
+    let d: f64 = if k.abs() < 1e-12 { if vt.abs() < 1e-15 { return .None } else { v.dot(v) / (2.0 * vt) } } else {
+        (std.f64.sqrt(vt * vt + k * v.dot(v)) - vt) / k
+    }
+    if !(d > 0.0) || !std.f64.is_finite(d) { return .None }
+    let joint = middle_of(c[0].plus(t0.times(d)), c[3].minus(t1.times(d)))
+    let .Some(first) = spline_arc(c[0], t0, joint) else { return .None }
+    let .Some(back) = spline_arc(c[3], t1.times(-1.0), joint) else { return .None }
+    let second = back.reversed()
+    // the two arcs may turn by less than half a circle each, or a cusp would pass for a round corner
+    for a in [first, second] { if a is .Arc { sweep, .. } && sweep.abs() > 0.6 * std.f64.PI { return .None } }
+    for i in 1..16 {
+        let p = spline_at(c, i.to_f64() / 16.0)
+        if spline_gap(first, p).min(spline_gap(second, p)) > OUTLINE_CHORD { return .None }
+    }
+    .Some((first, second))
+}
+
+fn spline_heading(c: [V2; 4]) -> V2 {
+    for i in 1..4 {
+        let d = c[i].minus(c[0])
+        if d.len() > JOIN { return d.times(1.0 / d.len()) }
+    }
+    v2(0.0, 0.0)
+}
+
+/// The arc that leaves a point in a direction and ends at another, or a line when it hardly bends
+fn spline_arc(from: V2, heading: V2, to: V2) -> Option<Curve> {
+    let v = to.minus(from)
+    if v.len() <= JOIN { return .None }
+    let side = 2.0 * heading.cross(v)
+    // the arc rises above its chord by about an eighth of this
+    if side.abs() <= 1e-7 * v.len() {
+        return if heading.dot(v) > 0.0 { Option.Some(Curve.Line { from, to }) } else { .None }
+    }
+    .Some(circle_arc(from, to, from.plus(heading.left().times(v.dot(v) / side)), side < 0.0))
+}
+
+/// Distance from a point to a line or a circular arc
+fn spline_gap(c: Curve, p: V2) -> f64 {
+    match c {
+        .Line { from, to } => segment_gap(p, from, to)
+        .Arc { from, to, center, sweep, .. } => {
+            let r = p.minus(center)
+            // a reversed arc keeps the axes of its old start, so the angle counts from `from`
+            let u = from.minus(center)
+            let turn = std.f64.atan2(u.cross(r), u.dot(r))
+            let along = if sweep > 0.0 { std.f64.rem_euclid(turn, std.f64.TAU) } else { std.f64.rem_euclid(-turn, std.f64.TAU) }
+            if along <= sweep.abs() { (r.len() - u.len()).abs() } else { p.minus(from).len().min(p.minus(to).len()) }
+        }
+    }
+}
+
+/// One side of a sampled outline
+@derive(Copy) struct OutlineSide { from: V2, to: V2, outline: u64 }
+
+/// Sorts loops into outlines and their holes, whatever their order
+///
+/// Fails with `OutlinesMeet` when two loops cross or touch, as it is not clear which part is material.
+/// Under `NonZero` a loop that has material on both sides, such as a copy of a letter inside another
+/// one, changes nothing and is left out
+pub fn profiles_of(loops: [Loop], rule: FillRule = .EvenOdd) -> Vec<Profile> fails { ImportError } {
+    let shapes: Vec<Vec<V2>> = []
+    let boxes: Vec<(V2, V2)> = []
+    let sides: Vec<OutlineSide> = []
+    for i in 0..loops.len() {
+        let points = loops[i].sample(loops[i].facets(Tolerance.standard()))
+        if points.len() < 3 { fail .Shape(.Degenerate) }
+        if points.len() > MOST_POINTS || sides.len() > 10 * IMPORT_CURVES { fail .Shape(.TooFine) }
+        let low = points[0]
+        let high = points[0]
+        for k in 0..points.len() {
+            let p = points[k]
+            low = v2(low.x.min(p.x), low.y.min(p.y))
+            high = v2(high.x.max(p.x), high.y.max(p.y))
+            sides.push(OutlineSide { from: p, to: points[(k + 1) % points.len()], outline: i })
+        }
+        boxes.push((low, high))
+        shapes.push(points)
+    }
+    if outlines_meet(move sides) { fail .OutlinesMeet }
+    // the loops do not touch, so any point of a loop tells whether all of it lies inside another one
+    let around: Vec<Vec<u64>> = []
+    for i in 0..loops.len() {
+        let p = shapes[i][0]
+        around.push([k for k in 0..loops.len() if k != i && p.x > boxes[k].0.x && p.x < boxes[k].1.x && p.y > boxes[k].0.y && p.y < boxes[k].1.y && encloses(shapes[k], p)])
+    }
+    let turns: Vec<i64> = [if polygon_area(p) > 0.0 { 1i64 } else { -1i64 } for p in shapes]
+    let holes: Vec<Vec<Loop>> = Vec.from_fn<Vec<Loop>>(loops.len()) { _ => [] }
+    let outer: Vec<bool> = Vec.filled(loops.len(), false)
+    let cuts: Vec<u64> = []
+    for i in 0..loops.len() {
+        let outside: i64 = 0
+        for k in around[i] { outside += turns[k] }
+        let (inside_filled, outside_filled) = match rule {
+            .EvenOdd => (around[i].len() % 2 == 0, around[i].len() % 2 == 1)
+            .NonZero => (outside + turns[i] != 0, outside != 0)
+        }
+        if inside_filled && !outside_filled { outer[i] = true }
+        if outside_filled && !inside_filled { cuts.push(i) }
+    }
+    for i in cuts {
+        // the outline around a hole is the innermost one, which has the most loops around it
+        let home = loops.len()
+        for k in around[i] { if outer[k] && (home == loops.len() || around[k].len() > around[home].len()) { home = k } }
+        if home == loops.len() { fail .OutlinesMeet }
+        holes[home].push(loops[i].clone())
+    }
+    let out: Vec<Profile> = []
+    for i in 0..loops.len() {
+        if outer[i] { out.push(try { Profile.with_holes(loops[i], holes[i])? } catch { e => fail .Shape(e) }) }
+    }
+    if out.len() == 0 { fail .Empty }
+    out
+}
+
+/// Whether sides of different outlines cross or touch
+fn outlines_meet(move sides: Vec<OutlineSide>) -> bool {
+    sides.sort_by { a, b => by_key((a.from.x.min(a.to.x), a.outline), (b.from.x.min(b.to.x), b.outline)) }
+    for i in 0..sides.len() {
+        let a = sides[i]
+        let end = a.from.x.max(a.to.x) + JOIN
+        for j in (i + 1)..sides.len() {
+            let b = sides[j]
+            if b.from.x.min(b.to.x) > end { break }
+            if a.outline != b.outline && segments_meet(a.from, a.to, b.from, b.to) { return true }
+        }
+    }
+    false
+}
+
+/// The closed chains, or a refusal when one is open
+pub fn closed_loops(chains: [Chain]) -> Vec<Loop> fails { ImportError } {
+    let out: Vec<Loop> = []
+    for c in chains {
+        match c {
+            .Closed(l) => { out.push(l.clone()) }
+            .Open(_) => fail .OpenOutline
+        }
+    }
+    out
+}

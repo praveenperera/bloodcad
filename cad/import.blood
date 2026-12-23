@@ -30,6 +30,8 @@ namespace cad
     Unsupported { line: u64 }
     /// Outlines that cross or touch each other
     OutlinesMeet
+    /// An outline whose ends are apart, where a closed one is needed
+    OpenOutline
     /// A surface that passes through itself or folds back onto itself
     CrossesItself
     /// Triangles or curves that the core refuses
