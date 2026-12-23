@@ -40,6 +40,16 @@ test "a rack runs with leaning and shifted gears" {
     }
 }
 
+test "only teeth that face each other count as contact with a rack" {
+    let lean = Teeth.Helical { degrees: 40.0, hand: .Right }
+    let gear = external_gear(GearSpec { teeth: 24, module_size: 2.0, lean }, 1.0)?
+    let contact = [mesh_rack(gear, gear_rack(RackSpec { teeth: 3, module_size: 2.0, lean }, thickness)?)?.contact for thickness in [0.5f64, 1.0, 20.0]]
+    let (low, high) = (contact[0], contact[1])
+    assert near(contact[2], high, 1e-12)
+    // every mm of teeth that face each other adds this much
+    assert near(high - low, 0.5 * std.f64.sin(gear_radians(40.0)) / (std.f64.PI * 2.0), 1e-9)
+}
+
 test "a rack touches a gear as a very large gear does" {
     let g = GearSpec { teeth: 24, module_size: 2.0 }
     let small = external_gear(g, 5.0)?
@@ -70,18 +80,23 @@ test "bevel gears touch as the flat gears of the same curve do" {
     assert near(b.drive.contact, alike, 0.02)
 }
 
-test "a worm turns its wheel by one tooth for each start" {
-    for (starts, hand) in [(1u64, GearHand.Right), (3, .Left)] {
-        let w = worm_drive(WormSpec {
-            wheel_teeth: 18, starts, hand, module_size: 1.5, worm_diameter: 14.0, worm_length: 14.0, wheel_thickness: 5.0,
-            flank_thinning: 0.1, worm_bore: .Some(5.0), tolerance: Tolerance.new(0.02, 15.0)?,
-        })?
-        let sine = 1.5 * starts.to_f64() / 14.0
-        assert near(std.f64.sin(gear_radians(w.lead_angle)), sine, 1e-12) && near(w.reduction(), 18.0 / starts.to_f64(), 1e-12)
-        assert near(w.lead, std.f64.PI * 1.5 * starts.to_f64() / (1.0 - sine * sine).sqrt(), 1e-9)
-        assert drive_gap(w.drive, 0.2 * std.f64.cos(GEAR_TWENTY) * (1.0 - sine * sine).sqrt() + 0.02)? == ""
-        assert drive_flaws([w.drive.first])? == ""
-    }
+fn worm_turns(starts: u64, hand: GearHand) fails { GearError, ShapeError, MotionError } {
+    let w = worm_drive(WormSpec {
+        wheel_teeth: 18, starts, hand, module_size: 1.5, worm_diameter: 14.0, worm_length: 14.0, wheel_thickness: 5.0,
+        flank_thinning: 0.1, worm_bore: .Some(5.0), tolerance: Tolerance.new(0.02, 15.0)?,
+    })?
+    let sine = 1.5 * starts.to_f64() / 14.0
+    assert near(std.f64.sin(gear_radians(w.lead_angle)), sine, 1e-12) && near(w.reduction(), 18.0 / starts.to_f64(), 1e-12)
+    assert near(w.lead, std.f64.PI * 1.5 * starts.to_f64() / (1.0 - sine * sine).sqrt(), 1e-9)
+    assert drive_gap(w.drive, 0.2 * std.f64.cos(GEAR_TWENTY) * (1.0 - sine * sine).sqrt() + 0.02)? == ""
+    assert drive_flaws([w.drive.first])? == ""
+}
+test "a worm turns its wheel by one tooth" { worm_turns(1, .Right)? }
+test "a left-handed worm with three starts turns its wheel by three teeth" { worm_turns(3, .Left)? }
+
+test "a worm drive tells a reduction that is no whole number" {
+    let w = worm_drive(WormSpec { wheel_teeth: 19, starts: 3, module_size: 1.5, worm_diameter: 14.0, worm_length: 14.0, wheel_thickness: 5.0 })?
+    assert near(w.reduction(), 19.0 / 3.0, 1e-12)
 }
 
 test "a worm prints in two halves without support" {
@@ -106,11 +121,13 @@ const SET: PlanetarySetSpec = PlanetarySetSpec {
     train: PlanetarySpec { module_size: 1.5, sun_teeth: 9, planet_teeth: 9, lean: .Herringbone { degrees: 30.0, hand: .Right } }, thickness: 6.0,
 }
 
-test "a planetary set that prints in place turns and holds together" {
-    let s = print_in_place_planetary(PlanetarySetSpec { tolerance: Tolerance.new(0.03, 15.0)?, ..SET })?
-    s.check()?
+fn drive_set() -> PlanetarySet fails { GearError, ShapeError } { print_in_place_planetary(PlanetarySetSpec { tolerance: Tolerance.new(0.03, 15.0)?, ..SET })? }
+test "a planetary set that prints in place keeps its gap while it turns" { drive_set()?.check_gap()? }
+test "a planetary set that prints in place holds together" {
+    let s = drive_set()?
+    s.check_hold()?
     // the teeth stop a pull along the axis at the end of the play, and not before
-    let early = try { PlanetarySet { play: 0.8 * s.play, ..s.clone() }.check()?; "held" } catch {
+    let early = try { PlanetarySet { play: 0.8 * s.play, ..s.clone() }.check_hold()?; "held" } catch {
         JointFault.Slips { hold } => "slips $hold"
         _ => ?
     }
@@ -119,6 +136,23 @@ test "a planetary set that prints in place turns and holds together" {
     // the gap and two facets of 0.03 mm
     assert near(s.play, 0.36 / (std.f64.cos(GEAR_TWENTY) * 0.5), 1e-9)
     assert s.assembly("set")?.names() == ["set", "set-sun", "set-planet-1", "set-planet-2", "set-planet-3", "set-ring"]
+}
+
+test "a planetary set prints where its gears belong" {
+    let s = drive_set()?
+    let whole = AssemblyNode.new("box")?.add_child(s.assembly("set")?.with_placement(Placement { map: Affine.shift(v3(50.0, 0.0, 8.0)) }))?
+    let parts = whole.print_parts()?
+    assert parts.len() == 5 && parts[1].name == "set-planet-1"
+    // sun and planets with 9 teeth of 1.5 mm that lean by 30 degrees
+    assert near(parts[1].on_plate.map().origin.x, 13.5 / 0.75f64.sqrt(), 1e-9)
+    let laid = [p.mesh.moved(p.on_plate.map())? for p in parts]
+    for i in 1..parts.len() { assert closest_points(laid[0], laid[i]).distance > (if i < 4 { 0.3 } else { 1.0 }) }
+    assert near(closest_points(laid[1], laid[4]).distance, 0.3, 0.1)
+}
+
+test "shifted gears that print in place keep their gap too" {
+    let train = PlanetarySpec { module_size: 2.0, sun_teeth: 18, planet_teeth: 12, sun_shift: 0.4, planet_shift: 0.4, lean: .Herringbone { degrees: 30.0, hand: .Right } }
+    print_in_place_planetary(PlanetarySetSpec { train, thickness: 8.0, gap: 0.4, ring_wall: .Some(8.0), tolerance: Tolerance.new(0.03, 15.0)? })?.check_gap()?
 }
 
 /// The spec of anything that runs with teeth of another kind

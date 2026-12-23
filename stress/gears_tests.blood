@@ -14,13 +14,14 @@ const LEANS: [cad.Teeth; 4] = [
     .Straight, .Helical { degrees: 15.0, hand: .Right }, .Helical { degrees: 45.0, hand: .Left },
     .Herringbone { degrees: 30.0, hand: .Right },
 ]
+const LEAN_NUMBERS: [u64; 4] = [0, 1, 2, 3]
 
-/// What is wrong with gears of the outer diameter `size`, one for each lean. The numbers of teeth take
-/// turns, starting with number `turn`
-fn gear_flaws(size: f64, turn: u64) -> Vec<str> fails { cad.StlError, check.StlError, cad.ShapeError, cad.GearError } {
+/// What is wrong with gears of the outer diameter `size`, for the leans with these numbers. The numbers of teeth
+/// take turns, starting with number `turn`
+fn gear_flaws(size: f64, turn: u64, leans: [u64] = LEAN_NUMBERS) -> Vec<str> fails { cad.StlError, check.StlError, cad.ShapeError, cad.GearError } {
     let bad: Vec<str> = []
     let t = cad.Tolerance.new((size / 2000.0).min(0.02), 12.0)?
-    for i in 0..LEANS.len() {
+    for i in leans {
         let teeth = [5u64, 17, 48][(turn + i) % 3]
         let spec = cad.GearSpec { teeth, module_size: module_for(teeth, size), lean: LEANS[i] }
         let found = flaws(cad.external_gear(spec, size / 5.0, .{ tolerance: t })?.solid)?
@@ -34,7 +35,8 @@ test "gears of 1 mm make clean files" { assert gear_flaws(1.0, 0)? == [] }
 test "gears of 3 mm make clean files" { assert gear_flaws(3.0, 1)? == [] }
 test "gears of 12 mm make clean files" { assert gear_flaws(12.0, 2)? == [] }
 test "gears of 60 mm make clean files" { assert gear_flaws(60.0, 0)? == [] }
-test "gears of 400 mm make clean files" { assert gear_flaws(400.0, 1)? == [] }
+test "gears of 400 mm make clean files" { assert gear_flaws(400.0, 1, [0, 1])? == [] }
+test "gears of 400 mm that lean by 30 and 45 degrees make clean files" { assert gear_flaws(400.0, 1, [2, 3])? == [] }
 
 /// Teeth whose outer diameter is about `size` for the thin walls below, and facets that suit it
 fn thin_gear(size: f64, i: u64) -> (cad.GearSpec, cad.Tolerance) fails { cad.ShapeError } {
@@ -100,10 +102,11 @@ test "racks from 1 to 400 mm make clean files" {
     assert bad == ""
 }
 
-fn bevel_flaws(module_size: f64) -> str fails { cad.StlError, check.StlError, cad.ShapeError, cad.GearError } {
+const BEVEL_BASES: [f64; 2] = [0.0, 0.8]
+fn bevel_flaws(module_size: f64, sizes: [(u64, u64, f64)], bases: [f64] = BEVEL_BASES) -> str fails { cad.StlError, check.StlError, cad.ShapeError, cad.GearError } {
     let bad = ""
-    for (teeth, mate_teeth, shaft_angle) in [(5u64, 5u64, 90.0f64), (12, 40, 90.0), (17, 24, 45.0), (20, 25, 130.0)] {
-        for base in [0.0f64, 0.8] {
+    for (teeth, mate_teeth, shaft_angle) in sizes {
+        for base in bases {
             let spec = cad.BevelSpec { teeth, mate_teeth, shaft_angle, module_size, face: 3.0 * module_size.min(teeth.to_f64() / 10.0 * module_size), base: .Some(base), tolerance: drive_tolerance(module_size)? }
             let d = cad.bevel_gears(spec)?.drive
             bad.push(drive_part_flaws("module $module_size, $teeth to $mate_teeth at $shaft_angle, base $base", [d.first, d.second])?)
@@ -111,13 +114,21 @@ fn bevel_flaws(module_size: f64) -> str fails { cad.StlError, check.StlError, ca
     }
     bad
 }
-test "bevel gears with a module of 0.3 mm make clean files" { assert bevel_flaws(0.3)? == "" }
-test "bevel gears with a module of 2 mm make clean files" { assert bevel_flaws(2.0)? == "" }
-test "bevel gears with a module of 9 mm make clean files" { assert bevel_flaws(9.0)? == "" }
+const SLIM_BEVELS: [(u64, u64, f64); 2] = [(5, 5, 90.0), (17, 24, 45.0)]
+test "bevel gears with a module of 0.3 mm make clean files" { assert bevel_flaws(0.3, SLIM_BEVELS)? == "" }
+test "bevel gears with a module of 2 mm make clean files" { assert bevel_flaws(2.0, SLIM_BEVELS)? == "" }
+test "bevel gears with a module of 9 mm make clean files" { assert bevel_flaws(9.0, SLIM_BEVELS)? == "" }
+test "bevel gears for less speed with a module of 0.3 mm make clean files" { assert bevel_flaws(0.3, [(12, 40, 90.0)])? == "" }
+test "bevel gears for less speed with a module of 2 mm make clean files" { assert bevel_flaws(2.0, [(12, 40, 90.0)])? == "" }
+test "bevel gears for less speed with a module of 9 mm make clean files" { assert bevel_flaws(9.0, [(12, 40, 90.0)], [0.0])? == "" }
+test "bevel gears for less speed with a module of 9 mm and a base make clean files" { assert bevel_flaws(9.0, [(12, 40, 90.0)], [0.8])? == "" }
+test "wide bevel gears with a module of 0.3 mm make clean files" { assert bevel_flaws(0.3, [(20, 25, 130.0)])? == "" }
+test "wide bevel gears with a module of 2 mm make clean files" { assert bevel_flaws(2.0, [(20, 25, 130.0)])? == "" }
+test "wide bevel gears with a module of 9 mm make clean files" { assert bevel_flaws(9.0, [(20, 25, 130.0)])? == "" }
 
-fn worm_flaws(module_size: f64, worm_diameter: f64) -> str fails { cad.StlError, check.StlError, cad.ShapeError, cad.GearError } {
+fn worm_flaws(module_size: f64, worm_diameter: f64, threads: [(u64, cad.GearHand)]) -> str fails { cad.StlError, check.StlError, cad.ShapeError, cad.GearError } {
     let bad = ""
-    for (starts, hand) in [(1u64, cad.GearHand.Right), (2, .Left), (4, .Right)] {
+    for (starts, hand) in threads {
         // 0.4 mm are left between the hole and the threads
         let bore = worm_diameter - 2.5 * module_size - 0.8
         let w = cad.worm_drive(cad.WormSpec {
@@ -134,9 +145,11 @@ fn worm_flaws(module_size: f64, worm_diameter: f64) -> str fails { cad.StlError,
     }
     bad
 }
-test "worms of 4 mm make clean files" { assert worm_flaws(0.4, 4.0)? == "" }
-test "worms of 20 mm make clean files" { assert worm_flaws(1.5, 20.0)? == "" }
-test "worms of 200 mm make clean files" { assert worm_flaws(12.0, 200.0)? == "" }
+test "worms of 4 mm make clean files" { assert worm_flaws(0.4, 4.0, [(1, .Right), (2, .Left), (4, .Right)])? == "" }
+test "worms of 20 mm make clean files" { assert worm_flaws(1.5, 20.0, [(1, .Right), (2, .Left), (4, .Right)])? == "" }
+test "worms of 200 mm make clean files" { assert worm_flaws(12.0, 200.0, [(1, .Right)])? == "" }
+test "worms of 200 mm with 2 starts make clean files" { assert worm_flaws(12.0, 200.0, [(2, .Left)])? == "" }
+test "worms of 200 mm with 4 starts make clean files" { assert worm_flaws(12.0, 200.0, [(4, .Right)])? == "" }
 
 fn set_flaws(module_size: f64, thickness: f64, gap: f64) -> str fails { cad.StlError, check.StlError, cad.ShapeError, cad.GearError } {
     let bad = ""

@@ -99,6 +99,6 @@ pub fn mesh_rack(gear: Gear, rack: Rack) -> GearDrive fails { GearError } {
         place: Placement { map: Affine.shift(v3(g.pitch + a.shift * a.module_size, -middle, 0.0)) },
         follow: .Slide { along: Y_AXIS, ratio: gear_radians(g.pitch) },
         tooth: 360.0 / a.teeth.to_f64(),
-        contact: (approach + recess).max(0.0) / g.base_pitch() + g.overlap(rack.thickness),
+        contact: (approach + recess).max(0.0) / g.base_pitch() + g.overlap(rack.thickness.min(gear.solid.bounds().high.z)),
     }
 }

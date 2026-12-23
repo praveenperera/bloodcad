@@ -65,6 +65,11 @@ pub fn PlanetaryLayout.spec(l: PlanetaryLayout) -> PlanetarySpec { l.spec }
 pub fn PlanetaryLayout.working_angle(l: PlanetaryLayout) -> f64 { l.working_angle }
 /// The distance in millimeters from the axis of the sun to that of a planet
 pub fn PlanetaryLayout.center_distance(l: PlanetaryLayout) -> f64 { l.center_distance }
+/// How much closer in mm the planets sit to the sun than both shifts together would put them
+fn PlanetaryLayout.closer(l: PlanetaryLayout) -> f64 fails { GearError } {
+    let (sun, planet) = (gear_geometry(l.spec.sun_size())?, gear_geometry(l.spec.planet_size())?)
+    sun.pitch + planet.pitch + (l.spec.sun_shift + l.spec.planet_shift) * l.spec.module_size - l.center_distance
+}
 /// The number of teeth of the ring
 pub fn PlanetaryLayout.ring_teeth(l: PlanetaryLayout) -> u64 { l.spec.sun_teeth + 2 * l.spec.planet_teeth }
 /// The turns of the sun for one turn of the planet carrier while the ring stands still

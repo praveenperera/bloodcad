@@ -139,7 +139,8 @@ fn lift() -> cad.GearDrive fails { cad.GearError, cad.ShapeError, cad.MotionErro
   for light loads, and wears faster than a wheel that wraps around the worm
 - A set that prints in place needs herringbone teeth, which keep the gears from
   falling out. `gap` is the smallest gap between the teeth. The set tells how far the
-  gears can `play` along their axes. `check` proves the gap and that nothing falls out
+  gears can `play` along their axes. `check` proves the gap and that nothing falls out,
+  and `print_parts` keeps the gears where they belong
 - `PlanetaryGear.motion` moves a whole train by one tooth, with your own parts if you
   add them
 

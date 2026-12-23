@@ -134,6 +134,14 @@ pub struct PrintPart {
     pub in_assembly: Placement
 }
 
+/// Prints every part of the tree where it sits in the tree, for parts that all stand on the bed when they are together
+fn AssemblyNode.printed_together(move n: AssemblyNode, above: Placement = Placement.still()) -> AssemblyNode {
+    let here = n.placement.then(above)
+    n.on_plate = here
+    n.children = [c.clone().printed_together(here) for c in n.children]
+    n
+}
+
 /// Every solid laid on the bed by its print placement, with the way back to its place in the finished object
 pub fn AssemblyNode.print_parts(n: AssemblyNode) -> Vec<PrintPart> fails { ShapeError } {
     let out: Vec<PrintPart> = []

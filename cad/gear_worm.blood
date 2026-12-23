@@ -44,8 +44,7 @@ pub struct WormDrive {
 }
 
 /// The turns of the worm for one turn of the wheel
-pub fn WormDrive.reduction(w: WormDrive) -> f64 { std.f64.round(w.drive.tooth_turns()) }
-fn GearDrive.tooth_turns(d: GearDrive) -> f64 { d.follow.ratio().abs() }
+pub fn WormDrive.reduction(w: WormDrive) -> f64 { w.drive.follow.ratio().abs() }
 
 /// A worm with involute flanks and a helical gear as its wheel
 ///
