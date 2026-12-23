@@ -8,8 +8,8 @@ fn list_of_two(shift: f64, lift: f64) -> PartList {
     PartList {
         format: "printable-parts", version: 1, unit: "mm", bed_mm: Bed { width: 40.0, depth: 40.0 },
         parts: [
-            PartFile { id: "a", mesh: "a.stl", sha256: sum.clone(), print_transform: moved(0.0, 0.0), assembly_transform: moved(0.0, 0.0) },
-            PartFile { id: "b", mesh: "a.stl", sha256: sum, print_transform: moved(shift, 0.0), assembly_transform: moved(0.0, lift) },
+            PartFile { id: "a", mesh: .Some("a.stl"), sha256: .Some(sum.clone()), print_transform: moved(0.0, 0.0), assembly_transform: moved(0.0, 0.0) },
+            PartFile { id: "b", mesh: .Some("a.stl"), sha256: .Some(sum), print_transform: moved(shift, 0.0), assembly_transform: moved(0.0, lift) },
         ],
         plates: [PlateFile { number: 1, name: "all", parts: ["a", "b"], smallest_margin_mm: .Some(14.0 - shift) }],
     }
@@ -53,6 +53,10 @@ test "a sound folder of parts passes, and each kind of damage is found" {
     let unknown = list_of_two(8.0, 10.0)
     unknown.plates[0].parts.push("c")
     assert !accepts(unknown, 6.0)?
+    // a part made of bodies has no mesh of its own
+    let several = list_of_two(8.0, 10.0)
+    several.parts[1].mesh = .None
+    assert !accepts(several, 6.0)?
     // extra measures may be left out
     let bare = list_of_two(8.0, 10.0)
     bare.plates[0].smallest_margin_mm = .None

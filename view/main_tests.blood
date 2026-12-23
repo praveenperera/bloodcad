@@ -75,6 +75,13 @@ fn list_of(one: [u8], two: [u8]) -> str {
     "{\"format\": \"printable-parts\", \"version\": 1, \"unit\": \"mm\", \"model\": \"pair\", \"bed_mm\": {\"width\": 200, \"depth\": 100}, \"parts\": [$first, $second], \"plates\": $plates}"
 }
 
+/// Two bodies in one part, the first with a color
+fn list_of_bodies(one: [u8], two: [u8]) -> str {
+    let left = "{\"id\": \"left\", \"mesh\": \"one.stl\", \"sha256\": \"${hex(std.crypto.sha256(one))}\", \"material\": {\"slot\": 2, \"color\": \"#1e90FF\"}}"
+    let right = "{\"id\": \"right\", \"mesh\": \"two.stl\", \"sha256\": \"${hex(std.crypto.sha256(two))}\"}"
+    "[$left, $right]"
+}
+
 test "a folder is shown assembled or by plate" {
     provide { std.sys.MemFs, std.sys.Stdio.Null } {
         let (one, two) = (cube(10.0, 0.0).stl(), cube(20.0, 0.0).stl())
@@ -95,6 +102,30 @@ test "a folder is shown assembled or by plate" {
         std.sys.Fs.write("set/two.stl", one)?
         let changed = try { let _ = load(Request.parse(["set", "-o", "a.png"])?)?; "" } catch { FolderError.ChangedMesh { name } => name, _ => ? }
         assert changed == "two"
+    }
+}
+
+test "bodies of one part are drawn apart, each in the color of its filament" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null } {
+        let (one, two) = (cube(10.0, 0.0).stl(), cube(20.0, 0.0).stl())
+        std.sys.Fs.write("one.stl", one)?
+        std.sys.Fs.write("two.stl", two)?
+        let bodies = list_of_bodies(one, two)
+        let list = list_of(one, two)
+        let from = list.find("\"mesh\": \"one.stl\"") ?? 0
+        let to = list.find("\"print_transform\"") ?? 0
+        std.sys.Fs.write("parts.json", std.bytes.of_str("${list[0..from]}\"bodies\": $bodies, ${list[to..]}"))?
+        let all = load(Request.parse([".", "-o", "a.png"])?)?.0
+        assert [l.name.clone() for l in all] == ["one-left", "one-right", "two"]
+        assert all[0].color == .Some(rgb(30, 144, 255)) && all[1].color.is_none() && all[2].color.is_none()
+        assert all[1].mesh.extent().high.x == 20.0
+        // the color fills the face that looks at the viewer
+        let blue = Part.with_color(Part.new("left", all[0].mesh.clone())?, rgb(30, 144, 255))
+        let d = Sheet.with_views(Sheet.new("left", [blue]), [.Top]).draw()?
+        assert d.color_at(0, at(5.0, 5.0, 10.0)) == shaded(rgb(30, 144, 255), brightness(at(0.0, 0.0, 1.0)))
+        std.sys.Fs.write("parts.json", std.bytes.of_str("${list[0..from]}\"bodies\": ${bodies.replace("#1e90FF", "blue")}, ${list[to..]}"))?
+        let refused = try { let _ = load(Request.parse([".", "-o", "a.png"])?)?; false } catch { FolderError.NotParts => true, _ => ? }
+        assert refused
     }
 }
 

@@ -200,7 +200,7 @@ fn file_name(path: str) -> str {
 }
 
 /// A named mesh before it is known to be a sound part
-struct Loaded { name: str, mesh: Mesh }
+struct Loaded { name: str, mesh: Mesh, color: Option<Color> }
 
 fn load(r: Request) -> (Vec<Loaded>, str, Option<Bed>) needs { std.sys.Fs }
 fails { std.sys.IoError, NamedMeshError, FolderError, UsageError, std.Malformed, std.json.Bad } {
@@ -212,7 +212,7 @@ fails { std.sys.IoError, NamedMeshError, FolderError, UsageError, std.Malformed,
                 let name = if whole.len() > 4 { "${whole[0..(whole.len() - 4)]}" } else { "$whole" }
                 for l in list { if l.name == name { fail UsageError.SameName { name } } }
                 let bytes = std.sys.Fs.read(path)?
-                list.push(Loaded { mesh: named(name, try Mesh.from_stl(bytes))?, name })
+                list.push(Loaded { mesh: named(name, try Mesh.from_stl(bytes))?, name, color: .None })
             }
             let title = std.text.join([file_name(p) for p in paths], ", ")
             (list, title, .None)
@@ -248,8 +248,9 @@ fails { std.sys.IoError, NamedMeshError, FolderError, UsageError, SheetError, st
     }
     let parts: Vec<Part> = []
     for l in move loaded {
-        let Loaded { name, mesh } = move l
+        let Loaded { name, mesh, color } = move l
         let part = if r.flawed { Part.flawed(name, move mesh) } else { named(name, try Part.new(name, move mesh))? }
+        if color is .Some(c) { part = Part.with_color(move part, c) }
         if r.overhangs is .Some(limit) { part = Part.with_overhangs(move part, limit) }
         let glass = match r.glass {
             .Nothing => false

@@ -268,7 +268,7 @@ fn Scene.heading(s: Scene, views: [View]) -> Vec<Entry> {
     for i in 0..s.parts.len() {
         let p = s.parts[i]
         let glass = if p.look == Look.SeeThrough { ", see-through" } else { "" }
-        if s.parts.len() > 1 { list.push(Entry { sample: .Some(.Flat(part_color(i))), text: "${p.name}: ${lengths(p.extent().size())}$glass" }) }
+        if s.parts.len() > 1 { list.push(Entry { sample: .Some(.Flat(s.color(i))), text: "${p.name}: ${lengths(p.extent().size())}$glass" }) }
     }
     if views.any({ v => v.cut().is_some() }) { list.push(Entry { sample: .Some(.Hatched(CUT_COLOR)), text: "cut face" }) }
     if s.zoom is .Some(z) { list.push(Entry { sample: .None, text: "zoomed to ${short(z.size)} mm around ${place(z.place)}" }) }
