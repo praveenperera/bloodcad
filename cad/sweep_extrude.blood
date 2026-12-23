@@ -68,21 +68,32 @@ fails { FeatureError } {
     // a straight edge that turns by one step bulges by a quarter of its end's way
     let longest = if radians == 0.0 { REACH * 4.0 } else { 4.0 * o.tolerance.chord / (radians / steps.to_f64()) / o.end_scale.max(1.0) }
     let facets = profile.facets_split(fine, longest)
-    let first = core(try profile.region_with(facets))?
-    let rings = Rings { outline: first.outline(), places: [] }
-    let last = first.triangles()
+    let places: Vec<Affine> = []
+    let insets: Vec<f64> = []
     for k in 0..=steps {
         let t = k.to_f64() / steps.to_f64()
-        let outline = if lean == 0.0 || k == 0 { first.placed(Affine.identity()) } else {
-            let part = core(try profile.inset(whole * lean * t))?
-            let ring = core(try part.region_with(facets))?
-            if k == steps { last = ring.triangles() }
-            ring.placed(Affine.identity())
-        }
         let size = 1.0 + (o.end_scale - 1.0) * o.law.at(t)
-        let place = Affine.turn_z(o.twist * t).then(Affine.scale(size, size, 1.0))
-            .then(Affine.shift(v3(0.0, 0.0, up * (whole * t - o.back))))
-        rings.places.push([place.point(p) for p in outline])
+        places.push(Affine.turn_z(o.twist * t).then(Affine.scale(size, size, 1.0))
+            .then(Affine.shift(v3(0.0, 0.0, up * (whole * t - o.back)))))
+        insets.push(whole * lean * t)
     }
-    rings.solid(.Capped { first: first.triangles(), last })?
+    let ShapedRings { rings, first, last } =
+        core(try facets_apart({ => loops_meet(profile.loops) }, { times => try profile.shaped_rings(profile.finer(facets, times), insets, places) }))?
+    rings.solid(.Capped { first, last })?
+}
+
+/// The rings of a shaped extrusion, and the triangles of its two ends
+struct ShapedRings { rings: Rings, first: Vec<u64>, last: Vec<u64> }
+
+/// The profile at every place, each time shrunk by its inset
+fn Profile.shaped_rings(p: Profile, facets: [Vec<u64>], insets: [f64], places: [Affine]) -> ShapedRings fails { ShapeError } {
+    let flat = p.region_with(facets)?
+    let rings = Rings { outline: flat.outline(), places: [] }
+    let first = flat.triangles()
+    for i in 0..places.len() {
+        // only a leaning wall has an inset
+        if insets[i] != 0.0 { flat = p.inset(insets[i])?.region_with(facets)? }
+        rings.places.push([places[i].point(q) for q in flat.placed(Affine.identity())])
+    }
+    ShapedRings { rings, first, last: flat.triangles() }
 }
