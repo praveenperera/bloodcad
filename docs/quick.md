@@ -118,18 +118,19 @@ font: its test calls `kit.make<Sizes>([])?`. `blood test mypart` runs the tests.
 ## Traps
 
 - Dimension names have dashes, never underscores: `d.length("wall-thickness", ...)`. The default lies within `min` and `max`
-- `?` follows every call that can fail, and its error stands after `fails`. Listing one too many is fine, so list
-  `cad.ShapeError, cad.DrawingError, cad.FeatureError` in each helper, and `kit.Error` too in `build`
-- Numbers do not mix: `cad.box(10.0, 20.0, 5.0)`, `n.to_f64() * pitch`, `x.floor().to_u64()`. There is no `as`, and no `let mut`:
-  every `let` may change. A `u64` below zero stops the program, so convert `i` before `i - 1`
+- `?` follows every call that can fail, and no other: see the list below. The error stands after `fails`, where
+  one too many is fine: list `cad.ShapeError, cad.DrawingError, cad.FeatureError` in helpers, and `kit.Error` too in `build`
+- "expected 4 arguments, got 5" means one too many
+- Numbers do not mix: `cad.box(10.0, 20.0, 5.0)`, `n.to_f64() * pitch`, `x.floor().to_u64()`. There is no `as` or `let mut`:
+  every `let` may change. A `u64` below zero stops the program: convert before `i - 1`
 - The first number of a list in a `for` needs its type: `for x in [-1.0f64, 1.0]`, `for (x, y) in [(0.0f64, 5.0f64), (3.0, 1.0)]`
 - A list that grows, or one made with `for`, needs a name and a type first: `let tools: Vec<cad.Solid> = []`,
   `let points: Vec<cad.V2> = [cad.v2(x, 0.0) for x in xs]`, then `polygon(points)`
-- Putting a solid into a list moves it, so write `first.clone()` to use it again. Other calls only read it
+- A list takes the solid itself, so put in `first.clone()` to use it again. Calls only read it
 - Points have no `+`: `a.plus(b)`, `a.minus(b)`, `a.times(2.0)`. An `f64` has `abs`, `sqrt`, `min`, `max` and `pow(2.0)`. Pi is `std.f64.PI`
-- Let a cutter stick out of the part by 1 mm, and solids to join reach into each other: faces that only touch leave skins or
-  loose bodies. Put many holes into one drawing, or use `cut_all`
-- Round and bevel edges before the cuts that cross them, or draw the round into the outline
+- Let cutters stick out by 1 mm, and solids to join overlap: faces that only touch leave skins or loose bodies. Put
+  many holes into one drawing, or use `cut_all`
+- Round and bevel edges before the cuts that cross them, or draw them into the outline
 
 ## Calls
 
@@ -184,7 +185,7 @@ cad.shell(s: Solid, open: ChosenFaces, thickness)
 cad.drill(s: Solid, options: DrillOptions)
 cad.circular_pattern(s: Solid, count: u64, around: Axis = .{}, degrees = 360.0)
 
-fails nothing
+fails nothing, so without `?`
 drawing.on(plane: Plane) -> Sheet
 cad.Section.at_height(profile: Profile, z) -> Section
 cad.Affine.shift(by: V3) -> Affine  // also `turn_x`, `turn_y`

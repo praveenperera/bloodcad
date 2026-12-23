@@ -120,6 +120,16 @@ fn read_side(word: str) -> Side fails { UsageError } {
     fail UsageError.BadValue { option: "--sides", value: word.clone() }
 }
 
+/// `--zoom=1,2,3,9` as the option and its value, which may also be two words. No option has a `=` in its name
+fn option_of(word: str) -> (str, Option<str>) {
+    if !word.starts_with("--") { return (word.clone(), .None) }
+    let parts = word.split("=")
+    let name = parts[0].clone()
+    if parts.len() == 1 { return (name, .None) }
+    let value = "${word[(name.len() + 1)..word.len()]}"
+    (name, .Some(value))
+}
+
 fn Request.parse(args: [str]) -> Request fails { UsageError } {
     let files: Vec<str> = []
     let (out, title, plate): (Option<str>, Option<str>, Option<u64>) = (.None, .None, .None)
@@ -135,9 +145,11 @@ fn Request.parse(args: [str]) -> Request fails { UsageError } {
     let flawed = false
     let i: u64 = 0
     while i < args.len() {
-        let word = args[i].clone()
+        let (word, attached) = option_of(args[i])
         i += 1
         if word == "--help" || word == "-h" { fail UsageError.Help }
+        // these take no value
+        if word == "--flawed" && attached.is_some() { fail UsageError.Unknown { option: args[i - 1].clone() } }
         if word == "--flawed" {
             flawed = true
             continue
@@ -145,7 +157,10 @@ fn Request.parse(args: [str]) -> Request fails { UsageError } {
         if word == "--overhangs" {
             // the angle may be left out, since 45 degrees is what most printers manage
             let angle: f64 = 45.0
-            if i < args.len() && (try std.num.parse_f64(args[i])) is .Ok(x) {
+            if attached is .Some(value) {
+                angle = numbers(value, word, 1)?[0]
+                if !(angle >= 0.0 && angle <= 90.0) { fail UsageError.BadValue { option: word, value: value.clone() } }
+            } else if i < args.len() && (try std.num.parse_f64(args[i])) is .Ok(x) {
                 if !(x >= 0.0 && x <= 90.0) { fail UsageError.BadValue { option: word, value: args[i].clone() } }
                 angle = x
                 i += 1
@@ -157,9 +172,9 @@ fn Request.parse(args: [str]) -> Request fails { UsageError } {
             files.push(word)
             continue
         }
-        if i == args.len() { fail UsageError.Missing { option: word } }
-        let value = args[i].clone()
-        i += 1
+        if attached.is_none() && i == args.len() { fail UsageError.Missing { option: word } }
+        let value = if attached is .Some(value) { value.clone() } else { args[i].clone() }
+        if attached.is_none() { i += 1 }
         if word == "-o" {
             // a swapped file name must not cost the mesh
             if !value.ends_with(".png") { fail UsageError.BadValue { option: word, value } }

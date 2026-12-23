@@ -85,7 +85,7 @@ if (import.meta.main) {
   let group = "";
   let at = 0;
   for (const line of lines) {
-    if (line.startsWith("fails ")) group = line.slice("fails ".length);
+    if (line.startsWith("fails ")) group = line.slice("fails ".length).replace(", so without `?`", "");
     else if (isType(line)) {
       const [name = ""] = line.split(" ");
       const truth = typeOf(name, show(nameOf(line)));
