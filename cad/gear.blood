@@ -236,8 +236,14 @@ pub fn GearGeometry.tooth_pitch(g: GearGeometry) -> f64 { 2.0 * std.f64.PI / g.s
 pub fn GearGeometry.tooth_thickness(g: GearGeometry) -> f64 { 2.0 * g.half_tooth * g.pitch }
 /// The shift in modules that is missing to keep a rack from cutting into the flanks, always 0 for a ring
 ///
-/// The teeth of such a gear are thinner at the root and touch for a shorter time
+/// The teeth of such a gear are thinner at the root and touch for a shorter time. What a `foot_relief` takes away on
+/// purpose does not count
 pub fn GearGeometry.undercut(g: GearGeometry) -> f64 {
+    if g.spec.foot_relief > 0.0 {
+        // a shallower rack leaves more of the tooth, so this gear exists too
+        let .Ok(plain) = try gear_geometry(GearSpec { foot_relief: 0.0, ..g.spec }, g.kind) else { return 0.0 }
+        return plain.undercut()
+    }
     let .Cut(cutter) = g.foot else { return 0.0 }
     let sine = std.f64.sin(g.angle)
     ((cutter.straight(g.square) - g.pitch * sine * sine) / g.spec.module_size).max(0.0)

@@ -34,7 +34,11 @@ fn GearRingFit.flank_gap(f: GearRingFit) -> f64 {
 /// tips have above the root circle if that is less
 fn GearRingFit.clears(f: GearRingFit) -> bool {
     let (g, r) = (f.gear, f.ring)
-    let wanted = f.flank_gap().min(r.tip - f.distance - g.root) - GEAR_SLIP * g.spec.module_size
+    let slip = GEAR_SLIP * g.spec.module_size
+    let above_core = r.tip - f.distance - g.root
+    // no foot helps tips that reach into the core
+    if above_core < -slip { return false }
+    let wanted = f.flank_gap().min(above_core) - slip
     let foot = g.foot_line()
     // a corner lies at this angle from the middle of the space, and meets the gear while it is inside its tip circle
     let corner = r.half_angle(r.flank_start)
@@ -92,8 +96,9 @@ fn GearGeometry.side_gap(g: GearGeometry, foot: [V2], radius: f64, angle: f64) -
 fn GearRingFit.tip_cut(f: GearRingFit) -> f64 {
     let lean = std.f64.acos(((f.ring.base - f.gear.base) / f.distance).min(1.0))
     let needed = std.f64.hypot(f.ring.base, f.distance * std.f64.sin(lean) + f.gear.base * std.f64.tan(f.gear.flank_start))
-    let cut = (needed - f.ring.tip) / f.gear.spec.module_size
-    if cut <= 0.0 || f.clears() { 0.0 } else { cut }
+    let missing = needed - f.ring.tip
+    // a ring that got this cut already may miss it by a rounding
+    if missing <= JOIN || f.clears() { 0.0 } else { missing / f.gear.spec.module_size }
 }
 
 /// The least `foot_relief` that the gear needs beside its own, if there is one that makes enough room

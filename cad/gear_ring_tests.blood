@@ -36,6 +36,22 @@ test "the hollow of a foot ends at the root circle" {
     assert near(deep.flank_radius(), 39.0, 1e-9) && external_gear(deep.spec(), 2.0)?.solid.euler() == 2
 }
 
+test "gears with hollow feet have an outline between their circles" {
+    let fine = Tolerance.standard()
+    let made: u64 = 0
+    for teeth in [5u64, 9, 17, 40, 150] { for angle in [14.5f64, 20.0, 25.0] { for clearance in [0.0f64, 0.1, 0.25] {
+        for shift in [-0.3f64, 0.0, 0.3] { for foot_relief in [1e-6f64, 0.02, 0.1, 0.3, 0.5, 0.8] {
+            let spec = GearSpec { teeth, module_size: 2.0, pressure_angle: angle, clearance, shift, foot_relief }
+            let g = gear_geometry(spec) catch { GearError.ClosedRoot | GearError.CutOffTooth | GearError.NoFlank | GearError.PointedTooth => continue, _ => ? }
+            let plain = gear_geometry(GearSpec { foot_relief: 0.0, ..spec })?
+            assert g.undercut() == plain.undercut() && g.flank_radius() > g.root_radius() - 1e-9
+            for p in Profile.new(g.outline(fine)?)?.region(fine)?.loops[0] { assert p.len() > g.root_radius() - 0.011 && p.len() < g.tip_radius() + 1e-6 }
+            made += 1
+        } }
+    } } }
+    assert made > 400
+}
+
 test "no foot helps a ring with too few teeth" {
     let spec = GearSpec { teeth: 20, module_size: 2.0 }
     let mesh = mesh_gears(gear_geometry(spec)?, gear_geometry(GearSpec { teeth: 28, ..spec }, .Internal)?, 3.0)?
