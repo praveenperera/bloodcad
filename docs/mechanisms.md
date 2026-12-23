@@ -113,6 +113,7 @@ fn gear_pair() -> (cad.Solid, cad.Solid) fails { cad.GearError, cad.ShapeError }
   `check_clearance` measure this distance, so ask them for less than the gap
 - `GearSpec.clearance` is something else: how much deeper the root is than the tip of the
   other gear reaches, in modules. 0.25 at module 2 is 0.5 mm
+- Before you turn them, an outer gear has a tooth on +x, and a ring a space
 - Facets never narrow the gap, because they only take material off the flanks
 - Gears side by side need opposite hands, a gear in a ring needs the same one
 - The root has the shape that a rolling rack with a round tip leaves, so there is
@@ -186,8 +187,11 @@ fn turns_freely(first: cad.Gear, second: cad.Gear, mesh: cad.GearMesh) fails { c
 - Each part turns or slides by its own ratio to the drive. A screw does both,
   which `screw_moves` gives from its lead. A planet turns around its own axis
   first and then with its carrier. A part without moves stands still
-- `check` gives the first collision with its place, or the smallest gap with its
-  place and the position of the drive. `check_clearance` fails instead
+- A positive turn goes counterclockwise when the axis points at you. For a hinge away from the origin, take
+  `cad.Axis { through: cad.v3(0.0, 0.0, 5.0), direction: cad.Y_AXIS }`
+- `check` gives `.Collides(a)` for the first collision, or `.Clear { closest: .Some(a) }` for the smallest gap. `a.gap` is in mm,
+  `a.value` the position of the drive and `a.place` where it is. `check_clearance` fails instead
+- To find how far a joint moves until it stops, let the drive go further than that. `a.value` of the collision is the stop
 - Nothing slips between two positions. The check bounds how fast each triangle
   can come closer and looks at shorter and shorter stretches until that proves the
   parts apart. If that takes too long, it fails with `Unproven` and the position

@@ -147,6 +147,7 @@ To read 3MF, SVG or PNG files, add `bloodcad/files` in the same way and run
 | `fonts/inter/` | A small font for the examples and the tests, under its own license |
 | `docs/agents.md` | Guide for agents: set up, first part, way of working, refusals |
 | `docs/models.md` | How to make a model |
+| `docs/blood.md` | What trips people up who write Blood for the first time |
 | `docs/printers.md` | Fits, allowances and how to measure a printer |
 | `docs/printing.md` | The printable files |
 | `docs/design.md` | How the library is built, for contributors |

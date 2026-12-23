@@ -27,12 +27,12 @@ fn material(part: cad.Solid, from: cad.V3, to: cad.V3) -> f64 fails { cad.ShapeE
     way.len() * shared.volume() / needle.volume()
 }
 
-/// How far along a direction the flat face lies that faces this way, counted from the origin
+/// The middle of the flat face that faces this way
 ///
 /// Two corners of a box say which face, since it has to be the only one that lies wholly inside. The depth of a pocket is
-/// the place of the face around it less the place of its floor
-fn place(faces: cad.Topology, facing: cad.Direction, a: cad.V3, b: cad.V3) -> f64 fails { cad.InspectError } {
-    faces.find_face(cad.face_finder().flat().facing(facing).within(a, b))?.center().dot(facing.vector())
+/// the `z` of the face around it less the `z` of its floor. That holds for faces that look down too
+fn place(faces: cad.Topology, facing: cad.Direction, a: cad.V3, b: cad.V3) -> cad.V3 fails { cad.InspectError } {
+    faces.find_face(cad.face_finder().flat().facing(facing).within(a, b))?.center()
 }
 
 /// Every face that a search finds, which may be none
@@ -68,7 +68,7 @@ fn measured(part: cad.Solid) -> u64 needs { std.sys.Stdio } fails { std.sys.IoEr
     if corner.kind() is .Cylinder { radius, .. } { f.expect("radius of the inner corner", radius, 6.0)? }
 
     f.expect("thickness of the plate", material(part, cad.v3(-1.0, 31.0, 15.0), cad.v3(9.0, 31.0, 15.0))?, 5.0)?
-    f.expect("top of the shelf", place(faces, cad.Y_AXIS, cad.v3(10.0, 4.0, -1.0), cad.v3(41.0, 6.0, 31.0))?, 5.0)?
+    f.expect("top of the shelf", place(faces, cad.Y_AXIS, cad.v3(10.0, 4.0, -1.0), cad.v3(41.0, 6.0, 31.0))?.y, 5.0)?
 
     // the other part may come from a file of its own. Here it is a screw of 4 mm in the lower hole
     let screw = cad.cylinder(2.0, 8.0, .{ at: cad.v3(-4.0, 22.0, 15.0), axis: cad.X_AXIS })?
@@ -91,9 +91,10 @@ test "a pocket, a wall and a part of another size are measured" {
     // a block of 20 x 20 x 10 mm with a pocket of 12 x 12 mm that leaves a floor of 3 mm
     let block = cad.cut(cad.box(20.0, 20.0, 10.0)?, cad.box(12.0, 12.0, 8.0, .Corner(cad.v3(4.0, 4.0, 3.0)))?)?
     let faces = block.topology()?
-    let floor = place(faces, cad.Z_AXIS, cad.v3(3.0, 3.0, 1.0), cad.v3(17.0, 17.0, 9.0))?
-    let top = place(faces, cad.Z_AXIS, cad.v3(-1.0, -1.0, 9.0), cad.v3(21.0, 21.0, 11.0))?
-    assert (floor - 3.0).abs() < 1e-6 && (top - floor - 7.0).abs() < 1e-6
+    let floor = place(faces, cad.Z_AXIS, cad.v3(3.0, 3.0, 1.0), cad.v3(17.0, 17.0, 9.0))?.z
+    let top = place(faces, cad.Z_AXIS, cad.v3(-1.0, -1.0, 9.0), cad.v3(21.0, 21.0, 11.0))?.z
+    let under = place(faces, cad.Z_AXIS.reversed(), cad.v3(-1.0, -1.0, -1.0), cad.v3(21.0, 21.0, 1.0))?.z
+    assert under.abs() < 1e-6 && (floor - 3.0).abs() < 1e-6 && (top - floor - 7.0).abs() < 1e-6
     // through both walls, through the floor, and past the block
     assert (material(block, cad.v3(-1.0, 10.0, 8.0), cad.v3(21.0, 10.0, 8.0))? - 8.0).abs() < 1e-4
     assert (material(block, cad.v3(10.0, 10.0, -1.0), cad.v3(10.0, 10.0, 9.0))? - 3.0).abs() < 1e-4

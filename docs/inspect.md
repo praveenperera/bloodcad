@@ -65,7 +65,8 @@ A finder is a description. Every call narrows it, and `not`, `or`, `and` and
 
 A search gives `None`, `One` or `Many`, never the first of several. `one()` fails
 with `NotFound` or `Several`. `first_face` and `first_edge` need an order, such as
-`Largest`.
+`Largest`. `with_radius` and `with_area` take what is within 0.001 of the number. Give another slack after it, such as
+`with_radius(4.0, 0.02)`.
 
 Faces and edges belong to the solid they were found on. Used on another one they
 fail with `Foreign`, so search again after each change. So do those from another
@@ -112,7 +113,8 @@ of its own too:
   `from` and `to` at its ends. They measure from every point of every face straight
   across to a face that is parallel to within 30 degrees. The answer is exact for the
   triangles, not sampled. A knife edge sharper than 30 degrees has a thickness of 0.
-  Where the way leads out through a steeper face, nothing is measured
+  Where the way leads out through a steeper face, nothing is measured. Between two edges it is not either, so
+  `closest_points` of two passages can be [a little less](recipes.md#measure-a-part)
 - `bed_fit`, `bed_contact`, `first_layer_area`, `section_area`, `overhang`,
   `overhang_places`, `support_volume`, `bodies`, `self_crossing`
 

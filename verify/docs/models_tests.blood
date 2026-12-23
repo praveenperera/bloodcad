@@ -84,3 +84,31 @@ test "a beam longer than the bed comes apart into three pieces" {
     // two pins in each of the two cuts
     assert beam.pieces.len() == 3 && beam.pins.len() == 4
 }
+
+/// A wheel of 32 mm that turns on a pin with a wide foot and a wide head, 10 mm high. Both print together
+fn spinner() -> cad.Solid fails { cad.ShapeError } {
+    // the wheel starts 0.6 mm further out than the pin, so the gap is 0.42 mm where both lean by 45 degrees
+    let room = 0.6f64
+    let pin = cad.Loop.polygon([cad.v2(0.0, 0.0), cad.v2(8.0, 0.0), cad.v2(5.0, 3.0), cad.v2(5.0, 7.0), cad.v2(8.0, 10.0), cad.v2(0.0, 10.0)])?
+    let wheel = cad.Loop.polygon([
+        cad.v2(8.0 + room, 0.0), cad.v2(16.0, 0.0), cad.v2(16.0, 10.0), cad.v2(8.0 + room, 10.0), cad.v2(5.0 + room, 7.0), cad.v2(5.0 + room, 3.0),
+    ])?
+    cad.Solid.group(cad.revolve(cad.Profile.new(pin)?)?, [cad.revolve(cad.Profile.new(wheel)?)?])?
+}
+
+/// The smallest gap between any two bodies of a part
+fn smallest_gap(part: cad.Solid) -> f64 {
+    let bodies = part.bodies()
+    let least = std.f64.INFINITY
+    for i in 0..bodies.len() { for j in 0..i { least = least.min(cad.closest_points(bodies[i], bodies[j]).distance) } }
+    least
+}
+
+test "a wheel and its pin print together and stay apart" {
+    let design = kit.Design.new(kit.Printer.unmeasured())
+    let _ = design.part("spinner", spinner()?, .{ bodies: 2 })?
+    let made = spinner()?
+    // the wheel cannot fall off, and has 0.6 mm less at 45 degrees between itself and the pin
+    assert made.bodies().len() == 2 && (smallest_gap(made) - 0.6 * cad.sin_cos_degrees(45.0).0).abs() < 0.01
+    assert smallest_gap(cad.box(1.0, 1.0, 1.0)?) == std.f64.INFINITY
+}

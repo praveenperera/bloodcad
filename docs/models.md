@@ -60,6 +60,13 @@ the place of the old one.
 | `--printer PROFILE.json` | Takes fits, allowances and the bed of your printer, as [printers.md](printers.md) describes |
 | `--json` | Prints a report for programs in place of text |
 
+### Dev or release
+
+Build with `--dev` first, which compiles fast. When `check` takes more than about 10 seconds, or you use finer curves,
+build with `--release`. That compiles about three times longer and then runs four to five times faster. A lattice of 64 bars went from 22 to
+5 seconds of processor time, a gearbox of five gears from 6 to 1, and a grille with 1,129 holes from 10 to 2. `export`
+prints nothing until it ends.
+
 The exit status is 0 when all is well, 1 when a check failed or a file could not be written, and 2 when a
 value or the command line is wrong. Errors and the list of written files go to stderr, the rest to stdout.
 
@@ -377,6 +384,43 @@ than the number says. It says nothing about the force that you need, or whether 
 around the outline and around every hole. The fits are measured after that, and a place that is too narrow for it is
 refused. Leave it out if your slicer does the same. The pictures leave the step out, since it is too small to see.
 
+## Parts that print linked in one piece
+
+Hinges, chains and gearboxes can come off the bed ready to move. Group their bodies into one part, and say how many there are:
+
+```blood
+/// A wheel of 32 mm that turns on a pin with a wide foot and a wide head, 10 mm high. Both print together
+fn spinner() -> cad.Solid fails { cad.ShapeError } {
+    // the wheel starts 0.6 mm further out than the pin, so the gap is 0.42 mm where both lean by 45 degrees
+    let room = 0.6f64
+    let pin = cad.Loop.polygon([cad.v2(0.0, 0.0), cad.v2(8.0, 0.0), cad.v2(5.0, 3.0), cad.v2(5.0, 7.0), cad.v2(8.0, 10.0), cad.v2(0.0, 10.0)])?
+    let wheel = cad.Loop.polygon([
+        cad.v2(8.0 + room, 0.0), cad.v2(16.0, 0.0), cad.v2(16.0, 10.0), cad.v2(8.0 + room, 10.0), cad.v2(5.0 + room, 7.0), cad.v2(5.0 + room, 3.0),
+    ])?
+    cad.Solid.group(cad.revolve(cad.Profile.new(pin)?)?, [cad.revolve(cad.Profile.new(wheel)?)?])?
+}
+
+/// The smallest gap between any two bodies of a part
+fn smallest_gap(part: cad.Solid) -> f64 {
+    let bodies = part.bodies()
+    let least = std.f64.INFINITY
+    for i in 0..bodies.len() { for j in 0..i { least = least.min(cad.closest_points(bodies[i], bodies[j]).distance) } }
+    least
+}
+```
+
+```blood
+let _ = design.part("spinner", spinner()?, .{ bodies: 2 })?
+```
+
+- `Solid.group` refuses bodies that touch or overlap, and `check` counts them. Nothing tells you how large the gap
+  between them is, since `clearance` looks at whole parts. So test it: `smallest_gap(made.solid("spinner")?) > 0.3`
+- Leave 0.3 to 0.5 mm. Lying faces need more than upright ones, since the first line above a gap hangs down into it
+- Every body has to start on the bed, or on a support that you can still reach
+- `export` writes them as one file, `parts/spinner.stl`, and they keep their places in the slicer
+
+[joints.md](joints.md) has hinges, slides and ball joints that come like this.
+
 ## Parts larger than the bed
 
 `design.split(id, solid, seams)` cuts a part by planes and adds the pieces as parts, with joints that line them up:
@@ -593,6 +637,8 @@ Both take a second input for another printer, from `kit.Printer.parse(text)?`. A
 - **Time limit.** Each test may run for 30 seconds, which a large model or a busy machine can exceed. `--timeout 300`
   raises it. `--release` makes the tests run faster but compile longer, 78 s in place of 16 s for one model. So it only
   pays for tests that run long, such as [motion](mechanisms.md#motion).
+- **A name that `cad` has too**, such as `chain`, fails with `ambiguous`. Give the path: `blood test models/chain`.
+- **A helper that calls `kit.make`** needs `kit.Error, kit.Problems` after `fails`.
 - **`returned error unknown (tag 2)`** means that a `?` in the test failed. Blood does not say with which error. For a model,
   `dbg(kit.faults<Sizes>(values))` prints it. For a function of your own, write
   `let part = strap(2.0) catch { e => fail dbg(e) }`, and the test prints the line and `ShapeError.Degenerate`.
@@ -601,7 +647,7 @@ Both take a second input for another printer, from `kit.Printer.parse(text)?`. A
 - **A number in a text**, as in `"$width mm"`, may come out as `3` or as `3.0`. Write
   `${std.text.fmt_f64_fixed(width, 1)}` where a test compares the text.
 - **Round parts** are a little smaller than the exact formula, since their facets lie inside the curve. Compare them within
-  0.5 percent: `(volume / (std.f64.PI * r * r * h) - 1.0).abs() < 0.005`.
+  0.5 percent: `(volume / (std.f64.PI * r * r * h) - 1.0).abs() < 0.005`. Twisted walls can come out a little larger instead.
 
 ## In a workspace of your own
 
