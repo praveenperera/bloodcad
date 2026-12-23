@@ -81,10 +81,10 @@ fn Clearance.is_pressed(c: Clearance) -> bool { c.gap <= 0.0 || c.fit == .Press 
 ///
 /// Files list the parts by plate, and then in the order of the calls to `part`. Keep that order when sizes
 /// change, and put a part that a switch turns off after all others, or on a `plate` behind them
-pub struct Design { priv printer: Printer, priv pieces: Vec<Piece>, priv clearances: Vec<Clearance> }
+pub struct Design { priv printer: Printer, priv pieces: Vec<Piece>, priv clearances: Vec<Clearance>, priv extra: Vec<Check> }
 
 /// A design without parts, for the printer that `Builder.build` gets
-pub fn Design.new(printer: Printer) -> Design { Design { printer: printer.clone(), pieces: [], clearances: [] } }
+pub fn Design.new(printer: Printer) -> Design { Design { printer: printer.clone(), pieces: [], clearances: [], extra: [] } }
 
 /// Adds a part
 ///

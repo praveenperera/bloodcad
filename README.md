@@ -135,6 +135,7 @@ To read 3MF, SVG or PNG files, add `bloodcad/files` in the same way and run
 | `models/nameplate/` | A plate with your text, raised or engraved, from a font file |
 | `models/calibration/` | A plate that measures the fits and allowances of a printer |
 | `models/ladder/` | All 31 parts of `docs/ladder.md`, from a wall plate to a gearbox that prints in one go |
+| `models/channel/` | A curved cable channel of 615 mm, cut into pieces that fit the bed |
 | `stress/` | Tries the Booleans and drawings on random hard shapes, and gears and joints of many sizes |
 | `view/` | Draws pictures of parts |
 | `examples/bracket/` | The part above |
@@ -142,6 +143,7 @@ To read 3MF, SVG or PNG files, add `bloodcad/files` in the same way and run
 | `examples/label/` | A raised and an engraved sign that a 0.4 mm nozzle can draw |
 | `examples/measure/` | Size, volume, thinnest wall and narrowest gap of an STL file |
 | `examples/knob/` | A knob with a diamond grip and a name around it |
+| `examples/facts/` | Compares an exported part with the numbers of a request |
 | `fonts/inter/` | A small font for the examples and the tests, under its own license |
 | `docs/agents.md` | Guide for agents: set up, first part, way of working, refusals |
 | `docs/models.md` | How to make a model |

@@ -103,3 +103,72 @@ test "a default text has to follow its own rule" {
         assert found[0].0 == .BadModel && found[0].1.starts_with("text: the model gives it a default outside of its range")
     }
 }
+
+/// Numbers with and without a word after them
+struct Coil { turns: f64, ratio: f64 }
+impl Model for Coil {
+    fn id() -> str { "coil" }
+    fn about() -> str { "as long as it has turns" }
+    fn sizes(mut d: Dimensions) -> Coil {
+        Coil {
+            turns: d.number("turns", .{ default: 2.5, min: 0.5, max: 20.0, unit: "turns", about: "of the wire" }),
+            ratio: d.number("ratio", .{ default: -0.125, min: -1.0, max: 1.0, about: "of width to height" }),
+        }
+    }
+}
+layer BuildCoil: Builder {
+    fn build(chosen: Chosen, printer: Printer) -> Design fails { Error, cad.ShapeError } {
+        let c = chosen.read<Coil>()?
+        let design = Design.new(printer)
+        let _ = design.part("coil", cad.box(10.0 * c.turns, 10.0 + c.ratio, 5.0)?)?
+        design
+    }
+}
+
+test "a plain number has decimals, and only the unit that the model gives it" {
+    provide { std.tasks.PoolTasks, BuildCoil } {
+        for (value, x) in [("turns=3.25", 32.5f64), ("turns=3.25turns", 32.5), ("turns= 3.25 turns ", 32.5), ("ratio=0.5", 25.0), ("turns=0.7500000004", 7.5)] {
+            std.test.assert_eq(value, make<Coil>([value.clone()])?.parts()[0].size.x, x)
+        }
+        assert make<Coil>(["ratio=0.5"])?.parts()[0].size.y == 10.5
+        for (value, kind, message) in [
+            ("turns=2.5mm", ErrorKind.WrongValue, "turns: \"2.5mm\" is a length, but this is a plain number, from 0.5 to 20 turns"),
+            ("turns=2 laps", .WrongValue, "turns: \"2 laps\" is not a number in turns. It takes a value from 0.5 to 20 turns"),
+            ("turns=21", .OutOfRange, "turns: \"21\" is outside its range, from 0.5 to 20 turns"),
+            ("turns=turns", .WrongValue, "turns: \"turns\" is not a number in turns. It takes a value from 0.5 to 20 turns"),
+            ("ratio=half", .WrongValue, "ratio: \"half\" is not a number. It takes a value from -1 to 1"),
+            ("ratio=45deg", .WrongValue, "ratio: \"45deg\" is an angle, but this is a plain number, from -1 to 1"),
+        ] {
+            let found = refusals<Coil>([value.clone()])
+            assert found.len() == 1 && found[0].0 == kind
+            std.test.assert_eq("refusal", found[0].1, message)
+        }
+        let declared = Declared.of<Coil>()?
+        std.test.assert_eq("list", declared.list_text<Coil>(), "coil: as long as it has turns\n  turns=2.5  from 0.5 to 20 turns. of the wire\n  ratio=-0.125  from -1 to 1. of width to height\n")
+        let entry = make<Coil>(["turns=3"])?.entry().dimensions
+        assert entry[0].unit == "turns" && entry[1].unit == "number"
+        std.test.assert_eq("shown", declared.specs[0].range.show(.Number(2.5)), "2.5 turns")
+        std.test.assert_eq("shown", declared.specs[1].range.show(.Number(0.5)), "0.5")
+    }
+}
+
+struct Hair { ratio: f64 }
+impl Model for Hair {
+    fn id() -> str { "hair" }
+    fn about() -> str { "a mistake" }
+    fn sizes(mut d: Dimensions) -> Hair { Hair { ratio: d.number("ratio", .{ default: 1e-7, min: 0.0, max: 1.0, about: "too small to show" }) } }
+}
+
+test "a default with more decimals than a list shows is refused" {
+    provide { std.tasks.PoolTasks, BuildCoil } {
+        let found = refusals<Hair>([])
+        assert found[0].0 == .BadModel
+        std.test.assert_eq("reason", found[0].1, "ratio: a plain number has up to six decimals, also in its range. Ask for it in a smaller unit")
+    }
+}
+
+test "a unit of a plain number is a short word that means nothing else" {
+    for word in ["", "turns", "%", "teeth per side", "1/min", "mm", "deg", "co mm", " turns", "m2", "a word that is far too long"] {
+        std.test.assert_eq(word, is_unit(word), ["", "turns", "%", "teeth per side"].to_vec().contains(word))
+    }
+}
