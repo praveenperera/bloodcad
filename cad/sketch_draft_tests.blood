@@ -217,3 +217,17 @@ test "posts that end above the floor are refused" {
     assert draft_refusal(pinched, 0.9, -45.0)? == .None
     assert draft_refusal(pinched, 1.1, -45.0)? is .Some(.Touching(_))
 }
+
+test "a leaning hole through a part does not depend on how the part lies" {
+    // a post of 22 mm that ends 1 mm below the block
+    let block = box(30.0, 30.0, 10.0, .Center(ORIGIN))?
+    let hole = drawing_plate(26.0, 26.0)?.cut(drawing_plate(22.0, 22.0)?)?
+    let top = Plane.named(.Xy, 5.0)?
+    let level = block.punch(hole.on(top), .{ draft: -45.0, join: .Miter })?
+    // the ring at depth d is (26 + 2 d)^2 - (22 - 2 d)^2, and from d = 2 on its outside is the block
+    let turn = Affine.turn_x(45.0).then(Affine.turn_z(30.0))
+    let plane = Plane.new(turn.point(top.origin()), Direction.new(turn.vector(top.x().vector()))?, Direction.new(turn.vector(Z_AXIS.vector()))?)?
+    let turned = block.moved(turn)?.punch(hole.on(plane), .{ draft: -45.0, join: .Miter })?
+    assert sound(level) && sound(turned) && near(turned.volume(), level.volume(), 1e-6)
+    assert near(level.volume(), 2002.0 + 2.0 / 3.0, 1e-6)
+}
