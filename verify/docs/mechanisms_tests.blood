@@ -239,9 +239,10 @@ test "a gearbox from the sizes on a drawing" {
 
 test "a step drive for quarter turns" {
     let drive = quarter_turns()?
-    // the pin is 40 sin 45 = 28.284 mm from its axis, and 2 mm of the arm go around it
+    // the pin is 40 sin 45 = 28.284 mm from its axis, and 2 mm of the arm go around it. The disk ends with the wheel, 6 mm above a
+    // gap of 0.2 mm and an arm of 4 mm
     let (crank, wheel) = (drive.crank.bounds(), drive.wheel.bounds())
-    assert (crank.low.x + 32.284).abs() < 0.01 && (crank.high.z - 10.4).abs() < 1e-9 && (wheel.high.z - 6.0).abs() < 1e-9
+    assert (crank.low.x + 32.284).abs() < 0.01 && (crank.high.z - 10.2).abs() < 1e-9 && (wheel.high.z - 6.0).abs() < 1e-9
     assert (drive.wheel_turn(180.0) + 45.0).abs() < 1e-9 && (drive.wheel_turn(400.0) + 90.0).abs() < 1e-9
 }
 
