@@ -20,7 +20,7 @@ namespace kit
 @derive(std.Json) struct ValueEntry { name: str, value: std.json.Value, unit: str, is_default: bool }
 @derive(std.Json) struct FilamentEntry { slot: u64, name: Option<str>, color: Option<str> }
 @derive(std.Json) struct BodyEntry { id: str, slots: Vec<u64>, volume_mm3: f64 }
-@derive(std.Json) struct PartEntry { id: str, plate: u64, slots: Vec<u64>, bodies: Vec<BodyEntry>, size_mm: Vec<f64>, volume_mm3: f64, triangles: u64, first_layer_relief_mm: Option<f64>, thinnest_wall: Option<WallEntry>, sharp_edge_at: Option<Vec<f64>>, better_print: Option<BetterEntry> }
+@derive(std.Json) struct PartEntry { id: str, plate: u64, slots: Vec<u64>, bodies: Vec<BodyEntry>, size_mm: Vec<f64>, volume_mm3: f64, triangles: u64, first_layer_relief_mm: Option<f64>, without_supports: bool, thinnest_wall: Option<WallEntry>, sharp_edge_at: Option<Vec<f64>>, better_print: Option<BetterEntry> }
 /// A part that is clearly better off another way up. `print` is source code for `PartOptions`
 @derive(std.Json) struct BetterEntry { print: str, text: str }
 /// `at` is on the part the way it prints, around the origin
@@ -102,7 +102,7 @@ fn Made.entry(m: Made) -> MadeEntry {
     let dimensions = value_entries(m.specs, m.values)
     let checks = [c.entry() for c in m.checks()]
     let parts = [
-        PartEntry { id: p.id.clone(), plate: p.plate, slots: p.slots.clone(), bodies: [BodyEntry { id: b.id.clone(), slots: b.slots.clone(), volume_mm3: tidy(b.volume) } for b in p.bodies], size_mm: [tidy(p.size.x), tidy(p.size.y), tidy(p.size.z)], volume_mm3: tidy(p.volume), triangles: p.triangles, first_layer_relief_mm: p.relief, thinnest_wall: if p.wall is .Some(w) { .Some(WallEntry { size_mm: settled(w.size), at: middle(w) }) } else { .None }, sharp_edge_at: if p.edge is .Some(e) { .Some(middle(e)) } else { .None }, better_print: if p.better is .Some(b) { .Some(BetterEntry { print: b.print.clone(), text: b.text.clone() }) } else { .None } }
+        PartEntry { id: p.id.clone(), plate: p.plate, slots: p.slots.clone(), bodies: [BodyEntry { id: b.id.clone(), slots: b.slots.clone(), volume_mm3: tidy(b.volume) } for b in p.bodies], size_mm: [tidy(p.size.x), tidy(p.size.y), tidy(p.size.z)], volume_mm3: tidy(p.volume), triangles: p.triangles, first_layer_relief_mm: p.relief, without_supports: p.without_supports, thinnest_wall: if p.wall is .Some(w) { .Some(WallEntry { size_mm: settled(w.size), at: middle(w) }) } else { .None }, sharp_edge_at: if p.edge is .Some(e) { .Some(middle(e)) } else { .None }, better_print: if p.better is .Some(b) { .Some(BetterEntry { print: b.print.clone(), text: b.text.clone() }) } else { .None } }
         for p in m.parts()
     ]
     let filaments = [FilamentEntry { slot: f.slot(), name: f.name(), color: if f.color() is .Some(c) { .Some(c.to_hex()) } else { .None } } for f in m.filaments]
