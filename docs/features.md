@@ -140,7 +140,7 @@ that run past the drawings by more than `bulge`, 0.1 mm by default, are refused 
 - `sweep` follows a `Wire` of lines, arcs, curves or a helix. `sweep_between`
   changes the outline on the way. Sharp corners of the path are mitered. For soft
   ones, `Wire.bent` takes the corner points and the radius of the bends. The origin of the
-  outline lies on the path. `Wire.joined` takes the pieces in order, each starting where the last one ends, and
+  outline lies on the path. `Wire.joined` puts pieces that meet at their ends in order, and
   `up` says which way sketch y points:
 
 ```blood

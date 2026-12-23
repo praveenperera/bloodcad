@@ -68,12 +68,12 @@ pub fn Affine.onto(plane: Plane) -> Affine {
 fn Affine.about(m: Affine, center: V3) -> Affine { Affine { origin: center.minus(m.vector(center)), ..m } }
 
 /// The image of a direction or distance, which has no place
-pub fn Affine.vector(m: Affine, v: V3) -> V3 {
+@inline pub fn Affine.vector(m: Affine, v: V3) -> V3 {
     m.x.times(v.x).plus(m.y.times(v.y)).plus(m.z.times(v.z))
 }
 
 /// The image of a place
-pub fn Affine.point(m: Affine, p: V3) -> V3 { m.vector(p).plus(m.origin) }
+@inline pub fn Affine.point(m: Affine, p: V3) -> V3 { m.vector(p).plus(m.origin) }
 
 /// The map that applies `first` and then `next`
 pub fn Affine.then(first: Affine, next: Affine) -> Affine {
@@ -104,9 +104,9 @@ pub fn Affine2.turn(degrees: f64) -> Affine2 {
     Affine2 { x: v2(c, s), y: v2(-s, c), origin: v2(0.0, 0.0) }
 }
 /// The image of a direction or distance, which has no place
-pub fn Affine2.vector(m: Affine2, v: V2) -> V2 { m.x.times(v.x).plus(m.y.times(v.y)) }
+@inline pub fn Affine2.vector(m: Affine2, v: V2) -> V2 { m.x.times(v.x).plus(m.y.times(v.y)) }
 /// The image of a place
-pub fn Affine2.point(m: Affine2, v: V2) -> V2 { m.vector(v).plus(m.origin) }
+@inline pub fn Affine2.point(m: Affine2, v: V2) -> V2 { m.vector(v).plus(m.origin) }
 
 /// The map that applies `first` and then `next`
 pub fn Affine2.then(first: Affine2, next: Affine2) -> Affine2 {
