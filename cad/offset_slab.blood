@@ -5,6 +5,9 @@ const SLAB_SKIN: f64 = 0.005
 /// How deep a wedge or ball reaches into the slabs beside it
 const SLAB_LAP: f64 = 0.05
 
+/// Up to this many triangles that turn over are narrow ones on a wide face, and more are a tight round
+const FEW_NARROW: u64 = 4
+
 /// A layer of even thickness over some faces of a solid
 ///
 /// `side` is 1 for a layer on the outside and -1 for one in the material
@@ -66,6 +69,13 @@ fn Layer.plan(l: Layer) -> LayerPlan {
             let n = s.normal(across).unit()
             // a face that goes on almost straight says nothing about where to stop
             if n.dot(own).abs() > SAME_FACE || l.is_arc(side) { continue }
+            // where two covered faces meet, slabs that go straight up cover all of the corner between them. Only a
+            // plate has to end at the other face, as nothing trims it
+            if l.kept[across] && l.skin > 0.0 {
+                // at the edge itself they reach a little into each other
+                near.add(n, -l.side * l.skin)
+                continue
+            }
             let height = if l.kept[across] { -l.side * l.skin } else if l.side < 0.0 { l.skin } else { 0.0 }
             far.add(n, height)
             near.add(n, height)
@@ -138,6 +148,10 @@ fn Layer.slabs(l: Layer, p: LayerPlan, patch: [u64], tight: bool, mut out: Vec<S
             .Err(e) => if e != .Tangled { fail e }
         }
     }
+    if patch.len() == 1 || tight && patch.len() <= FEW_NARROW {
+        for t in patch { l.narrow_slab(p, t, mut out)? }
+        return
+    }
     let s = l.solid
     // stop between the middle of the round and the full depth, where no other face of the layer lies
     let share: f64 = 1.0
@@ -151,15 +165,12 @@ fn Layer.slabs(l: Layer, p: LayerPlan, patch: [u64], tight: bool, mut out: Vec<S
     let base: Vec<(V3, V3, V3)> = []
     for t in patch {
         base.push((s.corner(3 * t), s.corner(3 * t + 1), s.corner(3 * t + 2)))
-        // a single triangle goes straight up
-        let up = s.normal(t).unit().times(l.side)
         for h in (3 * t)..(3 * t + 3) {
             ends.push(s.corner(h).plus(p.near[p.place[h]]))
-            ends.push(s.corner(h).plus((if patch.len() == 1 { up.times(l.depth) } else { p.far[p.place[h]] }).times(share)))
+            ends.push(s.corner(h).plus(p.far[p.place[h]].times(share)))
         }
     }
     if l.convex_piece(ends, base) is .Some(made) { out.push(made); return }
-    if patch.len() == 1 { fail .TooLarge }
     let box = Bounds.of([l.middle(patch[0])])
     for t in patch { box = box.with(l.middle(t)) }
     let size = box.size()
@@ -172,6 +183,33 @@ fn Layer.slabs(l: Layer, p: LayerPlan, patch: [u64], tight: bool, mut out: Vec<S
     let half = sorted.len() / 2
     l.slabs(p, Vec.from_fn<u64>(half) { i => sorted[i] }, tight, mut out)?
     l.slabs(p, Vec.from_fn<u64>(sorted.len() - half) { i => sorted[half + i] }, tight, mut out)?
+}
+
+/// The layer over a single triangle, as over one so narrow that its far corners change places
+///
+/// It goes straight up. The slabs beside it lean over or away from it, so a wedge at each side fills the
+/// space between
+fn Layer.narrow_slab(l: Layer, p: LayerPlan, t: u64, mut out: Vec<Solid>) fails { FeatureError } {
+    let s = l.solid
+    let up = s.normal(t).unit().times(l.side * l.depth)
+    let straight: Vec<V3> = []
+    for h in (3 * t)..(3 * t + 3) {
+        straight.push(s.corner(h).plus(p.near[p.place[h]]))
+        straight.push(s.corner(h).plus(up))
+    }
+    out.push(l.convex_piece(straight, [(s.corner(3 * t), s.corner(3 * t + 1), s.corner(3 * t + 2))]) ?? fail .TooLarge)
+    for h in (3 * t)..(3 * t + 3) {
+        let ends: Vec<V3> = []
+        for k in [h, after(h)] {
+            let at = s.corner(k)
+            ends.push(at.plus(p.near[p.place[k]]))
+            ends.push(at.plus(p.far[p.place[k]]))
+            ends.push(at.plus(up))
+            if l.is_joined(h) { ends.push(at.plus(s.normal(s.pair[h] / 3).unit().times(l.side * l.depth))) }
+        }
+        // it has the corners of the slabs beside it, so it reaches no farther than they do. Without a turn it is flat
+        if (try hull_points(ends)) is .Ok(made) { out.push(made) }
+    }
 }
 
 /// The hull of some points, if all of it lies within the depth of the layer from the triangles of `base`
@@ -223,7 +261,9 @@ fn Layer.plain_slab(l: Layer, p: LayerPlan, patch: [u64]) -> Solid fails { Featu
             let h = 3 * t + i
             if l.is_joined(h) && inside[s.pair[h] / 3] { continue }
             let j = (i + 1) % 3
-            soup.quad(id[j] + top, id[i] + top, id[i] + bottom, id[j] + bottom)
+            // the side may be twisted. The slab beyond it takes the same diagonal, also when both are as long
+            if h < s.pair[h] { soup.quad(id[j] + top, id[i] + top, id[i] + bottom, id[j] + bottom) }
+            else { soup.quad(id[i] + top, id[i] + bottom, id[j] + bottom, id[j] + top) }
         }
     }
     soup.solid()?
@@ -247,6 +287,11 @@ fn Layer.wedges(l: Layer, p: LayerPlan, mut out: Vec<Solid>) fails { FeatureErro
     // points where a ball has to join more than the two ends of a chain
     let balls: Vec<u64> = []
     for c in work.chains()? {
+        // where an edge bends or fades out, the slabs end in twisted sides, and the wedge has to reach over the twist
+        let lap = l.lap
+        for h in c.sides { for k in [h, s.pair[h]] { lap = lap.max(p.far[p.place[k]].minus(p.far[p.place[after(k)]]).len()) } }
+        // up to here all of the wedge is within the depth of the edge
+        lap = lap.min(0.5 * l.depth)
         // rings along the chain, two for each side. A new row starts where the slabs beside it change
         let rows: Vec<Vec<Vec<V3>>> = []
         let edges: Vec<Vec<V3>> = []
@@ -256,15 +301,20 @@ fn Layer.wedges(l: Layer, p: LayerPlan, mut out: Vec<Solid>) fails { FeatureErro
             let start = (p.place[k], p.place[after(back)])
             if rows.len() == 0 || start != end {
                 if rows.len() > 0 { balls.push(k) }
-                rows.push([l.wedge_ring(p, k, start, s.corner(k), facets)])
+                rows.push([l.wedge_ring(p, k, start, s.corner(k), facets, lap)])
                 edges.push([s.corner(k)])
             }
             end = (p.place[after(k)], p.place[back])
-            rows[rows.len() - 1].push(l.wedge_ring(p, k, end, s.corner(after(k)), facets))
+            rows[rows.len() - 1].push(l.wedge_ring(p, k, end, s.corner(after(k)), facets, lap))
             edges[edges.len() - 1].push(s.corner(after(k)))
         }
         // a chain that comes back to its start is a ring without ends
         let whole = c.closed && rows.len() == 1 && end == (p.place[c.sides[0]], p.place[after(s.pair[c.sides[0]])])
+        // both ends are the same section, also after the wedge is cut in halves
+        if whole {
+            let n = rows[0].len()
+            rows[0][n - 1] = rows[0][0].clone()
+        }
         for i in 0..rows.len() { l.wedge(rows[i], edges[i], whole, mut out)? }
         if c.closed {
             if end != (p.place[c.sides[0]], p.place[after(s.pair[c.sides[0]])]) { balls.push(c.sides[0]) }
@@ -314,14 +364,14 @@ fn Layer.wedge(l: Layer, rings: [Vec<V3>], edge: [V3], whole: bool, mut out: Vec
     }
 }
 
-/// The section of a wedge at a point: the arc from the left slab to the right one, and back below both
-fn Layer.wedge_ring(l: Layer, p: LayerPlan, h: u64, place: (u64, u64), at: V3, facets: u64) -> Vec<V3> {
+/// The section of a wedge at a point: the arc from the left slab to the right one, and back below both,
+/// where it reaches `lap` into them
+fn Layer.wedge_ring(l: Layer, p: LayerPlan, h: u64, place: (u64, u64), at: V3, facets: u64, lap: f64) -> Vec<V3> {
     let s = l.solid
     let along = s.along(h)
     let left = p.far[place.0]
     let right = p.far[place.1]
     let out: Vec<V3> = [at.plus(wedge_swing(left, right, along, i, facets)) for i in 0..=facets]
-    let lap = l.lap
     let into_left = s.normal(h / 3).unit().cross(along).times(lap)
     let into_right = along.cross(s.normal(s.pair[h] / 3).unit()).times(lap)
     out.push(at.plus(right.times(0.5)).plus(into_right))

@@ -14,6 +14,7 @@ fn add_features(mut r: Report) {
     r.case("chamfer-by-an-angle", try feature_chamfer_by_an_angle())
     r.case("shell-open-box", try feature_shell_open_box())
     r.case("shell-open-cylinder", try feature_shell_open_cylinder())
+    r.case("shell-a-pipe-tee", try feature_shell_a_pipe_tee())
     r.case("offset-outward", try feature_offset_outward())
     r.case("offset-inward", try feature_offset_inward())
     r.case("thicken-a-face", try feature_thicken_a_face())
@@ -145,6 +146,11 @@ fn feature_shell_open_box() -> Found fails { Refused } {
 fn feature_shell_open_cylinder() -> Found fails { Refused } {
     let s = rod(3.0, 5.0)?
     one(need(try cad.shell(s, faces(s, [cad.v3(0.0, 0.0, 5.0)])?, 0.4))?)?
+}
+fn feature_shell_a_pipe_tee() -> Found fails { Refused } {
+    let bar = need(try cad.cylinder(10.0, 60.0, .{ centered: true, axis: cad.X_AXIS }))?
+    let s = need(try cad.union(bar, need(try cad.cylinder(6.0, 40.0))?))?
+    one(need(try cad.shell(s, faces(s, [cad.v3(0.0, 0.0, 40.0), cad.v3(-30.0, 0.0, 0.0), cad.v3(30.0, 0.0, 0.0)])?, 1.2))?)?
 }
 fn feature_offset_outward() -> Found fails { Refused } {
     one(need(try cad.offset(block(6.0, 5.0, 4.0)?, 0.5))?)?
