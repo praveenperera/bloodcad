@@ -122,6 +122,11 @@ In all 4 a step failed with an error, though a result exists. They have strips o
 wrong, and no solid was damaged. Besides these, 744 results were refused because
 outlines met in a single corner.
 
+`stress grilles 71` cuts 5,041 holes into a plate, once as a honeycomb and once
+with round holes of twelve sides. Both come out as one sound solid of the right
+volume. With the standard tolerance, a plate with 5,041 round holes of 3 mm has
+988,048 triangles.
+
 `stress pockets` cuts one drawing of each pair into a block with walls that lean
 by 0.0001 to 40 degrees. It compares the volume with the offsets of the drawing at 40
 depths and lets `check` read the file. In `stress pockets all 50000 3000` none of

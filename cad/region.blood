@@ -86,18 +86,57 @@ fn check_apart(loops: [Vec<V2>]) fails { ShapeError } {
 
 fn Region.new(move loops: Vec<Vec<V2>>) -> Region fails { ShapeError } {
     check_apart(loops)?
-    let n = loops.len()
-    for i in 1..n {
-        if !encloses(loops[0], loops[i][0]) { fail .StrayHole }
-        for m in 1..n { if m != i && encloses(loops[m], loops[i][0]) { fail .StrayHole } }
+    let tree = BoxTree.new([loop_box(l) for l in loops])
+    let stack: Vec<u64> = []
+    let near: Vec<u64> = []
+    for i in 1..loops.len() {
+        let p = loops[i][0]
+        if !encloses(loops[0], p) { fail .StrayHole }
+        near.clear()
+        tree.collect(Bounds { low: v3(p.x, p.y, 0.0), high: v3(p.x, p.y, 0.0) }, mut stack, mut near)
+        for m in near { if m != i && m != 0 && encloses(loops[m], p) { fail .StrayHole } }
     }
     Region { loops }
 }
+
+/// The box around a loop
+fn loop_box(points: [V2]) -> Bounds {
+    let b = Bounds { low: v3(points[0].x, points[0].y, 0.0), high: v3(points[0].x, points[0].y, 0.0) }
+    for p in points { b = b.with(v3(p.x, p.y, 0.0)) }
+    b
+}
+
+/// Whether both have the same points in the same order
+fn Region.is_same(r: Region, other: Region) -> bool { r.loops == other.loops }
 
 fn Region.point_count(r: Region) -> u64 {
     let n = 0
     for l in r.loops { n += l.len() }
     n
+}
+
+/// Whether triangles from `triangles` cover the region exactly once
+///
+/// Triangles that meet edge to edge and end at the loops do if none is turned over and their areas add up.
+/// `Solid.from_triangles` looks at the edges
+fn Region.is_covered(r: Region, triangles: [u64]) -> bool {
+    let points: Vec<V2> = []
+    let area: f64 = 0.0
+    // far from zero, areas are only exact when they are measured from a point close by
+    let near = r.loops[0][0]
+    for l in r.loops {
+        let own: Vec<V2> = [p.minus(near) for p in l]
+        area += polygon_area(own)
+        for p in l { points.push(p) }
+    }
+    let sum: f64 = 0.0
+    for t in 0..(triangles.len() / 3) {
+        let a = points[triangles[3 * t]]
+        let twice = points[triangles[3 * t + 1]].minus(a).cross(points[triangles[3 * t + 2]].minus(a))
+        if !(twice > 0.0) { return false }
+        sum += twice / 2.0
+    }
+    (sum - area).abs() <= 1e-9 * area
 }
 
 /// Triangles over the points of all loops in order, three indices each
