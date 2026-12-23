@@ -180,15 +180,11 @@ struct FlawSearch { skin: bool, doubtful: bool }
 fn FlawSearch.meets(mut f: FlawSearch, first: Facet, second: Facet, a: u64, b: u64, pair: [u64], facet: (u64) -> Facet) -> bool {
     if first.is_pierced_by(second) || second.is_pierced_by(first) { return true }
     if f.skin || first.height <= LEAST_SEED || second.height <= LEAST_SEED { return false }
-    // the distance from the first to the second is not quite the one back. So the lower number comes first, whatever way
-    // the search came
-    if a < b && first.lies_on(second) {
-        f.doubtful = true
-        f.skin = is_skin({ t => facet(t) }, pair, a, b)
-    } else if b < a && second.lies_on(first) {
-        f.doubtful = true
-        f.skin = is_skin({ t => facet(t) }, pair, b, a)
-    }
+    // the distance from the first to the second is not quite the one back, and the search can come to either of them
+    // first. So a skin seen from one side is enough
+    let (there, back) = (first.lies_on(second), second.lies_on(first))
+    if there || back { f.doubtful = true }
+    f.skin = there && is_skin({ t => facet(t) }, pair, a, b) || back && is_skin({ t => facet(t) }, pair, b, a)
     false
 }
 

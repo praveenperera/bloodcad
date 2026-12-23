@@ -90,7 +90,7 @@ surface under the number of another face.
 | `curved` | Round shapes that share an axis, a radius or a center | 6,000 | 0 | 0 | 1 | 0 |
 | `echo` | A shape and its own copy, moved or turned by almost nothing | 6,000 | 0 | 0 | 126 | 0 |
 | `scale` | Tiny and huge shapes, and shapes far from the origin | 6,000 | 0 | 0 | 0 | 0 |
-| `corner` | Blocks that meet in one corner from all sides, against others that miss them by almost nothing | 6,000 | 0 | 2 | 21 | 0 |
+| `corner` | Blocks that meet in one corner from all sides, against others that miss them by almost nothing | 6,000 | 0 | 3 | 20 | 0 |
 
 **Too thin for a file.** STL and 3MF files store 32-bit floats, with rounding steps up to
 0.00006 mm within one meter of the origin. Rounding can collapse a thin wall,
@@ -157,8 +157,7 @@ again and again. It also plants triangles whose corners all lie on one line, and
 that part with small blocks. Each step runs twice, once as always and once with nothing left
 out, and both have to give the same corners, triangles and face numbers. In
 `stress chains all 500000 1500` and `stress chains all 2000000 6000` they did in all 1,350,000
-steps.
-`stress cuts ball 998 200` does the same with 200 pits, one after the other, in a ball of
+steps. `stress cuts ball 998 200` does the same with 200 pits, one after the other, in a ball of
 997,002 triangles, and `stress cuts lattice 997 200` in a lattice of 999,312. No cut differed.
 
 **Fewer triangles.** `stress simplify all 1000 180` takes triangles away from solids of
@@ -267,7 +266,7 @@ none was wrong. 3 shadows were refused with `Unclear`, all of two copies of one 
   does, and every other operation that can bend a surface through itself asks it
 - **Faces that miss each other by about 0.000001 mm** can be refused with `Tangled`,
   most of all next to a corner in which blocks meet from all sides. That happens in
-  about 1 of 2,000 pairs of `corner`, and hardly ever in the other families
+  about 1 of 1,500 pairs of `corner`, and hardly ever in the other families
 - **`check parts`** can miss thin overlaps of two parts. Below seven spots of every triangle, and where
   triangles cross, it tries a ball that has to fit into both solids, 0.0004 mm across,
   or 0.001 mm for bodies of one part. A thinner overlap, or one that misses all spots,
@@ -293,8 +292,8 @@ Large parts, as processor time on one core:
 
 | Step | Time | Memory |
 | --- | ---: | ---: |
-| Make a ball of 100,000 triangles and cut it by its copy | 0.3 s | 70 MB |
-| The same with 1,000,000 triangles | 4.1 s | 600 MB |
+| Make a ball of 100,000 triangles and cut it by its copy | 0.3 s | 85 MB |
+| The same with 1,000,000 triangles | 3.3 s | 660 MB |
 | Make a ball of 1,000,000 triangles and cut 200 pits into it, one after the other | 25 s | 530 MB |
 | The same with a lattice of 1,000,000 triangles | 37 s | 570 MB |
 | Make the ball and cut the 200 pits with one `cut_all` | 5 s | 580 MB |
