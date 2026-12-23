@@ -1,0 +1,7 @@
+/// `print-example`: a box and its lid, from plain triangles to files for a slicer
+Package {
+    name: "print-example"
+    src: "."
+    entry: "print_example.main"
+    deps: [Dep { name: "print", source: .Path { path: ".." }, caps: [.Fs] }]
+}

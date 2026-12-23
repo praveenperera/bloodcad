@@ -1,0 +1,117 @@
+namespace print
+
+/// The most parts in a project
+pub const MAX_PARTS: u64 = 1000
+/// The most plates in a project, which is what OrcaSlicer opens in one file
+pub const MAX_PLATES: u64 = 36
+
+/// The name of a part, which stays the same when the model changes
+///
+/// It has lowercase letters, digits and single dashes, starts with a letter, and is at most 64 long
+pub struct PartId { priv text: str }
+
+/// Reads a part id
+pub fn PartId.new(text: str) -> PartId fails { Error } {
+    check_id("part", text)?
+    PartId { text: text.clone() }
+}
+priv fn check_id(what: str, text: str) fails { Error } {
+    let good = text.len() > 0 && text.len() <= 64 && is_letter(text.byte(0)) && !text.ends_with("-") && !text.contains("--")
+    for b in std.bytes.of_str(text) { good = good && (is_letter(b) || b >= '0' && b <= '9' || b == '-') }
+    if !good {
+        fail problem(.BadName, "$what \"${cut(text)}\"", "an id has up to 64 lowercase letters, digits and single dashes, and starts with a letter")
+    }
+}
+priv fn is_letter(b: u8) -> bool { b >= 'a' && b <= 'z' }
+// keeps an untrusted name from filling the message
+priv fn cut(text: str) -> str { if text.len() <= 64 { text.clone() } else { "${text[0..text.floor_char_boundary(64)]}..." } }
+/// The id as text
+pub fn PartId.text(id: PartId) -> str { id.text.clone() }
+
+/// A mesh with a name, a place on its plate, and a place in the finished object
+pub struct Part { priv id: PartId, priv mesh: Mesh, priv on_plate: Pose, priv in_assembly: Pose }
+
+// room for the rounding in single precision files
+const SLACK: f64 = 0.001
+
+/// Checks that the mesh lies the way it prints, with its underside at z = 0
+///
+/// `on_plate` puts it on its plate, where x = y = 0 is the middle of the bed. It may turn around the z axis
+/// and move sideways. `in_assembly` puts it in its place in the finished object. Keep the meaning of the
+/// mesh's origin when sizes change, since slicers use it to exchange a mesh in a saved project
+pub fn Part.new(move id: PartId, move mesh: Mesh, on_plate: Pose, in_assembly: Pose) -> Part fails { Error } {
+    let name = "part \"${id.text}\""
+    let low = mesh.bounds().low.z
+    if low.abs() > SLACK { fail problem(.BadPlacement, name, "its underside is at z = ${short(low)} mm in place of 0") }
+    if (on_plate.z.z - 1.0).abs() > 1e-6 || on_plate.shift.z.abs() > SLACK {
+        fail problem(.BadPlacement, name, "its print transform tips or lifts it off the bed")
+    }
+    Part { id, mesh, on_plate: on_plate.clone(), in_assembly: in_assembly.clone() }
+}
+/// The id
+pub fn Part.id(p: Part) -> str { p.id.text.clone() }
+/// The mesh, lying the way it prints
+pub fn Part.mesh(p: Part) -> view Mesh { p.mesh }
+/// The place on the plate
+pub fn Part.on_plate(p: Part) -> Pose { p.on_plate.clone() }
+/// The place in the finished object
+pub fn Part.in_assembly(p: Part) -> Pose { p.in_assembly.clone() }
+
+/// Parts that print together
+pub struct Plate { priv name: str, priv parts: Vec<Part> }
+
+/// Names a plate and takes its parts, in the order that files list them
+pub fn Plate.new(name: str, move parts: Vec<Part>) -> Plate fails { Error } {
+    let good = name.len() > 0 && name.len() <= 64
+    for b in std.bytes.of_str(name) { good = good && b >= 0x20 && b != 0x7f }
+    if !good { fail problem(.BadName, "plate \"${cut(name)}\"", "a name has 1 to 64 bytes and no control characters") }
+    if parts.len() == 0 { fail problem(.BadProject, "plate \"$name\"", "it has no parts") }
+    Plate { name: name.clone(), parts }
+}
+/// The name
+pub fn Plate.name(p: Plate) -> str { p.name.clone() }
+/// The parts in order
+pub fn Plate.parts(p: Plate) -> [Part] { p.parts.view_of() }
+
+/// The size of the printer's bed in millimeters
+@derive(Copy) pub struct Bed { priv width: f64, priv depth: f64 }
+
+/// Reads a bed size
+pub fn Bed.new(width: f64, depth: f64) -> Bed fails { Error } {
+    if !(width > 0.0 && width <= MAX_DISTANCE && depth > 0.0 && depth <= MAX_DISTANCE) {
+        fail problem(.BadProject, "bed", "its width and depth must be above 0 mm")
+    }
+    Bed { width, depth }
+}
+
+/// Everything to print. A part belongs to its plate, so it is on exactly one
+pub struct Project { priv id: str, priv bed: Bed, priv plates: Vec<Plate> }
+
+/// Checks that part ids are used once and that every part is on the bed. The first plate is number 1
+///
+/// `id` names the file with all plates. It has the same form as a part id
+pub fn Project.new(id: str, bed: Bed, move plates: Vec<Plate>) -> Project fails { Error } {
+    check_id("project", id)?
+    if id == "assembly" || id.starts_with("plate-") { fail problem(.BadName, "project \"$id\"", "another file of the project has this name") }
+    if plates.len() == 0 { fail problem(.BadProject, "project", "it has no plates") }
+    if plates.len() > MAX_PLATES { fail problem(.TooLarge, "project", "it has more than $MAX_PLATES plates") }
+    let seen: Set<str> = Set.new()
+    for plate in plates {
+        for part in plate.parts {
+            let name = "part \"${part.id.text}\""
+            if !seen.insert(part.id.text.clone()) { fail problem(.BadProject, name, "the id is used twice") }
+            if seen.len() > MAX_PARTS { fail problem(.TooLarge, "project", "it has more than $MAX_PARTS parts") }
+            let placed: Vec<Point> = [part.on_plate.apply(p) for p in part.mesh.points]
+            let box = box_of(placed)
+            let over_x = std.f64.max(box.high.x, -box.low.x) - bed.width / 2.0
+            let over_y = std.f64.max(box.high.y, -box.low.y) - bed.depth / 2.0
+            let over = std.f64.max(over_x, over_y)
+            if over > SLACK { fail problem(.BadPlacement, name, "it is ${short(over)} mm over the edge of the bed") }
+        }
+    }
+    Project { id: id.clone(), bed, plates }
+}
+/// The id
+pub fn Project.id(p: Project) -> str { p.id.clone() }
+/// The plates in order
+pub fn Project.plates(p: Project) -> [Plate] { p.plates.view_of() }

@@ -1,6 +1,6 @@
 {
   "compilerOptions": {
-    "noEmit": true, "strict": true, "module": "nodenext", "target": "es2022", "skipLibCheck": true, "types": ["node"]
+    "noEmit": true, "strict": true, "module": "nodenext", "target": "es2022", "skipLibCheck": true, "allowImportingTsExtensions": true, "types": ["node"]
   },
   "include": ["*.ts"]
 }

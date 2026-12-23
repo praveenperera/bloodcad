@@ -1,0 +1,201 @@
+namespace print
+
+/// A file to save, by its path inside the output folder
+pub struct File { priv path: str, priv bytes: Vec<u8> }
+
+/// Checks a path such as `print/basket.stl`: names divided by `/`, that start with a letter or digit
+pub fn File.new(path: str, move bytes: Vec<u8>) -> File fails { Error } {
+    if !is_plain_path(path) { fail problem(.BadName, "file \"${cut(path)}\"", "it is not a plain path inside the output folder") }
+    File { path: path.clone(), bytes }
+}
+priv fn is_plain_path(path: str) -> bool {
+    let start = true
+    let good = path.len() <= 200
+    for b in std.bytes.of_str(path) {
+        let plain = is_letter(b) || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9'
+        good = good && (plain || !start && (b == '.' || b == '-' || b == '_' || b == '/'))
+        start = b == '/'
+    }
+    good && !start
+}
+/// The path inside the output folder
+pub fn File.path(f: File) -> str { f.path.clone() }
+/// The contents
+pub fn File.bytes(f: File) -> [u8] { f.bytes.view_of() }
+
+/// Writes all plates in one file named by the project, each plate in a file, and the finished object
+///
+/// `<id>.3mf` is for OrcaSlicer, which opens it as a new project with all plates. `plate-1.3mf` and so on
+/// have one plate each for any slicer. `assembly.3mf` is for looking at the fit. Each part is an object
+/// named by its id, and the middle of a plate is the middle of the bed. The same project gives the same bytes
+pub fn Project.threemf_files(p: Project) -> Vec<File> fails { Error } {
+    let files: Vec<File> = [p.project_file()?]
+    for i in 0..p.plates.len() {
+        let model = open_model("")
+        let items = std.bytes.Bytes.new()
+        let names = open_names()
+        let count: u64 = 0
+        push_plate(p.plates[i], p.middle(0, 0)?, mut count, mut model, mut items, mut names)?
+        files.push(package("plate-${i + 1}.3mf", closed_model(move model, items), closed_names(move names))?)
+    }
+    files.push(p.assembly_file()?)
+    files
+}
+
+/// The middle of the bed at a place in the grid of plates that OrcaSlicer shows, with a gap of a fifth
+priv fn Project.middle(p: Project, column: u64, row: u64) -> Pose fails { Error } {
+    Pose.moved((0.5 + 1.2 * column.to_f64()) * p.bed.width, (0.5 - 1.2 * row.to_f64()) * p.bed.depth, 0.0)?
+}
+
+// OrcaSlicer 2.5 reads plates only from its own projects and from files with this mark, which it opens as a
+// new project under the user's own printer, filament and process. It wants one setting to be there, and the
+// empty list says that none is applied
+const PLATES_MARK: str = " <metadata name=\"orca_published\">1</metadata>\n <metadata name=\"orca_published_keys\">[]</metadata>\n <metadata name=\"orca_published_config\">wipe_tower_rotation_angle = 0\n</metadata>\n"
+
+priv fn Project.project_file(p: Project) -> File fails { Error } {
+    let model = open_model(PLATES_MARK)
+    let items = std.bytes.Bytes.new()
+    let names = open_names()
+    let plates = std.bytes.Bytes.new()
+    let count: u64 = 0
+    let columns: u64 = 1
+    while columns * columns < p.plates.len() { columns += 1 }
+    for i in 0..p.plates.len() {
+        let plate = p.plates[i]
+        let first = count + 1
+        push_plate(plate, p.middle(i % columns, i / columns)?, mut count, mut model, mut items, mut names)?
+        plates.push_str(" <plate>\n  <metadata key=\"plater_id\" value=\"${i + 1}\"/>\n  <metadata key=\"plater_name\" value=\"${escaped(plate.name)}\"/>\n")
+        for object in first..=count {
+            plates.push_str("  <model_instance>\n   <metadata key=\"object_id\" value=\"$object\"/>\n   <metadata key=\"instance_id\" value=\"0\"/>\n  </model_instance>\n")
+        }
+        plates.push_str(" </plate>\n")
+    }
+    names.push_bytes(plates)
+    package("${p.id}.3mf", closed_model(move model, items), closed_names(move names))?
+}
+priv fn escaped(text: str) -> str {
+    text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+}
+
+/// Adds the parts of a plate as separate objects
+priv fn push_plate(plate: Plate, middle: Pose, mut count: u64, mut model: std.bytes.Bytes, mut items: std.bytes.Bytes, mut names: std.bytes.Bytes) fails { Error } {
+    for part in plate.parts {
+        count += 1
+        push_part(mut model, count, part)
+        push_item(mut items, count, part.on_plate.then(middle)?)
+        names.push_str(" <object id=\"$count\">\n  <metadata key=\"name\" value=\"${part.id.text}\"/>\n")
+        push_part_name(mut names, count, part.id.text)
+        names.push_str(" </object>\n")
+    }
+}
+
+/// One object made of all parts, since a slicer drops separate objects onto the bed one by one
+priv fn Project.assembly_file(p: Project) -> File fails { Error } {
+    let model = open_model("")
+    let items = std.bytes.Bytes.new()
+    let names = open_names()
+    let components = ""
+    let part_names = std.bytes.Bytes.new()
+    let corners: Vec<Point> = []
+    let count: u64 = 0
+    for plate in p.plates {
+        for part in plate.parts {
+            count += 1
+            push_part(mut model, count, part)
+            components.push("    <component objectid=\"$count\" transform=\"${transform(part.in_assembly)}\"/>\n")
+            push_part_name(mut part_names, count, part.id.text)
+            for point in part.mesh.points { corners.push(part.in_assembly.apply(point)) }
+        }
+    }
+    let whole = count + 1
+    model.push_str("  <object id=\"$whole\" type=\"model\" name=\"assembly\">\n   <components>\n")
+    model.push_str(components)
+    model.push_str("   </components>\n  </object>\n")
+    let box = box_of(corners)
+    let middle = times(plus(box.low, box.high), 0.5)
+    push_item(mut items, whole, Pose.moved(p.bed.width / 2.0 - middle.x, p.bed.depth / 2.0 - middle.y, -box.low.z)?)
+    names.push_str(" <object id=\"$whole\">\n  <metadata key=\"name\" value=\"assembly\"/>\n")
+    names.push_bytes(part_names)
+    names.push_str(" </object>\n")
+    package("assembly.3mf", closed_model(move model, items), closed_names(move names))?
+}
+
+priv fn open_model(marks: str) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    out.push_str("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
+    out.push_str("<model unit=\"millimeter\" xml:lang=\"en-US\" xmlns=\"http://schemas.microsoft.com/3dmanufacturing/core/2015/02\">\n")
+    out.push_str(" <metadata name=\"Application\">BloodCAD</metadata>\n$marks <resources>\n")
+    out
+}
+priv fn closed_model(move out: std.bytes.Bytes, items: std.bytes.Bytes) -> std.bytes.Bytes {
+    out.push_str(" </resources>\n <build>\n")
+    out.push_bytes(items)
+    out.push_str(" </build>\n</model>\n")
+    out
+}
+priv fn push_part(mut out: std.bytes.Bytes, number: u64, part: Part) {
+    // ids have no characters that XML would need to escape
+    out.push_str("  <object id=\"$number\" type=\"model\" name=\"${part.id.text}\">\n   <mesh>\n    <vertices>\n")
+    let line = ""
+    for p in part.mesh.points {
+        line.clear()
+        line.push("     <vertex x=\"")
+        std.text.push_f32_shortest(mut line, p.x.to_f32())
+        line.push("\" y=\"")
+        std.text.push_f32_shortest(mut line, p.y.to_f32())
+        line.push("\" z=\"")
+        std.text.push_f32_shortest(mut line, p.z.to_f32())
+        line.push("\"/>\n")
+        out.push_str(line)
+    }
+    out.push_str("    </vertices>\n    <triangles>\n")
+    for t in part.mesh.triangles {
+        out.push_str("     <triangle v1=\"")
+        out.push_u64(t[0].to_u64())
+        out.push_str("\" v2=\"")
+        out.push_u64(t[1].to_u64())
+        out.push_str("\" v3=\"")
+        out.push_u64(t[2].to_u64())
+        out.push_str("\"/>\n")
+    }
+    out.push_str("    </triangles>\n   </mesh>\n  </object>\n")
+}
+priv fn push_item(mut out: std.bytes.Bytes, object: u64, pose: Pose) {
+    out.push_str("  <item objectid=\"$object\" transform=\"${transform(pose)}\"/>\n")
+}
+priv fn transform(p: Pose) -> str {
+    let out = ""
+    for n in p.numbers() {
+        if !out.is_empty() { out.push(" ") }
+        std.text.push_f64_trimmed(mut out, n, 12)
+    }
+    out
+}
+
+// OrcaSlicer names the only object of a file after the file, unless this list of names says otherwise
+priv fn open_names() -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    out.push_str("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<config>\n")
+    out
+}
+priv fn closed_names(move out: std.bytes.Bytes) -> std.bytes.Bytes {
+    out.push_str("</config>\n")
+    out
+}
+priv fn push_part_name(mut out: std.bytes.Bytes, object: u64, id: str) {
+    out.push_str("  <part id=\"$object\" subtype=\"normal_part\">\n   <metadata key=\"name\" value=\"$id\"/>\n  </part>\n")
+}
+
+const CONTENT_TYPES: str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">\n <Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>\n <Default Extension=\"model\" ContentType=\"application/vnd.ms-package.3dmanufacturing-3dmodel+xml\"/>\n <Default Extension=\"config\" ContentType=\"application/xml\"/>\n</Types>\n"
+const RELATIONSHIPS: str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">\n <Relationship Id=\"model\" Type=\"http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel\" Target=\"/3D/3dmodel.model\"/>\n</Relationships>\n"
+
+priv fn package(path: str, model: [u8], names: [u8]) -> File fails { Error } {
+    let archive = zip.Archive.new()
+    try {
+        archive.put("[Content_Types].xml", CONTENT_TYPES, .Deflated)?
+        archive.put("_rels/.rels", RELATIONSHIPS, .Deflated)?
+        archive.put("3D/3dmodel.model", model, .Deflated)?
+        archive.put("Metadata/model_settings.config", names, .Deflated)?
+    } catch { e => fail problem(.TooLarge, path, "the meshes do not fit into a 3MF file (${std.text.show(e)})") }
+    File.new(path, archive.to_bytes())?
+}

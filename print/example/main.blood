@@ -1,0 +1,54 @@
+namespace print_example
+
+/// A block that stands on z = 0, around the middle of the plate
+fn block(width: f64, depth: f64, height: f64) -> print.Mesh fails { print.Error } {
+    let (x, y) = (width / 2.0, depth / 2.0)
+    let points: Vec<print.Point> = []
+    for z in [0.0f64, height] {
+        for (px, py) in [(-x, -y), (x, -y), (x, y), (-x, y)] { points.push(print.Point { x: px, y: py, z }) }
+    }
+    // counterclockwise seen from outside
+    let triangles: [[u32; 3]; 12] = [
+        [0, 2, 1], [0, 3, 2], [4, 5, 6], [4, 6, 7], [0, 1, 5], [0, 5, 4],
+        [1, 2, 6], [1, 6, 5], [2, 3, 7], [2, 7, 6], [3, 0, 4], [3, 4, 7],
+    ]
+    print.Mesh.new(points, triangles)?
+}
+
+fn project(width: f64) -> print.Project fails { print.Error } {
+    // each part lies the way it prints. The poses place it on its plate, and in the finished object
+    let base = print.Part.new(print.PartId.new("base")?, block(width, 40.0, 10.0)?, print.STILL, print.STILL)?
+    let lid = print.Part.new(
+        print.PartId.new("lid")?, block(width, 40.0, 4.0)?,
+        print.Pose.turned_z(90.0)?, print.Pose.moved(0.0, 0.0, 10.0)?,
+    )?
+    let plates: Vec<print.Plate> = [print.Plate.new("base", [base])?, print.Plate.new("lid", [lid])?]
+    print.Project.new("box", print.Bed.new(256.0, 256.0)?, plates)?
+}
+
+fn write(folder: str, width: f64) -> print.Saved needs { std.sys.Fs } fails { print.Error } {
+    let project = project(width)?
+    let files = project.parts_files()?
+    for file in move project.threemf_files()? { files.push(file) }
+    print.save(folder, files)?
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } {
+    let args = std.os.args()
+    if args.len() != 2 {
+        std.sys.Stdio.eprintln("usage: print-example FOLDER WIDTH_MM")
+        return 2
+    }
+    let saved = try { write(args[0], std.num.parse_f64(args[1])?)? } catch {
+        std.Malformed { .. } => {
+            std.sys.Stdio.eprintln("error: ${args[1]} is not a width")
+            return 2
+        },
+        print.Error { subject, reason, .. } => {
+            std.sys.Stdio.eprintln("error: $subject: $reason")
+            return 1
+        },
+    }
+    std.sys.Stdio.eprintln("${saved.written.len()} files written, ${saved.unchanged.len()} unchanged")
+    0
+}

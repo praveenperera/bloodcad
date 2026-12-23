@@ -1,0 +1,8 @@
+/// `print`: named printable parts on plates, written as 3MF files that slicers open
+///
+/// It has no foreign code and does not need `cad`, so any producer of meshes can use it
+Package {
+    name: "print"
+    src: "."
+    deps: [Dep { name: "zip", source: .Blood }]
+}

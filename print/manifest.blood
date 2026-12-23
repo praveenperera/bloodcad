@@ -1,0 +1,135 @@
+namespace print
+
+const FORMAT: str = "printable-parts"
+const UNIT: str = "mm"
+/// The most bytes in `parts.json`
+pub const MAX_MANIFEST_BYTES: u64 = 4_000_000
+/// The most triangles in all meshes that one `parts.json` names
+pub const MAX_ALL_TRIANGLES: u64 = 5_000_000
+
+// these list the fields of parts.json that count. A reader skips all others
+@derive(std.Json) struct RawKind { format: str, version: u64, unit: str }
+@derive(Copy, std.Json) struct RawBed { width: f64, depth: f64 }
+@derive(std.Json) struct RawPart { id: str, mesh: str, sha256: str, print_transform: Vec<f64>, assembly_transform: Vec<f64> }
+@derive(std.Json) struct RawPlate { number: u64, name: str, parts: Vec<str> }
+@derive(std.Json) struct RawProject { format: str, version: u64, model: Option<str>, unit: str, bed_mm: RawBed, parts: Vec<RawPart>, plates: Vec<RawPlate> }
+
+/// Writes `parts.json` and `parts/<id>.stl`, which `read_project` reads back as the same project
+pub fn Project.parts_files(p: Project) -> Vec<File> fails { Error } {
+    let files: Vec<File> = []
+    let parts: Vec<RawPart> = []
+    let plates: Vec<RawPlate> = []
+    for i in 0..p.plates.len() {
+        for part in p.plates[i].parts {
+            let stl = part.mesh.to_stl()
+            let mesh = "parts/${part.id.text}.stl"
+            parts.push(RawPart {
+                id: part.id.text.clone(), mesh: mesh.clone(), sha256: hash(stl),
+                print_transform: part.on_plate.numbers().to_vec(), assembly_transform: part.in_assembly.numbers().to_vec(),
+            })
+            files.push(File.new(mesh, stl)?)
+        }
+        plates.push(RawPlate { number: i + 1, name: p.plates[i].name.clone(), parts: [part.id.text.clone() for part in p.plates[i].parts] })
+    }
+    let bed_mm = RawBed { width: p.bed.width, depth: p.bed.depth }
+    let raw = RawProject { format: FORMAT.clone(), version: 1, model: .Some(p.id.clone()), unit: UNIT.clone(), bed_mm, parts, plates }
+    files.push(File.new("parts.json", std.bytes.of_str("${std.json.encode_pretty(raw)}\n"))?)
+    files
+}
+priv fn hash(bytes: [u8]) -> str { std.enc.hex_32(std.crypto.sha256(bytes)) }
+
+/// Reads a `parts.json` of any producer, and the STL files that it names, which must be in its folder
+///
+/// The meshes are checked and measured here, so what the file says about them beyond its required fields
+/// is skipped
+pub fn read_project(path: str) -> Project needs { std.sys.Fs } fails { Error } {
+    let bytes = read_limited(path, MAX_MANIFEST_BYTES, path)?
+    let text = std.text.from_utf8(bytes) catch {
+        std.Malformed { at } => fail problem(.BadManifest, path, "byte $at is not UTF-8 text")
+    }
+    // a later version may have other fields, so its version comes first
+    let kind: RawKind = decoded(path, text)?
+    if kind.format != FORMAT { fail problem(.BadManifest, path, "its format is \"${cut(kind.format)}\" in place of \"$FORMAT\"") }
+    if kind.version != 1 { fail problem(.BadManifest, path, "its version is ${kind.version}, and only 1 is supported") }
+    if kind.unit != UNIT { fail problem(.BadManifest, path, "its unit is \"${cut(kind.unit)}\" in place of \"$UNIT\"") }
+    let raw: RawProject = decoded(path, text)?
+    if raw.parts.len() > MAX_PARTS { fail problem(.TooLarge, path, "it has more than $MAX_PARTS parts") }
+
+    let folder = std.path.parent(path) catch { std.NotFound {} => "." }
+    let parts: Map<str, Part> = Map.new()
+    let left = MAX_ALL_TRIANGLES
+    for r in raw.parts {
+        let id = PartId.new(r.id)?
+        let name = "part \"${r.id}\""
+        if parts.contains(r.id) { fail problem(.BadProject, name, "the id is used twice") }
+        let part = read_part(folder, id, r) catch { Error { kind, reason, .. } => fail Error { kind, subject: name, reason } }
+        if part.mesh.triangles.len() > left { fail problem(.TooLarge, path, "its meshes have more than $MAX_ALL_TRIANGLES triangles") }
+        left -= part.mesh.triangles.len()
+        parts.insert(r.id.clone(), part)
+    }
+    let plates: Vec<Plate> = []
+    for i in 0..raw.plates.len() {
+        let r = raw.plates[i]
+        if r.number != i + 1 { fail problem(.BadProject, path, "plate ${r.number} is listed where plate ${i + 1} belongs") }
+        let on_it: Vec<Part> = []
+        for id in r.parts {
+            let .Some(part) = parts.shift_remove(id) else {
+                let known = [p.id.clone() for p in raw.parts].contains(id)
+                fail problem(.BadProject, "part \"${cut(id)}\"", if known { "it is on two plates" } else { "plate ${i + 1} names it, but it is not in the list of parts" })
+            }
+            on_it.push(part)
+        }
+        plates.push(Plate.new(r.name, on_it)?)
+    }
+    for r in raw.parts { if parts.contains(r.id) { fail problem(.BadProject, "part \"${r.id}\"", "it is on no plate") } }
+    Project.new(raw.model ?? "project", Bed.new(raw.bed_mm.width, raw.bed_mm.depth)?, plates)?
+}
+
+priv fn read_part(folder: str, move id: PartId, r: RawPart) -> Part needs { std.sys.Fs } fails { Error } {
+    if !is_plain_path(r.mesh) { fail problem(.BadManifest, "mesh", "\"${cut(r.mesh)}\" is not a plain path inside the folder of parts.json") }
+    let path = std.path.join(folder, r.mesh)
+    // a link in the folder may lead out of it
+    let inside = try {
+        std.path.is_under_in(std.path.host_flavor(), std.sys.Fs.resolve(path)?, std.sys.Fs.resolve(folder)?)
+    } catch { std.sys.IoError { kind, .. } => fail problem(.FileSystem, "mesh", "could not find ${r.mesh}: ${why(kind)}") }
+    if !inside { fail problem(.BadManifest, "mesh", "${r.mesh} leads out of the folder of parts.json") }
+    let bytes = read_limited(path, 84 + 50 * MAX_TRIANGLES, r.mesh)?
+    if hash(bytes) != r.sha256 {
+        fail problem(.BadManifest, "mesh", "${r.mesh} does not have the stated sha256. The run that wrote it may have been cut short")
+    }
+    Part.new(id, read_stl(bytes)?, read_pose("print_transform", r.print_transform)?, read_pose("assembly_transform", r.assembly_transform)?)?
+}
+
+priv fn read_pose(field: str, numbers: [f64]) -> Pose fails { Error } {
+    if numbers.len() != 12 { fail problem(.BadPose, field, "$field has ${numbers.len()} numbers in place of 12") }
+    let twelve: [f64; 12] = [0.0f64; 12]
+    for i in 0..12u64 { twelve[i] = numbers[i] }
+    Pose.new(twelve) catch { Error { reason, .. } => fail problem(.BadPose, field, "$field is refused: $reason") }
+}
+
+priv fn decoded<T: std.Json>(path: str, text: str) -> T fails { Error } {
+    std.json.decode<T>(text) catch { std.json.Bad { at, field, expected, .. } => {
+        let where = if field is .Some(name) { "field \"${cut(name)}\" near byte $at" } else { "byte $at" }
+        fail problem(.BadManifest, path, "$where should be $expected")
+    } }
+}
+
+/// Refuses large files before reading them
+priv fn read_limited(path: str, limit: u64, shown: str) -> Vec<u8> needs { std.sys.Fs } fails { Error } {
+    try {
+        let found = std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path))?
+        if found.kind != .File { fail problem(.FileSystem, shown, "it is not a file") }
+        if found.len > limit { fail problem(.TooLarge, shown, "it has ${found.len} bytes, and at most $limit are accepted") }
+        std.sys.Fs.read(path)?
+    } catch { std.sys.IoError { kind, .. } => fail problem(.FileSystem, shown, "could not read it: ${why(kind)}"), _ => ? }
+}
+priv fn why(kind: std.sys.IoKind) -> str {
+    match kind {
+        .NotFound => "it does not exist",
+        .Denied => "permission denied",
+        .NotDir => "a part of its path is not a folder",
+        .IsDir => "it is a folder",
+        .Other { code } => "system error $code",
+        _ => "the system refused",
+    }
+}
