@@ -47,17 +47,21 @@ test "all edges of a pocket and a step get a flat or a round" {
 
 test "a rim is rounded up to the radius of its corners" {
     let s = box(8.0, 8.0, 14.0)?
-    let post = fillet(s, s.edges_at([v3(0.0, 0.0, 7.0), v3(8.0, 0.0, 7.0), v3(0.0, 8.0, 7.0), v3(8.0, 8.0, 7.0)])?, 1.0)?
-    let rim = post.edges_at([v3(4.0, 0.0, 14.0)])?
+    let uprights = s.edges_at([v3(0.0, 0.0, 7.0), v3(8.0, 0.0, 7.0), v3(0.0, 8.0, 7.0), v3(8.0, 8.0, 7.0)])?
     let gone = 1.0 - std.f64.PI / 4.0
-    for r in [0.5f64, 0.9, 0.99, 1.0] {
-        let made = fillet(post, rim, r)?
-        // Pappus for the corner around a rod of 1 mm
-        let quarter = std.f64.PI / 4.0
-        let middle = 1.0 - r * (10.0 - 12.0 * quarter) / (12.0 - 12.0 * quarter)
-        assert near(post.volume() - made.volume(), (24.0 + 2.0 * std.f64.PI * middle) * gone * r * r, 0.05) && sound(made)
+    // facets take away a little more, and less so the finer they are
+    for (t, slack) in [(Tolerance.standard(), 0.08f64), (Tolerance.new(0.002, 3.0)?, 0.012)] {
+        let post = fillet(s, uprights, 1.0, t)?
+        let rim = post.edges_at([v3(4.0, 0.0, 14.0)])?
+        for r in [0.5f64, 0.9, 0.99, 1.0] {
+            let made = fillet(post, rim, r, t)?
+            // Pappus for the corner around a rod of 1 mm
+            let quarter = std.f64.PI / 4.0
+            let middle = 1.0 - r * (10.0 - 12.0 * quarter) / (12.0 - 12.0 * quarter)
+            assert near(post.volume() - made.volume(), (24.0 + 2.0 * std.f64.PI * middle) * gone * r * r, slack) && sound(made)
+        }
+        assert declined(try fillet(post, rim, 1.01, t)) == .Some(.TooLarge)
     }
-    assert declined(try fillet(post, rim, 1.01)) == .Some(.TooLarge)
     // a rod ends in half a ball
     let rod = cylinder(3.0, 8.0)?
     let dome = fillet(rod, rod.edges_at([v3(3.0, 0.0, 8.0)])?, 3.0)?
