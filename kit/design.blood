@@ -15,6 +15,8 @@ pub struct PartOptions {
     pub spot: Option<cad.V2> = .None
     /// How many separate bodies the part has
     pub bodies: u64 = 1
+    /// The least gap between those bodies. The class `.Press` is not for them, as they print together
+    pub body_gap: Fit = .Sliding
     /// The least area on the bed in mm2. Less than this fails
     pub least_contact: f64 = 10.0
     /// The largest area that hangs over in mm2. More than this fails. Without a limit, more than
@@ -61,6 +63,7 @@ struct Piece {
     assemble: print.Pose
     home: Home
     bodies: u64
+    body_gap: Fit
     least_contact: f64
     most_overhang: Option<f64>
 }
@@ -109,6 +112,8 @@ fails { Error, cad.ShapeError } {
     if options.bodies == 0 || !(options.least_contact >= 0.0) || options.most_overhang is .Some(most) && !(most >= 0.0) {
         fail problem(.BadModel, id, "it has a limit below zero, or no bodies")
     }
+    let apart = d.printer.gap(options.body_gap)
+    if options.body_gap == .Press || !(apart >= 0.0 && apart <= cad.REACH) { fail problem(.BadModel, id, "`body_gap` is 0 or more, and not `.Press`, since bodies that print together have to come apart") }
     for map in [options.print, options.place] {
         let _ = pose(map) catch { print.Error { .. } => fail problem(.BadModel, id, "`print` and `place` may only turn and move. To mirror or stretch, use `Solid.moved` first") }
     }
@@ -132,7 +137,7 @@ fails { Error, cad.ShapeError } {
     } else { (whole.clone(), solid.moved(options.place)?) }
     d.pieces.push(Piece {
         id: id.clone(), whole, relief, to_bed, lying, placed, assemble,
-        home, bodies: options.bodies,
+        home, bodies: options.bodies, body_gap: options.body_gap,
         least_contact: options.least_contact, most_overhang: options.most_overhang,
     })
     PartName { id: id.clone() }

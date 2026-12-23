@@ -321,6 +321,7 @@ twice, call `part` twice with the same solid, two ids, and a `place` for each. T
 | `place` | no move | Moves the part to its place in the finished object, for a part that is modeled somewhere else, or used twice |
 | `spot` | where there is room | `.Some(cad.v2(x, y))` puts the origin of the part there, from the middle of the bed. It is on plate 1 without a `plate` |
 | `bodies` | `1` | How many separate bodies the part has |
+| `body_gap` | `.Sliding` | The least gap between those bodies, as a fit or as `.Gap(0.3)`. See [fits](#fits) |
 | `least_contact` | `10.0` | The least area on the bed in mm² |
 | `most_overhang` | none | The largest overhang in mm². With this, more of it fails. Without, more than 1 mm² warns |
 | `relief` | `.No` | `.ByPrinter` makes the first layer narrower, by as much as the printer needs. `.By(0.2)` gives the number |
@@ -373,8 +374,19 @@ measured straight across the shared material from twelve places on each of its t
 face each other and close for round ones. In a corner where two pressed walls meet, the parts overlap a little deeper
 than the number says. It says nothing about the force that you need, or whether the part cracks.
 
-**Bodies of one part**, such as the leaves of a hinge that prints in one piece, have a gap too. Name each body with a point
-inside of it, where the part goes in the finished object:
+**Bodies of one part**, such as the leaves of a hinge that prints in one piece or the links of a chain, print as one when
+they come too close. For every part with `bodies` above 1, `check` tells by itself how close they come, and where:
+
+```
+  ok   body-gap hinge body 1 around (-12, 0, 6), hinge body 2 around (12, 0, 6): 0.2974 mm (must be at least 0.18) at (-1.8583, -4.9, 4.1142), where these bodies come closest
+  WARN first-layer hinge body 1 around (-12, 0, 6), hinge body 2 around (12, 0, 6): 0 mm (must be at least 0.03) left between these bodies in the first layer at (0, -5.05, 0). They are 0.3 mm apart there, and each side spreads by 0.15 mm, so they may stick together. Give the part `relief: .ByPrinter`, bevel the edges on the bed, or let the slicer narrow the first layer
+```
+
+- `body-gap` fails below the gap of a `.Sliding` fit, less 0.02 mm for the facets of curves. Another fit or number goes into
+  the options of the part: `.{ bodies: 2, body_gap: .Gap(0.3) }`
+- `first-layer` only warns, since many slicers narrow the first layer on their own
+
+To ask for the exact gap of two bodies, name each with a point inside of it, where the part goes in the finished object:
 
 ```blood
 let hinge = design.part("hinge", cad.union(left, right)?, .{ bodies: 2 })?
@@ -490,6 +502,7 @@ design.play(lid, .Along(cad.X_AXIS), .Locked(0.5), without: [screw.clone()])?
   A part that prints in one piece with others goes by its bodies, with `hinge.body_at(...)` as in a movement
 - The other parts stay where they are, and nothing sinks first. A part goes one way in a straight line or a circle: one that
   has to be tilted or turned on its way out is not found to come free
+- A press fit from `clearance` holds: neither part goes anywhere without the other one in `with`
 - A part that is modeled in contact may slide along its neighbor. The two are compared after every 0.2 mm, so a bump on the
   neighbor that is thinner than that may be missed. With a gap between them, nothing is missed
 - Parts do not bend, so a snap fit stops where its hook meets the edge
@@ -550,6 +563,8 @@ of dovetails look at the pieces before that.
 | `closed` | Open edges and flat triangles, as in the file | 0 | fails |
 | `crossing` | Triangles that pass through each other or lie folded together | 0 | fails |
 | `bodies` | Separate bodies in a part | `bodies` | fails |
+| `body-gap` | The smallest gap between two bodies of one part, in mm. Each pair that is too close has its own line | `body_gap` of the part, `.Sliding` | fails |
+| `first-layer` | What the spread of the first layer leaves of the gap between such bodies, in mm | at least 0.03 | **only warns** |
 | `bed` | How far the part sticks out of the printer's space, in mm | 0 | fails |
 | `contact` | Area on the bed in mm² | at least `least_contact` | fails |
 | `overlap` | Material that two parts share in the finished object, in mm³. For pressed parts, how deep they overlap, in mm | 0, or what the model says | fails |
@@ -574,7 +589,7 @@ count from the origin of the part as it lies on the bed, before it moves to its 
   FAIL overlap base, lid: 19.2 mm3 (must be at most 0) of shared material in the finished object, inside 60 x 40 x 0.05 mm around (0, 0, 24.975)
 ```
 
-The text shows only clearances, movements, plays and checks that did not pass. `--json` shows all.
+The text shows only clearances, gaps between bodies, movements, plays and checks that did not pass. `--json` shows all.
 
 When `overhang`, `contact` or `bed` did not pass for a part, `check` also looks for a better way to print it, and says what to
 type in the options of `design.part`:
