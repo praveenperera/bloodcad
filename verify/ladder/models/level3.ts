@@ -88,7 +88,7 @@ export const level3 = {
       "no holes": { what: "the screw holes are missing", caughtBy: ["volume: part", "section: feet", "line: screw hole depth at *", "holes: screw holes"] },
       "drill tips": { what: "the 14 mm reach to the tips of the screw holes, so their full width ends 1 mm too early", caughtBy: ["holes: screw holes"] },
       "narrow hole": { what: "a screw hole is too narrow at its mouth", caughtBy: ["holes: screw holes"] },
-      square: { what: "the bar turns at square corners", caughtBy: ["volume: part", "line: screw hole depth at *", "line: thickness in the bend", "points: round bends"] },
+      square: { what: "the bar turns at square corners", caughtBy: ["volume: part", "line: screw hole depth at *", "line: thickness in the bend", "points: round bends", "starts: part"] },
     },
   }),
   // brepjs takes `flankThinning` off each side of a tooth, so half of what the request says
