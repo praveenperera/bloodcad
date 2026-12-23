@@ -9,11 +9,11 @@ blood build label.main --release -o build/label
 build/label "BloodCAD" 10
 ```
 
-The first argument is the text and the second the size of the font in mm. Start
-the program in the folder of the repository, where it finds its font. It writes
-`label-raised.stl` and `label-engraved.stl`. Both lie flat on the bed.
+The first argument is the text and the second is the font size in mm. Run
+the program from the repository root so it can find its font. It writes
+`label-raised.stl` and `label-engraved.stl`, both lying flat on the bed.
 
-Letters stand out or go in by 0.8 mm, which is 4 layers of 0.2 mm. Before that,
-`cad.Nozzle` draws the letters with a round line of 0.4 mm. If a stroke would
-break or a gap would close, the program asks for a larger size. "BloodCAD" works
-from about 7 mm on. A sign may be up to 400 mm long. Nothing made with it has been printed yet.
+Letters are raised or engraved by 0.8 mm (4 layers of 0.2 mm). Before writing,
+`cad.Nozzle` simulates drawing the letters with a 0.4 mm line; if any stroke would
+break or any gap would close, the program asks for a larger size. "BloodCAD" works
+from about 7 mm up. A sign can be up to 400 mm long. Nothing made with it has been printed yet.
