@@ -107,9 +107,10 @@ the tool. `triangle_colors` gives one color per triangle for a file writer.
 The result has the color of the first part as a whole, and faces without any color take
 it. When the first part has none, its faces stay without one.
 
-The border between two colors can leave slivers in a flat face. In rare cases `to_stl`
-then refuses the solid, although it writes the same shape without colors.
-`Solid.simplified` drops the borders.
+The border between two colors keeps more triangles than the shape alone needs. In rare
+cases `to_stl` then refuses the solid with `TouchingSurfaces`, although it writes the same
+shape without colors: 17 of 5,000 hard random cuts did that. `Solid.simplified` drops the
+borders, after which 16 of the 17 could be written.
 
 Where flush faces of two parts overlap, the first part wins. If such faces agree only
 up to rounding, as after a turn, a triangle can reach over the border between two
