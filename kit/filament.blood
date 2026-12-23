@@ -103,15 +103,7 @@ fn Body.widest_color(b: Body) -> Option<cad.Color> {
 fn Body.printed(b: Body, pieces: Option<u64> = .None) -> print.Body fails { print.Error } {
     let id = print.PartId.new(b.id)?
     match b.ink {
-        .One(filament) => {
-            let solid = b.shape.solid()
-            let corners = solid.corners()
-            let triangles: Vec<[u32; 3]> = Vec.with_capacity<[u32; 3]>(corners.len() / 3)
-            for t in 0..(corners.len() / 3) {
-                triangles.push([corners[3 * t].to_u32(), corners[3 * t + 1].to_u32(), corners[3 * t + 2].to_u32()])
-            }
-            print.Body.new(id, print.Mesh.new(solid.points(), triangles)?, filament.clone(), pieces)
-        }
+        .One(filament) => print.Body.new(id, print.Mesh.of(b.shape.solid())?, filament.clone(), pieces)
         .ByFace(filaments) => print.Body.painted(id, b.shape, filaments, pieces)?
     }
 }
