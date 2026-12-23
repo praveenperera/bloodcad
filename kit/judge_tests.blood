@@ -283,6 +283,8 @@ test "a clearance is measured against the wanted one" {
             d.clearance(a, b, .Gap(wanted))?
             let all = found(d)?
             assert all.len() == 1 && is_fault(all[0], .Clearance, .Failed, 0.2)
+            // on the face of the left part, 5 mm from its middle
+            assert all[0].text.contains(". The parts are closest at (5, ")
             assert ((all[0].at_least ?? 0.0) - wanted + 0.02).abs() < 1e-9 && ((all[0].at_most ?? 0.0) - wanted - 0.02).abs() < 1e-9
         }
         // files round 5.2 to 5.19999981, and a narrow limit tells the difference
