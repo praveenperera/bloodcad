@@ -1,0 +1,18 @@
+namespace cad
+
+test "a hole level with corners of the outline leaves no flat triangle" {
+    // the right side of the hole looks along the bottom of a notch, and rounding tilts that by almost nothing
+    for tilt in [0.0f64, 3e-14, -3e-14] {
+        let outline = [v2(0.0, 0.0), v2(20.0, 0.0), v2(20.0, 5.0 + tilt), v2(10.0, 5.0), v2(9.0, 9.0), v2(0.0, 9.0)]
+        let hole = [v2(8.0, 5.0), v2(8.0, 2.0), v2(2.0, 2.0), v2(2.0, 5.0)]
+        let loops: Vec<Vec<V2>> = [[p for p in outline], [p for p in hole]]
+        let r = Region.new(move loops)?
+        let points: Vec<V2> = []
+        for l in r.loops { for p in l { points.push(p) } }
+        let t = r.triangles()
+        for i in 0..(t.len() / 3) {
+            let a = points[t[3 * i]]
+            assert points[t[3 * i + 1]].minus(a).cross(points[t[3 * i + 2]].minus(a)) > 1.0
+        }
+    }
+}
