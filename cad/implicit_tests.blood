@@ -126,3 +126,72 @@ test "a sweep follows its path" {
     assert (try Implicit.sweep([ORIGIN], Implicit.sphere(1.0)?)).err() == .Some(ImplicitError.BadSpine)
     assert (try Implicit.sweep([ORIGIN, ORIGIN], Implicit.sphere(1.0)?)).err() == .Some(ImplicitError.BadSpine)
 }
+
+test "a sweep keeps its size up to and around a corner" {
+    let round = Implicit.sphere(2.0)?
+    // two straight parts of 20 mm with bends of 60, 90, 120, 150 and 180 degrees
+    for bend in [60.0f64, 90.0, 120.0, 150.0, 180.0] {
+        let (s, c) = std.f64.sin_cos(bend * std.f64.PI / 180.0)
+        let tube = Implicit.sweep([v3(-20.0, 0.0, 0.0), ORIGIN, v3(20.0 * c, 20.0 * s, 0.0)], round)?
+        // 2.5 mm from the path everywhere on the outer side, and above it
+        for x in [-10.0f64, -1.0, -0.01] {
+            assert near(tube.at(v3(x, -2.5, 0.0)), 0.5, 1e-9)
+            assert near(tube.at(v3(x, 0.0, 2.5)), 0.5, 1e-9)
+        }
+        for turn in [0.0f64, 0.3, 0.7, 1.0] {
+            let (u, v) = std.f64.sin_cos(turn * bend * std.f64.PI / 180.0)
+            assert near(tube.at(v3(2.5 * u, -2.5 * v, 0.0)), 0.5, 1e-9)
+        }
+    }
+    // a flat bar stands on its narrow side, whichever way the path turns
+    let flat = Implicit.box(1.0, 6.0, 2.0)?
+    let path = [v3(-20.0, 0.0, 0.0), ORIGIN, v3(0.0, 20.0, 0.0), v3(20.0, 20.0, 0.0)]
+    let bar = Implicit.sweep(path, flat)?
+    let tall = bar.at(v3(-10.0, 0.0, 2.0)) < 0.0
+    for p in [v3(-10.0, 0.0, 0.0), v3(0.0, 10.0, 0.0), v3(10.0, 20.0, 0.0)] {
+        assert (bar.at(p.plus(v3(0.0, 0.0, 2.0))) < 0.0) == tall
+        assert (bar.at(p.plus(v3(0.0, 0.0, 0.7))) < 0.0) == tall
+    }
+    provide { std.tasks.PoolTasks } {
+        for bend in [90.0f64, 150.0] {
+            let (s, c) = std.f64.sin_cos(bend * std.f64.PI / 180.0)
+            let tube = Implicit.sweep([v3(-10.0, 0.0, 0.0), ORIGIN, v3(10.0 * c, 10.0 * s, 0.0)], round)?.to_solid(Sampling.cell(0.25)?)?
+            assert voxel_sound(tube)
+            assert near(tube.bounds().low.y, -2.0, 0.02)
+        }
+    }
+}
+
+test "grown shapes stay inside of their grid" {
+    provide { std.tasks.PoolTasks } {
+        let slab = Implicit.box(20.0, 2.0, 20.0)?
+        let column = slab.intersect(slab.moved(Affine.turn_z(90.0))?)
+        for by in [2.0f64, 5.0] {
+            let straight = column.offset(by)?.to_solid(Sampling.cell(0.5)?)?
+            for turn in [30.0f64, 45.0] {
+                let s = column.moved(Affine.turn_z(turn))?.offset(by)?.to_solid(Sampling.cell(0.5)?)?
+                assert voxel_sound(s)
+                assert voxel_miss(s, straight.volume()) < 0.02
+            }
+        }
+    }
+}
+
+test "offsets of a shape know the walls and gaps that are left" {
+    provide { std.tasks.PoolTasks } {
+        let cell = Sampling.cell(0.5)?
+        let block = Implicit.box(18.0, 18.0, 18.0)?
+        // both leave gaps of 0.2 mm between the bars
+        for bars in [Implicit.struts(5.0, Graded.constant(2.4)?)?, Implicit.struts(5.0, Graded.constant(1.2)?)?.offset(1.2)?] {
+            assert (try block.intersect(bars).to_solid(cell)).err() == .Some(ImplicitError.TooThin)
+        }
+        let plate = Implicit.box(20.0, 20.0, 3.2)?
+        assert (try plate.offset(-1.5)?.to_solid(cell)).err() == .Some(ImplicitError.TooThin)
+        assert voxel_miss(plate.offset(-1.0)?.to_solid(cell)?, 18.0 * 18.0 * 1.2) < 0.05
+        assert (try plate.offset(-1.7)?.to_solid(cell)).err() == .Some(ImplicitError.Nothing)
+        // a slot of 3 mm that closes is no gap anymore
+        let slot = Implicit.box(20.0, 12.0, 12.0)?.cut(Implicit.box(3.0, 20.0, 20.0)?)
+        assert voxel_sound(slot.offset(2.0)?.to_solid(cell)?)
+        assert (try slot.offset(1.4)?.to_solid(cell)).err() == .Some(ImplicitError.TooThin)
+    }
+}

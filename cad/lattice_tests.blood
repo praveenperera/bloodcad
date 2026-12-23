@@ -12,12 +12,14 @@ fn lattice_share(l: Implicit, period: f64) -> f64 {
 }
 
 test "lattice walls have the thickness asked for" {
-    // area of each surface in a unit cell, known to four digits
-    for (surface, area) in [(LatticeSurface.Gyroid, 3.0915f64), (.SchwarzP, 2.3451), (.Diamond, 3.8378)] {
-        for (wall, slack) in [(0.4f64, 0.025f64), (0.8, 0.05), (1.2, 0.1)] {
+    // the area of each surface in a unit cell to four digits, and its Euler number
+    for (surface, area, euler) in [(LatticeSurface.Gyroid, 3.0915f64, -8.0f64), (.SchwarzP, 2.3451, -4.0), (.Diamond, 3.8378, -16.0)] {
+        for wall in [0.4f64, 0.8, 1.2, 2.0] {
             let share = lattice_share(Implicit.lattice(surface, Graded.constant(10.0)?, LatticeWall.mm(wall)?)?, 10.0)
-            let real = share * 10.0 / area
-            assert near(real, wall, slack * wall)
+            let t = wall / 10.0
+            // Steiner's formula for a wall along a surface whose two curvatures cancel out
+            let real = area * t + std.f64.PI * euler * t * t * t / 6.0
+            assert near(share, real, 0.03 * real)
         }
     }
 }
@@ -42,7 +44,7 @@ test "a solid is filled with a lattice inside a wall" {
         let filled = part.infilled(gyroid, 1.2, fine)?
         let shell = part.voxel_shell(1.2, fine)?
         assert voxel_sound(bare) && voxel_sound(filled)
-        assert near(bare.volume() / part.volume(), 0.292, 0.01)
+        assert near(bare.volume() / part.volume(), 0.305, 0.006)
         // the outside stays where it was, and the wall is whole
         assert near(filled.bounds().size().x, 24.0, 0.01)
         assert filled.volume() > shell.volume() && filled.volume() < part.volume()
@@ -85,4 +87,29 @@ test "a mesh with a hole is filled with a lattice" {
         let share = s.volume() / open.voxel_repair(Sampling.cell(0.4)?)?.volume()
         assert near(share, lattice_share(l, 10.0), 0.02)
     }
+}
+
+test "walls in mm keep their thickness where the period changes" {
+    let along = Axis { through: ORIGIN, direction: X_AXIS }
+    let period = Graded.along(along, Ramp { from: 0.0, to: 100.0, first: 12.0, last: 6.0 })?
+    let l = Implicit.lattice(.Gyroid, period, LatticeWall.mm(0.4)?)?
+    // near a wall the value has to change by 1 mm per mm, or the wall gets another thickness
+    let (sum, count): (f64, f64) = (0.0, 0.0)
+    let worst: f64 = 0.0
+    for k in 0..12000u64 {
+        let t = k.to_f64()
+        let p = v3(80.0 + (t * 0.61803) % 15.0, (t * 0.41421) % 14.0, (t * 0.73205) % 13.0)
+        if l.at(p).abs() > 0.05 { continue }
+        let h = 1e-4
+        let x = l.at(p.plus(v3(h, 0.0, 0.0))) - l.at(p.minus(v3(h, 0.0, 0.0)))
+        let y = l.at(p.plus(v3(0.0, h, 0.0))) - l.at(p.minus(v3(0.0, h, 0.0)))
+        let z = l.at(p.plus(v3(0.0, 0.0, h))) - l.at(p.minus(v3(0.0, 0.0, h)))
+        let slope = v3(x, y, z).len() / (2.0 * h)
+        sum += slope
+        count += 1.0
+        worst = worst.max(slope)
+    }
+    assert count > 100.0
+    assert near(sum / count, 1.0, 0.03)
+    assert worst < 1.15
 }

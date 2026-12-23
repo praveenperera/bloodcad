@@ -5,11 +5,10 @@ namespace cad
 
 /// How thick the walls of a lattice are
 pub enum LatticeWall {
-    /// In millimeters. Measured along the slope of the surface, so walls come out at most
-    /// 9% too thin where they take up to an eighth of the period
+    /// In millimeters, within 3% where walls take up to a fifth of a cell of the pattern
     Thick(Graded)
     /// In units of the formula behind the surface, as in brepjs. A wall is then between 0.09 and 0.16 times
-    /// the period per unit
+    /// the period per unit. Where the period changes, there is no such limit, and thin walls are not refused
     Level(Graded)
 }
 
@@ -18,19 +17,19 @@ pub fn LatticeWall.mm(thickness: f64) -> LatticeWall fails { ImplicitError } { .
 
 /// Walls along a repeating surface, which has no end. brepjs calls this `sdfLattice`
 ///
-/// `period` is the size of one cell of the pattern in mm. Letting it change bends the pattern, so
-/// change the wall instead where possible
+/// `period` is the size of one cell of the pattern in mm. Letting it change squeezes or stretches the
+/// pattern on top of that, more so far from the origin, so change the wall instead where possible
 pub fn Implicit.lattice(surface: LatticeSurface, period: Graded, wall: LatticeWall) -> Implicit fails { ImplicitError } {
     let (low, high) = period.limits()
     if !(low > 0.0) || !(high <= REACH) { fail .BadRange }
     let (least, most) = match wall { .Thick(g) => g.limits(), .Level(g) => g.limits() }
     if !(least > 0.0) || !(most <= REACH) { fail .BadRange }
     // no slope of the three formulas is steeper than the square root of 3 per radian
-    let thinnest = match wall {
+    let thickness = match wall {
         .Thick(_) => least
         .Level(_) => least * low / (2.0 * std.f64.PI * 3.0f64.sqrt())
     }
-    Implicit { node: .Periodic { surface, period: period.clone(), wall: wall.clone() }, reach: .None, thinnest, exact: INEXACT }
+    Implicit { node: .Periodic { surface, period: period.clone(), wall: wall.clone() }, least: Least.wall(thickness), exact: INEXACT }
 }
 
 /// Round bars along x, y and z that cross at every multiple of `period`. brepjs calls this `sdfStrutLattice`
@@ -41,7 +40,7 @@ pub fn Implicit.struts(period: f64, radius: Graded) -> Implicit fails { Implicit
     // bars that touch leave no gap to keep open
     let gap = if 2.0 * high < period { period - 2.0 * high } else { std.f64.INFINITY }
     Implicit {
-        node: .Struts { period, radius: radius.clone() }, reach: .None, thinnest: gap.min(2.0 * low)
+        node: .Struts { period, radius: radius.clone() }, least: Least { wall: 2.0 * low, gap }
         exact: Exact { inside: false, outside: low == high }
     }
 }
@@ -63,13 +62,38 @@ fn LatticeSurface.value(s: LatticeSurface, p: V3) -> (f64, V3) {
     }
 }
 
-fn LatticeSurface.wall_at(s: LatticeSurface, p: V3, period: f64, wall: LatticeWall) -> f64 {
+/// The formula at a place in mm, and its slope per mm
+fn LatticeSurface.value_at(s: LatticeSurface, p: V3, periods: Graded) -> (f64, V3) {
+    let period = periods.at(p)
     let turn = 2.0 * std.f64.PI / period
     let (value, slope) = s.value(p.times(turn))
-    match wall {
-        .Level(g) => value.abs() - g.at(p) / 2.0
+    if periods.low == periods.high { return (value, slope.times(turn)) }
+    // a changing period moves the pattern too, by more the farther a place is from the origin
+    (value, slope.minus(periods.slope(p, period * 1e-4).times(p.dot(slope) / period)).times(turn))
+}
+
+/// Distance to the surface along its slope, at most one period
+fn LatticeSurface.distance(s: LatticeSurface, p: V3, periods: Graded) -> f64 {
+    let most = periods.at(p)
+    let foot = p
+    let first = most
+    for k in 0..4u64 {
+        let (value, slope) = s.value_at(foot, periods)
         // at the middle of a cell the slope is zero, far from any wall
-        .Thick(g) => (value.abs() / (slope.len() * turn).max(1e-9)).min(period) - g.at(p) / 2.0
+        let step = value / slope.dot(slope).max(1e-18)
+        let size = (step * slope.len()).abs()
+        if k == 0 { first = size.min(most) }
+        // steps that do not shrink lead to some other part of the surface
+        if size > most / 4.0 { return first }
+        foot = foot.minus(slope.times(step))
+    }
+    p.minus(foot).len()
+}
+
+fn LatticeSurface.wall_at(s: LatticeSurface, p: V3, periods: Graded, wall: LatticeWall) -> f64 {
+    match wall {
+        .Level(g) => s.value_at(p, periods).0.abs() - g.at(p) / 2.0
+        .Thick(g) => s.distance(p, periods) - g.at(p) / 2.0
     }
 }
 

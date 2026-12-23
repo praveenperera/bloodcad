@@ -87,7 +87,7 @@ pub struct Field { priv grid: VoxelGrid, priv values: Vec<f32>, priv exact: Exac
 ///
 /// Fails when the thinnest wall, bar or gap that the shape was asked for is thinner than two cells
 pub fn Implicit.sampled_on(a: Implicit, grid: VoxelGrid) -> Field needs { std.tasks.Tasks } fails { ImplicitError } {
-    if a.thinnest < CELLS_PER_WALL * grid.cell * (1.0 - 1e-9) { fail .TooThin }
+    if a.least.wall.min(a.least.gap) < CELLS_PER_WALL * grid.cell * (1.0 - 1e-9) { fail .TooThin }
     let values: Vec<f32> = Vec.filled(grid.samples(), 0.0f32)
     std.tasks.par_for_chunks_mut(mut values, grid.x, { i, mut out =>
         for x in 0..grid.x { out[x] = a.node.at(grid.place(x, i % grid.y, i / grid.y)).to_f32() }
@@ -98,7 +98,7 @@ pub fn Implicit.sampled_on(a: Implicit, grid: VoxelGrid) -> Field needs { std.ta
 /// Samples a shape that has an end. brepjs calls this `rasterize`
 pub fn Implicit.to_field(a: Implicit, sampling: Sampling = Sampling.standard()) -> Field
 needs { std.tasks.Tasks } fails { ImplicitError } {
-    let .Some(reach) = a.reach else { fail .Unbounded }
+    let .Some(reach) = a.reach() else { fail .Unbounded }
     a.sampled_on(VoxelGrid.over(reach, sampling)?)?
 }
 
