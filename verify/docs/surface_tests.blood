@@ -1,0 +1,77 @@
+namespace doc_examples.surface
+
+/// The font of the examples
+priv fn letters_font() -> cad.Font needs { std.sys.Fs } fails { std.sys.IoError, cad.FontError } {
+    cad.Font.parse(std.sys.Fs.read("fonts/inter/Inter-Bold-subset.ttf")?)?
+}
+
+/// A gray picture of 4 x 2 pixels
+priv fn gray_picture() -> Vec<u8> fails { image.Error } {
+    let bytes: Vec<u8> = []
+    for v in [0u8, 80, 160, 80, 255, 80, 0, 80] { for channel in [v, v, v, 255u8] { bytes.push(channel) } }
+    image.png_encode(image.Image { w: 4, h: 2, pixels: bytes })?
+}
+
+test "a name stands out of a knob, a cone and a ball" {
+    provide { std.sys.Host } {
+        let font = letters_font()?
+        let knob = cad.cylinder(18.0, 10.0)?
+        // a place on the side, and the direction where the letters stand upright
+        let side = knob.skin_at(cad.v3(0.0, -18.0, 5.0), cad.Z_AXIS)?
+        let name = font.draw("KITCHEN", .{ size: 7.0, align: .Center })?.centered()?
+        let raised = knob.raised(name.profiles(), side, 0.8)?
+        let engraved = knob.engraved(name.profiles(), side, 0.6)?
+        // the letters have about their flat area times the height
+        assert ((raised.volume() - knob.volume()) / (0.8 * name.area()) - 1.0).abs() < 0.05
+        assert ((knob.volume() - engraved.volume()) / (0.6 * name.area()) - 1.0).abs() < 0.05
+
+        let knob = cad.cone(20.0, 12.0, 29.4)?
+        let slope = knob.skin_at(cad.v3(0.0, -16.0, 14.7), cad.Z_AXIS)?
+        let name = font.draw("LEVEL", .{ size: 6.0, align: .Center, bend: slope.bend() })?
+        assert knob.raised(name.profiles(), slope, 0.5)?.volume() > knob.volume() + 0.4 * name.area()
+
+        let ball = cad.sphere(30.0)?
+        let front = cad.Plane.new(cad.v3(0.0, -40.0, 0.0), cad.X_AXIS, cad.Y_AXIS.reversed())?
+        let done = ball.raised_along(name.profiles(), front, 1.0)?
+        // done.solid, done.longest_stretch and done.least_depth
+        assert done.solid.volume() > ball.volume() && done.longest_stretch < 1.25 && done.least_depth <= 1.0
+    }
+}
+
+test "a border follows the edge of a side" {
+    let part = cad.box(40.0, 20.0, 16.0, .Center(cad.v3(0.0, 0.0, 8.0)))?
+    let side = part.face_outline_at(cad.v3(0.0, -10.0, 8.0), cad.Z_AXIS)?
+    let border = side.outline().to_owned().drawing()?.offset(-1.0)?
+    let frame = border.cut(border.offset(-1.5)?)?
+    let framed = part.raised(frame.profiles(), side.skin(), 0.5)?
+    // a frame of 1.5 mm, 1 mm inside of a side of 40 x 16 mm
+    assert (framed.volume() - part.volume() - 0.5 * (38.0 * 14.0 - 35.0 * 11.0)).abs() < 0.01
+}
+
+test "a knob gets a grip and a texture that a nozzle can print" {
+    provide { std.sys.Host } {
+        let name = letters_font()?.draw("KITCHEN", .{ size: 7.0, align: .Center })?.centered()?
+        let knob = cad.cylinder(18.0, 34.0)?
+        let side = knob.skin_at(cad.v3(0.0, -18.0, 17.0), cad.Z_AXIS)?
+        let grip = knob.gripped(side, .{ pattern: .Diamond(30.0), pitch: 2.0, depth: 0.6, length: 14.0 })?
+        // grip.solid, and grip.pitch, which is 1.98 mm here because 57 grooves fit
+        assert (grip.pitch - 1.98).abs() < 0.01 && grip.solid.volume() < knob.volume()
+
+        let rows: Vec<Vec<f64>> = [[0.0, 1.0, 2.0, 1.0], [2.0, 1.0, 0.0, 1.0]]
+        let png = gray_picture()?
+        // from numbers, or from a gray picture, black as 0 and white as 1
+        let bumps = cad.HeightMap.stretched(rows)?
+        let map = files.read_height_map(png)?
+        let t = knob.raised_texture(map, side, .{ span: .Around(8), height: 12.0, relief: 0.6 })?
+        // t.solid, t.cell, t.triangles, t.overhang
+        assert bumps.columns() == 4 && map.rows() == 2 && t.solid.volume() > knob.volume() && t.cell.x > 0.3 && t.cell.x < 0.45 && t.triangles > 0
+
+        let nozzle = cad.Nozzle.standard()
+        let letters = nozzle.legibility(name)?              // strokes_hold, gaps_hold, widths
+        let relief = nozzle.relief(0.6, .Upright)           // depth_shows, ledges_hold
+        let print = nozzle.grip(grip)                       // depth_left, overhang, holds
+        let waves = nozzle.texture(t, .Upright)             // detail_left, depth_shows, overhang, holds
+        assert letters.strokes_hold && letters.gaps_hold && relief.depth_shows && relief.ledges_hold && print.holds
+        assert waves.depth_shows
+    }
+}

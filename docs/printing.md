@@ -13,6 +13,16 @@ A project with the id `box` and two plates gives:
 | `box.3mf` | Every plate, for OrcaSlicer. Open this one first |
 | `plate-1.3mf`, `plate-2.3mf` | One plate each, for any slicer and any bed |
 | `assembly.3mf` | The finished object, to look at the fit |
+| `parts/base.stl`, `parts/lid.stl` | Each part the way it prints, with its underside at z = 0 |
+| `assembled/base.stl`, `assembled/lid.stl` | The same parts where they go in the finished object, to measure or to load into another program |
+| `parts.json` | Which file is which part, and how it lies on its plate and in the finished object |
+
+A model made with `kit` also gets `report.json` and `pictures/`, as [models.md](models.md) describes. From `print` alone, the
+3MF files come from `Project.threemf_files`, and the rest from `Project.parts_files`.
+
+A part of several bodies has a file for each, such as `parts/sign.letters.stl`. When a part appears more than once, each copy
+has files of its own. The files in `assembled/` share one origin, that of the finished object. `kit` turns a part for `parts/`
+and lowers it onto z = 0, but does not center it: x = 0 and y = 0 stay where they were.
 
 Each part is an object of its own, named by its id, so you can turn it, support
 it and give it its own walls. Units are millimeters.
@@ -189,6 +199,8 @@ build/pack my-parts/parts.json out/box
     { "id": "letters", "mesh": "parts/sign.letters.stl", "sha256": "...", "material": { "slot": 2 } }
   ]
   ```
+- `assembled_mesh` is in the files that `Project.parts_files` writes, beside each `mesh`. It names the same mesh in the
+  finished object. Nothing reads it back, since `assembly_transform` says the same.
 - Other fields are skipped. Sizes and volumes are measured from the mesh. The ones that
   `check` compares are listed under [Check a folder](#check-a-folder).
 

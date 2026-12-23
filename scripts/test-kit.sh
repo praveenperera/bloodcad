@@ -41,7 +41,7 @@ sed -n '/^{$/,/^}$/p' "$root/docs/printers.md" > printer.json
 # precision, which holds these sizes exactly
 run ./mybox export width=80 fit=loose --printer printer.json --out box 2> written
 check box/parts.json box base=17072 lid=17121
-(cd box && sha256sum *.3mf parts.json report.json parts/* pictures/*.png pictures/parts/*) > before
+(cd box && sha256sum *.3mf parts.json report.json parts/* assembled/* pictures/*.png pictures/parts/*) > before
 run ./mybox export width=80 fit=loose --printer printer.json --out box > /dev/null 2>&1
 run ./mybox export width=80 fit=loose --printer printer.json --out again > /dev/null 2>&1
 (cd box && sha256sum -c --quiet ../before)
@@ -64,6 +64,17 @@ rod() {
 }
 rod 3 &
 small=$!
+# a part of 615 mm in pieces with pins, and with dovetails. Both leave out only the gaps of their joints
+cp -r "$root/models/channel" models
+blood build channel.main --dev -o channel
+split() {
+  run ./channel export tails=$1 --out tails-$1 > /dev/null 2>&1 &&
+    "$root/verify/node_modules/.bin/node" "$root/verify/print.ts" tails-$1/parts.json tails-$1 > pieces-$1
+}
+split on &
+tails=$!
 rod 8 || { cat report-8; exit 1; }
 wait $small || { cat report-3; exit 1; }
+split off || { cat pieces-off; exit 1; }
+wait $tails || { cat pieces-on; exit 1; }
 echo "ok: a copy of the starter writes files that read back as they should"

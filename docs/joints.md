@@ -245,6 +245,8 @@ fn bottle() -> cad.Joint fails { cad.ShapeError, cad.JointError, cad.FeatureErro
 
 - Nothing holds a `snap_fit` along its width. Use two, or a guide
 - Nothing but friction keeps a `bolt_latch` closed, or a `bayonet` or a `screw_lid` locked
+- A `screw_lid` chooses the shape of its thread and the sizes of its lid itself. When a request gives them, build both
+  halves with `thread_ridge`, as [features.md](features.md#sweeps) shows
 - The pitch of a `screw_lid` goes up to half its diameter. A steeper thread would turn back by itself
 - An insert melts into the wall of its hole, so both overlap in place. Your own part
   around it must end level with the block, or `check` calls the insert blocked

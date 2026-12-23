@@ -32,6 +32,9 @@ test "pockets with leaning walls that went wrong before stay right" {
     for f in POCKETS_FIXED { assert pocket_judge(f.0, f.1).faults == [] }
     // these two were refused although nothing closes
     assert pocket_judge(.Flush, 50063).solids == 1 && pocket_judge(.Flush, 50967).solids == 1
+    // this one lost part of a disc without an error, and is refused
+    let lost = pocket_judge(.Flush, 50755)
+    assert lost.faults == [] && lost.solids == 0 && lost.refused.len() == 1
 }
 
 /// The test runs per family, as slow machines stop a test after 30 s

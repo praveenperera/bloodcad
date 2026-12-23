@@ -5,10 +5,11 @@ model the same commands. One of them builds the parts, checks them and writes th
 
 ## Start
 
-Copy the starter, a box with a lid, and give it a name of your own. Use one lowercase word, such as `mybox`:
+Copy the starter, a box with a lid, and give it a name of your own. Use one lowercase word, such as `mybox`, and say in
+`id` and `about` what you make:
 
 ```sh
-. scripts/env.sh                                  # puts Blood on the PATH
+. scripts/env.sh                                  # puts Blood on the PATH, in this shell only
 cp -r models/starter models/mybox
 sed -i 's/starter/mybox/g' models/mybox/*.blood
 mkdir -p build
@@ -34,7 +35,8 @@ and `pictures/parts/base.png` one part the way it prints, with a cut through it.
 orange. When a picture shows a problem, `export` prints a line that starts with `look at`. That is no failed check: a
 pressed pair, for one, shows as a collision. [pictures.md](pictures.md) says how to read the pictures.
 
-The first build takes about ten seconds, and later ones a few. To change a size, no rebuild is needed:
+The first build takes about 11 seconds of processor time, and later ones about 2. On a busy
+machine you may wait a minute. To change a size, no rebuild is needed:
 
 ```sh
 build/mybox export width=80 --out out/mybox
@@ -63,7 +65,7 @@ value or the command line is wrong. Errors and the list of written files go to s
 
 ## The program
 
-This is all of `models/starter/main.blood`, without its test:
+This is all of `models/starter/main.blood`, without its tests:
 
 ```blood
 namespace starter
@@ -91,7 +93,8 @@ impl kit.Model for Sizes {
 }
 
 layer Build: kit.Builder {
-    fn build(chosen: kit.Chosen, printer: kit.Printer) -> kit.Design fails { kit.Error, cad.ShapeError } {
+    fn build(chosen: kit.Chosen, printer: kit.Printer) -> kit.Design
+    fails { kit.Error, cad.ShapeError, cad.DrawingError, cad.FeatureError } {
         let s = chosen.read<Sizes>()?
         let (w, d, h, t) = (s.width, s.depth, s.height, s.wall)
         // on every side, as the printer in use needs it
@@ -127,22 +130,25 @@ take and give. Only the list after `fails` in `build` is yours, as [the next sec
 
 Solids come from the package `cad`, in millimeters and degrees:
 
-| Call | Gives |
-| --- | --- |
-| `cad.box(x, y, z)?` | A box with its lowest corner at the origin. `.Center(cad.v3(x, y, z))` or `.Corner(...)` as a fourth input puts it elsewhere |
-| `cad.cylinder(radius, height)?` | Stands on the origin and rises along z |
-| `cad.cone(bottom_radius, top_radius, height)?` | The same, for a cone |
-| `cad.drill(solid, .{ at: cad.v3(x, y, z), axis: cad.Z_AXIS.reversed(), radius, mouth: .Countersink { radius, degrees: 90.0 } })` | A screw hole from the top, with a cone for the head. Without `mouth` a plain hole, and with `depth: .Some(d)` one that ends. It fails with `cad.FeatureError` |
-| `cad.sphere(radius)?`, `cad.torus(ring_radius, tube_radius)?` | Around the origin |
-| `cad.extrude(profile, height)?` | Raises an outline. `examples/bracket/` draws one |
-| `cad.union(a, b)?`, `cad.cut(a, b)?`, `cad.intersect(a, b)?` | Joins, takes `b` out of `a`, or keeps what both share |
-| `cad.join_all(solids)?`, `cad.cut_all(solid, tools)?` | The same with many solids at once, which is much faster than one after the other |
-| `cad.chamfer(solid, edges, .Even(size))`, `cad.fillet(solid, edges, radius)` | Breaks or rounds edges, where `solid.edges_at([at])` picks the edge that passes the point `at`. [features.md](features.md) has more of this kind |
-| `solid.moved(cad.Affine.shift(cad.v3(x, y, z)))?` | Moves, turns or mirrors |
+| Call | Gives | Fails with |
+| --- | --- | --- |
+| `cad.box(x, y, z)?` | A box with its lowest corner at the origin. `.Center(cad.v3(x, y, z))` or `.Corner(...)` as a fourth input puts it elsewhere | `cad.ShapeError` |
+| `cad.cylinder(radius, height)?` | Stands on the origin and rises along z | `cad.ShapeError` |
+| `cad.cone(bottom_radius, top_radius, height)?` | The same, for a cone | `cad.ShapeError` |
+| `cad.drill(solid, .{ at: cad.v3(x, y, z), axis: cad.Z_AXIS.reversed(), radius, mouth: .Countersink { radius, degrees: 90.0 } })?` | A screw hole from the top, with a cone for the head. Without `mouth` a plain hole, and with `depth: .Some(d)` one that ends | `cad.FeatureError` |
+| `cad.sphere(radius)?`, `cad.torus(ring_radius, tube_radius)?` | Around the origin | `cad.ShapeError` |
+| `cad.Loop.circle(radius)?`, `cad.Loop.rounded_rectangle(x, y, radius)?` and others | An outline around the origin. [drawings.md](drawings.md) has more | `cad.ShapeError` |
+| `cad.extrude(cad.Profile.new(loop)?, height)?` | Raises an outline | `cad.ShapeError` |
+| `loop.drawing()?.extrude(height)?` | The same with a drawing, which can have holes: `drawing.cut(other)?`, `drawing.join(other)?` | `cad.ShapeError`, and `cad.DrawingError` for `cut` and `join` |
+| `cad.union(a, b)?`, `cad.cut(a, b)?`, `cad.intersect(a, b)?` | Joins, takes `b` out of `a`, or keeps what both share | `cad.ShapeError` |
+| `cad.join_all(solids)?`, `cad.cut_all(solid, tools)?` | The same with a list of solids at once, which is much faster than one after the other | `cad.FeatureError` |
+| `cad.chamfer(solid, edges, .Even(size))?`, `cad.fillet(solid, edges, radius)?` | Breaks or rounds edges, where `solid.edges_at([at])?` picks the edge that passes the point `at`. [features.md](features.md) has more of this kind | `cad.FeatureError` |
+| `solid.moved(cad.Affine.shift(cad.v3(x, y, z)))?` | Moves, turns or mirrors | `cad.ShapeError` |
+| `solid.bounds()` | The box around it, with the corners `low` and `high`, and `size()` | |
 
 A cylinder and a cone take a last input `.{ at: cad.v3(x, y, z), axis: cad.X_AXIS, centered: true }`, where you may leave
-out any of the three. `at` is the middle of the lower face, or of the whole shape with `centered`. A sphere and a torus
-take `.{ at: ... }` for their center.
+out any of the three. `at` is the middle of the lower face, or of the whole shape with `centered`. The type of these
+inputs is `cad.RoundOptions`. A sphere and a torus take `.{ at: ... }` for their center.
 
 | For moving and angles | Gives |
 | --- | --- |
@@ -165,14 +171,16 @@ blood map --docs 'cad.*' > build/cad.txt
 `blood show cad.RoundOptions` shows the fields of a type and what they mean.
 
 Blood is not Rust in all places. Every `let` may change, there is no `let mut` and no `as`, and a count becomes a
-number with `to_f64()`. This drills as many holes as a dimension says:
+number with `to_f64()`. A list that grows needs its type, as here. `let tools = [first]` has a fixed length, and `push`
+on it fails with `no method .push`. This drills as many holes as a dimension says:
 
 ```blood
-let plate = block(s.width, 20.0, 4.0, 0.0)?
+let tools: Vec<cad.Solid> = []
 for i in 0..s.holes {
     let x = (i.to_f64() + 0.5) * s.width / s.holes.to_f64() - s.width / 2.0
-    plate = cad.cut(plate, cad.cylinder(2.0, 6.0, .{ at: cad.v3(x, 0.0, -1.0) })?)?
+    tools.push(cad.cylinder(2.0, 6.0, .{ at: cad.v3(x, 0.0, -1.0) })?)
 }
+let plate = cad.cut_all(block(s.width, 20.0, 4.0, 0.0)?, tools)?
 ```
 
 Two rules for shapes:
@@ -185,8 +193,8 @@ Two rules for shapes:
 ## Steps that fail
 
 A `?` hands the error of a step on, and `kit` then refuses the run. List the kinds of errors that `build` meets after
-its `fails`. Every error of `cad` that a shape can have may stand there, such as `cad.ShapeError`, `cad.DrawingError`,
-`cad.SketchError`, `cad.FeatureError`, `cad.GearError`, `cad.FontError`, `cad.DetailError` or
+its `fails`. The starter has the three usual ones, and one that no step needs does no harm. Every error of `cad` that a
+shape can have may stand there, also `cad.SketchError`, `cad.GearError`, `cad.FontError`, `cad.DetailError` or
 `cad.ImportError`. If one is missing, the compiler names it.
 
 The user sees the name of the error. `kit` also puts each changed dimension back to its default to find the one that
@@ -255,6 +263,7 @@ shape does not. `build` itself has no access to files.
 | `d.length(name, .{ default, min, max, about })` | `f64` in mm | `60`, `60.5mm` |
 | `d.angle(name, .{ default, min, max, about })` | `f64` in degrees | `45`, `45deg` |
 | `d.count(name, .{ default, min, max, about })` | `u64` | `4` |
+| `d.number(name, .{ default, min, max, about, unit })` | `f64`, for anything that is no length and no angle | `2.5`, `2.5turns` with `unit: "turns"` |
 | `d.switch(name, .{ default, about })` | `bool` | `on`, `off`, `true`, `false` |
 | `d.fit(name, .{ default, about })` | `kit.Fit` | `press`, `snug`, `sliding`, `loose` |
 | `d.text(name, .{ default, max_len, about })` | `str`, one line | `Workshop`, `"two words"` |
@@ -262,6 +271,8 @@ shape does not. `build` itself has no access to files.
 
 The name of a dimension has lowercase letters, digits and single dashes, and starts with a letter, such as `lip-height`.
 Underscores are refused.
+
+A number has up to six decimals. Its `unit` is a word that goes with it in the list, the report and every message. Leave it out for a ratio.
 
 A text has no blanks around it and at least one character, or none with `may_be_empty: true`. Characters that nobody can
 see are refused. When the font of the model lacks a character, the refusal names it.
@@ -366,10 +377,56 @@ than the number says. It says nothing about the force that you need, or whether 
 around the outline and around every hole. The fits are measured after that, and a place that is too narrow for it is
 refused. Leave it out if your slicer does the same. The pictures leave the step out, since it is too small to see.
 
+## Parts larger than the bed
+
+`design.split(id, solid, seams)` cuts a part by planes and adds the pieces as parts, with joints that line them up:
+
+```blood
+let whole = cad.box(600.0, 60.0, 40.0)?
+let pieces = printer.pieces_for(600.0)
+let seams = kit.even_seams(whole, cad.X_AXIS, pieces, .Pins(.{ diameter: 8.0, depth: 12.0 }))?
+let beam = design.split("beam", whole, seams)?
+```
+
+This gives `beam-1`, `beam-2` and `beam-3`, and the pins `beam-pin-1` and so on. The pins of a cut come right after its
+second piece, so one more cut at the end adds its parts at the end too. The pieces have other sizes then, and if they no
+longer share a plate, `export` asks for another folder. `beam.pieces` and `beam.pins` have the names for more clearances. `models/channel` is a whole program: a curved channel of 615 mm with screw holes near its cuts.
+
+- `even_seams` cuts into pieces of the same length. For another place or angle, make a seam yourself:
+  `kit.Seam { at: cad.Plane.facing(cad.v3(x, y, z), direction)?, joint: .Flat }`, where the direction is `cad.X_AXIS` or
+  `cad.Direction.new(cad.v3(1.0, 0.5, 0.0))?`. Seams may cross.
+- `printer.pieces_for(length)` says how many pieces fit on the bed along its shorter side, with 5 mm to spare at both ends.
+  Dovetails and `fixed` pins stick out of a piece, so give it the joint too: `printer.pieces_for(length, joint)`.
+- Pieces are numbered along the normal of the first seam, then of the second one.
+- Put the pieces together from the last seam to the first.
+- The fourth input is `.{ part, prints }`. `part` has the options of every piece, and `prints` turns each piece its own way
+  to print, in the order of the pieces.
+
+| Joint | What it does |
+| --- | --- |
+| `.Flat` | Only flat faces, to glue |
+| `.Pins(.{ diameter, depth, count, wall, fit, hole, fixed })` | Round pins across the cut, `count` in each place where two pieces touch and `depth` into each piece. They are parts of their own and print upright. With `fixed: true`, they belong to the piece behind the plane instead |
+| `.Dovetails(.{ slide, width, depth, count, wall, fit })` | Tails that hold the pieces together. The piece in front of the plane moves along `slide` to go in. The slots are closed at that end, so the piece stops in its place |
+
+In front of the plane is where its normal points. The program finds the places of the joints. Both kinds keep `wall` of
+material around them, 1.5 mm for pins and 2 mm for dovetails without a number. Where the part is too thin for that, the
+cut is refused, with the seam, the place and the room that is there. Then move the seam, or use smaller joints. Beside a
+dovetail, a hole thinner than half of `wall` can be missed.
+
+A tail comes in from the nearest free space along `slide`, such as the window of a frame, so there has to be one at least
+as long as the tail. Dovetails need a gap, so they do not go with `.Press`.
+
+The gap comes from `fit`, `.Snug` without a choice, and every joint gets its `clearance` check. With `hole: true`, the
+pin holes also get the hole allowance. That is for holes that print upright. A hole on its side gets a small roof that the
+`overhang` check counts. Up to about 8 mm wide, most printers close it without supports. Then set `most_overhang` in
+`part` to what you accept. The end of a dovetail leans by 45 degrees, so it needs no supports when `slide` points straight
+down or up.
+
 ## Checks
 
 All checks run before the first file is written, also for all variants. If one fails, nothing is written. They look
-at the parts as the files hold them, where every point is rounded by about 0.00001 mm.
+at the parts as the files hold them, where every point is rounded by about 0.00001 mm. Only `fill`, `slide` and the gaps
+of dovetails look at the pieces before that.
 
 | Check | Measures | Limit | Otherwise |
 | --- | --- | --- | --- |
@@ -380,6 +437,8 @@ at the parts as the files hold them, where every point is rounded by about 0.000
 | `contact` | Area on the bed in mm² | at least `least_contact` | fails |
 | `overlap` | Material that two parts share in the finished object, in mm³. For pressed parts, how deep they overlap, in mm | 0, or what the model says | fails |
 | `clearance` | A gap that you asked for, in mm. An overlap counts below zero | the gap ± `within` | fails |
+| `fill` | Material of a split part that none of its pieces and pins has, in mm³ | the gaps of its joints | fails |
+| `slide` | Material in the way of a dovetail while it slides in, in mm³ | 0 | fails |
 | `plate-gap` | Gap between the closest parts on a plate, in mm | at least 1 | **only warns**, but fails if they touch |
 | `hollows` | Sealed hollows in a part. The text gives the volume, size and place of the largest ones | 0 | **only warns** |
 | `overhang` | Area above the bed that faces down within 40 degrees of level, in mm². The text counts the places and describes the largest | 1 | **only warns**, but fails above `most_overhang` |
@@ -474,48 +533,66 @@ file names in each.
   laid out again with the same parts on each. When a plate cannot hold its parts any more, the export is refused. Then
   write to another folder.
 - Give a part a `spot` if it must stay in its place whatever happens to the others.
-- `export` deletes nothing. The file of a part that is gone stays in `parts/`, and `export` lists it as left over from
-  an earlier run. Do not print it. The projects and `parts.json` no longer have the part.
+- `export` deletes nothing. The files of a part that is gone stay in `parts/` and `assembled/`, and `export` lists them
+  as left over from an earlier run. Do not print them. The projects and `parts.json` no longer have the part.
 - Keep the origin of a part in the same place on it, since that is where a reload puts it.
 - `export` never replaces a file that something else changed, such as a project saved by OrcaSlicer. Save yours under
   another name.
 
 ## Test
 
-`kit.make` builds and checks a model in a test, for a printer with default values. `kit.make<Sizes>(values, printer)` takes
-another one, from `kit.Printer.parse(text)?`. The starter ends with one:
+The starter ends with two tests. The first one measures the parts, and the second one tries a size that must be refused:
 
 ```blood
 test "the box and its lid have exact volumes and fit" {
     provide { std.tasks.PoolTasks, Build } {
+        // prints what is wrong, which `make` alone does not
+        assert dbg(kit.faults<Sizes>(["width=80"])) == []
         let made = kit.make<Sizes>(["width=80"])?
-        assert made.passed()
         let parts = made.parts()
         assert (parts[0].volume - (80.0 * 40.0 * 25.0 - 76.0 * 36.0 * 23.0)).abs() < 1e-6
+        assert (parts[1].volume - (80.0 * 40.0 * 2.0 + 75.6 * 35.6 * 4.0)).abs() < 1e-6
+    }
+}
+
+test "a wall that leaves no room is refused" {
+    provide { std.tasks.PoolTasks, Build } {
+        assert kit.faults<Sizes>(["wall=9"]) == ["wall: \"9\" is outside its range, from 0.8 to 5 mm"]
     }
 }
 ```
 
-`made.passed()` is true when nothing failed, also when a check warned. To refuse warnings too, add
-`assert !made.checks().to_vec().any({ c => c.outcome != .Passed })`.
+```sh
+blood test mybox --release --timeout 300
+```
 
-`blood test mybox` runs it. A model with files gets them as a third input, from `kit.files_of<Sizes>()?` with `std.sys.Host`
-in the `provide`, or from `kit.File.new(path, bytes)`. Each of `made.parts()` has `id`, `plate`, `size` (with `.x`, `.y` and `.z`, the way it prints),
-`volume`, `triangles` and the thinnest `wall`. `made.checks()` has every check, and `made.solid("lid")?` is a part where it goes in
-the finished object, to [measure](inspect.md#measuring) its walls or its distance to another one. Facets make round parts a little smaller than the exact
-formula, so compare those within a tolerance such as 0.5 percent: `(volume / (std.f64.PI * r * r * h) - 1.0).abs() < 0.005`.
+| Call | Gives |
+| --- | --- |
+| `kit.faults<Sizes>(values)` | Everything that is wrong, as texts: refused values, a step that gave no shape, failed checks. Empty when nothing is. For a long message, `[0].contains("range")` tests a piece of it |
+| `kit.make<Sizes>(values)?` | The model, to measure it |
+| `made.parts()` | A list of the parts with `id`, `plate`, `size` (with `.x`, `.y` and `.z`, the way it prints), `volume`, `triangles` and the thinnest `wall` |
+| `made.solid("lid")?` | A part where it goes in the finished object, to [measure](inspect.md#measuring) its walls, or its distance to another one |
+| `made.checks()` | Every check. To refuse warnings too, add `assert !made.checks().to_vec().any({ c => c.outcome != .Passed })` |
+
+Both take a second input for another printer, from `kit.Printer.parse(text)?`. A model with files gets them as a third one, from
+`kit.files_of<Sizes>()?` with `std.sys.Host` in the `provide`, or from `kit.File.new(path, bytes)`.
+
+- **Time limit.** Each test may run for 30 seconds, which a large model or a busy machine can exceed. `--timeout 300`
+  raises it, and `--release` makes the tests run faster but compile longer.
+- **`returned error unknown (tag 2)`** means that a `?` in the test failed. Blood does not say with which error. For a model,
+  `dbg(kit.faults<Sizes>(values))` prints it. For a function of your own, write
+  `let part = strap(2.0) catch { e => fail dbg(e) }`, and the test prints the line and `ShapeError.Degenerate`.
+- **`is public and tested, but no production code reaches it`** from `blood lint` is about a helper that only a test
+  uses. Write `priv fn` for it.
+- **A number in a text**, as in `"$width mm"`, may come out as `3` or as `3.0`. Write
+  `${std.text.fmt_f64_fixed(width, 1)}` where a test compares the text.
+- **Round parts** are a little smaller than the exact formula, since their facets lie inside the curve. Compare them within
+  0.5 percent: `(volume / (std.f64.PI * r * r * h) - 1.0).abs() < 0.005`.
 
 ## In a workspace of your own
 
-Put this repository into a folder of your workspace, name the packages in `workspace.blood`, and copy the starter next
-to it:
-
-```blood
-Workspace { members: ["mybox", "bloodcad/cad", "bloodcad/check", "bloodcad/print", "bloodcad/view", "bloodcad/kit"] }
-```
-
-In `mybox/package.blood`, the paths become `../bloodcad/cad` and `../bloodcad/kit`. Run `blood pkg lock` once, since
-`print` uses Blood's `zip` package.
+Models can live outside this repository, with the repository as a folder beside them.
+[agents.md](agents.md#in-your-own-workspace) has the commands.
 
 ## Limits
 
@@ -525,5 +602,7 @@ In `mybox/package.blood`, the paths become `../bloodcad/cad` and `../bloodcad/ki
   [recipes.md](recipes.md#measure-a-part) says what counts as a wall. In a test, `made.parts()` has it as `wall`, and
   `Solid.thinnest_wall` measures any other solid.
 - A user cannot choose another file for a model, such as another font. The model names it.
+- A split part is cut by planes only. Its joints hold no load that you can count on, so glue them if they carry something.
+- The layout turns parts by 90 degrees only. A piece that fits just across the corners of the bed does not count as fitting.
 - The layout puts no part inside the outline of another one. Use `spot` to nest parts closer.
 - A check that fails leaves no pictures, since nothing is written then.
