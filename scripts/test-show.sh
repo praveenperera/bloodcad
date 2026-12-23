@@ -1,5 +1,5 @@
 #!/bin/sh
-# refuses a public type that has no `std.Show`, because `dbg` cannot print it
+# refuses a type marked `pub` that has no `std.Show`, because `dbg` cannot print it
 set -eu
 cd "$(dirname "$0")/.."
 # these hold a type of `cad` that has no `std.Show` yet
@@ -8,7 +8,8 @@ found=$(git ls-files -z --cached --others --exclude-standard 'kit/*.blood' 'chec
   FNR == 1 { split(FILENAME, at, "/"); shown = 0 }
   FILENAME ~ /_tests\.blood$|^print\/(pack|example)\// { next }
   match($0, /^impl std\.Show for [A-Za-z0-9_]+/) { split(substr($0, RSTART, RLENGTH), w, " "); print "shown\t" at[1] "/" w[4]; next }
-  /^(\/\/|@)/ && !/ (struct|enum) / { if (/@derive\([^)]*std\.Show/) shown = 1; next }
+  /^\/\// { next }
+  /^@/ && !/ (struct|enum) / { if (/@derive\([^)]*std\.Show/) shown = 1; next }
   match($0, /^(@derive\([^)]*\) )?pub [a-z ]*(struct|enum) [A-Za-z0-9_]+/) {
     n = split(substr($0, RSTART, RLENGTH), w, " ")
     print (shown || /^@derive\([^)]*std\.Show/ ? "shown" : "type") "\t" at[1] "/" w[n] "\t" FILENAME ":" FNR
