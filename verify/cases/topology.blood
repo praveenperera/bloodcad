@@ -6,6 +6,29 @@ fn topology() -> Report {
     r.case("measurements", try measurements())
     r.case("distance-to-a-point", try distance_to_a_point())
     r.case("interference", try interference())
+    r.case("face-finders", try face_finders())
+    r.case("edge-finders", try edge_finders())
+    r.case("vertex-and-loop-finders", try vertex_and_loop_finders())
+    r.case("neighbors", try neighbors())
+    r.case("edge-curves", try edge_curves())
+    r.case("face-queries", try face_queries())
+    r.case("profile-of-a-face", try profile_of_a_face())
+    r.case("curvature", try curvature())
+    r.case("mass-properties", try mass_properties())
+    r.case("main-box", try main_box())
+    r.case("nearest-points", try nearest_points())
+    r.case("clashes", try clashes())
+    r.case("bodies-and-surfaces", try bodies_and_surfaces())
+    r.case("broken-mesh-repaired", try broken_mesh_repaired())
+    r.case("simplified", try simplified())
+    r.case("copies", try copies())
+    r.case("sketch-corners", try sketch_corners())
+    r.case("colors-and-tags", try colors_and_tags())
+    r.case("two-faces-match", try two_faces_match())
+    r.case("no-edge-matches", try no_edge_matches())
+    r.case("color-without-digits", try color_without_digits())
+    r.case("open-surface-as-a-solid", try open_surface_as_a_solid())
+    r.case("nothing-to-weigh", try nothing_to_weigh())
     r
 }
 
@@ -32,4 +55,347 @@ fn interference() -> Found fails { Refused } {
     let near = match cad.fit(part, shifted(part, 3.0, 2.0, 1.0)?) { .Overlaps(volume) => volume, _ => fail Refused { reason: "no overlap found" } }
     let far = match cad.fit(part, shifted(part, 9.0, 0.0, 1.0)?) { .Apart(gap) => gap, _ => fail Refused { reason: "no gap found" } }
     Found.new().value("shared", .Volume(near)).value("gap", .Distance(far))
+}
+
+fn looked(s: cad.Solid) -> cad.Topology fails { Refused } { need(try s.topology())? }
+/// A plate with a round hole beside its center
+fn plate() -> cad.Solid fails { Refused } { need(try cad.cut(block(30.0, 20.0, 10.0)?, shifted(rod(3.0, 20.0)?, 5.0, 0.0, -10.0)?))? }
+fn total(faces: Vec<cad.Face>) -> Measured {
+    let sum: f64 = 0.0
+    for f in faces { sum += f.area() }
+    .Area(sum)
+}
+fn whole_count(n: u64) -> i64 { n.to_i64() }
+fn many<T>(n: Vec<T>) -> Measured { .Count(whole_count(n.len())) }
+fn every<T>(move found: cad.Found<T>) -> Vec<T> { match move found { .None => [], .One(x) => [x], .Many(all) => all } }
+fn faces_by(t: cad.Topology, finder: cad.FaceFinder) -> Vec<cad.Face> fails { Refused } {
+    every(need(try t.find_faces(finder))?)
+}
+fn edges_by(t: cad.Topology, finder: cad.EdgeFinder) -> Vec<cad.Edge> fails { Refused } {
+    every(need(try t.find_edges(finder))?)
+}
+
+fn face_finders() -> Found fails { Refused } {
+    let t = looked(plate()?)?
+    let find = cad.face_finder()
+    let up = need(try t.find_face(find.clone().facing(cad.Z_AXIS)))?
+    let slope = looked(need(try cad.extrude(need(try cad.Profile.new(need(try cad.Loop.polygon([cad.v2(0.0, 0.0), cad.v2(4.0, 0.0), cad.v2(0.0, 4.0)]))?))?, 3.0))?)?
+    Found.new()
+        .value("all", many(faces_by(t, find)?))
+        .value("along-z", many(faces_by(t, find.clone().flat().in_direction(cad.Z_AXIS))?))
+        .value("along-z-area", total(faces_by(t, find.clone().flat().in_direction(cad.Z_AXIS))?))
+        .value("round", many(faces_by(t, find.clone().cylinder())?))
+        .value("flat", many(faces_by(t, find.clone().flat())?))
+        .value("of-area", many(faces_by(t, find.clone().with_area(300.0))?))
+        .value("of-loose-area", many(faces_by(t, find.clone().with_area(290.0, 11.0))?))
+        .value("fifteen-away", many(faces_by(t, find.clone().at_distance(15.0))?))
+        .value("ten-from-a-point", many(faces_by(t, find.clone().at_distance(10.0, cad.v3(5.0, 0.0, 15.0)))?))
+        .value("not-along-x", many(faces_by(t, find.clone().flat().not(find.clone().in_direction(cad.X_AXIS)))?))
+        .value("either", many(faces_by(t, find.clone().any_of([find.clone().cylinder(), find.clone().with_area(200.0)]))?))
+        .value("both", many(faces_by(t, find.clone().in_direction(cad.X_AXIS).and(find.clone().with_area(200.0)))?))
+        .value("one-or-other", many(faces_by(t, find.clone().with_area(300.0).or(find.clone().with_area(200.0)))?))
+        .value("listed", many(faces_by(t, find.clone().among([up.clone()]))?))
+        .value("above", many(every(need(try t.find_faces_where(find.clone(), { f => f.center().z > 4.9 }))?)))
+        .value("fits", .Flag(need(try t.face_matches(up, find.clone().in_direction(cad.Z_AXIS)))?))
+        .value("up", spot(up.center()))
+        .value("sloped", many(faces_by(slope, find.clone().at_angle(cad.X_AXIS, 45.0))?))
+}
+
+fn edge_finders() -> Found fails { Refused } {
+    let t = looked(plate()?)?
+    let find = cad.edge_finder()
+    let corner = need(try t.find_edge(find.clone().straight().in_direction(cad.Z_AXIS).at_distance(325.0f64.sqrt()).within(cad.v3(0.0, 0.0, -9.0), cad.v3(20.0, 20.0, 9.0))))?
+    Found.new()
+        .value("straight", many(edges_by(t, find.clone().straight())?))
+        .value("round", many(edges_by(t, find.clone().round())?))
+        .value("along-x", many(edges_by(t, find.clone().straight().in_direction(cad.X_AXIS))?))
+        .value("across-z", many(edges_by(t, find.clone().straight().at_angle(cad.Z_AXIS, 90.0))?))
+        .value("of-length", many(edges_by(t, find.clone().with_length(20.0))?))
+        .value("at-distance", many(edges_by(t, find.clone().straight().at_distance(325.0f64.sqrt()))?))
+        .value("neither", many(edges_by(t, find.clone().straight().not(find.clone().with_length(10.0)))?))
+        .value("listed", many(edges_by(t, find.clone().among([corner.clone()]))?))
+        .value("corner", spot(corner.center()))
+}
+
+fn vertex_and_loop_finders() -> Found fails { Refused } {
+    let t = looked(upright()?)?
+    let find = cad.vertex_finder()
+    let around = cad.loop_finder()
+    Found.new()
+        .value("all", many(t.vertices().to_vec()))
+        .value("at", many(every(need(try t.find_vertices(find.clone().at(cad.v3(4.0, 1.0, 2.0))))?)))
+        .value("within", many(every(need(try t.find_vertices(find.clone().within(cad.v3(0.0, 0.0, 0.0), cad.v3(1.0, 1.0, 2.0))))?)))
+        .value("at-distance", many(every(need(try t.find_vertices(find.clone().at_distance(3.0)))?)))
+        .value("nearest", spot(need(try t.nearest_vertex(find, cad.v3(5.0, 3.0, 5.0)))?.at()))
+        .value("walks", many(t.loops()))
+        .value("short-walks", many(every(need(try t.find_loops(around.clone().with_edge_count(4)))?)))
+        .value("long-walks", many(every(need(try t.find_loops(around.clone().with_edge_count(6)))?)))
+}
+
+fn neighbors() -> Found fails { Refused } {
+    let t = looked(upright()?)?
+    let find = cad.face_finder()
+    let up = need(try t.find_face(find.clone().facing(cad.Z_AXIS)))?
+    let side = need(try t.find_face(find.clone().facing(cad.Y_AXIS).at_distance(3.0)))?
+    let shared = need(try need(try t.edges_between(up, side))?.one())?
+    let (one, other) = need(try t.faces_of(shared))?
+    let corner = need(try t.nearest_vertex(cad.vertex_finder(), cad.v3(1.0, 1.0, 2.0)))?
+    let ends: Vec<cad.V3> = match need(try t.ends_of(shared))? { .Some(e) => [e.0.at(), e.1.at()], .None => [] }
+    Found.new()
+        .value("edges", many(t.edges().to_vec())).value("faces", many(t.faces().to_vec()))
+        .value("edges-of-face", many(every(need(try t.edges_of(up))?)))
+        .value("beside", many(every(need(try t.neighbors_of(up))?)))
+        .value("beside-the-side", many(every(need(try t.neighbors_of(side))?)))
+        .value("corners-of-face", many(every(need(try t.vertices_of(side))?)))
+        .value("faces-at-corner", many(every(need(try t.faces_at(corner))?)))
+        .value("faces-of-edge", total([one, other]))
+        .value("shared-length", .Length(shared.length()))
+        .value("shared-ends", many(ends))
+        .value("shared-middle", spot(ends[0].plus(ends[1]).times(0.5)))
+}
+
+fn edge_curves() -> Found fails { Refused } {
+    let t = looked(plate()?)?
+    let find = cad.edge_finder()
+    let rim = every(need(try t.find_edges(find.clone().round()))?)[0].clone()
+    let line = need(try t.find_edge(find.clone().straight().in_direction(cad.X_AXIS).within(cad.v3(-20.0, 5.0, 0.0), cad.v3(20.0, 20.0, 9.0))))?
+    let ahead = need(try line.tangent_at(0.5))?.vector()
+    let tilt = match rim.kind() { .Round { axis, .. } => axis.vector().z.abs(), _ => fail Refused { reason: "the rim is not round" } }
+    let (a, b) = (line.start(), line.end())
+    let back = line.reversed()
+    Found.new()
+        .value("rim-closed", .Flag(rim.is_closed())).value("line-closed", .Flag(line.is_closed()))
+        .value("rim-length", .Length(rim.length())).value("line-length", .Length(line.length()))
+        .value("rim-axis-along-z", .Distance(tilt))
+        .value("low-end", spot(if a.x < b.x { a } else { b })).value("high-end", spot(if a.x < b.x { b } else { a }))
+        .value("middle", spot(need(try line.point_at(0.5))?))
+        .value("quarter-from-middle", .Distance(need(try line.point_at(0.25))?.minus(need(try line.point_at(0.5))?).len()))
+        .value("tangent-along-x", .Distance(ahead.x.abs()))
+        .value("turned-around", .Flag(back.is_reversed() != line.is_reversed()))
+}
+
+fn spot_name(t: cad.Topology, f: cad.Face, p: cad.V3) -> str fails { Refused } {
+    match need(try t.spot_on(f, p))? { .Inside => "in", .Border => "on", .Off => "out" }
+}
+fn face_queries() -> Found fails { Refused } {
+    let t = looked(plate()?)?
+    let find = cad.face_finder()
+    let up = need(try t.find_face(find.clone().facing(cad.Z_AXIS)))?
+    let wall = need(try t.find_face(find.clone().cylinder()))?
+    let (radius, axis) = match wall.kind() {
+        .Cylinder { axis, radius, .. } => (radius, axis),
+        _ => fail Refused { reason: "the wall is not round" },
+    }
+    Found.new()
+        .value("normal", spot(need(try t.outward_at(up, cad.v3(-10.0, 3.0, 9.0)))?.vector()))
+        .value("wall-normal", spot(need(try t.outward_at(wall, cad.v3(2.0, 0.0, 1.0)))?.vector()))
+        .value("center", spot(up.center()))
+        .value("area", .Area(up.area()))
+        .value("projected", spot(need(try t.nearest_on(up, cad.v3(-10.0, 3.0, 9.0)))?))
+        .value("on-material", .Text(spot_name(t, up, cad.v3(-10.0, 3.0, 5.0))?))
+        .value("in-the-hole", .Text(spot_name(t, up, cad.v3(5.0, 0.0, 5.0))?))
+        .value("at-the-edge", .Text(spot_name(t, up, cad.v3(15.0, 3.0, 5.0))?))
+        .value("wall-axis", .Distance(axis.direction.vector().z.abs()))
+        .value("wall-axis-from-center", .Distance(axis.through.x))
+        .value("wall-radius", .Distance(radius))
+        .value("outer-length", .Length(need(try t.outer_outline_of(up))?.length()))
+        .value("all-walks", many(every(need(try t.outlines_of(up))?)))
+        .value("inner-walks", many(every(need(try t.holes_of(up))?)))
+}
+
+/// The top of the plate pulled up again, once with its hole and once without
+fn profile_of_a_face() -> Found fails { Refused } {
+    let t = looked(plate()?)?
+    let up = need(try t.find_face(cad.face_finder().facing(cad.Z_AXIS)))?
+    let (whole, plane) = need(try t.profile_of(up))?
+    let (filled, _) = need(try t.profile_of(up, false))?
+    Found.new()
+        .part("with-hole", moved(need(try cad.extrude(whole, 2.0))?, cad.Affine.onto(plane))?)?
+        .part("filled", moved(need(try cad.extrude(filled, 2.0))?, cad.Affine.onto(plane))?)?
+}
+
+fn curvature() -> Found fails { Refused } {
+    let t = looked(plate()?)?
+    let ball = looked(need(try cad.sphere(5.0))?)?
+    let wall = need(try t.find_face(cad.face_finder().cylinder()))?
+    let up = need(try t.find_face(cad.face_finder().facing(cad.Z_AXIS)))?
+    let bore = need(try t.curvature_at(wall, cad.v3(2.0, 0.0, 0.0)))?
+    let round = need(try ball.curvature_at(ball.faces()[0], cad.v3(1.0, 2.0, 9.0)))?
+    let flat = need(try t.curvature_at(up, cad.ORIGIN))?
+    Found.new()
+        .value("wall-mean", .Distance(bore.mean().abs())).value("wall-gaussian", .Distance(bore.gaussian()))
+        .value("ball-mean", .Distance(round.mean().abs())).value("ball-gaussian", .Distance(round.gaussian()))
+        .value("flat-mean", .Distance(flat.mean()))
+}
+
+fn mass_properties() -> Found fails { Refused } {
+    let part = upright()?
+    let p = part.volume_props()
+    let skin = part.surface_props()
+    let wires = need(try looked(part)?.linear_props())?
+    let both = need(try cad.parts_volume_props([part, shifted(part, 0.0, 0.0, 7.0)?]))?
+    Found.new()
+        .value("volume", .Volume(p.volume)).value("center", spot(p.center))
+        .value("area", .Area(skin.area)).value("skin-center", spot(skin.center))
+        .value("edge-length", .Length(wires.length)).value("edge-center", spot(wires.center))
+        .value("pair-volume", .Volume(both.volume)).value("pair-center", spot(both.center))
+}
+
+fn main_box() -> Found fails { Refused } {
+    let bar = moved(block(3.0, 40.0, 9.0)?, cad.Affine.turn_z(30.0).then(cad.Affine.turn_x(20.0)).then(cad.Affine.shift(cad.v3(1.0, 2.0, 3.0))))?
+    let b = bar.main_box()
+    let along = b.axes[0].vector()
+    Found.new()
+        .value("size", spot(b.size)).value("center", spot(b.center))
+        .value("long-axis", spot(if along.y < 0.0 { along.times(-1.0) } else { along }))
+}
+
+fn nearest_points() -> Found fails { Refused } {
+    let part = upright()?
+    let tip = shifted(moved(block(2.0, 2.0, 2.0)?, cad.Affine.turn_x(45.0).then(cad.Affine.turn_y(30.0)))?, 9.0, 0.5, 1.0)?
+    let query = cad.DistanceQuery.new(part)
+    let c = query.between(tip)
+    let far = cad.closest_points(part, shifted(tip, 5.0, 0.0, 0.0)?)
+    Found.new()
+        .value("gap", .Distance(c.distance)).value("across", .Distance(c.first.minus(c.second).len()))
+        .value("on-the-tip", spot(c.second)).value("farther", .Distance(far.distance))
+        .value("same-again", .Distance(cad.closest_points(part, tip).distance))
+}
+
+fn clash_names(parts: [cad.Solid], clearance: f64) -> str fails { Refused } {
+    let all: Vec<cad.Clash> = every(need(try cad.interferences(parts, clearance))?)
+    let names = ""
+    for c in all { names = if names == "" { "${c.first}-${c.second}" } else { "$names ${c.first}-${c.second}" } }
+    names
+}
+fn clashes() -> Found fails { Refused } {
+    let part = block(4.0, 4.0, 4.0)?
+    let parts = [part, shifted(part, 3.0, 2.0, 1.0)?, shifted(part, 0.0, 0.0, 4.0)?, shifted(part, 0.0, -4.1, 0.0)?]
+    Found.new().value("touching", .Text(clash_names(parts, 0.0)?)).value("within-a-tenth", .Text(clash_names(parts, 0.11)?))
+}
+
+/// Two parts in one solid, one of them hollow
+fn bodies_and_surfaces() -> Found fails { Refused } {
+    let hollow = need(try cad.cut(block(6.0, 6.0, 6.0)?, block(4.0, 4.0, 4.0)?))?
+    let both = need(try cad.union(hollow, shifted(block(1.0, 2.0, 3.0)?, 9.0, 0.0, 0.0)?))?
+    let bodies = both.bodies()
+    let first = if bodies[0].volume() > bodies[1].volume() { 0 } else { 1 }
+    let sum = need(try both.describe())?
+    Found.new()
+        .value("bodies", .Count(whole_count(bodies.len()))).value("surfaces", .Count(whole_count(both.surfaces().len())))
+        .value("faces", .Count(whole_count(sum.faces))).value("edges", .Count(whole_count(sum.edges))).value("corners", .Count(whole_count(sum.corners)))
+        .value("crosses-itself", .Flag(sum.crosses_itself)).value("walks", .Count(whole_count(sum.loops)))
+        .value("bounds", .Bounds([sum.bounds.low.x, sum.bounds.low.y, sum.bounds.low.z, sum.bounds.high.x, sum.bounds.high.y, sum.bounds.high.z]))
+        .part("hollow", bodies[first])?.part("small", bodies[1 - first])?
+}
+
+/// The drilled block with loose triangles, a turned face, a missing one and a doubled one
+fn broken_mesh_repaired() -> Found fails { Refused } {
+    let whole = drilled()?
+    let places: Vec<[cad.V3; 3]> = []
+    let mesh = whole.to_mesh()
+    let (points, corners) = (mesh.points(), mesh.corners())
+    for t in 0..mesh.triangle_count() {
+        let (a, b, c) = (points[corners[3 * t]], points[corners[3 * t + 1]], points[corners[3 * t + 2]])
+        if t == 7 { continue }
+        places.push(if t % 5 == 0 { [a, c, b] } else { [a, b, c] })
+        if t == 11 { places.push([a, b, c]) }
+    }
+    let fixed = need(try need(try cad.Mesh.from_places(places))?.repair())?
+    if fixed.report.is_unchanged() || fixed.report.holes.len() != 1 { fail Refused { reason: "the report hides a change" } }
+    Found.new().part("repaired", fixed.solid)?
+}
+
+/// Every triangle of a block split in three
+fn simplified() -> Found fails { Refused } {
+    let whole = drilled()?
+    let mesh = whole.to_mesh()
+    let (points, corners) = (mesh.points(), mesh.corners())
+    let places: Vec<[cad.V3; 3]> = []
+    for t in 0..mesh.triangle_count() {
+        let (a, b, c) = (points[corners[3 * t]], points[corners[3 * t + 1]], points[corners[3 * t + 2]])
+        let m = a.plus(b).plus(c).times(1.0 / 3.0)
+        for x in [[a, b, m], [b, c, m], [c, a, m]] { places.push(x) }
+    }
+    let plain = need(try need(try need(try cad.Mesh.from_places(places))?.to_solid())?.simplified())?
+    if plain.triangle_count() > mesh.triangle_count() { fail Refused { reason: "flat faces were not joined" } }
+    Found.new().value("faces", many(looked(plain)?.faces().to_vec())).part("plain", plain)?
+}
+
+fn count_corners(l: cad.Loop, f: cad.CornerFinder) -> Measured fails { Refused } { .Count(whole_count(need(try l.find_corners(f))?.count())) }
+fn sketch_corners() -> Found fails { Refused } {
+    let corners = [cad.v2(0.0, 0.0), cad.v2(4.0, 0.0), cad.v2(4.0, 1.0), cad.v2(1.0, 1.0), cad.v2(0.0, 3.0)]
+    let l = need(try cad.Loop.polygon(corners))?
+    let find = cad.corner_finder()
+    Found.new()
+        .value("right", count_corners(l, find.clone().with_angle(90.0))?)
+        .value("at", count_corners(l, find.clone().at(cad.v2(4.0, 1.0)))?)
+        .value("at-distance", count_corners(l, find.clone().at_distance(3.0))?)
+        .value("near-another", count_corners(l, find.clone().at_distance(1.0, cad.v2(0.0, 1.0)))?)
+        .value("within", count_corners(l, find.clone().within(cad.v2(-1.0, -1.0), cad.v2(1.0, 1.0)))?)
+        .value("listed", count_corners(l, find.clone().among([cad.v2(0.0, 0.0), cad.v2(9.0, 9.0)]))?)
+        .value("not-right", count_corners(l, find.clone().not(find.clone().with_angle(90.0)))?)
+        .value("either", count_corners(l, find.clone().any_of([find.clone().at(cad.v2(0.0, 0.0)), find.clone().at_distance(3.0)]))?)
+        .value("right-of-two", .Count(whole_count(need(try l.find_corners_where(find.clone(), { c => c.at().x > 2.0 }))?.count())))
+}
+
+fn shown(c: Option<cad.Color>) -> str { if c is .Some(x) { x.to_hex() } else { "none" } }
+fn colors_and_tags() -> Found fails { Refused } {
+    let red = need(try cad.Color.hex("#ff0000"))?
+    let blue = need(try cad.Color.hex("#0000ff"))?
+    let s = block(4.0, 4.0, 4.0)?
+    let t = looked(s)?
+    let up = need(try t.find_face(cad.face_finder().facing(cad.Z_AXIS)))?
+    let side = need(try t.find_face(cad.face_finder().facing(cad.X_AXIS)))?
+    let base = need(try s.painted().with_color(blue).with_face_color(up.chosen(), red))?
+    let own = need(try base.face_color(side))?
+    let named = need(try need(try base.with_tag(up.chosen(), "lid"))?.with_tag_note("lid", "layer", "top"))?
+    let tagged = need(try named.faces_tagged("lid"))?
+    // the color stays with the face after a cut through it
+    let drill = shifted(rod(1.0, 9.0)?, 0.0, 0.0, -4.5)?
+    let bored = need(try named.cut(drill.painted()))?
+    let after = need(try looked(bored.solid())?.find_face(cad.face_finder().facing(cad.Z_AXIS)))?
+    Found.new()
+        .value("up", .Text(shown(need(try named.face_color(up))?))).value("side", .Text(shown(if own is .Some(_) { own } else { named.color() })))
+        .value("whole", .Text(shown(named.color())))
+        .value("tagged", .Count(whole_count(need(try tagged.triangles_on(s))?.len() / 2)))
+        .value("note", .Text(named.tag_note("lid", "layer") ?? "none"))
+        .value("up-after-a-cut", .Text(shown(need(try bored.face_color(after))?)))
+}
+
+fn two_faces_match() -> Found fails { Refused } {
+    need(try looked(plate()?)?.find_face(cad.face_finder().in_direction(cad.X_AXIS)))?
+    Found.new()
+}
+fn no_edge_matches() -> Found fails { Refused } {
+    need(try looked(plate()?)?.find_edge(cad.edge_finder().with_length(77.0)))?
+    Found.new()
+}
+fn color_without_digits() -> Found fails { Refused } {
+    need(try cad.Color.hex("#nothex"))?
+    Found.new()
+}
+/// A box without its lid
+fn open_surface_as_a_solid() -> Found fails { Refused } {
+    let mesh = block(4.0, 4.0, 4.0)?.to_mesh()
+    let (points, corners) = (mesh.points(), mesh.corners())
+    let places: Vec<[cad.V3; 3]> = []
+    for t in 0..mesh.triangle_count() {
+        let (a, b, c) = (points[corners[3 * t]], points[corners[3 * t + 1]], points[corners[3 * t + 2]])
+        if !(a.z > 1.0 && b.z > 1.0 && c.z > 1.0) { places.push([a, b, c]) }
+    }
+    one(need(try need(try cad.Mesh.from_places(places))?.to_solid())?)?
+}
+fn nothing_to_weigh() -> Found fails { Refused } {
+    need(try cad.parts_volume_props([]))?
+    Found.new()
+}
+
+fn copies() -> Found fails { Refused } {
+    let part = drilled()?
+    let copy = part.clone()
+    Found.new()
+        .value("itself", .Flag(part.is_same(part))).value("moved", .Flag(part.is_same(shifted(part, 1.0, 0.0, 0.0)?)))
+        .value("other", .Flag(part.is_same(plate()?)))
+        .part("copy", copy)?
 }

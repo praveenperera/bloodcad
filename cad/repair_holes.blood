@@ -1,0 +1,192 @@
+namespace cad
+
+/// Most corners of a hole that does not lie in one plane
+const HOLE_CORNERS: u64 = 200
+
+/// An open border. The points run so that a cover over the hole has them counterclockwise from outside
+struct HoleRim { ids: Vec<u64>, turn: V3, box: Bounds }
+
+/// Closes every hole, or fails without having closed any of the wide ones
+fn RepairBench.fill_holes(mut b: RepairBench, widest: f64) fails { InspectError } {
+    let rims = b.hole_rims()?
+    for r in rims { if !(r.box.size().len() <= widest * 1.000001) { fail .HoleTooLarge } }
+    let done: Vec<bool> = Vec.filled(rims.len(), false)
+    let order: Vec<(f64, u64)> = [(-rims[i].turn.len(), i) for i in 0..rims.len()]
+    order.sort_by { x, y => by_key(x, y) }
+    for o in order {
+        if done[o.1] { continue }
+        done[o.1] = true
+        let rim = rims[o.1].clone()
+        let normal = rim.turn.unit()
+        let level = b.points[rim.ids[0]].dot(normal)
+        let flat = normal.len() > 0.0 && rim.ids.all { i => (b.points[i].dot(normal) - level).abs() <= FACE_FLAT }
+        let before_corners = b.corners.len()
+        if flat {
+            // a missing ring has a second border inside the first, and the cover must leave that open
+            let loops: Vec<Vec<u64>> = [rim.ids.clone()]
+            let within: Vec<u64> = []
+            for i in 0..rims.len() {
+                if i == o.1 { continue }
+                let level_too = rims[i].ids.all { k => (b.points[k].dot(normal) - level).abs() <= FACE_FLAT }
+                if level_too && b.rim_surrounds(rim.ids, normal, rims[i].ids) { within.push(i) }
+            }
+            for i in within {
+                if done[i] || rims[i].turn.dot(normal) >= 0.0 { continue }
+                // a rim farther in belongs to the next ring
+                if within.any({ k => k != i && b.rim_surrounds(rims[k].ids, normal, rims[i].ids) }) { continue }
+                done[i] = true
+                loops.push(rims[i].ids.clone())
+            }
+            b.cover_flat(loops, normal)
+        } else {
+            if rim.ids.len() > HOLE_CORNERS { fail .HoleTooLarge }
+            b.cover_bent(rim.ids)
+        }
+        let area: f64 = 0.0
+        for t in (before_corners / 3)..(b.corners.len() / 3) {
+            area += b.at(3 * t + 1).minus(b.at(3 * t)).cross(b.at(3 * t + 2).minus(b.at(3 * t))).len() / 2.0
+        }
+        b.report.holes.push(FilledHole { center: rim.box.center(), width: rim.box.size().len(), area })
+    }
+}
+
+/// Follows the open sides around each hole
+fn RepairBench.hole_rims(b: RepairBench) -> Vec<HoleRim> fails { InspectError } {
+    let partner = b.partners()?
+    let rims: Vec<HoleRim> = []
+    let seen: Vec<bool> = Vec.filled(b.corners.len(), false)
+    for start in 0..b.corners.len() {
+        if seen[start] || partner[start] is .Some(_) { continue }
+        let ids: Vec<u64> = []
+        let h = start
+        loop {
+            seen[h] = true
+            // the cover runs along the open side the other way
+            ids.push(b.corners[after(h)])
+            // turning around the start of the side through the triangles leads to the open side before it
+            let k = before(h)
+            loop {
+                let .Some(g) = partner[k] else { break }
+                k = before(g)
+            }
+            h = k
+            if h == start { break }
+            if seen[h] { fail .BranchingEdge }
+        }
+        for ids in simple_loops(ids) { rims.push(b.rim_of(ids)?) }
+    }
+    rims
+}
+
+fn RepairBench.rim_of(b: RepairBench, ids: [u64]) -> HoleRim fails { InspectError } {
+    // two sides between the same points have no area to cover
+    if ids.len() < 3 { fail .BranchingEdge }
+    let turn = ORIGIN
+    let o = b.points[ids[0]]
+    for i in 0..ids.len() { turn = turn.plus(b.points[ids[i]].minus(o).cross(b.points[ids[(i + 1) % ids.len()]].minus(o))) }
+    let places = [b.points[i] for i in ids]
+    HoleRim { ids: ids.to_vec(), turn, box: Bounds.of(places) }
+}
+
+/// Cuts a walk where it comes back to a point, as between two holes that share a corner
+fn simple_loops(walk: [u64]) -> Vec<Vec<u64>> {
+    let out: Vec<Vec<u64>> = []
+    let open: Vec<u64> = []
+    let at: Map<u64, u64> = Map.new()
+    for id in walk {
+        if at.lookup(id) is .Some(from) {
+            let mine = [open[i] for i in from..open.len()]
+            for i in mine { at.remove(i) }
+            open.truncate(from)
+            out.push(mine)
+        }
+        at.insert(id, open.len())
+        open.push(id)
+    }
+    out.push(open)
+    out
+}
+
+/// Whether a rim lies inside another one in the same plane. They may share points, but do not cross
+fn RepairBench.rim_surrounds(b: RepairBench, ids: [u64], normal: V3, inner: [u64]) -> bool {
+    // the middle of a side is off the other rim, unless both run along it
+    let shared: Set<u64> = Set.new()
+    for i in ids { shared.insert(i) }
+    let q = drop_axis(b.points[inner[0]].plus(b.points[inner[1]]).times(0.5), normal)
+    for i in inner {
+        if !shared.contains(i) {
+            q = drop_axis(b.points[i], normal)
+            break
+        }
+    }
+    let inside = false
+    for i in 0..ids.len() {
+        let x = drop_axis(b.points[ids[i]], normal)
+        let y = drop_axis(b.points[ids[(i + 1) % ids.len()]], normal)
+        if (x.y > q.y) != (y.y > q.y) && q.x < x.x + (y.x - x.x) * (q.y - x.y) / (y.y - x.y) { inside = !inside }
+    }
+    inside
+}
+
+fn RepairBench.cover_flat(mut b: RepairBench, loops: [Vec<u64>], normal: V3) {
+    let clipper = Clipper.new()
+    let heads: Vec<u64> = []
+    for ids in loops {
+        let head = clipper.nodes.len()
+        heads.push(head)
+        for i in 0..ids.len() {
+            clipper.add(drop_axis(b.points[ids[i]], normal), ids[i], .Edge(2 * (head + i)), head + (i + 1) % ids.len())
+        }
+    }
+    clipper.next_edge = clipper.nodes.len()
+    for h in heads { clipper.close_loop(h) }
+    let weave = Weave.new()
+    clipper.clip(mut weave)
+    for c in weave.corners { b.corners.push(c) }
+}
+
+/// A triangle of a cover that is lower than this counts as flat, in mm. Coordinates in a file keep about
+/// 0.00002 mm at the edge of a large part
+const FLAT_COVER: f64 = 1e-4
+
+/// Covers a bent rim with the fewest flat triangles, and among those covers with the least area
+fn RepairBench.cover_bent(mut b: RepairBench, ids: [u64]) {
+    let n = ids.len()
+    // cost[i * n + k] is the least area of a cover over corners i to k, flat counts its flat triangles, and
+    // split is the corner it uses
+    let cost: Vec<f64> = Vec.filled(n * n, 0.0)
+    let flat: Vec<u64> = Vec.filled(n * n, 0u64)
+    let split: Vec<u64> = Vec.filled(n * n, 0u64)
+    for span in 2..n {
+        for i in 0..(n - span) {
+            let k = i + span
+            let best: f64 = std.f64.INFINITY
+            let fewest = n
+            let p = b.points[ids[i]]
+            let q = b.points[ids[k]]
+            for j in (i + 1)..k {
+                let r = b.points[ids[j]]
+                let area = r.minus(p).cross(q.minus(p)).len()
+                let longest = q.minus(p).len().max(r.minus(p).len()).max(q.minus(r).len())
+                // without the free ride for three points in a line, which no file can hold
+                let low = flat[i * n + j] + flat[j * n + k] + if area <= FLAT_COVER * longest { 1u64 } else { 0 }
+                let total = cost[i * n + j] + cost[j * n + k] + area
+                if low < fewest || low == fewest && total < best {
+                    best = total
+                    fewest = low
+                    split[i * n + k] = j
+                }
+            }
+            cost[i * n + k] = best
+            flat[i * n + k] = fewest
+        }
+    }
+    let open: Vec<(u64, u64)> = [(0u64, n - 1)]
+    while open.try_pop() is .Some(s) {
+        if s.1 < s.0 + 2 { continue }
+        let j = split[s.0 * n + s.1]
+        for c in [ids[s.0], ids[j], ids[s.1]] { b.corners.push(c) }
+        open.push((s.0, j))
+        open.push((j, s.1))
+    }
+}

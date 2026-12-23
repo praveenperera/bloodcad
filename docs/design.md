@@ -65,13 +65,13 @@ other or fold back, and fail with `Tangled`. The search is not a proof.
 [kernel.md](kernel.md) says what it misses. A new operation that can bend a
 surface through itself has to call `Solid.is_tangled` before it returns.
 
-A reader of a file returns a `Mesh`, repairs work on a `Mesh`, and `Mesh.to_solid`
-and `Mesh.to_solids` are the only ways from there to a `Solid`. The first
-makes one solid. The second splits a file into its bodies, each with its
-cavities, and also refuses walls of no thickness. It has a search for crossings of
-its own, because 32-bit files get coarser far from the origin. Several parts are a
-list of solids. There is no solid that holds parts nobody compared, and `fit`
-tells whether two solids overlap.
+A reader of a file returns a `Mesh`. `Mesh.to_solid`, `Mesh.to_solids` and
+`Mesh.repair` are the only ways from there to a `Solid`. The first makes one solid and
+changes nothing. `Mesh.repair` reports every change. `Mesh.to_solids` splits a file
+into its bodies, each with its cavities, and also refuses walls of no thickness. It
+has a search for crossings of its own, because 32-bit files get coarser far from the
+origin. Several parts are a list of solids. There is no solid that holds parts
+nobody compared, and `fit` tells whether two solids overlap.
 
 A selection carries a digest of the solid it was made on. An operation reads it
 with `sides_on(solid)` or `triangles_on(solid)`, which refuses every other solid
@@ -151,7 +151,8 @@ and an edge could be named by its two faces. Sweeps would hand out the first
 numbers, such as "side 3 of the outline" or "lid". The open questions are:
 
 - Cleaning after a Boolean merges triangles. It would have to stop at a change
-  of number, which leaves more triangles on flush faces.
+  of number, which leaves more triangles on flush faces. `combine_marked`
+  does so for colors
 - A face can be split or vanish. A lookup by name then finds several faces or
   none, and must fail when the caller asked for one.
 - The digest in a selection would give way to these numbers.

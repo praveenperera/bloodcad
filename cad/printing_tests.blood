@@ -12,3 +12,69 @@ test "bed contact and overhang of a table and a wedge" {
     assert near(wedge.overhang(70.0)?, 2.0 * 12.0f64.sqrt(), 1e-9)
     for bad in [-1.0f64, 400.0, std.f64.NAN] { assert (try wedge.overhang(bad)).err() == .Some(ShapeError.BadAngle) }
 }
+
+test "bed fit with and without a turn" {
+    let room = PrintRoom { width: 100.0, depth: 80.0, height: 50.0 }
+    assert box(100.0, 80.0, 50.0)?.bed_fit(room)? is .Fits
+    assert box(98.0, 80.0, 50.0)?.bed_fit(room, 2.0)? is .TooWide
+    let .FitsTurned(quarter) = box(70.0, 95.0, 5.0)?.bed_fit(room)? else { assert false; return }
+    assert quarter == 90.0
+    // a stick of 120 mm only fits across the bed, and the turned part really does
+    let stick = box(120.0, 2.0, 1.0)?
+    let .FitsTurned(across) = stick.bed_fit(room)? else { assert false; return }
+    let size = stick.moved(Affine.turn_z(across))?.bounds().size()
+    assert size.x <= 100.0 + 1e-6 && size.y <= 80.0 + 1e-6 && across > 0.0
+    assert box(130.0, 2.0, 1.0)?.bed_fit(room)? is .TooWide
+    let .TooTall(by) = box(10.0, 10.0, 60.0)?.bed_fit(room)? else { assert false; return }
+    assert near(by, 10.0, 1e-9)
+    for bad in [0.0f64, -5.0, std.f64.NAN] {
+        assert (try stick.bed_fit(PrintRoom { width: bad, ..room })).err() == .Some(InspectError.BadNumber)
+    }
+    assert (try stick.bed_fit(room, -1.0)).err() == .Some(InspectError.BadNumber)
+}
+
+test "sections and the first layer" {
+    let ball = sphere(10.0, .{ at: v3(0.0, 0.0, 10.0), tolerance: Tolerance.new(0.001, 2.0)? })?
+    assert ball.bed_contact() == 0.0
+    // a circle of radius sqrt(2 r h - h2)
+    assert near(ball.first_layer_area()?, std.f64.PI * (2.0 - 0.01), 0.05)
+    assert near(ball.section_area(10.0)?, std.f64.PI * 100.0, 0.3) && ball.section_area(20.5)? == 0.0
+    let pipe = cut(cylinder(5.0, 8.0)?, box(4.0, 4.0, 20.0, .Center(ORIGIN))?)?
+    assert near(pipe.section_area(4.0)?, pipe.bed_contact(), 1e-9)
+    let far = box(3.0, 4.0, 5.0, .Corner(v3(900.0, -900.0, 0.0)))?
+    assert near(far.first_layer_area()?, 12.0, 1e-9) && near(far.section_area(0.0)?, 12.0, 1e-9)
+    for bad in [0.0f64, std.f64.NAN] { assert (try far.first_layer_area(bad)).err() == .Some(InspectError.BadNumber) }
+}
+
+test "bodies come apart with their cavities" {
+    let hollow = cut(cube(6.0, 0.0, 0.0, 0.0)?, cube(4.0, 0.0, 0.0, 0.0)?)?
+    let nested = union(union(hollow, cube(2.0, 0.0, 0.0, 0.0)?)?, cube(1.0, 9.0, 0.0, 0.0)?)?
+    let bodies = nested.bodies()
+    let volumes = [b.volume() for b in bodies]
+    volumes.sort_by { a, b => if a < b { Ordering.Less } else { Ordering.Greater } }
+    assert volumes.len() == 3 && near(volumes[0], 1.0, 1e-9) && near(volumes[1], 8.0, 1e-9) && near(volumes[2], 152.0, 1e-9)
+    for b in bodies { assert sound(b) }
+    assert cube(1.0, 0.0, 0.0, 0.0)?.bodies().len() == 1
+}
+
+test "print problems of a good part and a bad one" {
+    let block = box(40.0, 30.0, 10.0)?
+    assert block.print_problems()?.len() == 0
+    let lid = union(union(box(40.0, 30.0, 0.4)?, box(1.0, 1.0, 9.0)?)?, box(20.0, 20.0, 2.0, .Corner(v3(-8.0, 0.0, 9.0)))?)?
+    let bad = union(lid, cube(2.0, 60.0, 0.0, 5.0)?)?.moved(Affine.shift(v3(0.0, 0.0, 0.15)))?
+    let seen = [false, false, false, false, false, false]
+    for p in bad.print_problems(.{ room: PrintRoom { width: 60.0, depth: 60.0, height: 60.0 } })? {
+        match p {
+            .DoesNotFit(_) => { seen[0] = true }
+            .OffTheBed(by) => { seen[1] = near(by, 0.15, 1e-9) }
+            .SmallFirstLayer(area) => { seen[2] = area == 0.0 }
+            .NeedsSupport(area) => { seen[3] = area > 1000.0 }
+            .ThinWall(span) => { seen[4] = near(span.size, 0.4, 1e-6) }
+            .SeparateBodies(count) => { seen[5] = count == 2 }
+            _ => { assert false }
+        }
+    }
+    assert seen == [true, true, true, true, true, true]
+    assert (try block.print_problems(.{ least_wall: -1.0 })).err() == .Some(InspectError.BadNumber)
+    assert (try block.print_problems(.{ overhang: 100.0 })).err() == .Some(InspectError.BadNumber)
+}

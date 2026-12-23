@@ -108,6 +108,14 @@ fn cut_edges(s: Solid, kept: Kept, hits: [Hit], hit_vertex: [u64], sign: i64, ro
 }
 
 fn combine(p: Solid, q: Solid, op: Operation) -> Solid fails { ShapeError } {
+    let Marked { solid, .. } = combine_marked(p, q, op, [], [])?
+    solid
+}
+
+/// Like `combine`, and passes on a number for every triangle, such as its color
+///
+/// `marks_p` and `marks_q` have one number per triangle of their solid, or are both empty
+fn combine_marked(p: Solid, q: Solid, op: Operation, marks_p: [u64], marks_q: [u64]) -> Marked fails { ShapeError } {
     let a = p.bounds()
     let b = q.bounds()
     let whole = a.join(b)
@@ -147,16 +155,21 @@ fn combine(p: Solid, q: Solid, op: Operation) -> Solid fails { ShapeError } {
     let clipper = Clipper.new()
     clipper.next_edge = seams.len()
     let sides = FaceSides.new(seams, faces)
+    let marks: Vec<u64> = []
     for f in 0..faces {
         let normal = if f < faces_p { p.normal(f) } else {
             let n = q.normal(f - faces_p)
             if op == .Cut { n.times(-1.0) } else { n }
         }
         sides.fill(f, seams, points, normal, mut clipper, mut weave)
+        if marks_p.len() > 0 {
+            let mark = if f < faces_p { marks_p[f] } else { marks_q[f - faces_p] }
+            while marks.len() < weave.corners.len() / 3 { marks.push(mark) }
+        }
     }
     let .Some(raw) = weave.finish(points) else { fail .Nothing }
-    let .Some(clean) = raw.cleaned() else { fail .Nothing }
-    if clean.is_tangled() { fail .Tangled }
+    let .Some(clean) = raw.cleaned(marks) else { fail .Nothing }
+    if clean.solid.is_tangled() { fail .Tangled }
     clean
 }
 

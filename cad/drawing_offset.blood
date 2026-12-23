@@ -31,7 +31,7 @@ pub fn Drawing.offset(d: Drawing, distance: f64, join: CornerJoin = .Round) -> D
 }
 
 /// One edge with the shifted end points of its band
-struct Edge { curve: Curve, shifted: Option<Curve>, center: V2, p: V2, q: V2 }
+struct OffsetEdge { curve: Curve, shifted: Option<Curve>, center: V2, p: V2, q: V2 }
 
 /// Adds the edges as the first operand and a band of width `w` beside them as the second
 ///
@@ -39,7 +39,7 @@ struct Edge { curve: Curve, shifted: Option<Curve>, center: V2, p: V2, q: V2 }
 /// each with its inside on the left. Sides that two of them share cancel out and are left away
 fn band_strands(edges: [Curve], w: f64, side: f64, join: CornerJoin, mut out: Vec<Strand>) {
     let into: i64 = if side > 0.0 { 1 } else { -1 }
-    let all: Vec<Edge> = []
+    let all: Vec<OffsetEdge> = []
     for c in edges {
         let p = c.from_point().plus(c.heading(0.0).left().times(side * w))
         let q = c.to_point().plus(c.heading(1.0).left().times(side * w))
@@ -55,7 +55,7 @@ fn band_strands(edges: [Curve], w: f64, side: f64, join: CornerJoin, mut out: Ve
                 .Some(Curve.Arc { from: p, to: q, center, u: u.times(wide / r), v: v.times(wide / r), start, sweep })
             }
         }
-        all.push(Edge { curve: c, shifted, center, p, q })
+        all.push(OffsetEdge { curve: c, shifted, center, p, q })
     }
     let n = all.len()
     for i in 0..n {

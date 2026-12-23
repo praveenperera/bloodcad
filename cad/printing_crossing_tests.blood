@@ -1,0 +1,41 @@
+namespace cad
+
+/// The triangles of two solids as one surface, whether they cross or not
+fn in_one(a: Solid, b: Solid) -> Solid fails { ShapeError } {
+    let points = a.points().to_vec()
+    for p in b.points() { points.push(p) }
+    let corners = a.corners().to_vec()
+    for c in b.corners() { corners.push(c + a.points().len()) }
+    Solid.from_triangles(move points, move corners)?
+}
+
+test "boxes with parallel sides cross when they share room, and only touch when they do not" {
+    let a = cube(2.0, 0.0, 0.0, 0.0)?
+    let slanted = Affine.turn_z(33.0).then(Affine.turn_x(21.0)).then(Affine.shift(v3(50.0, 7.0, 90.0)))
+    for (at, crosses) in [
+        (v3(1.0, 1.0, 1.0), true), (v3(1.0, 1.0, 0.0), true), (v3(1.0, 0.0, 0.0), true), (v3(0.5, 0.5, 0.0), true),
+        (v3(1.999, 0.0, 0.0), true),
+        (v3(2.0, 0.0, 0.0), false), (v3(2.0, 1.0, 0.0), false), (v3(2.0, 2.0, 0.0), false), (v3(2.0, 2.0, 1.0), false),
+        (v3(2.0, 2.0, 2.0), false), (v3(2.001, 0.0, 0.0), false),
+    ] {
+        let both = in_one(a, cube(2.0, at.x, at.y, at.z)?)?
+        assert (both.self_crossing() is .Some(_)) == crosses
+        // turned, no number is exact any more
+        assert (both.moved(slanted)?.self_crossing() is .Some(_)) == crosses
+    }
+}
+
+test "a cavity may touch the outside from within, and not pass through it" {
+    let block = cube(4.0, 0.0, 0.0, 0.0)?
+    for (x, crosses) in [(0.0f64, false), (1.0, false), (2.0, true)] {
+        let hole = cube(2.0, x, 0.0, 0.0)?
+        let corners = hole.corners().to_vec()
+        for t in 0..hole.triangle_count() { corners.swap(3 * t + 1, 3 * t + 2) }
+        let points = block.points().to_vec()
+        for p in hole.points() { points.push(p) }
+        let all = block.corners().to_vec()
+        for c in corners { all.push(c + block.points().len()) }
+        let s = Solid.from_triangles(move points, move all)?
+        assert (s.self_crossing() is .Some(_)) == crosses
+    }
+}
