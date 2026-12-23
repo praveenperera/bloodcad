@@ -153,6 +153,28 @@ test "sampled positions never come closer than the check says" {
     assert met >= 5 && passed >= 5
 }
 
+test "the first gap is that of parts that move against each other, where the drive starts" {
+    let bar = centered(10.0, 10.0, 4.0)?
+    let slide: PartMove = .Slide { along: X_AXIS, ratio: 1.0 }
+    let m = Motion.new(2.0, 8.0)?.with_part("bar", bar, [slide])?.with_part("rider", bar.moved(Affine.shift(v3(0.0, 11.0, 0.0)))?, [slide])?
+        .with_part("wall", bar.moved(Affine.shift(v3(30.0, 0.0, 0.0)))?, [])?
+    assert near(m.first_gap("bar", "wall")? ?? 0.0, 18.0, 1e-9) && near(m.first_gap("wall", "bar")? ?? 0.0, 18.0, 1e-9)
+    assert m.first_gap("bar", "rider")? == .None
+    let refused = try { m.first_gap("bar", "door")? == .None } catch { MotionError.NoSuchPart { name } => name == "door", _ => ? }
+    assert refused
+}
+
+test "round parts far apart are proven to stay so long before their smallest gap is known" {
+    let rough = Tolerance.new(0.1, 10.0)?
+    let ring = cut(cylinder(35.0, 12.0, .{ centered: true, tolerance: rough })?, cylinder(28.0, 20.0, .{ centered: true, tolerance: rough })?)?
+    let wheel = cylinder(12.0, 12.0, .{ centered: true, tolerance: rough })?
+    let m = Motion.new(0.0, 360.0)?.with_part("ring", ring, [])?.with_part("wheel", wheel, [MOTION_SPIN])?
+    m.effort = 200_000
+    m.check_clearance(2.0, 0.05)?
+    let told = try { m.check(0.05)? is .Clear { .. } } catch { MotionError.Unproven { .. } => false, _ => ? }
+    assert !told
+}
+
 test "parts that ride on another one are checked against it" {
     // the planet turns around its own pin while the carrier takes it around the sun
     let carrier: [PartMove; 1] = [.Turn { around: Axis {}, ratio: 1.0 }]

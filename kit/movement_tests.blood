@@ -112,6 +112,25 @@ fn passer(gap: f64, without_rest: bool) -> Design fails { Error, cad.ShapeError 
     design
 }
 
+test "the nearest place is found where parts first come from far away, and not between parts that move together" {
+    provide { std.tasks.PoolTasks } {
+        let design = Design.new(Printer.unmeasured())
+        let rail = design.part("rail", walls((-40.0, 40.0), (-10.0, 10.0), (0.0, 5.0))?)?
+        let post = design.part("post", walls((30.3, 40.0), (12.0, 20.0), (0.0, 20.0))?)?
+        // the lamp stays 0.05 mm above the tray, which ends 0.3 mm before the post
+        let tray = design.part("tray", walls((-30.0, 0.0), (-10.0, 20.0), (5.5, 10.0))?)?
+        let lamp = design.part("lamp", walls((-30.0, -20.0), (-10.0, 10.0), (10.05, 20.0))?)?
+        let push = design.movement("push", .Millimeters(0.0, 30.0))?
+        push.holds(rail)?
+        push.holds(post)?
+        for part in [tray, lamp] { push.moves(part, [.Slide { along: cad.X_AXIS, ratio: 1.0 }])? }
+        design.moves(push)?
+        let moving = of_kind(checks_of(design)?, .Movement)
+        assert moving.len() == 1 && moving[0].outcome == .Passed && moving[0].measured == .Some(0.3)
+        assert std.text.join(moving[0].parts, " ") == "post tray" && moving[0].text.starts_with("at 30.0 mm, ")
+    }
+}
+
 test "a movement can ask for a gap, and a part with nothing under it falls" {
     provide { std.tasks.PoolTasks } {
         let loose = checks_of(passer(0.25, false)?)?
