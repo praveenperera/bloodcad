@@ -116,6 +116,7 @@ fails { std.sys.IoError, StlError, std.Malformed, std.json.Bad } {
             let r = mesh.report()
             if !r.is_clean() { faults.push("$name is not a clean solid: ${r.troubles()}") }
             else {
+                if !several && r.pieces > 1 { std.sys.Stdio.write_out("$name: ${r.pieces} separate pieces\n")? }
                 if b.pieces is .Some(told) && told != r.pieces {
                     let why = if several || p.pieces.is_some() { "" } else { ", which leaving out `pieces` means" }
                     faults.push("$name has ${r.pieces} separate ${if r.pieces == 1 { "piece" } else { "pieces" }}, and parts.json lists $told$why")
@@ -133,7 +134,6 @@ fails { std.sys.IoError, StlError, std.Malformed, std.json.Bad } {
         }
         let solids: Vec<Solid> = [Solid.new(m.clone(), 0) for m in bodies]
         for pair in clashes(solids, SHARED) { faults.push("${p.id}.${files[pair.0].id} and ${p.id}.${files[pair.1].id} share material") }
-        if p.pieces is .Some(told) && told != 1 { std.sys.Stdio.write_out("${p.id}: $told separate pieces\n")? }
         if several { std.sys.Stdio.write_out("${p.id}: ${bodies.len()} bodies${if bodies.len() > 9 { "" } else { ", ${std.text.join([b.id.clone() for b in files], ", ")}" }}\n")? }
         meshes.push(bodies)
     }

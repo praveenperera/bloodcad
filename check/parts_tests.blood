@@ -195,8 +195,9 @@ test "a mesh has as many separate pieces as the list says, and 1 without a numbe
     ] {
         let got = said_alone(points, fields)?
         std.test.assert_eq("$what gave $got", got.contains(wanted) && got.contains("fault: ") == wanted.starts_with("fault: "), true)
-        // a mesh that is not closed has no number of pieces
-        if what == "open" { assert !got.contains("separate pieces, and") }
+        // the summary has the number in the file. A mesh that is not closed has none
+        assert got.contains("hinge: 2 separate pieces\n") == (what.starts_with("apart") || what == "corner")
+        if what == "open" { assert !got.contains("separate pieces") }
     }
 }
 
