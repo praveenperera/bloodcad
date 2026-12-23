@@ -176,7 +176,7 @@ fn BallShape.turned(b: BallShape) -> TurnedShape fails { DetailError } {
     let out = away.unit()
     TurnedShape {
         through: b.center, out, around: b.axis.v.cross(out), up: b.axis.v, radius: b.radius * away.len(),
-        line: [TurnedSpot { s: p.s - start, ..p } for p in line], bends: line_bends(line), own,
+        line: [TurnedSpot { s: p.s - start, ..p } for p in line], bends: line_bends(line), own, lap: .None,
         surface: .Sphere { center: b.center, radius: b.radius, hollow: b.side < 0.0 },
         turn: Affine2 { x: v2(b.side, 0.0), y: v2(0.0, b.side), origin: v2(0.0, 0.0) },
     }

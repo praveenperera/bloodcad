@@ -18,6 +18,7 @@ const BEHIND_WALL: f64 = 1.0
 /// with an `extrude` for a hole across a whole part
 pub fn Solid.pierced(s: Solid, drawing: [Profile], on: Skin, tolerance: Tolerance = Tolerance.standard()) -> Solid
 fails { DetailError, ShapeError } {
+    let on = on.fitting(drawing, tolerance)?
     let crest = on.sag + tolerance.chord + DETAIL_REACH
     // a shallow cut tells whether the whole drawing lies on the face. A flat face has no facets to get below, so
     // the cut stays above the other side of any sheet that can be printed

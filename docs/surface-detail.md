@@ -93,7 +93,9 @@ let rough = named.gripped(neck, .{ pattern: .Diamond(30.0), pitch: 2.5, depth: 0
 
 The drawing may run over the edge to the next face if both run around the same axis and go
 on into each other without a corner, as the two curves of this vase do. The raised or
-engraved face then has no single shape, and is `Free`.
+engraved face then has no single shape, and is `Free`. A drawing on a cylinder goes on over
+its smooth neighbors too, and so does a grip on any round face. On a cone and a ball a drawing
+bends in its own way, so it has to stay on that face.
 
 ## Free shapes
 
@@ -135,7 +137,8 @@ straight lines between the points of the part.
 
 `Path.on_skin` and `Loop.on_skin` lay a path on the surface as a wire, for a rib or a
 groove along it. A slanted line around a cylinder becomes a helix, also for many turns.
-`Skin.place` gives a single point, also at a height over the surface:
+`Skin.place` gives a single point, also at a height over the surface. A path that runs over the
+end of the surface goes on straight:
 
 ```blood
 let rod = cad.cylinder(10.0, 30.0)?
@@ -172,7 +175,7 @@ let grip = knob.gripped(side, .{ pattern: .Diamond(30.0), pitch: 2.0, depth: 0.6
 - On a ball the grooves run around the axis that the skin points along.
 - `length` is the whole band, with the place in its middle. At each end the grooves
   get shallower and narrower over 1 mm, or over the length in `.RunOut(3.0)`.
-- With `high: .Open`, the grooves run through the upper end of the part. Make the band
+- With `high: .Open`, the grooves run straight through the upper end of the part. Make the band
   reach a little past it. `low` is the other end.
 - Nothing stands out, so the part still fits where it did. The crests lie about
   0.03 mm below the old surface. `Grip.crest` tells how far.

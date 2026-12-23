@@ -196,10 +196,14 @@ fn GripNet.new(o: GripOptions, grooves: u64, least: u64, radius: f64, step: f64,
 /// checked for holes and steps below it
 pub fn Solid.gripped(s: Solid, on: Skin, options: GripOptions, tolerance: Tolerance = Tolerance.standard()) -> Grip
 fails { DetailError, ShapeError } {
-    let shape = on.turning()?
-    let (radius, turn) = (shape.radius, shape.turn)
+    let place = on.turning()?
+    let (radius, turn) = (place.radius, place.turn)
     if turn.y.x.abs() > 1e-9 { fail .NoDirection }
     let o = options.checked(turn.y.y < 0.0)?
+    // an open end leaves the part and does not follow the next face
+    let on = on.reaching(if o.low is .Open { 0.0 } else { -0.5 * o.length }, if o.high is .Open { 0.0 } else { 0.5 * o.length })
+    let shape = on.turning()?
+    if shape.lap is .Some(lap) && !(o.length < lap) { fail .BadBand }
     let crest = on.sag + tolerance.chord + DETAIL_REACH
     if !(o.depth > crest + SPECK) { fail .BadDepth }
     let count = std.f64.round(std.f64.TAU * radius / o.pitch)

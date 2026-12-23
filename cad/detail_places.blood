@@ -17,7 +17,8 @@ fn SkinShape.over(k: SkinShape, p: V2, height: f64) -> V3 {
 /// The path as a wire on the skin, which bends with the surface as a drawing does
 ///
 /// A straight line along a cylinder becomes a straight line, across it a circle, and between them a helix,
-/// also for more than one turn. The curves keep to 0.00002 mm of the surface
+/// also for more than one turn. The curves keep to 0.00002 mm of the surface. Beyond the end of the surface they go on
+/// straight, as a cylinder would, and so do those that leave the last smooth neighbor of a bulging face
 pub fn Path.on_skin(p: Path, skin: Skin) -> Wire fails { DetailError, ShapeError } {
     if p.curves.len() == 0 { fail ShapeError.Degenerate }
     skin.wire(p.curves)?
