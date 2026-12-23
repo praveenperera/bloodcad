@@ -30,6 +30,7 @@ fn mechanisms() -> Report {
     r.case("mated-faces", try mated_faces())
     r.case("mated-pin", try mated_pin())
     r.case("mated-edges", try mated_edges())
+    r.case("mated-picks", try mated_picks())
     r.case("mated-points", try mated_points())
     r.case("mated-angle", try mated_angle())
     r.case("mated-chain", try mated_chain())
@@ -289,6 +290,31 @@ fn mated_edges() -> Found fails { Refused } {
     let bush = line(cad.v3(4.0, 6.0, 1.0), 1.0, 2.0, 2.0)?
     let edge = line(cad.v3(1.0, 1.0, 1.0), 1.0, 0.0, 0.0)?
     wedge_at(Found.new(), "spaced", mated(.Distance { pair: .AxisAxis { stays: bush, moves: edge }, gap: 3.0 })?)?
+}
+fn picked_faces(s: cad.Solid, f: cad.ChosenFaces) -> cad.MateGeometry fails { Refused } {
+    try { s.mate_faces(f)? } catch { _ => fail Refused { reason: "the faces give no plane or axis" } }
+}
+fn picked_edges(s: cad.Solid, e: cad.ChosenEdges) -> cad.MateGeometry fails { Refused } {
+    try { s.mate_edges(e)? } catch { _ => fail Refused { reason: "the edges give no axis" } }
+}
+/// Mates between faces and edges that finders pick on real solids
+fn mated_picks() -> Found fails { Refused } {
+    let (base, pin, foot) = (plate()?, moved(rod(3.0, 12.0)?, cad.Affine.turn_y(90.0))?, upright()?)
+    let (on_base, on_pin, on_foot) = (looked(base)?, looked(pin)?, looked(foot)?)
+    let (face, edge) = (cad.face_finder(), cad.edge_finder())
+    let top = picked_faces(base, need(try on_base.find_face(face.clone().facing(cad.Z_AXIS)))?.chosen())?
+    let sole = picked_faces(foot, need(try on_foot.find_face(face.clone().at_angle(cad.Z_AXIS, 0.0).at_distance(0.0)))?.chosen())?
+    let hole = picked_faces(base, need(try on_base.find_face(face.clone().cylinder()))?.chosen())?
+    let side = picked_faces(pin, need(try on_pin.find_face(face.clone().cylinder()))?.chosen())?
+    let rim = picked_edges(base, need(try on_base.first_edge(edge.clone().round(), .Farthest(cad.Z_AXIS)))?.chosen())?
+    let end = picked_edges(pin, need(try on_pin.first_edge(edge.clone().round(), .Farthest(cad.X_AXIS)))?.chosen())?
+    let long = picked_edges(base, need(try on_base.find_edge(edge.clone().straight().with_length(30.0).within(cad.v3(-20.0, 0.0, 0.0), cad.v3(20.0, 20.0, 9.0))))?.chosen())?
+    let tip = cad.MateGeometry.Point(need(try on_foot.nearest_vertex(cad.vertex_finder(), cad.v3(9.0, 0.0, 9.0)))?.at())
+    let found = Found.new()
+    for (name, stays, moves) in [("foot-on-base", top, sole), ("pin-in-hole", hole, side), ("pin-at-rim", rim, end), ("corner-on-edge", long, tip), ("corner-on-base", top, tip)] {
+        found = wedge_at(move found, name, mated(.Coincident { pair: need(try cad.mate_pair(stays, moves))? })?)?
+    }
+    found
 }
 fn mated_points() -> Found fails { Refused } {
     let top = wall(cad.v3(5.0, 4.0, 6.0), 0.0, 0.0, 1.0)?
