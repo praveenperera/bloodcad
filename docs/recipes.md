@@ -237,5 +237,7 @@ fn teardrop() -> cad.Solid fails { cad.ShapeError, cad.DrawingError } {
 When it is fine, say so in the model, with a little more than the area that the warning names. Then a new overhang still
 shows: `design.part("bracket", solid, .{ most_overhang: .Some(60.0) })?`. Tell the person what you accepted.
 
+When `check` adds a `tip` for the part, that way up needs far less support, so try it first.
+
 When it needs supports, tell the person to switch them on for that part in OrcaSlicer: choose the part, open the tab
 "Support" and tick "Enable support". They are off in the usual profiles, and no file of BloodCAD switches them on.

@@ -78,3 +78,17 @@ test "print problems of a good part and a bad one" {
     assert (try block.print_problems(.{ least_wall: -1.0 })).err() == .Some(InspectError.BadNumber)
     assert (try block.print_problems(.{ overhang: 100.0 })).err() == .Some(InspectError.BadNumber)
 }
+
+test "a turned or rounded part lies as it did" {
+    let part = union(centered(20.0, 10.0, 4.0)?, cone(5.0, 0.0, 5.0, .{ at: v3(0.0, 0.0, 1.0) })?)?
+    let there = Affine.turn_x(33.0).then(Affine.turn_z(21.0)).then(Affine.shift(v3(150.0, 90.0, 40.0)))
+    let back = Affine.shift(v3(-150.0, -90.0, -40.0)).then(Affine.turn_z(-21.0)).then(Affine.turn_x(-33.0)).then(Affine.shift(v3(0.0, 0.0, 2.0)))
+    let places = [[as_single(p[0]), as_single(p[1]), as_single(p[2])] for p in [part.moved(there)?.triangle(t) for t in 0..part.triangle_count()]]
+    let again = Mesh.from_places(places)?.to_solid()?.moved(back)?
+    assert near(again.bed_contact(), 200.0, 1e-3) && again.overhang(45.0)? == 0.0
+    // upside down the cone of 45 degrees holds itself, and the plate around it does not
+    let over = again.moved(Affine.turn_x(180.0).then(Affine.shift(v3(0.0, 0.0, 6.0))))?
+    let hanging = over.overhang(45.0)?
+    // the plate less a circle of 4 mm
+    assert near(hanging, 200.0 - 16.0 * std.f64.PI, 0.5)
+}
