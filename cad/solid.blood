@@ -153,13 +153,12 @@ pub fn Solid.triangle_count(s: Solid) -> u64 { s.corners.len() / 3 }
 pub fn Solid.bounds(s: Solid) -> Bounds { Bounds.of(s.points) }
 
 /// Enclosed volume in mm3
-pub fn Solid.volume(s: Solid) -> f64 { volume_inside(s.points, s.corners) }
+pub fn Solid.volume(s: Solid) -> f64 { volume_inside(s.points, s.corners, s.points[0]) }
 
 /// The volume that some triangles go around, below zero when they face inward
-fn volume_inside(points: [V3], corners: [u64]) -> f64 {
-    // measuring from a point on the surface keeps the sum accurate far from the origin
-    if corners.is_empty() { return 0.0 }
-    let o = points[0]
+///
+/// Measuring from a point `o` on the surface keeps the sum accurate far from the origin
+fn volume_inside(points: [V3], corners: [u64], o: V3) -> f64 {
     let six = 0.0
     for t in 0..(corners.len() / 3) {
         let a = points[corners[3 * t]].minus(o)

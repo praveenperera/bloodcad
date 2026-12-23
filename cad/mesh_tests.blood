@@ -70,3 +70,12 @@ test "every surface has to face the right way, not only the largest" {
     assert refusal_of_two(a, beside, false) is .None
     assert refusal_of_two(a, a, false) == .Some(ShapeError.InsideOut)
 }
+
+test "a point that no triangle uses does not change the volume of a mesh" {
+    let b = box(2.0, 3.0, 4.0)?
+    // far away, where measuring from it would lose all digits
+    let points: Vec<V3> = [v3(123456.789, 234567.891, 345678.912)]
+    for p in b.points() { points.push(p) }
+    let m = Mesh.new(points, [c + 1 for c in b.corners()])?
+    assert near(m.volume(), 24.0, 1e-12)
+}
