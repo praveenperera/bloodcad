@@ -1,0 +1,102 @@
+namespace guide
+
+/// Something that a program can use: a function, a type or a value
+struct Call {
+    /// The package it is in, such as `cad`
+    space: str
+    /// Such as `cad.Solid.moved`
+    name: str
+    kind: Kind
+    /// Its comment, without the slashes
+    doc: str
+    /// The signature of a function in one line, or a type as it stands in the source
+    text: str
+}
+
+@derive(Copy, Eq) enum Kind { Fn, Struct, Enum, Const, Trait, Service }
+
+fn Kind.word(k: Kind) -> str { match k { .Fn => "fn", .Struct => "struct", .Enum => "enum", .Const => "const", .Trait => "trait", .Service => "service" } }
+
+/// Where the reader is in a source. The call that is open is the last one of the list
+@derive(Copy) enum Place {
+    Between
+    /// In a signature, inside of so many brackets
+    Signature(u64)
+    /// In a type, inside of so many braces
+    Body(u64)
+}
+
+/// Adds the public calls and types of a source
+fn read_source(space: str, text: str, mut calls: Vec<Call>) {
+    let doc: Vec<str> = []
+    let now = Place.Between
+    for line in text.lines() {
+        if now is .Between {
+            if line.starts_with("///") { doc.push(if line.len() > 4 { line[4..line.len()].clone() } else { "" }); continue }
+            let line = line.clone()
+            if line.starts_with("@derive(") {
+                let .Some(end) = place(line, ")") else { doc.clear(); continue }
+                line = line[end + 1..line.len()].trim_start()
+                // the line of the type itself comes next
+                if line.is_empty() { continue }
+            }
+            if opened(line) is .Some((kind, name)) {
+                calls.push(Call { space: space.clone(), name: "$space.$name", kind, doc: std.text.join(doc, "\n"), text: "" })
+                now = goes_on(match kind { .Const => { calls[calls.len() - 1].text = line.clone(); .Between }, .Fn => .Signature(0), _ => .Body(0) }, line, mut calls)
+            }
+            doc.clear()
+        } else { now = goes_on(now, line, mut calls) }
+    }
+}
+/// The kind and the name of a public declaration that starts in this line
+fn opened(line: str) -> Option<(Kind, str)> {
+    let kinds = [("pub fn ", Kind.Fn), ("pub struct ", Kind.Struct), ("pub enum ", Kind.Enum), ("pub const ", Kind.Const), ("pub trait ", Kind.Trait), ("pub shareable service ", Kind.Service)]
+    for (start, kind) in kinds {
+        if line.starts_with(start) { return .Some((kind, line[start.len()..line.skip_bytes(start.len(), { b => is_of_call(b) })].clone())) }
+    }
+    .None
+}
+
+/// Reads a line of the open call. A function goes on up to its body, and a type up to its last brace
+fn goes_on(now: Place, line: str, mut calls: Vec<Call>) -> Place {
+    let last = calls.len() - 1
+    match now {
+        .Between => .Between
+        .Signature(outer) => {
+            let depth = outer
+            for i in 0..line.len() {
+                let b = line.byte(i)
+                if b == '{' {
+                    let start = line[0..i].clone()
+                    // the braces behind `fails` and `needs` hold names, and are not the body
+                    let is_clause = ends_in_clause("${calls[last].text} $start")
+                    if depth == 0 && !is_clause { calls[last].text = tidy("${calls[last].text} $start"); return .Between }
+                }
+                if b == '(' || b == '[' || b == '{' { depth += 1 }
+                if (b == ')' || b == ']' || b == '}') && depth > 0 { depth -= 1 }
+            }
+            calls[last].text = tidy("${calls[last].text} $line")
+            .Signature(depth)
+        }
+        .Body(depth) => {
+            calls[last].text.push("$line\n")
+            // braces in a comment do not count
+            let code = before(line, "//")
+            let (opens, closes) = (depth + code.count("{"), code.count("}"))
+            if opens <= closes { .Between } else { .Body(opens - closes) }
+        }
+    }
+}
+fn ends_in_clause(text: str) -> bool { let own = text.trim_end(); own.ends_with("fails") || own.ends_with("needs") }
+
+/// Its signature, or the line of a constant, with the name of its package
+fn Call.signature(c: Call) -> str { "${c.space}.${without_start(without_start(c.text, "pub "), "fn ")}" }
+/// The first line of the comment
+fn Call.summary(c: Call) -> str { before(c.doc, "\n") }
+/// Two lines about it
+fn Call.brief(c: Call) -> str {
+    let what = if c.kind == .Fn { c.signature() } else { c.name.clone() }
+    if c.doc.is_empty() { "  $what\n" } else { "  $what\n    ${c.summary()}\n" }
+}
+/// The name without what stands before its last dot
+fn Call.last_name(c: Call) -> str { after_last(c.name, ".") }

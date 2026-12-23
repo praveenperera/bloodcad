@@ -1,0 +1,203 @@
+namespace guide
+
+/// An answer that is longer would cost an agent more than reading less at once
+const MOST: u64 = 6000
+/// The most for all answers of one command
+const ALL: u64 = 12000
+
+/// Everything that the lookup has read
+struct Guide {
+    /// How the answers write the command, such as `scripts/guide.sh`
+    command: str
+    pages: Pages
+    calls: Vec<Call>
+    /// Where the call of this name is in the list
+    by_name: Map<str, u64>
+}
+
+fn Guide.of(command: str, pages: Pages, calls: Vec<Call>) -> Guide {
+    let by_name: Map<str, u64> = Map.new()
+    for i in 0..calls.len() { if !by_name.contains(calls[i].name) { by_name.insert(calls[i].name.clone(), i) } }
+    Guide { command: command.clone(), pages: pages.clone(), calls: calls.clone(), by_name }
+}
+
+/// Each quoted text, call or section is a topic. Loose words are one topic together, as in: guide.sh snap fit
+fn topics_in(args: [str]) -> Vec<str> {
+    let out: Vec<str> = []
+    let loose: Option<u64> = .None
+    let i: u64 = 0
+    while i < args.len() {
+        let arg = args[i].replace("\n", " ").replace("\t", " ")
+        i += 1
+        if arg.trim_view().is_empty() { continue }
+        if (arg == "FAIL" || arg == "WARN") && i < args.len() { out.push("$arg ${args[i]}"); i += 1; continue }
+        let is_word = all_of(arg, { b => !(is_large(b) || b == '_' || b == ' ' || b == '.' || b == '#' || b == '(') })
+        if !is_word { out.push(arg) }
+        else if loose is .Some(at) { out[at] = "${out[at]} $arg" }
+        else { loose = .Some(out.len()); out.push(arg) }
+    }
+    out
+}
+
+fn Guide.topic(g: Guide, what: str) -> str { "${g.command} ${quoted(what)}" }
+/// A topic as a shell takes it
+fn quoted(what: str) -> str {
+    let own = what.replace("'", "")
+    if !own.is_empty() && all_of(own, { b => is_of_call(b) || b == '#' || b == '-' }) { own } else { "'$own'" }
+}
+
+/// All answers, and whether each topic had one
+fn Guide.answers(g: Guide, topics: [str]) -> (str, bool) {
+    if topics.is_empty() { return (g.start(), true) }
+    let (out, left, found) = ("", "", true)
+    for t in topics {
+        let one = if g.answer(t) is .Some(answer) { answer.clone() } else { found = false; g.nothing(t) }
+        if one.len() > MOST { one = shortened(one) }
+        // a short answer behind a long one still goes along
+        if out.len() + one.len() + left.len() + t.len() + 80 > ALL { left.push(" ${quoted(t)}"); continue }
+        if !out.is_empty() { out.push("\n") }
+        out.push(one)
+    }
+    if !left.is_empty() { out.push("\nThere was no room for these, so ask again: ${g.command}$left\n") }
+    (out, found)
+}
+/// Keeps whole lines, and says that something is missing
+fn shortened(text: str) -> str {
+    let end = "... the rest is left out, so ask for less at once\n"
+    let last = text.rskip_bytes(MOST - end.len() - 1, { b => b != '\n' })
+    "${text[0..last]}$end"
+}
+
+fn Guide.answer(g: Guide, asked: str) -> Option<str> {
+    let q = without_spaces_around(asked).replace("`", "")
+    if is_page_name(q) { return g.section_named(q) }
+    if facts_asked(q) is .Some(words) { return g.fact_lines(words) }
+    // a type may have the name of a kind of error, and then its full name means the type
+    if g.by_name.lookup(q) is .Some(i) { return .Some(g.call(i)) }
+    let found = g.check_named(q)
+    if found.is_none() { found = g.error_named(q) }
+    if found.is_none() { found = g.call_named(q) }
+    if found.is_none() { found = g.message(q) }
+    // STEP is the page about those files, and not each section with a step
+    if found.is_none() { found = g.section_exactly("${std.text.ascii_lower_str(q)}.md") }
+    // words would find something else than a name with a mistake
+    if found.is_none() && !is_full_name(q) { found = g.words_named(q) }
+    found
+}
+/// Such as `models.md#fits`
+fn is_page_name(q: str) -> bool { let page = before(q, "#"); !q.contains(" ") && page.len() > 3 && page.ends_with(".md") }
+/// Such as `cad.filet`
+fn is_full_name(q: str) -> bool { all_of(q, { b => is_of_call(b) }) && SPACES.any({ s => q.starts_with("$s.") && q.len() > s.len() + 1 }) }
+
+/// The packages that models use, the first of them the most
+const SPACES: [str; 6] = ["cad", "kit", "print", "files", "view", "check"]
+
+// ---- lines of check facts
+
+/// The words behind `facts`, which each are the first one of a line
+fn facts_asked(q: str) -> Option<Vec<str>> {
+    let own = without_start(q, "check ")
+    if own != "facts" && !own.starts_with("facts ") { return .None }
+    let words = words_of(own.replace("-", " ")).split(" ")
+    .Some([w.clone() for w in words[2..words.len()] if !w.is_empty()])
+}
+fn Guide.fact_lines(g: Guide, words: [str]) -> Option<str> {
+    let out = ""
+    let had: Vec<u64> = []
+    for w in words { for i in 0..g.pages.facts.len() {
+        if !had.contains(i) && g.pages.facts[i].names.contains(w) { out.push(g.pages.facts[i].text); had.push(i) }
+    } }
+    let all = "facts.md#how-to-write-a-line"
+    if out.is_empty() { return g.section_named(all) }
+    .Some("${out}All kinds, and how to repeat or turn a line: ${g.topic(all)}\n")
+}
+
+// ---- sections
+
+/// Any way to write the name of a section, also with the folder. A section that the page does not have gives the list of those it has
+fn Guide.section_named(g: Guide, asked: str) -> Option<str> {
+    let q = if place(asked, "/docs/").is_some() { after_last(asked, "/docs/") } else { without_start(asked, "docs/") }
+    q = without_start(without_start(q, "../"), "./")
+    if g.section_exactly(q) is .Some(found) { return .Some(found.clone()) }
+    let page = before(q, "#")
+    let .Some(first) = g.section_at(page) else { return .None }
+    .Some("There is no such section in $page.\n${g.listed(first)}")
+}
+fn Guide.section_at(g: Guide, name: str) -> Option<u64> {
+    for i in 0..g.pages.sections.len() { if g.pages.sections[i].name == name { return .Some(i) } }
+    .None
+}
+fn Guide.section_exactly(g: Guide, name: str) -> Option<str> { if g.section_at(name) is .Some(i) { .Some(g.section(i)) } else { .None } }
+
+/// Where the sections below this one end
+fn Guide.end_of(g: Guide, i: u64) -> u64 {
+    let end = i + 1
+    while end < g.pages.sections.len() && g.pages.sections[end].page == g.pages.sections[i].page && g.pages.sections[end].level > g.pages.sections[i].level { end += 1 }
+    end
+}
+/// The section with all below it, or with a list of them when that is too long
+fn Guide.section(g: Guide, i: u64) -> str {
+    let whole = "(${g.pages.sections[i].name})\n"
+    let head = whole.len()
+    for k in i..g.end_of(i) { whole.push(g.pages.sections[k].text) }
+    if whole.len() - head <= MOST - 200 { return whole }
+    let own = "(${g.pages.sections[i].name})\n${g.pages.sections[i].text}"
+    if !own.ends_with("\n\n") { own.push("\n") }
+    "$own${g.listed(i)}"
+}
+/// The sections of the next level
+fn Guide.listed(g: Guide, i: u64) -> str {
+    let below = [k for k in i + 1..g.end_of(i)]
+    if below.is_empty() { return "" }
+    let level = g.pages.sections[below[0]].level
+    for k in below { level = std.num.min(level, g.pages.sections[k].level) }
+    let out = "Its sections:\n"
+    for k in below { if g.pages.sections[k].level == level { out.push(g.line_of(k)) } }
+    out
+}
+fn Guide.line_of(g: Guide, i: u64) -> str { "  ${g.topic(g.pages.sections[i].name)}   ${g.pages.sections[i].title}\n" }
+
+// ---- when there is no answer, or no question
+
+fn Guide.start(g: Guide) -> str {
+    let tasks = if g.section_at("topics.md") is .Some(i) { g.pages.sections[i].text.clone() } else { "" }
+    "${g.command} WORDS ...   prints only the answer to one or more of these:
+  a task          ${g.topic("snap fit")}
+  a call or type  ${g.topic("cad.fillet")}
+  a section       ${g.topic("models.md#fits")}
+  an error        ${g.topic("FeatureError.TooLarge")}, or the message in quotes
+
+$tasks"
+}
+
+/// The titles and calls that share the most groups of three letters with the topic
+fn Guide.nothing(g: Guide, asked: str) -> str {
+    let own = bare(asked)
+    let points: Vec<f64> = []
+    for s in g.pages.sections { points.push(alike(own, bare(s.title))) }
+    for c in g.calls { points.push(alike(own, bare(c.name[c.space.len()..c.name.len()]))) }
+    let sections = g.pages.sections.len()
+    let nearest = best_of(points, 6)
+    if nearest.is_empty() { return "Nothing about \"$asked\".\nAll tasks: ${g.topic("topics.md")}\n" }
+    let out = "Nothing about \"$asked\". The nearest:\n"
+    for i in nearest { out.push(if i < sections { g.line_of(i) } else { g.call_line(i - sections) }) }
+    out
+}
+fn alike(asked: str, name: str) -> f64 {
+    let count: u64 = 0
+    if asked.len() >= 3 { for i in 0..asked.len() - 2 { if name.contains(asked[i..i + 3]) { count += 1 } } }
+    if count < 2 { 0.0 } else { count.to_f64() / (asked.len() + name.len()).to_f64() }
+}
+fn Guide.call_line(g: Guide, i: u64) -> str { "  ${g.topic(g.calls[i].name)}   ${g.calls[i].summary()}\n" }
+
+/// The places of the most points, the best first, and the first one of several that are equal. Those without points are left out
+fn best_of(points: [f64], count: u64) -> Vec<u64> {
+    let out: Vec<u64> = []
+    while out.len() < count {
+        let best: Option<u64> = .None
+        for i in 0..points.len() { if points[i] > 0.0 && !out.contains(i) && points[i] > (if best is .Some(b) { points[b] } else { 0.0 }) { best = .Some(i) } }
+        let .Some(b) = best else { break }
+        out.push(b)
+    }
+    out
+}

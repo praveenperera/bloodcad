@@ -116,6 +116,25 @@ fn peg() -> cad.Solid fails { cad.ShapeError } {
 }
 ```
 
+Draw a round wall in one piece, also where the part changes above it. Two solids that share one, such as a ball on a peg that is as wide,
+have the corners of their flat pieces at different places. `union` then leaves a seam that shows on the print.
+
+## A domed top
+
+On a round part, it is an arc in the half that `revolve` turns, as above. On any other part, cut the block with a large ball. The radius
+follows from how far the corners are from the middle, and how much lower they are:
+
+```blood
+/// A block of 60 x 40 mm whose top bulges, 11 mm high in the middle and at least 6 mm at the corners
+fn domed_block() -> cad.Solid fails { cad.ShapeError, cad.DrawingError } {
+    let (width, depth, side, rise): (f64, f64, f64, f64) = (60.0, 40.0, 6.0, 5.0)
+    let reach = std.f64.hypot(width, depth) / 2.0
+    let radius = (reach * reach + rise * rise) / (2.0 * rise)
+    let block = cad.Loop.rounded_rectangle(width, depth, 6.0)?.drawing()?.extrude(side + rise)?
+    cad.intersect(block, cad.sphere(radius, .{ at: cad.v3(0.0, 0.0, side + rise - radius) })?)?
+}
+```
+
 ## A bevel or a round on one end only
 
 `extrude_beveled` bevels both ends. For one end only, extrude plain and then chamfer the edges on that end. One point

@@ -1,0 +1,93 @@
+namespace guide
+
+// small tools for text. All of them look at bytes, and cut only beside bytes of ASCII
+
+fn is_letter(b: u8) -> bool { is_large(b) || is_small(b) }
+fn is_large(b: u8) -> bool { b >= 'A' && b <= 'Z' }
+fn is_small(b: u8) -> bool { b >= 'a' && b <= 'z' }
+fn is_digit(b: u8) -> bool { b >= '0' && b <= '9' }
+/// Whether the byte can stand in the name of a type
+fn is_of_type(b: u8) -> bool { is_letter(b) || is_digit(b) }
+/// Whether the byte can stand in the name of a call, with its dots
+fn is_of_call(b: u8) -> bool { is_of_type(b) || b == '_' || b == '.' }
+
+fn all_of(text: str, allowed: |u8| -> bool) -> bool { text.skip_bytes(0, allowed) == text.len() }
+/// Where the piece starts, at `from` or later
+fn place(text: str, piece: str, from: u64 = 0) -> Option<u64> { if from > text.len() { .None } else { text.find_sub_in(from, text.len(), piece) } }
+/// What stands in front of the piece, or the whole text without one
+fn before(text: str, piece: str) -> str { if place(text, piece) is .Some(at) { text[0..at].clone() } else { text.clone() } }
+/// What stands behind the last such piece, or the whole text without one
+fn after_last(text: str, piece: str) -> str {
+    let at = try { text.rfind(piece)? } catch { std.NotFound {} => return text.clone() }
+    text[at + piece.len()..text.len()].clone()
+}
+fn without_start(text: str, start: str) -> str { if text.starts_with(start) { text[start.len()..text.len()].clone() } else { text.clone() } }
+fn without_end(text: str, end: str) -> str { if text.ends_with(end) { text[0..text.len() - end.len()].clone() } else { text.clone() } }
+fn without_spaces_around(text: str) -> str { text.trim_bytes({ b => b == ' ' }) }
+/// One space where there were several, and none at the ends
+fn tidy(text: str) -> str {
+    let out = std.text.with_capacity(text.len())
+    let start: u64 = 0
+    while start < text.len() {
+        let end = place(text, " ", start) ?? text.len()
+        if end > start {
+            if !out.is_empty() { out.push(" ") }
+            out.push(text[start..end])
+        }
+        start = end + 1
+    }
+    out
+}
+
+/// The pieces of code in a text. One in double backticks can have single ones inside, which a question loses too
+fn code_spans(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let at: u64 = 0
+    while place(text, "`", at) is .Some(open) {
+        let start = text.skip_bytes(open, { b => b == '`' })
+        let .Some(end) = place(text, text[open..start], start) else { break }
+        out.push(without_spaces_around(text[start..end].clone().replace("`", "")))
+        at = end + start - open
+    }
+    out
+}
+
+/// A text as words in small letters, with a space before each. A dash stays, since names of dimensions and checks have some
+fn words_of(text: str) -> str {
+    let runs = runs_of(std.text.ascii_lower_str(text), " ", { b => is_small(b) || is_digit(b) || b == '-' })
+    if runs.starts_with(" ") { runs } else { " $runs" }
+}
+/// The bytes that are allowed, with `between` in place of each stretch of others
+fn runs_of(text: str, between: str, allowed: |u8| -> bool) -> str {
+    let out = std.text.with_capacity(text.len())
+    let at: u64 = 0
+    while at < text.len() {
+        let end = text.skip_bytes(at, allowed)
+        out.push(text[at..end])
+        at = text.skip_bytes(end, { b => !allowed(b) })
+        if at > end { out.push(between) }
+    }
+    out
+}
+/// Only the small letters and digits, for a comparison of names with a mistake
+fn bare(text: str) -> str { runs_of(std.text.ascii_lower_str(text), "", { b => is_small(b) || is_digit(b) }) }
+/// Whether a text of `words_of` has a word that starts with this one, also behind a dash
+fn has(words: str, word: str) -> bool { words.contains(" $word") || words.contains("-$word") }
+/// A word without the ending of more than one
+fn stem(word: str) -> str {
+    if word.ends_with("ies") { return "${word[0..word.len() - 3]}y" }
+    if word.len() > 3 && word.ends_with("s") && !word.ends_with("ss") { return without_end(word, "s") }
+    word.clone()
+}
+/// How often a name stands in a text as a word of its own
+fn count_of(text: str, name: str) -> u64 {
+    let (count, at): (u64, u64) = (0, 0)
+    while place(text, name, at) is .Some(start) {
+        let end = start + name.len()
+        let is_alone = !(start > 0 && is_in_word(text.byte(start - 1))) && !(end < text.len() && is_in_word(text.byte(end)))
+        if is_alone { count += 1 }
+        at = if is_alone { end } else { start + 1 }
+    }
+    count
+}
+fn is_in_word(b: u8) -> bool { is_letter(b) || b == '_' }

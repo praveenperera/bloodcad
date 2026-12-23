@@ -95,6 +95,15 @@ fn peg() -> cad.Solid fails { cad.ShapeError } {
     cad.revolve(cad.Profile.new(half.close()?)?)?
 }
 
+/// A block of 60 x 40 mm whose top bulges, 11 mm high in the middle and at least 6 mm at the corners
+fn domed_block() -> cad.Solid fails { cad.ShapeError, cad.DrawingError } {
+    let (width, depth, side, rise): (f64, f64, f64, f64) = (60.0, 40.0, 6.0, 5.0)
+    let reach = std.f64.hypot(width, depth) / 2.0
+    let radius = (reach * reach + rise * rise) / (2.0 * rise)
+    let block = cad.Loop.rounded_rectangle(width, depth, 6.0)?.drawing()?.extrude(side + rise)?
+    cad.intersect(block, cad.sphere(radius, .{ at: cad.v3(0.0, 0.0, side + rise - radius) })?)?
+}
+
 /// How far the surface of a part is from its true shape, where `off` is the distance of a point from that shape
 ///
 /// It looks at seven points of every triangle: its corners, and the middle of its sides and of itself. Flat pieces miss a
@@ -206,6 +215,8 @@ test "a lid that sits off center has no even gap" {
 test "a peg with a round top" {
     // 5 mm of rod, and half a ball of 10 mm
     assert is_near(peg()?, std.f64.PI * (500.0 + 2000.0 / 3.0)) && peg()?.bounds().high.z == 15.0
+    let dome = domed_block()?
+    assert (dome.bounds().high.z - 11.0).abs() < 0.01 && dome.contains(cad.v3(28.0, 13.0, 6.5)) && !dome.contains(cad.v3(28.0, 13.0, 8.0))
 }
 test "how far a rounded block is from its true shape" {
     let coarse = farthest_off(pebble(.standard())?, { p => off_pebble(p) })

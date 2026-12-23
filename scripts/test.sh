@@ -15,7 +15,7 @@ passed_errors() { ./scripts/test-errors.sh; }
 clean_marks() { ./scripts/test-rest.sh; }
 quick_page() { $node verify/quick.ts; }
 guide_command() { $node verify/guide.ts; }
-markers() { ! grep -rnE "^(<{7}|\|{7}|>{7})( |$)" --exclude-dir=node_modules README.md docs scripts cad files check print view kit models stress examples verify workspace.blood; }
+markers() { ! grep -rnE "^(<{7}|\|{7}|>{7})( |$)" --exclude-dir=node_modules README.md docs scripts cad files check print view kit guide models stress examples verify workspace.blood; }
 units() { ./scripts/test-units.sh "$tests"; }
 programs() { blood build bassinet.main --dev -o build/bassinet; }
 check_program() { blood build check.main --release -o build/check; }

@@ -3,6 +3,8 @@ namespace doc_examples.quick
 // the code between the lines of docs/quick.md. `verify/quick.ts` finds each piece of it here
 
 struct Sizes { wall: f64 }
+const WALL: f64 = 2.0
+fn Sizes.half(s: Sizes) -> f64 { s.wall / 2.0 }
 
 /// A model as the page describes one without a font: no `folder`, no file and no file in its test
 impl kit.Model for Sizes {
@@ -16,6 +18,7 @@ layer Build: kit.Builder {
         let design = kit.Design.new(printer)
         let body = cad.box(30.0, 20.0, chosen.read<Sizes>()?.wall)?
         let _ = dbg(body.volume())
+        let _ = dbg(chosen.read<Sizes>()?.half() / WALL)
         let (a, b) = (body.volume(), body.area())
         let _ = dbg("$a $b")
         let base = design.part("plate", body)?

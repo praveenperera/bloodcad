@@ -49,12 +49,17 @@ cmp -s .claude/skills/bloodcad/SKILL.md "$root/skills/bloodcad/SKILL.md" || fail
 stops "is there already" ./bloodcad.sh new clip
 stops "BloodCAD has a package named kit" ./bloodcad.sh new kit
 stops "there is no design" ./bloodcad.sh ready clap
-# the guide answers without a build, also beside a design that does not compile
+# the guide answers while a design does not compile, as the program that looks things up is not part of the project
 passes ./bloodcad.sh guide cad.fillet 'FAIL overlap'
 tells "cad.fillet(s: Solid, edges: ChosenEdges"
 tells "Two parts interfere"
 tells "./bloodcad.sh guide features.md#edges"
 stops "Nothing about" ./bloodcad.sh guide qqqq
+# somebody may look something up first in a project from another machine, which has no compiler yet. One that cannot be fetched
+# shows that the command installs it
+mkdir "$work/elsewhere"
+cp bloodcad.pin bloodcad.sh "$work/elsewhere"
+( cd "$work/elsewhere"; stops "could not install Blood" env BLOOD_HOME="$work/bin/docker" ./bloodcad.sh guide cad.fillet )
 for verb in new check test ready; do stops "sage: " ./bloodcad.sh $verb; done
 # a start that stops halfway, here for want of a network, can run again
 mkdir "$work/offline"

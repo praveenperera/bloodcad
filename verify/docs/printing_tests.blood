@@ -70,6 +70,10 @@ test "a handle has a soft pad in a second filament" {
     let pad = cad.Loop.rounded_rectangle(14.0, 50.0, 4.0)?.drawing()?
     // 3 mm deep. From 1.8 mm below the surface it is 1 mm wider all around
     let soft = handle.inlaid_along(pad, front, 3.0, .Some(cad.InlayLip { width: 1.0, below: 1.8 }))?
+    // a wider pad leans more at its sides than usually allowed
+    let wide = cad.Loop.rounded_rectangle(26.0, 40.0, 4.0)?.drawing()?
+    assert try { handle.inlaid_along(wide, front, 3.0)?; false } catch { cad.DetailError.TooSteep(_) => true, _ => ? }
+    assert handle.inlaid_along(wide, front, 3.0, .None, .None, 1.6)?.inlay.volume() > 2.0 * wide.area()
     // nothing is lost between the two
     assert (soft.body.volume() + soft.inlay.volume() - handle.volume()).abs() < 1e-3
     // the pad gets longer where the handle leans, and narrower on the way in. The lip adds a rim of 1.2 mm height

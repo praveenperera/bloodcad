@@ -1,0 +1,79 @@
+namespace guide
+
+/// Words that say nothing about a topic
+const EMPTY_WORDS: str = " a an the of to in on at for with and or how do does i is it my what which when where from by as be can make get use using not no that this "
+
+/// The sections about some words, and the calls. One that fits much better than all others comes whole
+fn Guide.words_named(g: Guide, q: str) -> Option<str> {
+    let words = [stem(w) for w in words_of(q).split(" ") if !w.is_empty() && !EMPTY_WORDS.contains(" $w ")]
+    if words.is_empty() { return .None }
+    let points = g.points_of(words)
+    let best = best_of(points, 8)
+    if best.is_empty() { return g.calls_about(words) }
+    let top = points[best[0]]
+    let calls = g.calls_about(words) ?? ""
+    if top >= 5.0 * words.len().to_f64() && (best.len() == 1 || top > 1.5 * points[best[1]]) {
+        let out = g.section(best[0])
+        let others = [g.line_of(i) for i in best[1..std.num.min(best.len(), 4)] if points[i] > top / 4.0]
+        let also = if others.is_empty() { "" } else { "\nAlso:\n${std.text.join(others, "")}" }
+        return .Some(if out.len() + also.len() + calls.len() + 200 > MOST { "$out$also" } else { "$out$also$calls" })
+    }
+    let lines = [g.line_of(i) for i in best[0..std.num.min(best.len(), 7)] if points[i] > top / 5.0]
+    .Some("Sections about this, best first:\n${std.text.join(lines, "")}$calls")
+}
+
+/// Where a section has a word
+@derive(Copy, Eq) enum Found { Nowhere, InText, InTask, InTitle }
+
+fn Found.weight(f: Found) -> f64 { match f { .Nowhere => 0.0, .InText => 1.0, .InTask => 4.0, .InTitle => 6.0 } }
+
+/// How well each section fits. A word that few sections have counts more
+fn Guide.points_of(g: Guide, words: [str]) -> Vec<f64> {
+    let points: Vec<f64> = [0.0 for _ in g.pages.sections]
+    let missing: Vec<bool> = [false for _ in g.pages.sections]
+    let titles = [words_of(if s.level == 1 { "${s.title} ${s.page}" } else { s.title.clone() }) for s in g.pages.sections]
+    let texts = [words_of(s.text) for s in g.pages.sections]
+    for word in words {
+        let found: Vec<Found> = []
+        for i in 0..titles.len() {
+            found.push(if has(titles[i], word) { .InTitle } else if has(g.pages.tasks.lookup(g.pages.sections[i].name) ?? "", word) { .InTask } else if has(texts[i], word) { .InText } else { .Nowhere })
+        }
+        let count = [f for f in found if f != .Nowhere].len()
+        if count == 0 { for one in mut missing { one = true }; continue }
+        let rare = std.f64.ln(1.0 + titles.len().to_f64() / count.to_f64())
+        for i in 0..found.len() {
+            points[i] += rare * found[i].weight()
+            if found[i] == .Nowhere { missing[i] = true }
+        }
+    }
+    for i in 0..points.len() {
+        // pages for people who change BloodCAD itself, or who want an overview
+        if g.pages.sections[i].is_overview() { points[i] /= 4.0 }
+        if missing[i] { points[i] /= 3.0 }
+    }
+    points
+}
+
+/// The calls whose name or first line has all the words
+fn Guide.calls_about(g: Guide, words: [str]) -> Option<str> {
+    let points = [c.points_of(words) for c in g.calls]
+    let best = best_of(points, 6)
+    if best.is_empty() { return .None }
+    .Some("Calls and types:\n${std.text.join([g.call_line(i) for i in best], "")}")
+}
+fn Call.points_of(c: Call, words: [str]) -> f64 {
+    if c.kind == .Const { return 0.0 }
+    // LoftOptions are two words
+    let name = ""
+    let at: u64 = 0
+    while at < c.name.len() {
+        // from a large letter to the next one
+        let end = c.name.skip_bytes(at + 1, { b => !is_large(b) })
+        name.push(" ${c.name[at..end]}")
+        at = end
+    }
+    let (name, note) = (words_of(name), words_of(c.summary()))
+    let sum: f64 = 0.0
+    for word in words { if has(name, word) { sum += 3.0 } else if has(note, word) { sum += 1.0 } else { return 0.0 } }
+    sum
+}
