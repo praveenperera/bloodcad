@@ -15,6 +15,8 @@ cat > "$work/bin/git" <<END
 #!/bin/sh
 [ "\$1 \$2" = "clone https://github.com/praveenperera/bloodcad" ] || { echo "test: no stand-in for git \$*" >&2; exit 1; }
 cp -r "$work/source" bloodcad
+# the old version of a part that the reader is said to have
+ln -s bracket.stl bloodcad/old-bracket.stl
 END
 cat > "$work/bin/sudo" <<'END'
 #!/bin/sh
@@ -70,6 +72,10 @@ for values in "bits=1 bit=2 space=1.2 height=10 floor=5" "bits=12 bit=13 space=6
 done
 # each of them alone, with the command that step 7 names
 ( ulimit -v 8000000; timeout 60 build/bitstand check --ends ) || { echo "FAIL the example at the ends of its ranges"; exit 1; }
+build/check over bracket.stl old-bracket.stl 0.001 > over || { cat over; echo "FAIL a part is not like itself"; exit 1; }
+if build/check over bracket.stl my-parts/out/mybox/parts/base.stl 0.1 > over; then echo "FAIL took a box for a bracket"; exit 1; fi
+# it has to say no because it measured, and not because a file is missing
+grep -q "^first to second: " over || { echo "FAIL two parts were not compared"; exit 1; }
 if build/check nofile.stl 2> refused; then echo "FAIL took a file that is not there"; exit 1; fi
 grep -qx 'check: cannot read nofile.stl' refused
 echo "ok: docs/agents.md and docs/recipes.md work from the first command to the last"

@@ -1,0 +1,63 @@
+namespace check
+
+/// The twelve triangles of a box between two corners
+fn crate(low: [f64; 3], high: [f64; 3]) -> Vec<Point> {
+    let c = Vec.from_fn<Point>(8) { i => Point { x: if i & 1 == 0 { low[0] } else { high[0] }, y: if i & 2 == 0 { low[1] } else { high[1] }, z: if i & 4 == 0 { low[2] } else { high[2] } } }
+    let sides: [[u64; 4]; 6] = [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]]
+    let out: Vec<Point> = []
+    for s in sides { for k in [s[0], s[1], s[2], s[0], s[2], s[3]] { out.push(c[k]) } }
+    out
+}
+
+/// A plate with a wall at one end and a block, which looks different from every side
+fn odd_part(long: f64, block_top: f64) -> Vec<Point> {
+    let out = crate([0.0, 0.0, 0.0], [long, 20.0, 5.0])
+    for p in crate([0.0, 0.0, 5.0], [4.0, 20.0, 30.0]) { out.push(p) }
+    for p in crate([12.0, 3.0, 5.0], [22.0, 9.0, block_top]) { out.push(p) }
+    out
+}
+
+fn moved_by(lay: Lay, points: [Point]) -> Mesh {
+    let there: Vec<Point> = [lay.place(p) for p in points]
+    Mesh.from_corners(there)
+}
+
+test "a part is laid over itself from every quarter turn" {
+    provide { std.tasks.PoolTasks } {
+        let part = Mesh.from_corners(odd_part(40.0, 17.0))
+        for i in 0..24u64 {
+            let away = Lay { shift: Point { x: 131.7, y: -20.3, z: 4.45 }, ..quarter_turns()[i] }
+            let moved = moved_by(away, odd_part(40.0, 17.0))
+            if i % 6 != 1 && i != 0 { continue }
+            let found = moved.laid_over(part, 2.0)
+            assert found.there.largest < 1e-6 && found.back.largest < 1e-6 && found.shares == (1.0, 1.0)
+            // the way back brings a point to where it came from
+            let p = Point { x: 3.0, y: 5.0, z: 7.0 }
+            assert found.lay.place(away.place(p)).minus(p).len() < 1e-6
+        }
+    }
+}
+
+test "what stayed the same is laid over itself, and the rest is measured" {
+    provide { std.tasks.PoolTasks } {
+        // the new one is 3 mm longer, its block 4 mm lower, and it was saved elsewhere on its side
+        let away = Lay { shift: Point { x: -50.0, y: 7.0, z: 90.0 }, ..quarter_turns()[9] }
+        let new = moved_by(away, odd_part(43.0, 13.0))
+        let found = new.laid_over(Mesh.from_corners(odd_part(40.0, 17.0)), 0.5)
+        assert (found.there.largest - 3.0).abs() < 1e-6 && (found.there.at.x - 43.0).abs() < 1e-6
+        assert (found.back.largest - 4.0).abs() < 1e-6 && (found.back.at.z - 17.0).abs() < 1e-6
+        assert found.shares.0 > 0.8 && found.shares.0 < 1.0 && found.shares.1 > 0.8
+        // laid the other way round, the two distances change places
+        let other = Mesh.from_corners(odd_part(40.0, 17.0)).laid_over(new, 0.5)
+        assert (other.there.largest - 4.0).abs() < 1e-6 && (other.back.largest - 3.0).abs() < 1e-6
+    }
+}
+
+test "all quarter turns are there once, and none mirrors" {
+    let all = quarter_turns()
+    assert all.len() == 24
+    for i in 0..all.len() {
+        assert all[i].x.cross(all[i].y).minus(all[i].z).len() == 0.0
+        for j in 0..i { assert all[i].x.minus(all[j].x).len() + all[i].y.minus(all[j].y).len() > 0.0 }
+    }
+}

@@ -392,6 +392,19 @@ build/view bracket.stl --overhangs -o out/bracket.png
 
 OrcaSlicer opens STL files as well.
 
+## A new version of an old part
+
+To see what is different from an STL file that you already have:
+
+```sh
+build/check over bracket.stl old-bracket.stl          # add 0.1 for exit status 1 above 0.1 mm
+```
+
+It turns and moves the first part until most of the two surfaces coincide, so the files need not share an origin or a way up.
+Then it tells how much of them is the same, and the largest distance both ways with its place in the second file. What the new part
+has on top shows from first to second, and what it has lost from second to first. Only quarter turns are tried. Without `over`, `check`
+moves nothing, and needs the limit.
+
 ## In your own workspace
 
 Clone the repository into a folder of your workspace. Blood refuses a symbolic link there.
