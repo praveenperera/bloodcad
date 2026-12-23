@@ -67,25 +67,26 @@ const wallBin = answer<"tight" | "low" | "loose" | "bottomless" | "split">({
   },
 });
 
-const deeperBin = answer<"same" | "small" | "covered">({
+const deeperBin = answer<"same" | "small" | "covered" | "beside">({
   request: "wall-bin-2",
   make: (flaw) => {
     const y = flaw === "same" ? -19 : -35, hole = flaw === "small" ? block([-4.5, y - 2, -1], [4.5, y + 2, 5]) : block([-6.6, y - 4, -1], [6.6, y + 4, 5]);
-    return { pieces: { bin: flaw === "covered" ? bin(45) : cut(bin(flaw === "same" ? 25 : 45), hole) }, places: `wall:\nbin:\n${screws}\nphone: move 0 -14 2.2, out move 0 0 180\nplug: move 0 ${y} 8, out move 0 0 -60` };
+    return { pieces: { bin: flaw === "covered" || flaw === "beside" ? bin(45) : cut(bin(flaw === "same" ? 25 : 45), hole) }, places: `wall:\nbin:\n${screws}\nphone: move 0 -14 2.2, out move 0 0 180\nplug: move ${flaw === "beside" ? 100 : 0} ${y} 8, out move 0 0 -60` };
   },
   flaws: {
     same: { what: "the box got its hole, but is no deeper", caughtBy: ["own: 20 mm deeper, and nothing else", "fit: nothing in the same place", "way: plug"] },
     small: { what: "only the metal end of the plug fits through the hole", caughtBy: ["fit: plug", "way: plug"] },
+    beside: { what: "there is no hole, and the file puts the plug beside the box", caughtBy: ["own: the cable comes up into the box"] },
     covered: { what: "there is no hole", caughtBy: ["fit: plug", "way: plug"] },
   },
 });
 
-const clip = answer<"tight" | "open" | "closed" | "loose">({
+const clip = answer<"tight" | "open" | "closed" | "loose" | "wide">({
   request: "cable-clip",
   make: (flaw) => {
     const slot = flaw === "open" ? 4.2 : flaw === "closed" ? 1.6 : 3, spots = [10, 20, 30], round = flaw === "tight" ? 2 : 2.8;
     const circle = (x: number) => prismY(Array.from({ length: 32 }, (_, i): [number, number] => [x + round * Math.cos((i * Math.PI) / 16), 5 + round * Math.sin((i * Math.PI) / 16)]), -10, 10);
-    const shape = cut(join(block([3, -8, 0], [36, 8, 9]), block([-13, -8, 0], [4, 8, 5])), ...spots.flatMap((x) => [circle(x), block([x - slot / 2, -10, 5], [x + slot / 2, 10, 10])]), flaw === "loose" ? rod(4.6, 20, [-5, 0, -5]) : sunk(-5, 0, 5));
+    const shape = cut(join(block([3, -8, 0], [36, 8, 9]), block([-13, -8, 0], [4, 8, 5])), ...spots.flatMap((x) => [circle(x), block([x - slot / 2, -10, 5], [x + slot / 2, 10, 10])]), flaw === "loose" || flaw === "wide" ? rod(flaw === "wide" ? 3.9 : 4.6, 20, [-5, 0, -5]) : sunk(-5, 0, 5));
     return { pieces: { clip: shape }, places: `desk:\nclip:\nscrew: move -5 0 5, out move 0 0 60\n${spots.map((x, i) => `cable ${i + 1}: move ${x} 0 5, out move 0 0 30`).join("\n")}` };
   },
   flaws: {
@@ -93,6 +94,7 @@ const clip = answer<"tight" | "open" | "closed" | "loose">({
     open: { what: "the slots are as wide as the cables, so they fall out", caughtBy: ["held: keeps the cables*"] },
     closed: { what: "the slots are too narrow to press a cable through", caughtBy: ["way: cable *"] },
     loose: { what: "the hole is wider than the head of the screw", caughtBy: ["mounted: stays on the desk"] },
+    wide: { what: "a large head holds it, but a small one slips through", caughtBy: ["mounted: stays on the desk"] },
   },
 });
 

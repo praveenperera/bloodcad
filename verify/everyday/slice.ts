@@ -33,8 +33,11 @@ export async function sliceOf({ plates }: Scene): Promise<Outcome[]> {
     const said = await new Promise<string>((done, fail) => execFile(new URL("../orca/check.sh", import.meta.url).pathname, files, { maxBuffer: 1 << 26, timeout: 15 * 60_000 }, (error, stdout, stderr) =>
       // it ends with 1 if a file has a problem, and then says so in its lines
       /^(ok|FAIL) /m.test(stdout) ? done(stdout) : fail(new Error(`OrcaSlicer could not be started, so use --no-slice or install Docker: ${stderr.trim().slice(-300) || error?.message}`))));
+    const lines = said.split("\n"), missing = plates.filter((_, i) => !lines.some((line) => /^(ok|FAIL) /.test(line) && line.includes(`plate-${i + 1}.3mf`)));
+    // it may have been stopped halfway, and what it did not get to is not good
+    if (missing.length) throw new Error(`OrcaSlicer stopped before it said anything about ${missing.map((p) => p.name).join(", ")}`);
     return plates.map((plate, i) => {
-      const lines = said.split("\n"), own = lines.flatMap((line, at) => {
+      const own = lines.flatMap((line, at) => {
         if (!line.includes(`plate-${i + 1}.3mf`) || !/^(FAIL|note)/.test(line)) return [];
         const more = lines.slice(at + 1), end = more.findIndex((l) => !l.startsWith("       "));
         return line.startsWith("FAIL") ? more.slice(0, end < 0 ? undefined : end).map((l) => l.trim()) : [line.replace(/^note [^:]*: /, "")];

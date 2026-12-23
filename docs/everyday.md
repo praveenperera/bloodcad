@@ -37,7 +37,8 @@ in which a person puts everything together, so a thing leaves while all lines ab
 
 These lines are not trusted. They only say where to look, and what counts is measured there:
 
-- **Fit.** The largest thing that people own is put there. It needs 0.1 mm of room on every side, somewhere within 1 mm of the given place
+- **Fit.** The largest thing that people own is put there. It needs 0.1 mm of room on every side, somewhere within 1 mm of the given place,
+  and the largest ones have to fit all at once
 - **Hold.** The smallest one is let loose. Its weight pulls down, or every way for a box in a bag, and each shake may lift it by 0.4 mm. It has
   to come to rest close by. If a line puts a thing beside the part, nothing holds it, so it falls. If the part has several pieces, each
   of them has to hold too while the others stand still. Pieces that only touch are not joined
@@ -47,7 +48,8 @@ These lines are not trusted. They only say where to look, and what counts is mea
   Friction counts if at least 10 mm² of it rub with 0.12 mm of room or less when it starts to open
 - **Strength.** Straight cuts between the load and the place where the part is held must be thick enough for it. Cuts between layers
   count half
-- **Screws and cables.** A screw has to reach 20 mm into the wall, and a screwdriver has to reach its head. A cable or a pipe that is
+- **Screws and cables.** A screw has to reach 20 mm into the wall, and a screwdriver has to reach its head. The smallest head has
+  to hold the part as well as the largest. A cable or a pipe that is
   pressed into a clip leaves through a narrower gap than it needs once it is in, because it or the clip gives way. A clamp may be a
   little narrower than the desk it grips
 - **Changes.** Some requests go on from an earlier one. Their answer lies in a folder beside the earlier answer and is measured against it
@@ -148,6 +150,7 @@ For the judge: Can a hand get hold of the phone easily? Are the screws out of th
 - **stays on the wall**: the part with all that is in it moves by at most 3 mm on the wall and the screw. The heads of the screws have to hold it
 - **keeps the phone**: `phone` moves by at most 60 mm, whichever of 9 ways its weight pulls. The phone may lean and slide inside, but not fall over the rim
 - **is strong enough**: every straight cut between `phone` and what holds the part is strong enough for 15 N. Somebody will lean on it
+- **the cable comes up into the box**: the floor goes around the plug on at least 6 of 8 sides, and walls stand around it on at least 3 of 4 sides 30 mm higher. A plug beside the box would fit as well
 - **20 mm deeper, and nothing else**: 20 mm more along y than before, and the same along x and z, all within 1.5 mm. The person asked for this change only
 
 For the judge: Is the hole where the cable can reach the lower end of the phone? Does it still look like the same box, only changed?

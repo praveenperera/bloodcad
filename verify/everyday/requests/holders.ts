@@ -1,7 +1,7 @@
 // things that hold something on a desk or a wall
 import { tilted } from "../hold.ts";
 import type { Request, Rule } from "../request.ts";
-import type { Vec } from "../../ladder/vec.ts";
+import { add, place, type Vec } from "../../ladder/vec.ts";
 import { block, rod, turned } from "../shapes.ts";
 import { headphones, phone, tape, usbC, wall, woodScrew } from "../things.ts";
 
@@ -73,6 +73,15 @@ export const holders: Request[] = [{
   ask: "Thanks, that works. Please make it 20 mm deeper from front to back, so my wallet fits in too, and add a hole in the bottom so I can pull the USB-C cable of my charger up through it. The plug has to fit through. Leave the rest as it is.",
   things: [...bin.things, { name: "plug", ...usbC, room: 0.25, pose: "the plug of the cable, with its metal end up and its cable hanging down along z. The middle of the upper end of its housing is at the origin. Put it into the hole. It has to come out downwards" }],
   rules: [...bin.rules, {
+    id: "the cable comes up into the box", kind: "own", wanted: "the floor goes around the plug on at least 6 of 8 sides, and walls stand around it on at least 3 of 4 sides 30 mm higher", why: "a plug beside the box would fit as well",
+    look: (scene) => {
+      const at = place(scene.things("plug")[0].line.place, [0, 0, 0]), trees = scene.parts.map((p) => p.body.tree);
+      const sides = (count: number, up: number) => Array.from({ length: count }, (_, k) => (2 * Math.PI * (k + 0.01)) / count).filter((a) => { const from = add(at, [0, 0, up]); return trees.some((tree) => tree.stretches(from, add(from, [300 * Math.cos(a), 300 * Math.sin(a), 0])).some((s) => s.depth > 0)); }).length;
+      // the housing is 22 mm long, and the floor may be anywhere along it
+      const floor = Math.max(...Array.from({ length: 23 }, (_, k) => sides(8, -k + 0.3))), walls = sides(4, 30);
+      return { ok: floor >= 6 && walls >= 3, measured: `the floor on ${floor} sides, and walls on ${walls}` };
+    },
+  }, {
     id: "20 mm deeper, and nothing else", kind: "own", wanted: "20 mm more along y than before, and the same along x and z, all within 1.5 mm", why: "the person asked for this change only",
     look: (scene) => {
       const before = scene.earlier().size().size, more = scene.size().size.map((x, k) => x - before[k]);

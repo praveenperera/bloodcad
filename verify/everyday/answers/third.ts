@@ -1,5 +1,5 @@
 // answers to the rest: a knob, a pin, a jar, organizers and signs
-import { block, cone, cut, join, lathe, prism, ridge, rod, slide, spin, type Shape } from "../../ladder/models/kit.ts";
+import { block, common, cone, cut, join, lathe, prism, ridge, rod, slide, spin, type Shape } from "../../ladder/models/kit.ts";
 import { answer } from "./answer.ts";
 
 const knob = answer<"round" | "through" | "thick" | "small">({
@@ -120,13 +120,16 @@ const tag = answer<"wrong" | "open" | "thin" | "small">({
   },
 });
 
-const sign = answer<"floating" | "sunk" | "one" | "narrow">({
+const sign = answer<"floating" | "sunk" | "one" | "narrow", "steps">({
   request: "door-sign",
   make: (flaw) => {
     const lift = flaw === "floating" ? 0.6 : flaw === "sunk" ? -1 : 0, k = flaw === "narrow" ? 0.6 : 1;
     const letters = word(flaw === "one" ? "LOO" : "LEO", 34 * k, 46 * k, 8 * k, 8 * k, 2.4 + lift, 3.6 + lift);
+    const all = ([a, ...rest]: Shape[]) => join(a, ...rest);
+    if (flaw === "steps") return { pieces: { plate: block([-12, -10, 0], [130, 56, 2.4]), letters: [common(all(letters), block([-20, -20, 0], [80, 200, 9])), common(all(word("LEO", 34, 46, 8, 8, 2.4, 5.6)), block([80, -20, 0], [200, 200, 9]))] }, places: "plate:\nletters:" };
     return { pieces: { plate: block([-12 * k, -10 * k, 0], [130 * k, 56 * k, 2.4]), letters }, places: "plate:\nletters:" };
   },
+  shapes: { steps: "the O is much higher than the other letters" },
   flaws: {
     floating: { what: "the letters hang 0.6 mm above the plate", caughtBy: ["own: both colors make one part", "print: *"] },
     sunk: { what: "the plate has no room for the letters that reach into it", caughtBy: ["own: both colors make one part", "mesh: plate + letters is clean"] },

@@ -46,7 +46,10 @@ export const signs: Request[] = [{
   pieces: [{ name: "plate", what: "all that has the first color" }, { name: "letters", what: "all that has the second color. Both files show their piece where it lies in the finished sign" }],
   rules: [
     { id: "says LEO", kind: "own", wanted: "the letters are 3 pieces, and 2 of them have no ring, unlike the O", why: "this holds for any usual font", look: (scene) => {
-      const mesh = lettersOf(scene).triangles, { low, high } = boundsOf(mesh), { outlines, holes } = sectionOf(mesh, 2, (low[2] + high[2]) / 2);
+      const { triangles, bodies } = lettersOf(scene), { low, high } = boundsOf(triangles), size = high.map((h, k) => h - low[k]), axis = size.indexOf(Math.min(...size)) as 0 | 1 | 2;
+      // each letter in its own middle, since they need not be equally high
+      const cuts = bodies.map((body) => { const own = boundsOf(body.triangles); return sectionOf(body.triangles, axis, (own.low[axis] + own.high[axis]) / 2); });
+      const outlines = cuts.reduce((sum, c) => sum + c.outlines, 0), holes = cuts.reduce((sum, c) => sum + c.holes, 0);
       return { ok: outlines === 3 && holes === 1, measured: `${outlines} outlines with ${holes} holes` };
     } },
     { id: "both colors make one part", kind: "own", wanted: "each letter lies against the plate, and they do not share any space", why: "a gap would let the letters fall off, and the slicer prints shared space twice", look: (scene) => {

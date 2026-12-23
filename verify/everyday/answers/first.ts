@@ -23,10 +23,10 @@ const hook = answer<"tight" | "flat" | "thin" | "upright" | "broken", "grips">({
   },
 });
 
-const batteries = answer<"tight" | "loose" | "thin" | "deep", "plug">({
+const batteries = answer<"tight" | "loose" | "thin" | "deep" | "crowded", "plug">({
   request: "battery-box",
   make: (flaw) => {
-    const hole = flaw === "tight" ? 14.4 : 15, high = 54.2, spots = [-1, 1].flatMap((y) => [-1.5, -0.5, 0.5, 1.5].map((x): [number, number] => [x * 16.2, y * 8.1]));
+    const hole = flaw === "tight" ? 14.4 : flaw === "crowded" ? 14.8 : 15, apart = flaw === "crowded" ? 14.2 : 16.2, high = 54.2, spots = [-1, 1].flatMap((y) => [-1.5, -0.5, 0.5, 1.5].map((x): [number, number] => [x * apart, (y * apart) / 2]));
     const [x, y, step] = [36, 19.5, 1.8], room = flaw === "loose" ? 0.6 : flaw === "plug" ? 0.1 : 0.2, wall = flaw === "thin" ? 0.5 : step;
     // the catch is a ridge along both long sides, and the lid has a groove for it
     const ridge = (grow: number) => [1, -1].map((side) => { const r = prismX([[y - step - 1, 24 - grow], [y - step, 24 - grow], [y - step + 0.6 + grow, 25.5], [y - step, 27 + grow], [y - step - 1, 27 + grow]], -15 - grow, 15 + grow); return side > 0 ? r : flip(r, [0, 1, 0]); });
@@ -45,6 +45,7 @@ const batteries = answer<"tight" | "loose" | "thin" | "deep", "plug">({
   flaws: {
     tight: { what: "the holes are as wide as an average battery", caughtBy: ["fit: battery *", "way: battery *"] },
     loose: { what: "the lid has no catch and much room, so it falls off", caughtBy: ["shut: the lid stays shut"] },
+    crowded: { what: "the holes run into each other, so that large batteries do not fit side by side", caughtBy: ["fit: nothing in the same place"] },
     thin: { what: "the lid has a rim of 0.5 mm", caughtBy: ["print: walls of lid", "shut: the lid stays shut"] },
     deep: { what: "the lid is 8 mm too high, so the batteries jump out of place", caughtBy: ["held: keeps every battery*"] },
   },

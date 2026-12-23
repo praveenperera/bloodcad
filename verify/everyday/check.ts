@@ -24,6 +24,8 @@ const TIGHT = 0.05;
 const RUBS = 10;
 /** A catch may give way by this much when a piece is taken off that no rule is about */
 const CATCH = 1;
+/** How much more play a part has on the smallest screw than on the largest, in mm */
+const SMALLER = 1;
 /** Where a piece that rests on others may still settle to, in mm */
 const SETTLE = 2;
 /** The places in the file may be off by this much */
@@ -89,6 +91,19 @@ export function check(scene: Scene): Outcome[] {
     const bite = a.kind === "thing" && b.kind === "piece" || a.kind === "piece" && b.kind === "thing" ? 0 : biteOf(a.kind === "piece" ? a.body : a.least, a.kind === "piece" ? STILL : a.line.place, [{ tree: treeOf(b) }]);
     return bite > 0.05 ? [`${a.name} and ${b.name} by ${n(bite)} mm`] : [];
   }));
+  // the largest ones have to fit all at once. Each may shift in its place to make room for the next
+  const placed: { real: Real; tree: Tree }[] = [];
+  for (const real of reals) {
+    if (real.thing.fixed || real.thing.into) continue;
+    const others: Still = placed, squeeze = 2 * (real.thing.squeeze ?? 0), first = rooms.get(real.name)!.move;
+    let move = first, bite = biteOf(real.most, first, others);
+    if (bite > 0.05 + squeeze) {
+      const next = roomiest(real.most, first, [...solids, ...others], 0.1, real.thing.near ?? NEAR).move, less = biteOf(real.most, next, [...solids, ...others]);
+      if (less < bite) { move = next; bite = less; }
+    }
+    if (bite > 0.05 + squeeze) crowd.push(`the largest ${real.name} by ${n(bite)} mm`);
+    placed.push({ real, tree: real.most.tree.moved(move) });
+  }
   say("fit: nothing in the same place", crowd.length === 0, "no two pieces and no two things overlap", crowd.join(", ") || "nothing does");
 
   /**
@@ -152,6 +167,9 @@ export function check(scene: Scene): Outcome[] {
       case "mounted": {
         const fixed = items.filter((i) => rule.on.includes(i.kind === "thing" ? i.thing.name : i.name)), loose = items.filter((i) => !fixed.includes(i));
         const body = heap(loose), far = Math.max(...rule.ways.map((way) => driftOf(body, STILL, fixed.map((i) => ({ tree: tight(i) })), way, rule.most + 0.5).far));
+        // a small head may slip through a hole that stops a large one. It sinks in deeper, so that the part gets some more play
+        const driven = fixed.some((i) => i.kind === "thing" && i.thing.into), small = driven && far <= rule.most ? Math.max(...rule.ways.map((way) => driftOf(body, STILL, fixed.map((i) => ({ tree: treeOf(i) })), way, rule.most + SMALLER + 0.5).far)) : 0;
+        if (small > rule.most + SMALLER) return [about(false, `everything moves by at most ${rule.most + SMALLER} mm on ${rule.on.join(" and ")} with the smallest head`, "it slips over the smallest head")];
         // as one body it hides a piece that nothing connects to the others
         const alone = far > rule.most ? [] : unattached(loose.filter((i) => i.kind === "piece"), [], rule.ways, rule.most);
         return [about(far <= rule.most && alone.length === 0, `everything moves by at most ${rule.most} mm on ${rule.on.join(" and ")}, and so does each piece alone`, far > rule.most ? "it falls off" : alone.length ? `nothing holds ${alone.join(", ")}` : `${n(far)} mm`)];
