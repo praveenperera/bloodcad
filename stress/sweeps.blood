@@ -196,16 +196,32 @@ fn try_duct(seed: u64) -> SweepOutcome fails { cad.ShapeError, cad.DrawingError 
 struct SweepRun { made: u64, refused: u64, wrong: Vec<str>, reasons: Vec<str> }
 
 /// The kinds of random sweeps that `stress` can run
-@derive(Copy, Eq) enum SweepKind { Sweep, Duct }
+@derive(Copy, Eq) enum SweepKind { Sweep, Duct, Spring, Pipe }
 
-fn tried_kind(seed: u64, kind: SweepKind) -> Option<SweepOutcome> {
-    let outcome: Option<SweepOutcome> = if kind == .Duct { try try_duct(seed) } else { try try_sweep(seed) }
+/// The kind that a command of the stress program names
+fn sweep_kind(name: str) -> Option<SweepKind> {
+    match name {
+        "sweeps" => .Some(.Sweep)
+        "ducts" => .Some(.Duct)
+        "springs" => .Some(.Spring)
+        "pipes" => .Some(.Pipe)
+        _ => .None
+    }
+}
+
+fn tried_kind(seed: u64, kind: SweepKind) -> Option<SweepOutcome> needs { std.tasks.Tasks } {
+    let outcome: Option<SweepOutcome> = match kind {
+        .Sweep => try try_sweep(seed)
+        .Duct => try try_duct(seed)
+        .Spring => try try_spring(seed)
+        .Pipe => try try_pipe(seed)
+    }
     outcome
 }
 
 fn sweep_run(seeds: Vec<u64>, kind: SweepKind = .Sweep) -> SweepRun needs { std.tasks.Tasks } {
     let done = std.tasks.par_map_dynamic(seeds, 1, { s => tried_kind(s, kind) })
-    let name = if kind == .Duct { "duct" } else { "sweep" }
+    let name = match kind { .Sweep => "sweep", .Duct => "duct", .Spring => "spring", .Pipe => "pipe" }
     let run = SweepRun { made: 0, refused: 0, wrong: [], reasons: [] }
     for i in 0..done.len() {
         match done[i] {
@@ -215,7 +231,7 @@ fn sweep_run(seeds: Vec<u64>, kind: SweepKind = .Sweep) -> SweepRun needs { std.
                 run.reasons.push("$name ${seeds[i]}: $why")
             }
             .Some(.Wrong(why)) => run.wrong.push("$name ${seeds[i]}: $why")
-            .None => run.wrong.push("$name ${seeds[i]}: no outline or path")
+            .None => run.wrong.push("$name ${seeds[i]}: could not be tried")
         }
     }
     run

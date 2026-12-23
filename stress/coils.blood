@@ -1,0 +1,129 @@
+namespace stress
+
+/// Judges a spring: closed, one body, as high as it says, and as heavy as its wire is long
+///
+/// Ends that are cut flat or lie on their neighbor cost some of the wire, so `least` is the share of it that stays
+fn judged_spring(s: cad.Spring, area: f64, height: f64, euler: i64, least: f64, slack: f64, tight: bool, label: str) -> SweepOutcome fails { cad.ShapeError } {
+    let built = try s.solid()
+    let made = match built { .Ok(m) => m.clone(), .Err(e) => return if e is .MeetsItself { .. } && tight { .Refused("$e, $label") } else { .Wrong("wound but not built: $e, $label") } }
+    let faults = faults_of("spring", height, .Ok(made.clone()))?
+    if faults.len() > 0 { return .Wrong("${faults[0]}, $label") }
+    if made.shell_count() != 1 { return .Wrong("${made.shell_count()} shells, $label") }
+    // where the coils of such an end run apart, the facets can leave slits between them
+    if made.euler() != euler && !(euler < 0 && made.euler() < euler && made.euler() >= -12) { return .Wrong("euler ${made.euler()}, $label") }
+    let box = made.bounds()
+    if box.low.z.abs() > slack || (box.high.z - height).abs() > slack { return .Wrong("reaches from ${box.low.z} to ${box.high.z} in place of $height, $label") }
+    let share = made.volume() / (area * s.path().length())
+    if share > 1.005 || share < least { return .Wrong("has $share of the volume of its wire, $label") }
+    .Right
+}
+
+/// A random spring. Sizes that a coil has room for may not be refused
+fn try_spring(seed: u64) -> SweepOutcome fails { cad.ShapeError } {
+    let dice = Dice.new(seed)
+    let wire = dice.between(0.8, 5.0)
+    let (wide, turns) = (wire * dice.between(0.6, 2.0), dice.between(1.0, 8.0))
+    let coil = wide.max(wire) * dice.between(1.5, 12.0)
+    let left_handed = dice.pick(2) == 0
+    let tolerance = cad.Tolerance.new(wire / 200.0, 10.0)?
+    // the facets of a round wire stay inside it by less than the tolerance
+    let slack = wire / 150.0 + 0.001
+    let flat = dice.pick(3) == 0
+    let cut: cad.SpringWire = if flat { .Flat { width: wide, height: wire } } else { .Round(wire) }
+    let area = if flat { wide * wire } else { std.f64.PI * wire * wire / 4.0 }
+    let roomy = coil > 3.0 * wide.max(wire)
+    match dice.pick(4) {
+        0 | 1 => {
+            let ends = [cad.SpringEnds.Open, .OpenGround, .Closed, .ClosedGround][dice.pick(4)]
+            let pitch = wire * dice.between(1.05, 4.0)
+            let label = "compression $cut, coil $coil, turns $turns, pitch $pitch, $ends, left $left_handed"
+            let tried = try cad.compression_spring(.{ wire: cut, coil, turns, rise: .Pitch(pitch), ends, left_handed, tolerance })
+            let s = match move tried { .Ok(s) => s, .Err(e) => return if roomy && pitch < coil && pitch > 1.2 * wire { .Wrong("$e, $label") } else { .Refused("$e, $label") } }
+            let fused = ends is .Closed || ends is .ClosedGround
+            // each closed end is a ring of its own
+            let euler: i64 = if fused { -2 } else { 2 }
+            judged_spring(s, area, s.free_length(), euler, if ends is .Open { 0.98 } else { 0.4 }, slack, !roomy, label)?
+        }
+        2 => {
+            let gap = wire * dice.between(0.05, 1.0)
+            let opening = dice.between(0.1, 0.5) * coil
+            let label = "extension $wire, coil $coil, turns $turns, gap $gap, opening $opening, left $left_handed"
+            let hook = cad.SpringHook { opening }
+            let both = dice.pick(3) > 0
+            let tried = try cad.extension_spring(.{ wire, coil, turns, gap, lower: .Some(hook), upper: if both { .Some(hook) } else { .None }, left_handed, tolerance })
+            let s = match move tried { .Ok(s) => s, .Err(e) => return if roomy && opening < 0.4 * coil - wire { .Wrong("$e, $label") } else { .Refused("$e, $label") } }
+            // the length is taken from the inside of each hook
+            let hooks = if both { 2.0 } else { 1.0 }
+            judged_spring(s, std.f64.PI * wire * wire / 4.0, s.free_length() + hooks * wire, 2, 0.98, slack, !roomy, label)?
+        }
+        _ => {
+            let gap = wire * dice.between(0.05, 1.0)
+            let (lower_leg, upper_leg) = (dice.between(0.0, 40.0), dice.between(0.0, 40.0))
+            let label = "torsion $cut, coil $coil, turns $turns, gap $gap, legs $lower_leg and $upper_leg, left $left_handed"
+            let tried = try cad.torsion_spring(.{ wire: cut, coil, turns, gap, lower_leg, upper_leg, left_handed, tolerance })
+            let s = match move tried { .Ok(s) => s, .Err(e) => return if roomy { .Wrong("$e, $label") } else { .Refused("$e, $label") } }
+            judged_spring(s, area, s.free_length(), 2, 0.98, slack, !roomy, label)?
+        }
+    }
+}
+
+/// A random main pipe with arms that leave it on alternate sides, some of them bent and some with rounded crotches
+fn try_pipe(seed: u64) -> SweepOutcome needs { std.tasks.Tasks } fails { cad.ShapeError, cad.DrawingError, cad.FeatureError, cad.ImplicitError } {
+    let dice = Dice.new(seed)
+    let (bore, wall) = (dice.between(6.0, 40.0), dice.between(0.8, 3.0))
+    let count = 1 + dice.pick(3)
+    // far enough apart for arms on the same side
+    let step = 2.5 * (bore + 2.0 * wall)
+    let length = step * (count.to_f64() + 1.0)
+    let arms: Vec<cad.PipeArm> = [.{ path: cad.Wire.line(cad.ORIGIN, cad.v3(0.0, 0.0, length))?, bore }]
+    // square to every arm, which all stay in a plane through the z axis
+    let sides: Vec<cad.V3> = [cad.v3(1.0, 0.0, 0.0)]
+    let label = "pipe of $bore, wall $wall, length $length"
+    for i in 0..count {
+        let around = if i % 2 == 0 { dice.between(0.0, 60.0) } else { dice.between(180.0, 240.0) }
+        let (sine, cosine) = cad.sin_cos_degrees(around)
+        let lean = dice.between(45.0, 90.0)
+        let (out, up) = cad.sin_cos_degrees(lean)
+        let from = cad.v3(0.0, 0.0, step * (i.to_f64() + 1.0) - step / 4.0)
+        let way = cad.v3(out * cosine, out * sine, up)
+        let reach = (bore / 2.0 + wall) * dice.between(3.0, 4.0)
+        let own = bore * dice.between(0.4, 0.98)
+        let to = from.plus(way.times(reach))
+        let path = if dice.pick(3) == 0 && lean < 80.0 {
+            // turns up on the way out
+            let end = to.plus(cad.v3(cosine, sine, 0.0).times(own)).plus(cad.v3(0.0, 0.0, 2.0 * own))
+            cad.Wire.joined([cad.Wire.line(from, to)?, cad.Wire.tangent_arc(to, cad.Direction.new(way)?, end)?])?
+        } else { cad.Wire.line(from, to)? }
+        arms.push(.{ path, bore: own })
+        sides.push(cad.v3(-sine, cosine, 0.0))
+        label = "$label, arm of $own at ${from.z}, around $around, lean $lean, reach $reach"
+    }
+    let options = cad.PipeOptions { wall, tolerance: cad.Tolerance.new(SWEEP_CHORD, 12.0)? }
+    let round = if dice.pick(4) == 0 { dice.between(0.1, 0.3) * bore } else { 0.0 }
+    let made: cad.Solid = if round > 0.0 {
+        label = "$label, round $round"
+        cad.rounded_branched_pipe(arms, round, options) catch {
+            cad.FeatureError.TooLarge => return .Refused("no room for the round, $label")
+            // counted as wrong
+            _ => ?
+        }
+    } else {
+        let tried = try cad.branched_pipe(arms, options)
+        match move tried { .Ok(s) => s, .Err(e) => return .Wrong("$e, $label") }
+    }
+    let faults = faults_of("pipe", bore, .Ok(made.clone()))?
+    if faults.len() > 0 { return .Wrong("${faults[0]}, $label") }
+    let openings = 2 + count.to_i64()
+    if made.euler() != 4 - 2 * openings || made.shell_count() != 1 { return .Wrong("euler ${made.euler()}, ${made.shell_count()} shells, $label") }
+    for k in 0..arms.len() {
+        let path = arms[k].path
+        for i in 0u64..=20 { if made.winding_at(path.at(i.to_f64() / 20.0)?).abs() > 0.01 { return .Wrong("passage $k is closed, $label") } }
+        // the open end of an arm has the whole wall around it
+        let at = path.at(0.97)?
+        for (deep, inside) in [(0.05f64, true), (0.95, true), (-0.05, false), (1.05, false)] {
+            let p = at.plus(sides[k].times(arms[k].bore / 2.0 + wall * deep))
+            if (made.winding_at(p) > 0.5) != inside { return .Wrong("the wall of arm $k is not where it should be, $label") }
+        }
+    }
+    .Right
+}

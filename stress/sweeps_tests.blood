@@ -24,3 +24,13 @@ test "a wall that was too thick beside a vanished round stays right" {
 test "sweeps that were refused without a place stay right" {
     provide { std.tasks.PoolTasks } { assert sweeps_hold([293u64, 423, 493], 0) == "" }
 }
+
+test "random springs are closed, as high as they say and as heavy as their wire" {
+    provide { std.tasks.PoolTasks } { assert sweeps_hold(Vec.from_fn<u64>(60) { i => 1 + i }, 55, .Spring) == "" }
+}
+test "random pipes with branches have an opening for every arm and their whole wall" {
+    provide { std.tasks.PoolTasks } { assert sweeps_hold(Vec.from_fn<u64>(8) { i => 1 + i }, 8, .Pipe) == "" }
+}
+test "more random pipes with branches are open and keep their wall" {
+    provide { std.tasks.PoolTasks } { assert sweeps_hold(Vec.from_fn<u64>(8) { i => 9 + i }, 8, .Pipe) == "" }
+}
