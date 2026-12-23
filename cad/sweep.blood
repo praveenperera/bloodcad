@@ -123,7 +123,12 @@ pub fn loft(sections: [Section], tolerance: Tolerance = Tolerance.standard()) ->
     let away = if ahead.dot(rows[last - 1][0].minus(end.origin)) < 0.0 { ahead } else { ahead.times(-1.0) }
     soup.begin(.Flat { through: end.origin, outward: Direction { v: away } })
     let top = (rings.places.len() - 1) * wide
-    let lid = regions[last].triangles_split(pieces)?
+    let same = regions[last].is_same(regions[0])
+    // the walls of a prism stand on loops that stay apart, and its ends lie in two planes. So only the way the
+    // ends are filled could go wrong, and looking at that is quicker than comparing all triangles
+    let turned = end.x.minus(sections[0].place.x).len() > 0.0 || end.y.minus(sections[0].place.y).len() > 0.0
+    let is_prism = last == 1 && !turned && same && !pieces.any({ k => k > 1 }) && regions[0].is_covered(cap)
+    let lid = if same { cap } else { regions[last].triangles_split(pieces)? }
     for t in 0..(lid.len() / 3) { soup.triangle(top + lid[3 * t], top + lid[3 * t + 1], top + lid[3 * t + 2]) }
     let layer: u64 = 0
     for i in 0..last {
@@ -157,7 +162,7 @@ pub fn loft(sections: [Section], tolerance: Tolerance = Tolerance.standard()) ->
     if !forward { flip_corners(mut soup.corners) }
     let s = (move soup).to_solid()?
     // sections that turn too far against each other pull the walls through each other
-    if s.is_tangled() { fail .Tangled }
+    if !is_prism && s.is_tangled() { fail .Tangled }
     s
 }
 

@@ -8,9 +8,6 @@ namespace cad
     NonZero
 }
 
-/// Most sides of all sampled outlines together
-const MOST_SIDES: u64 = 2_000_000
-
 /// One side of a sampled outline
 @derive(Copy) struct OutlineSide { from: V2, to: V2, outline: u64 }
 
@@ -78,10 +75,11 @@ pub fn Drawing.from_loops(loops: [Loop], rule: FillRule = .EvenOdd) -> Drawing f
 fn outlines_apart(loops: [Loop], times: u64) -> Vec<Vec<V2>> fails { ShapeError } {
     let shapes: Vec<Vec<V2>> = []
     let sides: Vec<OutlineSide> = []
+    let facets: Vec<Vec<u64>> = [l.finer(l.facets(Tolerance.standard()), times) for l in loops]
+    count_points(facets)?
     for i in 0..loops.len() {
-        let points = loops[i].sample(loops[i].finer(loops[i].facets(Tolerance.standard()), times))
+        let points = loops[i].sample(facets[i])
         if points.len() < 3 { fail .Degenerate }
-        if points.len() > MOST_POINTS || sides.len() > MOST_SIDES { fail .TooFine }
         for k in 0..points.len() { sides.push(OutlineSide { from: points[k], to: points[(k + 1) % points.len()], outline: i }) }
         shapes.push(points)
     }
