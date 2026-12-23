@@ -47,6 +47,10 @@ test "a drill that leaves the part at the mouth is refused" {
     let parts: Vec<(Solid, V3)> = [(box(20.0, 20.0, 5.0)?, v3(10.0, 10.0, 5.0)), (ramp()?, v3(10.0, 10.0, 10.0)), (move shelf, v3(5.5, 10.0, 5.0))]
     for (part, at) in parts { for (mouth, depth) in kinds {
         assert declined(try drill(part, .{ at, radius: 1.0, mouth, depth })) == .Some(.Backwards)
+        // a mouth below the surface is wrong in both directions
+        for axis in [Z_AXIS, Z_AXIS.reversed()] {
+            assert declined(try drill(part, .{ at: at.minus(v3(0.0, 0.0, 0.5)), axis, radius: 1.0, mouth, depth })) == .Some(.Buried)
+        }
         let made = drill(part, .{ at, axis: Z_AXIS.reversed(), radius: 1.0, mouth, depth })?
         assert sound(made) && made.volume() < part.volume() - 6.0 && made.volume() > part.volume() - 110.0
     } }

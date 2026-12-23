@@ -28,7 +28,7 @@ namespace cad
 /// On a slope or beside a wall, the drill also takes away what stands over the mouth
 ///
 /// With a depth or a head, the axis has to enter the solid at the mouth. One that leaves it there fails with
-/// `Backwards`. brepjs has only the plain hole. A hole that misses the solid is refused, also when it does so only
+/// `Backwards`, and a mouth inside the solid with `Buried`. brepjs has only the plain hole. A hole that misses the solid is refused, also when it does so only
 /// by its direction
 pub fn drill(s: Solid, options: DrillOptions) -> Solid fails { FeatureError } {
     let o = options
@@ -55,7 +55,8 @@ pub fn drill(s: Solid, options: DrillOptions) -> Solid fails { FeatureError } {
     }
     // just before the mouth there is air. The facets of a round face reach 0.01 mm past the true one
     if o.depth is .Some(_) || !(o.mouth is .Plain) {
-        if s.winding_at(o.at.minus(along.times(2.0 * o.tolerance.chord.max(0.01)))) > 0.5 { fail .Backwards }
+        let step = along.times(2.0 * o.tolerance.chord.max(0.01))
+        if s.winding_at(o.at.minus(step)) > 0.5 { if s.winding_at(o.at.plus(step)) > 0.5 { fail .Buried } else { fail .Backwards } }
     }
     let end = o.depth ?? high + 1.0
     let place = Affine.onto(core(try Plane.facing(o.at, o.axis))?)
