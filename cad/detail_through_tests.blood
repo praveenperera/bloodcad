@@ -75,7 +75,7 @@ test "a hole that runs off the face or around the part is refused with the place
     assert turns == "OverlapsItself" && far.x < -14.9
 }
 
-test "a hole goes through a sheet of any thickness" {
+test "a hole goes through a sheet of 0.001 mm" {
     for thick in [0.001f64, 0.01, 0.2] {
         let sheet = box(10.0, 10.0, thick)?
         let on = sheet.skin_at(v3(5.0, 5.0, thick), Y_AXIS)?

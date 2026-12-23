@@ -17,7 +17,7 @@ fn SkinShape.over(k: SkinShape, p: V2, height: f64) -> V3 {
 /// The path as a wire on the skin, which bends with the surface as a drawing does
 ///
 /// A straight line along a cylinder becomes a straight line, across it a circle, and between them a helix,
-/// also for more than one turn. The curves keep to 0.00001 mm of the surface
+/// also for more than one turn. The curves keep to 0.00002 mm of the surface
 pub fn Path.on_skin(p: Path, skin: Skin) -> Wire fails { DetailError, ShapeError } {
     if p.curves.len() == 0 { fail ShapeError.Degenerate }
     skin.wire(p.curves)?
@@ -26,7 +26,8 @@ pub fn Path.on_skin(p: Path, skin: Skin) -> Wire fails { DetailError, ShapeError
 /// The loop as a closed wire on the skin. brepjs calls this `edgeOnFace` for one curve
 pub fn Loop.on_skin(l: Loop, skin: Skin) -> Wire fails { DetailError, ShapeError } { skin.wire(l.curves)? }
 
-/// The largest distance between a wire on a skin and the drawing it follows, in mm
+/// The largest distance between a wire on a skin and the drawing it follows, in mm, at the places that are looked at.
+/// Between them it can be a third more
 const SKIN_WIRE_SLACK: f64 = 1e-5
 /// How far around the surface one piece of a wire may go, in radians
 const MOST_WIRE_TURN: f64 = 0.5
@@ -58,7 +59,11 @@ fn Skin.follow(k: Skin, c: Curve, from: f64, to: f64, mut out: Vec<SpaceCurve>) 
         out.push(piece)
         return
     }
-    if out.len() > MOST_POINTS || to - from < 1e-6 { fail DetailError.TooFine }
+    if out.len() > MOST_POINTS || to - from < 1e-6 {
+        // a half that ends on the line behind the tip of a cone does not cross it, and never fits
+        if k.base is .Unrolls(shape) { if shape.is_behind(shape.unrolled(p), q.minus(p).len() + 2.0 * SPEED_STEP) { fail DetailError.OverlapsItself(a) } }
+        fail DetailError.TooFine
+    }
     let middle = (from + to) / 2.0
     k.follow(c, from, middle, mut out)?
     k.follow(c, middle, to, mut out)?
@@ -73,13 +78,21 @@ fn Curve.longest_way(c: Curve) -> f64 {
     }
 }
 
+/// Whether a point lies this close to the line behind the tip of a cone, where the angle jumps
+fn SkinShape.is_behind(k: SkinShape, p: V2, near: f64) -> bool { k is .Cone { .. } && p.y <= 0.0 && p.x.abs() <= near }
+
 /// Points whose hull holds the whole curve
 fn Curve.hull(c: Curve) -> Vec<V2> {
     match c {
         .Line { from, to } => [from, to]
-        .Arc { from, .. } => {
-            let r = c.longest_way()
-            [from.plus(v2(r, r)), from.plus(v2(-r, r)), from.plus(v2(-r, -r)), from.plus(v2(r, -r))]
+        .Arc { from, to, center, u, v, start, sweep } => {
+            if sweep.abs() > 2.0 {
+                let r = std.f64.hypot(u.len(), v.len())
+                return [center.plus(v2(r, r)), center.plus(v2(-r, r)), center.plus(v2(-r, -r)), center.plus(v2(r, -r))]
+            }
+            // the place where the tangents at both ends meet
+            let (sine, cosine) = std.f64.sin_cos(start)
+            [from, from.plus(v.times(cosine).minus(u.times(sine)).times(std.f64.tan(sweep / 2.0))), to]
         }
         .Bezier { from, a, b, to } => [from, a, b, to]
     }
@@ -127,13 +140,17 @@ fn Skin.check_side(k: Skin, from: V2, to: V2) fails { DetailError } {
     }
 }
 
+/// How far to both sides of a place its speed is measured, in mm
+///
+/// That is exact to a millionth of the speed on any radius a drawing fits
+const SPEED_STEP: f64 = 1e-3
+
 /// How fast the place on the surface moves along a curve of the drawing
 fn Skin.velocity(k: Skin, c: Curve, t: f64) -> V3 {
     let v = c.velocity(t)
     let speed = v.len()
     if !(speed > 1e-12) { return ORIGIN }
-    // a step of 0.001 mm to both sides is exact to a millionth of the speed on any radius a drawing fits
-    let step = v.times(1e-3 / speed)
+    let step = v.times(SPEED_STEP / speed)
     let p = c.at(t)
-    k.place(p.plus(step)).minus(k.place(p.minus(step))).times(speed / 2e-3)
+    k.place(p.plus(step)).minus(k.place(p.minus(step))).times(speed / (2.0 * SPEED_STEP))
 }

@@ -97,6 +97,35 @@ test "a straight wire is one piece, however long it is" {
     assert side.curves().len() == 1 && near(side.length(), 700.0, 1e-6)
 }
 
+test "an arc along a rod is split by its turn and not by its length" {
+    for (radius, long, most) in [(1.0f64, 9998.0f64, 16u64), (0.1, 298.0, 32), (10.0, 2998.0, 8)] {
+        let on = cylinder(radius, long + 2.0)?.skin_at(v3(radius, 0.0, 1.0), Z_AXIS)?
+        let bow = Path.start(v2(0.0, 0.0))?
+        bow.arc_through(v2(0.1, long / 2.0), v2(0.0, long))?
+        let w = bow.on_skin(on)?
+        assert w.curves().len() <= most && near(w.length(), bow.curves[0].length(), 1e-3)
+    }
+    // 250 turns
+    let around = Path.start(v2(0.0, 0.0))?
+    around.arc_through(v2(785.4, 5.0), v2(1570.8, 0.0))?
+    let w = around.on_skin(cylinder(1.0, 20.0)?.skin_at(v3(1.0, 0.0, 1.0), Z_AXIS)?)?
+    assert near(w.length(), around.curves[0].length(), 0.01)
+}
+
+test "a curve behind the tip of a cone is refused with its place, also if it is even" {
+    let on = cone(20.0, 0.0, 20.0)?.skin_at(v3(0.0, -10.0, 10.0), Z_AXIS)?
+    let y = 200.0f64.sqrt()
+    let bow = Path.start(v2(5.0, y + 3.0))?
+    bow.cubic_to(v2(2.0, y + 4.0), v2(-2.0, y + 4.0), v2(-5.0, y + 3.0))?
+    let arc = Path.start(v2(-5.0, y + 3.0))?
+    arc.arc_through(v2(0.0, y + 4.0), v2(5.0, y + 3.0))?
+    // how far beyond the tip each of them passes
+    for (path, past) in [(bow, 3.75f64), (arc, 4.0)] {
+        let place = try { path.on_skin(on)?; ORIGIN } catch { DetailError.OverlapsItself(p) => p, _ => ? }
+        assert near((20.0 - place.z) * 2.0f64.sqrt(), past, 0.01)
+    }
+}
+
 test "a rod follows a wire on a face" {
     // a rib along a helix, half sunk into the part
     let part = cylinder(10.0, 30.0)?
