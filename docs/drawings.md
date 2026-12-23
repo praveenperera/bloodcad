@@ -82,8 +82,8 @@ a drawing. A `Curve` can be measured, split, trimmed, offset, and intersected wi
 - `Drawing.on(plane)` produces a `Sheet`, which supports `extrude`, `extrude_by` for a
   slanted extrusion, `extrude_shaped` for twist, taper, or end scaling
   (with a taper, holes widen where the outer outline shrinks),
-  `revolve`, and `loft` to other sheets. [features.md](features.md) shows a loft
-  from a flat nozzle to a round hose
+  `extrude_to` for a prism up to the next surface of a solid, `revolve`, and `loft`
+  to other sheets. [features.md](features.md) shows a loft from a flat nozzle to a round hose
 - `Solid.sheet` extracts the outline of flat faces, for a lip or pocket that
   follows them. `Sheet.fitted` stretches a drawing over a face
 - `Solid.shadow` projects the outline of a whole part as seen from one side, including

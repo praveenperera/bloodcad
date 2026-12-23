@@ -173,6 +173,24 @@ fn handle() -> cad.Solid fails { cad.ShapeError, cad.DrawingError, cad.FeatureEr
     cad.sweep(bar, way, .{ up: cad.Y_AXIS })?
 }
 
+/// A cap with a domed roof, from which two posts hang down to 4 mm above the ground
+fn domed_cap() -> cad.Solid fails { cad.ShapeError, cad.DrawingError, cad.FeatureError } {
+    let outside = cad.intersect(cad.cylinder(25.0, 30.0)?, cad.sphere(60.0, .{ at: cad.v3(0.0, 0.0, -40.0) })?)?
+    let inside = cad.intersect(cad.cylinder(23.0, 31.0, .{ at: cad.v3(0.0, 0.0, -1.0) })?, cad.sphere(58.0, .{ at: cad.v3(0.0, 0.0, -40.0) })?)?
+    let cap = cad.cut(outside, inside)?
+    let posts = cad.Loop.circle(3.0)?.drawing()?.copies([cad.Affine2.shift(14.0, 0.0), cad.Affine2.shift(-14.0, 0.0)])?
+    cad.union(cap, posts.on(cad.Plane.named(.Xy, 4.0)?).extrude_to(cap)?)?
+}
+
+test "a cap whose posts end in the dome" {
+    let made = domed_cap()?
+    assert made.bodies().len() == 1 && made.bounds().low.z.abs() < 1e-9 && (made.bounds().high.z - 20.0).abs() < 0.02
+    // above a post, the roof starts at the root of 58^2 - 14^2, less 40 mm: 16.285 mm up
+    for (x, z, there) in [(14.0f64, 3.9f64, false), (14.0, 4.1, true), (14.0, 16.2, true), (10.9, 15.0, false), (11.1, 15.0, true), (0.0, 17.9, false)] {
+        assert made.contains(cad.v3(x, 0.0, z)) == there
+    }
+}
+
 test "a blade that turns over its whole height" {
     let made = blade()?
     let box = made.bounds()
@@ -276,4 +294,16 @@ test "a tee with a rounded foot becomes a pipe" {
     assert pipe.shell_count() == 1 && pipe.is_sound()
     // the three open ends make the hollow a part of the outside: two balls that three holes connect
     assert pipe.euler() == -2
+}
+
+fn longer(part: cad.Solid) -> cad.Solid fails { cad.FeatureError, cad.FaceNameError } {
+    let end = part.choose_named(cad.feature("plate").side(2, 8))?
+    cad.stretch_face(part, end, 5.0)?
+}
+
+test "a plate gets longer and keeps the rounds at its end" {
+    let plate = cad.extrude(cad.Profile.new(cad.Loop.rounded_rectangle(40.0, 20.0, 4.0)?)?, 3.0)?.named("plate")?
+    let made = longer(plate)?
+    assert (made.bounds().high.x - 25.0).abs() < 1e-9 && (made.volume() - plate.volume() - 5.0 * 20.0 * 3.0).abs() < 1e-6
+    assert made.named_surface(cad.feature("plate").side(1, 8))? is .Cylinder { radius, .. } && radius == 4.0
 }

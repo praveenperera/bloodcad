@@ -288,7 +288,7 @@ Errors about a drawing carry the place on the part where it does not fit, in mm.
 | `OffFace(place)` | The drawing crosses an edge, hole, or step, or exits the opposite side. On a coarse hole, this can also happen if the height stays below the chordal facets |
 | `Blocked(place)` | Extra material lies over the region or closely behind a hole wall where the cut would hit it |
 | `Loose(place)` | The lip of an inlay cuts a piece out of the body |
-| `TooSteep(place)` | The surface slopes too steeply for projection, or the drawing wraps too far around a sphere, or reaches a place on a turned face that is 1.25 times wider or narrower |
+| `TooSteep(place)` | The surface slopes too steeply for projection, the drawing wraps too far around a sphere, or it reaches a place on a turned face that is 1.25 times wider or narrower |
 | `CannotUnroll` | A freeform surface (project instead), or a texture or unrolled edge on a sphere or a bulging face |
 | `AcrossCut` | The face boundary winds back and forth across the unwrap seam. Choosing another origin point moves that seam |
 | `CannotClose` | A grip on a flat face, or a wrapped texture on a cone |

@@ -156,7 +156,7 @@ fn Check.line(c: Check) -> str {
 fn Made.text(m: Made, id: str) -> str {
     let out = if m.variant is .Some(name) { "$id, variant $name\n" } else { "$id\n" }
     for f in m.filaments { out.push("  filament ${f.slot()}: ${told_filament(f)}\n") }
-    for p in m.parts() { out.push("  part ${p.id}: ${plain(p.size.x)} x ${plain(p.size.y)} x ${plain(p.size.z)} mm, ${std.text.fmt_f64_fixed(p.volume, 1)} mm3, plate ${p.plate}${if m.filaments.is_empty() { "" } else { ", filament ${std.text.join(["$slot" for slot in p.slots], " and ")}" }}${if p.relief is .Some(by) { ", first layer ${plain(by)} mm narrower on each side" } else { "" }}${wall_text(p.wall, p.edge, p.relief.is_some())}\n") }
+    for p in m.parts() { out.push("  part ${p.id}: ${size_text(p.size)}, ${std.text.fmt_f64_fixed(p.volume, 1)} mm3, plate ${p.plate}${if m.filaments.is_empty() { "" } else { ", filament ${std.text.join(["$slot" for slot in p.slots], " and ")}" }}${if p.relief is .Some(by) { ", first layer ${plain(by)} mm narrower on each side" } else { "" }}${wall_text(p.wall, p.edge, p.relief.is_some())}\n") }
     for c in m.checks() {
         // a gap that somebody asked for is worth reading also when it is right
         if c.outcome != .Passed || c.kind == .Clearance || c.is_about_motion() { out.push(c.line()) }

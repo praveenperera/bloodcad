@@ -27,6 +27,7 @@ test "clean solid reports its measures" {
         let r = Mesh.parse(file(wedge(0.0, 6.0)))?.report()
         assert r.is_clean() && r.volume == 36.0 && r.parts == 1 && r.euler == 2 && r.triangles == 4
         assert r.high.x == 6.0 && r.low.z == 0.0
+        std.test.assert_eq("shown", std.text.show(Mesh.parse(file(wedge(0.0, 6.0)))?), "Mesh(4 triangles from (0.0000, 0.0000, 0.0000) to (6.0000, 6.0000, 6.0000))")
     }
 }
 

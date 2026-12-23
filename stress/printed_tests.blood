@@ -1,10 +1,9 @@
 namespace stress
 
 fn printed_mesh(s: cad.Solid) -> print.Mesh fails { print.Error } {
-    let points: Vec<print.Point> = [print.Point { x: v.x, y: v.y, z: v.z } for v in s.points()]
     let c = s.corners()
     let faces: Vec<[u32; 3]> = [[c[3 * i].to_u32(), c[3 * i + 1].to_u32(), c[3 * i + 2].to_u32()] for i in 0..c.len() / 3]
-    print.Mesh.new(points, faces)?
+    print.Mesh.new(s.points(), faces)?
 }
 
 /// The parts of a tree as `print` takes them, all on one plate
@@ -51,9 +50,9 @@ test "the parts of a gear train reach the files of `print` with their names and 
             }
         }
         // the sun stands 50 mm up with its axis along -y. The spare ring keeps its spot on the plate
-        let top = got[0].in_assembly().apply(print.Point { x: 0.0, y: 0.0, z: 8.0 })
+        let top = got[0].in_assembly().apply(cad.v3(0.0, 0.0, 8.0))
         assert top.x.abs() < 1e-9 && (top.y + 8.0).abs() < 1e-9 && (top.z - 50.0).abs() < 1e-9
-        let spot = got[5].on_plate().apply(print.Point { x: 0.0, y: 0.0, z: 0.0 })
+        let spot = got[5].on_plate().apply(cad.ORIGIN)
         assert (spot.x - 70.0).abs() < 1e-9 && (spot.y + 60.0).abs() < 1e-9 && spot.z == 0.0
     }
 }

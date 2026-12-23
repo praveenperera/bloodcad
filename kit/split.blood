@@ -8,7 +8,7 @@ pub struct Seam {
 }
 
 /// How two pieces line up
-pub enum Joint {
+@derive(std.Show) pub enum Joint {
     /// Flat faces and nothing else, for glue
     Flat
     /// Round pins at a right angle to the cut
@@ -18,7 +18,7 @@ pub enum Joint {
 }
 
 /// Round pins, `count` of them wherever the cut goes through material
-pub struct Pins {
+@derive(std.Show) pub struct Pins {
     pub diameter: f64 = 6.0
     /// How far a pin reaches into each side
     pub depth: f64 = 10.0
@@ -36,7 +36,7 @@ pub struct Pins {
 /// Dovetails on the piece in front of the plane, `count` of them wherever the cut goes through material
 ///
 /// The slots are open where the tails come in, and closed at the other end, so the pieces stop where they belong
-pub struct Dovetails {
+@derive(std.Show) pub struct Dovetails {
     /// Where the piece in front of the plane moves to when it slides in
     pub slide: cad.V3
     /// How wide a tail is at the cut, which is its narrowest place
@@ -57,7 +57,7 @@ pub struct SplitOptions {
 }
 
 /// The names of the new parts
-pub struct Split {
+@derive(std.Show) pub struct Split {
     /// Along the normal of the first seam, then of the second one, and so on
     pub pieces: Vec<PartName>
     /// Pins that are parts of their own

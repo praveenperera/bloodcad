@@ -56,6 +56,17 @@ would cut back into its own fillet. On a 24 mm pipe with an 18 mm arm leaning
   opens none. `shell_around` puts the wall outside
 - `offset` moves the whole surface. Growing rounds outer edges, and shrinking
   rounds inner ones
+- `stretch` moves everything in front of a plane and makes the walls between longer or
+  shorter. The solid has to run straight there. `stretch_face` moves one flat face and
+  finds that place behind it, so rounds and holes at the end of a part keep their size:
+
+```blood
+fn longer(part: cad.Solid) -> cad.Solid fails { cad.FeatureError, cad.FaceNameError } {
+    let end = part.choose_named(cad.feature("plate").side(2, 8))?
+    cad.stretch_face(part, end, 5.0)?
+}
+```
+
 - `thicken` makes a plate out of faces, `move_faces` moves faces along their
   normals, and `draft` tilts them for a mold
 - `remove_faces` closes holes, pockets, and bosses. It cannot remove a fillet
@@ -79,6 +90,21 @@ an opening can fail with `Tangled`. Adjusting the thickness or radius helps.
 fn blade() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
     let bar = cad.Profile.new(cad.Loop.rectangle(20.0, 2.0)?)?
     cad.extrude_shaped(bar, 15.0, .{ back: 5.0, twist: 45.0 })?
+}
+```
+
+- `Sheet.extrude_to` goes up to the next surface of a solid, whatever its shape and height there. It ends 0.2 mm inside, so
+  that `union` makes one piece. A negative `into` leaves a gap, for a part of its own. That gap is measured along the way, so it is narrower beside
+  a surface that leans:
+
+```blood
+/// A cap with a domed roof, from which two posts hang down to 4 mm above the ground
+fn domed_cap() -> cad.Solid fails { cad.ShapeError, cad.DrawingError, cad.FeatureError } {
+    let outside = cad.intersect(cad.cylinder(25.0, 30.0)?, cad.sphere(60.0, .{ at: cad.v3(0.0, 0.0, -40.0) })?)?
+    let inside = cad.intersect(cad.cylinder(23.0, 31.0, .{ at: cad.v3(0.0, 0.0, -1.0) })?, cad.sphere(58.0, .{ at: cad.v3(0.0, 0.0, -40.0) })?)?
+    let cap = cad.cut(outside, inside)?
+    let posts = cad.Loop.circle(3.0)?.drawing()?.copies([cad.Affine2.shift(14.0, 0.0), cad.Affine2.shift(-14.0, 0.0)])?
+    cad.union(cap, posts.on(cad.Plane.named(.Xy, 4.0)?).extrude_to(cap)?)?
 }
 ```
 
@@ -182,6 +208,10 @@ fn handle() -> cad.Solid fails { cad.ShapeError, cad.DrawingError, cad.FeatureEr
   back onto itself: a quarter turn works for a square
 - All sides are tessellated into facets within the tolerance
 
+To stand a duct with a `wall` on a plate with a rounded foot, use
+[`blend`](fields.md#smooth-joins). Give it the duct and the plate, with the passage open in both. A
+`fillet` refuses the foot of a wall that changes from round to oval.
+
 Refused, each reporting the location in mm along the path: a bend tighter than the
 outline is wide, along with the minimum working radius (`TightBend`); two corners too
 close together, or a stop too close to a corner (`ShortPiece`); a path that comes too close to
@@ -212,6 +242,26 @@ never gets thinner.
 Refused: coils that touch, with the minimum working pitch (`CoilsTouch`); a coil or
 hook too tight for its wire (`TightBend`); and flat wire as tall as its coil
 circumference (`TooLarge`).
+
+`Wire.along` winds everything else, such as a spring whose width and climb change. It follows a function
+of any number, here of the turns, within the tolerance:
+
+```blood
+/// A spring of four turns that lies flat when it is pushed down, as every coil fits into the one below
+fn cone_spring() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
+    // each turn climbs by 5 mm and is 2.5 mm closer to the axis
+    let way = cad.Wire.along(0.0, 4.0, { turn =>
+        let (s, c) = cad.sin_cos_degrees(360.0 * turn)
+        let radius = 16.0 - 2.5 * turn
+        cad.v3(radius * c, radius * s, 5.0 * turn)
+    })?
+    let wire = cad.sweep(cad.Profile.new(cad.Loop.rectangle(2.0, 2.0)?)?, way, .{ frame: .Upright(cad.Z_AXIS) })?
+    // both ends flat, through the middle of the wire
+    cad.intersect(wire, cad.cylinder(18.0, 20.0)?)?
+}
+```
+
+The function has to be smooth. `sweep` takes the wire like any other one, so a thread on a cone is made the same way.
 
 ## Pipes with branches
 
@@ -309,7 +359,7 @@ fn neck_and_lid() -> (cad.Solid, cad.Solid) fails { cad.ShapeError, cad.FeatureE
 ## Other features
 
 - `drill` with plain, counterbored or countersunk mouths, `pocket`, `boss`,
-  `stretch` and `relief`, a block with a top made from a grid of heights. On a
+  and `relief`, a block with a top made from a grid of heights. On a
   slope, `drill` also clears what stands over the mouth of the hole. The axis is the
   way that the drill moves, so a hole from the top needs `cad.Z_AXIS.reversed()`:
 

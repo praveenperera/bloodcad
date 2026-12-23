@@ -1,11 +1,11 @@
 namespace kit
 
 /// A size in millimeters that a user may set
-pub struct Length { pub default: f64, pub min: f64, pub max: f64, pub about: str }
+@derive(std.Show) pub struct Length { pub default: f64, pub min: f64, pub max: f64, pub about: str }
 /// An angle in degrees that a user may set
-pub struct Angle { pub default: f64, pub min: f64, pub max: f64, pub about: str }
+@derive(std.Show) pub struct Angle { pub default: f64, pub min: f64, pub max: f64, pub about: str }
 /// A number that is no length and no angle, such as how often a thread goes around. It has up to six decimals
-pub struct Number {
+@derive(std.Show) pub struct Number {
     pub default: f64
     pub min: f64
     pub max: f64
@@ -14,13 +14,13 @@ pub struct Number {
     pub unit: str = ""
 }
 /// A whole number that a user may set
-pub struct Count { pub default: u64, pub min: u64, pub max: u64, pub about: str }
+@derive(std.Show) pub struct Count { pub default: u64, pub min: u64, pub max: u64, pub about: str }
 /// A choice between on and off
-pub struct Switch { pub default: bool, pub about: str }
+@derive(std.Show) pub struct Switch { pub default: bool, pub about: str }
 /// How tight two parts sit, which a user may choose
-pub struct FitChoice { pub default: Fit, pub about: str }
+@derive(std.Show) pub struct FitChoice { pub default: Fit, pub about: str }
 /// One line of text that a user may set, with at most `max_len` characters
-pub struct Text {
+@derive(std.Show) pub struct Text {
     pub default: str
     pub max_len: u64
     pub about: str
@@ -28,13 +28,13 @@ pub struct Text {
     pub may_be_empty: bool = false
 }
 /// One of the values of an enum without fields, which a user may choose. `among` lists them in the order to show
-pub struct OneOf<T> { pub default: T, pub among: Vec<T>, pub about: str }
+@derive(std.Show) pub struct OneOf<T> { pub default: T, pub among: Vec<T>, pub about: str }
 
 /// `Named` has the word of the model, or none
-@derive(Eq) enum Unit { Millimeters, Degrees, Named(str) }
+@derive(Eq, std.Show) enum Unit { Millimeters, Degrees, Named(str) }
 
 /// What a dimension accepts
-@derive(Eq) enum Range {
+@derive(Eq, std.Show) enum Range {
     Number { unit: Unit, default: f64, min: f64, max: f64 }
     Whole { default: u64, min: u64, max: u64 }
     OnOff { default: bool }
@@ -44,17 +44,17 @@ pub struct OneOf<T> { pub default: T, pub among: Vec<T>, pub about: str }
 }
 
 /// The value of a dimension, checked against its range
-@derive(Eq) enum Value { Number(f64), Whole(u64), OnOff(bool), Fits(Fit), Text(str), OneOf(str) }
+@derive(Eq, std.Show) enum Value { Number(f64), Whole(u64), OnOff(bool), Fits(Fit), Text(str), OneOf(str) }
 
 /// A dimension as the model declares it
-@derive(Eq) struct Spec { name: str, range: Range, about: str }
+@derive(Eq, std.Show) struct Spec { name: str, range: Range, about: str }
 
 /// Hands out the dimensions of a model
 ///
 /// `Model.sizes` runs twice. The first run only collects what the model declares. Then every value from the
 /// command line and the file is checked against that, and the second run hands out the checked values. So
 /// a model never sees a value outside its range
-pub struct Dimensions {
+@derive(std.Show) pub struct Dimensions {
     priv specs: Vec<Spec>
     priv values: Map<str, Value>
     /// The files that the model asks for, and those that are there already
@@ -128,7 +128,7 @@ fn Dimensions.declare(mut d: Dimensions, name: str, move range: Range, about: st
 
 /// The dimensions that a model declares, each with a name of its own and a default in its range, and the files that it
 /// needs
-struct Declared { priv model: str, priv specs: Vec<Spec>, priv wanted: Vec<str> }
+@derive(std.Show) struct Declared { priv model: str, priv specs: Vec<Spec>, priv wanted: Vec<str> }
 
 fn Declared.of<M: Model>() -> Declared fails { Error } {
     let d = Dimensions { specs: [], values: Map.new(), wanted: [], files: [] }
@@ -279,6 +279,12 @@ fn settled(x: f64) -> f64 {
     let near = (x * 1e4).round() / 1e4 + 0.0
     if near == 0.0 { x } else { near }
 }
+
+/// A place that was measured
+fn place_text(p: cad.V3) -> str { "(${plain(settled(p.x))}, ${plain(settled(p.y))}, ${plain(settled(p.z))})" }
+/// A point or a move as the model or a file has it, with every decimal
+fn point_text(p: cad.V3) -> str { "(${plain(p.x)}, ${plain(p.y)}, ${plain(p.z)})" }
+fn size_text(size: cad.V3) -> str { "${plain(size.x)} x ${plain(size.y)} x ${plain(size.z)} mm" }
 
 /// Reads a value, which is the only way to one
 fn Spec.parse(s: Spec, text: str) -> Value fails { Error } {

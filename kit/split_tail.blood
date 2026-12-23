@@ -35,7 +35,7 @@ fn Cutter.place_tails(mut c: Cutter, id: str, t: Touch, front: cad.Solid, back: 
         if slot.thin_place(x, start, stop, wall, under, over) is .Some(at) { fail c.no_tail(id, at, "less than ${plain(wall)} mm would be left beside the slot or above the tail") }
         for f in c.features { if f is .Tail { x: other, start: from, end: to, .. } {
             if (x - other).abs() < 2.0 * slot.low + wall && start < to + wall && from < stop + wall {
-                fail c.no_tail(id, cad.v3(x, stop, 0.0), "the slot of the tail around (${placed_at(c, other, to)}) is in the way")
+                fail c.no_tail(id, cad.v3(x, stop, 0.0), "the slot of the tail around ${placed_at(c, other, to)} is in the way")
             }
         } }
         c.features.push(.Tail { x, start, end: stop, front: t.front.cell, back: t.back.cell })
@@ -59,7 +59,7 @@ fn slot_start(id: str, back: cad.Solid, bar: cad.Solid) -> f64 fails { Error, ca
 
 fn Cutter.no_tail(c: Cutter, id: str, at: cad.V3, what: str) -> Error {
     let place = c.frame.point(at)
-    problem(.BadCombination, id, "seam ${c.number} has no room for a dovetail around (${plain(settled(place.x))}, ${plain(settled(place.y))}, ${plain(settled(place.z))}): $what. Move the seam, or use smaller or fewer tails")
+    problem(.BadCombination, id, "seam ${c.number} has no room for a dovetail around ${place_text(place)}: $what. Move the seam, or use smaller or fewer tails")
 }
 
 /// Where a line along y goes through both faces

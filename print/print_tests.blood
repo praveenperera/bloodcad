@@ -5,20 +5,20 @@ const BLOCK: [[u32; 3]; 12] = [
     [1, 2, 6], [1, 6, 5], [2, 3, 7], [2, 7, 6], [3, 0, 4], [3, 4, 7],
 ]
 /// The corners of a block, counterclockwise from its lowest corner, first below and then above
-fn corners(low: Point, high: Point) -> Vec<Point> {
-    let out: Vec<Point> = []
+fn corners(low: cad.V3, high: cad.V3) -> Vec<cad.V3> {
+    let out: Vec<cad.V3> = []
     for z in [low.z, high.z] {
         for (x, y) in [(low.x, low.y), (high.x, low.y), (high.x, high.y), (low.x, high.y)] { out.push(at(x, y, z)) }
     }
     out
 }
-fn at(x: f64, y: f64, z: f64) -> Point { Point { x, y, z } }
+fn at(x: f64, y: f64, z: f64) -> cad.V3 { cad.v3(x, y, z) }
 fn faces() -> Vec<[u32; 3]> { [t for t in BLOCK] }
 /// The same surface, facing the other way
 fn reversed(faces: [[u32; 3]]) -> Vec<[u32; 3]> { [[t[0], t[2], t[1]] for t in faces] }
 fn block(x: f64, y: f64, z: f64) -> Mesh fails { Error } { Mesh.new(corners(at(-x / 2.0, -y / 2.0, 0.0), at(x / 2.0, y / 2.0, z)), faces())? }
 /// Two blocks in one mesh. The second one is `inner`
-fn two(inner: Vec<Point>, inner_faces: [[u32; 3]]) -> Result<Mesh, Error> {
+fn two(inner: Vec<cad.V3>, inner_faces: [[u32; 3]]) -> Result<Mesh, Error> {
     let points = corners(at(0.0, 0.0, 0.0), at(10.0, 10.0, 10.0))
     let all = faces()
     for p in inner { points.push(p) }
@@ -43,12 +43,13 @@ fn sample(width: f64) -> Project fails { Error } {
 
 test "a closed mesh is accepted and measured" {
     let mesh = Mesh.new(corners(at(-1.0, -2.0, 0.0), at(1.0, 2.0, 3.0)), faces())?
+    std.test.assert_eq("shown", std.text.show(mesh), "Mesh(12 triangles from (-1, -2, 0) to (1, 2, 3))")
     assert mesh.triangle_count() == 12 && mesh.volume() == 24.0
     assert mesh.bounds().low == at(-1.0, -2.0, 0.0) && mesh.bounds().high == at(1.0, 2.0, 3.0)
 
     // corners that repeat become one, also zero and negative zero, and a triangle without a size is left out
     let once = corners(at(0.0, 0.0, 0.0), at(1.0, 1.0, 1.0))
-    let points: Vec<Point> = []
+    let points: Vec<cad.V3> = []
     let triangles: Vec<[u32; 3]> = []
     for t in BLOCK {
         let n = points.len().to_u32()
@@ -304,7 +305,7 @@ test "the folder also has every part where it goes in the finished object" {
     ] {
         let mesh = read_stl(files[place].bytes())?.mesh
         let box = mesh.bounds()
-        for (got, want) in [(box.low, low), (box.high, high)] { assert minus(got, want).x.abs() < 1e-5 && minus(got, want).y.abs() < 1e-5 && minus(got, want).z.abs() < 1e-5 }
+        for (got, want) in [(box.low, low), (box.high, high)] { assert got.minus(want).x.abs() < 1e-5 && got.minus(want).y.abs() < 1e-5 && got.minus(want).z.abs() < 1e-5 }
         // facing outward still, so not mirrored
         assert (mesh.volume() - (high.x - low.x) * (high.y - low.y) * (high.z - low.z)).abs() < 1e-3
     }
@@ -322,8 +323,7 @@ test "a part with a tiny step can go far from the origin in the finished object"
     let solid = side.drawing()?.extrude(20.0)?
     let c = solid.corners()
     let triangles: Vec<[u32; 3]> = [[c[3 * i].to_u32(), c[3 * i + 1].to_u32(), c[3 * i + 2].to_u32()] for i in 0..(c.len() / 3)]
-    let points: Vec<Point> = [at(p.x, p.y, p.z) for p in solid.points()]
-    let mesh = Mesh.new(points, triangles)?
+    let mesh = Mesh.new(solid.points(), triangles)?
     for turn in [9.7f64, 97.0, 184.3] {
         let there = Pose.turned_x(turn)?.then(Pose.turned_z(turn / 2.0)?)?.then(Pose.moved(1000.0, 0.0, 0.0)?)?
         let part = Part.new(PartId.new("step")?, mesh.clone(), STILL, there)?
@@ -403,7 +403,7 @@ test "a broken STL file is refused" {
 }
 
 /// A block between two corners as a body
-fn piece(id: str, low: Point, high: Point, slot: u64) -> Body fails { Error } {
+fn piece(id: str, low: cad.V3, high: cad.V3, slot: u64) -> Body fails { Error } {
     Body.new(PartId.new(id)?, Mesh.new(corners(low, high), faces())?, .Some(Material.new(slot)?))
 }
 /// A plate of 40 x 20 x 5 mm with a bar on or in it
@@ -550,10 +550,9 @@ test "bodies that are easy to tell apart cost little, and the work has a limit" 
     assert kind(try check_apart(wide)) == .Some(.Overlap)
 }
 fn mesh_of(s: cad.Solid) -> Mesh fails { Error } {
-    let points: Vec<Point> = [at(p.x, p.y, p.z) for p in s.points()]
     let c = s.corners()
     let triangles: Vec<[u32; 3]> = [[c[3 * t].to_u32(), c[3 * t + 1].to_u32(), c[3 * t + 2].to_u32()] for t in 0..(c.len() / 3)]
-    Mesh.new(points, triangles)?
+    Mesh.new(s.points(), triangles)?
 }
 
 test "slots, names and colors of filaments are checked" {
@@ -801,7 +800,7 @@ test "the triangles of a mesh are counted before it is read" {
 ///
 /// With `is_pointed` the two ends of the lip's rim meet at one corner, so that a single needle closes the rim
 fn lip(thin: f64, back: f64, is_pointed: bool) -> Result<Mesh, Error> {
-    let points: Vec<Point> = []
+    let points: Vec<cad.V3> = []
     for y in [0.0f64, 10.0] {
         for p in [(0.0f64, 0.0f64), (10.0, 0.0), (10.0, back), (5.0, thin), (0.0, thin)] { points.push(at(p.0, y, p.1)) }
     }
@@ -871,7 +870,7 @@ test "a plate too thin for a file is refused, also when no neighbors fold" {
 
 /// A plate 10 mm wide and `thin` high, whose rim leans out by `lean` all around
 fn plate(thin: f64, lean: f64) -> Result<Mesh, Error> {
-    let points: Vec<Point> = []
+    let points: Vec<cad.V3> = []
     for (z, out) in [(0.0f64, 0.0f64), (thin, lean)] {
         for p in [(-out, -out), (10.0 + out, -out), (10.0 + out, 10.0 + out), (-out, 10.0 + out)] { points.push(at(p.0, p.1, z)) }
     }
@@ -886,7 +885,7 @@ fn plate(thin: f64, lean: f64) -> Result<Mesh, Error> {
 
 /// A wedge of one degree, 100 mm long, whose edge has this many pieces. At its front a needle lies upside down
 fn slim_wedge(pieces: u32) -> Result<Mesh, Error> {
-    let points: Vec<Point> = []
+    let points: Vec<cad.V3> = []
     let all: Vec<[u32; 3]> = [[0, 1, 2]]
     for i in 0..=pieces {
         let y = 100.0 * i.to_f64() / pieces.to_f64()

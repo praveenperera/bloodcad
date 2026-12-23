@@ -1,7 +1,7 @@
 namespace kit
 
 /// Another way to print a part that is clearly better than the one the model asks for
-pub struct BetterPrint {
+@derive(std.Show) pub struct BetterPrint {
     /// What to give as `print` in `PartOptions`, as source code
     pub print: str
     /// What is better about it, for a person to read

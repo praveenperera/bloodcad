@@ -23,10 +23,11 @@ fn EdgeWork.rolls_along(w: EdgeWork, tree: BoxTree, c: EdgeChain, row: [EdgeCut]
     // the pieces between corners. A ring with one corner or more begins somewhere between two, and to look at its
     // first and last piece apart misses only what comes back over its start
     let first: u64 = 0
+    let sag = w.sag_beside(c)
     for k in 0..row.len() {
         let is_corner = corners.any({ p => p.minus(row[k].at).len() < SPECK })
         if !is_corner && k + 1 < row.len() { continue }
-        if !w.rolls_past(tree, row[first..(if is_corner { k } else { k + 1 })]) { return false }
+        if !w.rolls_past(tree, row[first..(if is_corner { k } else { k + 1 })], sag) { return false }
         first = k + 1
     }
     true
@@ -43,22 +44,45 @@ fn EdgeWork.rolled_depth(w: EdgeWork, tree: BoxTree, row: [EdgeCut]) -> f64 {
     for cut in row {
         let facets = w.tolerance.facets(cut.radius, cut.angle())
         let ring = cut.ring(facets)
+        // how far the center moves off the edge for each mm of radius
+        let steep = if cut.radius > 0.0 { cut.center.len() / cut.radius } else { 1.0 }
         for p in ring[0..=facets] {
             found.clear()
             around.collect(Bounds { low: p, high: p }, mut stack, mut found)
-            for k in found { most = most.max(balls[k].1 - balls[k].0.minus(p).len()) }
+            for k in found {
+                // where the radius changes, a smaller ball closer to the edge belongs in front of a wider round
+                let nearer = (cut.radius - balls[k].1).max(0.0) * (steep - 1.0)
+                most = most.max(balls[k].1 - balls[k].0.minus(p).len() - nearer)
+            }
         }
     }
     most
 }
 
-/// Whether no ball reaches into the round that these sections make
-fn EdgeWork.rolls_past(w: EdgeWork, tree: BoxTree, row: [EdgeCut]) -> bool {
+/// Whether no ball reaches into the round that these sections make. `sag` is how far the facets of the faces stand
+/// off the curves that they are made of
+fn EdgeWork.rolls_past(w: EdgeWork, tree: BoxTree, row: [EdgeCut], sag: f64) -> bool {
     let widest: f64 = 0.0
     for cut in row { widest = widest.max(cut.radius) }
-    // facets move a ball by the tolerance. A wide ball rolls through places that its sections show less exactly, and
-    // finer facets on the round do not change that
-    w.rolled_depth(tree, row) <= w.tolerance.chord.max(Tolerance.standard().chord) + 0.006 * widest
+    // the facets move a ball by as much as they sag, but a shallow crease between wide faces is not a facet. Finer
+    // facets on the round itself change nothing
+    let facets = w.tolerance.chord.max(Tolerance.standard().chord).max(sag.min(0.05 * widest))
+    // a wide ball rolls through places that its sections show less exactly
+    w.rolled_depth(tree, row) <= facets + 0.006 * widest
+}
+
+/// The most that a facet beside a chain stands off its curve, taken from its width and the turn to the next facet
+fn EdgeWork.sag_beside(w: EdgeWork, c: EdgeChain) -> f64 {
+    let s = w.solid
+    let most: f64 = 0.0
+    for side in c.sides { for t in [side / 3, s.pair[side] / 3] { for h in (3 * t)..(3 * t + 3) {
+        if !s.is_smooth(h) { continue }
+        let (n, m) = (s.normal(t).unit(), s.normal(s.pair[h] / 3).unit())
+        let along = s.corner(after(h)).minus(s.corner(h)).unit()
+        let width = squared(s.corner(after(after(h))).minus(s.corner(h)), along).len()
+        most = most.max(width / 2.0 * std.f64.tan(std.f64.atan2(n.cross(m).len(), n.dot(m)) / 4.0))
+    } } }
+    most
 }
 
 /// The center of the ball beside a section, moved until it touches both faces
