@@ -63,7 +63,6 @@ test "walls thicker than a round still come out right" {
 }
 
 test "offsets grow with rounds and shrink with corners" {
-    let pi = std.f64.PI
     let fine = Tolerance.new(0.001, 3.0)?
     let b = centered(10.0, 8.0, 6.0)?
     let grown = offset(b, 1.0, fine)?
