@@ -380,12 +380,7 @@ fn LoftPlan.bulge(p: LoftPlan, net: FreeNet, options: GuidedLoftOptions, rings: 
     let row = [[net.poles[r * net.along + 3 * j].at for j in 0..n] for r in 0..net.up]
     if p.start is .Some(_) { reach.widen(row[1], first) }
     if p.end is .Some(_) { reach.widen(row[net.up - 2], last) }
-    for k in 0..spans { for i in 1u64..16 {
-        let t = i.to_f64() / 16.0
-        let s = 1.0 - t
-        let ring = [row[3 * k][j].times(s * s * s).plus(row[3 * k + 1][j].times(3.0 * s * s * t)).plus(row[3 * k + 2][j].times(3.0 * s * t * t)).plus(row[3 * k + 3][j].times(t * t * t)) for j in 0..n]
-        reach.look(ring, tips[k] || tips[k + 1])
-    } }
+    for k in 0..spans { reach.look(row[(3 * k)..(3 * k + 4)], tips[k] || tips[k + 1], options.bulge) }
     reach.beyond(options.bulge)
 }
 

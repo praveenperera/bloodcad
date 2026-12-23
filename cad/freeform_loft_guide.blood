@@ -171,10 +171,16 @@ fn LoftPlan.guided(p: LoftPlan, marks: LoftMarks) -> LoftPlan fails { FreeformEr
 
 /// Where two curves that pass the outlines in the same places lie apart between them
 fn LoftRing.parting(r: LoftRing, other: LoftRing) -> Option<V3> {
-    for i in 0u64..=64 {
-        let (p, q) = (r.at(i.to_f64() / 64.0), other.at(i.to_f64() / 64.0))
+    // a small bump is a curve of its own, so look at places within each curve of both
+    let stops: Vec<f64> = [0.0, 1.0]
+    for j in r.joints { stops.push(r.u_of(j)) }
+    for j in other.joints { stops.push(other.u_of(j)) }
+    stops.sort_by_key { s => s }
+    for k in 1..stops.len() { for i in 0u64..=32 {
+        let v = std.f64.clamp(stops[k - 1] + (stops[k] - stops[k - 1]) * i.to_f64() / 32.0, 0.0, 1.0)
+        let (p, q) = (r.at(v), other.at(v))
         if q.minus(p).len() > LOFT_TOUCH { return .Some(q) }
-    }
+    } }
     .None
 }
 

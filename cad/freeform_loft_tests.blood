@@ -143,6 +143,12 @@ test "a guide that is given more than once counts once, unless its copies part" 
     assert near(s.spot(0.0, 0.5)?.at.x, 26.0, 0.012)
     let .Some(FreeformError.Astray { x, z, .. }) = (try FreeSurface.loft(rings, .{ guides: [bow, Wire.line(low, high)?] })).err() else { assert false; return }
     assert x > 19.9 && x < 26.1 && z > 0.0 && z < 60.0
+    // however small the place is where they part
+    let long = [Wire.circle(20.0)?, Wire.circle(20.0, .{ at: v3(0.0, 0.0, 200.0) })?]
+    let bump = Wire.bezier([v3(20.0, 0.0, 66.1), v3(20.0, 0.0, 66.2), v3(20.107, 0.0, 66.3), v3(20.0, 0.0, 66.4), v3(20.0, 0.0, 66.5)])?
+    let bumped = Wire.joined([Wire.line(v3(20.0, 0.0, 0.0), v3(20.0, 0.0, 66.1))?, bump, Wire.line(v3(20.0, 0.0, 66.5), v3(20.0, 0.0, 200.0))?])?
+    let .Some(FreeformError.Astray { z, .. }) = (try FreeSurface.loft(long, .{ guides: [Wire.line(v3(20.0, 0.0, 0.0), v3(20.0, 0.0, 200.0))?, bumped] })).err() else { assert false; return }
+    assert z > 66.1 && z < 66.5
 }
 
 test "a guide may miss an outline by a hair" {

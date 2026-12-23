@@ -92,6 +92,16 @@ test "lofts join different outlines, end in tips and run smoothly" {
     let .Some(FeatureError.Bulges { x, y, by, .. }) = declined(try loft_shaped(cap, .{ ruled: false, end_point: .Some(v3(0.0, 0.0, 10.0)) })) else { assert false; return }
     assert near(by, 0.2235, 0.001) && near((x * x + y * y).sqrt(), 2.0 + by, 1e-9)
     assert near(loft_shaped(cap, .{ ruled: false, end_point: .Some(v3(0.0, 0.0, 10.0)), bulge: 0.3 })?.bounds().high.x, 2.2235, 0.01)
+    // a swell of 0.19 mm on sections of 20 m, close beside the first one
+    let steep: Vec<Section> = []
+    let z: f64 = 0.0
+    for (half, before) in [(10000.0f64, 10000.0f64), (8020.0, 10000.0), (2000.0, 8020.0)] {
+        // the corners of one section and the next are 20000 mm apart
+        if half != before { z += (4e8 - 2.0 * (before - half) * (before - half)).sqrt() }
+        steep.push(Section.at_height(Profile.new(Loop.rectangle(2.0 * half, 2.0 * half)?)?, z))
+    }
+    let .Some(FeatureError.Bulges { by, .. }) = declined(try loft_shaped(steep, .{ ruled: false })) else { assert false; return }
+    assert by > 0.19 && by < 0.4
     let holed = Profile.with_holes(Loop.rectangle(6.0, 6.0)?, [Loop.circle(1.0)?])?
     assert declined(try loft_shaped([Section.at_height(square.clone(), 0.0), Section.at_height(holed, 5.0)])) == .Some(.Mismatch)
 }

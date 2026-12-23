@@ -89,23 +89,82 @@ fn LoftReach.widen(mut r: LoftReach, ring: [V3], is_tip: bool) {
     }
 }
 
-/// Compares a ring between the outlines. Beside a tip it may be as small as it likes
-fn LoftReach.look(mut r: LoftReach, ring: [V3], beside_tip: bool) {
-    let middles = ring_middles(r.outline, ring)
+/// Compares the way from one outline to the next. `poles` are the control points of the cubics that its points run on,
+/// four rings of them. Beside a tip the loft may be as small as it likes
+///
+/// A cubic lies within its control points. So a piece is halved until they are in range or the curve itself is not,
+/// and no swell is too narrow to be seen
+fn LoftReach.look(mut r: LoftReach, poles: [Vec<V3>], beside_tip: bool, allowed: f64) {
+    let middles = [ring_middles(r.outline, p) for p in poles]
     let i: u64 = 0
-    for l in 0..middles.len() {
+    for l in 0..r.outline.len() {
+        let hub = LoftCubic { a: middles[0][l], b: middles[1][l], c: middles[2][l], d: middles[3][l] }
+        let first = LoftCubic { a: poles[0][i], b: poles[1][i], c: poles[2][i], d: poles[3][i] }
         if r.across is .Some(ways) { for w in 0..2 {
-            let side = middles[l].dot(ways[w])
-            r.note(ring[i], (side - r.most[2 * l + w]).max(r.least[2 * l + w] - side))
+            r.search(hub, first, .Beyond(ways[w], r.most[2 * l + w]), allowed)
+            r.search(hub, first, .Beyond(ways[w].times(-1.0), -r.least[2 * l + w]), allowed)
         } }
         for _ in 0..r.outline[l] {
-            let size = ring[i].minus(middles[l]).len()
-            r.note(ring[i], size - r.high[i])
-            if !beside_tip { r.note(ring[i], r.low[i] - size) }
+            let line = LoftCubic { a: poles[0][i], b: poles[1][i], c: poles[2][i], d: poles[3][i] }
+            let arm = LoftCubic { a: line.a.minus(hub.a), b: line.b.minus(hub.b), c: line.c.minus(hub.c), d: line.d.minus(hub.d) }
+            r.search(arm, line, .Longer(r.high[i]), allowed)
+            if !beside_tip { r.search(arm, line, .Shorter(r.low[i]), allowed) }
             i += 1
         }
     }
 }
+
+/// The four control points of a cubic
+@derive(Copy) struct LoftCubic { a: V3, b: V3, c: V3, d: V3 }
+
+fn middle_of(p: V3, q: V3) -> V3 { p.plus(q).times(0.5) }
+
+fn LoftCubic.halves(q: LoftCubic) -> (LoftCubic, LoftCubic) {
+    let (ab, bc, cd) = (middle_of(q.a, q.b), middle_of(q.b, q.c), middle_of(q.c, q.d))
+    let (abc, bcd) = (middle_of(ab, bc), middle_of(bc, cd))
+    let middle = middle_of(abc, bcd)
+    (LoftCubic { a: q.a, b: ab, c: abc, d: middle }, LoftCubic { a: middle, b: bcd, c: cd, d: q.d })
+}
+
+/// A limit for the vectors that a cubic passes
+@derive(Copy) enum LoftLimit { Longer(f64), Shorter(f64), Beyond(V3, f64) }
+
+/// By how much a vector is out of the limit
+fn LoftLimit.excess(l: LoftLimit, v: V3) -> f64 {
+    match l { .Longer(most) => v.len() - most, .Shorter(least) => least - v.len(), .Beyond(way, most) => v.dot(way) - most }
+}
+
+/// No vector on the cubic is out of the limit by more than this
+fn LoftLimit.bound(l: LoftLimit, q: LoftCubic) -> f64 {
+    match l {
+        .Shorter(least) => {
+            // along any one direction the control points tell how short the vectors may get
+            let way = q.a.plus(q.d).plus(q.b.plus(q.c).times(3.0))
+            if !(way.len() > 0.0) { return least }
+            let u = way.unit()
+            least - q.a.dot(u).min(q.b.dot(u)).min(q.c.dot(u)).min(q.d.dot(u)).max(0.0)
+        }
+        _ => l.excess(q.a).max(l.excess(q.b)).max(l.excess(q.c)).max(l.excess(q.d))
+    }
+}
+
+/// Finds where `arm` is farthest out of the limit, if that is more than allowed. `line` gives the place
+fn LoftReach.search(mut r: LoftReach, arm: LoftCubic, line: LoftCubic, limit: LoftLimit, allowed: f64) {
+    let open: Vec<(LoftCubic, LoftCubic, u64)> = [(arm, line, 0)]
+    while (try open.pop()) is .Ok(piece) {
+        let (arm, line, depth) = piece
+        let seen = if r.worst is .Some(w) { w.by.max(allowed) } else { allowed }
+        if depth == LOFT_HALVINGS || !(limit.bound(arm) > seen + SPECK) { continue }
+        let (first, last) = arm.halves()
+        let (low, high) = line.halves()
+        r.note(low.d, limit.excess(first.d))
+        open.push((first, low, depth + 1))
+        open.push((last, high, depth + 1))
+    }
+}
+
+/// How often a piece of a cubic is halved. After that it is as good as straight
+const LOFT_HALVINGS: u64 = 24
 
 fn LoftReach.note(mut r: LoftReach, at: V3, by: f64) {
     let most = if r.worst is .Some(w) { w.by } else { SPECK }

@@ -41,7 +41,7 @@ pub fn loft_shaped(sections: [Section], options: LoftOptions = LoftOptions {}) -
         let is_tip = [k == 0 && options.start_point is .Some(_) || k + 1 == rows.len() && options.end_point is .Some(_) for k in 0..rows.len()]
         let normals = [s.place.vector(v3(1.0, 0.0, 0.0)).cross(s.place.vector(v3(0.0, 1.0, 0.0))) for s in sections]
         let reach = LoftReach.new(outline, rows, is_tip, normals)
-        for k in 0..(rows.len() - 1) { for i in 1u64..16 { reach.look(walls.ring(k, i.to_f64() / 16.0), is_tip[k] || is_tip[k + 1]) } }
+        for k in 0..(rows.len() - 1) { reach.look(walls.poles(k), is_tip[k] || is_tip[k + 1], options.bulge) }
         if reach.beyond(options.bulge) is .Some(b) { fail .Bulges { x: b.at.x, y: b.at.y, z: b.at.z, by: b.by } }
         walls.rows(outline, options.tolerance)?
     }
@@ -211,6 +211,16 @@ fn SmoothWalls.new(rings: [Vec<V3>]) -> SmoothWalls fails { FeatureError } {
 fn SmoothWalls.ring(w: SmoothWalls, k: u64, b: f64) -> Vec<V3> {
     let h = w.at[k + 1] - w.at[k]
     [spline_point(w.rings[k][i], w.rings[k + 1][i], w.bends[i][k], w.bends[i][k + 1], h, b) for i in 0..w.bends.len()]
+}
+
+/// The control points of the cubics from ring `k` to the next one, four rings of them
+fn SmoothWalls.poles(w: SmoothWalls, k: u64) -> Vec<Vec<V3>> {
+    let h = w.at[k + 1] - w.at[k]
+    let (from, to) = (w.rings[k].clone(), w.rings[k + 1].clone())
+    let bend = [(w.bends[i][k].times(h * h / 18.0), w.bends[i][k + 1].times(h * h / 18.0)) for i in 0..from.len()]
+    let leaving = [from[i].plus(to[i].minus(from[i]).times(1.0 / 3.0)).minus(bend[i].0.times(2.0)).minus(bend[i].1) for i in 0..from.len()]
+    let arriving = [to[i].minus(to[i].minus(from[i]).times(1.0 / 3.0)).minus(bend[i].0).minus(bend[i].1.times(2.0)) for i in 0..from.len()]
+    [from, leaving, arriving, to]
 }
 
 /// The given rings with as many more between them as the tolerance asks for
