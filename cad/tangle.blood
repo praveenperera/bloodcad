@@ -32,7 +32,7 @@ pub fn Solid.self_crossing(s: Solid) -> Option<V3> {
     let facets = [facet_of(s.triangle(t)) for t in 0..s.triangle_count()]
     if s.fold(facets, CREASE, NEEDLE) is .Some(h) { return .Some(s.corner(h).plus(s.corner(after(h))).times(0.5)) }
     let tree = BoxTree.new([Bounds.of([f.at[0], f.at[1], f.at[2]]) for f in facets])
-    let long = LongWalk { visits: 0, groups: [] }
+    let long = LongWalk { visits: 0, done: 0, groups: [] }
     let search = CrossingSearch { whole: .None, stack: [], found: .None }
     let _ = tree.any_meeting_unless({ i, j => long.skips(facets, tree, i, j) }, { i, j => search.meets(s, facets, tree, i, j) })
     search.found
@@ -41,19 +41,27 @@ pub fn Solid.self_crossing(s: Solid) -> Option<V3> {
 /// What a search for crossings has at hand. `whole` waits for the first doubt, since most solids have none
 struct CrossingSearch { whole: Option<Facets>, stack: Vec<u64>, found: Option<V3> }
 
-/// A walk through a tree that has met `visits` pairs of nodes. `groups` stays empty until it takes long
-struct LongWalk { visits: u64, groups: Vec<FacetGroup> }
+/// A walk through a tree that has met `visits` pairs of nodes, and came past the leaves of `done` triangles. `groups` stays
+/// empty until some place takes long
+struct LongWalk { visits: u64, done: u64, groups: Vec<FacetGroup> }
 
 /// Whether the triangles below two nodes of the tree lie in one plane, asked only once a part takes long
 ///
-/// Thousands of long strips in a flat face have boxes that all overlap. Other parts have about ten pairs of nodes for each
-/// triangle, and there the groups would cost more than they save
+/// Thousands of long strips or a fan in a flat face have boxes that all overlap. Other parts have about ten pairs of nodes
+/// for each triangle, and there the groups would cost more than they save. The walk goes from place to place, so it tells
+/// early that one of them is crowded
 fn LongWalk.skips(mut c: LongWalk, facets: [Facet], tree: BoxTree, i: u64, j: u64) -> bool {
-    c.visits += 1
-    if c.visits < 32 * facets.len() { return false }
-    if c.groups.is_empty() { c.groups = facet_groups(facets, tree) }
+    if c.groups.is_empty() {
+        c.visits += 1
+        if i == j { if tree.nodes[i].kind is .Leaf { count, .. } { c.done += count } }
+        if c.visits < 32 * c.done + LONG_WALK { return false }
+        c.groups = facet_groups(facets, tree)
+    }
     c.groups[i].is_flat_with(c.groups[j])
 }
+
+/// So many pairs of nodes take less than a tenth of a second
+const LONG_WALK: u64 = 50_000
 
 /// Looks at two triangles that lie close to each other. Returns whether the surface crosses itself there
 fn CrossingSearch.meets(mut c: CrossingSearch, s: Solid, facets: [Facet], tree: BoxTree, a: u64, b: u64) -> bool {
