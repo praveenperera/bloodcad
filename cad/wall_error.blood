@@ -16,6 +16,9 @@ const LEAST_PIECE: f64 = 0.1
 const LEAST_OPENING: f64 = 0.25
 /// Parts that are missing count from this distance to the new faces on, in cells
 const LEAST_MISSING: f64 = 1.0
+/// How far a missing place is on its side of the end of the layer, in cells. Two layers that meet in a plane leave
+/// a sheet without thickness between them, and that is not missing
+const CLEARLY: f64 = 0.002
 /// From how many of the farthest missing places to look for one still farther off
 const FARTHEST_MISSING: u64 = 16
 
@@ -246,7 +249,7 @@ fn WallReach.place_across(w: WallReach, p: V3, in_layer: bool, cell: f64, mut se
     let at = p
     for _ in 0..4 {
         let level = w.level(at, cell, 0.0, .Own, mut search)
-        if if in_layer { level > 0.0 } else { level <= 0.0 } { return .Some(at) }
+        if if in_layer { level > CLEARLY * cell } else { level < -CLEARLY * cell } { return .Some(at) }
         if level.abs() >= cell { return .None }
         // straight away from the nearest face, or towards it
         let (_, on) = w.nearest(at, 1e18, mut search)

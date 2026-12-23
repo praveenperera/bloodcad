@@ -1,0 +1,133 @@
+namespace cad
+
+// Where walls from a grid end at open faces, against a definition that shares nothing with `WallReach`
+
+/// A block whose top is moved sideways by `by`, and how it would go on above and below
+fn slanted_block(size: V3, by: V3, times: f64) -> Solid fails { FeatureError } {
+    let up = by.plus(v3(0.0, 0.0, size.z)).times(times)
+    let points: Vec<V3> = []
+    for p in [v3(0.0, 0.0, 0.0), v3(size.x, 0.0, 0.0), v3(size.x, size.y, 0.0), v3(0.0, size.y, 0.0)] { points.push(p); points.push(p.plus(up)) }
+    hull_points(points)?
+}
+
+/// Whether a wall around a slanted block with an open top is right. Everything outside that is at most `depth` from
+/// the block as it goes on through its top belongs to it, up to the plane of the top
+fn slanted_wall_holds(by: V3, depth: f64, cell: f64) -> bool needs { std.tasks.Tasks } fails { ShapeError, FeatureError, ImplicitError } {
+    let size = v3(12.0, 10.0, 8.0)
+    let s = slanted_block(size, by, 1.0)?
+    let made = s.layer_on_grid(sides_facing(s, UP)?.others(s)?, .Around, depth, .Some(cell))?
+    let .Grid { error, left_out, .. } = made.way else { return false }
+    let (old, long, new) = (s.facets().weighed(), slanted_block(size, by, 3.0)?.facets().weighed(), made.solid.facets().weighed())
+    let stack: Vec<(f64, u64)> = []
+    let work: Vec<u64> = []
+    for t in 0..made.solid.triangle_count() {
+        let c = made.solid.triangle(t)
+        for p in [c[0], c[1], c[2], middle(c), c[0].plus(c[1]).times(0.5), c[1].plus(c[2]).times(0.5), c[2].plus(c[0]).times(0.5)] {
+            if old.nearest2(p, 1e9, mut stack).sqrt() < 1e-6 { continue }
+            let (over, past) = (p.z - size.z, long.nearest2(p, 1e9, mut stack).sqrt() - depth)
+            // no farther than this from the end of the wall
+            let off = if over > 0.0 || past > 0.0 { over.max(past) } else { over.max(past).abs() }
+            if off > error + 1e-6 { return false }
+        }
+    }
+    // places all around the block
+    let b = s.bounds().grown(1.2 * depth)
+    let step = 0.4
+    for x in 0..(b.size().x / step).to_u64() { for y in 0..(b.size().y / step).to_u64() { for z in 0..(b.size().z / step).to_u64() {
+        let p = b.low.plus(v3(x.to_f64(), y.to_f64(), z.to_f64()).times(step))
+        if old.encloses(p, mut work) { continue }
+        let wanted = p.z < size.z && !long.encloses(p, mut work) && long.nearest2(p, 1e9, mut stack).sqrt() < depth
+        if wanted != new.encloses(p, mut work) && new.nearest2(p, 1e9, mut stack).sqrt() > cell.max(left_out) { return false }
+    } } }
+    true
+}
+
+test "a wall around a block that leans to one side" {
+    provide { std.tasks.PoolTasks } {
+        assert slanted_wall_holds(v3(3.0, 0.0, 0.0), 1.2, 0.3)?
+        assert slanted_wall_holds(v3(8.0, 0.0, 0.0), 1.2, 0.3)?
+    }
+}
+
+test "a wall around a block that leans along both axes" {
+    provide { std.tasks.PoolTasks } {
+        assert slanted_wall_holds(v3(-4.0, 4.0, 0.0), 1.2, 0.3)?
+        assert slanted_wall_holds(v3(5.0, -5.0, 0.0), 1.2, 0.3)?
+    }
+}
+
+test "a wall around a leaning block with small cells" {
+    provide { std.tasks.PoolTasks } { assert slanted_wall_holds(v3(8.0, 0.0, 0.0), 1.2, 0.15)? }
+}
+
+test "a thick wall around a leaning block" {
+    provide { std.tasks.PoolTasks } { assert slanted_wall_holds(v3(3.0, 3.0, 0.0), 3.0, 0.5)? }
+}
+
+/// A step whose riser leans back by 3 mm, and the numbers of its tread or its riser
+fn leaning_step(tread: bool) -> (Solid, ChosenFaces) fails { ShapeError, FeatureError } {
+    let points: Vec<V3> = []
+    for y in [0.0f64, 8.0] { for (x, z) in [(0.0f64, 0.0f64), (0.0, 11.0), (6.0, 0.0), (6.0, 5.0), (3.0, 11.0)] { points.push(v3(x, y, z)) } }
+    let s = union(box(14.0, 8.0, 5.0)?, hull_points(points)?)?
+    let open: Vec<u64> = []
+    for t in 0..s.triangle_count() {
+        let (n, c) = (s.normal(t).unit(), middle(s.triangle(t)))
+        if if tread { n.z > 0.99 && c.z < 6.0 } else { n.x > 0.5 && c.x < 13.0 } { open.push(t) }
+    }
+    let chosen = s.choose_faces(open)?
+    (s, chosen)
+}
+
+test "the round over an edge goes on where a face ends at an open one" {
+    let (s, tread) = leaning_step(true)?
+    let w = WallReach.new(s, tread.others(s)?, 1.0, 1.2, 0.2)
+    let search = WallSearch.new()
+    // beside the front of the step and right above the tread, the nearest edge is that of the riser
+    assert near(w.level(v3(6.5, -0.15, 5.1), 0.4, 0.0, .Own, mut search), 1.2 - std.f64.hypot(1.1 / 5.0f64.sqrt(), 0.15), 1e-3)
+    assert w.level(v3(6.5, -0.15, 4.9), 0.4, 0.0, .Own, mut search) > 0.0 && w.level(v3(6.5, 0.2, 5.6), 0.4, 0.0, .Own, mut search) > 0.0
+}
+
+test "a place right above a corner is in the layer like the ones beside it" {
+    let (s, riser) = leaning_step(false)?
+    let w = WallReach.new(s, riser.others(s)?, 1.0, 1.2, 0.2)
+    let search = WallSearch.new()
+    let beside = w.level(v3(6.001, -0.15, 5.5), 0.4, 0.0, .Own, mut search)
+    assert beside > 0.5 && near(w.level(v3(6.0, -0.15, 5.5), 0.4, 0.0, .Own, mut search), beside, 0.01)
+}
+
+test "no round goes on beside a face that ends square" {
+    // the front of the lower block is almost in line with the open one of the block above it
+    let s = union(slanted_block(v3(12.0, 11.0, 9.0), v3(0.0, -5.4, 0.0), 1.0)?,
+        slanted_block(v3(7.0, 5.5, 10.0), v3(0.0, -2.0, 0.0), 1.0)?.moved(Affine.shift(v3(4.0, 0.1, -1.5)))?)?
+    let open: Vec<u64> = []
+    for t in 0..s.triangle_count() { let n = s.normal(t).unit(); if n.y < -0.8 && n.y > -0.9 { open.push(t) } }
+    assert open.len() > 0
+    let w = WallReach.new(s, s.choose_faces(open)?.others(s)?, 1.0, 1.3, 0.3)
+    let search = WallSearch.new()
+    assert w.level(v3(3.6, -1.3, 1.5), 0.6, 0.0, .Own, mut search) < 0.0
+}
+
+test "loose crumbs go away, and small pieces of the part itself stay" {
+    let part = union(box(9.0, 9.0, 9.0)?, box(0.5, 0.5, 0.5, .Corner(v3(20.0, 0.0, 0.0)))?)?
+    let big = box(9.0, 9.0, 9.0)?
+    assert part.shell_count() == 2
+    let clean = part.clone().without_crumbs(big, 0.3)
+    assert sound(clean) && clean.shell_count() == 1 && near(clean.volume(), 729.0, 1e-9)
+    assert part.clone().without_crumbs(part, 0.3).shell_count() == 2 && part.clone().without_crumbs(big, 0.1).shell_count() == 2
+    let bubble = cut(big, box(0.5, 0.5, 0.5, .Corner(v3(3.0, 3.0, 3.0)))?)?
+    assert near(bubble.clone().without_crumbs(big, 0.3).volume(), 729.0, 1e-9)
+}
+
+test "nothing is missing between two layers that end in one plane" {
+    provide { std.tasks.PoolTasks } {
+        // the wall of the post goes on inside of the plate, and meets the one below the top of the plate there
+        let s = union(box(16.0, 14.0, 8.0)?, box(8.0, 7.0, 13.0, .Corner(v3(4.0, 3.5, 0.0)))?)?
+        for side in [-1.0f64, 1.0] {
+            let open: Vec<u64> = []
+            for t in 0..s.triangle_count() { if s.normal(t).unit().y * side > 0.9 && middle(s.triangle(t)).z > 8.0 { open.push(t) } }
+            let made = s.layer_on_grid(s.choose_faces(open)?.others(s)?, .Wall, 1.2, .None)?
+            let .Grid { left_out, .. } = made.way else { assert false; return }
+            assert left_out == 0.0
+        }
+    }
+}

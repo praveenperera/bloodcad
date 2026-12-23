@@ -17,7 +17,7 @@ namespace cad
     /// A map that stretches or shears, so distances would no longer be distances
     Stretched
     /// A cell below 0.01 mm, no cells, no empty cell around the shape, or cells above a quarter of the radius
-    /// of a blend
+    /// of a blend or above half of the thickness of a wall
     BadSampling
     /// A grid of more than `MOST_SAMPLES`
     TooManySamples

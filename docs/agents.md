@@ -309,15 +309,16 @@ A refused step or a failed check writes no file. Do not work around it by droppi
 | `FreeformError.X` | A smooth surface folds, crosses itself or bends too tightly for its wall. The message names the place, and see [freeform.md](freeform.md#what-is-refused) |
 | `DetailError.X` | A text, grip or texture does not fit on its face. See [surface-detail.md](surface-detail.md#what-is-refused) |
 | `ImplicitError.Apart` | `blend` needs two solids that overlap or touch. Let them reach into each other |
-| `ImplicitError.TooThin` | From `any_shell`, an open face is too narrow for the cells of the grid. Pass smaller ones as the last argument, or a thinner wall |
+| `ImplicitError.TooThin` | From `any_shell` and the calls like it, the hollow, an open face or what is left of a shrunk part is too narrow for the cells of the grid. Pass smaller ones, as in `cad.any_hollow(part, 7.0, cad.Tolerance.standard(), .Some(0.5))`, or a thinner wall |
+| `ImplicitError.BadSampling` | The size of a cell is below 0.01 mm, above half of the wall for `any_shell` and the calls like it, or above a quarter of the radius for `blend` |
 | `ImplicitError.Feature(X)` | The exact way failed with `FeatureError.X`, and a grid does not help. See the row of X |
-| `ImplicitError.TooManySamples` | The grid gets too large. Pass larger cells, or work on a smaller piece |
+| `ImplicitError.TooManySamples` | The grid gets too large. Pass larger cells, or work on a smaller piece. `any_shell` and the calls like it have already tried cells of half the wall, so make the wall thicker, or cut the part in pieces |
 | `JointError.TooSmall`, `JointError.TooLarge` | The message names the size of the joint, and the least or most that works |
 | `JointError.TooMuchStrain` | The snap fit would break. Make its beam longer or thinner, or let it grip less |
 | `JointFault.X` | The halves do not go together, move or hold, often because your own part is in the way. See [joints.md](joints.md#what-is-checked) |
 | `SimplifyError.Unproven` | `with_fewer_triangles` could not show that the surface stays as close as you allow. Try another distance, or keep the solid as it is |
 | `Nothing` | A cut removed everything, or two shapes do not meet. Check positions |
-| `Tangled`, `Touching`, `TouchingSurfaces`, `FoldedTriangles` | Two surfaces nearly or just touch. Move or resize one by 0.01 mm or more, so that they clearly overlap or clearly stay apart |
+| `Tangled`, `Touching`, `TouchingSurfaces`, `FoldedTriangles` | Two surfaces nearly or just touch. Move or resize one by 0.01 mm or more, so that they clearly overlap or clearly stay apart. If it comes from `shell`, `hollow`, `shell_around` or `offset`, or from the file of what they made, call `any_shell` or the call like it instead |
 | `DrawingError.Touching`, `DrawingError.Unclear` | Two outlines meet in one corner or nearly lie on each other at the place in the message. Move one by 0.01 mm or more, or take `cut_parts` instead of `cut` |
 | `FAIL bodies` | Solids that should be one do not overlap. Let them reach into each other |
 | `FAIL closed`, `FAIL crossing` | Surfaces touch along an edge, or a wall is thinner than the file can hold. The message gives the place |

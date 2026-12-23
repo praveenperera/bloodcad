@@ -33,7 +33,7 @@ needs { std.tasks.Tasks } fails { cad.ShapeError, cad.StlError, check.StlError }
                 made += 1
             }
             // nothing is left of a small part
-            .Err(.Nothing) => {}
+            .Err(.Nothing) | .Err(.TooThin) => {}
             .Err(_) => { return .None }
         }
     }

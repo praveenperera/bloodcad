@@ -91,9 +91,15 @@ let note = match made.way {
   and for a wall around it the inside. Only the new faces come from the grid. For
   `any_offset` that is the whole surface
 - **`error`** is a limit. No place on a new face is farther than this from its right place.
-  It is usually below half a cell, and largest along edges, which come out rounded
-- **The cells** are a quarter of the thickness, or up to half of it for a large part.
-  Give another size as the last argument, half of the thickness at most
+  It is usually below half a cell, and largest along edges, which come out rounded. For
+  `any_hollow` and `any_offset` the right place is a matter of distance alone. At an open
+  face it is where the wall ends, by the same rules as in `shell`. In an inner corner with
+  slanted faces beside the open one those rules can leave a notch, or cover a corner of the
+  opening. `error` does not tell of that, so look at such a place
+- **The cells** are a quarter of the thickness, or up to half of it for a large part, and
+  smaller for a thick wall on a small part. Give another size after the tolerance, half of
+  the thickness at most:
+  `cad.any_shell(pipes, open, 1.2, cad.Tolerance.standard(), .Some(0.2))`
 - **`left_out`** tells how far the narrow parts that are missing reach from the new faces,
   or 0 if nothing more than a cell away is missing. A slit or a narrow end of a hollow gets
   filled if no ball with a radius of one cell fits, so the wall is thicker there. A thin

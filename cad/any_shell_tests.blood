@@ -16,10 +16,13 @@ fn wall_holds(w: Walled, shells: u64, most: f64) -> bool {
     sound(w.solid) && !w.solid.is_tangled() && w.solid.shell_count() == shells && error <= most
 }
 
+/// The same shape for the exact way
+fn GridLayer.exact(l: GridLayer) -> LayerUse { match l { .Wall => .Wall, .Around => .Around, .Grown => .Grown, .Shrunk => .Shrunk } }
+
 /// How much the volume of a wall from the grid differs from the exact one, as a part of it
-fn wall_differs(s: Solid, kept: [bool], what: LayerUse, depth: f64) -> f64
+fn wall_differs(s: Solid, kept: [bool], what: GridLayer, depth: f64) -> f64
 needs { std.tasks.Tasks } fails { FeatureError, ImplicitError } {
-    let exact = Layer.checked(s, kept.to_vec(), if what == .Around || what == .Grown { 1.0 } else { -1.0 }, depth, Tolerance.standard())?.made_into(what)?
+    let exact = Layer.checked(s, kept.to_vec(), if what == .Around || what == .Grown { 1.0 } else { -1.0 }, depth, Tolerance.standard())?.made_into(what.exact())?
     let made = s.layer_on_grid(kept, what, depth, .None)?
     let .Grid { cell, error, .. } = made.way else { return 1.0 }
     if !sound(made.solid) || made.solid.is_tangled() || error > cell || made.solid.shell_count() != exact.shell_count() { return 1.0 }
@@ -46,7 +49,7 @@ fn error_covers(s: Solid, made: Walled, depth: f64) -> bool {
 }
 
 /// How far the farthest corner of an exact wall is from a made one
-fn farthest_corner(exact: Solid, made: Solid) -> f64 {
+fn corner_off(exact: Solid, made: Solid) -> f64 {
     let f = made.facets()
     let stack: Vec<(f64, u64)> = []
     let most: f64 = 0.0
@@ -217,7 +220,7 @@ test "a wall around a part reports the sharp tip that it loses" {
         let top = sides_facing(s, UP)?
         let made = s.layer_on_grid(top.others(s)?, .Around, 1.2, .Some(0.5))?
         let .Grid { left_out, .. } = made.way else { assert false; return }
-        let gone = farthest_corner(shell_around(s, top, 1.2)?, made.solid)
+        let gone = corner_off(shell_around(s, top, 1.2)?, made.solid)
         assert gone > 0.8 && near(left_out, gone, 0.15)
     }
 }
@@ -245,6 +248,7 @@ test "walls that no way can build are refused" {
         assert refused_with(try any_shell(cube(3.0, 0.0, 0.0, 0.0)?, top, 1.0)) == .Some(.Feature(.Shape(.WrongSolid)))
         // two cells have to fit into the wall
         assert refused_with(try b.layer_on_grid(every_face(b), .Wall, 1.2, .Some(0.61))) == .Some(.BadSampling)
+        for bad in [-1.0f64, 0.61, std.f64.NAN] { assert refused_with(try any_hollow(b, 1.2, Tolerance.standard(), .Some(bad))) == .Some(.BadSampling) }
         let all = every_face(b)
         assert refused_with(try b.layer_on_grid(all, .Wall, 0.02, .None)) == .Some(.TooManySamples)
         assert refused_with(try b.layer_on_grid(all, .Wall, 0.01, .None)) == .Some(.BadSampling)
@@ -269,7 +273,7 @@ test "both ways agree at open faces that meet the walls at any angle" {
 test "no place on the end of a wall is farther off than it says" {
     provide { std.tasks.PoolTasks } {
         // where the turned block comes through the open top, planes meet that end the wall over different faces
-        for (k, what, outward) in [(2u64, LayerUse.Wall, false), (11, LayerUse.Around, true)] {
+        for (k, what, outward) in [(2u64, GridLayer.Wall, false), (11, GridLayer.Around, true)] {
             let s = turned_blocks(k)?
             let kept = sides_facing(s, UP)?.others(s)?
             assert error_covers_ends(s, kept, outward, s.layer_on_grid(kept, what, 1.2, .Some(0.5))?, 1.2)
@@ -343,7 +347,7 @@ test "the narrow end of a hollow is filled and reported" {
         assert left_out > cell && left_out < 4.0 && error > 0.05 && error < 1.1 * cell && sound(made.solid) && made.solid.shell_count() == 2
         // the wall is thicker there, and nowhere thinner than the grid is off elsewhere
         let exact = hollow(s, 1.2)?
-        assert near(left_out, farthest_corner(cut(s, exact)?, cut(s, made.solid)?), 0.15)
+        assert near(left_out, corner_off(cut(s, exact)?, cut(s, made.solid)?), 0.15)
         assert made.solid.volume() > exact.volume() && made.solid.volume() < 1.02 * exact.volume()
         let plain = box(6.0, 8.0, 10.0)?
         let clear = plain.layer_on_grid(every_face(plain), .Wall, 1.2, .None)?
@@ -363,13 +367,26 @@ test "an opening too narrow for the grid is refused" {
     }
 }
 
+test "a hollow too narrow for the cells is refused, and smaller ones build it" {
+    provide { std.tasks.PoolTasks } {
+        let s = crossing_rods()?
+        assert refused_with(try s.layer_on_grid(every_face(s), .Wall, 7.0, .Some(3.5))) == .Some(.TooThin)
+        // a quarter of the wall would be 1.75 mm
+        let made = s.layer_on_grid(every_face(s), .Wall, 7.0, .None)?
+        let .Grid { cell, .. } = made.way else { assert false; return }
+        assert cell < 0.5 && wall_holds(made, 2, cell)
+    }
+}
+
 test "a wall around a thin plate does not come through its open face" {
     provide { std.tasks.PoolTasks } {
         // the plate is thinner than the wall
         let s = box(20.0, 14.0, 1.0)?
         let made = s.layer_on_grid(top_of(s)?.others(s)?, .Around, 1.6, .None)?
         assert wall_holds(made, 1, 0.3) && near(made.solid.bounds().high.z, 1.0, 0.03)
-        assert near(made.solid.volume(), 20.0 * 14.0 * 1.6 + 2.0 * (20.0 + 14.0) * (1.6 + std.f64.PI * 0.64), 12.0)
+        // the plates below and beside it, the rounds over the edges, and those over the corners
+        let round = std.f64.PI * 1.6 * 1.6
+        assert near(made.solid.volume(), 20.0 * 14.0 * 1.6 + 2.0 * (20.0 + 14.0) * (1.6 + round / 4.0) + round + 2.0 / 3.0 * round * 1.6, 5.0)
     }
 }
 
