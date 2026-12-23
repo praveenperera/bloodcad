@@ -111,8 +111,9 @@ fn longer(part: cad.Solid) -> cad.Solid fails { cad.FeatureError, cad.FaceNameEr
 
 - `thicken` makes a plate out of faces, `move_faces` moves faces along their
   normals, and `draft` tilts them for a mold
-- `remove_faces` closes holes, pockets, and bosses. It cannot remove a fillet
-  between two faces
+- `remove_faces` closes holes, pockets, slots and grooves, and takes bosses, fillets and
+  chamfers away. More ways to change a finished part, also one from a file, are in
+  [inspect.md](inspect.md#change-a-finished-part)
 
 Walls may be thicker than the part's fillets. The distance from every new
 corner point to the old surface is measured, and any wall that loses thickness

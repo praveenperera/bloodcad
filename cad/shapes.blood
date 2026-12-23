@@ -204,6 +204,9 @@ fn Solid.is_unknown(s: Solid, t: u64) -> bool { s.faces.surfaces[s.faces.of[t].i
 /// After so many tries that came to nothing around a patch, no search starts from it
 const SHAPE_TIRED: u8 = 3
 
+/// A patch is no longer a start when one surface over it proved nothing so many times in a row
+const SHAPE_FAILED: u64 = 12
+
 struct ShapeClaim { growth: ShapeGrowth, proof: ShapeProof }
 
 /// The surfaces that the `open` triangles follow
@@ -217,6 +220,8 @@ fn Solid.shape_claims(s: Solid, net: ShapeNet, open: [bool]) -> Vec<ShapeClaim> 
     }
     let claims: Vec<ShapeClaim> = []
     let tired: Vec<u8> = Vec.filled(net.patches.len(), 0u8)
+    // the last surface over each patch that proved nothing, and how many times in a row
+    let failed: Vec<Option<(Surface, u64)>> = Vec.filled(net.patches.len(), .None)
     // a band around a ball fits a cone too, so what curves both ways goes first
     let seen: Vec<bool> = Vec.filled(s.points.len(), false)
     for h in 0..s.corners.len() {
@@ -226,19 +231,19 @@ fn Solid.shape_claims(s: Solid, net: ShapeNet, open: [bool]) -> Vec<ShapeClaim> 
         let fan = s.shape_fan(net, h)
         if fan.is_empty() || fan.any({ i => !free[net.bends[i].a] || !free[net.bends[i].b] }) { continue }
         if fan.all({ i => tired[net.bends[i].a] >= SHAPE_TIRED }) { continue }
-        net.claim(s.points, net.curved_both_ways(s.points, v, fan), net.bends[fan[0]].a, mut free, mut tired, mut claims)
+        net.claim(s.points, net.curved_both_ways(s.points, v, fan), net.bends[fan[0]].a, mut free, mut tired, mut failed, mut claims)
     }
     tired = Vec.filled(net.patches.len(), 0u8)
     for i in 0..net.patches.len() {
         if !free[i] || tired[i] >= SHAPE_TIRED { continue }
-        net.claim(s.points, net.curved_one_way(i), i, mut free, mut tired, mut claims)
+        net.claim(s.points, net.curved_one_way(i), i, mut free, mut tired, mut failed, mut claims)
     }
     // a failed start tells about its neighbors too
     tired = Vec.filled(net.patches.len(), 0u8)
     for i in 0..net.patches.len() {
         if !free[i] || tired[i] > 0 { continue }
         let was = claims.len()
-        net.claim(s.points, net.scattered(s.points, i, free), i, mut free, mut tired, mut claims)
+        net.claim(s.points, net.scattered(s.points, i, free), i, mut free, mut tired, mut failed, mut claims)
         if claims.len() == was { for k in net.around[i] { tired[net.bends[k].other(i)] = 1 } }
     }
     net.join_pieces(s.points, mut free, mut claims)
@@ -246,12 +251,20 @@ fn Solid.shape_claims(s: Solid, net: ShapeNet, open: [bool]) -> Vec<ShapeClaim> 
 }
 
 /// Follows some surfaces from a patch, and keeps the one with the most facets if they prove it
-fn ShapeNet.claim(net: ShapeNet, points: [V3], ideas: [Surface], seed: u64, mut free: Vec<bool>, mut tired: Vec<u8>, mut claims: Vec<ShapeClaim>) {
+fn ShapeNet.claim(net: ShapeNet, points: [V3], ideas: [Surface], seed: u64, mut free: Vec<bool>, mut tired: Vec<u8>, mut failed: Vec<Option<(Surface, u64)>>, mut claims: Vec<ShapeClaim>) {
     let best: Option<ShapeClaim> = .None
     for idea in ideas {
         let .Some(growth) = net.grow(points, idea, seed, free, mut tired) else { continue }
         if best is .Some(b) && b.growth.members.len() >= growth.members.len() { continue }
-        let .Some(proof) = net.proof(points, growth) else { continue }
+        let .Some(proof) = net.proof(points, growth) else {
+            // where the same surface fails again and again, the other starts mostly come to it too
+            for i in growth.members {
+                let times = if failed[i] is .Some((s, n)) && s.is_like(growth.surface, 1e-9) { n + 1 } else { 1 }
+                failed[i] = .Some((growth.surface, times))
+                if times == SHAPE_FAILED { tired[i] = SHAPE_TIRED }
+            }
+            continue
+        }
         best = .Some(ShapeClaim { growth, proof })
     }
     if move best is .Some(b) {

@@ -302,6 +302,13 @@ only when enough facets prove it. The slack is the rounding of the file, which `
 mesh becomes a solid. It is at least half a `SPECK`, since the points of a built part lie that far off their surfaces. Each `Unknown` face keeps it as `within`, so moving the part changes nothing. A flat face that can be a
 facet of a coarse circle is `Unknown` too, with `flat` set, and `skin_at` runs the search for it.
 
+**An edit of a feature moves corners.** `Topology.dragged` (`cad/drag.blood`) gives each face a move. Each corner goes to where the moved faces
+around it meet again, and flat faces get new triangles. Rounds and chamfers count as strips that follow the two faces beside
+them. Taking faces away has three ways, in this order: `Solid.capped` (`cad/heal*.blood`) closes each rim in the faces around
+it, `Topology.sharpened` (`cad/unround.blood`) lets the two faces beside a strip grow until they meet, and `closed_across`
+closes the holes that cross a groove too and drills them again. Only drilling is a Boolean, which a hole in a round wall needs too, so all
+other faces keep their triangles and numbers.
+
 **In a new operation**, pass the numbers with the triangles:
 `Solid.from_triangles(points, corners, .Some(Faces { of, surfaces }))`. `Soup`
 collects them: call `soup.begin(surface)` before the triangles of each face.

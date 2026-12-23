@@ -23,21 +23,21 @@ it with every other check.
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | foundation | 23 | 5 | 28 | 0 | 0 | 56 |
 | curves-2d | 322 | 7 | 2 | 2 | 0 | 333 |
-| solids | 134 | 23 | 30 | 0 | 0 | 187 |
+| solids | 136 | 21 | 30 | 0 | 0 | 187 |
 | topology | 133 | 19 | 14 | 3 | 0 | 169 |
 | io | 17 | 11 | 2 | 3 | 0 | 33 |
 | text-projection | 14 | 2 | 0 | 0 | 0 | 16 |
 | implicit | 67 | 0 | 0 | 0 | 0 | 67 |
 | mechanisms | 24 | 0 | 0 | 0 | 0 | 24 |
 | csg-history | 2 | 0 | 1 | 0 | 0 | 3 |
-| All | 736 | 67 | 77 | 8 | 0 | 888 |
+| All | 738 | 65 | 77 | 8 | 0 | 888 |
 
 | Kind | done | partial | missing | exact-only | n/a | total |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Exports | 362 | 35 | 52 | 7 | 0 | 456 |
-| Methods | 273 | 8 | 5 | 1 | 0 | 287 |
+| Exports | 363 | 34 | 52 | 7 | 0 | 456 |
+| Methods | 274 | 7 | 5 | 1 | 0 | 287 |
 | Option objects | 101 | 24 | 20 | 0 | 0 | 145 |
-| All | 736 | 67 | 77 | 8 | 0 | 888 |
+| All | 738 | 65 | 77 | 8 | 0 | 888 |
 
 ### Everything else
 

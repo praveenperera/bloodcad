@@ -165,6 +165,8 @@ export default {
     single(() => { const s = holed(); unwrap(moveFaces(s, faceFinder().ofSurfaceType("CYLINDRE").findAll(s), -0.2)); return unwrap(cut(box(6, 6, 2, { centered: true }), cylinder(1.7, 4, { centered: true }))); }),
   "move-a-top": single(() => { const s = box(6, 5, 4); return unwrap(moveFaces(s, top(s, 4), 1.5)); }),
   "remove-a-hole": single(() => { const s = holed(); return unwrap(removeFaces(s, faceFinder().ofSurfaceType("CYLINDRE").findAll(s))); }),
+  "remove-a-round": single(() => { const b = box(6, 5, 4); const s = unwrap(fillet(b, at(b, [6, 5, 2]), 1)); return unwrap(removeFaces(s, faceFinder().ofSurfaceType("CYLINDRE").findAll(s))); }),
+  "remove-a-chamfer": single(() => { const b = box(6, 5, 4); const s = unwrap(chamfer(b, at(b, [6, 5, 2]), 1)); return unwrap(removeFaces(s, faceFinder().atDistance(0, [5.5, 4.5, 2]).findAll(s))); }),
   "drill-to-a-depth": single(() => unwrap(drill(box(6, 5, 4), { at: [2, 3, 0], radius: 0.8, depth: 2.5 }))),
   "drill-through": single(() => unwrap(drill(box(6, 5, 4), { at: [2, 3], radius: 0.8 }))),
   "pocket": single(() => unwrap(pocket(box(6, 5, 4, { centered: true }), { profile: square(-1, 1), depth: 1.5 }))),
