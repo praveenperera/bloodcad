@@ -1,6 +1,6 @@
 namespace cad
 
-/// What came of the search for folds in flat faces
+/// What came of the search for folds in flat faces. `Kept` also stands for a place that was too close to tell
 @derive(Copy, Eq) enum Folds { None, Kept, Filled }
 
 /// Fills flat faces again whose triangles lie on top of each other
@@ -13,8 +13,10 @@ fn Workshop.flatten(mut w: Workshop) -> Folds {
     let patch: Vec<u64> = []
     let number: u64 = 0
     for h in 0..w.corners.len() {
-        if w.gone[h / 3] || !w.near[h / 3] || !w.is_fold(h) { continue }
-        if found == .None { found = .Kept }
+        if w.gone[h / 3] || !w.changed[h / 3] && !w.changed[w.pair[h] / 3] { continue }
+        let crease = w.crease(h)
+        if crease != .Open && found == .None { found = .Kept }
+        if crease != .Folded { continue }
         while patch.len() < w.gone.len() { patch.push(0) }
         let mine = h / 3
         let other = w.pair[h] / 3
@@ -33,15 +35,37 @@ fn Workshop.flatten(mut w: Workshop) -> Folds {
     found
 }
 
+/// How two triangles lie at the edge that they share
+@derive(Copy, Eq) enum Crease { Open, Close, Folded }
+
 /// Whether the triangles at side `h` lie on each other and face opposite ways
-fn Workshop.is_fold(w: Workshop, h: u64) -> bool {
-    let n = w.area_vector(h / 3)
-    let m = w.area_vector(w.pair[h] / 3)
-    if n.dot(m) >= 0.0 { return false }
+///
+/// `Close` is an open one by so little that rounding could answer the other way for the same two triangles, when they
+/// start at another corner in a copy. That happens where a strip as narrow as a speck stands at a right angle, and at a
+/// triangle whose corners lie on one line, because its direction is nothing but rounding
+fn Workshop.crease(w: Workshop, h: u64) -> Crease {
+    let (n, m) = (w.area_vector(h / 3), w.area_vector(w.pair[h] / 3))
+    let (large_n, large_m) = (n.len(), m.len())
+    // how far rounding can move the tip of an area vector
+    let (stray_n, stray_m) = (ROUNDING * w.reach2(h / 3), ROUNDING * w.reach2(w.pair[h] / 3))
+    let turn = n.dot(m)
+    if turn > 1e-9 * large_n * large_m + stray_n * large_m + stray_m * large_n { return .Open }
     let a = w.at(h)
-    let tip = w.at(before(w.pair[h])).minus(a)
-    let own = w.at(before(h)).minus(a)
-    tip.dot(n).abs() <= w.speck * n.len() || own.dot(m).abs() <= w.speck * m.len()
+    let (over, back) = (w.at(before(w.pair[h])).minus(a), w.at(before(h)).minus(a))
+    let (far, own) = (over.dot(n).abs(), back.dot(m).abs())
+    if turn < 0.0 && (far <= w.speck * large_n || own <= w.speck * large_m) { return .Folded }
+    let loose = (1.0 + 1e-6) * w.speck
+    if far <= loose * large_n + stray_n * over.len() || own <= loose * large_m + stray_m * back.len() { .Close } else { .Open }
+}
+
+/// The error of a cross product of two sides, for sides of length 1
+const ROUNDING: f64 = 4e-15
+
+/// The square of the longest side of triangle `t`
+fn Workshop.reach2(w: Workshop, t: u64) -> f64 {
+    let (a, b, c) = (w.at(3 * t), w.at(3 * t + 1), w.at(3 * t + 2))
+    let (ab, bc, ca) = (b.minus(a), c.minus(b), a.minus(c))
+    ab.dot(ab).max(bc.dot(bc)).max(ca.dot(ca))
 }
 
 /// All triangles around `seed` that lie in its plane, marked with `number`
@@ -253,7 +277,7 @@ fn Workshop.refill(mut w: Workshop, members: [u64], patch: [u64], number: u64, n
     while w.gone.len() < w.corners.len() / 3 {
         w.gone.push(false)
         w.awake.push(true)
-        w.near.push(true)
+        w.changed.push(true)
     }
     for t in members { w.gone[t] = true }
 
@@ -285,14 +309,18 @@ fn Workshop.refill(mut w: Workshop, members: [u64], patch: [u64], number: u64, n
             w.points.push(w.points[id])
             id = w.points.len() - 1
         }
-        for k in w.fan(h) {
+        let fan = w.fan(h)
+        for k in fan {
             done.insert(k)
             w.corners[k] = id
         }
+        // the point can have moved to a place beside it
+        w.rouse_around(fan)
     }
     // everything that borders on the new triangles needs another look
     for o in outside {
         let h = resolve(moved, o.0)
+        w.mark(h)
         for k in [h, after(h), before(h)] { w.rouse(k) }
     }
     // a triangle outside can have been cut right at its own corner, which leaves nothing of it
@@ -489,7 +517,7 @@ fn Workshop.notch(mut w: Workshop, h: u64, vertex: u64, mut moved: Map<u64, u64>
     for _ in 0..3 { w.pair.push(0) }
     w.gone.push(false)
     w.awake.push(true)
-    w.near.push(true)
+    w.changed.push(true)
     w.face.push(w.face[h / 3])
     w.corners[h1] = vertex
     w.link(fresh + 1, w.pair[h1])

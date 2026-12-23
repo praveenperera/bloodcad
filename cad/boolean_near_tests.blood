@@ -113,3 +113,33 @@ test "surfaces get their numbers in the order of their first triangles" {
     let sheet = Solid { points: [v3(p.x, p.y, if p.x > 5.0 { p.z * 1e-5 } else { p.z }) for p in row.points], ..row.clone() }
     assert sheet.thin_shells(shell, count, SPECK) == [false, false, true]
 }
+
+test "a mark tells which triangles of a part are new after a cut" {
+    let plate = box(40.0, 30.0, 5.0)?
+    for i in 0u64..6 { plate = cut(plate, cylinder(1.5, 30.0, .{ at: v3(4.0 + 6.0 * i.to_f64(), 5.0, -10.0) })?)? }
+    assert plate.at_rest
+    let done = combine_marked(plate, cylinder(1.5, 30.0, .{ at: v3(20.0, 20.0, -10.0) })?, .Cut)?
+    let old: Set<str> = Set.new()
+    for t in 0..plate.triangle_count() { for k in 0..3 { old.insert("${plate.corner(3 * t + k)} ${plate.corner(3 * t + (k + 1) % 3)} ${plate.corner(3 * t + (k + 2) % 3)}") } }
+    let marked: u64 = 0
+    for t in 0..done.solid.triangle_count() {
+        if done.changed[t] { marked += 1 } else { assert old.contains("${done.solid.corner(3 * t)} ${done.solid.corner(3 * t + 1)} ${done.solid.corner(3 * t + 2)}") }
+    }
+    // the wall of the new hole, and the long triangles of the top and bottom that it goes through. The walls of the
+    // other six holes stay without a mark
+    let round = done.solid.triangle_count() - plate.triangle_count()
+    assert marked >= round / 2 && marked < 3 * round && 2 * marked < done.solid.triangle_count()
+    // nobody has cleaned the plate as it was drawn
+    assert combine_marked(box(40.0, 30.0, 5.0)?, cube(1.0, 0.0, 0.0, 0.0)?, .Cut)?.changed.all({ c => c })
+}
+
+test "a line that runs past a box at an angle misses it, and one through a corner of it does not" {
+    let b = Bounds { low: v3(4.0, 0.0, -1.0), high: v3(5.0, 1.0, 1.0) }
+    let from = ORIGIN
+    assert b.is_passed_by(from, v3(5.0, 5.0, 0.0)) && b.is_passed_by(from, v3(5.0, 0.0, 5.0)) && b.is_passed_by(v3(4.0, 5.0, 0.0), v3(4.5, 0.0, 5.0))
+    assert !b.is_passed_by(from, v3(8.0, 1.0, 0.0)) && !b.is_passed_by(from, v3(4.0, 1.0, 0.0)) && !b.is_passed_by(from, from)
+    let (p, q) = (v3(0.0, 0.0, 0.0), v3(3.0, 1.0, 9.0))
+    assert clear_side(p, q, v3(0.0, 1.0, 5.0)) == 1 && clear_side(p, q, v3(1.0, 0.0, -5.0)) == -1
+    // on the line, and off it by less than the last digit can tell
+    assert clear_side(p, q, v3(1.5, 0.5, 0.0)) == 0 && clear_side(v3(0.1, 0.1, 0.0), v3(0.7, 0.7, 0.0), v3(0.3, 0.30000000000000004, 0.0)) == 0
+}

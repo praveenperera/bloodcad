@@ -71,12 +71,17 @@ fn by_key(a: (f64, u64), b: (f64, u64)) -> Ordering {
 
 /// Adds the number of every box that meets `probe` to `found`
 fn BoxTree.collect(t: BoxTree, probe: Bounds, mut stack: Vec<u64>, mut found: Vec<u64>) {
+    t.collect_unless(probe, { _ => false }, mut stack, mut found)
+}
+
+/// The same without the boxes below the nodes for which `skips` is true
+fn BoxTree.collect_unless(t: BoxTree, probe: Bounds, skips: (u64) -> bool, mut stack: Vec<u64>, mut found: Vec<u64>) {
     if t.nodes.len() == 0 { return }
     stack.clear()
     stack.push(0)
     while stack.try_pop() is .Some(i) {
         let node = t.nodes[i]
-        if !node.bounds.touches(probe) { continue }
+        if !node.bounds.touches(probe) || skips(i) { continue }
         match node.kind {
             .Leaf { first, count } => {
                 for k in first..(first + count) {

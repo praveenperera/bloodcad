@@ -7,8 +7,8 @@ namespace cad
 ///
 /// Whether a repair applies depends on the triangles around the corners of a triangle and of its neighbors. So
 /// where none of them changed since the last look, the answer is the same. `awake` marks the triangles that need another
-/// look, and `near` all those that ever did. Both stay empty when nobody asks. `witness` is the side that ended the
-/// last long walk of `is_corner_beside`
+/// look, and `changed` those that are new or were changed themselves. Both stay empty when nobody asks. `witness` is
+/// the side that ended the last long walk of `is_corner_beside`
 struct Workshop {
     points: Vec<V3>
     corners: Vec<u64>
@@ -16,15 +16,15 @@ struct Workshop {
     face: Vec<FaceNumber>
     gone: Vec<bool>
     awake: Vec<bool>
-    near: Vec<bool>
+    changed: Vec<bool>
     witness: u64
     speck: f64
     level: f64
 }
 
-/// A solid after cleaning. `near` marks the triangles that may be new, and `at_rest` tells that cleaning again would
+/// A solid after cleaning. `changed` marks the triangles that may be new, and `at_rest` tells that cleaning again would
 /// change nothing
-struct Cleaned { solid: Solid, near: Vec<bool>, at_rest: bool }
+struct Cleaned { solid: Solid, changed: Vec<bool>, at_rest: bool }
 
 /// Removes specks, flat slivers and points that lie inside a flat face or along a straight edge
 ///
@@ -39,7 +39,7 @@ fn Solid.cleaned(s: Solid, speck: f64) -> Option<Solid> {
 fn Solid.cleaned_near(s: Solid, fresh: [bool], speck: f64) -> Option<Cleaned> {
     let w = Workshop {
         points: s.points.clone(), corners: s.corners.clone(), pair: s.pair.clone(),
-        face: s.faces.of.clone(), gone: Vec.filled(s.triangle_count(), false), awake: fresh.to_vec(), near: fresh.to_vec(), witness: 0,
+        face: s.faces.of.clone(), gone: Vec.filled(s.triangle_count(), false), awake: fresh.to_vec(), changed: fresh.to_vec(), witness: 0,
         speck, level: LEVEL.min(speck / 20.0),
     }
     if fresh.any({ f => !f }) {
@@ -67,19 +67,16 @@ fn Solid.cleaned_near(s: Solid, fresh: [bool], speck: f64) -> Option<Cleaned> {
     w.finish(s.faces.surfaces, at_rest)
 }
 
-/// Marks a triangle for another look
-@inline fn Workshop.wake(mut w: Workshop, t: u64) {
-    w.awake[t] = true
-    w.near[t] = true
-}
+/// Marks the triangle of side `h` as changed. What depends on it has to be roused as well
+@inline fn Workshop.mark(mut w: Workshop, h: u64) { if w.changed.len() > 0 { w.changed[h / 3] = true } }
 
 /// Wakes the triangles around the start of side `h`, and those across from it
 fn Workshop.rouse(mut w: Workshop, h: u64) {
-    if w.near.len() == 0 { return }
+    if w.awake.len() == 0 { return }
     let k = h
     loop {
-        w.wake(k / 3)
-        w.wake(w.pair[after(k)] / 3)
+        w.awake[k / 3] = true
+        w.awake[w.pair[after(k)] / 3] = true
         k = after(w.pair[k])
         if k == h { break }
     }
@@ -112,7 +109,7 @@ fn Workshop.has_twins(w: Workshop) -> bool {
     let seen: Vec<bool> = Vec.filled(w.points.len(), false)
     let from: Vec<u64> = Vec.filled(w.points.len(), w.corners.len())
     for h in 0..w.corners.len() {
-        if w.gone[h / 3] || !w.near[h / 3] || seen[w.corners[h]] { continue }
+        if w.gone[h / 3] || !w.changed[h / 3] || seen[w.corners[h]] { continue }
         seen[w.corners[h]] = true
         let k = h
         let around: u64 = 0
@@ -250,6 +247,7 @@ fn Workshop.merge(mut w: Workshop, h: u64, speck: bool) -> bool {
     for i in 0..live.len() { w.pair[live[i]] = across[i] }
     w.rouse_around(fan)
     for k in live {
+        w.mark(k)
         w.rouse(k)
         w.rouse(after(k))
     }
@@ -351,6 +349,7 @@ fn Workshop.untangle(mut w: Workshop, h: u64, longest: f64) -> bool {
         changed = true
         for k in [a, a2, b, b2] {
             work.push(k)
+            w.mark(k)
             for side in [k, after(k), before(k)] { w.rouse(side) }
         }
     }
@@ -366,12 +365,13 @@ fn Workshop.renumber(mut w: Workshop, h: u64) {
     w.rouse_around(fan)
 }
 
-/// Wakes everything that depends on the triangles of a fan, or on what is left of them
+/// Marks what is left of the triangles of a fan as changed, and wakes everything that depends on them
 fn Workshop.rouse_around(mut w: Workshop, fan: [u64]) {
-    if w.near.len() == 0 { return }
+    if w.awake.len() == 0 { return }
     let first = true
     for k in fan {
         if w.gone[k / 3] { continue }
+        w.mark(k)
         if first { w.rouse(k) }
         first = false
         w.rouse(after(k))
@@ -451,6 +451,7 @@ fn Workshop.swap_edge(mut w: Workshop, h: u64, first: FaceNumber, second: FaceNu
     w.link(h1, g1)
     w.face[h / 3] = first
     w.face[g / 3] = second
+    for k in [h, g] { w.mark(k) }
     for k in [h, h1, before(h), g] { w.rouse(k) }
     true
 }
@@ -458,18 +459,18 @@ fn Workshop.swap_edge(mut w: Workshop, h: u64, first: FaceNumber, second: FaceNu
 /// Collects what is left, without surfaces that are thinner than a speck all over
 fn Workshop.finish(w: Workshop, surfaces: [Surface], at_rest: bool) -> Option<Cleaned> {
     let s = w.packed(surfaces)
-    let near = [w.near[t] for t in 0..w.gone.len() if !w.gone[t]]
+    let changed = [w.changed[t] for t in 0..w.gone.len() if !w.gone[t]]
     if s.corners.len() == 0 { return .None }
     let (shell, count) = s.shells()
     let thin = s.thin_shells(shell, count, w.speck)
-    if !thin.contains(true) { return .Some(Cleaned { solid: s, near, at_rest }) }
+    if !thin.contains(true) { return .Some(Cleaned { solid: s, changed, at_rest }) }
     let rest = Workshop {
         points: s.points.clone(), corners: s.corners.clone(), pair: s.pair.clone(),
-        face: s.faces.of.clone(), gone: [thin[i] for i in shell], awake: [], near: [], witness: 0, speck: w.speck, level: w.level,
+        face: s.faces.of.clone(), gone: [thin[i] for i in shell], awake: [], changed: [], witness: 0, speck: w.speck, level: w.level,
     }
     let kept = rest.packed(surfaces)
     if kept.corners.len() == 0 { return .None }
-    .Some(Cleaned { solid: kept, near: [near[t] for t in 0..shell.len() if !thin[shell[t]]], at_rest })
+    .Some(Cleaned { solid: kept, changed: [changed[t] for t in 0..shell.len() if !thin[shell[t]]], at_rest })
 }
 
 /// Which surfaces are thinner than a speck all over

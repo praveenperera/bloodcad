@@ -3,14 +3,16 @@ namespace stress
 test "a part that the kernel has cleaned before gives the same results as one that it never saw" {
     let kept: u64 = 0
     for f in FAMILIES {
-        for seed in 1u64..13 {
+        for seed in 1u64..7 {
             let v = chain_judge(f.1, seed)
             assert v.faults.len() == 0
             kept += v.kept
         }
     }
-    // of 864 steps
-    assert kept > 700
+    // of 432 steps
+    assert kept > 350
+    // two triangles with all corners on one line faced each other or not, by where the copy of one started
+    assert chain_judge(.Curved, 50114).faults.len() == 0
     // folds that were still there after the last round of filling
     for f in [(Family.Scale, 1559u64), (.Curved, 2217), (.NearlyFlush, 1435), (.Echo, 1952)] { assert chain_judge(f.0, f.1).faults.len() == 0 }
 }

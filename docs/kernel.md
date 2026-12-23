@@ -26,10 +26,10 @@ mm.
 
 **Large parts and small tools.** Only the triangles next to the other solid, and those above or
 below it, go through these steps. All others are copied, in the same order. A solid that a
-Boolean returns also remembers that it is clean and sound. The next Boolean then cleans and
-searches only around what it changed. Moving a solid, giving its faces other numbers or
-reading it from a file takes that back, and the next Boolean looks at all of it once more. The
-result is the same either way, corner for corner.
+Boolean returns also remembers that it is clean and sound, unless a place in it is too close
+to tell. The next Boolean then cleans and searches only around what it changed. Moving a solid,
+giving its faces other numbers or reading it from a file takes that back, and the next Boolean
+looks at all of it once more. The result is the same either way, corner for corner.
 
 ## Faces that should meet
 
@@ -243,8 +243,8 @@ with no angle at its tip. The other two are one frame of 0.1 mm that could have 
 - **Many cuts one after the other** still copy the part each time, 0.1 to 0.2 seconds for a
   million triangles. One `cut_all` with all tools is faster
 - **A face at an angle with thousands of narrow strips around it is slow to cut.** A bore
-  through an upright cylinder with 10,000 strips takes half a second, and through one that is turned
-  every way about 8 seconds. The normal tolerances give a few hundred strips
+  through an upright cylinder with 10,000 strips takes 0.3 seconds, and through one that is turned
+  every way about 5 seconds. The normal tolerances give a few hundred strips
 
 ## Speed
 
@@ -261,11 +261,12 @@ Large parts, as processor time on one core:
 | --- | ---: | ---: |
 | Make a ball of 100,000 triangles and cut it by its copy | 0.3 s | 70 MB |
 | The same with 1,000,000 triangles | 4.1 s | 600 MB |
-| Make a ball of 1,000,000 triangles and cut 200 pits into it, one after the other | 27 s | 530 MB |
+| Make a ball of 1,000,000 triangles and cut 200 pits into it, one after the other | 30 s | 530 MB |
 | The same with a lattice of 1,000,000 triangles | 38 s | 570 MB |
 | Join 1,000 separate balls of 2,000 triangles each with `join_all` | 34 s | 900 MB |
 | Join 1,000 balls that touch their neighbors | 28 s | 800 MB |
-| Bore through an upright cylinder with 10,000 strips | 0.5 s | 33 MB |
+| Bore through an upright cylinder with 10,000 strips | 0.3 s | 33 MB |
+| Cut 300 holes into a plate, one after the other | 4 s | 25 MB |
 
 Tested on Linux x86-64 only.
 

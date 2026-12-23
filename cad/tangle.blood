@@ -43,15 +43,15 @@ fn Solid.flaws(s: Solid, deep: f64, crease: f64, needle: f64) -> Flaws {
     facet_flaws(facets, s.pair)
 }
 
-/// The same for a surface where no two of the triangles outside of `near` have a flaw between them
-fn Solid.flaws_near(s: Solid, near: [bool], deep: f64, crease: f64, needle: f64) -> Flaws {
-    if near.all({ n => n }) { return s.flaws(deep, crease, needle) }
-    let chosen = [t for t in 0..near.len() if near[t]]
+/// The same for a surface where no two of the triangles without a mark in `changed` have a flaw between them
+fn Solid.flaws_near(s: Solid, changed: [bool], deep: f64, crease: f64, needle: f64) -> Flaws {
+    if changed.all({ n => n }) { return s.flaws(deep, crease, needle) }
+    let chosen = [t for t in 0..changed.len() if changed[t]]
     let facets = [facet_of(s.triangle(t), deep) for t in chosen]
     for i in 0..chosen.len() {
         for h in (3 * chosen[i])..(3 * chosen[i] + 3) {
             let other = s.pair[h] / 3
-            if near[other] && !s.leads(h) { continue }
+            if changed[other] && !s.leads(h) { continue }
             let (a, b) = (facets[i], facet_of(s.triangle(other), deep))
             if a.height >= needle && b.height >= needle && are_folded(a.at, b.at, crease) { return Flaws { tangled: true, skin: false, doubtful: false } }
         }
@@ -64,11 +64,11 @@ fn Solid.flaws_near(s: Solid, near: [bool], deep: f64, crease: f64, needle: f64)
     let found: Vec<u64> = []
     if chosen.len() == 0 { return search.ended(false) }
     for t in s.triangles_in(tree.nodes[0].bounds.grown(2.0 * SKIN)) {
-        if near[t] { continue }
-        found.clear()
-        tree.collect(Bounds.of(s.triangle(t)).grown(SKIN), mut stack, mut found)
-        if found.len() == 0 { continue }
+        if changed[t] { continue }
         let own = facet_of(s.triangle(t), deep)
+        let alone = FacetGroup { room: Bounds.of(own.at), normals: Bounds.of([own.normal]) }
+        found.clear()
+        tree.collect_unless(alone.room.grown(SKIN), { i => alone.is_clear_of(groups[i]) }, mut stack, mut found)
         for i in found { if search.meets(own, facets[i], t, chosen[i], s.pair, { x => facet_of(s.triangle(x), deep) }) { return search.ended(true) } }
     }
     search.ended(false)

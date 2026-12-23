@@ -93,7 +93,7 @@ fn Thinning.new(g: Ground, pinned: [bool], careful: [bool]) -> Thinning {
     Thinning {
         shop: Workshop {
             points: s.points.clone(), corners: s.corners.clone(), pair: s.pair.clone(), face: s.faces.of.clone(), gone: Vec.filled(count, false),
-            awake: [], near: [], witness: 0, speck: SPECK, level: LEVEL,
+            awake: [], changed: [], witness: 0, speck: SPECK, level: LEVEL,
         },
         pieces: Vec.from_fn<Vec<OldPiece>>(count) { t => [OldPiece { at: s.triangle(t).to_vec(), from: t }] },
         split: Vec.filled(count, 1),

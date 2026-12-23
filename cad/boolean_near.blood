@@ -111,6 +111,18 @@ fn Solid.outward(s: Solid, c: Cutout) -> (Vec<V3>, Vec<f64>) {
 /// Whether some corner has no way outward
 fn Solid.has_stuck_corner(s: Solid) -> bool { s.outward(s.cutout_whole(s.bounds())).1.any({ x => is_stuck(x) }) }
 
+/// Which triangles come out of a Boolean as they went in. None of their edges was cut, nothing went through them, and
+/// they stay once
+fn Cutout.untouched(c: Cutout, kept: Kept, cuts: [Hit], pierces: [Hit]) -> Vec<bool> {
+    let same = [kept.times[c.corners[3 * t]] == 1 for t in 0..c.triangles.len()]
+    for h in cuts {
+        same[h.edge / 3] = false
+        if c.pair[h.edge] is .Some(g) { same[g / 3] = false }
+    }
+    for h in pierces { same[h.face] = false }
+    same
+}
+
 /// A side of a triangle that was left out, where the surface goes on from a cut one
 ///
 /// `seam` is the side of the seam that belongs to it, and `side` its own number, with those of the second
@@ -158,9 +170,9 @@ fn Assembly.new(points: [V3]) -> Assembly {
 /// Adds what is left of one solid, the first one first
 ///
 /// `from` holds the triangle that each new one comes from, counted over both cutouts, and `first` the number of the
-/// first one of this solid. `keeps` tells whether triangles that the other solid does not surround stay, and
-/// `names` how many faces come before those of this solid
-fn Assembly.add(mut a: Assembly, whole: Solid, near: Cutout, keeps: bool, woven: [u64], from: [u64], first: u64, names: u64) {
+/// first one of this solid. `old` marks the triangles of the cutout that come out as they went in. `keeps` tells whether
+/// triangles that the other solid does not surround stay, and `names` how many faces come before those of this solid
+fn Assembly.add(mut a: Assembly, whole: Solid, near: Cutout, keeps: bool, woven: [u64], from: [u64], old: [bool], first: u64, names: u64) {
     let count = whole.triangle_count()
     let copies = keeps && near.triangles.len() < count
     let place = a.points.len()
@@ -175,7 +187,7 @@ fn Assembly.add(mut a: Assembly, whole: Solid, near: Cutout, keeps: bool, woven:
                 a.row.push(a.of.len())
                 for h in (3 * next)..(3 * next + 3) { a.corners.push(woven[h]) }
                 a.of.push(name)
-                a.fresh.push(true)
+                a.fresh.push(!whole.at_rest || !old[at])
                 next += 1
             }
             at += 1
