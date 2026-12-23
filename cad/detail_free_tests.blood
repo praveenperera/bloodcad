@@ -1,0 +1,352 @@
+namespace cad
+
+/// A lampshade whose rings turn from round to a clover, like the one of the guide
+fn free_shade() -> FreeSurface fails { FreeformError } {
+    FreeSurface.along(5, 24, .{ closed_rows: true }) { u, v =>
+        let (s, c) = sin_cos_degrees(360.0 * u)
+        let (wave, _) = sin_cos_degrees(360.0 * 3.0 * u)
+        let radius = 25.0 - 8.0 * v * v + 2.0 * wave * (1.0 - v)
+        v3(radius * c, radius * s, 40.0 * v)
+    }?
+}
+
+/// The space between a texture and the surface, summed up over the shares of both ways
+///
+/// Over a point of the surface, a piece at a height has grown or shrunk by both of its bends. `half` has half of the size of
+/// the map
+fn FreeSkin.space(k: FreeSkin, half: V2, height: |f64, f64| -> f64) -> f64 {
+    let n = k.surface.net
+    let (rows, columns) = (300u64, 300u64)
+    let sum: f64 = 0.0
+    for j in 0..rows {
+        let v = (j.to_f64() + 0.5) / rows.to_f64()
+        let up = free_piece(n.stops_up, v)
+        let line = n.line(FreeShares.new(n.degree_up, up.0, up.1))
+        let y = (k.column.length_at(v) - k.place.y) / (2.0 * half.y) + 0.5
+        if y < 0.0 || y > 1.0 { continue }
+        for i in 0..columns {
+            let u = (i.to_f64() + 0.5) / columns.to_f64()
+            let x = (k.row.length_at(u) - k.place.x) / (2.0 * half.x) + 0.5
+            if x < 0.0 || x > 1.0 { continue }
+            let along = free_piece(n.stops_along, u)
+            let l = line.look(n.degree_along, FreeShares.new(n.degree_along, along.0, along.1))
+            let b = l.bends(l.front() ?? ORIGIN)
+            let area = l.along.cross(l.up).len() / ((n.stops_along[along.0 + 1] - n.stops_along[along.0]) * (n.stops_up[up.0 + 1] - n.stops_up[up.0]))
+            let h = height(x, y)
+            sum += area * (h - h * h * (b.least + b.most) / 2.0 + h * h * h * b.least * b.most / 3.0)
+        }
+    }
+    sum / (rows * columns).to_f64()
+}
+
+/// The space between two heights in front of a surface, over a map of a size around the place
+fn FreeSkin.space_between(k: FreeSkin, size: V2, from: |f64, f64| -> f64, to: |f64, f64| -> f64) -> f64 {
+    k.space(size.times(0.5), to) - k.space(size.times(0.5), from)
+}
+
+test "a texture on a free surface takes what an integral says" {
+    let surface = free_shade()?
+    let part = surface.with_thickness(3.0, .Back)?
+    let on = surface.whole_skin()?
+    let size = on.size()
+    let t = part.engraved_free_texture(around_bumps(1, 3)?, on, .{ span: .Around(4), height: size.y, relief: 0.8, cell: 0.8, low: .Open, high: .Open })?
+    assert sound(t.solid) && t.solid.shell_count() == 1 && t.solid.euler() == part.euler()
+    let gone = on.space_between(size, { x, y => around_bump(4.0 * x, 3.0 * y) * (0.8 - t.margin) - 0.8 }, { _, _ => 0.0 })
+    assert near(part.volume() - t.solid.volume(), gone, 0.006 * size.x * size.y)
+}
+
+test "a texture on the back of a wall is not mirrored" {
+    let surface = free_shade()?
+    let part = surface.with_thickness(3.0, .Back)?
+    let on = surface.whole_skin(-3.0)?
+    let size = v2(30.0, 24.0)
+    // higher towards the right, as seen from inside of the shade
+    let ramp = texture_map(60, 48) { x, y => x * y }?
+    let t = part.raised_free_texture(ramp, on, .{ span: .Width(size.x), height: size.y, relief: 0.8, cell: 0.6 })?
+    assert sound(t.solid)
+    // the rows run the other way there, and the rows of the map count from above
+    let more = on.space_between(size, { x, y => -(3.0 + t.margin + (1.0 - x) * (1.0 - y) * (0.8 - t.margin)) }, { _, _ => -3.0 })
+    assert near(t.solid.volume() - part.volume(), more, 0.006 * size.x * size.y)
+    // the volume alone does not see the side, so look at two corners of the map
+    let query = DistanceQuery.new(t.solid)
+    for x in [0.1f64, 0.9] {
+        let u = on.row.share_at(on.place.x + (0.5 - x) * size.x)
+        let v = on.column.share_at(on.place.y + 0.4 * size.y)
+        let spot = surface.spot(u, v)?
+        let top = spot.at.minus(spot.front.v.times(3.0 + t.margin + x * 0.1 * (0.8 - t.margin)))
+        assert query.nearest(top)?.minus(top).len() < 0.012
+    }
+}
+
+/// A drum of a radius around the z axis, bent from a flat sheet, whose rows are arcs
+fn free_drum(radius: f64, height: f64) -> FreeSurface fails { FreeformError } {
+    FreeSurface.along(4, 48, .{ closed_rows: true }) { u, v =>
+        let (s, c) = sin_cos_degrees(360.0 * u)
+        v3(radius * c, radius * s, height * v)
+    }?
+}
+
+test "a texture on a round drum is the same on a free surface and on a cylinder" {
+    let surface = free_drum(12.0, 20.0)?
+    let free = surface.filled()?
+    let on = surface.whole_skin()?
+    let o = TextureOptions { span: .Around(6), height: 16.0, relief: 0.8, cell: 0.5 }
+    let t = free.engraved_free_texture(around_bumps(1, 2)?, on, o)?
+    let drum = cylinder(12.0, 20.0)?
+    let same = drum.engraved_texture(around_bumps(1, 2)?, drum.skin_at(v3(-12.0, 0.0, 10.0), Z_AXIS)?, o)?
+    assert t.scale is .Free { least, largest, skew } && near(least.x, 1.0, 1e-3) && near(largest.x, 1.0, 1e-3) && near(least.y, 1.0, 1e-6) && near(largest.y, 1.0, 1e-6) && skew < 0.01
+    assert near(on.size().x, std.f64.TAU * 12.0, 0.01) && near(t.cell.x, same.cell.x, 1e-3) && near(t.margin, same.margin, 0.01)
+    assert near(free.volume() - t.solid.volume(), drum.volume() - same.solid.volume(), 0.006 * std.f64.TAU * 12.0 * 16.0)
+}
+
+test "the skin of a whole ball of rings closes at both tips" {
+    let ball = FreeSurface.along(13, 24, .{ closed_rows: true }) { u, v =>
+        let (s, c) = sin_cos_degrees(360.0 * u)
+        let (up, out) = sin_cos_degrees(180.0 * v - 90.0)
+        v3(15.0 * out * c, 15.0 * out * s, 15.0 * up)
+    }?
+    let part = ball.filled()?
+    let on = ball.whole_skin()?
+    let t = part.raised_free_texture(around_bumps(1, 8)?, on, .{ span: .Around(12), height: on.size().y, relief: 0.6, cell: 0.6 })?
+    assert sound(t.solid) && t.solid.shell_count() == 1 && t.solid.euler() == 2 && t.least_cell().x < 1e-9
+    assert near(on.size().y, std.f64.PI * 15.0, 0.01) && near(on.size().x, std.f64.TAU * 15.0, 0.01)
+}
+
+test "a texture covers a ring of rings without a seam" {
+    let ring = FreeSurface.along(24, 16, .{ closed_rows: true, closed_columns: true }) { u, v =>
+        let (s, c) = sin_cos_degrees(360.0 * u)
+        let (y, x) = sin_cos_degrees(360.0 * v)
+        // the pipe of the ring gets thicker and thinner on its way
+        let tube = 5.0 + 1.0 * y
+        v3((18.0 + tube * c) * x, (18.0 + tube * c) * y, -tube * s)
+    }?
+    let part = ring.filled()?
+    let on = ring.whole_skin()?
+    let t = part.engraved_free_texture(around_bumps(1, 1)?, on, .{ span: .Around(8), height: on.size().y, relief: 0.6, cell: 0.9 })?
+    assert sound(t.solid) && t.solid.shell_count() == 1 && t.solid.euler() == 0
+    let gone = on.space_between(on.size(), { x, y => around_bump(8.0 * x, y) * (0.6 - t.margin) - 0.6 }, { _, _ => 0.0 })
+    assert near(part.volume() - t.solid.volume(), gone, 0.01 * on.size().x * on.size().y)
+}
+
+test "a texture runs along a bent pipe" {
+    let path = Wire.bent([v3(0.0, 0.0, 0.0), v3(0.0, 0.0, 14.0), v3(22.0, 0.0, 14.0)], 10.0)?
+    let pipe = FreeSurface.sweep(Loop.circle(5.0)?, path)?
+    let part = pipe.with_thickness(1.6, .Back)?
+    let on = pipe.whole_skin()?
+    let t = part.engraved_free_texture(around_bumps(1, 2)?, on, .{ span: .Around(4), height: on.size().y, relief: 0.6, cell: 0.6, low: .Open, high: .Open })?
+    assert sound(t.solid) && t.solid.euler() == part.euler()
+    let gone = on.space_between(on.size(), { x, y => around_bump(4.0 * x, 2.0 * y) * (0.6 - t.margin) - 0.6 }, { _, _ => 0.0 })
+    assert near(part.volume() - t.solid.volume(), gone, 0.01 * on.size().x * on.size().y)
+    // lengths are true through the place, which is on the side of the bend. Its inside is 5 mm from the center and its outside 15
+    assert t.scale is .Free { least, largest, skew } && largest.y / least.y > 2.5 && largest.y / least.y < 3.1 && near(largest.x, 1.0, 0.01) && skew < 3.0
+}
+
+/// Two outlines with four rounded corners of their own, for a loft
+fn free_vase_outlines() -> Vec<Wire> fails { ShapeError } {
+    [
+        Loop.rounded_rectangle(30.0, 24.0, 8.0)?.on(Plane.facing(ORIGIN, Z_AXIS)?)
+        Loop.rounded_rectangle(38.0, 30.0, 12.0)?.on(Plane.facing(v3(0.0, 0.0, 14.0), Z_AXIS)?)
+        Loop.rounded_rectangle(26.0, 26.0, 9.0)?.on(Plane.facing(v3(0.0, 0.0, 30.0), Z_AXIS)?)
+    ]
+}
+
+test "a texture goes around the wall of a loft" {
+    let wall = FreeSurface.loft(free_vase_outlines()?)?
+    let part = wall.filled()?
+    let on = wall.whole_skin()?
+    let t = part.engraved_free_texture(around_bumps(1, 1)?, on, .{ span: .Around(6), height: 20.0, relief: 0.6, cell: 0.7 })?
+    assert sound(t.solid) && t.solid.shell_count() == 1
+    let gone = on.space_between(v2(on.size().x, 20.0), { x, y => around_bump(6.0 * x, y) * (0.6 - t.margin) - 0.6 }, { _, _ => 0.0 })
+    assert near(part.volume() - t.solid.volume(), gone, 0.01 * on.size().x * 20.0)
+}
+
+test "a texture goes on a shaped loft whose outlines match its surface" {
+    let rings = [Loop.circle(12.0)?.on(Plane.named(.Xy)?), Loop.ellipse(16.0, 11.0)?.on(Plane.named(.Xy, 12.0)?), Loop.circle(9.0)?.on(Plane.named(.Xy, 26.0)?)]
+    let part = loft_shaped([
+        Section.at_height(Profile.new(Loop.circle(12.0)?)?, 0.0)
+        Section.at_height(Profile.new(Loop.ellipse(16.0, 11.0)?)?, 12.0)
+        Section.at_height(Profile.new(Loop.circle(9.0)?)?, 26.0)
+    ], .{ ruled: false, bulge: 2.0 })?
+    let on = FreeSurface.loft(rings, .{ bulge: 2.0 })?.whole_skin()?
+    let t = part.raised_free_texture(around_bumps(1, 1)?, on, .{ span: .Around(5), height: 18.0, relief: 0.6, cell: 0.7 })?
+    assert sound(t.solid) && t.solid.shell_count() == 1 && t.margin < 0.1
+}
+
+/// Why a texture does not go on a free surface, with the place where one is told
+fn free_error(s: Solid, on: FreeSkin, o: TextureOptions, up: bool = true) -> (str, Option<V3>) fails { DetailError, ShapeError } {
+    let map = around_bumps(1, 1)?
+    try {
+        let _ = if up { s.raised_free_texture(map, on, o)? } else { s.engraved_free_texture(map, on, o)? }
+        ("fine", .None)
+    } catch {
+        DetailError.OffFace(p) => ("OffFace", .Some(p))
+        DetailError.TooDeep(p) => ("TooDeep", .Some(p))
+        DetailError.Creased(p) => ("Creased", .Some(p))
+        DetailError.OverlapsItself(p) => ("OverlapsItself", .Some(p))
+        DetailError.NoFace => ("NoFace", .None)
+        DetailError.CannotClose => ("CannotClose", .None)
+        DetailError.NoDirection => ("NoDirection", .None)
+        DetailError.ThroughWall => ("ThroughWall", .None)
+        _ => ?
+    }
+}
+
+test "a texture that folds in a valley of a free surface is refused with the place" {
+    // a sheet with a valley of radius 2 along the middle
+    let sheet = FreeSurface.along(40, 2) { u, v =>
+        let x = 40.0 * v - 20.0
+        v3(20.0 * u, x, 4.0 - 4.0 / (1.0 + x * x / 16.0))
+    }?
+    let part = sheet.down_to(Plane.facing(v3(0.0, 0.0, -4.0), Z_AXIS)?)?
+    let on = sheet.whole_skin()?
+    assert free_error(part, on, .{ span: .Width(16.0), height: 30.0, relief: 1.0, cell: 0.6 })?.0 == "fine"
+    let (why, place) = free_error(part, on, .{ span: .Width(16.0), height: 30.0, relief: 2.5, cell: 0.6 })?
+    assert why == "TooDeep" && place is .Some(p) && p.y.abs() < 1.5 && p.z.abs() < 0.6
+    // away from the valley the same relief fits
+    assert free_error(part, sheet.skin_at(0.5, 0.15)?, .{ span: .Width(16.0), height: 7.0, relief: 2.5, cell: 0.6 })?.0 == "fine"
+}
+
+test "free textures that do not fit are refused with the reason" {
+    let shade = free_shade()?
+    let part = shade.with_thickness(3.0, .Back)?
+    let on = shade.whole_skin()?
+    let small = TextureOptions { span: .Width(12.0), height: 10.0, relief: 0.5, cell: 0.8 }
+    assert free_error(box(5.0, 5.0, 5.0)?, on, small)?.0 == "NoFace"
+    // half of the way through the wall there is no face
+    assert free_error(part, shade.whole_skin(-1.5)?, small)?.0 == "NoFace"
+    let (why, end) = free_error(part, on, .{ span: .Width(12.0), height: 60.0, relief: 0.5, cell: 0.8 })?
+    assert why == "OffFace" && end is .Some(p) && near(p.z, 0.0, 1e-6)
+    assert free_error(part, on, .{ span: .Width(400.0), height: 10.0, relief: 0.5, cell: 0.8 })?.0 == "OverlapsItself"
+    // the part ends below the texture
+    let low = intersect(part, box(80.0, 80.0, 24.0)?.moved(Affine.shift(v3(-40.0, -40.0, 0.0)))?)?
+    let (off, above) = free_error(low, on, .{ span: .Width(12.0), height: 30.0, relief: 0.5, cell: 0.8 })?
+    assert off == "OffFace" && above is .Some(p) && p.z > 24.0
+    // open ends do not let it through the wall
+    assert free_error(part, on, .{ span: .Around(4), height: on.size().y, relief: 3.4, cell: 1.0, low: .Open, high: .Open }, false)?.0 == "OffFace"
+    let sheet = FreeSurface.along(3, 3) { u, v => v3(20.0 * u, 20.0 * v, 0.0) }?
+    let slab = sheet.with_thickness(3.0, .Back)?
+    assert free_error(slab, sheet.whole_skin()?, .{ span: .Around(1), height: 10.0, relief: 0.5, cell: 0.8 })?.0 == "CannotClose"
+    assert free_error(slab, sheet.whole_skin()?, .{ span: .Width(30.0), height: 10.0, relief: 0.5, cell: 0.8 })?.0 == "OffFace"
+    assert free_error(slab, sheet.whole_skin()?, .{ span: .Width(10.0), height: 10.0, relief: 3.5, cell: 0.8 }, false)?.0 == "OffFace"
+    assert free_error(slab, sheet.whole_skin()?, .{ span: .Width(10.0), height: 10.0, relief: 3.0, cell: 0.8, wall: .Some(3.0) }, false)?.0 == "ThroughWall"
+}
+
+test "a texture does not go over a sharp edge of a free surface" {
+    let square = FreeSurface.loft([Loop.rectangle(20.0, 20.0)?.on(Plane.facing(ORIGIN, Z_AXIS)?), Loop.rectangle(16.0, 16.0)?.on(Plane.facing(v3(0.0, 0.0, 20.0), Z_AXIS)?)])?
+    let part = square.filled()?
+    let (why, place) = free_error(part, square.whole_skin()?, .{ span: .Around(4), height: 12.0, relief: 0.5, cell: 0.8 })?
+    assert why == "Creased" && place is .Some(p) && near(p.x.abs(), p.y.abs(), 0.9)
+    assert free_error(part, square.skin_at(0.125, 0.5)?, .{ span: .Width(12.0), height: 12.0, relief: 0.5, cell: 0.8 })?.0 == "fine"
+}
+
+test "a texture covers a surface whose rows and columns are uneven" {
+    let sheet = FreeSurface.along(6, 6) { u, v => v3(20.0 * (u + u * u), 40.0 * (v + u * v * v), 0.0) }?
+    let part = sheet.with_thickness(3.0, .Back)?
+    let on = sheet.whole_skin()?
+    // the place is the middle of the row and of the column through it
+    assert near(on.place.x, 0.5 * on.size().x, 1e-6) && near(on.place.y, 0.5 * on.size().y, 1e-6)
+    let half = texture_map(2, 2) { _, _ => 0.5 }?
+    let t = part.raised_free_texture(half, on, .{ span: .Width(on.size().x - 0.03), height: on.size().y - 0.03, relief: 0.6, cell: 1.0 })?
+    assert sound(t.solid) && near(t.solid.volume() - part.volume(), 800.0 * 19.0 / 6.0 * (0.3 + 0.5 * t.margin), 2.0)
+    let deep = part.engraved_free_texture(half, on, .{ span: .Width(on.size().x), height: on.size().y, relief: 0.6, cell: 1.0, low: .Open, high: .Open })?
+    assert sound(deep.solid) && near(part.volume() - deep.solid.volume(), 800.0 * 19.0 / 6.0 * (0.3 + 0.5 * deep.margin), 2.0)
+}
+
+test "large triangles of a flat map keep to a curved edge" {
+    let sheet = FreeSurface.along(6, 6) { u, v => v3(40.0 * u, 40.0 * v + 4.0 * u * (1.0 - u), 0.0) }?
+    let on = sheet.whole_skin()?
+    let part = sheet.with_thickness(3.0, .Back)?
+    let t = part.raised_free_texture(texture_map(2, 2) { _, _ => 0.5 }?, on, .{ span: .Width(on.size().x - 0.03), height: 39.97, relief: 0.6, cell: 1.0 })?
+    assert sound(t.solid) && near(t.solid.volume() - part.volume(), 40.0 * 40.0 * (0.3 + 0.5 * t.margin), 1.5)
+}
+
+test "one tight bend does not cost triangles all over a free surface" {
+    let rings = [Loop.rounded_rectangle(w, w - 10.0, 5.0)?.on(Plane.facing(v3(0.0, 0.0, z), Z_AXIS)?) for (w, z) in [(50.0f64, 0.0f64), (53.0, 20.0), (56.0, 40.0)]]
+    let wall = FreeSurface.loft(rings)?
+    let on = wall.whole_skin()?
+    let part = wall.filled()?
+    let t = part.engraved_free_texture(texture_map(2, 2) { _, _ => 0.0 }?, on, .{ span: .Around(1), height: on.size().y - 4.0, relief: 1.0 })?
+    let cells = on.size().x * (on.size().y - 4.0) / (t.cell.x * t.cell.y)
+    assert sound(t.solid) && t.triangles.to_f64() < 0.3 * cells
+}
+
+test "a texture tells of the lean of its fade" {
+    let drum = cylinder(15.0, 20.0)?
+    let on = drum.skin_at(v3(0.0, -15.0, 10.0), Z_AXIS)?
+    let flat = texture_map(2, 2) { _, _ => 1.0 }?
+    for (relief, fade, chord) in [(1.0f64, 1.0f64, 0.01f64), (1.0, 1.0, 0.05), (0.6, 0.8, 0.05)] {
+        let t = drum.raised_texture(flat, on, .{ span: .Around(1), height: 12.0, relief, fade, tolerance: Tolerance.new(chord, 8.0)? })?
+        // `overhang` counts from level, and joined triangles may lean a little more than their cells
+        assert t.solid.overhang(89.0 - t.overhang)? < 1e-6 && t.solid.overhang(91.0 - t.overhang)? > 50.0
+        // from the margin below the surface to the relief, over the length of the fade
+        assert near(t.overhang, std.f64.atan2(relief + t.margin, fade) * 180.0 / std.f64.PI, 0.1)
+    }
+}
+
+/// How high a part reaches over a place of the floor
+fn Solid.top_over(s: Solid, at: V2) -> f64 {
+    let top: f64 = -std.f64.INFINITY
+    for t in 0..s.triangle_count() {
+        let corners = s.triangle(t)
+        let (a, b, c) = (corners[0], corners[1], corners[2])
+        let (p, q, r) = (v2(a.x, a.y).minus(at), v2(b.x, b.y).minus(at), v2(c.x, c.y).minus(at))
+        let (x, y, z) = (q.cross(r), r.cross(p), p.cross(q))
+        let all = x + y + z
+        if all > 0.0 && x >= 0.0 && y >= 0.0 && z >= 0.0 { top = top.max((a.z * x + b.z * y + c.z * z) / all) }
+    }
+    top
+}
+
+/// A sheet of 10 x 10 mm with `count` valleys side by side, each `deep` times (u - u^2)^3 deep over its own width
+fn free_valleys(count: u64, deep: f64) -> FreeSurface fails { FreeformError } {
+    let knots: Vec<f64> = [0.0]
+    for k in 0..=count { for _ in 0u64..6 { knots.push(k.to_f64()) } }
+    knots.push(count.to_f64())
+    let rows: Vec<Vec<V3>> = [[v3(10.0 * i.to_f64() / (6 * count).to_f64(), y, if i % 6 == 3 { -deep / 20.0 } else { 0.0 }) for i in 0..=6 * count] for y in [0.0f64, 10.0]]
+    FreeSurface.from_controls(rows, .{ degree_along: 6, degree_up: 1, knots_along: .Some(knots) })?
+}
+
+test "a bend between the corners of a coarse texture is not stepped over" {
+    let flat = texture_map(2, 2) { _, _ => 1.0 }?
+    let sheet = free_valleys(1, 1.792)?
+    let on = sheet.whole_skin()?
+    let t = sheet.with_thickness(2.0, .Back)?.raised_free_texture(flat, on, .{ span: .Width(on.size().x), height: 10.0, relief: 0.6, cell: 20.0 })?
+    // the valley is 0.028 mm deep in the middle, and the sheet does not bend at all at its corners
+    assert sound(t.solid) && near(t.solid.top_over(v2(5.0, 5.0)), 0.572, 0.01)
+    // every valley of a row bends with a radius of 1.49 mm, and all corners of the first net lie between them
+    let row = free_valleys(10, 1.792)?
+    let on = row.whole_skin()?
+    let part = row.with_thickness(1.0, .Back)?
+    let o = TextureOptions { span: .Width(on.size().x), height: 10.0, relief: 2.0, cell: on.size().x / 10.0 }
+    let (why, place) = free_error(part, on, o)?
+    assert why == "TooDeep" && place is .Some(p) && near(p.x - std.f64.floor(p.x), 0.5, 0.15)
+    assert free_error(part, on, .{ relief: 1.2, ..o })?.0 == "fine"
+}
+
+test "lengths on a free surface are true where it runs unevenly" {
+    // the points crowd at one end a thousand times closer than at the other
+    let rows: Vec<Vec<V3>> = [[v3(x, y, 0.0) for x in [0.0f64, 0.1, 0.2, 1000.0]] for y in [0.0f64, 20.0]]
+    let sheet = FreeSurface.from_controls(rows, .{ degree_up: 1 })?
+    let on = sheet.whole_skin()?
+    assert near(on.size().x, 1000.0, 1e-6)
+    for i in 0u64..=1000 { assert near(on.spot_at(i.to_f64(), 10.0).x, i.to_f64(), 0.001) }
+    // a quarter of a circle by weights, whose lengths are angles
+    let half = std.f64.sqrt(0.5)
+    let arc = [v3(50.0, 0.0, 0.0), v3(50.0, 50.0, 0.0), v3(0.0, 50.0, 0.0)]
+    let weights: Vec<Vec<f64>> = [[1.0, half, 1.0], [1.0, half, 1.0]]
+    let rows: Vec<Vec<V3>> = [[p.plus(v3(0.0, 0.0, z)) for p in arc] for z in [0.0f64, 20.0]]
+    let bent = FreeSurface.from_controls(rows, .{ degree_along: 2, degree_up: 1, weights: .Some(weights) })?
+    let on = bent.whole_skin()?
+    assert near(on.size().x, 25.0 * std.f64.PI, 1e-5)
+    for i in 0u64..=78 {
+        let s = std.f64.sin(i.to_f64() / 50.0)
+        assert near(on.spot_at(i.to_f64(), 10.0).y, 50.0 * s, 0.001)
+    }
+    // a ramp lies where its map says
+    let ramp = texture_map(100, 2) { x, _ => x }?
+    let on = sheet.whole_skin()?
+    let t = sheet.with_thickness(2.0, .Back)?.raised_free_texture(ramp, on, .{ span: .Width(10.0), height: 10.0, relief: 1.0, cell: 0.2 })?
+    for x in [-3.0f64, -0.7, 0.0, 1.1, 4.0] {
+        assert near(t.solid.top_over(v2(500.0 + x, 10.03)), t.margin + (0.5 + 0.1 * x) * (1.0 - t.margin), 0.003)
+    }
+}
