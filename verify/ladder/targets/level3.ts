@@ -119,7 +119,7 @@ export const level3: Target[] = [
   {
     id: "pull-handle", level: 3, title: "Curved drawer handle",
     ask: "A handle for a drawer: a flattened oval bar that rises from two round feet and bends smoothly into the grip. Screws come from behind, through the drawer front into the feet.",
-    sizes: ["Feet 24 mm across and 5 mm thick, 96 mm apart from middle to middle", "Bar with an oval cross-section, 16 mm wide and 10 mm thick, everywhere the same", "The middle line of the bar rises straight from the middle of each foot to z = 14, bends with a 16 mm radius, and runs level at z = 30", "Screw holes from behind in the middle of each foot, 3.4 mm across and 14 mm deep"],
+    sizes: ["Feet 24 mm across and 5 mm thick, 96 mm apart from middle to middle", "Bar with an oval cross-section, 16 mm wide and 10 mm thick, everywhere the same", "The middle line of the bar rises straight from the middle of each foot to z = 14, bends with a 16 mm radius, and runs level at z = 30", "Screw holes from behind in the middle of each foot, 3.4 mm across and 14 mm deep, with a flat bottom"],
     placement: "Feet on z = 0, their middles at x = -48 and 48, y = 0. The wide side of the bar lies along y.",
     does: "Leaves 25 mm for the fingers and has no sharp bend.",
     files: ["part"],
@@ -129,7 +129,7 @@ export const level3: Target[] = [
       section("grip", "x", 0, Math.PI * 40, 1, 0), section("both sides of the arch", "z", 15, 2 * Math.PI * 40, 2, 0, "part", 0.02, "2% covers curves cut into flat pieces and the first millimeter of the bend."),
       section("feet", "z", 2.5, 2 * (disk(12) - disk(1.7)), 2, 2),
       line("grip thickness", [0, 0, -1], [0, 0, 40], [10], 0.1, "part", ROUND, 26), line("grip width", [0, -15, 30], [0, 15, 30], [16], 0.1), ...[-48, 48].map((x) => line(`screw hole depth at x = ${x}`, [x, 0, -1], [x, 0, 40], [BEND_ABOVE() - 14], 0.1, "part", ROUND, 15)),
-      holes("screw holes", 3.4, "z", at([0.2, 2, 12], [[-48, 0], [48, 0]])), posts("feet", 24, "z", [[-48, 0, 2.5], [48, 0, 2.5]]), ...[-57, 57].map((x) => line(`height of the foot at x = ${x}`, [x, 0, -5], [x, 0, 40], [5], 0.05, "part", FLAT, 5)),
+      holes("screw holes", 3.4, "z", at([0.2, 2, 13.8], [[-48, 0], [48, 0]])), posts("feet", 24, "z", [[-48, 0, 2.5], [48, 0, 2.5]]), ...[-57, 57].map((x) => line(`height of the foot at x = ${x}`, [x, 0, -5], [x, 0, 40], [5], 0.05, "part", FLAT, 5)),
       line("both legs", [-65, 5, 10], [65, 5, 10], [LEG, 96 - LEG, LEG], 0.13, "part", "The line meets the oval at a slant, which stretches the 0.05 mm of flat pieces on each side."), ...[-48, 48].map((x) => line(`width of the leg at x = ${x}`, [x + 3, -15, 10], [x + 3, 15, 10], [12.8], 0.13, "part", "The line meets the oval at a slant, which stretches the 0.05 mm of flat pieces on each side.")),
       line("thickness in the bend", [-32 - 25 * Math.SQRT1_2, 0, 14 + 25 * Math.SQRT1_2], [-32 - 5 * Math.SQRT1_2, 0, 14 + 5 * Math.SQRT1_2], [10], 0.1, "part", ROUND, 4),
       points("round bends", [[-43.3, 0, 25.3], [43.3, 0, 25.3]], [[-49.5, 0, 31.5], [49.5, 0, 31.5], [-39, 0, 21], [39, 0, 21], [0, 0, 24.5]], "A square corner or a wider bend would cross one of these points. Each is at least 0.5 mm from the true surface."),

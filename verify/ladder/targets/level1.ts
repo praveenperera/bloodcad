@@ -70,7 +70,7 @@ export const level1: Target[] = [
   {
     id: "electronics-box", level: 1, title: "Box for a circuit board",
     ask: "An open box for a circuit board. The board sits on four posts with screw holes. One end wall has a round hole for a cable gland, the other a slot for a flat plug.",
-    sizes: ["Outside 90 x 60 x 35 mm, walls and floor 2.5 mm", "Posts 8 mm across, 8 mm tall above the floor, 70 mm apart along the length and 40 mm across, centered in the box", "Screw holes 3 mm across and 7 mm deep from the top of each post", "Cable hole 12.5 mm across, its middle 20 mm above the table, in the middle of the end wall at +x", "Slot 14 mm wide and 8 mm tall, from 12 to 20 mm above the table, in the middle of the end wall at -x"],
+    sizes: ["Outside 90 x 60 x 35 mm, walls and floor 2.5 mm", "Posts 8 mm across, 8 mm tall above the floor, 70 mm apart along the length and 40 mm across, centered in the box", "Screw holes 3 mm across and 7 mm deep from the top of each post, with a flat bottom", "Cable hole 12.5 mm across, its middle 20 mm above the table, in the middle of the end wall at +x", "Slot 14 mm wide and 8 mm tall, from 12 to 20 mm above the table, in the middle of the end wall at -x"],
     placement: "Long side along x, middle at x = y = 0, underside at z = 0, open at the top.",
     does: "Holds a board level, with screws that do not come out at the bottom.",
     files: ["part"],
@@ -80,7 +80,7 @@ export const level1: Target[] = [
       section("posts", "z", 7, 90 * 60 - 85 * 55 + 4 * PI * (16 - 2.25), 5, 5),
       section("below the screw holes", "z", 3, 90 * 60 - 85 * 55 + 4 * PI * 16, 5, 1),
       line("two posts", [-50, 20, 7], [50, 20, 7], [2.5, 3.5, 2.5, 3, 2.5, 62, 2.5, 3, 2.5, 3.5, 2.5], 0.1),
-      posts("posts in place", 8, "z", CORNERS(35, 20, 6)), holes("screw holes", 3, "z", at([4.5, 7, 10.3], CORNERS(35, 20, 0))),
+      posts("posts in place", 8, "z", CORNERS(35, 20, 6)), holes("screw holes", 3, "z", at([3.7, 7, 10.3], CORNERS(35, 20, 0))),
       ...CORNERS(35, 20, 0).flatMap(([x, y]) => [line(`screw hole depth at ${x}, ${y}`, [x, y, -5], [x, y, 40], [3.5], 0.05, "part", FLAT, 5), line(`post height at ${x}, ${y}`, [x, y + 2.7, -5], [x, y + 2.7, 40], [10.5], 0.05, "part", FLAT, 5)]),
       line("floor", [0, 0, -5], [0, 0, 40], [2.5], 0.05, "part", FLAT, 5), line("side walls", [0, -35, 30], [0, 35, 30], [2.5, 55, 2.5]), line("end walls", [-50, 0, 30], [50, 0, 30], [2.5, 85, 2.5]),
       holes("cable hole in place", 12.5, "x", [[42.7, 0, 20], [43.75, 0, 20], [44.8, 0, 20]]),
@@ -92,19 +92,23 @@ export const level1: Target[] = [
   },
   {
     id: "pipe-saddle", level: 1, title: "Saddle clamp for a 25 mm pipe",
-    ask: "A saddle that holds a 25 mm pipe against the wall: a half-round strap with a flat foot on each side and one screw through each foot.",
-    sizes: ["Strap opening with a 12.75 mm radius, strap 4 mm thick", "20 mm wide", "Feet 4 mm thick, 62 mm from end to end", "One 5 mm screw hole in each foot, 50 mm apart, in the middle of the width"],
-    placement: "Wall at z = 0, pipe along y through x = z = 0, strap above it, width from y = -10 to 10.",
-    does: "Slides over a 25 mm pipe with 0.25 mm of room all around and holds it down.",
+    ask: "A saddle that holds a 25 mm pipe on a flat wall: a U-shaped strap that goes over the pipe, with a flat foot on each side and one screw through each foot.",
+    sizes: ["Opening 25.5 mm wide, with straight sides that go up 12.75 mm from the wall and a half circle with a 12.75 mm radius above them", "Strap 4 mm thick all along the opening", "20 mm wide", "Feet 4 mm thick, 62 mm from end to end", "One 5 mm screw hole in each foot, 50 mm apart, in the middle of the width"],
+    placement: "Wall at z = 0, pipe along y with its middle above x = 0, feet toward -x and +x, width from y = -10 to 10.",
+    does: "The pipe lies on the wall. The strap slides over it with 0.25 mm of room on each side and 0.5 mm above, and holds it down.",
     files: ["part"], up: { part: [0, 1, 0] },
     facts: [
-      bodies(1), tunnels(2), bounds([-31, -10, 0], [31, 10, 16.75]),
+      bodies(1), tunnels(2), bounds([-31, -10, 0], [31, 10, 29.5]),
       volume(SADDLE() * 20 - 2 * PI * 2.5 ** 2 * 4),
       section("through the strap", "y", 5, SADDLE(), 1, 0),
-      line("opening", [-20, 0, 6], [20, 0, 6], [Math.sqrt(16.75 ** 2 - 36) - Math.sqrt(12.75 ** 2 - 36), 2 * Math.sqrt(12.75 ** 2 - 36), Math.sqrt(16.75 ** 2 - 36) - Math.sqrt(12.75 ** 2 - 36)], 0.13, "part", "The line meets the curves at a slant, which stretches the 0.05 mm of flat pieces on each side to 0.06 mm."),
-      line("strap at the top", [0, 0, -1], [0, 0, 20], [4], 0.1, "part", ROUND, 13.75),
+      line("opening at the wall", [-35, 5, 0.2], [35, 5, 0.2], [18.25, 25.5, 18.25]),
+      line("opening between the straight sides", [-20, 0, 9], [20, 0, 9], [4, 25.5, 4]),
+      line("opening where the half circle begins", [-20, 0, 12.75], [20, 0, 12.75], [4, 25.5, 4], 0.1),
+      line("strap at the top", [0, 0, -1], [0, 0, 35], [4], 0.1, "part", ROUND, 26.5),
       ...[-28, 28].map((x) => line(`foot at x = ${x}`, [x, 5, -2], [x, 5, 10], [4], 0.05, "part", FLAT, 2)),
-      holes("screw holes", 5, "z", at([0.2, 2, 3.8], [[-25, 0], [25, 0]])), points("room around the pipe", [15, 45, 75, 105, 135, 165].map((a) => ARC(12.9, a)), [15, 30, 45, 60, 75, 90, 105, 120, 135, 150, 165].map((a) => ARC(12.65, a)), "The pipe has a 12.5 mm radius and the strap 12.75 mm. The points lie 0.1 mm inside the edge and 0.15 mm outside it, and flat pieces cost 0.05 mm."), points("round strap", [30, 60, 90, 120, 150].map((a) => ARC(14.75, a)), [30, 60, 90, 120, 150].flatMap((a) => [ARC(12.55, a), ARC(16.95, a)]), "The points lie in the middle of the strap and 0.2 mm outside it on both sides, more than flat pieces cost."),
+      holes("screw holes", 5, "z", at([0.2, 2, 3.8], [[-25, 0], [25, 0]])),
+      points("room around the pipe", STRAP(12.9, [0.2, 4, 8, 12], [15, 45, 75, 105, 135, 165]), STRAP(12.65, [0.2, 4, 8, 12], [15, 30, 45, 60, 75, 90, 105, 120, 135, 150, 165]), "The pipe has a 12.5 mm radius and the opening 12.75 mm. The points lie 0.1 mm inside the edge and 0.15 mm outside it, and flat pieces cost 0.05 mm."),
+      points("strap", STRAP(14.75, [6, 9, 12], [30, 60, 90, 120, 150]), [...STRAP(12.55, [6, 9, 12], [30, 60, 90, 120, 150]), ...STRAP(16.95, [6, 9, 12], [30, 60, 90, 120, 150])], "The points lie in the middle of the strap and 0.2 mm outside it on both sides, more than flat pieces cost."),
       overhang(40, "Printed on its side, only the tops of the two screw holes hang, 14 mm² each. They are short arches."),
     ],
   },
@@ -136,12 +140,14 @@ export const level1: Target[] = [
 function CORNERS(x: number, y: number, z: number): Vec[] {
   return [[x, y, z], [-x, y, z], [x, -y, z], [-x, -y, z]];
 }
-/** A point around the middle of the pipe */
-function ARC(radius: number, degrees: number): Vec {
-  return [radius * Math.cos((degrees * PI) / 180), 5, radius * Math.sin((degrees * PI) / 180)];
+/** Places at a distance from the middle line of the saddle: along both straight sides, and around the half circle above them */
+function STRAP(off: number, heights: number[], angles: number[]): Vec[] {
+  return [
+    ...heights.flatMap((z): Vec[] => [[-off, 5, z], [off, 5, z]]),
+    ...angles.map((a): Vec => [off * Math.cos((a * PI) / 180), 5, 12.75 + off * Math.sin((a * PI) / 180)]),
+  ];
 }
-/** The cut face of the saddle: half a ring, and the feet as far as they lie outside it */
+/** The area of the saddle from the side: half a ring, the two straight sides below it and the feet beside them */
 function SADDLE(): number {
-  const R = 16.75, under = (4 * Math.sqrt(R * R - 16) + R * R * Math.asin(4 / R)) / 2;
-  return (PI / 2) * (R * R - 12.75 ** 2) + 2 * (31 * 4 - under);
+  return (PI / 2) * (16.75 ** 2 - 12.75 ** 2) + 2 * 4 * 12.75 + 2 * (31 - 16.75) * 4;
 }

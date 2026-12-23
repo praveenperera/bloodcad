@@ -195,7 +195,7 @@ An open box for a circuit board. The board sits on four posts with screw holes. 
 
 - Outside 90 x 60 x 35 mm, walls and floor 2.5 mm
 - Posts 8 mm across, 8 mm tall above the floor, 70 mm apart along the length and 40 mm across, centered in the box
-- Screw holes 3 mm across and 7 mm deep from the top of each post
+- Screw holes 3 mm across and 7 mm deep from the top of each post, with a flat bottom
 - Cable hole 12.5 mm across, its middle 20 mm above the table, in the middle of the end wall at +x
 - Slot 14 mm wide and 8 mm tall, from 12 to 20 mm above the table, in the middle of the end wall at -x
 
@@ -219,7 +219,7 @@ An open box for a circuit board. The board sits on four posts with screw holes. 
 | section: below the screw holes | part cut at z = 3: 916.8 to 935.3 mm², 5 outlines, 1 hole | 1% covers curves cut into flat pieces. A missing or wrongly sized feature changes this area by more. |
 | line: two posts | part from -50, 20, 7 to 50, 20, 7: 2.5 material, 3.5 air, 2.5 material, 3 air, 2.5 material, 62 air, 2.5 material, 3 air, 2.5 material, 3.5 air, 2.5 material, after 5 of air, within 0.1 | The curve becomes flat pieces up to 0.05 mm inside or outside the true circle on each side, so 0.1 mm covers both sides. |
 | posts: posts in place | part: round posts along z at (35, 20, 6) (-35, 20, 6) (35, -20, 6) (-35, -20, 6), with only material 3.85 mm and only air 4.15 mm from the middle | The circles lie 0.15 mm on either side of the edge. Flat pieces cost up to 0.05 mm of that, so the edge is within 0.2 mm of its place all around. |
-| holes: screw holes | part: round holes along z at (35, 20, 4.5) (-35, 20, 4.5) (35, -20, 4.5) (-35, -20, 4.5) (35, 20, 7) (-35, 20, 7) (35, -20, 7) (-35, -20, 7) (35, 20, 10.3) (-35, 20, 10.3) (35, -20, 10.3) (-35, -20, 10.3), with only air 1.35 mm and only material 1.65 mm from the middle | The circles lie 0.15 mm on either side of the edge. Flat pieces cost up to 0.05 mm of that, so the edge is within 0.2 mm of its place all around. |
+| holes: screw holes | part: round holes along z at (35, 20, 3.7) (-35, 20, 3.7) (35, -20, 3.7) (-35, -20, 3.7) (35, 20, 7) (-35, 20, 7) (35, -20, 7) (-35, -20, 7) (35, 20, 10.3) (-35, 20, 10.3) (35, -20, 10.3) (-35, -20, 10.3), with only air 1.35 mm and only material 1.65 mm from the middle | The circles lie 0.15 mm on either side of the edge. Flat pieces cost up to 0.05 mm of that, so the edge is within 0.2 mm of its place all around. |
 | line: screw hole depth at 35, 20 | part from 35, 20, -5 to 35, 20, 40: 3.5 material, after 5 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
 | line: post height at 35, 20 | part from 35, 22.7, -5 to 35, 22.7, 40: 10.5 material, after 5 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
 | line: screw hole depth at -35, 20 | part from -35, 20, -5 to -35, 20, 40: 3.5 material, after 5 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
@@ -245,37 +245,40 @@ An open box for a circuit board. The board sits on four posts with screw holes. 
 
 `pipe-saddle`
 
-A saddle that holds a 25 mm pipe against the wall: a half-round strap with a flat foot on each side and one screw through each foot.
+A saddle that holds a 25 mm pipe on a flat wall: a U-shaped strap that goes over the pipe, with a flat foot on each side and one screw through each foot.
 
-- Strap opening with a 12.75 mm radius, strap 4 mm thick
+- Opening 25.5 mm wide, with straight sides that go up 12.75 mm from the wall and a half circle with a 12.75 mm radius above them
+- Strap 4 mm thick all along the opening
 - 20 mm wide
 - Feet 4 mm thick, 62 mm from end to end
 - One 5 mm screw hole in each foot, 50 mm apart, in the middle of the width
 
-**Placement.** Wall at z = 0, pipe along y through x = z = 0, strap above it, width from y = -10 to 10.
+**Placement.** Wall at z = 0, pipe along y with its middle above x = 0, feet toward -x and +x, width from y = -10 to 10.
 
-**What it does.** Slides over a 25 mm pipe with 0.25 mm of room all around and holds it down.
+**What it does.** The pipe lies on the wall. The strap slides over it with 0.25 mm of room on each side and 0.5 mm above, and holds it down.
 
 **Deliver.** One STL file, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
 
 **Printing.** The part prints with +y up, without supports.
 
-<details><summary>13 facts</summary>
+<details><summary>15 facts</summary>
 
 | Fact | Wanted | Why these numbers |
 | --- | --- | --- |
 | bodies: part | 1 separate body in part | A count has no tolerance. |
 | tunnels: part | 2 ways through part | A count has no tolerance. |
-| bounds: part | part from -31, -10, 0 to 31, 10, 16.75 within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
-| volume: part | part of 5797 to 5914 mm³ | 1% covers curves cut into flat pieces. It is less than the smallest feature that this fact has to notice, or another fact counts that feature. |
-| section: through the strap | part cut at y = 5: 297.6 to 303.6 mm², 1 outline, 0 holes | 1% covers curves cut into flat pieces. A missing or wrongly sized feature changes this area by more. |
-| line: opening | part from -20, 0, 6 to 20, 0, 6: 4.388 material, 22.5 air, 4.388 material, after 4.362 of air, within 0.13 | The line meets the curves at a slant, which stretches the 0.05 mm of flat pieces on each side to 0.06 mm. |
-| line: strap at the top | part from 0, 0, -1 to 0, 0, 20: 4 material, after 13.75 of air, within 0.1 | The curve becomes flat pieces up to 0.05 mm inside or outside the true circle on each side, so 0.1 mm covers both sides. |
+| bounds: part | part from -31, -10, 0 to 31, 10, 29.5 within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
+| volume: part | part of 7791 to 7949 mm³ | 1% covers curves cut into flat pieces. It is less than the smallest feature that this fact has to notice, or another fact counts that feature. |
+| section: through the strap | part cut at y = 5: 397.3 to 405.4 mm², 1 outline, 0 holes | 1% covers curves cut into flat pieces. A missing or wrongly sized feature changes this area by more. |
+| line: opening at the wall | part from -35, 5, 0.2 to 35, 5, 0.2: 18.25 material, 25.5 air, 18.25 material, after 4 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
+| line: opening between the straight sides | part from -20, 0, 9 to 20, 0, 9: 4 material, 25.5 air, 4 material, after 3.25 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
+| line: opening where the half circle begins | part from -20, 0, 12.75 to 20, 0, 12.75: 4 material, 25.5 air, 4 material, after 3.25 of air, within 0.1 | The curve becomes flat pieces up to 0.05 mm inside or outside the true circle on each side, so 0.1 mm covers both sides. |
+| line: strap at the top | part from 0, 0, -1 to 0, 0, 35: 4 material, after 26.5 of air, within 0.1 | The curve becomes flat pieces up to 0.05 mm inside or outside the true circle on each side, so 0.1 mm covers both sides. |
 | line: foot at x = -28 | part from -28, 5, -2 to -28, 5, 10: 4 material, after 2 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
 | line: foot at x = 28 | part from 28, 5, -2 to 28, 5, 10: 4 material, after 2 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
 | holes: screw holes | part: round holes along z at (-25, 0, 0.2) (25, 0, 0.2) (-25, 0, 2) (25, 0, 2) (-25, 0, 3.8) (25, 0, 3.8), with only air 2.35 mm and only material 2.65 mm from the middle | The circles lie 0.15 mm on either side of the edge. Flat pieces cost up to 0.05 mm of that, so the edge is within 0.2 mm of its place all around. |
-| points: room around the pipe | part: material at (12.46, 5, 3.339) (9.122, 5, 9.122) (3.339, 5, 12.46) (-3.339, 5, 12.46) (-9.122, 5, 9.122) (-12.46, 5, 3.339), air at (12.219, 5, 3.274) (10.955, 5, 6.325) (8.945, 5, 8.945) (6.325, 5, 10.955) (3.274, 5, 12.219) (0, 5, 12.65) (-3.274, 5, 12.219) (-6.325, 5, 10.955) (-8.945, 5, 8.945) (-10.955, 5, 6.325) (-12.219, 5, 3.274) | The pipe has a 12.5 mm radius and the strap 12.75 mm. The points lie 0.1 mm inside the edge and 0.15 mm outside it, and flat pieces cost 0.05 mm. |
-| points: round strap | part: material at (12.774, 5, 7.375) (7.375, 5, 12.774) (0, 5, 14.75) (-7.375, 5, 12.774) (-12.774, 5, 7.375), air at (10.869, 5, 6.275) (14.679, 5, 8.475) (6.275, 5, 10.869) (8.475, 5, 14.679) (0, 5, 12.55) (0, 5, 16.95) (-6.275, 5, 10.869) (-8.475, 5, 14.679) (-10.869, 5, 6.275) (-14.679, 5, 8.475) | The points lie in the middle of the strap and 0.2 mm outside it on both sides, more than flat pieces cost. |
+| points: room around the pipe | part: material at (-12.9, 5, 0.2) (12.9, 5, 0.2) (-12.9, 5, 4) (12.9, 5, 4) (-12.9, 5, 8) (12.9, 5, 8) (-12.9, 5, 12) (12.9, 5, 12) (12.46, 5, 16.089) (9.122, 5, 21.872) (3.339, 5, 25.21) (-3.339, 5, 25.21) and 2 more like them, air at (-12.65, 5, 0.2) (12.65, 5, 0.2) (-12.65, 5, 4) (12.65, 5, 4) (-12.65, 5, 8) (12.65, 5, 8) (-12.65, 5, 12) (12.65, 5, 12) (12.219, 5, 16.024) (10.955, 5, 19.075) (8.945, 5, 21.695) (6.325, 5, 23.705) and 7 more like them | The pipe has a 12.5 mm radius and the opening 12.75 mm. The points lie 0.1 mm inside the edge and 0.15 mm outside it, and flat pieces cost 0.05 mm. |
+| points: strap | part: material at (-14.75, 5, 6) (14.75, 5, 6) (-14.75, 5, 9) (14.75, 5, 9) (-14.75, 5, 12) (14.75, 5, 12) (12.774, 5, 20.125) (7.375, 5, 25.524) (0, 5, 27.5) (-7.375, 5, 25.524) (-12.774, 5, 20.125), air at (-12.55, 5, 6) (12.55, 5, 6) (-12.55, 5, 9) (12.55, 5, 9) (-12.55, 5, 12) (12.55, 5, 12) (10.869, 5, 19.025) (6.275, 5, 23.619) (0, 5, 25.3) (-6.275, 5, 23.619) (-10.869, 5, 19.025) (-16.95, 5, 6) and 10 more like them | The points lie in the middle of the strap and 0.2 mm outside it on both sides, more than flat pieces cost. |
 | overhang: part | at most 40 mm² of part hangs more than 50° from upright | Printed on its side, only the tops of the two screw holes hang, 14 mm² each. They are short arches. |
 
 </details>
@@ -872,7 +875,7 @@ A handle for a drawer: a flattened oval bar that rises from two round feet and b
 - Feet 24 mm across and 5 mm thick, 96 mm apart from middle to middle
 - Bar with an oval cross-section, 16 mm wide and 10 mm thick, everywhere the same
 - The middle line of the bar rises straight from the middle of each foot to z = 14, bends with a 16 mm radius, and runs level at z = 30
-- Screw holes from behind in the middle of each foot, 3.4 mm across and 14 mm deep
+- Screw holes from behind in the middle of each foot, 3.4 mm across and 14 mm deep, with a flat bottom
 
 **Placement.** Feet on z = 0, their middles at x = -48 and 48, y = 0. The wide side of the bar lies along y.
 
@@ -895,7 +898,7 @@ A handle for a drawer: a flattened oval bar that rises from two round feet and b
 | line: grip width | part from 0, -15, 30 to 0, 15, 30: 16 material, after 7 of air, within 0.1 | The curve becomes flat pieces up to 0.05 mm inside or outside the true circle on each side, so 0.1 mm covers both sides. |
 | line: screw hole depth at x = -48 | part from -48, 0, -1 to -48, 0, 40: 13.601 material, after 15 of air, within 0.1 | The curve becomes flat pieces up to 0.05 mm inside or outside the true circle on each side, so 0.1 mm covers both sides. |
 | line: screw hole depth at x = 48 | part from 48, 0, -1 to 48, 0, 40: 13.601 material, after 15 of air, within 0.1 | The curve becomes flat pieces up to 0.05 mm inside or outside the true circle on each side, so 0.1 mm covers both sides. |
-| holes: screw holes | part: round holes along z at (-48, 0, 0.2) (48, 0, 0.2) (-48, 0, 2) (48, 0, 2) (-48, 0, 12) (48, 0, 12), with only air 1.55 mm and only material 1.85 mm from the middle | The circles lie 0.15 mm on either side of the edge. Flat pieces cost up to 0.05 mm of that, so the edge is within 0.2 mm of its place all around. |
+| holes: screw holes | part: round holes along z at (-48, 0, 0.2) (48, 0, 0.2) (-48, 0, 2) (48, 0, 2) (-48, 0, 13.8) (48, 0, 13.8), with only air 1.55 mm and only material 1.85 mm from the middle | The circles lie 0.15 mm on either side of the edge. Flat pieces cost up to 0.05 mm of that, so the edge is within 0.2 mm of its place all around. |
 | posts: feet | part: round posts along z at (-48, 0, 2.5) (48, 0, 2.5), with only material 11.85 mm and only air 12.15 mm from the middle | The circles lie 0.15 mm on either side of the edge. Flat pieces cost up to 0.05 mm of that, so the edge is within 0.2 mm of its place all around. |
 | line: height of the foot at x = -57 | part from -57, 0, -5 to -57, 0, 40: 5 material, after 5 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
 | line: height of the foot at x = 57 | part from 57, 0, -5 to 57, 0, 40: 5 material, after 5 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |

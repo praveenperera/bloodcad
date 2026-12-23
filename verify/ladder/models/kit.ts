@@ -19,6 +19,10 @@ export const model = <Flaw extends string>(m: Model<Flaw>): Model => m as unknow
 export const block = (low: Vec, high: Vec): Shape => brep.translate(brep.box(high[0] - low[0], high[1] - low[1], high[2] - low[2]), low);
 export const rod = (radius: number, height: number, at: Vec = [0, 0, 0], axis: Vec = [0, 0, 1]): Shape => brep.cylinder(radius, height, { at, axis });
 export const cone = (from: number, to: number, height: number, at: Vec = [0, 0, 0], axis: Vec = [0, 0, 1]): Shape => brep.cone(from, to, height, { at, axis });
+/** What a drill leaves at the end of a hole: its tip starts at `at`, 118° wide, and points along `way` */
+export const tip = (radius: number, at: Vec, way: Vec): Shape => cone(radius, 0, tipHeight(radius), at, way);
+/** How far the tip of a drill reaches past the full width */
+export const tipHeight = (radius: number): number => radius / Math.tan((59 * Math.PI) / 180);
 export const ball = (radius: number, at: Vec = [0, 0, 0]): Shape => brep.sphere(radius, { at });
 export const join = (first: Shape, ...rest: Shape[]): Shape => rest.reduce((a, b) => unwrap(brep.fuse(a, b)), first);
 export const cut = (from: Shape, ...tools: Shape[]): Shape => tools.reduce((a, b) => unwrap(brep.cut(a, b)), from);
