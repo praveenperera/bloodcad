@@ -48,7 +48,8 @@ three operations on each pair. Every result is judged four ways:
   right side. This uses solid angles, not the kernel's own test
 - The mesh must be closed when it is rebuilt from bare triangles
 - `check` reads the STL file and looks for open edges, crossing triangles, and
-  folds, where two triangles that share an edge lie on each other
+  folds, where two triangles that share an edge lie on each other. Triangles lower
+  than 0.00003 mm do not count as folds, because rounding to 32 bits turns them
 
 `stress all 10000 3000` and `stress all 20000 3000` give the counts below. "Too
 thin" is a sound solid that `to_stl` refuses, because rounding to 32 bits would
@@ -57,14 +58,14 @@ surface under the number of another face.
 
 | Family | Shapes | Pairs | Faulty | Refused | Too thin | Misnamed |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| `mixed` | Random shapes at random angles | 6,000 | 0 | 0 | 1 | 0 |
+| `mixed` | Random shapes at random angles | 6,000 | 0 | 0 | 0 | 0 |
 | `turned-grid` | Blocks on one grid, turned so nothing is exact | 6,000 | 0 | 0 | 0 | 0 |
 | `nearly-flush` | Faces 1e-3 to 1e-13 mm apart | 6,000 | 0 | 0 | 0 | 0 |
 | `touching` | Contact at a corner, an edge, a face or a curve | 6,000 | 0 | 0 | 0 | 0 |
 | `thin` | Needles, sheets and wedges down to a micron | 6,000 | 0 | 0 | 0 | 0 |
-| `curved` | Round shapes that share an axis, a radius or a center | 6,000 | 0 | 0 | 2 | 0 |
-| `echo` | A shape and its own copy, moved or turned by almost nothing | 6,000 | 0 | 0 | 264 | 0 |
-| `scale` | Tiny and huge shapes, and shapes far from the origin | 6,000 | 0 | 0 | 1 | 0 |
+| `curved` | Round shapes that share an axis, a radius or a center | 6,000 | 0 | 0 | 1 | 0 |
+| `echo` | A shape and its own copy, moved or turned by almost nothing | 6,000 | 0 | 0 | 82 | 0 |
+| `scale` | Tiny and huge shapes, and shapes far from the origin | 6,000 | 0 | 0 | 0 | 0 |
 
 **A damaged result is an error, not a solid.** After each operation the kernel
 looks for triangles that pass through each other or fold back onto a neighbor,

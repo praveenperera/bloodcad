@@ -1,0 +1,530 @@
+namespace cad
+
+/// A place on a flat, cylindrical or conical face where a flat drawing is laid
+///
+/// The drawing bends with the surface like a sheet of paper, so lengths and angles on the surface are
+/// those of the drawing. Its origin lies at the place and its y direction points up
+@derive(Copy) pub struct Skin { priv shape: SkinShape, priv sag: f64 }
+
+/// The surface, unrolled into a plane where `up` runs along the straight lines of the surface
+///
+/// `side` is 1 for a boss and -1 for a hole. `out` points from the axis to the place, and `around` is
+/// the way that a turn by a positive angle moves the place
+@derive(Copy) enum SkinShape {
+    Flat { plane: Plane }
+    /// `at` is the point of the axis next to the place
+    Cylinder { at: V3, out: V3, around: V3, up: V3, radius: f64, side: f64, turn: Affine2 }
+    /// Lines run from the tip along `up` to the place, which is `start` away. `sin` and `cos` belong to
+    /// the angle between axis and side
+    Cone { tip: V3, out: V3, around: V3, axis: V3, start: f64, sin: f64, cos: f64, side: f64, turn: Affine2 }
+}
+
+/// The farthest that a place may lie from the surface, in mm
+const SKIN_PICK: f64 = 0.1
+/// The least radius that a detail may leave, in mm
+const LEAST_SKIN_RADIUS: f64 = 0.01
+/// The least gap that a drawing leaves when it goes around the part, in mm
+const SKIN_GAP: f64 = 0.001
+/// Cuts between the points of a drawing keep this distance from each of them, in mm
+const SKIN_CLEARANCE: f64 = 0.0002
+
+/// Turns a drawing so that its y direction becomes `(x, y)`
+fn upright(x: f64, y: f64) -> Affine2 fails { DetailError } {
+    let n = std.f64.hypot(x, y)
+    if !(n > 1e-6) { fail .NoDirection }
+    Affine2 { x: v2(y / n, -x / n), y: v2(x / n, y / n), origin: v2(0.0, 0.0) }
+}
+
+/// Finds the face at a place and lays a drawing there
+///
+/// `at` may lie up to 0.1 mm from the surface. `up` is the direction on the surface where the y axis of
+/// the drawing points, or as near to it as the surface allows. Works on flat, cylindrical and conical
+/// faces, outside of a part and in a hole. The skin fits the part and all parts made from it
+pub fn Solid.skin_at(s: Solid, at: V3, up: Direction) -> Skin fails { DetailError, ShapeError } {
+    let nearest = std.f64.INFINITY
+    let gaps: Vec<f64> = []
+    for t in 0..s.triangle_count() {
+        let gap = point_gap2(at, s.corner(3 * t), s.corner(3 * t + 1), s.corner(3 * t + 2)).sqrt()
+        gaps.push(gap)
+        nearest = nearest.min(gap)
+    }
+    if !(nearest <= SKIN_PICK) { fail .NoFace }
+    let found: Option<FaceNumber> = .None
+    for t in 0..gaps.len() {
+        if gaps[t] > nearest + LEVEL { continue }
+        // flat faces that go on in one plane are as good as one
+        if found is .Some(f) && f != s.faces.of[t] && !s.goes_on(f, t) { fail .NoFace }
+        if found is .None { found = .Some(s.faces.of[t]) }
+    }
+    let .Some(face) = found else { fail .NoFace }
+    let shape = SkinShape.at(s.faces.surfaces[face.index], at, up)?
+    // a triangle between points of the surface sags by the turn between them
+    let sag: f64 = 0.0
+    for t in 0..s.triangle_count() { if s.faces.of[t] == face { sag = sag.max(shape.sag(s.triangle(t))) } }
+    Skin { shape, sag }
+}
+
+/// Whether a triangle lies in the plane of a flat face and looks the same way
+fn Solid.goes_on(s: Solid, face: FaceNumber, t: u64) -> bool {
+    let .Flat { through, outward } = s.faces.surfaces[face.index] else { return false }
+    for p in s.triangle(t) { if p.minus(through).dot(outward.v).abs() > LEVEL { return false } }
+    s.normal(t).dot(outward.v) > 0.0
+}
+
+fn SkinShape.at(surface: Surface, at: V3, up: Direction) -> SkinShape fails { DetailError, ShapeError } {
+    match surface {
+        .Flat { through, outward } => {
+            let onto = at.minus(outward.v.times(at.minus(through).dot(outward.v)))
+            let along = up.v.minus(outward.v.times(up.v.dot(outward.v)))
+            if !(along.len() > 1e-6) { fail .NoDirection }
+            .Flat { plane: Plane.new(onto, Direction.new(along.cross(outward.v))?, outward)? }
+        }
+        .Cylinder { axis, radius, hollow } => {
+            let up_axis = axis.direction.v
+            let foot = axis.through.plus(up_axis.times(at.minus(axis.through).dot(up_axis)))
+            let away = at.minus(foot)
+            if !(away.len() > LEAST_SKIN_RADIUS) { fail .NoDirection }
+            let out = away.unit()
+            let around = up_axis.cross(out)
+            let side: f64 = if hollow { -1.0 } else { 1.0 }
+            let turn = upright(side * up.v.dot(around), up.v.dot(up_axis))?
+            .Cylinder { at: foot, out, around, up: up_axis, radius, side, turn }
+        }
+        .Cone { axis, degrees, hollow } => {
+            let arm = at.minus(axis.through)
+            let away = arm.minus(axis.direction.v.times(arm.dot(axis.direction.v)))
+            if !(away.len() > LEAST_SKIN_RADIUS) { fail .NoDirection }
+            let out = away.unit()
+            let around = axis.direction.v.cross(out)
+            let side: f64 = if hollow { -1.0 } else { 1.0 }
+            let (sin, cos) = sin_cos_degrees(degrees)
+            let along = out.times(sin).plus(axis.direction.v.times(cos))
+            let turn = upright(side * up.v.dot(around), up.v.dot(along))?
+            .Cone { tip: axis.through, out, around, axis: axis.direction.v, start: arm.dot(along), sin, cos, side, turn }
+        }
+        _ => fail .CannotUnroll
+    }
+}
+
+/// How far a facet can lie from the surface. Its corners lie on the surface when it is made, but a Boolean
+/// also leaves some in the middle of older facets
+fn SkinShape.sag(k: SkinShape, corners: [V3; 3]) -> f64 {
+    let (through, out, around) = match k {
+        .Flat { .. } => { return 0.0 }
+        .Cylinder { at, out, around, .. } => (at, out, around)
+        .Cone { tip, out, around, .. } => (tip, out, around)
+    }
+    let flat = [v2(p.minus(through).dot(out), p.minus(through).dot(around)) for p in corners]
+    let widest: f64 = 0.0
+    let longest: f64 = 0.0
+    for i in 0..3 {
+        let (a, b) = (flat[i], flat[(i + 1) % 3])
+        longest = longest.max(a.len())
+        // the tip of a cone lies in no direction
+        if a.len() > JOIN && b.len() > JOIN { widest = widest.max(std.f64.atan2(a.cross(b), a.dot(b)).abs()) }
+    }
+    let off: f64 = 0.0
+    for p in corners { off = off.max(k.height_of(p).abs()) }
+    off + longest * (1.0 - std.f64.cos(widest / 2.0))
+}
+
+/// The length of one turn around the part at the place, or nothing on a flat face
+///
+/// A drawing that runs around the part has to be shorter
+pub fn Skin.turn_length(k: Skin) -> Option<f64> {
+    match k.shape {
+        .Flat { .. } => .None
+        .Cylinder { radius, .. } => .Some(std.f64.TAU * radius)
+        .Cone { start, sin, .. } => .Some(std.f64.TAU * start * sin)
+    }
+}
+
+/// The radius for `TextOptions.bend` that keeps a line of text level around a cone
+///
+/// A straight line on an unrolled cone climbs away from the edge of the part, and a bent one follows
+/// it. Leave the text at its start, which then lies at the place. Nothing on a flat face and a cylinder, where straight lines are level already, and nothing where
+/// the text does not stand upright on the cone
+pub fn Skin.bend(k: Skin) -> Option<f64> {
+    let .Cone { start, turn, .. } = k.shape else { return .None }
+    if turn.y.x.abs() > 1e-9 { .None } else if turn.y.y > 0.0 { .Some(start) } else { .Some(-start) }
+}
+
+/// The point of the unrolled surface where a point of the drawing lies
+fn SkinShape.unrolled(k: SkinShape, p: V2) -> V2 {
+    match k {
+        .Flat { .. } => p
+        .Cylinder { turn, .. } => turn.vector(p)
+        // seen from the tip, with y along the line through the place
+        .Cone { turn, start, .. } => turn.vector(p).plus(v2(0.0, start))
+    }
+}
+
+/// The turn around the axis that leads to a point of the unrolled surface
+fn SkinShape.sweep(k: SkinShape, p: V2) -> f64 {
+    match k {
+        .Flat { .. } => 0.0
+        .Cylinder { radius, .. } => p.x / radius
+        .Cone { sin, .. } => std.f64.atan2(p.x, p.y) / sin
+    }
+}
+
+/// Which way the straight line at a turn runs in the unrolled surface of a cone
+fn cone_line(sweep: f64, sin: f64) -> V2 {
+    let (s, c) = std.f64.sin_cos(sweep * sin)
+    v2(s, c)
+}
+
+/// Where the side from `p` to `q` crosses the straight line at a turn
+fn SkinShape.crossing(k: SkinShape, p: V2, q: V2, sweep: f64) -> V2 {
+    let (a, b) = match k {
+        .Flat { .. } => (0.0f64, 1.0f64)
+        .Cylinder { radius, .. } => (sweep * radius - p.x, sweep * radius - q.x)
+        .Cone { sin, .. } => (cone_line(sweep, sin).cross(p), cone_line(sweep, sin).cross(q))
+    }
+    p.plus(q.minus(p).times(a / (a - b)))
+}
+
+/// Distance along the straight line at a turn
+fn SkinShape.along(k: SkinShape, p: V2) -> f64 { match k { .Cone { .. } => p.len(), _ => p.y } }
+
+/// Distance from the axis at a height over the surface
+fn SkinShape.radius_at(k: SkinShape, p: V2, height: f64) -> f64 {
+    match k {
+        .Flat { .. } => std.f64.INFINITY
+        .Cylinder { radius, side, .. } => radius + side * height
+        .Cone { sin, cos, side, .. } => p.len() * sin + side * height * cos
+    }
+}
+
+/// The place in space at a turn, a distance along the straight line there and a height over the surface
+fn SkinShape.place(k: SkinShape, sweep: f64, along: f64, height: f64) -> V3 {
+    match k {
+        .Flat { plane } => plane.to_world(v2(0.0, along)).plus(plane.normal.v.times(height))
+        .Cylinder { at, out, around, up, radius, side, .. } => {
+            let (s, c) = std.f64.sin_cos(side * sweep)
+            at.plus(out.times(c).plus(around.times(s)).times(radius + side * height)).plus(up.times(along))
+        }
+        .Cone { tip, out, around, axis, sin, cos, side, .. } => {
+            let (s, c) = std.f64.sin_cos(side * sweep)
+            let away = out.times(c).plus(around.times(s))
+            tip.plus(away.times(sin).plus(axis.times(cos)).times(along)).plus(away.times(cos).minus(axis.times(sin)).times(side * height))
+        }
+    }
+}
+
+/// How high a place in space lies over the surface
+fn SkinShape.height_of(k: SkinShape, p: V3) -> f64 {
+    match k {
+        .Flat { plane } => p.minus(plane.origin).dot(plane.normal.v)
+        .Cylinder { at, up, radius, side, .. } => {
+            let arm = p.minus(at)
+            side * (arm.minus(up.times(arm.dot(up))).len() - radius)
+        }
+        .Cone { tip, axis, sin, cos, side, .. } => {
+            let arm = p.minus(tip)
+            let along = arm.dot(axis)
+            side * (arm.minus(axis.times(along)).len() * cos - along * sin)
+        }
+    }
+}
+
+/// Refuses a tool that meets more of the part than the surface itself, such as a step above the surface or
+/// a cavity below it
+fn Skin.check_way(k: Skin, part: Solid, tool: DetailTool) fails { DetailError, ShapeError } {
+    let shared = tool.shared(part)?
+    let strange: f64 = 0.0
+    for t in 0..shared.triangle_count() {
+        // faces of the tool come after those of the part
+        if shared.faces.of[t].index >= part.face_count() { continue }
+        let far: f64 = 0.0
+        for p in shared.triangle(t) { far = far.max(k.shape.height_of(p).abs()) }
+        if far > k.sag + SPECK && tool.goes_on(shared.triangle(t)) { strange += shared.normal(t).len() / 2.0 }
+    }
+    if strange > DETAIL_SPOT { fail .OffFace }
+}
+
+/// Where a point lies between the lines at two turns: the share of the way, and the distance along them
+fn SkinShape.between(k: SkinShape, p: V2, low: f64, high: f64) -> (f64, f64) {
+    match k {
+        .Flat { .. } => (0.0, p.y)
+        .Cylinder { radius, .. } => ((p.x / radius - low) / (high - low), p.y)
+        .Cone { sin, .. } => {
+            let (a, b) = (cone_line(low, sin), cone_line(high, sin))
+            let (first, second) = (p.cross(b) / a.cross(b), a.cross(p) / a.cross(b))
+            (second / (first + second), first + second)
+        }
+    }
+}
+
+/// A point of the drawing on the unrolled surface. `line` is the cut it lies on, and `strip` one it belongs to
+@derive(Copy) struct SkinPoint { at: V2, strip: u64, line: Option<u64> }
+
+/// A drawing cut into strips between straight lines of the surface, so that each strip bends to a flat piece
+///
+/// `sides` go around the drawing in each strip, with the drawing on their left, and `walls` along each
+/// edge of the drawing
+struct SkinStrips { points: Vec<SkinPoint>, cuts: Vec<f64>, low: f64, high: f64, sides: Vec<Vec<(u64, u64)>>, walls: Vec<Vec<(u64, u64)>> }
+
+/// The turns at the two ends of a strip
+fn SkinStrips.ends(s: SkinStrips, strip: u64) -> (f64, f64) {
+    (if strip == 0 { s.low } else { s.cuts[strip - 1] }, if strip == s.cuts.len() { s.high } else { s.cuts[strip] })
+}
+
+fn SkinStrips.place(s: SkinStrips, k: SkinShape, i: u64, height: f64) -> V3 {
+    let p = s.points[i]
+    if p.line is .Some(c) { return k.place(s.cuts[c], k.along(p.at), height) }
+    let (low, high) = s.ends(p.strip)
+    let (share, along) = k.between(p.at, low, high)
+    k.place(low, along, height).times(1.0 - share).plus(k.place(high, along, height).times(share))
+}
+
+/// The place of a point in its strip at a height, in the unrolled surface
+///
+/// A strip of a cone gets longer from its tip on as it rises, so three points in a row may bend to the
+/// other side. The triangles of each height have to fit the points as they lie there
+fn SkinStrips.spread(s: SkinStrips, k: SkinShape, i: u64, height: f64) -> V2 {
+    let p = s.points[i]
+    let .Cone { sin, cos, side, .. } = k else { return p.at }
+    let (low, high) = s.ends(p.strip)
+    let along = if p.line is .Some(_) { p.at.len() } else { k.between(p.at, low, high).1 }
+    p.at.times(1.0 + side * height * cos / (sin * along))
+}
+
+/// Turns between `low` and `high` where the drawing is cut, away from all its points
+fn skin_cuts(sweeps: [f64], low: f64, high: f64, step: f64, clearance: f64) -> Vec<f64> fails { DetailError } {
+    let sorted: Vec<f64> = [x for x in sweeps]
+    sorted.sort_by { a, b => if a < b { Ordering.Less } else if a > b { Ordering.Greater } else { Ordering.Equal } }
+    // cuts move by up to a fifth of a strip to each side
+    let count = std.f64.ceil(1.4 * (high - low) / step).to_u64()
+    let width = (high - low) / count.to_f64()
+    let cuts: Vec<f64> = []
+    let i: u64 = 0
+    for k in 1..count {
+        let wanted = low + width * k.to_f64()
+        let (from, to) = (wanted - 0.2 * width, wanted + 0.2 * width)
+        while i < sorted.len() && sorted[i] <= from { i += 1 }
+        let (best, room) = (wanted, 0.0f64)
+        let last = from
+        let j = i
+        loop {
+            let next = if j < sorted.len() { sorted[j].min(to) } else { to }
+            if next - last > room {
+                room = next - last
+                best = std.f64.clamp(wanted, last + 0.25 * room, next - 0.25 * room)
+            }
+            if next >= to { break }
+            last = next
+            j += 1
+        }
+        if room < 4.0 * clearance { fail .TooFine }
+        cuts.push(best)
+    }
+    cuts
+}
+
+/// How many cuts lie before a turn
+fn strip_at(cuts: [f64], sweep: f64) -> u64 {
+    let (low, high): (u64, u64) = (0, cuts.len())
+    while low < high {
+        let middle = (low + high) / 2
+        if cuts[middle] < sweep { low = middle + 1 } else { high = middle }
+    }
+    low
+}
+
+/// The point of a side that lies nearest to the origin
+fn nearest_to_origin(p: V2, q: V2) -> V2 {
+    let along = q.minus(p)
+    p.plus(along.times(std.f64.clamp(-p.dot(along) / along.dot(along), 0.0, 1.0)))
+}
+
+fn SkinShape.strips(k: SkinShape, drawing: Profile, heights: (f64, f64), tolerance: Tolerance) -> SkinStrips fails { DetailError, ShapeError } {
+    let facets = drawing.facets(tolerance)
+    let flat = drawing.region_with(facets)?
+    let loops: Vec<Vec<V2>> = [[k.unrolled(p) for p in l] for l in flat.loops]
+    let sweeps: Vec<f64> = []
+    let (low, high) = (std.f64.INFINITY, std.f64.NEG_INFINITY)
+    let (thinnest, widest) = (std.f64.INFINITY, 0.0f64)
+    for l in loops {
+        for i in 0..l.len() {
+            let (p, q) = (l[i], l[(i + 1) % l.len()])
+            // the line behind the tip of a cone is where the angle jumps
+            if k is .Cone { .. } && (p.x > 0.0) != (q.x > 0.0) && p.y - p.x * (q.y - p.y) / (q.x - p.x) <= 0.0 { fail .OverlapsItself }
+            let sweep = k.sweep(p)
+            sweeps.push(sweep)
+            low = low.min(sweep)
+            high = high.max(sweep)
+            // a side that passes the tip of a cone comes nearest to it between its ends
+            let inner = nearest_to_origin(p, q)
+            for h in [heights.0, heights.1] {
+                thinnest = thinnest.min(k.radius_at(inner, h))
+                widest = widest.max(k.radius_at(p, h))
+            }
+        }
+    }
+    if !(thinnest > LEAST_SKIN_RADIUS) { fail .TooDeep }
+    if !((std.f64.TAU - (high - low)) * thinnest > SKIN_GAP) { fail .OverlapsItself }
+    let step = (2.0 * std.f64.acos((1.0 - tolerance.chord / widest).max(-1.0))).min(tolerance.step)
+    if !((high - low) / step <= MOST_POINTS.to_f64()) { fail DetailError.TooFine }
+    let cuts = skin_cuts(sweeps, low, high, step, SKIN_CLEARANCE / thinnest)?
+    let out = SkinStrips { points: [], cuts: cuts.clone(), low, high, sides: [], walls: [] }
+    let sides: Vec<Vec<(u64, u64)>> = Vec.from_fn<Vec<(u64, u64)>>(cuts.len() + 1) { _ => [] }
+    // where the outline crosses each cut
+    let crossed: Vec<Vec<(f64, u64)>> = Vec.from_fn<Vec<(f64, u64)>>(cuts.len()) { _ => [] }
+    for l in 0..loops.len() {
+        let first = out.points.len()
+        for p in loops[l] { out.points.push(SkinPoint { at: p, strip: strip_at(cuts, k.sweep(p)), line: .None }) }
+        let n = loops[l].len()
+        let i: u64 = 0
+        for e in 0..facets[l].len() {
+            let wall: Vec<(u64, u64)> = []
+            for _ in 0..facets[l][e] {
+                let (from, to) = (first + i, first + (i + 1) % n)
+                let (p, q) = (out.points[from], out.points[to])
+                let at = from
+                let strip = p.strip
+                while strip != q.strip {
+                    let line = if q.strip > strip { strip } else { strip - 1 }
+                    let hit = k.crossing(p.at, q.at, cuts[line])
+                    let id = out.points.len()
+                    out.points.push(SkinPoint { at: hit, strip, line: .Some(line) })
+                    crossed[line].push((k.along(hit), id))
+                    sides[strip].push((at, id))
+                    wall.push((at, id))
+                    at = id
+                    strip = if q.strip > strip { strip + 1 } else { strip - 1 }
+                }
+                sides[strip].push((at, to))
+                wall.push((at, to))
+                i += 1
+            }
+            out.walls.push(wall)
+        }
+    }
+    for c in 0..crossed.len() {
+        crossed[c].sort_by { a, b => if a.0 < b.0 { Ordering.Less } else if a.0 > b.0 { Ordering.Greater } else { a.1.cmp(b.1) } }
+        // along a line the drawing starts and ends in turn
+        for m in 0..(crossed[c].len() / 2) {
+            let (a, b) = (crossed[c][2 * m].1, crossed[c][2 * m + 1].1)
+            sides[c].push((a, b))
+            sides[c + 1].push((b, a))
+        }
+    }
+    out.sides = sides
+    out
+}
+
+/// Cuts the strips into triangles at a height
+fn SkinStrips.triangles(s: SkinStrips, k: SkinShape, height: f64) -> Vec<u64> fails { ShapeError } {
+    let weave = Weave.new()
+    let clipper = Clipper.new()
+    for sides in s.sides {
+        let leaving: Map<u64, u64> = Map.new()
+        for i in 0..sides.len() { leaving.insert(sides[i].0, i) }
+        clipper.clear()
+        let used = Vec.filled(sides.len(), false)
+        for first in 0..sides.len() {
+            if used[first] { continue }
+            let head = clipper.nodes.len()
+            let i = first
+            loop {
+                used[i] = true
+                let id = clipper.nodes.len()
+                let .Some(next) = leaving.lookup(sides[i].1) else { fail .Open }
+                clipper.add(s.spread(k, sides[i].0, height), sides[i].0, .Edge(2 * id), if next == first { head } else { id + 1 })
+                if next == first { break }
+                if used[next] { fail .Open }
+                i = next
+            }
+            clipper.close_loop(head)
+        }
+        clipper.next_edge = clipper.nodes.len()
+        clipper.clip(mut weave)
+    }
+    let Weave { corners, .. } = move weave
+    corners
+}
+
+/// The surface at a height over the skin. `above` tells that the material of the tool lies on the far side
+fn SkinShape.surface_at(k: SkinShape, height: f64, above: bool) -> Surface {
+    match k {
+        .Flat { plane } => Surface.Flat { through: plane.origin.plus(plane.normal.v.times(height)), outward: if above { plane.normal.reversed() } else { plane.normal } }
+        .Cylinder { at, up, radius, side, .. } => Surface.Cylinder {
+            axis: Axis { through: at, direction: Direction { v: up } }, radius: radius + side * height, hollow: above == (side > 0.0)
+        }
+        // a cone of the same angle, with its tip moved along the axis
+        .Cone { tip, axis, sin, cos, side, .. } => Surface.Cone {
+            axis: Axis { through: tip.minus(axis.times(side * height / sin)), direction: Direction { v: axis } }
+            degrees: std.f64.atan2(sin, cos) * 180.0 / std.f64.PI, hollow: above == (side > 0.0)
+        }
+    }
+}
+
+/// One drawing as a solid between two heights over the surface
+fn SkinShape.wrap(k: SkinShape, drawing: Profile, low: f64, high: f64, tolerance: Tolerance) -> Solid fails { DetailError, ShapeError } {
+    if k is .Flat { plane } {
+        return extrude(drawing, high - low, tolerance)?.moved(Affine.shift(v3(0.0, 0.0, low)).then(Affine.onto(plane)))?
+    }
+    let strips = k.strips(drawing, (low, high), tolerance)?
+    let n = strips.points.len()
+    if 8 * n > MOST_TRIANGLES { fail DetailError.TooFine }
+    let soup = Soup { points: [], corners: [] }
+    for h in [low, high] { for i in 0..n { soup.points.push(strips.place(k, i, h)) } }
+    let foot = strips.triangles(k, low)?
+    soup.begin(k.surface_at(low, true))
+    for t in 0..(foot.len() / 3) { soup.triangle(foot[3 * t + 2], foot[3 * t + 1], foot[3 * t]) }
+    let face = strips.triangles(k, high)?
+    soup.begin(k.surface_at(high, false))
+    for t in 0..(face.len() / 3) { soup.triangle(n + face[3 * t], n + face[3 * t + 1], n + face[3 * t + 2]) }
+    for wall in strips.walls {
+        soup.begin(.Free)
+        for (a, b) in wall { soup.quad(a, b, n + b, n + a) }
+    }
+    (move soup).to_solid()?
+}
+
+fn Skin.tool(k: Skin, drawing: [Profile], low: f64, high: f64, tolerance: Tolerance) -> DetailTool fails { DetailError, ShapeError } {
+    // each drawing leaves room for itself, but together they may still go around
+    let (from, to) = (std.f64.INFINITY, std.f64.NEG_INFINITY)
+    let parts: Vec<Solid> = []
+    for p in drawing {
+        parts.push(k.shape.wrap(p, low, high, tolerance)?)
+        for l in p.region(tolerance)?.loops {
+            for q in l {
+                let sweep = k.shape.sweep(k.shape.unrolled(q))
+                from = from.min(sweep)
+                to = to.max(sweep)
+            }
+        }
+    }
+    if to - from >= std.f64.TAU - 1e-4 { fail .OverlapsItself }
+    DetailTool.of(parts)?
+}
+
+/// Raises a drawing from a surface by `height`, measured square to the surface
+///
+/// The outer face of each area gets `END_FACE` and its walls `FaceNumber.wall`, all counted behind the
+/// faces of the part, one area of the drawing after the other
+pub fn Solid.raised(s: Solid, drawing: [Profile], on: Skin, height: f64, tolerance: Tolerance = Tolerance.standard()) -> Solid
+fails { DetailError, ShapeError } {
+    check_detail_depth(height, .None)?
+    // the foot has to lie in the material, and facets of the part and of the foot sag
+    let tool = on.tool(drawing, -(on.sag + tolerance.chord + DETAIL_REACH), height, tolerance)?
+    let all = tool.raise(s)?
+    on.check_way(s, tool)?
+    all
+}
+
+/// Engraves a drawing into a surface to `depth`, measured square to the surface
+///
+/// Name the thickness of the `wall` to be told when the cut is as deep. The floor of each area gets
+/// `START_FACE` and its walls `FaceNumber.wall`, counted as in `Solid.raised`
+pub fn Solid.engraved(s: Solid, drawing: [Profile], on: Skin, depth: f64, wall: Option<f64> = .None, tolerance: Tolerance = Tolerance.standard()) -> Solid
+fails { DetailError, ShapeError } {
+    check_detail_depth(depth, wall)?
+    // the facets of a hole stand out from its surface, and those of the tool sag towards the part
+    let tool = on.tool(drawing, -depth, on.sag + tolerance.chord + DETAIL_REACH, tolerance)?
+    let left = tool.engrave(s)?
+    on.check_way(s, tool)?
+    left
+}

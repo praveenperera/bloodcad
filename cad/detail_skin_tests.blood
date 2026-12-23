@@ -1,0 +1,382 @@
+namespace cad
+
+fn detail_block(x: f64, y: f64) -> Profile fails { ShapeError } { Profile.new(Loop.rectangle(x, y)?)? }
+
+/// Distance from the z axis
+fn detail_radius(p: V3) -> f64 { std.f64.hypot(p.x, p.y) }
+
+/// The corners of all triangles of one face
+fn detail_corners(s: Solid, f: FaceNumber) -> Vec<V3> {
+    let out: Vec<V3> = []
+    for t in 0..s.triangle_count() { if s.faces.of[t] == f { for p in s.triangle(t) { out.push(p) } } }
+    out
+}
+
+const DETAIL_FINE: Tolerance = Tolerance { chord: 0.001, step: 0.1 }
+
+test "a raised and an engraved block on a cylinder have their exact volume, depth and length" {
+    let part = cylinder(15.0, 30.0, .{ tolerance: DETAIL_FINE })?
+    let on = part.skin_at(v3(0.0, -15.0, 15.0), Z_AXIS)?
+    assert near(on.turn_length() ?? 0.0, std.f64.TAU * 15.0, 1e-9)
+    let blocks = [detail_block(20.0, 6.0)?]
+    let up = part.raised(blocks, on, 0.8, DETAIL_FINE)?
+    let down = part.engraved(blocks, on, 0.8, .None, DETAIL_FINE)?
+    // a shell of 0.8 mm over an area of 120 mm2, wider on the outside and narrower on the inside.
+    // Facets of both surfaces may be off by 0.001 mm
+    assert near(up.volume() - part.volume(), 120.0 * 0.8 * (1.0 + 0.4 / 15.0), 120.0 * 0.0011)
+    assert near(part.volume() - down.volume(), 120.0 * 0.8 * (1.0 - 0.4 / 15.0), 120.0 * 0.0011)
+    for (s, f, radius) in [(up, END_FACE, 15.8f64), (down, START_FACE, 14.2)] {
+        let face = f.behind(part)
+        let corners = detail_corners(s, face)
+        let (left, right, low, high) = (0.0f64, 0.0f64, 30.0f64, 0.0f64)
+        for p in corners {
+            assert near(detail_radius(p), radius, 1e-9)
+            let turn = std.f64.atan2(p.x, -p.y) * 15.0
+            left = left.min(turn)
+            right = right.max(turn)
+            low = low.min(p.z)
+            high = high.max(p.z)
+        }
+        // lengths along the surface are those of the drawing
+        assert near(left, -10.0, 1e-9) && near(right, 10.0, 1e-9) && near(low, 12.0, 1e-9) && near(high, 18.0, 1e-9)
+        assert s.surface(face) is .Some(.Cylinder { radius: r, hollow, .. }) && near(r, radius, 1e-12) && !hollow
+        assert s.shell_count() == 1 && s.euler() == 2 && sound(s) && !s.is_tangled()
+    }
+}
+
+test "drawings in a hole stand out towards its axis" {
+    let tube = cut(cylinder(20.0, 20.0, .{ tolerance: DETAIL_FINE })?, cylinder(15.0, 24.0, .{ at: v3(0.0, 0.0, -2.0), tolerance: DETAIL_FINE })?)?
+    let on = tube.skin_at(v3(15.0, 0.0, 10.0), Z_AXIS)?
+    let blocks = [detail_block(12.0, 5.0)?]
+    let up = tube.raised(blocks, on, 1.0, DETAIL_FINE)?
+    let down = tube.engraved(blocks, on, 1.0, .Some(5.0), DETAIL_FINE)?
+    assert near(up.volume() - tube.volume(), 60.0 * (1.0 - 0.5 / 15.0), 60.0 * 0.0022)
+    assert near(tube.volume() - down.volume(), 60.0 * (1.0 + 0.5 / 15.0), 60.0 * 0.0022)
+    for p in detail_corners(up, END_FACE.behind(tube)) { assert near(detail_radius(p), 14.0, 1e-9) }
+    for p in detail_corners(down, START_FACE.behind(tube)) { assert near(detail_radius(p), 16.0, 1e-9) }
+    assert sound(up) && sound(down)
+    // seen from the axis, x of the drawing runs to the right: at (15, 0) with z up that is towards -y
+    let arrow = Profile.new(Loop.polygon([v2(0.0, -1.0), v2(5.0, 0.0), v2(0.0, 1.0)])?)?
+    let least: f64 = 0.0
+    for p in detail_corners(tube.raised([arrow], on, 1.0)?, END_FACE.behind(tube)) { least = least.min(p.y) }
+    assert near(least, -14.0 * std.f64.sin(5.0 / 15.0), 1e-9)
+}
+
+test "a drawing on a cone keeps its lengths and its depth" {
+    // 10 mm wide at the top, 20 at the base, 24 high, so the side is 26 long and leans by 22.6 degrees
+    for hollow in [false, true] {
+        let body = cone(20.0, 10.0, 24.0, .{ tolerance: DETAIL_FINE })?
+        let part = if hollow { cut(cylinder(30.0, 24.0)?, body)? } else { body }
+        let place = v3(0.0, 15.0, 12.0)
+        let on = part.skin_at(place, Z_AXIS)?
+        let blocks = [detail_block(14.0, 8.0)?]
+        for raised in [true, false] {
+            let s = if raised { part.raised(blocks, on, 0.6, DETAIL_FINE)? } else { part.engraved(blocks, on, 0.6, .None, DETAIL_FINE)? }
+            let out = if raised != hollow { 0.6 } else { -0.6 }
+            let face = (if raised { END_FACE } else { START_FACE }).behind(part)
+            // the tip lies 48 above the base, and the place 39 from it along the side
+            let corners = detail_corners(s, face)
+            let spots: Vec<V2> = []
+            for p in corners {
+                let arm = v3(p.x, p.y, 48.0 - p.z)
+                let across = detail_radius(arm)
+                assert near(across * 12.0 / 13.0 - arm.z * 5.0 / 13.0, out, 0.001)
+                // back on the surface, then unrolled
+                let along = across * 5.0 / 13.0 + arm.z * 12.0 / 13.0
+                let turn = std.f64.atan2(-p.x, p.y) * 5.0 / 13.0
+                spots.push(v2(along * std.f64.sin(turn), along * std.f64.cos(turn) - 39.0))
+            }
+            for corner in [v2(-7.0, -4.0), v2(7.0, -4.0), v2(7.0, 4.0), v2(-7.0, 4.0)] {
+                assert spots.any({ q => q.minus(corner).len() < 0.001 })
+            }
+            // a shell of a curved surface: the bend is 12/13 over the distance from the axis
+            let bent: f64 = 0.0
+            for i in 0..140 {
+                for j in 0..80 {
+                    let (x, y) = (-6.95 + 0.1 * i.to_f64(), 35.05 + 0.1 * j.to_f64())
+                    bent += 0.01 * 12.0 / 5.0 / std.f64.hypot(x, y)
+                }
+            }
+            assert near((s.volume() - part.volume()).abs(), 112.0 * 0.6 + 0.18 * bent * (if out > 0.0 { 1.0 } else { -1.0 }), 112.0 * 0.0022)
+            let .Some(.Cone { axis, degrees, hollow: inside }) = s.surface(face) else { fail ShapeError.Nothing }
+            assert inside == hollow && near(degrees, std.f64.atan2(5.0, 12.0) * 180.0 / std.f64.PI, 1e-9)
+            assert near(axis.through.z, 48.0 + out * 13.0 / 5.0, 1e-9)
+            assert sound(s) && !s.is_tangled()
+        }
+    }
+}
+
+/// Why a drawing is refused, or nothing when it works
+fn detail_raise_error(s: Solid, drawing: Profile, on: Skin, height: f64) -> Option<DetailError> fails { DetailError, ShapeError } {
+    try {
+        s.raised([drawing.clone()], on, height)?
+        .None
+    } catch {
+        DetailError.OverlapsItself => .Some(.OverlapsItself)
+        DetailError.OffFace => .Some(.OffFace)
+        DetailError.TooDeep => .Some(.TooDeep)
+        DetailError.BadDepth => .Some(.BadDepth)
+        DetailError.TooFine => .Some(.TooFine)
+        _ => ?
+    }
+}
+
+fn detail_engrave_error(s: Solid, drawing: Profile, on: Skin, depth: f64, wall: Option<f64> = .None) -> Option<DetailError> fails { DetailError, ShapeError } {
+    try {
+        s.engraved([drawing.clone()], on, depth, wall)?
+        .None
+    } catch {
+        DetailError.OverlapsItself => .Some(.OverlapsItself)
+        DetailError.OffFace => .Some(.OffFace)
+        DetailError.TooDeep => .Some(.TooDeep)
+        DetailError.BadDepth => .Some(.BadDepth)
+        DetailError.ThroughWall => .Some(.ThroughWall)
+        DetailError.Blocked => .Some(.Blocked)
+        _ => ?
+    }
+}
+
+test "drawings that do not fit the surface are refused with the reason" {
+    let part = cylinder(10.0, 20.0)?
+    let on = part.skin_at(v3(10.0, 0.0, 10.0), Z_AXIS)?
+    // one turn is 62.83 long
+    assert detail_raise_error(part, detail_block(62.7, 2.0)?, on, 0.5)? is .None
+    assert detail_raise_error(part, detail_block(62.9, 2.0)?, on, 0.5)? == .Some(DetailError.OverlapsItself)
+    assert detail_raise_error(part, detail_block(200.0, 2.0)?, on, 0.5)? == .Some(DetailError.OverlapsItself)
+    for depth in [0.0f64, -1.0, std.f64.NAN, std.f64.INFINITY] {
+        assert detail_raise_error(part, detail_block(4.0, 2.0)?, on, depth)? == .Some(DetailError.BadDepth)
+        assert detail_engrave_error(part, detail_block(4.0, 2.0)?, on, depth)? == .Some(DetailError.BadDepth)
+    }
+    assert detail_engrave_error(part, detail_block(4.0, 2.0)?, on, 10.0)? == .Some(DetailError.TooDeep)
+    // letters that stick out over the end of the part, and a groove that runs out of it
+    assert detail_raise_error(part, detail_block(4.0, 20.2)?, on, 0.5)? == .Some(DetailError.OffFace)
+    assert detail_engrave_error(part, detail_block(4.0, 20.2)?, on, 0.5)? == .Some(DetailError.OffFace)
+    // the middle of a side of this block comes closer to the tip than its corners
+    let pointed = cone(20.0, 0.0, 20.0)?
+    let slope = pointed.skin_at(v3(10.0, 0.0, 10.0), Z_AXIS)?
+    let to_tip = 200.0f64.sqrt()
+    for gap in [0.2f64, 0.5] { assert detail_engrave_error(pointed, detail_block(12.0, 8.0)?.moved(Affine2.shift(0.0, to_tip - gap - 4.0))?, slope, 0.6)? == .Some(DetailError.TooDeep) }
+    // a wall of 2 mm, named and not
+    let tube = cut(part, cylinder(8.0, 30.0, .{ at: v3(0.0, 0.0, -5.0) })?)?
+    assert detail_engrave_error(tube, detail_block(4.0, 2.0)?, on, 1.9, .Some(2.0))? is .None
+    assert detail_engrave_error(tube, detail_block(4.0, 2.0)?, on, 2.0, .Some(2.0))? == .Some(DetailError.ThroughWall)
+    assert detail_engrave_error(tube, detail_block(4.0, 2.0)?, on, 2.1)? == .Some(DetailError.OffFace)
+    // a hole under the drawing
+    let drilled = cut(part, cylinder(0.5, 30.0, .{ at: v3(0.0, 0.0, 10.0), axis: X_AXIS })?)?
+    assert detail_raise_error(drilled, detail_block(4.0, 2.0)?, on, 0.5)? == .Some(DetailError.OffFace)
+    // a collar that starts 0.005 mm over the drawing
+    let collar = cut(cylinder(14.0, 4.0, .{ at: v3(0.0, 0.0, 8.0) })?, cylinder(10.005, 30.0)?)?
+    assert detail_engrave_error(union(part, collar)?, detail_block(4.0, 2.0)?, on, 0.5)? == .Some(DetailError.Blocked)
+}
+
+/// Whether a surface refuses areas that meet
+fn detail_areas_meet(s: Solid, on: Skin, drawing: [Profile]) -> bool fails { DetailError, ShapeError } {
+    try {
+        s.raised(drawing, on, 0.6)?
+        false
+    } catch { DetailError.AreasMeet => true, _ => ? }
+}
+
+test "areas of one drawing may not meet" {
+    let round = cylinder(15.0, 20.0)?
+    let cases = [(round.clone(), round.skin_at(v3(0.0, -15.0, 10.0), Z_AXIS)?), (box(40.0, 40.0, 5.0)?, box(40.0, 40.0, 5.0)?.skin_at(v3(20.0, 20.0, 5.0), Y_AXIS)?)]
+    for (part, on) in cases {
+        let block = detail_block(4.0, 4.0)?
+        // next to each other, over each other, and one within the other
+        assert !detail_areas_meet(part, on, [block.clone(), block.moved(Affine2.shift(4.3, 0.0))?])?
+        assert detail_areas_meet(part, on, [block.clone(), block.moved(Affine2.shift(3.7, 1.0))?])?
+        assert detail_areas_meet(part, on, [block.clone(), detail_block(2.0, 2.0)?])?
+        assert detail_areas_meet(part, on, [block.clone(), block])?
+    }
+}
+
+test "letters in a steep hole come out whole" {
+    provide { std.sys.Host } {
+        // the caps of these two once kept a triangle without height
+        let part = cut(cylinder(40.0, 10.0)?, cone(20.0, 5.0, 10.0)?)?
+        let on = part.skin_at(v3(0.0, -12.5, 5.0), Z_AXIS)?
+        let name = inter_font()?.draw("Va", .{ size: 4.0, align: .Center })?
+        let s = part.engraved(name.profiles(), on, 0.6)?
+        assert sound(s) && !s.is_tangled() && s.shell_count() == 1 && s.euler() == part.euler()
+        assert near(part.volume() - s.volume(), name.area() * 0.6, name.area() * 0.05)
+    }
+}
+
+test "a step or a cavity in the way of a drawing is refused" {
+    // a step of 1 mm that hides a quarter of the drawing, also when the drawing is higher
+    let step = union(box(20.0, 20.0, 5.0)?, box(10.0, 20.0, 1.0, .Corner(v3(10.0, 0.0, 5.0)))?)?
+    let low = step.skin_at(v3(9.0, 10.0, 5.0), Y_AXIS)?
+    for height in [0.5f64, 1.0, 1.5] { assert detail_raise_error(step, detail_block(4.0, 4.0)?, low, height)? == .Some(DetailError.OffFace) }
+    assert detail_raise_error(step, detail_block(1.0, 4.0)?, low, 0.5)? is .None
+    // a cavity from 2 to 4 mm above the ground, which the cut ends in, goes through and does not reach
+    let hollow = cut(box(20.0, 20.0, 6.0)?, box(10.0, 10.0, 2.0, .Corner(v3(5.0, 5.0, 2.0)))?)?
+    let top = hollow.skin_at(v3(10.0, 10.0, 6.0), Y_AXIS)?
+    for (depth, why) in [(3.0f64, Option<DetailError>.Some(DetailError.OffFace)), (5.0, .Some(DetailError.OffFace)), (1.0, .None)] {
+        assert detail_engrave_error(hollow, detail_block(2.0, 2.0)?, top, depth)? == why
+    }
+    // the same around a part with a hole along its axis
+    let tube = cut(cylinder(10.0, 20.0)?, cut(cylinder(8.0, 30.0, .{ at: v3(0.0, 0.0, -5.0) })?, cylinder(6.0, 40.0, .{ at: v3(0.0, 0.0, -10.0) })?)?)?
+    let side = tube.skin_at(v3(10.0, 0.0, 10.0), Z_AXIS)?
+    assert detail_engrave_error(tube, detail_block(3.0, 3.0)?, side, 5.0)? == .Some(DetailError.OffFace)
+    assert detail_engrave_error(tube, detail_block(3.0, 3.0)?, side, 1.5)? is .None
+}
+
+test "an area that a step hides completely is refused" {
+    // two blocks on the low side of a step of 1 mm, one of them under it
+    let step = union(box(20.0, 20.0, 5.0)?, box(10.0, 20.0, 1.0, .Corner(v3(10.0, 0.0, 5.0)))?)?
+    let on = step.skin_at(v3(5.0, 10.0, 5.0), Y_AXIS)?
+    let seen = detail_block(2.0, 2.0)?
+    let hidden = seen.moved(Affine2.shift(10.0, 0.0))?
+    assert near(step.raised([seen.clone()], on, 0.5)?.volume() - step.volume(), 2.0, 1e-9)
+    for height in [0.5f64, 1.0] {
+        assert detail_raise_error(step, hidden, on, height)? == .Some(DetailError.OffFace)
+        assert detail_raise_error(step, Profile.with_holes(detail_block(16.0, 2.0)?.loops()[0].moved(Affine2.shift(5.0, 0.0))?, [])?, on, height)? == .Some(DetailError.OffFace)
+    }
+    let rod = union(cylinder(10.0, 30.0)?, cylinder(12.0, 6.0, .{ at: v3(0.0, 0.0, 20.0) })?)?
+    let side = rod.skin_at(v3(10.0, 0.0, 10.0), Z_AXIS)?
+    assert detail_raise_error(rod, detail_block(4.0, 2.0)?.moved(Affine2.shift(0.0, 13.0))?, side, 0.6)? == .Some(DetailError.OffFace)
+    // facets of a coarse hole stand 0.1 mm and more into it
+    let hole = cut(cylinder(20.0, 20.0)?, cylinder(15.0, 24.0, .{ at: v3(0.0, 0.0, -2.0), tolerance: Tolerance.new(0.2, 90.0)? })?)?
+    let inner = hole.skin_at(v3(15.0, 0.0, 10.0), Z_AXIS)?
+    assert detail_raise_error(hole, detail_block(6.0, 4.0)?, inner, 0.05)? == .Some(DetailError.OffFace)
+}
+
+test "a narrow round end takes a drawing wherever its facets lie" {
+    // the corners of these ends lie between the points of the round tool
+    for (radius, width) in [(100.0f64, 3.0f64), (300.0, 4.0), (1000.0, 8.0)] {
+        for turned in [0.0f64, 0.4, 0.8] {
+            let tool = cylinder(radius, 20.0, .{ at: v3(0.0, 0.0, -5.0) })?.moved(Affine.turn_z(turned))?
+            let part = intersect(box(20.0, width, 10.0, .Corner(v3(radius - 15.0, -width / 2.0, 0.0)))?, tool)?
+            let on = part.skin_at(v3(radius, 0.0, 5.0), Z_AXIS)?
+            let block = [detail_block(0.6 * width, 4.0)?]
+            let area = 2.4 * width
+            assert near(part.raised(block, on, 0.5)?.volume() - part.volume(), 0.5 * area, 0.012 * area)
+            assert near(part.volume() - part.engraved(block, on, 0.5)?.volume(), 0.5 * area, 0.012 * area)
+        }
+    }
+}
+
+test "a drawing may end exactly at the edge of its face" {
+    let flat = box(20.0, 20.0, 6.0)?
+    let top = flat.skin_at(v3(10.0, 10.0, 6.0), Y_AXIS)?
+    let bar = [detail_block(20.0, 4.0)?]
+    assert near(flat.raised(bar, top, 0.5)?.volume() - flat.volume(), 40.0, 1e-9)
+    assert near(flat.volume() - flat.engraved(bar, top, 0.5)?.volume(), 40.0, 1e-9)
+    let part = cylinder(10.0, 20.0)?
+    let side = part.skin_at(v3(10.0, 0.0, 10.0), Z_AXIS)?
+    let up = [detail_block(4.0, 20.0)?]
+    for s in [part.raised(up, side, 0.5)?, part.engraved(up, side, 0.5)?] { assert sound(s) && s.shell_count() == 1 }
+}
+
+test "a coarse part takes a fine drawing" {
+    let coarse = Tolerance.new(0.2, 90.0)?
+    let rod = cylinder(15.0, 24.0, .{ at: v3(0.0, 0.0, -2.0), tolerance: coarse })?
+    for part in [cut(cylinder(20.0, 20.0)?, rod)?, rod] {
+        let on = part.skin_at(v3(15.0, 0.0, 10.0), Z_AXIS)?
+        assert on.sag > 0.1
+        let down = part.engraved([detail_block(4.0, 4.0)?], on, 0.5)?
+        assert sound(down) && down.shell_count() == 1 && down.euler() == part.euler()
+        // the facets lie up to 0.2 mm off the true surface, from which the depth counts
+        let taken = part.volume() - down.volume()
+        assert taken > 16.0 * 0.3 && taken < 16.0 * 0.72
+        assert sound(part.raised([detail_block(4.0, 4.0)?], on, 0.5)?)
+    }
+}
+
+/// Why no drawing can be laid at a place
+fn skin_error(s: Solid, at: V3, up: Direction) -> Option<DetailError> fails { DetailError, ShapeError } {
+    try {
+        s.skin_at(at, up)?
+        .None
+    } catch {
+        DetailError.NoFace => .Some(.NoFace)
+        DetailError.NoDirection => .Some(.NoDirection)
+        DetailError.CannotUnroll => .Some(.CannotUnroll)
+        _ => ?
+    }
+}
+
+test "a place for a drawing is on one face that unrolls" {
+    let part = cylinder(10.0, 20.0)?
+    assert skin_error(part, v3(10.0, 0.0, 10.0), Z_AXIS)? is .None
+    assert skin_error(part, v3(10.05, 0.0, 10.0), Z_AXIS)? is .None
+    assert skin_error(part, v3(11.0, 0.0, 10.0), Z_AXIS)? == .Some(DetailError.NoFace)
+    assert skin_error(part, v3(std.f64.NAN, 0.0, 10.0), Z_AXIS)? == .Some(DetailError.NoFace)
+    assert skin_error(part, v3(10.0, 0.0, 20.0), Z_AXIS)? == .Some(DetailError.NoFace)
+    assert skin_error(part, v3(10.0, 0.0, 10.0), X_AXIS)? == .Some(DetailError.NoDirection)
+    assert skin_error(part, v3(3.0, 0.0, 20.0), Z_AXIS)? == .Some(DetailError.NoDirection)
+    assert skin_error(cone(10.0, 0.0, 20.0)?, v3(0.0, 0.0, 20.0), Z_AXIS)? == .Some(DetailError.NoDirection)
+    assert skin_error(sphere(5.0)?, v3(5.0, 0.0, 0.0), Z_AXIS)? == .Some(DetailError.CannotUnroll)
+}
+
+test "a drawing turns with its upright direction and works on flat faces" {
+    let part = cylinder(10.0, 40.0, .{ tolerance: DETAIL_FINE })?
+    // along the part: x of the drawing runs up when its y points to the left
+    let on = part.skin_at(v3(0.0, -10.0, 20.0), X_AXIS.reversed())?
+    let s = part.raised([detail_block(20.0, 4.0)?], on, 0.5)?
+    let (low, high) = (40.0f64, 0.0f64)
+    for p in detail_corners(s, END_FACE.behind(part)) {
+        low = low.min(p.z)
+        high = high.max(p.z)
+    }
+    assert near(low, 10.0, 1e-9) && near(high, 30.0, 1e-9)
+    let top = part.skin_at(v3(2.0, 0.0, 40.0), Y_AXIS)?
+    assert top.turn_length() is .None
+    let block = [detail_block(4.0, 2.0)?]
+    let t = part.raised(block, top, 0.5)?
+    assert near(t.volume() - part.volume(), 4.0, 1e-9) && near(t.bounds().high.z, 40.5, 1e-12)
+    assert near(part.volume() - part.engraved(block, top, 0.5)?.volume(), 4.0, 1e-9)
+}
+
+test "a name goes around a knob, letter by letter" {
+    provide { std.sys.Host } {
+        let font = inter_font()?
+        let part = cylinder(15.0, 12.0)?
+        let on = part.skin_at(v3(0.0, -15.0, 6.0), Z_AXIS)?
+        let name = font.draw("AB8%o", .{ size: 8.0, align: .Center })?.centered()?
+        let up = part.raised(name.profiles(), on, 0.8)?
+        let down = part.engraved(name.profiles(), on, 0.8, .None)?
+        assert near(up.volume() - part.volume(), name.area() * 0.8 * (1.0 + 0.4 / 15.0), name.area() * 0.022)
+        assert near(part.volume() - down.volume(), name.area() * 0.8 * (1.0 - 0.4 / 15.0), name.area() * 0.022)
+        for s in [up.clone(), down] { assert s.shell_count() == 1 && s.euler() == 2 && sound(s) && !s.is_tangled() }
+        // every letter has a face of its own
+        let faces: u64 = 0
+        let at = part.face_count()
+        for p in name.profiles() {
+            let f = FaceNumber { index: at + END_FACE.index }
+            assert up.area_of_faces([f]) > 0.9 * p.area() && up.surface(f) is .Some(.Cylinder { .. })
+            faces += 1
+            for l in p.loops() { at += l.curves().len() }
+            at += 2
+        }
+        assert faces == name.profiles().len() && at == up.face_count()
+    }
+}
+
+test "a bent name keeps level around a cone" {
+    provide { std.sys.Host } {
+        let font = inter_font()?
+        let part = cone(18.0, 12.0, 14.0)?
+        let on = part.skin_at(v3(0.0, -15.0, 7.0), Z_AXIS)?
+        let bend = on.bend()
+        // the tip lies 42 above the base
+        assert near(bend ?? 0.0, -(35.0f64 * 35.0 + 225.0).sqrt(), 1e-9)
+        for (bent, level) in [(bend, true), (.None, false)] {
+            let name = font.draw("AAAAAA", .{ size: 6.0, align: .Center, bend: bent })?
+            let s = part.raised(name.profiles(), on, 0.6)?
+            let at = part.face_count()
+            let lowest: Vec<f64> = []
+            for letter in name.profiles() {
+                let low = 100.0f64
+                for p in detail_corners(s, FaceNumber { index: at + END_FACE.index }) { low = low.min(p.z) }
+                lowest.push(low)
+                for l in letter.loops() { at += l.curves().len() }
+                at += 2
+            }
+            assert near(lowest[0], lowest[5], 0.1) && (near(lowest[0], lowest[3], 0.1) && near(lowest[5], lowest[2], 0.1)) == level
+        }
+        // upside down, and on a cylinder
+        assert (part.skin_at(v3(0.0, -15.0, 7.0), Z_AXIS.reversed())?.bend() ?? 0.0) > 0.0
+        assert cylinder(5.0, 5.0)?.skin_at(v3(5.0, 0.0, 2.0), Z_AXIS)?.bend() is .None
+    }
+}

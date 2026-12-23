@@ -36,7 +36,7 @@ fn segments_meet(a: V2, b: V2, c: V2, d: V2) -> bool {
         || segment_gap(c, a, b) <= JOIN || segment_gap(d, a, b) <= JOIN
 }
 
-/// Even-odd test. Points on the boundary may land on either side
+/// Whether a point lies inside a closed line, however it runs, by the even-odd test. Points on the boundary may land on either side
 fn encloses(points: [V2], p: V2) -> bool {
     let inside = false
     let a = points[points.len() - 1]

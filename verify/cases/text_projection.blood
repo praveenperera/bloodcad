@@ -22,6 +22,7 @@ fn text_projection() -> Report needs { std.sys.Fs } fails { std.sys.IoError } {
     r.case("letters-without-size", try letters(truetype, "A", 0.0))
     r.case("outline-of-a-face", try outline_of_a_face())
     r.case("outline-of-a-tilted-face", try outline_of_a_tilted_face())
+    r.case("outline-of-a-round-face", try outline_of_a_round_face())
     r.case("outline-beside-the-face", try outline_beside_the_face())
     r
 }
@@ -29,7 +30,7 @@ fn text_projection() -> Report needs { std.sys.Fs } fails { std.sys.IoError } {
 fn font(data: Vec<u8>) -> cad.Font fails { Refused } { need(try cad.Font.parse(data.clone()))? }
 
 /// Draws text, which can fail in three ways, so the refusals that the cases expect are named here
-fn text(font: cad.Font, words: str, options: cad.TextOptions = cad.TextOptions {}) -> cad.TextOutline fails { Refused } {
+fn text(font: cad.Font, words: str, options: cad.TextOptions = cad.TextOptions {}) -> cad.Drawing fails { Refused } {
     try { font.draw(words, options)? } catch {
         cad.TextError.Missing { character } => fail Refused { reason: "no glyph for $character" }
         cad.TextError.BadSize => fail Refused { reason: "BadSize" }
@@ -44,7 +45,7 @@ fn letters(data: Vec<u8>, words: str, size: f64, chord: f64 = 0.01) -> Found fai
 }
 
 /// Letters on a sketch plane that reach from the plane to `height`
-fn letters_on(t: cad.TextOutline, plane: cad.Plane, height: f64) -> cad.Solid fails { Refused } {
+fn letters_on(t: cad.Drawing, plane: cad.Plane, height: f64) -> cad.Solid fails { Refused } {
     moved(need(try t.extrude(height))?, cad.Affine.onto(plane))?
 }
 
@@ -126,25 +127,31 @@ fn holed_ell() -> cad.Solid fails { Refused } {
     need(try cad.cut(prism(ell, 12.0)?, hole))?
 }
 
-fn face_outline(s: cad.Solid, at: cad.V3) -> cad.FaceOutline fails { Refused } {
-    try { s.face_outline_at(at)? } catch {
-        cad.FaceOutlineError.NoFace => fail Refused { reason: "NoFace" }
+fn face_outline(s: cad.Solid, at: cad.V3, up: cad.Direction) -> cad.FaceOutline fails { Refused } {
+    try { s.face_outline_at(at, up)? } catch {
+        cad.DetailError.NoFace => fail Refused { reason: "NoFace" }
         _ => fail Refused { reason: "another reason" }
     }
 }
 /// Measures an outline without its place, which both libraries choose freely
-fn outline_of(move found: Found, name: str, s: cad.Solid, at: cad.V3) -> Found fails { Refused } {
-    let slab = prism(face_outline(s, at)?.outline(), 2.0)?
+fn outline_of(move found: Found, name: str, s: cad.Solid, at: cad.V3, up: cad.Direction = cad.Y_AXIS) -> Found fails { Refused } {
+    let slab = prism(face_outline(s, at, up)?.outline(), 2.0)?
     let size = slab.volume() / 2.0
     found.value("$name-area", .Area(size)).value("$name-length", .Length((slab.area() - 2.0 * size) / 2.0))
 }
 fn outline_of_a_face() -> Found fails { Refused } {
     let s = holed_ell()?
     // the end shaped like an L, and the face with the hole, whose outline leaves the hole out
-    outline_of(outline_of(Found.new(), "end", s, cad.v3(2.0, 2.0, 12.0))?, "base", s, cad.v3(10.0, 5.0, 6.0))?
+    outline_of(outline_of(Found.new(), "end", s, cad.v3(2.0, 2.0, 12.0))?, "base", s, cad.v3(10.0, 5.0, 6.0), cad.Z_AXIS)?
 }
 fn outline_of_a_tilted_face() -> Found fails { Refused } {
     let turn = cad.Affine.turn_x(35.0).then(cad.Affine.turn_z(20.0))
     outline_of(Found.new(), "end", moved(holed_ell()?, turn)?, turn.point(cad.v3(2.0, 2.0, 12.0)))?
+}
+fn outline_of_a_round_face() -> Found fails { Refused } {
+    let corner = need(try cad.box(20.0, 20.0, 40.0, .Center(cad.v3(10.0, 10.0, 0.0))))?
+    let part = need(try cad.cut(need(try cad.cylinder(10.0, 20.0))?, corner))?
+    let side = face_outline(part, cad.v3(-10.0, 0.0, 10.0), cad.Z_AXIS)?
+    Found.new().value("side-area", .Area(side.outline().area()))
 }
 fn outline_beside_the_face() -> Found fails { Refused } { outline_of(Found.new(), "end", holed_ell()?, cad.v3(10.0, 10.0, 12.0))? }

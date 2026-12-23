@@ -1,0 +1,10 @@
+/// `knob`: a knob with a diamond grip and a name around it, checked before it is written
+Package {
+    name: "knob"
+    version: "0.1.0"
+    entry: "knob.main"
+    deps: [
+        Dep { name: "cad", source: .Path { path: "../../cad" }, caps: [] }
+        Dep { name: "check", source: .Path { path: "../../check" }, caps: [.Fs, .Stdio, .Env, .Scheduler] }
+    ]
+}

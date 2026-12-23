@@ -176,6 +176,13 @@ pub fn Drawing.moved(d: Drawing, m: Affine2) -> Drawing fails { DrawingError } {
     Drawing.checked(move profiles)?
 }
 
+/// Moves the drawing so that the middle of its bounds lies at a point
+pub fn Drawing.centered(d: Drawing, at: V2 = V2 { x: 0.0, y: 0.0 }) -> Drawing fails { DrawingError } {
+    let b = d.bounds()
+    let by = at.minus(b.low.plus(b.high).times(0.5))
+    d.moved(Affine2.shift(by.x, by.y))?
+}
+
 /// Copies at several places, joined where they overlap
 pub fn Drawing.copies(d: Drawing, places: [Affine2]) -> Drawing fails { DrawingError } {
     let all: Vec<Drawing> = []

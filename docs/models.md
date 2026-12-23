@@ -185,8 +185,8 @@ Two rules for shapes:
 
 A `?` hands the error of a step on, and `kit` then refuses the run. List the kinds of errors that `build` meets after
 its `fails`. Every error of `cad` that a shape can have may stand there, such as `cad.ShapeError`, `cad.DrawingError`,
-`cad.SketchError`, `cad.FeatureError`, `cad.GearError`, `cad.FontError` or `cad.ImportError`. If one is missing, the
-compiler names it.
+`cad.SketchError`, `cad.FeatureError`, `cad.GearError`, `cad.FontError`, `cad.DetailError` or
+`cad.ImportError`. If one is missing, the compiler names it.
 
 The user sees the name of the error. `kit` also puts each changed dimension back to its default to find the one that
 breaks the shape, and says so:
