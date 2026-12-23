@@ -97,6 +97,20 @@ fn font_position_in(profiles: [Profile], p: V2) -> (bool, f64) {
     (inside, gap)
 }
 
+test "hooks smaller than the grid are cut off" {
+    // the side goes up past the corner and comes back by 6 steps, almost on top of itself. Such walls
+    // look folded to the core. This one is from a real letter
+    let hook = [(97878.0f64, -10416.0f64), (97950.0, -7310.0), (97950.0, -7316.0), (110000.0, -7400.0), (110000.0, -10416.0)]
+    for turned in [false, true] {
+        let ring: Vec<(f64, f64)> = []
+        for (x, y) in hook { ring.push(if turned { (-x / TEXT_GRID, y / TEXT_GRID) } else { (x / TEXT_GRID, y / TEXT_GRID) }) }
+        let got = text_filled([ring])?
+        assert got.len() == 1 && got[0].loops[0].curves.len() == 4
+        let s = extrude(got[0], 1.0)?
+        assert sound(s) && near(s.volume(), text_area_of(got), 1e-9) && near(text_area_of(got), 0.1376886, 1e-6)
+    }
+}
+
 test "random tangles are filled where they wind around a point" {
     let dice: u64 = 7
     let (compared, several): (u64, u64) = (0, 0)

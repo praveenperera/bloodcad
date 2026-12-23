@@ -156,8 +156,15 @@ fn text_clockwise_from(back: Spot, d: Spot) -> u64 {
     if c < 0 { 0 } else if c > 0 { 2 } else if back.dot(d) < 0 { 1 } else { 3 }
 }
 
-/// A closed chain of spots with filled area on the left
-struct TextRing { spots: Vec<Spot>, pinched: bool }
+/// Whether the ways out and back lie within one grid step of each other as far as the shorter one goes
+///
+/// Rounding leaves such hooks behind. Their walls lie on each other for a printer and for the core
+fn is_text_hook(back: Spot, out: Spot) -> bool {
+    back.dot(out) > 0 && back.cross(out).to_f64().abs() < back.vector().len().max(out.vector().len())
+}
+
+/// A closed chain of spots with filled area on the left. `changed` tells that a spot moved or went away
+struct TextRing { spots: Vec<Spot>, changed: bool }
 
 /// Chains the sides so that each ring stays within one piece of the filled area
 ///
@@ -172,7 +179,7 @@ fn text_rings(move sides: Vec<TextSide>) -> Vec<TextRing> fails { TextError } {
     let rings: Vec<TextRing> = []
     for first in 0..sides.len() {
         if used[first] { continue }
-        let ring = TextRing { spots: [], pinched: false }
+        let ring = TextRing { spots: [], changed: false }
         let i = first
         loop {
             used[i] = true
@@ -189,9 +196,9 @@ fn text_rings(move sides: Vec<TextSide>) -> Vec<TextRing> fails { TextError } {
             }
             let out = sides[next].to.minus(at)
             if end - start > 1 {
-                ring.pinched = true
+                ring.changed = true
                 ring.spots.push(text_stepped_back(at, back, out))
-            } else if back.cross(out) != 0 { ring.spots.push(at) }
+            } else if is_text_hook(back, out) { ring.changed = true } else if back.cross(out) != 0 { ring.spots.push(at) }
             i = next
             if i == first { break }
             if used[i] { fail .TooComplex }
@@ -225,12 +232,13 @@ fn TextRing.length(r: TextRing) -> f64 {
 
 /// The outlines and holes of the filled area, which neither cross nor touch
 fn text_separate_rings(move contours: Vec<Vec<Spot>>) -> Vec<TextRing> fails { TextError } {
-    // stepping back from one spot can run into a side that is closer than the step, so fill again until nothing steps
+    // stepping back from one spot, or cutting off a hook, can run into a side that is very close, so fill again
+    // until nothing changes
     for _ in 0..8 {
         let edges = TextEdges.new()
         for c in contours { for i in 0..c.len() { edges.add(c[i], c[(i + 1) % c.len()], 1) } }
         let rings = text_rings(text_filled_sides(text_untangled(TextEdges.sorted(move edges))?))?
-        if !rings.any({ r => r.pinched }) { return rings }
+        if !rings.any({ r => r.changed }) { return rings }
         contours = [r.spots.clone() for r in rings]
     }
     fail .TooComplex
