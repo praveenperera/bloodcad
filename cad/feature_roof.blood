@@ -30,7 +30,7 @@ fails { FeatureError } {
     let Soup { points, corners } = move soup
     let raw = core(try Solid.from_triangles(move points, move corners))?
     // every slope comes in strips, one per meeting of corners on the way up
-    let tidy = raw.cleaned() ?? fail .Flat
+    let tidy = (raw.cleaned([]) ?? fail .Flat).solid
     move tidy.proven()?
 }
 

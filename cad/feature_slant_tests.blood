@@ -53,7 +53,7 @@ test "a cavity that touches the outside stays a cavity" {
     let part = cut(centered(10.0, 10.0, 10.0)?, gem)?
     let want = 1000.0 - 500.0 / 3.0
     assert near(part.volume(), want, 1e-9)
-    assert part.pieces().len() == 1 && near(part.pieces()[0].volume(), want, 1e-9)
+    assert part.bodies().len() == 1 && near(part.bodies()[0].volume(), want, 1e-9)
     let sum: f64 = 0.0
     for p in centered(10.0, 10.0, 10.0)?.split_by([gem])? { sum += p.volume() }
     assert near(sum, 1000.0, 1e-9)

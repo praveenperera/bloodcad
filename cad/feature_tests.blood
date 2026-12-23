@@ -9,7 +9,7 @@ test "many solids join and cut at once" {
     // cubes that share a whole face
     assert near(join_all(spread(4, 2.0)?)?.volume(), 32.0, 1e-9)
     let apart = join_all(spread(3, 5.0)?)?
-    assert apart.shell_count() == 3 && apart.pieces().len() == 3 && near(apart.pieces()[1].bounds().low.x, 4.0, 1e-12)
+    assert apart.shell_count() == 3 && apart.bodies().len() == 3 && near(apart.bodies()[1].bounds().low.x, 4.0, 1e-12)
     let plate = centered(20.0, 4.0, 1.0)?
     let pins: Vec<Solid> = []
     for x in [-6.0f64, -2.0, 2.0, 6.0] { pins.push(cylinder(0.5, 9.0, .{ at: v3(x, 0.0, -3.0) })?) }
@@ -34,7 +34,7 @@ test "doubts about a Boolean are named" {
 test "a cavity stays with the part around it" {
     let shell = cut(cube(6.0, 0.0, 0.0, 0.0)?, cube(4.0, 0.0, 0.0, 0.0)?)?
     let both = join_all([shell, cube(2.0, 0.0, 0.0, 0.0)?])?
-    let parts = both.pieces()
+    let parts = both.bodies()
     assert parts.len() == 2 && both.shell_count() == 3
     assert near(parts[0].volume() + parts[1].volume(), 216.0 - 64.0 + 8.0, 1e-9)
     assert near(parts[0].volume().max(parts[1].volume()), 152.0, 1e-9)

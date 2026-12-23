@@ -314,8 +314,6 @@ fn Layer.wedge(l: Layer, rings: [Vec<V3>], edge: [V3], whole: bool, mut out: Vec
     }
 }
 
-fn angle_between(a: V3, b: V3) -> f64 { std.f64.atan2(a.cross(b).len(), a.dot(b)) }
-
 /// The section of a wedge at a point: the arc from the left slab to the right one, and back below both
 fn Layer.wedge_ring(l: Layer, p: LayerPlan, h: u64, place: (u64, u64), at: V3, facets: u64) -> Vec<V3> {
     let s = l.solid

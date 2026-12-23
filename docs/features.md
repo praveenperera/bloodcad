@@ -21,6 +21,8 @@ fn cup() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
 - An edge that goes on smoothly is worked on as a whole, also around the rim of a
   hole. `solid.edges_at` picks whole edges by a point on each, and `faces_at`
   picks faces. A point where several meet is refused with `Unclear`
+- The finders of `solid.topology()` work as well: `find_edge(...)?.chosen()` picks an
+  edge by its direction, size or neighbors
 - Where three or more chosen edges meet at flat faces, a piece of a ball or a flat
   joins them. Where one of them is an inner edge, it goes first
 - `fillet_varying` changes the radius evenly between stops along an edge. A closed
@@ -71,7 +73,7 @@ an opening can fail with `Tangled`. Another thickness or radius helps.
 - `linear_pattern`, `grid_pattern`, `circular_pattern` and `mirror_join`
 - `join_all`, `cut_all`, `boolean_steps`, and `check_boolean`, which names doubts
   before a Boolean
-- `solid.halved`, `split_by`, `section` and `pieces`
+- `solid.halved`, `split_by`, `section` and `bodies`
 - `hull`, `minkowski` with a convex tool, `polyhedron`, `roof` and
   `straight_skeleton`
 - `resize` to a size in mm

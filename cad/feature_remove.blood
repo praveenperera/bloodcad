@@ -71,7 +71,7 @@ pub fn remove_faces(s: Solid, faces: ChosenFaces) -> Solid fails { FeatureError 
     }
     let closed = core(try Solid.from_triangles(move tidy, move corners))?
     // the old rims leave points inside the flat faces
-    (closed.cleaned() ?? fail .Shape(.Nothing)).proven()?
+    (closed.cleaned([]) ?? fail .Shape(.Nothing)).solid.proven()?
 }
 
 /// Scales a solid to a size along x, y and z, measured on its bounds. The origin stays where it is

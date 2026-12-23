@@ -1,7 +1,7 @@
 namespace cad
 
 /// All triangles that face a direction within 20 degrees
-fn facing(s: Solid, way: V3) -> ChosenFaces fails { ShapeError } {
+fn sides_facing(s: Solid, way: V3) -> ChosenFaces fails { ShapeError } {
     let out: Vec<u64> = []
     for t in 0..s.triangle_count() { if s.normal(t).unit().dot(way) > 0.94 { out.push(t) } }
     s.choose_faces(out)?
@@ -11,25 +11,25 @@ const UP: V3 = V3 { x: 0.0, y: 0.0, z: 1.0 }
 
 test "a box is hollowed out" {
     let b = box(20.0, 10.0, 8.0)?
-    let cup = shell(b, facing(b, UP)?, 1.0)?
+    let cup = shell(b, sides_facing(b, UP)?, 1.0)?
     assert near(cup.volume(), 1600.0 - 18.0 * 8.0 * 7.0, 1e-6) && sound(cup) && cup.euler() == 2
     let closed = hollow(b, 1.0)?
     assert near(closed.volume(), 1600.0 - 18.0 * 8.0 * 6.0, 1e-6) && sound(closed) && closed.shell_count() == 2
-    let tin = shell_around(b, facing(b, UP)?, 1.0, Tolerance.new(0.001, 3.0)?)?
+    let tin = shell_around(b, sides_facing(b, UP)?, 1.0, Tolerance.new(0.001, 3.0)?)?
     let pi = std.f64.PI
     // plates on the sides and bottom, quarter rods on 4 upright and 4 lower edges, and 4 pieces of a ball
     let want = 2.0 * 160.0 + 2.0 * 80.0 + 200.0 + pi / 4.0 * (32.0 + 60.0) + 4.0 * pi / 6.0
     assert near(tin.volume(), want, 0.05) && sound(tin) && tin.bounds().high.z == 8.0
-    assert declined(try shell(b, facing(b, UP)?, 5.0)) == .Some(.TooLarge)
-    assert declined(try shell(b, facing(b, UP)?, 0.0)) == .Some(.BadSize)
-    assert declined(try shell(cube(3.0, 0.0, 0.0, 0.0)?, facing(b, UP)?, 1.0)) == .Some(.Shape(.WrongSolid))
+    assert declined(try shell(b, sides_facing(b, UP)?, 5.0)) == .Some(.TooLarge)
+    assert declined(try shell(b, sides_facing(b, UP)?, 0.0)) == .Some(.BadSize)
+    assert declined(try shell(cube(3.0, 0.0, 0.0, 0.0)?, sides_facing(b, UP)?, 1.0)) == .Some(.Shape(.WrongSolid))
 }
 
 test "round walls keep their thickness" {
     let pi = std.f64.PI
     let fine = Tolerance.new(0.001, 3.0)?
     let rod = cylinder(10.0, 20.0, .{ tolerance: fine })?
-    let mug = shell(rod, facing(rod, UP)?, 2.0, fine)?
+    let mug = shell(rod, sides_facing(rod, UP)?, 2.0, fine)?
     assert near(mug.volume(), pi * (100.0 * 20.0 - 64.0 * 18.0), 0.5) && sound(mug)
 }
 
@@ -44,7 +44,7 @@ test "an inner edge gets a round inside the wall" {
     let pi = std.f64.PI
     let fine = Tolerance.new(0.001, 3.0)?
     let step = union(box(20.0, 10.0, 6.0)?, box(8.0, 10.0, 14.0)?)?
-    let bath = shell(step, facing(step, v3(0.0, -1.0, 0.0))?, 1.0, fine)?
+    let bath = shell(step, sides_facing(step, v3(0.0, -1.0, 0.0))?, 1.0, fine)?
     let room = (18.0 * 4.0 + 6.0 * 8.0 + (1.0 - pi / 4.0)) * 9.0
     assert near(step.volume() - bath.volume(), room, 0.02) && sound(bath)
 }
@@ -52,7 +52,7 @@ test "an inner edge gets a round inside the wall" {
 test "walls thicker than a round still come out right" {
     let b = centered(20.0, 16.0, 12.0)?
     let soft = fillet(b, every_edge(b)?, 1.0)?
-    let cup = shell(soft, facing(soft, UP)?, 2.0)?
+    let cup = shell(soft, sides_facing(soft, UP)?, 2.0)?
     assert sound(cup) && cup.euler() == 2
     // halfway up the wall is 2 mm wide everywhere, and the floor is as thick
     let at = cup.bounds().low.z
@@ -90,8 +90,8 @@ test "offsets of a step and a ring" {
 
 test "faces turn into plates" {
     let b = centered(10.0, 8.0, 6.0)?
-    assert near(thicken(b, facing(b, UP)?, 0.5)?.volume(), 40.0, 1e-9)
-    assert near(thicken(b, facing(b, UP)?, -0.5)?.volume(), 40.0, 1e-9)
+    assert near(thicken(b, sides_facing(b, UP)?, 0.5)?.volume(), 40.0, 1e-9)
+    assert near(thicken(b, sides_facing(b, UP)?, -0.5)?.volume(), 40.0, 1e-9)
     let pi = std.f64.PI
     let fine = Tolerance.new(0.001, 3.0)?
     let rod = cylinder(10.0, 20.0, .{ tolerance: fine })?
@@ -103,7 +103,7 @@ test "faces turn into plates" {
 
 test "faces move and tilt" {
     let b = box(10.0, 8.0, 6.0)?
-    let taller = move_faces(b, facing(b, UP)?, 2.0)?
+    let taller = move_faces(b, sides_facing(b, UP)?, 2.0)?
     assert near(taller.volume(), 640.0, 1e-9) && taller.bounds().high.z == 8.0
     let plate = cut(centered(20.0, 20.0, 4.0)?, cylinder(5.0, 20.0, .{ centered: true })?)?
     let wall: Vec<u64> = []
@@ -113,8 +113,8 @@ test "faces move and tilt" {
     }
     let wider = move_faces(plate, plate.choose_faces(wall)?, -0.2)?
     assert near(plate.volume() - wider.volume(), std.f64.PI * (5.2 * 5.2 - 25.0) * 4.0, 0.05)
-    assert declined(try move_faces(b, facing(b, UP)?, -7.0)) == .Some(.TooLarge)
-    assert declined(try move_faces(b, facing(b, UP)?, 0.0)) == .Some(.BadSize)
+    assert declined(try move_faces(b, sides_facing(b, UP)?, -7.0)) == .Some(.TooLarge)
+    assert declined(try move_faces(b, sides_facing(b, UP)?, 0.0)) == .Some(.BadSize)
     let sides: Vec<u64> = []
     for t in 0..b.triangle_count() { if b.normal(t).unit().z.abs() < 0.1 { sides.push(t) } }
     let on = Plane.named(.Xy)?
@@ -130,7 +130,7 @@ test "faces move and tilt" {
     let a = 5.0 * std.f64.cos(std.f64.PI / (rod.triangle_count() / 4 + 1).to_f64())
     let r = a + 10.0 * k
     assert near(cone_like.volume() / rod.volume(), (a * a + a * r + r * r) / (3.0 * a * a), 1e-9) && sound(cone_like)
-    assert declined(try draft(b, facing(b, UP)?, on, 5.0)) == .Some(.BadEdge)
+    assert declined(try draft(b, sides_facing(b, UP)?, on, 5.0)) == .Some(.BadEdge)
     assert declined(try draft(b, b.choose_faces(sides)?, on, 0.0)) == .Some(.BadAngle)
     assert declined(try draft(b, b.choose_faces(sides)?, on, 60.0)) == .Some(.TooLarge)
 }
@@ -138,19 +138,19 @@ test "faces move and tilt" {
 test "walls hold on parts of all sizes" {
     for size in [2.0f64, 40.0, 400.0] {
         let b = box(size, size * 0.5, size)?
-        let cup = shell(b, facing(b, UP)?, 0.4)?
+        let cup = shell(b, sides_facing(b, UP)?, 0.4)?
         assert near(cup.volume(), b.volume() - (size - 0.8) * (size * 0.5 - 0.8) * (size - 0.4), 1e-5 * b.volume()) && sound(cup)
     }
     // a rounded cup with a hole in its floor, as thin as one line of a nozzle
     let rod = cylinder(15.0, 30.0)?
     let soft = fillet(rod, rod.edges_at([v3(15.0, 0.0, 0.0)])?, 5.0)?
     let holed = cut(soft, cylinder(3.0, 40.0, .{ centered: true })?)?
-    let vase = shell(holed, facing(holed, UP)?, 0.4)?
+    let vase = shell(holed, sides_facing(holed, UP)?, 0.4)?
     assert sound(vase) && vase.volume() < 0.4 * holed.area() && vase.volume() > 0.4 * (holed.area() - 700.0) * 0.95
 }
 
 test "other faces move by a distance of their own" {
     let b = box(10.0, 8.0, 6.0)?
     // the top goes up by 2, and the other five faces out by 1
-    assert near(move_faces(b, facing(b, UP)?, 2.0, 1.0)?.volume(), 12.0 * 10.0 * 9.0, 1e-9)
+    assert near(move_faces(b, sides_facing(b, UP)?, 2.0, 1.0)?.volume(), 12.0 * 10.0 * 9.0, 1e-9)
 }

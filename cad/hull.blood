@@ -18,7 +18,7 @@ pub fn hull_points(points: [V3]) -> Solid fails { FeatureError } {
     }
     let raw = core(try Solid.from_triangles(move kept, move corners))?
     // points on a flat face or a straight edge add nothing
-    raw.cleaned() ?? fail .Flat
+    (raw.cleaned([]) ?? fail .Flat).solid
 }
 
 /// The smallest convex solid around several solids. brepjs calls this `hull`

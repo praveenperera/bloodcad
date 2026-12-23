@@ -290,7 +290,7 @@ fn EdgeWork.apply(w: EdgeWork) -> Solid fails { FeatureError } {
     }
     // the tool reaches a little past the faces, where there may be a second wall or another part
     if beyond(if turns > 0.0 { try intersect(w.solid, made) } else { try cut(made, w.solid) })? is .Some(change) {
-        for piece in change.pieces() { if !w.holds_edge(piece, chains) { fail .TooLarge } }
+        for piece in change.bodies() { if !w.holds_edge(piece, chains) { fail .TooLarge } }
     }
     let result = if turns > 0.0 { core(try cut(w.solid, made))? } else { core(try union(w.solid, made))? }
     // a contact that is gone was taken away by the round of another edge

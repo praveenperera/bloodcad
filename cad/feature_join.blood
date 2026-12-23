@@ -72,60 +72,6 @@ pub fn check_boolean(p: Solid, q: Solid) -> Vec<BooleanDoubt> {
     out
 }
 
-/// The separate parts of a solid, each with its own cavities, in the order of their first triangle
-pub fn Solid.pieces(s: Solid) -> Vec<Solid> {
-    let (shell, count) = s.shells()
-    if count == 1 { return [s.clone()] }
-    let volume: Vec<f64> = Vec.filled(count, 0.0)
-    let o = s.points[0]
-    for t in 0..shell.len() {
-        volume[shell[t]] += s.corner(3 * t).minus(o).dot(s.normal(t)) / 6.0
-    }
-    let alone: Vec<Solid> = []
-    for k in 0..count {
-        let own: Vec<bool> = [x == k for x in shell]
-        alone.push(s.shells_only(own))
-    }
-    // a cavity belongs to the smallest part around it
-    let owner: Vec<u64> = Vec.from_fn<u64>(count) { k => k }
-    for k in 0..count {
-        if volume[k] > 0.0 { continue }
-        let least = std.f64.INFINITY
-        for j in 0..count {
-            if volume[j] > 0.0 && volume[j] < least && alone[j].surrounds(alone[k]) {
-                least = volume[j]
-                owner[k] = j
-            }
-        }
-    }
-    let out: Vec<Solid> = []
-    for k in 0..count {
-        if volume[k] <= 0.0 { continue }
-        let mine: Vec<bool> = [owner[x] == k for x in shell]
-        out.push(s.shells_only(mine))
-    }
-    out
-}
-
-/// Whether a shell that does not cross this one lies inside. The two may touch
-fn Solid.surrounds(s: Solid, other: Solid) -> bool {
-    let sum: f64 = 0.0
-    for t in 0..other.triangle_count() {
-        let middle = other.corner(3 * t).plus(other.corner(3 * t + 1)).plus(other.corner(3 * t + 2)).times(1.0 / 3.0)
-        let times = s.winding_at(middle)
-        // where the two touch, the point is neither inside nor outside, and the next one has to tell
-        if (times - times.round()).abs() < 0.01 { return times > 0.5 }
-        sum += times
-    }
-    sum > 0.5 * other.triangle_count().to_f64()
-}
-
-/// A solid from whole shells of another one
-fn Solid.shells_only(s: Solid, keep: [bool]) -> Solid {
-    let gone = [!k for k in keep]
-    Workshop { points: s.points.clone(), corners: s.corners.clone(), pair: s.pair.clone(), gone }.packed()
-}
-
 /// What lies on both sides of a plane
 pub struct Halves {
     /// The side that the normal points to
@@ -133,7 +79,7 @@ pub struct Halves {
     pub back: Option<Solid>
 }
 
-/// Cuts a solid along a plane. Each half may have several parts, which `Solid.pieces` separates
+/// Cuts a solid along a plane. Each half may have several parts, which `Solid.bodies` separates
 pub fn Solid.halved(s: Solid, by: Plane) -> Halves fails { FeatureError } {
     let block = half_space(s, by)?
     let front = beyond(try intersect(s, block))?
@@ -173,7 +119,7 @@ pub fn Solid.split_by(s: Solid, tools: [Solid]) -> Vec<Solid> fails { FeatureErr
         row = move next
     }
     let out: Vec<Solid> = []
-    for part in row { for piece in move part.pieces() { out.push(piece) } }
+    for part in row { for piece in move part.bodies() { out.push(piece) } }
     out
 }
 

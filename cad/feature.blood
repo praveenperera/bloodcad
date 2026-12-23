@@ -93,7 +93,7 @@ fn Solid.standing_over(s: Solid, place: Affine, radius: f64, low: f64, tolerance
     let .Some(over) = beyond(try intersect(s, core(try shaft.moved(place))?))? else { return air }
     let top: f64 = 0.0
     let hanging: Vec<f64> = []
-    for piece in over.pieces() {
+    for piece in over.bodies() {
         let heights = [p.minus(place.origin).dot(place.z) * -1.0 for p in piece.points]
         let least = std.f64.INFINITY
         let most: f64 = 0.0
