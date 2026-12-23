@@ -35,10 +35,10 @@ scale-ring/part 3MF: 1 built, 2 read, 1 the same
 scale-ring/part STL: 1 built, 2 read, 1 the same
 
 # The corners of the leaning walls are parts of cones, and those of the loft lie within 0.005 mm of one. The built part
-# calls both free. Two arcs of the blower are three facets wide, the ring of its cover is a narrow strip, and the blend at
-# the foot of the posts of the case hides their ends
-blower/cover 3MF: 13 built, 11 read, 11 the same
-blower/cover STL: 13 built, 11 read, 11 the same
+# calls both free. Two arcs of the blower are three facets wide, and the blend at the foot of the posts of the case hides
+# their ends
+blower/cover 3MF: 13 built, 12 read, 12 the same
+blower/cover STL: 13 built, 12 read, 12 the same
 blower/housing 3MF: 18 built, 24 read, 17 the same
 blower/housing STL: 18 built, 25 read, 17 the same
 meter-case/case 3MF: 18 built, 16 read, 14 the same
