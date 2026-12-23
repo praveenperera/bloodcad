@@ -186,7 +186,8 @@ writes to `out/bitstand/` instead. For a design that comes in several sizes, `re
    ./bloodcad.sh test bitstand
    ```
 
-   When a test fails, this runs it once more in a dev build, the only one in which `dbg` prints.
+   When a test fails, this runs it once more in a dev build, the only one in which `dbg` prints. `check` makes such a build
+   by itself when the design has a `dbg(...)`.
 
    [models.md](models.md#test) says how to test more sizes, and how to see the error behind `returned error unknown`.
 
@@ -211,7 +212,8 @@ writes to `out/bitstand/` instead. For a design that comes in several sizes, `re
    [the usual cases](recipes.md#is-this-overhang-fine). If a part needs supports, give it
    `supports: .Some(.Everywhere)`, and if it is tall on a small foot, `brim: .Some(.Width(5.0))`. The 3MF file then turns
    them on for that part, so the person has nothing to set:
-   [models.md](models.md#supports-and-a-brim).
+   [models.md](models.md#supports-and-a-brim). A project that they saved in OrcaSlicer before keeps its own settings, also after a
+   reload. Tell them to switch supports or the brim on there, or to open the new file as a new project.
 9. **Read what OrcaSlicer says.** `ready` opens and slices the file in the real one, in Docker and without a window. Its first
    run on a computer downloads about 500 MB, so do not skip it because of that. Without Docker, `--no-slicer` leaves
    this step out, and the files stay in `out/bitstand/`: tell the person that nobody has sliced them.

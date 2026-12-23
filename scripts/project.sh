@@ -5,7 +5,7 @@ set -euo pipefail
 usage() {
   cat <<'END'
 ./bloodcad.sh new NAME [--skill]        starts a design in NAME/ from a box with a lid. --skill also adds a skill file for agents
-./bloodcad.sh check NAME [VALUES]       builds it, checks all parts, and prints their sizes
+./bloodcad.sh check NAME [VALUES]       builds it, checks all parts, and prints their sizes and what dbg gets
 ./bloodcad.sh test NAME                 runs its tests, and shows what dbg prints in one that fails
 ./bloodcad.sh ready NAME [VALUES]       everything before a print: lint, tests, all checks, the files with pictures, and OrcaSlicer
 ./bloodcad.sh view FILE [OPTIONS]       draws a part, such as: view out/NAME/parts/lid.stl --cut z=10 -o out/lid.png
@@ -135,10 +135,17 @@ printer() { if [ -f printer.json ]; then case " $* " in *" --printer "*) ;; *) e
 check() {
   design "$@"
   shift
-  build "$name" >"$logs/build" 2>&1 || { cat "$logs/build" >&2; exit 1; }
-  local own
+  local own made=build/$name
+  # only a dev build prints what dbg gets
+  if grep -q 'dbg(' "$name"/*.blood; then
+    made=build/$name-dev
+    say "a dev build, which is slower, so that dbg prints"
+    blood_in dev build "$name.main" --dev -o "$made" >"$logs/build" 2>&1 || { cat "$logs/build" >&2; exit 1; }
+  else
+    build "$name" >"$logs/build" 2>&1 || { cat "$logs/build" >&2; exit 1; }
+  fi
   own=$(printer "$@")
-  "build/$name" check "$@" ${own:+--printer "$own"}
+  "$made" check "$@" ${own:+--printer "$own"}
 }
 
 # release runs a test up to ten times faster. dbg prints only in dev, so a failure runs there once more

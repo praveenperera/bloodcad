@@ -78,6 +78,13 @@ tells "READY: open clip/print/clip.3mf"
 tells "a note of the slicer"
 [ -s clip/print/pictures/plate-1.png ] || fail "no pictures"
 
+# dbg prints in a check, although other checks are release builds
+cp clip/main.blood "$work/main.blood"
+sed -i 's/^        let design = kit.Design.new(printer)$/        let _ = dbg(w * 1000.0)\n&/' clip/main.blood
+passes ./bloodcad.sh check clip width=77
+tells ": 77000.0"
+cp "$work/main.blood" clip/main.blood
+
 # another name for a part is refused, until somebody says that no project uses the files. A test that fails shows its value
 sed -i 's/part("bottom"/part("tray"/; s/76\.0 \* 36\.0 \* 23\.0/1.0/; s/assert (parts\[0\]\.volume/assert dbg(parts[0].volume/' clip/main.blood
 stops "NOT READY" ./bloodcad.sh ready clip
