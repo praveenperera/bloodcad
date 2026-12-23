@@ -26,4 +26,8 @@ namespace cad
     CrossesItself
     /// A repair that leaves no volume
     Nothing
+    /// A color that is not `#rgb` or `#rrggbb`, or has a share outside 0 to 1
+    BadColor
+    /// A tag without a name
+    BadTag
 }

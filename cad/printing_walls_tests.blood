@@ -39,7 +39,7 @@ test "pins, holes and tapers have a thickness too" {
 }
 
 test "a surface that passes through itself is found, one that touches itself is not" {
-    // two boxes in one mesh, which `Mesh.to_solid` accepts because each is closed
+    // two boxes in one mesh, each of which is closed
     for shift in [1.0f64, 2.0, 3.0] {
         let a = cube(2.0, 0.0, 0.0, 0.0)?
         let b = cube(2.0, shift, 0.3, 0.2)?
@@ -47,14 +47,14 @@ test "a surface that passes through itself is found, one that touches itself is 
         for p in b.points() { points.push(p) }
         let corners = a.corners().to_vec()
         for c in b.corners() { corners.push(c + a.points().len()) }
-        let both = Mesh.new(move points, move corners)?.to_solid()?
+        let both = Solid.from_triangles(move points, move corners)?
         assert (both.self_crossing() is .Some(_)) == (shift < 2.0)
     }
     assert torus(10.0, 3.0)?.self_crossing() is .None
     // a spindle torus would cross itself, so squeeze a box through its own wall instead
     let s = cut(cube(6.0, 0.0, 0.0, 0.0)?, cube(4.0, 0.0, 0.0, 0.0)?)?
     let points = [if p.x > 2.5 { v3(1.0, p.y, p.z) } else { p } for p in s.points()]
-    let pushed = Mesh.new(move points, s.corners().to_vec())?.to_solid()?
+    let pushed = Solid.from_triangles(move points, s.corners().to_vec())?
     let .Some(at) = pushed.self_crossing() else { assert false; return }
     assert near(at.x, 1.0, 1.0)
 }

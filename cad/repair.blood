@@ -491,10 +491,13 @@ fn Solid.with_bodies_joined(move s: Solid, mut report: RepairReport) -> Solid fa
     // a Boolean cannot mend a body that is broken itself
     for b in bodies { if b.self_crossing() is .Some(_) { fail .CrossesItself } }
     let all = bodies[0].clone()
-    for i in 1..bodies.len() { 
-        let Ok(both) = try union(all, bodies[i]) else { fail .Nothing }
-        all = both
-     }
+    for i in 1..bodies.len() {
+        let next = try union(all, bodies[i])
+        match move next {
+            .Ok(both) => { all = both }
+            .Err(e) => { if e == .Nothing { fail .Nothing } else { fail .CrossesItself } }
+        }
+    }
     report.joined += bodies.len() - all.bodies().len()
     all
 }

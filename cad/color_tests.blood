@@ -1,0 +1,117 @@
+namespace cad
+
+const RED: Color = Color { red: 255, green: 0, blue: 0 }
+const BLUE: Color = Color { red: 0, green: 0, blue: 255 }
+const GREEN: Color = Color { red: 0, green: 128, blue: 0 }
+
+/// The area that shows a color
+fn Painted.area_in(p: Painted, color: Option<Color>) -> f64 {
+    let sum: f64 = 0.0
+    let shown = p.triangle_colors()
+    for t in 0..shown.len() { if shown[t] == color { sum += p.solid.normal(t).len() / 2.0 } }
+    sum
+}
+
+fn facing(s: Solid, d: Direction) -> ChosenFaces fails { InspectError } {
+    s.topology()?.find_face(face_finder().facing(d))?.chosen()
+}
+
+test "colors are read and written as hex" {
+    assert Color.hex("#ff8000")? == Color { red: 255, green: 128, blue: 0 } && Color.hex("#F80")? == Color { red: 255, green: 136, blue: 0 }
+    assert Color.hex("#0a0B0c")?.to_hex() == "#0A0B0C" && Color.shares(1.0, 0.5, 0.0)?.to_hex() == "#FF8000"
+    for bad in ["", "ff8000", "#ff80", "#gg0000", "#ff800", "#ff80000"] { assert (try Color.hex(bad)).err() == .Some(InspectError.BadColor) }
+    assert (try Color.shares(1.1, 0.0, 0.0)).err() == .Some(InspectError.BadColor)
+    assert (try Color.shares(std.f64.NAN, 0.0, 0.0)).err() == .Some(InspectError.BadColor)
+}
+
+test "a move and a mirror keep colors and tags on their faces" {
+    let s = box(2.0, 3.0, 4.0)?
+    let p = s.painted().with_color(BLUE).with_face_color(facing(s, Z_AXIS)?, RED)?.with_tag(facing(s, X_AXIS)?, "side")?
+    assert near(p.area_in(.Some(RED)), 6.0, 1e-12) && near(p.area_in(.Some(BLUE)), 46.0, 1e-12)
+    let flipped = p.moved(Affine.mirror(Plane.named(.Xy)?).then(Affine.shift(v3(9.0, 0.0, 0.0))))?
+    let t = flipped.solid().topology()?
+    let bottom = t.find_face(face_finder().facing(Z_AXIS.reversed()))?
+    assert flipped.face_color(bottom)? == .Some(RED) && near(bottom.center().z, -4.0, 1e-12)
+    assert flipped.face_color(t.find_face(face_finder().facing(Z_AXIS))?)? == .None && flipped.color() == .Some(BLUE)
+    assert flipped.faces_tagged("side")?.triangles_on(flipped.solid())?.len() == 2
+    assert flipped.face_tags(t.find_face(face_finder().facing(X_AXIS))?)? == ["side"]
+    // the old value stays as it was
+    assert s.painted().area_in(.None) == s.area() && near(p.solid().bounds().high.z, 4.0, 1e-12)
+}
+
+test "a drilled hole shows the color of the drill" {
+    let plate = centered(20.0, 20.0, 5.0)?
+    let drill = cylinder(3.0, 10.0, .{ centered: true })?
+    let wall = cut(plate, drill)?.topology()?.find_face(face_finder().cylinder())?.area()
+    let red = plate.painted().with_color(RED)
+    let colored = red.cut(drill.painted().with_color(GREEN))?
+    assert sound(colored.solid()) && near(colored.area_in(.Some(GREEN)), wall, 1e-9)
+    assert near(colored.area_in(.Some(RED)), colored.solid().area() - wall, 1e-9)
+    // a drill without a color leaves the color of the part
+    let plain = red.cut(drill.painted())?
+    assert near(plain.area_in(.Some(RED)), plain.solid().area(), 1e-9)
+    // tagged on the drill, found on the part
+    let tagged = red.cut(drill.painted().with_tag(facing(drill, Z_AXIS)?, "tip")?
+        .with_tag(drill.topology()?.find_face(face_finder().cylinder())?.chosen(), "bore")?)?
+    assert tagged.solid().topology()?.find_face(face_finder().cylinder())?.triangles().to_vec() == tagged.faces_tagged("bore")?.triangles_on(tagged.solid())?.to_vec()
+    assert (try tagged.faces_tagged("tip")).err() == .Some(InspectError.NotFound)
+}
+
+test "flush parts keep the border between their colors" {
+    // three blocks side by side, so all long sides lie in one plane
+    for turn in [Affine.identity(), Affine.turn(31.0, Axis { direction: Direction.new(v3(1.0, 1.0, 2.0))? })] {
+        let a = box(10.0, 8.0, 2.0)?.painted().with_color(RED)
+        let b = box(5.0, 8.0, 2.0, .Corner(v3(10.0, 0.0, 0.0)))?.painted().with_color(BLUE)
+        let c = box(0.4, 8.0, 2.0, .Corner(v3(15.0, 0.0, 0.0)))?.painted()
+        let all = a.moved(turn)?.union(b.moved(turn)?)?.union(c.moved(turn)?)?
+        assert sound(all.solid()) && near(all.solid().volume(), 15.4 * 16.0, 1e-6) && all.solid().self_crossing() is .None
+        assert near(all.area_in(.Some(BLUE)), 5.0 * 20.0, 1e-5)
+        // the last part has no color and shows that of the whole
+        assert near(all.area_in(.Some(RED)), 10.0 * 20.0 + 16.0 + 0.4 * 20.0 + 16.0, 1e-5)
+        let t = all.solid().topology()?
+        assert t.faces().len() == 6
+        let top = t.find_face(face_finder().facing(Direction.new(turn.vector(v3(0.0, 0.0, 1.0)))?, 0.01))?
+        assert (try all.face_color(top)).err() == .Some(InspectError.Several)
+    }
+    // where flush faces lie on each other, the first part shows
+    let low = box(4.0, 4.0, 2.0)?.painted().with_color(RED)
+    let high = box(2.0, 2.0, 2.0)?.painted().with_color(BLUE)
+    let both = low.union(high)?
+    assert both.area_in(.Some(BLUE)) == 0.0 && near(both.area_in(.Some(RED)), 64.0, 1e-9)
+    let common = low.intersect(high)?
+    assert near(common.area_in(.Some(RED)), 16.0, 1e-9) && near(common.area_in(.Some(BLUE)), 8.0, 1e-9)
+}
+
+test "colors on a rounded part survive a hard cut" {
+    let ball = sphere(8.0)?
+    let slot = box(20.0, 1.0, 20.0, .Center(v3(0.0, 0.0, 6.0)))?
+    let p = ball.painted().with_color(RED).cut(slot.painted().with_color(GREEN))?
+    assert sound(p.solid()) && near(p.solid().volume(), cut(ball, slot)?.volume(), 1e-3)
+    // what is green lies on the slot, what is red on the ball
+    let shown = p.triangle_colors()
+    let on_ball = DistanceQuery.new(ball)
+    for t in 0..shown.len() {
+        let m = p.solid().corner(3 * t).plus(p.solid().corner(3 * t + 1)).plus(p.solid().corner(3 * t + 2)).times(1.0 / 3.0)
+        let off = on_ball.nearest(m)?.minus(m).len()
+        if shown[t] == .Some(RED) { assert off < 1e-4 }
+        if shown[t] == .Some(GREEN) { assert near(m.y.abs(), 0.5, 1e-4) || near(m.z, -4.0, 1e-4) }
+    }
+}
+
+test "tags carry notes, and wrong input is refused" {
+    let s = box(2.0, 3.0, 4.0)?
+    let top = facing(s, Z_AXIS)?
+    let p = s.painted().with_tag(top, "lid")?.with_tag(top, "a")?.with_tag(top, "lid")?.with_tag_note("lid", "material", "PLA")?
+    assert p.face_tags(s.topology()?.find_face(face_finder().facing(Z_AXIS))?)? == ["a", "lid"]
+    assert p.with_tag_note("lid", "material", "TPU")?.tag_note("lid", "material") == .Some("TPU") && p.tag_note("lid", "material") == .Some("PLA")
+    assert p.tag_note("lid", "weight") is .None
+    // the first part decides on a note that both have
+    let other = box(1.0, 1.0, 9.0)?.painted().with_tag_note("lid", "material", "TPU")?.with_tag_note("rod", "size", "9")?
+    let both = p.union(other)?
+    assert both.tag_note("lid", "material") == .Some("PLA") && both.tag_note("rod", "size") == .Some("9")
+    let far = box(2.0, 3.0, 4.5)?
+    assert (try far.painted().with_face_color(top, RED)).err() == .Some(InspectError.Foreign)
+    assert (try p.with_tag(top, "")).err() == .Some(InspectError.BadTag)
+    assert (try p.faces_colored(RED)).err() == .Some(InspectError.NotFound)
+    assert (try p.cut(centered(50.0, 50.0, 50.0)?.painted())).err() == .Some(ShapeError.Nothing)
+}

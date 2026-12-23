@@ -1,0 +1,203 @@
+namespace cad
+
+/// A color as screens and 3MF files take it, with 0 to 255 per part
+@derive(Copy, Eq, std.Show) pub struct Color { pub red: u8, pub green: u8, pub blue: u8 }
+
+/// Reads `#rgb` or `#rrggbb`, in capital or small letters. Everything else fails with `BadColor`
+pub fn Color.hex(text: str) -> Color fails { InspectError } {
+    let bytes = std.bytes.of_str(text)
+    if bytes.len() != 4 && bytes.len() != 7 { fail .BadColor }
+    if bytes[0] != 35 { fail .BadColor }
+    let digits: Vec<u8> = []
+    for i in 1..bytes.len() {
+        let b = bytes[i]
+        let d = if b >= 48 && b <= 57 { b - 48 } else if b >= 97 && b <= 102 { b - 87 } else if b >= 65 && b <= 70 { b - 55 }
+            else { fail .BadColor }
+        digits.push(d)
+        // a single digit stands for two equal ones
+        if bytes.len() == 4 { digits.push(d) }
+    }
+    Color { red: digits[0] * 16 + digits[1], green: digits[2] * 16 + digits[3], blue: digits[4] * 16 + digits[5] }
+}
+
+/// Takes the share of each part from 0 to 1, as brepjs does
+pub fn Color.shares(red: f64, green: f64, blue: f64) -> Color fails { InspectError } {
+    for x in [red, green, blue] { if !(x >= 0.0 && x <= 1.0) { fail .BadColor } }
+    Color { red: (red * 255.0).round().to_u8(), green: (green * 255.0).round().to_u8(), blue: (blue * 255.0).round().to_u8() }
+}
+
+/// The color as `#rrggbb` in capital letters
+pub fn Color.to_hex(c: Color) -> str {
+    let digits = "0123456789ABCDEF"
+    let out = "#"
+    for x in [c.red, c.green, c.blue] {
+        let high = (x / 16).to_u64()
+        let low = (x % 16).to_u64()
+        out.push(digits[high..(high + 1)])
+        out.push(digits[low..(low + 1)])
+    }
+    out
+}
+
+/// What a face carries. Tags stand in alphabetical order, each once
+struct Paint { color: Option<Color>, tags: Vec<str> }
+
+/// A note on a tag, such as `("material", "TPU")`
+struct TagNote { tag: str, key: str, value: str }
+
+/// A solid with a color of its own, and colors and tags on its faces
+///
+/// Moves and Booleans carry colors and tags along. Every change gives a new value and leaves the old one
+/// as it was. `triangle_colors` gives one color per triangle for a file writer
+pub struct Painted { priv solid: Solid, priv base: Option<Color>, priv paints: Vec<Paint>, priv paint_of: Vec<u64>,
+    priv notes: Vec<TagNote> }
+
+/// Prepares a solid for colors and tags
+pub fn Solid.painted(s: Solid) -> Painted {
+    Painted { solid: s.clone(), base: .None, paints: [Paint { color: .None, tags: [] }], paint_of: Vec.filled(s.triangle_count(), 0u64), notes: [] }
+}
+
+/// The solid without its colors
+pub fn Painted.solid(p: Painted) -> Solid { p.solid.clone() }
+/// The color of the whole solid, if it has one. brepjs calls this `getShapeColor`
+pub fn Painted.color(p: Painted) -> Option<Color> { p.base }
+
+/// Colors the whole solid. Faces with a color of their own keep it. brepjs calls this `colorShape`
+pub fn Painted.with_color(p: Painted, color: Color) -> Painted { Painted { base: .Some(color), ..p.clone() } }
+
+/// Colors some faces. brepjs calls this `colorFaces`
+pub fn Painted.with_face_color(p: Painted, faces: ChosenFaces, color: Color) -> Painted fails { InspectError } {
+    p.changed(faces, { x => Paint { color: .Some(color), tags: x.tags.clone() } })?
+}
+
+/// Names some faces. A face can have several tags. brepjs calls this `tagFaces`
+pub fn Painted.with_tag(p: Painted, faces: ChosenFaces, tag: str) -> Painted fails { InspectError } {
+    if tag.len() == 0 { fail .BadTag }
+    p.changed(faces, { x =>
+        let tags = x.tags.clone()
+        if !tags.contains(tag) { tags.push(tag.clone()) }
+        tags.sort()
+        Paint { color: x.color, tags }
+    })?
+}
+
+/// Gives the chosen triangles the paint that `change` makes of their present one
+fn Painted.changed(p: Painted, faces: ChosenFaces, change: (Paint) -> Paint) -> Painted fails { InspectError } {
+    let Ok(triangles) = try faces.triangles_on(p.solid) else { fail .Foreign }
+    let q = p.clone()
+    let fresh: Map<u64, u64> = Map.new()
+    for t in triangles {
+        let old = p.paint_of[t]
+        let id = fresh.lookup(old) ?? p.paints.len()
+        if !fresh.contains(old) {
+            id = q.paint_id(change(p.paints[old]))
+            fresh.insert(old, id)
+        }
+        q.paint_of[t] = id
+    }
+    q
+}
+
+/// The number of a paint, which is added if it is new
+fn Painted.paint_id(mut p: Painted, move paint: Paint) -> u64 {
+    for i in 0..p.paints.len() { if p.paints[i].color == paint.color && p.paints[i].tags == paint.tags { return i } }
+    p.paints.push(paint)
+    p.paints.len() - 1
+}
+
+/// The color that each triangle shows: its own, or that of the whole solid
+pub fn Painted.triangle_colors(p: Painted) -> Vec<Option<Color>> { [p.shown(i) for i in p.paint_of] }
+
+fn Painted.shown(p: Painted, paint: u64) -> Option<Color> { if p.paints[paint].color is .Some(c) { .Some(c) } else { p.base } }
+
+/// The color of a face's own, if it has one. brepjs calls this `getFaceColor`
+///
+/// Fails with `Several` when the face has more than one, as after joining two parts with flush faces
+pub fn Painted.face_color(p: Painted, face: Face) -> Option<Color> fails { InspectError } {
+    let Ok(triangles) = try face.chosen().triangles_on(p.solid) else { fail .Foreign }
+    let first = p.paints[p.paint_of[triangles[0]]].color
+    for t in triangles { if p.paints[p.paint_of[t]].color != first { fail .Several } }
+    first
+}
+
+/// The tags that the whole face has, in alphabetical order. brepjs calls this `getFaceTags`
+pub fn Painted.face_tags(p: Painted, face: Face) -> Vec<str> fails { InspectError } {
+    let Ok(triangles) = try face.chosen().triangles_on(p.solid) else { fail .Foreign }
+    let common = p.paints[p.paint_of[triangles[0]]].tags.clone()
+    for t in triangles { common.retain { tag => p.paints[p.paint_of[t]].tags.contains(tag) } }
+    common
+}
+
+/// The faces with a tag. Fails with `NotFound` when there are none. brepjs calls this `findFacesByTag`
+pub fn Painted.faces_tagged(p: Painted, tag: str) -> ChosenFaces fails { InspectError } {
+    let triangles = [t for t in 0..p.paint_of.len() if p.paints[p.paint_of[t]].tags.contains(tag)]
+    let Ok(chosen) = try p.solid.choose_faces(triangles) else { fail .NotFound }
+    chosen
+}
+
+/// The faces that show a color. Fails with `NotFound` when there are none
+pub fn Painted.faces_colored(p: Painted, color: Color) -> ChosenFaces fails { InspectError } {
+    let triangles = [t for t in 0..p.paint_of.len() if p.shown(p.paint_of[t]) == .Some(color)]
+    let Ok(chosen) = try p.solid.choose_faces(triangles) else { fail .NotFound }
+    chosen
+}
+
+/// Adds a note to a tag, or replaces the note with the same key. brepjs calls this `setTagMetadata`
+pub fn Painted.with_tag_note(p: Painted, tag: str, key: str, value: str) -> Painted fails { InspectError } {
+    if tag.len() == 0 || key.len() == 0 { fail .BadTag }
+    let q = p.clone()
+    q.notes.retain { n => n.tag != tag || n.key != key }
+    q.notes.push(TagNote { tag: tag.clone(), key: key.clone(), value: value.clone() })
+    q
+}
+
+/// The note of a tag under a key. brepjs calls this `getTagMetadata`
+pub fn Painted.tag_note(p: Painted, tag: str, key: str) -> Option<str> {
+    for n in p.notes { if n.tag == tag && n.key == key { return .Some(n.value.clone()) } }
+    .None
+}
+
+/// Moves, turns, mirrors or stretches the solid with its colors and tags
+pub fn Painted.moved(p: Painted, m: Affine) -> Painted fails { ShapeError } {
+    // a transform keeps the numbers of the triangles, even a mirror
+    Painted { solid: p.solid.moved(m)?, ..p.clone() }
+}
+
+/// Material in either solid. Every face keeps the color it showed and its tags
+///
+/// Where flush faces of both lie on each other, the common part looks like the first solid. The border
+/// between two colors or tags stays in place inside a flat face
+pub fn Painted.union(p: Painted, q: Painted) -> Painted fails { ShapeError } { p.combined(q, .Union)? }
+/// Material in the first solid and not in `tool`. The new faces look like the tool
+///
+/// Where the tool has no color, they take the color of the whole solid
+pub fn Painted.cut(p: Painted, tool: Painted) -> Painted fails { ShapeError } { p.combined(tool, .Cut)? }
+/// Material in both. Flush faces look like the first solid, as in `union`
+pub fn Painted.intersect(p: Painted, q: Painted) -> Painted fails { ShapeError } { p.combined(q, .Intersect)? }
+
+fn Painted.combined(p: Painted, q: Painted, op: Operation) -> Painted fails { ShapeError } {
+    let out = Painted {
+        solid: p.solid.clone(), base: if p.base is .Some(c) { .Some(c) } else { q.base }, paints: p.paints.clone(),
+        paint_of: [], notes: p.notes.clone(),
+    }
+    // the second solid may show its color only through its base, which the result does not have
+    let fresh: Vec<u64> = []
+    for i in 0..q.paints.len() {
+        let shown = q.shown(i)
+        let own = if shown == out.base { q.paints[i].color } else { shown }
+        fresh.push(out.paint_id(Paint { color: own, tags: q.paints[i].tags.clone() }))
+    }
+    for n in q.notes {
+        // the first solid has the last word on a note that both have
+        let known = out.notes.any { m => m.tag == n.tag && m.key == n.key }
+        if !known {
+            out.notes.push(TagNote { tag: n.tag.clone(), key: n.key.clone(), value: n.value.clone() })
+        }
+    }
+    let marks = [fresh[i] for i in q.paint_of]
+    let joined = combine_marked(p.solid, q.solid, op, p.paint_of, marks)?
+    let Marked { solid, marks } = move joined
+    out.solid = solid
+    out.paint_of = marks
+    out
+}
