@@ -49,6 +49,13 @@ A `cad.Solid` is always closed. A step that cannot give one fails with a kind of
 error, such as `EdgeTooLarge` for a chamfer that does not fit. Whether triangles
 pass through each other is not proven, so check the file as shown below.
 
+## Print
+
+The package `print` writes named parts as 3MF files: one project with every plate
+for OrcaSlicer, and one file per plate for any slicer. It takes parts from Blood
+code, or from a folder that another program wrote, and never replaces a file that
+you changed. See [docs/printing.md](docs/printing.md).
+
 ## Build
 
 You need Blood 0.0.19 and the LLD linker. The scripts take LLD from Rust if

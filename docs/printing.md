@@ -1,0 +1,139 @@
+# Printable files
+
+The package `print` turns named parts into 3MF files for OrcaSlicer and other
+slicers. It is written in Blood alone and does not depend on `cad`, so any
+program that makes meshes can use it, from Blood or through a folder of files.
+
+## The files
+
+A project with the id `box` and two plates gives:
+
+| File | Contents |
+| --- | --- |
+| `box.3mf` | Every plate, for OrcaSlicer. Open this one first |
+| `plate-1.3mf`, `plate-2.3mf` | One plate each, for any slicer and any bed |
+| `assembly.3mf` | The finished object, to look at the fit |
+
+Each part is an object of its own, named by its id, so you can turn it, support
+it and give it its own walls. Units are millimeters.
+
+OrcaSlicer opens `box.3mf` as a new project, and the file asks it to change no
+printer, filament or process setting. Slice it there and save it under a name of
+your own.
+
+OrcaSlicer spaces plates by the width of its own bed. `box.3mf` therefore fits
+printers whose bed has the size given in the project. For any other bed, use the
+files with one plate.
+
+This was checked with OrcaSlicer 2.5.4.
+
+## From Blood
+
+```blood
+namespace my_parts
+
+/// A block that stands on z = 0, around the middle of the plate
+fn block(width: f64, depth: f64, height: f64) -> print.Mesh fails { print.Error } {
+    let (x, y) = (width / 2.0, depth / 2.0)
+    let points: Vec<print.Point> = []
+    for z in [0.0f64, height] {
+        for (px, py) in [(-x, -y), (x, -y), (x, y), (-x, y)] { points.push(print.Point { x: px, y: py, z }) }
+    }
+    // counterclockwise seen from outside
+    let triangles: [[u32; 3]; 12] = [
+        [0, 2, 1], [0, 3, 2], [4, 5, 6], [4, 6, 7], [0, 1, 5], [0, 5, 4],
+        [1, 2, 6], [1, 6, 5], [2, 3, 7], [2, 7, 6], [3, 0, 4], [3, 4, 7],
+    ]
+    print.Mesh.new(points, triangles)?
+}
+
+fn write(folder: str, width: f64) needs { std.sys.Fs } fails { print.Error } {
+    let base = print.Part.new(print.PartId.new("base")?, block(width, 40.0, 10.0)?, print.STILL, print.STILL)?
+    let lid = print.Part.new(
+        print.PartId.new("lid")?, block(width, 40.0, 4.0)?,
+        print.Pose.turned_z(90.0)?, print.Pose.moved(0.0, 0.0, 10.0)?,
+    )?
+    let plates: Vec<print.Plate> = [print.Plate.new("base", [base])?, print.Plate.new("lid", [lid])?]
+    let project = print.Project.new("box", print.Bed.new(256.0, 256.0)?, plates)?
+    let _ = print.save(folder, project.threemf_files()?)?
+}
+```
+
+`print/example/` is the same program with a command line. In a workspace of your
+own, depend on `print` by path and run `blood pkg lock` once, since `print` uses
+Blood's `zip` package.
+
+- A `Mesh` is closed, faces outward and has no flat triangles, or it is refused.
+  It lies the way it prints, with its underside at z = 0.
+- `Part.new` takes two places. The first puts the part on its plate, where
+  x = y = 0 is the middle of the bed. It may turn around z and move sideways. The
+  second puts the part in the finished object. A `Pose` only turns and moves.
+- `Project.new` refuses an id that is used twice and a part that hangs over the
+  bed. It does not look for parts that overlap on a plate.
+- A `print.Error` has a `kind` to match on, the part or file as its `subject`,
+  and a `reason`.
+
+## From another program
+
+Write a folder with `parts.json` and one binary STL file per part:
+
+```json
+{
+  "format": "printable-parts",
+  "version": 1,
+  "unit": "mm",
+  "model": "box",
+  "bed_mm": { "width": 256, "depth": 256 },
+  "parts": [
+    {
+      "id": "lid",
+      "mesh": "parts/lid.stl",
+      "sha256": "<64 lowercase hex digits of the STL file>",
+      "print_transform": [0, 1, 0, -1, 0, 0, 0, 0, 1, 0, 0, 0],
+      "assembly_transform": [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 10]
+    }
+  ],
+  "plates": [{ "number": 1, "name": "lid", "parts": ["lid"] }]
+}
+```
+
+Then pack it:
+
+```sh
+. scripts/env.sh
+blood build pack.main --dev -o build/pack
+build/pack my-parts/parts.json out/box
+```
+
+- `model` names the file with all plates, and may be left out. Without it the
+  file is `project.3mf`.
+- `id` and `model` have up to 64 lowercase letters, digits and single dashes, and
+  start with a letter.
+- `mesh` is a path inside the folder. A wrong `sha256` is refused, since it means
+  that a run was cut short, so write `parts.json` last.
+- A transform is the 12 numbers of a 3MF transform: where the x, y and z
+  directions go, and then the move.
+- `plates` alone says where a part is. Plates count from 1, and each part is on
+  exactly one.
+- Other fields are skipped. Sizes and volumes are measured from the mesh.
+
+One project may have 36 plates, 1,000 parts and 5,000,000 triangles, with
+2,000,000 in one part. `Project.parts_files` writes such a folder from Blood, and
+`print.read_project` reads one.
+
+## Revisions
+
+Run the program again after a change and it replaces its files. File names, part
+ids and the order of parts stay the same as long as you keep them.
+
+To bring a new version into a project that you saved in OrcaSlicer, use "Reload
+from disk". The settings of each part stay, but painted supports and seams are
+lost. OrcaSlicer remembers a part by the name of its file and its place in the
+list, so add a new part to the end of the last plate. Keep the origin of a mesh in
+the same place on the part.
+
+`save` never replaces work that is not its own. It keeps the hashes of what it
+wrote in `.print-files.json`. If one of the files has changed since, or if
+something else wrote it, `save` refuses and leaves the whole folder as it was. If
+writing fails halfway, it puts the old files back. Files that a new version no
+longer has stay in the folder, and `save` lists them.
