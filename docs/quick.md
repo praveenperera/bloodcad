@@ -18,7 +18,7 @@ In your own folder, [once set up](start.md#start), with your program in `mypart/
 ```
 ./bloodcad.sh new mypart             # a starter to replace
 ./bloodcad.sh check mypart width=90  # sizes, volume, thinnest wall, faults
-./bloodcad.sh ready mypart  # also tests and slices. Open mypart/print/mypart.3mf
+./bloodcad.sh ready mypart  # tests, slices. Open mypart/print/mypart.3mf
 ```
 
 In a clone, [once set up](start.md#set-up):
@@ -28,8 +28,8 @@ In a clone, [once set up](start.md#set-up):
 mkdir -p build models/mypart
 sed 's/sensorbox/mypart/g' models/sensorbox/package.blood > models/mypart/package.blood
 # write models/mypart/main.blood, like the one below
-blood build mypart.main --dev -o build/mypart
-build/mypart check      # add width=90 for another size
+blood build mypart.main --release -o build/mypart
+build/mypart check  # or: check width=90
 build/mypart export width=90 --out out/mypart
 ```
 
@@ -124,12 +124,12 @@ test "the box has its holes" {
 }
 ```
 
-`namespace`, `id` and `folder` have the name of the folder. Leave out `folder`, `font` and `kit.files_of` in a model without a
+`namespace`, `id` and `folder` have the name of the folder. Leave out `folder`, `font` and `kit.files_of` in a model with no
 font: its test calls `kit.make<Sizes>([])?`.
 
 ## Compare the files with the request
 
-Each number of the request is a line, so write no program for it:
+Each number of the request is a line. Write no program for it:
 
 ```sh
 blood build check.main --release -o build/check
@@ -144,7 +144,7 @@ build/check facts out/mypart facts.txt  # or mypart/print
 ```
 
 Other lines are `volume`, `wall`, `face`, `edge round`, `thread`, `teeth`, `gap A B 0.2` and `free`: `scripts/guide.sh 'facts hole'`.
-In `build`, `let _ = dbg(body.volume())` prints at each `check`, by hand only with `--dev`. For parts that fit,
+In `build`, `let _ = dbg(body.volume())` prints at each `check`, by hand only with `--dev`. For several, `dbg("$a $b")`. For parts that fit,
 `design.clearance(base, lid, .Sliding)?` checks the gap. Run tests once, at the end: `blood test models/mypart`.
 
 ## Traps

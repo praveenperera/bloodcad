@@ -20,7 +20,7 @@
 | Measuring a bend, a thread or a groove, or a curved surface against a formula | [recipes.md](recipes.md#measure-along-a-bend), [recipes.md](recipes.md#compare-a-curved-surface-with-its-true-shape) |
 | Overhangs, bridges, edges in the air | [recipes.md](recipes.md#is-this-overhang-fine) |
 | Tests, and sizes that have to be refused | [models.md](models.md#test) |
-| Hinges, chains and gears that print linked in one piece | [models.md](models.md#parts-that-print-linked-in-one-piece) |
+| Hinges, chains and gears that print in place, linked in one piece, also as separate files | [models.md](models.md#parts-that-print-linked-in-one-piece) |
 | Fits, holes and the bed of the person's own printer | [printers.md](printers.md) |
 | A part larger than the bed, in pieces | [models.md](models.md#parts-larger-than-the-bed), `models/channel/` |
 | Anything that turns, folds or slides: hinges, cranks, drawers, knobs, lids that swing. Describe how it moves, since parts that fit in the model can still jam | [models.md](models.md#parts-that-move), `models/crank/` |

@@ -568,7 +568,9 @@ let _ = design.part("spinner", spinner()?, .{ bodies: 2, body_gap: .Gap(0.3) })?
 - For bodies that move against each other, a [movement](#parts-that-move) with `.{ gap: 0.3 }` checks the gap along the full travel
 - Leave 0.3 to 0.5 mm. Horizontal faces need more than vertical ones, since the first line above a gap sags into it
 - Every body must start on the bed, or on a support you can still reach
-- `export` writes them as one file, `parts/spinner.stl`, and they keep their relative positions in the slicer. `parts.json` lists
+- For a file of each body, name the bodies: `design.part_of_bodies("spinner", [kit.Body.new("pin", pin), kit.Body.new("wheel", wheel)], .{ bodies: 2, body_gap: .Gap(0.3) })?`.
+  `assembled/spinner.pin.stl` and `assembled/spinner.wheel.stl` then share the origin of the finished object, and the checks and the 3MF file stay the same
+- With `design.part`, `export` writes them as one file, `parts/spinner.stl`, and they keep their relative positions in the slicer. `parts.json` lists
   `"pieces": 2` for it, so `check parts` refuses a file with [a different count](printing.md#check-a-folder)
 
 To check an exact gap between two bodies, identify each with a point well inside it, in its assembled position:

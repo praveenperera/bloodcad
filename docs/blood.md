@@ -25,7 +25,7 @@ What tripped up people writing their first parts in Blood 0.0.19. `blood guide l
 | `use of moved value` | A solid passed into a list or a consuming call is moved. Pass a clone instead: `cad.cut_all(block, [first.clone(), second])` |
 | `... is not bound` | There is no such name here. A name that `is .Some(wall)` gives lives only in that expression. For later lines, write `let .Some(wall) = part.thinnest_wall()? else { return }` |
 | A value is gone after `dbg` | `dbg` moves lists and structs and returns them: `let parts = dbg(parts)`. Numbers are copied |
-| `no impl of std.Show` from `dbg` | `Solid`, `Mesh` and other whole shapes cannot be shown, nor can results that hold one. Print a field: `dbg(repaired.report)` |
+| `no impl of std.Show` from `dbg` | `Solid`, `Mesh` and other whole shapes cannot be shown, nor can results that hold one. Print a field: `dbg(repaired.report)`. A list written in place cannot either, and `@derive` does not help there. Put the values into a string: `dbg("$a $b")` |
 | `rejected view_escapes` | A temporary value in the middle of a chain is dropped at its end. Bind it first: `let made = kit.make<Sizes>([])?`, then `made.checks()` |
 | `a place this arm binds is used as a value but never raised` | `catch { e => ... }` works only when the step fails with one error type. For several, match them by type as `soft_box` in [working.md](working.md#what-costs-the-most-tries) does |
 | `no method ... on cad.Solid` | `scripts/guide.sh cad.Solid` lists the methods that exist. You cannot add one: methods can only be added in the type's own package. Write a free function: `fn hollowed(part: cad.Solid)` |

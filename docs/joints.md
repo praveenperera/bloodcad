@@ -371,6 +371,7 @@ For a flat cut through a thick part, with pins, see `design.split` in [models.md
 - Only glue or screws hold the pieces of `split_lap` together
 - A `snap_tongue` prints upright, with its layers across it, and breaks more easily than a `snap_fit` that lies on its side.
   Give it less strain than the data sheet allows
+- No joint here is a latch for a hinged lid that is opened often. On a lid that prints flat, a `snap_tongue` stands up, with its layers across the bend
 - Nothing constrains a `snap_fit` along its width; use two, or add a guide
 - Only friction keeps a `bolt_latch` closed, or a `bayonet` or `screw_lid` locked
 - `screw_lid` chooses its own thread profile and lid dimensions. When a request specifies them, build both
