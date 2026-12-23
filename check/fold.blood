@@ -5,7 +5,8 @@ enum Contact {
     Apart
     /// They fold together at an edge that they share, or have the same three corners
     Fold
-    /// One of two such triangles is so low that rounding may have turned it, so the fold needs a second sign
+    /// One of two such triangles is so low that rounding may have turned it, or that it is within the limit of the other
+    /// though the edge is open. So the fold needs a second sign
     Turned(Spot)
     /// They share no edge, and the smaller lies on the larger as a whole
     Flat(Spot)
@@ -293,7 +294,7 @@ fn Triangle.contact(a: Triangle, b: Triangle, deep: f64) -> Contact {
     let has_way = a.height() > 1.5 * deep && b.height() > 1.5 * deep
     let patch = if is_opposite { Spot.of(on.shade(other, up, deep), deep) } else { Spot.of([], deep) }
     // neighbors that lie on each other may face each other at any angle, since one of them may be tiny
-    if shared == 2 && farthest <= deep { return if has_way { .Fold } else { .Turned(patch) } }
+    if shared == 2 && farthest <= deep { return if a.height() > WIDE && b.height() > WIDE { .Fold } else { .Turned(patch) } }
     if !is_opposite { .Apart } else if farthest <= deep && has_way { .Flat(patch) } else { .Close(patch) }
 }
 
