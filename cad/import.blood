@@ -8,7 +8,7 @@ namespace cad
     TooMany { most: u64 }
     /// Elements or components inside each other beyond this depth
     TooDeep { most: u64 }
-    /// A binary STL file whose size does not match its number of triangles
+    /// A file whose size does not match what it says about it, such as a binary STL or GLB file that was cut short
     WrongLength { wanted: u64, found: u64 }
     /// The file ends in the middle of something
     Truncated { line: u64 }
@@ -24,9 +24,18 @@ namespace cad
     Cycle
     /// A damaged archive, or one with doubled or unsafe file names
     BadArchive
+    /// Triangles that a GLB file holds packed by Draco or meshopt. Save it without compression
+    Compressed
+    /// Triangles of a GLB file that lie outside its binary part, such as in a file beside it
+    OtherFile
+    /// An entry of a GLB file that is damaged or does not fit the rest of the file. Entries count from 0
+    BadEntry { list: GlbList, index: u64 }
+    /// A place in the scene of a GLB file whose mesh gets its form from a skeleton or a blend of shapes. Save it
+    /// in that form, without the skeleton
+    Posed { node: u64 }
     /// Nothing in the file is a shape that the reader knows
     Empty
-    /// Geometry that would be lost, such as a 3MF extension or a DXF entity that leaves its plane
+    /// Geometry that would be lost, such as an unknown extension of 3MF or GLB, or a DXF entity that leaves its plane
     Unsupported { line: u64 }
     /// Outlines that cross or touch each other
     OutlinesMeet
@@ -37,6 +46,9 @@ namespace cad
     /// Triangles or curves that the core refuses
     Shape(ShapeError)
 }
+
+/// The lists of a GLB file
+@derive(Copy, Eq, std.Show) pub enum GlbList { Scene, Node, Mesh, Accessor, View, Buffer, Material }
 
 /// The unit of the numbers in a file
 @derive(Copy, Eq, std.Show) pub enum FileUnit { Micron, Millimeter, Centimeter, Inch, Foot, Meter }

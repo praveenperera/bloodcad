@@ -350,11 +350,14 @@ In a model of `kit`, a [movement](models.md#parts-that-move) does all this with 
 
 A pair of round parts with a small gap all around takes longest: a pin that turns
 by 90 degrees in its hole needs about 2 seconds in a debug build. `check_clearance`
-is faster than `check`, because it skips everything beyond the gap you ask for.
+is faster than `check`, because it skips everything beyond the gap you ask for. So it also suits round parts that
+turn far away from each other, such as the sun and the ring of a planetary gear: `check` looks for their smallest gap
+everywhere around them, and may give up. `first_gap` tells cheaply which parts start close to each other. A movement in `kit`
+does both by itself, and only looks for the smallest gap of all its parts.
 
 A screw takes much longer, since its parts stay close everywhere. One turn of the lid in
-[features.md](features.md#sweeps), with 0.2 mm to spare, needed 7 seconds of processor time in a
-release build. A debug build had not finished after 50 seconds. So test a motion with
+[features.md](features.md#sweeps), with 0.2 mm to spare, needed 1.2 seconds of processor time in a
+release build and 10 in a debug build. With less to spare it takes far longer. So test a motion with
 `blood test mybox --release --timeout 300`. For several turns, check each in a `Motion` of its own, and give
 `check_clearance` a coarser `accuracy`, such as 0.05, when the gap is much wider.
 

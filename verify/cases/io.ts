@@ -1,10 +1,10 @@
 import {
-  box, compound, cylinder, drawEllipse, drawingToSketchOnPlane, drawRoundedRectangle, exportSTL, exportThreeMF, extrude, face, getBounds, importDXF, importOBJ, importSTL, importSVG,
+  box, compound, cylinder, drawEllipse, drawingToSketchOnPlane, drawRoundedRectangle, exportSTL, exportThreeMF, extrude, face, getBounds, importDXF, importGLB, importOBJ, importSTL, importSVG,
   importSVGPathD, importThreeMF, measureVolume, mesh, rotate, scale, sketchExtrude, translate, unwrap,
 } from "brepjs/quick";
 import { builds, meshOf, refuses, refusesAlone, single, type Cases } from "../harness.ts";
-import { count, text } from "../measure.ts";
-import { COLOR, DRAWING, FOREIGN_CHORD, foreignFiles, LABEL, PATH, plate, wall } from "../foreign.ts";
+import { area, count, text } from "../measure.ts";
+import { BOSS_LIGHT, COLOR, DRAWING, FOREIGN_CHORD, foreignFiles, LABEL, onBoss, PATH, plate, PLATE_LIGHT, wall } from "../foreign.ts";
 import { apply, parse3mf, parseZip, tags } from "../threemf.ts";
 import { exact, readStl, type Triangle, type Vec } from "../mesh.ts";
 
@@ -70,6 +70,8 @@ const up = (outline: any, holes: any[] = []): any => unwrap(extrude(unwrap(face(
 const wire = (outline: any) => outline.sketchOnPlane("XY").wire;
 const foreign = await foreignFiles();
 const file = (name: string) => new Blob([new Uint8Array(foreign[name]!)]);
+/** Shares of light as the numbers from 0 to 255 that a screen takes */
+const screen = (light: readonly number[]) => light.slice(0, 3).map((x) => Math.round(255 * (x <= 0.0031308 ? 12.92 * x : 1.055 * x ** (1 / 2.4) - 0.055))).join(" ");
 const curved = { chord: FOREIGN_CHORD };
 /** Extrudes the outlines of `outlines.dxf`: a slot, the hole in it and a tab */
 const fromDxf = async () => {
@@ -132,6 +134,18 @@ export default {
     values: { name: text(LABEL), color: text(COLOR.slice(0, 3).join(" ")), material: text("none") },
   }), { chord: FOREIGN_CHORD * 25.4 }),
   "read-3mf-cut-short": refuses(/\.BadArchive$/, /3MF archive/, () => importThreeMF(file("cut-short.3mf"))),
+  // brepjs cannot open the file itself, as its core has no reader for it
+  "read-glb": builds(() => {
+    const made = mesh(plate(), { tolerance: FOREIGN_CHORD, angularTolerance: 0.1 });
+    const areas = { boss: 0, plate: 0 };
+    for (const group of made.faceGroups) for (let i = group.start; i < group.start + group.count; i += 3) {
+      const [a, b, c] = [0, 1, 2].map((k) => Array.from(made.vertices.slice(3 * made.triangles[i + k]!, 3 * made.triangles[i + k]! + 3)) as [number, number, number]);
+      const [u, v] = [b!.map((x, k) => x - a![k]!), c!.map((x, k) => x - a![k]!)] as [number[], number[]];
+      areas[onBoss(made, group) ? "boss" : "plate"] += Math.hypot(u[1]! * v[2]! - u[2]! * v[1]!, u[2]! * v[0]! - u[0]! * v[2]!, u[0]! * v[1]! - u[1]! * v[0]!) / 2;
+    }
+    return { parts: { "body-1": plate() }, values: { "area of the boss": area(areas.boss), "area of the plate": area(areas.plate), "color of the boss": text(screen(BOSS_LIGHT)), color: text(screen(PLATE_LIGHT)) } };
+  }, curved),
+  "read-glb-cut-short": refuses(/\.WrongLength/, /import GLB/, () => importGLB(file("cut-short.glb"))),
   "svg-path": single(() => up(wire(unwrap(importSVGPathD(PATH))))),
   "svg-path-empty": refuses(/\.Empty$/, /no curves/, () => importSVGPathD("")),
   "svg-path-arc-cut-short": refuses(/\.(Truncated|BadNumber|BadSyntax)/, /no curves/, () => importSVGPathD("M 0 0 A 5 5 0 0 1 10")),

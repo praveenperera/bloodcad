@@ -20,6 +20,8 @@ fn io(foreign: str) -> Report needs { std.sys.Fs } {
     r.case("read-stl-cut-short", try read_stl(foreign, "cut-short.stl"))
     r.case("read-obj", try read_obj(foreign, "plate.obj"))
     r.case("read-obj-bad-face", try read_obj(foreign, "bad-face.obj"))
+    r.case("read-glb", try read_glb(foreign, "plate.glb"))
+    r.case("read-glb-cut-short", try read_glb(foreign, "cut-short.glb"))
     r.case("read-3mf", try read_threemf(foreign, "plate-in-inches.3mf"))
     r.case("read-3mf-cut-short", try read_threemf(foreign, "cut-short.3mf"))
     r.case("svg-path", try svg_path("M2 3h20a6 4 0 0 1 6 4v8c0 5-4 8-9 7s-8 3-12 1Q1 22 2 14T2 9z"))
@@ -144,6 +146,31 @@ fn read_obj(foreign: str, name: str) -> Found needs { std.sys.Fs } fails { Refus
     let parts = need(try cad.read_obj(opened(foreign, name)?))?
     if parts.len() != 1 { fail Refused { reason: "${parts.len()} parts" } }
     bodies(parts[0].mesh)?
+}
+fn read_glb(foreign: str, name: str) -> Found needs { std.sys.Fs } fails { Refused } {
+    let file = need(try cad.read_glb(opened(foreign, name)?))?
+    if file.parts.len() != 1 { fail Refused { reason: "${file.parts.len()} parts" } }
+    let part = file.parts[0]
+    let .Some(most) = part.color else { fail Refused { reason: "no color" } }
+    let painted = need(try part.painted())?
+    if painted.len() != 1 { fail Refused { reason: "${painted.len()} bodies" } }
+    let solid = painted[0].solid()
+    let colors = painted[0].triangle_colors()
+    let (plate, boss) = (0.0f64, 0.0f64)
+    let other = most
+    for t in 0..colors.len() {
+        let .Some(c) = colors[t] else { fail Refused { reason: "triangle $t has no color" } }
+        let k = [solid.points()[solid.corners()[3 * t + i]] for i in 0..3]
+        let size = k[1].minus(k[0]).cross(k[2].minus(k[0])).len() / 2.0
+        if c == most { plate += size } else {
+            boss += size
+            other = c
+        }
+    }
+    let told = [("color", most), ("color of the boss", other)]
+    let found = bodies(part.mesh)?.value("area of the plate", .Area(plate)).value("area of the boss", .Area(boss))
+    for (what, c) in told { found = found.value(what, .Text("${c.red} ${c.green} ${c.blue}")) }
+    found
 }
 fn read_threemf(foreign: str, name: str) -> Found needs { std.sys.Fs } fails { Refused } {
     let file = need(try files.read_threemf(opened(foreign, name)?))?

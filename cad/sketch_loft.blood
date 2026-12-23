@@ -31,7 +31,8 @@ fn grown_together(parts: [Solid]) -> Solid fails { FeatureError } {
 /// walls turn counterclockwise.
 ///
 /// Every drawing needs the same number of outlines, with the same number of holes in each. Fails with `Mismatch`
-/// otherwise, and with `Tangled` when the walls would pass through each other, also those of two bodies
+/// otherwise, and with `Tangled` when the walls would pass through each other, also those of two bodies. Smooth walls
+/// fail with `Bulges` where they leave the range of the drawings by more than `bulge`
 pub fn Sheet.loft(s: Sheet, others: [Sheet], options: LoftOptions = .{}) -> Solid fails { FeatureError } {
     if others.is_empty() && options.start_point is .None && options.end_point is .None { fail .Mismatch }
     let floors: Vec<LoftFloor> = [LoftFloor { profiles: s.drawing.profiles.clone(), plane: s.plane }]
@@ -51,17 +52,8 @@ pub fn Sheet.loft(s: Sheet, others: [Sheet], options: LoftOptions = .{}) -> Soli
     }
     let parts: Vec<Solid> = []
     for i in 0..floors[0].profiles.len() {
-        let chains: Vec<Vec<Loop>> = []
-        let walls: Vec<Vec<LoftWalls>> = []
-        let places = [Affine.onto(f.plane) for f in floors]
-        for l in 0..floors[0].profiles[i].loops.len() {
-            let chain = [f.profiles[i].loops[l].clone() for f in floors]
-            let (turned, between) = turned_chain(chain, places)
-            chains.push(turned)
-            walls.push(between)
-        }
-        let sections: Vec<Section> = []
-        for k in 0..floors.len() { sections.push(Section { profile: Profile { loops: [c[k].clone() for c in chains] }, place: places[k] }) }
+        let drawn = [Section { profile: f.profiles[i].clone(), place: Affine.onto(f.plane) } for f in floors]
+        let (sections, walls) = turned_sections(drawn)?
         let alike = !walls.any({ all => all.any({ p => p == .Shares }) })
         // the plain loft knows which walls are flat or round
         let plain = alike && options.ruled && options.start_point is .None && options.end_point is .None

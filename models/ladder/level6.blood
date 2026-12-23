@@ -98,7 +98,7 @@ fn fender_place(degrees: f64, radius: f64) -> cad.V3 {
 fn fender_wall() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
     let way = cad.Wire.arc_through(fender_place(42.0, 330.0), fender_place(90.0, 330.0), fender_place(138.0, 330.0))?
     let stops = [cad.SweepStop { profile: fender_cut(42.0)?, at: 0.0 }, cad.SweepStop { profile: fender_cut(138.0)?, at: 1.0 }]
-    cad.sweep_between(stops, way, .{ up: cad.Direction.new(fender_place(42.0, 1.0))? }, true)?
+    cad.sweep_between(stops, way, .{ up: cad.Direction.new(fender_place(42.0, 1.0))? }, .Straight)?
 }
 
 /// The wall in a plane through the axle, with y away from the axle
@@ -120,7 +120,7 @@ fn hose_elbow() -> Vec<Piece> fails { cad.ShapeError, cad.DrawingError, cad.Feat
         cad.SweepStop { profile: cad.Profile.new(cad.Loop.ellipse(12.0, 12.0)?)?, at: 0.0 },
         cad.SweepStop { profile: cad.Profile.new(cad.Loop.ellipse(7.0, 22.0)?)?, at: 1.0 },
     ]
-    let channel = cad.sweep_between(stops, bend, .{ up: cad.Y_AXIS }, true)?
+    let channel = cad.sweep_between(stops, bend, .{ up: cad.Y_AXIS }, .Straight)?
     let pipe = cad.shell_around(channel, channel.faces_at([cad.ORIGIN, cad.v3(45.0, 0.0, 45.0)])?, 2.4)?
 
     let neck = cad.union(cad.cylinder(14.4, 22.0, .{ at: cad.v3(0.0, 0.0, -22.0) })?, cad.cylinder(18.0, 3.0, .{ at: cad.v3(0.0, 0.0, -3.0) })?)?

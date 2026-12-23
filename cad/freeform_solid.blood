@@ -99,6 +99,7 @@ fn FreeSurface.mesh(s: FreeSurface, layers: [f64], tolerance: Tolerance) -> Free
     let n = s.net
     let seam_rows = s.closed_rows || n.is_welded(true)
     let seam_columns = s.closed_columns || n.is_welded(false)
+    if n.turns_back() is .Some(p) { fail free_pinched(p) }
     let plan = FreePlan.new(s, layers, tolerance)?
     let along = free_places(n.degree_along, plan.along, !seam_rows)
     let up = free_places(n.degree_up, plan.up, !seam_columns)
@@ -229,14 +230,17 @@ fn FreePlan.new(s: FreeSurface, layers: [f64], tolerance: Tolerance) -> FreePlan
     } }
     if has_wall && ring_columns { for i in 0..first.len() { free_same_way(before[i], first[i], n.poles[0].at)? } }
     if tight.left < FREE_LEAST_LEFT { fail .TooThick { x: tight.at.x, y: tight.at.y, z: tight.at.z, radius: tight.radius } }
-    // the rest of the tolerance goes to the twist, which shrinks with either count
-    let grow = 1.0f64
+    // the rest of the tolerance goes to the twist, which shrinks with either count. Only the rows and columns that twist
+    // get more steps
     for r in 0..rows { for c in 0..columns {
         let need = twist[r * columns + c] / (4.0 * 0.2 * tolerance.chord)
-        grow = grow.max(need / (std.f64.ceil(most_along[c]) * std.f64.ceil(most_up[r])))
+        let grow = (need / (std.f64.ceil(most_along[c]) * std.f64.ceil(most_up[r]))).sqrt()
+        if grow > 1.0 {
+            most_along[c] = std.f64.ceil(most_along[c]) * grow
+            most_up[r] = std.f64.ceil(most_up[r]) * grow
+        }
     } }
-    let k = grow.sqrt()
-    let (along, up) = (free_counts(most_along, k), free_counts(most_up, k))
+    let (along, up) = (free_counts(most_along), free_counts(most_up))
     if along is .Some(a) && up is .Some(b) && free_total(a) * free_total(b) <= MOST_TRIANGLES / 4 { return FreePlan { along: a, up: b } }
     // a fold and not the tolerance asks for this many
     if fold.0 > FREE_FOLD { fail free_pinched(fold.1) }
@@ -252,10 +256,10 @@ fn free_rim(way: V3, bend: V3, near: f64) -> (f64, f64) {
 }
 
 /// Whole steps for each piece, unless one needs too many
-fn free_counts(wanted: [f64], k: f64) -> Option<Vec<u64>> {
+fn free_counts(wanted: [f64]) -> Option<Vec<u64>> {
     let out: Vec<u64> = []
     for w in wanted {
-        let steps = std.f64.ceil(std.f64.ceil(w - 1e-9) * k - 1e-9)
+        let steps = std.f64.ceil(w - 1e-9)
         if !(steps <= MOST_POINTS.to_f64()) { return .None }
         out.push(steps.to_u64())
     }

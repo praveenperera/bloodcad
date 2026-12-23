@@ -1,0 +1,132 @@
+namespace cad
+
+/// The volume of the coils of a closed and ground spring of round wire, by adding up upright cuts
+///
+/// Where coils overlap, the wider one counts. `z` gives the middle of the wire after some turns
+fn coil_volume(wire: f64, radius: f64, turns: f64, pitch: f64, free: f64) -> f64 {
+    let fused = 0.9 * wire
+    // the rise of the wire: a closed turn, half a turn that goes over into the pitch, and the same at the top
+    let z: Vec<f64> = [0.0]
+    let steps: u64 = 400
+    let h = 1.0 / steps.to_f64()
+    let all = ((turns + 2.0) / h).round().to_u64()
+    for k in 0..all {
+        let t = (k.to_f64() + 0.5) * h
+        let near = t.min(turns + 2.0 - t)
+        z.push(z[k] + h * (fused + (pitch - fused) * std.f64.clamp((near - 1.0) / 0.5, 0.0, 1.0)))
+    }
+    let low = (free - z[all]) / 2.0
+    let sum = 0.0
+    let layers: u64 = 1500
+    let dz = free / layers.to_f64()
+    for a in 0u64..40 {
+        for l in 0..layers {
+            let at = (l.to_f64() + 0.5) * dz
+            let wide: f64 = 0.0
+            for turn in 0..=((turns + 2.0).to_u64()) {
+                let k = turn * steps + a * 10 + 5
+                if k + 1 > all { continue }
+                // the wire leans, so its upright cut is a little higher than it is wide
+                let lean = (z[k + 1] - z[k]) / h / (std.f64.TAU * radius)
+                let off = (at - low - z[k]) / (1.0 + lean * lean).sqrt()
+                wide = wide.max((wire * wire / 4.0 - off * off).max(0.0).sqrt())
+            }
+            sum += 2.0 * wide * dz * std.f64.TAU * radius / 40.0
+        }
+    }
+    sum
+}
+
+test "a compression spring stands flat and has the volume of its coils" {
+    let fine = Tolerance.new(0.006, 7.0)?
+    let s = compression_spring(.{ wire: .Round(2.0), coil: 20.0, turns: 2.0, rise: .Pitch(5.0), tolerance: fine })?
+    let made = s.solid()?
+    // rise of 2 closed turns, two halves that go over into the pitch, and one full turn, less what is cut away
+    assert near(s.free_length(), 2.0 * 1.8 + 2.0 * 0.5 * 3.4 + 5.0 - 0.7, 1e-9)
+    assert near(made.bounds().low.z, 0.0, 1e-9) && near(made.bounds().high.z, s.free_length(), 1e-9)
+    let sum = coil_volume(2.0, 10.0, 2.0, 5.0, s.free_length())
+    assert near(made.volume(), sum, 0.004 * sum)
+    // each end closes to a ring, and it lies flat over three quarters of a turn
+    assert made.euler() == -2 && made.shell_count() == 1 && sound(made)
+    assert made.section_area(0.05)? > 0.5 * 0.75 * 20.0 * std.f64.PI && made.section_area(s.free_length() - 0.05)? > 0.5 * 0.75 * 20.0 * std.f64.PI
+}
+
+test "springs come in both hands, with flat wire and with the length that was asked for" {
+    let flat = SpringWire.Flat { width: 3.0, height: 2.0 }
+    let open = compression_spring(.{ wire: flat, coil: 20.0, turns: 5.0, rise: .Length(30.0), ends: .Open, tolerance: Tolerance.new(0.002, 4.0)? })?
+    let made = open.solid()?
+    assert near(made.bounds().high.z, 30.0, 1e-6) && near(made.bounds().low.z, 0.0, 1e-6)
+    // 3 mm by 2 mm along five turns of a screw line
+    let turn = (20.0 * std.f64.PI).hypot(open.pitch())
+    assert near(made.volume(), 6.0 * 5.0 * turn, 2.0) && near(open.path().length(), 5.0 * turn, 1e-4) && made.euler() == 2
+    // the coils touch at a pitch of a little over 2 mm
+    assert open.solid_length() > 12.0 && open.solid_length() < 12.05
+    let coarse = Tolerance.new(0.05, 15.0)?
+    let right = compression_spring(.{ wire: flat, coil: 20.0, turns: 1.5, rise: .Length(16.0), ends: .Closed, tolerance: coarse })?.solid()?
+    let left = compression_spring(.{ wire: flat, coil: 20.0, turns: 1.5, rise: .Length(16.0), ends: .Closed, left_handed: true, tolerance: coarse })?.solid()?
+    assert near(right.bounds().high.z, 16.0, 1e-6) && near(right.volume(), left.volume(), 1e-3) && right.euler() == -2 && left.euler() == -2
+    // the first coil climbs towards +y or towards -y
+    assert right.winding_at(v3(0.0, 10.0, 1.4)) > 0.5 && right.winding_at(v3(0.0, -10.0, 0.4)) < 0.5
+    assert left.winding_at(v3(0.0, -10.0, 1.4)) > 0.5 && left.winding_at(v3(0.0, 10.0, 0.4)) < 0.5
+    let ground = compression_spring(.{ wire: flat, coil: 20.0, turns: 3.0, rise: .Pitch(6.0), ends: .OpenGround, tolerance: coarse })?
+    assert ground.free_length() == 18.0 && near(ground.solid()?.bounds().high.z, 18.0, 1e-9)
+}
+
+test "an extension spring hangs from two open loops" {
+    let s = extension_spring(.{ wire: 2.0, coil: 16.0, turns: 4.25, tolerance: Tolerance.new(0.005, 8.0)? })?
+    let made = s.solid()?
+    assert made.euler() == 2 && made.shell_count() == 1 && sound(made)
+    assert near(made.volume(), std.f64.PI * s.path().length(), 0.006 * made.volume())
+    // the hooks add their wire above and below the length between them
+    let b = made.bounds()
+    assert near(b.high.z - b.low.z, s.free_length() + 4.0, 0.02) && near(b.low.z, 0.0, 0.02)
+    // the lower loop stands across x and the upper one a quarter turn further. Both are empty in the middle
+    assert made.winding_at(v3(0.0, -8.0, 9.0)) > 0.5 && made.winding_at(v3(0.0, 0.0, 9.0)) < 0.5
+    let top = b.high.z - 9.0
+    assert made.winding_at(v3(8.0, 0.0, top)) > 0.5 && made.winding_at(v3(0.0, 0.0, top)) < 0.5 && made.winding_at(v3(0.0, 8.0, top)) < 0.5
+    assert near(s.free_length() - s.solid_length(), 4.25 * 0.4, 1e-9)
+    let plain = extension_spring(.{ wire: 2.0, coil: 16.0, turns: 3.0, lower: .None, upper: .None })?
+    assert near(plain.path().length(), 3.0 * (16.0 * std.f64.PI).hypot(plain.pitch()), 1e-4)
+}
+
+test "the legs of a torsion spring leave where its turns end" {
+    let s = torsion_spring(.{ wire: .Round(2.0), coil: 16.0, turns: 3.25, lower_leg: 25.0, upper_leg: 20.0, tolerance: Tolerance.new(0.005, 8.0)? })?
+    let made = s.solid()?
+    assert made.euler() == 2 && sound(made) && near(made.volume(), std.f64.PI * s.path().length(), 0.006 * made.volume())
+    assert near(s.path().length(), 45.0 + 3.25 * (16.0 * std.f64.PI).hypot(s.pitch()), 1e-4)
+    let (from, to) = (s.path().first_place(), s.path().last_place())
+    assert near(from.x, 8.0, 1e-9) && near(from.y, -25.0, 0.1) && near(to.y, 8.0, 1e-9) && near(to.x, -20.0, 0.1)
+    assert near(made.bounds().low.z, 0.0, 0.01) && near(made.bounds().high.z, s.free_length(), 0.01)
+}
+
+test "a spring is never longer when its coils touch" {
+    for ends in [SpringEnds.Open, .OpenGround, .Closed, .ClosedGround] {
+        // coils that all but touch have next to nowhere to go
+        let s = compression_spring(.{ wire: .Round(2.0), coil: 20.0, turns: 2.0, rise: .Pitch(2.02), ends })?
+        assert s.solid_length() < s.free_length() && s.free_length() - s.solid_length() < 0.04
+    }
+}
+
+test "coils that part within rounding of each other are still joined" {
+    let tolerance = Tolerance.new(4.637917852087698 / 200.0, 10.0)?
+    let s = compression_spring(.{ wire: .Round(4.637917852087698), coil: 81.29770782010776, turns: 2.1677162656041933, rise: .Pitch(5.042608601074573), tolerance })?
+    let made = s.solid()?
+    assert made.euler() == -2 && made.shell_count() == 1 && sound(made)
+}
+
+test "springs that cannot be wound are refused" {
+    let wire = SpringWire.Round(2.0)
+    assert declined(try compression_spring(.{ wire, coil: 20.0, turns: 5.0, rise: .Pitch(2.0) })) == .Some(.CoilsTouch { pitch: 2.0, least: 2.01 })
+    // 5 turns do not fit into 12 mm
+    assert declined(try compression_spring(.{ wire, coil: 20.0, turns: 5.0, rise: .Length(12.0) })) == .Some(.CoilsTouch { pitch: 1.82, least: 2.01 })
+    assert declined(try compression_spring(.{ wire, coil: 2.0, turns: 5.0, rise: .Pitch(5.0) })) == .Some(.TightBend { along: 0.0, radius: 1.0, least: 1.01 })
+    // flat wire that is higher than the coil is around
+    assert declined(try compression_spring(.{ wire: .Flat { width: 1.0, height: 40.0 }, coil: 10.0, turns: 3.0, rise: .Pitch(50.0) })) == .Some(.TooLarge)
+    assert declined(try compression_spring(.{ wire, coil: 20.0, turns: 0.5, rise: .Pitch(5.0) })) == .Some(.BadSize)
+    assert declined(try compression_spring(.{ wire: .Round(0.0), coil: 20.0, turns: 5.0, rise: .Pitch(5.0) })) == .Some(.BadSize)
+    // the hook needs a bend with half the radius of the coil
+    assert declined(try extension_spring(.{ wire: 2.0, coil: 4.0, turns: 5.0 })) == .Some(.TightBend { along: 0.0, radius: 1.0, least: 1.01 })
+    assert declined(try extension_spring(.{ wire: 2.0, coil: 16.0, turns: 5.0, upper: .Some(.{ opening: 11.0 }) })) == .Some(.BadSize)
+    assert declined(try extension_spring(.{ wire: 2.0, coil: 16.0, turns: 5.0, gap: 0.0 })) == .Some(.BadSize)
+    assert declined(try torsion_spring(.{ wire, coil: 16.0, turns: 5.0, lower_leg: -1.0, upper_leg: 5.0 })) == .Some(.BadSize)
+}

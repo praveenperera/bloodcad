@@ -194,6 +194,10 @@ another star, an ellipse or a rounded rectangle. There the volume has to be that
 test makes itself, after it has tried 1,440 turns for the shortest. In `stress outlines all
 10000 5000` all of the 9,431 pairs that could be drawn were right and had a clean file.
 
+`stress shadows all 200000 6000` looks at 54,000 random pairs of solids from a random side. It tries 300 points
+around each shadow against every triangle, and reads the file of a plate cut from it. Of the 16 million points
+none was wrong. 3 shadows were refused with `Unclear`, all of two copies of one solid that lie almost on each other.
+
 ## Limits
 
 - **Curves are facets.** The default is within 0.01 mm. There are no exact

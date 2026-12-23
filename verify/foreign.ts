@@ -1,7 +1,7 @@
 // writes files with brepjs for the BloodCAD cases to read: node foreign.ts FOLDER
 import { mkdirSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
-import { box, compound, cut, cylinder, exportOBJ, exportSTL, exportThreeMF, fuse, mesh, translate, unwrap } from "brepjs/quick";
+import { box, compound, cut, cylinder, exportGlb, exportOBJ, exportSTL, exportThreeMF, fuse, mesh, translate, unwrap } from "brepjs/quick";
 
 /** Facets of the files stay this close to the curves, in mm */
 export const FOREIGN_CHORD = 0.005;
@@ -41,6 +41,12 @@ export const OUTLINES = [
 export const LABEL = "plate & boss";
 export const COLOR = [255, 128, 0, 255];
 
+/** The share of light of each color in the GLB file. The last number is opacity */
+export const PLATE_LIGHT = [1, 0.25, 0, 1], BOSS_LIGHT = [0.02, 0.5, 0.9, 1];
+/** Whether a face of the plate lies above its top at z = 6 */
+export const onBoss = (made: any, group: { start: number; count: number }) =>
+  Array.from(made.triangles.slice(group.start, group.start + group.count) as Uint32Array).some((v) => made.vertices[3 * v + 2] > 6 + 1e-6);
+
 /** Every file under its name. The damaged ones must be refused */
 export async function foreignFiles(): Promise<Record<string, Buffer>> {
   const stl = async (binary: boolean) =>
@@ -48,6 +54,10 @@ export async function foreignFiles(): Promise<Record<string, Buffer>> {
   const triangles = mesh(plate(), fine);
   const obj = exportOBJ(triangles), bodies = await stl(true);
   const colors = new Map(triangles.faceGroups.map((group) => [group.faceId, COLOR.map((c) => c / 255) as [number, number, number, number]]));
+  // GLB files are in meters. The boss has a color of its own, given as light and not as a screen shows it
+  const inMeters = { ...triangles, vertices: triangles.vertices.map((x) => x / 1000) };
+  const paints = new Map(triangles.faceGroups.map((group) => [group.faceId, { baseColor: onBoss(triangles, group) ? BOSS_LIGHT : PLATE_LIGHT }]));
+  const scene = Buffer.from(exportGlb(inMeters, { materials: paints as any }));
   const archive = Buffer.from(exportThreeMF(triangles, { name: LABEL, unit: "inch", colors }));
   return {
     "two-bodies.stl": bodies,
@@ -57,6 +67,8 @@ export async function foreignFiles(): Promise<Record<string, Buffer>> {
     "bad-face.obj": Buffer.from(obj.replace(/^f .*$/m, "f 1 2 999999")),
     "plate-in-inches.3mf": archive,
     "cut-short.3mf": archive.subarray(0, archive.length / 2),
+    "plate.glb": scene,
+    "cut-short.glb": scene.subarray(0, scene.length / 2),
     "drawing.svg": Buffer.from(DRAWING),
     "outlines.dxf": Buffer.from(OUTLINES),
   };

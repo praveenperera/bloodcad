@@ -28,7 +28,7 @@ fn close_pairs(bodies: [cad.Solid], least: f64) -> Vec<BodyPair> {
 /// Whether the bodies of a part that prints in one piece come apart: how far they are from each other, and what is left of that
 /// in the first layer, which a printer squeezes wider
 fn Piece.check_body_gaps(p: Piece, printer: Printer, mut checks: Vec<Check>) fails { cad.ShapeError } {
-    if p.bodies < 2 { return }
+    if p.pieces < 2 { return }
     let labels = [b.label.clone() for b in loose_bodies([p.clone()])]
     let wanted = printer.gap(p.body_gap)
     let least = tidy((wanted - BODY_GAP_ERROR).max(0.0))

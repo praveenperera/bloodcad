@@ -46,34 +46,46 @@ test "sweeps along a helix, with a frame that points up or at a guide" {
 test "sweeps refuse tight bends, paths that turn back and open seams" {
     let wide = Profile.new(Loop.circle(3.0)?)?
     let tight = Wire.arc_through(ORIGIN, v3(1.0, 1.0, 0.0), v3(0.0, 2.0, 0.0))?
-    assert declined(try sweep(wide, tight)) == .Some(.Tangled)
+    assert declined(try sweep(wide, tight)) is .Some(.TightBend { .. })
     assert declined(try sweep(wide, Wire.lines([ORIGIN, v3(9.0, 0.0, 0.0), v3(1.0, 0.0, 0.0)])?)) == .Some(.BadPath)
     let ring = Wire.lines([ORIGIN, v3(20.0, 0.0, 0.0), v3(0.0, 20.0, 0.0), ORIGIN])?
     let bar = Profile.new(Loop.rectangle(2.0, 1.0)?)?
-    assert declined(try sweep(bar, ring, .{ twist: 90.0 })) == .Some(.BadAngle)
+    assert declined(try sweep(bar, ring, .{ twist: .Total(90.0) })) == .Some(.BadAngle)
     // a pipe that crosses its own way
     let eight = Wire.lines([ORIGIN, v3(20.0, 0.0, 0.0), v3(20.0, 10.0, 0.0), v3(10.0, 10.0, 0.0), v3(10.0, -10.0, 0.0)])?
-    assert declined(try sweep(bar, eight)) == .Some(.Tangled)
+    assert declined(try sweep(bar, eight)) is .Some(.MeetsItself { .. })
 }
 
 test "sweeps change their profile and twist on the way" {
     let path = Wire.lines([ORIGIN, v3(0.0, 0.0, 12.0)])?
     let square = Profile.new(Loop.rectangle(6.0, 6.0)?)?
-    let cone = sweep(square, path, .{ end_scale: 0.5 })?
+    let cone = sweep(square, path, .{ size: .To(0.5) })?
     assert near(cone.volume(), 4.0 * (36.0 + 9.0 + 18.0), 1e-9)
-    let turned = sweep(square, path, .{ twist: 45.0, tolerance: Tolerance.new(0.001, 2.0)? })?
+    let turned = sweep(square, path, .{ twist: .Total(45.0), tolerance: Tolerance.new(0.001, 2.0)? })?
     assert near(turned.volume(), 432.0, 0.3) && sound(turned)
     let small = Profile.new(Loop.rectangle(4.0, 4.0)?)?
     let stops = [SweepStop { profile: square.clone(), at: 0.0 }, SweepStop { profile: small.clone(), at: 0.5 }, SweepStop { profile: square.clone(), at: 1.0 }]
     let waist = sweep_between(stops, path, .{ tolerance: Tolerance.new(0.0005, 8.0)? })?
     // half widths follow 2 + u^2 for u from -1 to 1
     assert near(waist.volume(), 4.0 * 12.0 * (4.0 + 4.0 / 3.0 + 0.2), 0.12) && sound(waist)
-    let ruled = sweep_between(stops, path, .{}, true)?
+    let ruled = sweep_between(stops, path, .{}, .Straight)?
     assert near(ruled.volume(), 2.0 * 2.0 * (36.0 + 16.0 + 24.0), 1e-9)
     assert declined(try sweep_between([SweepStop { profile: square.clone(), at: 0.5 }], path)) == .Some(.Mismatch)
     // stops may lie close together
     let near_by = [SweepStop { profile: square.clone(), at: 0.0 }, SweepStop { profile: square.clone(), at: 0.00001 }, SweepStop { profile: square.clone(), at: 1.0 }]
-    assert near(sweep_between(near_by, path, .{}, true)?.volume(), 432.0, 1e-9)
+    assert near(sweep_between(near_by, path, .{}, .Straight)?.volume(), 432.0, 1e-9)
+}
+
+test "a smooth sweep that swings past its outlines is refused at that place" {
+    let path = Wire.lines([ORIGIN, v3(0.0, 0.0, 12.0)])?
+    let (wide, small) = (Profile.new(Loop.rectangle(6.0, 6.0)?)?, Profile.new(Loop.rectangle(3.0, 3.0)?)?)
+    let stops = [SweepStop { profile: wide.clone(), at: 0.0 }, SweepStop { profile: wide, at: 0.5 }, SweepStop { profile: small, at: 1.0 }]
+    // half the width follows 3 + 1.5 t - 3 t^2, and the corners move by the root of 2 more
+    let .Some(FeatureError.Bulges { x, z, by, .. }) = declined(try sweep_between(stops, path)) else { assert false; return }
+    assert near(by, 0.1875 * 2.0f64.sqrt(), 1e-4) && near(z, 3.0, 0.1) && x == 0.0
+    let allowed = sweep_between(stops, path, .{ bulge: 0.27 })?
+    assert near(allowed.bounds().high.x, 3.1875, 0.01) && sound(allowed)
+    assert near(sweep_between(stops, path, .{}, .Eased)?.bounds().high.x, 3.0, 1e-9)
 }
 
 /// The farthest that points of an exact surface lie from the triangles of a solid
@@ -97,7 +109,7 @@ test "walls that turn stay within the tolerance" {
         let t = (i.to_f64() + 0.5) / 23.0
         screwed.push(Affine.turn_z(90.0 * t).point(v3(x, 30.0, 20.0 * t)))
     } }
-    let between = sweep_between(stops, path, .{ twist: 90.0, tolerance: fine }, true)?
+    let between = sweep_between(stops, path, .{ twist: .Total(90.0), tolerance: fine }, .Straight)?
     assert farthest_off(between, screwed) <= 0.011 && sound(between)
     // a tube along a long ellipse, whose tight ends take up few of its angles
     let far: Vec<V3> = []
@@ -134,7 +146,7 @@ test "a part placed on a path stands along it" {
 test "a curved change of size stays within the tolerance" {
     let square = Profile.new(Loop.rectangle(100.0, 100.0)?)?
     let path = Wire.lines([ORIGIN, v3(0.0, 0.0, 100.0)])?
-    let bell = sweep(square, path, .{ end_scale: 3.0, law: .SCurve })?
+    let bell = sweep(square, path, .{ size: .EasedTo(3.0) })?
     let wall: Vec<V3> = []
     for i in 0..=100 {
         let t = i.to_f64() / 100.0
@@ -142,15 +154,15 @@ test "a curved change of size stays within the tolerance" {
     }
     assert farthest_off(bell, wall) < 0.0101
     // even walls need no rings between
-    assert sweep(square, path, .{ end_scale: 3.0 })?.triangle_count() == 12
+    assert sweep(square, path, .{ size: .To(3.0) })?.triangle_count() == 12
 }
 
 test "a twist beyond reason is refused" {
     let bar = Profile.new(Loop.rectangle(10.0, 4.0)?)?
     let path = Wire.lines([ORIGIN, v3(0.0, 0.0, 20.0)])?
     let stops = [SweepStop { profile: bar.clone(), at: 0.0 }, SweepStop { profile: bar.clone(), at: 1.0 }]
-    assert declined(try sweep_between(stops, path, .{ twist: 90_000.0 })) == .Some(.Shape(.TooFine))
-    assert declined(try sweep(bar, path, .{ twist: 90_000.0 })) == .Some(.Shape(.TooFine))
+    assert declined(try sweep_between(stops, path, .{ twist: .Total(90_000.0) })) == .Some(.Shape(.TooFine))
+    assert declined(try sweep(bar, path, .{ twist: .Total(90_000.0) })) == .Some(.Shape(.TooFine))
 }
 
 test "a twist while the size changes stays within the tolerance" {
@@ -162,7 +174,7 @@ test "a twist while the size changes stays within the tolerance" {
         let t = (i.to_f64() + 0.5) / 60.0
         for x in [50.0f64, 11.0, -30.0] { wall.push(Affine.turn_z(10.0 * t).point(v3(x * (1.0 + 2.0 * t), 50.0 * (1.0 + 2.0 * t), 100.0 * t))) }
     }
-    assert farthest_off(sweep(large, straight, .{ end_scale: 3.0, twist: 10.0 })?, wall) <= 0.0105
+    assert farthest_off(sweep(large, straight, .{ size: .To(3.0), twist: .Total(10.0) })?, wall) <= 0.0105
     assert farthest_off(extrude_shaped(large, 100.0, .{ end_scale: 3.0, twist: 10.0 })?, wall) <= 0.0105
 }
 
@@ -181,9 +193,9 @@ fn check_bend(scale: f64, twist: f64) fails { FeatureError, ShapeError } {
             points.push(v3(200.0 - 200.0 * c + p.x * c, p.y, 200.0 * s - p.x * s))
         }
     }
-    assert farthest_off(sweep(square, path, .{ end_scale: scale, twist, up: Y_AXIS })?, points) <= 0.0105
+    assert farthest_off(sweep(square, path, .{ size: .To(scale), twist: .Total(twist), up: Y_AXIS })?, points) <= 0.0105
     let stops = [SweepStop { profile: square.clone(), at: 0.0 }, SweepStop { profile: Profile.new(Loop.rectangle(20.0 * scale, 20.0 * scale)?)?, at: 1.0 }]
-    assert farthest_off(sweep_between(stops, path, .{ twist, up: Y_AXIS })?, points) <= 0.0105
+    assert farthest_off(sweep_between(stops, path, .{ twist: .Total(twist), up: Y_AXIS })?, points) <= 0.0105
 }
 
 test "a growing sweep along a bend stays within the tolerance" { check_bend(3.0, 0.0)? }

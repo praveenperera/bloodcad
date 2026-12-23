@@ -45,3 +45,25 @@ test "a bed that cannot be is refused" {
     assert bed_refusal(part, .{ bed: .Some(cad.feature("bar").start()), print: cad.Affine.turn_x(90.0) }).starts_with("bad-model: give `print` or `bed`")
     assert bed_refusal(part, .{ bed: .Some(cad.feature("bar").start()) }) == "built"
 }
+
+test "a named face of one body lays all bodies of a part on the bed, each in its filament" {
+    let plate = cad.box(40.0, 20.0, 3.0, .Corner(cad.ORIGIN))?.named("plate")?
+    let tool = cad.box(20.0, 4.0, 1.0, .Corner(cad.v3(10.0, 8.0, 2.2)))?
+    let letters = cad.box(20.0, 4.0, 0.8, .Corner(cad.v3(10.0, 8.0, 2.2)))?.named("letters")?
+    let bodies = [Body.new("plate", cad.cut(plate, tool)?, .Some(filament(1, "white", cad.Color { red: 240, green: 240, blue: 240 })?)), Body.new("letters", letters, .Some(filament(2, "blue", cad.Color { red: 30, green: 80, blue: 180 })?))]
+    for relief in [Relief.No, .By(0.3)] {
+        let d = Design.new(Printer.unmeasured())
+        let _ = d.part_of_bodies("sign", bodies, .{ bed: .Some(cad.feature("plate").end()), relief })?
+        let p = d.pieces[0].clone()
+        // the letters looked up, and are in the first layers now
+        assert (p.lying.bounds().size().z - 3.0).abs() < 1e-9 && p.lying.bounds().low.z.abs() < 1e-9
+        let low = p.bodies[1].shape.solid().bounds()
+        assert low.low.z.abs() < 1e-9 && (low.high.z - 0.8).abs() < 1e-9 && p.bodies[0].slots() == [1] && p.bodies[1].slots() == [2]
+        // the finished object stays as it was modeled
+        assert (p.placed.bounds().high.z - 3.0).abs() < 1e-9 && (relief is .No) == ((p.placed.volume() - 2400.0).abs() < 1e-6)
+    }
+    let d = Design.new(Printer.unmeasured())
+    let refused: Option<PartName> = try d.part_of_bodies("sign", bodies, .{ bed: .Some(cad.feature("stand").end()) })
+    assert refused.is_none()
+    assert d.pieces.is_empty() && d.slots.all.is_empty()
+}

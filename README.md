@@ -100,6 +100,9 @@ let logo = files.read_svg(std.sys.Fs.read("logo.svg")?)?.profiles()?
 let plate = cad.extrude(logo[0], 2.0)?
 ```
 
+`cad` reads STL, OBJ, DXF and GLB, and `files` reads 3MF and SVG. GLB is what 3D generators and
+scan apps write. See [docs/inspect.md](docs/inspect.md#models-from-scan-apps-and-3d-generators).
+
 ## Build
 
 You need Blood 0.0.19 and the LLD linker. The scripts take LLD from Rust if
@@ -127,16 +130,18 @@ To read 3MF, SVG or PNG files, add `bloodcad/files` in the same way and run
 | Folder | Contents |
 | --- | --- |
 | `cad/` | The library |
-| `files/` | Reads 3MF and SVG files and gray PNG pictures. Needs three more Blood packages, `xml`, `zip` and `image` |
+| `files/` | Reads 3MF and SVG files and PNG pictures. Needs three more Blood packages, `xml`, `zip` and `image` |
 | `check/` | Checks and compares STL files, with code of its own |
 | `print/` | Writes named parts as 3MF files, also in several filaments |
 | `kit/` | Dimensions, parts and checks of a model behind one command |
 | `models/starter/` | A box with a lid, to copy for a new model |
-| `models/nameplate/` | A plate with your text, raised or engraved, from a font file |
+| `models/nameplate/` | A plate with your text, raised, engraved or in a second color, from a font file |
+| `models/duct/` | A duct from a round hose to a flat mouth around a bend, with an even wall |
 | `models/calibration/` | A plate that measures the fits and allowances of a printer |
 | `models/ladder/` | All 39 parts of `docs/ladder.md`, from a wall plate to a worm gearbox |
 | `models/channel/` | A curved cable channel of 615 mm, cut into pieces that fit the bed |
 | `models/crank/` | A crank that pushes a slider, with a check that it does not jam |
+| `models/handle/` | A grip for a file or a scraper, a smooth surface through four ovals |
 | `stress/` | Tries the Booleans and drawings on random hard shapes, and gears and joints of many sizes |
 | `view/` | Draws pictures of parts |
 | `examples/bracket/` | The part above |
@@ -156,7 +161,7 @@ To read 3MF, SVG or PNG files, add `bloodcad/files` in the same way and run
 | `docs/mechanisms.md` | Assemblies, mates, gears and motion, with an example |
 | `docs/joints.md` | Hinges, snap fits, latches and pockets for bought parts, and how they print |
 | `docs/text.md` | Labels: sizes, exact heights, stroke widths, fonts and what is refused |
-| `docs/freeform.md` | Smooth surfaces through points, as plates, walls and blocks |
+| `docs/freeform.md` | Smooth surfaces through points, across loops and through outlines with guides, as plates, walls and blocks |
 | `docs/surface-detail.md` | Text and drawings on curved faces, grips and textures |
 | `docs/kernel.md` | How far to trust the kernel: evidence, limits and speed |
 | `docs/inspect.md` | How to select, measure, check, repair and color a part |
@@ -208,8 +213,8 @@ To read 3MF, SVG or PNG files, add `bloodcad/files` in the same way and run
 - Pin hinges, hinges that print in place, snap fits, dovetails, latches, ball joints, lids,
   bayonets, tongues along bent walls, and pockets for inserts, nuts and bearings
 - STL files, checked the way a slicer reads them before they are written, and OBJ files
-- Reading STL, OBJ and 3MF files as solids, with units, names, colors, filaments and
-  places
+- Reading STL, OBJ, 3MF and GLB files as solids, with units, names, colors, filaments
+  and places
 - Reading outlines from DXF and SVG files, to extrude or cut. Curves stay curves.
   Damaged files are refused with the line where they go wrong
 
