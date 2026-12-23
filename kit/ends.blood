@@ -64,7 +64,7 @@ fails { Error, Problems, std.sys.IoError } {
     if !json { std.sys.Stdio.write_out(summary(all))? }
     let levers: Vec<Lever> = []
     for s in declared.specs {
-        let ends: Vec<LeverEnd> = [LeverEnd { value: e.moves[0].1.clone(), refused: e.result is .Refused(_) } for e in all if e.moves.len() == 1 && e.moves[0].0.name == s.name && !e.failed()]
+        let ends: Vec<LeverEnd> = [LeverEnd { value: e.moves[0].1.clone(), refusal: if e.result is .Refused(why) { .Some(why.clone()) } else { .None } } for e in all if e.moves.len() == 1 && e.moves[0].0.name == s.name && !e.failed()]
         if !ends.is_empty() { levers.push(Lever { spec: s.clone(), ends }) }
     }
     let said: Vec<Check> = []
@@ -82,11 +82,11 @@ fails { Error, Problems, std.sys.IoError } {
     }
 }
 
-/// Builds the model with some dimensions moved
+/// Builds the model with some dimensions moved, once. Which of them breaks a shape is known from the other builds
 fn outcome<M: Model>(declared: Declared, start: Map<str, Value>, moves: [(Spec, Value)], printer: Printer, files: [File]) -> EndResult needs { std.tasks.Tasks, Builder } {
     let values = start.clone()
     for (spec, value) in moves { values.insert(spec.name.clone(), value.clone()) }
-    try { built(judged<M>(declared, values, printer, files, [])?.verdict) } catch {
+    try { built(judged<M>(declared, values, printer, files, [], false)?.verdict) } catch {
         Error { kind, subject, reason } => if kind == .BadCombination { EndResult.Refused(problem(kind, subject, reason)) } else { EndResult.Broken(problem(kind, subject, reason)) }
     }
 }

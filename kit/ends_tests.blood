@@ -181,3 +181,74 @@ test "check --ends hides no failure behind a refusal, and counts warnings that c
         assert ![s.clone() for s in file.together.sets if s.result == "failed"].is_empty()
     }
 }
+
+/// The first two sizes give no shape together, and each build leaves a line
+@derive(Copy) struct Counting { a: u64, b: u64, c: u64 }
+impl Model for Counting {
+    fn id() -> str { "counting" }
+    fn about() -> str { "tells about its builds" }
+    fn sizes(mut d: Dimensions) -> Counting {
+        Counting {
+            a: d.count("a", .{ default: 2, min: 1, max: 3, about: "first" }),
+            b: d.count("b", .{ default: 2, min: 1, max: 3, about: "second" }),
+            c: d.count("c", .{ default: 2, min: 1, max: 3, about: "third" }),
+        }
+    }
+}
+layer BuildCounting: Builder needs { std.sys.Stdio } {
+    fn build(chosen: Chosen, printer: Printer) -> Design fails { Error, cad.ShapeError } {
+        let n = chosen.read<Counting>()?
+        std.sys.Stdio.eprintln("build")
+        if n.a == 1 && n.b == 1 { fail no_shape("rib", "nothing to stand on") }
+        let d = Design.new(printer)
+        let _ = d.part("block", cad.box(10.0, 10.0, 10.0)?)?
+        d
+    }
+}
+
+test "check --ends makes no build that it does not count" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.tasks.PoolTasks, BuildCounting } {
+        for most in ["1", "5", "40"] {
+            std.sys.Stdio.CaptureControl.clear_stdout()
+            let before = std.sys.Stdio.CaptureControl.stderr_text()?.split("build\n").len()
+            assert run<Counting>(["check", "--ends", "--json", "--builds", most.clone()])? == 1
+            let file = std.json.decode<EndsFile>(std.sys.Stdio.CaptureControl.stdout_text()?)?
+            let made = std.sys.Stdio.CaptureControl.stderr_text()?.split("build\n").len() - before
+            assert file.ends.len() == 7 && made == 7 + file.together.builds && file.together.builds <= std.num.parse_u64(most)?
+        }
+    }
+}
+
+/// Refuses one end alone, and beside another end for a reason of its own or for the same one with other numbers
+@derive(Copy) struct Picky { a: u64, b: u64, c: u64 }
+impl Model for Picky {
+    fn id() -> str { "picky" }
+    fn about() -> str { "has two reasons" }
+    fn sizes(mut d: Dimensions) -> Picky {
+        Picky {
+            a: d.count("a", .{ default: 2, min: 1, max: 3, about: "first" }),
+            b: d.count("b", .{ default: 2, min: 1, max: 3, about: "second" }),
+            c: d.count("c", .{ default: 2, min: 1, max: 3, about: "third" }),
+        }
+    }
+}
+layer BuildPicky: Builder {
+    fn build(chosen: Chosen, printer: Printer) -> Design fails { Error, cad.ShapeError } {
+        let p = chosen.read<Picky>()?
+        if p.a == 1 && p.b == 3 { fail bad_combination("b", "the slot is wider than the wall") }
+        if p.a == 1 && p.b == 2 { fail bad_combination("a", "it needs ${10 * p.c} mm") }
+        let d = Design.new(printer)
+        let _ = d.part("block", cad.box(10.0, 10.0, 10.0)?)?
+        d
+    }
+}
+
+test "check --ends tells about a pair that is refused for a new reason" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.tasks.PoolTasks, BuildPicky } {
+        assert run<Picky>(["check", "--ends"])? == 0
+        let told = std.sys.Stdio.CaptureControl.stdout_text()?
+        assert told.contains("  no   a=1: refused, a: it needs 20 mm\n") && told.contains("  no   a=1 b=3: refused, b: the slot is wider than the wall\n")
+        // the same reason with 10 and 30 mm is no news
+        assert !told.contains("a=1 c=") && told.contains("  together: all 12 pairs") && told.contains(", 1 combination refused by the model")
+    }
+}

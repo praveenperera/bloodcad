@@ -6,7 +6,7 @@ const MOST_BUILDS: u64 = 40
 /// A dimension with those of its ends that do not fail alone. One that does says nothing new beside another
 struct Lever { spec: Spec, ends: Vec<LeverEnd> }
 /// An end that the model may refuse alone. It can still be good beside another end, such as the shortest rod with the shortest crank
-struct LeverEnd { value: Value, refused: bool }
+struct LeverEnd { value: Value, refusal: Option<Error> }
 
 /// A dimension at one of its ends, both by their place in the list of levers
 @derive(Copy, Eq, Hash) struct Stand { lever: u64, end: u64 }
@@ -38,7 +38,7 @@ fn Together.of(move levers: Vec<Lever>, most: u64) -> Together {
     for a in 0..levers.len() { for b in (a + 1)..levers.len() {
         for i in 0..levers[a].ends.len() { for j in 0..levers[b].ends.len() {
             let pair = Pair { a: Stand { lever: a, end: i }, b: Stand { lever: b, end: j } }
-            if levers[a].ends[i].refused || levers[b].ends[j].refused { late.push(pair) } else { pairs.push(pair) }
+            if levers[a].ends[i].refusal.is_some() || levers[b].ends[j].refusal.is_some() { late.push(pair) } else { pairs.push(pair) }
         } }
     } }
     // each of these needs a build of its own, so they come last
@@ -68,7 +68,17 @@ fn Together.all_at(t: Together, high: bool) -> Vec<Stand> {
     out
 }
 
-fn Together.is_refused(t: Together, one: Stand) -> bool { t.levers[one.lever].ends[one.end].refused }
+fn Together.is_refused(t: Together, one: Stand) -> bool { t.levers[one.lever].ends[one.end].refusal.is_some() }
+
+/// Whether one of the ends is refused alone with the same words. The numbers in them may change with every size
+fn Together.has_said(t: Together, row: [Stand], why: Error) -> bool {
+    row.any { m => t.levers[m.lever].ends[m.end].refusal is .Some(alone) && alone.subject == why.subject && without_numbers(alone.reason) == without_numbers(why.reason) }
+}
+fn without_numbers(text: str) -> str {
+    let out = text.clone()
+    for part in ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "-"] { out = out.replace(part, "") }
+    out
+}
 
 /// Rows for the next builds, each with as many pairs as it can take that are still open
 fn Together.next_rows(t: Together, count: u64) -> Vec<Vec<Stand>> {
@@ -92,7 +102,7 @@ fn Together.filled(t: Together, start: Vec<Stand>, open: Set<Pair>) -> Vec<Stand
         if row.any({ m => m.lever == d }) { continue }
         let (best, news): (Option<Vec<Stand>>, u64) = (.None, 0)
         for k in 0..t.levers[d].ends.len() {
-            if t.levers[d].ends[k].refused { continue }
+            if t.levers[d].ends[k].refusal.is_some() { continue }
             let next = row.clone()
             next.push(Stand { lever: d, end: k })
             next.sort_by { a, b => a.lever.cmp(b.lever) }
@@ -143,8 +153,8 @@ needs { std.sys.Stdio, std.tasks.Tasks, Builder } fails { std.sys.IoError } {
                 if !extremes.contains(row) && !has_news { continue }
             } else {
                 let fine: Vec<Stand> = [m for m in row if !t.is_refused(m)]
-                if result is .Refused(_) && fine.len() < row.len() {
-                    // the line of the end alone has said it already
+                // two ends may be refused for a reason that neither has alone. Of more ends, the pairs are built later
+                if result is .Refused(why) && fine.len() < row.len() && (row.len() > 2 || t.has_said(row, why)) {
                     if row.len() == 2 { t.left.remove(Pair { a: row[0], b: row[1] }) }
                     if extremes.contains(row) && fine.len() > 1 { extremes.push(fine.clone()); next.push(fine) }
                     continue

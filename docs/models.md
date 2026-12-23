@@ -851,7 +851,8 @@ all of theirs. Texts and files stay as they are. The others keep their defaults,
 
 Then it moves them together: all numbers at their smallest, all at their largest, and after that every pair of ends of two
 dimensions. Many pairs share one build, so the 48 above need only 9. Ends that fail alone are left out until you repair
-them. One that the model refuses alone is tried too, as it may be fine beside another one. You see a line for all low and
+them. One that the model refuses alone is tried too, as it may be fine beside another one. If a pair is refused with the words that
+one of its ends got alone, there is no line for it. You see a line for all low and
 all high, and for what goes wrong:
 
 ```
