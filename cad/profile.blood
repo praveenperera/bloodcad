@@ -3,9 +3,9 @@ namespace cad
 /// An outline with holes. The outline runs counterclockwise and holes clockwise
 ///
 /// The loops do not cross or touch when curves are cut into facets by the standard tolerance. Where such
-/// facets cross, up to 32 times as many are tried, so thin strips between curves work. Curves that cross
-/// by less than the 0.01 mm chord can still pass. A sweep looks again with its own tolerance, and fails
-/// with `SelfCrossing` instead of building a damaged solid
+/// facets cross but the curves do not, up to 32 times as many are tried, so thin strips between curves
+/// work. Curves that cross by less than the 0.01 mm chord can still pass where their facets do not. A sweep
+/// looks again with its own tolerance, and fails with `SelfCrossing` instead of building a damaged solid
 pub struct Profile { priv loops: Vec<Loop> }
 
 /// The area inside an outline
@@ -49,29 +49,35 @@ fn Profile.facets(p: Profile, tolerance: Tolerance) -> Vec<Vec<u64>> { [l.facets
 
 fn Profile.region(p: Profile, tolerance: Tolerance) -> Region fails { ShapeError } {
     let facets = p.facets(tolerance)
-    facets_apart({ times => try p.region_with(facets, times) })?
+    facets_apart({ => loops_meet(p.loops) }, { times => try p.region_with(p.finer(facets, times)) })?
 }
 
-/// `times` as many facets on every curve as `facets` says
-fn Profile.region_with(p: Profile, facets: [Vec<u64>], times: u64 = 1) -> Region fails { ShapeError } {
-    let count: u64 = 0
-    let finer: Vec<Vec<u64>> = []
-    for i in 0..facets.len() {
-        let own = [if p.loops[i].curves[k].kind() is .Line { facets[i][k] } else { facets[i][k] * times } for k in 0..facets[i].len()]
-        for n in own { count += n }
-        finer.push(own)
+/// `times` as many facets on every curve. A line needs no more than it has
+fn Profile.finer(p: Profile, facets: [Vec<u64>], times: u64) -> Vec<Vec<u64>> {
+    Vec.from_fn<Vec<u64>>(facets.len()) { i =>
+        [if p.loops[i].curves[k].kind() is .Line { facets[i][k] } else { facets[i][k] * times } for k in 0..facets[i].len()]
     }
+}
+
+/// Raises every number of facets to at least that of `own`
+fn raise_facets(mut facets: Vec<Vec<u64>>, own: [Vec<u64>]) {
+    for i in 0..own.len() { for k in 0..own[i].len() { if own[i][k] > facets[i][k] { facets[i][k] = own[i][k] } } }
+}
+
+fn Profile.region_with(p: Profile, facets: [Vec<u64>]) -> Region fails { ShapeError } {
+    let count: u64 = 0
+    for own in facets { for n in own { count += n } }
     if count > MOST_POINTS { fail .TooFine }
-    let loops: Vec<Vec<V2>> = []
-    for i in 0..p.loops.len() { loops.push(p.loops[i].sample(finer[i])) }
-    Region.new(move loops)?
+    Region.new([p.loops[i].sample(facets[i]) for i in 0..p.loops.len()])?
 }
 
 /// How many times the usual facets a strip thinner than the chord may get
 const FACET_TIMES: [u64; 6] = [1, 2, 4, 8, 16, 32]
 
 /// Builds with more and more facets until they stay apart, as those of a strip thinner than the chord cross
-fn facets_apart<T>(build: u64 -> Result<T, ShapeError>) -> T fails { ShapeError } {
+///
+/// `meet` tells whether the curves themselves touch or cross. More facets could only hide that
+fn facets_apart<T>(meet: () -> bool, build: u64 -> Result<T, ShapeError>) -> T fails { ShapeError } {
     let first: Option<ShapeError> = .None
     for times in FACET_TIMES {
         match build(times) {
@@ -79,9 +85,41 @@ fn facets_apart<T>(build: u64 -> Result<T, ShapeError>) -> T fails { ShapeError 
             .Err(e) => {
                 let e = first ?? e
                 if e != .SelfCrossing && e != .StrayHole { fail e }
+                if first is .None && meet() { fail e }
                 first = .Some(e)
             }
         }
     }
     fail first ?? .SelfCrossing
+}
+
+/// Whether two curves of the loops touch or cross anywhere but at the corner that joins them
+fn loops_meet(loops: [Loop]) -> bool {
+    let all: Vec<(u64, u64, Curve, Bounds2)> = []
+    for i in 0..loops.len() {
+        for k in 0..loops[i].curves.len() {
+            let c = loops[i].curves[k]
+            all.push((i, k, c, c.bounds()))
+        }
+    }
+    for a in 0..all.len() {
+        let (i, k, c, box) = all[a]
+        let n = loops[i].curves.len()
+        for b in (a + 1)..all.len() {
+            let (j, m, d, other) = all[b]
+            if !box.comes_within(other, MEET) { continue }
+            for p in c.meeting(d).points {
+                let after = i == j && (k + 1) % n == m && c.same_until(d, p.s, 1.0)
+                let before = i == j && (m + 1) % n == k && c.same_until(d, p.s, 0.0)
+                if !after && !before { return true }
+            }
+        }
+    }
+    false
+}
+
+/// Whether the curve does not leave `d` between two of its places. Curves that join smoothly part slowly
+fn Curve.same_until(c: Curve, d: Curve, from: f64, to: f64) -> bool {
+    for i in 1..4 { if d.nearest(c.at(from + (to - from) * i.to_f64() / 4.0)).distance > 2.0 * MEET { return false } }
+    true
 }

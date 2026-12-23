@@ -81,3 +81,17 @@ test "a blade that turns from section to section keeps its thickness" {
     }
     assert near(s.volume(), 26.0 * 3.14 * 70.0 * (1.0 + 2.0 * shrink * shrink) / 3.0, 0.01 * 58.4 * 70.0) && sound(s)
 }
+
+test "lines that join curves of a thin strip get the same facets" {
+    let turn = Affine2.turn(3.0)
+    let strip = Profile.with_holes(Loop.circle(5.0)?, [Loop.circle(4.997)?.moved(turn)?])?
+    let tip = Loop.polygon([v2(5.0, 0.0), v2(0.0, 5.0), v2(-5.0, 0.0), v2(0.0, -5.0)])?
+    let frame = Profile.with_holes(tip, [Loop.circle(1.0)?.moved(turn)?])?
+    let part = loft([Section.at_height(strip, 0.0), Section.at_height(frame, 10.0)])?
+    assert sound(part) && part.euler() == 0 && !part.is_tangled()
+    // the area at height t of 1 is (1-t)^2 disc + t^2 square + 2t(1-t) mixed. The mixed area is half of the
+    // integral of arc x line' along both, which is 200 / pi. Inside is a cone
+    let outside = 10.0 / 3.0 * (std.f64.PI * 25.0 + 50.0 + 200.0 / std.f64.PI)
+    let inside = 10.0 / 3.0 * std.f64.PI * (4.997 * 4.997 + 4.997 + 1.0)
+    assert near(part.volume(), outside - inside, 0.3)
+}

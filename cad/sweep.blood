@@ -39,7 +39,15 @@ fn Soup.quad(mut s: Soup, a: u64, b: u64, c: u64, d: u64) {
 
 /// The sections as they become rings, with `times` as many facets as `facets` says
 fn section_regions(sections: [Section], facets: [Vec<u64>], times: u64) -> Vec<Region> fails { ShapeError } {
-    [s.profile.region_with(facets, times)? for s in sections]
+    let finer = sections[0].profile.finer(facets, times)
+    // a line that joins a curve in another section needs as many points as the curve
+    for s in sections { raise_facets(mut finer, s.profile.finer(facets, times)) }
+    [s.profile.region_with(finer)? for s in sections]
+}
+
+fn any_section_meets(sections: [Section]) -> bool {
+    for s in sections { if loops_meet(s.profile.loops) { return true } }
+    false
 }
 
 /// Ruled surface through the sections in order, closed by the first and last profile
@@ -55,12 +63,10 @@ pub fn loft(sections: [Section], tolerance: Tolerance = Tolerance.standard()) ->
     for s in sections {
         let own = s.profile.facets(tolerance.shrunk(s.stretch()))
         if own.len() != facets.len() { fail .Mismatch }
-        for i in 0..own.len() {
-            if own[i].len() != facets[i].len() { fail .Mismatch }
-            for k in 0..own[i].len() { facets[i][k] = if facets[i][k] > own[i][k] { facets[i][k] } else { own[i][k] } }
-        }
+        for i in 0..own.len() { if own[i].len() != facets[i].len() { fail .Mismatch } }
+        raise_facets(mut facets, own)
     }
-    let regions = facets_apart({ times => try section_regions(sections, facets, times) })?
+    let regions = facets_apart({ => any_section_meets(sections) }, { times => try section_regions(sections, facets, times) })?
     let ring = regions[0].point_count()
     if 2 * ring * sections.len() > MOST_TRIANGLES { fail .TooFine }
     let rows: Vec<Vec<V3>> = [regions[i].placed(sections[i].place) for i in 0..sections.len()]

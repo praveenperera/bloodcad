@@ -95,9 +95,10 @@ nothing to compare with.
 - **A result that touches itself** along an edge or at a point is a valid solid
   here, but `to_stl` refuses it, because the file cannot express it. That
   happened for 577 results above, mostly for `turned-grid`
-- **Holes that nearly touch** are compared as facets. Curves that cross by less
-  than the chord can pass in a `Profile`. A sweep with a finer tolerance then
-  fails with `SelfCrossing`
+- **Holes that nearly touch** are compared as facets, and as curves only when the
+  facets cross. So curves that cross by less than the chord can pass in a
+  `Profile` where their facets do not. A sweep with a finer tolerance then fails
+  with `SelfCrossing`
 - **Flat ellipses** turn faster than the tolerance says at their two tips. The
   chord holds everywhere
 - **A strip between curves thinner than the chord** gets up to 32 times as many

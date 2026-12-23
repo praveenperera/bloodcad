@@ -55,3 +55,20 @@ test "strips thinner than the chord get enough facets" {
     // real crossings are still found
     assert (try Profile.with_holes(Loop.circle(2.0)?, [Loop.circle(1.0)?.moved(Affine2.shift(1.0001, 0.0))?])).err() == .Some(ShapeError.SelfCrossing)
 }
+
+test "more facets never hide a real crossing" {
+    // the hole reaches 0.0001 mm out of the disc, and only the first facets show it
+    let disc = Loop.circle(50.0)?
+    let hole = Loop.circle(1.0)?.moved(Affine2.turn(2.0))?
+    let out = hole.moved(Affine2.shift(49.0001, 0.0))?
+    assert (try Profile.with_holes(disc, [out.clone()])).err() == .Some(ShapeError.SelfCrossing)
+    // a wall of 0.0001 mm at the same place is thin, but right
+    let thin = Profile.with_holes(disc, [hole.moved(Affine2.shift(48.9999, 0.0))?])?
+    let part = extrude(thin, 1.0)?
+    assert sound(part) && part.euler() == 0 && (part.volume() - thin.area()).abs() < 0.01 * std.f64.TAU * 51.0
+    assert loops_meet([disc, out]) && !loops_meet(thin.loops())
+    // smooth joints part slowly and are no crossing, nor are the two corners of a half disc
+    assert !loops_meet([Loop.soft_rectangle(30.0, 20.0, 5.0, 3.0)?, Loop.soft_rectangle(9.0, 4.0, 2.0, 2.0)?])
+    let top = Curve.arc_through(v2(1.0, 0.0), v2(0.0, 1.0), v2(-1.0, 0.0))?
+    assert !loops_meet([Loop.from_curves([top, .Line { from: v2(-1.0, 0.0), to: v2(1.0, 0.0) }])?])
+}
