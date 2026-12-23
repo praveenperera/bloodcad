@@ -153,21 +153,27 @@ test "a height map is a full grid of numbers from 0 to 1" {
     assert is_bad_map([[2.0f64, 2.0], [2.0, 2.0]], true)? && is_bad_map([[2.0f64, std.f64.INFINITY], [2.0, 2.0]], true)?
 }
 
-test "a nozzle loses waves as long as two lines and keeps long ones" {
+test "a nozzle loses waves as short as two lines and keeps long ones" {
+    let part = cylinder(6.0, 20.0)?
+    let on = part.skin_at(v3(0.0, -6.0, 10.0), Z_AXIS)?
+    let n = Nozzle.standard()
+    let wave = texture_map(24, 4) { x, _ => 0.5 + 0.5 * std.f64.cos(std.f64.TAU * x) }?
+    // once around is 37.7 mm
+    for (copies, low, high) in [(47u64, 0.0f64, 0.15f64), (23, 0.6, 0.8), (6, 0.97, 1.0)] {
+        let p = n.texture(part.raised_texture(wave, on, .{ span: .Around(copies), height: 3.0, cell: 0.1, most_triangles: 200_000 })?, .Upright)
+        assert p.detail_left >= low && p.detail_left <= high && p.depth_shows && p.holds == (copies < 45)
+        assert near(p.overhang, 0.0, 1e-6)
+    }
+}
+
+test "waves up a wall lean out as far as their slope" {
     let part = cylinder(12.0, 20.0)?
     let on = part.skin_at(v3(0.0, -12.0, 10.0), Z_AXIS)?
     let n = Nozzle.standard()
-    let wave = texture_map(24, 4) { x, _ => 0.5 + 0.5 * std.f64.cos(std.f64.TAU * x) }?
-    // once around is 75.4 mm
-    for (copies, low, high) in [(94u64, 0.0f64, 0.15f64), (47, 0.6, 0.8), (12, 0.97, 1.0)] {
-        let p = n.texture(part.raised_texture(wave, on, .{ span: .Around(copies), height: 6.0, cell: 0.1, most_triangles: 200_000 })?, .Upright)
-        assert p.detail_left >= low && p.detail_left <= high && p.depth_shows && p.holds == (copies < 90)
-        assert near(p.overhang, 0.0, 1e-6)
-    }
-    // waves up the part: 0.54 mm high and 1.5 mm long lean out by 49 degrees, and less when longer
+    // 0.54 mm high and 1.5 mm long lean out by 49 degrees, and less when longer
     for (length, holds) in [(1.5f64, false), (3.0, true)] {
         let up = texture_map(4, 96) { _, y => 0.5 + 0.5 * std.f64.cos(4.0 * std.f64.TAU * y) }?
-        let t = part.raised_texture(up, on, .{ span: .Width(8.0), height: 4.0 * length, cell: 0.1 })?
+        let t = part.raised_texture(up, on, .{ span: .Width(4.0), height: 4.0 * length, cell: 0.1 })?
         let p = n.texture(t, .Upright)
         assert near(p.overhang, std.f64.atan(std.f64.PI * (0.6 - t.margin) / length) * 180.0 / std.f64.PI, 2.0) && p.holds == holds
         assert n.texture(t, .Up).overhang == 0.0 && n.texture(t, .Up).holds

@@ -137,14 +137,18 @@ test "text around a cylinder gives clean meshes" {
     provide { std.sys.Host } { assert all_text_around(26.0, 26.0, 16.0, [("8SB", 9.0)])? }
 }
 
-/// Whether every pattern gives a clean file on a cylinder and a cone, with ends that run out or stay open
-fn all_grips_clean(radius: f64, pitch: f64, depth: f64) -> bool
+fn grooves() -> Vec<(cad.GripPattern, cad.GripEnd, f64)> {
+    [(.Straight, .RunOut(3.0), 17.0), (.Diagonal(-40.0), .Open, 22.0), (.Diagonal(25.0), .RunOut(3.0), 17.0)]
+}
+fn diamonds() -> Vec<(cad.GripPattern, cad.GripEnd, f64)> { [(.Diamond(30.0), .Open, 22.0), (.Diamond(45.0), .RunOut(3.0), 17.0)] }
+
+/// Whether the patterns give a clean file on a cylinder and a cone, with ends that run out or stay open
+fn all_grips_clean(patterns: [(cad.GripPattern, cad.GripEnd, f64)], radius: f64, pitch: f64, depth: f64) -> bool
 fails { cad.DetailError, cad.ShapeError, cad.StlError, check.StlError } {
     let good = true
     for (part, at) in [(cad.cylinder(radius, 20.0)?, radius), (cad.cone(radius, 1.3 * radius, 20.0)?, 1.15 * radius)] {
         let on = part.skin_at(cad.v3(0.0, -at, 10.0), cad.Z_AXIS)?
-        for (pattern, end, length) in [(cad.GripPattern.Straight, cad.GripEnd.RunOut(3.0), 17.0f64), (.Diagonal(-40.0), .Open, 22.0),
-            (.Diagonal(25.0), .RunOut(3.0), 17.0), (.Diamond(30.0), .Open, 22.0), (.Diamond(45.0), .RunOut(3.0), 17.0)] {
+        for (pattern, end, length) in patterns {
             let s = part.gripped(on, .{ pattern, pitch, depth, length, low: end, high: end })?.solid
             if !(s.shell_count() == 1 && is_text_printable(s)?) { good = false }
         }
@@ -152,11 +156,17 @@ fails { cad.DetailError, cad.ShapeError, cad.StlError, check.StlError } {
     good
 }
 
-test "a fine grip on a pin gives clean meshes" { assert all_grips_clean(4.0, 1.5, 0.4)? }
+test "a fine grip of grooves on a pin gives clean meshes" { assert all_grips_clean(grooves(), 4.0, 1.5, 0.4)? }
 
-test "a grip on a knob gives clean meshes" { assert all_grips_clean(18.0, 2.0, 0.6)? }
+test "a fine grip of diamonds on a pin gives clean meshes" { assert all_grips_clean(diamonds(), 4.0, 1.5, 0.4)? }
 
-test "a coarse grip on a wheel gives clean meshes" { assert all_grips_clean(60.0, 9.0, 3.0)? }
+test "a grip of grooves on a knob gives clean meshes" { assert all_grips_clean(grooves(), 18.0, 2.0, 0.6)? }
+
+test "a grip of diamonds on a knob gives clean meshes" { assert all_grips_clean(diamonds(), 18.0, 2.0, 0.6)? }
+
+test "a coarse grip of grooves on a wheel gives clean meshes" { assert all_grips_clean(grooves(), 60.0, 9.0, 3.0)? }
+
+test "a coarse grip of diamonds on a wheel gives clean meshes" { assert all_grips_clean(diamonds(), 60.0, 9.0, 3.0)? }
 
 /// Whether a bumpy texture gives clean files, raised and engraved, as a patch and all the way around
 fn all_textures_clean(radius: f64, cell: f64, relief: f64) -> bool
