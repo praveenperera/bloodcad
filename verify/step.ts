@@ -1,4 +1,4 @@
-// reads STEP files with Open CASCADE and compares each with the STL file of the same solids: node step.ts STEP=STL...
+// reads STEP files with Open CASCADE and compares each with the STL files of the same solids: node step.ts STEP=STL[,STL...]...
 import { readFileSync } from "node:fs";
 import { getBounds, getFaces, getSolids, importSTEP, isValid, measureArea, measureVolume, unwrap } from "brepjs/quick";
 import { inspect, readStl } from "./mesh.ts";
@@ -15,8 +15,8 @@ export async function readStep(bytes: Buffer) {
 }
 
 /** Lists how a STEP file differs from the triangles of the same solids */
-export async function compareStep(step: Buffer, stl: Buffer): Promise<{ problems: string[]; facts: string }> {
-  const got = await readStep(step), mesh = inspect(readStl(stl)), problems: string[] = [];
+export async function compareStep(step: Buffer, stls: Buffer[]): Promise<{ problems: string[]; facts: string }> {
+  const got = await readStep(step), mesh = inspect(stls.flatMap(readStl)), problems: string[] = [];
   // an STL file rounds its places to 24 bits, so that much is no fault of the other file
   const far = Math.max(...mesh.box.map(Math.abs)), grain = far / 2 ** 23 + 2e-6;
   if (!got.valid) problems.push("Open CASCADE finds it invalid");
@@ -47,8 +47,8 @@ export const stepOf = (want: StepFacts) => async (bytes: Buffer): Promise<string
 if (process.argv[1]?.endsWith("/step.ts")) {
   let failed = process.argv.length < 3;
   for (const pair of process.argv.slice(2)) {
-    const [step, stl] = pair.split("=") as [string, string], start = performance.now();
-    const { problems, facts } = await compareStep(readFileSync(step), readFileSync(stl));
+    const [step, stls] = pair.split("=") as [string, string], start = performance.now();
+    const { problems, facts } = await compareStep(readFileSync(step), stls.split(",").map((stl) => readFileSync(stl)));
     console.log(`${problems.length ? "FAIL" : "ok  "} ${step}: ${facts}, read in ${((performance.now() - start) / 1000).toFixed(1)} s`);
     for (const problem of problems) { console.log(`       ${problem}`); failed = true; }
   }

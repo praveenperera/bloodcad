@@ -22,19 +22,30 @@ starts with the area's name or with a name from its row.
 
 A change to a core file is small, only adds, and gets its own commit.
 
-`files/` reads 3MF, SVG, and image files. It is its own package because it
+`files/` reads 3MF, SVG, and image files, and writes STEP files. It is its own package because it
 depends on `xml`, `zip`, and `image`, while `cad` builds with no external packages. Shared reader code
 lives in `cad/import*`: the error types, limits, mesh-to-body splitting,
 and outline pen. `Drawing.from_loops` sorts outlines into profiles.
+
+A STEP file describes each body by flat faces that share their edges (`files/step_faces.blood`), and `files/step_text.blood`
+writes the lines. Triangles that touch, lie in one plane and have one color make a face, whatever feature they came from. An
+edge drops the points that lie on it, and both of its faces drop the same ones, so no corner sits in the middle of a
+neighbor's edge. Everything stays within 0.0000001 mm, the precision that the file states and most programs assume.
+
+Each face is then proven: one outline, the holes inside it, the area of its triangles, and no two sides closer than 0.00000025 mm. A
+face that fails comes apart into its triangles, and a triangle that fails is the error `TooThin`. The result is a file that no
+reader has to repair. Two rules exist because Open CASCADE is slow otherwise: every face in the list touches an earlier one, and a face
+with more than 1,000 corners comes in pieces. Above 45 MB the file lists the corners of each face without its edges, which takes
+less than half the space.
 
 `check/` reads STL files and shares no code with `cad`, so a bug in one does
 not hide in the other. Both therefore have their own search for crossings, folds and walls without thickness, and so does the judge
 in `stress/judge.blood`. Do not merge them. `stress/walls_tests.blood` holds them to the same answers. `stress/` stress-tests Booleans and drawings on random hard
 cases and gears across many sizes.
 
-`kit/` brings `cad`, `check`, `print`, and `view` behind one command, as [models.md](models.md) explains. Its only geometry
+`kit/` brings `cad`, `check`, `print`, `files`, and `view` behind one command, as [models.md](models.md) explains. Its only geometry
 code is first-layer relief and splitting large parts; `cad` knows nothing about them. Everything
-`export` writes comes from `files` in `kit/run.blood`, which is also where new output file types go.
+`export` writes comes from `written` in `kit/run.blood`, which is also where new output file types go.
 `kit/pictures.blood` renders pictures with `view`.
 
 Printer-dependent numbers have one owner, `kit/printer.blood`: the bed size, fit gaps, and allowances.

@@ -1,0 +1,24 @@
+namespace kit
+
+/// The finished object as a STEP file, with every body a part of its own where it goes. The shapes are those of the other
+/// files, so a part with relief has its narrower first layer here too
+fn step_of(id: str, m: Made) -> print.File fails { Error, print.Error } {
+    let parts: Vec<files.StepPart> = []
+    for l in m.pieces {
+        let p = l.piece
+        for b in p.bodies {
+            let shape = b.shape.moved(p.assembly()) catch { e => fail problem(.NoShape, p.id, "it cannot go to its place in the STEP file (${why(e)})") }
+            parts.push(files.StepPart { name: step_name(p.id, if p.bodies.len() == 1 { p.id.clone() } else { "${p.id} ${b.id}" })?, shape })
+        }
+    }
+    let whole = step_name(id, id)?
+    let made = files.step_parts(parts, whole) catch {
+        files.StepError.Empty => fail problem(.BadModel, id, "it has no part for a STEP file")
+        files.StepError.TooThin(at) => fail problem(.NoShape, id, "a STEP file cannot hold a wall, slit or edge of 0.0000003 mm, as there is at (${plain(at.x)}, ${plain(at.y)}, ${plain(at.z)}). Move what nearly touches there apart, or export without --step")
+    }
+    print.File.new("$id.step", made.bytes())?
+}
+
+fn step_name(part: str, name: str) -> cad.PartName fails { Error } {
+    cad.PartName.new(name) catch { _ => fail problem(.BadModel, part, "\"$name\" is too long for a name in a STEP file, which has up to 60 characters") }
+}

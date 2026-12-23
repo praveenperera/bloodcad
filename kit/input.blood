@@ -6,7 +6,8 @@ enum Command {
     Check { values: Source }
     /// Checks each dimension at its ends, with the others where `values` puts them
     Ends { values: Source }
-    Export { folder: str, values: Source }
+    /// With `step`, also a file for CAD programs
+    Export { folder: str, values: Source, step: bool }
 }
 /// Where the values come from. The command line wins over the file
 struct Source { file: Option<str>, only: Option<str>, printer: Option<str>, given: Vec<Given> }
@@ -17,7 +18,7 @@ struct Given { name: str, text: str }
 struct Choice { variant: Option<str>, values: Map<str, Value> }
 
 fn usage(id: str) -> str {
-    "usage: $id list [--json]\n       $id check [--ends] [NAME=VALUE ...] [--printer PRINTER.json] [--file VALUES.json] [--variant NAME] [--json]\n       $id export --out FOLDER [NAME=VALUE ...] [--printer PRINTER.json] [--file VALUES.json] [--variant NAME] [--json]"
+    "usage: $id list [--json]\n       $id check [--ends] [NAME=VALUE ...] [--printer PRINTER.json] [--file VALUES.json] [--variant NAME] [--json]\n       $id export --out FOLDER [--step] [NAME=VALUE ...] [--printer PRINTER.json] [--file VALUES.json] [--variant NAME] [--json]"
 }
 
 fn Command.parse(args: [str]) -> Command fails { Error } {
@@ -25,12 +26,14 @@ fn Command.parse(args: [str]) -> Command fails { Error } {
     let source = Source { file: .None, only: .None, printer: .None, given: [] }
     let folder: Option<str> = .None
     let ends = false
+    let step = false
     let i: u64 = 1
     while i < args.len() {
         let arg = args[i]
         i += 1
         if arg == "--json" { continue }
         if arg == "--ends" { ends = true; continue }
+        if arg == "--step" { step = true; continue }
         if arg == "--out" || arg == "--file" || arg == "--variant" || arg == "--printer" {
             if i == args.len() || args[i].starts_with("--") { fail problem(.Usage, arg, "it needs a value after it") }
             let before = if arg == "--out" { folder.clone() } else if arg == "--file" { source.file.clone() } else if arg == "--printer" { source.printer.clone() } else { source.only.clone() }
@@ -49,9 +52,9 @@ fn Command.parse(args: [str]) -> Command fails { Error } {
     if ends && args[0] != "check" { fail problem(.Usage, "--ends", "only `check` tries the ends of the ranges") }
     if args[0] == "export" {
         let .Some(folder) = folder else { fail problem(.Usage, "export", "it needs `--out FOLDER`") }
-        return .Export { folder, values: source }
+        return .Export { folder, values: source, step }
     }
-    if folder.is_some() { fail problem(.Usage, "--out", "only `export` writes files") }
+    if folder.is_some() || step { fail problem(.Usage, if step { "--step" } else { "--out" }, "only `export` writes files") }
     if ends { return .Ends(source) }
     if args[0] == "check" { return .Check(source) }
     if args[0] != "list" { fail problem(.Usage, quoted(args[0]), "say `list`, `check` or `export`") }
