@@ -44,7 +44,8 @@ pub struct PrintDirection {
     pub support: f64
     pub height: f64
     /// How far the center of gravity lies inside of the outline around everything that touches the bed, in mm.
-    /// Negative when it lies outside
+    /// Negative when it lies outside. Of several bodies, this is the one that falls over first. A body that does
+    /// not touch the bed rests on support, and does not count
     pub margin: f64
     /// How far the part can lean before it falls over, in degrees. Negative when it falls at once
     pub lean: f64
@@ -106,16 +107,24 @@ pub fn PrintDirections.present(d: PrintDirections) -> PrintDirection {
 pub fn Solid.print_directions(s: Solid, rules: DirectionRules = DirectionRules {}) -> PrintDirections fails { InspectError } {
     if !(rules.least_lean >= 0.0 && rules.least_lean <= 90.0) { fail .BadNumber }
     if !(rules.print.least_first_layer >= 0.0 && rules.print.least_first_layer <= REACH) { fail .BadNumber }
-    let weight = s.volume_props()
+    // a turn around a far origin could take the solid out of reach
+    let home = Affine.shift(s.bounds().center().times(-1.0))
+    let near = s.laid(home)?
+    let bodies = [Standing { center: b.volume_props().center, points: b.points.clone() } for b in near.bodies()]
     let found: Vec<PrintDirection> = []
-    for up in s.upward_choices()? { found.push(s.lying_with(up, weight.center, rules)?) }
+    for up in near.upward_choices()? {
+        let way = near.lying_with(up, bodies, rules)?
+        way.lay = home.then(way.lay)
+        found.push(way)
+    }
     found[0].present = true
     let goals = rules.all_goals()
+    let volume = near.volume()
     let open = Vec.from_fn<u64>(found.len()) { i => i }
     let ways: Vec<PrintDirection> = []
     let steps: Vec<DirectionStep> = []
     while open.len() > 0 {
-        let (winner, taken) = best_direction(found, open, goals, rules, weight.volume)
+        let (winner, taken) = best_direction(found, open, goals, rules, volume)
         if ways.len() == 0 { steps = taken }
         ways.push(found[winner].clone())
         open = [i for i in open if i != winner]
@@ -265,23 +274,46 @@ fn Solid.to_bed(s: Solid) -> Affine {
     Affine.shift(v3(-middle.x, -middle.y, -box.low.z))
 }
 
-fn Solid.lying_with(s: Solid, up: Direction, center: V3, rules: DirectionRules) -> PrintDirection fails { InspectError } {
+/// The solid moved to another place
+fn Solid.laid(s: Solid, m: Affine) -> Solid fails { InspectError } {
+    s.moved(m) catch {
+        ShapeError.OutOfReach => fail .BadNumber
+        _ => fail .TooThin
+    }
+}
+
+/// A body that has to stand by itself
+struct Standing { center: V3, points: Vec<V3> }
+
+/// How far the body lies from falling over, as `margin` and `lean` of a `PrintDirection`. `None` when it does not touch the bed
+fn Standing.steadiness(b: Standing, lay: Affine) -> Option<(f64, f64)> {
+    let points = [lay.point(p) for p in b.points]
+    let rim = outer_points_on_bed(points)
+    if rim.len() == 0 { return .None }
+    let balance = lay.point(b.center)
+    let margin = margin_inside(rim, balance)
+    .Some((margin, std.f64.atan2(margin, balance.z) * 180.0 / std.f64.PI))
+}
+
+fn Solid.lying_with(s: Solid, up: Direction, bodies: [Standing], rules: DirectionRules) -> PrintDirection fails { InspectError } {
     let turn = turned_up(up.vector())
-    let Ok(turned) = try s.moved(turn) else { fail .TooThin }
+    let turned = s.laid(turn)?
     let fit = turned.bed_fit(rules.print.room, rules.print.margin)?
     if fit is .FitsTurned(degrees) {
         turn = turn.then(Affine.turn_z(degrees))
-        let Ok(again) = try s.moved(turn) else { fail .TooThin }
-        turned = again
+        turned = s.laid(turn)?
         fit = .Fits
     }
     let lay = turn.then(turned.to_bed())
-    let Ok(there) = try s.moved(lay) else { fail .TooThin }
+    let there = s.laid(lay)?
     let Ok(hanging) = try there.hanging(rules.print.overhang) else { fail .BadNumber }
     let overhang: f64 = 0.0
     for t in hanging { overhang += there.normal(t).len() / 2.0 }
-    let balance = lay.point(center)
-    let margin = there.standing_margin(balance)
+    let (margin, lean) = (std.f64.INFINITY, std.f64.INFINITY)
+    for b in bodies { if b.steadiness(lay) is .Some(least) { if least.1 < lean {
+        margin = least.0
+        lean = least.1
+    } } }
     let load_angle: Option<f64> = .None
     for l in rules.loads {
         let across = l.vector().dot(up.vector()).abs().min(1.0).asin() * 180.0 / std.f64.PI
@@ -289,13 +321,18 @@ fn Solid.lying_with(s: Solid, up: Direction, center: V3, rules: DirectionRules) 
     }
     PrintDirection {
         up, lay, present: false, contact: there.bed_contact(), overhang, places: there.places_of(hanging), support: there.room_below(hanging),
-        height: there.bounds().high.z, margin, lean: std.f64.atan2(margin, balance.z) * 180.0 / std.f64.PI, fit, load_angle,
+        height: there.bounds().high.z, margin, lean, fit, load_angle,
     }
 }
 
-/// How far a point lies inside of the outline around all points on the bed, seen from above
-fn Solid.standing_margin(s: Solid, at: V3) -> f64 {
-    let rim = outer_points([v2(p.x, p.y) for p in s.points if p.z.abs() <= ON_BED])
+/// The outline around those of the points that lie on the bed, seen from above
+fn outer_points_on_bed(points: [V3]) -> Vec<V2> {
+    let flat = [v2(p.x, p.y) for p in points if p.z.abs() <= ON_BED]
+    if flat.len() == 0 { [] } else { outer_points(flat) }
+}
+
+/// How far a point lies inside of a convex outline, seen from above. Negative outside
+fn margin_inside(rim: [V2], at: V3) -> f64 {
     let p = v2(at.x, at.y)
     let (inside, outside): (f64, f64) = (std.f64.INFINITY, std.f64.INFINITY)
     let within = rim.len() >= 3

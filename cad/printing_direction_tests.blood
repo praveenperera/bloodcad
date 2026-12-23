@@ -112,6 +112,51 @@ test "a part from a file lies as flat as before" {
     assert [v3(0.0, 0.0, 1.0), v3(1.0, 0.0, 0.0)].any({ leg => up.minus(there.vector(leg)).len() < 1e-4 })
 }
 
+test "each body has to stand by itself" {
+    let plate = box(100.0, 100.0, 1.0)?
+    let rod = box(1.0, 1.0, 100.0, .Corner(v3(110.0, 0.0, 0.0)))?
+    let now = union(plate, rod)?.print_directions()?.present()
+    // half a millimeter to the side at a height of 50 mm
+    assert near(now.margin, 0.5, 1e-9) && near(now.lean, 0.5729, 1e-4) && near(now.contact, 10001.0, 1e-6)
+    // what does not reach the bed rests on support
+    let above = union(plate, rod.moved(Affine.shift(v3(0.0, 0.0, 2.0)))?)?.print_directions()?.present()
+    assert near(above.margin, 50.0, 1e-9) && near(above.support, 2.0, 1e-9)
+}
+
+/// A base with a narrow roof over a gap of 1 mm, held at one end
+fn narrow_roof() -> Solid fails { ShapeError } {
+    laid_prism([v2(0.0, 0.0), v2(250.0, 0.0), v2(250.0, 10.0), v2(2.0, 10.0), v2(2.0, 11.0), v2(250.0, 11.0), v2(250.0, 12.0), v2(0.0, 12.0)], 0.3)?.moved(Affine.turn_x(90.0))?
+}
+
+test "support below a narrow face is exact too" {
+    let s = narrow_roof()?
+    assert near(s.overhang(45.0)?, 74.4, 1e-9) && near(s.support_volume(45.0)?, 74.4, 1e-9)
+    // turned away from the grid, and above a base that covers half of it
+    assert near(s.moved(Affine.turn_z(37.0))?.support_volume(45.0)?, 74.4, 1e-6)
+    let half = cut(s, box(126.0, 5.0, 10.0, .Corner(v3(126.0, -2.0, 0.0)))?)?
+    assert near(half.support_volume(45.0)?, 37.2 + 37.2 * 11.0, 4.0)
+}
+
+test "a small angle still finds level faces" {
+    let s = narrow_roof()?
+    for degrees in [0.001f64, 0.5, 1.0, 90.0] { assert near(s.overhang(degrees)?, 74.4, 1e-9) }
+    assert s.overhang(0.0)? == 0.0
+    // a roof that slopes by one degree hangs at 1.1 degrees, and not at 0.9
+    let slope = s.moved(Affine.turn_y(1.0))?.moved(Affine.shift(v3(0.0, 0.0, 20.0)))?
+    assert slope.overhang(0.9)? == 0.0 && slope.overhang(1.1)? > 74.4 - 1e-9
+}
+
+test "a part far from the origin has the same directions" {
+    let s = box(20.0, 30.0, 10.0)?.moved(Affine.turn_z(45.0))?
+    let far = s.moved(Affine.shift(v3(900000.0, 900000.0, 0.0)))?
+    let (a, b) = (s.print_directions()?, far.print_directions()?)
+    assert a.all().len() == 6 && b.all().len() == 6 && a.why() == b.why()
+    assert near(b.best().contact, 600.0, 1e-6) && near(far.moved(b.best().lay)?.bounds().center().x, 0.0, 1e-6)
+    // a part as long as the reach allows from end to end cannot stand up
+    let long = box(1999999.0, 10.0, 10.0, .Center(ORIGIN))?
+    assert (try long.print_directions()).err() == .Some(InspectError.BadNumber)
+}
+
 /// A block with a random round or square piece added and one taken away
 fn direction_shape(mut d: Lot) -> Solid fails { ShapeError } {
     let s = box(d.between(10.0, 30.0), d.between(10.0, 30.0), d.between(5.0, 30.0), .Center(ORIGIN))?
@@ -133,7 +178,7 @@ fn check_direction(s: Solid, w: PrintDirection, rules: PrintRules) -> bool {
         low = low.min(h)
         high = high.max(h)
     }
-    let limit = sin_cos_degrees(rules.overhang).1 + 1e-4
+    let limit = sin_cos_degrees(rules.overhang - 0.008).1
     let (contact, hanging): (f64, f64) = (0.0, 0.0)
     for t in 0..s.triangle_count() {
         let n = s.normal(t)
@@ -143,18 +188,28 @@ fn check_direction(s: Solid, w: PrintDirection, rules: PrintRules) -> bool {
     // the distance to a convex outline is the least room left over all ways to look at it
     let x = up.cross(if up.x.abs() < 0.7 { v3(1.0, 0.0, 0.0) } else { v3(0.0, 0.0, 1.0) }).unit()
     let y = up.cross(x)
-    let center = s.volume_props().center
-    let on_bed = [p for p in s.points() if p.dot(up) - low <= 1e-4]
-    let margin: f64 = std.f64.INFINITY
-    for k in 0..1800u64 {
-        let (sin, cos) = sin_cos_degrees(k.to_f64() / 5.0)
-        let look = x.times(cos).plus(y.times(sin))
-        let far = -std.f64.INFINITY
-        for p in on_bed { far = far.max(p.minus(center).dot(look)) }
-        margin = margin.min(far)
+    // the body that falls first decides, among those on the bed
+    let (margin, lean): (f64, f64) = (std.f64.INFINITY, std.f64.INFINITY)
+    for b in s.bodies() {
+        let center = b.volume_props().center
+        let on_bed = [p for p in b.points() if p.dot(up) - low <= 1e-4]
+        if on_bed.is_empty() { continue }
+        let mine: f64 = std.f64.INFINITY
+        for k in 0..1800u64 {
+            let (sin, cos) = sin_cos_degrees(k.to_f64() / 5.0)
+            let look = x.times(cos).plus(y.times(sin))
+            let far = -std.f64.INFINITY
+            for p in on_bed { far = far.max(p.minus(center).dot(look)) }
+            mine = mine.min(far)
+        }
+        let steady = std.f64.atan2(mine, center.dot(up) - low) * 180.0 / std.f64.PI
+        if steady < lean {
+            lean = steady
+            margin = mine
+        }
     }
     near(w.contact, contact, 1e-6) && near(w.overhang, hanging, 1e-6) && near(w.height, high - low, 1e-9)
-        && w.margin <= margin + 1e-9 && near(w.margin, margin, 0.002 * s.bounds().size().len()) && near(w.lean, std.f64.atan2(w.margin, center.dot(up) - low) * 180.0 / std.f64.PI, 1e-6)
+        && w.margin <= margin + 1e-9 && near(w.margin, margin, 0.002 * s.bounds().size().len()) && w.lean <= lean + 1e-6 && near(w.lean, lean, 1.0)
 }
 
 /// The room below overhangs from single lines straight through all triangles, on a grid that is not that of the kernel
@@ -162,7 +217,7 @@ fn direct_support(s: Solid, w: PrintDirection, degrees: f64) -> f64 fails { Shap
     let there = s.moved(w.lay)?
     let box = there.bounds()
     let size = box.size()
-    let limit = sin_cos_degrees(degrees).1 + 1e-4
+    let limit = sin_cos_degrees(degrees - 0.008).1
     let count: u64 = 90
     let sum: f64 = 0.0
     for i in 0..count { for k in 0..count {

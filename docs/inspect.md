@@ -128,7 +128,7 @@ choose by your own rule from `ways.all()`:
 | `overhang`, `places` | Area that `overhang` counts, and where, largest place first |
 | `support` | Volume straight below the overhangs, as `support_volume` |
 | `height` | Height of the part |
-| `margin`, `lean` | How far the center of gravity lies inside of the outline around the contact, in mm, and how far the part can lean before it falls |
+| `margin`, `lean` | How far the center of gravity lies inside of the outline around the contact, in mm, and how far the part can lean before it falls. Of several bodies, the one that falls first |
 | `fit` | Whether it fits the printer. `lay` includes a turn on the bed when only that makes it fit |
 | `load_angle` | Angle between the layers and the worst load you named. 0 is along the layers, 90 pulls them apart |
 
@@ -154,11 +154,12 @@ What it does not know:
 - **Bridges.** A level face between two walls often prints without support, and counts as
   overhang here. `support` is the room below, and a slicer fills only part of it
 - **Looks.** Layer lines, support marks and the bed side are not compared
+- **Bodies above the bed.** They rest on support, and only `overhang` and `support` tell of them
 - Other tilts. A part that prints best at 30 degrees on no face at all is not found
 
 Nothing was printed to test the order. The numbers agree with a separate computation on
 30,000 random parts, half of them rounded as in a file, and `support` on 23,000 of them. A
-part of 370,000 triangles takes about 2 seconds.
+part of 370,000 triangles takes about 3 seconds.
 
 ## Repair
 
