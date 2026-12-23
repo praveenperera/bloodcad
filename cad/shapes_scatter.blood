@@ -39,7 +39,7 @@ fn ShapeNet.scattered(net: ShapeNet, points: [V3], seed: u64, free: [bool]) -> V
     if circle_beside(places, Direction { v: round }) is .Some((through, radius)) {
         let hollow = net.patches[seed].middle.minus(through).dot(net.patches[seed].normal) < 0.0
         let first = Surface.Cylinder { axis: Axis { through, direction: Direction { v: round } }, radius, hollow }
-        if first.fitted_to(places) is .Some(s) && !places.any({ p => s.round_gap(p).0.abs() > slack }) { out.push(s) }
+        if first.fitted_to(places, ROUND_POINTS, slack) is .Some(s) && !places.any({ p => s.round_gap(p).0.abs() > slack }) { out.push(s) }
     }
     if !out.is_empty() { return out }
     // the planes of all facets of a cone meet near its tip
@@ -57,7 +57,7 @@ fn ShapeNet.scattered(net: ShapeNet, points: [V3], seed: u64, free: [bool]) -> V
     let degrees = std.f64.asin(sine.abs().min(1.0)) * 180.0 / std.f64.PI
     if !(degrees > 0.1 && degrees < 89.9) { return out }
     let first = Surface.Cone { axis: Axis { through: tip, direction: axis }, degrees, hollow: sine > 0.0 }
-    if first.fitted_to(places) is .Some(s) && !places.any({ p => s.round_gap(p).0.abs() > slack }) { out.push(s) }
+    if first.fitted_to(places, ROUND_POINTS, slack) is .Some(s) && !places.any({ p => s.round_gap(p).0.abs() > slack }) { out.push(s) }
     out
 }
 

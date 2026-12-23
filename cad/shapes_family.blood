@@ -108,6 +108,55 @@ fn ShapeNet.join_pieces(net: ShapeNet, points: [V3], mut free: Vec<bool>, mut cl
     }
 }
 
+/// Joins the claims that are parts of one surface
+///
+/// On a rough file the search stops at a facet that rounding has tilted, and starts again behind it with slightly other
+/// numbers
+fn ShapeNet.joined_claims(net: ShapeNet, points: [V3], claims: [ShapeClaim]) -> Vec<ShapeClaim> {
+    let left: Vec<Option<ShapeClaim>> = [.Some(c.clone()) for c in claims]
+    let out: Vec<ShapeClaim> = []
+    loop {
+        // the one with the most facets has the best numbers
+        let (first, most) = (left.len(), 0u64)
+        for i in 0..left.len() { if left[i] is .Some(c) && c.growth.members.len() > most { first = i; most = c.growth.members.len() } }
+        if first == left.len() { return out }
+        let .Some(home) = left[first] else { return out }
+        let home = home.clone()
+        left[first] = .None
+        let again = true
+        while again {
+            again = false
+            for i in 0..left.len() {
+                let .Some(c) = left[i] else { continue }
+                if net.joined(points, home, c) is .Some(both) {
+                    home = both
+                    left[i] = .None
+                    again = true
+                }
+            }
+        }
+        out.push(home)
+    }
+}
+
+/// One claim for two, if one surface fits both
+fn ShapeNet.joined(net: ShapeNet, points: [V3], a: ShapeClaim, b: ShapeClaim) -> Option<ShapeClaim> {
+    // a surface that covers a part of a circle is a little off on the other side
+    let near = 20.0 * net.noise
+    if b.growth.members.any({ i => net.fit_of(points, a.growth.surface, i, near).on == 0 }) { return .None }
+    let members = a.growth.members.clone()
+    for i in b.growth.members { members.push(i) }
+    let surface = a.growth.surface
+    for within in [near, 3.0 * net.noise] {
+        let .Some(better) = surface.fitted_to(net.points_on(points, surface, members, within)) else { return .None }
+        surface = better
+    }
+    let growth = net.kept_on(points, surface, members, a.growth.sag.max(b.growth.sag), a.growth.sag.max(b.growth.sag))?
+    if 10 * growth.members.len() < 9 * members.len() { return .None }
+    let proof = net.proof(points, growth)?
+    .Some(ShapeClaim { growth, proof })
+}
+
 /// Fits a surface to some patches, and tells how well they follow it
 fn ShapeNet.settle(net: ShapeNet, points: [V3], idea: Surface, members: [u64]) -> Option<ShapeGrowth> {
     let ends: Vec<V3> = []

@@ -182,8 +182,9 @@ fn RoundModel.cost(m: RoundModel, points: [V3]) -> f64 {
 
 /// Moves and turns a round surface until the points lie on it as well as they can
 ///
-/// Least squares over the distances, by the steps of Levenberg and Marquardt
-fn Surface.fitted_to(s: Surface, all: [V3], most: u64 = ROUND_POINTS) -> Option<Surface> {
+/// Least squares over the distances, by the steps of Levenberg and Marquardt. With `within` it gives up after a few steps
+/// that end far from it, which saves most of the time on a scan
+fn Surface.fitted_to(s: Surface, all: [V3], most: u64 = ROUND_POINTS, within: f64 = std.f64.INFINITY) -> Option<Surface> {
     let hollow = match s {
         .Cylinder { hollow, .. } | .Cone { hollow, .. } | .Sphere { hollow, .. } | .Torus { hollow, .. } => hollow
         .Flat { .. } | .Free | .Unknown { .. } => return .None
@@ -197,7 +198,9 @@ fn Surface.fitted_to(s: Surface, all: [V3], most: u64 = ROUND_POINTS) -> Option<
     if points.len() < n { return .None }
     let cost = model.cost(points)
     let damp = 1e-4
-    for _ in 0..ROUND_STEPS {
+    for round in 0..ROUND_STEPS {
+        // a start close to the right shape doubles its digits with each step
+        if round >= 4 && cost > 100.0 * within * within * points.len().to_f64() { return .None }
         let (x, y) = model.at.direction.sides()
         let square: Vec<f64> = Vec.filled(n * n, 0.0)
         let right: Vec<f64> = Vec.filled(n, 0.0)

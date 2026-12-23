@@ -42,15 +42,16 @@ const SHAPE_TURN: f64 = 0.72
 /// Facets of a circle with 16 sides and more are fine, in radians
 const SHAPE_FINE: f64 = 0.42
 
-fn Solid.shape_net(s: Solid, noise: f64) -> ShapeNet {
+/// `flat` is how far the triangles of one patch may lie from its plane, in mm
+fn Solid.shape_net(s: Solid, noise: f64, flat: f64) -> ShapeNet {
     // known faces are part of it, since a round one ends at them
-    let (flat, owner) = s.flat_patches(Vec.filled(s.triangle_count(), Option<f64>.Some(0.0)), 2.5 * noise)
-    let patches: Vec<ShapePatch> = Vec.with_capacity<ShapePatch>(flat.len())
-    let seen: Vec<u64> = Vec.filled(s.points.len(), flat.len())
-    for i in 0..flat.len() {
+    let (pieces, owner) = s.flat_patches(Vec.filled(s.triangle_count(), Option<f64>.Some(0.0)), flat)
+    let patches: Vec<ShapePatch> = Vec.with_capacity<ShapePatch>(pieces.len())
+    let seen: Vec<u64> = Vec.filled(s.points.len(), pieces.len())
+    for i in 0..pieces.len() {
         let points: Vec<u64> = []
         let middle = ORIGIN
-        for t in flat[i].triangles { for h in (3 * t)..(3 * t + 3) {
+        for t in pieces[i].triangles { for h in (3 * t)..(3 * t + 3) {
             let v = s.corners[h]
             if seen[v] == i { continue }
             seen[v] = i
@@ -58,7 +59,7 @@ fn Solid.shape_net(s: Solid, noise: f64) -> ShapeNet {
             middle = middle.plus(s.points[v])
         } }
         let middle = middle.times(1.0 / points.len().to_f64())
-        patches.push(ShapePatch { triangles: flat[i].triangles.clone(), points, normal: flat[i].normal, middle, area: flat[i].area, box: flat[i].box })
+        patches.push(ShapePatch { triangles: pieces[i].triangles.clone(), points, normal: pieces[i].normal, middle, area: pieces[i].area, box: pieces[i].box })
     }
     let bends: Vec<ShapeBend> = []
     let around: Vec<Vec<u64>> = Vec.from_fn<Vec<u64>>(patches.len()) { _ => [] }
@@ -100,10 +101,10 @@ fn Solid.rounding(s: Solid) -> f64 {
     let far: f64 = 0.0
     for p in s.points { far = far.max(p.x.abs()).max(p.y.abs()).max(p.z.abs()) }
     let bits = far * 1.04e-7
-    let grid: f64 = 1e-3
+    let grid: f64 = 1e-2
     while grid > 1e-7 && grid > bits {
         let fits = !s.points.any({ p => (off_grid(p.x, grid) > bits + 1e-9 || off_grid(p.y, grid) > bits + 1e-9) || off_grid(p.z, grid) > bits + 1e-9 })
-        if fits { return (0.87 * grid).max(bits) }
+        if fits { return (1.15 * grid).max(bits) }
         grid *= 0.1
     }
     bits.max(1e-9)

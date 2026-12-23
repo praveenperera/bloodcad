@@ -20,13 +20,17 @@ path. There the faces are fitted to the triangles:
 
 1. Neighboring triangles in one plane, to within 0.0001 mm, are one flat patch.
    That is wide enough for the rounding of an STL file.
-2. Patches that meet at a turn of up to 15 degrees and have a similar breadth are
-   facets of one round face. For a coarser file, take a wider angle:
-   `part.with_faces_by_angle(20.0)?.topology()`.
-3. Four or more facets that fit a cylinder or a cone get that surface, with axis and
-   radius. Eight or more can be a sphere, or `Free` if they fit nothing simple,
-   such as a ring. Fewer facets stay flat faces, so a hexagon is a hexagon.
-4. A flat face that runs smoothly into a rounded edge stays a face of its own.
+2. Flat patches are facets of one cylinder, cone, ball or ring when all of their corners lie on it, as exactly as the
+   numbers of the file are written. The face gets that surface, with axis and radius. So a wall and the round beside it are
+   two faces, and a hole that a slot parted keeps its size.
+3. A circle needs 15 or more sides, or several degrees of a finer one. A hexagon stays a hexagon. Patches that fit nothing
+   and meet at less than 15 degrees are one `Free` face. For another angle, call `part.with_faces_by_angle(20.0)?` first.
+
+`part.find_surfaces()?` lists what was found, with `off`, how far the corners lie from the surface in mm, and `sureness`. Only
+surfaces that are `Sure` become faces. A polygon with 9 to 14 sides is `Likely` a circle, and you decide.
+
+Some programs move the points of a file a little, or write three decimals only. Say how far, in mm, and more is found:
+`part.with_surfaces_found(0.002)?`. The same call before a sweep of changes keeps the search from running again each time.
 
 `face.is_exact()` tells which of both it is. A cut or a union keeps it for each face, so a hole drilled into an
 imported part is exact.
@@ -48,7 +52,7 @@ exact kernels count a third edge along its side.
 | `.Cone` | `axis` from the tip into the cone, `degrees` between the axis and the side, and `hollow` |
 | `.Sphere` | `center`, `radius` and `hollow` |
 | `.Torus` | `axis`, `ring_radius`, `tube_radius` and `hollow`, as at a rounded rim |
-| `.Free` | Nothing. The face is round and none of the above |
+| `.Free` | Nothing. The face is curved and none of the above, or nobody can tell |
 
 This is the `Surface` that `Solid.surface` gives for the number of a face too. A face never has the last kind, `.Unknown`,
 which stands for triangles that no face was fitted to yet. `face.number()` is its number, for a color or a detail on it,
@@ -66,6 +70,42 @@ cylinder, cone, sphere or torus are those of the surface that the facets follow.
 An `Axis` has the point `through` that it goes through and its `direction`. `direction.vector()` gives that as a `V3`
 of length 1. The point can lie anywhere along the axis, also outside of the part, except for a cone, where it is the tip.
 
+## Features of a part
+
+`Topology.features` lists the holes, slots, pockets, bosses, posts, rounds and chamfers. This is the way to find out what a part
+from a file consists of, and it works on built parts too:
+
+```blood
+let t = cad.read_stl(bytes)?.to_solid()?.topology()?
+let lines = [f.in_words() for f in t.features()]
+let screw = t.find_feature(cad.feature_finder().hole().with_radius(1.6))?
+let near = t.nearest_feature(cad.feature_finder().hole(), cad.v3(38.0, 12.0, 6.0))?
+```
+
+A line reads `hole, 3.2 mm, through, 6 mm long, at (10, 10, 6) along -z`. The size of a hole is its diameter. The place is the
+middle of its mouth, or of the foot of a boss, and the direction is the way that a drill goes in. `kind()` has the same as numbers:
+
+| `feature.kind()` | Holds |
+| --- | --- |
+| `.Hole` | `radius`, `depth`, and at the `mouth` and the `floor` a `Countersink`, `Counterbore`, `Flat`, `Pointed` or other end |
+| `.Slot` | `width`, `length`, `depth`, `through`, and `open` when it runs out of the side of the part |
+| `.Pocket`, `.Post` | `shape` of the outline with its sides and width, and `depth` or `height` |
+| `.Boss` | `radius` and `height` |
+| `.Round`, `.Chamfer` | `radius` or `width`, the whole `length`, and `inner` in a corner |
+| `.Cone`, `.Ball`, `.Ring`, `.Arc` | What is left of round faces |
+
+`feature.faces()` chooses its faces for other operations. `number()` is the place in the list. The same file always gives the
+same numbers, and `measure --features`, `view --features` and `numbered_feature` agree on them. After a change to the part
+they can move on, so a program that edits a part should pick by kind, size and place.
+
+What is not found:
+
+- Gear teeth, letters, threads and free curves are no features. Their faces are `Free`
+- A hole with 3 to 14 sides is a pocket with so many sides. From 9 sides on, the line says `maybe a coarse circle`
+- A round or cone of one or two facets stays flat
+- A pocket whose walls lean, or whose mouth is no closed line in one plane
+- In a file with three decimals, small countersinks and rounds. `with_surfaces_found(0.001)` brings most of them back
+
 ## Finders
 
 A finder is a description. Every call narrows it, and `not`, `or`, `and` and
@@ -77,6 +117,7 @@ A finder is a description. Every call narrows it, and `not`, `or`, `and` and
 | `edge_finder()` | `find_edges`, `find_edge`, `find_edges_where`, `sorted_edges`, `first_edge` |
 | `vertex_finder()` | `find_vertices`, `find_vertex`, `find_vertices_where`, `nearest_vertex` |
 | `loop_finder()` | `find_loops`, `find_loops_where` |
+| `feature_finder()` | `find_features`, `find_feature`, `nearest_feature` |
 | `corner_finder()` | `Loop.find_corners`, for the corners of a sketch |
 
 `face_matches`, `edge_matches`, `vertex_matches` and `loop_matches` test a single one that you have.

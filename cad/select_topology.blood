@@ -5,13 +5,12 @@ namespace cad
 /// A part that was built knows the surface behind each triangle. Triangles that touch and lie on one and the same surface
 /// are one face
 ///
-/// Triangles from a file know no surface, so they are grouped by their angles:
+/// Triangles from a file know no surface, so it is fitted to them:
 ///
 /// 1. Neighboring triangles in one plane, to within 0.0001 mm, are one flat patch
-/// 2. Patches that meet at a small turn, up to 15 degrees unless `with_faces_by_angle` set another one, and have a similar
-///    breadth are facets of one round face. It takes 4 facets that fit a cylinder or cone, or 8 that fit a sphere or no
-///    simple shape. Fewer stay flat faces
-/// 3. A flat face that runs smoothly into a cylinder or cone stays a face of its own
+/// 2. Patches whose corners all lie on one cylinder, cone, ball or ring are one face, if `find_surfaces` is `Sure` of it
+/// 3. Other patches that meet at a small turn, up to 15 degrees unless `with_faces_by_angle` set another one, are one
+///    `Free` face. The rest stay flat faces
 ///
 /// The border between two faces is an edge. It ends at a corner, where three or more borders meet or where it turns by
 /// more than 30 degrees
@@ -53,8 +52,8 @@ pub fn Found.all<T>(move f: Found<T>) -> Vec<T> fails { InspectError } {
 
 /// Groups the triangles into faces and finds the edges between them
 ///
-/// In a file, facets of one round face turn by up to 15 degrees, so a circle needs at least 24 of them. For coarser ones,
-/// call `with_faces_by_angle` first with a larger angle
+/// In a file, a circle needs 15 sides or more. One with fewer is a polygon, and `find_surfaces` tells whether it is
+/// `Likely` round. On a scan with hundreds of thousands of triangles the search for surfaces takes some seconds
 pub fn Solid.topology(s: Solid) -> Topology fails { InspectError } {
     let (faces, face_of) = s.group_faces()
     let (edges, vertices) = s.group_edges(faces[0].of, faces, face_of)

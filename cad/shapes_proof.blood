@@ -50,16 +50,21 @@ fn Stations.of(move angles: Vec<f64>, width: f64) -> Stations {
 fn ShapeNet.proof(net: ShapeNet, points: [V3], g: ShapeGrowth) -> Option<ShapeProof> {
     let on = net.points_on(points, g.surface, g.members, SHAPE_SLACK * net.noise)
     let degrees = 180.0 / std.f64.PI
+    // rounding can bend a few slivers of a rough file into anything
+    if net.noise > SHAPE_ROUGH && g.members.len() < 6 { return .None }
     match g.surface {
         .Cylinder { axis, .. } | .Cone { axis, .. } => {
             let (x, y) = axis.direction.sides()
-            let out: f64 = 0.0
+            let (out, least) = (0.0f64, std.f64.INFINITY)
             let angles: Vec<f64> = []
             for p in on {
                 let at = axis.view(p)
                 out = out.max(at.out)
+                least = least.min(at.out)
                 angles.push(std.f64.atan2(at.way.dot(y), at.way.dot(x)))
             }
+            // a cone that rounding could have made of a cylinder
+            if g.surface is .Cone { .. } && !(out - least > 8.0 * net.noise) { return .None }
             let width = facet_angle(g.sag, out)
             let seen = Stations.of(angles, width)
             let ends = net.smooth_ends(g)
@@ -99,11 +104,33 @@ fn ShapeNet.proof(net: ShapeNet, points: [V3], g: ShapeGrowth) -> Option<ShapePr
             if g.members.len() < 8 { return .None }
             let wide: f64 = 0.0
             for i in g.members { wide = wide.max(angle_between(net.patches[i].normal, net.patches[g.members[0]].normal)) }
-            if wide < 0.17 { return .None }
+            if wide < 0.17 || net.is_one_band(g) { return .None }
             .Some(ShapeProof { sureness: if g.members.len() >= 24 && wide > 0.35 { .Sure } else { .Likely }, around: 360.0, across: 0.0, solid: g.members.len() >= 40 && wide > 0.6 })
         }
         .Flat { .. } | .Free | .Unknown { .. } => .None
     }
+}
+
+/// Whether all facets lean alike around some axis
+///
+/// The two rims of a cone lie on a ball too, and so do those of a cylinder. A band says nothing about what lies beside it
+fn ShapeNet.is_one_band(net: ShapeNet, g: ShapeGrowth) -> bool {
+    let first = net.patches[g.members[0]].normal
+    let far = first
+    for i in g.members { let n = net.patches[i].normal; if n.minus(first).len() > far.minus(first).len() { far = n } }
+    let across = ORIGIN
+    for i in g.members {
+        let turn = net.patches[i].normal.minus(first).cross(far.minus(first))
+        if turn.len() > across.len() { across = turn }
+    }
+    if !(across.len() > 1e-9) { return true }
+    let up = across.unit()
+    let off: Vec<f64> = [net.patches[i].normal.minus(first).dot(up).abs() for i in g.members]
+    let most: f64 = 0.0
+    for x in off { most = most.max(x) }
+    // the normals of a band lie on one circle, up to the tilt of small facets. Those of two bands are a facet apart
+    let near = [x for x in off if x <= 0.04].len()
+    most < 0.05 || 10 * near >= 9 * off.len()
 }
 
 /// The angle that a chord spans whose middle lies `sag` under a circle
@@ -171,7 +198,7 @@ fn ShapeNet.without_bands(net: ShapeNet, points: [V3], move claims: Vec<ShapeCla
     let shared: Vec<Vec<(u64, f64)>> = Vec.from_fn<Vec<(u64, f64)>>(none) { _ => [] }
     for b in net.bends {
         let (x, y) = (owner[b.a], owner[b.b])
-        if x == y { continue }
+        if x == y || x == none && net.is_left_over(points, claims[y].growth, b.a) || y == none && net.is_left_over(points, claims[x].growth, b.b) { continue }
         if x != none { whole[x] += b.len() }
         if y != none { whole[y] += b.len() }
         if b.turn > net.turn { continue }
@@ -217,6 +244,16 @@ fn ShapeNet.without_bands(net: ShapeNet, points: [V3], move claims: Vec<ShapeCla
         i += 1
     }
     kept
+}
+
+/// Whether a patch that nobody took lies on a surface after all, and rounding has only tilted it
+fn ShapeNet.is_left_over(net: ShapeNet, points: [V3], g: ShapeGrowth, i: u64) -> bool {
+    if net.noise <= SHAPE_ROUGH { return false }
+    for v in net.patches[i].points {
+        let gap = g.surface.round_gap(points[v]).0
+        if gap > 3.0 * net.noise || gap < -g.sag - 3.0 * net.noise { return false }
+    }
+    true
 }
 
 /// Whether a cylinder has a flat end at a right angle to its axis, over a quarter of its border at least

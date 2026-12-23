@@ -17,13 +17,13 @@ const SHAPE_SPREAD: f64 = 2.2
 const SHAPE_SLACK: f64 = 1.5
 
 /// How a patch lies on a round surface
-@derive(Copy) struct ShapeFit { on: u64, off: f64, squares: f64, worst: f64, sag: f64, level: bool }
+@derive(Copy) struct ShapeFit { on: u64, off: f64, worst: f64, sag: f64, level: bool }
 
 fn ShapeNet.fit_of(net: ShapeNet, points: [V3], surface: Surface, i: u64, within: f64) -> ShapeFit {
     let p = net.patches[i]
     let (gap, slope) = surface.round_gap(p.middle)
     let out = if surface.is_hollow() { slope.times(-1.0) } else { slope }
-    let fit = ShapeFit { on: 0, off: 0.0, squares: 0.0, worst: 0.0, sag: gap.abs(), level: out.dot(p.normal) > 0.8 }
+    let fit = ShapeFit { on: 0, off: 0.0, worst: 0.0, sag: gap.abs(), level: out.dot(p.normal) > 0.8 }
     if !fit.level { return fit }
     for v in p.points {
         let off = surface.round_gap(points[v]).0.abs()
@@ -31,7 +31,6 @@ fn ShapeNet.fit_of(net: ShapeNet, points: [V3], surface: Surface, i: u64, within
         if off <= within {
             fit.on += 1
             fit.off = fit.off.max(off)
-            fit.squares += off * off
         } else if fit.worst > 1e3 * within { break }
     }
     fit
@@ -103,27 +102,68 @@ fn ShapeNet.spread(net: ShapeNet, points: [V3], first: Surface, seed: u64, free:
         let .Some(better) = surface.fitted_to(net.points_on(points, surface, members, within), if members.len() < 400 { 150 } else { ROUND_POINTS }) else { return .None }
         surface = better
     }
+    net.kept_on(points, surface, members, sag, most_sag)
+}
+
+/// The patches that lie on a surface. `None` when they scatter around it more than rounding does
+fn ShapeNet.kept_on(net: ShapeNet, points: [V3], surface: Surface, members: [u64], sag: f64, most_sag: f64) -> Option<ShapeGrowth> {
     let within = SHAPE_SLACK * net.noise
     let kept: Vec<u64> = []
-    let (off, deep, squares) = (0.0f64, 0.0f64, 0.0f64)
-    let on: u64 = 0
+    let (off, deep) = (0.0f64, 0.0f64)
     for i in members {
         let fit = net.fit_of(points, surface, i, within)
         if !net.takes(fit, i, sag, most_sag, within) { continue }
         kept.push(i)
         off = off.max(fit.off)
         deep = deep.max(fit.sag)
-        squares += fit.squares
-        on += fit.on
     }
     // rounding scatters the corners evenly. A wrong surface leaves the true one step by step and uses the whole slack up
-    if kept.len() < 3 || (squares / on.to_f64()).sqrt() > 0.6 * net.noise { return .None }
+    if kept.len() < 3 || surface.scatter(net.points_on(points, surface, kept, within)) > 0.6 * net.noise { return .None }
     kept.sort()
     .Some(ShapeGrowth { surface, members: kept, off, sag: deep })
 }
 
-/// The corners of some patches that lie on a surface, each once
+/// The mean distance of some points from a surface
+fn Surface.scatter(s: Surface, points: [V3]) -> f64 {
+    let squares: f64 = 0.0
+    for p in points {
+        let off = s.round_gap(p).0
+        squares += off * off
+    }
+    (squares / points.len().to_f64()).sqrt()
+}
+
+/// The ends of the ridges between the facets of a surface that lie on it
+///
+/// Other corners of a facet can lie on its plane, where a cut ended it. On a rough file those are as close to the
+/// surface as rounding is, and always on one side of it, so a fit through them comes out too small. Rounding also splits
+/// flat facets, along lines that hardly bend
+fn ShapeNet.ridges_on(net: ShapeNet, surface: Surface, members: [u64], within: f64) -> Vec<V3> {
+    let inside: Set<u64> = Set.new()
+    for i in members { inside.insert(i) }
+    let ridges: Vec<u64> = []
+    let most: f64 = 0.0
+    for i in members { for k in net.around[i] {
+        let b = net.bends[k]
+        if b.a != i || !inside.contains(b.b) || b.turn > net.turn { continue }
+        ridges.push(k)
+        most = most.max(b.turn)
+    } }
+    let out: Vec<V3> = []
+    for k in ridges {
+        let b = net.bends[k]
+        if b.turn < 0.3 * most { continue }
+        for p in [b.from, b.to] { if surface.round_gap(p).0.abs() <= within { out.push(p) } }
+    }
+    out
+}
+
+/// The corners of some patches that lie on a surface, each once, or the ends of the ridges when there are enough
 fn ShapeNet.points_on(net: ShapeNet, points: [V3], surface: Surface, members: [u64], within: f64) -> Vec<V3> {
+    if net.noise > SHAPE_ROUGH && members.len() >= 8 {
+        let ridges = net.ridges_on(surface, members, within)
+        if ridges.len() >= 12 { return ridges }
+    }
     let seen: Set<u64> = Set.new()
     let out: Vec<V3> = []
     for i in members { for v in net.patches[i].points {

@@ -6,29 +6,31 @@ struct ShapeFace { triangles: Vec<u64>, surface: Surface }
 /// Every face that the unknown triangles of a solid form: the round ones that are sure, the flat ones, and as
 /// `Unknown` those that curve in a way that nobody can name
 fn Solid.surfaces_shown(s: Solid, noise: f64) -> Vec<ShapeFace> {
-    let net = s.shape_net(noise)
-    let claims = s.shapes_in(net)
     let out: Vec<ShapeFace> = []
-    let free: Vec<bool> = [s.is_unknown(p.triangles[0]) for p in net.patches]
-    for c in claims {
-        if c.proof.sureness != Sureness.Sure { continue }
-        for i in c.growth.members { free[i] = false }
-        out.push(ShapeFace { triangles: s.unknown_in(net, c.growth.members), surface: c.growth.surface })
+    let open: Vec<bool> = [s.is_unknown(t) for t in 0..s.triangle_count()]
+    for f in s.shapes_in(noise) {
+        if f.sureness != Sureness.Sure { continue }
+        for t in f.triangles { open[t] = false }
+        out.push(ShapeFace { triangles: f.triangles.clone(), surface: f.surface })
     }
+    let net = s.shape_net(noise, 2.5 * noise)
+    // on a rough file a patch can hold triangles of a known face too
+    let free: Vec<bool> = [p.triangles.any({ t => open[t] }) for p in net.patches]
     // the largest flat face gives its plane to the others that lie in it
     let order: Vec<(f64, u64)> = [(-net.patches[i].area, i) for i in 0..net.patches.len() if free[i]]
     order.sort_by { a, b => by_key(a, b) }
     let curved = s.curved_groups(net, free)
     let members: Vec<Vec<u64>> = Vec.from_fn<Vec<u64>>(net.patches.len()) { _ => [] }
     for i in 0..net.patches.len() { if curved[i] != net.patches.len() { members[curved[i]].push(i) } }
-    let planes: Vec<Surface> = []
+    let planes: Vec<Surface> = [x for x in s.faces.surfaces if x is .Flat { .. }]
+    if planes.len() > PLANES_MOST { planes.truncate(PLANES_MOST) }
     for (_, i) in order {
         if curved[i] != i && curved[i] != net.patches.len() { continue }
         if curved[i] == i {
-            out.push(ShapeFace { triangles: s.unknown_in(net, members[i]), surface: .Unknown { degrees: s.unknown_turn(net.patches[i].triangles[0]) } })
+            out.push(ShapeFace { triangles: net.triangles_in(members[i], open), surface: .Unknown { degrees: s.unknown_turn(net.patches[i].triangles) } })
             continue
         }
-        out.push(ShapeFace { triangles: s.unknown_in(net, [i]), surface: net.plane_of(s.points, i, mut planes) })
+        out.push(ShapeFace { triangles: net.triangles_in([i], open), surface: net.plane_of(s.points, i, mut planes) })
     }
     out
 }
@@ -53,16 +55,18 @@ fn Solid.pieces_of(s: Solid, triangles: [u64]) -> Vec<Vec<u64>> {
     out
 }
 
-fn Solid.unknown_in(s: Solid, net: ShapeNet, members: [u64]) -> Vec<u64> {
+/// The `open` triangles of some patches, in rising order
+fn ShapeNet.triangles_in(net: ShapeNet, members: [u64], open: [bool]) -> Vec<u64> {
     let out: Vec<u64> = []
-    for i in members { for t in net.patches[i].triangles { if s.is_unknown(t) { out.push(t) } } }
+    for i in members { for t in net.patches[i].triangles { if open[t] { out.push(t) } } }
     out.sort()
     out
 }
 
 /// How far neighbors turn inside of one face that nobody recorded, in degrees
-fn Solid.unknown_turn(s: Solid, t: u64) -> f64 {
-    match s.faces.surfaces[s.faces.of[t].index] { .Unknown { degrees } => degrees, _ => 0.0 }
+fn Solid.unknown_turn(s: Solid, triangles: [u64]) -> f64 {
+    for t in triangles { if s.faces.surfaces[s.faces.of[t].index] is .Unknown { degrees } { return degrees } }
+    0.0
 }
 
 /// Fewer facets in a row than this are flat faces, and more of them are a curve
@@ -77,7 +81,7 @@ fn Solid.curved_groups(s: Solid, net: ShapeNet, free: [bool]) -> Vec<u64> {
     for b in net.bends {
         if !free[b.a] || !free[b.b] { continue }
         // a turn of exactly the limit comes out a little more after rounding in a file
-        let most = s.unknown_turn(net.patches[b.a].triangles[0]).min(s.unknown_turn(net.patches[b.b].triangles[0])) + 0.01
+        let most = s.unknown_turn(net.patches[b.a].triangles).min(s.unknown_turn(net.patches[b.b].triangles)) + 0.01
         if b.turn * 180.0 / std.f64.PI > most { continue }
         let (one, two) = (net.breadth(s.points, b.a, b), net.breadth(s.points, b.b, b))
         if one.max(two) > BAND_SPREAD * one.min(two) { continue }
