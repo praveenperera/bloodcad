@@ -29,6 +29,8 @@ export class Net {
       else { this.triangle(left[i], right[j], right[j + 1]); j++; }
     }
   }
+  /** A flat face that bulges everywhere, counterclockwise from outside. Its first corner sees all others */
+  fan(ring: Vec[]): void { ring.slice(2).forEach((p, i) => this.triangle(ring[0], ring[i + 1], p)); }
   /** A flat face with holes. The outline runs counterclockwise in the two numbers that `flat` gives for a place, and the holes run either way */
   face(outline: Vec[], holes: Vec[][], flat: (p: Vec) => [number, number]): void {
     const area = (ring: Vec[]) => ring.reduce((sum, p, i) => { const [a, b] = flat(p), [c, d] = flat(ring[(i + 1) % ring.length]); return sum + a * d - b * c; }, 0);
@@ -63,6 +65,8 @@ export class Net {
     }
     this.triangle(ring[0], ring[1], ring[2]);
   }
+  /** Takes over the faces of another net, or with `behind` the same faces seen from their other side */
+  take({ numbers: n }: Net, behind = false): void { for (let i = 0; i < n.length; i += 9) this.numbers.push(...n.slice(i, i + 3), ...(behind ? [...n.slice(i + 6, i + 9), ...n.slice(i + 3, i + 6)] : n.slice(i + 3, i + 9))); }
   done(): Triangles { return Float64Array.from(this.numbers); }
 }
 

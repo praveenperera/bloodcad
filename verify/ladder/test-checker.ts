@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { check, readDelivery, type Fact, type Target } from "./facts.ts";
 import { gapBetween } from "./gap.ts";
-import { corner, moved, readStl, sectionOf, sharpLength, solidOf, startsOf, thinnestWall, thinShare, writeStl, type Triangles } from "./mesh.ts";
+import { corner, moved, readStl, sectionOf, sharpLength, solidOf, startsOf, thinnestWall, seamOf, thinShare, writeStl, type Triangles } from "./mesh.ts";
 import { blocked, bodies, bounds, free, gap, holes, line, overhang, points, section, starts, sunk, tunnels, volume } from "./say.ts";
 import { add, place, scale, shift, sub, then, turn, type Vec } from "./vec.ts";
 
@@ -84,6 +84,10 @@ const wedge = (high: number): Triangles => {
   const p: Vec[] = [[0, 0, 0], [10, 0, 0], [10, 0, high], [0, 10, 0], [10, 10, 0], [10, 10, high]];
   return Float64Array.from([[0, 1, 2], [3, 5, 4], [0, 3, 4], [0, 4, 1], [1, 4, 5], [1, 5, 2], [0, 2, 5], [0, 5, 3]].flatMap((t) => t.flatMap((i) => p[i])));
 };
+// two pieces that share faces: a 6 x 6 x 2 plug in the top of a 10 x 10 x 5 block
+const plugged = (size: number, deep: number) => { const s = seamOf(solidOf(box([5 - size, 5 - size, 5 - deep], [5 + size, 5 + size, 5])), solidOf(all(box([0, 0, 0], [10, 10, 3]), box([0, 0, 3], [2, 10, 5]), box([8, 0, 3], [10, 10, 5]), box([2, 0, 3], [8, 2, 5]), box([2, 8, 3], [8, 10, 5]))).tree, 0.12, 4000); return `${Math.round(s.open)}${s.overlap ? " overlaps" : ""}`; };
+say(plugged(3, 2) === "36" && plugged(3.3, 2) === "44 overlaps", "a plug that fills its room is open at the top only, and one that is too wide overlaps");
+say(plugged(2.8, 2) === "76" && plugged(3, 1.8) === "72", "a gap beside or below a plug counts as open");
 const wallOf = (mesh: Triangles, low: Vec = [-99, -99, -99], high: Vec = [99, 99, 99], lean?: number) => thinnestWall(solidOf(mesh), 4, 4000, low, high, lean);
 say(near(wallOf(box([0, 0, 0], [10, 10, 1.7])), 1.7) && wallOf(box([0, 0, 0], [10, 10, 10])) === 4, "the wall of a sheet is as thick as the sheet, and a block has no thin wall");
 say(wallOf(wedge(5.8), undefined, undefined, 20) === 4, "sides that lean by 30° are no wall where only 20° are allowed");

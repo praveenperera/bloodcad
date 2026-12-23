@@ -1,7 +1,8 @@
 import type { Vec } from "../vec.ts";
-import { dotted, GROOVES, MARKS, NOZZLE, onElbow, onFender, ringRadius, SCALE } from "../targets/level6.ts";
+import { toothAngle } from "../hand.ts";
+import { dotted, endOfGrip, GROOVES, MARKS, NOZZLE, onElbow, onFender, onGrip, onSpring, ringRadius, SCALE, SPRING, threadWidth, underGrip } from "../targets/level6.ts";
 import { lines, Net, relief, spanOf, type Formula } from "./formula.ts";
-import { block, brep, common, cut, join, model, plate, rod, slide, spin, type Shape } from "./kit.ts";
+import { ball, block, brep, common, cone, cut, join, model, plate, prism, prismX, rod, round, slide, spin, type Shape } from "./kit.ts";
 
 const { unwrap } = brep;
 const { cos, sin, sqrt, PI } = Math;
@@ -74,6 +75,113 @@ const elbow = ({ outside, bend = (x) => x, deep = 1.6, hand = 1 }: Elbow): Formu
   },
 });
 
+/** The spring from its formula. Its wire is a square in every upright plane through the axis, less what the flat cuts take */
+const spring = (way: (turns: number) => [out: number, up: number]): Formula => ({
+  mesh: (off) => {
+    const net = new Net(), flat = sqrt(0.6 / 4), rings = lines([0, flat, 1.5, 2.5, 4 - flat, 4], spanOf(15, off / 2) / 360).map((t) => {
+      const [r, z] = way(t), a = 2 * PI * t;
+      return ([[1, -1], [1, 1], [-1, 1], [-1, -1]] as const).map(([out, up]): Vec => [(r + out) * cos(a), (r + out) * sin(a), Math.min(SPRING.high, Math.max(SPRING.low, SPRING.start + z + up))]);
+    });
+    const [first, last] = [rings[0], rings[rings.length - 1]];
+    net.quad(first[0], first[1], first[2], first[3]);
+    net.tube(rings.map((ring) => [...ring].reverse()));
+    net.quad(last[3], last[2], last[1], last[0]);
+    return net.done();
+  },
+});
+
+/** Rings around the line that a part turns around, one for each radius and height. From `flat` on, the side toward `way` is cut off 3 mm from the middle */
+const TWICE = 72;
+type Turned = [radius: number, height: number, flat?: boolean];
+const turned = (angles: number[], list: Turned[], way: number): Vec[][] => list.map(([r, h, flat]) => angles.map((a): Vec => {
+  // where the flat begins, the ring moves onto it straight inward
+  const near = Math.cos((a - way) * RAD), out = flat && near > 0 && r * near > 3 ? 3 / near : r;
+  return [out * cos(a * RAD), out * sin(a * RAD), h];
+}));
+/** The worm around z, with the middle of its thread at height 0 where it looks along x */
+const worm = (wide: number, hand: 1 | -1): Formula => ({
+  mesh: (off) => {
+    const net = new Net(), count = Math.max(TWICE, 72 * Math.ceil(360 / spanOf(12, off / 2) / 72)), angles = Array.from({ length: count }, (_, i) => (360 * i) / count), pitch = 2 * PI, lean = Math.tan(20 * RAD);
+    const half = (r: number) => (threadWidth(r) + wide) / 2, rows = angles.map((a): Vec[] => {
+      const middle = (hand * pitch * a) / 360, radius = (z: number) => { const near = Math.abs(z - middle - pitch * Math.round((z - middle) / pitch)); return Math.max(7.5, Math.min(12, 10 + (half(10) - near) / lean)); };
+      const corners = Array.from({ length: 13 }, (_, i) => middle + pitch * (i - 6)).flatMap((m): [number, number][] => [[7.5, m - half(7.5)], [12, m - half(12)], [12, m + half(12)], [7.5, m + half(7.5)]]).filter(([, z]) => Math.abs(z) < 18 - 1e-6);
+      return [[radius(-18), -18], ...corners, [radius(18), 18]].map(([r, z]): Vec => [r * cos(a * RAD), r * sin(a * RAD), z]);
+    });
+    rows.forEach((row, i) => net.strip(row, rows[(i + 1) % count], (p) => p[2]));
+    const low = turned(angles, [[3.95, -29], [3.95, -22], [5.5, -22], [5.5, -18]], 180), high = turned(angles, [[5.5, 18], [5.5, 22], [3.95, 22], [3.95, 36], [3.95, 36, true], [3.95, 50, true]], 180);
+    net.tube([...low, rows.map((row) => row[0])]); net.tube([rows.map((row) => row[row.length - 1]), ...high]);
+    net.fan([low[0][0], ...low[0].slice(1).reverse()]); net.fan(high[high.length - 1]);
+    return net.done();
+  },
+});
+/** The wheel around z, with a space between two teeth toward -y at the height of the worm */
+const wormWheel = (twist: number): Formula => ({
+  mesh: (off) => {
+    const net = new Net(), width = (r: number) => toothAngle(24, 2, 0.2, r) / 2, base = 24 * cos(20 * RAD), side = [21.5, ...Array.from({ length: 7 }, (_, i) => base + ((26 - base) * i) / 6)];
+    const shape = Array.from({ length: 24 }, (_, i) => 15 * i - 90 + 7.5).flatMap((middle): [number, number][] => [...side.map((r): [number, number] => [r, middle - width(r)]), [26, middle], ...[...side].reverse().map((r): [number, number] => [r, middle + width(r)]), [21.5, middle + 7.5]]);
+    const steps = Math.max(2, Math.ceil(0.4 / off / 5)), rings = Array.from({ length: steps + 1 }, (_, i) => { const z = 11 + (10 * i) / steps; return shape.map(([r, a]): Vec => { const at = (a + twist * (z - 16)) * RAD; return [r * cos(at), r * sin(at), z]; }); });
+    // the ends of the teeth join rings that have a place for each of theirs
+    const angles = shape.map(([, a]) => a), low = turned(angles.map((a) => a - 5 * twist), [[3.95, 3.5], [3.95, 10], [5.5, 10], [5.5, 11]], 90), high = turned(angles.map((a) => a + 5 * twist), [[5.5, 21], [5.5, 22], [3.95, 22], [3.95, 33], [3.95, 33, true], [3.95, 45, true]], 90);
+    net.tube([...low, ...rings, ...high]);
+    net.fan([low[0][0], ...low[0].slice(1).reverse()]); net.fan(high[high.length - 1]);
+    return net.done();
+  },
+});
+/** Moves a mesh by a rule that keeps its shape and does not mirror it */
+const placed = (shape: Formula, to: (p: Vec) => Vec): Formula => ({ mesh: (off) => { const from = shape.mesh(off), out = from.slice(); for (let i = 0; i < from.length; i += 3) out.set(to([from[i], from[i + 1], from[i + 2]]).map(Math.fround), i); return out; } });
+
+type Grip = { gap?: number; lip?: number; under?: (x: number, z: number, depth: number) => Vec; hole?: number };
+/** The two pieces of the grip. Both get the places of their shared faces from the same rule, so that these are the same */
+function grip({ gap = 0, lip = 1, under = underGrip, hole = 70 }: Grip): Record<"body" | "pad", Formula> {
+  /** The rim of the pad, seen from the front, and grown by some mm. All rims have the same number of places */
+  const rim = (off: number, grown: number): [number, number][] => {
+    const corner = 90 / Math.ceil(90 / spanOf(7, off / 2)), r = 6 + grown, long = Math.sqrt(8 * 330 * off), wide = Math.sqrt(8 * 18 * off);
+    const side = (from: [number, number], to: [number, number], most: number) => { const n = Math.ceil(Math.hypot(to[0] - from[0], to[1] - from[1]) / most); return Array.from({ length: n }, (_, i): [number, number] => [from[0] + ((to[0] - from[0]) * i) / n, from[1] + ((to[1] - from[1]) * i) / n]); };
+    const round = (x: number, z: number, from: number) => Array.from({ length: Math.round(90 / corner) }, (_, i): [number, number] => [x + r * cos((from + corner * i) * RAD), z + r * sin((from + corner * i) * RAD)]);
+    return [...side([4 + r, 60], [4 + r, 94], long), ...round(4, 94, 0), ...side([4, 94 + r], [-4, 94 + r], wide), ...round(-4, 94, 90), ...side([-4 - r, 94], [-4 - r, 26], long), ...round(-4, 26, 180), ...side([-4, 26 - r], [4, 26 - r], wide), ...round(4, 26, 270), ...side([4 + r, 26], [4 + r, 60], long)];
+  };
+  /** Rings of places at a depth, from the rim in to a line up the middle, which is where the inside of the pad ends */
+  const sheet = (edge: [number, number][], depth: number, off: number): Vec[][] => { const n = Math.ceil(11 / Math.sqrt(8 * 18 * off)); return Array.from({ length: n + 1 }, (_, i) => { const share = 1 - i / n; return edge.map(([x, z]) => under(x * share, 60 + (z - 60) * (1 - ((1 - share) * 10) / 40), depth)); }); };
+  /** The faces under the rim of the pad: down the edge, out to the wider part, down again and over the back. They face away from the body */
+  const inside = (off: number, wider: number) => {
+    const walls = [under0(off, wider, 0), under0(off, wider, 1.8), ...(lip ? [under0(off, wider + lip, 1.8)] : []), ...sheet(rim(off, wider + lip), 3 + wider, off)];
+    const net = new Net();
+    net.tube(walls);
+    return net;
+  };
+  const under0 = (off: number, grown: number, depth: number) => rim(off, grown).map(([x, z]) => under(x, z, depth));
+  return {
+    pad: { mesh: (off) => { const net = new Net(); net.tube(sheet(rim(off, 0), 0, off).reverse().map((ring) => ring.reverse())); net.take(inside(off, 0), true); return net.done(); } },
+    body: { mesh: (off) => {
+      const net = new Net(), step = 360 / (4 * Math.ceil(90 / spanOf(17, off / 2))), count = Math.round(360 / step), rows = 2 * Math.ceil(120 / Math.sqrt(8 * 330 * off) / 2), arc = Math.ceil(90 / spanOf(3, off));
+      const columns = Array.from({ length: count }, (_, i) => { const a = i * step, low = endOfGrip(a, false), high = endOfGrip(a, true); return { a, low, high, z: (j: number) => low.z + ((high.z - low.z) * j) / rows }; });
+      const node = (i: number, j: number) => { const c = columns[(i + count) % count]; return onGrip(c.a, c.z(j)).at; };
+      /** The round of an end, from the flat to the side */
+      const round = (top: boolean) => Array.from({ length: arc }, (_, k) => columns.map(({ low, high }): Vec => {
+        const { middle, out } = top ? high : low, flat = top ? 1 : -1, whole = Math.acos(out[2] * flat), at = (whole * k) / arc;
+        // the way out turns from straight up or down to that of the side
+        const u = Math.sin(whole - at) / Math.sin(whole), v = Math.sin(at) / Math.sin(whole);
+        return [middle[0] + 3 * v * out[0], middle[1] + 3 * v * out[1], middle[2] + 3 * (u * flat + v * out[2])];
+      }));
+      const ring = (j: number) => columns.map((_, i) => node(i, j)), low = round(false), high = round(true);
+      net.tube([...low, ring(0)]); net.tube([ring(rows), ...high.reverse()]);
+      net.fan(high[high.length - 1]);
+      const file = (z: number) => { const n = Math.ceil(360 / spanOf(4, off)); return Array.from({ length: n }, (_, i): Vec => [4 * cos((2 * PI * i) / n), 2 + 4 * sin((2 * PI * i) / n), z]); };
+      net.face([...low[0]].reverse(), [file(0)], ([x, y]) => [x, -y]); net.wall([...file(0)].reverse(), [...file(hole)].reverse()); net.fan([...file(hole)].reverse());
+      // the grid of the side leaves out a window around the pad, and a strip joins that to the rim
+      const beside = Array.from({ length: count / 4 }, (_, i) => i).find((i) => [20, 60, 100].every((z) => onGrip(i * step, z).at[0] > 10.6))!, below = Array.from({ length: rows }, (_, j) => j).filter((j) => node(0, j)[2] < 19 && node(beside, j)[2] < 19).pop()!, above = rows - below;
+      for (let i = 0; i < count; i++) for (let j = 0; j < rows; j++) { const front = i < beside || i >= count - beside; if (!front || j < below || j >= above) net.quad(node(i, j), node(i + 1, j), node(i + 1, j + 1), node(i, j + 1)); }
+      const window = [...Array.from({ length: rows / 2 - below }, (_, k) => node(beside, below + (rows / 2 - below) + k)), ...Array.from({ length: 2 * beside }, (_, k) => node(beside - k, above)), ...Array.from({ length: above - below }, (_, k) => node(-beside, above - k)), ...Array.from({ length: 2 * beside }, (_, k) => node(-beside + k, below)), ...Array.from({ length: rows / 2 - below }, (_, k) => node(beside, below + k))];
+      const edge = under0(off, gap, 0), way = ([x, , z]: Vec) => (Math.atan2((z - 60) / 40, x / 10) + 2 * PI) % (2 * PI);
+      const mark = (list: Vec[]) => { const ways = list.map(way); return new Map([...list.map((p, i): [Vec, number] => [p, i === 0 ? 0 : ways[i]])]); }, marks = new Map([...mark(window), ...mark(edge)]), end = (p: Vec): Vec => { const copy: Vec = [...p]; marks.set(copy, 2 * PI); return copy; };
+      net.strip([...edge, end(edge[0])], [...window, end(window[0])], (p) => marks.get(p)!);
+      // quads that bend are split in two, so the pad has to get the same triangles
+      net.take(inside(off, gap));
+      return net.done();
+    } },
+  };
+}
+
 export const level6 = {
   "scale-ring": model<"even bottom" | "shallow grooves" | "backward" | "wrong digit">({
     build: (flaw) => {
@@ -135,6 +243,75 @@ export const level6 = {
       "round disk": { what: "the disk of the crank has no room for the wheel to turn", caughtBy: ["volume: crank", "points: disk of the crank", "free: one turn of the crank", "sunk: one turn after everything has dropped"] },
       "small disk": { what: "the disk of the crank is too small to hold the wheel", caughtBy: ["bounds: crank", "volume: crank", "points: disk of the crank", "gap: disk in a hollow", "blocked: wheel is held just after its step", "blocked: wheel is held just before its step"] },
       "dots the other way": { what: "the dots grow clockwise", caughtBy: ["points: dots", "holes: edges of the dots"] },
+    },
+  }),
+  "spring-button": model<"even climb" | "even width" | "no flange" | "low post">({
+    build: (flaw) => {
+      const screws = (make: (at: Vec) => Shape, z: number) => [45, 135, 225, 315].map((a) => make([22.75 * cos(a * RAD), 22.75 * sin(a * RAD), z]));
+      const post = flaw === "low post" ? 12 : 14, flange = flaw === "no flange" ? 13 : 18;
+      return {
+        base: cut(join(rod(27, 4), cut(rod(17.5, 3, [0, 0, 3]), rod(15.6, 5, [0, 0, 2])), rod(5, post - 3, [0, 0, 3])), ...screws((p) => rod(1.7, 6, p), -1), ...screws((p) => cone(4.4, 1.7, 2.7, p), -1)),
+        spring: spring((t) => { const [r, z] = onSpring(t); return [flaw === "even width" ? 11 : r, flaw === "even climb" ? 5 * t : z]; }),
+        button: join(round(rod(13, 13.2, [0, 0, 28.4]), 3, (m) => m[2] > 41), rod(flange, 3, [0, 0, 25.4]), rod(6.5, 3.4, [0, 0, 22])),
+        housing: cut(rod(27, 27.6, [0, 0, 4]), rod(18.5, 25.6, [0, 0, 3]), rod(13.3, 6, [0, 0, 27]), ...screws((p) => rod(1.45, 11, p), 3)),
+      };
+    },
+    flaws: {
+      "even climb": { what: "the spring climbs evenly, so that it does not stand flat", caughtBy: ["volume: spring", "points: wire of the spring"] },
+      "even width": { what: "all turns of the spring are equally wide", caughtBy: ["bounds: spring", "points: ends of the wire", "points: wire of the spring"] },
+      "no flange": { what: "nothing keeps the button in the housing", caughtBy: ["bounds: button", "volume: button", "posts: flange", "line: flange under its rim", "blocked: button stays in"] },
+      "low post": { what: "the post is too low, so the button goes down too far", caughtBy: ["bounds: base", "volume: base", "posts: post", "blocked: post stops the button"] },
+    },
+  }),
+  "worm-box": model<"left-hand worm" | "straight teeth" | "no slack" | "closed top">({
+    build: (flaw) => {
+      const axis = (r: number, from: number, to: number) => rod(r, to - from, [from, -34, 16], [1, 0, 0]), bolts = [[-26, -51.5], [26, -51.5], [-26, 26], [26, 26]] as const;
+      const half = (from: number, seat: number) => {
+        const room = cut(rod(27.5, 13.01, [0, 0, from === 0 ? 3 : 15.99]), cut(rod(14, 7, [0, 0, seat]), rod(11.1, 7, [0, 0, seat])));
+        return cut(slide(plate(64, 90, 6, from, from + 16), 0, -13, 0), room, axis(13, -19, 19), axis(6.5, -22, 22), axis(11.1, -29.1, -21.9), axis(11.1, 21.9, 29.1), axis(4.5, 29, 33), ...bolts.map(([x, y]) => rod(2.2, 40, [x, y, -4])));
+      };
+      const nut = (x: number, y: number) => prism([0, 1, 2, 3, 4, 5].map((i): [number, number] => [x + (7.2 / sqrt(3)) * cos((60 * i + 30) * RAD), y + (7.2 / sqrt(3)) * sin((60 * i + 30) * RAD)]), -1, 3.4), top = half(16, 22);
+      return {
+        bottom: cut(half(0, 3), ...bolts.map(([x, y]) => nut(x, y))),
+        top: cut(top, ...bolts.map(([x, y]) => rod(4, 5, [x, y, 27.6])), ...(flaw === "closed top" ? [] : [rod(4.5, 5, [0, 0, 28])])),
+        // the axis of the worm runs along x, and what looked along x now looks at the wheel
+        worm: placed(worm(flaw === "no slack" ? 0.5 : 0, flaw === "left-hand worm" ? -1 : 1), ([x, y, z]) => [z, x - 34, y + 16]),
+        wheel: wormWheel(flaw === "straight teeth" ? 0 : 0.1 / 24 / RAD),
+      };
+    },
+    flaws: {
+      "left-hand worm": { what: "the thread turns the other way", caughtBy: ["thread: worm at *", "gap: teeth of worm and wheel", "free: one turn of the worm"] },
+      "straight teeth": { what: "the teeth of the wheel do not lean", caughtBy: ["teeth: wheel", "gap: teeth of worm and wheel", "free: one turn of the worm"] },
+      "no slack": { what: "the thread fills the spaces of the wheel", caughtBy: ["volume: worm", "thread: worm at *", "gap: teeth of worm and wheel", "free: one turn of the worm"] },
+      "closed top": { what: "the shaft of the wheel has no way out", caughtBy: ["tunnels: top", "holes: way of the wheel's shaft", "free: one turn of the worm"] },
+    },
+  }),
+  "tool-grip": model<"gap around the pad" | "no lip" | "thick straight back" | "short hole">({
+    build: (flaw) => grip(flaw === "gap around the pad" ? { gap: 0.2 } : flaw === "no lip" ? { lip: 0 } : flaw === "thick straight back" ? { under: (x, z, depth) => { const [, y] = underGrip(x, z, 0); return [x, y + depth, z]; } } : flaw === "short hole" ? { hole: 60 } : {}),
+    flaws: {
+      "gap around the pad": { what: "the room for the pad is 0.2 mm too large on all sides", caughtBy: ["seam: pad in the body"] },
+      "no lip": { what: "nothing holds the pad in the handle", caughtBy: ["volume: pad", "points: wider part of the pad"] },
+      "thick straight back": { what: "the thickness of the pad is measured along y", caughtBy: ["volume: pad", "points: pad", "points: edge of the pad", "points: wider part of the pad"] },
+      "short hole": { what: "the hole for the file is too short", caughtBy: ["holes: hole for the file", "line: depth of the hole"] },
+    },
+  }),
+  "sensor-housing": model<"sharp inside" | "short posts" | "slot missing" | "small hooks">({
+    build: (flaw) => {
+      const domed = (grown: number, rounding: number, from: number) => { const s = common(plate(90 - 2 * grown, 60 - 2 * grown, 12 - grown, from, 60), ball(150 - grown, [0, 0, -110])); return rounding ? round(s, rounding, ([, , z]) => z > 28) : s; };
+      const inner = domed(2, flaw === "sharp inside" ? 0 : 4, -1), low = flaw === "short posts" ? 8 : 6;
+      const stands = [[-32, -18], [-32, 18], [32, -18], [32, 18]] as const, vents = [-15, -10, -5, 0, 5, 10, 15].slice(flaw === "slot missing" ? 1 : 0), out = flaw === "small hooks" ? 0.2 : 1.5;
+      const vent = (x: number) => slide(plate(2.5, 30, 1.249, 30, 45), x, 0, 0), hook = (x: number, side: number) => prismX([[27.7, 14], [27.7 + out, 14], [27.7 + out, 15], [27.7, 17.5], [26.3, 17.5], [26.3, -1], [27.7, -1]].map(([y, z]): [number, number] => [y * side, z]), x - 4, x + 4);
+      const room = cut(inner, ...stands.map(([x, y]) => rod(3.5, 40, [x, y, low])));
+      return {
+        housing: cut(domed(0, 6, 0), room, ...stands.map(([x, y]) => rod(1.25, 11, [x, y, 5])), ...vents.map(vent), ...[-20, 20].flatMap((x) => [-1, 1].map((side) => block([x - 4.3, Math.min(side * 27.5, side * 31), 13.8], [x + 4.3, Math.max(side * 27.5, side * 31), 18])))),
+        plate: join(plate(90, 60, 12, -2.6, -0.2), plate(85.4, 55.4, 9.7, -1, 1.4), ...[-20, 20].flatMap((x) => [-1, 1].map((side) => hook(x, side)))),
+      };
+    },
+    flaws: {
+      "sharp inside": { what: "the edge is rounded on the outside only, so its wall is thin", caughtBy: ["volume: housing", "points: rounded edge"] },
+      "short posts": { what: "the posts are 2 mm too short", caughtBy: ["posts: posts", "holes: screw holes", "points: ends of the posts and of their holes"] },
+      "slot missing": { what: "one slot is missing", caughtBy: ["tunnels: housing", "points: slots"] },
+      "small hooks": { what: "the hooks are too small to hold the plate", caughtBy: ["line: hooks at *", "line: slant of the hooks at *", "line: width of the hooks at *", "line: height of the hook at *", "blocked: plate holds"] },
     },
   }),
 };

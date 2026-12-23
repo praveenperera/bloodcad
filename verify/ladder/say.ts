@@ -32,8 +32,8 @@ export const at = (heights: number[], places: readonly (readonly number[])[]): V
 /** Round posts, by their diameter and middles */
 export const posts = (name: string, across: number, axis: Axis | Vec, at: Vec[], file = "part", why = SLACK): Fact & { kind: "round" } => ({ kind: "round", id: id("posts", name), file, what: "post", along: typeof axis === "string" ? WAYS[axis] : axis, at, air: across / 2 + 0.15, material: across / 2 - 0.15, why });
 /** A right-hand screw ridge, measured halfway up its slanted sides */
-export const thread = (file: string, radius: number, pitch: number, width: number, low: number, high: number): Fact =>
-  ({ kind: "thread", id: id("thread", file), file, radius, pitch, width, low, high, tolerance: 0.2, why: "Flat pieces cost up to 0.06 mm on each slanted side. The rest allows for a ridge that is not quite even. The ends of the ridge are left out, since they may stop short or run out slowly." });
+export const thread = (file: string, radius: number, pitch: number, width: number, low: number, high: number, name = file, line: { axis: Axis; at: Vec } | {} = {}): Fact =>
+  ({ kind: "thread", id: id("thread", name), file, ...line, radius, pitch, width, low, high, tolerance: 0.2, why: "Flat pieces cost up to 0.06 mm on each slanted side. The rest allows for a ridge that is not quite even. The ends of the ridge are left out, since they may stop short or run out slowly." });
 /** Teeth of a gear, straight or turning on their way up. `width` gives the angle that one takes at a radius, and `floor` is a radius just above the roots */
 export const teeth = (piece: string, count: number, floor: number, radii: number[], width: (radius: number) => number, heights: number[], turned = heights.map(() => 0), at: Vec = [0, 0, 0]): Fact =>
   ({ kind: "teeth", id: id("teeth", piece), piece, at, count, radii: [floor, ...radii], widths: [undefined, ...radii.map(width)], heights, turned, tolerance: 0.08, why: "Flat pieces cost up to 0.053 mm along the circle on each flank, so a tooth may be 0.11 mm wider or narrower. The teeth may point in any direction, and one of them sets the place of the others. The roots may be rounded, so near them only the gaps count." });
@@ -46,6 +46,8 @@ const BELOW = "Every layer needs something below it. A place that starts in the 
 /** Where layers may start in the air, by default nowhere. It looks at a file in the way that it prints */
 export const starts = (file = "part", allowed: (Fact & { kind: "starts" })["allowed"] = [], why = BELOW): Fact => ({ kind: "starts", id: id("starts", file), file, allowed, why });
 export const bed = (area: number, why: string, file = "part"): Fact => ({ kind: "bed", id: id("bed", file), file, area, why });
+/** Two files that share their faces. `open` is the area of the first that does not lie against the other */
+export const seam = (name: string, between: [string, string], open: number, why: string, off = 0.12): Fact => ({ kind: "seam", id: id("seam", name), between, off, open: about(open, 0.04), why });
 export const gap = (name: string, between: [string, string], range: Range, why: string, pose?: Pose): Fact => ({ kind: "gap", id: id("gap", name), between, range, why, pose });
 export const free = (name: string, pairs: [string, string][], atLeast: number, steps: number, motion: Motion, why: string): Fact => ({ kind: "free", id: id("free", name), pairs, atLeast, motion, steps, why });
 const CLIMB = "A loose piece lies on the next one, so gravity closes the gaps between them. It must not have to climb while the parts move. 0.05 mm covers flat pieces.";

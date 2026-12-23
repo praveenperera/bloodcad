@@ -1,6 +1,6 @@
 import type { Pose, Target } from "../facts.ts";
-import { areaOf, cap, disk, rounded, sum } from "../hand.ts";
-import { FLAT, at, blocked, bodies, bounds, free, gap, holes, line, overhang, points, posts, section, starts, sunk, thread, tunnels, volume, wall } from "../say.ts";
+import { areaOf, cap, disk, frustum, gearArea, hexagon, rounded, sum, toothAngle } from "../hand.ts";
+import { FLAT, ROUND, at, blocked, bodies, bounds, free, gap, holes, line, overhang, points, posts, seam, section, starts, sunk, teeth, thread, tunnels, volume, wall } from "../say.ts";
 import { shift, turn, type Vec } from "../vec.ts";
 
 const { PI, cos, hypot, sin, sqrt } = Math;
@@ -93,6 +93,91 @@ const DOTS = [[26, 4.5], [26, 0], [26, -4.5], [21, 4.5], [21, 0], [21, -4.5]] as
 /** The dots of all six fields, and the places of a field that have none */
 export const dotted = (z: number, some: boolean): Vec[] => [0, 1, 2, 3, 4, 5].flatMap((field) => DOTS.flatMap(([out, left], i) => (i <= field === some ? [onWheel(60 * field, out, left, z)] : [])));
 const PILLARS = [[-29, -43], [-29, 43], [93, -43], [93, 43]] as const;
+
+/** The middle of the spring's wire after a number of turns: how far from the axis, and how far above its first place */
+export const onSpring = (turns: number): [out: number, up: number] => {
+  const from = (t: number) => (4 * t * t) / 1.5;
+  return [14 - 1.5 * turns, turns < 1.5 ? from(turns) : turns < 2.5 ? 6 + 8 * (turns - 1.5) : 20 - from(4 - turns)];
+};
+/** Where the middle of the wire starts, and between which heights the spring is left after its flat cuts */
+export const SPRING = { start: 4.7, low: 4.1, high: 25.3 };
+/** A place in the upright cut through the wire, away from its middle by `out` and `up` */
+const inWire = (turns: number, out: number, up: number): Vec => { const [r, z] = onSpring(turns), a = 2 * PI * turns; return [(r + out) * cos(a), (r + out) * sin(a), SPRING.start + z + up]; };
+const TURNS = Array.from({ length: 39 }, (_, i) => (i + 1) / 10);
+const left = (p: Vec) => p[2] > SPRING.low + 0.15 && p[2] < SPRING.high - 0.15;
+const SCREWS = [45, 135, 225, 315].map((a) => [22.75 * cos(a * RAD), 22.75 * sin(a * RAD)] as const);
+
+/** The worm turns around the line along x through y = -34 and z = 16, and the wheel around z. How wide the thread is at a distance from its axis */
+export const threadWidth = (r: number) => PI - 0.2 - 2 * (r - 10) * Math.tan(20 * RAD);
+const BOLTS = [[-26, -51.5], [26, -51.5], [-26, 26], [26, 26]] as const;
+/** Whether a place above the split of the box is in material. Below it, the box is the same mirrored, but for the bolts and the way out of the shaft */
+const inBox = (x: number, y: number, z: number) => {
+  const r = hypot(x, y), s = hypot(y + 34, z - 16), up = z < 16 ? 32 - z : z;
+  const wheel = up < 29 && r < 27.5 && !(up > 22 && r > 11.1 && r < 14), worm = s < 13 && Math.abs(x) < 19, seat = s < 11.1 && Math.abs(x) > 21.9 && Math.abs(x) < 29.1, neck = s < 6.5 && Math.abs(x) < 22, out = s < 4.5 && x > 29;
+  return !wheel && !worm && !seat && !neck && !out && !(z > 28 && r < 4.5) && !BOLTS.some(([a, b]) => hypot(x - a, y - b) < 2.2);
+};
+const boxVolume = (from: number, to: number) => sum(from, to, 32, (z) => rounded(64, 90, 6) - 64 * 90 + areaOf((x, y) => inBox(x, y - 13, z), [-32, -45], [32, 45], 0.5));
+/** Places on a round around the axis of the worm, in one half of the box. `way` is 1 for the upper half */
+const halfRound = (r: number, xs: number[], way: number): Vec[] => xs.flatMap((x) => [15, 45, 75, 90, 105, 135, 165].map((a): Vec => [x, -34 + r * cos(a * RAD), 16 + way * r * sin(a * RAD)]));
+const inHalf = (name: string, file: string, r: number, xs: number[], way: number, few = false) => points(`${name} of the ${file} half`, halfRound(r + 0.2, xs, way).filter(([x, y]) => !few || y < -42 || hypot(x, y) > 28), halfRound(r - 0.2, xs, way), "The points lie 0.2 mm on either side of the round.", file);
+
+/** How far an arc that is highest at z = 60 has dropped at a height, if it drops by `drop` at both ends of the grip */
+const sagging = (z: number, drop: number) => { const r = (3600 + drop * drop) / (2 * drop), d = z - 60; return { by: r - sqrt(r * r - d * d), slope: d / sqrt(r * r - d * d) }; };
+/** The surface of the grip at a height and an angle, counted from the front counterclockwise from above, and the way out of it */
+export function onGrip(degrees: number, z: number): { at: Vec; out: Vec } {
+  const five = sagging(z, 5), three = sagging(z, 3), a = 17 - five.by, b = 13 - three.by, c = 5 - five.by, x = a * sin(degrees * RAD), v = -b * cos(degrees * RAD);
+  // the slope of (x / a)² + ((y - c) / b)²
+  const way: Vec = [(2 * x) / a ** 2, (2 * v) / b ** 2, (2 * x * x * five.slope) / a ** 3 + (2 * v * five.slope) / b ** 2 + (2 * v * v * three.slope) / b ** 3], long = hypot(...way);
+  return { at: [x, c + v, z], out: [way[0] / long, way[1] / long, way[2] / long] };
+}
+/** The place on the front, seen along y at x and z, that lies `depth` mm below the surface of the grip, square to it */
+export function underGrip(x: number, z: number, depth: number): Vec {
+  let degrees = 0, height = z, found = onGrip(degrees, height);
+  for (let i = 0; i < 40; i++) {
+    const { out } = found;
+    height = z + depth * out[2];
+    degrees = Math.asin(Math.max(-1, Math.min(1, (x + depth * out[0]) / (17 - sagging(height, 5).by)))) / RAD;
+    found = onGrip(degrees, height);
+  }
+  return [x, found.at[1] - depth * found.out[1], z];
+}
+/** Whether a place seen from the front is in the outline of the pad, grown by `grown` mm on all sides */
+const inPad = (x: number, z: number, grown = 0) => { const u = Math.abs(x) - 4, v = Math.abs(z - 60) - 34; return hypot(Math.max(u, 0), Math.max(v, 0)) <= 6 + grown || (u < 0 && v < 6 + grown) || (v < 0 && u < 6 + grown); };
+/** Adds up over the outline of the pad, seen from the front */
+const overPad = (grown: number, f: (x: number, z: number) => number) => { let total = 0; for (let x = -10.75; x < 11; x += 0.5) for (let z = 19.25; z < 101; z += 0.5) if (inPad(x, z, grown)) total += f(x, z) / 4; return total; };
+const PAD = overPad(0, (x, z) => underGrip(x, z, 1.8)[1] - underGrip(x, z, 0)[1]) + overPad(1, (x, z) => underGrip(x, z, 3)[1] - underGrip(x, z, 1.8)[1]);
+const gripAt = (degrees: number, z: number, depth: number): Vec => { const { at: [x, y, h], out } = onGrip(degrees, z); return [x - depth * out[0], y - depth * out[1], h - depth * out[2]]; };
+/** Where the rounding of an end starts on the side, and the middle of its round there. The round touches the end 3 mm from there */
+export function endOfGrip(degrees: number, top: boolean): { z: number; middle: Vec; out: Vec } {
+  let z = top ? 117 : 3;
+  for (let i = 0; i < 30; i++) z = (top ? 117 : 3) + 3 * onGrip(degrees, z).out[2];
+  return { z, middle: gripAt(degrees, z, 3), out: onGrip(degrees, z).out };
+}
+const gripEnds = (depth: number): Vec[] => [false, true].flatMap((top) => [0, 45, 90, 135, 180, 225, 270, 315].flatMap((a) => { const { middle, out } = endOfGrip(a, top), way: Vec = [out[0], out[1], out[2] + (top ? 1 : -1)], long = hypot(...way); return [[middle[0] + ((3 - depth) * way[0]) / long, middle[1] + ((3 - depth) * way[1]) / long, middle[2] + ((3 - depth) * way[2]) / long] as Vec]; }));
+const SEEN = [[0, 60], [0, 25], [0, 95], [-8.5, 40], [8.5, 40], [-8.5, 80], [8.5, 80], [-9.6, 60], [9.6, 60], [-6, 22.5], [6, 97.5]] as const;
+const RIM = Array.from({ length: 4 }, (_, i) => [[10, 30 + 20 * i], [-10, 30 + 20 * i]] as const).flat().concat([[0, 20], [0, 100], ...[1, -1].flatMap((s) => [1, -1].map((t) => [s * (4 + 6 * sin(45 * RAD)), 60 + t * (34 + 6 * sin(45 * RAD))] as const))] as never);
+/** Places beside the rim of the pad, `off` mm further out as seen from the front, at a depth */
+const rim = (off: number, depth: number): Vec[] => RIM.map(([x, z]) => { const u = Math.sign(x) * Math.max(0, Math.abs(x) - 4), v = Math.sign(z - 60) * Math.max(0, Math.abs(z - 60) - 34), long = hypot(u, v); return underGrip(x + (off * u) / long, z + (off * v) / long, depth); });
+
+/** The nearest place to one seen from above that a 6 mm ball in the sensor housing can stand at, and how far away it is */
+const inHousing = (x: number, y: number) => {
+  const u = Math.max(-33, Math.min(33, x)), v = Math.max(-18, Math.min(18, y)), far = hypot(x - u, y - v), share = far > 6 ? 6 / far : 1;
+  return { x: u + (x - u) * share, y: v + (y - v) * share, far: Math.max(0, far - 6) };
+};
+/** How high the top of the sensor housing is, `grown` mm below its outside */
+const domeAt = (x: number, y: number, grown: number) => { const q = inHousing(x, y), s = hypot(q.x, q.y); return q.far > 0 ? -110 + sqrt(144 ** 2 - s * s) + sqrt(Math.max(0, (6 - grown) ** 2 - q.far ** 2)) : -110 + sqrt((150 - grown) ** 2 - x * x - y * y); };
+/** Adds up over the outline of the sensor housing, shrunk by some mm */
+const overHousing = (grown: number, f: (x: number, y: number) => number) => { let total = 0; for (let x = -44.75; x < 45; x += 0.5) for (let y = -29.75; y < 30; y += 0.5) if (inHousing(x, y).far < 6 - grown) total += f(x, y) / 4; return total; };
+/** Places on the rounded edge of the housing at an angle seen from above, a share of the way up it, `depth` mm below the outside */
+const onRim = (depth: number): Vec[] => [[0, 90], [-20, 90], [33, 0], [33, 45], [-33, 135], [-33, 200], [-33, 270], [10, 270], [33, 310]].flatMap(([x, a]) => [0.25, 0.5, 0.75].map((share): Vec => {
+  const out: Vec = [cos(a * RAD), sin(a * RAD), 0], q = [x + 6 * out[0], (Math.abs(out[1]) < 0.01 ? 0 : 18 * Math.sign(out[1])) + 6 * out[1]], up: Vec = [q[0] / 144, q[1] / 144, sqrt(1 - (q[0] ** 2 + q[1] ** 2) / 144 ** 2)];
+  const whole = Math.acos(out[0] * up[0] + out[1] * up[1]), i = Math.sin(whole * (1 - share)) / Math.sin(whole), j = Math.sin(whole * share) / Math.sin(whole), r = 6 - depth;
+  return [q[0] + r * (i * out[0] + j * up[0]), q[1] + r * (i * out[1] + j * up[1]), -110 + 144 * up[2] + r * (i * out[2] + j * up[2])];
+}));
+const DOME = [[0, 25], [20, 0], [-20, 10], [28, 20], [-35, 0], [-28, -22], [0, -20], [22, -20]] as const;
+const STANDS = [[-32, -18], [-32, 18], [32, -18], [32, 18]] as const;
+const VENTS = [-15, -10, -5, 0, 5, 10, 15];
+const TONGUES = [[-20, -1], [20, -1], [-20, 1], [20, 1]] as const;
 
 export const level6: Target[] = [
   {
@@ -191,6 +276,114 @@ export const level6: Target[] = [
       ...([[180, "with the pin away"], [80, "just after its step"], [280, "just before its step"]] as const).map(([from, name]) => blocked(`wheel is held ${name}`, ["crank", "wheel"], 6, Object.fromEntries([5, -5].map((a) => [`${a}° alone`, (t: number) => ({ crank: turn(Z, from - 180), wheel: turn(Z, a * t, [50, 0, 0]) })])), "The disk has 0.4 mm of room in the hollow, which lets the wheel turn by about 1.5°.")),
       blocked("pin moves the wheel", ["crank", "wheel"], 6, { "15° alone": (t) => ({ ...stepped(180), crank: turn(Z, 180 + 15 * t) }) }, "The pin has 0.2 mm of room in its slot."),
       overhang(5, "Everything rises straight up from the bed. 5 mm² covers slivers in the mesh.", "base"), overhang(5, "Everything rises straight up from the bed. 5 mm² covers slivers in the mesh.", "wheel"), overhang(5, "Everything rises straight up from the bed. 5 mm² covers slivers in the mesh.", "cover"), starts("base"), starts("wheel"), starts("cover"),
+    ],
+  },
+  {
+    id: "spring-button", level: 6, title: "Push button with a printed spring",
+    ask: "A large push button for a game controller at home. A cone-shaped spring, printed too, lifts the button up again. The spring starts and ends almost flat so that it stands well, and is steepest in the middle.",
+    sizes: ["Base: round plate 54 mm across and 4 mm thick. On it stand a post in the middle, 10 mm across, up to z = 14, and a ring that keeps the spring in place, 31.2 mm across inside and 35 mm outside, up to z = 6", "Four screw holes 3.4 mm across through the base, with room below for heads 6.8 mm across: the holes widen at 45° to 6.8 mm at the underside", "Spring: the wire is 2 x 2 mm. Wherever an upright plane through the axis cuts it, the cut is an upright square", "Seen from above, the middle of the wire runs counterclockwise around the axis as it climbs, 4 turns in all. Its distance from the axis shrinks evenly with the angle, from 14 mm at the bottom to 8 mm at the top", "Climb of the wire, as the height that a whole turn would gain: it grows evenly with the angle from 0 to 8 mm in the first one and a half turns, stays at 8 mm for one turn, and goes evenly back to 0 in the last one and a half turns", "Both ends of the spring are cut flat: the lowest 0.4 mm and the highest 0.4 mm of the wire are taken off", "Button: a flange 36 mm across from z = 25.4 to 28.4, above it a stem 26 mm across up to z = 41.6 whose top edge is rounded with a 3 mm radius, and below the flange a round peg 13 mm across that reaches down to z = 22 into the spring", "Housing: a round block 54 mm across from z = 4 to 31.6, with a round room 37 mm across from below up to z = 28.6, and from there a hole 26.6 mm across through the top", "Four screw holes 2.9 mm across from below into the housing, 10 mm deep with a flat end, above the ones in the base. All eight holes are 22.75 mm from the axis, at 45° to x and y"],
+    placement: "As built together, with the axis of all pieces along z through x = y = 0 and the underside of the base at z = 0. The spring reaches from z = 4.1 to 25.3, and the lower end of its wire lies at +x.",
+    does: "The button goes down by 8 mm until it meets the post, and cannot come out of the housing.",
+    files: ["base", "spring", "button", "housing"], up: { housing: [0, 0, -1] }, supports: { spring: "between its turns", button: "under the flange" },
+    facts: [
+      bodies(1, "base"), bodies(1, "spring"), bodies(1, "button"), bodies(1, "housing"), tunnels(4, "base"), tunnels(0, "spring"), tunnels(0, "button"), tunnels(1, "housing"),
+      bounds([-27, -27, 0], [27, 27, 14], "base", 0.1), bounds([-14.25, -13.88, 4.1], [15, 14.63, 25.3], "spring", 0.1), bounds([-18, -18, 22], [18, 18, 41.6], "button", 0.1), bounds([-27, -27, 4], [27, 27, 31.6], "housing", 0.1),
+      volume(disk(27) * 4 + disk(5) * 10 + (disk(17.5) - disk(15.6)) * 2 - 4 * (disk(1.7) * 2.3 + frustum(3.4, 1.7, 1.7)), "base"),
+      volume(sum(0, 4, 8000, (t) => { const [r, z] = onSpring(t); return 2 * PI * r * 2 * (2 - Math.max(0, 0.4 - z) - Math.max(0, z - 19.6)); }), "spring"),
+      volume(disk(6.5) * 3.4 + disk(18) * 3 + disk(13) * 10.2 + sum(0, 3, 400, (z) => disk(10 + sqrt(9 - z * z))), "button"), volume(disk(27) * 27.6 - disk(18.5) * 24.6 - disk(13.3) * 3 - 4 * disk(1.45) * 10, "housing"),
+      points("wire of the spring", TURNS.flatMap((t) => ([[0, 0], [0.8, 0.8], [0.8, -0.8], [-0.8, 0.8], [-0.8, -0.8]] as const).map(([out, up]) => inWire(t, out, up)).filter(left)), TURNS.flatMap((t) => ([[1.2, 0], [-1.2, 0], [0, 1.2], [0, -1.2], [1.2, 0.8], [1.2, -0.8], [-1.2, 0.8], [-1.2, -0.8]] as const).map(([out, up]) => inWire(t, out, up)).filter(left)), "Every tenth of a turn, the points lie 0.2 mm on either side of the four sides of the square.", "spring"),
+      points("ends of the wire", [inWire(0.005, 0, 0), inWire(3.995, 0, 0)], [inWire(-0.005, 0, 0), inWire(4.005, 0, 0)], "The points lie 0.4 mm and 0.25 mm on either side of each end, along the wire.", "spring"),
+      posts("post", 10, "z", [[0, 0, 4.2], [0, 0, 13.8]], "base"), posts("ring", 35, "z", [[0, 0, 4.2], [0, 0, 5.8]], "base"), line("inside of the ring", [-30, 0, 5], [30, 0, 5], [1.9, 10.6, 10, 10.6, 1.9], 0.1, "base"), line("height of the ring", [16.5, 0, -5], [16.5, 0, 20], [6], 0.05, "base", FLAT, 5), line("base plate", [10, 0, -5], [10, 0, 20], [4], 0.05, "base", FLAT, 5),
+      holes("screw holes of the base", 3.4, "z", at([1.9, 3.8], SCREWS), "base"), holes("room for screw heads", 5.8, "z", at([0.5], SCREWS), "base"), holes("wide end of the room for screw heads", 6.6, "z", at([0.1], SCREWS), "base"),
+      posts("peg", 13, "z", [[0, 0, 22.2], [0, 0, 25.2]], "button"), posts("flange", 36, "z", [[0, 0, 25.6], [0, 0, 28.2]], "button"), posts("stem", 26, "z", [[0, 0, 28.6], [0, 0, 38.4]], "button"),
+      line("flange under its rim", [15.5, 0, 10], [15.5, 0, 50], [3], 0.05, "button", FLAT, 15.4), points("rounded edge", [30, 60].flatMap((a) => [0, 90, 180, 270].map((b): Vec => [(10 + 2.8 * cos(a * RAD)) * cos(b * RAD), (10 + 2.8 * cos(a * RAD)) * sin(b * RAD), 38.6 + 2.8 * sin(a * RAD)])), [30, 60].flatMap((a) => [0, 90, 180, 270].map((b): Vec => [(10 + 3.2 * cos(a * RAD)) * cos(b * RAD), (10 + 3.2 * cos(a * RAD)) * sin(b * RAD), 38.6 + 3.2 * sin(a * RAD)])), "The points lie 0.2 mm on either side of the round.", "button"),
+      holes("room in the housing", 37, "z", [[0, 0, 4.2], [0, 0, 28.4]], "housing"), holes("hole for the stem", 26.6, "z", [[0, 0, 28.8], [0, 0, 31.4]], "housing"), line("top of the housing", [16, 0, 0], [16, 0, 40], [3], 0.05, "housing", FLAT, 28.6),
+      holes("screw holes of the housing", 2.9, "z", at([4.2, 9, 13.8], SCREWS), "housing"), ...SCREWS.map(([x, y], i) => line(`depth of screw hole ${i + 1}`, [x, y, 0], [x, y, 40], [17.6], 0.05, "housing", FLAT, 14)),
+      gap("spring on the base", ["spring", "base"], [0.05, 0.15], "The drawn gap is 0.1 mm. Flat faces cost nothing."), gap("spring under the button", ["spring", "button"], [0.05, 0.15], "The drawn gap is 0.1 mm. Flat faces cost nothing."),
+      free("button goes down", [["button", "housing"], ["button", "base"]], 0.08, 30, (t) => ({ button: shift(0, 0, -7.9 * t) }), "The button has 8 mm to the post. At 7.9 mm it still has 0.1 mm, and flat faces cost nothing."),
+      blocked("post stops the button", ["button", "base"], 20, { "8.2 mm down": (t) => ({ button: shift(0, 0, -8.2 * t) }) }, "The peg meets the post after 8 mm."), blocked("button stays in", ["button", "housing"], 6, { "0.5 mm up": (t) => ({ button: shift(0, 0, 0.5 * t) }) }, "The flange has 0.2 mm of room under the top of the housing."),
+      overhang(5, "The room for screw heads widens at 45°, and everything else rises straight up. 5 mm² covers slivers in the mesh.", "base"), overhang(5, "Upside down, everything rises straight up from the bed. 5 mm² covers slivers in the mesh.", "housing"), starts("base"), starts("housing"),
+    ],
+  },
+  {
+    id: "worm-box", level: 6, title: "Worm gearbox for a turntable",
+    ask: "A small gearbox that turns a turntable slowly: a worm drives a wheel with 24 teeth. Both run in ball bearings that I have bought. The box comes apart through the middle, so that everything can be laid in, and four M4 screws hold it together.",
+    sizes: ["Box 64 x 90 x 32 mm, upright edges with a 6 mm radius, split level at half its height", "Bearings: size 608, 22 mm across outside, 8 mm inside and 7 mm wide. Their seats are 22.2 mm across. The seats of the wheel's bearings are 7 mm deep and those of the worm's bearings 7.2 mm long", "The axes are 34 mm apart. The worm lies level in the split, and the wheel turns around an upright axis", "Worm: one right-hand thread that moves 6.283 mm per turn, 24 mm across outside and 15 mm across at its bottom, from x = -18 to 18, ends cut flat. A cut along its axis shows straight sides that lean by 20°, and the thread is 2.94 mm wide halfway between, at 20 mm across", "Shaft of the worm, in one piece with it: 11 mm across from the thread to x = -22 and 22, and 7.9 mm from there to x = -29 and 50. From x = 36 on, a flat 3 mm from its axis faces away from the wheel", "Wheel: involute teeth with module 2 and a pressure angle of 20° in its flat plane, 52 mm across outside and 43 mm at the bottom of the teeth, 10 mm wide from z = 11 to 21. Each tooth is 2.94 mm wide along the circle of 48 mm across. The teeth are right-handed and lean by 5.71° there, just as the thread climbs", "Shaft of the wheel, in one piece with it: 11 mm across from z = 10 to 22, and 7.9 mm from there down to z = 3.5 and up to z = 45. From z = 33 on, a flat 3 mm from its axis faces +y", "Room in the box for the wheel: 55 mm across, from z = 3 to 29. In it, a ring 28 mm across around each bearing of the wheel, as tall as the bearing", "Room for the worm: 26 mm across from x = -19 to 19, and 13 mm across from there to the bearings", "The worm's shaft leaves the box at +x, and the wheel's shaft at the top, both through holes 9 mm across. The other ends are closed", "Four screw holes 4.4 mm across straight through the box, 6 mm from the edges at the sides, and 6.5 mm from the front edge and 6 mm from the rear one. From below, six-sided pockets for M4 nuts, 7.2 mm between flat sides and 3.4 mm deep. From above, round room for the screw heads, 8 mm across and 4.4 mm deep"],
+    placement: "As built together, with the wheel in the spaces of the thread. The wheel turns around z through x = y = 0, and the worm around the line along x through y = -34 and z = 16. The box stands on z = 0 and reaches from x = -32 to 32 and from y = -58 to 32.",
+    does: "One turn of the worm moves the wheel by one tooth, and the wheel cannot turn the worm. Both turn without rubbing.",
+    files: ["bottom", "top", "worm", "wheel"], up: { top: [0, 0, -1] }, supports: { worm: "under the thread and the shaft", wheel: "under the teeth" },
+    facts: [
+      bodies(1, "bottom"), bodies(1, "top"), bodies(1, "worm"), bodies(1, "wheel"), tunnels(4, "bottom", "The four screw holes. The way of the worm's shaft is open toward the other half."), tunnels(5, "top", "The four screw holes and the way out of the wheel's shaft."), tunnels(0, "worm"), tunnels(0, "wheel"),
+      bounds([-32, -58, 0], [32, 32, 16], "bottom"), bounds([-32, -58, 16], [32, 32, 32], "top"), bounds([-29, -46, 4], [50, -22, 28], "worm", 0.1), bounds([-26, -26, 3.5], [26, 26, 45], "wheel", 0.2, "No tooth has to point along x or y. The tip of the nearest one is then up to 0.1 mm short, and flat pieces may cost 0.05 mm."),
+      volume(boxVolume(0, 16) - 4 * (hexagon(7.2) - disk(2.2)) * 3.4, "bottom"), volume(boxVolume(16, 32) - 4 * (disk(4) - disk(2.2)) * 4.4, "top"),
+      volume(disk(7.5) * 36 + sum(7.5, 12, 400, (r) => 36 * r * threadWidth(r)) + disk(5.5) * 8 + disk(3.95) * 35 - cap(3.95, 3) * 14, "worm"), volume(gearArea(24, 2, 0.2) * 10 + disk(5.5) * 2 + disk(3.95) * 29.5 - cap(3.95, 3) * 12, "wheel"),
+      ...[8.5, 10, 11.5].map((r) => thread("worm", r, 2 * PI, threadWidth(r), -17, 17, `worm at ${r} mm`, { axis: "x", at: [0, -34, 16] })), points("bottom of the thread", halfRound(7.3, [-17, -15.5, -14, -12.5, -11, 0, 11, 12.5, 14, 15.5, 17], 1), [], "The points lie 0.2 mm inside the core.", "worm"),
+      posts("shaft of the worm", 7.9, "x", [[-28.8, -34, 16], [-22.2, -34, 16], [22.2, -34, 16], [35.8, -34, 16]], "worm"), posts("shoulders of the worm", 11, "x", [[-21.8, -34, 16], [-18.2, -34, 16], [18.2, -34, 16], [21.8, -34, 16]], "worm"), ...[36.2, 49.8].map((x) => line(`flat of the worm at x = ${x}`, [x, -50, 16], [x, -20, 16], [6.95], 0.1, "worm", ROUND, 13)),
+      teeth("wheel", 24, 21.75, [22.75, 24, 25.5], (r) => toothAngle(24, 2, 0.2, r), [11.2, 16, 20.8], [0, 0.48 / 24 / RAD, 0.96 / 24 / RAD]),
+      posts("shaft of the wheel", 7.9, "z", [[0, 0, 3.7], [0, 0, 9.8], [0, 0, 22.2], [0, 0, 32.8]], "wheel"), posts("shoulders of the wheel", 11, "z", [[0, 0, 10.2], [0, 0, 10.8], [0, 0, 21.2], [0, 0, 21.8]], "wheel"), ...[33.2, 44.8].map((z) => line(`flat of the wheel at z = ${z}`, [0, -20, z], [0, 20, z], [6.95], 0.1, "wheel", ROUND, 16.05)),
+      ...(["bottom", "top"] as const).flatMap((file) => { const way = file === "top" ? 1 : -1, z = (h: number) => 16 + way * h; return [
+        inHalf("seats for the worm's bearings", file, 11.1, [-28.9, -22.1, 22.1, 28.9], way), inHalf("room for the worm", file, 13, [-18.8, -9, 0, 9, 18.8], way, true), inHalf("way of the worm's shaft", file, 4.5, [29.3, 31.8], way),
+        points(`length of the worm's seats in the ${file} half`, [-21.7, 21.7, -29.3, 29.3].map((x): Vec => [x, -34, z(9)]), [-22.1, 22.1, -28.9, 28.9].map((x): Vec => [x, -34, z(9)]), "The points lie 0.2 mm on either side of the ends.", file),
+        holes(`seat for the wheel's bearing in the ${file} half`, 22.2, "z", [[0, 0, z(6.2)], [0, 0, z(12.8)]], file), points(`ring around the wheel's bearing in the ${file} half`, [0, 60, 120, 180, 240, 300].map((a): Vec => [13.8 * cos(a * RAD), 13.8 * sin(a * RAD), z(6.2)]), [0, 60, 120, 180, 240, 300].flatMap((a): Vec[] => [[14.2 * cos(a * RAD), 14.2 * sin(a * RAD), z(12.8)], [12.5 * cos(a * RAD), 12.5 * sin(a * RAD), z(5.8)]]), "The points lie 0.2 mm on either side of the ring and of its end.", file),
+        points(`room for the wheel in the ${file} half`, [0, 30, 60, 90, 120, 150, 180].map((a): Vec => [27.7 * cos(a * RAD), 27.7 * sin(a * RAD), z(8)]), [0, 30, 60, 90, 120, 150, 180].map((a): Vec => [27.3 * cos(a * RAD), 27.3 * sin(a * RAD), z(8)]), "The points lie 0.2 mm on either side of the round.", file),
+        line(`end of the wheel's room in the ${file} half`, [0, 20, -10], [0, 20, 42], [3], 0.05, file, FLAT, file === "top" ? 39 : 10), holes(`screw holes of the ${file} half`, 4.4, "z", at(file === "top" ? [16.2, 27.4] : [3.6, 15.8], BOLTS), file)];
+      }),
+      points("closed end of the box at -x", [[-30, -34, 15.8], [-31.8, -34, 15.8]], [], "The points lie on the axis of the worm, just below the split.", "bottom"), line("floor under the wheel's shaft", [0, 0, -5], [0, 0, 20], [3], 0.05, "bottom", FLAT, 5), holes("way of the wheel's shaft", 9, "z", [[0, 0, 29.2], [0, 0, 31.8]], "top"),
+      holes("room for screw heads", 8, "z", at([27.8, 31.8], BOLTS), "top"), ...BOLTS.flatMap(([x, y], i) => [line(`depth of nut pocket ${i + 1}`, [x + 2.9, y, -5], [x + 2.9, y, 20], [12.6], 0.05, "bottom", FLAT, 8.4)]), points("nut pockets", BOLTS.flatMap(([x, y]) => [0, 60, 120, 180, 240, 300].map((a): Vec => [x + 4.36 * cos(a * RAD), y + 4.36 * sin(a * RAD), 1.7])), BOLTS.flatMap(([x, y]) => [0, 45, 90, 135, 180, 225, 270, 315].map((a): Vec => [x + 3.4 * cos(a * RAD), y + 3.4 * sin(a * RAD), 1.7])), "A pocket may point in any direction. The points lie 0.2 mm inside its flat sides and 0.2 mm outside its corners.", "bottom"),
+      gap("teeth of worm and wheel", ["worm", "wheel"], [0.08, 0.25], "The slack of 0.4 mm along the circle leaves 0.19 mm on each side when the wheel stands in the middle. Flat pieces may cost 0.05 mm on each part."),
+      free("one turn of the worm", [["worm", "wheel"], ["worm", "bottom"], ["worm", "top"], ["wheel", "bottom"], ["wheel", "top"]], 0.05, 36, (t) => ({ worm: turn([1, 0, 0], 360 * t, [0, -34, 16]), wheel: turn(Z, -15 * t) }), "One turn of the worm moves the wheel by one of its 24 teeth. The least gap is the one between the teeth."),
+      blocked("wheel cannot turn alone", ["worm", "wheel"], 6, Object.fromEntries([2, -2].map((a) => [`${a}° alone`, (t: number) => ({ wheel: turn(Z, a * t) })])), "The slack lets the wheel turn by about 1°."),
+      overhang(130, "Only the roofs of the four nut pockets hang over, 30 mm² each. A hole in the middle of each lets the printer bridge the rest.", "bottom"), overhang(150, "Upside down, only the roofs of the four rooms for screw heads hang over, 35 mm² each.", "top"),
+    ],
+  },
+  {
+    id: "tool-grip", level: 6, title: "File handle with a soft pad",
+    ask: "A handle for a file, thicker in the middle and slightly bent, so that it fills the hand. The printer lays a soft material into the front of it, so the pad has to fit into the handle without any gap and must not peel off.",
+    sizes: ["120 mm long. Every level cut through handle and pad together is an ellipse", "The ellipse is 24 mm along x and 20 mm along y at both ends, and 34 x 26 mm halfway up. Seen from the front and from the side, each half of the width follows one arc through these three sizes, measured from the middle of the ellipse", "The middle of the ellipse lies on an arc too: at y = 0 at both ends and at y = 5 halfway up. It never leaves x = 0", "Both ends are flat, and their edges are rounded with a 3 mm radius", "Seen straight from the front, the pad is a rounded rectangle, 20 mm wide, from z = 20 to 100, with corners of 6 mm radius. Its edges go straight back along y", "The pad is 3 mm thick, measured square to the surface everywhere. Its front is the surface of the handle", "The lower 1.2 mm of these 3 mm reach 1 mm further on all sides, seen from the front, so that the handle holds the pad", "Hole for the file from the lower end, 8 mm across and 70 mm deep with a flat end, straight up around x = 0 and y = 2"],
+    placement: "Standing on its lower end at z = 0, front toward -y.",
+    does: "Prints in two materials at once: the two pieces share their faces, with no gap and no overlap.",
+    files: ["body", "pad"], supports: { pad: "none, because both pieces print together" },
+    facts: [
+      bodies(1, "body"), bodies(1, "pad"), tunnels(0, "body"), tunnels(0, "pad"),
+      volume(sum(0, 120, 1200, (z) => PI * (17 - sagging(z, 5).by) * (13 - sagging(z, 3).by)) - 2 * (1 - PI / 4) * 9 * 65 - PAD - disk(4) * 70, "body", 0.01, "1% covers flat pieces and the rounding at the ends, which is worked out for a straight wall."), volume(PAD, "pad"),
+      seam("pad in the body", ["pad", "body"], overPad(0, (x, z) => 1 / Math.abs(onGrip(Math.asin(x / (17 - sagging(z, 5).by)) / RAD, z).out[1])), "Only the front of the pad is open. Flat pieces may cost 0.05 mm on each part, and 4% covers the places that the checker happens to look at."),
+      points("surface of the body", [10, 35, 60, 85, 110].flatMap((z) => [75, 105, 135, 165, 195, 225, 255, 285].map((a) => gripAt(a, z, 0.2))), [10, 35, 60, 85, 110].flatMap((z) => [75, 105, 135, 165, 195, 225, 255, 285].map((a) => gripAt(a, z, -0.2))), "The points lie 0.2 mm on either side of the surface.", "body"),
+      points("front above and below the pad", [8, 15, 105, 112].flatMap((z) => [-40, 0, 40].map((a) => gripAt(a, z, 0.2))), [8, 15, 105, 112].flatMap((z) => [-40, 0, 40].map((a) => gripAt(a, z, -0.2))), "The points lie 0.2 mm on either side of the surface.", "body"),
+      points("rounded ends", gripEnds(0.2), gripEnds(-0.2), "The points lie 0.2 mm on either side of the round, halfway along it.", "body"), line("length", [0, -4, -10], [0, -4, 130], [120], 0.05, "body"),
+      points("pad", SEEN.flatMap(([x, z]) => [underGrip(x, z, 0.2), underGrip(x, z, 1.5), underGrip(x, z, 2.8)]), SEEN.flatMap(([x, z]) => [underGrip(x, z, -0.2), underGrip(x, z, 3.2)]), "The points lie 0.2 mm on either side of the front and of the back of the pad.", "pad"),
+      points("edge of the pad", [...rim(-0.2, 0.3), ...rim(-0.2, 1.6)], [...rim(0.2, 0.3), ...rim(0.2, 1.6)], "The points lie 0.2 mm on either side of the edge, near its front and just above the wider part.", "pad"), points("wider part of the pad", [...rim(0.8, 2), ...rim(0.8, 2.8)], [...rim(0.8, 1.6), ...rim(1.2, 2.4), ...rim(0.8, 3.2)], "The points lie 0.2 mm on either side of each face of the part that reaches further.", "pad"),
+      holes("hole for the file", 8, "z", [[0, 2, 0.3], [0, 2, 35], [0, 2, 69.7]], "body"), line("depth of the hole", [0, 3, -5], [0, 3, 130], [50], 0.05, "body", FLAT, 75),
+    ],
+  },
+  {
+    id: "sensor-housing", level: 6, title: "Housing with a domed top for an air sensor",
+    ask: "A small housing with a gently domed top for an air sensor on a shelf. Air goes in through slots in the dome, the circuit board hangs on four posts inside, and a bottom plate clicks in with four springy tongues.",
+    sizes: ["Housing 90 x 60 mm, upright edges with a 12 mm radius, open below. The top is part of a ball with a 150 mm radius and is 40 mm tall in the middle", "The edge between the walls and the dome is rounded with a 6 mm radius all around", "Walls, dome and rounded edge are 2 mm thick everywhere, measured square to the surface", "Seven slots 2.5 mm wide and 30 mm long in all, with round ends, straight up through the dome. They run along y, 5 mm apart from middle to middle, the middle one at x = 0", "Four round posts 7 mm across hang from the inside of the dome down to z = 6, where they end flat, at x = -32 and 32 and y = -18 and 18. Screw holes from below, 2.5 mm across and 10 mm deep with a flat end", "Four windows straight through the long walls, 8.6 mm wide, from z = 13.8 to 18, with their middles at x = -20 and 20", "Bottom plate with the outline of the housing, 2.4 mm thick, and on it a raised field 85.4 x 55.4 mm, 1.6 mm tall, corners with a 9.7 mm radius", "Four tongues stand along the edge of the plate, one behind each window: 8 mm wide and 1.4 mm thick, their outside flush with the raised field, up to z = 17.5", "A hook as wide as the tongue on the outside of each one, reaching out 1.5 mm. Its underside is flat at z = 14, its outside upright up to z = 15, and then slants straight back to the tongue at z = 17.5"],
+    placement: "As closed, with the middle at x = y = 0 and the long side along x. The housing stands on z = 0, and the bottom plate lies 0.2 mm below it, from z = -2.6 to -0.2.",
+    does: "The hooks hold the bottom plate in the windows until someone presses them in from outside. The tongues have room to bend by 1.4 mm.",
+    files: ["housing", "plate"], supports: { housing: "under the dome" },
+    facts: [
+      bodies(1, "housing"), bodies(1, "plate"), tunnels(11, "housing", "Seven slots and four windows. The open underside is no way through on its own."), tunnels(0, "plate"),
+      bounds([-45, -30, 0], [45, 30, 40], "housing", 0.1), bounds([-45, -30, -2.6], [45, 30, 17.5], "plate"),
+      volume(overHousing(0, (x, y) => domeAt(x, y, 0)) - overHousing(2, (x, y) => domeAt(x, y, 2)) + 4 * (disk(3.5) * (domeAt(32, 18, 2) - 6) - disk(1.25) * 10) - 4 * 8.6 * 4.2 * 2 - VENTS.reduce((all, x) => all + (2.5 * 27.5 + disk(1.25)) * (domeAt(x, 7, 0) - domeAt(x, 7, 2)), 0), "housing"),
+      volume(rounded(90, 60, 12) * 2.4 + rounded(85.4, 55.4, 9.7) * 1.6 + 4 * 8 * (16.1 * 1.4 + 1.5 + (1.5 * 2.5) / 2), "plate"),
+      points("dome", DOME.flatMap(([x, y]): Vec[] => [[x, y, domeAt(x, y, 0.2)], [x, y, domeAt(x, y, 1.8)]]), DOME.flatMap(([x, y]): Vec[] => [[x, y, domeAt(x, y, -0.2)], [x, y, domeAt(x, y, 2.2)]]), "The points lie 0.2 mm on either side of the outside and of the inside.", "housing"),
+      points("rounded edge", [...onRim(0.2), ...onRim(1.8)], [...onRim(-0.2), ...onRim(2.2)], "The points lie 0.2 mm on either side of the outside and of the inside.", "housing"),
+      line("walls along x", [-50, 5, 10], [50, 5, 10], [2, 86, 2], 0.05, "housing"), line("walls along y", [0, -35, 10], [0, 35, 10], [2, 56, 2], 0.05, "housing"),
+      points("upright edges", [1, -1].flatMap((i) => [1, -1].flatMap((j) => [2, 20].flatMap((z) => [10.2, 11.8].map((r): Vec => [i * (33 + r * sin(45 * RAD)), j * (18 + r * sin(45 * RAD)), z])))), [1, -1].flatMap((i) => [1, -1].flatMap((j) => [2, 20].flatMap((z) => [9.8, 12.2].map((r): Vec => [i * (33 + r * sin(45 * RAD)), j * (18 + r * sin(45 * RAD)), z])))), "The points lie 0.2 mm on either side of the outside and of the inside, halfway around each edge.", "housing"),
+      points("slots", VENTS.flatMap((x) => [[1.45, 0], [-1.45, 0], [1.45, 13], [-1.45, -13], [0, 15.2], [0, -15.2]].map(([a, b]): Vec => [x + a, b, domeAt(x + a, b, 1)])), VENTS.flatMap((x) => [[1.05, 0], [-1.05, 0], [1.05, 13], [-1.05, -13], [0, 14.8], [0, -14.8]].flatMap(([a, b]) => [0.2, 1, 1.8].map((depth): Vec => [x + a, b, domeAt(x + a, b, depth)]))), "The points lie 0.2 mm on either side of the edges.", "housing"),
+      posts("posts", 7, "z", at([6.2, 20, 31], STANDS), "housing"), holes("screw holes", 2.5, "z", at([6.2, 11, 15.8], STANDS), "housing"),
+      points("ends of the posts and of their holes", STANDS.flatMap(([x, y]): Vec[] => [[x + 2.4, y, 6.2], [x, y, 16.2]]), STANDS.flatMap(([x, y]): Vec[] => [[x + 2.4, y, 5.8], [x, y, 15.8]]), "The points lie 0.2 mm on either side of each flat end.", "housing"),
+      ...[-1, 1].map((side) => line(`windows at y = ${29 * side}`, [-50, 29 * side, 16], [50, 29 * side, 16], [33 + sqrt(23) - 24.3, 8.6, 31.4, 8.6, 33 + sqrt(23) - 24.3], 0.15, "housing", "The line enters the rounded edges at a slant, where flat pieces cost up to 0.13 mm.")),
+      points("lower and upper ends of the windows", TONGUES.flatMap(([x, side]) => [-4, 4].flatMap((a) => [13.6, 18.2].map((z): Vec => [x + a, 29 * side, z]))), TONGUES.flatMap(([x, side]) => [-4, 4].flatMap((a) => [28.2, 29.8].flatMap((y) => [14, 17.8].map((z): Vec => [x + a, y * side, z])))), "The points lie 0.2 mm on either side of each end.", "housing"),
+      line("plate along z", [0, 0, -10], [0, 0, 10], [4], 0.05, "plate", FLAT, 7.4), line("raised field along x", [-50, 0, 1], [50, 0, 1], [85.4], 0.05, "plate"), line("raised field along y", [0, -35, 1], [0, 35, 1], [55.4], 0.05, "plate"), line("edge of the plate", [44, 0, -10], [44, 0, 10], [2.4], 0.05, "plate", FLAT, 7.4),
+      points("corners of the raised field", [1, -1].flatMap((i) => [1, -1].map((j): Vec => [i * (33 + 9.5 * sin(45 * RAD)), j * (18 + 9.5 * sin(45 * RAD)), 1])), [1, -1].flatMap((i) => [1, -1].map((j): Vec => [i * (33 + 9.9 * sin(45 * RAD)), j * (18 + 9.9 * sin(45 * RAD)), 1])), "The points lie 0.2 mm on either side of each round.", "plate"),
+      ...[-20, 20].flatMap((x) => [line(`tongues at x = ${x}`, [x, -35, 8], [x, 35, 8], [1.4, 52.6, 1.4], 0.05, "plate"), line(`hooks at x = ${x}`, [x, -35, 14.5], [x, 35, 14.5], [2.9, 52.6, 2.9], 0.05, "plate"), line(`slant of the hooks at x = ${x}`, [x, -35, 16.25], [x, 35, 16.25], [2.15, 52.6, 2.15], 0.05, "plate")]),
+      ...[-1, 1].flatMap((side) => [line(`width of the tongues at y = ${27 * side}`, [-50, 27 * side, 8], [50, 27 * side, 8], [8, 32, 8], 0.05, "plate"), line(`width of the hooks at y = ${28.5 * side}`, [-50, 28.5 * side, 14.5], [50, 28.5 * side, 14.5], [8, 32, 8], 0.05, "plate")]),
+      ...TONGUES.flatMap(([x, side]) => [line(`height of the hook at ${x}, ${28.4 * side}`, [x, 28.4 * side, 5], [x, 28.4 * side, 25], [2.333], 0.05, "plate", FLAT, 9), line(`height of the tongue at ${x}, ${27 * side}`, [x, 27 * side, -10], [x, 27 * side, 25], [20.1], 0.05, "plate", FLAT, 7.4)]),
+      gap("plate in the housing", ["housing", "plate"], [0.12, 0.25], "The drawn gap is 0.2 mm below the housing and under the hooks, and 0.3 mm beside them. Below 0.12 mm the parts stick, above 0.25 mm the plate rattles."),
+      blocked("plate holds", ["housing", "plate"], 4, { "1 mm down": (t) => ({ plate: shift(0, 0, -t) }), "1 mm up": (t) => ({ plate: shift(0, 0, t) }), "1 mm along x": (t) => ({ plate: shift(t, 0, 0) }), "1 mm along y": (t) => ({ plate: shift(0, t, 0) }) }, "No gap in the request is wider than 0.3 mm, so 1 mm always meets the housing. The hooks reach 1.2 mm into the windows."),
+      overhang(52, "The four hooks hang over by 1.5 x 8 mm each, 48 mm² together, which is short enough to print.", "plate"), starts("plate", [{ what: "patch", count: 4, height: [16.5, 16.7], length: 8.3 }], "Each hook starts with a flat ledge that the tongue holds along its whole width of 8 mm. It reaches out 1.5 mm, which is short enough to print."),
     ],
   },
 ];
