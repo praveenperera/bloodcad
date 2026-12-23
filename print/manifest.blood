@@ -34,6 +34,10 @@ pub const MAX_ALL_TRIANGLES: u64 = 5_000_000
     @std.Json(omit_empty) material: Option<RawMaterial>
     @std.Json(omit_empty) faces: Option<Vec<RawFaces>>
     @std.Json(omit_empty) bodies: Option<Vec<RawBody>>
+    // each left out when the part says nothing about it
+    @std.Json(omit_empty) supports: Option<str>
+    @std.Json(omit_empty) brim: Option<str>
+    @std.Json(omit_empty) brim_mm: Option<f64>
     print_transform: Vec<f64>
     assembly_transform: Vec<f64>
 }
@@ -76,6 +80,8 @@ pub fn Project.parts_files(p: Project) -> Vec<File> fails { Error } {
                 material: if plain { raw_material(part.bodies[0]) } else { .None },
                 faces: if plain { raw_faces(part.bodies[0]) } else { .None },
                 bodies: if plain { .None } else { .Some(bodies.clone()) },
+                supports: raw_supports(part.helpers), brim: raw_brim(part.helpers),
+                brim_mm: if part.helpers.brim is .Some(.Width(mm)) { .Some(mm) } else { .None },
                 print_transform: part.on_plate.numbers().to_vec(), assembly_transform: part.in_assembly.numbers().to_vec(),
             })
         }
@@ -100,6 +106,30 @@ fn RawMaterial.of(m: Material) -> RawMaterial {
 }
 priv fn raw_faces(b: Body) -> Option<Vec<RawFaces>> {
     if b.faces.is_empty() { .None } else { .Some([RawFaces { material: RawMaterial.of(f.material), first: f.first, count: f.count } for f in b.faces]) }
+}
+priv fn raw_supports(h: Helpers) -> Option<str> {
+    match h.supports { .Some(.Everywhere) => .Some("everywhere"), .Some(.FromBed) => .Some("from-bed"), .Some(.Off) => .Some("off"), .None => .None }
+}
+priv fn raw_brim(h: Helpers) -> Option<str> {
+    match h.brim { .Some(.Auto) => .Some("auto"), .Some(.Width(_)) => .Some("width"), .Some(.Off) => .Some("off"), .None => .None }
+}
+/// A word that nobody knows is refused, since a part without its supports fails on the printer
+priv fn read_helpers(name: str, r: RawPart) -> Helpers fails { Error } {
+    let supports: Option<Supports> = match r.supports {
+        .None => .None
+        .Some("everywhere") => .Some(.Everywhere)
+        .Some("from-bed") => .Some(.FromBed)
+        .Some("off") => .Some(.Off)
+        .Some(other) => fail problem(.BadManifest, name, "supports is \"${cut(other)}\" in place of everywhere, from-bed or off")
+    }
+    let brim: Option<Brim> = match (r.brim, r.brim_mm) {
+        (.None, .None) => .None
+        (.Some("auto"), .None) => .Some(.Auto)
+        (.Some("off"), .None) => .Some(.Off)
+        (.Some("width"), .Some(mm)) => .Some(.Width(mm))
+        _ => fail problem(.BadManifest, name, "brim is auto or off, or it is width together with brim_mm")
+    }
+    Helpers.new(supports, brim) catch { Error { reason, .. } => fail problem(.BadManifest, name, reason) }
 }
 priv fn hash(bytes: [u8]) -> str { std.enc.hex_32(std.crypto.sha256(bytes)) }
 
@@ -164,7 +194,8 @@ priv fn read_part(folder: str, move id: PartId, r: RawPart, mut left: u64) -> Pa
         }
         _ => fail problem(.BadManifest, name, "a part has either mesh and sha256, or bodies that have them")
     }
-    Part.of_bodies(id, bodies, read_pose(name, "print_transform", r.print_transform)?, read_pose(name, "assembly_transform", r.assembly_transform)?)?
+    let helpers = read_helpers(name, r)?
+    Part.of_bodies(id, bodies, read_pose(name, "print_transform", r.print_transform)?, read_pose(name, "assembly_transform", r.assembly_transform)?)?.with_helpers(helpers)
 }
 
 priv fn read_body(folder: str, r: RawBody, mut left: u64) -> Body needs { std.sys.Fs } fails { Error } {

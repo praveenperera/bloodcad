@@ -168,6 +168,8 @@ self-intersecting surface. Each check also has its own method:
   `closest_points` between two passages can be [slightly less](recipes.md#measure-a-part)
 - `bed_fit`, `bed_contact`, `first_layer_area`, `section_area`, `overhang`,
   `overhang_places`, `support_volume`, `air_starts`, `bodies`, `self_crossing`
+- `overhang_above_itself` counts only the overhang that has the part itself below it, where supports
+  from the bed cannot reach
 
 `self_crossing` gives a place where a surface passes through itself or folds back onto itself. `Mesh.to_solid`, lofts, sweeps
 and details run the same search and fail with `Tangled`. It also catches surfaces that intersect only along edges, such as

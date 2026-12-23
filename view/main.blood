@@ -313,6 +313,7 @@ fails { std.sys.IoError, NamedMeshError, FolderError, UsageError, SheetError, st
     if r.zoom is .Some(z) { sheet = Sheet.zoomed(move sheet, at(z[0], z[1], z[2]), z[3]) }
     if bed is .Some(b) { sheet = Sheet.on_bed(move sheet, b) }
     let drawing = sheet.draw()?
+    if (try std.path.parent(r.out)) is .Ok(folder) && !folder.is_empty() { std.sys.Fs.make_dir_all(folder)? }
     std.sys.Fs.write_atomic(r.out, drawing.picture.to_png())?
     std.sys.Stdio.write_out("${r.out}: ${drawing.picture.width()} x ${drawing.picture.height()} pixels, ${drawing.panes.len()} views\n")?
     for p in drawing.problems { std.sys.Stdio.write_out("problem: $p\n")? }
@@ -345,7 +346,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } {
         UsageError.Help => complain(USAGE, 2)
         UsageError.Missing { option } => complain("view: $option is missing\n$USAGE", 2)
         UsageError.UnusedCut => complain("view: --cut needs cut or open among the --sides", 2)
-        UsageError.Unknown { option } => complain("view: $option does not fit here\n$USAGE", 2)
+        UsageError.Unknown { option } => complain("view: $option does not fit here${if option.contains("=") { ". Put a space in place of the =" } else { "" }}\n$USAGE", 2)
         UsageError.BadValue { option, value } => complain("view: $option cannot be $value", 2)
         UsageError.NoSuchPart { name } => complain("view: no part is named $name", 2)
         UsageError.SameName { name } => complain("view: two files are named $name", 2)

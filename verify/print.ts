@@ -3,14 +3,14 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { measure, placed, read3mf, readStl, type Mesh, type ThreeMf, type ThreeMfObject } from "./threemf.ts";
+import { measure, placed, read3mf, readStl, unescaped, type Mesh, type ThreeMf, type ThreeMfObject } from "./threemf.ts";
 
 const [partsPath, folder, ...known] = process.argv.slice(2);
 if (!partsPath || !folder) throw new Error("usage: node print.ts PARTS_JSON FOLDER [PART=VOLUME...]");
 type Material = { slot: number; name?: string; color?: string };
 type Faces = { material: Material; first: number; count: number };
 type Body = { id: string; mesh: string; sha256: string; assembled_mesh?: string; material?: Material; faces?: Faces[] };
-type Part = { id: string; mesh?: string; sha256?: string; assembled_mesh?: string; material?: Material; faces?: Faces[]; bodies?: Body[]; print_transform: number[]; assembly_transform: number[] };
+type Part = { id: string; mesh?: string; sha256?: string; assembled_mesh?: string; material?: Material; faces?: Faces[]; bodies?: Body[]; supports?: string; brim?: string; brim_mm?: number; print_transform: number[]; assembly_transform: number[] };
 const source: { model?: string; bed_mm: { width: number; depth: number }; parts: Part[]; plates: { number: number; name: string; parts: string[] }[] } = JSON.parse(readFileSync(partsPath, "utf8"));
 const middle = [source.bed_mm.width / 2, source.bed_mm.depth / 2, 0];
 
@@ -47,7 +47,6 @@ const near = (a: number, b: number) => Math.abs(a / b - 1) < 1e-9;
 const around = (boxes: number[][]) => [0, 1, 2, 3, 4, 5].map((i) => (i < 3 ? Math.min : Math.max)(...boxes.map((b) => b[i])));
 const extent = (points: Mesh["points"]) => [Math.min, Math.max].flatMap((pick) => [0, 1, 2].map((axis) => points.reduce((best, p) => pick(best, p[axis]), points[0][axis])));
 const still = [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0];
-const unescaped = (text: string) => text.replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&quot;", '"').replaceAll("&amp;", "&");
 
 function checkFile(what: string, file: ThreeMf) {
   const all = [...file.parts.values()].join("");
@@ -64,7 +63,7 @@ function checkBody(what: string, { mesh, material, faces: marked }: ThreeMfObjec
   check(corners(mesh) === corners(stl) && near(got.volume, want.volume), `${what}: ${key} has every triangle of its STL file, ${got.volume.toFixed(4)} mm3 in ${show(got.box)}`);
   if (volume.has(key)) check(near(got.volume, volume.get(key)!), `${what}: ${key} has the exact volume ${volume.get(key)}`);
   const shows = (got: { name: string; color: string } | undefined, want?: Material) =>
-    want?.color ? got?.color.toUpperCase() === want.color.toUpperCase() && unescaped(got.name) === (want.name ?? `slot ${want.slot}`) : !got;
+    want?.color ? got?.color.toUpperCase() === want.color.toUpperCase() && got.name === (want.name ?? `slot ${want.slot}`) : !got;
   const inFaces = faces.flatMap(({ material, first, count }) => Array.from({ length: count }, (_, i) => [first + i, material] as const));
   if (faces.length || marked.size) check(marked.size === inFaces.length && inFaces.every(([t, want]) => shows(marked.get(t)?.material, want) && marked.get(t)?.brush === (forOrca ? brushes[want.slot - 1] : undefined)), `${what}: ${key} has ${marked.size} triangles in ${faces.map((f) => f.material.color).join(", ")}${forOrca ? ", also for OrcaSlicer" : ""}`);
   check(shows(material, wanted), `${what}: ${key} has ${material ? `the material ${material.name} in ${material.color}` : "no color"}`);
@@ -79,12 +78,26 @@ function checkMarks(what: string, file: ThreeMf, id: string, wanted: [string, nu
   check(JSON.stringify(got) === JSON.stringify(wanted.map(([name, slot]) => [name, slot ? `${slot}` : ""])), `${what}: OrcaSlicer reads ${got.map(([name, slot]) => (slot ? `${name} in filament ${slot}` : name)).join(", ")}`);
 }
 const slot = ({ material }: Known) => material?.slot ?? 0;
+/** The settings of OrcaSlicer for what a part asks for */
+const settingsFor = ({ supports, brim, brim_mm }: Part): string[] => [
+  ...(supports ? [`enable_support=${supports === "off" ? 0 : 1}`] : []),
+  ...(supports && supports !== "off" ? [`support_on_build_plate_only=${supports === "from-bed" ? 1 : 0}`] : []),
+  ...(brim ? [`brim_type=${{ auto: "auto_brim", width: "outer_only", off: "no_brim" }[brim]}`] : []),
+  // the files have four decimals
+  ...(brim === "width" ? [`brim_width=${+brim_mm!.toFixed(4)}`] : []),
+];
+/** Requires these settings on an object, no other one, and none on its bodies */
+function checkSettings(what: string, file: ThreeMf, id: string, wanted: string[]) {
+  const entry = (file.parts.get("Metadata/model_settings.config") ?? "").split("<object ").find((o) => o.startsWith(`id="${id}">`)) ?? "";
+  const got = entry.split("</object>")[0].split("<part ").map((text) => [...text.matchAll(/key="([^"]*)" value="([^"]*)"/g)].filter(([, key]) => key !== "name" && key !== "extruder").map(([, key, value]) => `${key}=${value}`));
+  check(got.length > 0 && got[0].join() === wanted.join() && got.slice(1).every((own) => own.length === 0), `${what}: ${file.objects.get(id)!.name} asks OrcaSlicer for ${got.flat().join(", ") || "no setting"}`);
+}
 
 /** Checks the parts of one plate, whose front left corner is at a place in the file */
 function checkPlate(what: string, file: ThreeMf, items: ThreeMf["items"], parts: string[], corner: number[], forOrca = false) {
   check(items.map((item) => file.objects.get(item.id)!.name).join() === parts.join(), `${what}: holds ${parts.join(", ")} in this order`);
   for (const item of items) {
-    const object = file.objects.get(item.id)!, { name, components } = object, made = bodies.get(name)!;
+    const object = file.objects.get(item.id)!, { name = "", components } = object, made = bodies.get(name)!;
     // an object is the mesh itself, or stands for its bodies, which must not move against each other
     const found = object.mesh ? [object] : components.map((c) => file.objects.get(c.id)!);
     check(made.length === 1 ? !!object.mesh : found.map((b) => b.name).join() === made.map((b) => b.id).join() && components.every((c) => same(c.transform, still, 0)), `${what}: ${name} is made of ${made.map((b) => b.id).join(", ")}`);
@@ -95,6 +108,7 @@ function checkPlate(what: string, file: ThreeMf, items: ThreeMf["items"], parts:
     const box = around(found.map((b) => measure(placed(b.mesh!, item.transform)).box)).map((x, i) => x - corner[i % 3]);
     check(same(item.transform, want, 1e-9), `${what}: ${name} has its print transform, from the middle of the bed`);
     check(Math.abs(box[2]) < 1e-3 && box[0] >= -1e-3 && box[1] >= -1e-3 && box[3] <= 2 * middle[0] + 1e-3 && box[4] <= 2 * middle[1] + 1e-3, `${what}: ${name} lies on the bed in ${show(box)}`);
+    checkSettings(what, file, item.id, settingsFor(part(name)));
     checkMarks(what, file, item.id, made.length === 1 ? [[name, slot(made[0])], [made[0].id, 0]] : [[name, 0], ...made.map((b): [string, number] => [b.id, slot(b)])]);
   }
 }
@@ -141,6 +155,7 @@ check(file.items.length === 1 && whole.name === "assembly" && whole.components.m
 check(whole.components.every((c, i) => same(c.transform, part(order[i].id).assembly_transform, 1e-9)), "assembly.3mf: each part has its assembly transform");
 order.forEach(({ body }, i) => checkBody("assembly.3mf", file.objects.get(whole.components[i].id)!, body));
 checkMarks("assembly.3mf", file, file.items[0].id, [["assembly", 0], ...order.map(({ name, body }): [string, number] => [name, slot(body)])]);
+checkSettings("assembly.3mf", file, file.items[0].id, []);
 const boxes = whole.components.map((c) => measure(placed(placed(file.objects.get(c.id)!.mesh!, c.transform), file.items[0].transform)).box);
 const box = around(boxes);
 check(Math.abs(box[2]) < 1e-3 && Math.abs(box[0] + box[3] - 2 * middle[0]) < 1e-3 && Math.abs(box[1] + box[4] - 2 * middle[1]) < 1e-3, `assembly.3mf: stands in the middle of the bed in ${show(box)}`);

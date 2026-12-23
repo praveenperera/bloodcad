@@ -114,6 +114,7 @@ priv fn Project.push_plate(p: Project, plate: Plate, middle: Pose, for_orca: boo
         }
         push_item(mut items, count, part.on_plate.then(middle)?)
         names.push_str(" <object id=\"$count\">\n  <metadata key=\"name\" value=\"${part.id.text}\"/>\n")
+        for (key, value) in part.helpers.orca_settings() { names.push_str("  <metadata key=\"$key\" value=\"$value\"/>\n") }
         // OrcaSlicer drops the slot of a body that is alone, and keeps the one of its object
         if alone { names.push_str(slot_mark("  ", part.bodies[0])) }
         for i in 0..part.bodies.len() { push_body_name(mut names, first + i, part.bodies[i].id.text, if alone { "" } else { slot_mark("   ", part.bodies[i]) }) }

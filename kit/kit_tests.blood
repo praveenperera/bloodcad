@@ -123,7 +123,11 @@ test "a shape that fails names the dimension that breaks it" {
     provide { std.tasks.PoolTasks, BuildShelf } {
         let found = refusals<Shelf>(["width=90", "lean=44"])
         assert found.len() == 1 && found[0].0 == .NoShape
-        std.test.assert_eq("blame", found[0].1, "leg: FeatureError.TooLarge. It works with lean at its default, 0 degrees")
+        std.test.assert_eq("blame", found[0].1, "leg: FeatureError.TooLarge. It works with lean at its default, 0 degrees. The cause may still be another number of that step, such as its tolerance")
+        // the same step with a name and no list of errors
+        let named: Result<cad.Solid, Error> = try step("the leg", try cad.box(0.0, 1.0, 1.0))
+        assert named is .Err(e) && e.kind == .NoShape && e.message() == "the leg: it gave no shape: cad.ShapeError.Degenerate"
+        assert step("the leg", try cad.box(1.0, 1.0, 1.0))?.triangle_count() == 12
     }
 }
 

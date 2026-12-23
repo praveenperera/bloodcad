@@ -53,6 +53,9 @@ test "the command writes a picture, and none for a broken part" {
         run(["good.stl", "-o", "good.png", "--sides", "front,cut", "--zoom", "5,5,5,30", "--point", "5,0,5", "--face", "5,5,10"])?
         let png = std.sys.Fs.read("good.png")?
         assert png[1] == 80 && big_endian(png, 16) == 1500
+        // the folder of the picture may be missing
+        run(["good.stl", "-o", "new/deep/good.png", "--sides", "front"])?
+        assert std.sys.Fs.exists("new/deep/good.png")?
         let torn = cube(10.0, 0.0)
         torn.corners.truncate(33)
         std.sys.Fs.write("torn.stl", torn.stl())?

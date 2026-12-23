@@ -140,7 +140,7 @@ To read 3MF, SVG, or PNG files, add `bloodcad/files` the same way and run
 | `models/nameplate/` | A plate with your text, raised, engraved or in a second color, from a font file |
 | `models/duct/` | A duct from a round hose to a flat mouth around a bend, with an even wall |
 | `models/calibration/` | A plate for measuring a printer's fits and allowances |
-| `models/ladder/` | All 39 parts of `docs/ladder.md`, from a wall plate to a worm gearbox |
+| `models/ladder/` | All 46 parts of `docs/ladder.md`, from a wall plate to a worm gearbox |
 | `models/channel/` | A 615 mm curved cable channel, split into pieces that fit the bed |
 | `models/crank/` | A crank that pushes a slider, with a check that it does not jam |
 | `models/handle/` | A grip for a file or a scraper, a smooth surface through four ovals |
@@ -171,7 +171,7 @@ To read 3MF, SVG, or PNG files, add `bloodcad/files` the same way and run
 | `docs/fields.md` | Shapes from distances, lattices and infill: use, accuracy and limits |
 | `docs/parity.md` | What works compared with brepjs, and how to add a check |
 | `docs/pictures.md` | How to draw a part and read the picture |
-| `docs/ladder.md` | 39 real parts, from a wall plate to a worm gearbox, to test what BloodCAD can make |
+| `docs/ladder.md` | 46 real parts, from a wall plate to a worm gearbox, to test what BloodCAD can make |
 | `verify/` | Builds the bassinet and small models in brepjs too, and compares them |
 
 ## What it does

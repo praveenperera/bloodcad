@@ -14,6 +14,8 @@ namespace kit
     pub bodies: Vec<BodyFact>
     /// How much narrower the first layer is on each side, for a part with `relief`
     pub relief: Option<f64>
+    /// Which supports and brim its files ask the slicer for
+    pub helpers: print.Helpers
     /// The thinnest wall and where it is, with the part the way it prints around the origin. `Solid.thinnest` says how it
     /// measures. For a part with `relief` it leaves out the first layer, which is thinner by twice that number
     pub wall: Option<cad.Span>
@@ -80,7 +82,7 @@ pub fn Made.parts(m: Made) -> Vec<PartFact> {
         let slots: Vec<u64> = []
         for b in bodies { for slot in b.slots { if !slots.contains(slot) { slots.push(slot) } } }
         slots.sort()
-        out.push(PartFact { slots, bodies, id: l.piece.id.clone(), plate: l.spot.plate, size: s.bounds().size(), volume: s.volume(), triangles: s.triangle_count(), relief: l.piece.relief, wall: m.walls[i].wall, edge: m.walls[i].edge, better: m.better[i].clone() })
+        out.push(PartFact { slots, bodies, id: l.piece.id.clone(), plate: l.spot.plate, size: s.bounds().size(), volume: s.volume(), triangles: s.triangle_count(), relief: l.piece.relief, helpers: l.piece.helpers, wall: m.walls[i].wall, edge: m.walls[i].edge, better: m.better[i].clone() })
     }
     out
 }
@@ -150,7 +152,9 @@ fn shaped<M: Model>(declared: Declared, values: Map<str, Value>, printer: Printe
     let failed = match attempt(Chosen { declared: declared.clone(), values: values.clone(), files: files.to_vec() }, printer) {
         .Built(design) => return design
         .Refused(e) => e
-        .Stopped(name) => problem(.NoShape, M.id(), "a step gave no shape: $name")
+        .Stopped(name) => {
+            fail problem(.NoShape, M.id(), "a step gave no shape: $name. ${declared.blame<M>(values, printer, files)}. `kit.step` around a call names the step")
+        }
     }
     if failed.kind != .NoShape { fail failed }
     fail problem(.NoShape, failed.subject, "${failed.reason}. ${declared.blame<M>(values, printer, files)}")
@@ -165,7 +169,7 @@ fn Declared.blame<M: Model>(declared: Declared, values: Map<str, Value>, printer
         others.insert(s.name.clone(), s.range.default())
         if attempt(Chosen { declared: declared.clone(), values: others, files: files.to_vec() }, printer) is .Built(_) { blamed.push("${s.name} at its default, ${s.range.show(s.range.default())}") }
     }
-    if !blamed.is_empty() { return "It works with ${std.text.join(blamed, ", or with ")}" }
+    if !blamed.is_empty() { return "It works with ${std.text.join(blamed, ", or with ")}. The cause may still be another number of that step, such as its tolerance" }
     let wrong = if files.is_empty() { "the model is wrong" } else { "the model is wrong, or a file that it needs: ${std.text.join([std.path.join(M.folder(), f.path) for f in files], ", ")}" }
     if changed.is_empty() { return "All dimensions have their defaults, so $wrong" }
     if attempt(Chosen { declared: declared.clone(), values: Map.new(), files: files.to_vec() }, printer) is .Built(_) {

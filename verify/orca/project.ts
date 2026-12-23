@@ -1,5 +1,5 @@
 // reads what a saved OrcaSlicer project holds: objects, parts, settings, paint and plates
-import { apply, readZip, type Point } from "../threemf.ts";
+import { apply, readZip, unescaped, type Point } from "../threemf.ts";
 import { move } from "./write.ts";
 
 /** Settings that the project changes for one object or part, by OrcaSlicer name */
@@ -23,7 +23,7 @@ export type Project = { items: Item[]; plates: number; settings: Settings };
 const bookkeeping = /^(name|matrix|source_.*|extruder|thumbnail.*)$/;
 
 const attributes = (tag: string): Record<string, string> =>
-  Object.fromEntries([...tag.matchAll(/([\w:]+)="([^"]*)"/g)].map(([, key, value]) => [key, value]));
+  Object.fromEntries([...tag.matchAll(/([\w:]+)="([^"]*)"/g)].map(([, key, value]) => [key, unescaped(value)]));
 const metadata = (xml: string): Settings =>
   Object.fromEntries([...xml.matchAll(/<metadata [^>]*>/g)].map(([tag]) => attributes(tag)).map((a) => [a.key, a.value]));
 const settingsOnly = (all: Settings): Settings => Object.fromEntries(Object.entries(all).filter(([key]) => !bookkeeping.test(key)));
@@ -35,6 +35,9 @@ export function filaments(config: string): Map<string, { object: number; parts: 
     return [id, { object: number(own), parts: parts.map(number) }];
   }));
 }
+/** The print settings of every object by its number */
+export const objectSettings = (config: string): Map<string, Settings> =>
+  new Map([...config.matchAll(/<object id="(\d+)"[^>]*>([\s\S]*?)<\/object>/g)].map(([, id, body]) => [id, settingsOnly(metadata(body.split("<part ")[0]))]));
 const identity = move(0, 0, 0);
 
 /** Corners, the kind of every painted triangle, and the corners of those in each filament */

@@ -381,7 +381,7 @@ How they orient on the bed, and what `check` reports:
 
 | Part | On the bed | Supports |
 | --- | --- | --- |
-| Spring | On a flat end | Yes. Every coil overhangs in mid-air, and `check` warns about it. Switch them on in OrcaSlicer |
+| Spring | On a flat end | Yes. Every coil overhangs in mid-air, and `check` warns about it: `supports: .Some(.Everywhere)` |
 | Handle | On its side: `.{ print: cad.Affine.turn_x(90.0) }`. Any pull then runs along the layers instead of separating them | None. The two screw holes overhang by 53 mm², which is fine: `most_overhang: .Some(60.0)` |
 | Splitter | On its stem. The arms lean by 45 degrees at most | None. The round in the junction is a 7 mm bridge: `most_overhang: .Some(40.0)` |
 
