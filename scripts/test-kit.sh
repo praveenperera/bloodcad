@@ -72,7 +72,8 @@ cp -r "$root/models/channel" models
 blood build channel.main --dev -o channel
 split() {
   run ./channel export tails=$1 --out tails-$1 > /dev/null 2>&1 &&
-    "$root/verify/node_modules/.bin/node" "$root/verify/print.ts" tails-$1/parts.json tails-$1 > pieces-$1
+    "$root/verify/node_modules/.bin/node" "$root/verify/print.ts" tails-$1/parts.json tails-$1 > pieces-$1 &&
+    "$root/build/check" parts tails-$1 >> pieces-$1
 }
 split on &
 tails=$!
@@ -91,6 +92,7 @@ cp -r "$root/fonts" .
 blood build nameplate.main --dev -o nameplate
 run ./nameplate export lettering=inlaid --out two > /dev/null 2>&1
 "$root/verify/node_modules/.bin/node" "$root/verify/print.ts" two/parts.json two > bodies || { cat bodies; exit 1; }
+sound two
 grep -q "OrcaSlicer reads .*plate.base in filament 1, plate.letters in filament 2" bodies
 rod 8 || { cat report-8; exit 1; }
 wait $small || { cat report-3; exit 1; }
