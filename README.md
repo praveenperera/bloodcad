@@ -189,7 +189,7 @@ To read 3MF or SVG files, add `bloodcad/files` in the same way and run
   planetary sets that also print in one piece
 - A check that moving parts stay clear of each other in every position, not only in
   some of them
-- Pin hinges, hinges that print in place, snap fits, dovetails, latches, ball joints,
+- Pin hinges, hinges that print in place, snap fits, dovetails, latches, ball joints, lids,
   bayonets, and pockets for inserts, nuts and bearings
 - STL files, checked the way a slicer reads them before they are written, and OBJ files
 - Reading STL, OBJ and 3MF files as solids, with units, names, colors, filaments and

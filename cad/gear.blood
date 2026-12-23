@@ -73,14 +73,25 @@ namespace cad
     Herringbone { degrees: f64, hand: GearHand }
 }
 
-/// The size of the teeth of one gear
+/// Where the module and the pressure angle of leaning teeth are measured. Straight teeth are the same both ways
 ///
-/// Module and pressure angle are measured square to the teeth, so helical gears of the same module mesh
-/// whatever their angle, and grow wider with it
+/// The height of the teeth goes by the same module. So of two gears with the same number, the one measured across the
+/// axis has the taller teeth
+@derive(Copy, Eq) pub enum ToothPlane {
+    /// Square to the teeth, as the tools that cut metal gears have it. The gear grows wider as its teeth lean more
+    Normal
+    /// In a flat cut across the axis, where each tooth takes a module of the pitch diameter however far it leans.
+    /// The cut looks like that of a spur gear with the same sizes
+    Transverse
+}
+
+/// The size of the teeth of one gear
 @derive(Copy) pub struct GearSpec {
     pub teeth: u64
     /// The pitch diameter of a spur gear in mm for each tooth
     pub module_size: f64
+    /// How the module and the pressure angle are measured if the teeth lean
+    pub plane: ToothPlane = .Normal
     /// In degrees
     pub pressure_angle: f64 = 20.0
     /// The profile shift in modules
@@ -103,7 +114,8 @@ namespace cad
 /// For a ring, the tooth is the space between its teeth, which has the shape of a mating gear
 @derive(Copy) pub struct GearGeometry {
     priv kind: GearKind, priv spec: GearSpec
-    priv helix: f64, priv angle: f64
+    // the pressure angle across the axis, and the one square to the teeth
+    priv helix: f64, priv angle: f64, priv square: f64
     priv pitch: f64, priv base: f64, priv tip: f64, priv root: f64
     priv half_tooth: f64
     // how far the involute has rolled where it starts and where it ends
@@ -140,13 +152,16 @@ pub fn gear_geometry(spec: GearSpec, kind: GearKind = .External) -> GearGeometry
     if !(spec.tip_cut >= 0.0 && std.f64.is_finite(spec.tip_cut)) { fail .BadTipCut }
     let helix = spec.lean.helix()?
     let z = spec.teeth.to_f64()
-    let square = std.f64.tan(gear_radians(spec.pressure_angle))
+    let given = gear_radians(spec.pressure_angle)
+    let lean = std.f64.cos(helix)
     // leaning teeth are wider in a cut across the axis
-    let angle = std.f64.atan(square / std.f64.cos(helix))
-    let pitch = z * m / (2.0 * std.f64.cos(helix))
+    let (angle, square, pitch) = match spec.plane {
+        .Normal => (std.f64.atan(std.f64.tan(given) / lean), given, z * m / (2.0 * lean))
+        .Transverse => (given, std.f64.atan(std.f64.tan(given) * lean), z * m / 2.0)
+    }
     let base = pitch * std.f64.cos(angle)
     let thinning = spec.flank_thinning / pitch
-    let even_half = (std.f64.PI / 2.0 + 2.0 * spec.shift * square) / z
+    let even_half = (std.f64.PI / 2.0 + 2.0 * spec.shift * std.f64.tan(given)) / z
     let (tip, root, half_tooth) = match kind {
         .External => (pitch + m * (1.0 + spec.shift - spec.tip_cut), pitch - m * (1.0 + spec.clearance - spec.shift), even_half - thinning)
         // a thinner ring tooth leaves a wider space
@@ -158,7 +173,7 @@ pub fn gear_geometry(spec: GearSpec, kind: GearKind = .External) -> GearGeometry
     if (kind == .External) != (tip > root) { fail .NoFlank }
     if outer <= base { fail .NoFlank }
     let g = GearGeometry {
-        kind, spec, helix, angle, pitch, base, tip, root, half_tooth,
+        kind, spec, helix, angle, square, pitch, base, tip, root, half_tooth,
         flank_start: if inner > base { std.f64.acos(base / inner) } else { 0.0 },
         flank_end: std.f64.acos(base / outer),
         foot: .Rounded { radius: 0.0, angle: 0.0 },
@@ -166,7 +181,7 @@ pub fn gear_geometry(spec: GearSpec, kind: GearKind = .External) -> GearGeometry
     // an edge narrower than a speck would vanish in an operation
     if !(g.half_angle(g.flank_end) * outer > SPECK) { fail .PointedTooth }
     if kind == .External {
-        let cutter = spec.cutter(helix, pitch, 2.0 * pitch * (std.f64.PI / z - half_tooth), pitch - root)?
+        let cutter = spec.cutter(helix, square, pitch, 2.0 * pitch * (std.f64.PI / z - half_tooth), pitch - root)?
         return (move g).joined(cutter)?.with_flank()?
     }
     if !((std.f64.PI / z - g.half_angle(g.flank_start)) * inner > SPECK) { fail .ClosedRoot }
@@ -215,7 +230,7 @@ pub fn GearGeometry.tooth_thickness(g: GearGeometry) -> f64 { 2.0 * g.half_tooth
 pub fn GearGeometry.undercut(g: GearGeometry) -> f64 {
     let .Cut(cutter) = g.foot else { return 0.0 }
     let sine = std.f64.sin(g.angle)
-    ((cutter.straight(gear_radians(g.spec.pressure_angle)) - g.pitch * sine * sine) / g.spec.module_size).max(0.0)
+    ((cutter.straight(g.square) - g.pitch * sine * sine) / g.spec.module_size).max(0.0)
 }
 
 /// How many modules shorter the teeth of a ring must be to end where the involute of this gear starts
@@ -240,7 +255,7 @@ fn GearGeometry.base_pitch(g: GearGeometry) -> f64 { g.base * g.tooth_pitch() }
 fn GearGeometry.overlap(g: GearGeometry, thickness: f64) -> f64 {
     // both halves of a herringbone tooth touch at the same time, so only the length of one counts
     let length = if g.spec.lean is .Herringbone { .. } { thickness / 2.0 } else { thickness }
-    length * std.f64.sin(g.helix.abs()) / (std.f64.PI * g.spec.module_size)
+    g.twist(length).abs() / g.tooth_pitch()
 }
 /// The turn from one end to the other in radians, for the part that leans one way
 fn GearGeometry.twist(g: GearGeometry, length: f64) -> f64 { length * std.f64.tan(g.helix) / g.pitch }

@@ -44,6 +44,11 @@ fails { GearError, ShapeError } {
     Gear { solid: geometry.wound(profile, thickness, options.tolerance)?, geometry }
 }
 
+/// Whether teeth of these sizes are like those of the gear
+fn GearGeometry.same_teeth(g: GearGeometry, module_size: f64, pressure_angle: f64, plane: ToothPlane) -> bool {
+    g.spec.module_size == module_size && g.spec.pressure_angle == pressure_angle && (g.spec.plane == plane || g.helix == 0.0)
+}
+
 /// How two gears run together
 @derive(Copy) pub struct GearMesh {
     /// The distance between the axes in mm
@@ -75,7 +80,7 @@ pub fn mesh_gears(first: GearGeometry, second: GearGeometry, thickness: f64) -> 
         _ => false
     }
     let hand: f64 = if ring { 1.0 } else { -1.0 }
-    if !alike || a.module_size != b.module_size || a.pressure_angle != b.pressure_angle || first.helix != hand * second.helix { fail .Mismatch }
+    if !alike || !first.same_teeth(b.module_size, b.pressure_angle, b.plane) || first.helix != hand * second.helix { fail .Mismatch }
     let (z1, z2) = (a.teeth.to_f64(), b.teeth.to_f64())
     let teeth = if ring { z2 - z1 } else { z2 + z1 }
     if teeth <= 0.0 { fail .NoMesh }
