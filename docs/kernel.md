@@ -148,8 +148,7 @@ again and again. It also plants triangles whose corners all lie on one line, and
 that part with small blocks. Each step runs twice, once as always and once with nothing left
 out, and both have to give the same corners, triangles and face numbers. In
 `stress chains all 500000 1500` and `stress chains all 2000000 6000` they did in all 1,350,000
-steps.
-`stress cuts ball 998 200` does the same with 200 pits, one after the other, in a ball of
+steps. `stress cuts ball 998 200` does the same with 200 pits, one after the other, in a ball of
 997,002 triangles, and `stress cuts lattice 997 200` in a lattice of 999,312. No cut differed.
 
 **Fewer triangles.** `stress simplify all 1000 180` takes triangles away from solids of
@@ -285,8 +284,8 @@ Large parts, as processor time on one core:
 
 | Step | Time | Memory |
 | --- | ---: | ---: |
-| Make a ball of 100,000 triangles and cut it by its copy | 0.3 s | 70 MB |
-| The same with 1,000,000 triangles | 4.1 s | 600 MB |
+| Make a ball of 100,000 triangles and cut it by its copy | 0.3 s | 85 MB |
+| The same with 1,000,000 triangles | 3.3 s | 660 MB |
 | Make a ball of 1,000,000 triangles and cut 200 pits into it, one after the other | 25 s | 530 MB |
 | The same with a lattice of 1,000,000 triangles | 37 s | 570 MB |
 | Make the ball and cut the 200 pits with one `cut_all` | 5 s | 580 MB |
