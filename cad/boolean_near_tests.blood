@@ -14,6 +14,8 @@ test "a Boolean knows that its result is clean, and any change of it takes that 
     assert cut_ball.at_rest && !cut_ball.moved(Affine.identity())?.at_rest
     assert !cut_ball.with_flush_faces_joined().at_rest && !cut_ball.with_faces_by_angle()?.at_rest
     assert !cut_ball.to_mesh().to_solid()?.at_rest
+    let painted = cut_ball.painted().with_face_color(cut_ball.choose_faces([0, 1, 2])?, Color { red: 1, green: 2, blue: 3 })?
+    assert painted.solid.face_count() == cut_ball.face_count() + 1 && !painted.solid.at_rest
 }
 
 test "cuts one after the other give the same part whether the kernel remembers the last one or not" {

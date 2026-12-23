@@ -1,6 +1,6 @@
 namespace stress
 
-const USAGE: str = "usage: stress FAMILY|all FIRST_SEED COUNT | stress drawings|pockets FAMILY|all FIRST_SEED COUNT | stress arrays FAMILY|all FIRST_SEED COUNT | stress chains FAMILY|all FIRST_SEED COUNT | stress skins WALL|all FIRST_SEED COUNT | stress grilles COUNT | stress freeform KIND|all FIRST_SEED COUNT | stress simplify FAMILY|gaps|all FIRST_SEED COUNT | stress strokes | stress draw FAMILY SEED | stress save FAMILY SEED OUT_DIR"
+const USAGE: str = "usage: stress FAMILY|all FIRST_SEED COUNT | stress drawings|pockets FAMILY|all FIRST_SEED COUNT | stress arrays FAMILY|all FIRST_SEED COUNT | stress chains FAMILY|all FIRST_SEED COUNT | stress cuts ball|lattice THOUSANDS_OF_TRIANGLES COUNT | stress skins WALL|all FIRST_SEED COUNT | stress grilles COUNT | stress freeform KIND|all FIRST_SEED COUNT | stress simplify FAMILY|gaps|all FIRST_SEED COUNT | stress strokes | stress draw FAMILY SEED | stress save FAMILY SEED OUT_DIR"
 
 /// The outcome of one seed. `None` means the shapes themselves could not be built
 struct Outcome { seed: u64, verdict: Option<Verdict> }
@@ -85,7 +85,7 @@ needs { std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
 }
 
 fn run(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.tasks.Tasks }
-fails { std.sys.IoError, std.Malformed, std.Overflow, cad.FontError, cad.TextError, cad.ShapeError, cad.DrawingError, cad.StlError, check.StlError } {
+fails { std.sys.IoError, std.Malformed, std.Overflow, cad.FontError, cad.TextError, cad.ShapeError, cad.ImplicitError, cad.DrawingError, cad.StlError, check.StlError } {
     if args.len() == 4 && args[0] == "save" {
         let .Some(family) = find_family(args[1]) else { return usage() }
         let seed = std.num.parse_u64(args[2])?
@@ -136,6 +136,13 @@ fails { std.sys.IoError, std.Malformed, std.Overflow, cad.FontError, cad.TextErr
         let .Some(bad) = chain_all(args[1], std.num.parse_u64(args[2])?, std.num.parse_u64(args[3])?)? else { return usage() }
         return if bad == 0 { 0 } else { 1 }
     }
+    if args.len() == 4 && args[0] == "cuts" {
+        let .Some(part) = large_part(args[1], 1000.0 * std.num.parse_f64(args[2])?)? else { return usage() }
+        let v = cut_judge(part, std.num.parse_u64(args[3])?)?
+        for f in v.faults { std.sys.Stdio.write_out("  $f\n")? }
+        std.sys.Stdio.write_out("${args[1]} of ${part.triangle_count()} triangles: ${v.steps} cuts, ${v.refused} refused, ${v.faults.len()} different\n")?
+        return if v.faults.len() == 0 { 0 } else { 1 }
+    }
     if args.len() == 4 && args[0] == "skins" {
         let .Some(bad) = skin_all(args[1], std.num.parse_u64(args[2])?, std.num.parse_u64(args[3])?)? else { return usage() }
         return if bad == 0 { 0 } else { 1 }
@@ -181,6 +188,6 @@ fn usage() -> u8 needs { std.sys.Stdio } {
 }
 
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs }
-fails { std.sys.IoError, std.Malformed, std.Overflow, cad.FontError, cad.TextError, cad.ShapeError, cad.DrawingError, cad.StlError, check.StlError } {
+fails { std.sys.IoError, std.Malformed, std.Overflow, cad.FontError, cad.TextError, cad.ShapeError, cad.ImplicitError, cad.DrawingError, cad.StlError, check.StlError } {
     provide { std.tasks.PoolTasks } { run(std.os.args())? }
 }

@@ -20,9 +20,14 @@ struct Cutout {
 }
 
 /// The triangles whose boxes meet `room`, which can be open to one side. `bounds` is the box around the solid
+///
+/// Those with all corners on one line come along from everywhere. Rounding decides which way they face, and only the
+/// clipper tells with which corner they start then
 fn Solid.cutout(s: Solid, bounds: Bounds, room: Bounds) -> Cutout {
     let count = s.triangle_count()
-    let triangles: Vec<u64> = if room.touches(bounds) { s.triangles_in(room) } else { [] }
+    let is_near = room.touches(bounds)
+    let beyond: Vec<u8> = if is_near { [room.beyond(p) for p in s.points] } else { [] }
+    let triangles = [t for t in 0..count if is_near && is_inside(beyond, s.corners, t) || s.is_line(t)]
     if triangles.len() == count { return s.cutout_whole(bounds) }
     let used: Vec<bool> = Vec.filled(s.points.len(), false)
     for t in triangles { for h in (3 * t)..(3 * t + 3) { used[s.corners[h]] = true } }
@@ -45,9 +50,25 @@ fn Solid.cutout(s: Solid, bounds: Bounds, room: Bounds) -> Cutout {
 
 /// The triangles whose boxes meet `room`
 fn Solid.triangles_in(s: Solid, room: Bounds) -> Vec<u64> {
-    // a box stays outside when all three corners lie beyond the same side of the room
     let beyond = [room.beyond(p) for p in s.points]
-    [t for t in 0..s.triangle_count() if beyond[s.corners[3 * t]] & beyond[s.corners[3 * t + 1]] & beyond[s.corners[3 * t + 2]] == 0]
+    [t for t in 0..s.triangle_count() if is_inside(beyond, s.corners, t)]
+}
+
+/// Whether the box of triangle `t` meets a room, from the sides of the room that each point lies beyond
+///
+/// The box stays outside when all three corners lie beyond the same side
+@inline fn is_inside(beyond: [u8], corners: [u64], t: u64) -> bool {
+    beyond[corners[3 * t]] & beyond[corners[3 * t + 1]] & beyond[corners[3 * t + 2]] == 0
+}
+
+/// Whether the corners of a triangle lie on one line, up to rounding
+fn Solid.is_line(s: Solid, t: u64) -> bool {
+    let at = s.triangle(t)
+    let (u, w) = (at[1].minus(at[0]), at[2].minus(at[0]))
+    let n = u.cross(w)
+    let reach = u.dot(u).max(w.dot(w))
+    // the third side is at most twice as long as the longer one of these two
+    n.dot(n) <= 16.0 * ROUNDING * ROUNDING * reach * reach
 }
 
 fn Solid.cutout_whole(s: Solid, bounds: Bounds) -> Cutout {
@@ -148,7 +169,7 @@ struct Raw { solid: Solid, fresh: Vec<bool> }
 
 /// The turn that brings the leading side of a copied triangle to its second place, where the clipper would put it
 ///
-/// The clipper starts with the side whose edge came first
+/// The clipper starts with the side whose edge came first, unless the triangle is a line
 fn Solid.turn_of_copy(s: Solid, t: u64) -> u64 {
     let (a, b, c) = (s.leader(3 * t), s.leader(3 * t + 1), s.leader(3 * t + 2))
     if a < b { if a < c { 1 } else { 2 } } else if b < c { 0 } else { 2 }

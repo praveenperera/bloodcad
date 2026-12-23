@@ -52,7 +52,9 @@ fn Solid.flaws_near(s: Solid, changed: [bool], deep: f64, crease: f64, needle: f
         for h in (3 * chosen[i])..(3 * chosen[i] + 3) {
             let other = s.pair[h] / 3
             if changed[other] && !s.leads(h) { continue }
-            let (a, b) = (facets[i], facet_of(s.triangle(other), deep))
+            let beyond = facet_of(s.triangle(other), deep)
+            // from the same side as in `fold`
+            let (a, b) = if s.leads(h) { (facets[i], beyond) } else { (beyond, facets[i]) }
             if a.height >= needle && b.height >= needle && are_folded(a.at, b.at, crease) { return Flaws { tangled: true, skin: false, doubtful: false } }
         }
     }
@@ -80,9 +82,15 @@ struct FlawSearch { skin: bool, doubtful: bool }
 /// Looks at two triangles that lie close to each other. Returns whether one passes through the other
 fn FlawSearch.meets(mut f: FlawSearch, first: Facet, second: Facet, a: u64, b: u64, pair: [u64], facet: (u64) -> Facet) -> bool {
     if first.is_pierced_by(second) || second.is_pierced_by(first) { return true }
-    if !f.skin && first.height > LEAST_SEED && second.height > LEAST_SEED && first.lies_on(second) {
+    if f.skin || first.height <= LEAST_SEED || second.height <= LEAST_SEED { return false }
+    // the distance from the first to the second is not quite the one back. So the lower number comes first, whatever way
+    // the search came
+    if a < b && first.lies_on(second) {
         f.doubtful = true
         f.skin = is_skin({ t => facet(t) }, pair, a, b)
+    } else if b < a && second.lies_on(first) {
+        f.doubtful = true
+        f.skin = is_skin({ t => facet(t) }, pair, b, a)
     }
     false
 }

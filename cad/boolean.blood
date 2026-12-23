@@ -146,15 +146,19 @@ const STUCK_REACHES: [f64; 3] = [4.0, 0.0, -4.0]
 /// Only a corner that has no way outward gives a reason to try again, as every other flat clears its neighbor
 fn combine(p: Solid, q: Solid, op: Operation) -> Solid fails { ShapeError } { combine_marked(p, q, op)?.solid }
 
+/// How much of two solids a Boolean looks at. `Changed` leaves out what cannot meet the other solid and what is known to
+/// be clean. `All` leaves out nothing, takes much longer on a large part, and has to give the same result
+@derive(Copy, Eq) enum Look { Changed, All }
+
 /// The same, with a mark for each triangle that may be new
 ///
 /// A triangle without a mark is one of `p` or `q` as it was, with the same corners. When a solid is not `at_rest`, all of
 /// its triangles have a mark
-fn combine_marked(p: Solid, q: Solid, op: Operation) -> Settled fails { ShapeError } {
-    let made = try combine_moved(p, q, op, STUCK_REACHES[0])
+fn combine_marked(p: Solid, q: Solid, op: Operation, look: Look = .Changed) -> Settled fails { ShapeError } {
+    let made = try combine_moved(p, q, op, STUCK_REACHES[0], look)
     if made is .Err(.Tangled) && p.has_stuck_corner() {
         for k in 1..STUCK_REACHES.len() {
-            made = try combine_moved(p, q, op, STUCK_REACHES[k])
+            made = try combine_moved(p, q, op, STUCK_REACHES[k], look)
             if made is .Err(.Tangled) { continue }
             break
         }
@@ -162,7 +166,7 @@ fn combine_marked(p: Solid, q: Solid, op: Operation) -> Settled fails { ShapeErr
     made?
 }
 
-fn combine_moved(p: Solid, q: Solid, op: Operation, stuck_reach: f64) -> Settled fails { ShapeError } {
+fn combine_moved(p: Solid, q: Solid, op: Operation, stuck_reach: f64, look: Look) -> Settled fails { ShapeError } {
     let (a, b) = (p.bounds(), q.bounds())
     let whole = a.join(b)
     let slack = 1e-9 * (whole.size().len() + whole.low.len() + whole.high.len())
@@ -170,8 +174,8 @@ fn combine_moved(p: Solid, q: Solid, op: Operation, stuck_reach: f64) -> Settled
     // The hair takes a point no farther than 4 of its lengths
     let far = std.f64.INFINITY
     let (room_p, room_q) = (b.grown(slack + 16.0 * HAIR), a.grown(slack + 16.0 * HAIR))
-    let near_p = p.cutout(a, Bounds { low: v3(room_p.low.x, room_p.low.y, -far), high: room_p.high })
-    let near_q = q.cutout(b, Bounds { low: room_q.low, high: v3(room_q.high.x, room_q.high.y, far) })
+    let near_p = if look == .All { p.cutout_whole(a) } else { p.cutout(a, Bounds { low: v3(room_p.low.x, room_p.low.y, -far), high: room_p.high }) }
+    let near_q = if look == .All { q.cutout_whole(b) } else { q.cutout(b, Bounds { low: room_q.low, high: v3(room_q.high.x, room_q.high.y, far) }) }
     let k = Pairing.new(p, near_p, near_q, if op == .Union { 1.0 } else { -1.0 }, stuck_reach)
     let tree_p = k.p.tree(slack + 4.0 * HAIR)
     let tree_q = k.q.tree(slack + 4.0 * HAIR)
@@ -230,7 +234,7 @@ fn combine_moved(p: Solid, q: Solid, op: Operation, stuck_reach: f64) -> Settled
     let surfaces = p.faces.surfaces.clone()
     for s in q.faces.surfaces { surfaces.push(if op == .Cut { s.flipped() } else { s }) }
     let .Some(raw) = together.finish(p, q, weave, rims, surfaces) else { fail .Nothing }
-    let done = proven_clean(raw.solid, raw.fresh)?
+    let done = proven_clean(raw.solid, if look == .All { Vec.filled(raw.fresh.len(), true) } else { move raw.fresh })?
     // a skin that came with one of the solids is not for the Boolean to judge
     if done.skin && !p.has_skin() && !q.has_skin() { fail .Tangled }
     done

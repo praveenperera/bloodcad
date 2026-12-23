@@ -143,6 +143,7 @@ fn Painted.changed(p: Painted, faces: ChosenFaces, change: (Paint) -> Paint) -> 
         chosen[p.solid.faces.of[t].index] = true
     }
     let number = [FaceNumber { index: f } for f in 0..chosen.len()]
+    let surfaces = p.solid.faces.surfaces.clone()
     for f in 0..chosen.len() {
         if !chosen[f] { continue }
         let id = q.paint_id(change(p.paints[p.paint_of[f]]))
@@ -150,10 +151,12 @@ fn Painted.changed(p: Painted, faces: ChosenFaces, change: (Paint) -> Paint) -> 
         if left[f] == 0 { q.paint_of[f] = id } else {
             number[f] = FaceNumber { index: q.paint_of.len() }
             q.paint_of.push(id)
-            q.solid.faces.surfaces.push(p.solid.faces.surfaces[f])
+            surfaces.push(p.solid.faces.surfaces[f])
         }
     }
-    for t in triangles { q.solid.faces.of[t] = number[p.solid.faces.of[t].index] }
+    let of = p.solid.faces.of.clone()
+    for t in triangles { of[t] = number[of[t].index] }
+    q.solid = p.solid.clone().with_faces(Faces { of, surfaces })
     q
 }
 
