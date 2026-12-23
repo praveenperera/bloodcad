@@ -1,8 +1,8 @@
 # Printable files
 
-The package `print` turns named parts into 3MF files for OrcaSlicer and other
-slicers. Any program that makes meshes can use it, from Blood or through a folder
-of files. It uses `cad` only to see whether bodies of one part overlap.
+The `print` package writes named parts as 3MF files for OrcaSlicer and other
+slicers. Any program that produces meshes can use it, either from Blood or via a folder
+of files. It depends on `cad` only to check whether bodies of a single part overlap.
 
 ## The files
 
@@ -17,24 +17,24 @@ A project with the id `box` and two plates gives:
 | `assembled/base.stl`, `assembled/lid.stl` | The same parts where they go in the finished object, to measure or to load into another program |
 | `parts.json` | Which file is which part, and how it lies on its plate and in the finished object |
 
-A model made with `kit` also gets `report.json` and `pictures/`, as [models.md](models.md) describes. From `print` alone, the
-3MF files come from `Project.threemf_files`, and the rest from `Project.parts_files`.
+A `kit` model also writes `report.json` and `pictures/`, as [models.md](models.md) describes. Using `print` directly,
+`Project.threemf_files` produces the 3MF files and `Project.parts_files` produces the rest.
 
-A part of several bodies has a file for each, such as `parts/sign.letters.stl`. When a part appears more than once, each copy
-has files of its own. The files in `assembled/` share one origin, that of the finished object. `kit` turns a part for `parts/`
-and lowers it onto z = 0, but does not center it: x = 0 and y = 0 stay where they were.
+A multi-body part gets one file per body, such as `parts/sign.letters.stl`. When a part appears more than once, each copy
+gets its own files. Files in `assembled/` share the finished object's origin. `kit` rotates each part for `parts/`
+and lowers it to z = 0, without centering it: x = 0 and y = 0 stay where they were.
 
-Each part is an object of its own, named by its id, so you can turn it, support
-it and give it its own walls. Units are millimeters.
+Each part is a separate object named by its id, so you can orient it, add supports,
+and set its wall count independently. Units are millimeters.
 
-OrcaSlicer opens `box.3mf` as a new project, and the file asks it to change no
-printer, filament or process setting. Slice it there and save it under a name of
-your own. Parts with a filament slot above 1 add filaments, as
-[Several filaments](#several-filaments) says.
+OrcaSlicer opens `box.3mf` as a new project without altering your chosen
+printer, filament, or process settings. Slice it there and save under your own
+file name. Parts using filament slots above 1 add extra filaments, as
+[Several filaments](#several-filaments) explains.
 
-OrcaSlicer spaces plates by the width of its own bed. `box.3mf` therefore fits
-printers whose bed has the size given in the project. For any other bed, use the
-files with one plate.
+OrcaSlicer spaces plates by its configured bed width, so `box.3mf` matches
+printers with the project's bed size. For any other bed size, use the
+single-plate files.
 
 This was checked with OrcaSlicer 2.5.4.
 
@@ -106,23 +106,22 @@ let bodies: Vec<print.Body> = [
 let sign = print.Part.of_bodies(print.PartId.new("sign")?, bodies, print.STILL, print.STILL)?
 ```
 
-- The bodies stay together as one object. Each mesh lies where it belongs in the
-  part, and the lowest one stands at z = 0.
-- Bodies may touch, and must not overlap. For an inlay, cut its shape out of the
-  other body. A shared space thicker than 0.0009 mm is refused with the kind
-  `Overlap` and its volume. So are bodies that touch in a way that leaves this open.
-  Thickness is the widest ball that fits into the shared space. In a long, thin space
-  with thousands of edges that bend inward, the search ends early and may miss it.
-- Comparing bodies that lie inside or around each other takes time: 200 round inlays in
-  one plate take about ten seconds. Bodies that would take over a minute or so are refused
+- Bodies stay together as one object. Each mesh is positioned in the
+  part's frame, with the lowest body resting at z = 0.
+- Bodies may touch, but must not overlap. For an inlay, subtract its shape from the
+  base body. Any overlap thicker than 0.0009 mm fails with `Overlap`
+  and its volume, as do bodies whose contact leaves overlap indeterminate.
+  Thickness is the diameter of the widest ball fitting inside the overlap; in a long, thin region
+  with thousands of concave edges, the search terminates early and may miss it.
+- Comparing nested or interlocking bodies takes time: 200 round inlays in
+  one plate take about ten seconds. Bodies estimated to take over a minute are refused
   with `TooLarge`.
-- Slots go from 1 to 32. A slot has the same name and color everywhere in a project,
+- Slots run from 1 to 32. A slot must keep the same name and color across the whole project,
   or `Project.new` refuses it with `BadMaterial`.
-- A body without a material prints with the filament of its object, which is the first
-  one if nobody changes it.
+- A body without an explicit material prints with its object's filament (slot 1 by default).
 
-Faces of one body can have other filaments than the rest. Color a solid as
-[inspect.md](inspect.md) shows, and give `Body.painted` a filament for each of its colors:
+Individual faces of a body can use different filaments from the rest. Color a solid as
+[inspect.md](inspect.md) shows, and pass `Body.painted` a filament for every color it uses:
 
 ```blood
 let sign = solid.painted().with_color(cad.Color.hex("#F0F0F0")?).with_face_color(top, cad.Color.hex("#C01020")?)?
@@ -220,7 +219,7 @@ larger. `print.read_project` reads one.
 
 ### Check a folder
 
-`check` reads such a folder with code of its own, which shares nothing with `cad` or
+`check` verifies a parts folder using standalone code that shares nothing with `cad` or
 `print`:
 
 ```sh
@@ -228,45 +227,45 @@ blood build check.main --release -o build/check
 build/check parts my-parts      # exit status 1 if anything is wrong
 ```
 
-It prints a line for each fault. It looks for:
+It prints one line per fault, checking for:
 
-- a part or body with holes, crossings, folds, or a piece that is inside out or within
-  another one. A sealed hollow is neither
-- a mesh with another number of separate pieces than its `pieces`, such as
+- any part or body with open edges, self-intersections, folds, or an inverted or nested shell
+  (a sealed internal cavity is neither)
+- a mesh whose separate-piece count does not match `pieces`, such as
   `hinge has 2 separate pieces, and parts.json lists 1`
-- bodies of one part that share a space thicker than 0.001 mm. A sheet or sharp edge that
-  is thinner may go into another body. `print` refuses all that this finds, as it asks for
-  slightly less, 0.0009 mm
-- parts that share a space thicker than 0.0004 mm on a plate or in the finished object, or
-  that touch on a plate
-- a part that does not lie at z = 0, runs off the bed or is on no plate or on two
-- a file that does not fit its `sha256`, or the optional `triangles`, `volume_mm3`,
-  `low_mm` and `high_mm` of its part or body. The first two are numbers, and the others
-  corners such as `{ "x": 0, "y": 0, "z": 0 }`. For a part with bodies, these are the
-  sums and the corners of all its bodies
+- bodies of one part overlapping by more than 0.001 mm (a thinner sheet or sharp edge
+  may intrude into another body; `print` catches everything this finds because its threshold is
+  tighter at 0.0009 mm)
+- parts overlapping by more than 0.0004 mm on a plate or in the assembly, or
+  touching on a plate
+- any part not resting at z = 0, extending off the bed, assigned to no plate, or assigned to two
+- a file that does not match its `sha256` or optional `triangles`, `volume_mm3`,
+  `low_mm`, and `high_mm` fields (the first two are numbers, and the bounds are
+  objects like `{ "x": 0, "y": 0, "z": 0 }`; for multi-body parts, these are the
+  totals and combined bounds across all bodies)
 
-It does not look at `material` and `faces`.
+It does not inspect `material` or `faces`.
 
 ## Revisions
 
-Run the program again after a change and it replaces its files. File names, part
-ids and the order of parts stay the same as long as you keep them.
+Re-running the program updates its files. File names, part
+ids, and part order stay the same as long as you preserve them.
 
-To bring a new version into a project that you saved in OrcaSlicer, use "Reload
-from disk". The settings of each part stay, but painted supports and seams are
-lost. With OrcaSlicer's "keep painting" preference on, some of the paint stays,
-between 2% and 83% of the supports in our tests, but it can sit beside the
-feature it was meant for. [orcaslicer.md](orcaslicer.md) has the steps and what
-to check afterwards.
+To pull a new version into a saved OrcaSlicer project, use "Reload
+from disk". Per-part settings survive, while painted supports and seams are
+lost. With OrcaSlicer's "keep painting" option enabled, some paint survives
+(between 2% and 83% of supports in our tests), though it can end up offset from the
+feature it belonged to. [orcaslicer.md](orcaslicer.md) lists the steps and what
+to check afterward.
 
-OrcaSlicer remembers a part by the name of its file and its place in the list, not
-by its id. If you change the order of the parts, one part's shape silently ends up
-under another part's settings. Add a new part to the end of the last plate, and
-keep the origin of a mesh in the same place on the part.
+OrcaSlicer identifies a part by its file name and list index, not
+by its id. Reordering parts silently swaps shapes under existing
+settings. Add new parts at the end of the last plate, and
+keep each mesh's origin at the same spot on the part.
 
-`save` never replaces work that is not its own. It keeps the hashes of what it
-wrote in `.print-files.json`. If one of the files has changed since, or if
-something else wrote it, `save` refuses and leaves the whole folder as it was. If
-writing fails halfway, it puts the old files back. Files that a new version no
-longer has stay in the folder, and `save` lists them. To fill several folders, ask
-`check_save` about each one first.
+`save` never overwrites files it did not write. It records hashes of its outputs
+in `.print-files.json`. If any file has been modified since, or was written by
+another program, `save` refuses and leaves the folder untouched. If
+writing fails mid-way, it restores the previous files. Files dropped in a new version
+remain in the folder, and `save` lists them. When updating several folders at once, call
+`check_save` on each one first.

@@ -1,11 +1,11 @@
 # Detail on curved faces
 
-`Solid.raised`, `Solid.engraved` and `Solid.pierced` put a flat drawing on a cylinder,
-a cone, a ball, a flat face or any other face that `revolve` makes, such as a name around
-a knob or a slot in a tube. The
-drawing can be a text or any `Drawing` through `profiles()`. On a cylinder and a cone it
-bends like a sheet of paper, so lengths on the surface are those of the drawing. The
-depth is measured square to the surface everywhere.
+`Solid.raised`, `Solid.engraved`, and `Solid.pierced` apply a flat drawing to a cylinder,
+cone, sphere, flat face, or any other face that `revolve` makes, such as a label around a
+knob or a slot in a tube. The
+drawing can be text or any `Drawing` via `profiles()`. On cylinders and cones it
+wraps like a sheet of paper, so lengths along the surface match the drawing.
+Depth is measured perpendicular to the surface everywhere.
 
 ```blood
 let knob = cad.cylinder(18.0, 10.0)?
@@ -36,14 +36,14 @@ let vented = tube.pierced(slot.profiles(), front)?
 let boss = tube.raised(cad.Loop.circle(4.0)?.drawing()?.profiles(), front, 2.0)?
 ```
 
-The hole has the size of the drawing on the surface and goes in square to it. So it gets
-narrower on the way into a tube, by 3 of 15 mm here. For a screw, cut a `cylinder` instead,
-whose sides stay parallel. An area with a hole in it leaves a loose piece.
+The hole matches the drawing's dimensions on the surface and projects inward perpendicular to it, so it
+narrows as it passes through a tube wall (by 3 of 15 mm here). For a screw hole, subtract a `cylinder` instead
+to keep parallel walls. A drawing with a hole inside it leaves an isolated island.
 
 ## Cones
 
-An unrolled cone is a slice of a ring. A straight line of text leaves the edge of
-the part on it and climbs. `Skin.bend` gives the radius that keeps the line level:
+An unrolled cone is a sector of an annulus, so straight text climbs away from the edge
+of the part. `Skin.bend` returns the bend radius that keeps the baseline level:
 
 ```blood
 let slope = knob.skin_at(cad.v3(0.0, -16.0, 14.7), cad.Z_AXIS)?
@@ -55,10 +55,10 @@ through the place, so do not center a bent text with `centered`.
 
 ## Balls
 
-No flat drawing fits a ball without stretching. On a ball each point keeps its distance
-and its direction from the place, and lines across get shorter: by 4% at half a radius
-from the place, and by a fifth at 1.13 radii. A drawing that goes farther is refused as
-`TooSteep`. The depth is even, and the walls are square to the ball:
+No flat drawing maps onto a sphere without distortion. On a sphere, each point keeps its distance
+and direction from the origin point, while transverse distances shrink: by 4% at half a radius
+from the origin, and by a fifth at 1.13 radii. A drawing extending farther is refused with
+`TooSteep`. Depth stays uniform, and side walls stay perpendicular to the sphere:
 
 ```blood
 let ball = cad.sphere(20.0)?
@@ -99,9 +99,9 @@ bends in its own way, so it has to stay on that face.
 
 ## Free shapes
 
-`Solid.raised_along` and `Solid.engraved_along` project a drawing along the normal of a
-plane, and move the surface below it in that direction. This works on any surface that
-leans little enough, also on a ball:
+`Solid.raised_along` and `Solid.engraved_along` project a drawing along a plane's
+normal and offset the underlying surface in that direction. This works on any surface that
+is not too steep, including spheres:
 
 ```blood
 let front = cad.Plane.named(.Xz, 40.0)?
@@ -194,25 +194,24 @@ let t = knob.raised_texture(map, side, .{ span: .Around(8), height: 12.0, relief
 // t.solid, t.cell, t.triangles, t.overhang
 ```
 
-- `.Width(20.0)` makes a patch. `.Around(8)` goes around a cylinder, a cone, a ball or any
-  face that `revolve` makes, with 8 copies. They fit if the left edge of the map fits its
-  right edge.
-- `fade: 3.0` lets the relief run out over 3 mm from each edge, down to a step of
-  `Texture.margin`.
-- `cell` is the resolution, 0.4 mm if you name none. Finer parts of the map are averaged, and
-  `Texture.cell` tells the size that came out.
-- Cells join into larger triangles where no height changes by more than the `tolerance`, 0.01 mm
-  if you name none. A tolerance of 0.03 mm makes a smaller file.
-- `most_triangles` limits the textured face, to 200,000 if you name none. A larger one is
-  refused as `TooFine`, so take a coarser tolerance or larger cells.
-- The whole texture stays at least 0.01 mm off the old surface, and a little more on a round
-  one, so its lowest places are not flush with it. `Texture.margin` tells how far.
-- `read_height_map(png, .Brightness)` takes a picture in color by how bright it looks, and
-  `.Red`, `.Green` or `.Blue` takes one of its colors. Without that, color is refused with
-  `NotGray`, as such a picture often holds something else than heights. A photo becomes
-  higher where it is lighter, and shadows become dents.
-- Pictures are PNG files of up to 16 million pixels. Save a photo as PNG first. Transparent
-  pixels are refused. Of 16 bits per color, and for how solid a pixel is, the upper 8 count.
+- `.Width(20.0)` creates a patch. `.Around(8)` wraps around a cylinder, a cone, a sphere, or any
+  face that `revolve` makes, with 8 tiled copies, which join seamlessly if the map's left and right
+  edges match.
+- `fade: 3.0` tapers the relief over 3 mm from each edge, down to a step of `Texture.margin`.
+- `cell` sets the resolution (0.4 mm by default). Finer map details are averaged, and
+  `Texture.cell` reports the resulting cell size.
+- Cells merge into larger triangles where no height changes by more than the `tolerance`
+  (0.01 mm by default). A tolerance of 0.03 mm makes a smaller file.
+- `most_triangles` caps the textured face at 200,000 triangles by default; exceeding it fails
+  with `TooFine`, so choose a coarser tolerance or a larger `cell`.
+- The entire texture stays at least 0.01 mm off the original surface (slightly more on a curved
+  surface) so its lowest points are never flush with it. `Texture.margin` reports the offset.
+- `read_height_map(png, .Brightness)` converts a color image by luminance, and
+  `.Red`, `.Green`, or `.Blue` reads a single channel. Without a channel mode, color images fail with
+  `NotGray`, since color images usually do not encode height. In a photo, brighter regions become
+  higher and shadows become dents.
+- Images must be PNG files of up to 16 million pixels (convert photos to PNG first). Transparent
+  pixels are refused. For 16-bit channels and alpha values, only the upper 8 bits are used.
 
 ### A whole vase, ball or ring
 
@@ -250,8 +249,8 @@ let (least, largest) = (relief.least_cell(), relief.largest_cell())   // 0.24 an
 
 ## What a nozzle can print
 
-`Nozzle` tells before you print whether a detail survives a line of 0.4 mm in layers
-of 0.2 mm, or of another size with `Nozzle.new`:
+`Nozzle` checks before printing whether a detail will survive a 0.4 mm line width and
+0.2 mm layers (or custom sizes via `Nozzle.new`):
 
 ```blood
 let nozzle = cad.Nozzle.standard()
@@ -285,19 +284,19 @@ Errors about a drawing carry the place on the part where it does not fit, in mm.
 
 | `DetailError` | Meaning |
 | --- | --- |
-| `OverlapsItself(place)` | The drawing is longer than one turn. `Skin.turn_length` tells how long that is |
-| `AreasMeet(place)` | Two areas overlap, or meet when they bend |
-| `TooDeep(place)` | The detail reaches the axis or the center of the part, or folds into itself over a sharp bend. For `pierced`, there is material as far as the axis |
-| `ThroughWall` | The cut is as deep as the `wall` that you named, or deeper |
-| `OffFace(place)` | The drawing runs over an edge, a hole or under a step, or the cut comes out on the other side. In a coarse hole, also a height that stays below the facets |
-| `Blocked(place)` | More material lies over the place, or close behind the wall of a hole, and the cut would hit it |
-| `TooSteep(place)` | The surface leans too much for a projection, or a drawing goes too far around a ball, or to a place on a turned face that is 1.25 times wider or narrower |
-| `CannotUnroll` | A free shape. Project instead. Also an unrolled edge of a ball or a bulging face |
-| `AcrossCut` | The edge of a face winds back and forth across the line where it is cut open. Another place moves that line |
-| `CannotClose` | A grip, a texture around, or `whole_skin_at` on a flat face |
-| `BadTexture` | A height map with uneven rows or numbers outside 0 to 1, or a texture without a size or with a `fade` over more than half of it |
-| `BadPitch`, `BadBand`, `BadLean` | Fewer than 6 grooves, run-outs longer than the band, or a lean outside 5 to 85 degrees |
-| `NoFace`, `NoDirection` | The place is not on one face, or "up" points out of it |
+| `OverlapsItself(place)` | The drawing exceeds one full wrap. `Skin.turn_length` returns the circumference |
+| `AreasMeet(place)` | Two regions overlap, or collide once wrapped |
+| `TooDeep(place)` | The feature reaches the axis or center of the part, or folds into itself over a sharp bend. For `pierced`, solid material extends all the way to the axis |
+| `ThroughWall` | The cut reaches or exceeds the specified `wall` thickness |
+| `OffFace(place)` | The drawing crosses an edge, hole, or step, or exits the opposite side. On a coarse hole, this can also happen if the height stays below the chordal facets |
+| `Blocked(place)` | Extra material lies over the region or closely behind a hole wall where the cut would hit it |
+| `TooSteep(place)` | The surface slopes too steeply for projection, or the drawing wraps too far around a sphere, or reaches a place on a turned face that is 1.25 times wider or narrower |
+| `CannotUnroll` | A freeform surface (project instead), or an unrolled edge on a sphere or a bulging face |
+| `AcrossCut` | The face boundary winds back and forth across the unwrap seam. Choosing another origin point moves that seam |
+| `CannotClose` | A grip, a wrapped texture, or `whole_skin_at` on a flat face |
+| `BadTexture` | A height map with uneven rows or values outside 0 to 1, or a texture with no size or with a `fade` over more than half of it |
+| `BadPitch`, `BadBand`, `BadLean` | Fewer than 6 grooves, run-outs longer than the band, or an angle outside 5 to 85 degrees |
+| `NoFace`, `NoDirection` | The point does not lie on a single face, or "up" points off the surface |
 
 A grip with an `Open` end is not checked for holes and steps below it.
 
