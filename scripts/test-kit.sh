@@ -23,22 +23,37 @@ blood build mybox.main --dev -o mybox
 # the program in the guide is the starter
 sed -n "/^namespace starter/,/^\`\`\`\$/p" "$root/docs/models.md" | sed "\$d" > told
 sed "/^test /,\$d" models/starter/main.blood | sed "\$d" | cmp - told || { echo "FAIL docs/models.md shows another starter"; exit 1; }
+# and its printer profile is the one that the files below are made for
+sed -n '/^{$/,/^}$/p' "$root/docs/printers.md" > printer.json
 
-# base: 80 x 40 x 25 less 76 x 36 x 23. lid: 80 x 40 x 2 and a lip of 75.5 x 35.5 x 4. Files have single
+# base: 80 x 40 x 25 less 76 x 36 x 23. lid: 80 x 40 x 2 and a lip of 75.5 x 35.5 x 4, since
+# a loose fit has 0.25 mm in the profile. Files have single
 # precision, which holds these sizes exactly
-run ./mybox export width=80 gap=0.25 --out box 2> written
+run ./mybox export width=80 fit=loose --printer printer.json --out box 2> written
 check box/parts.json box base=17072 lid=17121
 (cd box && sha256sum *.3mf parts.json report.json parts/*) > before
-run ./mybox export width=80 gap=0.25 --out box > /dev/null 2>&1
-run ./mybox export width=80 gap=0.25 --out again > /dev/null 2>&1
+run ./mybox export width=80 fit=loose --printer printer.json --out box > /dev/null 2>&1
+run ./mybox export width=80 fit=loose --printer printer.json --out again > /dev/null 2>&1
 (cd box && sha256sum -c --quiet ../before)
 (cd again && sha256sum -c --quiet ../before)
 
-run ./mybox export --file models/mybox/variants.json --out all > /dev/null 2>&1
+run ./mybox export --file models/mybox/variants.json --printer printer.json --out all > /dev/null 2>&1
 check all/small/parts.json all/small base=8472 lid=6021
 check all/large/parts.json all/large base=45937.5 lid=58121
 
 if run ./mybox export width=300 --out bad 2> refused; then echo "FAIL took a width outside its range"; exit 1; fi
 grep -q 'width: "300" is outside its range, from 20 to 250 mm' refused
 [ ! -e bad ]
+
+# the plate that measures a printer, for the smallest and the largest rod
+cp -r "$root/models/calibration" models
+blood build calibration.main --dev -o calibration
+rod() {
+  run ./calibration export rod=$1 --out rod-$1 > /dev/null 2>&1 &&
+    "$root/verify/node_modules/.bin/node" "$root/verify/print.ts" rod-$1/parts.json rod-$1 key=1812 > report-$1
+}
+rod 3 &
+small=$!
+rod 8 || { cat report-8; exit 1; }
+wait $small || { cat report-3; exit 1; }
 echo "ok: a copy of the starter writes files that read back as they should"

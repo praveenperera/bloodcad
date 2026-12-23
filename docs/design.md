@@ -36,6 +36,11 @@ cases and the gears at many sizes.
 own. `cad` knows nothing about it. Everything that `export` writes comes from `files` in `kit/run.blood`, which is
 also the place for more kinds of files, such as pictures.
 
+Numbers that depend on a printer have one owner, `kit/printer.blood`: the bed, the gap of each fit and the allowances.
+`Model.build` gets it, and it remembers which values came from a profile, so a report cannot pass a default off as
+measured. A `Clearance` with a gap of zero or less, or of the class `Press`, is a pressed pair. Only such a pair may
+share material, and `kit/contact.blood` measures how deep.
+
 All files of the package share one namespace. Start the names of free helper
 functions and constants with the area's word, or make them methods of a type
 that the area owns. Two areas that both add `fn trim(...)` will not merge.
