@@ -169,14 +169,14 @@ that overshoot the drawings by more than `bulge` (0.1 mm by default) are refused
 
 - `loft_shaped` does the same for sections you place yourself. It takes outlines and
   holes in the order given, and rotates each to align regardless of its starting corner.
-  Only `loft` always joins the first edge to the first edge.
+  Only `loft` always joins the first edge to the first edge. Sections can stand on any plane, as in
+  [a spring with an upright wire](#springs)
   For guide curves or controlled tangent directions leaving an outline, use
   [`FreeSurface.loft`](freeform.md#lofts-with-guides)
-- `sweep` follows a `Wire` of lines, arcs, curves, or a helix. `sweep_between`
-  transitions between outlines along the way. Sharp path corners are mitered; for rounded
+- `sweep` follows a `Wire` of lines, arcs, curves, or a helix. Sharp path corners are mitered; for rounded
   bends, `Wire.bent` takes corner points and a bend radius. The outline's origin
-  lies on the path. `Wire.joined` chains segments that meet end-to-end, and
-  `up` sets which way sketch y points:
+  lies on the path, and the outline is always square to it, so it leans where the path climbs.
+  `Wire.joined` chains segments that meet end-to-end, and `up` sets which way sketch y points:
 
 ```blood
 /// A pull handle 102 mm long and 35 mm high, of one flat bar with round corners. The bar is 14 mm wide and 6 mm thick
@@ -198,6 +198,9 @@ fn handle() -> cad.Solid fails { cad.ShapeError, cad.DrawingError, cad.FeatureEr
 }
 ```
 
+- `sweep_between` goes from one outline to the next, each `at` its share of the path. `.Straight` changes evenly with the
+  distance along the path and leaves an edge at every stop, and `.Eased` starts and ends slowly there. Corners are joined as in
+  `loft_shaped`
 - `twist` rotates the outline: `.Total` and `.Eased` over the whole path, `.PerMm`
   per millimeter, and `.Stops` between stations
 - `size` scales it along the path: `.To` and `.EasedTo` to the end, and `.Stops` with
@@ -211,7 +214,7 @@ fn handle() -> cad.Solid fails { cad.ShapeError, cad.DrawingError, cad.FeatureEr
   This is measured before `size` scales the outline
 - `wall` creates a tube. `.Inside(2.0)` preserves the outer outline and `.Outside(2.0)` preserves
   the inner passage. The 2 mm wall is measured perpendicular to its surface, including where the
-  outline changes, twists, or bends
+  outline changes, twists, or bends. In a cut square to the path, a wall that leans by 9 degrees therefore shows as 2.025 mm
 - A closed path produces a ring. The twist must bring the outline
   back onto itself: a quarter turn works for a square
 - All sides are tessellated into facets within the tolerance
@@ -293,6 +296,26 @@ fn wave_washer() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
 
 The function has to be smooth. `sweep` takes the wire like any other one, so a thread on a cone is made the same way.
 
+The wire of all these springs is square to its path, so its sides lean by a few degrees. For upright sides, place the cuts yourself.
+A `cad.Section` is an outline and an `Affine`, which puts it on any plane:
+
+```blood
+/// A spring of three turns whose wire of 2 x 3 mm stands upright all the way
+fn upright_spring() -> cad.Solid fails { cad.ShapeError } {
+    let wire = cad.Profile.new(cad.Loop.rectangle(2.0, 3.0)?)?
+    let cuts: Vec<cad.Section> = []
+    // every 4 degrees, 12 mm from the axis, and 6 mm higher after each turn
+    for i in 0..=270u64 {
+        let degrees = 4.0 * i.to_f64()
+        let (s, c) = cad.sin_cos_degrees(degrees)
+        // x of the outline points away from the axis, y up, and the last point is the place of its origin
+        let place = cad.Affine.from_columns(cad.v3(c, s, 0.0), cad.v3(0.0, 0.0, 1.0), cad.v3(s, -c, 0.0), cad.v3(12.0 * c, 12.0 * s, degrees / 60.0))?
+        cuts.push(cad.Section { profile: wire.clone(), place })
+    }
+    cad.loft(cuts)?
+}
+```
+
 ## Pipes with branches
 
 - `branched_pipe` takes arms, each with a path and bore width, and
@@ -369,8 +392,9 @@ bend, and wall as dimensions, and reports the minimum working bend when one is t
 - `threaded_rod` and `thread_cutter` create a screw and the cutting tool for its nut.
   `clearance` is the radial gap between them on each side
 - `thread_ridge` creates the thread tooth alone, for custom thread profiles. Join it to a neck, or to the
-  inside of a lid with `inward`. All dimensions are measured at the wall. It extends `half_width` below 0 and above its
-  height, so leave room for that:
+  inside of a lid with `inward`. All dimensions are measured at the wall. The middle of the tooth starts at z = 0 on +x and
+  climbs counterclockwise to the full height. Half of its width sticks out below and above, so leave room for that. Both ends are cut
+  off flat, without a slope that runs out:
 
 ```blood
 /// The neck of a jar with a thread outside, and its lid with one inside, screwed on
