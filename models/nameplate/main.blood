@@ -18,7 +18,7 @@ impl kit.Model for Plate {
     fn about() -> str { "a plate with a name on it" }
     fn folder() -> str { "models/nameplate" }
 
-    fn read(mut d: kit.Dimensions) -> Plate {
+    fn sizes(mut d: kit.Dimensions) -> Plate {
         Plate {
             text: d.text("text", .{ default: "Workshop", max_len: 20, about: "on the plate" }),
             lettering: d.choice("lettering", .{ default: .Raised, among: [.Raised, .Engraved], about: "whether the letters stand out or go in" }),

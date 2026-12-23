@@ -7,7 +7,7 @@ struct Tag { text: str, note: str, lettering: Lettering }
 impl Model for Tag {
     fn id() -> str { "tag" }
     fn about() -> str { "as long as its text" }
-    fn read(mut d: Dimensions) -> Tag {
+    fn sizes(mut d: Dimensions) -> Tag {
         Tag {
             text: d.text("text", .{ default: "My name", max_len: 12, about: "on the tag" }),
             note: d.text("note", .{ default: "", max_len: 5, about: "below it", may_be_empty: true }),
@@ -94,7 +94,7 @@ struct Mute { text: str }
 impl Model for Mute {
     fn id() -> str { "mute" }
     fn about() -> str { "a mistake" }
-    fn read(mut d: Dimensions) -> Mute { Mute { text: d.text("text", .{ default: "", max_len: 5, about: "nothing" }) } }
+    fn sizes(mut d: Dimensions) -> Mute { Mute { text: d.text("text", .{ default: "", max_len: 5, about: "nothing" }) } }
 }
 
 test "a default text has to follow its own rule" {

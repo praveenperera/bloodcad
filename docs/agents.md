@@ -46,7 +46,7 @@ impl kit.Model for Sizes {
     fn id() -> str { "bitstand" }
     fn about() -> str { "a stand for drill bits" }
 
-    fn read(mut d: kit.Dimensions) -> Sizes {
+    fn sizes(mut d: kit.Dimensions) -> Sizes {
         Sizes {
             bits: d.count("bits", .{ default: 5, min: 1, max: 12, about: "number of holes" }),
             bit: d.length("bit", .{ default: 6.35, min: 2.0, max: 13.0, about: "across a drill bit" }),
@@ -217,7 +217,7 @@ fn soft_box() -> cad.Solid fails { kit.Error, cad.ShapeError, cad.FeatureError }
   there. The rest of the program stays as it is.
 - Many holes, as in a grille, go into one drawing that is cut once. A loop of cuts gets slow:
   [recipes.md](recipes.md#many-holes-at-once).
-- Letters, logos and parts from a file: `read` asks for the file with `d.file(path)`, and `build` gets
+- Letters, logos and parts from a file: `sizes` asks for the file with `d.file(path)`, and `build` gets
   its bytes. `models/nameplate/` is a whole model that puts any text on a plate, raised or engraved:
   [models.md](models.md#files-that-a-model-needs).
 

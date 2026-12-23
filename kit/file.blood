@@ -5,7 +5,7 @@ pub struct File { priv path: str, priv bytes: Vec<u8> }
 
 /// A file for a test, without a disk. `path` is the one that the model gives to `Dimensions.file`
 pub fn File.new(path: str, bytes: [u8]) -> File { File { path: path.clone(), bytes: bytes.to_vec() } }
-/// What is in it. Take it in `Builder.build`, since `Model.read` also runs before any file is there
+/// What is in it. Take it in `Builder.build`, since `Model.sizes` also runs before any file is there
 pub fn File.bytes(f: File) -> Vec<u8> { f.bytes.clone() }
 
 /// The most bytes in a file for a model
