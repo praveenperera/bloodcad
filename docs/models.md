@@ -64,7 +64,7 @@ value or the command line is wrong. Errors and the list of written files go to s
 
 ## The program
 
-This is all of `models/starter/main.blood`, without its test:
+This is all of `models/starter/main.blood`, without its tests:
 
 ```blood
 namespace starter
