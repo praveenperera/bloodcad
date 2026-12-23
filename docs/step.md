@@ -51,8 +51,9 @@ reads both, and with it FreeCAD. How other programs take the shorter form is not
 
 Opening takes much longer than writing. Open CASCADE takes one to two minutes for 100,000 facets.
 
-A flat face with more than 1,000 corners, such as the top of a grille, comes in several pieces side by side, since Open CASCADE
-needs minutes for each such face otherwise.
+Some flat faces come in several pieces side by side, since Open CASCADE reads them slowly or wrongly otherwise: those with more than
+1,000 corners, such as the top of a grille, and those that touch themselves at a corner, such as a plate where the corners of two
+square holes meet.
 
 ## Errors
 

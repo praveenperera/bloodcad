@@ -20,8 +20,8 @@ const STEP_DECIMALS: u64 = 9
 /// A body the way a file describes it: flat faces that share their corners
 struct StepBody { points: Vec<cad.V3>, outside: Vec<StepFace>, hollows: Vec<Vec<StepFace>>, off: f64 }
 
-/// A flat face. The outline runs counterclockwise from outside and the holes clockwise, all as point numbers. A hole can
-/// share a corner with the outline or another hole
+/// A flat face. The outline runs counterclockwise from outside and the holes clockwise, all as point numbers. No point is
+/// there twice
 struct StepFace { at: StepAnchor, outward: cad.V3, decimals: u64, outline: Vec<u64>, holes: Vec<Vec<u64>>, color: Option<cad.Color> }
 
 /// A point of a plane: a corner of the face when that is exact enough, as it takes no line of its own then
@@ -35,13 +35,13 @@ struct StepMesh {
     colors: Vec<Option<cad.Color>>
 }
 
-/// How far a triangle may join its neighbors
+/// How far a triangle may join its neighbors. A face that cannot be written as it is goes one down
 @derive(Copy, Eq) enum StepJoin {
     /// Into one face with all that lie in its plane
     Face
-    /// Into a piece of a face that has too many corners
+    /// Into a piece of that face with a plain outline and no holes
     Piece
-    /// Not at all, since the face that it was part of could not be proven
+    /// Not at all
     Alone
 }
 
@@ -107,6 +107,8 @@ fn StepMesh.grouped(m: StepMesh, join: [StepJoin]) -> StepGroups {
     // the largest triangle knows its plane best, and the thin ones find a face before their own turn comes
     seeds.sort_by { a, b => if a.0 < b.0 { .Less } else if a.0 > b.0 { .Greater } else { a.1.cmp(b.1) } }
     let members: Vec<u64> = []
+    // the last face that has a point
+    let last: Vec<u64> = Vec.filled(m.points.len(), none)
     for seed in seeds {
         if g.of[seed.1] != none { continue }
         let first = seed.1
@@ -118,6 +120,7 @@ fn StepMesh.grouped(m: StepMesh, join: [StepJoin]) -> StepGroups {
         g.of[first] = id
         members.clear()
         members.push(first)
+        for h in (3 * first)..(3 * first + 3) { last[m.corners[h]] = id }
         let at: u64 = 0
         while at < members.len() {
             let t = members[at]
@@ -127,16 +130,24 @@ fn StepMesh.grouped(m: StepMesh, join: [StepJoin]) -> StepGroups {
                 if g.of[other] != none || m.colors[other] != m.colors[first] || m.leaves(other, plane) > STEP_FLAT { continue }
                 if !thin[other] {
                     if join[first] == .Alone || join[other] != join[first] || m.normal(other).dot(plane.1) <= 0.0 { continue }
-                    if join[first] == .Piece && members.len() >= STEP_PIECE { continue }
+                    if join[first] == .Piece && (members.len() >= STEP_PIECE || m.closes_ring(g, last, m.pair[h], id)) { continue }
                 }
                 g.of[other] = id
                 members.push(other)
+                for k in (3 * other)..(3 * other + 3) { last[m.corners[k]] = id }
             }
         }
         g.planes.push(plane)
         g.sizes.push(members.len())
     }
     g
+}
+
+/// Whether the triangle of `h`, which touches a piece along that side, also touches it at the corner across but not along a
+/// side there. The piece would get a hole or meet itself at that corner
+fn StepMesh.closes_ring(m: StepMesh, g: StepGroups, last: [u64], h: u64, id: u64) -> bool {
+    let (a, b) = (step_after(h), step_after(step_after(h)))
+    last[m.corners[b]] == id && g.of[m.pair[a] / 3] != id && g.of[m.pair[b] / 3] != id
 }
 
 /// The next side along the border of the face on the left of `h`
@@ -314,7 +325,8 @@ fn StepMesh.shells(m: StepMesh) -> StepShells {
 
 /// The faces of one body, with every one of them proven to be a flat piece with clear borders
 ///
-/// A face that cannot be proven comes apart into its triangles, and only a triangle that is no face either is an error
+/// A face that cannot be proven comes apart into pieces, those into triangles, and only a triangle that is no face either is
+/// an error
 fn StepBody.of(s: cad.Solid, colors: [Option<cad.Color>]) -> StepBody fails { StepError } {
     let m = StepMesh.of(s, colors)
     let join: Vec<StepJoin> = Vec.filled(m.count, .Face)
@@ -323,10 +335,6 @@ fn StepBody.of(s: cad.Solid, colors: [Option<cad.Color>]) -> StepBody fails { St
         let on = [g.of[h / 3] != g.of[m.pair[h] / 3] for h in 0..m.corners.len()]
         let (keep, off) = m.corners_kept(on)
         let walks = m.walks(g, on, keep)
-        let large = [w.fold(0u64) { n, one => n + one.len() } > STEP_CORNERS for w in walks]
-        let split = false
-        for t in 0..m.count { if large[g.of[t]] && join[t] == .Face { join[t] = .Piece; split = true } }
-        if split { continue }
         let areas: Vec<f64> = Vec.filled(g.planes.len(), 0.0)
         for t in 0..m.count { areas[g.of[t]] += m.normal(t).dot(g.planes[g.of[t]].1) / 2.0 }
         let faces: Vec<Option<StepFace>> = []
@@ -350,14 +358,16 @@ fn StepBody.of(s: cad.Solid, colors: [Option<cad.Color>]) -> StepBody fails { St
             }
             return StepBody { points: m.points.clone(), outside, hollows, off }
         }
-        // only what is not in triangles yet can come apart
-        let whole: Vec<bool> = Vec.filled(g.planes.len(), false)
-        for t in 0..m.count { if g.sizes[g.of[t]] > 1 && join[t] != .Alone { whole[g.of[t]] = true } }
-        let bad: Vec<bool> = Vec.filled(g.planes.len(), false)
         // two faces that do not go together are both in the list, and one of them may be a triangle already
-        for (f, _) in flaws { if whole[f] { bad[f] = true } }
-        if !bad.any({ b => b }) { fail .TooThin(flaws[0].1) }
-        for t in 0..m.count { if bad[g.of[t]] { join[t] = .Alone } }
+        let bad: Vec<bool> = Vec.filled(g.planes.len(), false)
+        for (f, _) in flaws { bad[f] = true }
+        let changed = false
+        for t in 0..m.count {
+            if !bad[g.of[t]] || g.sizes[g.of[t]] == 1 || join[t] == .Alone { continue }
+            join[t] = match join[t] { .Face => .Piece, _ => .Alone }
+            changed = true
+        }
+        if !changed { fail .TooThin(flaws[0].1) }
     }
 }
 
@@ -380,9 +390,18 @@ fn step_doubled(m: StepMesh, walks: [Vec<Vec<u64>>]) -> Vec<(u64, cad.V3)> {
     out
 }
 
+/// A point where a face meets itself, or one of a face with too many corners. Open CASCADE cuts the sides near a point that is
+/// there twice, and sometimes breaks the face with that
+fn step_unfit(walks: [Vec<u64>]) -> Option<u64> {
+    let seen: Set<u64> = Set.new()
+    for w in walks { for p in w { if !seen.insert(p) || seen.len() > STEP_CORNERS { return .Some(p) } } }
+    .None
+}
+
 /// A face out of the walks around it, or a place where it is no clear piece of a plane. Also gives how far it is off
 fn StepMesh.face(m: StepMesh, walks: [Vec<u64>], plane: (cad.V3, cad.V3), area: f64, color: Option<cad.Color>) -> Result<(StepFace, f64), cad.V3> {
     if walks.is_empty() { return .Err(plane.0) }
+    if step_unfit(walks) is .Some(p) { return .Err(m.points[p]) }
     let (x, y) = step_axes(plane.1)
     let o = m.points[walks[0][0]]
     let (reach, sum, around): (f64, f64, f64) = (0.0, 0.0, 0.0)
@@ -408,7 +427,7 @@ fn StepMesh.face(m: StepMesh, walks: [Vec<u64>], plane: (cad.V3, cad.V3), area: 
     }
     let .Some(outer) = outer else { return .Err(o) }
     if !((sum - area).abs() <= 1e-9 * area + STEP_FLAT * around) { return .Err(o) }
-    for i in 0..walks.len() { if i != outer && !step_encloses(flat[outer], step_beside(flat[i], flat[outer])) { return .Err(m.points[walks[i][0]]) } }
+    for i in 0..walks.len() { if i != outer && !step_encloses(flat[outer], flat[i][0]) { return .Err(m.points[walks[i][0]]) } }
     if step_touching(walks, flat) is .Some(p) { return .Err(m.points[p]) }
     let decimals = step_decimals(reach)
     let outward = step_rounded(plane.1, decimals)
@@ -432,12 +451,6 @@ fn StepMesh.furthest_off(m: StepMesh, walks: [Vec<u64>], through: cad.V3, n: cad
     let most: f64 = 0.0
     for w in walks { for p in w { most = most.max(m.points[p].minus(through).dot(n).abs()) } }
     most
-}
-
-/// A point of a hole for asking whether the outline goes around it: one that is not a corner of the outline too
-fn step_beside(hole: [cad.V2], outline: [cad.V2]) -> cad.V2 {
-    for p in hole { if !outline.any({ q => q.x == p.x && q.y == p.y }) { return p } }
-    hole[0].plus(hole[1]).times(0.5)
 }
 
 /// Whether a point lies inside a closed line, by the even-odd test

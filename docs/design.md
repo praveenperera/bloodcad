@@ -32,11 +32,12 @@ writes the lines. Triangles that touch, lie in one plane and have one color make
 edge drops the points that lie on it, and both of its faces drop the same ones, so no corner sits in the middle of a
 neighbor's edge. Everything stays within 0.0000001 mm, the precision that the file states and most programs assume.
 
-Each face is then proven: one outline, the holes inside it, the area of its triangles, and no two sides closer than 0.00000025 mm. A
-face that fails comes apart into its triangles, and a triangle that fails is the error `TooThin`. The result is a file that no
-reader has to repair. Two rules exist because Open CASCADE is slow otherwise: every face in the list touches an earlier one, and a face
-with more than 1,000 corners comes in pieces. Above 45 MB the file lists the corners of each face without its edges, which takes
-less than half the space.
+Each face is then proven: one outline, the holes inside it, the area of its triangles, no point that it passes twice, no two sides
+closer than 0.00000025 mm, and at most 1,000 corners. A face that fails comes apart into pieces with a plain outline and no holes, a
+piece that fails into its triangles, and a triangle that fails is the error `TooThin`. The result is a file that no reader has to
+repair. Two of these rules exist for Open CASCADE. It breaks some faces that meet themselves at a corner, and it takes minutes for a
+face with thousands of corners. It is also slow when neighbors are far apart in the list, so every face in it touches an earlier one.
+Above 45 MB the file lists the corners of each face without its edges, which takes less than half the space.
 
 `check/` reads STL files and shares no code with `cad`, so a bug in one does
 not hide in the other. Both therefore have their own search for crossings, folds and walls without thickness, and so does the judge

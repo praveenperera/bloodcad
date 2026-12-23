@@ -42,6 +42,25 @@ fn StepLinesRead.open_edges(r: StepLinesRead) -> u64 {
     } }
     bad
 }
+/// How many times a face meets itself at a corner, which more than two of its edges share then
+fn StepLinesRead.pinches(r: StepLinesRead) -> u64 {
+    let bad: u64 = 0
+    r.kinds.for_each { face, k => if k == "ADVANCED_FACE" {
+        let ends: Map<u64, u64> = Map.new()
+        for kind in ["FACE_OUTER_BOUND", "FACE_BOUND"] { for bound in r.named(face, kind) {
+            for ring in r.named(bound, "EDGE_LOOP") { for side in r.named(ring, "ORIENTED_EDGE") { for edge in r.named(side, "EDGE_CURVE") {
+                for v in r.named(edge, "VERTEX_POINT") { ends.insert(v, (ends.lookup(v) ?? 0) + 1) }
+            } } }
+        } }
+        ends.for_each { _, n => if n > 2 { bad += 1 } }
+    } }
+    bad
+}
+/// The lines of one kind that a line names
+fn StepLinesRead.named(r: StepLinesRead, id: u64, kind: str) -> Vec<u64> {
+    let ids = r.names.lookup(id) ?? []
+    [i for i in ids if (r.kinds.lookup(i) ?? "") == kind]
+}
 fn step_brick(x: f64, y: f64, z: f64, at: (f64, f64, f64)) -> cad.Solid fails { cad.ShapeError } { cad.box(x, y, z, .Corner(cad.v3(at.0, at.1, at.2)))? }
 
 test "a box is six flat faces between eight corners, and the same box gives the same file" {
@@ -85,7 +104,8 @@ test "every edge has two faces also where a surface touches itself" {
     let slanted = cad.drill(slab, .{ at: cad.v3(10.0, 10.0, 1.0), axis: cad.Direction.new(cad.v3(1.0, 0.4, 2.0))?, radius: 2.0 })?
     for (s, volume) in [(holes, 700.0f64), (pockets, 737.5), (slanted, slanted.volume()), (cad.sphere(5.0)?, cad.sphere(5.0)?.volume())] {
         let f = step(s)?
-        std.test.assert_eq("open edges", step_read(f).open_edges(), 0)
+        let r = step_read(f)
+        assert r.open_edges() == 0 && r.pinches() == 0
         assert f.off <= 1e-7 && f.bodies == 1 && (s.volume() - volume).abs() < 1e-6
     }
 }
@@ -192,6 +212,18 @@ test "a face with too many corners comes in pieces" {
     let most: u64 = 0
     r.names.for_each { id, names => if r.kinds.lookup(id) == .Some("EDGE_LOOP") { most = std.num.max(most, names.len()) } }
     assert most > 4 && most < 300 && r.open_edges() == 0
+}
+
+test "a face that meets itself at a corner comes in pieces with plain outlines" {
+    let slab = step_brick(30.0, 20.0, 2.0, (0.0, 0.0, 0.0))?
+    // the first hole touches the front of the slab in a line, the others touch each other in a line
+    let diamond = cad.Profile.new(cad.Loop.polygon([cad.v2(8.0, 0.0), cad.v2(12.0, 4.0), cad.v2(8.0, 8.0), cad.v2(4.0, 4.0)])?)?
+    let bored = cad.cut(slab, cad.extrude(diamond, 6.0)?.moved(cad.Affine.shift(cad.v3(0.0, 0.0, -2.0)))?)?
+    let f = step(cad.cut(cad.cut(bored, step_brick(5.0, 5.0, 4.0, (15.0, 5.0, -1.0))?)?, step_brick(5.0, 5.0, 4.0, (20.0, 10.0, -1.0))?)?)?
+    let r = step_read(f)
+    assert r.open_edges() == 0 && r.pinches() == 0 && f.bodies == 1
+    // 16 sides, and a top and a bottom that would be one face each
+    assert r.count("ADVANCED_FACE") > 18
 }
 
 test "nothing to write and shapes that are too thin are refused" {
