@@ -127,7 +127,8 @@ export const level4: Target[] = [
       ...[[6, 12], [24, 18], [42, 36]].map(([x, y]) => line(`skins at ${x}, ${y}`, [x, y, -5], [x, y, 25], [2, 16, 2])),
       points("struts and gaps", [[6, 6, 10], [42, 42, 10], [9, 9, 14], [27, 33, 6]], [[12, 12, 10], [6, 12, 6], [24, 18, 14], [30, 24, 10]], "The points lie on middle lines of struts, or at least 2 mm from the next strut."),
       overhang(2300, "The struts lean 47° from upright. The upper skin starts as bridges of at most 12 mm from strut to strut, 2,304 mm² less the struts."),
-      starts(),
+      starts("part", [{ what: "patch", count: 1, height: [17.9, 18.1], length: 68 }],
+        "The upper skin starts all at once, as bridges of at most 12 mm from strut to strut."),
     ],
   },
   {

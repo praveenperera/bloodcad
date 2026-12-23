@@ -238,7 +238,8 @@ export const level5: Target[] = [
       wall(2.4, "The flows are 2.5 mm apart where they cross, and flat pieces may cost 0.05 mm on each side. The space ends before the branches part, since the wedge between them belongs to one flow.", [[-40, -30, 0], [0, 30, 30]]),
       thin(2.2, 0.004, "The thinnest places are 2.5 mm above and below the arch. 0.4% covers the sharp wedge where the branches part."),
       overhang(1700, "The ceilings of the lying round channels hang more than 50° from upright over 7 mm of their 31 mm around. That is 190 mm of channel and prints as a small arch."),
-      starts(),
+      starts("part", [{ what: "edge", count: 1, height: [14.2, 14.7], length: 6.5 }, { what: "patch", count: 4, height: [14.7, 15.1], length: 25 }, { what: "patch", count: 1, height: [27.2, 27.6], length: 7 }],
+        "The ceilings of round channels 10 mm across close with a bridge up to 3 mm wide, and coarse flat pieces make it wider. Where the branches part, the wall between them starts as an edge over the wider channel, held by the ceiling at both ends."),
     ],
   },
   {

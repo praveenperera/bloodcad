@@ -90,7 +90,8 @@ export const level1: Target[] = [
       line("slot width", [-43.75, -35, 16], [-43.75, 35, 16], [23, 14, 23]), ...[-44.8, -42.7].map((x) => line(`slot width at x = ${x}`, [x, -35, 16], [x, 35, 16], [23, 14, 23])),
       line("slot height", [-43.75, 0, -5], [-43.75, 0, 40], [12, 8, 15], 0.05, "part", FLAT, 5),
       overhang(80, "The flat top of the slot is 35 mm² and the arch of the cable hole 22 mm². Both are bridges that print without support."),
-      starts(),
+      starts("part", [{ what: "patch", count: 1, height: [19.9, 20.1], length: 14.5 }, { what: "patch", count: 1, height: [26, 26.3], length: 4.5 }],
+        "The flat top of the slot is a bridge 14 mm long that the wall holds at both ends. The round top of the cable hole may close with a flat piece up to 4 mm long."),
     ],
   },
   {

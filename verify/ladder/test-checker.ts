@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { check, readDelivery, type Fact, type Target } from "./facts.ts";
 import { gapBetween } from "./gap.ts";
-import { corner, moved, readStl, sectionOf, sharpLength, solidOf, thinnestWall, thinShare, writeStl, type Triangles } from "./mesh.ts";
+import { corner, moved, readStl, sectionOf, sharpLength, solidOf, startsOf, thinnestWall, thinShare, writeStl, type Triangles } from "./mesh.ts";
 import { blocked, bodies, bounds, free, gap, holes, line, overhang, points, section, starts, tunnels, volume } from "./say.ts";
 import { add, place, scale, shift, sub, then, turn, type Vec } from "./vec.ts";
 
@@ -127,13 +127,18 @@ const airless = target(["part"], [starts()]), alone = (at: string, mesh: Triangl
   const [first] = check(airless, readDelivery(airless, file(at, mesh))).filter((r) => r.id === "starts: part");
   return first.measured;
 };
+/** Whether this is the only place, with a length that is right within 0.02 mm */
+const only = (at: string, mesh: Triangles, what: string, height: number, length: number) => {
+  const found = startsOf(readStl(file(at, mesh)));
+  return found.length === 1 && found[0].what === what && Math.abs(found[0].height - height) < 1e-4 && Math.abs(found[0].length - length) < 0.02;
+};
 say(alone("patch", all(post, hanging(square, square, 4))) === "a patch 4 mm above the bed, 11.314 mm long", "a flat patch that starts in the air is found");
 say(alone("edge", all(post, hanging(square, [[6, 0], [6, 0], [6, 8], [6, 8]], 4))) === "an edge 4 mm above the bed, 8 mm long", "an edge that starts in the air is found");
 say(alone("point", all(post, hanging(square, [[6, 4], [6, 4], [6, 4], [6, 4]], 4))) === "a point 4 mm above the bed", "a single point that starts in the air is found");
 const spike = (x: number) => hanging(square, [[x, 4], [x, 4], [x, 4], [x, 4]], 4);
 say(alone("spike", all(post, spike(14))) === "a point 4 mm above the bed", "a point beside the material above it is found too");
 const turnedIn = (mesh: Triangles) => Float64Array.from(Array.from({ length: mesh.length / 9 }, (_, i) => [2, 1, 0].flatMap((j) => corner(mesh, i, j))).flat());
-say(alone("pit", all(box([0, -2, 0], [12, 10, 12]), turnedIn(spike(6)))) === "none", "the bottom of a hollow rests on what is below it");
+say(only("pit", all(box([0, -2, 0], [12, 10, 12]), turnedIn(spike(6))), "patch", 9, 8 * Math.SQRT2), "the bottom of a hollow rests on what is below it, and its ceiling does not");
 /** Two walls, 6 mm apart along x, that hold a beam between them. Its underside is a ridge at a height of 4 mm, with a slope of `rise` */
 function ridge(rise: number): Triangles {
   const side = 4 + 4 * rise, top = side + 2, beam = [[4, 4], [8, side], [8, top], [0, top], [0, side]], end = [[0, 0], [8, 0], [8, side], [8, top], [0, top], [0, side]];
@@ -144,8 +149,26 @@ function ridge(rise: number): Triangles {
   const whole = [1, 2, 3, 4].map((i) => [end[0], end[i], end[i + 1]]);
   return Float64Array.from([...tube(end, 0, 2), ...tube(beam, 2, 8), ...tube(end, 8, 10), ...cap(0, whole, true), ...cap(2, open, false), ...cap(8, open, true), ...cap(10, whole, false)].flat());
 }
+const small = (mesh: Triangles) => mesh.map((x) => x / 2);
+say(alone("blunt", small(ridge(0.5))) === "an edge 2 mm above the bed, 3 mm long", "a blunt edge between two walls is found");
+say(only("bridge", small(ridge(0)), "patch", 2, 5), "a flat bridge between two walls is found");
+/** A post with a flat ledge on one side that reaches out by so much */
+function ledge(reach: number): Triangles {
+  const outline = [[2, 4], [2 + reach, 4], [2 + reach, 8], [0, 8], [0, 0], [2, 0]], at = (i: number, y: number): Vec => [outline[i % 6][0], y, outline[i % 6][1]];
+  const ends = [1, 2, 3, 4].flatMap((i) => [at(0, 0), at(i, 0), at(i + 1, 0), at(0, 6), at(i + 1, 6), at(i, 6)]);
+  return Float64Array.from([...ends, ...outline.flatMap((_, i) => [at(i, 0), at(i, 6), at(i + 1, 6), at(i, 0), at(i + 1, 6), at(i + 1, 0)])].flat());
+}
+say(alone("narrow", ledge(1)) === "none" && only("wide", ledge(1.5), "patch", 4, Math.hypot(1.5, 6)), "a ledge may reach out 1 mm");
+/** A ring with a sharp lower edge of 48 straight pieces, 6 mm from the middle and 4 mm above the bed */
+const hoop = Float64Array.from(Array.from({ length: 48 }, (_, i) => {
+  const [a, b] = [i, (i + 1) % 48].map((k) => ([[6, 4], [8, 9], [4, 9]] as const).map(([r, z]): Vec => [20 + r * Math.cos((k * Math.PI) / 24), r * Math.sin((k * Math.PI) / 24), z]));
+  return [0, 1, 2].flatMap((k) => { const l = (k + 1) % 3; return [a[k], b[l], a[l], a[k], b[k], b[l]]; });
+}).flat(2));
+say(solidOf(hoop).openEdges === 0 && only("hoop", all(post, hoop), "edge", 4, 96 * 6 * Math.sin(Math.PI / 48)), "a bent edge counts with its whole length");
 say(solidOf(ridge(1)).openEdges === 0 && alone("ridge", ridge(1)) === "an edge 4 mm above the bed, 6 mm long", "an edge that hangs between two walls is found");
 const allows = (count: number, length: number) => failures(target(["part"], [starts("part", [{ what: "edge", count, height: [3.9, 4.1], length }], "")]), `${folder}ridge.stl`);
+const named = target(["part"], [starts("part", [{ what: "edge", count: 1, height: [3.9, 4.1], length: 7 }], "")]);
+say(check(named, readDelivery(named, `${folder}ridge.stl`)).find((r) => r.id === "starts: part")!.measured === "allowed: an edge 4 mm above the bed, 6 mm long", "an allowed place is still told with its height and length");
 say(allows(1, 6.1) === "" && allows(1, 5.9) === "starts: part" && allows(0, 6.1) === "starts: part", "only as many edges as are allowed may start in the air, and none that is longer");
 writeStl(`${folder}ridge.stl`, rimmed(ridge(1)));
 say(allows(1, 6.1) === "" && allows(0, 6.1) === "starts: part", "slivers beside an edge do not hide it");

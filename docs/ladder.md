@@ -34,7 +34,9 @@ five times finer and looks for thin places at thirteen times as many points.
 
 A part prints without supports if nothing hangs more than 50° from upright, apart from
 short bridges and arches, ledges up to 1 mm wide and what lies just above the bed. No layer may start in
-the air, not even with a small edge or point, unless a fact names the place.
+the air, not even with a small edge or point, unless a fact names the place. That includes edges longer
+than 2 mm that hang between two ends, and flat undersides that are somewhere more than 1 mm away from
+what holds them.
 
 Every part has to pass three more facts:
 
@@ -142,7 +144,7 @@ An angle bracket for a small shelf with a triangular brace in the corner. Two sc
 | line: shelf screw holes | part from 45, -25, 3 to 45, 25, 3: 5.25 material, 5.5 air, 18.5 material, 5.5 air, 5.25 material, after 5 of air, within 0.1 | The curve becomes flat pieces up to 0.05 mm inside or outside the true circle on each side, so 0.1 mm covers both sides. |
 | line: wall screw holes | part from 3, -25, 55 to 3, 25, 55: 5.25 material, 5.5 air, 18.5 material, 5.5 air, 5.25 material, after 5 of air, within 0.1 | The curve becomes flat pieces up to 0.05 mm inside or outside the true circle on each side, so 0.1 mm covers both sides. |
 | overhang: part | at most 60 mm² of part hangs more than 50° from upright | The tops of the sideways holes are short arches that print without support. Nothing else hangs. |
-| starts: part | no layer of part starts in the air | Every layer needs something below it. A place that starts in the air can be too small for the overhang to notice, and still fails. |
+| starts: part | no layer of part starts in the air | Every layer needs something below it. A place that starts in the air can be too small for the overhang to notice, and still fails. Undersides that lean by less than 10° may reach 1 mm beyond the layer below. |
 
 </details>
 
@@ -194,7 +196,7 @@ An open tray for screws and small parts, divided into six equal compartments. Th
 | line: divider height at 19.6, -20 | part from 19.6, -20, -5 to 19.6, -20, 35: 24 material, after 5 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
 | line: divider height at 19.6, 20 | part from 19.6, 20, -5 to 19.6, 20, 35: 24 material, after 5 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
 | overhang: part | at most 1 mm² of part hangs more than 50° from upright | Walls stand upright on a flat floor, so nothing hangs. 1 mm² covers slivers in the mesh. |
-| starts: part | no layer of part starts in the air | Every layer needs something below it. A place that starts in the air can be too small for the overhang to notice, and still fails. |
+| starts: part | no layer of part starts in the air | Every layer needs something below it. A place that starts in the air can be too small for the overhang to notice, and still fails. Undersides that lean by less than 10° may reach 1 mm beyond the layer below. |
 
 </details>
 
@@ -249,7 +251,7 @@ An open box for a circuit board. The board sits on four posts with screw holes. 
 | line: slot width at x = -42.7 | part from -42.7, -35, 16 to -42.7, 35, 16: 23 material, 14 air, 23 material, after 5 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
 | line: slot height | part from -43.75, 0, -5 to -43.75, 0, 40: 12 material, 8 air, 15 material, after 5 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
 | overhang: part | at most 80 mm² of part hangs more than 50° from upright | The flat top of the slot is 35 mm² and the arch of the cable hole 22 mm². Both are bridges that print without support. |
-| starts: part | no layer of part starts in the air | Every layer needs something below it. A place that starts in the air can be too small for the overhang to notice, and still fails. |
+| starts: part | only these layers of part start in the air: 1 patch, 19.9 to 20.1 mm above the bed and at most 14.5 mm long, 1 patch, 26 to 26.3 mm above the bed and at most 4.5 mm long | The flat top of the slot is a bridge 14 mm long that the wall holds at both ends. The round top of the cable hole may close with a flat piece up to 4 mm long. |
 
 </details>
 
@@ -292,7 +294,7 @@ A saddle that holds a 25 mm pipe on a flat wall: a U-shaped strap that goes over
 | points: room around the pipe | part: material at (-12.9, 5, 0.2) (12.9, 5, 0.2) (-12.9, 5, 4) (12.9, 5, 4) (-12.9, 5, 8) (12.9, 5, 8) (-12.9, 5, 12) (12.9, 5, 12) (12.46, 5, 16.089) (9.122, 5, 21.872) (3.339, 5, 25.21) (-3.339, 5, 25.21) and 2 more like them, air at (-12.65, 5, 0.2) (12.65, 5, 0.2) (-12.65, 5, 4) (12.65, 5, 4) (-12.65, 5, 8) (12.65, 5, 8) (-12.65, 5, 12) (12.65, 5, 12) (12.219, 5, 16.024) (10.955, 5, 19.075) (8.945, 5, 21.695) (6.325, 5, 23.705) and 7 more like them | The pipe has a 12.5 mm radius and the opening 12.75 mm. The points lie 0.1 mm inside the edge and 0.15 mm outside it, and flat pieces cost 0.05 mm. |
 | points: strap | part: material at (-14.75, 5, 6) (14.75, 5, 6) (-14.75, 5, 9) (14.75, 5, 9) (-14.75, 5, 12) (14.75, 5, 12) (12.774, 5, 20.125) (7.375, 5, 25.524) (0, 5, 27.5) (-7.375, 5, 25.524) (-12.774, 5, 20.125), air at (-12.55, 5, 6) (12.55, 5, 6) (-12.55, 5, 9) (12.55, 5, 9) (-12.55, 5, 12) (12.55, 5, 12) (10.869, 5, 19.025) (6.275, 5, 23.619) (0, 5, 25.3) (-6.275, 5, 23.619) (-10.869, 5, 19.025) (-16.95, 5, 6) and 10 more like them | The points lie in the middle of the strap and 0.2 mm outside it on both sides, more than flat pieces cost. |
 | overhang: part | at most 40 mm² of part hangs more than 50° from upright | Printed on its side, only the tops of the two screw holes hang, 14 mm² each. They are short arches. |
-| starts: part | no layer of part starts in the air | Every layer needs something below it. A place that starts in the air can be too small for the overhang to notice, and still fails. |
+| starts: part | no layer of part starts in the air | Every layer needs something below it. A place that starts in the air can be too small for the overhang to notice, and still fails. Undersides that lean by less than 10° may reach 1 mm beyond the layer below. |
 
 </details>
 
@@ -336,7 +338,7 @@ A round hub on a flange, with a hole for an M8 bolt through the middle, a six-si
 | holes: bolt hole | part: round holes along z at (0, 0, 0.2) (0, 0, 1) (0, 0, 18) (0, 0, 19), with only air 4.05 mm and only material 4.35 mm from the middle | The circles lie 0.15 mm on either side of the edge. Flat pieces cost up to 0.05 mm of that, so the edge is within 0.2 mm of its place all around. |
 | holes: screw holes | part: round holes along z at (16, 0, 0.2) (8, 13.856, 0.2) (-8, 13.856, 0.2) (-16, 0, 0.2) (-8, -13.856, 0.2) (8, -13.856, 0.2) (16, 0, 3) (8, 13.856, 3) (-8, 13.856, 3) (-16, 0, 3) (-8, -13.856, 3) (8, -13.856, 3) and 6 more like them, with only air 1.55 mm and only material 1.85 mm from the middle | The circles lie 0.15 mm on either side of the edge. Flat pieces cost up to 0.05 mm of that, so the edge is within 0.2 mm of its place all around. |
 | overhang: part | at most 1 mm² of part hangs more than 50° from upright | Every wall is upright and the pocket opens upward. 1 mm² covers slivers in the mesh. |
-| starts: part | no layer of part starts in the air | Every layer needs something below it. A place that starts in the air can be too small for the overhang to notice, and still fails. |
+| starts: part | no layer of part starts in the air | Every layer needs something below it. A place that starts in the air can be too small for the overhang to notice, and still fails. Undersides that lean by less than 10° may reach 1 mm beyond the layer below. |
 
 </details>
 
@@ -386,8 +388,8 @@ A small box with rounded corners and a lid that presses on by hand. The lid lies
 | blocked: lid stays in place | box and lid stop each other: 0.5 mm along x, 0.5 mm against x, 0.5 mm along y, 0.5 mm against y, 0.2 mm down | The gap is 0.2 mm, so 0.5 mm sideways always meets the wall. The closed lid rests on the box, so 0.2 mm down does too. |
 | overhang: box | at most 1 mm² of box hangs more than 50° from upright | Walls stand upright. 1 mm² covers slivers in the mesh. |
 | overhang: lid | at most 1 mm² of lid hangs more than 50° from upright | The lid prints on its flat top, with the rim standing up. 1 mm² covers slivers in the mesh. |
-| starts: box | no layer of box starts in the air | Every layer needs something below it. A place that starts in the air can be too small for the overhang to notice, and still fails. |
-| starts: lid | no layer of lid starts in the air | Every layer needs something below it. A place that starts in the air can be too small for the overhang to notice, and still fails. |
+| starts: box | no layer of box starts in the air | Every layer needs something below it. A place that starts in the air can be too small for the overhang to notice, and still fails. Undersides that lean by less than 10° may reach 1 mm beyond the layer below. |
+| starts: lid | no layer of lid starts in the air | Every layer needs something below it. A place that starts in the air can be too small for the overhang to notice, and still fails. Undersides that lean by less than 10° may reach 1 mm beyond the layer below. |
 
 </details>
 
@@ -448,7 +450,7 @@ The lower half of a housing that is pleasant to hold: rounded upright corners, a
 | points: roundings | part: material at (48.5, 0, 1.5) (46, 28, 15), air at (49.5, 0, 0.5) (0, 31.5, 0.5) (48.5, 30.5, 15) | Each point is at least 0.3 mm from the true surface, more than flat pieces cost. |
 | wall: part | no wall of part is thinner than 1.9 mm | The walls are 2 mm. Flat pieces may cost 0.05 mm on each side. |
 | overhang: part | at most 800 mm² of part hangs more than 60° from upright | The rounding on the bed hangs more than 60° from upright over the last 30° of its curve, 2.1 mm long, around 290 mm of edge. That is 610 mm², all within 0.6 mm of the bed, so it prints. Coarse flat pieces may each cover 18° and add up to 9° of the curve. No other face may hang. |
-| starts: part | no layer of part starts in the air | Every layer needs something below it. A place that starts in the air can be too small for the overhang to notice, and still fails. |
+| starts: part | no layer of part starts in the air | Every layer needs something below it. A place that starts in the air can be too small for the overhang to notice, and still fails. Undersides that lean by less than 10° may reach 1 mm beyond the layer below. |
 | bed: part | at least 4500 mm² of part on the bed | The flat underside inside the rounding is 92 x 56 mm less the slots, about 4,640 mm². |
 
 </details>
@@ -488,7 +490,7 @@ A tag to hang on a storage box. It says BOX 8 in bold raised letters without ser
 | points: rounded corners | part: material at (33.5, 10.5, 1.5) (33.5, -10.5, 1.5) (-33.5, 10.5, 1.5) (-33.5, -10.5, 1.5), air at (34.3, 11.3, 1.5) (34.3, -11.3, 1.5) (-34.3, 11.3, 1.5) (-34.3, -11.3, 1.5) | The points lie 0.5 mm on either side of the rounding, more than flat pieces cost. |
 | points: text stays in its place | part: air at (-25, 0, 3.6) (33, 0, 3.6) (0, 8, 3.6) (0, -8, 3.6) | The points lie just outside the area given for the text. |
 | overhang: part | at most 1 mm² of part hangs more than 50° from upright | Everything rises straight up from the bed. 1 mm² covers slivers in the mesh. |
-| starts: part | no layer of part starts in the air | Every layer needs something below it. A place that starts in the air can be too small for the overhang to notice, and still fails. |
+| starts: part | no layer of part starts in the air | Every layer needs something below it. A place that starts in the air can be too small for the overhang to notice, and still fails. Undersides that lean by less than 10° may reach 1 mm beyond the layer below. |
 
 </details>
 
@@ -543,7 +545,7 @@ A round grille for a fan with a honeycomb of six-sided holes and a solid edge ar
 | holes: holes | part: round holes along z at (-28.8, 0, 0.2) (-24, 8.314, 0.2) (-19.2, 16.628, 0.2) (-14.4, 24.942, 0.2) (-24, -8.314, 0.2) (-19.2, 0, 0.2) (-14.4, 8.314, 0.2) (-9.6, 16.628, 0.2) (-4.8, 24.942, 0.2) (-19.2, -16.628, 0.2) (-14.4, -8.314, 0.2) (-9.6, 0, 0.2) and 99 more like them, with only air 3.85 mm and only material 4.8 mm from the middle | A circle just inside the flat sides has to be open. A circle outside the corners, which lie 4.62 mm from the middle, has to be solid. |
 | wall: part | no wall of part is thinner than 1.55 mm | The bars are 1.6 mm thick with flat sides, so 0.05 mm is enough for rounding. |
 | overhang: part | at most 1 mm² of part hangs more than 50° from upright | Everything rises straight up from the bed. 1 mm² covers slivers in the mesh. |
-| starts: part | no layer of part starts in the air | Every layer needs something below it. A place that starts in the air can be too small for the overhang to notice, and still fails. |
+| starts: part | no layer of part starts in the air | Every layer needs something below it. A place that starts in the air can be too small for the overhang to notice, and still fails. Undersides that lean by less than 10° may reach 1 mm beyond the layer below. |
 
 </details>
 
@@ -598,7 +600,7 @@ A turning knob for a shaft with one flat side. It has twelve shallow grooves aro
 | points: round grooves | part: material at (15.863, 2.1, 5) (15.3, 0, 5) (15.863, -2.1, 5) (12.687, 9.75, 5) (13.25, 7.65, 5) (14.787, 6.113, 5) (6.113, 14.787, 5) (7.65, 13.25, 5) (9.75, 12.687, 5) (-2.1, 15.863, 5) (0, 15.3, 5) (2.1, 15.863, 5) and 24 more like them, air at (16.209, 1.9, 5) (15.7, 0, 5) (16.209, -1.9, 5) (13.087, 9.75, 5) (13.597, 7.85, 5) (14.987, 6.459, 5) (6.459, 14.987, 5) (7.85, 13.597, 5) (9.75, 13.087, 5) (-1.9, 16.209, 5) (0, 15.7, 5) (1.9, 16.209, 5) and 24 more like them | The points lie 0.2 mm on either side of each groove, more than flat pieces cost. |
 | points: evenly spaced grooves | part: material at (16.904, 4.529, 5) (12.374, 12.374, 5) (4.529, 16.904, 5) (-4.529, 16.904, 5) (-12.374, 12.374, 5) (-16.904, 4.529, 5) (-16.904, -4.529, 5) (-12.374, -12.374, 5) (-4.529, -16.904, 5) (4.529, -16.904, 5) (12.374, -12.374, 5) (16.904, -4.529, 5), air at (16, 0, 5) (13.856, 8, 5) (8, 13.856, 5) (0, 16, 5) (-8, 13.856, 5) (-13.856, 8, 5) (-16, 0, 5) (-13.856, -8, 5) (-8, -13.856, 5) (0, -16, 5) (8, -13.856, 5) (13.856, -8, 5) | The points lie 0.5 mm from the true surface, more than flat pieces cost. |
 | overhang: part | at most 32 mm² of part hangs more than 50° from upright | Only the ceiling of the shaft hole hangs, 26 mm². It is a 6 mm bridge. |
-| starts: part | no layer of part starts in the air | Every layer needs something below it. A place that starts in the air can be too small for the overhang to notice, and still fails. |
+| starts: part | only these layers of part start in the air: 1 patch, 9.9 to 10.1 mm above the bed and at most 6.4 mm long | The ceiling of the shaft hole is a bridge 6 mm long that is held all around. |
 
 </details>
 
@@ -665,7 +667,7 @@ A straight connector that joins a wide hose to a narrow one. Each end has three 
 | holes: narrow bore | part: round holes along z at (0, 0, 33.2) (0, 0, 38) (0, 0, 54) (0, 0, 55.8), with only air 4.35 mm and only material 4.65 mm from the middle | The circles lie 0.15 mm on either side of the edge. Flat pieces cost up to 0.05 mm of that, so the edge is within 0.2 mm of its place all around. |
 | wall: part | no wall of part is thinner than 1.9 mm | The wall is 2 mm at the thin end of each barb, and 2.06 mm where the bore narrows. Flat pieces may cost 0.05 mm on each side. |
 | overhang: part | at most 100 mm² of part hangs more than 50° from upright | The two upper barbs start with a flat ledge 1 mm wide, 44 mm² each. That is a little more than two lines of plastic, which may sag a little but hold without support. |
-| starts: part | no layer of part starts in the air | Every layer needs something below it. A place that starts in the air can be too small for the overhang to notice, and still fails. |
+| starts: part | no layer of part starts in the air | Every layer needs something below it. A place that starts in the air can be too small for the overhang to notice, and still fails. Undersides that lean by less than 10° may reach 1 mm beyond the layer below. |
 
 </details>
 
@@ -721,7 +723,7 @@ The request leaves the start of the thread open, so the checker first turns the 
 | free: lid unscrews | at least 0.25 mm between jar and lid all the way | The same room as in the closed lid, over three and a half turns. That is more than the thread is long, so the lid ends up free. |
 | blocked: lid holds | jar and lid stop each other: 2 mm straight up, 1 mm down, a turn to the right | The ridges have at most 0.6 mm of play along the axis, so 2 mm without turning must meet the thread. The rim stops the lid after 0.4 mm. |
 | overhang: jar | at most 900 mm² of jar hangs more than 50° from upright | The lower side of the ridge leans 59° from upright, 1.75 mm wide over 420 mm of thread, which is 740 mm². It is one line of plastic wide and prints well. The step to the neck faces up. |
-| starts: jar | no layer of jar starts in the air | Every layer needs something below it. A place that starts in the air can be too small for the overhang to notice, and still fails. |
+| starts: jar | no layer of jar starts in the air | Every layer needs something below it. A place that starts in the air can be too small for the overhang to notice, and still fails. Undersides that lean by less than 10° may reach 1 mm beyond the layer below. |
 
 </details>
 
@@ -778,7 +780,7 @@ A frame with two slots, and a cover with two springy arms that click through the
 | gap: cover in frame | 0.12 to 0.3 mm between frame and cover | The drawn gap is 0.2 mm above and below the frame and 0.3 mm around the arms. Below 0.12 mm the parts stick, above 0.3 mm the cover rattles. |
 | blocked: cover holds | frame and cover stop each other: 1 mm up, 1 mm down, 1 mm along x, 1 mm against x, 1 mm along y, 1 mm against y | No gap in the request is wider than 0.3 mm, so 1 mm always meets the frame. The hooks reach 1.2 mm under it. |
 | overhang: cover | at most 28 mm² of cover hangs more than 50° from upright | The cover prints on its flat top. The two hooks then hang over by 1.5 x 8 mm each, 24 mm² together, which is short enough to print. |
-| starts: cover | no layer of cover starts in the air | Every layer needs something below it. A place that starts in the air can be too small for the overhang to notice, and still fails. |
+| starts: cover | only these layers of cover start in the air: 2 patches, 11.3 to 11.5 mm above the bed and at most 8.3 mm long | Each hook starts with a flat ledge that the arm holds along its whole width of 8 mm. It reaches out 1.5 mm, which is short enough to print. |
 | thin: cover | at most 9% of the surface of cover has less than 1.9 mm behind it | The arms are 2 mm thick, and only the slanted hook tips are thinner. Those are 3% of the surface. |
 
 </details>
@@ -822,7 +824,7 @@ A light cover for a machine that is stiff although its walls are thin. The sides
 | line: rib along the length | part from 12, -45, 26 to 12, 45, 26: 2 material, 32.325 air, 1.6 material, 32.325 air, 2 material, after 9.875 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
 | thin: part | at most 1.5% of the surface of part has less than 1.5 mm behind it | The thinnest parts are the ribs at 1.6 mm. 1.5% covers the lowest 0.4 mm of the walls, where straight through a slanted wall means out at the bottom. |
 | overhang: part | at most 1 mm² of part hangs more than 50° from upright | Upside down, the walls lean outward by 11° only. 1 mm² covers slivers in the mesh. |
-| starts: part | no layer of part starts in the air | Every layer needs something below it. A place that starts in the air can be too small for the overhang to notice, and still fails. |
+| starts: part | no layer of part starts in the air | Every layer needs something below it. A place that starts in the air can be too small for the overhang to notice, and still fails. Undersides that lean by less than 10° may reach 1 mm beyond the layer below. |
 | bed: part | at least 7200 mm² of part on the bed | The top is 108 x 68 mm, 7,344 mm². |
 
 </details>
@@ -887,8 +889,8 @@ A door hinge made of two leaves and a pin that slides in from one end. Each leaf
 | blocked: barrels hold the right leaf | left and right stop each other: 1 mm along y, 1 mm against y | The barrel sections are 0.5 mm apart, so 1 mm must meet. |
 | overhang: left | at most 330 mm² of left hangs more than 50° from upright | The lower quarter of the barrels lies on the bed or next to it, and the tops of the bores are arches 3.5 mm wide. Together that is 290 mm². |
 | overhang: right | at most 330 mm² of right hangs more than 50° from upright | The lower quarter of the barrels lies on the bed or next to it, and the tops of the bores are arches 3.5 mm wide. Together that is 290 mm². |
-| starts: left | no layer of left starts in the air | Every layer needs something below it. A place that starts in the air can be too small for the overhang to notice, and still fails. |
-| starts: right | no layer of right starts in the air | Every layer needs something below it. A place that starts in the air can be too small for the overhang to notice, and still fails. |
+| starts: left | no layer of left starts in the air | Every layer needs something below it. A place that starts in the air can be too small for the overhang to notice, and still fails. Undersides that lean by less than 10° may reach 1 mm beyond the layer below. |
+| starts: right | no layer of right starts in the air | Every layer needs something below it. A place that starts in the air can be too small for the overhang to notice, and still fails. Undersides that lean by less than 10° may reach 1 mm beyond the layer below. |
 
 </details>
 
@@ -981,8 +983,8 @@ The request leaves the direction of the teeth open, so the checker first turns t
 | blocked: large gear cannot turn alone | small and large stop each other: 4° to the left, 4° to the right | The play is 0.6°, and one tooth takes 12°. |
 | overhang: small | at most 1 mm² of small hangs more than 50° from upright | Everything rises straight up from the bed. 1 mm² covers slivers in the mesh. |
 | overhang: large | at most 1 mm² of large hangs more than 50° from upright | Everything rises straight up from the bed. 1 mm² covers slivers in the mesh. |
-| starts: small | no layer of small starts in the air | Every layer needs something below it. A place that starts in the air can be too small for the overhang to notice, and still fails. |
-| starts: large | no layer of large starts in the air | Every layer needs something below it. A place that starts in the air can be too small for the overhang to notice, and still fails. |
+| starts: small | no layer of small starts in the air | Every layer needs something below it. A place that starts in the air can be too small for the overhang to notice, and still fails. Undersides that lean by less than 10° may reach 1 mm beyond the layer below. |
+| starts: large | no layer of large starts in the air | Every layer needs something below it. A place that starts in the air can be too small for the overhang to notice, and still fails. Undersides that lean by less than 10° may reach 1 mm beyond the layer below. |
 
 </details>
 
@@ -1021,7 +1023,7 @@ A large flat grille for an air vent, with round holes in staggered rows all over
 | holes: screw holes | part: round holes along z at (-112, -112, 0.2) (112, -112, 0.2) (-112, 112, 0.2) (112, 112, 0.2) (-112, -112, 1.5) (112, -112, 1.5) (-112, 112, 1.5) (112, 112, 1.5) (-112, -112, 2.8) (112, -112, 2.8) (-112, 112, 2.8) (112, 112, 2.8), with only air 2.1 mm and only material 2.4 mm from the middle | The circles lie 0.15 mm on either side of the edge. Flat pieces cost up to 0.05 mm of that, so the edge is within 0.2 mm of its place all around. |
 | points: rounded corners | part: material at (119.5, 112.5, 1.5) (117, 117, 1.5) (112.5, 119.5, 1.5) (-112.5, 119.5, 1.5) (-117, 117, 1.5) (-119.5, 112.5, 1.5) (-119.5, -112.5, 1.5) (-117, -117, 1.5) (-112.5, -119.5, 1.5) (112.5, -119.5, 1.5) (117, -117, 1.5) (119.5, -112.5, 1.5), air at (119.8, 112.6, 1.5) (117.2, 117.2, 1.5) (112.6, 119.8, 1.5) (-112.6, 119.8, 1.5) (-117.2, 117.2, 1.5) (-119.8, 112.6, 1.5) (-119.8, -112.6, 1.5) (-117.2, -117.2, 1.5) (-112.6, -119.8, 1.5) (112.6, -119.8, 1.5) (117.2, -117.2, 1.5) (119.8, -112.6, 1.5) | The circles lie 0.15 mm on either side of the rounding, more than flat pieces cost. |
 | overhang: part | at most 1 mm² of part hangs more than 50° from upright | Everything rises straight up from the bed. 1 mm² covers slivers in the mesh. |
-| starts: part | no layer of part starts in the air | Every layer needs something below it. A place that starts in the air can be too small for the overhang to notice, and still fails. |
+| starts: part | no layer of part starts in the air | Every layer needs something below it. A place that starts in the air can be too small for the overhang to notice, and still fails. Undersides that lean by less than 10° may reach 1 mm beyond the layer below. |
 
 </details>
 
@@ -1071,7 +1073,7 @@ A hinge that comes off the printer ready to use, with nothing to assemble: two p
 | free: folding | at least 0.25 mm between left and right all the way | The joint is round, so its room stays the same through the whole turn. |
 | blocked: stays together | left and right stop each other: 1.5 mm along x, 1.5 mm against x, 1.5 mm up, 1.5 mm down, 1.5 mm along y, 1.5 mm against y | The cones have 0.5 mm of room in every direction, so 1.5 mm must meet them. |
 | overhang: part | at most 180 mm² of part hangs more than 50° from upright | The cones and their hollows lean 45°. Only the lowest 3.5 mm of the round barrels hang further, 0.8 mm above the bed at most, over 38 mm of barrel. That is 133 mm², and coarse flat pieces may each cover 16° of the round. |
-| starts: part | no layer of part starts in the air | Every layer needs something below it. A place that starts in the air can be too small for the overhang to notice, and still fails. |
+| starts: part | no layer of part starts in the air | Every layer needs something below it. A place that starts in the air can be too small for the overhang to notice, and still fails. Undersides that lean by less than 10° may reach 1 mm beyond the layer below. |
 
 </details>
 
@@ -1114,7 +1116,7 @@ An air duct that connects a wide rectangular outlet to a round hose. It changes 
 | points: no bulges | part: air at (-39, 0, 45) (49, 0, 45) (10, 30, 45) (10, -30, 45) | The points lie at least 4 mm outside the outline halfway up. |
 | thin: part | at most 2% of the surface of part has less than 1.5 mm behind it | The wall is 2 mm. 1.5 mm allows for a wall measured level instead of straight through, and 2% covers the rims. |
 | overhang: part | at most 5 mm² of part hangs more than 50° from upright | The steepest side leans by about 30°. 5 mm² covers slivers in the mesh. |
-| starts: part | no layer of part starts in the air | Every layer needs something below it. A place that starts in the air can be too small for the overhang to notice, and still fails. |
+| starts: part | no layer of part starts in the air | Every layer needs something below it. A place that starts in the air can be too small for the overhang to notice, and still fails. Undersides that lean by less than 10° may reach 1 mm beyond the layer below. |
 
 </details>
 
@@ -1238,7 +1240,7 @@ A stiff and light panel: two thin skins held apart by a lattice of slanted round
 | line: skins at 42, 36 | part from 42, 36, -5 to 42, 36, 25: 2 material, 16 air, 2 material, after 5 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
 | points: struts and gaps | part: material at (6, 6, 10) (42, 42, 10) (9, 9, 14) (27, 33, 6), air at (12, 12, 10) (6, 12, 6) (24, 18, 14) (30, 24, 10) | The points lie on middle lines of struts, or at least 2 mm from the next strut. |
 | overhang: part | at most 2300 mm² of part hangs more than 50° from upright | The struts lean 47° from upright. The upper skin starts as bridges of at most 12 mm from strut to strut, 2,304 mm² less the struts. |
-| starts: part | no layer of part starts in the air | Every layer needs something below it. A place that starts in the air can be too small for the overhang to notice, and still fails. |
+| starts: part | only these layers of part start in the air: 1 patch, 17.9 to 18.1 mm above the bed and at most 68 mm long | The upper skin starts all at once, as bridges of at most 12 mm from strut to strut. |
 
 </details>
 
@@ -1293,8 +1295,8 @@ A wrist rest as long as my keyboard. It does not fit on the printer, so it comes
 | overhang: left | at most 1 mm² of left hangs more than 50° from upright | Everything rises straight up or leans inward. 1 mm² covers slivers in the mesh. |
 | overhang: right | at most 1 mm² of right hangs more than 50° from upright | Everything rises straight up or leans inward. 1 mm² covers slivers in the mesh. |
 | bed: left | at least 15000 mm² of left on the bed | The whole underside lies flat, 15,400 mm² and more. |
-| starts: left | no layer of left starts in the air | Every layer needs something below it. A place that starts in the air can be too small for the overhang to notice, and still fails. |
-| starts: right | no layer of right starts in the air | Every layer needs something below it. A place that starts in the air can be too small for the overhang to notice, and still fails. |
+| starts: left | no layer of left starts in the air | Every layer needs something below it. A place that starts in the air can be too small for the overhang to notice, and still fails. Undersides that lean by less than 10° may reach 1 mm beyond the layer below. |
+| starts: right | no layer of right starts in the air | Every layer needs something below it. A place that starts in the air can be too small for the overhang to notice, and still fails. Undersides that lean by less than 10° may reach 1 mm beyond the layer below. |
 
 </details>
 
@@ -1358,7 +1360,7 @@ A planetary gear set to play with and to use as a reducer: a sun gear, three pla
 | blocked: sun cannot fall out | sun and planet1 stop each other: 2 mm up, 2 mm down | The teeth lean 18°, so 2 mm along the axis takes 0.65 mm sideways, and there is less than half of that. |
 | blocked: ring drives back | planet1 and ring stop each other: 4° alone | One tooth of the ring takes 7.5° and the play is 1°. |
 | overhang: part | at most 5 mm² of part hangs more than 50° from upright | The teeth lean 18° from upright at most. 5 mm² covers slivers in the mesh. |
-| starts: part | no layer of part starts in the air | Every layer needs something below it. A place that starts in the air can be too small for the overhang to notice, and still fails. |
+| starts: part | no layer of part starts in the air | Every layer needs something below it. A place that starts in the air can be too small for the overhang to notice, and still fails. Undersides that lean by less than 10° may reach 1 mm beyond the layer below. |
 
 </details>
 
@@ -1403,7 +1405,7 @@ A fan wheel for a small blower: a round plate with a hub, and seven thin blades 
 | line: plate thickness | part from 34, 0, -5 to 34, 0, 30: 3 material, after 5 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
 | thin: part | at most 3% of the surface of part has less than 1.25 mm behind it | The blades are 2 mm thick measured level, and 1.34 mm straight through at the outer end, where they lean 48°. 3% covers their edges. |
 | overhang: part | at most 30 mm² of part hangs more than 50° from upright | At its outer end a blade leans 48° from upright, and less further in. 30 mm² covers coarse flat pieces that lean more than the true surface. |
-| starts: part | no layer of part starts in the air | Every layer needs something below it. A place that starts in the air can be too small for the overhang to notice, and still fails. |
+| starts: part | no layer of part starts in the air | Every layer needs something below it. A place that starts in the air can be too small for the overhang to notice, and still fails. Undersides that lean by less than 10° may reach 1 mm beyond the layer below. |
 | bed: part | at least 3700 mm² of part on the bed | The plate lies flat, 3,829 mm². |
 
 </details>
@@ -1528,7 +1530,7 @@ The request leaves the start of the thread open, so the checker first turns the 
 | blocked: thread holds the ring | base and ring stop each other: 2 mm up | The ridges have 0.75 mm of play along the axis. |
 | blocked: ring clamps the ball | ring and ball stop each other: a quarter turn to the right | A quarter turn lowers the ring by 0.75 mm, and 0.38 mm is enough to touch the ball. |
 | overhang: ring | at most 420 mm² of ring hangs more than 50° from upright | Upside down, the hollow of the ring opens upward. Only the lower side of its ridge hangs over, 1.4 mm wide over 280 mm of thread. |
-| starts: ring | no layer of ring starts in the air | Every layer needs something below it. A place that starts in the air can be too small for the overhang to notice, and still fails. |
+| starts: ring | no layer of ring starts in the air | Every layer needs something below it. A place that starts in the air can be too small for the overhang to notice, and still fails. Undersides that lean by less than 10° may reach 1 mm beyond the layer below. |
 
 </details>
 
@@ -1582,7 +1584,7 @@ A block that carries two separate flows of water past each other. One comes in a
 | wall: part | no wall of part is thinner than 2.4 mm, from -40, -30, 0 to 0, 30, 30 | The flows are 2.5 mm apart where they cross, and flat pieces may cost 0.05 mm on each side. The space ends before the branches part, since the wedge between them belongs to one flow. |
 | thin: part | at most 0.4% of the surface of part has less than 2.2 mm behind it | The thinnest places are 2.5 mm above and below the arch. 0.4% covers the sharp wedge where the branches part. |
 | overhang: part | at most 1700 mm² of part hangs more than 50° from upright | The ceilings of the lying round channels hang more than 50° from upright over 7 mm of their 31 mm around. That is 190 mm of channel and prints as a small arch. |
-| starts: part | no layer of part starts in the air | Every layer needs something below it. A place that starts in the air can be too small for the overhang to notice, and still fails. |
+| starts: part | only these layers of part start in the air: 1 edge, 14.2 to 14.7 mm above the bed and at most 6.5 mm long, 4 patches, 14.7 to 15.1 mm above the bed and at most 25 mm long, 1 patch, 27.2 to 27.6 mm above the bed and at most 7 mm long | The ceilings of round channels 10 mm across close with a bridge up to 3 mm wide, and coarse flat pieces make it wider. Where the branches part, the wall between them starts as an edge over the wider channel, held by the ceiling at both ends. |
 
 </details>
 
@@ -1667,7 +1669,7 @@ A small working model that turns a rotation into a back-and-forth movement: a ba
 | blocked: rod moves the slider | rod and slider stop each other: 1 mm along x | The pin has 0.2 mm of room in the rod. |
 | overhang: base | at most 5 mm² of base hangs more than 50° from upright | The rails close in at 45°. 5 mm² covers slivers in the mesh. |
 | overhang: slider | at most 5 mm² of slider hangs more than 50° from upright | Everything rises straight up or leans inward. 5 mm² covers slivers in the mesh. |
-| starts: base | no layer of base starts in the air | Every layer needs something below it. A place that starts in the air can be too small for the overhang to notice, and still fails. |
-| starts: slider | no layer of slider starts in the air | Every layer needs something below it. A place that starts in the air can be too small for the overhang to notice, and still fails. |
+| starts: base | no layer of base starts in the air | Every layer needs something below it. A place that starts in the air can be too small for the overhang to notice, and still fails. Undersides that lean by less than 10° may reach 1 mm beyond the layer below. |
+| starts: slider | no layer of slider starts in the air | Every layer needs something below it. A place that starts in the air can be too small for the overhang to notice, and still fails. Undersides that lean by less than 10° may reach 1 mm beyond the layer below. |
 
 </details>

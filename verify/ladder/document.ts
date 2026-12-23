@@ -93,7 +93,9 @@ five times finer and looks for thin places at thirteen times as many points.
 
 A part prints without supports if nothing hangs more than 50° from upright, apart from
 short bridges and arches, ledges up to 1 mm wide and what lies just above the bed. No layer may start in
-the air, not even with a small edge or point, unless a fact names the place.
+the air, not even with a small edge or point, unless a fact names the place. That includes edges longer
+than 2 mm that hang between two ends, and flat undersides that are somewhere more than 1 mm away from
+what holds them.
 
 Every part has to pass three more facts:
 

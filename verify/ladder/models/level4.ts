@@ -36,7 +36,7 @@ export const level4 = {
     },
     flaws: {
       "narrow end": { what: "the round end is too narrow at its mouth", caughtBy: ["holes: round end inside"] },
-      closed: { what: "a wall blocks the round end", caughtBy: ["tunnels: part", "overhang: part"] },
+      closed: { what: "a wall blocks the round end", caughtBy: ["tunnels: part", "overhang: part", "starts: part"] },
       "thin wall": { what: "the walls are 1.2 mm thick", caughtBy: ["volume: part", "section: rectangular end", "section: round end", "section: halfway", "line: rectangular end along x", "line: rectangular end along y", "holes: round end inside", "points: rounded corners at the rectangular end", "thin: part"] },
     },
   }),

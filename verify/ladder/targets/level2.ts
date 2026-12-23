@@ -79,7 +79,7 @@ export const level2: Target[] = [
       points("roundings", [[48.5, 0, 1.5], [46, 28, 15]], [[49.5, 0, 0.5], [0, 31.5, 0.5], [48.5, 30.5, 15]], "Each point is at least 0.3 mm from the true surface, more than flat pieces cost."),
       wall(1.9, "The walls are 2 mm. Flat pieces may cost 0.05 mm on each side."),
       overhang(800, "The rounding on the bed hangs more than 60° from upright over the last 30° of its curve, 2.1 mm long, around 290 mm of edge. That is 610 mm², all within 0.6 mm of the bed, so it prints. Coarse flat pieces may each cover 18° and add up to 9° of the curve. No other face may hang.", "part", 60),
-      starts("part", [], undefined, 60),
+      starts(),
       bed(4500, "The flat underside inside the rounding is 92 x 56 mm less the slots, about 4,640 mm²."),
     ],
   },
@@ -146,7 +146,8 @@ export const level2: Target[] = [
       points("round grooves", GROOVES(4.2), GROOVES(3.8), "The points lie 0.2 mm on either side of each groove, more than flat pieces cost."),
       points("evenly spaced grooves", Array.from({ length: 12 }, (_, i) => AT(17.5, 15 + 30 * i)), Array.from({ length: 12 }, (_, i) => AT(16, 30 * i)), "The points lie 0.5 mm from the true surface, more than flat pieces cost."),
       overhang(32, "Only the ceiling of the shaft hole hangs, 26 mm². It is a 6 mm bridge."),
-      starts(),
+      starts("part", [{ what: "patch", count: 1, height: [9.9, 10.1], length: 6.4 }],
+        "The ceiling of the shaft hole is a bridge 6 mm long that is held all around."),
     ],
   },
   {

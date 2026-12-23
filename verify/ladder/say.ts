@@ -42,9 +42,9 @@ export const thin = (limit: number, share: number, why: string, file = "part"): 
 export const wall = (atLeast: number, why: string, between?: [low: Vec, high: Vec], file = "part"): Fact => ({ kind: "wall", id: id("wall", file), file, atLeast, between, why });
 export const sharp = (length: number, why: string, file = "part", degrees = 45): Fact => ({ kind: "sharp", id: id("sharp", file), file, degrees, length, why });
 export const overhang = (area: number, why: string, file = "part", degrees = 50): Fact => ({ kind: "overhang", id: id("overhang", file), file, degrees, area, why });
-const BELOW = "Every layer needs something below it. A place that starts in the air can be too small for the overhang to notice, and still fails.";
+const BELOW = "Every layer needs something below it. A place that starts in the air can be too small for the overhang to notice, and still fails. Undersides that lean by less than 10° may reach 1 mm beyond the layer below.";
 /** Where layers may start in the air, by default nowhere. It looks at a file in the way that it prints */
-export const starts = (file = "part", allowed: (Fact & { kind: "starts" })["allowed"] = [], why = BELOW, degrees = 50): Fact => ({ kind: "starts", id: id("starts", file), file, degrees, allowed, why });
+export const starts = (file = "part", allowed: (Fact & { kind: "starts" })["allowed"] = [], why = BELOW): Fact => ({ kind: "starts", id: id("starts", file), file, allowed, why });
 export const bed = (area: number, why: string, file = "part"): Fact => ({ kind: "bed", id: id("bed", file), file, area, why });
 export const gap = (name: string, between: [string, string], range: Range, why: string, pose?: Pose): Fact => ({ kind: "gap", id: id("gap", name), between, range, why, pose });
 export const free = (name: string, pairs: [string, string][], atLeast: number, steps: number, motion: Motion, why: string): Fact => ({ kind: "free", id: id("free", name), pairs, atLeast, motion, steps, why });
