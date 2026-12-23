@@ -136,7 +136,10 @@ test "a tongue that cannot be made is refused" {
     let groove = cut(plate, box(3.0, 22.0, 2.0, .Corner(v3(3.0, -11.0, 1.8)))?)?
     let notch = Loop.polygon([v2(2.0, 3.0), v2(4.0, 1.6), v2(6.0, 3.0), v2(6.0, 4.0), v2(2.0, 4.0)])?.drawing()?
     let slanted = cut(plate, notch.on(Plane.new(v3(0.0, 7.0, 0.0), X_AXIS, Y_AXIS.reversed())?).extrude(5.0)?)?
-    for (thin, size) in [(deep, 0.0f64), (groove, 0.2), (slanted, 0.0)] {
+    // and small ones right behind the rim
+    let behind = cut(plate, box(3.0, 1.2, 2.0, .Corner(v3(3.0, 7.8, 1.5)))?)?
+    let narrow = cut(plate, box(3.0, 0.4, 2.0, .Corner(v3(3.0, 8.8, 1.5)))?)?
+    for (thin, size) in [(deep, 0.0f64), (groove, 0.2), (slanted, 0.0), (behind, 0.0), (narrow, 0.0)] {
         try { let _ = split_lap(thin, lap_spec(thin, lap_across(0.0)?, lap_across(8.0)?)?)?; assert false } catch {
             LapError.Thin { at, size: found, .. } => { assert near(found, size, 1e-6) && at.x > 2.9 && at.x < 6.1 && at.z > 1.4 && at.z < 1.9 }
             _ => { assert false }

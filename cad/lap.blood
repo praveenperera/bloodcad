@@ -159,25 +159,41 @@ fn lap_cover(wall: Solid, spec: LapSpec, faces: [u64], room: f64, slack: f64, fr
     for t in core(try spec.faces.triangles_on(wall))? { chosen[t] = true }
     let rims: Vec<(V3, V3)> = []
     for h in 0..wall.corners.len() { if chosen[h / 3] && !chosen[wall.pair[h] / 3] { rims.push((wall.corner(h), wall.corner(after(h)))) } }
-    // a long triangle can have all its corners at the rims
-    let places = missing.points.clone()
-    for t in 0..missing.triangle_count() {
-        let c = missing.triangle(t)
-        places.push(lap_middle(missing, t))
-        for i in 0..3 { places.push(c[i].plus(c[(i + 1) % 3]).times(0.5)) }
-    }
     let worst: Option<(f64, V3)> = .None
-    for p in places {
-        let (deep2, rim2) = (std.f64.INFINITY, std.f64.INFINITY)
-        for t in faces { deep2 = deep2.min(point_gap2(p, wall.corner(3 * t), wall.corner(3 * t + 1), wall.corner(3 * t + 2))) }
-        for e in rims { rim2 = rim2.min(edge_gap2(p, p, e.0, e.1)) }
-        // a pocket this deep shows in the tongue, and a rim that bends lets the layer out a little there
-        if deep2.sqrt() < JOINT_WALL / 2.0 { continue }
-        // as far in as a rim that leans by 45 degrees, and a little more
-        if (rim2 - deep2).max(0.0).sqrt() <= deep2.sqrt() + JOINT_WALL { continue }
-        let left = (deep2.sqrt() - room).max(0.0)
-        if worst is .Some(w) { if w.0 <= left { continue } }
-        worst = .Some((left, p))
+    for body in missing.bodies() {
+        // a long triangle can have all its corners at the rims
+        let places = body.points.clone()
+        for t in 0..body.triangle_count() {
+            let c = body.triangle(t)
+            places.push(lap_middle(body, t))
+            for i in 0..3 { places.push(c[i].plus(c[(i + 1) % 3]).times(0.5)) }
+        }
+        // how deep each place is, and how far in from the rims
+        let found: Vec<(f64, f64)> = []
+        let nearest = REACH
+        for p in places {
+            let (deep2, rim2, under) = (std.f64.INFINITY, std.f64.INFINITY, faces[0])
+            for t in faces {
+                let gap2 = point_gap2(p, wall.corner(3 * t), wall.corner(3 * t + 1), wall.corner(3 * t + 2))
+                if gap2 < deep2 { deep2 = gap2; under = t }
+            }
+            for e in rims { rim2 = rim2.min(edge_gap2(p, p, e.0, e.1)) }
+            let inward = (rim2 - deep2).max(0.0).sqrt()
+            nearest = nearest.min(inward)
+            // the layer goes out a little at a rim that bends, and nothing of the wall can be missing there
+            let outside = p.minus(wall.corner(3 * under)).dot(wall.normal(under)) > 0.0
+            found.push((if outside { 0.0 } else { deep2.sqrt() }, inward))
+        }
+        for i in 0..places.len() {
+            let (deep, inward) = found[i]
+            // a pocket this deep shows in the tongue
+            if deep < JOINT_WALL / 2.0 { continue }
+            // a rim may lean by 45 degrees, and a pocket behind it is none
+            if nearest < JOINT_GAP && inward <= deep + 2.0 * JOINT_GAP { continue }
+            let left = (deep - room).max(0.0)
+            if worst is .Some(w) { if w.0 <= left { continue } }
+            worst = .Some((left, places[i]))
+        }
     }
     if worst is .Some(w) { fail LapError.Thin { at: w.1, size: w.0, least: JOINT_WALL } }
 }
