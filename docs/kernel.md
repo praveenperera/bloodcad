@@ -99,7 +99,7 @@ gap, or wedge, causing a slicer to drop it or fill the wrong side. `to_stl` and
 
 - Two triangles fold onto each other across a shared edge
 - Two opposing faces lie back to back over a place more than 0.01 mm wide, even if they are not neighbors. A place may
-  consist of many triangles beside each other. Narrow places far apart do not add up
+  consist of many triangles beside each other. Narrow places with a gap between them do not add up
 - Rounding can flip a triangle with a minimum height below 0.00003 mm in any direction. Because such a
   sliver can look like a fold in a valid part, it counts only if the surface also comes
   that close to itself over more than 0.01 mm
@@ -120,7 +120,7 @@ part of such a wall, the uncovered portion still counts. Two touching bodies tha
 than about 0.0001 mm are also flagged as a zero-thickness wall.
 
 `to_stl`, OBJ files, `print` and `Mesh.to_solids` refuse the same walls by one rule of their own: two faces back to back,
-closer than a file can tell (0.00002 mm, more far from the origin), over more than 0.01 mm of width, between two surfaces
+closer than a file can tell (0.00002 mm, or the step between two numbers across the wall far from the origin), over more than 0.01 mm of width, between two surfaces
 of one body. They look at each body alone, so a body that covers such a wall does not help there.
 
 **A damaged result is an error, not a solid.** After each operation the kernel

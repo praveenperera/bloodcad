@@ -106,8 +106,8 @@ test "a wall without thickness is refused, and a thin one is not" {
     assert near(import_mesh(far)?.to_solids()?[0].volume(), 784.0, 1e-3)
     // a part that is far out along all axes is not measured more coarsely than one step
     let out = 524288.0
-    assert near(read_facet([v3(out, out, out), v3(out - 4.0, out + 4.0, out), v3(out - 4.0, out, out + 4.0)]).deep, 0.0625, 1e-6)
-    assert read_facet([v3(out, 0.0, 5.0), v3(out, 4.0, 5.0), v3(0.0, 0.0, 5.0)]).deep == SPECK
+    assert near(file_facet([v3(out, out, out), v3(out - 4.0, out + 4.0, out), v3(out - 4.0, out, out + 4.0)]).across(), 0.0625, 1e-6)
+    assert file_facet([v3(out, 0.0, 5.0), v3(out, 4.0, 5.0), v3(0.0, 0.0, 5.0)]).across() == SPECK
 }
 
 /// A cube of 10 mm around the origin, whose side at x = 5 may be far out, with cavities

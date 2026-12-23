@@ -1,16 +1,16 @@
 namespace check
 
 /// How two triangles of one surface lie on each other, back to back
-@derive(Copy) enum Contact {
+enum Contact {
     Apart
     /// They fold together at an edge that they share, or have the same three corners
     Fold
     /// One of two such triangles is so low that rounding may have turned it, so the fold needs a second sign
-    Turned(Patch)
+    Turned(Spot)
     /// They share no edge, and the smaller lies on the larger as a whole
-    Flat(Patch)
+    Flat(Spot)
     /// Only a part of one is that close to the other, as along the edge of a wedge
-    Close(Patch)
+    Close(Spot)
 }
 
 /// A place where a surface lies on itself counts when it is this wide, in mm. A face that consists of nothing but
@@ -38,31 +38,77 @@ fn Patch.plus(a: Patch, b: Patch) -> Patch {
 /// So neither a wide place in narrow triangles nor a long edge in short ones is taken for something else
 fn Patch.width(p: Patch) -> f64 { if p.area == 0.0 { 0.0 } else { p.widest.max(p.area / p.high.minus(p.low).len()) } }
 
-/// Patches closer than this belong to one place, in mm
+/// A flat piece of such a place, with the corners around it
+struct Spot { size: Patch, outline: Vec<Point> }
+
+fn Spot.of(move outline: Vec<Point>) -> Spot { Spot { size: Patch.of(outline), outline } }
+
+/// Pieces closer than this belong to one place, in mm
 const BESIDE: f64 = 0.001
 
-/// The widest place that some patches make
+/// The widest place that some pieces make
 ///
-/// Only patches beside each other make one place. Two narrow ones at the ends of a long part would look like a long
-/// thin strip together, and many far apart like a wide place
-fn widest_place(patches: [Patch]) -> Patch {
-    let places: Vec<Patch> = []
-    for patch in patches {
-        let (one, apart) = (patch, 0u64)
-        while apart < places.len() {
-            if !boxes_meet(one.low.along(ALL_WAYS, -BESIDE), one.high.along(ALL_WAYS, BESIDE), places[apart].low, places[apart].high) { apart += 1; continue }
-            let last = places.len() - 1
-            one = one.plus(places[apart])
-            places.swap(apart, last)
-            places.truncate(last)
-            // a larger place can reach those that the patch alone did not
-            apart = 0
-        }
-        places.push(one)
-    }
+/// Only pieces beside each other make one place. Two narrow ones at the ends of a long part would look like a long
+/// thin strip together, and many far apart like a wide place. Stops at the first place that counts
+fn widest_place(spots: [Spot]) -> Patch {
     let widest = Patch.none()
-    for p in places { if p.width() > widest.width() { widest = p } }
+    for s in spots { if s.size.width() > widest.width() { widest = s.size } }
+    if widest.width() > WIDE { return widest }
+    let places: Vec<(Patch, Vec<u64>)> = []
+    for n in 0..spots.len() {
+        let (one, own, k): (Patch, Vec<u64>, u64) = (spots[n].size, [n], 0)
+        while k < places.len() {
+            if !touches_some(spots, n, places[k]) { k += 1; continue }
+            places.swap(k, places.len() - 1)
+            let .Some(met) = places.try_pop() else { break }
+            one = one.plus(met.0)
+            for i in own { met.1.push(i) }
+            own = met.1
+        }
+        if one.width() > WIDE { return one }
+        if one.width() > widest.width() { widest = one }
+        places.push((one, own))
+    }
     widest
+}
+
+/// Whether a piece lies beside one of a place. The box around the place tells of most pieces that they do not
+fn touches_some(spots: [Spot], n: u64, place: (Patch, Vec<u64>)) -> bool {
+    let (low, high) = (spots[n].size.low.along(ALL_WAYS, -BESIDE), spots[n].size.high.along(ALL_WAYS, BESIDE))
+    if !boxes_meet(low, high, place.0.low, place.0.high) { return false }
+    // neighbors in the list mostly lie next to each other
+    for back in 1..=place.1.len() {
+        let other = spots[place.1[place.1.len() - back]]
+        if boxes_meet(low, high, other.size.low, other.size.high) && outline_gap(spots[n].outline, other.outline) <= BESIDE { return true }
+    }
+    false
+}
+
+/// How far the edges of two outlines are apart
+fn outline_gap(a: [Point], b: [Point]) -> f64 {
+    let least = std.f64.INFINITY
+    for i in 0..a.len() { for k in 0..b.len() { least = least.min(edge_gap(a[i], a[(i + 1) % a.len()], b[k], b[(k + 1) % b.len()])) } }
+    least
+}
+
+/// How far two straight pieces are apart, from `a` to `b` and from `c` to `d`
+fn edge_gap(a: Point, b: Point, c: Point, d: Point) -> f64 {
+    let least = place_gap(a, c, d).min(place_gap(b, c, d)).min(place_gap(c, a, b)).min(place_gap(d, a, b))
+    // between their ends they are closest where a line stands square to both
+    let (u, v, w) = (b.minus(a), d.minus(c), a.minus(c))
+    let n = u.cross(v)
+    let square = n.dot(n)
+    if square == 0.0 { return least }
+    let (s, t) = (v.cross(w).dot(n) / square, u.cross(w).dot(n) / square)
+    if s > 0.0 && s < 1.0 && t > 0.0 && t < 1.0 { w.dot(n).abs() / square.sqrt() } else { least }
+}
+
+/// How far a place is from the straight piece between two others
+fn place_gap(p: Point, a: Point, b: Point) -> f64 {
+    let way = b.minus(a)
+    let long = way.dot(way)
+    let t = if long > 0.0 { (p.minus(a).dot(way) / long).max(0.0).min(1.0) } else { 0.0 }
+    p.minus(a.along(way, t)).len()
 }
 
 const ALL_WAYS: Point = Point { x: 1.0, y: 1.0, z: 1.0 }
@@ -72,7 +118,7 @@ fn lowest(a: Point, b: Point) -> Point { Point { x: a.x.min(b.x), y: a.y.min(b.y
 fn highest(a: Point, b: Point) -> Point { Point { x: a.x.max(b.x), y: a.y.max(b.y), z: a.z.max(b.z) } }
 
 /// What was found between one or more triangles and those behind them in the list
-struct Contacts { crossing: u64, in_line: u64, crossing_at: Option<Point>, folds: u64, turned: u64, flats: u64, flat: Vec<Patch>, close: Vec<Patch>, skins: u64, skin: Vec<Patch> }
+struct Contacts { crossing: u64, in_line: u64, crossing_at: Option<Point>, folds: u64, turned: u64, flats: u64, flat: Vec<Spot>, close: Vec<Spot>, skins: u64, skin: Vec<Spot> }
 
 fn Contacts.none() -> Contacts { Contacts { crossing: 0, in_line: 0, crossing_at: .None, folds: 0, turned: 0, flats: 0, flat: [], close: [], skins: 0, skin: [] } }
 
@@ -84,18 +130,18 @@ fn Contacts.add(mut a: Contacts, b: Contacts) {
     a.turned += b.turned
     a.flats += b.flats
     a.skins += b.skins
-    for p in b.flat { a.flat.push(p) }
-    for p in b.close { a.close.push(p) }
-    for p in b.skin { a.skin.push(p) }
+    for p in b.flat { a.flat.push(p.clone()) }
+    for p in b.close { a.close.push(p.clone()) }
+    for p in b.skin { a.skin.push(p.clone()) }
 }
 
-fn Contacts.meet(mut a: Contacts, c: Contact) {
+fn Contacts.meet(mut a: Contacts, move c: Contact) {
     match c {
         .Apart => {}
         .Fold => { a.folds += 1 }
-        .Turned(w) => { a.turned += 1; if w.area > 0.0 { a.close.push(w) } }
-        .Flat(w) => { a.flats += 1; if w.area > 0.0 { a.flat.push(w); a.close.push(w) } }
-        .Close(w) => { if w.area > 0.0 { a.close.push(w) } }
+        .Turned(w) => { a.turned += 1; if w.size.area > 0.0 { a.close.push(w) } }
+        .Flat(w) => { a.flats += 1; if w.size.area > 0.0 { a.flat.push(w.clone()); a.close.push(w) } }
+        .Close(w) => { if w.size.area > 0.0 { a.close.push(w) } }
     }
 }
 
@@ -111,25 +157,27 @@ fn Contacts.folded(c: Contacts) -> u64 {
 ///
 /// Two bodies that touch look the same there. So this looks a little beyond both triangles: a wall has nothing on
 /// either side, and bodies in contact have material on both. Two bodies that are both thinner than that look are taken
-/// for a wall
-fn Tree.skin(t: Tree, a: Triangle, b: Triangle, deep: f64) -> Option<Patch> {
-    match a.contact(b, deep) { .Apart | .Fold => return .None, _ => {} }
+/// for a wall. Returns the pieces of the wall
+fn Tree.skin(t: Tree, a: Triangle, b: Triangle) -> Vec<Spot> {
     let n = b.at[1].minus(b.at[0]).cross(b.at[2].minus(b.at[0]))
+    if n.len() == 0.0 { return [] }
+    let up = Point { x: 0.0, y: 0.0, z: 0.0 }.along(n, 1.0 / n.len())
+    // what counts is the rounding across the wall, which is small for a flat wall at z = 10 even when x is large
+    let deep = DEEP.max(a.rounding_along(up)).max(b.rounding_along(up))
+    match a.contact(b, deep) { .Apart | .Fold => return [], _ => {} }
     let m = a.at[1].minus(a.at[0]).cross(a.at[2].minus(a.at[0]))
     let whole = if n.len() >= m.len() { b.shade(a, n, deep) } else { a.shade(b, m, deep) }
-    if Patch.of(whole).area <= SPECK_OF_WALL { return .None }
-    let up = Point { x: 0.0, y: 0.0, z: 0.0 }.along(n, 1.0 / n.len())
-    // just far enough that rounding cannot put a face there. What counts is the rounding across the wall, which is
-    // small for a flat wall at z = 10 even when x is large
-    let step = 4.0 * DEEP.max(a.rounding_along(up)).max(b.rounding_along(up))
-    let found = Patch.none()
+    if Patch.of(whole).area <= SPECK_OF_WALL { return [] }
+    // just far enough that rounding cannot put a face there
+    let step = 4.0 * deep
+    let found: Vec<Spot> = []
     for piece in t.pieces_under(whole, a, b, up, deep) {
         let patch = Patch.of(piece)
         if patch.area == 0.0 { continue }
         let (x, y) = (a.height_over(patch.middle, up), b.height_over(patch.middle, up))
-        if t.turns(patch.middle.along(up, x.max(y) + step)) == 0 && t.turns(patch.middle.along(up, x.min(y) - step)) == 0 { found = found.plus(patch) }
+        if t.turns(patch.middle.along(up, x.max(y) + step)) == 0 && t.turns(patch.middle.along(up, x.min(y) - step)) == 0 { found.push(Spot { size: patch, outline: piece.clone() }) }
     }
-    if found.area == 0.0 { .None } else { .Some(found) }
+    found
 }
 
 /// How far rounding to 32 bits can move the corners along a unit vector
@@ -244,7 +292,7 @@ fn Triangle.contact(a: Triangle, b: Triangle, deep: f64) -> Contact {
     let farthest: f64 = 0.0
     for p in other.at { farthest = farthest.max(p.minus(on.at[0]).dot(up).abs() / up.len()) }
     let has_way = a.height() > 1.5 * deep && b.height() > 1.5 * deep
-    let patch = if is_opposite { on.shadow(other, up, deep) } else { Patch.none() }
+    let patch = if is_opposite { Spot.of(on.shade(other, up, deep)) } else { Spot.of([]) }
     // neighbors that lie on each other may face each other at any angle, since one of them may be tiny
     if shared == 2 && farthest <= deep { return if has_way { .Fold } else { .Turned(patch) } }
     if !is_opposite { .Apart } else if farthest <= deep && has_way { .Flat(patch) } else { .Close(patch) }
@@ -255,9 +303,6 @@ fn Triangle.height(t: Triangle) -> f64 {
     let (u, v) = (t.at[1].minus(t.at[0]), t.at[2].minus(t.at[0]))
     u.cross(v).len() / u.len().max(v.len()).max(v.minus(u).len())
 }
-
-/// The part of `b` that is over or under `a` and within `deep` of it
-fn Triangle.shadow(a: Triangle, b: Triangle, up: Point, deep: f64) -> Patch { Patch.of(a.shade(b, up, deep)) }
 
 /// The outline of the part of `b` that is over or under `a` and within `deep` of it
 ///

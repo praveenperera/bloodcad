@@ -123,9 +123,10 @@ fn Tree.contacts(t: Tree, i: u64, surface: [u64]) -> Contacts {
             out.crossing_at = first_of(out.crossing_at, .Some(p))
         }
         if surface[i] == surface[j] { out.meet(a.contact(b, deep)) }
-        else if t.skin(a, b, deep) is .Some(p) {
-            out.skins += 1
-            out.skin.push(p)
+        else {
+            let wall = t.skin(a, b)
+            if !wall.is_empty() { out.skins += 1 }
+            for p in wall { out.skin.push(p.clone()) }
         }
     }
     out

@@ -286,7 +286,11 @@ pub fn Mesh.explain(m: Mesh, most: u64) -> str {
             let b = m.triangles[j]
             let deep = a.grain(b)
             let kind = if a.crossing_with(b, deep).is_some() { "crossing" } else if tree.crossing_in_line(a, b, deep).is_some() { "crossing in a line along their edges" } else if surface[i] != surface[j] {
-                if tree.skin(a, b, deep) is .Some(p) { "a wall without thickness at ${fixed(p.middle.x, 3)}, ${fixed(p.middle.y, 3)}, ${fixed(p.middle.z, 3)}" } else { "" }
+                let wall = tree.skin(a, b)
+                if wall.is_empty() { "" } else {
+                    let p = wall[0].size.middle
+                    "a wall without thickness at ${fixed(p.x, 3)}, ${fixed(p.y, 3)}, ${fixed(p.z, 3)}"
+                }
             } else {
                 match a.contact(b, deep) {
                     .Fold => "folded"

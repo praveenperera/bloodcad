@@ -88,3 +88,29 @@ test "cad, print and check agree on walls without thickness" {
         }
     }
 }
+
+test "narrow places beside each other do not add up, however the part is turned" {
+    let solids: Vec<(cad.Solid, bool)> = []
+    solids.push((WallBox { low: [0.0, 0.0, 0.0], high: [20.0, 20.0, 10.0], is_hole: false }.solid()?, false))
+    solids.push((WallBox { low: [1.0, 1.0, 1.0], high: [19.0, 19.0, 5.0], is_hole: true }.solid()?, true))
+    for x in [4.0f64, 5.0, 6.0] { solids.push((WallBox { low: [x, 3.0, 5.0], high: [x + 0.005, 15.0, 8.0], is_hole: true }.solid()?, true)) }
+    let (points, corners) = put_together(solids)
+    provide { std.tasks.PoolTasks } {
+        for angle in [0.0f64, 20.0, 45.0, 70.0, 90.0] {
+            let placed: Vec<cad.V3> = [cad.Affine.turn_z(angle).point(p) for p in points]
+            std.test.assert_eq("$angle", std.text.join(refusals(placed, corners)?, ", "), "")
+        }
+    }
+}
+
+test "coarse steps along a wall say nothing about its thickness" {
+    provide { std.tasks.PoolTasks } {
+        // 65 m out along x the steps there are 0.008 mm, and those along z are still fine
+        for (top, refused) in [(9.999f64, ""), (10.0, "bodies, file, print, check")] {
+            let block = WallBox { low: [0.0, 0.0, 0.0], high: [10.0, 10.0, 10.0], is_hole: false }.solid()?
+            let (points, corners) = put_together([(block, false), (WallBox { low: [2.0, 2.0, 4.0], high: [8.0, 8.0, top], is_hole: true }.solid()?, true)])
+            let placed: Vec<cad.V3> = [cad.v3(p.x + 65536.0, p.y, p.z) for p in points]
+            std.test.assert_eq("$top", std.text.join(refusals(placed, corners)?, ", "), refused)
+        }
+    }
+}

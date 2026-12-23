@@ -234,7 +234,7 @@ fn Solid.part_of(s: Solid, triangles: [u64]) -> Solid {
 /// `Solid.self_crossing` has one limit for all directions, so it cannot tell. Each triangle has the steps of its own
 /// corners, so a far end does not hide a fault near the origin
 fn Solid.crosses_itself(s: Solid) -> bool {
-    let facets = [read_facet(s.triangle(t)) for t in 0..s.triangle_count()]
+    let facets = [file_facet(s.triangle(t)) for t in 0..s.triangle_count()]
     if lost_wall(facets, s.pair) is .Some(_) { return true }
     let steps = [steps_at(f.at) for f in facets]
     for h in 0..s.pair.len() {
@@ -251,13 +251,6 @@ fn Solid.crosses_itself(s: Solid) -> bool {
         let blur = steps[t].high(steps[u])
         runs_through(facets[t].at, facets[u].at, blur) || runs_through(facets[u].at, facets[t].at, blur)
     })
-}
-
-/// A triangle from a file. It is as uncertain as rounding makes it across its plane, which is little for a flat wall at
-/// z = 10 even when x is large
-fn read_facet(at: [V3; 3]) -> Facet {
-    let f = facet_of(at, SPECK)
-    Facet { deep: least_depth(steps_at(at), f.normal), ..f }
 }
 
 /// Whether a triangle reaches farther from each of its sides than rounding can move a corner that way
