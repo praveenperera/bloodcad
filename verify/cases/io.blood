@@ -1,0 +1,37 @@
+namespace cases
+
+/// Mesh files. Every part of every area is also written as STL and read back
+fn io() -> Report {
+    let r = Report.new("io")
+    r.case("stl-box", try stl_box())
+    r.case("stl-ellipse", try stl_ellipse())
+    r.case("stl-fine-angle", try stl_fine_angle())
+    r.case("stl-two-parts", try stl_two_parts())
+    r.case("stl-without-tolerance", try stl_without_tolerance())
+    r
+}
+
+fn stl(s: cad.Solid) -> Vec<u8> fails { Refused } { need(try s.to_stl())? }
+
+fn stl_box() -> Found fails { Refused } { Found.new().file("box.stl", stl(block(2.0, 4.0, 6.0)?)?) }
+fn stl_ellipse() -> Found fails { Refused } {
+    // ten times finer than the standard, so the case fails when the kernel ignores the tolerance
+    let profile = need(try cad.Profile.new(need(try cad.Loop.ellipse(8.0, 5.0))?))?
+    let fine = need(try cad.Tolerance.new(0.001, 2.0))?
+    Found.new().file("ellipse.stl", stl(need(try cad.extrude(profile, 3.0, fine))?)?)
+}
+fn stl_fine_angle() -> Found fails { Refused } {
+    // the distance allows almost anything, so only the angle keeps the facets close to the curve
+    let profile = need(try cad.Profile.new(need(try cad.Loop.ellipse(8.0, 5.0))?))?
+    let turned = need(try cad.Tolerance.new(1.0, 2.0))?
+    Found.new().file("ellipse.stl", stl(need(try cad.extrude(profile, 3.0, turned))?)?)
+}
+fn stl_two_parts() -> Found fails { Refused } {
+    let part = prism(need(try cad.Loop.rounded_rectangle(4.0, 3.0, 1.0))?, 1.0)?
+    let other = moved(part, cad.Affine.turn_y(90.0).then(cad.Affine.shift(cad.v3(10.0, 0.0, 0.0))))?
+    Found.new().file("both.stl", need(try cad.stl_file([part, other]))?)
+}
+fn stl_without_tolerance() -> Found fails { Refused } {
+    let none = need(try cad.Tolerance.new(0.0, 8.0))?
+    Found.new().file("rod.stl", stl(need(try cad.cylinder(1.0, 1.0, .{ tolerance: none }))?)?)
+}

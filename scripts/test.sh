@@ -1,47 +1,54 @@
 #!/bin/sh
-# runs every check: compiler, lint, tests, two bassinets, printable files, a package outside the repository, and brepjs numbers
+# runs every check, prints each one in a block and names the ones that failed
 set -eu
 cd "$(dirname "$0")/.."
 . ./scripts/env.sh
-logs=$(mktemp -d)
-trap 'rm -rf "$logs"' EXIT
+[ -d verify/node_modules ] || npm --prefix verify ci
 
+node=verify/node_modules/.bin/node
+compiler() { blood check && blood lint; }
+units() { blood test; }
+programs() { blood build bassinet.main --dev -o build/bassinet && blood build check.main --release -o build/check; }
+print_programs() { blood build print_example.main --dev -o build/print-example && blood build pack.main --dev -o build/pack; }
+build_cases() { ./scripts/build-cases.sh; }
+package_outside() { ./scripts/test-outside.sh; }
+print_files() { ./scripts/test-print.sh; }
 # checks the files of one bassinet with code that does not use the library
 bassinet() {
-  ./build/bassinet "out/bassinet-$1" --rim-width "$1"
-  ./build/check parts "out/bassinet-$1"
-  cmp "out/bassinet-$1/parts.json" "examples/bassinet/bassinet-$1.json"
+  ./build/bassinet "out/bassinet-$1" --rim-width "$1" && ./build/check parts "out/bassinet-$1" &&
+    cmp "out/bassinet-$1/parts.json" "examples/bassinet/bassinet-$1.json"
 }
+bassinet_160() { bassinet 160; }
+bassinet_170() { bassinet 170; }
+bassinet_brepjs() { $node verify/bassinet.ts out/bassinet-170; }
+types() { verify/node_modules/.bin/tsc -p verify; }
+cases() { $node verify/cases.ts out/cases; }
+ledger() { $node verify/ledger.ts out/blood-map.json; }
+faults() { $node --test verify/faults.test.ts; }
 
-outside() {
-  verify/node_modules/.bin/tsc -p verify
-  verify/node_modules/.bin/node verify/bassinet.ts out/bassinet-170
+rm -rf out/test out/bassinet-160 out/bassinet-170
+mkdir -p build out/test
+# runs checks one after another, and goes on after a failure
+run() {
+  for check; do
+    if "$check" > "out/test/$check.log" 2>&1; then : > "out/test/$check.passed"; fi
+  done
 }
+# commands on one workspace cancel each other, so these take turns
+run compiler build_cases programs print_programs
+# only checks without the compiler run beside the tests, and at most three of them, because other
+# work may share the machine
+run units &
+run bassinet_170 bassinet_brepjs types &
+run bassinet_160 print_files cases &
+run package_outside ledger faults &
+wait
 
-# prints the log of a part only when it fails
-finish() {
-  if wait "$2"; then echo "ok   $1"; else echo "FAIL $1"; cat "$logs/$1"; failed=yes; fi
-}
-
-# commands on one workspace cancel each other, so only work without the compiler runs beside the tests
-blood check
-# needs Node.js and npm once, to fetch the pinned versions
-[ -d verify/node_modules ] || npm --prefix verify ci
-mkdir -p build
-blood build bassinet.main --dev -o build/bassinet
-blood build check.main --release -o build/check
-blood build print_example.main --dev -o build/print-example
-blood build pack.main --dev -o build/pack
 failed=
-blood test > "$logs/tests" 2>&1 & tests=$!
-{ bassinet 170 && outside; } > "$logs/bassinet-170" 2>&1 & wide=$!
-bassinet 160 > "$logs/bassinet-160" 2>&1 & narrow=$!
-./scripts/test-print.sh > "$logs/print" 2>&1 & print=$!
-./scripts/test-outside.sh > "$logs/package" 2>&1 & package=$!
-finish tests "$tests"
-finish bassinet-170 "$wide"
-finish bassinet-160 "$narrow"
-finish print "$print"
-finish package "$package"
-blood lint > "$logs/lint" 2>&1 & finish lint $!
-[ -z "$failed" ]
+for check in compiler build_cases programs print_programs units package_outside print_files bassinet_160 bassinet_170 bassinet_brepjs types cases ledger faults; do
+  echo "== $check"
+  cat "out/test/$check.log" 2>/dev/null || echo "did not run"
+  [ -e "out/test/$check.passed" ] || failed="$failed $check"
+done
+[ -z "$failed" ] || { echo "== FAILED:$failed"; exit 1; }
+echo "== all checks passed"

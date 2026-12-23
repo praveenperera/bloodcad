@@ -1,0 +1,6 @@
+/// `cases`: builds the parity cases in BloodCAD and saves what it measured for `verify/cases.ts`
+Package {
+    name: "cases"
+    entry: "cases.main"
+    deps: [Dep { name: "cad", source: .Path { path: "../../cad" } }]
+}

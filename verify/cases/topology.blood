@@ -1,0 +1,35 @@
+namespace cases
+
+/// Measurements of finished solids
+fn topology() -> Report {
+    let r = Report.new("topology")
+    r.case("measurements", try measurements())
+    r.case("distance-to-a-point", try distance_to_a_point())
+    r.case("interference", try interference())
+    r
+}
+
+fn drilled() -> cad.Solid fails { Refused } { need(try cad.cut(block(6.0, 5.0, 2.0)?, shifted(rod(1.0, 9.0)?, 0.5, 0.0, -4.5)?))? }
+
+fn measurements() -> Found fails { Refused } {
+    let part = upright()?
+    let b = part.bounds()
+    Found.new()
+        .value("volume", .Volume(part.volume())).value("area", .Area(part.area())).value("center", spot(part.centroid()))
+        .value("bounds", .Bounds([b.low.x, b.low.y, b.low.z, b.high.x, b.high.y, b.high.z]))
+        .part("drilled", drilled()?)?
+}
+fn distance_to_a_point() -> Found fails { Refused } {
+    let part = upright()?
+    Found.new()
+        .value("corner", .Distance(part.distance_to(cad.v3(6.0, -1.0, 3.0))))
+        .value("edge", .Distance(part.distance_to(cad.v3(2.0, 2.0, 4.0))))
+        .value("face", .Distance(part.distance_to(cad.v3(0.5, 2.0, -3.0))))
+}
+/// A box against one that overlaps it and one that stays away
+fn interference() -> Found fails { Refused } {
+    let part = block(4.0, 4.0, 4.0)?
+    let near = match cad.fit(part, shifted(part, 3.0, 2.0, 1.0)?) { .Overlaps(volume) => volume, _ => fail Refused { reason: "no overlap found" } }
+    let far = match cad.fit(part, shifted(part, 9.0, 0.0, 1.0)?) { .Apart(gap) => gap, _ => fail Refused { reason: "no gap found" } }
+    Found.new().value("shared", .Volume(near)).value("gap", .Distance(far))
+}

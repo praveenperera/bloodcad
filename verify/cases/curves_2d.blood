@@ -1,0 +1,107 @@
+namespace cases
+
+/// Outlines, each extruded by 2 so that its area and edges can be measured
+fn curves_2d() -> Report {
+    let r = Report.new("curves-2d")
+    r.case("polygon", try polygon())
+    r.case("closed-at-the-start", try closed_at_the_start())
+    r.case("rectangle", try rectangle())
+    r.case("rounded-rectangle", try rounded_rectangle())
+    r.case("ellipse", try ellipse())
+    r.case("tall-ellipse", try tall_ellipse())
+    r.case("circle", try circle())
+    r.case("moved-outline", try moved_outline())
+    r.case("stretched-ellipse", try stretched_ellipse())
+    r.case("tangent-arc", try tangent_arc())
+    r.case("three-point-arc", try three_point_arc())
+    r.case("mirrored-outline", try mirrored_outline())
+    r.case("outline-with-holes", try outline_with_holes())
+    r.case("inset-outline", try inset_outline())
+    r.case("corner-too-large", try corner_too_large())
+    r.case("ellipse-without-width", try ellipse_without_width())
+    r.case("arc-through-a-line", try arc_through_a_line())
+    r.case("tangent-arc-first", try tangent_arc_first())
+    r.case("tangent-arc-straight-on", try tangent_arc_straight_on())
+    r.case("infinite-corner", try infinite_corner())
+    r.case("crossed-outline", try crossed_outline())
+    r
+}
+
+/// The solid of an outline between z = 0 and z = `height`
+fn prism(outline: cad.Loop, height: f64) -> cad.Solid fails { Refused } {
+    need(try cad.extrude(need(try cad.Profile.new(outline))?, height))?
+}
+fn slab(outline: cad.Loop) -> Found fails { Refused } { one(prism(outline, 2.0)?)? }
+
+/// Straight lines through all points
+fn chain(points: [cad.V2]) -> cad.Path fails { Refused } {
+    let p = need(try cad.Path.start(points[0]))?
+    for i in 1..points.len() { need(try p.line_to(points[i]))? }
+    p
+}
+fn lines(points: [cad.V2]) -> cad.Loop fails { Refused } { need(try chain(points)?.close())? }
+
+fn polygon() -> Found fails { Refused } { slab(lines([cad.v2(0.0, 0.0), cad.v2(4.0, 0.0), cad.v2(5.0, 3.0), cad.v2(1.0, 2.0)])?)? }
+fn closed_at_the_start() -> Found fails { Refused } {
+    slab(lines([cad.v2(0.0, 0.0), cad.v2(4.0, 0.0), cad.v2(4.0, 3.0), cad.v2(0.0, 3.0), cad.v2(0.0, 0.0)])?)?
+}
+fn rectangle() -> Found fails { Refused } { slab(need(try cad.Loop.rectangle(3.0, 5.0))?)? }
+fn rounded_rectangle() -> Found fails { Refused } { slab(need(try cad.Loop.rounded_rectangle(10.0, 6.0, 1.0))?)? }
+fn ellipse() -> Found fails { Refused } { slab(need(try cad.Loop.ellipse(3.0, 2.0))?)? }
+fn tall_ellipse() -> Found fails { Refused } { slab(need(try cad.Loop.ellipse(1.0, 4.0))?)? }
+fn circle() -> Found fails { Refused } { slab(need(try cad.Loop.circle(3.0))?)? }
+fn moved_outline() -> Found fails { Refused } {
+    let start = lines([cad.v2(0.0, 0.0), cad.v2(3.0, 0.0), cad.v2(0.0, 2.0)])?
+    let larger = cad.Affine2 { x: cad.v2(1.5, 0.0), y: cad.v2(0.0, 1.5), origin: cad.v2(0.0, 0.0) }
+    let placed = need(try start.moved(larger.then(cad.Affine2.turn(25.0)).then(cad.Affine2.shift(-4.0, 7.0))))?
+    slab(placed)?
+}
+fn stretched_ellipse() -> Found fails { Refused } {
+    // turning before an uneven scale leaves no axis of the ellipse along x or y
+    let taller = cad.Affine2 { x: cad.v2(1.0, 0.0), y: cad.v2(0.0, 2.0), origin: cad.v2(0.0, 0.0) }
+    let turned = need(try need(try cad.Loop.ellipse(3.0, 1.0))?.moved(cad.Affine2.turn(30.0)))?
+    slab(need(try need(try turned.moved(cad.Affine2.shift(5.0, 2.0)))?.moved(taller))?)?
+}
+fn tangent_arc() -> Found fails { Refused } {
+    let p = chain([cad.v2(0.0, 0.0), cad.v2(4.0, 0.0)])?
+    need(try p.tangent_arc_to(cad.v2(5.0, 3.0)))?
+    need(try p.line_to(cad.v2(0.0, 3.0)))?
+    slab(need(try p.close())?)?
+}
+fn three_point_arc() -> Found fails { Refused } {
+    let p = need(try cad.Path.start(cad.v2(-1.0, 0.0)))?
+    need(try p.arc_through(cad.v2(0.0, 0.5), cad.v2(1.0, 0.0)))?
+    need(try p.line_to(cad.v2(0.0, -3.0)))?
+    slab(need(try p.close())?)?
+}
+fn mirrored_outline() -> Found fails { Refused } {
+    slab(need(try chain([cad.v2(0.0, 0.0), cad.v2(4.0, 1.0), cad.v2(3.0, 3.0), cad.v2(1.0, 4.0)])?.close_mirrored())?)?
+}
+fn outline_with_holes() -> Found fails { Refused } {
+    let slot = need(try need(try cad.Loop.rounded_rectangle(4.0, 1.0, 0.4))?.moved(cad.Affine2.shift(-2.0, 1.0)))?
+    let round = need(try need(try cad.Loop.circle(1.0))?.moved(cad.Affine2.shift(3.0, -0.5)))?
+    let plate = need(try cad.Profile.with_holes(need(try cad.Loop.rectangle(10.0, 6.0))?, [slot, round]))?
+    one(need(try cad.extrude(plate, 2.0))?)?
+}
+fn inset_outline() -> Found fails { Refused } { slab(need(try need(try cad.Loop.rounded_rectangle(10.0, 6.0, 2.0))?.inset(0.5))?)? }
+fn corner_too_large() -> Found fails { Refused } { slab(need(try cad.Loop.rounded_rectangle(6.0, 4.0, 3.0))?)? }
+fn ellipse_without_width() -> Found fails { Refused } { slab(need(try cad.Loop.ellipse(0.0, 1.0))?)? }
+fn arc_through_a_line() -> Found fails { Refused } {
+    let p = need(try cad.Path.start(cad.v2(0.0, 0.0)))?
+    need(try p.arc_through(cad.v2(1.0, 0.0), cad.v2(2.0, 0.0)))?
+    need(try p.line_to(cad.v2(1.0, 1.0)))?
+    slab(need(try p.close())?)?
+}
+fn tangent_arc_first() -> Found fails { Refused } {
+    let p = need(try cad.Path.start(cad.v2(0.0, 0.0)))?
+    need(try p.tangent_arc_to(cad.v2(1.0, 1.0)))?
+    slab(need(try p.close())?)?
+}
+fn tangent_arc_straight_on() -> Found fails { Refused } {
+    let p = chain([cad.v2(0.0, 0.0), cad.v2(2.0, 0.0)])?
+    need(try p.tangent_arc_to(cad.v2(4.0, 0.0)))?
+    need(try p.line_to(cad.v2(4.0, 3.0)))?
+    slab(need(try p.close())?)?
+}
+fn infinite_corner() -> Found fails { Refused } { slab(lines([cad.v2(0.0, 0.0), cad.v2(std.f64.INFINITY, 0.0), cad.v2(1.0, 1.0)])?)? }
+fn crossed_outline() -> Found fails { Refused } { slab(lines([cad.v2(0.0, 0.0), cad.v2(2.0, 2.0), cad.v2(2.0, 0.0), cad.v2(0.0, 3.0)])?)? }
