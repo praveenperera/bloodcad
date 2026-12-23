@@ -21,7 +21,7 @@ const ASIDE: f64 = 0.03
 /// How much a stroke may lack, in mm. The report shows four decimals
 const ROUNDED: f64 = 5e-5
 /// The largest levels of one direction are looked at, up to this many
-const MOST_LEVELS: u64 = 32
+const MOST_LEVELS: u64 = 256
 
 /// A direction with broad flat faces across it, and the area of those
 @derive(Copy) struct Broad { way: cad.V3, area: f64 }
@@ -49,6 +49,10 @@ fn least_widths(asked: Option<f64>) -> (f64, f64) {
 /// A body beside others may be too narrow where the part as a whole is thick enough
 fn Body.check_width(lying: Body, part: str, only: bool, asked: Option<f64> = .None) -> Check {
     let (least, on_bed) = least_widths(asked)
+    if least <= 0.0 { return Check {
+        kind: .BodyWidth, outcome: .Passed, parts: [part.clone()], measured: .None, at_least: .Some(0.0), at_most: .None, unit: "mm",
+        text: "any wall or stroke is wanted, so none was measured",
+    } }
     let of = if only { "" } else { " of body ${quoted(lying.id)}" }
     let found = lying.narrowest(least, on_bed) catch { e => return Check {
         kind: .BodyWidth, outcome: .Warned, parts: [part.clone()], measured: .None, at_least: .Some(least), at_most: .None, unit: "mm",
@@ -95,41 +99,42 @@ fn narrower_in(solid: cad.Solid, cut: Cut, mut best: Option<(Stroke, f64)>) -> b
         cad.FeatureError.Shape(_) => solid.section(level_at(cut.plane.origin().plus(cut.plane.normal().vector().times(ASIDE)), cut.plane.normal())?)?
         e => fail e
     })
-    // a turn and the file round a width at its limit, which is no fault
-    let found = sheet.drawing().stroke_below(cut.least - ROUNDED) catch { e => fail .Shape(e) }
-    if found is .Some(stroke) {
-        let at = cut.plane.to_world(stroke.at)
-        let stays = cut.ends is .None || cut.ends is .Some(e) && goes_on(solid, at, e.below) && goes_on(solid, at, e.above)
-        if stays && !(best is .Some(b) && b.0.size <= stroke.width) { best = .Some((Stroke { size: stroke.width, at }, cut.least)) }
-    }
+    // a turn and the file round a width at its limit, which is no fault. A ridge must not hide a wall that is a little wider
+    let below = if best is .Some(b) { b.0.size.min(cut.least - ROUNDED) } else { cut.least - ROUNDED }
+    let found = sheet.drawing().stroke_where(below, { stroke => cut.shows(solid, stroke) }) catch { e => fail .Shape(e) }
+    if found is .Some(stroke) { best = .Some((Stroke { size: stroke.width, at: cut.plane.to_world(stroke.at) }, cut.least)) }
     true
 }
 
-/// Whether there is material a step away from a place, or beside that, as a wall can lean by up to 45 degrees. Steeper
+/// Whether a stroke in a cut is a wall, and not the tip of a ridge
+fn Cut.shows(cut: Cut, solid: cad.Solid, stroke: cad.WidthAt) -> bool {
+    let .Some(ends) = cut.ends else { return true }
+    goes_on(solid, cut.plane, stroke, ends.below) && goes_on(solid, cut.plane, stroke, ends.above)
+}
+
+/// Whether there is material a step away from a stroke, or beside that, as a wall can lean by up to 45 degrees. Steeper
 /// ones are floors
-fn goes_on(solid: cad.Solid, at: cad.V3, step: cad.V3) -> bool {
-    let (p, far) = (at.plus(step), step.len())
-    if is_within(solid, p) { return true }
-    let (along, across) = if step.x.abs() > step.z.abs() { (cad.v3(0.0, 1.0, 0.0), cad.v3(0.0, 0.0, 1.0)) } else { (cad.v3(1.0, 0.0, 0.0), cad.v3(0.0, 1.0, 0.0)) }
-    for i in 1..=std.f64.ceil(far / HALF_LAYER).to_u64() {
+fn goes_on(solid: cad.Solid, plane: cad.Plane, stroke: cad.WidthAt, step: cad.V3) -> bool {
+    // the tip of a ridge has no material around its middle. A wall has some, however thin it is
+    let around = ASIDE.min(0.25 * stroke.width)
+    if has_material(solid, plane, stroke.at, around, step) { return true }
+    for i in 1..=std.f64.ceil(step.len() / HALF_LAYER).to_u64() {
         for (x, y) in [(1.0f64, 0.0f64), (0.7, 0.7), (0.0, 1.0), (-0.7, 0.7), (-1.0, 0.0), (-0.7, -0.7), (0.0, -1.0), (0.7, -0.7)] {
-            let r = HALF_LAYER * i.to_f64()
-            if is_within(solid, p.plus(along.times(x * r)).plus(across.times(y * r))) { return true }
+            if has_material(solid, plane, stroke.at.plus(cad.v2(x, y).times(HALF_LAYER * i.to_f64())), around, step) { return true }
         }
     }
     false
 }
 
-/// Whether there is material at a place and a little around it
-fn is_within(solid: cad.Solid, p: cad.V3) -> bool {
-    [cad.v3(ASIDE, 0.0, 0.0), cad.v3(-ASIDE, 0.0, 0.0), cad.v3(0.0, ASIDE, 0.0), cad.v3(0.0, -ASIDE, 0.0)].all({ d => solid.contains(p.plus(d)) })
+fn has_material(solid: cad.Solid, plane: cad.Plane, at: cad.V2, around: f64, step: cad.V3) -> bool {
+    [cad.v2(around, 0.0), cad.v2(-around, 0.0), cad.v2(0.0, around), cad.v2(0.0, -around)].all({ d => solid.contains(plane.to_world(at.plus(d)).plus(step)) })
 }
 
 fn level_at(place: cad.V3, normal: cad.Direction) -> cad.Plane fails { cad.FeatureError } {
     cad.Plane.facing(place, normal) catch { e => fail .Shape(e) }
 }
 
-/// Cuts between the levels of the flat faces, for every direction that broad ones have
+/// Cuts between the levels of the flat faces, for every direction that broad ones have, and for level ones of any size
 fn cuts_along_faces(solid: cad.Solid, least: f64, on_bed: f64) -> Vec<Cut> fails { cad.FeatureError } {
     let (points, corners) = (solid.points(), solid.corners())
     // twice the area of each triangle along its normal, and a corner of it
@@ -157,6 +162,9 @@ fn cuts_along_faces(solid: cad.Solid, least: f64, on_bed: f64) -> Vec<Cut> fails
         for other in some { if other.way.dot(s.way) > 1.0 - PARALLEL { area += other.area } }
         if area >= BROAD * total { ways.push(s.way) }
     }
+    // layers are level, so a small level face counts too, such as the top of a fin on a ball
+    let flat = faces.any({ f => f.0.z.abs() > (1.0 - PARALLEL) * f.0.len() })
+    if flat && !ways.any({ w => w.z > 1.0 - PARALLEL }) { ways.push(cad.v3(0.0, 0.0, 1.0)) }
     let out: Vec<Cut> = []
     let lies = solid.bounds().low.z < TOUCH
     for way in ways {

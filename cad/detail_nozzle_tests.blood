@@ -119,11 +119,14 @@ test "the lean of a cone counts as overhang" {
     assert t.overhang > 46.0 && !n.texture(t, .Upright).holds
 }
 
-test "bold letters hold from 9 mm on" {
+test "bold capitals hold from 9 mm on, and small letters from 11 mm" {
     provide { std.sys.Host } {
         let f = inter_font()?
         for size in [9.0f64, 25.0] {
             for text in ["ABCDEFGHIJKLM", "NOPQRSTUVWXYZ", "0123456789"] { assert nozzle_holds(Nozzle.standard(), f.draw(text, .{ size })?)? == (true, true) }
+        }
+        for (size, holds) in [(9.0f64, false), (11.0, true)] {
+            assert nozzle_holds(Nozzle.standard(), f.draw("abcdefghijklmnopqrstuvwxyz", .{ size })?)? == (holds, true)
         }
         // the thinnest stroke has 0.47 mm here, so a line fits into it, but a slicer needs more
         assert nozzle_holds(Nozzle.standard(), f.draw("BloodCAD", .{ size: 8.0 })?)? == (false, true)
