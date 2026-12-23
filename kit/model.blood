@@ -5,7 +5,7 @@ namespace kit
 /// The type that implements this holds the values of the dimensions. `kit.run` gives every model the same
 /// commands
 pub trait Model {
-    /// Names the files. Lowercase letters, digits and single dashes
+    /// Names the files, and tells the models of one program apart. Lowercase letters, digits and single dashes
     fn id() -> str
     /// One line that says what the model is
     fn about() -> str
@@ -28,7 +28,8 @@ pub service Builder {
     fn build(chosen: Chosen, printer: Printer) -> Design
     fails {
         Error, cad.ShapeError, cad.DrawingError, cad.SketchError, cad.FaceOutlineError, cad.InspectError, cad.FontError, cad.TextError, cad.GearError,
-        cad.FeatureError, cad.ImplicitError, cad.ImportError, cad.PlacementError, cad.AssemblyError, cad.MateError, cad.ClearanceError, cad.MotionError,
+        cad.FeatureError, cad.ImplicitError, cad.ImportError, cad.PlacementError, cad.AssemblyError, cad.MateError, cad.MateFailure, cad.ClearanceError,
+        cad.MotionError,
     }
 }
 

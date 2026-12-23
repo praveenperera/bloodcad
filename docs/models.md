@@ -237,7 +237,7 @@ const FONT: str = "../../fonts/inter/Inter-Bold-subset.ttf"
 | In `build` | `p.font.bytes()`, for `cad.Font.parse`, `cad.read_dxf` or `files.read_svg` |
 
 `kit` reads every file once, before it builds anything. A file that is missing or cannot be read stops the run with
-status 2. `list` shows the files, and the report has the SHA-256 of each, so it changes with the file even when the
+status 2. `list` shows where they have to be, and the report has the SHA-256 of each, so it changes with the file even when the
 shape does not. `build` itself has no access to files.
 
 ## Dimensions

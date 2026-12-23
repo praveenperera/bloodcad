@@ -28,7 +28,8 @@ layer() { sed -n '/^layer Build: kit.Builder {$/,/^}$/p' "$@"; }
 layer "$root/docs/models.md" > told
 layer models/starter/main.blood "$root/models/nameplate/main.blood" | cmp - told || { echo "FAIL docs/models.md shows another layer"; exit 1; }
 # a model can hand on every error of cad. Only files have the other two, which kit writes itself
-for name in $(sed -n 's/.*pub enum \([A-Za-z]*Error\) .*/\1/p' cad/*.blood); do
+grep -ohE 'fails \{[^}]*\}' cad/*.blood | grep -oE '[A-Z][A-Za-z]+' | sort -u > errors
+for name in $(sed -n 's/.*pub enum \([A-Za-z]*\) .*/\1/p' cad/*.blood | sort | comm -12 - errors); do
   case $name in StlError | NameError) continue ;; esac
   grep -q "cad\.$name\b" kit/model.blood || { echo "FAIL a model cannot hand on cad.$name. Add it to Builder in kit/model.blood and to kit/attempt.blood"; exit 1; }
 done

@@ -39,6 +39,10 @@ test "a model gets the bytes of its files, and the report changes with every byt
         assert lined(["check", "width=99"])?.1.contains("width: \"99\" is outside its range")
         assert lined(["list"])?.0 == 0 && std.sys.Stdio.CaptureControl.stdout_text()?.contains("  needs the file $needed\n")
 
+        std.sys.Stdio.CaptureControl.clear_stdout()
+        assert lined(["list", "--json"])?.0 == 0
+        assert std.json.decode<ListFile>(std.sys.Stdio.CaptureControl.stdout_text()?)?.files == [needed.clone()]
+
         std.sys.Fs.make_dir_all("models/lines/data")?
         std.sys.Fs.write(needed, std.bytes.of_str("a\nb\n"))?
         assert lined(["export", "--out", "out"])?.0 == 0

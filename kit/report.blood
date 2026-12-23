@@ -53,7 +53,7 @@ fn Declared.list_json<M: Model>(d: Declared) -> str {
         }
         entries.push(SpecEntry { name: s.name.clone(), unit: s.range.unit(), default: s.range.default().to_json(), min, max, about: s.about.clone() })
     }
-    let file = ListFile { format: "kit-dimensions", version: 1, model: M.id(), about: M.about(), dimensions: entries, files: d.wanted.clone() }
+    let file = ListFile { format: "kit-dimensions", version: 1, model: M.id(), about: M.about(), dimensions: entries, files: [std.path.join(M.folder(), path) for path in d.wanted] }
     "${std.json.encode_pretty(file)}\n"
 }
 

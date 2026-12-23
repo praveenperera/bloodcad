@@ -70,10 +70,13 @@ test "the letters stand on the plate and grow with the font" {
 
 test "a file that is no font is refused by name" {
     provide { std.tasks.PoolTasks, Build } {
-        let told = try { kit.make<Plate>([], .unmeasured(), [kit.File.new(FONT, [1, 2, 3])])?; "built" } catch {
-            kit.Error { subject, reason, .. } => "$subject: $reason"
-            _ => ?
+        // also when a size is changed, which is not to blame
+        for (size, start) in [("size=14", "All dimensions have their defaults"), ("size=20", "It fails with all dimensions at their defaults too")] {
+            let told = try { kit.make<Plate>([size.clone()], .unmeasured(), [kit.File.new(FONT, [1, 2, 3])])?; "built" } catch {
+                kit.Error { subject, reason, .. } => "$subject: $reason"
+                _ => ?
+            }
+            std.test.assert_eq("told", told, "letters: the file is not a TTF or OTF font. $start, so the model is wrong, or a file that it needs: $FONT")
         }
-        std.test.assert_eq("told", told, "letters: the file is not a TTF or OTF font. All dimensions have their defaults, so the model is wrong")
     }
 }

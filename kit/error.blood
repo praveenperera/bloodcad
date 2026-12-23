@@ -78,7 +78,7 @@ fn problem(kind: ErrorKind, subject: str, reason: str) -> Error {
 /// `dimension` names the one that should change
 pub fn bad_combination(dimension: str, reason: str) -> Error { problem(.BadCombination, dimension, reason) }
 
-/// Passes on an error of a step that `Builder.build` cannot name, such as one of `cad.SketchError`
+/// Names the step that gave no shape, and says why in words that help more than the error of `cad` does
 pub fn no_shape(step: str, reason: str) -> Error { problem(.NoShape, step, reason) }
 
 fn from_print(e: print.Error) -> Error {

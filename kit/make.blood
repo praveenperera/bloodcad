@@ -72,6 +72,8 @@ fn make_choice<M: Model>(declared: Declared, choice: Choice, printer: Printer, f
 
 /// Builds the parts. When a shape fails, looks for the value that breaks it
 fn shaped<M: Model>(declared: Declared, values: Map<str, Value>, printer: Printer, files: [File]) -> Design needs { Builder } fails { Error } {
+    // a layer without dimensions may never ask for them, and a list that changes is wrong all the same
+    let _ = declared.fill<M>(values, files)?
     let failed = match attempt(Chosen { declared: declared.clone(), values: values.clone(), files: files.to_vec() }, printer) {
         .Built(design) => return design
         .Refused(e) => e
@@ -90,9 +92,12 @@ fn Declared.blame(declared: Declared, values: Map<str, Value>, printer: Printer,
         others.insert(s.name.clone(), s.range.default())
         if attempt(Chosen { declared: declared.clone(), values: others, files: files.to_vec() }, printer) is .Built(_) { blamed.push("${s.name} at its default, ${s.range.show(s.range.default())}") }
     }
-    if !blamed.is_empty() { "It works with ${std.text.join(blamed, ", or with ")}" }
-        else if changed.is_empty() { "All dimensions have their defaults, so the model is wrong" }
-        else { "Several of the changed dimensions do not go together: ${std.text.join([s.name.clone() for s in changed], ", ")}" }
+    if !blamed.is_empty() { return "It works with ${std.text.join(blamed, ", or with ")}" }
+    let wrong = if files.is_empty() { "the model is wrong" } else { "the model is wrong, or a file that it needs: ${std.text.join([f.path.clone() for f in files], ", ")}" }
+    if changed.is_empty() { return "All dimensions have their defaults, so $wrong" }
+    if attempt(Chosen { declared: declared.clone(), values: Map.new(), files: files.to_vec() }, printer) is .Built(_) {
+        "Several of the changed dimensions do not go together: ${std.text.join([s.name.clone() for s in changed], ", ")}"
+    } else { "It fails with all dimensions at their defaults too, so $wrong" }
 }
 
 fn why(e: cad.ShapeError) -> str { "cad.$e" }

@@ -231,7 +231,7 @@ A refused step or a failed check writes no file. Do not work around it by droppi
 | Message | What to do |
 | --- | --- |
 | `a step gave no shape: cad.ShapeError.X. It works with bit at its default` | That dimension breaks the step. Limit its range, or make the shape follow it |
-| `All dimensions have their defaults, so the model is wrong` | The step fails for every size, and the message cannot say which step. Take features out until it passes, or name the steps, as `soft_box` does above |
+| `All dimensions have their defaults, so the model is wrong`, `It fails with all dimensions at their defaults too` | The step fails for every size, and the message cannot say which step. Take features out until it passes, or name the steps, as `soft_box` does above |
 | `Degenerate` | A size is zero or negative, often a difference such as `width - 2.0 * wall` |
 | `SelfCrossing`, `BadInset` | An outline crosses itself, or a radius or inset is larger than the shape allows |
 | `CrossesAxis` | The profile of `revolve` reaches below x = 0, where x is the radius |

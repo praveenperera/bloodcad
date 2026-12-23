@@ -7,7 +7,7 @@ impl Model for Faulty {
     fn about() -> str { "a step for each kind of error" }
     fn read(mut d: Dimensions) -> Faulty {
         Faulty {
-            fails: d.count("fails", .{ default: 0, min: 0, max: 10, about: "the step that fails" }),
+            fails: d.count("fails", .{ default: 0, min: 0, max: 11, about: "the step that fails" }),
             width: d.length("width", .{ default: 10.0, min: 1.0, max: 50.0, about: "of the block" }),
         }
     }
@@ -17,6 +17,7 @@ layer BuildFaulty: Builder needs { std.tasks.Tasks } {
     fn build(chosen: Chosen, printer: Printer) -> Design
     fails {
         Error, cad.ShapeError, cad.DrawingError, cad.InspectError, cad.FontError, cad.GearError, cad.FeatureError, cad.ImplicitError, cad.MotionError,
+        cad.AssemblyError, cad.MateFailure,
     } {
         let s = chosen.read<Faulty>()?
         let square = cad.Loop.rectangle(s.width, 10.0)?.drawing()?
@@ -31,6 +32,7 @@ layer BuildFaulty: Builder needs { std.tasks.Tasks } {
             7 => fail cad.InspectError.UnknownCurve
             8 => { let _ = slot(square, far)? }
             9 => { let _ = named(square, far)? }
+            11 => { let _ = cad.AssemblyNode.new("root")?.mates().solve_assembly()? }
             10 => { let _ = cad.hollow(cad.box(5.0, 5.0, 5.0)?, 4.0)? }
             _ => {}
         }
@@ -61,7 +63,7 @@ test "every kind of cad error goes on, and the message names it and the dimensio
         // more than its wall of 1 mm, and less than a full block
         let volume = make<Faulty>([])?.parts()[0].volume
         assert volume > 1000.0 - 8.0 * 8.0 * 8.0 + 50.0 && volume < 850.0
-        let cases: [(u64, str); 9] = [
+        let cases: [(u64, str); 10] = [
             (1, "cad.DrawingError.Nothing"),
             (2, "cad.ShapeError.Degenerate"),
             (3, "cad.FontError.NotAFont"),
@@ -71,6 +73,7 @@ test "every kind of cad error goes on, and the message names it and the dimensio
             (7, "cad.InspectError.UnknownCurve"),
             (8, "cad.DrawingError.Nothing"),
             (10, "cad.FeatureError.TooLarge"),
+            (11, "cad.MateFailure.NoMates"),
         ]
         for (step, name) in cases {
             let found = refusals<Faulty>(["width=12", "fails=$step"])
