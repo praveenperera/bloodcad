@@ -1,0 +1,302 @@
+namespace cad
+
+/// Between two of its rows the surface leaves the outline by no more than this, in mm
+const SWEEP_HOLD: f64 = 0.002
+
+/// What the skin of a sweep does along the path. These are the `SweepOptions` that change its surface
+@derive(std.Show) pub struct FreeSweepOptions {
+    pub frame: SweepFrame = .Steady
+    /// Sketch y points this way at the start, as nearly as the path allows. Sketch x then points to the left of
+    /// the way, seen with this up
+    pub up: Direction = Z_AXIS
+    pub twist: SweepTwist = .None
+    pub size: SweepSize = .Same
+    /// How far the walls of `sweep_between` may leave the range of its outlines, in mm, before any size or twist comes on
+    /// top
+    pub bulge: f64 = LOFT_BULGE
+    /// How closely a guide or a second path is followed
+    pub tolerance: Tolerance = Tolerance.standard()
+}
+
+/// The options of the solid with the same surface
+fn FreeSweepOptions.solid(o: FreeSweepOptions) -> SweepOptions {
+    SweepOptions { frame: o.frame.clone(), up: o.up, twist: o.twist.clone(), size: o.size.clone(), wall: .Solid, bulge: o.bulge, tolerance: o.tolerance }
+}
+
+/// The skin of a `sweep`: an outline that follows a path, as a smooth surface
+///
+/// `with_thickness` then makes a wall of it, and `filled` a solid. Rows run around the outline and columns along the path. The front is outside.
+///
+/// The path has to be smooth, so give its corners a round with `Wire.bent`. A closed path makes a ring, and then the
+/// outline has to arrive as it left. `BadPath` also tells of a frame that jumps, as `.Bending` does where a straight part goes
+/// over into a bend. A bend that is too tight shows when the surface becomes a solid
+pub fn FreeSurface.sweep(outline: Loop, path: Wire, options: FreeSweepOptions = .{}) -> FreeSurface fails { FeatureError, FreeformError } {
+    let section = core(try Profile.new(outline.clone()))?
+    let stops = [SweepStop { profile: section.clone(), at: 0.0 }, SweepStop { profile: section, at: 1.0 }]
+    FreeSurface.swept(stops, path, options)?
+}
+
+/// The skin of a `sweep_between` with a `.Smooth` change: an outline that changes from stop to stop on its way along a path
+///
+/// The outlines join as in `FreeSurface.loft`, and holes are left out. The path cannot be closed. The rest is as in `sweep`
+pub fn FreeSurface.sweep_between(stops: [SweepStop], path: Wire, options: FreeSweepOptions = .{}) -> FreeSurface fails { FeatureError, FreeformError } {
+    if path.is_closed() { fail FeatureError.Mismatch }
+    FreeSurface.swept(stops, path, options)?
+}
+
+/// Outlines that a sweep puts along its path
+///
+/// `flat` runs through them as if the path was straight and upright. `motion` comes on top
+struct SweepSkin { flat: FreeSurface, path: Wire, motion: SweepMotion, options: FreeSweepOptions }
+
+/// The places along the path that count for the skin, from the start to the end
+///
+/// `ends` has the length of the path to the end of each of its curves
+struct SweepLooks { ends: Vec<f64>, places: Vec<SweepPlace> }
+
+/// A place along the path, and why it counts. `into` lies on the curve that comes to it, and `on` on the one that goes on
+@derive(Copy) struct SweepPlace { stop: Station, into: CurvePlace, on: CurvePlace, look: SweepLook }
+
+/// A place on one of the curves of a path, at `t` from 0 to 1
+@derive(Copy) struct CurvePlace { curve: u64, t: f64 }
+
+fn FreeSurface.swept(stops: [SweepStop], path: Wire, o: FreeSweepOptions) -> FreeSurface fails { FeatureError, FreeformError } {
+    let shares: Vec<f64> = [s.at for s in stops]
+    check_shares(shares)?
+    let length = path.length()
+    let flat: Vec<Wire> = []
+    let sections: Vec<Section> = []
+    for s in stops {
+        flat.push(s.profile.loops[0].on(Plane { origin: v3(0.0, 0.0, s.at * length), x: X_AXIS, normal: Z_AXIS }))
+        sections.push(Section.at_height(core(try Profile.new(s.profile.loops[0].clone()))?, 0.0))
+    }
+    let outline = matched_outline(sections, shares, .Smooth, o.tolerance)?
+    let (laws, guided) = (o.size.laws()?, o.size is .WidthTo(_) | .ReachTo(_) | .Guides(_))
+    if laws is .Guided { guides, both } { laws = outline.guided(path, o.solid(), guides, both)? }
+    let .Known(sizes) = move laws else { fail FeatureError.Mismatch }
+    let motion = SweepMotion { turn: o.twist.law(length)?, sizes, guided }
+    let skin = SweepSkin { flat: FreeSurface.loft(flat, .{ bulge: o.bulge })?, path: path.clone(), motion, options: o.clone() }
+    skin.surface(move skin.looks(outline)?)?
+}
+
+/// Why a place along the path counts. The later ones are stronger where two lie together
+@derive(Copy) enum SweepLook {
+    /// It tests the surface between two rows
+    Test
+    /// The surface has a row here, as at both ends and wherever an outline or a law has a stop
+    Row
+    /// The same, and two curves of the path meet here
+    Joint
+}
+
+fn SweepLook.rank(l: SweepLook) -> u64 { match l { .Test => 0, .Row => 1, .Joint => 2 } }
+
+/// Places closer together than this are one, as a share of the path
+const SAME_LOOK: f64 = 1e-7
+
+/// The places to begin with: every stop, and the rings of the solid of the same sweep, so that nothing hides between two of
+/// them
+fn SweepSkin.looks(k: SweepSkin, outline: SweepOutline) -> SweepLooks fails { FeatureError } {
+    let length = k.path.length()
+    let looks: Vec<(f64, SweepLook)> = [(0.0, .Row), (1.0, .Row)]
+    let ends: Vec<f64> = []
+    let way: f64 = 0.0
+    for c in k.path.curves() { way += c.length(); ends.push(way) }
+    for i in 1..ends.len() { looks.push((ends[i - 1] / way, .Joint)) }
+    for at in outline.way { looks.push((at, .Row)) }
+    for knot in k.motion.turn.knots { looks.push((knot.at, .Row)) }
+    for l in [k.motion.sizes.x.knots.view_of(), k.motion.sizes.y.knots.view_of(), k.motion.sizes.right.knots.view_of(), k.motion.sizes.up.knots.view_of()] {
+        // a guide has a knot at every place that was measured
+        for knot in l { looks.push((knot.at, if !k.motion.guided || knot.slope != knot.leave { .Row } else { .Test })) }
+    }
+    let fine = Tolerance { chord: k.options.tolerance.chord.min(SWEEP_HOLD), step: k.options.tolerance.step }
+    for s in k.path.stations_with(outline, k.motion, length, fine)? { looks.push((s.share, .Test)) }
+    looks.sort_by { a, b => if a.0 < b.0 { Ordering.Less } else if a.0 > b.0 { Ordering.Greater } else { Ordering.Equal } }
+    let places: Vec<(f64, SweepLook)> = [looks[0]]
+    for l in looks {
+        let last = places.len() - 1
+        if l.0 > places[last].0 + SAME_LOOK { places.push(l) } else if l.1.rank() > places[last].1.rank() { places[last] = l }
+    }
+    let out = SweepLooks { ends, places: [] }
+    for p in places { out.places.push(k.path.place(out.ends, p.0, p.1)?) }
+    if k.path.is_closed() {
+        let last = out.places.len() - 1
+        if out.places[last].stop.before.dot(out.places[0].stop.after) < FREE_CREASE { fail .BadPath }
+        out.places[0].stop.before = out.places[last].stop.before
+        out.places[last].stop.after = out.places[0].stop.after
+    }
+    out
+}
+
+fn SweepLooks.share(l: SweepLooks, i: u64) -> f64 { l.places[i].stop.share }
+
+/// The numbers of the rows
+fn SweepLooks.rows(l: SweepLooks) -> Vec<u64> { [i for i in 0..l.places.len() if l.places[i].look.rank() > 0] }
+
+/// The same with places near every quarter of the way between two rows. A smooth curve can swing out between two rings even
+/// where a straight one is right
+fn SweepLooks.with_quarters(l: SweepLooks, path: Wire) -> SweepLooks fails { FeatureError } {
+    let out = SweepLooks { ends: l.ends.clone(), places: [l.places[0]] }
+    let rows = l.rows()
+    for r in 1..rows.len() {
+        let (from, to) = (rows[r - 1], rows[r])
+        let (start, step) = (l.share(from), l.share(to) - l.share(from))
+        let next: u64 = 1
+        for i in (from + 1)..=to {
+            // the quarters that no place came near to before this one
+            while next < 4 {
+                let quarter = start + 0.25 * next.to_f64() * step
+                if l.share(i) < quarter - step / 16.0 { break }
+                if i == to || l.share(i) > quarter + step / 16.0 { out.places.push(path.place(l.ends, quarter, .Test)?) }
+                next += 1
+            }
+            out.places.push(l.places[i])
+        }
+    }
+    out
+}
+
+/// The place at a share of the way, from the lengths to the end of each curve
+fn Wire.place(w: Wire, ends: [f64], share: f64, look: SweepLook) -> SweepPlace fails { FeatureError } {
+    let (curves, left) = (w.curves(), share * ends[ends.len() - 1])
+    if look is .Joint {
+        let next: u64 = 1
+        while (ends[next - 1] - left).abs() > (ends[next] - left).abs() { next += 1 }
+        let (before, after) = (curves[next - 1].tangent(1.0).vector(), curves[next].tangent(0.0).vector())
+        if before.dot(after) < FREE_CREASE { fail .BadPath }
+        let stop = Station { at: curves[next].from_point(), before, after, share, asked: true }
+        return SweepPlace { stop, into: CurvePlace { curve: next - 1, t: 1.0 }, on: CurvePlace { curve: next, t: 0.0 }, look }
+    }
+    let i: u64 = 0
+    while i + 1 < ends.len() && ends[i] < left { i += 1 }
+    let (c, into, length) = (curves[i], if i > 0 { left - ends[i - 1] } else { left }, if i > 0 { ends[i] - ends[i - 1] } else { ends[i] })
+    // the length grows steadily along the curve, so halving finds the place
+    let (low, high): (f64, f64) = (0.0, 1.0)
+    if c is .Line { .. } || into <= 0.0 || into >= length {
+        low = into / length
+        high = low
+    }
+    while high - low > 1e-10 {
+        let middle = 0.5 * (low + high)
+        if c.length_between(0.0, middle) < into { low = middle } else { high = middle }
+    }
+    let on = CurvePlace { curve: i, t: low.clamp(0.0, 1.0) }
+    SweepPlace { stop: c.stop(on.t, share), into: on, on, look }
+}
+
+fn SpaceCurve.stop(c: SpaceCurve, t: f64, share: f64) -> Station {
+    let heading = c.tangent(t).vector()
+    Station { at: c.at(t), before: heading, after: heading, share, asked: true }
+}
+
+/// Puts rows along the path until the surface passes through the outline at every place that counts
+fn SweepSkin.surface(k: SweepSkin, move first: SweepLooks) -> FreeSurface fails { FeatureError, FreeformError } {
+    let (looks, length) = (first, k.path.length())
+    loop {
+        looks = looks.with_quarters(k.path)?
+        if looks.places.len() > MOST_SPOTS / k.flat.net.along { fail FreeformError.TooFine }
+        let places = k.places(looks)?
+        let wanted: Vec<Vec<V3>> = []
+        for i in 0..looks.places.len() { wanted.push([places[i].point(p) for p in k.flat.net.level_poles(looks.share(i) * length)]) }
+        let (net, rows, fits) = (k.net(looks, wanted)?, looks.rows(), true)
+        for i in 1..rows.len() {
+            let (from, to) = (rows[i - 1], rows[i])
+            let (start, step) = (looks.share(from), looks.share(to) - looks.share(from))
+            let (strays, middle, off) = (false, from, std.f64.INFINITY)
+            for j in (from + 1)..to {
+                let t = (looks.share(j) - start) / step
+                if (t - 0.5).abs() < off {
+                    middle = j
+                    off = (t - 0.5).abs()
+                }
+                if strays { continue }
+                let line = net.line(FreeShares.new(3, i - 1, t))
+                for c in 0..k.flat.net.along { if line.value[c].at.minus(wanted[j][c]).len() > SWEEP_HOLD { strays = true } }
+            }
+            if strays {
+                // no smooth surface goes through a jump
+                if step * length < SPECK { fail FeatureError.BadPath }
+                looks.places[middle].look = .Row
+                fits = false
+            }
+        }
+        if fits { return FreeSurface { net, closed_rows: k.flat.closed_rows, closed_columns: k.path.is_closed(), may_crease: k.flat.may_crease } }
+    }
+}
+
+/// Smooth columns through the rows, each a curve of its own from joint to joint
+fn SweepSkin.net(k: SweepSkin, looks: SweepLooks, wanted: [Vec<V3>]) -> FreeNet fails { FreeformError } {
+    let (length, rows) = (k.path.length(), looks.rows())
+    let step = [(looks.share(rows[i]) - looks.share(rows[i - 1])) * length for i in 1..rows.len()]
+    let breaks = [i for i in 0..rows.len() if i + 1 == rows.len() || looks.places[rows[i]].look is .Joint]
+    let up = 3 * step.len() + 1
+    if up > MOST_SPOTS / k.flat.net.along { fail .TooFine }
+    let poles: Vec<FreePole> = Vec.filled(k.flat.net.along * up, FreePole.none())
+    for c in 0..k.flat.net.along {
+        let way: Vec<V3> = [wanted[r][c] for r in rows]
+        let column = free_broken_curve(step, way, false, breaks)
+        for r in 0..up { poles[r * k.flat.net.along + c] = FreePole { at: column[r], weight: 1.0 } }
+    }
+    FreeNet { poles, along: k.flat.net.along, up, degree_up: 3, degree_along: k.flat.net.degree_along, stops_up: free_stops(step), stops_along: k.flat.net.stops_along.clone() }
+}
+
+/// How far before and after a stop a bend is measured, as a share of a curve
+const BEND_LOOK: f64 = 1e-4
+
+/// The frame at every stop
+///
+/// `sweep_frames` takes a bend from the neighbors of a stop, which are far away and uneven here. So each stop gets two of
+/// its own for `.Bending`, on the same curve
+fn SweepSkin.frames(k: SweepSkin, l: SweepLooks) -> Vec<Affine> fails { FeatureError } {
+    let (closed, o) = (k.path.is_closed(), k.options.clone())
+    let stops: Vec<Station> = [p.stop for p in l.places]
+    if !(o.frame is .Bending) { return sweep_frames(stops, closed, o.frame, o.up, o.tolerance)? }
+    let own: Vec<u64> = []
+    stops = []
+    let curves = k.path.curves()
+    for p in l.places {
+        if p.into.t > 0.0 { stops.push(curves[p.into.curve].stop((p.into.t - BEND_LOOK).max(0.0), p.stop.share)) }
+        own.push(stops.len())
+        stops.push(p.stop)
+        if p.on.t < 1.0 { stops.push(curves[p.on.curve].stop((p.on.t + BEND_LOOK).min(1.0), p.stop.share)) }
+    }
+    let frames = sweep_frames(stops, closed, o.frame, o.up, o.tolerance)?
+    [frames[i] for i in own]
+}
+
+/// Where the flat outline goes at every stop
+fn SweepSkin.places(k: SweepSkin, l: SweepLooks) -> Vec<Affine> fails { FeatureError } {
+    let closed = k.path.is_closed()
+    let frames = k.frames(l)?
+    let out: Vec<Affine> = []
+    for i in 0..frames.len() {
+        let share = l.share(i)
+        let size = Affine.scale(k.motion.sizes.x.at(share), k.motion.sizes.y.at(share), 1.0).then(Affine.shift(v3(k.motion.sizes.right.at(share), k.motion.sizes.up.at(share), 0.0)))
+        out.push(size.then(Affine.turn_z(k.motion.turn.at(share))).then(frames[i]))
+    }
+    if closed {
+        let (first, last) = (out[0], out[out.len() - 1])
+        let reach = k.flat.net.poles[0].at.len().max(1.0)
+        if first.x.minus(last.x).len().max(first.y.minus(last.y).len()) * reach > SWEEP_HOLD { fail .Mismatch }
+        out[out.len() - 1] = first
+    }
+    out
+}
+
+/// The poles of the outline at a height of the flat surface, moved down to the plane of the sketch
+fn FreeNet.level_poles(n: FreeNet, z: f64) -> Vec<V3> {
+    let piece: u64 = 0
+    while piece + 2 < n.stops_up.len() && n.poles[(piece + 1) * n.degree_up * n.along].at.z <= z { piece += 1 }
+    let (low, high): (f64, f64) = (0.0, 1.0)
+    let shares = FreeShares.new(n.degree_up, piece, 0.0)
+    for _ in 0u64..50 {
+        let middle = 0.5 * (low + high)
+        shares = FreeShares.new(n.degree_up, piece, middle)
+        let height: f64 = 0.0
+        for i in 0..=n.degree_up { height += shares.value[i] * n.poles[(piece * n.degree_up + i) * n.along].at.z }
+        if height < z { low = middle } else { high = middle }
+    }
+    // rows of one shape stay exactly the same at both ends
+    if z <= n.poles[0].at.z { shares = FreeShares.new(n.degree_up, 0, 0.0) }
+    [v3(p.at.x, p.at.y, 0.0) for p in n.line(shares).value]
+}

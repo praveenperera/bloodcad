@@ -111,6 +111,15 @@ fn texture_fault(why: str, what: str) -> FlatVerdict {
     FlatVerdict { faults: if why == "BadDepth" { [] } else { ["$what fails with $why"] }, refused: [why.clone()], samples: 0, solids: 0 }
 }
 
+/// How much a texture that runs out moves towards the surface, and through it, close to its edge
+fn texture_lift(t: cad.Texture, up: bool, fade: f64, near: f64) -> f64 {
+    if !(fade > 0.0) { return 0.0 }
+    let run = fade.max(t.cell.x).max(t.cell.y)
+    // past the surface there is nothing left of it, which the slack of the integral allows for
+    let lift = 2.0 * t.margin * (1.0 - near / run).max(0.0)
+    if up { -lift } else { lift }
+}
+
 /// A patch or a band on a wall
 fn texture_on_wall(host: SkinHost, around: bool, seed: u64) -> FlatVerdict {
     let d = Dice.new(seed)
@@ -147,7 +156,7 @@ fn texture_on_wall(host: SkinHost, around: bool, seed: u64) -> FlatVerdict {
             let near = (y.min(1.0 - y) * tall).min(if around { std.f64.INFINITY } else { x.min(1.0 - x) * wide })
             let share = if fade > 0.0 { (near / fade).min(1.0) } else { 1.0 }
             let value = waves.at(if around { copies.to_f64() * x } else { x }, y)
-            let height = texture_height(t, relief, up, if up { value * share } else { 1.0 - (1.0 - value) * share })
+            let height = texture_height(t, relief, up, if up { value * share } else { 1.0 - (1.0 - value) * share }) + texture_lift(t, up, fade, near)
             sum += task.over(turned.vector(cad.v2((x - 0.5) * wide, (y - 0.5) * tall)), height, around)
         }
     }
@@ -159,7 +168,7 @@ fn texture_on_wall(host: SkinHost, around: bool, seed: u64) -> FlatVerdict {
             let near = (y.min(1.0 - y) * tall).min(if around { std.f64.INFINITY } else { x.min(1.0 - x) * wide })
             let share = if fade > 0.0 { (near / fade).min(1.0) } else { 1.0 }
             let value = waves.at(if around { copies.to_f64() * x } else { x }, y)
-            texture_height(t, relief, up, if up { value * share } else { 1.0 - (1.0 - value) * share })
+            texture_height(t, relief, up, if up { value * share } else { 1.0 - (1.0 - value) * share }) + texture_lift(t, up, fade, near)
         }
     }
     v
@@ -386,17 +395,28 @@ fn texture_all(name: str, first: u64, count: u64) -> Option<u64> needs { std.sys
         known = true
         let seeds = Vec.from_fn<u64>(count) { i => first + i }
         let verdicts = std.tasks.par_map_dynamic(seeds, 1, { s => texture_judge(h.1, s) })
-        let (faults, solids, refused): (u64, u64, u64) = (0, 0, 0)
-        for i in 0..verdicts.len() {
-            for f in verdicts[i].faults {
-                faults += 1
-                if faults <= 30 { std.sys.Stdio.write_out("  ${h.0} ${first + i}: $f\n")? }
-            }
-            refused += verdicts[i].refused.len()
-            solids += verdicts[i].solids
-        }
-        std.sys.Stdio.write_out("${h.0}: $count cases, $faults faults, $refused refused, $solids solids\n")?
-        bad += faults
+        bad += texture_told(h.0, first, verdicts)?
+    }
+    for h in FREE_TEXTURE_RUNS {
+        if name != "all" && name != h.0 { continue }
+        known = true
+        let seeds = Vec.from_fn<u64>(count) { i => first + i }
+        bad += texture_told(h.0, first, std.tasks.par_map_dynamic(seeds, 1, { s => free_texture_judge(h.1, s) }))?
     }
     if known { .Some(bad) } else { .None }
+}
+
+/// Writes down what became of the cases of one kind, and counts the faults
+fn texture_told(name: str, first: u64, verdicts: [FlatVerdict]) -> u64 needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let (faults, solids, refused): (u64, u64, u64) = (0, 0, 0)
+    for i in 0..verdicts.len() {
+        for f in verdicts[i].faults {
+            faults += 1
+            if faults <= 30 { std.sys.Stdio.write_out("  $name ${first + i}: $f\n")? }
+        }
+        refused += verdicts[i].refused.len()
+        solids += verdicts[i].solids
+    }
+    std.sys.Stdio.write_out("$name: ${verdicts.len()} cases, $faults faults, $refused refused, $solids solids\n")?
+    faults
 }

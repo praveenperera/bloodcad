@@ -108,12 +108,26 @@ pub fn Loop.polygon(points: [V2]) -> Loop fails { ShapeError } {
     Path.close(move p)?
 }
 
-/// Rectangle centered on the origin
-pub fn Loop.rectangle(width: f64, height: f64) -> Loop fails { ShapeError } {
+/// Where a rectangle sits
+@derive(Copy, std.Show) pub enum RectanglePosition {
+    /// The corner with the least x and y
+    Corner(V2)
+    Center(V2)
+}
+
+fn RectanglePosition.low(p: RectanglePosition, size: V2) -> V2 {
+    match p {
+        .Corner(at) => at
+        .Center(at) => at.minus(size.times(0.5))
+    }
+}
+
+/// Rectangle with sides along x and y. It lies around the origin, or where `position` puts its corner or its center
+pub fn Loop.rectangle(width: f64, height: f64, position: RectanglePosition = .Center(v2(0.0, 0.0))) -> Loop fails { ShapeError } {
     if !(width > JOIN && height > JOIN) { fail .Degenerate }
-    let x = width / 2.0
-    let y = height / 2.0
-    Loop.polygon([v2(-x, -y), v2(x, -y), v2(x, y), v2(-x, y)])?
+    let low = position.low(v2(width, height))
+    let high = low.plus(v2(width, height))
+    Loop.polygon([low, v2(high.x, low.y), high, v2(low.x, high.y)])?
 }
 
 /// Ellipse with its axes on x and y, split in quarters
@@ -137,11 +151,18 @@ pub fn Loop.ellipse(rx: f64, ry: f64) -> Loop fails { ShapeError } {
 /// Circle around the origin, with an exact curve. What makes a solid of it, such as `extrude`, takes the tolerance
 pub fn Loop.circle(radius: f64) -> Loop fails { ShapeError } { Loop.ellipse(radius, radius)? }
 
-/// Rectangle with four circular corners, centered on the origin. A radius of 0 gives sharp corners
+/// Rectangle with four circular corners. A radius of 0 gives sharp corners
 ///
-/// The corners are exact arcs. What makes a solid of them, such as `extrude`, takes the tolerance
-pub fn Loop.rounded_rectangle(width: f64, height: f64, radius: f64) -> Loop fails { ShapeError } {
-    if size_is_zero(radius) { return Loop.rectangle(width, height)? }
+/// It lies around the origin, or where `position` puts its center, or the corner that the sides would meet in
+/// without the rounds. The corners are exact arcs. What makes a solid of them, such as `extrude`, takes the tolerance
+pub fn Loop.rounded_rectangle(width: f64, height: f64, radius: f64, position: RectanglePosition = .Center(v2(0.0, 0.0))) -> Loop fails { ShapeError } {
+    if size_is_zero(radius) { return Loop.rectangle(width, height, position)? }
+    let around = Loop.rounded_around(width, height, radius)?
+    let by = position.low(v2(width, height)).plus(v2(width / 2.0, height / 2.0))
+    if by.x == 0.0 && by.y == 0.0 { around } else { around.moved(Affine2.shift(by.x, by.y))? }
+}
+
+fn Loop.rounded_around(width: f64, height: f64, radius: f64) -> Loop fails { ShapeError } {
     if !(radius > JOIN) { fail .Degenerate }
     // corners that use up a side leave no line there
     if !(width > 2.0 * radius + JOIN && height > 2.0 * radius + JOIN) { return Loop.soft_rectangle(width, height, radius, radius)? }
