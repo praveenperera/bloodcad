@@ -131,3 +131,10 @@ test "a radius that changes steeply is no ball that comes back" {
     let foot = core(try s.choose_edges(inner))?
     assert declined(try fillet_varying(s, foot, [FilletStop { share: 0.0, radius: 5.0 }, FilletStop { share: 1.0, radius: 4.6 }])) == .Some(.TooLarge)
 }
+
+test "an edge that is almost flat in places does not hide a wrong round" {
+    // an arm nearly as wide as its pipe meets it at a few degrees on both sides, but in a narrow crotch at the tip
+    let (pipe, arm) = leaning(30.48, 26.91, 50.0)?
+    assert declined(try rounded_crotch(pipe, arm, 4.44)) == .Some(.TooLarge)
+    assert off_the_ball(rounded_crotch(pipe, arm, 2.0)?, pipe, arm, 2.0) < 0.03
+}

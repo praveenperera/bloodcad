@@ -13,7 +13,7 @@ starts with the area's name or with a name from its row.
 | --- | --- |
 | Core, shared | `error` `math` `affine` `plane` `surface` `tolerance` `solid` `faces` `mesh` `chosen` `bounds` `tree` `region` `clip` `boolean*` `primitive` `cad_tests` |
 | Curves: profiles and sketches | `curve*` `path*` `profile*` `sketch*` `drawing*` |
-| Solids: making and changing them | `sweep*` `edge*` `shell*` `draft*` `offset*` `thread*` `hull*` `pattern*` `feature*` |
+| Solids: making and changing them | `sweep*` `edge*` `shell*` `draft*` `offset*` `thread*` `hull*` `frame*` `pattern*` `feature*` |
 | Topology: selecting, measuring, repairing | `select*` `measure*` `fit*` `printing*` `repair*` `simplify*` `color*` |
 | Files | `stl*` `obj*` `dxf*` `glb*` `import*`, and all of `files/` |
 | Text, outlines of faces, detail on surfaces | `text*` `font*` `projection*` `detail*` |
@@ -66,7 +66,7 @@ cannot fail. Every step that takes numbers into a shape checks them, once:
 | `Drawing` | At least one profile. Profiles neither cross nor touch | `Loop.drawing`, `Drawing.from_loops`, `Font.draw`, its Booleans and offsets |
 | `Sheet` | A drawing on a plane | `Drawing.on`, `Wire.sheet`, `Solid.sheet` |
 | `Wire` | At least one curve in space, each starting where the last one ends | `Wire.lines`, `Path.on` and others |
-| `Skin` | A place on a flat, cylindrical or conical face | `Solid.skin_at` |
+| `Skin` | A place on a flat or turned face | `Solid.skin_at` |
 | `HeightMap` | A full grid of at least 2 x 2 numbers from 0 to 1 | `HeightMap.new`, `HeightMap.stretched`, `files.read_height_map` |
 | `Mesh` | Finite points, and every corner has a point. It may be open or empty | `Mesh.new`, `Mesh.from_places` |
 | `Solid` | Closed, within 1 km of the origin, every surface facing the right way, a volume above zero | `Mesh.to_solid`, sweeps, Booleans, `Solid.moved` |
@@ -153,6 +153,15 @@ the library, even in programs that never use the trait. When `kit.Model.sizes` w
 Every type marked `pub` in `kit`, `check`, `print` and `files` has `std.Show`, so that `dbg` prints it. Derive it, or write
 a short text by hand for a type that holds a mesh or the bytes of a file. `scripts/test-show.sh` refuses a type without it.
 It also lists the few that hold a type of `cad` without `std.Show`, such as `kit.PartOptions`. `dbg` cannot print those.
+
+A new error type of `cad` also goes into `Builder.build` in `kit/model.blood`
+and `kit/attempt.blood`, so that a model may pass it on. `scripts/test-errors.sh` refuses one that is missing.
+
+## Solids that are clean
+
+A Boolean marks its result as `at_rest`, and the next one looks only at what it changes. So every function that
+changes the triangles or face numbers of a solid has to take the mark back, with `Solid.with_faces` or `at_rest: false`.
+`scripts/test-rest.sh` refuses one that does not.
 
 ## Adding an operation
 

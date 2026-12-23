@@ -11,6 +11,8 @@ node=verify/node_modules/.bin/node
 compiler() { blood check && blood lint; }
 trait_names() { ./scripts/test-names.sh; }
 shown_types() { ./scripts/test-show.sh; }
+passed_errors() { ./scripts/test-errors.sh; }
+clean_marks() { ./scripts/test-rest.sh; }
 markers() { ! grep -rnE "^(<{7}|\|{7}|>{7})( |$)" --exclude-dir=node_modules README.md docs scripts cad files check print view kit models stress examples verify workspace.blood; }
 # the limit is there to stop a test that hangs, and a busy or slow machine needs more than the usual 30 s
 units() { BLOOD_TEST_TIMEOUT_MS=120000 blood test; }
@@ -66,7 +68,7 @@ run() {
 all=
 # the checks of a part, which the report below expects
 expect() { all="$all $*"; }
-if [ "$library" ]; then expect compiler trait_names shown_types units markers joint_examples; fi
+if [ "$library" ]; then expect compiler trait_names shown_types passed_errors clean_marks units markers joint_examples; fi
 if [ "$programs" ]; then
   expect build_cases programs print_programs view_programs package_outside print_files pictures kit_starter agents_guide
   expect guide_examples bassinet_160 bassinet_170 bassinet_revisions bassinet_brepjs types cases_mechanisms cases_others ledger faults
@@ -79,7 +81,7 @@ if [ "$programs" ]; then run build_cases programs print_programs view_programs; 
 if [ "$ladder" ]; then run ladder_program; fi
 # only checks without the compiler run beside the tests, and at most four of them, because other
 # work may share the machine
-if [ "$library" ]; then run units markers shown_types joint_examples & fi
+if [ "$library" ]; then run units markers shown_types passed_errors clean_marks joint_examples & fi
 if [ "$programs" ]; then
   run bassinet_170 pictures bassinet_brepjs types kit_starter &
   run bassinet_160 print_files cases_others &

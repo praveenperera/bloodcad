@@ -45,10 +45,25 @@ fn cone_place(t: f64) -> V3 {
     v3((14.0 - 1.5 * t) * c, (14.0 - 1.5 * t) * s, 5.0 * t)
 }
 
-test "a function that jumps, stands still or leaves is refused" {
+test "a function may start slowly or rest on its way" {
+    // hardly moves at first, and then runs along a straight line
+    let slow = Wire.along(0.0, 1.0, { t => v3(t * t * t * t * t * t, 0.0, 0.0) })?
+    assert slow.first_place() == ORIGIN && slow.last_place() == v3(1.0, 0.0, 0.0) && near(slow.length(), 1.0, 1e-4)
+    assert near(sweep(Profile.new(Loop.circle(1.0)?)?, slow)?.volume(), std.f64.PI, 0.02)
+    let late = Wire.along(0.0, 1.0, { t => v3((t - 0.5).max(0.0), 0.0, 0.0) })?
+    assert late.first_place() == ORIGIN && near(late.length(), 0.5, 1e-4)
+    let early = Wire.along(0.0, 1.0, { t => v3(t.min(0.5), 0.0, 0.0) })?
+    assert early.last_place() == v3(0.5, 0.0, 0.0) && near(early.length(), 0.5, 1e-4)
+    let resting = Wire.along(0.0, 3.0, { t => v3(t.min(1.0) + (t - 2.0).max(0.0), 0.0, 0.0) })?
+    assert near(resting.length(), 2.0, 1e-4)
+}
+
+test "a function that jumps, never moves or leaves is refused" {
     assert (try Wire.along(0.0, 1.0, { t => v3(10.0 * t, if t < 0.3 { 0.0 } else { 1.0 }, 0.0) })).err() == .Some(ShapeError.TooFine)
-    assert (try Wire.along(0.0, 1.0, { t => v3((t - 0.5).max(0.0), 0.0, 0.0) })).err() == .Some(ShapeError.Degenerate)
+    assert (try Wire.along(0.0, 1.0, { _ => v3(1.0, 2.0, 3.0) })).err() == .Some(ShapeError.Degenerate)
     assert (try Wire.along(0.0, 1.0, { t => v3(1.0 / t, 0.0, 0.0) })).err() == .Some(ShapeError.OutOfReach)
+    // no number just after the start, where only the direction is looked at
+    assert (try Wire.along(0.0, 1.0, { t => v3(10.0 * t, if t > 0.0 && t < 1e-6 { std.f64.NAN } else { 0.0 }, 0.0) })).err() == .Some(ShapeError.OutOfReach)
     assert (try Wire.along(2.0, 2.0, { t => v3(t, 0.0, 0.0) })).err() == .Some(ShapeError.Degenerate)
     assert (try Wire.along(0.0, std.f64.NAN, { t => v3(t, 0.0, 0.0) })).err() == .Some(ShapeError.Degenerate)
     // more waves than a wire has pieces for

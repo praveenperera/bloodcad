@@ -20,7 +20,7 @@ pub fn hollow(s: Solid, thickness: f64, tolerance: Tolerance = Tolerance.standar
 
 /// Puts a wall of even thickness around the outside of a solid and takes the solid itself away
 ///
-/// The `open` faces get no wall. The wall ends in line with them
+/// The `open` faces get no wall. The wall ends in line with them. Fails with `TooLarge` when it cannot keep its thickness
 pub fn shell_around(s: Solid, open: ChosenFaces, thickness: f64, tolerance: Tolerance = Tolerance.standard()) -> Solid
 fails { FeatureError } {
     let kept: Vec<bool> = Vec.filled(s.triangle_count(), true)

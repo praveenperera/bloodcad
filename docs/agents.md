@@ -271,10 +271,10 @@ measurements go into a file for `--printer`: [printers.md](printers.md).
 | A part larger than the bed, in pieces | [models.md](models.md#parts-larger-than-the-bed), `models/channel/` |
 | Anything that turns, folds or slides: hinges, cranks, drawers, ball mounts, knobs, lids that swing. Always describe how it moves, since parts that fit in the model can still jam | [models.md](models.md#parts-that-move), `models/crank/` |
 | Outlines with arcs, holes, offsets, rounded corners, patterns | [drawings.md](drawings.md) |
-| Rounded and beveled edges, hollow parts, holes for screws, threads, slanted sides, sweeps, lofts, patterns | [features.md](features.md) |
+| Rounded and beveled edges, hollow parts, holes for screws, threads, slanted sides, sweeps, lofts, patterns, round bars between points, frames and trusses | [features.md](features.md) |
 | Springs, bent handles, ducts and pipes with branches | [features.md](features.md#springs-handles-and-pipes-to-copy) to copy from, `models/duct/` |
 | Smooth surfaces through points, outlines or a loop of curves: grips, mice, dishes, lampshades, caps, scans | [freeform.md](freeform.md), `models/handle/` |
-| Lattices, infill inside a wall, smooth joins between solids, offsets of difficult solids | [fields.md](fields.md) |
+| Lattices, infill inside a wall, smooth joins between solids, walls and offsets that `shell` and `offset` refuse | [fields.md](fields.md) |
 | Sizes, wall thickness, gaps and distances in numbers, picking faces and edges, repair, a scan with too many triangles, colors | [inspect.md](inspect.md) |
 | Letters and signs | [text.md](text.md), `models/nameplate/` |
 | Two or more colors in one part | [models.md](models.md#several-filaments), `models/nameplate/` with `lettering=inlaid` |
@@ -310,7 +310,7 @@ A refused step or a failed check writes no file. Do not work around it by droppi
 | `FeatureError.Buried` | The hole's `at` point lies inside the part, or the axis runs along the surface there. Put `at` on the surface where the drill enters. For a branched pipe, an open end lies inside another arm's wall; make that arm longer. For `extrude_to`, part of the drawing starts inside the material, or where the surface comes down to it |
 | `FeatureError.Missed` | The part does not reach the plane, face or tool. For `extrude_to`, part of the drawing passes beside the solid |
 | `FeatureError.Hidden` | Something from the side covers part of the path of `extrude_to`. Start above it, or stop there with a height |
-| `FeatureError.TooLarge` | The rounding, chamfer, or wall does not fit on the surrounding faces, or the part is too thin there. Make it smaller. For a branched pipe, start the arm in a wider one, make the arms longer, or use a smaller round. For a spring, make the wire lower or the coil wider |
+| `FeatureError.TooLarge` | The rounding, chamfer, or wall does not fit on the surrounding faces, or the part is too thin there. Make it smaller. If the size of a wall or an offset is right, call `any_shell`, `any_hollow`, `any_shell_around`, or `any_offset` instead, with the same arguments. `Walled.way` in the answer says how exact it is: [fields.md](fields.md#walls-that-the-exact-way-refuses). For a branched pipe, start the arm in a wider one, make the arms longer, or use a smaller round. For a spring, make the wire lower or the coil wider |
 | `FeatureError.TightBend` | A path bends tighter than its outline is wide. `along` says where, in mm from the start of the path. Bend it with the radius `least` or more, or make the outline narrower on the inside of the bend |
 | `FeatureError.ShortPiece` | Two corners of a path are too close, or an outline, size, or twist stop is too close to a corner. Make the segment between them longer than `least`, move the stop, or give `Wire.bent` a smaller radius |
 | `FeatureError.MeetsItself` | What follows the path runs into itself at `along` and `other`. Move these places apart, or make the outline smaller |
@@ -320,15 +320,20 @@ A refused step or a failed check writes no file. Do not work around it by droppi
 | `FeatureError.Bulges` | A smooth loft or `sweep_between` swells, dips, or runs past its sections by `by` mm at the place it names. Add a section there, allow it with `bulge`, or for a sweep use `.Straight` or `.Eased` |
 | `FreeformError.X` | A smooth surface folds, crosses itself or bends too tightly for its wall. The message names the place, and see [freeform.md](freeform.md#what-is-refused) |
 | `DetailError.X` | A text, grip or texture does not fit on its face. See [surface-detail.md](surface-detail.md#what-is-refused) |
+| `FrameError.X` | The message names the bar or the point by its number in the list, from 0. `PassesPoint` wants a bar in two pieces, `Apart` and `CutOff` a frame that hangs together or `apart: true`. See [features.md](features.md#frames-and-trusses) |
 | `ImplicitError.Apart` | `blend` needs two solids that overlap or touch. Let them reach into each other |
-| `ImplicitError.TooManySamples` | The grid gets too large. Pass larger cells, or work on a smaller piece |
+| `ImplicitError.TooThin` | From `any_shell` and the calls like it, the hollow, an open face or what is left of a shrunk part is too narrow for the cells of the grid. Pass smaller ones, as in `cad.any_hollow(part, 7.0, cad.Tolerance.standard(), .Some(0.5))`, or a thinner wall |
+| `ImplicitError.BadSampling` | The size of a cell is below 0.01 mm, above half of the wall for `any_shell` and the calls like it, or above a quarter of the radius for `blend` |
+| `ImplicitError.Feature(X)` | The exact way failed with `FeatureError.X`, and a grid does not help. See the row of X |
+| `ImplicitError.TooManySamples` | The grid gets too large. Pass larger cells, or work on a smaller piece. `any_shell` and the calls like it have already tried cells of half the wall, so make the wall thicker, or cut the part in pieces |
 | `JointError.TooSmall`, `JointError.TooLarge` | The message names the size of the joint, and the least or most that works |
 | `LapError.X` | A tongue along a wall does not fit there. The message names the place, and see [joints.md](joints.md#a-tongue-along-a-bent-wall) |
 | `JointError.TooMuchStrain` | The snap fit would break. Make its beam longer or thinner, or let it grip less |
 | `JointFault.X` | The halves do not go together, move or hold, often because your own part is in the way. See [joints.md](joints.md#what-is-checked) |
 | `SimplifyError.Unproven` | `with_fewer_triangles` could not prove that the surface stays within your allowed distance. Try another distance, or keep the solid as is |
 | `Nothing` | A cut removed everything, or two shapes do not meet. Check positions |
-| `Tangled`, `Touching`, `TouchingSurfaces`, `FoldedTriangles` | Two surfaces nearly or just touch. Move or resize one by 0.01 mm or more so they clearly overlap or clearly stay apart |
+| `Shape(InsideOut)` from `shell`, `hollow`, `shell_around`, or `offset` | The pieces of the wall do not fit together. Call `any_shell` or its counterpart instead |
+| `Tangled`, `Touching`, `TouchingSurfaces`, `FoldedTriangles` | Two surfaces nearly or just touch. Move or resize one by 0.01 mm or more so they clearly overlap or clearly stay apart. If it comes from `shell`, `hollow`, `shell_around`, or `offset`, or from writing their result to a file, call `any_shell` or its counterpart instead |
 | `DrawingError.Touching`, `DrawingError.Unclear` | Two outlines meet in one corner or nearly lie on each other at the place in the message. Move one by 0.01 mm or more, or use `cut_parts` instead of `cut` |
 | `FAIL bodies` | Solids that should be one do not overlap. Let them reach into each other |
 | `FAIL body-gap`, `WARN first-layer` | Two bodies of a part that prints in one piece may stick together. The message gives both bodies, the gap, and the place. Move them apart there, or bevel their edges on the bed |
@@ -414,6 +419,8 @@ An error in one package stops every other build in the workspace, and a package 
 - Curves are flat facets within 0.01 mm, or [finer](recipes.md#finer-curves) if you ask. There are no STEP files.
 - `fillet` and `chamfer` refuse corners where edges of different sizes meet.
   [features.md](features.md) lists the limits of each feature. `blend` rounds the seam between any two solids, see [fields.md](fields.md#smooth-joins).
+- `shell` and `offset` refuse some parts, such as pipes from a circle to a long oval. `any_shell` and
+  `any_offset` build those on a grid and say how far off they are.
 - The checks only inspect geometry. They know nothing about strength or whether a fit works after
   printing. `check` prints the thinnest wall found by `cad.Solid.thinnest`. It judges only walls and
   strokes that are too thin seen from above, not thin floors or lids.

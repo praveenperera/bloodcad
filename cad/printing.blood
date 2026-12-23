@@ -223,7 +223,7 @@ fn Solid.turns_around_by(s: Solid, tree: BoxTree, inner: Solid) -> i64 {
 fn Solid.body_part(s: Solid, keep: [bool]) -> Solid {
     let w = Workshop {
         points: s.points.clone(), corners: s.corners.clone(), pair: s.pair.clone(), face: s.faces.of.clone(),
-        gone: [!k for k in keep], speck: SPECK, level: LEVEL,
+        gone: [!k for k in keep], awake: [], changed: [], witness: 0, speck: SPECK, level: LEVEL,
     }
     w.packed(s.faces)
 }

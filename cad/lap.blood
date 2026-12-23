@@ -113,7 +113,7 @@ fn lap_faces(wall: Solid, spec: LapSpec) -> Vec<u64> fails { FeatureError } {
 
 /// The part of the wall that lies up to `depth` below its faces
 fn lap_layer(wall: Solid, faces: [u64], depth: f64, tolerance: Tolerance) -> Solid fails { FeatureError, LapError } {
-    if (try thicken(wall, core(try wall.choose_faces(faces))?, -depth, tolerance)) is .Ok(layer) { return layer }
+    if (try wall.plate(core(try wall.choose_faces(faces))?, -depth, tolerance, .Tool)) is .Ok(layer) { return layer }
     // half of the faces after the other, until few are left that cannot be followed
     let left = faces.to_vec()
     while left.len() > 8 {
@@ -123,7 +123,7 @@ fn lap_layer(wall: Solid, faces: [u64], depth: f64, tolerance: Tolerance) -> Sol
         let half = box.center().dot(way.vector())
         let found = for upper in [false, true] {
             let part = [t for t in left if (lap_middle(wall, t).dot(way.vector()) >= half) == upper]
-            if part.is_empty() || part.len() == left.len() || (try thicken(wall, core(try wall.choose_faces(part))?, -depth, tolerance)) is .Ok(_) { continue }
+            if part.is_empty() || part.len() == left.len() || (try wall.plate(core(try wall.choose_faces(part))?, -depth, tolerance, .Tool)) is .Ok(_) { continue }
             left = part
             break true
         } else { false }

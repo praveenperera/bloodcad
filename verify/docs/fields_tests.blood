@@ -23,3 +23,25 @@ test "a post on a plate gets a blend around its foot" {
         assert (part.volume() - cad.union(plate, post)?.volume() - 80.94).abs() < 1.0
     }
 }
+
+test "a pipe from a circle to an oval gets a wall from a grid" {
+    provide { std.tasks.PoolTasks } {
+        let stops = [
+            cad.SweepStop { profile: cad.Profile.new(cad.Loop.circle(12.0)?)?, at: 0.0 },
+            cad.SweepStop { profile: cad.Profile.new(cad.Loop.ellipse(7.0, 22.0)?)?, at: 1.0 },
+        ]
+        let up = cad.Wire.line(cad.ORIGIN, cad.v3(0.0, 0.0, 40.0))?
+        let pipe = cad.sweep_between(stops, up, .{ up: cad.Y_AXIS, tolerance: cad.Tolerance.new(0.1, 15.0)? }, .Straight)?
+        // a wall of 2.4 mm around a pipe from a circle to an oval, open at both ends
+        let made = cad.any_shell_around(pipe, pipe.faces_at([cad.ORIGIN, cad.v3(0.0, 0.0, 40.0)])?, 2.4)?
+        let note = match made.way {
+            .Exact => "exact"
+            .Grid { cell, error, left_out } => "cells of $cell mm, off by up to $error mm, missing: $left_out mm"
+        }
+        // made.solid is the part
+        assert note.starts_with("cells of 0.59") && note.ends_with("missing: 0.0 mm")
+        // it ends with the pipe, and the same count as in the tests of the library gives its volume
+        assert made.solid.shell_count() == 1 && made.solid.bounds().high.z < 40.1 && made.solid.bounds().low.z > -0.1
+        assert (made.solid.volume() - 9021.0).abs() < 100.0
+    }
+}

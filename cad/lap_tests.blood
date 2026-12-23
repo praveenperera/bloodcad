@@ -151,11 +151,18 @@ test "a tongue that cannot be made is refused" {
     }
 }
 test "a wall that no layer can follow is refused with a place on it" {
-    // the middle of the ball is only 2 mm deep
-    let ball = sphere(2.0)?
-    let all: Vec<u64> = [t for t in 0..ball.triangle_count()]
-    try { let _ = lap_layer(ball, all, 3.0, Tolerance.standard())?; assert false } catch {
-        LapError.CannotFollow { at } => { assert near(at.len(), 2.0, 0.1) }
+    // a layer deeper than the middle of a ball is all of the ball
+    let ball = sphere(2.0, .{ tolerance: Tolerance.new(0.03, 15.0)? })?
+    let round: Vec<u64> = [t for t in 0..ball.triangle_count()]
+    assert near(lap_layer(ball, round, 3.0, Tolerance.standard())?.volume(), ball.volume(), 1e-6)
+    // a leaning cone stands in a plate of 1 mm, and its foot comes out below. The trouble is where it leaves the top
+    let plate = union(box(8.0, 8.0, 1.0, .Center(ORIGIN))?, cone(2.0, 0.3, 3.0, .{ axis: Direction.new(v3(0.5, 0.0, 1.0))? })?)?
+    let all: Vec<u64> = [t for t in 0..plate.triangle_count()]
+    try { let _ = lap_layer(plate, all, 1.4, Tolerance.standard())?; assert false } catch {
+        LapError.CannotFollow { at } => {
+            // its axis is at x = 0.25 there, and it is less than 2 mm wide around it. The corners are 5.4 mm away and more
+            assert near(at.z, 0.5, 1e-9) && at.minus(v3(0.25, 0.0, 0.5)).len() < 4.0
+        }
         _ => ?
     }
 }

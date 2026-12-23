@@ -1,0 +1,70 @@
+namespace cad
+
+fn plate_of_all(s: Solid, by: f64, tolerance: Tolerance) -> Solid fails { FeatureError, ShapeError } {
+    let all: Vec<u64> = [t for t in 0..s.triangle_count()]
+    thicken(s, s.choose_faces(all)?, by, tolerance)?
+}
+
+test "a plate in a coarse ball stays in it" {
+    // facets that turn by 20 degrees are still one round face
+    let coarse = Tolerance.new(0.05, 20.0)?
+    let ball = sphere(2.0, .{ tolerance: coarse })?
+    let full = ball.volume()
+    for tolerance in [coarse, Tolerance.standard()] {
+        // the room left inside is the same ball at a smaller size
+        assert near(plate_of_all(ball, -0.5, tolerance)?.volume(), full * (1.0 - 0.421875), 1e-6)
+        let thick = plate_of_all(ball, -1.5, tolerance)?
+        assert near(thick.volume(), full * (1.0 - 0.015625), 1e-6) && sound(thick)
+        for by in [-2.1f64, -3.0] { assert near(plate_of_all(ball, by, tolerance)?.volume(), full, 1e-6) }
+        assert near(plate_of_all(ball, 1.0, tolerance)?.volume(), full * (3.375 - 1.0), 1e-6)
+    }
+}
+
+test "a plate thicker than a ring is the whole ring" {
+    let ring = torus(6.0, 1.0)?
+    for by in [-1.0f64, -1.2, -1.4] {
+        let made = plate_of_all(ring, by, Tolerance.standard())?
+        assert near(made.volume(), ring.volume(), 1e-6) && made.euler() == 0 && sound(made)
+    }
+    // the room in it is a thinner ring
+    assert near(plate_of_all(ring, -0.5, Tolerance.standard())?.volume(), 0.75 * ring.volume(), 0.02)
+    assert declined(try hollow(ring, 1.2)) == .Some(.TooLarge)
+}
+
+test "a plate or wall that leaves its place is refused" {
+    // it would come out of the bottom
+    let b = centered(10.0, 8.0, 6.0)?
+    assert declined(try thicken(b, sides_facing(b, UP)?, -7.0)) == .Some(.TooLarge)
+    assert near(thicken(b, sides_facing(b, UP)?, -5.0)?.volume(), 400.0, 1e-6)
+    // there are 4 mm over a hollow inside of this one
+    let block = cut(centered(20.0, 20.0, 10.0)?, cube(2.0, 0.0, 0.0, 0.0)?)?
+    let top = block.faces_at([v3(6.0, 7.0, 5.0)])?
+    assert near(thicken(block, top, -3.9)?.volume(), 1560.0, 1e-6)
+    for by in [-4.5f64, -6.0] { assert declined(try thicken(block, top, by)) == .Some(.TooLarge) }
+    // the inside of a ball cut off flat leans over the cut, so the plate behind it would come out there
+    let ring = intersect(cut(sphere(12.0)?, sphere(9.8)?)?, box(40.0, 40.0, 14.4, .Center(ORIGIN))?)?
+    let inside: Vec<u64> = [t for t in 0..ring.triangle_count() if ring.surface_at(3 * t) is .Sphere { hollow: true, .. }]
+    assert declined(try thicken(ring, ring.choose_faces(inside)?, -1.0)) == .Some(.TooLarge)
+    // coarse facets from a circle to an ellipse twist so much that pieces of the wall come loose
+    let coarse = Tolerance.new(0.1, 15.0)?
+    let stops = [SweepStop { profile: Profile.new(Loop.circle(12.0)?)?, at: 0.0 }, SweepStop { profile: Profile.new(Loop.ellipse(7.0, 22.0)?)?, at: 1.0 }]
+    let pipe = sweep_between(stops, Wire.line(ORIGIN, v3(0.0, 0.0, 40.0))?, .{ up: Y_AXIS, tolerance: coarse }, .Straight)?
+    assert declined(try shell_around(pipe, pipe.faces_at([ORIGIN, v3(0.0, 0.0, 40.0)])?, 2.4, coarse)) == .Some(.TooLarge)
+}
+
+test "plates end in line with the faces beside them" {
+    // the side of a cone leans, so its layer ends slanted: a larger cone less the same cone
+    let fine = Tolerance.new(0.001, 3.0)?
+    let c = cone(10.0, 4.0, 12.0, .{ tolerance: fine })?
+    let side: Vec<u64> = [t for t in 0..c.triangle_count() if c.normal(t).unit().z.abs() < 0.9]
+    let wide = 1.5 * std.f64.sqrt(1.25)
+    let more = std.f64.PI * 12.0 / 3.0 * ((10.0 + wide) * (10.0 + wide) + (10.0 + wide) * (4.0 + wide) + (4.0 + wide) * (4.0 + wide) - 156.0)
+    assert near(thicken(c, c.choose_faces(side)?, 1.5, fine)?.volume(), more, 0.5)
+    // around an inner corner, over an L with a step
+    let step = union(box(20.0, 10.0, 6.0)?, box(8.0, 10.0, 14.0)?)?
+    let around: Vec<u64> = [t for t in 0..step.triangle_count() if step.normal(t).unit().z.abs() < 0.9]
+    let made = thicken(step, step.choose_faces(around)?, 1.5, fine)?
+    // both sides, the end, the back, the wall over the step, and quarter rounds of 1.5 at the upright edges
+    let round = std.f64.PI / 4.0 * 2.25
+    assert near(made.volume(), 1.5 * (2.0 * 184.0 + 60.0 + 140.0 + 80.0) + round * (2.0 * 6.0 + 2.0 * 14.0 + 2.0 * 8.0), 0.05) && sound(made)
+}

@@ -200,7 +200,7 @@ fn Piece.filed(p: Piece, mut checks: Vec<Check>) -> Option<Filed> needs { std.ta
         let crossing = found.crossing + found.folded + found.skins
         checks.push(Check {
             kind: .Crossing, outcome: if crossing == 0 { .Passed } else { .Failed }, parts: [p.id.clone()], measured: .Some(crossing.to_f64()),
-            at_least: .None, at_most: .Some(0.0), unit: "pairs", text: "${of}pairs of triangles that pass through each other or lie folded together${if found.skin_at is .Some(at) { ". A wall has no thickness at ${point_text(cad.v3(at.x, at.y, at.z))} as it prints" } else { "" }}",
+            at_least: .None, at_most: .Some(0.0), unit: "pairs", text: "${of}pairs of triangles that pass through each other or lie folded together${if found.crossing_at is .Some(at) { ", as at ${point_text(cad.v3(at.x, at.y, at.z))} as it prints" } else { "" }}${if found.skin_at is .Some(at) { ". A wall has no thickness at ${point_text(cad.v3(at.x, at.y, at.z))} as it prints" } else { "" }}",
         })
         bodies.push(printed)
     }
