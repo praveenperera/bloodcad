@@ -1,4 +1,5 @@
-// compares the exported meshes of the 170 mm bassinet with recorded brepjs measurements
+// compares the exported meshes of the 170 mm bassinet with recorded brepjs measurements. Those have
+// 0.25 mm around the tabs, which verify/bassinet-printer.json asks for
 // node bassinet.ts FOLDER
 import { readFileSync } from "node:fs";
 
@@ -9,8 +10,18 @@ const VOLUME_TOLERANCE = 1e-4;
 
 const [folder] = process.argv.slice(2);
 if (!folder) throw new Error("usage: node bassinet.ts FOLDER");
-const expected: { files: { path: string; solids: number; volume: number; box: number[] }[] } =
+type Part = { id: string; mesh: string; assembled_mesh: string; plate: number; print_transform: number[] };
+/** What to measure: the mesh of one part, all parts of a plate, or the finished object */
+type Shape = { part: string } | { plate: number } | { assembled: true };
+const expected: { shapes: (Shape & { solids: number; volume: number; box: number[] })[] } =
   JSON.parse(readFileSync(new URL("bassinet.json", import.meta.url), "utf8"));
+
+const listed: { parts: Omit<Part, "plate">[]; plates: { number: number; parts: string[] }[] } = JSON.parse(readFileSync(`${folder}/parts.json`, "utf8"));
+const parts: Part[] = listed.parts.map((p) => {
+  const plate = listed.plates.find((q) => q.parts.includes(p.id));
+  if (!plate) throw new Error(`${p.id} is on no plate`);
+  return { ...p, plate: plate.number };
+});
 
 let failed = false;
 const check = (good: boolean, what: string) => {
@@ -18,11 +29,25 @@ const check = (good: boolean, what: string) => {
   failed ||= !good;
 };
 
-/** Reads a binary STL file and joins corners at equal places */
-function readMesh(path: string) {
-  const data = readFileSync(path);
+type Corner = number[];
+/** The triangles of a binary STL file, moved by a transform in the order of a 3MF file */
+function readTriangles(path: string, transform?: number[]): Corner[][] {
+  const data = readFileSync(`${folder}/${path}`);
   const count = data.readUInt32LE(80);
   if (data.length !== 84 + count * 50) throw new Error(`${path} has the wrong length`);
+  const move = (p: Corner) => transform ? [0, 1, 2].map((axis) => p[0] * transform[axis] + p[1] * transform[3 + axis] + p[2] * transform[6 + axis] + transform[9 + axis]) : p;
+  return Array.from({ length: count }, (_, i) =>
+    [0, 1, 2].map((corner) => move([0, 1, 2].map((axis) => data.readFloatLE(96 + i * 50 + corner * 12 + axis * 4)))));
+}
+
+function trianglesOf(shape: Shape): Corner[][] {
+  if ("assembled" in shape) return parts.flatMap((p) => readTriangles(p.assembled_mesh));
+  if ("plate" in shape) return parts.filter((p) => p.plate === shape.plate).flatMap((p) => readTriangles(p.mesh, p.print_transform));
+  return parts.filter((p) => p.id === shape.part).flatMap((p) => readTriangles(p.mesh));
+}
+
+/** Joins corners at equal places */
+function measure(triangles: Corner[][]) {
   const edges = new Map<string, number>();
   const parent = new Map<string, string>();
   const root = (key: string): string => {
@@ -33,8 +58,7 @@ function readMesh(path: string) {
   };
   const low = [Infinity, Infinity, Infinity], high = [-Infinity, -Infinity, -Infinity];
   let flat = 0, volume = 0;
-  for (let i = 0; i < count; i++) {
-    const p = [0, 1, 2].map((corner) => [0, 1, 2].map((axis) => data.readFloatLE(96 + i * 50 + corner * 12 + axis * 4)));
+  for (const p of triangles) {
     for (const q of p) q.forEach((x, axis) => { low[axis] = Math.min(low[axis], x); high[axis] = Math.max(high[axis], x); });
     const keys = p.map(String);
     if (new Set(keys).size < 3) flat++;
@@ -50,16 +74,17 @@ function readMesh(path: string) {
   // each edge needs one triangle in each direction
   const open = [...edges].filter(([key, n]) => n !== 1 || edges.get(key.split("|").reverse().join("|")) !== 1).length;
   const solids = new Set([...parent.keys()].map(root)).size;
-  return { count, flat, open, solids, volume, box: [...low, ...high] };
+  return { count: triangles.length, flat, open, solids, volume, box: [...low, ...high] };
 }
 
-for (const want of expected.files) {
-  const got = readMesh(`${folder}/${want.path}`);
+for (const want of expected.shapes) {
+  const got = measure(trianglesOf(want));
+  const name = "assembled" in want ? "assembled" : "plate" in want ? `plate ${want.plate}` : want.part;
   check(got.open === 0 && got.flat === 0 && got.solids === want.solids,
-    `${want.path}: ${got.count} triangles, ${got.solids} of ${want.solids} solids, ${got.open} bad edges, ${got.flat} flat`);
+    `${name}: ${got.count} triangles, ${got.solids} of ${want.solids} solids, ${got.open} bad edges, ${got.flat} flat`);
   const off = Math.abs(got.volume / want.volume - 1);
-  check(off < VOLUME_TOLERANCE, `${want.path}: volume ${got.volume.toFixed(2)} mm3, expected ${want.volume.toFixed(2)} mm3, ${(off * 100).toFixed(4)} % off`);
+  check(off < VOLUME_TOLERANCE, `${name}: volume ${got.volume.toFixed(2)} mm3, expected ${want.volume.toFixed(2)} mm3, ${(off * 100).toFixed(4)} % off`);
   const far = Math.max(...got.box.map((x, i) => Math.abs(x - want.box[i])));
-  check(far < BOX_TOLERANCE, `${want.path}: box within ${far.toFixed(4)} mm`);
+  check(far < BOX_TOLERANCE, `${name}: box within ${far.toFixed(4)} mm`);
 }
 process.exitCode = failed ? 1 : 0;

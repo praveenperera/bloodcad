@@ -89,7 +89,7 @@ fails { cad.ShapeError } {
 }
 
 /// One frame in its own coordinates: flat, centered in x and z, feet near y = 0
-pub fn frame(d: Dimensions, tolerance: cad.Tolerance) -> cad.Solid fails { cad.ShapeError } {
+fn frame(d: Dimensions, tolerance: cad.Tolerance) -> cad.Solid fails { cad.ShapeError } {
     let body = cad.cut(rail(d, .Outline, tolerance)?, rail(d, .Opening, tolerance)?)?
     for side in [-1.0f64, 1.0] {
         body = cad.union(body, stub(d, side, 4.9, -1.5, 9.0, tolerance)?)?

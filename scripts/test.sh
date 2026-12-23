@@ -29,13 +29,15 @@ agents_guide() { ./scripts/test-guide.sh; }
 quick_guide() { ./scripts/test-quick.sh; }
 # checks the files of one bassinet with code that does not use the library
 bassinet() {
-  ./build/bassinet "out/bassinet-$1" --rim-width "$1" && ./build/check parts "out/bassinet-$1" &&
+  ./build/bassinet export "rim-width=$1" --out "out/bassinet-$1" && ./build/check parts "out/bassinet-$1" &&
     cmp "out/bassinet-$1/parts.json" "examples/bassinet/bassinet-$1.json"
 }
 bassinet_revisions() { ./scripts/test-bassinet.sh; }
 bassinet_160() { bassinet 160; }
 bassinet_170() { bassinet 170; }
-bassinet_brepjs() { $node verify/bassinet.ts out/bassinet-170; }
+bassinet_brepjs() {
+  ./build/bassinet export --printer verify/bassinet-printer.json --out out/bassinet-brepjs && $node verify/bassinet.ts out/bassinet-brepjs
+}
 types() { verify/node_modules/.bin/tsc -p verify; }
 # the gears take brepjs longer than all other areas together
 cases_mechanisms() { $node verify/cases.ts out/cases --only mechanisms; }
@@ -59,7 +61,7 @@ case "${1:-all}" in
   *) echo "usage: scripts/test.sh [library|programs|ladder]" >&2; exit 2 ;;
 esac
 
-rm -rf out/test out/bassinet-160 out/bassinet-170
+rm -rf out/test out/bassinet-160 out/bassinet-170 out/bassinet-brepjs
 mkdir -p build out/test
 # runs checks one after another, and goes on after a failure
 run() {
