@@ -1,0 +1,333 @@
+namespace ladder
+
+/// `scale-ring`: numbers, marks and grooves that follow a bulging face
+fn scale_ring() -> Vec<Piece> fails { cad.ShapeError, cad.DrawingError, cad.FeatureError } {
+    let side = cad.Path.start(cad.v2(25.0, 0.0))?
+    side.line_to(cad.v2(30.0, 0.0))?
+    side.arc_through(cad.v2(33.0, 15.0), cad.v2(30.0, 30.0))?
+    side.line_to(cad.v2(27.0, 30.0))?
+    side.line_to(cad.v2(27.0, 4.0))?
+    side.line_to(cad.v2(25.0, 4.0))?
+    let ring = cad.revolve(cad.Profile.new(side.close()?)?)?
+
+    // nothing engraves a bulging face to an even depth. So a shell from 0.6 mm below the face outward is cut down
+    // to the strokes, and that is taken away
+    let floor = std.f64.sqrt(38.4 * 38.4 - 15.0 * 15.0) - 6.0
+    let around = cad.Path.start(cad.v2(floor, 0.0))?
+    around.line_to(cad.v2(40.0, 0.0))?
+    around.line_to(cad.v2(40.0, 30.0))?
+    around.line_to(cad.v2(floor, 30.0))?
+    around.arc_through(cad.v2(32.4, 15.0), cad.v2(floor, 0.0))?
+    let skin = cad.revolve(cad.Profile.new(around.close()?)?)?
+    let strokes: Vec<cad.Solid> = []
+    for i in 0..36u64 {
+        let low: f64 = if i % 3 == 0 { 18.0 } else { 20.0 }
+        let mark = cad.Loop.rectangle(0.8, 25.0 - low)?.moved(cad.Affine2.shift(0.0, (25.0 + low) / 2.0))?
+        let loops: Vec<cad.Loop> = [mark]
+        if i % 3 == 0 { for stroke in number_strokes(10 * i)? { loops.push(stroke.clone()) } }
+        let (s, c) = cad.sin_cos_degrees(10.0 * i.to_f64())
+        let out = cad.Direction.new(cad.v3(c, s, 0.0))?
+        let plane = cad.Plane.new(cad.v3(26.0 * c, 26.0 * s, 0.0), cad.Direction.new(cad.v3(-s, c, 0.0))?, out)?
+        strokes.push(cad.Drawing.filled(loops)?.on(plane).extrude(16.0)?)
+    }
+    ring = cad.cut(ring, cad.intersect(skin, cad.join_all(strokes)?)?)?
+
+    // `gripped` only works on cylinders and cones, so each groove is a sweep along the bulge
+    let way = cad.Wire.arc_through(on_bulge(3.0), on_bulge(6.0), on_bulge(9.0))?
+    let notch = cad.Loop.polygon([cad.v2(0.0, -0.8), cad.v2(1.0, 0.2), cad.v2(-1.0, 0.2)])?
+    let groove = cad.sweep(cad.Profile.new(notch)?, way, .{ frame: .Upright(cad.X_AXIS), up: cad.X_AXIS })?
+    let grooves = [groove.moved(cad.Affine.turn_z(5.0 * i.to_f64()))? for i in 0..72u64]
+    [Piece { name: "part", solids: [cad.cut_all(ring, grooves)?] }]
+}
+
+/// The place on the outside of `scale_ring` at a height, on the +x side
+fn on_bulge(z: f64) -> cad.V3 { cad.v3(std.f64.sqrt(39.0 * 39.0 - (z - 15.0) * (z - 15.0)) - 6.0, 0.0, z) }
+
+/// The strokes of a number like on a pocket calculator, centered on x = 0 and standing on y = 12
+fn number_strokes(number: u64) -> Vec<cad.Loop> fails { cad.ShapeError } {
+    // for each digit whether it has the strokes at the top, the upper left and right, the middle, the lower left and right,
+    // and the bottom
+    let shown: [[u64; 7]; 10] = [
+        [1, 1, 1, 0, 1, 1, 1], [0, 0, 1, 0, 0, 1, 0], [1, 0, 1, 1, 1, 0, 1], [1, 0, 1, 1, 0, 1, 1], [0, 1, 1, 1, 0, 1, 0],
+        [1, 1, 0, 1, 0, 1, 1], [1, 1, 0, 1, 1, 1, 1], [1, 0, 1, 0, 0, 1, 0], [1, 1, 1, 1, 1, 1, 1], [1, 1, 1, 1, 0, 1, 1],
+    ]
+    let places = [(0.0f64, 4.6f64), (-1.1, 3.75), (1.1, 3.75), (0.0, 2.5), (-1.1, 1.25), (1.1, 1.25), (0.0, 0.4)]
+    let digits: Vec<u64> = if number < 10 { [number] } else if number < 100 { [number / 10, number % 10] } else { [number / 100, number / 10 % 10, number % 10] }
+    let all: Vec<cad.Loop> = []
+    for i in 0..digits.len() {
+        let middle = 4.0 * (i.to_f64() - (digits.len() - 1).to_f64() / 2.0)
+        for k in 0..7u64 {
+            if shown[digits[i]][k] == 0 { continue }
+            let (x, y) = places[k]
+            let level = k == 0 || k == 3 || k == 6
+            let stroke = if level { cad.Loop.rectangle(3.0, 0.8)? } else { cad.Loop.rectangle(0.8, 2.5)? }
+            all.push(stroke.moved(cad.Affine2.shift(middle + x, 12.0 + y))?)
+        }
+    }
+    all
+}
+
+/// `bike-fender`: a wall that bends around the wheel and gets wider, in three pieces with tongues
+fn bike_fender() -> Vec<Piece> fails { cad.ShapeError, cad.FeatureError } {
+    let front = cad.union(fender_wall(42.0, 74.0, 0.0, 2.4)?, fender_wall(74.0, 76.0, 1.3, 2.4)?)?
+    let middle = cad.union(fender_wall(76.1, 106.0, 0.0, 2.4)?, fender_wall(74.05, 76.1, 0.0, 1.1)?)?
+    middle = cad.union(middle, fender_wall(106.0, 108.0, 1.3, 2.4)?)?
+    let rear = cad.union(fender_wall(108.1, 138.0, 0.0, 2.4)?, fender_wall(106.05, 108.1, 0.0, 1.1)?)?
+
+    let lug = cad.union(cad.box(16.0, 5.0, 8.0, .Corner(cad.v3(-8.0, 22.0, 334.0)))?, cad.cylinder(8.0, 5.0, .{ at: cad.v3(0.0, 22.0, 334.0), axis: cad.Y_AXIS })?)?
+    lug = cad.cut(lug, cad.cylinder(2.1, 7.0, .{ at: cad.v3(0.0, 21.0, 334.0), axis: cad.Y_AXIS })?)?
+    middle = cad.union(middle, lug)?
+    middle = cad.union(middle, lug.moved(cad.Affine.shift(cad.v3(0.0, -49.0, 0.0)))?)?
+    [Piece { name: "front", solids: [front] }, Piece { name: "middle", solids: [middle] }, Piece { name: "rear", solids: [rear] }]
+}
+
+/// The wall between two angles around the axle and two depths below its outside
+fn fender_wall(from: f64, to: f64, outer: f64, inner: f64) -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
+    let ((s, c), (sm, cm), (se, ce)) = (cad.sin_cos_degrees(from), cad.sin_cos_degrees((from + to) / 2.0), cad.sin_cos_degrees(to))
+    let way = cad.Wire.arc_through(cad.v3(330.0 * c, 0.0, 330.0 * s), cad.v3(330.0 * cm, 0.0, 330.0 * sm), cad.v3(330.0 * ce, 0.0, 330.0 * se))?
+    let stops = [
+        cad.SweepStop { profile: fender_cut(from, outer, inner)?, at: 0.0 },
+        cad.SweepStop { profile: fender_cut(to, outer, inner)?, at: 1.0 },
+    ]
+    cad.sweep_between(stops, way, .{ up: cad.Direction.new(cad.v3(c, 0.0, s))? }, true)?
+}
+
+/// The wall in a plane through the axle, with y away from the axle
+fn fender_cut(degrees: f64, outer: f64, inner: f64) -> cad.Profile fails { cad.ShapeError } {
+    let radius = 26.0 + 8.0 * (degrees - 42.0) / 96.0
+    let (s, c) = cad.sin_cos_degrees(70.0)
+    let (a, b) = (radius - outer, radius - inner)
+    let p = cad.Path.start(cad.v2(a * s, a * c))?
+    p.arc_through(cad.v2(0.0, a), cad.v2(-a * s, a * c))?
+    p.line_to(cad.v2(-b * s, b * c))?
+    p.arc_through(cad.v2(0.0, b), cad.v2(b * s, b * c))?
+    cad.Profile.new(p.close()?)?
+}
+
+/// `hose-elbow`: a channel that turns from a circle into an oval along a bend, with an even wall
+fn hose_elbow() -> Vec<Piece> fails { cad.ShapeError, cad.DrawingError, cad.FeatureError } {
+    let bend = cad.Wire.arc_through(cad.ORIGIN, cad.v3(45.0 - 45.0 * std.f64.sqrt(0.5), 0.0, 45.0 * std.f64.sqrt(0.5)), cad.v3(45.0, 0.0, 45.0))?
+    let stops = [
+        cad.SweepStop { profile: cad.Profile.new(cad.Loop.ellipse(12.0, 12.0)?)?, at: 0.0 },
+        cad.SweepStop { profile: cad.Profile.new(cad.Loop.ellipse(7.0, 22.0)?)?, at: 1.0 },
+    ]
+    let channel = cad.sweep_between(stops, bend, .{ up: cad.Y_AXIS }, true)?
+    let pipe = cad.shell_around(channel, channel.faces_at([cad.ORIGIN, cad.v3(45.0, 0.0, 45.0)])?, 2.4)?
+
+    let neck = cad.union(cad.cylinder(14.4, 22.0, .{ at: cad.v3(0.0, 0.0, -22.0) })?, cad.cylinder(18.0, 3.0, .{ at: cad.v3(0.0, 0.0, -3.0) })?)?
+    let ridge = cad.thread_ridge(14.4, 3.0, 12.0, .{ depth: .Some(1.2), half_width: .Some(1.0), crest: 0.4 })?
+    neck = cad.union(neck, ridge.moved(cad.Affine.shift(cad.v3(0.0, 0.0, -19.0)))?)?
+    neck = cad.cut(neck, cad.cylinder(12.0, 24.0, .{ at: cad.v3(0.0, 0.0, -23.0) })?)?
+
+    let oval = cad.Loop.ellipse(22.0, 7.0)?.drawing()?
+    let hole = cad.Loop.circle(2.2)?.drawing()?
+    let holes = hole.copies([cad.Affine2.shift(31.6, 0.0), cad.Affine2.shift(-31.6, 0.0), cad.Affine2.shift(0.0, 16.6), cad.Affine2.shift(0.0, -16.6)])?
+    let face = cad.Plane.new(cad.v3(45.0, 0.0, 45.0), cad.Y_AXIS, cad.X_AXIS)?
+    let flange = oval.offset(14.0)?.cut(oval)?.cut(holes)?.on(face).extrude(4.0)?
+    let seal = oval.offset(5.4)?.cut(oval.offset(3.0)?)?
+    flange = cad.cut(flange, seal.on(cad.Plane.new(cad.v3(47.4, 0.0, 45.0), cad.Y_AXIS, cad.X_AXIS)?).extrude(3.0)?)?
+    [Piece { name: "part", solids: [cad.union(cad.union(pipe, neck)?, flange)?] }]
+}
+
+/// `step-drive`: a wheel that a crank moves by one sixth of a turn at a time
+fn step_drive() -> Vec<Piece> fails { cad.ShapeError, cad.DrawingError } {
+    let corners = [cad.v2(-29.0, -43.0), cad.v2(-29.0, 43.0), cad.v2(93.0, -43.0), cad.v2(93.0, 43.0)]
+    let plate = cad.Loop.rounded_rectangle(136.0, 100.0, 8.0)?.moved(cad.Affine2.shift(32.0, 0.0))?.drawing()?
+    let base = plate.extrude(4.0)?
+    base = cad.union(base, cad.cylinder(4.0, 10.6, .{ at: cad.v3(0.0, 0.0, 3.0) })?)?
+    base = cad.union(base, cad.cylinder(4.0, 10.0, .{ at: cad.v3(50.0, 0.0, 3.0) })?)?
+    for c in corners {
+        base = cad.union(base, cad.cylinder(4.5, 13.0, .{ at: cad.v3(c.x, c.y, 3.0) })?)?
+        base = cad.cut(base, cad.cylinder(1.45, 11.0, .{ at: cad.v3(c.x, c.y, 6.0) })?)?
+    }
+    let openings: Vec<cad.Drawing> = [cad.Loop.circle(7.4)?.drawing()?, cad.Loop.rectangle(11.0, 14.0)?.moved(cad.Affine2.shift(73.5, 0.0))?.drawing()?]
+    for c in corners { openings.push(cad.Loop.circle(1.7)?.moved(cad.Affine2.shift(c.x, c.y))?.drawing()?) }
+    let cover = plate.cut_all(openings)?.on(cad.Plane.named(.Xy, 16.0)?).extrude(3.0)?
+
+    let slot = cad.Loop.rounded_rectangle(40.0, 6.4, 3.2)?.moved(cad.Affine2.shift(41.4, 0.0))?.drawing()?
+    let hollow = cad.Loop.circle(19.4)?.moved(cad.Affine2.shift(50.0, 0.0))?.drawing()?
+    let outline = cad.Loop.circle(43.3)?.drawing()?.cut(cad.Loop.circle(4.2)?.drawing()?)?
+    let dots: Vec<cad.Affine2> = []
+    for i in 0..6u64 {
+        let turn = cad.Affine2.turn(60.0 * i.to_f64())
+        outline = outline.cut(hollow.moved(turn)?)?.cut(slot.moved(cad.Affine2.turn(30.0).then(turn))?)?
+        for k in 0..=i { dots.push(cad.Affine2.shift(if k < 3 { 26.0 } else { 21.0 }, 4.5 - 4.5 * (k % 3).to_f64()).then(turn)) }
+    }
+    let wheel = outline.on(cad.Plane.named(.Xy, 4.4)?).extrude(6.0)?
+    wheel = cad.cut(wheel, cad.Loop.circle(1.2)?.drawing()?.copies(dots)?.on(cad.Plane.named(.Xy, 9.6)?).extrude(2.0)?)?
+    wheel = wheel.moved(cad.Affine.shift(cad.v3(50.0, 0.0, 0.0)))?
+
+    let moon = cad.Loop.circle(19.0)?.drawing()?.cut(cad.Loop.circle(44.0)?.moved(cad.Affine2.shift(-50.0, 0.0))?.drawing()?)?
+    let crank = cad.union(moon.on(cad.Plane.named(.Xy, 4.4)?).extrude(6.4)?, cad.Loop.rounded_rectangle(35.0, 10.0, 5.0)?.moved(cad.Affine2.shift(-12.5, 0.0))?.drawing()?.on(cad.Plane.named(.Xy, 10.8)?).extrude(4.0)?)?
+    crank = cad.union(crank, cad.cylinder(3.0, 7.0, .{ at: cad.v3(-25.0, 0.0, 4.8) })?)?
+    let hub = cad.Loop.circle(7.0)?.drawing()?
+    let flat = hub.common(cad.Loop.rectangle(10.0, 20.0)?.drawing()?)?
+    crank = cad.union(crank, hub.on(cad.Plane.named(.Xy, 10.8)?).extrude(9.2)?)?
+    crank = cad.union(crank, flat.on(cad.Plane.named(.Xy, 19.0)?).extrude(7.0)?)?
+    crank = cad.cut(crank, cad.cylinder(4.2, 11.0, .{ at: cad.v3(0.0, 0.0, 3.0) })?)?
+    [
+        Piece { name: "base", solids: [base] }, Piece { name: "crank", solids: [crank] },
+        Piece { name: "wheel", solids: [wheel] }, Piece { name: "cover", solids: [cover] },
+    ]
+}
+
+/// `spring-button`: a button on a cone-shaped spring with a climb that changes
+fn spring_button() -> Vec<Piece> fails { cad.ShapeError, cad.FeatureError } {
+    let places: Vec<cad.V2> = []
+    for i in 0..4u64 {
+        let (s, c) = cad.sin_cos_degrees(45.0 + 90.0 * i.to_f64())
+        places.push(cad.v2(22.75 * c, 22.75 * s))
+    }
+    let base = cad.union(cad.cylinder(27.0, 4.0)?, cad.cylinder(5.0, 11.0, .{ at: cad.v3(0.0, 0.0, 3.0) })?)?
+    let ring = cad.cut(cad.cylinder(17.5, 3.0, .{ at: cad.v3(0.0, 0.0, 3.0) })?, cad.cylinder(15.6, 5.0, .{ at: cad.v3(0.0, 0.0, 2.0) })?)?
+    base = cad.union(base, ring)?
+    let housing = cad.cylinder(27.0, 27.6, .{ at: cad.v3(0.0, 0.0, 4.0) })?
+    housing = cad.cut(housing, cad.cylinder(18.5, 25.6, .{ at: cad.v3(0.0, 0.0, 3.0) })?)?
+    housing = cad.cut(housing, cad.cylinder(13.3, 6.0, .{ at: cad.v3(0.0, 0.0, 27.0) })?)?
+    for p in places {
+        base = cad.drill(base, .{ at: cad.v3(p.x, p.y, 0.0), radius: 1.7, mouth: .Countersink { radius: 3.4, degrees: 90.0 } })?
+        housing = cad.cut(housing, cad.cylinder(1.45, 11.0, .{ at: cad.v3(p.x, p.y, 3.0) })?)?
+    }
+    let stem = cad.cylinder(13.0, 14.2, .{ at: cad.v3(0.0, 0.0, 27.4) })?
+    let button = cad.fillet(stem, stem.edges_at([cad.v3(13.0, 0.0, 41.6)])?, 3.0)?
+    button = cad.union(button, cad.cylinder(18.0, 3.0, .{ at: cad.v3(0.0, 0.0, 25.4) })?)?
+    button = cad.union(button, cad.cylinder(6.5, 4.4, .{ at: cad.v3(0.0, 0.0, 22.0) })?)?
+    [
+        Piece { name: "base", solids: [base] }, Piece { name: "spring", solids: [cone_spring()?] },
+        Piece { name: "button", solids: [button] }, Piece { name: "housing", solids: [housing] },
+    ]
+}
+
+/// The spring of `spring_button`
+fn cone_spring() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
+    // no wire has a climb and a width that change, so it goes through a place every 5 degrees
+    let places: Vec<cad.V3> = []
+    for i in 0..=288u64 {
+        let turns = i.to_f64() / 72.0
+        let climb = if turns < 1.5 { turns * turns / 0.375 } else if turns < 2.5 { 8.0 * turns - 6.0 } else { 20.0 - (4.0 - turns) * (4.0 - turns) / 0.375 }
+        let (s, c) = cad.sin_cos_degrees(360.0 * turns)
+        let radius = 14.0 - 1.5 * turns
+        places.push(cad.v3(radius * c, radius * s, 4.7 + climb))
+    }
+    let square = cad.Profile.new(cad.Loop.rectangle(2.0, 2.0)?)?
+    let wire = cad.sweep(square, cad.Wire.through(places)?, .{ frame: .Upright(cad.Z_AXIS) })?
+    cad.intersect(wire, cad.cylinder(20.0, 21.2, .{ at: cad.v3(0.0, 0.0, 4.1) })?)?
+}
+
+/// `worm-box`: a worm and its wheel on ball bearings, in a box of two halves
+fn worm_box() -> Vec<Piece> fails { cad.ShapeError, cad.GearError } {
+    // the request measures teeth in the plane of the wheel, and the library square to them
+    let lead = std.f64.atan(0.1)
+    let slant = std.f64.tan(20.0 * std.f64.PI / 180.0) * std.f64.cos(lead)
+    let pair = cad.worm_drive(.{
+        wheel_teeth: 24, module_size: 2.0 * std.f64.cos(lead), pressure_angle: std.f64.atan(slant) * 180.0 / std.f64.PI,
+        worm_diameter: 20.0, worm_length: 36.0, wheel_thickness: 10.0, flank_thinning: 0.1,
+    })?
+    let home = cad.Affine.turn_z(-90.0).then(cad.Affine.shift(cad.v3(0.0, 0.0, 11.0)))
+    let worm = pair.drive.second.moved(pair.drive.place.map().then(home))?
+    let shaft = [(5.5f64, -22.0f64, 22.0f64), (3.95, -29.0, 50.0)]
+    for (r, from, to) in shaft { worm = cad.union(worm, on_worm(r, from, to)?)? }
+    worm = cad.cut(worm, cad.box(20.0, 5.0, 10.0, .Corner(cad.v3(36.0, -42.0, 11.0)))?)?
+
+    let wheel = pair.drive.first.moved(home)?
+    wheel = cad.union(wheel, cad.cylinder(5.5, 12.0, .{ at: cad.v3(0.0, 0.0, 10.0) })?)?
+    wheel = cad.union(wheel, cad.cylinder(3.95, 41.5, .{ at: cad.v3(0.0, 0.0, 3.5) })?)?
+    wheel = cad.cut(wheel, cad.box(10.0, 5.0, 15.0, .Corner(cad.v3(-5.0, 3.0, 33.0)))?)?
+
+    // the rooms of both halves are the same, seen from the split
+    let half = cad.Loop.rounded_rectangle(64.0, 90.0, 6.0)?.moved(cad.Affine2.shift(0.0, -13.0))?.drawing()?.extrude(16.0)?
+    half = cad.cut(half, cad.cylinder(27.5, 13.01, .{ at: cad.v3(0.0, 0.0, 3.0) })?)?
+    let seat = cad.cut(cad.cylinder(14.0, 8.0, .{ at: cad.v3(0.0, 0.0, 2.0) })?, cad.cylinder(11.1, 9.0, .{ at: cad.v3(0.0, 0.0, 3.0) })?)?
+    half = cad.union(half, seat)?
+    for (r, from, to) in [(13.0f64, -19.0f64, 19.0f64), (6.5, -22.0, 22.0), (11.1, -29.1, -21.9), (11.1, 21.9, 29.1), (4.5, 29.0, 33.0)] {
+        half = cad.cut(half, on_worm(r, from, to)?)?
+    }
+    let bolts = [cad.v2(-26.0, -51.5), cad.v2(26.0, -51.5), cad.v2(-26.0, 26.0), cad.v2(26.0, 26.0)]
+    for b in bolts { half = cad.cut(half, cad.cylinder(2.2, 18.0, .{ at: cad.v3(b.x, b.y, -1.0) })?)? }
+    let bottom = half.clone()
+    let top = half.moved(cad.Affine.mirror(cad.Plane.named(.Xy, 16.0)?))?
+    for b in bolts {
+        let nut = cad.Loop.polysides(3.6 / std.f64.cos(std.f64.PI / 6.0), 6)?.moved(cad.Affine2.shift(b.x, b.y))?.drawing()?
+        bottom = cad.cut(bottom, nut.on(cad.Plane.named(.Xy, -1.0)?).extrude(4.4)?)?
+        top = cad.cut(top, cad.cylinder(4.0, 5.0, .{ at: cad.v3(b.x, b.y, 27.6) })?)?
+    }
+    top = cad.cut(top, cad.cylinder(4.5, 5.0, .{ at: cad.v3(0.0, 0.0, 28.0) })?)?
+    [
+        Piece { name: "bottom", solids: [bottom] }, Piece { name: "top", solids: [top] },
+        Piece { name: "worm", solids: [worm] }, Piece { name: "wheel", solids: [wheel] },
+    ]
+}
+
+/// A cylinder around the axis of the worm of `worm_box`
+fn on_worm(radius: f64, from: f64, to: f64) -> cad.Solid fails { cad.ShapeError } {
+    cad.cylinder(radius, to - from, .{ at: cad.v3(from, -34.0, 16.0), axis: cad.X_AXIS })?
+}
+
+/// `tool-grip`: a bent handle, and a soft pad that fills its room in the front
+fn tool_grip() -> Vec<Piece> fails { cad.ShapeError, cad.DrawingError, cad.FeatureError } {
+    let cuts: Vec<cad.Section> = []
+    for i in 0..=24u64 {
+        let z = 5.0 * i.to_f64()
+        let (five, three) = (grip_drop(z, 5.0), grip_drop(z, 3.0))
+        cuts.push(cad.Section.at_height(cad.Profile.new(cad.Loop.ellipse(17.0 - five, 13.0 - three)?.moved(cad.Affine2.shift(0.0, 5.0 - five))?)?, z))
+    }
+    let sharp = cad.loft_shaped(cuts, .{ ruled: false })?
+    let whole = cad.fillet(sharp, sharp.edges_at([cad.v3(12.0, 0.0, 0.0), cad.v3(12.0, 0.0, 120.0)])?, 3.0)?
+    // seen from the front, and as deep as the middle of the handle
+    let front = cad.Plane.new(cad.v3(0.0, 2.0, 60.0), cad.X_AXIS, cad.Y_AXIS.reversed())?
+    let rim = cad.Loop.rounded_rectangle(20.0, 80.0, 6.0)?.drawing()?
+    // `offset` refuses the handle with its round ends, but the pad stays away from those
+    let (step, floor) = (cad.offset(sharp, -1.8)?, cad.offset(sharp, -3.0)?)
+    let pad = cad.intersect(cad.cut(whole, floor)?, rim.on(front).extrude(20.0)?)?
+    let lip = cad.intersect(cad.cut(step, floor)?, rim.offset(1.0)?.on(front).extrude(20.0)?)?
+    pad = cad.union(pad, lip)?
+    let body = cad.cut(cad.cut(whole, pad)?, cad.cylinder(4.0, 71.0, .{ at: cad.v3(0.0, 2.0, -1.0) })?)?
+    [Piece { name: "body", solids: [body] }, Piece { name: "pad", solids: [pad] }]
+}
+
+/// How far an arc that is highest at z = 60 has dropped at a height, if it drops by `drop` at both ends of the handle
+fn grip_drop(z: f64, drop: f64) -> f64 {
+    let radius = (3600.0 + drop * drop) / (2.0 * drop)
+    radius - std.f64.sqrt(radius * radius - (z - 60.0) * (z - 60.0))
+}
+
+/// The outside of `sensor_housing`, or what lies some way below it, with an open underside
+fn domed_block(below: f64) -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
+    // with the usual 0.01 mm, `fillet` refuses the radius of 6 mm
+    let fine = cad.Tolerance.new(0.008, 8.0)?
+    let outline = cad.Loop.rounded_rectangle(90.0 - 2.0 * below, 60.0 - 2.0 * below, 12.0 - below)?.drawing()?
+    let upright = outline.on(cad.Plane.named(.Xy, -below)?).extrude(50.0, fine)?
+    let ball = 150.0 - below
+    let block = cad.intersect(upright, cad.sphere(ball, .{ at: cad.v3(0.0, 0.0, -110.0), tolerance: fine })?)?
+    // the edge between the dome and the front wall, halfway along
+    let front = 30.0 - below
+    let edge = block.edges_at([cad.v3(0.0, -front, std.f64.sqrt(ball * ball - front * front) - 110.0)])?
+    cad.fillet(block, edge, 6.0 - below, fine)?
+}
+
+/// `sensor-housing`: a shell with a domed top, posts under it, and a bottom plate that clicks in
+fn sensor_housing() -> Vec<Piece> fails { cad.ShapeError, cad.DrawingError, cad.FeatureError } {
+    let outline = cad.Loop.rounded_rectangle(90.0, 60.0, 12.0)?.drawing()?
+    // `shell` refuses the domed block, so the room inside is a second block, 2 mm smaller everywhere
+    let housing = cad.cut(domed_block(0.0)?, domed_block(2.0)?)?
+    let slots: Vec<cad.Affine2> = [cad.Affine2.shift(5.0 * (i.to_f64() - 3.0), 0.0) for i in 0..7u64]
+    let vents = cad.Loop.rounded_rectangle(2.5, 30.0, 1.25)?.drawing()?.copies(slots)?
+    housing = cad.cut(housing, vents.on(cad.Plane.named(.Xy, 30.0)?).extrude(15.0)?)?
+    for (x, y) in [(-32.0f64, -18.0f64), (-32.0, 18.0), (32.0, -18.0), (32.0, 18.0)] {
+        // the post ends within the dome, which is 34.5 mm high above it
+        housing = cad.union(housing, cad.cylinder(3.5, 28.4, .{ at: cad.v3(x, y, 6.0) })?)?
+        housing = cad.cut(housing, cad.cylinder(1.25, 11.0, .{ at: cad.v3(x, y, 5.0) })?)?
+    }
+
+    let plate = outline.on(cad.Plane.named(.Xy, -2.6)?).extrude(2.4)?
+    plate = cad.union(plate, cad.Loop.rounded_rectangle(85.4, 55.4, 9.7)?.drawing()?.on(cad.Plane.named(.Xy, -1.0)?).extrude(2.4)?)?
+    let hook = [cad.v2(27.7, -1.0), cad.v2(27.7, 14.0), cad.v2(29.2, 14.0), cad.v2(29.2, 15.0), cad.v2(27.7, 17.5), cad.v2(26.3, 17.5), cad.v2(26.3, -1.0)]
+    let half_turn = cad.Affine.turn_z(180.0)
+    for x in [-20.0f64, 20.0] {
+        let tongue = along(hook, x - 4.0, x + 4.0)?
+        let window = cad.box(8.6, 4.0, 4.2, .Corner(cad.v3(x - 4.3, 27.0, 13.8)))?
+        plate = cad.union(cad.union(plate, tongue)?, tongue.moved(half_turn)?)?
+        housing = cad.cut(cad.cut(housing, window)?, window.moved(half_turn)?)?
+    }
+    [Piece { name: "housing", solids: [housing] }, Piece { name: "plate", solids: [plate] }]
+}

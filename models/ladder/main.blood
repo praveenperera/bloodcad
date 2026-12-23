@@ -13,6 +13,8 @@ fn parts() -> Vec<str> {
         "screw-jar", "snap-cover", "ribbed-cover", "pin-hinge", "pull-handle", "gear-pair", "vent-grille",
         "printed-hinge", "duct-transition", "t-grip", "rounded-corner", "lattice-panel", "split-wrist-rest",
         "planetary-gearbox", "twisted-impeller", "printed-chain", "ball-mount", "crossing-manifold", "crank-slider",
+        "scale-ring", "bike-fender", "hose-elbow", "step-drive", "spring-button", "worm-box",
+        "tool-grip", "sensor-housing",
     ]
 }
 
@@ -50,6 +52,14 @@ fails { std.sys.IoError, cad.ShapeError, cad.DrawingError, cad.FeatureError, cad
         "ball-mount" => ball_mount()?
         "crossing-manifold" => crossing_manifold()?
         "crank-slider" => crank_slider()?
+        "scale-ring" => scale_ring()?
+        "bike-fender" => bike_fender()?
+        "hose-elbow" => hose_elbow()?
+        "step-drive" => step_drive()?
+        "spring-button" => spring_button()?
+        "worm-box" => worm_box()?
+        "tool-grip" => tool_grip()?
+        "sensor-housing" => sensor_housing()?
         _ => []
     }
 }
