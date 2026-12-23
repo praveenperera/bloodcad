@@ -18,7 +18,7 @@ This wall bracket has a rounded inside corner, two countersunk screw holes and
 a chamfer. It is in `examples/bracket/`:
 
 ```blood
-fn bracket(width: f64, screw: f64) -> cad.Solid fails { cad.ShapeError } {
+fn bracket(width: f64, screw: f64) -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
     let side = cad.Path.start(cad.v2(0.0, 0.0))?
     side.line_to(cad.v2(40.0, 0.0))?
     side.line_to(cad.v2(40.0, 5.0))?
@@ -36,7 +36,7 @@ fn bracket(width: f64, screw: f64) -> cad.Solid fails { cad.ShapeError } {
         body = cad.cut(cad.cut(body, hole)?, head)?
     }
     // the upper edge at the front, which passes this point
-    cad.chamfer_edge(body, cad.v3(40.0, 5.0, width / 2.0), 1.0)?
+    cad.chamfer(body, body.edges_at([cad.v3(40.0, 5.0, width / 2.0)])?, .Even(1.0))?
 }
 ```
 
@@ -46,7 +46,7 @@ std.sys.Fs.write_atomic("bracket.stl", part.to_stl()?)?
 ```
 
 A `cad.Solid` is always closed. A step that cannot give one fails with a kind of
-error, such as `EdgeTooLarge` for a chamfer that does not fit, or `Tangled` for a
+error, such as `TooLarge` for a chamfer that does not fit, or `Tangled` for a
 surface that passes through itself. That search is not a proof, so check the file
 as shown below.
 
@@ -151,13 +151,15 @@ To read 3MF or SVG files, add `bloodcad/files` in the same way and run
   offsets, rounded corners, holes and SVG text
 - Sketches with rules such as lengths and angles
 - Drawings on any plane or flat face, and wires in space such as a helix
-- Extrude, loft between similar sections, and revolve by any angle
+- Extrude with twist and taper, revolve, loft, and sweep along a path or helix
 - Boxes, cylinders, cones, spheres, rings and ellipsoids
 - Raised and engraved text from TTF and OTF fonts, with kerning, several lines
   and alignment
 - Union, cut and intersection, also with faces that lie on each other
 - Move, turn, mirror, scale and stretch
-- Chamfer or round one straight edge at a time
+- Round and chamfer edges, rims and corners, hollow out, offset, thicken, draft
+- Holes, pockets, bosses, patterns, hulls, roofs, and threads with clearance. See
+  [docs/features.md](docs/features.md)
 - Faces, edges and corners, found by direction, place, size, kind and neighbors
 - Volume, area, bounds, inertia, and the gap, contact or overlap between parts
 - Checks before a print: bed, first layer, overhangs, thin walls, narrow gaps and

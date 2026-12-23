@@ -1,0 +1,79 @@
+# Edges, shells, sweeps and other features
+
+These operations change a solid or make one from outlines. Each is proven before
+it is returned: the surface is closed, faces outward, and neither crosses nor
+folds onto itself. What cannot be built that way fails with a `FeatureError`.
+
+```blood
+fn cup() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
+    let block = cad.box(60.0, 40.0, 30.0)?
+    let upright = [cad.v3(0.0, 0.0, 15.0), cad.v3(60.0, 0.0, 15.0), cad.v3(0.0, 40.0, 15.0), cad.v3(60.0, 40.0, 15.0)]
+    let soft = cad.fillet(block, block.edges_at(upright)?, 8.0)?
+    let open = cad.shell(soft, soft.faces_at([cad.v3(30.0, 20.0, 30.0)])?, 1.6)?
+    cad.drill(open, .{ at: cad.v3(30.0, 20.0, 0.0), radius: 2.0, mouth: .Countersink { radius: 4.0, degrees: 90.0 } })?
+}
+```
+
+## Edges
+
+- `fillet` rounds chosen edges with a ball, and `chamfer` replaces them by flats.
+  Outer edges lose material and inner edges gain some
+- An edge that goes on smoothly is worked on as a whole, also around the rim of a
+  hole. `solid.edges_at` picks whole edges by a point on each, and `faces_at`
+  picks faces. A point where several meet is refused with `Unclear`
+- Where three or more chosen edges meet at flat faces, a piece of a ball or a flat
+  joins them. Where one of them is an inner edge, it goes first
+- `fillet_varying` changes the radius evenly between stops along an edge
+- `chamfer` takes one distance, two, or a distance and an angle. The last two need
+  a reference face
+
+Refused: a round that does not fit on its faces (`TooLarge`), and corners between
+curved faces, corners with different sizes, and corners with two inner and two
+outer edges (`BadEdge`). There is no setback at corners.
+
+## Walls
+
+- `shell` leaves a wall inside the surface and opens the chosen faces. `hollow`
+  opens none. `shell_around` puts the wall outside
+- `offset` moves the whole surface. Growing rounds outer edges, and shrinking
+  rounds inner ones
+- `thicken` makes a plate out of faces, `move_faces` moves faces along their
+  normals, and `draft` tilts them for a mold
+- `remove_faces` closes holes, pockets and bosses. It cannot take away a round
+  between two faces
+
+Walls may be thicker than the rounds of the part. The distance from every new
+corner point to the old surface is measured, and a wall that lost its thickness
+fails with `TooLarge`. A wall that is only a little thicker than the rounds beside
+an opening can fail with `Tangled`. Another thickness or radius helps.
+
+## Sweeps
+
+- `extrude_shaped` twists, tapers and scales, up and down from the sketch.
+  `extrude_section` goes in any direction, and `revolve_section` turns around any
+  axis in the plane of the outline
+- `loft_shaped` joins outlines with different edges, straight or smooth, and can
+  start or end in a point. It takes no rails, and no faces to leave in a given
+  direction
+- `sweep` follows a `Spine` of lines, arcs, curves or a helix. `sweep_between`
+  changes the outline on the way. Sharp bends are mitered, never rounded
+- `threaded_rod` and `thread_cutter` make a screw and the tool that cuts its nut.
+  `clearance` is the gap between them on each side, measured along the radius
+
+## Other features
+
+- `drill` with plain, counterbored or countersunk mouths, `pocket`, `boss`,
+  `stretch` and `relief`, a block with a top made from a grid of heights
+- `linear_pattern`, `grid_pattern`, `circular_pattern` and `mirror_join`
+- `join_all`, `cut_all`, `boolean_steps`, and `check_boolean`, which names doubts
+  before a Boolean
+- `solid.halved`, `split_by`, `section` and `pieces`
+- `hull`, `minkowski` with a convex tool, `polyhedron`, `roof` and
+  `straight_skeleton`
+- `resize` to a size in mm
+
+## Accuracy
+
+Curves become facets within the tolerance, 0.01 mm by default. `verify/` compares
+57 of these cases with brepjs. `stress/features_tests.blood` runs them on parts
+from 1 to 400 mm with walls down to 0.4 mm and reads every result with `check`.

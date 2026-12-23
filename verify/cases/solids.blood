@@ -38,6 +38,7 @@ fn solids() -> Report {
     r.case("nothing-in-common", try nothing_in_common())
     r.case("cut-everything", try cut_everything())
     r.case("fillet-too-large", try fillet_too_large())
+    add_features(mut r)
     r
 }
 
@@ -114,9 +115,13 @@ fn round_loft() -> Found fails { Refused } {
     let high = need(try cad.Loop.circle(2.0))?
     one(need(try cad.loft([section(low, 0.0)?, section(high, 3.0)?]))?)?
 }
-fn chamfer_one_edge() -> Found fails { Refused } { one(need(try cad.chamfer_edge(block(6.0, 4.0, 2.0)?, cad.v3(3.0, 0.0, 1.0), 0.5))?)? }
+fn chamfer_one_edge() -> Found fails { Refused } { 
+    let s = block(6.0, 4.0, 2.0)?
+    one(need(try cad.chamfer(s, edges(s, [cad.v3(3.0, 0.0, 1.0)])?, .Even(0.5)))?)?
+ }
 fn fillet_one_edge() -> Found fails { Refused } {
-    one(need(try cad.fillet_edge(block(6.0, 4.0, 2.0)?, cad.v3(3.0, 0.0, 1.0), 0.5))?)?
+    let s = block(6.0, 4.0, 2.0)?
+    one(need(try cad.fillet(s, edges(s, [cad.v3(3.0, 0.0, 1.0)])?, 0.5))?)?
 }
 fn polyhedron() -> Found fails { Refused } {
     let points: Vec<cad.V3> = [cad.v3(1.0, 0.0, 0.0), cad.v3(5.0, 1.0, 0.0), cad.v3(2.0, 4.0, 0.0), cad.v3(2.0, 1.0, 3.0)]
@@ -132,5 +137,6 @@ fn ellipsoid_without_depth() -> Found fails { Refused } { one(need(try cad.ellip
 fn nothing_in_common() -> Found fails { Refused } { one(need(try cad.intersect(block(1.0, 1.0, 1.0)?, shifted(block(1.0, 1.0, 1.0)?, 5.0, 0.0, 0.0)?))?)? }
 fn cut_everything() -> Found fails { Refused } { one(need(try cad.cut(block(1.0, 1.0, 1.0)?, block(2.0, 2.0, 2.0)?))?)? }
 fn fillet_too_large() -> Found fails { Refused } {
-    one(need(try cad.fillet_edge(block(6.0, 4.0, 2.0)?, cad.v3(3.0, 0.0, 1.0), 3.0))?)?
+    let s = block(6.0, 4.0, 2.0)?
+    one(need(try cad.fillet(s, edges(s, [cad.v3(3.0, 0.0, 1.0)])?, 3.0))?)?
 }

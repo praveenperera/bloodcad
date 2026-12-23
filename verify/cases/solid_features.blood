@@ -1,0 +1,300 @@
+namespace cases
+
+/// Edges, shells, features, patterns, hulls and shaped sweeps, added to the cases of the solids
+fn add_features(mut r: Report) {
+    r.case("fillet-every-edge", try feature_fillet_every_edge())
+    r.case("fillet-rim-of-a-hole", try feature_fillet_rim_of_a_hole())
+    r.case("fillet-inner-edge", try feature_fillet_inner_edge())
+    r.case("fillet-that-grows", try feature_fillet_that_grows())
+    r.case("chamfer-every-edge", try feature_chamfer_every_edge())
+    r.case("chamfer-rim-of-a-hole", try feature_chamfer_rim_of_a_hole())
+    r.case("chamfer-by-an-angle", try feature_chamfer_by_an_angle())
+    r.case("shell-open-box", try feature_shell_open_box())
+    r.case("shell-open-cylinder", try feature_shell_open_cylinder())
+    r.case("offset-outward", try feature_offset_outward())
+    r.case("offset-inward", try feature_offset_inward())
+    r.case("thicken-a-face", try feature_thicken_a_face())
+    r.case("draft-one-side", try feature_draft_one_side())
+    r.case("move-a-bore", try feature_move_a_bore())
+    r.case("move-a-top", try feature_move_a_top())
+    r.case("remove-a-hole", try feature_remove_a_hole())
+    r.case("drill-to-a-depth", try feature_drill_to_a_depth())
+    r.case("drill-through", try feature_drill_through())
+    r.case("pocket", try feature_pocket())
+    r.case("boss", try feature_boss())
+    r.case("mirror-join", try feature_mirror_join())
+    r.case("row-of-pins", try feature_row_of_pins())
+    r.case("grid-of-blocks", try feature_grid_of_blocks())
+    r.case("rectangular-pattern", try feature_rectangular_pattern())
+    r.case("ring-of-blocks", try feature_ring_of_blocks())
+    r.case("hull-of-two", try feature_hull_of_two())
+    r.case("hull-of-points", try feature_hull_of_points())
+    r.case("minkowski-with-a-box", try feature_minkowski_with_a_box())
+    r.case("polyhedron-with-square-faces", try feature_polyhedron_with_square_faces())
+    r.case("roof", try feature_roof())
+    r.case("cut-in-half", try feature_cut_in_half())
+    r.case("section-of-a-plate", try feature_section_of_a_plate())
+    r.case("stretch", try feature_stretch())
+    r.case("resize", try feature_resize())
+    r.case("boolean-steps", try feature_boolean_steps())
+    r.case("extrude-with-a-twist", try feature_extrude_with_a_twist())
+    r.case("extrude-to-half-size", try feature_extrude_to_half_size())
+    r.case("extrude-aslant", try feature_extrude_aslant())
+    r.case("sweep-around-a-bend", try feature_sweep_around_a_bend())
+    r.case("loft-to-a-point", try feature_loft_to_a_point())
+    r.case("fillet-of-a-foreign-edge", try feature_fillet_of_a_foreign_edge())
+    r.case("chamfer-too-wide", try feature_chamfer_too_wide())
+    r.case("shell-too-thick", try feature_shell_too_thick())
+    r.case("offset-by-nothing", try feature_offset_by_nothing())
+    r.case("offset-until-nothing-is-left", try feature_offset_until_nothing_is_left())
+    r.case("draft-by-a-right-angle", try feature_draft_by_a_right_angle())
+    r.case("hull-of-flat-points", try feature_hull_of_flat_points())
+    r.case("row-of-none", try feature_row_of_none())
+    r.case("drill-without-a-radius", try feature_drill_without_a_radius())
+    r.case("thread-ridge", try feature_thread_ridge())
+    r.case("sweep-between-two-sections", try feature_sweep_between_two_sections())
+    r.case("offset-a-cylinder", try feature_offset_a_cylinder())
+    r.case("revolve-around-an-axis-in-space", try feature_revolve_around_an_axis_in_space())
+    r.case("draft-four-sides", try feature_draft_four_sides())
+    r.case("minkowski-with-a-ball", try feature_minkowski_with_a_ball())
+    r.case("chamfer-with-two-distances", try feature_chamfer_with_two_distances())
+    r.case("two-solids-from-one-cut", try feature_two_solids_from_one_cut())
+}
+
+fn edges(s: cad.Solid, at: [cad.V3]) -> cad.ChosenEdges fails { Refused } { need(try s.edges_at(at))? }
+fn faces(s: cad.Solid, at: [cad.V3]) -> cad.ChosenFaces fails { Refused } { need(try s.faces_at(at))? }
+fn outline(rim: cad.Loop) -> cad.Profile fails { Refused } { need(try cad.Profile.new(rim))? }
+
+/// The twelve edges of a box around the origin
+fn every_edge(s: cad.Solid) -> cad.ChosenEdges fails { Refused } {
+    let h = s.bounds().high
+    let at: Vec<cad.V3> = []
+    for a in [-1.0f64, 1.0] { for b in [-1.0f64, 1.0] {
+        at.push(cad.v3(0.0, a * h.y, b * h.z))
+        at.push(cad.v3(a * h.x, 0.0, b * h.z))
+        at.push(cad.v3(a * h.x, b * h.y, 0.0))
+    } }
+    edges(s, at)?
+}
+/// A plate with a hole of radius 1.5 through its middle
+fn holed() -> cad.Solid fails { Refused } {
+    need(try cad.cut(block(6.0, 6.0, 2.0)?, shifted(rod(1.5, 4.0)?, 0.0, 0.0, -2.0)?))?
+}
+fn holed_block() -> cad.Solid fails { Refused } {
+    need(try cad.cut(block(6.0, 4.0, 2.0)?, shifted(rod(1.0, 4.0)?, -1.0, 0.0, -2.0)?))?
+}
+fn step() -> cad.Solid fails { Refused } {
+    need(try cad.union(need(try cad.box(6.0, 4.0, 2.0))?, need(try cad.box(3.0, 4.0, 5.0))?))?
+}
+
+fn feature_fillet_every_edge() -> Found fails { Refused } {
+    let s = block(6.0, 5.0, 4.0)?
+    one(need(try cad.fillet(s, every_edge(s)?, 0.5))?)?
+}
+fn feature_fillet_rim_of_a_hole() -> Found fails { Refused } {
+    let s = holed()?
+    one(need(try cad.fillet(s, edges(s, [cad.v3(1.5, 0.0, 1.0)])?, 0.4))?)?
+}
+fn feature_fillet_inner_edge() -> Found fails { Refused } {
+    let s = step()?
+    one(need(try cad.fillet(s, edges(s, [cad.v3(3.0, 2.0, 2.0)])?, 0.8))?)?
+}
+fn feature_fillet_that_grows() -> Found fails { Refused } {
+    let s = block(6.0, 4.0, 2.0)?
+    let stops: Vec<cad.FilletStop> = [cad.FilletStop { share: 0.0, radius: 0.4 }, cad.FilletStop { share: 1.0, radius: 1.0 }]
+    one(need(try cad.fillet_varying(s, edges(s, [cad.v3(3.0, 0.0, 1.0)])?, stops))?)?
+}
+fn feature_chamfer_every_edge() -> Found fails { Refused } {
+    let s = block(6.0, 5.0, 4.0)?
+    one(need(try cad.chamfer(s, every_edge(s)?, .Even(0.5)))?)?
+}
+fn feature_chamfer_rim_of_a_hole() -> Found fails { Refused } {
+    let s = holed()?
+    one(need(try cad.chamfer(s, edges(s, [cad.v3(1.5, 0.0, 1.0)])?, .Even(0.4)))?)?
+}
+fn feature_chamfer_by_an_angle() -> Found fails { Refused } {
+    let s = block(6.0, 4.0, 2.0)?
+    let wall = faces(s, [cad.v3(3.0, 0.0, 0.0)])?
+    one(need(try cad.chamfer(s, edges(s, [cad.v3(3.0, 0.0, 1.0)])?, .Angled { on: 0.5, degrees: 60.0 }, .Some(wall)))?)?
+}
+fn feature_shell_open_box() -> Found fails { Refused } {
+    let s = need(try cad.box(6.0, 5.0, 4.0))?
+    one(need(try cad.shell(s, faces(s, [cad.v3(3.0, 2.0, 4.0)])?, 0.4))?)?
+}
+fn feature_shell_open_cylinder() -> Found fails { Refused } {
+    let s = rod(3.0, 5.0)?
+    one(need(try cad.shell(s, faces(s, [cad.v3(0.0, 0.0, 5.0)])?, 0.4))?)?
+}
+fn feature_offset_outward() -> Found fails { Refused } {
+    one(need(try cad.offset(block(6.0, 5.0, 4.0)?, 0.5))?)?
+}
+fn feature_offset_inward() -> Found fails { Refused } {
+    one(need(try cad.offset(block(6.0, 5.0, 4.0)?, -0.5))?)?
+}
+fn feature_thicken_a_face() -> Found fails { Refused } {
+    let s = need(try cad.box(6.0, 5.0, 4.0))?
+    one(need(try cad.thicken(s, faces(s, [cad.v3(3.0, 2.0, 4.0)])?, 0.5))?)?
+}
+fn feature_draft_one_side() -> Found fails { Refused } {
+    let s = need(try cad.box(6.0, 5.0, 4.0))?
+    one(need(try cad.draft(s, faces(s, [cad.v3(6.0, 2.0, 2.0)])?, need(try cad.Plane.named(.Xy))?, 5.0))?)?
+}
+fn feature_move_a_bore() -> Found fails { Refused } {
+    let s = holed()?
+    one(need(try cad.move_faces(s, faces(s, [cad.v3(0.0, 1.5, 0.0)])?, -0.2))?)?
+}
+fn feature_move_a_top() -> Found fails { Refused } {
+    let s = need(try cad.box(6.0, 5.0, 4.0))?
+    one(need(try cad.move_faces(s, faces(s, [cad.v3(3.0, 2.0, 4.0)])?, 1.5))?)?
+}
+fn feature_remove_a_hole() -> Found fails { Refused } {
+    let s = holed()?
+    one(need(try cad.remove_faces(s, faces(s, [cad.v3(0.0, 1.5, 0.0)])?))?)?
+}
+fn feature_drill_to_a_depth() -> Found fails { Refused } {
+    one(need(try cad.drill(need(try cad.box(6.0, 5.0, 4.0))?, .{ at: cad.v3(2.0, 3.0, 0.0), radius: 0.8, depth: .Some(2.5) }))?)?
+}
+fn feature_drill_through() -> Found fails { Refused } {
+    one(need(try cad.drill(need(try cad.box(6.0, 5.0, 4.0))?, .{ at: cad.v3(2.0, 3.0, 0.0), radius: 0.8 }))?)?
+}
+fn feature_pocket() -> Found fails { Refused } {
+    one(need(try cad.pocket(block(6.0, 5.0, 4.0)?, outline(square(-1.0, 1.0)?)?, 1.5))?)?
+}
+fn feature_boss() -> Found fails { Refused } {
+    one(need(try cad.boss(block(6.0, 5.0, 4.0)?, outline(square(-1.0, 1.0)?)?, 1.5))?)?
+}
+fn feature_mirror_join() -> Found fails { Refused } {
+    let s = need(try cad.box(3.0, 2.0, 1.0, .Corner(cad.v3(-1.0, 0.0, 0.0))))?
+    one(need(try cad.mirror_join(s, .Some(need(try cad.Plane.named(.Yz))?)))?)?
+}
+fn feature_row_of_pins() -> Found fails { Refused } {
+    one(need(try cad.linear_pattern(rod(1.0, 3.0)?, direction(1.0, 1.0, 0.0)?, 4, 1.5))?)?
+}
+fn feature_grid_of_blocks() -> Found fails { Refused } {
+    one(need(try cad.grid_pattern(block(2.0, 2.0, 1.0)?, .{ x_count: 3, x_spacing: 1.5, y_count: 2, y_spacing: 1.0 }))?)?
+}
+fn feature_rectangular_pattern() -> Found fails { Refused } {
+    one(need(try cad.grid_pattern(block(2.0, 2.0, 1.0)?, .{ x_count: 2, x_spacing: 1.5, y_count: 3, y_spacing: 1.0 }))?)?
+}
+fn feature_ring_of_blocks() -> Found fails { Refused } {
+    one(need(try cad.circular_pattern(shifted(block(4.0, 1.0, 1.0)?, 2.5, 0.0, 0.0)?, 5))?)?
+}
+fn feature_hull_of_two() -> Found fails { Refused } {
+    one(need(try cad.hull([block(2.0, 3.0, 1.0)?, shifted(block(1.0, 1.0, 1.0)?, 4.0, 1.0, 3.0)?]))?)?
+}
+fn feature_hull_of_points() -> Found fails { Refused } {
+    one(need(try cad.hull_points([cad.v3(0.0, 0.0, 0.0), cad.v3(4.0, 0.0, 0.0), cad.v3(0.0, 3.0, 0.0), cad.v3(1.0, 1.0, 5.0), cad.v3(1.0, 1.0, 1.0), cad.v3(3.0, 3.0, 2.0)]))?)?
+}
+fn feature_minkowski_with_a_box() -> Found fails { Refused } {
+    one(need(try cad.minkowski(need(try cad.box(4.0, 3.0, 2.0))?, block(1.0, 1.0, 0.5)?))?)?
+}
+fn feature_polyhedron_with_square_faces() -> Found fails { Refused } {
+    let points: Vec<cad.V3> = [cad.v3(0.0, 0.0, 0.0), cad.v3(4.0, 0.0, 0.0), cad.v3(4.0, 4.0, 0.0), cad.v3(0.0, 4.0, 0.0), cad.v3(2.0, 2.0, 3.0)]
+    one(need(try cad.polyhedron(points, [[3, 2, 1, 0], [0, 1, 4], [1, 2, 4], [2, 3, 4], [3, 0, 4]]))?)?
+}
+fn feature_roof() -> Found fails { Refused } {
+    one(need(try cad.roof(outline(lines([cad.v2(0.0, 0.0), cad.v2(6.0, 0.0), cad.v2(6.0, 4.0), cad.v2(0.0, 4.0)])?)?, 30.0))?)?
+}
+fn feature_cut_in_half() -> Found fails { Refused } {
+    let halves = need(try block(6.0, 5.0, 4.0)?.halved(need(try cad.Plane.named(.Xy, 0.5))?))?
+    let .Some(front) = halves.front else { fail Refused { reason: "no front" } }
+    let .Some(back) = halves.back else { fail Refused { reason: "no back" } }
+    Found.new().part("front", front)?.part("back", back)?
+}
+fn feature_section_of_a_plate() -> Found fails { Refused } {
+    let cuts = need(try holed()?.section(need(try cad.Plane.named(.Xy, 0.3))?))?
+    Found.new().value("area", .Area(cuts[0].area())).value("loops", .Count(cuts[0].loops().len().to_i64()))
+}
+fn feature_stretch() -> Found fails { Refused } {
+    one(need(try cad.stretch(holed_block()?, need(try cad.Plane.named(.Yz, 1.5))?, 2.0))?)?
+}
+fn feature_resize() -> Found fails { Refused } {
+    one(need(try cad.resize(block(2.0, 3.0, 4.0)?, .Some(5.0), .None, .None, true))?)?
+}
+fn feature_boolean_steps() -> Found fails { Refused } {
+    let steps: Vec<cad.BooleanStep> = [.Join(shifted(block(3.0, 1.0, 1.0)?, 2.0, 0.0, 0.0)?), .Cut(rod(0.4, 3.0)?), .Keep(block(5.0, 5.0, 0.8)?)]
+    one(need(try cad.boolean_steps(block(3.0, 2.0, 1.0)?, steps))?)?
+}
+fn feature_extrude_with_a_twist() -> Found fails { Refused } {
+    one(need(try cad.extrude_shaped(outline(square(-1.0, 1.0)?)?, 4.0, .{ twist: 90.0 }))?)?
+}
+fn feature_extrude_to_half_size() -> Found fails { Refused } {
+    one(need(try cad.extrude_shaped(outline(square(-1.0, 1.0)?)?, 4.0, .{ end_scale: 0.5 }))?)?
+}
+fn feature_extrude_aslant() -> Found fails { Refused } {
+    one(need(try cad.extrude_section(section(tee()?, 0.0)?, cad.v3(1.0, 0.5, 2.0)))?)?
+}
+fn feature_sweep_around_a_bend() -> Found fails { Refused } {
+    let path = need(try cad.Spine.start(cad.ORIGIN))?
+    need(try path.line_to(cad.v3(0.0, 0.0, 5.0)))?
+    need(try path.arc_through(cad.v3(3.0 - 3.0 * 0.5f64.sqrt(), 0.0, 5.0 + 3.0 * 0.5f64.sqrt()), cad.v3(3.0, 0.0, 8.0)))?
+    need(try path.line_to(cad.v3(7.0, 0.0, 8.0)))?
+    one(need(try cad.sweep(outline(square(-0.5, 0.5)?)?, path))?)?
+}
+fn feature_loft_to_a_point() -> Found fails { Refused } {
+    one(need(try cad.loft_shaped([section(square(-1.0, 1.0)?, 0.0)?], .{ end_point: .Some(cad.v3(0.5, 0.0, 3.0)) }))?)?
+}
+fn feature_fillet_of_a_foreign_edge() -> Found fails { Refused } {
+    let s = block(6.0, 4.0, 2.0)?
+    one(need(try cad.fillet(s, edges(s, [cad.v3(3.0, 0.0, 1.0)])?, 0.0))?)?
+}
+fn feature_chamfer_too_wide() -> Found fails { Refused } {
+    let s = block(6.0, 4.0, 2.0)?
+    one(need(try cad.chamfer(s, edges(s, [cad.v3(3.0, 0.0, 1.0)])?, .Even(3.0)))?)?
+}
+fn feature_shell_too_thick() -> Found fails { Refused } {
+    let s = need(try cad.box(6.0, 5.0, 4.0))?
+    one(need(try cad.shell(s, faces(s, [cad.v3(3.0, 2.0, 4.0)])?, 3.0))?)?
+}
+fn feature_offset_by_nothing() -> Found fails { Refused } {
+    one(need(try cad.offset(block(6.0, 5.0, 4.0)?, 0.0))?)?
+}
+fn feature_offset_until_nothing_is_left() -> Found fails { Refused } {
+    one(need(try cad.offset(block(6.0, 5.0, 4.0)?, -2.5))?)?
+}
+fn feature_draft_by_a_right_angle() -> Found fails { Refused } {
+    let s = need(try cad.box(6.0, 5.0, 4.0))?
+    one(need(try cad.draft(s, faces(s, [cad.v3(6.0, 2.0, 2.0)])?, need(try cad.Plane.named(.Xy))?, 90.0))?)?
+}
+fn feature_hull_of_flat_points() -> Found fails { Refused } {
+    one(need(try cad.hull_points([cad.v3(0.0, 0.0, 0.0), cad.v3(4.0, 0.0, 0.0), cad.v3(0.0, 3.0, 0.0), cad.v3(1.0, 1.0, 0.0)]))?)?
+}
+fn feature_row_of_none() -> Found fails { Refused } {
+    one(need(try cad.linear_pattern(rod(1.0, 3.0)?, cad.X_AXIS, 0, 1.5))?)?
+}
+fn feature_drill_without_a_radius() -> Found fails { Refused } {
+    one(need(try cad.drill(rod(1.0, 3.0)?, .{ at: cad.ORIGIN, radius: 0.0 }))?)?
+}
+
+fn feature_thread_ridge() -> Found fails { Refused } {
+    one(need(try cad.thread_ridge(4.0, 1.5, 4.5, .{ depth: .Some(0.8), half_width: .Some(0.6), crest: 0.1 }))?)?
+}
+fn feature_sweep_between_two_sections() -> Found fails { Refused } {
+    let path = need(try cad.Spine.polyline([cad.ORIGIN, cad.v3(0.0, 0.0, 5.0)]))?
+    let stops: Vec<cad.SweepStop> = [cad.SweepStop { profile: outline(square(-1.0, 1.0)?)?, at: 0.0 }, cad.SweepStop { profile: outline(square(-0.5, 0.5)?)?, at: 1.0 }]
+    one(need(try cad.sweep_between(stops, path, cad.SweepOptions {}, true))?)?
+}
+fn feature_offset_a_cylinder() -> Found fails { Refused } {
+    one(need(try cad.offset(rod(2.0, 3.0)?, 0.5))?)?
+}
+fn feature_revolve_around_an_axis_in_space() -> Found fails { Refused } {
+    let on = cad.Section { profile: outline(square(1.0, 2.0)?)?, place: cad.Affine.identity() }
+    one(need(try cad.revolve_section(on, cad.Axis { through: cad.ORIGIN, direction: cad.Y_AXIS }, 200.0))?)?
+}
+fn feature_draft_four_sides() -> Found fails { Refused } {
+    let s = need(try cad.box(6.0, 5.0, 4.0))?
+    let around = faces(s, [cad.v3(6.0, 2.0, 2.0), cad.v3(0.0, 2.0, 2.0), cad.v3(3.0, 0.0, 2.0), cad.v3(3.0, 5.0, 2.0)])?
+    one(need(try cad.draft(s, around, need(try cad.Plane.named(.Xy, 1.0))?, -3.0))?)?
+}
+fn feature_minkowski_with_a_ball() -> Found fails { Refused } {
+    one(need(try cad.minkowski(need(try cad.box(4.0, 3.0, 2.0))?, need(try cad.sphere(0.5))?))?)?
+}
+fn feature_chamfer_with_two_distances() -> Found fails { Refused } {
+    let s = block(6.0, 4.0, 2.0)?
+    let wall = faces(s, [cad.v3(3.0, 0.0, 0.0)])?
+    one(need(try cad.chamfer(s, edges(s, [cad.v3(3.0, 0.0, 1.0)])?, .Uneven { on: 0.4, across: 0.8 }, .Some(wall)))?)?
+}
+fn feature_two_solids_from_one_cut() -> Found fails { Refused } {
+    let made = need(try block(6.0, 2.0, 2.0)?.split_by([block(1.0, 3.0, 3.0)?]))?
+    Found.new().value("pieces", .Count(made.len().to_i64()))
+}
