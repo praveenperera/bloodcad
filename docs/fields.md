@@ -45,6 +45,21 @@ Only the fillet strip comes from a grid. Exact Booleans join it to the solids, s
 all other faces keep their positions, edges stay sharp, and outer dimensions stay
 unchanged. Where both solids end in the same plane, the blend ends flush with it.
 
+Beside a wall that goes on above a post, the blend also fills the corner on top of
+the post. To keep that top flat, name it as the last argument:
+
+```blood
+// a post beside a taller wall: the seam is filled, the top of the post stays flat
+let wall = cad.box(30.0, 4.0, 30.0)?
+let post = cad.box(8.0, 10.0, 20.0, .Corner(cad.v3(11.0, 3.0, 0.0)))?
+let part = cad.blend(wall, post, 2.0, .None, .Some(post.faces_at([cad.v3(15.0, 9.0, 20.0)])?))?
+```
+
+The faces have to be flat and belong to one of the two solids. Beside each of them the
+blend ends in its plane; elsewhere it is unchanged. Next to a chosen step, a taller part of
+the same solid loses its own seam just above the step: the blend there runs out at 45 degrees. To
+keep that seam down to the step, blend the taller part first, then blend the step onto the result.
+
 - **Cell size** defaults to a tenth of the radius, or you can specify up to a quarter of it. At the default, the
   blend surface stayed within 0.015 mm of the exact ball for a 3 mm radius
 - **At its rim**, the blend meets the faces about one cell early, leaving a step of up
@@ -218,6 +233,7 @@ A pipe of 16 mm with a slanted branch, 42 mm high, takes 2 s of CPU time for a 1
 0.3 mm cells.
 
 A 3 mm blend around a radius-6 post takes 0.6 s of CPU time with 0.3 mm
-cells, and 4 s with 0.15 mm, running across all cores. Its grid spans the
-overlap of both solids' bounding boxes, so a small radius between two large
-parts may require larger cells.
+cells, and 4 s with 0.15 mm, running across all cores. Only cells near
+the seam count, so the time grows with its length and not with
+the size of the parts or of the face they share: a 1 mm round between a disc 180 mm wide and a plate takes
+10 s of CPU time with 0.1 mm cells.

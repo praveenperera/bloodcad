@@ -32,7 +32,7 @@
 | Frames, trusses, round bars between points | [features.md](features.md#frames-and-trusses) |
 | Springs, bent handles, ducts and pipes with branches | [features.md](features.md#springs-handles-and-pipes-to-copy) to copy from, `models/duct/` |
 | Smooth surfaces through points, outlines or curves: grips, mice, dishes, lampshades, caps | [freeform.md](freeform.md), `models/handle/` |
-| Lattices, infill inside a wall, smooth joins between solids | [fields.md](fields.md) |
+| Lattices, infill inside a wall, smooth joins between solids (`blend`), also where a rounding does not fit | [fields.md](fields.md) |
 | Sizes, walls, gaps and distances in numbers, picking faces and edges, repair, scans, colors | [inspect.md](inspect.md) |
 | Letters, numbers and signs | [text.md](text.md), `models/nameplate/` |
 | Letters, grips, textures and pictures on curved faces, also all around a vase | [surface-detail.md](surface-detail.md), `models/vase/` |

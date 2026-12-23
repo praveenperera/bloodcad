@@ -100,9 +100,70 @@ test "a blend ends flush where both solids do" {
             let real = 20.0 * 16.0 * (1.0 - std.f64.PI / 4.0)
             assert ((made.volume() - union(p, q)?.volume()) / real - 1.0).abs() < 0.02
             for lid in p.lids_with(q) {
-                for at in made.points { assert lid.height(at) < 1e-9 }
+                for at in made.points { assert lid.plane.height(at) < 1e-9 }
             }
         }
+    }
+}
+
+test "the top of a post beside a wall stays flat" {
+    provide { std.tasks.PoolTasks } {
+        // the post stands on the foot, against the wall that goes on above it
+        let whole = union(box(30.0, 20.0, 4.0, .Corner(v3(0.0, 0.0, -4.0)))?, box(30.0, 4.0, 20.0, .Corner(v3(0.0, 16.0, 0.0)))?)?
+        let post = box(8.0, 9.0, 12.0, .Corner(v3(11.0, 8.0, -1.0)))?
+        for m in [Affine.shift(ORIGIN), Affine.turn_z(30.0).then(Affine.turn_x(20.0))] {
+            let (p, q) = (whole.moved(m)?, post.moved(m)?)
+            let top = q.faces_at([m.point(v3(15.0, 12.0, 11.0))])?
+            let round = blend(p, q, 2.0)?
+            // the faces can also belong to the first solid
+            for made in [blend(p, q, 2.0, .None, .Some(top.clone()))?, blend(q, p, 2.0, .None, .Some(top.clone()))?] {
+                assert sound(made) && made.self_crossing() is .None && made.shell_count() == 1
+                // open just above the top, and filled beside it just below
+                for x in [11.5f64, 15.0, 18.5] { assert made.winding_at(m.point(v3(x, 15.8, 11.05))) < 0.5 && round.winding_at(m.point(v3(x, 15.8, 11.05))) > 0.5 }
+                for x in [10.7f64, 19.3] { assert made.winding_at(m.point(v3(x, 15.7, 10.9))) > 0.5 && made.winding_at(m.point(v3(x, 15.7, 11.05))) < 0.5 }
+                // the two upright seams to the wall, and what the round above the top takes away
+                let upright = 2.0 * 4.0 * (1.0 - std.f64.PI / 4.0) * 1.0
+                let (high, low) = (round.volume() - made.volume(), 8.0 * 4.0 * (1.0 - std.f64.PI / 4.0))
+                assert high > low && high < low + 2.0 * upright
+            }
+        }
+    }
+}
+
+test "only the chosen one of two tops at the same height stays flat" {
+    provide { std.tasks.PoolTasks } {
+        let wall = box(12.0, 2.0, 6.0)?
+        let post = box(2.0, 4.0, 3.0, .Corner(v3(2.0, 1.0, 0.0)))?
+        let posts = union(post, post.moved(Affine.shift(v3(6.0, 0.0, 0.0)))?)?
+        let top = posts.faces_at([v3(3.0, 3.0, 3.0)])?
+        for made in [blend(wall, posts, 1.0, .Some(0.25), .Some(top.clone()))?, blend(posts, wall, 1.0, .Some(0.25), .Some(top))?] {
+            // just above each top, beside the wall
+            assert made.winding_at(v3(3.0, 2.2, 3.1)) < 0.5 && made.winding_at(v3(9.0, 2.2, 3.1)) > 0.5
+            // beside both posts the seam is filled up to the top
+            assert made.winding_at(v3(4.1, 2.1, 2.7)) > 0.5 && made.winding_at(v3(7.9, 2.1, 2.7)) > 0.5
+        }
+    }
+}
+
+test "only flat faces of the two solids can stay flat" {
+    provide { std.tasks.PoolTasks } {
+        let plate = box(20.0, 20.0, 4.0, .Center(v3(0.0, 0.0, -2.0)))?
+        let post = cylinder(4.0, 9.0, .{ at: v3(0.0, 0.0, -1.0) })?
+        let side = post.faces_at([v3(4.0, 0.0, 4.0)])?
+        assert (try blend(plate, post, 1.0, .None, .Some(side))).err() == .Some(.Feature(.NotFlat))
+        let other = box(5.0, 5.0, 5.0)?
+        assert (try blend(plate, post, 1.0, .None, .Some(other.faces_at([v3(2.0, 2.0, 5.0)])?))).err() == .Some(.Shape(.WrongSolid))
+    }
+}
+
+test "a small round between large parts needs few places" {
+    provide { std.tasks.PoolTasks } {
+        // the box around the seam has 74 million places, and a narrow ring of it is near both
+        let plate = box(200.0, 200.0, 4.0, .Center(v3(0.0, 0.0, -2.0)))?
+        let disk = cylinder(40.0, 9.0, .{ at: v3(0.0, 0.0, -1.0) })?
+        let grid = VoxelGrid.sized(disk.bounds().grown(1.0), Sampling.cell(0.1)?, MOST_AROUND_SEAM)?
+        let seam = grid.near_both(plate.facets().weighed(), disk.facets().weighed(), union(plate, disk)?.facets().weighed(), 1.0, 0.3)?
+        assert grid.samples() > 50_000_000 && seam.count > 500_000 && seam.count < 3_000_000
     }
 }
 
@@ -189,5 +250,81 @@ test "solids without a seam are refused or simply joined" {
         // two equal bars end to end have no edge to fill
         let long = blend(p, p.moved(Affine.shift(v3(10.0, 0.0, 0.0)))?, 1.0)?
         assert long.shell_count() == 1 && (long.volume() - 2000.0).abs() < 1e-6
+    }
+}
+
+/// How many places a blend of 1 mm looks at between a plate and a disc that is `sunk` into it
+fn disc_seam(radius: f64, sunk: f64) -> u64 fails { ShapeError, ImplicitError } {
+    let plate = box(2.0 * radius + 10.0, 2.0 * radius + 10.0, 6.0, .Center(v3(0.0, 0.0, -3.0)))?
+    let disc = cylinder(radius, 6.0 + sunk, .{ at: v3(0.0, 0.0, -sunk) })?
+    let grid = VoxelGrid.sized(Bounds { low: v3(-radius - 2.0, -radius - 2.0, -2.0), high: v3(radius + 2.0, radius + 2.0, 2.0) }, Sampling.cell(0.1)?, MOST_AROUND_SEAM)?
+    grid.near_both(plate.facets().weighed(), disc.facets().weighed(), union(plate, disc)?.facets().weighed(), 2.3, 0.6)?.count
+}
+
+test "faces that two solids share take no places away from their rim" {
+    for sunk in [0.0f64, 1.0] {
+        let (small, large) = (disc_seam(10.0, sunk)?, disc_seam(20.0, sunk)?)
+        // the seam is twice as long and the shared face four times as large
+        assert small > 100_000 && large < small * 21 / 10
+    }
+}
+
+test "a chosen top that is lower than the radius changes nothing below it" {
+    provide { std.tasks.PoolTasks } {
+        let foot = box(10.0, 10.0, 2.0, .Center(v3(0.0, 0.0, -1.0)))?
+        for high in [0.4f64, 0.7] {
+            let rib = box(4.0, 4.0, high + 1.0, .Center(v3(0.0, 0.0, (high - 1.0) / 2.0)))?
+            let free = blend(foot, rib, 1.0, .Some(0.25))?
+            let flat = blend(foot, rib, 1.0, .Some(0.25), .Some(rib.faces_at([v3(0.0, 0.0, high)])?))?
+            let added = free.volume() - union(foot, rib)?.volume()
+            assert sound(flat) && added > 1.0 && ((free.volume() - flat.volume()) / added).abs() < 0.03
+        }
+    }
+}
+
+test "a step beside a taller part stays free, and is filled up to if that part goes first" {
+    provide { std.tasks.PoolTasks } {
+        let wall = box(12.0, 2.0, 12.0, .Corner(v3(0.0, 6.0, 0.0)))?
+        let (low, tall) = (box(6.0, 5.0, 3.0, .Corner(v3(3.0, 2.0, 0.0)))?, box(3.0, 5.0, 8.0, .Corner(v3(3.0, 2.0, 0.0)))?)
+        let post = union(low, tall)?
+        let step = v3(8.0, 4.0, 3.0)
+        let at_once = blend(wall, post, 2.0, .Some(0.25), .Some(post.faces_at([step])?))?
+        let in_turn = blend(blend(wall, tall, 2.0, .Some(0.25))?, low, 2.0, .Some(0.25), .Some(low.faces_at([step])?))?
+        for made in [at_once.clone(), in_turn.clone()] {
+            assert sound(made) && made.self_crossing() is .None && made.shell_count() == 1
+            // the step away from the taller part, and the seam of that part farther up
+            assert made.winding_at(v3(8.5, 5.8, 3.1)) < 0.5 && made.winding_at(v3(6.3, 5.7, 5.0)) > 0.5
+        }
+        // beside the taller part, just above the step
+        assert at_once.winding_at(v3(7.2, 5.93, 3.1)) < 0.5 && in_turn.winding_at(v3(7.2, 5.93, 3.1)) > 0.5
+    }
+}
+
+test "a seam around a wide face takes little memory" {
+    provide { std.tasks.PoolTasks } {
+        // a field as wide as the seam has 4 million places in each of its layers, of which 25,000 are near it
+        let grid = VoxelGrid { first: v3(-100.0, -100.0, -1.0), cell: 0.1, x: 2001, y: 2001, z: 21 }
+        let (plate, post) = (box(220.0, 220.0, 4.0, .Center(v3(0.0, 0.0, -2.0)))?, box(190.0, 190.0, 4.0, .Center(v3(0.0, 0.0, 0.0)))?)
+        let seam = grid.near_both(plate.facets().weighed(), post.facets().weighed(), union(plate, post)?.facets().weighed(), 0.6, 0.6)?
+        assert seam.count < 4_000_000
+        // a square bar along the seam
+        let bar: Vec<f32> = []
+        for run in seam.runs { for x in run.from..run.to {
+            let p = grid.place(x, run.y, run.z)
+            bar.push(((p.x.abs().max(p.y.abs()) - 95.0).abs().max(p.z.abs()) - 0.25).to_f32())
+        } }
+        let made = seam.to_solid(bar)?
+        assert sound(made) && made.shell_count() == 1 && made.euler() == 0
+        // less what the grid cuts off its four edges
+        assert (made.volume() - 0.25 * 760.0).abs() < 5.0
+    }
+}
+
+test "a chosen top changes nothing where the other solid ends in the same plane" {
+    provide { std.tasks.PoolTasks } {
+        let (foot, wall) = (box(8.0, 6.0, 2.0)?, box(8.0, 2.0, 6.0)?)
+        let side = v3(8.0, 1.0, 5.0)
+        let (free, flat) = (blend(foot, wall, 1.5, .Some(0.3))?, blend(foot, wall, 1.5, .Some(0.3), .Some(wall.faces_at([side])?))?)
+        assert sound(flat) && flat.triangle_count() == free.triangle_count() && (flat.volume() - free.volume()).abs() < 1e-9
     }
 }
