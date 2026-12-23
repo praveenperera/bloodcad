@@ -146,7 +146,8 @@ fn random_plate(mut r: Rolls, tolerance: Tolerance) -> (Solid, Vec<Known>) fails
     (plate, known)
 }
 
-test "random plates from a file, turned and scaled, tell what they were built with" (seed: u64) {
+/// The numbers of the features that a random plate lost in a file, and how many it was built with and has
+fn plate_told(seed: u64) -> (Vec<u64>, u64, u64) fails { ShapeError, FeatureError, InspectError, StlError, ImportError } {
     let r = Rolls { state: seed * 7919 + 17 }
     let sag = std.f64.pow(10.0, r.between(-2.7, -1.3))
     let (plate, known) = random_plate(mut r, Tolerance.new(sag, r.between(4.0, 12.0))?)?
@@ -154,9 +155,21 @@ test "random plates from a file, turned and scaled, tell what they were built wi
     let to = Affine.scale(k, k, k).then(Affine.turn(r.between(0.0, 360.0), Axis { through: v3(r.between(-9.0, 9.0), 3.0, 1.0), direction: Direction.new(v3(r.between(-1.0, 1.0), r.between(-1.0, 1.0), 1.0))? }))
     let read = read_back(plate.moved(to)?)?
     let found = read.topology()?.features()
+    ([i for i in 0..known.len() if !found.any({ f => f.is_known(known[i], to, k) })], known.len(), found.len())
+}
+
+test "random plates from a file, turned and scaled, tell what they were built with" (seed: u64) {
     // each has to be there once, and nothing else
-    let missing = [i for i in 0..known.len() if !found.any({ f => f.is_known(known[i], to, k) })]
-    assert missing == [] && found.len() == known.len()
+    let (missing, known, found) = plate_told(seed)?
+    assert missing == [] && found == known
+}
+
+test "a sliver of the flat top on a facet of a countersink does not split the cone" {
+    // rounding tips a sliver at the rim into the plane of the top, where the file counts it to the flat face
+    for seed in [139u64, 1045, 1072] {
+        let (missing, known, found) = plate_told(seed)?
+        assert missing == [] && known == 8 && found == 8
+    }
 }
 
 /// A part with a rounded rim, an open slot, a pocket with round corners and a post with a round foot

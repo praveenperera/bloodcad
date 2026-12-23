@@ -177,7 +177,13 @@ struct ShapeClaim { growth: ShapeGrowth, proof: ShapeProof }
 
 /// The surfaces that the `open` triangles follow
 fn Solid.shape_claims(s: Solid, net: ShapeNet, open: [bool]) -> Vec<ShapeClaim> {
-    let free: Vec<bool> = [!p.triangles.any({ t => !open[t] }) for p in net.patches]
+    // a sliver at the rim of a facet can belong to the flat wall beside it, and the facet is still free
+    let free: Vec<bool> = []
+    for p in net.patches {
+        let left: f64 = 0.0
+        for t in p.triangles { if open[t] { left += s.normal(t).len() / 2.0 } }
+        free.push(left > 0.99 * p.area)
+    }
     let claims: Vec<ShapeClaim> = []
     let tired: Vec<u8> = Vec.filled(net.patches.len(), 0u8)
     // a band around a ball fits a cone too, so what curves both ways goes first
