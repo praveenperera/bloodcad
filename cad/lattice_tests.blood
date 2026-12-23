@@ -46,8 +46,8 @@ test "a solid is filled with a lattice inside a wall" {
         // the outside stays where it was, and the wall is whole
         assert near(filled.bounds().size().x, 24.0, 0.01)
         assert filled.volume() > shell.volume() && filled.volume() < part.volume()
-        assert try { part.infilled(gyroid, 0.3, fine)?; false } catch { ImplicitError.TooThin => true, _ => ? }
-        assert try { part.infilled(gyroid, 1.2, Sampling.cell(0.5)?)?; false } catch { ImplicitError.TooThin => true, _ => ? }
+        assert (try part.infilled(gyroid, 0.3, fine)).err() == .Some(ImplicitError.TooThin)
+        assert (try part.infilled(gyroid, 1.2, Sampling.cell(0.5)?)).err() == .Some(ImplicitError.TooThin)
     }
 }
 
@@ -59,7 +59,7 @@ test "a block of lattice is closed at its bounds" {
         assert sound(s)
         assert voxel_miss(s, 8000.0 * lattice_share(l, 10.0)) < 0.01
         assert near(s.bounds().size().z, 20.0, 0.01)
-        assert try { l.to_solid()?; false } catch { ImplicitError.Unbounded => true, _ => ? }
+        assert (try l.to_solid()).err() == .Some(ImplicitError.Unbounded)
         let graded = Graded.along(Axis { through: ORIGIN, direction: Z_AXIS }, Ramp { from: 0.0, to: 20.0, first: 0.6, last: 1.6 })?
         let uneven = Implicit.lattice(.Gyroid, Graded.constant(10.0)?, .Thick(graded))?.to_field_in(block, Sampling.cell(0.25)?)?.to_solid()?
         assert sound(uneven)
@@ -70,4 +70,19 @@ test "a block of lattice is closed at its bounds" {
     assert (try Implicit.lattice(.Gyroid, Graded.constant(5.0)?, LatticeWall.mm(0.0)?)).err() == .Some(ImplicitError.BadRange)
     assert (try Implicit.struts(0.0, Graded.constant(1.0)?)).err() == .Some(ImplicitError.BadSize)
     assert (try Implicit.struts(5.0, Graded.constant(-1.0)?)).err() == .Some(ImplicitError.BadRange)
+}
+
+test "a mesh with a hole is filled with a lattice" {
+    provide { std.tasks.PoolTasks } {
+        let c = centered(20.0, 20.0, 20.0)?
+        let open = Mesh.new(c.points.clone(), c.corners[3..].to_vec())?
+        let l = Implicit.lattice(.Gyroid, Graded.constant(10.0)?, LatticeWall.mm(1.0)?)?
+        let f = open.to_field(Sampling.cell(0.4)?)?
+        f.intersect(l.sampled_on(f.grid())?)?
+        let s = f.to_solid()?
+        assert sound(s)
+        // two periods fit in each direction, less what the skin over the hole leaves out
+        let share = s.volume() / open.voxel_repair(Sampling.cell(0.4)?)?.volume()
+        assert near(share, lattice_share(l, 10.0), 0.02)
+    }
 }

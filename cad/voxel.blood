@@ -58,7 +58,9 @@ pub fn VoxelGrid.over(bounds: Bounds, sampling: Sampling) -> VoxelGrid fails { I
     }
     // centered, so a symmetric part stays symmetric and flat sides fall between two samples
     let half = v3((count[0] - 1).to_f64(), (count[1] - 1).to_f64(), (count[2] - 1).to_f64()).times(cell / 2.0)
-    VoxelGrid { first: bounds.center().minus(half), cell, x: count[0], y: count[1], z: count[2] }
+    let first = bounds.center().minus(half)
+    if !(first.in_reach() && bounds.center().plus(half).in_reach()) { fail .BadSize }
+    VoxelGrid { first, cell, x: count[0], y: count[1], z: count[2] }
 }
 
 /// The size of a cell in mm
@@ -114,7 +116,7 @@ needs { std.tasks.Tasks } fails { ImplicitError } {
 ///
 /// The surface follows curves to a fraction of a cell and rounds sharp edges by up to 0.9 of one
 pub fn Implicit.to_solid(a: Implicit, sampling: Sampling = Sampling.standard()) -> Solid
-needs { std.tasks.Tasks } fails { ImplicitError, ShapeError } { a.to_field(sampling)?.to_solid()? }
+needs { std.tasks.Tasks } fails { ImplicitError } { a.to_field(sampling)?.to_solid()? }
 
 /// The grid of a field
 pub fn Field.grid(f: Field) -> VoxelGrid { f.grid }
@@ -158,7 +160,7 @@ pub fn Field.cut(mut f: Field, tool: Field) needs { std.tasks.Tasks } fails { Im
 ///
 /// Growing by some distance and shrinking by the same closes narrow gaps. The other order removes thin
 /// parts. Fails when the grid has no room left around the result
-pub fn Field.offset(mut f: Field, distance: f64) needs { std.tasks.Tasks } fails { ImplicitError, ShapeError } {
+pub fn Field.offset(mut f: Field, distance: f64) needs { std.tasks.Tasks } fails { ImplicitError } {
     if !(distance.abs() <= REACH) { fail .BadSize }
     if distance == 0.0 { return }
     if distance > 0.0 && !f.exact.outside || distance < 0.0 && !f.exact.inside { f.measure()? }
@@ -172,7 +174,7 @@ pub fn Field.offset(mut f: Field, distance: f64) needs { std.tasks.Tasks } fails
 /// Hollows the material and leaves a wall of this thickness, measured inward from the surface
 ///
 /// Fails when the wall is thinner than two cells
-pub fn Field.shell(mut f: Field, wall: f64) needs { std.tasks.Tasks } fails { ImplicitError, ShapeError } {
+pub fn Field.shell(mut f: Field, wall: f64) needs { std.tasks.Tasks } fails { ImplicitError } {
     if !sized(wall) { fail .BadSize }
     if wall < CELLS_PER_WALL * f.grid.cell * (1.0 - 1e-9) { fail .TooThin }
     if !f.exact.inside { f.measure()? }
@@ -186,7 +188,7 @@ pub fn Field.shell(mut f: Field, wall: f64) needs { std.tasks.Tasks } fails { Im
 /// Measures the distance to the surface again at every place and leaves the surface where it is
 ///
 /// Offsets and shells do this when they need it. brepjs calls it `reinit`
-pub fn Field.measure(mut f: Field) needs { std.tasks.Tasks } fails { ImplicitError, ShapeError } {
+pub fn Field.measure(mut f: Field) needs { std.tasks.Tasks } fails { ImplicitError } {
     if f.exact == EXACT { return }
     let around = f.to_solid()?.distances_on(f.grid)
     let row = f.grid.x

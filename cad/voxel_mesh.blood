@@ -10,7 +10,7 @@ pub fn Mesh.winding_numbers(m: Mesh, places: [V3]) -> Vec<f64> needs { std.tasks
     std.tasks.par_map(places, { p =>
         let sum = 0.0
         for t in 0..m.triangle_count() {
-            sum += solid_angle(p, m.points[m.corners[3 * t]], m.points[m.corners[3 * t + 1]], m.points[m.corners[3 * t + 2]])
+            sum += voxel_angle(p, m.points[m.corners[3 * t]], m.points[m.corners[3 * t + 1]], m.points[m.corners[3 * t + 2]])
         }
         sum / (4.0 * std.f64.PI)
     })
@@ -24,7 +24,7 @@ pub fn Mesh.surrounds(m: Mesh, places: [V3]) -> Vec<bool> needs { std.tasks.Task
 }
 
 /// The part of the view from `p` that a triangle covers, out of 4 pi (Van Oosterom and Strackee 1983)
-fn solid_angle(p: V3, a: V3, b: V3, c: V3) -> f64 {
+fn voxel_angle(p: V3, a: V3, b: V3, c: V3) -> f64 {
     let u = a.minus(p)
     let v = b.minus(p)
     let w = c.minus(p)
@@ -87,7 +87,7 @@ fn Facets.winding(f: Facets, p: V3, mut stack: Vec<u64>) -> f64 {
         }
         match f.nodes[i].kind {
             .Leaf { first, count } => {
-                for t in f.triangles[first..(first + count)] { sum += solid_angle(p, t[0], t[1], t[2]) }
+                for t in f.triangles[first..(first + count)] { sum += voxel_angle(p, t[0], t[1], t[2]) }
             }
             .Branch { right } => {
                 stack.push(right)
@@ -157,4 +157,4 @@ pub fn Mesh.to_field(m: Mesh, sampling: Sampling = Sampling.standard()) -> Field
 ///
 /// The whole surface is new, so sharp edges are rounded by up to 0.9 of a cell
 pub fn Mesh.voxel_repair(m: Mesh, sampling: Sampling = Sampling.standard()) -> Solid
-needs { std.tasks.Tasks } fails { ImplicitError, ShapeError } { m.to_field(sampling)?.to_solid()? }
+needs { std.tasks.Tasks } fails { ImplicitError } { m.to_field(sampling)?.to_solid()? }

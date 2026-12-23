@@ -71,8 +71,8 @@ test "implicit shapes refuse sizes that make no shape" {
     assert (try ball.smooth_union(ball, -1.0)).err() is .Some(_)
     assert (try ball.onion(0.0)).err() is .Some(_)
     provide { std.tasks.PoolTasks } {
-        assert try { Implicit.half_space(Plane.named(.Xy)?).to_solid()?; false } catch { ImplicitError.Unbounded => true, _ => ? }
-        assert try { ball.offset(-6.0)?.to_solid()?; false } catch { ImplicitError.Nothing => true, _ => ? }
+        assert (try Implicit.half_space(Plane.named(.Xy)?).to_solid()).err() == .Some(ImplicitError.Unbounded)
+        assert (try ball.offset(-6.0)?.to_solid()).err() == .Some(ImplicitError.Nothing)
     }
 }
 

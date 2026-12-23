@@ -109,8 +109,8 @@ test "joined, cut and shared solids match the exact kernel" {
         let touching = voxel_union(a, corner, fine)?
         assert sound(touching)
         assert voxel_miss(touching, 1024.0) < 0.01
-        assert try { voxel_intersect(a, cube(2.0, 30.0, 0.0, 0.0)?, fine)?; false } catch { ImplicitError.Nothing => true, _ => ? }
-        assert try { voxel_cut(a, centered(14.0, 12.0, 10.0)?, fine)?; false } catch { ImplicitError.Nothing => true, _ => ? }
+        assert (try voxel_intersect(a, cube(2.0, 30.0, 0.0, 0.0)?, fine)).err() == .Some(ImplicitError.Nothing)
+        assert (try voxel_cut(a, centered(14.0, 12.0, 10.0)?, fine)).err() == .Some(ImplicitError.Nothing)
     }
 }
 
@@ -127,10 +127,10 @@ test "offsets round outer edges and shells keep their wall" {
         assert voxel_miss(a.voxel_offset(-r, fine)?, 192.0) < 0.02
         assert voxel_miss(a.voxel_shell(1.0, fine)?, 960.0 - 480.0) < 0.01
         assert a.voxel_shell(1.0, fine)?.winding_at(ORIGIN).abs() < 1e-9
-        assert try { a.voxel_offset(-4.5, fine)?; false } catch { ImplicitError.Nothing => true, _ => ? }
-        assert try { a.voxel_shell(0.4, fine)?; false } catch { ImplicitError.TooThin => true, _ => ? }
-        assert try { a.voxel_shell(0.0, fine)?; false } catch { ImplicitError.BadSize => true, _ => ? }
-        assert try { a.voxel_offset(std.f64.NAN, fine)?; false } catch { ImplicitError.BadSize => true, _ => ? }
+        assert (try a.voxel_offset(-4.5, fine)).err() == .Some(ImplicitError.Nothing)
+        assert (try a.voxel_shell(0.4, fine)).err() == .Some(ImplicitError.TooThin)
+        assert (try a.voxel_shell(0.0, fine)).err() == .Some(ImplicitError.BadSize)
+        assert (try a.voxel_offset(std.f64.NAN, fine)).err() == .Some(ImplicitError.BadSize)
     }
 }
 
@@ -153,7 +153,7 @@ test "fields refuse other grids and distances without room" {
         let a = Implicit.sphere(5.0)?.to_field(Sampling.cell(0.5)?)?
         let b = Implicit.sphere(5.0)?.to_field(Sampling.cell(0.4)?)?
         assert (try a.union(b)).err() == .Some(ImplicitError.DifferentGrids)
-        assert try { a.offset(3.0)?; false } catch { ImplicitError.LeavesGrid => true, _ => ? }
+        assert (try a.offset(3.0)).err() == .Some(ImplicitError.LeavesGrid)
         // the refused offset changed nothing
         assert voxel_miss(a.to_solid()?, 500.0 / 3.0 * std.f64.PI) < 0.01
         a.offset(0.5)?
@@ -188,7 +188,7 @@ test "thin walls keep their size or are refused" {
         assert (try slot.to_field(Sampling.cell(1.0)?)).err() == .Some(ImplicitError.TooThin)
         assert voxel_miss(slot.to_field(Sampling.cell(0.2)?)?.to_solid()?, slot.volume()) < 0.01
         let sheet = Implicit.box(20.0, 20.0, 0.4)?
-        assert try { sheet.to_solid(Sampling.cell(0.25)?)?; false } catch { ImplicitError.TooThin => true, _ => ? }
+        assert (try sheet.to_solid(Sampling.cell(0.25)?)).err() == .Some(ImplicitError.TooThin)
         assert voxel_miss(sheet.to_solid(Sampling.cell(0.2)?)?, 160.0) < 0.02
     }
 }
@@ -260,5 +260,54 @@ test "sizes from 1 to 400 mm come out the same" {
             assert voxel_miss(s, size * size * size * std.f64.PI / 6.0) < 2e-3
             assert (s.bounds().size().x - size).abs() < 2e-3 * size
         }
+    }
+}
+
+/// Two boxes as meshes, where the second lacks a triangle, and the grid over both
+fn open_boxes() -> (Mesh, Mesh, VoxelGrid) fails { ShapeError, ImplicitError } {
+    let a = centered(12.0, 10.0, 8.0)?
+    let b = centered(12.0, 4.0, 4.0)?.moved(Affine.shift(v3(6.0, 0.0, 0.0)))?
+    let grid = VoxelGrid.over(a.bounds().join(b.bounds()), Sampling.cell(0.25)?)?
+    (Mesh.new(a.points.clone(), a.corners.clone())?, Mesh.new(b.points.clone(), b.corners[3..].to_vec())?, grid)
+}
+
+test "fields on one grid combine like solids" {
+    provide { std.tasks.PoolTasks } {
+        let (a, b, grid) = open_boxes()?
+        assert (try b.clone().to_solid()).err() == .Some(ShapeError.Open)
+        let both = a.sampled_on(grid)?
+        both.union(b.sampled_on(grid)?)?
+        let common = a.sampled_on(grid)?
+        common.intersect(b.sampled_on(grid)?)?
+        let less = a.sampled_on(grid)?
+        less.cut(b.sampled_on(grid)?)?
+        let (x, y, z) = (both.to_solid()?, common.to_solid()?, less.to_solid()?)
+        assert sound(x) && sound(y) && sound(z)
+        // the second box is 192 mm3 with half of it in the first. The skin over its hole bends in a little
+        assert near(x.volume(), 1056.0, 25.0)
+        assert near(y.volume(), 96.0, 15.0)
+        assert near(z.volume(), 864.0, 15.0)
+        assert voxel_miss(z, 960.0 - y.volume()) < 0.01
+    }
+}
+
+test "meshes with holes are offset and hollowed" {
+    provide { std.tasks.PoolTasks } {
+        let c = centered(12.0, 12.0, 12.0)?
+        let open = Mesh.new(c.points.clone(), c.corners[3..].to_vec())?
+        let sampling = Sampling.cell(0.25)?.padded(10)?
+        let plain = open.voxel_repair(sampling)?.volume()
+        let f = open.to_field(sampling)?
+        f.offset(1.0)?
+        let grown = f.to_solid()?
+        assert sound(grown)
+        // six faces of 144 mm2 move out by 1 mm, and the edges and corners fill up round
+        assert near(grown.volume() - plain, 864.0 + 36.0 * std.f64.PI + 4.0 / 3.0 * std.f64.PI, 60.0)
+        let g = open.to_field(sampling)?
+        g.shell(1.0)?
+        let wall = g.to_solid()?
+        assert sound(wall)
+        assert near(wall.volume(), 728.0, 40.0)
+        assert wall.shell_count() == 2
     }
 }

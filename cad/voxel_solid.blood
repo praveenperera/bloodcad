@@ -215,14 +215,14 @@ struct Slab { points: Vec<V3>, corners: Vec<u64>, tangled: bool }
 /// The result is closed, and its triangles do not pass through each other: each one stays in its cell,
 /// and the ones in a cell are chosen apart. Fails when nothing is left or when material reaches the rim
 /// of the grid
-pub fn Field.to_solid(f: Field) -> Solid needs { std.tasks.Tasks } fails { ImplicitError, ShapeError } {
+pub fn Field.to_solid(f: Field) -> Solid needs { std.tasks.Tasks } fails { ImplicitError } {
     if f.at_rim(0.0f32) { fail .LeavesGrid }
     let g = f.grid
     let layers = Vec.from_fn<u64>(g.z) { z => z }
     let counts = std.tasks.par_map(layers, { z => f.numbered(z, 0).1 })
     let first: Vec<u64> = [0]
     for z in 0..g.z { first.push(first[z] + counts[z]) }
-    if first[g.z] == 0 { fail ImplicitError.Nothing }
+    if first[g.z] == 0 { fail .Nothing }
     let patterns = cell_patterns()
     let slabs = std.tasks.par_map(layers, { z => f.slab(z, first, patterns) })
     let points: Vec<V3> = Vec.with_capacity<V3>(first[g.z])
@@ -232,7 +232,33 @@ pub fn Field.to_solid(f: Field) -> Solid needs { std.tasks.Tasks } fails { Impli
         for p in s.points { points.push(p) }
         for c in s.corners { corners.push(c) }
     }
-    Solid.from_triangles(move points, move corners)?
+    // `Solid.from_triangles` would search for all this again, which takes most of the time for a lattice
+    let pair = voxel_pairs(points.len(), corners)
+    let s = Solid.from_sides(points, corners, move pair)
+    if !(s.volume() > 0.0) { fail .Tangled }
+    s
+}
+
+/// Finds the other side of every edge
+///
+/// Each edge lies on two triangles that run along it in opposite directions, as the cells around it agree
+/// on its loops. Few sides leave from one point, so a look at those is enough
+fn voxel_pairs(points: u64, corners: [u64]) -> Vec<u64> {
+    let first: Vec<u64> = Vec.filled(points + 1, 0u64)
+    for c in corners { first[c + 1] += 1 }
+    for p in 0..points { first[p + 1] += first[p] }
+    let next = first.clone()
+    let sides: Vec<u64> = Vec.filled(corners.len(), 0u64)
+    for h in 0..corners.len() {
+        sides[next[corners[h]]] = h
+        next[corners[h]] += 1
+    }
+    Vec.from_fn<u64>(corners.len()) { h =>
+        let to = corners[after(h)]
+        let k = first[to]
+        while corners[after(sides[k])] != corners[h] { k += 1 }
+        sides[k]
+    }
 }
 
 /// Numbers the crossings on the edges that start in layer `z`, from `first` on, three slots per sample
