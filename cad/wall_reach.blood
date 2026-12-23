@@ -73,9 +73,10 @@ fn WallReach.new(s: Solid, kept: [bool], side: f64, depth: f64, cell: f64) -> Wa
     let points = s.points.clone()
     let corners: Vec<u64> = []
     let rims: Vec<WallRim> = []
+    let whole = true
     let ends: Vec<WallEnd> = []
     for h in 0..s.corners.len() {
-        if !kept[h / 3] { continue }
+        if !kept[h / 3] { whole = false; continue }
         corners.push(s.corners[h])
         if kept[s.pair[h] / 3] { continue }
         let (from, to) = (s.corner(h), s.corner(after(h)))
@@ -115,7 +116,7 @@ fn WallReach.new(s: Solid, kept: [bool], side: f64, depth: f64, cell: f64) -> Wa
     for r in rims { longest = longest.max(CORNER_REACH * r.length) }
     let sides: Vec<Bounds> = [Bounds.of([e.from, e.to]) for e in ends]
     let sorted_parts: Vec<WallPart> = [parts[t] for t in order.order]
-    WallReach { walls, corners: sorted, parts: sorted_parts, fans, ends, ends_at: BoxTree.new(move sides), longest, side, depth, whole: count == kept.len() }
+    WallReach { walls, corners: sorted, parts: sorted_parts, fans, ends, ends_at: BoxTree.new(move sides), longest, side, depth, whole }
 }
 
 /// Whether the plane that ends the layer at a rim goes on past the start of the rim or past its end
