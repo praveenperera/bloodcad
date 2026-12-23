@@ -51,6 +51,7 @@ cut open, and [models.md](models.md) names the others.
 | Orange | Leans out more than the angle given with `--overhangs` |
 | Pink | The face chosen with `--face` |
 | Ring with a cross, P1 | A place given with `--point`. It shows through the part |
+| Ring with a cross, 1 | A feature, with `--features`. The list in the terminal tells what it is |
 | Red area in a ring | Two parts are in the same place |
 | Thick red line | An edge without a triangle on each side, with `--flawed` |
 | Red surface | The inner side of a surface, so part of the mesh is inside out |
@@ -68,6 +69,7 @@ cut open, and [models.md](models.md) names the others.
 | `--zoom X,Y,Z,MM` | Shows only what is around a place, MM millimeters across. Use it for small features and collisions |
 | `--point X,Y,Z` | Marks a place |
 | `--face X,Y,Z` | Marks the face nearest to a place, up to its sharp edges |
+| `--features` | Numbers the holes, slots, rounds and other features of one STL file in the picture, and prints the list |
 | `--flawed` | Draws a mesh that is not closed or is inside out |
 
 A value may follow a space or an equals sign: `--zoom 0,0,5,8` or `--zoom=0,0,5,8`.

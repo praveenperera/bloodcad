@@ -10,6 +10,7 @@ fn refusal(args: [str]) -> str {
         UsageError.Help => "help"
         UsageError.Missing { option } => "missing $option"
         UsageError.UnusedCut => "unused --cut"
+        UsageError.ManyFeatures => "many --features"
         UsageError.Unknown { option } => "unknown $option"
         UsageError.BadValue { option, value } => "$option $value"
         UsageError.NoSuchPart { name } | UsageError.SameName { name } => name.clone()
@@ -32,6 +33,8 @@ test "a command line is taken whole or refused by name" {
     assert refusal(["a.stl", "-o", "a.png", "--overhangs", "91"]) == "--overhangs 91"
     assert refusal(["a.stl", "-o", "a.png", "--cut", "x", "--sides", "top"]) == "unused --cut"
     assert refusal(["a.stl", "-o", "a.png", "--cut", "x", "--sides", "top,open"]) == "accepted"
+    assert refusal(["a.stl", "b.stl", "-o", "a.png", "--features"]) == "many --features"
+    assert refusal(["folder", "-o", "a.png", "--features"]) == "many --features"
     assert refusal(["a.stl", "-o", "a.png", "--spin=3"]) == "unknown --spin"
     assert refusal(["a.stl", "-o", "a.png", "--zoom=1,2"]) == "--zoom 1,2"
     for angle in ["91", "-5", "", "steep"] { assert refusal(["a.stl", "-o", "a.png", "--overhangs=$angle"]) == "--overhangs $angle" }
@@ -45,6 +48,21 @@ test "a command line is taken whole or refused by name" {
     // the usual side views stay, and the view from below makes room for the opened part
     assert r.sides is .Some(sides) && sides.len() == 6 && sides[2] is .Opened
     assert r.cut is .Some(.Plane(c)) && c.away.z == -1.0 && c.through.z == 4.0
+}
+
+test "features get numbers in the picture and a line each" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null } {
+        let plate = cad.drill(cad.box(20.0, 10.0, 4.0)?, .{ at: cad.v3(5.0, 5.0, 4.0), axis: cad.Z_AXIS.reversed(), radius: 1.5 })?
+        let bytes = plate.to_stl()?
+        assert features_in(bytes) is .Some(found) && found.len() == 1 && found[0].1 == "hole, 3 mm, through, 4 mm long, at (5, 5, 4) along -z"
+            && found[0].0.minus(at(5.0, 5.0, 4.0)).len() < 1e-6
+        std.sys.Fs.write("plate.stl", bytes)?
+        run(["plate.stl", "-o", "plain.png", "--sides", "top"])?
+        run(["plate.stl", "-o", "marked.png", "--sides", "top", "--features"])?
+        // the heading has a line more, so the picture is higher
+        assert big_endian(std.sys.Fs.read("marked.png")?, 20) >= big_endian(std.sys.Fs.read("plain.png")?, 20) && std.sys.Fs.read("marked.png")? != std.sys.Fs.read("plain.png")?
+        assert features_in([1, 2, 3]).is_none()
+    }
 }
 
 test "the command writes a picture, and none for a broken part" {

@@ -35,6 +35,7 @@
 | Smooth surfaces through points, outlines or curves: grips, mice, dishes, lampshades, caps | [freeform.md](freeform.md), `models/handle/` |
 | Lattices, infill inside a wall, smooth joins between solids (`blend`), also where a rounding does not fit | [fields.md](fields.md) |
 | Sizes, walls, gaps and distances in numbers, picking faces and edges, repair, scans, colors | [inspect.md](inspect.md) |
+| Find holes, slots, pockets, bosses and rounds with their sizes, also in an STL or 3MF file | [inspect.md](inspect.md#features-of-a-part) |
 | Letters, numbers and signs | [text.md](text.md), `models/nameplate/` |
 | Letters, grips, textures and pictures on curved faces, also all around a vase | [surface-detail.md](surface-detail.md), `models/vase/` |
 | Two or more colors in one part | [models.md](models.md#several-filaments), `models/nameplate/` with `lettering=inlaid` |

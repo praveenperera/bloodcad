@@ -202,8 +202,9 @@ pub struct WholeSkin {
 /// Lays a skin over all of a turned face, and over the faces that go on smoothly beyond its ends
 ///
 /// A texture of this height covers a vase, a ball or a ring from end to end. `at` and `up` pick the face, as in
-/// `Solid.skin_at`. Works on faces that `revolve` makes, also on cylinders, cones and balls
+/// `Solid.skin_at`. Works on faces that `revolve` makes, also on cylinders, cones and balls, and on those of a file
 pub fn Solid.whole_skin_at(s: Solid, at: V3, up: Direction) -> WholeSkin fails { DetailError, ShapeError } {
+    if s.known_at(at)? is .Some(known) { return known.whole_skin_at(at, up)? }
     let face = s.skin_face(at)?
     let .Some(axis) = s.skin_axis(face, up) else { fail .CannotClose }
     let (whole, faces) = TurnedShape.at(s, face, axis, at, up)?

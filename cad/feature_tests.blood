@@ -90,6 +90,57 @@ test "holes with plain, stepped and cone mouths" {
     assert declined(try drill(plate, .{ at: ORIGIN, radius: 2.0, mouth: .Counterbore { radius: 1.0, depth: 1.0 } })) == .Some(.BadSize)
 }
 
+test "a sketch lies on a face that is flat, and never on a facet" {
+    // the end of a rod that leans is lower than its side, and the hub on a ball is the only flat face there
+    let square = Profile.new(Loop.rectangle(4.0, 2.0)?)?
+    let rod = cylinder(15.0, 40.0)?.moved(Affine.turn_y(80.0))?
+    let ball = cut(sphere(10.0)?, box(20.0, 20.0, 20.0, .Center(v3(16.0, 0.0, 0.0)))?)?
+    for (s, way) in [(rod, v3(0.984807753, 0.0, 0.173648178)), (ball, v3(1.0, 0.0, 0.0))] {
+        for part in [s.clone(), read_back(s)?] {
+            assert part.sketch_plane()?.normal().vector().minus(way).len() < 1e-5
+            assert near(boss(part, square, 3.0)?.volume() - part.volume(), 24.0, 1e-3)
+        }
+    }
+    // the floor of a hole near the upper rim of a leaning face lies higher than the middle of the face
+    let leans = cylinder(30.0, 40.0)?.moved(Affine.turn_y(30.0))?
+    let up = v3(0.5, 0.0, 0.866025404)
+    let bored = drill(leans, .{ at: up.times(40.0).minus(v3(0.866025404 * 25.0, 0.0, -12.5)), axis: Direction.new(up.times(-1.0))?, radius: 1.5, depth: .Some(5.0) })?
+    for part in [bored.clone(), read_back(bored)?] {
+        let on = part.sketch_plane()?
+        assert on.normal().vector().minus(up).len() < 1e-4 && near(on.origin().dot(up), 40.0, 1e-4)
+    }
+    // both ends of a level rod are as high, and so are both sides of a roof. A ball has no flat face
+    let level = cylinder(15.0, 40.0, .{ axis: X_AXIS })?
+    let roof = extrude(Profile.new(Loop.polygon([v2(-10.0, 0.0), v2(10.0, 0.0), v2(0.0, 8.0)])?)?, 30.0)?.moved(Affine.turn_x(90.0))?
+    for s in [level, roof, sphere(10.0)?] {
+        for part in [s.clone(), read_back(s)?] {
+            assert declined(try part.sketch_plane()) == .Some(.NotFlat)
+            assert declined(try pocket(part, square, 2.0)) == .Some(.NotFlat)
+        }
+    }
+    // a turned curve that is flat all the way counts
+    let side = Path.start(v2(0.0, 0.0))?
+    side.line_to(v2(10.0, 0.0))?
+    side.line_to(v2(10.0, 10.0))?
+    side.cubic_to(v2(7.0, 10.0), v2(3.0, 10.0), v2(0.0, 10.0))?
+    assert boss(revolve(Profile.new(side.close()?)?)?, Profile.new(Loop.circle(2.0)?)?, 1.0)?.bounds().high.z == 11.0
+    // a dome so low that all corners of its net lie in one plane is still round
+    let low = Path.start(v2(0.0, 0.0))?
+    low.line_to(v2(10.0, 0.0))?
+    low.line_to(v2(10.0, 10.0))?
+    low.cubic_to(v2(20.0 / 3.0, 10.01), v2(10.0 / 3.0, 10.01), v2(0.0, 10.0))?
+    // so its underside is the only flat face
+    assert revolve(Profile.new(low.close()?)?)?.sketch_plane()?.origin().z == 0.0
+    // a face that is as high as the second highest, but not as the highest, does not matter, in any order
+    let steps = [box(9.0, 9.0, 10.0)?, box(9.0, 9.0, 10.00009, .Corner(v3(20.0, 0.0, 0.0)))?, box(9.0, 9.0, 10.00018, .Corner(v3(40.0, 0.0, 0.0)))?]
+    for order in [(0u64, 1u64, 2u64), (2, 1, 0), (1, 2, 0)] {
+        assert join_all([steps[order.0].clone(), steps[order.1].clone(), steps[order.2].clone()])?.sketch_plane()?.origin().z == 10.00018
+    }
+    // two posts of one height share their plane
+    let posts = union(box(5.0, 5.0, 9.0)?, box(5.0, 5.0, 9.0, .Corner(v3(20.0, 0.0, 0.0)))?)?
+    assert posts.sketch_plane()?.origin().z == 9.0
+}
+
 test "pockets and bosses sit on the middle of a face" {
     let block = box(20.0, 10.0, 5.0)?
     let square = Profile.new(Loop.rectangle(4.0, 2.0)?)?

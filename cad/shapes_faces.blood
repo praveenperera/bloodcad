@@ -1,0 +1,211 @@
+namespace cad
+
+/// Triangles that no one recorded a surface for, and the surface that they show
+struct ShapeFace { triangles: Vec<u64>, surface: Surface }
+
+/// Every face that the unknown triangles of a solid form: the round ones that are sure, the flat ones, and as
+/// `Unknown` those that curve in a way that nobody can name
+fn Solid.surfaces_shown(s: Solid, noise: f64) -> Vec<ShapeFace> {
+    let out: Vec<ShapeFace> = []
+    let open: Vec<bool> = [s.is_unknown(t) for t in 0..s.triangle_count()]
+    for f in s.shapes_in(noise) {
+        if f.sureness != Sureness.Sure { continue }
+        for t in f.triangles { open[t] = false }
+        out.push(ShapeFace { triangles: f.triangles.clone(), surface: f.surface })
+    }
+    let net = s.shape_net(noise, 2.5 * noise)
+    s.take_crests(net, mut out, mut open)
+    // on a rough file a patch can hold triangles of a known face too
+    let free: Vec<bool> = [p.triangles.any({ t => open[t] }) for p in net.patches]
+    // the largest flat face gives its plane to the others that lie in it
+    let order: Vec<(f64, u64)> = [(-net.patches[i].area, i) for i in 0..net.patches.len() if free[i]]
+    order.sort_by { a, b => by_key(a, b) }
+    let curved = s.curved_groups(net, free)
+    let members: Vec<Vec<u64>> = Vec.from_fn<Vec<u64>>(net.patches.len()) { _ => [] }
+    for i in 0..net.patches.len() { if curved[i] != net.patches.len() { members[curved[i]].push(i) } }
+    let planes: Vec<Surface> = [x for x in s.faces.surfaces if x is .Flat { .. }]
+    if planes.len() > PLANES_MOST { planes.truncate(PLANES_MOST) }
+    for (_, i) in order {
+        if curved[i] != i && curved[i] != net.patches.len() { continue }
+        if curved[i] == i {
+            out.push(ShapeFace { triangles: net.triangles_in(members[i], open), surface: s.unknown_like(net.patches[i].triangles) })
+            continue
+        }
+        out.push(ShapeFace { triangles: net.triangles_in([i], open), surface: net.plane_of(s.points, i, mut planes) })
+    }
+    out
+}
+
+/// Gives a ring the flat strip that runs all around on its top or bottom, where one of its facets happens to lie level
+///
+/// Such a strip is one patch with many corners, which looks like a drawn face to the search. The lid that a round runs into
+/// and a wide cut are drawn faces
+fn Solid.take_crests(s: Solid, net: ShapeNet, mut out: Vec<ShapeFace>, mut open: Vec<bool>) {
+    let none = out.len()
+    let owner: Vec<u64> = Vec.filled(open.len(), none)
+    for i in 0..none { if out[i].surface is .Torus { .. } { for t in out[i].triangles { owner[t] = i } } }
+    for p in net.patches {
+        if p.points.len() <= FACET_CORNERS || !p.triangles.all({ t => open[t] }) { continue }
+        let own: Set<u64> = Set.new()
+        for t in p.triangles { own.insert(t) }
+        let ring = none
+        let whole = true
+        let turn = std.f64.INFINITY
+        for t in p.triangles { for h in (3 * t)..(3 * t + 3) {
+            let other = s.pair[h] / 3
+            if own.contains(other) { continue }
+            let i = owner[other]
+            if i == none || ring != none && !out[i].surface.is_flush_with(out[ring].surface) || angle_between(s.normal(other), p.normal) > net.turn { whole = false; break }
+            ring = i
+            turn = turn.min(angle_between(s.normal(other), p.normal))
+        } }
+        if !whole || ring == none { continue }
+        let .Torus { axis, ring_radius, tube_radius, .. } = out[ring].surface else { continue }
+        let sides = [(axis.view(s.points[v]).out - ring_radius) / tube_radius for v in p.points]
+        // a facet turns as much to the next ones as it is wide, and a cut is wider
+        let (inner, outer) = (0.0f64, 0.0f64)
+        for x in sides { inner = inner.max(-x); outer = outer.max(x) }
+        if inner.min(outer) < 0.25 * turn || inner.max(outer) > 0.75 * turn { continue }
+        if p.points.any({ v => out[ring].surface.round_gap(s.points[v]).0.abs() > SHAPE_SLACK * net.noise }) { continue }
+        for t in p.triangles { open[t] = false; out[ring].triangles.push(t) }
+        out[ring].triangles.sort()
+    }
+}
+
+/// The pieces of some triangles that hang together, in the order of their first triangle
+fn Solid.pieces_of(s: Solid, triangles: [u64]) -> Vec<Vec<u64>> {
+    let left: Set<u64> = Set.new()
+    for t in triangles { left.insert(t) }
+    let out: Vec<Vec<u64>> = []
+    for seed in triangles {
+        if !left.remove(seed) { continue }
+        let piece: Vec<u64> = [seed]
+        let next: u64 = 0
+        while next < piece.len() {
+            let t = piece[next]
+            next += 1
+            for h in (3 * t)..(3 * t + 3) { if left.remove(s.pair[h] / 3) { piece.push(s.pair[h] / 3) } }
+        }
+        piece.sort()
+        out.push(piece)
+    }
+    out
+}
+
+/// The `open` triangles of some patches, in rising order
+fn ShapeNet.triangles_in(net: ShapeNet, members: [u64], open: [bool]) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for i in members { for t in net.patches[i].triangles { if open[t] { out.push(t) } } }
+    out.sort()
+    out
+}
+
+/// How far neighbors turn inside of one face that nobody recorded, in degrees
+fn Solid.unknown_turn(s: Solid, triangles: [u64]) -> f64 { if s.unknown_like(triangles) is .Unknown { degrees, .. } { degrees } else { 0.0 } }
+
+/// What is known about the file of some triangles that nobody recorded, for a face that they make
+fn Solid.unknown_like(s: Solid, triangles: [u64]) -> Surface {
+    for t in triangles { if s.faces.surfaces[s.faces.of[t].index] is .Unknown { degrees, within, .. } { return .Unknown { degrees, within, flat: false } } }
+    .Free
+}
+
+/// Fewer facets in a row than this are flat faces, and more of them are a curve
+const CURVED_LEAST: u64 = 4
+/// Facets that are narrower, or lie nearer to the plane of another one, than this many times the rounding of the file do not count
+const FACET_LEAST: f64 = 20.0
+
+/// Free patches side by side that rounding alone can have tilted against the first one, which is the largest. It can break a
+/// flat side into several, and a very fine curve has many facets in each of its steps
+fn ShapeNet.flat_parts(net: ShapeNet, points: [V3], free: [bool]) -> Vec<Vec<u64>> {
+    let beside: Vec<Vec<u64>> = Vec.from_fn<Vec<u64>>(net.patches.len()) { _ => [] }
+    for b in net.bends {
+        if !free[b.a] || !free[b.b] { continue }
+        beside[b.a].push(b.b)
+        beside[b.b].push(b.a)
+    }
+    let order: Vec<(f64, u64)> = [(-net.patches[i].area, i) for i in 0..net.patches.len() if free[i]]
+    order.sort_by { a, b => by_key(a, b) }
+    let left = free.to_vec()
+    let out: Vec<Vec<u64>> = []
+    for (_, seed) in order {
+        if !left[seed] { continue }
+        left[seed] = false
+        let (part, next): (Vec<u64>, u64) = ([seed], 0)
+        let p = net.patches[seed]
+        while next < part.len() {
+            for i in beside[part[next]] {
+                // a facet of a curve leans more than its own rounding tells
+                if !left[i] || angle_between(net.patches[i].normal, p.normal) * net.patches[i].thickness() > ROUNDING_TILT * net.noise { continue }
+                if net.patches[i].points.any({ v => points[v].minus(p.middle).dot(p.normal).abs() > FACET_LEAST * net.noise }) { continue }
+                left[i] = false
+                part.push(i)
+            }
+            next += 1
+        }
+        out.push(part)
+    }
+    out
+}
+
+/// Rounding at both sides of a facet moves one side against the other by at most this many times the rounding of a point, with
+/// some room
+const ROUNDING_TILT: f64 = 4.0
+
+/// How wide a long patch is
+fn ShapePatch.thickness(p: ShapePatch) -> f64 { p.area / p.box.size().len().max(1e-12) }
+
+/// The group of each free patch that is a facet of an unknown curve, named by its largest patch. Others have the number of
+/// patches
+fn Solid.curved_groups(s: Solid, net: ShapeNet, free: [bool]) -> Vec<u64> {
+    let none = net.patches.len()
+    let parent: Vec<u64> = Vec.from_fn<u64>(none) { i => i }
+    // how many steps of a curve each group has
+    let size: Vec<u64> = Vec.filled(none, 0u64)
+    // a piece of a broken side is as broad as the side
+    let first: Vec<u64> = parent.clone()
+    for part in net.flat_parts(s.points, free) {
+        let area: f64 = 0.0
+        for i in part { parent[i] = part[0]; first[i] = part[0]; area += net.patches[i].area }
+        // rounding turns a sliver any way, so slivers beside a flat side make no curve of it
+        if area >= FACET_LEAST * net.noise * net.patches[part[0]].box.size().len() { size[part[0]] = 1 }
+    }
+    for b in net.bends {
+        if !free[b.a] || !free[b.b] { continue }
+        // a turn of exactly the limit comes out a little more after rounding in a file
+        let most = s.unknown_turn(net.patches[b.a].triangles).min(s.unknown_turn(net.patches[b.b].triangles)) + 0.01
+        if b.turn * 180.0 / std.f64.PI > most { continue }
+        let (one, two) = (net.breadth(s.points, first[b.a], b), net.breadth(s.points, first[b.b], b))
+        if one.max(two) > BAND_SPREAD * one.min(two) { continue }
+        let (x, y) = (root_of(parent, b.a), root_of(parent, b.b))
+        if x == y { continue }
+        // the larger group keeps its name, so that the paths to it stay short
+        let (up, down) = if size[x] >= size[y] { (x, y) } else { (y, x) }
+        parent[down] = up
+        size[up] += size[down]
+    }
+    let best: Vec<u64> = Vec.filled(none, none)
+    for i in 0..none {
+        if !free[i] { continue }
+        let r = root_of(parent, i)
+        if size[r] >= CURVED_LEAST && (best[r] == none || net.patches[i].area > net.patches[best[r]].area) { best[r] = i }
+    }
+    [if free[i] { best[root_of(parent, i)] } else { none } for i in 0..none]
+}
+
+/// More planes than this are not searched for one that fits
+const PLANES_MOST: u64 = 400
+
+/// The plane of a patch, or an earlier one that it lies in
+fn ShapeNet.plane_of(net: ShapeNet, points: [V3], i: u64, mut planes: Vec<Surface>) -> Surface {
+    let p = net.patches[i]
+    let places = [points[v] for v in p.points]
+    for old in planes {
+        let .Flat { through, outward } = old else { continue }
+        if outward.v.dot(p.normal) < 0.99 { continue }
+        if !places.any({ x => x.minus(through).dot(outward.v).abs() > SHAPE_SLACK * net.noise }) { return old }
+    }
+    let raw = Surface.Flat { through: p.middle, outward: Direction { v: p.normal } }
+    let found = raw.snapped(SnapProof.of(places, raw, net.noise))
+    if planes.len() < PLANES_MOST { planes.push(found) }
+    found
+}

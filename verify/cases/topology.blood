@@ -12,6 +12,7 @@ fn topology() -> Report {
     r.case("neighbors", try neighbors())
     r.case("edge-curves", try edge_curves())
     r.case("face-queries", try face_queries())
+    r.case("faces-of-a-file", try faces_of_a_file())
     r.case("profile-of-a-face", try profile_of_a_face())
     r.case("curvature", try curvature())
     r.case("mass-properties", try mass_properties())
@@ -209,6 +210,31 @@ fn face_queries() -> Found fails { Refused } {
         .value("outer-length", .Length(need(try t.outer_outline_of(up))?.length()))
         .value("all-walks", many(every(need(try t.outlines_of(up))?)))
         .value("inner-walks", many(every(need(try t.holes_of(up))?)))
+}
+
+/// A plate with a countersunk hole, a dome and a ring groove, read back from the triangles of an STL file
+fn faces_of_a_file() -> Found fails { Refused } {
+    let at = cad.v3(-8.0, 0.0, 5.0)
+    let part = need(try cad.union(plate()?, need(try cad.sphere(4.0, .{ at }))?))?
+    part = need(try cad.cut(part, need(try cad.cone(2.0, 6.0, 4.0, .{ at: cad.v3(5.0, 0.0, 1.0) }))?))?
+    part = need(try cad.cut(part, need(try cad.torus(6.0, 0.5, .{ at }))?))?
+    let bytes = need(try part.to_stl())?
+    let mesh = need(try cad.read_stl(bytes))?
+    let t = looked(need(try mesh.to_solid())?)?
+    let find = cad.face_finder()
+    let dome = match need(try t.find_face(find.clone().sphere()))?.surface() { .Sphere { radius, .. } => radius, _ => fail Refused { reason: "no ball" } }
+    let groove = match need(try t.find_face(find.clone().round().not(find.clone().sphere().or(find.clone().cylinder()).or(find.clone().cone()))))?.surface() {
+        .Torus { axis, .. } => axis.through, _ => fail Refused { reason: "no ring" },
+    }
+    let lean = match need(try t.find_face(find.clone().cone()))?.surface() { .Cone { axis, .. } => axis, _ => fail Refused { reason: "no cone" } }
+    let wall = match need(try t.find_face(find.clone().cylinder()))?.surface() { .Cylinder { radius, .. } => radius, _ => fail Refused { reason: "no cylinder" } }
+    Found.new()
+        .value("flat", many(faces_by(t, find.clone().flat())?))
+        .value("all", many(faces_by(t, find.clone())?))
+        .value("dome", .Distance(dome))
+        .value("wall", .Distance(wall))
+        .value("ring-axis", spot(cad.v3(groove.x, groove.y, 0.0)))
+        .value("cone-axis", spot(cad.v3(lean.through.x, lean.through.y, lean.direction.vector().z.abs())))
 }
 
 /// The top of the plate pulled up again, once with its hole and once without

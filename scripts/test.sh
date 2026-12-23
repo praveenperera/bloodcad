@@ -58,6 +58,8 @@ ladder() { $node verify/ladder/test.ts; }
 ladder_lines() { $node verify/ladder/lines.ts; }
 ladder_program() { blood build ladder.main --release -o build/ladder; }
 ladder_models() { ./scripts/test-models.sh; }
+read_back_program() { blood build read_back.main --release -o build/read-back; }
+read_back() { ./scripts/test-read-back.sh; }
 
 case "${1:-all}" in
   all) library=1 programs=1 ladder=1 tests=all ;;
@@ -86,13 +88,13 @@ if [ "$programs" ]; then
   expect build_cases programs print_programs view_programs package_outside print_files pictures kit_starter agents_guide quick_guide own_project
   expect guide_examples bassinet_160 bassinet_170 bassinet_revisions bassinet_brepjs types cases_mechanisms cases_others ledger faults
 fi
-if [ "$ladder" ]; then expect ladder_program ladder_types ladder ladder_lines ladder_models; fi
+if [ "$ladder" ]; then expect ladder_program read_back_program ladder_types ladder ladder_lines ladder_models read_back; fi
 
 # commands on one workspace cancel each other, so these take turns
 if [ "$library" ]; then run compiler trait_names quick_page; fi
 if [ "$programs" ]; then run build_cases programs print_programs view_programs; fi
 if [ "$programs$ladder" ]; then run check_program; fi
-if [ "$ladder" ]; then run ladder_program; fi
+if [ "$ladder" ]; then run ladder_program read_back_program; fi
 # only checks without the compiler run beside the tests, and at most four of them, because other
 # work may share the machine
 if [ "$library" ]; then run units markers guide_command shown_types passed_errors clean_marks joint_examples & elif [ "$tests" ]; then run units; fi
@@ -104,8 +106,8 @@ if [ "$programs" ]; then
 fi
 wait
 if [ "$programs" ]; then run bassinet_revisions; fi
-# each of the last three starts several programs of its own, so they run by themselves
-if [ "$ladder" ]; then run ladder_types ladder ladder_lines ladder_models; fi
+# each of the last four starts several programs of its own, so they run by themselves
+if [ "$ladder" ]; then run ladder_types ladder ladder_lines ladder_models read_back; fi
 
 failed=
 for check in $all; do

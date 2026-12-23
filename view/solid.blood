@@ -1,5 +1,13 @@
 namespace view
 
+/// The features that `cad` finds in an STL file, with their places. `None` if they cannot be told
+fn features_in(bytes: [u8]) -> Option<Vec<(Point, str)>> {
+    (try {
+        let found = cad.read_stl(bytes)?.to_solid()?.topology()?.features()
+        [(at(f.at().x, f.at().y, f.at().z), f.in_words()) for f in found]
+    }).ok()
+}
+
 /// The surface of a solid from `cad`. This file is the only one that knows `cad`
 pub fn Mesh.from_solid(s: cad.Solid) -> Mesh fails { MeshError } {
     let points = [at(p.x, p.y, p.z) for p in s.points()]

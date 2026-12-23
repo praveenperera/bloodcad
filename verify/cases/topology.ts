@@ -1,5 +1,5 @@
 import {
-  adjacentFaces, box, checkAllInterferences, checkInterference, classifyPointOnFace, clone, colorFaces, colorShape, compound, cornerFinder, createDistanceQuery, curveAxis, curveEndPoint, curveIsClosed, curveLength, curvePointAt, curveStartPoint, curveTangentAt, cut, cylinder, describe, draw, drawingToSketchOnPlane, edgeFinder, edgesOfFace, extrude, faceAxis, faceCenter, faceFinder, facesOfEdge, facesOfVertex, findFacesByTag, flipOrientation, fuse, getBounds, getEdges, getFaceColor, getFaces, getOrientation, getShapeColor, getShells, getSolids, getSurfaceType, getTagMetadata, getVertices, innerWires, intersect, isSameShape, isValid, measureArea, measureCurvatureAt, measureDistance, measureDistanceProps, measureLength, measureLinearProps, measureSurfaceProps, measureVolume, measureVolumeProps, normalAt, outerWire, polygon, principalBoundingBox, projectPointOnFace, removeHolesFromFace, rotate, setTagMetadata, sharedEdges, simplify, sketchExtrude, solidFromShell, sphere, tagFaces, translate, unwrap, uvCoordinates, vertex, vertexFinder, vertexPosition, verticesOfEdge, verticesOfFace, wireFinder, wiresOfFace, type Vec3,
+  adjacentFaces, box, checkAllInterferences, checkInterference, classifyPointOnFace, clone, colorFaces, colorShape, compound, cone, cornerFinder, createDistanceQuery, curveAxis, curveEndPoint, curveIsClosed, curveLength, curvePointAt, curveStartPoint, curveTangentAt, cut, cylinder, describe, draw, drawingToSketchOnPlane, edgeFinder, edgesOfFace, extrude, faceAxis, faceCenter, faceFinder, facesOfEdge, facesOfVertex, findFacesByTag, flipOrientation, fuse, getBounds, getEdges, getFaceColor, getFaces, getOrientation, getShapeColor, getShells, getSolids, getSurfaceType, getTagMetadata, getVertices, innerWires, intersect, isSameShape, isValid, measureArea, measureCurvatureAt, measureDistance, measureDistanceProps, measureLength, measureLinearProps, measureSurfaceProps, measureVolume, measureVolumeProps, normalAt, outerWire, polygon, principalBoundingBox, projectPointOnFace, removeHolesFromFace, rotate, setTagMetadata, sharedEdges, simplify, sketchExtrude, solidFromShell, sphere, tagFaces, torus, translate, unwrap, uvCoordinates, vertex, vertexFinder, vertexPosition, verticesOfEdge, verticesOfFace, wireFinder, wiresOfFace, type Vec3,
 } from "brepjs/quick";
 import { assignRoles, createDerivedFaceRef, createEdgeRef, createRef, cutWithEvolution, filletWithEvolution, resolveDerivedFaceRef, resolveEdgeRef, resolveRef, updateRoles } from "brepjs";
 import { builds, refuses, refusesAlone, type Cases } from "../harness.ts";
@@ -143,6 +143,22 @@ export default {
       },
     };
   }, facets),
+  "faces-of-a-file": builds(() => {
+    const at: Vec3 = [-8, 0, 5];
+    let part = unwrap(fuse(plate(), sphere(4, { at })));
+    part = unwrap(cut(part, cone(2, 6, 4, { at: [5, 0, 1] })));
+    part = unwrap(cut(part, torus(6, 0.5, { at })));
+    const kind = (name: string) => getFaces(part).filter((f) => unwrap(getSurfaceType(f)) === name);
+    const ring = faceAxis(one(kind("TORUS")))!, lean = faceAxis(one(kind("CONE")))!, dome = one(kind("SPHERE")), wall = one(kind("CYLINDRE"));
+    const bend = (face: any, p: Vec3) => Math.abs(1 / unwrap(measureCurvatureAt(face, ...uvCoordinates(face, p))).mean);
+    return {
+      values: {
+        "flat": count(kind("PLANE").length), "all": count(getFaces(part).length),
+        "dome": distance(bend(dome, [-8, 2.4, 8.2])), "wall": distance(bend(wall, [2, 0, 0]) / 2),
+        "ring-axis": point([ring.origin[0], ring.origin[1], 0]), "cone-axis": point([lean.origin[0], lean.origin[1], Math.abs(lean.direction[2])]),
+      },
+    };
+  }),
   "profile-of-a-face": builds(() => {
     const up = topOf(plate());
     return { parts: { "with-hole": unwrap(extrude(up, 2)), "filled": unwrap(extrude(removeHolesFromFace(up) as any, 2)) } };

@@ -22,7 +22,8 @@ namespace cad
     BadEdge
     /// A place where several edges or faces meet, so it does not choose one of them
     Unclear
-    /// The operation needs a flat face there
+    /// The operation needs a flat face there. A facet of a round side is none, and without a chosen face one flat face has to be
+    /// the highest
     NotFlat
     /// The operation needs a shape without hollows or dents
     NotConvex

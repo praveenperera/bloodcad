@@ -55,8 +55,8 @@ fn upright(x: f64, y: f64) -> Affine2 fails { DetailError } {
     Affine2 { x: v2(y / n, -x / n), y: v2(x / n, y / n), origin: v2(0.0, 0.0) }
 }
 
-/// The face at a place, which may lie up to 0.1 mm from it
-fn Solid.skin_face(s: Solid, at: V3) -> FaceNumber fails { DetailError } {
+/// The triangles at a place, which may lie up to 0.1 mm from them
+fn Solid.skin_triangles(s: Solid, at: V3) -> Vec<u64> fails { DetailError } {
     let nearest = std.f64.INFINITY
     let gaps: Vec<f64> = []
     for t in 0..s.triangle_count() {
@@ -65,9 +65,22 @@ fn Solid.skin_face(s: Solid, at: V3) -> FaceNumber fails { DetailError } {
         nearest = nearest.min(gap)
     }
     if !(nearest <= SKIN_PICK) { fail .NoFace }
+    [t for t in 0..gaps.len() if gaps[t] <= nearest + LEVEL]
+}
+
+/// The solid with the surfaces of its file found, if that tells what lies at a place
+fn Solid.known_at(s: Solid, at: V3) -> Option<Solid> fails { DetailError, ShapeError } {
+    let near = s.skin_triangles(at)?
+    if !near.any({ t => s.is_unknown(t) }) { return .None }
+    let known = s.with_surfaces_found()?
+    // what stays unknown has no skin, and a second search would find no more
+    if near.any({ t => known.is_unknown(t) }) { .None } else { .Some(known) }
+}
+
+/// The face at a place, which may lie up to 0.1 mm from it
+fn Solid.skin_face(s: Solid, at: V3) -> FaceNumber fails { DetailError } {
     let found: Option<FaceNumber> = .None
-    for t in 0..gaps.len() {
-        if gaps[t] > nearest + LEVEL { continue }
+    for t in s.skin_triangles(at)? {
         // flat faces that go on in one plane are as good as one
         if found is .Some(f) && f != s.faces.of[t] && !s.goes_on(f, t) { fail .NoFace }
         if found is .None { found = .Some(s.faces.of[t]) }
@@ -80,8 +93,10 @@ fn Solid.skin_face(s: Solid, at: V3) -> FaceNumber fails { DetailError } {
 ///
 /// `at` may lie up to 0.1 mm from the surface. `up` is the direction on the surface where the y axis of
 /// the drawing points, or as near to it as the surface allows. Works on flat, cylindrical, conical and
-/// spherical faces and on all others that `revolve` makes, outside of a part and in a hole. The skin fits the part and all parts made from it
+/// spherical faces and on all others that `revolve` makes, outside of a part and in a hole. On a part from a file it looks for
+/// the surface first, as `with_surfaces_found` does. The skin fits the part and all parts made from it
 pub fn Solid.skin_at(s: Solid, at: V3, up: Direction) -> Skin fails { DetailError, ShapeError } {
+    if s.known_at(at)? is .Some(known) { return known.skin_at(at, up)? }
     let face = s.skin_face(at)?
     let base = s.skin_base(face, at, up)?
     let wide = s.wide_skin(face, at, up)

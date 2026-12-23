@@ -151,14 +151,9 @@ fn fish_jar() -> Vec<Piece> needs { std.sys.Fs } fails { std.sys.IoError, cad.Sh
 /// `tube-holder`: a clamp for a level tube on a leaning face that is found in a file
 fn tube_holder() -> Vec<Piece> needs { std.sys.Fs } fails { std.sys.IoError, cad.ShapeError, cad.JointError, cad.DrawingError, cad.FeatureError, cad.ImportError, cad.InspectError } {
     let machine = cad.read_stl(std.sys.Fs.read("verify/ladder/given/machine.stl")?)?.to_solid()?
-    // the natural call is `machine.sketch_plane()`, the flat face with the highest middle, but it takes one facet of the
-    // round side. So the only large leaning flat face is searched
+    // the leaning face is the flat one with the highest middle
     let shapes = machine.topology()?
-    let leaning = shapes.find_faces_where(cad.face_finder().flat(), { f =>
-        let up = if f.outward() is .Some(way) { way.vector().z } else { 0.0 }
-        f.area() > 1000.0 && up > 0.1 && up < 0.99
-    })?.one()?
-    let top = machine.sketch_plane(.Some(leaning.chosen()))?
+    let top = machine.sketch_plane()?
     // the recess in its middle and the screw holes are cylinders along its axis
     let holes: Vec<cad.V2> = []
     let middle: Option<cad.V2> = .None

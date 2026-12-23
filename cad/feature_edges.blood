@@ -1,0 +1,290 @@
+namespace cad
+
+/// The radius of a rounded edge that a face can be part of, and whether it fills a corner
+fn Surface.edge_radius(s: Surface) -> Option<(f64, bool)> {
+    match s {
+        .Cylinder { radius, hollow, .. } | .Sphere { radius, hollow, .. } => .Some((radius, hollow))
+        .Torus { tube_radius, hollow, .. } => .Some((tube_radius, hollow))
+        .Flat { .. } | .Cone { .. } | .Turned { .. } | .Free | .Unknown { .. } => .None
+    }
+}
+
+/// The way from the middle of a rounded edge to a point on it, seen along the edge
+fn Surface.edge_way(s: Surface, p: V3) -> Option<V3> {
+    match s {
+        .Cylinder { axis, .. } => .Some(axis.view(p).way)
+        .Torus { axis, ring_radius, .. } => {
+            let at = axis.view(p)
+            .Some(v3(at.out - ring_radius, at.along, 0.0).unit())
+        }
+        _ => .None
+    }
+}
+
+/// The angle across a rounded edge, in degrees
+fn Topology.edge_cover(t: Topology, f: u64) -> f64 {
+    match t.faces[f].surface {
+        .Cylinder { axis, .. } => t.covered_around([f], axis)
+        .Torus { axis, ring_radius, .. } => t.covered_across(f, axis, ring_radius)
+        _ => 360.0
+    }
+}
+
+/// The way to the middle of a rounded edge, seen along the edge
+fn Topology.edge_middle(t: Topology, f: u64) -> V3 {
+    let sum = ORIGIN
+    for k in t.faces[f].triangles {
+        let at = t.solid.corner(3 * k).plus(t.solid.corner(3 * k + 1)).plus(t.solid.corner(3 * k + 2)).times(1.0 / 3.0)
+        if t.faces[f].surface.edge_way(at) is .Some(w) { sum = sum.plus(w.times(t.solid.normal(k).len())) }
+    }
+    sum.unit()
+}
+
+/// The angle between the two places where a face runs smoothly into others, in degrees
+///
+/// 0 when nobody knows the surface of any neighbor. An arc between two free curves, as at the root of a gear tooth, is a
+/// part of that curve and no rounded edge. The same holds between two arcs that bend the other way
+fn FeatureSearch.edge_sides(s: FeatureSearch, t: Topology, f: u64) -> f64 {
+    let surface = t.faces[f].surface
+    let ways: Vec<V3> = []
+    let (known, bent) = (false, 0u64)
+    for r in s.rims.of[f] {
+        if !r.smooth { continue }
+        let path = t.edges[r.edge].path
+        // an end of a cylinder goes around it, and is no side
+        if surface is .Cylinder { axis, .. } {
+            if !(t.edges[r.edge].kind is .Straight(along)) || along.v.dot(axis.direction.v).abs() < 0.99 { continue }
+        }
+        if surface.edge_way(path[path.len() / 2]) is .Some(w) { ways.push(w) }
+        if !(t.faces[r.other].surface is .Free | .Unknown { .. }) { known = true }
+        if t.faces[r.other].surface is .Cylinder { hollow, radius, .. } && surface is .Cylinder { hollow: own, radius: size, .. } && hollow != own && radius < size { bent += 1 }
+    }
+    let most: f64 = 0.0
+    for i in 0..ways.len() { for k in i + 1..ways.len() { most = most.max(angle_between(ways[i], ways[k])) } }
+    if known && bent < 2 { most * 180.0 / std.f64.PI } else { 0.0 }
+}
+
+fn FeatureSearch.add_rounds(mut s: FeatureSearch, t: Topology) {
+    let n = t.faces.len()
+    let fits: Vec<bool> = Vec.filled(n, false)
+    let cover: Vec<f64> = Vec.filled(n, 0.0)
+    for f in 0..n {
+        if s.owner[f].is_some() || t.faces[f].surface.edge_radius().is_none() || t.faces[f].surface is .Sphere { .. } { continue }
+        cover[f] = t.edge_cover(f)
+        // two faces that lie almost in line have no edge between them to round
+        fits[f] = cover[f] >= 8.0 && cover[f] <= FEATURE_WHOLE && s.edge_sides(t, f) >= 0.6 * cover[f]
+    }
+    let parent: Vec<u64> = Vec.from_fn<u64>(n) { i => i }
+    for f in 0..n { for r in s.rims.of[f] {
+        if !r.smooth || !fits[f] { continue }
+        let .Some((one, inner)) = t.faces[f].surface.edge_radius() else { continue }
+        let .Some((two, other)) = t.faces[r.other].surface.edge_radius() else { continue }
+        if inner != other || (one - two).abs() > 1e-3 + 1e-3 * one || s.owner[r.other].is_some() { continue }
+        // a corner between rounded edges is a piece of a ball
+        if !fits[r.other] && !(t.faces[r.other].surface is .Sphere { .. }) { continue }
+        parent[root_of(parent, r.other)] = root_of(parent, f)
+    } }
+    let chains: Map<u64, Vec<u64>> = Map.new()
+    let order: Vec<u64> = []
+    for f in 0..n {
+        let root = root_of(parent, f)
+        if !fits[f] && !(t.faces[f].surface is .Sphere { .. } && root != f) && !fits[root] { continue }
+        let chain = chains.lookup(root) ?? []
+        if chain.is_empty() { order.push(root) }
+        chain.push(f)
+        chains.insert(root, chain)
+    }
+    for root in order {
+        let chain = chains.lookup(root) ?? []
+        if !chain.any({ f => fits[f] }) { continue }
+        s.add_round(t, chain, cover)
+    }
+}
+
+fn FeatureSearch.add_round(mut s: FeatureSearch, t: Topology, chain: [u64], cover: [f64]) {
+    let length: f64 = 0.0
+    let best: Option<u64> = .None
+    for f in chain {
+        let .Some((radius, _)) = t.faces[f].surface.edge_radius() else { continue }
+        if cover[f] == 0.0 { continue }
+        length += t.faces[f].area / (radius * cover[f] * std.f64.PI / 180.0)
+        if best is .None || best is .Some(b) && t.faces[f].area > 1.001 * t.faces[b].area { best = .Some(f) }
+    }
+    let .Some(f) = best else { return }
+    let .Some((radius, inner)) = t.faces[f].surface.edge_radius() else { return }
+    let way = t.edge_middle(f)
+    let (at, axis): (V3, Option<Direction>) = match t.faces[f].surface {
+        .Cylinder { axis, .. } => {
+            let (low, high) = t.reach_along([f], axis)
+            (axis.through.plus(axis.direction.v.times((low + high) / 2.0)).plus(way.times(radius)), .Some(axis.direction.upward()))
+        }
+        .Torus { axis, ring_radius, .. } => {
+            let seen = axis.view(t.faces[f].center)
+            // the middle of a whole ring is on its axis, which leads nowhere
+            let out = if seen.out > 0.01 * ring_radius { seen.way } else { axis.direction.sides().0 }
+            (axis.through.plus(out.times(ring_radius + radius * way.x)).plus(axis.direction.v.times(radius * way.y)), .Some(axis.direction.upward()))
+        }
+        _ => (t.faces[f].center, .None)
+    }
+    s.add(FeatureFind { kind: .Round { radius, inner, length }, at, axis: if chain.len() == 1 { axis } else { .None }, faces: chain.to_vec() })
+}
+
+/// Both ends of the side of a cone: the radius and the place along its axis
+fn FeatureSearch.cone_ends(s: FeatureSearch, t: Topology, f: u64, axis: Axis) -> ((f64, f64), (f64, f64)) {
+    let (small, large) = ((std.f64.INFINITY, 0.0f64), (0.0f64, 0.0f64))
+    for r in s.rims.of[f] { for p in t.edges[r.edge].path {
+        let at = axis.view(p)
+        if at.out < small.0 { small = (at.out, at.along) }
+        if at.out > large.0 { large = (at.out, at.along) }
+    } }
+    // a whole cone has no rim at its tip
+    let tip = t.reach_along([f], axis).0
+    if tip < 1e-3 && small.1 > 1e-3 { small = (0.0, 0.0) }
+    (small, large)
+}
+
+/// A cone wider than this part of its radius is a shape of its own and no chamfer
+const CHAMFER_CONE: f64 = 0.35
+
+/// The width of a face that cuts an edge off, and whether it fills a corner
+///
+/// A wide cone is only one as the corner between two others, and then it is not `alone`
+@derive(Copy) struct CutStrip { width: f64, inner: bool, alone: bool }
+
+fn FeatureSearch.chamfer_of(s: FeatureSearch, t: Topology, f: u64) -> Option<CutStrip> {
+    // between two free curves it is a part of them, such as the tip of a gear tooth
+    let sharp = [r for r in s.rims.of[f] if !r.smooth && r.turn >= 10.0 && r.turn <= 80.0 && !(t.faces[r.other].surface is .Free | .Unknown { .. })]
+    match t.faces[f].surface {
+        .Cone { axis, .. } => {
+            let (small, large) = s.cone_ends(t, f, axis)
+            let (across, up) = (large.0 - small.0, large.1 - small.1)
+            let width = (across * across + up * up).sqrt()
+            let ends = (Option<bool>.None, Option<bool>.None)
+            for r in sharp {
+                let path = t.edges[r.edge].path
+                let out = axis.view(path[path.len() / 2]).out
+                if out - small.0 < 0.2 * across { ends.0 = .Some(r.convex) }
+                if large.0 - out < 0.2 * across { ends.1 = .Some(r.convex) }
+            }
+            let (.Some(one), .Some(two)) = ends else { return .None }
+            if one == two { .Some(CutStrip { width, inner: !one, alone: width <= CHAMFER_CONE * large.0 }) } else { .None }
+        }
+        .Flat { outward, .. } => {
+            let sides = [r for r in sharp if t.edges[r.edge].kind is .Straight(_)]
+            sides.sort_by { a, b => by_key((-t.edges[a.edge].length, a.edge), (-t.edges[b.edge].length, b.edge)) }
+            if sides.len() < 2 { return .None }
+            let (a, b) = (sides[0], sides[1])
+            let .Straight(along) = t.edges[a.edge].kind else { return .None }
+            let .Straight(other) = t.edges[b.edge].kind else { return .None }
+            if a.convex != b.convex || a.other == b.other || along.v.dot(other.v).abs() < 0.9999 || a.turn + b.turn > 130.0 { return .None }
+            let across = outward.v.cross(along.v).unit()
+            let width = t.edges[b.edge].path[0].minus(t.edges[a.edge].path[0]).dot(across).abs()
+            // a side of a prism is as wide as its neighbors, and a chamfer is a small cut between large faces
+            if width < 1e-3 || width > t.edges[a.edge].length || t.faces[f].area > 1.5 * width * t.edges[a.edge].length { return .None }
+            for r in [a, b] {
+                let .Flat { outward: theirs, .. } = t.faces[r.other].surface else { continue }
+                let (low, high) = t.reach_along([r.other], Axis { through: t.edges[r.edge].path[0], direction: Direction { v: theirs.v.cross(along.v).unit() } })
+                if high - low < 1.5 * width { return .None }
+            }
+            .Some(CutStrip { width, inner: !a.convex, alone: true })
+        }
+        _ => .None
+    }
+}
+
+fn FeatureSearch.add_chamfers(mut s: FeatureSearch, t: Topology) {
+    let n = t.faces.len()
+    let cuts: Vec<Option<CutStrip>> = [if s.owner[f].is_some() { Option<CutStrip>.None } else { s.chamfer_of(t, f) } for f in 0..n]
+    let seen: Vec<bool> = Vec.filled(n, false)
+    for f in 0..n {
+        let .Some(CutStrip { width, inner, alone }) = cuts[f] else { continue }
+        if seen[f] || !alone { continue }
+        seen[f] = true
+        // around a rounded corner the flat pieces go on in a cone
+        let chain: Vec<u64> = [f]
+        let next: u64 = 0
+        while next < chain.len() {
+            for r in s.rims.of[chain[next]] {
+                let .Some(theirs) = cuts[r.other] else { continue }
+                if !r.smooth || seen[r.other] || theirs.inner != inner || (theirs.width - width).abs() > 1e-3 + 0.01 * width { continue }
+                seen[r.other] = true
+                chain.push(r.other)
+            }
+            next += 1
+        }
+        let (length, best): (f64, u64) = (0.0, f)
+        for c in chain {
+            length += t.faces[c].area / width
+            if t.faces[c].area > 1.001 * t.faces[best].area { best = c }
+        }
+        let (at, axis): (V3, Option<Direction>) = match t.faces[best].surface {
+            .Cone { axis, .. } => {
+                let (small, large) = s.cone_ends(t, best, axis)
+                let seen = axis.view(t.faces[best].center)
+                let out = if seen.out > 0.01 * large.0 { seen.way } else { axis.direction.sides().0 }
+                (axis.through.plus(axis.direction.v.times((small.1 + large.1) / 2.0)).plus(out.times((small.0 + large.0) / 2.0)), .Some(axis.direction.upward()))
+            }
+            _ => {
+                let along: Option<Direction> = .None
+                let most: f64 = 0.0
+                for r in s.rims.of[best] {
+                    if t.edges[r.edge].kind is .Straight(d) && t.edges[r.edge].length > most {
+                        most = t.edges[r.edge].length
+                        along = .Some(d.upward())
+                    }
+                }
+                (t.faces[best].center, along)
+            }
+        }
+        s.add(FeatureFind { kind: .Chamfer { width, inner, length }, at, axis: if chain.len() == 1 { axis } else { .None }, faces: chain })
+    }
+}
+
+fn FeatureSearch.add_cones(mut s: FeatureSearch, t: Topology) {
+    for f in t.faces {
+        let .Cone { axis, hollow, .. } = f.surface else { continue }
+        if s.owner[f.id].is_some() { continue }
+        let (small, large) = s.cone_ends(t, f.id, axis)
+        let faces: Vec<u64> = [f.id]
+        // ribs, slits and letters cut one side into pieces
+        for g in t.faces {
+            let .Cone { hollow: theirs, .. } = g.surface else { continue }
+            if theirs != hollow || g.id == f.id || s.owner[g.id].is_some() || !t.goes_on(f.id, g.id) { continue }
+            let (low, high) = s.cone_ends(t, g.id, axis)
+            if low.1 < small.1 { small = low }
+            if high.1 > large.1 { large = high }
+            faces.push(g.id)
+        }
+        s.add(FeatureFind {
+            kind: .Cone { from: large.0, to: small.0, height: large.1 - small.1, around: t.covered_around(faces, axis), hollow },
+            at: axis.through.plus(axis.direction.v.times(large.1)), axis: .Some(axis.direction.reversed()), faces,
+        })
+    }
+}
+
+/// Whether the surface of one face goes on in another one. A corner can lie on a flat facet, below both surfaces
+fn Topology.goes_on(t: Topology, f: u64, other: u64) -> bool {
+    let (one, two) = (t.faces[f].surface, t.faces[other].surface)
+    for k in t.faces[other].triangles { for h in (3 * k)..(3 * k + 3) {
+        let p = t.solid.corner(h)
+        if (one.round_gap(p).0 - two.round_gap(p).0).abs() > 0.01 { return false }
+    } }
+    true
+}
+
+fn FeatureSearch.add_rest(mut s: FeatureSearch, t: Topology) {
+    for f in t.faces {
+        if s.owner[f.id].is_some() { continue }
+        match f.surface {
+            .Sphere { center, radius, hollow } => {
+                let faces = [g.id for g in t.faces if s.owner[g.id].is_none() && g.surface is .Sphere { center: c, radius: r, hollow: h }
+                    && h == hollow && c.minus(center).len() < 0.01 && (r - radius).abs() < 0.01]
+                s.add(FeatureFind { kind: .Ball { radius, hollow }, at: center, axis: .None, faces })
+            }
+            .Torus { axis, ring_radius, tube_radius, hollow } => {
+                s.add(FeatureFind { kind: .Ring { ring_radius, tube_radius, hollow }, at: axis.through, axis: .Some(axis.direction.upward()), faces: [f.id] })
+            }
+            .Flat { .. } | .Cylinder { .. } | .Cone { .. } | .Turned { .. } | .Free | .Unknown { .. } => {}
+        }
+    }
+}

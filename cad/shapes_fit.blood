@@ -1,0 +1,299 @@
+namespace cad
+
+/// A place seen from an axis: how far from it, how far along it, and which way
+@derive(Copy) struct AxisView { out: f64, along: f64, way: V3 }
+
+fn Axis.view(a: Axis, p: V3) -> AxisView {
+    let d = p.minus(a.through)
+    let along = d.dot(a.direction.v)
+    let side = d.minus(a.direction.v.times(along))
+    let out = side.len()
+    AxisView { out, along, way: if out > 0.0 { side.times(1.0 / out) } else { a.direction.sides().0 } }
+}
+
+/// How far a point lies from a round surface, and the direction in which that grows fastest
+///
+/// Both point away from the side that the surface curls around, whichever side the material is on
+fn Surface.round_gap(s: Surface, p: V3) -> (f64, V3) {
+    match s {
+        .Cylinder { axis, radius, .. } => {
+            let at = axis.view(p)
+            (at.out - radius, at.way)
+        }
+        .Cone { axis, degrees, .. } => {
+            let at = axis.view(p)
+            let (sin, cos) = sin_cos_degrees(degrees)
+            (at.out * cos - at.along * sin, at.way.times(cos).minus(axis.direction.v.times(sin)))
+        }
+        .Sphere { center, radius, .. } => {
+            let d = p.minus(center)
+            (d.len() - radius, d.unit())
+        }
+        .Torus { axis, ring_radius, tube_radius, .. } => {
+            let at = axis.view(p)
+            let d = at.way.times(at.out - ring_radius).plus(axis.direction.v.times(at.along))
+            (d.len() - tube_radius, d.unit())
+        }
+        .Flat { through, outward } => (p.minus(through).dot(outward.v), outward.v)
+        // the search makes no turned surfaces, so nobody asks
+        .Turned { .. } | .Free | .Unknown { .. } => (std.f64.INFINITY, Z_AXIS.v)
+    }
+}
+
+/// What a round surface has beside its axis
+@derive(Copy) enum RoundShape {
+    /// Its radius
+    Cylinder(f64)
+    /// The distance of its side from the base point, and half the angle at the tip in radians
+    Cone(f64, f64)
+    /// Its radius
+    Ball(f64)
+    /// The radius of the ring, the place of its middle along the axis, and the radius of the tube
+    Ring(f64, f64, f64)
+}
+
+/// A round surface as the numbers that a fit may change, seen from a point beside the data
+@derive(Copy) struct RoundModel { at: Axis, shape: RoundShape }
+
+/// How many numbers a fit may change at most
+const ROUND_MOST: u64 = 7
+/// More points than this make a fit slower and no better
+const ROUND_POINTS: u64 = 600
+const ROUND_STEPS: u64 = 40
+
+fn RoundModel.of(s: Surface, near: V3) -> Option<RoundModel> {
+    match s {
+        .Cylinder { axis, radius, .. } => .Some(RoundModel { at: axis.beside(near), shape: .Cylinder(radius) })
+        .Cone { axis, degrees, .. } => {
+            let at = axis.beside(near)
+            let (sin, _) = sin_cos_degrees(degrees)
+            let along = at.through.minus(axis.through).dot(axis.direction.v)
+            .Some(RoundModel { at, shape: .Cone(along * sin, degrees * std.f64.PI / 180.0) })
+        }
+        .Sphere { center, radius, .. } => .Some(RoundModel { at: Axis { through: center, direction: Z_AXIS }, shape: .Ball(radius) })
+        .Torus { axis, ring_radius, tube_radius, .. } => {
+            let at = axis.beside(near)
+            .Some(RoundModel { at, shape: .Ring(ring_radius, axis.through.minus(at.through).dot(axis.direction.v), tube_radius) })
+        }
+        .Flat { .. } | .Turned { .. } | .Free | .Unknown { .. } => .None
+    }
+}
+
+/// The point moved along the axis until it is level with the point that names the axis
+fn Axis.leveled(a: Axis, p: V3) -> V3 { p.minus(a.direction.v.times(p.minus(a.through).dot(a.direction.v))) }
+
+/// The same axis, named by its point nearest to `p`
+fn Axis.beside(a: Axis, p: V3) -> Axis {
+    Axis { through: a.through.plus(a.direction.v.times(p.minus(a.through).dot(a.direction.v))), direction: a.direction }
+}
+
+fn RoundShape.count(s: RoundShape) -> u64 { match s { .Cylinder(_) => 5, .Cone(_, _) => 6, .Ball(_) => 4, .Ring(_, _, _) => 7 } }
+
+/// The surface, or `None` when the numbers make no such shape
+fn RoundModel.surface(m: RoundModel, hollow: bool) -> Option<Surface> {
+    match m.shape {
+        .Cylinder(radius) => if radius > 0.0 { .Some(Surface.Cylinder { axis: m.at, radius, hollow }) } else { .None }
+        .Cone(off, angle) => {
+            // a line, a needle or a plane has no tip to speak of
+            if !(angle.abs() > 1e-3 && angle.abs() < 1.5698) { return .None }
+            let through = m.at.through.minus(m.at.direction.v.times(off / std.f64.sin(angle)))
+            let direction = if angle < 0.0 { m.at.direction.reversed() } else { m.at.direction }
+            .Some(Surface.Cone { axis: Axis { through, direction }, degrees: angle.abs() * 180.0 / std.f64.PI, hollow })
+        }
+        .Ball(radius) => if radius > 0.0 { .Some(Surface.Sphere { center: m.at.through, radius, hollow }) } else { .None }
+        .Ring(ring_radius, along, tube_radius) => {
+            if !(ring_radius > 0.0 && tube_radius > 0.0) { return .None }
+            let axis = Axis { through: m.at.through.plus(m.at.direction.v.times(along)), direction: m.at.direction }
+            .Some(Surface.Torus { axis, ring_radius, tube_radius, hollow })
+        }
+    }
+}
+
+/// How far a point lies off, and what each number of the model changes about it
+fn RoundModel.row(m: RoundModel, x: V3, y: V3, p: V3) -> (f64, [f64; 7]) {
+    let row = [0.0f64; 7]
+    if m.shape is .Ball(radius) {
+        let d = p.minus(m.at.through)
+        let long = d.len()
+        let n = d.unit()
+        row[0] = -n.dot(x)
+        row[1] = -n.dot(y)
+        row[2] = -n.dot(m.at.direction.v)
+        row[3] = -1.0
+        return (long - radius, row)
+    }
+    let at = m.at.view(p)
+    let (off, by_out, by_along) = match m.shape {
+        .Cylinder(radius) => {
+            row[4] = -1.0
+            (at.out - radius, 1.0f64, 0.0f64)
+        }
+        .Cone(off, angle) => {
+            let (sin, cos) = (std.f64.sin(angle), std.f64.cos(angle))
+            row[4] = -1.0
+            row[5] = -at.out * sin - at.along * cos
+            (at.out * cos - at.along * sin - off, cos, -sin)
+        }
+        .Ring(ring, along, tube) => {
+            let (a, b) = (at.out - ring, at.along - along)
+            let long = std.f64.hypot(a, b).max(1e-300)
+            row[4] = -a / long
+            row[5] = -b / long
+            row[6] = -1.0
+            (long - tube, a / long, b / long)
+        }
+        .Ball(_) => (0.0f64, 0.0f64, 0.0f64)
+    }
+    let (cx, cy) = (at.way.dot(x), at.way.dot(y))
+    // the axis moves sideways, or leans over around its base point
+    let lean = at.out * by_along - at.along * by_out
+    row[0] = -by_out * cx
+    row[1] = -by_out * cy
+    row[2] = lean * cx
+    row[3] = lean * cy
+    (off, row)
+}
+
+fn RoundModel.stepped(m: RoundModel, x: V3, y: V3, by: [f64]) -> RoundModel {
+    let base = m.at.through.plus(x.times(by[0])).plus(y.times(by[1]))
+    match m.shape {
+        .Ball(radius) => RoundModel { at: Axis { through: base.plus(m.at.direction.v.times(by[2])), direction: m.at.direction }, shape: .Ball(radius + by[3]) }
+        _ => {
+            let direction = Direction { v: m.at.direction.v.plus(x.times(by[2])).plus(y.times(by[3])).unit() }
+            let shape = match m.shape {
+                .Cylinder(radius) => RoundShape.Cylinder(radius + by[4])
+                .Cone(off, angle) => RoundShape.Cone(off + by[4], angle + by[5])
+                .Ring(ring, along, tube) => RoundShape.Ring(ring + by[4], along + by[5], tube + by[6])
+                .Ball(radius) => RoundShape.Ball(radius)
+            }
+            RoundModel { at: Axis { through: base, direction }, shape }
+        }
+    }
+}
+
+fn RoundModel.cost(m: RoundModel, points: [V3]) -> f64 {
+    let (x, y) = m.at.direction.sides()
+    let sum: f64 = 0.0
+    for p in points {
+        let off = m.row(x, y, p).0
+        sum += off * off
+    }
+    sum
+}
+
+/// Moves and turns a round surface until the points lie on it as well as they can
+///
+/// Least squares over the distances, by the steps of Levenberg and Marquardt. With `within` it gives up after a few steps
+/// that end far from it, which saves most of the time on a scan
+fn Surface.fitted_to(s: Surface, all: [V3], most: u64 = ROUND_POINTS, within: f64 = std.f64.INFINITY) -> Option<Surface> {
+    let hollow = match s {
+        .Cylinder { hollow, .. } | .Cone { hollow, .. } | .Sphere { hollow, .. } | .Torus { hollow, .. } => hollow
+        .Flat { .. } | .Turned { .. } | .Free | .Unknown { .. } => return .None
+    }
+    let points: Vec<V3> = if all.len() <= most { all.to_vec() } else { [all[i * all.len() / most] for i in 0..most] }
+    if points.len() == 0 { return .None }
+    let middle = ORIGIN
+    for p in points { middle = middle.plus(p.times(1.0 / points.len().to_f64())) }
+    let .Some(model) = RoundModel.of(s, middle) else { return .None }
+    let n = model.shape.count()
+    if points.len() < n { return .None }
+    let cost = model.cost(points)
+    let damp = 1e-4
+    for round in 0..ROUND_STEPS {
+        // a start close to the right shape doubles its digits with each step
+        if round >= 4 && cost > 100.0 * within * within * points.len().to_f64() { return .None }
+        let (x, y) = model.at.direction.sides()
+        let square: Vec<f64> = Vec.filled(n * n, 0.0)
+        let right: Vec<f64> = Vec.filled(n, 0.0)
+        for p in points {
+            let (off, row) = model.row(x, y, p)
+            for i in 0..n {
+                right[i] -= row[i] * off
+                for k in 0..=i { square[i * n + k] += row[i] * row[k] }
+            }
+        }
+        let better = false
+        let gain: f64 = 0.0
+        for _ in 0..12 {
+            let step = solve_damped(square, right, n, damp)
+            if step is .Some(by) {
+                let next = model.stepped(x, y, by)
+                let worth = next.cost(points)
+                if worth < cost {
+                    gain = cost - worth
+                    model = next
+                    cost = worth
+                    damp = (damp * 0.1).max(1e-15)
+                    better = true
+                    break
+                }
+            }
+            damp = (damp * 10.0).max(1e-12)
+        }
+        if !better || gain <= 1e-6 * cost { break }
+    }
+    model.surface(hollow)
+}
+
+/// Solves a symmetric system of which only the lower half is given, after its diagonal grew by the share `damp`
+fn solve_damped(square: [f64], right: [f64], n: u64, damp: f64) -> Option<Vec<f64>> {
+    let low = square.to_vec()
+    for r in 0..n {
+        for c in 0..=r {
+            let sum = square[r * n + c]
+            if r == c { sum = sum * (1.0 + damp) + 1e-300 }
+            for k in 0..c { sum -= low[r * n + k] * low[c * n + k] }
+            if r == c {
+                if !(sum > 0.0) { return .None }
+                low[r * n + r] = sum.sqrt()
+            } else { low[r * n + c] = sum / low[c * n + c] }
+        }
+    }
+    let x = right.to_vec()
+    for r in 0..n {
+        for k in 0..r { x[r] -= low[r * n + k] * x[k] }
+        x[r] /= low[r * n + r]
+    }
+    for back in 0..n {
+        let r = n - 1 - back
+        for k in r + 1..n { x[r] -= low[k * n + r] * x[k] }
+        x[r] /= low[r * n + r]
+    }
+    if x.any({ v => !std.f64.is_finite(v) }) { .None } else { .Some(x) }
+}
+
+/// The circle through three places: its middle, and the direction that it turns around. `None` on a line
+fn circle_around(a: V3, b: V3, c: V3) -> Option<(V3, V3)> {
+    let (u, v) = (b.minus(a), c.minus(a))
+    let up = u.cross(v)
+    let size = up.dot(up)
+    if !(size > 1e-20 * u.dot(u) * v.dot(v)) { return .None }
+    let to = up.cross(u).times(v.dot(v)).plus(v.cross(up).times(u.dot(u))).times(0.5 / size)
+    .Some((a.plus(to), up.unit()))
+}
+
+/// The ball that some points lie on, by a linear fit
+fn ball_through(places: [V3]) -> Option<(V3, f64)> {
+    // points around a center satisfy 2 c.p = p.p + const, which is linear once the means are taken off
+    let o = places[0]
+    let count = places.len().to_f64()
+    let mean = ORIGIN
+    let square: f64 = 0.0
+    for p in places {
+        let d = p.minus(o)
+        mean = mean.plus(d.times(1.0 / count))
+        square += d.dot(d) / count
+    }
+    let fit = Moments.zero()
+    let right = ORIGIN
+    for p in places {
+        let d = p.minus(o)
+        fit.add(d.minus(mean), 2.0)
+        right = right.plus(d.minus(mean).times(d.dot(d) - square))
+    }
+    let .Some(c) = fit.solve(right) else { return .None }
+    let center = o.plus(c)
+    let radius: f64 = 0.0
+    for p in places { radius += p.minus(center).len() / count }
+    .Some((center, radius))
+}

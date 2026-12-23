@@ -128,7 +128,7 @@ fn Solid.from_sides(points: [V3], corners: [u64], move pair: Vec<u64>, move face
             if k == h { break }
         }
     }
-    let known = match move faces { .Some(f) => f, .None => Faces.by_angle(kept, fresh, pair, SMOOTH) }
+    let known = match move faces { .Some(f) => f, .None => Faces.by_angle(kept, fresh, pair, SMOOTH, rounding_of(kept)) }
     assert known.of.len() * 3 == fresh.len()
     Solid { points: kept, corners: fresh, pair, faces: known, at_rest: false }
 }

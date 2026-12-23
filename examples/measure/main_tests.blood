@@ -1,0 +1,16 @@
+namespace measure
+
+test "a 3MF file tells the features of each part" {
+    provide { std.sys.MemFs } {
+        let plate = cad.drill(cad.box(20.0, 20.0, 5.0)?, .{ at: cad.v3(5.0, 10.0, 5.0), axis: cad.Z_AXIS.reversed(), radius: 1.6 })?
+        let block = cad.box(4.0, 4.0, 4.0, .Corner(cad.v3(-10.0, 0.0, 0.0)))?
+        let parts = [print.Part.new(print.PartId.new(name)?, print.Mesh.of(s)?, print.STILL, print.STILL)? for (name, s) in [("plate", plate), ("block", block)]]
+        let project = print.Project.new("two", print.Bed.new(200.0, 200.0)?, [print.Plate.new("a", parts)?])?
+        std.sys.Fs.write("a.3mf", project.threemf_files()?[0].bytes().to_vec())?
+        let .Ok(told) = answer(["a.3mf"], Lists { features: true, faces: false }) else { assert false; return }
+        assert told.contains("a.3mf plate\nsize: 20 x 20 x 5 mm, ") && told.contains("\n1: hole, 3.2 mm, through, 5 mm long, at (")
+        assert told.contains("a.3mf block\nsize: 4 x 4 x 4 mm, ") && told.contains("\nno features\n")
+        std.sys.Fs.write("b.3mf", [1, 2, 3])?
+        assert answer(["b.3mf"]) is .Err(what) && what.contains("b.3mf is no 3MF file: ")
+    }
+}
