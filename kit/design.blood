@@ -29,16 +29,16 @@ namespace kit
     /// How many points and edges may start in the air between steep sides. More than this fails. Without a limit, any
     /// one warns
     pub most_mid_air: Option<u64> = .None
+    /// The least width of a wall, rib or stroke in mm, seen from above. Less than this fails. Without a limit, anything not
+    /// clearly wider than the line of the printer warns, since a slicer may leave it out. A thin wall that you want needs its own width
+    /// here, and 0 allows everything
+    pub least_width: Option<f64> = .None
     /// Where the slicer puts supports, which goes into the 3MF files: `.Everywhere`, `.FromBed` or `.Off`. Without it, the
     /// settings of the slicer decide, and most have them off
     pub supports: Option<print.Supports> = .None
     /// The ring around the first layer that holds a tall part on the bed, which goes into the 3MF files: `.Auto`,
     /// `.Width(5.0)` or `.Off`. Without it, the settings of the slicer decide
     pub brim: Option<print.Brim> = .None
-    /// The least width of a wall, rib or stroke in mm, seen from above. Less than this fails. Without a limit, anything not
-    /// clearly wider than the line of the printer warns, since a slicer may leave it out. A thin wall that you want needs its own width
-    /// here, and 0 allows everything
-    pub least_width: Option<f64> = .None
     /// Cuts a step around the first layer, which a printer squeezes wider than the rest
     pub relief: Relief = .No
     /// What it prints with, as `filament` gives it. Without one, OrcaSlicer takes slot 1. A part made with

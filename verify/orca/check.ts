@@ -69,7 +69,7 @@ const chosen = ({ settings }: Project, item: Opened | undefined, key: string) =>
 function advice({ project, warnings, support }: Slice): string[] {
   const notes = warnings.map((text) => {
     const air = /^It seems object (.*) has (a floating cantilever|floating regions|large overhangs)\. Please re-orient the object or enable support generation\.$/.exec(text);
-    return air ? `${air[1]} needs supports, or has to lie another way: OrcaSlicer finds ${air[2]}, which would print in the air. In a model, \`supports: .Some(.Everywhere)\` turns them on` : `OrcaSlicer says: ${text}`;
+    return air ? `${air[1]} needs supports (in the model: supports: .Some(.Everywhere)), or has to lie another way: OrcaSlicer finds ${air[2]}, which would print in the air` : `OrcaSlicer says: ${text}`;
   });
   // OrcaSlicer counts both as supports
   const added = [["enable_support", "supports"], ["raft_layers", "rafts"]].flatMap(([key, what]) => project.items.some((item) => chosen(project, item, key) > 0) ? [what] : []);
@@ -86,18 +86,49 @@ function slotOf(brush: string): number {
   return slot;
 }
 
+type Piece = { name?: string; object: ThreeMfObject & { mesh: Mesh }; local: Item["transform"] };
+/** An object on the bed. `label` is for messages, since other programs may leave out the name */
+type Given = { id: string; name?: string; label: string; transform: Item["transform"]; whole: boolean; pieces: Piece[] };
+
+/** Reads the objects that a portable file puts on the bed, also those that other programs write, with the meshes in them */
+function readGiven(path: string): { items: Given[]; config: string; untyped: string[] } {
+  const { unit = "millimeter", objects, items, parts, untyped } = read3mf(path, true), file = basename(path);
+  if (unit !== "millimeter") throw new Error(`${file} is not in millimeters`);
+  if (!items.length) throw new Error(`${file} has no parts`);
+  const pieces = (id: string, local: Item["transform"], around: string[]): Piece[] => {
+    const object = objects.get(id);
+    if (!object) throw new Error(`${file} has no object ${id}`);
+    if (around.includes(id)) throw new Error(`${file}: object ${id} is a part of itself`);
+    const { name, mesh } = object;
+    return mesh ? [{ name, object: { ...object, mesh }, local }]
+      : object.components.flatMap((inner) => pieces(inner.id, within(local, inner.transform), [...around, id]));
+  };
+  return {
+    config: parts.get("Metadata/model_settings.config") ?? "", untyped,
+    items: items.map(({ id, transform }, i) => {
+      const found = pieces(id, move(0, 0, 0), []), { name, mesh } = objects.get(id)!, label = name ?? `object ${i + 1}`;
+      if (!found.some(({ object }) => object.mesh.triangles.length)) throw new Error(`${file}: ${label} has no triangles`);
+      return { id, name, label, transform, whole: !!mesh, pieces: found };
+    }),
+  };
+}
+/** One transform for a second one inside a first */
+const within = (outer: Item["transform"], inner: Item["transform"]): Item["transform"] => {
+  const [origin, ...ends] = ([[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1]] as Point[]).map((p) => apply(outer, apply(inner, p)));
+  return [...ends.flatMap((end) => end.map((x, axis) => x - origin[axis])), ...origin];
+};
+
 /** Places the objects of a portable file on their plates, by the number of the plate from 0 */
-function placedObjects(path: string): { plate: number; name: string; bodies: Placed[] }[] {
-  const { objects, items, parts } = read3mf(path), slots = filaments(parts.get("Metadata/model_settings.config") ?? "");
-  const all = items.map(({ id, transform }) => {
-    const object = objects.get(id)!, { object: own = 0, parts: inner = [] } = slots.get(id) ?? {};
-    const pieces = object.mesh ? [{ name: object.name, piece: object, slot: own, local: move(0, 0, 0) }]
-      : object.components.map(({ id: part, transform: local }, i) => ({ name: `${object.name}, ${objects.get(part)!.name}`, piece: objects.get(part)!, slot: inner[i] || own, local }));
-    const bodies = pieces.map(({ name, piece: { mesh, faces }, slot, local }): Placed => ({
-      name, slot: slot || 1, paint: [...new Set([...faces.values()].flatMap(({ brush }) => brush === undefined ? [] : [slotOf(brush)]))], triangles: mesh!.triangles.map((t) => t.map((i) => apply(transform, apply(local, mesh!.points[i])))),
+function placedObjects(path: string): { plate: number; name?: string; bodies: Placed[] }[] {
+  const { items, config } = readGiven(path), slots = filaments(config);
+  const all = items.map(({ id, name, label, transform, whole, pieces }) => {
+    const { object: own = 0, parts: inner = [] } = slots.get(id) ?? {};
+    const bodies = pieces.map(({ name: body, object: { mesh, faces }, local }, i): Placed => ({
+      name: whole ? label : `${label}, ${body ?? `body ${i + 1}`}`, slot: (whole ? own : inner[i] || own) || 1,
+      paint: [...new Set([...faces.values()].flatMap(({ brush }) => brush === undefined ? [] : [slotOf(brush)]))], triangles: mesh.triangles.map((t) => t.map((i) => apply(transform, apply(local, mesh.points[i])))),
     }));
     const { low } = bounds(bodies.flatMap(({ triangles }) => triangles.flat()));
-    return { name: object.name, corner: [0, 1].map((axis) => Math.floor(low[axis] / pitch)), bodies };
+    return { name, corner: [0, 1].map((axis) => Math.floor(low[axis] / pitch)), bodies };
   });
   // plates go along rows, from the back to the front
   const corners = [...new Set(all.map(({ corner: [x, y] }) => `${-y},${x}`))].map((c) => c.split(",").map(Number)).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
@@ -115,8 +146,9 @@ async function slotProblems(path: string): Promise<string[]> {
   return objects().flatMap((printed, i) => {
     // the G-code numbers the objects of a plate in the order of the file. An object that names no plate has 0
     const wanted = placed.filter(({ plate }) => plate === i), opened = project.items.filter(({ plate }) => (plate || i + 1) === i + 1);
-    const names = (list: { name: string }[]) => list.map(({ name }) => name).join(", ");
-    if (names(wanted) !== names(opened)) throw new Error(`plate ${i + 1} has ${names(opened)}, expected ${names(wanted)}`);
+    const names = (list: { name?: string }[]) => list.map(({ name = "an object without a name" }) => name).join(", ");
+    // OrcaSlicer makes up a name for an object without one
+    if (wanted.length !== opened.length || wanted.some(({ name }, k) => name !== undefined && name !== opened[k].name)) throw new Error(`plate ${i + 1} has ${names(opened)}, expected ${names(wanted)}`);
     return wanted.flatMap(({ bodies }, k) => leftOut(bodies, printed.get(k) ?? [], chosen(project, opened[k], "raft_layers") > 0));
   });
 }
@@ -124,32 +156,23 @@ async function slotProblems(path: string): Promise<string[]> {
 const text = (p: Point) => p.map((x) => +x.toFixed(3)).join(" x ");
 const near = (a: Point, b: Point) => a.every((x, i) => Math.abs(x - b[i]) < 0.01);
 
-/** A part as it stands in a file: its name, its filament and the corners of the box around it */
-type Box = { name: string; low: Point; high: Point; filament?: number; strokes?: Map<string, Pick<Box, "low" | "high">>; bodies?: Box[] };
+/** A part as it stands in a file: its name if it has one that OrcaSlicer keeps, its filament and the corners of the box around it */
+type Box = { name?: string; low: Point; high: Point; filament?: number; strokes?: Map<string, Pick<Box, "low" | "high">>; bodies?: Box[] };
 
 /** Reads the parts that a portable file puts on the bed */
 function readParts(path: string): Box[] {
-  const { unit, objects, items, parts } = read3mf(path);
-  const chosen = filaments(parts.get("Metadata/model_settings.config") ?? "");
-  if (unit !== "millimeter") throw new Error(`${basename(path)} is not in millimeters`);
-  if (!items.length) throw new Error(`${basename(path)} has no parts`);
-  return items.map(({ id, transform }) => {
-    const object = objects.get(id);
-    if (!object?.name) throw new Error(`${basename(path)}: object ${id} needs a name`);
-    const place = (mesh: Mesh, local = move(0, 0, 0)) => [...new Set(mesh.triangles.flat())].map((i) => apply(transform, apply(local, mesh.points[i])));
+  const { items, config } = readGiven(path), chosen = filaments(config);
+  return items.map(({ id, name, transform, whole, pieces }) => {
     const filament = chosen.get(id)?.object;
-    // the box around the triangles of each brush
-    const strokes = ({ mesh, faces }: ThreeMfObject, local?: Item["transform"]) => {
+    const bodies = pieces.map(({ name: body, object: { mesh, faces }, local }, i): Box => {
+      const place = (triangles: Mesh["triangles"]) => bounds([...new Set(triangles.flat())].map((i) => apply(transform, apply(local, mesh.points[i]))));
+      // the box around the triangles of each brush
       const brushes = [...new Set([...faces.values()].flatMap(({ brush }) => brush ?? []))];
-      return new Map(brushes.map((brush) => [brush, bounds(place({ ...mesh!, triangles: mesh!.triangles.filter((_, i) => faces.get(i)?.brush === brush) }, local))]));
-    };
-    if (object.mesh) return { name: object.name, filament, strokes: strokes(object), ...bounds(place(object.mesh)) };
-    const bodies = object.components.map(({ id: inner, transform: local }, i): Box => {
-      const body = objects.get(inner);
-      if (!body?.mesh) throw new Error(`${basename(path)}: ${object.name} has a component without a mesh`);
-      return { name: body.name, filament: chosen.get(id)?.parts[i], strokes: strokes(body, local), ...bounds(place(body.mesh, local)) };
+      const strokes = new Map(brushes.map((brush) => [brush, place(mesh.triangles.filter((_, i) => faces.get(i)?.brush === brush))]));
+      // OrcaSlicer takes the names of bodies from its own settings only
+      return { name: config ? body : undefined, filament: chosen.get(id)?.parts[i], strokes, ...place(mesh.triangles) };
     });
-    return { name: object.name, filament, bodies, ...bounds(bodies.flatMap(({ low, high }) => [low, high])) };
+    return whole ? { ...bodies[0], name, filament } : { name, filament, bodies, ...bounds(bodies.flatMap(({ low, high }) => [low, high])) };
   });
 }
 
@@ -158,8 +181,10 @@ function partProblems(wanted: Box[], { items, plates }: Project): string[] {
   const problems: string[] = [], left = [...items];
   const spots = new Set(wanted.map(({ low }) => `${Math.floor(low[0] / pitch)},${Math.floor(low[1] / pitch)}`));
   if (plates !== spots.size) problems.push(`${plates} plates, expected ${spots.size}`);
-  for (const { name, low, high, filament, strokes, bodies } of wanted) {
-    const at = left.findIndex((item) => item.name === name);
+  for (const [i, { name: given, low, high, filament, strokes, bodies }] of wanted.entries()) {
+    // both list the objects in the same order, which is all there is to go by without a name
+    const here = left.indexOf(items[i]), name = given ?? `object ${i + 1}`;
+    const at = here >= 0 && (given === undefined || items[i].name === given) ? here : left.findIndex((item) => item.name === given);
     if (at < 0) { problems.push(`${name} is missing`); continue; }
     const [item] = left.splice(at, 1);
     const made = item.parts.filter(({ kind }) => kind === "normal_part");
@@ -168,10 +193,10 @@ function partProblems(wanted: Box[], { items, plates }: Project): string[] {
     if (item.filament !== (filament || 1)) problems.push(`${name} has filament ${item.filament}, expected ${filament || 1}`);
     if (made.length !== (bodies?.length ?? 1)) { problems.push(`${name} has ${made.length} bodies, expected ${bodies?.length ?? 1}`); continue; }
     (bodies ?? [{ name, low, high, strokes }] as Box[]).forEach((body, i) => {
-      const part = made[i], label = bodies ? `${name}, ${body.name}` : name;
+      const part = made[i], label = bodies ? `${name}, ${body.name ?? `body ${i + 1}`}` : name;
       const size = body.high.map((x, axis) => x - body.low[axis]) as unknown as Point, got = part.high.map((x, axis) => x - part.low[axis]) as unknown as Point;
       const place = body.low.map((x, axis) => x - corner[axis]) as unknown as Point;
-      if (bodies && part.name !== body.name) problems.push(`${label} is named ${part.name}`);
+      if (bodies && body.name !== undefined && part.name !== body.name) problems.push(`${label} is named ${part.name}`);
       if (bodies && part.filament !== (body.filament ?? 0)) problems.push(`${label} has filament ${part.filament}, expected ${body.filament ?? 0}`);
       if (!near(got, size)) problems.push(`${label} is ${text(got)} mm, expected ${text(size)} mm`);
       else if (!near(part.low, place)) problems.push(`${label} starts at ${text(part.low)} on its plate, expected ${text(place)}`);
@@ -190,9 +215,9 @@ type Tuned = { object: string; part?: string; settings: Settings; paint?: Record
 // a part with settings of its own is a modifier here
 
 /** The settings that a portable file gives its objects, such as supports and a brim */
-const askedFor = (path: string): Tuned[] => {
-  const { objects, items, parts } = read3mf(path), given = objectSettings(parts.get("Metadata/model_settings.config") ?? "");
-  return items.flatMap(({ id }) => { const settings = given.get(id) ?? {}; return Object.keys(settings).length ? [{ object: objects.get(id)!.name, settings }] : []; });
+const askedFor = (path: string, project: Project): Tuned[] => {
+  const { items, config } = readGiven(path), given = objectSettings(config);
+  return items.flatMap(({ id, name, label }, i) => { const settings = given.get(id) ?? {}; return Object.keys(settings).length ? [{ object: name ?? project.items[i]?.name ?? label, settings }] : []; });
 };
 
 /** Lists every setting and painted area that a project lost */
@@ -281,7 +306,7 @@ async function helpers(process: Settings): Promise<string[]> {
   const { project, gcode } = await slice(path, ["--load-settings", `${machine};${own}`, "--arrange", "0"]);
   const places = helped.map((_, i) => { const [x, y] = helpedPlace(i); return { low: [x - 38, y - 33, 0] as Point, high: [x + 38, y + 33, 0] as Point }; });
   const [supports, brims] = [/^Support/, /^Brim/].map((feature) => filamentIn(gcode(0), feature, places));
-  return [...settingProblems(askedFor(path), project), ...helped.flatMap(([name, wanted], i) => {
+  return [...settingProblems(askedFor(path, project), project), ...helped.flatMap(([name, wanted], i) => {
     const got = [...(supports[i] > 1 ? ["supports"] : []), ...(brims[i] > 1 ? ["brim"] : [])];
     // the one that says nothing follows the process
     const want = name !== "quiet" ? wanted : [...(process.enable_support === "1" ? ["supports"] : []), ...(process.brim_type === "outer_only" ? ["brim"] : [])];
@@ -376,18 +401,48 @@ const write = (name: string, items: Item[], extra?: Parameters<typeof writePorta
   return join(inner, "parts.3mf");
 };
 
+/** Writes a file in the forms that other programs use: names left out or with marks, objects in objects, no unit, and paths without a slash */
+function foreign(): string {
+  const path = join(folder, "foreign.3mf"), xml = "<?xml version='1.0'?>\n", mesh = block(20, 20, 5);
+  const model = "http://schemas.microsoft.com/3dmanufacturing", types = "application/vnd";
+  const body = `<mesh><vertices>${mesh.points.map(([x, y, z]) => `<vertex x="${x}" y="${y}" z="${z}"/>`).join("")}</vertices><triangles>${mesh.triangles.map(([a, b, c]) => `<triangle v1="${a}" v2="${b}" v3="${c}"/>`).join("")}</triangles></mesh>`;
+  const at = (x: number, y: number) => `transform="1 0 0 0 1 0 0 0 1 ${x} ${y} 0"`;
+  zip(path, new Map([
+    ["[Content_Types].xml", `${xml}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="${types}.openxmlformats-package.relationships+xml"/><Override PartName="/3D/3dmodel.model" ContentType="${types}.ms-package.3dmanufacturing-3dmodel+xml"/></Types>`],
+    ["_rels/.rels", `${xml}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="3D/3dmodel.model" Id="r" Type="${model}/2013/01/3dmodel"/></Relationships>`],
+    ["3D/3dmodel.model", `${xml}<!-- no unit means millimeters --><model xmlns="${model}/core/2015/02"><resources><object id="3" type="model">${body}</object><object id="5" name='left &amp; "right"' type="model">${body}</object>` +
+      `<object id="7" type="model"><components><component objectid="3" ${at(0, 0)}/><component objectid="5" ${at(0, 60)}/></components></object><object id="9" name="outer" type="model"><components><component objectid="7" ${at(5, 0)}/></components></object></resources>` +
+      `<build><item objectid="3" ${at(40, 60)}/><item objectid="5" ${at(120, 60)}/><item objectid="9" ${at(190, 60)}/></build></model>`],
+  ]));
+  return path;
+}
+
+/** Notes about entries that break the standard. A file that cannot be read has none, since the checks tell why */
+function typeless(path: string): string[] {
+  try {
+    return readGiven(path).untyped.map((entry) => `${entry} has no content type, which the standard asks for. OrcaSlicer does not mind`);
+  } catch {
+    return [];
+  }
+}
+
 const given = process.argv.slice(2);
 if (given.length) {
   for (const path of given) {
     const name = basename(path);
-    let notes: string[] = [];
-    await check(`${name}: every part has its name, size, place and filament, and slices`, async () => {
-      const sliced = await open(path);
-      notes = advice(sliced);
-      return [...partProblems(readParts(path), sliced.project), ...settingProblems(askedFor(path), sliced.project)];
-    });
-    await check(`${name}: every body is printed in its filament, with "Classic" walls`, () => slotProblems(path));
-    for (const note of notes) console.log(`note ${name}: ${note}`);
+    const opened = open(path);
+    // the check that waits for it tells why it failed, unless that stops earlier
+    opened.catch(() => {});
+    // both slice the file, so they run at the same time
+    await Promise.all([
+      check(`${name}: every part has its name, size, place and filament, and slices`, async () => {
+        const { project } = await opened;
+        return [...partProblems(readParts(path), project), ...settingProblems(askedFor(path, project), project)];
+      }),
+      check(`${name}: every body is printed in its filament, with "Classic" walls`, () => slotProblems(path)),
+    ]);
+    const notes = await opened.then(advice, () => []);
+    for (const note of [...notes, ...typeless(path)]) console.log(`note ${name}: ${note}`);
   }
 } else {
   const plain = open(write("plain", sample));
@@ -415,15 +470,11 @@ if (given.length) {
     check("supports: parts are whole with and without them, and only the one without is told that it needs them", async () => {
       const path = supported(), [notes, problems] = await Promise.all([open(path).then(advice), slotProblems(path)]);
       const [need, added, ...more] = notes;
-      return [...problems, .../^loose needs supports, or has to lie another way: OrcaSlicer finds .+, which would print in the air\. In a model, `supports: \.Some\(\.Everywhere\)` turns them on$/.test(need) && /^OrcaSlicer adds \d+ mm³ of supports$/.test(added) && !more.length
+      return [...problems, .../^loose needs supports \(in the model: supports: \.Some\(\.Everywhere\)\), or has to lie another way: OrcaSlicer finds .+, which would print in the air$/.test(need) && /^OrcaSlicer adds \d+ mm³ of supports$/.test(added) && !more.length
         ? [] : [`expected that loose needs supports and that some are added, got ${JSON.stringify(notes)}`]];
     }),
     check("supports: a rib that is too thin is still found on a part that has them", async () =>
       refused(await slotProblems(supported(true)), "held, rib is left out by filament 1 in 3 of 3 layers, first at z = 31.2")),
-    check("supports and brim: every object gets what it asks for, and the one that says nothing follows the process", async () =>
-      [...await helpers({ enable_support: "0" }), ...await helpers({ enable_support: "1", brim_type: "outer_only", brim_width: "2" })]),
-    check("supports and brim: a process with painted supports only adds none by itself", async () =>
-      refused((await helpers({ enable_support: "0", support_type: "tree(manual)" })).slice(0, 1), "everywhere got brim around it, expected supports and brim")),
     check("supports: thin sheets are whole over supports, on a raft and on the bed", async () => {
       const sheet = (name: string, y: number, high: number, low = 0): Item => ({ name, mesh: raised(block(20, 10, high), low), transform: move(128, y, 0) });
       const held = (raft: number) => `<metadata key="enable_support" value="1"/><metadata key="raft_layers" value="${raft}"/>`;
@@ -442,12 +493,23 @@ if (given.length) {
       const [notes, problems] = await Promise.all([open(path).then(advice), slotProblems(path)]);
       return [...problems, .../^OrcaSlicer adds \d+ mm³ of rafts$/.test(notes.join()) ? [] : [`expected only a raft, got ${JSON.stringify(notes)}`]];
     }),
+    check("supports and brim: every object gets what it asks for, and the one that says nothing follows the process", async () =>
+      [...await helpers({ enable_support: "0" }), ...await helpers({ enable_support: "1", brim_type: "outer_only", brim_width: "2" })]),
+    check("supports and brim: a process with painted supports only adds none by itself", async () =>
+      refused((await helpers({ enable_support: "0", support_type: "tree(manual)" })).slice(0, 1), "everywhere got brim around it, expected supports and brim")),
     check("paint: a cube in slot 1 with faces in slot 2 prints in both", async () => {
       const path = write("painted", [{ ...sample[1], transform: move(128, 128, 0) }]), files = readZip(path), model = "3D/3dmodel.model";
       // a brush with the code 8 is slot 2
       files.set(model, Buffer.from(files.get(model)!.toString("utf8").replaceAll("<triangle ", '<triangle paint_color="8" ')));
       zip(path, files);
       return slotProblems(path);
+    }),
+    check("a file of another program: objects without a name, inside each other, or with marks in the name are read", async () => {
+      const path = foreign(), at = (x: number, y: number): Pick<Box, "low" | "high"> => ({ low: [x - 10, y - 10, 0], high: [x + 10, y + 10, 5] });
+      const parts: Box[] = [{ ...at(40, 60) }, { name: 'left & "right"', ...at(120, 60) }, { name: "outer", low: [185, 50, 0], high: [205, 130, 5], bodies: [at(195, 60), at(195, 120)] }];
+      const [{ project }, problems] = await Promise.all([open(path), slotProblems(path)]);
+      return [...problems, ...partProblems(parts, project), ...partProblems(readParts(path), project), ...typeless(path),
+        ...refused(partProblems([{ ...parts[0], high: [50, 70, 6] }, ...parts.slice(1)], project), "object 1 is 20 x 20 x 5 mm, expected 20 x 20 x 6 mm")];
     }),
     check("project: settings, modifier and paint are kept and used", async () => {
       const before = await plain, path = join(folder, "tuned.3mf");

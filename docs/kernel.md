@@ -206,6 +206,13 @@ with round holes of twelve sides. Both come out as one sound solid of the right
 volume. With the standard tolerance, a plate with 5,041 round holes of 3 mm has
 988,048 triangles.
 
+`stress plates all 0.01 8` lays plates and walls over blocks, rods, cones, tubes, steps,
+domes, balls, rings, bent pipes and leaning sides, outside and inside, from 0.5 mm to
+more than their smallest side. It compares each volume with a formula and lets `check` read
+the file. A plate that does not fit has to be refused. All of them come out right, also with
+the coarse tolerance `0.1 15` and the fine one `0.003 4`. Where a round turns over before the full
+depth, as deep in a dome, a plate may be refused, but it is never wrong.
+
 `stress pockets` cuts one drawing of each pair into a block with walls that lean
 by 0.0001 to 40 degrees. It compares the volume with the offsets of the drawing at 40
 depths and lets `check` read the file. In `stress pockets all 50000 3000` none of

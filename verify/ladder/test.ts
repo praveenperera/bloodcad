@@ -20,7 +20,7 @@ for (const target of chosen) {
   for (const version of ["reference", "coarse", ...wrong]) jobs.push({ id: target.id, version, level: target.level });
 }
 const total = jobs.length;
-if (!names.length) for (const file of ["test-checker.ts", "document.ts"]) {
+if (!names.length) for (const file of ["test-checker.ts", "document.ts", "given.ts"]) {
   try { process.stdout.write(execFileSync(process.execPath, [new URL(file, import.meta.url).pathname, "--check"])); } catch (error: any) { process.stdout.write(error.stdout ?? ""); fail(`${file} found errors`); }
 }
 // the last parts of the ladder take the longest, so they go first
