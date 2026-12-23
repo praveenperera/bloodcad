@@ -122,8 +122,11 @@ fn Region.point_count(r: Region) -> u64 {
 fn Region.is_covered(r: Region, triangles: [u64]) -> bool {
     let points: Vec<V2> = []
     let area: f64 = 0.0
+    // far from zero, areas are only exact when they are measured from a point close by
+    let near = r.loops[0][0]
     for l in r.loops {
-        area += polygon_area(l)
+        let own: Vec<V2> = [p.minus(near) for p in l]
+        area += polygon_area(own)
         for p in l { points.push(p) }
     }
     let sum: f64 = 0.0

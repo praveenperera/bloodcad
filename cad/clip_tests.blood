@@ -159,6 +159,16 @@ test "an end that is filled wrongly is noticed" {
     assert !r.is_covered(turned) && !r.is_covered(short)
 }
 
+test "an end far from zero is still seen as filled" {
+    let far = v2(100_000.0, 100_000.0)
+    let loops: Vec<Vec<V2>> = [[p.plus(far) for p in square(0.0, 0.0, 48.0, 1, false)]]
+    for i in 0u64..12 { for j in 0u64..12 {
+        loops.push(cog(far.plus(v2(4.0 * i.to_f64() + 2.0, 4.0 * j.to_f64() + 2.0)), 1.5, 48, 0.0, true))
+    } }
+    let r = Region.new(move loops)?
+    assert r.is_covered(r.triangles())
+}
+
 /// A clipper with these loops, and all of their points
 fn clipper_of(loops: [Vec<V2>]) -> Clipper {
     let clipper = Clipper.new()
