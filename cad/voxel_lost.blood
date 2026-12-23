@@ -23,7 +23,12 @@ const BAR_BREAKS: f64 = 1.64
 /// A separate body or cavity needs this volume in cells, as much as a ball two cells across. It may shrink to
 /// a few samples otherwise
 const LEAST_BODY: f64 = 4.18
-/// Smaller pieces of the new surface, in cells, are crumbs. No body that was large enough gets this small
+/// Up to this volume in cells, a pointed body may break up or shrink to less than `CRUMB`
+const LEAST_POINTED: f64 = 12.0
+/// A body is pointed if its volume is less than this part of the cube of half its length. A ball has 4.19, a
+/// cube 1.54 and a regular tetrahedron 0.51
+const POINTED: f64 = 1.4
+/// Smaller pieces of the new surface, in cells, are crumbs if a larger one is within a cell of them
 const CRUMB: f64 = 0.5
 /// Surface points are looked at in this many groups, which run at the same time
 const POINT_GROUPS: u64 = 256
@@ -77,27 +82,47 @@ fn root_of(mut root: Vec<u32>, p: u64) -> u64 {
     at
 }
 
-/// Whether a separate body or cavity near a box is too small for the cells. Flat scraps of a broken mesh do
-/// not count, and neither does a shell inside of the material of another one. Needs `weighed`
+/// Whether a separate body or cavity near a box is too small for the cells, or too pointed for its size
+///
+/// Patches of a broken mesh do not count, and neither does a shell inside of the material of another one.
+/// Needs `weighed`
 fn Facets.has_speck(f: Facets, points: [V3], corners: [u64], cell: f64, within: Bounds) -> bool {
     // what only touches the box from outside does not matter in it
     let near = within.grown(-LEVEL)
     let (root, volume) = surfaces_apart(points, corners)
     let small = LEAST_BODY * cell * cell * cell
+    let pointed = LEAST_POINTED * cell * cell * cell
     let looked: Vec<bool> = Vec.filled(points.len(), false)
     let stack: Vec<u64> = []
     for t in 0..(corners.len() / 3) {
         let (a, b, c) = (points[corners[3 * t]], points[corners[3 * t + 1]], points[corners[3 * t + 2]])
         let k = root[corners[3 * t]].to_u64()
         let size = volume[k].abs()
-        if looked[k] || size >= small || size < 1e-3 * small || !near.touches(Bounds.of([a, b, c])) { continue }
+        if looked[k] || size >= pointed || size < 1e-9 * small || !near.touches(Bounds.of([a, b, c])) { continue }
         let n = b.minus(a).cross(c.minus(a))
         if n.len() == 0.0 { continue }
         looked[k] = true
         let (p, step) = (a.plus(b).plus(c).times(1.0 / 3.0), n.unit().times(1e-3 * cell))
-        if f.encloses(p.plus(step), mut stack) != f.encloses(p.minus(step), mut stack) { return true }
+        if f.encloses(p.plus(step), mut stack) != f.encloses(p.minus(step), mut stack) {
+            let body = [h for h in 0..corners.len() if root[corners[h]].to_u64() == k]
+            if !closes(corners, body) { continue }
+            let own: Vec<V3> = []
+            for h in body { own.push(points[corners[h]]) }
+            let middle = Bounds.of(own).center()
+            let half: f64 = 0.0
+            for p in own { half = half.max(p.minus(middle).len()) }
+            if size < small || size < POINTED * half * half * half { return true }
+        }
     }
     false
+}
+
+/// Whether the sides of some triangles pair up
+fn closes(corners: [u64], sides: [u64]) -> bool {
+    let ways: Set<(u64, u64)> = Set.new()
+    for h in sides { ways.insert((corners[h], corners[after(h)])) }
+    for h in sides { if !ways.contains((corners[after(h)], corners[h])) { return false } }
+    true
 }
 
 /// Whether the sampled values miss a wall, bar or gap that the surface has inside of `within`. Needs
