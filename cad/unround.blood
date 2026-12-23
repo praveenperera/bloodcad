@@ -198,18 +198,7 @@ fn SharpEdges.closed(e: SharpEdges, t: Topology, gone: [bool], slack: f64) -> Sh
             of.push(s.faces.of[k])
         }
     }
-    let lost: Vec<bool> = Vec.filled(s.face_count(), false)
-    for k in 0..gone.len() { if gone[k] { lost[s.faces.of[k].index] = true } }
-    let tidy: Vec<V3> = []
-    let fresh: Vec<u64> = Vec.filled(e.places.len(), e.places.len())
-    for c in mut corners {
-        if fresh[c] == e.places.len() { fresh[c] = tidy.len(); tidy.push(e.places[c]) }
-        c = fresh[c]
-    }
-    let raw = try Solid.from_triangles(move tidy, move corners, .Some(Faces { names: s.rows_without(lost), ..s.faces.clone() }.with_triangles(of)))
-    // what does not close was no strip
-    let .Ok(whole) = raw else { fail .BadEdge }
-    let solid = (whole.with_names_measured().cleaned(SPECK) ?? fail .Shape(.Nothing)).proven()?
+    let solid = s.rebuilt(e.places, move corners, move of, gone)?
     Sharpened { solid, edges }
 }
 

@@ -1,0 +1,171 @@
+namespace cad
+
+/// The surface that each triangle lies on, by the number of its face
+struct FaceView { of: Vec<u64>, surfaces: Vec<Surface> }
+
+/// What a search found
+fn Topology.view_of_faces(t: Topology) -> FaceView { FaceView { of: t.face_of.clone(), surfaces: [f.surface.clone() for f in t.faces] } }
+
+/// One rim around marked triangles, with the material that stays on its right. Each side is one of a marked triangle
+struct Opening { row: Vec<u64>, sides: Vec<u64> }
+
+fn Solid.openings(s: Solid, gone: [bool]) -> Vec<Opening> {
+    let out: Vec<Opening> = []
+    let seen: Vec<bool> = Vec.filled(s.corners.len(), false)
+    for h in 0..seen.len() {
+        if !gone[h / 3] || gone[s.pair[h] / 3] || seen[h] { continue }
+        let (row, sides): (Vec<u64>, Vec<u64>) = ([], [])
+        let k = h
+        loop {
+            seen[k] = true
+            row.push(s.corners[k])
+            sides.push(k)
+            k = after(k)
+            while gone[s.pair[k] / 3] { k = after(s.pair[k]) }
+            if k == h { break }
+        }
+        out.push(Opening { row, sides })
+    }
+    out
+}
+
+/// Takes the marked triangles away and closes each rim within the one face around it
+///
+/// A rim in a flat face gets a flat cap, and one in the wall of a cylinder or a cone gets the facets of that wall back.
+/// Fails with `BadEdge` when several faces meet along a rim, or when a rim runs around the whole wall
+fn Solid.capped(s: Solid, gone: [bool], view: FaceView) -> Solid fails { FeatureError } {
+    let corners: Vec<u64> = []
+    let of: Vec<FaceNumber> = []
+    for t in 0..gone.len() {
+        if gone[t] { continue }
+        for h in (3 * t)..(3 * t + 3) { corners.push(s.corners[h]) }
+        of.push(s.faces.of[t])
+    }
+    if corners.is_empty() { fail .Mismatch }
+    let slack = 1e-6 * (1.0 + s.bounds().size().len())
+    let flat: Vec<Opening> = []
+    let levels: Vec<Level> = []
+    for o in s.openings(gone) {
+        let behind = s.pair[o.sides[0]] / 3
+        let surface = view.surfaces[view.of[behind]].clone()
+        let level = if surface is .Flat { through, outward } { Level { normal: outward.v, height: outward.v.dot(through) } } else { level_of(s, behind, 0.0) }
+        // the whole rim has to lie in the face behind it
+        let round = false
+        for h in o.sides {
+            let other = s.pair[h] / 3
+            if view.of[other] == view.of[behind] && !(surface is .Free | .Unknown { .. }) || surface.is_flush_with(view.surfaces[view.of[other]]) { round = !(surface is .Flat { .. }); continue }
+            if (level.normal.dot(s.corner(h)) - level.height).abs() > slack || s.normal(other).unit().dot(level.normal) < 1.0 - 1e-6 { fail .BadEdge }
+        }
+        if round {
+            let axis = match surface { .Cylinder { axis, .. } | .Cone { axis, .. } => axis, _ => fail .BadEdge }
+            for v in s.wall_cap(o, axis)? { corners.push(v) }
+            while of.len() < corners.len() / 3 { of.push(s.faces.of[behind]) }
+            continue
+        }
+        flat.push(o.clone())
+        levels.push(level)
+    }
+    let outlines = [flat_loop(s.points, flat[i].row, levels[i].normal) for i in 0..flat.len()]
+    let areas = [polygon_area(o) for o in outlines]
+    let used: u64 = 0
+    for i in 0..flat.len() {
+        if areas[i] <= 0.0 { continue }
+        used += 1
+        let order = flat[i].row.clone()
+        let loops: Vec<Vec<V2>> = [outlines[i].clone()]
+        for j in 0..flat.len() {
+            // a ring around something that stays, such as a groove
+            if areas[j] > 0.0 || levels[j].normal.dot(levels[i].normal) < 1.0 - 1e-6
+                || (levels[j].height - levels[i].height).abs() > slack { continue }
+            let inner = flat_loop(s.points, flat[j].row, levels[i].normal)
+            if !encloses(outlines[i], inner[0]) { continue }
+            used += 1
+            loops.push(inner)
+            for v in flat[j].row { order.push(v) }
+        }
+        for c in core(try Region.new(loops))?.triangles() { corners.push(order[c]) }
+        while of.len() < corners.len() / 3 { of.push(s.faces.of[s.pair[flat[i].sides[0]] / 3]) }
+    }
+    if used != flat.len() { fail .BadEdge }
+    s.rebuilt(s.points, move corners, move of, gone)?
+}
+
+/// A solid from the triangles that are left and those that came instead. `gone` marks what went, so names on it are unsure
+fn Solid.rebuilt(s: Solid, points: [V3], move corners: Vec<u64>, move of: Vec<FaceNumber>, gone: [bool]) -> Solid fails { FeatureError } {
+    let tidy: Vec<V3> = []
+    let number: Vec<u64> = Vec.filled(points.len(), points.len())
+    for c in mut corners {
+        if number[c] == points.len() {
+            number[c] = tidy.len()
+            tidy.push(points[c])
+        }
+        c = number[c]
+    }
+    // what covers the openings can be larger than the part of a face that went
+    let lost: Vec<bool> = Vec.filled(s.face_count(), false)
+    for t in 0..gone.len() { if gone[t] { lost[s.faces.of[t].index] = true } }
+    let raw = try Solid.from_triangles(move tidy, move corners, .Some(Faces { names: s.rows_without(lost), ..s.faces.clone() }.with_triangles(of)))
+    // what does not close had other neighbors than it seemed
+    let .Ok(closed) = raw else { fail .BadEdge }
+    // the old rims leave points inside the flat faces
+    (closed.with_names_measured().cleaned(SPECK) ?? fail .Shape(.Nothing)).proven()?
+}
+
+/// The facets that a cylinder or a cone has within a rim on its wall, as corners of triangles
+///
+/// The lines between facets run along the wall, and each crosses the rim at two of its points. Between two lines all is flat
+fn Solid.wall_cap(s: Solid, o: Opening, axis: Axis) -> Vec<u64> fails { FeatureError } {
+    let out: Vec<u64> = []
+    let normal = ORIGIN
+    for h in o.sides { normal = normal.plus(s.normal(s.pair[h] / 3)) }
+    let n = o.row.len()
+    // the wall unrolled: the way around it in mm, and along it
+    let (places, turn): (Vec<V2>, f64) = ([], 0.0)
+    let sum: f64 = 0.0
+    for i in 0..n { sum += axis.view(s.points[o.row[i]]).out }
+    let wide = sum / n.to_f64()
+    for i in 0..n {
+        let (a, b) = (axis.view(s.points[o.row[i]]), axis.view(s.points[o.row[(i + 1) % n]]))
+        places.push(v2(turn * wide, a.along))
+        turn += std.f64.atan2(a.way.cross(b.way).dot(axis.direction.v), a.way.dot(b.way))
+    }
+    if turn.abs() > 1.0 { fail .BadEdge }
+    let near = 1e-5 + 3.0 * s.rounding().min(2e-3)
+    let work: Vec<Vec<u64>> = [[i for i in 0..n]]
+    while work.try_pop() is .Some(piece) {
+        let shape = [places[i] for i in piece]
+        if chord_of(shape, near) is .Some((a, b)) {
+            let one: Vec<u64> = [piece[i] for i in a..b + 1]
+            let rest: Vec<u64> = [piece[i] for i in b..piece.len()]
+            for i in 0..a + 1 { rest.push(piece[i]) }
+            work.push(one)
+            work.push(rest)
+            continue
+        }
+        // the cap looks the same way as the wall around it
+        let up = ORIGIN
+        for i in 0..piece.len() { up = up.plus(s.points[o.row[piece[i]]].cross(s.points[o.row[piece[(i + 1) % piece.len()]]])) }
+        if up.dot(normal) <= 0.0 { fail .BadEdge }
+        let row = [o.row[i] for i in piece]
+        for c in core(try Region.new([flat_loop(s.points, row, up)]))?.triangles() { out.push(row[c]) }
+    }
+    out
+}
+
+/// Two corners of an outline right above each other with nothing but the inside between them, the lower number first
+fn chord_of(shape: [V2], near: f64) -> Option<(u64, u64)> {
+    let order: Vec<(f64, u64)> = [(shape[i].x, i) for i in 0..shape.len()]
+    order.sort_by { a, b => by_key(a, b) }
+    let n = shape.len()
+    for i in 0..n {
+        for k in i + 1..n {
+            if order[k].0 - order[i].0 > near { break }
+            let (a, b) = if order[i].1 < order[k].1 { (order[i].1, order[k].1) } else { (order[k].1, order[i].1) }
+            if b - a < 2 || b - a == n - 1 { continue }
+            let (low, high) = (shape[a].y.min(shape[b].y), shape[a].y.max(shape[b].y))
+            let blocked = [m for m in 0..n if m != a && m != b && (shape[m].x - shape[a].x).abs() <= near && shape[m].y >= low && shape[m].y <= high]
+            if blocked.is_empty() && encloses(shape, shape[a].plus(shape[b]).times(0.5)) { return .Some((a, b)) }
+        }
+    }
+    .None
+}

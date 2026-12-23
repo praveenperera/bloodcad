@@ -31,7 +31,7 @@ test "holes, pockets, bosses and grooves go away" {
     }
     let smooth = remove_faces(grooved, grooved.choose_faces(inside)?)?
     assert near(smooth.volume(), 1600.0, 1e-9) && sound(smooth)
-    // a round between two faces, and the outside of the part
+    // a part of a round, and the outside of the part
     let b = box(10.0, 8.0, 6.0)?
     let soft = fillet(b, b.edges_at([v3(10.0, 8.0, 3.0)])?, 2.0)?
     let round: Vec<u64> = []
