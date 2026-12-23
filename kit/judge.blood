@@ -221,7 +221,7 @@ fn Laid.check_lying(l: Laid, there: cad.Solid, bed: Bed, mut checks: Vec<Check>)
     checks.push(Check {
         kind: .Bed, outcome: if over <= TOUCH { .Passed } else { .Failed }, parts: name.clone(), measured: .Some(settled(over.max(0.0))),
         at_least: .None, at_most: .Some(0.0), unit: "mm",
-        text: "over the edge. The part is ${plain(size.x)} x ${plain(size.y)} x ${plain(size.z)} mm on plate ${l.spot.plate}, and the bed ${plain(bed.width)} x ${plain(bed.depth)} mm, ${plain(bed.height)} mm high",
+        text: "over the edge. The part is ${plain(size.x)} x ${plain(size.y)} x ${plain(size.z)} mm on plate ${l.spot.plate}, and the bed ${plain(bed.width)} x ${plain(bed.depth)} mm, ${plain(bed.height)} mm high${if over <= TOUCH { "" } else { p.advice(bed) }}",
     })
     // rounded as people see it, so that noise far below a printer cannot turn a value at its limit into a fault
     let contact = settled(p.lying.bed_contact())
