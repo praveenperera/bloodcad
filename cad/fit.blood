@@ -179,8 +179,10 @@ pub fn NearSurface.distance_to(n: NearSurface, p: V3) -> f64 {
     n.facets.nearest2(p, std.f64.INFINITY, mut stack).sqrt()
 }
 
-/// The point of a triangle that is closest to `p`
-fn closest_on_triangle(p: V3, a: V3, b: V3, c: V3) -> V3 {
+/// The point of the triangle from `a` over `b` to `c` that is closest to `p`. It may lie on an edge or a corner
+///
+/// For many points and a whole solid, `DistanceQuery.nearest` is faster
+pub fn closest_on_triangle(p: V3, a: V3, b: V3, c: V3) -> V3 {
     let n = b.minus(a).cross(c.minus(a))
     let nn = n.dot(n)
     if nn > 0.0 {

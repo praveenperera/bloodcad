@@ -162,23 +162,8 @@ fn outer_points(move all: Vec<V2>) -> Vec<V2> {
 pub fn Solid.bodies(s: Solid) -> Vec<Solid> {
     let (shell, count) = s.shells()
     if count == 1 { return [s.clone()] }
-    let parts: Vec<Solid> = []
-    for i in 0..count {
-        let mine = [t == i for t in shell]
-        parts.push(s.body_part(mine))
-    }
-    let volume = [p.volume() for p in parts]
-    let owner = Vec.from_fn<u64>(count) { i => i }
-    for i in 0..count {
-        if volume[i] > 0.0 { continue }
-        // a cavity belongs to the smallest body around it
-        let smallest: f64 = std.f64.INFINITY
-        for k in 0..count {
-            if volume[k] <= 0.0 || volume[k] >= smallest || parts[k].turns_around(parts[i]) < 1 { continue }
-            smallest = volume[k]
-            owner[i] = k
-        }
-    }
+    let pieces = Pieces.new(s, shell, count)
+    let owner = [pieces.home(i) ?? i for i in 0..count]
     let out: Vec<Solid> = []
     for i in 0..count {
         if owner[i] != i { continue }
