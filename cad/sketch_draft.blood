@@ -2,8 +2,8 @@ namespace cad
 
 /// The line or circle that carries one wall of a hole whose walls lean, at every depth
 ///
-/// The inside of the hole lies to the left. At depth zero the walls stand on the outline, and further
-/// down on the outline offset by `w`
+/// The walls move to the left. At depth zero they stand on the outline, and further down on the outline
+/// offset by `w`. The inside of the hole lies there, or its outside when the hole gets wider
 @derive(Copy) enum Rail {
     /// Moves to the left by `speed` times the offset
     Line { at: V2, way: V2, speed: f64 }
@@ -226,8 +226,9 @@ fn Pose.pruned(p: Pose, rails: [Rail], join: CornerJoin, fit: DraftFit) -> Pose 
 /// How finely the walls are built
 ///
 /// Two levels are one when their offsets differ by `same` or less, as walls between them would be no
-/// longer than `SPECK` along their slope
-@derive(Copy) struct DraftFit { chord: f64, same: f64 }
+/// longer than `SPECK` along their slope. A hole that gets wider has `wider`, and its loops run the other
+/// way around, so that its walls move to the left all the same
+@derive(Copy) struct DraftFit { chord: f64, same: f64, wider: bool }
 
 /// Adds the walls at the offset of `b`, and as many between them and the last ones as the bent edges
 /// between walls need
@@ -290,13 +291,16 @@ fn draft_walls(rails: [Rail], move first: Pose, depth: f64, join: CornerJoin, fi
 
 /// The body that a hole with leaning walls takes away, below the x-y plane
 ///
-/// At the depth `z` it is the outline offset inward by `z` times `lean`
+/// At the depth `z` it is the outline offset inward by `z` times `lean`, or outward when `lean` is negative
 fn Profile.drafted(p: Profile, depth: f64, lean: f64, join: CornerJoin, tolerance: Tolerance) -> Solid fails { DrawingError } {
     let all: Vec<Vec<Pose>> = []
     let tracks: Vec<Vec<Rail>> = []
     let levels: Vec<f64> = []
-    let fit = DraftFit { chord: tolerance.chord, same: SPECK * lean / (1.0 + lean * lean).sqrt() }
-    for l in p.loops {
+    let wider = lean < 0.0
+    let lean = lean.abs()
+    let fit = DraftFit { chord: tolerance.chord, same: SPECK * lean / (1.0 + lean * lean).sqrt(), wider }
+    for outline in p.loops {
+        let l = if wider { outline.reversed() } else { outline.clone() }
         let curves: Vec<Curve> = []
         for c in l.curves { for a in drawing_shaped(try c.as_arcs(OFFSET_FIT.max(tolerance.chord / 10.0)))? { curves.push(a) } }
         let rails: Vec<Rail> = []
@@ -435,9 +439,10 @@ fn draft_mesh(rails: [Rail], walls: [Pose], levels: [f64], lean: f64, fit: Draft
         for i in 0..n {
             if k == 0 { break }
             let j = (i + 1) % n
-            soup.quad(here[i], here[j], above[j], above[i])
+            if fit.wider { soup.quad(above[i], above[j], here[j], here[i]) } else { soup.quad(here[i], here[j], above[j], above[i]) }
         }
         above = here
+        if fit.wider { loop_ids.reverse() }
         floors[k].push(loop_ids)
     }
 }

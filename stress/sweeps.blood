@@ -1,0 +1,283 @@
+namespace stress
+
+/// What came of one random sweep
+enum SweepOutcome {
+    /// Closed, with the right volume and an even wall
+    Right
+    /// Refused with an error that names the place
+    Refused(str)
+    Wrong(str)
+}
+
+/// A random sweep and what it should come out as
+struct SweepCase {
+    outline: cad.Profile
+    path: cad.Wire
+    options: cad.SweepOptions
+    /// Volume without the wall
+    volume: f64
+    wall: f64
+    /// Planes in which an open path ends
+    ends: Vec<(cad.V3, cad.V3)>
+    /// What was drawn, for the report
+    label: str
+}
+
+/// A random path. All outlines keep their middle on it, so their volume is their area times its length
+fn sweep_path(mut dice: Dice, kind: u64) -> cad.Wire fails { cad.ShapeError, cad.DrawingError } {
+    match kind {
+        // a straight leg, a bend and another leg
+        0 | 1 => {
+            let (radius, first, turn) = (dice.between(4.0, 40.0), dice.between(3.0, 30.0), dice.between(20.0, 150.0))
+            let (s, c) = std.f64.sin_cos(turn * std.f64.PI / 180.0)
+            let from = cad.v3(0.0, 0.0, first)
+            let to = cad.v3(radius * (1.0 - c), 0.0, first + radius * s)
+            let end = to.plus(cad.v3(s, 0.0, c).times(dice.between(3.0, 30.0)))
+            cad.Wire.joined([cad.Wire.line(cad.ORIGIN, from)?, cad.Wire.tangent_arc(from, cad.Z_AXIS, to)?, cad.Wire.line(to, end)?])?
+        }
+        2 => cad.Wire.bezier([cad.ORIGIN, cad.v3(0.0, 0.0, dice.between(20.0, 70.0)), cad.v3(40.0, 0.0, 30.0).plus(dice.shift(25.0)), cad.v3(50.0, 0.0, 100.0).plus(dice.shift(25.0))])?
+        3 => {
+            let points: Vec<cad.V3> = [cad.ORIGIN]
+            for i in 0..(2 + dice.pick(3)) { points.push(points[i].plus(cad.v3(0.0, 0.0, 12.0)).plus(dice.shift(25.0))) }
+            cad.Wire.lines(points)?
+        }
+        4 => cad.Wire.helix(dice.between(4.0, 25.0), dice.between(10.0, 50.0), dice.between(5.0, 25.0), dice.pick(2) == 0)?
+        5 => cad.Wire.ellipse(dice.between(12.0, 40.0), dice.between(12.0, 40.0))?
+        _ => {
+            let (x, y) = (dice.between(20.0, 60.0), dice.between(20.0, 60.0))
+            cad.Wire.lines([cad.ORIGIN, cad.v3(x, 0.0, 0.0), cad.v3(x, y, 0.0), cad.v3(0.0, y, 0.0), cad.ORIGIN])?
+        }
+    }
+}
+
+fn sweep_case(seed: u64) -> SweepCase fails { cad.ShapeError, cad.DrawingError } {
+    let dice = Dice.new(seed)
+    let way = dice.pick(7)
+    let path = sweep_path(mut dice, way)?
+    let (a, b) = (dice.between(3.0, 16.0), dice.between(3.0, 16.0))
+    let shape = dice.pick(5)
+    let outline = match shape {
+        0 => cad.Loop.circle(a / 2.0)?
+        1 => cad.Loop.rectangle(a, b)?
+        2 => cad.Loop.rounded_rectangle(a, b, 0.3 * a.min(b))?
+        3 => cad.Loop.ellipse(a / 2.0, b / 2.0)?
+        _ => cad.Loop.polysides(a / 2.0, 3 + dice.pick(5))?
+    }
+    let round = path.is_closed()
+    let twist: cad.SweepTwist = match dice.pick(5) {
+        0 | 1 => .None
+        2 => if round { .Total(360.0) } else { .Total(dice.between(-200.0, 200.0)) }
+        3 => if round { .Eased(-360.0) } else { .PerMm(dice.between(-4.0, 4.0)) }
+        _ => if round { .None } else { .Stops([cad.TwistStop { at: 0.0, degrees: 0.0 }, cad.TwistStop { at: dice.between(0.2, 0.8), degrees: dice.between(-120.0, 120.0) }, cad.TwistStop { at: 1.0, degrees: dice.between(-120.0, 120.0) }]) }
+    }
+    let end = dice.between(0.4, 2.0)
+    // the mean of the area along the path, as a share of the area at its start
+    let (size, share): (cad.SweepSize, f64) = match (if round { 0 } else { dice.pick(4) }) {
+        1 => (.To(end), (1.0 + end + end * end) / 3.0)
+        2 => (.EasedTo(end), end + (end - 1.0) * (end - 1.0) * 13.0 / 35.0)
+        _ => (.Same, 1.0)
+    }
+    let wall = dice.between(0.6, 2.5)
+    let turn = match twist { .None => "", .Total(d) => " total $d", .Eased(d) => " eased $d", .PerMm(d) => " per mm $d", .Stops(s) => " stops ${s[1].at} ${s[1].degrees} ${s[2].degrees}" }
+    let grow = match size { .To(e) => " to $e", .EasedTo(e) => " eased to $e", _ => "" }
+    let kind = dice.pick(4)
+    let left: cad.SweepWall = if kind == 0 { .Inside(wall) } else if kind == 1 { .Outside(wall) } else { .Solid }
+    let ends: Vec<(cad.V3, cad.V3)> = if round { [] } else {
+        [(path.first_place(), path.tangent(0.0)?.vector()), (path.last_place(), path.tangent(1.0)?.vector())]
+    }
+    SweepCase {
+        volume: outline.area() * path.length() * share, outline: cad.Profile.new(outline)?, path, ends,
+        label: "${SWEEP_PATHS[way]} of ${path.length()}, ${SWEEP_SHAPES[shape]} $a $b$turn$grow",
+        options: .{ twist, size, wall: left, tolerance: cad.Tolerance.new(SWEEP_CHORD, 12.0)? }, wall: if left is .Solid { 0.0 } else { wall },
+    }
+}
+
+const SWEEP_CHORD: f64 = 0.02
+const SWEEP_PATHS: [str; 7] = ["bend", "bend", "bezier", "lines", "helix", "ellipse", "frame"]
+const SWEEP_SHAPES: [str; 5] = ["circle", "rectangle", "soft rectangle", "oval", "polygon"]
+
+/// Builds a random sweep and judges it without the code that made it
+fn try_sweep(seed: u64) -> SweepOutcome fails { cad.ShapeError, cad.DrawingError } {
+    let c = sweep_case(seed)?
+    let tried = try cad.sweep(c.outline, c.path, c.options)
+    if tried is .Err(e) {
+        // these tell where and what, and a wall can also be too thick for a whole outline
+        return if e is .TightBend { .. } | .ShortPiece { .. } | .MeetsItself { .. } | .NoRoom { .. } | .UnevenWall { .. } { .Refused("$e, ${c.label}") } else { .Wrong("$e, ${c.label}") }
+    }
+    let s = match move tried { .Ok(s) => s, .Err(e) => return .Wrong("$e") }
+    let judged = try faults_of("sweep", c.volume, .Ok(s.clone()))
+    let faults = match judged { .Ok(f) => f.clone(), .Err(e) => return .Wrong("cannot be judged: $e, ${c.label}") }
+    if faults.len() > 0 { return .Wrong(faults[0].clone()) }
+    let round = c.ends.len() == 0
+    // a bar, a ring, a tube, and a ring with a sealed passage
+    let hollow = c.wall > 0.0
+    let euler: i64 = if round || hollow { 0 } else { 2 }
+    if s.euler() != euler { return .Wrong("euler ${s.euler()}") }
+    if s.shell_count() != (if round && hollow { 2 } else { 1 }) { return .Wrong("${s.shell_count()} shells") }
+    if !hollow {
+        // facets lie inside of curves
+        if (s.volume() - c.volume).abs() > 0.03 * c.volume { return .Wrong("volume ${s.volume()} and not ${c.volume}") }
+        return .Right
+    }
+    let full = cad.sweep(c.outline, c.path, cad.SweepOptions { wall: .Solid, ..c.options }) ?? return .Wrong("only the wall can be built")
+    if uneven_wall(s, full, c.ends, c.wall, if c.options.wall is .Outside(_) { std.f64.INFINITY } else { 0.01 }) is .Some(why) { return .Wrong("$why, ${c.label}") }
+    .Right
+}
+
+/// How many of the points lie in the plane through `end` square to its direction
+fn level_with(k: [cad.V3], end: (cad.V3, cad.V3)) -> u64 {
+    let n: u64 = 0
+    for p in k { if p.minus(end.0).dot(end.1).abs() < 1e-6 { n += 1 } }
+    n
+}
+
+/// Says why an end of a tube is not flat or has another wall than it should
+fn uneven_rim(tube: cad.Solid, full: cad.Solid, end: (cad.V3, cad.V3), wall: f64, spare: f64) -> Option<str> {
+    // the outline of the full shape in the end plane
+    let outline: Vec<(cad.V3, cad.V3)> = []
+    for i in 0..full.triangle_count() {
+        let k = full.triangle(i)
+        if level_with(k, end) != 2 { continue }
+        for j in 0u64..3 { if level_with([k[j], k[(j + 1) % 3]], end) == 2 { outline.push((k[j], k[(j + 1) % 3])) } }
+    }
+    let slack = 0.02 + 2.0 * SWEEP_CHORD
+    let inner: u64 = 0
+    for i in 0..tube.triangle_count() {
+        let k = tube.triangle(i)
+        if level_with(k, end) != 3 { continue }
+        for p in k {
+            let gap = std.f64.INFINITY
+            for (a, b) in outline {
+                let way = b.minus(a)
+                let t = std.f64.clamp(p.minus(a).dot(way) / way.dot(way), 0.0, 1.0)
+                gap = gap.min(p.minus(a.plus(way.times(t))).len())
+            }
+            if gap < 0.2 * wall && gap < 4.0 * SWEEP_CHORD { continue }
+            inner += 1
+            // level, a wall that leans is wider than square to its surface, by half at 48 degrees
+            if gap < 0.99 * wall - slack || gap > 1.5 * (1.0 + spare) * wall + slack { return .Some("a rim of $gap and not $wall at ${p.x} ${p.y} ${p.z}") }
+        }
+    }
+    if inner < 3 { return .Some("an end at ${end.0.x} ${end.0.y} ${end.0.z} that is not flat") }
+    .None
+}
+
+/// Measures from the new face of a tube to the solid that it was made from, and tells the first place that is off
+///
+/// `spare` is how much thicker the wall may be, as a share of it
+fn uneven_wall(tube: cad.Solid, full: cad.Solid, ends: [(cad.V3, cad.V3)], wall: f64, spare: f64) -> Option<str> {
+    for e in ends { if uneven_rim(tube, full, e, wall, spare) is .Some(why) { return .Some(why) } }
+    let query = cad.DistanceQuery.new(full)
+    let step = tube.triangle_count() / 1500 + 1
+    let slack = 0.02 + 2.0 * SWEEP_CHORD
+    let t: u64 = 0
+    while t < tube.triangle_count() {
+        let k = tube.triangle(t)
+        t += step
+        let p = k[0].plus(k[1]).plus(k[2]).times(1.0 / 3.0)
+        let found = try query.nearest(p)
+        let gap = match found { .Ok(q) => q.minus(p).len(), .Err(e) => return .Some("no nearest place: $e") }
+        let near_end = false
+        for e in ends { if p.minus(e.0).dot(e.1).abs() < 1.5 * wall { near_end = true } }
+        // the face that was there before, and the ends, whose own faces are nearer
+        if gap < 0.2 * wall && gap < 4.0 * SWEEP_CHORD || near_end { continue }
+        if gap < 0.99 * wall - slack || gap > (1.0 + spare) * wall + slack { return .Some("a wall of $gap and not $wall at ${p.x} ${p.y} ${p.z}") }
+    }
+    .None
+}
+
+/// How steep a duct may flare, against its path, so that it must not be refused
+const GENTLE_FLARE: f64 = 0.6
+
+/// A random duct from a round collar to a flat mouth around a bend, as `models/duct` makes it
+fn try_duct(seed: u64) -> SweepOutcome fails { cad.ShapeError, cad.DrawingError } {
+    let dice = Dice.new(seed)
+    let (radius, collar, wall, turn) = (dice.between(8.0, 50.0), dice.between(4.0, 25.0), dice.between(0.8, 3.0), dice.between(10.0, 90.0))
+    let (width, height) = (radius * dice.between(1.0, 4.0), (radius * dice.between(0.5, 2.2)).max(4.0 * wall))
+    let bend = (radius.max(height / 2.0) + 6.0) * dice.between(1.1, 3.0)
+    let (sine, cosine) = std.f64.sin_cos(turn * std.f64.PI / 180.0)
+    let low = cad.v3(0.0, 0.0, collar)
+    let high = low.plus(cad.v3(bend * (1.0 - cosine), 0.0, bend * sine))
+    let end = high.plus(cad.v3(sine, 0.0, cosine).times(collar))
+    let path = cad.Wire.joined([cad.Wire.line(cad.ORIGIN, low)?, cad.Wire.tangent_arc(low, cad.Z_AXIS, high)?, cad.Wire.line(high, end)?])?
+    let round = cad.Profile.new(cad.Loop.circle(radius)?)?
+    let corner = height.min(width) / 6.0
+    let mouth = cad.Profile.new(cad.Loop.rounded_rectangle(height, width, corner)?)?
+    let straight = collar / path.length()
+    let stops: Vec<cad.SweepStop> = [
+        .{ profile: round.clone(), at: 0.0 }, .{ profile: round, at: straight },
+        .{ profile: mouth.clone(), at: 1.0 - straight }, .{ profile: mouth, at: 1.0 },
+    ]
+    let label = "duct of $radius to $width x $height, turn $turn, bend $bend, collar $collar, wall $wall"
+    let options = cad.SweepOptions { up: cad.Y_AXIS, wall: .Inside(wall), tolerance: cad.Tolerance.new(SWEEP_CHORD, 12.0)? }
+    let tried = try cad.sweep_between(stops, path, options, .Eased)
+    if tried is .Err(e) {
+        // the outline moves fastest halfway, and is squeezed on the inside of the bend
+        let tip = cad.v2(width / 2.0 - 0.3 * corner, height / 2.0 - 0.3 * corner).len()
+        let most = (width / 2.0 - radius).abs().max((height / 2.0 - radius).abs()).max((tip - radius).abs())
+        let flare = 1.5 * most / (bend * turn * std.f64.PI / 180.0 * (1.0 - radius.max(height / 2.0) / bend))
+        return if e is .UnevenWall { .. } && flare > GENTLE_FLARE { .Refused("$e, $label") } else { .Wrong("flare $flare, $e, $label") }
+    }
+    let s = match move tried { .Ok(s) => s, .Err(e) => return .Wrong("$e") }
+    let judged = try faults_of("duct", radius, .Ok(s.clone()))
+    let faults = match judged { .Ok(f) => f.clone(), .Err(e) => return .Wrong("cannot be judged: $e, $label") }
+    if faults.len() > 0 { return .Wrong("${faults[0]}, $label") }
+    // one body with one passage, which is open all the way
+    if s.euler() != 0 || s.shell_count() != 1 { return .Wrong("euler ${s.euler()}, ${s.shell_count()} shells, $label") }
+    for i in 0u64..=20 { if s.winding_at(path.at(i.to_f64() / 20.0)?).abs() > 0.01 { return .Wrong("the passage is closed, $label") } }
+    let full = cad.sweep_between(stops, path, cad.SweepOptions { wall: .Solid, ..options }, .Eased) ?? return .Wrong("only the wall can be built, $label")
+    let ends = [(cad.ORIGIN, cad.v3(0.0, 0.0, 1.0)), (end, cad.v3(sine, 0.0, cosine))]
+    if uneven_wall(s, full, ends, wall, 0.1) is .Some(why) { return .Wrong("$why, $label") }
+    .Right
+}
+
+/// One line for each wrong sweep, and how many were built and refused
+struct SweepRun { made: u64, refused: u64, wrong: Vec<str>, reasons: Vec<str> }
+
+/// The kinds of random sweeps that `stress` can run
+@derive(Copy, Eq) enum SweepKind { Sweep, Duct, Neck, TightBend, Spring, Pipe, RoundedPipe }
+
+/// The kind that a command of the stress program names
+fn sweep_kind(name: str) -> Option<SweepKind> {
+    match name {
+        "sweeps" => .Some(.Sweep)
+        "ducts" => .Some(.Duct)
+        "necks" => .Some(.Neck)
+        "tight-bends" => .Some(.TightBend)
+        "springs" => .Some(.Spring)
+        "pipes" => .Some(.Pipe)
+        "rounded-pipes" => .Some(.RoundedPipe)
+        _ => .None
+    }
+}
+
+fn tried_kind(seed: u64, kind: SweepKind) -> Option<SweepOutcome> needs { std.tasks.Tasks } {
+    let outcome: Option<SweepOutcome> = match kind {
+        .Sweep => try try_sweep(seed)
+        .Duct => try try_duct(seed)
+        .Neck => try try_neck(seed)
+        .TightBend => try try_tight(seed)
+        .Spring => try try_spring(seed)
+        .Pipe => try try_pipe(seed, false)
+        .RoundedPipe => try try_pipe(seed, true)
+    }
+    outcome
+}
+
+fn sweep_run(seeds: Vec<u64>, kind: SweepKind = .Sweep) -> SweepRun needs { std.tasks.Tasks } {
+    let done = std.tasks.par_map_dynamic(seeds, 1, { s => tried_kind(s, kind) })
+    let name = match kind { .Sweep => "sweep", .Duct => "duct", .Neck => "neck", .TightBend => "tight bend", .Spring => "spring", .Pipe => "pipe", .RoundedPipe => "rounded pipe" }
+    let run = SweepRun { made: 0, refused: 0, wrong: [], reasons: [] }
+    for i in 0..done.len() {
+        match done[i] {
+            .Some(.Right) => { run.made += 1 }
+            .Some(.Refused(why)) => {
+                run.refused += 1
+                run.reasons.push("$name ${seeds[i]}: $why")
+            }
+            .Some(.Wrong(why)) => run.wrong.push("$name ${seeds[i]}: $why")
+            .None => run.wrong.push("$name ${seeds[i]}: could not be tried")
+        }
+    }
+    run
+}

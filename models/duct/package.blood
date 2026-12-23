@@ -1,0 +1,9 @@
+/// `duct`: a duct from a round hose to a flat mouth around a bend
+Package {
+    name: "duct"
+    entry: "duct.main"
+    deps: [
+        Dep { name: "cad", source: .Path { path: "../../cad" }, caps: [] }
+        Dep { name: "kit", source: .Path { path: "../../kit" }, caps: [.Fs, .Stdio, .Env, .Scheduler] }
+    ]
+}

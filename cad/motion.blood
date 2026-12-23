@@ -144,6 +144,18 @@ fn Motion.steps(m: Motion, move pair: MotionParts, stride: f64) -> Vec<f64> fail
     pair.steps(stride, MOTION_POSITIONS) catch { MotionStop { share } => fail .Unproven { first: pair.names.0.clone(), second: pair.names.1.clone(), value: m.value(share) } }
 }
 
+/// The gap between two parts where the drive starts, or `None` when they do not move against each other
+///
+/// It takes far less than `check`, whose smallest gap is never larger by more than the accuracy
+pub fn Motion.first_gap(m: Motion, first: str, second: str) -> Option<f64> fails { ShapeError, MotionError } {
+    for name in [first.clone(), second.clone()] { if !m.parts.any({ p => p.name == name }) { fail MotionError.NoSuchPart { name: name.clone() } } }
+    let (i, j) = (m.index(first), m.index(second))
+    if !m.legs(i, j).1.any({ l => l.moves() }) { return .None }
+    let one = m.parts[i].solid.moved(m.pose(i, 0.0))?
+    let two = m.parts[j].solid.moved(m.pose(j, 0.0))?
+    .Some(DistanceQuery.new(two).between(one).distance)
+}
+
 /// Makes two parts one, because a press fit, a screw or glue holds them together
 ///
 /// They are not checked against each other, and sink together in `at_rest`. They have to move the same way to within

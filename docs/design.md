@@ -15,14 +15,14 @@ starts with the area's name or with a name from its row.
 | Curves: profiles and sketches | `curve*` `path*` `profile*` `sketch*` `drawing*` |
 | Solids: making and changing them | `sweep*` `edge*` `shell*` `draft*` `offset*` `thread*` `hull*` `pattern*` `feature*` |
 | Topology: selecting, measuring, repairing | `select*` `measure*` `fit*` `printing*` `repair*` `simplify*` `color*` |
-| Files | `stl*` `obj*` `dxf*` `import*`, and all of `files/` |
+| Files | `stl*` `obj*` `dxf*` `glb*` `import*`, and all of `files/` |
 | Text, outlines of faces, detail on surfaces | `text*` `font*` `projection*` `detail*` |
 | Implicit: fields, lattices, voxels | `implicit*` `lattice*` `voxel*` |
 | Mechanisms | `placement*` `assembly*` `mate*` `gear*` `motion*` `joint*` |
 
 A change to a core file is small, only adds, and gets its own commit.
 
-`files/` reads 3MF and SVG files and gray pictures. It is a package of its own because it
+`files/` reads 3MF and SVG files and pictures. It is a package of its own because it
 needs the packages `xml`, `zip` and `image`, and `cad` builds without downloads. The parts that all
 readers share are in `cad/import*`: the error, the limits, the split of a mesh
 into bodies and the pen for outlines. `Drawing.from_loops` sorts the outlines into

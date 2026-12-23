@@ -1,0 +1,89 @@
+namespace stress
+
+/// Points that are tried around each shadow
+const SHADOW_POINTS: u64 = 300
+/// Points closer to the outline than this could lie on either side
+const SHADOW_EDGE: f64 = 1e-3
+
+/// The shadow of two random shapes together, from the side, from above or from anywhere
+fn shadow_judge(family: Family, seed: u64) -> FlatVerdict {
+    let v = FlatVerdict { faults: [], refused: [], samples: 0, solids: 0 }
+    let .Ok(c) = (try build(family, seed)) else { return v }
+    let .Ok(part) = (try cad.union(c.p, c.q)) else { return v }
+    let d = Dice.new(seed ^ 0x5ad0)
+    let turn = d.turn()
+    let up = match d.pick(4) { 0 => cad.v3(0.0, 0.0, 1.0), 1 => cad.v3(0.0, -1.0, 0.0), 2 => cad.v3(1.0, 0.0, 0.0), _ => turn.vector(cad.v3(0.0, 0.0, 1.0)) }
+    if (try shadow_check(mut v, part, up, mut d)) is .Err(e) { v.faults.push("the check fails with ${std.text.show(e)}") }
+    v
+}
+
+fn shadow_check(mut v: FlatVerdict, part: cad.Solid, up: cad.V3, mut d: Dice) fails { cad.ShapeError } {
+    let plane = cad.Plane.facing(part.bounds().center(), cad.Direction.new(up)?)?
+    let shadow = match (try part.shadow(plane)) {
+        .Ok(s) => s
+        .Err(e) => {
+            v.refused.push("shadow")
+            // a part may be thinner than a line
+            if e != .Nothing { v.faults.push("fails with ${std.text.show(e)}") }
+            return
+        }
+    }
+    let outline = shadow.drawing()
+    let flat = [plane.to_local(part.corner(k)) for k in 0..(3 * part.triangle_count())]
+    let b = outline.bounds()
+    let room = 0.1 * (b.width() + b.height())
+    for _ in 0..SHADOW_POINTS {
+        let p = cad.v2(d.between(b.low.x - room, b.high.x + room), d.between(b.low.y - room, b.high.y + room))
+        let near = false
+        for l in outline.loops() { if l.nearest(p).distance < SHADOW_EDGE { near = true } }
+        if near { continue }
+        let covered = false
+        for t in 0..part.triangle_count() { if shadow_covers(flat[3 * t], flat[3 * t + 1], flat[3 * t + 2], p) { covered = true; break } }
+        v.samples += 1
+        if covered != (outline.side_of(p) == .Inside) {
+            v.faults.push("the point ${std.text.show(p)} is ${if covered { "covered and left out" } else { "free and taken in" }}")
+            return
+        }
+    }
+    match (try shadow.extrude(1.0)) {
+        .Err(e) => v.faults.push("does not extrude: ${std.text.show(e)}")
+        .Ok(s) => match (try s.to_stl()) {
+            // parts far from the origin, or smaller than a file can tell apart
+            .Err(_) => v.refused.push("save")
+            .Ok(bytes) => match (try check.Mesh.parse(bytes)) {
+                .Err(_) => v.faults.push("has a bad file")
+                .Ok(m) => { v.solids += 1; if !m.report_here().is_clean() { v.faults.push("is not clean") } }
+            }
+        }
+    }
+}
+
+/// Whether a point lies in a flat triangle that may run either way
+fn shadow_covers(a: cad.V2, b: cad.V2, c: cad.V2, p: cad.V2) -> bool {
+    let (x, y, z) = (b.minus(a).cross(p.minus(a)), c.minus(b).cross(p.minus(b)), a.minus(c).cross(p.minus(c)))
+    x >= 0.0 && y >= 0.0 && z >= 0.0 && x + y + z > 0.0 || x <= 0.0 && y <= 0.0 && z <= 0.0 && x + y + z < 0.0
+}
+
+/// Runs one family or all and prints a line per fault. Returns the number of faults, or none for an unknown name
+fn shadow_all(name: str, first: u64, count: u64) -> Option<u64> needs { std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    let bad: u64 = 0
+    let known = false
+    for f in FAMILIES {
+        if name != "all" && name != f.0 { continue }
+        known = true
+        let seeds = Vec.from_fn<u64>(count) { i => first + i }
+        let verdicts = std.tasks.par_map_dynamic(seeds, 1, { s => shadow_judge(f.1, s) })
+        let (faults, refused, samples, solids) = (0u64, 0u64, 0u64, 0u64)
+        for i in 0..verdicts.len() {
+            let v = verdicts[i]
+            if v.faults.len() > 0 && faults < 12 { std.sys.Stdio.write_out("  ${f.0} ${seeds[i]}: ${v.faults[0]}\n")? }
+            faults += v.faults.len()
+            refused += v.refused.len()
+            samples += v.samples
+            solids += v.solids
+        }
+        std.sys.Stdio.write_out("${f.0}: $count cases, $faults faults, $refused refused, $samples points checked, $solids solids\n")?
+        bad += faults
+    }
+    if known { .Some(bad) } else { .None }
+}

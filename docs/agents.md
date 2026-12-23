@@ -233,7 +233,7 @@ fn soft_box() -> cad.Solid fails { kit.Error, cad.ShapeError, cad.FeatureError }
 - Many holes, as in a grille, go into one drawing that is cut once. A loop of cuts gets slow:
   [recipes.md](recipes.md#many-holes-at-once).
 - Letters, logos and parts from a file: `sizes` asks for the file with `d.file(path)`, and `build` gets
-  its bytes. `models/nameplate/` is a whole model that puts any text on a plate, raised or engraved:
+  its bytes. `models/nameplate/` is a whole model that puts any text on a plate, raised, engraved or in a second filament:
   [models.md](models.md#files-that-a-model-needs).
 
 ## Limits of the printer
@@ -271,15 +271,18 @@ values go into a file for `--printer`: [printers.md](printers.md).
 | A part larger than the bed, in pieces | [models.md](models.md#parts-larger-than-the-bed), `models/channel/` |
 | Anything that turns, folds or slides: hinges, cranks, drawers, ball mounts, knobs, lids that swing. Always describe how it moves, since parts that fit in the model can still jam | [models.md](models.md#parts-that-move), `models/crank/` |
 | Outlines with arcs, holes, offsets, rounded corners, patterns | [drawings.md](drawings.md) |
-| Rounded and beveled edges, hollow parts, holes for screws, threads, slanted sides, ducts that change shape, sweeps, lofts, patterns | [features.md](features.md) |
+| Rounded and beveled edges, hollow parts, holes for screws, threads, slanted sides, sweeps, lofts, patterns | [features.md](features.md) |
+| Springs, bent handles, ducts and pipes with branches | [features.md](features.md#springs-handles-and-pipes-to-copy) to copy from, `models/duct/` |
 | Smooth surfaces through points, outlines or a loop of curves: grips, mice, dishes, lampshades, caps, scans | [freeform.md](freeform.md), `models/handle/` |
 | Lattices, infill inside a wall, smooth joins between solids, offsets of difficult solids | [fields.md](fields.md) |
 | Sizes, wall thickness, gaps and distances in numbers, picking faces and edges, repair, a scan with too many triangles, colors | [inspect.md](inspect.md) |
 | Letters and signs | [text.md](text.md), `models/nameplate/` |
+| Two or more colors in one part | [models.md](models.md#several-filaments), `models/nameplate/` with `lettering=inlaid` |
 | Hinges, snap fits, slides, latches, ball joints, lids with threads, and pockets for nuts, inserts and bearings | [joints.md](joints.md) |
 | Examples of whole parts: plates, boxes, lids, vents, knobs, threads, snap fits, ribs, hinges, swept bars, lofts, rounded edges, channels | `models/ladder/`. Whole models with named sizes and checks: `models/starter/`, `models/nameplate/`, `models/channel/`, `models/crank/`, `models/handle/` |
 | Gears, racks and worms, mates that place parts, and movements in a test | [mechanisms.md](mechanisms.md), `examples/bassinet/` |
 | Logos and parts from SVG, DXF, STL, OBJ or 3MF files | [README](../README.md#print) |
+| A model from a scan app or a 3D generator, as a GLB file | [inspect.md](inspect.md#models-from-scan-apps-and-3d-generators) |
 | Pictures: other sides, cuts, zoom, marks | [pictures.md](pictures.md) |
 | What is in the exported folder, also STL files of the parts in their finished places | [printing.md](printing.md) |
 | A changed part in a project that is already set up in OrcaSlicer | [orcaslicer.md](orcaslicer.md) |
@@ -304,10 +307,15 @@ A refused step or a failed check writes no file. Do not work around it by droppi
 | `FeatureError.Unclear` | Several edges or faces meet at the point that you gave. Take a point in the middle of the one you mean |
 | `DrawingError.Unclear` | Edges of a drawing lie almost on each other. Move or resize one by 0.01 mm or more |
 | `FeatureError.Backwards` | The axis of a hole leaves the part at `at`. Reverse it. From the top, a hole runs along `cad.Z_AXIS.reversed()` |
-| `FeatureError.Buried` | The point `at` of a hole lies inside the part, or the axis runs along the surface there. Put `at` on the surface where the drill enters |
-| `FeatureError.TooLarge` | The rounding, chamfer or wall does not fit on the faces around it, or the part is thin there. Make it smaller |
+| `FeatureError.Buried` | The point `at` of a hole lies inside the part, or the axis runs along the surface there. Put `at` on the surface where the drill enters. For a pipe with branches: an open end lies inside the wall of another arm, so make its own arm longer |
+| `FeatureError.TooLarge` | The rounding, chamfer or wall does not fit on the faces around it, or the part is thin there. Make it smaller. For a pipe with branches: start the arm in a wider one, make the arms longer or the round smaller. For a spring: make the wire lower or the coil wider |
+| `FeatureError.TightBend` | A path bends tighter than its outline is wide. `along` says where, in mm from the start of the path. Bend it with the radius `least` or more, or make the outline narrower on the inside of the bend |
+| `FeatureError.ShortPiece` | Two corners of a path are too close, or a stop of the outline, size or twist is too close to a corner. Make the piece between them longer than `least`, move the stop, or give `Wire.bent` a smaller radius |
+| `FeatureError.MeetsItself` | What follows the path runs into itself at `along` and `other`. Move these places apart, or make the outline smaller |
+| `FeatureError.NoRoom`, `FeatureError.UnevenWall` | The outline is too narrow for the wall there, the wall closes a neck of it, or it changes too fast. Make the wall thinner, the outline larger or the change longer, and round sharp corners of the path |
+| `FeatureError.CoilsTouch` | The coils of a spring are too close. Make it longer, or take fewer turns or thinner wire, until the pitch is `least` or more |
 | `FeatureError.BadEdge` | These edges cannot be worked on together. Do the inner edges first, use one radius per corner, and see [features.md](features.md#edges) |
-| `FeatureError.Bulges` | A smooth loft swells, dips or runs past its sections by `by` mm at the place it names. Add a section there, or allow it with `bulge` |
+| `FeatureError.Bulges` | A smooth loft or `sweep_between` swells, dips or runs past its sections by `by` mm at the place it names. Add a section there, allow it with `bulge`, or for a sweep take `.Straight` or `.Eased` |
 | `FreeformError.X` | A smooth surface folds, crosses itself or bends too tightly for its wall. The message names the place, and see [freeform.md](freeform.md#what-is-refused) |
 | `DetailError.X` | A text, grip or texture does not fit on its face. See [surface-detail.md](surface-detail.md#what-is-refused) |
 | `ImplicitError.Apart` | `blend` needs two solids that overlap or touch. Let them reach into each other |
@@ -324,6 +332,8 @@ A refused step or a failed check writes no file. Do not work around it by droppi
 | `FAIL closed`, `FAIL crossing` | Surfaces touch along an edge, or a wall is thinner than the file can hold. The message gives the place |
 | `FAIL contact` | The part stands on a point or an edge. Turn it with `print` |
 | `FAIL overlap`, `FAIL clearance` | Two parts are in each other's way, or their gap has another size. Look at it with `--zoom` |
+| `FAIL overlap ... body` | Two bodies of a part share material. Cut one out of the other, see [models.md](models.md#several-filaments) |
+| `WARN body-width` | A stroke of one color is narrower than a line of a 0.4 mm nozzle, so the slicer may leave it out. Make the letters larger or bolder |
 | `FAIL movement` | Two parts meet while they move. The message has the angle or travel, the place and the depth. Move them apart there, or check the axis that you gave |
 | `FAIL rest ... to climb` | The parts rest on each other lower than you modeled them, and one hits something there. Make smaller gaps below it, lower what is in its way, or give it more room. The message says how far each part sinks |
 | `FAIL rest ... falls off` | Nothing is under a loose part. Name what keeps it with `holds` or `joins`, or the design lets it fall out |

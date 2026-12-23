@@ -129,6 +129,22 @@ test "the leaves of a hinge that prints in one piece fold" {
     assert refused
 }
 
+test "bodies and painted faces print in filaments of their own" {
+    let design = kit.Design.new(.unmeasured())
+    let stand = cad.box(20.0, 20.0, 5.0, .Corner(cad.v3(0.0, 30.0, 0.0)))?
+    let white = kit.filament(1, "PLA white", cad.Color.hex("#F0F0F0")?)?
+    let red = kit.filament(2, "PLA red", cad.Color.hex("#C01020")?)?
+    let _ = design.part("stand", stand, .{ filament: .Some(white.clone()) })?
+    let plate = cad.box(40.0, 20.0, 3.0, .Corner(cad.ORIGIN))?
+    let letters = cad.box(20.0, 4.0, 0.8, .Corner(cad.v3(10.0, 8.0, 2.2)))?
+    let bodies = [kit.Body.new("plate", cad.cut(plate, letters)?, .Some(white.clone())), kit.Body.new("letters", letters, .Some(red.clone()))]
+    let _ = design.part_of_bodies("sign", bodies)?
+    let tile = cad.box(20.0, 20.0, 3.0, .Center(cad.v3(0.0, 0.0, 1.5)))?
+    let top = tile.faces_at([cad.v3(0.0, 0.0, 3.0)])?
+    let painted = tile.painted().with_color(cad.Color.hex("#F0F0F0")?).with_face_color(top, cad.Color.hex("#C01020")?)?
+    let _ = design.part_of_bodies("tile", [kit.Body.painted("tile", painted, [white, red])])?
+}
+
 test "a lid is held by its screw and comes off without it" {
     let design = kit.Design.new(kit.Printer.unmeasured())
     // a post in the middle of the box takes the screw. The lid lies 0.2 mm above the rim, with 0.4 mm around its plug

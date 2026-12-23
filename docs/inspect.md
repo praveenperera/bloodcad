@@ -310,6 +310,45 @@ repair passed with an error over 1%, but some losses leave no trace in what rema
 
 So look at `holes` in the report when a file had wide ones.
 
+### Models from scan apps and 3D generators
+
+These apps write GLB files. `cad.read_glb` gives a part for every mesh in the scene, in place, with
+its name and with z up:
+
+```blood
+let scan = cad.read_glb(std.sys.Fs.read("figure.glb")?)?
+let figure = scan.parts[0].mesh.repair(.{ largest_hole: 50.0 })?.solid
+// a generator makes every model about 1 m high, so this one becomes 80 mm
+let size = 80.0 / figure.bounds().size().z
+let small = figure.moved(cad.Affine.scale(size, size, size))?
+```
+
+GLB files are in meters. When an app wrote other lengths, name them: `read_glb(bytes, .Millimeter)`.
+Look at `bounds` before you print.
+
+Most of these models have open borders, so `to_solids` refuses them and `repair` closes them. Holes
+are measured before you make the model smaller. If `repair` fails, `voxel_repair` in
+[fields.md](fields.md) makes a solid from a grid. A dense scan is slow to work with, so take
+[triangles away](#fewer-triangles).
+
+`color` on a part is its plain color, and `painted` gives the bodies with the plain colors of
+their faces. Pictures and colors of single corners are not read, so a part that only has those has
+no color.
+
+Hidden meshes are left out, and `scan.skipped` counts them.
+
+What the reader refuses, and what to do:
+
+| Error | Meaning |
+| --- | --- |
+| `Compressed` | Draco or meshopt packed the triangles, and the file has no plain ones beside them. Save it without compression |
+| `Posed` | A skeleton or a blend of shapes bends the mesh. Save it as a mesh in that pose |
+| `OtherFile` | The triangles lie in another file. Save everything in one GLB file |
+| `Unsupported` | The file is not in version 2 of glTF, needs an extension that changes shapes, repeats a mesh by the extension for many copies, or gives places as changes to others (sparse) |
+| `WrongLength` | The file was cut short. Download it again |
+| `BadSyntax` | This is no GLB file, or its text is damaged. A `.gltf` file is text, so save it as GLB |
+| `BadEntry` | An entry of the file is damaged. `list` and `index` say which |
+
 ## Fewer triangles
 
 A scan or a solid from a [field](fields.md) can have a hundred times the triangles that its
@@ -337,7 +376,7 @@ let part = light.solid
   thickness. So a wall of 0.4 mm keeps at least 0.2 mm, and never touches the other side
 - A distance far larger than the shape needs takes much longer and hardly takes more away, as
   every triangle then looks far for the other side of its wall. A ball with a radius of 10 mm
-  and 6,162 triangles keeps 124 of them after 0.1 s when you allow 1 mm, and 122 after 1.3 s
+  and 6,162 triangles keeps 124 of them after 0.1 s when you allow 1 mm, and 122 after 0.9 s
   when you allow 10 mm. Count on up to 1 ms for each triangle
 - On a dense mesh with corners, that search can stop early, and the surface then moves less
   than it may. Calling it again takes more away. The distances of all calls add up

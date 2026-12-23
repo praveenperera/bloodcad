@@ -1,0 +1,82 @@
+namespace kit
+
+test "a stroke narrower than the nozzle warns with its body, and a flat inlay does not" {
+    provide { std.tasks.PoolTasks } {
+        for (width, warns) in [(0.3f64, true), (0.5, false), (4.0, false)] {
+            let d = Design.new(Printer.unmeasured())
+            let (plate, letters) = inlaid(width)?
+            // the way it prints does not matter for what is narrow from above
+            let _ = d.part_of_bodies("sign", [Body.new("plate", plate, .Some(white()?)), Body.new("letters", letters, .Some(red()?))], .{ print: cad.Affine.turn_z(30.0) })?
+            let narrow = [c.clone() for c in checks_of(d)? if c.kind == .BodyWidth && c.outcome != .Passed]
+            assert narrow.len() == (if warns { 1 } else { 0 })
+            if warns {
+                assert is_fault(narrow[0], .BodyWidth, .Warned, 0.3) && narrow[0].text.contains("body \"letters\"") && narrow[0].at_least == .Some(LEAST_BODY_WIDTH)
+            }
+        }
+    }
+}
+
+/// The width that the check measures for a body beside others, and whether it warns
+fn width_of(solid: cad.Solid) -> (f64, bool) fails { cad.ShapeError } {
+    let c = Body.new("shape", solid).check_width("sign")
+    (c.measured ?? -1.0, c.outcome == .Warned)
+}
+
+test "a mark without parallel sides is as wide as the largest circle in it" {
+    for side in [0.3f64, 3.0] {
+        let mark = cad.extrude(cad.Profile.new(cad.Loop.polygon([cad.v2(0.0, 0.0), cad.v2(side, 0.0), cad.v2(0.5 * side, 0.8 * side)])?)?, 0.4)?
+        let (width, warns) = width_of(mark)?
+        // twice the area over half of the way around it
+        let circle = 0.8 * side * side / (0.5 * side * (1.0 + 2.0 * std.f64.sqrt(0.89)))
+        assert (width - circle).abs() < 0.002 * circle && warns == (side < 1.0)
+    }
+}
+
+test "strokes that meet in a sharp corner keep their width" {
+    // a V whose arms are 3 mm wide and 12 degrees apart, and the plate around it
+    let (across, up) = (std.f64.sin(6.0 * std.f64.PI / 180.0), std.f64.cos(6.0 * std.f64.PI / 180.0))
+    let (tall, wide) = (30.0f64, 3.0 / up)
+    let high = tall * across / up
+    let letter = cad.Loop.polygon([
+        cad.v2(wide / 2.0, 0.0), cad.v2(high + wide / 2.0, tall), cad.v2(high - wide / 2.0, tall), cad.v2(0.0, tall - (high - wide / 2.0) * up / across)
+        cad.v2(-high + wide / 2.0, tall), cad.v2(-high - wide / 2.0, tall), cad.v2(-wide / 2.0, 0.0)
+    ])?
+    let mark = cad.extrude(cad.Profile.new(letter)?, 0.4)?
+    let (width, warns) = width_of(mark)?
+    std.test.assert_eq("$width", (width - 3.0).abs() < 0.03 && !warns, true)
+    let plate = cad.cut(cad.box(40.0, 60.0, 3.0, .Center(cad.v3(0.0, 15.0, -1.1)))?, mark)?
+    assert !width_of(plate)?.1
+}
+
+test "a tilted face makes neither the body nor its inlay narrow" {
+    // a desk sign of 80 x 40 mm whose top leans, with a bar in it
+    for (degrees, wide, warns) in [(0.0f64, 6.0f64, false), (2.0, 6.0, false), (10.0, 6.0, false), (20.0, 6.0, false), (44.0, 6.0, false), (10.0, 0.3, true), (30.0, 0.3, true)] {
+        let lean = cad.Affine.turn_x(degrees).then(cad.Affine.shift(cad.v3(0.0, 0.0, 30.0)))
+        let block = cad.box(80.0, 40.0, 100.0, .Center(cad.v3(0.0, 0.0, 50.0)))?
+        let above = cad.box(300.0, 300.0, 200.0, .Center(cad.v3(0.0, 0.0, 100.0)))?.moved(lean)?
+        let room = cad.box(20.0, wide, 1.0, .Center(cad.v3(0.0, 0.0, 0.1)))?.moved(lean)?
+        let base = cad.cut(cad.cut(block, above)?, room)?
+        let bar = cad.box(20.0, wide, 0.4, .Center(cad.v3(0.0, 0.0, -0.2)))?.moved(lean)?
+        let (width, narrow) = width_of(bar)?
+        std.test.assert_eq("bar at $degrees: $width", (width - wide).abs() < 1e-4 && narrow == warns, true)
+        // the room for a thin bar is no narrow place of the material around it
+        let around = width_of(base)?
+        std.test.assert_eq("base at $degrees: ${around.0}", around.0 > 5.0 && !around.1, true)
+    }
+    // the material between two rooms counts
+    let ridge = cad.box(80.0, 40.0, 3.0, .Center(cad.v3(0.0, 0.0, -1.5)))?
+    for x in [-5.15f64, 5.15] { ridge = cad.cut(ridge, cad.box(10.0, 20.0, 1.0, .Center(cad.v3(x, 0.0, 0.1)))?)? }
+    let (width, warns) = width_of(ridge.moved(cad.Affine.turn_x(20.0))?)?
+    assert (width - 0.3).abs() < 1e-4 && warns
+}
+
+test "round and pointed bodies are measured through their middle" {
+    let ball = cad.sphere(5.0)?
+    let nose = cad.cone(10.0, 0.0, 10.0)?
+    for (solid, least) in [(ball, 9.5f64), (nose, 9.5)] {
+        let (width, warns) = width_of(solid)?
+        std.test.assert_eq("$width", width > least && width < 20.1 && !warns, true)
+    }
+    // no part of a grain of 0.2 mm prints
+    assert width_of(cad.sphere(0.1)?)?.1
+}

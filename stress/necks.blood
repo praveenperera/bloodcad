@@ -1,0 +1,167 @@
+namespace stress
+
+/// Points of a square grid around an outline, how far each is from it, which are inside, and which a wall covers that
+/// goes sharp around a corner
+struct NeckGrid { count: u64, step: f64, low: cad.V2, far: Vec<f64>, inside: Vec<bool>, corner: Vec<bool> }
+
+const NECK_CELLS: u64 = 120
+
+fn NeckGrid.around(outline: [cad.V2], wall: f64) -> NeckGrid {
+    let (low, high) = (outline[0], outline[0])
+    for p in outline {
+        low = cad.v2(low.x.min(p.x), low.y.min(p.y))
+        high = cad.v2(high.x.max(p.x), high.y.max(p.y))
+    }
+    low = low.minus(cad.v2(2.5 * wall, 2.5 * wall))
+    let step = ((high.x - low.x).max(high.y - low.y) + 2.5 * wall) / NECK_CELLS.to_f64()
+    let g = NeckGrid { count: NECK_CELLS, step, low, far: [], inside: [], corner: [] }
+    for i in 0..(NECK_CELLS * NECK_CELLS) {
+        let p = g.at(i)
+        let far = std.f64.INFINITY
+        let inside = false
+        let corner = false
+        for j in 0..outline.len() {
+            let (a, b) = (outline[j], outline[(j + 1) % outline.len()])
+            let way = b.minus(a)
+            let t = std.f64.clamp(p.minus(a).dot(way) / way.dot(way), 0.0, 1.0)
+            far = far.min(p.minus(a.plus(way.times(t))).len())
+            let next = outline[(j + 2) % outline.len()].minus(b)
+            // near the lines of both sides
+            if p.minus(b).cross(way).abs() < (wall + 0.02) * way.len() && p.minus(b).cross(next).abs() < (wall + 0.02) * next.len() { corner = true }
+            if (a.y > p.y) != (b.y > p.y) && p.x < a.x + way.x * (p.y - a.y) / way.y { inside = !inside }
+        }
+        g.far.push(far)
+        g.inside.push(inside)
+        g.corner.push(corner)
+    }
+    g
+}
+
+fn NeckGrid.at(g: NeckGrid, i: u64) -> cad.V2 {
+    g.low.plus(cad.v2((i % g.count).to_f64() + 0.5, (i / g.count).to_f64() + 0.5).times(g.step))
+}
+
+/// How many separate parts lie on one side of the outline, `wall` or more from it
+fn NeckGrid.parts(g: NeckGrid, within: bool, wall: f64) -> u64 {
+    let left = [g.inside[i] == within && g.far[i] >= wall for i in 0..g.far.len()]
+    let parts: u64 = 0
+    for i in 0..left.len() {
+        if !left[i] { continue }
+        parts += 1
+        left[i] = false
+        let stack: Vec<u64> = [i]
+        while stack.try_pop() is .Some(k) {
+            let (x, y) = (k % g.count, k / g.count)
+            let near: Vec<u64> = []
+            if x > 0 { near.push(k - 1) }
+            if x + 1 < g.count { near.push(k + 1) }
+            if y > 0 { near.push(k - g.count) }
+            if y + 1 < g.count { near.push(k + g.count) }
+            for m in near { if left[m] {
+                left[m] = false
+                stack.push(m)
+            } }
+        }
+    }
+    parts
+}
+
+/// Two rooms with a neck between them, a ring with a mouth, or a star
+fn neck_outline(mut dice: Dice) -> Vec<cad.V2> {
+    let (w, h, neck, long) = (dice.between(6.0, 20.0), dice.between(5.0, 12.0), dice.between(0.6, 5.0), dice.between(0.5, 8.0))
+    match dice.pick(4) {
+        // slanted walls to the neck
+        0 => [cad.v2(-w, -h), cad.v2(dice.between(-3.0, 3.0), -neck), cad.v2(dice.between(8.0, 20.0), -dice.between(5.0, 12.0)), cad.v2(dice.between(8.0, 20.0), dice.between(5.0, 12.0)), cad.v2(dice.between(-3.0, 3.0), neck), cad.v2(-w, h)]
+        // upright ones
+        1 => {
+            let (v, k) = (long + dice.between(6.0, 20.0), dice.between(5.0, 12.0))
+            [cad.v2(-long - w, -h), cad.v2(-long, -h), cad.v2(-long, -neck), cad.v2(long, -neck), cad.v2(long, -k), cad.v2(v, -k),
+                cad.v2(v, k), cad.v2(long, k), cad.v2(long, neck), cad.v2(-long, neck), cad.v2(-long, h), cad.v2(-long - w, h)]
+        }
+        2 => {
+            let (x, y, t) = (neck + w, h + 4.0, dice.between(1.0, 5.0))
+            [cad.v2(-x - t, -y - t), cad.v2(x + t, -y - t), cad.v2(x + t, y + t), cad.v2(neck, y + t), cad.v2(neck, y), cad.v2(x, y), cad.v2(x, -y),
+                cad.v2(-x, -y), cad.v2(-x, y), cad.v2(-neck, y), cad.v2(-neck, y + t), cad.v2(-x - t, y + t)]
+        }
+        _ => {
+            let n = 5 + dice.pick(6)
+            let out: Vec<cad.V2> = []
+            for i in 0..n {
+                let (s, c) = std.f64.sin_cos(std.f64.TAU * i.to_f64() / n.to_f64())
+                out.push(cad.v2(c, s).times(dice.between(2.0, 20.0)))
+            }
+            out
+        }
+    }
+}
+
+/// A straight tube from an outline with a neck. It has the passage that a grid shows, or is refused because the
+/// wall would part it
+fn try_neck(seed: u64) -> SweepOutcome fails { cad.ShapeError, cad.DrawingError } {
+    let dice = Dice.new(seed)
+    let outline = neck_outline(mut dice)
+    let wall = dice.between(0.6, 4.0)
+    let within = dice.pick(3) > 0
+    let label = "wall $wall ${if within { "inside" } else { "outside" }} of ${[(p.x, p.y) for p in outline]}"
+    let grid = NeckGrid.around(outline, wall)
+    let tried = try cad.sweep(cad.Profile.new(cad.Loop.polygon(outline)?)?, cad.Wire.line(cad.ORIGIN, cad.v3(0.0, 0.0, 10.0))?, .{ wall: if within { .Inside(wall) } else { .Outside(wall) } })
+    let s = match move tried {
+        .Ok(s) => s
+        .Err(e) => {
+            // a wall that grows parts the outline somewhere on the way. It keeps its corners sharp, so it reaches further
+            // there than the grid says
+            let single = true
+            for share in [0.25f64, 0.5, 0.75, 1.0, 1.5, 2.0] { if grid.parts(within, share * wall) != 1 { single = false } }
+            return if e is .NoRoom { .. } | .UnevenWall { .. } && !single { .Refused("$e, $label") } else { .Wrong("$e, single $single, $label") }
+        }
+    }
+    if s.euler() != 0 || s.shell_count() != 1 { return .Wrong("euler ${s.euler()}, ${s.shell_count()} shells, $label") }
+    for i in 0..grid.far.len() {
+        let far = grid.far[i]
+        if i % 7 != 0 || (far - wall).abs() < 0.02 || far < 0.02 { continue }
+        let p = grid.at(i)
+        let full = s.winding_at(cad.v3(p.x, p.y, 5.0)).abs() > 0.5
+        // the wall goes sharp around a corner, and so further than the grid says
+        if grid.corner[i] && far > wall { continue }
+        if full != (grid.inside[i] == within && far < wall) { return .Wrong("a wall that is missing or in the way at ${p.x} ${p.y}, $label") }
+    }
+    .Right
+}
+
+/// A bend that is too tight has to say which radius works, and then that one has to work
+fn try_tight(seed: u64) -> SweepOutcome fails { cad.ShapeError, cad.DrawingError } {
+    let dice = Dice.new(seed)
+    let (a, b, wall, first) = (dice.between(3.0, 30.0), dice.between(3.0, 30.0), dice.between(0.5, 2.5), dice.between(2.0, 20.0))
+    let shape = dice.pick(4)
+    let outline = match shape {
+        0 => cad.Loop.circle(a)?
+        1 => cad.Loop.rectangle(2.0 * a, 2.0 * b)?
+        2 => cad.Loop.ellipse(a, b)?
+        _ => cad.Loop.polysides(a, 3 + dice.pick(6))?
+    }
+    let kind = dice.pick(3)
+    let options = cad.SweepOptions {
+        wall: if kind == 0 { .Solid } else if kind == 1 { .Inside(wall.min(0.3 * a.min(b))) } else { .Outside(wall) }
+        tolerance: cad.Tolerance.new(dice.between(0.01, 0.1), dice.between(2.0, 15.0))?
+    }
+    let turn = dice.between(20.0, 150.0)
+    let radius = a * dice.between(0.3, 1.0)
+    let label = "${SWEEP_SHAPES[if shape == 3 { 4 } else if shape == 2 { 3 } else { shape }]} $a $b, wall $wall of kind $kind, turn $turn"
+    let profile = cad.Profile.new(outline)?
+    for round in 0u64..2 {
+        let (s, c) = std.f64.sin_cos(turn * std.f64.PI / 180.0)
+        let from = cad.v3(0.0, 0.0, first)
+        let to = cad.v3(radius * (1.0 - c), 0.0, first + radius * s)
+        let path = cad.Wire.joined([cad.Wire.line(cad.ORIGIN, from)?, cad.Wire.tangent_arc(from, cad.Z_AXIS, to)?, cad.Wire.line(to, to.plus(cad.v3(s, 0.0, c).times(5.0)))?])?
+        let tried = try cad.sweep(profile, path, options)
+        match tried {
+            .Ok(made) => { return if made.volume() > 0.0 { .Right } else { .Wrong("no volume, $label") } }
+            .Err(.TightBend { least, .. }) => {
+                if round == 1 { return .Wrong("a radius of $radius does not work, and $least is asked for, $label") }
+                radius = least
+            }
+            .Err(e) => { return .Wrong("$e at a radius of $radius, $label") }
+        }
+    }
+    .Wrong("not tried, $label")
+}

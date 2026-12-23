@@ -8,6 +8,10 @@ pub struct PartFact {
     /// Volume in mm3
     pub volume: f64
     pub triangles: u64
+    /// The filament slots that it prints with. A part without a filament has 1, which OrcaSlicer takes then
+    pub slots: Vec<u64>
+    /// What it is made of. A part from `Design.part` is one body with the same id
+    pub bodies: Vec<BodyFact>
     /// How much narrower the first layer is on each side, for a part with `relief`
     pub relief: Option<f64>
     /// The thinnest wall and where it is, with the part the way it prints around the origin. `Solid.thinnest` says how it
@@ -19,6 +23,9 @@ pub struct PartFact {
     pub better: Option<BetterPrint>
 }
 
+/// A body of a part
+pub struct BodyFact { pub id: str, pub slots: Vec<u64>, pub volume: f64 }
+
 /// A model built with one set of values, with the result of every check
 pub struct Made {
     priv variant: Option<str>
@@ -29,6 +36,8 @@ pub struct Made {
     /// By plate, in the order of the files. Also there when a check failed, since that is when somebody looks
     priv pieces: Vec<Laid>
     priv movements: Vec<Movement>
+    /// What the model chose, by slot
+    priv filaments: Vec<print.Material>
     /// The thinnest wall of each piece, and a sharp edge
     priv walls: Vec<cad.Thinnest>
     /// A better way to print each piece
@@ -50,13 +59,19 @@ pub fn Made.solid(m: Made, id: str) -> cad.Solid fails { Error } {
     for l in m.pieces { if l.piece.id == id { return l.piece.placed.clone() } }
     fail problem(.BadModel, quoted(id), "there is no such part. The model has ${std.text.join([l.piece.id.clone() for l in m.pieces], ", ")}")
 }
+/// The filaments that the model chose, by slot. Empty when it chose none
+pub fn Made.filaments(m: Made) -> [print.Material] { m.filaments.view_of() }
 /// The parts by plate, in the order of the files
 pub fn Made.parts(m: Made) -> Vec<PartFact> {
     let out: Vec<PartFact> = []
     for i in 0..m.pieces.len() {
         let l = m.pieces[i]
         let s = l.piece.lying
-        out.push(PartFact { id: l.piece.id.clone(), plate: l.spot.plate, size: s.bounds().size(), volume: s.volume(), triangles: s.triangle_count(), relief: l.piece.relief, wall: m.walls[i].wall, edge: m.walls[i].edge, better: m.better[i].clone() })
+        let bodies = [BodyFact { id: b.id.clone(), slots: b.slots(), volume: b.shape.solid().volume() } for b in l.piece.bodies]
+        let slots: Vec<u64> = []
+        for b in bodies { for slot in b.slots { if !slots.contains(slot) { slots.push(slot) } } }
+        slots.sort()
+        out.push(PartFact { slots, bodies, id: l.piece.id.clone(), plate: l.spot.plate, size: s.bounds().size(), volume: s.volume(), triangles: s.triangle_count(), relief: l.piece.relief, wall: m.walls[i].wall, edge: m.walls[i].edge, better: m.better[i].clone() })
     }
     out
 }
@@ -116,7 +131,7 @@ fn make_choice<M: Model>(declared: Declared, choice: Choice, printer: Printer, f
         .Bad { checks } => checks.view_of()
     }
     let better = better_prints(pieces, checks, printer)?
-    Made { variant: choice.variant.clone(), specs: declared.specs.clone(), values: choice.values.clone(), printer: printer.clone(), files: [f.entry() for f in files], pieces, movements: design.movements.clone(), walls, better, verdict }
+    Made { variant: choice.variant.clone(), specs: declared.specs.clone(), values: choice.values.clone(), printer: printer.clone(), files: [f.entry() for f in files], pieces, filaments: design.slots.filaments(), movements: design.movements.clone(), walls, better, verdict }
 }
 
 /// Builds the parts. When a shape fails, looks for the value that breaks it

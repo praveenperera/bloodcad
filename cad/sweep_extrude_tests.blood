@@ -54,6 +54,33 @@ test "shaped extrusions refuse sizes without a solid" {
     assert near(extrude_shaped(bar, 0.2, .{ twist: 720.0 })?.volume(), 1.0, 0.02)
 }
 
+test "unlike outlines join without a twist" {
+    // from 40 mm across to 20 and to 70 mm, so halfway up the loft reaches 15 and 27.5 mm out on both sides
+    let (round, flat) = (Profile.new(Loop.circle(20.0)?)?, Profile.new(Loop.rectangle(20.0, 70.0)?)?)
+    for (low, high) in [(round.clone(), flat.clone()), (flat, round)] {
+        let made = loft_shaped([Section.at_height(low.clone(), 0.0), Section.at_height(high.clone(), 40.0)])?
+        for side in [-1.0f64, 1.0] {
+            assert made.winding_at(v3(14.9 * side, 0.0, 20.0)) > 0.99 && made.winding_at(v3(15.1 * side, 0.0, 20.0)) < 0.01
+            assert made.winding_at(v3(0.0, 27.4 * side, 20.0)) > 0.99 && made.winding_at(v3(0.0, 27.6 * side, 20.0)) < 0.01
+        }
+    }
+}
+
+test "like outlines join without a twist from whichever corner they are drawn" {
+    let low = Profile.new(Loop.polygon([v2(0.0, 0.0), v2(6.0, 0.0), v2(6.0, 4.0), v2(0.0, 4.0)])?)?
+    let corners: Vec<V2> = [v2(1.0, 1.0), v2(5.0, 1.0), v2(5.0, 3.0), v2(1.0, 3.0)]
+    let up = Wire.line(ORIGIN, v3(0.0, 0.0, 5.0))?
+    for k in 0u64..4 {
+        let drawn: Vec<V2> = [corners[(i + k) % 4] for i in 0u64..4]
+        let high = Profile.new(Loop.polygon(drawn)?)?
+        // 6 - 2t by 4 - 2t over the height
+        let made = loft_shaped([Section.at_height(low.clone(), 0.0), Section.at_height(high.clone(), 5.0)])?
+        assert near(made.volume(), 230.0 / 3.0, 1e-9) && sound(made)
+        let swept = sweep_between([SweepStop { profile: low.clone(), at: 0.0 }, SweepStop { profile: high, at: 1.0 }], up)?
+        assert near(swept.volume(), 230.0 / 3.0, 1e-9)
+    }
+}
+
 test "revolution around a leaning axis equals an upright one" {
     let blade = Profile.new(Loop.rectangle(2.0, 4.0)?.moved(Affine2.shift(6.0, 1.0))?)?
     let upright = revolve(blade, 120.0)?
@@ -124,4 +151,21 @@ test "a thin strip shrinks and joins sections as it does in a plain extrusion" {
     assert sound(joined) && near(joined.volume(), plain, 0.01 * plain)
     // between two steps of a twist the walls bulge by more than the strip is thick
     assert (try extrude_shaped(strip, 10.0, .{ twist: 90.0 })).err() == .Some(FeatureError.Tangled)
+}
+
+test "a hose joins a rounded rectangle with the hole around it, whichever is below" {
+    let nozzle = Profile.with_holes(Loop.rounded_rectangle(60.0, 30.0, 4.0)?, [Loop.rounded_rectangle(56.0, 26.0, 2.0)?])?
+    let hose = Profile.with_holes(Loop.circle(17.5)?, [Loop.circle(15.5)?])?
+    let up = loft_shaped([Section.at_height(nozzle.clone(), 0.0), Section.at_height(hose.clone(), 40.0)])?
+    let down = loft_shaped([Section.at_height(hose.clone(), 0.0), Section.at_height(nozzle.clone(), 40.0)])?
+    // drawings find the same walls, but for the places of their facets
+    let sheet = Loop.rounded_rectangle(60.0, 30.0, 4.0)?.drawing()?.cut(Loop.rounded_rectangle(56.0, 26.0, 2.0)?.drawing()?)?.on(Plane.named(.Xy)?)
+    let other = Loop.circle(17.5)?.drawing()?.cut(Loop.circle(15.5)?.drawing()?)?.on(Plane.named(.Xy, 40.0)?)
+    let joined = sheet.loft([other])?
+    // between 40 mm of the walls at both ends, which have 340.6 and 207.3 mm2
+    assert up.euler() == 0 && sound(up) && up.volume() > 40.0 * 207.3 && up.volume() < 40.0 * 340.6
+    assert near(down.volume(), up.volume(), 1e-6) && near(joined.volume(), up.volume(), 1.0)
+    // the walls stay about 2 mm thick
+    let .Some(wall) = up.thinnest()?.wall else { assert false; return }
+    assert wall.size > 1.5 && wall.size < 2.0
 }
