@@ -159,6 +159,24 @@ test "gears without backlash touch, and half a tooth off they collide" {
     assert near(wide.center_distance, 54.0 * std.f64.cos(GEAR_TWENTY) / std.f64.cos(wide.working_angle), 1e-9)
 }
 
+test "gears with few teeth cut into others until they are shifted" {
+    let small = GearSpec { teeth: 5, module_size: 2.0, flank_thinning: 0.05 }
+    let large = GearSpec { teeth: 30, ..small }
+    let bad = mesh_gears(gear_geometry(small)?, gear_geometry(large)?, 3.0)?
+    // the tips of the large gear reach below the base circle of the small one, where it has straight flanks
+    assert gear_geometry(small)?.undercut() > 0.7
+    assert gear_gap(external_gear(small, 3.0)?, external_gear(large, 3.0)?, bad, 3.0)? < -0.03
+    let more = GearSpec { teeth: 8, shift: 0.5, ..small }
+    let less = GearSpec { shift: -0.5, ..large }
+    let good = mesh_gears(gear_geometry(more)?, gear_geometry(less)?, 3.0)?
+    let gap = gear_gap(external_gear(more, 3.0)?, external_gear(less, 3.0)?, good, 3.0)?
+    assert near(good.center_distance, 38.0, 1e-9) && gap > 0.0935 && gap < 0.115
+    // a ring needs more teeth than four more than the gear inside
+    let inner = GearSpec { teeth: 20, ..small }
+    let ring = internal_gear(GearSpec { teeth: 24, ..small }, 3.0)?
+    assert gear_gap(external_gear(inner, 3.0)?, ring, mesh_gears(gear_geometry(inner)?, ring.geometry, 3.0)?, 3.0)? < -1.0
+}
+
 test "a planetary train meets its assembly condition and ratio" {
     let layout = planetary_layout()?
     assert layout.ring_teeth() == 39 && near(layout.reduction(), 3.6, 1e-12)

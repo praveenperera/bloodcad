@@ -99,3 +99,40 @@ test "a check of the clearance tells what does not fit" {
     let far = AssemblyNode.new("far")?.with_shape(box(1.0, 1.0, 1.0)?).with_placement(assembly_shift(100.0, 0.0, 0.0)?)
     assert loose.add_child(far)?.part_fits()?.len() == 1
 }
+
+/// Two blocks of `size` mm in a frame of their own, the second moved by `step` sizes, and all of it turned by `around`
+fn assembly_blocks(size: f64, step: V3, around: Affine) -> AssemblyNode fails { AssemblyError, ShapeError, PlacementError } {
+    let block = box(size, size, size)?
+    AssemblyNode.new("all")?.with_placement(Placement.new(around)?)
+        .add_child(AssemblyNode.new("a")?.with_shape(block.clone()))?
+        .add_child(AssemblyNode.new("b")?.with_shape(block).with_placement(Placement.new(Affine.shift(step.times(size)))?))?
+}
+
+test "parts that touch on a face, an edge or a corner are neither apart nor in each other" {
+    let turned = Affine.turn_x(17.0).then(Affine.turn_z(31.0)).then(Affine.shift(v3(5.0, -7.0, 3.0)))
+    let meant = [Touching { first: "a", second: "b" }]
+    for size in [1.0f64, 20.0, 400.0] {
+        for around in [Affine.identity(), turned] {
+            for step in [v3(1.0, 0.0, 0.0), v3(1.0, 0.4, 0.3), v3(1.0, 1.0, 0.0), v3(1.0, 1.0, 1.0)] {
+                let tree = assembly_blocks(size, step, around)?
+                assert assembly_verdict(tree, 0.0, [])? == "a b touch" && assembly_verdict(tree, 0.2, meant)? == "fits"
+            }
+            // a gap and an overlap of 0.01 mm are told from contact at every size
+            let gap = 0.01 / size
+            assert assembly_verdict(assembly_blocks(size, v3(1.0 + gap, 0.0, 0.0), around)?, 0.0, [])? == "fits"
+            let fits = assembly_blocks(size, v3(1.0 - gap, 0.0, 0.0), around)?.part_fits()?
+            assert fits.len() == 1 && fits[0].fit is .Overlaps { volume } && near(volume / (0.01 * size * size), 1.0, 1e-4)
+        }
+    }
+}
+
+test "a part that is caught inside another one is apart from it, and one in solid material is not" {
+    // a cage with walls of 0.4 mm around a ball
+    let hollow = cut(box(10.0, 10.0, 10.0, .Center(ORIGIN))?, box(9.2, 9.2, 9.2, .Center(ORIGIN))?)?
+    let ball = AssemblyNode.new("ball")?.with_shape(sphere(4.0)?)
+    let cage = AssemblyNode.new("cage")?.with_shape(hollow).add_child(ball.clone())?
+    assert assembly_verdict(cage, 0.5, [])? == "fits" && assembly_verdict(cage, 0.7, [])? == "cage ball 0.6000 apart"
+    let full = AssemblyNode.new("block")?.with_shape(box(10.0, 10.0, 10.0, .Center(ORIGIN))?).add_child(ball)?
+    let fits = full.part_fits()?
+    assert fits.len() == 1 && fits[0].fit is .Overlaps { volume } && near(volume, sphere(4.0)?.volume(), 1e-6)
+}
