@@ -39,7 +39,8 @@ code is first-layer relief and splitting large parts; `cad` knows nothing about 
 
 Printer-dependent numbers have one owner, `kit/printer.blood`: the bed size, fit gaps, and allowances.
 `Builder.build` receives it, and it tracks which values came from a profile so a report cannot present a default as
-measured. A `Clearance` with a zero or negative gap, or of class `Press`, is a press-fit pair. Only such a pair may
+measured. A `Clearance` with a negative gap, or of class `Press`, is a press-fit pair. `.Gap(0.0)` is refused, as `rests_on` is for
+parts that touch. Only such a pair may
 share material, and `kit/contact.blood` measures penetration depth.
 
 `Design.split` cuts twice. First it cuts with plain planes to find which pieces touch and where joints fit

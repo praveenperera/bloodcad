@@ -294,7 +294,7 @@ with a star; the rest are up to you.
 | Edges in the air * | The lowest edge of a bar or link needs something below it, even when its sides are steep: [recipes.md](recipes.md#what-to-do-about-mid-air) |
 | Tall parts * | A part up to 25 mm high needs a foot about 5 mm wide, 10 mm up to 50 mm high, 15 mm up to 130. A thin rim counts for less than its size. Lay it down with `print`, or give it a `brim` |
 | Parts that reach out * | From 25 mm of height on, the weight has to be over the foot, or `foot` warns with the reason and what helps: turn the part with `print`, give it `supports` or the brim that the warning names, or a foot that reaches further on that side |
-| Gaps between parts * | `printer.gap(.Sliding)` and other fits give the size, and `clearance` checks it. When the person gives a number, use that and check it with `.Gap(0.2)`: [models.md](models.md#fits). For a part with several `bodies` that prints in one piece, `body-gap` checks the gaps between them automatically |
+| Gaps between parts * | `printer.gap(.Sliding)` and other fits give the size, and `clearance` checks it. When the person gives a number, use that and check it with `.Gap(0.2)`: [models.md](models.md#fits). For a part with several `bodies` that prints in one piece, `body-gap` checks the gaps between them automatically. For a part that lies on another one, use `design.rests_on(lid, box)`. To know the gap on each side, add `sides: .Around(cad.Z_AXIS)` to the clearance |
 | Round holes | Print slightly undersized. `printer.hole(8.0)` gives the size to model for an 8 mm vertical hole |
 | Letters * | Strokes and gaps of at least 0.5 mm: [text.md](text.md#sizes) |
 | Parts that move * | Loose parts settle until they touch, so leave room above and beside them for the combined gaps below them. `movement` checks a full turn or slide, including with the parts settled: [models.md](models.md#parts-that-move). `play` checks that a lid comes off, or that a stop catches a slider: [models.md](models.md#how-far-a-part-can-go) |
@@ -434,6 +434,19 @@ cd ..
 ```
 
 OrcaSlicer opens STL files as well.
+
+## A new version of an old part
+
+To see what is different from an STL file that you already have:
+
+```sh
+build/check over bloodcad/bracket.stl old-bracket.stl   # add 0.1 for exit status 1 above 0.1 mm
+```
+
+It turns and moves the first part until most of the two surfaces coincide, so the files need not share an origin or a way up.
+Then it tells how much of them is the same, and the largest distance both ways with its place in the second file. What the new part
+has on top shows from first to second, and what it has lost from second to first. Only quarter turns are tried. Without `over`, `check`
+moves nothing, and needs the limit.
 
 ## By hand
 

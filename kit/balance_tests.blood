@@ -14,11 +14,11 @@ test "a part whose weight is beside its foot gets one warning that says so" {
         let c = check_of(.Foot, crane(60.0)?, .{})?
         // the center is 36.875 mm up, and tan(10 degrees) of that and the 1.5 mm are 8.002 mm
         assert c.outcome == .Warned && ((c.measured ?? 0.0) - leaning(-1.5, 36.875)).abs() < 1e-4 && c.at_least == .Some(10.0) && c.unit == "degrees"
-        std.test.assert_eq("text", c.text, "is how far it can lean before its own weight tips it over. The weight of the part is beside its foot: the center of mass is at (13.5, 10, 36.875), with the part turned the way it prints, and that is 1.5 mm past the edge of what holds it. `print` turns it another way up, `supports: .Some(.Everywhere)` holds up what reaches out, `brim: .Some(.Width(9))` holds it down, or let the foot reach 9 mm further on that side")
+        std.test.assert_eq("text", c.text, "is how far it can lean before its own weight tips it over. The weight of the part is beside its foot: the center of mass is at (13.5, 10, 36.875), with the part turned the way it prints, and that is 1.5 mm past the edge of what holds it. `print` turns it another way up, `supports: .Some(.Everywhere)` holds up what reaches out, `brim: .Some(.Width(9.0))` holds it down, or let the foot reach 9 mm further on that side")
         // the brim that it names is enough, and a little less is not. An automatic one may be left out by the slicer
         assert check_of(.Foot, crane(60.0)?, .{ brim: .Some(.Width(9.0)) })?.outcome == .Passed
         let less = check_of(.Foot, crane(60.0)?, .{ brim: .Some(.Width(8.0)) })?
-        assert less.outcome == .Warned && less.text.contains("`brim: .Some(.Width(9))`")
+        assert less.outcome == .Warned && less.text.contains("`brim: .Some(.Width(9.0))`")
         let automatic = check_of(.Foot, crane(60.0)?, .{ brim: .Some(.Auto) })?
         assert automatic.outcome == .Warned && automatic.text.contains("An automatic brim does not count")
         // supports hold the arm, and upside down the part stands on it
@@ -65,6 +65,17 @@ test "the hollows of a part count for its weight, and the hole in a foot does no
     let up = (16000.0 * 20.0 - 5832.0 * 30.0) / (16000.0 - 5832.0)
     let found = balances(hollow, 0.0, [])
     assert found.len() == 1 && (found[0].middle.z - up).abs() < 1e-6 && (found[0].degrees - leaning(10.0, up)).abs() < 1e-6
+}
+
+test "the brim that the warning names holds all loose pieces" {
+    provide { std.tasks.PoolTasks } {
+        // the low one leans more, and the high one needs the wider brim
+        let pair = cad.union(crane(40.0, 66.0)?, crane(84.0, 52.0)?.moved(cad.Affine.shift(cad.v3(0.0, 60.0, 0.0)))?)?
+        let c = check_of(.Foot, pair, .{ bodies: 2 })?
+        let places = [i for i in 0..20u64 if c.text.contains("`brim: .Some(.Width($i.0))`")]
+        assert c.outcome == .Warned && places.len() == 1
+        assert check_of(.Foot, pair, .{ bodies: 2, brim: .Some(.Width(places[0].to_f64())) })?.outcome == .Passed
+    }
 }
 
 test "of loose pieces the one that falls counts, and colors of one part stand together" {

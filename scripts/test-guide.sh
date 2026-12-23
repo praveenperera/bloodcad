@@ -20,6 +20,8 @@ cat > "$work/bin/curl" <<END
 #!/bin/sh
 address=https://raw.githubusercontent.com/praveenperera/bloodcad/master/
 case "\$*" in "-fsSL \$address"*) cat "$work/source/\${2#"\$address"}" ;; *) echo "test: no stand-in for curl \$*" >&2; exit 1 ;; esac
+# the old version of a part that the reader is said to have
+ln -sf bloodcad/bracket.stl old-bracket.stl
 END
 printf '#!/bin/sh\n' > "$work/bin/docker"
 cat > "$work/bin/sudo" <<'END'
@@ -76,6 +78,10 @@ for values in "bits=1 bit=2 space=1.2 height=10 floor=5" "bits=12 bit=13 space=6
 done
 # each of them alone, with the command that step 7 names
 ( ulimit -v 16000000; PATH="$work/bin:$PATH" timeout 300 ./bloodcad.sh check bitstand --ends ) || { echo "FAIL the example at the ends of its ranges"; exit 1; }
+build/check over bloodcad/bracket.stl old-bracket.stl 0.001 > over || { cat over; echo "FAIL a part is not like itself"; exit 1; }
+if build/check over bloodcad/bracket.stl bitstand/print/parts/stand.stl 0.1 > over; then echo "FAIL took a stand for a bracket"; exit 1; fi
+# it has to say no because it measured, and not because a file is missing
+grep -q "^first to second: " over || { echo "FAIL two parts were not compared"; exit 1; }
 if bloodcad/build/check nofile.stl 2> refused; then echo "FAIL took a file that is not there"; exit 1; fi
 grep -qx 'check: cannot read nofile.stl' refused
 echo "ok: docs/agents.md and docs/recipes.md work from the first command to the last"

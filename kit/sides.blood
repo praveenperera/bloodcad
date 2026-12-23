@@ -1,0 +1,46 @@
+namespace kit
+
+/// The directions in which a gap is measured, besides the place where the parts are closest
+fn Sides.directions(s: Sides) -> Vec<cad.Direction> fails { cad.ShapeError } {
+    match s {
+        .Closest => []
+        .Along(way) => [way, way.reversed()]
+        .Around(axis) => {
+            let x = cad.Plane.facing(cad.ORIGIN, axis)?.x
+            let y = cad.Direction.new(axis.vector().cross(x.vector()))?
+            [x, x.reversed(), y, y.reversed()]
+        }
+    }
+}
+
+/// One check for each side that a clearance asks about
+fn Design.check_sides(d: Design, mut checks: Vec<Check>) needs { std.tasks.Tasks } fails { cad.ShapeError } {
+    let all: Vec<(u64, cad.Direction)> = []
+    for i in 0..d.clearances.len() { for way in d.clearances[i].sides.directions()? { all.push((i, way)) } }
+    for c in move std.tasks.par_map(all, { a => try d.check_side(d.clearances[a.0], a.1) }) { checks.push(c?) }
+}
+
+/// Moves the second part one way until it meets the first one
+fn Design.check_side(d: Design, c: Clearance, way: cad.Direction) -> Check fails { cad.ShapeError } {
+    let (first, side) = d.named(c.first)
+    let (second, other) = d.named(c.second)
+    let pulled = if c.pull.len() > 0.0 { ", with the second part moved by ${point_text(c.pull)}" } else { "" }
+    let towards = "from $second towards ${direction_text(way)}"
+    let out = Check {
+        kind: .SideGap, outcome: .Failed, parts: [first.clone(), second.clone()], measured: .None,
+        at_least: .Some(tidy(c.gap - c.within)), at_most: .Some(tidy(c.gap + c.within)), unit: "mm", text: "", fit: c.class(),
+    }
+    let found = match how_far(other.moved(cad.Affine.shift(c.pull))?, [(first.clone(), side.clone())], .Slide { along: way, ratio: 1.0 }, "mm")? {
+        .Went(found) => found
+        .Unclear(why) => { out.text = "$towards$pulled, $why"; return out }
+    }
+    let .Some(stop) = found.stop else {
+        out.text = "$towards, it meets no more than 0.02 mm of $first, so there is no gap on that side$pulled"
+        return out
+    }
+    let gap = slid(found.travel)
+    out.measured = .Some(gap)
+    if gap >= tidy(c.gap - c.within) && gap <= tidy(c.gap + c.within) { out.outcome = .Passed }
+    out.text = "$towards, where they would meet at ${place_text(stop.place)}$pulled"
+    out
+}

@@ -85,7 +85,7 @@ fails { Error, cad.ShapeError } {
                     gaps += slot.volume() - tail.volume()
                     let pair: Vec<str> = [out.pieces[back].id.clone(), out.pieces[front].id.clone()]
                     // the whole pieces rest on each other, so only the tail shows the gap
-                    let wanted = Clearance { first: PartName { id: pair[0].clone() }, second: PartName { id: pair[1].clone() }, gap, within: 0.02, pull: cad.ORIGIN, fit, allowance: 0.0 }
+                    let wanted = Clearance { first: PartName { id: pair[0].clone() }, second: PartName { id: pair[1].clone() }, gap, within: 0.02, pull: cad.ORIGIN, fit, allowance: 0.0, sides: .Closest }
                     let open = if cad.fit(pieces[back], tail) is .Apart(gap) { gap } else { 0.0 }
                     d.extra.push(wanted.check(pair.clone(), tidy(open), "${wanted.told()} around the tail at ${placed_at(c, x, end)}"))
                     let met = c.in_the_way(f, cells, pieces)?

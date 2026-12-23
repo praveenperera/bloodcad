@@ -1,0 +1,273 @@
+namespace check
+
+/// A quarter turn and a move, as the images of the axes and of the origin
+@derive(Copy, std.Show) pub struct Lay { pub x: Point, pub y: Point, pub z: Point, pub shift: Point }
+
+/// Where a point goes
+pub fn Lay.place(l: Lay, p: Point) -> Point { l.shift.along(l.x, p.x).along(l.y, p.y).along(l.z, p.z) }
+/// The point that goes to this one
+fn Lay.source(l: Lay, p: Point) -> Point {
+    let q = p.minus(l.shift)
+    Point { x: q.dot(l.x), y: q.dot(l.y), z: q.dot(l.z) }
+}
+fn Lay.shifted(l: Lay, by: Point) -> Lay { Lay { shift: l.shift.along(by, 1.0), ..l } }
+
+/// How a part was laid over another one, and how far their surfaces are apart then
+@derive(std.Show) pub struct Overlay {
+    /// What moves the first part over the second one
+    pub lay: Lay
+    /// From the first part to the second one, with places as the second file has them
+    pub there: Deviation
+    pub back: Deviation
+    /// The share of each surface that is closer than `SAME` to the other one, from 0 to 1
+    pub shares: (f64, f64)
+}
+
+/// Surfaces closer than this are the same for `Overlay.shares`, in mm
+pub const SAME: f64 = 0.05
+/// How many points spread over each surface choose among all placements, and among the best of them
+const FEW: u64 = 64
+const MANY: u64 = 1500
+/// As many corners as this decide too between placements that are alike
+const CORNERS: u64 = 750
+/// How many placements of each turn get the second look
+const FINALISTS: u64 = 4
+/// A point this far from the other surface counts half, in mm, and one that is farther soon counts all. A plate that got thicker is
+/// laid flush at one side then, and not halfway
+const HALF_LOST: f64 = 0.05
+/// Placements are alike when no more than this share of the points tells them apart. Then the one wins whose largest distance is the
+/// least, so a small hole has a say in which way up a large plate lies
+const ALIKE: f64 = 0.01
+/// Farther than this share of the size counts no more, so that a changed corner does not pull the rest out of place
+const CAPPED: f64 = 0.02
+
+/// Lays the mesh over another one so that most of their surfaces coincide, and measures both ways
+///
+/// It tries all quarter turns, and moves that bring together their boxes, middles or large flat faces, so it finds two versions of a
+/// part that were saved in another place or way up. It does not find a turn by another angle, and does not mirror. `spacing` is the
+/// one of `Mesh.deviation`
+pub fn Mesh.laid_over(m: Mesh, other: Mesh, spacing: f64) -> Overlay needs { std.tasks.Tasks } {
+    let (own, its) = (Tree.new(m.triangles), Tree.new(other.triangles))
+    let whole = its.cells[0]
+    let cap = CAPPED * whole.high.minus(whole.low).len().max(1e-6)
+    let goal = Marks.of(other.triangles, Lay.unturned())
+    let few = (m.spread(FEW), other.spread(FEW))
+    let found: Vec<Lay> = []
+    for some in std.tasks.par_map(quarter_turns(), { t => best_of(tried(m.triangles, t, goal, few, own, its, cap)) }) { for f in some { found.push(f) } }
+    let many = (m.spread(MANY), other.spread(MANY))
+    let close = std.tasks.par_map(found, { l => (apart(l, many, own, its, cap), l) })
+    let least = close[0].0
+    for c in close { least = least.min(c.0) }
+    let marks = (m.marked(CORNERS), other.marked(CORNERS))
+    let alike = std.tasks.par_map([c.1 for c in close if c.0 <= least + ALIKE], { l => (farthest(l, marks, own, its), l) })
+    let nearest = alike[0].0
+    for a in alike { nearest = nearest.min(a.0) }
+    // a part that looks the same after a turn stays as it is
+    let lay = alike[0].1
+    for a in alike { if a.0 <= 1.02 * nearest + 0.001 { lay = a.1; break } }
+    lay = settled_in(lay, many, own, its, cap)
+    let corners: Vec<Point> = []
+    for t in m.triangles { for p in t.at { corners.push(lay.place(p)) } }
+    let laid = Mesh.from_corners(corners)
+    let ours: Vec<Point> = [lay.place(p) for p in many.0]
+    let theirs: Vec<Point> = [lay.source(p) for p in many.1]
+    let (first, second) = (shared(ours, its), shared(theirs, own))
+    Overlay { lay, there: laid.deviation(other, spacing), back: other.deviation(laid, spacing), shares: (first, second) }
+}
+
+fn Lay.unturned() -> Lay {
+    Lay { x: Point { x: 1.0, y: 0.0, z: 0.0 }, y: Point { x: 0.0, y: 1.0, z: 0.0 }, z: Point { x: 0.0, y: 0.0, z: 1.0 }, shift: Point { x: 0.0, y: 0.0, z: 0.0 } }
+}
+
+/// All 24 ways to put a cube into its place, the one that leaves it alone first
+fn quarter_turns() -> Vec<Lay> {
+    let at = Lay.unturned()
+    let ways: Vec<Point> = []
+    for a in [at.x, at.y, at.z] { ways.push(a); ways.push(at.shift.along(a, -1.0)) }
+    let out: Vec<Lay> = [at]
+    for x in ways { for y in ways {
+        if x.dot(y) != 0.0 { continue }
+        if x.x == 1.0 && y.y == 1.0 { continue }
+        out.push(Lay { x, y, z: x.cross(y), shift: at.shift })
+    } }
+    out
+}
+
+/// What the placements of a part go by, for each axis
+struct Marks {
+    low: [f64; 3]
+    high: [f64; 3]
+    middle: [f64; 3]
+    /// Flat faces square to the axis: where, whether they face up, and their area. The largest come first
+    flats: [Vec<(f64, bool, f64)>; 3]
+}
+
+/// Flat faces beyond these say little
+const MOST_FLATS: u64 = 12
+
+fn Marks.of(triangles: [Triangle], lay: Lay) -> Marks {
+    let (low, high, middle) = ([std.f64.INFINITY; 3], [-std.f64.INFINITY; 3], [0.0f64; 3])
+    let all = 0.0f64
+    let flats: [Vec<(f64, bool, f64)>; 3] = [[], [], []]
+    let numbers: [Map<(i64, bool), u64>; 3] = [Map.new(), Map.new(), Map.new()]
+    for t in triangles {
+        let q = [lay.place(t.at[0]), lay.place(t.at[1]), lay.place(t.at[2])]
+        let normal = q[1].minus(q[0]).cross(q[2].minus(q[0]))
+        let area = normal.len() / 2.0
+        all += area
+        let ways = [normal.x, normal.y, normal.z]
+        let places = [[q[0].x, q[1].x, q[2].x], [q[0].y, q[1].y, q[2].y], [q[0].z, q[1].z, q[2].z]]
+        for k in 0..3u64 {
+            let n = places[k]
+            low[k] = low[k].min(n[0]).min(n[1]).min(n[2])
+            high[k] = high[k].max(n[0]).max(n[1]).max(n[2])
+            middle[k] += area * (n[0] + n[1] + n[2]) / 3.0
+            if ways[k].abs() < 2.0 * area * 0.999999 || area == 0.0 { continue }
+            let key = ((n[0] / FLAT_STEP).round().to_i64(), ways[k] > 0.0)
+            let i = numbers[k].lookup(key) ?? flats[k].len()
+            if i == flats[k].len() { numbers[k].insert(key, i); flats[k].push((key.0.to_f64() * FLAT_STEP, key.1, 0.0)) }
+            flats[k][i].2 += area
+        }
+    }
+    for k in 0..3u64 {
+        middle[k] /= all.max(1e-300)
+        flats[k].sort_by { a, b => if a.2 > b.2 { Ordering.Less } else if a.2 < b.2 { Ordering.Greater } else if a.0 < b.0 { Ordering.Less } else { Ordering.Greater } }
+        flats[k].truncate(MOST_FLATS)
+    }
+    Marks { low, high, middle, flats }
+}
+
+/// Flat faces this close count as one, in mm
+const FLAT_STEP: f64 = 0.005
+
+/// The moves along one axis that are worth a try, without those that are nearly the same
+fn moves(from: Marks, to: Marks, k: u64) -> Vec<f64> {
+    let out: Vec<f64> = []
+    // the two moves that bring the most of the flat faces together
+    let scored: Vec<(f64, f64)> = []
+    for a in from.flats[k] { for b in to.flats[k] {
+        if a.1 != b.1 { continue }
+        let by = b.0 - a.0
+        if scored.any({ s => (s.1 - by).abs() < 2.0 * FLAT_STEP }) { continue }
+        let match_ = 0.0
+        for c in from.flats[k] { for d in to.flats[k] { if c.1 == d.1 && (d.0 - c.0 - by).abs() < 1.5 * FLAT_STEP { match_ += c.2.min(d.2) } } }
+        scored.push((match_, by))
+    } }
+    scored.sort_by { a, b => if a.0 > b.0 { Ordering.Less } else if a.0 < b.0 { Ordering.Greater } else { Ordering.Equal } }
+    scored.truncate(2)
+    let all = [to.low[k] - from.low[k], to.high[k] - from.high[k], (to.low[k] + to.high[k] - from.low[k] - from.high[k]) / 2.0, to.middle[k] - from.middle[k]].to_vec()
+    for s in scored { all.push(s.1) }
+    for x in all { if !out.any({ y => (x - y).abs() < 1e-4 }) { out.push(x) } }
+    out
+}
+
+fn tried(triangles: [Triangle], turn: Lay, goal: Marks, few: (Vec<Point>, Vec<Point>), own: Tree, its: Tree, cap: f64) -> Vec<(f64, Lay)> {
+    let marks = Marks.of(triangles, turn)
+    let out: Vec<(f64, Lay)> = []
+    let (across, along, up) = (moves(marks, goal, 0), moves(marks, goal, 1), moves(marks, goal, 2))
+    for x in across { for y in along { for z in up {
+        let lay = Lay { shift: Point { x, y, z }, ..turn }
+        out.push((apart(lay, few, own, its, cap), lay))
+    } } }
+    out
+}
+
+/// The best placements, in the order in which they were tried
+fn best_of(found: [(f64, Lay)]) -> Vec<Lay> {
+    let order = Vec.from_fn<u64>(found.len()) { i => i }
+    order.sort_by { a, b => if found[a].0 < found[b].0 { Ordering.Less } else if found[a].0 > found[b].0 { Ordering.Greater } else { a.cmp(b) } }
+    order.truncate(FINALISTS)
+    order.sort_by { a, b => a.cmp(b) }
+    [found[i].1 for i in order]
+}
+
+/// The share of the points of both surfaces that are away from the other one, where one that is closer than `cap` counts less
+fn apart(lay: Lay, points: (Vec<Point>, Vec<Point>), own: Tree, its: Tree, cap: f64) -> f64 {
+    let stack: Vec<u64> = []
+    let sum = 0.0
+    for p in points.0 { sum += lost(its.distance2(lay.place(p), cap * cap, mut stack).sqrt()) }
+    for p in points.1 { sum += lost(own.distance2(lay.source(p), cap * cap, mut stack).sqrt()) }
+    sum / (points.0.len() + points.1.len()).to_f64()
+}
+
+fn lost(far: f64) -> f64 { far / (far + HALF_LOST) }
+
+/// The largest distance from points of one surface to the other one
+fn farthest(lay: Lay, points: (Vec<Point>, Vec<Point>), own: Tree, its: Tree) -> f64 {
+    let stack: Vec<u64> = []
+    let out: f64 = 0.0
+    for p in points.0 { out = out.max(its.distance2(lay.place(p), std.f64.INFINITY, mut stack)) }
+    for p in points.1 { out = out.max(own.distance2(lay.source(p), std.f64.INFINITY, mut stack)) }
+    out.sqrt()
+}
+
+/// Moves by smaller and smaller steps as long as that brings the surfaces together, for parts without flat faces
+fn settled_in(lay: Lay, points: (Vec<Point>, Vec<Point>), own: Tree, its: Tree, cap: f64) -> Lay {
+    let best = apart(lay, points, own, its, cap)
+    let at = lay
+    let step = cap / 4.0
+    while step > 0.002 && best > 1e-5 {
+        let is_better = false
+        for w in [at.x, at.y, at.z] { for s in [step, -step] {
+            let next = at.shifted(Point { x: w.x * s, y: w.y * s, z: w.z * s })
+            let far = apart(next, points, own, its, cap)
+            if far < 0.999 * best { best = far; at = next; is_better = true }
+        } }
+        if !is_better { step /= 2.0 }
+    }
+    at
+}
+
+fn shared(points: [Point], tree: Tree) -> f64 {
+    let stack: Vec<u64> = []
+    let near = 0u64
+    for p in points { if tree.distance2(p, SAME * SAME, mut stack) < SAME * SAME { near += 1 } }
+    near.to_f64() / points.len().to_f64()
+}
+
+/// Points spread over the surface, and corners
+fn Mesh.marked(m: Mesh, corners: u64) -> Vec<Point> {
+    let out = m.spread(MANY)
+    let all = 3 * m.triangles.len()
+    let some = std.num.min(corners, all)
+    for i in 0..some {
+        let h = i * all / some
+        out.push(m.triangles[h / 3].at[h % 3])
+    }
+    out
+}
+
+/// Points spread evenly over the surface, the same ones each time
+fn Mesh.spread(m: Mesh, count: u64) -> Vec<Point> {
+    let areas = [t.at[1].minus(t.at[0]).cross(t.at[2].minus(t.at[0])).len() / 2.0 for t in m.triangles]
+    let whole = 0.0
+    for a in areas { whole += a }
+    let out: Vec<Point> = []
+    let passed = 0.0
+    for i in 0..m.triangles.len() {
+        passed += areas[i]
+        let t = m.triangles[i]
+        while out.len() < count && (out.len().to_f64() + 0.5) * whole <= passed * count.to_f64() {
+            // steps that fill a square evenly, folded into the triangle
+            let n = out.len().to_f64() + 1.0
+            let (u, v) = (n * 0.7548776662466927 % 1.0, n * 0.5698402909980532 % 1.0)
+            if u + v > 1.0 { u = 1.0 - u; v = 1.0 - v }
+            out.push(t.at[0].along(t.at[1].minus(t.at[0]), u).along(t.at[2].minus(t.at[0]), v))
+        }
+    }
+    // rounding, or a mesh of flat triangles only
+    if out.is_empty() { out.push(m.triangles[0].at[0]) }
+    out
+}
+
+/// Where the axes of the first part point and how far it moved, for a person
+fn Lay.told(l: Lay) -> str {
+    let s = l.shift
+    let move_ = "moved by ${fixed(s.x, 3)}, ${fixed(s.y, 3)}, ${fixed(s.z, 3)} mm"
+    if l.x.x == 1.0 && l.y.y == 1.0 { "not turned, $move_" } else { "turned so that its x, y and z point along ${way_told(l.x)}, ${way_told(l.y)} and ${way_told(l.z)}, then $move_" }
+}
+
+fn way_told(p: Point) -> str {
+    for (name, size) in [("x", p.x), ("y", p.y), ("z", p.z)] { if size > 0.5 { return "+$name" }; if size < -0.5 { return "-$name" } }
+    "nowhere"
+}

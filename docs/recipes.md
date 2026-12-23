@@ -431,6 +431,19 @@ fn teardrop() -> cad.Solid fails { cad.ShapeError, cad.DrawingError } {
 When an overhang is acceptable, record it in the model with slightly more than the warned area so any new overhang still
 shows up: `design.part("bracket", solid, .{ most_overhang: .Some(60.0) })?`. Tell the person what you accepted.
 
+In a model with dimensions the area changes with the size. Give `most_reach` instead: how far the overhang may reach out from the
+walls that carry it. That is the width of a ledge, and half the length of a bridge, since walls carry both of its ends. A roof
+that slopes counts from its lower wall alone, which is there first, and one that sags in the middle fails any limit. The
+`overhang` warning says how far the part reaches now.
+
+```blood
+// the slot is a bridge, 12 mm from wall to wall, however long the rail is
+let rail = cad.cut(block(30.0, length, 20.0, 0.0)?, block(12.0, length + 2.0, 24.0, -12.0)?)?
+let _ = design.part("rail", rail, .{ most_reach: .Some(6.0) })?
+```
+
+A limit for a bridge also accepts a ledge half as wide, so look at the part once before you accept a long bridge.
+
 When `check` prints a `tip` for the part, that orientation needs far less support, so try it first.
 
 When a part needs supports, let the model ask for them: `design.part("arm", solid, .{ supports: .Some(.Everywhere) })?`. Supports are

@@ -49,8 +49,7 @@ layer Build: kit.Builder {
 
         let design = kit.Design.new(printer)
         // the end of the hole is a bridge from wall to wall
-        let roof = std.f64.PI * g.tang * g.tang / 4.0 + 1.0
-        let _ = design.part("grip", solid, .{ most_overhang: .Some(roof) })?
+        let _ = design.part("grip", solid, .{ most_reach: .Some(g.tang / 2.0) })?
         design
     }
 }
