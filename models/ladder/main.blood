@@ -3,14 +3,14 @@ namespace ladder
 /// A finished file of an object, with every body where it sits when all is put together
 struct Piece { name: str, solids: Vec<cad.Solid> }
 
-const USAGE: str = "usage: ladder FOLDER [PART]    writes FOLDER/PART/PIECE.stl for one part of docs/ladder.md or all that are modeled here. Run it from the root of the workspace"
+const USAGE: str = "usage: ladder FOLDER [PART]    writes FOLDER/PART/PIECE.stl for one part of docs/ladder.md or all of them. Run it from the root of the workspace"
 
-/// The parts that `build` knows
+/// Every part of docs/ladder.md
 fn parts() -> Vec<str> {
     [
         "wall-plate", "shelf-bracket", "parts-tray", "electronics-box", "pipe-saddle", "flanged-hub",
         "lidded-box", "vented-shell", "name-tag", "honeycomb-grille", "scalloped-knob", "hose-adapter",
-        "screw-jar", "snap-cover", "ribbed-cover", "pin-hinge", "pull-handle", "gear-pair",
+        "screw-jar", "snap-cover", "ribbed-cover", "pin-hinge", "pull-handle", "gear-pair", "vent-grille",
         "printed-hinge", "duct-transition", "t-grip", "rounded-corner", "lattice-panel", "split-wrist-rest",
         "planetary-gearbox", "twisted-impeller", "printed-chain", "ball-mount", "crossing-manifold", "crank-slider",
     ]
@@ -37,6 +37,7 @@ fails { std.sys.IoError, cad.ShapeError, cad.DrawingError, cad.FeatureError, cad
         "pin-hinge" => pin_hinge()?
         "pull-handle" => pull_handle()?
         "gear-pair" => gear_pair()?
+        "vent-grille" => vent_grille()?
         "printed-hinge" => printed_hinge()?
         "duct-transition" => duct_transition()?
         "t-grip" => t_grip()?
