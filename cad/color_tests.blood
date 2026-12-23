@@ -140,3 +140,14 @@ test "a border between colors that moved is told" {
     }
     assert wrong <= turned.unsure_area() + 1e-9
 }
+
+test "a part without a color stays without one" {
+    let block = cube(4.0, 0.0, 0.0, 0.0)?
+    let both = block.painted().union(cube(2.0, 9.0, 0.0, 0.0)?.painted().with_color(RED))?
+    assert near(both.area_in(.None), 96.0, 1e-9) && near(both.area_in(.Some(RED)), 24.0, 1e-9) && both.color() is .None
+    let drill = cylinder(1.0, 9.0, .{ centered: true })?
+    let drilled = block.painted().cut(drill.painted().with_color(RED))?
+    let bore = drilled.solid().topology()?.find_face(face_finder().cylinder())?
+    assert drilled.face_color(bore)? == .Some(RED) && near(drilled.area_in(.Some(RED)), bore.area(), 1e-9)
+    assert near(drilled.area_in(.None), drilled.solid().area() - bore.area(), 1e-9)
+}

@@ -175,6 +175,9 @@ pub fn Painted.moved(p: Painted, m: Affine) -> Painted fails { ShapeError } {
 
 /// Material in either solid. Every face keeps the color it showed and its tags
 ///
+/// The result has the color of the first solid as a whole, if there is one, and faces without any color
+/// take it. Where the first solid has none, its faces stay without
+///
 /// Where flush faces of both lie on each other, the common part looks like the first solid. The border
 /// between two colors or tags stays in place inside a flat face
 pub fn Painted.union(p: Painted, q: Painted) -> Painted fails { ShapeError } { p.combined(q, .Union)? }
@@ -187,7 +190,7 @@ pub fn Painted.intersect(p: Painted, q: Painted) -> Painted fails { ShapeError }
 
 fn Painted.combined(p: Painted, q: Painted, op: Operation) -> Painted fails { ShapeError } {
     let out = Painted {
-        solid: p.solid.clone(), base: if p.base is .Some(c) { .Some(c) } else { q.base }, paints: p.paints.clone(),
+        solid: p.solid.clone(), base: p.base, paints: p.paints.clone(),
         paint_of: [], notes: p.notes.clone(), unsure: p.unsure + q.unsure,
     }
     // the second solid may show its color only through its base, which the result does not have
