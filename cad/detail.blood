@@ -28,11 +28,13 @@ namespace cad
     OffFace(V3)
     /// The part has more material over the place, which the cut would hit
     Blocked(V3)
+    /// A free surface has a sharp edge here, where a relief has no direction of its own
+    Creased(V3)
     /// The surface leans so much that the drawing would stretch more than allowed
     TooSteep(V3)
     /// Two areas of the drawing that overlap, or come so close to each other that they meet when they bend
     AreasMeet(V3)
-    /// A flat or a free face, which a grip, a texture or a whole skin cannot go around
+    /// A flat or a free face, which a grip, a texture or a whole skin cannot go around, or a free surface whose rows do not close
     CannotClose
     /// A pitch that is not a length, or one that leaves fewer than 6 grooves around the part
     BadPitch

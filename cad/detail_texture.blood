@@ -89,6 +89,10 @@ pub fn HeightMap.rows(m: HeightMap) -> u64 { m.rows }
     Around { least: f64, largest: f64, turn: f64 }
     /// Cells shrink away from the place, sideways to the way there, by this factor at most
     Ball { least: f64 }
+    /// On a free surface only the cells on the row and on the column through the place are true. Elsewhere their width x
+    /// and their height y are longer or shorter by these factors. `skew` is the most that a corner of a cell
+    /// misses the right angle, in degrees
+    Free { least: V2, largest: V2, skew: f64 }
 }
 
 /// A part with a texture, and how it came out. `Nozzle.texture` tells how it prints
@@ -112,12 +116,21 @@ pub struct Texture {
 
 /// The size of the smallest cell, in mm. Next to the top of a dome its width gets close to 0
 pub fn Texture.least_cell(t: Texture) -> V2 {
-    match t.scale { .True => t.cell, .Around { least, turn, .. } => t.cell_around(least, turn), .Ball { least } => t.cell.times(least) }
+    match t.scale {
+        .True => t.cell
+        .Around { least, turn, .. } => t.cell_around(least, turn)
+        .Ball { least } => t.cell.times(least)
+        .Free { least, .. } => v2(least.x * t.cell.x, least.y * t.cell.y)
+    }
 }
 
 /// The size of the largest cell, in mm
 pub fn Texture.largest_cell(t: Texture) -> V2 {
-    match t.scale { .True | .Ball { .. } => t.cell, .Around { largest, turn, .. } => t.cell_around(largest, turn) }
+    match t.scale {
+        .True | .Ball { .. } => t.cell
+        .Around { largest, turn, .. } => t.cell_around(largest, turn)
+        .Free { largest, .. } => v2(largest.x * t.cell.x, largest.y * t.cell.y)
+    }
 }
 
 /// A cell where the surface is wider by a factor around the axis, for a map that is turned by an angle
@@ -141,6 +154,20 @@ pub fn Solid.engraved_texture(s: Solid, map: HeightMap, on: Skin, options: Textu
     s.textured(map, on, options, false)?
 }
 
+/// Raises a height map from a free surface, as `raised_texture` does from other faces
+///
+/// The solid has to follow the surface within 0.1 mm, as one does that `FreeSurface` made
+pub fn Solid.raised_free_texture(s: Solid, map: HeightMap, on: FreeSkin, options: TextureOptions) -> Texture fails { DetailError, ShapeError } {
+    s.free_textured(map, on, options, true)?
+}
+
+/// Engraves a height map into a free surface, as `engraved_texture` does into other faces
+///
+/// The solid has to follow the surface within 0.1 mm, as one does that `FreeSurface` made
+pub fn Solid.engraved_free_texture(s: Solid, map: HeightMap, on: FreeSkin, options: TextureOptions) -> Texture fails { DetailError, ShapeError } {
+    s.free_textured(map, on, options, false)?
+}
+
 /// The least that the end of a part has to look the way that the surface goes on there, as a cosine
 const OPEN_LEAN: f64 = 0.1
 /// The same for an end that does not meet the surface
@@ -153,7 +180,9 @@ const MOST_TEXTURE_CELLS: f64 = 4e6
 const MOST_JOINED_CELLS: u64 = 64
 
 /// A map laid out on its surface
-struct TextureLayout { ground: TextureGround, size: V2, cells: TextureCells, bends: GroundBends }
+///
+/// `turn` is the largest angle that 1 mm of the map turns, sideways and upwards
+struct TextureLayout { ground: TextureGround, size: V2, cells: TextureCells, turn: V2, scale: TextureScale }
 
 fn TextureLayout.cell(l: TextureLayout) -> V2 { v2(l.size.x / l.cells.across.to_f64(), l.size.y / l.cells.up.to_f64()) }
 
@@ -161,40 +190,49 @@ fn TextureLayout.cell(l: TextureLayout) -> V2 { v2(l.size.x / l.cells.across.to_
 fn cells_in(length: f64, longest: f64) -> f64 { std.f64.ceil(length / longest - 1e-9).max(1.0) }
 
 fn Solid.textured(s: Solid, map: HeightMap, on: Skin, o: TextureOptions, up: bool) -> Texture fails { DetailError, ShapeError } {
+    let heights = o.heights(up)?
+    let (on, layout) = match o.span { .Width(w) => on.lay_patch(v2(w, o.height), heights, o)?, .Around(n) => on.lay_around(n, heights, o)? }
+    let made = layout.tool_for(map, on.sag, o, up)?
+    layout.put_on(s, made, o, up) { t => on.is_near(t) }?
+}
+
+/// The heights that a texture lies between. Refuses options that make no texture on any surface
+fn TextureOptions.heights(o: TextureOptions, up: bool) -> (f64, f64) fails { DetailError } {
     check_detail_depth(o.relief, if up { .None } else { o.wall })?
     for size in [o.height, o.cell] { if !(size > SPECK && size <= REACH) { fail .BadTexture } }
     if !(o.fade >= 0.0 && o.fade <= 0.5 * o.height) { fail .BadTexture }
-    let heights: (f64, f64) = if up { (0.0, o.relief) } else { (-o.relief, 0.0) }
-    let (on, layout) = match o.span {
-        .Width(w) => {
-            if !(w > SPECK && w <= REACH && o.fade <= 0.5 * w) { fail .BadTexture }
-            on.lay_patch(v2(w, o.height), heights, o)?
-        }
-        .Around(n) => {
-            if n == 0 || n > MOST_POINTS { fail .BadTexture }
-            on.lay_around(n, heights, o)?
-        }
-    }
-    let half = 0.5 * layout.size.y
-    for (end, y) in [(o.low, -half), (o.high, half)] { if up && end == .Open { fail .OffFace(layout.ground.over(v2(0.0, y), 0.0)) } }
+    let fits = match o.span { .Width(w) => w > SPECK && w <= REACH && o.fade <= 0.5 * w, .Around(n) => n > 0 && n <= MOST_POINTS }
+    if !fits { fail .BadTexture }
+    if up { (0.0, o.relief) } else { (-o.relief, 0.0) }
+}
+
+/// The tool for a map, from the texture to where it reaches past the facets of the part, which lie up to `sag` from
+/// the surface
+fn TextureLayout.tool_for(l: TextureLayout, map: HeightMap, sag: f64, o: TextureOptions, up: bool) -> TextureTool fails { DetailError, ShapeError } {
+    let half = 0.5 * l.size.y
+    for (end, y) in [(o.low, -half), (o.high, half)] { if up && end == .Open { fail .OffFace(l.ground.over(v2(0.0, y), 0.0)) } }
     // cells and the triangles that they join into lie off a round surface
-    let flat = layout.ground is .Unrolled(.Flat { .. })
-    let margin = on.sag + DETAIL_REACH + if flat { 0.0 } else { 2.0 * o.tolerance.chord }
+    let flat = l.ground is .Unrolled(.Flat { .. })
+    let margin = sag + DETAIL_REACH + if flat { 0.0 } else { 2.0 * o.tolerance.chord }
     if !(o.relief > margin + SPECK) { fail .BadDepth }
-    let net = map.net(layout.cells)
-    layout.run_out(mut net, o, up)
+    let net = map.net(l.cells)
+    l.run_out(mut net, o, up)
     net.heights = [if up { margin + h * (o.relief - margin) } else { h * (o.relief - margin) - o.relief } for h in net.heights]
-    let made = layout.tool(net, if up { -margin } else { margin }, o)?
+    l.tool(net, margin, up, o)?
+}
+
+/// Puts the tool on the part `s`, and looks whether it met more than the surface or less
+fn TextureLayout.put_on(l: TextureLayout, s: Solid, t: TextureTool, o: TextureOptions, up: bool, is_surface: |[V3; 3]| -> bool) -> Texture fails { DetailError, ShapeError } {
     let whole = o.low == .Inside && o.high == .Inside
-    let solid = if up { made.tool.raise(s)? } else { made.tool.engrave(s, whole)? }
-    let rim = if whole { [] } else { s.faces_beside { t => on.is_near(t) } }
-    made.tool.check_way(s, { t => on.is_near(t) }, { t, face, normal => ends_part(made.open, t, normal, rim[face.index]) })?
+    let solid = if up { t.tool.raise(s)? } else { t.tool.engrave(s, whole)? }
+    let rim = if whole { [] } else { s.faces_beside { c => is_surface(c) } }
+    t.tool.check_way(s, { c => is_surface(c) }, { c, face, normal => ends_part(t.open, c, normal, rim[face.index]) })?
     // close to an open end the inside of a thin wall can pass for the end of the part, but a hole does not
-    if !whole && (solid.euler() != s.euler() || solid.shell_count() != s.shell_count()) { fail .OffFace(made.tool.break_out(s, made.open) { t => on.is_near(t) }) }
+    if !whole && (solid.euler() != s.euler() || solid.shell_count() != s.shell_count()) { fail .OffFace(t.tool.break_out(s, t.open) { c => is_surface(c) }) }
     // the part has to end before an open end does
-    let ends: Vec<FaceNumber> = [f.behind(s) for f in made.open_ends]
-    if solid.area_of_faces(ends) > DETAIL_SPOT { fail .OffFace(solid.spot_on(ends) ?? layout.ground.over(v2(0.0, half), 0.0)) }
-    Texture { solid, cell: layout.cell(), scale: layout.bends.scale, triangles: made.triangles, margin, overhang: made.overhang, net }
+    let ends: Vec<FaceNumber> = [f.behind(s) for f in t.open_ends]
+    if solid.area_of_faces(ends) > DETAIL_SPOT { fail .OffFace(solid.spot_on(ends) ?? l.ground.over(v2(0.0, 0.5 * l.size.y), 0.0)) }
+    Texture { solid, cell: l.cell(), scale: l.scale, triangles: t.triangles, margin: t.margin, overhang: t.overhang, net: t.net.clone() }
 }
 
 /// The open lower or upper edge of a texture
@@ -277,8 +315,8 @@ fn Skin.lay_patch(on: Skin, size: V2, heights: (f64, f64), o: TextureOptions) ->
         let tall = 0.5 * ((size.x * w.shape.turn.x.y).abs() + (size.y * w.shape.turn.y.y).abs())
         on.reaching(-tall, tall)
     } else { on.clone() }
-    let ground: TextureGround = match on.base { .Unrolls(shape) => .Unrolled(shape), .Ball(ball) => .Ball(ball), .Turned(shape) => .Turned(shape.clone()) }
-    let bends = ground.bends(size, heights, o.tolerance)?
+    let ground = TextureGround.of(on.base)
+    let bends = on.base.bends(size, heights, o.tolerance)?
     // the widest cells count
     let most = o.cell / if bends.scale is .Around { largest, .. } { largest } else { 1.0 }
     let (across, tall) = (cells_in(size.x, most.min(bends.longest.x)), cells_in(size.y, most.min(bends.longest.y)))
@@ -287,7 +325,7 @@ fn Skin.lay_patch(on: Skin, size: V2, heights: (f64, f64), o: TextureOptions) ->
         across: across.to_u64(), up: tall.to_u64(), copies: 1, closes: false, closes_up: false, tips: (false, false)
         wide: ground.row_widths(tall.to_u64(), size.y)
     }
-    (on, TextureLayout { ground, size, cells, bends })
+    (on, TextureLayout { ground, size, cells, turn: bends.turn, scale: bends.scale })
 }
 
 /// How far the height of a texture may be from the length of a dome to its top, in mm. It then ends exactly there
@@ -319,7 +357,7 @@ fn Skin.lay_around(on: Skin, copies: u64, heights: (f64, f64), o: TextureOptions
         across: across.to_u64(), up: tall.to_u64(), copies, closes: true, closes_up, tips
         wide: ground.row_widths(tall.to_u64(), height)
     }
-    (on, TextureLayout { ground, size, cells, bends })
+    (on, TextureLayout { ground, size, cells, turn: bends.turn, scale: bends.scale })
 }
 
 /// Lets the map run out towards its edges. Raised it gets lower there, and engraved higher
@@ -341,8 +379,8 @@ fn TextureLayout.run_out(l: TextureLayout, mut net: TextureNet, o: TextureOption
     }
 }
 
-/// The tool for a texture, with the triangles and the overhang of the textured face, the faces beyond open ends, and those ends
-struct TextureTool { tool: DetailTool, triangles: u64, overhang: f64, open_ends: Vec<FaceNumber>, open: Vec<TextureEdge> }
+/// The tool for a texture, with the net and the triangles of the textured face, the faces beyond open ends, and those ends
+struct TextureTool { tool: DetailTool, net: TextureNet, margin: f64, triangles: u64, overhang: f64, open_ends: Vec<FaceNumber>, open: Vec<TextureEdge> }
 
 /// The corners of a sheet at some heights, or at one
 fn TextureLayout.sheet(l: TextureLayout, net: TextureNet, smooth: Option<f64>) -> NetSheet {
@@ -367,12 +405,12 @@ fn TextureLayout.sheet(l: TextureLayout, net: TextureNet, smooth: Option<f64>) -
 /// The lower or the upper sheet of a tool with the corners that stay. A smooth one has a single height
 struct TextureSheet { net: NetSheet, kept: Vec<bool>, smooth: Option<f64> }
 
-/// The space between the net and a smooth surface at the height `smooth`
-fn TextureLayout.tool(l: TextureLayout, net: TextureNet, smooth: f64, o: TextureOptions) -> TextureTool fails { DetailError, ShapeError } {
-    let (raised, cell) = (smooth < 0.0, l.cell())
+/// The space between the net and a smooth surface, which lies `margin` below a raised texture and above an engraved one
+fn TextureLayout.tool(l: TextureLayout, net: TextureNet, margin: f64, raised: bool, o: TextureOptions) -> TextureTool fails { DetailError, ShapeError } {
+    let (smooth, cell) = (if raised { -margin } else { margin }, l.cell())
     // a triangle turns by one step of the tolerance at most
     let most: u64 = 1
-    while most < MOST_JOINED_CELLS && 2.0 * most.to_f64() * (cell.x * l.bends.turn.x).max(cell.y * l.bends.turn.y) <= o.tolerance.step { most *= 2 }
+    while most < MOST_JOINED_CELLS && 2.0 * most.to_f64() * (cell.x * l.turn.x).max(cell.y * l.turn.y) <= o.tolerance.step { most *= 2 }
     let limits = NetLimits { chord: o.tolerance.chord, slide: 0.25 * cell.x.min(cell.y), most }
     let sheets: Vec<TextureSheet> = [
         TextureSheet { net: l.sheet(net, if raised { .Some(smooth) } else { .None }), kept: [], smooth: if raised { .Some(smooth) } else { .None } }
@@ -410,7 +448,7 @@ fn TextureLayout.tool(l: TextureLayout, net: TextureNet, smooth: f64, o: Texture
     if !(l.ground is .Unrolled(.Flat { .. }) | .Unrolled(.Cylinder { .. })) && solid.is_tangled() { fail .TooDeep(solid.self_crossing() ?? solid.points[0]) }
     let (axis, rises) = l.ground.upright()
     let overhang = sheets[if raised { 1 } else { 0 }].net.steepest_lean(axis, rises)
-    TextureTool { tool: DetailTool { solid, lows: [START_FACE], highs: [END_FACE] }, triangles, overhang, open_ends, open: l.open_edges(smooth, o) }
+    TextureTool { tool: DetailTool { solid, lows: [START_FACE], highs: [END_FACE] }, net: net.clone(), margin, triangles, overhang, open_ends, open: l.open_edges(smooth, o) }
 }
 
 /// Adds the lower sheet, number 0, or the upper one, number 1, and what goes on past the open ends

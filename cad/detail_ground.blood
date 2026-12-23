@@ -1,11 +1,15 @@
 namespace cad
 
 /// The surface below a texture
-enum TextureGround { Unrolled(SkinShape), Ball(BallShape), Turned(TurnedShape) }
+enum TextureGround { Unrolled(SkinShape), Ball(BallShape), Turned(TurnedShape), Free(FreeGround) }
+
+fn TextureGround.of(base: SkinBase) -> TextureGround {
+    match base { .Unrolls(shape) => .Unrolled(shape), .Ball(ball) => .Ball(ball), .Turned(shape) => .Turned(shape.clone()) }
+}
 
 /// The place in space of a point of the map at a height over the surface
 fn TextureGround.over(g: TextureGround, p: V2, height: f64) -> V3 {
-    match g { .Unrolled(k) => k.over(p, height), .Ball(b) => b.over(p, height), .Turned(k) => k.over(p, height) }
+    match g { .Unrolled(k) => k.over(p, height), .Ball(b) => b.over(p, height), .Turned(k) => k.over(p, height), .Free(k) => k.over(p, height) }
 }
 
 /// How a surface bends below a texture
@@ -17,14 +21,14 @@ fn TextureGround.over(g: TextureGround, p: V2, height: f64) -> V3 {
 /// The longest chord of a circle within a distance of it, as an angle
 fn chord_turn(radius: f64, gap: f64, step: f64) -> f64 { (2.0 * std.f64.acos((1.0 - gap / radius).max(-1.0))).min(step) }
 
-/// Looks at a flat or unrolled surface, or at a ball. Fails where a texture overlaps itself or reaches the axis
-fn TextureGround.bends(g: TextureGround, size: V2, heights: (f64, f64), t: Tolerance) -> GroundBends fails { DetailError, ShapeError } {
+/// Looks at the surface below a piece of a map. Fails where a texture overlaps itself or reaches the axis
+fn SkinBase.bends(g: SkinBase, size: V2, heights: (f64, f64), t: Tolerance) -> GroundBends fails { DetailError, ShapeError } {
     // both directions share the gap
     let gap = t.chord / 2.0
     let deep = heights.0.abs().max(heights.1.abs())
     match g {
-        .Unrolled(.Flat { .. }) => GroundBends { turn: v2(0.0, 0.0), longest: v2(std.f64.INFINITY, std.f64.INFINITY), scale: .True }
-        .Unrolled(k) => {
+        .Unrolls(.Flat { .. }) => GroundBends { turn: v2(0.0, 0.0), longest: v2(std.f64.INFINITY, std.f64.INFINITY), scale: .True }
+        .Unrolls(k) => {
             let edge = Loop.rectangle(size.x, size.y)?
             let _ = k.strips(Profile.new(edge)?, heights, Tolerance.standard())?
             let corners = [k.unrolled(c.from_point()) for c in edge.curves()]
@@ -127,6 +131,7 @@ fn TextureGround.end_slope(g: TextureGround, y: f64) -> f64 {
     match g {
         .Unrolled(.Cone { sin, cos, .. }) => (sin / cos).abs()
         .Unrolled(_) | .Ball(_) => 0.0
+        .Free(k) => if y < 0.0 { k.slope.0 } else { k.slope.1 }
         .Turned(k) => {
             let way = k.spot(k.turn.vector(v2(0.0, y)).y).way
             way.x.abs() / way.y.abs().max(0.1)
@@ -139,6 +144,7 @@ fn TextureGround.goes_past(g: TextureGround, y: f64, away: f64, x: f64, heights:
     let end = if y < 0.0 { y - away } else { y + away }
     match g {
         .Unrolled(.Flat { .. }) | .Ball(_) => true
+        .Free(k) => k.goes_past(y > 0.0, away, heights)
         .Unrolled(k) => {
             let .Ok(edge) = (try Loop.polygon([v2(-0.5 * x, y.min(end)), v2(0.5 * x, y.min(end)), v2(0.5 * x, y.max(end)), v2(-0.5 * x, y.max(end))])) else { return false }
             let .Ok(p) = (try Profile.new(edge)) else { return false }
@@ -165,13 +171,14 @@ fn TextureGround.surface_at(g: TextureGround, height: f64, above: bool, from: f6
         .Ball(b) => Surface.Sphere { center: b.center, radius: b.radius + b.side * height, hollow: above == (b.side > 0.0) }
         // a texture that goes on onto the next face has no single surface
         .Turned(k) => if from >= k.own.0 - LEVEL && to <= k.own.1 + LEVEL { k.surface_at(height, above) } else { .Free }
+        .Free(_) => .Free
     }
 }
 
 /// The direction that stands upright in a print, and how much the map rises along it
 ///
 /// That is the axis of a round surface, with the end up that the skin points to. A skin that points around the part leaves
-/// the end open. A flat face stands upright with the skin
+/// the end open. A flat face stands upright with the skin, and a free surface square to its ring
 fn TextureGround.upright(g: TextureGround) -> (V3, f64) {
     match g {
         .Unrolled(.Flat { plane }) => (plane.normal.v.cross(plane.x.v), 1.0)
@@ -179,6 +186,7 @@ fn TextureGround.upright(g: TextureGround) -> (V3, f64) {
         .Unrolled(.Cone { axis, turn, .. }) => (axis, turn.y.y)
         .Ball(b) => (b.axis.v, 1.0)
         .Turned(k) => (k.up, k.spot(0.0).way.y * k.turn.y.y)
+        .Free(k) => (k.upright, 1.0)
     }
 }
 

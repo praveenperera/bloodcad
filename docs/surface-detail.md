@@ -252,6 +252,38 @@ let (least, largest) = (relief.least_cell(), relief.largest_cell())   // 0.24 an
 - A patch on a ball shrinks away from its place, as a drawing does. One on a cone or a cylinder
   is true to its size everywhere.
 
+### A loft, a sweep or a shade
+
+A texture also goes on a [free surface](freeform.md). The solid does not know its surface there,
+so keep the surface, make the solid from it, and lay the skin on the surface:
+
+```blood
+let shade = cad.FreeSurface.along(9, 48, .{ closed_rows: true }) { u, v =>
+    let (s, c) = cad.sin_cos_degrees(360.0 * u)
+    let (wave, _) = cad.sin_cos_degrees(360.0 * 4.0 * u)
+    let radius = 20.0 + 2.0 * wave * v
+    cad.v3(radius * c, radius * s, 40.0 * v)
+}?
+let on = shade.whole_skin()?
+let lamp = shade.with_thickness(3.0, .Back)?.engraved_free_texture(waves, on, .{
+    span: .Around(6), height: on.size().y, relief: 1.2, low: .Open, high: .Open
+})?
+let narrow = lamp.least_cell()   // 0.36 mm wide, and largest_cell() is 0.4 mm wide
+```
+
+- `whole_skin` covers all of the surface, and `skin_at(along, up)` takes a place by its shares of the
+  way, from 0 to 1, as `spot` does. The right of the map runs along the rows, seen from outside.
+- `size` has the lengths of the row and of the column through the place. On those two lines the map is
+  true to its size. Elsewhere it gets longer or shorter both ways, since no sheet fits such a surface.
+  `Texture.scale` has the factors of the least and the largest cell, and how far a cell leans out of
+  its right angle.
+- For the other face of a wall, name its `height` over the surface. With `with_thickness(3.0, .Back)`
+  the inside of the shade is `shade.whole_skin(-3.0)`.
+- For a loft use `FreeSurface.loft`, and for a sweep `FreeSurface.sweep` or `sweep_between`. The solids
+  of `loft_shaped` can lie farther from these surfaces. More than 0.1 mm is refused with `OffFace` or
+  `NoFace`.
+- `Creased(place)` tells where the surface has a sharp edge. A texture fits beside it, not over it.
+
 ## What a nozzle can print
 
 `Nozzle` checks before printing whether a detail will survive a 0.4 mm line width and
@@ -292,13 +324,14 @@ Errors about a drawing carry the place on the part where it does not fit, in mm.
 | `OverlapsItself(place)` | The drawing exceeds one full wrap. `Skin.turn_length` returns the circumference |
 | `AreasMeet(place)` | Two regions overlap, or collide once wrapped |
 | `TooDeep(place)` | The feature reaches the axis or center of the part, or folds into itself over a sharp bend. For `pierced`, solid material extends all the way to the axis |
+| `Creased(place)` | A texture reaches over a sharp edge of a free surface |
 | `ThroughWall` | The cut reaches or exceeds the specified `wall` thickness |
 | `OffFace(place)` | The drawing crosses an edge, hole, or step, or exits the opposite side. On a coarse hole, this can also happen if the height stays below the chordal facets |
 | `Blocked(place)` | Extra material lies over the region or closely behind a hole wall where the cut would hit it |
 | `TooSteep(place)` | The surface slopes too steeply for projection, or the drawing wraps too far around a sphere, or reaches a place on a turned face that is 1.25 times wider or narrower |
 | `CannotUnroll` | A freeform surface (project instead), or an unrolled edge on a sphere or a bulging face |
 | `AcrossCut` | The face boundary winds back and forth across the unwrap seam. Choosing another origin point moves that seam |
-| `CannotClose` | A grip, a wrapped texture, or `whole_skin_at` on a flat face |
+| `CannotClose` | A grip, a wrapped texture, or `whole_skin_at` on a flat face, or a free surface whose rows do not close |
 | `BadTexture` | A height map with uneven rows or values outside 0 to 1, or a texture with no size or with a `fade` over more than half of it |
 | `BadPitch`, `BadBand`, `BadLean` | Fewer than 6 grooves, run-outs longer than the band, or an angle outside 5 to 85 degrees |
 | `NoFace`, `NoDirection` | The point does not lie on a single face, or "up" points off the surface |

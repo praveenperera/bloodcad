@@ -138,6 +138,30 @@ test "waves cover a vase from its foot to its rim" {
     assert taken > 0.4 * 1.2 * 15000.0 && taken < 0.6 * 1.2 * 19000.0 && relief.solid.euler() == 2
 }
 
+test "a lampshade gets waves all the way around" {
+    let rows: Vec<Vec<f64>> = []
+    for r in 0..12 {
+        let (up, _) = cad.sin_cos_degrees(30.0 * r.to_f64())
+        let row: Vec<f64> = []
+        for c in 0..12 { row.push(up + cad.sin_cos_degrees(30.0 * c.to_f64()).0) }
+        rows.push(row)
+    }
+    let waves = cad.HeightMap.stretched(rows)?
+    let shade = cad.FreeSurface.along(9, 48, .{ closed_rows: true }) { u, v =>
+        let (s, c) = cad.sin_cos_degrees(360.0 * u)
+        let (wave, _) = cad.sin_cos_degrees(360.0 * 4.0 * u)
+        let radius = 20.0 + 2.0 * wave * v
+        cad.v3(radius * c, radius * s, 40.0 * v)
+    }?
+    let on = shade.whole_skin()?
+    let lamp = shade.with_thickness(3.0, .Back)?.engraved_free_texture(waves, on, .{
+        span: .Around(6), height: on.size().y, relief: 1.2, low: .Open, high: .Open
+    })?
+    let narrow = lamp.least_cell()   // 0.36 mm wide, and largest_cell() is 0.4 mm wide
+    assert (narrow.x - 0.356).abs() < 0.002 && (lamp.largest_cell().x - 0.4).abs() < 0.002
+    assert lamp.solid.euler() == 0 && lamp.solid.shell_count() == 1
+}
+
 test "a star goes on a ball" {
     let ball = cad.sphere(20.0)?
     let top = ball.skin_at(cad.v3(0.0, 0.0, 20.0), cad.Y_AXIS)?
