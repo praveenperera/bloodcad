@@ -53,7 +53,7 @@ fn Profile.region(p: Profile, tolerance: Tolerance) -> Region fails { ShapeError
 }
 
 /// `times` as many facets on every curve as `facets` says
-fn Profile.region_with(p: Profile, facets: [Vec<u64>], times: u64) -> Region fails { ShapeError } {
+fn Profile.region_with(p: Profile, facets: [Vec<u64>], times: u64 = 1) -> Region fails { ShapeError } {
     let count: u64 = 0
     let finer: Vec<Vec<u64>> = []
     for i in 0..facets.len() {

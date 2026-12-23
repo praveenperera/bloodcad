@@ -25,6 +25,16 @@ fn Bow.of(c: Curve, t0: f64, t1: f64) -> Bow {
 /// The half angle between the headings at both ends, in radians
 fn Bow.turn(b: Bow) -> f64 { std.f64.atan2(b.h0.cross(b.h1), b.h0.dot(b.h1)).abs() / 2.0 }
 
+/// Whether the piece runs around a small loop, so that the headings at its ends look nearly alike
+///
+/// A piece without inflections turns one way by less than a full circle. Over half a circle, its ends seem
+/// to turn the other way
+fn Bow.hides_a_turn(b: Bow, c: Curve) -> bool {
+    let mid = 0.5 * (b.t0 + b.t1)
+    let seen = b.h0.cross(b.h1)
+    seen.abs() > 1e-9 && seen * c.velocity(mid).cross(c.bend(mid)) < 0.0
+}
+
 /// The farthest that the piece can be from its chord
 fn Bow.height(b: Bow) -> f64 {
     let chord = b.p1.minus(b.p0)
@@ -67,7 +77,7 @@ fn Curve.bows(c: Curve, t0: f64, t1: f64) -> Vec<Bow> {
         if stops[i] - stops[i - 1] > 1e-12 { stack.push(Bow.of(c, stops[i - 1], stops[i])) }
     }
     while stack.try_pop() is .Some(b) {
-        if b.turn() > 0.25 && b.t1 - b.t0 > 1e-7 { for h in b.halves(c) { stack.push(h) } } else { out.push(b) }
+        if (b.turn() > 0.25 || b.hides_a_turn(c)) && b.t1 - b.t0 > 1e-7 { for h in b.halves(c) { stack.push(h) } } else { out.push(b) }
     }
     out
 }
@@ -255,22 +265,49 @@ pub fn Curve.meets(c: Curve, other: Curve) -> Vec<Shared> {
 }
 
 /// The smallest distance between two curves
+///
+/// The search rules out every part of both curves that could be closer, so no local minimum can pass for
+/// the answer. It stops at a ten-millionth of the length of the shorter curve, or at 0.0000001 mm for a
+/// curve below 1 mm
 pub fn Curve.gap(c: Curve, other: Curve) -> f64 {
     if c.meeting(other).points.len() > 0 { return 0.0 }
     let best = c.nearest(other.from_point()).distance.min(c.nearest(other.to_point()).distance)
     best = best.min(other.nearest(c.from_point()).distance).min(other.nearest(c.to_point()).distance)
-    // from every start, step from curve to curve until neither side gets closer
-    for i in 0..=16 {
-        let p = c.at(i.to_f64() / 16.0)
-        let last = std.f64.INFINITY
-        for _ in 0..200 {
-            let on = other.nearest(p)
-            let back = c.nearest(on.at)
-            p = back.at
-            if back.distance > last - 1e-13 { break }
-            last = back.distance
+    // a small distance to begin with rules out most of the rest
+    for i in 0..=4 { best = best.min(c.settled_gap(other, i.to_f64() / 4.0)) }
+    let fit = 1e-7 * c.length().min(other.length()).max(1.0)
+    let stack: Vec<(Bow, Bow)> = []
+    let across = other.bows(0.0, 1.0)
+    for a in c.bows(0.0, 1.0) { for b in across { stack.push((a, b)) } }
+    while stack.try_pop() is .Some((a, b)) {
+        let (high_a, high_b) = (a.height(), b.height())
+        let apart = a.chord_gap(b)
+        // each piece is within its height of its chord
+        if apart - high_a - high_b >= best - fit { continue }
+        if high_a + high_b <= fit / 2.0 {
+            best = best.min(apart + high_a + high_b).min(c.settled_gap(other, 0.5 * (a.t0 + a.t1)))
+            continue
         }
-        best = best.min(last)
+        if high_a >= high_b { for h in a.halves(c) { stack.push((h, b)) } } else { for h in b.halves(other) { stack.push((a, h)) } }
     }
     best
+}
+
+/// The distance after steps from curve to curve, starting at `t`, until neither side gets closer
+fn Curve.settled_gap(c: Curve, other: Curve, t: f64) -> f64 {
+    let p = c.at(t)
+    let last = std.f64.INFINITY
+    for _ in 0..200 {
+        let back = c.nearest(other.nearest(p).at)
+        p = back.at
+        if back.distance > last - 1e-13 { break }
+        last = back.distance
+    }
+    last
+}
+
+/// The distance between the chords
+fn Bow.chord_gap(a: Bow, b: Bow) -> f64 {
+    if segments_meet(a.p0, a.p1, b.p0, b.p1) { return 0.0 }
+    segment_gap(a.p0, b.p0, b.p1).min(segment_gap(a.p1, b.p0, b.p1)).min(segment_gap(b.p0, a.p0, a.p1)).min(segment_gap(b.p1, a.p0, a.p1))
 }
