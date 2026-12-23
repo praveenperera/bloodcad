@@ -273,7 +273,7 @@ fn Solid.highest_face(s: Solid) -> (Vec<u64>, Option<FlatPlane>) fails { Feature
         let .Some(plane) = planes[known.faces.of[t].index] else { continue }
         if seen[t] { continue }
         let face = known.flat_face_over(t, planes, slack, mut seen)
-        if s.is_walled_in(face, plane) { continue }
+        if s.is_walled_in(face, plane) || s.is_crumb(face) { continue }
         let sum: f64 = 0.0
         let area: f64 = 0.0
         for k in face {
@@ -292,6 +292,13 @@ fn Solid.highest_face(s: Solid) -> (Vec<u64>, Option<FlatPlane>) fails { Feature
     // no other plane may have a face as high as the best one
     if best.is_empty() || others.any({ o => o.0 >= top - slack && !o.1.is_same(best_plane, slack) }) { fail .NotFlat }
     (best, if slack > FLAT_ENOUGH { .Some(best_plane) } else { .None })
+}
+
+/// Whether some triangles are too small to stand on, as a crumb that a cut left in a corner: less than 0.1 x 0.1 mm
+fn Solid.is_crumb(s: Solid, face: [u64]) -> bool {
+    let area: f64 = 0.0
+    for t in face { area += s.normal(t).len() / 2.0 }
+    area < 0.01
 }
 
 /// A corner this far from a plane still lies on it, in mm

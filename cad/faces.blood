@@ -141,12 +141,13 @@ fn Faces.by_angle(points: [V3], corners: [u64], pair: [u64], degrees: f64, withi
         }
         if !wants_sliver { follow_neighbors(pair, mut of, none) }
     }
-    if degrees >= SMOOTH { for i in doubtful_flats(of, pair, surfaces, degrees) { surfaces[i] = .Unknown { degrees, within, flat: true } } }
+    if degrees >= SMOOTH { for i in doubtful_flats(of, pair, surfaces, normals, sizes, degrees) { surfaces[i] = .Unknown { degrees, within, flat: true } } }
     Faces { of, surfaces, names: [], sides: .None }
 }
 
-/// The flat faces that at least two others meet at a small turn
-fn doubtful_flats(of: [FaceNumber], pair: [u64], surfaces: [Surface], degrees: f64) -> Vec<u64> {
+/// The flat faces that at least two others meet at a small turn. Rounding can bend some facets of a circle and leave others flat,
+/// so the others need not be flat
+fn doubtful_flats(of: [FaceNumber], pair: [u64], surfaces: [Surface], normals: [V3], sizes: [f64], degrees: f64) -> Vec<u64> {
     let least = std.f64.cos(SHAPE_TURN.max(degrees * std.f64.PI / 180.0))
     let first: Vec<Option<u64>> = Vec.filled(surfaces.len(), Option<u64>.None)
     let out: Vec<u64> = []
@@ -155,8 +156,8 @@ fn doubtful_flats(of: [FaceNumber], pair: [u64], surfaces: [Surface], degrees: f
         let (f, g) = (of[h / 3].index, of[pair[h] / 3].index)
         if f == g || seen[f] { continue }
         let .Flat { outward, .. } = surfaces[f] else { continue }
-        let .Flat { outward: theirs, .. } = surfaces[g] else { continue }
-        if outward.v.dot(theirs.v) < least { continue }
+        // a sliver tells no direction
+        if sizes[pair[h] / 3] == 0.0 || outward.v.dot(if surfaces[g] is .Flat { outward: theirs, .. } { theirs.v } else { normals[pair[h] / 3] }) < least { continue }
         match first[f] {
             .None => { first[f] = .Some(g) }
             .Some(other) => {

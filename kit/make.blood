@@ -118,8 +118,8 @@ pub fn faults<M: Model>(values: [str], printer: Printer = Printer.unmeasured(), 
 /// A model with its checks, before anything is measured that only informs
 struct Judged { design: Design, plates: Vec<Vec<Laid>>, verdict: Verdict }
 
-fn judged<M: Model>(declared: Declared, values: Map<str, Value>, printer: Printer, files: [File], before: [OrderedPart]) -> Judged needs { std.tasks.Tasks, Builder } fails { Error } {
-    let design = shaped<M>(declared, values, printer, files)?
+fn judged<M: Model>(declared: Declared, values: Map<str, Value>, printer: Printer, files: [File], before: [OrderedPart], blames: bool = true) -> Judged needs { std.tasks.Tasks, Builder } fails { Error } {
+    let design = shaped<M>(declared, values, printer, files, blames)?
     let plates = design.plates(before)?
     let verdict = design.judge(M.id(), plates) catch {
         Error { kind, subject, reason } => fail Error { kind, subject, reason }
@@ -150,18 +150,19 @@ fn make_choice<M: Model>(declared: Declared, choice: Choice, printer: Printer, f
     Made { variant: choice.variant.clone(), specs: declared.specs.clone(), values: choice.values.clone(), printer: printer.clone(), files: [f.entry() for f in files], pieces, filaments: design.slots.filaments(), movements: design.movements.clone(), walls, better, verdict }
 }
 
-/// Builds the parts. When a shape fails, looks for the value that breaks it
-fn shaped<M: Model>(declared: Declared, values: Map<str, Value>, printer: Printer, files: [File]) -> Design needs { Builder } fails { Error } {
+/// Builds the parts. When a shape fails, `blames` looks for the value that breaks it, with a build for each value that is not the default
+fn shaped<M: Model>(declared: Declared, values: Map<str, Value>, printer: Printer, files: [File], blames: bool) -> Design needs { Builder } fails { Error } {
     // a layer without dimensions may never ask for them, and a list that changes is wrong all the same
     let _ = declared.fill<M>(values, files)?
     let failed = match attempt(Chosen { declared: declared.clone(), values: values.clone(), files: files.to_vec() }, printer) {
         .Built(design) => return design
         .Refused(e) => e
         .Stopped(name) => {
-            fail problem(.NoShape, M.id(), "a step gave no shape: $name. ${declared.blame<M>(values, printer, files)}. `kit.step` around a call names the step")
+            let cause = if blames { "${declared.blame<M>(values, printer, files)}. " } else { "" }
+            fail problem(.NoShape, M.id(), "a step gave no shape: $name. $cause`kit.step` around a call names the step")
         }
     }
-    if failed.kind != .NoShape { fail failed }
+    if failed.kind != .NoShape || !blames { fail failed }
     fail problem(.NoShape, failed.subject, "${failed.reason}. ${declared.blame<M>(values, printer, files)}")
 }
 

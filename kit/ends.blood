@@ -1,7 +1,7 @@
 namespace kit
 
-/// One dimension at an end of its range, or none for the values that the others keep meanwhile
-struct End { moved: Option<Spec>, value: Option<Value>, result: EndResult }
+/// Dimensions at the ends of their ranges, mostly one alone, or none for the values that the others keep meanwhile
+struct End { moves: Vec<(Spec, Value)>, result: EndResult }
 
 /// What came of an end
 enum EndResult {
@@ -33,10 +33,11 @@ fn Range.ends(r: Range, stands: Value) -> Vec<Value> {
 }
 fn Declared.has_ends(d: Declared) -> bool { d.specs.any { s => !s.range.ends(s.range.default()).is_empty() } }
 
-/// Checks the model with each dimension at its ends, one at a time, and gives the exit status
+/// Checks the model with each dimension at its ends, first one at a time and then together, and gives the exit status
 ///
-/// All ends together would be too many builds, 64 for six numbers. The lines come out while the next models are built
-fn try_ends<M: Model>(declared: Declared, source: Source, json: bool) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.tasks.Tasks, Builder }
+/// All ways to put them together would be too many builds, 64 for six numbers, so it is about pairs. The lines come out while the next
+/// models are built. `most` limits the builds of those that stand together
+fn try_ends<M: Model>(declared: Declared, source: Source, most: u64, json: bool) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.tasks.Tasks, Builder }
 fails { Error, Problems, std.sys.IoError } {
     let sheet = if source.file is .Some(path) { Sheet.read(path)? } else { NO_SHEET }
     let printer = if source.printer is .Some(path) { Printer.read(path)? } else { Printer.unmeasured() }
@@ -45,7 +46,7 @@ fails { Error, Problems, std.sys.IoError } {
     let start = choices[0].values
     let files = declared.read_files<M>()?
     // values that already give no object are wrong for every end too, so this is an error as in `check`
-    let first = End { moved: .None, value: .None, result: built(judged<M>(declared, start, printer, files, [])?.verdict) }
+    let first = End { moves: [], result: built(judged<M>(declared, start, printer, files, [])?.verdict) }
     if !json { std.sys.Stdio.write_out("${printer.line()}${M.id()}, each dimension at the ends of its range\n${first.text([])}")? }
     let known = if first.result is .Built { open, .. } { open.clone() } else { [] }
     let all: Vec<End> = [first]
@@ -55,31 +56,39 @@ fails { Error, Problems, std.sys.IoError } {
     while at < left.len() {
         let some = left[at..std.num.min(at + AT_ONCE, left.len())].to_vec()
         at += some.len()
-        for end in move std.tasks.par_map(some, { m => reached<M>(declared, start, m, printer, files) }) {
+        for end in move std.tasks.par_map(some, { m => End { moves: [m.clone()], result: outcome<M>(declared, start, [m.clone()], printer, files) } }) {
             if !json { std.sys.Stdio.write_out(end.text(known))? }
             all.push(end)
         }
     }
-    let good = !all.any { e => e.failed() }
+    if !json { std.sys.Stdio.write_out(summary(all))? }
+    let levers: Vec<Lever> = []
+    for s in declared.specs {
+        let ends: Vec<LeverEnd> = [LeverEnd { value: e.moves[0].1.clone(), refusal: if e.result is .Refused(why) { .Some(why.clone()) } else { .None } } for e in all if e.moves.len() == 1 && e.moves[0].0.name == s.name && !e.failed()]
+        if !ends.is_empty() { levers.push(Lever { spec: s.clone(), ends }) }
+    }
+    let said: Vec<Check> = []
+    for e in all { if e.result is .Built { open, .. } { for c in open { said.push(c.clone()) } } }
+    let together = Together.of(move levers, most)
+    let sets = try_together<M>(mut together, declared, start, printer, files, said, !json)?
+    let good = !all.any { e => e.failed() } && !sets.any { e => e.failed() }
     if json {
-        let file = EndsFile { format: "kit-ends", version: 1, model: M.id(), result: result(good), printer: printer.entry(), files: [f.entry() for f in files], dimensions: value_entries(declared.specs, start), ends: [e.entry() for e in all] }
+        let file = EndsFile { format: "kit-ends", version: 1, model: M.id(), result: result(good), printer: printer.entry(), files: [f.entry() for f in files], dimensions: value_entries(declared.specs, start), ends: [e.entry() for e in all], together: together.entry(sets) }
         std.sys.Stdio.write_out("${std.json.encode_pretty(file)}\n")?
-    } else { std.sys.Stdio.write_out(summary(all))? }
+    } else { std.sys.Stdio.write_out(together.summary(sets))? }
     if good { 0 } else {
         std.sys.Stdio.eprintln("failed")
         1
     }
 }
 
-/// Builds the model with one dimension moved
-fn reached<M: Model>(declared: Declared, start: Map<str, Value>, move_to: (Spec, Value), printer: Printer, files: [File]) -> End needs { std.tasks.Tasks, Builder } {
-    let (spec, value) = move_to
+/// Builds the model with some dimensions moved, once. Which of them breaks a shape is known from the other builds
+fn outcome<M: Model>(declared: Declared, start: Map<str, Value>, moves: [(Spec, Value)], printer: Printer, files: [File]) -> EndResult needs { std.tasks.Tasks, Builder } {
     let values = start.clone()
-    values.insert(spec.name.clone(), value.clone())
-    let result = try { built(judged<M>(declared, values, printer, files, [])?.verdict) } catch {
+    for (spec, value) in moves { values.insert(spec.name.clone(), value.clone()) }
+    try { built(judged<M>(declared, values, printer, files, [], false)?.verdict) } catch {
         Error { kind, subject, reason } => if kind == .BadCombination { EndResult.Refused(problem(kind, subject, reason)) } else { EndResult.Broken(problem(kind, subject, reason)) }
     }
-    End { moved: .Some(spec.clone()), value: .Some(value.clone()), result }
 }
 
 fn built(v: Verdict) -> EndResult { .Built { passed: v is .Good { .. }, open: [c.clone() for c in v.checks() if c.outcome != .Passed], tally: tally(v.checks()) } }
@@ -88,8 +97,9 @@ fn End.failed(e: End) -> bool { e.result is .Broken(_) || e.result is .Built { p
 
 /// As the user would give it to `check`
 fn End.name(e: End) -> str {
-    if e.moved is .Some(spec) { if e.value is .Some(value) { return "${spec.name}=${value.written()}" } }
-    "as given"
+    if e.moves.is_empty() { return "as given" }
+    let all: Vec<str> = ["${m.0.name}=${m.1.written()}" for m in e.moves]
+    std.text.join(all, " ")
 }
 
 /// Whether both say the same about the same parts. The words tell the side, the place and the cure too, so any other word is news
@@ -113,20 +123,26 @@ fn End.text(e: End, known: [Check]) -> str {
     }
 }
 
-fn summary(all: [End]) -> str {
+/// How many the model refused, and how many failed
+fn counted(all: [End]) -> (u64, u64) {
     let (refused, failed) = (0u64, 0u64)
     for e in all {
         if e.failed() { failed += 1 }
         if e.result is .Refused(_) { refused += 1 }
     }
+    (refused, failed)
+}
+
+fn summary(all: [End]) -> str {
+    let (refused, failed) = counted(all)
     let out = "  ${all.len()} builds: ${all.len() - refused - failed} passed"
     if refused > 0 { out.push(", $refused refused by the model, which is no failure") }
     if failed > 0 { out.push(", $failed failed") }
-    out.push("\n  Only one dimension moves at a time. Put values that matter together into a file with variants\n")
+    out.push("\n")
     out
 }
 
-@derive(std.Json) struct EndsFile { format: str, version: u64, model: str, result: str, printer: PrinterEntry, files: Vec<FileEntry>, dimensions: Vec<ValueEntry>, ends: Vec<EndEntry> }
+@derive(std.Json) struct EndsFile { format: str, version: u64, model: str, result: str, printer: PrinterEntry, files: Vec<FileEntry>, dimensions: Vec<ValueEntry>, ends: Vec<EndEntry>, together: TogetherEntry }
 /// The first one has no dimension, as there all of them stand where `dimensions` says
 @derive(std.Json) struct EndEntry {
     dimension: Option<str>
@@ -144,5 +160,6 @@ fn End.entry(e: End) -> EndEntry {
         .Refused(why) => ("refused", Option.Some(why.entry()), Vec<CheckEntry>.new())
         .Broken(why) => ("failed", Option.Some(why.entry()), Vec<CheckEntry>.new())
     }
-    EndEntry { dimension: if e.moved is .Some(s) { .Some(s.name.clone()) } else { .None }, value: if e.value is .Some(v) { .Some(v.to_json()) } else { .None }, result: told, problem, checks }
+    let one: Option<(Spec, Value)> = if e.moves.is_empty() { .None } else { .Some(e.moves[0].clone()) }
+    EndEntry { dimension: if one is .Some(m) { .Some(m.0.name.clone()) } else { .None }, value: if one is .Some(m) { .Some(m.1.to_json()) } else { .None }, result: told, problem, checks }
 }

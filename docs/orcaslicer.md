@@ -157,7 +157,8 @@ ask for different things, and read the lines around each one from the G-code:
   only painted ones, and does not say that a part gets none. Choose an automatic type.
 - Supports reach beyond their part. Two parts that both have "normal (auto)" ones needed 5.25 to 6 mm between them, with
   layers of 0.08 to 0.28 mm. With less, OrcaSlicer reports a conflict in the G-code. `kit` leaves 10 mm there. An expansion of the supports or a style
-  "tree slim" needed up to 12 mm, so move the parts apart if you choose those. A brim ends at the next part and at the edge of the bed.
+  "tree slim" needed up to 12 mm, so move the parts apart if you choose those. A brim ends at the next part and at the edge of the bed,
+  so `kit` leaves room for the width that a part asks for.
 - "Normal (auto)" supports take the place of a brim. A table on a stem got none, since the supports stand right beside the stem. With "tree
   (auto)" it got one.
 - Which type, angle and pattern the supports have stays as in your process. An automatic brim may be none, when

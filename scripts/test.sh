@@ -1,6 +1,6 @@
 #!/bin/sh
 # runs every check, prints each one in a block and names the ones that failed
-# scripts/test.sh library|programs|ladder runs only that part. None needs another one, and together
+# scripts/test.sh kernel|stress|library|programs|ladder runs only that part. None needs another one, and together
 # they are everything
 set -eu
 cd "$(dirname "$0")/.."
@@ -15,7 +15,7 @@ passed_errors() { ./scripts/test-errors.sh; }
 clean_marks() { ./scripts/test-rest.sh; }
 quick_page() { $node verify/quick.ts; }
 markers() { ! grep -rnE "^(<{7}|\|{7}|>{7})( |$)" --exclude-dir=node_modules README.md docs scripts cad files check print view kit models stress examples verify workspace.blood; }
-units() { ./scripts/test-units.sh; }
+units() { ./scripts/test-units.sh "$tests"; }
 programs() { blood build bassinet.main --dev -o build/bassinet; }
 check_program() { blood build check.main --release -o build/check; }
 print_programs() { blood build print_example.main --dev -o build/print-example && blood build pack.main --dev -o build/pack; }
@@ -61,9 +61,12 @@ read_back_program() { blood build read_back.main --release -o build/read-back; }
 read_back() { ./scripts/test-read-back.sh; }
 
 case "${1:-all}" in
-  all) library=1 programs=1 ladder=1 ;;
-  library | programs | ladder) library= programs= ladder=; eval "$1=1" ;;
-  *) echo "usage: scripts/test.sh [library|programs|ladder]" >&2; exit 2 ;;
+  all) library=1 programs=1 ladder=1 tests=all ;;
+  # the tests in Blood take the longest, so those of `cad` and `stress` have parts of their own
+  kernel | stress) library= programs= ladder= tests=$1 ;;
+  library) library=1 programs= ladder= tests=others ;;
+  programs | ladder) library= programs= ladder= tests=; eval "$1=1" ;;
+  *) echo "usage: scripts/test.sh [kernel|stress|library|programs|ladder]" >&2; exit 2 ;;
 esac
 
 rm -rf out/test out/bassinet-160 out/bassinet-170 out/bassinet-brepjs
@@ -77,7 +80,8 @@ run() {
 all=
 # the checks of a part, which the report below expects
 expect() { all="$all $*"; }
-if [ "$library" ]; then expect compiler trait_names quick_page shown_types passed_errors clean_marks units markers joint_examples; fi
+if [ "$library" ]; then expect compiler trait_names quick_page shown_types passed_errors clean_marks markers joint_examples; fi
+if [ "$tests" ]; then expect units; fi
 if [ "$programs$ladder" ]; then expect check_program; fi
 if [ "$programs" ]; then
   expect build_cases programs print_programs view_programs package_outside print_files pictures kit_starter agents_guide quick_guide own_project
@@ -92,7 +96,7 @@ if [ "$programs$ladder" ]; then run check_program; fi
 if [ "$ladder" ]; then run ladder_program read_back_program; fi
 # only checks without the compiler run beside the tests, and at most four of them, because other
 # work may share the machine
-if [ "$library" ]; then run units markers shown_types passed_errors clean_marks joint_examples & fi
+if [ "$library" ]; then run units markers shown_types passed_errors clean_marks joint_examples & elif [ "$tests" ]; then run units; fi
 if [ "$programs" ]; then
   run bassinet_170 pictures bassinet_brepjs types kit_starter &
   run bassinet_160 print_files cases_others own_project &
