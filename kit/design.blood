@@ -106,7 +106,8 @@ struct Look { whole: Vec<Option<cad.Color>>, placed: Vec<Option<cad.Color>> }
 
 /// How far a measured clearance may be off, and how to measure it
 @derive(Copy, std.Show) pub struct ClearanceOptions {
-    /// The largest difference between the wanted and the measured gap. Facets of curves take up to 0.02 mm
+    /// The largest difference between the wanted and the measured gap. Facets of curves take up to 0.02 mm. With `sides`, no less
+    /// than 0.001 mm
     pub within: f64 = 0.02
     /// Moves the second part before measuring. Without this, the gap between parts that rest on each other is
     /// zero. Give the way the part comes off, far enough to clear its seat and short enough to stay in the gap
@@ -262,11 +263,14 @@ fails { Error } {
     if first.id == second.id && d.bodies_named(first).any({ b => b.is_named(second) }) { fail problem(.BadModel, names, "both points are in the same body") }
     if !(gap.abs() <= cad.REACH && options.within >= 0.0 && options.pull.in_reach()) { fail problem(.BadModel, names, "its clearance has a number that is out of reach") }
     let allowance = if options.hole { d.printer.hole(0.0) / 2.0 } else { 0.0 }
+    // an overlap has to be asked for, and not come from what the printer needs
+    if gap >= 0.0 && allowance < 0.0 && gap + allowance <= 0.0 { fail problem(.BadModel, names, "the hole allowance of the printer takes ${plain(-allowance)} mm from a gap of ${plain(gap)} mm, so nothing is left of it. Ask for a wider gap") }
     if fit == .Gap(0.0) && allowance == 0.0 { fail problem(.BadModel, names, "0 mm is no gap. For a part that lies on another one, ask for `design.rests_on(upper, lower)`. For a tight one, ask for `.Press`") }
     let c = Clearance { first: first.clone(), second: second.clone(), gap: gap + allowance, within: options.within, pull: options.pull, fit, allowance, sides: options.sides }
     if c.is_pressed() && (first.body.is_some() || second.body.is_some()) { fail problem(.BadModel, names, "a press fit is between whole parts, not between bodies of them") }
     if c.is_pressed() && !(c.sides is .Closest) { fail problem(.BadModel, names, "parts of a press fit have no gap on their sides") }
     if !c.is_pressed() && c.within >= c.gap { fail problem(.BadModel, names, "a clearance of ${plain(c.gap)} mm may only be off by less than that") }
+    if !(c.sides is .Closest) && c.within < SLIDE_ERROR { fail problem(.BadModel, names, "the gap on a side is measured to ${plain(SLIDE_ERROR)} mm, so it may not have to be closer than that") }
     d.clearances.push(c)
 }
 

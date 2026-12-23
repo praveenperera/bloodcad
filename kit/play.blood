@@ -55,6 +55,13 @@ pub fn Design.play(mut d: Design, part: PartName, way: Going, reach: Reach, opti
 /// What came of a slide or a turn
 enum HowFar { Went(cad.Play), Unclear(str) }
 
+/// How far off a slide or a turn may be, in mm or degrees
+const SLIDE_ERROR: f64 = 0.001
+
+/// The way of a slide or a turn, for a comparison with what the model asks for. A contact is found just before it happens, and nothing
+/// should fail over that
+fn slid(travel: f64) -> f64 { tidy((travel / SLIDE_ERROR).round() * SLIDE_ERROR) }
+
 fn how_far(part: cad.Solid, others: [(str, cad.Solid)], move_: cad.PartMove, unit: str) -> HowFar fails { cad.ShapeError } {
     try { .Went(cad.play_of(part, others, move_)?) } catch {
         cad.MotionError.Unproven { second, value, .. } =>
@@ -111,8 +118,7 @@ fn Design.check_play(d: Design, p: PlayLimit, bodies: [Mover], back: bool) -> Ch
             if stop.is_none() || found.travel < travel { travel = found.travel; stop = .Some((b.clone(), s.clone())) }
         } else if stop.is_none() { travel = travel.max(found.travel) }
     } }
-    // a contact is found just before it happens, and what the model asks for should not fail over that
-    let gone = (travel * 1000.0).round() / 1000.0
+    let gone = slid(travel)
     out.measured = .Some(gone)
     let wanted = ""
     let good = match p.reach {

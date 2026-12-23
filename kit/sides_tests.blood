@@ -39,4 +39,7 @@ test "a press fit has no sides to measure" {
     let a = d.part("a", block(10.0, 10.0, 10.0, cad.ORIGIN)?)?
     let b = d.part("b", block(10.0, 10.0, 10.0, cad.v3(20.0, 0.0, 0.0))?)?
     assert (try d.clearance(a, b, .Press, .{ sides: .Around(cad.Z_AXIS) })) is .Err(_)
+    // finer than a side can be measured
+    assert (try d.clearance(a, b, .Gap(0.2004), .{ within: 0.0001, sides: .Along(cad.X_AXIS) })) is .Err(_)
+    assert (try d.clearance(a, b, .Gap(0.2004), .{ within: 0.0001 })) is .Ok(_)
 }
