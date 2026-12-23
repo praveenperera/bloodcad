@@ -29,6 +29,9 @@ exact kernels count a third edge along its side.
 The areas and lengths are those of the facets. Radius, axis and the direction of a
 cylinder, cone or sphere are those of the surface that the facets follow.
 
+An `Axis` has the point `through` that it goes through and its `direction`. `direction.vector()` gives that as a `V3`
+of length 1. The point can lie anywhere along the axis, also outside of the part, except for a cone, where it is the tip.
+
 ## Finders
 
 A finder is a description. Every call narrows it, and `not`, `or`, `and` and
@@ -52,6 +55,9 @@ fail with `Foreign`, so search again after each change. So do those from another
 
 ## Measuring
 
+An exported file is measured like any other solid: `cad.read_stl(bytes)?.to_solid()?` gives it.
+[recipes.md](recipes.md#measure-a-part) has a ready program and an example that finds two holes in a file.
+
 - `Solid.volume_props`, `parts_volume_props`: volume, center, inertia and weight
 - `Solid.surface_props`, `Topology.linear_props`, `Solid.main_box`
 - `closest_points(a, b)`, and `DistanceQuery` for many questions about one part. The result has the
@@ -59,6 +65,20 @@ fail with `Foreign`, so search again after each change. So do those from another
   surfaces meet
 - `interference` and `interferences`: whether parts are clear of each other, closer
   than a clearance, touching or overlapping
+
+`interference(a, b, clearance)` has four answers. Each carries what belongs to it:
+
+```blood
+let told = match cad.interference(base, lid, 0.15)? {
+    .Clear { closest } => "${closest.distance} mm apart, more than the clearance"
+    .Tight { closest } => "only ${closest.distance} mm apart"
+    .Touching { at } => "they meet at ${at.x}, ${at.y}, ${at.z}"
+    .Overlapping { volume } => "they share $volume mm3"
+}
+```
+
+For a single answer, `cad.interference(base, lid)? is .Touching { .. }` is enough. A lid that rests on its box is
+`Touching`, however wide the gap beside its lip is. Lift it a little first with `Solid.moved`.
 
 ## Before a print
 

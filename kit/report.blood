@@ -16,7 +16,9 @@ namespace kit
     checks: Vec<CheckEntry>
 }
 @derive(std.Json) struct ValueEntry { name: str, value: std.json.Value, unit: str, is_default: bool }
-@derive(std.Json) struct PartEntry { id: str, plate: u64, size_mm: Vec<f64>, volume_mm3: f64, triangles: u64, first_layer_relief_mm: Option<f64> }
+@derive(std.Json) struct PartEntry { id: str, plate: u64, size_mm: Vec<f64>, volume_mm3: f64, triangles: u64, first_layer_relief_mm: Option<f64>, thinnest_wall: Option<WallEntry> }
+/// `at` is on the part the way it prints, around the origin
+@derive(std.Json) struct WallEntry { size_mm: f64, at: Vec<f64> }
 @derive(std.Json) struct CheckEntry {
     check: str
     outcome: str
@@ -102,10 +104,15 @@ fn Made.entry(m: Made) -> MadeEntry {
         })
     }
     let parts = [
-        PartEntry { id: p.id.clone(), plate: p.plate, size_mm: [tidy(p.size.x), tidy(p.size.y), tidy(p.size.z)], volume_mm3: tidy(p.volume), triangles: p.triangles, first_layer_relief_mm: p.relief }
+        PartEntry { id: p.id.clone(), plate: p.plate, size_mm: [tidy(p.size.x), tidy(p.size.y), tidy(p.size.z)], volume_mm3: tidy(p.volume), triangles: p.triangles, first_layer_relief_mm: p.relief, thinnest_wall: if p.wall is .Some(w) { .Some(wall_entry(w)) } else { .None } }
         for p in m.parts()
     ]
     MadeEntry { name: m.variant.clone(), result: result(m.passed()), dimensions, parts, checks }
+}
+
+fn wall_entry(w: cad.Span) -> WallEntry {
+    let at = w.from.plus(w.to).times(0.5)
+    WallEntry { size_mm: settled(w.size), at: [settled(at.x), settled(at.y), settled(at.z)] }
 }
 
 fn Printer.entry(p: Printer) -> PrinterEntry {
@@ -135,13 +142,30 @@ fn Check.line(c: Check) -> str {
 /// The parts, the gaps, and what is wrong. `--json` has every check
 fn Made.text(m: Made, id: str) -> str {
     let out = if m.variant is .Some(name) { "$id, variant $name\n" } else { "$id\n" }
-    for p in m.parts() { out.push("  part ${p.id}: ${plain(p.size.x)} x ${plain(p.size.y)} x ${plain(p.size.z)} mm, ${std.text.fmt_f64_fixed(p.volume, 1)} mm3, plate ${p.plate}${if p.relief is .Some(by) { ", first layer ${plain(by)} mm narrower on each side" } else { "" }}\n") }
-    let passed: u64 = 0
+    for p in m.parts() { out.push("  part ${p.id}: ${plain(p.size.x)} x ${plain(p.size.y)} x ${plain(p.size.z)} mm, ${std.text.fmt_f64_fixed(p.volume, 1)} mm3, plate ${p.plate}${if p.relief is .Some(by) { ", first layer ${plain(by)} mm narrower on each side" } else { "" }}${wall_text(p.wall)}\n") }
     for c in m.checks() {
-        if c.outcome == .Passed { passed += 1 }
         // a gap that somebody asked for is worth reading also when it is right
         if c.outcome != .Passed || c.kind == .Clearance { out.push(c.line()) }
     }
-    out.push("  $passed of ${m.checks().len()} checks passed\n")
+    out.push("  ${tally(m.checks())}\n")
     out
+}
+
+/// How the checks went. A warning is no failure, so it has a count of its own
+fn tally(checks: [Check]) -> str {
+    let (passed, warned, failed) = (0u64, 0u64, 0u64)
+    for c in checks { match c.outcome { .Passed => passed += 1, .Warned => warned += 1, .Failed => failed += 1 } }
+    if warned == 0 && failed == 0 { return "$passed checks passed" }
+    let out = "$passed passed"
+    if warned > 0 { out.push(", $warned warning${if warned == 1 { "" } else { "s" }}") }
+    if failed > 0 { out.push(", $failed failed") }
+    out
+}
+
+fn wall_text(wall: Option<cad.Span>) -> str {
+    let .Some(w) = wall else { return "" }
+    let e = wall_entry(w)
+    let place = "(${plain(e.at[0])}, ${plain(e.at[1])}, ${plain(e.at[2])})"
+    // a wall of nothing would read like a hole
+    if e.size_mm < 0.001 { ", a sharp edge at $place" } else { ", thinnest wall ${plain(e.size_mm)} mm at $place" }
 }

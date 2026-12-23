@@ -72,6 +72,7 @@ test "a model gets its defaults and the values that a user sets" {
         let wide = make<Shelf>(["width=80 mm", "holes=0", "legs=off", "lean=10deg"])?
         assert wide.parts().len() == 1 && (wide.parts()[0].volume - 6400.0).abs() < 1e-6
         assert wide.parts()[0].size.x == 80.0 && wide.parts()[0].size.z == 4.0
+        assert wide.parts()[0].wall is .Some(wall) && (wall.size - 4.0).abs() < 1e-6
     }
 }
 

@@ -50,11 +50,20 @@ test "each fault of a single part is found with its measured value" {
         let _ = d.part("two", two, .{ bodies: 2 })?
         assert found(d)?.is_empty()
 
+        // sealed hollows say where they are, the largest first
+        let twice = cad.cut(block(40.0, 20.0, 20.0, cad.v3(0.0, 0.0, 10.0))?, block(2.0, 4.0, 5.0, cad.v3(-10.0, 0.0, 10.0))?)?
+        twice = cad.cut(twice, block(10.0, 10.0, 10.0, cad.v3(10.0, 0.0, 10.0))?)?
+        let holed = Design.new(Printer.unmeasured())
+        let _ = holed.part("holed", twice)?
+        std.test.assert_eq("hollows", found(holed)?[0].text, "sealed, so nobody sees them and no support can leave. They have 1000 mm3 inside 10 x 10 x 10 mm around (10, 0, 10); 40 mm3 inside 2 x 4 x 5 mm around (-10, 0, 10), with the part turned the way it prints")
+
         // a sealed hollow only warns, and its ceiling hangs over
         let hollow = Design.new(Printer.unmeasured())
         let _ = hollow.part("shell", cad.cut(low, cube)?)?
         let all = found(hollow)?
         assert all.len() == 2 && is_fault(all[0], .Hollows, .Warned, 1.0) && is_fault(all[1], .Overhang, .Warned, 100.0)
+        std.test.assert_eq("warnings", tally(checks_of(hollow)?), "5 passed, 2 warnings")
+        std.test.assert_eq("good", tally(checks_of(d)?), "7 checks passed")
 
         // 300 mm wide, so 22 mm hang over each side. 300 mm high, so 44 mm are over the top
         assert is_fault(fault(block(300.0, 10.0, 10.0, cad.ORIGIN)?, .{})?, .Bed, .Failed, 22.0)

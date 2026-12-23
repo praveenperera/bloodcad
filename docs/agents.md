@@ -95,20 +95,25 @@ build/bitstand export bits=8 --out out/bitstand
 ```
 printer: no profile, so its bed, fits and allowances are defaults. Nobody has measured them on your printer
 bitstand
-  part stand: 109.6 x 18.95 x 25 mm, 44767.4 mm3, plate 1
-  7 of 7 checks passed
+  part stand: 109.6 x 18.95 x 25 mm, 44767.4 mm3, plate 1, thinnest wall 2 mm at (-48.0819, -2.1154, 1)
+  7 checks passed
 ```
 
 Give the person `out/bitstand/bitstand.3mf` for OrcaSlicer. A new size needs no new
 build. Build one program at a time, since two builds in one workspace cancel each
-other. A build takes a few seconds.
+other. The first build takes 3 to 15 seconds, depending on how busy the machine is, and
+later ones 1 to 3. `blood test` takes about 5.
 
 ## Way of working
 
 1. **Write down the sizes first.** Each number in the request becomes a dimension
    with a range. Choose what is missing, and tell the person what you chose. Decide
-   where the origin is and which side lies on the bed.
-2. **Look up calls, do not guess them.** The first command lists every public call
+   where the origin is.
+2. **Choose which side lies on the bed.** Layers part most easily from each other. Lay the
+   part so that the load runs along the layers: a hook prints lying on its side, not
+   standing. Weigh that against the supports it then needs. If the request does not
+   decide it, tell the person which side you chose and why.
+3. **Look up calls, do not guess them.** The first command lists every public call
    with one line about it, the second shows the fields and the meaning of a name.
    Both need a workspace without errors, so make the list before you write:
 
@@ -117,21 +122,19 @@ other. A build takes a few seconds.
    blood show cad.RoundOptions cad.Loop.polysides
    ```
 
-3. **Build in small steps.** Get the main body through `check`, then add one feature
+4. **Build in small steps.** Get the main body through `check`, then add one feature
    at a time. It is then clear which one a refusal is about.
-4. **Compare the numbers.** `check` prints the size and volume of each part. Work out
-   both by hand, at least roughly. A volume that is off by the size of a hole means
-   that the hole is missing. To know how thin a wall came out, measure it in a test.
-   `made.solid("stand")` is a part where it goes in the finished object. Put this at the
-   end of `main.blood`:
+5. **Compare the numbers.** `check` prints the size, the volume and the thinnest wall of
+   each part. Work out all three by hand, at least roughly. A volume that is off by the
+   size of a hole means that the hole is missing. A circle of 90 mm may show as 89.9956 mm
+   and sit 0.002 mm off center, since its flat pieces miss the outermost points. A test at the end of `main.blood` keeps
+   what matters. `made.solid("stand")?` is a whole part to measure:
 
    ```blood
    test "no wall is thinner than the space around a hole" {
        provide { std.tasks.PoolTasks, Build } {
-           let made = kit.make<Sizes>(["space=1.2"])?
-           let .Some(wall) = made.solid("stand")?.thinnest_wall()? else { assert false; return }
-           // `wall.from` and `wall.to` say where it is
-           assert (wall.size - 1.2).abs() < 0.02
+           let stand = kit.make<Sizes>(["space=1.2"])?.parts()[0].clone()
+           assert stand.wall is .Some(wall) && (wall.size - 1.2).abs() < 0.02
        }
    }
    ```
@@ -140,8 +143,9 @@ other. A build takes a few seconds.
    blood test bitstand
    ```
 
-   `narrowest_gap` and `cad.closest_points(a, b)` measure the free space: [inspect.md](inspect.md#measuring).
-5. **Look at the pictures.** `export` writes the finished object, each plate and each
+   Exported files, distances, and whether a gap is even on all sides:
+   [recipes.md](recipes.md#measure-a-part).
+6. **Look at the pictures.** `export` writes the finished object, each plate and each
    part with a cut, here into `out/bitstand/pictures/`. Check each feature of the
    request: is it there, on the right side, the right way up, open where it should be?
    The usual cut goes through the middle and may run along a wall. Then draw one
@@ -152,11 +156,13 @@ other. A build takes a few seconds.
    build/view out/bitstand/parts/stand.stl --cut z=10 -o out/stand.png
    ```
 
-6. **Try the ends of the ranges.** Run `check` with the smallest and largest values
+7. **Try the ends of the ranges.** Run `check` with the smallest and largest values
    that the person may want.
-7. **Export**, and look at warnings. An overhang warning is a question: can the part
-   lie another way, or are supports fine there?
-8. **Open the file in OrcaSlicer.** If you have Docker, this opens and slices it in
+8. **Export**, and look at warnings. An overhang warning is a question: does that place
+   print without supports, or can the part lie another way? See
+   [the usual cases](recipes.md#is-this-overhang-fine). If a part needs supports, tell the
+   person to switch them on in OrcaSlicer, since the exported project does not.
+9. **Open the file in OrcaSlicer.** If you have Docker, this opens and slices it in
    the real program, without a window. The first run downloads about 500 MB:
    `verify/orca/check.sh out/bitstand/bitstand.3mf`.
 
@@ -207,6 +213,10 @@ fn soft_box() -> cad.Solid fails { kit.Error, cad.ShapeError, cad.FeatureError }
 }
 ```
 
+- `blood lint` advises against `@derive(Copy)` on a `Sizes` larger than 64 bytes, about 8 numbers. Remove it
+  there. The rest of the program stays as it is.
+- Many holes, as in a grille, go into one drawing that is cut once. A loop of cuts gets slow:
+  [recipes.md](recipes.md#many-holes-at-once).
 - Letters, logos and parts from a file: `read` asks for the file with `d.file(path)`, and `build` gets
   its bytes. `models/nameplate/` is a whole model that puts any text on a plate, raised or engraved:
   [models.md](models.md#files-that-a-model-needs).
@@ -220,8 +230,8 @@ with a star, the rest is up to you.
 | --- | --- |
 | Walls | At least 0.8 mm, which is two lines. 1.2 mm or more if they carry a load |
 | Floors and lids | At least 0.8 mm |
-| Overhangs * | Up to 50° from upright prints without supports. Turn the part, or bevel the underside at 45° |
-| Gaps between parts * | `printer.gap(.Sliding)` and other fits give the size, and `clearance` checks it: [models.md](models.md#fits) |
+| Overhangs * | Up to 50° from upright prints without supports, and so do ledges up to 1 mm wide, short bridges, and round holes on their side up to about 8 mm, although `check` warns about them: [recipes.md](recipes.md#is-this-overhang-fine). Else turn the part, or bevel the underside at 45° |
+| Gaps between parts * | `printer.gap(.Sliding)` and other fits give the size, and `clearance` checks it. When the person gives a number, use that and check it with `.Gap(0.2)`: [models.md](models.md#fits) |
 | Round holes | Come out a little small. `printer.hole(8.0)` gives the size to model for an upright hole of 8 mm |
 | Letters | Strokes and gaps of at least 0.4 mm: [text.md](text.md#sizes) |
 | Bed * | Each part has to fit. Several parts spread over plates by themselves: [models.md](models.md#parts) |
@@ -235,6 +245,7 @@ values go into a file for `--printer`: [printers.md](printers.md).
 | Task | Open |
 | --- | --- |
 | Dimensions, also text and choices, several parts, fits, plates, variants, the report as JSON | [models.md](models.md) |
+| Many holes in one cut, round parts, a countersunk screw hole, measuring an STL file, showing a number, judging an overhang | [recipes.md](recipes.md) |
 | Fits, holes and the bed of the person's own printer | [printers.md](printers.md) |
 | Outlines with arcs, holes, offsets, rounded corners, patterns | [drawings.md](drawings.md) |
 | Rounded and beveled edges, hollow parts, holes for screws, threads, sweeps, lofts, patterns | [features.md](features.md) |
@@ -261,10 +272,12 @@ A refused step or a failed check writes no file. Do not work around it by droppi
 | `All dimensions have their defaults, so the model is wrong`, `It fails with all dimensions at their defaults too` | The step fails for every size, and the message cannot say which step. Take features out until it passes, or name the steps, as `soft_box` does above |
 | `Degenerate` | A size is zero or negative, often a difference such as `width - 2.0 * wall` |
 | `SelfCrossing`, `BadInset` | An outline crosses itself, or a radius or inset is larger than the shape allows |
-| `CrossesAxis` | The profile of `revolve` reaches below x = 0, where x is the radius |
+| `TooFine` | Too many points in one shape. A drawing with hundreds of round holes needs holes with fewer sides: [recipes.md](recipes.md#many-holes-at-once) |
+| `CrossesAxis` | The profile of `revolve` reaches below x = 0, where x is the radius: [recipes.md](recipes.md#a-round-part) |
 | `Mismatch`, `Folded` | The sections of a loft differ in their number of edges, or are out of order. `loft_shaped` joins outlines with different edges |
 | `EdgeTooLarge` | The bevel of `extrude_beveled` does not fit the height |
 | `FeatureError.Unclear` | Several edges or faces meet at the point that you gave. Take a point in the middle of the one you mean |
+| `DrawingError.Unclear` | Edges of a drawing lie almost on each other. Move or resize one by 0.01 mm or more |
 | `FeatureError.TooLarge` | The rounding, chamfer or wall does not fit on the faces around it, or the part is thin there. Make it smaller |
 | `FeatureError.BadEdge` | These edges cannot be worked on together. Do the inner edges first, use one radius per corner, and see [features.md](features.md#edges) |
 | `JointError.TooSmall`, `JointError.TooLarge` | The message names the size of the joint, and the least or most that works |
@@ -277,11 +290,12 @@ A refused step or a failed check writes no file. Do not work around it by droppi
 | `FAIL contact` | The part stands on a point or an edge. Turn it with `print` |
 | `FAIL overlap`, `FAIL clearance` | Two parts are in each other's way, or their gap has another size. Look at it with `--zoom` |
 | `FAIL bed` | Turn the part with `print`, or make it smaller. A bed of another size goes into the printer profile |
-| `WARN hollows` | A sealed cavity, often a cut that does not reach the outside |
+| `WARN hollows` | A sealed cavity, often a cut that does not reach the outside. The message gives its size and place |
 | `the model needs this file, and it does not exist` | `folder` in `impl kit.Model` is a path from where you run the program. Run it from the folder of the repository |
 | `propagate it with expr? (adding fails { cad.X } to the signature)` | Add `cad.X` after `fails`, also in `build` |
 | `this call needs kit.Builder` | Name your layer beside `std.tasks.PoolTasks`: `provide { std.tasks.PoolTasks, Build }` |
 | `rejected type_mismatch: build` | `build` takes `chosen: kit.Chosen, printer: kit.Printer`, and after its `fails` stand only errors that `blood show kit.Builder` lists |
+| `untyped_literal: the float literal has no type` | A bare number needs its type: `let width = 0.0f64`. In a list, the first one is enough: `[(-0.5f64, 1.0f64), (0.5, 2.0)]`, `[0.0f64, 10.0]` |
 | `a place this arm binds is used as a value but never raised` | `catch { e => ... }` works only when the step fails with one type of error. See `soft_box` above |
 
 `blood show cad.ShapeError` explains the rest. To find a fault that has a place, mark
@@ -312,6 +326,7 @@ cd my-parts
 git clone https://github.com/praveenperera/bloodcad
 cp -r bloodcad/models/starter mybox
 sed -i 's/starter/mybox/g; s|"../../|"../bloodcad/|' mybox/*.blood
+rm mybox/variants.json          # sizes of the starter. Write your own if you need variants
 echo 'Workspace { members: ["mybox", "bloodcad/cad", "bloodcad/check", "bloodcad/print", "bloodcad/kit", "bloodcad/view"] }' > workspace.blood
 . bloodcad/scripts/env.sh
 blood pkg lock                  # once
@@ -320,11 +335,29 @@ blood build mybox.main --dev -o build/mybox
 build/mybox export --out out/mybox
 ```
 
+Each further part is a package beside the first one. Name it in `workspace.blood` and lock again:
+
+```sh
+cp -r bloodcad/models/starter clip
+sed -i 's/starter/clip/g; s|"../../|"../bloodcad/|' clip/*.blood
+rm clip/variants.json
+sed -i 's/"mybox"/"mybox", "clip"/' workspace.blood
+blood pkg lock
+blood build clip.main --dev -o build/clip
+```
+
+`view.main` and `check.main` build from this folder too, with the same commands as above. For `measure.main`, first add
+`"bloodcad/examples/measure"` to `workspace.blood`.
+
+An error in one package stops the builds of all others in the workspace. So does a package without a source file, with
+the message `matched no files`. So finish a part, or take it out of
+`workspace.blood`, before you build the next one.
+
 ## Known limits
 
-- Curves are flat facets within 0.01 mm. There are no STEP files.
+- Curves are flat facets within 0.01 mm, or [finer](recipes.md#finer-curves) if you ask. There are no STEP files.
 - `fillet` and `chamfer` refuse corners between curved faces, and corners where edges of
   different sizes meet. [features.md](features.md) lists the limits of each feature.
-- The checks look at shapes. They know nothing about strength, thin walls or whether a
-  fit works after printing.
+- The checks look at shapes. They know nothing about strength or whether a fit works after
+  printing. `check` prints the thinnest wall, as `cad.Solid.thinnest_wall` finds it, but does not judge it.
 - Nothing made with BloodCAD has been printed yet.

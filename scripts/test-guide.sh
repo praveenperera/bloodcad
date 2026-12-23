@@ -1,6 +1,6 @@
 #!/bin/sh
-# follows docs/agents.md in a copy of the repository: runs its commands in order, builds every program and
-# function in it, and compares the output that it shows
+# follows docs/agents.md and then docs/recipes.md in a copy of the repository: runs their commands in order, builds
+# every program and function in them, and compares the output that they show
 set -eu
 cd "$(dirname "$0")/.."
 . ./scripts/env.sh
@@ -24,6 +24,8 @@ chmod +x "$work/bin/git" "$work/bin/sudo"
 
 # turns the guide into one script. Blocks may be indented, as in a list
 awk -v work="$work" '
+  # the first one ends in another workspace
+  FNR == 1 && NR > 1 { print "cd " work "/run/bloodcad" }
   /^ *```/ {
     if (open) {
       if (kind == "file") print "END_OF_FILE"
@@ -49,13 +51,13 @@ awk -v work="$work" '
   kind == "function" { print line > (work "/functions") }
   kind == "output" { print line > (work "/output") }
   END { exit failed }
-' docs/agents.md > "$work/guide.sh"
+' docs/agents.md docs/recipes.md > "$work/guide.sh"
 
 # a program that runs away stops before it takes the memory of the whole machine
 ( cd "$work/run"; ulimit -v 8000000; PATH="$work/bin:$PATH" timeout 300 sh -eu "$work/guide.sh" ) > "$work/log" 2>&1 ||
-  { cat "$work/log"; echo "FAIL a command of docs/agents.md failed"; exit 1; }
+  { cat "$work/log"; echo "FAIL a command of the guide failed"; exit 1; }
 while read -r line; do
-  grep -qF -- "$line" "$work/log" || { cat "$work/log"; echo "FAIL docs/agents.md shows output that did not come: $line"; exit 1; }
+  grep -qF -- "$line" "$work/log" || { cat "$work/log"; echo "FAIL the guide shows output that did not come: $line"; exit 1; }
 done < "$work/output"
 
 cd "$work/run/bloodcad"
@@ -70,9 +72,10 @@ done
 if build/check nofile.stl 2> refused; then echo "FAIL took a file that is not there"; exit 1; fi
 grep -qx 'check: cannot read nofile.stl' refused
 
-# every function in the guide makes a solid of the volume worked out by hand:
+# every function in the guide makes a solid of the volume worked out by hand, except for the last two, which measure:
 # a wedge of 90 mm from 2 to 20 mm high, a plate of 30 x 50 with a round hole of 9 mm and a slot of 4.5 mm,
-# and a rounded box of 60 x 40 x 30 without its inside
+# a rounded box of 60 x 40 x 30 without its inside, a rounded plate with 28 holes, one with a hole and its cone,
+# a tube, and a sleeve
 cp -r models/starter models/guide
 rm models/guide/variants.json
 sed -i 's/starter/guide/g' models/guide/package.blood
@@ -85,10 +88,33 @@ fn volume_near(solid: cad.Solid, volume: f64) -> bool { (solid.volume() - volume
 test "guide wedge" { assert volume_near(wedge()?, 29700.0) }
 test "guide hanger" { assert volume_near(hanger()?, 4164.0) }
 test "guide soft_box" { assert volume_near(soft_box()?, 11987.6) }
+test "guide perforated" { assert volume_near(perforated()?, 10309.5) }
+test "guide countersunk" { assert volume_near(countersunk()?, 4385.8) }
+test "guide sleeve" { assert volume_near(sleeve()?, 4272.6) }
+test "guide exact_tube" {
+    let tube = exact_tube()?
+    assert volume_near(tube, 764.1) && tube.thinnest_wall()? is .Some(wall) && wall.size < 0.8 && wall.size > 0.798
+}
+test "guide has_even_gap" {
+    let base = cad.cut(cad.box(30.0, 20.0, 10.0)?, cad.box(26.0, 16.0, 10.0, .Corner(cad.v3(2.0, 2.0, 2.0)))?)?
+    for (off, even) in [(0.0f64, true), (0.1, false)] {
+        let lip = cad.box(25.6, 15.6, 5.0, .Corner(cad.v3(2.2 + off, 2.2, 6.0)))?
+        let lid = cad.union(cad.box(30.0, 20.0, 2.0, .Corner(cad.v3(off, 0.0, 10.0)))?, lip)?
+        assert has_even_gap(base, lid, 0.2, 2.0)? == even
+    }
+}
+test "guide hole_spacing" {
+    provide { std.sys.MemFs } {
+        let plate = cad.box(40.0, 20.0, 3.0)?
+        for x in [8.0f64, 29.5] { plate = cad.drill(plate, .{ at: cad.v3(x, 10.0, 0.0), radius: 2.5 })? }
+        std.sys.Fs.write("plate.stl", plate.to_stl()?)?
+        assert (hole_spacing("plate.stl")? - 21.5).abs() < 1e-4
+    }
+}
 END
 } > models/guide/main.blood
 for name in $(sed -n 's/^fn \([a-z_]*\).*/\1/p' "$work/functions"); do
-  grep -q "^test \"guide $name\"" models/guide/main.blood || { echo "FAIL no test for $name in docs/agents.md"; exit 1; }
+  grep -q "^test \"guide $name\"" models/guide/main.blood || { echo "FAIL no test for $name of the guide"; exit 1; }
 done
 blood test guide
-echo "ok: docs/agents.md works from the first command to the last"
+echo "ok: docs/agents.md and docs/recipes.md work from the first command to the last"

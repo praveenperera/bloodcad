@@ -10,6 +10,9 @@ pub struct PartFact {
     pub triangles: u64
     /// How much narrower the first layer is on each side, for a part with `relief`
     pub relief: Option<f64>
+    /// The thinnest wall and where it is, with the part the way it prints around the origin. `Solid.thinnest_wall` says
+    /// how it measures
+    pub wall: Option<cad.Span>
 }
 
 /// A model built with one set of values, with the result of every check
@@ -21,6 +24,8 @@ pub struct Made {
     priv files: Vec<FileEntry>
     /// By plate, in the order of the files. Also there when a check failed, since that is when somebody looks
     priv pieces: Vec<Laid>
+    /// The thinnest wall of each piece
+    priv walls: Vec<Option<cad.Span>>
     priv verdict: Verdict
 }
 
@@ -40,10 +45,13 @@ pub fn Made.solid(m: Made, id: str) -> cad.Solid fails { Error } {
 }
 /// The parts by plate, in the order of the files
 pub fn Made.parts(m: Made) -> Vec<PartFact> {
-    [
-        PartFact { id: l.piece.id.clone(), plate: l.spot.plate, size: l.piece.lying.bounds().size(), volume: l.piece.lying.volume(), triangles: l.piece.lying.triangle_count(), relief: l.piece.relief }
-        for l in m.pieces
-    ]
+    let out: Vec<PartFact> = []
+    for i in 0..m.pieces.len() {
+        let l = m.pieces[i]
+        let s = l.piece.lying
+        out.push(PartFact { id: l.piece.id.clone(), plate: l.spot.plate, size: s.bounds().size(), volume: s.volume(), triangles: s.triangle_count(), relief: l.piece.relief, wall: m.walls[i] })
+    }
+    out
 }
 
 /// Builds and checks a model in a test, with values such as `width=80`
@@ -72,7 +80,15 @@ fn make_choice<M: Model>(declared: Declared, choice: Choice, printer: Printer, f
         Error { kind, subject, reason } => fail Error { kind, subject, reason }
         e => fail problem(.NoShape, M.id(), "a check could not move or compare the parts: ${why(e)}")
     }
-    Made { variant: choice.variant.clone(), specs: declared.specs.clone(), values: choice.values.clone(), printer: printer.clone(), files: [f.entry() for f in files], pieces, verdict }
+    let walls: Vec<Option<cad.Span>> = []
+    // `whole` is without the relief of the first layer, whose step is no wall
+    for w in move std.tasks.par_map(pieces, { l => try l.piece.whole.thinnest_wall() }) {
+        match w {
+            .Ok(wall) => walls.push(wall)
+            .Err(e) => fail problem(.NoShape, M.id(), "its walls cannot be measured: cad.$e")
+        }
+    }
+    Made { variant: choice.variant.clone(), specs: declared.specs.clone(), values: choice.values.clone(), printer: printer.clone(), files: [f.entry() for f in files], pieces, walls, verdict }
 }
 
 /// Builds the parts. When a shape fails, looks for the value that breaks it
