@@ -4,7 +4,7 @@
 
 Describe a part to an agent, then refine its dimensions in a
 [Blood](https://github.com/anomalyco/blood) program. BloodCAD builds the solid
-with a geometry kernel of its own, written in Blood with only the standard
+with its own geometry kernel, written in Blood using only the standard
 library. Export an STL for OrcaSlicer, where you can adjust orientation, walls,
 infill and supports before printing.
 
@@ -48,15 +48,15 @@ let part = bracket(30.0, 4.5)?
 std.sys.Fs.write_atomic("bracket.stl", part.to_stl()?)?
 ```
 
-A `cad.Solid` is always closed. A step that cannot give one fails with a kind of
-error, such as `TooLarge` for a chamfer that does not fit, or `Tangled` for a
-surface that passes through itself. That search is not a proof, so check the file
-as shown below.
+A `cad.Solid` is always closed. Any step that cannot produce one fails with a
+specific error, such as `TooLarge` when a chamfer does not fit or `Tangled` when
+a surface passes through itself. That check is not a proof, so still check the
+exported file as shown below.
 
 ## Make a printable model
 
-The package `kit` joins everything. A model declares its dimensions with ranges and names its parts, and gets
-one command that builds, checks and exports. To start from a box with a lid:
+The `kit` package ties everything together. A model declares its dimensions with ranges and names its parts,
+giving you one command that builds, checks, and exports. To start from a box with a lid:
 
 ```sh
 . scripts/env.sh
@@ -67,17 +67,17 @@ blood build mybox.main --dev -o build/mybox
 build/mybox export width=80 --out out/mybox
 ```
 
-No file is written unless every part is closed, lies on the bed, overlaps no other part and has the clearance
-that the model asks for. See [docs/models.md](docs/models.md).
+No file is written unless every part is closed, rests on the bed, has no overlaps with other parts, and meets
+the clearance the model asks for. See [docs/models.md](docs/models.md).
 
-How tight parts sit depends on the printer. Models ask for a kind of fit, such as sliding, and a profile of your
-printer turns it into millimeters. [docs/printers.md](docs/printers.md) says how to measure yours with one small print.
+How tightly parts fit depends on the printer. Models ask for a fit type, such as sliding, and your printer
+profile turns that into millimeters. [docs/printers.md](docs/printers.md) explains how to measure yours with one small print.
 
 ## Look
 
-The command `view` draws six views of a part in one PNG file, with rulers, a cut
-through the inside and marks on overhangs and collisions, so an agent can see what it
-made. See [docs/pictures.md](docs/pictures.md).
+The `view` command renders six views of a part in one PNG, with rulers, a
+cross-section, and markers on overhangs and collisions, so an agent can see what
+it made. See [docs/pictures.md](docs/pictures.md).
 
 ```sh
 blood build view.main --release -o build/view
@@ -86,13 +86,13 @@ build/view bracket.stl -o bracket.png
 
 ## Print
 
-The package `print` writes named parts as 3MF files: one project with every plate
-for OrcaSlicer, and one file per plate for any slicer. It takes parts from Blood
-code, or from a folder that another program wrote, and never replaces a file that
-you changed. A part may consist of bodies in several filaments, such as letters in
-another color. See [docs/printing.md](docs/printing.md).
+The `print` package writes named parts as 3MF files: one project containing every
+plate for OrcaSlicer, and one file per plate for any slicer. It takes parts from
+Blood code or from a folder written by another program, and never overwrites a
+file you changed. A part can have bodies in multiple filaments, such as letters
+in another color. See [docs/printing.md](docs/printing.md).
 
-Reading files gives meshes and outlines, which turn into solids:
+Reading files returns meshes and outlines that you can turn into solids:
 
 ```blood
 let parts = cad.read_stl(std.sys.Fs.read("clip.stl")?)?.to_solids()?
@@ -105,8 +105,8 @@ scan apps write. See [docs/inspect.md](docs/inspect.md#models-from-scan-apps-and
 
 ## Build
 
-You need Blood 0.0.19 and the LLD linker. The scripts take LLD from Rust if
-there is no `ld.lld` on the `PATH`. Set `BLOOD_HOME` if Blood is not in
+You need Blood 0.0.19 and the LLD linker. The scripts pull LLD from Rust if
+there is no `ld.lld` on your `PATH`. Set `BLOOD_HOME` if Blood is not in
 `~/.local/opt/blood-0.0.19`. Tested on Linux x86-64 only.
 
 ```sh
@@ -121,39 +121,39 @@ build/check bracket.stl           # looks for holes, crossing triangles and fold
 Build one program at a time, since builds in the same workspace cancel each
 other.
 
-To use the library in your own package, put this repository in a folder of your
-workspace, as in `Workspace { members: ["bracket", "bloodcad/cad"] }`, and
+To use the library in your own package, put this repository in a folder inside
+your workspace, as in `Workspace { members: ["bracket", "bloodcad/cad"] }`, and
 depend on `cad` by path. `examples/bracket/package.blood` shows the dependency.
-To read 3MF, SVG or PNG files, add `bloodcad/files` in the same way and run
+To read 3MF, SVG, or PNG files, add `bloodcad/files` the same way and run
 `blood pkg lock` once.
 
 | Folder | Contents |
 | --- | --- |
 | `cad/` | The library |
-| `files/` | Reads 3MF and SVG files and PNG pictures. Needs three more Blood packages, `xml`, `zip` and `image` |
-| `check/` | Checks and compares STL files, with code of its own |
-| `print/` | Writes named parts as 3MF files, also in several filaments |
-| `kit/` | Dimensions, parts and checks of a model behind one command |
+| `files/` | Reads 3MF, SVG, and PNG files. Needs three extra Blood packages: `xml`, `zip`, and `image` |
+| `check/` | Checks and compares STL files with its own code |
+| `print/` | Writes named parts as 3MF files, including multi-filament parts |
+| `kit/` | Wraps a model's dimensions, parts, and checks behind one command |
 | `models/starter/` | A box with a lid, to copy for a new model |
 | `models/nameplate/` | A plate with your text, raised, engraved or in a second color, from a font file |
 | `models/duct/` | A duct from a round hose to a flat mouth around a bend, with an even wall |
-| `models/calibration/` | A plate that measures the fits and allowances of a printer |
+| `models/calibration/` | A plate for measuring a printer's fits and allowances |
 | `models/ladder/` | All 39 parts of `docs/ladder.md`, from a wall plate to a worm gearbox |
-| `models/channel/` | A curved cable channel of 615 mm, cut into pieces that fit the bed |
+| `models/channel/` | A 615 mm curved cable channel, split into pieces that fit the bed |
 | `models/crank/` | A crank that pushes a slider, with a check that it does not jam |
 | `models/handle/` | A grip for a file or a scraper, a smooth surface through four ovals |
-| `stress/` | Tries the Booleans and drawings on random hard shapes, and gears and joints of many sizes |
+| `stress/` | Stress-tests Booleans and drawings on random hard shapes, plus gears and joints across many sizes |
 | `view/` | Draws pictures of parts |
 | `examples/bracket/` | The part above |
 | `examples/bassinet/` | A doll bassinet on two leg frames, with checked fits |
 | `examples/label/` | A raised and an engraved sign that a 0.4 mm nozzle can draw |
 | `examples/measure/` | Size, volume, thinnest wall and narrowest gap of an STL file |
 | `examples/knob/` | A knob with a diamond grip and a name around it |
-| `examples/facts/` | Compares an exported part with the numbers of a request |
+| `examples/facts/` | Compares an exported part against the target numbers from a request |
 | `fonts/inter/` | A small font for the examples and the tests, under its own license |
 | `docs/agents.md` | Guide for agents: set up, first part, way of working, refusals |
 | `docs/models.md` | How to make a model |
-| `docs/blood.md` | What trips people up who write Blood for the first time |
+| `docs/blood.md` | Common pitfalls when writing Blood for the first time |
 | `docs/printers.md` | Fits, allowances and how to measure a printer |
 | `docs/printing.md` | The printable files |
 | `docs/design.md` | How the library is built, for contributors |
@@ -188,15 +188,15 @@ To read 3MF, SVG or PNG files, add `bloodcad/files` in the same way and run
 - Text and other drawings wrapped around cylinders and cones, with true lengths
   and depth, or projected onto balls and free shapes
 - Straight, diagonal and diamond grips for knobs and handles
-- A check whether a nozzle can draw letters, reliefs and grips
-- Union, cut and intersection, also with faces that lie on each other
+- Checks whether a nozzle can draw letters, reliefs and grips
+- Union, cut and intersection, including faces that lie on each other
 - Move, turn, mirror, scale and stretch
-- Faces that keep their number and exact surface through all of the above
+- Faces keep their number and exact surface through all of the above
 - Round and chamfer edges, rims and corners, hollow out, offset, thicken, draft
 - Holes, pockets, bosses, patterns, hulls, roofs, and threads with clearance. See
   [docs/features.md](docs/features.md)
 - Faces, edges and corners, found by direction, place, size, kind and neighbors
-- Names for features, which find the same face again at every size of a model
+- Named features that find the same face again at every size of a model
 - Shapes from distances with soft blends, gyroid and bar lattices, infill inside
   a wall, and offsets, hollowing and mesh repair on a grid
 - Volume, area, bounds, inertia, and the gap, contact or overlap between parts
@@ -208,22 +208,22 @@ To read 3MF, SVG or PNG files, add `bloodcad/files` in the same way and run
   their clearance
 - Spur, helical, herringbone, ring, rack, bevel and worm gears with backlash, and
   planetary sets that also print in one piece
-- A check that moving parts stay clear of each other in every position, not only in
+- Checks that moving parts stay clear of each other in every position, not just
   some of them
 - Pin hinges, hinges that print in place, snap fits, dovetails, latches, ball joints, lids,
   bayonets, and pockets for inserts, nuts and bearings
-- STL files, checked the way a slicer reads them before they are written, and OBJ files
+- STL export (checked the way a slicer reads it before writing) and OBJ export
 - Reading STL, OBJ, 3MF and GLB files as solids, with units, names, colors, filaments
   and places
-- Reading outlines from DXF and SVG files, to extrude or cut. Curves stay curves.
-  Damaged files are refused with the line where they go wrong
+- Reading outlines from DXF and SVG files to extrude or cut, keeping curves as curves.
+  Damaged files are refused with the failing line number
 
 ## Checks
 
 `scripts/test.sh` runs every check in about two minutes. `scripts/test.sh library`,
 `programs` or `ladder` runs only that part. It needs Node.js and npm for the
-comparison with brepjs, which is only a test tool. On a new Ubuntu 24.04 or 26.04, `sudo scripts/setup-ubuntu.sh` and then `scripts/setup-blood.sh`
-install what the checks need.
+comparison with brepjs, which is only a test tool. On a fresh Ubuntu 24.04 or 26.04 machine, run `sudo scripts/setup-ubuntu.sh` followed by `scripts/setup-blood.sh`
+to install what the checks need.
 
 Small models are built in BloodCAD and in brepjs, and their meshes are
 compared. Sketches with rules, overhangs and bed contact are only checked by
@@ -232,8 +232,8 @@ brepjs and how much of it works here.
 
 In 48,000 pairs of shapes chosen to break Booleans, every result was right. In
 133 of them the STL writer refused a wall or gap too thin for the file, nearly
-all from a shape and its own slightly moved copy. In 40,000 parts made in many
-steps, with pockets and posts flush with earlier cuts, volume, area and the
+all from a shape and its own slightly shifted copy. Across 40,000 multi-step
+parts with pockets and posts flush against earlier cuts, volume, area and the
 number of surfaces were right too.
 [docs/kernel.md](docs/kernel.md) has the details and the other limits.
 
