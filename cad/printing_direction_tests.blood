@@ -115,7 +115,7 @@ test "another measure of contact chooses once more" {
     // directions without an answer go, and the present one stays without contact
     let gone = d.with_contact({ w => if near(w.height, 20.0, 1e-9) { .Some(300.0) } else { .None } })?
     assert gone.all().len() == 3 && gone.present().contact == 0.0 && near(gone.best().contact, 300.0, 1e-9)
-    for bad in [-1.0f64, std.f64.NAN, std.f64.INFINITY] { assert (try d.with_contact({ w => .Some(bad) })).err() == .Some(InspectError.BadNumber) }
+    for bad in [-1.0f64, std.f64.NAN, std.f64.INFINITY] { assert (try d.with_contact({ _w => .Some(bad) })).err() == .Some(InspectError.BadNumber) }
 }
 
 test "of about equal directions the one with the better numbers wins" {
