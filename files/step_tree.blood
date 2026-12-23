@@ -190,7 +190,7 @@ fn StepWalk.visit(mut w: StepWalk, b: StepBook, g: u64, name: str, place: Option
         if w.count > STEP_PLACES { fail .TooMany(STEP_PLACES) }
         let at: Option<cad.Placement> = match (c.place, place) { (.Some(first), .Some(next)) => .Some(first.then(next)), _ => .None }
         // Open CASCADE calls such a part SOLID, and only what is around it has the name
-        w.visit(b, c.group, if step_is_no_name(c.name) { own.clone() } else { c.name.clone() }, at)?
+        if step_is_no_name(c.name) { w.visit(b, c.group, own, at)? } else { w.visit(b, c.group, c.name, at)? }
     }
     let _ = w.open.try_pop()
 }

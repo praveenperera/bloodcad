@@ -22,7 +22,7 @@ starts with the area's name or with a name from its row.
 
 A change to a core file is small, only adds, and gets its own commit.
 
-`files/` reads 3MF, SVG, and image files, and writes STEP files. It is its own package because it
+`files/` reads 3MF, SVG, and image files, and reads and writes STEP files. It is its own package because it
 depends on `xml`, `zip`, and `image`, while `cad` builds with no external packages. Shared reader code
 lives in `cad/import*`: the error types, limits, mesh-to-body splitting,
 and outline pen. `Drawing.from_loops` sorts outlines into profiles.
@@ -80,6 +80,13 @@ that thin beside a hollow, since Open CASCADE takes the hollow for a second body
 repair. Two of these rules exist for Open CASCADE. It breaks some faces that meet themselves at a corner, and it takes minutes for a
 face with thousands of corners. It is also slow when neighbors are far apart in the list, so every face in it touches an earlier one.
 Above 45 MB the file lists the corners of each face without its edges, which takes less than half the space.
+
+Reading goes from text to records (`files/step_book.blood`), from records to an assembly of bodies with places and units
+(`files/step_tree.blood`), and from a body to its corners, edges and faces with exact surfaces (`files/step_draw.blood`).
+`cad/trimmed*.blood` makes a solid of those. Each edge becomes points once, and the faces on both sides use the same points, so
+the solid closes whatever the shapes of the faces are. A round face is rolled out flat, cut open where it closes on itself, and
+filled with triangles, which are split until none is farther from the surface than the tolerance. The exact surface goes into the solid
+beside them, so a finder still sees a cylinder with its radius. A body that cannot be made so is an entry with the reason, and never left out.
 
 ## Where input is checked
 
