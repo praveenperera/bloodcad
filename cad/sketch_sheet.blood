@@ -15,6 +15,14 @@ pub fn Sheet.wires(s: Sheet) -> Vec<Wire> { [l.on(s.plane) for l in s.drawing.lo
 
 /// Puts solids next to each other that neither touch nor overlap. Their faces follow each other
 fn Solid.side_by_side(parts: [Solid]) -> Solid fails { ShapeError } {
+    let triangles: u64 = 0
+    for p in parts { triangles += p.triangle_count() }
+    if triangles > MOST_TRIANGLES { fail .TooFine }
+    Solid.gathered(parts)
+}
+
+/// The same for parts of one solid, however many triangles that has
+fn Solid.gathered(parts: [Solid]) -> Solid {
     let points: Vec<V3> = []
     let corners: Vec<u64> = []
     let pair: Vec<u64> = []
@@ -27,7 +35,6 @@ fn Solid.side_by_side(parts: [Solid]) -> Solid fails { ShapeError } {
         for h in p.pair { pair.push(first_side + h) }
         for f in p.faces.of { of.push(FaceNumber { index: first_face + f.index }) }
         for s in p.faces.surfaces { surfaces.push(s) }
-        if corners.len() / 3 > MOST_TRIANGLES { fail .TooFine }
     }
     Solid.from_sides(points, corners, pair, .Some(Faces { of, surfaces }))
 }
