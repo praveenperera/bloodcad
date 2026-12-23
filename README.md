@@ -174,6 +174,7 @@ To read 3MF, SVG or PNG files, add `bloodcad/files` in the same way and run
 - Extrude with twist and taper, revolve, loft, and sweep along a path or helix
 - Smooth surfaces through points, near a scan or pulled by control points (NURBS),
   as plates and walls of even thickness, blocks and filled solids
+- Smooth patches across a loop of curves, through points and along guides
 - Boxes, cylinders, cones, spheres, rings and ellipsoids
 - Raised and engraved text from TTF and OTF fonts, with kerning, several lines
   and alignment

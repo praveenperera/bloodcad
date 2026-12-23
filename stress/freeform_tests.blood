@@ -16,3 +16,13 @@ test "a sheet that folds back is refused with the place of the fold" {
     let e = (try s.down_to(cad.Plane.named(.Xy, -60.0)?, cad.Tolerance.new(FREE_CHORD, 20.0)?)).err()
     assert e is .Some(.Pinched { x, y, z }) && cad.v3(x + 0.749, y - 2.841, z - 1.966).len() < 0.001
 }
+
+test "patches go through their points and carry on what is around them" {
+    let solids: u64 = 0
+    for seed in 1u64..9 {
+        let v = if seed % 2 == 0 { patch_judge(seed) } else { meeting_judge(seed) }
+        assert v.faults.len() == 0
+        solids += v.solids
+    }
+    assert solids >= 14
+}

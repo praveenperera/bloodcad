@@ -235,6 +235,9 @@ fn attempt(chosen: Chosen, printer: Printer) -> Attempt needs { Builder } {
         cad.FreeformError.Crosses { x, y, z } => .Stopped(told(cad.FreeformError.Crosses { x, y, z }))
         cad.FreeformError.Overhang { x, y, z } => .Stopped(told(cad.FreeformError.Overhang { x, y, z }))
         cad.FreeformError.BelowFloor { x, y, z } => .Stopped(told(cad.FreeformError.BelowFloor { x, y, z }))
+        cad.FreeformError.Outside { x, y, z } => .Stopped(told(cad.FreeformError.Outside { x, y, z }))
+        cad.FreeformError.Crowded { x, y, z } => .Stopped(told(cad.FreeformError.Crowded { x, y, z }))
+        cad.FreeformError.Askew { x, y, z } => .Stopped(told(cad.FreeformError.Askew { x, y, z }))
         cad.FreeformError.TooThick { x, y, z, radius } => .Stopped(told(cad.FreeformError.TooThick { x, y, z, radius }))
     }
 }

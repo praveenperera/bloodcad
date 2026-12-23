@@ -5,6 +5,7 @@ fn add_freeform(mut r: Report) {
     r.case("plate-of-a-nurbs-surface", try freeform_plate())
     r.case("wall-of-a-nurbs-ring", try freeform_ring())
     r.case("plate-through-a-grid-of-heights", try freeform_heights())
+    r.case("plate-across-a-loop-of-lines", try freeform_patch())
     r.case("nurbs-surface-with-a-bad-weight", try freeform_bad_weight())
     r.case("nurbs-surface-with-a-bad-degree", try freeform_bad_degree())
 }
@@ -39,6 +40,11 @@ fn freeform_heights() -> Found fails { Refused } {
     } for c in 0u64..7] for r in 0u64..6]
     let s = need(try cad.FreeSurface.through(rows))?
     one(need(try s.with_thickness(1.5, .Back))?)?
+}
+fn freeform_patch() -> Found fails { Refused } {
+    let corners: Vec<cad.V3> = [cad.v3(-20.0, -20.0, 0.0), cad.v3(20.0, -20.0, 10.0), cad.v3(20.0, 20.0, 0.0), cad.v3(-20.0, 20.0, 10.0), cad.v3(-20.0, -20.0, 0.0)]
+    let p = need(try cad.FreePatch.across(need(try cad.Wire.lines(corners))?))?
+    one(need(try p.with_thickness(2.0, .Front))?)?
 }
 fn freeform_bad_weight() -> Found fails { Refused } {
     let s = need(try cad.FreeSurface.from_controls(freeform_controls(), .{ weights: .Some(freeform_weights(0.0)) }))?

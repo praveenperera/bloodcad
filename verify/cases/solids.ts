@@ -1,6 +1,6 @@
 import {
   box, boss, booleanPipeline, chamfer, circularPattern, complexExtrude, convexHull, draft, drill, faceFinder, getSolids, getWires, gridPattern, hull, line, linearPattern, makePlane, measureArea, minkowski, mirrorJoin, moveFaces, multiSectionSweep, offset, pocket, rectangularPattern, removeFaces, resize, roof, sectionToFace, shell, split, stretch, sweep, thicken, thread, threePointArc, twistExtrude, variableFillet, wire, cone, cut, cutAll, cylinder, DEG2RAD, draw, drawCircle, drawEllipse, drawingToSketchOnPlane, edgeFinder, ellipsoid, extrude, fillet, fuse, fuseAll,
-  getBounds, intersect, loft, polyhedron, nurbsSurface, surfaceFromGrid, revolve, rotate, sketchExtrude, sketchRevolve, sphere, torus, translate, unwrap, type Drawing,
+  getBounds, intersect, loft, polyhedron, nurbsSurface, surfaceFromGrid, filledFace, revolve, rotate, sketchExtrude, sketchRevolve, sphere, torus, translate, unwrap, type Drawing,
 } from "brepjs/quick";
 import { builds, refuses, refusesAlone, single, type Cases } from "../harness.ts";
 
@@ -156,6 +156,11 @@ export default {
   "plate-of-a-nurbs-surface": single(() => unwrap(thicken(unwrap(nurbsSurface(controls(1.5))), 1.5))),
   "wall-of-a-nurbs-ring": single(() => unwrap(thicken(unwrap(nurbsSurface(ring())), 1))),
   "plate-through-a-grid-of-heights": single(() => unwrap(thicken(unwrap(surfaceFromGrid(heights(), { width: 30, depth: 25 })) as any, 1.5))),
+  "plate-across-a-loop-of-lines": single(() => {
+    const corners: [number, number, number][] = [[-20, -20, 0], [20, -20, 10], [20, 20, 0], [-20, 20, 10]];
+    const loop = unwrap(wire(corners.map((p, i) => line(p, corners[(i + 1) % 4]!))));
+    return unwrap(thicken(unwrap(filledFace(loop as any)), 2));
+  }, { chord: 0.02 }),
   "nurbs-surface-with-a-bad-weight": refuses(/\.BadWeight$/, /weights must be positive/i, () => nurbsSurface(controls(0))),
   "nurbs-surface-with-a-bad-degree": refuses(/\.BadDegree$/, /degree must be/, () => nurbsSurface({ ...controls(1), degreeV: 0 })),
 } satisfies Cases;

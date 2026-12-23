@@ -13,7 +13,20 @@ namespace stress
     /// Control points of random degrees and weights, open or closed
     Pulled
 }
-const FREES: [(str, Free); 5] = [("sheet", .Sheet), ("ring", .Ring), ("dome", .Dome), ("torus", .Torus), ("pulled", .Pulled)]
+/// Families of free shapes with their names
+const FREES: [(str, FreeFamily); 7] = [
+    ("sheet", .Grid(.Sheet)), ("ring", .Grid(.Ring)), ("dome", .Grid(.Dome)), ("torus", .Grid(.Torus)), ("pulled", .Grid(.Pulled)),
+    ("patch", .Patch), ("meeting", .Meeting),
+]
+
+/// What a random free shape is made from
+@derive(Copy, Eq) enum FreeFamily {
+    Grid(Free)
+    /// A loop of lines, arcs and splines, with points inside
+    Patch
+    /// A loop on a bowl or a saddle that the patch has to go on with
+    Meeting
+}
 
 /// What became of one random surface
 struct FreeVerdict { faults: Vec<str>, solids: u64, refused: u64, unclear: u64 }
@@ -174,9 +187,9 @@ fn free_all(name: str, first: u64, count: u64) -> Option<u64> needs { std.sys.St
     for f in FREES {
         if name != "all" && name != f.0 { continue }
         known = true
-        let kind = f.1
+        let family = f.1
         let seeds = Vec.from_fn<u64>(count) { i => first + i }
-        let all = std.tasks.par_map_dynamic(seeds, 1, { s => free_judge(kind, s) })
+        let all = std.tasks.par_map_dynamic(seeds, 1, { s => family.judge(s) })
         let (own, solids, refused, unclear): (u64, u64, u64, u64) = (0, 0, 0, 0)
         for i in 0..all.len() {
             solids += all[i].solids
@@ -190,4 +203,8 @@ fn free_all(name: str, first: u64, count: u64) -> Option<u64> needs { std.sys.St
         bad += own
     }
     if known { .Some(bad) } else { .None }
+}
+
+fn FreeFamily.judge(f: FreeFamily, seed: u64) -> FreeVerdict {
+    match f { .Grid(kind) => free_judge(kind, seed), .Patch => patch_judge(seed), .Meeting => meeting_judge(seed) }
 }

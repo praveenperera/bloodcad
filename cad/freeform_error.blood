@@ -32,6 +32,12 @@ namespace cad
     BelowFloor { x: f64, y: f64, z: f64 }
     /// Seen from the plane, the surface lies over itself, like a ramp that winds up
     Overlaps
+    /// This point of a patch lies outside of its loop, seen square to its mean plane
+    Outside { x: f64, y: f64, z: f64 }
+    /// This point of a patch lies above another one or above the loop, seen square to its mean plane
+    Crowded { x: f64, y: f64, z: f64 }
+    /// The direction that a neighbor of a patch gives here is not square to the loop
+    Askew { x: f64, y: f64, z: f64 }
     /// The surface is no closed one, and an open end of it is not flat
     NotClosed
 }

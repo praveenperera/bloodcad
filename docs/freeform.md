@@ -1,4 +1,8 @@
-# Free shapes
+| `filled` of a patch | the flat side | none | 0: the patch |
+| `with_thickness` and `down_to` of a patch | back or bottom | front or patch | one for each curve of the loop, in order |
+ Seen from the plane, the border crosses itself. For a patch, name another direction in `facing` |
+| `Outside`, `Crowded` | A point or guide of a patch lies outside of the loop, or right above another one or the loop, seen square to its mean plane |
+| `Askew` | The direction that `meeting` gives at this place is not square to the loop |
 
 `cad.FreeSurface` is a smooth surface that runs through a grid of points. It
 bends in both directions, and it only leaves the library as a solid: a plate or
@@ -60,11 +64,50 @@ let dome = cad.FreeSurface.along(7, 16, .{ closed_rows: true }) { u, v =>
 }?.filled()?
 ```
 
+## A patch across a loop
+
+`cad.FreePatch` closes a loop of curves in space, like a skin stretched into a wire. The
+loop may have any number of sides, and it need not be flat.
+
+```blood
+// a cushion on a round knob. The patch goes through two points and rests on the edge of the knob
+let rim = cad.Wire.circle(20.0, .{ at: cad.v3(0.0, 0.0, 10.0) })?
+let cushion = cad.FreePatch.across(rim, .{ points: [cad.v3(0.0, 0.0, 18.0), cad.v3(8.0, 3.0, 17.0)] })?
+let knob = cad.union(cad.cylinder(20.0, 10.0)?, cushion.filled()?)?
+```
+
+```blood
+// a wavy cover between four curves of different kinds
+let (a, b, c, d) = (cad.v3(-30.0, -20.0, 0.0), cad.v3(30.0, -20.0, 0.0), cad.v3(30.0, 20.0, 8.0), cad.v3(-30.0, 20.0, 8.0))
+let frame = cad.Wire.joined([
+    cad.Wire.arc_through(a, cad.v3(0.0, -24.0, 10.0), b)?, cad.Wire.line(b, c)?
+    cad.Wire.through([c, cad.v3(10.0, 22.0, 14.0), cad.v3(-10.0, 22.0, 4.0), d])?, cad.Wire.line(d, a)?
+])?
+let cover = cad.FreePatch.across(frame)?.with_thickness(2.0)?
+```
+
+| To | Use |
+| --- | --- |
+| Stretch a patch across a loop | `FreePatch.across(loop)` |
+| Go through places or along curves inside | `points` and `guides` in the options |
+| Go on without an edge from the surface around the loop | `FreePatch.meeting(loop) { place => front }`, with the direction in front of that surface |
+| Make a plate or a block | `with_thickness` and `down_to`, as above |
+| Make a cap for a flat face | `filled()`, then `cad.union` with the part |
+
+A patch is a height over the mean plane of its loop. So it cannot stand upright or
+hang over, seen square to that plane. `facing` in the options sets another direction. For
+a cap that leaves a wall upwards, take a dome of rings instead.
+
+Without anything inside, the patch bends as little as it can. One point far from the loop
+pulls it up like the pole of a tent. More points or a guide make it rounder.
+`meeting` keeps the bend at the loop, so it closes a hole in a bowl exactly.
+
 ## How exact it is
 
 - Points of `through` lie on the surface. Between them it follows a cubic. A
   ball of radius 25 mm from 9 rings of 16 points is off by less than 0.002 mm, and one from
   5 rings of 8 points by 0.03 mm
+- A patch leaves its loop, its points and its guides by less than 0.003 mm
 - Flat triangles stay within the tolerance (0.01 mm unless you say otherwise)
 - Thickness is measured square to the surface, at the rims as well. So a leaning wall
   has a leaning rim. Cut it with a box where it has to stand flat
