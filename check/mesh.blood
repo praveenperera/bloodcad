@@ -57,8 +57,7 @@ fn Mesh.from_corners(points: [Point]) -> Mesh {
     for t in 0..(points.len() / 3) {
         let ids: Vec<u64> = []
         for p in points[(3 * t)..(3 * t + 3)] {
-            // adding zero turns -0 into 0, as both are the same place
-            let key = (std.f64.to_bits(p.x + 0.0), std.f64.to_bits(p.y + 0.0), std.f64.to_bits(p.z + 0.0))
+            let key = place_key(p)
             let id = seen.lookup(key) ?? seen.len()
             seen.insert(key, id)
             ids.push(id)
@@ -74,6 +73,9 @@ fn Mesh.from_corners(points: [Point]) -> Mesh {
     }
     Mesh { triangles, corners: seen.len() }
 }
+
+/// Equal places have equal keys. Adding zero turns -0 into 0, as both are the same place
+fn place_key(p: Point) -> (u64, u64, u64) { (std.f64.to_bits(p.x + 0.0), std.f64.to_bits(p.y + 0.0), std.f64.to_bits(p.z + 0.0)) }
 
 /// Corners after a move. The twelve numbers are the images of the axes and of the origin
 fn Mesh.placed(m: Mesh, by: [f64]) -> Vec<Point> requires by.len == 12 {

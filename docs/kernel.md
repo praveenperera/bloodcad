@@ -161,7 +161,8 @@ nothing to compare with.
   corners
 - **`check`** does not report overlaps along shared planes in a single file.
   `check parts` does, for named parts, by looking 0.0002 mm below seven spots of
-  every triangle. A thinner overlap, or one that misses all spots, stays unseen
+  every triangle, or 0.001 mm for bodies of one part. A thinner overlap, or one that
+  misses all spots, stays unseen
 - **Large meshes are slow to make.** A cylinder with 40,000 triangles takes about
   2 seconds in a release build
 

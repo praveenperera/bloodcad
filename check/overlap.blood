@@ -1,0 +1,124 @@
+namespace check
+
+/// How far below a surface the overlap test looks, in mm. Contact leaves these spots outside, also
+/// after rounding, and thinner overlaps stay unseen
+const BELOW: f64 = 2.0 * ROUNDING
+
+/// Where on a triangle the overlap test looks: the middle, near each corner and near each edge
+const SPOTS: [[f64; 3]; 7] = [
+    [0.34, 0.33, 0.33], [0.98, 0.01, 0.01], [0.01, 0.98, 0.01], [0.01, 0.01, 0.98],
+    [0.495, 0.495, 0.01], [0.01, 0.495, 0.495], [0.495, 0.01, 0.495],
+]
+
+/// A mesh at its place, ready for many questions. `owner` is the part it belongs to, or 0 while a part
+/// is looked at alone
+struct Solid { mesh: Mesh, tree: Tree, low: Point, high: Point, owner: u64 }
+
+fn Solid.new(move mesh: Mesh, owner: u64) -> Solid {
+    let tree = Tree.new(mesh.triangles)
+    let (low, high) = (tree.cells[0].low, tree.cells[0].high)
+    Solid { mesh, tree, low, high, owner }
+}
+
+fn bounds(points: [Point]) -> (Point, Point) {
+    let (low, high) = (points[0], points[0])
+    for p in points {
+        low = Point { x: low.x.min(p.x), y: low.y.min(p.y), z: low.z.min(p.z) }
+        high = Point { x: high.x.max(p.x), y: high.y.max(p.y), z: high.z.max(p.z) }
+    }
+    (low, high)
+}
+
+/// The pairs of solids that share material of more than `least` mm, except two of one part. A `least` of
+/// zero stands for as little as can be told from rounding
+fn clashes(all: [Solid], least: f64) -> Vec<(u64, u64)> needs { std.tasks.Tasks } {
+    let near: Vec<(u64, u64)> = []
+    for i in 0..all.len() {
+        for j in (i + 1)..all.len() {
+            if all[i].owner == all[j].owner && all[i].owner > 0 { continue }
+            if boxes_meet(all[i].low, all[i].high, all[j].low, all[j].high) { near.push((i, j)) }
+        }
+    }
+    let deep = BELOW.max(least)
+    let bad = std.tasks.par_map(near, { p =>
+        all[p.0].cuts(all[p.1], least) || all[p.0].digs_into(all[p.1], deep) || all[p.1].digs_into(all[p.0], deep)
+    })
+    [near[k] for k in 0..near.len() if bad[k]]
+}
+
+fn boxes_meet(low: Point, high: Point, other_low: Point, other_high: Point) -> bool {
+    low.x <= other_high.x && other_low.x <= high.x && low.y <= other_high.y && other_low.y <= high.y && low.z <= other_high.z && other_low.z <= high.z
+}
+
+/// Whether a triangle of `a` goes through one of `b`
+fn Solid.cuts(a: Solid, b: Solid, least: f64) -> bool {
+    for t in a.mesh.triangles { if boxes_meet(t.low, t.high, b.low, b.high) && b.tree.is_cut_by(t, least) { return true } }
+    false
+}
+
+/// Whether a spot just below a face of `a` lies inside both
+///
+/// Crossing triangles miss overlaps along shared planes. This does not
+fn Solid.digs_into(a: Solid, b: Solid, below: f64) -> bool {
+    for t in a.mesh.triangles {
+        if !boxes_meet(t.low, t.high, b.low, b.high) { continue }
+        let n = t.at[1].minus(t.at[0]).cross(t.at[2].minus(t.at[0]))
+        for w in SPOTS {
+            let on = Point { x: 0.0, y: 0.0, z: 0.0 }
+            for k in 0..3 { on = on.along(t.at[k], w[k]) }
+            let p = on.along(n, -below / n.len())
+            if boxes_meet(p, p, b.low, b.high) && b.tree.turns(p) > 0 && a.tree.turns(p) > 0 { return true }
+        }
+    }
+    false
+}
+
+/// Whether solids of two parts have a corner at one place
+fn touching(all: [Solid]) -> bool {
+    let seen: Map<(u64, u64, u64), u64> = Map.new()
+    for s in all { for t in s.mesh.triangles { for p in t.at {
+        let key = place_key(p)
+        if (seen.lookup(key) ?? s.owner) != s.owner { return true }
+        seen.insert(key, s.owner)
+    } } }
+    false
+}
+
+fn Mesh.area(m: Mesh) -> f64 {
+    let sum: f64 = 0.0
+    for t in m.triangles { sum += t.at[1].minus(t.at[0]).cross(t.at[2].minus(t.at[0])).len() / 2.0 }
+    sum
+}
+
+/// Whether every piece of a clean mesh has material on its inner side and none on its outer one
+///
+/// Nothing crosses in a clean mesh, so one look at the largest triangle of a piece tells it for all
+fn Mesh.is_nested(m: Mesh) -> bool {
+    let sides: Map<(u64, u64), u64> = Map.new()
+    let piece: Vec<u64> = Vec.from_fn<u64>(m.triangles.len()) { i => i }
+    for i in 0..m.triangles.len() { for k in 0..3u64 {
+        let (a, b) = (m.triangles[i].ids[k], m.triangles[i].ids[(k + 1) % 3])
+        if sides.lookup((b, a)) is .Some(j) {
+            let (x, y) = (root(mut piece, i), root(mut piece, j))
+            piece[x] = y
+        }
+        sides.insert((a, b), i)
+    } }
+    let largest: Map<u64, (f64, u64)> = Map.new()
+    for i in 0..m.triangles.len() {
+        let t = m.triangles[i]
+        let size = t.at[1].minus(t.at[0]).cross(t.at[2].minus(t.at[0])).len()
+        let r = root(mut piece, i)
+        if size > (largest.lookup(r) ?? (0.0, 0)).0 { largest.insert(r, (size, i)) }
+    }
+    let tree = Tree.new(m.triangles)
+    for r in largest.keys_view() {
+        let (size, i) = largest.lookup(r) ?? (1.0, 0)
+        let t = m.triangles[i]
+        let n = t.at[1].minus(t.at[0]).cross(t.at[2].minus(t.at[0]))
+        let middle = t.at[0].along(t.at[1].minus(t.at[0]), 1.0 / 3.0).along(t.at[2].minus(t.at[0]), 1.0 / 3.0)
+        let step = 0.5 * ROUNDING / size
+        if tree.turns(middle.along(n, -step)) != 1 || tree.turns(middle.along(n, step)) != 0 { return false }
+    }
+    true
+}
