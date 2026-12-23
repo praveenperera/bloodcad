@@ -58,3 +58,16 @@ test "a surface that passes through itself is found, one that touches itself is 
     let .Some(at) = pushed.self_crossing() else { assert false; return }
     assert near(at.x, 1.0, 1.0)
 }
+
+test "a span ends where the material or the air does" {
+    // straight up from the first bar the way leads out through its slanted end and into the second bar,
+    // whose top lies 2.2 mm above the start
+    let first = extrude(Profile.new(Loop.polygon([v2(0.0, 0.0), v2(20.0, 0.0), v2(10.0, 10.0), v2(0.0, 10.0)])?)?, 12.0)?
+    let second = extrude(Profile.new(Loop.polygon([v2(28.3, -7.8), v2(50.0, -7.8), v2(50.0, 2.2), v2(18.3, 2.2)])?)?, 12.0)?
+    let both = union(first, second)?
+    assert both.bodies().len() == 2
+    for s in [first.clone(), second.clone(), both.clone()] { assert near(span_size(s.thinnest_wall()?), 10.0, 1e-9) }
+    // the same shape as two slots with a slanted web between them
+    let mold = cut(box(80.0, 60.0, 8.0, .Center(v3(25.0, 0.0, 6.0)))?, both)?
+    assert near(span_size(mold.narrowest_gap()?), 10.0, 1e-9)
+}
