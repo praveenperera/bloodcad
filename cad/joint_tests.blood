@@ -243,3 +243,18 @@ test "two joints go into one assembly" {
     let whole = AssemblyNode.new("box")?.add_child(j.assembly("left")?)?.add_child(j.assembly("right")?)?
     assert whole.names() == ["box", "left", "left-first", "left-second", "left-extra", "right", "right-first", "right-second", "right-extra"]
 }
+
+test "a part that covers the half it joins does not fill what melts or bends away" {
+    let p = insert_pocket(InsertSpec { diameter: 4.6, length: 5.7, hole: 4.0, thread: 3.0 })?
+    let ring = snap_ring(SnapRingSpec { diameter: 20.0, grip: 0.3, height: 14.0, allowed_strain: 0.06 })?
+    assert joint_verdict(p.joint.join_first(p.joint.first())?)? == "ok"
+    // the whole turn is not what this is about, and takes long
+    assert joint_verdict(Joint { travel: .None, holds: [], ..ring.join_second(ring.second())? })? == "ok"
+    // a housing with the same pocket goes around the block
+    let size = p.joint.first().bounds()
+    let housing = cut(box(30.0, 30.0, size.high.z, .Corner(v3(-15.0, -15.0, 0.0)))?, p.cutter)?
+    let whole = p.joint.join_first(housing)?
+    assert joint_verdict(whole)? == "ok" && near(whole.first().volume(), housing.volume(), 1e-6)
+    // while a part that closes the hole is in the way of the insert
+    assert joint_verdict(p.joint.join_first(box(30.0, 30.0, size.high.z, .Corner(v3(-15.0, -15.0, 0.0)))?)?)? == "blocked 0"
+}

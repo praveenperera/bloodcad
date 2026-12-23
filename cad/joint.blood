@@ -118,12 +118,24 @@ fn Joint.changed(j: Joint, first: bool, with: Solid, how: Operation) -> Joint fa
     let new = j.clone()
     if first { new.first = combine(j.first, with, how)? } else { new.second = combine(j.second, with, how)? }
     if j.forced is .Some(f) {
-        let bent = if first { JointForced { first: combine(f.first, with, how)?, second: f.second.clone() } } else { JointForced { first: f.first.clone(), second: combine(f.second, with, how)? } }
-        new.forced = .Some(bent)
+        let half = if first { j.first.clone() } else { j.second.clone() }
+        let bent = joint_bent(half, if first { f.first.clone() } else { f.second.clone() }, with, how)?
+        new.forced = .Some(if first { JointForced { first: bent, second: f.second.clone() } } else { JointForced { first: f.first.clone(), second: bent } })
     }
     // a half with something on one side no longer looks the same after a part of a turn
     if j.travel is .Some(t) { new.travel = .Some(JointTravel { repeats: .None, ..t.clone() }) }
     new
+}
+
+/// The forced shape of a half after a change
+fn joint_bent(half: Solid, bent: Solid, with: Solid, how: Operation) -> Solid fails { ShapeError } {
+    if how != .Union { return combine(bent, with, how)? }
+    // a part may cover some of the half that bends or melts away, and must not bring that back
+    let added = cut(with, half) catch {
+        ShapeError.Nothing => return bent.clone()
+        _ => ?
+    }
+    union(bent, added)?
 }
 
 /// The joint in motion, with the parts `first`, `second` and `extra`
