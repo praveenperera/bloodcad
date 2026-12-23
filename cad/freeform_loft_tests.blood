@@ -102,3 +102,83 @@ test "open outlines make a sheet, and one of another kind is refused" {
     assert (try FreeSurface.loft([loft_arc(0.0)?])).err() == .Some(.Uneven)
     assert (try FreeSurface.loft([loft_arc(0.0)?, loft_arc(0.0)?])).err() == .Some(.Doubled)
 }
+
+/// A square of 100 mm with a smooth rib on its side at y = -50, 2.8 mm wide and 0.6 mm high
+fn loft_ribbed(x: f64, z: f64) -> Wire fails { ShapeError, DrawingError } {
+    let (l, r) = (v3(x - 1.4, -50.0, z), v3(x + 1.4, -50.0, z))
+    let (m, side) = (v3(x, -50.6, z), v3(x - 0.7, -50.3, z))
+    Wire.joined([
+        Wire.lines([v3(-50.0, -50.0, z), l])?, Wire.through([l, side, m, v3(x + 0.7, -50.3, z), r])?
+        Wire.lines([r, v3(50.0, -50.0, z), v3(50.0, 50.0, z), v3(-50.0, 50.0, z), v3(-50.0, -50.0, z)])?
+    ])?
+}
+
+test "no small rib is lost between two columns or two rows" {
+    for x in [2.0f64, 6.25, 17.3] {
+        let s = FreeSurface.loft([loft_ribbed(x, 0.0)?, loft_ribbed(x, 40.0)?])?.filled()?
+        assert near(s.bounds().low.y, -50.6, 0.01)
+    }
+    // a bump of 0.6 mm on a guide of 200 mm
+    let (low, high) = (Wire.circle(20.0)?, Wire.circle(20.0, .{ at: v3(0.0, 0.0, 200.0) })?)
+    let (from, to) = (v3(20.0, 0.0, 65.6), v3(20.0, 0.0, 68.4))
+    let bump = Wire.through([from, v3(20.1, 0.0, 66.2), v3(20.6, 0.0, 67.0), v3(20.1, 0.0, 67.8), to])?
+    let guide = Wire.joined([Wire.line(v3(20.0, 0.0, 0.0), from)?, bump, Wire.line(to, v3(20.0, 0.0, 200.0))?])?
+    let told = try FreeSurface.loft([low, high], .{ guides: [guide] })
+    assert told.is_ok() || told.err() is .Some(.Creased { .. })
+}
+
+test "a loft holds large boxes with small round corners" {
+    for (w, d, r) in [(200.0f64, 120.0f64, 0.5f64), (200.0, 120.0, 2.0), (100.0, 60.0, 0.5)] {
+        let box = Loop.rounded_rectangle(w, d, r)?
+        let s = FreeSurface.loft([box.on(Plane.named(.Xy)?), box.on(Plane.named(.Xy, 40.0)?)])?.filled()?
+        assert near(s.volume() / 40.0, w * d - (4.0 - std.f64.PI) * r * r, 0.5)
+    }
+}
+
+test "a guide may miss an outline by a hair" {
+    let (low, high) = (Wire.circle(20.0)?, Wire.circle(20.0, .{ at: v3(0.0, 0.0, 60.0) })?)
+    for off in [0.0007f64, 0.003, 0.009] {
+        let s = FreeSurface.loft([low.clone(), high.clone()], .{ guides: [Wire.line(v3(20.0, 0.0, 0.0), v3(20.0 + off, 0.0, 60.0))?] })?
+        assert (s.spot(0.0, 0.5)?.at.x - 20.0).abs() < 0.012
+    }
+    // also at the end of an open outline
+    let arc = loft_arc(0.0)?
+    let edge = Wire.line(v3(-15.0 + 1e-7, 0.0, 0.0), v3(-15.0, 20.0, 0.0))?
+    assert FreeSurface.loft([arc, loft_arc(20.0)?], .{ guides: [edge] })?.spot(0.5, 0.5)?.at.z > 3.99
+}
+
+test "a guide turns the ends only near itself, and has to end level in a dome" {
+    let (low, high) = (Wire.circle(20.0)?, Wire.circle(20.0, .{ at: v3(0.0, 0.0, 60.0) })?)
+    let guide = Wire.line(v3(20.0, 0.0, 0.0), v3(20.0, 0.0, 60.0))?
+    let s = FreeSurface.loft([low, high], .{ start: .Leaning(20.0), guides: [guide] })?
+    let (sine, _) = sin_cos_degrees(20.0)
+    assert near(s.spot(0.0, 0.0)?.front.vector().z, 0.0, 1e-3)
+    assert near(s.spot(0.5, 0.0)?.front.vector().z, -sine, 0.01)
+    let slanted = Wire.arc_through(v3(20.0, 0.0, 0.0), v3(16.0, 0.0, 16.0), v3(0.0, 0.0, 30.0))?
+    let tip = LoftEnd.Round(v3(0.0, 0.0, 30.0))
+    assert (try FreeSurface.loft([Wire.circle(20.0)?], .{ end: tip, guides: [slanted] })).err() is .Some(.Askew { .. })
+    let level = Wire.ellipse_arc(20.0, 30.0, 0.0, 90.0, .{ axis: Y_AXIS.reversed(), x: .Some(X_AXIS) })?
+    let dome = FreeSurface.loft([Wire.circle(20.0)?], .{ start: .Leaning(0.0), end: tip, guides: [level] })?
+    for i in 0..12 { assert dome.spot(i.to_f64() / 12.0, 1.0)?.front.vector().z > 0.999 }
+}
+
+test "a loft that turns back makes a cup" {
+    // up outside, over a round lip and down inside
+    let rings: Vec<Wire> = []
+    for (radius, z) in [(20.0f64, 0.0f64), (20.0, 15.0), (20.0, 30.0), (20.0, 38.0), (18.5, 39.5), (17.0, 38.0), (17.0, 30.0), (17.0, 15.0), (17.0, 3.0)] {
+        rings.push(Wire.circle(radius, .{ at: v3(0.0, 0.0, z) })?)
+    }
+    let cup = FreeSurface.loft(rings)?.filled(free_coarse()?)?
+    let whole = std.f64.PI * (400.0 * 38.0 - 289.0 * 35.0 + std.f64.TAU * 18.5 * 1.5 * 1.5 / 2.0)
+    assert cup.shell_count() == 1 && near(cup.volume(), whole, 60.0)
+}
+
+test "a guide on outlines of many points is found quickly" {
+    let made: Vec<Wire> = []
+    for z in [0.0f64, 30.0] {
+        let points: Vec<V3> = [{ let (s, c) = sin_cos_degrees(0.9 * i.to_f64()); v3(30.0 * c, 30.0 * s, z) } for i in 0u64..400]
+        made.push(Wire.through(points, true)?)
+    }
+    let s = FreeSurface.loft(made, .{ guides: [Wire.line(v3(30.0, 0.0, 0.0), v3(30.0, 0.0, 30.0))?] })?
+    assert near(s.spot(0.5, 0.5)?.at.len(), std.f64.sqrt(30.0 * 30.0 + 15.0 * 15.0), 0.01)
+}

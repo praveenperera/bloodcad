@@ -27,13 +27,20 @@ test "patches go through their points and carry on what is around them" {
     assert solids >= 14
 }
 
-test "lofts keep to their outlines and guides and leave them as told" {
+fn sound_lofts(seeds: [u64]) -> u64 {
     let solids: u64 = 0
-    // 3 has guides and corners between them, 67 nearly folds
-    for seed in [3u64, 7, 67] {
+    for seed in seeds {
         let v = loft_judge(seed)
         assert v.faults.len() == 0
         solids += v.solids
     }
-    assert solids >= 4
+    solids
 }
+
+test "lofts keep to their outlines and guides and leave them as told" {
+    // the guides of 65 come into a round tip from the side, and 391 has a rib that overhangs as seen from its tip
+    assert sound_lofts([7, 65, 391]) == 4
+}
+
+// guides and round corners give 524 very uneven columns around its tip
+test "uneven columns do not cross at a tip" { assert sound_lofts([524]) == 1 }
