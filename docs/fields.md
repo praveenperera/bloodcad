@@ -44,7 +44,7 @@ Only the filling comes from a grid. The exact Booleans join it to the solids, so
 all other faces keep their place, edges stay sharp and the outer size stays the
 same. Where both solids end in the same plane, the blend ends flush with it.
 
-- **The cells** are a tenth of the radius, unless you give a size. With that, the
+- **The cells** are a tenth of the radius, unless you give a size of up to a quarter of it. With that, the
   surface of the filling was within 0.015 mm of the ball for a radius of 3 mm
 - **At its rim** the filling runs into the faces about one cell early. A step of up
   to a twentieth of a cell stays there
@@ -52,14 +52,15 @@ same. Where both solids end in the same plane, the blend ends flush with it.
 
   | Seam | Exact | 0.6 mm cells | 0.3 mm | 0.15 mm |
   | --- | ---: | ---: | ---: | ---: |
-  | Post of radius 6 on a plate | 80.94 mm³ | 80.85 | 80.59 | 80.81 |
-  | Two crossing cylinders of radius 5 | 46.96 mm³ | 45.86 | 46.47 | 46.73 |
+  | Post of radius 6 on a plate | 80.94 mm³ | 81.20 | 80.76 | 80.90 |
+  | Two crossing cylinders of radius 5 | 46.96 mm³ | 46.52 | 46.96 | 46.82 |
 
 - **Gaps fill up** where they lie between the two solids and are too narrow for the
-  ball. That includes a bore below a post, so join first and cut holes after it
+  ball. That includes a bore below a post, so join first and cut holes after it. A
+  cavity that closes beside the filling fills up too, if the ball does not fit in it
 - **Other edges stay as they are.** Inner corners of one solid alone get no blend.
-  Where the seam runs into such a corner, the blend stops with a small flat end. To
-  avoid that, blend the parts of that solid first, and then the next one onto it
+  Where the seam runs into such a corner, the blend stops with a small flat end, and
+  that is rough in a sharp corner. To avoid it, blend the parts of that solid first, and then the next one onto it
 - **Edges of the filling** are rounded by up to a cell, as everywhere on a grid. That is where it
   ends flush with a face, and where the seam crosses a sharp edge. The ridge there can get small
   teeth. Smaller cells make them smaller
@@ -109,6 +110,8 @@ a quarter of the error:
   holes below 1.64 cells are refused, and walls below 1 to 1.42 cells, depending
   on their direction. A wall along the grid may pass when it is thinner, if the
   samples hit it. A thin tool beside the part does no harm
+- A separate body or cavity with less volume than a ball two cells across, and a
+  pointed one of up to 12 cells of volume
 - A pin or slot below 1.64 cells of thickness that is more than a cell long
 - Two faces that meet at less than about 8 degrees, with any size of cells. They
   count as a wall that gets too thin
@@ -126,14 +129,14 @@ Three kinds of small pieces are not refused and can vanish:
 - The end of a tapered tip, below a thickness of about one cell. The worst of 25
   directions lost 2 cells of the length of a wedge of 30 degrees, and 6 cells at 10
   degrees. A cone lost 2.6 cells at 30 degrees and 8 cells at 10, which is a volume of
-  1.3 and 4 cubic cells
+  1.3 and 4 cubic cells. A flat blade can come out in several pieces
 - A film or tooth that is left over where two fields cut each other. Offsets and
   shells round the inside of such places too
 
 Loose crumbs and closed pockets below half the volume of a cell are left out of the
-result, so they do not count as bodies. They come from sharp corners and from places
-where a lattice meets a wall. A body of the part itself is never lost that way. Below
-the volume of a ball two cells across, it is refused.
+result if they are within a cell of a larger surface, so they do not count as bodies.
+They come from sharp corners and from places where a lattice meets a wall. A body that
+stands alone stays, also when an offset leaves little of it.
 
 A step that is refused leaves the field as it was.
 

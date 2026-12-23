@@ -26,18 +26,22 @@ fn blend_keeps(made: Solid, p: Solid, q: Solid, reach: f64) -> bool fails { Shap
     true
 }
 
+/// Whether the blend around a post on a plate fills the volume of the formula and leaves the rest alone
+fn blend_post_fills(turn: Affine) -> bool needs { std.tasks.Tasks } fails { ShapeError, ImplicitError } {
+    let p = box(40.0, 30.0, 4.0, .Center(v3(0.0, 0.0, -2.0)))?.moved(turn)?
+    let q = cylinder(6.0, 12.0, .{ at: v3(0.0, 0.0, -1.0) })?.moved(turn)?
+    let made = blend(p, q, 3.0)?
+    let added = made.volume() - union(p, q)?.volume()
+    blend_keeps(made, p, q, 3.0)? && (added / blend_ring(6.0, 3.0) - 1.0).abs() < 0.005
+}
+
 test "a blend around a post fills the volume of the formula" {
+    provide { std.tasks.PoolTasks } { assert blend_post_fills(Affine.shift(ORIGIN))? }
+}
+
+test "a blend around a turned post fills the volume of the formula" {
     provide { std.tasks.PoolTasks } {
-        let plate = box(40.0, 30.0, 4.0, .Center(v3(0.0, 0.0, -2.0)))?
-        let post = cylinder(6.0, 12.0, .{ at: v3(0.0, 0.0, -1.0) })?
-        let turned = Affine.turn_x(17.0).then(Affine.turn_y(25.0)).then(Affine.turn_z(40.0))
-        for m in [Affine.shift(ORIGIN), turned] {
-            let (p, q) = (plate.moved(m)?, post.moved(m)?)
-            let made = blend(p, q, 3.0)?
-            assert blend_keeps(made, p, q, 3.0)?
-            let added = made.volume() - union(p, q)?.volume()
-            assert (added / blend_ring(6.0, 3.0) - 1.0).abs() < 0.006
-        }
+        assert blend_post_fills(Affine.turn_x(17.0).then(Affine.turn_y(25.0)).then(Affine.turn_z(40.0)))?
     }
 }
 
@@ -136,6 +140,19 @@ test "a solid from a field blends with an exact one" {
     }
 }
 
+test "a blend beside a leaning wall leaves no loose bits and keeps old cavities" {
+    provide { std.tasks.PoolTasks } {
+        // the rod runs into the sharp corner between the wall and the foot
+        let foot = box(20.0, 20.0, 4.0, .Center(v3(0.0, 0.0, -2.0)))?
+        let wall = box(20.0, 4.0, 14.0, .Center(v3(0.0, 6.0, 5.0)))?.moved(Affine.turn_x(35.0))?
+        let hollow = cut(union(foot, wall)?, box(1.0, 1.0, 1.0, .Center(v3(-8.0, -8.0, -2.0)))?)?
+        let turn = Affine.turn_x(53.0).then(Affine.turn_z(34.0)).then(Affine.shift(v3(0.0, 1.0, 2.0)))
+        let made = blend(hollow, cylinder(2.5, 24.0, .{ centered: true })?.moved(turn)?, 2.0, .Some(0.4))?
+        assert sound(made) && !made.is_tangled() && made.shell_count() == 2 && made.bodies().len() == 1
+        assert made.winding_at(v3(-8.0, -8.0, -2.0)) < 0.5
+    }
+}
+
 test "solids without a seam are refused or simply joined" {
     provide { std.tasks.PoolTasks } {
         let p = box(10.0, 10.0, 10.0)?
@@ -143,6 +160,8 @@ test "solids without a seam are refused or simply joined" {
         assert (try blend(p, far, 1.0)).err() == .Some(.Apart)
         assert (try blend(p, p.moved(Affine.shift(v3(5.0, 0.0, 0.0)))?, 0.0)).err() == .Some(.BadSize)
         assert (try blend(p, p.moved(Affine.shift(v3(5.0, 0.0, 0.0)))?, 1.0, .Some(0.001))).err() == .Some(.BadSampling)
+        // cells that are too large for the ball would leave it out
+        assert (try blend(p, p.moved(Affine.shift(v3(5.0, 5.0, 5.0)))?, 1.0, .Some(0.3))).err() == .Some(.BadSampling)
         // two equal bars end to end have no edge to fill
         let long = blend(p, p.moved(Affine.shift(v3(10.0, 0.0, 0.0)))?, 1.0)?
         assert long.shell_count() == 1 && (long.volume() - 2000.0).abs() < 1e-6

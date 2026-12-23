@@ -14,7 +14,8 @@ namespace cad
     BadSpine
     /// A map that stretches or shears, so distances would no longer be distances
     Stretched
-    /// A cell below 0.01 mm, no cells, or no empty cell around the shape
+    /// A cell below 0.01 mm, no cells, no empty cell around the shape, or cells above a quarter of the radius
+    /// of a blend
     BadSampling
     /// A grid of more than `MOST_SAMPLES`
     TooManySamples

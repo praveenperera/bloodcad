@@ -12,8 +12,6 @@ const BLEND_ROOT: f64 = 3.0
 /// Surfaces at a smaller angle count as this one, so that a step of the search stays finite. The cosine of
 /// about one degree
 const LEAST_WEDGE: f64 = 0.9998
-/// From this cosine on, surfaces go on into each other and no gap is between them
-const FLUSH: f64 = 0.9
 /// How far above a shared face the grid is read, and how far off the nearest spots may be there, in cells
 const LID_PROBE: f64 = 2.0
 const LID_MISS: f64 = 0.25
@@ -26,10 +24,15 @@ const BLEND_STEPS: u64 = 8
 /// How far a ball may be from touching, in cells
 const BLEND_MISS: f64 = 0.02
 
+/// Least number of cells for the radius
+const LEAST_CELLS: f64 = 4.0
+/// No ball fits near a place
+const NO_BALL: u32 = 0xffff_ffff
+
 /// Joins two solids and fills the seam between them, as if a ball of `radius` had been pressed along it
 ///
 /// It works where `fillet` refuses, also for solids from fields. Only the filling comes from a grid with
-/// cells of a tenth of the radius, or of `cell`. All other faces, edges and sizes stay exact. Edges and
+/// cells of a tenth of the radius, or of `cell`, which may be a quarter of it at most. All other faces, edges and sizes stay exact. Edges and
 /// inner corners that belong to one solid alone are not rounded. Gaps between the two solids that are too
 /// narrow for the ball fill up, so cut holes after this
 ///
@@ -38,11 +41,13 @@ pub fn blend(p: Solid, q: Solid, radius: f64, cell: Option<f64> = .None) -> Soli
 needs { std.tasks.Tasks } fails { ImplicitError } {
     if !(radius > 0.0 && radius <= REACH) { fail .BadSize }
     let size = cell ?? radius / 10.0
+    // fewer cells do not show the shape of the ball
+    if size > radius / LEAST_CELLS { fail .BadSampling }
     if surface_gap(p, q) > MEETING { fail .Apart }
     let whole = blend_union(p, q)?
     let made = try blend_filling(p, q, radius, Sampling.cell(size)?)
     match move made {
-        .Ok(filling) => blend_union(whole, filling)?,
+        .Ok(filling) => blend_union(whole, filling)?.without_pockets(whole, radius),
         // surfaces that go on into each other leave no seam
         .Err(.Nothing) => whole,
         .Err(e) => { fail e }
@@ -54,6 +59,31 @@ fn blend_union(p: Solid, q: Solid) -> Solid fails { ImplicitError } {
     match move made { .Ok(s) => s, .Err(e) => { fail .Shape(e) } }
 }
 
+/// Fills the cavities that closed between the filling and the solids and are too small for the ball, and drops
+/// loose bits of the filling. What was in `whole` before stays
+fn Solid.without_pockets(s: Solid, whole: Solid, radius: f64) -> Solid {
+    let (shell, count) = s.shells()
+    if count == 1 { return s.clone() }
+    let before: Set<(u64, u64, u64)> = Set.new()
+    for p in whole.points { before.insert(p.bits()) }
+    // how many triangles each surface has, how many of their corners were there before, and its volume
+    let sides: Vec<(u64, u64, f64)> = Vec.filled(count, (0, 0, 0.0))
+    let o = s.bounds().center()
+    for t in 0..s.triangle_count() {
+        let (n, old, volume) = sides[shell[t]]
+        let corners = s.triangle(t)
+        for p in corners { if before.contains(p.bits()) { old += 1 } }
+        let (a, b, c) = (corners[0].minus(o), corners[1].minus(o), corners[2].minus(o))
+        sides[shell[t]] = (n + 1, old, volume + a.dot(b.cross(c)) / 6.0)
+    }
+    let ball = 4.0 / 3.0 * std.f64.PI * radius * radius * radius
+    let stays = [v.abs() >= ball || if v < 0.0 { old == 3 * n } else { old > 0 } for (n, old, v) in sides]
+    let keep: Vec<bool> = [stays[k] for k in shell]
+    s.body_part(keep)
+}
+
+fn V3.bits(p: V3) -> (u64, u64, u64) { ((p.x + 0.0).to_bits(), (p.y + 0.0).to_bits(), (p.z + 0.0).to_bits()) }
+
 fn blend_filling(p: Solid, q: Solid, radius: f64, sampling: Sampling) -> Solid
 needs { std.tasks.Tasks } fails { ImplicitError } {
     // the ball touches both solids, so the filling is within two radii of each
@@ -63,8 +93,9 @@ needs { std.tasks.Tasks } fails { ImplicitError } {
     let (f, g) = (p.facets().weighed(), q.facets().weighed())
     let to_p = p.signed_on(f, grid, f.hits_along(grid, 0))
     let to_q = q.signed_on(g, grid, g.hits_along(grid, 0))
+    let nearest = grid.nearest_ball(to_p, to_q, radius, (2.0 * radius / grid.cell).ceil().to_u64())
     let whole = p.bounds().join(q.bounds())
-    let both = BlendFields { grid, to_p, to_q, lids: p.lids_with(q), whole, radius }
+    let both = BlendFields { grid, nearest, to_p, to_q, lids: p.lids_with(q), whole, radius }
     let values: Vec<f32> = Vec.filled(grid.samples(), 1.0f32)
     std.tasks.par_for_chunks_mut(mut values, grid.x, { r, mut out =>
         let (y, z) = (r % grid.y, r / grid.y)
@@ -75,8 +106,8 @@ needs { std.tasks.Tasks } fails { ImplicitError } {
     Field { grid, values, exact: INEXACT }.to_solid()?
 }
 
-/// The distances to both solids on one grid
-struct BlendFields { grid: VoxelGrid, to_p: Vec<f32>, to_q: Vec<f32>, lids: Vec<Lid>, whole: Bounds, radius: f64 }
+/// The distances to both solids on one grid, and the number of the nearest place where the ball fits
+struct BlendFields { grid: VoxelGrid, nearest: Vec<u32>, to_p: Vec<f32>, to_q: Vec<f32>, lids: Vec<Lid>, whole: Bounds, radius: f64 }
 
 /// A plane in which both solids have a face, looking the same way
 @derive(Copy) struct Lid { normal: V3, offset: f64 }
@@ -114,13 +145,7 @@ fn BlendFields.level(f: BlendFields, p: V3, a: f64, b: f64) -> f64 {
     let over_p = g.between(f.to_q, p.plus(from_p.times(f.radius - a))) - f.radius
     let over_q = g.between(f.to_p, p.plus(from_q.times(f.radius - b))) - f.radius
     let beyond = over_p.max(over_q)
-    let level = if beyond >= 0.0 { near } else {
-        match f.ball_near(p) {
-            .Some(c) => near.min((f.radius - p.minus(c).len()).max(beyond)),
-            // a gap between two facing surfaces that is too narrow for the ball fills up
-            .None => if from_p.dot(from_q) < FLUSH { near.min(beyond) } else { near }
-        }
-    }
+    let level = if beyond >= 0.0 { near } else { near.min(f.reached(p).max(beyond)) }
     // it dives below each surface where the ball leaves it, and gets its full size a little above
     let depth = (BLEND_DEPTH * g.cell - near.max(0.0) / 4.0).max(0.0) + beyond.max(0.0) / 4.0
     (level + depth).max(beyond - root).max(-near - root)
@@ -159,26 +184,39 @@ fn BlendFields.under_lid(f: BlendFields, p: V3, lid: Lid) -> V3 {
     if slope.abs() < LEAST_SLOPE { below } else { p.minus(along.times(drop / slope)) }
 }
 
-/// The center of the ball that touches both solids and is nearest to a place, or none if there is no such
-/// ball near it
-fn BlendFields.ball_near(f: BlendFields, p: V3) -> Option<V3> {
-    let c = p
-    for _ in 0..BLEND_STEPS {
-        let step = f.touch_from(c)
-        // the nearest center lies at a right angle to the seam
-        let slide = step.along.times(p.minus(c).minus(step.to_touch).dot(step.along))
-        if step.miss.max(slide.len()) < BLEND_MISS * f.grid.cell { return .Some(c) }
-        c = c.plus(f.shortened(step.to_touch.plus(slide)))
+/// How far a place lies inside of the nearest ball that fits, below zero where no ball reaches it. That is
+/// minus infinity where none fits near it, as in a narrow gap
+fn BlendFields.reached(f: BlendFields, p: V3) -> f64 {
+    let g = f.grid
+    let q = p.minus(g.first).times(1.0 / g.cell)
+    let (x, y, z) = (within_row(q.x, g.x), within_row(q.y, g.y), within_row(q.z, g.z))
+    let at = f.nearest[((z + 0.5).to_u64() * g.y + (y + 0.5).to_u64()) * g.x + (x + 0.5).to_u64()]
+    if at == NO_BALL { return -std.f64.INFINITY }
+    let (u, v, w) = (at.to_u64() % g.x, at.to_u64() / g.x % g.y, at.to_u64() / g.x / g.y)
+    // a larger ball that fits holds a ball of the right size at every place in it
+    let most = -std.f64.INFINITY
+    for k in (w - 1)..(w + 2) { for j in (v - 1)..(v + 2) { for i in (u - 1)..(u + 2) {
+        let n = (k * g.y + j) * g.x + i
+        let room = f.to_p[n].to_f64().min(f.to_q[n].to_f64())
+        if room >= f.radius { most = most.max(room - p.minus(g.place(i, j, k)).len()) }
+    } } }
+    match f.touching_near(p, g.place(u, v, w)) {
+        .Some(c) => most.max(f.radius - p.minus(c).len()),
+        .None => most
     }
-    // in an inner corner of one solid the ball cannot get that close, so it comes as near as it can
-    let Some(first) = f.settled(c) else { return .None }
-    c = first
+}
+
+/// The center of a ball that touches both solids, as near to `p` as it can get from `from`
+fn BlendFields.touching_near(f: BlendFields, p: V3, from: V3) -> Option<V3> {
+    let Some(c) = f.settled(from) else { return .None }
     let part = 1.0f64
     while part > 0.02 {
+        // the nearest center lies at a right angle to the seam, unless an inner corner is in the way
         let along = f.touch_from(c).along
-        let back = along.times(part * p.minus(c).dot(along))
-        match f.settled(c.plus(f.shortened(back))) {
-            .Some(d) if p.minus(d).len() < p.minus(c).len() - BLEND_MISS * f.grid.cell => { c = d }
+        let back = p.minus(c).dot(along)
+        if back.abs() < BLEND_MISS * f.grid.cell { break }
+        match f.settled(c.plus(f.shortened(along.times(part * back)))) {
+            .Some(d) if p.minus(d).len() < p.minus(c).len() - 0.1 * BLEND_MISS * f.grid.cell => { c = d }
             _ => { part /= 2.0 }
         }
     }
@@ -216,6 +254,48 @@ fn BlendFields.touch_from(f: BlendFields, c: V3) -> BlendStep {
 /// A step of at most one radius. The surfaces curve away, so a longer one would lead far off
 fn BlendFields.shortened(f: BlendFields, step: V3) -> V3 {
     if step.len() > f.radius { step.times(f.radius / step.len()) } else { step }
+}
+
+/// The number of the nearest place where a ball of `radius` fits for every place, or `NO_BALL` where none is
+/// within `most` cells along each direction. The rim of the grid does not count
+fn VoxelGrid.nearest_ball(g: VoxelGrid, to_p: [f32], to_q: [f32], radius: f64, most: u64) -> Vec<u32>
+needs { std.tasks.Tasks } {
+    // the squared distance to the nearest one so far, and its number
+    let found: Vec<(u32, u32)> = Vec.filled(g.samples(), (NO_BALL, NO_BALL))
+    std.tasks.par_for_chunks_mut(mut found, g.x, { r, mut out =>
+        let (y, z) = (r % g.y, r / g.y)
+        if y > 0 && z > 0 && y + 1 < g.y && z + 1 < g.z {
+            for x in 1..(g.x - 1) {
+                let i = r * g.x + x
+                if to_p[i].min(to_q[i]).to_f64() >= radius { out[x] = (0, i.to_u32()) }
+            }
+        }
+    })
+    // squared distances add up from one part for each direction
+    for (step, size) in [(1u64, g.x), (g.x, g.y), (g.x * g.y, g.z)] {
+        let next: Vec<(u32, u32)> = Vec.filled(g.samples(), (NO_BALL, NO_BALL))
+        std.tasks.par_for_chunks_mut(mut next, g.x, { r, mut out =>
+            for x in 0..g.x {
+                let i = r * g.x + x
+                let place = i / step % size
+                let best = found[i]
+                let k: u64 = 1
+                while k <= most && k * k < best.0.to_u64() {
+                    let far = (k * k).to_u32()
+                    if place >= k && found[i - k * step].0 != NO_BALL && found[i - k * step].0 + far < best.0 {
+                        best = (found[i - k * step].0 + far, found[i - k * step].1)
+                    }
+                    if place + k < size && found[i + k * step].0 != NO_BALL && found[i + k * step].0 + far < best.0 {
+                        best = (found[i + k * step].0 + far, found[i + k * step].1)
+                    }
+                    k += 1
+                }
+                out[x] = best
+            }
+        })
+        found = move next
+    }
+    [f.1 for f in found]
 }
 
 /// The value between the samples around a place, and the direction in which it grows fastest
