@@ -148,6 +148,15 @@ wait $second || { cat "$work/second"; fail "the second of two starts"; }
 [ -x build/first ] && [ -x build/second ] && grep -q '"first"' workspace.blood && grep -q '"second"' workspace.blood || fail "two starts at the same time"
 cd "$work/designs"
 
+# two plates at the same time, and a design with the name of a command
+passes ./bloodcad.sh new ready
+sed -i '/^test /,$d' ready/main.blood
+passes ./bloodcad.sh check ready
+passes ./bloodcad.sh ready ready --no-slicer
+./bloodcad.sh calibrate rod=4.99 > "$work/other" 2>&1 &
+other=$!
+passes ./bloodcad.sh calibrate rod=4.97
+wait $other || { cat "$work/other"; fail "a calibration beside another one"; }
 passes ./bloodcad.sh calibrate rod=4.98
 [ -s out/calibration/calibration.3mf ] || fail "no calibration plate"
 # to another commit and back, and not over somebody's changes
