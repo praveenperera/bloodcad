@@ -277,6 +277,7 @@ A refused step or a failed check writes no file. Do not work around it by droppi
 | `Mismatch`, `Folded` | The sections of a loft differ in their number of edges, or are out of order. `loft_shaped` joins outlines with different edges |
 | `EdgeTooLarge` | The bevel of `extrude_beveled` does not fit the height |
 | `FeatureError.Unclear` | Several edges or faces meet at the point that you gave. Take a point in the middle of the one you mean |
+| `DrawingError.Unclear` | Edges of a drawing lie almost on each other. Move or resize one by 0.01 mm or more |
 | `FeatureError.TooLarge` | The rounding, chamfer or wall does not fit on the faces around it, or the part is thin there. Make it smaller |
 | `FeatureError.BadEdge` | These edges cannot be worked on together. Do the inner edges first, use one radius per corner, and see [features.md](features.md#edges) |
 | `JointError.TooSmall`, `JointError.TooLarge` | The message names the size of the joint, and the least or most that works |
@@ -348,7 +349,8 @@ blood build clip.main --dev -o build/clip
 `view.main` and `check.main` build from this folder too, with the same commands as above. For `measure.main`, first add
 `"bloodcad/examples/measure"` to `workspace.blood`.
 
-An error in one package stops the builds of all others in the workspace. So finish a part, or take it out of
+An error in one package stops the builds of all others in the workspace. So does a package without a source file, with
+the message `matched no files`. So finish a part, or take it out of
 `workspace.blood`, before you build the next one.
 
 ## Known limits

@@ -50,7 +50,7 @@ fn frame() -> cad.Solid fails { cad.ShapeError, cad.DrawingError } {
 - `join`, `cut` and `common` combine drawings, and `join_all` and `cut_all` take
   many at once. Lines, arcs and Beziers stay what they are
 - `offset` moves all edges outward, or inward when negative. Parts join, split
-  and vanish as they should. `CornerJoin` picks round, beveled or sharp corners
+  and vanish as they should. `CornerJoin` picks `.Round`, `.Bevel` or, for sharp ones, `.Miter`
 - `fillet` and `chamfer` cut every corner that has one, and `cut_corners_where`
   only the ones that you pick
 - `moved` takes an `Affine2`: `shift`, `turn_about`, `scale`, `mirror` or

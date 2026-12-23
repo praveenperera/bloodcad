@@ -258,6 +258,9 @@ shape does not. `build` itself has no access to files.
 | `d.text(name, .{ default, max_len, about })` | `str`, one line | `Workshop`, `"two words"` |
 | `d.choice(name, .{ default, among, about })` | a value of your own enum | a name from the list |
 
+The name of a dimension has lowercase letters, digits and single dashes, and starts with a letter, such as `lip-height`.
+Underscores are refused.
+
 A text has no blanks around it and at least one character, or none with `may_be_empty: true`. Characters that nobody can
 see are refused. When the font of the model lacks a character, the refusal names it.
 
