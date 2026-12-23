@@ -87,6 +87,10 @@ fn StepBook.tree(b: StepBook) -> StepTree fails { cad.ImportError } {
         // mostly the part comes first and the assembly second, but some programs do it the other way round
         let turned = part_of.lookup(high) == .Some(part) && part_of.lookup(low) != .Some(part)
         let place: Option<cad.Placement> = .None
+        if way.word == "CARTESIAN_TRANSFORMATION_OPERATOR_3D" {
+            let there = b.operator(way, groups[high].scale)?
+            place = if turned && there is .Some(p) { .Some(p.inverse()) } else { there }
+        }
         if way.word == "ITEM_DEFINED_TRANSFORMATION" {
             let (from, to) = (b.ref(way, 2)?, b.ref(way, 3)?)
             let (m, n) = (b.placement(from, groups[low].scale)?, b.placement(to, groups[high].scale)?)
@@ -105,9 +109,12 @@ fn StepBook.tree(b: StepBook) -> StepTree fails { cad.ImportError } {
             let inner = step_root(same, number.lookup(b.ref(source, 1)?) ?? fail .Missing(b.line(source.at)))
             if inner == g { fail .Cycle }
             let (from, to) = (b.ref(source, 0)?, b.ref(e, 2)?)
-            let place: Option<cad.Placement> = if b.word(to) != "AXIS2_PLACEMENT_3D" || b.word(from) != "AXIS2_PLACEMENT_3D" { .None } else {
-                .Some(b.placement(from, groups[inner].scale)?.inverse().then(b.placement(to, groups[g].scale)?))
+            let there: Option<cad.Placement> = match b.word(to) {
+                "AXIS2_PLACEMENT_3D" => .Some(b.placement(to, groups[g].scale)?)
+                "CARTESIAN_TRANSFORMATION_OPERATOR_3D" => b.operator(b.only(to)?, groups[g].scale)?
+                _ => .None
             }
+            let place: Option<cad.Placement> = if there is .Some(p) && b.word(from) == "AXIS2_PLACEMENT_3D" { .Some(b.placement(from, groups[inner].scale)?.inverse().then(p)) } else { .None }
             groups[g].below.push(StepBelow { group: inner, name: e.told(0), place })
             groups[inner].is_below = true
         }
@@ -250,6 +257,22 @@ fn StepBook.part_name(b: StepBook, definition: u64) -> str fails { cad.ImportErr
     if name.is_empty() { name = product.told(0) }
     // what a well known writer puts there when nobody named the part
     if name.starts_with("Open CASCADE STEP translator") { "" } else { name }
+}
+
+/// The move of a transformation operator, or `None` when it stretches or mirrors
+fn StepBook.operator(b: StepBook, e: StepEntity, scale: f64) -> Option<cad.Placement> fails { cad.ImportError } {
+    // some programs write more texts in front, so the places count from the end: two axes, the origin, the scale, and the third axis
+    let n = e.values.len()
+    if n < 6 { fail .BadSyntax(b.line(e.at)) }
+    let at = b.point(b.ref(e, n - 3)?, scale)?
+    let size = if e.values[n - 2] is .Nothing { 1.0 } else { b.real(e, n - 2)? }
+    let z = b.way(e, n - 1, cad.v3(0.0, 0.0, 1.0))?
+    let x = b.way(e, n - 5, cad.v3(1.0, 0.0, 0.0))?
+    let x = x.minus(z.times(x.dot(z)))
+    let y = z.cross(x)
+    if x.len() < 1e-9 || (size - 1.0).abs() > 1e-9 || b.way(e, n - 4, y)?.dot(y) <= 0.0 { return .None }
+    let map = cad.Affine.from_columns(x.unit(), y.unit(), z, at) catch { e => fail .Shape(e) }
+    (try cad.Placement.new(map)).ok()
 }
 
 /// Where an axis placement is, in millimeters

@@ -111,6 +111,24 @@ test "bodies come by size, copies together, and what is missing first" {
     assert heads[1].contains("It is there 3 times, with its middle at ")
 }
 
+test "plates that differ in where their hole is are no copies" {
+    let plate = cad.box(40.0, 30.0, 5.0)?
+    let a = cad.drill(plate, .{ at: cad.v3(10.0, 10.0, 5.0), radius: 2.0 })?
+    let b = cad.drill(plate, .{ at: cad.v3(30.0, 20.0, 5.0), radius: 2.0 })?.moved(cad.Affine.shift(cad.v3(60.0, 0.0, 0.0)))?
+    let same = a.moved(cad.Affine.shift(cad.v3(0.0, 60.0, 0.0)))?
+    let lines = listed([body("left", a), body("right", b), body("left (2)", same)])
+    assert lines.any({ l => l.starts_with("2 bodies alike, 1 \"left\", 3 \"left (2)\"") }) && lines.any({ l => l.starts_with("body 2 \"right\"") })
+    assert has(lines, "  hole 4 wide and 5 deep, through, along z, from (10, 10, 0) to (10, 10, 5)")
+    assert has(lines, "  hole 4 wide and 5 deep, through, along z, from (90, 20, 0) to (90, 20, 5)")
+}
+
+test "a body without any edges is not counted into the whole in silence" {
+    let lost = files.StepRead { name: "wing", places: [cad.Placement.still()], shape: .Missing(.Damaged(.Cycle)), off: 0.0, span: .None }
+    let lines = listed([body("block", cad.box(30.0, 30.0, 30.0)?), lost])
+    assert lines[1] == "whole: 30 x 30 x 30, from (0, 0, 0) to (30, 30, 30), WITHOUT 1 body whose edges could not be read either"
+    assert lines[2].starts_with("NOT READ: body 2 \"wing\", because its records are damaged: ") && lines[2].ends_with("ImportError.Cycle")
+}
+
 test "a long answer ends in time and says how to get the rest" {
     // bodies of different sizes, so that none are alike, and more that cannot be read than have a line
     let bodies: Vec<files.StepRead> = []

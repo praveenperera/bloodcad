@@ -11,6 +11,7 @@ struct Shown {
     boxes: Vec<cad.Bounds>
     solid: cad.Solid
     volume: f64
+    marks: Vec<FaceMark>
 }
 
 /// One line of the answer. The lines with the smallest `rank` come in while there is room, in the order that they have here
@@ -72,21 +73,22 @@ fn Shown.weight(s: Shown) -> f64 { room_of(s.boxes[0]) }
 fn Lost.room(l: Lost) -> f64 { if l.box is .Some(b) { room_of(b) } else { 0.0 } }
 fn room_of(b: cad.Bounds) -> f64 { (b.size().x + 0.1) * (b.size().y + 0.1) * (b.size().z + 0.1) }
 
-/// Adds a body, or counts it to one that has the same size, volume and area
+/// Adds a body, or counts it to one that has the same faces at the same places
 fn Sorted.take(mut s: Sorted, number: u64, name: str, copies: [cad.Solid], volume: f64) {
     let boxes = [true_box(c) for c in copies]
     let area = copies[0].area()
+    let marks = marks_of(copies[0], boxes[0].low)
     for i in 0..s.shown.len() {
         let o = s.shown[i].boxes[0].size()
         let is_alike = o.minus(boxes[0].size()).len() < SAME && (s.shown[i].volume - volume).abs() < 1e-5 * volume && (s.shown[i].solid.area() - area).abs() < 1e-5 * area
-        if is_alike {
+        if is_alike && are_same(s.shown[i].marks, marks) {
             s.shown[i].numbers.push(number)
             s.shown[i].names.push(tidy(name))
             s.shown[i].boxes.append_move(boxes)
             return
         }
     }
-    s.shown.push(Shown { numbers: [number], names: [tidy(name)], boxes, solid: copies[0].clone(), volume })
+    s.shown.push(Shown { numbers: [number], names: [tidy(name)], boxes, solid: copies[0].clone(), volume, marks })
 }
 
 /// The answer about a file. `file` is its name, and `only` the number of one body
@@ -100,7 +102,10 @@ fn listing(m: files.StepModel, file: str, only: Option<u64>) -> str {
         "$file: ${counted(m.bodies.len(), "body", "bodies")}, of which ${s.missing.len()} COULD NOT BE READ"
     }
     lines.push(Line { rank: 0.0, text: "$head. Lengths in mm, places as (x, y, z)" })
-    if whole is .Some(b) { if only is .None && s.shown.len() + s.missing.len() > 1 { lines.push(Line { rank: 0.0, text: "whole: ${box_words(b)}${if s.missing.is_empty() { "" } else { ", with the edges of what could not be read" }}" }) } }
+    let unknown: u64 = 0
+    for l in s.missing { if l.box is .None { unknown += 1 } }
+    let rest = if s.missing.is_empty() { "" } else if unknown == 0 { ", with the edges of what could not be read" } else { ", WITHOUT ${counted(unknown, "body", "bodies")} whose edges could not be read either" }
+    if whole is .Some(b) { if only is .None && s.shown.len() + s.missing.len() > 1 { lines.push(Line { rank: 0.0, text: "whole: ${box_words(b)}$rest" }) } }
     s.lost_lines(mut lines)
     for i in 0..s.shown.len() { s.shown[i].lines(i, only is .Some(_), mut lines) }
     fitted(move lines, only is .Some(_))

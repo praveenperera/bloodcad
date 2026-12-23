@@ -30,11 +30,12 @@ fn StepSample.face(mut s: StepSample, surface: u64, outlines: [str]) -> u64 {
 }
 fn StepSample.along(mut s: StepSample, edge: u64, forward: bool) -> str { "#${s.add("ORIENTED_EDGE('',*,*,#$edge,.${if forward { "T" } else { "F" }}.)")}" }
 
-/// A round bar that stands on z = 0. `side` can be another surface than its cylinder
-fn StepSample.bar(mut s: StepSample, name: str, radius: f64, height: f64, side: str = "") -> u64 {
-    let (low, high) = (s.corner(radius, 0.0, 0.0), s.corner(radius, 0.0, height))
+/// A round bar that stands on z = 0. `side` can be another surface than its cylinder, and `top` another radius at its end
+fn StepSample.bar(mut s: StepSample, name: str, radius: f64, height: f64, side: str = "", top: Option<f64> = .None) -> u64 {
+    let end = top ?? radius
+    let (low, high) = (s.corner(radius, 0.0, 0.0), s.corner(end, 0.0, height))
     let (floor, roof) = (s.frame((0.0, 0.0, 0.0)), s.frame((0.0, 0.0, height)))
-    let (c, d) = (s.add("CIRCLE('',#$floor,${radius}E0)"), s.add("CIRCLE('',#$roof,${radius}E0)"))
+    let (c, d) = (s.add("CIRCLE('',#$floor,${radius}E0)"), s.add("CIRCLE('',#$roof,${end}E0)"))
     let (under, over) = (s.add("EDGE_CURVE('',#$low,#$low,#$c,.T.)"), s.add("EDGE_CURVE('',#$high,#$high,#$d,.T.)"))
     let foot = s.point(radius, 0.0, 0.0)
     let up = s.add("DIRECTION('',(0.,0.,1.))")
@@ -251,6 +252,63 @@ test "a part inside of itself is refused" {
     let _ = s.add("MAPPED_ITEM('',#$map,#$home)")
     let _ = s.add("REPRESENTATION_MAP(#$home,#${next + 3})")
     assert (try s.read()).err() == .Some(cad.ImportError.Cycle)
+}
+
+test "a cone may open against its axis" {
+    for (low, high, angle) in [(10.0f64, 5.0f64, "-0.7853981633974483"), (5.0, 10.0, "0.7853981633974483")] {
+        let s = StepSample.new()
+        // its axis is the first record that the bar adds after its corners
+        let b = s.bar("plug", low, 5.0, "CONICAL_SURFACE('',#8,${low}E0,$angle)", .Some(high))
+        assert s.lines[7].starts_with("#8=AXIS2_PLACEMENT_3D")
+        let c = s.context()
+        let _ = s.part("Plug", "#$b", c)
+        let solid = s.read()?.body("Plug")?.solid()?
+        assert is_close(solid.volume(), 916.297857, 0.5)
+        let cones = [d for i in 0u64..3 if solid.surface(cad.FaceNumber { index: i }) is .Some(.Cone { degrees: d, hollow: false, .. })]
+        assert cones.len() == 1 && is_close(cones[0], 45.0, 1e-9)
+    }
+}
+
+test "a map may move a body with an operator, but not stretch or mirror it" {
+    for (y, size, is_rigid) in [("0.,0.,1.", "1.", true), ("0.,0.,1.", "2.", false), ("0.,0.,-1.", "1.", false)] {
+        let s = StepSample.new()
+        let b = s.bar("bar", 1.0, 2.0)
+        let c = s.context()
+        let home = s.frame((0.0, 0.0, 0.0))
+        let shape = s.add("SHAPE_REPRESENTATION('',(#$b,#$home),#$c)")
+        let map = s.add("REPRESENTATION_MAP(#$home,#$shape)")
+        let at = s.point(50.0, 0.0, 0.0)
+        // x stays, y goes up, so z goes to -y
+        let (p, q, r) = (s.add("DIRECTION('',(1.,0.,0.))"), s.add("DIRECTION('',($y))"), s.add("DIRECTION('',(0.,-1.,0.))"))
+        let to = s.add("CARTESIAN_TRANSFORMATION_OPERATOR_3D('',#$p,#$q,#$at,$size,#$r)")
+        let used = s.add("MAPPED_ITEM('',#$map,#$to)")
+        let _ = s.part("Stack", "#$used", c, "SHAPE_REPRESENTATION")
+        let one = s.read()?.bodies[0].clone()
+        if is_rigid {
+            let box = one.placed()?[0].bounds()
+            assert is_close(box.low.x, 49.0, 0.01) && is_close(box.low.y, -2.0, 1e-9) && is_close(box.high.y, 0.0, 1e-9)
+        } else { assert one.shape is .Missing(.BadPlace) }
+    }
+}
+
+test "a shell inside of itself and a line without its fields are damage of one body" {
+    let s = StepSample.new()
+    let (a, b) = (s.bar("one", 1.0, 2.0), s.bar("two", 3.0, 2.0))
+    let c = s.context()
+    let _ = s.part("One", "#$a", c)
+    let _ = s.part("Two", "#$b", c)
+    let text = s.text()
+    // the record of the shell is the one before the body
+    let shell = text.find("CLOSED_SHELL(") ?? 0
+    let cut = text[shell..].find(";") ?? 0
+    let id = a - 1
+    let looped = "${text[..shell]}ORIENTED_CLOSED_SHELL('',*,#$id,.T.)${text[shell + cut..]}"
+    let m = read_step(std.bytes.of_str(looped))?
+    assert m.bodies.len() == 2 && m.bodies[0].shape is .Missing(.Damaged(.Cycle)) && m.bodies[1].shape is .Solid(_)
+    let line = text.find("LINE(") ?? 0
+    let end = text[line..].find(";") ?? 0
+    let m = read_step(std.bytes.of_str("${text[..line]}LINE()${text[line + end..]}"))?
+    assert m.bodies.len() == 2 && m.bodies[0].shape is .Missing(.Damaged(_)) && m.bodies[1].shape is .Solid(_)
 }
 
 test "damage inside of one body leaves the others" {

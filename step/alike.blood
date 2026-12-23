@@ -1,0 +1,49 @@
+namespace step
+
+/// What a face is and where, counted from the low corner of its body
+struct FaceMark { kind: u64, radius: f64, box: cad.Bounds, area: f64 }
+
+/// The faces of a solid by their place along x
+fn marks_of(s: cad.Solid, corner: cad.V3) -> Vec<FaceMark> {
+    let (areas, boxes) = face_sizes(s)
+    let out: Vec<FaceMark> = []
+    for f in 0..areas.len() {
+        let .Some(b) = boxes[f] else { continue }
+        let (kind, radius): (u64, f64) = match s.surface(cad.FaceNumber { index: f }) {
+            .Some(.Flat { .. }) => (1, 0.0)
+            .Some(.Cylinder { radius, hollow, .. }) => (if hollow { 2 } else { 3 }, radius)
+            .Some(.Cone { degrees, hollow, .. }) => (if hollow { 4 } else { 5 }, degrees)
+            .Some(.Sphere { radius, hollow, .. }) => (if hollow { 6 } else { 7 }, radius)
+            .Some(.Torus { tube_radius, hollow, .. }) => (if hollow { 8 } else { 9 }, tube_radius)
+            _ => (0, 0.0)
+        }
+        out.push(FaceMark { kind, radius, box: cad.Bounds { low: b.low.minus(corner), high: b.high.minus(corner) }, area: areas[f] })
+    }
+    out.sort_by { a, b => if a.box.low.x < b.box.low.x { std.Ordering.Less } else if a.box.low.x > b.box.low.x { std.Ordering.Greater } else { std.Ordering.Equal } }
+    out
+}
+
+/// Whether two faces are the same, as far as facets that start elsewhere on a circle can tell
+fn FaceMark.is_like(a: FaceMark, b: FaceMark) -> bool {
+    a.kind == b.kind && (a.radius - b.radius).abs() < SAME && a.box.low.distance_to(b.box.low) < 2.0 * FACET && a.box.high.distance_to(b.box.high) < 2.0 * FACET
+        && (a.area - b.area).abs() <= 0.01 * a.area + SAME
+}
+
+/// Whether each face of one body has its own like it in the other one. Equal sizes and volumes do not tell where a hole is
+fn are_same(a: [FaceMark], b: [FaceMark]) -> bool {
+    if a.len() != b.len() { return false }
+    let used: Vec<bool> = Vec.filled(b.len(), false)
+    let first = 0u64
+    for f in a {
+        while first < b.len() && b[first].box.low.x < f.box.low.x - 2.0 * FACET { first += 1 }
+        let found: Option<u64> = .None
+        let i = first
+        while found is .None && i < b.len() && b[i].box.low.x <= f.box.low.x + 2.0 * FACET {
+            if !used[i] && f.is_like(b[i]) { found = .Some(i) }
+            i += 1
+        }
+        let .Some(k) = found else { return false }
+        used[k] = true
+    }
+    true
+}

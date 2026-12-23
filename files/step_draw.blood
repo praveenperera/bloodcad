@@ -42,20 +42,21 @@ fn StepDrawing.fault(d: StepDrawing) -> Option<StepFault> {
 fn StepBook.draw(b: StepBook, id: u64, mut d: StepDrawing) fails { cad.ImportError } {
     let e = b.only(id)?
     match e.word {
-        "MANIFOLD_SOLID_BREP" | "FACETED_BREP" => b.shell(b.ref(e, 1)?, false, mut d)?
+        "MANIFOLD_SOLID_BREP" | "FACETED_BREP" => b.shell(b.ref(e, 1)?, false, 0, mut d)?
         "BREP_WITH_VOIDS" => {
-            b.shell(b.ref(e, 1)?, false, mut d)?
-            for v in b.refs(e, 2)? { b.shell(v, false, mut d)? }
+            b.shell(b.ref(e, 1)?, false, 0, mut d)?
+            for v in b.refs(e, 2)? { b.shell(v, false, 0, mut d)? }
         }
-        _ => b.shell(id, false, mut d)?
+        _ => b.shell(id, false, 0, mut d)?
     }
 }
 
 /// `flip` turns the whole shell inside out
-fn StepBook.shell(b: StepBook, id: u64, flip: bool, mut d: StepDrawing) fails { cad.ImportError } {
+fn StepBook.shell(b: StepBook, id: u64, flip: bool, depth: u64, mut d: StepDrawing) fails { cad.ImportError } {
+    if depth > 8 { fail .Cycle }
     let e = b.only(id)?
     if e.word == "ORIENTED_CLOSED_SHELL" {
-        b.shell(b.ref(e, 2)?, flip == b.truth(e, 3)?, mut d)?
+        b.shell(b.ref(e, 2)?, flip == b.truth(e, 3)?, depth + 1, mut d)?
         return
     }
     if e.word != "CLOSED_SHELL" { fail .BadSyntax(b.line(e.at)) }
@@ -171,7 +172,13 @@ fn StepBook.curve(b: StepBook, id: u64, d: StepDrawing, depth: u64) -> StepKnown
     if words.len() > 1 { return b.spline(words, d)? }
     let e = b.only(id)?
     match e.word {
-        "LINE" => .Known(.Line)
+        "LINE" => {
+            // the corners tell where it runs, but a damaged record is a damaged body
+            let (_, along) = (b.point(b.ref(e, 1)?, d.scale)?, b.only(b.ref(e, 2)?)?)
+            if along.word != "VECTOR" { fail .BadSyntax(b.line(along.at)) }
+            let _ = b.way(along, 1, cad.v3(0.0, 0.0, 1.0))?
+            .Known(.Line)
+        }
         "CIRCLE" => {
             let (f, r) = (b.frame(b.ref(e, 1)?, d.scale)?, b.size(e, 2, d)?)
             .Known(.Ellipse { center: f.at, x: f.x.times(r), y: f.y.times(r) })
@@ -210,10 +217,11 @@ fn StepBook.spline(b: StepBook, words: [StepEntity], d: StepDrawing) -> StepKnow
 }
 
 fn StepBook.knotted(b: StepBook, degree: u64, points: [u64], times: [f64], knots: [f64], move weights: Vec<f64>, d: StepDrawing, at: u64) -> StepKnown<cad.EdgeCurve> fails { cad.ImportError } {
+    if times.len() != knots.len() { fail .BadSyntax(b.line(at)) }
     let controls: Vec<cad.V3> = []
     for p in points { controls.push(b.point(p, d.scale)?) }
     let all: Vec<f64> = []
-    for i in 0..std.num.min(times.len(), knots.len()) {
+    for i in 0..knots.len() {
         if !(times[i] >= 1.0 && times[i] <= 100.0) { fail .BadNumber(b.line(at)) }
         for _ in 0..times[i].to_u64() { all.push(knots[i]) }
     }
@@ -242,9 +250,11 @@ fn StepBook.surface(b: StepBook, id: u64, outward: bool, d: StepDrawing) -> Step
         "TOROIDAL_SURFACE" => .Torus { axis, ring_radius: b.size(e, 2, d)?, tube_radius: b.size(e, 3, d)?, hollow }
         _ => {
             let (radius, degrees) = (b.real(e, 2)? * d.scale, b.real(e, 3)? * d.angle)
-            if !(radius >= 0.0 && degrees > 1e-9 && degrees < 90.0) { fail .BadNumber(b.line(e.at)) }
+            if !(radius >= 0.0 && degrees.abs() > 1e-9 && degrees.abs() < 90.0) { fail .BadNumber(b.line(e.at)) }
             let (sin, cos) = cad.sin_cos_degrees(degrees)
-            .Cone { axis: cad.Axis { through: f.at.minus(f.z.times(radius * cos / sin)), direction: z }, degrees, hollow }
+            // with an angle below zero it gets narrower along its axis, so it opens the other way
+            let direction = if degrees > 0.0 { z } else { z.reversed() }
+            .Cone { axis: cad.Axis { through: f.at.minus(f.z.times(radius * cos / sin)), direction }, degrees: degrees.abs(), hollow }
         }
     })
 }
@@ -263,14 +273,15 @@ fn StepBook.count(b: StepBook, e: StepEntity, i: u64) -> u64 fails { cad.ImportE
 }
 
 fn StepBook.point(b: StepBook, id: u64, scale: f64) -> cad.V3 fails { cad.ImportError } {
-    let p = b.triple(id)?.times(scale)
+    let p = b.triple(id, "CARTESIAN_POINT")?.times(scale)
     if !p.in_reach() { fail .Shape(.OutOfReach) }
     p
 }
 
 /// The three numbers of a point or a direction
-fn StepBook.triple(b: StepBook, id: u64) -> cad.V3 fails { cad.ImportError } {
+fn StepBook.triple(b: StepBook, id: u64, word: str) -> cad.V3 fails { cad.ImportError } {
     let e = b.only(id)?
+    if e.word != word { fail .BadSyntax(b.line(e.at)) }
     let x = b.reals(e, 1)?
     if x.len() != 3 { fail .BadSyntax(b.line(e.at)) }
     cad.v3(x[0], x[1], x[2])
@@ -296,7 +307,7 @@ fn StepBook.frame(b: StepBook, id: u64, scale: f64) -> StepFrame fails { cad.Imp
 /// A direction of length one, or `other` where the file has none
 fn StepBook.way(b: StepBook, e: StepEntity, i: u64, other: cad.V3) -> cad.V3 fails { cad.ImportError } {
     if i >= e.values.len() || e.values[i] is .Nothing { return other }
-    let v = b.triple(b.ref(e, i)?)?
+    let v = b.triple(b.ref(e, i)?, "DIRECTION")?
     if !(v.len() > 1e-12) { fail .BadSyntax(b.line(e.at)) }
     v.unit()
 }

@@ -136,16 +136,7 @@ fn flats_on(s: cad.Solid, r: Round) -> str {
 
 /// Lines about the largest flat faces, where things are screwed on
 fn flat_features(s: cad.Solid) -> Vec<Feature> {
-    let areas: Vec<f64> = Vec.filled(s.face_count(), 0.0)
-    let boxes: Vec<Option<cad.Bounds>> = Vec.filled(s.face_count(), Option<cad.Bounds>.None)
-    let (points, corners, numbers) = (s.points(), s.corners(), s.face_numbers())
-    for t in 0..numbers.len() {
-        let (a, b, c) = (points[corners[3 * t]], points[corners[3 * t + 1]], points[corners[3 * t + 2]])
-        let f = numbers[t].index
-        areas[f] += b.minus(a).cross(c.minus(a)).len() / 2.0
-        let own = cad.Bounds { low: a, high: a }.join(cad.Bounds { low: b, high: b }).join(cad.Bounds { low: c, high: c })
-        boxes[f] = .Some(if boxes[f] is .Some(o) { o.join(own) } else { own })
-    }
+    let (areas, boxes) = face_sizes(s)
     let rims = rims_of(round_faces(s))
     let out: Vec<Feature> = []
     for f in 0..areas.len() {
@@ -157,4 +148,19 @@ fn flat_features(s: cad.Solid) -> Vec<Feature> {
         out.push(Feature { text: "flat face toward ${way(v)}, about ${about(areas[f])} mm2, from ${place(b.low)} to ${place(b.high)}", worth: areas[f] })
     }
     out
+}
+
+/// The area and the box of each face. A number that another face took over has none
+fn face_sizes(s: cad.Solid) -> (Vec<f64>, Vec<Option<cad.Bounds>>) {
+    let areas: Vec<f64> = Vec.filled(s.face_count(), 0.0)
+    let boxes: Vec<Option<cad.Bounds>> = Vec.filled(s.face_count(), Option<cad.Bounds>.None)
+    let (points, corners, numbers) = (s.points(), s.corners(), s.face_numbers())
+    for t in 0..numbers.len() {
+        let (a, b, c) = (points[corners[3 * t]], points[corners[3 * t + 1]], points[corners[3 * t + 2]])
+        let f = numbers[t].index
+        areas[f] += b.minus(a).cross(c.minus(a)).len() / 2.0
+        let own = cad.Bounds { low: a, high: a }.join(cad.Bounds { low: b, high: b }).join(cad.Bounds { low: c, high: c })
+        boxes[f] = .Some(if boxes[f] is .Some(o) { o.join(own) } else { own })
+    }
+    (areas, boxes)
 }
