@@ -48,11 +48,23 @@ export function scoreOf(target: Target, report: Report): Scored {
   return { ...about, is: "wrong", held, joined: report.joined, failed };
 }
 
+/** The files that decide a score: those that this one imports, directly or not, those that write the requests, and what comes with them */
+export function decisive(): string[] {
+  const here = new URL(".", import.meta.url), found = new Set<string>(), left = ["score.ts", "check.ts", "request.ts"].map((name) => new URL(name, here).href);
+  for (let file = left.pop(); file; file = left.pop()) {
+    if (found.has(file)) continue;
+    found.add(file);
+    // a type changes no score, and the reference models are only known by theirs
+    for (const [, path] of readFileSync(new URL(file), "utf8").matchAll(/^import (?!type\b).* from "(\.[^"]+)";$/gm)) left.push(new URL(path, file).href);
+  }
+  for (const name of readdirSync(new URL("given/", here))) found.add(new URL(`given/${name}`, here).href);
+  return [...found].map((file) => file.slice(new URL("../", here).href.length)).sort();
+}
+
 /** Changes with the requests, the facts and the way they are measured. Only scores of the same version compare */
 export function versionOf(): string {
-  const folder = new URL(".", import.meta.url), hash = createHash("sha256");
-  const own = ["check.ts", "facts.ts", "gap.ts", "mesh.ts", "request.ts", "say.ts", "score.ts", "vec.ts", "../threemf.ts"];
-  for (const name of [...own, ...readdirSync(new URL("targets/", folder)).sort().map((f) => `targets/${f}`), ...readdirSync(new URL("given/", folder)).sort().map((f) => `given/${f}`)]) hash.update(name).update("\0").update(readFileSync(new URL(name, folder))).update("\0");
+  const hash = createHash("sha256");
+  for (const file of decisive()) hash.update(file).update("\0").update(readFileSync(new URL(`../${file}`, import.meta.url))).update("\0");
   return hash.digest("hex").slice(0, 12);
 }
 

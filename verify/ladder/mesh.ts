@@ -1,5 +1,6 @@
 // reads triangle meshes and measures them, with nothing but the triangles to go by
 import { readFileSync, writeFileSync } from "node:fs";
+import { basename } from "node:path";
 import { apply, parse3mf } from "../threemf.ts";
 import { add, cross, dot, length, place, scale, sub, unit, type Move, type Vec } from "./vec.ts";
 
@@ -12,11 +13,18 @@ const MOST_TRIANGLES = 3_000_000;
 /** Reads a binary or text STL file, or a 3MF file with all that it puts on the bed as one mesh */
 export function readMesh(path: string): Triangles {
   const data = readFileSync(path);
-  return isZip(data) ? merged([...objectsOf(data, path).values()].flat()) : stlOf(data, path);
+  return isZip(data) ? merged(objectsOf(data, path).map((o) => o.triangles)) : stlOf(data, path);
 }
 
-/** Reads a 3MF file. Each thing on the bed goes under the name of its object, and those without a name under "" */
-export const read3mf = (path: string): Map<string, Triangles> => new Map([...objectsOf(readFileSync(path), path)].map(([name, meshes]) => [name, merged(meshes)]));
+/** Reads the pieces with these names from a 3MF file. A piece is an object or a group, and its inner names do not matter */
+export function read3mf(path: string, pieces: string[]): Map<string, Triangles> {
+  const objects = objectsOf(readFileSync(path), path), found = Map.groupBy(objects, (o) => o.names.findLast((name) => pieces.includes(name)));
+  return new Map(pieces.map((piece) => {
+    const own = found.get(piece);
+    if (!own) throw new Error(`${basename(path)} has no object "${piece}", only ${[...new Set(objects.map((o) => o.names.map((name) => `"${name}"`).join(" with ") || "one without a name"))].join(", ")}`);
+    return [piece, merged(own.map((o) => o.triangles))];
+  }));
+}
 
 const isZip = (data: Buffer) => data.length > 4 && data.readUInt32LE(0) === 0x04034b50;
 const merged = (meshes: Triangles[]): Triangles => {
@@ -26,18 +34,19 @@ const merged = (meshes: Triangles[]): Triangles => {
 };
 const UNITS: Record<string, number> = { micron: 0.001, millimeter: 1, centimeter: 10, inch: 25.4, foot: 304.8, meter: 1000 };
 
-function objectsOf(data: Buffer, path: string): Map<string, Triangles[]> {
+/** Every mesh on the bed, with its own name and those of the groups around it, the outermost first */
+function objectsOf(data: Buffer, path: string): { names: string[]; triangles: Triangles }[] {
   const file = parse3mf(data, path, true), size = UNITS[file.unit ?? "millimeter"];
   if (!size) throw new Error(`${path} has the unknown unit "${file.unit}"`);
-  const out = new Map<string, Triangles[]>();
+  const out: { names: string[]; triangles: Triangles }[] = [];
   let count = 0;
-  /** `moves` holds the transforms to apply, the innermost first. The name of a part inside a group is the one that counts */
-  const add = (id: string, moves: number[][], group: string, inside: string[]) => {
+  /** `moves` holds the transforms to apply, the innermost first */
+  const add = (id: string, moves: number[][], groups: string[], inside: string[]) => {
     const object = file.objects.get(id);
-    if (!object) throw new Error(`${path} has no object ${id}. Files that spread their objects over several models are not read`);
+    if (!object) throw new Error(`${path} has no object ${id}`);
     if (inside.includes(id)) throw new Error(`${path}: object ${id} contains itself`);
-    const name = object.name ?? group;
-    for (const c of object.components) add(c.id, [c.transform, ...moves], name, [...inside, id]);
+    const names = object.name ? [...groups, object.name] : groups;
+    for (const c of object.components) add(c.id, [c.transform, ...moves], names, [...inside, id]);
     const { mesh } = object;
     if (!mesh || mesh.triangles.length === 0) return;
     if ((count += mesh.triangles.length) > MOST_TRIANGLES) throw new Error(`${path} has more than ${MOST_TRIANGLES} triangles`);
@@ -45,10 +54,10 @@ function objectsOf(data: Buffer, path: string): Map<string, Triangles[]> {
     // a mirror turns every triangle inside out
     const mirrored = moves.filter(([a, b, c, d, e, f, g, h, i]) => a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g) < 0).length % 2 === 1;
     const triangles = Float64Array.from(mesh.triangles.flatMap((t) => (mirrored ? [t[0], t[2], t[1]] : t).flatMap((v) => points[v] ?? [NaN, NaN, NaN])));
-    out.set(name, [...(out.get(name) ?? []), finite(triangles, path)]);
+    out.push({ names, triangles: finite(triangles, path) });
   };
-  for (const item of file.items) add(item.id, [item.transform], "", []);
-  if (out.size === 0) throw new Error(`${path} puts nothing on the bed`);
+  for (const item of file.items) add(item.id, [item.transform], [], []);
+  if (out.length === 0) throw new Error(`${path} puts nothing on the bed`);
   return out;
 }
 

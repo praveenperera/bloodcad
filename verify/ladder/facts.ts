@@ -1,7 +1,7 @@
 // what can be asked of a finished part, and how each question is answered from its meshes alone
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { basename, join } from "node:path";
+import { join } from "node:path";
 import { gapBetween } from "./gap.ts";
 import { bedArea, boundsOf, hangingArea, isRound, joinNear, moved, read3mf, readMesh, seamOf, sectionOf, sharpLength, solidOf, startsOf, thinnestWall, thinShare, volumeOf, type Joining, type Solid, type Start, type Tree, type Triangles } from "./mesh.ts";
 import { add, cross, dot, scale, shift, STILL, then, turn, unit, type Move, type Vec } from "./vec.ts";
@@ -180,19 +180,14 @@ const stem = (name: string) => name.replace(/\.[^.]*$/, "");
 function inOneFile(target: Target, path: string): Map<string, Triangles> {
   if (target.files.length === 1) return new Map([[target.files[0], readMesh(path)]]);
   if (!/\.3mf$/i.test(path)) throw new Error(`${target.id} needs a folder with ${target.files.map((f) => `${f}.stl`).join(", ")}, or one 3MF file with objects of these names`);
-  const objects = read3mf(path);
-  return new Map(target.files.map((file) => {
-    const mesh = objects.get(file);
-    if (!mesh) throw new Error(`${basename(path)} has no object "${file}", only ${[...objects.keys()].map((name) => (name ? `"${name}"` : "one without a name")).join(", ")}`);
-    return [file, mesh];
-  }));
+  return read3mf(path, target.files);
 }
 
 /** Every piece from a file of its own, or all from an only 3MF file */
 function inFolder(target: Target, path: string): Map<string, Triangles> {
   const names = meshesIn(target, path);
   // the name of an only file does not matter if it can hold everything
-  if (names.length === 1 && (target.files.length === 1 || !target.files.includes(stem(names[0])))) return inOneFile(target, join(path, names[0]));
+  if (names.length === 1 && (target.files.length === 1 || /\.3mf$/i.test(names[0]))) return inOneFile(target, join(path, names[0]));
   return new Map(target.files.map((file) => {
     const own = names.filter((name) => stem(name) === file);
     if (own.length !== 1) throw new Error(own.length ? `both ${own.join(" and ")} could be "${file}"` : `there is no ${file}.stl or ${file}.3mf, only ${names.join(", ") || "no mesh at all"}`);

@@ -27,8 +27,9 @@ finished part there too:
 | One piece | One STL or 3MF file with any name |
 | Several pieces | One file per piece with the name from the request, such as `box.stl` and `lid.stl`, or one 3MF file whose objects have these names |
 
-STL files may be binary or text. A 3MF file may use any unit, and its groups and transforms are followed. Files that spread their
-objects over several models inside the 3MF are not read.
+STL files may be binary or text. A 3MF file may use any unit, and its groups and transforms are followed. A 3MF file
+that takes objects from a second model inside it, or that has beam lattices or other shapes beyond plain meshes, is refused:
+export it as plain meshes.
 
 To look at a single part, run `node bloodcad/verify/ladder/check.ts wall-plate my-test/wall-plate`. It prints every fact with
 the wanted and the measured value. The score of all parts takes a few minutes.
@@ -36,8 +37,8 @@ the wanted and the measured value. The score of all parts takes a few minutes.
 ## Keep it fair
 
 - Give the tool `request.txt` as it is, and the files that lie beside it. Nothing else
-- Keep this repository out of its reach. `docs/ladder.md` lists the facts, and `models/ladder/` and
-  `verify/ladder/models/` hold solutions. If an agent can search the web, it can find them too
+- Keep this repository out of its reach. `docs/ladder.md` and `verify/ladder/` list the facts, and `models/ladder/`
+  and `verify/ladder/models/` hold solutions. If an agent can search the web, it can find them too
 - Decide before you start how many tries a part gets, and whether the tool sees what the checker said. Trying again
   after each report makes the test much easier
 - When you share a score, say which tool, model and version made the parts, what it could see, how many tries it had, and

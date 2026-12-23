@@ -101,6 +101,8 @@ const transform = (text?: string) => {
   return values;
 };
 
+/** What extensions of 3MF add to the shape of an object */
+const SHAPES = ["beamlattice", "booleanshape", "displacementmesh", "levelset"];
 /**
  * Reads a 3MF file. Positions are rounded to single precision, as in slicers. Entries without a content type and colors that are not
  * base materials are refused unless `lenient`
@@ -122,6 +124,10 @@ export function parse3mf(data: Buffer, path: string, lenient = false): ThreeMf {
   let object: ThreeMfObject | undefined, list: Material[] | undefined;
   for (const { name, attributes: a, open, text } of tags(model)) {
     if (!open) continue;
+    // to pass over a shape would be to measure another model
+    const shape = name.replace(/^.*:/, "");
+    if (SHAPES.includes(shape)) throw new Error(`${path} has a ${shape}, which is not read`);
+    if ((name === "component" || name === "item") && Object.keys(a).some((key) => /(^|:)path$/.test(key))) throw new Error(`${path} takes object ${a.objectid} from another model in the file, which is not read`);
     if (name === "model") result.unit = a.unit;
     if (name === "metadata") result.metadata.set(a.name, text);
     if (name === "basematerials" || name === "object") {

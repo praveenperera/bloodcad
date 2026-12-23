@@ -7,7 +7,7 @@ import { gapBetween } from "./gap.ts";
 import { targets } from "./ladder.ts";
 import { corner, joinNear, moved, readStl, sectionOf, sharpLength, solidOf, startsOf, thinnestWall, seamOf, thinShare, writeStl, type Triangles } from "./mesh.ts";
 import { requestOf } from "./request.ts";
-import { deliveryOf, scoreOf } from "./score.ts";
+import { decisive, deliveryOf, scoreOf } from "./score.ts";
 import { blocked, bodies, bounds, free, gap, holes, line, overhang, points, section, starts, sunk, tunnels, volume } from "./say.ts";
 import { add, place, scale, shift, sub, then, turn, type Vec } from "./vec.ts";
 
@@ -331,6 +331,16 @@ say(failures(corner3, as3mf("mirror", objectText(1, "any", brick) + group, `<ite
 const both = objectText(1, "base", frame()) + objectText(2, "peg", peg);
 say(failures(pair, as3mf("pair", both, `<item objectid="1"/><item objectid="2"/>`)) === "", "one 3MF file holds all pieces by their names");
 refuses("a 3MF file without one of the pieces", /pair-short.3mf has no object "peg", only "base"/, () => readDelivery(pair, as3mf("pair-short", both, `<item objectid="1"/>`)));
+const held = objectText(1, "Body001", frame()) + `<object id="3" name="base" type="model"><components><component objectid="1"/></components></object>` + objectText(2, "peg", peg);
+const whole = `<item objectid="3"/><item objectid="2"/>`;
+say(failures(pair, as3mf("grouped", held, whole)) === "", "a piece may be a group whose mesh has a name of its own");
+const together = `<object id="4" name="base" type="model"><components><component objectid="3"/><component objectid="2"/></components></object>`;
+say(failures(pair, as3mf("together", held + together, `<item objectid="4"/>`)) === "", "a piece inside a group that is named after another piece keeps its name");
+mkdirSync(`${folder}alone`, { recursive: true });
+as3mf("alone/base", both, `<item objectid="1"/><item objectid="2"/>`);
+say(failures(pair, `${folder}alone`) === "", "an only 3MF file holds all pieces, even if it is named after one of them");
+refuses("a 3MF file that takes a piece from another model", /takes object 1 from another model/, () => readDelivery(pair, as3mf("linked", both, `<item objectid="1" p:path="/3D/other.model"/><item objectid="2"/>`)));
+refuses("a 3MF file with beams", /has a beamlattice, which is not read/, () => readDelivery(corner3, as3mf("beams", objectText(1, "any", brick).replace("</triangles>", `</triangles><b:beamlattice radius="1"/>`), `<item objectid="1"/>`)));
 refuses("a 3MF file with nothing on the bed", /puts nothing on the bed/, () => readDelivery(corner3, as3mf("empty", both, "")));
 refuses("one STL file for two pieces", /needs a folder with base.stl, peg.stl/, () => readDelivery(pair, `${folder}pair/base.stl`));
 
@@ -357,3 +367,5 @@ const unclear = targets.filter((t) => { const text = requestOf(t); return /`|und
 say(targets.length > 0 && unclear.length === 0, `every request is plain text that names its files and sizes${unclear.map((t) => `, but not ${t.id}`).join("")}`);
 const page = readFileSync(new URL("../../docs/open-test.md", import.meta.url), "utf8");
 say(page.includes(`\n${targets.length} parts, from`), "the page of the open test says how many parts there are");
+const files = decisive();
+say(["ladder/score.ts", "ladder/ladder.ts", "ladder/hand.ts", "ladder/targets/level7.ts", "ladder/gap.ts", "ladder/given/fish.svg", "threemf.ts"].every((name) => files.includes(name)) && !files.some((name) => /models|test/.test(name)), "the version of the test covers every file that decides a score");
