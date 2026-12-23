@@ -55,12 +55,8 @@ fn upright(x: f64, y: f64) -> Affine2 fails { DetailError } {
     Affine2 { x: v2(y / n, -x / n), y: v2(x / n, y / n), origin: v2(0.0, 0.0) }
 }
 
-/// Finds the face at a place and lays a drawing there
-///
-/// `at` may lie up to 0.1 mm from the surface. `up` is the direction on the surface where the y axis of
-/// the drawing points, or as near to it as the surface allows. Works on flat, cylindrical, conical and
-/// spherical faces and on all others that `revolve` makes, outside of a part and in a hole. The skin fits the part and all parts made from it
-pub fn Solid.skin_at(s: Solid, at: V3, up: Direction) -> Skin fails { DetailError, ShapeError } {
+/// The face at a place, which may lie up to 0.1 mm from it
+fn Solid.skin_face(s: Solid, at: V3) -> FaceNumber fails { DetailError } {
     let nearest = std.f64.INFINITY
     let gaps: Vec<f64> = []
     for t in 0..s.triangle_count() {
@@ -77,21 +73,36 @@ pub fn Solid.skin_at(s: Solid, at: V3, up: Direction) -> Skin fails { DetailErro
         if found is .None { found = .Some(s.faces.of[t]) }
     }
     let .Some(face) = found else { fail .NoFace }
+    face
+}
+
+/// Finds the face at a place and lays a drawing there
+///
+/// `at` may lie up to 0.1 mm from the surface. `up` is the direction on the surface where the y axis of
+/// the drawing points, or as near to it as the surface allows. Works on flat, cylindrical, conical and
+/// spherical faces and on all others that `revolve` makes, outside of a part and in a hole. The skin fits the part and all parts made from it
+pub fn Solid.skin_at(s: Solid, at: V3, up: Direction) -> Skin fails { DetailError, ShapeError } {
+    let face = s.skin_face(at)?
     let base = s.skin_base(face, at, up)?
-    let wide = s.wide_skin(face, base, at, up)
+    let wide = s.wide_skin(face, at, up)
     // a triangle between points of the surface sags by the turn between them
     let sag: f64 = 0.0
     for t in 0..s.triangle_count() { if s.faces.of[t] == face { sag = sag.max(base.sag(s.triangle(t))) } }
     Skin { base, sag, wide }
 }
 
-/// The surface with its smooth neighbors, if it has any
-fn Solid.wide_skin(s: Solid, face: FaceNumber, base: SkinBase, at: V3, up: Direction) -> Option<WideSkin> {
-    let axis = match s.faces.surfaces[face.index] {
-        .Cylinder { axis, .. } | .Cone { axis, .. } | .Torus { axis, .. } | .Turned { axis, .. } => axis
-        .Sphere { center, .. } => if base is .Ball(ball) { Axis { through: center, direction: Direction { v: ball.axis.v } } } else { return .None }
-        _ => return .None
+/// The axis that a face runs around. A ball takes the one that the upright direction runs along
+fn Solid.skin_axis(s: Solid, face: FaceNumber, up: Direction) -> Option<Axis> {
+    match s.faces.surfaces[face.index] {
+        .Cylinder { axis, .. } | .Cone { axis, .. } | .Torus { axis, .. } | .Turned { axis, .. } => .Some(axis)
+        .Sphere { center, .. } => .Some(Axis { through: center, direction: up })
+        _ => .None
     }
+}
+
+/// The surface with its smooth neighbors, if it has any
+fn Solid.wide_skin(s: Solid, face: FaceNumber, at: V3, up: Direction) -> Option<WideSkin> {
+    let .Some(axis) = s.skin_axis(face, up) else { return .None }
     let .Ok((shape, faces)) = (try TurnedShape.at(s, face, axis, at, up)) else { return .None }
     if faces.count({ f => f }) < 2 { return .None }
     let sag: f64 = 0.0
