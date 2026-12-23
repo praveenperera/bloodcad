@@ -29,16 +29,37 @@ fn better_prints(pieces: [Laid], checks: [Check], printer: Printer) -> Vec<Optio
 
 fn Piece.better_print(p: Piece, printer: Printer) -> Option<BetterPrint> fails { Error } {
     let bed = printer.bed()
+    let room = cad.PrintRoom { width: bed.width, depth: bed.depth, height: bed.height }
+    // the plates turn a part by a quarter by themselves, unless the model gives its spot
+    let quarter = !(p.home is .At(_, _))
+    if quarter && p.fit_of(p.whole, room)? is .FitsTurned(degrees) && degrees == 90.0 {
+        let turn = cad.Affine.turn_z(90.0)
+        p.turned(turn)?.print_beyond(printer, room, quarter)?
+    } else { p.print_beyond(printer, room, quarter)? }
+}
+
+fn Piece.fit_of(p: Piece, there: cad.Solid, room: cad.PrintRoom) -> cad.BedFit fails { Error } {
+    there.bed_fit(room) catch { e => fail problem(.NoShape, p.id, "it cannot be compared with the bed: cad.$e") }
+}
+
+/// The part as if its model had asked for this turn on the bed too
+fn Piece.turned(p: Piece, turn: cad.Affine) -> Piece fails { Error } {
+    let whole = p.whole.moved(turn) catch { e => fail problem(.NoShape, p.id, "it could not be turned on the bed: ${why(e)}") }
+    Piece { whole, to_bed: p.to_bed.then(turn), ..p.clone() }
+}
+
+/// Looks for a way that is better than the present one, which lies as the plates have it. With `quarter`, a way that fits
+/// the bed after a quarter turn needs no turn from the model
+fn Piece.print_beyond(p: Piece, printer: Printer, room: cad.PrintRoom, quarter: bool) -> Option<BetterPrint> fails { Error } {
     let rules = cad.DirectionRules { print: cad.PrintRules {
-        room: cad.PrintRoom { width: bed.width, depth: bed.depth, height: bed.height }, margin: 0.0, overhang: OVERHANG_DEGREES, least_first_layer: p.least_contact,
+        room, margin: 0.0, overhang: OVERHANG_DEGREES, least_first_layer: p.least_contact,
     } }
     // a part of a kilometer cannot be turned at all, and then there is nothing to advise
     let ways = p.whole.print_directions(rules) catch {
         cad.InspectError.BadNumber | cad.InspectError.TooThin => return .None
         e => fail problem(.NoShape, p.id, "its other ways up cannot be compared: cad.$e")
     }
-    // the check of the contact measures the first layer after its relief
-    if p.relief is .Some(by) { ways = ways.with_contact({ way => p.relieved_contact(way, printer.first_layer().0, by) }) catch { e => fail problem(.NoShape, p.id, "its first layer cannot be measured another way up: cad.$e") } }
+    ways = ways.with_contact({ way => p.contact_of(way, printer.first_layer().0) }) catch { e => fail problem(.NoShape, p.id, "its first layer cannot be measured another way up: cad.$e") }
     let .Some(best) = ways.clearly_better() else { return .None }
     let to_bed = p.to_bed.then(best.lay)
     // the direction of the model that points up in the end. One turn brings it over the x axis, and another one upright
@@ -61,9 +82,8 @@ fn Piece.better_print(p: Piece, printer: Printer) -> Option<BetterPrint> fails {
         turns.push("cad.Affine.turn_y(${literal(about_y)})")
     }
     let there = p.whole.moved(undone(p.to_bed).then(turn)) catch { e => fail problem(.NoShape, p.id, "it could not be turned another way: ${why(e)}") }
-    let fit = there.bed_fit(rules.print.room) catch { e => fail problem(.NoShape, p.id, "it cannot be compared with the bed: cad.$e") }
-    match fit {
-        .FitsTurned { degrees } => turns.push("cad.Affine.turn_z(${literal(degrees)})")
+    match p.fit_of(there, room)? {
+        .FitsTurned { degrees } => if !quarter || degrees != 90.0 { turns.push("cad.Affine.turn_z(${literal(degrees)})") }
         .TooWide => {
             // it fits only just, so it needs the very turn on the bed that the search found
             let rest = undone(turn).then(to_bed)
@@ -76,15 +96,17 @@ fn Piece.better_print(p: Piece, printer: Printer) -> Option<BetterPrint> fails {
     .Some(BetterPrint { print, text: gain(ways.present(), best, rules) })
 }
 
-/// What is left of the contact with the bed after relief. `None` when `Design.part` would refuse the part this way
-fn Piece.relieved_contact(p: Piece, way: cad.PrintDirection, layer: f64, by: f64) -> Option<f64> {
-    if way.present { return .Some(p.lying.bed_contact()) }
+/// The contact with the bed as the check measures it: rounded, and after relief. `None` when `Design.part` would refuse
+/// the part this way
+fn Piece.contact_of(p: Piece, way: cad.PrintDirection, layer: f64) -> Option<f64> {
+    if way.present { return .Some(settled(p.lying.bed_contact())) }
+    let .Some(by) = p.relief else { return .Some(settled(way.contact)) }
     if way.height <= layer { return .None }
     let .Some(there) = (try p.whole.moved(way.lay)).ok() else { return .None }
     let .Some(feet) = (try footprint(there, by)).ok() else { return .None }
     let sum: f64 = 0.0
     for foot in feet { sum += foot.area() }
-    .Some(sum)
+    .Some(settled(sum))
 }
 
 /// The angle of a point as seen from the origin, in degrees. Rounded to what moves no part off its bed

@@ -139,3 +139,34 @@ test "advice counts the contact that relief leaves" {
     let _ = d.part("again", cad.box(1.0, 10.0, 2.0)?, .{ print: turn_from(strip.print)?, relief: .By(0.15) })?
     assert (d.pieces[2].lying.bed_contact() - 9.7 * 1.7).abs() < 1e-6
 }
+
+test "the plates turn a part by a quarter without advice" {
+    let oblong = Printer.parse("{\"format\": \"kit-printer\", \"version\": 1, \"bed_mm\": {\"width\": 250, \"depth\": 210, \"height\": 250}}")?
+    // a plate of 200 x 230 mm with a ledge of 20 mm2
+    let s = cad.union(cad.box(200.0, 228.0, 10.0, .Corner(cad.ORIGIN))?, cad.box(10.0, 230.0, 4.0, .Corner(cad.v3(0.0, 0.0, 6.0)))?)?
+    let d = Design.new(oblong)
+    let _ = d.part("plate", s)?
+    assert d.pieces[0].better_print(oblong)? is .None
+    // at a spot of its own it never turns, and sticks out
+    let _ = d.part("fixed", s, .{ spot: .Some(cad.v2(-100.0, -115.0)) })?
+    let .Some(fixed) = d.pieces[1].better_print(oblong)? else { assert false; return }
+    std.test.assert_eq("print", fixed.print, "cad.Affine.turn_z(90.0)")
+    std.test.assert_eq("what it gains", fixed.text, "fits the bed")
+    // a table of that size is told what it gains, and the plates turn it there too
+    let table = cad.union(cad.box(200.0, 230.0, 4.0, .Corner(cad.v3(0.0, 0.0, 20.0)))?, cad.box(60.0, 60.0, 21.0, .Corner(cad.v3(70.0, 85.0, 0.0)))?)?
+    let _ = d.part("table", table)?
+    let .Some(better) = d.pieces[2].better_print(oblong)? else { assert false; return }
+    std.test.assert_eq("print", better.print, "cad.Affine.turn_x(180.0)")
+    assert better.text.starts_with("needs no support, instead of support for ")
+}
+
+test "a part at the limit of its contact holds on wherever it was modelled" {
+    for i in 0..7u64 {
+        let by = i.to_f64() / 10.0
+        // 2 x 5 mm is just enough, and turning the part saves little
+        let s = cad.union(cad.box(8.0, 8.0, 8.0, .Corner(cad.v3(-4.0 + by, -4.0 + by, 0.5)))?, cad.box(2.0, 5.0, 1.0, .Corner(cad.v3(-1.0 + by, -2.5 + by, 0.0)))?)?
+        let d = Design.new(Printer.unmeasured())
+        let _ = d.part("foot", s)?
+        assert d.pieces[0].better_print(d.printer)? is .None
+    }
+}
