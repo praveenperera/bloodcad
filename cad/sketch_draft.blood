@@ -193,7 +193,7 @@ fn Pose.grows(p: Pose, rails: [Rail], i: u64) -> bool {
 }
 
 /// The walls after the ones that ran out here are gone. Fails when nothing or no clear outline is left
-fn Pose.pruned(p: Pose, rails: [Rail], join: CornerJoin) -> Pose fails { DrawingError } {
+fn Pose.pruned(p: Pose, rails: [Rail], join: CornerJoin, fit: DraftFit) -> Pose fails { DrawingError } {
     let q = Pose { w: p.w, live: p.live.clone(), joints: p.joints.clone(), starts: p.starts.clone(), spans: p.spans.clone() }
     let gone: Vec<u64> = []
     for i in 0..rails.len() {
@@ -212,7 +212,11 @@ fn Pose.pruned(p: Pose, rails: [Rail], join: CornerJoin) -> Pose fails { Drawing
     if !q.live.any({ l => l }) { fail .Nothing }
     for i in gone { q.joints[q.from(i)] = .Crosses }
     // where the walls beside it only touch at this very depth, rounding may keep them apart
-    for more in [0.0f64, 1e-12, 1e-9] { if q.at(rails, p.w + more) is .Some(found) { return found.clone() } }
+    for more in [0.0f64, 1e-12, 1e-9] {
+        let .Some(found) = q.at(rails, p.w + more) else { continue }
+        // a circle can also meet its new neighbor on its far side, where the outline has never been
+        if !gone.any({ i => found.place(i).minus(p.starts[i]).len() > fit.chord }) { return found.clone() }
+    }
     // round corners keep every wall as far from the outline as the others, so the hole closes up here.
     // Other corners can leave a step beside them
     if join == .Round { fail .Nothing }
@@ -277,7 +281,7 @@ fn draft_walls(rails: [Rail], move first: Pose, depth: f64, join: CornerJoin, fi
                 } else { high = w }
             }
             let last = ended ?? now.clone()
-            now = last.pruned(rails, join)?
+            now = last.pruned(rails, join, fit)?
         }
         draft_steps(rails, now, fit, mut out)?
     }

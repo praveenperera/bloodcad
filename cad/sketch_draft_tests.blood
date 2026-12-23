@@ -135,3 +135,20 @@ test "a hole between two arcs keeps an inside" {
     let want = draft_volume(lens, 1.0, std.f64.tan(0.14323915 * std.f64.PI / 180.0), .Round)?
     assert (1600.0 - part.volume() - want).abs() < 0.00004 * lens.edge_length()
 }
+
+test "a wall does not jump to the far side of a circle" {
+    // a disc on the short side of a plate, close to its lower corner. The wall between them runs out on the way down
+    let neck: f64 = 0.2210668948992975
+    let plate = Loop.rectangle(4.0, 2.0)?.moved(Affine2.shift(2.0, 1.0))?
+    let disc = Loop.circle(1.0)?.moved(Affine2.shift(-(1.0 - neck * neck).sqrt(), 0.4752586544))?
+    let shape = Drawing.filled([plate, disc])?
+    let lean: f64 = 40.0
+    let slope = std.f64.tan(lean * std.f64.PI / 180.0)
+    let block = box(20.0, 20.0, 2.0, .Center(v3(0.0, 0.0, -1.0)))?
+    let plane = Plane.named(.Xy)?
+    // before that, the pocket ends on the outline offset inward
+    let part = block.punch(shape.on(plane), .{ depth: .Some(0.28 / slope), draft: lean, join: .Bevel })?
+    assert near(part.section_area(-0.2799 / slope)?, 400.0 - shape.offset(-0.2799, .Bevel)?.area(), 0.02)
+    let refusal = (try block.punch(shape.on(plane), .{ depth: .Some(0.5 / slope), draft: lean, join: .Bevel })).err()
+    assert refusal is .Some(.Unclear(at)) && at.minus(v2(0.35, 0.34)).len() < 0.8
+}
