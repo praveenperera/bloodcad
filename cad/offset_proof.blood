@@ -61,12 +61,13 @@ fn LayerRuler.gap(r: LayerRuler, p: V3, most: f64, mut stack: Vec<u64>, mut foun
     out
 }
 
-/// The distance to the covered faces, also where `gap` found none up to `most`
+/// The distance to the covered faces, also where `gap` looked no farther than `most`
 fn LayerRuler.gap_to_covered(r: LayerRuler, p: V3, gap: LayerGap, most: f64, mut stack: Vec<u64>, mut found: Vec<u64>) -> f64 {
     let covered = gap.covered
     let reach = most
-    while covered == std.f64.INFINITY {
-        reach *= 2.0
+    // a face in a corner of the box that was searched can be farther away than one beside the box
+    while covered > reach {
+        reach = if covered == std.f64.INFINITY { 2.0 * reach } else { covered }
         covered = r.gap(p, reach, mut stack, mut found).covered
     }
     covered
@@ -111,11 +112,12 @@ fn Layer.holds(l: Layer, made: Solid) fails { FeatureError } {
         // the hollow may end anywhere on an open face
         if gap.bare < 1e-5 { continue }
         if gap.covered < l.depth - slack || gap.covered > most {
+            let covered = ruler.gap_to_covered(p, gap, most, mut stack, mut found)
             let edge = false
             // facets beside the end lean a little, so they can be somewhat closer than the end itself
-            for e in ruler.ends { if edge_gap2(p, p, e.from, e.to).sqrt() <= 1.05 * gap.covered + slack { edge = true } }
+            for e in ruler.ends { if edge_gap2(p, p, e.from, e.to).sqrt() <= 1.05 * covered + slack { edge = true } }
             if edge { continue }
-            let by = ruler.gap_to_covered(p, gap, most, mut stack, mut found) - l.depth
+            let by = covered - l.depth
             if worst is .Some((_, other)) && other.abs() >= by.abs() { continue }
             worst = .Some((p, by))
         }

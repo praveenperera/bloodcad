@@ -99,3 +99,21 @@ test "a corner between facets that turn along one line moves straight up" {
     assert middle_way([up]) is .Some(way) && near(way.minus(up).len(), 0.0, 1e-12)
     assert middle_way([up, down]) is .None
 }
+
+test "a hollow far from every covered face is no proof of an even wall" {
+    let b = box(20.0, 20.0, 20.0, .Center(ORIGIN))?
+    let kept = every_face(b)
+    for t in sides_facing(b, UP)?.triangles_on(b)? { kept[t] = false }
+    let l = Layer { instead: .Some(.Shell(1.0)), ..Layer.checked(b, kept, -1.0, 1.0, Tolerance.standard())? }
+    assert (try l.holds(box(2.0, 2.0, 2.0, .Center(ORIGIN))?)) is .Err(.NoExactWall { why: .Uneven { by, .. }, .. }) && near(by, 8.0, 1e-9)
+}
+
+test "a refusal measures to the nearest covered face" {
+    // the corner of a block lies in the box that is searched first, and a smaller block just beside that box
+    let s = union(box(1.0, 1.0, 1.0, .Corner(v3(1.0, 1.0, 1.0)))?, box(0.2, 0.2, 0.2, .Corner(v3(1.2, -0.1, -0.1)))?)?
+    let ruler = Layer.checked(s, every_face(s), 1.0, 1.0, Tolerance.standard())?.ruler()
+    let (stack, found): (Vec<u64>, Vec<u64>) = ([], [])
+    let gap = ruler.gap(ORIGIN, 1.1, mut stack, mut found)
+    assert near(gap.covered, std.f64.sqrt(3.0), 1e-9)
+    assert near(ruler.gap_to_covered(ORIGIN, gap, 1.1, mut stack, mut found), 1.2, 1e-9)
+}
