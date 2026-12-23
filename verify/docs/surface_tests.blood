@@ -87,6 +87,29 @@ test "a tube gets a slot and a boss" {
     assert ((boss.volume() - tube.volume()) / (2.0 * 16.0 * std.f64.PI * 16.0 / 15.0) - 1.0).abs() < 0.01
 }
 
+test "a name and a grip follow a vase" {
+    provide { std.sys.Host } {
+        let font = letters_font()?
+        let side = cad.Path.start(cad.v2(0.0, 0.0))?
+        side.line_to(cad.v2(15.0, 0.0))?
+        side.cubic_to(cad.v2(19.0, 6.0), cad.v2(24.0, 12.0), cad.v2(24.0, 22.0))?
+        side.cubic_to(cad.v2(24.0, 34.0), cad.v2(14.0, 36.0), cad.v2(14.0, 48.0))?
+        side.line_to(cad.v2(0.0, 48.0))?
+        let vase = cad.revolve(cad.Profile.new(side.close()?)?)?
+        // the belly is at a height of 22 mm, and the place belongs to one of the two curves
+        let belly = vase.skin_at(cad.v3(0.0, -24.0, 21.0), cad.Z_AXIS)?
+        let name = font.draw("VASE", .{ size: 11.0, align: .Center })?.centered()?
+        let named = vase.raised(name.profiles(), belly, 1.0)?
+        // 20 mm farther up, where the neck begins
+        let neck = vase.skin_at(belly.place(cad.v2(0.0, 20.0)), cad.Z_AXIS)?
+        let rough = named.gripped(neck, .{ pattern: .Diamond(30.0), pitch: 2.5, depth: 0.7, length: 10.0 })?
+        // the letters have about their flat area times the height
+        assert ((named.volume() - vase.volume()) / name.area() - 1.0).abs() < 0.05
+        assert rough.narrowest_pitch < rough.pitch && rough.pitch < rough.widest_pitch
+        assert rough.solid.volume() < named.volume() && rough.solid.to_stl()?.len() > 84
+    }
+}
+
 test "a star goes on a ball" {
     let ball = cad.sphere(20.0)?
     let top = ball.skin_at(cad.v3(0.0, 0.0, 20.0), cad.Y_AXIS)?

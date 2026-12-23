@@ -14,6 +14,10 @@ namespace cad
     Sphere { center: V3, radius: f64, hollow: bool }
     /// A tube around a circle. The axis runs either way
     Torus { axis: Axis, ring_radius: f64, tube_radius: f64, hollow: bool }
+    /// A curve turned around an axis, such as the side of a vase or a barrel. Its x is the distance from the axis
+    /// and its y the place along it, with the material on its left. The surface lies `off` to the right of the
+    /// curve, away from the material
+    Turned { axis: Axis, curve: Curve, off: f64 }
     /// Any other shape, such as the wall over a free curve. Only the triangles tell where it is
     Free
     /// Triangles that nobody recorded a shape for, as from a file. Neighbors that turn by at most `degrees` share a face
@@ -82,6 +86,13 @@ fn Surface.moved(s: Surface, m: Affine) -> Surface {
             .Some(k) => Surface.Torus { axis: m.axis(axis), ring_radius: ring_radius * k, tube_radius: tube_radius * k, hollow }
             .None => Surface.Free
         }
+        .Turned { axis, curve, off } => match m.stretch_around(axis.direction) {
+            // only an even stretch keeps the distance from the curve
+            .Some((across, along)) => if off != 0.0 && (across - along).abs() > 1e-9 * across { Surface.Free } else {
+                Surface.Turned { axis: m.axis(axis), curve: curve.moved(Affine2.scale(across, along)), off: off * across }
+            }
+            .None => Surface.Free
+        }
         .Free => Surface.Free
         .Unknown { degrees } => Surface.Unknown { degrees }
     }
@@ -109,9 +120,16 @@ fn Surface.grown(s: Surface, by: f64) -> Surface {
             let r = if hollow { tube_radius - by } else { tube_radius + by }
             if r > SPECK { Surface.Torus { axis, ring_radius, tube_radius: r, hollow } } else { Surface.Free }
         }
+        .Turned { axis, curve, off } => if curve.folds(off + by) { Surface.Free } else { Surface.Turned { axis, curve, off: off + by } }
         .Free => Surface.Free
         .Unknown { degrees } => Surface.Unknown { degrees }
     }
+}
+
+/// Whether a curve that runs at a distance to the right of this one has a kink
+fn Curve.folds(c: Curve, off: f64) -> bool {
+    for i in 0..65 { if !(1.0 + off * c.curvature(i.to_f64() / 64.0) > 1e-6) { return true } }
+    false
 }
 
 /// The same surface with the material on its other side, as a cut leaves it
@@ -122,6 +140,7 @@ fn Surface.flipped(s: Surface) -> Surface {
         .Cone { axis, degrees, hollow } => Surface.Cone { axis, degrees, hollow: !hollow }
         .Sphere { center, radius, hollow } => Surface.Sphere { center, radius, hollow: !hollow }
         .Torus { axis, ring_radius, tube_radius, hollow } => Surface.Torus { axis, ring_radius, tube_radius, hollow: !hollow }
+        .Turned { axis, curve, off } => Surface.Turned { axis, curve: curve.reversed(), off: -off }
         .Free => Surface.Free
         .Unknown { degrees } => Surface.Unknown { degrees }
     }
@@ -160,6 +179,13 @@ pub fn Surface.is_flush_with(a: Surface, b: Surface) -> bool {
             hollow == inside && (ring_radius - ring).abs() <= LEVEL && (tube_radius - tube).abs() <= LEVEL
                 && other.through.minus(axis.through).len() <= LEVEL
                 && axis.direction.v.cross(other.direction.v).len() <= 1e-9
+        (.Turned { axis, curve, off }, .Turned { axis: other, curve: next, off: away }) => {
+            if (off - away).abs() > LEVEL || other.through.minus(axis.through).len() > LEVEL || other.direction.v.minus(axis.direction.v).len() > 1e-9 {
+                return false
+            }
+            for t in [0.0f64, 0.25, 0.5, 0.75, 1.0] { if curve.at(t).minus(next.at(t)).len() > LEVEL { return false } }
+            curve.kind() == next.kind()
+        }
         _ => false
     }
 }

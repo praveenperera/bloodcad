@@ -153,7 +153,7 @@ fn Topology.face_fits(t: Topology, f: Face, finder: FaceFinder) -> bool fails { 
                 .Cone { .. } => name == .Round || name == .Cone
                 .Sphere { .. } => name == .Round || name == .Sphere
                 .Torus { .. } => name == .Round || name == .Torus
-                .Free | .Unknown { .. } => name == .Round
+                .Turned { .. } | .Free | .Unknown { .. } => name == .Round
             }
             .Numbered(n) => f.triangles.any { k => t.solid.faces.of[k] == n }
             .Named(name) => {
