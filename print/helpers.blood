@@ -1,0 +1,63 @@
+namespace print
+
+/// Where a slicer puts supports below a part. It decides by itself which faces need them
+///
+/// An edge or a point that starts in the air is no face, so it gets none. `cad.Solid.air_starts` finds those
+@derive(Copy, Eq, std.Show) pub enum Supports {
+    /// Below every face that hangs, standing on the bed or on the part itself
+    Everywhere
+    /// Only where they can stand on the bed, so that none leaves marks on the part
+    FromBed
+    /// None, also when the settings of the slicer have them on
+    Off
+}
+
+/// The flat ring around the first layer of a part, which holds it on the bed
+@derive(Copy, Eq, std.Show) pub enum Brim {
+    /// As wide as the slicer finds right for the height and the foot of the part, which may be nothing
+    Auto
+    /// This many millimeters wide, on the outside of the part
+    Width(f64)
+    /// None, also when the settings of the slicer have one
+    Off
+}
+
+/// The widest brim, in mm. OrcaSlicer takes no wider one
+pub const MAX_BRIM: f64 = 100.0
+
+/// What a slicer has to print around a part, which goes into the files for it
+///
+/// What is not said stays as the slicer has it, and no file mentions it
+@derive(Copy, Eq, std.Show) pub struct Helpers { priv supports: Option<Supports>, priv brim: Option<Brim> }
+
+/// Says nothing about supports or a brim
+pub fn Helpers.unsaid() -> Helpers { Helpers { supports: .None, brim: .None } }
+
+/// Fails with `BadProject` for a brim that is not above 0 and up to `MAX_BRIM` wide
+pub fn Helpers.new(supports: Option<Supports> = .None, brim: Option<Brim> = .None) -> Helpers fails { Error } {
+    if brim is .Some(.Width(mm)) && !(mm > 0.0 && mm <= MAX_BRIM) { fail problem(.BadProject, "brim", "a brim is above 0 and up to ${short(MAX_BRIM)} mm wide. `.Off` is for none") }
+    Helpers { supports, brim }
+}
+/// Where supports go, if the part says so
+pub fn Helpers.supports(h: Helpers) -> Option<Supports> { h.supports }
+/// The brim, if the part says one
+pub fn Helpers.brim(h: Helpers) -> Option<Brim> { h.brim }
+
+/// The settings of an object by the names of OrcaSlicer, which reads them from any 3MF file
+fn Helpers.orca_settings(h: Helpers) -> Vec<(str, str)> {
+    // both are said for supports, since the settings of the slicer may have the other one on
+    let supports: Vec<(str, str)> = match h.supports {
+        .Some(.Everywhere) => [("enable_support", "1"), ("support_on_build_plate_only", "0")]
+        .Some(.FromBed) => [("enable_support", "1"), ("support_on_build_plate_only", "1")]
+        .Some(.Off) => [("enable_support", "0")]
+        .None => []
+    }
+    let brim: Vec<(str, str)> = match h.brim {
+        .Some(.Auto) => [("brim_type", "auto_brim")]
+        .Some(.Width(mm)) => [("brim_type", "outer_only"), ("brim_width", short(mm))]
+        .Some(.Off) => [("brim_type", "no_brim")]
+        .None => []
+    }
+    for b in brim { supports.push(b.clone()) }
+    supports
+}

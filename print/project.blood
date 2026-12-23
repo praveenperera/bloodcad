@@ -119,7 +119,7 @@ pub fn Body.triangle_materials(b: Body) -> Vec<Option<Material>> {
 }
 
 /// One or more bodies that print as one object, with a place on their plate and one in the finished object
-@derive(std.Show) pub struct Part { priv id: PartId, priv bodies: Vec<Body>, priv on_plate: Pose, priv in_assembly: Pose }
+@derive(std.Show) pub struct Part { priv id: PartId, priv bodies: Vec<Body>, priv on_plate: Pose, priv in_assembly: Pose, priv helpers: Helpers }
 
 // room for the rounding in single precision files
 const SLACK: f64 = 0.001
@@ -157,7 +157,7 @@ pub fn Part.of_bodies(move id: PartId, move bodies: Vec<Body>, on_plate: Pose, i
         }
     }
     check_apart(bodies) catch { Error { kind, subject, reason } => fail problem(kind, "$name, $subject", reason) }
-    Part { id, bodies, on_plate: on_plate.clone(), in_assembly: in_assembly.clone() }
+    Part { id, bodies, on_plate: on_plate.clone(), in_assembly: in_assembly.clone(), helpers: Helpers.unsaid() }
 }
 /// The id
 pub fn Part.id(p: Part) -> str { p.id.text.clone() }
@@ -173,6 +173,14 @@ priv fn placed_corners(p: Part, by: Pose) -> Vec<cad.V3> {
 pub fn Part.on_plate(p: Part) -> Pose { p.on_plate.clone() }
 /// The place in the finished object
 pub fn Part.in_assembly(p: Part) -> Pose { p.in_assembly.clone() }
+
+/// The same part, with the supports and the brim that the slicer prints with it
+pub fn Part.with_helpers(move p: Part, helpers: Helpers) -> Part {
+    let Part { id, bodies, on_plate, in_assembly, .. } = move p
+    Part { id, bodies, on_plate, in_assembly, helpers }
+}
+/// Which supports and brim the slicer prints with it
+pub fn Part.helpers(p: Part) -> Helpers { p.helpers }
 
 /// Parts that print together
 @derive(std.Show) pub struct Plate { priv name: str, priv parts: Vec<Part> }
