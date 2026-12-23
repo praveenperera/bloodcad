@@ -75,6 +75,10 @@ it with every other check.
   have. The note says why. It is not done, and the counts show it in a column of its own.
 - `n/a`: it has no meaning outside JavaScript or WebAssembly. The note says why.
 
+A surface without a thickness cannot be printed, so what counts is the part that someone makes of it.
+A function that only gives such a surface is `done` when BloodCAD makes the plate, the block or the
+cap. An option that asks for an open surface is missing as long as BloodCAD cannot make a wall from it.
+
 A function can be `done` while its options are not, because every option object has a row of its own.
 A feature that is only within reach through another one, such as a mirror through a matrix, is
 `missing` with a note.
