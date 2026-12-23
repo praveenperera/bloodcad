@@ -62,7 +62,7 @@ test "export writes checked files, and a new size keeps their names and order" {
         assert [e.name.clone() for e in std.sys.Fs.list("out")?] == names && std.sys.Fs.read("out/blocks.3mf")? != first
         for (name, before) in drawn { assert std.sys.Fs.read("out/pictures/$name.png")? != before }
         let project = print.read_project("out/parts.json")?
-        assert (project.plates()[0].parts()[0].mesh().volume() - 2000.0).abs() < 1e-3
+        assert (project.plates()[0].parts()[0].bodies()[0].mesh().volume() - 2000.0).abs() < 1e-3
         let report: ReportFile = std.json.decode<ReportFile>(std.sys.Fs.read_text("out/report.json")?)?
         assert report.result == "passed" && report.variants[0].parts[1].id == "two" && report.variants[0].parts[1].volume_mm3 == 2000.0
 

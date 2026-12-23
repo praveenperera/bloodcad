@@ -8,6 +8,10 @@ namespace print
     BadPose,
     /// A part id, plate name or file path has characters that are not allowed
     BadName,
+    /// A filament slot, color or material name that cannot be, or one slot with two filaments
+    BadMaterial,
+    /// Two bodies of one part share material
+    Overlap,
     /// A part does not lie flat on the bed or hangs over its edge
     BadPlacement,
     /// The parts, plates or bed do not fit together, such as an id used twice

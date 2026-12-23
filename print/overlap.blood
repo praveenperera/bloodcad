@@ -1,0 +1,47 @@
+namespace print
+
+/// Requires that the bodies of a part share no material, since a slicer would have to choose a filament
+/// for it. Bodies may touch, and an overlap as thin as the rounding in files does not count
+priv fn check_apart(bodies: [Body]) fails { Error } {
+    let boxes: Vec<Box3> = [b.mesh.bounds() for b in bodies]
+    // only bodies whose boxes meet are worth the work
+    let solids: Vec<Option<Vec<cad.Solid>>> = [Option.None for _ in bodies]
+    for i in 0..bodies.len() {
+        for j in 0..i {
+            if !boxes_share(boxes[i], boxes[j]) { continue }
+            for k in [i, j] { if solids[k] is .None { solids[k] = .Some(solids_of(bodies[k])?) } }
+            if solids[i] is .Some(those) && solids[j] is .Some(these) {
+                let shared: f64 = 0.0
+                for a in those { for b in these { shared += shared_volume(a, b, bodies[i], bodies[j])? } }
+                if shared > 0.0 {
+                    fail problem(.Overlap, "body \"${bodies[i].id.text}\"", "it shares ${short(shared)} mm3 with body \"${bodies[j].id.text}\". Cut one out of the other")
+                }
+            }
+        }
+    }
+}
+
+/// Whether two boxes share more than their borders
+priv fn boxes_share(a: Box3, b: Box3) -> bool {
+    std.f64.min(a.high.x, b.high.x) - std.f64.max(a.low.x, b.low.x) > SLACK
+        && std.f64.min(a.high.y, b.high.y) - std.f64.max(a.low.y, b.low.y) > SLACK
+        && std.f64.min(a.high.z, b.high.z) - std.f64.max(a.low.z, b.low.z) > SLACK
+}
+
+priv fn solids_of(b: Body) -> Vec<cad.Solid> fails { Error } {
+    let m = b.mesh
+    let places: Vec<[cad.V3; 3]> = [[place_of(corner(m, t, 0)), place_of(corner(m, t, 1)), place_of(corner(m, t, 2))] for t in m.triangles]
+    try { cad.import_mesh(places)?.to_solids()? } catch {
+        e => fail problem(.BadMesh, "body \"${b.id.text}\"", "it cannot be compared with the other bodies: its surface touches or crosses itself (${std.text.show(e)})")
+    }
+}
+priv fn place_of(p: Point) -> cad.V3 { cad.v3(p.x, p.y, p.z) }
+
+/// The volume that two solids share, or zero when it is thinner than the rounding in files
+priv fn shared_volume(a: cad.Solid, b: cad.Solid, of_a: Body, of_b: Body) -> f64 fails { Error } {
+    match (try cad.intersect(a, b)) {
+        .Ok(s) => if 2.0 * s.volume() > SLACK * s.area() { s.volume() } else { 0.0 }
+        .Err(.Nothing) => 0.0
+        .Err(e) => fail problem(.Overlap, "body \"${of_a.id.text}\"", "it is so close to body \"${of_b.id.text}\" that an overlap cannot be ruled out. Move one of them slightly (${std.text.show(e)})")
+    }
+}

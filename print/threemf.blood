@@ -28,14 +28,17 @@ pub fn File.bytes(f: File) -> [u8] { f.bytes.view_of() }
 /// `<id>.3mf` is for OrcaSlicer, which opens it as a new project with all plates. `plate-1.3mf` and so on
 /// have one plate each for any slicer. `assembly.3mf` is for looking at the fit. Each part is an object
 /// named by its id, and the middle of a plate is the middle of the bed. The same project gives the same bytes
+///
+/// Filament slots go where OrcaSlicer reads them, for each body. Colors and names go into the list of
+/// materials that the 3MF standard gives, for other programs
 pub fn Project.threemf_files(p: Project) -> Vec<File> fails { Error } {
     let files: Vec<File> = [p.project_file()?]
     for i in 0..p.plates.len() {
-        let model = open_model("")
+        let model = p.open_model("")
         let items = std.bytes.Bytes.new()
         let names = open_names()
-        let count: u64 = 0
-        push_plate(p.plates[i], p.middle(0, 0)?, mut count, mut model, mut items, mut names)?
+        let count = p.first_number()
+        let _ = p.push_plate(p.plates[i], p.middle(0, 0)?, mut count, mut model, mut items, mut names)?
         files.push(package("plate-${i + 1}.3mf", closed_model(move model, items), closed_names(move names))?)
     }
     files.push(p.assembly_file()?)
@@ -50,22 +53,33 @@ priv fn Project.middle(p: Project, column: u64, row: u64) -> Pose fails { Error 
 // OrcaSlicer 2.5 reads plates only from its own projects and from files with this mark, which it opens as a
 // new project under the user's own printer, filament and process. It wants one setting to be there, and the
 // empty list says that none is applied
-const PLATES_MARK: str = " <metadata name=\"orca_published\">1</metadata>\n <metadata name=\"orca_published_keys\">[]</metadata>\n <metadata name=\"orca_published_config\">wipe_tower_rotation_angle = 0\n</metadata>\n"
+const PLATES_MARK: str = " <metadata name=\"orca_published\">1</metadata>\n <metadata name=\"orca_published_keys\">[]</metadata>\n"
+
+/// The marks of the project file
+///
+/// OrcaSlicer moves a body to the first filament when its slot has none. An entry that says nothing about a
+/// slot makes it add filaments up to there, and leaves those that the user has as they are. It counts no
+/// further than the list of colors, whose values it does not use
+priv fn Project.marks(p: Project) -> str {
+    let last = if p.filaments.len() > 0 { p.filaments[p.filaments.len() - 1].slot } else { 1 }
+    let entry = if last > 1 { " <metadata name=\"orca_published_material_keys\">[{&quot;slot&quot;:${last - 1}}]</metadata>\n" } else { "" }
+    let colors = if last > 1 { "filament_colour = #FFFFFF${";#FFFFFF".repeat(last - 1)}\n" } else { "" }
+    "$PLATES_MARK$entry <metadata name=\"orca_published_config\">wipe_tower_rotation_angle = 0\n$colors</metadata>\n"
+}
 
 priv fn Project.project_file(p: Project) -> File fails { Error } {
-    let model = open_model(PLATES_MARK)
+    let model = p.open_model(p.marks())
     let items = std.bytes.Bytes.new()
     let names = open_names()
     let plates = std.bytes.Bytes.new()
-    let count: u64 = 0
+    let count = p.first_number()
     let columns: u64 = 1
     while columns * columns < p.plates.len() { columns += 1 }
     for i in 0..p.plates.len() {
         let plate = p.plates[i]
-        let first = count + 1
-        push_plate(plate, p.middle(i % columns, i / columns)?, mut count, mut model, mut items, mut names)?
+        let objects = p.push_plate(plate, p.middle(i % columns, i / columns)?, mut count, mut model, mut items, mut names)?
         plates.push_str(" <plate>\n  <metadata key=\"plater_id\" value=\"${i + 1}\"/>\n  <metadata key=\"plater_name\" value=\"${escaped(plate.name)}\"/>\n")
-        for object in first..=count {
+        for object in objects {
             plates.push_str("  <model_instance>\n   <metadata key=\"object_id\" value=\"$object\"/>\n   <metadata key=\"instance_id\" value=\"0\"/>\n  </model_instance>\n")
         }
         plates.push_str(" </plate>\n")
@@ -77,40 +91,58 @@ priv fn escaped(text: str) -> str {
     text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
 }
 
-/// Adds the parts of a plate as separate objects
-priv fn push_plate(plate: Plate, middle: Pose, mut count: u64, mut model: std.bytes.Bytes, mut items: std.bytes.Bytes, mut names: std.bytes.Bytes) fails { Error } {
+/// Adds the parts of a plate as separate objects and gives their numbers
+priv fn Project.push_plate(p: Project, plate: Plate, middle: Pose, mut count: u64, mut model: std.bytes.Bytes, mut items: std.bytes.Bytes, mut names: std.bytes.Bytes) -> Vec<u64> fails { Error } {
+    let objects: Vec<u64> = []
     for part in plate.parts {
-        count += 1
-        push_part(mut model, count, part)
+        let alone = part.bodies.len() == 1
+        let first = count + 1
+        for body in part.bodies {
+            count += 1
+            p.push_mesh(mut model, count, if alone { part.id.text } else { body.id.text }, body)
+        }
+        if !alone {
+            count += 1
+            open_group(mut model, count, part.id.text)
+            for i in first..count { push_component(mut model, i, STILL) }
+            close_group(mut model)
+        }
         push_item(mut items, count, part.on_plate.then(middle)?)
         names.push_str(" <object id=\"$count\">\n  <metadata key=\"name\" value=\"${part.id.text}\"/>\n")
-        push_part_name(mut names, count, part.id.text)
+        // OrcaSlicer drops the slot of a body that is alone, and keeps the one of its object
+        if alone { names.push_str(slot_mark("  ", part.bodies[0])) }
+        for i in 0..part.bodies.len() { push_body_name(mut names, first + i, part.bodies[i].id.text, if alone { "" } else { slot_mark("   ", part.bodies[i]) }) }
         names.push_str(" </object>\n")
+        objects.push(count)
     }
+    objects
 }
 
 /// One object made of all parts, since a slicer drops separate objects onto the bed one by one
 priv fn Project.assembly_file(p: Project) -> File fails { Error } {
-    let model = open_model("")
+    let model = p.open_model("")
     let items = std.bytes.Bytes.new()
     let names = open_names()
-    let components = ""
+    let components = std.bytes.Bytes.new()
     let part_names = std.bytes.Bytes.new()
     let corners: Vec<Point> = []
-    let count: u64 = 0
+    let count = p.first_number()
     for plate in p.plates {
         for part in plate.parts {
-            count += 1
-            push_part(mut model, count, part)
-            components.push("    <component objectid=\"$count\" transform=\"${transform(part.in_assembly)}\"/>\n")
-            push_part_name(mut part_names, count, part.id.text)
-            for point in part.mesh.points { corners.push(part.in_assembly.apply(point)) }
+            for body in part.bodies {
+                count += 1
+                let name = if part.bodies.len() == 1 { "${part.id.text}" } else { "${part.id.text}-${body.id.text}" }
+                p.push_mesh(mut model, count, name, body)
+                push_component(mut components, count, part.in_assembly)
+                push_body_name(mut part_names, count, name, slot_mark("   ", body))
+            }
+            for point in placed_corners(part, part.in_assembly) { corners.push(point) }
         }
     }
     let whole = count + 1
-    model.push_str("  <object id=\"$whole\" type=\"model\" name=\"assembly\">\n   <components>\n")
-    model.push_str(components)
-    model.push_str("   </components>\n  </object>\n")
+    open_group(mut model, whole, "assembly")
+    model.push_bytes(components)
+    close_group(mut model)
     let box = box_of(corners)
     let middle = times(plus(box.low, box.high), 0.5)
     push_item(mut items, whole, Pose.moved(p.bed.width / 2.0 - middle.x, p.bed.depth / 2.0 - middle.y, -box.low.z)?)
@@ -120,11 +152,38 @@ priv fn Project.assembly_file(p: Project) -> File fails { Error } {
     package("assembly.3mf", closed_model(move model, items), closed_names(move names))?
 }
 
-priv fn open_model(marks: str) -> std.bytes.Bytes {
+// materials and objects share their numbers, so the list of materials takes the first one if it is there
+const PALETTE: u64 = 1
+/// The number before the one of the first object
+priv fn Project.first_number(p: Project) -> u64 { if p.colored() is .Some(_) { PALETTE } else { 0 } }
+/// The filaments with a color, which the 3MF standard asks for
+priv fn Project.colored(p: Project) -> Option<Vec<(Material, Color)>> {
+    let out: Vec<(Material, Color)> = []
+    for m in p.filaments { if m.color is .Some(c) { out.push((m.clone(), c)) } }
+    if out.len() == 0 { .None } else { .Some(out) }
+}
+/// Names the material of a body in the list, if it is there
+priv fn Project.material_mark(p: Project, b: Body) -> str {
+    if b.material is .Some(m) && p.colored() is .Some(all) {
+        for i in 0..all.len() { if all[i].0.slot == m.slot { return " pid=\"$PALETTE\" pindex=\"$i\"" } }
+    }
+    ""
+}
+/// The line for the filament slot of a body, which OrcaSlicer calls its extruder
+priv fn slot_mark(indent: str, b: Body) -> str {
+    if b.material is .Some(m) { "$indent<metadata key=\"extruder\" value=\"${m.slot}\"/>\n" } else { "" }
+}
+
+priv fn Project.open_model(p: Project, marks: str) -> std.bytes.Bytes {
     let out = std.bytes.Bytes.new()
     out.push_str("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
     out.push_str("<model unit=\"millimeter\" xml:lang=\"en-US\" xmlns=\"http://schemas.microsoft.com/3dmanufacturing/core/2015/02\">\n")
     out.push_str(" <metadata name=\"Application\">BloodCAD</metadata>\n$marks <resources>\n")
+    if p.colored() is .Some(all) {
+        out.push_str("  <basematerials id=\"$PALETTE\">\n")
+        for (m, color) in all { out.push_str("   <base name=\"${escaped(m.name ?? "slot ${m.slot}")}\" displaycolor=\"${color.text()}\"/>\n") }
+        out.push_str("  </basematerials>\n")
+    }
     out
 }
 priv fn closed_model(move out: std.bytes.Bytes, items: std.bytes.Bytes) -> std.bytes.Bytes {
@@ -133,23 +192,30 @@ priv fn closed_model(move out: std.bytes.Bytes, items: std.bytes.Bytes) -> std.b
     out.push_str(" </build>\n</model>\n")
     out
 }
-priv fn push_part(mut out: std.bytes.Bytes, number: u64, part: Part) {
+priv fn open_group(mut out: std.bytes.Bytes, number: u64, id: str) {
+    out.push_str("  <object id=\"$number\" type=\"model\" name=\"$id\">\n   <components>\n")
+}
+priv fn push_component(mut out: std.bytes.Bytes, object: u64, pose: Pose) {
+    out.push_str("    <component objectid=\"$object\" transform=\"${transform(pose)}\"/>\n")
+}
+priv fn close_group(mut out: std.bytes.Bytes) { out.push_str("   </components>\n  </object>\n") }
+priv fn Project.push_mesh(p: Project, mut out: std.bytes.Bytes, number: u64, id: str, body: Body) {
     // ids have no characters that XML would need to escape
-    out.push_str("  <object id=\"$number\" type=\"model\" name=\"${part.id.text}\">\n   <mesh>\n    <vertices>\n")
+    out.push_str("  <object id=\"$number\" type=\"model\" name=\"$id\"${p.material_mark(body)}>\n   <mesh>\n    <vertices>\n")
     let line = ""
-    for p in part.mesh.points {
+    for at in body.mesh.points {
         line.clear()
         line.push("     <vertex x=\"")
-        std.text.push_f32_shortest(mut line, p.x.to_f32())
+        std.text.push_f32_shortest(mut line, at.x.to_f32())
         line.push("\" y=\"")
-        std.text.push_f32_shortest(mut line, p.y.to_f32())
+        std.text.push_f32_shortest(mut line, at.y.to_f32())
         line.push("\" z=\"")
-        std.text.push_f32_shortest(mut line, p.z.to_f32())
+        std.text.push_f32_shortest(mut line, at.z.to_f32())
         line.push("\"/>\n")
         out.push_str(line)
     }
     out.push_str("    </vertices>\n    <triangles>\n")
-    for t in part.mesh.triangles {
+    for t in body.mesh.triangles {
         out.push_str("     <triangle v1=\"")
         out.push_u64(t[0].to_u64())
         out.push_str("\" v2=\"")
@@ -182,8 +248,8 @@ priv fn closed_names(move out: std.bytes.Bytes) -> std.bytes.Bytes {
     out.push_str("</config>\n")
     out
 }
-priv fn push_part_name(mut out: std.bytes.Bytes, object: u64, id: str) {
-    out.push_str("  <part id=\"$object\" subtype=\"normal_part\">\n   <metadata key=\"name\" value=\"$id\"/>\n  </part>\n")
+priv fn push_body_name(mut out: std.bytes.Bytes, object: u64, id: str, slot: str) {
+    out.push_str("  <part id=\"$object\" subtype=\"normal_part\">\n   <metadata key=\"name\" value=\"$id\"/>\n$slot  </part>\n")
 }
 
 const CONTENT_TYPES: str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">\n <Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>\n <Default Extension=\"model\" ContentType=\"application/vnd.ms-package.3dmanufacturing-3dmodel+xml\"/>\n <Default Extension=\"config\" ContentType=\"application/xml\"/>\n</Types>\n"
