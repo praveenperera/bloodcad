@@ -1,0 +1,119 @@
+namespace step
+
+/// Up to three decimals, since files round their numbers
+fn short(x: f64) -> str {
+    let text = ""
+    std.text.push_f64_trimmed(mut text, (x * 1e3).round() / 1e3 + 0.0, 3)
+    text
+}
+/// Three digits, since the round faces were measured by their facets
+fn about(x: f64) -> str {
+    if !(x > 0.0) { return "0" }
+    let step = std.f64.pow(10.0, x.log10().floor() - 2.0)
+    let text = ""
+    std.text.push_f64_trimmed(mut text, (x / step).round() * step, 9)
+    text
+}
+fn place(p: cad.V3) -> str { "(${short(p.x)}, ${short(p.y)}, ${short(p.z)})" }
+fn size(b: cad.Bounds) -> str { "${short(b.size().x)} x ${short(b.size().y)} x ${short(b.size().z)}" }
+fn box_words(b: cad.Bounds) -> str { "${size(b)}, from ${place(b.low)} to ${place(b.high)}" }
+
+/// Which axis a direction runs along, if it is one of the three as far as `short` can tell
+fn axis_of(v: cad.V3) -> Option<(str, f64)> {
+    for (name, along, one, other) in [("x", v.x, v.y, v.z), ("y", v.y, v.x, v.z), ("z", v.z, v.x, v.y)] {
+        if one.abs() < 5e-4 && other.abs() < 5e-4 { return .Some((name.clone(), along)) }
+    }
+    .None
+}
+/// A way such as `+z`
+fn way(v: cad.V3) -> str { if axis_of(v) is .Some((name, x)) { "${if x > 0.0 { "+" } else { "-" }}$name" } else { place(v) } }
+/// A line such as `z`, which has no way, so both of its ways give the same
+fn line(v: cad.V3) -> str {
+    if axis_of(v) is .Some((name, _)) { return name }
+    let lead = if v.z.abs() > 5e-4 { v.z } else if v.y.abs() > 5e-4 { v.y } else { v.x }
+    place(if lead < 0.0 { v.times(-1.0) } else { v })
+}
+
+/// The first words, and how many more there are
+fn some_of(words: [str], most: u64) -> str {
+    let out = std.text.join([words[i].clone() for i in 0..std.num.min(most, words.len())], ", ")
+    if words.len() > most { "$out and ${words.len() - most} more" } else { out }
+}
+
+/// Whether a letter shows nothing but moves the cursor, colors the terminal or turns the order of the text around
+fn is_hidden(c: std.text.Char) -> bool {
+    c < 32 || (c >= 127 && c < 160) || (c >= 0x200b && c <= 0x200f) || (c >= 0x2028 && c <= 0x202e) || (c >= 0x2060 && c <= 0x206f) || c == 0xfeff
+}
+
+/// The start of a text that is too long, up to its last comma unless that is far off
+fn cut(text: str, most: u64) -> str {
+    if text.len() <= most { return text.clone() }
+    let (out, whole): (str, str) = ("", "")
+    for c in std.text.chars(text) {
+        if out.len() + 8 > most { break }
+        if c == ',' { whole = out.clone() }
+        out.push_char(c)
+    }
+    if 2 * whole.len() < most { "$out ..." } else { "$whole, ..." }
+}
+
+/// A name from a file on one line, and not longer than a line can take
+fn tidy(name: str) -> str {
+    let (out, count): (str, u64) = ("", 0)
+    for c in std.text.chars(name) {
+        count += 1
+        if count > 60 { return "$out..." }
+        if c == '"' || is_hidden(c) { out.push(" ") } else { out.push_char(c) }
+    }
+    out
+}
+
+/// How several places that belong together lie to each other. All of them are seen along `v`
+fn pattern(places: [cad.V3], v: cad.V3) -> str {
+    let n = places.len()
+    if n == 1 { return "at ${place(places[0])}" }
+    let named = [place(p) for p in places]
+    if n == 2 { return "${short(places[0].distance_to(places[1]))} apart, at ${named[0]} and ${named[1]}" }
+    let middle = cad.v3(0.0, 0.0, 0.0)
+    for p in places { middle = middle.plus(p.times(1.0 / n.to_f64())) }
+    let radius = places[0].distance_to(middle)
+    let on_circle = places.all({ p => (p.distance_to(middle) - radius).abs() < 2.0 * SAME && p.minus(middle).dot(v).abs() < 2.0 * SAME })
+    if on_circle && n == 4 {
+        // four places as far from their middle, two of them across from the other two, are a rectangle
+        let far = [places[0].distance_to(places[i]) for i in 1u64..4]
+        let across = far[0].max(far[1]).max(far[2])
+        let sides = [d for d in far if d < across - SAME]
+        if (across - 2.0 * radius).abs() < 4.0 * SAME && sides.len() == 2 {
+            return "${short(sides[0])} x ${short(sides[1])} apart around ${place(middle)}: ${std.text.join(named, ", ")}"
+        }
+    }
+    if on_circle {
+        let nearest = [{
+            let least = std.f64.INFINITY
+            for q in places { if q.distance_to(p) > 0.0 { least = least.min(q.distance_to(p)) } }
+            least
+        } for p in places]
+        let step = 2.0 * radius * std.f64.sin(std.f64.PI / n.to_f64())
+        if nearest.all({ d => (d - step).abs() < 4.0 * SAME }) { return "evenly on a circle ${short(2.0 * radius)} wide around ${place(middle)}, one at ${named[0]}" }
+    }
+    let along = places[1].minus(places[0])
+    let in_row = [i for i in 1..n].all({ i => places[i].minus(places[i - 1]).minus(along).len() < 2.0 * SAME })
+    if in_row { return "in a row, ${short(along.len())} apart, from ${named[0]} to ${named[n - 1]}" }
+    "at ${some_of(named, 6)}"
+}
+
+/// Why there is no solid, in words that need no knowledge of the format
+fn why(f: files.StepFault) -> str {
+    match f {
+        .Surface { kind, faces } => "$faces of its faces ${if faces == 1 { "is" } else { "are" }} of a kind that is not read yet ($kind)"
+        .Curve { kind } => "it has an edge of a kind that is not read yet ($kind)"
+        .Loose { kind } => "the file has only $kind there, which enclose nothing"
+        .Apart { gap } => "an edge lies ${short(gap)} mm beside its face, so the file itself is wrong there"
+        .Nested => "the file has only its surfaces, one inside another, and does not say which of them is a hollow"
+        .BadPlace => "its place in the assembly stretches or mirrors it"
+        .Broken(.Tangled(p)) => "it passes through itself near ${place(p)} in its own places"
+        .Broken(.OpenEdge(p)) => "its surface has a gap at ${place(p)} in its own places"
+        .Broken(e) => "its faces do not close: $e"
+        .Damaged(e) => "its records are damaged: $e"
+    }
+}

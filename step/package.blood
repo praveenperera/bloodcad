@@ -1,0 +1,10 @@
+/// `step`: lists the sizes, holes and shafts of a STEP file
+Package {
+    name: "step"
+    entry: "step.main"
+    deps: [
+        Dep { name: "cad", source: .Path { path: "../cad" } }
+        Dep { name: "files", source: .Path { path: "../files" } }
+    ]
+    caps: [.Fs, .Stdio, .Env]
+}

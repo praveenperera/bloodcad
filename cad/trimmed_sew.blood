@@ -1,0 +1,114 @@
+namespace cad
+
+/// The body with one number for all corners within `reach` of each other, and one edge for those that run alike
+///
+/// Some programs give every face its own corners and edges, so the faces hang together by their places only. A body with
+/// numbers that lead nowhere stays as it is
+pub fn TrimmedBody.sewn(move b: TrimmedBody, reach: f64) -> TrimmedBody {
+    let (corners, edges) = (b.corners.len(), b.edges.len())
+    if b.edges.any({ e => std.num.max(e.from, e.to) >= corners }) || b.faces.any({ f => f.outlines.any({ o => o.any({ u => u.edge >= edges }) }) }) { return b }
+    let order: Vec<u64> = [i for i in 0..b.corners.len()]
+    order.sort_by { i, j => if b.corners[i].x < b.corners[j].x { Ordering.Less } else if b.corners[i].x > b.corners[j].x { Ordering.Greater } else { i.cmp(j) } }
+    let first = Vec.from_fn<u64>(b.corners.len()) { i => i }
+    for i in 0..order.len() {
+        let c = order[i]
+        if first[c] != c { continue }
+        let j = i + 1
+        while j < order.len() && b.corners[order[j]].x - b.corners[c].x <= reach {
+            let d = order[j]
+            if first[d] == d && b.corners[d].distance_to(b.corners[c]) <= reach { first[d] = c }
+            j += 1
+        }
+    }
+    let edges = [TrimmedEdge { from: first[e.from], to: first[e.to], curve: e.curve.clone(), reversed: e.reversed } for e in b.edges]
+    // the first edge that runs like each one, and whether that is the same way
+    let alike: Vec<EdgeUse> = []
+    let known: Map<(u64, u64), Vec<u64>> = Map.new()
+    for i in 0..edges.len() {
+        let e = edges[i]
+        let key = (std.num.min(e.from, e.to), std.num.max(e.from, e.to))
+        let others = known.lookup(key) ?? Vec.new<u64>()
+        let found: Option<EdgeUse> = .None
+        for o in others { if found is .None && e.runs_like(edges[o], b.corners, reach) is .Some(forward) { found = .Some(EdgeUse { edge: o, forward }) } }
+        if found is .None {
+            others.push(i)
+            known.insert(key, others)
+        }
+        alike.push(found ?? EdgeUse { edge: i, forward: true })
+    }
+    let faces: Vec<TrimmedFace> = []
+    for f in b.faces {
+        let outlines: Vec<Vec<EdgeUse>> = []
+        for o in f.outlines { outlines.push([EdgeUse { edge: alike[u.edge].edge, forward: alike[u.edge].forward == u.forward } for u in o]) }
+        faces.push(TrimmedFace { surface: f.surface, outlines })
+    }
+    TrimmedBody { corners: b.corners, edges, faces }
+}
+
+/// Whether two edges between the same corners go along the same places, and then whether they go the same way
+fn TrimmedEdge.runs_like(e: TrimmedEdge, o: TrimmedEdge, corners: [V3], reach: f64) -> Option<bool> {
+    let forward = e.from == o.from
+    if e.curve is .Line && o.curve is .Line { return .Some(forward) }
+    // the two may start their count at different places, so each is held against the lines of the other
+    let .Some(own) = (try e.between(corners, Tolerance.standard())).ok() else { return .None }
+    let .Some(row) = (try o.between(corners, Tolerance.standard())).ok() else { return .None }
+    if own.is_empty() || own.len() != row.len() { return .None }
+    if [i for i in 0..own.len()].all({ i => own[i].distance_to(row[i]) <= reach }) && e.from == o.from { return .Some(true) }
+    if [i for i in 0..own.len()].all({ i => own[i].distance_to(row[row.len() - 1 - i]) <= reach }) && e.from == o.to { return .Some(false) }
+    .None
+}
+
+/// The body with the outlines of some faces turned around, so that each edge runs one way for one face and the other
+/// way for the other
+///
+/// Some programs write a full ring, such as the rounding of a round edge, with an outline that contradicts all faces
+/// around it. The outlines that most faces agree on stay as they are. So does everything when no choice fits
+pub fn TrimmedBody.with_outlines_agreeing(move b: TrimmedBody) -> TrimmedBody {
+    // the faces at each edge with their ways. Seams stay inside of one face
+    let uses: Vec<Vec<(u64, bool)>> = Vec.from_fn<Vec<(u64, bool)>>(b.edges.len()) { _ => [] }
+    for f in 0..b.faces.len() {
+        for o in without_edge_seams(b.faces[f].outlines) { for u in o { if u.edge < uses.len() { uses[u.edge].push((f, u.forward)) } } }
+    }
+    // the faces beside each face, and whether the two contradict each other
+    let beside: Vec<Vec<(u64, bool)>> = Vec.from_fn<Vec<(u64, bool)>>(b.faces.len()) { _ => [] }
+    for row in uses {
+        if row.len() != 2 || row[0].0 == row[1].0 { continue }
+        beside[row[0].0].push((row[1].0, row[0].1 == row[1].1))
+        beside[row[1].0].push((row[0].0, row[0].1 == row[1].1))
+    }
+    let turned: Vec<Option<bool>> = Vec.filled(b.faces.len(), Option<bool>.None)
+    for f in 0..b.faces.len() {
+        if turned[f] is .Some(_) { continue }
+        turned[f] = .Some(false)
+        let group: Vec<u64> = [f]
+        let k: u64 = 0
+        while k < group.len() {
+            let own = turned[group[k]] ?? false
+            for (other, differs) in beside[group[k]] {
+                if turned[other] is .Some(t) {
+                    if t != (own != differs) { return b }
+                    continue
+                }
+                turned[other] = .Some(own != differs)
+                group.push(other)
+            }
+            k += 1
+        }
+        // the outline of a flat face shows by itself whether it runs the right way, so these count more
+        let weight: i64 = 0
+        for g in group { weight += (if turned[g] == .Some(true) { 1 } else { -1 }) * (if b.faces[g].surface is .Flat { .. } { 1000 } else { 1 }) }
+        if weight > 0 { for g in group { turned[g] = .Some(!(turned[g] ?? false)) } }
+    }
+    let faces: Vec<TrimmedFace> = []
+    for f in 0..b.faces.len() {
+        let outlines = b.faces[f].outlines.clone()
+        if turned[f] == .Some(true) {
+            for i in 0..outlines.len() {
+                outlines[i].reverse()
+                outlines[i] = [EdgeUse { edge: u.edge, forward: !u.forward } for u in outlines[i]]
+            }
+        }
+        faces.push(TrimmedFace { surface: b.faces[f].surface, outlines })
+    }
+    TrimmedBody { corners: b.corners, edges: b.edges, faces }
+}

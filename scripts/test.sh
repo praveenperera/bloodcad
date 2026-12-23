@@ -41,6 +41,14 @@ bassinet_brepjs() {
   ./build/bassinet export --printer verify/bassinet-printer.json --out out/bassinet-brepjs && $node verify/bassinet.ts out/bassinet-brepjs
 }
 types() { verify/node_modules/.bin/tsc -p verify; }
+step_program() { blood build step.main --release -o build/step; }
+# files that another program wrote, in two halves at the same time
+step_files() {
+  $node verify/step-read.ts out/step-read/0 0 2 > out/test/step-half 2>&1 & half=$!
+  $node verify/step-read.ts out/step-read/1 1 2 || { wait $half; cat out/test/step-half; return 1; }
+  wait $half || { cat out/test/step-half; return 1; }
+  cat out/test/step-half
+}
 # the gears take brepjs longer than all other areas together
 cases_mechanisms() { $node verify/cases.ts out/cases --only mechanisms; }
 cases_others() { $node verify/cases.ts out/cases --without mechanisms; }
@@ -86,13 +94,13 @@ if [ "$tests" ]; then expect units; fi
 if [ "$programs$ladder" ]; then expect check_program; fi
 if [ "$programs" ]; then
   expect build_cases programs print_programs view_programs package_outside print_files pictures kit_starter agents_guide quick_guide own_project
-  expect guide_examples bassinet_160 bassinet_170 bassinet_revisions bassinet_brepjs types cases_mechanisms cases_others ledger faults
+  expect guide_examples bassinet_160 bassinet_170 bassinet_revisions bassinet_brepjs types cases_mechanisms cases_others ledger faults step_program step_files
 fi
 if [ "$ladder" ]; then expect ladder_program read_back_program ladder_types ladder ladder_lines ladder_models read_back; fi
 
 # commands on one workspace cancel each other, so these take turns
 if [ "$library" ]; then run compiler trait_names quick_page; fi
-if [ "$programs" ]; then run build_cases programs print_programs view_programs; fi
+if [ "$programs" ]; then run build_cases programs print_programs view_programs step_program; fi
 if [ "$programs$ladder" ]; then run check_program; fi
 if [ "$ladder" ]; then run ladder_program read_back_program; fi
 # only checks without the compiler run beside the tests, and at most four of them, because other
@@ -101,7 +109,7 @@ if [ "$library" ]; then run units markers guide_command shown_types passed_error
 if [ "$programs" ]; then
   run bassinet_170 pictures bassinet_brepjs types kit_starter &
   run bassinet_160 print_files cases_others own_project &
-  run cases_mechanisms quick_guide &
+  run cases_mechanisms quick_guide step_files &
   run package_outside guide_examples ledger faults agents_guide &
 fi
 wait

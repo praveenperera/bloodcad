@@ -103,6 +103,15 @@ let plate = cad.extrude(logo[0], 2.0)?
 `cad` reads STL, OBJ, DXF and GLB, and `files` reads 3MF and SVG. GLB is what 3D generators and
 scan apps write. See [docs/inspect.md](docs/inspect.md#models-from-scan-apps-and-3d-generators).
 
+To build around a motor or bearing you bought, read the STEP file of its maker. This lists its sizes, holes and shafts, and where
+they are:
+
+```sh
+build/step motor.step
+```
+
+Bodies with spline faces cannot be read yet, and are named. See [docs/step.md](docs/step.md).
+
 Writing a STEP file for a CAD program:
 
 ```blood
@@ -134,14 +143,15 @@ other.
 To use the library in your own package, put this repository in a folder inside
 your workspace, as in `Workspace { members: ["bracket", "bloodcad/cad"] }`, and
 depend on `cad` by path. `examples/bracket/package.blood` shows the dependency.
-To read 3MF, SVG, or PNG files or write STEP files, add `bloodcad/files` the same way and run
+To read 3MF, SVG, PNG or STEP files or write STEP files, add `bloodcad/files` the same way and run
 `blood pkg lock` once.
 
 | Folder | Contents |
 | --- | --- |
 | `cad/` | The library |
-| `files/` | Reads 3MF, SVG, and PNG files, and writes STEP files. Needs three extra Blood packages: `xml`, `zip`, and `image` |
+| `files/` | Reads 3MF, SVG, and PNG files, and reads and writes STEP files. Needs three extra Blood packages: `xml`, `zip`, and `image` |
 | `check/` | Checks and compares STL files, and measures parts against the lines of a request, with its own code |
+| `step/` | Lists the sizes, holes and shafts in a STEP file |
 | `print/` | Writes named parts as 3MF files, including multi-filament parts |
 | `kit/` | Wraps a model's dimensions, parts, and checks behind one command |
 | `guide/` | Looks up the part of the guides, or the call, that somebody asks for. `scripts/guide.sh` starts it |
@@ -231,6 +241,8 @@ To read 3MF, SVG, or PNG files or write STEP files, add `bloodcad/files` the sam
   inserts, nuts and bearings
 - STL export (checked the way a slicer reads it before writing) and OBJ export
 - STEP export with names, colors and places. Faces are flat, so curves are facets
+- Reading the STEP files of makers with their exact holes and shafts, except for spline faces, and
+  a list of the sizes in them
 - Reading STL, OBJ, 3MF and GLB files as solids, with units, names, colors, filaments
   and places
 - Reading outlines from DXF and SVG files to extrude or cut, keeping curves as curves.

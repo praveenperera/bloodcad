@@ -1,0 +1,550 @@
+namespace cad
+
+/// A round surface rolled out flat, about as large as it is, with the outside of the body in front
+///
+/// `x` goes around the axis and `y` along the side. On a ring `y` goes around the tube. A ball is seen from one of its
+/// points instead, its pole, which lies outside of the face, so there is no seam and no end
+struct Roll {
+    surface: Surface
+    kind: RollKind
+    /// The middle, or the tip of a cone
+    from: V3
+    /// Around the axis from `x` to `y`
+    x: V3
+    y: V3
+    z: V3
+    /// -1 where the material lies around the surface, so that the outside is still in front
+    turn: f64
+    /// The radius that lengths along `x` belong to
+    wide: f64
+    /// How much shorter lengths along `y` are than on the surface, so that a facet is about as wide as tall
+    squat: f64
+    /// The lines that open the surface, one across `x` and one across `y`
+    cut: [Option<f64>; 2]
+}
+
+@derive(Copy) enum RollKind { Cylinder, Cone { sin: f64, cos: f64 }, Torus { tube: f64 }, Ball }
+
+/// An outline on the rolled out surface, with every point next to the one before. `turns` says how often it goes around
+/// each way until it is back at its start
+struct RollRing { ids: Vec<u64>, at: Vec<V2>, turns: [i64; 2] }
+
+/// Outlines that lie flat without gaps, or a place on an edge that needs a point for that
+enum RollPlan { Ready(Vec<RollRing>), Wants { from: u64, to: u64, at: V3 } }
+
+/// Where an outline crosses a line. The face goes on from here along the line, or ends here
+@derive(Copy) struct RollCross { along: f64, node: u64, starts: bool }
+
+/// Places closer than this to a line lie on it, in mm
+const ROLL_NEAR: f64 = 1e-7
+
+fn pick(v: V2, k: u64) -> f64 { if k == 0 { v.x } else { v.y } }
+fn picked(k: u64, own: f64, other: f64) -> V2 { if k == 0 { v2(own, other) } else { v2(other, own) } }
+
+/// `None` for a surface that is not round
+fn Roll.of(s: Surface, rings: [Vec<u64>], points: [V3], tolerance: Tolerance) -> Option<Roll> {
+    let (kind, axis, hollow, wide) = match s {
+        .Cylinder { axis, radius, hollow } => (RollKind.Cylinder, axis, hollow, radius)
+        .Cone { axis, degrees, hollow } => {
+            let (sin, cos) = sin_cos_degrees(degrees)
+            let most: f64 = 1e-3
+            for r in rings { for i in r { most = most.max(points[i].minus(axis.through).cross(axis.direction.v).len()) } }
+            (RollKind.Cone { sin, cos }, axis, hollow, most)
+        }
+        .Torus { axis, ring_radius, tube_radius, hollow } => (RollKind.Torus { tube: tube_radius }, axis, hollow, ring_radius)
+        .Sphere { center, radius, hollow } => (RollKind.Ball, Axis { through: center, direction: Z_AXIS }, hollow, radius)
+        _ => { return .None }
+    }
+    let (x, y) = axis.direction.sides()
+    let r = Roll { surface: s, kind, from: axis.through, x, y, z: axis.direction.v, turn: if hollow { -1.0 } else { 1.0 }, wide, squat: 1.0, cut: [.None, .None] }
+    .Some(if kind is .Ball { r.seen_from(r.pole(rings, points)) } else { Roll { squat: r.squatness(rings, points, tolerance), ..r } })
+}
+
+/// The width of a facet through its height, both as large as the tolerance lets them be
+///
+/// Facets that are as wide as tall would be needlessly many on a long pin or on a thin ring
+fn Roll.squatness(r: Roll, rings: [Vec<u64>], points: [V3], t: Tolerance) -> f64 {
+    let whole = 2.0 * std.f64.PI
+    if r.kind is .Torus { tube } {
+        // a wide facet that bows out by more than a part of its height would lie crooked on the ring
+        let turn = whole / t.facets(tube, whole).to_f64()
+        let bow = (2.0 * tube * turn * turn / (r.wide + tube)).sqrt()
+        return (whole / t.facets(r.wide + tube, whole).to_f64()).min(bow) * r.wide / (turn * tube)
+    }
+    let (low, high): (f64, f64) = (std.f64.INFINITY, -std.f64.INFINITY)
+    for ring in rings {
+        for i in ring {
+            let y = r.flat(points[i]).y
+            low = low.min(y)
+            high = high.max(y)
+        }
+    }
+    let width = whole * r.wide / t.facets(r.wide, whole).to_f64()
+    if high - low > width { width / (high - low) } else { 1.0 }
+}
+
+/// The ball as it looks from a point on it
+fn Roll.seen_from(r: Roll, pole: V3) -> Roll {
+    let (x, y) = Direction { v: pole.times(-r.turn) }.sides()
+    Roll { x, y, z: pole, ..r.clone() }
+}
+
+/// A point of the ball outside of a face, as far from its outlines as a few tries find
+fn Roll.pole(r: Roll, rings: [Vec<u64>], points: [V3]) -> V3 {
+    if rings.is_empty() { return Z_AXIS.v }
+    let ways: Vec<V3> = []
+    for i in 0u64..64 {
+        let z = 1.0 - (2.0 * i.to_f64() + 1.0) / 64.0
+        let (sin, cos) = sin_cos_degrees(137.50776405 * i.to_f64())
+        ways.push(v3((1.0 - z * z).sqrt() * cos, (1.0 - z * z).sqrt() * sin, z))
+    }
+    // a small gap in a nearly whole ball lies to the right of an outline
+    for ring in rings {
+        let step = ring.len() / 16 + 1
+        for i in 0..ring.len() {
+            if i % step != 0 { continue }
+            let (a, b) = (points[ring[i]].minus(r.from).unit(), points[ring[(i + 1) % ring.len()]].minus(r.from).unit())
+            for far in [0.5f64, 4.0] { ways.push(a.plus(b).times(0.5).plus(b.minus(a).cross(a).times(far * r.turn)).unit()) }
+        }
+    }
+    let best: (f64, V3) = (-1.0, ways[0])
+    for way in ways {
+        let seen = r.seen_from(way)
+        let area: f64 = 0.0
+        let gap = std.f64.INFINITY
+        for ring in rings {
+            area += {
+                let row: Vec<V2> = [seen.flat(points[i]) for i in ring]
+                polygon_area(row)
+            }
+            for i in ring { gap = gap.min(points[i].minus(r.from).unit().minus(way).len()) }
+        }
+        // from inside of the face it is what lies around the outlines, and they run the wrong way
+        if area > 0.0 && gap > best.0 { best = (gap, way) }
+    }
+    best.1
+}
+
+/// The length once around along `x` or `y`, or `None` where the surface goes on
+fn Roll.period(r: Roll, k: u64) -> Option<f64> {
+    match r.kind {
+        .Ball => .None
+        .Torus { tube } => .Some(2.0 * std.f64.PI * (if k == 0 { r.wide } else { tube * r.squat }))
+        _ => if k == 0 { .Some(2.0 * std.f64.PI * r.wide) } else { .None }
+    }
+}
+
+/// Where a place of the body lies on the rolled out surface
+fn Roll.flat(r: Roll, p: V3) -> V2 {
+    let d = p.minus(r.from)
+    if r.kind is .Ball {
+        let u = d.unit()
+        let k = 2.0 * r.wide / (1.0 - u.dot(r.z)).max(1e-12)
+        return v2(k * u.dot(r.x), k * u.dot(r.y))
+    }
+    let (x, y, z) = (d.dot(r.x), d.dot(r.y), d.dot(r.z))
+    let around = r.turn * r.wide * std.f64.atan2(y, x)
+    let out = std.f64.hypot(x, y)
+    match r.kind {
+        .Cone { sin, cos } => v2(around, (z * cos + out * sin) * r.squat)
+        .Torus { tube } => v2(around, tube * r.squat * std.f64.atan2(z, out - r.wide))
+        _ => v2(around, z * r.squat)
+    }
+}
+
+/// The place on the surface
+fn Roll.place(r: Roll, at: V2) -> V3 {
+    if r.kind is .Ball {
+        let (x, y) = (at.x / (2.0 * r.wide), at.y / (2.0 * r.wide))
+        let s = x * x + y * y
+        return r.from.plus(r.x.times(2.0 * x).plus(r.y.times(2.0 * y)).plus(r.z.times(s - 1.0)).times(r.wide / (s + 1.0)))
+    }
+    let angle = r.turn * at.x / r.wide
+    let way = r.x.times(std.f64.cos(angle)).plus(r.y.times(std.f64.sin(angle)))
+    let along = at.y / r.squat
+    let (out, up) = match r.kind {
+        .Cone { sin, cos } => (along * sin, along * cos)
+        .Torus { tube } => (r.wide + tube * std.f64.cos(along / tube), tube * std.f64.sin(along / tube))
+        _ => (r.wide, along)
+    }
+    r.from.plus(way.times(out)).plus(r.z.times(up))
+}
+
+/// The direction that the surface faces at a place, or `None` at the tip of a cone
+fn Roll.normal(r: Roll, p: V3) -> Option<V3> {
+    let d = p.minus(r.from)
+    if r.kind is .Ball { return .Some(d.unit()) }
+    let across = d.minus(r.z.times(d.dot(r.z)))
+    if across.len() <= 1e-9 { return .None }
+    match r.kind {
+        .Cone { sin, cos } => .Some(across.unit().times(cos).minus(r.z.times(sin)))
+        .Torus { .. } => .Some(d.minus(across.unit().times(r.wide)).unit())
+        _ => .Some(across.unit())
+    }
+}
+
+/// Whether a place is the tip of the cone, where every angle is the same point
+fn Roll.at_tip(r: Roll, p: V3) -> bool { r.kind is .Cone { .. } && p.distance_to(r.from) <= 1e-6 }
+
+/// Follows an outline over the rolled out surface
+fn Roll.walked(r: Roll, ring: [u64], points: [V3]) -> RollRing {
+    let n = ring.len()
+    let (around, over) = (r.period(0), r.period(1))
+    let first = 0u64
+    while first < n && r.at_tip(points[ring[first]]) { first += 1 }
+    if first == n { return RollRing { ids: ring.to_vec(), at: Vec.filled(n, v2(0.0, 0.0)), turns: [0, 0] } }
+    let out = RollRing { ids: [], at: [], turns: [0, 0] }
+    let last = r.flat(points[ring[first]])
+    let start = last
+    let tip: Option<u64> = .None
+    for i in 0..=n {
+        let id = ring[(first + i) % n]
+        if r.at_tip(points[id]) {
+            out.ids.push(id)
+            out.at.push(v2(last.x, 0.0))
+            tip = .Some(id)
+            continue
+        }
+        let p = r.flat(points[id])
+        if around is .Some(length) {
+            p.x += if tip is .Some(_) {
+                // the face lies in front of the tip, so an outline through it turns forward there
+                length * (std.f64.floor((last.x - p.x) / length + 1e-9) + 1.0)
+            } else { length * std.f64.round((last.x - p.x) / length) }
+        }
+        if over is .Some(length) { p.y += length * std.f64.round((last.y - p.y) / length) }
+        if tip is .Some(t) {
+            out.ids.push(t)
+            out.at.push(v2(p.x, 0.0))
+            tip = .None
+        }
+        last = p
+        if i == n { break }
+        out.ids.push(id)
+        out.at.push(p)
+    }
+    if around is .Some(length) { out.turns[0] = std.f64.round((last.x - start.x) / length).to_i64() }
+    if over is .Some(length) { out.turns[1] = std.f64.round((last.y - start.y) / length).to_i64() }
+    out
+}
+
+/// Where the step from point `i` leads
+fn RollRing.next(o: RollRing, i: u64, r: Roll) -> V2 {
+    if i + 1 < o.at.len() { return o.at[i + 1] }
+    v2(o.at[0].x + o.turns[0].to_f64() * (r.period(0) ?? 0.0), o.at[0].y + o.turns[1].to_f64() * (r.period(1) ?? 0.0))
+}
+
+/// Opens the surface along lines until every outline lies flat and closed
+fn Roll.unrolled(mut r: Roll, face: u64, rings: [Vec<u64>], mut w: TrimmedWork) -> RollPlan fails { TrimmedError } {
+    let ids: Vec<Vec<u64>> = [x.clone() for x in rings]
+    let done: [bool; 2] = [false, false]
+    loop {
+        let now = [r.walked(x, w.points) for x in ids]
+        if r.kind is .Ball { return .Ready(now) }
+        let k: u64 = if now.any({ o => o.turns[0] != 0 }) { 0 } else if now.any({ o => o.turns[1] != 0 }) { 1 }
+            // a ring with nothing but holes goes all the way around both ways
+            else if r.kind is .Torus { .. } && !now.any({ o => polygon_area(o.at) > 0.0 }) { 0 }
+            else { return .Ready(now) }
+        if done[k] { fail .BadOutlines { face } }
+        done[k] = true
+        let sum: i64 = 0
+        for o in now { sum += o.turns[k] }
+        // an outline around a cone that has nothing below it has the tip there
+        let tip: Option<u64> = if sum == -1 && r.kind is .Cone { .. } { .Some(w.point(r.from)) } else if sum == 0 { .None } else { fail .BadOutlines { face } }
+        let line = r.cut[k] ?? r.best_line(now, k)
+        r.cut[k] = .Some(line)
+        match r.opened(face, now, k, line, tip, mut w)? {
+            .Ready(next) => { ids = [o.ids.clone() for o in next] }
+            .Wants { from, to, at } => { return .Wants { from, to, at } }
+        }
+    }
+}
+
+/// How far a value is past the last line, and the number of that line. A value a hair before a line is on it
+fn line_before(x: f64, period: f64) -> (f64, f64) {
+    let n = std.f64.floor((x + ROLL_NEAR) / period)
+    (x - n * period, n)
+}
+
+/// A line that goes through points which are there anyway, and passes the others at a distance
+fn Roll.best_line(r: Roll, rings: [RollRing], k: u64) -> f64 {
+    let period = r.period(k) ?? 1.0
+    let all: Vec<f64> = []
+    let good: Vec<f64> = []
+    for o in rings {
+        for p in o.at {
+            all.push(line_before(pick(p, k), period).0)
+            if o.turns[k] != 0 { good.push(pick(p, k)) }
+        }
+    }
+    if all.is_empty() { return 0.0 }
+    if good.is_empty() { good = all.clone() }
+    let step = good.len() / 48 + 1
+    let tries = [good[i] for i in 0..good.len() if i % step == 0]
+    // the middle of the widest gaps meets no point at all
+    all.sort_by { a, b => if a < b { Ordering.Less } else if a > b { Ordering.Greater } else { Ordering.Equal } }
+    let gaps: Vec<(f64, f64)> = []
+    for i in 0..all.len() {
+        let next = if i + 1 < all.len() { all[i + 1] } else { all[0] + period }
+        gaps.push((next - all[i], (next + all[i]) / 2.0))
+    }
+    gaps.sort_by { a, b => if a.0 > b.0 { Ordering.Less } else if a.0 < b.0 { Ordering.Greater } else { Ordering.Equal } }
+    for i in 0..std.num.min(gaps.len(), 8) { tries.push(gaps[i].1) }
+    let best: (f64, f64) = (std.f64.INFINITY, 0.0)
+    for c in tries {
+        let cost: f64 = 0.0
+        let gap = period
+        for o in rings {
+            for i in 0..o.at.len() {
+                let (x, y) = (pick(o.at[i], k) - c, pick(o.next(i, r), k) - c)
+                let ((past, m), (then, n)) = (line_before(x, period), line_before(y, period))
+                let (here, there) = (past.abs() <= ROLL_NEAR, then.abs() <= ROLL_NEAR)
+                // a step along the line would lie on the seam
+                if here && there { cost += 1000.0 }
+                if m != n && !here && !there { cost += 10.0 }
+                if !here { gap = gap.min(past).min(period - past) }
+            }
+        }
+        // points this close to the line would make needles
+        if gap < 1e-3 * period { cost += 5.0 }
+        cost -= gap / period
+        if cost < best.0 { best = (cost, c) }
+    }
+    best.1
+}
+
+/// The outlines after a cut along the line where `x`, or `y` for `k` 1, is `line`
+fn Roll.opened(r: Roll, face: u64, rings: [RollRing], k: u64, line: f64, tip: Option<u64>, mut w: TrimmedWork) -> RollPlan fails { TrimmedError } {
+    let period = r.period(k) ?? fail .BadOutlines { face }
+    let ids: Vec<u64> = []
+    let next: Vec<u64> = []
+    let crosses: Vec<RollCross> = []
+    for o in rings {
+        let base = ids.len()
+        let n = o.at.len()
+        for i in 0..n {
+            ids.push(o.ids[i])
+            next.push(base + (i + 1) % n)
+            let (here, there) = (o.at[i], o.next(i, r))
+            let ((past, m), (then, l)) = (line_before(pick(here, k) - line, period), line_before(pick(there, k) - line, period))
+            if m == l { continue }
+            if (m - l).abs() > 1.0 { fail .BadOutlines { face } }
+            let up = l > m
+            let starts = if k == 0 { up } else { !up }
+            if up && then.abs() <= ROLL_NEAR { crosses.push(RollCross { along: pick(there, 1 - k), node: base + (i + 1) % n, starts }) }
+            else if !up && past.abs() <= ROLL_NEAR { crosses.push(RollCross { along: pick(here, 1 - k), node: base + i, starts }) }
+            else { return .Wants { from: o.ids[i], to: o.ids[(i + 1) % n], at: r.crossing(w.points[o.ids[i]], w.points[o.ids[(i + 1) % n]], here, k, line + m.max(l) * period) } }
+        }
+    }
+    if tip is .Some(t) {
+        crosses.push(RollCross { along: 0.0, node: ids.len(), starts: true })
+        next.push(ids.len())
+        ids.push(t)
+    }
+    let other = r.period(1 - k)
+    if crosses.is_empty() {
+        let around = other ?? fail .BadOutlines { face }
+        let seam = r.seam(k, line, 0.0, around, mut w)
+        seam.push(w.point(r.place(picked(k, line, 0.0))))
+        let back = [seam[seam.len() - 1 - i] for i in 0..seam.len()]
+        let out = [o.clone() for o in rings]
+        out.push(RollRing { ids: seam, at: [], turns: [0, 0] })
+        out.push(RollRing { ids: back, at: [], turns: [0, 0] })
+        return .Ready(out)
+    }
+    if other is .Some(length) { for i in 0..crosses.len() { crosses[i].along = line_before(crosses[i].along, length).0 } }
+    crosses.sort_by { a, b => if a.along < b.along { Ordering.Less } else if a.along > b.along { Ordering.Greater } else { Ordering.Equal } }
+    let n = crosses.len()
+    // on a ring the face may go on over the place where the count starts anew
+    let first: u64 = if crosses[0].starts || other is .None { 0 } else { 1 }
+    for i in 0..n { if n % 2 != 0 || crosses[(first + i) % n].starts != (i % 2 == 0) { fail .BadOutlines { face } } }
+    for i in 0..(n / 2) {
+        let (p, q) = (crosses[(first + 2 * i) % n], crosses[(first + 2 * i + 1) % n])
+        // two cuts at one place have the whole way around between them
+        let to = if other is .Some(length) && q.along <= p.along + ROLL_NEAR { q.along + length } else { q.along }
+        let seam = r.seam(k, line, p.along, to, mut w)
+        // the seam lies on both sides of the cut, once each way
+        let (p2, q2) = (ids.len(), ids.len() + 1)
+        ids.push(ids[p.node])
+        ids.push(ids[q.node])
+        next.push(next[p.node])
+        next.push(next[q.node])
+        let at = p.node
+        for s in seam {
+            next[at] = ids.len()
+            at = ids.len()
+            ids.push(s)
+            next.push(0)
+        }
+        next[at] = q2
+        at = q.node
+        for j in 0..seam.len() {
+            next[at] = ids.len()
+            at = ids.len()
+            ids.push(seam[seam.len() - 1 - j])
+            next.push(0)
+        }
+        next[at] = p2
+    }
+    let seen: Vec<bool> = Vec.filled(ids.len(), false)
+    let out: Vec<RollRing> = []
+    for i in 0..ids.len() {
+        if seen[i] { continue }
+        let ring: Vec<u64> = []
+        let at = i
+        while !seen[at] {
+            seen[at] = true
+            // the tip and other ends of a seam can follow themselves
+            if ring.is_empty() || ring[ring.len() - 1] != ids[at] { ring.push(ids[at]) }
+            at = next[at]
+        }
+        if ring.len() > 1 && ring[0] == ring[ring.len() - 1] { let _ = ring.try_pop() }
+        if ring.len() > 1 { out.push(RollRing { ids: ring, at: [], turns: [0, 0] }) }
+    }
+    .Ready(out)
+}
+
+/// New points on a cut between two places of it, where it bends
+fn Roll.seam(r: Roll, k: u64, line: f64, from: f64, to: f64, mut w: TrimmedWork) -> Vec<u64> {
+    let .Torus { tube } = r.kind else { return [] }
+    let pieces = if k == 0 { w.tolerance.facets(tube, (to - from) / (tube * r.squat)) } else {
+        w.tolerance.facets((r.wide + tube * std.f64.cos(line / (tube * r.squat))).max(1e-6), (to - from) / r.wide)
+    }
+    [w.point(r.place(picked(k, line, from + (to - from) * i.to_f64() / pieces.to_f64()))) for i in 1..pieces]
+}
+
+/// The place between two points where a line passes
+fn Roll.crossing(r: Roll, a: V3, b: V3, start: V2, k: u64, value: f64) -> V3 {
+    let period = r.period(k) ?? 1.0
+    let (low, high): (f64, f64) = (0.0, 1.0)
+    let up = pick(start, k) < value
+    for _ in 0..60 {
+        let t = (low + high) / 2.0
+        let x = pick(r.flat(a.plus(b.minus(a).times(t))), k)
+        x += period * std.f64.round((value - x) / period)
+        if (x < value) == up { low = t } else { high = t }
+    }
+    a.plus(b.minus(a).times((low + high) / 2.0))
+}
+
+/// Finds the cuts of a round face, and puts points on its edges where a cut meets them
+fn TrimmedBody.rolled(b: TrimmedBody, face: u64, mut w: TrimmedWork) -> Option<Roll> fails { TrimmedError } {
+    let surface = b.faces[face].surface
+    if surface is .Flat { .. } { return .None }
+    let roll = Roll.of(surface, b.rings(face, w), w.points, w.tolerance) ?? fail .NoPlainSurface { face }
+    for _ in 0..10_000 {
+        match roll.unrolled(face, b.rings(face, w), mut w)? {
+            .Ready(_) => { return .Some(roll) }
+            .Wants { from, to, at } => { if !b.put_point(face, from, to, at, mut w) { break } }
+        }
+    }
+    fail .BadOutlines { face }
+}
+
+/// Puts a point between two neighbors on an edge of the face
+fn TrimmedBody.put_point(b: TrimmedBody, face: u64, from: u64, to: u64, at: V3, mut w: TrimmedWork) -> bool {
+    for o in b.faces[face].outlines {
+        for u in o {
+            let way = w.ways[u.edge]
+            for i in 1..way.len() {
+                if !((way[i - 1] == from && way[i] == to) || (way[i - 1] == to && way[i] == from)) { continue }
+                let id = w.point(at)
+                return (try w.ways[u.edge].insert(i, id)).ok() is .Some(_)
+            }
+        }
+    }
+    false
+}
+
+/// The triangles of a round face between its outlines, with new points inside where the surface needs them
+fn Roll.triangles(r: Roll, face: u64, rings: [Vec<u64>], mut w: TrimmedWork) -> Vec<u64> fails { TrimmedError } {
+    if r.kind is .Ball && rings.is_empty() {
+        // two halves with one rim
+        let count = std.num.max(w.tolerance.facets(r.wide, 2.0 * std.f64.PI), 4)
+        let rim: Vec<u64> = []
+        for i in 0..count {
+            let (sin, cos) = sin_cos_degrees(360.0 * i.to_f64() / count.to_f64())
+            rim.push(w.point(r.place(v2(2.0 * r.wide * cos, 2.0 * r.wide * sin))))
+        }
+        let back = [rim[count - 1 - i] for i in 0..count]
+        let out = r.triangles(face, [rim], mut w)?
+        out.append_move(r.seen_from(r.z.times(-1.0)).triangles(face, [back], mut w)?)
+        return out
+    }
+    let own = r.clone()
+    let .Ready(flat) = own.unrolled(face, rings, mut w)? else { fail .BadOutlines { face } }
+    let ids: Vec<u64> = []
+    let loops: Vec<Vec<V2>> = []
+    let outer = [o.at.clone() for o in flat if polygon_area(o.at) > 0.0]
+    for o in flat {
+        for i in o.ids { ids.push(i) }
+        loops.push(if polygon_area(o.at) > 0.0 { o.at.clone() } else { own.home(o.at, outer) })
+    }
+    let at: Vec<V2> = []
+    for l in loops { for p in l { at.push(p) } }
+    let web = FreeWeb.over(move at, trimmed_area(move loops, face)?)
+    let steps: Vec<u64> = [h for h in 0..web.corners.len()]
+    web.touched.clear()
+    while (try steps.pop()).ok() is .Some(h) {
+        if !(web.pair[h] is .Some(_)) { continue }
+        let (a, b) = (web.corners[h], web.corners[free_next(h)])
+        let c = web.corners[free_next(free_next(h))]
+        let (p, q, o) = (w.points[ids[a]], w.points[ids[b]], w.points[ids[c]])
+        if !own.strays(p, q, w.tolerance) && !own.is_crooked(p, q, o, w.tolerance) { continue }
+        if web.corners.len() / 3 > MOST_TRIANGLES / 8 { fail .Shape(.TooFine) }
+        let middle = web.at[a].plus(web.at[b]).times(0.5)
+        ids.push(w.point(own.place(middle)))
+        web.add(h / 3, middle, .Some(h % 3))
+        for t in web.touched { for s in (3 * t)..(3 * t + 3) { steps.push(s) } }
+        web.touched.clear()
+    }
+    [ids[c] for c in web.corners]
+}
+
+/// Whether a straight line between two points of the surface leaves it too far, or its ends face too different ways
+fn Roll.strays(r: Roll, a: V3, b: V3, t: Tolerance) -> bool {
+    // the edges around already use up the tolerance, and points on them may be off the surface
+    let ends = r.surface.miss(a).max(r.surface.miss(b))
+    if r.surface.miss(a.plus(b).times(0.5)) > INNER_SLACK * t.chord + ends { return true }
+    let (.Some(m), .Some(n)) = (r.normal(a), r.normal(b)) else { return false }
+    m.dot(n) < std.f64.cos((INNER_SLACK * t.step).min(std.f64.PI))
+}
+
+/// Whether a facet leans against the surface although its corners lie on it, and `a` to `b` is its longest side
+fn Roll.is_crooked(r: Roll, a: V3, b: V3, c: V3, t: Tolerance) -> bool {
+    let long = a.distance_to(b)
+    if long < b.distance_to(c) || long < c.distance_to(a) { return false }
+    let n = b.minus(a).cross(c.minus(a))
+    // nobody sees how a facet lies that is thinner than the tolerance
+    if n.len() <= long * t.chord { return false }
+    let least = std.f64.cos((2.0 * t.step).min(std.f64.PI / 3.0))
+    for p in [a, b, c] {
+        if r.normal(p) is .Some(m) { if n.unit().dot(m.times(r.turn)) < least { return true } }
+    }
+    false
+}
+
+/// A hole moved by whole turns into the outline around it
+fn Roll.home(r: Roll, hole: [V2], outer: [Vec<V2>]) -> Vec<V2> {
+    let long = 0u64
+    for i in 0..hole.len() {
+        if hole[(i + 1) % hole.len()].distance_to(hole[i]) > hole[(long + 1) % hole.len()].distance_to(hole[long]) { long = i }
+    }
+    let p = hole[long].plus(hole[(long + 1) % hole.len()]).times(0.5)
+    for i in [0.0f64, 1.0, -1.0, 2.0, -2.0] {
+        for j in [0.0f64, 1.0, -1.0, 2.0, -2.0] {
+            let by = v2(i * (r.period(0) ?? 0.0), j * (r.period(1) ?? 0.0))
+            if outer.any({ o => polygon_holds(o, p.plus(by)) }) { return [q.plus(by) for q in hole] }
+        }
+    }
+    hole.to_vec()
+}
+
+fn polygon_holds(outline: [V2], p: V2) -> bool {
+    let inside = false
+    for i in 0..outline.len() {
+        let (a, b) = (outline[i], outline[(i + 1) % outline.len()])
+        if (a.y > p.y) != (b.y > p.y) && p.x < a.x + (b.x - a.x) * (p.y - a.y) / (b.y - a.y) { inside = !inside }
+    }
+    inside
+}

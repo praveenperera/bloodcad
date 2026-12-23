@@ -1,0 +1,487 @@
+namespace files
+
+/// Writes the lines of a small STEP file as a CAD program would, with exact round faces
+struct StepSample { lines: Vec<str> }
+
+const MILLI: str = "(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.))"
+
+fn StepSample.new() -> StepSample { StepSample { lines: [] } }
+/// Adds a record and gives its number
+fn StepSample.add(mut s: StepSample, text: str) -> u64 {
+    s.lines.push("#${s.lines.len() + 1}=$text;")
+    s.lines.len()
+}
+fn StepSample.point(mut s: StepSample, x: f64, y: f64, z: f64) -> u64 { s.add("CARTESIAN_POINT('',(${x}E0,${y}E0,${z}E0))") }
+fn StepSample.corner(mut s: StepSample, x: f64, y: f64, z: f64) -> u64 { let p = s.point(x, y, z); s.add("VERTEX_POINT('',#$p)") }
+/// A place whose z axis points along `z` and x axis along `x`, such as `0.,0.,1.`
+fn StepSample.frame(mut s: StepSample, at: (f64, f64, f64), z: str = "0.,0.,1.", x: str = "1.,0.,0.") -> u64 {
+    let p = s.point(at.0, at.1, at.2)
+    let up = s.add("DIRECTION('',($z))")
+    let side = s.add("DIRECTION('',($x))")
+    s.add("AXIS2_PLACEMENT_3D('',#$p,#$up,#$side)")
+}
+fn StepSample.face(mut s: StepSample, surface: u64, outlines: [str]) -> u64 {
+    let bounds: Vec<str> = []
+    for o in outlines {
+        let ring = s.add("EDGE_LOOP('',($o))")
+        bounds.push("#${s.add("FACE_BOUND('',#$ring,.T.)")}")
+    }
+    s.add("ADVANCED_FACE('',(${std.text.join(bounds, ",")}),#$surface,.T.)")
+}
+fn StepSample.along(mut s: StepSample, edge: u64, forward: bool) -> str { "#${s.add("ORIENTED_EDGE('',*,*,#$edge,.${if forward { "T" } else { "F" }}.)")}" }
+
+/// A round bar that stands on z = 0. `side` can be another surface than its cylinder, and `top` another radius at its end
+fn StepSample.bar(mut s: StepSample, name: str, radius: f64, height: f64, side: str = "", top: Option<f64> = .None) -> u64 {
+    let end = top ?? radius
+    let (low, high) = (s.corner(radius, 0.0, 0.0), s.corner(end, 0.0, height))
+    let (floor, roof) = (s.frame((0.0, 0.0, 0.0)), s.frame((0.0, 0.0, height)))
+    let (c, d) = (s.add("CIRCLE('',#$floor,${radius}E0)"), s.add("CIRCLE('',#$roof,${end}E0)"))
+    let (under, over) = (s.add("EDGE_CURVE('',#$low,#$low,#$c,.T.)"), s.add("EDGE_CURVE('',#$high,#$high,#$d,.T.)"))
+    let foot = s.point(radius, 0.0, 0.0)
+    let up = s.add("DIRECTION('',(0.,0.,1.))")
+    let pull = s.add("VECTOR('',#$up,1.)")
+    let line = s.add("LINE('',#$foot,#$pull)")
+    let seam = s.add("EDGE_CURVE('',#$low,#$high,#$line,.T.)")
+    let down = s.frame((0.0, 0.0, 0.0), "0.,0.,-1.")
+    let (p, q) = (s.add("PLANE('',#$down)"), s.add("PLANE('',#$roof)"))
+    let wall = s.add(if side.is_empty() { "CYLINDRICAL_SURFACE('',#$floor,${radius}E0)" } else { side })
+    let (a, b) = (s.along(under, false), s.along(over, true))
+    let round = "${s.along(under, true)},${s.along(seam, true)},${s.along(over, false)},${s.along(seam, false)}"
+    let faces = "#${s.face(p, [a])},#${s.face(q, [b])},#${s.face(wall, [round])}"
+    let shell = s.add("CLOSED_SHELL('',($faces))")
+    s.add("MANIFOLD_SOLID_BREP('$name',#$shell)")
+}
+fn StepSample.context(mut s: StepSample, length: str = MILLI, angle: str = "(NAMED_UNIT(*)PLANE_ANGLE_UNIT()SI_UNIT($,.RADIAN.))") -> u64 {
+    let (l, a) = (s.add(length), s.add(angle))
+    s.add("(GEOMETRIC_REPRESENTATION_CONTEXT(3)GLOBAL_UNIT_ASSIGNED_CONTEXT((#$l,#$a))REPRESENTATION_CONTEXT('',''))")
+}
+/// A part with a name whose shape is a list of items. Gives the numbers of the part and of its shape
+fn StepSample.part(mut s: StepSample, name: str, items: str, context: u64, kind: str = "ADVANCED_BREP_SHAPE_REPRESENTATION") -> (u64, u64) {
+    let shape = s.add("$kind('',($items),#$context)")
+    let product = s.add("PRODUCT('$name','$name','',())")
+    let version = s.add("PRODUCT_DEFINITION_FORMATION('','',#$product)")
+    let part = s.add("PRODUCT_DEFINITION('design','',#$version,$)")
+    let about = s.add("PRODUCT_DEFINITION_SHAPE('','',#$part)")
+    let _ = s.add("SHAPE_DEFINITION_REPRESENTATION(#$about,#$shape)")
+    (part, shape)
+}
+fn StepSample.text(s: StepSample) -> str {
+    "ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION((''),'2;1');\nFILE_NAME('','',(''),(''),'','','');\nFILE_SCHEMA(('AUTOMOTIVE_DESIGN'));\nENDSEC;\nDATA;\n${std.text.join(s.lines, "\n")}\nENDSEC;\nEND-ISO-10303-21;\n"
+}
+fn StepSample.read(s: StepSample) -> StepModel fails { cad.ImportError } { read_step(std.bytes.of_str(s.text()), (try cad.Tolerance.new(0.001, 2.0)).ok() ?? cad.Tolerance.standard())? }
+
+/// One bar in a file with this unit of length
+fn one_bar(length: str, side: str = "") -> StepSample {
+    let s = StepSample.new()
+    let b = s.bar("bar", 1.0, 2.0, side)
+    let c = s.context(length)
+    let _ = s.part("Bar", "#$b", c)
+    s
+}
+fn is_close(a: f64, b: f64, slack: f64) -> bool { (a - b).abs() <= slack }
+
+test "a bar with an exact cylinder comes back in millimeters from any unit" {
+    let inch = "(CONVERSION_BASED_UNIT('INCH',#2)LENGTH_UNIT()NAMED_UNIT(#1))"
+    for (length, scale) in [(MILLI, 1.0f64), ("(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT($,.METRE.))", 1000.0), ("(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.CENTI.,.METRE.))", 10.0), (inch, 25.4)] {
+        let s = StepSample.new()
+        let meters = s.add("DIMENSIONAL_EXPONENTS(1.,0.,0.,0.,0.,0.,0.)")
+        let _ = s.add("LENGTH_MEASURE_WITH_UNIT(LENGTH_MEASURE(25.4),#3)")
+        let _ = s.add(MILLI)
+        let _ = meters
+        let b = s.bar("bar", 1.0, 2.0)
+        let c = s.context(length)
+        let _ = s.part("Bar", "#$b", c)
+        let m = s.read()?
+        assert m.unit == scale && m.bodies.len() == 1 && m.bodies[0].name == "Bar"
+        let solid = m.body("Bar")?.solid()?
+        assert is_close(solid.bounds().size().z, 2.0 * scale, 1e-9) && solid.face_count() == 3
+        assert is_close(solid.volume() / (scale * scale * scale), 2.0 * std.f64.PI, 0.02)
+        assert m.bodies[0].off < 1e-9 && m.bodies[0].span is .Some(_)
+        let radii = [r for i in 0u64..3 if solid.surface(cad.FaceNumber { index: i }) is .Some(.Cylinder { radius: r, .. })]
+        assert radii.len() == 1 && is_close(radii[0], scale, 1e-9)
+    }
+}
+
+/// An assembly of two bars, one at x = 10 and one on its side. `turned` writes the relation from the assembly to the part
+fn two_bars(turned: bool) -> StepSample {
+    let s = StepSample.new()
+    let b = s.bar("bar", 1.0, 2.0)
+    let c = s.context()
+    let (part, shape) = s.part("Bar", "#$b", c)
+    let home = s.frame((0.0, 0.0, 0.0))
+    let there = [s.frame((10.0, 0.0, 0.0)), s.frame((0.0, 20.0, 0.0), "1.,0.,0.", "0.,1.,0.")]
+    let (whole, all) = s.part("Pair", "#$home,#${there[0]},#${there[1]}", c, "SHAPE_REPRESENTATION")
+    for i in 0u64..2 {
+        let use_id = s.add("NEXT_ASSEMBLY_USAGE_OCCURRENCE('$i','bar $i','',#$whole,#$part,$)")
+        let about = s.add("PRODUCT_DEFINITION_SHAPE('','',#$use_id)")
+        let (from, to) = if turned { (there[i], home) } else { (home, there[i]) }
+        let (first, second) = if turned { (all, shape) } else { (shape, all) }
+        let way = s.add("ITEM_DEFINED_TRANSFORMATION('','',#$from,#$to)")
+        let link = s.add("(REPRESENTATION_RELATIONSHIP('','',#$first,#$second)REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION(#$way)SHAPE_REPRESENTATION_RELATIONSHIP())")
+        let _ = s.add("CONTEXT_DEPENDENT_SHAPE_REPRESENTATION(#$link,#$about)")
+    }
+    s
+}
+
+test "an assembly puts its copies in their places, whichever way it is written" {
+    for turned in [false, true] {
+        let m = two_bars(turned).read()?
+        assert m.bodies.len() == 1 && m.bodies[0].places.len() == 2
+        let placed = m.solids()?
+        assert placed.len() == 2
+        let (a, b) = (placed[0].bounds(), placed[1].bounds())
+        assert is_close(a.low.x, 9.0, 0.01) && is_close(a.high.z, 2.0, 1e-9)
+        // the second one lies along x
+        assert is_close(b.low.x, 0.0, 1e-9) && is_close(b.high.x, 2.0, 1e-9) && is_close(b.center().y, 20.0, 0.01)
+    }
+}
+
+test "a part without a name of its own has the name of its place" {
+    // Open CASCADE calls every body SOLID that is in a named group
+    let text = two_bars(false).text().replace("SOLID_BREP('bar'", "SOLID_BREP(''")
+    let named = text.replace("PRODUCT('Bar','Bar'", "PRODUCT('SOLID','SOLID'")
+    assert read_step(std.bytes.of_str(named))?.bodies[0].name == "bar 0"
+    // a name that is there wins
+    assert read_step(std.bytes.of_str(text))?.bodies[0].name == "Bar"
+    // and one that a program made up is still better than the name of the whole
+    assert read_step(std.bytes.of_str(named.replace("'bar 0'", "'NAUO1'")))?.bodies[0].name == "Pair"
+}
+
+test "a shape that is used by a map has the places of its uses" {
+    let s = StepSample.new()
+    let b = s.bar("bar", 1.0, 2.0)
+    let c = s.context()
+    let home = s.frame((0.0, 0.0, 0.0))
+    let shape = s.add("SHAPE_REPRESENTATION('',(#$b,#$home),#$c)")
+    let map = s.add("REPRESENTATION_MAP(#$home,#$shape)")
+    let (p, q) = (s.frame((0.0, 0.0, 5.0)), s.frame((0.0, 0.0, 9.0)))
+    let (x, y) = (s.add("MAPPED_ITEM('',#$map,#$p)"), s.add("MAPPED_ITEM('',#$map,#$q)"))
+    let _ = s.part("Stack", "#$x,#$y", c, "SHAPE_REPRESENTATION")
+    let m = s.read()?
+    assert m.bodies.len() == 1 && m.bodies[0].name == "bar"
+    assert [place.point(cad.v3(0.0, 0.0, 0.0)).z for place in m.bodies[0].places] == [5.0, 9.0]
+}
+
+test "a body on an unknown surface is named with it, and the others are read" {
+    let s = StepSample.new()
+    let knots = s.add("B_SPLINE_SURFACE_WITH_KNOTS('',1,1,((#1,#1),(#1,#1)),.UNSPECIFIED.,.F.,.F.,.F.,(2,2),(2,2),(0.,1.),(0.,1.),.UNSPECIFIED.)")
+    let _ = knots
+    let odd = s.bar("odd", 3.0, 4.0, "B_SPLINE_SURFACE_WITH_KNOTS('',1,1,((#1,#1),(#1,#1)),.UNSPECIFIED.,.F.,.F.,.F.,(2,2),(2,2),(0.,1.),(0.,1.),.UNSPECIFIED.)")
+    let good = s.bar("good", 1.0, 2.0)
+    let c = s.context()
+    let _ = s.part("Odd", "#$odd", c)
+    let _ = s.part("Good", "#$good", c)
+    let m = s.read()?
+    assert m.bodies.len() == 2
+    let b = m.body("Odd")?
+    assert (try b.solid()).err() == .Some(StepMissing.Unread { name: "Odd", fault: .Surface { kind: "spline", faces: 1 } })
+    let .Some(span) = b.span else { assert false; return }
+    assert is_close(span.high.x, 3.0, 1e-9) && span.low.z == 0.0 && span.high.z == 4.0
+    assert is_close(m.body("Good")?.solid()?.volume(), 2.0 * std.f64.PI, 0.02)
+    // no list of solids without it
+    assert (try m.solids()).err() == .Some(StepMissing.Unread { name: "Odd", fault: .Surface { kind: "spline", faces: 1 } })
+    assert (try m.body("Bad")).err() == .Some(StepMissing.NoBody { names: ["Odd", "Good"] })
+}
+
+test "an edge far from its face is told with the gap" {
+    let s = StepSample.new()
+    // the walls of the bar are 0.2 mm farther out than its rims
+    let at = s.frame((0.0, 0.0, 0.0))
+    let b = s.bar("bar", 1.0, 2.0, "CYLINDRICAL_SURFACE('',#$at,1.2)")
+    let c = s.context()
+    let _ = s.part("Bar", "#$b", c)
+    let m = s.read()?
+    assert (try m.bodies[0].solid()).err() is .Some(StepMissing.Unread { fault: .Apart { gap }, .. }) && is_close(gap, 0.2, 1e-9)
+}
+
+test "surfaces without a body and an open shell are told" {
+    let s = StepSample.new()
+    let at = s.frame((0.0, 0.0, 0.0))
+    let c = s.context()
+    let _ = s.part("Lines", "#${s.add("GEOMETRIC_CURVE_SET('',(#1))")},#$at", c, "SHAPE_REPRESENTATION")
+    let m = s.read()?
+    assert m.bodies.len() == 1 && (try m.solids()).err() == .Some(StepMissing.Unread { name: "Lines", fault: .Loose { kind: "geometric curve set" } })
+}
+
+test "what BloodCAD writes comes back the same" {
+    let plate = cad.cut(cad.box(20.0, 10.0, 3.0)?, cad.cylinder(2.0, 9.0)?)?
+    let hollow = step_hollowed(cad.box(9.0, 9.0, 9.0)?, cad.sphere(3.0)?.moved(cad.Affine.shift(cad.v3(4.5, 4.5, 4.5)))?)?
+    let red = cad.Color.hex("#CC0000")?
+    let parts = [
+        StepPart { name: cad.PartName.new("plate")?, shape: plate.painted().with_color(red), places: [cad.Placement.still(), cad.Placement.new(cad.Affine.shift(cad.v3(0.0, 0.0, 30.0)))?] },
+        StepPart { name: cad.PartName.new("ball box")?, shape: hollow.painted() },
+    ]
+    let file = step_parts(parts, cad.PartName.new("all")?)?
+    let m = read_step(file.bytes())?
+    assert [b.name.clone() for b in m.bodies] == ["plate", "ball box"] && [b.places.len() for b in m.bodies] == [2, 1]
+    for (name, s) in [("plate", plate), ("ball box", hollow)] {
+        let back = m.body(name)?.solid()?
+        assert is_close(back.volume(), s.volume(), 1e-6 * s.volume()) && is_close(back.area(), s.area(), 1e-6 * s.area()) && back.shell_count() == s.shell_count()
+    }
+    assert m.body("plate")?.painted()?.color() == .Some(red)
+}
+
+/// What is wrong with a file after one change to it. The first piece of text has to be there
+fn after_change(s: StepSample, old: str, new: str) -> Option<cad.ImportError> needs { std.test.Asserts } {
+    let text = s.text()
+    std.test.assert_eq("the sample has $old", text.contains(old), true)
+    (try read_step(std.bytes.of_str(text.replace(old, new)))).err()
+}
+
+test "a damaged file is refused with the line" {
+    let s = one_bar(MILLI)
+    assert (try read_step([])).err() is .Some(cad.ImportError.BadSyntax { line: 1 })
+    assert (try read_step(std.bytes.of_str("solid x\nendsolid"))).err() is .Some(cad.ImportError.BadSyntax { line: 1 })
+    assert after_change(s, "ENDSEC;\nEND-ISO", "ISO") is .Some(cad.ImportError.Truncated { .. } | cad.ImportError.BadSyntax { .. })
+    assert after_change(s, "#2=", "#1=") is .Some(cad.ImportError.BadSyntax { line: 9 })
+    assert after_change(s, "(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.))", "(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.GIGA.,.METRE.))") is .Some(cad.ImportError.BadUnit { .. })
+    let plain = StepSample.new()
+    let _ = plain.context()
+    assert (try plain.read()).err() == .Some(cad.ImportError.Empty)
+}
+
+test "a part inside of itself is refused" {
+    let s = StepSample.new()
+    let c = s.context()
+    let home = s.frame((0.0, 0.0, 0.0))
+    let next = s.lines.len()
+    let _ = s.add("SHAPE_REPRESENTATION('',(#${next + 4}),#$c)")
+    let map = s.add("REPRESENTATION_MAP(#$home,#${next + 1})")
+    let _ = s.add("SHAPE_REPRESENTATION('',(#${next + 5}),#$c)")
+    let _ = s.add("MAPPED_ITEM('',#${next + 6},#$home)")
+    let _ = s.add("MAPPED_ITEM('',#$map,#$home)")
+    let _ = s.add("REPRESENTATION_MAP(#$home,#${next + 3})")
+    assert (try s.read()).err() == .Some(cad.ImportError.Cycle)
+}
+
+test "a cone may open against its axis" {
+    for (low, high, angle) in [(10.0f64, 5.0f64, "-0.7853981633974483"), (5.0, 10.0, "0.7853981633974483")] {
+        let s = StepSample.new()
+        // its axis is the first record that the bar adds after its corners
+        let b = s.bar("plug", low, 5.0, "CONICAL_SURFACE('',#8,${low}E0,$angle)", .Some(high))
+        assert s.lines[7].starts_with("#8=AXIS2_PLACEMENT_3D")
+        let c = s.context()
+        let _ = s.part("Plug", "#$b", c)
+        let solid = s.read()?.body("Plug")?.solid()?
+        assert is_close(solid.volume(), 916.297857, 0.5)
+        let cones = [d for i in 0u64..3 if solid.surface(cad.FaceNumber { index: i }) is .Some(.Cone { degrees: d, hollow: false, .. })]
+        assert cones.len() == 1 && is_close(cones[0], 45.0, 1e-9)
+    }
+}
+
+test "a map may move a body with an operator, but not stretch or mirror it" {
+    for (y, size, is_rigid) in [("0.,0.,1.", "1.", true), ("0.,0.,1.", "2.", false), ("0.,0.,-1.", "1.", false)] {
+        let s = StepSample.new()
+        let b = s.bar("bar", 1.0, 2.0)
+        let c = s.context()
+        let home = s.frame((0.0, 0.0, 0.0))
+        let shape = s.add("SHAPE_REPRESENTATION('',(#$b,#$home),#$c)")
+        let map = s.add("REPRESENTATION_MAP(#$home,#$shape)")
+        let at = s.point(50.0, 0.0, 0.0)
+        // x stays, y goes up, so z goes to -y
+        let (p, q, r) = (s.add("DIRECTION('',(1.,0.,0.))"), s.add("DIRECTION('',($y))"), s.add("DIRECTION('',(0.,-1.,0.))"))
+        let to = s.add("CARTESIAN_TRANSFORMATION_OPERATOR_3D('',#$p,#$q,#$at,$size,#$r)")
+        let used = s.add("MAPPED_ITEM('',#$map,#$to)")
+        let _ = s.part("Stack", "#$used", c, "SHAPE_REPRESENTATION")
+        let one = s.read()?.bodies[0].clone()
+        if is_rigid {
+            let box = one.placed()?[0].bounds()
+            assert is_close(box.low.x, 49.0, 0.01) && is_close(box.low.y, -2.0, 1e-9) && is_close(box.high.y, 0.0, 1e-9)
+        } else { assert one.shape is .Missing(.BadPlace) }
+    }
+}
+
+test "a shell inside of itself and a line without its fields are damage of one body" {
+    let s = StepSample.new()
+    let (a, b) = (s.bar("one", 1.0, 2.0), s.bar("two", 3.0, 2.0))
+    let c = s.context()
+    let _ = s.part("One", "#$a", c)
+    let _ = s.part("Two", "#$b", c)
+    let text = s.text()
+    // the record of the shell is the one before the body
+    let shell = text.find("CLOSED_SHELL(") ?? 0
+    let cut = text[shell..].find(";") ?? 0
+    let id = a - 1
+    let looped = "${text[..shell]}ORIENTED_CLOSED_SHELL('',*,#$id,.T.)${text[shell + cut..]}"
+    let m = read_step(std.bytes.of_str(looped))?
+    assert m.bodies.len() == 2 && m.bodies[0].shape is .Missing(.Damaged(.Cycle)) && m.bodies[1].shape is .Solid(_)
+    let line = text.find("LINE(") ?? 0
+    let end = text[line..].find(";") ?? 0
+    let m = read_step(std.bytes.of_str("${text[..line]}LINE()${text[line + end..]}"))?
+    assert m.bodies.len() == 2 && m.bodies[0].shape is .Missing(.Damaged(_)) && m.bodies[1].shape is .Solid(_)
+}
+
+test "damage inside of one body leaves the others" {
+    let s = StepSample.new()
+    let (a, b) = (s.bar("one", 1.0, 2.0), s.bar("two", 3.0, 2.0))
+    let c = s.context()
+    let _ = s.part("One", "#$a", c)
+    let _ = s.part("Two", "#$b", c)
+    let whole = s.text()
+    for (old, new, wanted) in [("3.0E0);", "-3.0E0);", "BadNumber"), ("(3.0E0,0.0E0,2.0E0)", "(3.0.0E0,0.0E0,2.0E0)", "BadNumber"), ("CLOSED_SHELL('',(#${b - 8},", "CLOSED_SHELL('',(#99999,", "Missing")] {
+        std.test.assert_eq("the sample has $old", whole.contains(old), true)
+        let m = read_step(std.bytes.of_str(whole.replace(old, new)))?
+        assert m.body("One")?.solid()?.face_count() == 3
+        let told = "${(try m.body("Two")?.solid()).err()}"
+        std.test.assert_eq("tells $wanted", told.contains(wanted), true)
+    }
+}
+
+test "text in a file may have quotes, other letters and comments" {
+    let s = StepSample.new()
+    let b = s.bar("bar", 1.0, 2.0)
+    let c = s.context()
+    let _ = s.part("Bob''s \\X2\\00D8\\X0\\ bar /* no comment */ (;", "#$b", c)
+    let m = read_step(std.bytes.of_str(s.text().replace("DATA;", "DATA; /* a comment; */")))?
+    std.test.assert_eq("name", m.bodies[0].name, "Bob's Ø bar /* no comment */ (;")
+}
+
+test "parts with one name are told apart" {
+    let s = StepSample.new()
+    let (a, b) = (s.bar("bar", 1.0, 2.0), s.bar("bar", 1.0, 3.0))
+    let c = s.context()
+    let _ = s.part("Bar", "#$a", c)
+    let _ = s.part("Bar", "#$b", c)
+    let m = s.read()?
+    assert m.bodies.len() == 2 && m.bodies[0].name != m.bodies[1].name && m.bodies.all({ b => b.name.contains("Bar") })
+    assert "$m".starts_with("StepModel(2 bodies: ") && "${m.bodies[0].shape}" == "Solid(${m.bodies[0].solid()?.triangle_count()} triangles)"
+}
+
+test "a list of shapes and its links are read as one word or as several" {
+    let text = two_bars(false).text()
+    let base = read_step(std.bytes.of_str(text))?
+    // the part keeps its body in a list of its own, linked in three ways
+    for link in ["SHAPE_REPRESENTATION_RELATIONSHIP('','',#%,#&)", "REPRESENTATION_RELATIONSHIP('','',#%,#&)", "(REPRESENTATION_RELATIONSHIP('','',#%,#&)SHAPE_REPRESENTATION_RELATIONSHIP())"] {
+        for list in ["ADVANCED_BREP_SHAPE_REPRESENTATION('',(#@),#!)", "(ADVANCED_BREP_SHAPE_REPRESENTATION()REPRESENTATION('',(#@),#!)SHAPE_REPRESENTATION())", "REPRESENTATION('',(#@),#!)"] {
+            let s = StepSample.new()
+            let b = s.bar("bar", 1.0, 2.0)
+            let c = s.context()
+            let home = s.frame((0.0, 0.0, 0.0))
+            let there = s.frame((10.0, 0.0, 0.0))
+            let (part, shape) = s.part("Bar", "#$home", c, "SHAPE_REPRESENTATION")
+            let own = s.add(list.replace("@", "$b").replace("!", "$c"))
+            let _ = s.add(link.replace("%", "$shape").replace("&", "$own"))
+            let (whole, all) = s.part("All", "#$there", c, "SHAPE_REPRESENTATION")
+            let use_id = s.add("NEXT_ASSEMBLY_USAGE_OCCURRENCE('1','one','',#$whole,#$part,$)")
+            let about = s.add("PRODUCT_DEFINITION_SHAPE('','',#$use_id)")
+            let way = s.add("ITEM_DEFINED_TRANSFORMATION('','',#$home,#$there)")
+            let placed = s.add("REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION('','',#$shape,#$all,#$way)")
+            let _ = s.add("CONTEXT_DEPENDENT_SHAPE_REPRESENTATION(#$placed,#$about)")
+            let m = s.read()?
+            assert m.bodies.len() == 1 && m.bodies[0].name == "Bar" && m.bodies[0].places.len() == 1
+            assert m.bodies[0].places[0].point(cad.v3(0.0, 0.0, 0.0)).x == 10.0
+        }
+    }
+    // a place that leads to something unknown is no reason to leave the part at the origin
+    let lost = text.replace("=SHAPE_REPRESENTATION('',", "=ODD_LIST('',")
+    assert base.bodies[0].places.len() == 2 && lost != text
+    assert (try read_step(std.bytes.of_str(lost))).err() is .Some(cad.ImportError.Unsupported(_))
+}
+
+test "each place counts in the unit of its own list" {
+    let s = StepSample.new()
+    let inch = s.add("LENGTH_MEASURE_WITH_UNIT(LENGTH_MEASURE(25.4),#2)")
+    let _ = s.add(MILLI)
+    let none = s.add("DIMENSIONAL_EXPONENTS(1.,0.,0.,0.,0.,0.,0.)")
+    let b = s.bar("bar", 1.0, 2.0)
+    let (c, mm) = (s.context("(CONVERSION_BASED_UNIT('INCH',#$inch)LENGTH_UNIT()NAMED_UNIT(#$none))"), s.context())
+    let own = s.add("ADVANCED_BREP_SHAPE_REPRESENTATION('',(#$b),#$c)")
+    let (home, there) = (s.frame((10.0, 0.0, 0.0)), s.frame((0.0, 0.0, 0.0)))
+    let (part, shape) = s.part("Bar", "#$home", mm, "SHAPE_REPRESENTATION")
+    let _ = s.add("SHAPE_REPRESENTATION_RELATIONSHIP('','',#$shape,#$own)")
+    let (whole, all) = s.part("All", "#$there", mm, "SHAPE_REPRESENTATION")
+    let use_id = s.add("NEXT_ASSEMBLY_USAGE_OCCURRENCE('1','one','',#$whole,#$part,$)")
+    let about = s.add("PRODUCT_DEFINITION_SHAPE('','',#$use_id)")
+    let way = s.add("ITEM_DEFINED_TRANSFORMATION('','',#$home,#$there)")
+    let link = s.add("(REPRESENTATION_RELATIONSHIP('','',#$shape,#$all)REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION(#$way)SHAPE_REPRESENTATION_RELATIONSHIP())")
+    let _ = s.add("CONTEXT_DEPENDENT_SHAPE_REPRESENTATION(#$link,#$about)")
+    let m = s.read()?
+    // the bar is 2 inches long, but 10 mm is no 10 inches
+    assert m.bodies.len() == 1 && m.bodies[0].places[0].point(cad.v3(0.0, 0.0, 0.0)).x == -10.0
+    assert is_close(m.bodies[0].solid()?.bounds().size().z, 50.8, 1e-9)
+}
+
+test "a list without a unit only matters to its own bodies" {
+    let s = StepSample.new()
+    let good = s.bar("good", 1.0, 2.0)
+    let c = s.context()
+    let bare = s.add("REPRESENTATION_CONTEXT('','')")
+    let at = s.point(1.0, 2.0, 3.0)
+    let _ = s.add("SHAPE_REPRESENTATION('note',(#$at),#$bare)")
+    let _ = s.part("Good", "#$good", c)
+    assert s.read()?.solids()?.len() == 1
+    let odd = s.bar("odd", 3.0, 4.0)
+    let _ = s.part("Odd", "#$odd", bare)
+    let all = s.read()?
+    assert all.bodies.len() == 2 && all.bodies[0].name == "Good" && (try all.body("Odd")?.solid()).err() is .Some(StepMissing.Unread { fault: .Damaged(.BadUnit(_)), .. })
+    assert all.body("Odd")?.span is .None
+}
+
+test "a body in a second list that nobody uses is there once" {
+    let s = two_bars(false)
+    let _ = s.add("SHAPE_REPRESENTATION('x',(#${[i for i in 0..s.lines.len() if s.lines[i].contains("MANIFOLD_SOLID_BREP")][0] + 1}),#${[i for i in 0..s.lines.len() if s.lines[i].contains("GEOMETRIC_REPRESENTATION_CONTEXT")][0] + 1})")
+    let m = s.read()?
+    assert m.bodies.len() == 1 && m.bodies[0].name == "Bar"
+    assert [p.point(cad.v3(0.0, 0.0, 0.0)).len() for p in m.bodies[0].places] == [10.0, 20.0]
+}
+
+test "closed surfaces inside each other are no two bodies" {
+    let s = StepSample.new()
+    let _ = s.bar("outer", 5.0, 6.0)
+    let _ = s.bar("inner", 1.0, 2.0)
+    let shells = [i + 1 for i in 0..s.lines.len() if s.lines[i].contains("CLOSED_SHELL")]
+    let c = s.context()
+    let both = s.add("SHELL_BASED_SURFACE_MODEL('',(#${shells[0]},#${shells[1]}))")
+    let _ = s.part("Case", "#$both", c, "MANIFOLD_SURFACE_SHAPE_REPRESENTATION")
+    // the solids only stand on the same shells
+    let text = s.text().replace("MANIFOLD_SOLID_BREP(", "NOTHING(")
+    let m = read_step(std.bytes.of_str(text))?
+    assert m.bodies.len() == 2 && m.bodies.all({ b => b.shape is .Missing(.Nested) })
+    // one alone is a body
+    let one = read_step(std.bytes.of_str(text.replace("(#${shells[0]},#${shells[1]})", "(#${shells[0]})")))?
+    assert one.bodies.len() == 1 && is_close(one.bodies[0].solid()?.volume(), 150.0 * std.f64.PI, 1.0)
+}
+
+test "styles that lead to each other many times over cost no time" {
+    let s = StepSample.new()
+    let b = s.bar("bar", 1.0, 2.0)
+    let c = s.context()
+    let _ = s.part("Bar", "#$b", c)
+    // each of 12 levels leads to all 40 of the next one, and none has a color but the last
+    let first = s.lines.len() + 1
+    for level in 0u64..12 {
+        let next = std.text.join(["#${first + (level + 1) * 40 + i}" for i in 0u64..40], ",")
+        for _ in 0u64..40 { let _ = s.add("PRESENTATION_STYLE_ASSIGNMENT(($next))") }
+    }
+    for i in 0u64..40 { let _ = s.add(if i < 39 { "NOTHING()" } else { "COLOUR_RGB('',1.,0.,0.)" }) }
+    let _ = s.add("STYLED_ITEM('',(#$first),#$b)")
+    assert s.read()?.bodies[0].painted()?.color() == .Some(cad.Color.hex("#FF0000")?)
+}
+
+test "an operator without its first two axes takes those of the format" {
+    let s = StepSample.new()
+    let b = s.bar("bar", 1.0, 2.0)
+    let c = s.context()
+    let home = s.frame((0.0, 0.0, 0.0))
+    let shape = s.add("SHAPE_REPRESENTATION('',(#$b,#$home),#$c)")
+    let map = s.add("REPRESENTATION_MAP(#$home,#$shape)")
+    let at = s.point(50.0, 0.0, 0.0)
+    let up = s.add("DIRECTION('',(1.,0.,0.))")
+    let to = s.add("CARTESIAN_TRANSFORMATION_OPERATOR_3D('',$,$,#$at,1.,#$up)")
+    let used = s.add("MAPPED_ITEM('',#$map,#$to)")
+    let _ = s.part("Stack", "#$used", c, "SHAPE_REPRESENTATION")
+    // the bar stood along z, and now lies along x
+    let box = s.read()?.bodies[0].placed()?[0].bounds()
+    assert is_close(box.low.x, 50.0, 1e-9) && is_close(box.high.x, 52.0, 1e-9) && is_close(box.high.z, 1.0, 0.01)
+}
+
+test "a box is only told when it is around all edges" {
+    let whole = one_bar(MILLI).text()
+    // a damaged roof and a damaged wall leave only the rim of the floor
+    let first = whole.replace("ADVANCED_FACE('',(", "ADVANCED_FACE((")
+    let lost = read_step(std.bytes.of_str(first))?.bodies[0].clone()
+    assert lost.shape is .Missing(.Damaged(_)) && lost.span is .None
+    // faces on unknown surfaces still have their edges
+    let odd = read_step(std.bytes.of_str(whole.replace("PLANE('',", "ODD_SURFACE('',").replace("CYLINDRICAL_SURFACE(", "ODDER_SURFACE(")))?.bodies[0].clone()
+    assert odd.shape is .Missing(.Surface { faces: 3, .. }) && odd.span is .Some(box) && box.size().z == 2.0 && is_close(box.high.x, 1.0, 1e-9)
+}

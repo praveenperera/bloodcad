@@ -1,0 +1,180 @@
+namespace files
+
+/// What a STEP file holds: every body once, with the places where it goes
+///
+/// A body that cannot be read is here too, with the reason, so nothing goes missing without a word
+pub struct StepModel {
+    /// In the order of the assembly
+    pub bodies: Vec<StepRead>
+    /// Millimeters in one unit of the file. All shapes are in millimeters already
+    pub unit: f64
+}
+
+/// One body of a STEP file
+pub struct StepRead {
+    /// The name of the part in the file, with a number behind it where several bodies would have the same
+    pub name: str
+    /// Where the assembly puts it, once for each copy. A file without an assembly has it at one place
+    pub places: Vec<cad.Placement>
+    pub shape: StepShapeRead
+    /// How far the edges miss the surfaces beside them at most, in mm. Makers' files are often a little off
+    pub off: f64
+    /// The box around its edges where it was drawn, also for a missing body. A round side can reach beyond it, and `None`
+    /// means that not all of its edges could be read
+    pub span: Option<cad.Bounds>
+}
+
+/// The shape of a body, or why there is none
+pub enum StepShapeRead {
+    /// The solid with its color. Each face has its exact surface
+    Solid(cad.Painted)
+    Missing(StepFault)
+}
+
+/// Why a body cannot be read
+@derive(Eq, std.Show) pub enum StepFault {
+    /// Faces on a kind of surface that the reader does not know, such as `spline`, and how many there are
+    Surface { kind: str, faces: u64 }
+    /// An edge along a kind of curve that the reader does not know
+    Curve { kind: str }
+    /// Surfaces that enclose nothing, or only lines
+    Loose { kind: str }
+    /// An edge misses the surface beside it by this many mm, which is too much to close the gap
+    Apart { gap: f64 }
+    /// A place in the assembly that stretches or mirrors the body
+    BadPlace
+    /// Closed surfaces inside each other, where the file does not say which of them is a hollow
+    Nested
+    /// The faces do not make a solid
+    Broken(cad.TrimmedError)
+    /// Records that are missing or malformed
+    Damaged(cad.ImportError)
+}
+
+/// A body that a program asked for and the reader could not read, or that the file does not have
+@derive(Eq) pub enum StepMissing {
+    Unread { name: str, fault: StepFault }
+    /// No body has this name. `names` are those that there are, up to 20
+    NoBody { names: Vec<str> }
+    /// Nothing is left to take
+    Empty
+}
+
+impl std.Show for StepMissing {
+    fn show(m: StepMissing, mut s: str) {
+        s.push(match m {
+            .Unread { name, fault } => "StepMissing.Unread($name, $fault)"
+            .NoBody { names } => "StepMissing.NoBody(there are ${cad.first_few(names, 20)})"
+            .Empty => "StepMissing.Empty"
+        })
+    }
+}
+impl std.Show for StepModel {
+    fn show(m: StepModel, mut s: str) { s.push("StepModel(${m.bodies.len()} bodies: ${cad.first_few(m.bodies)}, unit of ${m.unit} mm)") }
+}
+impl std.Show for StepRead {
+    fn show(b: StepRead, mut s: str) { s.push("StepRead(${b.name}, ${b.places.len()} places, ${b.shape})") }
+}
+impl std.Show for StepShapeRead {
+    fn show(r: StepShapeRead, mut s: str) {
+        s.push(match r { .Solid(p) => "Solid(${p.solid().triangle_count()} triangles)", .Missing(f) => "Missing($f)" })
+    }
+}
+
+/// The farthest that an edge may be from the surface of a face beside it, in mm
+///
+/// In the bodies of makers that were looked at, edges miss by less than 0.00001 mm, or by far more when a corner is wrong.
+/// The corners of the solid lie on the edges, so more would bend its faces
+const STEP_GAP: f64 = 0.05
+
+/// Corners of a file that are this close are one, in mm, when its faces do not hang together otherwise
+const STEP_SEW: f64 = 1e-5
+
+/// Reads a STEP file: AP203, AP214 and AP242, in any unit
+///
+/// Reads bodies with flat, cylindrical, conical, spherical and ring faces, the assembly around them, their names and one
+/// color for each. Every face keeps its exact surface, so a bore of 22 mm is 22 mm wide for the finders. Any other body is
+/// listed as `StepShapeRead.Missing`. Fails when the file itself is damaged. brepjs calls this `importSTEP`
+pub fn read_step(data: [u8], tolerance: cad.Tolerance = cad.Tolerance.standard()) -> StepModel fails { cad.ImportError } {
+    let book = StepBook.read(data)?
+    let tree = book.tree()?
+    let colors = book.colors()
+    let out: Vec<StepRead> = []
+    for l in tree.leaves {
+        let (found, off, span) = book.shape_of(l, tolerance)
+        let shape = match found {
+            .Solid(p) => StepShapeRead.Solid(if colors.lookup(l.id) is .Some(c) { p.with_color(c) } else { p.clone() })
+            .Missing(f) => StepShapeRead.Missing(f.clone())
+        }
+        out.push(StepRead { name: l.name.clone(), places: l.places.clone(), shape, off, span })
+    }
+    if out.is_empty() { fail .Empty }
+    // one surface of a model inside another one is a hollow or a body of its own, and nothing tells which
+    for i in 0..out.len() {
+        for j in 0..out.len() {
+            if i == j || tree.leaves[i].model is .None || tree.leaves[i].model != tree.leaves[j].model { continue }
+            if out[i].span is .Some(inner) && out[j].span is .Some(outer) { if outer.holds(inner) { for k in [i, j] { out[k].shape = .Missing(.Nested) } } }
+        }
+    }
+    StepModel { bodies: out, unit: tree.unit }
+}
+
+/// The shape of a body, how far its edges miss its surfaces, and the box around them
+fn StepBook.shape_of(b: StepBook, l: StepLeaf, tolerance: cad.Tolerance) -> (StepShapeRead, f64, Option<cad.Bounds>) {
+    // not even the size of a damaged one is known
+    if l.fault is .Some(.Damaged(e)) { return (.Missing(.Damaged(e)), 0.0, .None) }
+    let d = StepDrawing.new(l.unit.scale, l.unit.angle)
+    let drawn = try b.draw(l.id, mut d)
+    let unknown = d.fault()
+    // the box around some of the edges would pass for that of the body
+    let is_whole = !d.is_partial && drawn is .Ok(_)
+    let body = cad.TrimmedBody { corners: d.corners, edges: d.edges, faces: d.faces }
+    let span: Option<cad.Bounds> = if is_whole { body.span() } else { .None }
+    let fault: Option<StepFault> = match (l.fault, drawn, unknown) {
+        (.Some(f), _, _) => .Some(f.clone())
+        (_, .Err(e), _) => .Some(StepFault.Damaged(e))
+        (_, _, f) => f
+    }
+    if fault is .Some(f) { return (.Missing(f), 0.0, span) }
+    // some files give each face its own corners and edges
+    if (try body.off(tolerance)).err() is .Some(cad.TrimmedError.OpenEdge(_) | cad.TrimmedError.BrokenOutline { .. }) { body = (move body).sewn(STEP_SEW) }
+    // and some have a face whose outline runs against all its neighbors
+    if (try body.off(tolerance)).err() is .Some(cad.TrimmedError.OpenEdge(_)) { body = (move body).with_outlines_agreeing() }
+    let off = try { body.off(tolerance)? } catch { e => { return (.Missing(.Broken(e)), 0.0, span) } }
+    if off > STEP_GAP { return (.Missing(.Apart { gap: off }), off, span) }
+    let shape: StepShapeRead = try { .Solid(body.to_solid(tolerance)?.painted()) } catch { e => .Missing(.Broken(e)) }
+    (shape, off, span)
+}
+
+/// The solid of a body where it was drawn. `StepRead.placed` has it where the assembly puts it
+pub fn StepRead.solid(b: StepRead) -> cad.Solid fails { StepMissing } { b.painted()?.solid() }
+
+/// The solid of a body where it was drawn, with its color
+pub fn StepRead.painted(b: StepRead) -> cad.Painted fails { StepMissing } {
+    match b.shape {
+        .Solid(p) => p.clone()
+        .Missing(fault) => fail .Unread { name: b.name.clone(), fault: fault.clone() }
+    }
+}
+
+/// The solid at each of its places
+pub fn StepRead.placed(b: StepRead) -> Vec<cad.Solid> fails { StepMissing } {
+    let s = b.solid()?
+    let out: Vec<cad.Solid> = []
+    for p in b.places { out.push(s.moved(p.map()) catch { e => fail .Unread { name: b.name.clone(), fault: .Broken(.Shape(e)) } }) }
+    out
+}
+
+/// The body with a name
+pub fn StepModel.body(m: StepModel, name: str) -> StepRead fails { StepMissing } {
+    for b in m.bodies { if b.name == name { return b.clone() } }
+    fail .NoBody { names: [m.bodies[i].name.clone() for i in 0..std.num.min(m.bodies.len(), 20)] }
+}
+
+/// Every body at every place. Fails at the first one that could not be read, so nothing is left out in silence
+pub fn StepModel.solids(m: StepModel) -> Vec<cad.Solid> fails { StepMissing } {
+    let out: Vec<cad.Solid> = []
+    for b in m.bodies { out.append_move(b.placed()?) }
+    if out.is_empty() { fail .Empty }
+    out
+}
