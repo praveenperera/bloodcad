@@ -49,7 +49,7 @@ fails { std.sys.IoError, NamedMeshError, FolderError, std.Malformed, std.json.Ba
                 if f.first > count || f.count > count - f.first { fail FolderError.BadFaces { name } }
                 if f.material.shown()? is .Some(c) { faces.push(FaceColor { first: f.first, count: f.count, color: c }) }
             }
-            bodies.push(Loaded { mesh, name, color, faces })
+            bodies.push(Loaded { mesh, name, owner: if p.bodies.is_some() { .Some(p.id.clone()) } else { .None }, color, faces })
         }
         items.push(Item { id: p.id.clone(), bodies, on_bed: p.print_transform.clone(), assembled: p.assembly_transform.clone() })
     }
@@ -82,7 +82,7 @@ fn color_of(text: str) -> Option<Color> {
 }
 
 fn Item.placed(i: Item, by: [f64]) -> Vec<Loaded> fails { NamedMeshError } {
-    [Loaded { name: b.name.clone(), mesh: named(b.name, try b.mesh.placed(by))?, color: b.color, faces: b.faces.clone() } for b in i.bodies]
+    [Loaded { name: b.name.clone(), owner: b.owner.clone(), mesh: named(b.name, try b.mesh.placed(by))?, color: b.color, faces: b.faces.clone() } for b in i.bodies]
 }
 
 fn PartSet.assembled(s: PartSet) -> Vec<Loaded> fails { NamedMeshError } {

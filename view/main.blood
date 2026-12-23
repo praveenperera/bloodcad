@@ -201,7 +201,7 @@ fn file_name(path: str) -> str {
 }
 
 /// A named mesh before it is known to be a sound part
-struct Loaded { name: str, mesh: Mesh, color: Option<Color>, faces: Vec<FaceColor> }
+struct Loaded { name: str, owner: Option<str>, mesh: Mesh, color: Option<Color>, faces: Vec<FaceColor> }
 /// Triangles next to each other in a mesh that have a color of their own
 @derive(Copy) struct FaceColor { first: u64, count: u64, color: Color }
 
@@ -215,7 +215,7 @@ fails { std.sys.IoError, NamedMeshError, FolderError, UsageError, std.Malformed,
                 let name = if whole.len() > 4 { "${whole[0..(whole.len() - 4)]}" } else { "$whole" }
                 for l in list { if l.name == name { fail UsageError.SameName { name } } }
                 let bytes = std.sys.Fs.read(path)?
-                list.push(Loaded { mesh: named(name, try Mesh.from_stl(bytes))?, name, color: .None, faces: [] })
+                list.push(Loaded { mesh: named(name, try Mesh.from_stl(bytes))?, name, owner: .None, color: .None, faces: [] })
             }
             let title = std.text.join([file_name(p) for p in paths], ", ")
             (list, title, .None)
@@ -251,8 +251,9 @@ fails { std.sys.IoError, NamedMeshError, FolderError, UsageError, SheetError, st
     }
     let parts: Vec<Part> = []
     for l in move loaded {
-        let Loaded { name, mesh, color, faces } = move l
+        let Loaded { name, owner, mesh, color, faces } = move l
         let part = if r.flawed { Part.flawed(name, move mesh) } else { named(name, try Part.new(name, move mesh))? }
+        if owner is .Some(o) { part = Part.with_owner(move part, o) }
         if color is .Some(c) { part = Part.with_color(move part, c) }
         for f in faces { part = Part.with_face_color(move part, f.first, f.count, f.color) }
         if r.overhangs is .Some(limit) { part = Part.with_overhangs(move part, limit) }
