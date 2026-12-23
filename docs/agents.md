@@ -246,10 +246,10 @@ with a star, the rest is up to you.
 | Floors and lids | At least 0.8 mm |
 | Overhangs * | Up to 50° from upright prints without supports, and so do ledges up to 1 mm wide, bridges up to 20 mm, round holes on their side up to 8 mm, and rounded edges on the bed up to a radius of 5 mm, although `check` warns about them. For all others: [recipes.md](recipes.md#is-this-overhang-fine) |
 | Edges in the air * | The lowest edge of a bar or link needs something below it, also when its sides are steep: [recipes.md](recipes.md#what-to-do-about-mid-air) |
-| Gaps between parts * | `printer.gap(.Sliding)` and other fits give the size, and `clearance` checks it. When the person gives a number, use that and check it with `.Gap(0.2)`: [models.md](models.md#fits) |
+| Gaps between parts * | `printer.gap(.Sliding)` and other fits give the size, and `clearance` checks it. When the person gives a number, use that and check it with `.Gap(0.2)`: [models.md](models.md#fits). For a part with several `bodies` that prints in one piece, `body-gap` checks the gaps between them by itself |
 | Round holes | Come out a little small. `printer.hole(8.0)` gives the size to model for an upright hole of 8 mm |
 | Letters | Strokes and gaps of at least 0.4 mm: [text.md](text.md#sizes) |
-| Parts that move * | Loose parts sink until they touch, so leave room above and beside them for all the gaps below them together. `movement` checks a whole turn or slide, also with the parts sunk: [models.md](models.md#parts-that-move) |
+| Parts that move * | Loose parts sink until they touch, so leave room above and beside them for all the gaps below them together. `movement` checks a whole turn or slide, also with the parts sunk: [models.md](models.md#parts-that-move). `play` checks that a lid comes off, or that something stops a slider: [models.md](models.md#how-far-a-part-can-go) |
 | Bed * | Each part has to fit. Several parts spread over plates by themselves: [models.md](models.md#parts). `split` cuts a larger one into pieces with pins or dovetails: [models.md](models.md#parts-larger-than-the-bed) |
 
 The gaps, the hole allowance and the bed are defaults that nobody has measured on the
@@ -297,7 +297,7 @@ A refused step or a failed check writes no file. Do not work around it by droppi
 | `SelfCrossing`, `BadInset` | An outline crosses itself, or a radius or inset is larger than the shape allows |
 | `TooFine` | One curve needs more than 10,000 points, or a solid more than 4,000,000 triangles. Give a coarser `Tolerance` |
 | `CrossesAxis` | The profile of `revolve` reaches below x = 0, where x is the radius: [recipes.md](recipes.md#a-round-part) |
-| `Mismatch`, `Folded` | The sections of a loft differ in their number of edges, or are out of order. `loft_shaped` joins outlines with different edges |
+| `Mismatch`, `Folded` | The sections of a loft differ in their number of edges or holes, or are out of order. `Sheet.loft` joins drawings with different edges |
 | `EdgeTooLarge` | The bevel of `extrude_beveled` does not fit the height, or is negative or too small to show |
 | `TooManyPoints` | The drawing has more points than the message allows, often a grid with too many holes. Use fewer holes, or holes with fewer sides: [recipes.md](recipes.md#many-holes-at-once) |
 | `FeatureError.Unclear` | Several edges or faces meet at the point that you gave. Take a point in the middle of the one you mean |
@@ -321,6 +321,7 @@ A refused step or a failed check writes no file. Do not work around it by droppi
 | `Tangled`, `Touching`, `TouchingSurfaces`, `FoldedTriangles` | Two surfaces nearly or just touch. Move or resize one by 0.01 mm or more, so that they clearly overlap or clearly stay apart |
 | `DrawingError.Touching`, `DrawingError.Unclear` | Two outlines meet in one corner or nearly lie on each other at the place in the message. Move one by 0.01 mm or more, or take `cut_parts` instead of `cut` |
 | `FAIL bodies` | Solids that should be one do not overlap. Let them reach into each other |
+| `FAIL body-gap`, `WARN first-layer` | Two bodies of a part that prints in one piece may stick together. The message has both, the gap and the place. Move them apart there, or bevel their edges on the bed |
 | `FAIL closed`, `FAIL crossing` | Surfaces touch along an edge, or a wall is thinner than the file can hold. The message gives the place |
 | `FAIL contact` | The part stands on a point or an edge. Turn it with `print` |
 | `FAIL overlap`, `FAIL clearance` | Two parts are in each other's way, or their gap has another size. Look at it with `--zoom` |
@@ -330,6 +331,8 @@ A refused step or a failed check writes no file. Do not work around it by droppi
 | `... are one because of a press fit or `joins`, and yet they move against each other` | Give both parts the same moves. If they are meant to slip, name them with `touches` |
 | `nothing is proven from ...` | Two parts slide along each other almost without a gap. Leave one, or name them with `touches` if they are modeled in contact |
 | `FAIL movement ... They may touch in ..., but share more than that` | `touches` allows contact, not a part in the way of another one. Move or shorten what is in the way |
+| `FAIL play ... until it meets` | Another part is in the way. The message has the distance, the part and the place. Make room there, name parts that go along in `with`, or those that come off first in `without` |
+| `FAIL play ... and then it is free` | Nothing keeps the part. Give it a stop, or ask for `.Free` if it is meant to come out |
 | `FAIL bed` | Turn the part with `print`, make it smaller, or cut it with `split`. A bed of another size goes into the printer profile |
 | `WARN hollows` | A sealed cavity, often a cut that does not reach the outside. The message gives its size and place |
 | `the model needs this file, and it does not exist` | `folder` in `impl kit.Model` is a path from where you run the program. Run it from the folder of the repository |

@@ -29,7 +29,7 @@ pub service Builder {
     fails {
         Error, cad.ShapeError, cad.DrawingError, cad.SketchError, cad.DetailError, cad.InspectError, cad.FontError, cad.TextError, cad.GearError,
         cad.FeatureError, cad.ImplicitError, cad.SimplifyError, cad.ImportError, cad.PlacementError, cad.AssemblyError, cad.MateError, cad.MateFailure, cad.ClearanceError,
-        cad.MotionError, cad.JointError, cad.JointFault, cad.LapError, cad.FreeformError,
+        cad.MotionError, cad.JointError, cad.JointFault, cad.LapError, cad.FreeformError, cad.FaceNameError,
     }
 }
 

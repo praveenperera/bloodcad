@@ -43,6 +43,15 @@ test "a flat plate gets a tongue and the room for it" {
         assert made.back.contains(p) == back && made.front.contains(p) == front
     }
 }
+test "both pieces know the names of the wall" {
+    let plate = lap_plate()?
+    let named = plate.with_faces_named("top", plate.faces_at([v3(0.0, 0.0, 3.0)])?)?.with_faces_named("bottom", plate.faces_at([v3(0.0, 0.0, 0.0)])?)?
+    let made = split_lap(named, lap_spec(named, lap_across(0.0)?, lap_across(8.0)?)?)?
+    for piece in [made.back, made.front] { for (name, z, up) in [("top", 3.0f64, 1.0f64), ("bottom", 0.0, -1.0)] {
+        let .Flat { through, outward } = piece.named_surface(feature(name))? else { assert false; return }
+        assert near(through.z, z, 1e-9) && near(outward.vector().z, up, 1e-12)
+    } }
+}
 test "a tongue follows a wall around its axis" {
     // a quarter of a tube, 40 mm inside and 43 mm outside, with the tongue on its inside from 45 to 55 degrees
     let ring = cut(cylinder(43.0, 20.0)?, cylinder(40.0, 22.0, .{ at: v3(0.0, 0.0, -1.0) })?)?

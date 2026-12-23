@@ -117,6 +117,24 @@ fn sliding(slider: cad.Solid, rail: cad.Solid, crank: f64, rod: f64) -> cad.Moti
 /// How deep the loose parts of a mechanism sink, and how much they climb again, with its base on a table
 fn settles(motion: cad.Motion) -> Vec<cad.PartRest> fails { cad.ShapeError, cad.MotionError } { motion.at_rest(["base"])? }
 
+/// How far a lid can shift to the side on its box, in mm, if it comes off upward
+fn lid_play(lid: cad.Solid, box: cad.Solid) -> Option<f64> fails { cad.ShapeError, cad.MotionError } {
+    let others = [("box", box.clone())]
+    let up = cad.play_of(lid, others, .Slide { along: cad.Z_AXIS, ratio: 1.0 })?
+    if up.stop is .Some(_) { return .None }
+    let side = cad.play_of(lid, others, .Slide { along: cad.X_AXIS, ratio: 1.0 })?
+    .Some(side.travel)
+}
+
+test "a lid shifts by its gap, and a hook over it keeps it on" {
+    let box = cad.cut(cad.box(40.0, 30.0, 20.0, .Center(cad.v3(0.0, 0.0, 10.0)))?, cad.box(36.0, 26.0, 20.0, .Center(cad.v3(0.0, 0.0, 12.0)))?)?
+    // 0.2 mm above the rim, with a plug that has 0.4 mm to each side
+    let lid = cad.union(cad.box(40.0, 30.0, 2.0, .Center(cad.v3(0.0, 0.0, 21.2)))?, cad.box(35.2, 25.2, 4.0, .Center(cad.v3(0.0, 0.0, 19.0)))?)?
+    assert lid_play(lid, box)? is .Some(mm) && (mm - 0.4).abs() < 0.001
+    let hook = cad.union(cad.box(4.0, 10.0, 25.0, .Center(cad.v3(-21.0, 0.0, 12.5)))?, cad.box(6.0, 10.0, 2.0, .Center(cad.v3(-20.0, 0.0, 24.0)))?)?
+    assert lid_play(lid, cad.union(box, hook)?)? is .None
+}
+
 test "a slider goes back and forth by twice its crank" {
     assert slider_at(0.0, 10.0, 26.0) == 36.0 && slider_at(180.0, 10.0, 26.0) == 16.0
     // a triangle of 10, 24 and 26 mm
@@ -181,6 +199,11 @@ test "a pair of gears with the gap that its thinning gives" {
     let closest = cad.closest_points(first.solid, second.solid.moved(place.map())?).distance
     let leaning = closest - 0.2 * cad.sin_cos_degrees(20.0).1 * cad.sin_cos_degrees(30.0).1
     assert leaning > 0.0 && leaning < 0.01
+}
+
+test "a motion that fails can say so in a sentence" {
+    let m = cad.Motion.new(0.0, 5.0)?.with_part("base", cad.box(1.0, 1.0, 1.0)?, [])?.with_part("ring", cad.box(1.0, 1.0, 1.0, .Center(cad.v3(9.0, 0.0, 0.0)))?, [.Slide { along: cad.X_AXIS, ratio: 1.0 }])?
+    m.check_clearance(0.2) catch { e => fail dbg(e) }
 }
 
 test "a worm drive from the sizes of a table" {

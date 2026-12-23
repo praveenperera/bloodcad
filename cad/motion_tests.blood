@@ -235,3 +235,21 @@ fn motion_refused(r: Result<Motion, MotionError>) -> str {
         .Err(_) => "other"
     }
 }
+
+test "a motion that fails says what met, where and when" {
+    let base = box(10.0, 10.0, 10.0, .Center(v3(0.0, 0.0, 0.0)))?
+    let ring = box(2.0, 2.0, 2.0, .Center(v3(20.0, 0.0, 0.0)))?
+    let coming = Motion.new(0.0, -40.0)?.with_part("base", base, [])?.with_part("ring", ring, [.Slide { along: X_AXIS, ratio: 1.0 }])?
+    let passing = Motion.new(0.0, -40.0)?.with_part("base", base, [])?.with_part("ring", ring.moved(Affine.shift(v3(0.0, 7.0, 0.0)))?, [.Slide { along: X_AXIS, ratio: 1.0 }])?
+    assert motion_words(coming, 0.0)?.starts_with("MotionError.Collision: base and ring meet at (5, ") && motion_words(coming, 0.0)?.ends_with(" when the drive is at -14")
+    assert motion_words(passing, 1.5)?.starts_with("MotionError.TooClose: base and ring are only 1 mm apart at (") && motion_words(passing, 1.5)?.contains(", 5.5, ")
+    assert "${MotionError.Falls { name: "ring", value: -0.00001 }}" == "MotionError.Falls: nothing holds ring up when the drive is at 0"
+    assert "${MotionError.BadRatio}" == "MotionError.BadRatio" && motion_number(1200.0) == "1200" && motion_number(-0.25) == "-0.25"
+}
+fn motion_words(m: Motion, clearance: f64) -> str fails { ShapeError, MotionError } {
+    try { m.check_clearance(clearance)?; "clear" } catch {
+        MotionError.Collision { first, second, value, place } => "${MotionError.Collision { first, second, value, place }}"
+        MotionError.TooClose { first, second, gap, value, place } => "${MotionError.TooClose { first, second, gap, value, place }}"
+        _ => ?
+    }
+}

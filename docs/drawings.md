@@ -82,13 +82,33 @@ meets another one.
 
 - `Drawing.extrude` goes up from the x-y plane
 - `Drawing.on(plane)` gives a `Sheet`, which has `extrude`, `extrude_by` for a
-  slanted way, `extrude_to` for a prism up to the next surface of a solid, `revolve` and `loft`
+  slanted way, `extrude_shaped` for a twist, a taper or another size at the end,
+  `extrude_to` for a prism up to the next surface of a solid, `revolve` and `loft`
+  to other sheets. [features.md](features.md) shows a loft from a flat nozzle to a
+  round hose
 - `Solid.sheet` gives the outline of flat faces, for a lip or a pocket that
   follows them. `Sheet.fitted` stretches a drawing over a face
 - `Solid.punch` cuts a sheet into a solid, all the way or to a depth, and with
   walls that lean. With a `draft` the hole gets narrower on the way down, and at
   each depth it is its outline offset inward. `join` says how such walls go
   around corners that point into the hole
+- `Plane.named(.Xz)` and the other names lie at the origin. `at` puts one somewhere else, and `moved` takes it along with
+  an `Affine`, so a drawing for one side fits the others too:
+
+```blood
+/// A box of 40 x 40 x 20 mm with a window in every side
+fn windows() -> cad.Solid fails { cad.ShapeError, cad.DrawingError } {
+    let part = cad.box(40.0, 40.0, 20.0, .Center(cad.v3(0.0, 0.0, 10.0)))?
+    part = cad.cut(part, cad.box(36.0, 36.0, 20.0, .Center(cad.v3(0.0, 0.0, 12.0)))?)?
+    let window = cad.Loop.rounded_rectangle(20.0, 8.0, 2.0)?.drawing()?
+    // 5 mm behind the front, which faces -y. The windows go out through the wall
+    let front = cad.Plane.named(.Xz)?.at(cad.v3(0.0, -15.0, 11.0))?
+    for degrees in [0.0f64, 90.0, 180.0, 270.0] {
+        part = cad.cut(part, window.on(front.moved(cad.Affine.turn_z(degrees))?).extrude(10.0)?)?
+    }
+    part
+}
+```
 
 ## Limits
 
@@ -106,8 +126,9 @@ meets another one.
   few sides, such as a honeycomb, need far fewer points
 - A sheet is always flat. For a boss, a pocket or a hole on a cylinder, a cone or a ball,
   see [surface-detail.md](surface-detail.md)
-- `Sheet.loft` needs the same number of outlines, holes and edges in every
-  sheet
+- `Sheet.loft` needs the same number of outlines in every sheet, and as many
+  holes in each as in the one it goes to. Bodies that would run through each
+  other between two sheets fail with `Tangled`
 - A hole with leaning walls may not close up, come apart or reach a post on its
   way down. Such holes fail with `Nothing` or `Touching`. Beveled and mitered
   corners can also fail with `Unclear` once a short wall beside them has ended

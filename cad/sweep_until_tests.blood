@@ -16,6 +16,9 @@ test "a post ends in the next surface and becomes one piece with it" {
         assert ends > 0
         assert union(post, roof)?.shell_count() == (if into < 0.0 { 2u64 } else { 1 })
     }
+    // the end does not pass as the underside of the roof
+    let known = roof.with_faces_named("underside", roof.faces_at([v3(9.0, 9.0, 10.0)])?)?
+    assert (try until_post(known, 3.0, ORIGIN, 0.0)?.named_surface(feature("underside"))) is .Err(.Unknown { .. })
     // it stops at the first of two roofs, and also goes down
     let two = union(roof, box(20.0, 20.0, 2.0, .Corner(v3(-10.0, -10.0, 20.0)))?)?
     assert near(until_post(two, 3.0, ORIGIN)?.bounds().high.z, 10.2, 1e-9)

@@ -1,0 +1,131 @@
+namespace kit
+
+/// A box of 40 x 30 x 20 mm without a front, its drawer with 0.3 mm to all sides, and a pin through the top into the drawer
+fn chest() -> (Design, PartName, PartName, PartName) fails { Error, cad.ShapeError } {
+    let case = cad.cut(walls((0.0, 40.0), (0.0, 30.0), (0.0, 20.0))?, walls((-5.0, 38.0), (2.0, 28.0), (2.0, 18.0))?)?
+    case = cad.cut(case, stub(2.2, 10.0, cad.v3(10.0, 15.0, 15.0))?)?
+    let drawer = cad.cut(walls((0.0, 37.0), (2.3, 27.7), (2.3, 17.7))?, stub(2.2, 10.0, cad.v3(10.0, 15.0, 10.0))?)?
+    let pin = stub(2.0, 14.0, cad.v3(10.0, 15.0, 10.5))?
+    let design = Design.new(Printer.unmeasured())
+    let case = design.part("case", case)?
+    let drawer = design.part("drawer", drawer)?
+    let pin = design.part("pin", pin, .{ print: cad.Affine.shift(cad.v3(0.0, 60.0, 0.0)) })?
+    (design, case, drawer, pin)
+}
+fn lines_of(checks: [Check], kind: CheckKind) -> Vec<str> { [c.line() for c in checks if c.kind == kind] }
+
+test "a drawer is locked by its pin, and comes out without it" {
+    provide { std.tasks.PoolTasks } {
+        let (design, _, drawer, pin) = chest()?
+        design.play(drawer, .Along(cad.X_AXIS.reversed()), .AtMost(0.5))?
+        design.play(drawer, .Along(cad.X_AXIS.reversed()), .Free, without: [pin.clone()])?
+        design.play(drawer, .Along(cad.Y_AXIS), .AtLeast(0.3), without: [pin.clone()])?
+        design.play(pin, .Along(cad.Z_AXIS), .Free)?
+        design.play(drawer, .Along(cad.X_AXIS), .Locked(0.2), with: [pin.clone()])?
+        let lines = lines_of(checks_of(design)?, .Play)
+        assert lines.len() == 6
+        let met = "  ok   play drawer: 0.2 mm (must be at most 0.5) towards -x, until it meets pin at ("
+        // the front of the pin is at 12 mm, and the two touch along all of its height
+        assert lines[0].starts_with("${met}12, 15, ") || lines[0].starts_with("${met}11.9")
+        assert lines[1] == "  ok   play drawer: 37 mm towards -x, and then it is free\n"
+        assert lines[2].starts_with("  ok   play drawer: 0.3 mm (must be at least 0.3) towards +y, until it meets case at (")
+        assert lines[3] == "  ok   play pin: 9.5 mm towards +z, and then it is free\n"
+        assert lines[4].starts_with("  ok   play drawer, pin: 0.2 mm (must be at most 0.2) towards +x, until pin meets case at (")
+        assert lines[5].starts_with("  ok   play drawer, pin: 0.2 mm (must be at most 0.2) towards -x, until pin meets case at (")
+    }
+}
+
+test "a part that goes too far, or does not come out, fails with what stops it" {
+    provide { std.tasks.PoolTasks } {
+        let (design, case, drawer, pin) = chest()?
+        design.play(drawer, .Along(cad.X_AXIS.reversed()), .Free)?
+        design.play(drawer, .Along(cad.X_AXIS.reversed()), .AtMost(20.0), without: [pin.clone()])?
+        design.play(drawer, .Along(cad.X_AXIS), .AtLeast(5.0), without: [pin.clone()])?
+        design.play(drawer, .Along(cad.X_AXIS.reversed()), .AtLeast(100.0), without: [pin.clone()])?
+        design.play(drawer, .Along(cad.X_AXIS), .Locked(1.0), without: [case.clone(), pin.clone()])?
+        design.play(drawer, .Along(cad.X_AXIS), .Free, without: [case, pin])?
+        let checks = checks_of(design)?
+        let lines = lines_of(checks, .Play)
+        assert lines[0].starts_with("  FAIL play drawer: 0.2 mm towards -x, until it meets pin at (") && lines[0].ends_with("). It should come free\n")
+        assert lines[1] == "  FAIL play drawer: 37 mm (must be at most 20) towards -x, and then it is free\n"
+        assert lines[2].starts_with("  FAIL play drawer: 1 mm (must be at least 5) towards +x, until it meets case at (38, ")
+        // it is out long before that, and so nothing stops it
+        assert lines[3] == "  ok   play drawer: 37 mm towards -x, and then it is free\n"
+        assert lines[4] == "  FAIL play drawer: towards +x, there is no other part that could stop it\n" && lines.len() == 7
+        assert lines[6] == "  ok   play drawer: towards +x, there is no other part that could stop it\n"
+        assert of_kind(checks, .Play)[0].unit == "mm" && of_kind(checks, .Play)[4].measured is .None
+    }
+}
+
+test "a leaf of a hinge that prints in one piece turns until it meets the other one" {
+    provide { std.tasks.PoolTasks } {
+        let (design, hinge) = printed_hinge(false)?
+        let right = hinge.body_at(cad.v3(20.0, 0.0, 2.0))
+        design.play(right, .Around(HINGE), .AtLeast(90.0))?
+        design.play(right, .Around(cad.Axis { direction: HINGE.direction.reversed(), ..HINGE }), .AtLeast(180.0))?
+        design.play(right, .Along(cad.Y_AXIS), .Locked(0.35))?
+        let checks = of_kind(checks_of(design)?, .Play)
+
+        // upward, faces 2 mm above the lower faces and 30 mm away from the axis meet. Downward, the edges 6.5 mm away meet, 6 mm below it
+        assert checks.len() == 4 && checks.all({ c => c.outcome == .Passed && c.parts.len() == 1 && c.parts[0].starts_with("hinge body ") })
+        assert ((checks[0].measured ?? 0.0) - 94.5806).abs() < 0.001 && ((checks[1].measured ?? 0.0) - 187.6281).abs() < 0.001 && checks[1].unit == "degrees"
+        assert checks[0].text.starts_with("counterclockwise around +y through (0, 0, 6), until it meets hinge body ")
+    }
+}
+
+test "a play that names the wrong parts or numbers is refused" {
+    let (design, case, drawer, pin) = chest()?
+    let up: Going = .Along(cad.Z_AXIS)
+    assert refusal_of(try design.play(PartName { id: "lid" }, up, .Free)) == "lid: the design has no part \"lid\""
+    assert refusal_of(try design.play(drawer.body_at(cad.v3(500.0, 0.0, 0.0)), up, .Free)).contains("0 bodies of drawer have the point (500, 0, 0)")
+    assert refusal_of(try design.play(drawer, up, .AtMost(-1.0))) == "drawer: how far it may go is 0 or more, and in reach"
+    assert refusal_of(try design.play(drawer, .Around(cad.Axis {}), .AtMost(360.0))).contains("ask for `.Free`")
+    assert refusal_of(try design.play(drawer, up, .Free, with: [pin.clone()], without: [case, pin])) == "drawer: pin is named twice in how far it goes"
+    assert design.plays.is_empty()
+}
+
+test "a pressed pin holds its block, and says what to name" {
+    // also when the two overlap by less than what counts as contact
+    provide { std.tasks.PoolTasks } { for deep in [0.05f64, 0.005] {
+        let design = Design.new(Printer.unmeasured())
+        let block = design.part("block", cad.cut(walls((-10.0, 10.0), (-10.0, 10.0), (0.0, 10.0))?, stub(3.0, 20.0, cad.v3(0.0, 0.0, 2.0))?)?)?
+        let pin = design.part("pin", stub(3.0 + deep, 20.0, cad.v3(0.0, 0.0, 2.0))?, .{ spot: .Some(cad.v2(60.0, 60.0)) })?
+        design.clearance(block, pin, .Gap(-deep), .{ within: 0.03 })?
+        design.play(block, .Along(cad.Z_AXIS), .Free)?
+        design.play(block, .Along(cad.Z_AXIS), .Locked(0.0))?
+        let lines = lines_of(checks_of(design)?, .Play)
+        assert lines[0].starts_with("  FAIL play block: 0 mm towards +z, until it meets pin at (") && lines[0].ends_with("). It should come free. The two are pressed together, so name the other one in `with` if it goes along\n")
+        assert lines.len() == 3 && lines[1].starts_with("  ok   play block: 0 mm (must be at most 0) towards +z") && lines[2].starts_with("  ok   play block: 0 mm (must be at most 0) towards -z")
+    } }
+}
+
+test "the gap between two bodies of one part is measured, and stays a gap" {
+    provide { std.tasks.PoolTasks } {
+        let (design, hinge) = printed_hinge(false)?
+        let (left, right) = (hinge.body_at(cad.v3(-20.0, 0.0, 2.0)), hinge.body_at(cad.v3(20.0, 0.0, 2.0)))
+        design.clearance(left, right, .Gap(0.3))?
+        design.clearance(left, right, .Gap(0.4))?
+        let lines = lines_of(checks_of(design)?, .Clearance)
+        let of = "clearance hinge body 1 around (-12, 0, 6), hinge body 2 around (12, 0, 6): "
+        assert lines.len() == 2 && lines[0].starts_with("  ok   ${of}0.") && lines[0].contains(" mm (must be 0.28 to 0.32)")
+        assert lines[1].starts_with("  FAIL ${of}0.") && lines[1].contains(" mm (must be 0.38 to 0.42)")
+        assert refusal_of(try design.clearance(hinge, right, .Gap(0.3))).contains("two bodies of a part, which `body_at` names")
+        assert refusal_of(try design.clearance(right, hinge.body_at(cad.v3(25.0, 0.0, 2.0)), .Gap(0.3))).contains("both points are in the same body")
+        assert refusal_of(try design.clearance(left, hinge.body_at(cad.v3(0.0, 0.0, 100.0)), .Gap(0.3))).contains("0 bodies of hinge have the point (0, 0, 100)")
+        assert refusal_of(try design.clearance(left, right, .Press)).contains("a press fit is between whole parts")
+    }
+}
+
+test "a point names a body only well inside of it, where the numbers of the file cannot move it out" {
+    provide { std.tasks.PoolTasks } {
+        let design = Design.new(Printer.unmeasured())
+        let pair = design.part("pair", cad.union(walls((0.0, 10.1234555), (0.0, 10.0), (0.0, 5.0))?, walls((11.0, 20.0), (0.0, 10.0), (0.0, 5.0))?)?, .{ bodies: 2 })?
+        let right = pair.body_at(cad.v3(15.0, 5.0, 1.0))
+        for x in [10.1244553f64, 10.1234555, 10.123] {
+            assert refusal_of(try design.clearance(pair.body_at(cad.v3(x, 5.0, 1.0)), right, .Gap(0.8765))).contains("0 bodies of pair have the point")
+        }
+        design.clearance(pair.body_at(cad.v3(10.122, 5.0, 1.0)), right, .Gap(0.8765))?
+        let gaps = of_kind(checks_of(design)?, .Clearance)
+        assert gaps.len() == 1 && gaps[0].outcome == .Passed && gaps[0].parts.len() == 2
+    }
+}
