@@ -27,17 +27,17 @@ it with every other check.
 | topology | 131 | 19 | 18 | 3 | 0 | 171 |
 | io | 10 | 8 | 2 | 13 | 0 | 33 |
 | text-projection | 14 | 1 | 0 | 0 | 0 | 15 |
-| implicit | 0 | 0 | 67 | 0 | 0 | 67 |
+| implicit | 67 | 0 | 0 | 0 | 0 | 67 |
 | mechanisms | 24 | 0 | 0 | 0 | 0 | 24 |
 | csg-history | 0 | 0 | 3 | 0 | 0 | 3 |
-| All | 516 | 71 | 305 | 18 | 0 | 910 |
+| All | 583 | 71 | 238 | 18 | 0 | 910 |
 
 | Kind | done | partial | missing | exact-only | n/a | total |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Exports | 246 | 35 | 185 | 12 | 0 | 478 |
-| Methods | 214 | 18 | 54 | 1 | 0 | 287 |
-| Option objects | 56 | 18 | 66 | 5 | 0 | 145 |
-| All | 516 | 71 | 305 | 18 | 0 | 910 |
+| Exports | 284 | 35 | 147 | 12 | 0 | 478 |
+| Methods | 238 | 18 | 30 | 1 | 0 | 287 |
+| Option objects | 61 | 18 | 61 | 5 | 0 | 145 |
+| All | 583 | 71 | 238 | 18 | 0 | 910 |
 
 ### Everything else
 
@@ -203,7 +203,9 @@ These are separate npm packages with their own versions, and the ledger does not
 `brepjs-viewer`, `brepjs-vscode`, `brepjs-mesh2solid` and `create-brepjs`. The packages that hold
 WebAssembly kernels and engines are not targets either: `brepjs-opencascade`, `brepjs-manifold`,
 `brepjs-voxel`, `brepjs-voxel-wasm`, `occt-wasm` and `brepkit-wasm`. The voxel, implicit and
-lattice functions that `brepjs` itself exports are in the ledger.
+lattice functions that `brepjs` itself exports are in the ledger. Their engine is not on npm, so
+`verify/voxel.ts` downloads its two compiled files from the brepjs repository at the tag of the release
+and checks their digests.
 
 The methods of the kernel adapters, such as `KernelAdapter` and `OcctWasmAdapter`, have no rows,
 because they are the internal contract between brepjs and its WebAssembly kernels.

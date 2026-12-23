@@ -1036,77 +1036,77 @@ text-projection	printing	fontMetrics	text/textMetrics	done	cad.Font.metrics; cad
 text-projection	printing	fontMetrics(options){fontFamily fontSize}	text/textMetrics	done	cad.Font.metrics; cad.Fonts.font	cad.a small font gives its blocks; cad.text that cannot come out right is refused with its reason; case:text-projection/metrics; case:text-projection/unknown-font	sizes go from 0.5 to 2000 mm
 text-projection	printing	textMetrics	text/textMetrics	done	cad.Font.measure; cad.TextMetrics	cad.text has the widths that HarfBuzz gives; case:text-projection/metrics	counts all lines, and all kerning
 text-projection	printing	textMetrics(options){fontFamily fontSize}	text/textMetrics	done	cad.Font.measure; cad.Fonts.font	cad.text has the widths that HarfBuzz gives; cad.text that cannot come out right is refused with its reason; case:text-projection/metrics	sizes go from 0.5 to 2000 mm
-implicit	printing	SdfHandle.difference	implicit/sdfFns	missing			no signed distance fields
-implicit	printing	SdfHandle.intersection	implicit/sdfFns	missing			no signed distance fields
-implicit	printing	SdfHandle.offset	implicit/sdfFns	missing			no signed distance fields
-implicit	printing	SdfHandle.offsetField	implicit/sdfFns	missing			no signed distance fields
-implicit	printing	SdfHandle.onion	implicit/sdfFns	missing			no signed distance fields
-implicit	printing	SdfHandle.rasterize	implicit/sdfFns	missing			no signed distance fields
-implicit	printing	SdfHandle.rasterizeIn	implicit/sdfFns	missing			no signed distance fields
-implicit	printing	SdfHandle.rotate	implicit/sdfFns	missing			no signed distance fields
-implicit	printing	SdfHandle.round	implicit/sdfFns	missing			no signed distance fields
-implicit	printing	SdfHandle.roundField	implicit/sdfFns	missing			no signed distance fields
-implicit	printing	SdfHandle.scale	implicit/sdfFns	missing			no signed distance fields
-implicit	printing	SdfHandle.shell	implicit/sdfFns	missing			no signed distance fields
-implicit	printing	SdfHandle.shellField	implicit/sdfFns	missing			no signed distance fields
-implicit	printing	SdfHandle.smoothDifference	implicit/sdfFns	missing			no signed distance fields
-implicit	printing	SdfHandle.smoothIntersection	implicit/sdfFns	missing			no signed distance fields
-implicit	printing	SdfHandle.smoothUnion	implicit/sdfFns	missing			no signed distance fields
-implicit	printing	SdfHandle.smoothUnionField	implicit/sdfFns	missing			no signed distance fields
-implicit	printing	SdfHandle.translate	implicit/sdfFns	missing			no signed distance fields
-implicit	printing	SdfHandle.union	implicit/sdfFns	missing			no signed distance fields
-implicit	printing	SdfSweepOptions{closed}	implicit/sdfFns	missing			no signed distance fields
-implicit	printing	sdfBox	implicit/sdfFns	missing			no signed distance fields
-implicit	printing	sdfCapsule	implicit/sdfFns	missing			no signed distance fields
-implicit	printing	sdfCone	implicit/sdfFns	missing			no signed distance fields
-implicit	printing	sdfCylinder	implicit/sdfFns	missing			no signed distance fields
-implicit	printing	sdfFieldAxialRamp	implicit/sdfFns	missing			no signed distance fields
-implicit	printing	sdfFieldClamp	implicit/sdfFns	missing			no signed distance fields
-implicit	printing	sdfFieldConst	implicit/sdfFns	missing			no signed distance fields
-implicit	printing	sdfFieldFromSdf	implicit/sdfFns	missing			no signed distance fields
-implicit	printing	sdfFieldRadialRamp	implicit/sdfFns	missing			no signed distance fields
-implicit	printing	sdfLattice	implicit/sdfFns	missing			no signed distance fields
-implicit	printing	sdfPlane	implicit/sdfFns	missing			no signed distance fields
-implicit	printing	sdfRoundedBox	implicit/sdfFns	missing			no signed distance fields
-implicit	printing	sdfSphere	implicit/sdfFns	missing			no signed distance fields
-implicit	printing	sdfStrutLattice	implicit/sdfFns	missing			no signed distance fields
-implicit	printing	sdfSweep	implicit/sdfFns	missing			no signed distance fields
-implicit	printing	sdfTorus	implicit/sdfFns	missing			no signed distance fields
-implicit	printing	LatticeOptions{padding period resolution thickness type}	lattice/latticeFns	missing			no lattices
-implicit	printing	latticeInfill	lattice/latticeFns	missing			no lattices
-implicit	printing	latticeInfillShape	lattice/latticeFns	missing			no lattices
-implicit	printing	tpmsLattice	lattice/latticeFns	missing			no lattices
-implicit	printing	VoxelFieldHandle.boolean	voxel/fieldFns	missing			no voxel fields or mesh repair
-implicit	printing	VoxelFieldHandle.contour	voxel/fieldFns	missing			no voxel fields or mesh repair
-implicit	printing	VoxelFieldHandle.offset	voxel/fieldFns	missing			no voxel fields or mesh repair
-implicit	printing	VoxelFieldHandle.reinit	voxel/fieldFns	missing			no voxel fields or mesh repair
-implicit	printing	VoxelFieldHandle.shell	voxel/fieldFns	missing			no voxel fields or mesh repair
-implicit	printing	VoxelFieldOptions{padding resolution}	voxel/fieldFns	missing			no voxel fields or mesh repair
-implicit	printing	fieldBoolean	voxel/fieldFns	missing			no voxel fields or mesh repair
-implicit	printing	fieldContour	voxel/fieldFns	missing			no voxel fields or mesh repair
-implicit	printing	fieldOffset	voxel/fieldFns	missing			no voxel fields or mesh repair
-implicit	printing	fieldReinit	voxel/fieldFns	missing			no voxel fields or mesh repair
-implicit	printing	fieldShell	voxel/fieldFns	missing			no voxel fields or mesh repair
-implicit	printing	voxelBooleanField	voxel/fieldFns	missing			no voxel fields or mesh repair
-implicit	printing	voxelBooleanFieldShapes	voxel/fieldFns	missing			no voxel fields or mesh repair
-implicit	printing	voxelField	voxel/fieldFns	missing			no voxel fields or mesh repair
-implicit	printing	voxelFieldFromShape	voxel/fieldFns	missing			no voxel fields or mesh repair
-implicit	printing	VoxelOpOptions{padding resolution}	voxel/meshOpsFns	missing			no voxel fields or mesh repair
-implicit	printing	offsetMesh	voxel/meshOpsFns	missing			no voxel fields or mesh repair
-implicit	printing	offsetShape	voxel/meshOpsFns	missing			no voxel fields or mesh repair
-implicit	printing	shellMesh	voxel/meshOpsFns	missing			no voxel fields or mesh repair
-implicit	printing	shellShape	voxel/meshOpsFns	missing			no voxel fields or mesh repair
-implicit	printing	voxelBoolean	voxel/meshOpsFns	missing			no voxel fields or mesh repair
-implicit	printing	voxelBooleanShapes	voxel/meshOpsFns	missing			no voxel fields or mesh repair
+implicit	printing	SdfHandle.difference	implicit/sdfFns	done	cad.Implicit.cut	case:implicit/difference; cad.shapes combine, blend and move	
+implicit	printing	SdfHandle.intersection	implicit/sdfFns	done	cad.Implicit.intersect	case:implicit/intersection; cad.shapes combine, blend and move	
+implicit	printing	SdfHandle.offset	implicit/sdfFns	done	cad.Implicit.offset	case:implicit/offset; cad.shapes combine, blend and move	
+implicit	printing	SdfHandle.offsetField	implicit/sdfFns	done	cad.Implicit.offset_by	case:implicit/offset-by-a-radial-ramp	
+implicit	printing	SdfHandle.onion	implicit/sdfFns	done	cad.Implicit.onion	case:implicit/onion; cad.a blend keeps both shapes and fills the corner between them	
+implicit	printing	SdfHandle.rasterize	implicit/sdfFns	done	cad.Implicit.to_field; cad.Implicit.to_solid	case:implicit/box; case:implicit/half-space-without-bounds; cad.volumes come closer to the exact ones as cells shrink	a shape without end is refused. brepjs cuts it off at a place of its own
+implicit	printing	SdfHandle.rasterizeIn	implicit/sdfFns	done	cad.Implicit.to_field_in	case:implicit/graded-gyroid; cad.a block of lattice is closed at its bounds	the surface is closed at the bounds. brepjs leaves it open there
+implicit	printing	SdfHandle.rotate	implicit/sdfFns	done	cad.Implicit.moved; cad.Affine.turn	case:implicit/moved-turned-and-scaled; cad.shapes combine, blend and move	takes degrees, brepjs takes radians
+implicit	printing	SdfHandle.round	implicit/sdfFns	done	cad.Implicit.offset	case:implicit/offset; cad.shapes combine, blend and move	one function for `offset` and `round`, which do the same in brepjs
+implicit	printing	SdfHandle.roundField	implicit/sdfFns	done	cad.Implicit.offset_by	case:implicit/offset-by-a-radial-ramp	one function for `offsetField` and `roundField`, which do the same in brepjs
+implicit	printing	SdfHandle.scale	implicit/sdfFns	done	cad.Implicit.moved; cad.Affine.scale	case:implicit/moved-turned-and-scaled; cad.shapes combine, blend and move; cad.implicit shapes refuse sizes that make no shape	a scale that differs by direction is refused, as the values would no longer be distances
+implicit	printing	SdfHandle.shell	implicit/sdfFns	done	cad.Implicit.onion	case:implicit/onion; cad.a blend keeps both shapes and fills the corner between them	one function for `shell` and `onion`, which do the same in brepjs. The number is half the wall, as there
+implicit	printing	SdfHandle.shellField	implicit/sdfFns	done	cad.Implicit.onion_by	case:implicit/onion-by-a-clamped-distance; cad.a blend keeps both shapes and fills the corner between them	
+implicit	printing	SdfHandle.smoothDifference	implicit/sdfFns	done	cad.Implicit.smooth_cut	case:implicit/smooth-difference; cad.shapes combine, blend and move	
+implicit	printing	SdfHandle.smoothIntersection	implicit/sdfFns	done	cad.Implicit.smooth_intersect	case:implicit/smooth-intersection; cad.shapes combine, blend and move	
+implicit	printing	SdfHandle.smoothUnion	implicit/sdfFns	done	cad.Implicit.smooth_union	case:implicit/smooth-union; cad.a blend keeps both shapes and fills the corner between them	
+implicit	printing	SdfHandle.smoothUnionField	implicit/sdfFns	done	cad.Implicit.smooth_union_by	case:implicit/smooth-union-by-a-ramp; cad.shapes combine, blend and move	
+implicit	printing	SdfHandle.translate	implicit/sdfFns	done	cad.Implicit.moved; cad.Affine.shift	case:implicit/moved-turned-and-scaled; cad.shapes combine, blend and move	
+implicit	printing	SdfHandle.union	implicit/sdfFns	done	cad.Implicit.union	case:implicit/union; cad.shapes combine, blend and move	
+implicit	printing	SdfSweepOptions{closed}	implicit/sdfFns	done	cad.Implicit.sweep	case:implicit/closed-sweep; cad.a sweep follows its path	
+implicit	printing	sdfBox	implicit/sdfFns	done	cad.Implicit.box	case:implicit/box; cad.distances of the basic shapes are exact	takes full sizes, brepjs takes half sizes
+implicit	printing	sdfCapsule	implicit/sdfFns	done	cad.Implicit.capsule	case:implicit/capsule; cad.distances of the basic shapes are exact	
+implicit	printing	sdfCone	implicit/sdfFns	done	cad.Implicit.cone	case:implicit/cone; cad.distances of the basic shapes are exact	
+implicit	printing	sdfCylinder	implicit/sdfFns	done	cad.Implicit.cylinder	case:implicit/cylinder; cad.distances of the basic shapes are exact	
+implicit	printing	sdfFieldAxialRamp	implicit/sdfFns	done	cad.Graded.along	case:implicit/smooth-union-by-a-ramp; cad.graded values follow their ramps	along any axis
+implicit	printing	sdfFieldClamp	implicit/sdfFns	done	cad.Graded.clamped	case:implicit/onion-by-a-clamped-distance; case:implicit/clamp-turned-around; cad.graded values follow their ramps	
+implicit	printing	sdfFieldConst	implicit/sdfFns	done	cad.Graded.constant	case:implicit/gyroid; cad.graded values follow their ramps	
+implicit	printing	sdfFieldFromSdf	implicit/sdfFns	done	cad.Graded.distance	case:implicit/onion-by-a-clamped-distance; cad.graded values follow their ramps	
+implicit	printing	sdfFieldRadialRamp	implicit/sdfFns	done	cad.Graded.around	case:implicit/offset-by-a-radial-ramp; cad.graded values follow their ramps	around any axis
+implicit	printing	sdfLattice	implicit/sdfFns	done	cad.Implicit.lattice	case:implicit/graded-gyroid; case:implicit/gyroid; cad.lattice walls have the thickness asked for	walls can also be given in mm
+implicit	printing	sdfPlane	implicit/sdfFns	done	cad.Implicit.half_space	case:implicit/half-space; cad.distances of the basic shapes are exact	
+implicit	printing	sdfRoundedBox	implicit/sdfFns	done	cad.Implicit.rounded_box	case:implicit/rounded-box; cad.distances of the basic shapes are exact	takes the full outer sizes. brepjs takes half sizes and adds the radius to them
+implicit	printing	sdfSphere	implicit/sdfFns	done	cad.Implicit.sphere	case:implicit/sphere; cad.distances of the basic shapes are exact	
+implicit	printing	sdfStrutLattice	implicit/sdfFns	done	cad.Implicit.struts	case:implicit/struts; cad.a strut lattice has round bars at every period	
+implicit	printing	sdfSweep	implicit/sdfFns	done	cad.Implicit.sweep	case:implicit/open-sweep; cad.a sweep follows its path	
+implicit	printing	sdfTorus	implicit/sdfFns	done	cad.Implicit.torus	case:implicit/torus; cad.distances of the basic shapes are exact	
+implicit	printing	LatticeOptions{padding period resolution thickness type}	lattice/latticeFns	done	cad.Implicit.lattice; cad.LatticeSurface; cad.LatticeWall; cad.Sampling	case:implicit/lattice-in-a-solid; case:implicit/schwarz-p; cad.lattice walls have the thickness asked for; cad.grids are refused before they take memory	`LatticeWall.Level` takes the thickness of brepjs, `LatticeWall.mm` takes mm. Walls thinner than two cells are refused
+implicit	printing	latticeInfill	lattice/latticeFns	done	cad.Solid.latticed; cad.Mesh.sampled_on; cad.Field.intersect	case:implicit/lattice-in-a-solid; cad.a mesh with a hole is filled with a lattice	`Solid.infilled` also keeps a wall around the lattice, which brepjs cannot
+implicit	printing	latticeInfillShape	lattice/latticeFns	done	cad.Solid.latticed; cad.Solid.infilled	case:implicit/lattice-in-a-solid; cad.a solid is filled with a lattice inside a wall; stress.files of implicit solids pass the independent check	`Solid.infilled` also keeps a wall around the lattice, which brepjs cannot
+implicit	printing	tpmsLattice	lattice/latticeFns	done	cad.Implicit.lattice; cad.Implicit.to_field_in; cad.Field.to_solid	case:implicit/schwarz-p; case:implicit/diamond; cad.a block of lattice is closed at its bounds	
+implicit	printing	VoxelFieldHandle.boolean	voxel/fieldFns	done	cad.Field.union; cad.Field.intersect; cad.Field.cut	case:implicit/chained-field; cad.fields on one grid combine like solids; cad.fields refuse other grids and distances without room	
+implicit	printing	VoxelFieldHandle.contour	voxel/fieldFns	done	cad.Field.to_solid	case:implicit/chained-field; cad.random fields always give a closed solid without crossings; stress.random spots of material pass the independent check	always closed and without crossings. The meshes of brepjs can have edges with four triangles
+implicit	printing	VoxelFieldHandle.offset	voxel/fieldFns	done	cad.Field.offset	case:implicit/chained-field; cad.growing and shrinking again closes a slot and keeps the rest	refuses an offset that reaches the rim of the grid, where brepjs cuts the part open
+implicit	printing	VoxelFieldHandle.reinit	voxel/fieldFns	done	cad.Field.measure	case:implicit/chained-field	measures the distance to the surface anew. brepjs estimates it by sweeping over the grid
+implicit	printing	VoxelFieldHandle.shell	voxel/fieldFns	done	cad.Field.shell	case:implicit/chained-field; cad.offsets round outer edges and shells keep their wall	
+implicit	printing	VoxelFieldOptions{padding resolution}	voxel/fieldFns	done	cad.Sampling.across; cad.Sampling.padded; cad.Sampling.standard	case:implicit/chained-field; case:implicit/grid-too-large; cad.grids are refused before they take memory	`Sampling.cell` sets the size of a cell in mm instead
+implicit	printing	fieldBoolean	voxel/fieldFns	done	cad.Field.union; cad.Field.intersect; cad.Field.cut	case:implicit/chained-field; cad.fields on one grid combine like solids	
+implicit	printing	fieldContour	voxel/fieldFns	done	cad.Field.to_solid	case:implicit/chained-field; cad.random fields always give a closed solid without crossings	
+implicit	printing	fieldOffset	voxel/fieldFns	done	cad.Field.offset	case:implicit/chained-field; cad.growing and shrinking again closes a slot and keeps the rest	
+implicit	printing	fieldReinit	voxel/fieldFns	done	cad.Field.measure	case:implicit/chained-field	
+implicit	printing	fieldShell	voxel/fieldFns	done	cad.Field.shell	case:implicit/chained-field; cad.offsets round outer edges and shells keep their wall	
+implicit	printing	voxelBooleanField	voxel/fieldFns	done	cad.VoxelGrid.over; cad.Mesh.sampled_on; cad.Field.union	cad.fields on one grid combine like solids	several steps: a grid over both meshes, both sampled on it, then combined
+implicit	printing	voxelBooleanFieldShapes	voxel/fieldFns	done	cad.VoxelGrid.over; cad.Solid.sampled_on; cad.Field.union	case:implicit/chained-field; cad.fields on one grid combine like solids	several steps: a grid over both solids, both sampled on it, then combined
+implicit	printing	voxelField	voxel/fieldFns	done	cad.Mesh.to_field	cad.repair closes holes, turns meshes around and joins crossing shells; case:implicit/repaired-hole	a wall or gap that falls between the samples is refused. brepjs loses it
+implicit	printing	voxelFieldFromShape	voxel/fieldFns	done	cad.Solid.to_field	cad.thin walls keep their size or are refused	a wall or gap that falls between the samples is refused. brepjs loses it
+implicit	printing	VoxelOpOptions{padding resolution}	voxel/meshOpsFns	done	cad.Sampling.across; cad.Sampling.padded; cad.Sampling.standard	case:implicit/voxel-union; cad.grids are refused before they take memory	`Sampling.cell` sets the size of a cell in mm instead
+implicit	printing	offsetMesh	voxel/meshOpsFns	done	cad.Mesh.to_field; cad.Field.offset	cad.meshes with holes are offset and hollowed	a closed mesh becomes a solid with `Mesh.to_solid`, and `Solid.voxel_offset` makes room by itself
+implicit	printing	offsetShape	voxel/meshOpsFns	done	cad.Solid.voxel_offset	case:implicit/offset-solid-outward; case:implicit/offset-solid-inward; cad.offsets round outer edges and shells keep their wall	
+implicit	printing	shellMesh	voxel/meshOpsFns	done	cad.Mesh.to_field; cad.Field.shell	cad.meshes with holes are offset and hollowed	a closed mesh becomes a solid with `Mesh.to_solid`
+implicit	printing	shellShape	voxel/meshOpsFns	done	cad.Solid.voxel_shell	case:implicit/shelled-solid; cad.offsets round outer edges and shells keep their wall	
+implicit	printing	voxelBoolean	voxel/meshOpsFns	done	cad.Mesh.sampled_on; cad.Field.union; cad.Field.intersect; cad.Field.cut	cad.fields on one grid combine like solids	a closed mesh becomes a solid with `Mesh.to_solid`, and `voxel_union` and its siblings do it in one step
+implicit	printing	voxelBooleanShapes	voxel/meshOpsFns	done	cad.voxel_union; cad.voxel_intersect; cad.voxel_cut	case:implicit/voxel-union; case:implicit/voxel-intersection; case:implicit/voxel-difference; cad.joined, cut and shared solids match the exact kernel	
 implicit	later	getActiveVoxelId	voxel/registry	n/a			loads and chooses a WebAssembly voxel engine
 implicit	later	getVoxel	voxel/registry	n/a			loads and chooses a WebAssembly voxel engine
 implicit	later	initVoxel	voxel/registry	n/a			loads and chooses a WebAssembly voxel engine
 implicit	later	registerVoxel	voxel/registry	n/a			loads and chooses a WebAssembly voxel engine
-implicit	printing	RepairOptions{padding resolution}	voxel/repairFns	missing			no voxel fields or mesh repair
-implicit	printing	repairMesh	voxel/repairFns	missing			no voxel fields or mesh repair
-implicit	printing	shapeToMeshInput	voxel/shapeMesh	missing			no voxel fields or mesh repair
-implicit	printing	pointsInside	voxel/signFns	missing			no voxel fields or mesh repair
-implicit	printing	windingNumbers	voxel/signFns	missing			no voxel fields or mesh repair
+implicit	printing	RepairOptions{padding resolution}	voxel/repairFns	done	cad.Sampling.across; cad.Sampling.padded; cad.Sampling.standard	case:implicit/repaired-hole; cad.grids are refused before they take memory	`Sampling.cell` sets the size of a cell in mm instead
+implicit	printing	repairMesh	voxel/repairFns	done	cad.Mesh.voxel_repair	case:implicit/repaired-hole; cad.repair closes holes, turns meshes around and joins crossing shells	also accepts a mesh that faces inward
+implicit	printing	shapeToMeshInput	voxel/shapeMesh	done	cad.Solid.to_mesh	cad.winding numbers tell inside from outside, and stay useful with holes	a solid is a mesh already, so there is no deflection to choose
+implicit	printing	pointsInside	voxel/signFns	done	cad.Mesh.surrounds	case:implicit/winding-numbers; cad.winding numbers tell inside from outside, and stay useful with holes	
+implicit	printing	windingNumbers	voxel/signFns	done	cad.Mesh.winding_numbers	case:implicit/winding-numbers; cad.winding numbers tell inside from outside, and stay useful with holes	
 mechanisms	printing	ExternalGearParams{bore clearance flankThinning moduleSize pressureAngleDeg samples shift teeth thickness}	gear/gearFns	done	cad.GearSpec; cad.ExternalGearOptions	case:mechanisms/external-gear-with-every-option; case:mechanisms/gear-with-a-wide-bore; cad.gears refuse sizes that leave no body	pressure_angle is in degrees; no bore is None, as a bore of 0 is refused; a tolerance takes the place of samples; helical and herringbone teeth are extra
 mechanisms	printing	InternalGearParams{clearance flankThinning moduleSize pressureAngleDeg ringWallThickness samples shift teeth thickness}	gear/gearFns	done	cad.GearSpec; cad.InternalGearOptions	case:mechanisms/ring-gear-with-every-option; case:mechanisms/ring-gear-with-a-wall-inside-its-teeth	a tolerance takes the place of samples; a wall inside the tooth spaces is refused, where brepjs returns loose teeth
 mechanisms	printing	PlanetaryGearParams{appliedTorque backlash clearance moduleSize numPlanets planetBore planetShift planetTeeth pressureAngleDeg ringShift ringWallThickness samples sunBore sunShift sunTeeth thickness}	gear/gearFns	done	cad.PlanetaryGearOptions; cad.PlanetarySpec	case:mechanisms/planetary-gear-with-every-option; case:mechanisms/planetary-gear	a tolerance takes the place of samples; no bore is None
