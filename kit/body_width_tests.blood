@@ -132,6 +132,45 @@ test "a wall that leans is measured at its first and its last layer" {
     }
 }
 
+/// A bar of 30 mm on a plate 3 mm high, off to one side
+fn with_bar(plate: cad.Solid, wide: f64, high: f64) -> cad.Solid fails { cad.ShapeError } {
+    cad.union(plate, cad.box(30.0, wide, high + 1.0, .Center(cad.v3(-10.0, -10.0, 2.5 + 0.5 * high)))?)?
+}
+
+test "slopes and ridges elsewhere on a part hide no thin wall" {
+    provide { std.tasks.PoolTasks } {
+        let plate = cad.box(60.0, 40.0, 3.0, .Center(cad.v3(0.0, 0.0, 1.5)))?
+        let coned = cad.union(plate, cad.cone(5.0, 1.0, 8.0, .{ at: cad.v3(20.0, 10.0, 2.0) })?)?
+        for wide in [0.02f64, 0.05, 0.3] { assert is_fault(part_width(with_bar(coned, wide, 10.0)?)?, .BodyWidth, .Warned, wide) }
+        assert part_width(coned)?.outcome == .Passed
+        // a ridge of 60 degrees, whose tip is narrower than the bar in every cut
+        let wedge = cad.extrude(cad.Profile.new(cad.Loop.polygon([cad.v2(-0.4, -0.2), cad.v2(0.4, -0.2), cad.v2(0.0, 0.5)])?)?, 30.0)?
+        let ridge = wedge.moved(cad.Affine.turn_x(90.0).then(cad.Affine.shift(cad.v3(15.0, 15.0, 3.0))))?
+        let ridged = cad.union(plate, ridge)?
+        assert is_fault(part_width(with_bar(ridged, 0.4, 0.6)?)?, .BodyWidth, .Warned, 0.4)
+        assert part_width(ridged)?.outcome == .Passed
+        // a frame whose top is cut off at 45 degrees has walls of 2 mm everywhere
+        let frame = cad.cut(cad.box(50.0, 40.0, 60.0, .Center(cad.v3(0.0, 0.0, 30.0)))?, cad.box(46.0, 36.0, 90.0, .Center(cad.v3(0.0, 0.0, 30.0)))?)?
+        let above = cad.box(200.0, 200.0, 100.0, .Center(cad.v3(0.0, 0.0, 50.0)))?.moved(cad.Affine.turn_y(-45.0).then(cad.Affine.shift(cad.v3(0.0, 0.0, 32.0))))?
+        assert part_width(cad.cut(frame, above)?)?.outcome == .Passed
+    }
+}
+
+test "small flat faces count on round parts and beside many others" {
+    provide { std.tasks.PoolTasks } {
+        let ball = cad.intersect(cad.sphere(20.0, .{ at: cad.v3(0.0, 0.0, 19.5) })?, cad.box(80.0, 80.0, 80.0, .Center(cad.v3(0.0, 0.0, 40.0)))?)?
+        let fin = cad.box(20.0, 0.3, 20.0, .Center(cad.v3(0.0, 0.0, 38.0)))?
+        assert part_width(ball)?.outcome == .Passed && is_fault(part_width(cad.union(ball, fin)?)?, .BodyWidth, .Warned, 0.3)
+        // 40 steps of 1 mm, with a low rib on the first one
+        let stairs = cad.box(40.0, 20.0, 1.0, .Corner(cad.ORIGIN))?
+        for i in 1..40 { stairs = cad.union(stairs, cad.box(40.0 - i.to_f64(), 20.0, 1.5, .Corner(cad.v3(i.to_f64(), 0.0, i.to_f64() - 0.5)))?)? }
+        let rib = cad.box(0.3, 15.0, 0.9, .Corner(cad.v3(0.35, 2.0, 0.5)))?
+        assert part_width(stairs)?.outcome == .Passed && is_fault(part_width(cad.union(stairs, rib)?)?, .BodyWidth, .Warned, 0.3)
+        // with nothing to refuse there is nothing to measure
+        assert part_width(cad.union(ball, fin)?, .{ least_width: .Some(0.0) })?.text.contains("none was measured")
+    }
+}
+
 test "a ridge between two rooms is no thin wall" {
     // two bores along a block leave a ridge of 1.8 mm between them, and beside its end is a flat face
     let block = cad.box(30.0, 40.0, 10.0, .Center(cad.v3(0.0, 0.0, 5.0)))?

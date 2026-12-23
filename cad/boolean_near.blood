@@ -1,0 +1,268 @@
+namespace cad
+
+/// The part of a solid that can meet another one, with numbers of its own
+///
+/// Triangles and points keep their order. So a rule that takes the lower of two numbers takes the same one here
+/// as in the whole solid
+struct Cutout {
+    /// The number of each triangle in the whole solid
+    triangles: Vec<u64>
+    /// The number of each point in the whole solid
+    points: Vec<u64>
+    /// The number here of each point of the whole solid, or the count of `points` for one that was left out
+    place: Vec<u64>
+    at: Vec<V3>
+    corners: Vec<u64>
+    /// The same edge seen from the neighboring triangle, unless that one was left out
+    pair: Vec<Option<u64>>
+    /// The box around the whole solid
+    bounds: Bounds
+}
+
+/// The triangles whose boxes meet `room`, which can be open to one side. `bounds` is the box around the solid
+///
+/// Those with all corners on one line come along from everywhere. Rounding decides which way they face, and only the
+/// clipper tells with which corner they start then
+fn Solid.cutout(s: Solid, bounds: Bounds, room: Bounds) -> Cutout {
+    let count = s.triangle_count()
+    let is_near = room.touches(bounds)
+    let beyond: Vec<u8> = if is_near { [room.beyond(p) for p in s.points] } else { [] }
+    let triangles = [t for t in 0..count if is_near && is_inside(beyond, s.corners, t) || s.is_line(t)]
+    if triangles.len() == count { return s.cutout_whole(bounds) }
+    let used: Vec<bool> = Vec.filled(s.points.len(), false)
+    for t in triangles { for h in (3 * t)..(3 * t + 3) { used[s.corners[h]] = true } }
+    let points = [v for v in 0..used.len() if used[v]]
+    let place: Vec<u64> = Vec.filled(s.points.len(), points.len())
+    for i in 0..points.len() { place[points[i]] = i }
+    let number: Vec<u64> = Vec.filled(count, count)
+    for i in 0..triangles.len() { number[triangles[i]] = i }
+    let corners: Vec<u64> = Vec.with_capacity<u64>(3 * triangles.len())
+    let pair: Vec<Option<u64>> = Vec.with_capacity<Option<u64>>(3 * triangles.len())
+    for t in triangles {
+        for h in (3 * t)..(3 * t + 3) {
+            corners.push(place[s.corners[h]])
+            let other = number[s.pair[h] / 3]
+            pair.push(if other < count { .Some(3 * other + s.pair[h] % 3) } else { .None })
+        }
+    }
+    Cutout { at: [s.points[v] for v in points], triangles, points, place, corners, pair, bounds }
+}
+
+/// The triangles whose boxes meet `room`
+fn Solid.triangles_in(s: Solid, room: Bounds) -> Vec<u64> {
+    let beyond = [room.beyond(p) for p in s.points]
+    [t for t in 0..s.triangle_count() if is_inside(beyond, s.corners, t)]
+}
+
+/// Whether the box of triangle `t` meets a room, from the sides of the room that each point lies beyond
+///
+/// The box stays outside when all three corners lie beyond the same side
+@inline fn is_inside(beyond: [u8], corners: [u64], t: u64) -> bool {
+    beyond[corners[3 * t]] & beyond[corners[3 * t + 1]] & beyond[corners[3 * t + 2]] == 0
+}
+
+/// Whether the corners of a triangle lie on one line, up to rounding
+fn Solid.is_line(s: Solid, t: u64) -> bool {
+    let at = s.triangle(t)
+    let (u, w) = (at[1].minus(at[0]), at[2].minus(at[0]))
+    let n = u.cross(w)
+    let reach = u.dot(u).max(w.dot(w))
+    // the third side is at most twice as long as the longer one of these two
+    n.dot(n) <= 16.0 * ROUNDING * ROUNDING * reach * reach
+}
+
+fn Solid.cutout_whole(s: Solid, bounds: Bounds) -> Cutout {
+    Cutout {
+        triangles: Vec.from_fn<u64>(s.triangle_count()) { t => t }, points: Vec.from_fn<u64>(s.points.len()) { v => v },
+        place: Vec.from_fn<u64>(s.points.len()) { v => v }, at: s.points.clone(), corners: s.corners.clone(),
+        pair: [.Some(h) for h in s.pair], bounds,
+    }
+}
+
+/// The number that side `h` has in the whole solid
+@inline fn Cutout.side_in_whole(c: Cutout, h: u64) -> u64 { 3 * c.triangles[h / 3] + h % 3 }
+
+/// Whether side `h` runs from the lower point number to the higher one. That is so for one of the two sides of an edge,
+/// and this one stands for it
+@inline fn Cutout.leads(c: Cutout, h: u64) -> bool { c.corners[h] < c.corners[after(h)] }
+
+/// Twice the area as a vector along the outward normal of triangle `t`, with its points moved to `at`
+fn Cutout.normal(c: Cutout, t: u64, at: [V3]) -> V3 {
+    let a = at[c.corners[3 * t]]
+    at[c.corners[3 * t + 1]].minus(a).cross(at[c.corners[3 * t + 2]].minus(a))
+}
+
+fn Cutout.tree(c: Cutout, grow: f64) -> BoxTree {
+    BoxTree.new(Vec.from_fn<Bounds>(c.triangles.len()) { t =>
+        Bounds.of([c.at[c.corners[3 * t]], c.at[c.corners[3 * t + 1]], c.at[c.corners[3 * t + 2]]]).grown(grow)
+    })
+}
+
+/// The normals of the points of a cutout, weighted by the angle of each triangle of the whole solid around them, and
+/// how much the flat that leans away most still looks along each, 1 if none leans
+///
+/// A point has to move by one over this so that every flat around it moves by 1 or more
+fn Solid.outward(s: Solid, c: Cutout) -> (Vec<V3>, Vec<f64>) {
+    let none = c.points.len()
+    let normals: Vec<V3> = Vec.filled(none, ORIGIN)
+    for h in 0..s.corners.len() {
+        let v = c.place[s.corners[h]]
+        if v == none { continue }
+        let at = s.corner(h)
+        let u = s.corner(after(h)).minus(at)
+        let w = s.corner(before(h)).minus(at)
+        let n = u.cross(w)
+        let angle = std.f64.atan2(n.len(), u.dot(w))
+        normals[v] = normals[v].plus(n.unit().times(angle))
+    }
+    for n in mut normals { n = n.unit() }
+    let least: Vec<f64> = Vec.filled(none, 1.0)
+    for t in 0..s.triangle_count() {
+        let around = [c.place[s.corners[3 * t]], c.place[s.corners[3 * t + 1]], c.place[s.corners[3 * t + 2]]]
+        if around[0] == none && around[1] == none && around[2] == none { continue }
+        let up = s.normal(t).unit()
+        for v in around { if v != none { least[v] = least[v].min(normals[v].dot(up)) } }
+    }
+    (normals, least)
+}
+
+/// Whether a flat looks away from the normal by more than rounding
+@inline fn is_stuck(leaning: f64) -> bool { leaning < -1e-9 }
+
+/// Whether some corner has no way outward
+fn Solid.has_stuck_corner(s: Solid) -> bool { s.outward(s.cutout_whole(s.bounds())).1.any({ x => is_stuck(x) }) }
+
+/// Which triangles come out of a Boolean as they went in. None of their edges was cut, nothing went through them, and
+/// they stay once
+fn Cutout.untouched(c: Cutout, kept: Kept, cuts: [Hit], pierces: [Hit]) -> Vec<bool> {
+    let same = [kept.times[c.corners[3 * t]] == 1 for t in 0..c.triangles.len()]
+    for h in cuts {
+        same[h.edge / 3] = false
+        if c.pair[h.edge] is .Some(g) { same[g / 3] = false }
+    }
+    for h in pierces { same[h.face] = false }
+    same
+}
+
+/// A side of a triangle that was left out, where the surface goes on from a cut one
+///
+/// `seam` is the side of the seam that belongs to it, and `side` its own number, with those of the second
+/// solid behind those of the first
+@derive(Copy) struct Rim { seam: u64, side: u64 }
+
+/// The sides here whose edge a left-out triangle stands for, with the number of the side there. In the order of
+/// those
+fn Cutout.borrowed(c: Cutout, whole: Solid) -> Vec<(u64, u64)> {
+    let found: Vec<(u64, u64)> = []
+    for h in 0..c.corners.len() { if c.pair[h] == .None && !c.leads(h) { found.push((whole.pair[c.side_in_whole(h)], h)) } }
+    found.sort()
+    found
+}
+
+/// The solid that a Boolean puts together, before it is cleaned
+///
+/// `fresh` marks the triangles that the inputs did not have, or that nobody has cleaned so far
+struct Raw { solid: Solid, fresh: Vec<bool> }
+
+/// The side that stands for the edge at side `h`
+@inline fn Solid.leader(s: Solid, h: u64) -> u64 { if s.leads(h) { h } else { s.pair[h] } }
+
+/// The turn that brings the leading side of a copied triangle to its second place, where the clipper would put it
+///
+/// The clipper starts with the side whose edge came first, unless the triangle is a line
+fn Solid.turn_of_copy(s: Solid, t: u64) -> u64 {
+    let (a, b, c) = (s.leader(3 * t), s.leader(3 * t + 1), s.leader(3 * t + 2))
+    if a < b { if a < c { 1 } else { 2 } } else if b < c { 0 } else { 2 }
+}
+
+/// The new surface as it grows: new triangles in the places of those that they come from, and copies of all others
+/// between them. So the result is the same as if every triangle had gone through the clipper
+///
+/// `row` holds the number of each new triangle in the result. `copy` holds three times the number of each copy plus
+/// its turn, or `NO_COPY`, with the triangles of the second solid behind those of the first
+struct Assembly { points: Vec<V3>, corners: Vec<u64>, of: Vec<FaceNumber>, fresh: Vec<bool>, row: Vec<u64>, copy: Vec<u64> }
+
+const NO_COPY: u64 = 0xffff_ffff_ffff_ffff
+
+fn Assembly.new(points: [V3]) -> Assembly {
+    Assembly { points: points.to_vec(), corners: [], of: [], fresh: [], row: [], copy: [] }
+}
+
+/// Adds what is left of one solid, the first one first
+///
+/// `from` holds the triangle that each new one comes from, counted over both cutouts, and `first` the number of the
+/// first one of this solid. `old` marks the triangles of the cutout that come out as they went in. `keeps` tells whether
+/// triangles that the other solid does not surround stay, and `names` how many faces come before those of this solid
+fn Assembly.add(mut a: Assembly, whole: Solid, near: Cutout, keeps: bool, woven: [u64], from: [u64], old: [bool], first: u64, names: u64) {
+    let count = whole.triangle_count()
+    let copies = keeps && near.triangles.len() < count
+    let place = a.points.len()
+    if copies { for p in whole.points { a.points.push(p) } }
+    let at: u64 = 0
+    for t in 0..count {
+        let name = FaceNumber { index: names + whole.faces.of[t].index }
+        if at < near.triangles.len() && near.triangles[at] == t {
+            a.copy.push(NO_COPY)
+            let next = a.row.len()
+            while next < from.len() && from[next] == first + at {
+                a.row.push(a.of.len())
+                for h in (3 * next)..(3 * next + 3) { a.corners.push(woven[h]) }
+                a.of.push(name)
+                a.fresh.push(!whole.at_rest || !old[at])
+                next += 1
+            }
+            at += 1
+            continue
+        }
+        if !copies {
+            a.copy.push(NO_COPY)
+            continue
+        }
+        let turn = whole.turn_of_copy(t)
+        a.copy.push(3 * a.of.len() + turn)
+        for k in 0..3 { a.corners.push(place + whole.corners[3 * t + (k + 3 - turn) % 3]) }
+        a.of.push(name)
+        a.fresh.push(!whole.at_rest)
+    }
+}
+
+/// The new number of a side of a copied triangle
+@inline fn Assembly.side(a: Assembly, h: u64) -> u64 {
+    let c = a.copy[h / 3]
+    c - c % 3 + (h + c) % 3
+}
+
+/// The new number of side `h` of the new triangles, or of a rim if it lies behind their `count` sides
+fn Assembly.settled(a: Assembly, h: u64, count: u64, rims: [Rim]) -> u64 {
+    if h < count { 3 * a.row[h / 3] + h % 3 } else { a.side(rims[h - count].side) }
+}
+
+/// Resolves which sides lie opposite each other, or gives nothing back when nothing is left. `turns` tells that the faces
+/// of the second solid look the other way now
+fn Assembly.finish(move a: Assembly, p: Solid, q: Solid, woven: Weave, rims: [Rim], turns: bool) -> Option<Raw> {
+    if a.corners.len() == 0 { return .None }
+    let pair: Vec<u64> = Vec.filled(a.corners.len(), 0u64)
+    a.link_copies(p, 0, mut pair)
+    a.link_copies(q, 3 * p.triangle_count(), mut pair)
+    // the rims take the numbers behind the new sides until all joins are settled
+    let count = woven.corners.len()
+    let joins = woven.joins.clone()
+    for i in 0..rims.len() { joins.push((.Half(count + i), .Edge(rims[i].seam ^ 1))) }
+    for link in settle_joins(joins) {
+        let (one, other) = (a.settled(link.0, count, rims), a.settled(link.1, count, rims))
+        pair[one] = other
+        pair[other] = one
+    }
+    let Assembly { points, corners, of, fresh, .. } = move a
+    let faces = p.faces.followed_by(q.faces, of)
+    if turns { for i in p.face_count()..faces.surfaces.len() { faces.surfaces[i] = faces.surfaces[i].flipped() } }
+    .Some(Raw { solid: Solid.from_sides(points, corners, pair, .Some(faces)), fresh })
+}
+
+/// Pairs the sides between copies of the solid whose sides count from `first` on
+fn Assembly.link_copies(a: Assembly, whole: Solid, first: u64, mut pair: Vec<u64>) {
+    for h in 0..whole.corners.len() {
+        let other = first + whole.pair[h]
+        if a.copy[(first + h) / 3] != NO_COPY && a.copy[other / 3] != NO_COPY { pair[a.side(first + h)] = a.side(other) }
+    }
+}

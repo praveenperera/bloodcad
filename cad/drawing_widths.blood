@@ -83,12 +83,21 @@ pub fn Drawing.widths(d: Drawing, tolerance: Tolerance = Tolerance.standard()) -
 ///
 /// It is much faster than `widths` for a drawing with many holes, as it looks at nothing else
 pub fn Drawing.stroke_below(d: Drawing, width: f64, tolerance: Tolerance = Tolerance.standard()) -> Option<WidthAt> fails { ShapeError } {
+    d.stroke_where(width, { _ => true }, tolerance)?
+}
+
+/// Like `stroke_below`, but only strokes count that `counts` accepts, so another one cannot hide them. It is only asked about
+/// strokes thinner than the best so far, once for each pair of straight edges along them
+pub fn Drawing.stroke_where(d: Drawing, width: f64, counts: (WidthAt) -> bool, tolerance: Tolerance = Tolerance.standard()) -> Option<WidthAt>
+fails { ShapeError } {
     let best: Option<WidthAt> = .None
     for own in d.width_edges(tolerance)?.1 {
         let below = if best is .Some(b) { b.width } else { width }
-        let found = if own.has_room(below) { own.narrowest_facing(1.0, below) } else {
+        let found = if own.has_room(below) { own.narrowest_where(1.0, below, counts) } else {
             let (room, error) = own.widest_circle(1.0)
-            own.thinner_stroke(room, error, below)
+            let facing = own.narrowest_where(1.0, below, counts)
+            // without edges that face each other the circle counts, and those are known better than it
+            if facing is .None && room.width < below && own.narrowest_facing(1.0, room.width + error) is .None && counts(room) { Option.Some(room) } else { facing }
         }
         if found is .Some(_) { best = found }
     }
@@ -226,7 +235,9 @@ const WIDTH_FIRST: u64 = 400
 
 /// The narrowest circle below a width that touches two edges which face each other, in the ink for a `side` of 1
 /// and between the ink for -1.
-fn WidthEdges.narrowest_facing(w: WidthEdges, side: f64, below: f64) -> Option<WidthAt> {
+fn WidthEdges.narrowest_facing(w: WidthEdges, side: f64, below: f64) -> Option<WidthAt> { w.narrowest_where(side, below, { _ => true }) }
+
+fn WidthEdges.narrowest_where(w: WidthEdges, side: f64, below: f64, counts: (WidthAt) -> bool) -> Option<WidthAt> {
     let best: Option<WidthAt> = .None
     let limit = below
     for i in 0..w.edges.len() {
@@ -237,7 +248,7 @@ fn WidthEdges.narrowest_facing(w: WidthEdges, side: f64, below: f64) -> Option<W
             if f.a.x.min(f.b.x) > right + limit { break }
             if f.a.y.min(f.b.y) > high + limit || f.a.y.max(f.b.y) < low - limit { continue }
             for found in [w.facing_circle(e, f, side, limit), w.corner_circle(e, f, side, limit), w.corner_circle(f, e, side, limit)] {
-                if found is .Some(c) && c.width < limit {
+                if found is .Some(c) && c.width < limit && counts(c) {
                     limit = c.width
                     best = found
                 }

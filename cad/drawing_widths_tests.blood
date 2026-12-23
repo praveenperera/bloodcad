@@ -16,6 +16,9 @@ test "strokes below a width are those that all widths have" {
     }
     // the triangle beside the plate has the smallest circle
     assert bit.stroke_below(0.5)? is .Some(w) && w.width < 0.4 && w.at.x > 20.0
+    // and does not hide the thin wall, when only that is looked for
+    assert bit.stroke_where(0.5, { s => s.at.x < 15.0 })? is .Some(w) && near(w.width, 0.4, 1e-3)
+    assert bit.stroke_where(0.5, { s => s.at.y > 10.0 })? is .None
     // of two long tapers, whose largest circles are known to 0.2 mm only, the thinner one counts
     let tapers = Loop.polygon([v2(0.0, 0.0), v2(1000.0, -0.15), v2(1000.0, 0.15)])?.drawing()?.join(Loop.polygon([v2(2000.0, 0.0), v2(3000.0, -0.24), v2(3000.0, 0.24)])?.drawing()?)?
     for found in [Option.Some(tapers.widths()?.thinnest_stroke), tapers.stroke_below(0.5)?] {

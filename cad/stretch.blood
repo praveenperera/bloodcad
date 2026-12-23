@@ -98,7 +98,7 @@ fn Push.without_overlaps(b: Push, s: Solid) -> Solid fails { FeatureError } {
     // the prisms count their faces like the solid
     let count = s.face_count()
     let of = [FaceNumber { index: f.index % count } for f in out.faces.of]
-    Solid { faces: Faces { of, surfaces: s.faces.surfaces.clone(), names: [], sides: .None }, ..out }
+    out.with_faces(Faces { of, surfaces: s.faces.surfaces.clone(), names: [], sides: .None })
 }
 
 /// Which faces lose something with the slab. `whole` is the solid without overlaps
@@ -188,7 +188,8 @@ fn Push.numbered(b: Push, move s: Solid, rows: [NameRow]) -> Solid {
         for r in rows { if r.number() == .Some(FaceNumber { index: f }) { names.push(r.at(r.place.on(now[f]))) } }
     }
     let of = [if moves[t] { now[s.faces.of[t].index] } else { s.faces.of[t] } for t in 0..moves.len()]
-    Solid { faces: Faces { surfaces, names, ..s.faces.clone() }.with_triangles(of), ..s }
+    let faces = Faces { surfaces, names, ..s.faces.clone() }.with_triangles(of)
+    s.with_faces(faces)
 }
 
 /// Brings both ends of the slab together. The walls between them have no height any more, and go with the cleaning
@@ -198,6 +199,7 @@ fn Push.closed(b: Push, move s: Solid) -> Solid {
         let h = heights[v]
         if h > b.low { s.points[v] = s.points[v].plus(b.way.times(if h >= 0.0 { b.by } else { b.low - h })) }
     }
+    s.at_rest = false
     s
 }
 

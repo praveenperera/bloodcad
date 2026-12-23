@@ -39,8 +39,8 @@ unchanged.
 
 For a 0.4 mm nozzle, gaps and strokes need to be at least 0.5 mm: with many
 profiles, OrcaSlicer leaves out long raised strokes that are not wider than its line of
-0.42 to 0.45 mm. Bold sans-serif letters such as Inter Bold need a size of about 9 mm for
-that; two lines per stroke print more reliably, which takes about 15 mm.
+0.42 to 0.45 mm. Capitals and digits of a bold sans-serif font such as Inter Bold need a size of about
+9 mm for that, and small letters about 11 mm; two lines per stroke print more reliably, which takes about 15 mm.
 
 ## Strokes and gaps
 

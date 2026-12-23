@@ -32,14 +32,66 @@ fn Solid.is_tangled(s: Solid, deep: f64 = DEEP, crease: f64 = CREASE, needle: f6
     s.flaws(deep, crease, needle).tangled
 }
 
-/// What is wrong with a closed surface. After a tangle the search ends, so `skin` can be missed then
-struct Flaws { tangled: bool, skin: bool }
+/// What is wrong with a closed surface. After a tangle the search ends, so the other two can be missed then
+///
+/// `doubtful` tells that some place looked like a skin at first, whatever came of it
+struct Flaws { tangled: bool, skin: bool, doubtful: bool }
 
 fn Solid.flaws(s: Solid, deep: f64, crease: f64, needle: f64) -> Flaws {
     let facets = [facet_of(s.triangle(t), deep) for t in 0..s.triangle_count()]
-    if s.fold(facets, crease, needle) is .Some(_) { return Flaws { tangled: true, skin: false } }
+    if s.fold(facets, crease, needle) is .Some(_) { return Flaws { tangled: true, skin: false, doubtful: false } }
     facet_flaws(facets, s.pair)
 }
+
+/// The same for a surface where no two of the triangles without a mark in `changed` have a flaw between them
+fn Solid.flaws_near(s: Solid, changed: [bool], deep: f64, crease: f64, needle: f64) -> Flaws {
+    if changed.all({ n => n }) { return s.flaws(deep, crease, needle) }
+    let chosen = [t for t in 0..changed.len() if changed[t]]
+    let facets = [facet_of(s.triangle(t), deep) for t in chosen]
+    for i in 0..chosen.len() {
+        for h in (3 * chosen[i])..(3 * chosen[i] + 3) {
+            let other = s.pair[h] / 3
+            if changed[other] && !s.leads(h) { continue }
+            let beyond = facet_of(s.triangle(other), deep)
+            // from the same side as in `fold`
+            let (a, b) = if s.leads(h) { (facets[i], beyond) } else { (beyond, facets[i]) }
+            if a.height >= needle && b.height >= needle && are_folded(a.at, b.at, crease) { return Flaws { tangled: true, skin: false, doubtful: false } }
+        }
+    }
+    let search = FlawSearch { skin: false, doubtful: false }
+    let tree = BoxTree.new([Bounds.of([f.at[0], f.at[1], f.at[2]]).grown(SKIN) for f in facets])
+    let groups = facet_groups(facets, tree)
+    if tree.any_meeting_unless({ i, j => groups[i].is_clear_of(groups[j]) }, { i, j => search.meets(facets[i], facets[j], chosen[i], chosen[j], s.pair, { t => facet_of(s.triangle(t), deep) }) }) { return search.ended(true) }
+    let stack: Vec<u64> = []
+    let found: Vec<u64> = []
+    if chosen.len() == 0 { return search.ended(false) }
+    for t in s.triangles_in(tree.nodes[0].bounds.grown(2.0 * SKIN)) {
+        if changed[t] { continue }
+        let own = facet_of(s.triangle(t), deep)
+        let alone = FacetGroup { room: Bounds.of(own.at), normals: Bounds.of([own.normal]) }
+        found.clear()
+        tree.collect_unless(alone.room.grown(SKIN), { i => alone.is_clear_of(groups[i]) }, mut stack, mut found)
+        for i in found { if search.meets(own, facets[i], t, chosen[i], s.pair, { x => facet_of(s.triangle(x), deep) }) { return search.ended(true) } }
+    }
+    search.ended(false)
+}
+
+/// What a search for flaws has seen so far
+struct FlawSearch { skin: bool, doubtful: bool }
+
+/// Looks at two triangles that lie close to each other. Returns whether one passes through the other
+fn FlawSearch.meets(mut f: FlawSearch, first: Facet, second: Facet, a: u64, b: u64, pair: [u64], facet: (u64) -> Facet) -> bool {
+    if first.is_pierced_by(second) || second.is_pierced_by(first) { return true }
+    if f.skin || first.height <= LEAST_SEED || second.height <= LEAST_SEED { return false }
+    // the distance from the first to the second is not quite the one back, and the search can come to either of them
+    // first. So a skin seen from one side is enough
+    let (there, back) = (first.lies_on(second), second.lies_on(first))
+    if there || back { f.doubtful = true }
+    f.skin = there && is_skin({ t => facet(t) }, pair, a, b) || back && is_skin({ t => facet(t) }, pair, b, a)
+    false
+}
+
+fn FlawSearch.ended(f: FlawSearch, tangled: bool) -> Flaws { Flaws { tangled, skin: f.skin, doubtful: f.doubtful } }
 
 /// An edge at which the surface folds back onto itself, by the limits of `is_tangled`
 fn Solid.fold(s: Solid, facets: [Facet], crease: f64, needle: f64) -> Option<u64> {
@@ -56,13 +108,45 @@ fn Solid.fold(s: Solid, facets: [Facet], crease: f64, needle: f64) -> Option<u64
 /// cross at nothing but edges and corners
 fn facet_flaws(facets: [Facet], pair: [u64]) -> Flaws {
     let tree = BoxTree.new([Bounds.of([f.at[0], f.at[1], f.at[2]]).grown(SKIN) for f in facets])
-    let skin = false
-    let tangled = tree.any_meeting({ a, b =>
-        if facets[a].is_pierced_by(facets[b]) || facets[b].is_pierced_by(facets[a]) { return true }
-        if !skin && is_skin(facets, pair, a, b) { skin = true }
-        false
-    })
-    Flaws { tangled, skin }
+    let search = FlawSearch { skin: false, doubtful: false }
+    let groups = facet_groups(facets, tree)
+    let tangled = tree.any_meeting_unless({ i, j => groups[i].is_clear_of(groups[j]) }, { a, b => search.meets(facets[a], facets[b], a, b, pair, { t => facets[t] }) })
+    search.ended(tangled)
+}
+
+/// The box around all triangles below a node of a tree, and the one around their unit normals
+@derive(Copy) struct FacetGroup { room: Bounds, normals: Bounds }
+
+/// The groups for all nodes of a tree over `facets`
+fn facet_groups(facets: [Facet], tree: BoxTree) -> Vec<FacetGroup> {
+    let groups: Vec<FacetGroup> = Vec.filled(tree.nodes.len(), FacetGroup { room: Bounds.none(), normals: Bounds.none() })
+    // the children of a node have higher numbers
+    for back in 0..tree.nodes.len() {
+        let i = tree.nodes.len() - 1 - back
+        groups[i] = match tree.nodes[i].kind {
+            .Branch { right } => FacetGroup { room: groups[i + 1].room.join(groups[right].room), normals: groups[i + 1].normals.join(groups[right].normals) }
+            .Leaf { first, count } => {
+                let g = groups[i]
+                for k in first..(first + count) {
+                    let f = facets[tree.order[k]]
+                    for p in f.at { g.room = g.room.with(p) }
+                    g.normals = g.normals.with(f.normal)
+                }
+                g
+            }
+        }
+    }
+    groups
+}
+
+/// Whether no triangle of one group can have a flaw with one of the other
+///
+/// Where two boxes only touch, an edge that goes through the inside of a triangle would have to leave its box. The
+/// triangles of a flat face all share a box without height, so a face with thousands of them needs no search. A
+/// skin also needs triangles that face opposite ways, and `lies_on` allows them no more than this
+fn FacetGroup.is_clear_of(a: FacetGroup, b: FacetGroup) -> bool {
+    a.room.only_touches(b.room)
+        && !a.normals.grown(0.002).touches(Bounds { low: b.normals.high.times(-1.0), high: b.normals.low.times(-1.0) })
 }
 
 /// Two faces with less than this between them have nothing between them, in mm. A Boolean joins faces that
@@ -83,24 +167,26 @@ fn Solid.has_skin(s: Solid) -> bool {
 ///
 /// The tip of a sound wedge is as thin. But whoever follows its two sides comes to where they are farther
 /// apart, while a skin ends before that. The corners of a skin can lie off its faces by a hair, so only two
-/// hairs show a wedge. `pair[h]` is the other side of the edge at side `h`
-fn is_skin(facets: [Facet], pair: [u64], a: u64, b: u64) -> bool {
-    if facets[a].height <= LEAST_SEED || facets[b].height <= LEAST_SEED || !lie_on(facets, a, b) { return false }
+/// hairs show a wedge. The search starts at `a` and `b`, which lie on each other. `pair[h]` is the other side of the
+/// edge at side `h`
+fn is_skin(facet: (u64) -> Facet, pair: [u64], a: u64, b: u64) -> bool {
     let all = Patch.none()
     let seen: Set<(u64, u64)> = Set.new()
     seen.insert((a, b))
     let work = [(a, b)].to_vec()
     while work.try_pop() is .Some((x, y)) {
-        if facets[x].patch_on(facets[y], SKIN) is .Some(patch) { all = all.join(patch) }
+        let (one, other) = (facet(x), facet(y))
+        if one.patch_on(other, SKIN) is .Some(patch) { all = all.join(patch) }
         // both sides go on over the same edge or over two different ones
         for i in 0..4 {
             for k in 0..4 {
                 let next = (if i < 3 { pair[3 * x + i] / 3 } else { x }, if k < 3 { pair[3 * y + k] / 3 } else { y })
                 // behind an edge lies another face, and where that leads says nothing about this one
-                if !is_level(facets[x], facets[next.0]) || !is_level(facets[y], facets[next.1]) || !seen.insert(next) { continue }
-                let part = facets[next.0].part_over(facets[next.1])
+                let (after_one, after_other) = (facet(next.0), facet(next.1))
+                if !is_level(one, after_one) || !is_level(other, after_other) || !seen.insert(next) { continue }
+                let part = after_one.part_over(after_other)
                 if part.len() < 3 { continue }
-                if facets[next.1].most_over(part) > 2.0 * SKIN { return false }
+                if after_other.most_over(part) > 2.0 * SKIN { return false }
                 work.push(next)
             }
         }
@@ -112,10 +198,10 @@ fn is_skin(facets: [Facet], pair: [u64], a: u64, b: u64) -> bool {
 const LEAST_SEED: f64 = 5.0 * SPECK
 
 /// Whether two triangles face opposite ways, and all that they share is thinner than a skin
-fn lie_on(facets: [Facet], a: u64, b: u64) -> bool {
-    if facets[a].normal.dot(facets[b].normal) > -0.999999 { return false }
-    let part = facets[a].part_over(facets[b])
-    part.len() >= 3 && facets[b].most_over(part) <= SKIN
+fn Facet.lies_on(a: Facet, b: Facet) -> bool {
+    if a.normal.dot(b.normal) > -0.999999 { return false }
+    let part = a.part_over(b)
+    part.len() >= 3 && b.most_over(part) <= SKIN
 }
 
 /// Whether a face goes on from one triangle to the next, within a degree
