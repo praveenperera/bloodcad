@@ -7,7 +7,7 @@ const PAGES = ["README.md", ...readdirSync("docs").filter(name => name.endsWith(
 const TESTS = "verify/docs";
 // complete programs of the guides
 // (scripts/test-guide.sh builds the one in agents.md, by doing what the page says)
-const PROGRAMS = ["models/starter/main.blood", "models/nameplate/main.blood", "models/crank/main.blood", "print/example/main.blood"];
+const PROGRAMS = ["models/starter/main.blood", "models/nameplate/main.blood", "models/crank/main.blood", "models/sensorbox/main.blood", "print/example/main.blood"];
 
 /** The lines that count: how far an example is indented and its blank lines do not */
 export function linesOf(text: string): string[] {

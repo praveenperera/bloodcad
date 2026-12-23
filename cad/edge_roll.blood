@@ -5,7 +5,7 @@ fn EdgeWork.is_rolled(w: EdgeWork, chains: [EdgeChain], rows: [Vec<EdgeCut>]) ->
     // straight edges between flat faces have two sections, and their ball never turns
     if !(w.form is .Round(_)) || !rows.any({ row => row.len() > 2 }) { return true }
     let tree = w.solid.tree(0.0)
-    for i in 0..chains.len() { if rows[i].len() > 2 && !w.rolls_along(tree, chains[i], rows[i]) { return false } }
+    for i in 0..chains.len() { if rows[i].len() > 2 && !w.rolls_along(tree, chains[i], rows[i], 0.003) { return false } }
     true
 }
 
@@ -13,8 +13,9 @@ fn EdgeWork.is_rolled(w: EdgeWork, chains: [EdgeChain], rows: [Vec<EdgeCut>]) ->
 ///
 /// In a sharp crotch the way of the ball turns tighter than the ball itself. It then comes back into the round
 /// that it left before, while sections one after the other show nothing wrong. A corner without a patch divides the
-/// edge, as the rounds on both sides of it go on until they cross
-fn EdgeWork.rolls_along(w: EdgeWork, tree: BoxTree, c: EdgeChain, row: [EdgeCut]) -> bool {
+/// edge, as the rounds on both sides of it go on until they cross. The ball may reach into the round by `share` of its
+/// radius, and as far as facets move it
+fn EdgeWork.rolls_along(w: EdgeWork, tree: BoxTree, c: EdgeChain, row: [EdgeCut], share: f64) -> bool {
     let corners: Vec<V3> = []
     for i in (if c.closed { 0u64 } else { 1 })..c.sides.len() {
         let (into, out) = c.beside(i)
@@ -27,7 +28,7 @@ fn EdgeWork.rolls_along(w: EdgeWork, tree: BoxTree, c: EdgeChain, row: [EdgeCut]
     for k in 0..row.len() {
         let is_corner = corners.any({ p => p.minus(row[k].at).len() < SPECK })
         if !is_corner && k + 1 < row.len() { continue }
-        if !w.rolls_past(tree, row[first..(if is_corner { k } else { k + 1 })], sag) { return false }
+        if !w.rolls_past(tree, row[first..(if is_corner { k } else { k + 1 })], sag, share) { return false }
         first = k + 1
     }
     true
@@ -61,14 +62,22 @@ fn EdgeWork.rolled_depth(w: EdgeWork, tree: BoxTree, row: [EdgeCut]) -> f64 {
 
 /// Whether no ball reaches into the round that these sections make. `sag` is how far the facets of the faces stand
 /// off the curves that they are made of
-fn EdgeWork.rolls_past(w: EdgeWork, tree: BoxTree, row: [EdgeCut], sag: f64) -> bool {
+fn EdgeWork.rolls_past(w: EdgeWork, tree: BoxTree, row: [EdgeCut], sag: f64, share: f64) -> bool {
+    w.rolled_depth(tree, row) <= w.facet_slack(row, sag) + share * widest_of(row)
+}
+
+/// How far facets move a ball that rolls over them
+///
+/// That is as much as they sag, but a shallow crease between wide faces is not a facet. Finer facets on the round itself
+/// change nothing
+fn EdgeWork.facet_slack(w: EdgeWork, row: [EdgeCut], sag: f64) -> f64 {
+    w.tolerance.chord.max(Tolerance.standard().chord).max(sag.min(0.05 * widest_of(row)))
+}
+
+fn widest_of(row: [EdgeCut]) -> f64 {
     let widest: f64 = 0.0
     for cut in row { widest = widest.max(cut.radius) }
-    // the facets move a ball by as much as they sag, but a shallow crease between wide faces is not a facet. Finer
-    // facets on the round itself change nothing
-    let facets = w.tolerance.chord.max(Tolerance.standard().chord).max(sag.min(0.05 * widest))
-    // a wide ball rolls through places that its sections show less exactly
-    w.rolled_depth(tree, row) <= facets + 0.006 * widest
+    widest
 }
 
 /// The most that a facet beside a chain stands off its curve, taken from its width and the turn to the next facet
@@ -90,9 +99,15 @@ fn EdgeWork.sag_beside(w: EdgeWork, c: EdgeChain) -> f64 {
 ///
 /// A section shows the ball in one plane only, so its center is a little off where the faces bend
 fn Solid.ball_beside(s: Solid, tree: BoxTree, cut: EdgeCut) -> Option<V3> {
-    let start = cut.place(cut.center)
-    let (left, right) = (cut.place(cut.left), cut.place(cut.right))
-    let r = cut.radius
+    let .Some(ball) = s.ball_near(tree, cut.place(cut.center), cut.place(cut.left), cut.place(cut.right), cut.radius) else { return .None }
+    .Some(ball.center)
+}
+
+/// A ball that touches both faces beside an edge
+@derive(Copy) struct RolledBall { center: V3, left: V3, right: V3 }
+
+/// The ball of radius `r` that touches both faces close to `start`, given about where it touches them
+fn Solid.ball_near(s: Solid, tree: BoxTree, start: V3, left: V3, right: V3, r: f64) -> Option<RolledBall> {
     let stack: Vec<u64> = []
     let found: Vec<u64> = []
     tree.collect(Bounds { low: start, high: start }.grown(1.5 * r), mut stack, mut found)
@@ -109,7 +124,7 @@ fn Solid.ball_beside(s: Solid, tree: BoxTree, cut: EdgeCut) -> Option<V3> {
         let (p, q) = (s.nearest_of(own, c).0, s.nearest_of(other, c).0)
         let (a, b) = (c.minus(p), c.minus(q))
         let (short, far) = (r - a.len(), r - b.len())
-        if short.abs().max(far.abs()) < SPECK { return .Some(c) }
+        if short.abs().max(far.abs()) < SPECK { return .Some(RolledBall { center: c, left: p, right: q }) }
         // the least step that brings both distances to the radius
         let (x, y) = (a.unit(), b.unit())
         let along = x.dot(y)
@@ -119,4 +134,22 @@ fn Solid.ball_beside(s: Solid, tree: BoxTree, cut: EdgeCut) -> Option<V3> {
         if c.minus(start).len() > 0.5 * r { return .None }
     }
     .None
+}
+
+/// The center of the ball that touches both faces beside a section, or else the one of the section
+fn Solid.center_beside(s: Solid, tree: BoxTree, cut: EdgeCut) -> V3 {
+    if cut.radius > 0.0 && s.ball_beside(tree, cut) is .Some(c) { c } else { cut.place(cut.center) }
+}
+
+/// The section of a ball that touches both faces, square to `way`. Its outer corner hangs on the edge at `foot`
+fn EdgeWork.cut_of_ball(w: EdgeWork, ball: RolledBall, way: V3, foot: V3, r: f64) -> EdgeCut {
+    let na = squared(ball.left.minus(ball.center), way).unit()
+    let nb = squared(ball.right.minus(ball.center), way).unit()
+    let (left, right) = (na.times(r), nb.times(r))
+    let margin = tool_margin(left.minus(right).len())
+    EdgeCut {
+        at: ball.center, along: way, plane: way, left, right, center: ORIGIN, radius: r, loose: true, beside: foot.minus(ball.center),
+        left_out: left.plus(na.times(margin)), right_out: right.plus(nb.times(margin)),
+        ridge: na.plus(nb).times(margin / (1.0 + na.dot(nb)).max(0.05)),
+    }
 }

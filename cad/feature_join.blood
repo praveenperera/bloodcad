@@ -24,7 +24,7 @@ fn join_checked(solids: [Solid]) -> Solid fails { FeatureError } {
 /// Material in `base` and in none of the tools. No tools leave the base unchanged
 pub fn cut_all(base: Solid, tools: [Solid]) -> Solid fails { FeatureError } {
     if tools.len() == 0 { return base.clone() }
-    core(try cut(base, join_checked(tools)?))?.proven()?
+    core(try cut(base, join_checked(tools)?))?.proven_made()?
 }
 
 /// One step of `boolean_steps`
@@ -90,7 +90,7 @@ pub fn Solid.halved(s: Solid, by: Plane) -> Halves fails { FeatureError } {
 /// Nothing on one side of a plane is an answer, and any other refusal is not
 fn beyond(move r: Result<Solid, ShapeError>) -> Option<Solid> fails { FeatureError } {
     if r is .Err(.Nothing) { return .None }
-    .Some(core(move r)?.proven()?)
+    .Some(core(move r)?.proven_made()?)
 }
 
 /// A block on the front of a plane that is larger than the solid on all other sides

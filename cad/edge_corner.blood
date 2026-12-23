@@ -71,7 +71,7 @@ fn EdgeWork.corner_at(w: EdgeWork, h: u64, turns: f64) -> EdgeCorner fails { Fea
         let na = normals[i].times(turns)
         let nb = normals[before].times(turns)
         cuts.push(EdgeCut {
-            at: at.plus(shift), along: along[i], plane: along[i], radius, loose: true,
+            at: at.plus(shift), along: along[i], plane: along[i], radius, loose: true, beside: ORIGIN,
             left: touch[i].minus(shift), right: touch[before].minus(shift), center: center.minus(shift),
             left_out: touch[i].minus(shift).plus(na.times(margin)), right_out: touch[before].minus(shift).plus(nb.times(margin)),
             ridge: na.plus(nb).times(margin / (1.0 + na.dot(nb)).max(0.05)),
@@ -281,7 +281,7 @@ fn EdgeWork.curved_corner(w: EdgeWork, move sides: Vec<u64>, normals: [V3], edge
         }
         if place.minus(at).len() < SPECK { fail .BadEdge }
         cuts.push(EdgeCut {
-            at: place, along, plane: along, radius, loose: true,
+            at: place, along, plane: along, radius, loose: true, beside: ORIGIN,
             left: touch[i].minus(place), right: touch[before].minus(place), center: if radius > 0.0 { center.minus(place) } else { ORIGIN },
             left_out: touch[i].minus(place).plus(na.times(margin)), right_out: touch[before].minus(place).plus(nb.times(margin)),
             ridge: na.plus(nb).times(margin / (1.0 + na.dot(nb)).max(0.05)),
