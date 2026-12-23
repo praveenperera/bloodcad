@@ -74,7 +74,7 @@ export const level5 = {
       const collar = cut(rod(20, 21, [0, 0, 17]), rod(15.3, 15, [0, 0, 16]), ball(10.3, [0, 0, 30]), rod(opening, 10, [0, 0, 30]));
       return { base: flaw === "narrow hole" ? join(foot, lip(2.25, [20, 0, 0])) : foot, ball: join(ball(10, [0, 0, 30]), rod(4, 30, [0, 0, 30])), ring: join(collar, ridge({ ...screw, radius: 15.3, inward: true, from: 20.5 })) };
     },
-    flaws: { "narrow hole": { what: "a screw hole is too narrow at the underside", caughtBy: ["holes: screw holes"] }, "uneven holes": { what: "the screw holes are all on one side", caughtBy: ["holes: screw holes"] }, "wide opening": { what: "the ring is open wider than the ball", caughtBy: ["volume: ring", "holes: opening of the ring", "points: ring follows the ball", "gap: ball in ring", "blocked: ring holds the ball", "blocked: ring clamps the ball"] }, "ball fused": { what: "the cup is as small as the ball", caughtBy: ["points: round cup", "gap: ball in cup", "free: ball tilts"] } },
+    flaws: { "narrow hole": { what: "a screw hole is too narrow at the underside", caughtBy: ["holes: screw holes"] }, "uneven holes": { what: "the screw holes are all on one side", caughtBy: ["holes: screw holes"] }, "wide opening": { what: "the ring is open wider than the ball", caughtBy: ["volume: ring", "holes: opening of the ring", "points: ring follows the ball", "gap: ball in ring", "blocked: ring holds the ball", "blocked: ring clamps the ball"] }, "ball fused": { what: "the cup is as small as the ball", caughtBy: ["points: round cup", "gap: ball in cup", "sunk: ball tilts under the ring", "free: ball tilts"] } },
   }),
   "crossing-manifold": model<"leak" | "low arch" | "blocked branch" | "narrow channels">({
     build: (flaw) => {
@@ -88,17 +88,17 @@ export const level5 = {
     },
     flaws: { "narrow channels": { what: "the inlet and one branch are too narrow at one place", caughtBy: ["holes: inlet", "holes: second arc of the branch toward +y"] }, "low arch": { what: "the arch is 0.3 mm too low, so 2.2 mm stay between the flows", caughtBy: ["line: both flows where they cross", "holes: top of the arch", "holes: arcs of the arch *", "wall: part"] }, leak: { what: "the arch is too low, so the flows meet", caughtBy: ["tunnels: part", "line: both flows where they cross", "points: arched channel", "holes: top of the arch", "holes: turning point of the arch at *", "holes: arcs of the arch *", "wall: part"] }, "blocked branch": { what: "one branch is blocked", caughtBy: ["tunnels: part", "holes: second arc of the branch toward -y"] } },
   }),
-  "crank-slider": model<"short rod" | "loose slider" | "wide rails">({
+  "crank-slider": model<"tall post" | "short rod" | "loose slider" | "wide rails">({
     build: (flaw) => {
       const lip = flaw === "loose slider" ? 10.3 : 8.3;
-      const rail = prismX([[10.3, 4], [14.3, 4], [14.3, 11.4], [lip, 11.4], [lip, 10], [10.3, 8]].filter((p, i, all) => i === 0 || p.join() !== all[i - 1].join()) as [number, number][], 24, 90);
-      const base = join(block([-30, -25, 0], [110, 25, 5]), rod(4, 11.4), rail, slide(flip(rail, [0, 1, 0]), 0, flaw === "wide rails" ? -4 : 0, 0));
+      const rail = prismX([[10.3, 4], [14.3, 4], [14.3, 10.6], [lip, 10.6], [lip, 10], [10.3, 8]].filter((p, i, all) => i === 0 || p.join() !== all[i - 1].join()) as [number, number][], 24, 90);
+      const base = join(block([-30, -25, 0], [110, 25, 5]), rod(4, flaw === "tall post" ? 11.4 : 10.6), rail, slide(flip(rail, [0, 1, 0]), 0, flaw === "wide rails" ? -4 : 0, 0));
       const crank = join(cut(rod(20, 6, [0, 0, 5.4]), rod(4.2, 8, [0, 0, 5])), rod(3, 7, [15, 0, 10.2]));
       const end = flaw === "short rod" ? 61 : 65;
       const rodShape = cut(join(block([15, -6, 11.8], [65, 6, 16.8]), rod(6, 5, [15, 0, 11.8]), rod(6, 5, [65, 0, 11.8])), rod(3.2, 7, [15, 0, 11]), rod(3.2, 7, [end, 0, 11]));
       const body = prismX([[-10, 5.4], [10, 5.4], [10, 7.7], [8, 9.7], [8, 11.4], [-8, 11.4], [-8, 9.7], [-10, 7.7]], 53, 77);
       return { base, crank, rod: rodShape, slider: join(body, rod(3, 7, [65, 0, 10.2])) };
     },
-    flaws: { "wide rails": { what: "one rail is 4 mm too far out, so the slider lifts off", caughtBy: ["line: between the rails at *", "line: lips of the rails at *", "line: slanted lips", "line: length of the rail at y = -13", "line: height of the rail at y = -13", "blocked: rails hold the slider"] }, "short rod": { what: "the holes of the rod are 4 mm too close", caughtBy: ["holes: holes of the rod", "gap: rod on the slider", "free: one turn of the crank"] }, "loose slider": { what: "the rails do not reach over the slider", caughtBy: ["volume: base", "section: rails", "line: lips of the rails at *", "line: slanted lips", "blocked: rails hold the slider"] } },
+    flaws: { "tall post": { what: "the post meets the rod once everything has dropped", caughtBy: ["bounds: base", "line: height of the post", "sunk: one turn after everything has dropped"] }, "wide rails": { what: "one rail is 4 mm too far out, so the slider lifts off", caughtBy: ["line: between the rails at *", "line: lips of the rails at *", "line: slanted lips", "line: length of the rail at y = -13", "line: height of the rail at y = -13", "blocked: rails hold the slider"] }, "short rod": { what: "the holes of the rod are 4 mm too close", caughtBy: ["holes: holes of the rod", "gap: rod on the slider", "free: one turn of the crank", "sunk: one turn after everything has dropped"] }, "loose slider": { what: "the rails do not reach over the slider", caughtBy: ["volume: base", "section: rails", "line: lips of the rails at *", "line: slanted lips", "blocked: rails hold the slider"] } },
   }),
 };

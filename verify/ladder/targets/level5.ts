@@ -1,6 +1,6 @@
 import type { Motion, Pose, Target } from "../facts.ts";
 import { disk, gearArea, hexagon, ringOpening, sum, toothAngle } from "../hand.ts";
-import { FLAT, at, bed, blocked, bodies, bounds, free, gap, holes, line, overhang, points, posts, section, starts, teeth, thin, thread, tunnels, volume, wall } from "../say.ts";
+import { FLAT, at, bed, blocked, bodies, bounds, free, gap, holes, line, overhang, points, posts, section, starts, sunk, teeth, thin, thread, tunnels, volume, wall } from "../say.ts";
 import { shift, then, turn, type Vec } from "../vec.ts";
 
 const X: Vec = [1, 0, 0], Z: Vec = [0, 0, 1];
@@ -188,7 +188,7 @@ export const level5: Target[] = [
     ask: "A mount for a small camera or lamp: a ball on a stem that tilts in any direction in a cup, and a ring that screws onto the cup and clamps the ball where I want it.",
     sizes: ["Foot 50 mm across and 6 mm thick, with three screw holes 4.5 mm across, evenly spaced on a circle 40 mm across", "Cup on a post 27.6 mm across that ends at z = 30. The hollow in it is half a ball with a 10.2 mm radius", "Ball 20 mm across with its middle at z = 30, on a stem 8 mm across that ends at z = 60", "Right-hand thread on the post between z = 17 and 30: 3 mm rise per turn, 3 turns, 1.2 mm tall. The ridge is 2 mm wide at its foot and 0.6 mm at its crest", "Ring 40 mm across, from z = 17 to 38. Inside, it is 30.6 mm across up to z = 31, with a matching ridge that points inward, 1.2 mm tall", "Above that, the inside of the ring follows the ball at a distance of 0.3 mm up to z = 36, and goes straight up from there"],
     placement: "Axis along z through x = y = 0, foot on z = 0, stem upright, one screw hole on the +x axis. The thread may start at any angle.",
-    does: "With the ring loose the ball tilts by 20° to any side. A quarter turn clamps it. The ring holds the ball, and the thread holds the ring.",
+    does: "With the ring loose the ball tilts by 20° to any side. Less than half a turn clamps it. The ring holds the ball, and the thread holds the ring.",
     files: ["base", "ball", "ring"], up: { ring: [0, 0, -1] },
     align: [{ piece: "ring", against: "base", turn: (t) => turn(Z, 360 * t), tries: 72, why: "The request leaves the start of the thread open, so the checker first turns the ring to where it has the most room." }],
     facts: [
@@ -210,7 +210,9 @@ export const level5: Target[] = [
       free("ring unscrews", [["base", "ring"], ["ball", "ring"]], 0.15, 30, (t) => unscrew(5 * t), "The drawn 0.3 mm less 0.05 mm for flat pieces on each part and 0.05 mm for a thread that is not quite even, over five turns. After that the ring is off."),
       blocked("ring holds the ball", ["ring", "ball"], 4, { "2 mm up": (t) => ({ ball: shift(0, 0, 2 * t) }), ...SIDEWAYS((x, y) => (t) => ({ ball: shift(2 * x * t, 2 * y * t, 0) }), "2 mm") }, "The ring closes to 16.7 mm above the 20 mm ball, with 0.3 mm of room."),
       blocked("thread holds the ring", ["base", "ring"], 6, { "2 mm up": (t) => ({ ring: shift(0, 0, 2 * t) }) }, "The ridges have 0.75 mm of play along the axis."),
-      blocked("ring clamps the ball", ["ring", "ball"], 8, { "a quarter turn to the right": (t) => unscrew(-t / 4) }, "A quarter turn lowers the ring by 0.75 mm, and 0.38 mm is enough to touch the ball."),
+      sunk("ball tilts under the ring", [["ball", ["base"]], ["ring", ["base", "ball"]]], 4, (t) => ({ ball: turn(X, 20 * t, BALL) })),
+      blocked("ring clamps the ball", ["ring", "ball"], 8, { "half a turn to the right": (t) => ({ ring: then(unscrew(-t / 2).ring, shift(0, 0, 0.5 * t)), ball: shift(0, 0, -0.2 * t) }) },
+        "Half a turn lowers the ring by 1.5 mm. The thread lets it slip back up by 0.5 mm at most, and the ball drops by 0.2 mm into its cup. That leaves 1 mm, and 0.7 mm is enough to press on the ball."),
       overhang(420, "Upside down, the hollow of the ring opens upward. Only the lower side of its ridge hangs over, 1.4 mm wide over 280 mm of thread.", "ring"),
       starts("ring"),
     ],
@@ -245,24 +247,26 @@ export const level5: Target[] = [
   {
     id: "crank-slider", level: 5, title: "Crank that moves a slider",
     ask: "A small working model that turns a rotation into a back-and-forth movement: a base with rails, a crank wheel, a connecting rod and a slider that the rails hold down.",
-    sizes: ["Base plate 140 x 50 x 5 mm, with a post 8 mm across that ends at z = 11.4", "Crank wheel 40 mm across from z = 5.4 to 11.4, bore 8.4 mm, with a pin 6 mm across, 15 mm from the axis, that ends at z = 17.2", "Rod from z = 11.8 to 16.8, 12 mm wide with round ends, two holes 6.4 mm across and 50 mm apart", "Slider 24 mm long from z = 5.4 to 11.4. It is 20 mm wide up to z = 7.7, narrows at 45° to 16 mm at z = 9.7, and carries a pin 6 mm across in its middle that ends at z = 17.2", "Two rails 66 mm long that end at z = 11.4, one on each side of the middle. Their outsides are 28.6 mm apart. Inside, they are 20.6 mm apart up to z = 8, close in at 45° to 16.6 mm at z = 10, and go straight up from there"],
+    sizes: ["Base plate 140 x 50 x 5 mm, with a post 8 mm across that ends at z = 10.6", "Crank wheel 40 mm across from z = 5.4 to 11.4, bore 8.4 mm, with a pin 6 mm across, 15 mm from the axis, that ends at z = 17.2", "Rod from z = 11.8 to 16.8, 12 mm wide with round ends, two holes 6.4 mm across and 50 mm apart", "Slider 24 mm long from z = 5.4 to 11.4. It is 20 mm wide up to z = 7.7, narrows at 45° to 16 mm at z = 9.7, and carries a pin 6 mm across in its middle that ends at z = 17.2", "Two rails 66 mm long that end at z = 10.6, one on each side of the middle. Their outsides are 28.6 mm apart. Inside, they are 20.6 mm apart up to z = 8, close in at 45° to 16.6 mm at z = 10, and go straight up from there"],
     placement: "All parts where they belong in the finished model, with the crank pin and the slider as far toward +x as they go. Crank axis along z through x = y = 0. Base plate from x = -30 to 110 with y = 0 in its middle and its underside at z = 0. Rails from x = 24 to 90.",
-    does: "One turn of the crank moves the slider 30 mm back and forth. Nothing jams and the slider cannot lift off.",
+    does: "One turn of the crank moves the slider 30 mm back and forth. Nothing jams, not even when crank, rod and slider have dropped onto each other and the gaps between them have closed. The slider cannot lift off.",
     files: ["base", "crank", "rod", "slider"],
     facts: [
       ...["base", "crank", "rod", "slider"].map((f) => bodies(1, f)), tunnels(0, "base"), tunnels(1, "crank"), tunnels(2, "rod"), tunnels(0, "slider"),
-      bounds([-30, -25, 0], [110, 25, 11.4], "base"), bounds([-20, -20, 5.4], [20, 20, 17.2], "crank", 0.1), bounds([9, -6, 11.8], [71, 6, 16.8], "rod", 0.1), bounds([53, -10, 5.4], [77, 10, 17.2], "slider"),
-      volume(140 * 50 * 5 + disk(4) * 6.4 + 2 * 66 * 30.4, "base"), volume((disk(20) - disk(4.2)) * 6 + disk(3) * 5.8, "crank"), volume((50 * 12 + disk(6) - 2 * disk(3.2)) * 5, "rod"), volume(109.2 * 24 + disk(3) * 5.8, "slider"),
-      section("rails", "x", 60, 50 * 5 + 2 * 30.4, 1, 0, "base"), section("slider", "x", 55, 109.2, 1, 0, "slider"),
-      ...[30, 57, 85].flatMap((x) => [line(`between the rails at x = ${x}`, [x, -30, 6.5], [x, 30, 6.5], [4, 20.6, 4], 0.05, "base"), line(`lips of the rails at x = ${x}`, [x, -30, 10.7], [x, 30, 10.7], [6, 16.6, 6], 0.05, "base")]), line("slanted lips", [57, -30, 9], [57, 30, 9], [5, 18.6, 5], 0.05, "base"),
-      ...[-13, 13].flatMap((y) => [line(`length of the rail at y = ${y}`, [-40, y, 8], [120, y, 8], [66], 0.05, "base", FLAT, 64), line(`height of the rail at y = ${y}`, [57, y, -5], [57, y, 20], [11.4], 0.05, "base", FLAT, 5)]),
-      line("base plate", [0, 20, -5], [0, 20, 20], [5], 0.05, "base", FLAT, 5), posts("post", 8, "z", [[0, 0, 5.5], [0, 0, 11.3]], "base"), line("height of the post", [0, 0, -5], [0, 0, 20], [11.4], 0.05, "base", FLAT, 5),
+      bounds([-30, -25, 0], [110, 25, 10.6], "base"), bounds([-20, -20, 5.4], [20, 20, 17.2], "crank", 0.1), bounds([9, -6, 11.8], [71, 6, 16.8], "rod", 0.1), bounds([53, -10, 5.4], [77, 10, 17.2], "slider"),
+      volume(140 * 50 * 5 + disk(4) * 5.6 + 2 * 66 * 25.6, "base"), volume((disk(20) - disk(4.2)) * 6 + disk(3) * 5.8, "crank"), volume((50 * 12 + disk(6) - 2 * disk(3.2)) * 5, "rod"), volume(109.2 * 24 + disk(3) * 5.8, "slider"),
+      section("rails", "x", 60, 50 * 5 + 2 * 25.6, 1, 0, "base"), section("slider", "x", 55, 109.2, 1, 0, "slider"),
+      ...[30, 57, 85].flatMap((x) => [line(`between the rails at x = ${x}`, [x, -30, 6.5], [x, 30, 6.5], [4, 20.6, 4], 0.05, "base"), line(`lips of the rails at x = ${x}`, [x, -30, 10.3], [x, 30, 10.3], [6, 16.6, 6], 0.05, "base")]), line("slanted lips", [57, -30, 9], [57, 30, 9], [5, 18.6, 5], 0.05, "base"),
+      ...[-13, 13].flatMap((y) => [line(`length of the rail at y = ${y}`, [-40, y, 8], [120, y, 8], [66], 0.05, "base", FLAT, 64), line(`height of the rail at y = ${y}`, [57, y, -5], [57, y, 20], [10.6], 0.05, "base", FLAT, 5)]),
+      line("base plate", [0, 20, -5], [0, 20, 20], [5], 0.05, "base", FLAT, 5), posts("post", 8, "z", [[0, 0, 5.5], [0, 0, 10.5]], "base"), line("height of the post", [0, 0, -5], [0, 0, 20], [10.6], 0.05, "base", FLAT, 5),
       posts("crank wheel", 40, "z", [[0, 0, 8]], "crank"), holes("bore of the crank", 8.4, "z", [[0, 0, 6], [0, 0, 11]], "crank"), posts("crank pin", 6, "z", [[15, 0, 11.6], [15, 0, 17]], "crank"), line("thickness of the wheel", [-10, 0, 0], [-10, 0, 20], [6], 0.05, "crank", FLAT, 5.4),
       holes("holes of the rod", 6.4, "z", [[15, 0, 12], [15, 0, 16.5], [65, 0, 12], [65, 0, 16.5]], "rod"), line("width of the rod", [40, -10, 14], [40, 10, 14], [12], 0.05, "rod"), points("round ends of the rod", [135, 180, 225].flatMap((a) => ROD(5.8, a)), [135, 180, 225].flatMap((a) => ROD(6.2, a)), "The points lie 0.2 mm on either side of the ends, more than flat pieces cost.", "rod"),
       ...[55, 75].flatMap((x) => [line(`foot of the slider at x = ${x}`, [x, -15, 6.5], [x, 15, 6.5], [20], 0.05, "slider"), line(`slanted sides of the slider at x = ${x}`, [x, -15, 8.7], [x, 15, 8.7], [18], 0.05, "slider"), line(`top of the slider at x = ${x}`, [x, -15, 10.5], [x, 15, 10.5], [16], 0.05, "slider")]),
       line("height of the slider", [57, 0, 0], [57, 0, 20], [6], 0.05, "slider", FLAT, 5.4), posts("slider pin", 6, "z", [[65, 0, 11.6], [65, 0, 17]], "slider"),
       gap("slider in its rails", ["base", "slider"], [0.25, 0.32], "The drawn gap is 0.3 mm between upright faces. All faces are flat, so there is little to allow for."), gap("crank on its post", ["base", "crank"], [0.12, 0.25], TURNING), gap("rod on the crank", ["crank", "rod"], [0.12, 0.25], TURNING), gap("rod on the slider", ["rod", "slider"], [0.12, 0.25], TURNING),
       free("one turn of the crank", [["base", "crank"], ["base", "rod"], ["base", "slider"], ["crank", "rod"], ["rod", "slider"], ["crank", "slider"]], 0.1, 24, (t) => crankTurned(360 * t), "All drawn gaps are 0.2 mm or more. Flat pieces may cost 0.05 mm on each part."),
+      sunk("one turn after everything has dropped", [["crank", ["base"]], ["slider", ["base"]], ["rod", ["crank", "slider", "base"]]], 24, (t) => crankTurned(360 * t),
+        "Crank and slider drop by 0.4 mm onto the plate, and the rod by 0.8 mm onto them. Its underside then turns at z = 11, 0.4 mm above post and rails. 0.05 mm covers flat pieces."),
       blocked("rails hold the slider", ["base", "slider"], 4, { "1.5 mm up": (t) => ({ slider: shift(0, 0, 1.5 * t) }), "1 mm along y": (t) => ({ slider: shift(0, t, 0) }), "1 mm against y": (t) => ({ slider: shift(0, -t, 0) }) }, "The gaps are 0.3 mm sideways and 0.6 mm up."),
       blocked("crank moves the rod", ["crank", "rod"], 4, { "15° alone": (t) => ({ crank: turn(Z, 15 * t) }) }, "15° take the pin 3.9 mm away from the rod, which has 0.2 mm of room."),
       blocked("rod moves the slider", ["rod", "slider"], 4, { "1 mm along x": (t) => ({ rod: shift(t, 0, 0) }) }, "The pin has 0.2 mm of room in the rod."),

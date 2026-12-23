@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { check, readDelivery, type Fact, type Target } from "./facts.ts";
 import { gapBetween } from "./gap.ts";
 import { corner, moved, readStl, sectionOf, sharpLength, solidOf, startsOf, thinnestWall, thinShare, writeStl, type Triangles } from "./mesh.ts";
-import { blocked, bodies, bounds, free, gap, holes, line, overhang, points, section, starts, tunnels, volume } from "./say.ts";
+import { blocked, bodies, bounds, free, gap, holes, line, overhang, points, section, starts, sunk, tunnels, volume } from "./say.ts";
 import { add, place, scale, shift, sub, then, turn, type Vec } from "./vec.ts";
 
 const say = (ok: boolean, text: string) => { if (!ok) process.exitCode = 1; console.log(`${ok ? "ok  " : "FAIL"} checker: ${text}`); };
@@ -184,6 +184,20 @@ const pair = target(["base", "peg"], [
   blocked("peg is held", ["base", "peg"], 4, { "2 mm along x": (t) => ({ peg: shift(2 * t, 0, 0) }) }, ""),
 ]);
 const peg = box([-1, -1, -1], [1, 1, 3]);
+// a block that hangs 0.3 mm above a plate slides 6 mm along it, toward a step that reaches as high as `step`
+const slides = (at: string, step: number, long = 20, climb?: number) => {
+  const sliding = target(["base", "peg"], [sunk("slide", [["peg", ["base"]]], 12, (t) => ({ peg: shift(6 * t, 0, 0) }), "", undefined, climb)]), path = `${folder}${at}/`;
+  mkdirSync(path, { recursive: true });
+  writeStl(`${path}base.stl`, all(box([0, 0, 0], [long, 4, 2]), box([14, 5, 0], [16, 9, step])));
+  writeStl(`${path}peg.stl`, box([5, 0, 2.3], [9, 9, 4]));
+  const { ok, measured } = check(sliding, readDelivery(sliding, path)).find((r) => r.id === "sunk: slide")!;
+  return `${ok ? "moves" : "jams"}: ${measured}`;
+};
+say(slides("level", 1.9) === "moves: peg sinks 0.28 onto base", "a block that drops onto a level plate still slides");
+say(slides("step", 2.2) === "jams: peg sinks 0.28 onto base, but only 0.08 onto base at 83.333% of the way", "a step that only the dropped block meets is found");
+say(slides("step", 2.2, 20, 0.21).startsWith("moves"), "a block may climb as far as it is allowed");
+say(slides("tall", 2.5).startsWith("jams: peg touches base at"), "a step that the block meets before it drops is found too");
+say(slides("short", 0.5, 8).startsWith("jams: peg sinks by 5 mm or more at"), "a block that falls off the end is found");
 const pack = (name: string, parts: Record<string, Triangles>, json?: unknown) => {
   mkdirSync(`${folder}${name}`, { recursive: true });
   for (const [part, mesh] of Object.entries(parts)) writeStl(`${folder}${name}/${part}.stl`, mesh);

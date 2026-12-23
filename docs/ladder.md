@@ -849,7 +849,7 @@ A door hinge made of two leaves and a pin that slides in from one end. Each leaf
 
 **Printing.** `left` and `right` print as placed, without supports. `pin` prints with -y up.
 
-<details><summary>38 facts</summary>
+<details><summary>40 facts</summary>
 
 | Fact | Wanted | Why these numbers |
 | --- | --- | --- |
@@ -884,6 +884,8 @@ A door hinge made of two leaves and a pin that slides in from one end. Each leaf
 | gap: pin in the right leaf | 0.12 to 0.25 mm between pin and right | The drawn gap is 0.2 mm on each side. Flat pieces may cost 0.05 mm on each part. |
 | gap: pin in the left leaf | 0.12 to 0.25 mm between pin and left | The drawn gap is 0.2 mm on each side and under the head. Flat pieces may cost 0.05 mm on each part. |
 | free: right leaf swings | at least 0.12 mm between left and right, pin and right all the way | The pin keeps its 0.2 mm, less 0.05 mm for flat pieces on each part. |
+| sunk: right leaf swings on a door | after pin has sunk onto left, right has sunk onto left or pin along 0, -1, 0, no piece has to climb by more than 0.05 mm all the way | With the head of the pin on top, the pin hangs from the left leaf and the right leaf stands on its barrels. Their faces are flat, so it stays at one height. 0.05 mm covers flat pieces. |
+| sunk: right leaf swings on a table | after pin has sunk onto left, right has sunk onto left or pin along 0, 0, -1, no piece has to climb by more than 0.05 mm all the way | A loose piece lies on the next one, so gravity closes the gaps between them. It must not have to climb while the parts move. 0.05 mm covers flat pieces. |
 | free: pin slides out | at least 0.12 mm between pin and left, pin and right all the way | The pin keeps its 0.2 mm, less 0.05 mm for flat pieces on each part. |
 | blocked: pin holds the right leaf | pin and right stop each other: 1 mm along x, 1 mm against x, 1 mm down, 1 mm up | The pin has 0.2 mm of room, so 1 mm must meet it. |
 | blocked: barrels hold the right leaf | left and right stop each other: 1 mm along y, 1 mm against y | The barrel sections are 0.5 mm apart, so 1 mm must meet. |
@@ -1048,7 +1050,7 @@ A hinge that comes off the printer ready to use, with nothing to assemble: two p
 
 **Printing.** The part prints as placed, without supports.
 
-<details><summary>22 facts</summary>
+<details><summary>23 facts</summary>
 
 | Fact | Wanted | Why these numbers |
 | --- | --- | --- |
@@ -1071,6 +1073,7 @@ A hinge that comes off the printer ready to use, with nothing to assemble: two p
 | points: cones in their hollows | part: material at (1.884, -11.15, 5.505) (0.975, -11.15, 6.689) (-0.505, -11.15, 6.884) (-1.689, -11.15, 5.975) (2.946, -11.15, 5.789) (1.525, -11.15, 7.641) (-0.789, -11.15, 7.946) (-2.641, -11.15, 6.525) (1.884, -5.05, 5.505) (0.975, -5.05, 6.689) (-0.505, -5.05, 6.884) (-1.689, -5.05, 5.975) and 20 more like them, air at (2.415, -11.15, 5.647) (1.25, -11.15, 7.165) (-0.647, -11.15, 7.415) (-2.165, -11.15, 6.25) (2.415, -5.05, 5.647) (1.25, -5.05, 7.165) (-0.647, -5.05, 7.415) (-2.165, -5.05, 6.25) (2.415, 5.05, 5.647) (1.25, 5.05, 7.165) (-0.647, 5.05, 7.415) (-2.165, 5.05, 6.25) and 4 more like them | Halfway along a cone, its side is 2.25 mm from the axis and that of the hollow 2.75 mm. The points lie in the middle between them and 0.3 mm beyond each. |
 | gap: joint | 0.25 to 0.45 mm between left and right | The slanted sides of the cones are 0.35 mm apart. Below 0.25 mm most printers fuse them, and above 0.45 mm the hinge is loose. |
 | free: folding | at least 0.25 mm between left and right all the way | The joint is round, so its room stays the same through the whole turn. |
+| sunk: folding after the right plate has dropped | after right has sunk onto left along 0, 0, -1, no piece has to climb by more than 0.05 mm all the way | A loose piece lies on the next one, so gravity closes the gaps between them. It must not have to climb while the parts move. 0.05 mm covers flat pieces. |
 | blocked: stays together | left and right stop each other: 1.5 mm along x, 1.5 mm against x, 1.5 mm up, 1.5 mm down, 1.5 mm along y, 1.5 mm against y | The cones have 0.5 mm of room in every direction, so 1.5 mm must meet them. |
 | overhang: part | at most 180 mm² of part hangs more than 50° from upright | The cones and their hollows lean 45°. Only the lowest 3.5 mm of the round barrels hang further, 0.8 mm above the bed at most, over 38 mm of barrel. That is 133 mm², and coarse flat pieces may each cover 16° of the round. |
 | starts: part | no layer of part starts in the air | Every layer needs something below it. A place that starts in the air can be too small for the overhang to notice, and still fails. Undersides that lean by less than 10° may reach 1 mm beyond the layer below. |
@@ -1483,7 +1486,7 @@ A mount for a small camera or lamp: a ball on a stem that tilts in any direction
 
 **Placement.** Axis along z through x = y = 0, foot on z = 0, stem upright, one screw hole on the +x axis. The thread may start at any angle.
 
-**What it does.** With the ring loose the ball tilts by 20° to any side. A quarter turn clamps it. The ring holds the ball, and the thread holds the ring.
+**What it does.** With the ring loose the ball tilts by 20° to any side. Less than half a turn clamps it. The ring holds the ball, and the thread holds the ring.
 
 **Deliver.** A folder with `base.stl`, `ball.stl`, `ring.stl`, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
 
@@ -1491,7 +1494,7 @@ A mount for a small camera or lamp: a ball on a stem that tilts in any direction
 
 The request leaves the start of the thread open, so the checker first turns the ring to where it has the most room.
 
-<details><summary>36 facts</summary>
+<details><summary>37 facts</summary>
 
 | Fact | Wanted | Why these numbers |
 | --- | --- | --- |
@@ -1528,7 +1531,8 @@ The request leaves the start of the thread open, so the checker first turns the 
 | free: ring unscrews | at least 0.15 mm between base and ring, ball and ring all the way | The drawn 0.3 mm less 0.05 mm for flat pieces on each part and 0.05 mm for a thread that is not quite even, over five turns. After that the ring is off. |
 | blocked: ring holds the ball | ring and ball stop each other: 2 mm up, 2 mm along x, 2 mm against x, 2 mm along y, 2 mm against y | The ring closes to 16.7 mm above the 20 mm ball, with 0.3 mm of room. |
 | blocked: thread holds the ring | base and ring stop each other: 2 mm up | The ridges have 0.75 mm of play along the axis. |
-| blocked: ring clamps the ball | ring and ball stop each other: a quarter turn to the right | A quarter turn lowers the ring by 0.75 mm, and 0.38 mm is enough to touch the ball. |
+| sunk: ball tilts under the ring | after ball has sunk onto base, ring has sunk onto base or ball along 0, 0, -1, no piece has to climb by more than 0.05 mm all the way | A loose piece lies on the next one, so gravity closes the gaps between them. It must not have to climb while the parts move. 0.05 mm covers flat pieces. |
+| blocked: ring clamps the ball | ring and ball stop each other: half a turn to the right | Half a turn lowers the ring by 1.5 mm. The thread lets it slip back up by 0.5 mm at most, and the ball drops by 0.2 mm into its cup. That leaves 1 mm, and 0.7 mm is enough to press on the ball. |
 | overhang: ring | at most 420 mm² of ring hangs more than 50° from upright | Upside down, the hollow of the ring opens upward. Only the lower side of its ridge hangs over, 1.4 mm wide over 280 mm of thread. |
 | starts: ring | no layer of ring starts in the air | Every layer needs something below it. A place that starts in the air can be too small for the overhang to notice, and still fails. Undersides that lean by less than 10° may reach 1 mm beyond the layer below. |
 
@@ -1594,21 +1598,21 @@ A block that carries two separate flows of water past each other. One comes in a
 
 A small working model that turns a rotation into a back-and-forth movement: a base with rails, a crank wheel, a connecting rod and a slider that the rails hold down.
 
-- Base plate 140 x 50 x 5 mm, with a post 8 mm across that ends at z = 11.4
+- Base plate 140 x 50 x 5 mm, with a post 8 mm across that ends at z = 10.6
 - Crank wheel 40 mm across from z = 5.4 to 11.4, bore 8.4 mm, with a pin 6 mm across, 15 mm from the axis, that ends at z = 17.2
 - Rod from z = 11.8 to 16.8, 12 mm wide with round ends, two holes 6.4 mm across and 50 mm apart
 - Slider 24 mm long from z = 5.4 to 11.4. It is 20 mm wide up to z = 7.7, narrows at 45° to 16 mm at z = 9.7, and carries a pin 6 mm across in its middle that ends at z = 17.2
-- Two rails 66 mm long that end at z = 11.4, one on each side of the middle. Their outsides are 28.6 mm apart. Inside, they are 20.6 mm apart up to z = 8, close in at 45° to 16.6 mm at z = 10, and go straight up from there
+- Two rails 66 mm long that end at z = 10.6, one on each side of the middle. Their outsides are 28.6 mm apart. Inside, they are 20.6 mm apart up to z = 8, close in at 45° to 16.6 mm at z = 10, and go straight up from there
 
 **Placement.** All parts where they belong in the finished model, with the crank pin and the slider as far toward +x as they go. Crank axis along z through x = y = 0. Base plate from x = -30 to 110 with y = 0 in its middle and its underside at z = 0. Rails from x = 24 to 90.
 
-**What it does.** One turn of the crank moves the slider 30 mm back and forth. Nothing jams and the slider cannot lift off.
+**What it does.** One turn of the crank moves the slider 30 mm back and forth. Nothing jams, not even when crank, rod and slider have dropped onto each other and the gaps between them have closed. The slider cannot lift off.
 
 **Deliver.** A folder with `base.stl`, `crank.stl`, `rod.stl`, `slider.stl`, placed as above. The sizes are those of the finished model, so nothing is added for the printer, and curves stay within 0.05 mm.
 
 **Printing.** `base` and `slider` print as placed, without supports.
 
-<details><summary>59 facts</summary>
+<details><summary>60 facts</summary>
 
 | Fact | Wanted | Why these numbers |
 | --- | --- | --- |
@@ -1620,30 +1624,30 @@ A small working model that turns a rotation into a back-and-forth movement: a ba
 | tunnels: crank | 1 way through crank | A count has no tolerance. |
 | tunnels: rod | 2 ways through rod | A count has no tolerance. |
 | tunnels: slider | 0 ways through slider | A count has no tolerance. |
-| bounds: base | base from -30, -25, 0 to 110, 25, 11.4 within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
+| bounds: base | base from -30, -25, 0 to 110, 25, 10.6 within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
 | bounds: crank | crank from -20, -20, 5.4 to 20, 20, 17.2 within 0.1 | The curve becomes flat pieces up to 0.05 mm inside or outside the true circle on each side, so 0.1 mm covers both sides. |
 | bounds: rod | rod from 9, -6, 11.8 to 71, 6, 16.8 within 0.1 | The curve becomes flat pieces up to 0.05 mm inside or outside the true circle on each side, so 0.1 mm covers both sides. |
 | bounds: slider | slider from 53, -10, 5.4 to 77, 10, 17.2 within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
-| volume: base | base of 38941 to 39728 mm³ | 1% covers curves cut into flat pieces. It is less than the smallest feature that this fact has to notice, or another fact counts that feature. |
+| volume: base | base of 38274 to 39047 mm³ | 1% covers curves cut into flat pieces. It is less than the smallest feature that this fact has to notice, or another fact counts that feature. |
 | volume: crank | crank of 7298 to 7445 mm³ | 1% covers curves cut into flat pieces. It is less than the smallest feature that this fact has to notice, or another fact counts that feature. |
 | volume: rod | rod of 3211 to 3276 mm³ | 1% covers curves cut into flat pieces. It is less than the smallest feature that this fact has to notice, or another fact counts that feature. |
 | volume: slider | slider of 2757 to 2813 mm³ | 1% covers curves cut into flat pieces. It is less than the smallest feature that this fact has to notice, or another fact counts that feature. |
-| section: rails | base cut at x = 60: 307.7 to 313.9 mm², 1 outline, 0 holes | 1% covers curves cut into flat pieces. A missing or wrongly sized feature changes this area by more. |
+| section: rails | base cut at x = 60: 298.2 to 304.2 mm², 1 outline, 0 holes | 1% covers curves cut into flat pieces. A missing or wrongly sized feature changes this area by more. |
 | section: slider | slider cut at x = 55: 108.1 to 110.3 mm², 1 outline, 0 holes | 1% covers curves cut into flat pieces. A missing or wrongly sized feature changes this area by more. |
 | line: between the rails at x = 30 | base from 30, -30, 6.5 to 30, 30, 6.5: 4 material, 20.6 air, 4 material, after 15.7 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
-| line: lips of the rails at x = 30 | base from 30, -30, 10.7 to 30, 30, 10.7: 6 material, 16.6 air, 6 material, after 15.7 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
+| line: lips of the rails at x = 30 | base from 30, -30, 10.3 to 30, 30, 10.3: 6 material, 16.6 air, 6 material, after 15.7 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
 | line: between the rails at x = 57 | base from 57, -30, 6.5 to 57, 30, 6.5: 4 material, 20.6 air, 4 material, after 15.7 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
-| line: lips of the rails at x = 57 | base from 57, -30, 10.7 to 57, 30, 10.7: 6 material, 16.6 air, 6 material, after 15.7 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
+| line: lips of the rails at x = 57 | base from 57, -30, 10.3 to 57, 30, 10.3: 6 material, 16.6 air, 6 material, after 15.7 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
 | line: between the rails at x = 85 | base from 85, -30, 6.5 to 85, 30, 6.5: 4 material, 20.6 air, 4 material, after 15.7 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
-| line: lips of the rails at x = 85 | base from 85, -30, 10.7 to 85, 30, 10.7: 6 material, 16.6 air, 6 material, after 15.7 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
+| line: lips of the rails at x = 85 | base from 85, -30, 10.3 to 85, 30, 10.3: 6 material, 16.6 air, 6 material, after 15.7 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
 | line: slanted lips | base from 57, -30, 9 to 57, 30, 9: 5 material, 18.6 air, 5 material, after 15.7 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
 | line: length of the rail at y = -13 | base from -40, -13, 8 to 120, -13, 8: 66 material, after 64 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
-| line: height of the rail at y = -13 | base from 57, -13, -5 to 57, -13, 20: 11.4 material, after 5 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
+| line: height of the rail at y = -13 | base from 57, -13, -5 to 57, -13, 20: 10.6 material, after 5 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
 | line: length of the rail at y = 13 | base from -40, 13, 8 to 120, 13, 8: 66 material, after 64 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
-| line: height of the rail at y = 13 | base from 57, 13, -5 to 57, 13, 20: 11.4 material, after 5 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
+| line: height of the rail at y = 13 | base from 57, 13, -5 to 57, 13, 20: 10.6 material, after 5 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
 | line: base plate | base from 0, 20, -5 to 0, 20, 20: 5 material, after 5 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
-| posts: post | base: round posts along z at (0, 0, 5.5) (0, 0, 11.3), with only material 3.85 mm and only air 4.15 mm from the middle | The circles lie 0.15 mm on either side of the edge. Flat pieces cost up to 0.05 mm of that, so the edge is within 0.2 mm of its place all around. |
-| line: height of the post | base from 0, 0, -5 to 0, 0, 20: 11.4 material, after 5 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
+| posts: post | base: round posts along z at (0, 0, 5.5) (0, 0, 10.5), with only material 3.85 mm and only air 4.15 mm from the middle | The circles lie 0.15 mm on either side of the edge. Flat pieces cost up to 0.05 mm of that, so the edge is within 0.2 mm of its place all around. |
+| line: height of the post | base from 0, 0, -5 to 0, 0, 20: 10.6 material, after 5 of air, within 0.05 | Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show. |
 | posts: crank wheel | crank: a round post along z at (0, 0, 8), with only material 19.85 mm and only air 20.15 mm from the middle | The circles lie 0.15 mm on either side of the edge. Flat pieces cost up to 0.05 mm of that, so the edge is within 0.2 mm of its place all around. |
 | holes: bore of the crank | crank: round holes along z at (0, 0, 6) (0, 0, 11), with only air 4.05 mm and only material 4.35 mm from the middle | The circles lie 0.15 mm on either side of the edge. Flat pieces cost up to 0.05 mm of that, so the edge is within 0.2 mm of its place all around. |
 | posts: crank pin | crank: round posts along z at (15, 0, 11.6) (15, 0, 17), with only material 2.85 mm and only air 3.15 mm from the middle | The circles lie 0.15 mm on either side of the edge. Flat pieces cost up to 0.05 mm of that, so the edge is within 0.2 mm of its place all around. |
@@ -1664,6 +1668,7 @@ A small working model that turns a rotation into a back-and-forth movement: a ba
 | gap: rod on the crank | 0.12 to 0.25 mm between crank and rod | The drawn gap is 0.2 mm. Flat pieces may cost 0.05 mm on each part. |
 | gap: rod on the slider | 0.12 to 0.25 mm between rod and slider | The drawn gap is 0.2 mm. Flat pieces may cost 0.05 mm on each part. |
 | free: one turn of the crank | at least 0.1 mm between base and crank, base and rod, base and slider, crank and rod, rod and slider, crank and slider all the way | All drawn gaps are 0.2 mm or more. Flat pieces may cost 0.05 mm on each part. |
+| sunk: one turn after everything has dropped | after crank has sunk onto base, slider has sunk onto base, rod has sunk onto crank or slider or base along 0, 0, -1, no piece has to climb by more than 0.05 mm all the way | Crank and slider drop by 0.4 mm onto the plate, and the rod by 0.8 mm onto them. Its underside then turns at z = 11, 0.4 mm above post and rails. 0.05 mm covers flat pieces. |
 | blocked: rails hold the slider | base and slider stop each other: 1.5 mm up, 1 mm along y, 1 mm against y | The gaps are 0.3 mm sideways and 0.6 mm up. |
 | blocked: crank moves the rod | crank and rod stop each other: 15° alone | 15° take the pin 3.9 mm away from the rod, which has 0.2 mm of room. |
 | blocked: rod moves the slider | rod and slider stop each other: 1 mm along x | The pin has 0.2 mm of room in the rod. |

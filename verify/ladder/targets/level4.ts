@@ -1,6 +1,6 @@
 import type { Target } from "../facts.ts";
 import { disk, frustum, rounded, sum } from "../hand.ts";
-import { FLAT, ROUND, at, bed, blocked, bodies, bounds, free, gap, holes, line, overhang, points, posts, section, sharp, starts, thin, tunnels, volume } from "../say.ts";
+import { FLAT, ROUND, at, bed, blocked, bodies, bounds, free, gap, holes, line, overhang, points, posts, section, sharp, starts, sunk, thin, tunnels, volume } from "../say.ts";
 import { shift, turn, type Vec } from "../vec.ts";
 
 const Y: Vec = [0, 1, 0];
@@ -50,6 +50,7 @@ export const level4: Target[] = [
       points("cones in their hollows", CONES.flatMap(([y]) => [...ROUNDS(1.95, y), ...ROUNDS(3.05, y)]), CONES.flatMap(([y]) => ROUNDS(2.5, y)), "Halfway along a cone, its side is 2.25 mm from the axis and that of the hollow 2.75 mm. The points lie in the middle between them and 0.3 mm beyond each."),
       gap("joint", ["left", "right"], [0.25, 0.45], "The slanted sides of the cones are 0.35 mm apart. Below 0.25 mm most printers fuse them, and above 0.45 mm the hinge is loose."),
       free("folding", [["left", "right"]], 0.25, 24, (t) => ({ right: turn(Y, -180 * t, [0, 0, 5]) }), "The joint is round, so its room stays the same through the whole turn."),
+      sunk("folding after the right plate has dropped", [["right", ["left"]]], 6, (t) => ({ right: turn(Y, -180 * t, [0, 0, 5]) })),
       blocked("stays together", ["left", "right"], 4, { "1.5 mm along x": (t) => ({ right: shift(1.5 * t, 0, 0) }), "1.5 mm against x": (t) => ({ right: shift(-1.5 * t, 0, 0) }), "1.5 mm up": (t) => ({ right: shift(0, 0, 1.5 * t) }), "1.5 mm down": (t) => ({ right: shift(0, 0, -1.5 * t) }), "1.5 mm along y": (t) => ({ right: shift(0, 1.5 * t, 0) }), "1.5 mm against y": (t) => ({ right: shift(0, -1.5 * t, 0) }) },
         "The cones have 0.5 mm of room in every direction, so 1.5 mm must meet them."),
       overhang(180, "The cones and their hollows lean 45°. Only the lowest 3.5 mm of the round barrels hang further, 0.8 mm above the bed at most, over 38 mm of barrel. That is 133 mm², and coarse flat pieces may each cover 16° of the round."),

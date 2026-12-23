@@ -1,6 +1,6 @@
 import type { Target } from "../facts.ts";
 import { disk, gearArea, rounded, sum, toothAngle } from "../hand.ts";
-import { FLAT, ROUND, at, bed, blocked, bodies, bounds, free, gap, holes, line, overhang, pattern, points, posts, section, starts, teeth, thin, thread, tunnels, volume } from "../say.ts";
+import { FLAT, ROUND, at, bed, blocked, bodies, bounds, free, gap, holes, line, overhang, pattern, points, posts, section, starts, sunk, teeth, thin, thread, tunnels, volume } from "../say.ts";
 import { shift, then, turn, type Move } from "../vec.ts";
 
 const Z = [0, 0, 1] as [number, number, number], Y = [0, 1, 0] as [number, number, number];
@@ -114,6 +114,8 @@ export const level3: Target[] = [
       gap("between the leaves", ["left", "right"], [0.3, 0.55], "The drawn gap is 0.5 mm. Less than 0.3 mm would rub, and 0.05 mm covers flat pieces."),
       gap("pin in the right leaf", ["pin", "right"], [0.12, 0.25], "The drawn gap is 0.2 mm on each side. Flat pieces may cost 0.05 mm on each part."), gap("pin in the left leaf", ["pin", "left"], [0.12, 0.25], "The drawn gap is 0.2 mm on each side and under the head. Flat pieces may cost 0.05 mm on each part."),
       free("right leaf swings", [["left", "right"], ["pin", "right"]], 0.12, 36, (t) => ({ right: turn(Y, -180 * t, [0, 0, 6]) }), "The pin keeps its 0.2 mm, less 0.05 mm for flat pieces on each part."),
+      sunk("right leaf swings on a door", [["pin", ["left"]], ["right", ["left", "pin"]]], 6, (t) => ({ right: turn(Y, -180 * t, [0, 0, 6]) }), "With the head of the pin on top, the pin hangs from the left leaf and the right leaf stands on its barrels. Their faces are flat, so it stays at one height. 0.05 mm covers flat pieces.", [0, -1, 0]),
+      sunk("right leaf swings on a table", [["pin", ["left"]], ["right", ["left", "pin"]]], 6, (t) => ({ right: turn(Y, -180 * t, [0, 0, 6]) })),
       free("pin slides out", [["pin", "left"], ["pin", "right"]], 0.12, 10, (t) => ({ pin: shift(0, 65 * t, 0) }), "The pin keeps its 0.2 mm, less 0.05 mm for flat pieces on each part."),
       blocked("pin holds the right leaf", ["pin", "right"], 4, { "1 mm along x": (t) => ({ right: shift(t, 0, 0) }), "1 mm against x": (t) => ({ right: shift(-t, 0, 0) }), "1 mm down": (t) => ({ right: shift(0, 0, -t) }), "1 mm up": (t) => ({ right: shift(0, 0, t) }) }, "The pin has 0.2 mm of room, so 1 mm must meet it."),
       blocked("barrels hold the right leaf", ["left", "right"], 4, { "1 mm along y": (t) => ({ right: shift(0, t, 0) }), "1 mm against y": (t) => ({ right: shift(0, -t, 0) }) }, "The barrel sections are 0.5 mm apart, so 1 mm must meet."),
