@@ -177,13 +177,14 @@ test "short ring teeth with a wide gap still tell what the foot takes from it" {
     assert ring_gap(GearSpec { foot_relief: relief, ..spec }, ring)? > wanted - 0.0015
 }
 
-test "wide gaps of sets reach down to the roots" {
-    // steep and shallow teeth, with feet that no rack undercuts and with hollow ones
-    for (sun_teeth, planet_teeth, degrees, gives_way) in [(24u64, 48u64, 25.0f64, GivesWay.RingTips), (18, 30, 25.0, .InnerFeet), (30, 15, 40.0, .InnerFeet)] {
-        let train = PlanetarySpec { module_size: 1.0, sun_teeth, planet_teeth, lean: .Herringbone { degrees, hand: .Right } }
-        print_in_place_planetary(PlanetarySetSpec { train, thickness: 1.6, gap: 0.4, gives_way })?.check_gap()?
-    }
+/// Fails if a set with 0.4 mm between its teeth comes closer anywhere, also at the roots
+fn wide_set_holds(sun_teeth: u64, planet_teeth: u64, degrees: f64, gives_way: GivesWay) fails { GearError, ShapeError, MotionError } {
+    let train = PlanetarySpec { module_size: 1.0, sun_teeth, planet_teeth, lean: .Herringbone { degrees, hand: .Right } }
+    print_in_place_planetary(PlanetarySetSpec { train, thickness: 1.6, gap: 0.4, gives_way })?.check_gap()?
 }
+test "a wide gap of a set reaches down to feet that no rack undercuts" { wide_set_holds(24, 48, 25.0, .RingTips)? }
+test "a wide gap of a set reaches down to hollow feet" { wide_set_holds(18, 30, 25.0, .InnerFeet)? }
+test "a wide gap of a set reaches down to the feet of steep teeth" { wide_set_holds(30, 15, 40.0, .InnerFeet)? }
 
 test "the places of a train do not depend on its roots" {
     // roots of 1.25 modules would close the spaces of this one
