@@ -1,0 +1,246 @@
+namespace step
+
+/// A piece of a hole or of a shaft that has one width, or runs from one width to another. Places are mm along the axis
+@derive(Copy) struct Piece { from: f64, to: f64, start: f64, end: f64 }
+
+/// Round pieces around one axis, one behind the other: a hole with a counterbore, or a shaft with a collar
+struct Round {
+    axis: cad.Axis
+    /// A hole, which has its material around it
+    hollow: bool
+    pieces: Vec<Piece>
+    /// Whether material closes the hole at its low and at its high end. For a shaft, whether it goes on there
+    low_shut: bool
+    high_shut: bool
+    /// Something of the same body stands in the middle of the hole
+    around: bool
+    /// How much of the circle is there, from 0 to 1. A shaft with a flat has less than 1
+    share: f64
+    /// How long a slot is over all, and along which way. Its axis goes through its middle
+    slot: Option<(f64, cad.V3)>
+}
+
+/// Two places are one when they are this close, in mm
+const SAME: f64 = 1e-3
+/// The circle is split in this many parts to see how much of it is there
+const PARTS: u64 = 72
+
+/// A round face while its triangles are looked at
+struct RoundFace { axis: cad.Axis, hollow: bool, radius: f64, degrees: f64, low: f64, high: f64, parts: Vec<bool> }
+
+/// Two directions at a right angle to one, and to each other
+fn sides_of(d: cad.V3) -> (cad.V3, cad.V3) {
+    let far = if d.x.abs() <= d.y.abs() && d.x.abs() <= d.z.abs() { cad.v3(1.0, 0.0, 0.0) } else if d.y.abs() <= d.z.abs() { cad.v3(0.0, 1.0, 0.0) } else { cad.v3(0.0, 0.0, 1.0) }
+    let x = far.cross(d).unit()
+    (x, d.cross(x))
+}
+
+/// The axis with its point closest to the origin, and pointing up its largest direction, so that equal ones look alike
+fn plain_axis(a: cad.Axis) -> cad.Axis {
+    let d = a.direction.vector()
+    let most = d.x.abs().max(d.y.abs()).max(d.z.abs())
+    let lead = if d.z.abs() >= most - 1e-6 { d.z } else if d.y.abs() >= most - 1e-6 { d.y } else { d.x }
+    let direction = if lead < 0.0 { a.direction.reversed() } else { a.direction }
+    let v = direction.vector()
+    cad.Axis { through: a.through.minus(v.times(a.through.dot(v))), direction }
+}
+
+fn is_same_line(a: cad.Axis, b: cad.Axis) -> bool {
+    a.direction.vector().minus(b.direction.vector()).len() < 1e-5 && a.through.distance_to(b.through) < SAME
+}
+
+/// The round faces of a solid, with pieces of the same one put together
+fn round_faces(s: cad.Solid) -> Vec<RoundFace> {
+    let faces: Vec<RoundFace> = []
+    // the place of each face in that row
+    let row: Vec<Option<u64>> = []
+    for i in 0..s.face_count() {
+        let (axis, hollow, radius, degrees): (cad.Axis, bool, f64, f64) = match s.surface(cad.FaceNumber { index: i }) {
+            .Some(.Cylinder { axis, radius, hollow }) => (plain_axis(axis), hollow, radius, 0.0)
+            // the tip stays the point of the axis, since the width counts from there
+            .Some(.Cone { axis, degrees, hollow }) => (axis, hollow, 0.0, degrees)
+            _ => {
+                row.push(.None)
+                continue
+            }
+        }
+        row.push(.Some(faces.len()))
+        faces.push(RoundFace { axis, hollow, radius, degrees, low: std.f64.INFINITY, high: -std.f64.INFINITY, parts: Vec.filled(PARTS, false) })
+    }
+    let (points, corners, numbers) = (s.points(), s.corners(), s.face_numbers())
+    for t in 0..numbers.len() {
+        let .Some(i) = row[numbers[t].index] else { continue }
+        let axis = faces[i].axis
+        let v = axis.direction.vector()
+        let (x, y) = sides_of(v)
+        let turns: Vec<f64> = []
+        for k in 0u64..3 {
+            let d = points[corners[3 * t + k]].minus(axis.through)
+            faces[i].low = faces[i].low.min(d.dot(v))
+            faces[i].high = faces[i].high.max(d.dot(v))
+            // the tip of a cone is at no angle
+            if std.f64.hypot(d.dot(x), d.dot(y)) > 1e-6 { turns.push(std.f64.atan2(d.dot(y), d.dot(x)) / (2.0 * std.f64.PI) + 0.5) }
+        }
+        for a in turns {
+            for b in turns {
+                let way = b - a - (b - a).round()
+                if way <= 0.0 { continue }
+                let first = (a * PARTS.to_f64() + 0.02).floor().to_i64()
+                let last = ((a + way) * PARTS.to_f64() - 0.02).floor().to_i64()
+                for p in first..=last { faces[i].parts[((p + 2 * PARTS.to_i64()) % PARTS.to_i64()).to_u64()] = true }
+            }
+        }
+    }
+    let out: Vec<RoundFace> = []
+    for f in faces {
+        if !(f.high > f.low) { continue }
+        let home: Option<u64> = .None
+        for i in 0..out.len() {
+            let o = out[i]
+            if home is .None && o.hollow == f.hollow && o.degrees == 0.0 && f.degrees == 0.0 && (o.radius - f.radius).abs() < SAME / 2.0 && is_same_line(o.axis, f.axis) && f.low < o.high + SAME && o.low < f.high + SAME { home = .Some(i) }
+            if home is .None && o.hollow == f.hollow && o.degrees > 0.0 && (o.degrees - f.degrees).abs() < 1e-6 && o.axis.through.distance_to(f.axis.through) < SAME && o.axis.direction.vector().dot(f.axis.direction.vector()) > 1.0 - 1e-9 { home = .Some(i) }
+        }
+        if home is .Some(i) {
+            out[i].low = out[i].low.min(f.low)
+            out[i].high = out[i].high.max(f.high)
+            for p in 0..PARTS { if f.parts[p] { out[i].parts[p] = true } }
+        } else { out.push(f.clone()) }
+    }
+    out
+}
+
+fn RoundFace.share(f: RoundFace) -> f64 {
+    let there: u64 = 0
+    for p in f.parts { if p { there += 1 } }
+    there.to_f64() / PARTS.to_f64()
+}
+
+/// The face as a piece along the plain axis
+fn RoundFace.piece(f: RoundFace) -> (cad.Axis, Piece) {
+    if f.degrees == 0.0 { return (f.axis, Piece { from: f.low, to: f.high, start: 2.0 * f.radius, end: 2.0 * f.radius }) }
+    let axis = plain_axis(f.axis)
+    let v = axis.direction.vector()
+    let (tip, same) = (f.axis.through.dot(v), f.axis.direction.vector().dot(v) > 0.0)
+    let slope = 2.0 * std.f64.tan(f.degrees * std.f64.PI / 180.0)
+    let (near, far) = (f.low.max(0.0), f.high)
+    if same { (axis, Piece { from: tip + near, to: tip + far, start: slope * near, end: slope * far }) } else { (axis, Piece { from: tip - far, to: tip - near, start: slope * far, end: slope * near }) }
+}
+
+/// The holes and shafts of a solid. Roundings of corners, which cover less than half of a circle, are none
+fn rounds_of(s: cad.Solid) -> Vec<Round> {
+    let faces = round_faces(s)
+    let out = slots_of(faces)
+    let pieces: Vec<(cad.Axis, bool, Piece, f64)> = []
+    for f in faces {
+        if f.share() < 0.55 { continue }
+        let (axis, piece) = f.piece()
+        pieces.push((axis, f.hollow, piece, f.share()))
+    }
+    pieces.sort_by { a, b => if a.2.from < b.2.from { std.Ordering.Less } else if a.2.from > b.2.from { std.Ordering.Greater } else { std.Ordering.Equal } }
+    for (axis, hollow, piece, share) in pieces {
+        let home: Option<u64> = .None
+        for i in 0..out.len() {
+            let o = out[i]
+            if home is .None && o.slot is .None && o.hollow == hollow && is_same_line(o.axis, axis) && (o.pieces[o.pieces.len() - 1].to - piece.from).abs() < SAME { home = .Some(i) }
+        }
+        if home is .Some(i) {
+            out[i].pieces.push(piece)
+            out[i].share = out[i].share.min(share)
+        } else { out.push(Round { axis, hollow, pieces: [piece], low_shut: false, high_shut: false, around: false, share, slot: .None }) }
+    }
+    for i in 0..out.len() {
+        // a cone alone is a chamfer, or the bottom that a drill leaves
+        let (low, high) = (out[i].low(), out[i].high())
+        let beyond = 0.01f64.min((high - low) / 4.0)
+        out[i].low_shut = s.contains(out[i].place(low - beyond))
+        out[i].high_shut = s.contains(out[i].place(high + beyond))
+        out[i].around = out[i].hollow && s.contains(out[i].place(low + 0.4 * (high - low)))
+    }
+    [r.clone() for r in out if r.pieces.any({ p => p.start == p.end || !p.is_chamfer() })]
+}
+
+/// Two halves of a hole with straight sides between them
+fn slots_of(faces: [RoundFace]) -> Vec<Round> {
+    let halves = [i for i in 0..faces.len() if faces[i].hollow && faces[i].degrees == 0.0 && (faces[i].share() - 0.5).abs() < 0.04]
+    let out: Vec<Round> = []
+    let used: Vec<bool> = Vec.filled(faces.len(), false)
+    for i in halves {
+        if used[i] { continue }
+        let a = faces[i]
+        let best: Option<(u64, f64)> = .None
+        for j in halves {
+            let b = faces[j]
+            if j <= i || used[j] || (a.radius - b.radius).abs() > SAME || (a.low - b.low).abs() > SAME || (a.high - b.high).abs() > SAME { continue }
+            if a.axis.direction.vector().minus(b.axis.direction.vector()).len() > 1e-5 { continue }
+            let far = a.axis.through.distance_to(b.axis.through)
+            // the open sides of the two have to look at each other
+            let way = b.axis.through.minus(a.axis.through).unit()
+            if far < SAME || a.is_there(way) || b.is_there(way.times(-1.0)) || !a.is_there(way.times(-1.0)) || !b.is_there(way) { continue }
+            if best is .Some((_, d)) { if d <= far { continue } }
+            best = .Some((j, far))
+        }
+        let .Some((j, far)) = best else { continue }
+        used[i] = true
+        used[j] = true
+        let (p, q) = (a.axis.through, faces[j].axis.through)
+        let wide = 2.0 * a.radius
+        out.push(Round {
+            axis: cad.Axis { through: p.plus(q).times(0.5), direction: a.axis.direction }, hollow: true, pieces: [Piece { from: a.low, to: a.high, start: wide, end: wide }],
+            low_shut: false, high_shut: false, around: false, share: 1.0, slot: .Some((far + wide, q.minus(p).unit())),
+        })
+    }
+    out
+}
+
+/// Whether the face is there on this side of its axis
+fn RoundFace.is_there(f: RoundFace, way: cad.V3) -> bool {
+    let (x, y) = sides_of(f.axis.direction.vector())
+    let turn = std.f64.atan2(way.dot(y), way.dot(x)) / (2.0 * std.f64.PI) + 0.5
+    f.parts[((turn * PARTS.to_f64()).floor().to_i64() % PARTS.to_i64()).to_u64()]
+}
+
+/// A small cone at the end of something, which only takes off an edge
+fn Piece.is_chamfer(p: Piece) -> bool { p.start != p.end && p.to - p.from <= 0.15 * p.start.max(p.end) && p.start.min(p.end) >= 0.7 * p.start.max(p.end) }
+
+/// A circle around an axis, where a round face ends
+struct Rim { at: cad.V3, v: cad.V3, radius: f64 }
+
+fn rims_of(faces: [RoundFace]) -> Vec<Rim> {
+    let out: Vec<Rim> = []
+    for f in faces {
+        let (axis, p) = f.piece()
+        let v = axis.direction.vector()
+        for (along, wide) in [(p.from, p.start), (p.to, p.end)] { out.push(Rim { at: axis.through.plus(v.times(along)), v, radius: wide / 2.0 }) }
+    }
+    out
+}
+
+/// The box around a solid with its round faces as they are, which reach a little beyond their facets
+fn true_box(s: cad.Solid) -> cad.Bounds {
+    let faces: Vec<RoundFace> = [f.clone() for f in round_faces(s) if !f.hollow]
+    rounded_out(s.bounds(), rims_of(faces))
+}
+
+/// The box with room for whole circles, where only facets of them were measured
+fn rounded_out(b: cad.Bounds, rims: [Rim]) -> cad.Bounds {
+    let low = [b.low.x, b.low.y, b.low.z]
+    let high = [b.high.x, b.high.y, b.high.z]
+    let ways = [cad.v3(1.0, 0.0, 0.0), cad.v3(0.0, 1.0, 0.0), cad.v3(0.0, 0.0, 1.0)]
+    // only as far as the facets can be off, since a face that is cut at an angle ends earlier
+    for r in rims {
+        for k in 0u64..3 {
+            let reach = r.radius * (1.0 - r.v.dot(ways[k]) * r.v.dot(ways[k])).max(0.0).sqrt()
+            let (up, down) = (r.at.dot(ways[k]) + reach, r.at.dot(ways[k]) - reach)
+            if up > high[k] && up <= high[k] + FACET { high[k] = up }
+            if down < low[k] && down >= low[k] - FACET { low[k] = down }
+        }
+    }
+    cad.Bounds { low: cad.v3(low[0], low[1], low[2]), high: cad.v3(high[0], high[1], high[2]) }
+}
+/// Facets are off by less than this, in mm
+const FACET: f64 = 0.02
+
+fn Round.low(r: Round) -> f64 { r.pieces[0].from }
+fn Round.high(r: Round) -> f64 { r.pieces[r.pieces.len() - 1].to }
+/// The place on the axis
+fn Round.place(r: Round, along: f64) -> cad.V3 { r.axis.through.plus(r.axis.direction.vector().times(along)) }

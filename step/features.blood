@@ -1,0 +1,160 @@
+namespace step
+
+/// Something worth a line. Those that matter more have a larger `worth`
+struct Feature { text: str, worth: f64 }
+
+fn Piece.length(p: Piece) -> f64 { p.to - p.from }
+
+/// The widths of a hole from its mouth, or of a shaft from its free end. `back` turns the order around
+fn Round.widths(r: Round, back: bool) -> str {
+    let out: Vec<str> = []
+    // the edges that a chamfer takes off
+    let (first, last) = r.within()
+    let word = if r.hollow { "deep" } else { "long" }
+    let n = last - first
+    for i in 0..n {
+        let p = r.pieces[if back { last - 1 - i } else { first + i }]
+        let (start, end) = if back { (p.end, p.start) } else { (p.start, p.end) }
+        // the bottom that a drill leaves
+        if r.hollow && end < SAME && n > 1 { continue }
+        let length = p.length() + (if n == 1 { r.high() - r.low() - p.length() } else { 0.0 })
+        out.push(if r.slot is .Some((long, v)) { "${short(start)} wide, ${short(long)} long along ${line(v)} and ${short(length)} deep" }
+            else if start == end { "${short(start)} wide and ${short(length)} $word" } else { "a cone from ${short(start)} to ${short(end)} wide and ${short(p.length())} $word" })
+    }
+    "${std.text.join(out, ", then ")}${if n < r.pieces.len() && !(n + 1 == r.pieces.len() && r.has_drill_tip()) { ", chamfered" } else { "" }}"
+}
+
+/// The pieces without a chamfer at either end
+fn Round.within(r: Round) -> (u64, u64) {
+    let (first, last) = (0u64, r.pieces.len())
+    while first + 1 < last && r.pieces[first].is_chamfer() { first += 1 }
+    while last > first + 1 && r.pieces[last - 1].is_chamfer() { last -= 1 }
+    (first, last)
+}
+fn Round.has_drill_tip(r: Round) -> bool { r.hollow && (r.pieces[0].start < SAME || r.pieces[r.pieces.len() - 1].end < SAME) }
+
+fn Round.widest(r: Round) -> f64 {
+    let wide: f64 = 0.0
+    for p in r.pieces { wide = wide.max(p.start).max(p.end) }
+    wide
+}
+
+/// What kind of round thing it is, which way it opens or points, and where it starts and ends
+fn Round.told(r: Round) -> (str, str, cad.V3, cad.V3) {
+    let v = r.axis.direction.vector()
+    // a hole counts from where it opens, and a shaft from where it ends
+    let back = if r.low_shut == r.high_shut { false } else { r.low_shut }
+    let (first, last) = if back { (r.place(r.high()), r.place(r.low())) } else { (r.place(r.low()), r.place(r.high())) }
+    let kind = if !r.hollow { if r.pieces.any({ p => p.length() >= p.start.max(p.end) }) || r.high() - r.low() >= r.widest() { "shaft" } else { "disc" } }
+        else if r.around { "round groove" }
+        else if r.slot is .Some(_) { "slot" }
+        else { "hole" }
+    let ends = if !r.hollow || r.around { "along ${line(v)}" }
+        else if r.low_shut && r.high_shut { "closed at both ends, along ${line(v)}" }
+        else if r.low_shut || r.high_shut { "open toward ${way(v.times(if back { 1.0 } else { -1.0 }))}" }
+        else { "through, along ${line(v)}" }
+    let part = if r.share < 0.98 { ", round for ${short(360.0 * r.share)} of 360 degrees" } else { "" }
+    (kind, "${r.widths(back)}, $ends$part", first, last)
+}
+
+/// By x, then by y, then by z
+fn before_in_space(a: cad.V3, b: cad.V3) -> std.Ordering {
+    for d in [a.x - b.x, a.y - b.y, a.z - b.z] {
+        if d < -SAME { return .Less }
+        if d > SAME { return .Greater }
+    }
+    .Equal
+}
+
+/// Lines about the holes and shafts of a body, with those that are alike in one line
+fn round_features(s: cad.Solid) -> Vec<Feature> {
+    let (kinds, keys): (Vec<str>, Vec<str>) = ([], [])
+    let members: Vec<Vec<(cad.V3, cad.V3)>> = []
+    let rounds: Vec<Round> = []
+    for r in rounds_of(s) {
+        let (kind, text, first, last) = r.told()
+        let i: u64 = 0
+        while i < keys.len() && !(keys[i] == text && kinds[i] == kind) { i += 1 }
+        if i == keys.len() {
+            keys.push(text)
+            kinds.push(kind)
+            members.push([])
+            rounds.push(r.clone())
+        }
+        members[i].push((first, last))
+    }
+    let out: Vec<Feature> = []
+    for i in 0..keys.len() {
+        let n = members[i].len()
+        let area: f64 = 0.0
+        for p in rounds[i].pieces { area += p.length() * (p.start + p.end) / 2.0 }
+        let where = if n == 1 { "from ${place(members[i][0].0)} to ${place(members[i][0].1)}" } else {
+            let ends = [m.0 for m in members[i]]
+            ends.sort_by { a, b => before_in_space(a, b) }
+            pattern(ends, rounds[i].axis.direction.vector())
+        }
+        let flat = if n == 1 { flats_on(s, rounds[i]) } else { "" }
+        out.push(Feature { text: "${if n == 1 { kinds[i] } else { "$n ${kinds[i]}s, each" }} ${keys[i]}, $where$flat", worth: area * n.to_f64() })
+    }
+    out
+}
+
+/// The flats of a shaft such as that of a motor, which a hub has to follow
+fn flats_on(s: cad.Solid, r: Round) -> str {
+    if r.hollow { return "" }
+    let v = r.axis.direction.vector()
+    let widest: f64 = 0.0
+    for p in r.pieces { widest = widest.max(p.start / 2.0) }
+    // how far each face reaches along the axis, and from it
+    let reach: Vec<(f64, f64, f64)> = Vec.filled(s.face_count(), (std.f64.INFINITY, -std.f64.INFINITY, 0.0))
+    let (points, corners, numbers) = (s.points(), s.corners(), s.face_numbers())
+    for h in 0..corners.len() {
+        let d = points[corners[h]].minus(r.axis.through)
+        let along = d.dot(v)
+        let f = numbers[h / 3].index
+        reach[f] = (reach[f].0.min(along), reach[f].1.max(along), reach[f].2.max(d.minus(v.times(along)).len()))
+    }
+    // how far from the axis, which way, and from where to where along it
+    let flats: Vec<(f64, cad.V3, f64, f64)> = []
+    for f in 0..reach.len() {
+        let .Some(.Flat { through, outward }) = s.surface(cad.FaceNumber { index: f }) else { continue }
+        let (low, high, far) = reach[f]
+        let off = through.minus(r.axis.through).dot(outward.vector())
+        // a number that another face took over has no triangles
+        if low > high || outward.vector().dot(v).abs() > 1e-6 || off <= 0.0 || far > widest + SAME || low < r.low() - SAME || high > r.high() + SAME { continue }
+        flats.push((off, outward.vector(), low, high))
+    }
+    if flats.is_empty() { return "" }
+    let (off, toward, low, high) = flats[0]
+    let along = "from ${place(r.place(low))} to ${place(r.place(high))}"
+    // the sides of a square or a hexagon
+    if flats.len() > 2 && flats.all({ f => (f.0 - off).abs() < SAME && (f.2 - low).abs() < SAME && (f.3 - high).abs() < SAME }) {
+        return ", with ${flats.len()} flats ${short(off)} from its middle, one toward ${way(toward)}, $along"
+    }
+    std.text.join([", with a flat ${short(f.0)} from its middle toward ${way(f.1)} from ${place(r.place(f.2))} to ${place(r.place(f.3))}" for f in flats], "")
+}
+
+/// Lines about the largest flat faces, where things are screwed on
+fn flat_features(s: cad.Solid) -> Vec<Feature> {
+    let areas: Vec<f64> = Vec.filled(s.face_count(), 0.0)
+    let boxes: Vec<Option<cad.Bounds>> = Vec.filled(s.face_count(), Option<cad.Bounds>.None)
+    let (points, corners, numbers) = (s.points(), s.corners(), s.face_numbers())
+    for t in 0..numbers.len() {
+        let (a, b, c) = (points[corners[3 * t]], points[corners[3 * t + 1]], points[corners[3 * t + 2]])
+        let f = numbers[t].index
+        areas[f] += b.minus(a).cross(c.minus(a)).len() / 2.0
+        let own = cad.Bounds { low: a, high: a }.join(cad.Bounds { low: b, high: b }).join(cad.Bounds { low: c, high: c })
+        boxes[f] = .Some(if boxes[f] is .Some(o) { o.join(own) } else { own })
+    }
+    let rims = rims_of(round_faces(s))
+    let out: Vec<Feature> = []
+    for f in 0..areas.len() {
+        let .Some(.Flat { through, outward }) = s.surface(cad.FaceNumber { index: f }) else { continue }
+        let .Some(b) = boxes[f] else { continue }
+        let v = outward.vector()
+        let own: Vec<Rim> = [r.clone() for r in rims if r.v.dot(v).abs() > 1.0 - 1e-9 && r.at.minus(through).dot(v).abs() < SAME]
+        let b = rounded_out(b, own)
+        out.push(Feature { text: "flat face toward ${way(v)}, about ${about(areas[f])} mm2, from ${place(b.low)} to ${place(b.high)}", worth: areas[f] })
+    }
+    out
+}

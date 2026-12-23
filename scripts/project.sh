@@ -10,6 +10,7 @@ usage() {
 ./bloodcad.sh ready NAME [VALUES]       everything before a print: lint, tests, all checks, the files with pictures, and OrcaSlicer
 ./bloodcad.sh view FILE [OPTIONS]       draws a part, such as: view out/NAME/parts/lid.stl --cut z=10 -o out/lid.png
 ./bloodcad.sh measure FILE [--faces]    the size of a part, its thinnest wall, and all its faces
+./bloodcad.sh step FILE.step [BODY]     what is in the STEP file of a motor or bearing: sizes, holes, shafts and where they are
 ./bloodcad.sh calibrate [rod=MM]        the files of the plate that measures your printer, for a printer.json
 ./bloodcad.sh guide WORDS               looks up a task, a call or an error, such as: guide snap fit, guide cad.fillet, guide 'FAIL overlap'
 ./bloodcad.sh blood ARGUMENTS           the Blood compiler
@@ -135,6 +136,15 @@ not_built() {
   exit 1
 }
 build() { blood_in release build "$1.main" --release -o "build/$1"; }
+# in the folder of BloodCAD, since the workspace of an older project does not list this program
+build_step() {
+  local project=$PWD
+  (
+    flock -n 6 || { say "waiting for another command that uses the same cache"; flock 6; }
+    cd bloodcad
+    blood build step.main --release -o "$project/build/step" --db "$project/build/db/step"
+  ) 6>build/db/step.lock
+}
 # the measured printer of the person, once there is one
 printer() { if [ -f printer.json ]; then case " $* " in *" --printer "*) ;; *) echo printer.json ;; esac; fi; }
 
@@ -327,6 +337,7 @@ case $verb in
   test) design "$@"; setup; share; run_tests "$name" ;;
   ready) ready "$@" ;;
   view | measure) setup; share; build "$verb" >"$logs/build" 2>&1 || not_built; "build/$verb" "$@" ;;
+  step) setup; share; build_step >"$logs/build" 2>&1 || not_built; build/step "$@" ;;
   calibrate) calibrate "$@" ;;
   guide) BLOODCAD_GUIDE="./bloodcad.sh guide" bloodcad/scripts/guide.sh "$@" ;;
   blood) setup; share; exec 7>build/db/own.lock; flock 7; blood "$@" ;;

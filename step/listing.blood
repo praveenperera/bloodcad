@@ -1,0 +1,173 @@
+namespace step
+
+/// The longest answer in letters, so that it does not fill the memory of the agent that reads it
+const MOST_LETTERS: u64 = 3900
+
+/// A body as it is told: the first of those that are alike, with all their numbers and names
+struct Shown {
+    numbers: Vec<u64>
+    names: Vec<str>
+    /// Where each one is
+    boxes: Vec<cad.Bounds>
+    solid: cad.Solid
+    volume: f64
+}
+
+/// One line of the answer. The lines with the smallest `rank` come in while there is room, in the order that they have here
+struct Line { rank: f64, text: str }
+
+/// The bodies of a file at their places, and those that cannot be read
+struct Sorted { shown: Vec<Shown>, missing: Vec<Lost> }
+struct Lost { number: u64, name: str, fault: files.StepFault, box: Option<cad.Bounds> }
+
+/// The box around a box after a move
+fn moved_box(b: cad.Bounds, p: cad.Placement) -> cad.Bounds {
+    let out: Option<cad.Bounds> = .None
+    for x in [b.low.x, b.high.x] { for y in [b.low.y, b.high.y] { for z in [b.low.z, b.high.z] {
+        let q = p.point(cad.v3(x, y, z))
+        let one = cad.Bounds { low: q, high: q }
+        out = .Some(if out is .Some(o) { o.join(one) } else { one })
+    } } }
+    out ?? b
+}
+
+/// Puts each body where the assembly has it. `only` picks one by its number from 1
+fn sorted(m: files.StepModel, only: Option<u64>) -> Sorted {
+    let out = Sorted { shown: [], missing: [] }
+    for i in 0..m.bodies.len() {
+        let b = m.bodies[i]
+        if only is .Some(n) { if n != i + 1 { continue } }
+        let fault: Option<files.StepFault> = match b.shape {
+            .Missing(f) => .Some(f.clone())
+            .Solid(p) => {
+                let solid = p.solid()
+                let copies: Vec<cad.Solid> = []
+                let bad: Option<files.StepFault> = .None
+                for at in b.places {
+                    match (try solid.moved(at.map())) {
+                        .Ok(s) => copies.push(s)
+                        .Err(e) => { bad = .Some(.Broken(.Shape(e))) }
+                    }
+                }
+                if bad is .None && !copies.is_empty() { out.take(i + 1, b.name, copies, solid.volume()) }
+                bad
+            }
+        }
+        if fault is .Some(f) {
+            let box: Option<cad.Bounds> = .None
+            if b.span is .Some(s) { for at in b.places {
+                let one = moved_box(s, at)
+                box = .Some(if box is .Some(o) { o.join(one) } else { one })
+            } }
+            out.missing.push(Lost { number: i + 1, name: tidy(b.name), fault: f, box })
+        }
+    }
+    out.shown.sort_by { a, b => if a.weight() > b.weight() { std.Ordering.Less } else if a.weight() < b.weight() { std.Ordering.Greater } else { a.numbers[0].cmp(b.numbers[0]) } }
+    out.missing.sort_by { a, b => if a.room() > b.room() { std.Ordering.Less } else if a.room() < b.room() { std.Ordering.Greater } else { a.number.cmp(b.number) } }
+    out
+}
+
+/// The room that the body takes, as a thin shell matters as much as a full block
+fn Shown.weight(s: Shown) -> f64 { room_of(s.boxes[0]) }
+fn Lost.room(l: Lost) -> f64 { if l.box is .Some(b) { room_of(b) } else { 0.0 } }
+fn room_of(b: cad.Bounds) -> f64 { (b.size().x + 0.1) * (b.size().y + 0.1) * (b.size().z + 0.1) }
+
+/// Adds a body, or counts it to one that has the same size, volume and area
+fn Sorted.take(mut s: Sorted, number: u64, name: str, copies: [cad.Solid], volume: f64) {
+    let boxes = [true_box(c) for c in copies]
+    let area = copies[0].area()
+    for i in 0..s.shown.len() {
+        let o = s.shown[i].boxes[0].size()
+        let is_alike = o.minus(boxes[0].size()).len() < SAME && (s.shown[i].volume - volume).abs() < 1e-5 * volume && (s.shown[i].solid.area() - area).abs() < 1e-5 * area
+        if is_alike {
+            s.shown[i].numbers.push(number)
+            s.shown[i].names.push(tidy(name))
+            s.shown[i].boxes.append_move(boxes)
+            return
+        }
+    }
+    s.shown.push(Shown { numbers: [number], names: [tidy(name)], boxes, solid: copies[0].clone(), volume })
+}
+
+/// The answer about a file. `file` is its name, and `only` the number of one body
+fn listing(m: files.StepModel, file: str, only: Option<u64>) -> str {
+    let s = sorted(m, only)
+    let lines: Vec<Line> = []
+    let whole: Option<cad.Bounds> = .None
+    for b in s.shown { for one in b.boxes { whole = .Some(if whole is .Some(o) { o.join(one) } else { one }) } }
+    for l in s.missing { if l.box is .Some(one) { whole = .Some(if whole is .Some(o) { o.join(one) } else { one }) } }
+    let head = if only is .Some(_) { "$file, one of ${m.bodies.len()} bodies" } else if s.missing.is_empty() { "$file: ${counted(m.bodies.len(), "body", "bodies")}" } else {
+        "$file: ${counted(m.bodies.len(), "body", "bodies")}, of which ${s.missing.len()} COULD NOT BE READ"
+    }
+    lines.push(Line { rank: 0.0, text: "$head. Lengths in mm, places as (x, y, z)" })
+    if whole is .Some(b) { if only is .None && s.shown.len() + s.missing.len() > 1 { lines.push(Line { rank: 0.0, text: "whole: ${box_words(b)}${if s.missing.is_empty() { "" } else { ", with the edges of what could not be read" }}" }) } }
+    s.lost_lines(mut lines)
+    for i in 0..s.shown.len() { s.shown[i].lines(i, only is .Some(_), mut lines) }
+    fitted(move lines, only is .Some(_))
+}
+
+fn counted(n: u64, one: str, more: str) -> str { "$n ${if n == 1 { one } else { more }}" }
+
+fn Shown.lines(s: Shown, i: u64, is_alone: bool, mut lines: Vec<Line>) {
+    let base = 10.0 * i.to_f64() + 1.0
+    let named: Vec<str> = []
+    for k in 0..s.names.len() { if s.names[k].is_empty() { named.push("${s.numbers[k]}") } else { named.push("${s.numbers[k]} \"${s.names[k]}\"") } }
+    let who = if named.len() == 1 { "body ${named[0]}" } else { "${named.len()} bodies alike, ${some_of(named, 3)}" }
+    let middles = [b.center() for b in s.boxes]
+    let copies = if s.boxes.len() == 1 { "" } else { ". It is there ${s.boxes.len()} times, with its middle ${pattern(middles, cad.v3(0.0, 0.0, 0.0))}" }
+    lines.push(Line { rank: base, text: "$who: ${box_words(s.boxes[0])}, about ${about(s.volume)} mm3$copies" })
+    let rounds = round_features(s.solid)
+    rounds.sort_by { a, b => if a.worth > b.worth { std.Ordering.Less } else if a.worth < b.worth { std.Ordering.Greater } else { std.Ordering.Equal } }
+    for k in 0..rounds.len() { lines.push(Line { rank: base + 2.0 + 3.0 * k.to_f64(), text: "  ${rounds[k].text}" }) }
+    let flats = flat_features(s.solid)
+    flats.sort_by { a, b => if a.worth > b.worth { std.Ordering.Less } else if a.worth < b.worth { std.Ordering.Greater } else { std.Ordering.Equal } }
+    let most: u64 = if is_alone { 40 } else if i == 0 { 4 } else if i < 3 { 2 } else { 0 }
+    for k in 0..std.num.min(flats.len(), most) { lines.push(Line { rank: base + 40.0 + 8.0 * k.to_f64(), text: "  ${flats[k].text}" }) }
+}
+
+/// The largest bodies that cannot be read have a line each, and the others are named by their reason
+fn Sorted.lost_lines(s: Sorted, mut lines: Vec<Line>) {
+    let most: u64 = if s.missing.len() <= 4 { 4 } else { 3 }
+    for i in 0..std.num.min(s.missing.len(), most) {
+        let l = s.missing[i]
+        let edges = if l.box is .Some(b) { ". Its edges span ${box_words(b)}" } else { "" }
+        lines.push(Line { rank: 0.5, text: "NOT READ: body ${l.number} \"${l.name}\", because ${why(l.fault)}$edges" })
+    }
+    let (reasons, names): (Vec<str>, Vec<Vec<str>>) = ([], [])
+    for i in most..std.num.max(s.missing.len(), most) {
+        let l = s.missing[i]
+        let reason = match l.fault {
+            .Surface { kind, .. } => "of faces of a kind that is not read yet ($kind)"
+            .Loose { kind } => "the file has only $kind there"
+            _ => why(l.fault)
+        }
+        let k: u64 = 0
+        while k < reasons.len() && reasons[k] != reason { k += 1 }
+        if k == reasons.len() {
+            reasons.push(reason)
+            names.push([])
+        }
+        names[k].push("${l.number} \"${l.name}\"")
+    }
+    for k in 0..reasons.len() { lines.push(Line { rank: 0.6, text: "NOT READ: ${counted(names[k].len(), "smaller body", "smaller bodies")}, because ${reasons[k]}: ${some_of(names[k], 6)}" }) }
+}
+
+/// The lines that matter most, as many as there is room for, and a word about the others
+fn fitted(move lines: Vec<Line>, is_alone: bool) -> str {
+    let order: Vec<u64> = [i for i in 0..lines.len()]
+    order.sort_by { a, b => if lines[a].rank < lines[b].rank { std.Ordering.Less } else if lines[a].rank > lines[b].rank { std.Ordering.Greater } else { a.cmp(b) } }
+    let kept: Vec<bool> = Vec.filled(lines.len(), false)
+    let used: u64 = 0
+    let left: u64 = 0
+    for i in order {
+        // the last line has room of its own
+        if left == 0 && used + lines[i].text.len() + 1 <= MOST_LETTERS - 160 {
+            kept[i] = true
+            used += lines[i].text.len() + 1
+        } else { left += 1 }
+    }
+    let out = ""
+    for i in 0..lines.len() { if kept[i] { out.push("${lines[i].text}\n") } }
+    if left > 0 { out.push(if is_alone { "and ${counted(left, "smaller thing", "smaller things")} about this body\n" } else { "and ${counted(left, "more line", "more lines")}. For one body with all it has, add its number or its name to the command\n" }) }
+    out
+}
