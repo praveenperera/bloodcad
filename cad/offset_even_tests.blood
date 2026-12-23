@@ -27,6 +27,34 @@ test "a round as large as the wall takes few pieces" {
     assert sound(made) && near(made.volume(), std.f64.PI * 81.0 * 14.0, 0.01 * made.area())
 }
 
+test "a strip goes across the round first" {
+    let t = Tolerance.new(0.02, 12.0)?
+    let rod = cylinder(12.0, 20.0, .{ tolerance: t })?
+    let s = fillet(rod, rod.edges_at([v3(12.0, 0.0, 20.0)])?, 3.0, t)?
+    let l = whole_layer(s, 3.0, t)?
+    let p = l.plan()
+    let tight = l.tight(p)
+    let round: Vec<u64> = [i for i in 0..tight.len() if tight[i]]
+    let left: Set<u64> = Set.new()
+    for i in round { left.insert(i) }
+    let first = round[0]
+    left.remove(first)
+    let none: Set<u64> = Set.new()
+    let along = l.along_round(p, round, 1.0)
+    let row = l.beside([first], left, none, along, true, 1000)
+    let box = Bounds.of([l.middle(first)])
+    for i in row { box = box.with(l.middle(i)) }
+    // from the side to the top of the round, over one of its steps of at most 12 degrees
+    assert row.len() > 8 && box.size().z > 2.3 && box.size().z < 3.0
+    let start = l.middle(first)
+    for i in row {
+        let m = l.middle(i)
+        assert (start.x * m.y - start.y * m.x).abs() / ((start.x * start.x + start.y * start.y) * (m.x * m.x + m.y * m.y)).sqrt() < 0.21
+    }
+    // the rest of the round comes after that
+    assert l.beside([first], left, none, along, false, round.len()).len() == round.len() - 1 && row.len() < round.len() / 10
+}
+
 test "a piece around a whole body does not fill it" {
     let ball = sphere(10.0)?
     let l = whole_layer(ball, 2.0, Tolerance.standard())?

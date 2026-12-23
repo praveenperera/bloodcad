@@ -1,5 +1,8 @@
 namespace cad
 
+/// A piece is done when this many triangles beside it did not fit in a row
+const MOST_MISSES: u64 = 12
+
 /// Covers the layer over a tight round with as few convex pieces as it takes
 ///
 /// A strip across the round is a wedge, however many triangles it has. So a piece grows from triangle to triangle until
@@ -8,6 +11,7 @@ fn Layer.strips(l: Layer, p: LayerPlan, patch: [u64], share: f64, mut out: Vec<S
     if l.convex_over(p, patch, share) is .Some(made) { out.push(made); return }
     let left: Set<u64> = Set.new()
     for t in patch { left.insert(t) }
+    let along = l.along_round(p, patch, share)
     for first in patch {
         if !left.contains(first) { continue }
         left.remove(first)
@@ -20,18 +24,28 @@ fn Layer.strips(l: Layer, p: LayerPlan, patch: [u64], share: f64, mut out: Vec<S
         let refused: Set<u64> = Set.new()
         // each hull costs as much as the whole piece, so as many triangles as fitted last time come at once
         let step: u64 = 1
-        loop {
-            let more = l.beside(row, left, refused, step)
-            if more.len() == 0 { break }
+        // first only across the round. Most neighbors along it do not fit, and each would take a hull to find out
+        let across = true
+        let misses: u64 = 0
+        while misses < MOST_MISSES {
+            let more = l.beside(row, left, refused, along, across, step)
+            if more.len() == 0 {
+                if !across { break }
+                across = false
+                step = 1
+                misses = 0
+                continue
+            }
             let had = row.len()
             for t in more { row.push(t) }
             if l.convex_over(p, row, share) is .Some(larger) {
                 made = larger
                 for t in more { left.remove(t) }
                 step *= 2
+                misses = 0
             } else {
                 row.truncate(had)
-                if more.len() == 1 { refused.insert(more[0]) }
+                if more.len() == 1 { refused.insert(more[0]); misses += 1 }
                 step = std.num.max(more.len() / 2, 1)
             }
         }
@@ -39,15 +53,41 @@ fn Layer.strips(l: Layer, p: LayerPlan, patch: [u64], share: f64, mut out: Vec<S
     }
 }
 
-/// Up to `most` triangles of `left` that lie next to a row of them, the closest to its start first
-fn Layer.beside(l: Layer, row: [u64], left: Set<u64>, refused: Set<u64>, most: u64) -> Vec<u64> {
+/// The sides whose other triangle lies farther along the round, and not across it
+fn Layer.along_round(l: Layer, p: LayerPlan, patch: [u64], share: f64) -> Set<u64> {
+    let out: Set<u64> = Set.new()
+    for t in patch { for h in (3 * t)..(3 * t + 3) {
+        if l.is_joined(h) && (l.folds(p, h, share) || l.folds(p, l.solid.pair[h], share)) { out.insert(h) }
+    } }
+    out
+}
+
+/// Whether a side loses more of its length up to a share of the depth than the other two sides of its triangle
+///
+/// The triangles beyond it lie farther along the round, and the ones over the other sides across it
+fn Layer.folds(l: Layer, p: LayerPlan, h: u64, share: f64) -> bool {
+    let left = l.length_left(p, h, share)
+    left < l.length_left(p, after(h), share) && left < l.length_left(p, before(h), share)
+}
+
+/// The length of a side at a share of the depth, over the one it has on the surface
+fn Layer.length_left(l: Layer, p: LayerPlan, h: u64, share: f64) -> f64 {
+    let s = l.solid
+    let up = p.far[p.at_end(h)].minus(p.far[p.at_start(h)]).times(share)
+    let side = s.corner(after(h)).minus(s.corner(h))
+    side.plus(up).len() / side.len()
+}
+
+/// Up to `most` triangles of `left` that lie next to a row of them over sides that do not lead `along` the
+/// round, if only those `across` it are asked for. The closest to its start come first
+fn Layer.beside(l: Layer, row: [u64], left: Set<u64>, refused: Set<u64>, along: Set<u64>, across: bool, most: u64) -> Vec<u64> {
     let work = row.to_vec()
     let known: Set<u64> = Set.new()
     let at: u64 = 0
     while at < work.len() {
         for h in (3 * work[at])..(3 * work[at] + 3) {
             let next = l.solid.pair[h] / 3
-            if !l.is_joined(h) || !left.contains(next) || refused.contains(next) || !known.insert(next) { continue }
+            if !l.is_joined(h) || !left.contains(next) || refused.contains(next) || across && along.contains(h) || !known.insert(next) { continue }
             work.push(next)
             if work.len() == row.len() + most { return Vec.from_fn<u64>(most) { i => work[row.len() + i] } }
         }
