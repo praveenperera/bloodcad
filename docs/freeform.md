@@ -228,7 +228,7 @@ A border that is closed or a tip has no wall.
 | `FreeformError` | What to do |
 | --- | --- |
 | `TooThick` | The surface bends more tightly at this place than the wall allows. Take at most `radius`, put the wall on the other side, or move the points there apart |
-| `Pinched` | The surface folds back at this place, or its points lie on one line. Look for points in the wrong order |
+| `Pinched` | The surface folds back at this place, or its points lie on one line. Look for points in the wrong order, or in a loft for a `start_pull` or `end_pull` that is too large |
 | `Crosses` | The surface or its wall runs into itself at this place. In a loft: guides that touch one outline in another order than the next, or that arrive at a tip in another order |
 | `Creased` | A sharp edge, where a wall has no direction. It comes from repeated knots, a degree of 1, or an open row whose ends meet. A guide with a corner is refused as well: join its parts smoothly |
 | `Overhang` | Seen from the plane, the surface is upright or leans over here. Use `with_thickness` or `filled`, or a lower share of the shape |

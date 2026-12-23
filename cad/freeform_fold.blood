@@ -1,0 +1,90 @@
+namespace cad
+
+/// Places along each piece at which a piece that may turn back is looked at
+const FOLD_LOOKS: u64 = 32
+
+/// Where the rows or columns of a surface stop and run back over the way they came
+///
+/// Facets follow how far a surface leaves its tangent plane, and a straight wall that turns back does not leave it. So
+/// they would step over the fold and give a wall that ends too early
+fn FreeNet.turns_back(n: FreeNet) -> Option<V3> {
+    let (rows, columns) = (n.stops_up.len() - 1, n.stops_along.len() - 1)
+    let looks = [k.to_f64() / 4.0 for k in 0u64..=4]
+    for r in 0..rows {
+        // almost every piece goes on in one direction, as its control points show
+        let (up, along) = ([n.may_turn(true, r, c) for c in 0..columns], [n.may_turn(false, r, c) for c in 0..columns])
+        if up.contains(true) {
+            let lines = [n.line(FreeShares.new(n.degree_up, r, k.to_f64() / FOLD_LOOKS.to_f64())) for k in 0..=FOLD_LOOKS]
+            for c in 0..columns { if up[c] { for u in looks {
+                let across = FreeShares.new(n.degree_along, c, u)
+                let ways: Vec<V3> = [l.look(n.degree_along, across).up for l in lines]
+                if n.turn(FoldPath { up: true, row: r, column: c, across: u }, ways) is .Some(p) { return .Some(p) }
+            } } }
+        }
+        if along.contains(true) { for v in looks {
+            let line = n.line(FreeShares.new(n.degree_up, r, v))
+            for c in 0..columns { if along[c] {
+                let ways: Vec<V3> = [line.look(n.degree_along, FreeShares.new(n.degree_along, c, k.to_f64() / FOLD_LOOKS.to_f64())).along for k in 0..=FOLD_LOOKS]
+                if n.turn(FoldPath { up: false, row: r, column: c, across: v }, ways) is .Some(p) { return .Some(p) }
+            } }
+        } }
+    }
+    .None
+}
+
+/// Whether the steps between the control points of a piece do not all go one way. The curve goes no other way than they do
+fn FreeNet.may_turn(n: FreeNet, up: bool, row: u64, column: u64) -> bool {
+    let (first_row, first_column) = (row * n.degree_up, column * n.degree_along)
+    let steps: Vec<V3> = []
+    let sum = ORIGIN
+    for i in 0..=n.degree_up { for j in 0..=n.degree_along {
+        if (if up { i == n.degree_up } else { j == n.degree_along }) { continue }
+        let at = (first_row + i) * n.along + first_column + j
+        let (p, q) = (n.poles[at], n.poles[at + if up { n.along } else { 1 }])
+        let step = q.at.times(1.0 / q.weight).minus(p.at.times(1.0 / p.weight))
+        // a row that is one point has no way to go
+        if !(step.len() > JOIN) { continue }
+        steps.push(step)
+        sum = sum.plus(step)
+    } }
+    for s in steps { if !(s.dot(sum) > 0.0) { return true } }
+    false
+}
+
+/// One line through a piece, up or along, at a share of the way across it
+@derive(Copy) struct FoldPath { up: bool, row: u64, column: u64, across: f64 }
+
+/// The place at a share of the path, and which way the path goes there
+fn FreeNet.on_path(n: FreeNet, p: FoldPath, share: f64) -> (V3, V3) {
+    let (v, u) = if p.up { (share, p.across) } else { (p.across, share) }
+    let l = n.line(FreeShares.new(n.degree_up, p.row, v)).look(n.degree_along, FreeShares.new(n.degree_along, p.column, u))
+    (l.at, if p.up { l.up } else { l.along })
+}
+
+/// Where a path turns around at once, from its ways at even places. A tight bend turns bit by bit when seen from close by
+fn FreeNet.turn(n: FreeNet, path: FoldPath, ways: [V3]) -> Option<V3> {
+    let most = 0.0f64
+    for w in ways { most = most.max(w.len()) }
+    if !(most > SPECK) { return .None }
+    let steps = ways.len() - 1
+    let last: Option<u64> = .None
+    for k in 0..=steps {
+        // it may stand still right at one of the places
+        if ways[k].len() < 1e-9 * most { continue }
+        let .Some(before) = last else { last = .Some(k); continue }
+        last = .Some(k)
+        let (a, b) = (ways[before], ways[k])
+        if !(a.dot(b) < 0.0) { continue }
+        let (low, high) = (before.to_f64() / steps.to_f64(), k.to_f64() / steps.to_f64())
+        let turns = true
+        for _ in 0..24 {
+            let middle = 0.5 * (low + high)
+            let (at, m) = n.on_path(path, middle)
+            // on the turn itself
+            if m.len() < 1e-9 * most { return .Some(at) }
+            if a.dot(m) < 0.0 { high = middle; b = m } else if m.dot(b) < 0.0 { low = middle; a = m } else { turns = false; break }
+        }
+        if turns { return .Some(n.on_path(path, low).0) }
+    }
+    .None
+}

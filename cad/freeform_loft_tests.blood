@@ -222,3 +222,15 @@ test "a loft that would swell, dip or swing past its outlines is refused with th
     } for i in 0u64..6]
     let _ = FreeSurface.loft(arch)?
 }
+
+test "a wall that runs back over itself is refused and not cut short" {
+    let rings = [loft_ring(0.0, 10.0, 0.0)?, loft_ring(0.0, 10.0, 20.0)?]
+    for pull in [2.5f64, 5.0, 10.0] {
+        let s = FreeSurface.loft(rings, .{ start: .Leaning(0.0), start_pull: pull, bulge: 100.0 })?
+        let .Some(FreeformError.Pinched { x, y, z }) = (try s.filled(free_coarse()?)).err() else { assert false; return }
+        assert z > 20.0 && near(x * x + y * y, 100.0, 0.1)
+        assert (try s.with_thickness(1.0, .Back)).err() is .Some(.Pinched { .. })
+    }
+    let back = FreeSurface.loft(rings, .{ start: .Along(Z_AXIS.reversed()), bulge: 100.0 })?
+    assert (try back.filled()).err() is .Some(.Pinched { .. })
+}
