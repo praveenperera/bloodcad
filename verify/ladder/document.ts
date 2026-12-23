@@ -102,6 +102,14 @@ Every part has to pass three more facts:
   allowed for rounding
 - **fits the printer**: at most 256 mm in each direction, the size of the bed
 
+## Slicing the parts
+
+\`verify/ladder/slice.sh out/ladder-models\` slices parts with OrcaSlicer 2.5.4, each turned the
+way its request says, and lists the warnings and where automatic supports would go. It needs
+Docker, and works without a network, a printer or your own settings. It is only for looking:
+supports also appear in short arches and under small ledges that print well without them.
+Nor is a part fine because there is no warning. A bar that hangs from a post gets none.
+
 ## Checking the ladder
 
 \`node test.ts\` builds a reference model of each part with brepjs 20.32.3 and checks that
