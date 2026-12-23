@@ -55,11 +55,12 @@ pub fn sweep(profile: Profile, path: Wire, options: SweepOptions = SweepOptions 
         if slip.abs() > 1e-6 || frames[last].x.dot(frames[0].x) < 1.0 - 1e-9 { fail .BadAngle }
         // the walls back to the start may lean as well
         rings.places.push(rings.places[0].clone())
-        rings.split_sides(o.tolerance)?
+        core(try rings.split_sides(o.tolerance))?
         rings.places.truncate(stops.len() - 1)
         return rings.solid(.Joined)?
     }
-    let cap = flat.triangles_split(rings.split_sides(o.tolerance)?)?
+    let pieces = core(try rings.split_sides(o.tolerance))?
+    let cap = core(try flat.triangles_split(pieces))?
     rings.solid(.Capped { first: cap.clone(), last: cap })?
 }
 
@@ -210,8 +211,8 @@ fails { FeatureError } {
         let turn = Affine.turn_z(o.twist * full[i].share).then(frames[i])
         rings.places.push(mitered([turn.point(spline_point(rows[k][j], rows[k + 1][j], bends[j][k], bends[j][k + 1], h, t)) for j in 0..n], full[i], frames[i].z))
     }
-    let sides = rings.split_sides(o.tolerance)?
-    rings.solid(.Capped { first: flats[0].triangles_split(sides)?, last: flats[flats.len() - 1].triangles_split(sides)? })?
+    let sides = core(try rings.split_sides(o.tolerance))?
+    rings.solid(.Capped { first: core(try flats[0].triangles_split(sides))?, last: core(try flats[flats.len() - 1].triangles_split(sides))? })?
 }
 
 /// Moves a solid from the origin to a share of the way along a path, from 0 to 1

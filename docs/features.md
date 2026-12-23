@@ -59,8 +59,7 @@ an opening can fail with `Tangled`. Another thickness or radius helps.
 - `sweep` follows a `Wire` of lines, arcs, curves or a helix. `sweep_between`
   changes the outline on the way. Sharp bends are mitered, never rounded
 - Walls that twist, grow or bend, also all at once, are cut into facets within the
-  tolerance. Only the quick `loft`
-  leaves two flat triangles between two edges that turn against each other
+  tolerance
 - `threaded_rod` and `thread_cutter` make a screw and the tool that cuts its nut.
   `clearance` is the gap between them on each side, measured along the radius
 

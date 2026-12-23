@@ -40,9 +40,8 @@ fn Soup.quad(mut s: Soup, a: u64, b: u64, c: u64, d: u64) {
 /// Ruled surface through the sections in order, closed by the first and last profile
 ///
 /// All sections need the same edges in the same order. Edge `i` of one section joins edge `i` of
-/// the next, so circular corners of different radius make cone-like bands. Two lines that turn against
-/// each other are joined by two flat triangles, whatever the tolerance. Use `loft_shaped` for a finer
-/// wall there. Each section must lie on
+/// the next, so circular corners of different radius make cone-like bands. Lines that turn against each
+/// other make walls that twist, and are cut into facets within the tolerance. Each section must lie on
 /// one side of its neighbors' planes. Fails with `Tangled` when a twist pulls the bands through each other
 pub fn loft(sections: [Section], tolerance: Tolerance = Tolerance.standard()) -> Solid fails { ShapeError } {
     if sections.len() < 2 { fail .Mismatch }
@@ -58,18 +57,13 @@ pub fn loft(sections: [Section], tolerance: Tolerance = Tolerance.standard()) ->
     }
     let regions: Vec<Region> = []
     for s in sections { regions.push(s.profile.region_with(facets)?) }
-    let soup = Soup { points: [], corners: [] }
     let ring = regions[0].point_count()
     if 2 * ring * sections.len() > MOST_TRIANGLES { fail .TooFine }
-    for i in 0..sections.len() {
-        for l in regions[i].loops {
-            for p in l { soup.points.push(sections[i].place.point(v3(p.x, p.y, 0.0))) }
-        }
-    }
+    let rows: Vec<Vec<V3>> = [regions[i].placed(sections[i].place) for i in 0..sections.len()]
     let last = sections.len() - 1
     // the sections run along the normal of the first, or against it
     let up = sections[0].place.x.cross(sections[0].place.y)
-    let forward = up.dot(soup.points[ring].minus(soup.points[0])) > 0.0
+    let forward = up.dot(rows[1][0].minus(rows[0][0])) > 0.0
     for i in 0..last {
         for k in [i, i + 1] {
             let place = sections[k].place
@@ -77,29 +71,34 @@ pub fn loft(sections: [Section], tolerance: Tolerance = Tolerance.standard()) ->
             let far = if k == i { i + 1 } else { i }
             let ahead = (k == i) == forward
             for p in 0..ring {
-                let side = normal.dot(soup.points[far * ring + p].minus(place.origin))
+                let side = normal.dot(rows[far][p].minus(place.origin))
                 if (if ahead { side } else { -side }) <= JOIN { fail .Folded }
             }
         }
     }
-    let cap = regions[0].triangles()
+    let outline = regions[0].outline()
+    let rings = Rings { outline, places: ruled_rows(outline, rows, tolerance)? }
+    let pieces = rings.split_sides(tolerance)?
+    let soup = Soup { points: [], corners: [] }
+    for row in rings.places { for p in row { soup.points.push(p) } }
+    let cap = regions[0].triangles_split(pieces)?
     for t in 0..(cap.len() / 3) { soup.triangle(cap[3 * t + 2], cap[3 * t + 1], cap[3 * t]) }
-    for i in 0..last {
-        let start = i * ring
-        for l in regions[i].loops {
-            let n = l.len()
+    let wide = rings.places[0].len()
+    let layers = rings.places.len()
+    for i in 0..(layers - 1) {
+        let start = i * wide
+        for n in rings.outline {
             for k in 0..n {
                 let a = start + k
                 let b = start + (k + 1) % n
-                soup.quad(a, b, b + ring, a + ring)
+                soup.quad(a, b, b + wide, a + wide)
             }
             start += n
         }
     }
-    let lid = regions[last].triangles()
-    for t in 0..(lid.len() / 3) {
-        soup.triangle(last * ring + lid[3 * t], last * ring + lid[3 * t + 1], last * ring + lid[3 * t + 2])
-    }
+    let top = (layers - 1) * wide
+    let lid = regions[last].triangles_split(pieces)?
+    for t in 0..(lid.len() / 3) { soup.triangle(top + lid[3 * t], top + lid[3 * t + 1], top + lid[3 * t + 2]) }
     if !forward { flip_corners(mut soup.corners) }
     let Soup { points, corners } = move soup
     let s = Solid.from_triangles(move points, move corners)?

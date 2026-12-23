@@ -15,7 +15,7 @@ namespace cad
 ///
 /// Sections with the same kinds of edges in the same order join edge by edge. Others join by the share of the way
 /// around, starting where they lie closest, and keep all of their corners. All sections need the same
-/// number of holes, in the same order. `loft` is the quick form for matching outlines
+/// number of holes, in the same order. `loft` is the plain form for matching outlines
 pub fn loft_shaped(sections: [Section], options: LoftOptions = LoftOptions {}) -> Solid fails { FeatureError } {
     let tips = (if options.start_point is .Some(_) { 1u64 } else { 0 }) + (if options.end_point is .Some(_) { 1u64 } else { 0 })
     if sections.len() == 0 || sections.len() + tips < 2 { fail .Mismatch }
@@ -29,11 +29,11 @@ pub fn loft_shaped(sections: [Section], options: LoftOptions = LoftOptions {}) -
     if options.end_point is .Some(p) { rows.push(Vec.filled(rows[0].len(), p)) }
     if options.start_point is .Some(_) && sections[0].profile.loops().len() > 1 { fail .Mismatch }
     if options.end_point is .Some(_) && sections[0].profile.loops().len() > 1 { fail .Mismatch }
-    let places = if options.ruled || rows.len() < 3 { ruled_rows(outline, rows, options.tolerance)? } else { smooth_rows(outline, rows, options.tolerance)? }
+    let places = if options.ruled || rows.len() < 3 { core(try ruled_rows(outline, rows, options.tolerance))? } else { smooth_rows(outline, rows, options.tolerance)? }
     let rings = Rings { outline, places }
-    let pieces = rings.split_sides(options.tolerance)?
-    let first: Vec<u64> = if options.start_point is .Some(_) { [] } else { flats[0].triangles_split(pieces)? }
-    let last: Vec<u64> = if options.end_point is .Some(_) { [] } else { flats[flats.len() - 1].triangles_split(pieces)? }
+    let pieces = core(try rings.split_sides(options.tolerance))?
+    let first: Vec<u64> = if options.start_point is .Some(_) { [] } else { core(try flats[0].triangles_split(pieces))? }
+    let last: Vec<u64> = if options.end_point is .Some(_) { [] } else { core(try flats[flats.len() - 1].triangles_split(pieces))? }
     rings.solid(.Capped { first, last })?
 }
 
@@ -156,11 +156,11 @@ fn walk_polygon(points: [V2], shares: [f64], stops: [f64]) -> Vec<V2> {
 }
 
 /// Puts rings between the given ones where their sides turn against each other
-fn ruled_rows(outline: [u64], rows: [Vec<V3>], tolerance: Tolerance) -> Vec<Vec<V3>> fails { FeatureError } {
+fn ruled_rows(outline: [u64], rows: [Vec<V3>], tolerance: Tolerance) -> Vec<Vec<V3>> fails { ShapeError } {
     let out: Vec<Vec<V3>> = [rows[0].clone()]
     for k in 1..rows.len() {
         let wanted = twist_steps(ring_twist(outline, rows[k - 1], rows[k]), tolerance)
-        if !(wanted <= MOST_POINTS.to_f64()) { fail .Shape(.TooFine) }
+        if !(wanted <= MOST_POINTS.to_f64()) { fail .TooFine }
         for j in 1..wanted.to_u64() {
             let t = j.to_f64() / wanted
             out.push([rows[k - 1][i].plus(rows[k][i].minus(rows[k - 1][i]).times(t)) for i in 0..rows[k].len()])
