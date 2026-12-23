@@ -71,10 +71,26 @@ fn Body.without(b: Body, part: str, tool: cad.Solid) -> Body fails { Error } {
     // new faces look like the tool, and a painted body needs a filament for each of them
     let painted = tool.painted()
     let color = b.shape.color()
-    if color.is_none() && b.ink is .ByFace(all) && !all.is_empty() { color = all[0].color() }
+    if color.is_none() && b.ink is .ByFace(_) { color = b.widest_color() }
     if color is .Some(c) { painted = painted.with_color(c) }
     let shape = b.shape.cut(painted) catch { e => fail problem(.BadModel, part, "the relief of its first layer leaves nothing sound of body ${quoted(b.id)} (${why(e)})") }
     Body { id: b.id.clone(), shape, ink: b.ink.clone() }
+}
+
+/// The color that most of its surface has, whose filament also prints its inside when the whole has no color
+fn Body.widest_color(b: Body) -> Option<cad.Color> {
+    let solid = b.shape.solid()
+    let (at, c, colors) = (solid.points(), solid.corners(), b.shape.triangle_colors())
+    let areas: Vec<(Option<cad.Color>, f64)> = []
+    for t in 0..colors.len() {
+        let area = at[c[3 * t + 1]].minus(at[c[3 * t]]).cross(at[c[3 * t + 2]].minus(at[c[3 * t]])).len()
+        let known = false
+        for i in 0..areas.len() { if areas[i].0 == colors[t] { areas[i] = (colors[t], areas[i].1 + area); known = true } }
+        if !known { areas.push((colors[t], area)) }
+    }
+    let best = areas[0]
+    for a in areas { if a.1 > best.1 { best = a } }
+    best.0
 }
 
 /// The body as it goes into the files
@@ -180,10 +196,12 @@ fn with_filaments(part: str, bodies: [Body], shared: Option<print.Material>) -> 
             for i in 0..all.len() { for j in 0..i {
                 if all[i].color() == all[j].color() { fail problem(.BadModel, part, "body ${quoted(b.id)} has two filaments of one color, so its faces could have either") }
             } }
-            for shown in b.shown() {
-                let .Some(c) = shown else { fail problem(.BadModel, part, "body ${quoted(b.id)} has faces without a color. Give its shape one with `with_color`") }
+            let shown = b.shown()
+            for color in shown {
+                let .Some(c) = color else { fail problem(.BadModel, part, "body ${quoted(b.id)} has faces without a color. Give its shape one with `with_color`") }
                 if !all.any({ m => m.color() == .Some(c) }) { fail problem(.BadModel, part, "body ${quoted(b.id)} shows ${c.to_hex()}, and none of its filaments has that color") }
             }
+            for m in all { if !shown.contains(m.color()) { fail problem(.BadModel, part, "body ${quoted(b.id)} has a filament ${told_filament(m)}, and no face shows that color. Leave it out, or paint a face with it") } }
         }
         if b.ink is .One(.None) && shared.is_some() {
             used = true
@@ -192,76 +210,6 @@ fn with_filaments(part: str, bodies: [Body], shared: Option<print.Material>) -> 
     }
     if shared.is_some() && !used { fail problem(.BadModel, part, "each of its bodies has a filament, so the one in its options would do nothing. Leave one of them out") }
     out
-}
-
-/// A body narrower than this may not print in its color, in mm. It is the width of a usual nozzle
-pub const LEAST_BODY_WIDTH: f64 = 0.4
-/// Walls count for the width of a body when their sides are this close to parallel, in degrees
-const WIDTH_TAPER: f64 = 15.0
-/// Makes everything taller, so that the shortest way through a flat inlay is across it and not down
-const TALLER: f64 = 100.0
-
-/// Looks for strokes, rims and marks of a body that are too narrow to print in its color. `lying` is the way it prints
-///
-/// The part as a whole can be thick enough there, since other bodies are around them
-fn Body.check_width(lying: Body, part: str) -> Check fails { Error, cad.ShapeError } {
-    // a mark such as a small triangle has no sides across from each other, and is no wider than this
-    let (width, at, place) = (std.f64.INFINITY, cad.ORIGIN, "across the narrowest piece")
-    for piece in lying.shape.solid().bodies() {
-        let corners: Vec<cad.V2> = [cad.v2(p.x, p.y) for p in piece.points()]
-        let across = least_width(corners)
-        if across < width {
-            width = across
-            at = piece.bounds().center()
-        }
-    }
-    let stretch = cad.Affine { x: cad.v3(1.0, 0.0, 0.0), y: cad.v3(0.0, 1.0, 0.0), z: cad.v3(0.0, 0.0, TALLER), origin: cad.ORIGIN }
-    let tall = lying.shape.solid().moved(stretch)?
-    let found = tall.thinnest_wall(WIDTH_TAPER) catch { e => fail no_shape(part, "body ${quoted(lying.id)} cannot be measured (cad.$e)") }
-    if found is .Some(w) {
-        let way = w.to.minus(w.from)
-        let across = cad.v2(way.x, way.y).len()
-        // the other direction is down through the body, and says that no two sides are closer than that
-        if across >= way.z.abs() && across < width {
-            let middle = w.from.plus(w.to).times(0.5)
-            width = across
-            at = cad.v3(middle.x, middle.y, middle.z / TALLER)
-            place = "at the narrowest place"
-        }
-    }
-    width = settled(width)
-    Check {
-        kind: .BodyWidth, outcome: if width >= LEAST_BODY_WIDTH { .Passed } else { .Warned }, parts: [part.clone()], measured: .Some(width),
-        at_least: .Some(LEAST_BODY_WIDTH), at_most: .None, unit: "mm",
-        text: "wide, seen from above, $place of body ${quoted(lying.id)}, around (${plain(settled(at.x))}, ${plain(settled(at.y))}, ${plain(settled(at.z))}) with the part turned the way it prints. The slicer may leave its color out there",
-    }
-}
-
-/// The least distance between two parallel lines with all points between them
-fn least_width(points: [cad.V2]) -> f64 {
-    let sorted = points.to_vec()
-    sorted.sort_by { a, b => if a.x < b.x || a.x == b.x && a.y < b.y { .Less } else if a == b { .Equal } else { .Greater } }
-    // the outline around all points, once along the bottom and once back along the top
-    let outline: Vec<cad.V2> = []
-    for back in [false, true] {
-        let start = outline.len()
-        for i in 0..sorted.len() {
-            let p = sorted[if back { sorted.len() - 1 - i } else { i }]
-            while outline.len() >= start + 2 && outline[outline.len() - 1].minus(outline[outline.len() - 2]).cross(p.minus(outline[outline.len() - 1])) <= 0.0 { outline.truncate(outline.len() - 1) }
-            outline.push(p)
-        }
-        // the last point starts the way back
-        outline.truncate(outline.len() - 1)
-    }
-    let least = std.f64.INFINITY
-    for i in 0..outline.len() {
-        let side = outline[(i + 1) % outline.len()].minus(outline[i])
-        if side.len() == 0.0 { continue }
-        let far: f64 = 0.0
-        for p in outline { far = far.max(side.cross(p.minus(outline[i])) / side.len()) }
-        least = least.min(far)
-    }
-    least
 }
 
 /// How many separate pieces lie so close to others that a file, or a slicer, closes the gap between them

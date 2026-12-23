@@ -2,6 +2,7 @@ namespace kit
 
 const WHITE: cad.Color = cad.Color { red: 255, green: 255, blue: 255 }
 const RED: cad.Color = cad.Color { red: 200, green: 20, blue: 20 }
+const BLUE: cad.Color = cad.Color { red: 20, green: 60, blue: 200 }
 
 fn white() -> print.Material fails { Error } { filament(1, "PLA white", WHITE)? }
 fn red() -> print.Material fails { Error } { filament(2, "PLA red", RED)? }
@@ -117,40 +118,6 @@ test "bodies that share material fail a check with both names, and touching ones
     }
 }
 
-test "a stroke narrower than the nozzle warns with its body, and a flat inlay does not" {
-    provide { std.tasks.PoolTasks } {
-        for (width, warns) in [(0.3f64, true), (0.5, false), (4.0, false)] {
-            let d = Design.new(Printer.unmeasured())
-            let (plate, letters) = inlaid(width)?
-            // the way it prints does not matter for what is narrow from above
-            let _ = d.part_of_bodies("sign", [Body.new("plate", plate, .Some(white()?)), Body.new("letters", letters, .Some(red()?))], .{ print: cad.Affine.turn_z(30.0) })?
-            let narrow = [c.clone() for c in checks_of(d)? if c.kind == .BodyWidth && c.outcome != .Passed]
-            assert narrow.len() == (if warns { 1 } else { 0 })
-            if warns {
-                assert is_fault(narrow[0], .BodyWidth, .Warned, 0.3) && narrow[0].text.contains("body \"letters\"") && narrow[0].at_least == .Some(LEAST_BODY_WIDTH)
-            }
-        }
-    }
-}
-
-test "a mark without parallel sides is as wide as it is across, and not as deep" {
-    provide { std.tasks.PoolTasks } {
-        // the height of a triangle is less than its sides
-        for (side, outcome) in [(0.3f64, Outcome.Warned), (3.0, .Passed)] {
-            let mark = cad.extrude(cad.Profile.new(cad.Loop.polygon([cad.v2(0.0, 0.0), cad.v2(side, 0.0), cad.v2(0.5 * side, 0.8 * side)])?)?, 0.4)?.moved(cad.Affine.shift(cad.v3(0.0, 0.0, 2.6)))?
-            let plate = cad.cut(cad.box(40.0, 20.0, 3.0, .Center(cad.v3(0.0, 0.0, 1.5)))?, mark)?
-            let d = Design.new(Printer.unmeasured())
-            let _ = d.part_of_bodies("sign", [Body.new("plate", plate, .Some(white()?)), Body.new("mark", mark, .Some(red()?))])?
-            let found = [c.clone() for c in checks_of(d)? if c.kind == .BodyWidth && c.text.contains("body \"mark\"")]
-            assert found.len() == 1
-            std.test.assert_eq("$side: ${found[0].text}", is_fault(found[0], .BodyWidth, outcome, 0.8 * side) && found[0].text.contains("across the narrowest piece"), true)
-        }
-    }
-    // a square on its tip, and a longer bar beside it
-    assert (least_width([cad.v2(0.0, 0.0), cad.v2(1.0, 1.0), cad.v2(0.0, 2.0), cad.v2(-1.0, 1.0), cad.v2(0.0, 1.0)]) - std.f64.sqrt(2.0)).abs() < 1e-12
-    assert least_width([cad.v2(0.0, 0.0), cad.v2(9.0, 0.0), cad.v2(9.0, 0.5), cad.v2(0.0, 0.5)]) == 0.5
-}
-
 test "a body keeps the filament of its inside when all of its faces have another one" {
     provide { std.tasks.PoolTasks } {
         let plate = cad.box(40.0, 20.0, 3.0, .Center(cad.v3(0.0, 0.0, 1.5)))?
@@ -159,6 +126,38 @@ test "a body keeps the filament of its inside when all of its faces have another
         let body = Body.painted("tile", painted, [red()?, white()?])
         assert body.slots() == [1, 2] && body.printed()?.material() == .Some(white()?)
         assert unwanted("tile", [Body.painted("tile", painted, [red()?])]).contains("shows #FFFFFF, and none of its filaments has that color")
+    }
+}
+
+test "a filament that no face shows is refused, whatever its place in the list" {
+    provide { std.tasks.PoolTasks } {
+        let plate = cad.box(40.0, 20.0, 3.0, .Center(cad.v3(0.0, 0.0, 1.5)))?.painted().with_color(WHITE)
+        for all in [[white()?, red()?], [red()?, white()?]] {
+            std.test.assert_eq("told", unwanted("tile", [Body.painted("tile", plate, all)]), "tile: body \"tile\" has a filament \"PLA red\" in #C81414, and no face shows that color. Leave it out, or paint a face with it")
+        }
+    }
+}
+
+test "the step around the first layer has the color of most faces, in any order of the filaments" {
+    provide { std.tasks.PoolTasks } {
+        let plate = cad.box(40.0, 20.0, 3.0, .Center(cad.v3(0.0, 0.0, 1.5)))?
+        let sides = plate.faces_at([cad.v3(0.0, 0.0, 0.0), cad.v3(20.0, 0.0, 1.5), cad.v3(-20.0, 0.0, 1.5), cad.v3(0.0, 10.0, 1.5)])?
+        let painted = plate.painted().with_face_color(plate.faces_at([cad.v3(0.0, 0.0, 3.0)])?, RED)?.with_face_color(sides, WHITE)?.with_face_color(plate.faces_at([cad.v3(0.0, -10.0, 1.5)])?, BLUE)?
+        let blue = filament(3, "PLA blue", BLUE)?
+        for all in [[blue.clone(), red()?, white()?], [white()?, red()?, blue.clone()], [red()?, blue.clone(), white()?]] {
+            let d = Design.new(Printer.unmeasured())
+            let _ = d.part_of_bodies("tile", [Body.painted("tile", painted, all)], .{ relief: .By(0.3) })?
+            let b = d.pieces[0].bodies[0].clone()
+            let (points, corners, colors) = (b.shape.solid().points(), b.shape.solid().corners(), b.shape.triangle_colors())
+            let step: Vec<Option<cad.Color>> = []
+            for t in 0..colors.len() {
+                let (low, high) = (std.f64.INFINITY, 0.0f64)
+                for k in 0u64..3 { low = low.min(points[corners[3 * t + k]].z); high = high.max(points[corners[3 * t + k]].z) }
+                // the walls of the step and the ledge over them, but not the underside
+                if high > 0.01 && high < 1.0 { step.push(colors[t]) }
+            }
+            assert step.len() >= 16 && step.all({ c => c == .Some(WHITE) })
+        }
     }
 }
 

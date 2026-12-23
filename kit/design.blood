@@ -156,7 +156,7 @@ fn Design.add(mut d: Design, id: str, bodies: [Body], options: PartOptions) -> P
     if relief == .Some(0.0) { relief = .None }
     let on_bed = [b.moved(options.print)?.moved(drop)? for b in bodies]
     // before the relief, whose step is narrow on purpose
-    let widths: Vec<Check> = if bodies.len() > 1 { [b.check_width(id)? for b in on_bed] } else { [] }
+    let widths: Vec<Check> = if bodies.len() > 1 { [b.check_width(id) for b in on_bed] } else { [] }
     let (lying, placed, colors) = (whole.clone(), model.solid.moved(options.place)?, model.colors.clone())
     if relief is .Some(by) {
         let tool = relief_tool(id, whole, layer, by)?

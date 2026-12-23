@@ -376,6 +376,9 @@ let _ = design.part_of_bodies("tile", [kit.Body.painted("tile", painted, [white,
 
 - The color of the whole solid needs a filament too, also when every face has another one. The inside prints with it
 - The slicer decides how deep a painted color goes. Make letters a body when their depth matters
+- OrcaSlicer shows painted faces only from the file with all plates, `sign.3mf` here. `plate-1.3mf` and `assembly.3mf`
+  lose them there. Bodies keep their filaments in all files
+- A painted body refuses a filament that neither a face nor the whole solid shows
 - A slot stands for one filament in all of a design. Another name or color for it is refused, with both parts
 - A part or body without a filament prints with slot 1. `filament` in the options of `part_of_bodies` goes to the
   bodies that have none, and is refused when all have one
@@ -591,7 +594,7 @@ of dovetails look at the pieces before that.
 | `bodies` | Separate bodies in a part | `bodies` | fails |
 | `bed` | How far the part sticks out of the printer's space, in mm | 0 | fails |
 | `contact` | Area on the bed in mm² | at least `least_contact` | fails |
-| `body-width` | The narrowest place of a body in a part of several, in mm, seen from above: between two sides that face away from each other, or all across its smallest piece. The part as a whole can be thick enough there | 0.4 | **only warns** |
+| `body-width` | The narrowest stroke of a body in a part of several, in mm, in cuts between its flat faces and along them. A pointed end does not count. The part as a whole can be thick enough there | 0.4 | **only warns** |
 | `overlap` | Material that two parts share in the finished object, in mm³. Also that of two bodies of one part. For pressed parts, how deep they overlap, in mm | 0, or what the model says | fails |
 | `clearance` | A gap that you asked for, in mm. An overlap counts below zero | the gap ± `within` | fails |
 | `fill` | Material of a split part that none of its pieces and pins has, in mm³ | the gaps of its joints | fails |
