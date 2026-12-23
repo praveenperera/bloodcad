@@ -26,7 +26,7 @@ fn find_family(name: str) -> Option<Family> {
     .None
 }
 
-/// Runs one family and prints a line per faulty seed. Returns the number of faulty seeds
+/// Runs one family and prints a line for the first faulty and misnamed seeds. Returns the number of faulty seeds
 fn campaign(name: str, family: Family, first: u64, count: u64) -> u64
 needs { std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
     let seeds = Vec.from_fn<u64>(count) { i => first + i }
@@ -48,7 +48,10 @@ needs { std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
         samples += v.samples
         touching += v.touching
         named += v.named
-        if v.misnamed > 0 { misnamed += 1 }
+        if v.misnamed > 0 {
+            misnamed += 1
+            if misnamed <= 12 { std.sys.Stdio.write_out("  $name ${o.seed} wrong face number\n")? }
+        }
         astray = astray.max(v.astray)
         if v.refused > 0 { refused += 1 }
         if v.too_thin > 0 { too_thin += 1 }

@@ -30,6 +30,23 @@ test "faces that lie on each other join, part and vanish cleanly" {
     assert near(union(a, a)?.volume(), 8.0, 1e-12)
 }
 
+test "a block on the corner of a face grows onto it at any angle" {
+    // the contact patch touches the rim of the face, where rounding puts it inside or outside
+    let floor = centered(3.0, 2.0, 1.0)?
+    let post = cube(1.0, 0.5, 0.0, 1.0)?
+    for step in 0..60 {
+        let turn = step.to_f64() * 6.0
+        let place = Affine.turn_x(turn).then(Affine.turn_z(2.0 * turn)).then(Affine.shift(v3(3.0, -7.0, 0.1 * turn)))
+        let both = union(floor.moved(place)?, post.moved(place)?)?
+        assert near(both.volume(), 7.0, 1e-9) && both.shell_count() == 1 && both.euler() == 2 && sound(both)
+        // every triangle still looks the way of the face it names
+        for t in 0..both.triangle_count() {
+            let .Some(.Flat { outward, .. }) = both.surface(both.face_numbers()[t]) else { assert false; return }
+            assert both.normal(t).unit().dot(outward.v) > 1.0 - 1e-9
+        }
+    }
+}
+
 test "cutting everything away fails, a sealed cavity is a second surface" {
     let a = cube(2.0, 0.0, 0.0, 0.0)?
     assert (try cut(a, cube(3.0, 0.0, 0.0, 0.0)?)).err() == .Some(ShapeError.Nothing)

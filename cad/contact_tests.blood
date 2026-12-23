@@ -1,0 +1,100 @@
+namespace cad
+
+/// Base and post of the report that brought up rounding between faces that should meet
+struct NearMiss { base: Solid, post: Solid, tool: Solid }
+
+/// A post on top of a block and a tool that cuts through it, each with a gap to the face it should meet
+fn near_miss(gap: f64, place: Affine) -> NearMiss fails { ShapeError } {
+    NearMiss {
+        base: box(10.0, 10.0, 7.6, .Corner(v3(0.0, 0.0, -20.0)))?.moved(place)?
+        post: box(4.0, 4.0, 2.5, .Corner(v3(3.0, 3.0, -12.4 + gap)))?.moved(place)?
+        tool: box(4.0, 4.0, 9.0, .Corner(v3(3.0, 3.0, -20.0 + gap)))?.moved(place)?
+    }
+}
+
+fn tilted() -> Affine { Affine.turn_x(37.0).then(Affine.turn_z(71.0)).then(Affine.shift(v3(11.0, -3.0, 40.0))) }
+
+test "faces that miss each other by rounding meet" {
+    for place in [Affine.turn_x(0.0), tilted()] {
+        for gap in [0.0f64, 2e-15, 1e-12, 1e-9, 1e-7, 9e-7, -2e-15, -1e-12, -1e-9, -9e-7] {
+            let m = near_miss(gap, place)?
+            for both in [union(m.base, m.post)?, union(m.post, m.base)?] {
+                assert both.shell_count() == 1 && both.euler() == 2 && near(both.volume(), 800.0, 1e-4) && sound(both)
+            }
+            assert (try intersect(m.base, m.post)).err() == .Some(ShapeError.Nothing)
+            let open = cut(m.base, m.tool)?
+            assert open.euler() == 0 && near(open.volume(), 760.0 - 16.0 * 7.6, 1e-4) && sound(open)
+        }
+    }
+}
+
+test "a gap wider than rounding stays, and can be asked for" {
+    for place in [Affine.turn_x(0.0), tilted()] {
+        for gap in [2e-6f64, 1e-5, 1e-4, 0.1] {
+            let m = near_miss(gap, place)?
+            assert union(m.base, m.post)?.shell_count() == 2
+            // the floor that the tool leaves. A floor thinner than a speck still separates two rooms
+            assert cut(m.base, m.tool)?.euler() == 2
+            let .Apart { gap: found } = fit(m.base, m.post) else { assert false; return }
+            assert near(found, gap, 1e-9)
+        }
+    }
+}
+
+/// Numbers from 0 to 1 that repeat for the same seed
+struct Draws { state: u64 }
+
+fn Draws.next(mut d: Draws) -> f64 {
+    d.state = d.state * 48271 % 2147483647
+    d.state.to_f64() / 2147483647.0
+}
+
+test "a stack becomes one body, whichever way its heights were added up" (seed: u64) {
+    let d = Draws { state: seed % 1_000_000 * 7919 + 17 }
+    for _ in 0..8 {
+        let place = if d.next() < 0.3 { Affine.turn_x(0.0) } else {
+            Affine.turn_x(d.next() * 360.0).then(Affine.turn_z(d.next() * 360.0)).then(Affine.shift(v3(d.next() * 200.0, 0.0, -d.next() * 90.0)))
+        }
+        // heights in tenths of a millimeter, so hardly any sum is exact
+        let tenths: Vec<u64> = [(d.next() * 60.0).to_u64() + 3 for _ in 0u64..6]
+        let start = -(d.next() * 300.0).to_u64().to_f64() / 10.0
+        let bottom = start
+        let below: u64 = 0
+        let stack: Option<Solid> = .None
+        let volume: f64 = 0.0
+        for i in 0..tenths.len() {
+            let height = tenths[i].to_f64() / 10.0
+            // the same height, added up part by part, from the sum of the tenths or by a third way
+            let at = match i % 3 { 0 => bottom, 1 => start + below.to_f64() / 10.0, _ => start + below.to_f64() * 0.1 }
+            let wide = 3.0 + (d.next() * 8.0).to_u64().to_f64()
+            let part = if d.next() < 0.5 { box(wide, wide + 1.0, height, .Corner(v3(-wide / 2.0, -wide / 3.0, at)))? }
+                else { cylinder(wide / 2.0, height, .{ tolerance: Tolerance.new(0.1, 20.0)? })?.moved(Affine.shift(v3(0.0, 0.0, at)))? }
+            volume += part.volume()
+            let part = part.moved(place)?
+            stack = .Some(if stack is .Some(s) { if d.next() < 0.5 { union(s, part)? } else { union(part, s)? } } else { part })
+            bottom += height
+            below += tenths[i]
+        }
+        let .Some(s) = stack else { assert false; return }
+        assert s.shell_count() == 1 && s.euler() == 2 && near(s.volume(), volume, 1e-6) && sound(s)
+        // a shaft from the bottom to the top, with its length from another sum
+        let shaft = box(1.0, 1.0, bottom - start, .Corner(v3(-0.5, -0.5, start)))?.moved(place)?
+        let bored = cut(s, shaft)?
+        assert bored.shell_count() == 1 && bored.euler() == 0 && near(bored.volume(), volume - (bottom - start), 1e-6) && sound(bored)
+    }
+}
+
+test "a rod that ends inside of a slab joins it where their upright edges are one line" {
+    // a rod along a diagonal, trimmed to the outline of the slab, reaches 1 mm into it
+    let block = box(12.0, 12.0, 18.0, .Corner(v3(0.0, 0.0, 1.0)))?
+    let slab = box(12.0, 12.0, 2.0)?
+    for (x, y) in [(-1.0f64, -1.0f64), (1.0f64, -1.0f64), (-1.0f64, 1.0f64), (1.0f64, 1.0f64)] {
+        let way = v3(6.0 * x, 6.0 * y, 8.0)
+        let rod = cylinder(1.2, 2.0 * way.len() + 2.0, .{ at: v3(6.0, 6.0, 10.0), axis: Direction.new(way)?, centered: true })?
+        let trimmed = intersect(rod, block)?
+        for both in [union(slab, trimmed)?, union(trimmed, slab)?] {
+            let shared = intersect(slab, trimmed)?.volume()
+            assert both.shell_count() == 1 && near(both.volume(), 288.0 + trimmed.volume() - shared, 1e-6) && sound(both)
+        }
+    }
+}

@@ -26,7 +26,7 @@ fn flat_pyramid(height: f64) -> Solid fails { ShapeError } {
 test "a shape too thin for 32 bits is refused instead of written with a fold" {
     assert flat_pyramid(1e-3)?.to_stl()?.len() == 84 + 50 * 4
     assert (try flat_pyramid(1.5e-5)?.to_stl()).err() == .Some(StlError.FoldedTriangles)
-    assert (try flat_pyramid(5e-6)).err() == .Some(ShapeError.Tangled)
+    assert (try flat_pyramid(5e-8)).err() == .Some(ShapeError.Tangled)
 }
 
 test "a part far away does not make a thin one count as folded" {

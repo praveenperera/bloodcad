@@ -113,8 +113,8 @@ fn combine(p: Solid, q: Solid, op: Operation) -> Solid fails { ShapeError } {
     let whole = a.join(b)
     let slack = 1e-9 * (whole.size().len() + whole.low.len() + whole.high.len())
     let k = Pairing.new(p, q, if op == .Union { 1.0 } else { -1.0 })
-    let tree_p = p.tree(slack)
-    let tree_q = q.tree(slack)
+    let tree_p = p.tree(slack + 4.0 * HAIR)
+    let tree_q = q.tree(slack + 4.0 * HAIR)
     let hits_p = k.hits(tree_q, .FirstCuts)
     let hits_q = k.hits(tree_p, .SecondCuts)
     // how often a point counts, from how often the other solid surrounds it
@@ -161,9 +161,27 @@ fn combine(p: Solid, q: Solid, op: Operation) -> Solid fails { ShapeError } {
         for i in p.face_count()..inputs.surfaces.len() { inputs.surfaces[i] = inputs.surfaces[i].flipped() }
     }
     let .Some(raw) = weave.finish(points, Faces { of, surfaces: inputs.surfaces.clone() }) else { fail .Nothing }
-    let .Some(clean) = raw.cleaned() else { fail .Nothing }
-    if clean.is_tangled() { fail .Tangled }
-    clean
+    raw.settled()?
+}
+
+/// The surface without specks, slivers and folds
+///
+/// A wall close to a speck in thickness can get holes when specks are merged away, and its sides then
+/// pass through each other. So a damaged result is cleaned again with a finer speck
+fn Solid.settled(raw: Solid) -> Solid fails { ShapeError } {
+    let fair: Option<Solid> = .None
+    for speck in [SPECK, SPECK / 10.0, FINEST] {
+        let .Some(clean) = raw.cleaned(speck) else {
+            if speck == SPECK { fail .Nothing }
+            break
+        }
+        let (crease, needle) = (0.5 * speck, 1.5 * speck)
+        if !clean.is_tangled(LEVEL / 10.0, crease, needle) { return clean }
+        if fair is .None && !clean.is_tangled(DEEP, crease, needle) { fair = .Some(clean) }
+    }
+    // a flaw too small to see is better than no result
+    let .Some(s) = fair else { fail .Tangled }
+    s
 }
 
 /// Turns the stops between pairs of faces into edges
@@ -312,3 +330,4 @@ fn follow_slivers(across: [Side], start: Side) -> u64 {
         }
     }
 }
+

@@ -4,16 +4,16 @@ namespace cad
 ///
 /// `face` holds the face number of each triangle. A border between two numbers keeps its corners, so
 /// flush faces stay apart
-struct Workshop { points: Vec<V3>, corners: Vec<u64>, pair: Vec<u64>, face: Vec<FaceNumber>, gone: Vec<bool> }
+struct Workshop { points: Vec<V3>, corners: Vec<u64>, pair: Vec<u64>, face: Vec<FaceNumber>, gone: Vec<bool>, speck: f64, level: f64 }
 
 /// Removes specks, flat slivers and points that lie inside a flat face or along a straight edge
 ///
 /// Gives nothing back when every surface is thinner than a speck. The surface moves by at most
 /// `SPECK` at specks and `LEVEL` elsewhere, per removed point
-fn Solid.cleaned(s: Solid) -> Option<Solid> {
+fn Solid.cleaned(s: Solid, speck: f64) -> Option<Solid> {
     let w = Workshop {
         points: s.points.clone(), corners: s.corners.clone(), pair: s.pair.clone(),
-        face: s.faces.of.clone(), gone: Vec.filled(s.triangle_count(), false),
+        face: s.faces.of.clone(), gone: Vec.filled(s.triangle_count(), false), speck, level: LEVEL.min(speck / 20.0),
     }
     w.tidy()
     // filling a face again can uncover new specks, and removing those another fold
@@ -42,7 +42,7 @@ fn Workshop.repair(mut w: Workshop) -> bool {
     let changed = false
     for h in 0..w.corners.len() {
         if w.gone[h / 3] { continue }
-        let done = if w.edge(h).len() <= SPECK { w.merge(h, true) }
+        let done = if w.edge(h).len() <= w.speck { w.merge(h, true) }
             else if w.is_sliver(h) { w.turn(h) || w.pinch(h) }
             else { w.unfold(h) || w.merge(h, false) }
         if done { changed = true }
@@ -66,7 +66,7 @@ fn Workshop.is_sliver(w: Workshop, h: u64) -> bool {
     let base = w.edge(h)
     let n = base.len()
     if w.edge(after(h)).len() > n || w.edge(before(h)).len() > n { return false }
-    base.cross(w.edge(after(h))).len() / n <= SPECK
+    base.cross(w.edge(after(h))).len() / n <= w.speck
 }
 
 /// Sides that leave the start of `h`, in order around the point
@@ -89,6 +89,11 @@ fn Workshop.link(mut w: Workshop, a: u64, b: u64) {
 /// Moves the start of side `h` onto its end, if the surface keeps its shape and stays closed
 fn Workshop.merge(mut w: Workshop, h: u64, speck: bool) -> bool {
     let g = w.pair[h]
+    if g / 3 == h / 3 {
+        // a triangle folded onto itself. Its third side starts and ends in one point, and only taking
+        // that one away closes the surface behind it
+        return speck && w.merge(if after(h) == g { before(h) } else { after(h) }, true)
+    }
     let goal = w.at(after(h))
     let fan = w.fan(h)
     let flips = false
@@ -99,20 +104,20 @@ fn Workshop.merge(mut w: Workshop, h: u64, speck: bool) -> bool {
         let b = w.at(after(k))
         let c = w.at(before(k))
         let (height, normal) = height_and_normal(here, b, c)
-        let thin = height <= SPECK
-        if !speck && !thin && normal.dot(goal.minus(here)).abs() > LEVEL { return false }
+        let thin = height <= w.speck
+        if !speck && !thin && normal.dot(goal.minus(here)).abs() > w.level { return false }
         area += b.minus(here).cross(c.minus(here)).len()
         if k / 3 == h / 3 || k / 3 == g / 3 { continue }
         // a sliver has no direction to compare with. It may only follow a move too small to see
         if thin { if speck { continue } else { return false } }
         let (new_height, new_normal) = height_and_normal(goal, b, c)
-        if new_height <= SPECK { return false }
+        if new_height <= w.speck { return false }
         if new_normal.dot(normal) <= 0.0 { flips = true }
         new_area += b.minus(goal).cross(c.minus(goal)).len()
     }
     // the point stays in the planes of its triangles, so turning one over folds the face, unless
     // the face was folded before. Folds add area, so less area means fewer folds
-    if flips && (speck || new_area >= area * (1.0 - 1e-9)) { return false }
+    if flips { return false }
     if !speck {
         // the two ends may share only the tips of the two triangles that go away, or the surface
         // would pinch. A tip with three neighbors would be left with two
@@ -148,7 +153,7 @@ fn Workshop.merge(mut w: Workshop, h: u64, speck: bool) -> bool {
         if around.len() == 0 { around = w.fan(from) }
         if w.corners[from] == end && !around.contains(from) { w.renumber(from) }
     }
-    if speck { for k in live { w.untangle(k, SPECK) } }
+    if speck { for k in live { w.untangle(k, w.speck) } }
     true
 }
 
@@ -162,7 +167,7 @@ fn Workshop.keeps_borders(w: Workshop, h: u64, fan: [u64]) -> bool {
     if borders.len() != 2 || !borders.contains(h) { return false }
     let far = w.at(after(if borders[0] == h { borders[1] } else { borders[0] }))
     let along = w.at(after(h)).minus(far)
-    w.at(h).minus(far).cross(along).len() <= LEVEL * along.len()
+    w.at(h).minus(far).cross(along).len() <= w.level * along.len()
 }
 
 /// Separates sheets that share an edge up to `longest` at either end of side `h`, and removes pairs
@@ -188,7 +193,9 @@ fn Workshop.untangle(mut w: Workshop, h: u64, longest: f64) -> bool {
         let fan = w.fan(start)
         let twin: Option<(u64, u64)> = .None
         for i in 0..fan.len() {
-            if w.edge(fan[i]).len() > longest { continue }
+            // merging can leave an edge that starts and ends in this point. Both its sides are in the
+            // fan, so it is no pair of twins, and it goes away as a speck
+            if w.edge(fan[i]).len() > longest || w.corners[after(fan[i])] == w.corners[fan[i]] { continue }
             for j in (i + 1)..fan.len() {
                 if w.corners[after(fan[i])] == w.corners[after(fan[j])] { twin = .Some((fan[i], fan[j])) }
             }
@@ -222,7 +229,7 @@ fn Workshop.turn(mut w: Workshop, h: u64) -> bool {
     let d = w.at(before(g))
     let (height, normal) = height_and_normal(b, a, d)
     // two slivers side by side have no direction to keep, only a shorter edge to gain
-    if height <= SPECK { return d.minus(c).len() < 0.9 * b.minus(a).len() && w.swap_edge(h, w.face[g / 3]) }
+    if height <= w.speck { return d.minus(c).len() < 0.9 * b.minus(a).len() && w.swap_edge(h, w.face[g / 3], w.face[g / 3]) }
     // slivers could also chase each other around a point. That cannot happen while the two angles
     // across the edge add up to more than a half turn, as in a Delaunay flip
     let across = a.minus(c).cross(b.minus(c)).len() * a.minus(d).dot(b.minus(d))
@@ -230,7 +237,7 @@ fn Workshop.turn(mut w: Workshop, h: u64) -> bool {
     if across >= 0.0 { return false }
     if height_and_normal(a, d, c).1.dot(normal) <= 0.0 || height_and_normal(d, b, c).1.dot(normal) <= 0.0 { return false }
     // the sliver covers next to nothing, so its place goes to the neighbor
-    w.swap_edge(h, w.face[g / 3])
+    w.swap_edge(h, w.face[g / 3], w.face[g / 3])
 }
 
 /// Closes the short side of a sliver whose tip lies beside one end of the long side `h`
@@ -238,7 +245,7 @@ fn Workshop.turn(mut w: Workshop, h: u64) -> bool {
 /// Turning the long side would only make another sliver there
 fn Workshop.pinch(mut w: Workshop, h: u64) -> bool {
     let short = if w.edge(after(h)).len() < w.edge(before(h)).len() { after(h) } else { before(h) }
-    if w.edge(short).len() > 2.0 * SPECK { return false }
+    if w.edge(short).len() > 2.0 * w.speck { return false }
     w.merge(short, true) || w.merge(w.pair[short], true)
 }
 
@@ -255,15 +262,19 @@ fn Workshop.unfold(mut w: Workshop, h: u64) -> bool {
     let n = b.minus(a).cross(c.minus(a))
     let m = a.minus(b).cross(d.minus(b))
     if n.dot(m) >= 0.0 { return false }
-    if d.minus(a).dot(n).abs() > LEVEL * n.len() || c.minus(a).dot(m).abs() > LEVEL * m.len() { return false }
-    let swapped = d.minus(a).cross(c.minus(a)).len() + b.minus(d).cross(c.minus(d)).len()
-    if swapped >= (n.len() + m.len()) * (1.0 - 1e-9) { return false }
-    // the smaller triangle only takes away again what the larger one covers too much
-    w.swap_edge(h, w.face[if n.len() >= m.len() { h / 3 } else { g / 3 }])
+    if d.minus(a).dot(n).abs() > w.level * n.len() || c.minus(a).dot(m).abs() > w.level * m.len() { return false }
+    let first = d.minus(a).cross(c.minus(a))
+    let second = b.minus(d).cross(c.minus(d))
+    if first.len() + second.len() >= (n.len() + m.len()) * (1.0 - 1e-9) { return false }
+    // the two layers cancel, and what is left faces the way of the layer it belongs to
+    let named = [w.face[if up.dot(n) > 0.0 { h / 3 } else { g / 3 }] for up in [first, second]]
+    w.swap_edge(h, named[0], named[1])
 }
 
-/// Runs the edge at side `h` between the other two corners of its triangles, which then belong to `face`
-fn Workshop.swap_edge(mut w: Workshop, h: u64, face: FaceNumber) -> bool {
+/// Runs the edge at side `h` between the other two corners of its triangles
+///
+/// The triangle at the start of the old edge then belongs to `first`, the one at its end to `second`
+fn Workshop.swap_edge(mut w: Workshop, h: u64, first: FaceNumber, second: FaceNumber) -> bool {
     let g = w.pair[h]
     let tip = w.corners[before(h)]
     let far = w.corners[before(g)]
@@ -280,8 +291,8 @@ fn Workshop.swap_edge(mut w: Workshop, h: u64, face: FaceNumber) -> bool {
     w.link(h, ad)
     w.link(g, bc)
     w.link(h1, g1)
-    w.face[h / 3] = face
-    w.face[g / 3] = face
+    w.face[h / 3] = first
+    w.face[g / 3] = second
     true
 }
 
@@ -298,13 +309,13 @@ fn Workshop.finish(w: Workshop, surfaces: [Surface]) -> Option<Solid> {
         volume[shell[t]] += s.corner(3 * t).minus(o).dot(n) / 6.0
         area[shell[t]] += n.len() / 2.0
         // a needle has next to no area, but is no thicker than a speck either
-        for h in (3 * t)..(3 * t + 3) { area[shell[t]] += SPECK * s.corner(h).minus(s.corner(after(h))).len() }
+        for h in (3 * t)..(3 * t + 3) { area[shell[t]] += w.speck * s.corner(h).minus(s.corner(after(h))).len() }
     }
-    let thin = [volume[i].abs() <= SPECK * area[i] for i in 0..count]
+    let thin = [volume[i].abs() <= w.speck * area[i] for i in 0..count]
     if !thin.contains(true) { return .Some(s) }
     let rest = Workshop {
         points: s.points.clone(), corners: s.corners.clone(), pair: s.pair.clone(),
-        face: s.faces.of.clone(), gone: [thin[i] for i in shell],
+        face: s.faces.of.clone(), gone: [thin[i] for i in shell], speck: w.speck, level: w.level,
     }
     let kept = rest.packed(surfaces)
     if kept.corners.len() == 0 { .None } else { .Some(kept) }

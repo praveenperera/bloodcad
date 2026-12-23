@@ -37,7 +37,7 @@ fn Workshop.is_fold(w: Workshop, h: u64) -> bool {
     let a = w.at(h)
     let tip = w.at(before(w.pair[h])).minus(a)
     let own = w.at(before(h)).minus(a)
-    tip.dot(n).abs() <= SPECK * n.len() || own.dot(m).abs() <= SPECK * m.len()
+    tip.dot(n).abs() <= w.speck * n.len() || own.dot(m).abs() <= w.speck * m.len()
 }
 
 /// All triangles around `seed` that lie in its plane, marked with `number`
@@ -53,7 +53,7 @@ fn Workshop.spread(w: Workshop, seed: u64, normal: V3, mut patch: Vec<u64>, numb
             let other = w.pair[h] / 3
             if patch[other] == number { continue }
             let flat = true
-            for k in (3 * other)..(3 * other + 3) { if (w.at(k).dot(normal) - height).abs() > SPECK { flat = false } }
+            for k in (3 * other)..(3 * other + 3) { if (w.at(k).dot(normal) - height).abs() > w.speck { flat = false } }
             if flat {
                 patch[other] = number
                 members.push(other)
@@ -76,7 +76,7 @@ fn Workshop.area_vector(w: Workshop, t: u64) -> V3 {
 /// Corners and crossings closer than a speck count as one place. `spot` holds the place of each corner
 struct Outline { at: Vec<V2>, follower: Vec<u64>, spot: Vec<u64>, notches: Vec<Notch>, spots: u64 }
 
-fn Outline.new(move at: Vec<V2>, move follower: Vec<u64>) -> Outline {
+fn Outline.new(move at: Vec<V2>, move follower: Vec<u64>, speck: f64) -> Outline {
     let spot = Vec.from_fn<u64>(at.len()) { i => i }
     let leader: Vec<u64> = Vec.filled(at.len(), 0u64)
     for i in 0..at.len() { leader[follower[i]] = i }
@@ -84,7 +84,7 @@ fn Outline.new(move at: Vec<V2>, move follower: Vec<u64>) -> Outline {
         for j in 0..i {
             // a side must not shrink to a point, that would leave a hole in the mesh
             if spot[follower[i]] == spot[j] || spot[leader[i]] == spot[j] { continue }
-            if at[j].minus(at[i]).len() <= SPECK {
+            if at[j].minus(at[i]).len() <= speck {
                 spot[i] = spot[j]
                 break
             }
@@ -101,7 +101,7 @@ fn Outline.new(move at: Vec<V2>, move follower: Vec<u64>) -> Outline {
             let p = o.at[k].minus(a)
             // not a number on a side without length, so the test below asks for what has to be true
             let along = p.dot(d) / d.dot(d)
-            if !(along > 0.0 && along < 1.0) || d.cross(p).abs() > SPECK * d.len() || places.contains(o.spot[k]) { continue }
+            if !(along > 0.0 && along < 1.0) || d.cross(p).abs() > speck * d.len() || places.contains(o.spot[k]) { continue }
             places.push(o.spot[k])
             o.notches.push(Notch { side: i, along, spot: o.spot[k] })
         }
@@ -156,7 +156,7 @@ fn Workshop.refill(mut w: Workshop, members: [u64], patch: [u64], number: u64, n
     }
     // a side that starts and ends in one point has no triangle to go on
     for i in 0..follower.len() { if follower[i] == i { return false } }
-    let outline = Outline.new([drop_axis(w.at(h), normal) for h in sides], follower)
+    let outline = Outline.new([drop_axis(w.at(h), normal) for h in sides], follower, w.speck)
 
     // every piece of a side becomes a node, in order along the outline
     let point_count = w.points.len()
@@ -223,7 +223,7 @@ fn Workshop.refill(mut w: Workshop, members: [u64], patch: [u64], number: u64, n
             let a = w.points[weave.corners[3 * t]]
             let n = w.points[weave.corners[3 * t + 1]].minus(a).cross(w.points[weave.corners[3 * t + 2]].minus(a))
             after_area += n.len()
-            if (n.dot(normal) > 0.0) != side && n.len() > SPECK * SPECK { turned = true }
+            if (n.dot(normal) > 0.0) != side && n.len() > w.speck * w.speck { turned = true }
         }
         from = weave.corners.len() / 3
     }
@@ -298,30 +298,33 @@ fn Workshop.numbers_of(w: Workshop, members: [u64], first: u64, normal: V3) -> V
     for t in first..count {
         let at = w.flat_corners(t, normal)
         let middle = at[0].plus(at[1]).plus(at[2]).times(1.0 / 3.0)
-        // folded pieces cover a place several times, once forward for every time back
-        let layers: Vec<(FaceNumber, i64)> = []
+        // folded pieces cover a place several times, once forward for every time back. Slivers of a
+        // neighbor can lie in the plane too, so of two faces the one with the larger triangle counts
+        let layers: Vec<(FaceNumber, i64, f64)> = []
         let nearest: (f64, FaceNumber) = (std.f64.INFINITY, w.face[largest])
         for i in 0..members.len() {
             let number = w.face[members[i]]
             let gap = triangle_gap(middle, flat[i])
             if gap < nearest.0 { nearest = (gap, number) }
             if gap > 0.0 { continue }
+            let area = triangle_turn(flat[i]).abs()
             let step: i64 = if (triangle_turn(flat[i]) > 0.0) == (triangle_turn(at) > 0.0) { 1 } else { -1 }
             let known = false
             for l in 0..layers.len() {
                 if layers[l].0 == number {
                     layers[l].1 += step
+                    layers[l].2 = layers[l].2.max(area)
                     known = true
                 }
             }
-            if !known { layers.push((number, step)) }
+            if !known { layers.push((number, step, area)) }
         }
         // a middle that nothing covers lies on a border, and the closest face will do
         let best = nearest.1
-        let most: i64 = 0
+        let most: f64 = 0.0
         for l in layers {
-            if l.1 > most {
-                most = l.1
+            if l.1 > 0 && l.2 > most {
+                most = l.2
                 best = l.0
             }
         }

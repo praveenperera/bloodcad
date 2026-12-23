@@ -86,8 +86,10 @@ Lengths are in millimeters and angles in degrees. The constants are in
 | --- | --- | --- |
 | `REACH` | 1e6 | The farthest a coordinate may be from zero |
 | `SPECK` | 2e-5 | Edges and triangle heights below this disappear in Booleans |
+| `FINEST` | 2e-7 | The finest speck a Boolean falls back to when cleaning damages a thin wall |
 | `LEVEL` | 1e-6 | How far a point may leave a flat face when it is merged away |
 | `JOIN` | 1e-9 | Points of a sketch closer than this are one point |
+| `HAIR` | 1e-9 | How far a Boolean moves the first solid while it asks what lies where |
 | `MOST_POINTS` | 10,000 | Points around one profile |
 | `MOST_TRIANGLES` | 4,000,000 | Triangles of one sweep |
 
