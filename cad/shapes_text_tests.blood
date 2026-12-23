@@ -43,8 +43,8 @@ fn plate_features_missing(seed: u64, decimals: u64) -> (u64, u64) fails { ShapeE
 test "random plates show in files with four decimals" { for seed in 0..6u64 { assert plate_features_missing(seed, 4)? == (0, 0) } }
 
 test "random plates show in files with three decimals" {
-    for seed in [1u64, 3, 5, 9, 10, 11] { assert plate_features_missing(seed, 3)? == (0, 0) }
+    for seed in [0u64, 1, 3, 5, 9, 10, 11] { assert plate_features_missing(seed, 3)? == (0, 0) }
     // here rounding folds slivers over their neighbors, and such a file is no solid
-    let folded = try { plate_features_missing(0, 3)?; false } catch { ShapeError.Tangled => true, _ => ? }
+    let folded = try { plate_features_missing(2, 3)?; false } catch { ShapeError.Tangled => true, _ => ? }
     assert folded
 }
