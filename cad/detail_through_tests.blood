@@ -75,6 +75,16 @@ test "a hole that runs off the face or around the part is refused with the place
     assert turns == "OverlapsItself" && far.x < -14.9
 }
 
+test "a hole goes through a sheet of any thickness" {
+    for thick in [0.001f64, 0.01, 0.2] {
+        let sheet = box(10.0, 10.0, thick)?
+        let on = sheet.skin_at(v3(5.0, 5.0, thick), Y_AXIS)?
+        let s = sheet.pierced([detail_block(2.0, 2.0)?], on)?
+        assert near(s.volume(), 96.0 * thick, 1e-9) && s.euler() == 0 && sound(s)
+        assert pierce_error(sheet, on, detail_block(2.0, 11.0)?)?.0 == "OffFace"
+    }
+}
+
 test "a square hole inside of a tube does not hide how thick the wall is in its middle" {
     // the flat inner face is 5 mm from the axis in its middle, and farther at its ends
     let part = cut(cylinder(10.0, 20.0)?, box(10.0, 10.0, 30.0, .Center(v3(0.0, 0.0, 10.0)))?)?

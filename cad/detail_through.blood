@@ -19,8 +19,10 @@ const BEHIND_WALL: f64 = 1.0
 pub fn Solid.pierced(s: Solid, drawing: [Profile], on: Skin, tolerance: Tolerance = Tolerance.standard()) -> Solid
 fails { DetailError, ShapeError } {
     let crest = on.sag + tolerance.chord + DETAIL_REACH
-    // a shallow cut tells whether the whole drawing lies on the face
-    let foot = on.tool(drawing, -crest, crest, tolerance)?
+    // a shallow cut tells whether the whole drawing lies on the face. A flat face has no facets to get below, so
+    // the cut stays above the other side of a sheet of any thickness
+    let shallow = if on.base is .Unrolls(.Flat { .. }) { 10.0 * SPECK } else { crest }
+    let foot = on.tool(drawing, -shallow, crest, tolerance)?
     let _ = foot.engrave(s)?
     on.check_way(s, foot)?
     let parts: Vec<Solid> = []
