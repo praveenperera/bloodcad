@@ -136,14 +136,15 @@ export class Tree {
 
   /**
    * Where a line enters (+1) and leaves (-1) the surface, or nothing if it runs through an edge.
-   * `facing` is the cosine between the line and the way the surface faces
+   * `facing` is the cosine between the line and the way the surface faces. `reach` asks for the part of the
+   * line from its start to there, and no `reach` for the whole line
    */
-  private crossings(from: Vec, way: Vec): { at: number; turn: number; facing: number }[] | undefined {
+  private crossings(from: Vec, way: Vec, reach?: number): { at: number; turn: number; facing: number }[] | undefined {
     const hits: { at: number; turn: number; facing: number }[] = [];
     const stack = [0], { boxes, nodes, order, triangles } = this;
     while (stack.length) {
       const n = stack.pop()!;
-      let near = -Infinity, far = Infinity;
+      let near = reach === undefined ? -Infinity : 0, far = reach ?? Infinity;
       for (let k = 0; k < 3; k++) {
         const low = boxes[n * 6 + k] - 1e-7, high = boxes[n * 6 + 3 + k] + 1e-7;
         if (Math.abs(way[k]) < 1e-14) { if (from[k] < low || from[k] > high) far = -Infinity; continue; }
@@ -163,31 +164,33 @@ export class Tree {
         const sum = u + v + w;
         if (sum === 0) continue;
         if (Math.min(Math.abs(u), Math.abs(v), Math.abs(w)) < 1e-9 * Math.abs(sum)) return undefined;
-        const normal = cross(sub(b, a), sub(c, a));
-        hits.push({ at: dot(normal, a) / dot(normal, way), turn: sum > 0 ? 1 : -1, facing: dot(normal, way) / length(normal) });
+        const normal = cross(sub(b, a), sub(c, a)), at = dot(normal, a) / dot(normal, way);
+        if (reach !== undefined && (at < 0 || at > reach)) continue;
+        hits.push({ at, turn: sum > 0 ? 1 : -1, facing: dot(normal, way) / length(normal) });
       }
     }
     return hits.sort((a, b) => a.at - b.at || b.turn - a.turn);
   }
 
   /**
-   * The material straight below a place on the surface, up to `most`. Nothing if it ends at a surface that
-   * faces another way, since that is an edge and not the other side of a wall
+   * The material straight below a place on the surface, up to `most`. Nothing if the far side leans by more
+   * than `lean` degrees, since that is an edge and not the other side of a wall
    */
-  wall(point: Vec, out: Vec, most: number): number | undefined {
+  wall(point: Vec, out: Vec, most: number, lean: number): number | undefined {
+    const straight = Math.cos((lean * Math.PI) / 180);
     const way = scale(out, -1), side = unit(cross(way, Math.abs(way[0]) < 0.6 ? [1, 0, 0] : [0, 1, 0])), other = cross(way, side);
     // the line starts just outside, so that a wall thinner than any step inward is still met
     const lead = 1e-3;
     for (let attempt = 0; attempt < 24; attempt++) {
       const step = 2.1e-4 * attempt, angle = 2.399963 * attempt;
-      const hits = this.crossings(add(add(point, scale(out, lead)), add(scale(side, step * Math.cos(angle)), scale(other, step * Math.sin(angle)))), way);
-      if (!hits || hits.reduce((sum, hit) => sum + hit.turn, 0) !== 0) continue;
+      const hits = this.crossings(add(add(point, scale(out, lead)), add(scale(side, step * Math.cos(angle)), scale(other, step * Math.sin(angle)))), way, most + lead);
+      if (!hits) continue;
       let depth = 0;
       for (const hit of hits) {
-        if (hit.at < 0) { depth += hit.turn; continue; }
-        if (hit.at > most + lead) break;
+        // beside an inner corner the start lies in the material next to it, which is left before the surface itself
+        if (hit.turn < 0 && depth === 0) continue;
         depth += hit.turn;
-        if (hit.turn < 0 && depth === 0) return hit.facing > Math.SQRT1_2 ? hit.at - lead : undefined;
+        if (depth === 0) return hit.facing > straight ? hit.at - lead : undefined;
       }
       return undefined;
     }
@@ -430,13 +433,32 @@ export function thinShare(solid: Solid, limit: number, count: number): number {
   return thin / asked;
 }
 
-/** The thinnest wall below `count` places on the surface, or `most`. Only places between `low` and `high` count */
-export function thinnestWall(solid: Solid, most: number, count: number, low: Vec, high: Vec): number {
-  let least = most;
-  for (const { point, out } of surfacePoints(solid.triangles, count)) {
-    if (point.some((x, k) => x < low[k] || x > high[k])) continue;
-    least = Math.min(least, solid.tree.wall(point, out, most) ?? most);
+/** The middle of each triangle and, if it is large, a place near each of its corners. Each with the way out */
+function* facePoints(t: Triangles): Generator<{ point: Vec; out: Vec }> {
+  for (let i = 0; i < t.length / 9; i++) {
+    const p = [corner(t, i, 0), corner(t, i, 1), corner(t, i, 2)], normal = facing(t, i);
+    const longest = Math.max(...p.map((q, j) => length(sub(p[(j + 1) % 3], q))));
+    if (length(normal) < SLIVER * longest) continue;
+    const out = unit(normal), middle = scale(add(p[0], add(p[1], p[2])), 1 / 3);
+    yield { point: middle, out };
+    // the corners of a small triangle are so close to its middle that they tell nothing new
+    if (longest > 1) for (const q of p) yield { point: add(q, scale(sub(middle, q), 0.1)), out };
   }
+}
+
+/**
+ * The thinnest wall, or `most`. It looks below `count` places spread over the surface and below every triangle,
+ * since a small dent is easily missed by the first. Only places between `low` and `high` count, and only walls
+ * with sides that lean by at most `lean` degrees
+ */
+export function thinnestWall(solid: Solid, most: number, count: number, low: Vec, high: Vec, lean = 45): number {
+  let least = most;
+  const look = ({ point, out }: { point: Vec; out: Vec }) => {
+    if (point.some((x, k) => x < low[k] || x > high[k])) return;
+    least = Math.min(least, solid.tree.wall(point, out, most, lean) ?? most);
+  };
+  for (const place of surfacePoints(solid.triangles, count)) look(place);
+  for (const place of facePoints(solid.triangles)) look(place);
   return least;
 }
 
