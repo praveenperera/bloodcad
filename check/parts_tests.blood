@@ -376,6 +376,34 @@ test "far from the origin, a wall without thickness is judged as at the origin" 
     }
 }
 
+test "narrow walls without thickness count together only where they meet" {
+    provide { std.tasks.Tasks.Deterministic } {
+        // three strips of 0.008 mm in the ceiling of a cavity, one beside the other or 0.0005 mm apart
+        for (gap, sound) in [(0.0f64, false), (0.0005, true), (1.0, true)] {
+            let all = block_at([10.0, 10.0, 10.0], 0.0, 0.0, 0.0)
+            for p in block_at([8.0, 8.0, 4.0], 1.0, 1.0, 1.0, true) { all.push(p) }
+            for i in 0..3u64 { for p in block_at([0.008, 6.0, 3.0], 4.0 + i.to_f64() * (0.008 + gap), 2.0, 5.0, true) { all.push(p) } }
+            assert (Mesh.parse(cube_file(all))?.report().skins == 0) == sound
+        }
+    }
+}
+
+test "a thin wall that no axis is square to is measured straight across" {
+    provide { std.tasks.Tasks.Deterministic } {
+        // far out, where files round to 0.004 mm, a wall of 0, 0.0055 and 0.011 mm
+        for (step, sound) in [(0.0f64, false), (1.0 / 256.0, true), (1.0 / 128.0, true)] {
+            let all: Vec<Point> = []
+            for (size, from, turned, back) in [([10.0f64, 10.0, 10.0], 0.0f64, false, 0.0f64), ([5.0, 5.0, 7.5], 2.5, true, step)] {
+                for p in block_at(size, from, from, from, turned) {
+                    all.push(Point { x: 32768.0 + 0.8 * p.x + 0.6 * p.z - back, y: 32768.0 + p.y, z: 32768.0 - 0.6 * p.x + 0.8 * p.z - back })
+                }
+            }
+            let r = Mesh.parse(cube_file(all))?.report()
+            assert r.bad_edges == 0 && r.crossing == 0 && r.parts == 2 && (r.skins == 0) == sound
+        }
+    }
+}
+
 test "the first faults of a mesh with many triangles are named at once" {
     let all = block_at([10.0, 10.0, 10.0], 0.0, 0.0, 0.0)
     for p in block_at([6.0, 6.0, 8.0], 2.0, 2.0, 2.0, true) { all.push(p) }
