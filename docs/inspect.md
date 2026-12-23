@@ -11,24 +11,24 @@ let opened = part.choose_faces(top.triangles())?
 
 ## Where faces come from
 
-A part that was built with this package knows the surface behind each triangle. Triangles that
-touch and lie on one and the same surface are one face, with the exact axis and radius. How fine
-the facets are makes no difference, and a polygon with 40 sides has 40 flat faces, as it was drawn.
+A part built with this package knows the surface behind each triangle. Touching triangles
+that lie on the same surface form one face, with the exact axis and radius. Facet
+density makes no difference, and a 40-sided polygon has 40 flat faces, just as it was drawn.
 
-A file has triangles only. The same goes for `hull`, `roof`, threads, fields and sweeps along a
-path. There the faces are fitted to the triangles:
+An imported file contains triangles only. The same applies to `hull`, `roof`, threads, fields, and sweeps along a
+path. In those cases, faces are fitted to the triangles:
 
-1. Neighboring triangles in one plane, to within 0.0001 mm, are one flat patch.
-   That is wide enough for the rounding of an STL file.
-2. Patches that meet at a turn of up to 15 degrees and have a similar breadth are
-   facets of one round face. For a coarser file, take a wider angle:
+1. Neighboring triangles in one plane within 0.0001 mm merge into one flat patch,
+   wide enough to absorb STL rounding.
+2. Patches that meet at an angle up to 15 degrees and have similar widths merge into
+   facets of one curved face. For a coarser mesh, pass a wider angle:
    `part.with_faces_by_angle(20.0)?.topology()`.
-3. Four or more facets that fit a cylinder or a cone get that surface, with axis and
-   radius. Eight or more can be a sphere, or `Free` if they fit nothing simple,
-   such as a ring. Fewer facets stay flat faces, so a hexagon is a hexagon.
-4. A flat face that runs smoothly into a rounded edge stays a face of its own.
+3. Four or more facets fitting a cylinder or cone receive that surface, with axis and
+   radius. Eight or more can fit a sphere, or become `Free` if they match no simple primitive
+   (such as a torus). Fewer facets remain flat faces, so a hexagon stays a hexagon.
+4. A flat face that meets a rounded edge tangentially stays its own face.
 
-`face.is_exact()` tells which of both it is. A cut or a union keeps it for each face, so a hole drilled into an
+`face.is_exact()` tells whether a face is exact or fitted. Booleans preserve this per face, so a hole drilled into an
 imported part is exact.
 
 The border between two faces is one edge up to the next corner. A corner is where three
@@ -153,26 +153,26 @@ For a single answer, `cad.interference(base, lid)? is .Touching { .. }` is enoug
 
 ## Before a print
 
-`Solid.print_problems(rules)` lists what is wrong for a printer: too large for the
-bed, not on the bed, a small first layer, steep overhangs, thin walls, narrow gaps,
-more or fewer bodies than the `bodies` of the rules, which is 1 unless you say so, and a
-surface that passes through itself. Each check has a function of its own too:
+`Solid.print_problems(rules)` lists printability issues: oversized for the
+bed, not resting on the bed, small first layer, steep overhangs, thin walls, narrow gaps,
+a body count different from `rules.bodies` (1 by default), and a
+self-intersecting surface. Each check also has its own method:
 
-- `thinnest_wall` and `narrowest_gap` give an `Option` of a `Span`, with its `size` in mm and the points
-  `from` and `to` at its ends. They measure from every point of every face straight
-  across to a face that is parallel to within 30 degrees. The answer is exact for the
-  triangles, not sampled. A knife edge sharper than 30 degrees has a thickness of 0.
-  `thinnest` gives the edge and the thinnest wall between other faces apart.
-  Where the way leads out through a steeper face, nothing is measured. Between two edges it is not either, so
-  `closest_points` of two passages can be [a little less](recipes.md#measure-a-part)
+- `thinnest_wall` and `narrowest_gap` return an `Option<Span>` with `size` in mm and endpoints
+  `from` and `to`. They measure straight across from every point of every face
+  to an opposing face within 30 degrees of parallel, computed exactly from the
+  triangles rather than sampled. A knife edge sharper than 30 degrees has thickness 0.
+  `thinnest` separates sharp edges from the thinnest wall between other faces.
+  Nothing is measured where the ray exits through a steeper face, or directly between two edges, so
+  `closest_points` between two passages can be [slightly less](recipes.md#measure-a-part)
 - `bed_fit`, `bed_contact`, `first_layer_area`, `section_area`, `overhang`,
   `overhang_places`, `support_volume`, `air_starts`, `bodies`, `self_crossing`
 
-`self_crossing` finds everything that Booleans and `Mesh.to_solid` refuse with
-`Tangled`. It also finds surfaces that cross only along edges, such as two boxes with
-parallel sides whose triangles were put into one mesh.
+`self_crossing` catches everything Booleans and `Mesh.to_solid` refuse with
+`Tangled`, and also catches surfaces that intersect only along edges, such as two boxes with
+parallel sides merged into one mesh.
 
-A part of 127,000 triangles takes about half a second per check, and 1.1 for
+A 127,000-triangle part takes about half a second per check, and 1.1 seconds for
 `print_problems`.
 
 ## Which way up to print
@@ -219,96 +219,95 @@ good as the best of those left:
 7. `MostContact`, within 10%
 8. `Lowest`
 
-`goals` puts what matters most to you first among steps 4 to 8. When nothing passes step 2
-or 3, those stay that come closest, and `why` says so. When several are left, the present
-way wins. If it is not among them, steps 4 to 8 decide once more, with 1% of the room for
-what is about as good.
+`goals` prioritizes what matters most among steps 4 to 8. When nothing passes step 2
+or 3, the closest candidates remain and `why` says so. When several remain tied, the current
+orientation wins; if it is not among them, steps 4 to 8 run again using 1% of each original tie margin.
 
-`ways.clearly_better()` gives the best way only when turning the part is worth it: the present
-way does not fit, stand or hold on, or at least half of the support goes, and that is 10% of
-the volume of the part or more, or nothing starts in the air any more. It also gives the present way when
-the part fits only after a turn on the bed. `ways.clear_gain()` names the reason. The
-[kit](models.md#checks) shows both as a tip.
+`ways.clearly_better()` returns the top orientation only when reorienting is worthwhile: the current
+orientation fails to fit, stand, or keep enough contact; or the new one removes at least half the support
+saving at least 10% of the part's volume; or it eliminates all mid-air starts. It also returns the current
+orientation when the part only fits after rotating on the bed. `ways.clear_gain()` gives the reason.
+[`kit`](models.md#checks) shows both as a tip.
 
-`ways.with_contact({ way => … })` chooses once more by your own measure of the contact, such as
-that of a narrower first layer. Give `None` for a way that cannot be printed,
-but not for the present one.
+`ways.with_contact({ way => … })` re-ranks using your own contact-area function, such as
+after narrowing the first layer. Return `None` for an unprintable orientation,
+but not for the current one.
 
 What the choice does not know:
 
-- **Strength.** The angle to a load is geometry, not a number for how much a part holds.
-  Name the stress inside the part: the load on a shelf bends its bracket along both legs,
-  so name both
-- **Bridges.** A level face between two walls often prints without support, and counts as
-  overhang here. `support` is the room below, and a slicer fills only part of it
-- **Looks.** Layer lines, support marks and the bed side are not compared
-- **Bodies above the bed.** They rest on support, and only `overhang` and `support` tell of them
-- Other tilts. A part that prints best at 30 degrees on no face at all is not found
+- **Strength.** Load angle is purely geometric, not a strength calculation.
+  Specify the internal stress directions: a shelf load bends its bracket along both legs,
+  so list both
+- **Bridges.** A horizontal face between two walls often prints without support, yet counts as an
+  overhang here. `support` measures the full volume below, while a slicer fills only part of it
+- **Appearance.** Layer lines, support marks, and bed-side surface finish are not compared
+- **Bodies above the bed.** They rest on support, reflected only in `overhang` and `support`
+- **Arbitrary tilts.** An orientation that prints best tilted at 30 degrees off any flat face is not explored
 
-Nothing was printed to test the order. The numbers agree with a separate computation on
-30,000 random parts, half of them rounded as in a file, and `support` on 22,000 of them. A
-part of 370,000 triangles takes about 5 seconds, and a rough scan of 400,000 about 15.
+Nothing has been printed to test this ranking. Its metrics agree with an independent implementation across
+30,000 random parts (half rounded as in an STL file), and `support` agrees on 22,000 of them. A
+370,000-triangle part takes about 5 seconds, and a rough 400,000-triangle scan takes about 15.
 
 ## What starts in the air
 
-An edge or a point that starts in the air is no overhang when its sides are steep: the bar of
-a chain link, or a cone on its tip under an arm. It still needs support or a bridge, and
-slicers do not warn about it. `Solid.air_starts(degrees)` lists such places, the longest
-first. Each `AirStart` says where it is (`box`), how far it reaches (`length`), how much air is
-below it (`gap`) and whether it is `free` or grows out of the part at an end. `overhang` is the
-area that `Solid.overhang` counts there, as for a level patch. Up to 1 mm² of it is a speck that slicers
-leave without support, so `is_steep()` is still true.
+An edge or point starting in mid-air is not an overhang when its sides are steep, such as the bar of
+a chain link or a downward cone tip under an arm. It still needs support or bridging, and
+slicers do not warn about it. `Solid.air_starts(degrees)` lists these features, longest
+first. Each `AirStart` gives its bounding box (`box`), span (`length`), clearance below (`gap`),
+and whether it is `free` or attached to the part at an end. `overhang` is the
+area `Solid.overhang` counts there (such as a small flat tip); up to 1 mm² is a speck slicers
+leave unsupported, so `is_steep()` remains true.
 
-It finds every piece that grows by a layer before it joins something lower. Of edges held at
-an end it finds those where one layer reaches more than 2 mm over air. Only the stretch with
-air below it counts, so an edge over two pockets in a plate is two places. It leaves out what
-starts less than a layer above the bed or the part below, edges beside an overhang above 1 mm², and
-edges that their own layer joins to a wall beside them.
+It catches any feature that grows by a layer before joining lower geometry. Among edges anchored at
+one end, it flags those where a single layer extends more than 2 mm over air. Only the unsupported span
+counts, so an edge spanning two pockets reports as two places. It ignores anything
+starting less than a layer above the bed or underlying geometry, edges next to an overhang over 1 mm², and
+edges connected to an adjacent wall on their own layer.
 
-In 8,000 random parts, all pieces agree with those that begin in a cut right above each low
-point. A comparison of neighboring layers found 5 edges held at an end that the search missed:
-they rise and fall by about a layer, a little steeper than its limit. For 40,000 edges over
-random blocks, the length and the room of each stretch agree with those of the blocks. A block that holds the
-side of an edge over less than 0.25 mm can be missed, and then two places are told as one.
+Across 8,000 random parts, every detected feature matches what appears in a slice just above each local
+minimum. Comparing neighboring slices found 5 end-anchored edges that the search missed:
+they rose and fell by about one layer, slightly steeper than its threshold. Across 40,000 edges over
+random blocks, the reported length and clearance of every span matched the blocks. A support block contacting
+an edge along less than 0.25 mm of its length can be missed, merging two spans into one.
 
 ## Repair
 
 `Mesh.repair` turns an imported mesh into a solid. It welds open borders, drops
-doubled and collapsed triangles, turns triangles that face the wrong way, closes
-holes and joins bodies that run into each other. Bodies that only touch stay apart,
-and a cavity stays open, even one that touches the outside. `Repaired.report` lists every
-change: each hole with its size, each dropped piece with its volume, and the volume
+duplicate and degenerate triangles, flips inverted triangles, closes
+holes, and unions overlapping bodies. Bodies that only touch stay separate,
+and cavities stay open, even one touching the outside. `Repaired.report` lists every
+change: each hole and its size, each dropped piece and its volume, and the volume
 and area before and after.
 
-It closes holes up to 10 mm wide and drops only pieces without volume, unless
-`RepairOptions` say otherwise. If the result would still be open, inside out or pass
-through itself, the repair fails.
+It closes holes up to 10 mm wide and drops only zero-volume pieces unless
+`RepairOptions` says otherwise. If the result would still be open, inverted, or
+self-intersecting, repair fails.
 
-The cover of a hole is a guess. `volume_doubt` in the report estimates how far apart the
-volumes are that fit the hole: every way to span the points of its rim, the faces
-around it drawn on until they meet, and a tube to another hole as wide as the larger of the
-two. When all holes together leave open more than 1% of the volume, the repair fails with
-`UncertainVolume`. `RepairOptions.largest_doubt` changes that share, and
-`std.f64.INFINITY` always gives the solid with its report.
+Covering a hole is a guess. `volume_doubt` in the report estimates the range of plausible
+volumes that fit the hole: every span across its rim vertices, surrounding faces
+extended until they meet, and a tunnel to another hole as wide as the larger of the
+two. When all holes together leave more than 1% of the volume uncertain, repair fails with
+`UncertainVolume`. `RepairOptions.largest_doubt` adjusts that fraction, and
+`std.f64.INFINITY` always returns the solid with its report.
 
-A missing triangle, a missing face between parallel walls and a small hole in a round
-wall pass. A box without two triangles over an edge, a lost corner, the lost tip of a cone
-or ridge of a roof and the lost wall of a bore are refused.
+A missing triangle, a missing face between parallel walls, and a small hole in a curved
+wall pass. A box missing two triangles across an edge, a missing corner, a missing cone tip
+or roof ridge, and a missing bore wall are refused.
 
-The check would rather refuse too much. Tapered walls without their flat end are refused,
-as they may have run on to a tip. So are some parts with a hole on each of two sides, as
-a bore may have joined them. Of 3,000 solids that lost two triangles, one in six was
-refused although the repair was right. Raise `largest_doubt` when you know what was there.
+The check errs on the side of refusing. Tapered walls missing their flat end are refused
+because they might have continued to a tip, as are some parts with a hole on two sides where
+a bore might have connected them. Out of 3,000 solids missing two triangles, one in six was
+refused even though the repair was right. Raise `largest_doubt` when you know what belongs there.
 
-It is no proof that the volume is right. In 12,000 solids that lost triangles at random no
-repair passed with an error over 1%, but some losses leave no trace in what remains:
+Passing is not a proof that the volume is right. Across 12,000 solids missing random triangles, no
+repair passed with over 1% error, but some missing features leave no trace in the remaining mesh:
 
-- A pin that stood on a missing face, or a pocket behind it, is gone without a word
-- A ring of which exactly half or one straight piece is left becomes a bar
-- A bore that was wider inside than at both ends counts as one of the wider end
-- A bore with only three walls is missed when the faces around it slope up to its ends
+- A pin on a missing face, or a pocket behind it, vanishes silently
+- A ring with only half or one straight segment left becomes a bar
+- A bore wider inside than at its ends is bounded as if it were the width of the wider end
+- A three-walled bore is missed when surrounding faces slope toward its ends
 
-So look at `holes` in the report when a file had wide ones.
+Inspect `holes` in the report whenever an imported file had wide holes.
 
 ### Models from scan apps and 3D generators
 
@@ -341,19 +340,19 @@ What the reader refuses, and what to do:
 
 | Error | Meaning |
 | --- | --- |
-| `Compressed` | Draco or meshopt packed the triangles, and the file has no plain ones beside them. Save it without compression |
-| `Posed` | A skeleton or a blend of shapes bends the mesh. Save it as a mesh in that pose |
-| `OtherFile` | The triangles lie in another file. Save everything in one GLB file |
-| `Unsupported` | The file is not in version 2 of glTF, needs an extension that changes shapes, repeats a mesh by the extension for many copies, or gives places as changes to others (sparse) |
-| `WrongLength` | The file was cut short. Download it again |
-| `BadSyntax` | This is no GLB file, or its text is damaged. A `.gltf` file is text, so save it as GLB |
-| `BadEntry` | An entry of the file is damaged. `list` and `index` say which |
+| `Compressed` | Draco or meshopt packed the triangles with no uncompressed fallback. Re-export without compression |
+| `Posed` | A skeleton or blend shape deforms the mesh. Bake the mesh into that pose before exporting |
+| `OtherFile` | The mesh buffers live in an external file. Export everything in one GLB file |
+| `Unsupported` | The file is not glTF 2, uses a geometry-altering extension, uses instancing, or uses sparse accessors |
+| `WrongLength` | The file is truncated. Download it again |
+| `BadSyntax` | Not a valid GLB file, or its JSON is damaged. A `.gltf` file is plain text; save it as GLB |
+| `BadEntry` | An entry in the file is damaged; `list` and `index` identify which |
 
 ## Fewer triangles
 
-A scan or a solid from a [field](fields.md) can have a hundred times the triangles that its
-shape needs. `with_fewer_triangles` takes most of them away, and moves the surface by no
-more than you allow:
+A scan or a solid from a [field](fields.md) can have a hundred times more triangles than its
+shape needs. `with_fewer_triangles` simplifies it while keeping the surface within
+your allowed deviation:
 
 ```blood
 let scan = cad.read_stl(bytes)?.to_solid()?

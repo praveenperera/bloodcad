@@ -1,15 +1,15 @@
 # Printers, fits and allowances
 
-No printer makes exactly the size that you model. Holes come out smaller, the first layer spreads, and the gap that lets
-a lid slide on one printer jams it on another. So a model asks for a kind of fit, and a small file with the values of
-your printer turns it into millimeters:
+No printer reproduces modeled dimensions exactly. Holes come out undersized, the first layer spreads, and a clearance that lets
+a lid slide on one printer jams it on another. A model therefore asks for a fit type, and a small JSON profile for
+your printer converts it into millimeters:
 
 ```sh
 build/mybox export --printer myprinter.json --out out/mybox
 ```
 
-Without `--printer`, defaults count. **Nobody has measured them on your printer**, and every report says so. Print the
-calibration plate before a part whose fit matters.
+Without `--printer`, default values are used. **Nobody has measured them on your printer**, and every report says so. Print the
+calibration plate first whenever a fit matters.
 
 ## Fits
 
@@ -34,8 +34,8 @@ Nothing is applied unless the model calls for it. [models.md](models.md) shows t
 
 ## Print the calibration plate
 
-`models/calibration` is a plate of 88 x 66 mm, a key and seven small feet. All numbers on it count hundredths of a
-millimeter. Take a drill bit or a metal rod between 3 and 8 mm thick, measure it with a caliper, and give its size:
+`models/calibration` is an 88 x 66 mm plate, a key, and seven small feet. Every number stamped on it is in hundredths of a
+millimeter. Measure a drill bit or metal rod between 3 and 8 mm thick with a caliper and pass its diameter:
 
 ```sh
 . scripts/env.sh
@@ -54,27 +54,27 @@ measure:
 
 ## Read it
 
-Put the parts in from the numbered side of the gauge. Its slots and holes widen at the bed, so that its own spread first
-layer is not in the way.
+Insert parts from the numbered side of the gauge. Its slots and holes flare at the bed side so first-layer
+spread does not interfere.
 
 | Value | How to find it |
 | --- | --- |
-| `press` | Try the end of the key in the square slots, from the widest to the tightest. The tightest one that takes it with force, and holds it when you shake the gauge |
-| `snug` | The tightest one that takes it by hand, and still holds it when you turn the gauge over |
-| `sliding` | The tightest one that it slides through with a light push |
-| `loose` | The first one with play that you can feel |
-| `hole_allowance_mm` | The smallest round hole that the rod goes through without force |
-| `relief_mm` | Find the tightest slot that the numbered end of `foot-0` goes into by hand. Then try the other end of each foot in it. The smallest number whose bed end goes in too. It may be 0 |
+| `press` | Try the end of the key in the square slots from widest to tightest: the tightest slot that accepts it with force and holds it when shaken |
+| `snug` | The tightest slot that accepts it by hand and holds it when turned upside down |
+| `sliding` | The tightest slot it slides through with a light push |
+| `loose` | The first slot with noticeable play |
+| `hole_allowance_mm` | The smallest round hole the rod passes through without force |
+| `relief_mm` | Find the tightest slot that accepts the numbered end of `foot-0` by hand, then test each foot's bed-side end in it. Take the smallest number whose bed end fits too (it may be 0) |
 
-`snug` must be at least 0.03 mm, and the looser two at least as much, because a check of a gap allows 0.02 mm of error.
-Write 0.03 if you find a tighter one.
+`snug` must be at least 0.03 mm (and `sliding` and `loose` at least as large) because clearance checks allow 0.02 mm of facet tolerance.
+Use 0.03 if you measure tighter.
 
-Divide each number by 100. A slot with "15" is 0.15 mm wider than the key on each side, and a hole with "15" is
-0.15 mm wider than the rod across. The hole
-allowance only makes a hole as wide as you asked for. The gap of the fit comes on top of it.
+Divide each reading by 100. A slot marked "15" is 0.15 mm wider than the key on each side, and a hole marked "15" is
+0.15 mm larger in diameter than the rod. The hole
+allowance only brings a hole up to its nominal diameter; the fit gap is added on top of it.
 
-If the tightest slot is still too easy or the widest too tight, look at the printer first. Too much or too little
-plastic (flow) moves every value.
+If the tightest slot is still too loose or the widest too tight, check your printer first. Over- or under-extrusion
+(flow) shifts every reading.
 
 ## Write the profile
 
@@ -92,19 +92,19 @@ A profile is a JSON file. Keep it beside your models:
 }
 ```
 
-The numbers here are an example, not advice. Only `format` and `version` must be there. What you leave out stays a
-default, and the report lists it as one. Names that a profile does not have are refused, and so is a `snug` gap wider
+The values above are an example, not a recommendation. Only `format` and `version` are required; omitted fields keep their
+defaults and are flagged as defaults in reports. Unknown keys are refused, as is a `snug` gap wider
 than `sliding`.
 
-Make one profile for each printer, nozzle and material. PETG, for example, does not behave like PLA.
+Create a separate profile for each printer, nozzle, and material; PETG, for example, behaves differently from PLA.
 
-If your slicer narrows the first layer or widens holes on its own, pick one place for it: either the slicer or the
-model. Doing both is twice too much. The profile holds what you measured with the slicer's corrections off.
+If your slicer already narrows the first layer or widens holes, apply the compensation in only one place—either the slicer or the
+model, not both. Profiles store values measured with the slicer's compensations turned off.
 
 ## Where the defaults come from
 
-They are round numbers within what others published. The sources do not agree, since their printers differ, and that is
-the reason to measure.
+They are round numbers within published ranges. Published sources disagree because printers differ, which is why
+measuring your own printer matters.
 
 - **Fits.** The [Creative Computing Institute](https://wiki.cci.arts.ac.uk/books/digital-fabrication-lab/page/design-the-clearance-and-tolerance-yC5)
   recommends, on each side, 0 to 0.05 mm for press fits, 0.15 to 0.2 mm for sliding ones and 0.2 mm or more for free

@@ -39,65 +39,61 @@ fn frame() -> cad.Solid fails { cad.ShapeError, cad.DrawingError } {
 - `Path.close` closes the path with a line, `close_mirrored` with its mirror
   image, and `close_cut` with a cut corner
 - `Loop.rectangle`, `rounded_rectangle`, `soft_rectangle`, `circle`, `ellipse`,
-  `polysides` and `polygon` are ready shapes around the origin
-- `Loop.polysides(radius, sides)` takes the radius to the corners, and the first corner is above the origin, on +y. For a
-  size across the flat sides, divide half of it by `cad.sin_cos_degrees(180.0 / sides).1`: a hexagon 10 mm wide is
+  `polysides`, and `polygon` create standard shapes around the origin
+- `Loop.polysides(radius, sides)` takes the circumradius (to the vertices), with the first vertex on +y. For a
+  flat-to-flat size, divide half of it by `cad.sin_cos_degrees(180.0 / sides).1`: a hexagon 10 mm across flats is
   `cad.Loop.polysides(5.0 / cad.sin_cos_degrees(30.0).1, 6)`
-- `Loop.rounded_rectangle(20.0, 5.0, 2.5)` is a slot with round ends, as its corner radius is half of its width
-- `Path.along` follows a function, and `Loop.through` runs smoothly through
+- `Loop.rounded_rectangle(20.0, 5.0, 2.5)` makes a slot with round ends, since its corner radius is half its width
+- `Path.along` follows a function, and `Loop.through` passes smoothly through
   points
-- `Loop.near_points` makes a smooth outline out of scanned or measured points
-  that are off by some `noise`, such as 0.1 mm. `Path.near_points` does it for one
-  side, so an outline can keep its corners
+- `Loop.near_points` fits a smooth outline to scanned or measured points
+  with up to `noise` error, such as 0.1 mm. `Path.near_points` does the same for one
+  side so an outline can keep sharp corners
 - `Drawing.from_loops` sorts loose loops into outlines and holes, and
-  `Drawing.filled` takes loops that overlap, such as letters
+  `Drawing.filled` accepts overlapping loops, such as letters
 
 ## Change
 
-- `join`, `cut` and `common` combine drawings, and `join_all` and `cut_all` take
-  many at once. Lines, arcs and Beziers stay what they are
-- `widths` tells the thinnest and the widest stroke, the narrowest gap and the smallest hole,
-  and where they are. See [text.md](text.md#strokes-and-gaps)
-- `offset` moves all edges outward, or inward when negative. Parts join, split
-  and vanish as they should. `CornerJoin` picks `.Round`, `.Bevel` or, for sharp ones, `.Miter`
-- `fillet` and `chamfer` cut every corner that has one, and `cut_corners_where`
-  only the ones that you pick
-- A distance or radius of 0 leaves the drawing unchanged, so a clearance of 0
-  needs no case of its own
-- `thin_parts(width)` finds the parts that are narrower than `width`, such as
-  strokes of a letter that a nozzle cannot print.
-  [Drawing.widths](text.md#strokes-and-gaps) gives the width of the thinnest
-  stroke instead
-- `cut_parts` is a `cut` that returns every part as a drawing of its own. It also
-  works where parts meet in a corner. A part that runs around a hole and meets itself in
-  a point ends 0.001 mm before it
-- `moved` takes an `Affine2`: `shift`, `turn_about`, `scale`, `mirror` or
-  `stretch`. `copies` makes a pattern
+- `join`, `cut`, and `common` combine drawings, and `join_all` and `cut_all` handle
+  many at once. Lines, arcs, and Beziers stay exact
+- `widths` reports the thinnest and widest stroke, narrowest gap, and smallest hole,
+  along with their locations. See [text.md](text.md#strokes-and-gaps)
+- `offset` moves all edges outward, or inward when negative. Regions merge, split,
+  and disappear as needed. `CornerJoin` chooses `.Round`, `.Bevel`, or `.Miter` for sharp corners
+- `fillet` and `chamfer` round or bevel every eligible corner, and `cut_corners_where`
+  cuts only the corners you select
+- A distance or radius of 0 leaves the drawing unchanged, so a zero clearance
+  needs no special case
+- `thin_parts(width)` finds regions narrower than `width`, such as
+  letter strokes a nozzle cannot print.
+  [Drawing.widths](text.md#strokes-and-gaps) returns the thinnest stroke width instead
+- `cut_parts` works like `cut` but returns each piece as its own drawing. It also
+  works when pieces meet at a corner. A piece that wraps around a hole and meets itself at
+  a point stops 0.001 mm short of closing
+- `moved` takes an `Affine2`: `shift`, `turn_about`, `scale`, `mirror`, or
+  `stretch`. `copies` builds a pattern
 
-`area`, `bounds`, `edge_length`, `distance`, `side_of` and `svg_path` tell about
-a drawing. `Curve` can be measured, split, trimmed, offset and asked where it
-meets another one.
+`area`, `bounds`, `edge_length`, `distance`, `side_of`, and `svg_path` inspect
+a drawing. A `Curve` can be measured, split, trimmed, offset, and intersected with another curve.
 
 ## Make a solid
 
-- `Drawing.extrude` goes up from the x-y plane
-- `Drawing.on(plane)` gives a `Sheet`, which has `extrude`, `extrude_by` for a
-  slanted way, `extrude_shaped` for a twist, a taper or another size at the end
-  (with a taper, the holes get wider where the outline gets smaller),
-  `extrude_to` for a prism up to the next surface of a solid, `revolve` and `loft`
-  to other sheets. [features.md](features.md) shows a loft from a flat nozzle to a
-  round hose
-- `Solid.sheet` gives the outline of flat faces, for a lip or a pocket that
+- `Drawing.extrude` extrudes upward from the x-y plane
+- `Drawing.on(plane)` produces a `Sheet`, which supports `extrude`, `extrude_by` for a
+  slanted extrusion, `extrude_shaped` for twist, taper, or end scaling
+  (with a taper, holes widen where the outer outline shrinks),
+  `extrude_to` for a prism up to the next surface of a solid, `revolve`, and `loft`
+  to other sheets. [features.md](features.md) shows a loft from a flat nozzle to a round hose
+- `Solid.sheet` extracts the outline of flat faces, for a lip or pocket that
   follows them. `Sheet.fitted` stretches a drawing over a face
-- `Solid.shadow` gives the outline of a whole part as seen from one side, with
-  the holes that go through. It takes in all undercuts, so a part fits straight into
-  a pocket of its shadow, as in the tray below. `Solid.section` gives the outline at
+- `Solid.shadow` projects the outline of a whole part as seen from one side, including
+  through-holes. It encloses all undercuts, so a part drops straight into
+  a pocket cut from its shadow, as in the tray below. `Solid.section` takes the cross-section at
   one height
-- `Solid.punch` cuts a sheet into a solid, all the way or to a depth, and with
-  walls that lean. With a `draft` the hole gets narrower on the way down, and at
-  each depth it is its outline offset inward. A negative `draft` makes it wider,
-  as for the slot below. `join` says how walls that part at a corner go around
-  it: `.Miter` keeps it sharp
+- `Solid.punch` cuts a sheet into a solid, all the way through or to a depth, with optional
+  drafted walls. Positive `draft` narrows the hole as it goes deeper, offsetting the outline
+  inward at each depth. Negative `draft` widens it, as in the slot below. `join` controls how
+  diverging walls meet at a corner: `.Miter` keeps it sharp
 
 ```blood
 /// A plate of 40 x 30 x 8 mm with a slot along x, 8 mm wide at the top and 5 mm deep. Its walls lean out by 15 degrees
@@ -167,13 +163,12 @@ fn windows() -> cad.Solid fails { cad.ShapeError, cad.DrawingError } {
 - `Sheet.loft` needs the same number of outlines in every sheet, and as many
   holes in each as in the one it goes to. Bodies that would run through each
   other between two sheets fail with `Tangled`
-- A hole with leaning walls may not close up, come apart or reach a post on its
-  way down. One that gets wider may not use up a post or the material between
+- A drafted hole cannot close up, split apart, or hit an interior post on its
+  way down. A widening hole cannot consume a post or the material between
   its arms. Such holes fail with `Nothing` or `Touching`. Beveled and mitered
-  corners can also fail with `Unclear` once a short wall beside them has ended
-- `Curve.gap` is within a ten-millionth of the shorter curve's length
-- `near_points` makes corners round, takes up to 10,000 points and does not leave
-  out points that are far off. Too much `noise` flattens details, and small loops
-  shrink
+  corners can also fail with `Unclear` once a short adjacent wall disappears
+- `Curve.gap` is accurate to within a ten-millionth of the shorter curve's length
+- `near_points` rounds corners, accepts up to 10,000 points, and does not filter out
+  outliers. Too much `noise` flattens details, and small loops shrink
 
-[kernel.md](kernel.md) says how often random hard drawings go wrong.
+[kernel.md](kernel.md) reports how often random hard drawings fail.
