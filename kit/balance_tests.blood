@@ -30,9 +30,11 @@ test "a part whose weight is beside its foot gets one warning that says so" {
         assert check_of(.Foot, crane(60.0)?, .{ print: cad.Affine.turn_x(180.0) })?.outcome == .Passed
         // the same shape in small does not fall over, as low as it is
         assert check_of(.Foot, crane(24.0)?, .{})?.outcome == .Passed
-        // a brim as wide as this one would need is no answer, and supports are none for a foot that is also too small
+        // supports are no answer for a foot that is also too small
         let high = check_of(.Foot, crane(180.0)?, .{})?
-        assert high.unit == "degrees" && !high.text.contains("brim:") && !high.text.contains("supports:")
+        assert high.unit == "degrees" && !high.text.contains("supports:")
+        assert high.text.contains(", `brim: .Some(.Width(22.0))` holds it down too, but such a wide one needs much of the bed, or let the foot reach 22 mm further")
+        assert check_of(.Foot, crane(180.0)?, .{ brim: .Some(.Width(22.0)) })?.outcome == .Passed
     }
 }
 

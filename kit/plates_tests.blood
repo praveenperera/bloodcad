@@ -52,6 +52,38 @@ test "parts share plates, and turn or trade places only when that saves one" {
     assert plates.len() == 2 && plates[0][0].piece.id == "wide" && plates[1][0].piece.id == "small"
 }
 
+test "every brim that a part asks for has room for its width" {
+    let d = Design.new(Printer.unmeasured())
+    for (id, brim) in [("a", Option<print.Brim>.Some(.Width(5.0))), ("b", .Some(.Width(20.0))), ("c", .Some(.Auto)), ("d", .Some(.Width(2.0)))] {
+        let _ = d.part(id, cad.box(40.0, 40.0, 2.0)?, .{ brim })?
+    }
+    let on_it = d.plates([])?[0].clone()
+    assert on_it.len() == 4
+    let boxes = [l.piece.lying.moved(l.spot.map())?.bounds() for l in on_it]
+    let wide: Vec<f64> = [5.0, 20.0, 0.0, 2.0]
+    for i in 0..4u64 { for j in 0..i {
+        let gap = box_gap(boxes[i], boxes[j])
+        assert gap >= (wide[i] + wide[j]).max(SPACING) - 1e-5
+        // side by side, there is no more than `SPACING` between the brims
+        if i == 1 { assert gap < 30.0 + 1e-5 }
+    } }
+    provide { std.tasks.PoolTasks } { assert !found(d)?.any({ c => c.kind == .PlateGap }) }
+}
+
+test "no brim ends at the edge of the bed while another plate has room for it" {
+    // two of them with their brims take 260 mm, and the bed has 256. Two of 80 mm take 245
+    for (size, count) in [(90.0f64, 2u64), (80.0, 1)] {
+        let d = Design.new(Printer.unmeasured())
+        for id in ["a", "b"] { let _ = d.part(id, cad.box(size, size, 2.0)?, .{ brim: .Some(.Width(20.0)) })? }
+        let plates = d.plates([])?
+        assert plates.len() == count
+        for plate in plates { for l in plate {
+            let box = l.piece.lying.moved(l.spot.map())?.bounds()
+            assert box.low.x.min(box.low.y) >= 20.0 - 128.0 - 1e-5 && box.high.x.max(box.high.y) <= 128.0 - 20.0 + 1e-5
+        } }
+    }
+}
+
 test "parts with supports get more room, as far as the bed has it" {
     let d = Design.new(Printer.unmeasured())
     for (id, supports) in [("a", Option<print.Supports>.Some(.Everywhere)), ("b", .Some(.FromBed)), ("c", .Some(.Off))] {

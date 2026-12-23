@@ -285,9 +285,10 @@ fn Laid.check_lying(l: Laid, there: cad.Solid, printer: Printer, mut checks: Vec
     })
     // rounded as people see it, so that noise far below a printer cannot turn a value at its limit into a fault
     let contact = settled(p.lying.bed_contact())
+    let lies = contact >= p.least_contact
     checks.push(Check {
-        kind: .Contact, outcome: if contact >= p.least_contact { .Passed } else { .Failed }, parts: name.clone(), measured: .Some(contact),
-        at_least: .Some(p.least_contact), at_most: .None, unit: "mm2", text: "lies on the bed. `print` turns a part onto a flat side. One that stands on `supports` can set `least_contact: 0.0`",
+        kind: .Contact, outcome: if lies { .Passed } else { .Failed }, parts: name.clone(), measured: .Some(contact),
+        at_least: .Some(p.least_contact), at_most: .None, unit: "mm2", text: "lies on the bed. `print` turns a part onto a flat side${if lies { "" } else { ". For a round part that has to lie on its side, one that has to stand on an edge, or one on `supports`, `least_contact: 0.0` accepts it, and a `brim` helps it to hold" }}",
     })
     if p.check_standing()? is .Some(c) { checks.push(c) }
     let hanging = settled(p.whole.overhang(OVERHANG_DEGREES)?)
@@ -307,7 +308,7 @@ fn Laid.check_lying(l: Laid, there: cad.Solid, printer: Printer, mut checks: Vec
         (.None, _) => (.Some(SMALL_OVERHANG), " and may need supports, also for a short bridge. `print` turns the part another way up, and `supports` turns them on in the 3MF file")
     }
     let fine = if most is .Some(limit) { hanging <= limit } else { true }
-    let hold = if p.most_reach.is_some() || !fine { p.whole.overhang_reach(OVERHANG_DEGREES)? } else { Option<cad.OverhangHold>.None }
+    let hold = if p.most_reach.is_some() || !fine { p.whole.overhang_reach(OVERHANG_DEGREES, printer.thin_layer())? } else { Option<cad.OverhangHold>.None }
     checks.push(Check {
         kind: .Overhang, outcome: if fine { .Passed } else if p.most_overhang.is_some() { .Failed } else { .Warned },
         parts: name, measured: .Some(hanging), at_least: .None, at_most: most, unit: "mm2",

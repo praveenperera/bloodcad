@@ -64,9 +64,9 @@
    ```
 
 7. **Try the ends of the ranges.** `./bloodcad.sh check bitstand --ends` checks every dimension at its smallest and its largest
-   value, one at a time, in a single command. Do not run `check` for each of them, and do not write a test for it.
+   value, alone and in pairs, in a single command. Do not run `check` for each of them, and do not write a test for it.
    For each `FAIL`, repair the model, make the range smaller, or refuse the size with `kit.bad_combination`.
-   Sizes that are extreme together need a [file with variants](models.md#the-ends-of-the-ranges).
+   Three or more sizes that matter together need a [file with variants](models.md#the-ends-of-the-ranges).
    The facts of a request belong to the sizes of the request, so `--ends` does not measure them:
    [facts.md](facts.md#facts-and-other-sizes).
 8. **Answer the warnings** that `ready` prints. An overhang warning is a question: does that place

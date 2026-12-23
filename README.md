@@ -63,7 +63,9 @@ curl -fsSL https://raw.githubusercontent.com/praveenperera/bloodcad/master/scrip
 ./bloodcad.sh ready mybox         # tests, checks, pictures, and a test in OrcaSlicer
 ```
 
-The first command also installs the compiler. [docs/start.md](docs/start.md) goes on from there, for people and agents alike.
+The first command also installs the compiler. Open `out/mybox/mybox.3mf` in OrcaSlicer to see the box. Once you change
+`mybox/main.blood` into a part of your own, its files go to `mybox/print/` instead.
+[docs/start.md](docs/start.md) goes on from there, for people and agents alike.
 
 No file is written unless every part is closed, rests on the bed, has no overlaps with other parts, and meets
 the clearance the model asks for. See [docs/models.md](docs/models.md).
@@ -234,8 +236,8 @@ To read 3MF, SVG, or PNG files or write STEP files, add `bloodcad/files` the sam
 
 ## Checks
 
-`scripts/test.sh` runs every check in a few minutes. `scripts/test.sh library`,
-`programs` or `ladder` runs only that part. It needs Node.js and npm for the
+`scripts/test.sh` runs every check in a few minutes. `scripts/test.sh kernel`, `stress`,
+`library`, `programs` or `ladder` runs only that part. It needs Node.js and npm for the
 comparison with brepjs, which is only a test tool. On a fresh Ubuntu 24.04 or 26.04 machine, run `sudo scripts/setup-ubuntu.sh` followed by `scripts/setup-blood.sh`
 to install what the checks need.
 

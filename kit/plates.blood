@@ -33,13 +33,13 @@ fn Spot.map(s: Spot) -> cad.Affine { cad.Affine.turn_z(s.turn).then(cad.Affine.s
 /// A part with its place on a plate
 struct Laid { piece: Piece, spot: Spot }
 
-/// Free space between parts on a plate, wide enough that no two brims of usual width run together
+/// Free space between parts on a plate, and what is between the brims that a slicer adds by itself
 const SPACING: f64 = 5.0
 
 /// How far supports may reach beyond the part that they hold, in mm
 ///
 /// Two parts that both have them need 5.25 to 6 mm between each other with the usual settings of OrcaSlicer 2.5.4, or it finds
-/// that their lines meet and refuses to slice. A brim needs no room, since it ends where the next part begins
+/// that their lines meet and refuses to slice
 const REACH: f64 = 2.5
 
 /// A rectangle on the bed, seen from above
@@ -346,17 +346,20 @@ fn goes_with(before: [OrderedPart], now: [OrderedPart]) -> bool {
     true
 }
 
-/// The room for the part as it lies on the bed, and after a quarter turn. Its supports are in it, as far as the bed has room
+/// The room for the part as it lies on the bed, and after a quarter turn. Its supports and its brim are in it, as far as the bed
+/// has room
 fn Piece.shapes(p: Piece, bed: Bed) -> Vec<Shape> {
     let box = p.lying.bounds()
     let turns = [
         Shape { turn: 0.0, box: Patch { low: cad.v2(box.low.x, box.low.y), high: cad.v2(box.high.x, box.high.y) } },
         Shape { turn: 90.0, box: Patch { low: cad.v2(-box.high.y, box.low.x), high: cad.v2(-box.low.y, box.high.x) } },
     ]
-    if !p.helpers.asks_supports() { return turns.to_vec() }
-    [Shape { turn: s.turn, box: s.box.widened(reach(bed.width, s.size().x), reach(bed.depth, s.size().y)) } for s in turns]
+    // a brim ends where the next part, its brim or the edge of the bed begins, and would hold less than it should
+    let around = p.helpers.brim_width().max(if p.helpers.asks_supports() { REACH } else { 0.0 })
+    if around == 0.0 { return turns.to_vec() }
+    [Shape { turn: s.turn, box: s.box.widened(reach(around, bed.width, s.size().x), reach(around, bed.depth, s.size().y)) } for s in turns]
 }
 
-fn reach(bed: f64, size: f64) -> f64 { REACH.min(((bed - size) / 2.0).max(0.0)) }
+fn reach(most: f64, bed: f64, size: f64) -> f64 { most.min(((bed - size) / 2.0).max(0.0)) }
 
 fn Patch.widened(p: Patch, x: f64, y: f64) -> Patch { Patch { low: p.low.minus(cad.v2(x, y)), high: p.high.plus(cad.v2(x, y)) } }

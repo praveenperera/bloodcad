@@ -1,5 +1,6 @@
 #!/bin/sh
 # runs all tests of the workspace, and refuses a run that leaves one of them out
+# scripts/test-units.sh kernel|stress|others runs only that part, and refuses parts that leave a test out together
 #
 # They run as a release, which is much faster and stops at the same overflows, wrong indexes and asserts.
 # Only `check` cannot, because it has tests with `Tasks.Deterministic`, which a release refuses
@@ -8,6 +9,8 @@ cd "$(dirname "$0")/.."
 . ./scripts/env.sh
 # the limit is there to stop a test that hangs, and a busy or slow machine needs more than the usual 30 s
 export BLOOD_TEST_TIMEOUT_MS=120000
+part=${1:-all}
+case $part in all | kernel | stress | others) ;; *) echo "usage: scripts/test-units.sh [kernel|stress|others]" >&2; exit 2 ;; esac
 lists=$(mktemp -d)
 trap 'rm -r "$lists"' EXIT
 # prints the names of the tests that `blood test` picks, from lines like `package.its name (depth 0, Direct) native`
@@ -27,14 +30,21 @@ units() {
   due=$(wc -l < "$lists/picked")
   [ "${passed:-0}" -eq "$due" ] || { echo "FAIL ${passed:-0} of $due tests passed"; failed=1; }
 }
+# folders, because some packages share their name with a function. A new package lands in the last part
+others=$(grep -o '"[^"]*"' workspace.blood | tr -d '"' | grep -vx 'check\|cad\|stress')
+# two runs in one workspace cancel each other, so these take turns
+case $part in
+  all) units --dev ./check; units --release ./cad ./stress $others ;;
+  kernel) units --release ./cad ;;
+  stress) units --release ./stress ;;
+  others) units --dev ./check; units --release $others ;;
+esac
+# every part looks at the names of all of them, so that no test falls between two parts
 names > "$lists/names"
 sort -u "$lists/names" > "$lists/all"
-# two runs in one workspace cancel each other, so these take turns. Folders, because some packages share their name
-# with a function
-units --dev ./check
-units --release $(grep -o '"[^"]*"' workspace.blood | tr -d '"' | grep -vx check) --all-reaching
-# a test that uses two packages can be in both runs, so the names count
-left=$(sort -u "$lists/ran" | comm -13 - "$lists/all")
-[ -z "$left" ] || { echo "FAIL these tests did not run:"; echo "$left"; failed=1; }
+cp "$lists/ran" "$lists/parts"
+[ "$part" = all ] || for folders in ./check ./cad ./stress "$others"; do names $folders >> "$lists/parts"; done
+left=$(sort -u "$lists/parts" | comm -13 - "$lists/all")
+[ -z "$left" ] || { echo "FAIL these tests are in no part:"; echo "$left"; failed=1; }
 [ -z "$failed" ] || exit 1
-echo "ok: all $(($(wc -l < "$lists/all"))) tests passed"
+echo "ok: $(sort -u "$lists/ran" | wc -l) of $(wc -l < "$lists/all") tests passed, those of the part $part"
