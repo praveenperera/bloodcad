@@ -95,6 +95,54 @@ test "the cut face of bodies that overlap counts once" {
     assert whole(r) && near(r.solid.volume(), 38.0, 1e-9) && r.report.cut is .Some(c) && near(c.area, 19.0, 1e-9) && c.open_holes == 0
 }
 
+test "a cut turns nothing over that it does not touch" {
+    let good = box(10.0, 10.0, 20.0)?
+    let plate = box(20.0, 20.0, 2.0, .Center(v3(40.0, 0.0, 1.0)))?
+    let hollow = cut(box(6.0, 6.0, 6.0, .Center(v3(80.0, 0.0, 9.0)))?, box(4.0, 4.0, 4.0, .Center(v3(80.0, 0.0, 9.0)))?)?
+    for turned in [false, true] {
+        let places: Vec<[V3; 3]> = []
+        for (s, over) in [(good.clone(), false), (plate.clone(), true), (hollow.clone(), turned)] {
+            for t in 0..s.triangle_count() { let c = s.triangle(t); places.push(if over { [c[1], c[0], c[2]] } else { c }) }
+        }
+        let r = Mesh.from_places(places)?.repair(.{ cut: .Some(level(1.0)?) })?
+        assert whole(r) && near(r.solid.volume(), 1900.0 + 400.0 + 152.0, 1e-9) && r.report.cut is .Some(c) && near(c.area, 500.0, 1e-9)
+    }
+}
+
+test "many walls around hollows are cut in one go" {
+    let pipe = cut(box(4.0, 4.0, 6.0)?, box(2.0, 2.0, 9.0)?)?
+    let places: Vec<[V3; 3]> = []
+    for i in 0..400 {
+        let by = v3(5.0 * (i % 20).to_f64(), 5.0 * (i / 20).to_f64(), 0.0)
+        for t in 0..pipe.triangle_count() { let c = pipe.triangle(t); places.push([c[0].plus(by), c[1].plus(by), c[2].plus(by)]) }
+    }
+    let r = Mesh.from_places(places)?.repair(.{ cut: .Some(level(1.0)?) })?
+    assert whole(r) && r.solid.bodies().len() == 400 && r.report.cut is .Some(c) && near(c.area, 4800.0, 1e-6)
+}
+
+test "what lies below the cut as a whole stops nothing" {
+    let s = box(10.0, 10.0, 10.0, .Center(v3(0.0, 0.0, 5.0)))?
+    let places: Vec<[V3; 3]> = [s.triangle(t) for t in 0..12]
+    // a band with one twist has one side only
+    let ends: Vec<(V3, V3)> = []
+    for i in 0..12 {
+        let (turn, lean) = (i.to_f64() * std.f64.PI / 6.0, i.to_f64() * std.f64.PI / 12.0)
+        let (x, y) = (std.f64.cos(turn), std.f64.sin(turn))
+        let (out, up) = (std.f64.cos(lean), std.f64.sin(lean))
+        ends.push((v3((4.0 + out) * x, (4.0 + out) * y, -5.0 + up), v3((4.0 - out) * x, (4.0 - out) * y, -5.0 - up)))
+    }
+    for i in 0..12 {
+        let (a, b) = ends[i]
+        let (c, d) = if i == 11 { (ends[0].1, ends[0].0) } else { ends[i + 1] }
+        places.push([a, b, c])
+        places.push([b, d, c])
+    }
+    let m = Mesh.from_places(places)?
+    assert (try m.repair()).err() == .Some(InspectError.OneSided)
+    let r = m.repair(.{ cut: .Some(level(1.0)?) })?
+    assert whole(r) && near(r.solid.volume(), 900.0, 1e-9)
+}
+
 test "a cut along a face, beside the mesh and with another direction" {
     let s = box(10.0, 10.0, 10.0)?
     let step = union(s, box(4.0, 4.0, 6.0, .Corner(v3(3.0, 3.0, -6.0)))?)?

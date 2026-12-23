@@ -278,7 +278,11 @@ duplicate and degenerate triangles, flips inverted triangles, closes
 holes, and unions overlapping bodies. Bodies that only touch stay separate,
 and cavities stay open, even one touching the outside. `Repaired.report` lists every
 change: each hole and its size, each dropped piece and its volume, and the volume
-and area before and after. A loose flap on an edge has no volume, so it is dropped.
+and area before and after.
+
+Where three surfaces meet along an edge, one is too many. Repair drops a loose flap that hangs on an edge, and a
+wall inside a closed body. A flap that is not flat could also be what is left of a body, so the volume it could have
+enclosed counts as doubt, as below. Anything else of this kind is refused with `BranchingEdge`.
 
 It closes holes up to 10 mm wide and drops only zero-volume pieces unless
 `RepairOptions` says otherwise. If the result would still be open, inverted, or
@@ -349,13 +353,16 @@ When `repair` refuses a model, the error says what to do:
 | Error | What the model has | What to do |
 | --- | --- | --- |
 | `HoleTooLarge` | A hole wider than `largest_hole`, which is 10 mm, or one with more than 800 corners that is not flat | Cut a ragged bottom off with `cut`. Otherwise raise `largest_hole`. A model that is meters large needs meters there too |
-| `UncertainVolume` | Holes that could be closed in quite different ways | Raise `largest_doubt`, and look at the result |
+| `UncertainVolume` | Holes that could be closed in quite different ways, or a large bent flap, such as a lip without thickness around a face | Raise `largest_doubt`, and look at the result |
 | `CrossesItself` | A surface that passes through itself. Models made for games and pictures often do, as do scans whose border folds over | Try `cut` if the fold is at the bottom. Otherwise use a grid, as below |
 | `BranchingEdge` | Triangles that meet along an edge with no way to tell inside from outside | Use a grid |
+| `OneSided` | A surface with a twist, such as a Möbius band, which has no inside | Cut it off with `cut` if it lies below. Otherwise mend it in the program that made it |
+| `Misfacing` | Surfaces within each other whose directions contradict | Use a grid |
 | `Nothing` | Only flat sheets without thickness | Give it a thickness in the program that made it |
 
-A grid builds a new surface around everything the model surrounds, whatever is wrong with its
-triangles. Choose cells as small as the details that matter to you:
+A grid builds a new surface around everything the model surrounds, also when triangles cross, are
+missing or face the wrong way. It cannot help a surface with only one side, and it closes wide
+holes with a skin that is a guess. Choose cells as small as the details that matter to you:
 
 ```blood
 let figure = mesh.voxel_repair(cad.Sampling.cell(0.5)?, .LeaveOut)?

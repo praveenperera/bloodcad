@@ -64,15 +64,21 @@ fn RepairBench.fill_holes(mut b: RepairBench, widest: f64) fails { InspectError 
     }
     let between = b.tunnel_doubt(shapes)
     for i in 0..shapes.len() { b.report.holes[first_hole + i].volume_doubt += between[i] }
+    b.mark_covers()
 }
 
 /// Follows the open sides around each hole
+///
+/// A side at an edge with others that has no partner is no hole, but one surface too many. A hole that ends there cannot be told
+/// from it
 fn RepairBench.hole_rims(b: RepairBench) -> Vec<HoleRim> fails { InspectError } {
     let partner = b.partners()?
+    let open: Vec<bool> = Vec.filled(b.corners.len(), false)
+    for h in b.open_sides() { open[h] = true }
     let rims: Vec<HoleRim> = []
     let seen: Vec<bool> = Vec.filled(b.corners.len(), false)
     for start in 0..b.corners.len() {
-        if seen[start] || partner[start] is .Some(_) { continue }
+        if seen[start] || !open[start] { continue }
         let walk: Vec<RimStep> = []
         let h = start
         loop {
@@ -87,7 +93,7 @@ fn RepairBench.hole_rims(b: RepairBench) -> Vec<HoleRim> fails { InspectError } 
             }
             h = k
             if h == start { break }
-            if seen[h] { fail .BranchingEdge }
+            if seen[h] || !open[h] { fail .BranchingEdge }
         }
         for steps in simple_loops(walk) { rims.push(b.rim_of(steps)?) }
     }
