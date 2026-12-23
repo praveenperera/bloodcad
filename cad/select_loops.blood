@@ -139,7 +139,7 @@ pub fn Topology.loop_matches(t: Topology, l: FaceLoop, finder: LoopFinder) -> bo
 /// How strongly a face bends at a point, in 1/mm. Both are 0 on a flat face
 ///
 /// A bend toward the material, as on a ball or a pin, is positive. In the wall of a hole it is negative
-@derive(Copy) pub struct Curvature {
+@derive(Copy, std.Show) pub struct Curvature {
     /// Along the direction that bends the most, whichever way
     pub most: f64
     /// At a right angle to that
@@ -186,7 +186,7 @@ pub fn Topology.curvature_at(t: Topology, f: Face, p: V3) -> Curvature fails { I
 fn bend_of(radius: f64, hollow: bool) -> f64 { if hollow { -1.0 / radius } else { 1.0 / radius } }
 
 /// What a solid consists of
-@derive(Copy) pub struct SolidSummary {
+@derive(Copy, std.Show) pub struct SolidSummary {
     /// Separate bodies, and separate surfaces with those around cavities
     pub bodies: u64
     pub surfaces: u64
@@ -219,15 +219,11 @@ pub fn Solid.is_same(a: Solid, b: Solid) -> bool {
     true
 }
 
-/// Every closed surface as a mesh, also those around cavities, which face inward. At least one
+/// Every closed surface as a mesh, also those around cavities, which face inward and so have a `Mesh.volume` below zero.
+/// At least one
 ///
 /// brepjs calls this `getShells`. `Solid.bodies` keeps cavities with their body
 pub fn Solid.surfaces(s: Solid) -> Vec<Mesh> {
     let (shell, count) = s.shells()
-    let out: Vec<Mesh> = []
-    for i in 0..count {
-        let mine = [t == i for t in shell]
-        out.push(s.body_part(mine).to_mesh())
-    }
-    out
+    [p.to_mesh() for p in s.split_shells(shell, count)]
 }

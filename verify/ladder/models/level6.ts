@@ -121,7 +121,7 @@ const wormWheel = (twist: number): Formula => ({
     const shape = Array.from({ length: 24 }, (_, i) => 15 * i - 90 + 7.5).flatMap((middle): [number, number][] => [...side.map((r): [number, number] => [r, middle - width(r)]), [26, middle], ...[...side].reverse().map((r): [number, number] => [r, middle + width(r)]), [21.5, middle + 7.5]]);
     const steps = Math.max(2, Math.ceil(0.4 / off / 5)), rings = Array.from({ length: steps + 1 }, (_, i) => { const z = 11 + (10 * i) / steps; return shape.map(([r, a]): Vec => { const at = (a + twist * (z - 16)) * RAD; return [r * cos(at), r * sin(at), z]; }); });
     // the ends of the teeth join rings that have a place for each of theirs
-    const angles = shape.map(([, a]) => a), low = turned(angles.map((a) => a - 5 * twist), [[3.95, 3.5], [3.95, 10], [5.5, 10], [5.5, 11]], 90), high = turned(angles.map((a) => a + 5 * twist), [[5.5, 21], [5.5, 22], [3.95, 22], [3.95, 33], [3.95, 33, true], [3.95, 45, true]], 90);
+    const angles = shape.map(([, a]) => a), low = turned(angles.map((a) => a - 5 * twist), [[3.95, 3.5], [3.95, 10.2], [5.5, 10.2], [5.5, 11]], 90), high = turned(angles.map((a) => a + 5 * twist), [[5.5, 21], [5.5, 21.8], [3.95, 21.8], [3.95, 33], [3.95, 33, true], [3.95, 45, true]], 90);
     net.tube([...low, ...rings, ...high]);
     net.fan([low[0][0], ...low[0].slice(1).reverse()]); net.fan(high[high.length - 1]);
     return net.done();
@@ -244,7 +244,7 @@ export const level6 = {
     flaws: {
       "short slots": { what: "the slots are too short for the pin", caughtBy: ["volume: wheel", "section: wheel", "points: slots", "free: one turn of the crank", "sunk: one turn after everything has dropped"] },
       "round disk": { what: "the disk of the crank has no room for the wheel to turn", caughtBy: ["volume: crank", "points: disk of the crank", "free: one turn of the crank", "sunk: one turn after everything has dropped"] },
-      "small disk": { what: "the disk of the crank is too small to hold the wheel", caughtBy: ["bounds: crank", "volume: crank", "points: disk of the crank", "gap: disk in a hollow", "blocked: wheel is held just after its step", "blocked: wheel is held just before its step"] },
+      "small disk": { what: "the disk of the crank is too small to hold the wheel", caughtBy: ["bounds: crank", "volume: crank", "points: disk of the crank", "gap: disk in a hollow", "blocked: wheel is held just after its step", "blocked: wheel is held just before its step", "blocked: wheel is held as the pin leaves", "blocked: wheel is held as the pin comes"] },
       "sharp cover": { what: "the corners of the cover have a 1 mm radius, so they stand out over the base", caughtBy: ["points: corners of the cover"] },
       "dots the other way": { what: "the dots grow clockwise", caughtBy: ["points: dots", "holes: edges of the dots"] },
     },
@@ -274,10 +274,10 @@ export const level6 = {
         const room = cut(rod(27.5, 13.01, [0, 0, from === 0 ? 3 : 15.99]), cut(rod(14, 7, [0, 0, seat]), rod(11.1, 7, [0, 0, seat])));
         return cut(slide(plate(64, 90, 6, from, from + 16), 0, -13, 0), room, axis(13, -19, 19), axis(6.5, -22, 22), axis(11.1, -29.1, -21.9), axis(11.1, 21.9, 29.1), axis(4.5, 29, 33), ...bolts.map(([x, y]) => rod(2.2, 40, [x, y, -4])));
       };
-      const nut = (x: number, y: number) => prism([0, 1, 2, 3, 4, 5].map((i): [number, number] => [x + (7.2 / sqrt(3)) * cos((60 * i + 30) * RAD), y + (7.2 / sqrt(3)) * sin((60 * i + 30) * RAD)]), -1, 3.4), top = half(16, 22);
+      const nut = (x: number, y: number) => prism([0, 1, 2, 3, 4, 5].map((i): [number, number] => [x + (7.2 / sqrt(3)) * cos((60 * i + 30) * RAD), y + (7.2 / sqrt(3)) * sin((60 * i + 30) * RAD)]), -1, 5.4), top = half(16, 22);
       return {
         bottom: cut(half(0, 3), ...bolts.map(([x, y]) => nut(x, y))),
-        top: cut(top, ...bolts.map(([x, y]) => rod(4, 5, [x, y, 27.6])), ...(flaw === "closed top" ? [] : [rod(4.5, 5, [0, 0, 28])])),
+        top: cut(top, ...bolts.map(([x, y]) => rod(4, 6, [x, y, 26.6])), ...(flaw === "closed top" ? [] : [rod(4.5, 5, [0, 0, 28])])),
         // the axis of the worm runs along x, and what looked along x now looks at the wheel
         worm: placed(worm(flaw === "no slack" ? 0.5 : 0, flaw === "left-hand worm" ? -1 : 1), ([x, y, z]) => [z, x - 34, y + 16]),
         wheel: wormWheel(flaw === "straight teeth" ? 0 : 0.1 / 24 / RAD),

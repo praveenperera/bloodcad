@@ -1,7 +1,7 @@
 namespace cad
 
 /// What `loft_shaped` does between and beyond its sections
-@derive(Copy) pub struct LoftOptions {
+@derive(Copy, std.Show) pub struct LoftOptions {
     /// Straight walls from section to section. Otherwise the walls curve smoothly through all of them
     pub ruled: bool = true
     /// A tip before the first section

@@ -98,4 +98,21 @@ test "a part that knows its faces keeps them" {
 test "the error is that of the surface with whole numbers" {
     let found = read_stl(cylinder(3.0005, 5.0)?.to_stl()?)?.to_solid()?.find_surfaces(.Some(0.01))?
     assert found.len() == 1 && found[0].surface is .Cylinder { radius, .. } && radius == 3.0 && near(found[0].off, 0.0005, 1e-6)
+    // one corner between two rings of facets stands out
+    let count = 32u64
+    let rod: Vec<V3> = []
+    for level in 0..3u64 { for i in 0..count {
+        let a = std.f64.TAU * i.to_f64() / count.to_f64()
+        let r = if level == 1 && i == 0 { 3.0005 } else { 3.0 }
+        rod.push(v3(r * std.f64.cos(a), r * std.f64.sin(a), 2.5 * level.to_f64()))
+    } }
+    for z in [0.0f64, 5.0] { rod.push(v3(0.0, 0.0, z)) }
+    let corners: Vec<u64> = []
+    for i in 0..count {
+        let j = (i + 1) % count
+        for a in [0u64, count] { for v in [a + i, a + j, a + count + j, a + i, a + count + j, a + count + i] { corners.push(v) } }
+        for v in [3 * count, j, i, 3 * count + 1, 2 * count + i, 2 * count + j] { corners.push(v) }
+    }
+    let seen = Mesh.new(rod, corners)?.to_solid()?.find_surfaces(.Some(0.001))?
+    assert seen.len() == 1 && seen[0].surface is .Cylinder { radius, .. } && radius == 3.0 && near(seen[0].off, 0.0005, 1e-6)
 }

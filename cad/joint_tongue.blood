@@ -1,7 +1,7 @@
 namespace cad
 
 /// A tongue on a lid or a bottom plate, whose hook snaps into a window in the wall beside it
-@derive(Copy) pub struct SnapTongueSpec {
+@derive(Copy, std.Show) pub struct SnapTongueSpec {
     /// From the face that the tongue stands on to the hook
     pub length: f64
     /// How thick the tongue is in the direction in which it bends

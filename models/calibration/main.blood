@@ -54,7 +54,8 @@ layer Build: kit.Builder {
         let gauge = cad.cut(cad.extrude(cad.Profile.with_holes(outline, holes)?, THICK)?, together(tools)?)?
 
         let design = kit.Design.new(printer)
-        let _ = design.part("gauge", gauge)?
+        // between the strokes of a digit is 0.1 mm of material, and it does not matter whether that prints
+        let _ = design.part("gauge", gauge, .{ least_width: .Some(0.0) })?
         // the grip lies on the bed, so the key itself has no first layer
         let grip = cad.box(14.0, 14.0, 5.0, .Center(cad.v3(-43.0, 48.0, 2.5)))?
         let key = cad.union(grip, cad.box(KEY, KEY, 14.0, .Center(cad.v3(-43.0, 48.0, 11.0)))?)?
@@ -66,7 +67,7 @@ layer Build: kit.Builder {
             let foot = cad.box(KEY, KEY, 10.0, .Center(cad.v3(x, 48.0, 5.0)))?
             let marks: Vec<cad.Solid> = []
             number(hundredths(relief), cad.v3(x, 48.0, 10.0), mut marks)?
-            let _ = design.part("foot-${hundredths(relief)}", cad.cut(foot, together(marks)?)?, .{ relief: if i == 0 { .No } else { .By(relief) } })?
+            let _ = design.part("foot-${hundredths(relief)}", cad.cut(foot, together(marks)?)?, .{ relief: if i == 0 { .No } else { .By(relief) }, least_width: .Some(0.0) })?
         }
         design
     }

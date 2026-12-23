@@ -4,7 +4,7 @@ namespace cad
 /// short enough to print as a bridge
 ///
 /// Its sides may be steep enough to hold themselves. Then no rule for overhangs sees it, and a slicer may not either
-@derive(Copy) pub struct AirStart {
+@derive(Copy, std.Show) pub struct AirStart {
     /// Where it is, on a part that stands on the bed
     pub box: Bounds
     /// How far it reaches, seen from above, in mm. 0 for a point

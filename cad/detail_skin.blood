@@ -55,12 +55,8 @@ fn upright(x: f64, y: f64) -> Affine2 fails { DetailError } {
     Affine2 { x: v2(y / n, -x / n), y: v2(x / n, y / n), origin: v2(0.0, 0.0) }
 }
 
-/// Finds the face at a place and lays a drawing there
-///
-/// `at` may lie up to 0.1 mm from the surface. `up` is the direction on the surface where the y axis of
-/// the drawing points, or as near to it as the surface allows. Works on flat, cylindrical, conical and
-/// spherical faces and on all others that `revolve` makes, outside of a part and in a hole. The skin fits the part and all parts made from it
-pub fn Solid.skin_at(s: Solid, at: V3, up: Direction) -> Skin fails { DetailError, ShapeError } {
+/// The triangles at a place, which may lie up to 0.1 mm from them
+fn Solid.skin_triangles(s: Solid, at: V3) -> Vec<u64> fails { DetailError } {
     let nearest = std.f64.INFINITY
     let gaps: Vec<f64> = []
     for t in 0..s.triangle_count() {
@@ -69,29 +65,59 @@ pub fn Solid.skin_at(s: Solid, at: V3, up: Direction) -> Skin fails { DetailErro
         nearest = nearest.min(gap)
     }
     if !(nearest <= SKIN_PICK) { fail .NoFace }
+    [t for t in 0..gaps.len() if gaps[t] <= nearest + LEVEL]
+}
+
+/// The solid with the surfaces of its file found, if that tells what lies at a place
+fn Solid.known_at(s: Solid, at: V3) -> Option<Solid> fails { DetailError, ShapeError } {
+    let near = s.skin_triangles(at)?
+    if !near.any({ t => s.is_unknown(t) }) { return .None }
+    let known = s.with_surfaces_found()?
+    // what stays unknown has no skin, and a second search would find no more
+    if near.any({ t => known.is_unknown(t) }) { .None } else { .Some(known) }
+}
+
+/// The face at a place, which may lie up to 0.1 mm from it
+fn Solid.skin_face(s: Solid, at: V3) -> FaceNumber fails { DetailError } {
     let found: Option<FaceNumber> = .None
-    for t in 0..gaps.len() {
-        if gaps[t] > nearest + LEVEL { continue }
+    for t in s.skin_triangles(at)? {
         // flat faces that go on in one plane are as good as one
         if found is .Some(f) && f != s.faces.of[t] && !s.goes_on(f, t) { fail .NoFace }
         if found is .None { found = .Some(s.faces.of[t]) }
     }
     let .Some(face) = found else { fail .NoFace }
+    face
+}
+
+/// Finds the face at a place and lays a drawing there
+///
+/// `at` may lie up to 0.1 mm from the surface. `up` is the direction on the surface where the y axis of
+/// the drawing points, or as near to it as the surface allows. Works on flat, cylindrical, conical and
+/// spherical faces and on all others that `revolve` makes, outside of a part and in a hole. On a part from a file it looks for
+/// the surface first, as `with_surfaces_found` does. The skin fits the part and all parts made from it
+pub fn Solid.skin_at(s: Solid, at: V3, up: Direction) -> Skin fails { DetailError, ShapeError } {
+    if s.known_at(at)? is .Some(known) { return known.skin_at(at, up)? }
+    let face = s.skin_face(at)?
     let base = s.skin_base(face, at, up)?
-    let wide = s.wide_skin(face, base, at, up)
+    let wide = s.wide_skin(face, at, up)
     // a triangle between points of the surface sags by the turn between them
     let sag: f64 = 0.0
     for t in 0..s.triangle_count() { if s.faces.of[t] == face { sag = sag.max(base.sag(s.triangle(t))) } }
     Skin { base, sag, wide }
 }
 
-/// The surface with its smooth neighbors, if it has any
-fn Solid.wide_skin(s: Solid, face: FaceNumber, base: SkinBase, at: V3, up: Direction) -> Option<WideSkin> {
-    let axis = match s.faces.surfaces[face.index] {
-        .Cylinder { axis, .. } | .Cone { axis, .. } | .Torus { axis, .. } | .Turned { axis, .. } => axis
-        .Sphere { center, .. } => if base is .Ball(ball) { Axis { through: center, direction: Direction { v: ball.axis.v } } } else { return .None }
-        _ => return .None
+/// The axis that a face runs around. A ball takes the one that the upright direction runs along
+fn Solid.skin_axis(s: Solid, face: FaceNumber, up: Direction) -> Option<Axis> {
+    match s.faces.surfaces[face.index] {
+        .Cylinder { axis, .. } | .Cone { axis, .. } | .Torus { axis, .. } | .Turned { axis, .. } => .Some(axis)
+        .Sphere { center, .. } => .Some(Axis { through: center, direction: up })
+        _ => .None
     }
+}
+
+/// The surface with its smooth neighbors, if it has any
+fn Solid.wide_skin(s: Solid, face: FaceNumber, at: V3, up: Direction) -> Option<WideSkin> {
+    let .Some(axis) = s.skin_axis(face, up) else { return .None }
     let .Ok((shape, faces)) = (try TurnedShape.at(s, face, axis, at, up)) else { return .None }
     if faces.count({ f => f }) < 2 { return .None }
     let sag: f64 = 0.0
@@ -308,23 +334,14 @@ fn SkinShape.height_of(k: SkinShape, p: V3) -> f64 {
 /// Refuses a tool that meets more of the part than the surface itself, such as a step above the surface or
 /// a cavity below it
 fn Skin.check_way(k: Skin, part: Solid, tool: DetailTool) fails { DetailError, ShapeError } {
-    let shared = tool.shared(part)?
-    let strange: f64 = 0.0
-    let (place, largest) = (ORIGIN, 0.0f64)
-    for t in 0..shared.triangle_count() {
-        // faces of the tool come after those of the part
-        if shared.faces.of[t].index >= part.face_count() { continue }
-        let far: f64 = 0.0
-        for p in shared.triangle(t) { far = far.max(k.base.height_of(p).abs()) }
-        if !(far > k.sag + SPECK && tool.goes_on(shared.triangle(t))) { continue }
-        let size = shared.normal(t).len() / 2.0
-        strange += size
-        if size > largest {
-            place = triangle_middle(shared.triangle(t))
-            largest = size
-        }
-    }
-    if strange > DETAIL_SPOT { fail .OffFace(place) }
+    tool.check_way(part, { t => k.is_near(t) }, { _, _, _ => false })?
+}
+
+/// Whether a triangle of a part lies on the surface, as far as its facets can
+fn Skin.is_near(k: Skin, t: [V3; 3]) -> bool {
+    let far: f64 = 0.0
+    for p in t { far = far.max(k.base.height_of(p).abs()) }
+    !(far > k.sag + SPECK)
 }
 
 /// Where a point lies between the lines at two turns: the share of the way, and the distance along them

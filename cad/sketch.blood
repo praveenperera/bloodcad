@@ -4,10 +4,10 @@ namespace cad
 ///
 /// It works in the sketch that made it and in one that began with the same guesses, where it means
 /// the same point. Every other sketch refuses it
-@derive(Copy, Eq) pub struct Pin { priv index: u64, priv mark: u64 }
+@derive(Copy, Eq, std.Show) pub struct Pin { priv index: u64, priv mark: u64 }
 
 /// A condition between points of a sketch. Lengths in mm, angles in degrees
-@derive(Copy) pub enum Rule {
+@derive(Copy, std.Show) pub enum Rule {
     At { pin: Pin, place: V2 }
     Horizontal { a: Pin, b: Pin }
     Vertical { a: Pin, b: Pin }

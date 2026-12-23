@@ -2,6 +2,7 @@ namespace view
 
 const USAGE: str = "usage: view PART.stl [PART.stl ...] -o OUT.png [options]
        view FOLDER -o OUT.png [--plate N] [options]   a folder with parts.json, assembled or on a plate
+  A value may follow a space or an equals sign, as in --size=1200
   --sides LIST      any of top,corner,under,front,right,back,left,bottom,cut,open
   --cut PLACE       where cut and open cut: x, y or z for the middle, or x=MM. A minus before it,
                     as in -x=MM, takes the other side away. NX,NY,NZ@X,Y,Z cuts through a point
@@ -140,10 +141,13 @@ fn Request.parse(args: [str]) -> Request fails { UsageError } {
     let (flawed, features) = (false, false)
     let i: u64 = 0
     while i < args.len() {
-        let word = args[i].clone()
+        // `--zoom=0,0,5,8` is the same as `--zoom 0,0,5,8`
+        let equals: Option<u64> = if args[i].starts_with("--") { (try args[i].find("=")).ok() } else { .None }
+        let word = if equals is .Some(at) { "${args[i][0..at]}" } else { args[i].clone() }
         i += 1
         if word == "--help" || word == "-h" { fail UsageError.Help }
         if word == "--flawed" {
+            if equals.is_some() { fail UsageError.Unknown { option: args[i - 1].clone() } }
             flawed = true
             continue
         }
@@ -154,7 +158,11 @@ fn Request.parse(args: [str]) -> Request fails { UsageError } {
         if word == "--overhangs" {
             // the angle may be left out, since 45 degrees is what most printers manage
             let angle: f64 = 45.0
-            if i < args.len() && (try std.num.parse_f64(args[i])) is .Ok(x) {
+            if equals is .Some(at) {
+                let value = "${args[i - 1][(at + 1)..args[i - 1].len()]}"
+                angle = std.num.parse_f64(value) ?? -1.0
+                if !(angle >= 0.0 && angle <= 90.0) { fail UsageError.BadValue { option: word, value } }
+            } else if i < args.len() && (try std.num.parse_f64(args[i])) is .Ok(x) {
                 if !(x >= 0.0 && x <= 90.0) { fail UsageError.BadValue { option: word, value: args[i].clone() } }
                 angle = x
                 i += 1
@@ -166,9 +174,11 @@ fn Request.parse(args: [str]) -> Request fails { UsageError } {
             files.push(word)
             continue
         }
-        if i == args.len() { fail UsageError.Missing { option: word } }
-        let value = args[i].clone()
-        i += 1
+        let value = if equals is .Some(at) { "${args[i - 1][(at + 1)..args[i - 1].len()]}" } else {
+            if i == args.len() { fail UsageError.Missing { option: word } }
+            i += 1
+            args[i - 1].clone()
+        }
         if word == "-o" {
             // a swapped file name must not cost the mesh
             if !value.ends_with(".png") { fail UsageError.BadValue { option: word, value } }
@@ -328,6 +338,7 @@ fails { std.sys.IoError, NamedMeshError, FolderError, UsageError, SheetError, Un
     if r.zoom is .Some(z) { sheet = Sheet.zoomed(move sheet, at(z[0], z[1], z[2]), z[3]) }
     if bed is .Some(b) { sheet = Sheet.on_bed(move sheet, b) }
     let drawing = sheet.draw()?
+    if (try std.path.parent(r.out)) is .Ok(folder) && !folder.is_empty() { std.sys.Fs.make_dir_all(folder)? }
     std.sys.Fs.write_atomic(r.out, drawing.picture.to_png())?
     std.sys.Stdio.write_out("${r.out}: ${drawing.picture.width()} x ${drawing.picture.height()} pixels, ${drawing.panes.len()} views\n")?
     std.sys.Stdio.write_out(listed)?
@@ -362,7 +373,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } {
         UsageError.Missing { option } => complain("view: $option is missing\n$USAGE", 2)
         UsageError.UnusedCut => complain("view: --cut needs cut or open among the --sides", 2)
         UsageError.ManyFeatures => complain("view: --features needs one STL file", 2)
-        UsageError.Unknown { option } => complain("view: $option does not fit here\n$USAGE", 2)
+        UsageError.Unknown { option } => complain("view: $option does not fit here${if option.contains("=") { ". Put a space in place of the =" } else { "" }}\n$USAGE", 2)
         UsageError.BadValue { option, value } => complain("view: $option cannot be $value", 2)
         UsageError.NoSuchPart { name } => complain("view: no part is named $name", 2)
         UsageError.SameName { name } => complain("view: two files are named $name", 2)

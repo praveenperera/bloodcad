@@ -267,3 +267,22 @@ test "a hole goes through only where a drill could leave" {
     }
     assert told(taper)?[0] == "hole, 6 mm, blind, 5 mm deep, narrows to 2 mm, at (10, 10, 10) along -z"
 }
+
+test "a wide bore over two narrower ones narrows, and a hole aside leaves its floor flat" {
+    let down = Z_AXIS.reversed()
+    let block = box(40.0, 40.0, 10.0)?
+    let steps = drill(drill(drill(block, .{ at: v3(20.0, 20.0, 0.0), radius: 2.0 })?, .{ at: v3(20.0, 20.0, 10.0), axis: down, radius: 4.0, depth: .Some(5.0) })?, .{ at: v3(20.0, 20.0, 10.0), axis: down, radius: 7.0, depth: .Some(2.0) })?
+    let aside = drill(drill(block, .{ at: v3(20.0, 20.0, 0.0), radius: 2.0 })?, .{ at: v3(22.0, 20.0, 10.0), axis: down, radius: 6.0, depth: .Some(5.0) })?
+    for part in [steps.clone(), read_back(steps)?] {
+        assert told(part)? == [
+            "hole, 4 mm, through, 8 mm long, counterbore 8 mm wide and 3 mm deep, at (20, 20, 8) along -z",
+            "hole, 14 mm, through, 2 mm long, narrows to 8 mm, at (20, 20, 10) along -z",
+        ]
+    }
+    for part in [aside.clone(), read_back(aside)?] {
+        assert told(part)? == [
+            "hole, 4 mm, through, 5 mm long, at (20, 20, 5) along -z",
+            "hole, 12 mm, blind, 5 mm deep, flat floor, at (22, 20, 10) along -z",
+        ]
+    }
+}

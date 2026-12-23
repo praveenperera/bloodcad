@@ -92,12 +92,14 @@ fn Solid.shapes_in(s: Solid, noise: f64) -> Vec<FoundSurface> {
             let old = known.find({ k => k.is_like(c.growth.surface, 100.0 * noise) && proof.allows(k) })
             let surface = old ?? c.growth.surface.snapped(proof)
             if old is .None && known.len() < PLANES_MOST { known.push(surface) }
+            let off: f64 = 0.0
+            for p in net.corners_on(s.points, c.growth.surface, c.growth.members, SHAPE_SLACK * noise) { off = off.max(surface.round_gap(p).0.abs()) }
             let triangles: Vec<u64> = []
             for i in c.growth.members { for t in net.patches[i].triangles { if open[t] { triangles.push(t) } } }
             for t in triangles { open[t] = false }
             triangles.sort()
             out.push(FoundSurface {
-                surface, sureness: c.proof.sureness, off: proof.off(surface), sag: c.growth.sag,
+                surface, sureness: c.proof.sureness, off, sag: c.growth.sag,
                 facets: c.growth.members.len(), around: c.proof.around, across: c.proof.across, triangles,
             })
         }
@@ -203,7 +205,7 @@ fn Solid.shape_claims(s: Solid, net: ShapeNet, open: [bool]) -> Vec<ShapeClaim> 
         if claims.len() == was { for k in net.around[i] { tired[net.bends[k].other(i)] = 1 } }
     }
     net.join_pieces(s.points, mut free, mut claims)
-    if net.noise > SHAPE_ROUGH { net.joined_claims(s.points, claims) } else { claims }
+    net.joined_claims(s.points, claims)
 }
 
 /// Follows some surfaces from a patch, and keeps the one with the most facets if they prove it

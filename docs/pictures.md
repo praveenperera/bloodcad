@@ -10,6 +10,8 @@ blood build view.main --release -o build/view
 build/view bracket.stl -o bracket.png
 ```
 
+`-o` makes the folder of the picture if it is not there.
+
 ![A tray from four views, two of them cut open](pictures/tray.png)
 
 One sheet contains six views: top, isometric from above, isometric from below, front, right,
@@ -64,6 +66,8 @@ The sheet is 1500 pixels wide so small labels stay readable.
 | `--face X,Y,Z` | Marks the face nearest to a place, up to its sharp edges |
 | `--features` | Numbers the holes, slots, rounds and other features of one STL file in the picture, and prints the list |
 | `--flawed` | Draws a mesh that is not closed or is inside out |
+
+A value may follow a space or an equals sign: `--zoom 0,0,5,8` or `--zoom=0,0,5,8`.
 
 You can give several files, `--see-through`, `--point` and `--face` several times.
 Parts are drawn where their files put them.

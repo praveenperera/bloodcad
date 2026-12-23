@@ -10,6 +10,7 @@ const levels = {
   4: "Joints printed in place, changing outlines, blends, lattices and split parts",
   5: "Machines",
   6: "Surfaces that bend in two directions, changing outlines, springs, two materials and parts larger than the bed",
+  7: "Several abilities at once: linkages printed in place, spirals, parts that start from a file, banked paths, rounds that run into each other",
 } as const;
 
 const cell = (text: string) => text.replaceAll("|", "\\|");
@@ -32,7 +33,8 @@ function printing(target: Target): string {
   return `\n**Printing.** ${said.join(" ")}\n`;
 }
 
-const direction = (up: readonly number[]) => ["x", "y", "z"].flatMap((axis, k) => (up[k] ? [`${up[k] < 0 ? "-" : "+"}${axis}`] : [])).join("");
+/** An axis by its name, and any other way by its three parts */
+const direction = (up: readonly number[]) => up.filter((x) => Math.abs(x) > 1e-9).length > 1 ? `(${up.map((x) => Number(x.toFixed(4))).join(", ")})` : ["x", "y", "z"].flatMap((axis, k) => (up[k] ? [`${up[k] < 0 ? "-" : "+"}${axis}`] : [])).join("");
 
 function describe(target: Target): string {
   return `### ${target.title}
@@ -42,7 +44,7 @@ function describe(target: Target): string {
 ${target.ask}
 
 ${target.sizes.map((s) => `- ${s}`).join("\n")}
-
+${target.given ? `\n**Comes with.** ${target.given.map((g) => `[${g.file}](../verify/ladder/given/${g.file}), ${g.what}`).join("; ")}\n` : ""}
 **Placement.** ${target.placement}
 
 **What it does.** ${target.does}
@@ -87,6 +89,7 @@ A multi-part assembly is a folder containing the named STL files, positioned as
 described under Placement. A folder with a \`parts.json\` manifest (\`printable-parts\`
 format version 1) works too: each mesh lies in its print orientation,
 and its \`assembly_transform\` places it in the Placement position.
+The \`bodies\` of a part in several materials are found by their names in the same way.
 
 Curves must be tessellated into flat facets staying within 0.05 mm of the true
 surface. The checker prints each fact alongside its measured value and exits with an
@@ -129,7 +132,7 @@ the request, such as exact glyph shapes on the tag, thread run-outs,
 and gear root fillets.
 `;
 
-const text = [intro, ...([1, 2, 3, 4, 5, 6] as const).flatMap((level) => {
+const text = [intro, ...([1, 2, 3, 4, 5, 6, 7] as const).flatMap((level) => {
   const own = targets.filter((t) => t.level === level);
   return own.length ? [`## Level ${level}. ${levels[level]}\n`, ...own.map(describe)] : [];
 })].join("\n");

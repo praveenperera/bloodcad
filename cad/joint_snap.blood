@@ -4,7 +4,7 @@ namespace cad
 ///
 /// The beam lies along x and its hook points to +y. Both halves print on their side, so the layers run along the
 /// beam and not across it, where it would break
-@derive(Copy) pub struct SnapFitSpec {
+@derive(Copy, std.Show) pub struct SnapFitSpec {
     /// From the base of the beam to the hook
     pub length: f64
     /// How thick the beam is in the direction in which it bends
@@ -113,7 +113,7 @@ fn snap_pieces(points: [V2], piece: f64) -> Vec<V2> {
 }
 
 /// A round plug whose bead snaps into a groove in a round socket
-@derive(Copy) pub struct SnapRingSpec {
+@derive(Copy, std.Show) pub struct SnapRingSpec {
     /// Diameter of the plug without its bead
     pub diameter: f64
     /// How far the bead grips behind the rim of the socket, all around

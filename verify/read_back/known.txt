@@ -5,17 +5,16 @@
 bassinet/basket 3MF: 28 built, 4 read, 4 the same
 bassinet/basket STL: 28 built, 4 read, 4 the same
 
-# The rounds of the frame are cut by tilted planes. The built part calls them free, and the file shows that they are cylinders
-bassinet/frame-left 3MF: 28 built, 32 read, 28 the same
+# The rounds of the frame are cut by tilted planes. The built part calls them free, and the file shows that they are cylinders.
+# With the digits of a 3MF, two arcs of a letter lie within 0.00002 mm of a cylinder too
+bassinet/frame-left 3MF: 28 built, 36 read, 28 the same
 bassinet/frame-left STL: 28 built, 32 read, 28 the same
-bassinet/frame-right 3MF: 28 built, 32 read, 28 the same
+bassinet/frame-right 3MF: 28 built, 36 read, 28 the same
 bassinet/frame-right STL: 28 built, 32 read, 28 the same
 
-# Two holes end in each other, so the depth of one depends on a sliver at its rim. The same holds for the foot of a boss
+# Two holes end in each other, so the depth of one depends on a sliver at its rim
 crossing-manifold/part 3MF: 8 built, 8 read, 7 the same
 crossing-manifold/part STL: 8 built, 8 read, 7 the same
-t-grip/part 3MF: 4 built, 4 read, 3 the same
-t-grip/part STL: 4 built, 4 read, 3 the same
 
 # The tips and roots of the teeth are one or two facets wide, and the arcs of the elbow and the chamfers of the knob few more
 gear-pair/large 3MF: 3 built, 1 read, 1 the same
@@ -35,13 +34,11 @@ name-tag/part STL: 14 built, 5 read, 5 the same
 scale-ring/part 3MF: 1 built, 23 read, 1 the same
 scale-ring/part STL: 1 built, 23 read, 1 the same
 
-# Rounds and ball corners that the built part calls free, and the file shows
-sensor-housing/housing 3MF: 24 built, 26 read, 24 the same
-sensor-housing/housing STL: 24 built, 26 read, 24 the same
+# Rounds that the built part calls free, and the file shows
 vented-shell/part STL: 23 built, 27 read, 23 the same
 
 # The same, and two hollow arcs whose points lie farther from the cylinder than the many digits of the file promise
-vented-shell/part 3MF: 23 built, 25 read, 21 the same
+vented-shell/part 3MF: 23 built, 26 read, 21 the same
 
 # The rim between the slots is six pieces of two to four facets
 step-drive/wheel 3MF: 35 built, 34 read, 34 the same

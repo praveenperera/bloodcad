@@ -128,7 +128,7 @@ fn Solid.from_sides(points: [V3], corners: [u64], move pair: Vec<u64>, move face
             if k == h { break }
         }
     }
-    let known = match move faces { .Some(f) => f, .None => Faces.by_angle(kept, fresh, pair, SMOOTH) }
+    let known = match move faces { .Some(f) => f, .None => Faces.by_angle(kept, fresh, pair, SMOOTH, rounding_of(kept)) }
     assert known.of.len() * 3 == fresh.len()
     Solid { points: kept, corners: fresh, pair, faces: known, at_rest: false }
 }
@@ -153,14 +153,17 @@ pub fn Solid.triangle_count(s: Solid) -> u64 { s.corners.len() / 3 }
 pub fn Solid.bounds(s: Solid) -> Bounds { Bounds.of(s.points) }
 
 /// Enclosed volume in mm3
-pub fn Solid.volume(s: Solid) -> f64 {
-    // measuring from a point on the solid keeps the sum accurate far from the origin
-    let o = s.points[0]
+pub fn Solid.volume(s: Solid) -> f64 { volume_inside(s.points, s.corners, s.points[0]) }
+
+/// The volume that some triangles go around, below zero when they face inward
+///
+/// Measuring from a point `o` on the surface keeps the sum accurate far from the origin
+fn volume_inside(points: [V3], corners: [u64], o: V3) -> f64 {
     let six = 0.0
-    for t in 0..s.triangle_count() {
-        let a = s.corner(3 * t).minus(o)
-        let b = s.corner(3 * t + 1).minus(o)
-        let c = s.corner(3 * t + 2).minus(o)
+    for t in 0..(corners.len() / 3) {
+        let a = points[corners[3 * t]].minus(o)
+        let b = points[corners[3 * t + 1]].minus(o)
+        let c = points[corners[3 * t + 2]].minus(o)
         six += a.dot(b.cross(c))
     }
     six / 6.0

@@ -1,0 +1,339 @@
+namespace cad
+
+// the net of a texture has a point at each corner of its cells. Where the picture and the surface are flat enough, cells
+// join into larger triangles. All of them are halves of squares, cut in half again and again, so they always fit
+// their neighbors
+
+/// Heights over the surface at the corners of the cells, row by row from below
+///
+/// A net that `closes` leaves out the last column, which is the first one again. One that `closes_up` still has its last row,
+/// which is the same as the first one. `wide` tells for each row how much wider its
+/// cells are than those at the place
+struct TextureNet { across: u64, up: u64, closes: bool, closes_up: bool, heights: Vec<f64>, wide: Vec<f64> }
+
+fn TextureNet.columns(n: TextureNet) -> u64 { if n.closes { n.across } else { n.across + 1 } }
+
+fn TextureNet.point(n: TextureNet, i: u64, j: u64) -> u64 { j * n.columns() + i % n.columns() }
+
+fn TextureNet.at(n: TextureNet, i: u64, j: u64) -> f64 { n.heights[n.point(i, j)] }
+
+/// How the cells of a net lie on their surface
+///
+/// `copies` of the map lie side by side. A net can close around the part, and also from its top to its bottom, as on a ring. An
+/// end is a `tip` when its whole row is one point. `wide` tells for each row how much wider its cells are than those at
+/// the place
+struct TextureCells { across: u64, up: u64, copies: u64, closes: bool, closes_up: bool, tips: (bool, bool), wide: Vec<f64> }
+
+/// The shares of the pixels that lie within one cell around each of `count + 1` points, or within one pixel
+/// when that is wider. That blends neighbors, and keeps all of a fine map
+fn pixel_shares(pixels: u64, count: u64, closes: bool) -> Vec<Vec<(u64, f64)>> {
+    let all = pixels.to_f64()
+    let wide = (all / count.to_f64()).max(1.0)
+    let out: Vec<Vec<(u64, f64)>> = []
+    for i in 0..(count + 1) {
+        let from = all * i.to_f64() / count.to_f64() - 0.5 * wide
+        let to = from + wide
+        let shares: Vec<(u64, f64)> = []
+        for p in std.f64.floor(from).to_i64()..std.f64.ceil(to).to_i64() {
+            let part = to.min(p.to_f64() + 1.0) - from.max(p.to_f64())
+            // beyond the edge, the last pixel goes on
+            let n = pixels.to_i64()
+            let pixel = if closes { ((p % n) + n) % n } else if p < 0 { 0 } else if p >= n { n - 1 } else { p }
+            if part > 0.0 { shares.push((pixel.to_u64(), part / wide)) }
+        }
+        out.push(shares)
+    }
+    out
+}
+
+/// The sum of a row of pixels up to a place in it. `sums` has those at the edges of all pixels
+fn pixels_up_to(sums: [f64], x: f64, closes: bool) -> f64 {
+    let n = sums.len() - 1
+    let all = n.to_f64()
+    if closes {
+        let laps = std.f64.floor(x / all)
+        let within = std.f64.clamp(x - laps * all, 0.0, all)
+        let i = std.num.min(std.f64.floor(within).to_u64(), n - 1)
+        return laps * sums[n] + sums[i] + (within - i.to_f64()) * (sums[i + 1] - sums[i])
+    }
+    // beyond the edge, the last pixel goes on
+    let i = std.num.min(std.f64.floor(x.max(0.0)).to_u64(), n - 1)
+    sums[i] + (x - i.to_f64()) * (sums[i + 1] - sums[i])
+}
+
+/// The map at the corners of a net, still from 0 to 1
+fn HeightMap.net(m: HeightMap, c: TextureCells) -> TextureNet {
+    let net = TextureNet { across: c.across, up: c.up, closes: c.closes, closes_up: c.closes_up, heights: [], wide: c.wide.clone() }
+    let widest: f64 = 0.0
+    for w in c.wide { widest = widest.max(w) }
+    let rows = pixel_shares(m.rows, c.up, c.closes_up)
+    let sums: Vec<Vec<f64>> = []
+    for r in 0..m.rows {
+        let line: Vec<f64> = [0.0]
+        for p in 0..m.columns { line.push(line[p] + m.heights[r * m.columns + p]) }
+        sums.push(line)
+    }
+    let all = (m.columns * c.copies).to_f64()
+    for j in 0..(c.up + 1) {
+        // where cells get narrower, each covers more of the map, so nothing gets finer than the widest cells. At a tip
+        // each covers a whole row
+        let wide = (all / c.across.to_f64() * (widest / c.wide[j].max(JOIN))).max(1.0).min(all)
+        for i in 0..net.columns() {
+            let middle = all * i.to_f64() / c.across.to_f64()
+            let sum: f64 = 0.0
+            for (r, share) in rows[c.up - j] { sum += share * (pixels_up_to(sums[r], middle + 0.5 * wide, c.closes) - pixels_up_to(sums[r], middle - 0.5 * wide, c.closes)) }
+            net.heights.push(std.f64.clamp(sum / wide, 0.0, 1.0))
+        }
+    }
+    net
+}
+
+/// A corner of a cell
+@derive(Copy) struct NetSpot { i: u64, j: u64 }
+
+/// Half of a square of cells. The long side runs from `a` to `b`, with `c` on its left
+@derive(Copy) struct NetHalf { a: NetSpot, b: NetSpot, c: NetSpot }
+
+/// The middle of the long side, or nothing for half a cell
+fn NetHalf.middle(h: NetHalf) -> Option<NetSpot> {
+    let (i, j) = (h.a.i + h.b.i, h.a.j + h.b.j)
+    if i % 2 == 1 || j % 2 == 1 { .None } else { .Some(NetSpot { i: i / 2, j: j / 2 }) }
+}
+
+/// The two halves of a square. Squares side by side have their diagonals the other way around, so that those of each four
+/// meet in their middle
+fn net_halves(i: u64, j: u64, size: u64) -> [NetHalf; 2] {
+    let (low, right) = (NetSpot { i, j }, NetSpot { i: i + size, j })
+    let (left, high) = (NetSpot { i, j: j + size }, NetSpot { i: i + size, j: j + size })
+    if (i / size + j / size) % 2 == 0 {
+        [NetHalf { a: high, b: low, c: right }, NetHalf { a: low, b: high, c: left }]
+    } else {
+        [NetHalf { a: right, b: left, c: low }, NetHalf { a: left, b: right, c: high }]
+    }
+}
+
+/// A net in space
+///
+/// `points` has `across + 1` points for each of `up + 1` rows. `rising` tells for each cell whether its crease runs from its
+/// first corner to the opposite one
+struct NetSheet { across: u64, up: u64, closes: bool, closes_up: bool, tips: (bool, bool), points: Vec<V3>, rising: Vec<bool> }
+
+/// How cells may join: how far they may lie from the triangle, how far they may slide along it, and the most cells along
+/// one side of a square, a power of 2
+@derive(Copy) struct NetLimits { chord: f64, slide: f64, most: u64 }
+
+fn NetSheet.index(n: NetSheet, s: NetSpot) -> u64 { s.j * (n.across + 1) + s.i }
+
+/// The number of a corner, the same on both sides of a seam
+fn NetSheet.corner(n: NetSheet, s: NetSpot) -> u64 {
+    n.index(NetSpot { i: if n.closes { s.i % n.across } else { s.i }, j: if n.closes_up { s.j % n.up } else { s.j } })
+}
+
+/// The number of a point, one for a whole tip
+fn NetSheet.id(n: NetSheet, s: NetSpot) -> u64 {
+    if (s.j == 0 && n.tips.0) || (s.j == n.up && n.tips.1) { n.index(NetSpot { i: 0, j: s.j }) } else { n.corner(s) }
+}
+
+/// Whether a square of cells lies on the net as a whole
+fn NetSheet.holds(n: NetSheet, i: u64, j: u64, size: u64, most: u64) -> bool { size <= most && i + size <= n.across && j + size <= n.up }
+
+/// The largest squares that cover the net, with their sizes. Each starts at a multiple of its size
+fn NetSheet.squares(n: NetSheet, most: u64) -> Vec<(NetSpot, u64)> {
+    let out: Vec<(NetSpot, u64)> = []
+    let open: Vec<(NetSpot, u64)> = []
+    for j in 0..((n.up + most - 1) / most) { for i in 0..((n.across + most - 1) / most) { open.push((NetSpot { i: i * most, j: j * most }, most)) } }
+    while open.try_pop() is .Some((at, size)) {
+        if at.i >= n.across || at.j >= n.up { continue }
+        if n.holds(at.i, at.j, size, most) {
+            out.push((at, size))
+            continue
+        }
+        let half = size / 2
+        for (i, j) in [(0u64, 0u64), (half, 0), (0, half), (half, half)] { open.push((NetSpot { i: at.i + i, j: at.j + j }, half)) }
+    }
+    out
+}
+
+/// Whether the cells below a triangle lie too far from it. Its long side and its corner are those of `h`
+///
+/// A place may slide along the triangle as long as its height is right, counted along the line to the same corner of
+/// `other`, the sheet on the far side of the tool. Between the corners and the middles of the cells everything is straight, so no other places can lie farther away
+fn NetSheet.strays(n: NetSheet, other: NetSheet, h: NetHalf, limits: NetLimits) -> bool {
+    let (from, first, second) = (n.points[n.index(h.c)], n.points[n.index(h.a)], n.points[n.index(h.b)])
+    let (u, v) = (first.minus(from), second.minus(from))
+    let normal = u.cross(v)
+    let size = normal.dot(from.minus(other.points[n.index(h.c)]).unit()).abs()
+    // half steps, so that the middles of cells have whole numbers too
+    let (ci, cj) = (2 * h.c.i.to_i64(), 2 * h.c.j.to_i64())
+    let (ai, aj) = (h.a.i.to_i64() - h.c.i.to_i64(), h.a.j.to_i64() - h.c.j.to_i64())
+    let (bi, bj) = (h.b.i.to_i64() - h.c.i.to_i64(), h.b.j.to_i64() - h.c.j.to_i64())
+    let whole = 2 * (ai * ai + aj * aj)
+    let (low_i, high_i) = (ci + 2 * std.num.min(0, std.num.min(ai, bi)), ci + 2 * std.num.max(0, std.num.max(ai, bi)))
+    let (low_j, high_j) = (cj + 2 * std.num.min(0, std.num.min(aj, bj)), cj + 2 * std.num.max(0, std.num.max(aj, bj)))
+    let chord = limits.chord.max(JOIN)
+    let slide = limits.slide.max(chord)
+    let y = low_j
+    while y <= high_j {
+        let x = low_i + (y - low_j) % 2
+        while x <= high_i {
+            let (di, dj) = (x - ci, y - cj)
+            let (p, q) = (di * ai + dj * aj, di * bi + dj * bj)
+            if p >= 0 && q >= 0 && p + q <= whole {
+                let here = n.place(x.to_u64(), y.to_u64())
+                let off = here.minus(from).minus(u.times(p.to_f64() / whole.to_f64())).minus(v.times(q.to_f64() / whole.to_f64()))
+                let far = off.dot(off)
+                if far > slide * slide { return true }
+                if far > chord * chord && (!(size > 0.0) || off.dot(normal).abs() > chord * size) { return true }
+            }
+            x += 2
+        }
+        y += 1
+    }
+    false
+}
+
+/// A corner or the middle of a cell, counted in half steps
+fn NetSheet.place(n: NetSheet, x: u64, y: u64) -> V3 {
+    let at = n.index(NetSpot { i: x / 2, j: y / 2 })
+    if x % 2 == 0 { return n.points[at] }
+    let (p, q) = if n.rising[(y / 2) * n.across + x / 2] { (at, at + n.across + 2) } else { (at + 1, at + n.across + 1) }
+    space_blend(n.points[p], n.points[q], 0.5)
+}
+
+/// How far the steepest cell leans out over the ones below it, in degrees from upright
+fn NetSheet.steepest_lean(n: NetSheet, up: V3, rises: f64) -> f64 {
+    let steepest: f64 = 0.0
+    for j in 0..n.up {
+        for i in 0..n.across {
+            let low = j * (n.across + 1) + i
+            let (a, b, c, d) = (n.points[low], n.points[low + 1], n.points[low + n.across + 2], n.points[low + n.across + 1])
+            for t in if n.rising[j * n.across + i] { [[a, b, c], [a, c, d]] } else { [[a, b, d], [b, c, d]] } {
+                steepest = steepest.max(lean_out(t[1].minus(t[0]).cross(t[2].minus(t[0])), up, rises))
+            }
+        }
+    }
+    std.f64.asin(steepest.min(1.0)) * 180.0 / std.f64.PI
+}
+
+/// Finds the corners that have to stay, and adds them to those in `kept`
+///
+/// A triangle can only be cut in half where its neighbor is cut too. So a corner needs those of the larger triangles around
+/// it. From the smallest squares to the largest ones, each finds its corners already known. Without limits it
+/// only adds these. `other` is the sheet on the far side of the tool
+fn NetSheet.sift(n: NetSheet, other: NetSheet, most: u64, limits: Option<NetLimits>, mut kept: Vec<bool>) {
+    for (at, size) in n.squares(most) {
+        for (i, j) in [(0u64, 0u64), (size, 0), (0, size), (size, size)] { kept[n.corner(NetSpot { i: at.i + i, j: at.j + j })] = true }
+    }
+    let size: u64 = 2
+    while size <= most {
+        let half = size / 2
+        let (columns, rows) = (n.across / size, n.up / size)
+        let sides = [(half, 0u64), (size, half), (half, size), (0, half)]
+        if limits is .Some(l) {
+            for y in 0..rows { for x in 0..columns {
+                let at = NetSpot { i: x * size, j: y * size }
+                let middle = NetSpot { i: at.i + half, j: at.j + half }
+                let round = [at, NetSpot { i: at.i + size, j: at.j }, NetSpot { i: at.i + size, j: at.j + size }, NetSpot { i: at.i, j: at.j + size }]
+                for k in 0..4 {
+                    let side = n.corner(NetSpot { i: at.i + sides[k].0, j: at.j + sides[k].1 })
+                    if !kept[side] && n.strays(other, NetHalf { a: round[k], b: round[(k + 1) % 4], c: middle }, l) { kept[side] = true }
+                }
+            } }
+        }
+        for y in 0..rows { for x in 0..columns {
+            let at = NetSpot { i: x * size, j: y * size }
+            let middle = n.corner(NetSpot { i: at.i + half, j: at.j + half })
+            for (i, j) in sides { if kept[n.corner(NetSpot { i: at.i + i, j: at.j + j })] { kept[middle] = true } }
+            let halves = net_halves(at.i, at.j, size)
+            if limits is .Some(l) { for h in halves { if !kept[middle] && n.strays(other, h, l) { kept[middle] = true } } }
+            if kept[middle] { for h in halves { kept[n.corner(h.c)] = true } }
+        } }
+        size *= 2
+    }
+}
+
+/// The triangles between the corners that stay, counterclockwise as seen from above
+fn NetSheet.triangles(n: NetSheet, most: u64, kept: [bool]) -> Vec<[NetSpot; 3]> {
+    let out: Vec<[NetSpot; 3]> = []
+    // the halves of single cells, each with its own bit
+    let single: Vec<u64> = Vec.filled(n.across * n.up, 0)
+    let open: Vec<NetHalf> = []
+    for (at, size) in n.squares(most) {
+        for h in net_halves(at.i, at.j, size) { open.push(h) }
+        while open.try_pop() is .Some(h) {
+            if h.middle() is .Some(m) {
+                if kept[n.corner(m)] {
+                    open.push(NetHalf { a: h.c, b: h.a, c: m })
+                    open.push(NetHalf { a: h.b, b: h.c, c: m })
+                } else { out.push([h.a, h.b, h.c]) }
+                continue
+            }
+            let (i, j) = (std.num.min(h.a.i, h.b.i), std.num.min(h.a.j, h.b.j))
+            single[j * n.across + i] += if h.c.i > i { 1 } else { 2 }
+        }
+    }
+    for j in 0..n.up {
+        for i in 0..n.across {
+            let bits = single[j * n.across + i]
+            if bits == 0 { continue }
+            if bits == 3 {
+                // the crease of a whole cell follows the ridge or the valley
+                let (a, b, c, d) = (NetSpot { i, j }, NetSpot { i: i + 1, j }, NetSpot { i: i + 1, j: j + 1 }, NetSpot { i, j: j + 1 })
+                if n.rising[j * n.across + i] {
+                    out.push([a, b, c])
+                    out.push([a, c, d])
+                } else {
+                    out.push([a, b, d])
+                    out.push([b, c, d])
+                }
+                continue
+            }
+            for h in net_halves(i, j, 1) { if (h.c.i > i) == (bits == 1) { out.push([h.a, h.b, h.c]) } }
+        }
+    }
+    out
+}
+
+/// The corners along an edge of the net that stay: a row from left to right, or a column from below
+fn NetSheet.border(n: NetSheet, side: NetSide, kept: [bool]) -> Vec<NetSpot> {
+    let spots: Vec<NetSpot> = match side {
+        .Low => [NetSpot { i, j: 0 } for i in 0..(n.across + 1)]
+        .High => [NetSpot { i, j: n.up } for i in 0..(n.across + 1)]
+        .Left => [NetSpot { i: 0, j } for j in 0..(n.up + 1)]
+        .Right => [NetSpot { i: n.across, j } for j in 0..(n.up + 1)]
+    }
+    [s for s in spots if kept[n.corner(s)]]
+}
+
+@derive(Copy, Eq) enum NetSide { Low, High, Left, Right }
+
+/// The edges that need a wall
+fn NetSheet.open_sides(n: NetSheet) -> Vec<NetSide> {
+    let out: Vec<NetSide> = []
+    if !n.closes_up && !n.tips.0 { out.push(.Low) }
+    if !n.closes_up && !n.tips.1 { out.push(.High) }
+    if !n.closes {
+        out.push(.Left)
+        out.push(.Right)
+    }
+    out
+}
+
+/// Keeps the same corners along the edges of two sheets, so that a wall fits between them
+fn NetSheet.match_edges(n: NetSheet, most: u64, mut first: Vec<bool>, mut second: Vec<bool>) {
+    loop {
+        let same = true
+        for side in n.open_sides() {
+            for k in 0..((if side is .Low | .High { n.across } else { n.up }) + 1) {
+                let c = n.corner(match side { .Low => NetSpot { i: k, j: 0 }, .High => NetSpot { i: k, j: n.up }, .Left => NetSpot { i: 0, j: k }, .Right => NetSpot { i: n.across, j: k } })
+                if first[c] == second[c] { continue }
+                same = false
+                first[c] = true
+                second[c] = true
+            }
+        }
+        if same { return }
+        n.sift(n, most, .None, mut first)
+        n.sift(n, most, .None, mut second)
+    }
+}

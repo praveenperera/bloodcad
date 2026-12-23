@@ -1,7 +1,7 @@
 namespace cad
 
 /// What replaces a corner
-@derive(Copy) pub enum CornerCut {
+@derive(Copy, std.Show) pub enum CornerCut {
     /// An arc of this radius that touches both edges
     Round(f64)
     /// A straight edge between the points where an arc of this radius would touch
@@ -16,7 +16,7 @@ fn size_is_zero(size: f64) -> bool { size.abs() <= JOIN }
 fn CornerCut.radius(cut: CornerCut) -> f64 { match cut { .Round(r) => r, .Bevel(r) => r, .Dogbone(r) => r } }
 
 /// A corner of an outline, for choosing some of them
-@derive(Copy) pub struct Corner {
+@derive(Copy, std.Show) pub struct Corner {
     pub at: V2
     /// Change of direction in degrees. Positive corners point out of the material, also at holes
     pub turn: f64

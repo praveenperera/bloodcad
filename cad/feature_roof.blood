@@ -10,7 +10,7 @@ namespace cad
 struct Shrinking { fronts: Vec<Front>, rings: Vec<Vec<Eave>>, places: Vec<V3>, time: f64 }
 
 /// A stretch where two or more sides of an outline met while moving in, at height `z`
-@derive(Copy) pub struct SkeletonLine { pub from: V3, pub to: V3 }
+@derive(Copy, std.Show) pub struct SkeletonLine { pub from: V3, pub to: V3 }
 
 /// Closer than this, corners of a shrinking outline have met
 const MET_ROOF: f64 = 1e-7

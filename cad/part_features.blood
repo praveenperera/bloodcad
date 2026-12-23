@@ -14,7 +14,7 @@ namespace cad
     Pointed { degrees: f64 }
     /// A floor like the inside of a ball
     Ball
-    /// A step or a cone that leads into a narrower hole. `open` tells whether a drill could leave through that one
+    /// A step or a cone that leads into a narrower hole on the same axis. `open` tells whether a drill could leave through that one
     Narrower { radius: f64, open: bool }
     /// Closed by something else, such as a slope
     Closed

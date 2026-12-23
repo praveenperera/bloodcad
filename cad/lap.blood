@@ -14,6 +14,8 @@ pub struct LapSpec {
     pub clearance: f64 = 0.2
     /// The gap at the cut and at the end of the tongue
     pub end_gap: f64 = 0.3
+    /// Another gap at the end of the tongue, when that is not the same as at the cut
+    pub tip_gap: Option<f64> = .None
     pub tolerance: Tolerance = Tolerance.standard()
 }
 
@@ -29,7 +31,7 @@ pub struct LapPieces {
 @derive(Copy, std.Show) pub enum LapError {
     /// The plane of the cut has nothing of the wall on one side
     CutMissed
-    /// The plane where the tongue stops has nothing of the wall in front of it, or the chosen faces end before it
+    /// Nothing of the wall is left in front of the tongue and the gap at its end, or the chosen faces end before that
     EndMissed
     /// Both planes meet in the wall, or the plane of the end lies behind the cut there
     PlanesMeet { at: V3 }
@@ -48,9 +50,11 @@ pub struct LapPieces {
 /// The tongue follows the faces that you choose, so it bends as the wall does. The gap to the wall over it is measured on
 /// the result, and so is the thickness of both. Glue holds the pieces together, as nothing else does
 pub fn split_lap(wall: Solid, spec: LapSpec) -> LapPieces fails { FeatureError, JointError, LapError } {
-    let (t, c, gap) = (spec.thickness, spec.clearance, spec.end_gap)
+    let (t, c, gap, tip) = (spec.thickness, spec.clearance, spec.end_gap, spec.tip_gap ?? spec.end_gap)
     joint_size("clearance", c, JOINT_GAP)?
     joint_size("end gap", gap, JOINT_GAP)?
+    joint_size("tip gap", tip, JOINT_GAP)?
+    let least = c.min(gap).min(tip)
     joint_size("thickness", t, JOINT_WALL)?
     // a coarse tolerance must not hide a gap or a wall that is missing
     let slack = (2.0 * spec.tolerance.chord).min(c / 4.0).min(JOINT_GAP) + 1e-3
@@ -62,7 +66,9 @@ pub fn split_lap(wall: Solid, spec: LapSpec) -> LapPieces fails { FeatureError, 
     let faces = lap_faces(wall, spec)?
     let (tongue, room) = (lap_layer(wall, faces, t, spec.tolerance)?, lap_layer(wall, faces, t + c, spec.tolerance)?)
     // the start of the front piece, and the end of its room
-    let (start, stop) = (spec.at.ahead(gap)?, spec.end.ahead(gap)?)
+    let (start, stop) = (spec.at.ahead(gap)?, spec.end.ahead(tip)?)
+    // a room that is open at its far end would leave only the thin wall over it
+    if wall.halved(stop)?.front is .None { fail LapError.EndMissed }
     lap_cover(wall, spec, faces, t + c, slack, start, stop)?
     // each piece is one cut with one tool, so no Boolean ends on the faces of an earlier one
     let back = core(try cut(wall, core(try cut(half_space(wall, spec.at)?, core(try cut(tongue, half_space(wall, spec.end)?))?))?))?.proven()?
@@ -72,7 +78,7 @@ pub fn split_lap(wall: Solid, spec: LapSpec) -> LapPieces fails { FeatureError, 
     let short = REACH
     for p in back.points { if spec.end.height(p).abs() < 10.0 * SPECK { short = short.min(spec.at.height(p)) } }
     // so far from its ends, only the wall over the tongue can be near it
-    let inset = (c - gap).max(0.0) + JOINT_GAP
+    let inset = (c - gap.min(tip)).max(0.0) + JOINT_GAP
     if short == REACH { fail LapError.EndMissed }
     joint_size("end", short, JOINT_WALL + 2.0 * (gap + inset))?
     if back.shell_count() > behind.shell_count() { fail LapError.Loose { at: lap_smallest(back) } }
@@ -80,8 +86,8 @@ pub fn split_lap(wall: Solid, spec: LapSpec) -> LapPieces fails { FeatureError, 
     if front.shell_count() > ahead { fail LapError.Loose { at: lap_smallest(front) } }
 
     match fit(back, front) {
-        .Apart { gap: least } => if least < c.min(gap) - slack { fail LapError.Tight { at: closest_points(back, front).first, gap: least, least: c.min(gap) } }
-        _ => fail LapError.Tight { at: closest_points(back, front).first, gap: 0.0, least: c.min(gap) }
+        .Apart { gap: found } => if found < least - slack { fail LapError.Tight { at: closest_points(back, front).first, gap: found, least } }
+        _ => fail LapError.Tight { at: closest_points(back, front).first, gap: 0.0, least }
     }
     let middle = lap_between(back, spec.at.ahead(inset)?, spec.end.ahead(-inset)?)? ?? { fail LapError.CannotFollow { at: spec.at.origin() } }
     let near = closest_points(middle, front)
@@ -98,14 +104,17 @@ fn Plane.turned(p: Plane) -> Plane fails { FeatureError } { core(try Plane.new(p
 /// How far a point is in front of the plane
 fn Plane.height(p: Plane, at: V3) -> f64 { at.minus(p.origin()).dot(p.normal().vector()) }
 
-/// The chosen triangles near the tongue. The wall may do what it likes farther away
+/// The chosen triangles near the tongue and its room. The wall may do what it likes farther away
 fn lap_faces(wall: Solid, spec: LapSpec) -> Vec<u64> fails { FeatureError } {
-    let margin = 2.0 * (spec.thickness + spec.clearance) + 1.0
+    let depth = spec.thickness + spec.clearance
+    let margin = 2.0 * depth + 1.0
+    // the room goes on for a whole gap behind the tongue, however wide that is
+    let behind = margin.max((spec.tip_gap ?? spec.end_gap) + depth)
     let out: Vec<u64> = []
     for t in core(try spec.faces.triangles_on(wall))? {
         let (ahead, before) = (-REACH, REACH)
         for p in wall.triangle(t) { ahead = ahead.max(spec.at.height(p)); before = before.min(spec.end.height(p)) }
-        if ahead > -margin && before < margin { out.push(t) }
+        if ahead > -margin && before < behind { out.push(t) }
     }
     if out.is_empty() { fail .Missed }
     out

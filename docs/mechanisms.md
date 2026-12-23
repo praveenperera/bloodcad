@@ -282,6 +282,29 @@ fn slow_turn() -> cad.WormDrive fails { cad.GearError, cad.ShapeError, cad.Motio
 }
 ```
 
+`worm_drive` gives the worm the same flanks as a helical gear, which bulge a little. For flanks that are straight in a cut along
+the axis, wind a tooth with straight sides around a core. Turn it with `cad.Affine.turn_y(90.0)` to lay its axis along x, and check
+it against its wheel with a [`Motion`](#motion):
+
+```blood
+/// A worm with one start whose sides are straight in a cut along its axis: module 2 and 20 degrees in that cut, 20 mm
+/// across at the pitch circle, 30 mm long
+fn straight_worm() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
+    let (module, middle, length) = (2.0f64, 10.0f64, 30.0f64)
+    let (rise, root, tip) = (std.f64.PI * module, middle - 1.25 * module, middle + module)
+    let (sine, cosine) = cad.sin_cos_degrees(20.0)
+    // half of a tooth at the pitch circle, 0.1 mm thinner on each side for the gap
+    let half = rise / 4.0 - 0.1
+    let tooth = cad.RidgeOptions {
+        depth: .Some(tip - root), half_width: .Some(half + (middle - root) * sine / cosine), crest: half - module * sine / cosine,
+    }
+    // one turn too many at each end, which the cut takes away
+    let ridge = cad.thread_ridge(root, rise, length + 2.0 * rise, tooth)?.moved(cad.Affine.shift(cad.v3(0.0, 0.0, -rise)))?
+    let core = cad.cylinder(root, length + 4.0 * rise, .{ at: cad.v3(0.0, 0.0, -2.0 * rise) })?
+    cad.intersect(cad.union(core, ridge)?, cad.box(40.0, 40.0, length, .Center(cad.v3(0.0, 0.0, length / 2.0)))?)?
+}
+```
+
 ### Step drives
 
 A `geneva_drive` turns a wheel by even steps, and holds it still while the crank goes on:
@@ -303,9 +326,16 @@ fn quarter_turns() -> cad.GenevaDrive fails { cad.ShapeError, cad.JointError, ca
   `cad.Affine.turn_x(180.0)` to have the arm on top, and give the wheel an axle that ends below the arm
 - `wheel_turn` tells where the wheel is for each angle of the crank. `motion` moves both for a whole turn, with your own parts
   if you add them. `check` proves the gap
-- To change a part, put your own in its place with `drive.wheel = mine`. `motion` then moves that one
+- The drive works out its wheel, slots, hollows and disk, and takes no sizes for them. When a drawing gives those, draw both parts
+  yourself, standing as the ones of the drive do, and put them in with `drive.crank = mine` and `drive.wheel = mine`. `motion`,
+  `check` and `wheel_turn` go on working if the middle of your pin is `distance` times the sine of 180 / `steps` degrees from the axis of the
+  crank. With any other length the pin knocks against the slot
+- In a `kit` model, the wheel [follows](models.md#parts-that-move) the crank by the same function:
+  `turning.follows(wheel, { degrees => cad.Affine.turn(drive.wheel_turn(degrees), axle) })?`
 - Many steps in a small drive are refused with `NoHold`, and so is a thin pin, as the disk would let the wheel go before the pin
   has it. The wheel could then stand in the way of the pin
+- The wheel has the most play when the pin is at its rim, just before a step and just after it. With 6 steps, 50 mm between the
+  axes, a pin of 6 mm and a `gap` of 0.4 mm it can turn by about 3° there. The pin then pushes it into place
 
 ## Motion
 
@@ -409,6 +439,28 @@ fn lid_play(lid: cad.Solid, box: cad.Solid) -> Option<f64> fails { cad.ShapeErro
   another one from the start, has a travel of 0
 
 In a model of `kit`, [`design.play`](models.md#how-far-a-part-can-go) asks the same in every `check`.
+
+Both look at the parts where you put them. What turns may be looser at another angle, so try a whole turn. The wheel of `quarter_turns`
+has 0.8 degrees of play while the disk holds it, and 3.4 degrees just before the pin comes in:
+
+```blood
+/// How far the wheel of a step drive can turn by itself where it is loosest, in degrees
+fn loosest(drive: cad.GenevaDrive) -> f64 fails { cad.ShapeError, cad.MotionError } {
+    let wheel = drive.wheel.moved(drive.place.map())?
+    let axle = cad.Axis { through: drive.place.map().point(cad.ORIGIN), direction: cad.Z_AXIS }
+    let most = 0.0f64
+    // half a turn of the crank, as the other half is its mirror image
+    for i in 0..=18u64 {
+        let crank = 10.0 * i.to_f64()
+        let others = [("crank", drive.crank.moved(cad.Affine.turn_z(crank))?)]
+        let there = wheel.moved(cad.Affine.turn(drive.wheel_turn(crank), axle))?
+        let ahead = cad.play_of(there, others, .Turn { around: axle, ratio: 1.0 })?.travel
+        let back = cad.play_of(there, others, .Turn { around: axle, ratio: -1.0 })?.travel
+        most = most.max(ahead + back)
+    }
+    most
+}
+```
 
 ### Parts that sink
 

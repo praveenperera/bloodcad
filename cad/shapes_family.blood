@@ -111,32 +111,59 @@ fn ShapeNet.join_pieces(net: ShapeNet, points: [V3], mut free: Vec<bool>, mut cl
 /// Joins the claims that are parts of one surface
 ///
 /// On a rough file the search stops at a facet that rounding has tilted, and starts again behind it with slightly other
-/// numbers
+/// numbers. On an exact one that happens inside of a ring, and only claims side by side are parts of one
 fn ShapeNet.joined_claims(net: ShapeNet, points: [V3], claims: [ShapeClaim]) -> Vec<ShapeClaim> {
+    let rough = net.noise > SHAPE_ROUGH
+    let beside = if rough { [] } else { net.claims_beside(claims) }
     let left: Vec<Option<ShapeClaim>> = [.Some(c.clone()) for c in claims]
     let out: Vec<ShapeClaim> = []
-    loop {
-        // the one with the most facets has the best numbers
-        let (first, most) = (left.len(), 0u64)
-        for i in 0..left.len() { if left[i] is .Some(c) && c.growth.members.len() > most { first = i; most = c.growth.members.len() } }
-        if first == left.len() { return out }
-        let .Some(home) = left[first] else { return out }
+    // the one with the most facets has the best numbers
+    let order: Vec<(f64, u64)> = [(-claims[i].growth.members.len().to_f64(), i) for i in 0..claims.len()]
+    order.sort_by { a, b => by_key(a, b) }
+    for (_, first) in order {
+        let .Some(home) = left[first] else { continue }
         let home = home.clone()
         left[first] = .None
-        let again = true
-        while again {
-            again = false
-            for i in 0..left.len() {
+        // the numbers of the claims to look at next
+        let next: Vec<u64> = if rough { Vec.from_fn<u64>(left.len()) { i => i } } else { beside[first].clone() }
+        while !next.is_empty() {
+            let again: Vec<u64> = []
+            let joined = false
+            for i in next {
                 let .Some(c) = left[i] else { continue }
                 if net.joined(points, home, c) is .Some(both) {
                     home = both
                     left[i] = .None
-                    again = true
+                    if !rough { for k in beside[i] { again.push(k) } }
+                    joined = true
                 }
             }
+            next = if rough && joined { Vec.from_fn<u64>(left.len()) { i => i } } else { again }
         }
         out.push(home)
     }
+    out
+}
+
+/// The claims that meet each claim smoothly
+fn ShapeNet.claims_beside(net: ShapeNet, claims: [ShapeClaim]) -> Vec<Vec<u64>> {
+    let owner: Vec<Option<u64>> = Vec.filled(net.patches.len(), Option<u64>.None)
+    for c in 0..claims.len() { for i in claims[c].growth.members { owner[i] = .Some(c) } }
+    let out: Vec<Vec<u64>> = Vec.from_fn<Vec<u64>>(claims.len()) { _ => [] }
+    for b in net.bends {
+        let (.Some(x), .Some(y)) = (owner[b.a], owner[b.b]) else { continue }
+        if x == y || b.turn > net.turn || out[x].contains(y) { continue }
+        out[x].push(y)
+        out[y].push(x)
+    }
+    out
+}
+
+/// Whether nine out of ten patches belong to a surface
+fn ShapeGrowth.holds_most(g: ShapeGrowth, patches: [u64]) -> bool {
+    let own: Set<u64> = Set.new()
+    for i in g.members { own.insert(i) }
+    10 * [i for i in patches if own.contains(i)].len() >= 9 * patches.len()
 }
 
 /// One claim for two, if one surface fits both
@@ -151,8 +178,10 @@ fn ShapeNet.joined(net: ShapeNet, points: [V3], a: ShapeClaim, b: ShapeClaim) ->
         let .Some(better) = surface.fitted_to(net.points_on(points, surface, members, within)) else { return .None }
         surface = better
     }
-    let growth = net.kept_on(points, surface, members, a.growth.sag.max(b.growth.sag), a.growth.sag.max(b.growth.sag))?
-    if 10 * growth.members.len() < 9 * members.len() { return .None }
+    let sag = a.growth.sag.max(b.growth.sag)
+    let growth = net.kept_on(points, surface, members, sag, sag)?
+    // a small one must not get lost beside a large one
+    if !growth.holds_most(a.growth.members) || !growth.holds_most(b.growth.members) { return .None }
     let proof = net.proof(points, growth)?
     .Some(ShapeClaim { growth, proof })
 }

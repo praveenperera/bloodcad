@@ -10,7 +10,7 @@ if (!partsPath || !folder) throw new Error("usage: node print.ts PARTS_JSON FOLD
 type Material = { slot: number; name?: string; color?: string };
 type Faces = { material: Material; first: number; count: number };
 type Body = { id: string; mesh: string; sha256: string; assembled_mesh?: string; material?: Material; faces?: Faces[] };
-type Part = { id: string; mesh?: string; sha256?: string; assembled_mesh?: string; material?: Material; faces?: Faces[]; bodies?: Body[]; print_transform: number[]; assembly_transform: number[] };
+type Part = { id: string; mesh?: string; sha256?: string; assembled_mesh?: string; material?: Material; faces?: Faces[]; bodies?: Body[]; supports?: string; brim?: string; brim_mm?: number; print_transform: number[]; assembly_transform: number[] };
 const source: { model?: string; bed_mm: { width: number; depth: number }; parts: Part[]; plates: { number: number; name: string; parts: string[] }[] } = JSON.parse(readFileSync(partsPath, "utf8"));
 const middle = [source.bed_mm.width / 2, source.bed_mm.depth / 2, 0];
 
@@ -79,6 +79,20 @@ function checkMarks(what: string, file: ThreeMf, id: string, wanted: [string, nu
   check(JSON.stringify(got) === JSON.stringify(wanted.map(([name, slot]) => [name, slot ? `${slot}` : ""])), `${what}: OrcaSlicer reads ${got.map(([name, slot]) => (slot ? `${name} in filament ${slot}` : name)).join(", ")}`);
 }
 const slot = ({ material }: Known) => material?.slot ?? 0;
+/** The settings of OrcaSlicer for what a part asks for */
+const settingsFor = ({ supports, brim, brim_mm }: Part): string[] => [
+  ...(supports ? [`enable_support=${supports === "off" ? 0 : 1}`] : []),
+  ...(supports && supports !== "off" ? [`support_on_build_plate_only=${supports === "from-bed" ? 1 : 0}`] : []),
+  ...(brim ? [`brim_type=${{ auto: "auto_brim", width: "outer_only", off: "no_brim" }[brim]}`] : []),
+  // the files have four decimals
+  ...(brim === "width" ? [`brim_width=${+brim_mm!.toFixed(4)}`] : []),
+];
+/** Requires these settings on an object, no other one, and none on its bodies */
+function checkSettings(what: string, file: ThreeMf, id: string, wanted: string[]) {
+  const entry = (file.parts.get("Metadata/model_settings.config") ?? "").split("<object ").find((o) => o.startsWith(`id="${id}">`)) ?? "";
+  const got = entry.split("</object>")[0].split("<part ").map((text) => [...text.matchAll(/key="([^"]*)" value="([^"]*)"/g)].filter(([, key]) => key !== "name" && key !== "extruder").map(([, key, value]) => `${key}=${value}`));
+  check(got.length > 0 && got[0].join() === wanted.join() && got.slice(1).every((own) => own.length === 0), `${what}: ${file.objects.get(id)!.name} asks OrcaSlicer for ${got.flat().join(", ") || "no setting"}`);
+}
 
 /** Checks the parts of one plate, whose front left corner is at a place in the file */
 function checkPlate(what: string, file: ThreeMf, items: ThreeMf["items"], parts: string[], corner: number[], forOrca = false) {
@@ -95,6 +109,7 @@ function checkPlate(what: string, file: ThreeMf, items: ThreeMf["items"], parts:
     const box = around(found.map((b) => measure(placed(b.mesh!, item.transform)).box)).map((x, i) => x - corner[i % 3]);
     check(same(item.transform, want, 1e-9), `${what}: ${name} has its print transform, from the middle of the bed`);
     check(Math.abs(box[2]) < 1e-3 && box[0] >= -1e-3 && box[1] >= -1e-3 && box[3] <= 2 * middle[0] + 1e-3 && box[4] <= 2 * middle[1] + 1e-3, `${what}: ${name} lies on the bed in ${show(box)}`);
+    checkSettings(what, file, item.id, settingsFor(part(name)));
     checkMarks(what, file, item.id, made.length === 1 ? [[name, slot(made[0])], [made[0].id, 0]] : [[name, 0], ...made.map((b): [string, number] => [b.id, slot(b)])]);
   }
 }
@@ -141,6 +156,7 @@ check(file.items.length === 1 && whole.name === "assembly" && whole.components.m
 check(whole.components.every((c, i) => same(c.transform, part(order[i].id).assembly_transform, 1e-9)), "assembly.3mf: each part has its assembly transform");
 order.forEach(({ body }, i) => checkBody("assembly.3mf", file.objects.get(whole.components[i].id)!, body));
 checkMarks("assembly.3mf", file, file.items[0].id, [["assembly", 0], ...order.map(({ name, body }): [string, number] => [name, slot(body)])]);
+checkSettings("assembly.3mf", file, file.items[0].id, []);
 const boxes = whole.components.map((c) => measure(placed(placed(file.objects.get(c.id)!.mesh!, c.transform), file.items[0].transform)).box);
 const box = around(boxes);
 check(Math.abs(box[2]) < 1e-3 && Math.abs(box[0] + box[3] - 2 * middle[0]) < 1e-3 && Math.abs(box[1] + box[4] - 2 * middle[1]) < 1e-3, `assembly.3mf: stands in the middle of the bed in ${show(box)}`);

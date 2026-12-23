@@ -1,6 +1,6 @@
 // short ways to write facts, with the reasons for the tolerances that most of them share
 import type { Axis, Fact, Motion, Pose, Range } from "./facts.ts";
-import { length, sub, type Vec } from "./vec.ts";
+import { add, length, scale, sub, type Vec } from "./vec.ts";
 
 /** The reasons behind the usual tolerances */
 export const FLAT = "Flat faces at round sizes. 0.05 mm covers rounding in the file and is less than a printer can show.";
@@ -41,6 +41,11 @@ export const ridge = (file: string, r: { radius: number; pitch: number; turns: n
 export const teeth = (piece: string, count: number, floor: number, radii: number[], width: (radius: number) => number, heights: number[], turned = heights.map(() => 0), at: Vec = [0, 0, 0]): Fact =>
   ({ kind: "teeth", id: id("teeth", piece), piece, at, count, radii: [floor, ...radii], widths: [undefined, ...radii.map(width)], heights, turned, tolerance: 0.08, why: "Flat pieces cost up to 0.053 mm along the circle on each flank, so a tooth may be 0.11 mm wider or narrower. The teeth may point in any direction, and one of them sets the place of the others. The roots may be rounded, so near them only the gaps count." });
 export const points = (name: string, inside: Vec[], outside: Vec[], why: string, file = "part"): Fact => ({ kind: "points", id: id("points", name), file, inside, outside, why });
+/** A place on a surface and the way out of the material there */
+export type Place = readonly [at: Vec, out: Vec];
+/** Surfaces, by places on them: there is material just below each one and air just above it */
+export const faces = (name: string, places: Place[], file = "part", off = 0.2, why = `The points lie ${off} mm on either side of the surface. Flat pieces cost up to 0.05 mm.`): Fact =>
+  points(name, places.map(([at, out]) => add(at, scale(out, -off))), places.map(([at, out]) => add(at, scale(out, off))), why, file);
 export const thin = (limit: number, share: number, why: string, file = "part"): Fact => ({ kind: "thin", id: id("thin", file), file, limit, share, why });
 export const wall = (atLeast: number, why: string, between?: [low: Vec, high: Vec], file = "part"): Fact => ({ kind: "wall", id: id("wall", file), file, atLeast, between, why });
 export const sharp = (length: number, why: string, file = "part", degrees = 45): Fact => ({ kind: "sharp", id: id("sharp", file), file, degrees, length, why });
