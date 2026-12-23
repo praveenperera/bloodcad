@@ -26,6 +26,11 @@ fn Loop.strands(l: Loop, first: i64, second: i64, mut out: Vec<Strand>) {
 /// Cuts all curves where they meet, finds out what lies on both sides of every piece, and joins the
 /// pieces between inside and outside. The inside of each loop is on its left. See `chain_links` for `split`
 fn mix_strands(strands: [Strand], mix: Mix, split: bool = false) -> Vec<Loop> fails { DrawingError } {
+    chain_links(mixed_links(strands, mix)?, split)?
+}
+
+/// The pieces between inside and outside, with the inside on their left
+fn mixed_links(strands: [Strand], mix: Mix) -> Vec<Link> fails { DrawingError } {
     if strands.len() > MOST_DRAWN { fail .Shape(.TooManyPoints(Excess { count: strands.len(), most: MOST_DRAWN })) }
     let links = link_strands(cut_strands(strands))
     let tree = BoxTree.new([Bounds.over(l.curve.bounds()) for l in links])
@@ -38,7 +43,7 @@ fn mix_strands(strands: [Strand], mix: Mix, split: bool = false) -> Vec<Loop> fa
         if left == right { continue }
         kept.push(if left { l } else { Link { curve: l.curve.reversed(), from: l.to, to: l.from, ..l } })
     }
-    chain_links(kept, split)?
+    kept
 }
 
 /// Cuts every strand where it meets another one
@@ -274,6 +279,15 @@ fn Bounds.lies_ahead(b: Bounds, o: V2, d: V2) -> bool {
     let (wide, high) = (0.5 * (b.high.x - b.low.x) + MEET, 0.5 * (b.high.y - b.low.y) + MEET)
     let (across, along) = (d.x.abs(), d.y.abs())
     (d.x * y - d.y * x).abs() <= wide * along + high * across && d.x * x + d.y * y + wide * across + high * along >= -MEET
+}
+
+/// The points where the outlines touch, as more than one of them goes on from there
+fn meeting_points(links: [Link]) -> Vec<V2> {
+    let seen: Set<u64> = Set.new()
+    let found: Set<u64> = Set.new()
+    let out: Vec<V2> = []
+    for l in links { if !seen.insert(l.from) && found.insert(l.from) { out.push(l.curve.from_point()) } }
+    out
 }
 
 /// Joins links to loops. The material of each loop is on its left

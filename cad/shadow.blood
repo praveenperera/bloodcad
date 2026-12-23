@@ -11,8 +11,8 @@ const UPRIGHT: f64 = 1e-9
 /// one height instead. brepjs calls this `drawProjection`, which also draws the inner edges.
 ///
 /// The outline has the corners of the triangles, so a round part gives a polygon within the tolerance of its
-/// facets. Where the shadow meets itself in one point, it ends 0.001 mm before it, as an outline cannot come to a
-/// point twice
+/// facets. No outline can come to one point twice. So where two parts of the shadow touch in a point, they are
+/// joined by a spot of 0.004 mm. Where edges lie almost on each other, corners may move by up to 0.0014 mm
 pub fn Solid.shadow(s: Solid, on: Plane) -> Sheet fails { DrawingError } {
     let up = on.normal().vector()
     let n = s.triangle_count()
@@ -29,10 +29,56 @@ pub fn Solid.shadow(s: Solid, on: Plane) -> Sheet fails { DrawingError } {
         let (from, to) = (flat[s.corners[h]], flat[s.corners[after(h)]])
         if from.minus(to).len() > 0.0 { strands.push(Strand { curve: Curve.Line { from, to }, first: 1, second: 0 }) }
     }
-    let loops = match (try mix_strands(strands, .Join)) {
-        .Err(.Touching(_)) => mix_strands(strands, .Join, true)?
-        .Err(e) => fail e
-        .Ok(l) => l
-    }
-    Drawing.checked(gather_profiles(loops)?)?.on(on)
+    joined_lines(strands)?.on(on)
 }
+
+/// Half the width of the spots that join a shadow where it only touches itself, in mm
+const SPOT: f64 = 2e-3
+/// How often spots may be added. A spot can touch the next edge in turn
+const SPOT_ROUNDS: u64 = 16
+/// Grids for the corners of edges that lie almost on each other, in mm. Corners of both then fall on one
+/// point, or stay far enough apart to tell the edges from each other
+const SHADOW_GRIDS: [f64; 7] = [0.0, 1.03e-4, 1.57e-4, 3.1e-4, 6.7e-4, 1.1e-3, 1.9e-3]
+
+/// Everything the lines go around, with a spot where two parts only touch
+fn joined_lines(lines: [Strand]) -> Drawing fails { DrawingError } {
+    let first: Option<DrawingError> = .None
+    for grid in SHADOW_GRIDS {
+        match (try drawn_on_grid(lines, grid)) {
+            .Ok(d) => { return d.clone() }
+            .Err(e) => {
+                if !(e is .Unclear(_) | .Touching(_) | .Shape(.Degenerate) | .Shape(.SelfCrossing)) { fail e }
+                first = .Some(first ?? e)
+            }
+        }
+    }
+    fail first ?? .Nothing
+}
+
+fn drawn_on_grid(lines: [Strand], grid: f64) -> Drawing fails { DrawingError } {
+    Drawing.checked(gather_profiles(spotted_lines([s.on_grid(grid) for s in lines])?)?)?
+}
+
+fn spotted_lines(move strands: Vec<Strand>) -> Vec<Loop> fails { DrawingError } {
+    for _ in 0..SPOT_ROUNDS {
+        let links = mixed_links(strands, .Join)?
+        let touching = meeting_points(links)
+        if touching.is_empty() { return chain_links(links)? }
+        for p in touching {
+            // the sides lean, so that they run along no edge of an upright part
+            let arm = v2(SPOT * std.f64.cos(0.3), SPOT * std.f64.sin(0.3))
+            let corners = [p.plus(arm), p.plus(arm.left()), p.minus(arm), p.minus(arm.left())]
+            for i in 0..4 { strands.push(Strand { curve: Curve.Line { from: corners[i], to: corners[(i + 1) % 4] }, first: 1, second: 0 }) }
+        }
+    }
+    mix_strands(strands, .Join)?
+}
+
+/// The same line between the nearest points of a grid. A grid of 0 changes nothing
+fn Strand.on_grid(s: Strand, grid: f64) -> Strand {
+    let (from, to) = (s.curve.from_point(), s.curve.to_point())
+    if grid == 0.0 { return s }
+    Strand { curve: Curve.Line { from: from.on_grid(grid), to: to.on_grid(grid) }, ..s }
+}
+
+fn V2.on_grid(p: V2, grid: f64) -> V2 { v2(std.f64.round(p.x / grid) * grid, std.f64.round(p.y / grid) * grid) }
