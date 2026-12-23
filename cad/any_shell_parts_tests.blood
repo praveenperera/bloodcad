@@ -72,15 +72,71 @@ test "a rounded handle shrinks" {
 }
 
 test "pieces that take minutes to join are refused in seconds where there is another way" {
-    let s = round_to_oval(22.0, Tolerance.new(0.05, 10.0)?)?
+    let s = jagged_pipe(360)?
     let l = Layer { effort: .Limited, ..Layer.checked(s, every_face(s), 1.0, 2.4, Tolerance.standard())? }
-    assert (try l.made_into(.Grown)) is .Err(.TooLarge)
+    assert (try l.made_into(.Grown)).err() == .Some(.NoExactWall { why: .Apart, instead: .Offset(2.4) })
     // bars through each other get more triangles with each round
     let bars: Vec<Solid> = []
     for i in 0..4u64 { bars.push(box(20.0, 1.0, 1.0, .Center(ORIGIN))?.moved(Affine.turn_z(45.0 * i.to_f64()))?) }
-    assert count_triangles(joined_parts(bars.clone(), 200)?) > 48 && (try joined_parts(bars, 48)) is .Err(.TooLarge)
+    assert count_triangles(joined_parts(bars.clone(), 200)? ?? []) > 48 && joined_parts(bars, 48)? is .None
     // the limit changes nothing for others
     let b = box(10.0, 10.0, 10.0)?
     let grown = Layer { effort: .Limited, ..Layer.checked(b, every_face(b), 1.0, 1.0, Tolerance.standard())? }.made_into(.Grown)?
     assert near(grown.volume(), offset(b, 1.0)?.volume(), 1e-9)
+}
+
+struct UnevenPlace { place: V3, by: f64, instead: GridWall }
+
+fn uneven_at<T>(move r: Result<T, FeatureError>) -> Option<UnevenPlace> {
+    let .Err(e) = move r else { return .None }
+    let .NoExactWall { why, instead } = e else { return .None }
+    if why is .Uneven { x, y, z, by } { .Some(UnevenPlace { place: v3(x, y, z), by, instead }) } else { .None }
+}
+
+test "a refused wall names the place, how far off it is, and the call that builds it" {
+    provide { std.tasks.PoolTasks } {
+        // with twelve facet pairs, it bends by up to 30 degrees at a sharp rim
+        let s = jagged_pipe(12)?
+        let ends = s.faces_at([ORIGIN, v3(0.0, 0.0, 40.0)])?
+        assert uneven_at(try shell_around(s, ends, 2.4)) is .Some(p) && p.place.z.abs() < 2.4 && p.by > -0.1 && p.by < -0.01 && p.instead == .ShellAround(2.4)
+        assert uneven_at(try offset(s, 2.4)) is .Some(p) && p.instead == .Offset(2.4)
+        let made = any_shell_around(s, ends, 2.4)?
+        assert is_good(made, 0.6)
+    }
+}
+
+test "a refusal says whether the wall is uneven, comes out beside an open face, or does not join" {
+    let b = box(10.0, 10.0, 10.0, .Center(ORIGIN))?
+    let grown = Layer { instead: .Some(.Offset(1.0)), ..Layer.checked(b, every_face(b), 1.0, 1.0, Tolerance.standard())? }
+    let uneven = box(12.5, 10.0, 10.0, .Center(v3(0.25, 0.0, 0.0)))?
+    assert uneven_at(try grown.holds(uneven)) is .Some(p) && near(p.place.x, 6.5, 1e-9) && near(p.by, 0.5, 1e-9) && p.instead == .Offset(1.0)
+    // farther away than the proof looks at first
+    let far = box(12.0, 10.0, 10.0, .Center(v3(20.0, 0.0, 0.0)))?
+    assert uneven_at(try grown.holds(far)) is .Some(p) && near(p.place.x, 26.0, 1e-9) && near(p.by, 20.0, 1e-9)
+    let kept = every_face(b)
+    for t in sides_facing(b, UP)?.triangles_on(b)? { kept[t] = false }
+    let around = Layer { instead: .Some(.ShellAround(1.0)), ..Layer.checked(b, kept, 1.0, 1.0, Tolerance.standard())? }
+    let beside = Solid.from_triangles([v3(5.6, 0.0, 5.8), v3(6.0, 0.0, 0.0), v3(6.0, 2.0, 0.0), v3(6.0, 0.0, -2.0)], [1, 3, 2, 1, 2, 0, 2, 3, 0, 3, 1, 0])?
+    assert (try around.stays(beside)).err() == .Some(.NoExactWall { why: .Beyond { x: 5.6, y: 0.0, z: 5.8 }, instead: .ShellAround(1.0) })
+    // a plate has no way over a grid
+    assert (try Layer { instead: .None, ..around }.stays(beside)).err() == .Some(.TooLarge)
+    let calls = [GridWall.Shell(1.2), .Hollow(0.8), .ShellAround(2.4), .Offset(-3.0)]
+    assert ["$c" for c in calls] == ["cad.any_shell(part, open, 1.2)", "cad.any_hollow(part, 0.8)", "cad.any_shell_around(part, open, 2.4)", "cad.any_offset(part, -3.0)"]
+}
+
+/// The pipe from round to oval as other programs write it, with one long facet pair for each step around. Neighbors meet at
+/// up to 30 degrees, as each pair is twisted
+fn jagged_pipe(n: u64) -> Solid fails { ShapeError } {
+    let points: Vec<V3> = [ORIGIN, v3(0.0, 0.0, 40.0)]
+    for i in 0..n {
+        let (s, c) = std.f64.sin_cos(2.0 * std.f64.PI * i.to_f64() / n.to_f64())
+        points.push(v3(12.0 * c, 12.0 * s, 0.0))
+        points.push(v3(7.0 * c, 22.0 * s, 40.0))
+    }
+    let corners: Vec<u64> = []
+    for i in 0..n {
+        let (a, b) = (2 + 2 * i, 2 + 2 * ((i + 1) % n))
+        for k in [0u64, b, a, 1, a + 1, b + 1, a, b, b + 1, a, b + 1, a + 1] { corners.push(k) }
+    }
+    Solid.from_triangles(points, corners)?
 }

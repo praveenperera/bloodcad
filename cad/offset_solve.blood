@@ -65,6 +65,31 @@ fn PlaneFit.solve(f: PlaneFit) -> V3 {
     out
 }
 
+/// The move that lies in the middle of some unit vectors, just long enough to gain 1 along each. `None` if they do not
+/// all lie on one side
+fn middle_way(ways: [V3]) -> Option<V3> {
+    let best: Option<V3> = .None
+    let least: f64 = LEAST_TURN
+    // the smallest cone around them touches two or three
+    for i in 0..ways.len() { for j in 0..i { for k in 0..=j {
+        let (a, b, c) = (ways[i], ways[j], ways[k])
+        let sum = a.plus(b)
+        let axis = if k == j { sum } else { b.minus(a).cross(c.minus(a)) }
+        if axis.len() < 1e-12 { continue }
+        axis = axis.unit()
+        let lean = axis.dot(a)
+        if lean < 0.0 {
+            axis = axis.times(-1.0)
+            lean = -lean
+        }
+        if lean <= least || ways.any({ w => w.dot(axis) < lean - 1e-9 }) { continue }
+        least = lean
+        best = .Some(axis.times(1.0 / lean))
+    } } }
+    if best is .None && ways.len() > 0 && ways.all({ w => w.dot(ways[0]) > 1.0 - 1e-9 }) { return .Some(ways[0]) }
+    best
+}
+
 /// A plane as its unit normal and its height over the origin
 @derive(Copy) struct Level { normal: V3, height: f64 }
 

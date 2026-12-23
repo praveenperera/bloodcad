@@ -46,11 +46,16 @@ test "a plate or wall that leaves its place is refused" {
     let ring = intersect(cut(sphere(12.0)?, sphere(9.8)?)?, box(40.0, 40.0, 14.4, .Center(ORIGIN))?)?
     let inside: Vec<u64> = [t for t in 0..ring.triangle_count() if ring.surface_at(3 * t) is .Sphere { hollow: true, .. }]
     assert declined(try thicken(ring, ring.choose_faces(inside)?, -1.0)) == .Some(.TooLarge)
-    // coarse facets from a circle to an ellipse twist so much that pieces of the wall come loose
+}
+
+test "a pipe of coarse facets from round to oval gets an even wall" {
     let coarse = Tolerance.new(0.1, 15.0)?
     let stops = [SweepStop { profile: Profile.new(Loop.circle(12.0)?)?, at: 0.0 }, SweepStop { profile: Profile.new(Loop.ellipse(7.0, 22.0)?)?, at: 1.0 }]
     let pipe = sweep_between(stops, Wire.line(ORIGIN, v3(0.0, 0.0, 40.0))?, .{ up: Y_AXIS, tolerance: coarse }, .Straight)?
-    assert declined(try shell_around(pipe, pipe.faces_at([ORIGIN, v3(0.0, 0.0, 40.0)])?, 2.4, coarse)) == .Some(.TooLarge)
+    let made = shell_around(pipe, pipe.faces_at([ORIGIN, v3(0.0, 0.0, 40.0)])?, 2.4, coarse)?
+    // as counted in places 1 mm apart that are nearer than 2.4 to the pipe, between its ends
+    assert sound(made) && made.euler() == 0 && near(made.volume(), 9021.0, 200.0)
+    assert near(made.bounds().low.z, 0.0, 1e-9) && near(made.bounds().high.z, 40.0, 1e-9) && near(made.bounds().high.y, 24.4, 0.15)
 }
 
 test "plates end in line with the faces beside them" {
@@ -79,4 +84,18 @@ test "a plate goes past the end of another one beside it" {
     // both faces at half a millimeter, less the strip that they share
     let bottom = 224.0 - (4.0 - std.f64.PI)
     assert near(thicken(soft, faces, -0.5)?.volume(), 0.5 * (bottom + 140.0) - 14.0 * 0.25, 0.02)
+}
+
+test "a corner between facets that turn along one line moves straight up" {
+    let ways = [v3(0.3, 0.0, 1.0).unit(), v3(-0.3, 0.0, 1.0).unit(), v3(0.0, 0.02, 1.0).unit()]
+    let far = PlaneFit.new()
+    for w in ways { far.add(w, 1.0) }
+    // the place on all three planes is far off to the side
+    assert far.solve().y < -2.0
+    assert middle_way(ways) is .Some(way) && near(way.y, 0.0, 1e-9) && near(way.x, 0.0, 1e-9) && near(way.z, std.f64.sqrt(1.09), 1e-9)
+    // three that are not in a line, and one alone
+    assert middle_way([v3(0.3, 0.0, 1.0).unit(), v3(-0.15, 0.2, 1.0).unit(), v3(-0.15, -0.2, 1.0).unit()]) is .Some(way) && way.dot(v3(0.3, 0.0, 1.0).unit()) >= 1.0 - 1e-9 && way.len() < 1.05
+    let (up, down) = (v3(0.0, 0.0, 1.0), v3(0.0, 0.0, -1.0))
+    assert middle_way([up]) is .Some(way) && near(way.minus(up).len(), 0.0, 1e-12)
+    assert middle_way([up, down]) is .None
 }

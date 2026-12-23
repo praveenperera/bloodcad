@@ -55,6 +55,10 @@ namespace cad
     /// The wall cannot have this thickness everywhere, as the outline changes too fast `along` mm from the start
     /// of the path
     UnevenWall { along: f64, wall: f64 }
+    /// No exact wall or offset of this size could be built from the old faces, although there may be room for one
+    ///
+    /// `instead` is the call that builds it on a grid and says how far off it is
+    NoExactWall { why: WallTrouble, instead: GridWall }
     /// The coils of a spring are too close, in mm from the middle of one to the middle of the next
     ///
     /// The pitch has to be `least` or more. A greater length without a load, fewer turns or thinner wire do that
@@ -77,6 +81,33 @@ fn drawn<T>(move r: Result<T, DrawingError>) -> T fails { FeatureError } {
         .Err(e) => {
             if e is .Shape(e) { if e == .Tangled { fail .Tangled } else { fail .Shape(e) } }
             fail .Outline(e)
+        }
+    }
+}
+
+/// Why there is no exact wall or offset
+@derive(Copy, Eq, std.Show) pub enum WallTrouble {
+    /// At this place it would be about `by` mm too thick, or too thin for a number below zero, as the faces around it bend
+    /// too sharply for it or have too narrow facets
+    Uneven { x: f64, y: f64, z: f64, by: f64 }
+    /// At this place it would come out beside an open face
+    Beyond { x: f64, y: f64, z: f64 }
+    /// The pieces over the single faces do not join to one, or that would take minutes
+    Apart
+}
+
+/// The call that builds a wall or an offset on a grid, with its size in mm
+///
+/// As a text it is that call, for the solid `part` and its open faces `open`
+@derive(Copy, Eq) pub enum GridWall { Shell(f64), Hollow(f64), ShellAround(f64), Offset(f64) }
+
+impl std.Show for GridWall {
+    fn show(w: GridWall, mut s: str) {
+        match w {
+            .Shell(size) => s.push("cad.any_shell(part, open, $size)")
+            .Hollow(size) => s.push("cad.any_hollow(part, $size)")
+            .ShellAround(size) => s.push("cad.any_shell_around(part, open, $size)")
+            .Offset(by) => s.push("cad.any_offset(part, $by)")
         }
     }
 }

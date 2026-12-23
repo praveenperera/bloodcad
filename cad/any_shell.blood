@@ -135,7 +135,7 @@ fn Solid.if_built(s: Solid, move made: Result<Solid, FeatureError>) -> Option<So
         // a grid does not help if the part itself is what a file cannot hold
         .Ok(solid) => if solid.fits_file() || !s.fits_file() { .Some(solid) } else { .None }
         // the steps of the exact way can also fail in the kernel
-        .Err(e) => { if e != .TooLarge && e != .Tangled && e != .Shape(.Tangled) && e != .Shape(.InsideOut) { fail .Feature(e) }; .None }
+        .Err(e) => { if !(e is .NoExactWall { .. }) && e != .TooLarge && e != .Tangled && e != .Shape(.Tangled) && e != .Shape(.InsideOut) { fail .Feature(e) }; .None }
     }
 }
 
@@ -174,7 +174,9 @@ needs { std.tasks.Tasks } fails { ImplicitError } {
 fn WallReach.build(w: WallReach, s: Solid, kept: [bool], what: GridLayer, grid: VoxelGrid) -> Walled
 needs { std.tasks.Tasks } fails { ImplicitError } {
     let f = s.facets().weighed()
-    let to_solid = s.signed_on(f, grid, f.hits_along(grid, 0))
+    // farther away than any rule below looks, only the side matters
+    let far_off = w.depth.max(INTO_SOLID * grid.cell) + (PAST_LAYER + 1.0) * grid.cell
+    let to_solid = s.signed_on(f, grid, f.hits_along(grid, 0), far_off)
     let room = Field { grid, values: w.beyond(grid, to_solid, what == .Around), exact: INEXACT }
     if !room.any_below(0.0f32) { fail .Nothing }
     let wanted = room.values.clone()

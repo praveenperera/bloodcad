@@ -242,6 +242,7 @@ fn attempt(chosen: Chosen, printer: Printer) -> Attempt needs { Builder } {
         cad.FeatureError.MeetsItself { along, other } => .Stopped(told(cad.FeatureError.MeetsItself { along, other }))
         cad.FeatureError.NoRoom { along, wall } => .Stopped(told(cad.FeatureError.NoRoom { along, wall }))
         cad.FeatureError.UnevenWall { along, wall } => .Stopped(told(cad.FeatureError.UnevenWall { along, wall }))
+        cad.FeatureError.NoExactWall { why, instead } => .Stopped(told(cad.FeatureError.NoExactWall { why, instead }))
         cad.FeatureError.CoilsTouch { pitch, least } => .Stopped(told(cad.FeatureError.CoilsTouch { pitch, least }))
         cad.FeatureError.Bulges { x, y, z, by } => .Stopped(told(cad.FeatureError.Bulges { x, y, z, by }))
         cad.MateFailure.NoMates => .Stopped(told(cad.MateFailure.NoMates))
