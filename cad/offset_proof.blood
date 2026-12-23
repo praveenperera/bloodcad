@@ -8,6 +8,8 @@ struct LayerEnd {
     across: V3
     /// How far the layer may reach from the side, as it ends in line with the face beyond
     reach: f64
+    /// How far a place may be off the end, as its corners can move in different directions
+    play: f64
 }
 
 /// Measures how far places are from the faces that a layer covers
@@ -28,8 +30,9 @@ fn Layer.ruler(l: Layer) -> LayerRuler {
         let own = s.normal(h / 3).unit()
         let other = s.normal(beyond).unit()
         let moves = [plan.far[plan.at_start(h)], plan.far[plan.at_end(h)]]
-        // next to a face that goes on almost straight, the layer ends square to the true surface
-        let across = if own.dot(other).abs() > SAME_FACE { s.along(h).cross(moves[0].plus(moves[1]).times(l.side)).unit() }
+        // next to a face that goes on almost straight, the layer ends about square to the true surface
+        let even = own.dot(other).abs() > SAME_FACE
+        let across = if even { s.along(h).cross(moves[0].plus(moves[1]).times(l.side)).unit() }
             else if s.bulge(h) > 0.0 { other } else { other.times(-1.0) }
         let reach = l.depth
         for m in moves { reach = reach.max(m.len()) }
@@ -38,7 +41,8 @@ fn Layer.ruler(l: Layer) -> LayerRuler {
             let lean = s.along(k).dot(across).abs()
             if l.is_arc(k) && lean > LEAST_LEAN { reach = reach.max(l.depth / lean) }
         } }
-        ends.push(LayerEnd { from, to, across, reach })
+        let play = moves[0].dot(across).abs().max(moves[1].dot(across).abs())
+        ends.push(LayerEnd { from, to, across, reach, play: if even { play.max(0.25 * l.depth) } else { play } })
         boxes.push(Bounds.of([from, to]))
     }
     LayerRuler { solid: s.clone(), kept: l.kept.clone(), tree: s.tree(0.0), ends, end_tree: BoxTree.new(move boxes) }
@@ -88,14 +92,13 @@ fn Layer.holds(l: Layer, made: Solid) fails { FeatureError } {
 /// Proves that a layer without its solid lies where it should
 ///
 /// Its surface is the surface of the solid, the far side at the full depth, or the end in line with the face
-/// beyond. A layer in the material may not come out of the solid unless it `may_leave` it
-fn Layer.stays(l: Layer, made: Solid, may_leave: bool) fails { FeatureError } {
+/// beyond. A layer in the material may not come out of the solid
+fn Layer.stays(l: Layer, made: Solid) fails { FeatureError } {
     let slack = l.slack()
     let most = l.depth * 1.04 + slack
     let ruler = l.ruler()
     let reach = most
     for e in ruler.ends { reach = reach.max(e.reach + slack) }
-    let material = l.solid.facets().weighed()
     let stack: Vec<u64> = []
     let found: Vec<u64> = []
     let row: Vec<u64> = []
@@ -103,7 +106,6 @@ fn Layer.stays(l: Layer, made: Solid, may_leave: bool) fails { FeatureError } {
         let gap = ruler.gap(p, reach, mut stack, mut found)
         // the rounds at sharp edges reach a little into the solid, so that they overlap the slabs beside them
         if gap.bare < 1e-5 || gap.covered <= l.lap + slack { continue }
-        if !may_leave && l.side < 0.0 && gap.covered.min(gap.bare) > slack && !material.encloses(p, mut stack) { fail .TooLarge }
         let full = gap.covered >= l.depth - slack
         let right = full && gap.covered <= most
         row.clear()
@@ -116,9 +118,15 @@ fn Layer.stays(l: Layer, made: Solid, may_leave: bool) fails { FeatureError } {
             let over = p.minus(e.from).dot(e.across)
             // on the end itself, or beyond the covered face on this side of it
             let first = away <= gap.covered + 1e-6
-            if over.abs() <= slack || full && first && over <= slack { beside = true }
+            let play = slack + e.play
+            if over.abs() <= play || full && first && over <= play { beside = true }
             else if first { past = true }
         }
         if !beside && (past || !right) { fail .TooLarge }
     }
+    if l.side > 0.0 { return }
+    // also a hollow inside of the layer is no material. On its near side a film can stay, as facets are cut anew
+    let air = try cut(made, l.solid)
+    if air is .Err(.Nothing) { return }
+    for part in core(move air)?.shell_parts() { if !part.is_thin(slack) { fail .TooLarge } }
 }

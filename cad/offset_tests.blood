@@ -36,6 +36,15 @@ test "a plate or wall that leaves its place is refused" {
     let b = centered(10.0, 8.0, 6.0)?
     assert declined(try thicken(b, sides_facing(b, UP)?, -7.0)) == .Some(.TooLarge)
     assert near(thicken(b, sides_facing(b, UP)?, -5.0)?.volume(), 400.0, 1e-6)
+    // there are 4 mm over a hollow inside of this one
+    let block = cut(centered(20.0, 20.0, 10.0)?, cube(2.0, 0.0, 0.0, 0.0)?)?
+    let top = block.faces_at([v3(6.0, 7.0, 5.0)])?
+    assert near(thicken(block, top, -3.9)?.volume(), 1560.0, 1e-6)
+    for by in [-4.5f64, -6.0] { assert declined(try thicken(block, top, by)) == .Some(.TooLarge) }
+    // the inside of a ball cut off flat leans over the cut, so the plate behind it would come out there
+    let ring = intersect(cut(sphere(12.0)?, sphere(9.8)?)?, box(40.0, 40.0, 14.4, .Center(ORIGIN))?)?
+    let inside: Vec<u64> = [t for t in 0..ring.triangle_count() if ring.surface_at(3 * t) is .Sphere { hollow: true, .. }]
+    assert declined(try thicken(ring, ring.choose_faces(inside)?, -1.0)) == .Some(.TooLarge)
     // coarse facets from a circle to an ellipse twist so much that pieces of the wall come loose
     let coarse = Tolerance.new(0.1, 15.0)?
     let stops = [SweepStop { profile: Profile.new(Loop.circle(12.0)?)?, at: 0.0 }, SweepStop { profile: Profile.new(Loop.ellipse(7.0, 22.0)?)?, at: 1.0 }]
