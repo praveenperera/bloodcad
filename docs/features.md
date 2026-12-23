@@ -77,9 +77,29 @@ fn slanted_block() -> cad.Solid fails { cad.ShapeError } {
 }
 ```
 
+Edge joins edge, so a wall stays even from a circle to a rounded rectangle too, if both are drawn with the same edges:
+
+```blood
+/// A duct 60 mm high from a round end, 50 mm wide, to one of 80 x 40 mm. Its wall is 2 mm at every height
+fn duct() -> cad.Solid fails { cad.ShapeError } {
+    let sections: Vec<cad.Section> = []
+    // a radius just under half the width makes a circle that still has the eight edges of the other end
+    for (width, depth, radius, z) in [(50.0f64, 50.0f64, 24.99f64, 0.0f64), (80.0, 40.0, 4.0, 60.0)] {
+        let outside = cad.Loop.rounded_rectangle(width, depth, radius)?
+        let inside = cad.Loop.rounded_rectangle(width - 4.0, depth - 4.0, radius - 2.0)?
+        sections.push(cad.Section.at_height(cad.Profile.with_holes(outside, [inside])?, z))
+    }
+    cad.loft(sections)?
+}
+```
+
+The 2 mm are measured level. Square to a slanted wall it is thinner, here 1.9 mm.
+
 - `loft_shaped` joins outlines with different edges, straight or smooth, and can
   start or end in a point. It takes no rails, and no faces to leave in a given
-  direction
+  direction. It joins unlike outlines by their share of the way around, so a wall between
+  them can be uneven, such as 1.96 to 2.22 mm in place of 2 mm, or be refused with `Tangled`.
+  Use `loft` where the wall counts
 - `sweep` follows a `Wire` of lines, arcs, curves or a helix. `sweep_between`
   changes the outline on the way. Sharp bends are mitered, never rounded
 - Walls that twist, grow or bend, also all at once, are cut into facets within the

@@ -201,7 +201,7 @@ fn wedge() -> cad.Solid fails { cad.ShapeError } {
 ```
 
 - `solid.bounds()` has the corners `low` and `high`, and `size()`. There is no `min` or `max`.
-- A closure cannot be stored in a variable. Write it where a call takes it, or make it a `fn` of its own.
+- A closure cannot be stored in a variable. Write a named `fn`, or put the closure right into the call.
 - A list that grows is a `Vec`: `let holes: Vec<cad.Solid> = []`, then `holes.push(...)`. Without the type, a list keeps the
   length that it starts with.
 - A plain `?` hands on errors of every kind that stands after `fails`, in your function and in `build`. The compiler says
@@ -269,7 +269,7 @@ values go into a file for `--printer`: [printers.md](printers.md).
 | Fits, holes and the bed of the person's own printer | [printers.md](printers.md) |
 | A part larger than the bed, in pieces | [models.md](models.md#parts-larger-than-the-bed), `models/channel/` |
 | Outlines with arcs, holes, offsets, rounded corners, patterns | [drawings.md](drawings.md) |
-| Rounded and beveled edges, hollow parts, holes for screws, threads, slanted sides, sweeps, lofts, patterns | [features.md](features.md) |
+| Rounded and beveled edges, hollow parts, holes for screws, threads, slanted sides, ducts that change shape, sweeps, lofts, patterns | [features.md](features.md) |
 | Lattices, infill inside a wall, smooth joins between solids, offsets of difficult solids | [fields.md](fields.md) |
 | Sizes, wall thickness, gaps and distances in numbers, picking faces and edges, repair, colors | [inspect.md](inspect.md) |
 | Letters and signs | [text.md](text.md), `models/nameplate/` |

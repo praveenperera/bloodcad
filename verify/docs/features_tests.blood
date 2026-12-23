@@ -98,3 +98,29 @@ test "a block with slanted sides, from two outlines and from its corners" {
     }
     assert (cad.hull_points(corners)?.volume() - volume).abs() < 1e-6
 }
+
+/// A duct 60 mm high from a round end, 50 mm wide, to one of 80 x 40 mm. Its wall is 2 mm at every height
+fn duct() -> cad.Solid fails { cad.ShapeError } {
+    let sections: Vec<cad.Section> = []
+    // a radius just under half the width makes a circle that still has the eight edges of the other end
+    for (width, depth, radius, z) in [(50.0f64, 50.0f64, 24.99f64, 0.0f64), (80.0, 40.0, 4.0, 60.0)] {
+        let outside = cad.Loop.rounded_rectangle(width, depth, radius)?
+        let inside = cad.Loop.rounded_rectangle(width - 4.0, depth - 4.0, radius - 2.0)?
+        sections.push(cad.Section.at_height(cad.Profile.with_holes(outside, [inside])?, z))
+    }
+    cad.loft(sections)?
+}
+
+test "a duct from round to flat with an even wall" {
+    let made = duct()?
+    assert made.euler() == 0 && made.shell_count() == 1
+    let size = made.bounds().size()
+    assert size.x == 80.0 && size.y == 50.0 && size.z == 60.0
+    for z in [1.0f64, 30.0, 59.0] {
+        let loops = made.section(cad.Plane.named(.Xy, z)?)?.drawing().loops()
+        assert loops.len() == 2
+        for p in loops[1].points()? { assert (loops[0].nearest(p).distance - 2.0).abs() < 0.015 }
+    }
+    // square to the slanted wall
+    assert made.thinnest_wall()? is .Some(wall) && (wall.size - 1.905).abs() < 0.005
+}
