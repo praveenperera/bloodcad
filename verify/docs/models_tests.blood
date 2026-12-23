@@ -96,21 +96,13 @@ fn spinner() -> cad.Solid fails { cad.ShapeError } {
     cad.Solid.group(cad.revolve(cad.Profile.new(pin)?)?, [cad.revolve(cad.Profile.new(wheel)?)?])?
 }
 
-/// The smallest gap between any two bodies of a part
-fn smallest_gap(part: cad.Solid) -> f64 {
-    let bodies = part.bodies()
-    let least = std.f64.INFINITY
-    for i in 0..bodies.len() { for j in 0..i { least = least.min(cad.closest_points(bodies[i], bodies[j]).distance) } }
-    least
-}
 
 test "a wheel and its pin print together and stay apart" {
     let design = kit.Design.new(kit.Printer.unmeasured())
-    let _ = design.part("spinner", spinner()?, .{ bodies: 2 })?
-    let made = spinner()?
+    let _ = design.part("spinner", spinner()?, .{ bodies: 2, body_gap: .Gap(0.3) })?
+    let bodies = spinner()?.bodies()
     // the wheel cannot fall off, and has 0.6 mm less at 45 degrees between itself and the pin
-    assert made.bodies().len() == 2 && (smallest_gap(made) - 0.6 * cad.sin_cos_degrees(45.0).0).abs() < 0.01
-    assert smallest_gap(cad.box(1.0, 1.0, 1.0)?) == std.f64.INFINITY
+    assert bodies.len() == 2 && (cad.closest_points(bodies[0], bodies[1]).distance - 0.6 * cad.sin_cos_degrees(45.0).0).abs() < 0.01
 }
 
 test "the leaves of a hinge that prints in one piece fold" {

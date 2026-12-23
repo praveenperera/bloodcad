@@ -328,7 +328,7 @@ twice, call `part` twice with the same solid, two ids, and a `place` for each. T
 | `place` | no move | Moves the part to its place in the finished object, for a part that is modeled somewhere else, or used twice |
 | `spot` | where there is room | `.Some(cad.v2(x, y))` puts the origin of the part there, from the middle of the bed. It is on plate 1 without a `plate` |
 | `bodies` | `1` | How many separate bodies the part has |
-| `body_gap` | `.Sliding` | The least gap between those bodies, as a fit or as `.Gap(0.3)`. See [fits](#fits) |
+| `body_gap` | `.Sliding` | The least gap between those bodies, as a fit or as `.Gap(0.3)`. See [below](#parts-that-print-linked-in-one-piece) |
 | `least_contact` | `10.0` | The least area on the bed in mm² |
 | `most_overhang` | none | The largest overhang in mm². With this, more of it fails. Without, more than 1 mm² warns |
 | `most_mid_air` | none | How many places may start in the air. With this, more of them fail. Without, any one warns |
@@ -382,27 +382,8 @@ measured straight across the shared material from twelve places on each of its t
 face each other and close for round ones. In a corner where two pressed walls meet, the parts overlap a little deeper
 than the number says. It says nothing about the force that you need, or whether the part cracks.
 
-**Bodies of one part**, such as the leaves of a hinge that prints in one piece or the links of a chain, print as one when
-they come too close. For every part with `bodies` above 1, `check` tells by itself how close they come, and where:
-
-```
-  ok   body-gap hinge body 1 around (-12, 0, 6), hinge body 2 around (12, 0, 6): 0.2974 mm (must be at least 0.18) at (-1.8583, -4.9, 4.1142), where these bodies come closest
-  WARN first-layer hinge body 1 around (-12, 0, 6), hinge body 2 around (12, 0, 6): 0 mm (must be at least 0.03) left between these bodies in the first layer at (0, -5.05, 0). They are 0.3 mm apart there, and each side spreads by 0.15 mm, so they may stick together. Give the part `relief: .ByPrinter`, bevel the edges on the bed, or let the slicer narrow the first layer
-```
-
-- `body-gap` fails below the gap of a `.Sliding` fit, less 0.02 mm for the facets of curves. Another fit or number goes into
-  the options of the part: `.{ bodies: 2, body_gap: .Gap(0.3) }`
-- `first-layer` only warns, since many slicers narrow the first layer on their own
-
-To ask for the exact gap of two bodies, name each with a point inside of it, where the part goes in the finished object:
-
-```blood
-let hinge = design.part("hinge", cad.union(left, right)?, .{ bodies: 2 })?
-design.clearance(hinge.body_at(cad.v3(-20.0, 0.0, 2.0)), hinge.body_at(cad.v3(20.0, 0.0, 2.0)), .Gap(0.3))?
-```
-
-This measures the gap as modeled. A [movement](#parts-that-move) takes bodies in the same way, and with `.{ gap: 0.2 }` it
-checks the gap all the way. A press fit is always between whole parts.
+The bodies of a part that [prints in one piece](#parts-that-print-linked-in-one-piece) have a check of their own. A press fit is
+always between whole parts.
 
 `relief: .ByPrinter` in the options of a part makes its first layer narrower, since it spreads on the bed. The step goes
 around the outline and around every hole. The fits are measured after that, and a place that is too narrow for it is
@@ -423,26 +404,34 @@ fn spinner() -> cad.Solid fails { cad.ShapeError } {
     ])?
     cad.Solid.group(cad.revolve(cad.Profile.new(pin)?)?, [cad.revolve(cad.Profile.new(wheel)?)?])?
 }
-
-/// The smallest gap between any two bodies of a part
-fn smallest_gap(part: cad.Solid) -> f64 {
-    let bodies = part.bodies()
-    let least = std.f64.INFINITY
-    for i in 0..bodies.len() { for j in 0..i { least = least.min(cad.closest_points(bodies[i], bodies[j]).distance) } }
-    least
-}
 ```
 
 ```blood
-let _ = design.part("spinner", spinner()?, .{ bodies: 2 })?
+let _ = design.part("spinner", spinner()?, .{ bodies: 2, body_gap: .Gap(0.3) })?
 ```
 
-- `Solid.group` refuses bodies that touch or overlap, and `check` counts them. `clearance` looks at whole
-  parts, so test the gap between bodies: `smallest_gap(made.solid("spinner")?) > 0.3`. For bodies that move against each
-  other, a [movement](#parts-that-move) with `.{ gap: 0.3 }` checks it all the way
+`check` then tells how close any two bodies come, and where. The text shows the closest two:
+
+```
+  ok   body-gap spinner body 1 around (0.005, 0, 5), spinner body 2 around (0.005, 0, 5): 0.4206 mm (must be at least 0.28) at (-5.392, 6.1097, 0.1487), where these bodies come closest
+```
+
+- `Solid.group` refuses bodies that touch or overlap
+- `body-gap` fails below the `body_gap` of the part, less 0.02 mm for the facets of curves. Without one, it wants the gap of a
+  `.Sliding` fit
+- `first-layer` warns when the spread of the first layer leaves less than 0.03 mm between two bodies. It gives the place, and
+  only warns, since many slicers narrow the first layer on their own. `relief: .ByPrinter` or a bevel on the bed opens the gap
+- For bodies that move against each other, a [movement](#parts-that-move) with `.{ gap: 0.3 }` checks the gap all the way
 - Leave 0.3 to 0.5 mm. Lying faces need more than upright ones, since the first line above a gap hangs down into it
 - Every body has to start on the bed, or on a support that you can still reach
 - `export` writes them as one file, `parts/spinner.stl`, and they keep their places in the slicer
+
+To ask for the exact gap of two bodies, name each with a point inside of it, where the part goes in the finished object:
+
+```blood
+let hinge = design.part("hinge", cad.union(left, right)?, .{ bodies: 2 })?
+design.clearance(hinge.body_at(cad.v3(-20.0, 0.0, 2.0)), hinge.body_at(cad.v3(20.0, 0.0, 2.0)), .Gap(0.3))?
+```
 
 [joints.md](joints.md) has hinges, slides and ball joints that come like this.
 
