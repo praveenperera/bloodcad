@@ -7,55 +7,88 @@ const LIBRARY: [str; 8] = [
     "bloodcad/cad", "bloodcad/check", "bloodcad/files", "bloodcad/print", "bloodcad/kit", "bloodcad/view", "bloodcad/examples/measure", "bloodcad/models/calibration",
 ]
 
-/// The text of workspace.blood with its list of packages, which starts behind `open` and ends before `close`
-@derive(Eq, std.Show) struct Workspace { text: str, members: Vec<str>, open: u64, close: u64 }
+/// The text of workspace.blood with its list of packages, which starts behind `open`. Each package has its name and where it stands in the
+/// text, with its quotes
+@derive(Eq, std.Show) struct Workspace { text: str, members: Vec<Member>, open: u64 }
+@derive(Eq, std.Show) struct Member { name: str, from: u64, to: u64 }
 
 fn Workspace.parse(text: str) -> Workspace fails { Stop } {
+    // a package in a comment is none, such as a design that somebody took out for a while
+    let code = without_comments(text)
     try {
-        let start = text.find("members:")?
-        let open = std.text.find_from(text, "[", start)? + 1
-        let close = std.text.find_from(text, "]", open)?
-        let list = text[open..close].clone()
-        let pieces = list.split("\"")
-        // each name stands between two quotes
-        let members = [pieces[i].clone() for i in 0..pieces.len() if i % 2 == 1]
-        Workspace { text: text.clone(), members, open, close }
+        let start = code.find("members:")?
+        let open = std.text.find_from(code, "[", start)? + 1
+        let close = std.text.find_from(code, "]", open)?
+        let members: Vec<Member> = []
+        let list = code[0..close].clone()
+        let from = std.text.find_from(list, "\"", open) catch { std.NotFound { .. } => close }
+        while from < close {
+            let end = std.text.find_from(list, "\"", from + 1)?
+            members.push(Member { name: code[from + 1..end].clone(), from, to: end + 1 })
+            from = std.text.find_from(list, "\"", end + 1) catch { std.NotFound { .. } => close }
+        }
+        Workspace { text: text.clone(), members, open }
     } catch { std.NotFound { .. } => fail .Refused("$WORKSPACE has no line with members: [\"...\"], so it cannot be changed") }
 }
 
-/// Adds a package behind the others, and leaves the rest of the text as somebody wrote it
-fn Workspace.with(w: Workspace, name: str) -> Workspace fails { Stop } {
-    let list = w.text[w.open..w.close].clone()
-    let at = if w.members.is_empty() { 0 } else {
-        let last = w.members[w.members.len() - 1]
-        let quoted = "\"$last\""
-        let pieces = list.split(quoted)
-        list.len() - pieces[pieces.len() - 1].len()
+/// The text with spaces for its comments, so that all else keeps its place
+fn without_comments(text: str) -> str {
+    let lines: Vec<str> = []
+    for line in text.split("\n") {
+        let start = line.len()
+        let before: u64 = 0
+        let pieces = line.split("//")
+        for i in 0..pieces.len() {
+            // two slashes between quotes are no comment
+            if i > 0 {
+                let ahead = line[0..before - 2].clone()
+                if ahead.split("\"").len() % 2 == 1 { start = before - 2; break }
+            }
+            before += pieces[i].len() + 2
+        }
+        lines.push("${line[0..start]}${" ".repeat(line.len() - start)}")
     }
-    let new = if w.members.is_empty() { "\"$name\"" } else { ", \"$name\"" }
-    Workspace.parse("${w.text[0..w.open]}${list[0..at]}$new${list[at..list.len()]}${w.text[w.close..w.text.len()]}")?
+    std.text.join(lines, "\n")
 }
 
-/// Keeps only the packages for which `keep` holds
-fn Workspace.only(w: Workspace, keep: |str| -> bool) -> Workspace fails { Stop } {
-    let left = ["\"$name\"" for name in w.members if keep(name)]
-    if left.len() == w.members.len() { return w.clone() }
-    Workspace.parse("${w.text[0..w.open]}${std.text.join(left, ", ")}${w.text[w.close..w.text.len()]}")?
+fn Workspace.names(w: Workspace) -> Vec<str> { [m.name.clone() for m in w.members] }
+
+/// Adds a package behind the others, and leaves the rest of the text as somebody wrote it
+fn Workspace.with(w: Workspace, name: str) -> Workspace fails { Stop } {
+    let (at, new) = if w.members.is_empty() { (w.open, "\"$name\"") } else { (w.members[w.members.len() - 1].to, ", \"$name\"") }
+    Workspace.parse("${w.text[0..at]}$new${w.text[at..w.text.len()]}")?
+}
+
+/// Takes a package out, and leaves the rest of the text as somebody wrote it
+fn Workspace.less(w: Workspace, member: Member) -> Workspace fails { Stop } {
+    let code = without_comments(w.text)
+    let to = member.to
+    // the comma after it, which may stand behind a comment or on the next line, or not be there after the last one
+    while to < code.len() && code[to..to + 1].trim().is_empty() { to += 1 }
+    let rest = if to < code.len() && code[to..to + 1] == "," { "${w.text[member.to..to]}${w.text[to + 1..w.text.len()]}" } else { w.text[member.to..w.text.len()].clone() }
+    // a line that it had for itself goes too
+    let indent = member.from
+    while indent > w.open && w.text[indent - 1..indent] == " " { indent -= 1 }
+    let above = w.text[0..indent].clone()
+    if above.ends_with("\n") && rest.starts_with("\n") { rest = rest[1..rest.len()].clone() } else { above = w.text[0..member.from].clone() }
+    Workspace.parse("$above$rest")?
 }
 
 /// Whether a package is a member, by its own name or as one of all packages in a folder
 fn Workspace.has(w: Workspace, name: str) -> bool {
     let folder = std.path.parent(name) ?? ""
-    w.members.any({ member => member == name || member == "$folder/*" })
+    w.members.any({ member => member.name == name || member.name == "$folder/*" })
 }
 
 /// Brings the packages of BloodCAD in the list up to those of the commit in bloodcad/
 fn Workspace.current(w: Workspace) -> Workspace needs { std.sys.Fs } fails { Stop, std.sys.IoError } {
-    let gone: Vec<str> = []
-    for name in w.members {
-        if name.starts_with("bloodcad/") && !name.ends_with("/*") && !std.sys.Fs.exists("$name/package.blood")? { gone.push(name.clone()) }
+    let now = w.clone()
+    // from the end, so that the places of those before stay right
+    for back in 0..w.members.len() {
+        let i = w.members.len() - 1 - back
+        let name = w.members[i].name
+        if name.starts_with("bloodcad/") && !name.ends_with("/*") && !std.sys.Fs.exists("$name/package.blood")? { now = now.less(w.members[i])? }
     }
-    let now = w.only({ name => !gone.contains(name) })?
     for name in LIBRARY { if !now.has(name) { now = now.with(name)? } }
     now
 }
@@ -82,7 +115,7 @@ fn Before.change(before: Before, to: Workspace, watcher: std.sys.SignalWatcher) 
         put_back(WORKSPACE, before.workspace)
         put_back(LOCK, before.lock)
     }
-    if before.workspace != .Some(to.text.clone()) { std.sys.write_text(WORKSPACE, to.text)? }
+    if before.workspace != .Some(to.text.clone()) { save(WORKSPACE, to.text)? }
     let locked = run(child("blood", ["pkg", "lock"]))
     if std.sys.Signals.try_recv(watcher)?.is_some() { fail .Interrupted }
     if locked is .Failed { said } {
@@ -92,7 +125,7 @@ fn Before.change(before: Before, to: Workspace, watcher: std.sys.SignalWatcher) 
 }
 
 fn put_back(path: str, before: Option<str>) needs { std.sys.Fs, std.sys.Stdio } {
-    try { if before is .Some(text) { std.sys.write_text(path, text)? } else if std.sys.Fs.exists(path)? { std.sys.Fs.remove(path)? } } catch {
+    try { if before is .Some(text) { save(path, text)? } else if std.sys.Fs.exists(path)? { std.sys.Fs.remove(path)? } } catch {
         std.sys.IoError { kind, path: at } => say(trouble(std.sys.IoError { kind, path: at }))
     }
 }
@@ -120,7 +153,7 @@ fn update() needs { Machine, std.sys.Signals } fails { Stop, std.sys.IoError } {
         defer { let _ = try std.sys.Signals.close(move watcher) }
         errdefer { if old != new { go_back(old) } }
         before.change(before.packages()?, watcher)?
-        if old != new { std.sys.write_text(PIN, "$new\n")? }
+        if old != new { save(PIN, "$new\n")? }
     }
     if old == new && before.workspace == kept(WORKSPACE)? && before.lock == kept(LOCK)? { say("BloodCAD is at $new already"); return }
     say(if old == new { "The project has the packages of BloodCAD $new now" } else { "BloodCAD moved from $old to $new. To go back: ./bloodcad.sh update $old" })

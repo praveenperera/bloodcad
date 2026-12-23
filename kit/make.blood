@@ -16,9 +16,9 @@ namespace kit
     pub relief: Option<f64>
     /// Which supports and brim its files ask the slicer for
     pub helpers: print.Helpers
-    /// Whether the model says that it prints well without supports: they are `.Off`, and `most_overhang` or `most_reach` says how
+    /// Whether the model settles if it needs supports: it asks for them, or they are `.Off` and `most_overhang` or `most_reach` says how
     /// much may hang out
-    pub without_supports: bool
+    pub decides_supports: bool
     /// The thinnest wall and where it is, with the part the way it prints around the origin. `Solid.thinnest` says how it
     /// measures. For a part with `relief` it leaves out the first layer, which is thinner by twice that number
     pub wall: Option<cad.Span>
@@ -80,7 +80,7 @@ pub fn Made.parts(m: Made) -> Vec<PartFact> {
         let slots: Vec<u64> = []
         for b in bodies { for slot in b.slots { if !slots.contains(slot) { slots.push(slot) } } }
         slots.sort()
-        out.push(PartFact { slots, bodies, id: l.piece.id.clone(), plate: l.spot.plate, size: s.bounds().size(), volume: s.volume(), triangles: s.triangle_count(), relief: l.piece.relief, helpers: l.piece.helpers, without_supports: l.piece.goes_without_supports(), wall: m.walls[i].wall, edge: m.walls[i].edge, better: m.better[i].clone() })
+        out.push(PartFact { slots, bodies, id: l.piece.id.clone(), plate: l.spot.plate, size: s.bounds().size(), volume: s.volume(), triangles: s.triangle_count(), relief: l.piece.relief, helpers: l.piece.helpers, decides_supports: l.piece.decides_supports(), wall: m.walls[i].wall, edge: m.walls[i].edge, better: m.better[i].clone() })
     }
     out
 }

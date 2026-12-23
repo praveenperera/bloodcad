@@ -70,7 +70,7 @@ fn ignore(lines: [str]) needs { std.sys.Fs } fails { std.sys.IoError } {
     let more = [line.clone() for line in lines if !has.contains(line)]
     if more.is_empty() { return }
     let end = if text.is_empty() || text.ends_with("\n") { "" } else { "\n" }
-    std.sys.write_text(path, "$text$end${std.text.join(more, "\n")}\n")?
+    save(path, "$text$end${std.text.join(more, "\n")}\n")?
 }
 
 /// Lets the compiler say whether it takes the name, with a package of one line outside of the project
@@ -99,6 +99,6 @@ fn add(name: str) needs { Machine, std.sys.Signals } fails { Stop, std.sys.IoErr
     defer { let _ = try std.sys.Signals.close(move watcher) }
     std.sys.Fs.create_dir(name)?
     errdefer { for file in ["$name/main.blood", "$name/package.blood", name.clone()] { let _ = try std.sys.Fs.remove(file) } }
-    for file in ["main.blood", "package.blood"] { std.sys.write_text("$name/$file", starter(file, name)?)? }
+    for file in ["main.blood", "package.blood"] { save("$name/$file", starter(file, name)?)? }
     before.change(packages, watcher)?
 }

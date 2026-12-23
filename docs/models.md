@@ -899,7 +899,7 @@ the widest box with the thinnest wall and the most holes, into a [file with vari
       "result": "passed",
       "dimensions": [{ "name": "width", "value": 60.0, "unit": "mm", "is_default": true }],
       "filaments": [],
-      "parts": [{ "id": "base", "plate": 1, "slots": [1], "bodies": [{ "id": "base", "slots": [1], "volume_mm3": 13632.0 }], "size_mm": [60.0, 40.0, 25.0], "volume_mm3": 13632.0, "triangles": 28, "first_layer_relief_mm": null, "without_supports": false, "thinnest_wall": { "size_mm": 2.0, "at": [27.0, -18.0, 1.0] }, "sharp_edge_at": null, "better_print": null }],
+      "parts": [{ "id": "base", "plate": 1, "slots": [1], "bodies": [{ "id": "base", "slots": [1], "volume_mm3": 13632.0 }], "size_mm": [60.0, 40.0, 25.0], "volume_mm3": 13632.0, "triangles": 28, "first_layer_relief_mm": null, "decides_supports": false, "thinnest_wall": { "size_mm": 2.0, "at": [27.0, -18.0, 1.0] }, "sharp_edge_at": null, "better_print": null }],
       "checks": [
         {
           "check": "clearance", "outcome": "passed", "parts": ["base", "lid"],
@@ -921,7 +921,7 @@ the widest box with the thinnest wall and the most holes, into a [file with vari
 - `sharp_edge_at` is a location where two faces meet, as on a wedge, or null. Such faces do not count as a wall against each other.
 - `filaments` lists the `slot`, `name`, and `color` of each filament chosen by the model. `slots` lists which slots a part and
   each of its `bodies` print with, including `1` for those without an explicit filament.
-- `without_supports` is true when the model turned supports off for the part and limits what hangs out, with `most_reach` or `most_overhang`.
+- `decides_supports` is true when the model settles how the part prints: it asks for supports, or turns them off and limits what hangs out, with `most_reach` or `most_overhang`.
 - `better_print` is the tip for a part, with `print` code to paste and a `text` summary, or null when there is none.
 - A variant's `name` is null when values do not come from a named variant.
 - `files` lists the `path`, `sha256`, and size in `bytes` of each file the model needs.

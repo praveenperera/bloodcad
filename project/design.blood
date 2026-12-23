@@ -28,6 +28,14 @@ fn read(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
     }
 }
 
+/// Writes a file of the project as an editor does: others may read a new one, and a link stays a link. `std.sys.Fs.write` puts a
+/// private file in its place
+fn save(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(path, .Truncate)?
+    defer std.sys.Fs.close(move fd)?
+    std.sys.Fs.write_all(fd, std.bytes.of_str(text))?
+}
+
 /// Whether nobody has changed the box that `new` makes
 fn Design.is_starter(design: Design) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
     let main = "${design.name}/main.blood"

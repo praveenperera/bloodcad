@@ -90,7 +90,7 @@ fn report_of(sides: str, variants: [str]) -> Vec<u8> {
     let sets = std.text.join(["{\"parts\": [$parts]}" for parts in variants], ", ")
     std.bytes.of_str("{\"printer\": {\"values\": [$sides, {\"name\": \"gap\", \"value\": null}]}, \"variants\": [$sets]}")
 }
-fn part_entry(id: str, stated: bool) -> str { "{\"id\": \"$id\", \"without_supports\": $stated}" }
+fn part_entry(id: str, stated: bool) -> str { "{\"id\": \"$id\", \"decides_supports\": $stated}" }
 const SIDES: str = "{\"name\": \"bed_mm.height\", \"value\": 340.5}, {\"name\": \"bed_mm.width\", \"value\": 300.0}, {\"name\": \"bed_mm.depth\", \"value\": 200.0}"
 
 test "a report gives the bed and what the model says about supports, or an error" {
@@ -127,13 +127,24 @@ test "only warnings that an end adds are told" {
 test "the list of packages changes only where it has to" {
     let text = "// mine\nWorkspace {\n    members: [\n        \"clip\", // the first\n        \"bloodcad/kit\",\n    ]\n}\n"
     let w = Workspace.parse(text)?
-    assert w.members == ["clip", "bloodcad/kit"] && w.has("clip") && !w.has("lid")
+    assert w.names() == ["clip", "bloodcad/kit"] && w.has("clip") && !w.has("lid")
     assert w.with("lid")?.text == text.replace("kit\"", "kit\", \"lid\"")
     assert Workspace.parse("Workspace { members: [] }\n")?.with("a")?.with("b")?.text == "Workspace { members: [\"a\", \"b\"] }\n"
-    assert w.only({ name => name != "clip" })?.members == ["bloodcad/kit"] && w.only({ _ => true })? == w
+    assert w.less(w.members[0])?.text == text.replace("\"clip\",", "") && w.less(w.members[1])?.text == text.replace("        \"bloodcad/kit\",\n", "")
     assert Workspace.parse("Workspace { members: [\"bloodcad/models/*\"] }")?.has("bloodcad/models/calibration")
     let refused = try { let _ = Workspace.parse("Workspace {}")?; false } catch { stop => stop.status() == 2 }
     assert refused
+}
+
+test "a package in a comment is none" {
+    let text = "// members: [\"old\"]\nWorkspace {\n    members: [\"clip\", // the first, see [1] and \"lid\"\n        \"gone\" // für später\n        , \"bloodcad/kit\"\n        // \"stand\", does not compile yet\n    ]\n}\n"
+    let w = Workspace.parse(text)?
+    assert w.names() == ["clip", "gone", "bloodcad/kit"] && !w.has("stand")
+    let more = w.with("other")?
+    assert more.names() == ["clip", "gone", "bloodcad/kit", "other"] && more.text == text.replace("kit\"", "kit\", \"other\"")
+    let less = w.less(w.members[1])?
+    assert less.names() == ["clip", "bloodcad/kit"] && less.text.contains("// \"stand\", does not") && less.text.contains("// für später")
+    assert without_comments("a \"b//c\" // d é\n//\n/") == "a \"b//c\"        \n  \n/"
 }
 
 test "a project gets the packages of the commit that it moves to" {
@@ -141,7 +152,7 @@ test "a project gets the packages of the commit that it moves to" {
         for name in LIBRARY { std.sys.Fs.make_dir_all(name)?; std.sys.write_text("$name/package.blood", "")? }
         let old = Workspace.parse("Workspace { members: [\"clip\", \"bloodcad/cad\", \"bloodcad/gone\", \"bloodcad/kit\"] }")?
         let now = old.current()?
-        assert now.members == ["clip", "bloodcad/cad", "bloodcad/kit", "bloodcad/check", "bloodcad/files", "bloodcad/print", "bloodcad/view", "bloodcad/examples/measure", "bloodcad/models/calibration"]
+        assert now.names() == ["clip", "bloodcad/cad", "bloodcad/kit", "bloodcad/check", "bloodcad/files", "bloodcad/print", "bloodcad/view", "bloodcad/examples/measure", "bloodcad/models/calibration"]
         assert now.current()? == now
     }
 }

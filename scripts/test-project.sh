@@ -46,6 +46,9 @@ tells "23 checks passed"
 for tool in check view measure; do [ -x "build/$tool" ] || fail "the start did not build $tool"; done
 cmp -s .claude/skills/bloodcad/SKILL.md "$root/skills/bloodcad/SKILL.md" || fail "no skill file"
 [ "$(cat bloodcad.pin)" = "$one" ] || fail "the pin is not the commit"
+# others may read the files as those of an editor
+touch "$work/usual"
+for file in .gitignore workspace.blood clip/main.blood clip/package.blood; do [ "$(stat -c %a $file)" = "$(stat -c %a "$work/usual")" ] || fail "$file is private"; done
 stops "is there already" ./bloodcad.sh new clip
 stops "BloodCAD has a package named kit" ./bloodcad.sh new kit
 stops "there is no design" ./bloodcad.sh ready clap
@@ -66,7 +69,13 @@ mkdir "$work/offline"
 printf '#!/bin/sh\n[ "$1 $2" != "pkg lock" ] || exit 1\nexec "%s" "$@"\n' "$(command -v blood)" > "$work/offline/blood"
 chmod +x "$work/offline/blood"
 cp workspace.blood package.lock "$work"
+# a list that is a link to another one stays a link
+grep -v "^/out/" .gitignore > "$work/ignored"
+ln -sf "$work/ignored" .gitignore
 stops "could not lock the packages" env PATH="$work/offline:$PATH" ./bloodcad.sh new other
+[ -L .gitignore ] && grep -qx /out/ "$work/ignored" || fail "replaced a link"
+rm .gitignore
+cp "$work/ignored" .gitignore
 [ ! -e other ] && cmp workspace.blood "$work/workspace.blood" && cmp package.lock "$work/package.lock" || fail "a start that failed left something"
 # and one that somebody interrupts there
 sed -i 's/|| exit 1$/|| exec kill -INT $PPID/' "$work/offline/blood"
@@ -197,6 +206,8 @@ stops "BloodCAD stays at $one" env PATH="$work/offline:$PATH" ./bloodcad.sh upda
 # a project from before BloodCAD had some of its packages gets them, also when an earlier move left it without
 cp workspace.blood "$work/workspace.blood"
 sed -i 's|, "bloodcad/files"||; s|, "bloodcad/models/calibration"||; s|, "bloodcad/check"|, "bloodcad/gone"|' workspace.blood
+# a design that somebody took out for a while stays out
+sed -i 's|\] }|\n    // "stand", does not compile yet\n&|' workspace.blood
 grep -v files package.lock > "$work/lock" || true
 sed '/^    LockedDep {$/,/^    }$/d' "$work/lock" > package.lock
 passes ./bloodcad.sh calibrate rod=4.98
@@ -205,6 +216,7 @@ passes ./bloodcad.sh update "$one"
 tells "has the packages of BloodCAD $one now"
 passes ./bloodcad.sh check clip
 if grep gone workspace.blood; then fail "kept a package that is not there"; fi
+grep -qx "    // \"stand\", does not compile yet" workspace.blood || fail "changed a comment: $(cat workspace.blood)"
 passes ./bloodcad.sh update "$one"
 tells "is at $one already"
 # the commands of Blood that take no cache of ours

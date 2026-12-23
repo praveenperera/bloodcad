@@ -39,7 +39,7 @@ fn Made.folders(made: Made) -> Vec<str> {
 @derive(Eq, std.Show) struct Report {
     /// The bed of the printer, as width x depth x height
     bed: str
-    /// Each part, with whether the model says that it prints well without supports
+    /// Each part, with whether the model settles if it needs supports
     parts: Vec<(str, bool)>
 }
 
@@ -54,7 +54,7 @@ fn Report.parse(bytes: [u8]) -> Report fails { std.json.Bad, std.NotFound } {
     let parts: Vec<(str, bool)> = []
     for variant in items(file.get("variants")?)? {
         for part in items(variant.get("parts")?)? {
-            let std.json.Value.Bool { value } = part.get("without_supports")? else { fail std.NotFound {} }
+            let std.json.Value.Bool { value } = part.get("decides_supports")? else { fail std.NotFound {} }
             parts.push((text_of(part, "id")?, value))
         }
     }
@@ -123,7 +123,8 @@ fn hanging(said: str) -> Vec<str> {
     out
 }
 
-/// Refuses a part that would print in the air, unless the model says that it prints well without supports
+/// Refuses a part that would print in the air, unless the model settles its supports for each set of sizes. OrcaSlicer is silent about
+/// a part that has them, so it means a set that goes without
 fn check_supports(sliced: Outcome, reports: [Report]) -> Outcome {
     let .Passed { said } = sliced else { return .NotRun }
     // in every set of sizes that has the part, since OrcaSlicer names only the part
