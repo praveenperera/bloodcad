@@ -81,7 +81,6 @@ if git ls-files --others --exclude-standard | grep -v '^\.agents/\|^\.claude/\|^
 passes ./bloodcad.sh ready clip
 tells "still the box of the starter"
 tells "open out/clip/clip.3mf in OrcaSlicer"
-tells "tip: \`./bloodcad.sh check clip --ends\`"
 [ ! -e clip/print ] || fail "wrote files of the starter"
 grep -q 'BED=256.0x256.0x256.0' "$work/docker" || fail "another bed than the usual one"
 sed -i 's/part("base"/part("bottom"/' clip/main.blood
@@ -94,6 +93,18 @@ grep -q 'part bottom: 80 x 40 x 25 mm' "$work/other" || fail "the other check"
 tells "READY: open clip/print/clip.3mf"
 tells "a note of the slicer"
 [ -s clip/print/pictures/overview.png ] && [ -s clip/print/pictures/plate-1.png ] || fail "no pictures"
+# a part that prints in the air is not ready, until the model says that it goes without supports and how far it hangs out
+air='note clip.3mf: lid needs supports (in the model: supports: .Some(.Everywhere)), or has to lie another way'
+echo "[ \"\$1\" != run ] || echo '$air'" > "$work/meanwhile"
+stops "NOT READY" ./bloodcad.sh ready clip --walls 3
+tells "FAIL supports"
+tells "lid would print in the air"
+tells "ok   ends"
+grep -q 'WALLS=3' "$work/docker" || fail "another number of walls"
+sed -i 's/turn_x(180.0) })/turn_x(180.0), supports: .Some(.Off), most_reach: .Some(5.0) })/' clip/main.blood
+passes ./bloodcad.sh ready clip
+tells "READY: open clip/print/clip.3mf"
+rm "$work/meanwhile"
 
 # dbg prints in a check, although other checks are release builds
 cp clip/main.blood "$work/main.blood"
@@ -180,6 +191,24 @@ passes ./bloodcad.sh calibrate rod=4.97
 wait $other || { cat "$work/other"; fail "a calibration beside another one"; }
 passes ./bloodcad.sh calibrate rod=4.98
 [ -s out/calibration/calibration.3mf ] || fail "no calibration plate"
+# a commit whose packages cannot be locked leaves everything as it was
+stops "BloodCAD stays at $one" env PATH="$work/offline:$PATH" ./bloodcad.sh update "$two"
+[ "$(cat bloodcad.pin) $(git -C bloodcad rev-parse HEAD)" = "$one $one" ] || fail "moved to a commit that does not work"
+# a project from before BloodCAD had some of its packages gets them, also when an earlier move left it without
+cp workspace.blood "$work/workspace.blood"
+sed -i 's|, "bloodcad/files"||; s|, "bloodcad/models/calibration"||; s|, "bloodcad/check"|, "bloodcad/gone"|' workspace.blood
+grep -v files package.lock > "$work/lock" || true
+sed '/^    LockedDep {$/,/^    }$/d' "$work/lock" > package.lock
+passes ./bloodcad.sh calibrate rod=4.98
+stops "./bloodcad.sh update $one" ./bloodcad.sh check clip
+passes ./bloodcad.sh update "$one"
+tells "has the packages of BloodCAD $one now"
+passes ./bloodcad.sh check clip
+if grep gone workspace.blood; then fail "kept a package that is not there"; fi
+passes ./bloodcad.sh update "$one"
+tells "is at $one already"
+# the commands of Blood that take no cache of ours
+passes ./bloodcad.sh blood guide list
 # to another commit and back, and not over somebody's changes
 passes ./bloodcad.sh update "$two"
 tells "To go back: ./bloodcad.sh update $one"

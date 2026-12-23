@@ -35,47 +35,136 @@ fn Made.folders(made: Made) -> Vec<str> {
     made.paths.filter({ path => path.ends_with("/parts.json") }).map({ path => path[0..path.len() - "/parts.json".len()].clone() })
 }
 
-/// The bed of the printer in a report, as width x depth x height
-fn bed(report: [u8]) -> Option<str> {
-    let values = try { std.json.Value.parse_bytes(report)?.get("printer")?.get("values")? } catch { std.json.Bad { .. } | std.NotFound { .. } => return .None }
-    let std.json.Value.List { items } = values else { return .None }
+/// What `ready` needs from a report.json of the kit
+@derive(Eq, std.Show) struct Report {
+    /// The bed of the printer, as width x depth x height
+    bed: str
+    /// Each part, with whether the model says that it prints well without supports
+    parts: Vec<(str, bool)>
+}
+
+fn Report.parse(bytes: [u8]) -> Report fails { std.json.Bad, std.NotFound } {
+    let file = std.json.Value.parse_bytes(bytes)?
+    let values = items(file.get("printer")?.get("values")?)?
     let sides: Vec<str> = []
     for name in ["bed_mm.width", "bed_mm.depth", "bed_mm.height"] {
-        for i in 0..items.len() {
-            let item = items.get(i)
-            let found = try { item.get("name")?.as_str() == .Some(name.clone()) } catch { std.NotFound { .. } => false }
-            if !found { continue }
-            if try { item.get("value")? } catch { std.NotFound { .. } => std.json.Value.Null } is .Number { value } { sides.push(value.text.clone()) }
+        for value in values { if text_of(value, "name")? == name { if value.get("value")? is .Number { value } { sides.push(value.text.clone()) } } }
+    }
+    if sides.len() != 3 { fail std.NotFound {} }
+    let parts: Vec<(str, bool)> = []
+    for variant in items(file.get("variants")?)? {
+        for part in items(variant.get("parts")?)? {
+            let std.json.Value.Bool { value } = part.get("without_supports")? else { fail std.NotFound {} }
+            parts.push((text_of(part, "id")?, value))
         }
     }
-    if sides.len() == 3 { .Some(std.text.join(sides, "x")) } else { .None }
+    Report { bed: std.text.join(sides, "x"), parts }
+}
+
+fn items(value: std.json.Value) -> Vec<std.json.Value> fails { std.NotFound } {
+    let std.json.Value.List { items } = value else { fail std.NotFound {} }
+    [items.get(i).clone() for i in 0..items.len()]
+}
+
+fn text_of(value: std.json.Value, key: str) -> str fails { std.NotFound } {
+    let .Some(text) = value.get(key)?.as_str() else { fail std.NotFound {} }
+    text
+}
+
+/// The reports of an export, one for each set of sizes
+fn Made.reports(made: Made) -> Vec<Report> needs { std.sys.Fs } fails { Stop, std.sys.IoError } {
+    let out: Vec<Report> = []
+    for path in made.paths {
+        if !path.ends_with("/report.json") { continue }
+        let bytes = std.sys.Fs.read(path)?
+        out.push(Report.parse(bytes) catch { std.json.Bad { .. } | std.NotFound { .. } => fail .Broken("$path is no report that this version of BloodCAD writes") })
+    }
+    if out.is_empty() { fail .Broken("the export wrote no report.json") }
+    out
 }
 
 /// Checks the files of parts as a slicer gets them
 fn check_parts(made: Made) -> Outcome needs { Machine } {
-    let said: Vec<str> = []
+    let commands: Vec<std.sys.Command> = [child("build/check", ["parts", folder.clone()]) for folder in made.folders()]
+    run_all(commands)
+}
+
+/// Runs one after the other, and passes when all do
+fn run_all(commands: [std.sys.Command]) -> Outcome needs { Machine } {
+    let said = ""
     let good = true
-    for folder in made.folders() {
-        match run(child("build/check", ["parts", folder.clone()])) {
-            .NotRun => {}
-            .Passed { said: text } => said.push(text)
-            .Failed { said: text } => { good = false; said.push(text) }
-        }
+    for command in commands {
+        let outcome = run(command)
+        if !outcome.passed() { good = false }
+        said.push(outcome.said())
     }
-    if good { .Passed(std.text.join(said, "")) } else { .Failed(std.text.join(said, "")) }
+    if good { .Passed(said) } else { .Failed(said) }
 }
 
 /// Opens the files in OrcaSlicer and slices every plate
-fn slice(made: Made, docker: bool) -> Outcome needs { Machine } {
-    if !docker {
-        return .Failed("OrcaSlicer runs in Docker, which is not here. Install it, or leave this step out with --no-slicer")
-    }
-    let args: Vec<str> = []
-    let reports = made.paths.filter({ path => path.ends_with("/report.json") })
-    if !reports.is_empty() {
-        let report = try { std.sys.Fs.read(reports[0])? } catch { e => return .Failed(trouble(e)) }
-        if bed(report) is .Some(bed) { args.push("--bed"); args.push(bed) }
-    }
+fn slice(made: Made, reports: [Report], docker: bool, walls: u64) -> Outcome needs { Machine } {
+    if !docker { return .Failed("OrcaSlicer runs in Docker, which is not here. Install it, or leave this step out with --no-slicer") }
+    // all files of an export are for one printer
+    let args: Vec<str> = ["--bed", reports[0].bed.clone(), "--walls", "$walls"]
     for path in made.projects() { args.push(path.clone()) }
     run(child("bloodcad/verify/orca/check.sh", args))
+}
+
+/// The parts that OrcaSlicer would print in the air, as verify/orca/check.ts tells it
+fn hanging(said: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for line in said.lines() {
+        if !line.starts_with("note ") { continue }
+        try {
+            let (from, to) = (line.find(": ")? + 2, line.find(" needs supports (in the model")?)
+            if from < to && !out.contains(line[from..to].clone()) { out.push(line[from..to].clone()) }
+        } catch { std.NotFound { .. } => continue }
+    }
+    out
+}
+
+/// Refuses a part that would print in the air, unless the model says that it prints well without supports
+fn check_supports(sliced: Outcome, reports: [Report]) -> Outcome {
+    let .Passed { said } = sliced else { return .NotRun }
+    // in every set of sizes that has the part, since OrcaSlicer names only the part
+    let open = [part.clone() for part in hanging(said) if !is_stated(part, reports)]
+    if open.is_empty() { return .Passed("") }
+    let lines = ["$part would print in the air, as OrcaSlicer sees it. Add to the options of its `design.part`: `supports: .Some(.Everywhere)`. If it prints well without them, say so with how far it may hang out, in mm: `supports: .Some(.Off), most_reach: .Some(5.0)`" for part in open]
+    .Failed(std.text.join(lines, "\n"))
+}
+
+fn is_stated(part: str, reports: [Report]) -> bool {
+    let stated = false
+    for report in reports { for one in report.parts { if one.0 == part { if one.1 { stated = true } else { return false } } } }
+    stated
+}
+
+/// Tries each dimension at the ends of its range, for every set of sizes
+fn try_ends(program: str, made: Made, folder: str, args: [str]) -> Outcome needs { Machine } {
+    // only an export can write a file for CAD programs
+    let words: Vec<str> = ["check", "--ends"]
+    for arg in args { if arg != "--step" { words.push(arg.clone()) } }
+    let commands: Vec<std.sys.Command> = []
+    for one in made.folders() {
+        let command = child(program, words)
+        // each variant of a file has a folder of its name
+        if one != folder && !args.to_vec().contains("--variant") { command.args.push("--variant"); command.args.push(one[folder.len() + 1..one.len()].clone()) }
+        commands.push(command)
+    }
+    run_all(commands)
+}
+
+/// The ends with a warning that the sizes themselves do not have. The kit marks the others with "as above"
+fn new_warnings(said: str) -> str {
+    let out: Vec<str> = []
+    let head = ""
+    for line in said.lines() {
+        if line.starts_with("     ") {
+            if !head.is_empty() && !line.ends_with(", as above") {
+                if out.is_empty() || !out.contains(head) { out.push(head.clone()) }
+                out.push(line.clone())
+            }
+        } else { head = if line.starts_with("  WARN ") && !line.starts_with("  WARN as given") { line.clone() } else { "" } }
+    }
+    std.text.join(out, "\n")
 }

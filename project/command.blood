@@ -23,11 +23,19 @@ fn Tool.name(tool: Tool) -> str { match tool { .View => "view", .Measure => "mea
     /// Sizes and options, as the program of the design takes them
     values: Vec<str>
     slicer: Slicer
+    ends: Ends
     /// Whether the files may forget the parts that they had
     fresh: bool
 }
 
-@derive(Copy, Eq, std.Show) enum Slicer { Wanted, LeftOut }
+/// Whether OrcaSlicer opens and slices the files. Grams and time are for a number of walls
+@derive(Copy, Eq, std.Show) enum Slicer { Wanted { walls: u64 }, LeftOut }
+
+/// Whether `ready` tries each dimension at the ends of its range
+@derive(Copy, Eq, std.Show) enum Ends { Wanted, LeftOut }
+
+/// The walls that most profiles print
+const WALLS: u64 = 2
 
 fn Command.parse(args: [str]) -> Command fails { Stop } {
     if args.is_empty() { return .Help }
@@ -47,7 +55,7 @@ fn Command.parse(args: [str]) -> Command fails { Stop } {
         "test" => .Test { design: about(verb, rest)?.0 }
         "ready" => {
             let (design, values) = about(verb, rest)?
-            .Ready { design, wish: Wish.of(values) }
+            .Ready { design, wish: Wish.parse(values)? }
         }
         "view" => .Look { tool: .View, args: rest }
         "measure" => .Look { tool: .Measure, args: rest }
@@ -65,16 +73,38 @@ fn about(verb: str, rest: [str]) -> (str, Vec<str>) fails { Stop } {
     (name, rest[1..rest.len()].to_vec())
 }
 
-fn Wish.of(args: [str]) -> Wish {
-    let wish = Wish { values: [], slicer: .Wanted, fresh: false }
-    for arg in args {
+fn Wish.parse(args: [str]) -> Wish fails { Stop } {
+    let wish = Wish { values: [], slicer: .Wanted(WALLS), ends: .Wanted, fresh: false }
+    let walls: Option<u64> = .None
+    let i: u64 = 0
+    while i < args.len() {
+        let arg = args[i]
+        i += 1
         match arg {
             "--no-slicer" => { wish.slicer = .LeftOut }
+            "--no-ends" => { wish.ends = .LeftOut }
             "--fresh" => { wish.fresh = true }
+            "--walls" => {
+                walls = if i < args.len() { parse_walls(args[i]) } else { .None }
+                if walls.is_none() { fail .Refused("--walls needs a number from 1 to $MOST_WALLS after it, as in --walls 3") }
+                i += 1
+            }
             _ => wish.values.push(arg.clone())
         }
     }
+    if walls is .Some(walls) {
+        if wish.slicer is .LeftOut { fail .Refused("--walls is for OrcaSlicer, which --no-slicer leaves out. Take one of the two") }
+        wish.slicer = .Wanted(walls)
+    }
     wish
+}
+
+/// More would fill any wall that somebody prints
+const MOST_WALLS: u64 = 50
+
+fn parse_walls(text: str) -> Option<u64> {
+    let number = try { std.text.parse_u64(text)? } catch { std.Malformed { .. } | std.Overflow { .. } => return .None }
+    if number >= 1 && number <= MOST_WALLS { .Some(number) } else { .None }
 }
 
 /// Whether the values are those that the person wants to print: the defaults of the design, or a file of sizes, which
@@ -84,7 +114,7 @@ fn are_for_print(values: [str]) -> bool { values.is_empty() || (values.len() == 
 const USAGE: str = "./bloodcad.sh new NAME [--skill]        starts a design in NAME/ from a box with a lid. --skill also adds a skill file for agents
 ./bloodcad.sh check NAME [VALUES]       builds it, checks all parts, and prints their sizes and what dbg gets
 ./bloodcad.sh test NAME                 runs its tests, and shows what dbg prints in one that fails
-./bloodcad.sh ready NAME [VALUES]       everything before a print: lint, tests, all checks, the files with pictures, and OrcaSlicer
+./bloodcad.sh ready NAME [VALUES]       everything before a print: lint, tests, all checks, the ends of the ranges, pictures, OrcaSlicer
 ./bloodcad.sh view FILE [OPTIONS]       draws a part, such as: view out/NAME/parts/lid.stl --cut z=10 -o out/lid.png
 ./bloodcad.sh measure FILE [--faces]    the size of a part, its thinnest wall, and all its faces
 ./bloodcad.sh calibrate [rod=MM]        the files of the plate that measures your printer, for a printer.json
@@ -93,7 +123,8 @@ const USAGE: str = "./bloodcad.sh new NAME [--skill]        starts a design in N
 
 `ready` writes NAME/print/, or for a file of sizes a folder in it for each. When parts were renamed, removed or moved in the
 list since the last time, it stops, because an OrcaSlicer project that reloads the files would mix them up. If there is no such
-project, add --fresh. --no-slicer leaves out OrcaSlicer, which needs Docker.
+project, add --fresh. --no-slicer leaves out OrcaSlicer, which needs Docker, and --no-ends the check of each size at the ends of
+its range, which takes long for a large model. --walls 3 counts grams and time for 3 walls instead of 2.
 
 VALUES are sizes such as width=80, and the other options of a model, such as --file sizes.json. A printer.json in this folder
 is used by itself. The guide is bloodcad/docs/agents.md"

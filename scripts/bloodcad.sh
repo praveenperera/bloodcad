@@ -66,7 +66,10 @@ compiler() {
       status=1; stop "Blood needs clang and lld. Run this, and then the same command again: sudo bloodcad/scripts/setup-ubuntu.sh design"
     }
   fi
-  . bloodcad/scripts/env.sh
+  # in there, since it also fetches packages. Those of the project may be the ones of another commit until `update` is done
+  cd bloodcad
+  . scripts/env.sh
+  cd ..
 }
 
 # the program of the commit in bloodcad/. No design can have this name, with its dash. A dev build is ready in a third of
@@ -74,13 +77,20 @@ compiler() {
 program() {
   [ ! -x "build/bloodcad-$1" ] || return 0
   mkdir -p build/db
-  said=$(cd bloodcad && . scripts/env.sh && blood build bloodcad.main --dev -o "../build/bloodcad-$1.new" --db ../build/db/bloodcad 2>&1) || {
+  said=$(cd bloodcad && blood build bloodcad.main --dev -o "../build/bloodcad-$1.new" --db ../build/db/bloodcad 2>&1) || {
     echo "$said" >&2
     return 1
   }
   rm -f build/bloodcad-*[0-9a-f]
   mv "build/bloodcad-$1.new" "build/bloodcad-$1"
 }
+
+# puts a file in its place by a move, since another command may read it at the same time
+put() { mv "$1.$$" "$1"; }
+put_script() {
+  cmp -s bloodcad/scripts/bloodcad.sh bloodcad.sh || { cp bloodcad/scripts/bloodcad.sh "bloodcad.sh.$$" && chmod +x "bloodcad.sh.$$" && put bloodcad.sh; }
+}
+put_pin() { echo "$1" > "bloodcad.pin.$$" && put bloodcad.pin; }
 
 main() {
   # a project is the folder with bloodcad.pin, from wherever its own script is called
@@ -112,20 +122,22 @@ main() {
   fi
   [ -n "$pin" ] || pin=${BLOODCAD_COMMIT:-$(newest)}
   fetch "$pin"
-  # the pin moves last, so that a commit that does not work leaves the project at the one that did
   if [ ! -f bloodcad/project/main.blood ]; then
+    # the first commits with this script had their commands in another one, and somebody may go back to them
+    if [ -f bloodcad/scripts/project.sh ]; then
+      put_script
+      put_pin "$pin"
+      BLOODCAD_BEFORE=$before exec bash bloodcad/scripts/project.sh "$@"
+    fi
     [ -z "$before" ] || fetch "$before"
     status=1; stop "commit $pin is from before this script, so it cannot be used with it"
   fi
   compiler
   program "$pin" || { [ -z "$before" ] || fetch "$before"; status=1; stop "could not build the commands of commit $pin"; }
-  # another command may read these at the same time, so they change only when they have to, and by a move
-  put() { mv "$1.$$" "$1"; }
-  if ! cmp -s bloodcad/scripts/bloodcad.sh bloodcad.sh; then
-    cp bloodcad/scripts/bloodcad.sh "bloodcad.sh.$$" && chmod +x "bloodcad.sh.$$" && put bloodcad.sh
-  fi
-  if [ "$pin" != "$before" ]; then echo "$pin" > "bloodcad.pin.$$" && put bloodcad.pin; fi
-  BLOODCAD_BEFORE=$before exec "build/bloodcad-$pin" "$@"
+  put_script
+  # `update` moves the pin itself, once the packages of the new commit are there
+  [ -n "$before" ] || put_pin "$pin"
+  exec "build/bloodcad-$pin" "$@"
 }
 
 main "$@"

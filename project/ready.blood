@@ -32,7 +32,7 @@ fn Aim.fresh(aim: Aim) -> bool { match aim { .Print { fresh } => fresh, .Trial {
 /// What the program of a design did when it had to write its files
 @derive(Eq, std.Show) enum Export {
     NotRun
-    Wrote { made: Made, said: str }
+    Wrote { made: Made, reports: Vec<Report>, said: str }
     Failed { said: str }
 }
 
@@ -46,13 +46,19 @@ fn export(design: Design, program: str, folder: str, told: str, fresh: bool, arg
     let good = output.status is .Code(0)
     let said = output.stdout.trim().lines()
     for line in output.stderr.trim().lines() {
-        if good && names_file(line) { continue }
+        // the ends are a step of `ready`, which gives its own tip
+        if good && (names_file(line) || line.starts_with("tip: `check --ends`")) { continue }
         said.push(line
             .replace(folder, told)
-            .replace("export with --fresh", "add --fresh to this command")
-            .replace("`check --ends`", "`./bloodcad.sh check ${design.name} --ends`"))
+            .replace("export with --fresh", "add --fresh to this command"))
     }
-    if good { .Wrote { made: Made.read(output.stderr), said: std.text.join(said, "\n") } } else { .Failed(std.text.join(said, "\n")) }
+    if !good { return .Failed(std.text.join(said, "\n")) }
+    let made = Made.read(output.stderr)
+    let reports = try { made.reports()? } catch {
+        std.sys.IoError { kind, path } => return .Failed(trouble(std.sys.IoError { kind, path }))
+        stop => return .Failed(stop.words())
+    }
+    .Wrote { made, reports, said: std.text.join(said, "\n") }
 }
 
 /// Copies a folder with all that is in it
@@ -103,21 +109,28 @@ fn ready(design: Design, wish: Wish) needs { Machine, std.sys.Env, std.tasks.Tas
             .Failed { said } => { tell("FAIL checks and files"); tell_all(said) }
         }
         let parts = fork { if exported is .Wrote { made, .. } { check_parts(made) } else { Outcome.NotRun } }
-        let slicer = fork { if exported is .Wrote { made, .. } && !(aim is .Unsliced) { slice(made, docker) } else { Outcome.NotRun } }
+        let slicer = fork { if exported is .Wrote { made, reports, .. } && wish.slicer is .Wanted { walls } { slice(made, reports, docker, walls) } else { Outcome.NotRun } }
+        let ends = fork { if exported is .Wrote { made, .. } && wish.ends is .Wanted { try_ends(program, made, new, args) } else { Outcome.NotRun } }
         let lint = lint.join_ok()
         report("lint", lint)
         let tests = tests.join_ok()
         report("tests", tests)
         let parts = parts.join_ok()
         report("parts", parts)
+        let ends = ends.join_ok()
+        report("ends", ends)
+        let at_ends = if ends is .Passed { said } { new_warnings(said) } else { "" }
+        tell_all(at_ends)
         let notes = tests.notes()
         tell_all(notes)
         let slicer = slicer.join_ok()
         report("OrcaSlicer", slicer)
+        let supports = if exported is .Wrote { reports, .. } { check_supports(slicer, reports) } else { Outcome.NotRun }
+        report("supports", supports)
         let more = slicer.notes()
         tell_all(more)
-        let good = exported is .Wrote { .. } && ![lint, tests, parts, slicer].any({ step => step.failed() })
-        let asks = asks([notes, more, if exported is .Wrote { said, .. } { said.clone() } else { "" }])
+        let good = exported is .Wrote { .. } && ![lint, tests, parts, ends, slicer, supports].any({ step => step.failed() })
+        let asks = asks([at_ends, notes, more, if exported is .Wrote { said, .. } { said.clone() } else { "" }])
         (exported, good, asks)
     }
     // the tests may have read another version than the build
@@ -135,7 +148,8 @@ fn ready(design: Design, wish: Wish) needs { Machine, std.sys.Env, std.tasks.Tas
         .Failed { said } => { tell_all(said); tell("NOT READY"); fail .Told }
         .Wrote { made, .. } => {
             tell_all(aim.verdict(design, made.projects()))
-            tell(last_words(asks))
+            if wish.ends is .LeftOut { tell("note the ends of the ranges were left out. Before others change the sizes: ./bloodcad.sh check ${design.name} --ends") }
+            tell(last_words(asks || wish.ends is .LeftOut))
             tell_all(std.text.join(made.pictures(), "\n"))
         }
     }
@@ -171,8 +185,9 @@ fn asks(texts: [str]) -> bool {
 
 fn last_words(asks: bool) -> str { if asks { "Answer every WARN and note above, and look at the pictures:" } else { "Look at the pictures:" } }
 
-/// What a step that passed has to tell: its notes, and how long each plate takes
+/// What a step that passed has to tell: how long each plate takes, and its notes. A part that would print in the air has a step
+/// of its own
 fn Outcome.notes(outcome: Outcome) -> str {
     let .Passed { said } = outcome else { return "" }
-    std.text.join([line.clone() for line in said.lines() if line.starts_with("note") || (line.starts_with("     ") && line.contains(": plate "))], "\n")
+    std.text.join([line.clone() for line in said.lines() if (line.starts_with("note") && hanging(line).is_empty()) || (line.starts_with("     ") && line.contains(": plate "))], "\n")
 }

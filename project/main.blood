@@ -9,9 +9,10 @@ fn obey(args: [str]) -> u8 needs { Machine, std.sys.Env, std.sys.Signals, std.ta
     std.sys.Fs.make_dir_all("out")?
     // these two change the project, and keep the lock that bloodcad.sh took for them
     if !(command is .New { .. } | .Update) { share()? }
+    if command is .Check { .. } | .Test { .. } | .Ready { .. } { fetch_packages()? }
     match command {
         .Help => {}
-        .New { name, skill } => new(name, skill)?
+        .New { name, skill } => return new(name, skill)?
         .Update => update()?
         .Check { design, values } => return check(Design.find(design)?, values)?
         .Test { design } => {
@@ -29,10 +30,10 @@ fn obey(args: [str]) -> u8 needs { Machine, std.sys.Env, std.sys.Signals, std.ta
         }
         .Calibrate { values } => return alone("build/db/calibrate.lock", "waiting for another calibrate", { => calibrate(values)? })?
         .Compiler { args: words } => {
-            let folder = Cache.Own.folder()
-            words.push("--db")
-            words.push(folder.clone())
-            return with_cache(folder, { => hand_over("blood", words)? })?
+            // whatever is wrong with the packages, `blood` says it better, and may be there to repair it
+            let _ = run(child("blood", ["pkg", "fetch"]))
+            // it has its own cache, and some of its commands refuse another one
+            return alone("build/db/own.lock", "waiting for another blood command", { => hand_over("blood", words)? })?
         }
     }
     0

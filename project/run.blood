@@ -14,6 +14,8 @@ bundle Machine = { std.sys.Fs, std.sys.Process, std.sys.Stdio }
 fn Outcome.passed(outcome: Outcome) -> bool { outcome is .Passed { .. } }
 fn Outcome.failed(outcome: Outcome) -> bool { outcome is .Failed { .. } }
 
+fn Outcome.said(outcome: Outcome) -> str { match outcome { .NotRun => "", .Passed { said } | .Failed { said } => said.clone() } }
+
 /// One line for a step that passed. What a step said matters only when it failed
 fn Outcome.lines(outcome: Outcome, what: str) -> str {
     match outcome {
@@ -66,7 +68,7 @@ fn alone<R>(path: str, waiting: str, f: || -> R from { f } fails E) -> R needs {
 
 /// The kinds of work with Blood. Two commands with one cache cancel each other, and a change to one design makes Blood
 /// compile the others in its cache from the beginning, so each program has caches of its own
-enum Cache { Release { design: str }, Dev { design: str }, Test { design: str }, TestDev { design: str }, Tool { name: str }, Lint, Own }
+enum Cache { Release { design: str }, Dev { design: str }, Test { design: str }, TestDev { design: str }, Tool { name: str }, Lint }
 
 fn Cache.folder(cache: Cache) -> str {
     let name = match cache {
@@ -76,7 +78,6 @@ fn Cache.folder(cache: Cache) -> str {
         .TestDev { design } => "test-dev-$design"
         .Tool { name } => "tool-$name"
         .Lint => "lint"
-        .Own => "own"
     }
     "build/db/$name"
 }

@@ -1,12 +1,5 @@
 namespace bloodcad
 
-const WORKSPACE: str = "workspace.blood"
-const LOCK: str = "package.lock"
-/// The packages that a design uses, and the calibration plate
-const LIBRARY: str = "Workspace { members: [\"bloodcad/cad\", \"bloodcad/check\", \"bloodcad/files\", \"bloodcad/print\", \"bloodcad/kit\", \"bloodcad/view\", \"bloodcad/examples/measure\", \"bloodcad/models/calibration\"] }\n"
-/// Where the list of members starts
-const MEMBERS: str = "members: [\""
-
 /// Lets other commands work beside this one from here on
 ///
 /// bloodcad.sh took the lock, which is on the folder of the project, and left it open as file 9
@@ -17,7 +10,7 @@ fn share() needs { std.sys.Fs } fails { Stop } {
 }
 
 /// Adds a design that starts from a box with a lid. The caller holds the lock of the project alone until it is there
-fn new(name: str, skill: bool) needs { Machine, std.sys.Env, std.sys.Signals, std.tasks.Tasks } fails { Stop, std.sys.IoError } {
+fn new(name: str, skill: bool) -> u8 needs { Machine, std.sys.Env, std.sys.Signals, std.tasks.Tasks } fails { Stop, std.sys.IoError } {
     // the packages of BloodCAD keep their names, and a design needs one of its own
     if run(child("git", ["-C", "bloodcad", "grep", "-qE", "(^|[ {])name: \"$name\"", "--", "*package.blood"])).passed() {
         fail .Refused("BloodCAD has a package named $name. Take another name")
@@ -39,16 +32,20 @@ fn new(name: str, skill: bool) needs { Machine, std.sys.Env, std.sys.Signals, st
         }
     }
     let design = Design.find(name)?
-    if first { start(design)? } else { need_good(check(design, [])?)? }
+    let status = if first { start(design) } else { check(design, [])? }
+    if status != 0 {
+        say("$name/ is there, but its check did not pass. After you put right what it says: ./bloodcad.sh check $name")
+        return status
+    }
     say("")
     say("$name/main.blood is a box with a lid. Turn it into your design, and look at the sizes with: ./bloodcad.sh check $name")
     say("Then, before a print: ./bloodcad.sh ready $name. The guide is bloodcad/docs/agents.md")
+    0
 }
 
-fn need_good(status: u8) fails { Stop } { if status != 0 { fail .Told } }
-
 /// Checks the first design, and builds the programs that every design needs beside it, so that later only the design is left
-fn start(design: Design) needs { Machine, std.tasks.Tasks } fails { Stop } {
+/// to build. Gives the exit status
+fn start(design: Design) -> u8 needs { Machine, std.tasks.Tasks } {
     say("building the first time, which takes about a minute")
     let (status, tools) = scope {
         let checker = fork { build_checker() }
@@ -60,9 +57,9 @@ fn start(design: Design) needs { Machine, std.tasks.Tasks } fails { Stop } {
         }
         (status, [("checker", checker.join_ok()), ("view", view.join_ok()), ("measure", measure.join_ok())])
     }
-    need_good(status)?
+    if status != 0 { return status }
     for (what, outcome) in tools { say(outcome.lines(what)) }
-    if tools.any({ tool => !tool.1.passed() }) { fail .Told }
+    if tools.any({ tool => !tool.1.passed() }) { 1 } else { 0 }
 }
 
 /// Adds the lines to .gitignore that it does not have
@@ -96,53 +93,12 @@ fn ask_compiler(name: str) needs { Machine, std.sys.Env } fails { Stop, std.sys.
 /// Makes the folder of a design and adds it to the workspace. What stops halfway leaves nothing behind, so that the same
 /// command can run again
 fn add(name: str) needs { Machine, std.sys.Signals } fails { Stop, std.sys.IoError } {
-    let before = (kept(WORKSPACE)?, kept(LOCK)?)
-    let text = if before.0 is .Some(text) { text.clone() } else { LIBRARY }
-    if !text.contains(MEMBERS) { fail .Refused("$WORKSPACE has no line with $MEMBERS...\"], so $name cannot be added") }
-    // without a watcher an interrupt would end this before it can take anything back
+    let before = Before.read()?
+    let packages = before.packages()?.with(name)?
     let watcher = std.sys.Signals.open([.Int, .Term, .Hup])?
     defer { let _ = try std.sys.Signals.close(move watcher) }
     std.sys.Fs.create_dir(name)?
-    errdefer {
-        for file in ["$name/main.blood", "$name/package.blood", name.clone()] { let _ = try std.sys.Fs.remove(file) }
-        put_back(WORKSPACE, before.0)
-        put_back(LOCK, before.1)
-    }
+    errdefer { for file in ["$name/main.blood", "$name/package.blood", name.clone()] { let _ = try std.sys.Fs.remove(file) } }
     for file in ["main.blood", "package.blood"] { std.sys.write_text("$name/$file", starter(file, name)?)? }
-    std.sys.write_text(WORKSPACE, text.replace(MEMBERS, "$MEMBERS$name\", \""))?
-    let locked = run(child("blood", ["pkg", "lock"]))
-    if std.sys.Signals.try_recv(watcher)?.is_some() { fail .Interrupted }
-    need_lock(locked)?
-}
-
-fn need_lock(locked: Outcome) needs { std.sys.Stdio } fails { Stop } {
-    if locked is .Failed { said } {
-        say(said.trim())
-        fail .Broken("could not lock the packages")
-    }
-}
-
-/// The text of a file, or `None` when there is no such file
-fn kept(path: str) -> Option<str> needs { std.sys.Fs } fails { std.sys.IoError } { if std.sys.Fs.exists(path)? { .Some(read(path)?) } else { .None } }
-
-fn put_back(path: str, before: Option<str>) needs { std.sys.Fs, std.sys.Stdio } {
-    try { if before is .Some(text) { std.sys.write_text(path, text)? } else if std.sys.Fs.exists(path)? { std.sys.Fs.remove(path)? } } catch {
-        std.sys.IoError { kind, path: at } => say(trouble(std.sys.IoError { kind, path: at }))
-    }
-}
-
-/// Tells about the move to another commit, which bloodcad.sh made, and whether the designs still compile
-fn update() needs { Machine, std.sys.Env } fails { Stop, std.sys.IoError } {
-    let before = std.sys.Env.var("BLOODCAD_BEFORE").unwrap_or("")
-    let pin = read("bloodcad.pin")?.trim()
-    if before == pin { say("BloodCAD is at $pin already"); return }
-    need_lock(run(child("blood", ["pkg", "lock"])))?
-    say("BloodCAD moved from $before to $pin. To go back: ./bloodcad.sh update $before")
-    let outcome = blood_in(.Lint, ["check"])
-    if outcome is .Passed { said } { tell_all(said) }
-    if outcome is .Failed { said } {
-        tell_all(said)
-        fail .Broken("your designs do not compile with this version. Fix them, or go back")
-    }
-    say("Your designs still compile. Run ./bloodcad.sh ready NAME for each one before the next print")
+    before.change(packages, watcher)?
 }

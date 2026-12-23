@@ -43,12 +43,19 @@ fn tell_all(text: str) needs { std.sys.Stdio } {
 /// Writes what is about the work and not its result
 fn say(text: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln(text) }
 
+/// Why, in words
+fn Stop.words(stop: Stop) -> str {
+    match stop {
+        .Refused { why } | .Broken { why } => why.clone()
+        .Unknown { verb } => "there is no command \"$verb\""
+        .Interrupted => "interrupted"
+        .Told => ""
+    }
+}
+
 /// Says why, on standard error
 fn Stop.explain(stop: Stop) needs { std.sys.Stdio } {
-    match stop {
-        .Refused { why } | .Broken { why } => say("bloodcad: $why")
-        .Unknown { verb } => say("$USAGE\nbloodcad: there is no command \"$verb\"")
-        .Interrupted => say("bloodcad: interrupted")
-        .Told => {}
-    }
+    if stop is .Unknown { .. } { say(USAGE) }
+    let words = stop.words()
+    if !words.is_empty() { say("bloodcad: $words") }
 }
