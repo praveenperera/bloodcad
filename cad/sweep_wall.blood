@@ -15,7 +15,7 @@ namespace cad
 
 /// The most that a wall may miss its thickness, in mm, on top of the chord of its facets
 ///
-/// It may be thicker by another hundredth, and by more beside a corner that it goes around
+/// It may be thicker by `WALL_SPARE`, and by more beside a corner that it goes around
 const WALL_SLACK: f64 = 0.01
 
 /// Two sides that turn by less than this stand for one curve, as a cosine
@@ -24,8 +24,28 @@ const WALL_SMOOTH: f64 = 0.966
 /// The least cosine of a side against the path for which its lean alone gives the first guess
 const WALL_LEANING: f64 = 0.9
 
-/// How much thicker the wall may be beside a round that has no room left behind it, as a share of the wall
-const WALL_FILLED: f64 = 0.05
+/// How much thicker the wall may be, as a share of it. Facets need that where a surface folds, and beside a
+/// round that has no room left behind it
+const WALL_SPARE: f64 = 0.1
+
+/// The same share between two rings, where more rings can make it better
+const WALL_EVEN: f64 = 0.02
+
+/// How often a gap between two rings is halved for that, and how many times as many rings there may be then
+const WALL_HALVES: u64 = 8
+const WALL_RINGS: u64 = 4
+
+/// The most that may stay of an error when a gap is halved. Otherwise the rings themselves are off, and more of
+/// them do not help
+const WALL_GAIN: f64 = 0.7
+
+/// How often sides move as a whole, until it is clear which ones have no room, and how often each point then
+/// moves by itself
+const WALL_ROUNDS: u64 = 2
+const WALL_STEPS: u64 = 8
+
+/// How many sides a small loop has at most, where points at a tight corner passed each other
+const WALL_LOOP: u64 = 32
 
 /// Most pieces that one side is cut into, so that a wall can follow its twist
 const WALL_PIECES: f64 = 100.0
@@ -55,8 +75,9 @@ fn wall_cuts(rows: [Vec<V3>], stops: [Station], shift: Option<u64>, thickness: f
 ///
 /// `rows` ends with the first ring again on a closed path, turned on by `shift` points. `thickness` is above
 /// zero for the inside. The new rings lie in the planes of the old ones and have as many points. Where a
-/// side has no room left, its points become one. Fails with `UnevenWall` where a ring cannot keep the distance
-fn walled_rows(rows: [Vec<V3>], stops: [Station], shift: Option<u64>, thickness: f64, length: f64, tolerance: Tolerance) -> Walled
+/// side has no room left, its points become one. `known` says what an earlier round has done.
+/// Fails with `UnevenWall` where the wall cannot keep its thickness
+fn walled_rows(rows: [Vec<V3>], stops: [Station], known: WallProgress, shift: Option<u64>, thickness: f64, length: f64, tolerance: Tolerance) -> Walled
 fails { FeatureError } {
     let n = rows[0].len()
     let last = rows.len() - 1
@@ -64,11 +85,13 @@ fails { FeatureError } {
     let along = [s.share * length for s in stops]
     let skin = WallSkin.around(rows, along, wall, shift is .Some(_))
     let slack = WALL_SLACK + tolerance.chord
-    let out: Vec<Vec<V3>> = []
-    // points beside which the wall may be thicker
-    let loose: Vec<Vec<bool>> = []
+    let out: Vec<WalledRing> = []
     let count = if shift is .Some(_) { last } else { rows.len() }
     for k in 0..count {
+        if known.rings[k] is .Some(ring) {
+            out.push(ring.clone())
+            continue
+        }
         // a mitered ring is moved where the piece before the corner goes on, and then slides back into its plane
         let turns = stops[k].is_corner()
         let (row, normal) = level_ring(rows[k], stops[k])
@@ -78,12 +101,12 @@ fails { FeatureError } {
         let corners = [wall_corner(row, i, normal, thickness) for i in 0..n]
         let best: Option<MovedRing> = .None
         // the first guess holds for a flat wall. A curved one needs a step or two more
-        for round in 0u64..8 {
+        for round in 0..WALL_ROUNDS {
             let far = [thickness * factors[i] / leans[i] for i in 0..(2 * n)]
             let .Some(ring) = moved_ring(row, normal, far) else { fail .NoRoom { along: sweep_mm(stops[k].share * length), wall } }
             best = .Some(move ring)
             // past the corner there is no surface to measure to
-            if turns || round == 7 { break }
+            if turns || round + 1 == WALL_ROUNDS { break }
             let worst: f64 = 0.0
             if best is .Some(ring) { for i in 0..n {
                 let a = (i + n - 1) % n
@@ -111,51 +134,216 @@ fails { FeatureError } {
         }
         let .Some(ring) = best else { fail .Mismatch }
         if turns { ring.points = slid(ring.points, stops[k].at, normal, normal.plus(stops[k].after)) }
+        else { ring.settle(skin, row, normal, corners, wall, k) }
+        let own: Vec<f64> = Vec.filled(n, 0.0)
         for i in 0..n {
             let j = (i + 1) % n
             let side = ring.points[j].minus(ring.points[i])
             if ring.gone[i] || side.len() <= SPECK { continue }
             let miss = skin.gap(ring.points[i].plus(ring.points[j]).times(0.5), i, k) - wall
             let around = turns || corners[i].sharp && corners[i].opens || corners[j].sharp && corners[j].opens
-            let beside = ring.gone[(i + n - 1) % n] || ring.gone[j]
-            if miss < -slack || miss > slack + (if beside { WALL_FILLED } else { 0.01 }) * wall && !around { fail .UnevenWall { along: sweep_mm(stops[k].share * length), wall } }
+            if miss < -slack || miss > slack + WALL_SPARE * wall && !around { fail .UnevenWall { along: sweep_mm(stops[k].share * length), wall } }
+            own[i] = miss
         }
-        out.push(ring.points.clone())
-        loose.push([turns || ring.gone[i] || ring.gone[(i + n - 1) % n] || corners[i].sharp && corners[i].opens for i in 0..n])
+        let loose = [turns || ring.gone[i] || ring.gone[(i + n - 1) % n] || corners[i].sharp && corners[i].opens for i in 0..n]
+        out.push(WalledRing { points: ring.points.clone(), loose, extra: own })
     }
     if shift is .Some(by) {
-        out.push([out[0][(i + by) % n] for i in 0..n])
-        loose.push([loose[0][(i + by) % n] for i in 0..n])
+        let first = out[0].clone()
+        out.push(WalledRing {
+            points: [first.points[(i + by) % n] for i in 0..n], loose: [first.loose[(i + by) % n] for i in 0..n], extra: [first.extra[(i + by) % n] for i in 0..n],
+        })
     }
-    let coarse: Vec<bool> = []
+    let gaps: Vec<WalledGap> = []
     for k in 1..out.len() {
-        let far = false
+        let .Halved(before) = known.gaps[k - 1] else {
+            gaps.push(WalledGap { coarse: .None, uneven: false })
+            continue
+        }
+        // how far the wall is from being even, and whether that is too far
+        let off: f64 = 0.0
+        let uneven = false
+        let (r, s) = (out[k - 1].clone(), out[k].clone())
         for i in 0..n {
             let j = (i + 1) % n
-            let (a, b, c, d) = (out[k - 1][i], out[k - 1][j], out[k][j], out[k][i])
-            let calm = !(loose[k - 1][i] || loose[k][i] || loose[k - 1][j] || loose[k][j])
+            let (a, b, c, d) = (r.points[i], r.points[j], s.points[j], s.points[i])
+            let calm = !(r.loose[i] || s.loose[i] || r.loose[j] || s.loose[j])
             let short = a.minus(c).len() <= b.minus(d).len()
             for p in [a.plus(if short { c } else { b }).plus(d), c.plus(if short { a } else { d }).plus(b)] {
                 let miss = skin.gap(p.times(1.0 / 3.0), i, k) - wall
-                if miss < -slack || miss > slack + 0.01 * wall && calm { far = true }
+                off = off.max(-slack - miss)
+                if miss < -slack { uneven = true }
+                if calm {
+                    // more rings between two do not help against what is wrong at both
+                    off = off.max(miss - slack - (WALL_EVEN * wall).max(r.extra[i]).max(s.extra[i]))
+                    if miss > slack + WALL_SPARE * wall { uneven = true }
+                }
             }
         }
-        coarse.push(far)
+        let coarse = off > 0.0 && off < WALL_GAIN * before
+        if uneven && !coarse { fail .UnevenWall { along: sweep_mm(stops[k - 1].share * length), wall } }
+        gaps.push(WalledGap { coarse: if coarse { .Some(off) } else { .None }, uneven })
     }
-    Walled { rows: out, coarse }
+    Walled { rings: out, gaps }
 }
 
-/// Rings behind a wall, and which gaps between two of them are too long to keep its thickness
-struct Walled { rows: Vec<Vec<V3>>, coarse: Vec<bool> }
+/// What earlier rounds have done. A ring that stands needs no moving, and so does a gap between two of them
+struct WallProgress { rings: Vec<Option<WalledRing>>, gaps: Vec<WallGap> }
 
-/// Halves the gaps that are too long. Gives nothing when all are fine
-fn Walled.finer(w: Walled, stops: [Station]) -> Option<Vec<Station>> {
-    let out: Vec<Station> = [stops[0]]
-    for k in 0..w.coarse.len() {
-        if w.coarse[k] { out.push(stops[k].toward(stops[k + 1], 0.5)) }
-        out.push(stops[k + 1])
+@derive(Copy) enum WallGap {
+    /// It stays as it is
+    Done
+    /// It is new, and the one that it is half of was this far off
+    Halved(f64)
+}
+
+/// Nothing is done yet
+fn WallProgress.start(rings: u64) -> WallProgress {
+    WallProgress { rings: Vec.filled(rings, .None), gaps: Vec.filled(rings - 1, .Halved(std.f64.INFINITY)) }
+}
+
+/// A ring behind a wall
+struct WalledRing {
+    points: Vec<V3>
+    /// Points beside which the wall may be thicker
+    loose: Vec<bool>
+    /// How much thicker the wall is in the middle of each side
+    extra: Vec<f64>
+}
+
+/// How the wall is between two rings
+@derive(Copy) struct WalledGap {
+    /// How far it is from being even, if more rings would help
+    coarse: Option<f64>
+    /// It cannot stay as it is
+    uneven: bool
+}
+
+/// Rings behind a wall
+struct Walled { rings: Vec<WalledRing>, gaps: Vec<WalledGap> }
+
+/// Halves the gaps that are too long, and keeps the rings that are not beside one. Gives nothing when all are fine
+fn Walled.finer(w: Walled, stops: [Station]) -> Option<(Vec<Station>, WallProgress)> {
+    let out: Vec<Station> = []
+    let done = WallProgress { rings: [], gaps: [] }
+    let last = w.gaps.len()
+    for k in 0..=last {
+        let moves = k > 0 && w.gaps[k - 1].coarse.is_some() || k < last && w.gaps[k].coarse.is_some()
+        out.push(stops[k])
+        done.rings.push(if moves { .None } else { .Some(w.rings[k].clone()) })
+        if k == last { break }
+        if w.gaps[k].coarse is .Some(off) {
+            out.push(stops[k].toward(stops[k + 1], 0.5))
+            done.rings.push(.None)
+            for _ in 0u64..2 { done.gaps.push(.Halved(off)) }
+        } else { done.gaps.push(.Done) }
     }
-    if out.len() > stops.len() { .Some(out) } else { .None }
+    // the first ring of a closed path is also its last one
+    let end = done.rings.len() - 1
+    if done.rings[0].is_none() || done.rings[end].is_none() {
+        done.rings[0] = .None
+        done.rings[end] = .None
+    }
+    if out.len() > stops.len() { .Some((out, done)) } else { .None }
+}
+
+/// The last side before `i` that is still there
+fn side_before(gone: [bool], i: u64) -> u64 {
+    let e = (i + gone.len() - 1) % gone.len()
+    while gone[e] { e = (e + gone.len() - 1) % gone.len() }
+    e
+}
+
+/// Moves each point within the plane of the ring until it is as far from the old surface as the wall is thick
+///
+/// It goes the way in which the distance grows fastest. Where two faces meet, both have a say. The outside of
+/// a sharp corner stays, since the wall there is measured straight out from the old one
+fn MovedRing.settle(mut ring: MovedRing, skin: WallSkin, row: [V3], normal: V3, corners: [WallCorner], wall: f64, k: u64) {
+    let n = row.len()
+    for i in 0..n {
+        let c = corners[i]
+        if ring.gone[i] || c.sharp && c.opens { continue }
+        let e = side_before(ring.gone, i)
+        let p = ring.points[i]
+        for _ in 0..WALL_STEPS {
+            let a = skin.pull(p, i, k, normal, wall * c.further)
+            let step = a.alone()
+            let most = a.miss.abs()
+            if skin.part[e] != skin.part[i] {
+                let b = skin.pull(p, e, k, normal, wall * c.further)
+                most = most.max(b.miss.abs())
+                step = a.with(b, normal)
+            }
+            if most <= 0.1 * WALL_SLACK { break }
+            p = p.plus(step.times((wall / step.len().max(1e-9)).min(1.0)))
+        }
+        // the points of sides that are gone lie in one place
+        let m = i
+        while m != e {
+            ring.points[m] = p
+            m = (m + n - 1) % n
+        }
+    }
+    ring.cut_loops(normal)
+    // a side that turned around has no room either
+    for i in 0..n {
+        let j = (i + 1) % n
+        if ring.gone[i] || ring.points[j].minus(ring.points[i]).dot(row[j].minus(row[i])) > 0.0 { continue }
+        let (from, to) = (ring.points[i], ring.points[j])
+        for q in 0..n { if ring.points[q].minus(from).len() == 0.0 || ring.points[q].minus(to).len() == 0.0 { ring.points[q] = from.plus(to).times(0.5) } }
+        ring.gone[i] = true
+    }
+}
+
+/// Points of a corner that is nearly closed can pass each other. Cuts such a loop off where it begins and ends
+fn MovedRing.cut_loops(mut ring: MovedRing, normal: V3) {
+    let n = ring.points.len()
+    let i: u64 = 0
+    while i < n {
+        let (a, b) = (ring.points[i], ring.points[(i + 1) % n])
+        let u = b.minus(a)
+        // the largest loop first, as it may hold others
+        let k = if n - 2 < WALL_LOOP { n - 2 } else { WALL_LOOP }
+        while k >= 2 && u.len() > 0.0 {
+            let (c, d) = (ring.points[(i + k) % n], ring.points[(i + k + 1) % n])
+            let v = d.minus(c)
+            let turn = u.cross(v).dot(normal)
+            if turn != 0.0 {
+                let (s, t) = (c.minus(a).cross(v).dot(normal) / turn, c.minus(a).cross(u).dot(normal) / turn)
+                if s > 0.0 && s < 1.0 && t > 0.0 && t < 1.0 {
+                    let p = a.plus(u.times(s))
+                    for m in 1..=k {
+                        ring.points[(i + m) % n] = p
+                        if m < k { ring.gone[(i + m) % n] = true }
+                    }
+                    break
+                }
+            }
+            k -= 1
+        }
+        i += 1
+    }
+}
+
+/// The way in a plane in which the distance to a face grows, as much of it as shows there, and how much is missing
+@derive(Copy) struct WallPull { way: V3, miss: f64 }
+
+fn WallSkin.pull(s: WallSkin, p: V3, side: u64, k: u64, normal: V3, wall: f64) -> WallPull {
+    let from = p.minus(s.foot(p, side, k))
+    let gap = from.len()
+    let way = from.times(1.0 / gap.max(1e-9))
+    WallPull { way: way.minus(normal.times(way.dot(normal))), miss: wall - gap }
+}
+
+/// The step that brings the distance to one face right
+fn WallPull.alone(a: WallPull) -> V3 { a.way.times(a.miss / a.way.dot(a.way).max(1e-3)) }
+
+/// The step that brings the distances to two faces right
+fn WallPull.with(a: WallPull, b: WallPull, normal: V3) -> V3 {
+    let turn = a.way.cross(b.way).dot(normal)
+    // faces that are almost one count as one
+    if turn.abs() < 0.05 * a.way.len() * b.way.len() { return if a.miss > b.miss { a.alone() } else { b.alone() } }
+    b.way.cross(normal).times(a.miss / turn).plus(normal.cross(a.way).times(b.miss / turn))
 }
 
 /// A ring square to the path, and its normal. A mitered one slides back along the piece before the corner
@@ -296,7 +484,10 @@ fn wall_beyond(from: [V3], to: [V3], thickness: f64) -> Vec<Vec<V3>> {
 }
 
 /// The distance from a point beside ring `k` to the face that a side belongs to
-fn WallSkin.gap(s: WallSkin, p: V3, side: u64, k: u64) -> f64 {
+fn WallSkin.gap(s: WallSkin, p: V3, side: u64, k: u64) -> f64 { p.minus(s.foot(p, side, k)).len() }
+
+/// The nearest point of that face
+fn WallSkin.foot(s: WallSkin, p: V3, side: u64, k: u64) -> V3 {
     let part = s.part[side]
     let tree = s.trees[part]
     let places = s.places[part]
@@ -304,6 +495,7 @@ fn WallSkin.gap(s: WallSkin, p: V3, side: u64, k: u64) -> f64 {
     let triangles = s.triangles[part]
     let probe = Bounds { low: p, high: p }
     let best = std.f64.INFINITY
+    let nearest: u64 = 0
     let stack: Vec<u64> = [0]
     while stack.try_pop() is .Some(i) {
         let node = tree.nodes[i]
@@ -313,7 +505,11 @@ fn WallSkin.gap(s: WallSkin, p: V3, side: u64, k: u64) -> f64 {
                 let along = (places[tree.order[m]] - s.rings[k]).abs()
                 if (if s.closed { along.min(length - along) } else { along }) > s.near { continue }
                 let t = triangles[tree.order[m]]
-                best = best.min(point_gap2(p, t[0], t[1], t[2]))
+                let gap2 = point_gap2(p, t[0], t[1], t[2])
+                if gap2 < best {
+                    best = gap2
+                    nearest = tree.order[m]
+                }
             }
             .Branch { right } => {
                 let near_left = tree.nodes[i + 1].bounds.gap2(probe) <= tree.nodes[right].bounds.gap2(probe)
@@ -322,7 +518,8 @@ fn WallSkin.gap(s: WallSkin, p: V3, side: u64, k: u64) -> f64 {
             }
         }
     }
-    best.sqrt()
+    let t = triangles[nearest]
+    closest_on_triangle(p, t[0], t[1], t[2])
 }
 
 /// A side of a ring after it moved, and the sides next to it that are still there
@@ -385,15 +582,14 @@ fn moved_ring(ring: [V3], normal: V3, far: [f64]) -> Option<MovedRing> {
         ends[before] = side_end(sides, flat, before)
         ends[sides[before].after] = side_end(sides, flat, sides[before].after)
     }
+    let gone = [s.gone for s in sides]
     let out: Vec<V3> = []
     for i in 0..n {
         // point `i` ends the last side before it that is still there
-        let e = (i + n - 1) % n
-        while sides[e].gone { e = (e + n - 1) % n }
-        let p = ends[e]
+        let p = ends[side_before(gone, i)]
         out.push(hub.plus(across.times(p.x)).plus(up.times(p.y)))
     }
-    .Some(MovedRing { points: out, gone: [s.gone for s in sides] })
+    .Some(MovedRing { points: out, gone })
 }
 
 fn unlink_side(mut sides: Vec<WallEdge>, i: u64) {

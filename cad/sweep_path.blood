@@ -228,25 +228,23 @@ fn SweepOutline.swept(s: SweepOutline, path: Wire, o: SweepOptions) -> Solid fai
         if own is .Some(by) { own = .Some(shift_of_cut(cuts, 0, by)) }
         let n: u64 = 0
         for c in cuts { n += c }
-        let moved: Vec<Vec<V3>> = []
+        let known = WallProgress.start(rows.len())
         // more rings go where the wall between two of them is not even yet
-        for round in 0u64..5 {
+        let most = WALL_RINGS * rows.len()
+        let halved: u64 = 0
+        let walled = loop {
             if 4 * n * rows.len() > MOST_TRIANGLES { fail .Shape(.TooFine) }
             rows = [ring_cut(r, cuts) for r in rows]
-            let walled = walled_rows(rows, stops, own, thickness, length, o.tolerance)?
-            let finer = walled.finer(stops)
-            if finer is .Some(more) {
-                if round == 4 {
-                    let k = walled.coarse.find_index({ c => c }) ?? 0
-                    fail .UnevenWall { along: sweep_mm(stops[k].share * length), wall: thickness.abs() }
-                }
-                stops = more.clone()
-                rows = s.rows_along(stops, plan, closed, o)?
-                continue
-            }
-            moved = move walled.rows
-            break
+            let made = walled_rows(rows, stops, known, own, thickness, length, o.tolerance)?
+            let .Some((more, kept)) = made.finer(stops) else { break made }
+            if more.len() > most || halved == WALL_HALVES { break made }
+            halved += 1
+            stops = move more
+            known = move kept
+            rows = s.rows_along(stops, plan, closed, o)?
         }
+        for k in 0..walled.gaps.len() { if walled.gaps[k].uneven { fail .UnevenWall { along: sweep_mm(stops[k].share * length), wall: thickness.abs() } } }
+        let moved = [r.points.clone() for r in walled.rings]
         check_bends(moved, stops, length)?
         for k in 0..rows.len() {
             let (outer, inner) = if thickness > 0.0 { (rows[k].clone(), moved[k].clone()) } else { (moved[k].clone(), rows[k].clone()) }
@@ -271,7 +269,7 @@ fn SweepOutline.swept(s: SweepOutline, path: Wire, o: SweepOptions) -> Solid fai
         .Joined { shift: on }
     } else {
         let pieces = core(try rings.split_sides(o.tolerance))?
-            if o.wall is .Solid {
+        if o.wall is .Solid {
             .Capped { first: core(try s.first.triangles_split(pieces))?, last: core(try s.last.triangles_split(pieces))? }
         } else {
             let cap = strip_cap(outline[0], pieces)

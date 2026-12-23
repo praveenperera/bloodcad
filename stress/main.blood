@@ -1,6 +1,6 @@
 namespace stress
 
-const USAGE: str = "usage: stress FAMILY|all FIRST_SEED COUNT | stress drawings|pockets FAMILY|all FIRST_SEED COUNT | stress arrays FAMILY|all FIRST_SEED COUNT | stress skins WALL|all FIRST_SEED COUNT | stress grilles COUNT | stress freeform KIND|all FIRST_SEED COUNT | stress simplify FAMILY|gaps|all FIRST_SEED COUNT | stress strokes | stress sweeps FIRST_SEED COUNT | stress save sweep SEED OUT_DIR | stress draw FAMILY SEED | stress save FAMILY SEED OUT_DIR"
+const USAGE: str = "usage: stress FAMILY|all FIRST_SEED COUNT | stress drawings|pockets FAMILY|all FIRST_SEED COUNT | stress arrays FAMILY|all FIRST_SEED COUNT | stress skins WALL|all FIRST_SEED COUNT | stress grilles COUNT | stress freeform KIND|all FIRST_SEED COUNT | stress simplify FAMILY|gaps|all FIRST_SEED COUNT | stress strokes | stress sweeps|ducts FIRST_SEED COUNT | stress save sweep SEED OUT_DIR | stress draw FAMILY SEED | stress save FAMILY SEED OUT_DIR"
 
 /// The outcome of one seed. `None` means the shapes themselves could not be built
 struct Outcome { seed: u64, verdict: Option<Verdict> }
@@ -170,11 +170,11 @@ fails { std.sys.IoError, std.Malformed, std.Overflow, cad.FontError, cad.TextErr
     if args.len() != 3 { return usage() }
     let first = std.num.parse_u64(args[1])?
     let count = std.num.parse_u64(args[2])?
-    if args[0] == "sweeps" {
-        let done = sweep_run(Vec.from_fn<u64>(count) { i => first + i })
+    if args[0] == "sweeps" || args[0] == "ducts" {
+        let done = sweep_run(Vec.from_fn<u64>(count) { i => first + i }, if args[0] == "ducts" { .Duct } else { .Sweep })
         for r in done.reasons { std.sys.Stdio.write_out("  refused $r\n")? }
         for w in done.wrong { std.sys.Stdio.write_out("  $w\n")? }
-        std.sys.Stdio.write_out("sweeps: ${done.made} right, ${done.refused} refused with a place, ${done.wrong.len()} wrong\n")?
+        std.sys.Stdio.write_out("${args[0]}: ${done.made} right, ${done.refused} refused with a place, ${done.wrong.len()} wrong\n")?
         return if done.wrong.len() == 0 { 0 } else { 1 }
     }
     let bad: u64 = 0
