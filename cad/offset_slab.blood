@@ -11,6 +11,8 @@ const ONE_WAY: f64 = 0.99966
 const BRIDGE: f64 = 0.2
 /// Directions with a smaller sine between them give no safe way to move along one and keep the place on the other
 const LEAST_TURN: f64 = 0.1
+/// How often folded corners move back at most, which is how many of them in a row can stray
+const MOST_SETTLED: u64 = 32
 /// Up to this many triangles that turn over are narrow ones on a wide face, and more are a tight round
 const FEW_NARROW: u64 = 4
 
@@ -177,24 +179,53 @@ fn Layer.plan(l: Layer) -> LayerPlan {
 /// Where the facets around a point turn almost along one line, the place at the full depth over all of them lies far
 /// off to the side. A narrow strip of facets folds over there, although the surface is only slightly curved
 fn Layer.settle(l: Layer, mut p: LayerPlan) {
-    let s = l.solid
-    let tight = l.tight(p)
-    if !tight.contains(true) { return }
+    let folded = l.tight(p)
+    let most = count_marks(folded)
     let far = p.far.clone()
-    for t in 0..tight.len() {
-        if !tight[t] { continue }
-        for h in (3 * t)..(3 * t + 3) {
-            let fan = s.fan(h)
-            if fan.any({ k => !l.is_joined(k) || s.on_round(k) is .Some(_) || p.heights[k / 3] != l.side * l.depth }) { continue }
-            let main = fan[0]
-            for k in fan { if s.normal(k / 3).len() > s.normal(main / 3).len() { main = k } }
-            let ways: Vec<V3> = [s.normal(k / 3).unit() for k in fan]
-            if middle_way(ways) is .Some(way) {
-                p.far[p.place[h]] = on_level(way.times(l.side * l.depth), s.normal(main / 3).unit(), l.side * l.depth)
+    let done: Set<u64> = Set.new()
+    // a corner that moves back leaves the next one behind that strays the same way
+    for _ in 0u64..MOST_SETTLED {
+        let before = done.len()
+        for t in 0..folded.len() {
+            if !folded[t] { continue }
+            for h in (3 * t)..(3 * t + 3) {
+                if done.insert(p.place[h]) && l.settled_move(p, h) is .Some(by) { p.far[p.place[h]] = by }
             }
         }
+        if done.len() == before { break }
+        folded = l.tight(p)
     }
-    if count_marks(l.tight(p)) >= count_marks(tight) { p.far = far }
+    if count_marks(folded) >= most { p.far = far }
+}
+
+/// The move of a corner to the far side through the middle of the facets around it, and along the open face where it ends
+/// there. `None` where a round or more than one open face has a say
+fn Layer.settled_move(l: Layer, p: LayerPlan, h: u64) -> Option<V3> {
+    let s = l.solid
+    let height = l.side * l.depth
+    let ways: Vec<V3> = []
+    let main = h
+    let open: Option<V3> = .None
+    for k in s.fan(h) {
+        let n = s.normal(k / 3)
+        if !l.kept[k / 3] {
+            if (open ?? n.unit()).dot(n.unit()) < ONE_WAY { return .None }
+            open = .Some(n.unit())
+            continue
+        }
+        if p.place[k] != p.place[h] || s.on_round(k) is .Some(_) || p.heights[k / 3] != height { return .None }
+        if n.len() > s.normal(main / 3).len() { main = k }
+        ways.push(n.unit())
+    }
+    let up = s.normal(main / 3).unit()
+    let way = middle_way(ways)?
+    let by = on_level(way.times(height), up, height)
+    let .Some(end) = open else { return .Some(by) }
+    if l.ends == .Past && by.dot(end) > l.end_height() { return .Some(by) }
+    if p.is_bent || end.dot(up).abs() > SAME_FACE { return .None }
+    let along = way.minus(end.times(way.dot(end))).unit()
+    let start = end.times(l.end_height())
+    .Some(start.plus(along.times((height - start.dot(up)) / along.dot(up))))
 }
 
 /// Turns a move that goes through the faces of `walls` so that it ends on them. `None` where it stays on its side

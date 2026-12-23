@@ -117,3 +117,19 @@ test "a refusal measures to the nearest covered face" {
     assert near(gap.covered, std.f64.sqrt(3.0), 1e-9)
     assert near(ruler.gap_to_covered(ORIGIN, gap, 1.1, mut stack, mut found), 1.2, 1e-9)
 }
+
+test "the wall of a free vase stays even at a rim that leans in" {
+    let radii: [f64; 5] = [38.0, 34.4, 38.1, 45.4, 43.7]
+    let vase = FreeSurface.along(5, 48, .{ closed_rows: true }) { u, w =>
+        let a = std.f64.TAU * u
+        let far = radii[(4.0 * w).round().to_u64()] * (1.0 + 0.0407 * std.f64.cos(6.0 * (a + 0.753 * w)))
+        v3(far * std.f64.cos(a), far * std.f64.sin(a), 119.7 * w)
+    }?.filled()?
+    let kept = every_face(vase)
+    for t in sides_facing(vase, UP)?.triangles_on(vase)? { kept[t] = false }
+    let l = Layer { ends: .Past, ..Layer.checked(vase, kept, -1.0, 2.78, Tolerance.standard())? }
+    // many corners in a row at the rim would go far to the side, and fold the facets between them
+    let p = l.plan()
+    assert !l.tight(p).contains(true)
+    for h in 0..3 * l.kept.len() { if l.kept[h / 3] { assert p.far[p.place[h]].len() < 3.05 } }
+}
