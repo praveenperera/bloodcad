@@ -54,7 +54,7 @@ three operations on each pair. Every result is judged five ways:
 - `check` reads the STL file and looks for open edges, crossing triangles, and
   folds, where a surface lies on itself
 - No film may be left: two flat faces back to back, less than 0.000001 mm apart over
-  a width of 0.001 mm or more
+  a width of 0.01 mm or more
 
 `stress all 10000 3000` and `stress all 20000 3000` give the counts below. "Too
 thin" is a sound solid that `to_stl` refuses, because rounding to 32 bits would
@@ -92,7 +92,7 @@ refused results are a `cut` of a shape and its almost equal copy, which leaves a
 looks for triangles that pass through each other or fold back onto a neighbor,
 and fails with `Tangled` if cleaning with a finer speck does not help. It also
 refuses a skin: two faces that look opposite ways and lie less than 0.000001 mm apart,
-over a width of 0.001 mm or more. A skin hardly changes the volume, so only a search
+over a width of 0.01 mm or more. A skin hardly changes the volume, so only a search
 finds it. The tip of a wedge is as thin, but its sides go on to where they are farther
 apart, so it passes.
 

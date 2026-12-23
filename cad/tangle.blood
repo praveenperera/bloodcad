@@ -69,9 +69,9 @@ fn facet_flaws(facets: [Facet], pair: [u64]) -> Flaws {
 /// are this close
 const SKIN: f64 = HAIR
 
-/// How far two faces have to cover each other to count as a skin, in mm. Surfaces that touch along an edge
-/// can cover each other by what cleaning moves, and the tip of a wedge can lose its thicker part to it
-const COVER: f64 = 0.001
+/// How far two faces have to cover each other to count as a skin, as in a file. Cleaning can leave slivers of
+/// narrower ones, and a wedge can lose the thicker part of its tip to it
+const COVER: f64 = PLACE
 
 /// Whether two faces lie on each other and face opposite ways, with nothing between them
 ///

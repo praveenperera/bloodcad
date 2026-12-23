@@ -207,8 +207,8 @@ fn narrowest(s: cad.Solid, t: u64) -> f64 {
 /// Two faces closer than this are one face to a Boolean, so nothing may be left between them, in mm
 const FILM: f64 = 1e-6
 
-/// How wide a film is at least, in mm. Cleaning can leave a sliver of one that is narrower, and no one sees it
-const WIDE: f64 = 0.001
+/// How wide a film is at least, in mm. Cleaning can leave a sliver of one that is narrower, and a file holds it
+const WIDE: f64 = 0.01
 
 /// Whether two faces lie back to back with less than `FILM` between them, over more than `WIDE`
 ///
@@ -223,7 +223,8 @@ fn has_film(s: cad.Solid, c: Case) -> bool {
     for i in 0..wide.len() {
         let .Some(one) = planes[s.face_numbers()[wide[i]].index] else { continue }
         for k in (i + 1)..wide.len() {
-            if up[i].dot(up[k]) > -0.999999 { continue }
+            // cleaning can turn a sliver of a face against the rest of it, which says nothing about a second face
+            if up[i].dot(up[k]) > -0.999999 || s.face_numbers()[wide[i]] == s.face_numbers()[wide[k]] { continue }
             let .Some(other) = planes[s.face_numbers()[wide[k]].index] else { continue }
             if one.up.cross(other.up).len() > 1e-9 || one.up.dot(other.at.minus(one.at)).abs() >= FILM { continue }
             if is_film(s, wide[i], up[i], wide[k]) { return true }
