@@ -208,6 +208,8 @@ fn FlatVerdict.took_corners(mut v: FlatVerdict, name: str, move got: Result<cad.
     Drawings
     /// Pockets with leaning walls
     Pockets
+    /// The same with holes that get wider on the way down
+    WidePockets
 }
 
 struct FlatTally { faults: Vec<str>, cases: u64, refused: u64, samples: u64, solids: u64 }
@@ -215,7 +217,7 @@ struct FlatTally { faults: Vec<str>, cases: u64, refused: u64, samples: u64, sol
 fn flat_campaign(name: str, family: Flat, first: u64, count: u64, task: FlatTask = .Drawings) -> FlatTally {
     let t = FlatTally { faults: [], cases: count, refused: 0, samples: 0, solids: 0 }
     for seed in first..first + count {
-        let v = match task { .Drawings => flat_judge(family, seed), .Pockets => pocket_judge(family, seed) }
+        let v = match task { .Drawings => flat_judge(family, seed), .Pockets => pocket_judge(family, seed), .WidePockets => pocket_judge(family, seed, -1.0) }
         for f in v.faults { t.faults.push("$name $seed: $f") }
         t.refused += v.refused.len()
         t.samples += v.samples
