@@ -15,6 +15,8 @@ struct XmlWalk {
     counted: u64
     /// Some text other than blanks came since the last element started
     said: bool
+    /// Style sheets in files of their own, which the top of the file names
+    linked: u64
 }
 
 @derive(Copy) enum XmlStep { Open(xml.Token), Close, End }
@@ -23,7 +25,7 @@ fn XmlWalk.new(data: [u8]) -> XmlWalk {
     let scanner = xml.Scanner.new()
     scanner.push(data)
     scanner.finish()
-    XmlWalk { scanner, open: [], empty: false, line: 1, counted: 0, said: false }
+    XmlWalk { scanner, open: [], empty: false, line: 1, counted: 0, said: false, linked: 0 }
 }
 
 /// The next start or end of an element. At a start, its name is already the last one in `open`. At an
@@ -63,7 +65,8 @@ fn XmlWalk.next(mut w: XmlWalk) -> XmlStep fails { cad.ImportError } {
             .Text => { if std.bytes.trim_ascii(w.scanner.buffer()[t.start..t.end]).len() > 0 { w.said = true } }
             // without the marks <![CDATA[ and ]]>
             .Cdata => { if std.bytes.trim_ascii(w.scanner.buffer()[(t.start + 9)..(t.end - 3)]).len() > 0 { w.said = true } }
-            .Comment | .Pi | .Declaration => {}
+            .Pi => { if std.bytes.starts_with(w.scanner.buffer()[t.start..t.end], "<?xml-stylesheet") { w.linked += 1 } }
+            .Comment | .Declaration => {}
         }
     }
 }

@@ -260,10 +260,9 @@ fn Solid.crosses_itself(s: Solid, surface: [u64]) -> bool {
     false
 }
 
-/// The least depth along `n` that counts, times the length of `n`. `blur` is the rounding along each axis
-fn least_depth(blur: V3, n: V3) -> f64 {
-    (SPECK * n.len()).max(blur.x * n.x.abs() + blur.y * n.y.abs() + blur.z * n.z.abs())
-}
+/// The least depth along `n` that counts, times the length of `n`. `blur` is the rounding along each axis,
+/// and the three hardly ever add up in full
+fn least_depth(blur: V3, n: V3) -> f64 { (SPECK * n.len()).max(v3(blur.x * n.x, blur.y * n.y, blur.z * n.z).len()) }
 
 /// Whether two triangles in one plane face opposite ways and cover a common area
 fn lies_on(p: [V3; 3], q: [V3; 3], blur: V3) -> bool {
