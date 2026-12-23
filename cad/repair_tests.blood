@@ -179,3 +179,29 @@ test "simplifying merges the triangles of flat faces" {
     let plain = fine.simplified()?
     assert fine.triangle_count() == 36 && plain.triangle_count() == 12 && sound(plain) && near(plain.volume(), 64.0, 1e-9)
 }
+
+test "two holes that share a corner are closed one by one" {
+    let s = cube(4.0, 0.0, 0.0, 0.0)?
+    let p = s.triangle(0)[0]
+    // two triangles that meet in one point only: a corner of the first and an unrelated neighbor around it
+    let pick = [t for t in 1..12 if [q for q in s.triangle(t) if q.minus(p).len() == 0.0].len() == 1 && [q for q in s.triangle(t) if [r for r in s.triangle(0) if r.minus(q).len() == 0.0].len() == 1].len() == 1]
+    assert pick.len() > 0
+    let places = [s.triangle(t) for t in 1..12 if t != pick[0]]
+    let r = Mesh.from_places(places)?.repair()?
+    assert r.report.holes.len() == 2 && r.solid.triangle_count() == 12 && near(r.solid.volume(), 64.0, 1e-9) && sound(r.solid)
+}
+
+test "a triangle doubled back to back keeps one side" {
+    // no two triangles share a point, as when each was rounded on its own
+    let s = cube(4.0, 0.0, 0.0, 0.0)?
+    let places: Vec<[V3; 3]> = []
+    for t in 0..12 {
+        let off = v3(t.to_f64() * 1e-5, 0.0, 0.0)
+        let (a, b, c) = (s.triangle(t)[0].plus(off), s.triangle(t)[1].plus(off), s.triangle(t)[2].plus(off))
+        places.push([a, b, c])
+        if t == 5 { places.push([a, c, b]) }
+    }
+    let r = Mesh.from_places(places)?.repair()?
+    assert r.report.copies == 1 && r.report.holes.len() == 0 && r.report.dropped.len() == 0
+    assert r.solid.triangle_count() == 12 && near(r.solid.volume(), 64.0, 1e-2) && sound(r.solid)
+}

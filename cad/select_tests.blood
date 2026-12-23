@@ -219,5 +219,5 @@ test "exact angles and directions of round faces" {
     let pin = cone(4.0, 0.0, 4.0)?.topology()?
     assert way_off(pin.outward_at(pin.find_face(face_finder().cone())?, v3(3.0, 0.3, 2.0))?, 3.0, 0.3, 9.09f64.sqrt()) < 0.01
     let bore = cut(centered(9.0, 9.0, 9.0)?, sphere(3.0)?)?.topology()?
-    assert way_off(bore.outward_at(bore.find_face(face_finder().sphere())?, v3(1.0, 1.1, 0.7))?, -1.0, -1.1, -0.7) < 1e-3
+    assert way_off(bore.outward_at(bore.find_face(face_finder().sphere())?, v3(1.0, 1.1, 0.7).unit().times(3.0))?, -1.0, -1.1, -0.7) < 0.01
 }

@@ -128,6 +128,7 @@ pub fn Mesh.repair(m: Mesh, options: RepairOptions = RepairOptions {}) -> Repair
     bench.report.volume_before = bench.volume()
     bench.report.area_before = bench.area()
     bench.drop_useless()
+    bench.drop_backs()
     bench.weld(options.weld)
     bench.drop_useless()
     bench.split_open(options.weld)
@@ -191,6 +192,25 @@ fn RepairBench.drop_useless(mut b: RepairBench) {
         let fresh = seen.insert((c[first], c[(first + 1) % 3], c[(first + 2) % 3]))
         if !fresh { b.report.copies += 1 }
         keep.push(fresh)
+    }
+    if keep.contains(false) { b.keep(keep) }
+}
+
+/// Drops one of two triangles that lie back to back and touch no other
+///
+/// Such a pair closes on itself, so neither would be welded to its neighbors. Bodies that touch share
+/// triangles too, but there more than two meet at every edge
+fn RepairBench.drop_backs(mut b: RepairBench) {
+    let around = edge_sides(b.corners)
+    let keep: Vec<bool> = Vec.filled(b.corners.len() / 3, true)
+    for t in 0..keep.len() {
+        let others: Vec<u64> = []
+        for h in (3 * t)..(3 * t + 3) {
+            for g in around.lookup(edge_key(b.corners, h)) ?? [] { if g / 3 != t { others.push(g / 3) } }
+        }
+        if others.len() != 3 || others[0] != others[1] || others[1] != others[2] || others[0] > t { continue }
+        keep[t] = false
+        b.report.copies += 1
     }
     if keep.contains(false) { b.keep(keep) }
 }

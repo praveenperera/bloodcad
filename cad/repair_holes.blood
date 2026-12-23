@@ -68,14 +68,38 @@ fn RepairBench.hole_rims(b: RepairBench) -> Vec<HoleRim> fails { InspectError } 
             if h == start { break }
             if seen[h] { fail .BranchingEdge }
         }
-        let turn = ORIGIN
-        let o = b.points[ids[0]]
-        for i in 0..ids.len() { turn = turn.plus(b.points[ids[i]].minus(o).cross(b.points[ids[(i + 1) % ids.len()]].minus(o))) }
-        let places = [b.points[i] for i in ids]
-        let box = Bounds.of(places)
-        rims.push(HoleRim { ids, turn, box })
+        for ids in simple_loops(ids) { rims.push(b.rim_of(ids)?) }
     }
     rims
+}
+
+fn RepairBench.rim_of(b: RepairBench, ids: [u64]) -> HoleRim fails { InspectError } {
+    // two sides between the same points have no area to cover
+    if ids.len() < 3 { fail .BranchingEdge }
+    let turn = ORIGIN
+    let o = b.points[ids[0]]
+    for i in 0..ids.len() { turn = turn.plus(b.points[ids[i]].minus(o).cross(b.points[ids[(i + 1) % ids.len()]].minus(o))) }
+    let places = [b.points[i] for i in ids]
+    HoleRim { ids: ids.to_vec(), turn, box: Bounds.of(places) }
+}
+
+/// Cuts a walk where it comes back to a point, as between two holes that share a corner
+fn simple_loops(walk: [u64]) -> Vec<Vec<u64>> {
+    let out: Vec<Vec<u64>> = []
+    let open: Vec<u64> = []
+    let at: Map<u64, u64> = Map.new()
+    for id in walk {
+        if at.lookup(id) is .Some(from) {
+            let mine = [open[i] for i in from..open.len()]
+            for i in mine { at.remove(i) }
+            open.truncate(from)
+            out.push(mine)
+        }
+        at.insert(id, open.len())
+        open.push(id)
+    }
+    out.push(open)
+    out
 }
 
 /// Whether a point in the plane of a rim lies inside it
