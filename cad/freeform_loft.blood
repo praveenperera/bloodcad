@@ -24,9 +24,9 @@ pub struct GuidedLoftOptions {
     /// Smooth curves from the first outline or tip to the last one that the surface follows. Each has to touch every
     /// outline. Close to a guide the surface leaves the outlines as the guide does, not as `start` and `end` say
     pub guides: Vec<Wire> = []
-    /// How far the loft may grow wider or narrower than all of its outlines, or go farther to the side, in mm. Between
-    /// two outlines a smooth surface swells before it leans in to the next one. With guides nothing is refused, because
-    /// they say how the sides run
+    /// How far the loft may grow wider or narrower than all of its outlines, go farther to the side, or past the first or
+    /// the last one, in mm. Between two outlines a smooth surface swells before it leans in to the next one. With guides
+    /// nothing is refused, because they say how the sides run
     pub bulge: f64 = LOFT_BULGE
 }
 
@@ -368,7 +368,7 @@ fn free_led_slopes(step: [f64], points: [V3], first: Option<V3>, last: Option<V3
 
 /// Where the surface leaves the range of its outlines by more than the options allow
 ///
-/// A direction that was asked for may lead out of it, so the way there counts as an outline
+/// A direction that was asked for may lead out of it to the side, so the way there counts as an outline
 fn LoftPlan.bulge(p: LoftPlan, net: FreeNet, options: GuidedLoftOptions, rings: [LoftRing]) -> Option<LoftBulge> {
     let n = p.columns.at.len()
     let (first, last) = (options.start.tip() is .Some(_), options.end.tip() is .Some(_))
@@ -376,10 +376,11 @@ fn LoftPlan.bulge(p: LoftPlan, net: FreeNet, options: GuidedLoftOptions, rings: 
     let tips = [k == 0 && first || k == spans && last for k in 0..=spans]
     // an open outline has no inside, so nothing says to which side it may not go
     let normals: Vec<V3> = if p.closed { [r.normal for r in rings] } else { [] }
-    let reach = LoftReach.new([n], p.rows, tips, normals)
     let row = [[net.poles[r * net.along + 3 * j].at for j in 0..n] for r in 0..net.up]
-    if p.start is .Some(_) { reach.widen(row[1], first) }
-    if p.end is .Some(_) { reach.widen(row[net.up - 2], last) }
+    let handles: Vec<LoftHandle> = []
+    if p.start is .Some(_) { handles.push(LoftHandle { ring: row[1].clone(), at_tip: first }) }
+    if p.end is .Some(_) { handles.push(LoftHandle { ring: row[net.up - 2].clone(), at_tip: last }) }
+    let reach = LoftReach.new([n], p.rows, tips, normals, handles)
     for k in 0..spans { reach.look(row[(3 * k)..(3 * k + 4)], tips[k] || tips[k + 1], options.bulge) }
     reach.beyond(options.bulge)
 }
@@ -406,11 +407,4 @@ fn free_side_gap(p: V3, a: V3, b: V3) -> f64 {
     let way = b.minus(a)
     let share = if way.dot(way) > 0.0 { std.f64.clamp(p.minus(a).dot(way) / way.dot(way), 0.0, 1.0) } else { 0.0 }
     p.minus(a.plus(way.times(share))).len()
-}
-
-pub fn FreeSurface.zz(s: FreeSurface) -> str {
-    let n = s.net
-    let t = "net ${n.along / 3} x ${n.up / 3}"
-    match (try FreePlan.new(s, [], Tolerance { chord: 0.05, step: 0.35 })) { .Ok(p) => t.push(" plan ${free_total(p.along)} x ${free_total(p.up)}"), .Err(e) => t.push("$e") }
-    t
 }

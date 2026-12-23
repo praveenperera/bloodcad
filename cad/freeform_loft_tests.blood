@@ -213,6 +213,18 @@ test "a loft that would swell, dip or swing past its outlines is refused with th
     assert (try FreeSurface.loft(neck)).err() is .Some(.Bulges { .. })
     let swing = [loft_ring(0.0, 10.0, 0.0)?, loft_ring(0.0, 10.0, 20.0)?, loft_ring(10.0, 10.0, 40.0)?]
     assert (try FreeSurface.loft(swing)).err() is .Some(.Bulges { .. })
+    // over the last outline and back down to it, over the tip, and up and back by a direction with too much pull
+    let flat = [loft_ring(0.0, 100.0, 0.0)?, loft_ring(0.0, 40.0, 40.0)?, loft_ring(0.0, 5.0, 41.0)?]
+    let .Some(FreeformError.Bulges { z, by, .. }) = (try FreeSurface.loft(flat)).err() else { assert false; return }
+    assert near(z - 41.0, by, 1e-9) && by > 1.0 && by < 1.1
+    let dish = [loft_ring(0.0, 30.0, 0.0)?, loft_ring(0.0, 15.0, 10.0)?]
+    assert (try FreeSurface.loft(dish, .{ end: .Point(v3(0.0, 0.0, 10.5)) })).err() is .Some(.Bulges { .. })
+    let pulled = [loft_ring(0.0, 20.0, 0.0)?, loft_ring(0.0, 10.0, 20.0)?]
+    assert (try FreeSurface.loft(pulled, .{ start: .Leaning(0.0), start_pull: 3.0 })).err() is .Some(.Bulges { .. })
+    // rings that shrink while they move, so that neither their size nor their middle is out of range
+    let aside = [loft_ring(0.0, 60.0, 0.0)?, loft_ring(20.0, 40.0, 40.0)?, loft_ring(35.0, 5.0, 80.0)?]
+    let .Some(FreeformError.Bulges { x, by, .. }) = (try FreeSurface.loft(aside)).err() else { assert false; return }
+    assert x > 60.3 && by > 2.0 && by < 2.2
     // straight, narrowing and waisted ones stay inside, and a bent path of equal rings has no side to leave
     let _ = FreeSurface.loft([loft_ring(0.0, 10.0, 0.0)?, loft_ring(4.0, 6.0, 20.0)?])?
     let _ = FreeSurface.loft([loft_ring(0.0, 20.0, 0.0)?, loft_ring(0.0, 14.0, 30.0)?, loft_ring(0.0, 20.0, 60.0)?])?

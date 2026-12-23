@@ -164,7 +164,7 @@ fn FreeVerdict.refusal(mut v: FreeVerdict, e: cad.FreeformError, thickness: f64)
     match e {
         cad.FreeformError.TooThick { radius, .. } => if !(radius < 1.01 * thickness) { v.faults.push("a radius of $radius for $thickness") }
         cad.FreeformError.Crosses { .. } => {}
-        cad.FreeformError.Bulges { by, .. } => if !(by > 0.1) { v.faults.push("a bulge of ") }
+        cad.FreeformError.Bulges { by, .. } => if !(by > 0.1) { v.faults.push("a bulge of $by") }
         // a fold of the surface
         cad.FreeformError.Pinched { .. } => {}
         cad.FreeformError.Overhang { .. } => {}

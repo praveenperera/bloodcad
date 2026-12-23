@@ -6,7 +6,7 @@ const LOFT_BULGE: f64 = 0.1
 /// What the outlines of a loft allow for the surface between them
 ///
 /// A smooth curve through two equal outlines has to swell before it can lean in to the third. So the size of
-/// each ring between the outlines, and its place, are compared with those of all outlines
+/// each ring between the outlines, its place, and how far its sides reach are compared with those of all outlines
 struct LoftReach {
     /// Points in each loop of a ring
     outline: Vec<u64>
@@ -16,17 +16,24 @@ struct LoftReach {
     across: Option<[V3; 2]>
     /// For each loop and way across, how far its middle goes
     least: Vec<f64>, most: Vec<f64>
+    /// For parallel outlines, how far their points reach in a direction: along the loft both ways, and square to each
+    /// side of the smallest convex shape around all of them as seen from the end
+    sides: Vec<LoftLimit>
     worst: Option<LoftBulge>
 }
 
 /// The place that lies farthest beyond the outlines, and by how much
 @derive(Copy) struct LoftBulge { at: V3, by: f64 }
 
-/// `rings` are the outlines, with `tips` that are single points. `normals` are the directions that the outlines face
-fn LoftReach.new(outline: [u64], rings: [Vec<V3>], tips: [bool], normals: [V3]) -> LoftReach {
+/// Where a loft heads from its first outline or tip, or where it comes from to the last one, as asked for
+struct LoftHandle { ring: Vec<V3>, at_tip: bool }
+
+/// `rings` are the outlines, with `tips` that are single points. `normals` are the directions that the outlines face.
+/// The loft may go as far to the side as the handles, but not beyond its first and last outline
+fn LoftReach.new(outline: [u64], rings: [Vec<V3>], tips: [bool], normals: [V3], handles: [LoftHandle]) -> LoftReach {
     let n = rings[0].len()
     let middles = [ring_middles(outline, r) for r in rings]
-    let r = LoftReach { outline: outline.to_vec(), low: Vec.filled(n, std.f64.INFINITY), high: Vec.filled(n, 0.0f64), across: ways_across(middles, normals), least: [], most: [], worst: .None }
+    let r = LoftReach { outline: outline.to_vec(), low: Vec.filled(n, std.f64.INFINITY), high: Vec.filled(n, 0.0f64), across: ways_across(middles, normals), least: [], most: [], sides: [], worst: .None }
     for _ in 0..(2 * outline.len()) { r.least.push(std.f64.INFINITY); r.most.push(-std.f64.INFINITY) }
     for k in 0..rings.len() {
         r.widen(rings[k], tips[k])
@@ -38,6 +45,30 @@ fn LoftReach.new(outline: [u64], rings: [Vec<V3>], tips: [bool], normals: [V3]) 
             r.low[i] = r.low[i].min(free_side_gap(ORIGIN, a, b))
             i += 1
         } }
+    }
+    for h in handles { r.widen(h.ring, h.at_tip) }
+    if r.across is .Some(ways) {
+        let onward = ways[0].cross(ways[1])
+        let (least, most) = (std.f64.INFINITY, -std.f64.INFINITY)
+        let seen: Vec<V3> = []
+        for ring in rings { for p in ring {
+            least = least.min(p.dot(onward))
+            most = most.max(p.dot(onward))
+            seen.push(p)
+        } }
+        r.sides.push(.Beyond(onward, most))
+        r.sides.push(.Beyond(onward.times(-1.0), -least))
+        for h in handles { for p in h.ring { seen.push(p) } }
+        // `hull_of` needs the points on one plane
+        let border = hull_of([p.minus(onward.times(p.dot(onward))) for p in seen], onward)
+        let hub = ring_middles([border.len()], border)[0]
+        for i in 0..border.len() {
+            let (p, q) = (border[i], border[(i + 1) % border.len()])
+            let square = q.minus(p).cross(onward)
+            if !(square.len() > JOIN) { continue }
+            let away = if square.dot(p.minus(hub)) < 0.0 { square.unit().times(-1.0) } else { square.unit() }
+            r.sides.push(.Beyond(away, p.dot(away).max(q.dot(away))))
+        }
     }
     r
 }
@@ -109,6 +140,7 @@ fn LoftReach.look(mut r: LoftReach, poles: [Vec<V3>], beside_tip: bool, allowed:
             let arm = LoftCubic { a: line.a.minus(hub.a), b: line.b.minus(hub.b), c: line.c.minus(hub.c), d: line.d.minus(hub.d) }
             r.search(arm, line, .Longer(r.high[i]), allowed)
             if !beside_tip { r.search(arm, line, .Shorter(r.low[i]), allowed) }
+            for s in 0..r.sides.len() { r.search(line, line, r.sides[s], allowed) }
             i += 1
         }
     }
@@ -150,11 +182,12 @@ fn LoftLimit.bound(l: LoftLimit, q: LoftCubic) -> f64 {
 
 /// Finds where `arm` is farthest out of the limit, if that is more than allowed. `line` gives the place
 fn LoftReach.search(mut r: LoftReach, arm: LoftCubic, line: LoftCubic, limit: LoftLimit, allowed: f64) {
+    // most are in range at once
+    if !(limit.bound(arm) > r.seen(allowed)) { return }
     let open: Vec<(LoftCubic, LoftCubic, u64)> = [(arm, line, 0)]
     while (try open.pop()) is .Ok(piece) {
         let (arm, line, depth) = piece
-        let seen = if r.worst is .Some(w) { w.by.max(allowed) } else { allowed }
-        if depth == LOFT_HALVINGS || !(limit.bound(arm) > seen + SPECK) { continue }
+        if depth == LOFT_HALVINGS || !(limit.bound(arm) > r.seen(allowed)) { continue }
         let (first, last) = arm.halves()
         let (low, high) = line.halves()
         r.note(low.d, limit.excess(first.d))
@@ -162,6 +195,9 @@ fn LoftReach.search(mut r: LoftReach, arm: LoftCubic, line: LoftCubic, limit: Lo
         open.push((last, high, depth + 1))
     }
 }
+
+/// What a piece has to pass to count: the worst place so far, or what is allowed
+fn LoftReach.seen(r: LoftReach, allowed: f64) -> f64 { (if r.worst is .Some(w) { w.by.max(allowed) } else { allowed }) + SPECK }
 
 /// How often a piece of a cubic is halved. After that it is as good as straight
 const LOFT_HALVINGS: u64 = 24

@@ -146,7 +146,7 @@ let block = cad.union(cap, walls)?
 | End in a tip | `end: .Point(place)` |
 | Keep a direction for longer | `start_pull` and `end_pull`. 1 makes a cap close to an ellipse |
 | Say how the sides run | `guides`: smooth curves that touch every outline and tip |
-| Let the sides swell between the outlines | `bulge`: how many mm wider, narrower or farther to the side than all outlines. 0.1 by default |
+| Let the sides swell between the outlines | `bulge`: how many mm wider or narrower than all outlines, farther to the side, or past the first or the last one. 0.1 by default |
 | Make a solid, or a wall | `filled()` and `with_thickness`, as above |
 
 - For a cap on a straight part, loft only the cap, as in the last example. A loft through
@@ -154,8 +154,9 @@ let block = cad.union(cap, walls)?
   radius of 20 mm. A cap on a part with other facets fits as well, but `view` shows a thin
   line along round corners
 - A loft that swells or dips past its outlines by more than `bulge` is refused with `Bulges`, which gives the place
-  and the size. With guides it is not, because they say how the sides run. Of open outlines, and
-  of closed ones that are not parallel, only the size is compared and not the way to the side
+  and the size. A flat top after a steep side does it too: the surface runs over the last outline and back
+  down to it. With guides nothing is refused, because they say how the sides run. Of open outlines, and
+  of closed ones that are not parallel, only the size is compared and not how far they reach
 - One guide moves the whole loft along. Between two guides it moves by a smooth mean of both, so
   take four to make it wider all around, or add outlines
 - `start` and `end` hold away from the guides. Close to a guide the surface leaves the outline as
