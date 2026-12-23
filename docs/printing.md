@@ -129,9 +129,15 @@ ids and the order of parts stay the same as long as you keep them.
 
 To bring a new version into a project that you saved in OrcaSlicer, use "Reload
 from disk". The settings of each part stay, but painted supports and seams are
-lost. OrcaSlicer remembers a part by the name of its file and its place in the
-list, so add a new part to the end of the last plate. Keep the origin of a mesh in
-the same place on the part.
+lost. With OrcaSlicer's "keep painting" preference on, some of the paint stays,
+between 2% and 83% of the supports in our tests, but it can sit beside the
+feature it was meant for. [orcaslicer.md](orcaslicer.md) has the steps and what
+to check afterwards.
+
+OrcaSlicer remembers a part by the name of its file and its place in the list, not
+by its id. If you change the order of the parts, one part's shape silently ends up
+under another part's settings. Add a new part to the end of the last plate, and
+keep the origin of a mesh in the same place on the part.
 
 `save` never replaces work that is not its own. It keeps the hashes of what it
 wrote in `.print-files.json`. If one of the files has changed since, or if
