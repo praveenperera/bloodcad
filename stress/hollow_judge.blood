@@ -164,15 +164,27 @@ fn judge_wall(c: HollowCase, made: cad.Solid, slack: f64, seed: u64) -> WallVerd
             let (a, b) = (i.to_f64() / n.to_f64(), j.to_f64() / n.to_f64())
             let p = s[0].times(a).plus(s[1].times(b)).plus(s[2].times(1.0 - a - b))
             // on the plane of an open face the wall ends, and beyond it there is none
-            if c.open.any({ o => p.minus(o.at).dot(o.out) > -2.0 * slack }) { continue }
+            if c.open.any({ o => p.minus(o.at).dot(o.out).abs() < 2.0 * slack }) { continue }
             let .Some((gap, on)) = faces.nearest(p, 1e9) else { continue }
+            if c.is_beyond_end(p, faces.triangles[on]) { continue }
             if gap < 1e-4 { continue }
-            // where a Boolean cut the old faces anew. The near side of a wall looks the other way than its far side
-            // and a groove there as thin as a hair takes nothing from the wall that counts
+            // where a Boolean cut the old faces anew. The near side of a wall looks the other way than its far side,
+            // and a groove or spur there as thin as a hair takes nothing from the wall that counts
             if gap < 2.0 * slack && c.is_near_side(s, faces.triangles[on]) { continue }
+            if gap < 0.02 && (c.what == .Inside || c.what == .Around) {
+                let o = faces.triangles[on]
+                let middle = p.plus(o[1].minus(o[0]).cross(o[2].minus(o[0])).unit().times(0.5 * side * d))
+                if new.holds(middle) { continue }
+            }
+            let over = height_over(faces, c, p, gap, on)
+            // the end of a wall around a part, beyond a rim that leans out. The nearest place is on the rim then, or as close
+            // to it as the end may be off
+            if c.what == .Around {
+                let foot = foot_on(p, faces.triangles[on])
+                if c.open.any({ o => foot.minus(o.at).dot(o.out).abs() < slack }) { continue }
+            }
             out.spots += 1
             out.thin = out.thin.most(d - gap, p)
-            let over = height_over(faces, c, p, gap, on)
             if gap > d { out.thick = out.thick.most(over - d, p) }
         } }
     }
@@ -198,6 +210,7 @@ fn judge_wall(c: HollowCase, made: cad.Solid, slack: f64, seed: u64) -> WallVerd
         if c.open.any({ o => p.minus(o.at).dot(o.out).abs() < 2.0 * slack }) { continue }
         let .Some((gap, on)) = faces.nearest(p, 1e9) else { continue }
         if gap < slack || (gap - d).abs() < slack { continue }
+        if c.is_beyond_end(p, faces.triangles[on]) { continue }
         let within = old.holds(p)
         let over = height_over(faces, c, p, gap, on)
         // straight over the end of a face the plane of that face says where the layer is
@@ -215,9 +228,28 @@ fn judge_wall(c: HollowCase, made: cad.Solid, slack: f64, seed: u64) -> WallVerd
         out.spots += 1
         let has = new.holds(p)
         if wanted && !has { out.missing += 1; if out.first_missing is .None { out.first_missing = .Some(p) } }
-        if !wanted && has { out.extra += 1; if out.first_extra is .None { out.first_extra = .Some(p) } }
+        if !wanted && has && !c.is_over_end(faces, p, d + slack) { out.extra += 1; if out.first_extra is .None { out.first_extra = .Some(p) } }
     }
     out
+}
+
+/// Whether a place in the part lies across the plane of an open face from the face that is closest and ends there
+///
+/// Under a face that stands on an open step there is no wall
+fn HollowCase.is_beyond_end(c: HollowCase, p: cad.V3, face: [cad.V3; 3]) -> bool {
+    c.what == .Inside && c.open.any { o =>
+        let own = p.minus(o.at).dot(o.out)
+        face.any({ q => q.minus(o.at).dot(o.out).abs() < 1e-6 }) && face.all({ q => q.minus(o.at).dot(o.out) * own <= 1e-6 * own.abs() })
+    }
+}
+
+/// Whether some face that ends at an open one covers a place where it goes on in its own plane, also if another face is closer
+fn HollowCase.is_over_end(c: HollowCase, faces: WallTree, p: cad.V3, deep: f64) -> bool {
+    c.what == .Inside && faces.triangles.any { s =>
+        let foot = foot_on(p, s)
+        let far = p.minus(foot)
+        far.len() < 2.0 * deep && c.open.any({ o => foot.minus(o.at).dot(o.out).abs() < 1e-6 }) && far.dot(s[1].minus(s[0]).cross(s[2].minus(s[0])).unit()).abs() < deep
+    }
 }
 
 /// Whether a new triangle beside an old one is the side of the wall that lies on the part

@@ -19,7 +19,7 @@ namespace stress
 struct HollowCase { part: cad.Solid, open: Vec<Opening>, what: HollowUse, wall: f64, label: str }
 
 /// The shapes of a run over walls
-const HOLLOW_FAMILIES: [str; 4] = ["vases", "domes", "pipes", "handles"]
+const HOLLOW_FAMILIES: [str; 5] = ["vases", "domes", "pipes", "handles", "steps"]
 
 fn HollowUse.name(u: HollowUse) -> str {
     match u { .Inside => "inside", .Around => "around", .Grown => "grown", .Shrunk => "shrunk" }
@@ -32,6 +32,7 @@ fn hollow_case(family: str, seed: u64) -> HollowCase fails { cad.ShapeError, cad
         "vases" => vase_case(mut d, wall)?
         "domes" => dome_case(mut d, wall)?
         "pipes" => pipe_case(mut d, wall)?
+        "steps" => step_case(mut d, wall)?
         _ => handle_case(mut d, wall)?
     }
 }
@@ -178,4 +179,24 @@ fn handle_case(mut d: Dice, wall: f64) -> HollowCase fails { cad.ShapeError, cad
         part: part.moved(spin)?, open: [Opening { at: spin.point(o.at), out: o.out } for o in open], what, wall,
         label: "$name r=${short(r)} l=${short(length)} bow=${short(bow)} flat=${std.text.fmt_f64_fixed(flat, 2)}",
     }
+}
+
+/// A block or a turned goblet that is open on a step in an inner corner. What stands over the step leans out or back
+fn step_case(mut d: Dice, wall: f64) -> HollowCase fails { cad.ShapeError, cad.DrawingError, cad.FeatureError } {
+    let (width, step, height) = (d.between(30.0, 80.0), d.between(10.0, 30.0), d.between(15.0, 60.0))
+    let foot = width * d.between(0.35, 0.7)
+    let lean = height * d.between(-0.4, 1.2)
+    // the top stays wide enough for a hollow
+    if foot + lean < 10.0 { lean = 10.0 - foot }
+    let top = step + height
+    let is_turned = d.pick(2) == 0
+    let outline = cad.Profile.new(cad.Loop.polygon([cad.v2(0.0, 0.0), cad.v2(width, 0.0), cad.v2(width, step), cad.v2(foot, step), cad.v2(foot + lean, top), cad.v2(0.0, top)])?)?
+    let (part, across): (cad.Solid, f64) = if is_turned { (cad.revolve(outline)?, 0.0) } else {
+        let long = d.between(20.0, 60.0)
+        (cad.extrude(outline, long)?.moved(cad.Affine.turn_x(90.0))?, -0.5 * long)
+    }
+    let up = cad.v3(0.0, 0.0, 1.0)
+    let open: Vec<Opening> = [Opening { at: cad.v3(0.5 * (foot + width), across, step), out: up }]
+    if d.pick(3) == 0 { open.push(Opening { at: cad.v3(0.25 * (foot + lean), across, top), out: up }) }
+    HollowCase { part, open, what: .Inside, wall, label: "${if is_turned { "goblet" } else { "block" }} w=${short(width)} step=${short(step)} h=${short(height)} foot=${short(foot)} lean=${short(lean)}" }
 }

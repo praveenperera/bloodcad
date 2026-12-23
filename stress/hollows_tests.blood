@@ -62,3 +62,23 @@ test "a wall in a short pipe whose oval is little wider than its round end" { ch
 test "a run over walls refuses a way it does not know" {
     assert hollow_way("any") == .Some(.Any) && hollow_way("exact") == .Some(.Exact) && hollow_way("exat") is .None
 }
+test "a wall over an open step that leans out" { check_exact_wall("steps", 2)? }
+test "a wall in a goblet whose foot is open on top" { check_exact_wall("steps", 4)? }
+
+/// A bar of 30 mm along z with this outline, which starts at a height
+fn bar_of(outline: [cad.V2], from: f64, long: f64) -> cad.Solid fails { cad.ShapeError, cad.DrawingError } {
+    cad.extrude(cad.Profile.new(cad.Loop.polygon(outline)?)?, long)?.moved(cad.Affine.shift(cad.v3(0.0, 0.0, from)))?
+}
+
+test "the judge of walls finds a wall without its foot over an open step" {
+    let part = bar_of([cad.v2(0.0, 0.0), cad.v2(40.0, 0.0), cad.v2(40.0, 15.0), cad.v2(20.0, 15.0), cad.v2(30.0, 35.0), cad.v2(0.0, 35.0)], 0.0, 30.0)?
+    let c = known_case(part.clone(), [Opening { at: cad.v3(30.0, 15.0, 15.0), out: cad.v3(0.0, 1.0, 0.0) }], .Inside, 3.0)
+    // the inner face crosses the height of the step 3 mm behind the leaning face, as measured square to it
+    let foot = 20.0 - 1.5 * std.f64.sqrt(5.0)
+    let right = bar_of([cad.v2(3.0, 3.0), cad.v2(37.0, 3.0), cad.v2(37.0, 15.0), cad.v2(foot, 15.0), cad.v2(foot + 8.5, 32.0), cad.v2(3.0, 32.0)], 3.0, 24.0)?
+    let (thin, thick, missing, extra) = judged(c, cad.cut(part, right)?)
+    assert thin < 1e-6 && thick < 1e-6 && missing == 0 && extra == 0
+    let wrong = bar_of([cad.v2(3.0, 3.0), cad.v2(37.0, 3.0), cad.v2(37.0, 15.0), cad.v2(20.0, 15.0), cad.v2(20.0 - 6.0 / std.f64.sqrt(5.0), 15.0 + 3.0 / std.f64.sqrt(5.0)), cad.v2(foot + 8.5, 32.0), cad.v2(3.0, 32.0)], 3.0, 24.0)?
+    let (gone, _, _, _) = judged(c, cad.cut(part, wrong)?)
+    assert gone > 1.0
+}
