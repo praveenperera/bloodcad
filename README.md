@@ -68,3 +68,9 @@ kernel, and compares them with measurements of the same model made in brepjs.
 - Blood 0.0.19 refuses relative library paths, so programs store the full path
   of the bridge. Delete `cad/build` and rebuild after moving the folder.
 - Nothing has been sliced or printed from these files.
+
+## License
+
+[Apache-2.0](LICENSE). Open CASCADE is a separate library under LGPL-2.1 with
+an exception. The setup script downloads it, and the bridge links to it
+dynamically.

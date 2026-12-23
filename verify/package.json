@@ -1,6 +1,7 @@
 {
   "name": "bloodcad-verify",
   "private": true,
+  "license": "Apache-2.0",
   "type": "module",
   "devDependencies": {
     "@types/node": "24.19.5",
