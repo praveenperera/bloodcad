@@ -10,7 +10,7 @@ const STAND_INS: str = "BLOODCAD_STAND_INS"
     Curl
     /// Writes down how it is called, and says what a slicer would
     Docker
-    /// Only looks whether the program is there
+    /// Only looks whether there is a program that can start
     Sudo
     /// The compiler, but for one command that it does not do
     Blood
@@ -51,8 +51,8 @@ fn StandIn.work(one: StandIn, folder: str, args: [str]) -> u8 needs { steps.Mach
             0
         }
         .Sudo => {
-            if !args.is_empty() && std.sys.Fs.exists(args[0])? { return 0 }
-            steps.say("test: sudo ${std.text.join(args.to_vec(), " ")} is not there")
+            if !args.is_empty() && std.sys.Fs.exists(args[0])? && steps.run(steps.child("test", ["-x", args[0].clone()])).passed() { return 0 }
+            steps.say("test: sudo ${std.text.join(args.to_vec(), " ")} is not a program")
             1
         }
         .Blood => {

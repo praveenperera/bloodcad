@@ -60,7 +60,7 @@ of BloodCAD for the same reason.
 before it, and the cache of the compiler that it keeps to itself. `tests/plan.blood` runs up to four at a time from that list, so
 a new check needs only its line there and its function. A check that needs a folder of its own gets one outside the repository.
 `steps/` is what this program and `project/` share: running a program, reading its end, and locks. Shell remains only where
-Blood may not be there yet: `scripts/bloodcad.sh`, `env.sh` and the two `setup-` scripts.
+Blood may not be there yet: `scripts/bloodcad.sh`, `env.sh`, the two `setup-` scripts, and `project.sh` for projects from before `project/`.
 
 Printer-dependent numbers have one owner, `kit/printer.blood`: the bed size, fit gaps, and allowances.
 `Builder.build` receives it, and it tracks which values came from a profile so a report cannot present a default as
