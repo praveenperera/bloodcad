@@ -11,6 +11,6 @@ pub trait Model {
     fn about() -> str
     /// Declares every dimension and takes its value. It only reads, since it also runs to list them
     fn read(mut d: Dimensions) -> Self
-    /// Makes the parts and says how they fit
-    fn build(m: Self) -> Design fails { Error, cad.ShapeError }
+    /// Makes the parts for a printer and says how they fit
+    fn build(m: Self, printer: Printer) -> Design fails { Error, cad.ShapeError }
 }

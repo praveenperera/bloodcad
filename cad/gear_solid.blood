@@ -57,12 +57,14 @@ fails { GearError, ShapeError } {
     pub tip_cut: f64
     /// Where the second gear goes while the first stays at the origin
     pub place: Placement
+    /// How the second gear turns for each degree that the first one turns around z, for a `Motion`
+    pub follow: PartMove
 }
 
 /// Puts the second gear against the first, tooth in space on the x axis. The second may be a ring around the first
 ///
 /// The play between the teeth is what both sizes take off with `flank_thinning`. The gears stay apart unless a
-/// ring needs a `tip_cut` or has only a few more teeth than the gear in it. `AssemblyNode.check_clearance` finds out
+/// ring needs a `tip_cut` or has only a few more teeth than the gear in it. `Motion.check` finds out
 pub fn mesh_gears(first: GearGeometry, second: GearGeometry, thickness: f64) -> GearMesh fails { GearError } {
     let _ = gear_positive(thickness, .BadThickness)?
     let (a, b) = (first.spec, second.spec)
@@ -86,5 +88,10 @@ pub fn mesh_gears(first: GearGeometry, second: GearGeometry, thickness: f64) -> 
         // an even gear has teeth on both sides, so it needs half a tooth to show a space
         Affine.turn_z(if b.teeth % 2 == 0 { 180.0 / z2 } else { 0.0 }).then(Affine.shift(v3(distance, 0.0, 0.0)))
     }
-    GearMesh { center_distance: distance, working_angle: working, contact: line / first.base_pitch() + first.overlap(thickness), tip_cut, place: Placement { map } }
+    let center = Axis { through: v3(if ring { -distance } else { distance }, 0.0, 0.0), direction: Z_AXIS }
+    GearMesh {
+        center_distance: distance, working_angle: working, tip_cut, place: Placement { map },
+        contact: line / first.base_pitch() + first.overlap(thickness),
+        follow: .Turn { around: center, ratio: hand * z1 / z2 },
+    }
 }

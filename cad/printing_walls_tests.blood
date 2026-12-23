@@ -1,0 +1,73 @@
+namespace cad
+
+/// The size of a span, or -1
+fn span_size(s: Option<Span>) -> f64 { if s is .Some(x) { x.size } else { -1.0 } }
+
+test "the thinnest wall and narrowest gap of open boxes" {
+    // walls from 0.4 mm, turned so that no face lies along an axis
+    let turn = Affine.turn(28.0, Axis { direction: Direction.new(v3(3.0, 1.0, 2.0))? })
+    for wall in [0.4f64, 1.0, 7.0] {
+        let tray = cut(box(60.0, 40.0, 20.0)?, box(60.0 - 2.0 * wall, 40.0 - 3.0 * wall, 20.0, .Corner(v3(wall, wall, 2.0 * wall)))?)?
+        for s in [tray.clone(), tray.moved(turn)?] {
+            assert near(span_size(s.thinnest_wall()?), wall, 1e-6)
+            assert near(span_size(s.narrowest_gap()?), 40.0 - 3.0 * wall, 1e-6)
+        }
+    }
+    let slab = box(400.0, 300.0, 0.4)?
+    let .Some(span) = slab.thinnest_wall()? else { assert false; return }
+    assert near(span.size, 0.4, 1e-12) && near(span.from.minus(span.to).len(), 0.4, 1e-12)
+    assert slab.narrowest_gap()? is .None
+}
+
+test "pins, holes and tapers have a thickness too" {
+    let plate = union(centered(30.0, 30.0, 4.0)?, cylinder(1.0, 12.0)?)?
+    let drilled = cut(plate, cylinder(1.5, 20.0, .{ at: v3(9.0, 0.0, 0.0), centered: true })?)?
+    // facets lie inside the circle, so a pin measures a little less and a hole does as well
+    let pin = span_size(drilled.thinnest_wall()?)
+    let hole = span_size(drilled.narrowest_gap()?)
+    assert pin <= 2.0 && pin > 1.98 && hole <= 3.0 && hole > 2.98
+    // a wedge of 20 degrees runs out to nothing, one of 40 degrees counts as an edge
+    for angle in [20.0f64, 40.0] {
+        let (s, c) = sin_cos_degrees(angle)
+        let wedge = extrude(Profile.new(Loop.polygon([v2(0.0, 0.0), v2(10.0, 0.0), v2(10.0 * c, 10.0 * s)])?)?, 5.0)?
+        assert near(span_size(wedge.thinnest_wall()?), if angle < 30.0 { 0.0 } else { 5.0 }, 1e-9)
+    }
+    // two bodies half a millimeter apart
+    let pair = union(cube(4.0, 0.0, 0.0, 0.0)?, cube(4.0, 4.5, 1.0, 0.0)?)?
+    assert near(span_size(pair.narrowest_gap()?), 0.5, 1e-9) && near(span_size(pair.thinnest_wall()?), 4.0, 1e-9)
+    for bad in [-1.0f64, 90.0, std.f64.NAN] { assert (try pair.thinnest_wall(bad)).err() == .Some(InspectError.BadNumber) }
+}
+
+test "a surface that passes through itself is found, one that touches itself is not" {
+    // two boxes in one mesh, each of which is closed
+    for shift in [1.0f64, 2.0, 3.0] {
+        let a = cube(2.0, 0.0, 0.0, 0.0)?
+        let b = cube(2.0, shift, 0.3, 0.2)?
+        let points = a.points().to_vec()
+        for p in b.points() { points.push(p) }
+        let corners = a.corners().to_vec()
+        for c in b.corners() { corners.push(c + a.points().len()) }
+        let both = Solid.from_triangles(move points, move corners)?
+        assert (both.self_crossing() is .Some(_)) == (shift < 2.0)
+    }
+    assert torus(10.0, 3.0)?.self_crossing() is .None
+    // a spindle torus would cross itself, so squeeze a box through its own wall instead
+    let s = cut(cube(6.0, 0.0, 0.0, 0.0)?, cube(4.0, 0.0, 0.0, 0.0)?)?
+    let points = [if p.x > 2.5 { v3(1.0, p.y, p.z) } else { p } for p in s.points()]
+    let pushed = Solid.from_triangles(move points, s.corners().to_vec())?
+    let .Some(at) = pushed.self_crossing() else { assert false; return }
+    assert near(at.x, 1.0, 1.0)
+}
+
+test "a span ends where the material or the air does" {
+    // straight up from the first bar the way leads out through its slanted end and into the second bar,
+    // whose top lies 2.2 mm above the start
+    let first = extrude(Profile.new(Loop.polygon([v2(0.0, 0.0), v2(20.0, 0.0), v2(10.0, 10.0), v2(0.0, 10.0)])?)?, 12.0)?
+    let second = extrude(Profile.new(Loop.polygon([v2(28.3, -7.8), v2(50.0, -7.8), v2(50.0, 2.2), v2(18.3, 2.2)])?)?, 12.0)?
+    let both = union(first, second)?
+    assert both.bodies().len() == 2
+    for s in [first.clone(), second.clone(), both.clone()] { assert near(span_size(s.thinnest_wall()?), 10.0, 1e-9) }
+    // the same shape as two slots with a slanted web between them
+    let mold = cut(box(80.0, 60.0, 8.0, .Center(v3(25.0, 0.0, 6.0)))?, both)?
+    assert near(span_size(mold.narrowest_gap()?), 10.0, 1e-9)
+}

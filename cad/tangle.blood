@@ -11,9 +11,14 @@ const CREASE: f64 = 0.5 * FINEST
 /// Triangles lower than this say nothing about folds, in mm
 const NEEDLE: f64 = 1.5 * SPECK
 
-/// A triangle with its unit normal, and how deep a crossing with it has to be to count. The normal is
-/// zero when it has no area
-@derive(Copy) struct Facet { at: [V3; 3], normal: V3, deep: f64 }
+/// A triangle with its unit normal and smallest height, and how deep a crossing with it has to be to
+/// count. The normal is zero when it has no area
+@derive(Copy) struct Facet { at: [V3; 3], normal: V3, height: f64, deep: f64 }
+
+fn facet_of(at: [V3; 3], deep: f64 = DEEP) -> Facet {
+    let (height, normal) = height_and_normal(at[0], at[1], at[2])
+    Facet { at, normal, height, deep }
+}
 
 /// Whether the surface passes through itself, or folds back onto itself at an edge
 ///
@@ -24,19 +29,17 @@ const NEEDLE: f64 = 1.5 * SPECK
 ///
 /// The defaults are the mildest that a Boolean uses, so everything it returns can be read back
 fn Solid.is_tangled(s: Solid, deep: f64 = DEEP, crease: f64 = CREASE, needle: f64 = NEEDLE) -> bool {
-    let facets: Vec<Facet> = Vec.with_capacity<Facet>(s.triangle_count())
-    let low: Vec<bool> = Vec.with_capacity<bool>(s.triangle_count())
-    for t in 0..s.triangle_count() {
-        let at = s.triangle(t)
-        let (height, normal) = height_and_normal(at[0], at[1], at[2])
-        facets.push(Facet { at, normal, deep })
-        low.push(height < needle)
-    }
+    let facets = [facet_of(s.triangle(t), deep) for t in 0..s.triangle_count()]
+    s.fold(facets, crease, needle) is .Some(_) || any_pierced(facets)
+}
+
+/// An edge at which the surface folds back onto itself, by the limits of `is_tangled`
+fn Solid.fold(s: Solid, facets: [Facet], crease: f64, needle: f64) -> Option<u64> {
     for h in 0..s.corners.len() {
-        let (a, b) = (h / 3, s.pair[h] / 3)
-        if s.leads(h) && !low[a] && !low[b] && are_folded(facets[a].at, facets[b].at, crease) { return true }
+        let (a, b) = (facets[h / 3], facets[s.pair[h] / 3])
+        if s.leads(h) && a.height >= needle && b.height >= needle && are_folded(a.at, b.at, crease) { return .Some(h) }
     }
-    any_pierced(facets)
+    .None
 }
 
 /// Whether any triangle passes through another
@@ -73,7 +76,10 @@ fn are_folded(a: [V3; 3], b: [V3; 3], limit: f64) -> bool {
 fn Facet.over(a: Facet, p: V3) -> f64 { p.minus(a.at[0]).dot(a.normal) }
 
 /// Whether an edge of `b` goes through the inside of `a`
-fn Facet.is_pierced_by(a: Facet, b: Facet) -> bool {
+fn Facet.is_pierced_by(a: Facet, b: Facet) -> bool { a.pierced_at(b) is .Some(_) }
+
+/// Where an edge of `b` goes through the inside of `a`
+fn Facet.pierced_at(a: Facet, b: Facet) -> Option<V3> {
     let deep = a.deep.max(b.deep)
     let height = [a.over(b.at[0]), a.over(b.at[1]), a.over(b.at[2])]
     for k in 0..3 {
@@ -81,9 +87,10 @@ fn Facet.is_pierced_by(a: Facet, b: Facet) -> bool {
         let q = height[(k + 1) % 3]
         if !(p > deep && q < -deep || p < -deep && q > deep) { continue }
         let from = b.at[k]
-        if a.holds(from.plus(b.at[(k + 1) % 3].minus(from).times(p / (p - q))), deep) { return true }
+        let x = from.plus(b.at[(k + 1) % 3].minus(from).times(p / (p - q)))
+        if a.holds(x, deep) { return .Some(x) }
     }
-    false
+    .None
 }
 
 /// Whether a point of the plane lies deeper than `deep` inside all three edges

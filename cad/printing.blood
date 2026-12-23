@@ -3,6 +3,21 @@ namespace cad
 /// How far a face may be off the bed and still count as lying on it
 const ON_BED: f64 = 1e-6
 
+/// The room in which a printer can print, in mm. The bed starts at x = 0 and y = 0
+@derive(Copy) pub struct PrintRoom { pub width: f64, pub depth: f64, pub height: f64 }
+
+/// Whether a solid fits in a printer as it stands. Its place in x and y does not matter
+@derive(Copy) pub enum BedFit {
+    /// It fits without a turn
+    Fits
+    /// It fits after a turn around the vertical axis, counterclockwise seen from above
+    FitsTurned { degrees: f64 }
+    /// No turn around the vertical axis makes it fit
+    TooWide
+    /// It is taller than the room by this much
+    TooTall { by: f64 }
+}
+
 /// Area that rests on a print bed at z = 0
 pub fn Solid.bed_contact(s: Solid) -> f64 {
     let sum: f64 = 0.0
@@ -15,17 +30,238 @@ pub fn Solid.bed_contact(s: Solid) -> f64 {
 /// Slicers support such faces by default. Short bridges count too, although they print without help.
 /// Fails unless the angle is from 0 to 90 degrees
 pub fn Solid.overhang(s: Solid, degrees: f64) -> f64 fails { ShapeError } {
+    let sum: f64 = 0.0
+    for t in s.hanging(degrees)? { sum += s.normal(t).len() / 2.0 }
+    sum
+}
+
+/// The faces that `overhang` counts, to look at or select. Fails with `Nothing` when there are none
+pub fn Solid.overhanging_faces(s: Solid, degrees: f64) -> ChosenFaces fails { ShapeError } { s.choose_faces(s.hanging(degrees)?)? }
+
+fn Solid.hanging(s: Solid, degrees: f64) -> Vec<u64> fails { ShapeError } {
     if !(degrees >= 0.0 && degrees <= 90.0) { fail .BadAngle }
     let limit = sin_cos_degrees(degrees).1
-    let sum: f64 = 0.0
+    let out: Vec<u64> = []
     for t in 0..s.triangle_count() {
         let n = s.normal(t)
-        if !s.rests(t) && -n.z > limit * n.len() { sum += n.len() / 2.0 }
+        if !s.rests(t) && -n.z > limit * n.len() { out.push(t) }
     }
-    sum
+    out
 }
 
 fn Solid.rests(s: Solid, t: u64) -> bool {
     for h in (3 * t)..(3 * t + 3) { if s.corner(h).z.abs() > ON_BED { return false } }
     true
+}
+
+/// Area of the cross section at height `z`, in mm2. It is 0 above and below the solid
+///
+/// At the exact height of a level face, this is the section just above it
+pub fn Solid.section_area(s: Solid, z: f64) -> f64 fails { InspectError } {
+    if !(z.abs() <= REACH) { fail .BadNumber }
+    let o = s.points[0]
+    let twice: f64 = 0.0
+    for t in 0..s.triangle_count() {
+        let down: Option<V3> = .None
+        let up: Option<V3> = .None
+        for h in (3 * t)..(3 * t + 3) {
+            let a = s.corner(h)
+            let b = s.corner(after(h))
+            if (a.z > z) == (b.z > z) { continue }
+            let x = a.plus(b.minus(a).times((z - a.z) / (b.z - a.z))).minus(o)
+            if a.z > z { down = .Some(x) } else { up = .Some(x) }
+        }
+        // the outline runs from the side that goes down to the one that goes up, material on its left
+        if down is .Some(p) { if up is .Some(q) { twice += p.x * q.y - p.y * q.x } }
+    }
+    twice.abs() / 2.0
+}
+
+/// Area of the first layer on a bed at z = 0, in mm2, cut through the middle of the layer
+///
+/// Unlike `bed_contact` it counts rounded and slightly raised bottoms. It is 0 when the solid starts
+/// above the first layer
+pub fn Solid.first_layer_area(s: Solid, layer: f64 = 0.2) -> f64 fails { InspectError } {
+    if !(layer > 0.0 && layer <= 10.0) { fail .BadNumber }
+    s.section_area(layer / 2.0)?
+}
+
+/// Whether the solid fits in a printer in its present orientation, with `margin` mm free around it
+///
+/// Turns around the vertical axis are tried in steps of a quarter degree, so a part that fits only
+/// between two steps counts as too wide
+pub fn Solid.bed_fit(s: Solid, room: PrintRoom, margin: f64 = 0.0) -> BedFit fails { InspectError } {
+    if !(room.width > 0.0 && room.depth > 0.0 && room.height > 0.0 && room.width.max(room.depth).max(room.height) <= REACH) {
+        fail .BadNumber
+    }
+    if !(margin >= 0.0 && margin <= REACH) { fail .BadNumber }
+    let size = s.bounds().size()
+    // rounding must not refuse a part of exactly the size of the bed
+    if size.z > room.height + ON_BED { return .TooTall(size.z - room.height) }
+    let width = room.width - 2.0 * margin + ON_BED
+    let depth = room.depth - 2.0 * margin + ON_BED
+    if size.x <= width && size.y <= depth { return .Fits }
+    if size.y <= width && size.x <= depth { return .FitsTurned(90.0) }
+    let rim = outer_points([v2(p.x, p.y) for p in s.points])
+    for step in 1..720 {
+        let degrees = step.to_f64() / 4.0
+        let (sin, cos) = sin_cos_degrees(degrees)
+        let x = span_of(rim, v2(cos, -sin))
+        let y = span_of(rim, v2(sin, cos))
+        if x <= width && y <= depth { return .FitsTurned(degrees) }
+    }
+    .TooWide
+}
+
+fn span_of(points: [V2], d: V2) -> f64 {
+    let low: f64 = std.f64.INFINITY
+    let high: f64 = -std.f64.INFINITY
+    for p in points {
+        low = low.min(p.dot(d))
+        high = high.max(p.dot(d))
+    }
+    high - low
+}
+
+/// The corners of the convex hull, counterclockwise
+fn outer_points(move all: Vec<V2>) -> Vec<V2> {
+    all.sort_by { a, b =>
+        if a.x < b.x || a.x == b.x && a.y < b.y { Ordering.Less } else if a.x == b.x && a.y == b.y { Ordering.Equal } else { Ordering.Greater }
+    }
+    let out: Vec<V2> = []
+    for back in [false, true] {
+        let start = out.len()
+        for i in 0..all.len() {
+            let p = all[if back { all.len() - 1 - i } else { i }]
+            while out.len() >= start + 2 && out[out.len() - 1].minus(out[out.len() - 2]).cross(p.minus(out[out.len() - 1])) <= 0.0 {
+                out.truncate(out.len() - 1)
+            }
+            out.push(p)
+        }
+        // the last point starts the other half
+        out.truncate(out.len() - 1)
+    }
+    if out.len() == 0 { [all[0]] } else { out }
+}
+
+/// The separate bodies of a solid, each with the cavities inside it. At least one
+///
+/// brepjs calls this `getSolids`
+pub fn Solid.bodies(s: Solid) -> Vec<Solid> {
+    let (shell, count) = s.shells()
+    if count == 1 { return [s.clone()] }
+    let parts: Vec<Solid> = []
+    for i in 0..count {
+        let mine = [t == i for t in shell]
+        parts.push(s.body_part(mine))
+    }
+    let volume = [p.volume() for p in parts]
+    let owner = Vec.from_fn<u64>(count) { i => i }
+    for i in 0..count {
+        if volume[i] > 0.0 { continue }
+        // a cavity belongs to the smallest body around it
+        let smallest: f64 = std.f64.INFINITY
+        for k in 0..count {
+            if volume[k] <= 0.0 || volume[k] >= smallest || parts[k].turns_around(parts[i]) < 1 { continue }
+            smallest = volume[k]
+            owner[i] = k
+        }
+    }
+    let out: Vec<Solid> = []
+    for i in 0..count {
+        if owner[i] != i { continue }
+        let mine = [owner[t] == i for t in shell]
+        out.push(s.body_part(mine))
+    }
+    out
+}
+
+/// Points of a surface that `turns_around` looks at
+const SURFACE_SPOTS: u64 = 64
+
+/// How many times `s` closes around the surface `inner`, which may touch it but not cross it. Negative for a
+/// surface that faces inward
+///
+/// On a contact the number is somewhere between two whole ones, or rounding picks one of them. So it is taken
+/// where `inner` is the farthest from `s`
+fn Solid.turns_around(s: Solid, inner: Solid) -> i64 {
+    if !s.bounds().touches(inner.bounds()) { return 0 }
+    let tree = s.tree(0.0)
+    let count = inner.triangle_count()
+    let tries = std.num.min(count, SURFACE_SPOTS)
+    let spot = inner.corner(0)
+    let farthest: f64 = -1.0
+    for k in 0..tries {
+        let t = inner.triangle(k * count / tries)
+        for p in [t[0], t[1], t[2], t[0].plus(t[1]).plus(t[2]).times(1.0 / 3.0)] {
+            let gap = s.nearest_point(tree, p).minus(p).len()
+            if gap > farthest {
+                farthest = gap
+                spot = p
+            }
+        }
+    }
+    s.winding_at(spot).round().to_i64()
+}
+
+/// The triangles marked in `keep`, which have to be whole surfaces
+fn Solid.body_part(s: Solid, keep: [bool]) -> Solid {
+    let w = Workshop {
+        points: s.points.clone(), corners: s.corners.clone(), pair: s.pair.clone(), face: s.faces.of.clone(),
+        gone: [!k for k in keep], speck: SPECK, level: LEVEL,
+    }
+    w.packed(s.faces.surfaces)
+}
+
+/// What a print needs. The defaults suit a nozzle of 0.4 mm and layers of 0.2 mm
+@derive(Copy) pub struct PrintRules {
+    pub room: PrintRoom = PrintRoom { width: 256.0, depth: 256.0, height: 256.0 }
+    /// Free space around the part on the bed, in mm
+    pub margin: f64 = 5.0
+    pub least_wall: f64 = 0.8
+    pub least_gap: f64 = 0.3
+    /// Faces within this many degrees of level need support
+    pub overhang: f64 = 45.0
+    pub layer: f64 = 0.2
+    pub least_first_layer: f64 = 25.0
+}
+
+/// Something that can spoil a print
+@derive(Copy) pub enum PrintProblem {
+    /// The part does not fit in the printer. See `BedFit`
+    DoesNotFit { fit: BedFit }
+    /// The lowest point lies this far above the bed, or below it if negative
+    OffTheBed { by: f64 }
+    /// The first layer holds on to too little
+    SmallFirstLayer { area: f64 }
+    /// This area in mm2 needs support
+    NeedsSupport { area: f64 }
+    ThinWall { span: Span }
+    NarrowGap { span: Span }
+    /// There is more than one body, so parts can come loose
+    SeparateBodies { count: u64 }
+    /// The surface passes through itself here
+    CrossesItself { at: V3 }
+}
+
+/// Checks a solid that stands ready on a bed at z = 0. An empty list means that nothing was found
+///
+/// Fails when a rule itself makes no sense
+pub fn Solid.print_problems(s: Solid, rules: PrintRules = PrintRules {}) -> Vec<PrintProblem> fails { InspectError } {
+    for x in [rules.least_wall, rules.least_gap, rules.least_first_layer] { if !(x >= 0.0 && x <= REACH) { fail .BadNumber } }
+    let out: Vec<PrintProblem> = []
+    let fit = s.bed_fit(rules.room, rules.margin)?
+    if !(fit is .Fits) { out.push(.DoesNotFit(fit)) }
+    let low = s.bounds().low.z
+    if low.abs() > ON_BED { out.push(.OffTheBed(low)) }
+    let first = s.first_layer_area(rules.layer)?
+    if first < rules.least_first_layer { out.push(.SmallFirstLayer(first)) }
+    let Ok(area) = try s.overhang(rules.overhang) else { fail .BadNumber }
+    if area > 0.0 { out.push(.NeedsSupport(area)) }
+    if s.thinnest_wall()? is .Some(span) { if span.size < rules.least_wall { out.push(.ThinWall(span)) } }
+    if s.narrowest_gap()? is .Some(span) { if span.size < rules.least_gap { out.push(.NarrowGap(span)) } }
+    let count = s.bodies().len()
+    if count > 1 { out.push(.SeparateBodies(count)) }
+    if s.self_crossing() is .Some(at) { out.push(.CrossesItself(at)) }
+    out
 }

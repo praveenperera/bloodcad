@@ -30,6 +30,9 @@ pub fn Direction.reversed(d: Direction) -> Direction { Direction { v: v3(0.0, 0.
 @derive(Copy) pub struct Plane { priv origin: V3, priv x: Direction, priv normal: Direction }
 
 /// The planes through two world axes, with sketch x and y along them in that order, and the views of a part
+///
+/// A sheet extrudes along the normal: `Xy` goes to +z, `Yz` to +x, `Zx` to +y, `Yx` to -z, `Zy` to -x and
+/// `Xz` to -y. The views are those of brepjs, where y is up. So `Front` is `Xy`, and `Top` faces +y
 @derive(Copy, Eq) pub enum PlaneName { Xy, Yz, Zx, Xz, Yx, Zy, Front, Back, Left, Right, Top, Bottom }
 
 /// Points the x direction at `x`, or as near to it as the normal allows

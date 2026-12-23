@@ -185,3 +185,25 @@ test "a file with two bodies gives each its own faces" {
     around.sort_by { a, b => if a < b { Ordering.Less } else { Ordering.Greater } }
     assert near(around[2], areas(rod)[2], 1e-9)
 }
+
+test "bodies that are made or taken apart together keep their face numbers" {
+    let d = Drawing.join_all([drawing_plate(4.0, 2.0)?, drawing_plate(4.0, 2.0)?.moved(Affine2.shift(9.0, 0.0))?])?
+    let s = d.extrude(3.0)?
+    // each prism has a bottom, a top and four walls
+    assert s.face_count() == 12 && s.shell_count() == 2
+    let tops: f64 = 0.0
+    for t in 0..s.triangle_count() {
+        let number = s.face_numbers()[t]
+        if number.index % 6 != END_FACE.index { continue }
+        assert near(s.triangle(t)[0].z, 3.0, 1e-12)
+        tops += s.normal(t).len() / 2.0
+    }
+    assert near(tops, 16.0, 1e-12)
+    let bodies = s.bodies()
+    assert bodies.len() == 2
+    for b in bodies {
+        let first = b.face_numbers()[0].index / 6
+        assert b.triangle_count() == 12 && b.face_numbers().to_vec().all { f => f.index / 6 == first }
+    }
+    assert bodies[0].face_numbers()[0].index / 6 != bodies[1].face_numbers()[0].index / 6
+}

@@ -9,7 +9,7 @@ answer is exact: floats decide the clear cases, and sums without rounding
 result is closed and does not cross itself, but for the last rounding of places.
 
 Faces that lie on each other have no line where they meet. Before the questions,
-the points of the first solid therefore move by 0.000000001 mm along their
+the points of the first solid therefore move by 0.000001 mm along their
 normals, outward for a union and inward for the others. Faces that are flush up to
 rounding then lie clearly on one side of each other. The places in the result
 come from the solid as it was.
@@ -19,6 +19,24 @@ a flat face overlap, it keeps their outline, cuts it where it crosses itself and
 fills it again. Cleaning can damage a wall that is about as thin as a speck. The
 kernel notices, and cleans again with a speck of 0.000002 mm and then 0.0000002
 mm.
+
+## Faces that should meet
+
+`1.1 + 0.6` and `1.7` differ in the last digit, so a post can miss the block below
+it by 0.0000000000000002 mm. Because of the move above, faces closer than 0.000001
+mm count as meeting in all three operations, turned or not. It does not matter by
+which sums their places came about, or which solid comes first.
+
+A wider gap stays a gap. The result is then right for the numbers given, but may
+not be what you meant: a union of two bodies, or a hole with a floor too thin to
+see. Ask when a part must come out as one body:
+
+- `union(base, post)?.shell_count()` counts the separate surfaces
+- `fit(base, post)` returns `Apart { gap }` with the gap in mm when they do not
+  meet, `Overlaps`, or `Unclear` for plain contact
+
+To be safe, let parts that you join overlap a little, and let a tool reach out of
+the face it opens.
 
 ## Booleans
 

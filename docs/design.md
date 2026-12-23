@@ -18,7 +18,7 @@ starts with the area's name or with a name from its row.
 | Files | `stl*` `obj*` `dxf*` `import*`, and all of `files/` |
 | Text and outlines of faces | `text*` `font*` `projection*` |
 | Implicit: fields, lattices, voxels | `implicit*` `lattice*` `voxel*` |
-| Mechanisms | `placement*` `assembly*` `mate*` `gear*` |
+| Mechanisms | `placement*` `assembly*` `mate*` `gear*` `motion*` |
 
 A change to a core file is small, only adds, and gets its own commit.
 
@@ -32,9 +32,14 @@ profiles.
 not hide in the other. `stress/` tries the Booleans and drawings on random hard
 cases and the gears at many sizes.
 
-`kit/` joins `cad`, `check` and `print` behind one command, as [models.md](models.md) says. It has no geometry of its
-own. `cad` knows nothing about it. Everything that `export` writes comes from `files` in `kit/run.blood`, which is
-also the place for more kinds of files, such as pictures.
+`kit/` joins `cad`, `check`, `print` and `view` behind one command, as [models.md](models.md) says. Its only geometry
+is the relief of the first layer. `cad` knows nothing about it. Everything that `export` writes comes from `files` in `kit/run.blood`, which is
+also the place for more kinds of files. `kit/pictures.blood` draws the pictures with `view`.
+
+Numbers that depend on a printer have one owner, `kit/printer.blood`: the bed, the gap of each fit and the allowances.
+`Model.build` gets it, and it remembers which values came from a profile, so a report cannot pass a default off as
+measured. A `Clearance` with a gap of zero or less, or of the class `Press`, is a pressed pair. Only such a pair may
+share material, and `kit/contact.blood` measures how deep.
 
 All files of the package share one namespace. Start the names of free helper
 functions and constants with the area's word, or make them methods of a type
@@ -65,13 +70,13 @@ other or fold back, and fail with `Tangled`. The search is not a proof.
 [kernel.md](kernel.md) says what it misses. A new operation that can bend a
 surface through itself has to call `Solid.is_tangled` before it returns.
 
-A reader of a file returns a `Mesh`, repairs work on a `Mesh`, and `Mesh.to_solid`
-and `Mesh.to_solids` are the only ways from there to a `Solid`. The first
-makes one solid. The second splits a file into its bodies, each with its
-cavities, and also refuses walls of no thickness. It has a search for crossings of
-its own, because 32-bit files get coarser far from the origin. Several parts are a
-list of solids. There is no solid that holds parts nobody compared, and `fit`
-tells whether two solids overlap.
+A reader of a file returns a `Mesh`. `Mesh.to_solid`, `Mesh.to_solids` and
+`Mesh.repair` are the only ways from there to a `Solid`. The first makes one solid and
+changes nothing. `Mesh.repair` reports every change. `Mesh.to_solids` splits a file
+into its bodies, each with its cavities, and also refuses walls of no thickness. It
+has a search for crossings of its own, because 32-bit files get coarser far from the
+origin. Several parts are a list of solids. There is no solid that holds parts
+nobody compared, and `fit` tells whether two solids overlap.
 
 A selection carries a digest of the solid it was made on. An operation reads it
 with `sides_on(solid)` or `triangles_on(solid)`, which refuses every other solid
@@ -89,7 +94,7 @@ Lengths are in millimeters and angles in degrees. The constants are in
 | `FINEST` | 2e-7 | The finest speck a Boolean falls back to when cleaning damages a thin wall |
 | `LEVEL` | 1e-6 | How far a point may leave a flat face when it is merged away |
 | `JOIN` | 1e-9 | Points of a sketch closer than this are one point |
-| `HAIR` | 1e-9 | How far a Boolean moves the first solid while it asks what lies where |
+| `HAIR` | 1e-6 | How far a Boolean moves the first solid while it asks what lies where. Faces closer than this meet |
 | `MOST_POINTS` | 10,000 | Points around one profile |
 | `MOST_TRIANGLES` | 4,000,000 | Triangles of one sweep |
 

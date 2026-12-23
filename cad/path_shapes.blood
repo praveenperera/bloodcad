@@ -25,7 +25,9 @@ pub fn Loop.soft_rectangle(width: f64, height: f64, rx: f64, ry: f64) -> Loop fa
 
 /// Regular polygon around the origin with its first corner above it, `radius` away
 ///
-/// With a `sagitta` the sides become arcs. Their middles move out by that much, or in when negative
+/// With a `sagitta` the sides become arcs. Their middles move out by that much, or in when negative.
+/// A hexagon that is `w` wide between its flat sides, such as a nut, has the radius
+/// `w / 2.0 / sin_cos_degrees(30.0).1`
 pub fn Loop.polysides(radius: f64, sides: u64, sagitta: f64 = 0.0) -> Loop fails { ShapeError } {
     if !(radius <= REACH && sagitta.abs() <= REACH) { fail .OutOfReach }
     if sides < 3 || !(radius > JOIN) { fail .Degenerate }

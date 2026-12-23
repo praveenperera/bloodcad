@@ -1,0 +1,238 @@
+namespace cad
+
+/// The shortest way through a wall or across a gap, straight away from the face at `from`
+@derive(Copy) pub struct Span { pub size: f64, pub from: V3, pub to: V3 }
+
+/// Two faces whose overlap is smaller than this, in mm2, only pass each other
+const SPAN_AREA: f64 = 1e-8
+
+/// The thinnest wall of the solid
+///
+/// It measures from every point of every face straight into the material to the face on the other side,
+/// which has to be within `taper` degrees of parallel. So a knife edge sharper than `taper` has a
+/// thickness of 0, and the edges of a box do not count as thin. Where the way leads out through a
+/// steeper face, there is no thickness. The answer is exact for the triangles, not sampled. `None` when no two faces are that close to parallel, as in a pyramid
+pub fn Solid.thinnest_wall(s: Solid, taper: f64 = 30.0) -> Option<Span> fails { InspectError } { s.shortest_span(taper, true)? }
+
+/// The narrowest gap: a slot, the diameter of a hole or the room between two bodies
+///
+/// It measures like `thinnest_wall`, but away from the material. `None` when no two faces look at each
+/// other
+pub fn Solid.narrowest_gap(s: Solid, taper: f64 = 30.0) -> Option<Span> fails { InspectError } { s.shortest_span(taper, false)? }
+
+fn Solid.shortest_span(s: Solid, taper: f64, inward: bool) -> Option<Span> fails { InspectError } {
+    if !(taper >= 0.0 && taper <= 80.0) { fail .BadNumber }
+    let steep = sin_cos_degrees(taper).1
+    let tree = s.tree(0.0)
+    let size = s.bounds().size().len()
+    // a small reach keeps the search near each triangle, and most parts have a short span somewhere
+    let reach = size / 256.0
+    loop {
+        let found = s.span_within(tree, steep, inward, reach)
+        if found is .Some(_) || reach > size { return found }
+        reach *= 4.0
+    }
+}
+
+/// The shortest span up to `reach` long
+fn Solid.span_within(s: Solid, tree: BoxTree, steep: f64, inward: bool, reach: f64) -> Option<Span> {
+    let best: Option<Span> = .None
+    let most = reach
+    let stack: Vec<u64> = []
+    let near: Vec<u64> = []
+    let between: Vec<u64> = []
+    for t in 0..s.triangle_count() {
+        let normal = s.normal(t).unit()
+        if normal.len() == 0.0 { continue }
+        let way = if inward { normal.times(-1.0) } else { normal }
+        let own = s.triangle(t)
+        let floor = SpanFloor.new(own, normal, way)
+        near.clear()
+        tree.collect_along(Bounds.of(own), way.times(most), mut stack, mut near)
+        near.sort()
+        for u in near {
+            if u == t { continue }
+            let facing = s.normal(u)
+            if facing.dot(normal) > -steep * facing.len() { continue }
+            let far = SpanFace { at: s.triangle(u), facing }
+            let shared = floor.shared(far)
+            if convex_area(shared) <= SPAN_AREA { continue }
+            // the other triangle has to lie ahead over the whole overlap, or it belongs to another wall
+            if shared.any({ p => floor.height(far, p) < -LEVEL }) { continue }
+            if !shared.any({ p => floor.height(far, p) < most }) { continue }
+            between.clear()
+            tree.collect(floor.room(far, shared), mut stack, mut between)
+            between.sort()
+            let steeper = [SpanFace { at: s.triangle(w), facing: s.normal(w) } for w in between
+                if s.normal(w).dot(normal) < 0.0 && s.normal(w).dot(normal) > -steep * s.normal(w).len()]
+            for part in floor.unblocked(far, move shared, steeper) {
+                for p in part {
+                    let size = floor.height(far, p).max(0.0)
+                    if size >= most { continue }
+                    most = size
+                    let from = floor.place(p)
+                    best = .Some(Span { size, from, to: from.plus(way.times(size)) })
+                }
+            }
+        }
+    }
+    best
+}
+
+/// Adds the number of every box that `probe` meets on its way along `path` to `found`
+///
+/// The box around the whole way would hold far more, when the way is long and slanted
+fn BoxTree.collect_along(t: BoxTree, probe: Bounds, path: V3, mut stack: Vec<u64>, mut found: Vec<u64>) {
+    stack.clear()
+    stack.push(0)
+    while stack.try_pop() is .Some(i) {
+        let node = t.nodes[i]
+        if !probe.meets_along(path, node.bounds) { continue }
+        match node.kind {
+            .Leaf { first, count } => {
+                for k in first..(first + count) { if probe.meets_along(path, t.boxes[t.order[k]]) { found.push(t.order[k]) } }
+            }
+            .Branch { right } => {
+                stack.push(right)
+                stack.push(i + 1)
+            }
+        }
+    }
+}
+
+/// Whether a box meets another one while it moves along `path`
+fn Bounds.meets_along(b: Bounds, path: V3, other: Bounds) -> bool {
+    // the times when the box enters and leaves the other one along each axis
+    let (from, to): (f64, f64) = (0.0, 1.0)
+    for (step, low, high) in [
+        (path.x, other.low.x - b.high.x, other.high.x - b.low.x), (path.y, other.low.y - b.high.y, other.high.y - b.low.y),
+        (path.z, other.low.z - b.high.z, other.high.z - b.low.z),
+    ] {
+        // rounding must not lose a box that only touches
+        let (low, high) = (low - LEVEL, high + LEVEL)
+        if step == 0.0 {
+            if low > 0.0 || high < 0.0 { return false }
+            continue
+        }
+        from = from.max((low / step).min(high / step))
+        to = to.min((low / step).max(high / step))
+    }
+    from <= to
+}
+
+/// The triangle that spans start from, and flat coordinates on it. They run counterclockwise seen against
+/// its normal
+struct SpanFloor { origin: V3, u: V3, v: V3, way: V3, rim: [V2; 3] }
+
+/// A triangle that a span may end on
+struct SpanFace { at: [V3; 3], facing: V3 }
+
+fn SpanFloor.new(own: [V3; 3], normal: V3, way: V3) -> SpanFloor {
+    let u = own[1].minus(own[0]).unit()
+    let floor = SpanFloor { origin: own[0], u, v: normal.cross(u), way, rim: [v2(0.0, 0.0), v2(0.0, 0.0), v2(0.0, 0.0)] }
+    SpanFloor { rim: [floor.flat(own[0]), floor.flat(own[1]), floor.flat(own[2])], ..floor }
+}
+
+fn SpanFloor.flat(f: SpanFloor, p: V3) -> V2 { v2(p.minus(f.origin).dot(f.u), p.minus(f.origin).dot(f.v)) }
+fn SpanFloor.place(f: SpanFloor, p: V2) -> V3 { f.origin.plus(f.u.times(p.x)).plus(f.v.times(p.y)) }
+
+/// The way from a point of the floor to the plane of a face
+///
+/// It changes linearly, so over a convex patch it is shortest at a corner
+fn SpanFloor.height(f: SpanFloor, face: SpanFace, p: V2) -> f64 {
+    face.at[0].minus(f.place(p)).dot(face.facing) / f.way.dot(face.facing)
+}
+
+/// The part of the floor that lies under a face
+fn SpanFloor.shared(f: SpanFloor, face: SpanFace) -> Vec<V2> {
+    let patch: Vec<V2> = f.outline(face)
+    for i in 0..3 { patch = cut_left(patch, f.rim[i], f.rim[(i + 1) % 3]) }
+    patch
+}
+
+/// A face as seen from the floor, counterclockwise. It looks toward the floor, so its own order is the other way
+fn SpanFloor.outline(f: SpanFloor, face: SpanFace) -> Vec<V2> { [f.flat(face.at[2]), f.flat(face.at[1]), f.flat(face.at[0])] }
+
+/// The box around everything between a patch of the floor and a face above it
+fn SpanFloor.room(f: SpanFloor, face: SpanFace, patch: [V2]) -> Bounds {
+    let box = Bounds.of([f.place(patch[0])])
+    for p in patch { box = box.with(f.place(p)).with(f.place(p).plus(f.way.times(f.height(face, p)))) }
+    box
+}
+
+/// The parts of a patch from which the way to `far` does not meet one of the `steeper` faces first
+fn SpanFloor.unblocked(f: SpanFloor, far: SpanFace, move patch: Vec<V2>, steeper: [SpanFace]) -> Vec<Vec<V2>> {
+    let parts: Vec<Vec<V2>> = [patch]
+    for face in steeper {
+        let rim = f.outline(face)
+        let rest: Vec<Vec<V2>> = []
+        for part in parts {
+            let hidden = part.clone()
+            for i in 0..3 { hidden = cut_left(hidden, rim[i], rim[(i + 1) % 3]) }
+            if convex_area(hidden) <= SPAN_AREA {
+                rest.push(part.clone())
+                continue
+            }
+            let middle = v2(0.0, 0.0)
+            for p in hidden { middle = middle.plus(p.times(1.0 / hidden.len().to_f64())) }
+            let height = f.height(face, middle)
+            // surfaces do not cross, so what is nearer in one spot is nearer in all
+            if height < -LEVEL || height >= f.height(far, middle) {
+                rest.push(part.clone())
+                continue
+            }
+            let inside = part.clone()
+            for i in 0..3 {
+                let outside = cut_left(inside, rim[(i + 1) % 3], rim[i])
+                if convex_area(outside) > SPAN_AREA { rest.push(outside) }
+                inside = cut_left(inside, rim[i], rim[(i + 1) % 3])
+            }
+        }
+        parts = move rest
+    }
+    parts
+}
+
+/// The part of a convex patch on the left of the line from `a` to `b`
+fn cut_left(patch: [V2], a: V2, b: V2) -> Vec<V2> {
+    let d = b.minus(a)
+    let out: Vec<V2> = []
+    for k in 0..patch.len() {
+        let p = patch[k]
+        let q = patch[(k + 1) % patch.len()]
+        let hp = d.cross(p.minus(a))
+        let hq = d.cross(q.minus(a))
+        if hp >= 0.0 { out.push(p) }
+        if hp > 0.0 && hq < 0.0 || hp < 0.0 && hq > 0.0 { out.push(p.plus(q.minus(p).times(hp / (hp - hq)))) }
+    }
+    out
+}
+
+fn convex_area(patch: [V2]) -> f64 {
+    let twice: f64 = 0.0
+    for k in 0..patch.len() { twice += patch[k].minus(patch[0]).cross(patch[(k + 1) % patch.len()].minus(patch[0])) }
+    twice.abs() / 2.0
+}
+
+/// A place where the surface of a solid passes through itself or folds back onto itself, or `None`
+///
+/// Surfaces that only touch do not count. It finds what a Boolean refuses with `Tangled`, and also
+/// surfaces that cross only along edges, as two boxes with parallel sides can
+pub fn Solid.self_crossing(s: Solid) -> Option<V3> {
+    let tree = s.tree(0.0)
+    let stack: Vec<u64> = []
+    let near: Vec<u64> = []
+    let facets = [facet_of(s.triangle(t)) for t in 0..s.triangle_count()]
+    if s.fold(facets, CREASE, NEEDLE) is .Some(h) { return .Some(s.corner(h).plus(s.corner(after(h))).times(0.5)) }
+    for t in 0..facets.len() {
+        near.clear()
+        tree.collect(Bounds.of(facets[t].at), mut stack, mut near)
+        for u in near {
+            if u <= t { continue }
+            if facets[t].pierced_at(facets[u]) is .Some(x) { return .Some(x) }
+            if facets[u].pierced_at(facets[t]) is .Some(x) { return .Some(x) }
+            if s.crossing_along_line(facets, t, u) is .Some(x) { return .Some(x) }
+        }
+    }
+    .None
+}

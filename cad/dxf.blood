@@ -319,9 +319,10 @@ fn DxfEntity.draw(e: DxfEntity, data: [u8], points: [DxfEntity], scale: f64) -> 
 /// Whether two heights of the file are the same, apart from rounding
 fn dxf_level(a: f64, b: f64, scale: f64) -> bool { (a - b).abs() * scale <= SPECK }
 
-/// Whether everything of a path is so close together that its ends could not be told apart
+/// Whether everything of a path is so close together that its ends could not be told apart. A thin arc may
+/// be long and still end where it starts
 fn dxf_is_dot(p: Path) -> bool {
-    for c in p.curves { if c.to_point().minus(p.first).len() > DXF_JOIN { return false } }
+    for c in p.curves { for k in 1..=4 { if c.at(k.to_f64() / 4.0).minus(p.first).len() > DXF_JOIN { return false } } }
     true
 }
 

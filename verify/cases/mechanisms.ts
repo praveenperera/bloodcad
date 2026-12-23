@@ -1,7 +1,7 @@
 import {
-  addChild, addMate, box, collectShapes, countNodes, createAssemblyNode, cut, cylinder, DEG2RAD, draw, drawingToSketchOnPlane, edgeFinder, faceFinder, findNode, fuse, gearGeometry, getBounds,
+  addChild, addMate, box, collectShapes, countNodes, createAssemblyNode, curvePointAt, cut, cylinder, DEG2RAD, draw, drawingToSketchOnPlane, edgeFinder, faceCenter, faceFinder, findNode, fuse, gearGeometry, getBounds,
   makeExternalGear, makeInternalGear, makePlanetaryGear, measureVolume, planetPlacements, RAD2DEG, removeChild, rotate, sketchExtrude, solveAssembly, translate, unwrap,
-  updateNode, validatePlanetary, walkAssembly, type AssemblyNode, type ExternalGearParams, type InternalGearParams, type MateConstraint, type PlanetaryGearParams, type PlanetPlacementParams,
+  updateNode, validatePlanetary, vertexFinder, vertexPosition, walkAssembly, type AssemblyNode, type ExternalGearParams, type InternalGearParams, type MateConstraint, type PlanetaryGearParams, type PlanetPlacementParams,
 } from "brepjs/quick";
 import { builds, refuses, refusesAlone, type Built, type Cases } from "../harness.ts";
 import { angle, count, distance, flag, point, text } from "../measure.ts";
@@ -175,6 +175,25 @@ export default {
     },
   })),
   "mated-edges": builds(() => ({ parts: { "spaced": mated({ type: "distance", entityA: bush(), entityB: straight(), distance: 3 }) } })),
+  "mated-picks": builds(() => {
+    const base = unwrap(cut(box(30, 20, 10, { centered: true }), cylinder(3, 20, { at: [5, 0, 0], centered: true }))), rod = cylinder(3, 12, { axis: [1, 0, 0] });
+    const tee = draw([0, 0]).lineTo([4, 0]).lineTo([4, 1]).lineTo([1, 1]).lineTo([1, 3]).lineTo([0, 3]).close();
+    const foot: any = sketchExtrude(drawingToSketchOnPlane(tee, "XY") as any, 2), find = faceFinder(), rims = edgeFinder().ofCurveType("CIRCLE");
+    const a = (shape: Record<string, any>) => ({ node: "a", ...shape }), b = (shape: Record<string, any>) => ({ node: "b", ...shape });
+    const up = a({ face: unwrap(find.inDirection("Z").atDistance(5).when((f) => faceCenter(f)[2] > 0).findUnique(base)) });
+    const hole = a({ face: unwrap(find.ofSurfaceType("CYLINDRE").findUnique(base)) });
+    const corner = b({ point: vertexPosition(unwrap(vertexFinder().nearestTo([9, 0, 9]).findUnique(foot))) });
+    const put = (entityA: any, entityB: any) => mated({ type: "coincident", entityA, entityB });
+    return {
+      parts: {
+        "foot-on-base": put(up, b({ face: unwrap(find.inDirection("Z").atDistance(0).findUnique(foot)) })),
+        "pin-in-hole": put(hole, b({ face: unwrap(find.ofSurfaceType("CYLINDRE").findUnique(rod)) })),
+        "pin-at-rim": put(a({ edge: unwrap(rims.when((e) => curvePointAt(e)[2] > 0).findUnique(base)) }), b({ edge: unwrap(rims.when((e) => curvePointAt(e)[0] > 6).findUnique(rod)) })),
+        "corner-on-edge": put(a({ edge: unwrap(edgeFinder().ofLength(30).when((e) => curvePointAt(e)[1] > 0 && curvePointAt(e)[2] > 0).findUnique(base)) }), corner),
+        "corner-on-base": put(up, corner),
+      },
+    };
+  }),
   "mated-points": builds(() => ({
     parts: Object.fromEntries(Object.entries(pairs).flatMap(([name, pair]) => {
       const [entityA, entityB] = pair();

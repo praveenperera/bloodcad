@@ -187,13 +187,14 @@ export async function loadCases(): Promise<Map<Area, Cases>> {
 
 export type Verdict = { name: string; problems: string[] };
 
-/** Compares every case under a folder that the Blood program wrote */
-export async function compareAll(folder: string, cases: Map<Area, Cases>): Promise<Verdict[]> {
+/** Compares every case under a folder that the Blood program wrote, or only those of the wanted areas */
+export async function compareAll(folder: string, cases: Map<Area, Cases>, wanted: (area: string) => boolean = () => true): Promise<Verdict[]> {
   const verdicts: Verdict[] = [];
-  for (const extra of existsSync(folder) ? readdirSync(folder).filter((name) => !cases.has(name as Area)) : []) {
+  for (const extra of existsSync(folder) ? readdirSync(folder).filter((name) => wanted(name) && !cases.has(name as Area)) : []) {
     verdicts.push({ name: extra, problems: ["the area is missing from brepjs"] });
   }
   for (const [area, theirs] of cases) {
+    if (!wanted(area)) continue;
     const file = `${folder}/${area}/cases.json`;
     if (!existsSync(file)) { verdicts.push({ name: area, problems: ["the area is missing from BloodCAD"] }); continue; }
     const mine = readOutcomes(file);

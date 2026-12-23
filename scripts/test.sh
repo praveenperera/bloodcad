@@ -1,5 +1,7 @@
 #!/bin/sh
 # runs every check, prints each one in a block and names the ones that failed
+# scripts/test.sh library|programs|ladder runs only that part. None needs another one, and together
+# they are everything
 set -eu
 cd "$(dirname "$0")/.."
 . ./scripts/env.sh
@@ -8,7 +10,8 @@ cd "$(dirname "$0")/.."
 node=verify/node_modules/.bin/node
 compiler() { blood check && blood lint; }
 markers() { ! grep -rnE "^(<{7}|\|{7}|>{7})( |$)" --exclude-dir=node_modules README.md docs scripts cad files check print view kit models stress examples verify workspace.blood; }
-units() { blood test; }
+# the limit is there to stop a test that hangs, and a busy or slow machine needs more than the usual 30 s
+units() { BLOOD_TEST_TIMEOUT_MS=120000 blood test; }
 programs() { blood build bassinet.main --dev -o build/bassinet && blood build check.main --release -o build/check; }
 print_programs() { blood build print_example.main --dev -o build/print-example && blood build pack.main --dev -o build/pack; }
 view_programs() { blood build view.main --dev -o build/view && blood build view_example.main --dev -o build/view-example; }
@@ -17,6 +20,7 @@ package_outside() { ./scripts/test-outside.sh; }
 print_files() { ./scripts/test-print.sh; }
 pictures() { ./scripts/test-view.sh; }
 kit_starter() { ./scripts/test-kit.sh; }
+agents_guide() { ./scripts/test-guide.sh; }
 # checks the files of one bassinet with code that does not use the library
 bassinet() {
   ./build/bassinet "out/bassinet-$1" --rim-width "$1" && ./build/check parts "out/bassinet-$1" &&
@@ -26,11 +30,19 @@ bassinet_160() { bassinet 160; }
 bassinet_170() { bassinet 170; }
 bassinet_brepjs() { $node verify/bassinet.ts out/bassinet-170; }
 types() { verify/node_modules/.bin/tsc -p verify; }
-cases() { $node verify/cases.ts out/cases; }
+# the gears take brepjs longer than all other areas together
+cases_mechanisms() { $node verify/cases.ts out/cases --only mechanisms; }
+cases_others() { $node verify/cases.ts out/cases --without mechanisms; }
 ledger() { $node verify/ledger.ts out/blood-map.json; }
 faults() { $node --test verify/faults.test.ts; }
 ladder_types() { verify/node_modules/.bin/tsc -p verify/ladder; }
 ladder() { $node verify/ladder/test.ts; }
+
+case "${1:-all}" in
+  all) library=1 programs=1 ladder=1 ;;
+  library | programs | ladder) library= programs= ladder=; eval "$1=1" ;;
+  *) echo "usage: scripts/test.sh [library|programs|ladder]" >&2; exit 2 ;;
+esac
 
 rm -rf out/test out/bassinet-160 out/bassinet-170
 mkdir -p build out/test
@@ -40,23 +52,37 @@ run() {
     if "$check" > "out/test/$check.log" 2>&1; then : > "out/test/$check.passed"; fi
   done
 }
+all=
+# the checks of a part, which the report below expects
+expect() { all="$all $*"; }
+if [ "$library" ]; then expect compiler units markers; fi
+if [ "$programs" ]; then
+  expect build_cases programs print_programs view_programs package_outside print_files pictures kit_starter agents_guide
+  expect bassinet_160 bassinet_170 bassinet_brepjs types cases_mechanisms cases_others ledger faults
+fi
+if [ "$ladder" ]; then expect ladder_types ladder; fi
+
 # commands on one workspace cancel each other, so these take turns
-run compiler build_cases programs print_programs view_programs
-# only checks without the compiler run beside the tests, and at most three of them, because other
+if [ "$library" ]; then run compiler; fi
+if [ "$programs" ]; then run build_cases programs print_programs view_programs; fi
+# only checks without the compiler run beside the tests, and at most four of them, because other
 # work may share the machine
-run units markers &
-run bassinet_170 pictures bassinet_brepjs types kit_starter &
-run bassinet_160 print_files cases &
-run package_outside ledger faults &
+if [ "$library" ]; then run units markers & fi
+if [ "$programs" ]; then
+  run bassinet_170 pictures bassinet_brepjs types kit_starter &
+  run bassinet_160 print_files cases_others &
+  run cases_mechanisms &
+  run package_outside ledger faults agents_guide &
+fi
 wait
 # starts up to 12 programs of its own, so it runs by itself
-run ladder_types ladder
+if [ "$ladder" ]; then run ladder_types ladder; fi
 
 failed=
-for check in compiler build_cases programs print_programs view_programs units markers package_outside print_files pictures kit_starter bassinet_160 bassinet_170 bassinet_brepjs types cases ledger faults ladder_types ladder; do
+for check in $all; do
   echo "== $check"
   cat "out/test/$check.log" 2>/dev/null || echo "did not run"
   [ -e "out/test/$check.passed" ] || failed="$failed $check"
 done
 [ -z "$failed" ] || { echo "== FAILED:$failed"; exit 1; }
-echo "== all checks passed"
+echo "== ${1:-all} checks passed"

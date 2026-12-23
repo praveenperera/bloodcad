@@ -62,9 +62,9 @@ fn FileMesh.new(solids: [Solid]) -> FileMesh fails { StlError } {
     }
     let facets: Vec<Facet> = []
     for at in places {
-        let normal = at[1].minus(at[0]).cross(at[2].minus(at[0])).unit()
-        if normal.len() == 0.0 { fail .FlatTriangle }
-        facets.push(Facet { at, normal, deep: SPECK.max(grain(at)) })
+        let f = facet_of(at, SPECK.max(grain(at)))
+        if f.normal.len() == 0.0 { fail .FlatTriangle }
+        facets.push(f)
     }
     if any_pierced(facets) { fail .FoldedTriangles }
     let normals = [f.normal for f in facets]
@@ -217,7 +217,7 @@ fn stl_binary(data: [u8], count: u64, scale: f64) -> Vec<[V3; 3]> fails { Import
 }
 
 /// The line that a text STL needs next
-@derive(Copy, Eq) enum StlPlace { Outside, Body, Loop, Corners(u64), LoopEnd }
+@derive(Copy, Eq) enum StlPlace { Outside, Body, Loop, Corners(u64), LoopEnd, FacetEnd }
 
 /// The first words of a line of a text STL, in small letters
 fn stl_keyword(word: [u8]) -> str {
@@ -247,10 +247,14 @@ fn stl_text(data: [u8], scale: f64) -> Vec<[V3; 3]> fails { ImportError } {
             .Loop => if word == "outer" { StlPlace.Corners(0) } else { fail .BadSyntax(line) }
             .Corners(k) => {
                 if word != "vertex" { fail .BadSyntax(line) }
-                p[k] = import_point(text, mut i, scale, line)?
+                let at_file = import_numbers(text, mut i, line)?
+                // as in a binary file, so that two ways to write one place meet
+                p[k] = v3(round32(at_file.x).to_f64(), round32(at_file.y).to_f64(), round32(at_file.z).to_f64()).times(scale)
+                if !p[k].in_reach() { fail .Shape(.OutOfReach) }
                 if k == 2 { StlPlace.LoopEnd } else { StlPlace.Corners(k + 1) }
             }
-            .LoopEnd => if word == "endloop" { StlPlace.LoopEnd } else if word == "endfacet" {
+            .LoopEnd => if word == "endloop" { StlPlace.FacetEnd } else { fail .BadSyntax(line) }
+            .FacetEnd => if word == "endfacet" {
                 if out.len() == IMPORT_TRIANGLES { fail .TooMany(IMPORT_TRIANGLES) }
                 out.push(p)
                 StlPlace.Body

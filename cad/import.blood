@@ -97,11 +97,16 @@ fn import_word(line: [u8], mut at: u64) -> [u8] from { line } {
 
 /// Reads three numbers from a line as a point in millimeters
 fn import_point(line: [u8], mut at: u64, scale: f64, number: u64) -> V3 fails { ImportError } {
-    let x = import_number(import_word(line, mut at), number)? * scale
-    let y = import_number(import_word(line, mut at), number)? * scale
-    let p = v3(x, y, import_number(import_word(line, mut at), number)? * scale)
+    let p = import_numbers(line, mut at, number)?.times(scale)
     if !p.in_reach() { fail .Shape(.OutOfReach) }
     p
+}
+
+/// Three numbers as they stand in the file, which may be far out in its own unit
+fn import_numbers(line: [u8], mut at: u64, number: u64) -> V3 fails { ImportError } {
+    let x = import_number(import_word(line, mut at), number)?
+    let y = import_number(import_word(line, mut at), number)?
+    v3(x, y, import_number(import_word(line, mut at), number)?)
 }
 
 /// The name in a file as text. Bytes that are not UTF-8 are replaced, as old tools write other encodings
@@ -227,13 +232,12 @@ fn Solid.part_of(s: Solid, triangles: [u64]) -> Solid {
 ///
 /// `surface` numbers the outside and the cavities, for each triangle. Where two of them lie on each other,
 /// the wall between them has no thickness. One surface may touch itself, as the gap there may be what
-/// has no thickness. Crossings less deep than a speck do not count. Far from the origin the steps of
-/// 32-bit coordinates are coarser and do not count either, unlike in `Solid.is_tangled`
+/// has no thickness. Crossings less deep than a speck do not count. Far out along an axis the steps
+/// of 32-bit coordinates are coarser that way and do not count either, unlike in `Solid.is_tangled`
 fn Solid.crosses_itself(s: Solid, surface: [u64]) -> bool {
     let b = s.bounds()
-    let far = b.low.x.abs().max(b.low.y.abs()).max(b.low.z.abs()).max(b.high.x.abs()).max(b.high.y.abs()).max(b.high.z.abs())
-    let deep = SPECK.max(far / 8_388_608.0)
-    let tree = s.tree(deep)
+    let blur = v3(b.low.x.abs().max(b.high.x.abs()), b.low.y.abs().max(b.high.y.abs()), b.low.z.abs().max(b.high.z.abs())).times(1.0 / 8_388_608.0)
+    let tree = s.tree(SPECK.max(blur.x).max(blur.y).max(blur.z))
     let stack: Vec<u64> = []
     let near: Vec<u64> = []
     for t in 0..s.triangle_count() {
@@ -243,57 +247,61 @@ fn Solid.crosses_itself(s: Solid, surface: [u64]) -> bool {
         for f in near {
             if f == t { continue }
             let q = [s.corner(3 * f), s.corner(3 * f + 1), s.corner(3 * f + 2)]
-            if runs_through(p, q, deep) || surface[f] != surface[t] && lies_on(p, q, deep) { return true }
+            if runs_through(p, q, blur) || surface[f] != surface[t] && lies_on(p, q, blur) { return true }
         }
         for h in (3 * t)..(3 * t + 3) {
             let g = s.pair[h]
             // the far corner of the neighbor lies on this triangle, facing the other way
             let n = p[1].minus(p[0]).cross(p[2].minus(p[0]))
             let tip = s.corner(before(g))
-            if n.dot(s.normal(g / 3)) < 0.0 && tip.minus(p[0]).dot(n).abs() <= deep * n.len() { return true }
+            if n.dot(s.normal(g / 3)) < 0.0 && tip.minus(p[0]).dot(n).abs() <= least_depth(blur, n) { return true }
         }
     }
     false
 }
 
-/// Whether two triangles in one plane face opposite ways and cover a common area, wider than `deep`
-fn lies_on(p: [V3; 3], q: [V3; 3], deep: f64) -> bool {
+/// The least depth along `n` that counts, times the length of `n`. `blur` is the rounding along each axis,
+/// and the three hardly ever add up in full
+fn least_depth(blur: V3, n: V3) -> f64 { (SPECK * n.len()).max(v3(blur.x * n.x, blur.y * n.y, blur.z * n.z).len()) }
+
+/// Whether two triangles in one plane face opposite ways and cover a common area
+fn lies_on(p: [V3; 3], q: [V3; 3], blur: V3) -> bool {
     let n = p[1].minus(p[0]).cross(p[2].minus(p[0]))
     let m = q[1].minus(q[0]).cross(q[2].minus(q[0]))
     if n.dot(m) >= 0.0 { return false }
-    for c in q { if c.minus(p[0]).dot(n).abs() > deep * n.len() { return false } }
-    reaches_inside(p, n, q, deep) && reaches_inside(q, m, p, deep)
+    for c in q { if c.minus(p[0]).dot(n).abs() > least_depth(blur, n) { return false } }
+    reaches_inside(p, n, q, blur) && reaches_inside(q, m, p, blur)
 }
 
 /// Whether some corner of `q` is on the inner side of each edge of `p`. Two flat triangles that both do
 /// so to each other overlap
-fn reaches_inside(p: [V3; 3], n: V3, q: [V3; 3], deep: f64) -> bool {
+fn reaches_inside(p: [V3; 3], n: V3, q: [V3; 3], blur: V3) -> bool {
     for e in 0..3 {
         let d = p[(e + 1) % 3].minus(p[e])
         let inward = n.cross(d)
         let most: f64 = 0.0
         for c in q { most = most.max(c.minus(p[e]).dot(inward)) }
-        if most <= deep * inward.len() { return false }
+        if most <= least_depth(blur, inward) { return false }
     }
     true
 }
 
-/// Whether an edge of `p` goes through the inside of `q`, deeper than `deep`
-fn runs_through(p: [V3; 3], q: [V3; 3], deep: f64) -> bool {
+/// Whether an edge of `p` goes through the inside of `q`
+fn runs_through(p: [V3; 3], q: [V3; 3], blur: V3) -> bool {
     let n = q[1].minus(q[0]).cross(q[2].minus(q[0]))
-    let size = n.len()
-    if size == 0.0 { return false }
+    if n.dot(n) == 0.0 { return false }
+    let deep = least_depth(blur, n)
     for k in 0..3 {
         let a = p[k]
         let b = p[(k + 1) % 3]
-        let da = a.minus(q[0]).dot(n) / size
-        let db = b.minus(q[0]).dot(n) / size
+        let da = a.minus(q[0]).dot(n)
+        let db = b.minus(q[0]).dot(n)
         if !(da > deep && db < -deep || da < -deep && db > deep) { continue }
         let x = a.plus(b.minus(a).times(da / (da - db)))
         let inside = true
         for e in 0..3 {
-            let d = q[(e + 1) % 3].minus(q[e])
-            if d.cross(x.minus(q[e])).dot(n) / (size * d.len()) <= deep { inside = false }
+            let inward = n.cross(q[(e + 1) % 3].minus(q[e]))
+            if x.minus(q[e]).dot(inward) <= least_depth(blur, inward) { inside = false }
         }
         if inside { return true }
     }

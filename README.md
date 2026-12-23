@@ -14,6 +14,9 @@ unless you ask for something else. There are no exact curved solids and no STEP
 files. The roadmap focuses on the [brepjs](https://github.com/andymai/brepjs)
 features needed to design, check and export printable parts.
 
+**Agents start with [docs/agents.md](docs/agents.md).** It goes from an empty machine to a
+checked file for OrcaSlicer, and says what to open for each task.
+
 This wall bracket has a rounded inside corner, two countersunk screw holes and
 a chamfer. It is in `examples/bracket/`:
 
@@ -66,6 +69,9 @@ build/mybox export width=80 --out out/mybox
 
 No file is written unless every part is closed, lies on the bed, overlaps no other part and has the clearance
 that the model asks for. See [docs/models.md](docs/models.md).
+
+How tight parts sit depends on the printer. Models ask for a kind of fit, such as sliding, and a profile of your
+printer turns it into millimeters. [docs/printers.md](docs/printers.md) says how to measure yours with one small print.
 
 ## Look
 
@@ -125,19 +131,23 @@ To read 3MF or SVG files, add `bloodcad/files` in the same way and run
 | `print/` | Writes named parts as 3MF files |
 | `kit/` | Dimensions, parts and checks of a model behind one command |
 | `models/starter/` | A box with a lid, to copy for a new model |
+| `models/calibration/` | A plate that measures the fits and allowances of a printer |
 | `stress/` | Tries the Booleans and drawings on random hard shapes, and gears of many sizes |
 | `view/` | Draws pictures of parts |
 | `examples/bracket/` | The part above |
 | `examples/bassinet/` | A doll bassinet on two leg frames, with checked fits |
 | `examples/label/` | A raised and an engraved sign that a 0.4 mm nozzle can draw |
 | `fonts/inter/` | A small font for the example and the tests, under its own license |
+| `docs/agents.md` | Guide for agents: set up, first part, way of working, refusals |
 | `docs/models.md` | How to make a model |
+| `docs/printers.md` | Fits, allowances and how to measure a printer |
 | `docs/printing.md` | The printable files |
 | `docs/design.md` | How the library is built, for contributors |
 | `docs/drawings.md` | Curves, drawings and what to make of them, with an example |
-| `docs/mechanisms.md` | Assemblies, mates and gears, with an example |
+| `docs/mechanisms.md` | Assemblies, mates, gears and motion, with an example |
 | `docs/text.md` | Labels: sizes, fonts and what is refused |
 | `docs/kernel.md` | How far to trust the kernel: evidence, limits and speed |
+| `docs/inspect.md` | How to select, measure, check, repair and color a part |
 | `docs/orcaslicer.md` | What stays when you change a part you already set up in OrcaSlicer |
 | `docs/parity.md` | What works compared with brepjs, and how to add a check |
 | `docs/pictures.md` | How to draw a part and read the picture |
@@ -158,11 +168,17 @@ To read 3MF or SVG files, add `bloodcad/files` in the same way and run
 - Move, turn, mirror, scale and stretch
 - Faces that keep their number and exact surface through all of the above
 - Chamfer or round one straight edge at a time
-- Volume, area, bounds, bed contact, overhangs, and the gap or overlap between
-  two parts
+- Faces, edges and corners, found by direction, place, size, kind and neighbors
+- Volume, area, bounds, inertia, and the gap, contact or overlap between parts
+- Checks before a print: bed, first layer, overhangs, thin walls, narrow gaps and
+  separate bodies
+- Repair of imported meshes, with a report of every change
+- Colors and tags on faces, kept through moves and Booleans
 - Assemblies of named parts, mates that place them, and a check that they keep
   their clearance
 - Spur, helical, herringbone, ring and planetary gears with backlash
+- A check that moving parts stay clear of each other in every position, not only in
+  some of them
 - STL files, checked the way a slicer reads them before they are written, and OBJ files
 - Reading STL, OBJ and 3MF files as solids, with units, names, colors and places
 - Reading outlines from DXF and SVG files, to extrude or cut. Curves stay curves.
@@ -170,9 +186,9 @@ To read 3MF or SVG files, add `bloodcad/files` in the same way and run
 
 ## Checks
 
-`scripts/test.sh` runs every check in one to two minutes. It needs Node.js and npm
-for the comparison with brepjs, which is only a test tool. On a new Ubuntu 24.04
-or 26.04, `sudo scripts/setup-ubuntu.sh` and then `scripts/setup-blood.sh`
+`scripts/test.sh` runs every check in about two minutes. `scripts/test.sh library`,
+`programs` or `ladder` runs only that part. It needs Node.js and npm for the
+comparison with brepjs, which is only a test tool. On a new Ubuntu 24.04 or 26.04, `sudo scripts/setup-ubuntu.sh` and then `scripts/setup-blood.sh`
 install what the checks need.
 
 Small models are built in BloodCAD and in brepjs, and their meshes are

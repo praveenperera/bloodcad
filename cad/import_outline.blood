@@ -35,6 +35,8 @@ pub fn ChainPen.curve_count(p: ChainPen) -> u64 { p.chain.curves.len() }
 /// Adds a placed curve that starts at the last point
 fn ChainPen.add(mut p: ChainPen, c: Curve) fails { ImportError } {
     if !c.to_point().in_reach() { fail .Shape(.OutOfReach) }
+    // here and not at the end of the chain, since one short line of a file may stand for many curves
+    if p.chain.curves.len() == IMPORT_CURVES { fail .TooMany(IMPORT_CURVES) }
     p.chain.curves.push(c)
     p.chain.last = c.to_point()
 }
