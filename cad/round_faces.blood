@@ -68,11 +68,12 @@ fn EdgeWork.simple_round(w: EdgeWork, c: EdgeChain, cuts: [EdgeCut]) -> Option<S
     let one = s.surface_at(c.sides[0])
     let other = s.surface_at(s.pair[c.sides[0]])
     for h in c.sides { if !s.surface_at(h).is_flush_with(one) || !s.surface_at(s.pair[h]).is_flush_with(other) { return .None } }
-    let made = match (one.grown(-c.turns * r), other.grown(-c.turns * r)) {
+    let by = -c.turns * r
+    let made = match (one, other) {
         (.Flat { .. }, .Flat { .. }) =>
             Surface.Cylinder { axis: Axis { through: cuts[0].place(cuts[0].center), direction: Direction { v: s.along(c.sides[0]) } }, radius: r, hollow: true }
-        (.Flat { through, outward }, .Cylinder { axis, radius, .. }) => ring_round(through, outward, axis, radius, r)?
-        (.Cylinder { axis, radius, .. }, .Flat { through, outward }) => ring_round(through, outward, axis, radius, r)?
+        (.Flat { through, outward }, .Cylinder { axis, radius, hollow }) => ring_round(through.plus(outward.v.times(by)), outward, axis, if hollow { radius - by } else { radius + by }, r)?
+        (.Cylinder { axis, radius, hollow }, .Flat { through, outward }) => ring_round(through.plus(outward.v.times(by)), outward, axis, if hollow { radius - by } else { radius + by }, r)?
         _ => return .None
     }
     // the ball has to run where the surface says

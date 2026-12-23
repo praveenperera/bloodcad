@@ -134,7 +134,7 @@ fn Solid.trail(s: Solid, at: V3, first: Option<TrailSpot>, normal: V3, length: f
         spot = .None
         match now {
             .Side(h) => {
-                if barred[h] || !s.runs_on(h) { break }
+                if barred[h] || !s.is_smooth(h) { break }
                 let g = s.pair[h]
                 let tip = before(g)
                 let d = plane_height(s.corner(tip), at, normal, slack)
@@ -148,7 +148,7 @@ fn Solid.trail(s: Solid, at: V3, first: Option<TrailSpot>, normal: V3, length: f
                 let edge = false
                 let best = 0.0
                 for k in s.fan(h) {
-                    if barred[k] || !s.runs_on(k) { edge = true }
+                    if barred[k] || !s.is_smooth(k) { edge = true }
                     let b = plane_height(s.corner(after(k)), at, normal, slack)
                     let c = plane_height(s.corner(before(k)), at, normal, slack)
                     if b == 0.0 {

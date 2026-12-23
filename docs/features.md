@@ -208,6 +208,10 @@ rounded edges and a 2 mm wall has its inside exactly in place, and the wall is 1
 middle of its facets. A pointed cone that grows gets a ball around its tip, and one that shrinks
 keeps a sharp tip.
 
+What is left of a thin part after `offset` or `shell` stays, down to about the tolerance: a loose part or
+a closed gap that is thinner than 0.012 mm at the default, and 0.04 mm beside coarse facets, goes away
+when something thicker is left. A part or gap that was as thin before always stays.
+
 Behind a round in an inner corner the facets grow with the radius. A 1.2 mm wall behind a 2 mm round
 has its inside at 3.2 mm, so its facets stray 1.6 times as far, up to 0.016 mm.
 

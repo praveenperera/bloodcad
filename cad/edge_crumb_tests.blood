@@ -65,3 +65,26 @@ test "small parts and hollows that were there before stay" {
     let alone = fillet(box(10.0, 10.0, 10.0)?, box(10.0, 10.0, 10.0)?.edges_at([v3(0.0, 0.0, 5.0)])?, 1.0, Tolerance.new(0.1, 8.0)?)?
     assert rounded.shell_count() == 2 && near(rounded.volume() - alone.volume(), small * small * small, 1e-9)
 }
+
+test "thin parts that are left of thicker ones stay" {
+    let coarse = Tolerance.new(0.1, 8.0)?
+    let plates = union(box(10.0, 10.0, 10.0)?, box(10.0, 10.0, 2.4, .Corner(v3(20.0, 0.0, 0.0)))?)?
+    let made = offset(plates, -1.0, coarse)?
+    assert made.shell_count() == 2 && near(made.volume(), 512.0 + 64.0 * 0.4, 1e-6)
+    // the coarse rod beside it says nothing about the plate
+    let mixed = union(cylinder(10.0, 20.0, .{ tolerance: Tolerance.new(0.1, 20.0)? })?, box(10.0, 10.0, 2.2, .Corner(v3(20.0, 0.0, 0.0)))?)?
+    let less = offset(mixed, -1.0)?
+    assert less.shell_count() == 2 && less.is_sound()
+}
+
+test "a round smaller than the tolerance leaves whole parts alone" {
+    let coarse = Tolerance.new(0.1, 8.0)?
+    let one = box(10.0, 10.0, 10.0)?
+    let two = union(one, box(10.0, 10.0, 10.0, .Corner(v3(20.0, 0.0, 0.0)))?)?
+    let gone = one.volume() - fillet(one, every_edge(one)?, 0.3, coarse)?.volume()
+    let made = fillet(two, every_edge(two)?, 0.3, coarse)?
+    assert gone > 1.0 && made.shell_count() == 2 && near(two.volume() - made.volume(), 2.0 * gone, 1e-6)
+    let holed = cut(one, box(2.0, 2.0, 2.0, .Center(v3(5.0, 5.0, 5.0)))?)?
+    let around = fillet(holed, holed.edges_at([v3(0.0, 0.0, 5.0)])?, 0.3, coarse)?
+    assert around.shell_count() == 2 && near(holed.volume() - around.volume(), 0.09 * (1.0 - std.f64.PI / 4.0) * 10.0, 0.01)
+}

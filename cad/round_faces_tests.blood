@@ -100,3 +100,20 @@ test "a cone that is cut through its tip and a pointed pit grow a ball there too
     let gone = pi * (19.0 + 1.0 / lean) / 3.0 * (foot * foot + foot * neck + neck * neck) + pi * cap * cap * (3.0 - cap) / 3.0
     assert sound(pit) && pit.shell_count() == 1 && near(pit.volume(), 28.0 * 28.0 * 28.0 - gone, 5.0)
 }
+
+test "a rod that ends in half a ball knows it, also inside of a wall" {
+    let rod = cylinder(5.0, 20.0)?
+    let made = fillet(rod, rod.edges_at([v3(5.0, 0.0, 20.0)])?, 5.0)?
+    let ball = Surface.Sphere { center: v3(0.0, 0.0, 15.0), radius: 5.0, hollow: false }
+    assert triangles_on_surface(made, ball) > 500
+    let inside = offset(made, -1.0)?
+    assert triangles_on_surface(inside, .Sphere { center: v3(0.0, 0.0, 15.0), radius: 4.0, hollow: false }) > 500
+}
+
+test "a layer carries only the round faces that it stands on" {
+    let plate = box(24.0, 24.0, 3.0)?
+    for i in 0..3 { for j in 0..3 { plate = cut(plate, cylinder(2.0, 5.0, .{ at: v3(4.0 + 8.0 * i.to_f64(), 4.0 + 8.0 * j.to_f64(), -1.0) })?)? } }
+    let made = offset(plate, -0.2)?
+    // copies of all faces for each part of the layer would make it many hundreds
+    assert made.is_sound() && made.face_count() < 6 * plate.face_count()
+}

@@ -139,30 +139,34 @@ fn Layer.checked(s: Solid, move kept: Vec<bool>, side: f64, depth: f64, toleranc
 /// How far a corner of the result may be off, measured from the facets of the solid
 ///
 /// The layer follows the true surface of a round face, which stands out over its facets
-fn Layer.slack(l: Layer) -> f64 {
+fn Layer.slack(l: Layer) -> f64 { 2.0 * l.tolerance.chord + l.sag_near(l.solid.bounds()) + 1e-3 }
+
+/// How far the true faces under the layer stand out over their facets, for the facets that reach into a box
+fn Layer.sag_near(l: Layer, box: Bounds) -> f64 {
     let s = l.solid
     let sag: f64 = 0.0
     for t in 0..s.triangle_count() {
-        if !l.kept[t] { continue }
+        if !l.kept[t] || Bounds.of([s.corner(3 * t), s.corner(3 * t + 1), s.corner(3 * t + 2)]).gap2(box) > 0.0 { continue }
         if s.surface_at(3 * t).height_over(l.middle(t)) is .Some(over) { sag = sag.max(over.abs()) }
     }
-    2.0 * l.tolerance.chord + sag + 1e-3
+    sag
 }
 
 /// The result without hair-thin crumbs, which two pieces of the layer left between them or at its far side
 ///
-/// A crumb is thinner than the tolerance everywhere, and no part or hollow of the solid was that thin there. As
-/// a loose part or a bubble in a wall it cannot be printed. Where nothing thicker is left, the result stays as
-/// it is
+/// A crumb is thinner everywhere than the tolerance and the facets beside it explain, and no part or hollow of
+/// the solid was that thin there. As a loose part or a bubble in a wall it cannot be printed. Where nothing
+/// thicker is left, the result stays as it is
 fn Layer.without_crumbs(l: Layer, made: Solid) -> Solid {
     let (shell, count) = made.shells()
     if count <= 1 { return made.clone() }
-    let slack = l.slack()
-    // the parts and hollows that were as thin before
-    let thin: Vec<Bounds> = [part.bounds().grown(l.depth + slack) for part in l.solid.shell_parts() if part.is_thin(slack)]
+    let reach = l.depth + l.slack()
+    let before = l.solid.shell_parts()
     let keep: Vec<bool> = [{
         let own = part.bounds()
-        !part.is_thin(slack) || thin.any { b => b.holds(own) }
+        // half of what may be missing on both sides, as a crumb lies between two faces
+        let most = 0.5 * l.tolerance.chord + l.sag_near(own.grown(reach)) + 1e-3
+        !part.is_thin(most) || before.any { b => b.bounds().grown(reach).holds(own) && b.is_thin(most) }
     } for part in made.shell_parts()]
     if !keep.contains(false) || !keep.contains(true) { return made.clone() }
     let mask = [keep[n] for n in shell]

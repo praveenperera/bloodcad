@@ -340,9 +340,14 @@ fn Layer.plain_slab(l: Layer, p: LayerPlan, patch: [u64]) -> Solid fails { Featu
     let parted: Map<u64, u64> = Map.new()
     let rounds: Vec<Surface> = []
     let of: Vec<u64> = []
-    for surface in s.faces.surfaces {
-        let moved = surface.grown(l.side * l.depth)
+    // where each round face of the solid stands in `rounds`, counted from 1
+    let round_of: Map<u64, u64> = Map.new()
+    for t in patch {
+        let index = s.faces.of[t].index
+        if !s.faces.surfaces[index].is_round() || round_of.contains(index) { continue }
+        let moved = s.faces.surfaces[index].grown(l.side * l.depth)
         rounds.push(if l.side > 0.0 { moved } else { moved.flipped() })
+        round_of.insert(index, rounds.len())
     }
     for tip in tips {
         if tip.whole { rounds.push(.Sphere { center: s.corner(tip.fan[0]), radius: l.depth, hollow: false }) }
@@ -350,7 +355,7 @@ fn Layer.plain_slab(l: Layer, p: LayerPlan, patch: [u64]) -> Solid fails { Featu
         while of.len() < soup.corners.len() / 3 { of.push(if tip.whole { rounds.len() } else { 0 }) }
     }
     for t in patch {
-        let own = if s.faces.surfaces[s.faces.of[t].index].is_round() { s.faces.of[t].index + 1 } else { 0 }
+        let own = round_of.lookup(s.faces.of[t].index) ?? 0
         let near: Vec<u64> = []
         let far: Vec<u64> = []
         for h in (3 * t)..(3 * t + 3) {
