@@ -111,6 +111,15 @@ fn texture_fault(why: str, what: str) -> FlatVerdict {
     FlatVerdict { faults: if why == "BadDepth" { [] } else { ["$what fails with $why"] }, refused: [why.clone()], samples: 0, solids: 0 }
 }
 
+/// How much a texture that runs out moves towards the surface, and through it, close to its edge
+fn texture_lift(t: cad.Texture, up: bool, fade: f64, near: f64) -> f64 {
+    if !(fade > 0.0) { return 0.0 }
+    let run = (4.0 * t.margin).min(fade).max(t.cell.x).max(t.cell.y)
+    // past the surface there is nothing left of it, which the slack of the integral allows for
+    let lift = 2.0 * t.margin * (1.0 - near / run).max(0.0)
+    if up { -lift } else { lift }
+}
+
 /// A patch or a band on a wall
 fn texture_on_wall(host: SkinHost, around: bool, seed: u64) -> FlatVerdict {
     let d = Dice.new(seed)
@@ -147,7 +156,7 @@ fn texture_on_wall(host: SkinHost, around: bool, seed: u64) -> FlatVerdict {
             let near = (y.min(1.0 - y) * tall).min(if around { std.f64.INFINITY } else { x.min(1.0 - x) * wide })
             let share = if fade > 0.0 { (near / fade).min(1.0) } else { 1.0 }
             let value = waves.at(if around { copies.to_f64() * x } else { x }, y)
-            let height = texture_height(t, relief, up, if up { value * share } else { 1.0 - (1.0 - value) * share })
+            let height = texture_height(t, relief, up, if up { value * share } else { 1.0 - (1.0 - value) * share }) + texture_lift(t, up, fade, near)
             sum += task.over(turned.vector(cad.v2((x - 0.5) * wide, (y - 0.5) * tall)), height, around)
         }
     }
@@ -159,7 +168,7 @@ fn texture_on_wall(host: SkinHost, around: bool, seed: u64) -> FlatVerdict {
             let near = (y.min(1.0 - y) * tall).min(if around { std.f64.INFINITY } else { x.min(1.0 - x) * wide })
             let share = if fade > 0.0 { (near / fade).min(1.0) } else { 1.0 }
             let value = waves.at(if around { copies.to_f64() * x } else { x }, y)
-            texture_height(t, relief, up, if up { value * share } else { 1.0 - (1.0 - value) * share })
+            texture_height(t, relief, up, if up { value * share } else { 1.0 - (1.0 - value) * share }) + texture_lift(t, up, fade, near)
         }
     }
     v

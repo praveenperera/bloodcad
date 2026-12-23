@@ -51,7 +51,7 @@ test "a texture on a free surface takes what an integral says" {
     let size = on.size()
     let t = part.engraved_free_texture(around_bumps(1, 3)?, on, .{ span: .Around(4), height: size.y, relief: 0.8, cell: 0.8, low: .Open, high: .Open })?
     assert sound(t.solid) && t.solid.shell_count() == 1 && t.solid.euler() == part.euler()
-    let gone = on.space_between(size, { x, y => around_bump(4.0 * x, 3.0 * y) * (0.8 - t.margin) - 0.8 }, { x, y => 0.0 })
+    let gone = on.space_between(size, { x, y => around_bump(4.0 * x, 3.0 * y) * (0.8 - t.margin) - 0.8 }, { _, _ => 0.0 })
     assert near(part.volume() - t.solid.volume(), gone, 0.006 * size.x * size.y)
 }
 
@@ -65,7 +65,7 @@ test "a texture on the back of a wall is not mirrored" {
     let t = part.raised_free_texture(ramp, on, .{ span: .Width(size.x), height: size.y, relief: 0.8, cell: 0.6 })?
     assert sound(t.solid)
     // the rows run the other way there, and the rows of the map count from above
-    let more = on.space_between(size, { x, y => -(3.0 + t.margin + (1.0 - x) * (1.0 - y) * (0.8 - t.margin)) }, { x, y => -3.0 })
+    let more = on.space_between(size, { x, y => -(3.0 + t.margin + (1.0 - x) * (1.0 - y) * (0.8 - t.margin)) }, { _, _ => -3.0 })
     assert near(t.solid.volume() - part.volume(), more, 0.006 * size.x * size.y)
     // the volume alone does not see the side, so look at two corners of the map
     let query = DistanceQuery.new(t.solid)
@@ -124,7 +124,7 @@ test "a texture covers a ring of rings without a seam" {
     let on = ring.whole_skin()?
     let t = part.engraved_free_texture(around_bumps(1, 1)?, on, .{ span: .Around(8), height: on.size().y, relief: 0.6, cell: 0.9 })?
     assert sound(t.solid) && t.solid.shell_count() == 1 && t.solid.euler() == 0
-    let gone = on.space_between(on.size(), { x, y => around_bump(8.0 * x, y) * (0.6 - t.margin) - 0.6 }, { x, y => 0.0 })
+    let gone = on.space_between(on.size(), { x, y => around_bump(8.0 * x, y) * (0.6 - t.margin) - 0.6 }, { _, _ => 0.0 })
     assert near(part.volume() - t.solid.volume(), gone, 0.01 * on.size().x * on.size().y)
 }
 
@@ -135,7 +135,7 @@ test "a texture runs along a bent pipe" {
     let on = pipe.whole_skin()?
     let t = part.engraved_free_texture(around_bumps(1, 2)?, on, .{ span: .Around(4), height: on.size().y, relief: 0.6, cell: 0.6, low: .Open, high: .Open })?
     assert sound(t.solid) && t.solid.euler() == part.euler()
-    let gone = on.space_between(on.size(), { x, y => around_bump(4.0 * x, 2.0 * y) * (0.6 - t.margin) - 0.6 }, { x, y => 0.0 })
+    let gone = on.space_between(on.size(), { x, y => around_bump(4.0 * x, 2.0 * y) * (0.6 - t.margin) - 0.6 }, { _, _ => 0.0 })
     assert near(part.volume() - t.solid.volume(), gone, 0.01 * on.size().x * on.size().y)
     // lengths are true through the place, which is on the side of the bend. Its inside is 5 mm from the center and its outside 15
     assert t.scale is .Free { least, largest, skew } && largest.y / least.y > 2.5 && largest.y / least.y < 3.1 && near(largest.x, 1.0, 0.01) && skew < 3.0
@@ -156,7 +156,7 @@ test "a texture goes around the wall of a loft" {
     let on = wall.whole_skin()?
     let t = part.engraved_free_texture(around_bumps(1, 1)?, on, .{ span: .Around(6), height: 20.0, relief: 0.6, cell: 0.7 })?
     assert sound(t.solid) && t.solid.shell_count() == 1
-    let gone = on.space_between(v2(on.size().x, 20.0), { x, y => around_bump(6.0 * x, y) * (0.6 - t.margin) - 0.6 }, { x, y => 0.0 })
+    let gone = on.space_between(v2(on.size().x, 20.0), { x, y => around_bump(6.0 * x, y) * (0.6 - t.margin) - 0.6 }, { _, _ => 0.0 })
     assert near(part.volume() - t.solid.volume(), gone, 0.01 * on.size().x * 20.0)
 }
 

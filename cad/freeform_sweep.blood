@@ -11,8 +11,8 @@ const SWEEP_HOLD: f64 = 0.002
 /// The path has to be smooth, so give its corners a round with `Wire.bent`. A closed path makes a ring, and then the
 /// outline has to arrive as it left. A bend that is too tight shows when the surface becomes a solid
 pub fn FreeSurface.sweep(outline: Loop, path: Wire, options: SweepOptions = .{}) -> FreeSurface fails { FeatureError, FreeformError } {
-    let stops: Vec<SweepStop> = []
-    for at in [0.0f64, 1.0] { stops.push(SweepStop { profile: core(try Profile.new(outline.clone()))?, at }) }
+    let section = core(try Profile.new(outline.clone()))?
+    let stops = [SweepStop { profile: section.clone(), at: 0.0 }, SweepStop { profile: section, at: 1.0 }]
     FreeSurface.swept(stops, path, options)?
 }
 

@@ -64,8 +64,9 @@ pub fn HeightMap.rows(m: HeightMap) -> u64 { m.rows }
     pub relief: f64 = 0.6
     /// The resolution: no cell is wider or taller than this at the place. Finer parts of the map are averaged
     pub cell: f64 = 0.4
-    /// Over this length from its edges the texture runs out to the surface, without a step. Not at an open end. Without a
-    /// fade it ends in a wall, at least as high as `Texture.margin`
+    /// Over this length from its edges the texture runs out to the surface, without a step. For that it leaves out up to
+    /// twice `Texture.margin` of its height in the outermost cells. It does not run out at an open end. Without a fade it
+    /// ends in a wall, at least as high as the margin
     pub fade: f64 = 0.0
     /// The end that "up" points away from
     pub low: TextureEnd = .Inside
@@ -234,16 +235,15 @@ fn TextureLayout.tool_for(l: TextureLayout, map: HeightMap, sag: f64, o: Texture
 /// Also tells which corners moved for it
 fn TextureLayout.come_out(l: TextureLayout, net: TextureNet, margin: f64, up: bool, o: TextureOptions) -> (TextureNet, Vec<bool>) {
     let (out, moved) = (net.clone(), Vec.filled(net.heights.len(), false))
-    // it rises by twice the margin, over a length that keeps this flatter than 1 : 2
+    // over this length the way from the margin below the surface to the margin above it is flatter than 1 : 2
     let run = (4.0 * margin).min(o.fade).max(l.cell().x).max(l.cell().y)
     for j in 0..(l.cells.up + 1) {
         for i in 0..net.columns() {
             let share = l.edge_gap(net, i, j, o) / run
             if share >= 1.0 { continue }
-            let slope = margin * (1.0 - 2.0 * share)
-            let at = net.point(i, j)
-            out.heights[at] = if up { net.heights[at].min(-slope) } else { net.heights[at].max(slope) }
-            moved[at] = out.heights[at] != net.heights[at]
+            let (at, lift) = (net.point(i, j), 2.0 * margin * (1.0 - share))
+            out.heights[at] = net.heights[at] + if up { -lift } else { lift }
+            moved[at] = true
         }
     }
     (out, moved)
