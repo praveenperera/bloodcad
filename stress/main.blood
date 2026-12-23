@@ -124,7 +124,7 @@ fails { cad.FeatureError, std.sys.IoError, std.Malformed, std.Overflow, cad.Font
         return usage()
     }
     if args.len() == 5 && args[0] == "hollows" {
-        let way: HollowWay = if args[1] == "exact" { .Exact } else { .Any }
+        let .Some(way) = hollow_way(args[1]) else { return usage() }
         if !HOLLOW_FAMILIES.any({ f => f == args[2] }) { return usage() }
         let first = std.num.parse_u64(args[3])?
         for seed in first..(first + std.num.parse_u64(args[4])?) { std.sys.Stdio.write_out("${hollow_line(args[2], seed, way)?}\n")? }

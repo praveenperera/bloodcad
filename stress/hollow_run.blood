@@ -8,6 +8,10 @@ namespace stress
     Exact
 }
 
+fn hollow_way(name: str) -> Option<HollowWay> {
+    match name { "any" => .Some(.Any), "exact" => .Some(.Exact), _ => .None }
+}
+
 /// What came of the wall
 enum HollowOutcome {
     Refused(str)
