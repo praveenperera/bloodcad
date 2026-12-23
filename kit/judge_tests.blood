@@ -78,6 +78,11 @@ test "each fault of a single part is found with its measured value" {
         let mushroom = cad.union(block(10.0, 10.0, 10.0, cad.v3(0.0, 0.0, 5.0))?, block(20.0, 20.0, 5.0, cad.v3(0.0, 0.0, 11.0))?)?
         let over = fault(mushroom, .{})?
         assert is_fault(over, .Overhang, .Warned, 300.0) && over.text.contains("Those faces lie inside 20 x 20 x 0 mm around (0, 0, 8.5)")
+        // ledges of 10 x 2 and 10 x 4 mm on two sides of a block
+        let wings = cad.union(block(10.0, 10.0, 10.0, cad.v3(0.0, 0.0, 5.0))?, block(16.0, 10.0, 5.0, cad.v3(1.0, 0.0, 11.0))?)?
+        let two = fault(wings, .{})?
+        assert is_fault(two, .Overhang, .Warned, 60.0)
+        assert two.text.contains("Those faces are in 2 places. The largest has 40 mm2 and lies inside 4 x 10 x 0 mm around (7, 0, 8.5)")
         // 0.04 mm on each side is a speck that no slicer supports
         let ledge = cad.union(block(10.0, 10.0, 10.0, cad.v3(0.0, 0.0, 5.0))?, block(10.04, 10.04, 5.0, cad.v3(0.0, 0.0, 11.0))?)?
         let speck = Design.new(Printer.unmeasured())
