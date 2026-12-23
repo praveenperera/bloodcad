@@ -101,7 +101,15 @@ test "an arm that is not on its wall or has something in its way is found" {
     assert joint_verdict(tray.join_first(box(92.0, 3.5, 2.0, .Corner(v3(0.0, -72.0, 0.0)))?)?)? == "blocked at 0.00"
     assert joint_verdict(tray.join_first(box(2.0, 1.0, 5.0, .Corner(v3(52.0, -69.7, 0.0)))?)?)? == "blocked at 0.00"
     let front = union(box(4.0, 4.0, 1.0, .Corner(v3(20.0, -72.5, 0.0)))?, box(40.0, 1.0, 1.0, .Corner(v3(20.0, -72.5, 0.0)))?)?
-    assert joint_verdict(tray.join_first(front)?)? == "blocked at 0.00"
+    assert joint_verdict(tray.join_first(front)?)?.starts_with("blocked at 0.0")
+    // a stop that only the tab passes: 0.4 mm away at rest and clear of the arm that is pulled out, but not on its way
+    let stop = union(box(4.35, 0.8, 5.0, .Corner(v3(69.65, -79.15, 0.0)))?, box(1.0, 10.65, 5.0, .Corner(v3(73.0, -79.15, 0.0)))?)?
+    assert joint_verdict(tray.join_first(stop)?)?.starts_with("blocked at 0.0")
+    // a second latch that is too close, and one that has its own room
+    assert joint_verdict(tray.with_latch(latch, joint_shift(50.0, -69.0, 0.0))?)? == "blocked at 0.00"
+    let short = snap_latch(SnapLatchSpec { length: 22.0, ..LATCH_TESTED })?
+    let two = corner.with_latch(short, joint_shift(5.0, -69.0, 0.0))?.with_latch(short, joint_shift(48.0, -69.0, 0.0))?
+    assert joint_verdict(two)? == "ok"
     // the same flange with a slot around the arm
     let slotted = cut(box(92.0, 14.0, 2.0, .Corner(v3(0.0, -82.0, 0.0)))?, box(48.0, 12.0, 4.0, .Corner(v3(26.0, -81.0, -1.0)))?)?
     assert joint_verdict(tray.join_first(union(slotted, box(92.0, 1.0, 2.0, .Corner(v3(0.0, -82.0, 0.0)))?)?)?)? == "ok"

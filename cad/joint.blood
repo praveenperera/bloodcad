@@ -31,7 +31,8 @@ namespace cad
     Unlatched { value: f64 }
     /// The foot of a latch is beside the wall and not on it, or the arm is no longer one body with the half that stays
     ArmLoose
-    /// The arm of a latch cannot bend. Your own part is `gap` mm from it at rest or pulled out, which is 0 if they are one
+    /// The arm of a latch cannot bend. Your own part or another latch is `gap` mm from it at rest or on its way out, which is 0 if
+    /// they are one
     ArmBlocked { gap: f64 }
 }
 
