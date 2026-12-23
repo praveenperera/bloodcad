@@ -2,7 +2,7 @@ namespace stress
 
 /// Seeds that once gave a wrong volume, an open mesh, an endless loop, folded or crossing faces, a wrong
 /// face number, or no result at all
-const FIXED: [(Family, u64); 48] = [
+const FIXED: [(Family, u64); 49] = [
     // ran out of memory
     (.Echo, 12295), (.Echo, 10929),
     (.TurnedGrid, 10610), (.TurnedGrid, 11103), (.NearlyFlush, 12353), (.TurnedGrid, 52), (.TurnedGrid, 68), (.TurnedGrid, 197), (.TurnedGrid, 524),
@@ -26,6 +26,8 @@ const FIXED: [(Family, u64); 48] = [
     (.NearlyFlush, 3045861), (.Echo, 100033), (.Echo, 105093),
     // slivers of 0.00005 mm between two copies, turned by cleaning
     (.Echo, 3092397),
+    // a face against a corner in which blocks meet from all sides
+    (.TurnedGrid, 4072454),
 ]
 
 test "seeds that went wrong before stay right" {

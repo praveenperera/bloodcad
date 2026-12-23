@@ -167,6 +167,15 @@ fn Faces.followed_by(first: Faces, next: Faces) -> Faces {
     Faces { of, surfaces }
 }
 
+/// The same faces with the first `count` numbers behind all others
+fn Faces.with_last_first(f: Faces, count: u64) -> Faces {
+    let n = f.surfaces.len()
+    Faces {
+        of: [FaceNumber { index: (o.index + n - count) % n } for o in f.of],
+        surfaces: [f.surfaces[(i + count) % n] for i in 0..n],
+    }
+}
+
 /// The faces of some of the triangles, in the order given, numbered anew without gaps
 ///
 /// For taking a solid apart into many, where a full list of surfaces in every piece would add up

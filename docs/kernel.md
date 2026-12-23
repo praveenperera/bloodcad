@@ -66,11 +66,17 @@ surface under the number of another face.
 | `echo` | A shape and its own copy, moved or turned by almost nothing | 6,000 | 0 | 0 | 264 | 0 |
 | `scale` | Tiny and huge shapes, and shapes far from the origin | 6,000 | 0 | 0 | 1 | 0 |
 
+**A million more.** The judge also saw 1,000,000 fresh pairs, 125,000 of each family,
+from number 4,000,000 on, with 56 million points. None was faulty and none was
+misnamed. One was refused, and works now: a face met a corner in which blocks came
+together from all sides. A further 5,185 were too thin for a file.
+
 **A damaged result is an error, not a solid.** After each operation the kernel
 looks for triangles that pass through each other or fold back onto a neighbor,
 and fails with `Tangled` if cleaning with a finer speck does not help. It also
 refuses a skin: two faces that lie on each other and look opposite ways, with
 nothing between them. A skin does not change the volume, so only a search finds it.
+If the first solid cannot be moved without such a flaw, the second one is moved instead.
 
 **Parts made in many steps.** Two Booleans can be right one by one and still
 leave a flaw where the third one ends on their faces. `stress arrays` makes such
@@ -163,8 +169,8 @@ nothing to compare with.
 - **`check`** does not report overlaps along shared planes in a single file.
   `check parts` does, for named parts, by looking 0.0002 mm below seven spots of
   every triangle. A thinner overlap, or one that misses all spots, stays unseen
-- **Large meshes are slow to make.** A cylinder with 40,000 triangles takes about
-  2 seconds in a release build
+- **A Boolean looks at both solids as a whole**, however small the cut. So 400 cuts
+  one after the other take far longer than one `cut_all` with 400 tools
 
 ## Speed
 
@@ -174,5 +180,13 @@ On a 16-core desktop processor with other work running, in a release build:
 | --- | ---: |
 | Build and check the bassinet, 12 Booleans, 6,740 and 1,680 triangles | 0.13 s |
 | 24,000 stress pairs with their judge, on all cores | 25 s |
+
+Large parts, as processor time on one core. A ball is made and cut by its copy:
+
+| Step | Time | Memory |
+| --- | ---: | ---: |
+| Two balls of 100,000 triangles each | 0.3 s | 70 MB |
+| Two balls of 1,000,000 triangles each | 4.1 s | 600 MB |
+| Join 125 balls of 1,300 triangles each with `join_all` | 3.4 s | 125 MB |
 
 Tested on Linux x86-64 only.

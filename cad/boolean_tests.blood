@@ -172,3 +172,28 @@ test "compartments below a room open into it" {
         }
     }
 }
+
+/// Surface area by face number
+fn face_areas(s: Solid) -> Vec<f64> {
+    let areas: Vec<f64> = Vec.filled(s.face_count(), 0.0)
+    for t in 0..s.triangle_count() { areas[s.faces.of[t].index] += s.normal(t).len() / 2.0 }
+    areas
+}
+
+test "a Boolean gives the same solid and faces whichever solid moves" {
+    let p = box(10.0, 8.0, 6.0)?
+    let q = cylinder(2.0, 9.0)?.moved(Affine.shift(v3(4.0, 3.0, 1.0)))?
+    let pin = q.volume() / 9.0
+    let want = [480.0 + 4.0 * pin, 480.0 - 5.0 * pin, 5.0 * pin]
+    let ops: [Operation; 3] = [.Union, .Cut, .Intersect]
+    for i in 0..3 {
+        let one = combine_moving_first(p, q, ops[i])?
+        let turned = combine_moving_first(q, p, ops[i].turned())?
+        let other = Solid { faces: turned.faces.with_last_first(q.face_count()), ..turned }
+        assert near(one.volume(), want[i], 1e-6) && near(other.volume(), want[i], 1e-6)
+        let (areas, others) = (face_areas(one), face_areas(other))
+        assert areas.len() == p.face_count() + q.face_count() && others.len() == areas.len()
+        for k in 0..areas.len() { assert near(areas[k], others[k], 1e-6) && one.faces.surfaces[k].is_flush_with(other.faces.surfaces[k]) }
+        assert others[0] + others[p.face_count()] > 0.0
+    }
+}

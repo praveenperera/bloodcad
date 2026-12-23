@@ -1,6 +1,12 @@
 namespace cad
 
-@derive(Copy, Eq) enum Operation { Union, Cut, Intersect }
+/// `CutFrom` keeps the second solid without the first
+@derive(Copy, Eq) enum Operation { Union, Cut, Intersect, CutFrom }
+
+/// The same operation for the two solids in the other order
+fn Operation.turned(op: Operation) -> Operation {
+    match op { .Cut => .CutFrom, .CutFrom => .Cut, _ => op }
+}
 
 /// Material in either solid. brepjs calls this `fuse`
 ///
@@ -107,20 +113,37 @@ fn cut_edges(s: Solid, kept: Kept, hits: [Hit], hit_vertex: [u64], sign: i64, ro
     }
 }
 
+/// Moves the first solid by a hair, and if that leaves a flaw, the second one
+///
+/// Where parts of one solid meet in nothing but a corner, no move takes all faces around that corner
+/// outward. A face of the other solid right there then leaves a skin. The other solid seldom has such a
+/// corner in the same place
 fn combine(p: Solid, q: Solid, op: Operation) -> Solid fails { ShapeError } {
+    let first = try combine_moving_first(p, q, op)
+    match first {
+        .Ok(made) => made
+        .Err(e) => {
+            if e != .Tangled { fail e }
+            let .Ok(made) = (try combine_moving_first(q, p, op.turned())) else { fail e }
+            Solid { faces: made.faces.with_last_first(q.face_count()), ..made }
+        }
+    }
+}
+
+fn combine_moving_first(p: Solid, q: Solid, op: Operation) -> Solid fails { ShapeError } {
     let a = p.bounds()
     let b = q.bounds()
     let whole = a.join(b)
     let slack = 1e-9 * (whole.size().len() + whole.low.len() + whole.high.len())
-    let k = Pairing.new(p, q, if op == .Union { 1.0 } else { -1.0 })
+    let k = Pairing.new(p, q, if op == .Union || op == .CutFrom { 1.0 } else { -1.0 })
     let tree_p = p.tree(slack + 4.0 * HAIR)
     let tree_q = q.tree(slack + 4.0 * HAIR)
     let hits_p = k.hits(tree_q, .FirstCuts)
     let hits_q = k.hits(tree_p, .SecondCuts)
     // how often a point counts, from how often the other solid surrounds it
     let sign: i64 = if op == .Intersect { 1 } else { -1 }
-    let base_p: i64 = if op == .Intersect { 0 } else { 1 }
-    let base_q: i64 = if op == .Union { 1 } else { 0 }
+    let base_p = one_if(op == .Union || op == .Cut)
+    let base_q = one_if(op == .Union || op == .CutFrom)
     let points: Vec<V3> = []
     let kept_p = keep_points(p, [base_p + sign * w for w in k.winding(tree_q, .FirstCuts, hits_p)], mut points)
     let kept_q = keep_points(q, [base_q + sign * w for w in k.winding(tree_p, .SecondCuts, hits_q)], mut points)
@@ -154,15 +177,14 @@ fn combine(p: Solid, q: Solid, op: Operation) -> Solid fails { ShapeError } {
     let inputs = p.faces.followed_by(q.faces)
     let of: Vec<FaceNumber> = []
     for f in 0..faces {
-        let normal = if f < faces_p { k.p.normal(f) } else {
-            let n = q.normal(f - faces_p)
-            if op == .Cut { n.times(-1.0) } else { n }
-        }
-        sides.fill(f, seams, nudged, normal, mut clipper, mut weave)
+        let normal = if f < faces_p { k.p.normal(f) } else { q.normal(f - faces_p) }
+        // what is cut away leaves its surface behind, seen from the other side
+        let turns = if f < faces_p { op == .CutFrom } else { op == .Cut }
+        sides.fill(f, seams, nudged, if turns { normal.times(-1.0) } else { normal }, mut clipper, mut weave)
         while of.len() < weave.corners.len() / 3 { of.push(inputs.of[f]) }
     }
-    if op == .Cut {
-        for i in p.face_count()..inputs.surfaces.len() { inputs.surfaces[i] = inputs.surfaces[i].flipped() }
+    for i in 0..inputs.surfaces.len() {
+        if if i < p.face_count() { op == .CutFrom } else { op == .Cut } { inputs.surfaces[i] = inputs.surfaces[i].flipped() }
     }
     let .Some(raw) = weave.finish(points, Faces { of, surfaces: inputs.surfaces.clone() }) else { fail .Nothing }
     let done = raw.proven_clean()?
