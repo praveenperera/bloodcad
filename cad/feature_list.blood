@@ -32,6 +32,7 @@ pub fn Topology.features(t: Topology) -> Vec<Feature> {
     s.add_pockets(t)
     s.add_arcs(t, walls)
     s.add_rest(t)
+    s.add_floors(t)
     let FeatureSearch { finds, .. } = move s
     finds.sort_by { a, b => a.order(b) }
     let out: Vec<Feature> = []
@@ -43,6 +44,38 @@ pub fn Topology.features(t: Topology) -> Vec<Feature> {
         out.push(Feature { of: t.of, number: out.len() + 1, kind, at, axis, faces, triangles })
     }
     out
+}
+
+/// Gives holes and pockets their flat floor, and bosses and posts their flat top
+///
+/// It is the flat face that meets nothing but their walls, or the rounds and chamfers beside them
+fn FeatureSearch.add_floors(mut s: FeatureSearch, t: Topology) {
+    for f in 0..t.faces.len() {
+        if s.owner[f].is_some() || !(t.faces[f].surface is .Flat { .. }) { continue }
+        let home: Option<u64> = .None
+        let alone = true
+        let beside: Vec<u64> = []
+        for r in s.rims.of[f] {
+            if s.is_opening(r.other) {
+                if home is .Some(k) && s.owner[r.other] != .Some(k) { alone = false }
+                home = s.owner[r.other]
+            } else if s.is_softened(r.other) { beside.push(r.other) } else { alone = false }
+        }
+        if !alone { continue }
+        for b in beside {
+            let found = false
+            for r in s.rims.of[b] {
+                if r.other == f || !s.is_opening(r.other) { continue }
+                if home is .None { home = s.owner[r.other] }
+                if s.owner[r.other] == home { found = true }
+            }
+            if !found { alone = false }
+        }
+        let .Some(k) = home else { continue }
+        if !alone { continue }
+        s.owner[f] = .Some(k)
+        s.finds[k].faces.push(f)
+    }
 }
 
 /// The place of a kind in the list, and its main size

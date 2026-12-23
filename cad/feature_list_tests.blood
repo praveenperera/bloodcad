@@ -225,6 +225,8 @@ test "a feature is picked by what it is and where" {
     assert t.find_features(feature_finder().within(v3(0.0, 0.0, 0.0), v3(25.0, 20.0, 6.0)))?.count() == 2
     // the faces of a feature choose them for other operations
     assert t.find_face(face_finder().with_radius(1.0))?.chosen().triangles_on(t.solid())?.len() > 0
+    // its wall and its floor
+    assert small.faces().triangles_on(t.solid())?.len() == t.find_face(face_finder().with_radius(1.0))?.triangles().len() * 3 / 2 - 2
     let filled = remove_faces(part, part.topology()?.find_feature(feature_finder().hole().blind())?.faces())?
     assert near(filled.volume(), part.volume() + 2.0 * cylinder(1.0, 1.0)?.volume(), 1e-3)
     assert (try t.find_feature(feature_finder().slot())).err() == .Some(InspectError.NotFound)

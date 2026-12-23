@@ -82,7 +82,8 @@ pub fn Feature.kind(f: Feature) -> FeatureKind { f.kind }
 pub fn Feature.at(f: Feature) -> V3 { f.at }
 /// The way that a drill goes into a hole, up a boss, or along a straight round. A ball or a chain of rounds has none
 pub fn Feature.axis(f: Feature) -> Option<Direction> { f.axis }
-/// Its faces, for the operations that take a choice of them
+/// Its faces, for the operations that take a choice of them: the walls with a flat floor or top, but not the rounds beside
+/// them, which are features of their own
 pub fn Feature.faces(f: Feature) -> ChosenFaces { ChosenFaces { of: f.of.solid, triangles: f.triangles.clone() } }
 /// Whether two values are the same feature of equal solids that fall into the same faces
 pub fn Feature.same(a: Feature, b: Feature) -> bool { a.of == b.of && a.number == b.number }
