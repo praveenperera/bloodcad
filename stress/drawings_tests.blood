@@ -54,3 +54,21 @@ test "pockets with leaning walls have the volume of their offset outlines, flush
 test "pockets with leaning walls have the volume of their offset outlines, thin walls" { assert pockets_hold("walls", .Walls) }
 test "pockets with leaning walls have the volume of their offset outlines, many sizes" { assert pockets_hold("sizes", .Sizes) }
 test "pockets with leaning walls have the volume of their offset outlines, bent" { assert pockets_hold("bent", .Bent) }
+
+test "an offset that leaves out short steps keeps a small hole of nothing but short edges" {
+    let dice = Dice.new(1954 ^ 0x5eed)
+    let (drawing, _) = flat_pair(.Flush, 1954)?
+    let _ = dice.between(0.4, 10.0)
+    let depth = dice.between(0.2, 0.9)
+    let loops = drawing.loops()
+    // this drawing fails with its short steps, so the offset leaves out those of the plate and the hole as well
+    let alone = [l.curves().to_vec() for l in loops]
+    assert (try cad.offset_loops(alone, -depth, .Round)) is .Err(.Unclear(_))
+    loops.push(cad.Loop.rectangle(3.0, 3.0, .Center(cad.v2(100.0, 0.0)))?)
+    let half = [cad.v2(100.0 + 0.0006 * std.f64.cos(i.to_f64() * std.f64.PI / 29.0), 0.0006 * std.f64.sin(i.to_f64() * std.f64.PI / 29.0)) for i in 0u64..30]
+    loops.push(cad.Loop.polygon(half)?)
+    // nothing is left of the drawing itself
+    let s = cad.Drawing.from_loops(loops)?.offset(-depth)?
+    let side = 3.0 - 2.0 * depth
+    assert s.loops().len() == 2 && (s.area() - (side * side - std.f64.PI * depth * depth)).abs() < 0.004
+}

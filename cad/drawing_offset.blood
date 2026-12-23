@@ -54,33 +54,36 @@ fn offset_loops(loops: [Vec<Curve>], distance: f64, join: CornerJoin) -> Drawing
 const SHORT_STEP: f64 = 4.0 * MEET
 
 /// A loop of lines and round arcs without its short steps. The edge before a step goes on to the end of it
+///
+/// Every edge goes on once at most, and no farther than `SHORT_STEP`. So a curve of nothing but short edges keeps its
+/// shape
 fn without_steps(edges: [Curve]) -> Vec<Curve> {
     let n = edges.len()
     let first = 0
     while first < n && edges[first].length() <= SHORT_STEP { first += 1 }
     if first == n { return edges.to_vec() }
-    let kept: Vec<Curve> = [edges[first]]
-    let k = 1
+    let kept: Vec<Curve> = []
+    let k = 0
     while k < n {
-        let last = kept[kept.len() - 1]
+        let edge = edges[(first + k) % n]
+        let from = edge.to_point()
+        k += 1
         // the longest row of short edges from here
         let count = 0
-        let end = last.to_point()
         while k + count < n {
             let c = edges[(first + k + count) % n]
-            if c.length() > SHORT_STEP || c.to_point().minus(last.to_point()).len() > SHORT_STEP { break }
-            end = c.to_point()
+            if c.length() > SHORT_STEP || c.to_point().minus(from).len() > SHORT_STEP { break }
             count += 1
         }
         if count > 0 {
-            if last.ending_at(end) is .Some(c) {
-                kept[kept.len() - 1] = c
-                k += count
-                continue
+            if edge.ending_at(edges[(first + k + count - 1) % n].to_point()) is .Some(c) {
+                if c.length() > MEET {
+                    edge = c
+                    k += count
+                }
             }
         }
-        kept.push(edges[(first + k) % n])
-        k += 1
+        kept.push(edge)
     }
     kept
 }
