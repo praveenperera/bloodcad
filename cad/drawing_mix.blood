@@ -203,6 +203,8 @@ fn winding_right_of(links: [Link], tree: BoxTree, i: u64) -> (i64, i64) fails { 
                 if clear <= best { break }
                 let c = links[k].curve
                 clear = clear.min(c.ends_beside(o, d))
+                // most curves are lines that the ray passes by, which needs no search
+                if c is .Line { from, to } && d.cross(from.minus(o)) * d.cross(to.minus(o)) > 0.0 { continue }
                 for u in c.passes(o, d) {
                     let along = d.dot(c.raw(u).minus(o))
                     if k == i && along.abs() <= 1e-7 { continue }
@@ -264,21 +266,14 @@ fn BoxTree.collect_ahead(t: BoxTree, o: V2, d: V2, mut found: Vec<u64>) {
     }
 }
 
-/// Whether a ray from `o` along `d` comes within `MEET` of the box, seen from above
+/// Whether a ray from `o` along `d` can come within `MEET` of the box, seen from above
+///
+/// Also true for some boxes beside the start of the ray. This runs for every box of a tree, so it has no loop
 fn Bounds.lies_ahead(b: Bounds, o: V2, d: V2) -> bool {
-    let near = -MEET
-    let far = std.f64.INFINITY
-    for (low, high, from, way) in [(b.low.x, b.high.x, o.x, d.x), (b.low.y, b.high.y, o.y, d.y)] {
-        if way.abs() < 1e-12 {
-            if from < low - MEET || from > high + MEET { return false }
-            continue
-        }
-        let a = (low - MEET - from) / way
-        let c = (high + MEET - from) / way
-        near = near.max(a.min(c))
-        far = far.min(a.max(c))
-    }
-    near <= far
+    let (x, y) = (0.5 * (b.low.x + b.high.x) - o.x, 0.5 * (b.low.y + b.high.y) - o.y)
+    let (wide, high) = (0.5 * (b.high.x - b.low.x) + MEET, 0.5 * (b.high.y - b.low.y) + MEET)
+    let (across, along) = (d.x.abs(), d.y.abs())
+    (d.x * y - d.y * x).abs() <= wide * along + high * across && d.x * x + d.y * y + wide * across + high * along >= -MEET
 }
 
 /// Joins links to loops. The material of each loop is on its left
@@ -503,11 +498,18 @@ fn gather_profiles(loops: [Loop]) -> Vec<Profile> fails { DrawingError } {
     // the smallest outline around a hole is the one it belongs to
     outlines.sort_by { a, b => curve_order(a.0, b.0) }
     let holes: Vec<Vec<Loop>> = Vec.from_fn<Vec<Loop>>(outlines.len()) { _i => [] }
+    let tree = BoxTree.new([Bounds.over(loops[o.1].bounds()) for o in outlines])
+    let stack: Vec<u64> = []
+    let around: Vec<u64> = []
     for h in loops {
         if h.area() > 0.0 { continue }
         let home: Option<u64> = .None
-        for k in 0..outlines.len() {
-            if loops[outlines[k].1].winds_around(h.curves[0].at(0.5))? != 0 {
+        let p = h.curves[0].at(0.5)
+        around.clear()
+        tree.collect(Bounds.over(Bounds2.around(p)), mut stack, mut around)
+        around.sort()
+        for k in around {
+            if loops[outlines[k].1].winds_around(p)? != 0 {
                 home = .Some(k)
                 break
             }
@@ -517,11 +519,9 @@ fn gather_profiles(loops: [Loop]) -> Vec<Profile> fails { DrawingError } {
     }
     let out: Vec<Profile> = []
     // in the order in which the outlines were found, which follows the operands
-    for i in 0..loops.len() {
-        for k in 0..outlines.len() {
-            if outlines[k].1 == i { out.push(drawing_shaped(try Profile.with_holes(loops[i], holes[k]))?) }
-        }
-    }
+    let order = Vec.from_fn<u64>(outlines.len()) { k => k }
+    order.sort_by { a, b => outlines[a].1.cmp(outlines[b].1) }
+    for k in order { out.push(drawing_shaped(try Profile.with_holes(loops[outlines[k].1], holes[k]))?) }
     out
 }
 

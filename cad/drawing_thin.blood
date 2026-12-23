@@ -51,19 +51,39 @@ pub fn Drawing.thin_parts(d: Drawing, width: f64) -> Vec<Drawing> fails { Drawin
     out
 }
 
-/// All loops of a drawing with the boxes around them
-struct Edges { loops: Vec<Loop>, boxes: Vec<Bounds2> }
+/// All edges of a drawing in a tree
+struct Edges { curves: Vec<Curve>, tree: BoxTree }
 
 fn Edges.new(d: Drawing) -> Edges {
-    let loops = d.loops()
-    let boxes = [l.bounds() for l in loops]
-    Edges { loops, boxes }
+    let curves: Vec<Curve> = []
+    for l in d.loops() { for c in l.curves { curves.push(c) } }
+    let tree = BoxTree.new([Bounds.over(c.bounds()) for c in curves])
+    Edges { curves, tree }
 }
 
 /// The distance from a point to the nearest edge
 fn Edges.gap(e: Edges, p: V2) -> f64 {
+    let at = Bounds.over(Bounds2.around(p))
     let near = std.f64.INFINITY
-    for i in 0..e.loops.len() { if e.boxes[i].comes_within(Bounds2.around(p), near) { near = near.min(e.loops[i].nearest(p).distance) } }
+    let stack: Vec<u64> = [0]
+    while stack.try_pop() is .Some(i) {
+        let node = e.tree.nodes[i]
+        if node.bounds.gap2(at) >= near * near { continue }
+        match node.kind {
+            .Leaf { first, count } => {
+                for k in first..(first + count) {
+                    let id = e.tree.order[k]
+                    if e.tree.boxes[id].gap2(at) < near * near { near = near.min(e.curves[id].nearest(p).distance) }
+                }
+            }
+            .Branch { right } => {
+                // the closer half first, as it can rule out the other one
+                let left_first = e.tree.nodes[i + 1].bounds.gap2(at) <= e.tree.nodes[right].bounds.gap2(at)
+                stack.push(if left_first { right } else { i + 1 })
+                stack.push(if left_first { i + 1 } else { right })
+            }
+        }
+    }
     near
 }
 
