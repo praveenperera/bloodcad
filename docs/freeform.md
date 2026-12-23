@@ -1,8 +1,4 @@
-| `filled` of a patch | the flat side | none | 0: the patch |
-| `with_thickness` and `down_to` of a patch | back or bottom | front or patch | one for each curve of the loop, in order |
- Seen from the plane, the border crosses itself. For a patch, name another direction in `facing` |
-| `Outside`, `Crowded` | A point or guide of a patch lies outside of the loop, or right above another one or the loop, seen square to its mean plane |
-| `Askew` | The direction that `meeting` gives at this place is not square to the loop |
+# Free shapes
 
 `cad.FreeSurface` is a smooth surface that runs through a grid of points. It
 bends in both directions, and it only leaves the library as a solid: a plate or
@@ -107,7 +103,8 @@ pulls it up like the pole of a tent. More points or a guide make it rounder.
 - Points of `through` lie on the surface. Between them it follows a cubic. A
   ball of radius 25 mm from 9 rings of 16 points is off by less than 0.002 mm, and one from
   5 rings of 8 points by 0.03 mm
-- A patch leaves its loop, its points and its guides by less than 0.003 mm
+- A patch leaves its loop, its points and its guides by less than 0.003 mm. Along the
+  loop `meeting` keeps to the given direction within about 1 degree
 - Flat triangles stay within the tolerance (0.01 mm unless you say otherwise)
 - Thickness is measured square to the surface, at the rims as well. So a leaning wall
   has a leaning rim. Cut it with a box where it has to stand flat
@@ -122,6 +119,8 @@ Every solid is tested for crossings before it is returned.
 | `with_thickness` | back | front | 0 to 3: first row, last column, last row, first column |
 | `down_to` | bottom | surface | 0 to 3 in the same way |
 | `filled` | lid of the first row | lid of the last row | 0: the surface |
+| `filled` of a patch | the flat side | none | 0: the patch |
+| `with_thickness` and `down_to` of a patch | back or bottom | front or patch | one for each curve of the loop, in order |
 
 A border that is closed or a tip has no wall.
 
@@ -135,8 +134,10 @@ A border that is closed or a tip has no wall.
 | `Creased` | A sharp edge, where a wall has no direction. It comes from repeated knots, a degree of 1, or an open row whose ends meet |
 | `Overhang` | Seen from the plane, the surface is upright or leans over here. Use `with_thickness` or `filled`, or a lower share of the shape |
 | `BelowFloor` | The surface reaches the plane here. Move the plane down |
-| `Overlaps` | Seen from the plane, the border crosses itself |
+| `Overlaps` | Seen from the plane, the border crosses itself. For a patch, name another direction in `facing` |
 | `NotClosed` | `filled` needs rings, and each end must be flat or one point |
+| `Outside`, `Crowded` | A point or guide of a patch lies outside of the loop, or right above another one or the loop, seen square to its mean plane |
+| `Askew` | The direction that `meeting` gives at this place is not square to the loop. In a corner it has to be square to both sides |
 | `Uneven`, `Doubled` | Rows of different lengths or too few points, or a row that lies on the next one |
 | `BadDegree`, `BadKnots`, `BadWeight`, `BadSize` | A number is out of its range. The comment on the variant says which one works |
 | `TooFine` | More than about a million pieces. Use fewer points or a coarser tolerance |

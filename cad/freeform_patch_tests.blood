@@ -139,3 +139,26 @@ test "loops that take no patch are refused" {
     assert (try hill.down_to(Plane.named(.Xy, 1.0)?, free_coarse()?)).err() is .Some(.BelowFloor { .. })
     assert (try FreePatch.across(square)?.filled()).err() == .Some(.NotClosed)
 }
+
+test "a neighbor that turns between its first places holds a patch as well" {
+    // the slope goes up and down 6 and 12 times around the circle, so it is the same at regular places
+    for waves in [6.0f64, 12.0] {
+        let p = FreePatch.meeting(Wire.circle(20.0)?) { q => patch_wave(q, waves) }?
+        for j in 0..90 {
+            let (s, k) = sin_cos_degrees(4.0 * j.to_f64() + 1.0)
+            let at = v3(20.0 * k, 20.0 * s, 0.0)
+            assert p.spot(at)?.front.vector().dot(patch_wave(at, waves).vector()) > 0.9995
+        }
+    }
+    // a corner between two sides has one direction only
+    let e = (try FreePatch.meeting(patch_square(0.0)?) { q => if q.y < 1.0e-9 { patch_front(v3(0.0, -0.3, 1.0)) } else { Z_AXIS } }).err()
+    assert e is .Some(.Askew { .. })
+}
+
+/// Front of a surface that rises toward the middle by a slope of 0.1 to 0.9
+fn patch_wave(q: V3, waves: f64) -> Direction {
+    let out = v3(q.x, q.y, 0.0).unit()
+    let turn = std.f64.atan2(q.y, q.x) * 180.0 / std.f64.PI
+    let (_, k) = sin_cos_degrees(waves * turn)
+    patch_front(v3(out.x * (0.5 + 0.4 * k), out.y * (0.5 + 0.4 * k), 1.0))
+}

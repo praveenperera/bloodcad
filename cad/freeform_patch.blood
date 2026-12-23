@@ -26,6 +26,13 @@ const PATCH_LEAST_UP: f64 = 0.1
 const PATCH_LEAST_GAP: f64 = 0.01
 /// The front of a neighbor is square to the loop up to this cosine
 const PATCH_ASKEW: f64 = 0.02
+/// Between the places where a neighbor holds it, the patch leans away from the neighbor by no more than this, in radians
+const PATCH_SWING: f64 = 0.02
+/// Places closer than this on a side are not split again for the sake of the lean, only for the height
+const PATCH_SHORT: f64 = 0.05
+/// Where the patch is compared with its curves between two places. Not only halfway, because a change that repeats
+/// along the loop can be the same there
+const PATCH_LOOKS: [f64; 3] = [0.29, 0.5, 0.83]
 
 /// Smooth surface across a closed loop of curves
 ///
@@ -91,10 +98,12 @@ fn free_patch(outline: Wire, options: PatchOptions, front: V3 -> Option<Directio
             for t in places[i][0..(places[i].len() - 1)] {
                 let p = c.at(t)
                 held.push(plane.height_over(p))
-                // two sides that meet in a corner already say how the patch lies there
+                let .Some(d) = front(p) else { continue }
                 let way = c.tangent(t)
-                if t == 0.0 && curves[(i + sides - 1) % sides].tangent(1.0).vector().dot(way.vector()) < FREE_CREASE { continue }
-                if front(p) is .Some(d) { leans.push(plane.lean(p, way, d)?) }
+                let lean = plane.lean(p, way, d)?
+                // two sides that meet in a corner already say how the patch lies there, so the neighbor must agree
+                let before = curves[(i + sides - 1) % sides].tangent(1.0)
+                if t == 0.0 && before.vector().dot(way.vector()) < FREE_CREASE { plane.lean(p, before, d)? } else { leans.push(lean) }
             }
         }
         if held.len() + leans.len() > 2 * MOST_HOLDS { fail .TooFine }
@@ -106,10 +115,23 @@ fn free_patch(outline: Wire, options: PatchOptions, front: V3 -> Option<Directio
             for k in 1..places[i].len() {
                 let (from, to) = (places[i][k - 1], places[i][k])
                 more.push(from)
-                let t = (from + to) / 2.0
-                let p = plane.height_over(c.at(t))
-                if (plate.rise(v2(p.x, p.y)).height - p.z).abs() > PATCH_HOLD {
-                    more.push(t)
+                let near = c.at(from).minus(c.at(to)).len() < PATCH_SHORT
+                let off = false
+                for share in PATCH_LOOKS {
+                    let t = from + (to - from) * share
+                    let at = c.at(t)
+                    let p = plane.height_over(at)
+                    let r = plate.rise(v2(p.x, p.y))
+                    if (r.height - p.z).abs() > PATCH_HOLD { off = true }
+                    if i >= sides || near { continue }
+                    if front(at) is .Some(d) {
+                        let lean = plane.lean(at, c.tangent(t), d)?
+                        let turn = std.f64.atan(r.slope.dot(lean.way)) - std.f64.atan(lean.slope)
+                        if turn.abs() > PATCH_SWING { off = true }
+                    }
+                }
+                if off {
+                    more.push((from + to) / 2.0)
                     finer = true
                 }
             }
