@@ -35,6 +35,32 @@ fn Solid.is_thin_near(s: Solid, changed: [bool], room: f64, p: Solid, q: Solid) 
     spot.lost_wall(facets, shell, volumes, room, { numbers => origins_of(s, numbers, p, q, around) }, { _ => s.clone() }, mut sides) is .Some(_)
 }
 
+/// Whether a Boolean of `p` and `q` made surfaces that cross, also where they do so along nothing but edges
+///
+/// This is `Solid.self_crossing` around the triangles marked in `changed`. The search that every result goes through
+/// misses such places, and only a wide hair leaves them, so no other result pays for this
+fn Solid.crosses_near(s: Solid, changed: [bool], p: Solid, q: Solid) -> bool {
+    let facets = [facet_of(s.triangle(t)) for t in 0..s.triangle_count()]
+    let tree = BoxTree.new([Bounds.of(f.at) for f in facets])
+    let spot = FoldSpot { own: Vec.from_fn<u64>(facets.len()) { t => t }, fresh: changed.to_vec(), origins: .None }
+    let search = CrossingSearch { whole: .None, stack: [], found: .None }
+    let (stack, near): (Vec<u64>, Vec<u64>) = ([], [])
+    for t in 0..facets.len() {
+        if !changed[t] { continue }
+        near.clear()
+        tree.collect(Bounds.of(facets[t].at), mut stack, mut near)
+        // the tree gives them in an order of its own, and two marked ones meet once
+        for u in near {
+            if u == t || changed[u] && u < t { continue }
+            let (low, high) = if t < u { (t, u) } else { (u, t) }
+            if !search.meets(s, facets, tree, low, high) { continue }
+            if spot.is_news(t, u, { numbers => origins_of(s, numbers, p, q, s.bounds()) }) { return true }
+            search.found = .None
+        }
+    }
+    false
+}
+
 /// Which triangles of the result are those of `p` or `q` as they were, among those of number `own` in the room `around`
 fn origins_of(s: Solid, own: [u64], p: Solid, q: Solid, around: Bounds) -> Vec<Origin> {
     let known: Map<((u64, u64, u64), (u64, u64, u64), (u64, u64, u64)), Origin> = Map.new()

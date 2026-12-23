@@ -141,10 +141,10 @@ fn Seams.borrow(mut seams: Seams, s: Cutout, edge: (u64, u64), kept: Kept, numbe
 /// does. A solid that touches itself along an edge passes through itself there when it grows, and then the other one can
 /// move. But where faces are flush, the solid that moves owns them, and that should be the first one
 const NUDGES: [Nudge; 9] = [
-    Nudge { mover: .First, hair: HAIR, stuck: 4.0 }, Nudge { mover: .First, hair: WIDE_HAIR, stuck: 4.0 },
-    Nudge { mover: .First, hair: HAIR, stuck: 0.0 }, Nudge { mover: .First, hair: HAIR, stuck: -4.0 },
+    Nudge { mover: .First, hair: HAIR, stuck: 4.0 }, Nudge { mover: .First, hair: HAIR, stuck: 0.0 },
+    Nudge { mover: .First, hair: HAIR, stuck: -4.0 }, Nudge { mover: .First, hair: WIDE_HAIR, stuck: 4.0 },
     Nudge { mover: .First, hair: WIDE_HAIR, stuck: 0.0 }, Nudge { mover: .Second, hair: HAIR, stuck: 4.0 },
-    Nudge { mover: .Second, hair: WIDE_HAIR, stuck: 4.0 }, Nudge { mover: .Second, hair: HAIR, stuck: -4.0 },
+    Nudge { mover: .Second, hair: HAIR, stuck: -4.0 }, Nudge { mover: .Second, hair: WIDE_HAIR, stuck: 4.0 },
     Nudge { mover: .Second, hair: WIDE_HAIR, stuck: 0.0 },
 ]
 
@@ -167,19 +167,20 @@ fn Blemish.weight(b: Blemish) -> u64 { match b { .None => 0, .Crossed => 1, .Smu
 fn Blemish.is_worth(b: Blemish, n: Nudge) -> bool {
     match b {
         .None => false
-        // when the other solid moves, it gets all flush faces, which is worse than a few triangles with a wrong name
-        .Crossed | .Smudged => n.mover == .First
-        // a corner that goes another way hardly ever makes room, and a file holds this one as it is
-        .Tight => n.mover == .First && n.stuck == 4.0
+        // a file holds these as they are. A wide hair could take away a wall that it holds too, and when the other solid
+        // moves, it gets all flush faces. Both are worse
+        .Crossed | .Smudged | .Tight => n.mover == .First && n.hair == HAIR
         .Unfit => true
     }
 }
 
-/// The worst that is wrong with a result of `p` and `q`
-fn Settled.flaw(s: Settled, p: Solid, q: Solid) -> Blemish {
-    if !s.solid.is_thin_near(s.changed, ROOM_TO_MOVE, p, q) { return s.blemish }
-    let thin: Blemish = if s.solid.is_thin_near(s.changed, 1.0, p, q) { .Unfit } else { .Tight }
-    if thin.weight() > s.blemish.weight() { thin } else { s.blemish }
+/// The worst that is wrong with a result of `p` and `q` that this nudge gave
+fn Settled.flaw(s: Settled, p: Solid, q: Solid, by: Nudge) -> Blemish {
+    let thin: Blemish = if !s.solid.is_thin_near(s.changed, ROOM_TO_MOVE, p, q) { .None }
+        else if s.solid.is_thin_near(s.changed, 1.0, p, q) { .Unfit } else { .Tight }
+    let worst = if thin.weight() > s.blemish.weight() { thin } else { s.blemish }
+    // a wide hair moves a surface by more than a crossing may be deep
+    if by.hair == WIDE_HAIR && worst != .Unfit && s.solid.crosses_near(s.changed, p, q) { .Unfit } else { worst }
 }
 
 /// Whether every Boolean runs a second time with `Look.All`, and the program stops where the two results differ. Only
@@ -232,7 +233,7 @@ fn combine_marked(p: Solid, q: Solid, op: Operation, look: Look = .Changed) -> S
                 fail e
             }
         }
-        let blemish = s.flaw(p, q)
+        let blemish = s.flaw(p, q, n)
         if blemish == .None { return s }
         let is_better = match best { .None => true, .Some((_, b)) => blemish.weight() < b.weight() }
         if is_better { best = .Some((s, blemish)) }

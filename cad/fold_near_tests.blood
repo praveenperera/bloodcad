@@ -7,7 +7,8 @@ fn both_of(a: Solid, b: Solid, is_cavity: bool) -> Solid fails { ShapeError } {
     let corners = a.corners.clone()
     let order: [u64; 3] = if is_cavity { [0, 2, 1] } else { [0, 1, 2] }
     for t in 0..b.triangle_count() { for k in order { corners.push(b.corners[3 * t + k] + a.points.len()) } }
-    Mesh.new(points, corners)?.to_solid()?
+    // `Mesh.to_solid` would refuse what these tests are about
+    Solid.from_triangles(points, corners)?
 }
 
 test "only what a Boolean did counts as too thin after it" {
@@ -35,4 +36,27 @@ test "a wall without thickness beside a cavity counts as too thin after a Boolea
     // so the Boolean opens such a cavity rather than leave a film over it
     let open = cut(block, box(4.0, 4.0, 4.0, .Corner(v3(3.0, 3.0, 5.99999)))?)?
     assert open.shell_count() == 1 && near(open.volume(), 936.0, 0.001) && (try open.to_stl()).is_ok()
+}
+
+test "surfaces that cross along nothing but edges count only where the Boolean made them" {
+    // two bars in line, one of which starts before the other ends, so no edge goes through the inside of a triangle
+    let bar = box(10.0, 4.0, 4.0)?
+    let next = box(10.0, 4.0, 4.0, .Corner(v3(7.0, 0.0, 0.0)))?
+    let both = both_of(bar, next, false)?
+    let all: Vec<bool> = Vec.filled(both.triangle_count(), true)
+    assert !both.flaws_near(all, DEEP, CREASE, NEEDLE).tangled
+    assert both.crosses_near(all, bar, next)
+    // the same without a mark, and in a part that came like this
+    assert !both.crosses_near(Vec.filled(both.triangle_count(), false), bar, next)
+    assert !both.crosses_near(all, both, next)
+    let sound = union(bar, next)?
+    assert !sound.crosses_near(Vec.filled(sound.triangle_count(), true), bar, next)
+}
+
+test "a Boolean keeps a wall that a file can just hold" {
+    for thin in [0.000021f64, 0.000024, 0.00003] {
+        let s = cut(box(10.0, 10.0, 10.0)?, box(4.0, 4.0, 4.0, .Corner(v3(3.0, 3.0, 6.0 - thin)))?)?
+        assert s.shell_count() == 2 && near(s.volume(), 936.0, 1e-6)
+        assert read_stl(s.to_stl()?)?.to_solids()?.len() == 1
+    }
 }
