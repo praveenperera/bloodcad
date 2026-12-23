@@ -89,7 +89,7 @@ fn Solid.on_levels(s: Solid, levels: [Level]) -> Solid fails { FeatureError } {
         points[v] = to
     }
     let (corners, of, links) = s.filled_again(points, levels)?
-    let names = if s.faces.names.len() == 0 { [] } else { rows_joined(s.faces.names, links, s.face_count(), s.face_count()) }
+    let names = if s.faces.names.len() == 0 { [] } else { rows_joined(s.rows_now(), links, face_areas(points, corners, of, s.face_count()), s.face_count()) }
     let faces = Faces { of, surfaces: s.surfaces_on(levels), names, sides: .None }
     let used: Vec<u64> = Vec.filled(points.len(), points.len())
     let tidy: Vec<V3> = []

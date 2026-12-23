@@ -229,12 +229,12 @@ pub fn Solid.moved(s: Solid, m: Affine) -> Solid fails { ShapeError } {
     for h in 0..s.corners.len() {
         if points[s.corners[h]].minus(points[s.corners[after(h)]]).len() == 0.0 { fail .Singular }
     }
-    let faces = Faces { surfaces: [f.moved(m) for f in s.faces.surfaces], ..s.faces.clone() }
+    let faces = Faces { surfaces: [f.moved(m) for f in s.faces.surfaces], names: s.rows_now(), ..s.faces.clone() }
     let result = if m.mirrors() { s.mirrored_onto(move points, move faces) } else {
         Solid { points, corners: s.corners.clone(), pair: s.pair.clone(), faces }
     }
     if result.volume() <= 0.0 { fail .Singular }
-    result
+    result.with_names_measured()
 }
 
 /// The solid with its points at their mirrored places

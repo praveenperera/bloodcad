@@ -219,3 +219,60 @@ test "faces that move onto one plane join their names there only" {
         assert top_of(flat.named_surface(feature("base").end())?) == 12.0
     }
 }
+
+/// Two flush boxes as one, without a line between their tops. The left one is alone up to x = 19
+fn two_as_one() -> Solid fails { ShapeError, FaceNameError } {
+    let left = box(20.0, 20.0, 5.0)?.named("left")?
+    let right = box(20.0, 20.0, 5.0, .Corner(v3(19.0, 0.0, 0.0)))?.named("right")?
+    union(left, right)?.with_flush_faces_joined()
+}
+
+test "a part of a face that may have gone away is no answer" {
+    let whole = two_as_one()?
+    let top = feature("left").end()
+    assert whole.named_surface(top)? is .Flat { through, .. } && through.z == 5.0
+    // a hole elsewhere changes no top, and a move or a larger scale loses nothing
+    let bored = cut(whole, cylinder(1.0, 10.0)?.moved(Affine.turn_y(90.0).then(Affine.shift(v3(-5.0, 10.0, 2.5))))?)?
+    assert (try bored.named_surface(top)).is_ok()
+    let large = bored.moved(Affine.scale(2.0, 3.0, 1.0).then(Affine.turn_z(30.0)))?
+    assert (try large.named_surface(top)).is_ok()
+    // nothing is left of the left box, and nothing tells
+    let tool = box(23.0, 30.0, 10.0, .Corner(v3(-2.0, -5.0, -2.0)))?
+    let rest = cut(whole, tool)?
+    assert near(rest.volume(), 18.0 * 20.0 * 5.0, 1e-6)
+    let refused = FaceNameError.Joined { name: "left end", with: ["right"] }
+    assert (try rest.named_surface(top)).err() == .Some(refused.clone())
+    assert (try rest.choose_named(top)).err() == .Some(refused.clone())
+    assert rest.topology()?.find_faces(face_finder().named(top))?.count() == 0
+    // it stays so when the face gets larger again
+    let scaled = rest.moved(Affine.scale(4.0, 4.0, 4.0))?.with_flush_faces_joined()
+    assert (try scaled.named_surface(top)).err() == .Some(refused.clone())
+    // the side of the left box had no neighbor in its plane, so it is surely gone
+    assert (try rest.named_surface(feature("left").side(3, 4))).err() == .Some(.Gone { name: "left side 3 of 4" })
+}
+
+test "a feature covers a face that its own parts became" {
+    let profile = Profile.new(Loop.polygon([v2(0.0, 0.0), v2(10.0, 0.0), v2(20.0, 0.0), v2(20.0, 20.0), v2(0.0, 20.0)])?)?
+    let joined = extrude(profile, 10.0)?.named("block")?.with_flush_faces_joined()
+    assert joined.choose_named(feature("block"))?.triangles_on(joined)?.len() == joined.triangle_count()
+    // the two walls themselves are parts of one face
+    assert (try joined.choose_named(feature("block").side(0, 5))).err() == .Some(.Joined { name: "block side 0 of 5", with: [] })
+}
+
+test "a tag that grows over a whole face selects it" {
+    let left = box(20.0, 20.0, 5.0)?
+    let tagged = left.painted().with_tag(left.topology()?.find_face(face_finder().facing(Z_AXIS))?.chosen(), "grip")?
+    let merged = union(tagged.solid(), box(20.0, 20.0, 5.0, .Corner(v3(19.0, 0.0, 0.0)))?)?.with_flush_faces_joined()
+    let top = merged.topology()?.find_face(face_finder().facing(Z_AXIS))?
+    let grown = merged.painted().with_tag(top.chosen(), "grip")?
+    assert grown.faces_tagged("grip")?.triangles_on(merged)?.len() == top.triangles().len()
+}
+
+test "new faces need the solid that was edited, also when it is a free shape" {
+    let old = ellipsoid(2.0, 4.0, 6.0)?
+    let other = union(ellipsoid(3.0, 5.0, 7.0, v3(30.0, 0.0, 0.0))?, box(5.0, 5.0, 5.0, .Corner(v3(60.0, 0.0, 0.0)))?)?
+    assert (try other.with_new_faces_named("new", old)).err() == .Some(.NotAnEdit { name: "new" })
+    // the same after a real edit
+    let flat = cut(old, box(10.0, 10.0, 10.0, .Corner(v3(-5.0, -5.0, 3.0)))?)?.with_new_faces_named("cap", old)?
+    assert flat.named_surface(feature("cap"))? is .Flat { through, .. } && through.z == 3.0
+}

@@ -64,7 +64,7 @@ fn Solid.with_seams_joined(s: Solid, filler: u64) -> Solid {
     let names = if s.faces.names.len() == 0 { [] } else {
         let used = numbers_in_use(s.faces.of, s.face_count())
         let links: Vec<FaceLink> = [FaceLink { from: f, to: root[f] } for f in 0..root.len() if used[f]]
-        rows_joined(s.faces.names, links, root.len(), filler)
+        rows_joined(s.rows_now(), links, face_areas(s.points, s.corners, of, root.len()), filler)
     }
     Solid { faces: Faces { of, surfaces: s.faces.surfaces.clone(), names, sides: .None }, ..s.clone() }
 }
@@ -186,11 +186,7 @@ fn Faces.followed_by(first: Faces, next: Faces) -> Faces {
 
 /// The names after `by` other faces moved in front of these
 fn Faces.names_behind(f: Faces, by: u64) -> Vec<NameRow> {
-    [r.at(match r.place {
-        .Whole(n) => NamePlace.Whole(FaceNumber { index: by + n.index })
-        .Within(n) => NamePlace.Within(FaceNumber { index: by + n.index })
-        .Gone => NamePlace.Gone
-    }) for r in f.names]
+    [if r.number() is .Some(n) { r.at(r.place.on(FaceNumber { index: by + n.index })) } else { r.clone() } for r in f.names]
 }
 
 /// The faces of some of the triangles, in the order given, numbered anew without gaps

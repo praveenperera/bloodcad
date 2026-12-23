@@ -11,11 +11,13 @@ namespace cad
 }
 
 /// Where the face behind a name is now
-@derive(Copy, Eq) enum NamePlace {
+@derive(Copy) enum NamePlace {
     /// All triangles with this number
     Whole(FaceNumber)
-    /// Some triangles with this number. The line between them and the others is gone
-    Within(FaceNumber)
+    /// A part of this face, which had this area then. The line between that part and the rest is gone
+    Within { face: FaceNumber, area: f64 }
+    /// A part of this face, unless it was that part that went away when the face lost some of its area
+    Unsure(FaceNumber)
     /// No triangle is left
     Gone
 }
@@ -25,7 +27,12 @@ struct NameRow { feature: str, part: FacePart, place: NamePlace }
 
 /// The number where the face is, if it is anywhere
 fn NameRow.number(r: NameRow) -> Option<FaceNumber> {
-    match r.place { .Whole(n) | .Within(n) => .Some(n), .Gone => .None }
+    match r.place { .Whole(n) | .Unsure(n) => .Some(n), .Within { face, .. } => .Some(face), .Gone => .None }
+}
+
+/// The same place on a face with another number
+fn NamePlace.on(p: NamePlace, n: FaceNumber) -> NamePlace {
+    match p { .Whole(_) => .Whole(n), .Within { area, .. } => .Within { face: n, area }, .Unsure(_) => .Unsure(n), .Gone => .Gone }
 }
 
 fn NameRow.at(r: NameRow, place: NamePlace) -> NameRow { NameRow { feature: r.feature.clone(), part: r.part, place } }
@@ -69,11 +76,53 @@ fn Faces.names_gone(f: Faces) -> Vec<NameRow> { rows_in_use(f.names, Vec.filled(
 /// One face that went into another: the number it had and the one that its triangles have now
 @derive(Copy, Eq) struct FaceLink { from: u64, to: u64 }
 
-/// The rows after faces became one. `links` has every face with triangles, each pair once
+/// The area of the triangles with each number
+fn face_areas(points: [V3], corners: [u64], of: [FaceNumber], count: u64) -> Vec<f64> {
+    let out: Vec<f64> = Vec.filled(count, 0.0)
+    for t in 0..of.len() {
+        let a = points[corners[3 * t]]
+        out[of[t].index] += points[corners[3 * t + 1]].minus(a).cross(points[corners[3 * t + 2]].minus(a)).len() / 2.0
+    }
+    out
+}
+
+/// The rows as they are now. Names on a part of a face are `Unsure` once the face is smaller than it was, as nothing
+/// tells which part went away
 ///
-/// A name that all faces of a new one had stays whole. Any other covers only a part from now on. Faces from number
+/// An edit that can make a face larger, by a larger scale as well, has to begin with these rows and end with
+/// `with_names_measured`
+fn Solid.rows_now(s: Solid) -> Vec<NameRow> {
+    if !s.faces.names.any({ r => r.place is .Within { .. } }) { return s.faces.names.clone() }
+    let areas = face_areas(s.points, s.corners, s.faces.of, s.face_count())
+    // cleaning moves a rim by a speck at most
+    let slack: Vec<f64> = [1e-9 * a for a in areas]
+    for h in 0..s.corners.len() {
+        let f = s.faces.of[h / 3]
+        if s.faces.of[s.pair[h] / 3] != f { slack[f.index] += SPECK * s.corner(h).minus(s.corner(after(h))).len() }
+    }
+    let out: Vec<NameRow> = []
+    for r in s.faces.names {
+        let lost = if r.place is .Within { face, area } { area - areas[face.index] > slack[face.index] } else { false }
+        out.push(if lost && r.number() is .Some(n) { r.at(.Unsure(n)) } else { r.clone() })
+    }
+    out
+}
+
+/// The same solid, where names on a part of a face count from its area of now. For after an edit that began with `rows_now`
+fn Solid.with_names_measured(move s: Solid) -> Solid {
+    if !s.faces.names.any({ r => r.place is .Within { .. } }) { return s }
+    let areas = face_areas(s.points, s.corners, s.faces.of, s.face_count())
+    for r in mut s.faces.names { if r.place is .Within { face, .. } { r.place = .Within { face, area: areas[face.index] } } }
+    s
+}
+
+/// The rows after faces became one. `links` has every face with triangles, each pair once, and `areas` those of the new faces
+///
+/// A name that all faces of a new one had stays whole, also when each had it for another part of the feature. Any other
+/// covers only a part from now on. Faces from number
 /// `filler` on have no say, as they only fill a gap between the others
-fn rows_joined(rows: [NameRow], links: [FaceLink], count: u64, filler: u64) -> Vec<NameRow> {
+fn rows_joined(rows: [NameRow], links: [FaceLink], areas: [f64], filler: u64) -> Vec<NameRow> {
+    let count = areas.len()
     let used: Vec<bool> = Vec.filled(count, false)
     let members: Vec<u64> = Vec.filled(count, 0u64)
     let targets: Vec<Vec<u64>> = Vec.from_fn<Vec<u64>>(count) { _ => [] }
@@ -86,21 +135,44 @@ fn rows_joined(rows: [NameRow], links: [FaceLink], count: u64, filler: u64) -> V
     let places: Map<str, u64> = Map.new()
     let out: Vec<NameRow> = []
     let whole: Vec<u64> = []
+    // the features that cover a face behind each new one, and how many of those faces
+    let seen: Map<str, bool> = Map.new()
+    let covered: Map<str, u64> = Map.new()
+    let features: Vec<(FaceNumber, str)> = []
     for r in rows_in_use(rows, used) {
         let .Some(old) = r.number() else { out.push(r.clone()); whole.push(0); continue }
         for to in targets[old.index] {
+            if r.place is .Whole(_) && old.index < filler {
+                let mark = "${old.index} $to ${r.feature}"
+                if !seen.contains(mark) {
+                    seen.insert(mark, true)
+                    let name = "$to ${r.feature}"
+                    if !covered.contains(name) { features.push((FaceNumber { index: to }, r.feature.clone())) }
+                    covered.insert(name.clone(), (covered.lookup(name) ?? 0) + 1)
+                }
+            }
             let key = "$to ${r.key()}"
             let at = places.lookup(key) ?? out.len()
             if at == out.len() {
                 places.insert(key, at)
-                out.push(r.at(.Within(FaceNumber { index: to })))
+                out.push(r.at(.Unsure(FaceNumber { index: to })))
                 whole.push(0)
             }
+            // one part that is surely there is enough
+            if !(r.place is .Unsure(_)) { out[at].place = .Within { face: FaceNumber { index: to }, area: areas[to] } }
             if r.place is .Whole(_) { whole[at] += 1 }
         }
     }
+    let has: Map<str, bool> = Map.new()
     for i in 0..out.len() {
-        if out[i].place is .Within(n) { if whole[i] >= members[n.index] { out[i].place = .Whole(n) } }
+        let .Some(n) = out[i].number() else { continue }
+        if whole[i] >= members[n.index] { out[i].place = .Whole(n); has.insert("${n.index} ${out[i].feature}", true) }
+    }
+    for f in features {
+        let name = "${f.0.index} ${f.1}"
+        if (covered.lookup(name) ?? 0) >= members[f.0.index] && !has.contains(name) {
+            out.push(NameRow { feature: f.1.clone(), part: .All, place: .Whole(f.0) })
+        }
     }
     out
 }
@@ -133,7 +205,7 @@ fn Solid.split_faces(mut s: Solid, triangles: [u64]) -> Vec<(FaceNumber, FaceNum
     let more: Vec<NameRow> = []
     for r in s.faces.names {
         if r.number() is .Some(n) && now[n.index] != n {
-            more.push(r.at(if r.place is .Whole(_) { NamePlace.Whole(now[n.index]) } else { NamePlace.Within(now[n.index]) }))
+            more.push(r.at(r.place.on(now[n.index])))
         }
     }
     s.faces.names.append_move(more)

@@ -57,6 +57,7 @@ pub fn Solid.with_new_faces_named(s: Solid, name: str, before: Solid) -> Solid f
     let old = before.face_count()
     if s.face_count() < old { fail .NotAnEdit { name: name.clone() } }
     for i in 0..old { if !s.faces.surfaces[i].is_unchanged(before.faces.surfaces[i]) { fail .NotAnEdit { name: name.clone() } } }
+    if !s.keeps_free_faces(before) { fail .NotAnEdit { name: name.clone() } }
     let used = numbers_in_use(s.faces.of, s.face_count())
     let fresh = [FaceNumber { index: i } for i in old..used.len() if used[i]]
     if fresh.len() == 0 { fail .NoNewFace { name: name.clone() } }
@@ -64,6 +65,27 @@ pub fn Solid.with_new_faces_named(s: Solid, name: str, before: Solid) -> Solid f
     out.name_faces(fresh, name)
     out
 }
+
+/// Whether faces without an exact surface still lie on those of `before`, whose surfaces cannot tell
+fn Solid.keeps_free_faces(s: Solid, before: Solid) -> bool {
+    let free: Vec<u64> = [t for t in 0..s.triangle_count()
+        if s.faces.of[t].index < before.face_count() && s.faces.surfaces[s.faces.of[t].index] is .Free | .Unknown { .. }]
+    if free.len() == 0 { return true }
+    let tree = before.tree(0.0)
+    // another shape is off nearly everywhere, so many places spread over all faces are enough
+    let step = 1 + free.len() / FREE_PLACES
+    let i = 0u64
+    while i < free.len() {
+        let p = s.triangle(free[i])
+        let middle = p[0].plus(p[1]).plus(p[2]).times(1.0 / 3.0)
+        if before.nearest_point(tree, middle).minus(middle).len() > FREE_SLACK { return false }
+        i += step
+    }
+    true
+}
+const FREE_PLACES: u64 = 2000
+/// How far an edit may leave a free face from where it was, which is more than cleaning does
+const FREE_SLACK: f64 = 1e-4
 
 /// Names chosen faces. When only a part of a face is chosen, that part gets a face number of its own
 ///
@@ -122,6 +144,8 @@ fn Solid.names_on(s: Solid, faces: [FaceNumber]) -> Vec<str> {
 fn Solid.rows_of(s: Solid, name: FaceName) -> Vec<NameRow> fails { FaceNameError } {
     if name.part is .Side { n, of } { if n >= of { fail .BadSide { name: name.words() } } }
     let own: Vec<NameRow> = [r.clone() for r in s.faces.names if r.feature == name.feature]
+    // only a part of a face needs a look at the areas
+    if own.any({ r => r.place is .Within { .. } }) { own = [r.clone() for r in s.rows_now() if r.feature == name.feature] }
     if own.len() == 0 { fail .Unknown { name: name.words(), known: s.names() } }
     let fits: Vec<NameRow> = [r.clone() for r in own if name.part == .All || r.part == name.part]
     if fits.len() == 0 {
@@ -135,15 +159,15 @@ fn Solid.rows_of(s: Solid, name: FaceName) -> Vec<NameRow> fails { FaceNameError
     here
 }
 
-/// Which face numbers a name covers as a whole. Fails with `Joined` when the line to a neighbor is gone
+/// Which face numbers a name covers as a whole. Fails with `Joined` when it covers only a part of another one
 fn Solid.numbers_named(s: Solid, name: FaceName) -> Vec<bool> fails { FaceNameError } {
     let out: Vec<bool> = Vec.filled(s.face_count(), false)
-    for r in s.rows_of(name)? {
-        match r.place {
-            .Whole(n) => { out[n.index] = true }
-            .Within(n) => fail .Joined { name: name.words(), with: s.other_names([n], name) }
-            .Gone => {}
-        }
+    let rows = s.rows_of(name)?
+    for r in rows {
+        if r.place is .Whole(n) { out[n.index] = true }
+    }
+    for r in rows {
+        if r.number() is .Some(n) { if !out[n.index] { fail .Joined { name: name.words(), with: s.other_names([n], name) } } }
     }
     out
 }
@@ -160,18 +184,26 @@ fn Solid.other_names(s: Solid, faces: [FaceNumber], name: FaceName) -> Vec<str> 
 /// The exact surface that all faces behind a name lie on, to place a sketch, take a distance or find the axis of a hole
 ///
 /// It does not matter how many pieces are left, or whether a neighbor is flush with them. Fails with `Several` when the
-/// faces lie on more than one surface, and with `NotExact` when only triangles tell where they are
+/// faces lie on more than one surface, with `NotExact` when only triangles tell where they are, and with `Joined` when the line
+/// to a neighbor is gone and the face of both got smaller, since the part with the name may have gone away
 pub fn Solid.named_surface(s: Solid, name: FaceName) -> Surface fails { FaceNameError } {
     let found: Vec<Surface> = []
     let seen: Vec<bool> = Vec.filled(s.face_count(), false)
     let exact = true
+    let unsure: Vec<FaceNumber> = []
     for r in s.rows_of(name)? {
         let .Some(n) = r.number() else { continue }
+        if r.place is .Unsure(_) { unsure.push(n); continue }
         if seen[n.index] { continue }
         seen[n.index] = true
         let surface = s.faces.surfaces[n.index]
         if surface is .Free | .Unknown { .. } { exact = false }
         if !found.any({ f => f.is_flush_with(surface) }) { found.push(surface) }
+    }
+    // a face that may be gone changes nothing only when it lies on the same surface
+    for n in unsure {
+        let surface = s.faces.surfaces[n.index]
+        if found.len() != 1 || !found[0].is_flush_with(surface) { fail .Joined { name: name.words(), with: s.other_names([n], name) } }
     }
     if found.len() > 1 { fail .Several { name: name.words(), count: found.len() } }
     if !exact { fail .NotExact { name: name.words() } }
@@ -230,7 +262,7 @@ pub fn Topology.named_face(t: Topology, name: FaceName) -> Face fails { FaceName
 fn Topology.numbers_under(t: Topology, name: FaceName) -> Vec<bool> fails { InspectError } {
     let out: Vec<bool> = Vec.filled(t.solid.face_count(), false)
     match (try t.solid.rows_of(name)) {
-        .Ok(rows) => { for r in rows { if r.number() is .Some(n) { out[n.index] = true } } }
+        .Ok(rows) => { for r in rows { if r.number() is .Some(n) && !(r.place is .Unsure(_)) { out[n.index] = true } } }
         .Err(e) => { if !(e is .Gone { .. }) { fail .NoSuchName } }
     }
     out

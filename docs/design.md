@@ -297,6 +297,10 @@ face has to be whole:
 | Nobody gave the name | `Unknown` | `Unknown` | `Unknown` |
 | Only triangles tell where it is, as for a free shape | `NotExact` | Its triangles | The face |
 
+`with_flush_faces_joined`, `stretch`, `move_faces` and `remove_faces` drop lines between flush faces, so nothing tells any longer
+which part of the joined face had the name. When a later cut or union makes that face smaller, the part with the name may be
+what went away, and `named_surface` answers `Joined` as well. Give names after such a step, or ask for the surface before the cut.
+
 `named_edges(a, b)` gives the edges where two named faces meet, and fails with `Apart` when both are there and do not
 meet. That is the only name of an edge. All kinds are in `cad.FaceNameError`, each with the name that was asked for.
 

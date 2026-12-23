@@ -27,7 +27,8 @@ namespace cad
     Gone { name: str }
     /// The name leads to this many faces, or surfaces for `named_surface`
     Several { name: str, count: u64 }
-    /// The face is flush with a neighbor and forms one face with it. `with` has the other names on it, if it has any
+    /// The face is flush with a neighbor and forms one face with it. `with` has the other names on it, if it has any.
+    /// `named_surface` fails with it only when that face got smaller since, as the part with the name may have gone away
     Joined { name: str, with: Vec<str> }
     /// Only triangles tell where the face is, as for a free shape or a round face from a file
     NotExact { name: str }
