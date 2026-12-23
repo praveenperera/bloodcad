@@ -1,0 +1,80 @@
+namespace cad
+
+/// A number that may change from place to place, such as a wall that gets thicker toward the bottom
+///
+/// It always knows the lowest and highest value that it can take, which size the grid and guard walls.
+/// brepjs calls this a scalar field
+pub struct Graded { priv node: GradedNode, priv low: f64, priv high: f64 }
+
+/// A straight change from `first` at the distance `from` to `last` at the distance `to`, level outside of them
+@derive(Copy) pub struct Ramp { pub from: f64, pub to: f64, pub first: f64, pub last: f64 }
+
+enum GradedNode {
+    Constant(f64)
+    Along { axis: Axis, ramp: Ramp }
+    Around { axis: Axis, ramp: Ramp }
+    Distance { shape: ImplicitNode, scale: f64, plus: f64 }
+    Clamped { inner: GradedNode, low: f64, high: f64 }
+}
+
+/// The same number everywhere. brepjs calls this `sdfFieldConst`
+pub fn Graded.constant(value: f64) -> Graded fails { ImplicitError } {
+    if !(value.abs() <= REACH) { fail .BadSize }
+    Graded { node: .Constant(value), low: value, high: value }
+}
+
+/// Changes with the distance along an axis from the point it goes through. brepjs calls this `sdfFieldAxialRamp`
+pub fn Graded.along(axis: Axis, ramp: Ramp) -> Graded fails { ImplicitError } {
+    let r = ramp.checked()?
+    if !axis.through.in_reach() { fail .BadSize }
+    Graded { node: .Along { axis, ramp: r }, low: r.first.min(r.last), high: r.first.max(r.last) }
+}
+
+/// Changes with the distance from an axis. brepjs calls this `sdfFieldRadialRamp`
+pub fn Graded.around(axis: Axis, ramp: Ramp) -> Graded fails { ImplicitError } {
+    let r = ramp.checked()?
+    if !axis.through.in_reach() { fail .BadSize }
+    Graded { node: .Around { axis, ramp: r }, low: r.first.min(r.last), high: r.first.max(r.last) }
+}
+
+/// The signed distance to a shape, times `scale`, plus `plus`. brepjs calls this `sdfFieldFromSdf`
+///
+/// It has no limits, so most uses need `clamped`
+pub fn Graded.distance(shape: Implicit, scale: f64 = 1.0, plus: f64 = 0.0) -> Graded fails { ImplicitError } {
+    if !(scale.abs() <= REACH && plus.abs() <= REACH) { fail .BadSize }
+    Graded { node: .Distance { shape: shape.node.clone(), scale, plus }, low: -std.f64.INFINITY, high: std.f64.INFINITY }
+}
+
+/// Keeps the number between two limits. brepjs calls this `sdfFieldClamp`
+pub fn Graded.clamped(g: Graded, low: f64, high: f64) -> Graded fails { ImplicitError } {
+    if !(low.abs() <= REACH && high.abs() <= REACH) { fail .BadSize }
+    if low > high { fail .BadRange }
+    Graded {
+        node: .Clamped { inner: g.node.clone(), low, high }
+        low: std.f64.clamp(g.low, low, high), high: std.f64.clamp(g.high, low, high)
+    }
+}
+
+/// The value at a place
+pub fn Graded.at(g: Graded, p: V3) -> f64 { g.node.at(p) }
+
+/// The lowest and the highest value it can take, infinite when it has no limit
+pub fn Graded.limits(g: Graded) -> (f64, f64) { (g.low, g.high) }
+
+fn Ramp.checked(r: Ramp) -> Ramp fails { ImplicitError } {
+    for x in [r.from, r.to, r.first, r.last] { if !(x.abs() <= REACH) { fail .BadSize } }
+    if r.from == r.to { fail .BadRange }
+    r
+}
+
+fn Ramp.at(r: Ramp, x: f64) -> f64 { r.first + (r.last - r.first) * std.f64.clamp((x - r.from) / (r.to - r.from), 0.0, 1.0) }
+
+fn GradedNode.at(n: GradedNode, p: V3) -> f64 {
+    match n {
+        .Constant(value) => value
+        .Along { axis, ramp } => ramp.at(p.minus(axis.through).dot(axis.direction.vector()))
+        .Around { axis, ramp } => ramp.at(p.minus(axis.through).cross(axis.direction.vector()).len())
+        .Distance { shape, scale, plus } => shape.at(p) * scale + plus
+        .Clamped { inner, low, high } => std.f64.clamp(inner.at(p), low, high)
+    }
+}

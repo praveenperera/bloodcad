@@ -1,0 +1,84 @@
+namespace cad
+
+/// A surface that repeats in all three directions and splits space in two equal parts
+@derive(Copy, Eq) pub enum LatticeSurface { Gyroid, SchwarzP, Diamond }
+
+/// How thick the walls of a lattice are
+pub enum LatticeWall {
+    /// In millimeters. Measured along the slope of the surface, so walls come out at most
+    /// 9% too thin where they take up to an eighth of the period
+    Thick(Graded)
+    /// In units of the formula behind the surface, as in brepjs. A wall is then between 0.09 and 0.16 times
+    /// the period per unit
+    Level(Graded)
+}
+
+/// Walls of one thickness in millimeters
+pub fn LatticeWall.mm(thickness: f64) -> LatticeWall fails { ImplicitError } { .Thick(Graded.constant(thickness)?) }
+
+/// Walls along a repeating surface, which has no end. brepjs calls this `sdfLattice`
+///
+/// `period` is the size of one cell of the pattern in mm. Letting it change bends the pattern, so
+/// change the wall instead where possible
+pub fn Implicit.lattice(surface: LatticeSurface, period: Graded, wall: LatticeWall) -> Implicit fails { ImplicitError } {
+    let (low, high) = period.limits()
+    if !(low > 0.0) || !(high <= REACH) { fail .BadRange }
+    let (least, most) = match wall { .Thick(g) => g.limits(), .Level(g) => g.limits() }
+    if !(least > 0.0) || !(most <= REACH) { fail .BadRange }
+    // no slope of the three formulas is steeper than the square root of 3 per radian
+    let thinnest = match wall {
+        .Thick(_) => least
+        .Level(_) => least * low / (2.0 * std.f64.PI * 3.0f64.sqrt())
+    }
+    Implicit { node: .Periodic { surface, period: period.clone(), wall: wall.clone() }, reach: .None, thinnest, exact: INEXACT }
+}
+
+/// Round bars along x, y and z that cross at every multiple of `period`. brepjs calls this `sdfStrutLattice`
+pub fn Implicit.struts(period: f64, radius: Graded) -> Implicit fails { ImplicitError } {
+    let (low, high) = radius.limits()
+    if !sized(period) { fail .BadSize }
+    if !(low > 0.0) || !(high <= REACH) { fail .BadRange }
+    // bars that touch leave no gap to keep open
+    let gap = if 2.0 * high < period { period - 2.0 * high } else { std.f64.INFINITY }
+    Implicit {
+        node: .Struts { period, radius: radius.clone() }, reach: .None, thinnest: gap.min(2.0 * low)
+        exact: Exact { inside: false, outside: low == high }
+    }
+}
+
+/// The formula of the surface and its slope per radian
+fn LatticeSurface.value(s: LatticeSurface, p: V3) -> (f64, V3) {
+    let (sx, cx) = std.f64.sin_cos(p.x)
+    let (sy, cy) = std.f64.sin_cos(p.y)
+    let (sz, cz) = std.f64.sin_cos(p.z)
+    match s {
+        .Gyroid => (sx * cy + sy * cz + sz * cx, v3(cx * cy - sz * sx, cy * cz - sx * sy, cz * cx - sy * sz))
+        .SchwarzP => (cx + cy + cz, v3(-sx, -sy, -sz))
+        .Diamond => (
+            sx * sy * sz + sx * cy * cz + cx * sy * cz + cx * cy * sz,
+            v3(cx * sy * sz + cx * cy * cz - sx * sy * cz - sx * cy * sz,
+                sx * cy * sz - sx * sy * cz + cx * cy * cz - cx * sy * sz,
+                sx * sy * cz - sx * cy * sz - cx * sy * sz + cx * cy * cz),
+        )
+    }
+}
+
+fn LatticeSurface.wall_at(s: LatticeSurface, p: V3, period: f64, wall: LatticeWall) -> f64 {
+    let turn = 2.0 * std.f64.PI / period
+    let (value, slope) = s.value(p.times(turn))
+    match wall {
+        .Level(g) => value.abs() - g.at(p) / 2.0
+        // at the middle of a cell the slope is zero, far from any wall
+        .Thick(g) => (value.abs() / (slope.len() * turn).max(1e-9)).min(period) - g.at(p) / 2.0
+    }
+}
+
+/// Distance to the nearest center line of the bars
+fn strut_distance(p: V3, period: f64) -> f64 {
+    let x = p.x - period * (p.x / period).round()
+    let y = p.y - period * (p.y / period).round()
+    let z = p.z - period * (p.z / period).round()
+    // leaving out the farthest of the three directions gives the nearest bar
+    let all = x * x + y * y + z * z
+    (all - (x * x).max(y * y).max(z * z)).max(0.0).sqrt()
+}
