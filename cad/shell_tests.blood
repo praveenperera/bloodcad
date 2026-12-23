@@ -25,15 +25,24 @@ test "a box is hollowed out" {
     assert declined(try shell(cube(3.0, 0.0, 0.0, 0.0)?, facing(b, UP)?, 1.0)) == .Some(.Shape(.WrongSolid))
 }
 
-test "round and inner walls keep their thickness" {
+test "round walls keep their thickness" {
     let pi = std.f64.PI
     let fine = Tolerance.new(0.001, 3.0)?
     let rod = cylinder(10.0, 20.0, .{ tolerance: fine })?
     let mug = shell(rod, facing(rod, UP)?, 2.0, fine)?
     assert near(mug.volume(), pi * (100.0 * 20.0 - 64.0 * 18.0), 0.5) && sound(mug)
+}
+
+test "a hollow ball keeps a thin wall" {
+    let pi = std.f64.PI
+    let fine = Tolerance.new(0.001, 3.0)?
     let ball = sphere(10.0, .{ tolerance: fine })?
     assert near(hollow(ball, 0.4, fine)?.volume(), 4.0 / 3.0 * pi * (1000.0 - 9.6 * 9.6 * 9.6), 0.5)
-    // an inner edge gets a round inside the wall
+}
+
+test "an inner edge gets a round inside the wall" {
+    let pi = std.f64.PI
+    let fine = Tolerance.new(0.001, 3.0)?
     let step = union(box(20.0, 10.0, 6.0)?, box(8.0, 10.0, 14.0)?)?
     let bath = shell(step, facing(step, v3(0.0, -1.0, 0.0))?, 1.0, fine)?
     let room = (18.0 * 4.0 + 6.0 * 8.0 + (1.0 - pi / 4.0)) * 9.0
@@ -60,6 +69,12 @@ test "offsets grow with rounds and shrink with corners" {
     let grown = offset(b, 1.0, fine)?
     assert near(grown.volume(), round_block(12.0, 10.0, 8.0, 1.0), 0.05) && sound(grown)
     assert near(offset(b, -1.0)?.volume(), 8.0 * 6.0 * 4.0, 1e-6)
+}
+
+test "offsets of a step and a ring" {
+    let pi = std.f64.PI
+    let fine = Tolerance.new(0.001, 3.0)?
+    let b = centered(10.0, 8.0, 6.0)?
     let step = union(box(20.0, 10.0, 6.0)?, box(8.0, 10.0, 14.0)?)?
     let more = offset(step, 1.0)?
     assert sound(more) && more.volume() > step.volume() + step.area() && near(more.bounds().high.z, 15.0, 1e-9)

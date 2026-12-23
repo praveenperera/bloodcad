@@ -599,7 +599,7 @@ solids	printing	section(options){approximation planeSize}	topology/api	missing		
 solids	printing	sectionToFace	topology/api	done	cad.Solid.section	case:solids/section-of-a-plate; cad.planes halve and section a solid	one outline for each separate area
 solids	printing	sectionToFace(options){approximation planeSize}	topology/api	missing			planeSize has no meaning, because the plane has no end. approximation is missing: outlines consist of facets
 solids	printing	shell	topology/api	done	cad.shell; cad.hollow; cad.shell_around	case:solids/shell-open-box; case:solids/shell-open-cylinder; case:solids/shell-too-thick; cad.walls thicker than a round still come out right	also with no opening, and with the wall outside. A wall a little thicker than the rounds beside an opening can be refused
-solids	printing	shell(options){tolerance}	topology/api	done	cad.shell	cad.round and inner walls keep their thickness	
+solids	printing	shell(options){tolerance}	topology/api	done	cad.shell	cad.round walls keep their thickness	
 solids	printing	slice	topology/api	done	cad.Solid.sections	cad.planes halve and section a solid	
 solids	printing	slice(options){approximation planeSize}	topology/api	missing			planeSize has no meaning, because the plane has no end. approximation is missing: outlines consist of facets
 solids	printing	split	topology/api	done	cad.Solid.split_by; cad.Solid.halved	case:solids/cut-in-half; case:solids/two-solids-from-one-cut; cad.tools split a solid into all of its pieces	the tools are planes and solids
@@ -730,7 +730,7 @@ solids	printing	Wrapped3D.removeFaces	topology/wrapperFns	partial	cad.remove_fac
 solids	printing	Wrapped3D.section	topology/wrapperFns	done	cad.Solid.section	case:solids/section-of-a-plate; cad.planes halve and section a solid	gives closed outlines with holes in the plane, not loose edges; a function of its own, without the wrapper
 solids	printing	Wrapped3D.section(options){approximation planeSize}	topology/wrapperFns	missing			planeSize has no meaning, because the plane has no end. approximation is missing: outlines consist of facets
 solids	printing	Wrapped3D.shell	topology/wrapperFns	done	cad.shell; cad.hollow; cad.shell_around	case:solids/shell-open-box; case:solids/shell-open-cylinder; case:solids/shell-too-thick; cad.walls thicker than a round still come out right	also with no opening, and with the wall outside. A wall a little thicker than the rounds beside an opening can be refused; a function of its own, without the wrapper
-solids	printing	Wrapped3D.shell(options){tolerance}	topology/wrapperFns	done	cad.shell	cad.round and inner walls keep their thickness	a function of its own, without the wrapper
+solids	printing	Wrapped3D.shell(options){tolerance}	topology/wrapperFns	done	cad.shell	cad.round walls keep their thickness	a function of its own, without the wrapper
 solids	printing	Wrapped3D.slice	topology/wrapperFns	done	cad.Solid.sections	cad.planes halve and section a solid	a function of its own, without the wrapper
 solids	printing	Wrapped3D.slice(options){approximation planeSize}	topology/wrapperFns	missing			planeSize has no meaning, because the plane has no end. approximation is missing: outlines consist of facets
 solids	printing	Wrapped3D.split	topology/wrapperFns	done	cad.Solid.split_by; cad.Solid.halved	case:solids/cut-in-half; case:solids/two-solids-from-one-cut; cad.tools split a solid into all of its pieces	the tools are planes and solids; a function of its own, without the wrapper
