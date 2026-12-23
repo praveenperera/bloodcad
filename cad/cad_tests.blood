@@ -1,0 +1,94 @@
+namespace cad
+
+fn near(a: f64, b: f64, by: f64) -> bool { (a - b).abs() <= by }
+
+fn unit_plate(x: f64, y: f64) -> Profile { path_from(0.0, 0.0).line_to(x, 0.0).line_to(x, y).line_to(0.0, y).close() }
+
+test "sketches become solids with the exact volume" {
+    provide { Native } {
+        let k = Kernel.open()?
+        defer Kernel.close(move k)
+        assert kernel_version() == "7.9.2"
+        let plate = k.extrude(unit_plate(4.0, 3.0), plane_xy(1.0), 2.0)?
+        assert near(k.volume(plate)?, 24.0, 1e-9)
+        assert near(k.bounds(plate)?.high.z, 3.0, 1e-6)
+        // a stretched and turned ellipse keeps area pi times both radii
+        let map = Affine.rotate(30.0).then_move(5.0, 2.0)
+        let disc = k.extrude(ellipse(3.0, 1.0)?.mapped(map).mapped(Affine.scale(1.0, 2.0)), plane_yz(0.0), -1.0)?
+        assert near(k.volume(disc)?, 6.0 * std.f64.PI, 1e-6)
+        let rounded = k.extrude(rounded_rectangle(10.0, 6.0, 1.0)?, plane_xy(0.0), 1.0)?
+        assert near(k.volume(rounded)?, 56.0 + std.f64.PI, 1e-9)
+        // half a slot with one tangent end, closed by its mirror image
+        let slot = path_from(0.0, 0.0).line_to(4.0, 0.0).tangent_arc_to(4.0, 2.0)?.line_to(0.0, 2.0).close_with_mirror()?
+        assert near(k.volume(k.extrude(slot, plane_xy(0.0), 1.0)?)?, 16.0 + std.f64.PI, 1e-9)
+        let dome = path_from(-1.0, 0.0).arc_through(Point { x: 0.0, y: 1.0 }, Point { x: 1.0, y: 0.0 })?.close()
+        assert near(k.volume(k.extrude(dome, plane_xy(0.0), 1.0)?)?, std.f64.PI / 2.0, 1e-9)
+    }
+}
+
+test "lofts and booleans" {
+    provide { Native } {
+        let k = Kernel.open()?
+        defer Kernel.close(move k)
+        // a frustum from 4 by 4 to 2 by 2 over 3
+        let base = k.wire(unit_plate(4.0, 4.0), plane_xy(0.0))?
+        let top = k.wire(path_from(1.0, 1.0).line_to(3.0, 1.0).line_to(3.0, 3.0).line_to(1.0, 3.0).close(), plane_xy(3.0))?
+        assert near(k.volume(k.loft([base, top])?)?, 28.0, 1e-9)
+
+        let a = k.centered_box(2.0, 2.0, 2.0)?
+        let b = k.place(a, turned_z(90.0).then(moved(1.0, 0.0, 0.0)))?
+        assert near(k.volume(k.fuse(a, b)?)?, 12.0, 1e-9)
+        assert near(k.volume(k.cut(a, b)?)?, 4.0, 1e-9)
+        assert near(k.volume(k.intersect(a, b)?)?, 4.0, 1e-9)
+        let far = k.place(a, moved(5.0, 0.0, 0.0))?
+        assert near(k.distance(a, far)?, 3.0, 1e-9)
+        assert k.solid_count(k.intersect(a, far)?)? == 0
+        assert k.solid_count(k.group([a, far])?)? == 2
+        assert k.is_valid(b)?
+    }
+}
+
+fn why(r: Result<Shape, KernelError>) -> str {
+    match r { .Ok(_) => "accepted", .Err(e) => "${e.step}: ${e.reason}" }
+}
+
+test "bad input is refused with a reason" {
+    provide { Native } {
+        let k = Kernel.open()?
+        defer Kernel.close(move k)
+        let other = Kernel.open()?
+        defer Kernel.close(move other)
+        let box = k.centered_box(1.0, 1.0, 1.0)?
+        let foreign = other.centered_box(1.0, 1.0, 1.0)?
+        assert why(try k.cut(box, foreign)) == "cut: the shape belongs to another session"
+        let one = k.wire(unit_plate(1.0, 1.0), plane_xy(0.0))?
+        assert why(try k.loft([one])) == "loft: a loft needs at least two sections"
+        assert why(try k.centered_box(0.0, 1.0, 1.0)).starts_with("box: Open CASCADE: ")
+        assert why(try k.extrude(unit_plate(std.f64.INFINITY, 1.0), plane_xy(0.0), 1.0)) == "wire: a number is not finite"
+        assert (try rounded_rectangle(4.0, 4.0, 2.0)) is .Err(.BadCorner { .. })
+        assert (try path_from(0.0, 0.0).tangent_arc_to(1.0, 1.0)) is .Err(.NoArc)
+    }
+}
+
+test "a box exports as twelve outward triangles and one STEP solid" {
+    provide { Native } {
+        let k = Kernel.open()?
+        defer Kernel.close(move k)
+        let box = k.centered_box(2.0, 4.0, 6.0)?
+        let stl = k.stl(box, MeshTolerance { distance: 0.1, angle: 0.5 })?
+        assert stl.len() == 84 + 12 * 50
+        let r = std.bytes.Reader.new(stl)
+        assert r.skip(80).is_some() && r.u32_le() == .Some(12)
+        // signed tetrahedra add up to the volume only if every triangle faces out
+        let volume = 0.0
+        for _ in 0..12u64 {
+            let n = [0.0f64; 12]
+            for i in 0..12u64 { n[i] = std.f32.from_bits(r.u32_le() ?? 0).to_f64() }
+            assert r.skip(2).is_some()
+            volume += (n[3] * (n[7] * n[11] - n[8] * n[10]) - n[4] * (n[6] * n[11] - n[8] * n[9]) + n[5] * (n[6] * n[10] - n[7] * n[9])) / 6.0
+        }
+        assert near(volume, 48.0, 1e-5)
+        let step = std.text.from_utf8(k.step(box)?)?
+        assert step.starts_with("ISO-10303-21;") && step.contains("MANIFOLD_SOLID_BREP")
+    }
+}

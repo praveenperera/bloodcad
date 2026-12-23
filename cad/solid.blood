@@ -1,0 +1,239 @@
+namespace cad
+
+@derive(Copy) pub struct Vector { pub x: f64, pub y: f64, pub z: f64 }
+
+fn Vector.plus(a: Vector, b: Vector) -> Vector { Vector { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z } }
+fn Vector.times(a: Vector, k: f64) -> Vector { Vector { x: a.x * k, y: a.y * k, z: a.z * k } }
+
+/// A flat sketch surface with its x direction and normal
+pub struct Plane { origin: Vector, x: Vector, normal: Vector }
+
+/// The horizontal plane at a height
+pub fn plane_xy(z: f64) -> Plane {
+    Plane { origin: Vector { x: 0.0, y: 0.0, z }, x: Vector { x: 1.0, y: 0.0, z: 0.0 }, normal: Vector { x: 0.0, y: 0.0, z: 1.0 } }
+}
+/// The upright plane across the x axis, with sketch x along y and sketch y along z
+pub fn plane_yz(x: f64) -> Plane {
+    Plane { origin: Vector { x, y: 0.0, z: 0.0 }, x: Vector { x: 0.0, y: 1.0, z: 0.0 }, normal: Vector { x: 1.0, y: 0.0, z: 0.0 } }
+}
+
+/// A turn followed by a move, so a placed part keeps its size
+pub struct Placement { priv x: Vector, priv y: Vector, priv z: Vector, priv move_by: Vector }
+
+const STILL: Placement = Placement {
+    x: Vector { x: 1.0, y: 0.0, z: 0.0 },
+    y: Vector { x: 0.0, y: 1.0, z: 0.0 },
+    z: Vector { x: 0.0, y: 0.0, z: 1.0 },
+    move_by: Vector { x: 0.0, y: 0.0, z: 0.0 },
+}
+
+pub fn moved(x: f64, y: f64, z: f64) -> Placement { Placement { move_by: Vector { x, y, z }, ..STILL } }
+pub fn turned_x(degrees: f64) -> Placement {
+    let (s, c) = std.f64.sin_cos(radians(degrees))
+    Placement { y: Vector { x: 0.0, y: c, z: s }, z: Vector { x: 0.0, y: -s, z: c }, ..STILL }
+}
+pub fn turned_y(degrees: f64) -> Placement {
+    let (s, c) = std.f64.sin_cos(radians(degrees))
+    Placement { x: Vector { x: c, y: 0.0, z: -s }, z: Vector { x: s, y: 0.0, z: c }, ..STILL }
+}
+pub fn turned_z(degrees: f64) -> Placement {
+    let (s, c) = std.f64.sin_cos(radians(degrees))
+    Placement { x: Vector { x: c, y: s, z: 0.0 }, y: Vector { x: -s, y: c, z: 0.0 }, ..STILL }
+}
+fn Placement.turn(p: Placement, v: Vector) -> Vector { p.x.times(v.x).plus(p.y.times(v.y)).plus(p.z.times(v.z)) }
+/// Applies `p` first and `next` after it
+pub fn Placement.then(p: Placement, next: Placement) -> Placement {
+    Placement { x: next.turn(p.x), y: next.turn(p.y), z: next.turn(p.z), move_by: next.turn(p.move_by).plus(next.move_by) }
+}
+fn Placement.matrix(p: Placement) -> [f64; 12] {
+    [p.x.x, p.y.x, p.z.x, p.move_by.x, p.x.y, p.y.y, p.z.y, p.move_by.y, p.x.z, p.y.z, p.z.z, p.move_by.z]
+}
+
+/// The C ABI in `bridge/bloodcad.h`
+pub extern service Native {
+    priv fn last_error(mut text: [u8]) -> std.ffi.CSize = "bc_last_error"
+    priv fn kernel_version(mut text: [u8]) -> std.ffi.CSize = "bc_kernel_version"
+    priv fn open(mut session: u64) -> i32 = "bc_open"
+    priv fn close(session: u64) = "bc_close"
+    priv fn wire(session: u64, curves: [f64], plane: [f64], mut out: u64) -> i32 = "bc_wire"
+    priv fn loft(session: u64, wires: [u64], ruled: i32, mut out: u64) -> i32 = "bc_loft"
+    priv fn extrude(session: u64, wire: u64, x: f64, y: f64, z: f64, mut out: u64) -> i32 = "bc_extrude"
+    priv fn cuboid(session: u64, x: f64, y: f64, z: f64, mut out: u64) -> i32 = "bc_box"
+    priv fn boolean(session: u64, operation: i32, a: u64, b: u64, mut out: u64) -> i32 = "bc_boolean"
+    priv fn place(session: u64, shape: u64, matrix: [f64], mut out: u64) -> i32 = "bc_place"
+    priv fn compound(session: u64, parts: [u64], mut out: u64) -> i32 = "bc_compound"
+    priv fn is_valid(session: u64, shape: u64, mut out: i32) -> i32 = "bc_is_valid"
+    priv fn solid_count(session: u64, shape: u64, mut out: u64) -> i32 = "bc_solid_count"
+    priv fn volume(session: u64, shape: u64, mut out: f64) -> i32 = "bc_volume"
+    priv fn distance(session: u64, a: u64, b: u64, mut out: f64) -> i32 = "bc_distance"
+    priv fn bounds(session: u64, shape: u64, mut out: [f64]) -> i32 = "bc_bounds"
+    priv fn mesh(session: u64, shape: u64, tolerance: f64, angle: f64, mut floats: u64) -> i32 = "bc_mesh"
+    priv fn take_mesh(session: u64, mut out: [f32]) -> i32 = "bc_take_mesh"
+    priv fn step(session: u64, shape: u64, mut bytes: u64) -> i32 = "bc_step"
+    priv fn take_step(session: u64, mut out: [u8]) -> i32 = "bc_take_step"
+}
+
+/// The kernel refused a step of the model
+pub struct KernelError { pub step: str, pub reason: str }
+
+/// Owns every shape made with it and must be closed once
+pub linear struct Kernel { priv session: u64 }
+
+/// A solid or a group of solids that stays usable until its kernel closes
+@derive(Copy) pub struct Shape { priv id: u64 }
+@derive(Copy) pub struct Wire { priv id: u64 }
+
+/// A box that holds a shape without gaps
+@derive(Copy) pub struct Bounds { pub low: Vector, pub high: Vector }
+
+fn text(read: (mut [u8]) -> std.ffi.CSize) -> str {
+    let buffer = [0u8; 512]
+    let length = std.num.min(read(mut buffer).to_u64(), 512)
+    std.text.from_utf8_slice(buffer[0..length]) catch { std.Malformed { .. } => "unreadable kernel message" }
+}
+
+fn check(status: i32, step: str) needs { Native } fails { KernelError } {
+    if status != 0 { fail KernelError { step: step.clone(), reason: text({ mut b => Native.last_error(mut b) }) } }
+}
+
+pub fn kernel_version() -> str needs { Native } { text({ mut b => Native.kernel_version(mut b) }) }
+
+pub fn Kernel.open() -> Kernel needs { Native } fails { KernelError } {
+    let session: u64 = 0
+    check(Native.open(mut session), "open")?
+    Kernel { session }
+}
+pub fn Kernel.close(move k: Kernel) needs { Native } {
+    let Kernel { session } = move k
+    Native.close(session)
+}
+
+/// Draws a profile on a plane
+pub fn Kernel.wire(k: Kernel, profile: Profile, on: Plane) -> Wire needs { Native } fails { KernelError } {
+    let id: u64 = 0
+    let plane = [on.origin.x, on.origin.y, on.origin.z, on.x.x, on.x.y, on.x.z, on.normal.x, on.normal.y, on.normal.z]
+    check(Native.wire(k.session, profile.encode(), plane, mut id), "wire")?
+    Wire { id }
+}
+/// Joins sections with straight walls
+pub fn Kernel.loft(k: Kernel, sections: [Wire]) -> Shape needs { Native } fails { KernelError } {
+    let id: u64 = 0
+    let wires = [w.id for w in sections]
+    check(Native.loft(k.session, wires, 1, mut id), "loft")?
+    Shape { id }
+}
+/// Extrudes a profile along the normal of its plane, or against it for a negative depth
+pub fn Kernel.extrude(k: Kernel, profile: Profile, on: Plane, depth: f64) -> Shape needs { Native } fails { KernelError } {
+    let id: u64 = 0
+    let by = on.normal.times(depth)
+    check(Native.extrude(k.session, k.wire(profile, on)?.id, by.x, by.y, by.z, mut id), "extrude")?
+    Shape { id }
+}
+/// A box around the origin
+pub fn Kernel.centered_box(k: Kernel, x: f64, y: f64, z: f64) -> Shape needs { Native } fails { KernelError } {
+    let id: u64 = 0
+    check(Native.cuboid(k.session, x, y, z, mut id), "box")?
+    k.place(Shape { id }, moved(-x / 2.0, -y / 2.0, -z / 2.0))?
+}
+
+@derive(Copy) enum Boolean { Fuse, Cut, Common }
+
+fn Kernel.combine(k: Kernel, operation: Boolean, a: Shape, b: Shape) -> Shape needs { Native } fails { KernelError } {
+    let id: u64 = 0
+    let (code, step) = match operation { .Fuse => (0i32, "fuse"), .Cut => (1i32, "cut"), .Common => (2i32, "intersect") }
+    check(Native.boolean(k.session, code, a.id, b.id, mut id), step)?
+    Shape { id }
+}
+pub fn Kernel.fuse(k: Kernel, a: Shape, b: Shape) -> Shape needs { Native } fails { KernelError } { k.combine(.Fuse, a, b)? }
+pub fn Kernel.cut(k: Kernel, a: Shape, tool: Shape) -> Shape needs { Native } fails { KernelError } { k.combine(.Cut, a, tool)? }
+pub fn Kernel.intersect(k: Kernel, a: Shape, b: Shape) -> Shape needs { Native } fails { KernelError } { k.combine(.Common, a, b)? }
+
+/// Another instance of a shape, which shares its geometry in a STEP file
+pub fn Kernel.place(k: Kernel, shape: Shape, at: Placement) -> Shape needs { Native } fails { KernelError } {
+    let id: u64 = 0
+    let matrix = at.matrix()
+    check(Native.place(k.session, shape.id, matrix, mut id), "place")?
+    Shape { id }
+}
+pub fn Kernel.group(k: Kernel, parts: [Shape]) -> Shape needs { Native } fails { KernelError } {
+    let id: u64 = 0
+    let ids = [p.id for p in parts]
+    check(Native.compound(k.session, ids, mut id), "group")?
+    Shape { id }
+}
+
+pub fn Kernel.is_valid(k: Kernel, shape: Shape) -> bool needs { Native } fails { KernelError } {
+    let valid: i32 = 0
+    check(Native.is_valid(k.session, shape.id, mut valid), "check topology")?
+    valid != 0
+}
+pub fn Kernel.solid_count(k: Kernel, shape: Shape) -> u64 needs { Native } fails { KernelError } {
+    let count: u64 = 0
+    check(Native.solid_count(k.session, shape.id, mut count), "count solids")?
+    count
+}
+pub fn Kernel.volume(k: Kernel, shape: Shape) -> f64 needs { Native } fails { KernelError } {
+    let volume: f64 = 0.0
+    check(Native.volume(k.session, shape.id, mut volume), "measure volume")?
+    volume
+}
+pub fn Kernel.distance(k: Kernel, a: Shape, b: Shape) -> f64 needs { Native } fails { KernelError } {
+    let distance: f64 = 0.0
+    check(Native.distance(k.session, a.id, b.id, mut distance), "measure distance")?
+    distance
+}
+pub fn Kernel.bounds(k: Kernel, shape: Shape) -> Bounds needs { Native } fails { KernelError } {
+    let b = [0.0f64; 6]
+    check(Native.bounds(k.session, shape.id, mut b), "measure bounds")?
+    Bounds { low: Vector { x: b[0], y: b[1], z: b[2] }, high: Vector { x: b[3], y: b[4], z: b[5] } }
+}
+
+/// The largest gap in millimeters and turn in radians between a mesh and its surface
+@derive(Copy) pub struct MeshTolerance { pub distance: f64, pub angle: f64 }
+
+/// Meshes a shape into a binary STL file
+pub fn Kernel.stl(k: Kernel, shape: Shape, tolerance: MeshTolerance) -> Vec<u8> needs { Native } fails { KernelError } {
+    let count: u64 = 0
+    check(Native.mesh(k.session, shape.id, tolerance.distance, tolerance.angle, mut count), "mesh")?
+    let corners = std.Vec.filled(count, 0.0f32)
+    check(Native.take_mesh(k.session, mut corners), "mesh")?
+    encode_stl(corners)
+}
+
+/// Writes a shape and its shared parts as a STEP file
+pub fn Kernel.step(k: Kernel, shape: Shape) -> Vec<u8> needs { Native } fails { KernelError } {
+    let count: u64 = 0
+    check(Native.step(k.session, shape.id, mut count), "STEP export")?
+    let bytes = std.Vec.filled(count, 0u8)
+    check(Native.take_step(k.session, mut bytes), "STEP export")?
+    bytes
+}
+
+fn encode_stl(corners: [f32]) -> Vec<u8> {
+    let triangles = corners.len() / 9
+    let out = std.bytes.Bytes.with_capacity(84 + triangles * 50)
+    for _ in 0..80 { out.push_byte(0) }
+    out.push_u32_le(triangles.to_u32())
+    for t in 0..triangles {
+        let c = corners[t * 9..t * 9 + 9]
+        for n in facet_normal(c) { out.push_u32_le(std.f32.to_bits(n)) }
+        for n in c { out.push_u32_le(std.f32.to_bits(n)) }
+        out.push_u16_le(0)
+    }
+    std.bytes.Bytes.into_vec(move out)
+}
+
+fn facet_normal(c: [f32]) -> [f32; 3] {
+    let ux = c[3].to_f64() - c[0].to_f64()
+    let uy = c[4].to_f64() - c[1].to_f64()
+    let uz = c[5].to_f64() - c[2].to_f64()
+    let vx = c[6].to_f64() - c[0].to_f64()
+    let vy = c[7].to_f64() - c[1].to_f64()
+    let vz = c[8].to_f64() - c[2].to_f64()
+    let x = uy * vz - uz * vy
+    let y = uz * vx - ux * vz
+    let z = ux * vy - uy * vx
+    let length = (x * x + y * y + z * z).sqrt()
+    if length == 0.0 { return [0.0f32, 0.0f32, 0.0f32] }
+    [(x / length).to_f32(), (y / length).to_f32(), (z / length).to_f32()]
+}

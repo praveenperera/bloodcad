@@ -1,0 +1,44 @@
+namespace bassinet
+
+fn near(a: f64, b: f64, by: f64) -> bool { (a - b).abs() <= by }
+
+struct Built { volume: f64, box: cad.Bounds, files: Files }
+
+fn built(rim_width: f64) -> Built needs { cad.Native } fails { cad.KernelError, cad.SketchError, ModelError } {
+    let k = cad.Kernel.open()?
+    defer cad.Kernel.close(move k)
+    let parts = model(k, Size.new(INSIDE_LENGTH, rim_width)?)?
+    let files = export(k, parts)?
+    Built { volume: k.volume(parts.assembly)?, box: k.bounds(parts.assembly)?, files }
+}
+
+test "the 170 mm model has the brepjs volume and size" {
+    provide { cad.Native } {
+        let Built { volume, box, files } = built(170.0)?
+        assert files.basket.len() > 100_000 && files.frames.len() == 2 * files.spare.len() - 84
+        // from Open CASCADE measurements of bassinet.step
+        assert near(volume, 279099.757638 + 2.0 * 56464.575409, 0.01)
+        assert near(box.high.x - box.low.x, 272.407342, 1e-5) && near(box.high.y - box.low.y, 192.0, 1e-5)
+        assert near(box.high.z, 150.0, 1e-5) && near(box.low.z, 0.0, 1e-5)
+    }
+}
+
+test "the smallest and largest widths still seat" {
+    provide { cad.Native } {
+        let narrow = built(148.0)?.box
+        assert near(narrow.high.y - narrow.low.y, 170.0, 1e-5)
+        let wide = built(215.9)?.box
+        assert near(wide.high.y - wide.low.y, 237.9, 1e-5)
+    }
+}
+
+fn accepted(inside_length: f64, rim_width: f64) -> bool {
+    (try Size.new(inside_length, rim_width)) is .Ok(_)
+}
+
+test "sizes outside the bed or the joints are refused" {
+    assert accepted(250.8, 170.0) && accepted(160.0, 148.0)
+    assert !accepted(250.8, 147.9) && !accepted(250.8, 216.0)
+    assert !accepted(159.9, 170.0) && !accepted(252.4, 170.0)
+    assert !accepted(250.8, 0.0 / 0.0)
+}

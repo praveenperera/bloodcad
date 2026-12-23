@@ -1,0 +1,70 @@
+# BloodCAD
+
+Exact solid modeling in [Blood](https://github.com/anomalyco/blood) on native
+Open CASCADE. Models are ordinary Blood programs that write STEP and STL files.
+
+BloodCAD is early. It covers sketches made of lines, circular arcs and
+ellipses, straight lofts, extrusions, boxes, cuts, joins, rigid moves,
+measurements, and STEP and STL export. The goal is to match the documented
+features of [brepjs](https://github.com/andymai/brepjs).
+
+```blood
+namespace plate
+
+pub fn main() -> u8 needs { std.sys.Fs } fails { cad.KernelError, cad.SketchError, std.sys.IoError } {
+    provide { cad.Native } {
+        let k = cad.Kernel.open()?
+        defer cad.Kernel.close(move k)
+        let plate = k.extrude(cad.rounded_rectangle(60.0, 40.0, 5.0)?, cad.plane_xy(0.0), 4.0)?
+        let hole = k.extrude(cad.ellipse(6.0, 6.0)?, cad.plane_xy(-1.0), 6.0)?
+        std.sys.Fs.write("plate.step", k.step(k.cut(plate, hole)?)?)?
+        0
+    }
+}
+```
+
+A `Kernel` owns every shape, and the compiler requires it to be closed. Errors
+from Open CASCADE return as a step name and a reason. Shapes from another
+kernel are refused.
+
+## Build
+
+You need Ubuntu 26.04 on x86-64, a C++20 compiler, Blood 0.0.19 and Rust,
+whose toolchain supplies the LLD linker that Blood needs. Set `BLOOD_HOME`
+if Blood is not in `~/.local/opt/blood-0.0.19`.
+
+```sh
+scripts/setup.sh              # Open CASCADE and the C++ bridge
+scripts/example.sh bassinet   # writes out/bassinet/
+scripts/test.sh               # every check, needs Node.js and npm
+```
+
+The first setup downloads 22 MB of Ubuntu packages into `.deps/`, checks their
+hashes and unpacks them there. It needs no root access and installs nothing.
+
+| Folder | Contents |
+| --- | --- |
+| `cad/` | The library |
+| `cad/bridge/` | C interface to Open CASCADE |
+| `examples/bassinet/` | A doll bassinet with a 170 mm rim, for a 256 mm print bed |
+| `verify/` | Checks the exported files with brepjs |
+
+## Checks
+
+`verify/bassinet.ts` opens the exported files in brepjs, which has a newer
+kernel, and compares them with measurements of the same model made in brepjs.
+
+| | BloodCAD | brepjs |
+| --- | ---: | ---: |
+| Basket volume, mm³ | 279,099.7576 | 279,099.7576 |
+| Frame volume, mm³ | 56,464.5755 | 56,464.5754 |
+| Faces, basket and frame | 257 and 92 | 257 and 92 |
+| Assembly, mm | 272.4 × 192 × 150 | 272.4 × 192 × 150 |
+| Open edges or flat triangles in the STL files | 0 | 0 |
+
+## Limits
+
+- It runs only on x86-64 Linux with Ubuntu 26.04 packages.
+- Blood 0.0.19 refuses relative library paths, so programs store the full path
+  of the bridge. Delete `cad/build` and rebuild after moving the folder.
+- Nothing has been sliced or printed from these files.

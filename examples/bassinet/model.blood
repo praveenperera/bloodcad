@@ -1,0 +1,250 @@
+namespace bassinet
+
+const FLOOR: f64 = 3.2
+const STAND_HEIGHT: f64 = 96.0
+const ARM_HEIGHT: f64 = 27.0
+const FRAME: f64 = 10.0
+const TAB_CENTER: f64 = 40.0
+const TAB_WIDTH: f64 = 14.0
+const TAB_HEIGHT: f64 = FLOOR - 0.2
+const CLEARANCE: f64 = 0.25
+const TILT: f64 = 22.5
+const BED: f64 = 256.0
+const SIDES: [f64; 2] = [-1.0, 1.0]
+const MESH: cad.MeshTolerance = cad.MeshTolerance { distance: 0.025, angle: 0.15 }
+
+/// Dimensions that fit the frames, the joints and the print bed
+@derive(Copy) pub struct Size { priv inside_length: f64, priv rim_width: f64 }
+
+pub enum ModelError {
+    /// The basket or the frames do not fit the joints or a 256 mm bed
+    BadSize { inside_length: f64, rim_width: f64 },
+    /// A frame leaves this gap under the basket
+    NotSeated { gap: f64 },
+    FrameOverlapsBasket,
+    /// A part has broken topology or the wrong number of solids
+    BadPart { name: str, solids: u64, expected: u64 },
+}
+
+pub fn Size.new(inside_length: f64, rim_width: f64) -> Size fails { ModelError } {
+    let size = Size { inside_length, rim_width }
+    let fits = inside_length >= 160.0 && rim_width >= 148.0 && inside_length + 3.6 < BED && rim_width + 40.0 < BED
+    // both frames lie on one plate, turned half a circle from each other
+    let (s, c) = tilt()
+    if !fits || 2.0 * spacing() + FRAME * s / c >= BED { fail .BadSize { inside_length, rim_width } }
+    size
+}
+fn Size.mount(z: Size) -> f64 { z.inside_length / 2.0 - 34.0 }
+fn Size.joint(z: Size) -> f64 { z.rim_width / 2.0 - 12.0 }
+fn Size.foot(z: Size) -> f64 { z.joint() + 18.0 }
+
+fn tilt() -> (f64, f64) { std.f64.sin_cos(cad.radians(TILT)) }
+fn spacing() -> f64 {
+    let (s, c) = tilt()
+    (STAND_HEIGHT + (ARM_HEIGHT + TAB_HEIGHT) / 2.0) / c + FRAME * s / (2.0 * c) + 2.0
+}
+
+/// One horizontal cut through the basket wall
+@derive(Copy) struct Ring { z: f64, end: f64, inset: f64, radius: f64 }
+
+const OUTSIDE: [Ring; 17] = [
+    Ring { z: 0.0, end: 1.0, inset: 19.8, radius: 18.0 },
+    Ring { z: 0.8, end: 1.8, inset: 19.0, radius: 18.8 },
+    Ring { z: FLOOR, end: 1.8, inset: 18.4, radius: 19.0 },
+    Ring { z: 25.0, end: 1.8, inset: 13.4, radius: 22.0 },
+    Ring { z: 33.0, end: 1.8, inset: 5.6, radius: 25.0 },
+    Ring { z: 34.0, end: 1.8, inset: 5.6, radius: 25.0 },
+    Ring { z: 35.0, end: 1.45, inset: 6.2, radius: 25.0 },
+    Ring { z: 40.0, end: 1.8, inset: 1.3, radius: 26.0 },
+    Ring { z: 41.0, end: 1.8, inset: 0.7, radius: 26.0 },
+    Ring { z: 42.5, end: 1.8, inset: 0.2, radius: 26.0 },
+    Ring { z: 44.0, end: 1.8, inset: 0.0, radius: 26.0 },
+    Ring { z: 48.0, end: 1.8, inset: 0.0, radius: 26.0 },
+    Ring { z: 50.0, end: 1.78, inset: 0.34, radius: 25.8 },
+    Ring { z: 52.0, end: 1.68, inset: 1.53, radius: 25.3 },
+    Ring { z: 53.2, end: 1.52, inset: 3.0, radius: 25.0 },
+    Ring { z: 53.8, end: 1.28, inset: 4.5, radius: 24.6 },
+    Ring { z: 54.0, end: 1.0, inset: 6.0, radius: 24.0 },
+]
+const INSIDE: [Ring; 12] = [
+    Ring { z: FLOOR, end: 0.0, inset: 20.2, radius: 17.2 },
+    Ring { z: 25.0, end: 0.0, inset: 15.2, radius: 20.2 },
+    Ring { z: 28.0, end: 0.0, inset: 12.4, radius: 21.0 },
+    Ring { z: 33.0, end: 0.0, inset: 12.4, radius: 21.0 },
+    Ring { z: 40.0, end: 0.0, inset: 14.0, radius: 20.8 },
+    Ring { z: 48.0, end: 0.0, inset: 14.0, radius: 20.8 },
+    Ring { z: 50.0, end: 0.02, inset: 13.66, radius: 21.0 },
+    Ring { z: 52.0, end: 0.12, inset: 12.47, radius: 21.5 },
+    Ring { z: 53.2, end: 0.28, inset: 11.0, radius: 22.0 },
+    Ring { z: 53.8, end: 0.52, inset: 9.5, radius: 22.5 },
+    Ring { z: 54.0, end: 0.8, inset: 8.0, radius: 23.0 },
+    Ring { z: 55.0, end: 0.8, inset: 8.0, radius: 23.0 },
+]
+
+fn shell(k: cad.Kernel, size: Size, rings: [Ring]) -> cad.Shape needs { cad.Native } fails { cad.KernelError, cad.SketchError } {
+    let sections: Vec<cad.Wire> = []
+    for r in rings {
+        let outline = cad.rounded_rectangle(size.inside_length + 2.0 * r.end, size.rim_width - 2.0 * r.inset, r.radius)?
+        sections.push(k.wire(outline, cad.plane_xy(r.z))?)
+    }
+    k.loft(sections)?
+}
+
+fn star(k: cad.Kernel) -> cad.Shape needs { cad.Native } fails { cad.KernelError } {
+    let path = cad.path_from(0.0, 5.2)
+    for i in 1..10u64 {
+        let (s, c) = std.f64.sin_cos(cad.radians(90.0 + 36.0 * i.to_f64()))
+        let r = if i % 2 == 0 { 5.2 } else { 2.4 }
+        path = cad.Path.line_to(move path, r * c, r * s)
+    }
+    let flat = k.extrude(cad.Path.close(move path), cad.plane_xy(-0.8), 1.6)?
+    k.place(flat, cad.turned_x(90.0))?
+}
+
+fn make_basket(k: cad.Kernel, size: Size) -> cad.Shape needs { cad.Native } fails { cad.KernelError, cad.SketchError } {
+    let basket = k.cut(shell(k, size, OUTSIDE)?, shell(k, size, INSIDE)?)?
+    // the cutter turns around the slot entrance so the tabs seat on the underside
+    let slot = k.centered_box(FRAME + 2.0 * CLEARANCE, TAB_WIDTH + 2.0 * CLEARANCE, 16.0)?
+    let stamp = star(k)?
+    for end in SIDES {
+        for side in SIDES {
+            let at = cad.turned_y(-end * TILT).then(cad.moved(end * size.mount(), side * TAB_CENTER, 0.0))
+            basket = k.cut(basket, k.place(slot, at)?)?
+        }
+        basket = k.cut(basket, k.place(stamp, cad.moved(0.0, end * size.rim_width / 2.0, 45.5))?)?
+    }
+    basket
+}
+
+/// The change in width per millimeter of leg height
+fn leg_slope(size: Size) -> f64 { (size.foot() - size.joint()) / (STAND_HEIGHT - 8.0) }
+
+/// The frame outline, drawn from the center and mirrored
+fn outline(size: Size, inset: f64) -> cad.Profile fails { cad.SketchError } {
+    let joint = size.joint()
+    let foot = size.foot()
+    let slope = leg_slope(size)
+    let flare = 6.0 / (ARM_HEIGHT - 2.0)
+    let leg_factor = std.f64.hypot(1.0, slope)
+    let arm_factor = std.f64.hypot(1.0, flare)
+    let r = 5.0 - inset
+    let leg_x = r / leg_factor
+    let arm_x = r / arm_factor
+    let bend = r * (leg_factor - arm_factor) / (slope + flare)
+    let elbow = joint + r * leg_factor - slope * bend
+    let shoulder = joint + flare * (3.0 - inset) - r * arm_factor
+    let tip = joint + 6.0
+    let cap = STAND_HEIGHT + ARM_HEIGHT - 5.0
+    let roof = STAND_HEIGHT - inset
+    let tab_top = STAND_HEIGHT + TAB_HEIGHT
+    let outer = TAB_CENTER + TAB_WIDTH / 2.0
+    let inner = TAB_CENTER - TAB_WIDTH / 2.0
+    cad.path_from(0.0, inset)
+        .line_to(foot, inset)
+        .tangent_arc_to(foot + leg_x, 5.0 + slope * leg_x)?
+        .line_to(elbow, STAND_HEIGHT - 3.0 + bend)
+        .line_to(tip + arm_x, cap - flare * arm_x)
+        .arc_through(cad.Point { x: tip, y: cap + r }, cad.Point { x: tip - arm_x, y: cap + flare * arm_x })?
+        .line_to(shoulder, roof)
+        .line_to(outer, roof)
+        .line_to(outer, tab_top)
+        .line_to(inner, tab_top)
+        .line_to(inner, roof)
+        .line_to(0.0, roof)
+        .close_with_mirror()?
+}
+
+fn opening(size: Size, inset: f64) -> cad.Profile {
+    let slope = leg_slope(size)
+    let lower = 8.0 - inset
+    let upper = STAND_HEIGHT - 10.0 + inset
+    let edge = size.foot() - (5.0 - inset) * std.f64.hypot(1.0, slope)
+    let base = edge - slope * (lower - 5.0)
+    let top = edge - slope * (upper - 5.0)
+    cad.path_from(-base, lower).line_to(base, lower).line_to(top, upper).line_to(-top, upper).close()
+}
+
+/// Joins a plain and an inset copy of a profile into a plate with beveled edges
+fn bevel(k: cad.Kernel, plain: cad.Profile, inset: cad.Profile) -> cad.Shape needs { cad.Native } fails { cad.KernelError } {
+    // the stretch and shift undo the tilt, so the runners and the basket seats are level
+    let (s, c) = tilt()
+    let half = FRAME / 2.0
+    let sections: Vec<cad.Wire> = []
+    for i in 0..4u64 {
+        let z = [-half, -half + 1.2, half - 1.2, half][i]
+        let level = cad.Affine.scale(1.0, 1.0 / c).then_move(0.0, -z * s / c)
+        let profile = if i == 0 || i == 3 { inset.mapped(level) } else { plain.mapped(level) }
+        sections.push(k.wire(profile, cad.plane_xy(z))?)
+    }
+    k.loft(sections)?
+}
+
+fn make_frame(k: cad.Kernel, size: Size) -> cad.Shape needs { cad.Native } fails { cad.KernelError, cad.SketchError } {
+    let (s, c) = tilt()
+    let plate = bevel(k, outline(size, 0.0)?, outline(size, 0.9)?)?
+    let frame = k.cut(plate, bevel(k, opening(size, 0.0), opening(size, 0.9))?)?
+    // the tilted round hinge cap is an ellipse on the flat print
+    let place = cad.Affine.rotate(TILT / 2.0 - 45.0).then_move((STAND_HEIGHT - 3.0) / c, 0.0)
+    for side in SIDES {
+        let boss = k.extrude(cap(4.9)?.mapped(place), cad.plane_yz(side * (size.joint() - 1.5)), side * 9.0)?
+        frame = k.fuse(frame, boss)?
+        let dimple = k.extrude(cap(1.7)?.mapped(place), cad.plane_yz(side * (size.joint() + 6.6)), side * 2.0)?
+        frame = k.cut(frame, dimple)?
+    }
+    frame
+}
+
+fn cap(r: f64) -> cad.Profile fails { cad.SketchError } {
+    let (s, c) = tilt()
+    cad.ellipse(r * (1.0 + s).sqrt() / c, r * (1.0 - s).sqrt() / c)?
+}
+
+/// Checked parts, ready to export
+@derive(Copy) pub struct Bassinet {
+    pub basket: cad.Shape,
+    pub frame: cad.Shape,
+    pub frame_pair: cad.Shape,
+    pub assembly: cad.Shape,
+}
+
+pub struct Files { pub step: Vec<u8>, pub basket: Vec<u8>, pub frames: Vec<u8>, pub spare: Vec<u8> }
+
+pub fn model(k: cad.Kernel, size: Size) -> Bassinet needs { cad.Native } fails { cad.KernelError, cad.SketchError, ModelError } {
+    let (s, c) = tilt()
+    let basket = make_basket(k, size)?
+    let raw = make_frame(k, size)?
+    let frame = k.place(raw, cad.moved(0.0, -(STAND_HEIGHT + ARM_HEIGHT) / (2.0 * c), FRAME / 2.0))?
+    let first = k.place(raw, cad.moved(9.0, -spacing(), FRAME / 2.0))?
+    let frame_pair = k.group([first, k.place(first, cad.turned_z(180.0))?])?
+
+    let seat = k.place(basket, cad.moved(0.0, 0.0, STAND_HEIGHT))?
+    let stand = cad.turned_x(90.0 - TILT).then(cad.turned_z(90.0)).then(cad.moved(size.mount() + STAND_HEIGHT * s / c, 0.0, 0.0))
+    let right = k.place(raw, stand)?
+    let left = k.place(right, cad.turned_z(180.0))?
+    for leg in [left, right] {
+        let gap = k.distance(seat, leg)?
+        if gap > 0.001 { fail .NotSeated { gap } }
+        if k.solid_count(k.intersect(seat, leg)?)? != 0 { fail .FrameOverlapsBasket }
+    }
+    let parts = Bassinet { basket, frame, frame_pair, assembly: k.group([seat, right, left])? }
+    check_part(k, "basket", parts.basket, 1)?
+    check_part(k, "spare frame", parts.frame, 1)?
+    check_part(k, "frame pair", parts.frame_pair, 2)?
+    check_part(k, "assembly", parts.assembly, 3)?
+    parts
+}
+
+fn check_part(k: cad.Kernel, name: str, part: cad.Shape, expected: u64) needs { cad.Native } fails { cad.KernelError, ModelError } {
+    let solids = k.solid_count(part)?
+    if solids != expected || !k.is_valid(part)? { fail .BadPart { name: name.clone(), solids, expected } }
+}
+
+/// Encodes every file in memory, so a failed export writes nothing
+pub fn export(k: cad.Kernel, parts: Bassinet) -> Files needs { cad.Native } fails { cad.KernelError } {
+    Files {
+        step: k.step(parts.assembly)?,
+        basket: k.stl(parts.basket, MESH)?,
+        frames: k.stl(parts.frame_pair, MESH)?,
+        spare: k.stl(parts.frame, MESH)?,
+    }
+}

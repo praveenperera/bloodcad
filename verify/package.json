@@ -1,0 +1,12 @@
+{
+  "name": "bloodcad-verify",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "@types/node": "24.19.5",
+    "brepjs": "20.32.3",
+    "node": "24.24.0",
+    "occt-wasm": "5.28.0",
+    "typescript": "5.9.3"
+  }
+}

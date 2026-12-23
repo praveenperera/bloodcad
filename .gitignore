@@ -1,0 +1,6 @@
+.deps/
+.blood/
+build/
+out/
+node_modules/
+_scratch/
