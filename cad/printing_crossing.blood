@@ -18,16 +18,22 @@ const CROSSING_DEPTH: f64 = 2.0 * SPECK
 /// A piece of surface that leaves the line at `angle` in radians and goes on for up to `reach` mm
 @derive(Copy) struct HalfSheet { angle: f64, reach: f64 }
 
+/// A line where the surface seems to pass through itself. `twice` lies next to it where the solid would be
+/// counted twice, and `never` where it would be counted less than not at all
+@derive(Copy) struct DoubtfulLine { middle: V3, twice: V3, never: V3 }
+
 /// The length of line that two triangles have in common
 @derive(Copy) struct SharedLine { middle: V3, along: V3, length: f64 }
 
-/// Where the surface passes through itself along the line that triangles `t` and `u` have in common
+/// Where the surface seems to pass through itself along the line that triangles `t` and `u` have in common
 ///
 /// Triangles whose borders lie on each other hide a crossing from any test that looks at one edge and
 /// one triangle. So this compares the material all around the line. Where two surfaces only touch,
 /// either no direction lies in the material of both or none lies outside of both. A crossing has
 /// both kinds, and there the solid surrounds a point twice, or less than not at all
-fn Solid.crossing_along_line(s: Solid, facets: [Facet], t: u64, u: u64) -> Option<V3> {
+///
+/// Slivers can make a sound surface look like this, so the whole surface has the last word: see `DoubtfulLine.crosses`
+fn Solid.crossing_along_line(s: Solid, facets: [Facet], t: u64, u: u64) -> Option<DoubtfulLine> {
     let line = shared_line(facets[t], facets[u])?
     for h in (3 * t)..(3 * t + 3) { if s.pair[h] / 3 == u { return .None } }
     let x = s.around_line(facets, t, line)?
@@ -54,8 +60,12 @@ fn Solid.crossing_along_line(s: Solid, facets: [Facet], t: u64, u: u64) -> Optio
             _ => {}
         }
     }
-    // slivers can make a sound surface look like this, so the whole surface has the last word
-    if s.winding_at(twice?) > 1.5 || s.winding_at(never?) < -0.5 { .Some(line.middle) } else { .None }
+    .Some(DoubtfulLine { middle: line.middle, twice: twice?, never: never? })
+}
+
+/// Whether the whole surface surrounds one of the places as only a crossing can. `f` is weighed
+fn DoubtfulLine.crosses(d: DoubtfulLine, f: Facets, mut stack: Vec<u64>) -> bool {
+    f.winding(d.twice, mut stack) > 1.5 || f.winding(d.never, mut stack) < -0.5
 }
 
 /// Two directions square to `along` and to each other

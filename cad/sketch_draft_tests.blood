@@ -152,3 +152,82 @@ test "a wall does not jump to the far side of a circle" {
     let refusal = (try block.punch(shape.on(plane), .{ depth: .Some(0.5 / slope), draft: lean, join: .Bevel })).err()
     assert refusal is .Some(.Unclear(at)) && at.minus(v2(0.35, 0.34)).len() < 0.8
 }
+
+/// Punches the drawing 4 mm deep with walls that lean outward by 15 degrees, and compares with the offsets
+fn draft_check_wider(d: Drawing) fails { DrawingError, ShapeError, InspectError } {
+    let lean = std.f64.tan(15.0 * std.f64.PI / 180.0)
+    let block = centered(60.0, 60.0, 10.0)?
+    let tolerance = Tolerance.new(0.002, 4.0)?
+    for join in [CornerJoin.Round, CornerJoin.Bevel, CornerJoin.Miter] {
+        let part = block.punch(d.on(Plane.named(.Xy, 5.0)?), .{ depth: .Some(4.0), draft: -15.0, join, tolerance })?
+        assert sound(part) && !part.is_tangled()
+        let far = 0.002 * d.offset(4.0 * lean, join)?.edge_length()
+        assert (36000.0 - part.volume() - draft_volume(d, 4.0, -lean, join)?).abs() < 4.0 * far + 1e-6
+        // the opening at the top is the drawing itself
+        assert (part.section_area(4.999999)? - 3600.0 + d.area()).abs() < far + 1e-4
+        assert (part.section_area(1.000001)? - 3600.0 + d.offset(4.0 * lean, join)?.area()).abs() < far + 1e-4
+    }
+}
+
+test "holes that get wider stand on the outline offset outward" {
+    let plain = drawing_plate(12.0, 8.0)?
+    draft_check_wider(plain)?
+    // corners that point into the hole between lines
+    draft_check_wider(plain.join(drawing_plate(5.0, 20.0)?.moved(Affine2.shift(-3.5, 6.0))?)?)?
+}
+
+test "holes that get wider at arcs stand on the outline offset outward" {
+    let plain = drawing_plate(12.0, 8.0)?
+    draft_check_wider(plain.join(drawing_disc(4.0, 6.0, 1.0)?)?)?
+}
+
+test "walls of a hole that gets wider run out" {
+    let plain = drawing_plate(12.0, 8.0)?
+    // inner corners of 0.5 mm that run out on the way down
+    draft_check_wider(plain.join(drawing_plate(5.0, 20.0)?.moved(Affine2.shift(-3.5, 6.0))?)?.fillet(0.5)?)?
+}
+
+test "holes that get wider around posts and beside bent curves" {
+    let plain = drawing_plate(12.0, 8.0)?
+    // a post that gets thinner, and curves that are no arcs
+    draft_check_wider(plain.cut(drawing_plate(4.0, 3.0)?)?)?
+    draft_check_wider(Loop.ellipse(7.0, 4.0)?.drawing()?)?
+}
+
+test "a slot for a dovetail gets wider down to the far side" {
+    let slot = drawing_plate(30.0, 6.0)?.on(Plane.named(.Xy, 5.0)?)
+    let part = centered(20.0, 20.0, 10.0)?.punch(slot, .{ draft: -30.0 })?
+    // the slot leaves the block at both ends and at the bottom
+    let wide = 6.0 + 20.0 * std.f64.tan(std.f64.PI / 6.0)
+    assert near(part.volume(), 4000.0 - 20.0 * 10.0 * (6.0 + wide) / 2.0, 1e-6)
+    assert part.bodies().len() == 2
+}
+
+test "posts that end above the floor are refused" {
+    let ring = drawing_plate(12.0, 12.0)?.cut(drawing_disc(2.0, 1.0, 0.0)?)?
+    assert draft_refusal(ring, 1.9, -45.0)? == .None
+    assert draft_refusal(ring, 2.1, -45.0)? == .Some(.Nothing)
+    // the material between two arms that are 2 mm apart
+    let fork = drawing_plate(12.0, 12.0)?.cut(drawing_plate(12.0, 2.0)?.moved(Affine2.shift(4.0, 0.0))?)?
+    assert draft_refusal(fork, 0.9, -45.0)? == .None
+    assert draft_refusal(fork, 1.1, -45.0)? != .None
+    // a neck of 2 mm in a tongue between two round arms
+    let square = drawing_plate(20.0, 12.0)?
+    let pinched = square.cut(drawing_plate(30.0, 8.0)?.cut(drawing_disc(3.0, 0.0, 4.0)?)?.cut(drawing_disc(3.0, 0.0, -4.0)?)?.moved(Affine2.shift(8.0, 0.0))?)?
+    assert draft_refusal(pinched, 0.9, -45.0)? == .None
+    assert draft_refusal(pinched, 1.1, -45.0)? is .Some(.Touching(_))
+}
+
+test "a leaning hole through a part does not depend on how the part lies" {
+    // a post of 22 mm that ends 1 mm below the block
+    let block = box(30.0, 30.0, 10.0, .Center(ORIGIN))?
+    let hole = drawing_plate(26.0, 26.0)?.cut(drawing_plate(22.0, 22.0)?)?
+    let top = Plane.named(.Xy, 5.0)?
+    let level = block.punch(hole.on(top), .{ draft: -45.0, join: .Miter })?
+    // the ring at depth d is (26 + 2 d)^2 - (22 - 2 d)^2, and from d = 2 on its outside is the block
+    let turn = Affine.turn_x(45.0).then(Affine.turn_z(30.0))
+    let plane = Plane.new(turn.point(top.origin()), Direction.new(turn.vector(top.x().vector()))?, Direction.new(turn.vector(Z_AXIS.vector()))?)?
+    let turned = block.moved(turn)?.punch(hole.on(plane), .{ draft: -45.0, join: .Miter })?
+    assert sound(level) && sound(turned) && near(turned.volume(), level.volume(), 1e-6)
+    assert near(level.volume(), 2002.0 + 2.0 / 3.0, 1e-6)
+}

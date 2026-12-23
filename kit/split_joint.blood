@@ -50,8 +50,10 @@ fails { Error, cad.ShapeError } {
     let left = solid.volume()
     let gaps: f64 = 0.0
     for i in 0..pieces.len() {
-        let print = if i < options.prints.len() { options.prints[i] } else { options.part.print }
-        out.pieces.push(d.part("$id-${i + 1}", pieces[i], PartOptions { print, ..options.part.clone() })?)
+        // a turn of its own takes the place of both ways to lie that all pieces share
+        let (print, bed): (cad.Affine, Option<cad.FaceName>) =
+            if i < options.prints.len() { (options.prints[i], .None) } else { (options.part.print, options.part.bed.clone()) }
+        out.pieces.push(d.part("$id-${i + 1}", pieces[i], PartOptions { print, bed, ..options.part.clone() })?)
         left -= pieces[i].volume()
         for c in cutters {
             let joined: Set<(u64, u64)> = Set.new()
@@ -71,7 +73,7 @@ fails { Error, cad.ShapeError } {
                     gaps += cad.cylinder(radius + gap, 2.0 * reach)?.volume() - shape.volume()
                     left -= shape.volume()
                     let flat = std.f64.PI * radius * radius / 2.0
-                    let pin = d.part("$id-pin-${out.pins.len() + 1}", shape.moved(c.frame)?, .{ print: c.back, place, least_contact: options.part.least_contact.min(flat) })?
+                    let pin = d.part("$id-pin-${out.pins.len() + 1}", shape.moved(c.frame)?, .{ print: c.back, place, least_contact: options.part.least_contact.min(flat), filament: options.part.filament.clone() })?
                     d.clearance(out.pieces[back], pin, fit, .{ hole })?
                     d.clearance(out.pieces[front], pin, fit, .{ hole })?
                     out.pins.push(pin)
@@ -83,7 +85,7 @@ fails { Error, cad.ShapeError } {
                     gaps += slot.volume() - tail.volume()
                     let pair: Vec<str> = [out.pieces[back].id.clone(), out.pieces[front].id.clone()]
                     // the whole pieces rest on each other, so only the tail shows the gap
-                    let wanted = Clearance { first: pair[0].clone(), second: pair[1].clone(), gap, within: 0.02, pull: cad.ORIGIN, fit, allowance: 0.0 }
+                    let wanted = Clearance { first: PartName { id: pair[0].clone() }, second: PartName { id: pair[1].clone() }, gap, within: 0.02, pull: cad.ORIGIN, fit, allowance: 0.0 }
                     let open = if cad.fit(pieces[back], tail) is .Apart(gap) { gap } else { 0.0 }
                     d.extra.push(wanted.check(pair.clone(), tidy(open), "${wanted.told()} around the tail at (${placed_at(c, x, end)})"))
                     let met = c.in_the_way(f, cells, pieces)?

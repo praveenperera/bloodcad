@@ -1,5 +1,5 @@
 import {
-  box, cone, cylinder, fuse, intersect, sphere, bsplineApprox, circle, createPlane, curveIsClosed, cut, interpolateCurve, ellipseArc, bezier, draw, drawCircle, drawEllipse, drawParametricFunction, drawPointsInterpolation, drawPolysides, drawRectangle, drawRoundedRectangle,
+  box, cone, cylinder, fuse, intersect, sphere, bsplineApprox, circle, createPlane, curveIsClosed, cut, interpolateCurve, ellipseArc, bezier, draw, drawCircle, drawEllipse, drawParametricFunction, drawProjection, drawPointsInterpolation, drawPolysides, drawRectangle, drawRoundedRectangle,
   drawingChamfer, drawingFillet, helix, extrude, face, faceFinder, importSVGPathD, line, tangentArc, threePointArc, curveLength, curvePointAt, curveTangentAt, curveStartPoint, curveEndPoint,
   getBounds, measureArea, Sketcher, sketchCircle, sketchEllipse, sketchParametricFunction, sketchPolysides, sketchRectangle, sketchRoundedRectangle, measureDistance, measureVolume, polysideInnerRadius, sketchExtrude, sketchFaceOffset, sketchLoft, sketchRevolve, drawingToSketchOnPlane, unwrap, vertex, wireLoop, type Drawing,
 } from "brepjs/quick";
@@ -26,6 +26,18 @@ const bent = () => draw([0, 0]).lineTo([9, 0]).lineTo([8, 3]).lineTo([3, 4]).lin
 const two = () => at(6, 3, 6, 3.5), one = () => bent().fuse(round(2, 8, 2));
 const holed = () => at(6, 4, 5, 1).cut(round(1, 5.5, 1));
 const on = (d: Drawing, plane: any, origin: any = 0) => d.sketchOnPlane(plane, origin) as any;
+/** Brepjs has no leaning walls for corners at arcs, so its side adds up the outlines at 41 depths by Simpson's rule */
+const leaning = (side: 1 | -1) => builds(() => {
+  const hole = at(4, 3, 0, 0).fuse(round(1.2, 2, 0)).cut(round(0.6, -2, 0)), lean = side * Math.tan(Math.PI / 18), steps = 40;
+  let sum = 0;
+  for (let i = 0; i <= steps; i++) {
+    const outline = i === 0 ? hole : hole.offset(1.5 * lean * i / steps);
+    sum += unwrap(measureVolume(sketchExtrude(on(outline, "XY"), 1))) * (i === 0 || i === steps ? 1 : i % 2 === 1 ? 4 : 2);
+  }
+  return { values: { removed: volume(sum * 1.5 / (3 * steps)) } };
+}, { loose: { Volume: 0.006, why: "the facets of the curved walls are within 0.0005 mm" } });
+/** A cap that sticks out on all sides of its stem, with a square hole beside the stem */
+const capped = () => unwrap(cut(unwrap(fuse(box(10, 8, 2, { at: [1, 0.5, 7], centered: true }), box(4, 3, 6.5, { at: [-0.5, 0, 3.25], centered: true }))), box(1, 2, 9, { at: [4, 1, 7], centered: true })));
 const unit = (v: number[]) => v.map((x) => x / Math.hypot(...v));
 /** Length, ends, middle and direction of an edge or wire */
 const wire = (name: string, e: any) => ({
@@ -219,6 +231,9 @@ export default {
     ...wire("bezier", unwrap(bezier([[0, 0, 0], [1, 2, 0], [3, 2, 4], [5, 0, 1]]))),
     ...wire("ellipse", unwrap(ellipseArc(4, 2, 30, 120, { at: [1, 0, 0], axis: [0, 1, 0], xDir: [1, 0, 0] }))),
     "circle-length": length(curveLength(circle(2, { at: [1, 1, 1], axis: [0, 1, 0] }))),
+    // where a circle starts when only its axis is given
+    ...Object.fromEntries(([[1, 0, 0], [0, 1, 0], [0, 0, 1], [-1, 0, 0], [0, -1, 0], [0, 0, -1], [1, 1, 1], [-3, 1, 2], [2, -3, -1]] as [number, number, number][])
+      .map((axis, i) => [`circle-start-${i}`, point(curveStartPoint(circle(2, { axis })) as any)])),
   } }), { loose: { Length: 3e-4, why: "brepjs measures the Bezier 0.0002 mm short of a sum over 200,000 chords" } }),
   "join": builds(flat(() => one().fuse(two()))),
   "cut": builds(flat(() => one().cut(two()))),
@@ -268,6 +283,18 @@ export default {
     const leaning = createPlane([1, 0, 6], [1, 0, 0], [0, 0.2, 1]);
     return on(bent().cut(round(1, 1.5, 1.5)), "XY").sketches[0].loftWith((bent().cut(round(0.6, 2, 2.5)).sketchOnPlane(leaning) as any).sketches[0], { ruled: true });
   }),
+  "sheet-loft-round": single(() => sketchLoft(on(at(6, 6, 1, 2), "XZ"), [on(round(2, 2, 2.5), "XZ", 7)], { ruled: true } as any)),
+  "sheet-loft-smooth": single(() => sketchLoft(on(round(5, 0, 0), "XY"), [on(round(3, 0, 0), "XY", 4), on(round(5, 0, 0), "XY", 8)], { ruled: false } as any)),
+  "sheet-loft-order": single(() => {
+    // brepjs takes holes in the order of both drawings
+    const low = at(12, 6, 0, 0).cut(at(2, 1, -3, 0)).cut(at(1, 3, 3, 0)), high = at(10, 5, 0, 0).cut(at(1, 1, -3, 0.5)).cut(at(1, 2, 3, 0.5));
+    return on(low, "XY").loftWith(on(high, "XY", 4), { ruled: true });
+  }),
+  "sheet-loft-tip": single(() => sketchLoft(on(at(6, 4, 0, 0), "XY", 1), [], { ruled: true, endPoint: [1, 0.5, 9] } as any)),
+  "sheet-loft-uneven": refuses(/\.Mismatch$/, /./, () => on(holed(), "XY").loftWith(on(at(6, 4, 5, 1), "XY", 4), { ruled: true })),
+  "sheet-twist": single(() => sketchExtrude(on(holed(), "YZ", 3), 8, { twistAngle: 90 })),
+  "sheet-shrink": single(() => sketchExtrude(on(holed(), "YZ", 3), 8, { extrusionProfile: { profile: "linear", endFactor: 0.5 } })),
+  "sheet-s-curve": single(() => sketchExtrude(on(holed(), "YZ", 3), 8, { extrusionProfile: { profile: "s-curve", endFactor: 0.5 } })),
   "sheet-sweep": single(() => (draw([1, 2]).lineTo([7, 2]).tangentArcTo([10, 5]).done().sketchOnPlane("XY", 3) as any)
     .sweepSketch((plane: any) => draw([0.5, -0.5]).lineTo([-1, -0.5]).lineTo([0.5, 0.8]).close().sketchOnPlane(plane))),
   "sheet-loft": single(() => sketchLoft(on(at(8, 6, 0, 0), "XY"), [on(at(4, 2, 1, 0.5), "XY", 5)], { ruled: true } as any)),
@@ -298,23 +325,25 @@ export default {
     const by = 1.5 * Math.tan(Math.PI / 18), hole = at(3, 2, 1, 0.5).fuse(round(1, 2.5, 0.5));
     return unwrap(cut(box(10, 8, 4, { centered: true }), sketchLoft(on(hole, "XY", 2), [on(hole.offset(-by), "XY", 0.5)], { ruled: true } as any)));
   }),
-  // brepjs has no leaning walls for corners at arcs, so its side adds up the outlines at 41 depths by Simpson's rule
-  "punch-draft-arcs": builds(() => {
-    const hole = at(4, 3, 0, 0).fuse(round(1.2, 2, 0)).cut(round(0.6, -2, 0)), lean = Math.tan(Math.PI / 18), steps = 40;
-    let sum = 0;
-    for (let i = 0; i <= steps; i++) {
-      const outline = i === 0 ? hole : hole.offset(-1.5 * lean * i / steps);
-      sum += unwrap(measureVolume(sketchExtrude(on(outline, "XY"), 1))) * (i === 0 || i === steps ? 1 : i % 2 === 1 ? 4 : 2);
-    }
-    return { values: { removed: volume(sum * 1.5 / (3 * steps)) } };
-  }, { loose: { Volume: 0.006, why: "the facets of the curved walls are within 0.0005 mm" } }),
+  "punch-draft-arcs": leaning(-1),
+  "punch-wider-arcs": leaning(1),
   "punch-draft-closed": refuses(/\.Nothing$/, /./, () => unwrap(measureVolume(sketchExtrude(on(at(6, 1, 0, 0).offset(-2 * Math.tan(Math.PI / 9)), "XY"), 1)))),
-  "punch-that-widens": refusesAlone(/\.BadAngle\b/, "this is a gap: `draft` cannot make a hole wider on its way down, as a dovetail needs", () => {
-    const hole = at(3, 2, 1, 0.5).fuse(round(1, 2.5, 0.5));
-    return cut(box(10, 8, 4, { centered: true }), sketchLoft(on(hole, "XY", 2), [on(hole.offset(1.5 * Math.tan(Math.PI / 18)), "XY", 0.5)], { ruled: true } as any));
+  "punch-that-widens": single(() => {
+    const by = 1.5 * Math.tan(Math.PI / 18), down = (top: Drawing, bottom: Drawing) => sketchLoft(on(top, "XY", 2), [on(bottom, "XY", 0.5)], { ruled: true } as any);
+    const slot = down(at(3, 2, 1, 0.5), at(3 + 2 * by, 2 + 2 * by, 1, 0.5)), cone = down(round(0.5, 1, 3), round(0.5 + by, 1, 3));
+    return unwrap(cut(unwrap(cut(box(10, 8, 4, { centered: true }), slot)), cone));
   }),
   "punch-nothing": refusesAlone(/\.Nothing$/, "nothing lies below the sheet, and brepjs returns the block without a hole",
     () => cut(box(10, 8, 4, { centered: true }), sketchExtrude(on(at(3, 2, 0, 0), "XY", -9), -1))),
+  "shadow-from-above": single(() => {
+    // brepjs draws every edge of the cap and the hole on its own, so its box gives the outline
+    const box = drawProjection(capped(), "XY").visible.boundingBox, [[x, y], [right, top]] = box.bounds;
+    return sketchExtrude(on(at(right - x, top - y, (x + right) / 2, (y + top) / 2).cut(at(1, 2, 4, 1)), "XY"), 1);
+  }),
+  // from the front the only line inside of the T is the lower edge of the cap, so the T is drawn from its corners
+  "shadow-from-the-front": single(() => sketchExtrude(on(at(10, 2, 1, 7).fuse(at(4, 6.5, -0.5, 3.25)), "XY"), 1)),
+  // brepjs draws the three inner edges too. Its corners lie 2 * sqrt(2/3) from the axis
+  "shadow-of-a-cube-on-its-corner": single(() => sketchExtrude(on(drawPolysides(2 * Math.sqrt(2 / 3), 6), "XY"), 1)),
   "face-outline": single(() => {
     const top = unwrap(faceFinder().atDistance(0, [1, 1, 3]).findUnique(sketchExtrude(on(bent(), "XY"), 3))) as any;
     return sketchExtrude(sketchFaceOffset(top, -0.7), 1);

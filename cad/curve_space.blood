@@ -125,15 +125,21 @@ pub struct Wire { priv curves: Vec<SpaceCurve> }
     /// The center, or the middle of the lower end of a helix
     pub at: V3 = ORIGIN
     pub axis: Direction = Z_AXIS
-    /// The direction of the first half axis. It is chosen from the axis when left out
+    /// The direction of the first half axis, where the curve starts
+    ///
+    /// When left out it is along z for the axes x and y, and along x for z. The opposite axis turns it
+    /// around. For a slanted axis it lies square to the coordinate that the axis has least of
     pub x: Option<Direction> = .None
 }
 
 fn TurnOptions.plane(o: TurnOptions) -> Plane fails { ShapeError } {
     if o.x is .Some(x) { return Plane.new(o.at, x, o.axis)? }
-    // around z the first point lies on x, as anyone would expect
-    if o.axis.vector().z.abs() > 1.0 - 1e-12 { return Plane.new(o.at, X_AXIS, o.axis)? }
-    Plane.facing(o.at, o.axis)?
+    let n = o.axis.vector()
+    let (a, b, c) = (n.x.abs(), n.y.abs(), n.z.abs())
+    let x = if b <= a && b <= c { if a > c { v3(-n.z, 0.0, n.x) } else { v3(n.z, 0.0, -n.x) } }
+        else if a <= b && a <= c { if b > c { v3(0.0, -n.z, n.y) } else { v3(0.0, n.z, -n.y) } }
+        else if a > b { v3(-n.y, n.x, 0.0) } else { v3(n.y, -n.x, 0.0) }
+    Plane.new(o.at, Direction.new(x)?, o.axis)?
 }
 
 /// Straight line between two points
@@ -270,20 +276,43 @@ pub fn Wire.through(points: [V3], closed: bool = false) -> Wire fails { ShapeErr
     Wire { curves }
 }
 
-/// Joins wires end to end, turning them round where needed. Ends may be 0.00002 mm apart
+/// Joins wires end to end, in any order
+///
+/// The first wire keeps its way and others are turned round where needed. Where several wires could go on,
+/// the earliest one does, so wires that are in order stay so. Ends may be 0.00002 mm apart
 pub fn Wire.joined(wires: [Wire]) -> Wire fails { DrawingError } {
     if wires.len() == 0 { fail .Nothing }
-    let curves = wires[0].curves.clone()
-    for i in 1..wires.len() {
-        let end = curves[curves.len() - 1].to_point()
-        let w = wires[i]
-        let next = if w.first_place().minus(end).len() <= MEET { w.curves.clone() }
-            else if w.last_place().minus(end).len() <= MEET { w.reversed().curves.clone() }
-            else { fail .Apart }
-        next[0] = next[0].started_at(end)
-        for c in next { curves.push(c) }
+    // wires after the first one, and those before it from its start backward
+    let after: Vec<Wire> = [wires[0].clone()]
+    let before: Vec<Wire> = []
+    let left = [i for i in 1..wires.len()]
+    while left.len() > 0 {
+        let end = after[after.len() - 1].last_place()
+        let start = if before.len() > 0 { before[before.len() - 1].first_place() } else { after[0].first_place() }
+        if next_wire(wires, mut left, end) is .Some(w) { after.push(w) }
+        else if next_wire(wires, mut left, start) is .Some(w) { before.push(w.reversed()) }
+        else { fail .Apart }
+    }
+    before.reverse()
+    let curves: Vec<SpaceCurve> = []
+    for part in [before, after] {
+        for w in part {
+            for c in w.curves { curves.push(if curves.len() > 0 { c.started_at(curves[curves.len() - 1].to_point()) } else { c }) }
+        }
     }
     Wire { curves }
+}
+
+/// Takes the first of the wires that are left with an end at the place, turned so that it starts there
+fn next_wire(wires: [Wire], mut left: Vec<u64>, at: V3) -> Option<Wire> {
+    for k in 0..left.len() {
+        let w = wires[left[k]]
+        let starts = w.first_place().minus(at).len() <= MEET
+        if !starts && w.last_place().minus(at).len() > MEET { continue }
+        left = [left[i] for i in 0..left.len() if i != k]
+        return .Some(if starts { w.clone() } else { w.reversed() })
+    }
+    .None
 }
 
 fn SpaceCurve.started_at(c: SpaceCurve, at: V3) -> SpaceCurve {

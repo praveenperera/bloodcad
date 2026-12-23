@@ -30,73 +30,76 @@ fn case() -> cad.Joint fails { cad.ShapeError, cad.JointError, cad.MotionError, 
 | `bayonet` | A plug with lugs, and a cap that turns to lock | Upright, the cap with its opening up |
 | `screw_lid` | A neck with a thread, and its lid | Upright, the lid with its opening up |
 | `insert_pocket` | A hole for a heat-set insert | Opening up |
-| `nut_pocket` | A slot for a hex or square nut from the side. `hex_nut` and `square_nut` know M3 to M8 | Screw level, slot open at the top |
+| `nut_pocket` | A slot for a hex or square nut from the side, or a pocket from behind with `way: .Along`. `hex_nut` and `square_nut` know M3 to M8 | Slot: screw level, opening up. Pocket: opening up, or down with a bridge above the nut |
 | `bearing_seat` | A seat for a ball bearing, such as `BEARING_608` | Opening up |
+| `split_bearing_seat` | The same in a housing of two halves that part along the shaft | Both halves with the split up |
 
 ## The two halves
 
-- Both solids of a `Joint` stand on z = 0 the way they print. Nothing leans out by
-  more than 45 degrees. Only the flat roof of a level hole has to bridge a gap, which
-  is 0.8 times as wide as the radius of the hole. `first` and `second`
-  give them
-- `join_first` and `join_second` add your own part to a half, and `cut_first` and
-  `cut_second` cut a shape out of it. Do not turn the half over, or it will need support
-- `place` puts the second half into the first one. If `in_place` is true, both print
-  together and are in place already
-- `way_in` is how the halves go together, and `travel` how they move after that
-- `holds` lists the directions in which they cannot come apart
-- `extra` is a third part that stays with the first half: the pin or the keeper
-- `assembly` makes a tree of named parts that `print` can write. The names start with
-  that of the joint, so several joints fit into one tree
-- A `Pocket` also has a `cutter`, to cut the same pocket into your own part
+- Both solids of a `Joint` stand on z = 0 in their print orientation. Nothing overhangs by
+  more than 45 degrees; only the flat roof of a horizontal hole bridges a gap, which
+  is 0.8 times the hole's radius. `first` and `second`
+  return them
+- `join_first` and `join_second` attach your own part to a half, and `cut_first` and
+  `cut_second` cut a shape out of it. Do not flip the half over, or it will need supports
+- `place` moves the second half into its assembled position in the first. If `in_place` is true, both print
+  together and are already in place
+- `way_in` is how the halves assemble, and `travel` is how they move afterward
+- `holds` lists the directions in which they cannot separate
+- `extra` is a third part that stays with the first half, such as the pin or keeper
+- `assembly` builds a tree of named parts ready for `print`. Names are prefixed with
+  the joint's name so multiple joints fit into one tree
+- A `Pocket` also provides a `cutter` to cut that pocket into your own part
+- Next to a bearing, the shaft bore has width `hole`. With `closed`, the shaft ends in the bearing and
+  that side keeps a wall
 
 ## What is checked
 
-`Joint.check` moves the halves with the check for [motion](mechanisms.md#motion). It
-proves that they go together, that they keep their clearance over the whole range, and
-that they stop in every direction of `holds`. Call it again after you join your own
-parts. It takes about a second in a release build and several in a debug build. Round
-halves turn by one facet only, but by the whole range once you add to them. That takes
-3 seconds for a ring of 20 mm and up to 30 for one of 200 mm, in a release build. A lid
-takes about 2 seconds for each turn until it is closed.
+`Joint.check` verifies the halves using the [motion](mechanisms.md#motion) checker. It
+proves that they assemble, keep their clearance across the full range of motion, and
+hold in every direction of `holds`. Call it again after joining your own
+parts. It takes about a second in a release build and several seconds in a debug build. Round
+halves check one facet of rotation on their own, and the full range once you attach parts to them; that takes
+3 seconds for a 20 mm ring and up to 30 seconds for a 200 mm ring in a release build. A screw lid
+takes about 2 seconds per turn until closed.
 
-A function refuses sizes that do not work, and the error names the size:
+Functions refuse unworkable dimensions, naming the parameter in the error:
 
-- A wall under 0.8 mm, which is two lines of a 0.4 mm nozzle
-- A clearance under 0.05 mm, or under 0.2 mm if both halves print at once, as they
+- A wall under 0.8 mm (two lines of a 0.4 mm nozzle)
+- A clearance under 0.05 mm, or under 0.2 mm when both halves print in place, since they
   would fuse
-- Halves that overlap by less than 0.3 mm, so that they would slip apart
-- A part that bends or stretches too far
+- Halves engaging by less than 0.3 mm, which would slip apart
+- A part that bends or stretches beyond its allowed strain
 
 ## Clearance
 
-The clearance is the smallest gap between both halves. 0.2 mm suits most printers, and
-0.3 mm is safer for joints that print in place. The first layer often comes out wider,
-so turn on the correction for that in your slicer, or a joint that prints flat may
-stick at its lowest edge.
+Clearance is the smallest gap between the two halves. 0.2 mm suits most printers, and
+0.3 mm is safer for print-in-place joints. First layers often spread wider,
+so enable first-layer compensation in your slicer, or a flat-printed joint may
+fuse along its bottom edge.
 
 ## Snap fits and strain
 
-A snap fit has to bend on its way in. You give the strain that your material allows
-for a moment, as a share, from the data sheet of your filament. The library knows no
-materials and does not guess. `Joint.strain` is what the joint needs, and a joint that
-needs more is refused with `TooMuchStrain`. A longer or thinner beam, or less `grip`,
-needs less.
+A snap fit must flex during assembly. Supply the brief peak strain your material allows
+as a fraction, taken from your filament's data sheet; the library knows no
+materials and does not guess. `Joint.strain` reports the required strain, and anything
+higher is refused with `TooMuchStrain`. A longer or thinner beam, or less `grip`,
+reduces strain.
 
 | Joint | How the strain is estimated |
 | --- | --- |
-| `snap_fit` | A straight beam of one thickness: 1.5 x thickness x deflection / (length x length) |
-| `snap_ring` | The rim of the cap stretches around a stiff plug: bead / radius |
-| `ball_joint` | Each finger bends as a beam. Its curve counts as thickness, so real fingers need less |
+| `snap_fit` | A uniform straight beam: 1.5 x thickness x deflection / (length x length) |
+| `snap_ring` | The cap rim stretches around a rigid plug: bead / radius |
+| `ball_joint` | Each finger bends as a beam; its curvature counts as thickness, so real fingers experience less |
 
-`forced` gives both halves in their most bent state, with your own parts. `check` proves
-that they pass each other like that, and that they have their clearance once they spring
+`forced` returns both halves at peak deflection, including your own parts. `check` proves
+that they clear each other while deflected and regain their clearance once sprung
 back.
 
 ## An example of each
 
-The example at the top shows `print_in_place_hinge`. Copy the one that you need, change its
-sizes, and keep its `check`. Your own parts have to overlap a half, the way it prints.
+The example at the top shows `print_in_place_hinge`. Copy the one you need, change its
+dimensions, and keep its `check`. Your own parts must overlap a half in its print orientation.
 
 `pin_hinge`:
 
@@ -219,6 +222,22 @@ fn nut_block() -> cad.Solid fails { cad.ShapeError, cad.JointError, cad.MotionEr
 }
 ```
 
+The same for a nut that goes in from behind, along the screw:
+
+```blood
+/// A foot of 20 x 20 mm. The screw comes in at the top, and its M4 nut goes in from below
+fn nut_foot() -> cad.Solid fails { cad.ShapeError, cad.JointError, cad.MotionError, cad.JointFault } {
+    // 6 mm of plastic between the screw and the nut
+    let pocket = cad.nut_pocket(cad.NutSpec { across: 7.0, thickness: 3.2, screw: 4.0, way: .Along, grip: 6.0, tip: 1.0 })?
+    pocket.joint.check()?
+    let high = pocket.joint.first().bounds().high.z
+    // the pocket opens upward, so it turns over and comes down to the bed
+    let under = cad.Affine.turn_x(180.0).then(cad.Affine.shift(cad.v3(0.0, 0.0, high)))
+    let foot = cad.box(20.0, 20.0, high, .Corner(cad.v3(-10.0, -10.0, 0.0)))?
+    cad.cut(foot, pocket.cutter.moved(under)?)?
+}
+```
+
 `bearing_seat`:
 
 ```blood
@@ -229,6 +248,22 @@ fn wheel_mount() -> cad.Solid fails { cad.ShapeError, cad.JointError, cad.Motion
     let high = pocket.joint.first().bounds().high.z
     let plate = cad.box(50.0, 30.0, high, .Corner(cad.v3(-25.0, -15.0, 0.0)))?
     cad.cut(plate, pocket.cutter)?
+}
+```
+
+`split_bearing_seat`:
+
+```blood
+/// Half of a housing around a skateboard bearing. Print it twice, turn one over and screw it onto the other
+fn axle_half() -> cad.Solid fails { cad.ShapeError, cad.JointError, cad.MotionError, cad.JointFault } {
+    // the shaft ends in the bearing, so the wall behind it stays closed
+    let pocket = cad.split_bearing_seat(cad.BearingSpec { closed: true, ..cad.BEARING_608 })?
+    pocket.joint.check()?
+    // the middle of the bearing is halfway along this block and at its top
+    let size = pocket.joint.first().bounds().high
+    let half = cad.cut(cad.box(44.0, size.y, size.z, .Corner(cad.v3(-22.0, 0.0, 0.0)))?, pocket.cutter)?
+    for x in [-17.5f64, 17.5] { half = cad.cut(half, cad.cylinder(1.7, size.z + 2.0, .{ at: cad.v3(x, size.y / 2.0, -1.0) })?)? }
+    half
 }
 ```
 
@@ -243,13 +278,14 @@ fn bottle() -> cad.Joint fails { cad.ShapeError, cad.JointError, cad.FeatureErro
 
 ## Limits
 
-- Nothing holds a `snap_fit` along its width. Use two, or a guide
-- Nothing but friction keeps a `bolt_latch` closed, or a `bayonet` or a `screw_lid` locked
-- A `screw_lid` chooses the shape of its thread and the sizes of its lid itself. When a request gives them, build both
-  halves with `thread_ridge`, as [features.md](features.md#sweeps) shows
-- The pitch of a `screw_lid` goes up to half its diameter. A steeper thread would turn back by itself
-- An insert melts into the wall of its hole, so both overlap in place. Your own part
-  around it must end level with the block, or `check` calls the insert blocked
-- Your own parts do not bend, and `check` does not look for one that stands where a beam,
-  a finger or a rim has to bend to. Leave room there
-- Strain is an estimate. Print one and try it before you make many
+- Nothing constrains a `snap_fit` along its width; use two, or add a guide
+- Only friction keeps a `bolt_latch` closed, or a `bayonet` or `screw_lid` locked
+- `screw_lid` chooses its own thread profile and lid dimensions. When a request specifies them, build both
+  halves with `thread_ridge`, as [features.md](features.md#screws) shows
+- `screw_lid` pitch goes up to half its diameter; a steeper thread would back-drive on its own
+- Screws are required to hold the two halves of a `split_bearing_seat` together
+- A heat-set insert melts into its hole wall, so both overlap in place. Your part
+  around it must end flush with the block, or `check` reports the insert as blocked
+- Your own parts are rigid, and `check` does not detect if one blocks the space a beam,
+  finger, or rim needs to flex into. Leave clearance there
+- Strain is an estimate. Print and test one before making many

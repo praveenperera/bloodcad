@@ -8,7 +8,7 @@ namespace cad
     pub high: V3
 }
 
-fn Bounds.of(points: [V3]) -> Bounds {
+@inline fn Bounds.of(points: [V3]) -> Bounds {
     let b = Bounds { low: points[0], high: points[0] }
     for p in points { b = b.with(p) }
     b
@@ -20,22 +20,22 @@ fn Bounds.none() -> Bounds {
     Bounds { low: v3(far, far, far), high: v3(-far, -far, -far) }
 }
 
-fn Bounds.with(b: Bounds, p: V3) -> Bounds { Bounds { low: b.low.low(p), high: b.high.high(p) } }
+@inline fn Bounds.with(b: Bounds, p: V3) -> Bounds { Bounds { low: b.low.low(p), high: b.high.high(p) } }
 /// The box around both
-pub fn Bounds.join(a: Bounds, b: Bounds) -> Bounds { Bounds { low: a.low.low(b.low), high: a.high.high(b.high) } }
+@inline pub fn Bounds.join(a: Bounds, b: Bounds) -> Bounds { Bounds { low: a.low.low(b.low), high: a.high.high(b.high) } }
 /// The length of each side
-pub fn Bounds.size(b: Bounds) -> V3 { b.high.minus(b.low) }
+@inline pub fn Bounds.size(b: Bounds) -> V3 { b.high.minus(b.low) }
 
 fn Bounds.corners(b: Bounds) -> [V3; 8] {
     let (l, h) = (b.low, b.high)
     [l, v3(h.x, l.y, l.z), v3(l.x, h.y, l.z), v3(h.x, h.y, l.z), v3(l.x, l.y, h.z), v3(h.x, l.y, h.z), v3(l.x, h.y, h.z), h]
 }
-fn Bounds.grown(b: Bounds, by: f64) -> Bounds {
+@inline fn Bounds.grown(b: Bounds, by: f64) -> Bounds {
     let d = v3(by, by, by)
     Bounds { low: b.low.minus(d), high: b.high.plus(d) }
 }
 
-fn Bounds.touches(a: Bounds, b: Bounds) -> bool {
+@inline fn Bounds.touches(a: Bounds, b: Bounds) -> bool {
     a.low.x <= b.high.x && b.low.x <= a.high.x && a.low.y <= b.high.y && b.low.y <= a.high.y
         && a.low.z <= b.high.z && b.low.z <= a.high.z
 }
@@ -64,10 +64,10 @@ fn Bounds.beyond(b: Bounds, p: V3) -> u8 {
 }
 
 /// The middle of the box
-pub fn Bounds.center(b: Bounds) -> V3 { b.low.plus(b.high).times(0.5) }
+@inline pub fn Bounds.center(b: Bounds) -> V3 { b.low.plus(b.high).times(0.5) }
 
 /// Squared distance between two boxes, zero when they meet
-fn Bounds.gap2(a: Bounds, b: Bounds) -> f64 {
+@inline fn Bounds.gap2(a: Bounds, b: Bounds) -> f64 {
     let x = (a.low.x - b.high.x).max(b.low.x - a.high.x).max(0.0)
     let y = (a.low.y - b.high.y).max(b.low.y - a.high.y).max(0.0)
     let z = (a.low.z - b.high.z).max(b.low.z - a.high.z).max(0.0)

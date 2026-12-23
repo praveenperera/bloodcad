@@ -231,9 +231,7 @@ fn combine_moved(p: Solid, q: Solid, op: Operation, stuck_reach: f64, look: Look
     let old_q = if few_p { k.q.untouched(kept_q, hits_q, hits_p) } else { Vec.filled(faces - faces_p, false) }
     together.add(p, k.p, base_p == 1, weave.corners, from, old_p, 0, 0)
     together.add(q, k.q, base_q == 1, weave.corners, from, old_q, faces_p, p.face_count())
-    let surfaces = p.faces.surfaces.clone()
-    for s in q.faces.surfaces { surfaces.push(if op == .Cut { s.flipped() } else { s }) }
-    let .Some(raw) = together.finish(p, q, weave, rims, surfaces) else { fail .Nothing }
+    let .Some(raw) = together.finish(p, q, weave, rims, op == .Cut) else { fail .Nothing }
     let done = proven_clean(raw.solid, if look == .All { Vec.filled(raw.fresh.len(), true) } else { move raw.fresh })?
     // a skin that came with one of the solids is not for the Boolean to judge
     if done.skin && !p.has_skin() && !q.has_skin() { fail .Tangled }

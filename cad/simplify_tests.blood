@@ -277,3 +277,18 @@ test "a distance or an angle out of range is refused" {
     let crossed = Solid.from_triangles(points, corners)?
     assert (try crossed.with_fewer_triangles(0.1)).err() == .Some(.Tangled)
 }
+
+test "a hull keeps the corners of edges whose points are off by rounding" {
+    let points: Vec<V3> = []
+    for k in 0u64..=8 {
+        // up and down by some 1e-15 along the two edges that are upright in the view
+        let (y, off) = (-20.0 + 5.0 * k.to_f64(), 4e-15 * ((k * 3 + 1) % 5).to_f64())
+        points.push(v3(-20.0 - off, y, 0.0))
+        points.push(v3(20.0 + off, -y, 0.0))
+    }
+    let border = hull_of(points, Z_AXIS.vector())
+    for corner in [v3(-20.0, -20.0, 0.0), v3(20.0, -20.0, 0.0), v3(20.0, 20.0, 0.0), v3(-20.0, 20.0, 0.0)] {
+        let found = border.count({ p => p.minus(corner).len() < 1e-9 })
+        assert found == 1
+    }
+}

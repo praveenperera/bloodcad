@@ -29,6 +29,17 @@ fn lift() -> cad.GearDrive fails { cad.GearError, cad.ShapeError, cad.MotionErro
     drive
 }
 
+/// A worm that turns a wheel with 24 teeth once in 24 turns, from the sizes of a table: module 2 and 20 degrees in the
+/// plane of the wheel, and a worm of 20 mm. The axes are 34 mm apart
+fn slow_turn() -> cad.WormDrive fails { cad.GearError, cad.ShapeError, cad.MotionError } {
+    let worm = cad.worm_drive(.{
+        wheel_teeth: 24, module_size: 2.0, plane: .Transverse, worm_diameter: 20.0, worm_length: 36.0, wheel_thickness: 10.0,
+        flank_thinning: 0.1, wheel_bore: .Some(5.0), worm_bore: .Some(8.0),
+    })?
+    worm.drive.check(0.15)?
+    worm
+}
+
 /// Sun, three planets and ring of a gearbox that prints in one go, from the sizes on a drawing: 12 mm thick, 74 mm wide,
 /// module 1.25 across the axis, tips 1 module and roots 1.25 modules from the pitch circles
 fn gears_in_one() -> cad.Solid fails { cad.GearError, cad.ShapeError } {
@@ -99,6 +110,24 @@ fn sliding(slider: cad.Solid, rail: cad.Solid, crank: f64, rod: f64) -> cad.Moti
 /// How deep the loose parts of a mechanism sink, and how much they climb again, with its base on a table
 fn settles(motion: cad.Motion) -> Vec<cad.PartRest> fails { cad.ShapeError, cad.MotionError } { motion.at_rest(["base"])? }
 
+/// How far a lid can shift to the side on its box, in mm, if it comes off upward
+fn lid_play(lid: cad.Solid, box: cad.Solid) -> Option<f64> fails { cad.ShapeError, cad.MotionError } {
+    let others = [("box", box.clone())]
+    let up = cad.play_of(lid, others, .Slide { along: cad.Z_AXIS, ratio: 1.0 })?
+    if up.stop is .Some(_) { return .None }
+    let side = cad.play_of(lid, others, .Slide { along: cad.X_AXIS, ratio: 1.0 })?
+    .Some(side.travel)
+}
+
+test "a lid shifts by its gap, and a hook over it keeps it on" {
+    let box = cad.cut(cad.box(40.0, 30.0, 20.0, .Center(cad.v3(0.0, 0.0, 10.0)))?, cad.box(36.0, 26.0, 20.0, .Center(cad.v3(0.0, 0.0, 12.0)))?)?
+    // 0.2 mm above the rim, with a plug that has 0.4 mm to each side
+    let lid = cad.union(cad.box(40.0, 30.0, 2.0, .Center(cad.v3(0.0, 0.0, 21.2)))?, cad.box(35.2, 25.2, 4.0, .Center(cad.v3(0.0, 0.0, 19.0)))?)?
+    assert lid_play(lid, box)? is .Some(mm) && (mm - 0.4).abs() < 0.001
+    let hook = cad.union(cad.box(4.0, 10.0, 25.0, .Center(cad.v3(-21.0, 0.0, 12.5)))?, cad.box(6.0, 10.0, 2.0, .Center(cad.v3(-20.0, 0.0, 24.0)))?)?
+    assert lid_play(lid, cad.union(box, hook)?)? is .None
+}
+
 test "a slider goes back and forth by twice its crank" {
     assert slider_at(0.0, 10.0, 26.0) == 36.0 && slider_at(180.0, 10.0, 26.0) == 16.0
     // a triangle of 10, 24 and 26 mm
@@ -163,6 +192,21 @@ test "a pair of gears with the gap that its thinning gives" {
     let closest = cad.closest_points(first.solid, second.solid.moved(place.map())?).distance
     let leaning = closest - 0.2 * cad.sin_cos_degrees(20.0).1 * cad.sin_cos_degrees(30.0).1
     assert leaning > 0.0 && leaning < 0.01
+}
+
+test "a motion that fails can say so in a sentence" {
+    let m = cad.Motion.new(0.0, 5.0)?.with_part("base", cad.box(1.0, 1.0, 1.0)?, [])?.with_part("ring", cad.box(1.0, 1.0, 1.0, .Center(cad.v3(9.0, 0.0, 0.0)))?, [.Slide { along: cad.X_AXIS, ratio: 1.0 }])?
+    m.check_clearance(0.2) catch { e => fail dbg(e) }
+}
+
+test "a worm drive from the sizes of a table" {
+    let worm = slow_turn()?
+    // module x teeth is the wheel, and a tooth is one module high above it
+    let middle = worm.drive.place.point(cad.v3(0.0, 0.0, 18.0))
+    assert (middle.x - 34.0).abs() < 1e-9 && middle.y.abs() < 1e-9 && (middle.z - 5.0).abs() < 1e-9
+    assert (worm.reduction() - 24.0).abs() < 1e-9
+    let (wheel, thread) = (worm.drive.first.bounds().size(), worm.drive.second.bounds().size())
+    assert (wheel.y - 52.0).abs() < 0.02 && (wheel.z - 10.0).abs() < 1e-9 && (thread.z - 36.0).abs() < 1e-9 && (thread.x - 24.0).abs() < 0.1
 }
 
 test "a gearbox from the sizes on a drawing" {

@@ -237,8 +237,9 @@ fn Assembly.settled(a: Assembly, h: u64, count: u64, rims: [Rim]) -> u64 {
     if h < count { 3 * a.row[h / 3] + h % 3 } else { a.side(rims[h - count].side) }
 }
 
-/// Resolves which sides lie opposite each other, or gives nothing back when nothing is left
-fn Assembly.finish(move a: Assembly, p: Solid, q: Solid, woven: Weave, rims: [Rim], move surfaces: Vec<Surface>) -> Option<Raw> {
+/// Resolves which sides lie opposite each other, or gives nothing back when nothing is left. `turns` tells that the faces
+/// of the second solid look the other way now
+fn Assembly.finish(move a: Assembly, p: Solid, q: Solid, woven: Weave, rims: [Rim], turns: bool) -> Option<Raw> {
     if a.corners.len() == 0 { return .None }
     let pair: Vec<u64> = Vec.filled(a.corners.len(), 0u64)
     a.link_copies(p, 0, mut pair)
@@ -253,7 +254,9 @@ fn Assembly.finish(move a: Assembly, p: Solid, q: Solid, woven: Weave, rims: [Ri
         pair[other] = one
     }
     let Assembly { points, corners, of, fresh, .. } = move a
-    .Some(Raw { solid: Solid.from_sides(points, corners, pair, .Some(Faces { of, surfaces })), fresh })
+    let faces = p.faces.followed_by(q.faces, of)
+    if turns { for i in p.face_count()..faces.surfaces.len() { faces.surfaces[i] = faces.surfaces[i].flipped() } }
+    .Some(Raw { solid: Solid.from_sides(points, corners, pair, .Some(faces)), fresh })
 }
 
 /// Pairs the sides between copies of the solid whose sides count from `first` on

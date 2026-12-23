@@ -16,7 +16,7 @@ const SLIDE_LOOKS: u64 = 720
 
 /// What came of looking at two bodies over the whole movement
 enum Passing {
-    /// The nearest that they come, if they move against each other
+    /// The nearest that they come. `None` when they do not move against each other, or stay farther apart than others
     Clear(Option<cad.Approach>)
     Meets { first: cad.Approach, deepest: Option<Deepest>, positions: u64, last: f64 }
     /// The search gave up at a value of the drive
@@ -38,10 +38,10 @@ enum Resting {
     Refused(str)
 }
 
-fn Mover.is_named(b: Mover, name: PartName) -> bool { b.id == name.id && (if name.body is .Some(at) { holds_point(b.solid, at) } else { true }) }
+fn Mover.is_named(b: Mover, name: PartName) -> bool { b.id == name.id && (if name.body is .Some(at) { b.solid.contains(at) } else { true }) }
 
-/// Every body on its own. What the model says of a whole part counts for all its bodies, unless it names one of them
-fn movers_of(pieces: [Piece], m: Movement) -> Vec<Mover> {
+/// Every body on its own, standing still
+fn loose_bodies(pieces: [Piece]) -> Vec<Mover> {
     let out: Vec<Mover> = []
     for p in pieces {
         let bodies = p.placed.bodies()
@@ -49,13 +49,27 @@ fn movers_of(pieces: [Piece], m: Movement) -> Vec<Mover> {
         for body in bodies {
             let at = body.bounds().center()
             let label = if bodies.len() == 1 { p.id.clone() } else { "${p.id} body ${out.len() - before + 1} around (${plain(settled(at.x))}, ${plain(settled(at.y))}, ${plain(settled(at.z))})" }
-            let b = Mover { label, id: p.id.clone(), solid: body.clone(), track: .Moves([]), moves: false, held: false }
-            for is_body in [false, true] { for f in m.followers {
-                if f.name.body.is_some() == is_body && b.is_named(f.name) { b.track = f.track.clone(); b.moves = true }
-            } }
-            b.held = m.held.any({ n => b.is_named(n) })
-            out.push(b)
+            out.push(Mover { label, id: p.id.clone(), solid: body.clone(), track: .Moves([]), moves: false, held: false })
         }
+    }
+    out
+}
+
+/// The bodies that a name stands for, one unless it is a whole part
+fn Design.bodies_named(d: Design, n: PartName) -> Vec<Mover> {
+    let own = [p.clone() for p in d.pieces if p.id == n.id]
+    let all = loose_bodies(own)
+    [b.clone() for b in all if b.is_named(n)]
+}
+
+/// The bodies with their moves. What the model says of a whole part counts for all its bodies, unless it names one of them
+fn movers_of(pieces: [Piece], m: Movement) -> Vec<Mover> {
+    let out = loose_bodies(pieces)
+    for b in mut out {
+        for is_body in [false, true] { for f in m.followers {
+            if f.name.body.is_some() == is_body && b.is_named(f.name) { b.track = f.track.clone(); b.moves = true }
+        } }
+        b.held = m.held.any({ n => b.is_named(n) })
     }
     out
 }
@@ -72,7 +86,7 @@ fn Movement.shown(m: Movement, all: [Mover]) -> Vec<(f64, str)> {
 fn Mover.is_elsewhere(b: Mover, value: f64) -> bool {
     if !b.moves { return false }
     let .Some(there) = (try b.at(value)).ok() else { return true }
-    for i in 0..there.points().len() { if there.points()[i].minus(b.solid.points()[i]).len() > 0.01 { return true } }
+    for i in 0..there.points().len() { if there.points()[i].distance_to(b.solid.points()[i]) > 0.01 { return true } }
     false
 }
 /// The body at a value of the drive
@@ -100,7 +114,7 @@ fn is_pair(list: [(PartName, PartName)], a: Mover, b: Mover) -> bool {
 fn Design.is_pressed(d: Design, a: Mover, b: Mover) -> bool {
     d.clearances.any { c =>
         // parts with a gap of 0 may only lie on each other
-        if !(c.fit == .Press || c.gap < 0.0) || !(c.first == a.id && c.second == b.id || c.first == b.id && c.second == a.id) { false }
+        if !(c.fit == .Press || c.gap < 0.0) || !c.is_between(a.id, b.id) { false }
         else if cad.fit(a.solid, b.solid) is .Apart(gap) { gap <= c.gap + c.within } else { true }
     }
 }
@@ -113,7 +127,7 @@ fn Design.ties(d: Design, m: Movement, all: [Mover]) -> Vec<Tie> {
             else if d.is_pressed(a, b) { .Joined } else { .Never }
         let deep = TOUCHING_DEPTH
         // a press fit that slips overlaps by as much as the model says
-        for c in d.clearances { if c.first == a.id && c.second == b.id || c.first == b.id && c.second == a.id { deep = deep.max(c.within - c.gap) } }
+        for c in d.clearances { if c.is_between(a.id, b.id) { deep = deep.max(c.within - c.gap) } }
         out.push(Tie { first: i, second: j, contact, deep })
     } }
     out
@@ -151,7 +165,15 @@ fn Design.check_movement(d: Design, m: Movement, mut checks: Vec<Check>) needs {
     let pairs = [t for t in ties if t.contact == .Never && (all[t.first].moves || all[t.second].moves)]
     let good = true
     let closest: Option<cad.Approach> = .None
-    for passing in move std.tasks.par_map(pairs, { t => try m.passing(all[t.first], all[t.second]) }) {
+    // only the smallest gap of all is told, and a search finds at most what its pair starts with. So pairs that are proven
+    // to stay beyond the smallest first gap need no search. It ends up to its accuracy above the true gap, as the proof does
+    let begins = std.tasks.par_map(pairs, { t => m.first_gap(all[t.first], all[t.second]) })
+    let beyond = 4.0 * m.accuracy()
+    let least: Option<f64> = .None
+    for gap in begins { if gap is .Some(g) { least = .Some((least ?? g).min(g)) } }
+    if least is .Some(g) { beyond += g }
+    let numbers = Vec.from_fn<u64>(pairs.len()) { k => k }
+    for passing in move std.tasks.par_map(numbers, { k => try m.passing(all[pairs[k].first], all[pairs[k].second], begins[k], beyond) }) {
         match passing? {
             .Clear(.None) => {}
             .Clear(.Some(near)) => {
@@ -164,18 +186,18 @@ fn Design.check_movement(d: Design, m: Movement, mut checks: Vec<Check>) needs {
         }
     }
     let slides = [t for t in ties if t.contact == .Touch && (all[t.first].moves || all[t.second].moves)]
-    let least: Option<f64> = .None
+    let stride: Option<f64> = .None
     for slide in move std.tasks.par_map(slides, { t => try m.sliding(motion, all[t.first], all[t.second], t.deep) }) {
         let s = slide?
         if s.refused != "" { fail problem(.BadModel, m.id, s.refused) }
-        if s.looks > 1 { least = .Some((least ?? 0.0).max(s.stride)) }
+        if s.looks > 1 { stride = .Some((stride ?? 0.0).max(s.stride)) }
         if s.begins.is_none() { continue }
         good = false
         checks.push(m.scrapes(s))
     }
     // parts that run into each other as modeled do so when they sink too, and that would only hide the first fault
     if !good { return }
-    checks.push(m.passes(all, closest, least))
+    checks.push(m.passes(all, closest, stride))
     if m.no_rest is .Some(reason) {
         checks.push(Check {
             kind: .Rest, outcome: .Warned, parts: [b.label.clone() for b in all if !b.held], measured: .None, at_least: .None, at_most: .None, unit: "mm",
@@ -190,11 +212,28 @@ fn Design.check_movement(d: Design, m: Movement, mut checks: Vec<Check>) needs {
     for k in 0..stands.len() { m.rests(resting[k].clone()?, stands[k].name, mut checks)? }
 }
 
-/// Looks at two bodies that move against each other
-fn Movement.passing(m: Movement, a: Mover, b: Mover) -> Passing fails { cad.ShapeError } {
+fn Movement.accuracy(m: Movement) -> f64 { if m.options.gap > 0.0 { GAP_ERROR.min(m.options.gap / 5.0).max(0.001) } else { GAP_ERROR } }
+
+/// The gap that two bodies start with. `None` when they do not move against each other, or for a fault that `passing` tells
+fn Movement.first_gap(m: Movement, a: Mover, b: Mover) -> Option<f64> {
+    let Ok(motion) = try m.motion([a.clone(), b.clone()], []) else { return .None }
+    let gap: Option<Option<f64>> = try motion.first_gap(a.label, b.label)
+    gap ?? .None
+}
+
+/// Whether all parts are proven to stay so far apart. The proof takes far less than the search for the smallest gap,
+/// which may never end for round parts that turn far away from each other
+fn keeps(motion: cad.Motion, gap: f64, accuracy: f64) -> bool {
+    let kept: Option<()> = try motion.check_clearance(gap, accuracy)
+    kept.is_some()
+}
+
+/// Looks at two bodies that move against each other, and start with the gap `begin`. They have no nearest place to tell
+/// when they are proven to stay `beyond` apart
+fn Movement.passing(m: Movement, a: Mover, b: Mover, begin: Option<f64>, beyond: f64) -> Passing fails { cad.ShapeError } {
     let motion = m.motion([a.clone(), b.clone()], []) catch { e => return .Refused("cad.$e") }
-    let accuracy = if m.options.gap > 0.0 { GAP_ERROR.min(m.options.gap / 5.0).max(0.001) } else { GAP_ERROR }
-    let report = try { motion.check(accuracy)? } catch {
+    if begin is .Some(g) && g > beyond && keeps(motion, beyond, m.accuracy()) { return .Clear(.None) }
+    let report = try { motion.check(m.accuracy())? } catch {
         cad.MotionError.Unproven { first, second, value } => return .Unproven { first, second, value }
         cad.MotionError.BadRange | cad.MotionError.BadRatio | cad.MotionError.BadSize | cad.MotionError.SameName { .. } | cad.MotionError.NoSuchPart { .. }
             | cad.MotionError.BadPath { .. } | cad.MotionError.Torn { .. } | cad.MotionError.Falls { .. } | cad.MotionError.Collision { .. } | cad.MotionError.TooClose { .. } =>

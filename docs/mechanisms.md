@@ -28,57 +28,57 @@ fails { cad.GearError, cad.ShapeError, cad.AssemblyError, cad.ClearanceError, ca
 
 ## Placements
 
-A `Placement` turns and moves without stretching or mirroring, so a part keeps
-its shape. Make one with `Placement.new` from any rigid `Affine`, or with
-`Placement.onto` from a plane. `a.then(b)` does `a` first. `numbers` gives the
+A `Placement` rotates and translates without scaling or mirroring, so a part keeps
+its exact shape. Create one with `Placement.new` from any rigid `Affine`, or with
+`Placement.onto` from a plane. `a.then(b)` applies `a` first. `numbers` returns the
 12 numbers of a 3MF transform.
 
 ## Assemblies
 
-An `AssemblyNode` has a name and may have a solid, a placement in its parent,
-text as metadata, and children. Names are unique in the tree. They have up to 64
-lowercase letters, digits and single dashes, and start with a letter.
+An `AssemblyNode` has a name and optional solid, local placement relative to its parent,
+text metadata, and children. Names must be unique within the tree, using up to 64
+lowercase letters, digits, and single dashes, starting with a letter.
 
-- `placed_parts` gives every solid where it sits in the finished object
-- `print_parts` gives every solid the way it prints, with its underside at
-  z = 0, its place on the plate and its place in the finished object.
-  `with_print_placement` turns a part for printing
-- `part_fits` compares all parts that are near each other
-- `check_clearance` fails for the first two parts that collide or come closer
-  than you ask. Name the pairs that are meant to touch. For those, an overlap
+- `placed_parts` returns every solid in its assembled position
+- `print_parts` returns every solid in its print orientation with its bottom at
+  z = 0, along with both its plate pose and assembled pose.
+  `with_print_placement` rotates a part for printing
+- `part_fits` checks all nearby part pairs
+- `check_clearance` fails on the first pair that collides or violates your
+  clearance. List pairs that are meant to touch; for those, any overlap
   thinner than the kernel can measure counts as contact
 
-Printed parts that slide need about 0.2 to 0.4 mm.
+Printed parts that slide need about 0.2 to 0.4 mm clearance.
 
-The package `print` takes these parts without any recalculation. The names are
-valid for `print.PartId.new`, `numbers` of both placements goes into
-`print.Pose.new`, and the points and triangles of the mesh are copied over.
+The `print` package consumes these parts without recomputation: names are
+valid for `print.PartId.new`, `numbers` from both placements go directly into
+`print.Pose.new`, and mesh vertices and triangles copy straight across.
 `printed_project` in
-[stress/printed_tests.blood](../stress/printed_tests.blood) shows the whole step
-from a tree to the files for a slicer.
+[stress/printed_tests.blood](../stress/printed_tests.blood) shows the full pipeline
+from an assembly tree to slicer files.
 
 ## Mates
 
-A mate moves one node against another. Take the names of both, and what has to
-hold between them:
+A mate constrains one node relative to another. Pass both node names and the
+constraint between them:
 
 | Rule | Works with |
 | --- | --- |
-| `Coincident` | Two planes, axes or points, a plane and a point, an axis and a point |
+| `Coincident` | Two planes, axes or points; a plane and a point; or an axis and a point |
 | `Concentric` | Two axes |
-| `Distance` | The same pairs as `Coincident`, with a gap in mm. Between planes, or a plane and a point, it counts along the normal and may be negative |
-| `Angle` | Two planes, in degrees between the directions that they face |
+| `Distance` | Same pairs as `Coincident`, with a gap in mm. Between planes, or a plane and a point, it is signed along the normal and may be negative |
+| `Angle` | Two planes, in degrees between their normals |
 
-`solve_assembly` solves all mates together, so parts may hold each other in a
-loop. A node that no mate moves stands still, and so does one that you `fix`.
-The solution tells how each part can still move: a box on a table has 3 of 6
-freedoms left. Mates that cannot all hold are refused with the names of the two
-parts that miss by the most. If several positions are possible, the solver
-starts from where the tree has the parts and takes one of them.
+`solve_assembly` solves all mates simultaneously, so parts can constrain each other in a
+loop. Unconstrained nodes and nodes marked with `fix` stay stationary.
+The solution reports remaining degrees of freedom for each part (a box on a table has 3 of 6
+left). Conflicting mates fail with the names of the two
+parts with the largest residual error. When multiple solutions exist, the solver
+starts from the tree's initial positions and converges to one of them.
 
-`Solid.mate_faces` reads the plane of a flat face or the axis of a cylinder, and
-`Solid.mate_edges` the axis of a straight edge or a circle. A round face or
-edge needs at least 12 facets around, or it counts as a prism with flat sides.
+`Solid.mate_faces` extracts the plane of a flat face or axis of a cylinder, and
+`Solid.mate_edges` extracts the axis of a straight edge or circle. A curved face or
+edge needs at least 12 facets around; fewer count as a flat-sided prism.
 
 ## Gears
 
@@ -99,39 +99,39 @@ fn gear_pair() -> (cad.Solid, cad.Solid) fails { cad.GearError, cad.ShapeError }
 }
 ```
 
-- Module and pressure angle are measured square to the teeth. A helical gear is
-  therefore wider than a straight one with the same number of teeth
-- If a drawing gives them across the axis, set `plane` to `cad.ToothPlane.Transverse`. The
-  pitch diameter is then module times teeth whatever the lean, and the teeth are taller. Both
-  gears, or the gear and its rack, need the same `plane`. Trains have it too. Worms take only
-  sizes square to the teeth
-- Every gear stands on z = 0. There, a gear with teeth that point out has a tooth on +x, and a
-  ring has a space between two teeth on +x
-- A bore, and the outside of a ring, are round and straight however the teeth lean, and count as
-  one cylinder for a mate
-- `flank_thinning` comes off each flank. The gap on each side of a tooth is the
-  thinning of both gears together, along the pitch circle. For a train, `backlash` is that gap
-- The shortest distance between the teeth is that gap times the cosine of the pressure angle:
-  0.188 mm for a gap of 0.2 mm at 20 degrees. With teeth that lean, multiply by the cosine of
-  the lean too: 0.163 mm at 30 degrees. Facets widen it by up to 0.01 mm. `clearance` and
-  `check_clearance` measure this distance, so ask them for less than the gap
-- `GearSpec.clearance` is something else: how much deeper the root is than the tip of the
-  other gear reaches, in modules. 0.25 at module 2 is 0.5 mm
-- Facets never narrow the gap, because they only take material off the flanks
-- Gears side by side need opposite hands, a gear in a ring needs the same one
-- The root has the shape that a rolling rack with a round tip leaves, so there is
-  no sharp corner where a tooth would crack. A ring gets round corners
-- Under 17 teeth at 20 degrees, that rack cuts into the foot of the teeth. They
-  turn freely, even 5 teeth against 30, but they are thinner and touch for a
-  shorter time. With a `contact` below 1, the gears lose touch between two teeth
-  and turn unevenly. `undercut` tells how much `shift` avoids that
-- Ring teeth of full height can run into the feet of the gear inside, and
-  [one of the two has to give way](#rings-that-press-on-the-feet-of-a-gear). A ring with fewer
-  than about 8 teeth more than its gear collides anyway, which `check_clearance` finds
-- The stress of a loaded train is an estimate for teeth without undercut or hollow feet
-- Gears that lean have many facets. Build a model of a whole train with `--release`. The gearbox
-  below then builds for about 20 seconds instead of 6, but each check of it needs 4 seconds of
-  processor time instead of 20. Add `--release` to `blood test` for a train too
+- Module and pressure angle are measured normal (perpendicular) to the teeth, so a helical gear is
+  wider than a straight spur gear with the same tooth count
+- If a drawing gives transverse values (in the plane perpendicular to the axis), set `plane` to `cad.ToothPlane.Transverse`. The
+  pitch diameter is then module times teeth regardless of helix angle, and teeth are taller. Both
+  gears (or a gear and its rack) must use the same `plane`. Trains support it too; worms only accept
+  normal dimensions
+- Every gear rests on z = 0. There, an external gear has a tooth centered on +x, and an internal
+  ring has a tooth space on +x
+- Bores and ring exteriors stay round and vertical regardless of helix angle, and act as
+  single cylinders for mates
+- `flank_thinning` is removed from each flank. Total backlash on each side of a tooth is the sum of
+  both gears' thinning along the pitch circle; for a train, `backlash` sets that total directly
+- Shortest normal distance between teeth is backlash times the cosine of the pressure angle:
+  0.188 mm for a 0.2 mm gap at 20 degrees. For helical teeth, multiply by the cosine of
+  the helix angle too: 0.163 mm at 30 degrees. Facets widen it by up to 0.01 mm. `clearance` and
+  `check_clearance` measure this shortest distance, so request less than the nominal backlash
+- `GearSpec.clearance` is separate: how much deeper the root extends past the mating tip,
+  in modules (0.25 at module 2 is 0.5 mm)
+- Facets never narrow the gap, because they only trim material off the flanks
+- Meshing external gears need opposite hands; a gear inside a ring needs the same hand
+- The root follows the fillet swept by a round-tipped generating rack, avoiding
+  sharp stress-concentrating corners. Internal rings get rounded roots
+- Below 17 teeth at 20 degrees, that generating rack undercuts the tooth roots. The gears still
+  turn freely (even 5 teeth against 30), though the teeth are thinner and have a shorter
+  contact ratio. Below a `contact` of 1, teeth lose contact between meshes
+  and turn unevenly. `undercut` reports how much `shift` avoids it
+- Full-height internal ring teeth can interfere with the roots of the mating gear, so
+  [one of the two must give way](#rings-that-press-on-the-feet-of-a-gear). A ring with fewer
+  than about 8 more teeth than its pinion collides regardless, which `check_clearance` catches
+- Loaded train stress is an estimate assuming teeth without undercut or hollowed roots
+- Helical gears have many facets. Build full-train models with `--release`: the gearbox
+  below builds in about 20 seconds instead of 6, while each check takes 4 seconds of
+  CPU time instead of 20. Pass `--release` to `blood test` for gear trains too
 
 ### Rings that press on the feet of a gear
 
@@ -221,8 +221,15 @@ of the first, and a ring around it.
 
 ### Racks, bevel gears and worms
 
-These come as a `GearDrive`: two parts, the place of the second one, how it follows
-the first, and `check`, which moves them past each other by a whole tooth.
+These come as a `GearDrive`, and `check` moves its two parts past each other by a whole tooth:
+
+| Field | What it is |
+| --- | --- |
+| `first`, `second` | The two parts. The first is a gear or worm around the z axis, and stays where it is |
+| `place` | Where the second part goes, with a tooth in a space of the first: `drive.second.moved(drive.place.map())?` |
+| `follow` | How the second part moves for each degree that the first one turns, as a `PartMove` |
+| `tooth` | The degrees from one tooth of the first part to the next |
+| `contact` | The average number of teeth that touch, which should be at least 1.2 |
 
 ```blood
 /// A motor gear that lifts a rack, with 0.2 mm between the teeth along the rack
@@ -247,6 +254,9 @@ fn lift() -> cad.GearDrive fails { cad.GearError, cad.ShapeError, cad.MotionErro
   ratio. `shift` helps a small gear with few teeth
 - A gear that is wider than 45 degrees has a `base` below its teeth. A slimmer one
   stands on its teeth
+- `worm_drive` measures the module and the pressure angle square to the teeth, as all gears do. Tables of
+  worm drives give both in the plane of the wheel: take `plane: .Transverse` for them. The axes are then half of
+  module x teeth and half of `worm_diameter` apart
 - The threads of a worm hang over by about 70 degrees. `worm_halves` cuts it along
   its axis, to glue or clamp on a shaft. Only the narrow flat above the shaft has to
   bridge a gap
@@ -258,6 +268,19 @@ fn lift() -> cad.GearDrive fails { cad.GearError, cad.ShapeError, cad.MotionErro
   and `print_parts` keeps the gears where they belong
 - `PlanetaryGear.motion` moves a whole train by one tooth, with your own parts if you
   add them
+
+```blood
+/// A worm that turns a wheel with 24 teeth once in 24 turns, from the sizes of a table: module 2 and 20 degrees in the
+/// plane of the wheel, and a worm of 20 mm. The axes are 34 mm apart
+fn slow_turn() -> cad.WormDrive fails { cad.GearError, cad.ShapeError, cad.MotionError } {
+    let worm = cad.worm_drive(.{
+        wheel_teeth: 24, module_size: 2.0, plane: .Transverse, worm_diameter: 20.0, worm_length: 36.0, wheel_thickness: 10.0,
+        flank_thinning: 0.1, wheel_bore: .Some(5.0), worm_bore: .Some(8.0),
+    })?
+    worm.drive.check(0.15)?
+    worm
+}
+```
 
 ## Motion
 
@@ -278,36 +301,43 @@ fn turns_freely(first: cad.Gear, second: cad.Gear, mesh: cad.GearMesh) fails { c
 - Each part turns or slides by its own ratio to the drive. A screw does both,
   which `screw_moves` gives from its lead. A planet turns around its own axis
   first and then with its carrier. A part without moves stands still
-- A positive turn goes counterclockwise when the axis points at you. For a hinge away from the origin, take
+- A positive turn goes counterclockwise when the axis points at you. Around z, x goes to y. Around y, z goes to x, so what
+  sticks out to +x goes down. Around x, y goes to z. For a hinge away from the origin, take
   `cad.Axis { through: cad.v3(0.0, 0.0, 5.0), direction: cad.Y_AXIS }`
-- `check` gives `.Collides(a)` for the first collision, or `.Clear { closest: .Some(a) }` for the smallest gap. `a.gap` is in mm,
-  `a.value` the position of the drive and `a.place` where it is. `check_clearance` fails instead
-- To find how far a joint moves until it stops, let the drive go further than that. `a.value` of the collision is the stop
-- Nothing slips between two positions. The check bounds how fast each triangle
-  can come closer and looks at shorter and shorter stretches until that proves the
-  parts apart. If that takes too long, it fails with `Unproven` and the position
-  that it reached
-- Parts that touch count as meeting, even if they only slide on each other. Name
-  the pairs that are meant to with `with_touching`, which leaves them out. `positions` gives places of the drive to compare
-  such a pair at, with at most so many mm of movement between them
-- Parts do not bend. [Joints](joints.md) that snap in also come with their bent shapes
-- `collisions` gives the first contact of every pair that meets, and not only the first one
+- `check` returns `.Collides(a)` for the first collision, or `.Clear { closest: .Some(a) }` for the smallest gap. `a.gap` is in mm,
+  `a.value` is the drive position, and `a.place` is the location. `check_clearance` fails instead, and
+  `m.check_clearance(0.2) catch { e => fail dbg(e) }` in a test prints a readable message:
+  `MotionError.Collision: base and ring meet at (5, -1, -1) when the drive is at -14`
+- To find how far a joint moves before stopping, use [`play_of`](#how-far-a-part-can-go), or extend the drive past the stop so
+  `a.value` of the collision gives the limit
+- Nothing slips between samples. The checker bounds how fast each triangle
+  can approach another and subdivides intervals until separation is proved.
+  If subdivision takes too long, it fails with `Unproven` and the position
+  reached
+- Touching parts count as colliding, even when sliding along each other. List
+  intended sliding pairs with `with_touching` to exclude them from continuous collision; `positions` returns drive values to check
+  such pairs at, spaced by at most a given travel distance
+- Parts are rigid. [Joints](joints.md) that snap in also expose their deflected shapes
+- `collisions` returns the first contact for every colliding pair, not just the first one overall
 
-In a model of `kit`, a [movement](models.md#parts-that-move) does all this with every
+In a `kit` model, a [movement](models.md#parts-that-move) runs all of this on every
 `check`.
 
-A pair of round parts with a small gap all around takes longest: a pin that turns
-by 90 degrees in its hole needs about 2 seconds in a debug build. `check_clearance`
-is faster than `check`, because it skips everything beyond the gap you ask for.
+A pair of round parts with a small gap all around takes longest: a pin turning
+90 degrees in its hole needs about 2 seconds in a debug build. `check_clearance`
+is faster than `check` because it skips everything beyond the requested gap. It also suits round parts that
+turn far away from each other, such as the sun and the ring of a planetary gear: `check` looks for their smallest gap
+everywhere around them, and may give up. `first_gap` is a cheap way to see which parts start close to each other. A movement in `kit`
+uses both automatically, and only looks for the smallest gap of all its parts.
 
-A screw takes much longer, since its parts stay close everywhere. One turn of the lid in
-[features.md](features.md#sweeps), with 0.2 mm to spare, needed 7 seconds of processor time in a
-release build. A debug build had not finished after 50 seconds. So test a motion with
-`blood test mybox --release --timeout 300`. For several turns, check each in a `Motion` of its own, and give
-`check_clearance` a coarser `accuracy`, such as 0.05, when the gap is much wider.
+A screw takes much longer because its parts stay close everywhere. One turn of the lid in
+[features.md](features.md#screws), with 0.2 mm to spare, needed 1.2 seconds of CPU time in a
+release build and 10 in a debug build. With less to spare it takes far longer. Run motion tests with
+`blood test mybox --release --timeout 300`. For multiple turns, check each in its own `Motion`, and pass
+a coarser `accuracy` (such as 0.05) to `check_clearance` when the gap is much wider.
 
-A test may run for 30 seconds. If a motion needs more after that, check half turns, or ask for a slightly smaller clearance
-than the gap that you built. The proof gets much faster when it has a little to spare.
+Tests time out after 30 seconds. If a motion needs longer, check half-turns, or pass a slightly smaller clearance
+than you modeled: the proof runs much faster with some margin.
 
 ### Parts that do not move in step
 
@@ -330,6 +360,30 @@ fn sliding(slider: cad.Solid, rail: cad.Solid, crank: f64, rod: f64) -> cad.Moti
 
 The function gives the place for each value of the drive, as an `Affine` that starts from where the part is modeled. A path
 that jumps or stretches the part is refused. It is followed to within 0.004 mm. `models/crank` has the rod too.
+
+### How far a part can go
+
+`play_of` slides or turns one part until another one stops it, and tells whether it comes free at all:
+
+```blood
+/// How far a lid can shift to the side on its box, in mm, if it comes off upward
+fn lid_play(lid: cad.Solid, box: cad.Solid) -> Option<f64> fails { cad.ShapeError, cad.MotionError } {
+    let others = [("box", box.clone())]
+    let up = cad.play_of(lid, others, .Slide { along: cad.Z_AXIS, ratio: 1.0 })?
+    if up.stop is .Some(_) { return .None }
+    let side = cad.play_of(lid, others, .Slide { along: cad.X_AXIS, ratio: 1.0 })?
+    .Some(side.travel)
+}
+```
+
+- `travel` is in mm, or in degrees for a `.Turn`. Only the sign of the ratio counts: with -1.0 the part goes the other way
+- `stop` has the name of the `part` that is in the way and the `place` where the two meet. Without a `stop`, a slide has
+  left all others behind after `travel` mm, and a turn went all around, which is 360 degrees
+- The other parts stay where they are. To move two parts together, make them one with `union`
+- A part may slide along others that it touches, from the start or on its way. One that is pressed in, or 0.02 mm deep in
+  another one from the start, has a travel of 0
+
+In a model of `kit`, [`design.play`](models.md#how-far-a-part-can-go) asks the same in every `check`.
 
 ### Parts that sink
 

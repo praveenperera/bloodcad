@@ -13,11 +13,13 @@ fn parts() -> Vec<str> {
         "screw-jar", "snap-cover", "ribbed-cover", "pin-hinge", "pull-handle", "gear-pair", "vent-grille",
         "printed-hinge", "duct-transition", "t-grip", "rounded-corner", "lattice-panel", "split-wrist-rest",
         "planetary-gearbox", "twisted-impeller", "printed-chain", "ball-mount", "crossing-manifold", "crank-slider",
+        "scale-ring", "bike-fender", "hose-elbow", "step-drive", "spring-button", "worm-box",
+        "tool-grip", "sensor-housing",
     ]
 }
 
 fn build(part: str) -> Vec<Piece> needs { std.sys.Fs }
-fails { std.sys.IoError, cad.ShapeError, cad.DrawingError, cad.FeatureError, cad.GearError, cad.FontError, cad.TextError } {
+fails { std.sys.IoError, cad.ShapeError, cad.DrawingError, cad.FeatureError, cad.GearError, cad.JointError, cad.FontError, cad.TextError } {
     match part {
         "wall-plate" => wall_plate()?
         "shelf-bracket" => shelf_bracket()?
@@ -50,13 +52,21 @@ fails { std.sys.IoError, cad.ShapeError, cad.DrawingError, cad.FeatureError, cad
         "ball-mount" => ball_mount()?
         "crossing-manifold" => crossing_manifold()?
         "crank-slider" => crank_slider()?
+        "scale-ring" => scale_ring()?
+        "bike-fender" => bike_fender()?
+        "hose-elbow" => hose_elbow()?
+        "step-drive" => step_drive()?
+        "spring-button" => spring_button()?
+        "worm-box" => worm_box()?
+        "tool-grip" => tool_grip()?
+        "sensor-housing" => sensor_housing()?
         _ => []
     }
 }
 
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs }
 fails {
-    std.sys.IoError, cad.StlError, cad.ShapeError, cad.DrawingError, cad.FeatureError, cad.GearError, cad.FontError, cad.TextError
+    std.sys.IoError, cad.StlError, cad.ShapeError, cad.DrawingError, cad.FeatureError, cad.GearError, cad.JointError, cad.FontError, cad.TextError
 } {
     let args = std.os.args()
     let chosen = parts()

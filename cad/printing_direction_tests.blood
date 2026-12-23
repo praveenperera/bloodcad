@@ -191,6 +191,15 @@ test "support below a narrow face is exact too" {
     assert near(slope.support_volume(45.0)?, 98.0 * 25.0 * 0.3, 1e-6)
 }
 
+test "support stands on the nearest shelf below" {
+    // shelves of 20 x 5 mm on a wall, made in several orders, with ceilings at 10, 20 and 34 mm
+    for order in [[0u64, 1, 2], [2, 1, 0], [1, 2, 0]] {
+        let rack = box(2.0, 5.0, 40.0, .Corner(ORIGIN))?
+        for i in order { rack = union(rack, box(22.0, 5.0, [2.0f64, 4.0, 1.0][i], .Corner(v3(0.0, 0.0, [10.0f64, 20.0, 34.0][i])))?)? }
+        assert near(rack.support_volume(45.0)?, 100.0 * (10.0 + 8.0 + 10.0), 1e-9)
+    }
+}
+
 test "a small angle still finds level faces" {
     let s = narrow_roof()?
     for degrees in [0.001f64, 0.5, 1.0, 90.0] { assert near(s.overhang(degrees)?, 74.4, 1e-9) }

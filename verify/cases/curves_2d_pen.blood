@@ -182,5 +182,12 @@ fn flat_wires() -> Found fails { Refused } {
     f = flat_curve_values(move f, "bezier", need(try cad.Wire.bezier([cad.ORIGIN, cad.v3(1.0, 2.0, 0.0), cad.v3(3.0, 2.0, 4.0), cad.v3(5.0, 0.0, 1.0)]))?)
     let c = need(try cad.Wire.circle(2.0, .{ at: cad.v3(1.0, 1.0, 1.0), axis: cad.Y_AXIS }))?
     let e = need(try cad.Wire.ellipse_arc(4.0, 2.0, 30.0, 120.0, .{ at: cad.v3(1.0, 0.0, 0.0), axis: cad.Y_AXIS, x: .Some(cad.X_AXIS) }))?
-    flat_curve_values(move f, "ellipse", e).value("circle-length", .Length(c.length()))
+    f = flat_curve_values(move f, "ellipse", e).value("circle-length", .Length(c.length()))
+    let ways = [cad.v3(1.0, 0.0, 0.0), cad.v3(0.0, 1.0, 0.0), cad.v3(0.0, 0.0, 1.0), cad.v3(-1.0, 0.0, 0.0), cad.v3(0.0, -1.0, 0.0), cad.v3(0.0, 0.0, -1.0),
+        cad.v3(1.0, 1.0, 1.0), cad.v3(-3.0, 1.0, 2.0), cad.v3(2.0, -3.0, -1.0)]
+    for i in 0..ways.len() {
+        let axis = need(try cad.Direction.new(ways[i]))?
+        f = (move f).value("circle-start-$i", spot(need(try cad.Wire.circle(2.0, .{ axis }))?.first_place()))
+    }
+    f
 }

@@ -64,7 +64,7 @@ fn Solid.cleaned_near(s: Solid, fresh: [bool], speck: f64) -> Option<Cleaned> {
             .Filled => { is_tidy = w.tidy() }
         }
     }
-    w.finish(s.faces.surfaces, at_rest)
+    w.finish(s.faces, at_rest)
 }
 
 /// Marks the triangle of side `h` as changed. What depends on it has to be roused as well
@@ -457,8 +457,8 @@ fn Workshop.swap_edge(mut w: Workshop, h: u64, first: FaceNumber, second: FaceNu
 }
 
 /// Collects what is left, without surfaces that are thinner than a speck all over
-fn Workshop.finish(w: Workshop, surfaces: [Surface], at_rest: bool) -> Option<Cleaned> {
-    let s = w.packed(surfaces)
+fn Workshop.finish(w: Workshop, faces: Faces, at_rest: bool) -> Option<Cleaned> {
+    let s = w.packed(faces)
     let changed = [w.changed[t] for t in 0..w.gone.len() if !w.gone[t]]
     if s.corners.len() == 0 { return .None }
     let (shell, count) = s.shells()
@@ -468,7 +468,7 @@ fn Workshop.finish(w: Workshop, surfaces: [Surface], at_rest: bool) -> Option<Cl
         points: s.points.clone(), corners: s.corners.clone(), pair: s.pair.clone(),
         face: s.faces.of.clone(), gone: [thin[i] for i in shell], awake: [], changed: [], witness: 0, speck: w.speck, level: w.level,
     }
-    let kept = rest.packed(surfaces)
+    let kept = rest.packed(faces)
     if kept.corners.len() == 0 { return .None }
     .Some(Cleaned { solid: kept, changed: [changed[t] for t in 0..shell.len() if !thin[shell[t]]], at_rest })
 }
@@ -497,7 +497,8 @@ fn Solid.thin_shells(s: Solid, shell: [u64], count: u64, speck: f64) -> Vec<bool
     [thin[i] && volume[i].abs() <= speck * area[i] for i in 0..count]
 }
 
-fn Workshop.packed(w: Workshop, surfaces: [Surface]) -> Solid {
+/// The solid of the triangles that are left. `faces` are those of the solid that the workshop began with
+fn Workshop.packed(w: Workshop, faces: Faces) -> Solid {
     let fresh: Vec<u64> = []
     let corners: Vec<u64> = []
     for h in 0..w.corners.len() {
@@ -507,5 +508,5 @@ fn Workshop.packed(w: Workshop, surfaces: [Surface]) -> Solid {
     let pair: Vec<u64> = []
     for h in 0..w.corners.len() { if !w.gone[h / 3] { pair.push(fresh[w.pair[h]]) } }
     let of = [w.face[t] for t in 0..w.gone.len() if !w.gone[t]]
-    Solid.from_sides(w.points, corners, pair, .Some(Faces { of, surfaces: surfaces.to_vec() }))
+    Solid.from_sides(w.points, corners, pair, .Some(faces.with_triangles(of)))
 }

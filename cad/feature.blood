@@ -256,7 +256,9 @@ pub fn stretch(s: Solid, at: Plane, distance: f64) -> Solid fails { FeatureError
     let parts: Vec<Solid> = [back, core(try front.moved(Affine.shift(normal.times(distance))))?]
     let below = core(try Plane.new(at.origin().minus(normal.times(LEVEL)), at.x(), at.normal()))?
     parts.push(core(try s.section(at)?.drawing().on(below).extrude(distance + 2.0 * LEVEL))?)
-    core(try join_checked(parts)?.without_seams())?.proven()?
+    // the slab between the halves continues their walls, and has no names of its own
+    let filler = parts[0].face_count() + parts[1].face_count()
+    core(try join_checked(parts)?.without_seams(.Some(filler)))?.proven()?
 }
 
 /// Takes out the slab of a given thickness behind a plane
@@ -273,7 +275,7 @@ fn Solid.shortened(s: Solid, at: Plane, thick: f64) -> Solid fails { FeatureErro
     let .Some(back) = upright.halved(core(try Plane.named(.Xy, low))?)?.back else { fail .Missed }
     if !s.is_straight_between(at, -thick) { fail .NotFlat }
     let points = [v3(p.x, p.y, if p.z == high { low } else { p.z - thick }) for p in front.points]
-    let faces = Faces { of: front.faces.of.clone(), surfaces: [f.moved(Affine.shift(v3(0.0, 0.0, -thick))) for f in front.faces.surfaces] }
+    let faces = Faces { surfaces: [f.moved(Affine.shift(v3(0.0, 0.0, -thick))) for f in front.faces.surfaces], ..front.faces.clone() }
     let lowered = Solid { points, corners: front.corners.clone(), pair: front.pair.clone(), faces, at_rest: false }
     let joined = core(try core(try union(back, lowered))?.without_seams())?
     core(try joined.moved(Affine { x, y, z, origin: ORIGIN }))?.proven()?

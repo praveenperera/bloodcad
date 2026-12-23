@@ -1,0 +1,138 @@
+namespace kit
+
+/// A way for a part to go
+@derive(Copy) pub enum Going {
+    /// Slides in a direction, such as `cad.Z_AXIS` or `cad.X_AXIS.reversed()`
+    Along(cad.Direction)
+    /// Turns around an axis, counterclockwise as seen from the tip of its direction
+    Around(cad.Axis)
+}
+
+/// How far a part should be able to go, in mm for a slide and in degrees for a turn
+@derive(Copy) pub enum Reach {
+    /// Something stops it before it has gone farther than this
+    AtMost(f64)
+    /// Nothing stops it before it has gone this far
+    AtLeast(f64)
+    /// Nothing stops it, so a slide takes it out of the object and a turn goes all around
+    Free
+    /// It goes no farther than this, neither this way nor back
+    Locked(f64)
+}
+
+/// Which other parts take part in a `Design.play`
+pub struct PlayOptions {
+    /// Parts that go along, such as a knob on its shaft
+    pub with: Vec<PartName> = []
+    /// Parts that were taken out before, such as the screws of a lid
+    pub without: Vec<PartName> = []
+}
+
+/// How far parts should go one way together
+struct PlayLimit { parts: Vec<PartName>, way: Going, reach: Reach, taken: Vec<PartName> }
+
+/// Asks how far a part can go before another one stops it, and whether that is right
+///
+/// All others of the design are in the way, also those that come later. They start where the finished object has them and stay
+/// there, so a part may slide along those that it touches, but not push them. Every `check` and `export` tells
+/// how far the part goes and what stops it where
+pub fn Design.play(mut d: Design, part: PartName, way: Going, reach: Reach, options: PlayOptions = PlayOptions {}) fails { Error } {
+    let parts = [part.clone()].to_vec()
+    for n in options.with { parts.push(n.clone()) }
+    let named = parts.clone()
+    for n in options.without { named.push(n.clone()) }
+    for i in 0..named.len() {
+        if d.misnamed(named[i]) is .Some(why) { fail problem(.BadModel, part.id, why) }
+        for j in 0..i { if named[i].is_like(named[j]) { fail problem(.BadModel, part.id, "${named[i].told()} is named twice in how far it goes") } }
+    }
+    let limit: f64 = match reach { .AtMost(x) | .AtLeast(x) | .Locked(x) => x, .Free => 0.0 }
+    if !(limit >= 0.0 && limit <= cad.REACH) { fail problem(.BadModel, part.id, "how far it may go is 0 or more, and in reach") }
+    if way is .Around(axis) && !axis.through.in_reach() { fail problem(.BadModel, part.id, "the axis that it turns around is out of reach") }
+    if way is .Around(_) && limit >= 360.0 { fail problem(.BadModel, part.id, "a turn has less than 360 degrees. For one that goes all around, ask for `.Free`") }
+    d.plays.push(PlayLimit { parts, way, reach, taken: options.without.clone() })
+}
+
+/// One check for each side that the model asks about
+fn Design.check_plays(d: Design, mut checks: Vec<Check>) needs { std.tasks.Tasks } fails { cad.ShapeError } {
+    let all: Vec<(u64, bool)> = []
+    for k in 0..d.plays.len() {
+        all.push((k, false))
+        if d.plays[k].reach is .Locked(_) { all.push((k, true)) }
+    }
+    let bodies = loose_bodies(d.pieces)
+    for c in move std.tasks.par_map(all, { a => try d.check_play(d.plays[a.0], bodies, a.1) }) { checks.push(c?) }
+}
+
+fn Design.check_play(d: Design, p: PlayLimit, bodies: [Mover], back: bool) -> Check fails { cad.ShapeError } {
+    let going = [b.clone() for b in bodies if p.parts.any({ n => b.is_named(n) })]
+    let others = [(b.label.clone(), b.solid.clone()) for b in bodies if !p.parts.any({ n => b.is_named(n) }) && !p.taken.any({ n => b.is_named(n) })]
+    let (unit, move_, towards): (str, cad.PartMove, str) = match p.way {
+        .Along(direction) => ("mm", .Slide { along: direction, ratio: if back { -1.0 } else { 1.0 } }, "towards ${direction_text(if back { direction.reversed() } else { direction })}")
+        .Around(axis) => ("degrees", .Turn { around: axis, ratio: if back { -1.0 } else { 1.0 } },
+            "${if back { "clockwise" } else { "counterclockwise" }} around ${direction_text(axis.direction)} through ${place_text(axis.through)}")
+    }
+    let out = Check { kind: .Play, outcome: .Failed, parts: [b.label.clone() for b in going], measured: .None, at_least: .None, at_most: .None, unit: unit.clone(), text: "" }
+    if others.is_empty() {
+        out.outcome = match p.reach { .Free | .AtLeast(_) => .Passed, .AtMost(_) | .Locked(_) => .Failed }
+        out.text = "$towards, there is no other part that could stop it"
+        return out
+    }
+    // the one that is stopped first stops all that go along. Without a stop, all have to come out
+    let (travel, stop): (f64, Option<(Mover, cad.PlayStop)>) = (0.0, .None)
+    for b in going {
+        // a press fit holds however little the two overlap
+        for o in bodies {
+            if stop.is_none() && others.any({ x => x.0 == o.label }) && d.is_pressed(b, o) {
+                let at = cad.closest_points(b.solid, o.solid).first
+                stop = .Some((b.clone(), cad.PlayStop { part: o.label.clone(), place: at }))
+            }
+        }
+    }
+    if stop.is_none() { for b in going {
+        let found = try { cad.play_of(b.solid, others, move_)? } catch {
+            cad.MotionError.Unproven { second, value, .. } => {
+                out.text = "$towards, nothing is proven from ${plain(settled(value))} $unit on, as it stays too close to $second for too long. Leave a wider gap between them"
+                return out
+            }
+            cad.MotionError.BadRange | cad.MotionError.BadRatio | cad.MotionError.BadSize | cad.MotionError.SameName { .. } | cad.MotionError.NoSuchPart { .. }
+                | cad.MotionError.BadPath { .. } | cad.MotionError.Torn { .. } | cad.MotionError.Falls { .. } | cad.MotionError.Collision { .. } | cad.MotionError.TooClose { .. } => {
+                out.text = "$towards, it would leave the reach"
+                return out
+            }
+            _ => ?
+        }
+        if found.stop is .Some(s) {
+            if stop.is_none() || found.travel < travel { travel = found.travel; stop = .Some((b.clone(), s.clone())) }
+        } else if stop.is_none() { travel = travel.max(found.travel) }
+    } }
+    // a contact is found just before it happens, and what the model asks for should not fail over that
+    let gone = (travel * 1000.0).round() / 1000.0
+    out.measured = .Some(gone)
+    let wanted = ""
+    let good = match p.reach {
+        .AtMost(most) | .Locked(most) => { out.at_most = .Some(most); stop.is_some() && gone <= most }
+        .AtLeast(least) => {
+            // a part that is out goes as far as it likes
+            if stop.is_some() { out.at_least = .Some(least) }
+            stop.is_none() || gone >= least
+        }
+        .Free => { wanted = ". It should come free"; stop.is_none() }
+    }
+    if good { out.outcome = .Passed }
+    out.text = match stop {
+        .Some((b, s)) => {
+            let who = if going.len() > 1 { b.label.clone() } else { "it" }
+            let pressed = if bodies.any({ o => o.label == s.part && d.is_pressed(b, o) }) { ". The two are pressed together, so name the other one in `with` if it goes along" } else { "" }
+            "$towards, until $who meets ${s.part} at ${place_text(s.place)}${if good { "" } else { "$wanted$pressed" }}"
+        }
+        .None => if p.way is .Around(_) { "$towards, which is all around" } else { "$towards, and then it is free" }
+    }
+    out
+}
+
+/// A direction in words, such as `+x`
+fn direction_text(d: cad.Direction) -> str {
+    let v = d.vector()
+    for (name, size) in [("x", v.x), ("y", v.y), ("z", v.z)] { if size.abs() > 1.0 - 1e-12 { return if size > 0.0 { "+$name" } else { "-$name" } } }
+    place_text(v)
+}

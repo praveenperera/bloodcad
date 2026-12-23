@@ -85,10 +85,15 @@ test "pockets for bought parts make clean files" {
     for screw in [3.0f64, 4.0, 5.0, 6.0, 8.0] {
         for (name, nut) in [("hex", cad.hex_nut(screw)), ("square", cad.square_nut(screw))] {
             if nut is .Some(n) { bad.push(joint_faults("$name nut of $screw", cad.nut_pocket(n)?.joint)?) } else { bad.push("no $name nut of $screw. ") }
+            if nut is .Some(n) { bad.push(joint_faults("$name nut of $screw from behind", cad.nut_pocket(cad.NutSpec { way: .Along, tip: 0.0, ..n })?.joint)?) }
         }
     }
     for b in [cad.BEARING_608, cad.BEARING_623, cad.BEARING_625, cad.BearingSpec { bore: 100.0, outer: 150.0, width: 24.0 }] {
         bad.push(joint_faults("bearing of ${b.outer}", cad.bearing_seat(b)?.joint, false)?)
+        for closed in [false, true] {
+            let split = cad.split_bearing_seat(cad.BearingSpec { closed, ..b })?
+            bad.push(joint_faults("split bearing of ${b.outer}", split.joint, b.outer < 30.0)?)
+        }
     }
     for (diameter, length, hole, thread) in [(3.2f64, 3.0f64, 2.8f64, 2.0f64), (8.0, 12.7, 7.2, 6.0)] {
         bad.push(joint_faults("insert of $diameter", cad.insert_pocket(cad.InsertSpec { diameter, length, hole, thread })?.joint)?)

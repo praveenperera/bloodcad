@@ -97,6 +97,18 @@ fn nut_block() -> cad.Solid fails { cad.ShapeError, cad.JointError, cad.MotionEr
     cad.cut(block, pocket.cutter.moved(cad.Affine.shift(cad.v3(0.0, 0.0, 14.0 - high)))?)?
 }
 
+/// A foot of 20 x 20 mm. The screw comes in at the top, and its M4 nut goes in from below
+fn nut_foot() -> cad.Solid fails { cad.ShapeError, cad.JointError, cad.MotionError, cad.JointFault } {
+    // 6 mm of plastic between the screw and the nut
+    let pocket = cad.nut_pocket(cad.NutSpec { across: 7.0, thickness: 3.2, screw: 4.0, way: .Along, grip: 6.0, tip: 1.0 })?
+    pocket.joint.check()?
+    let high = pocket.joint.first().bounds().high.z
+    // the pocket opens upward, so it turns over and comes down to the bed
+    let under = cad.Affine.turn_x(180.0).then(cad.Affine.shift(cad.v3(0.0, 0.0, high)))
+    let foot = cad.box(20.0, 20.0, high, .Corner(cad.v3(-10.0, -10.0, 0.0)))?
+    cad.cut(foot, pocket.cutter.moved(under)?)?
+}
+
 /// A plate with a seat for a skateboard bearing
 fn wheel_mount() -> cad.Solid fails { cad.ShapeError, cad.JointError, cad.MotionError, cad.JointFault } {
     let pocket = cad.bearing_seat(cad.BEARING_608)?
@@ -104,6 +116,18 @@ fn wheel_mount() -> cad.Solid fails { cad.ShapeError, cad.JointError, cad.Motion
     let high = pocket.joint.first().bounds().high.z
     let plate = cad.box(50.0, 30.0, high, .Corner(cad.v3(-25.0, -15.0, 0.0)))?
     cad.cut(plate, pocket.cutter)?
+}
+
+/// Half of a housing around a skateboard bearing. Print it twice, turn one over and screw it onto the other
+fn axle_half() -> cad.Solid fails { cad.ShapeError, cad.JointError, cad.MotionError, cad.JointFault } {
+    // the shaft ends in the bearing, so the wall behind it stays closed
+    let pocket = cad.split_bearing_seat(cad.BearingSpec { closed: true, ..cad.BEARING_608 })?
+    pocket.joint.check()?
+    // the middle of the bearing is halfway along this block and at its top
+    let size = pocket.joint.first().bounds().high
+    let half = cad.cut(cad.box(44.0, size.y, size.z, .Corner(cad.v3(-22.0, 0.0, 0.0)))?, pocket.cutter)?
+    for x in [-17.5f64, 17.5] { half = cad.cut(half, cad.cylinder(1.7, size.z + 2.0, .{ at: cad.v3(x, size.y / 2.0, -1.0) })?)? }
+    half
 }
 
 /// The neck of a small bottle, and its lid. A `check` takes seconds here, so call it once your sizes are final

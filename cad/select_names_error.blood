@@ -1,0 +1,39 @@
+namespace cad
+
+/// Why a name could not be given, or does not lead to a face
+///
+/// `name` is the feature with the part that was asked for, such as `boss`, `boss end` or `boss side 2 of 8`
+@derive(Eq, std.Show) pub enum FaceNameError {
+    /// A name without letters
+    Empty
+    /// The solid has a feature of this name already. Copies of one feature, as from a pattern, may share a name
+    Taken { name: str }
+    /// The faces were chosen on another solid
+    Foreign { name: str }
+    /// The solid does not begin with the faces of the solid that it should be an edit of
+    NotAnEdit { name: str }
+    /// The edit has no face that the solid before it did not have
+    NoNewFace { name: str }
+    /// Sides are counted from 0, so an outline of 8 sides has side 0 to 7
+    BadSide { name: str }
+    /// Nobody gave the solid this name. `known` lists the names that it has
+    Unknown { name: str, known: Vec<str> }
+    /// The feature has no such part. Only a sweep or a primitive that gets its name before any change has parts, and a ball
+    /// has no start and no end
+    NoParts { name: str }
+    /// The outline has another number of sides than the name says, so its sides may be others too
+    OtherSides { name: str, sides: u64 }
+    /// The solid had the face, and nothing is left of it
+    Gone { name: str }
+    /// The name leads to this many faces, or surfaces for `named_surface`
+    Several { name: str, count: u64 }
+    /// The face is flush with a neighbor and forms one face with it. `with` has the other names on it, if it has any.
+    /// `named_surface` fails with it only when that face got smaller since, as the part with the name may have gone away
+    Joined { name: str, with: Vec<str> }
+    /// Only triangles tell where the face is, as for a free shape or a round face from a file
+    NotExact { name: str }
+    /// Both faces are there, and do not meet
+    Apart { name: str, other: str }
+    /// The faces of the solid cannot be told apart
+    Inspect(InspectError)
+}

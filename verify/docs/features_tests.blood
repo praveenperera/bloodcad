@@ -63,7 +63,7 @@ test "a bowl with a round and walls of 2 mm" {
 
 /// The neck of a jar with a thread outside, and its lid with one inside, screwed on
 fn neck_and_lid() -> (cad.Solid, cad.Solid) fails { cad.ShapeError, cad.FeatureError } {
-    // two turns that rise by 4 mm each. The tooth is 1.5 mm high, 3 mm wide at its foot and 0.8 mm at its crest
+    // two turns that rise by 4 mm each. The tooth is 1.5 mm high, 3 mm wide at the wall and 0.8 mm at its crest
     let tooth = cad.RidgeOptions { depth: .Some(1.5), half_width: .Some(1.5), crest: 0.4 }
     let neck = cad.cut(cad.cylinder(15.0, 20.0)?, cad.cylinder(13.0, 22.0, .{ at: cad.v3(0.0, 0.0, -1.0) })?)?
     let outer = cad.thread_ridge(15.0, 4.0, 8.0, tooth)?.moved(cad.Affine.shift(cad.v3(0.0, 0.0, 8.0)))?
@@ -125,6 +125,30 @@ test "a duct from round to flat with an even wall" {
     assert made.thinnest_wall()? is .Some(wall) && (wall.size - 1.905).abs() < 0.005
 }
 
+/// An adapter from a flat nozzle, 60 x 30 mm, to a hose of 35 mm, 40 mm high with a wall of 2 mm
+fn adapter() -> cad.Solid fails { cad.ShapeError, cad.DrawingError, cad.FeatureError } {
+    let nozzle = cad.Loop.rounded_rectangle(60.0, 30.0, 4.0)?.drawing()?
+    let hose = cad.Loop.circle(17.5)?.drawing()?
+    // both ends with the same wall, one above the other
+    let foot = nozzle.cut(nozzle.offset(-2.0)?)?.on(cad.Plane.named(.Xy)?)
+    let top = hose.cut(hose.offset(-2.0)?)?.on(cad.Plane.named(.Xy, 40.0)?)
+    foot.loft([top])?
+}
+
+test "an adapter from a flat nozzle to a round hose" {
+    let made = adapter()?
+    assert made.euler() == 0 && made.shell_count() == 1
+    let size = made.bounds().size()
+    assert (size.x - 60.0).abs() < 1e-9 && (size.y - 35.0).abs() < 0.02 && size.z == 40.0
+    for z in [10.0f64, 30.0] {
+        let loops = made.section(cad.Plane.named(.Xy, z)?)?.drawing().loops()
+        for p in loops[1].points()? {
+            let wall = loops[0].nearest(p).distance
+            assert wall > 1.985 && wall < 2.105
+        }
+    }
+}
+
 /// A blade that turns by 45 degrees between z = -5 and z = 15
 fn blade() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
     let bar = cad.Profile.new(cad.Loop.rectangle(20.0, 2.0)?)?
@@ -164,8 +188,92 @@ test "a blade that turns over its whole height" {
 test "a handle out of one bar" {
     let made = handle()?
     let box = made.bounds()
-    assert box.low.minus(cad.v3(-51.0, -7.0, 0.0)).len() < 0.01 && box.high.minus(cad.v3(51.0, 7.0, 35.0)).len() < 0.01
+    assert box.low.distance_to(cad.v3(-51.0, -7.0, 0.0)) < 0.01 && box.high.distance_to(cad.v3(51.0, 7.0, 35.0)) < 0.01
     // the outline times the length of its middle: two legs of 20 mm, 72 mm, and two quarters of a circle of 12 mm
     let bar = 6.0 * 14.0 - (4.0 - std.f64.PI) * 4.0
     assert (made.volume() / (bar * (112.0 + 12.0 * std.f64.PI)) - 1.0).abs() < 0.001
+}
+
+/// A box of 40 x 40 x 20 mm with a window in every side
+fn windows() -> cad.Solid fails { cad.ShapeError, cad.DrawingError } {
+    let part = cad.box(40.0, 40.0, 20.0, .Center(cad.v3(0.0, 0.0, 10.0)))?
+    part = cad.cut(part, cad.box(36.0, 36.0, 20.0, .Center(cad.v3(0.0, 0.0, 12.0)))?)?
+    let window = cad.Loop.rounded_rectangle(20.0, 8.0, 2.0)?.drawing()?
+    // 5 mm behind the front, which faces -y. The windows go out through the wall
+    let front = cad.Plane.named(.Xz)?.at(cad.v3(0.0, -15.0, 11.0))?
+    for degrees in [0.0f64, 90.0, 180.0, 270.0] {
+        part = cad.cut(part, window.on(front.moved(cad.Affine.turn_z(degrees))?).extrude(10.0)?)?
+    }
+    part
+}
+
+test "a drawing for one side fits all four" {
+    let part = windows()?
+    for (x, y) in [(0.0f64, -19.0f64), (19.0, 0.0), (0.0, 19.0), (-19.0, 0.0)] {
+        // along the wall there is material again, 10 mm to each side of the middle
+        let along = if x == 0.0 { cad.v3(10.5, 0.0, 0.0) } else { cad.v3(0.0, 10.5, 0.0) }
+        let middle = cad.v3(x, y, 11.0)
+        assert !part.contains(middle) && part.contains(middle.plus(along)) && part.contains(middle.minus(along))
+        assert !part.contains(middle.plus(cad.v3(0.0, 0.0, 3.9))) && part.contains(middle.plus(cad.v3(0.0, 0.0, 4.1)))
+    }
+}
+
+/// A plate of 40 x 30 x 8 mm with a slot along x, 8 mm wide at the top and 5 mm deep. Its walls lean out by 15 degrees
+fn slotted() -> cad.Solid fails { cad.ShapeError, cad.DrawingError } {
+    let plate = cad.box(40.0, 30.0, 8.0, .Center(cad.v3(0.0, 0.0, 4.0)))?
+    let top = cad.Plane.named(.Xy, 8.0)?
+    // longer than the plate, so that the slot is open at both ends
+    let slot = cad.Loop.rectangle(50.0, 8.0)?.drawing()?.on(top)
+    plate.punch(slot, .{ depth: .Some(5.0), draft: -15.0, join: .Miter })?
+}
+
+test "a slot that gets wider on the way down" {
+    let made = slotted()?
+    let lean = std.f64.tan(15.0 * std.f64.PI / 180.0)
+    assert (made.volume() - 9600.0 + 40.0 * 5.0 * (8.0 + 5.0 * lean)).abs() < 1e-6
+    assert made.shell_count() == 1
+}
+
+/// A screwdriver of 110 mm that lies along x, with its axis on z = 0
+fn screwdriver() -> cad.Solid fails { cad.ShapeError } {
+    let grip = cad.cylinder(10.0, 50.0, .{ at: cad.v3(-50.0, 0.0, 0.0), axis: cad.X_AXIS })?
+    let shaft = cad.cylinder(3.0, 61.0, .{ at: cad.v3(-1.0, 0.0, 0.0), axis: cad.X_AXIS })?
+    cad.union(grip, shaft)?
+}
+
+/// A tray that holds it up to its middle, with 0.3 mm of room around it and 2 mm under it
+fn tool_tray() -> cad.Solid fails { cad.ShapeError, cad.DrawingError } {
+    let tool = screwdriver()?
+    let seen = tool.shadow(cad.Plane.named(.Xy)?)?.drawing()
+    let b = seen.bounds()
+    let block = cad.box(b.width() + 10.0, b.height() + 10.0, 12.0, .Center(cad.v3(b.center().x, b.center().y, -6.0)))?
+    // a gap for a finger, through the wall beside the grip
+    let gap = cad.Loop.circle(9.0)?.drawing()?.moved(cad.Affine2.shift(-25.0, 10.0))?
+    block.punch(seen.offset(0.3)?.join(gap)?.on(cad.Plane.named(.Xy)?), .{ depth: .Some(10.0) })?
+}
+
+test "a tray holds a tool by its shadow" {
+    let (tool, tray) = (screwdriver()?, tool_tray()?)
+    assert tray.shell_count() == 1
+    assert (tray.bounds().high.x - tray.bounds().low.x - 120.0).abs() < 1e-6 && (tray.bounds().low.z + 12.0).abs() < 1e-9
+    // the tool goes in from above and rests on the floor, where nothing touches its sides
+    for z in [0.001f64, 4.0, 15.0] { assert (try cad.intersect(tray, tool.moved(cad.Affine.shift(cad.v3(0.0, 0.0, z)))?)).err() == .Some(cad.ShapeError.Nothing) }
+    // moved aside by more than the room, it would not
+    assert cad.intersect(tray, tool.moved(cad.Affine.shift(cad.v3(0.0, 0.35, 0.001)))?)?.volume() > 0.0
+}
+
+fn pipe_tee() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
+    let fine = cad.Tolerance.new(0.005, 8.0)?
+    let bar = cad.cylinder(3.0, 16.0, .{ centered: true, axis: cad.X_AXIS, tolerance: fine })?
+    let tee = cad.union(bar, cad.cylinder(2.0, 10.0, .{ tolerance: fine })?)?
+    let soft = cad.fillet(tee, tee.edges_at([cad.v3(2.0, 0.0, 3.0)])?, 0.6, fine)?
+    let ends = soft.faces_at([cad.v3(-8.0, 0.0, 0.0), cad.v3(8.0, 0.0, 0.0), cad.v3(0.0, 0.0, 10.0)])?
+    cad.shell(soft, ends, 0.6, fine)?
+}
+
+test "a tee with a rounded foot becomes a pipe" {
+    let pipe = pipe_tee()?
+    assert pipe.shell_count() == 1 && pipe.is_sound()
+    // the three open ends make the hollow a part of the outside: two balls that three holes connect
+    assert pipe.euler() == -2
 }

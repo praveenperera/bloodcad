@@ -14,6 +14,7 @@ fn foundation() -> Report {
     r.case("vector-arithmetic", try vector_arithmetic())
     r.case("named-planes", try named_planes())
     r.case("free-planes", try free_planes())
+    r.case("moved-planes", try moved_planes())
     r.case("axis-names", try axis_names())
     r.case("checked-shapes", try checked_shapes())
     r.case("tilted-extrusion", try tilted_extrusion())
@@ -70,7 +71,7 @@ fn vector_arithmetic() -> Found fails { Refused } {
         .value("sum", spot(a.plus(b))).value("difference", spot(a.minus(b))).value("scaled", spot(a.times(2.5)))
         .value("cross", spot(a.cross(b))).value("direction", spot(direction(a.x, a.y, a.z)?.vector()))
         .value("turned", spot(cad.Affine.turn(40.0, around).vector(a)))
-        .value("dot", .Distance(a.dot(b))).value("length", .Length(a.len())).value("gap", .Distance(a.minus(b).len()))
+        .value("dot", .Distance(a.dot(b))).value("length", .Length(a.len())).value("gap", .Distance(a.distance_to(b)))
 }
 
 /// The origin of a plane and the places one step along its x and y
@@ -95,6 +96,13 @@ fn free_planes() -> Found fails { Refused } {
     let given = need(try cad.Plane.new(origin, direction(1.0, 2.0, -1.0)?, direction(1.0, 0.0, 1.0)?))?
     let facing = need(try cad.Plane.facing(origin, direction(1.0, 2.0, 3.0)?))?
     axes(axes(Found.new(), "given", given), "facing", facing)
+}
+
+fn moved_planes() -> Found fails { Refused } {
+    let start = need(try need(try cad.Plane.named(.Zx))?.at(cad.v3(1.0, 2.0, 3.0)))?
+    let turn = cad.Affine.turn(35.0, cad.Axis { through: start.origin(), direction: direction(1.0, 2.0, 2.0)? })
+    let found = axes(axes(Found.new(), "elsewhere", start), "shifted", need(try start.moved(cad.Affine.shift(cad.v3(-4.0, 0.5, 6.0))))?)
+    axes(move found, "turned", need(try start.moved(turn))?)
 }
 
 fn tilted_extrusion() -> Found fails { Refused } {
