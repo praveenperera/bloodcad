@@ -114,7 +114,7 @@ build. Two `blood` commands in one workspace cancel each other, so run one at a 
 `--db FOLDER`. The first build takes about 11 seconds of processor time and later ones about 2, the first `blood test` about 15. On
 a busy machine the first build has taken a minute, so give a command two minutes before you call it stuck.
 When you change the program again and again and `check` takes more than a second or two, [build with
-`--release`](models.md#dev-or-release). That compiles about a second longer, and `check` is four to nine times faster.
+`--release`](models.md#dev-or-release). That compiles about a second longer, and `check` is three to nine times faster.
 
 ## Way of working
 

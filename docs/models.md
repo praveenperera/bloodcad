@@ -63,7 +63,7 @@ the place of the old one.
 ### Dev or release
 
 Make the first build with `--dev`. When you go on to change the program and run `check` again and again, build with
-`--release`. Both options write the same files, but a release build runs four to nine times faster:
+`--release`. Both options write the same files, but a release build runs three to nine times faster:
 
 | | Dev | Release |
 | --- | --- | --- |
