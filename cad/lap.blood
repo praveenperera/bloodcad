@@ -78,7 +78,7 @@ pub fn split_lap(wall: Solid, spec: LapSpec) -> LapPieces fails { FeatureError, 
     // so far from its ends, only the wall over the tongue can be near it
     let inset = (c - gap.min(tip)).max(0.0) + JOINT_GAP
     if short == REACH { fail LapError.EndMissed }
-    joint_size("end", short, JOINT_WALL + gap + tip + 2.0 * inset)?
+    joint_size("end", short, JOINT_WALL + 2.0 * (gap + inset))?
     if back.shell_count() > behind.shell_count() { fail LapError.Loose { at: lap_smallest(back) } }
     let ahead = (wall.halved(start)?.front ?? { fail LapError.CutMissed }).shell_count()
     if front.shell_count() > ahead { fail LapError.Loose { at: lap_smallest(front) } }
@@ -102,14 +102,17 @@ fn Plane.turned(p: Plane) -> Plane fails { FeatureError } { core(try Plane.new(p
 /// How far a point is in front of the plane
 fn Plane.height(p: Plane, at: V3) -> f64 { at.minus(p.origin()).dot(p.normal().vector()) }
 
-/// The chosen triangles near the tongue. The wall may do what it likes farther away
+/// The chosen triangles near the tongue and its room. The wall may do what it likes farther away
 fn lap_faces(wall: Solid, spec: LapSpec) -> Vec<u64> fails { FeatureError } {
-    let margin = 2.0 * (spec.thickness + spec.clearance) + 1.0
+    let depth = spec.thickness + spec.clearance
+    let margin = 2.0 * depth + 1.0
+    // the room goes on for a whole gap behind the tongue, however wide that is
+    let behind = margin.max((spec.tip_gap ?? spec.end_gap) + depth)
     let out: Vec<u64> = []
     for t in core(try spec.faces.triangles_on(wall))? {
         let (ahead, before) = (-REACH, REACH)
         for p in wall.triangle(t) { ahead = ahead.max(spec.at.height(p)); before = before.min(spec.end.height(p)) }
-        if ahead > -margin && before < margin { out.push(t) }
+        if ahead > -margin && before < behind { out.push(t) }
     }
     if out.is_empty() { fail .Missed }
     out
