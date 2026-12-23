@@ -126,6 +126,10 @@ test "stretching adds and removes a straight middle" {
     assert declined(try stretch(ell, Plane.named(.Yz, 8.0)?, -6.0)) == .Some(.NotFlat)
     assert declined(try stretch(cone(5.0, 1.0, 8.0)?, Plane.named(.Xy, 4.0)?, 2.0)) == .Some(.NotFlat)
     assert declined(try stretch(ell, Plane.named(.Yz, 80.0)?, 2.0)) == .Some(.Missed)
+    // every level of a leaning block has the same area, but its walls do not run upright
+    let leaning = extrude_section(Section.at_height(Profile.new(Loop.rectangle(10.0, 10.0)?)?, 0.0), v3(5.0, 0.0, 10.0))?
+    assert declined(try stretch(leaning, Plane.named(.Xy, 5.0)?, 2.0)) == .Some(.NotFlat)
+    assert declined(try stretch(leaning, Plane.named(.Xy, 5.0)?, -2.0)) == .Some(.NotFlat)
 }
 
 test "patterns and mirrors count the original" {

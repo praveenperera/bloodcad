@@ -173,30 +173,32 @@ pub fn stretch(s: Solid, at: Plane, distance: f64) -> Solid fails { FeatureError
     let halves = s.halved(at)?
     let .Some(front) = halves.front else { fail .Missed }
     let .Some(back) = halves.back else { fail .Missed }
-    let areas = s.section(at)?
-    let level = profile_area(areas)
+    // walls that lean would leave a step or a kink
+    if !s.is_straight_between(at, distance.min(0.0)) { fail .NotFlat }
     let far = core(try Plane.new(at.origin().plus(normal.times(distance)), at.x(), at.normal()))?
     if distance < 0.0 {
-        // the slab between both planes must be as straight as its outline says
         let .Some(rest) = s.halved(far)?.back else { fail .Missed }
-        let slab = core(try cut(back, rest))?
-        if (slab.volume() + level * distance).abs() > 1e-4 * slab.area() + 1e-6 { fail .NotFlat }
         return core(try union(rest, core(try front.moved(Affine.shift(normal.times(distance))))?))?.proven()?
     }
-    // the walls at the cut must run along the normal, or the filling would leave a step
-    for thin in [-1e-3f64, 1e-3] {
-        let near_by = core(try Plane.new(at.origin().plus(normal.times(thin)), at.x(), at.normal()))?
-        if (profile_area(s.section(near_by)?) - level).abs() > 1e-6 * level.max(1.0) { fail .NotFlat }
-    }
     let parts: Vec<Solid> = [back, core(try front.moved(Affine.shift(normal.times(distance))))?]
-    for a in areas { parts.push(core(try face_tool(a, -LEVEL, distance + LEVEL, Tolerance.standard())?.moved(Affine.onto(at)))?) }
+    for a in s.section(at)? { parts.push(core(try face_tool(a, -LEVEL, distance + LEVEL, Tolerance.standard())?.moved(Affine.onto(at)))?) }
     join_all(parts)?
 }
 
-fn profile_area(all: [Profile]) -> f64 {
-    let sum: f64 = 0.0
-    for p in all { sum += p.area() }
-    sum
+/// Whether every triangle from `low` below a plane up to the plane runs along its normal
+fn Solid.is_straight_between(s: Solid, at: Plane, low: f64) -> bool {
+    let normal = at.normal().vector()
+    for t in 0..s.triangle_count() {
+        let points = [s.corner(3 * t), s.corner(3 * t + 1), s.corner(3 * t + 2)]
+        let heights = [p.minus(at.origin()).dot(normal) for p in points]
+        // the walls just beside the planes count as well
+        if heights[0].max(heights[1]).max(heights[2]) <= low - LEVEL || heights[0].min(heights[1]).min(heights[2]) >= LEVEL { continue }
+        let longest = points[0].minus(points[1]).len().max(points[1].minus(points[2]).len()).max(points[2].minus(points[0]).len())
+        // a sliver has no clear direction, but it cannot lead anywhere either
+        let n = s.normal(t)
+        if n.dot(normal).abs() > 1e-4 * n.len() + 1e-5 * longest { return false }
+    }
+    true
 }
 
 /// Heights on a grid as a solid block, such as a landscape or a picture in relief
