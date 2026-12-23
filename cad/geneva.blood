@@ -107,7 +107,8 @@ fn GenevaSpec.stray(s: GenevaSpec, disk: f64, relief: f64) -> f64 {
 /// A drive that turns a wheel by even steps and holds it still between them
 ///
 /// The pin moves the wheel while it is in a slot, which is less than half of each turn. Then the disk of the crank lies in
-/// a hollow of the wheel and holds it. All other sizes come from the number of steps, the distance and the pin
+/// a hollow of the wheel and holds it. All other sizes come from the number of steps, the distance and the pin. To give them
+/// yourself, put your own solids into `crank` and `wheel` of the result
 ///
 /// `NoHold` says that the disk does not reach into the wheel, or lets go before the pin is in its slot. A smaller `gap` or `wall`,
 /// a thicker pin or a larger drive helps

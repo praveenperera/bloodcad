@@ -276,6 +276,15 @@ fn SweepOutline.swept(s: SweepOutline, path: Wire, o: SweepOptions) -> Solid fai
         rows = s.rows_along(stops, plan, closed, o)?
     }
     let shift: Option<Vec<u64>> = if closed { .Some(seam_shift(s.outline, rows[0], rows[rows.len() - 1], s.reach) ?? fail .BadAngle) } else { .None }
+    if !(o.wall is .Solid) {
+        // the wall behind a crease leaves its piece here, and not at the far end of it
+        let seam: Option<u64> = if shift is .Some(by) { .Some(by[0]) } else { .None }
+        let split = crease_stations(stops, rows, s.creases(plan, closed), thickness.abs(), seam)
+        if split.len() > stops.len() {
+            stops = move split
+            rows = s.rows_along(stops, plan, closed, o)?
+        }
+    }
     clear_corners(mut stops, mut rows)
     // a wall around the outside needs a wider bend than its passage
     if o.wall is .Outside(w) { check_bends(rough_wall(rows, stops, w), stops, length)? }

@@ -49,8 +49,12 @@ pub fn Mesh.volume(m: Mesh) -> f64 {
     // the first point may belong to no triangle
     if m.corners.is_empty() { 0.0 } else { volume_inside(m.points, m.corners, m.points[m.corners[0]]) }
 }
-/// The smallest box around all points, or `None` when there are none
-pub fn Mesh.bounds(m: Mesh) -> Option<Bounds> { if m.points.is_empty() { .None } else { .Some(Bounds.of(m.points)) } }
+/// The box around all triangles. Fails with `Nothing` without any
+pub fn Mesh.bounds(m: Mesh) -> Bounds fails { ShapeError } {
+    if m.corners.len() == 0 { fail .Nothing }
+    let used = [m.points[c] for c in m.corners]
+    Bounds.of(used)
+}
 
 /// Proves that the triangles enclose a volume
 ///

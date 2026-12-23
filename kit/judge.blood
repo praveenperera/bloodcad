@@ -354,7 +354,7 @@ fn listed_hollows(hollows: [Shell]) -> str {
 fn surfaces(s: cad.Solid) -> (Vec<Shell>, Vec<Shell>) {
     let (bodies, hollows): (Vec<Shell>, Vec<Shell>) = ([], [])
     for m in s.surfaces() {
-        let .Some(box) = m.bounds() else { continue }
+        let .Ok(box) = try m.bounds() else { continue }
         let volume = m.volume()
         if volume < 0.0 { hollows.push(Shell { volume: -volume, box }) } else { bodies.push(Shell { volume, box }) }
     }

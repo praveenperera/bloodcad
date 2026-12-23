@@ -20,7 +20,8 @@ A project with the id `box` and two plates gives:
 A `kit` model also writes `report.json` and `pictures/`, as [models.md](models.md) describes. Using `print` directly,
 `Project.threemf_files` produces the 3MF files and `Project.parts_files` produces the rest.
 
-A multi-body part gets one file per body, such as `parts/sign.letters.stl`. When a part appears more than once, each copy
+A multi-body part gets one file per body, named `PART.BODY.stl`, such as `parts/sign.letters.stl`. For a file with the name of the body
+alone, copy it. When a part appears more than once, each copy
 gets its own files. Files in `assembled/` share the finished object's origin. `kit` rotates each part for `parts/`
 and lowers it to z = 0, without centering it: x = 0 and y = 0 stay where they were.
 

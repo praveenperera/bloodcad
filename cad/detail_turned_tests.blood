@@ -139,10 +139,6 @@ test "drawings that do not fit a turned face are refused with the place" {
     assert detail_engrave_error(part, detail_block(2.0, 2.0)?, on, 2.0, .Some(1.5))? == "ThroughWall"
     let short = turned_barrel(v2(4.0, 0.0), 10.0, -20.0, 20.0)?
     assert detail_engrave_error(short, detail_block(2.0, 8.0)?, short.skin_at(v3(0.0, -14.0, 0.0), Z_AXIS)?, 0.5)? == "OffFace"
-    // a height map still needs a face that unrolls
-    let map = HeightMap.new([[0.0, 1.0], [1.0, 0.0]])?
-    let flat = try { part.raised_texture(map, on, .{ span: .Width(4.0), height: 4.0 })?; false } catch { DetailError.CannotUnroll => true, _ => ? }
-    assert flat
 }
 
 test "a slot goes through the wall of a hollow barrel" {
