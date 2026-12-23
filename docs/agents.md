@@ -253,7 +253,7 @@ values go into a file for `--printer`: [printers.md](printers.md).
 | Sizes, wall thickness, gaps and distances in numbers, picking faces and edges, repair, colors | [inspect.md](inspect.md) |
 | Letters and signs | [text.md](text.md), `models/nameplate/` |
 | Hinges, snap fits, slides, latches, ball joints, lids with threads, and pockets for nuts, inserts and bearings | [joints.md](joints.md) |
-| Examples of harder shapes: threads, snap fits, ribs, hinges, swept bars, lofts, rounded edges, channels | `models/ladder/` |
+| Examples of whole parts: plates, boxes, lids, vents, knobs, threads, snap fits, ribs, hinges, swept bars, lofts, rounded edges, channels | `models/ladder/` |
 | Gears, racks and worms, mates that place parts, and parts that move | [mechanisms.md](mechanisms.md), `examples/bassinet/` |
 | Logos and parts from SVG, DXF, STL, OBJ or 3MF files | [README](../README.md#print) |
 | Pictures: other sides, cuts, zoom, marks | [pictures.md](pictures.md) |
