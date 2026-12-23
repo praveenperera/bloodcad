@@ -1,0 +1,73 @@
+namespace cad
+
+// Operations on solids by way of a field. They take time and round edges, but do not depend on how the
+// triangles of the solids lie on each other
+
+/// Material in either solid, by way of a field. brepjs calls this `voxelBoolean` with `union`
+///
+/// `union` without a grid keeps edges sharp and is the better choice for most parts
+pub fn voxel_union(p: Solid, q: Solid, sampling: Sampling = Sampling.standard()) -> Solid
+needs { std.tasks.Tasks } fails { ImplicitError, ShapeError } {
+    let grid = VoxelGrid.over(p.bounds().join(q.bounds()), sampling)?
+    let f = p.sampled_on(grid)?
+    f.union(q.sampled_on(grid)?)?
+    f.to_solid()?
+}
+
+/// Material in `p` and not in `tool`, by way of a field. brepjs calls this `voxelBoolean` with `difference`
+pub fn voxel_cut(p: Solid, tool: Solid, sampling: Sampling = Sampling.standard()) -> Solid
+needs { std.tasks.Tasks } fails { ImplicitError, ShapeError } {
+    let f = p.to_field(sampling)?
+    f.cut(tool.sampled_on(f.grid)?)?
+    f.to_solid()?
+}
+
+/// Material in both solids, by way of a field. brepjs calls this `voxelBoolean` with `intersection`
+pub fn voxel_intersect(p: Solid, q: Solid, sampling: Sampling = Sampling.standard()) -> Solid
+needs { std.tasks.Tasks } fails { ImplicitError, ShapeError } {
+    let f = p.to_field(sampling)?
+    f.intersect(q.sampled_on(f.grid)?)?
+    f.to_solid()?
+}
+
+/// Grows a solid by a distance and rounds its outer edges, or shrinks it for a distance below zero.
+/// brepjs calls this `offsetShape` and `offsetMesh`
+pub fn Solid.voxel_offset(s: Solid, distance: f64, sampling: Sampling = Sampling.standard()) -> Solid
+needs { std.tasks.Tasks } fails { ImplicitError, ShapeError } {
+    if !(distance.abs() <= REACH) { fail .BadSize }
+    let f = s.sampled_on(VoxelGrid.over(s.bounds().grown(distance.max(0.0)), sampling)?)?
+    f.offset(distance)?
+    f.to_solid()?
+}
+
+/// Hollows a solid and leaves a wall that goes inward from the surface. The cavity has no opening.
+/// brepjs calls this `shellShape` and `shellMesh`
+pub fn Solid.voxel_shell(s: Solid, wall: f64, sampling: Sampling = Sampling.standard()) -> Solid
+needs { std.tasks.Tasks } fails { ImplicitError, ShapeError } {
+    let f = s.to_field(sampling)?
+    f.shell(wall)?
+    f.to_solid()?
+}
+
+/// Keeps the part of a lattice inside a solid. brepjs calls this `latticeInfillShape` and `latticeInfill`
+///
+/// The lattice ends where the solid did, without a skin. `Solid.infilled` adds one
+pub fn Solid.latticed(s: Solid, lattice: Implicit, sampling: Sampling = Sampling.standard()) -> Solid
+needs { std.tasks.Tasks } fails { ImplicitError, ShapeError } {
+    let f = s.to_field(sampling)?
+    f.intersect(lattice.sampled_on(f.grid)?)?
+    f.to_solid()?
+}
+
+/// Replaces the inside of a solid by a lattice and keeps a closed wall around it
+///
+/// Fails when the wall or the lattice is thinner than two cells
+pub fn Solid.infilled(s: Solid, lattice: Implicit, wall: f64, sampling: Sampling = Sampling.standard()) -> Solid
+needs { std.tasks.Tasks } fails { ImplicitError, ShapeError } {
+    let whole = s.to_field(sampling)?
+    let skin = Field { grid: whole.grid, values: whole.values.clone(), exact: whole.exact }
+    skin.shell(wall)?
+    whole.intersect(lattice.sampled_on(whole.grid)?)?
+    skin.union(whole)?
+    skin.to_solid()?
+}

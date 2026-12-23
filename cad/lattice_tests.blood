@@ -1,0 +1,73 @@
+namespace cad
+
+/// The part of a cube of two periods that a lattice fills
+fn lattice_share(l: Implicit, period: f64) -> f64 {
+    let n: u64 = 60
+    let full: u64 = 0
+    for x in 0..n { for y in 0..n { for z in 0..n {
+        let p = v3(x.to_f64() + 0.5, y.to_f64() + 0.5, z.to_f64() + 0.5).times(period / n.to_f64())
+        if l.at(p) < 0.0 { full += 1 }
+    } } }
+    full.to_f64() / 216_000.0
+}
+
+test "lattice walls have the thickness asked for" {
+    // area of each surface in a unit cell, known to four digits
+    for (surface, area) in [(LatticeSurface.Gyroid, 3.0915f64), (.SchwarzP, 2.3451), (.Diamond, 3.8378)] {
+        for (wall, slack) in [(0.4f64, 0.025f64), (0.8, 0.05), (1.2, 0.1)] {
+            let share = lattice_share(Implicit.lattice(surface, Graded.constant(10.0)?, LatticeWall.mm(wall)?)?, 10.0)
+            let real = share * 10.0 / area
+            assert near(real, wall, slack * wall)
+        }
+    }
+}
+
+test "a strut lattice has round bars at every period" {
+    let l = Implicit.struts(10.0, Graded.constant(1.0)?)?
+    assert near(l.at(ORIGIN), -1.0, 1e-12)
+    assert near(l.at(v3(5.0, 10.0, 0.0)), -1.0, 1e-12)
+    assert near(l.at(v3(5.0, 5.0, 5.0)), 50.0f64.sqrt() - 1.0, 1e-12)
+    let share = lattice_share(l, 10.0)
+    // two crossing cylinders share 16 r^3 / 3, and three share 8 (2 - sqrt 2) r^3
+    let bars = 30.0 * std.f64.PI - 16.0 + 8.0 * (2.0 - 2.0f64.sqrt())
+    assert near(share, bars / 1000.0, 0.001)
+}
+
+test "a solid is filled with a lattice inside a wall" {
+    provide { std.tasks.PoolTasks } {
+        let fine = Sampling.cell(0.25)?
+        let part = centered(24.0, 24.0, 16.0)?
+        let gyroid = Implicit.lattice(.Gyroid, Graded.constant(8.0)?, LatticeWall.mm(0.8)?)?
+        let bare = part.latticed(gyroid, fine)?
+        let filled = part.infilled(gyroid, 1.2, fine)?
+        let shell = part.voxel_shell(1.2, fine)?
+        assert sound(bare) && sound(filled)
+        assert near(bare.volume() / part.volume(), 0.292, 0.01)
+        // the outside stays where it was, and the wall is whole
+        assert near(filled.bounds().size().x, 24.0, 0.01)
+        assert filled.volume() > shell.volume() && filled.volume() < part.volume()
+        assert try { part.infilled(gyroid, 0.3, fine)?; false } catch { ImplicitError.TooThin => true, _ => ? }
+        assert try { part.infilled(gyroid, 1.2, Sampling.cell(0.5)?)?; false } catch { ImplicitError.TooThin => true, _ => ? }
+    }
+}
+
+test "a block of lattice is closed at its bounds" {
+    provide { std.tasks.PoolTasks } {
+        let block = Bounds { low: ORIGIN, high: v3(20.0, 20.0, 20.0) }
+        let l = Implicit.lattice(.SchwarzP, Graded.constant(10.0)?, LatticeWall.mm(1.0)?)?
+        let s = l.to_field_in(block, Sampling.cell(0.25)?)?.to_solid()?
+        assert sound(s)
+        assert voxel_miss(s, 8000.0 * lattice_share(l, 10.0)) < 0.01
+        assert near(s.bounds().size().z, 20.0, 0.01)
+        assert try { l.to_solid()?; false } catch { ImplicitError.Unbounded => true, _ => ? }
+        let graded = Graded.along(Axis { through: ORIGIN, direction: Z_AXIS }, Ramp { from: 0.0, to: 20.0, first: 0.6, last: 1.6 })?
+        let uneven = Implicit.lattice(.Gyroid, Graded.constant(10.0)?, .Thick(graded))?.to_field_in(block, Sampling.cell(0.25)?)?.to_solid()?
+        assert sound(uneven)
+        let bars = Implicit.struts(5.0, Graded.constant(0.6)?)?.to_field_in(block, Sampling.cell(0.25)?)?.to_solid()?
+        assert sound(bars)
+    }
+    assert (try Implicit.lattice(.Gyroid, Graded.constant(0.0)?, LatticeWall.mm(1.0)?)).err() == .Some(ImplicitError.BadRange)
+    assert (try Implicit.lattice(.Gyroid, Graded.constant(5.0)?, LatticeWall.mm(0.0)?)).err() == .Some(ImplicitError.BadRange)
+    assert (try Implicit.struts(0.0, Graded.constant(1.0)?)).err() == .Some(ImplicitError.BadSize)
+    assert (try Implicit.struts(5.0, Graded.constant(-1.0)?)).err() == .Some(ImplicitError.BadRange)
+}

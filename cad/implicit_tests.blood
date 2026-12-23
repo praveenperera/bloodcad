@@ -1,0 +1,128 @@
+namespace cad
+
+test "distances of the basic shapes are exact" {
+    assert near(Implicit.sphere(5.0)?.at(v3(3.0, 4.0, 12.0)), 8.0, 1e-12)
+    let b = Implicit.box(4.0, 6.0, 8.0)?
+    assert near(b.at(v3(5.0, 7.0, 4.0)), 5.0, 1e-12)
+    assert near(b.at(v3(1.5, 0.0, 0.0)), -0.5, 1e-12)
+    let r = Implicit.rounded_box(4.0, 6.0, 8.0, 1.0)?
+    assert near(r.at(v3(2.0, 0.0, 0.0)), 0.0, 1e-12)
+    assert near(r.at(v3(4.0, 5.0, 0.0)), 18.0f64.sqrt() - 1.0, 1e-12)
+    let c = Implicit.cylinder(3.0, 10.0)?
+    assert near(c.at(v3(6.0, 0.0, 9.0)), 5.0, 1e-12)
+    assert near(c.at(ORIGIN), -3.0, 1e-12)
+    // the base lies at -4 and the tip at 4. The side falls 3 over 8
+    let k = Implicit.cone(3.0, 8.0)?
+    assert near(k.at(v3(0.0, 0.0, 6.0)), 2.0, 1e-12)
+    assert near(k.at(v3(0.0, 0.0, -5.5)), 1.5, 1e-12)
+    assert near(k.at(ORIGIN), -12.0 / 73.0f64.sqrt(), 1e-12)
+    assert near(Implicit.capsule(v3(-2.0, 0.0, 0.0), v3(2.0, 0.0, 0.0), 1.0)?.at(v3(5.0, 4.0, 0.0)), 4.0, 1e-12)
+    assert near(Implicit.torus(5.0, 1.0)?.at(v3(0.0, 8.0, 4.0)), 4.0, 1e-12)
+    assert near(Implicit.half_space(Plane.named(.Xy, 2.0)?).at(v3(9.0, 9.0, 5.0)), 3.0, 1e-12)
+}
+
+test "shapes combine, blend and move" {
+    let a = Implicit.sphere(5.0)?
+    let b = Implicit.sphere(5.0)?.moved(Affine.shift(v3(8.0, 0.0, 0.0)))?
+    let middle = v3(4.0, 0.0, 0.0)
+    assert near(a.union(b).at(middle), -1.0, 1e-12)
+    assert near(a.intersect(b).at(ORIGIN), 3.0, 1e-12)
+    assert near(a.cut(b).at(middle), 1.0, 1e-12)
+    // where both distances are equal, a blend adds a quarter of its width
+    assert near(a.smooth_union(b, 2.0)?.at(middle), -1.5, 1e-12)
+    assert near(a.smooth_intersect(b, 2.0)?.at(middle), -0.5, 1e-12)
+    assert near(a.smooth_cut(b, 2.0)?.at(v3(3.0, 0.0, 0.0)), a.cut(b).at(v3(3.0, 0.0, 0.0)), 2.0)
+    let ramp = Graded.along(Axis { through: ORIGIN, direction: Z_AXIS }, Ramp { from: 0.0, to: 10.0, first: 2.0, last: 4.0 })?
+    assert near(a.smooth_union_by(b, ramp)?.at(middle), -1.5, 1e-12)
+    assert near(a.offset(2.0)?.at(ORIGIN), -7.0, 1e-12)
+    assert near(a.onion(0.5)?.at(v3(5.2, 0.0, 0.0)), -0.3, 1e-12)
+    // a map that turns and scales keeps distances true
+    let big = Implicit.box(2.0, 4.0, 6.0)?.moved(Affine.scale(3.0, 3.0, 3.0).then(Affine.turn_z(90.0)))?
+    assert near(big.at(v3(8.0, 0.0, 0.0)), 2.0, 1e-9)
+    assert near(big.at(v3(0.0, 5.0, 0.0)), 2.0, 1e-9)
+}
+
+test "graded values follow their ramps" {
+    let up = Axis { through: ORIGIN, direction: Z_AXIS }
+    let ramp = Ramp { from: 10.0, to: 20.0, first: 1.0, last: 3.0 }
+    let along = Graded.along(up, ramp)?
+    assert near(along.at(v3(7.0, 0.0, 15.0)), 2.0, 1e-12)
+    assert near(along.at(v3(0.0, 0.0, 99.0)), 3.0, 1e-12)
+    assert near(Graded.around(up, ramp)?.at(v3(9.0, 12.0, -4.0)), 2.0, 1e-12)
+    assert near(Graded.distance(Implicit.sphere(5.0)?, 0.5, 1.0)?.at(v3(9.0, 0.0, 0.0)), 3.0, 1e-12)
+    assert along.clamped(1.5, 2.5)?.limits() == (1.5, 2.5)
+    assert (try along.clamped(3.0, 2.0)).err() == .Some(ImplicitError.BadRange)
+    assert (try Graded.constant(std.f64.NAN)).err() is .Some(_)
+    assert (try Graded.along(up, Ramp { from: 5.0, to: 5.0, first: 1.0, last: 2.0 })).err() is .Some(_)
+}
+
+test "implicit shapes refuse sizes that make no shape" {
+    for x in [0.0f64, -1.0, std.f64.NAN, std.f64.INFINITY] {
+        assert (try Implicit.sphere(x)).err() == .Some(ImplicitError.BadSize)
+        assert (try Implicit.box(1.0, x, 1.0)).err() == .Some(ImplicitError.BadSize)
+        assert (try Implicit.cylinder(1.0, x)).err() == .Some(ImplicitError.BadSize)
+        assert (try Implicit.cone(x, 1.0)).err() == .Some(ImplicitError.BadSize)
+        assert (try Implicit.torus(5.0, x)).err() == .Some(ImplicitError.BadSize)
+        assert (try Implicit.capsule(ORIGIN, v3(1.0, 0.0, 0.0), x)).err() == .Some(ImplicitError.BadSize)
+    }
+    assert (try Implicit.rounded_box(4.0, 4.0, 4.0, 3.0)).err() is .Some(_)
+    let ball = Implicit.sphere(5.0)?
+    assert (try ball.moved(Affine.scale(1.0, 2.0, 1.0))).err() == .Some(ImplicitError.Stretched)
+    assert (try ball.smooth_union(ball, -1.0)).err() is .Some(_)
+    assert (try ball.onion(0.0)).err() is .Some(_)
+    provide { std.tasks.PoolTasks } {
+        assert try { Implicit.half_space(Plane.named(.Xy)?).to_solid()?; false } catch { ImplicitError.Unbounded => true, _ => ? }
+        assert try { ball.offset(-6.0)?.to_solid()?; false } catch { ImplicitError.Nothing => true, _ => ? }
+    }
+}
+
+test "a blend keeps both shapes and fills the corner between them" {
+    provide { std.tasks.PoolTasks } {
+        let a = Implicit.box(20.0, 20.0, 4.0)?
+        let b = Implicit.cylinder(3.0, 20.0)?
+        let fine = Sampling.cell(0.25)?
+        let sharp = a.union(b).to_solid(fine)?
+        let soft = a.smooth_union(b, 3.0)?.to_solid(fine)?
+        assert sound(sharp) && sound(soft)
+        assert voxel_miss(sharp, 1600.0 + 9.0 * std.f64.PI * 16.0) < 0.005
+        // the fillet has an area of 3^2 / 6 and goes around the cylinder twice
+        assert near(soft.volume() - sharp.volume(), 67.9, 2.0)
+        // a wall on both sides of a ball, then one that gets thicker upward
+        let shell = Implicit.sphere(8.0)?.onion(0.5)?.to_solid(fine)?
+        assert voxel_miss(shell, 4.0 / 3.0 * std.f64.PI * (8.5 * 8.5 * 8.5 - 7.5 * 7.5 * 7.5)) < 5e-3
+        let ramp = Graded.along(Axis { through: ORIGIN, direction: Z_AXIS }, Ramp { from: -8.0, to: 8.0, first: 0.5, last: 1.5 })?
+        let uneven = Implicit.sphere(8.0)?.onion_by(ramp)?.to_solid(fine)?
+        assert sound(uneven)
+        assert uneven.volume() > 1.5 * shell.volume() && uneven.volume() < 2.2 * shell.volume()
+    }
+}
+
+test "a sweep follows its path" {
+    provide { std.tasks.PoolTasks } {
+        let fine = Sampling.cell(0.25)?
+        let round = Implicit.sphere(2.0)?
+        let straight = Implicit.sweep([ORIGIN, v3(0.0, 0.0, 20.0)], round)?.to_solid(fine)?
+        assert sound(straight)
+        assert voxel_miss(straight, 80.0 * std.f64.PI) < 0.01
+        assert near(straight.bounds().size().z, 20.0, 0.05)
+        let bend: Vec<V3> = []
+        for k in 0..33u64 {
+            let (s, c) = std.f64.sin_cos(k.to_f64() / 32.0 * std.f64.PI)
+            bend.push(v3(10.0 * c, 10.0 * s, 0.0))
+        }
+        // half a ring
+        let half = Implicit.sweep(bend, round)?.to_solid(fine)?
+        assert sound(half)
+        assert voxel_miss(half, 40.0 * std.f64.PI * std.f64.PI) < 0.01
+        let ring: Vec<V3> = []
+        for k in 0..64u64 {
+            let (s, c) = std.f64.sin_cos(k.to_f64() / 32.0 * std.f64.PI)
+            ring.push(v3(10.0 * c, 10.0 * s, 0.0))
+        }
+        let whole = Implicit.sweep(ring, round, true)?.to_solid(fine)?
+        assert sound(whole)
+        assert voxel_miss(whole, 80.0 * std.f64.PI * std.f64.PI) < 0.01
+    }
+    assert (try Implicit.sweep([ORIGIN], Implicit.sphere(1.0)?)).err() == .Some(ImplicitError.BadSpine)
+    assert (try Implicit.sweep([ORIGIN, ORIGIN], Implicit.sphere(1.0)?)).err() == .Some(ImplicitError.BadSpine)
+}

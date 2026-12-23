@@ -1,0 +1,160 @@
+namespace cad
+
+/// How often a surface surrounds each place: 1 inside and 0 outside of a closed one that faces out
+///
+/// A mesh with holes gives numbers in between, and a place on the surface has no fixed one. The time
+/// grows with the number of places times the number of triangles
+pub fn Mesh.winding_numbers(m: Mesh, places: [V3]) -> Vec<f64> needs { std.tasks.Tasks } fails { ImplicitError } {
+    for p in places { if !p.in_reach() { fail .BadSize } }
+    if m.triangle_count() == 0 { fail .EmptyMesh }
+    std.tasks.par_map(places, { p =>
+        let sum = 0.0
+        for t in 0..m.triangle_count() {
+            sum += solid_angle(p, m.points[m.corners[3 * t]], m.points[m.corners[3 * t + 1]], m.points[m.corners[3 * t + 2]])
+        }
+        sum / (4.0 * std.f64.PI)
+    })
+}
+
+/// Whether the winding number of each place is above one half. brepjs calls this `pointsInside`
+///
+/// This also answers for a mesh with holes, as if a skin were stretched over each of them
+pub fn Mesh.surrounds(m: Mesh, places: [V3]) -> Vec<bool> needs { std.tasks.Tasks } fails { ImplicitError } {
+    [w > 0.5 for w in m.winding_numbers(places)?]
+}
+
+/// The part of the view from `p` that a triangle covers, out of 4 pi (Van Oosterom and Strackee 1983)
+fn solid_angle(p: V3, a: V3, b: V3, c: V3) -> f64 {
+    let u = a.minus(p)
+    let v = b.minus(p)
+    let w = c.minus(p)
+    let (x, y, z) = (u.len(), v.len(), w.len())
+    2.0 * std.f64.atan2(u.dot(v.cross(w)), x * y * z + u.dot(v) * z + v.dot(w) * x + w.dot(u) * y)
+}
+
+/// A group of triangles this many times farther away than it is wide counts as one
+const FAR_VIEW: f64 = 3.0
+
+/// Adds up the triangles below every node for `Facets.winding`
+fn Facets.weighed(move f: Facets) -> Facets {
+    let Facets { triangles, nodes, .. } = move f
+    let blank = FacetMoment { center: ORIGIN, normal: ORIGIN, area: 0.0, radius: 0.0 }
+    let moments: Vec<FacetMoment> = Vec.filled(nodes.len(), blank)
+    // the children of a node come after it
+    for k in 0..nodes.len() {
+        let i = nodes.len() - 1 - k
+        let (normal, sum) = (ORIGIN, ORIGIN)
+        let area: f64 = 0.0
+        match nodes[i].kind {
+            .Leaf { first, count } => {
+                for t in first..(first + count) {
+                    let a = triangles[t][0]
+                    let b = triangles[t][1]
+                    let c = triangles[t][2]
+                    let n = b.minus(a).cross(c.minus(a)).times(0.5)
+                    normal = normal.plus(n)
+                    sum = sum.plus(a.plus(b).plus(c).times(n.len() / 3.0))
+                    area += n.len()
+                }
+            }
+            .Branch { right } => {
+                for m in [moments[i + 1], moments[right]] {
+                    normal = normal.plus(m.normal)
+                    sum = sum.plus(m.center.times(m.area))
+                    area += m.area
+                }
+            }
+        }
+        let box = nodes[i].bounds
+        let center = if area > 0.0 { sum.times(1.0 / area) } else { box.center() }
+        moments[i] = FacetMoment { center, normal, area, radius: center.minus(box.low).high(box.high.minus(center)).len() }
+    }
+    Facets { triangles, nodes, moments }
+}
+
+/// The winding number, where far groups of triangles count as one. Needs `weighed`
+fn Facets.winding(f: Facets, p: V3, mut stack: Vec<u64>) -> f64 {
+    let sum = 0.0
+    stack.clear()
+    stack.push(0)
+    while stack.try_pop() is .Some(i) {
+        let m = f.moments[i]
+        let d = m.center.minus(p)
+        let far = d.len()
+        if far > FAR_VIEW * m.radius {
+            sum += m.normal.dot(d) / (far * far * far)
+            continue
+        }
+        match f.nodes[i].kind {
+            .Leaf { first, count } => {
+                for t in f.triangles[first..(first + count)] { sum += solid_angle(p, t[0], t[1], t[2]) }
+            }
+            .Branch { right } => {
+                stack.push(right)
+                stack.push(i + 1)
+            }
+        }
+    }
+    sum / (4.0 * std.f64.PI)
+}
+
+/// Samples the distance to a mesh that may have holes. brepjs calls this `voxelField`
+///
+/// Places that the mesh surrounds by more than half count as inside, also when it faces inward. A hole
+/// is closed by a smooth skin. Fails when a wall or gap of the mesh falls between the samples
+pub fn Mesh.sampled_on(m: Mesh, grid: VoxelGrid) -> Field needs { std.tasks.Tasks } fails { ImplicitError } {
+    if m.triangle_count() == 0 { fail .EmptyMesh }
+    // counting lines through a closed surface is faster and exact
+    if (try Solid.from_triangles(m.points.clone(), m.corners.clone())).ok() is .Some(s) { return s.sampled_on(grid)? }
+    let f = Facets.weighed(Facets.new(m.points, m.corners))
+    let thin = std.tasks.par_map([0u64, 1, 2], { d => f.slips_through(f.hits_along(grid, d), grid.first.part(d), grid.cell) })
+    for t in thin { if t { fail .TooThin } }
+    let turns: Vec<f32> = Vec.filled(grid.samples(), 0.0f32)
+    std.tasks.par_for_chunks_mut(mut turns, grid.x, { i, mut out =>
+        let (y, z) = (i % grid.y, i / grid.y)
+        let stack: Vec<u64> = []
+        for x in 0..grid.x { out[x] = f.winding(grid.place(x, y, z), mut stack).abs().to_f32() }
+    })
+    let gaps = f.distances_on(grid)
+    let values: Vec<f32> = Vec.filled(grid.samples(), 0.0f32)
+    std.tasks.par_for_chunks_mut(mut values, grid.x, { row, mut out =>
+        let (y, z) = (row % grid.y, row / grid.y)
+        for x in 0..grid.x {
+            let i = row * grid.x + x
+            let level = 0.5 - turns[i].to_f64()
+            let gap = gaps[i].to_f64()
+            // the number jumps at a triangle and changes smoothly across a hole, where the skin goes
+            // through one half. Its slope tells how far away that is
+            let far = if gap > grid.cell { gap.min(level.abs() / grid.slope(turns, x, y, z).max(1e-9)) } else { gap }
+            out[x] = (if level < 0.0 { -far } else { far }).to_f32()
+        }
+    })
+    Field { grid, values, exact: INEXACT }
+}
+
+/// How fast a value changes per mm
+fn VoxelGrid.slope(g: VoxelGrid, of: [f32], x: u64, y: u64, z: u64) -> f64 {
+    let sum = 0.0
+    for (k, n, step) in [(x, g.x, 1u64), (y, g.y, g.x), (z, g.z, g.x * g.y)] {
+        let i = (z * g.y + y) * g.x + x
+        let up = if k + 1 < n { i + step } else { i }
+        let down = if k > 0 { i - step } else { i }
+        let wide = ((up - down) / step).to_f64() * g.cell
+        let d = (of[up].to_f64() - of[down].to_f64()) / wide
+        sum += d * d
+    }
+    sum.sqrt()
+}
+
+/// Samples the distance to a mesh that may have holes
+pub fn Mesh.to_field(m: Mesh, sampling: Sampling = Sampling.standard()) -> Field needs { std.tasks.Tasks } fails { ImplicitError } {
+    if m.triangle_count() == 0 { fail .EmptyMesh }
+    let used = [m.points[c] for c in m.corners]
+    m.sampled_on(VoxelGrid.over(Bounds.of(used), sampling)?)?
+}
+
+/// Builds a solid from a mesh with holes, flipped, doubled or crossing triangles. brepjs calls this `repairMesh`
+///
+/// The whole surface is new, so sharp edges are rounded by up to 0.9 of a cell
+pub fn Mesh.voxel_repair(m: Mesh, sampling: Sampling = Sampling.standard()) -> Solid
+needs { std.tasks.Tasks } fails { ImplicitError, ShapeError } { m.to_field(sampling)?.to_solid()? }
