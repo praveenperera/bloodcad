@@ -1,0 +1,129 @@
+namespace tests
+
+/// Types of `cad` that are a whole shape, a long list or steps to a shape. They would print pages of numbers, so neither
+/// they nor the types of `cad` that hold one need `std.Show`
+const LONG: [str; 24] = [
+    "Solid", "Mesh", "Field", "HeightMap", "Topology", "Font", "Fonts", "Implicit", "Graded", "NearSurface", "FreeSurface", "FreePatch", "Skin", "AssemblyNode",
+    "Mates", "Motion", "PartPath", "ChosenEdges", "ChosenFaces", "FaceFinder", "EdgeFinder", "VertexFinder", "LoopFinder", "CornerFinder",
+]
+/// Types of `cad` and `files` whose derived text prints a list, since that has no more than a few members
+const BRIEF: [str; 4] = ["DirectionRules", "FaceNameError", "JointTravel", "MateFailure"]
+
+/// A public type as its declaration has it
+struct Declared {
+    package: str
+    name: str
+    /// The file and the line
+    place: str
+    /// Whether `@derive` gives it `std.Show`
+    derives: bool
+    /// The types in it, without the names of variants and fields
+    holds: Vec<str>
+}
+
+/// What the sources of some packages declare, and the types that have a `std.Show` of their own, as package/Name
+struct Types { all: Vec<Declared>, written: Vec<str> }
+
+/// Refuses a type marked `pub` that has no `std.Show`, because `dbg` cannot print it
+fn shown_types(room: Room) -> str needs { Shop } fails { Fault, std.sys.IoError } {
+    let types = Types { all: [], written: [] }
+    for package in ["cad", "kit", "check", "print", "files"] {
+        for file in room.files(["$package/*.blood"])? {
+            if file.ends_with("_tests.blood") || file.starts_with("print/pack/") || file.starts_with("print/example/") { continue }
+            types.add(package, file, room.read(file)?)
+        }
+    }
+    for name in ["print/Mesh", "cad/Tolerance"] { need(types.has_text(name), "FAIL cannot find $name")? }
+    let bad = types.problems()
+    need(bad.is_empty(), "FAIL dbg cannot print every public type:\n${std.text.join(bad, "\n")}")?
+    "ok: dbg prints every public type of cad, kit, check, print and files, but for whole shapes and what holds one"
+}
+
+fn Declared.id(d: Declared) -> str { "${d.package}/${d.name}" }
+
+fn Types.has_text(t: Types, id: str) -> bool { t.written.contains(id) || t.all.any({ d => d.derives && d.id() == id }) }
+
+/// Reads the declarations of one file
+fn Types.add(mut t: Types, package: str, file: str, text: str) {
+    // a `@derive` on a line of its own is for the next one
+    let shown = false
+    let inside = false
+    let number: u64 = 0
+    for line in text.split("\n") {
+        number += 1
+        if inside {
+            for word in types_in(line) { t.all[t.all.len() - 1].holds.push(word.clone()) }
+            if line.starts_with("}") { inside = false }
+            continue
+        }
+        if line.starts_with("impl std.Show for ") { t.written.push("$package/${name_at(line[18..line.len()])}"); continue }
+        if line.starts_with("//") { continue }
+        if line.starts_with("@") && !line.contains(" struct ") && !line.contains(" enum ") {
+            if derived(line).0.contains("std.Show") { shown = true }
+            continue
+        }
+        if public_type(line) is .Some((list, name)) {
+            let at = find(line, name, find(line, "pub ", 0) ?? 0) ?? 0
+            let rest = line[at + name.len()..line.len()].clone()
+            t.all.push(Declared { package: package.clone(), name: name.clone(), place: "$file:$number", derives: shown || list.contains("std.Show"), holds: types_in(rest) })
+            inside = !rest.trim().ends_with("}")
+        }
+        shown = false
+    }
+}
+
+/// The types of the fields in a line. The names of variants and fields and the default values are no types
+fn types_in(line: str) -> Vec<str> {
+    let text = without_values(line.split("//")[0])
+    let bytes = std.bytes.of_str(text)
+    let out: Vec<str> = []
+    let deep: i64 = 0
+    let before = ""
+    let at: u64 = 0
+    while at < bytes.len() {
+        let b = bytes[at]
+        if b == ' ' || b == '\t' { at += 1; continue }
+        // text between quotes may have any letters
+        if b >= 128 { at += 1; continue }
+        let word = if is_name(b) { name_at(text[at..text.len()]) } else { text[at..at + 1].clone() }
+        if "(<[".contains(word) { deep += 1 }
+        if ")>]".contains(word) { deep -= 1 }
+        if b >= 'A' && b <= 'Z' && (deep != 0 || before == ":") { out.push(word.clone()) }
+        at += word.len()
+        before = word
+    }
+    out
+}
+
+/// The line without ` = ` and what follows, up to the next comma or closing brace
+fn without_values(line: str) -> str {
+    let pieces = line.split(" = ")
+    let out = pieces[0].clone()
+    for i in 1..pieces.len() {
+        let bytes = std.bytes.of_str(pieces[i])
+        let end: u64 = 0
+        while end < bytes.len() && bytes[end] != ',' && bytes[end] != '}' { end += 1 }
+        out.push(pieces[i][end..pieces[i].len()])
+    }
+    out
+}
+
+/// One line for each type that needs a text, or that is on a list above without a reason
+fn Types.problems(t: Types) -> Vec<str> {
+    let bad: Vec<str> = []
+    let free: Vec<str> = ["cad/$name" for name in LONG]
+    let grew = true
+    while grew {
+        grew = false
+        for d in t.all { if d.package == "cad" && !free.contains(d.id()) && d.holds.any({ held => free.contains("cad/$held") }) { free.push(d.id()); grew = true } }
+    }
+    for d in t.all { if !t.has_text(d.id()) && !free.contains(d.id()) { bad.push("${d.place} ${d.id()} has no std.Show. Add @derive(std.Show), or write a short text if it holds long lists") } }
+    let used: Vec<str> = []
+    for d in t.all {
+        if !d.derives || !(d.package == "cad" || d.package == "files") || !d.holds.contains("Vec") { continue }
+        if BRIEF.to_vec().contains(d.name) { used.push(d.name.clone()) } else { bad.push("${d.place} ${d.id()} prints every member of a list. Write a text with `first_few`, as in cad/show.blood") }
+    }
+    for name in BRIEF { if !used.contains(name) { bad.push("$name derives no text with a list, so take it off the list in tests/show.blood") } }
+    for name in LONG { if !t.all.any({ d => d.id() == "cad/$name" && !t.has_text(d.id()) }) { bad.push("cad/$name is not a type without std.Show, so take it off the list in tests/show.blood") } }
+    bad
+}

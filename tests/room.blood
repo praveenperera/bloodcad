@@ -1,0 +1,137 @@
+namespace tests
+
+/// What a check uses of the machine. The environment is not among it, since only `main` can read that
+bundle Shop = { steps.Machine, std.tasks.Tasks }
+
+/// What is wrong, in the words that the report shows
+struct Fault { why: str }
+
+/// Where a check works
+@derive(Eq, std.Show) struct Room {
+    /// The folder of BloodCAD
+    repo: str
+    /// A folder outside of it that only this check uses, and that goes when all are done
+    work: str
+    /// This program, which also stands in for others
+    own: str
+    /// The PATH of the person
+    path: str
+}
+
+/// A program that runs away stops before it takes the memory of the whole machine
+const SMALL: u64 = 8_000_000_000
+/// For commands that start Blood several times
+const LARGE: u64 = 16_000_000_000
+
+/// Puts a limit in bytes on the memory of a command and of all that it starts, and one in seconds on its time
+fn capped(command: std.sys.Command, memory: u64, seconds: u64) -> std.sys.Command {
+    let args: Vec<str> = ["--as=$memory", command.program.clone()]
+    for arg in command.args { args.push(arg.clone()) }
+    let out = steps.child("prlimit", args)
+    out.cwd = command.cwd.clone()
+    out.timeout_ns = seconds * 1_000_000_000
+    out
+}
+
+/// Runs a program from build/ under the usual limits
+fn Room.built(room: Room, name: str, args: [str]) -> std.sys.Command { capped(steps.child("${room.repo}/build/$name", args), SMALL, 120) }
+
+/// Runs a program from verify/, which shares no code with BloodCAD
+fn Room.verify(room: Room, script: str, args: [str]) -> std.sys.Command {
+    let words: Vec<str> = ["verify/$script"]
+    for arg in args { words.push(arg.clone()) }
+    room.node(words)
+}
+fn Room.node(room: Room, args: [str]) -> std.sys.Command { room.tool("node", args) }
+fn Room.tool(room: Room, name: str, args: [str]) -> std.sys.Command { at(steps.child("${room.repo}/verify/node_modules/.bin/$name", args), room.repo) }
+
+/// The same command in another folder
+fn at(command: std.sys.Command, folder: str) -> std.sys.Command {
+    let out = command.clone()
+    out.cwd = folder.clone()
+    out
+}
+
+/// The same command with some variables of its own
+fn with_variables(command: std.sys.Command, variables: [(str, str)]) -> std.sys.Command {
+    let args: Vec<str> = ["${v.0}=${v.1}" for v in variables]
+    args.push(command.program.clone())
+    for arg in command.args { args.push(arg.clone()) }
+    let out = command.clone()
+    out.program = "env"
+    out.args = args
+    out
+}
+
+/// Runs a command that has to work, and gives what it said
+fn must(command: std.sys.Command) -> str needs { steps.Machine } fails { Fault } {
+    match steps.run(command) { .Passed { said } => said, other => fail Fault { why: "${other.said()}FAIL ${words_of(command)}" } }
+}
+
+/// Runs a command that has to refuse with some words. `why` tells what it missed when it did not
+fn must_refuse(command: std.sys.Command, words: str, why: str) -> str needs { steps.Machine } fails { Fault } {
+    let outcome = steps.run(command)
+    if outcome.passed() { fail Fault { why: "${outcome.said()}FAIL $why" } }
+    need(outcome.said().contains(words), "${outcome.said()}FAIL did not say: $words")?
+    outcome.said()
+}
+
+fn words_of(command: std.sys.Command) -> str {
+    let words: Vec<str> = [command.program.clone()]
+    for arg in command.args { words.push(arg.clone()) }
+    std.text.join(words, " ")
+}
+
+fn need(good: bool, why: str) fails { Fault } { if !good { fail Fault { why: why.clone() } } }
+
+/// Whether there is a file with something in it
+fn has(path: str) -> bool needs { std.sys.Fs } { try { std.sys.Fs.stat(path)?.len > 0 } catch { std.sys.IoError { .. } => false } }
+
+fn same(one: str, two: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } { std.sys.Fs.read(one)? == std.sys.Fs.read(two)? }
+
+/// The files below a folder with their hashes, by names that begin there
+fn prints_of(folder: str) -> Vec<(str, Vec<u8>)> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let out: Vec<(str, Vec<u8>)> = []
+    let open: Vec<str> = [""]
+    while open.try_pop() is .Some(inside) {
+        for entry in std.sys.Fs.list("$folder/$inside")? {
+            let path = "$inside${entry.name}"
+            if entry.kind is .Dir { open.push("$path/") } else { out.push((path.clone(), std.crypto.sha256(std.sys.Fs.read("$folder/$path")?).to_vec())) }
+        }
+    }
+    out.sort_by({ a, b => a.0.cmp(b.0) })
+    out
+}
+
+/// Copies a folder with all that is in it
+fn copy(from: str, to: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(to)?
+    for entry in std.sys.Fs.list(from)? {
+        let (source, target) = ("$from/${entry.name}", "$to/${entry.name}")
+        if entry.kind is .Dir { copy(source, target)? } else { let _ = std.sys.Fs.copy_file(source, target)? }
+    }
+}
+
+/// The files that git knows or would add, below the folders or with the names that are given
+fn Room.files(room: Room, wanted: [str]) -> Vec<str> needs { steps.Machine } fails { Fault, std.sys.IoError } {
+    let args: Vec<str> = ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--"]
+    for one in wanted { args.push(one.clone()) }
+    let names: Vec<str> = []
+    for name in must(at(steps.child("git", args), room.repo))?.split("\0") {
+        // one that somebody deleted stays in the list until the next commit
+        if !name.is_empty() && std.sys.Fs.exists("${room.repo}/$name")? { names.push(name.clone()) }
+    }
+    names
+}
+
+/// Copies the repository as it is now, without what git ignores
+fn Room.copy_repository(room: Room, to: str) needs { steps.Machine } fails { Fault, std.sys.IoError } {
+    for name in room.files([])? {
+        let folder = std.path.parent(name) ?? ""
+        std.sys.Fs.make_dir_all("$to/$folder")?
+        let _ = std.sys.Fs.copy_file("${room.repo}/$name", "$to/$name")?
+    }
+}
+
+/// Reads a text file of the repository
+fn Room.read(room: Room, name: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } { steps.read("${room.repo}/$name")? }

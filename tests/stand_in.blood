@@ -1,0 +1,79 @@
+namespace tests
+
+/// The variable that names the folder with what the stand-ins need
+const STAND_INS: str = "BLOODCAD_STAND_INS"
+
+/// Another program whose place this one takes, when somebody calls it by that name. A test must not fetch from the web, slice in
+/// Docker or change the system
+@derive(Copy, Eq, std.Show) enum StandIn {
+    /// Fetches a file of the repository in place of the web
+    Curl
+    /// Writes down how it is called, and says what a slicer would
+    Docker
+    /// Only looks whether the program is there
+    Sudo
+    /// The compiler, but for one command that it does not do
+    Blood
+}
+
+fn StandIn.of(called: str) -> Option<StandIn> {
+    let parts = called.split("/")
+    match parts[parts.len() - 1] { "curl" => .Some(.Curl), "docker" => .Some(.Docker), "sudo" => .Some(.Sudo), "blood" => .Some(.Blood), _ => .None }
+}
+
+fn StandIn.name(one: StandIn) -> str { match one { .Curl => "curl", .Docker => "docker", .Sudo => "sudo", .Blood => "blood" } }
+
+/// Puts a program into a folder that a PATH can begin with
+fn StandIn.put(one: StandIn, room: Room, folder: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(folder)?
+    std.sys.Fs.symlink(room.own, "$folder/${one.name()}")?
+}
+
+/// The address that the guide fetches from
+const ADDRESS: str = "https://raw.githubusercontent.com/praveenperera/bloodcad/master/"
+
+/// Does what the other program would, and gives its exit status
+fn StandIn.work(one: StandIn, folder: str, args: [str]) -> u8 needs { steps.Machine } fails { std.sys.IoError } {
+    match one {
+        .Curl => {
+            if args.len() != 2 || args[0] != "-fsSL" || !args[1].starts_with(ADDRESS) { steps.say("test: no stand-in for curl ${std.text.join(args.to_vec(), " ")}"); return 1 }
+            steps.tell_all(steps.read("${steps.read("$folder/source")?}/${args[1][ADDRESS.len()..args[1].len()]}")?)
+            // the old version of a part that the reader is said to have
+            if !std.sys.Fs.exists("old-bracket.stl")? { std.sys.Fs.symlink("bloodcad/bracket.stl", "old-bracket.stl")? }
+            0
+        }
+        .Docker => {
+            append("$folder/docker", "${std.text.join(args.to_vec(), " ")}\n")?
+            if args.is_empty() || args[0] != "run" { return 0 }
+            for name in ["slicer-says", "slicer-also-says"] { if std.sys.Fs.exists("$folder/$name")? { steps.tell_all(steps.read("$folder/$name")?) } }
+            // somebody saves a file at that moment
+            if std.sys.Fs.exists("$folder/slicer-touches")? { append(steps.read("$folder/slicer-touches")?, "\n")? }
+            0
+        }
+        .Sudo => {
+            if !args.is_empty() && std.sys.Fs.exists(args[0])? { return 0 }
+            steps.say("test: sudo ${std.text.join(args.to_vec(), " ")} is not there")
+            1
+        }
+        .Blood => {
+            let command = std.text.join(args.to_vec(), " ")
+            if std.sys.Fs.exists("$folder/blood-refuses")? && command.starts_with(steps.read("$folder/blood-refuses")?) { return 1 }
+            if std.sys.Fs.exists("$folder/blood-interrupts")? && command.starts_with(steps.read("$folder/blood-interrupts")?) {
+                // the fourth word is the program that started this one. The second one may hold blanks, and ends with the only bracket
+                let words = steps.read("/proc/self/stat")?.split(") ")
+                let parent = std.text.parse_u64(words[words.len() - 1].split(" ")[1]) catch { std.Malformed { .. } | std.Overflow { .. } => return 1 }
+                let _ = try std.sys.Process.kill(parent, INTERRUPT)
+                return 0
+            }
+            steps.hand_over(steps.read("$folder/blood")?, args)?
+        }
+    }
+}
+
+const INTERRUPT: i32 = 2
+
+fn append(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(path, .Append)?
+    defer std.sys.Fs.close(move fd)?
+    std.sys.Fs.write_all(fd, std.bytes.of_str(text))?
+}

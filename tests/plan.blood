@@ -1,0 +1,123 @@
+namespace tests
+
+/// How many checks run at the same time, because other work may share the machine
+const TOGETHER: u64 = 4
+
+/// Where a check is
+enum Stage {
+    Waits
+    Runs
+    Passed
+    Failed
+    /// One that it needs did not pass
+    LeftOut
+}
+
+/// Which checks are to run, and how far they are
+struct Plan { all: Vec<Facts>, stages: Vec<Stage> }
+
+/// What a worker does next
+enum Next {
+    /// Look at the check with this number
+    Look(u64)
+    /// Wait until another check ends
+    Wait
+    Done
+}
+
+/// The checks and all that they need, in the order of [[every_check]]
+fn Plan.of(wanted: [Check]) -> Plan {
+    let known = wanted.to_vec()
+    let i: u64 = 0
+    while i < known.len() {
+        for one in known[i].facts().needs { if !known.contains(one) { known.push(one) } }
+        i += 1
+    }
+    let all: Vec<Facts> = [one.clone() for one in every_check() if known.contains(one.check)]
+    let stages: Vec<Stage> = [Stage.Waits for _ in all]
+    Plan { all, stages }
+}
+
+fn Plan.stage_of(plan: Plan, check: Check) -> Stage {
+    for i in 0..plan.all.len() { if plan.all[i].check == check { return plan.stages[i].clone() } }
+    .Passed
+}
+
+/// Takes the first check that can run now
+fn Plan.take(mut plan: Plan) -> Next {
+    // one that is left out may leave out others that stand before it
+    let changed = true
+    while changed {
+        changed = false
+        for i in 0..plan.all.len() {
+            if plan.stages[i] is .Waits && plan.all[i].needs.any({ one => plan.stage_of(one) is .Failed | .LeftOut }) { plan.stages[i] = .LeftOut; changed = true }
+        }
+    }
+    let running: Vec<Lane> = []
+    let waiting = false
+    for i in 0..plan.all.len() {
+        if plan.stages[i] is .Runs { running.push(plan.all[i].lane) }
+        if plan.stages[i] is .Waits { waiting = true }
+    }
+    if !waiting { return .Done }
+    if running.contains(Lane.Alone) { return .Wait }
+    for i in 0..plan.all.len() {
+        let one = plan.all[i]
+        if !(plan.stages[i] is .Waits) || one.needs.any({ need => !(plan.stage_of(need) is .Passed) }) { continue }
+        let free = match one.lane { .Free => true, .Alone => running.is_empty(), lane => !running.contains(lane) }
+        if free { plan.stages[i] = .Runs; return .Look(i) }
+    }
+    .Wait
+}
+
+/// Runs every check of a plan, says how each one ends, and leaves what they say in out/test. A check without a finding is one line
+fn Plan.run(plan: Plan, room: Room) -> bool needs { Shop, std.sys.Clock } fails { std.sys.IoError } {
+    let logs = "${room.repo}/out/test"
+    forget(logs)?
+    std.sys.Fs.make_dir_all(logs)?
+    let shared = std.sync.Mutex.new(plan.clone())
+    let workers: Vec<u64> = [i for i in 0..TOGETHER]
+    std.tasks.par_for(workers, { _ => work(shared, room, logs) })
+    let plan = std.sync.Mutex.into_inner(move shared)
+    let (failed, left): (Vec<str>, Vec<str>) = ([], [])
+    for i in 0..plan.all.len() {
+        if plan.stages[i] is .Failed { failed.push(plan.all[i].name.clone()) }
+        if plan.stages[i] is .LeftOut { left.push(plan.all[i].name.clone()) }
+    }
+    if !left.is_empty() { steps.tell("== did not run, because one before failed: ${std.text.join(left, " ")}") }
+    if !failed.is_empty() { steps.tell("== FAILED: ${std.text.join(failed, " ")}") }
+    failed.is_empty()
+}
+
+/// Takes one check after another until none is left
+fn work(shared: std.sync.Mutex<Plan>, room: Room, logs: str) needs { Shop, std.sys.Clock } {
+    while true {
+        let next = shared.with { mut plan => plan.take() }
+        match next {
+            .Done => return
+            .Wait => std.sys.Clock.sleep(std.time.millis(100))
+            .Look(i) => {
+                let one = shared.with { mut plan => plan.all[i].clone() }
+                let start = std.sys.Clock.now()
+                let (good, said) = one.outcome(room)
+                let seconds = (std.sys.Clock.now() - start + 500_000_000) / 1_000_000_000
+                let saved = try { steps.save("$logs/${one.name}.log", said)?; true } catch { std.sys.IoError { .. } => false }
+                // under the lock, so that two reports do not mix
+                shared.with { mut plan =>
+                    plan.stages[i] = if good && saved { .Passed } else { .Failed }
+                    steps.tell(if good { "ok   ${one.name}, $seconds s" } else { "== FAILED ${one.name}, $seconds s\n$said" })
+                    if !saved { steps.tell("== FAILED ${one.name}: cannot write its log") }
+                }
+            }
+        }
+    }
+}
+
+/// Looks, and gives whether all is well and what there is to say
+fn Facts.outcome(one: Facts, room: Room) -> (bool, str) needs { Shop } {
+    let own = Room { work: "${room.work}/${one.name}", ..room.clone() }
+    try { std.sys.Fs.make_dir_all(own.work)?; (true, one.check.look(own)?) } catch {
+        Fault { why } => (false, why)
+        std.sys.IoError { kind, path } => (false, "FAIL ${steps.trouble(std.sys.IoError { kind, path })}")
+    }
+}
