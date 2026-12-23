@@ -147,14 +147,20 @@ fn combine(p: Solid, q: Solid, op: Operation) -> Solid fails { ShapeError } {
     let clipper = Clipper.new()
     clipper.next_edge = seams.len()
     let sides = FaceSides.new(seams, faces)
+    let inputs = p.faces.followed_by(q.faces)
+    let of: Vec<FaceNumber> = []
     for f in 0..faces {
         let normal = if f < faces_p { p.normal(f) } else {
             let n = q.normal(f - faces_p)
             if op == .Cut { n.times(-1.0) } else { n }
         }
         sides.fill(f, seams, points, normal, mut clipper, mut weave)
+        while of.len() < weave.corners.len() / 3 { of.push(inputs.of[f]) }
     }
-    let .Some(raw) = weave.finish(points) else { fail .Nothing }
+    if op == .Cut {
+        for i in p.face_count()..inputs.surfaces.len() { inputs.surfaces[i] = inputs.surfaces[i].flipped() }
+    }
+    let .Some(raw) = weave.finish(points, Faces { of, surfaces: inputs.surfaces.clone() }) else { fail .Nothing }
     let .Some(clean) = raw.cleaned() else { fail .Nothing }
     if clean.is_tangled() { fail .Tangled }
     clean
@@ -269,14 +275,14 @@ fn FaceSides.fill(f: FaceSides, face: u64, seams: [Seam], points: [V3], normal: 
 }
 
 /// Resolves which triangle sides lie opposite each other
-fn Weave.finish(w: Weave, points: [V3]) -> Option<Solid> {
+fn Weave.finish(w: Weave, points: [V3], move faces: Faces) -> Option<Solid> {
     if w.corners.len() == 0 { return .None }
     let pair: Vec<u64> = Vec.filled(w.corners.len(), 0u64)
     for link in settle_joins(w.joins) {
         pair[link.0] = link.1
         pair[link.1] = link.0
     }
-    .Some(Solid.from_sides(points, w.corners, pair))
+    .Some(Solid.from_sides(points, w.corners, pair, .Some(faces)))
 }
 
 /// Follows the joins through named edges and vanished slivers until each links two triangle sides

@@ -90,8 +90,6 @@ depend on `cad` by path. `examples/bracket/package.blood` shows the dependency.
 | `docs/orcaslicer.md` | What stays when you change a part you already set up in OrcaSlicer |
 | `docs/parity.md` | What works compared with brepjs, and how to add a check |
 | `verify/` | Builds the bassinet and small models in brepjs too, and compares them |
-||||||| 7f0ed2e
-| `verify/` | Compares the bassinet with measurements from brepjs |
 
 ## What it does
 
@@ -101,6 +99,7 @@ depend on `cad` by path. `examples/bracket/package.blood` shows the dependency.
 - Boxes, cylinders, cones, spheres, rings and ellipsoids
 - Union, cut and intersection, also with faces that lie on each other
 - Move, turn, mirror, scale and stretch
+- Faces that keep their number and exact surface through all of the above
 - Chamfer or round one straight edge at a time
 - Volume, area, bounds, bed contact, overhangs, and the gap or overlap between
   two parts
@@ -119,8 +118,8 @@ tests in Blood. [docs/parity.md](docs/parity.md) lists the whole API of
 brepjs and how much of it works here.
 
 In 48,000 pairs of shapes chosen to break Booleans, no result had a wrong
-volume or an open surface. One pair gave a solid with crossing triangles, by
-about 0.00002 mm. In 19 pairs the Boolean failed with an error, and in 201 the
+volume or an open surface. Two pairs gave a solid with crossing triangles, by
+about 0.00002 mm. In 19 pairs the Boolean failed with an error, and in 240 the
 STL writer refused a wall or gap too thin for the file. Most of these came from
 a shape and its own slightly moved copy. [docs/kernel.md](docs/kernel.md) has
 the details and the other limits.

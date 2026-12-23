@@ -17,7 +17,8 @@ test "faces that lie on each other join, part and vanish cleanly" {
     let a = cube(2.0, 0.0, 0.0, 0.0)?
     let beside = cube(2.0, 2.0, 0.0, 0.0)?
     let bar = union(a, beside)?
-    assert near(bar.volume(), 16.0, 1e-12) && bar.triangle_count() == 12 && bar.euler() == 2
+    // 12 corners, because the flush faces of the two blocks keep their own numbers
+    assert near(bar.volume(), 16.0, 1e-12) && bar.triangle_count() == 20 && bar.euler() == 2
     assert (try intersect(a, beside)).err() == .Some(ShapeError.Nothing)
     assert near(cut(a, beside)?.volume(), 8.0, 1e-12)
     // a tool flush with two faces leaves an open notch

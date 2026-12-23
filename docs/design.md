@@ -11,7 +11,7 @@ starts with the area's name or with a name from its row.
 
 | Area | Files in `cad/` |
 | --- | --- |
-| Core, shared | `error` `math` `affine` `plane` `tolerance` `solid` `mesh` `chosen` `bounds` `tree` `region` `clip` `boolean*` `primitive` `cad_tests` |
+| Core, shared | `error` `math` `affine` `plane` `surface` `tolerance` `solid` `faces` `mesh` `chosen` `bounds` `tree` `region` `clip` `boolean*` `primitive` `cad_tests` |
 | Curves: profiles and sketches | `curve*` `path*` `profile*` `sketch*` `drawing*` |
 | Solids: making and changing them | `sweep*` `edge*` `shell*` `draft*` `offset*` `thread*` `hull*` `pattern*` `feature*` |
 | Topology: selecting, measuring, repairing | `select*` `measure*` `fit*` `printing*` `repair*` `color*` |
@@ -104,7 +104,8 @@ Lengths are in millimeters and angles in degrees. The constants are in
    defaults, such as `RoundOptions`. If brepjs has another name for it, say so
    in the doc comment.
 3. Build new solids from points and corners through `Solid.from_triangles`, or
-   out of existing operations. Both check that the result is closed.
+   out of existing operations. Both check that the result is closed. Say which
+   [face](#names-that-survive-an-edit) each triangle belongs to.
 4. Give the operation a limit where it could run away, as `TooFine` does.
 5. Test it in `cad/<file>_tests.blood`.
 
@@ -123,16 +124,53 @@ Lengths are in millimeters and angles in degrees. The constants are in
 
 ## Names that survive an edit
 
-This is a plan, not code. Today a selection ends with the next change.
+Every triangle of a `Solid` knows the number of the model face it came from, and
+the solid knows the exact surface behind each number:
 
-A Boolean already knows where each new triangle comes from: it cuts up the faces
-of its inputs one by one. If every triangle carried the number of the model face
-it belongs to, a Boolean could pass that number on, `Solid.moved` could keep it,
-and an edge could be named by its two faces. Sweeps would hand out the first
-numbers, such as "side 3 of the outline" or "lid". The open questions are:
+| Call | Answer |
+| --- | --- |
+| `solid.face_numbers()` | A `FaceNumber` for each triangle |
+| `solid.surface(number)` | `Flat`, `Cylinder`, `Cone`, `Sphere` or `Torus` with its place, size and the side of the material, or `Free` |
+| `solid.face_count()` | How many numbers were given out, with those of vanished faces |
 
-- Cleaning after a Boolean merges triangles. It would have to stop at a change
-  of number, which leaves more triangles on flush faces.
-- A face can be split or vanish. A lookup by name then finds several faces or
-  none, and must fail when the caller asked for one.
-- The digest in a selection would give way to these numbers.
+**Who hands out numbers.** Sweeps and primitives do:
+
+| Shape | `START_FACE` | `END_FACE` | `FaceNumber.wall(n)` |
+| --- | --- | --- | --- |
+| `extrude`, `loft` | First profile | Last profile | Edge `n`, outline first, then holes. A loft goes on with the next gap |
+| `revolve` | First profile of a part turn | Last profile of a part turn | Edge `n`, without edges on the axis |
+| `box` | Bottom | Top | Front, right, back, left |
+| `cylinder`, `cone` | Base | Top | 0 is the round side |
+| `sphere`, `torus` | Unused | Unused | 0 is all of it |
+
+`Loop.circle` and `Loop.ellipse` count as one edge.
+
+**What an edit does.** Numbers never shift, so a list of names kept beside a
+solid stays right:
+
+- `Solid.moved` keeps numbers and moves the surfaces. A ball that is stretched
+  in one direction becomes `Free`
+- In a Boolean the first solid keeps its numbers. Face `f` of the second becomes
+  `f.behind(first)`. In a cut its surface turns inside out, so a drill leaves a
+  hollow cylinder
+- A face that is split keeps one number for all pieces, and a face that vanishes
+  leaves its number unused. A lookup has to expect several pieces or none
+
+**Flush faces stay apart.** A union of two blocks side by side has two faces on
+top, with a line between them that costs a few more triangles. To treat them as
+one face, call `solid.with_flush_faces_joined()`. It gives faces that touch and
+share one surface the lowest of their numbers. The triangles stay the same, and
+the next Boolean drops the line. `Surface.is_flush_with` compares two surfaces.
+
+**Files know no faces.** `Mesh.to_solid` puts neighbors that meet at 15 degrees
+or less into one face, and `Solid.with_faces_by_angle` does so for another
+angle. Only flat faces get a surface.
+
+**In a new operation**, pass the numbers with the triangles:
+`Solid.from_triangles(points, corners, .Some(Faces { of, surfaces }))`. `Soup`
+collects them: call `soup.begin(surface)` before the triangles of each face.
+Without them the faces are found by angle.
+
+Still open: a selection carries a digest and ends with the next change. Finding
+the same face or edge after a change is the next step. It will name a face by its
+number and an edge by the numbers on its two sides.

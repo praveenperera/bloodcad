@@ -1,0 +1,125 @@
+namespace cad
+
+/// The exact shape that the triangles of a face follow, and the side its material is on
+///
+/// `hollow` means that the material lies around the surface, as in a hole, and not inside of it
+@derive(Copy) pub enum Surface {
+    /// A plane. The material lies behind `outward`
+    Flat { through: V3, outward: Direction }
+    /// The axis runs either way
+    Cylinder { axis: Axis, radius: f64, hollow: bool }
+    /// The axis starts at the tip and runs into the cone. `degrees` is the angle between axis and side
+    Cone { axis: Axis, degrees: f64, hollow: bool }
+    /// All points at one distance from the center
+    Sphere { center: V3, radius: f64, hollow: bool }
+    /// A tube around a circle. The axis runs either way
+    Torus { axis: Axis, ring_radius: f64, tube_radius: f64, hollow: bool }
+    /// Any other shape, or one that nobody recorded. Only the triangles tell where it is
+    Free
+}
+
+/// Two vectors of length one at right angles to `d` and each other. `d` is their cross product
+fn Direction.sides(d: Direction) -> (V3, V3) {
+    let n = d.v
+    let far = if n.x.abs() <= n.y.abs() && n.x.abs() <= n.z.abs() { X_AXIS }
+        else if n.y.abs() <= n.z.abs() { Y_AXIS } else { Z_AXIS }
+    let x = far.v.cross(n).unit()
+    (x, n.cross(x))
+}
+
+/// Whether two vectors span a circle, with equal lengths and a right angle
+fn span_circle(u: V3, v: V3) -> bool {
+    let (uu, vv) = (u.dot(u), v.dot(v))
+    (uu - vv).abs() <= 1e-9 * uu && u.dot(v).abs() <= 1e-9 * uu
+}
+
+/// How much a map enlarges circles around `d` and lengths along it. `None` if circles become ellipses
+/// or lean over
+fn Affine.stretch_around(m: Affine, d: Direction) -> Option<(f64, f64)> {
+    let (x, y) = d.sides()
+    let (u, v, w) = (m.vector(x), m.vector(y), m.vector(d.v))
+    let leans = w.dot(u).abs().max(w.dot(v).abs()) > 1e-9 * w.len() * u.len()
+    if leans || !span_circle(u, v) { .None } else { .Some((u.len(), w.len())) }
+}
+
+/// How much a map enlarges everything. `None` if it changes any shape
+fn Affine.even_stretch(m: Affine) -> Option<f64> {
+    let .Some((across, along)) = m.stretch_around(Z_AXIS) else { return .None }
+    if (across - along).abs() <= 1e-9 * across { .Some(across) } else { .None }
+}
+
+fn Affine.axis(m: Affine, a: Axis) -> Axis {
+    Axis { through: m.point(a.through), direction: Direction { v: m.vector(a.direction.v).unit() } }
+}
+
+/// The surface after a map that does not flatten. A round one that a stretch deforms becomes `Free`
+fn Surface.moved(s: Surface, m: Affine) -> Surface {
+    match s {
+        .Flat { through, outward } => {
+            let (x, y) = outward.sides()
+            let normal = m.vector(x).cross(m.vector(y)).unit()
+            let out = if m.mirrors() { normal.times(-1.0) } else { normal }
+            Surface.Flat { through: m.point(through), outward: Direction { v: out } }
+        }
+        .Cylinder { axis, radius, hollow } => match m.stretch_around(axis.direction) {
+            .Some((across, _)) => Surface.Cylinder { axis: m.axis(axis), radius: radius * across, hollow }
+            .None => Surface.Free
+        }
+        .Cone { axis, degrees, hollow } => match m.stretch_around(axis.direction) {
+            .Some((across, along)) => {
+                let (s, c) = sin_cos_degrees(degrees)
+                Surface.Cone { axis: m.axis(axis), degrees: std.f64.atan2(s * across, c * along) * 180.0 / std.f64.PI, hollow }
+            }
+            .None => Surface.Free
+        }
+        .Sphere { center, radius, hollow } => match m.even_stretch() {
+            .Some(k) => Surface.Sphere { center: m.point(center), radius: radius * k, hollow }
+            .None => Surface.Free
+        }
+        .Torus { axis, ring_radius, tube_radius, hollow } => match m.even_stretch() {
+            .Some(k) => Surface.Torus { axis: m.axis(axis), ring_radius: ring_radius * k, tube_radius: tube_radius * k, hollow }
+            .None => Surface.Free
+        }
+        .Free => Surface.Free
+    }
+}
+
+/// The same surface with the material on its other side, as a cut leaves it
+fn Surface.flipped(s: Surface) -> Surface {
+    match s {
+        .Flat { through, outward } => Surface.Flat { through, outward: outward.reversed() }
+        .Cylinder { axis, radius, hollow } => Surface.Cylinder { axis, radius, hollow: !hollow }
+        .Cone { axis, degrees, hollow } => Surface.Cone { axis, degrees, hollow: !hollow }
+        .Sphere { center, radius, hollow } => Surface.Sphere { center, radius, hollow: !hollow }
+        .Torus { axis, ring_radius, tube_radius, hollow } => Surface.Torus { axis, ring_radius, tube_radius, hollow: !hollow }
+        .Free => Surface.Free
+    }
+}
+
+/// Whether two axes lie on one line, to within `LEVEL` at both places
+fn Axis.is_along(a: Axis, b: Axis) -> bool {
+    let between = b.through.minus(a.through)
+    a.direction.v.cross(b.direction.v).len() <= 1e-9 && between.cross(a.direction.v).len() <= LEVEL
+}
+
+/// Whether two faces lie on one and the same surface with the material on the same side
+///
+/// Places and radii may differ by 0.000001 mm. `Free` surfaces are never the same
+pub fn Surface.is_flush_with(a: Surface, b: Surface) -> bool {
+    match (a, b) {
+        (.Flat { through, outward }, .Flat { through: other, outward: facing }) =>
+            outward.v.minus(facing.v).len() <= 1e-9 && other.minus(through).dot(outward.v).abs() <= LEVEL
+        (.Cylinder { axis, radius, hollow }, .Cylinder { axis: other, radius: size, hollow: inside }) =>
+            hollow == inside && (radius - size).abs() <= LEVEL && axis.is_along(other)
+        (.Cone { axis, degrees, hollow }, .Cone { axis: other, degrees: angle, hollow: inside }) =>
+            hollow == inside && (degrees - angle).abs() <= 1e-7 && other.through.minus(axis.through).len() <= LEVEL
+                && other.direction.v.minus(axis.direction.v).len() <= 1e-9
+        (.Sphere { center, radius, hollow }, .Sphere { center: other, radius: size, hollow: inside }) =>
+            hollow == inside && (radius - size).abs() <= LEVEL && other.minus(center).len() <= LEVEL
+        (.Torus { axis, ring_radius, tube_radius, hollow }, .Torus { axis: other, ring_radius: ring, tube_radius: tube, hollow: inside }) =>
+            hollow == inside && (ring_radius - ring).abs() <= LEVEL && (tube_radius - tube).abs() <= LEVEL
+                && other.through.minus(axis.through).len() <= LEVEL
+                && axis.direction.v.cross(other.direction.v).len() <= 1e-9
+        _ => false
+    }
+}

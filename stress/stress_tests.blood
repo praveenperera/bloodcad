@@ -23,7 +23,7 @@ test "every family of hostile shapes gives sound results" {
     for f in FAMILIES {
         for seed in 2000u64..2012 {
             let v = judge(build(f.1, seed)?, seed)
-            assert v.faults.len() == 0 && v.refused == 0
+            assert v.faults.len() == 0 && v.refused == 0 && v.misnamed == 0 && v.named >= 24
             cases += 1
         }
     }
@@ -35,9 +35,19 @@ test "the judge notices a wrong side, a wrong volume and folded faces" {
     // the block stands on the ground
     assert (surrounds(a, cad.v3(0.5, 0.25, 1.0)) - 1.0).abs() < 1e-9
     assert surrounds(a, cad.v3(0.5, 0.25, 4.5)).abs() < 1e-9
-    let v = Verdict { faults: [], refused: 0, samples: 0, touching: 0, too_thin: 0 }
+    let v = Verdict { faults: [], refused: 0, samples: 0, touching: 0, too_thin: 0, named: 0, misnamed: 0, astray: 0.0 }
     v.expect("union", .Solid(a.clone()), cad.v3(0.0, 0.0, 5.0), true)
     v.expect("union", .Solid(a.clone()), cad.v3(0.0, 0.0, 1.0), true)
     v.expect("intersect", .Nothing, cad.v3(0.0, 0.0, 1.0), true)
     assert v.faults == [("union", Fault.Membership), ("intersect", Fault.Membership)]
+}
+
+test "the judge notices a triangle under the wrong face number" {
+    let c = Case { p: cad.box(4.0, 4.0, 4.0)?, q: cad.box(4.0, 4.0, 4.0, .Corner(cad.v3(1.0, 1.0, 1.0)))? }
+    let v = Verdict { faults: [], refused: 0, samples: 0, touching: 0, too_thin: 0, named: 0, misnamed: 0, astray: 0.0 }
+    v.trace(.Solid(cad.cut(c.p, c.q)?), c, true, 1)
+    assert v.named == 24 && v.misnamed == 0 && v.astray < 1e-9
+    // the same solid with its two inputs exchanged
+    v.trace(.Solid(cad.cut(c.q, c.p)?), c, true, 1)
+    assert v.named == 48 && v.misnamed > 12
 }

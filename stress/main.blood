@@ -37,6 +37,9 @@ needs { std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
     let touching: u64 = 0
     let refused: u64 = 0
     let too_thin: u64 = 0
+    let named: u64 = 0
+    let misnamed: u64 = 0
+    let astray: f64 = 0.0
     for o in outcomes {
         let .Some(v) = o.verdict else {
             unbuilt += 1
@@ -44,6 +47,9 @@ needs { std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
         }
         samples += v.samples
         touching += v.touching
+        named += v.named
+        if v.misnamed > 0 { misnamed += 1 }
+        astray = astray.max(v.astray)
         if v.refused > 0 { refused += 1 }
         if v.too_thin > 0 { too_thin += 1 }
         if v.faults.len() == 0 { continue }
@@ -51,7 +57,7 @@ needs { std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
         let list = std.text.join([" ${f.0}:${label(f.1)}" for f in v.faults], "")
         if bad <= 12 { std.sys.Stdio.write_out("  $name ${o.seed}$list\n")? }
     }
-    std.sys.Stdio.write_out("$name: $count cases, $bad faulty, $refused refused, $too_thin too thin for a file, $unbuilt not built, $samples points checked, $touching results touch themselves\n")?
+    std.sys.Stdio.write_out("$name: $count cases, $bad faulty, $refused refused, $too_thin too thin for a file, $unbuilt not built, $samples points checked, $touching results touch themselves, $misnamed with a wrong face number in $named spots, the others ${std.text.fmt_f64_fixed(astray, 6)} mm off at most\n")?
     bad
 }
 

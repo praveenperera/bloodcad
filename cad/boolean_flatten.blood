@@ -234,6 +234,8 @@ fn Workshop.refill(mut w: Workshop, members: [u64], patch: [u64], number: u64, n
         w.points.truncate(point_count)
         return false
     }
+    let known = w.numbers_of(members, first / 3, normal)
+    for f in known { w.face.push(f) }
     while w.pair.len() < w.corners.len() { w.pair.push(0) }
     while w.gone.len() < w.corners.len() / 3 { w.gone.push(false) }
     for t in members { w.gone[t] = true }
@@ -277,6 +279,71 @@ fn Workshop.refill(mut w: Workshop, members: [u64], patch: [u64], number: u64, n
         for k in [h, after(h), before(h)] { if !w.gone[k / 3] && w.corners[k] == w.corners[after(k)] { w.merge(k, true) } }
     }
     true
+}
+
+/// Face numbers for the triangles from number `first` on, which cover the same patch as `members`
+///
+/// Where the patch had several numbers, each triangle takes the one that covered its middle
+fn Workshop.numbers_of(w: Workshop, members: [u64], first: u64, normal: V3) -> Vec<FaceNumber> {
+    let largest = members[0]
+    let mixed = false
+    for t in members {
+        if w.face[t] != w.face[largest] { mixed = true }
+        if w.area_vector(t).len() > w.area_vector(largest).len() { largest = t }
+    }
+    let count = w.corners.len() / 3
+    if !mixed { return Vec.filled(count - first, w.face[largest]) }
+    let flat: Vec<[V2; 3]> = [w.flat_corners(m, normal) for m in members]
+    let out: Vec<FaceNumber> = []
+    for t in first..count {
+        let at = w.flat_corners(t, normal)
+        let middle = at[0].plus(at[1]).plus(at[2]).times(1.0 / 3.0)
+        // folded pieces cover a place several times, once forward for every time back
+        let layers: Vec<(FaceNumber, i64)> = []
+        let nearest: (f64, FaceNumber) = (std.f64.INFINITY, w.face[largest])
+        for i in 0..members.len() {
+            let number = w.face[members[i]]
+            let gap = triangle_gap(middle, flat[i])
+            if gap < nearest.0 { nearest = (gap, number) }
+            if gap > 0.0 { continue }
+            let step: i64 = if (triangle_turn(flat[i]) > 0.0) == (triangle_turn(at) > 0.0) { 1 } else { -1 }
+            let known = false
+            for l in 0..layers.len() {
+                if layers[l].0 == number {
+                    layers[l].1 += step
+                    known = true
+                }
+            }
+            if !known { layers.push((number, step)) }
+        }
+        // a middle that nothing covers lies on a border, and the closest face will do
+        let best = nearest.1
+        let most: i64 = 0
+        for l in layers {
+            if l.1 > most {
+                most = l.1
+                best = l.0
+            }
+        }
+        out.push(best)
+    }
+    out
+}
+
+fn Workshop.flat_corners(w: Workshop, t: u64, normal: V3) -> [V2; 3] {
+    [drop_axis(w.at(3 * t), normal), drop_axis(w.at(3 * t + 1), normal), drop_axis(w.at(3 * t + 2), normal)]
+}
+
+/// Twice the area, negative when the corners run clockwise
+fn triangle_turn(at: [V2; 3]) -> f64 { at[1].minus(at[0]).cross(at[2].minus(at[0])) }
+
+/// Distance from a point of the plane to a triangle that turns either way. Zero inside
+fn triangle_gap(p: V2, at: [V2; 3]) -> f64 {
+    let a = triangle_turn([at[0], at[1], p])
+    let b = triangle_turn([at[1], at[2], p])
+    let c = triangle_turn([at[2], at[0], p])
+    if a >= 0.0 && b >= 0.0 && c >= 0.0 || a <= 0.0 && b <= 0.0 && c <= 0.0 { return 0.0 }
+    segment_gap(p, at[0], at[1]).min(segment_gap(p, at[1], at[2])).min(segment_gap(p, at[2], at[0]))
 }
 
 /// One piece of an outline, starting at point `vertex`
@@ -373,6 +440,7 @@ fn Workshop.notch(mut w: Workshop, h: u64, vertex: u64, mut moved: Map<u64, u64>
     for v in [vertex, b, c] { w.corners.push(v) }
     for _ in 0..3 { w.pair.push(0) }
     w.gone.push(false)
+    w.face.push(w.face[h / 3])
     w.corners[h1] = vertex
     w.link(fresh + 1, w.pair[h1])
     w.link(h1, fresh + 2)
