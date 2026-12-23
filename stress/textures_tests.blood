@@ -1,0 +1,25 @@
+namespace stress
+
+fn textures_hold(run: TextureRun, first: u64, count: u64) -> bool {
+    let (solids, faults): (u64, u64) = (0, 0)
+    for seed in first..(first + count) {
+        let v = texture_judge(run, seed)
+        solids += v.solids
+        faults += v.faults.len()
+    }
+    faults == 0 && solids == count
+}
+
+test "random pieces of texture on straight walls take what an integral says" { assert textures_hold(.Patch(.Tube), 1, 2) && textures_hold(.Patch(.Funnel), 1, 2) }
+test "random pieces of texture on round walls take what an integral says" { assert textures_hold(.Patch(.Shell), 1, 3) && textures_hold(.Patch(.Bulge), 1, 3) }
+test "random bands of texture on tubes take what an integral says" { assert textures_hold(.Band(.Tube), 1, 2) }
+test "random bands of texture on cones take what an integral says" { assert textures_hold(.Band(.Funnel), 1, 1) }
+test "random bands of texture on round walls take what an integral says" { assert textures_hold(.Band(.Shell), 1, 2) && textures_hold(.Band(.Bulge), 1, 3) }
+test "random vases take the texture that an integral says" { assert textures_hold(.Vase, 1, 3) }
+test "random closed pods take the texture that an integral says" { assert textures_hold(.Pod, 1, 2) }
+test "a random ring takes the texture that an integral says" { assert textures_hold(.Ring, 3, 1) }
+
+test "a texture that is deeper than the round of a pod is refused" {
+    let v = texture_judge(.Pod, 14)
+    assert v.faults == [] && v.refused.len() == 1 && v.refused[0].starts_with("TooDeep")
+}
