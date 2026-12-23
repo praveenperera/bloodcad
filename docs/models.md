@@ -255,6 +255,7 @@ shape does not. `build` itself has no access to files.
 | `d.length(name, .{ default, min, max, about })` | `f64` in mm | `60`, `60.5mm` |
 | `d.angle(name, .{ default, min, max, about })` | `f64` in degrees | `45`, `45deg` |
 | `d.count(name, .{ default, min, max, about })` | `u64` | `4` |
+| `d.number(name, .{ default, min, max, about, unit })` | `f64`, for anything that is no length and no angle | `2.5`, `2.5turns` with `unit: "turns"` |
 | `d.switch(name, .{ default, about })` | `bool` | `on`, `off`, `true`, `false` |
 | `d.fit(name, .{ default, about })` | `kit.Fit` | `press`, `snug`, `sliding`, `loose` |
 | `d.text(name, .{ default, max_len, about })` | `str`, one line | `Workshop`, `"two words"` |
@@ -262,6 +263,8 @@ shape does not. `build` itself has no access to files.
 
 The name of a dimension has lowercase letters, digits and single dashes, and starts with a letter, such as `lip-height`.
 Underscores are refused.
+
+A number has up to six decimals. Its `unit` is a word that goes with it in the list, the report and every message. Leave it out for a ratio.
 
 A text has no blanks around it and at least one character, or none with `may_be_empty: true`. Characters that nobody can
 see are refused. When the font of the model lacks a character, the refusal names it.

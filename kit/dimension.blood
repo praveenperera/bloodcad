@@ -4,6 +4,15 @@ namespace kit
 pub struct Length { pub default: f64, pub min: f64, pub max: f64, pub about: str }
 /// An angle in degrees that a user may set
 pub struct Angle { pub default: f64, pub min: f64, pub max: f64, pub about: str }
+/// A number that is no length and no angle, such as how often a thread goes around. It has up to six decimals
+pub struct Number {
+    pub default: f64
+    pub min: f64
+    pub max: f64
+    pub about: str
+    /// The word after the number wherever it is shown, such as `turns`. A user may leave it out
+    pub unit: str = ""
+}
 /// A whole number that a user may set
 pub struct Count { pub default: u64, pub min: u64, pub max: u64, pub about: str }
 /// A choice between on and off
@@ -21,7 +30,8 @@ pub struct Text {
 /// One of the values of an enum without fields, which a user may choose. `among` lists them in the order to show
 pub struct OneOf<T> { pub default: T, pub among: Vec<T>, pub about: str }
 
-@derive(Copy, Eq) enum Unit { Millimeters, Degrees }
+/// `Named` has the word of the model, or none
+@derive(Eq) enum Unit { Millimeters, Degrees, Named(str) }
 
 /// What a dimension accepts
 @derive(Eq) enum Range {
@@ -54,11 +64,15 @@ pub struct Dimensions {
 
 /// Declares a length and gives its value in millimeters
 pub fn Dimensions.length(mut d: Dimensions, name: str, l: Length) -> f64 {
-    d.number(name, .Millimeters, l.default, l.min, l.max, l.about)
+    d.measure(name, .Millimeters, l.default, l.min, l.max, l.about)
 }
 /// Declares an angle and gives its value in degrees
 pub fn Dimensions.angle(mut d: Dimensions, name: str, a: Angle) -> f64 {
-    d.number(name, .Degrees, a.default, a.min, a.max, a.about)
+    d.measure(name, .Degrees, a.default, a.min, a.max, a.about)
+}
+/// Declares a number that is no length and no angle, and gives its value
+pub fn Dimensions.number(mut d: Dimensions, name: str, n: Number) -> f64 {
+    d.measure(name, .Named(n.unit.clone()), n.default, n.min, n.max, n.about)
 }
 /// Declares a whole number and gives its value
 pub fn Dimensions.count(mut d: Dimensions, name: str, c: Count) -> u64 {
@@ -104,7 +118,7 @@ fn option_name<T: std.Show>(v: T) -> str {
     }
     name
 }
-fn Dimensions.number(mut d: Dimensions, name: str, unit: Unit, default: f64, min: f64, max: f64, about: str) -> f64 {
+fn Dimensions.measure(mut d: Dimensions, name: str, move unit: Unit, default: f64, min: f64, max: f64, about: str) -> f64 {
     d.declare(name, .Number { unit, default, min, max }, about)
     if d.values.lookup(name) is .Some(.Number(x)) { x } else { default }
 }
@@ -124,7 +138,15 @@ fn Declared.of<M: Model>() -> Declared fails { Error } {
         if !is_name(s.name) { fail problem(.BadModel, s.name, "the name of a dimension has lowercase letters, digits and single dashes, and starts with a letter") }
         if !seen.insert(s.name.clone()) { fail problem(.BadModel, s.name, "the model declares this dimension twice") }
         if s.about.trim().is_empty() { fail problem(.BadModel, s.name, "the model does not say what this dimension means") }
+        if s.range is .Number { unit: .Named(word), .. } && !is_unit(word) {
+            fail problem(.BadModel, s.name, "${quoted(word)} is no unit for a plain number. It takes up to 20 characters without digits. Lengths and angles have dimensions of their own")
+        }
+        if s.range is .Number { unit: .Named(_), default, min, max } && [default, min, max].to_vec().any({ x => tidy(x) != x }) {
+            fail problem(.BadModel, s.name, "a plain number has up to six decimals, also in its range. Ask for it in a smaller unit")
+        }
         let good = match s.range {
+            // larger ones have no room for six decimals
+            .Number { unit: .Named(_), default, min, max } => min >= -1e9 && max <= 1e9 && min <= default && default <= max
             .Number { default, min, max, .. } => min >= -cad.REACH && max <= cad.REACH && min <= default && default <= max
             .Whole { default, min, max } => min <= default && default <= max
             .OnOff { .. } => true
@@ -142,6 +164,16 @@ fn Declared.of<M: Model>() -> Declared fails { Error } {
         if path.is_empty() || std.path.OsPath.from_str(path).is_absolute() { fail problem(.BadModel, quoted(path), "a file of a model has a path from the folder of the model, which `folder` gives") }
     }
     Declared { model: M.id(), specs: d.specs, wanted: d.wanted }
+}
+
+/// Whether a word can stand after a plain number. A number says what it is without one
+fn is_unit(word: str) -> bool {
+    let length: u64 = 0
+    for c in word.chars() {
+        length += 1
+        if !can_show(c) || c >= 0x30 && c <= 0x39 { return false }
+    }
+    length <= 20 && without_blanks(word) == word && split_unit(word).1.is_none()
 }
 
 /// Names of dimensions, parts, models and variants have one form, which `print` defines
@@ -178,6 +210,7 @@ fn Range.unit(r: Range) -> str {
     match r {
         .Number { unit: .Millimeters, .. } => "mm"
         .Number { unit: .Degrees, .. } => "degrees"
+        .Number { unit: .Named(word), .. } => if word.is_empty() { "number" } else { word.clone() }
         .Whole { .. } => "count"
         .OnOff { .. } => "switch"
         .Fits { .. } => "fit"
@@ -185,9 +218,11 @@ fn Range.unit(r: Range) -> str {
         .OneOf { .. } => "choice"
     }
 }
+/// The unit behind a number, with a blank before it, or nothing
+fn Range.ending(r: Range) -> str { if r is .Number { unit: .Named(word), .. } && word.is_empty() { "" } else { " ${r.unit()}" } }
 fn Range.text(r: Range) -> str {
     match r {
-        .Number { min, max, .. } => "from ${plain(min)} to ${plain(max)} ${r.unit()}"
+        .Number { min, max, .. } => "from ${plain(min)} to ${plain(max)}${r.ending()}"
         .Whole { min, max, .. } => "a whole number from $min to $max"
         .OnOff { .. } => "on or off"
         .Fits { .. } => "press, snug, sliding or loose"
@@ -197,7 +232,7 @@ fn Range.text(r: Range) -> str {
 }
 fn Range.show(r: Range, v: Value) -> str {
     match v {
-        .Number(x) => "${plain(x)} ${r.unit()}"
+        .Number(x) => "${plain(x)}${r.ending()}"
         .Whole(n) => "$n"
         .OnOff(on) => if on { "on" } else { "off" }
         .Fits(fit) => fit.name()
@@ -247,7 +282,7 @@ fn settled(x: f64) -> f64 {
 
 /// Reads a value, which is the only way to one
 fn Spec.parse(s: Spec, text: str) -> Value fails { Error } {
-    let (number, unit) = split_unit(text.trim())
+    let (number, unit) = split_unit(s.range.without_word(text.trim()))
     let told = quoted(text)
     match s.range {
         .Number { unit: wanted, min, max, .. } => {
@@ -255,8 +290,10 @@ fn Spec.parse(s: Spec, text: str) -> Value fails { Error } {
                 fail problem(.WrongValue, s.name, "$told is ${given.what()}, but this is ${wanted.what()}, ${s.range.text()}")
             }
             let x = std.num.parse_f64(number) catch {
-                std.Malformed { .. } => fail problem(.WrongValue, s.name, "$told is not a number in ${s.range.unit()}. It takes a value ${s.range.text()}")
+                std.Malformed { .. } => fail problem(.WrongValue, s.name, "$told is not a number${if s.range.ending().is_empty() { "" } else { " in ${s.range.unit()}" }}. It takes a value ${s.range.text()}")
             }
+            // so that a list or report shows the very value that the model got
+            if wanted is .Named(_) { x = tidy(x) }
             // also refuses what is not a number
             if !(x >= min && x <= max) { fail problem(.OutOfRange, s.name, "$told is outside its range, ${s.range.text()}") }
             .Number(x + 0.0)
@@ -334,11 +371,22 @@ fn code(c: u32) -> str {
     }
     "U+$digits"
 }
-fn Unit.what(u: Unit) -> str { if u == .Millimeters { "a length" } else { "an angle" } }
+fn Unit.what(u: Unit) -> str {
+    match u {
+        .Millimeters => "a length"
+        .Degrees => "an angle"
+        .Named(_) => "a plain number"
+    }
+}
+
+/// The text of a number without the word of the model after it
+fn Range.without_word(r: Range, text: str) -> str {
+    if r is .Number { unit: .Named(word), .. } && !word.is_empty() && text.ends_with(word) { text[0..text.len() - word.len()].trim().clone() } else { text.clone() }
+}
 
 fn split_unit(text: str) -> (str, Option<Unit>) {
     for (ending, unit) in [("mm", Unit.Millimeters), ("degrees", Unit.Degrees), ("deg", Unit.Degrees), ("°", Unit.Degrees)] {
-        if text.ends_with(ending) { return (text[0..text.len() - ending.len()].trim(), .Some(unit)) }
+        if text.ends_with(ending) { return (text[0..text.len() - ending.len()].trim(), .Some(unit.clone())) }
     }
     (text.clone(), .None)
 }
