@@ -53,3 +53,28 @@ test "lines that would run into each other are left out, but the border stays" {
         assert fine.lines_between(at(20.0, 0.0, -1.0), at(20.0, 0.0, 10.0)) == 1
     }
 }
+
+test "a pattern looks the same at its border as in its middle" {
+    // the front is 20 mm tall, so the second walk is a few pixels below its upper edge
+    let sparse = stepped_front(0.1, false)?
+    assert sparse.lines_between(at(5.0, 0.0, 10.0), at(35.0, 0.0, 10.0)) > 350
+    assert sparse.lines_between(at(5.0, 0.0, 19.9), at(35.0, 0.0, 19.9)) > 350
+    let dense = stepped_front(0.09, false)?
+    assert dense.lines_between(at(5.0, 0.0, 10.0), at(35.0, 0.0, 10.0)) == 0
+    assert dense.lines_between(at(0.1, 0.0, 19.9), at(35.0, 0.0, 19.9)) == 0
+}
+
+/// A plate 300 mm wide with a row of 20 posts, as narrow and close as the strokes of small letters
+fn small_posts() -> Part fails { MeshError, cad.ShapeError } {
+    let solid = cad.box(300.0, 100.0, 3.0)?
+    for i in 0..20 { solid = cad.union(solid, cad.box(0.8, 3.0, 2.0, .Corner(cad.v3(40.0 + 1.5 * i.to_f64(), 48.0, 2.0)))?)? }
+    Part.new("posts", Mesh.from_solid(solid)?)?
+}
+
+test "small raised letters keep their lines though these touch" {
+    let top = Sheet.with_views(Sheet.new("test", [small_posts()?]), [.Top]).with_width(900).draw()?
+    for i in 0..20 {
+        let x = 40.0 + 1.5 * i.to_f64()
+        assert top.lines_between(at(x, 49.5, 4.0), at(x, 60.0, 4.0)) == 1
+    }
+}

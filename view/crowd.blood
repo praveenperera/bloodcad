@@ -1,9 +1,8 @@
 namespace view
 
-/// How far around a pixel its lines are counted, in pixels
-const WIDE: u64 = 8
-/// The same for a spot that is all lines, which may be the narrow end of a surface
-const TIGHT: u64 = 3
+/// How far a crowd of lines reaches from its middle, in pixels. A crowd is a square of that size, so that
+/// small letters, whose lines also touch each other, are none
+const REACH: u64 = 8
 /// Width of the tiles that remember where lines are, in pixels
 const TILE: u64 = 16
 
@@ -22,51 +21,107 @@ fn Blocks.of(counts: [u64], width: u64, height: u64) -> Blocks requires counts.l
     Blocks { width, height, sums }
 }
 
-/// The sum over the pixels at most `reach` away, and the number of samples in them
-fn Blocks.near(b: Blocks, x: u64, y: u64, reach: u64) -> (u64, u64) {
-    let (left, top) = (x - std.num.min(x, reach), y - std.num.min(y, reach))
-    let (right, bottom) = (std.num.min(x + reach + 1, b.width), std.num.min(y + reach + 1, b.height))
+/// The sum over the pixels at most `REACH` away
+fn Blocks.near(b: Blocks, x: u64, y: u64) -> u64 {
+    let (left, top) = (x - std.num.min(x, REACH), y - std.num.min(y, REACH))
+    let (right, bottom) = (std.num.min(x + REACH + 1, b.width), std.num.min(y + REACH + 1, b.height))
     let across = b.width + 1
-    let sum = b.sums[bottom * across + right] + b.sums[top * across + left] - b.sums[bottom * across + left] - b.sums[top * across + right]
-    (sum, (right - left) * (bottom - top) * FINE * FINE)
+    b.sums[bottom * across + right] + b.sums[top * across + left] - b.sums[bottom * across + left] - b.sums[top * across + right]
 }
 
-/// Marks the pixels in a small spot that lines fill
-fn Blocks.filled(b: Blocks) -> Blocks {
-    let full: Vec<u64> = Vec.with_capacity<u64>(b.width * b.height)
-    for y in 0..b.height { for x in 0..b.width {
-        let (lines, area) = b.near(x, y, TIGHT)
-        // some samples between lines stay free by chance
-        full.push(if 8 * lines > 7 * area { 1 } else { 0 })
-    } }
-    Blocks.of(full, b.width, b.height)
+/// How many samples of a square are lines. A crowd starts where they fill two thirds, which looks black, and spreads
+/// from there as long as they fill half. With one limit, a pattern right at it would go in patches
+const SPARSE: u8 = 0
+const DENSE: u8 = 1
+const BLACK: u8 = 2
+
+fn density(lines: u64) -> u8 {
+    let square = (2 * REACH + 1) * (2 * REACH + 1) * FINE * FINE
+    if 3 * lines > 2 * square { BLACK } else if 2 * lines > square { DENSE } else { SPARSE }
+}
+
+/// Marks the dense places that join a black one with 1, and everything else with 0
+fn spread(density: [u8], width: u64) -> Vec<u8> {
+    let reached: Vec<u8> = Vec.filled(density.len(), 0)
+    let open: Vec<u64> = []
+    for start in 0..density.len() {
+        if density[start] != BLACK || reached[start] == 1 { continue }
+        reached[start] = 1
+        open.push(start)
+        while (try open.pop()) is .Ok(i) {
+            let x = i % width
+            for (there, next) in [(x > 0, i - std.num.min(i, 1)), (x + 1 < width, i + 1), (i >= width, i - std.num.min(i, width)), (i + width < density.len(), i + width)] {
+                if there && density[next] != SPARSE && reached[next] == 0 {
+                    reached[next] = 1
+                    open.push(next)
+                }
+            }
+        }
+    }
+    reached
 }
 
 /// How many samples of every pixel are lines
 struct LineCounts { width: u64, height: u64, creases: Vec<u8>, outlines: Vec<u8> }
 
-/// A pixel whose lines run into others
-@derive(Copy) struct Crowded { x: u32, y: u32, creases: bool, outlines: bool }
+/// The pixels in the middle of crowds, as 1 in `all` for lines of any kind and in `outlines` for outlines alone.
+/// Both are empty if there is no crowd, as in most pictures
+struct Crowds { tiles: Vec<bool>, all: Vec<u8>, outlines: Vec<u8> }
 
 /// Takes away lines that run into each other at this size, such as those between hundreds of narrow facets
 ///
-/// They would turn the surface black, and its shading tells more. A sharp edge goes where lines cover more
-/// than half of the picture around it, or where sharp edges fill a small spot. For an outline, only other
-/// outlines count, and one with bare paper beside it always stays
+/// They would turn the surface black, and its shading tells more. All sharp edges in a crowd go, up to its
+/// border, so that a pattern looks the same everywhere. For an outline, only other outlines count, and one
+/// with bare paper beside it always stays
 fn Ink.clear_crowds(mut k: Ink, solid: Layer, glass: Layer) {
     let counts = k.count_lines()
-    let crowded: Vec<Crowded> = []
+    let crowds = counts.find_crowds(k.tiles, k.tiles_across)
+    if crowds.all.len() == 0 { return }
+    let (width, height) = (counts.width, counts.height)
     for i in 0..k.tiles.len() {
-        if k.tiles[i] { counts.find_crowds(i % k.tiles_across * TILE, i / k.tiles_across * TILE, solid, glass, mut crowded) }
-    }
-    for c in crowded {
-        for v in 0..FINE {
-            let from = (c.y.to_u64() * FINE + v) * k.width + c.x.to_u64() * FINE
-            for i in from..(from + FINE) {
-                if (c.creases && k.level[i] == CREASE_INK) || (c.outlines && k.level[i] == OUTLINE) { k.level[i] = NO_INK }
+        let (column, row) = (i % k.tiles_across, i / k.tiles_across)
+        if !k.tiles[i] || !crowds.touch(column, row, k.tiles_across) { continue }
+        let (left, top) = (column * TILE, row * TILE)
+        let around = Window.around(left, top, width, height)
+        let (all, outlines) = (around.blocks(crowds.all, width), around.blocks(crowds.outlines, width))
+        for y in top..std.num.min(top + TILE, height) { for x in left..std.num.min(left + TILE, width) {
+            let i = y * width + x
+            let no_creases = counts.creases[i] > 0 && all.near(x - around.x, y - around.y) > 0
+            let no_outlines = counts.outlines[i] > 0 && outlines.near(x - around.x, y - around.y) > 0 && !bare_beside(solid, glass, x, y)
+            if !no_creases && !no_outlines { continue }
+            for v in 0..FINE {
+                let from = (y * FINE + v) * k.width + x * FINE
+                for i in from..(from + FINE) {
+                    if (no_creases && k.level[i] == CREASE_INK) || (no_outlines && k.level[i] == OUTLINE) { k.level[i] = NO_INK }
+                }
             }
+        } }
+    }
+}
+
+/// Whether a tile or one that touches it has the middle of a crowd
+fn Crowds.touch(c: Crowds, column: u64, row: u64, across: u64) -> bool {
+    for y in (row - std.num.min(row, 1))..std.num.min(row + 2, c.tiles.len() / across) {
+        for x in (column - std.num.min(column, 1))..std.num.min(column + 2, across) {
+            if c.tiles[y * across + x] { return true }
         }
     }
+    false
+}
+
+/// A tile and what lies around it, as far as its pixels look
+struct Window { x: u64, y: u64, width: u64, height: u64 }
+
+fn Window.around(left: u64, top: u64, width: u64, height: u64) -> Window {
+    let (x, y) = (left - std.num.min(left, REACH), top - std.num.min(top, REACH))
+    Window { x, y, width: std.num.min(left + TILE + REACH, width) - x, height: std.num.min(top + TILE + REACH, height) - y }
+}
+
+/// The sums over this part of a picture that is `across` pixels wide
+fn Window.blocks(w: Window, counts: [u8], across: u64) -> Blocks {
+    let own: Vec<u64> = Vec.with_capacity<u64>(w.width * w.height)
+    for y in w.y..(w.y + w.height) { for i in (y * across + w.x)..(y * across + w.x + w.width) { own.push(counts[i].to_u64()) } }
+    Blocks.of(own, w.width, w.height)
 }
 
 fn Ink.count_lines(k: Ink) -> LineCounts {
@@ -87,37 +142,35 @@ fn Ink.count_lines(k: Ink) -> LineCounts {
     counts
 }
 
-/// Finds the pixels with crowded lines in the tile that starts at `left` and `top`
-fn LineCounts.find_crowds(c: LineCounts, left: u64, top: u64, solid: Layer, glass: Layer, mut found: Vec<Crowded>) {
-    let (right, bottom) = (std.num.min(left + TILE, c.width), std.num.min(top + TILE, c.height))
-    // the tile and what lies around it, as far as its pixels look
-    let (x0, y0) = (left - std.num.min(left, WIDE), top - std.num.min(top, WIDE))
-    let (width, height) = (std.num.min(right + WIDE, c.width) - x0, std.num.min(bottom + WIDE, c.height) - y0)
-    let creases: Vec<u64> = Vec.with_capacity<u64>(width * height)
-    let outlines: Vec<u64> = Vec.with_capacity<u64>(width * height)
-    let lines: u64 = 0
-    for y in y0..(y0 + height) { for i in (y * c.width + x0)..(y * c.width + x0 + width) {
-        creases.push(c.creases[i].to_u64())
-        outlines.push(c.outlines[i].to_u64())
-        lines += c.creases[i].to_u64() + c.outlines[i].to_u64()
-    } }
-    // a line or two do not even fill a small spot, which at the edge of the picture has a quarter of its size
-    let whole = left >= WIDE && top >= WIDE && right + WIDE <= c.width && bottom + WIDE <= c.height
-    let spot = if whole { 2 * TIGHT + 1 } else { TIGHT + 1 }
-    if 8 * lines <= 7 * spot * spot * FINE * FINE { return }
-    let creases = Blocks.of(creases, width, height)
-    let outlines = Blocks.of(outlines, width, height)
-    let (full_creases, full_outlines) = (creases.filled(), outlines.filled())
-    for y in top..bottom { for x in left..right {
-        let i = y * c.width + x
-        if c.creases[i] == 0 && c.outlines[i] == 0 { continue }
-        let (borders, area) = outlines.near(x - x0, y - y0, WIDE)
-        let no_creases = c.creases[i] > 0
-            && (borders + creases.near(x - x0, y - y0, WIDE).0 > area / 2 || full_creases.near(x - x0, y - y0, TIGHT).0 > 0)
-        let no_outlines = c.outlines[i] > 0
-            && (borders > area / 2 || full_outlines.near(x - x0, y - y0, TIGHT).0 > 0) && !bare_beside(solid, glass, x, y)
-        if no_creases || no_outlines { found.push(Crowded { x: x.to_u32(), y: y.to_u32(), creases: no_creases, outlines: no_outlines }) }
-    } }
+/// Finds the middles of all crowds
+fn LineCounts.find_crowds(c: LineCounts, tiles: [bool], across: u64) -> Crowds {
+    let crowds = Crowds { tiles: Vec.filled(tiles.len(), false), all: [], outlines: [] }
+    for i in 0..tiles.len() {
+        if !tiles[i] { continue }
+        let (left, top) = (i % across * TILE, i / across * TILE)
+        let around = Window.around(left, top, c.width, c.height)
+        let lines: u64 = 0
+        for y in around.y..(around.y + around.height) { for i in (y * c.width + around.x)..(y * c.width + around.x + around.width) {
+            lines += c.creases[i].to_u64() + c.outlines[i].to_u64()
+        } }
+        if density(lines) == SPARSE { continue }
+        let (creases, outlines) = (around.blocks(c.creases, c.width), around.blocks(c.outlines, c.width))
+        for y in top..std.num.min(top + TILE, c.height) { for x in left..std.num.min(left + TILE, c.width) {
+            let borders = outlines.near(x - around.x, y - around.y)
+            let dense = density(borders + creases.near(x - around.x, y - around.y))
+            if dense == SPARSE { continue }
+            if crowds.all.len() == 0 {
+                crowds.all = Vec.filled(c.width * c.height, 0)
+                crowds.outlines = Vec.filled(c.width * c.height, 0)
+            }
+            crowds.tiles[i] = true
+            crowds.all[y * c.width + x] = dense
+            crowds.outlines[y * c.width + x] = density(borders)
+        } }
+    }
+    crowds.all = spread(crowds.all, c.width)
+    crowds.outlines = spread(crowds.outlines, c.width)
+    crowds
 }
 
 /// Whether nothing is drawn at some place on a pixel or on those that touch it
