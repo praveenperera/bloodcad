@@ -19,7 +19,7 @@ pub fn Direction.new(v: V3) -> Direction fails { ShapeError } {
     Direction { v: v3(v.x / most, v.y / most, v.z / most).unit() }
 }
 /// The direction as a vector of length one
-pub fn Direction.vector(d: Direction) -> V3 { d.v }
+@inline pub fn Direction.vector(d: Direction) -> V3 { d.v }
 /// The opposite direction
 pub fn Direction.reversed(d: Direction) -> Direction { Direction { v: v3(0.0, 0.0, 0.0).minus(d.v) } }
 

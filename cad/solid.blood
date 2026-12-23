@@ -133,11 +133,11 @@ pub fn Solid.corners(s: Solid) -> [u64] { s.corners }
 /// Number of triangles
 pub fn Solid.triangle_count(s: Solid) -> u64 { s.corners.len() / 3 }
 
-fn Solid.corner(s: Solid, h: u64) -> V3 { s.points[s.corners[h]] }
-fn Solid.triangle(s: Solid, t: u64) -> [V3; 3] { [s.corner(3 * t), s.corner(3 * t + 1), s.corner(3 * t + 2)] }
+@inline fn Solid.corner(s: Solid, h: u64) -> V3 { s.points[s.corners[h]] }
+@inline fn Solid.triangle(s: Solid, t: u64) -> [V3; 3] { [s.corner(3 * t), s.corner(3 * t + 1), s.corner(3 * t + 2)] }
 
 /// Twice the area as a vector along the outward normal of triangle `t`
-fn Solid.normal(s: Solid, t: u64) -> V3 {
+@inline fn Solid.normal(s: Solid, t: u64) -> V3 {
     let a = s.corner(3 * t)
     s.corner(3 * t + 1).minus(a).cross(s.corner(3 * t + 2).minus(a))
 }
