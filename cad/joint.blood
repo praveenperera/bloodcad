@@ -20,6 +20,8 @@ namespace cad
     Blocked { step: u64 }
     /// The joint does not move freely through its range
     Jams { value: f64 }
+    /// The halves are too close or share space once they are together. The gap is 0 if they touch or overlap
+    Tight { gap: f64 }
     /// The second half slips out along the hold with this number
     Slips { hold: u64 }
 }
@@ -89,6 +91,8 @@ pub struct Joint {
     /// How the second half gets to its place, one movement after the other
     pub way_in: Vec<JointTravel> = []
     priv forced: Option<JointForced> = .None
+    // the second half stays pressed into the first one, as an insert does
+    priv pressed: bool = false
     /// The share by which the material stretches on the way in, for a part that bends
     pub strain: Option<f64> = .None
     /// How the second half moves once it is in place
@@ -129,7 +133,14 @@ fn Joint.changed(j: Joint, first: bool, with: Solid, how: Operation) -> Joint fa
 
 /// The forced shape of a half after a change
 fn joint_bent(half: Solid, bent: Solid, with: Solid, how: Operation) -> Solid fails { ShapeError } {
-    if how != .Union { return combine(bent, with, how)? }
+    if how != .Union {
+        // the bent half may be where the real one leaves room, and a cut there removes nothing
+        let removed = intersect(with, half) catch {
+            ShapeError.Nothing => return bent.clone()
+            _ => ?
+        }
+        return combine(bent, removed, how)?
+    }
     // a part may cover some of the half that bends or melts away, and must not bring that back
     let added = cut(with, half) catch {
         ShapeError.Nothing => return bent.clone()
@@ -174,6 +185,13 @@ pub fn Joint.check(j: Joint) fails { ShapeError, MotionError, JointFault } {
         let m = j.motion(JointTravel { place: t.place, from: t.from, to: end, moves: t.moves.clone() })?
         let value = m.first_fault(j.clearance)?
         if value is .Some(value) { fail JointFault.Jams { value } }
+    } else if !j.pressed {
+        // the way in only shows forced halves in their bent shape
+        let gap = match fit(j.first, j.second.moved(j.place.map())?) {
+            .Apart { gap } => gap
+            _ => 0.0
+        }
+        if gap < j.clearance - 1e-6 { fail JointFault.Tight { gap } }
     }
     for i in 0..j.holds.len() {
         let h = j.holds[i]

@@ -55,7 +55,8 @@ fn case() -> cad.Joint fails { cad.ShapeError, cad.JointError, cad.MotionError, 
 proves that they go together, that they keep their clearance over the whole range, and
 that they stop in every direction of `holds`. Call it again after you join your own
 parts. It takes about a second in a release build and several in a debug build. Round
-halves turn by one facet only, but by the whole range once you add to them.
+halves turn by one facet only, but by the whole range once you add to them. That takes
+3 seconds for a ring of 20 mm and up to 30 for one of 200 mm, in a release build.
 
 A function refuses sizes that do not work, and the error names the size:
 
@@ -86,13 +87,17 @@ needs less.
 | `snap_ring` | The rim of the cap stretches around a stiff plug: bead / radius |
 | `ball_joint` | Each finger bends as a beam. Its curve counts as thickness, so real fingers need less |
 
-`forced` gives both halves in their most bent state, with your own parts, and `check` proves that they pass
-each other like that.
+`forced` gives both halves in their most bent state, with your own parts. `check` proves
+that they pass each other like that, and that they have their clearance once they spring
+back.
 
 ## Limits
 
 - Nothing holds a `snap_fit` along its width. Use two, or a guide
 - Nothing but friction keeps a `bolt_latch` closed or a `bayonet` locked
-- An insert melts into the wall of its hole, so both overlap in place
+- An insert melts into the wall of its hole, so both overlap in place. Your own part
+  around it must end level with the block, or `check` calls the insert blocked
+- Your own parts do not bend, and `check` does not look for one that stands where a beam,
+  a finger or a rim has to bend to. Leave room there
 - Strain is an estimate. Print one and try it before you make many
 - Lids with threads are not here yet

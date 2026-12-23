@@ -45,7 +45,7 @@ pub fn insert_pocket(spec: InsertSpec) -> Pocket fails { ShapeError, JointError 
         joint: Joint {
             first: cut(block, cutter)?, second: insert.clone(), place, clearance: 0.0,
             way_in: [joint_slide_in(place, Z_AXIS.reversed(), spec.length + 1.0)],
-            forced: .Some(JointForced { first: melted, second: insert }),
+            forced: .Some(JointForced { first: melted, second: insert }), pressed: true,
         },
         cutter,
     }

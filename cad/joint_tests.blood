@@ -8,6 +8,7 @@ fn joint_flaws(j: Joint, bridges: f64 = 0.0) -> str fails { ShapeError, MotionEr
         JointFault.Blocked { step } => "step $step is blocked. "
         JointFault.Jams { value } => "jams at $value. "
         JointFault.Slips { hold } => "slips along hold $hold. "
+        JointFault.Tight { gap } => "a gap of $gap in place. "
         MotionError.Unproven { first, second, value } => "nothing is proven for $first and $second from $value on. "
         _ => ?
     }
@@ -213,6 +214,7 @@ fn joint_verdict(j: Joint) -> str fails { ShapeError, MotionError } {
         JointFault.Blocked { step } => "blocked $step"
         JointFault.Jams { value } => if value > 60.0 && value < 95.0 { "jams near 90" } else { "jams at $value" }
         JointFault.Slips { hold } => "slips $hold"
+        JointFault.Tight { .. } => "tight"
         _ => ?
     }
 }
@@ -257,4 +259,21 @@ test "a part that covers the half it joins does not fill what melts or bends awa
     assert joint_verdict(whole)? == "ok" && near(whole.first().volume(), housing.volume(), 1e-6)
     // while a part that closes the hole is in the way of the insert
     assert joint_verdict(p.joint.join_first(box(30.0, 30.0, size.high.z, .Corner(v3(-15.0, -15.0, 0.0)))?)?)? == "blocked 0"
+}
+
+fn joint_hook() -> Joint fails { ShapeError, JointError } {
+    snap_fit(SnapFitSpec { length: 15.0, thickness: 1.6, width: 6.0, grip: 0.8, allowed_strain: 0.02 })?
+}
+test "a cut through empty space does not clear the way for a bent hook" {
+    let rib = joint_hook()?.join_second(box(5.0, 1.2, 6.0, .Corner(v3(13.0, -1.7, 0.0)))?)?
+    let cut = rib.cut_first(box(27.0, 4.95, 8.0, .Corner(v3(3.0, -5.0, -1.0)))?)?
+    assert near(cut.first().volume(), rib.first().volume(), 1e-9)
+    assert joint_verdict(rib)? == "blocked 0" && joint_verdict(cut)? == "blocked 0"
+}
+test "a hook without room to spring back is found" {
+    let j = joint_hook()?
+    // a block in the pocket behind the ledge
+    let full = j.join_second(box(4.0, 1.0, 6.0, .Corner(v3(14.8, 2.0, 0.0)))?)?
+    assert intersect(full.first(), full.second().moved(full.place.map())?)?.volume() > 3.0
+    assert joint_verdict(full)? == "tight"
 }
