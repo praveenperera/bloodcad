@@ -270,8 +270,10 @@ fn GripNet.tool(n: GripNet, k: TurnedShape, sag: f64, crest: f64, depth: f64, ch
     // the facets of the outer surface sag towards the part, and those of a hole towards the axis. The rings
     // of the lid can be turned by half a point against each other
     let over = sag + reach.widest * (1.0 - std.f64.cos(0.75 * turn)) + chord + DETAIL_REACH
-    // the ends lean by 45 degrees, so no step stays where the band begins
-    let rings: Vec<GripRing> = [GripRing { s: n.rows[0] - crest - over, turn: n.turns[0], back: 0 }]
+    // the ends lean by 45 degrees, so no step stays where the band begins. On a curve that closes both ends share what the
+    // band leaves free
+    let lean = if k.lap is .Some(lap) { (crest + over).min(0.4 * (lap - n.rows[last] + n.rows[0])) } else { crest + over }
+    let rings: Vec<GripRing> = [GripRing { s: n.rows[0] - lean, turn: n.turns[0], back: 0 }]
     let bends = reach.most > 1e-9 || reach.least < -1e-9
     for j in 1..n.rows.len() {
         // a straight line needs no rings between its ends
@@ -280,7 +282,7 @@ fn GripNet.tool(n: GripNet, k: TurnedShape, sag: f64, crest: f64, depth: f64, ch
         // rings can be turned against each other by whole points
         let shift = std.f64.round((n.turns[j] - before.turn) / turn)
         let back = (shift - std.f64.floor(shift / n.around.to_f64()) * n.around.to_f64()).to_u64() % n.around
-        rings.push(GripRing { s: if j < last { n.rows[j] } else { n.rows[j] + crest + over }, turn: n.turns[j], back })
+        rings.push(GripRing { s: if j < last { n.rows[j] } else { n.rows[j] + lean }, turn: n.turns[j], back })
     }
     let _ = k.stretch(rings[0].s, rings[rings.len() - 1].s, 0.0, over)?
     let lid = soup.points.len()

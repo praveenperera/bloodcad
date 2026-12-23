@@ -137,8 +137,9 @@ straight lines between the points of the part.
 
 `Path.on_skin` and `Loop.on_skin` lay a path on the surface as a wire, for a rib or a
 groove along it. A slanted line around a cylinder becomes a helix, also for many turns.
-`Skin.place` gives a single point, also at a height over the surface. A path that runs over the
-end of the surface goes on straight:
+`Skin.place` gives a single point, also at a height over the surface. A path on a
+cylinder, a cone or a ball stays on that surface past the end of the face, as if it went on. It does
+not follow a smooth neighbor as a drawing can:
 
 ```blood
 let rod = cad.cylinder(10.0, 30.0)?

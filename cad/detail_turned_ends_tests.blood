@@ -31,6 +31,9 @@ test "a drawing goes over the far side of a tube but not into itself" {
     assert refused
     let no_band = try { ring.gripped(on, .{ pitch: 2.0, depth: 0.2, length: 6.5 })?; false } catch { DetailError.BadBand => true, _ => ? }
     assert no_band
+    // a band that leaves 0.13 mm free, less than its ends would take up
+    let round = ring.gripped(on, .{ pattern: .Straight, pitch: 2.0, depth: 0.2, length: 6.15, low: .RunOut(0.5), high: .RunOut(0.5) })?
+    assert sound(round.solid) && !round.solid.is_tangled() && round.solid.volume() < ring.volume()
 }
 
 test "a wire on a sharp ellipse stays on it" {
@@ -87,6 +90,10 @@ test "a drawing and a grip go from a cylinder on to its smooth neighbor" {
     let from_below = bottle.skin_at(on.place(v2(0.0, -3.0)), Z_AXIS)?
     let same = bottle.raised([detail_block(2.0, 8.0)?.moved(Affine2.shift(0.0, 3.0))?], from_below, 0.5)?
     assert near(same.volume(), raised.volume(), 0.05)
+    // a wire stays on the cylinder
+    let path = Path.start(v2(0.0, 0.0))?
+    path.line_to(v2(0.0, -5.0))?
+    assert path.on_skin(on)?.at(1.0)?.minus(v3(12.0, 0.0, 7.0)).len() < 1e-6
     let grip = bottle.gripped(on, .{ pattern: .Straight, length: 8.0, depth: 0.6 })?
     assert sound(grip.solid) && grip.narrowest_pitch < grip.pitch && near(grip.widest_pitch, grip.pitch, 1e-6)
     // within the neck nothing changes
