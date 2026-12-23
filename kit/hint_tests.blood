@@ -14,6 +14,7 @@ test "a check that did not pass names the command of the guide, once for each ki
         hint(["FAIL overlap"])
         assert !std.sys.Stdio.CaptureControl.stderr_text()?.contains("what to do")
 
+        std.sys.Fs.create_dir_mode("scripts", 0o755)?
         std.sys.Fs.write("scripts/guide.sh", [])?
         hint(["FAIL overlap", "WARN overhang", "FAIL overlap", "FeatureError.TooLarge"])
         assert std.sys.Stdio.CaptureControl.stderr_text()?.contains("what to do: scripts/guide.sh 'FAIL overlap' 'WARN overhang' FeatureError.TooLarge\n")

@@ -103,8 +103,7 @@ fn gear_pair() -> (cad.Solid, cad.Solid) fails { cad.GearError, cad.ShapeError }
   wider than a straight spur gear with the same tooth count
 - If a drawing gives transverse values (in the plane perpendicular to the axis), set `plane` to `cad.ToothPlane.Transverse`. The
   pitch diameter is then module times teeth regardless of helix angle, and teeth are taller. Both
-  gears (or a gear and its rack) must use the same `plane`. Trains support it too; worms only accept
-  normal dimensions
+  gears (or a gear and its rack) must use the same `plane`. Trains and worms take it too
 - Every gear rests on z = 0. There, an external gear has a tooth centered on +x, and an internal
   ring has a tooth space on +x
 - Bores and ring exteriors stay round and vertical regardless of helix angle, and act as

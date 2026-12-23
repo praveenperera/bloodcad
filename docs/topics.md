@@ -1,7 +1,7 @@
 # What to open for a task
 
 `scripts/guide.sh` prints any of these pages or sections by its name, such as `scripts/guide.sh models.md#fits`. In a folder of your own it is
-`./bloodcad.sh guide`.
+`./bloodcad.sh guide`, and the folders below are inside of `bloodcad/`.
 
 | Task | Open |
 | --- | --- |

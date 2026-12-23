@@ -54,7 +54,7 @@ passes ./bloodcad.sh guide cad.fillet 'FAIL overlap'
 tells "cad.fillet(s: Solid, edges: ChosenEdges"
 tells "Two parts interfere"
 tells "./bloodcad.sh guide features.md#edges"
-stops "nothing about" ./bloodcad.sh guide qqqq
+stops "Nothing about" ./bloodcad.sh guide qqqq
 for verb in new check test ready; do stops "sage: " ./bloodcad.sh $verb; done
 # a start that stops halfway, here for want of a network, can run again
 mkdir "$work/offline"

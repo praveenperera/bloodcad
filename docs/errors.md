@@ -8,7 +8,7 @@ of this repository. Errors of the compiler are in [blood.md](blood.md).
 
 | Message | What to do |
 | --- | --- |
-| `a step gave no shape: cad.ShapeError.X. It works with bit at its default` | That dimension takes part in it. Limit its range, or make the shape follow it. It is a hint: the wrong number may also be another one of the same step, such as a tolerance or a radius that you wrote in the code. If it is not clear which step it is, put `kit.step("name", try cad.fillet(...))?` around the likely ones: [models.md](models.md#steps-that-fail) |
+| `a step gave no shape: cad.ShapeError.X. It works with bit at its default` | That dimension takes part in it. Limit its range, or make the shape follow it. It is a hint: the wrong number may also be another one of the same step, such as a tolerance or a radius that you wrote in the code. If it is not clear which step it is, put `kit.step("name", try cad.fillet(...))?` around the likely ones: [models.md](models.md#steps-that-fail). A call with two kinds of errors needs [`catch`](models.md#steps-that-fail) instead |
 | `All dimensions have their defaults, so the model is wrong`, `It fails with all dimensions at their defaults too` | The step fails for every size, and the message cannot pinpoint which step. Name the steps with `kit.step`, or remove features until it passes |
 | `Degenerate` | A size is zero or negative, often a difference such as `width - 2.0 * wall` |
 | `SelfCrossing`, `BadInset` | An outline crosses itself, or a radius or inset is larger than the shape allows |
@@ -93,6 +93,7 @@ of this repository. Errors of the compiler are in [blood.md](blood.md).
 | `the model needs this file, and it does not exist` | `folder` in `impl kit.Model` is relative to where the program runs, which is the folder of your designs. So it is `"bitstand"` there |
 | `propagate it with expr? (adding fails { cad.X } to the signature)` | Add `cad.X` after `fails` in both your function and `build` |
 | `this call needs kit.Builder` | Name your layer beside `std.tasks.PoolTasks`: `provide { std.tasks.PoolTasks, Build }` |
+| `package models/NAME/package.blood: 'models/NAME/' matched no files` | A folder with a `package.blood` but no other `.blood` file stops every build in the workspace, also of other models. Write its `main.blood`, or delete the folder |
 | `source was superseded by a newer owner` | Two Blood commands used one cache at the same time, and the older one gave up. Nothing is wrong with your program: run it again. The commands of `bloodcad.sh` wait for each other instead. When you call `blood` yourself, run one at a time, or give each a cache of its own with `--db FOLDER` |
 | `its files have or had ..., and this version lists ...` | You renamed, removed or moved a part. An OrcaSlicer project that loads these files again would mix them up. If no project uses them yet, add `--fresh`. Otherwise keep the names and the order, and put new parts last |
 | `... changed while this ran` | Somebody saved the design, `printer.json` or the file of sizes during `ready`, so the tests and the files may come from different versions. Run it again |

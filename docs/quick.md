@@ -1,7 +1,7 @@
 # One page for most parts
 
-A model is a program in Blood, a young language that is **not Rust**. Change the one below. For what
-is not here, `scripts/guide.sh WORDS` prints the answer: a task, a call, an [error](#everything-else).
+A model is a program in Blood, a language that is **not Rust**. Change the one below. For the
+rest, `scripts/guide.sh WORDS` prints the answer: a task, a call, an [error](#everything-else).
 
 ## From nothing to a file
 
@@ -11,16 +11,16 @@ In your own folder, [two commands](start.md#start) do all this. In a clone, afte
 . scripts/env.sh                # in every new shell
 mkdir -p build models/mypart
 sed 's/sensorbox/mypart/g' models/sensorbox/package.blood > models/mypart/package.blood
-# write models/mypart/main.blood, a program like the one below
+# write models/mypart/main.blood, like the one below
 blood build mypart.main --dev -o build/mypart
-build/mypart check              # sizes, volume, thinnest wall and faults
+build/mypart check              # sizes, volume, thinnest wall, faults
 build/mypart check width=90     # another size
 build/mypart export width=90 --out out/mypart   # the values you checked
 ```
 
-`export` writes `mypart.3mf` for OrcaSlicer, `parts/*.stl`, and `pictures/overview.png`, the one to look at. A
-`FAIL` writes no file. An overhang `WARN` is a question: ledges up to 1 mm, bridges up to 20 mm and level holes up to 8 mm
-print fine. Run one `blood` command at a time.
+`export` writes `mypart.3mf` for OrcaSlicer, `parts/*.stl` the way they print, `assembled/*.stl` where you
+modeled them, and `pictures/overview.png`, the one to look at. A `FAIL` writes no file. An overhang `WARN` is a
+question: ledges to 1 mm, bridges to 20 mm and level holes to 8 mm print fine. Run one `blood` command at a time.
 
 ## A whole model
 
@@ -140,7 +140,7 @@ end: `blood test models/mypart`.
 ## Calls
 
 A parameter without a type is an `f64`, a call without an arrow gives a `Solid`, `..` leaves something
-out, and so does every `tolerance`. A small first word is a value, as in `drawing.cut(other)?`.
+out, and so does every `tolerance`. Arguments go by place, not by name. A small first word is a value, as in `drawing.cut(other)?`.
 
 ```calls
 fails cad.ShapeError
@@ -217,8 +217,8 @@ that prints as separate pieces. Dimensions can also be `d.angle`, `d.switch`, `d
 
 ```sh
 scripts/guide.sh snap fit             # a task
-scripts/guide.sh cad.threaded_rod     # a call or a type with all options. It takes several
+scripts/guide.sh cad.threaded_rod     # calls or types
 scripts/guide.sh 'FAIL overlap'       # an error
 ```
 
-Alone it lists tasks. In your folder: `./bloodcad.sh guide`.
+In your folder: `./bloodcad.sh guide`.

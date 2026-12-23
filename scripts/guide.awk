@@ -1,8 +1,8 @@
 # guide.awk: finds the answer that scripts/guide.sh prints. It reads all pages and sources, a few hundredths of a second, so
 # there is no index that could be out of date
-# the pages are the only source of every text. No answer is longer than MOST bytes
+# the pages are the only source of every text. No answer is longer than MOST bytes, and all answers of a command have ALL at most
 BEGIN {
-  MOST = 6000; name = ENVIRON["GUIDE_NAME"]
+  MOST = 6000; ALL = 12000; name = ENVIRON["GUIDE_NAME"]
   # words that say nothing about a topic
   n = split("a an the of to in on at for with and or how do does i is it my what which when where from by as be can make get use using not no that this", w, " ")
   for (i = 1; i <= n; i++) stop[w[i]] = 1
@@ -29,14 +29,16 @@ END {
   if (ENVIRON["GUIDE_TEST"] != "") { sizes(asked); exit }
   count = topics(asked)
   if (count == 0) { printf "%s", start(); exit }
-  answers = ""; bad = 0
+  answers = left = ""; bad = 0
   for (t = 1; t <= count; t++) {
     one = answer(topic[t])
     if (one == "") { one = nothing(topic[t]); bad = 1 }
-    if (length(answers) + length(one) + 100 > MOST && answers != "") one = "Too long to go with the rest: " command(topic[t]) "\n"
-    if (length(answers) + length(one) > MOST) one = shortened(one, MOST - length(answers))
-    answers = answers (t > 1 ? "\n" : "") one
+    if (length(one) > MOST) one = shortened(one, MOST)
+    # a short answer behind a long one still goes along
+    if (length(answers) + length(one) + length(left) + length(topic[t]) + 80 > ALL) { left = left " " quoted(topic[t]); continue }
+    answers = answers (answers != "" ? "\n" : "") one
   }
+  if (left != "") answers = answers "\nThere was no room for these, so ask again: " name left "\n"
   printf "%s", answers
   exit bad
 }
@@ -159,9 +161,10 @@ function topics(asked,   list, n, i, loose, at) {
   }
   return at
 }
-function command(what) {
+function command(what) { return name " " quoted(what) }
+function quoted(what) {
   gsub(/'/, "", what)
-  return name " " (what ~ /^[A-Za-z0-9_.#-]+$/ ? what : "'" what "'")
+  return what ~ /^[A-Za-z0-9_.#-]+$/ ? what : "'" what "'"
 }
 
 function answer(q,   out) {

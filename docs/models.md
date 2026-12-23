@@ -245,6 +245,9 @@ fn soft(width: f64, round: f64) -> cad.Solid fails { kit.Error, cad.ShapeError, 
 
 The message then begins with `the round corners: it gave no shape: cad.FeatureError.TooLarge`.
 
+`try` takes a call with one kind of error. `Solid.engraved`, for one, has two, `DetailError` and `ShapeError`, and is refused with
+`` `try` wraps exactly one failure ``. For such a call, catch the likely error by its name, as follows.
+
 When words of your own help more, catch that error, name the step with `kit.no_shape`, and let all other errors
 propagate with `_ => ?`. This layer from `models/nameplate/main.blood` does that:
 

@@ -7,6 +7,8 @@ import { promisify } from "node:util";
 
 /** The same limit as MOST in scripts/guide.awk */
 const MOST = 6_000;
+/** The same limit as ALL there, for the answers of one command */
+const ALL = 12_000;
 /** What an agent reads before it writes its first model. More text here costs every part, so it has to push something else out */
 const ENTRY = { "AGENTS.md": 600, "docs/agents.md": 3_000, "docs/quick.md": 12_000 };
 /** ladder.md describes parts to make, and is no guide */
@@ -128,10 +130,13 @@ if (import.meta.main) {
   for (const words of written.filter(words => !words.includes("WORDS"))) {
     const { status, text } = await run(awks[0]!, words);
     if (status !== 0 || text === "") problems.push(`scripts/guide.sh ${words.join(" ")} finds nothing`);
-    if (text.length > MOST) problems.push(`${text.length} bytes for ${words.join(" ")}`);
+    if (text.length > ALL) problems.push(`${text.length} bytes for ${words.join(" ")}`);
   }
   const all = await run(awks[0]!, []);
   if (all.status !== 0 || all.text.length > MOST || !all.text.includes("models.md#fits")) problems.push("without words, the command does not list all tasks within its limit");
+  // what does not fit is named in one command, and the short answers behind it still come
+  const many = await run(awks[0]!, ["models.md#fits", "models.md#parts", "models.md#test", "models.md#dimensions", "FeatureError.TooLarge"]);
+  if (many.text.length > ALL || !many.text.includes("(models.md#fits)") || !/^There was no room for these, so ask again: .* models\.md#dimensions\b/m.test(many.text)) problems.push(`several long answers at once give: ${many.text.slice(-300)}`);
   const none = await run(awks[0]!, ["cad.filet"]);
   if (none.status !== 1 || !none.text.startsWith("Nothing about") || !none.text.includes("cad.fillet")) problems.push(`a name with a mistake does not lead to the right one: ${none.text}`);
 
