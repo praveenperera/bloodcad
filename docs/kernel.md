@@ -57,6 +57,11 @@ Run `check FILE.stl` on every part before printing it.
 - **A result that touches itself** along an edge or at a point is a valid solid
   here, but `to_stl` refuses it, because the file cannot express it. That
   happened for 1,832 results above, mostly for `curved`
+- **Holes that nearly touch** are compared as facets. Curves that cross by less
+  than the chord can pass in a `Profile`. A sweep with a finer tolerance then
+  fails with `SelfCrossing`
+- **Flat ellipses** turn faster than the tolerance says at their two tips. The
+  chord holds everywhere
 - **`loft`** needs the same number of edges in every section and refuses
   sections in the wrong order. A strongly twisted loft can still cross itself
   without an error
@@ -67,7 +72,8 @@ Run `check FILE.stl` on every part before printing it.
 - **`Sketch`** solves up to a few dozen points numerically, starting from a guess
 - **`Mesh.to_solid`** does not search for triangles that pass through each other
 - **`check`** does not report overlaps along shared planes in a single file.
-  `check parts` does, for named parts
+  `check parts` does, for named parts, by looking 0.0002 mm below seven spots of
+  every triangle. A thinner overlap, or one that misses all spots, stays unseen
 - **Large meshes are slow to make.** A cylinder with 40,000 triangles takes about
   2 seconds in a release build
 

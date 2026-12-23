@@ -33,7 +33,7 @@ pub fn Dimensions.new(inside_length: f64, rim_width: f64, clearance: f64) -> Dim
     Dimensions { inside_length, rim_width, clearance }
 }
 
-/// The printed 170 mm design
+/// The 170 mm design
 pub fn Dimensions.standard() -> Dimensions {
     Dimensions { inside_length: 250.8, rim_width: 170.0, clearance: 0.25 }
 }

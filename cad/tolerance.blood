@@ -21,7 +21,11 @@ const MOST_TRIANGLES: u64 = 4_000_000
 /// How closely flat facets follow a curve
 @derive(Copy) pub struct Tolerance { priv chord: f64, priv step: f64 }
 
-/// `chord` is the largest gap between curve and facet in mm, `degrees` the largest turn per facet
+/// `chord` is the largest gap between curve and facet in mm, `degrees` the largest turn per facet of a
+/// circle
+///
+/// An ellipse gets as many facets as a circle of its longer radius. It keeps the chord, and turns
+/// faster at its two tips
 pub fn Tolerance.new(chord: f64, degrees: f64) -> Tolerance fails { ShapeError } {
     if !(chord >= SPECK && chord <= 10.0 && degrees >= 0.1 && degrees <= 90.0) { fail .BadTolerance }
     Tolerance { chord, step: degrees * std.f64.PI / 180.0 }
@@ -32,6 +36,10 @@ pub fn Tolerance.standard() -> Tolerance { Tolerance { chord: 0.01, step: 8.0 * 
 
 /// The tolerance to use before a stretch, so that it holds afterwards
 fn Tolerance.shrunk(t: Tolerance, stretch: f64) -> Tolerance { Tolerance { chord: t.chord / stretch, step: t.step } }
+
+/// The longest radius of the ellipse that two vectors span, from their products with themselves and
+/// with each other
+fn longest_reach(uu: f64, vv: f64, uv: f64) -> f64 { ((uu + vv + std.f64.hypot(uu - vv, 2.0 * uv)) / 2.0).sqrt() }
 
 /// Facets for a circular sweep in radians
 ///

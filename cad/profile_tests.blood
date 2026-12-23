@@ -25,3 +25,12 @@ test "bad profiles are refused" {
     assert (try p.arc_through(v2(1.0, 0.0), v2(2.0, 0.0))).err() == .Some(ShapeError.StraightArc)
     assert (try p.line_to(v2(0.0, 0.0))).err() == .Some(ShapeError.Degenerate)
 }
+
+test "holes that cross by less than a facet can show are refused by a finer sweep" {
+    let (s, c) = sin_cos_degrees(3.75)
+    let hole = Loop.circle(1.0)?
+    let holes = [hole.clone(), hole.moved(Affine2.shift(1.9994 * c, 1.9994 * s))?]
+    let p = Profile.with_holes(Loop.rectangle(10.0, 10.0)?, holes)?
+    assert extrude(p, 1.0)?.euler() == -2
+    assert (try extrude(p, 1.0, Tolerance.new(0.00002, 1.0)?)).err() == .Some(ShapeError.SelfCrossing)
+}

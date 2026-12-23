@@ -53,7 +53,8 @@ fn Curve.facets(c: Curve, tolerance: Tolerance) -> u64 {
     match c {
         .Line { .. } => 1
         .Arc { u, v, sweep, .. } => {
-            tolerance.facets(u.len().max(v.len()), sweep.abs())
+            // `u` and `v` need not be the axes of the ellipse, so either may be shorter than its radius
+            tolerance.facets(longest_reach(u.dot(u), v.dot(v), u.dot(v)), sweep.abs())
         }
     }
 }

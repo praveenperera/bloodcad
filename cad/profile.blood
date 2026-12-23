@@ -1,6 +1,10 @@
 namespace cad
 
-/// An outline with holes, free of crossings. The outline runs counterclockwise and holes clockwise
+/// An outline with holes. The outline runs counterclockwise and holes clockwise
+///
+/// The loops do not cross or touch when curves are cut into facets by the standard tolerance. Curves
+/// that come closer than its 0.01 mm chord can still cross. A sweep looks again with its own
+/// tolerance, and fails with `SelfCrossing` instead of building a damaged solid
 pub struct Profile { priv loops: Vec<Loop> }
 
 /// The area inside an outline

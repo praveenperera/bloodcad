@@ -46,13 +46,7 @@ fn Solid.shell_points(s: Solid) -> Vec<V3> {
 /// How often the solid surrounds a point off its surface, from the solid angle of every triangle
 fn Solid.winding_at(s: Solid, p: V3) -> f64 {
     let sum: f64 = 0.0
-    for t in 0..s.triangle_count() {
-        let a = s.corner(3 * t).minus(p)
-        let b = s.corner(3 * t + 1).minus(p)
-        let c = s.corner(3 * t + 2).minus(p)
-        let bottom = a.len() * b.len() * c.len() + a.dot(b) * c.len() + b.dot(c) * a.len() + c.dot(a) * b.len()
-        sum += 2.0 * std.f64.atan2(a.dot(b.cross(c)), bottom)
-    }
+    for t in 0..s.triangle_count() { sum += solid_angle(s.triangle(t), p) }
     sum / (4.0 * std.f64.PI)
 }
 

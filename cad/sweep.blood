@@ -10,10 +10,7 @@ pub fn Section.at_height(move profile: Profile, z: f64) -> Section {
 
 /// The largest factor by which the placement stretches a length in the sketch plane
 fn Section.stretch(s: Section) -> f64 {
-    let xx = s.place.x.dot(s.place.x)
-    let yy = s.place.y.dot(s.place.y)
-    let xy = s.place.x.dot(s.place.y)
-    ((xx + yy + std.f64.hypot(xx - yy, 2.0 * xy)) / 2.0).sqrt()
+    longest_reach(s.place.x.dot(s.place.x), s.place.y.dot(s.place.y), s.place.x.dot(s.place.y))
 }
 
 /// Points and triangles under construction

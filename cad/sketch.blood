@@ -1,7 +1,10 @@
 namespace cad
 
-/// A point of a `Sketch`. Only valid in the sketch that made it
-@derive(Copy, Eq) pub struct Pin { priv index: u64 }
+/// A point of a `Sketch`
+///
+/// It works in the sketch that made it and in one that began with the same guesses, where it means
+/// the same point. Every other sketch refuses it
+@derive(Copy, Eq) pub struct Pin { priv index: u64, priv mark: u64 }
 
 /// A condition between points of a sketch. Lengths in mm, angles in degrees
 @derive(Copy) pub enum Rule {
@@ -27,38 +30,48 @@ namespace cad
 }
 
 /// Points at a starting guess with rules for their final place
-pub struct Sketch { priv pins: Vec<V2>, priv rules: Vec<Rule> }
+///
+/// `marks` holds a digest of the guesses up to and including each point
+pub struct Sketch { priv pins: Vec<V2>, priv marks: Vec<u64>, priv rules: Vec<Rule> }
 
 /// Positions that meet every rule. `freedom` counts the directions the rules leave open
-pub struct Solved { priv pins: Vec<V2>, pub freedom: u64 }
+pub struct Solved { priv pins: Vec<V2>, priv marks: Vec<u64>, pub freedom: u64 }
 
 /// Largest error of a rule in a solved sketch, in mm or radians
 const MET: f64 = 1e-9
 
 /// An empty sketch
-pub fn Sketch.new() -> Sketch { Sketch { pins: [], rules: [] } }
+pub fn Sketch.new() -> Sketch { Sketch { pins: [], marks: [], rules: [] } }
 
 /// Adds a point near its expected place
 pub fn Sketch.pin(mut s: Sketch, x: f64, y: f64) -> Pin {
+    let index = s.pins.len()
+    let mark = stir(stir(if index == 0 { DIGEST } else { s.marks[index - 1] }, x.to_bits()), y.to_bits())
     s.pins.push(v2(x, y))
-    Pin { index: s.pins.len() - 1 }
+    s.marks.push(mark)
+    Pin { index, mark }
 }
 
 /// Adds a condition
 pub fn Sketch.require(mut s: Sketch, rule: Rule) { s.rules.push(rule) }
 
 /// Where a point ended up
-pub fn Solved.place(s: Solved, pin: Pin) -> V2 { s.pins[pin.index] }
+pub fn Solved.place(s: Solved, pin: Pin) -> V2 fails { SketchError } {
+    if !pin.belongs(s.marks) { fail .UnknownPin }
+    s.pins[pin.index]
+}
 
-fn Rule.pins(r: Rule) -> Vec<u64> {
+fn Pin.belongs(p: Pin, marks: [u64]) -> bool { p.index < marks.len() && marks[p.index] == p.mark }
+
+fn Rule.pins(r: Rule) -> Vec<Pin> {
     match r {
-        .At { pin, .. } => [pin.index]
-        .Horizontal { a, b } => [a.index, b.index]
-        .Vertical { a, b } => [a.index, b.index]
-        .Distance { a, b, .. } => [a.index, b.index]
-        .OnLine { pin, a, b } => [pin.index, a.index, b.index]
-        .EqualLength { a, b, c, d } => [a.index, b.index, c.index, d.index]
-        .Angle { a, b, c, d, .. } => [a.index, b.index, c.index, d.index]
+        .At { pin, .. } => [pin]
+        .Horizontal { a, b } => [a, b]
+        .Vertical { a, b } => [a, b]
+        .Distance { a, b, .. } => [a, b]
+        .OnLine { pin, a, b } => [pin, a, b]
+        .EqualLength { a, b, c, d } => [a, b, c, d]
+        .Angle { a, b, c, d, .. } => [a, b, c, d]
     }
 }
 
@@ -102,7 +115,8 @@ fn Sketch.slopes(s: Sketch, at: [V2]) -> Vec<Vec<f64>> {
     for r in s.rules {
         let first = rows.len()
         for _ in r.errors(at) { rows.push(Vec.filled(2 * at.len(), 0.0)) }
-        for p in r.pins() {
+        for pin in r.pins() {
+            let p = pin.index
             for axis in 0..2 {
                 let d = if axis == 0 { v2(step, 0.0) } else { v2(0.0, step) }
                 moved[p] = at[p].plus(d)
@@ -124,7 +138,7 @@ fn Sketch.slopes(s: Sketch, at: [V2]) -> Vec<Vec<f64>> {
 /// up to a few dozen points, as each step solves a dense system
 pub fn Sketch.solve(s: Sketch) -> Solved fails { SketchError } {
     for p in s.pins { if !p.in_reach() { fail .OutOfReach } }
-    for r in s.rules { for i in r.pins() { if i >= s.pins.len() { fail .UnknownPin } } }
+    for r in s.rules { for p in r.pins() { if !p.belongs(s.marks) { fail .UnknownPin } } }
     let at = s.pins.clone()
     let errors = s.errors(at)
     if !std.f64.is_finite(square_sum(errors)) { fail .OutOfReach }
@@ -158,7 +172,7 @@ pub fn Sketch.solve(s: Sketch) -> Solved fails { SketchError } {
     }
     for e in errors { if !(e.abs() <= MET) { fail .Conflict } }
     let freedom = 2 * at.len() - matrix_rank(s.slopes(at))
-    Solved { pins: at, freedom }
+    Solved { pins: at, marks: s.marks.clone(), freedom }
 }
 
 /// Solves a positive definite system. The last column holds the right side

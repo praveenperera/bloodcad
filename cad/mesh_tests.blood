@@ -42,3 +42,28 @@ test "loose triangles join at equal places and give the same solid" {
     assert (try Mesh.to_solid(move open)).err() == .Some(ShapeError.Open)
     assert b.to_mesh().corners().len() == 36
 }
+
+/// Two surfaces in one mesh, the second turned inside out if asked
+fn refusal_of_two(a: Solid, b: Solid, inward: bool) -> Option<ShapeError> {
+    let points = a.points().to_vec()
+    for p in b.points() { points.push(p) }
+    let other = b.corners().to_vec()
+    if inward { flip_corners(mut other) }
+    let corners = a.corners().to_vec()
+    for c in other { corners.push(a.points().len() + c) }
+    refusal(points, corners)
+}
+
+test "every surface has to face the right way, not only the largest" {
+    let a = cube(4.0, 0.0, 0.0, 0.0)?
+    let inside = cube(1.0, 0.0, 0.0, 0.0)?
+    let apart = cube(1.0, 10.0, 0.0, 0.0)?
+    // stands on a face of the large cube, so some spots touch both
+    let beside = cube(1.0, 2.5, 0.0, 0.0)?
+    assert refusal_of_two(a, apart, false) is .None
+    assert refusal_of_two(a, apart, true) == .Some(ShapeError.InsideOut)
+    assert refusal_of_two(a, inside, true) is .None
+    assert refusal_of_two(a, inside, false) == .Some(ShapeError.InsideOut)
+    assert refusal_of_two(a, beside, false) is .None
+    assert refusal_of_two(a, a, false) == .Some(ShapeError.InsideOut)
+}
