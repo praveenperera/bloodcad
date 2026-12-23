@@ -47,7 +47,7 @@ fn Extent.rounding(e: Extent) -> f64 {
 /// A direction to look from, without perspective
 ///
 /// `right`, `up` and `toward` are unit vectors at right angles. `toward` points to the viewer
-@derive(Copy) struct Camera { right: Point, up: Point, toward: Point }
+struct Camera { right: Point, up: Point, toward: Point }
 
 /// Looks from the direction `toward`, with z up. Straight views from above or below have y or -y up
 fn Camera.from(toward: Point) -> Camera {
@@ -64,3 +64,7 @@ fn Camera.from(toward: Point) -> Camera {
 fn Camera.see(c: Camera, p: Point) -> Point { at(p.dot(c.right), p.dot(c.up), p.dot(c.toward)) }
 
 fn radians(degrees: f64) -> f64 { degrees * std.f64.PI / 180.0 }
+
+fn Extent.holds(e: Extent, f: Extent) -> bool {
+    e.low.x < f.low.x && e.low.y < f.low.y && e.low.z < f.low.z && e.high.x > f.high.x && e.high.y > f.high.y && e.high.z > f.high.z
+}

@@ -247,3 +247,58 @@ fn to_segment2(p: Point, a: Point, b: Point) -> f64 {
     let e = p.minus(a.plus(d.times(t)))
     e.dot(e)
 }
+
+/// A hollow space inside a mesh without a way out
+@derive(Copy) pub struct Cavity { pub volume: f64, pub extent: Extent }
+
+/// The sealed hollow spaces, the largest first
+///
+/// They cannot be seen from outside, and nothing that is in them can be taken out
+pub fn Mesh.cavities(m: Mesh) -> Vec<Cavity> {
+    // triangles that hang together over edges get the same root
+    let root: Vec<u64> = [t for t in 0..m.triangle_count()]
+    let last: Map<u64, u64> = Map.new()
+    for e in m.edges {
+        match e.bend {
+            .Smooth { left, right } | .Sharp { left, right } => join(mut root, left, right)
+            .Crowded | .Open => ()
+        }
+    }
+    let shells: Vec<(f64, Extent)> = []
+    let o = m.corner(0, 0)
+    for t in 0..m.triangle_count() {
+        let r = find(mut root, t)
+        let k = last.lookup(r) ?? shells.len()
+        let (a, b, c) = (m.corner(t, 0), m.corner(t, 1), m.corner(t, 2))
+        if k == shells.len() {
+            last.insert(r, k)
+            shells.push((0.0, Extent { low: a, high: a }))
+        }
+        shells[k] = (shells[k].0 + a.minus(o).dot(b.minus(o).cross(c.minus(o))) / 6.0, shells[k].1.with(Extent.of([a, b, c])))
+    }
+    let list: Vec<Cavity> = []
+    for s in shells {
+        if s.0 >= 0.0 { continue }
+        // a body that faces inward is no cavity, since nothing is around it
+        let around = false
+        for body in shells { if body.0 > 0.0 && body.1.holds(s.1) { around = true } }
+        if around { list.push(Cavity { volume: -s.0, extent: s.1 }) }
+    }
+    list.sort_by({ (a: Cavity, b: Cavity) -> Ordering => b.volume.cmp(a.volume) })
+    list
+}
+
+/// The root of a triangle's group. Shortens the way there for the next time
+fn find(mut root: Vec<u64>, t: u64) -> u64 {
+    let at_root = t
+    while root[at_root] != at_root {
+        root[at_root] = root[root[at_root]]
+        at_root = root[at_root]
+    }
+    at_root
+}
+
+fn join(mut root: Vec<u64>, a: u64, b: u64) {
+    let (p, q) = (find(mut root, a), find(mut root, b))
+    if p < q { root[q] = p } else { root[p] = q }
+}

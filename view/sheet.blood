@@ -14,6 +14,8 @@ namespace view
     CutMisses
     /// A marked point farther than a kilometer away, or not a number
     BadPoint
+    /// A zoom that is wider than a kilometer, or narrower than a thousandth of the parts
+    BadZoom
     /// Over a billion triangles
     TooManyTriangles
 }
@@ -33,11 +35,11 @@ fn Bed.corners(b: Bed) -> [Point; 4] {
 }
 
 /// Several views of the same parts, with names, sizes, rulers and marks
-pub struct Sheet { priv title: str, priv parts: Vec<Part>, priv views: Option<Vec<View>>, priv width: u64, priv spots: Vec<Point>, priv bed: Option<Bed> }
+pub struct Sheet { priv title: str, priv parts: Vec<Part>, priv views: Option<Vec<View>>, priv width: u64, priv spots: Vec<Point>, priv bed: Option<Bed>, priv zoom: Option<Zoom> }
 
-/// A sheet with six views: top, two corners, front, right and a cut through the middle
+/// A sheet with six views: top, two corners, front, right and `usual_cut`
 pub fn Sheet.new(title: str, move parts: Vec<Part>) -> Sheet {
-    Sheet { title: title.clone(), parts, views: .None, width: 1500, spots: [], bed: .None }
+    Sheet { title: title.clone(), parts, views: .None, width: 1500, spots: [], bed: .None, zoom: .None }
 }
 /// Shows these views instead, in this order
 pub fn Sheet.with_views(move s: Sheet, move views: Vec<View>) -> Sheet { Sheet { views: .Some(views), ..s } }
@@ -50,6 +52,12 @@ pub fn Sheet.with_point(move s: Sheet, p: Point) -> Sheet {
 }
 /// Draws the outline of a print bed below the parts
 pub fn Sheet.on_bed(move s: Sheet, bed: Bed) -> Sheet { Sheet { bed: .Some(bed), ..s } }
+
+/// Shows only what is around a place, `size` millimeters across, in every view
+pub fn Sheet.zoomed(move s: Sheet, place: Point, size: f64) -> Sheet { Sheet { zoom: .Some(Zoom { place, size }), ..s } }
+
+/// A part of the scene to look at closely
+@derive(Copy) struct Zoom { place: Point, size: f64 }
 
 /// A finished sheet with what was found while drawing it
 pub struct Drawing {
@@ -66,10 +74,10 @@ pub fn Sheet.draw(s: Sheet) -> Drawing fails { SheetError } {
     if s.parts.len() == 0 { fail .NoParts }
     for p in s.spots { if !(p.x.abs() <= FAR && p.y.abs() <= FAR && p.z.abs() <= FAR) { fail .BadPoint } }
     if s.width < NARROWEST || s.width > WIDEST { fail .BadWidth }
-    let scene = Scene.of(s.parts, s.bed, s.spots)?
+    let scene = Scene.of(s.parts, s.bed, s.spots, s.zoom)?
     let views: Vec<View> = match s.views {
         .Some(v) => v.clone()
-        .None => [.Top, .Corner, .Under, .Front, .Right, .Cut(Cut.y(scene.solid_extent.middle().y))]
+        .None => [.Top, .Corner, .Under, .Front, .Right, .Cut(usual_cut(s.parts))]
     }
     if views.len() == 0 { fail .NoViews }
     if views.len() > 12 { fail .TooManyViews }
@@ -91,7 +99,8 @@ pub fn Sheet.draw(s: Sheet) -> Drawing fails { SheetError } {
     let problems = scene.problems()
     for i in 0..panes.len() {
         // nothing outside a closed part can see its inner side, except by rounding at its outline
-        if panes[i].view.cut().is_none() && drawn[i].inner > 60 {
+        // a flawed part says so already
+        if !s.parts.any({ p => p.flawed }) && panes[i].view.cut().is_none() && drawn[i].inner > 60 {
             problems.push("the inner side of a surface shows, so a part is partly inside out")
             break
         }
@@ -113,7 +122,7 @@ pub fn Sheet.draw(s: Sheet) -> Drawing fails { SheetError } {
     Drawing { picture, panes, overlaps: scene.overlaps.clone(), problems }
 }
 
-fn Scene.of(parts: [Part], bed: Option<Bed>, spots: [Point]) -> Scene fails { SheetError } {
+fn Scene.of(parts: [Part], bed: Option<Bed>, spots: [Point], zoom: Option<Zoom>) -> Scene fails { SheetError } {
     let first: Vec<u32> = []
     let count: u64 = 0
     let solid_extent = parts[0].extent()
@@ -127,6 +136,10 @@ fn Scene.of(parts: [Part], bed: Option<Bed>, spots: [Point]) -> Scene fails { Sh
         .Some(b) => solid_extent.with(Extent.of(b.corners()))
         .None => solid_extent
     }
+    if zoom is .Some(z) {
+        let far = z.place.x.abs().max(z.place.y.abs()).max(z.place.z.abs())
+        if !(far <= FAR && z.size <= FAR && z.size >= extent.size().len() / 1000.0) { fail .BadZoom }
+    }
     let overlaps: Vec<Overlap> = []
     for i in 0..parts.len() { for j in (i + 1)..parts.len() {
         // an open surface has no material to share
@@ -134,7 +147,7 @@ fn Scene.of(parts: [Part], bed: Option<Bed>, spots: [Point]) -> Scene fails { Sh
         if overlap(parts[i], parts[j]) is .Some(o) { overlaps.push(o) }
     } }
     for q in spots { extent = Extent { low: extent.low.low(q), high: extent.high.high(q) } }
-    Scene { parts: [p.clone() for p in parts], first, solid_extent, extent, bed, spots: spots.to_vec(), overlaps, slack: extent.rounding() }
+    Scene { parts: [p.clone() for p in parts], first, solid_extent, extent, bed, spots: spots.to_vec(), zoom, overlaps, slack: extent.rounding() }
 }
 
 fn Scene.is_cut_by(s: Scene, c: Cut) -> bool {
@@ -151,7 +164,7 @@ fn Scene.problems(s: Scene) -> Vec<str> {
     let list = [p.fault() for p in s.parts if p.flawed]
     for i in 0..s.overlaps.len() {
         let o = s.overlaps[i]
-        list.push("collision ${i + 1}: ${o.first} and ${o.second} share about ${short(o.volume)} mm3, ${lengths(o.size)} around ${place(o.middle)}")
+        list.push("collision ${i + 1}: ${o.first} and ${o.second} share about ${short(o.volume)} mm3 in a box of ${lengths(o.size)} around ${place(o.middle)}")
     }
     if s.bed is .Some(b) {
         let e = s.solid_extent
@@ -170,6 +183,7 @@ fn lay_out(views: [View], s: Scene, columns: u64, width: u64, highest: u64, size
     // room for the title above, and for the ruler and the scale bar below
     let (top, bottom) = (22.0 * k, 33.0 * k)
     let least = 1e-6 * s.extent.size().len()
+    let ruler = s.ruler_room() * k
     let panes: Vec<Pane> = []
     let tall: Vec<f64> = []
     let common = std.f64.INFINITY
@@ -179,14 +193,18 @@ fn lay_out(views: [View], s: Scene, columns: u64, width: u64, highest: u64, size
         for p in s.parts { for q in p.mesh.points { seen.push(camera.see(q)) } }
         if s.bed is .Some(b) { for q in b.corners() { seen.push(camera.see(q)) } }
         for q in s.spots { seen.push(camera.see(q)) }
+        if s.zoom is .Some(z) {
+            let (middle, half) = (camera.see(z.place), at(z.size / 2.0, z.size / 2.0, z.size / 2.0))
+            seen = [middle.minus(half), middle.plus(half)]
+        }
         let e = Extent.of(seen)
-        let (left, right) = if camera.is_square() { (34.0 * k, 12.0 * k) } else { (8.0 * k, 8.0 * k) }
+        let (left, right) = if camera.is_square() { (ruler + 4.0 * k, 12.0 * k) } else { (8.0 * k, 8.0 * k) }
         let fit = ((w - left - right) / e.size().x.max(least)).min((highest.to_f64() - top - bottom) / e.size().y.max(least))
         if camera.is_square() { common = common.min(fit) }
         tall.push(e.size().y)
         panes.push(Pane {
             view: v, left: 0, top: 0, width, height: 0, scale: fit, camera, middle: e.middle(),
-            middle_x: (left + w - right) / 2.0, middle_y: 0.0, enlarged: false, size,
+            middle_x: (left + w - right) / 2.0, middle_y: 0.0, enlarged: false, size, ruler,
         })
     }
     for i in 0..panes.len() {
@@ -220,4 +238,14 @@ fn round_length(x: f64) -> f64 {
     let power = std.f64.pow(10.0, std.f64.log10(x).floor())
     for k in [1.0f64, 2.0, 5.0] { if k * power >= x * (1.0 - 1e-9) { return k * power } }
     10.0 * power
+}
+
+/// Dots to the left of an upright ruler, so that its longest number fits, and the first number of
+/// the level ruler stays clear of the axes
+fn Scene.ruler_room(s: Scene) -> f64 {
+    let e = s.solid_extent
+    let upright = short(e.low.y).len().to_f64()
+    for x in [e.high.y, e.low.z, e.high.z] { upright = upright.max(short(x).len().to_f64()) }
+    let level = std.num.max(short(e.low.x).len(), short(e.low.y).len()).to_f64()
+    (6.0 * upright + 5.0).max(3.0 * level + 17.0).max(30.0)
 }

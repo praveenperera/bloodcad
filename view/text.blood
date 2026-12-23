@@ -1,9 +1,9 @@
 namespace view
 
-/// A number with at most two decimals and no zeros at the end
+/// A number without zeros at the end: two decimals from 1 on, and four below
 fn short(x: f64) -> str {
-    let text = std.text.fmt_f64_fixed(x, 2)
-    if text == "-0.00" { return "0" }
+    let text = std.text.fmt_f64_fixed(x, if x.abs() < 0.99995 { 4 } else { 2 })
+    if text == "-0.0000" { return "0" }
     let end = text.len()
     while text.byte(end - 1) == 48 { end -= 1 }
     if text.byte(end - 1) == 46 { end -= 1 }

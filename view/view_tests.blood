@@ -1,0 +1,388 @@
+namespace view
+
+fn near(a: f64, b: f64, slack: f64) -> bool { (a - b).abs() <= slack }
+
+/// The color of the sheet where a point of the part shows
+fn Drawing.color_at(d: Drawing, pane: u64, p: Point) -> Color {
+    let (x, y) = d.panes[pane].pixel_of(p)
+    d.picture.pixel(x.floor().to_u64(), y.floor().to_u64())
+}
+
+/// White or a pale ruler line
+fn Color.is_paper(c: Color) -> bool { c.red >= 225 && c.green >= 225 && c.blue >= 225 }
+fn Color.is_red(c: Color) -> bool { c.red > 150 && c.red.to_u64() > c.green.to_u64() + 80 && c.red.to_u64() > c.blue.to_u64() + 60 }
+/// The yellow of a cut face, alone or under its hatching
+fn Color.is_yellow(c: Color) -> bool { c.red.to_u64() > c.blue.to_u64() + 60 && c.green.to_u64() > c.blue.to_u64() + 30 }
+
+/// Number of pixels in a rectangle around two points of the part that are not paper
+fn Drawing.covered(d: Drawing, pane: u64, one: Point, two: Point) -> u64 {
+    let ((x0, y0), (x1, y1)) = (d.panes[pane].pixel_of(one), d.panes[pane].pixel_of(two))
+    let count: u64 = 0
+    for y in (y0.min(y1) - 4.0).to_u64()..(y0.max(y1) + 4.0).to_u64() {
+        for x in (x0.min(x1) - 4.0).to_u64()..(x0.max(x1) + 4.0).to_u64() { if !d.picture.pixel(x, y).is_paper() { count += 1 } }
+    }
+    count
+}
+
+fn sheet_of(h: Heap, views: Vec<View>) -> Sheet fails { MeshError } { Sheet.with_views(Sheet.new("test", [h.part("part")?]), views.clone()) }
+
+test "a box covers its size times the scale in every straight view" {
+    let (low, high) = (at(-20.0, -15.0, 0.0), at(20.0, 15.0, 10.0))
+    let d = sheet_of(block(low, high), [.Front, .Right, .Top])?.draw()?
+    for (pane, wide, tall) in [(0u64, 40.0f64, 10.0f64), (1u64, 30.0f64, 10.0f64), (2u64, 40.0f64, 30.0f64)] {
+        let scale = d.panes[pane].scale
+        assert near(scale, d.panes[0].scale, 1e-12)
+        // the outline sticks out by about half its width on each side
+        let (w, h) = (wide * scale + 1.6, tall * scale + 1.6)
+        let covered = d.covered(pane, low, high).to_f64()
+        assert near(covered, w * h, 1.5 * (w + h))
+        // known distances in mm come back as distances in pixels
+        let ((x0, y0), (x1, y1)) = (d.panes[pane].pixel_of(low), d.panes[pane].pixel_of(high))
+        assert near((x1 - x0).abs(), wide * scale, 1e-6) && near((y1 - y0).abs(), tall * scale, 1e-6)
+    }
+    assert d.problems.len() == 0
+}
+
+test "a ball covers a circle" {
+    let d = sheet_of(ball(10.0, 128), [.Front])?.draw()?
+    let radius = 10.0 * d.panes[0].scale + 0.8
+    let covered = d.covered(0, at(-10.0, 0.0, -10.0), at(10.0, 0.0, 10.0)).to_f64()
+    assert near(covered / (std.f64.PI * radius * radius), 1.0, 0.006)
+}
+
+test "triangles that share edges cover each sample exactly once" {
+    // a fan around a point that lies on sample centers, on corners and between them
+    for center in [at(20.5, 20.5, 0.0), at(20.0, 20.0, 0.0), at(20.3, 19.9, 0.0)] {
+        let rim = [at(2.5, 2.5, 0.0), at(38.5, 2.5, 0.0), at(38.5, 20.5, 0.0), at(38.5, 38.5, 0.0), at(11.5, 38.5, 0.0), at(2.5, 38.5, 0.0)]
+        let count: Vec<u64> = Vec.filled(1600, 0u64)
+        for k in 0..6 {
+            let patch = Patch.of(center, rim[k], rim[(k + 1) % 6], 40, 40)
+            let .Some(p) = patch else { continue }
+            for y in p.top..p.bottom {
+                let (from, to) = p.row(y)
+                for x in from..to { count[(y * 40 + x).to_u64()] += 1 }
+            }
+        }
+        let total: u64 = 0
+        for c in count {
+            assert c <= 1
+            total += c
+        }
+        assert total == 36 * 36
+    }
+}
+
+test "the nearer part hides the farther one, from either side" {
+    let before = block(at(0.0, 0.0, 0.0), at(10.0, 2.0, 10.0)).part("before")?
+    let behind = block(at(5.0, 8.0, 0.0), at(15.0, 10.0, 10.0)).part("behind")?
+    // the order of the list must not matter
+    for (parts, one, two) in [([before.clone(), behind.clone()], 0u64, 1u64), ([behind, before], 1u64, 0u64)] {
+        let d = Sheet.with_views(Sheet.new("order", parts.to_vec()), [.Front, .Back]).draw()?
+        let bright = brightness(at(0.0, 0.0, 1.0))
+        assert d.color_at(0, at(7.5, 0.0, 5.0)) == shaded(part_color(one), bright)
+        assert d.color_at(1, at(7.5, 0.0, 5.0)) == shaded(part_color(two), bright)
+    }
+}
+
+test "a hole shows what is behind it, and a pocket does not" {
+    let h = Heap.new()
+    h.prism(corners_of(-10.0, -10.0, 10.0, 10.0), corners_of(-4.0, -4.0, 4.0, 4.0), 0.0, 6.0)
+    let first = h.points.len()
+    // the same frame with a floor
+    h.prism(corners_of(20.0, -10.0, 40.0, 10.0), corners_of(26.0, -4.0, 34.0, 4.0), 2.0, 6.0)
+    assert first == 16
+    let d = Sheet.with_views(Sheet.new("holes", [
+        h.part("frames")?, block(at(20.0, -10.0, 0.0), at(40.0, 10.0, 2.0)).part("floor")?,
+    ]), [.Top, .Bottom]).draw()?
+    assert d.color_at(0, at(0.7, 0.7, 0.0)).is_paper() && d.color_at(1, at(0.7, 0.7, 0.0)).is_paper()
+    assert d.color_at(0, at(30.0, 0.0, 0.0)).green > d.color_at(0, at(30.0, 0.0, 0.0)).blue
+    assert !d.color_at(0, at(7.0, 0.0, 0.0)).is_paper()
+    // the floor of the pocket is darker beside its walls
+    assert d.color_at(0, at(26.4, 0.0, 0.0)).green < d.color_at(0, at(30.0, 0.0, 0.0)).green
+    assert d.overlaps.len() == 0 && d.problems.len() == 0
+}
+
+/// Area of the cut face in square mm, counted in samples
+fn cut_area(parts: Vec<Part>, cut: Cut) -> f64 fails { SheetError } {
+    let scene = Scene.of(parts, .None, [], .None)?
+    let pane = lay_out([View.Cut(cut)], scene, 1, 900, 700, 2)[0].clone()
+    let (width, height) = (pane.width * FINE, pane.height * FINE)
+    let blade = pane.blade(cut, scene.slack)
+    let layer = Layer.new(width, height)
+    for i in 0..parts.len() {
+        let seen = [pane.sample(q) for q in parts[i].mesh.points]
+        let tally = Tally.over(seen, width, height)
+        let c = parts[i].mesh.corners
+        for t in 0..parts[i].mesh.triangle_count() {
+            if Patch.of(seen[c[3 * t]], seen[c[3 * t + 1]], seen[c[3 * t + 2]], width, height) is .Some(p) { layer.draw_cut(p, 0, scene.slack, blade, mut tally) }
+        }
+        layer.close_cut(blade, tally, i.to_u32(), scene.slack)
+    }
+    let count: u64 = 0
+    for o in layer.owner { if o >= CUT_FACE && o != NOTHING { count += 1 } }
+    count.to_f64() / (pane.scale * pane.scale * (FINE * FINE).to_f64())
+}
+
+test "a cut shows walls and a sealed cavity" {
+    let box: Vec<Part> = [hollow().part("box")?]
+    assert near(cut_area(box, Cut.y(0.0))?, 50.0 * 30.0 - 46.0 * 26.0, 2.0)
+    assert near(cut_area(box, Cut.x(3.0))?, 40.0 * 30.0 - 36.0 * 26.0, 2.0)
+    assert near(cut_area(box, Cut.z(14.0))?, 50.0 * 40.0, 3.0)
+    assert near(cut_area(box, Cut.z(0.0).flipped())?, 50.0 * 40.0 - 46.0 * 36.0, 3.0)
+    // a cut across two opposite edges of a cube is a rectangle of 10 by 10 times the root of 2
+    let cube: Vec<Part> = [block(at(0.0, 0.0, 0.0), at(10.0, 10.0, 10.0)).part("cube")?]
+    assert near(cut_area(cube, Cut.plane(at(5.0, 5.0, 5.0), at(1.0, 1.0, 0.0))?)?, 100.0 * (2.0f64).sqrt(), 1.0)
+    let d = sheet_of(hollow(), [.Cut(Cut.y(0.0)), .Opened(Cut.y(0.0))])?.draw()?
+    for pane in [0u64, 1u64] {
+        assert d.color_at(pane, at(-24.0, 0.0, 3.0)).is_yellow()
+        assert !d.color_at(pane, at(0.0, 0.0, 0.0)).is_yellow() && !d.color_at(pane, at(0.0, 0.0, 0.0)).is_paper()
+    }
+}
+
+test "a cut along a face neither fills it nor leaves its outline" {
+    // the upper block ends where the lower one begins, so one of them goes and the other stays whole
+    let two: Vec<Part> = [block(at(0.0, 0.0, 0.0), at(10.0, 10.0, 5.0)).part("low")?, block(at(20.0, 0.0, 5.0), at(30.0, 10.0, 10.0)).part("high")?]
+    assert cut_area(two, Cut.z(5.0))? == 0.0
+    let d = Sheet.with_views(Sheet.new("faces", move two), [.Cut(Cut.z(5.0))]).draw()?
+    assert !d.color_at(0, at(5.0, 5.0, 5.0)).is_paper()
+    assert d.covered(0, at(20.0, 0.0, 5.0), at(30.0, 10.0, 5.0)) == 0
+}
+
+test "a see-through part shows the part inside it" {
+    let core = block(at(-3.0, -3.0, -3.0), at(3.0, 3.0, 3.0)).part("core")?
+    let shell = hollow().part("shell")?
+    let hidden = Sheet.with_views(Sheet.new("a", [shell.clone(), core.clone()]), [.Front]).draw()?
+    let shown = Sheet.with_views(Sheet.new("b", [Part.see_through(shell), core]), [.Front]).draw()?
+    let (inside, beside) = (at(0.4, 0.0, 0.4), at(12.4, 0.0, 6.4))
+    assert hidden.color_at(0, inside) == hidden.color_at(0, beside)
+    // the core is green behind the blue shell
+    let seen = shown.color_at(0, inside)
+    assert seen.green > seen.blue && seen != shown.color_at(0, beside)
+    assert shown.overlaps.len() == 0
+}
+
+test "parts that share space are found, and parts that touch are not" {
+    let base = block(at(0.0, 0.0, 0.0), at(20.0, 20.0, 10.0)).part("base")?
+    let sunk = block(at(5.0, 5.0, 9.0), at(15.0, 15.0, 19.0)).part("sunk")?
+    let resting = block(at(5.0, 5.0, 10.0), at(15.0, 15.0, 19.0)).part("resting")?
+    let beside = block(at(20.0, 0.0, 0.0), at(30.0, 20.0, 10.0)).part("beside")?
+    let within = block(at(8.0, 8.0, 4.0), at(12.0, 12.0, 6.0)).part("within")?
+    let .Some(o) = overlap(base, sunk) else { assert false; return }
+    assert near(o.volume, 100.0, 4.0) && near(o.middle.z, 9.5, 0.02) && near(o.size.z, 1.0, 0.05) && near(o.size.x, 10.0, 0.1)
+    assert overlap(base, resting).is_none() && overlap(base, beside).is_none()
+    let .Some(all) = overlap(base, within) else { assert false; return }
+    assert near(all.volume, 32.0, 1.5)
+    let d = Sheet.with_views(Sheet.new("sunk", [base, sunk]), [.Front, .Cut(Cut.y(10.0))]).draw()?
+    assert d.problems.len() == 1 && d.problems[0].starts_with("collision 1: base and sunk share about ")
+    assert d.color_at(0, at(12.0, 0.0, 9.5)).is_red() && !d.color_at(0, at(2.0, 0.0, 9.5)).is_red()
+    assert d.color_at(1, at(10.0, 10.0, 9.5)).is_red()
+}
+
+test "a pin that is a tenth too thick collides with its hole" {
+    let plate = Heap.new()
+    plate.prism(circle(10.0, 64), circle(2.5, 64), 0.0, 5.0)
+    let thick = Heap.new()
+    thick.prism(circle(2.6, 64), [], -2.0, 7.0)
+    let thin = Heap.new()
+    thin.prism(circle(2.5, 64), [], -2.0, 7.0)
+    let .Some(o) = overlap(plate.part("plate")?, thick.part("pin")?) else { assert false; return }
+    // the area between two circles, over the height of the plate
+    assert near(o.volume, 5.0 * std.f64.PI * (2.6 * 2.6 - 2.5 * 2.5), 2.0) && near(o.size.z, 5.0, 0.1)
+    assert overlap(plate.part("plate")?, thin.part("pin")?).is_none()
+}
+
+test "open and inverted surfaces are refused, or drawn as flawed" {
+    let h = block(at(0.0, 0.0, 0.0), at(10.0, 10.0, 10.0))
+    h.corners.truncate(h.corners.len() - 3)
+    let refused = try h.part("lid")
+    assert refused is .Err(.Open { edges: 3 })
+    let part = Part.flawed("lid", h.mesh()?)
+    let d = Sheet.with_views(Sheet.new("lid", [part]), [.Corner, .Under]).draw()?
+    assert d.problems.len() == 1 && d.problems[0] == "lid is not closed: 3 open edges"
+    let red: u64 = 0
+    for y in d.panes[0].top..d.picture.height() { for x in 0..d.picture.width() { if d.picture.pixel(x, y).is_red() { red += 1 } } }
+    assert red > 1000
+    let turned = block(at(0.0, 0.0, 0.0), at(10.0, 10.0, 10.0))
+    turned.turn_from(0)
+    assert (try turned.part("turned")) is .Err(.InsideOut)
+}
+
+test "a part of a part that is inside out is reported" {
+    let h = block(at(0.0, 0.0, 0.0), at(20.0, 20.0, 20.0))
+    let first = h.corners.len()
+    h.block(at(30.0, 0.0, 0.0), at(40.0, 10.0, 10.0))
+    h.turn_from(first)
+    let d = sheet_of(h, [.Front])?.draw()?
+    assert d.problems.len() == 1 && d.problems[0].starts_with("the inner side of a surface shows")
+    assert d.color_at(0, at(35.4, 0.0, 5.4)).is_red()
+}
+
+test "overhangs are marked by their angle, but not on the bed" {
+    // a table: a plate of 20 x 20 on a post of 10 x 10
+    let h = block(at(-5.0, -5.0, 0.0), at(5.0, 5.0, 10.0))
+    h.block(at(-10.0, -10.0, 10.0), at(10.0, 10.0, 12.0))
+    let table = Part.with_overhangs(h.part("table")?, 45.0)
+    assert near(table.painted(.Overhang), 400.0, 1e-9)
+    let d = Sheet.with_views(Sheet.new("table", [table]), [.Bottom]).draw()?
+    let hanging = d.color_at(0, at(7.5, 7.5, 0.0))
+    assert hanging.red > 150 && hanging.red.to_u64() > hanging.blue.to_u64() + 80
+    assert d.color_at(0, at(0.5, 0.5, 0.0)).blue > d.color_at(0, at(0.5, 0.5, 0.0)).red
+    // a wedge whose slope leans out by exactly 45 degrees prints without support
+    let wedge = Heap.new()
+    for p in [at(0.0, 0.0, 0.0), at(5.0, 0.0, 0.0), at(15.0, 0.0, 10.0), at(0.0, 0.0, 10.0)] {
+        wedge.points.push(p)
+        wedge.points.push(p.plus(at(0.0, 8.0, 0.0)))
+    }
+    wedge.corners = [0, 2, 4, 0, 4, 6, 1, 5, 3, 1, 7, 5, 0, 1, 3, 0, 3, 2, 2, 3, 5, 2, 5, 4, 4, 5, 7, 4, 7, 6, 6, 7, 1, 6, 1, 0]
+    let area = 8.0 * 10.0 * (2.0f64).sqrt()
+    assert near(Part.with_overhangs(wedge.part("wedge")?, 45.0).painted(.Overhang), 0.0, 1e-9)
+    assert near(Part.with_overhangs(wedge.part("wedge")?, 40.0).painted(.Overhang), area, 1e-9)
+}
+
+test "a chosen face ends at its sharp edges, and a point gets a ring" {
+    let part = Part.with_face(block(at(0.0, 0.0, 0.0), at(10.0, 20.0, 30.0)).part("block")?, at(4.0, 9.0, 31.0))
+    assert near(part.painted(.Chosen), 200.0, 1e-9)
+    let round = Heap.new()
+    round.prism(circle(5.0, 48), [], 0.0, 10.0)
+    // the side of a cylinder is one face
+    let side = Part.with_face(round.part("round")?, at(9.0, 0.0, 5.0))
+    assert near(side.painted(.Chosen), 48.0 * 10.0 * 10.0 * std.f64.sin(std.f64.PI / 48.0), 1e-6)
+    let mark = at(3.3, 8.0, 30.0)
+    let d = Sheet.with_point(Sheet.with_views(Sheet.new("marks", [part]), [.Top]), mark).draw()?
+    let c = d.color_at(0, at(8.4, 15.4, 30.0))
+    assert c.red > c.green && c.blue > c.green
+    assert d.color_at(0, mark) == SPOT
+}
+
+test "views, sizes and cuts that give no picture are refused" {
+    let part = block(at(0.0, 0.0, 0.0), at(10.0, 10.0, 10.0)).part("cube")?
+    let sheet = Sheet.new("cube", [part])
+    assert (try Sheet.new("none", []).draw()) is .Err(.NoParts)
+    assert (try Sheet.with_views(sheet.clone(), []).draw()) is .Err(.NoViews)
+    assert (try Sheet.with_width(sheet.clone(), 899).draw()) is .Err(.BadWidth)
+    assert (try Sheet.with_views(sheet.clone(), [.Cut(Cut.x(10.0))]).draw()) is .Err(.CutMisses)
+    assert (try Sheet.with_views(sheet.clone(), [.Cut(Cut.x(-3.0))]).draw()) is .Err(.CutMisses)
+    assert (try Sheet.with_views(sheet.clone(), Vec.filled(13, View.Top)).draw()) is .Err(.TooManyViews)
+    assert (try Sheet.with_point(sheet, at(std.f64.NAN, 0.0, 0.0)).draw()) is .Err(.BadPoint)
+    assert (try Cut.plane(at(0.0, 0.0, 0.0), at(0.0, 0.0, 0.0))) is .Err(.NoDirection)
+}
+
+test "damaged and empty files are refused" {
+    let good = block(at(0.0, 0.0, 0.0), at(1.0, 2.0, 3.0)).stl()
+    let mesh = Mesh.from_stl(good)?
+    assert mesh.triangle_count() == 12 && near(mesh.volume(), 6.0, 1e-9) && mesh.open_edges() == 0
+    let short_one = good.clone()
+    short_one.truncate(good.len() - 1)
+    assert (try Mesh.from_stl(short_one)) is .Err(.NotStl)
+    assert (try Mesh.from_stl([])) is .Err(.NotStl)
+    assert (try Mesh.from_stl(Heap.new().stl())) is .Err(.Empty)
+    let nan = good.clone()
+    for (i, b) in [(96u64, 0u8), (97u64, 0u8), (98u64, 192u8), (99u64, 127u8)] { nan[i] = b }
+    assert (try Mesh.from_stl(nan)) is .Err(.NotFinite)
+    let flat = Heap { points: [at(0.0, 0.0, 0.0), at(1.0, 0.0, 0.0), at(2.0, 0.0, 0.0)], corners: [0, 1, 2] }
+    assert (try flat.mesh()) is .Err(.Flat)
+    assert (try Mesh.from_triangles([at(0.0, 0.0, 0.0)], [0, 1, 2])) is .Err(.MissingPoint)
+    assert (try Mesh.from_triangles([at(0.0, 0.0, 2e6)], [0, 0, 0])) is .Err(.TooLarge)
+}
+
+test "text STL files are read whole or not at all" {
+    let text = "solid tip\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 1e1 0 0\nvertex 0 -2.5 0\nendloop\nendfacet\nendsolid tip\n"
+    let mesh = Mesh.from_stl(std.bytes.of_str(text))?
+    assert mesh.triangle_count() == 1 && mesh.extent().high.x == 10.0 && mesh.extent().low.y == -2.5
+    for (from, to) in [("endsolid tip", ""), ("vertex 1e1 0 0\n", ""), ("1e1", "one"), ("solid tip\nfacet", "facet")] {
+        assert (try Mesh.from_stl(std.bytes.of_str(text.replace(from, to)))) is .Err(.NotStl)
+    }
+}
+
+fn big_endian(data: [u8], from: u64) -> u64 {
+    data[from].to_u64() << 24 | data[from + 1].to_u64() << 16 | data[from + 2].to_u64() << 8 | data[from + 3].to_u64()
+}
+
+test "the file holds the picture, and the same sheet gives the same bytes" {
+    let sheet = sheet_of(ball(3.0, 24), [.Corner])?
+    let (d, again) = (sheet.draw()?, sheet.draw()?)
+    let file = d.picture.to_png()
+    assert file == again.picture.to_png()
+    assert file[0] == 137 && big_endian(file, 16) == d.picture.width() && big_endian(file, 20) == d.picture.height()
+    let packed = big_endian(file, 33)
+    let body = file[41..(41 + packed)]
+    assert std.hash.crc32(file[37..(41 + packed)]).to_u64() == big_endian(file, 41 + packed)
+    let rows = std.compress.deflate.inflate_zlib(body, std.compress.deflate.Options.default())?
+    let stride = 3 * d.picture.width() + 1
+    assert rows.len() == stride * d.picture.height()
+    let above: Vec<u8> = Vec.filled(stride, 0u8)
+    let wrong: u64 = 0
+    for y in 0..d.picture.height() {
+        assert rows[y * stride] == 2
+        for i in 1..stride { above[i] = above[i].wrapping_add(rows[y * stride + i]) }
+        for x in 0..d.picture.width() { if rgb(above[3 * x + 1], above[3 * x + 2], above[3 * x + 3]) != d.picture.pixel(x, y) { wrong += 1 } }
+    }
+    assert wrong == 0
+}
+
+test "every letter is whole and differs from the others" {
+    let seen: Set<str> = Set.new()
+    for i in 0..LETTERS.len() {
+        assert seen.insert(LETTERS[i].clone())
+        if i == 0 { continue }
+        let rows = LETTERS[i].split("/")
+        assert rows.len() <= LETTER_HIGH && rows.len() >= 2
+        for r in rows { assert r.len() == LETTER_WIDE }
+    }
+    assert text_width("ab", 2) == 22 && text_width("", 2) == 0
+    assert short(12.5) == "12.5" && short(-0.00001) == "0" && short(100.0) == "100" && short(0.125) == "0.125" && short(3.14159) == "3.14"
+}
+
+test "the scale bar is as long as it says" {
+    let d = sheet_of(block(at(0.0, 0.0, 0.0), at(100.0, 70.0, 30.0)), [.Top])?.draw()?
+    let pane = d.panes[0].clone()
+    let y = pane.top + pane.height - 5 * 2 - 1
+    let long: u64 = 0
+    for x in pane.left..(pane.left + pane.width) { if d.picture.pixel(x, y) == INK { long += 1 } }
+    let wanted = round_length(pane.width.to_f64() / 3.0 / pane.scale / 2.5)
+    assert near(long.to_f64(), wanted * pane.scale, 1.0) && wanted == 20.0
+}
+
+test "a solid from cad keeps its size" {
+    let m = Mesh.from_solid(cad.box(4.0, 5.0, 6.0)?)?
+    assert near(m.volume(), 120.0, 1e-9) && m.open_edges() == 0 && m.triangle_count() == 12
+}
+
+test "a sealed cavity is named, and the usual cut goes through one" {
+    let c = hollow().mesh()?.cavities()
+    assert c.len() == 1 && near(c[0].volume, 46.0 * 36.0 * 26.0, 1e-6) && c[0].extent.low.x == -23.0
+    assert ball(5.0, 16).mesh()?.cavities().len() == 0
+    // a cavity behind the middle, which a cut through the middle would miss
+    let h = block(at(0.0, 0.0, 0.0), at(20.0, 40.0, 10.0))
+    let first = h.corners.len()
+    h.block(at(5.0, 30.0, 3.0), at(15.0, 36.0, 7.0))
+    h.turn_from(first)
+    let d = Sheet.new("void", [h.part("void")?]).draw()?
+    assert d.panes[5].view is .Cut(cut) && cut.through.y == 33.0
+    assert d.color_at(5, at(2.0, 33.0, 5.0)).is_yellow() && !d.color_at(5, at(10.0, 33.0, 5.0)).is_yellow()
+    assert usual_cut([hollow().part("box")?]).through.y == 0.0
+}
+
+test "rulers name the ends of the part" {
+    let sheet = sheet_of(block(at(-3.7, 0.0, 0.0), at(21.3, 5.0, 11.6)), [.Front])?
+    let scene = Scene.of(sheet.parts, .None, [], .None)?
+    let pane = lay_out([View.Front], scene, 1, 900, 700, 2)[0].clone()
+    let (left, right, top, bottom) = pane.field()
+    let across = pane.numbers(scene.solid_extent, pane.camera.right, left, right)
+    let up = pane.numbers(scene.solid_extent, pane.camera.up, top, bottom)
+    assert across[0].text == "-3.7" && across[1].text == "21.3" && near(across[1].spot - across[0].spot, 25.0 * pane.scale, 1e-6)
+    assert up[0].text == "0" && up[1].text == "11.6" && up[0].end && up[1].spot < up[0].spot
+}
+
+test "a zoom shows a small place at a large scale" {
+    // a pit of 0.4 mm in a plate of 100 mm
+    let h = Heap.new()
+    h.prism(corners_of(-50.0, -50.0, 50.0, 50.0), corners_of(20.0, 10.0, 20.4, 10.4), 0.0, 5.0)
+    let sheet = sheet_of(h, [.Top, .Cut(Cut.y(10.2))])?
+    let d = sheet.clone().zoomed(at(20.2, 10.2, 2.5), 2.0).draw()?
+    assert d.panes[0].scale > 100.0 && sheet.draw()?.panes[0].scale < 10.0
+    let hole = d.covered(0, at(20.1, 10.1, 5.0), at(20.3, 10.3, 5.0))
+    assert hole == 0 && !d.color_at(0, at(20.6, 10.2, 5.0)).is_paper()
+    assert d.color_at(1, at(20.7, 10.2, 2.5)).is_yellow() && d.color_at(1, at(20.2, 10.2, 2.5)).is_yellow() == false
+    assert (try sheet.zoomed(at(0.0, 0.0, 0.0), 0.01).draw()) is .Err(.BadZoom)
+}

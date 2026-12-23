@@ -1,0 +1,9 @@
+/// `view-example`: a part from `cad` and its picture, in one program
+Package {
+    name: "view-example"
+    entry: "view_example.main"
+    deps: [
+        Dep { name: "cad", source: .Path { path: "../../cad" } }
+        Dep { name: "view", source: .Path { path: ".." }, caps: [.Fs, .Stdio, .Env] }
+    ]
+}

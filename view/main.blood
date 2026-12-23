@@ -3,11 +3,14 @@ namespace view
 const USAGE: str = "usage: view PART.stl [PART.stl ...] -o OUT.png [options]
        view FOLDER -o OUT.png [--plate N] [options]   a folder with parts.json, assembled or on a plate
   --sides LIST      any of top,corner,under,front,right,back,left,bottom,cut,open
-  --cut PLACE       where cut and open cut: x, y or z for the middle, x=MM, or NX,NY,NZ@X,Y,Z
+  --cut PLACE       where cut and open cut: x, y or z for the middle, or x=MM. A minus before it,
+                    as in -x=MM, takes the other side away. NX,NY,NZ@X,Y,Z cuts through a point
+                    and takes away the side that the direction NX,NY,NZ points to
   --size PIXELS     width of the picture, 900 to 6000, normally 1500
   --title TEXT      heading of the picture
   --see-through P   draws part P see-through, by its name, or all
   --overhangs DEG   marks faces that lean out more than DEG degrees, 45 if DEG is left out
+  --zoom X,Y,Z,MM   shows only what is around a place, MM millimeters across
   --point X,Y,Z     marks a place
   --face X,Y,Z      marks the face nearest to a place
   --flawed          draws surfaces that are not closed, with their open edges in red"
@@ -32,7 +35,7 @@ const USAGE: str = "usage: view PART.stl [PART.stl ...] -o OUT.png [options]
 }
 
 /// Where a cut goes, before the size of the parts is known
-@derive(Copy) enum CutPlace { Middle(u64), Plane(Cut) }
+@derive(Copy) enum CutPlace { Middle { axis: u64, flipped: bool }, Plane(Cut) }
 
 /// Which parts of the command line's files to show
 enum Source { Files(Vec<str>), Assembled(str), Plate { folder: str, number: u64 } }
@@ -46,10 +49,11 @@ struct Request {
     out: str
     title: Option<str>
     sides: Vec<Side>
-    cut: CutPlace
+    cut: Option<CutPlace>
     width: u64
     glass: Glass
     overhangs: Option<f64>
+    zoom: Option<Vec<f64>>
     points: Vec<Point>
     faces: Vec<Point>
     flawed: bool
@@ -79,9 +83,16 @@ fn one_number(text: str) -> f64 fails { UsageError } {
 }
 
 fn read_cut(text: str) -> CutPlace fails { UsageError } {
-    if text == "x" { return .Middle(0) }
-    if text == "y" { return .Middle(1) }
-    if text == "z" { return .Middle(2) }
+    // a minus before the axis takes the other side away
+    if text.starts_with("-") && !text.contains("@") {
+        return match read_cut("${text[1..text.len()]}")? {
+            .Middle { axis, flipped } => CutPlace.Middle { axis, flipped: !flipped }
+            .Plane(c) => CutPlace.Plane(c.flipped())
+        }
+    }
+    if text == "x" { return .Middle { axis: 0, flipped: false } }
+    if text == "y" { return .Middle { axis: 1, flipped: false } }
+    if text == "z" { return .Middle { axis: 2, flipped: false } }
     if text.starts_with("x=") { return .Plane(Cut.x(one_number(text)?)) }
     if text.starts_with("y=") { return .Plane(Cut.y(one_number(text)?)) }
     if text.starts_with("z=") { return .Plane(Cut.z(one_number(text)?)) }
@@ -114,6 +125,7 @@ fn Request.parse(args: [str]) -> Request fails { UsageError } {
     let named: Vec<str> = []
     let all_glass = false
     let overhangs: Option<f64> = .None
+    let zoom: Option<Vec<f64>> = .None
     let points: Vec<Point> = []
     let faces: Vec<Point> = []
     let flawed = false
@@ -144,7 +156,11 @@ fn Request.parse(args: [str]) -> Request fails { UsageError } {
         if i == args.len() { fail UsageError.Missing { option: word } }
         let value = args[i].clone()
         i += 1
-        if word == "-o" { out = .Some(value) }
+        if word == "-o" {
+            // a swapped file name must not cost the mesh
+            if !value.ends_with(".png") { fail UsageError.BadValue { option: word, value } }
+            out = .Some(value)
+        }
         else if word == "--title" { title = .Some(value) }
         else if word == "--sides" { sides = .Some([read_side(s)? for s in value.split(",")]) }
         else if word == "--cut" { cut = .Some(read_cut(value)?) }
@@ -156,6 +172,7 @@ fn Request.parse(args: [str]) -> Request fails { UsageError } {
             plate = .Some(try { std.num.parse_u64(value)? } catch { _ => fail UsageError.BadValue { option: word, value } })
         }
         else if word == "--see-through" { if value == "all" { all_glass = true } else { named.push(value) } }
+        else if word == "--zoom" { zoom = .Some(numbers(value, word, 4)?) }
         else if word == "--point" { points.push(read_point(value, word)?) }
         else if word == "--face" { faces.push(read_point(value, word)?) }
         else { fail UsageError.Unknown { option: word } }
@@ -170,7 +187,7 @@ fn Request.parse(args: [str]) -> Request fails { UsageError } {
     // a cut that was asked for is shown straight on and from a corner
     let usual: Vec<Side> = [.Fixed(.Top), .Fixed(.Corner), if cut.is_some() { .Opened } else { .Fixed(.Under) }, .Fixed(.Front), .Fixed(.Right), .Cut]
     let glass: Glass = if all_glass { .All } else if named.len() > 0 { .Named(named) } else { .Nothing }
-    Request { source, out: path, title, sides: sides ?? usual, cut: cut ?? .Middle(1), width, glass, overhangs, points, faces, flawed }
+    Request { source, out: path, title, sides: sides ?? usual, cut, width, glass, overhangs, zoom, points, faces, flawed }
 }
 
 fn file_name(path: str) -> str {
@@ -250,10 +267,15 @@ fails { std.sys.IoError, NamedMeshError, FolderError, UsageError, SheetError, st
         }
         parts[nearest] = Part.with_face(parts[nearest].clone(), p)
     }
-    let middle = whole_extent(parts).middle()
+
     let cut = match r.cut {
-        .Plane(c) => c
-        .Middle(axis) => if axis == 0 { Cut.x(middle.x) } else if axis == 1 { Cut.y(middle.y) } else { Cut.z(middle.z) }
+        .None => usual_cut(parts)
+        .Some(.Plane(c)) => c
+        .Some(.Middle { axis, flipped }) => {
+            let middle = whole_extent(parts).middle()
+            let c = if axis == 0 { Cut.x(middle.x) } else if axis == 1 { Cut.y(middle.y) } else { Cut.z(middle.z) }
+            if flipped { c.flipped() } else { c }
+        }
     }
     let views: Vec<View> = [match s {
         .Fixed(v) => v
@@ -262,6 +284,7 @@ fails { std.sys.IoError, NamedMeshError, FolderError, UsageError, SheetError, st
     } for s in r.sides]
     let sheet = Sheet.with_width(Sheet.with_views(Sheet.new(r.title ?? usual_title, move parts), move views), r.width)
     for p in r.points { sheet = Sheet.with_point(move sheet, p) }
+    if r.zoom is .Some(z) { sheet = Sheet.zoomed(move sheet, at(z[0], z[1], z[2]), z[3]) }
     if bed is .Some(b) { sheet = Sheet.on_bed(move sheet, b) }
     let drawing = sheet.draw()?
     std.sys.Fs.write_atomic(r.out, drawing.picture.to_png())?
@@ -308,6 +331,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } {
         SheetError.CutMisses => complain("view: the cut does not go through the parts", 1)
         SheetError.TooManyViews => complain("view: more than twelve sides do not fit", 2)
         SheetError.TooManyTriangles => complain("view: too many triangles", 1)
+        SheetError.BadZoom => complain("view: the zoom must be at least a thousandth of the parts and at most a kilometer", 1)
         SheetError.BadPoint => complain("view: a point is farther than a kilometer away", 1)
         SheetError.NoParts | SheetError.NoViews | SheetError.BadWidth | SheetError.NoDirection => complain("view: nothing to draw", 1)
         std.sys.IoError { path, .. } => complain("view: cannot read or write $path", 1)

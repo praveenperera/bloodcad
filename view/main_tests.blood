@@ -1,0 +1,95 @@
+namespace view
+
+fn cube(size: f64, x: f64) -> Heap { block(at(x, 0.0, 0.0), at(x + size, size, size)) }
+
+fn refusal(args: [str]) -> str {
+    try {
+        let _ = Request.parse(args)?
+        "accepted"
+    } catch {
+        UsageError.Help => "help"
+        UsageError.Missing { option } => "missing $option"
+        UsageError.Unknown { option } => "unknown $option"
+        UsageError.BadValue { option, value } => "$option $value"
+        UsageError.NoSuchPart { name } | UsageError.SameName { name } => name.clone()
+    }
+}
+
+test "a command line is taken whole or refused by name" {
+    assert refusal(["a.stl", "-o", "a.png"]) == "accepted"
+    assert refusal(["a.stl"]) == "missing -o"
+    assert refusal(["-o", "a.png"]) == "missing PART.stl"
+    assert refusal(["a.stl", "-o"]) == "missing -o"
+    assert refusal(["a.stl", "-o", "b.stl"]) == "-o b.stl"
+    assert refusal(["a.stl", "-o", "a.png", "--spin", "3"]) == "unknown --spin"
+    assert refusal(["a.stl", "-o", "a.png", "--plate", "1"]) == "unknown --plate"
+    assert refusal(["a.stl", "-o", "a.png", "--sides", "front,rear"]) == "--sides rear"
+    assert refusal(["a.stl", "-o", "a.png", "--size", "100"]) == "--size 100"
+    assert refusal(["a.stl", "-o", "a.png", "--cut", "w=3"]) == "--cut w=3"
+    assert refusal(["a.stl", "-o", "a.png", "--cut", "0,0,0@1,2,3"]) == "--cut 0,0,0@1,2,3"
+    assert refusal(["a.stl", "-o", "a.png", "--point", "1,2"]) == "--point 1,2"
+    assert refusal(["a.stl", "-o", "a.png", "--overhangs", "91"]) == "--overhangs 91"
+    let r = Request.parse(["a.stl", "--overhangs", "b.stl", "-o", "x.png", "--cut", "-z=4", "--size", "1200"])?
+    assert r.source is .Files(files) && files.len() == 2
+    assert r.overhangs == .Some(45.0) && r.width == 1200
+    // the usual side views stay, and the view from below makes room for the opened part
+    assert r.sides.len() == 6 && r.sides[2] is .Opened
+    assert r.cut is .Some(.Plane(c)) && c.away.z == -1.0 && c.through.z == 4.0
+}
+
+test "the command writes a picture, and none for a broken part" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null } {
+        std.sys.Fs.write("good.stl", cube(10.0, 0.0).stl())?
+        run(["good.stl", "-o", "good.png", "--sides", "front,cut", "--zoom", "5,5,5,30", "--point", "5,0,5", "--face", "5,5,10"])?
+        let png = std.sys.Fs.read("good.png")?
+        assert png[1] == 80 && big_endian(png, 16) == 1500
+        let torn = cube(10.0, 0.0)
+        torn.corners.truncate(33)
+        std.sys.Fs.write("torn.stl", torn.stl())?
+        let open = try { run(["torn.stl", "-o", "torn.png"])?; false } catch { NamedMeshError { error: .Open { edges: 3 }, .. } => true, _ => ? }
+        assert open && !std.sys.Fs.exists("torn.png")?
+        run(["torn.stl", "-o", "torn.png", "--flawed"])?
+        assert std.sys.Fs.exists("torn.png")?
+        let stranger = try { run(["good.stl", "-o", "x.png", "--see-through", "lid"])?; "" } catch { UsageError.NoSuchPart { name } => name, _ => ? }
+        assert stranger == "lid" && !std.sys.Fs.exists("x.png")?
+    }
+}
+
+/// The parts list of two cubes, on two plates and side by side in the finished object
+fn list_of(one: [u8], two: [u8]) -> str {
+    let still = "[1,0,0, 0,1,0, 0,0,1, 0,0,0]"
+    let turned = "[0,1,0, -1,0,0, 0,0,1, 30,0,0]"
+    let first = "{\"id\": \"one\", \"mesh\": \"one.stl\", \"sha256\": \"${hex(std.crypto.sha256(one))}\", \"print_transform\": $still, \"assembly_transform\": $still}"
+    let second = "{\"id\": \"two\", \"mesh\": \"two.stl\", \"sha256\": \"${hex(std.crypto.sha256(two))}\", \"print_transform\": $still, \"assembly_transform\": $turned}"
+    let plates = "[{\"number\": 1, \"name\": \"a\", \"parts\": [\"one\"]}, {\"number\": 2, \"name\": \"b\", \"parts\": [\"two\"]}]"
+    "{\"format\": \"printable-parts\", \"version\": 1, \"unit\": \"mm\", \"model\": \"pair\", \"bed_mm\": {\"width\": 200, \"depth\": 100}, \"parts\": [$first, $second], \"plates\": $plates}"
+}
+
+test "a folder is shown assembled or by plate" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null } {
+        let (one, two) = (cube(10.0, 0.0).stl(), cube(20.0, 0.0).stl())
+        std.sys.Fs.make_dir_all("set")?
+        std.sys.Fs.write("set/one.stl", one)?
+        std.sys.Fs.write("set/two.stl", two)?
+        std.sys.Fs.write("set/parts.json", std.bytes.of_str(list_of(one, two)))?
+        let whole = load(Request.parse(["set", "-o", "a.png"])?)?
+        assert whole.0.len() == 2 && whole.2.is_none()
+        // a quarter turn puts the cube of 20 to the left of x = 30
+        let e = whole.0[1].mesh.extent()
+        assert e.low.x == 10.0 && e.high.x == 30.0 && e.low.y == 0.0 && e.high.y == 20.0
+        let plate = load(Request.parse(["set", "-o", "a.png", "--plate", "2"])?)?
+        assert plate.0.len() == 1 && plate.0[0].name == "two" && plate.0[0].mesh.extent().high.x == 20.0
+        assert plate.2 is .Some(b) && b.width == 200.0 && b.depth == 100.0
+        let third = try { let _ = load(Request.parse(["set", "-o", "a.png", "--plate", "3"])?)?; false } catch { FolderError.NoSuchPlate { number: 3 } => true, _ => ? }
+        assert third
+        std.sys.Fs.write("set/two.stl", one)?
+        let changed = try { let _ = load(Request.parse(["set", "-o", "a.png"])?)?; "" } catch { FolderError.ChangedMesh { name } => name, _ => ? }
+        assert changed == "two"
+    }
+}
+
+test "parts that hang over the bed are reported" {
+    let part = cube(20.0, 95.0).part("cube")?
+    let d = Sheet.on_bed(Sheet.with_views(Sheet.new("bed", [part]), [.Top]), Bed.new(200.0, 100.0)).draw()?
+    assert d.problems.len() == 1 && d.problems[0] == "the parts run off the bed"
+}

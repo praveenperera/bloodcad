@@ -10,7 +10,7 @@ const STEPS: i64 = 256
 ///
 /// Corners are rounded to a fine grid first, and then every test is exact. Triangles that share
 /// an edge therefore cover each sample along it exactly once
-@derive(Copy) struct Patch {
+struct Patch {
     borders: [Border; 3]
     /// Whether the outside faces the viewer
     front: bool
@@ -251,9 +251,12 @@ fn Ink.trace(mut k: Ink, over: Option<view Layer>, a: Point, b: Point, level: u8
 fn Blade.holds(s: Blade, p: Point) -> bool { s.past(p).abs() <= s.slack }
 
 /// The part of a line that a cut leaves over
+///
+/// A line that only starts in the plane and leads away from what is left goes completely
 fn Blade.keep(s: Blade, a: Point, b: Point) -> Option<(Point, Point)> {
-    let (p, q) = (s.past(a) - s.slack, s.past(b) - s.slack)
-    if p > 0.0 && q > 0.0 { return .None }
+    let (p, q) = (s.past(a), s.past(b))
+    if s.holds(a) && s.holds(b) { return .Some((a, b)) }
+    if p >= -s.slack && q >= -s.slack { return .None }
     if p <= 0.0 && q <= 0.0 { return .Some((a, b)) }
     let middle = a.plus(b.minus(a).times(p / (p - q)))
     if p > 0.0 { .Some((middle, b)) } else { .Some((a, middle)) }
@@ -261,6 +264,9 @@ fn Blade.keep(s: Blade, a: Point, b: Point) -> Option<(Point, Point)> {
 
 /// Where a cut crosses a triangle, if it does so along a line
 fn Blade.crossing(s: Blade, a: Point, b: Point, c: Point) -> Option<(Point, Point)> {
+    // a triangle that only touches the plane has a side in it, or nothing
+    let (p, q, r) = (s.past(a), s.past(b), s.past(c))
+    if p.min(q).min(r) >= -s.slack || p.max(q).max(r) <= s.slack { return .None }
     let ends: Vec<Point> = []
     for side in [(a, b), (b, c), (c, a)] {
         let (p, q) = (s.past(side.0), s.past(side.1))
@@ -268,4 +274,21 @@ fn Blade.crossing(s: Blade, a: Point, b: Point, c: Point) -> Option<(Point, Poin
         if (p > 0.0) != (q > 0.0) { ends.push(side.0.plus(side.1.minus(side.0).times(p / (p - q)))) }
     }
     if ends.len() == 2 { .Some((ends[0], ends[1])) } else { .None }
+}
+
+/// The part of a line that is on a layer of the given size, with room for its width
+fn on_layer(a: Point, b: Point, width: u64, height: u64) -> Option<(Point, Point)> {
+    let (from, to): (f64, f64) = (0.0, 1.0)
+    let d = b.minus(a)
+    for (start, step, size) in [(a.x, d.x, width), (a.y, d.y, height)] {
+        let (low, high) = (-8.0 - start, size.to_f64() + 8.0 - start)
+        if step == 0.0 {
+            if low > 0.0 || high < 0.0 { return .None }
+            continue
+        }
+        from = from.max((low / step).min(high / step))
+        to = to.min((low / step).max(high / step))
+    }
+    if from > to { return .None }
+    .Some((a.plus(d.times(from)), a.plus(d.times(to))))
 }

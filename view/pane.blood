@@ -23,7 +23,7 @@ fn Cut.name(c: Cut) -> str {
     if n.x.abs() > 1.0 - 1e-12 { "x = ${short(p.x)}" }
     else if n.y.abs() > 1.0 - 1e-12 { "y = ${short(p.y)}" }
     else if n.z.abs() > 1.0 - 1e-12 { "z = ${short(p.z)}" }
-    else { "a slanted plane" }
+    else { "a slant through ${place(p)}" }
 }
 
 /// One picture on a sheet
@@ -120,6 +120,8 @@ pub struct Pane {
     pub enlarged: bool
     /// Width of one dot of the letters in pixels
     priv size: u64
+    /// Room for the upright ruler in pixels
+    priv ruler: f64
 }
 
 /// Where a point shows, in pixels from the left and top of its pane
@@ -181,7 +183,7 @@ fn shaded(c: Color, by: f64) -> Color {
 }
 
 /// What is common to all panes of a sheet
-struct Scene { parts: Vec<Part>, first: Vec<u32>, solid_extent: Extent, extent: Extent, bed: Option<Bed>, spots: Vec<Point>, overlaps: Vec<Overlap>, slack: f64 }
+struct Scene { parts: Vec<Part>, first: Vec<u32>, solid_extent: Extent, extent: Extent, bed: Option<Bed>, spots: Vec<Point>, zoom: Option<Zoom>, overlaps: Vec<Overlap>, slack: f64 }
 
 /// A drawn pane, and how many of its samples show the inner side of a surface
 struct Drawn { picture: Picture, inner: u64 }
@@ -202,12 +204,14 @@ fn Pane.draw(pane: Pane, s: Scene) -> Drawn {
         let through = p.look == Look.SeeThrough
         let tally = if blade.is_some() { Tally.over(seen[i], width, height) } else { Tally { left: 0, right: 0, top: 0, bottom: 0, count: [] } }
         for t in 0..p.mesh.triangle_count() {
-            let base = match p.paint[t] {
-                .Plain => part_color(i)
-                .Overhang => HANGING
-                .Chosen => CHOSEN
+            // marks keep their color, whatever way they face
+            let (base, least) = match p.paint[t] {
+                .Plain => (part_color(i), 0.0f64)
+                .Overhang => (HANGING, 0.75f64)
+                .Chosen => (CHOSEN, 0.75f64)
             }
-            colors.push(shaded(base, brightness(pane.camera.see(p.mesh.normal(t)))))
+            let lit = brightness(pane.camera.see(p.mesh.normal(t)))
+            colors.push(shaded(base, least + (1.0 - least) * lit))
             let c = p.mesh.corners
             let patch = Patch.of(seen[i][c[3 * t]], seen[i][c[3 * t + 1]], seen[i][c[3 * t + 2]], width, height)
             if patch is .Some(f) {
@@ -260,7 +264,9 @@ fn Pane.outline(pane: Pane, p: Part, seen: [Point], blade: Option<Blade>, solid:
             if b.crossing(seen[c[3 * t]], seen[c[3 * t + 1]], seen[c[3 * t + 2]]) is .Some(rim) { lines.push((rim.0, rim.1, OUTLINE)) }
         }
     }
-    for l in lines {
+    for whole in lines {
+        let .Some(ends) = on_layer(whole.0, whole.1, solid.width, solid.height) else { continue }
+        let l = (ends.0, ends.1, whole.2)
         if l.2 == TORN { ink.trace(.None, l.0, l.1, TORN, slack) }
         else if p.look == Look.SeeThrough {
             ink.trace(.Some(solid), l.0, l.1, FAINT, slack)
@@ -285,6 +291,8 @@ fn Pane.finish(pane: Pane, s: Scene, solid: Layer, glass: Layer, ink: Ink, color
     let picture = Picture.blank(pane.width, pane.height, PAPER)
     pane.draw_paper(mut picture, s.bed)
     let inner: u64 = 0
+    // with several parts, the hatching has to show whose material it is
+    let hatch: u64 = if s.parts.len() > 1 { 9 } else { 4 }
     let marks = pane.overlap_mask(s)
     for y in 0..pane.height { for x in 0..pane.width {
         let paper = picture.pixel(x, y)
@@ -300,7 +308,7 @@ fn Pane.finish(pane: Pane, s: Scene, solid: Layer, glass: Layer, ink: Ink, color
                     let part = (owner - CUT_FACE).to_u64()
                     // hatching runs the other way in every second part
                     let along = if part % 2 == 0 { u + v } else { u + solid.height - v }
-                    c = if along % 27 < 4 { shaded(part_color(part), 0.62) } else { CUT_COLOR }
+                    c = if along % 27 < hatch { shaded(part_color(part), 0.62) } else { CUT_COLOR }
                 } else if owner >= INNER {
                     inner += 1
                     c = INSIDE
@@ -346,7 +354,7 @@ fn Layer.shade(l: Layer, x: u64, y: u64, scale: f64) -> f64 {
     let here = l.depth[v.to_u64() * l.width + u.to_u64()]
     if here == std.f64.NEG_INFINITY { return 1.0 }
     let sum: f64 = 0.0
-    for r in [1i64, 2i64, 3i64, 5i64, 8i64, 12i64] {
+    for r in [1i64, 2i64, 3i64, 4i64, 6i64, 8i64] {
         let most = 1.5 * r.to_f64()
         for d in [(1i64, 0i64), (0i64, 1i64), (1i64, 1i64), (1i64, -1i64)] {
             let (du, dv) = (d.0 * r * FINE.to_i64(), d.1 * r * FINE.to_i64())
@@ -355,7 +363,7 @@ fn Layer.shade(l: Layer, x: u64, y: u64, scale: f64) -> f64 {
             sum += (one + two).max(0.0) / most
         }
     }
-    1.0 - (sum / 24.0 * 0.7).min(0.45)
+    1.0 - (sum / 24.0 * 0.5).min(0.35)
 }
 
 fn Layer.height_at(l: Layer, x: i64, y: i64) -> f64 {

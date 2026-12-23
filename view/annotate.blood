@@ -6,11 +6,12 @@ const AXIS_NAMES: [str; 3] = ["x", "y", "z"]
 fn Pane.ticks(p: Pane, along: Point, from: f64, to: f64) -> Vec<(f64, f64)> {
     let .Some(axis) = axis_of(along) else { return [] }
     let k = p.size.to_f64()
-    let step = round_length(30.0 * k / p.scale)
+    let level = along.dot(p.camera.right).abs() > 0.5
+    // numbers side by side need more room than numbers above each other
+    let step = round_length(if level { 30.0 } else { 15.0 } * k / p.scale)
     let unit = axis_vector(axis)
     // coordinate of the pane's middle on this axis, and which way it grows on the picture
     let center = p.camera.right.times(p.middle.x).plus(p.camera.up.times(p.middle.y)).dot(unit)
-    let level = along.dot(p.camera.right).abs() > 0.5
     let grows = along.dot(unit)
     let list: Vec<(f64, f64)> = []
     let reach = (p.width + p.height).to_f64() / p.scale
@@ -29,7 +30,7 @@ fn axis_vector(axis: u64) -> Point { at(if axis == 0 { 1.0 } else { 0.0 }, if ax
 /// Left, right, top and bottom of the field between the rulers
 fn Pane.field(p: Pane) -> (f64, f64, f64, f64) {
     let k = p.size.to_f64()
-    (30.0 * k, p.width.to_f64() - 6.0 * k, 18.0 * k, p.height.to_f64() - 29.0 * k)
+    (p.ruler, p.width.to_f64() - 6.0 * k, 18.0 * k, p.height.to_f64() - 29.0 * k)
 }
 
 /// Draws what lies behind the parts: ruler lines and the outline of the bed
@@ -48,6 +49,33 @@ fn Pane.draw_paper(p: Pane, mut picture: Picture, bed: Option<Bed>) {
     }
 }
 
+/// A mark on a ruler, either at a round number or where the parts end
+struct RulerMark { spot: f64, text: str, end: bool, shown: bool }
+
+fn RulerMark.color(m: RulerMark) -> Color { if m.end { INK } else { QUIET } }
+
+/// All marks of one ruler. The ends of the parts come first, and push out round numbers beside them
+fn Pane.numbers(p: Pane, e: Extent, along: Point, from: f64, to: f64) -> Vec<RulerMark> {
+    let level = along.dot(p.camera.right).abs() > 0.5
+    let k = p.size.to_f64()
+    let axis = axis_vector(axis_of(along) ?? 0)
+    let ends: Vec<(f64, f64)> = []
+    for q in [e.low, e.high] {
+        let (x, y) = p.inside(q)
+        ends.push((if level { x } else { y }, q.dot(axis)))
+    }
+    let room: f64 = if level { 26.0 } else { 9.0 }
+    // a part that is too thin for two numbers has only the round ones
+    let fits = (ends[0].0 - ends[1].0).abs() >= room * k
+    let list: Vec<RulerMark> = []
+    if fits { for t in ends { if t.0 >= from && t.0 <= to { list.push(RulerMark { spot: t.0, text: short(t.1), end: true, shown: true }) } } }
+    for t in p.ticks(along, from, to) {
+        let free = !fits || ((ends[0].0 - t.0).abs() >= room * k && (ends[1].0 - t.0).abs() >= room * k)
+        list.push(RulerMark { spot: t.0, text: short(t.1), end: false, shown: free })
+    }
+    list
+}
+
 /// Text with a white rim, to be read on any ground
 fn Picture.clear_text(mut p: Picture, left: i64, top: i64, size: u64, color: Color, text: str) {
     for dx in [-2i64, 0i64, 2i64] { for dy in [-2i64, 0i64, 2i64] { p.text(left + dx, top + dy, size, PAPER, text) } }
@@ -60,6 +88,14 @@ fn Picture.annotate(mut p: Picture, pane: Pane, s: Scene) {
     let k = size.to_i64()
     let (width, height) = (pane.width.to_i64(), pane.height.to_i64())
     p.frame(x0, y0, width, height, rgb(190, 197, 207))
+    if s.zoom.is_some() {
+        // a zoom fills the whole pane, so the names and rulers get their ground back
+        let (_, _, top, bottom) = pane.field()
+        p.fill(x0, y0, width, top.to_i64(), PAPER)
+        p.fill(x0, y0 + bottom.to_i64(), width, height - bottom.to_i64(), PAPER)
+        if pane.camera.is_square() { p.fill(x0, y0, pane.ruler.to_i64(), height, PAPER) }
+        p.frame(x0, y0, width, height, rgb(190, 197, 207))
+    }
     let (name, from) = pane.view.title()
     let after = if pane.enlarged { "$from, larger scale" } else { from.clone() }
     p.text(x0 + 5 * k, y0 + 5 * k, size, INK, name)
@@ -70,17 +106,18 @@ fn Picture.annotate(mut p: Picture, pane: Pane, s: Scene) {
     let square = pane.camera.is_square()
     if square {
         let (left, right, top, bottom) = pane.field()
-        let (across, up) = (axis_of(pane.camera.right) ?? 0, axis_of(pane.camera.up) ?? 0)
         let base = y0 + bottom.to_i64()
-        for t in pane.ticks(pane.camera.right, left, right) {
-            let (x, text) = (x0 + t.0.floor().to_i64(), short(t.1))
-            p.fill(x, base, 1, 3 * k, QUIET)
-            p.text(x - (text_width(text, size) / 2).to_i64(), base + 4 * k, size, QUIET, text)
+        for n in pane.numbers(s.solid_extent, pane.camera.right, left, right) {
+            let x = x0 + n.spot.floor().to_i64()
+            p.fill(x, base, if n.end { k } else { 1 }, 3 * k, n.color())
+            // the last number may be wider than the room beside the part
+            let wide = text_width(n.text, size).to_i64()
+            if n.shown { p.text(std.num.min(x - wide / 2, x0 + width - wide - 2 * k), base + 4 * k, size, n.color(), n.text) }
         }
-        for t in pane.ticks(pane.camera.up, top + 6.0 * size.to_f64(), bottom - 5.0 * size.to_f64()) {
-            let (y, text) = (y0 + t.0.floor().to_i64(), short(t.1))
-            p.fill(x0 + left.to_i64() - 3 * k, y, 3 * k, 1, QUIET)
-            p.text(x0 + left.to_i64() - 4 * k - text_width(text, size).to_i64(), y - 3 * k, size, QUIET, text)
+        for n in pane.numbers(s.solid_extent, pane.camera.up, top + 6.0 * size.to_f64(), bottom - 1.5 * size.to_f64()) {
+            let y = y0 + n.spot.floor().to_i64()
+            p.fill(x0 + left.to_i64() - 3 * k, y, 3 * k, if n.end { k } else { 1 }, n.color())
+            if n.shown { p.text(x0 + left.to_i64() - 4 * k - text_width(n.text, size).to_i64(), y - 3 * k, size, n.color(), n.text) }
         }
         p.fill(x0 + left.to_i64(), base, (right - left).to_i64(), 1, QUIET)
         p.fill(x0 + left.to_i64(), y0 + top.to_i64(), 1, (bottom - top).to_i64(), QUIET)
@@ -129,7 +166,7 @@ fn Picture.spot(mut p: Picture, pane: Pane, place: Point, name: str, color: Colo
 /// or away from it is left out
 fn Picture.axes(mut p: Picture, pane: Pane, x: i64, y: i64, square: bool) {
     let k = pane.size.to_f64()
-    let long = if square { 11.0 * k } else { 15.0 * k }
+    let long = if square { 8.0 * k } else { 15.0 * k }
     let (cx, cy) = (x.to_f64(), y.to_f64())
     for axis in 0..3 {
         let d = pane.camera.see(axis_vector(axis))
@@ -181,6 +218,10 @@ fn Scene.heading(s: Scene, views: [View]) -> Vec<Entry> {
         if s.parts.len() > 1 { list.push(Entry { sample: .Some(.Flat(part_color(i))), text: "${p.name}: ${lengths(p.extent().size())}$glass" }) }
     }
     if views.any({ v => v.cut().is_some() }) { list.push(Entry { sample: .Some(.Hatched(CUT_COLOR)), text: "cut face" }) }
+    if s.zoom is .Some(z) { list.push(Entry { sample: .None, text: "zoomed to ${short(z.size)} mm around ${place(z.place)}" }) }
+    for p in s.parts { for c in p.cavities {
+        list.push(Entry { sample: .None, text: "sealed cavity: ${short(c.volume)} mm3 around ${place(c.extent.middle())}, seen only in a cut" })
+    } }
     let (hangs, limit, chosen): (f64, Option<f64>, f64) = (0.0, .None, 0.0)
     for p in s.parts {
         if p.overhang is .Some(d) { limit = .Some(d) }

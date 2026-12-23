@@ -13,7 +13,7 @@ namespace view
 /// A named mesh as it appears in a picture
 ///
 /// A part is either closed and faces outward, or it is known to be flawed and every picture says so
-pub struct Part { priv name: str, priv mesh: Mesh, priv look: Look, priv flawed: bool, priv overhang: Option<f64>, priv paint: Vec<Paint> }
+pub struct Part { priv name: str, priv mesh: Mesh, priv look: Look, priv flawed: bool, priv overhang: Option<f64>, priv cavities: Vec<Cavity>, priv paint: Vec<Paint> }
 
 /// A part from a closed surface that faces outward. Anything else is refused
 pub fn Part.new(name: str, move mesh: Mesh) -> Part fails { MeshError } {
@@ -28,7 +28,8 @@ pub fn Part.new(name: str, move mesh: Mesh) -> Part fails { MeshError } {
 pub fn Part.flawed(name: str, move mesh: Mesh) -> Part {
     let flawed = mesh.open_edges() > 0 || mesh.volume() <= 0.0
     let paint: Vec<Paint> = Vec.filled(mesh.triangle_count(), Paint.Plain)
-    Part { name: name.clone(), mesh, look: .Solid, flawed, overhang: .None, paint }
+    let cavities: Vec<Cavity> = if flawed { [] } else { mesh.cavities() }
+    Part { name: name.clone(), mesh, look: .Solid, flawed, overhang: .None, cavities, paint }
 }
 
 pub fn Part.name(p: Part) -> str { p.name.clone() }
@@ -81,4 +82,21 @@ fn whole_extent(parts: [Part]) -> Extent requires parts.len() > 0 {
     let e = parts[0].extent()
     for p in parts { e = e.with(p.extent()) }
     e
+}
+
+/// The cut that a sheet has if none is asked for: through the middle, seen from the front
+///
+/// If that misses every sealed cavity, it goes through the largest one, which no other view shows
+pub fn usual_cut(parts: [Part]) -> Cut requires parts.len() > 0 {
+    let middle = whole_extent(parts).middle().y
+    let largest: Option<Cavity> = .None
+    for p in parts { for c in p.cavities {
+        if c.extent.low.y < middle && middle < c.extent.high.y { return Cut.y(middle) }
+        if largest is .Some(l) { if l.volume >= c.volume { continue } }
+        largest = .Some(c)
+    } }
+    match largest {
+        .Some(c) => Cut.y(c.extent.middle().y)
+        .None => Cut.y(middle)
+    }
 }
