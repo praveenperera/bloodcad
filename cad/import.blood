@@ -155,14 +155,17 @@ fn Mesh.bodies(m: Mesh) -> Vec<MeshBody> fails { ImportError } {
     let by_size = outer.clone()
     by_size.sort_by { a, b => if volumes[a] < volumes[b] { Ordering.Less } else if volumes[a] > volumes[b] { Ordering.Greater } else { a.cmp(b) } }
     let home: Vec<u64> = Vec.from_fn<u64>(count) { i => i }
+    let trees: Map<u64, BoxTree> = Map.new()
     for i in 0..count {
         if volumes[i] > 0.0 { continue }
-        let p = pieces[i].points[0]
         let best = count
         for o in by_size {
-            if !boxes[o].holds(boxes[i]) || pieces[o].winding_at(p) <= 0.5 { continue }
-            best = o
-            break
+            if !boxes[o].holds(boxes[i]) { continue }
+            if !trees.contains(o) { trees.insert(o, pieces[o].tree(0.0)) }
+            if trees.get_view(o) is .Some(tree) && pieces[o].turns_around_by(tree, pieces[i]) > 0 {
+                best = o
+                break
+            }
         }
         if best == count { fail .Shape(.InsideOut) }
         home[i] = best

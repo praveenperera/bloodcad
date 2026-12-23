@@ -104,3 +104,28 @@ test "a far end or a far body does not change the verdict near the origin" {
     let there: Vec<[V3; 3]> = [[t[0].plus(far), t[1].plus(far), t[2].plus(far)] for t in block_with(thin, 5.0)?]
     assert bodies_refused(there) == .Some(ImportError.CrossesItself)
 }
+
+test "a cavity may touch the outside of its body at a point" {
+    // the six tips of an octahedron lie on the middles of the sides of its cube
+    let tips = [v3(5.0, 0.0, 0.0), v3(-5.0, 0.0, 0.0), v3(0.0, 5.0, 0.0), v3(0.0, -5.0, 0.0), v3(0.0, 0.0, 5.0), v3(0.0, 0.0, -5.0)]
+    let hole: Vec<[V3; 3]> = []
+    for i in 0..2u64 { for j in 2..4u64 { for k in 4..6u64 {
+        // an even number of steps to the far tips keeps the way around
+        hole.push(if (i + j + k) % 2 == 0 { [tips[i], tips[j], tips[k]] } else { [tips[i], tips[k], tips[j]] })
+    } } }
+    // rounding puts a tip on either side of the face, so each of them comes first once, at two angles
+    for angle in [0.0f64, 17.0] {
+        let turn = Affine.turn_x(angle).then(Affine.turn_z(2.0 * angle))
+        for start in 0..8u64 {
+            let places = loose([cube(10.0, 0.0, 0.0, 0.0)?])
+            for i in 0..8u64 { places.push(turned_over([hole[(start + i) % 8]])[0]) }
+            let turned: Vec<[V3; 3]> = [[turn.point(t[0]), turn.point(t[1]), turn.point(t[2])] for t in places]
+            let bodies = import_mesh(turned)?.to_solids()?
+            assert bodies.len() == 1 && bodies[0].shell_count() == 2 && near(bodies[0].volume(), 1000.0 - 500.0 / 3.0, 1e-9)
+        }
+    }
+    // the same shape from a Boolean, which puts points of the cube on the tips
+    let part = cut(cube(10.0, 0.0, 0.0, 0.0)?, import_mesh(hole)?.to_solids()?[0])?
+    let back = part.to_mesh().to_solids()?
+    assert back.len() == 1 && near(back[0].volume(), 1000.0 - 500.0 / 3.0, 1e-9)
+}

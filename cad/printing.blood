@@ -186,7 +186,10 @@ const SURFACE_SPOTS: u64 = 64
 /// where `inner` is the farthest from `s`
 fn Solid.turns_around(s: Solid, inner: Solid) -> i64 {
     if !s.bounds().touches(inner.bounds()) { return 0 }
-    let tree = s.tree(0.0)
+    s.turns_around_by(s.tree(0.0), inner)
+}
+/// The same with the tree of `s`, for many inner surfaces
+fn Solid.turns_around_by(s: Solid, tree: BoxTree, inner: Solid) -> i64 {
     let count = inner.triangle_count()
     let tries = std.num.min(count, SURFACE_SPOTS)
     let spot = inner.corner(0)
