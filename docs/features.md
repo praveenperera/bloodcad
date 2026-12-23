@@ -142,7 +142,8 @@ fn handle() -> cad.Solid fails { cad.ShapeError, cad.DrawingError, cad.FeatureEr
   for each mm, `.Stops` from place to place
 - `size` makes it larger and smaller: `.To` and `.EasedTo` the end, `.Stops` with
   a factor for x and y at each place. `.WidthTo` and `.ReachTo` follow a second
-  path. A handle that is thicker in the middle needs three stops
+  path, which can have corners but no steps (`BadPath`). A handle that is thicker in
+  the middle needs three stops
 - `wall` leaves a tube. `.Inside(2.0)` keeps the outline and `.Outside(2.0)` keeps
   the passage. The wall is 2 mm measured square to its surface, also where the
   outline changes, twists or bends
