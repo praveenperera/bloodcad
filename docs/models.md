@@ -65,6 +65,7 @@ Every model is a program with these commands. `./bloodcad.sh check mybox width=8
 | `--file VALUES.json` | Reads values from a file. Command-line arguments override it |
 | `--variant NAME` | Uses only this variant from the file |
 | `--printer PROFILE.json` | Uses fits, allowances, and bed size from your printer profile, as [printers.md](printers.md) describes |
+| `--step` | With `export`, also writes `mybox.step` for a CAD program: the finished object, with a named and colored body for each part. Its curves are [flat facets](step.md) |
 | `--json` | Prints a JSON report for programs instead of text |
 | `--fresh` | Only for `export`: replaces all files of an earlier version, even when parts were renamed or removed. See [Revisions](#revisions) |
 

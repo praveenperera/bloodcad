@@ -38,6 +38,8 @@ export function inspect(triangles: Triangle[]) {
   // measuring from a corner of the mesh keeps the sums accurate far from the origin
   const origin = triangles[0]?.[0] ?? [0, 0, 0];
   let flat = 0, sum = 0, skin = 0, middle: Vec = [0, 0, 0];
+  /** A point of each triangle, and six times the volume between the triangle and the origin */
+  const wedges: [string, number][] = [];
   for (const triangle of triangles) {
     const keys = triangle.map(String);
     triangle.forEach((q, j) => {
@@ -59,9 +61,12 @@ export function inspect(triangles: Triangle[]) {
     const [a, b, c] = triangle.map((q) => minus(q, origin)) as Triangle;
     const six = dot(a, cross(b, c));
     sum += six / 6;
+    wedges.push([keys[0]!, six]);
     middle = along(middle, along(along(a, b, 1), c, 1), six / 24);
   }
   const uses = [...edges.values()];
+  const rooms = new Map<string, number>();
+  for (const [key, six] of wedges) rooms.set(top(key), (rooms.get(top(key)) ?? 0) + six);
   return {
     count: triangles.length,
     /** Edges of a single triangle, which leave a hole */
@@ -79,6 +84,8 @@ export function inspect(triangles: Triangle[]) {
     box: [...low, ...high],
     /** Surfaces that do not hang together, where a sealed cavity counts as one */
     surfaces: [...next.keys()].filter((key) => next.get(key) === key).length,
+    /** Those of them that face out, so without the cavities */
+    bodies: [...rooms.values()].filter((six) => six > 0).length,
     /** Points - edges + triangles: 2 for each surface like a ball, less 2 for each tunnel */
     euler: next.size - edges.size + triangles.length,
   };

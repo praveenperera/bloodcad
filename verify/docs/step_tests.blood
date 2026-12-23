@@ -1,0 +1,19 @@
+namespace doc_examples.step
+
+test "the examples of step.md write a solid and an assembly" {
+    provide { std.sys.MemFs } {
+        let bracket = cad.box(40.0, 30.0, 5.0)?
+        std.sys.Fs.write_atomic("bracket.step", files.step(bracket)?.bytes())?
+        assert std.sys.Fs.read_text("bracket.step")?.contains("MANIFOLD_SOLID_BREP") && files.step(bracket)?.faces == 6
+
+        let (plate, bolt) = (bracket, cad.cylinder(3.0, 20.0)?)
+        let steel = cad.Color.hex("#8A8D91")?
+        let left = cad.Placement.new(cad.Affine.shift(cad.v3(10.0, 15.0, 5.0)))?
+        let right = cad.Placement.new(cad.Affine.shift(cad.v3(30.0, 15.0, 5.0)))?
+        let facets = files.step(bolt)?.faces
+        let bolt = files.StepPart { name: cad.PartName.new("bolt")?, shape: bolt.painted().with_color(steel), places: [left, right] }
+        let plate = files.StepPart { name: cad.PartName.new("plate")?, shape: plate.painted() }
+        let file = files.step_parts([plate, bolt], cad.PartName.new("mount")?)?
+        assert file.bodies == 2 && file.faces == 6 + facets
+    }
+}

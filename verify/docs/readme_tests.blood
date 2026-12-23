@@ -27,6 +27,8 @@ test "the bracket becomes a file" {
         std.sys.Fs.write_atomic("bracket.stl", part.to_stl()?)?
         let back = cad.read_stl(std.sys.Fs.read("bracket.stl")?)?.to_solid()?
         assert (back.volume() / part.volume() - 1.0).abs() < 1e-6 && back.bounds().size().z == 30.0
+        std.sys.Fs.write_atomic("bracket.step", files.step(part)?.bytes())?
+        assert std.sys.Fs.read_text("bracket.step")?.contains("MANIFOLD_SOLID_BREP")
     }
 }
 
