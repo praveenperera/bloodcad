@@ -67,7 +67,22 @@ fn sleeve() -> cad.Solid fails { cad.ShapeError } {
 }
 ```
 
-Start at x = 0 for a part without a hole. `Sheet.revolve` turns a drawing around any other axis.
+Start at x = 0 for a part without a hole. `Sheet.revolve` turns a drawing around any other axis. A `Path` draws a half with
+round sides:
+
+```blood
+/// A peg of 20 mm with half a ball on top, 15 mm high
+fn peg() -> cad.Solid fails { cad.ShapeError } {
+    let slant = 10.0 * cad.sin_cos_degrees(45.0).0
+    let half = cad.Path.start(cad.v2(0.0, 0.0))?
+    half.line_to(cad.v2(10.0, 0.0))?
+    half.line_to(cad.v2(10.0, 5.0))?
+    // through a point on the way to the end
+    half.arc_through(cad.v2(slant, 5.0 + slant), cad.v2(0.0, 15.0))?
+    // `close` draws the last line, here down the axis
+    cad.revolve(cad.Profile.new(half.close()?)?)?
+}
+```
 
 ## A bevel or a round on one end only
 
@@ -121,7 +136,8 @@ fn exact_tube() -> cad.Solid fails { cad.ShapeError } {
 ```
 
 The first number goes from 0.00002 to 10 mm, the second from 0.1 to 90 degrees. Others fail with `BadTolerance`. Very fine
-curves cost time and can fail with `TooFine`. [features.md](features.md#accuracy) has the measured numbers.
+curves cost time and can fail with `TooFine`. The values above make about four times as many triangles as the default, so use
+[a release build](models.md#dev-or-release) with them. [features.md](features.md#accuracy) has the measured numbers.
 
 ## Measure a part
 
@@ -175,9 +191,10 @@ when the text is no number. `examples/label` does so.
 | --- | --- |
 | The size, and where the part lies | `part.bounds()`, with `low`, `high` and `size()` |
 | The thickness of a wall at a place | `material(part, from, to)` |
-| The depth of a pocket, the height of a step | `place(faces, direction, a, b)` for both faces |
+| The depth of a pocket, the height of a step | `place(faces, direction, a, b)` for both faces. It gives the middle of each, so subtract their `z` |
 | Holes, rounded corners, the angle of a cone | `find_faces` and `kind()` |
 | The gap between two parts | `cad.closest_points(a, b).distance` |
+| How far a curved surface is from its formula | [`farthest_off`](#compare-a-curved-surface-with-its-true-shape) |
 
 [inspect.md](inspect.md#measuring) lists what else can be measured. In a test, the same calls take
 `made.solid("stand")?` in place of a file: [models.md](models.md#test).
@@ -208,21 +225,63 @@ To see a number while you work, wrap it in `dbg(...)`, as in `let volume = dbg(p
 A wall counts where two faces are within 30 degrees of parallel. So the check says `a sharp edge` where they meet, as
 at the tip of a wedge or in the corner of a letter. That hides the thinnest wall elsewhere, so look at a cut then.
 
+The shortest way through can be a little shorter than this wall. The check measures from faces, and where two round
+passages cross, the nearest places are edges between facets: it said 2.505 mm for 2.5 mm. For the least wall
+between two holes, measure the two solids that cut them: `cad.closest_points(first, second).distance`.
+
+## Compare a curved surface with its true shape
+
+Write how far a point is from the true surface as a formula, and ask it for points all over the part:
+
+```blood
+/// The largest distance between the surface of a part and its true shape, where `off` is the distance of a point from that shape
+///
+/// It looks at the corners and the middle of every triangle, so also at the places where flat pieces miss a curve most
+fn farthest_off(part: cad.Solid, off: cad.V3 -> f64) -> f64 {
+    let (points, corners) = (part.points(), part.corners())
+    let worst = 0.0f64
+    for t in 0..part.triangle_count() {
+        let (a, b, c) = (points[corners[3 * t]], points[corners[3 * t + 1]], points[corners[3 * t + 2]])
+        for p in [a, b, c, a.plus(b).times(0.5), b.plus(c).times(0.5), c.plus(a).times(0.5), a.plus(b).plus(c).times(1.0 / 3.0)] {
+            worst = worst.max(off(p).abs())
+        }
+    }
+    worst
+}
+
+/// How far a point is from a block of 40 x 30 x 20 mm around the origin with rounds of 4 mm: its surface lies 4 mm
+/// around a smaller block
+fn off_pebble(p: cad.V3) -> f64 {
+    let half = cad.v3(16.0, 11.0, 6.0)
+    p.minus(p.low(half).high(half.times(-1.0))).len() - 4.0
+}
+```
+
+`farthest_off(part, { p => off_pebble(p) })` then gives the largest error in mm. For a ball with a radius of 10 mm around `middle`, the
+formula is `p.minus(middle).len() - 10.0`. For a rod along z with that radius, it is `(p.x * p.x + p.y * p.y).sqrt() - 10.0`, but only on
+its round face, so leave out points at its ends. Expect up to the tolerance, and up to 2.5 times as much
+[where rounds meet](features.md#accuracy).
+
 ## Is this overhang fine?
 
 `kit` warns, and names the place with the part turned the way it prints, when more than 1 mm² of it faces down within 40 degrees of level, since it cannot know what holds it.
-These usually print without supports. They are common rules for PLA and a 0.4 mm nozzle, not tests of this project:
+The first row that fits says what to do. These are common rules for PLA and a 0.4 mm nozzle, not tests of this project:
 
-| What hangs | Supports |
+| What hangs | What it needs |
 | --- | --- |
-| The top of a round hole that lies on its side, up to about 8 mm wide | None. It sags a little, so give a screw 0.2 mm more room |
-| A wider round hole on its side | Yes, or turn the part, or give the hole a roof at 45 degrees, as `teardrop` below does. Up to about 20 mm it also prints without either when it may be rough and a little too low at the top |
-| A rounded edge that starts level on the bed, up to a radius of about 5 mm | None. Each layer reaches out by less than 1 mm over the one below. The lowest millimeter gets rough. For a clean edge, bevel it at 45 degrees |
-| The underside of a thread, up to about 60 degrees from upright and 1.5 mm wide | None. Each layer rests on most of the last. The underside gets rough. No print has shown this yet |
-| A ledge up to 1 mm wide | None |
-| A flat roof held at both ends or all around, up to about 20 mm across, such as the end of a blind hole | None, it is a bridge. Its underside is rough |
-| A flat roof held at one side, or a wide one in the middle of nowhere | Yes, or turn the part, or bevel it at 45 degrees |
-| The ceiling of a sealed hollow | They cannot come out. Open the hollow, or make its ceiling a cone or an arch |
+| A round hole on its side, up to 8 mm wide | None. It sags a little, so give a screw 0.2 mm more room |
+| A round hole on its side, 8 to 20 mm wide | None if it may be rough and a little too low at the top. Else give it a roof at 45 degrees, as `teardrop` below does |
+| A round hole on its side, wider than 20 mm | A roof at 45 degrees, or supports |
+| A rounded edge or a barrel that lies on the bed, radius up to 5 mm | None. Each layer reaches out by less than 1 mm over the one below. The lowest millimeter gets rough. For a clean edge, bevel it at 45 degrees |
+| The same with a larger radius | Cut a flat with sides at 45 degrees below it, or use supports |
+| A ledge held at one side, up to 1 mm wide | None |
+| A ledge held at one side, 1 to 3 mm wide, such as the hook of a snap fit | Bevel its underside at 45 degrees. Left level, it droops |
+| A ledge held at one side, wider than 3 mm | Bevel it at 45 degrees, turn the part, or use supports |
+| A flat roof held at both ends or all around, up to 20 mm across, such as the end of a blind hole | None, it is a bridge. Its underside is rough |
+| A flat roof held at both ends or all around, wider than 20 mm | Supports, or turn the part |
+| A flat roof on separate points, such as the tips of a lattice | Join the points with beams first, so that the roof becomes bridges. Else use supports |
+| The underside of a thread, up to 60 degrees from upright and 1.5 mm wide | None. Each layer rests on most of the last. The underside gets rough. No print has shown this yet |
+| The ceiling of a sealed hollow | Supports cannot come out. Open the hollow, or make its ceiling a cone or an arch |
 
 ```blood
 /// A block with a hole of 14 mm on its side that prints without supports

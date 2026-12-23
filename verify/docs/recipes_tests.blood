@@ -83,6 +83,52 @@ fn teardrop() -> cad.Solid fails { cad.ShapeError, cad.DrawingError } {
     cad.Loop.rectangle(30.0, 30.0)?.drawing()?.cut(hole)?.on(cad.Plane.named(.Xz)?).extrude(20.0)?
 }
 
+/// A peg of 20 mm with half a ball on top, 15 mm high
+fn peg() -> cad.Solid fails { cad.ShapeError } {
+    let slant = 10.0 * cad.sin_cos_degrees(45.0).0
+    let half = cad.Path.start(cad.v2(0.0, 0.0))?
+    half.line_to(cad.v2(10.0, 0.0))?
+    half.line_to(cad.v2(10.0, 5.0))?
+    // through a point on the way to the end
+    half.arc_through(cad.v2(slant, 5.0 + slant), cad.v2(0.0, 15.0))?
+    // `close` draws the last line, here down the axis
+    cad.revolve(cad.Profile.new(half.close()?)?)?
+}
+
+/// The largest distance between the surface of a part and its true shape, where `off` is the distance of a point from that shape
+///
+/// It looks at the corners and the middle of every triangle, so also at the places where flat pieces miss a curve most
+fn farthest_off(part: cad.Solid, off: cad.V3 -> f64) -> f64 {
+    let (points, corners) = (part.points(), part.corners())
+    let worst = 0.0f64
+    for t in 0..part.triangle_count() {
+        let (a, b, c) = (points[corners[3 * t]], points[corners[3 * t + 1]], points[corners[3 * t + 2]])
+        for p in [a, b, c, a.plus(b).times(0.5), b.plus(c).times(0.5), c.plus(a).times(0.5), a.plus(b).plus(c).times(1.0 / 3.0)] {
+            worst = worst.max(off(p).abs())
+        }
+    }
+    worst
+}
+
+/// How far a point is from a block of 40 x 30 x 20 mm around the origin with rounds of 4 mm: its surface lies 4 mm
+/// around a smaller block
+fn off_pebble(p: cad.V3) -> f64 {
+    let half = cad.v3(16.0, 11.0, 6.0)
+    p.minus(p.low(half).high(half.times(-1.0))).len() - 4.0
+}
+
+/// A block of 40 x 30 x 20 mm around the origin, with all edges and corners rounded by 4 mm
+fn pebble(tolerance: cad.Tolerance) -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
+    let block = cad.box(40.0, 30.0, 20.0, .Center(cad.ORIGIN))?
+    let at: Vec<cad.V3> = []
+    for a in [-1.0f64, 1.0] { for b in [-1.0f64, 1.0] {
+        at.push(cad.v3(0.0, 15.0 * a, 10.0 * b))
+        at.push(cad.v3(20.0 * a, 0.0, 10.0 * b))
+        at.push(cad.v3(20.0 * a, 15.0 * b, 0.0))
+    } }
+    cad.fillet(block, block.edges_at(at)?, 4.0, tolerance)?
+}
+
 /// Within 0.3 percent, which leaves room for the facets of curves
 priv fn is_near(solid: cad.Solid, volume: f64) -> bool { (solid.volume() - volume).abs() < 0.003 * volume }
 
@@ -116,4 +162,23 @@ test "a lid that sits off center has no even gap" {
         let lid = cad.union(cad.box(30.0, 20.0, 2.0, .Corner(cad.v3(off, 0.0, 10.0)))?, lip)?
         assert has_even_gap(base, lid, 0.2, 2.0)? == even
     }
+}
+test "a peg with a round top" {
+    // 5 mm of rod, and half a ball of 10 mm
+    assert is_near(peg()?, std.f64.PI * (500.0 + 2000.0 / 3.0)) && peg()?.bounds().high.z == 15.0
+}
+test "how far a rounded block is from its true shape" {
+    let coarse = farthest_off(pebble(.standard())?, { p => off_pebble(p) })
+    let fine = farthest_off(pebble(cad.Tolerance.new(0.002, 4.0)?)?, { p => off_pebble(p) })
+    assert coarse > 0.01 && coarse < 0.025 && fine > 0.002 && fine < 0.006
+    // a plain block misses the rounded one by its corners
+    let off = farthest_off(cad.box(40.0, 30.0, 20.0, .Center(cad.ORIGIN))?, { p => off_pebble(p) })
+    assert (off - 4.0 * (3.0f64.sqrt() - 1.0)).abs() < 1e-9
+}
+test "two passages that cross can be closer than the thinnest wall" {
+    let first = cad.cylinder(5.0, 60.0, .{ at: cad.v3(0.0, 0.0, -30.0) })?
+    let second = cad.cylinder(5.0, 60.0, .{ at: cad.v3(-30.0, 12.5, 0.0), axis: cad.X_AXIS })?
+    let least = cad.closest_points(first, second).distance
+    let block = cad.cut_all(cad.box(40.0, 60.0, 40.0, .Center(cad.v3(0.0, 6.0, 0.0)))?, [first, second])?
+    assert block.thinnest_wall()? is .Some(wall) && dbg(wall.size) > dbg(least) + 0.001 && (least - 2.5).abs() < 0.01
 }
