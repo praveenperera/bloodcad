@@ -59,6 +59,11 @@ fn geneva_refused(s: GenevaSpec) -> str fails { ShapeError } {
         _ => ?
     }
 }
+test "coarse curves leave the gaps of a step drive open" {
+    let g = geneva_drive(GenevaSpec { steps: 6, distance: 50.0, pin: 6.0, gap: 0.05, tolerance: Tolerance.new(0.1, 20.0)? })?
+    // the wheel stands still at 2 degrees. Flat pieces take a quarter of the gap at most, on each part
+    match fit(g.crank.moved(Affine.turn_z(2.0))?, g.wheel.moved(g.place.map())?) { .Apart { gap } => { assert gap > 0.024 && gap < 0.051 }, _ => { assert false } }
+}
 test "the play of a wheel is that of its solids" {
     for spec in [GenevaSpec { steps: 6, distance: 50.0, pin: 6.0, gap: 0.4 }, GenevaSpec { steps: 4, distance: 40.0, pin: 4.0 }] {
         let g = geneva_drive(spec)?

@@ -25,6 +25,7 @@ namespace cad
     /// Diameters of the holes for the axles
     pub crank_bore: Option<f64> = .None
     pub wheel_bore: Option<f64> = .None
+    /// Curves are finer than this where a gap needs it
     pub tolerance: Tolerance = Tolerance.standard()
 }
 
@@ -120,6 +121,8 @@ pub fn geneva_drive(spec: GenevaSpec) -> GenevaDrive fails { ShapeError, JointEr
     joint_size("thickness", spec.thickness, gap + JOINT_WALL)?
     joint_size("arm thickness", spec.arm_thickness, JOINT_WALL)?
     joint_size("distance", spec.distance, 1.0)?
+    // flat pieces of a coarse curve would use up the gaps
+    let fine = Tolerance { chord: spec.tolerance.chord.min(gap.min(c) / 4.0), step: spec.tolerance.step }
     let half = std.f64.PI / spec.steps.to_f64()
     let (d, r, slot) = (spec.distance, spec.pin / 2.0, spec.pin / 2.0 + c)
     let (reach, rim) = (spec.reach(), d * std.f64.cos(half))
@@ -150,13 +153,13 @@ pub fn geneva_drive(spec: GenevaSpec) -> GenevaDrive fails { ShapeError, JointEr
         joint_size("arm width", width, spec.pin.max(match spec.crank_bore { .Some(bore) => bore + 2.0 * JOINT_WALL, .None => 0.0 }))?
     }
 
-    let wheel = cylinder(rim, spec.thickness, .{ tolerance: spec.tolerance })?
+    let wheel = cylinder(rim, spec.thickness, .{ tolerance: fine })?
     let (low, tall) = (v3(0.0, 0.0, -1.0), spec.thickness + 2.0)
-    let round = RoundOptions { at: low, tolerance: spec.tolerance }
+    let round = RoundOptions { at: low, tolerance: fine }
     let hollow = cylinder(disk + gap, tall, .{ at: v3(-d, 0.0, -1.0), ..round })?
     // the slot is open beyond the rim
     let long = rim - deep + 2.0 * slot + 1.0
-    let track = extrude(Profile.new(Loop.rounded_rectangle(long, 2.0 * slot, slot)?.moved(Affine2.shift(-(deep - slot + long / 2.0), 0.0))?)?, tall, spec.tolerance)?
+    let track = extrude(Profile.new(Loop.rounded_rectangle(long, 2.0 * slot, slot)?.moved(Affine2.shift(-(deep - slot + long / 2.0), 0.0))?)?, tall, fine)?
         .moved(Affine.shift(low).then(Affine.turn_z(180.0 / spec.steps.to_f64())))?
     for i in 0..spec.steps {
         let turn = Affine.turn_z(360.0 * i.to_f64() / spec.steps.to_f64())
@@ -166,17 +169,17 @@ pub fn geneva_drive(spec: GenevaSpec) -> GenevaDrive fails { ShapeError, JointEr
 
     let floor = spec.arm_thickness
     let moon = cut(
-        cylinder(disk, gap + spec.thickness, .{ at: v3(0.0, 0.0, floor), tolerance: spec.tolerance })?,
-        cylinder(relief, gap + tall, .{ at: v3(-d, 0.0, floor - 1.0), tolerance: spec.tolerance })?,
+        cylinder(disk, gap + spec.thickness, .{ at: v3(0.0, 0.0, floor), tolerance: fine })?,
+        cylinder(relief, gap + tall, .{ at: v3(-d, 0.0, floor - 1.0), tolerance: fine })?,
     )?
     let boss = r + 2.0
     let arm = match spec.arm_width {
         .Some(width) => Loop.rounded_rectangle(reach + width, width, width / 2.0)?.moved(Affine2.shift(-reach / 2.0, 0.0))?
         .None => geneva_arm(disk, boss, reach)?
     }
-    let crank = union(moon, extrude(Profile.new(arm)?, floor, spec.tolerance)?)?
+    let crank = union(moon, extrude(Profile.new(arm)?, floor, fine)?)?
     // from within the arm to one gap before the far side of the wheel, so that it stays clear of a plate there
-    crank = union(crank, cylinder(r, floor / 2.0 + spec.thickness, .{ at: v3(-reach, 0.0, floor / 2.0), tolerance: spec.tolerance })?)?
+    crank = union(crank, cylinder(r, floor / 2.0 + spec.thickness, .{ at: v3(-reach, 0.0, floor / 2.0), tolerance: fine })?)?
     if spec.crank_bore is .Some(bore) {
         crank = cut(crank, cylinder(bore / 2.0 + JOINT_FACET, floor + gap + tall, round)?)?
     }
