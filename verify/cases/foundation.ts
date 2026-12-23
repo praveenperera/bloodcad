@@ -1,9 +1,10 @@
 import {
-  applyMatrix, box, compound, createNamedPlane, createPlane, DEG2RAD, draw, drawingToSketchOnPlane, measureDistance, mirror, rotate, scale, sketchExtrude,
+  applyMatrix, box, compound, createNamedPlane, createPlane, cylinder, DEG2RAD, draw, drawingToSketchOnPlane, faceFinder, getFaces, isClosedWire, isManifoldShell, isPlanarFace,
+  isPlanarWire, isSameShape, isValidSolid, line, measureDistance, mirror, resolveDirection, rotate, scale, sewShells, sketchExtrude, wire, wireLoop,
   translate, unwrap, vecAdd, vecCross, vecDistance, vecDot, vecLength, vecNormalize, vecRotate, vecScale, vecSub, type Plane, type Shape3D, type Vec3,
 } from "brepjs/quick";
 import { builds, refuses, refusesAlone, single, type Cases } from "../harness.ts";
-import { distance, length, point, type Facts } from "../measure.ts";
+import { distance, flag, length, point, type Facts } from "../measure.ts";
 
 const spot = (v: Vec3) => point([...v]);
 const upright = () => {
@@ -45,6 +46,21 @@ export default {
   "free-planes": builds(() => ({ values: {
     ...axes("given", createPlane([1, 2, 3], [1, 2, -1], [1, 0, 1])), ...axes("facing", createPlane([1, 2, 3], null, [1, 2, 3])),
   } })),
+  "axis-names": builds(() => ({ values: { x: spot(resolveDirection("X")), y: spot(resolveDirection("Y")), z: spot(resolveDirection("Z")) } })),
+  "checked-shapes": builds(() => {
+    const flat: Vec3[] = [[0, 0, 0], [4, 0, 2], [4, 3, 2]], bent: Vec3[] = [[0, 0, 0], [4, 0, 0], [4, 3, 1], [0, 3, 0]];
+    const around = (p: Vec3[]) => unwrap(wireLoop(p.map((a, i) => line(a, p[(i + 1) % p.length]!))));
+    const part = cylinder(2, 5), faces = getFaces(part), end = faceFinder().inDirection("Z").atDistance(5, [0, 0, 0]).findUnique(part);
+    const side = faceFinder().ofSurfaceType("CYLINDRE").findUnique(part);
+    const open = unwrap(wire([line(flat[0]!, flat[1]!), line(flat[1]!, flat[2]!)]));
+    return { values: {
+      "closed-wire": flag(isClosedWire(around(flat))), "open-wire": flag(isClosedWire(open)),
+      "flat-wire": flag(isPlanarWire(around(flat))), "bent-wire": flag(isPlanarWire(around(bent))),
+      "flat-face": flag(isPlanarFace(unwrap(end))), "round-face": flag(isPlanarFace(unwrap(side))),
+      "whole-surface": flag(isManifoldShell(unwrap(sewShells(faces)))), "open-surface": flag(isManifoldShell(unwrap(sewShells(faces.filter((f) => !isSameShape(f, unwrap(end))))))),
+      "solid": flag(isValidSolid(part)),
+    } };
+  }),
   "tilted-extrusion": single(() => {
     const ell = draw([0, 0]).lineTo([3, 0]).lineTo([3, 1]).lineTo([1, 1]).lineTo([1, 5]).lineTo([0, 5]).close();
     return sketchExtrude(drawingToSketchOnPlane(ell, createPlane([1, 2, 3], null, [1, 2, 2])) as any, 2);

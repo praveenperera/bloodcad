@@ -14,6 +14,8 @@ fn foundation() -> Report {
     r.case("vector-arithmetic", try vector_arithmetic())
     r.case("named-planes", try named_planes())
     r.case("free-planes", try free_planes())
+    r.case("axis-names", try axis_names())
+    r.case("checked-shapes", try checked_shapes())
     r.case("tilted-extrusion", try tilted_extrusion())
     r.case("box-without-width", try box_without_width())
     r.case("flat-matrix", try flat_matrix())
@@ -109,3 +111,31 @@ fn flat_matrix() -> Found fails { Refused } {
 fn scaled_to_nothing() -> Found fails { Refused } { one(moved(upright()?, cad.Affine.scale(0.0, 0.0, 0.0))?)? }
 fn direction_of_nothing() -> Found fails { Refused } { Found.new().value("direction", spot(direction(0.0, 0.0, 0.0)?.vector())) }
 fn plane_with_parallel_axes() -> Found fails { Refused } { axes(Found.new(), "plane", need(try cad.Plane.new(cad.ORIGIN, cad.Z_AXIS, cad.Z_AXIS))?) }
+
+fn axis_names() -> Found fails { Refused } {
+    Found.new().value("x", spot(cad.X_AXIS.vector())).value("y", spot(cad.Y_AXIS.vector())).value("z", spot(cad.Z_AXIS.vector()))
+}
+
+/// What closed, flat and sound mean for a wire, a face and a surface, with an example that fails each
+fn checked_shapes() -> Found fails { Refused } {
+    let flat = [cad.v3(0.0, 0.0, 0.0), cad.v3(4.0, 0.0, 2.0), cad.v3(4.0, 3.0, 2.0), cad.v3(0.0, 0.0, 0.0)]
+    let bent = [cad.v3(0.0, 0.0, 0.0), cad.v3(4.0, 0.0, 0.0), cad.v3(4.0, 3.0, 1.0), cad.v3(0.0, 3.0, 0.0), cad.v3(0.0, 0.0, 0.0)]
+    let around = need(try cad.Wire.lines(flat))?
+    let part = need(try cad.cylinder(2.0, 5.0))?
+    let t = need(try part.topology())?
+    let end = need(try t.find_face(cad.face_finder().facing(cad.Z_AXIS)))?
+    let side = need(try t.find_face(cad.face_finder().cylinder()))?
+    let whole = part.to_mesh()
+    let (points, corners) = (whole.points(), whole.corners())
+    let without_end: Vec<[cad.V3; 3]> = []
+    for i in 0..whole.triangle_count() {
+        let (a, b, c) = (points[corners[3 * i]], points[corners[3 * i + 1]], points[corners[3 * i + 2]])
+        if !(a.z == 5.0 && b.z == 5.0 && c.z == 5.0) { without_end.push([a, b, c]) }
+    }
+    let open = need(try cad.Mesh.from_places(without_end))?
+    Found.new().value("closed-wire", .Flag(around.is_closed())).value("open-wire", .Flag(need(try cad.Wire.lines(flat[0..3]))?.is_closed()))
+        .value("flat-wire", .Flag((try around.sheet()).is_ok())).value("bent-wire", .Flag((try need(try cad.Wire.lines(bent))?.sheet()).is_ok()))
+        .value("flat-face", .Flag(end.kind().is_flat())).value("round-face", .Flag(side.kind().is_flat()))
+        .value("whole-surface", .Flag(whole.faults().is_clean())).value("open-surface", .Flag(open.faults().is_clean()))
+        .value("solid", .Flag((try whole.to_solid()).is_ok()))
+}

@@ -1,5 +1,5 @@
 import {
-  box, bsplineApprox, circle, cut, ellipseArc, bezier, draw, drawCircle, drawEllipse, drawParametricFunction, drawPointsInterpolation, drawPolysides, drawRectangle, drawRoundedRectangle,
+  box, bsplineApprox, circle, createPlane, curveIsClosed, cut, interpolateCurve, ellipseArc, bezier, draw, drawCircle, drawEllipse, drawParametricFunction, drawPointsInterpolation, drawPolysides, drawRectangle, drawRoundedRectangle,
   drawingChamfer, drawingFillet, helix, extrude, face, faceFinder, importSVGPathD, line, tangentArc, threePointArc, curveLength, curvePointAt, curveTangentAt, curveStartPoint, curveEndPoint,
   getBounds, measureArea, Sketcher, sketchCircle, sketchEllipse, sketchParametricFunction, sketchPolysides, sketchRectangle, sketchRoundedRectangle, measureDistance, measureVolume, polysideInnerRadius, sketchExtrude, sketchFaceOffset, sketchLoft, sketchRevolve, drawingToSketchOnPlane, unwrap, vertex, wireLoop, type Drawing,
 } from "brepjs/quick";
@@ -127,6 +127,14 @@ export default {
     const w = unwrap(bsplineApprox(points, { smoothing: [1, 10, 100], tolerance: 0.1 })) as any;
     return { values: { length: length(curveLength(w)), start: point(points[0]!), end: point(points[200]!), middle: length((curvePointAt(w, 0.5) as any)[1]) } };
   }, { loose: { Length: 0.03, why: "the points are off by 0.05 mm" } }),
+  "wire-through-points": builds(() => {
+    const points = Array.from({ length: 41 }, (_, i) => [5 * Math.cos(Math.PI * i / 20), 5 * Math.sin(Math.PI * i / 20), 0.1 * i] as [number, number, number]);
+    const screw = unwrap(interpolateCurve(points)), ring = unwrap(interpolateCurve(points.slice(0, 40).map(([x, y]) => [x, y, 1]), { periodic: true }));
+    return { values: {
+      length: length(curveLength(screw)), start: point(curveStartPoint(screw) as any), end: point(curveEndPoint(screw) as any), middle: point(curvePointAt(screw, 0.5) as any),
+      closed: flag(curveIsClosed(ring)), around: length(curveLength(ring)),
+    } };
+  }, { loose: { Length: 0.005, Point: 0.005, why: "both curves run through the points, but not in the same way between them" } }),
   "curve-makers": builds(() => {
     const deg = Math.PI / 180, xDir: [number, number] = [Math.cos(30 * deg), Math.sin(30 * deg)];
     return { values: {
@@ -227,6 +235,11 @@ export default {
     return [5 * c + (3 * c) / n, 3 * s + (5 * s) / n];
   }, { pointsCount: 200, closeShape: true }))),
   "offset-away": refuses(/\.Nothing$/, /./, slab(() => at(10, 6, 0, 0).offset(-4))),
+  "maps-about-the-middle": builds(() => ({ parts: { larger: slab(() => bent().scale(1.3))(), mirrored: slab(() => bent().mirror([1, 2]))() } })),
+  "copies": builds(() => {
+    const d = bent().cut(round(1, 1.5, 1.5)), copy = d.clone().translate(20, 0);
+    return { parts: { first: slab(() => d)(), copy: slab(() => copy)() } };
+  }),
   "maps": builds(flat(() => bent().scale(1.5).rotate(25, [1, 2]).mirror([1, 2], [1, 0], "plane").stretch(1.4, [1, 1], [2, 0]))),
   "nested-loops": builds(flat(() => drawCircle(8).cut(drawCircle(6)).fuse(drawCircle(4).cut(drawCircle(2))))),
   "measures": builds(() => {
@@ -243,6 +256,12 @@ export default {
   "sheet-revolve": single(() => sketchRevolve(on(holed(), "XY"), [0, 1, 0], { origin: [1, 0, 0] })),
   "sheet-revolve-across": refuses(/\.CrossesAxis$/, /REVOLVE_FAILED/,
     () => sketchRevolve(on(at(6, 4, 5.5, 1), "XY"), [0, 1, 0], { origin: [5, 0, 0] })),
+  "sheet-loft-holes": single(() => {
+    const leaning = createPlane([1, 0, 6], [1, 0, 0], [0, 0.2, 1]);
+    return on(bent().cut(round(1, 1.5, 1.5)), "XY").sketches[0].loftWith((bent().cut(round(0.6, 2, 2.5)).sketchOnPlane(leaning) as any).sketches[0], { ruled: true });
+  }),
+  "sheet-sweep": single(() => (draw([1, 2]).lineTo([7, 2]).tangentArcTo([10, 5]).done().sketchOnPlane("XY", 3) as any)
+    .sweepSketch((plane: any) => draw([0.5, -0.5]).lineTo([-1, -0.5]).lineTo([0.5, 0.8]).close().sketchOnPlane(plane))),
   "sheet-loft": single(() => sketchLoft(on(at(8, 6, 0, 0), "XY"), [on(at(4, 2, 1, 0.5), "XY", 5)], { ruled: true } as any)),
   "base-box": single(() => sketchExtrude(on(at(6, 4, 0, 0), "XY"), 5)),
   "punch": single(punched(4)),
@@ -282,6 +301,10 @@ export default {
     return { values: { removed: volume(sum * 1.5 / (3 * steps)) } };
   }, { loose: { Volume: 0.006, why: "the facets of the curved walls are within 0.0005 mm" } }),
   "punch-draft-closed": refuses(/\.Nothing$/, /./, () => unwrap(measureVolume(sketchExtrude(on(at(6, 1, 0, 0).offset(-2 * Math.tan(Math.PI / 9)), "XY"), 1)))),
+  "punch-that-widens": refusesAlone(/\.BadAngle\b/, "this is a gap: `draft` cannot make a hole wider on its way down, as a dovetail needs", () => {
+    const hole = at(3, 2, 1, 0.5).fuse(round(1, 2.5, 0.5));
+    return cut(box(10, 8, 4, { centered: true }), sketchLoft(on(hole, "XY", 2), [on(hole.offset(1.5 * Math.tan(Math.PI / 18)), "XY", 0.5)], { ruled: true } as any));
+  }),
   "punch-nothing": refusesAlone(/\.Nothing$/, "nothing lies below the sheet, and brepjs returns the block without a hole",
     () => cut(box(10, 8, 4, { centered: true }), sketchExtrude(on(at(3, 2, 0, 0), "XY", -9), -1))),
   "face-outline": single(() => {
