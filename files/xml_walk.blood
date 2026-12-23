@@ -13,6 +13,10 @@ struct XmlWalk {
     /// The line of the last element, and how many bytes are counted for it
     line: u64
     counted: u64
+    /// Some text other than blanks came since the last element started
+    said: bool
+    /// Style sheets in files of their own, which the top of the file names
+    linked: u64
 }
 
 @derive(Copy) enum XmlStep { Open(xml.Token), Close, End }
@@ -21,7 +25,7 @@ fn XmlWalk.new(data: [u8]) -> XmlWalk {
     let scanner = xml.Scanner.new()
     scanner.push(data)
     scanner.finish()
-    XmlWalk { scanner, open: [], empty: false, line: 1, counted: 0 }
+    XmlWalk { scanner, open: [], empty: false, line: 1, counted: 0, said: false, linked: 0 }
 }
 
 /// The next start or end of an element. At a start, its name is already the last one in `open`. At an
@@ -49,6 +53,7 @@ fn XmlWalk.next(mut w: XmlWalk) -> XmlStep fails { cad.ImportError } {
                 if w.open.len() == XML_DEPTH { fail .TooDeep(XML_DEPTH) }
                 w.open.push(cad.import_name(t.local(w.scanner.buffer())))
                 w.empty = t.kind == xml.TokenKind.EmptyTag
+                w.said = false
                 return .Open(t)
             }
             .EndTag => {
@@ -57,7 +62,11 @@ fn XmlWalk.next(mut w: XmlWalk) -> XmlStep fails { cad.ImportError } {
                 w.open.truncate(w.open.len() - 1)
                 return .Close
             }
-            .Text | .Comment | .Cdata | .Pi | .Declaration => {}
+            .Text => { if std.bytes.trim_ascii(w.scanner.buffer()[t.start..t.end]).len() > 0 { w.said = true } }
+            // without the marks <![CDATA[ and ]]>
+            .Cdata => { if std.bytes.trim_ascii(w.scanner.buffer()[(t.start + 9)..(t.end - 3)]).len() > 0 { w.said = true } }
+            .Pi => { if std.bytes.starts_with(w.scanner.buffer()[t.start..t.end], "<?xml-stylesheet") { w.linked += 1 } }
+            .Comment | .Declaration => {}
         }
     }
 }

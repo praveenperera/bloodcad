@@ -98,6 +98,24 @@ test "many lines from one point stay apart and do not take forever" {
     assert d.outlines.len() == 20_000 && d.outlines[7].chain is .Open(_)
 }
 
+test "arcs around far centers stop at the limit of curves, not after it" {
+    let pen = ChainPen.new(Affine2 { x: v2(1.0, 0.0), y: v2(0.0, 1.0), origin: v2(0.0, 0.0) }, v2(0.0, 0.0))?
+    // a flat arc of 80 m takes some hundred lines
+    let center = v2(40000.0, -2.0e6)
+    let u = v2(-40000.0, 2.0e6)
+    let half = std.f64.atan(0.02)
+    let refused: Option<ImportError> = .None
+    for i in 0..1000u64 {
+        let way = if i % 2 == 0 { 1.0 } else { -1.0 }
+        let to = if i % 2 == 0 { v2(80000.0, 0.0) } else { v2(0.0, 0.0) }
+        if (try pen.arc_to(to, center, u, u.left(), if i % 2 == 0 { 0.0 } else { -2.0 * half }, -2.0 * half * way)).err() is .Some(e) {
+            refused = .Some(e)
+            break
+        }
+    }
+    assert refused == .Some(ImportError.TooMany(IMPORT_CURVES)) && pen.curve_count() == IMPORT_CURVES
+}
+
 test "a spline of high degree keeps the bends between its regular places" {
     // it crosses the line between its ends at a quarter, a half and three quarters
     let d = dxf("0 SPLINE 8 0 71 7 40 0 40 0 40 0 40 0 40 0 40 0 40 0 40 0 40 1 40 1 40 1 40 1 40 1 40 1 40 1 40 1 10 0.0 20 0.0 10 1.4285714285714286 20 0.0 10 2.857142857142857 20 -44.642857142857146 10 4.285714285714286 20 116.07142857142857 10 5.714285714285714 20 -116.07142857142857 10 7.142857142857143 20 44.642857142857146 10 8.571428571428571 20 0.0 10 10.0 20 0.0")?
@@ -140,6 +158,9 @@ test "rounding, dots and invisible entities do not spoil the others" {
     assert short.outlines.len() == 1 && near(short.profiles()?[0].area(), 50.0, 0.01)
     let dot = dxf("0 LWPOLYLINE 8 0 70 0 10 3 20 3 0 CIRCLE 10 0 20 0 40 5")?
     assert dot.outlines.len() == 1 && dot.skipped.len() == 0
+    // half of an ellipse 100 mm long and next to no wide, whose ends nearly meet
+    let long = dxf("0 ELLIPSE 10 0 20 0 11 100 21 0 40 0.000001 41 1.5707963267948966 42 4.71238898038469 0 CIRCLE 10 200 20 0 40 10")?
+    assert long.outlines.len() == 2
     let secret = dxf("0 CIRCLE 10 0 20 0 40 5 0 CIRCLE 60 1 10 0 20 0 40 2")?
     assert secret.profiles()?[0].loops().len() == 1 && secret.skipped[0].1 == 1
     let marked = b"\xef\xbb\xbf".to_vec()
