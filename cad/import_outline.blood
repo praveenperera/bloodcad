@@ -28,9 +28,9 @@ pub const IMPORT_CURVES: u64 = 200_000
 pub struct ChainPen { priv place: Affine2, priv from: V2, priv chain: Path }
 
 /// Starts a chain at a point of the file. `place` takes points of the file to millimeters
-pub fn ChainPen.new(place: Affine2, start: V2) -> ChainPen fails { ShapeError } {
-    if !(place.x.cross(place.y).abs() > 1e-9 * place.x.len() * place.y.len()) { fail .Singular }
-    ChainPen { place, from: start, chain: Path.start(place.point(start))? }
+pub fn ChainPen.new(place: Affine2, start: V2) -> ChainPen fails { ImportError } {
+    if !(place.x.cross(place.y).abs() > 1e-9 * place.x.len() * place.y.len()) { fail .Shape(.Singular) }
+    ChainPen { place, from: start, chain: try { Path.start(place.point(start))? } catch { e => fail .Shape(e) } }
 }
 
 /// The last point, in the numbers of the file
@@ -39,23 +39,23 @@ pub fn ChainPen.at(p: ChainPen) -> V2 { p.from }
 pub fn ChainPen.curve_count(p: ChainPen) -> u64 { p.chain.curves.len() }
 
 /// Adds a placed curve that starts at the last point
-fn ChainPen.add(mut p: ChainPen, c: Curve) fails { ShapeError } {
-    if !c.to_point().in_reach() { fail .OutOfReach }
+fn ChainPen.add(mut p: ChainPen, c: Curve) fails { ImportError } {
+    if !c.to_point().in_reach() { fail .Shape(.OutOfReach) }
     p.chain.curves.push(c)
     p.chain.last = c.to_point()
 }
 
 /// A straight line
-pub fn ChainPen.line_to(mut p: ChainPen, to: V2) fails { ShapeError } {
+pub fn ChainPen.line_to(mut p: ChainPen, to: V2) fails { ImportError } {
     p.from = to
     let end = p.place.point(to)
-    if !end.in_reach() { fail .OutOfReach }
+    if !end.in_reach() { fail .Shape(.OutOfReach) }
     // a tiny step waits for the next curve, which starts where the last one ended
     if end.minus(p.chain.last).len() > OUTLINE_JOIN { p.add(.Line { from: p.chain.last, to: end })? }
 }
 
 /// Part of an ellipse: `center + u cos t + v sin t`, from `start` through `sweep` radians, which ends at `to`
-pub fn ChainPen.arc_to(mut p: ChainPen, to: V2, center: V2, u: V2, v: V2, start: f64, sweep: f64) fails { ShapeError } {
+pub fn ChainPen.arc_to(mut p: ChainPen, to: V2, center: V2, u: V2, v: V2, start: f64, sweep: f64) fails { ImportError } {
     if sweep.abs() > std.f64.PI {
         // a closed loop needs two curves, so a full circle comes as two halves
         let (s, k) = std.f64.sin_cos(start + sweep / 2.0)
@@ -66,24 +66,24 @@ pub fn ChainPen.arc_to(mut p: ChainPen, to: V2, center: V2, u: V2, v: V2, start:
     p.from = to
     let m = p.place
     let (middle, a, b) = (m.point(center), m.vector(u), m.vector(v))
-    if !(a.in_reach() && b.in_reach() && middle.in_reach()) { fail .OutOfReach }
+    if !(a.in_reach() && b.in_reach() && middle.in_reach()) { fail .Shape(.OutOfReach) }
     // an arc shorter than the shortest edge has nothing to show
     if !(a.len().max(b.len()) * sweep.abs() > OUTLINE_JOIN) { return }
     p.add(.Arc { from: p.chain.last, to: m.point(to), center: middle, u: a, v: b, start, sweep })?
 }
 
 /// Ends the chain, with a line back to the start if `closed` says so. Nothing remains of a lone point
-pub fn ChainPen.finish(move p: ChainPen, closed: bool) -> Option<Chain> fails { ShapeError } {
+pub fn ChainPen.finish(move p: ChainPen, closed: bool) -> Option<Chain> fails { ImportError } {
     let ChainPen { chain, .. } = move p
     if chain.curves.len() == 0 { return .None }
     let gap = chain.first.minus(chain.last).len()
     if gap > OUTLINE_JOIN {
         if !closed { return .Some(.Open(move chain)) }
-        return .Some(.Closed(Path.close(move chain)?))
+        return .Some(.Closed(try { Path.close(move chain)? } catch { e => fail .Shape(e) }))
     }
     let last = chain.curves.len() - 1
     // one curve that ends where it starts is a cusp or a line there and back
-    if last == 0 { fail .Degenerate }
+    if last == 0 { fail .Shape(.Degenerate) }
     chain.curves[last] = chain.curves[last].ending_at(chain.first)
     let Path { curves, .. } = move chain
     .Some(.Closed(Loop { curves }))
@@ -99,21 +99,21 @@ fn Curve.ending_at(c: Curve, to: V2) -> Curve {
 fn Curve.starting_at(c: Curve, from: V2) -> Curve { c.reversed().ending_at(from).reversed() }
 
 /// A cubic Bezier curve through its two control points, as arcs that stay within 0.001 mm of it
-pub fn ChainPen.cubic_to(mut p: ChainPen, a: V2, b: V2, to: V2) fails { ShapeError } {
+pub fn ChainPen.cubic_to(mut p: ChainPen, a: V2, b: V2, to: V2) fails { ImportError } {
     let points = [p.chain.last, p.place.point(a), p.place.point(b), p.place.point(to)]
     p.from = to
-    for q in points { if !q.in_reach() { fail .OutOfReach } }
+    for q in points { if !q.in_reach() { fail .Shape(.OutOfReach) } }
     p.follow(points, 0)?
 }
 
 /// A quadratic Bezier curve, which is a cubic one with its control points on the way to `a`
-pub fn ChainPen.quadratic_to(mut p: ChainPen, a: V2, to: V2) fails { ShapeError } {
+pub fn ChainPen.quadratic_to(mut p: ChainPen, a: V2, to: V2) fails { ImportError } {
     let from = p.from
     p.cubic_to(from.plus(a.minus(from).times(2.0 / 3.0)), to.plus(a.minus(to).times(2.0 / 3.0)), to)?
 }
 
 /// Splits a curve until two arcs that share a tangent follow each piece
-fn ChainPen.follow(mut p: ChainPen, c: [V2; 4], depth: u64) fails { ShapeError } {
+fn ChainPen.follow(mut p: ChainPen, c: [V2; 4], depth: u64) fails { ImportError } {
     let chord = c[3].minus(c[0])
     // the curve stays within the hull of its points
     let size = c[1].minus(c[0]).len().max(c[2].minus(c[0]).len()).max(chord.len())
@@ -127,7 +127,7 @@ fn ChainPen.follow(mut p: ChainPen, c: [V2; 4], depth: u64) fails { ShapeError }
         p.add(pair.1)?
         return
     }
-    if depth == 24 || p.chain.curves.len() >= IMPORT_CURVES { fail .TooFine }
+    if depth == 24 || p.chain.curves.len() >= IMPORT_CURVES { fail .Shape(.TooFine) }
     let (first, second) = spline_split(c)
     p.follow(first, depth + 1)?
     p.follow(second, depth + 1)?

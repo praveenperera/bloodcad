@@ -1,7 +1,7 @@
 namespace cad
 
-fn chain(p: ChainPen, closed: bool) -> Loop fails { ShapeError } {
-    if ChainPen.finish(p.clone(), closed)? is .Some(.Closed(l)) { l.clone() } else { fail .Nothing }
+fn chain(p: ChainPen, closed: bool) -> Loop fails { ImportError } {
+    if ChainPen.finish(p.clone(), closed)? is .Some(.Closed(l)) { l.clone() } else { fail .Empty }
 }
 
 const AS_IS: Affine2 = Affine2 { x: V2 { x: 1.0, y: 0.0 }, y: V2 { x: 0.0, y: 1.0 }, origin: V2 { x: 0.0, y: 0.0 } }
@@ -42,7 +42,7 @@ test "a circle that is squeezed by its place becomes an ellipse, and a full turn
     p.arc_to(v2(3.0, 0.0), v2(0.0, 0.0), v2(3.0, 0.0), v2(0.0, 3.0), 0.0, std.f64.TAU)?
     let l = chain(p, false)?
     assert near(l.area(), -18.0 * std.f64.PI, 1e-9) && l.curves().len() == 2
-    assert (try ChainPen.new(Affine2 { x: v2(1.0, 0.0), y: v2(2.0, 0.0), origin: v2(0.0, 0.0) }, v2(0.0, 0.0))).err() == .Some(ShapeError.Singular)
+    assert (try ChainPen.new(Affine2 { x: v2(1.0, 0.0), y: v2(2.0, 0.0), origin: v2(0.0, 0.0) }, v2(0.0, 0.0))).err() == .Some(ImportError.Shape(.Singular))
 }
 
 test "ends that nearly meet close the chain, and others leave it open" {
