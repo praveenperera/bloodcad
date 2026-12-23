@@ -255,6 +255,19 @@ test "a loose flap on an edge is dropped" {
     }
 }
 
+test "a face with a flap along every edge stays" {
+    let s = box(2.0, 2.0, 2.0)?
+    let rim = [v3(0.0, 0.0, 2.0), v3(2.0, 0.0, 2.0), v3(2.0, 2.0, 2.0), v3(0.0, 2.0, 2.0)]
+    // larger than the face and smaller than it, up and outward
+    for (out, up) in [(3.0f64, 5.0f64), (0.5, 0.5)] {
+        let tips = [v3(1.0, 1.0 - out, 2.0 + up), v3(1.0 + out, 1.0, 2.0 + up), v3(1.0, 1.0 + out, 2.0 + up), v3(1.0 - out, 1.0, 2.0 + up)]
+        let places: Vec<[V3; 3]> = [s.triangle(t) for t in 0..12]
+        for i in 0..4 { places.push([rim[i], rim[(i + 1) % 4], tips[i]]) }
+        let r = Mesh.from_places(places)?.repair()?
+        assert whole(r) && r.report.dropped.len() == 4 && r.solid.triangle_count() == 12 && near(r.solid.volume(), 8.0, 1e-9)
+    }
+}
+
 test "touching bodies with a hole beside the contact are in doubt" {
     let a = box(4.0, 4.0, 4.0, .Corner(ORIGIN))?
     let places: Vec<[V3; 3]> = []

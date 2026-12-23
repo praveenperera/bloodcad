@@ -18,8 +18,8 @@ struct CutLoop { ids: Vec<u64>, bridges: u64, side: u64 }
 /// Keeps what lies in front of the plane, and closes the cut
 ///
 /// The triangles of each surface have to face alike. A hole across the plane is bridged there with a straight line, so what is left of it is a
-/// hole of its own
-fn RepairBench.cut_flat(mut b: RepairBench, at: Plane) fails { InspectError } {
+/// hole of its own. Returns how many holes that were
+fn RepairBench.cut_flat(mut b: RepairBench, at: Plane) -> u64 fails { InspectError } {
     let normal = at.normal().vector()
     let height = [p.minus(at.origin()).dot(normal) for p in b.points]
     for i in 0..height.len() {
@@ -108,16 +108,12 @@ fn RepairBench.face_the_cut(mut b: RepairBench, height: [f64], out: V3) fails { 
     }
 }
 
-/// Covers the cut face, which looks along `out`
-fn RepairBench.close_cut(mut b: RepairBench, height: [f64], out: V3) fails { InspectError } {
+/// Covers the cut face, which looks along `out`, and returns how many holes the cut went through
+fn RepairBench.close_cut(mut b: RepairBench, height: [f64], out: V3) -> u64 fails { InspectError } {
     let loops = b.cut_loops(height)?
     let areas = [b.loop_area(l.ids, out) for l in loops]
-    let area: f64 = 0.0
     let holes: u64 = 0
-    for i in 0..loops.len() {
-        holes += loops[i].bridges
-        area += areas[i]
-    }
+    for l in loops { holes += l.bridges }
     for i in 0..loops.len() {
         if !(areas[i] > 0.0) { continue }
         let face: Vec<Vec<u64>> = [loops[i].ids.clone()]
@@ -129,7 +125,19 @@ fn RepairBench.close_cut(mut b: RepairBench, height: [f64], out: V3) fails { Ins
         b.cover_flat(face, out)
     }
     while b.turned.len() < b.corners.len() / 3 { b.turned.push(.None) }
-    b.report.cut = .Some(CutFace { area, open_holes: holes })
+    holes
+}
+
+/// The area of the faces in a plane that a solid stands on
+fn Solid.area_on(s: Solid, at: Plane) -> f64 {
+    let area: f64 = 0.0
+    for t in 0..s.triangle_count() {
+        let p = s.triangle(t)
+        // the cut left no other corner this close
+        if [p[0], p[1], p[2]].any({ q => q.minus(at.origin()).dot(at.normal().vector()).abs() > CUT_SNAP / 2.0 }) { continue }
+        area += p[1].minus(p[0]).cross(p[2].minus(p[0])).len() / 2.0
+    }
+    area
 }
 
 fn RepairBench.outline_around(b: RepairBench, loops: [CutLoop], areas: [f64], inner: u64, out: V3) -> Option<u64> {

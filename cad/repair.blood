@@ -178,7 +178,7 @@ pub fn Mesh.repair(m: Mesh, options: RepairOptions = RepairOptions {}) -> Repair
     bench.drop_flaps()
     if bench.corners.len() == 0 { fail .Nothing }
     bench.face_alike()?
-    if options.cut is .Some(plane) { bench.cut_flat(plane)? }
+    let cut_holes = if options.cut is .Some(plane) { bench.cut_flat(plane)? } else { 0 }
     bench.fill_holes(options.largest_hole)?
     let whole = bench.closed()?
     // the covers of holes come last, and nothing of them was turned
@@ -191,6 +191,8 @@ pub fn Mesh.repair(m: Mesh, options: RepairOptions = RepairOptions {}) -> Repair
     if !solid.has_outside_out() { fail .Misfacing }
     let RepairBench { report, .. } = move bench
     report.volume_after = solid.volume()
+    // bodies that overlap share a part of the cut face, so it is measured after they are joined
+    if options.cut is .Some(plane) { report.cut = .Some(CutFace { area: solid.area_on(plane), open_holes: cut_holes }) }
     report.area_after = solid.area()
     for hole in report.holes { report.volume_doubt += hole.volume_doubt }
     // two sums over the same flat cover differ by rounding
@@ -319,17 +321,18 @@ fn RepairBench.drop_flaps(mut b: RepairBench) {
         for h in sides { hangs[patch[h / 3]] = true }
     }
     for t in 0..patch.len() { if hangs[patch[t]] { triangles[patch[t]].push(t) } }
-    // smaller ones go first, since a face with a flap along every edge looks like a flap too
-    let flaps: Vec<(f64, u64)> = []
-    for i in 0..patch.len() { if hangs[i] && b.flat_area(triangles[i]) is .Some(area) { flaps.push((area, i)) } }
-    flaps.sort_by { x, y => by_key(x, y) }
+    // a face with a flap along every edge looks like a flap too, but it is held on all sides. So the loosest go first, and of
+    // those that are held alike, the smallest
+    let flaps: Vec<(f64, f64, u64)> = []
+    for i in 0..patch.len() { if hangs[i] && b.flat_area(triangles[i]) is .Some(area) { flaps.push((b.held_share(triangles[i], around), area, i)) } }
+    flaps.sort_by { x, y => if x.0 == y.0 { by_key((x.1, x.2), (y.1, y.2)) } else if x.0 < y.0 { .Less } else { .Greater } }
     let gone: Set<u64> = Set.new()
     for flap in flaps {
-        let mine = triangles[flap.1]
+        let mine = triangles[flap.2]
         let keys: Vec<(u64, u64)> = []
         for t in mine { for h in (3 * t)..(3 * t + 3) { if count.contains(edge_key(b.corners, h)) { keys.push(edge_key(b.corners, h)) } } }
         if !keys.any({ k => count.lookup(k) is .Some(n) && n > 2 && n % 2 == 1 }) { continue }
-        gone.insert(flap.1)
+        gone.insert(flap.2)
         for k in keys { count.insert(k, (count.lookup(k) ?? 1) - 1) }
         let places: Vec<V3> = []
         for t in mine { for h in (3 * t)..(3 * t + 3) { places.push(b.at(h)) } }
@@ -376,6 +379,21 @@ fn RepairBench.flat_area(b: RepairBench, mine: [u64]) -> Option<f64> {
     let level = b.at(3 * mine[0]).dot(normal)
     for t in mine { for h in (3 * t)..(3 * t + 3) { if (b.at(h).dot(normal) - level).abs() > FACE_FLAT { return .None } } }
     .Some(area)
+}
+
+/// How much of the outline of a patch other triangles meet, from 0 to 1
+fn RepairBench.held_share(b: RepairBench, mine: [u64], around: Map<(u64, u64), Vec<u64>>) -> f64 {
+    let (held, all) = (0.0f64, 0.0f64)
+    for t in mine {
+        for h in (3 * t)..(3 * t + 3) {
+            let sides = (around.lookup(edge_key(b.corners, h)) ?? []).len()
+            if sides == 2 { continue }
+            let long = b.at(after(h)).minus(b.at(h)).len()
+            all += long
+            if sides > 1 { held += long }
+        }
+    }
+    if all > 0.0 { held / all } else { 1.0 }
 }
 
 /// Sides without a partner, in rising order

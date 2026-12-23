@@ -86,6 +86,15 @@ test "surfaces that are inside out are cut like any other" {
     }
 }
 
+test "the cut face of bodies that overlap counts once" {
+    let (one, two) = (box(4.0, 4.0, 4.0)?, box(3.0, 3.0, 4.0, .Corner(v3(2.0, 1.0, 0.0)))?)
+    let places: Vec<[V3; 3]> = [one.triangle(t) for t in 0..12]
+    for t in 0..12 { places.push(two.triangle(t)) }
+    let r = Mesh.from_places(places)?.repair(.{ cut: .Some(level(2.0)?) })?
+    // 16 and 9 mm2 share 6
+    assert whole(r) && near(r.solid.volume(), 38.0, 1e-9) && r.report.cut is .Some(c) && near(c.area, 19.0, 1e-9) && c.open_holes == 0
+}
+
 test "a cut along a face, beside the mesh and with another direction" {
     let s = box(10.0, 10.0, 10.0)?
     let step = union(s, box(4.0, 4.0, 6.0, .Corner(v3(3.0, 3.0, -6.0)))?)?
