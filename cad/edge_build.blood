@@ -147,8 +147,17 @@ fn EdgeWork.chain_cuts(w: EdgeWork, c: EdgeChain, corners: [EdgeCorner], patch_o
     let s = w.solid
     let n = c.sides.len()
     let inner: Vec<EdgeCut> = []
-    for i in 1..n { inner.push(w.cut_between(c.sides[i - 1], c.sides[i], c.share[i])?) }
+    for i in 0..n {
+        if i > 0 { inner.push(w.cut_between(c.sides[i - 1], c.sides[i], c.share[i])?) }
+        // the radius may change its slope between two corners
+        if w.form is .Round(stops) { for stop in stops {
+            if stop.0 <= c.share[i] + 1e-6 || stop.0 >= c.share[i + 1] - 1e-6 { continue }
+            inner.push(w.cut_on(c.sides[i], (stop.0 - c.share[i]) / (c.share[i + 1] - c.share[i]), stop.0)?)
+        } }
+    }
     if c.closed {
+        // a ring has no start, so a radius that changes along it has no place
+        if w.form is .Round(stops) { for stop in stops { if stop.1 != stops[0].1 { fail .BadEdge } } }
         inner.push(w.cut_between(c.sides[n - 1], c.sides[0], 1.0)?)
         ends.push((.Beyond(ORIGIN), .Beyond(ORIGIN)))
         return inner
@@ -185,7 +194,7 @@ fn EdgeWork.end_cut(w: EdgeWork, h: u64, share: f64, corners: [EdgeCorner], patc
         return (corners[place.0].cuts[place.1], .Patch(place.0, place.1))
     }
     // at the end itself a face may stop short of the section, so take it from the middle of the side
-    let own = if share == 0.0 { w.cut_on(h, share)? } else { w.cut_on(w.solid.pair[h], share)?.reversed() }
+    let own = if share == 0.0 { w.cut_on(h, 0.5, share)? } else { w.cut_on(w.solid.pair[h], 0.5, share)?.reversed() }
     let cut = EdgeCut { at: w.solid.corner(h), ..own }
     (cut, w.chain_end(h, cut, turns)?)
 }

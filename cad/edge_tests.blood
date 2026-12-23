@@ -106,6 +106,21 @@ test "radii and distances may differ along and across an edge" {
     assert declined(try fillet_varying(b, edge, [stops[1], stops[0]])) == .Some(.Mismatch)
 }
 
+test "a radius that swells between the ends of an edge" {
+    let b = box(30.0, 30.0, 30.0)?
+    let edge = b.edges_at([v3(0.0, 0.0, 15.0)])?
+    let stops = [FilletStop { share: 0.0, radius: 1.0 }, FilletStop { share: 0.5, radius: 5.0 }, FilletStop { share: 1.0, radius: 1.0 }]
+    let swollen = fillet_varying(b, edge, stops, Tolerance.new(0.0005, 2.0)?)?
+    let gone = 1.0 - std.f64.PI / 4.0
+    assert near(swollen.section(Plane.named(.Xy, 15.0)?)?[0].area(), 900.0 - 25.0 * gone, 0.01)
+    assert near(swollen.section(Plane.named(.Xy, 7.5)?)?[0].area(), 900.0 - 9.0 * gone, 0.01)
+    // the mean square of a radius that runs evenly from 1 to 5 is 31/3
+    assert near(27000.0 - swollen.volume(), 30.0 * 31.0 / 3.0 * gone, 0.1) && sound(swollen)
+    // a rim has no start where the first radius could be
+    let rod = cylinder(5.0, 10.0)?
+    assert declined(try fillet_varying(rod, rod.edges_at([v3(5.0, 0.0, 10.0)])?, stops)) == .Some(.BadEdge)
+}
+
 test "rounds work on parts of all sizes" {
     for size in [1.0f64, 4.0, 40.0, 400.0] {
         let b = box(size, size * 0.8, size * 0.6)?

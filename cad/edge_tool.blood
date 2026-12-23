@@ -136,10 +136,10 @@ fn EdgeWork.cut_between(w: EdgeWork, into: u64, out: u64, share: f64) -> EdgeCut
     first
 }
 
-/// The section in the middle of a side, square to it
-fn EdgeWork.cut_on(w: EdgeWork, h: u64, share: f64) -> EdgeCut fails { FeatureError } {
+/// The section part of the way along a side and square to it. `share` counts along the whole chain
+fn EdgeWork.cut_on(w: EdgeWork, h: u64, way: f64, share: f64) -> EdgeCut fails { FeatureError } {
     let s = w.solid
-    let at = s.corner(h).plus(s.corner(after(h))).times(0.5)
+    let at = s.corner(h).times(1.0 - way).plus(s.corner(after(h)).times(way))
     let n = s.along(h)
     w.solve_cut(h, at, n, .Some(s.leave_side(h, at, n)), .Some(s.leave_side(s.pair[h], at, n)), share)?
 }

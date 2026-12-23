@@ -28,7 +28,8 @@ fails { FeatureError } {
 /// Rounds edges with a radius that changes evenly from stop to stop along each of them
 ///
 /// The stops have to rise from 0 to 1. They count towards greater x along each edge, or towards
-/// greater y or z where both ends are level. Every edge has to end without meeting two other chosen ones
+/// greater y or z where both ends are level. Every edge has to end without meeting two other chosen ones,
+/// so the rim of a hole is refused
 pub fn fillet_varying(s: Solid, edges: ChosenEdges, stops: [FilletStop], tolerance: Tolerance = Tolerance.standard()) -> Solid
 fails { FeatureError } {
     if stops.len() < 2 || stops[0].share != 0.0 || stops[stops.len() - 1].share != 1.0 { fail .Mismatch }
