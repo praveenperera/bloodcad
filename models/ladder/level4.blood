@@ -40,40 +40,45 @@ fn hinge_cone(y: f64, way: f64) -> cad.Solid fails { cad.ShapeError } {
 }
 
 /// `duct-transition`: a rectangle that changes into a circle, with a hole that does the same
-fn duct_transition() -> Vec<Piece> fails { cad.ShapeError } {
-    let (square, round) = (duct_square()?, duct_round()?)
+fn duct_transition() -> Vec<Piece> fails { cad.ShapeError, cad.FeatureError } {
+    let square = cad.Profile.with_holes(cad.Loop.rounded_rectangle(80.0, 40.0, 4.0)?, [cad.Loop.rounded_rectangle(76.0, 36.0, 2.0)?])?
+    let aside = cad.Affine2.shift(20.0, 0.0)
+    let round = cad.Profile.with_holes(cad.Loop.circle(25.0)?.moved(aside)?, [cad.Loop.circle(23.0)?.moved(aside)?])?
     let sections = [
         cad.Section.at_height(square.clone(), 0.0), cad.Section.at_height(square, 10.0),
         cad.Section.at_height(round.clone(), 80.0), cad.Section.at_height(round, 100.0),
     ]
-    [Piece { name: "part", solids: [cad.loft(sections)?] }]
+    [Piece { name: "part", solids: [cad.loft_shaped(sections)?] }]
 }
 
-fn duct_square() -> cad.Profile fails { cad.ShapeError } {
-    cad.Profile.with_holes(cad.Loop.rounded_rectangle(80.0, 40.0, 4.0)?, [cad.Loop.rounded_rectangle(76.0, 36.0, 2.0)?])?
-}
+/// `rounded-corner`: three plates that share a corner, rounded all over
+fn rounded_corner() -> Vec<Piece> fails { cad.ShapeError, cad.FeatureError } {
+    let (side, thick) = (60.0f64, 8.0f64)
+    let body = cad.box(side, side, side)?
+    body = cad.cut(body, cad.box(side, side, side, .Corner(cad.v3(thick, thick, thick)))?)?
+    let inside = [cad.v3(40.0, thick, thick), cad.v3(thick, 40.0, thick), cad.v3(thick, thick, 40.0)]
+    body = cad.fillet(body, body.edges_at(inside)?, 8.0)?
 
-fn duct_round() -> cad.Profile fails { cad.ShapeError } {
-    let across = cad.Affine2.shift(20.0, 0.0)
-    cad.Profile.with_holes(eight_arcs(25.0)?.moved(across)?, [eight_arcs(23.0)?.moved(across)?])?
-}
-
-/// A circle out of eight arcs, one for each straight side and each corner of `Loop.rounded_rectangle`
-fn eight_arcs(radius: f64) -> cad.Loop fails { cad.ShapeError } {
-    // a side becomes a short arc, so that each corner keeps most of its quarter
-    let half_side = 10.0f64
-    let path = cad.Path.start(on_circle(radius, -90.0 - half_side))?
-    for quarter in 0..4u64 {
-        let turn = -90.0 + 90.0 * quarter.to_f64()
-        path.arc_through(on_circle(radius, turn), on_circle(radius, turn + half_side))?
-        path.arc_through(on_circle(radius, turn + 45.0), on_circle(radius, turn + 90.0 - half_side))?
+    let outside: Vec<cad.V3> = []
+    for t in [0.0f64, side] { for u in [0.0f64, side] {
+        // the edges of the whole cube, without the three that are cut away
+        let far = t == side && u == side
+        let middle = if far { thick / 2.0 } else { side / 2.0 }
+        for at in [cad.v3(middle, t, u), cad.v3(u, middle, t), cad.v3(t, u, middle)] { outside.push(at) }
+    } }
+    // the inner rims of the plates
+    for at in [
+        cad.v3(side, 40.0, thick), cad.v3(40.0, side, thick), cad.v3(thick, side, 40.0),
+        cad.v3(thick, 40.0, side), cad.v3(side, thick, 40.0), cad.v3(40.0, thick, side),
+    ] { outside.push(at) }
+    body = cad.fillet(body, body.edges_at(outside)?, 2.0)?
+    for axis in [cad.X_AXIS, cad.Y_AXIS, cad.Z_AXIS] {
+        // 38 mm along the two other axes, and from 1 mm outside the plate
+        let way = axis.vector()
+        let at = cad.v3(38.0, 38.0, 38.0).minus(way.times(39.0))
+        body = cad.cut(body, cad.cylinder(2.5, thick + 2.0, .{ at, axis })?)?
     }
-    path.close()?
-}
-
-fn on_circle(radius: f64, degrees: f64) -> cad.V2 {
-    let angle = degrees * std.f64.PI / 180.0
-    cad.v2(radius * std.f64.cos(angle), radius * std.f64.sin(angle))
+    [Piece { name: "part", solids: [body] }]
 }
 
 /// `split-wrist-rest`: two halves with keys that widen like the pieces of a puzzle

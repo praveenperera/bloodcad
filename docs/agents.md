@@ -218,7 +218,7 @@ values go into a file for `--printer`: [printers.md](printers.md).
 | Letters and signs | [text.md](text.md), `models/nameplate/` |
 | Gears, and mates that place parts | [mechanisms.md](mechanisms.md), `examples/bassinet/` |
 | Hinges, snap fits, slides, latches, ball joints, and pockets for nuts, inserts and bearings | [joints.md](joints.md) |
-| Examples of harder shapes: snap fits, ribs, hinges, lofts, channels | `models/ladder/` |
+| Examples of harder shapes: threads, snap fits, ribs, hinges, swept bars, lofts, rounded edges, channels | `models/ladder/` |
 | Logos and parts from SVG, DXF, STL, OBJ or 3MF files | [README](../README.md#print) |
 | Pictures: other sides, cuts, zoom, marks | [pictures.md](pictures.md) |
 | What is in the exported folder | [printing.md](printing.md) |

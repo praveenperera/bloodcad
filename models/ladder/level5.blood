@@ -45,18 +45,10 @@ fn arrow_gear(loops: [cad.Loop], degrees: f64) -> cad.Solid fails { cad.ShapeErr
 }
 
 /// `twisted-impeller`: seven blades that turn by 35 degrees on their way up
-fn twisted_impeller() -> Vec<Piece> fails { cad.ShapeError } {
-    let sections: Vec<cad.Section> = []
-    // `loft` has one flat step from section to section, so a wide blade needs many
-    let steps: u64 = 140
+fn twisted_impeller() -> Vec<Piece> fails { cad.ShapeError, cad.FeatureError } {
     // from inside the hub to 33 mm from the axis
     let foot = cad.Loop.polygon([cad.v2(7.0, -1.0), cad.v2(33.0, -1.0), cad.v2(33.0, 1.0), cad.v2(7.0, 1.0)])?
-    for i in 0..=steps {
-        let up = i.to_f64() / steps.to_f64()
-        let place = cad.Affine.turn_z(35.0 * up).then(cad.Affine.shift(cad.v3(0.0, 0.0, 3.0 + 18.0 * up)))
-        sections.push(cad.Section { profile: cad.Profile.new(foot)?, place })
-    }
-    let blade = cad.loft(sections)?
+    let blade = cad.extrude_shaped(cad.Profile.new(foot)?, 18.0, .{ twist: 35.0 })?.moved(cad.Affine.shift(cad.v3(0.0, 0.0, 3.0)))?
     let wheel = cad.union(cad.cylinder(35.0, 3.0)?, cad.cylinder(9.0, 23.0)?)?
     for i in 0..7u64 { wheel = cad.union(wheel, blade.moved(cad.Affine.turn_z(360.0 * i.to_f64() / 7.0))?)? }
     [Piece { name: "part", solids: [cad.cut(wheel, cad.cylinder(2.5, 25.0, .{ at: cad.v3(0.0, 0.0, -1.0) })?)?] }]
@@ -76,6 +68,39 @@ fn printed_chain() -> Vec<Piece> fails { cad.ShapeError } {
     }
     [Piece { name: "part", solids: links }]
 }
+
+/// `ball-mount`: a ball in a cup, held by a ring that screws onto it
+fn ball_mount() -> Vec<Piece> fails { cad.ShapeError, cad.FeatureError } {
+    let middle = cad.v3(0.0, 0.0, 30.0)
+    let (post, bore) = (13.8f64, 15.3f64)
+    let base = cad.union(cad.cylinder(25.0, 6.0)?, cad.cylinder(post, 30.0)?)?
+    base = cad.union(base, screw_ridge(.{ wall: post, pitch: 3.0, from: 19.0, turns: 3.0, tall: 1.2, foot: 2.0, crest: 0.6 })?)?
+    base = cad.cut(base, cad.sphere(10.2, .{ at: middle })?)?
+    for i in 0..3u64 {
+        let hole = cad.cylinder(2.25, 8.0, .{ at: cad.v3(20.0, 0.0, -1.0) })?
+        base = cad.cut(base, hole.moved(cad.Affine.turn_z(120.0 * i.to_f64()))?)?
+    }
+    let ball = cad.union(cad.sphere(10.0, .{ at: middle })?, cad.cylinder(4.0, 30.0, .{ at: middle })?)?
+
+    // the inside from the side, with the distance from the axis first. It starts below the ring and ends above it,
+    // and follows a ball of 10.3 mm between 1 and 6 mm above the middle
+    let hole = cad.Path.start(cad.v2(0.0, 16.0))?
+    hole.line_to(cad.v2(bore, 16.0))?
+    hole.line_to(cad.v2(bore, 31.0))?
+    hole.line_to(around_ball(1.0))?
+    hole.arc_through(around_ball(3.5), around_ball(6.0))?
+    hole.line_to(cad.v2(around_ball(6.0).x, 39.0))?
+    hole.line_to(cad.v2(0.0, 39.0))?
+    let ring = cad.cylinder(20.0, 21.0, .{ at: cad.v3(0.0, 0.0, 17.0) })?
+    ring = cad.cut(ring, cad.revolve(cad.Profile.new(hole.close()?)?)?)?
+    // half a turn away from the ridge of the post, so that the gap is the same on both sides
+    let ridge = screw_ridge(.{ wall: bore, pitch: 3.0, from: 19.0, turns: 3.0, tall: 1.2, foot: 2.0, crest: 0.6, inward: true })?
+    ring = cad.union(ring, ridge.moved(cad.Affine.turn_z(180.0))?)?
+    [Piece { name: "base", solids: [base] }, Piece { name: "ball", solids: [ball] }, Piece { name: "ring", solids: [ring] }]
+}
+
+/// The inside of the ring at a height above the middle of the ball of `ball_mount`
+fn around_ball(up: f64) -> cad.V2 { cad.v2(std.f64.sqrt(10.3 * 10.3 - up * up), 30.0 + up) }
 
 /// `crossing-manifold`: a channel that splits, and one that arches over it
 fn crossing_manifold() -> Vec<Piece> fails { cad.ShapeError } {

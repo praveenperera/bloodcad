@@ -1,5 +1,35 @@
 namespace ladder
 
+/// `screw-jar`: a jar and its lid, closed
+fn screw_jar() -> Vec<Piece> fails { cad.ShapeError, cad.FeatureError } {
+    let (neck, bore) = (26.0f64, 28.0f64)
+    let jar = cad.union(cad.cylinder(30.0, 36.0)?, cad.cylinder(neck, 50.0)?)?
+    jar = cad.union(jar, screw_ridge(.{ wall: neck, pitch: 4.0, from: 38.5, turns: 2.5, tall: 1.5, foot: 2.6, crest: 0.8 })?)?
+    jar = cad.cut(jar, cad.cylinder(23.5, 50.0, .{ at: cad.v3(0.0, 0.0, 3.0) })?)?
+
+    let lid = cad.cylinder(32.0, 16.0, .{ at: cad.v3(0.0, 0.0, 37.4) })?
+    lid = cad.cut(lid, cad.cylinder(bore, 14.0, .{ at: cad.v3(0.0, 0.0, 36.4) })?)?
+    // half a rise above the ridge of the jar at every angle, so that the gap is the same on both sides
+    let ridge = screw_ridge(.{ wall: bore, pitch: 4.0, from: 38.9, turns: 2.5, tall: 1.5, foot: 2.6, crest: 0.8, inward: true })?
+    lid = cad.union(lid, ridge.moved(cad.Affine.turn_z(-144.0))?)?
+    [Piece { name: "jar", solids: [jar] }, Piece { name: "lid", solids: [lid] }]
+}
+
+/// The ridge of a screw on a round wall, in the sizes of the requests. `foot` and `crest` are widths, and
+/// `from` is the height of its middle at the start
+@derive(Copy) struct Ridge {
+    wall: f64, pitch: f64, from: f64, turns: f64, tall: f64, foot: f64, crest: f64, inward: bool = false
+}
+
+fn screw_ridge(r: Ridge) -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
+    // `thread_ridge` measures the width 0.3 mm inside the wall, where the slanted sides are further apart
+    let half = r.foot / 2.0 + (r.foot - r.crest) / 2.0 / r.tall * 0.3
+    let ridge = cad.thread_ridge(r.wall, r.pitch, r.pitch * r.turns, .{
+        depth: .Some(r.tall), half_width: .Some(half), crest: r.crest / 2.0, inward: r.inward,
+    })?
+    ridge.moved(cad.Affine.shift(cad.v3(0.0, 0.0, r.from)))?
+}
+
 /// `snap-cover`: arms with hooks that click through two slots
 fn snap_cover() -> Vec<Piece> fails { cad.ShapeError } {
     let frame = cad.box(60.0, 30.0, 8.0, .Center(cad.v3(0.0, 0.0, 4.0)))?
@@ -79,6 +109,24 @@ fn along_x(side: f64, near: f64, far: f64, front: f64, back: f64) -> cad.Solid f
 /// A round bar around the axis of the pin
 fn rod(radius: f64, front: f64, back: f64) -> cad.Solid fails { cad.ShapeError } {
     cad.cylinder(radius, back - front, .{ at: cad.v3(0.0, front, 6.0), axis: cad.Y_AXIS })?
+}
+
+/// `pull-handle`: an oval bar that rises from two feet and bends into the grip
+fn pull_handle() -> Vec<Piece> fails { cad.ShapeError, cad.FeatureError } {
+    // from the side, starting inside one foot and ending inside the other
+    let middle = cad.Path.start(cad.v2(-48.0, 1.0))?
+    middle.line_to(cad.v2(-48.0, 14.0))?
+    middle.tangent_arc_to(cad.v2(-32.0, 30.0))?
+    middle.line_to(cad.v2(32.0, 30.0))?
+    middle.tangent_arc_to(cad.v2(48.0, 14.0))?
+    middle.line_to(cad.v2(48.0, 1.0))?
+    let oval = cad.Profile.new(cad.Loop.ellipse(5.0, 8.0)?)?
+    let handle = cad.sweep(oval, middle.on(cad.Plane.named(.Xz)?)?, .{ up: cad.Y_AXIS })?
+    for x in [-48.0f64, 48.0] {
+        handle = cad.union(handle, cad.cylinder(12.0, 5.0, .{ at: cad.v3(x, 0.0, 0.0) })?)?
+        handle = cad.cut(handle, cad.cylinder(1.7, 15.0, .{ at: cad.v3(x, 0.0, -1.0) })?)?
+    }
+    [Piece { name: "part", solids: [handle] }]
 }
 
 /// `gear-pair`: 18 against 30 teeth
