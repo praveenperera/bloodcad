@@ -490,13 +490,33 @@ fn wraps(base: [(V3, V3, V3)]) -> bool {
     sum.len() < 1e-6 * ways.len().to_f64() || ways.any({ w => w.dot(sum) < -0.1 * sum.len() })
 }
 
-/// Whether corners and middles of all triangles are at most this far from some facets
+/// A triangle is split at most this often before it counts as too far off
+const MOST_SPLITS: u64 = 4000
+
+/// Whether every place of the surface is at most this far from some facets
+///
+/// The distance to a single facet is largest at a corner of a triangle. So a triangle with all corners close to the
+/// same facet is proven, and any other one is split
 fn Solid.stays_near(s: Solid, facets: Facets, most: f64) -> bool {
-    let nodes: Vec<(f64, u64)> = []
+    let nodes: Vec<u64> = []
+    let work: Vec<[V3; 3]> = []
     let limit = most * most * (1.0 + 1e-9)
+    // the first point that is too far off decides, and most often one of these is
+    for p in s.points { if !facets.reach([p, p, p], limit, mut nodes) { return false } }
     for t in 0..s.triangle_count() {
-        let (a, b, c) = (s.corner(3 * t), s.corner(3 * t + 1), s.corner(3 * t + 2))
-        for p in [a, a.plus(b).times(0.5), a.plus(b).plus(c).times(1.0 / 3.0)] { if facets.nearest2(p, limit, mut nodes) >= limit { return false } }
+        work.push(s.triangle(t))
+        let splits: u64 = 0
+        while work.try_pop() is .Some(x) {
+            if facets.reach(x, limit, mut nodes) { continue }
+            let (ab, bc, ca) = (x[1].minus(x[0]).len(), x[2].minus(x[1]).len(), x[0].minus(x[2]).len())
+            let i: u64 = if ab >= bc && ab >= ca { 0 } else if bc >= ca { 1 } else { 2 }
+            let (from, to, tip) = (x[i], x[(i + 1) % 3], x[(i + 2) % 3])
+            let m = from.plus(to).times(0.5)
+            splits += 1
+            if splits > MOST_SPLITS || !facets.reach([m, m, m], limit, mut nodes) { return false }
+            work.push([from, m, tip])
+            work.push([m, to, tip])
+        }
     }
     true
 }
