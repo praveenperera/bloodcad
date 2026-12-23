@@ -19,7 +19,7 @@ pub fn Solid.face_outline_at(s: Solid, at: V3, up: Direction) -> FaceOutline fai
     let skin = s.skin_at(at, up)?
     let seed = s.nearest_triangle(at)
     let number = s.faces.of[seed]
-    let face = s.face_around(seed) { t => s.faces.of[t] == number || s.is_level_with(t, skin.shape) }
+    let face = s.face_around(seed) { t => s.faces.of[t] == number || s.goes_on(number, t) }
     let used: Set<u64> = Set.new()
     // edges that close on the unrolled surface, and edges that go around the axis
     let closed: Vec<V2> = []
@@ -56,13 +56,6 @@ pub fn Solid.face_outline_at(s: Solid, at: V3, up: Direction) -> FaceOutline fai
     }
     let ring = if around.is_empty() { closed } else { skin.shape.sleeve(move around) }
     FaceOutline { skin, outline: Loop.polygon(face_outline_corners(ring))? }
-}
-
-/// Whether a triangle lies in the plane of a flat skin and looks the same way
-fn Solid.is_level_with(s: Solid, t: u64, k: SkinShape) -> bool {
-    let .Flat { plane } = k else { return false }
-    for p in s.triangle(t) { if k.height_of(p).abs() > LEVEL { return false } }
-    s.normal(t).dot(plane.normal.v) > 0.0
 }
 
 /// Every triangle that can be reached from one through others that belong

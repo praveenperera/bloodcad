@@ -28,7 +28,8 @@ test "the outline of a flat face lies on the face" {
 
     // two blocks side by side have one face on top
     let pair = union(box(4.0, 5.0, 6.0)?, box(3.0, 5.0, 6.0, .Corner(v3(4.0, 0.0, 0.0)))?)?
-    assert near(pair.face_outline_at(v3(1.0, 2.0, 6.0), Y_AXIS)?.outline().area(), 35.0, 1e-9)
+    // also where they meet
+    for x in [1.0f64, 4.0] { assert near(pair.face_outline_at(v3(x, 2.0, 6.0), Y_AXIS)?.outline().area(), 35.0, 1e-9) }
 }
 
 fn unrolled_ring(s: Solid, at: V3, up: Direction = Z_AXIS) -> (Loop, V2, V2) fails { DetailError, ShapeError } {
