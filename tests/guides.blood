@@ -46,7 +46,7 @@ fn followed(pages: [str]) -> Followed fails { Fault } {
     Followed { script, output }
 }
 
-/// Follows docs/agents.md, docs/recipes.md and docs/facts.md in a copy of the repository: runs their commands in order, builds
+/// Follows docs/start.md, docs/working.md, docs/recipes.md and docs/facts.md in a copy of the repository: runs their commands in order, builds
 /// the program that they make, and compares the output that they show. The other examples are in verify/docs
 fn agents_guide(room: Room) -> str needs { Shop } fails { Fault, std.sys.IoError } {
     let work = room.work.clone()
@@ -57,7 +57,8 @@ fn agents_guide(room: Room) -> str needs { Shop } fails { Fault, std.sys.IoError
     for one in [StandIn.Curl, StandIn.Docker, StandIn.Sudo] { one.put(room, "$work/bin")? }
     let variables: Vec<(str, str)> = [("BLOODCAD_COMMIT", commit), ("BLOODCAD_URL", "file://$work/source"), ("PATH", "$work/bin:${room.path}"), ("RUN", "$work/run"), (STAND_INS, "$work/stand-ins")]
 
-    let guide = followed([room.read("docs/agents.md")?, room.read("docs/recipes.md")?, room.read("docs/facts.md")?])?
+    let pages: Vec<str> = [room.read("docs/$page.md")? for page in ["start", "working", "recipes", "facts"]]
+    let guide = followed(pages)?
     steps.save("$work/guide.sh", guide.script)?
     let ran = steps.run(at(with_variables(capped(steps.child("sh", ["-eu", "$work/guide.sh"]), LARGE, 1800), variables), "$work/run"))
     need(ran.passed(), "${ran.said()}FAIL a command of the guide failed")?
@@ -91,7 +92,7 @@ fn agents_guide(room: Room) -> str needs { Shop } fails { Fault, std.sys.IoError
         if line.starts_with("## Tolerances") { table = false }
     }
     let _ = must_refuse(checker(parts, ["nofile.stl"]), "check: cannot read nofile.stl", "took a file that is not there")?
-    "ok: docs/agents.md, docs/recipes.md and docs/facts.md work from the first command to the last"
+    "ok: docs/start.md, docs/working.md, docs/recipes.md and docs/facts.md work from the first command to the last"
 }
 
 fn checker(folder: str, args: [str]) -> std.sys.Command { at(capped(steps.child("build/check", args), SMALL, 60), folder) }
@@ -113,11 +114,10 @@ fn quick_guide(room: Room) -> str needs { Shop } fails { Fault, std.sys.IoError 
     let ran = steps.run(at(capped(steps.child("sh", ["-eu", "quick.sh"]), SMALL, 1800), copy))
     let log = ran.said()
     need(ran.passed(), "${log}FAIL a command of docs/quick.md failed")?
-    for file in ["out/mypart/mypart.3mf", "out/mypart/parts/box.stl", "out/mypart/pictures/parts/box.png", "build/calls.txt"] { need(has("$copy/$file"), "${log}FAIL docs/quick.md did not write $file")? }
+    for file in ["out/mypart/mypart.3mf", "out/mypart/parts/box.stl", "out/mypart/pictures/overview.png"] { need(has("$copy/$file"), "${log}FAIL docs/quick.md did not write $file")? }
     need(log.contains("part box: 90 x 50 x 20 mm"), "${log}FAIL a dimension on the command line changed nothing")?
     need(steps.read("$copy/out/mypart/report.json")?.replace(" ", "").replace("\n", "").contains("\"name\":\"width\",\"value\":90"), "FAIL the export has another size than the check")?
-    need(steps.read("$copy/build/calls.txt")?.contains("pub fn Wire.helix("), "FAIL the list of calls has no Wire.helix")?
-    need(log.contains("pub lead_in: bool = true"), "${log}FAIL blood show did not show a type")?
+    for told in ["joints.md#snap-fits-and-strain", "lead_in: bool = true", "FAIL overlap"] { need(log.contains(told), "${log}FAIL the guide did not print: $told")? }
     "ok: docs/quick.md works from the first command to the last"
 }
 

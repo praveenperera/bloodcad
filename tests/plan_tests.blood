@@ -78,3 +78,8 @@ test "a copy or a change of a solid that keeps its mark is found" {
 }
 
 test "trait methods are found with their lines" { assert trait_methods("pub trait Model {\n    fn sizes() -> u8\n}\nfn read() {}\n") == [("sizes", 2)] }
+
+test "a line of read features says whether they are the same" {
+    assert reads_the_same("wall-plate/part STL: 6 built, 6 read, 6 the same")
+    assert !reads_the_same("gear-pair/large 3MF: 3 built, 1 read, 1 the same") && !reads_the_same("a/b STL: 8 built, 8 read, 7 the same")
+}

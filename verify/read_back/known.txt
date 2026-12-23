@@ -1,4 +1,4 @@
-# Files whose features differ from those of the built part. scripts/test-read-back.sh compares this list.
+# Files whose features differ from those of the built part. The check `read_back` compares this list.
 
 # The basket is a loft whose corners change with each level. An upright step in it has facets like the curves above and
 # below it, so nothing in the file tells it from a step of the curve

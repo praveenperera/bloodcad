@@ -9,12 +9,12 @@ fn all_parts() -> Vec<Part> { [Part.Kernel, .Stress, .Library, .Programs, .Ladde
 /// Everything that this program can look at
 @derive(Copy, Eq, std.Show) enum Check {
     KernelTests, StressTests, OtherTests, TestsComplete
-    Compiler, TraitNames, QuickPage, ShownTypes, PassedErrors, CleanMarks, Markers, JointExamples
-    CheckProgram, BuildCases, BassinetProgram, PrintPrograms, ViewPrograms, LadderProgram
-    CasesMechanisms, CasesOthers, Ledger, Faults, Types, GuideExamples
+    Compiler, TraitNames, QuickPage, GuideCommand, ShownTypes, PassedErrors, CleanMarks, Markers, JointExamples
+    CheckProgram, BuildCases, BassinetProgram, PrintPrograms, ViewPrograms, StepProgram, LadderProgram, ReadBackProgram
+    CasesMechanisms, CasesOthers, Ledger, Faults, Types, GuideExamples, StepFiles
     Bassinet160, Bassinet170, BassinetBrepjs, BassinetRevisions
     OwnProject, AgentsGuide, QuickGuide, KitStarter, PackageOutside, PrintFiles, Pictures
-    LadderTypes, LadderFacts, LadderLines, LadderModels
+    LadderTypes, LadderFacts, LadderLines, LadderModels, ReadBack
 }
 
 /// What a check keeps for itself. Two commands of Blood that share a cache cancel each other
@@ -43,11 +43,11 @@ struct Facts {
 fn every_check() -> Vec<Facts> {
     let all: Vec<Check> = [
         .KernelTests, .StressTests, .OtherTests, .TestsComplete
-        .BuildCases, .CheckProgram, .BassinetProgram, .ViewPrograms, .PrintPrograms, .LadderProgram, .Compiler, .TraitNames, .QuickPage
+        .BuildCases, .CheckProgram, .BassinetProgram, .ViewPrograms, .PrintPrograms, .StepProgram, .LadderProgram, .ReadBackProgram, .Compiler, .TraitNames, .QuickPage
         .CasesMechanisms, .Bassinet170, .Bassinet160, .OwnProject, .AgentsGuide, .QuickGuide, .KitStarter, .PackageOutside, .BassinetBrepjs
-        .CasesOthers, .Faults, .Types, .GuideExamples, .PrintFiles, .Pictures, .Ledger
-        .ShownTypes, .PassedErrors, .CleanMarks, .Markers, .JointExamples
-        .BassinetRevisions, .LadderTypes, .LadderFacts, .LadderLines, .LadderModels
+        .StepFiles, .CasesOthers, .Faults, .Types, .GuideExamples, .PrintFiles, .Pictures, .Ledger
+        .GuideCommand, .ShownTypes, .PassedErrors, .CleanMarks, .Markers, .JointExamples
+        .BassinetRevisions, .LadderTypes, .LadderFacts, .LadderLines, .LadderModels, .ReadBack
     ]
     [one.facts() for one in all]
 }
@@ -61,6 +61,7 @@ fn Check.facts(check: Check) -> Facts {
         .Compiler => check.of("compiler", .Library, .Compiler, [])
         .TraitNames => check.of("trait_names", .Library, .Compiler, [])
         .QuickPage => check.of("quick_page", .Library, .Compiler, [])
+        .GuideCommand => check.of("guide_command", .Library, .Free, [])
         .ShownTypes => check.of("shown_types", .Library, .Free, [])
         .PassedErrors => check.of("passed_errors", .Library, .Free, [])
         .CleanMarks => check.of("clean_marks", .Library, .Free, [])
@@ -71,13 +72,16 @@ fn Check.facts(check: Check) -> Facts {
         .BassinetProgram => check.of("bassinet_program", .Programs, .Compiler, [])
         .PrintPrograms => check.of("print_programs", .Programs, .Compiler, [])
         .ViewPrograms => check.of("view_programs", .Programs, .Compiler, [])
+        .StepProgram => check.of("step_program", .Programs, .Compiler, [])
         .LadderProgram => check.of("ladder_program", .Ladder, .Compiler, [])
+        .ReadBackProgram => check.of("read_back_program", .Ladder, .Compiler, [])
         .CasesMechanisms => check.of("cases_mechanisms", .Programs, .Free, [.BuildCases])
         .CasesOthers => check.of("cases_others", .Programs, .Free, [.BuildCases])
         .Ledger => check.of("ledger", .Programs, .Free, [.BuildCases])
         .Faults => check.of("faults", .Programs, .Free, [.BuildCases, .CheckProgram])
         .Types => check.of("types", .Programs, .Free, [])
         .GuideExamples => check.of("guide_examples", .Programs, .Free, [])
+        .StepFiles => check.of("step_files", .Programs, .Free, [.StepProgram])
         .Bassinet160 => check.of("bassinet_160", .Programs, .Free, [.BassinetProgram, .CheckProgram])
         .Bassinet170 => check.of("bassinet_170", .Programs, .Free, [.BassinetProgram, .CheckProgram])
         .BassinetBrepjs => check.of("bassinet_brepjs", .Programs, .Free, [.BassinetProgram])
@@ -93,6 +97,7 @@ fn Check.facts(check: Check) -> Facts {
         .LadderFacts => check.of("ladder", .Ladder, .Alone, [])
         .LadderLines => check.of("ladder_lines", .Ladder, .Alone, [.LadderFacts, .CheckProgram])
         .LadderModels => check.of("ladder_models", .Ladder, .Alone, [.LadderProgram])
+        .ReadBack => check.of("read_back", .Ladder, .Alone, [.ReadBackProgram])
     }
 }
 fn Check.of(check: Check, name: str, part: Part, lane: Lane, needs: [Check]) -> Facts { Facts { check, name: name.clone(), parts: [part], lane, needs: needs.to_vec() } }
@@ -107,6 +112,7 @@ fn Check.look(check: Check, room: Room) -> str needs { Shop } fails { Fault, std
         .Compiler => { let _ = must(room.blood(["check"]))?; must(room.blood(["lint"]))? }
         .TraitNames => trait_names(room)?
         .QuickPage => must(room.verify("quick.ts", []))?
+        .GuideCommand => must(room.verify("guide.ts", []))?
         .ShownTypes => shown_types(room)?
         .PassedErrors => passed_errors(room)?
         .CleanMarks => clean_marks(room)?
@@ -117,7 +123,9 @@ fn Check.look(check: Check, room: Room) -> str needs { Shop } fails { Fault, std
         .BassinetProgram => room.build("bassinet", "bassinet", "--dev")?
         .PrintPrograms => "${room.build("print_example", "print-example", "--dev")?}${room.build("pack", "pack", "--dev")?}"
         .ViewPrograms => "${room.build("view", "view", "--dev")?}${room.build("view_example", "view-example", "--dev")?}"
+        .StepProgram => room.build("step", "step", "--release")?
         .LadderProgram => room.build("ladder", "ladder", "--release")?
+        .ReadBackProgram => room.build("read_back", "read-back", "--release")?
         // the gears take brepjs longer than all other areas together
         .CasesMechanisms => must(room.verify("cases.ts", ["out/cases", "--only", "mechanisms"]))?
         .CasesOthers => must(room.verify("cases.ts", ["out/cases", "--without", "mechanisms"]))?
@@ -125,6 +133,7 @@ fn Check.look(check: Check, room: Room) -> str needs { Shop } fails { Fault, std
         .Faults => must(room.node(["--test", "verify/faults.test.ts"]))?
         .Types => must(room.tool("tsc", ["-p", "verify"]))?
         .GuideExamples => must(room.verify("docs.ts", []))?
+        .StepFiles => step_files(room)?
         .Bassinet160 => bassinet(room, 160)?
         .Bassinet170 => bassinet(room, 170)?
         .BassinetBrepjs => bassinet_brepjs(room)?
@@ -141,6 +150,7 @@ fn Check.look(check: Check, room: Room) -> str needs { Shop } fails { Fault, std
         // the lines of `check facts` against the files that the one before leaves
         .LadderLines => must(room.verify("ladder/lines.ts", []))?
         .LadderModels => ladder_models(room)?
+        .ReadBack => read_back(room)?
     }
 }
 

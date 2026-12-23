@@ -98,6 +98,16 @@ fn Life.begins(l: Life) needs { Shop } fails { Fault, std.sys.IoError } {
     l.stops("is there already", "new clip")?
     l.stops("BloodCAD has a package named kit", "new kit")?
     l.stops("there is no design", "ready clap")?
+    // the guide answers while a design does not compile, as the program that looks things up is not part of the project
+    let said = must(l.command("bin", "./bloodcad.sh", ["guide", "cad.fillet", "FAIL overlap"]))?
+    for line in ["cad.fillet(s: Solid, edges: ChosenEdges", "Two parts interfere", "./bloodcad.sh guide features.md#edges"] { tells(said, line)? }
+    l.stops("Nothing about", "guide qqqq")?
+    // somebody may look something up first in a project from another machine, which has no compiler yet. One that cannot be
+    // fetched shows that the command installs it
+    let elsewhere = Life { here: "${l.room.work}/elsewhere", ..l.clone() }
+    std.sys.Fs.make_dir_all(elsewhere.here)?
+    for file in ["bloodcad.pin", "bloodcad.sh"] { let _ = std.sys.Fs.copy_file("${l.here}/$file", "${elsewhere.here}/$file")? }
+    let _ = must_refuse(with_variables(elsewhere.command("bin", "./bloodcad.sh", ["guide", "cad.fillet"]), [("BLOOD_HOME", "${l.room.work}/bin/docker")]), "could not install Blood", "looked something up without a compiler")?
     for verb in ["new", "check", "test", "ready"] { l.stops("sage: ", verb)? }
 }
 
@@ -153,7 +163,7 @@ fn Life.gets_ready(l: Life) needs { Shop } fails { Fault, std.sys.IoError } {
     tells(other, "part bottom: 80 x 40 x 25 mm")?
     tells(said, "READY: open clip/print/clip.3mf")?
     tells(said, "a note of the slicer")?
-    need(l.wrote("clip/print/pictures/plate-1.png"), "FAIL no pictures")?
+    for picture in ["overview", "plate-1"] { need(l.wrote("clip/print/pictures/$picture.png"), "FAIL no picture $picture")? }
     // a part that prints in the air is not ready, until the model says that it goes without supports and how far it hangs out
     steps.save("${l.stand}/slicer-also-says", "note clip.3mf: lid needs supports (in the model: supports: .Some(.Everywhere)), or has to lie another way\n")?
     let air = must_refuse(l.command("bin", "./bloodcad.sh", words("ready clip --walls 3")), "NOT READY", "called a part in the air ready")?
@@ -222,6 +232,10 @@ fn Life.has_trials(l: Life) needs { Shop } fails { Fault, std.sys.IoError } {
     tells(l.passes("measure clip/print/parts/tray.stl")?, "size: 60 x 40 x 25 mm")?
     let _ = l.passes("view clip/print/parts/tray.stl -o out/tray.png")?
     need(l.wrote("out/tray.png"), "FAIL no picture")?
+    // reading a STEP file needs nothing in the project, also when that is older than the program
+    tells(must(l.command("bin", "./bloodcad.sh", ["step", "${l.room.repo}/verify/samples/motor.step"]))?, "shaft 5 wide and 18 long")?
+    let left = must(git("${l.here}/bloodcad", ["status", "--porcelain"]))?
+    need(left.is_empty(), "${left}FAIL building in bloodcad/ left files there")?
 }
 
 /// Several people at the same time

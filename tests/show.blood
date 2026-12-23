@@ -2,9 +2,9 @@ namespace tests
 
 /// Types of `cad` that are a whole shape, a long list or steps to a shape. They would print pages of numbers, so neither
 /// they nor the types of `cad` that hold one need `std.Show`
-const LONG: [str; 24] = [
+const LONG: [str; 25] = [
     "Solid", "Mesh", "Field", "HeightMap", "Topology", "Font", "Fonts", "Implicit", "Graded", "NearSurface", "FreeSurface", "FreePatch", "Skin", "AssemblyNode",
-    "Mates", "Motion", "PartPath", "ChosenEdges", "ChosenFaces", "FaceFinder", "EdgeFinder", "VertexFinder", "LoopFinder", "CornerFinder",
+    "Mates", "Motion", "PartPath", "ChosenEdges", "ChosenFaces", "FaceFinder", "EdgeFinder", "FeatureFinder", "VertexFinder", "LoopFinder", "CornerFinder",
 ]
 /// Types of `cad` and `files` whose derived text prints a list, since that has no more than a few members
 const BRIEF: [str; 4] = ["DirectionRules", "FaceNameError", "JointTravel", "MateFailure"]

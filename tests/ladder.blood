@@ -1,19 +1,16 @@
 namespace tests
 
-/// Checks every part that models/ladder makes against the facts of the ladder, which know nothing about BloodCAD, and its
-/// STEP file against the STL file with Open CASCADE
+/// Scores every part that models/ladder makes with the open test, which knows nothing about BloodCAD, and checks its STEP
+/// file against the STL file with Open CASCADE
 fn ladder_models(room: Room) -> str needs { Shop } fails { Fault, std.sys.IoError } {
     let folder = "${room.repo}/out/ladder-models"
     for old in [folder.clone(), "$folder-step"] { if std.sys.Fs.exists(old)? { std.sys.Fs.remove_tree(old)? } }
     let _ = must(room.built("ladder", [folder.clone(), "--step"]))?
-    let parts = [entry.name.clone() for entry in std.sys.Fs.list(folder)?]
-    parts.sort()
-    need(parts.len() >= 47, "FAIL build/ladder made only ${std.text.join(parts, " ")}")?
 
     // the smaller files, as Open CASCADE needs a minute for some of the others. Two processes share them
     let pairs: Vec<str> = []
     let large: Vec<str> = []
-    for (name, size) in step_files("$folder-step")? {
+    for (name, size) in step_sizes("$folder-step")? {
         if size < 1500 * 1024 { pairs.push("$folder-step/$name=$folder/${name[0..name.len() - 5]}.stl") }
         if size > 48_000 * 1024 { large.push(name.clone()) }
     }
@@ -21,30 +18,77 @@ fn ladder_models(room: Room) -> str needs { Shop } fails { Fault, std.sys.IoErro
     need(large.is_empty(), "FAIL larger than 48 MB, which some programs refuse: ${std.text.join(large, " ")}")?
     let halves: Vec<Vec<str>> = [[], []]
     for i in 0..pairs.len() { halves[i % 2].push(pairs[i].clone()) }
-    let (facts, shapes) = scope {
-        let shapes = fork { std.tasks.par_map(halves, { half => steps.run(room.verify("step.ts", half)) }) }
-        // one part per process
-        (std.tasks.par_map(parts, { part => facts_of(room, folder, part) }), shapes.join_ok())
+    let (score, shapes) = scope {
+        // it fails unless every part is right
+        let score = fork { steps.run(room.verify("ladder/score.ts", [folder.clone()])) }
+        let shapes = std.tasks.par_map(halves, { half => steps.run(room.verify("step.ts", half)) })
+        (score.join_ok(), shapes)
     }
-    let good = !facts.any({ one => one.failed() }) && !shapes.any({ one => one.failed() })
-    let said = "${std.text.join([one.said() for one in facts], "\n")}\n${std.text.join([one.said() for one in shapes], "")}"
-    need(good, said)?
+    let said = "${score.said()}${std.text.join([one.said() for one in shapes], "")}"
+    need(score.passed() && !shapes.any({ one => one.failed() }), said)?
     said
 }
 
-fn facts_of(room: Room, folder: str, part: str) -> steps.Outcome needs { steps.Machine } {
-    // a part of a single piece is checked as a file
-    let single = try { let all = std.sys.Fs.list("$folder/$part")?; all.len() == 1 && all[0].name == "part.stl" } catch { std.sys.IoError { .. } => false }
-    let outcome = steps.run(room.verify("ladder/check.ts", [part.clone(), if single { "$folder/$part/part.stl" } else { "$folder/$part" }]))
-    let lines = outcome.said().trim().lines()
-    if outcome.passed() { return .Passed("ok   $part: ${if lines.is_empty() { "" } else { lines[lines.len() - 1].clone() }}") }
-    let wrong = [line.clone() for line in lines if line.starts_with("FAIL")]
-    .Failed("FAIL $part\n${if wrong.is_empty() { outcome.said() } else { std.text.join(wrong, "\n") }}")
-}
-
 /// The STEP files below a folder with their sizes, by name
-fn step_files(folder: str) -> Vec<(str, u64)> needs { std.sys.Fs } fails { std.sys.IoError } {
+fn step_sizes(folder: str) -> Vec<(str, u64)> needs { std.sys.Fs } fails { std.sys.IoError } {
     let out: Vec<(str, u64)> = []
     for (name, _) in prints_of(folder)? { if name.ends_with(".step") { out.push((name.clone(), std.sys.Fs.stat("$folder/$name")?.len)) } }
     out
+}
+
+/// Reads STEP files that another program wrote, in two halves at the same time
+fn step_files(room: Room) -> str needs { Shop } fails { Fault } {
+    let halves = std.tasks.par_map(["0", "1"], { half => steps.run(room.verify("step-read.ts", ["out/step-read/$half", half.clone(), "2"])) })
+    let said = std.text.join([one.said() for one in halves], "")
+    need(!halves.any({ one => one.failed() }), said)?
+    said
+}
+
+/// The parts that take the longest to read back
+const SLOWEST: [str; 5] = ["vent-grille", "planetary-gearbox", "sensor-housing", "hose-elbow", "lattice-panel"]
+
+/// Writes every part of the ladder and the bassinet as STL and 3MF files, reads them again, and compares the features that are
+/// found with those of the built part. verify/read_back/known.txt lists the parts that differ, and why
+fn read_back(room: Room) -> str needs { Shop } fails { Fault, std.sys.IoError } {
+    let parts = SLOWEST.to_vec()
+    let names = between(room.read("models/ladder/main.blood")?, "fn parts()", "\n}")?.split("\"")
+    for i in 0..names.len() { if i % 2 == 1 && !parts.contains(names[i]) { parts.push(names[i].clone()) } }
+    parts.push("bassinet")
+    need(parts.len() >= 40, "FAIL found only ${std.text.join(parts, " ")}")?
+    let next = std.sync.Atomic.new(0u64)
+    let told = std.sync.Mutex.new(Vec<(str, steps.Outcome)>.new())
+    std.tasks.par_for([0u64, 1, 2, 3], { _ => read_parts(room, parts, next, told) })
+    let (count, differ, missed): (u64, Vec<str>, str) = (0, [], "")
+    for (part, outcome) in std.sync.Mutex.into_inner(move told) {
+        steps.save("${room.work}/$part", outcome.said())?
+        if outcome.failed() { missed.push("${outcome.said()}FAIL $part\n") }
+        for line in outcome.said().lines() {
+            if !line.contains(" built, ") { continue }
+            count += 1
+            if !reads_the_same(line) { differ.push(line.clone()) }
+        }
+    }
+    need(missed.is_empty() && count > 0, "${missed}FAIL not every part was read")?
+    let known = [line.clone() for line in room.read("verify/read_back/known.txt")?.lines() if !line.is_empty() && !line.starts_with("#")]
+    let wrong = ["  no longer: $line" for line in known if !differ.contains(line)]
+    for line in differ { if !known.contains(line) { wrong.push("  new: $line") } }
+    need(wrong.is_empty(), "FAIL other parts differ than verify/read_back/known.txt says. See ${room.work} for what is missing (only built) and new (only read):\n${std.text.join(wrong, "\n")}")?
+    "ok: $count files have the features of their parts, except for ${differ.len()} that are known"
+}
+
+/// Takes one part after another until none is left
+fn read_parts(room: Room, parts: [str], next: std.sync.Atomic<u64>, told: std.sync.Mutex<Vec<(str, steps.Outcome)>>) needs { Shop } {
+    while true {
+        let i = next.fetch_add(1, .Relaxed)
+        if i >= parts.len() { return }
+        let outcome = steps.run(room.built("read-back", [parts[i].clone()]))
+        told.with { mut told => told.push((parts[i].clone(), outcome.clone())) }
+    }
+}
+
+/// Whether as many features were built as read, and each of them is in both, in a line like
+/// `gear-pair/large 3MF: 3 built, 1 read, 1 the same`
+fn reads_the_same(line: str) -> bool {
+    let words = line.split(" ")
+    words.len() > 6 && words[2] == words[4] && words[2] == words[6]
 }
