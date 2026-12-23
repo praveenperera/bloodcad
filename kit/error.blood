@@ -85,6 +85,9 @@ pub fn no_shape(step: str, reason: str) -> Error { problem(.NoShape, step, reaso
 ///
 /// An error of `cad` does not know where it came from. `let lid = kit.step("the rim of the lid", try box.fillet(rim, 6.0))?`
 /// makes the message say so
+///
+/// `try` keeps one type of error, so the call may only have one. For a function of your own with several, name the calls inside of it. For
+/// a call of `cad` with several, write `catch { _ => fail kit.no_shape("the pattern", "there is no face at that place") }` after it
 pub fn step<T, E: std.Show>(name: str, move made: Result<T, E>) -> T fails { Error } {
     match move made {
         .Ok(shape) => shape

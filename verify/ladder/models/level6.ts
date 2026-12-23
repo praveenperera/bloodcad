@@ -1,6 +1,6 @@
 import type { Vec } from "../vec.ts";
 import { toothAngle } from "../hand.ts";
-import { dotted, endOfGrip, GROOVES, MARKS, NOZZLE, onElbow, onFender, onGrip, onSpring, ringRadius, SCALE, SPRING, threadWidth, underGrip } from "../targets/level6.ts";
+import { dotted, endOfGrip, GROOVES, MARKS, NOZZLE, onElbow, onFender, onGrip, onSide, onSpring, PICTURE, pictureDepth, ringRadius, SCALE, SIDE, SPRING, threadWidth, underGrip, underSide } from "../targets/level6.ts";
 import { lines, Net, relief, spanOf, type Formula } from "./formula.ts";
 import { ball, block, brep, common, cone, cut, join, model, plate, prism, prismX, rod, round, slide, spin, type Shape } from "./kit.ts";
 
@@ -182,6 +182,29 @@ function grip({ gap = 0, lip = 1, under = underGrip, hole = 70 }: Grip): Record<
   };
 }
 
+type Vase = { depth?: (degrees: number, way: number) => number; inside?: (way: number) => [radius: number, height: number] };
+/** The vase from its formula: up the outside with the picture, over the rim, down the inside, and both faces of the floor */
+const vase = ({ depth = pictureDepth, inside }: Vase): Formula => ({
+  mesh: (off) => {
+    // a wave of the picture bends more than the vase itself, so it sets how far places may lie apart
+    const net = new Net(), step = sqrt(8 * off * 8), count = 8 * Math.ceil((2 * PI * 30) / step / 8), angles = Array.from({ length: count }, (_, i) => (360 * i) / count);
+    const ways = lines([0, SIDE, ...PICTURE, PICTURE[0] + 10, PICTURE[1] - 10], step), round = (r: number, z: number) => angles.map((a): Vec => [r * cos(a * RAD), r * sin(a * RAD), z]);
+    const parallel = (way: number): [number, number] => { const { r, z, up } = onSide(way); return [r - 3 * cos(up), z - 3 * sin(up)]; }, hollow = inside ?? parallel;
+    // the inside starts on the floor at z = 3 and ends in the rim at z = 100, wherever its line crosses these
+    const line = ways.map(hollow), cross = (z: number): [number, number] => {
+      let [low, high] = [-5, SIDE + 5];
+      for (let i = 0; i < 60; i++) { const middle = (low + high) / 2; if (hollow(middle)[1] < z) low = middle; else high = middle; }
+      return [hollow(low)[0], z];
+    };
+    const up = [cross(3), ...line.filter(([, z]) => z > 3.2 && z < 99.8), cross(100)].map(([r, z]) => round(r, z));
+    const outside = ways.map((way) => angles.map((a) => underSide(a, way, depth(a, way))));
+    net.fan([outside[0][0], ...outside[0].slice(1).reverse()]);
+    net.tube([...outside, ...up.reverse()]);
+    net.fan(up[up.length - 1]);
+    return net.done();
+  },
+});
+
 export const level6 = {
   "scale-ring": model<"even bottom" | "shallow grooves" | "backward" | "wrong digit">({
     build: (flaw) => {
@@ -316,6 +339,24 @@ export const level6 = {
       "short posts": { what: "the posts are 2 mm too short", caughtBy: ["posts: posts", "holes: screw holes", "points: ends of the posts and of their holes"] },
       "slot missing": { what: "one slot is missing", caughtBy: ["tunnels: housing", "points: slots", "points: round ends of the slots"] },
       "small hooks": { what: "the hooks are too small to hold the plate", caughtBy: ["line: hooks at *", "line: slant of the hooks at *", "line: width of the hooks at *", "line: height of the hook at *", "blocked: plate holds"] },
+    },
+  }),
+  "picture-vase": model<"mirrored" | "raised" | "straight inside" | "open at the back" | "faded too far" | "measured level">({
+    build: (flaw) => ({ part: vase(
+      flaw === "mirrored" ? { depth: (a, way) => pictureDepth(-a, way) }
+      : flaw === "raised" ? { depth: (a, way) => -pictureDepth(a, way) }
+      : flaw === "straight inside" ? { inside: (way) => [14.5, (100 * way) / SIDE] }
+      : flaw === "open at the back" ? { depth: (a, way) => pictureDepth(a, way) * Math.min(1, Math.abs(a - 180) / 12) }
+      : flaw === "faded too far" ? { depth: (a, way) => pictureDepth(a, way) * Math.min(1, (way - PICTURE[0]) / 20, (PICTURE[1] - way) / 20) }
+      : flaw === "measured level" ? { depth: (a, way) => pictureDepth(a, way) * cos(onSide(way).up) }
+      : {}) }),
+    flaws: {
+      mirrored: { what: "the picture is mirrored", caughtBy: ["points: picture"] },
+      raised: { what: "the picture stands out of the wall", caughtBy: ["bounds: part", "volume: part", "points: picture", "line: through the belly *"] },
+      "straight inside": { what: "the inside is a straight hole, so the wall is thick at the belly", caughtBy: ["volume: part", "points: inside of the wall", "line: through the belly *"] },
+      "open at the back": { what: "the picture does not close: it fades out before it meets itself", caughtBy: ["bounds: part", "volume: part", "points: picture", "line: through the belly at 0°"] },
+      "faded too far": { what: "the picture fades over 20 mm at its edges", caughtBy: ["volume: part", "points: picture"] },
+      "measured level": { what: "the depth is measured level, so the picture is too shallow where the side leans", caughtBy: ["volume: part", "points: picture"] },
     },
   }),
 };

@@ -140,10 +140,11 @@ To read 3MF, SVG, or PNG files, add `bloodcad/files` the same way and run
 | `models/nameplate/` | A plate with your text, raised, engraved or in a second color, from a font file |
 | `models/duct/` | A duct from a round hose to a flat mouth around a bend, with an even wall |
 | `models/calibration/` | A plate for measuring a printer's fits and allowances |
-| `models/ladder/` | All 46 parts of `docs/ladder.md`, from a wall plate to a worm gearbox |
+| `models/ladder/` | All 47 parts of `docs/ladder.md`, from a wall plate to a worm gearbox |
 | `models/channel/` | A 615 mm curved cable channel, split into pieces that fit the bed |
 | `models/crank/` | A crank that pushes a slider, with a check that it does not jam |
 | `models/handle/` | A grip for a file or a scraper, a smooth surface through four ovals |
+| `models/vase/` | A vase with a picture all the way around in a wall of even thickness, which a light inside shows |
 | `stress/` | Stress-tests Booleans and drawings on random hard shapes, plus gears and joints across many sizes |
 | `view/` | Draws pictures of parts |
 | `examples/bracket/` | The part above |
@@ -171,7 +172,7 @@ To read 3MF, SVG, or PNG files, add `bloodcad/files` the same way and run
 | `docs/fields.md` | Shapes from distances, lattices and infill: use, accuracy and limits |
 | `docs/parity.md` | What works compared with brepjs, and how to add a check |
 | `docs/pictures.md` | How to draw a part and read the picture |
-| `docs/ladder.md` | 46 real parts, from a wall plate to a worm gearbox, to test what BloodCAD can make |
+| `docs/ladder.md` | 47 real parts, from a wall plate to a worm gearbox, to test what BloodCAD can make |
 | `verify/` | Builds the bassinet and small models in brepjs too, and compares them |
 
 ## What it does
@@ -214,8 +215,9 @@ To read 3MF, SVG, or PNG files, add `bloodcad/files` the same way and run
   planetary sets that also print in one piece, and step drives
 - Checks that moving parts stay clear of each other in every position, not just
   some of them
-- Pin hinges, hinges that print in place, snap fits, dovetails, latches, ball joints, lids,
-  bayonets, tongues along bent walls, and pockets for inserts, nuts and bearings
+- Pin hinges, hinges that print in place, also between flat bars, snap fits, dovetails,
+  latches, ball joints, lids, bayonets, tongues along bent walls, and pockets for
+  inserts, nuts and bearings
 - STL export (checked the way a slicer reads it before writing) and OBJ export
 - Reading STL, OBJ, 3MF and GLB files as solids, with units, names, colors, filaments
   and places
@@ -224,7 +226,7 @@ To read 3MF, SVG, or PNG files, add `bloodcad/files` the same way and run
 
 ## Checks
 
-`scripts/test.sh` runs every check in about two minutes. `scripts/test.sh library`,
+`scripts/test.sh` runs every check in a few minutes. `scripts/test.sh library`,
 `programs` or `ladder` runs only that part. It needs Node.js and npm for the
 comparison with brepjs, which is only a test tool. On a fresh Ubuntu 24.04 or 26.04 machine, run `sudo scripts/setup-ubuntu.sh` followed by `scripts/setup-blood.sh`
 to install what the checks need.

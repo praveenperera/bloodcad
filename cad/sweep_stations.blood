@@ -142,7 +142,7 @@ fn more_stations(stops: [Station], rows: [Vec<V3>], outline: [u64], tolerance: T
 fn SweepOutline.creases(s: SweepOutline, m: SweepMotion, closed: bool) -> Vec<f64> {
     let out: Vec<f64> = []
     if s.change == .Straight { for c in s.way { if c > 0.0 && c < 1.0 { out.push(c) } } }
-    for l in [m.sizes.x.knots.view_of(), m.sizes.y.knots.view_of(), m.sizes.right.knots.view_of(), m.sizes.up.knots.view_of()] {
+    for l in [m.turn.knots.view_of(), m.sizes.x.knots.view_of(), m.sizes.y.knots.view_of(), m.sizes.right.knots.view_of(), m.sizes.up.knots.view_of()] {
         let end = l.len() - 1
         for k in 1..end { if l[k].slope != l[k].leave { out.push(l[k].at) } }
         if closed && l[end].slope != l[0].leave { for c in [0.0f64, 1.0] { out.push(c) } }

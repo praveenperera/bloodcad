@@ -23,6 +23,34 @@ pub fn Loop.soft_rectangle(width: f64, height: f64, rx: f64, ry: f64) -> Loop fa
     Path.close(move p)?
 }
 
+/// Sector of a circle around the origin, counterclockwise from one angle in degrees to the other. Angles count from +x
+///
+/// From 288 to 25 it goes over 0. With an `inner` radius it is a piece of a ring instead of a pie. For a whole turn,
+/// take `Loop.circle`, as equal angles are refused
+pub fn Loop.sector(radius: f64, from: f64, to: f64, inner: f64 = 0.0) -> Loop fails { ShapeError } {
+    if !(radius <= REACH && from.abs() <= REACH && to.abs() <= REACH) { fail .OutOfReach }
+    let sweep = if to < from { to - from + 360.0 } else { to - from }
+    if !(sweep > 0.0 && sweep < 360.0 && inner >= 0.0 && radius > inner + JOIN) { fail .Degenerate }
+    let (first, last) = (toward(from), toward(to))
+    // the ends of a nearly whole turn must not fall together
+    if radius * first.minus(last).len() <= JOIN { fail .Degenerate }
+    let turn = sweep * std.f64.PI / 180.0
+    let curves: Vec<Curve> = [
+        .Line { from: first.times(inner), to: first.times(radius) }, sector_arc(radius, first, last, turn),
+        .Line { from: last.times(radius), to: last.times(inner) },
+    ]
+    if inner > 0.0 {
+        if inner * first.minus(last).len() <= JOIN { fail .Degenerate }
+        curves.push(sector_arc(inner, last, first, -turn))
+    }
+    Loop { curves }
+}
+
+fn sector_arc(radius: f64, from: V2, to: V2, sweep: f64) -> Curve {
+    let u = from.times(radius)
+    .Arc { from: u, to: to.times(radius), center: v2(0.0, 0.0), u, v: u.left(), start: 0.0, sweep }
+}
+
 /// Regular polygon around the origin with its first corner above it, `radius` away
 ///
 /// With a `sagitta` the sides become arcs. Their middles move out by that much, or in when negative.

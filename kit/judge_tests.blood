@@ -84,6 +84,11 @@ test "each fault of a single part is found with its measured value" {
         let small = Design.new(Printer.unmeasured())
         let _ = small.part("pin", block(2.0, 2.0, 5.0, cad.ORIGIN)?, .{ least_contact: 4.0 })?
         assert found(small)?.is_empty()
+        // a rod on its side has a line on the bed, and the message says how to accept that
+        let rod = cad.cylinder(5.0, 40.0)?
+        let rolls = check_of(.Contact, rod, .{ print: cad.Affine.turn_y(90.0) })?
+        assert rolls.outcome == .Failed && rolls.text.contains("`least_contact: 0.0` accepts it")
+        assert check_of(.Contact, rod, .{ print: cad.Affine.turn_y(90.0), least_contact: 0.0 })?.outcome == .Passed
 
         // 2 x 5 mm is exactly enough, also when a turn has made the numbers uneven
         for degrees in [10.0f64, 33.0, 77.0] {
@@ -349,6 +354,16 @@ test "parts on one plate need room between them" {
             let .Good { checks, .. } = d.judge("sample", d.plates([])?)? else { assert false; return }
             let gap = [c.clone() for c in checks if c.kind == .PlateGap]
             assert gap.len() == 1 && gap[0].outcome == outcome && gap[0].measured == .Some(5.0) && gap[0].at_least == .Some(least)
+        }
+        // two brims need room for both, and one next to a part without any needs its own
+        for (second, x, outcome, least) in [(Option<print.Brim>.Some(.Width(20.0)), 18.0f64, Outcome.Warned, 25.0f64), (.Some(.Width(20.0)), 35.0, .Passed, 25.0), (.None, 14.0, .Warned, 5.0), (.Some(.Auto), 15.0, .Passed, 5.0)] {
+            let d = Design.new(Printer.unmeasured())
+            let _ = d.part("a", cube, .{ spot: .Some(cad.v2(0.0, 0.0)), brim: .Some(.Width(5.0)) })?
+            let _ = d.part("b", cube, .{ spot: .Some(cad.v2(x, 0.0)), brim: second, place: cad.Affine.shift(cad.v3(50.0, 0.0, 0.0)) })?
+            let .Good { checks, .. } = d.judge("sample", d.plates([])?)? else { assert false; return }
+            let gap = [c.clone() for c in checks if c.kind == .PlateGap]
+            assert gap.len() == 1 && gap[0].outcome == outcome && gap[0].measured == .Some(x - 10.0) && gap[0].at_least == .Some(least)
+            assert gap[0].text.contains("The brims that they ask for need that much")
         }
         // twenty blocks do not fit side by side, so they take rows
         let many = Design.new(Printer.unmeasured())

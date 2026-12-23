@@ -39,10 +39,14 @@ fn frame() -> cad.Solid fails { cad.ShapeError, cad.DrawingError } {
 - `Path.close` closes the path with a line, `close_mirrored` with its mirror
   image, and `close_cut` with a cut corner
 - `Loop.rectangle`, `rounded_rectangle`, `soft_rectangle`, `circle`, `ellipse`,
-  `polysides`, and `polygon` create standard shapes around the origin
+  `polysides`, `sector`, and `polygon` create standard shapes around the origin
 - `Loop.polysides(radius, sides)` takes the circumradius (to the vertices), with the first vertex on +y. For a
   flat-to-flat size, divide half of it by `cad.sin_cos_degrees(180.0 / sides).1`: a hexagon 10 mm across flats is
   `cad.Loop.polysides(5.0 / cad.sin_cos_degrees(30.0).1, 6)`
+- `rectangle` and `rounded_rectangle` also start at a corner: `cad.Loop.rectangle(130.0, 12.0, .Corner(cad.v2(-50.0, -30.0)))`
+  reaches from there to x = 80 and y = -18. `.Center(place)` puts the middle somewhere else
+- `Loop.sector(radius, from, to)` is a slice of a circle, counterclockwise between two angles in degrees from +x.
+  A fourth number cuts out its inner radius: `cad.Loop.sector(13.0, 288.0, 25.0, 9.5)` is a piece of a ring that goes over 0°
 - `Loop.rounded_rectangle(20.0, 5.0, 2.5)` makes a slot with round ends, since its corner radius is half its width
 - `Path.along` follows a function, and `Loop.through` passes smoothly through
   points
