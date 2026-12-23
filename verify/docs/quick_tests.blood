@@ -1,0 +1,53 @@
+namespace doc_examples.quick
+
+// the code between the lines of docs/quick.md. `verify/quick.ts` finds each piece of it here
+
+struct Sizes { wall: f64 }
+
+/// A model as the page describes one without a font: no `folder`, no file and no file in its test
+impl kit.Model for Sizes {
+    fn id() -> str { "plain" }
+    fn about() -> str { "a plate" }
+    fn sizes(mut d: kit.Dimensions) -> Sizes { Sizes { wall: d.length("wall-thickness", .{ default: 2.0, min: 1.0, max: 4.0, about: "plate" }) } }
+}
+
+layer Build: kit.Builder {
+    fn build(chosen: kit.Chosen, printer: kit.Printer) -> kit.Design fails { kit.Error, cad.ShapeError, cad.DrawingError, cad.FeatureError } {
+        let design = kit.Design.new(printer)
+        let _ = design.part("plate", cad.box(30.0, 20.0, chosen.read<Sizes>()?.wall)?)?
+        design
+    }
+}
+
+test "a model without a font needs no folder and no files" {
+    provide { std.sys.Host, std.tasks.PoolTasks, Build } {
+        let made = kit.make<Sizes>([])?
+        assert made.passed() && (made.parts()[0].size.z - 2.0).abs() < 0.001
+    }
+}
+
+test "numbers, lists and points work as the traps of the page say" {
+    let (n, pitch, x): (u64, f64, f64) = (3, 2.5, 7.9)
+    assert n.to_f64() * pitch == 7.5 && x.floor().to_u64() == 7
+    assert (cad.box(10.0, 20.0, 5.0)?.volume() - 1000.0).abs() < 0.001
+
+    let w: f64 = 20.0
+    let sum: f64 = 0.0
+    for x in [-w, w] { sum += x * x }
+    for x in [-1.0f64, 1.0] { sum += x * x }
+    assert sum == 802.0 && (w.sqrt() * w.sqrt() - 20.0).abs() < 1e-9
+    let (x, y): (f64, f64) = (8.0, 5.0)
+    assert x * y == 40.0 && x.pow(2.0) == 64.0 && (std.f64.PI - 3.14159265).abs() < 1e-8
+
+    let xs: Vec<f64> = [0.0, 4.0]
+    let points: Vec<cad.V2> = [cad.v2(x, 0.0) for x in xs]
+    points.push(cad.v2(0.0, 3.0))
+    // half of 4 x 3, with a height of 2
+    let first = cad.Loop.polygon(points)?.drawing()?.extrude(2.0)?
+    let tools: Vec<cad.Solid> = []
+    tools.push(first.clone())
+    assert (first.volume() - 12.0).abs() < 0.001 && (tools[0].volume() - 12.0).abs() < 0.001
+
+    let (a, b) = (cad.v3(1.0, 2.0, 3.0), cad.v3(4.0, 0.0, 1.0))
+    assert a.plus(b).x == 5.0 && a.minus(b).y == 2.0 && a.times(2.0).z == 6.0
+}

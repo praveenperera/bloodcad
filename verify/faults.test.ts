@@ -11,7 +11,7 @@ import type { Area } from "./areas.ts";
 import { compareAll, loadCases, refuses, type Cases } from "./harness.ts";
 import { checkLedger, countTable, docs, readWorld, withTable } from "./ledger.ts";
 import { linesOf, missing } from "./docs.ts";
-import { callOf, mentioned, says, typeOf } from "./quick.ts";
+import { callOf, inlineCode, mentioned, says, typeOf } from "./quick.ts";
 import { difference, distance, count } from "./measure.ts";
 import { readStl, type Triangle, type Vec } from "./mesh.ts";
 import { leftOut, readObjects, type Layer, type Placed } from "./orca/gcode.ts";
@@ -330,6 +330,10 @@ describe("the page of calls", () => {
     assert.ok(says("solid.pick(places: [V3], ..) -> Chosen", pick) && !says("solid.pick(places, ..) -> Chosen", pick) && !says("solid.pick(..) -> Chosen", pick));
     assert.ok(!says("solid.pick(places: [V3], ..)", pick) && !says("solid.pick(places: [V3], smooth: bool = true, ..) -> Chosen", pick));
     assert.ok(says("Options { depth: Option<f64> = .None, .. }", punch) && !says("Options { depth: Option<f64>, .. }", punch));
+  });
+  test("collects the code between the lines, but not names, nor what is wrong on purpose", () => {
+    const page = "`before(it)`\n\n`namespace` and `kit.make([])?`\n- `let w: f64 = 2.0`, `d.length(\"a\", ...)`, `cut_all`, not `for x in [-1.0, 1.0]`\n\n## Calls\n\n`after(it)`";
+    assert.deepEqual(inlineCode(page), ["kit.make([])?", "let w: f64 = 2.0", 'd.length("a"']);
   });
   test("collects the names outside of the signatures", () => {
     const page = "`a.plus(b)`\ncad.Turn.by(x) -> Turn  // also `turn_x`, `turn_y`\nprinter.gap(fit: Fit) -> f64  // `.Press` or `.Loose`\n\n`design.part(id, solid)?` takes `print: up` and `bodies: 2`. Also\n`d.angle` and `d.fit`.\n\n`d.later`";
