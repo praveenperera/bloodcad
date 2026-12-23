@@ -1,0 +1,220 @@
+namespace cad
+
+/// A worm and the wheel that it turns, with axes at a right angle
+@derive(Copy) pub struct WormSpec {
+    pub wheel_teeth: u64
+    /// The threads of the worm. The wheel moves on by so many teeth for each turn
+    pub starts: u64 = 1
+    /// Measured square to the teeth, as for all gears
+    pub module_size: f64
+    /// The diameter of the worm where it rolls on the wheel. A wider worm has flatter threads, turns the wheel
+    /// with less force, and is harder to turn from the wheel
+    pub worm_diameter: f64
+    pub worm_length: f64
+    pub wheel_thickness: f64
+    pub pressure_angle: f64 = 20.0
+    /// The way in which the threads and the teeth wind, the same for both
+    pub hand: GearHand = .Right
+    /// The extra depth of both roots in modules
+    pub clearance: f64 = 0.25
+    /// The millimeters taken off each flank of both parts, along the worm. The gap on either side of a tooth is
+    /// twice that
+    pub flank_thinning: f64 = 0.0
+    /// The diameters of the holes
+    pub worm_bore: Option<f64> = .None
+    pub wheel_bore: Option<f64> = .None
+    pub tolerance: Tolerance = Tolerance.standard()
+}
+
+/// A worm with its wheel
+///
+/// The wheel is a helical gear. It prints lying down, and is the first part of `drive`. The worm is the second.
+/// Its threads hang over, so whole it needs support. `worm_halves` do not
+pub struct WormDrive {
+    pub drive: GearDrive
+    pub wheel: GearGeometry
+    /// How far a thread goes along the worm in one turn, in mm
+    pub lead: f64
+    /// The angle of the threads against a plane across the worm, in degrees. Below about 5 degrees, the wheel
+    /// can hardly turn the worm
+    pub lead_angle: f64
+    /// The radius of the hole through the worm, or 0
+    priv hole: f64
+    priv radius: f64
+}
+
+/// The turns of the worm for one turn of the wheel
+pub fn WormDrive.reduction(w: WormDrive) -> f64 { w.drive.follow.ratio().abs() }
+
+/// A worm with involute flanks and a helical gear as its wheel
+///
+/// Such a pair rolls exactly, and also when the wheel is not quite in the middle. The teeth touch in points
+/// instead of lines, so it is made for light loads
+pub fn worm_drive(spec: WormSpec) -> WormDrive fails { GearError, ShapeError } {
+    if spec.starts < 1 { fail GearError.TooFewTeeth }
+    let m = gear_positive(spec.module_size, .BadModule)?
+    let radius = gear_positive(spec.worm_diameter, .BadWorm)? / 2.0
+    let length = gear_positive(spec.worm_length, .BadWorm)?
+    let starts = spec.starts.to_f64()
+    let sine = starts * m / (2.0 * radius)
+    if !(sine < 0.7) { fail GearError.BadWorm }
+    let lead_angle = std.f64.asin(sine)
+    let degrees = lead_angle * 180.0 / std.f64.PI
+    let wheel = external_gear(GearSpec {
+        teeth: spec.wheel_teeth, module_size: m, pressure_angle: spec.pressure_angle, clearance: spec.clearance,
+        flank_thinning: spec.flank_thinning, lean: .Helical { degrees, hand: spec.hand },
+    }, spec.wheel_thickness, .{ bore: spec.wheel_bore, tolerance: spec.tolerance })?
+    let g = wheel.geometry
+
+    let pitch = std.f64.PI * m / std.f64.cos(lead_angle)
+    let lead = pitch * starts
+    let thread = worm_thread(spec, lead_angle, radius, pitch)?
+    let (inner, outer) = (radius - m * (1.0 + spec.clearance), radius + m)
+    let hole = match spec.worm_bore {
+        .Some(diameter) => gear_positive(diameter, .BadBore)? / 2.0
+        .None => 0.0
+    }
+    if hole > 0.0 && hole >= inner - SPECK { fail GearError.BoreTooLarge }
+    let long = worm_screw(spec, thread, pitch, length)?
+    let slab = joint_lathe([v2(hole, 0.0), v2(outer + m, 0.0), v2(outer + m, length), v2(hole, length)])?
+    let worm = intersect(long, slab)?
+
+    let distance = g.pitch + radius
+    let hand: f64 = if spec.hand == .Right { 1.0 } else { -1.0 }
+    // half way up the wheel, the space beside the tooth on x is here, and a thread has to be there on this side
+    let space = spec.wheel_thickness / 2.0 * std.f64.tan(g.helix) + pitch / 2.0
+    let phase = 180.0 - hand * 360.0 * (space + length / 2.0) / lead
+    let place = Affine.turn_z(phase).then(Affine.shift(v3(0.0, 0.0, -length / 2.0))).then(Affine.turn_x(-90.0))
+        .then(Affine.shift(v3(distance, 0.0, spec.wheel_thickness / 2.0)))
+    let around = Axis { through: v3(distance, 0.0, spec.wheel_thickness / 2.0), direction: Y_AXIS }
+    let across = std.f64.sin(g.angle)
+    let approach = (m / across).min(g.base * (std.f64.tan(g.angle) - std.f64.tan(g.flank_start)))
+    let recess = g.base * (std.f64.tan(g.flank_end) - std.f64.tan(g.angle))
+    WormDrive {
+        drive: GearDrive {
+            first: wheel.solid, second: worm, place: Placement { map: place },
+            follow: .Turn { around, ratio: -hand * spec.wheel_teeth.to_f64() / starts },
+            tooth: 360.0 / spec.wheel_teeth.to_f64(),
+            contact: (approach + recess).max(0.0) / g.base_pitch(),
+        },
+        wheel: g, lead, lead_angle: degrees, hole, radius,
+    }
+}
+
+/// The worm in two halves that lie on the cut through its axis, and print without support
+///
+/// Glue or clamp them on a shaft. The hole gets slopes and a narrow flat above the shaft, which only has to bridge
+pub fn WormDrive.worm_halves(w: WormDrive) -> [Solid; 2] fails { GearError, ShapeError } {
+    let size = w.drive.second.bounds()
+    let (reach, length) = (size.high.x.max(size.high.y) + 1.0, size.high.z)
+    let body = w.drive.second.clone()
+    if w.hole > 0.0 {
+        let (corner, flat) = ((w.hole + JOINT_FACET) / JOINT_SLANT, (w.hole + JOINT_FACET) * JOINT_EIGHTH)
+        let top = w.hole + JOINT_FACET
+        // the root circle, which is lower in the middle of a facet
+        let root = w.radius - w.wheel.spec().module_size * (1.0 + w.wheel.spec().clearance)
+        if std.f64.hypot(top, flat) > root - 0.1 { fail GearError.BoreTooLarge }
+        for k in [1.0f64, -1.0] {
+            let roof = Loop.polygon([v2(-corner, k * corner), v2(-flat, k * top), v2(flat, k * top), v2(corner, k * corner)])?
+            body = cut(body, extrude(Profile.new(roof)?, length + 2.0)?.moved(Affine.shift(v3(0.0, 0.0, -1.0)))?)?
+        }
+    }
+    let keep = box(2.0 * reach, reach, length + 2.0, .Corner(v3(-reach, 0.0, -1.0)))?
+    [worm_half(body, keep, 0.0)?, worm_half(body, keep, 180.0)?]
+}
+fn worm_half(worm: Solid, keep: Solid, turn: f64) -> Solid fails { ShapeError } {
+    intersect(worm.moved(Affine.turn_z(turn))?, keep)?.moved(Affine.turn_x(90.0))?
+}
+
+/// The flank of a thread, an involute in a cut across the worm
+@derive(Copy) struct WormFlank { half: f64, along: f64, angle: f64, base: f64 }
+/// Half the thickness of the thread along the worm at this radius
+fn WormFlank.at(f: WormFlank, r: f64) -> f64 { f.half + f.along * (gear_involute(f.angle) - gear_involute(std.f64.acos(f.base / r))) }
+
+/// Half a thread from its flank at the root to its tip, as the distance from the middle along the worm and the radius
+fn worm_thread(spec: WormSpec, lead_angle: f64, radius: f64, pitch: f64) -> Vec<V2> fails { GearError } {
+    let m = spec.module_size
+    let (inner, outer) = (radius - m * (1.0 + spec.clearance), radius + m)
+    // in a cut across its axis, a worm is a gear with very few and very slanted teeth
+    let angle = std.f64.atan(std.f64.tan(gear_radians(spec.pressure_angle)) / std.f64.sin(lead_angle))
+    let base = radius * std.f64.cos(angle)
+    if !(inner > base) { fail GearError.BadWorm }
+    // facets of a hollow flank stand out from it by up to the tolerance
+    let half = pitch / 4.0 - spec.flank_thinning - spec.tolerance.chord
+    let flank = WormFlank { half, along: radius * std.f64.tan(lead_angle), angle, base }
+    if !(flank.at(outer) > SPECK) { fail GearError.PointedTooth }
+    if !(flank.at(inner) < pitch / 2.0 - SPECK) { fail GearError.ClosedRoot }
+    let steps: u64 = 1
+    while steps < 64 {
+        let off: f64 = 0.0
+        let step = (outer - inner) / steps.to_f64()
+        for i in 0..steps {
+            let r = inner + step * i.to_f64()
+            off = off.max((flank.at(r + step / 2.0) - (flank.at(r) + flank.at(r + step)) / 2.0).abs())
+        }
+        if off <= spec.tolerance.chord / 2.0 { break }
+        steps *= 2
+    }
+    [v2(flank.at(r), r) for r in [inner + (outer - inner) * i.to_f64() / steps.to_f64() for i in 0..=steps]]
+}
+
+/// A worm that is longer than `length` on both ends, with the middle of a thread on the x axis at z = 0
+///
+/// The points of its columns, one above the other, follow the thread upwards from one column to the next. After
+/// each start, they jump back by one thread
+fn worm_screw(spec: WormSpec, half: [V2], pitch: f64, length: f64) -> Solid fails { ShapeError } {
+    let starts = spec.starts
+    let around = spec.tolerance.facets(half[half.len() - 1].y, 2.0 * std.f64.PI)
+    if around > MOST_POINTS || starts > MOST_POINTS { fail .TooFine }
+    let steps = std.num.max((around + starts - 1) / starts, (4 + starts - 1) / starts)
+    let columns = steps * starts
+    // one thread from the middle of the space below it
+    let thread: Vec<V2> = [v2(-pitch / 2.0, half[0].y)]
+    for p in half { thread.push(v2(-p.x, p.y)) }
+    for i in 0..half.len() { let p = half[half.len() - 1 - i]; thread.push(p) }
+    let rows = thread.len()
+    let threads = std.f64.ceil(length / pitch) + 4.0
+    if !(threads * rows.to_f64() * columns.to_f64() * 2.0 <= MOST_TRIANGLES.to_f64()) { fail .TooFine }
+    let count = threads.to_u64()
+
+    let hand: f64 = if spec.hand == .Right { 1.0 } else { -1.0 }
+    let soup = Soup { points: [], corners: [] }
+    // the first point of every column
+    let foot: Vec<u64> = []
+    for k in 0..columns {
+        foot.push(soup.points.len())
+        let (s, c) = std.f64.sin_cos(hand * 2.0 * std.f64.PI * k.to_f64() / columns.to_f64())
+        let rise = pitch * (k % steps).to_f64() / steps.to_f64()
+        // the column where a start ends and the next begins has the thread of both
+        let last = rows * (if k % steps == 0 { count + 1 } else { count })
+        for i in 0..=last {
+            let p = thread[i % rows]
+            soup.points.push(v3(p.y * c, p.y * s, p.x + rise + pitch * ((i / rows).to_f64() - 2.0)))
+        }
+    }
+    let low = soup.points.len()
+    let high = low + 1
+    // seen from the middle of a thread, no part of its outline hides another
+    soup.points.push(v3(0.0, 0.0, -2.0 * pitch))
+    soup.points.push(v3(0.0, 0.0, (threads - 2.0) * pitch))
+    for k in 0..columns {
+        let next = (k + 1) % columns
+        let jump = if next % steps == 0 { rows } else { 0 }
+        let (a, b) = (foot[k], foot[next] + jump)
+        let top = rows * count
+        for i in 0..top { soup.quad(a + i, b + i, b + i + 1, a + i + 1) }
+        soup.triangle(low, b, a)
+        soup.triangle(high, a + top, b + top)
+        if jump > 0 {
+            for i in 0..rows {
+                soup.triangle(low, foot[next] + i, foot[next] + i + 1)
+                soup.triangle(high, foot[next] + top + i + 1, foot[next] + top + i)
+            }
+        }
+    }
+    if hand < 0.0 { flip_corners(mut soup.corners) }
+    let Soup { points, corners } = move soup
+    let s = Solid.from_triangles(move points, move corners)?
+    if s.is_tangled() { fail .Tangled }
+    s
+}

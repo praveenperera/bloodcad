@@ -32,7 +32,7 @@ test "the parts of a gear train reach the files of `print` with their names and 
         let back = print.read_project("${t.path()}/parts.json")?
         let got = back.plates()[0].parts()
         let names: Vec<str> = [p.id() for p in got]
-        assert back.id() == "gearbox" && names == ["sun", "planet-1", "planet-2", "planet-3", "ring", "spare-ring"]
+        assert back.id() == "gearbox" && names == ["gearbox-sun", "gearbox-planet-1", "gearbox-planet-2", "gearbox-planet-3", "gearbox-ring", "spare-ring"]
         for i in 0..got.len() {
             let want = sent[i].clone()
             let high = want.mesh.bounds().high

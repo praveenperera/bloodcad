@@ -183,7 +183,8 @@ To read 3MF or SVG files, add `bloodcad/files` in the same way and run
 - Colors and tags on faces, kept through moves and Booleans
 - Assemblies of named parts, mates that place them, and a check that they keep
   their clearance
-- Spur, helical, herringbone, ring and planetary gears with backlash
+- Spur, helical, herringbone, ring, rack, bevel and worm gears with backlash, and
+  planetary sets that also print in one piece
 - A check that moving parts stay clear of each other in every position, not only in
   some of them
 - Pin hinges, hinges that print in place, snap fits, dovetails, latches, ball joints,

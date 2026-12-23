@@ -1,0 +1,38 @@
+namespace stress
+
+/// What is wrong with a joint from the docs, whose moving half is `size` large as it prints. The example itself has
+/// already moved both halves
+fn example_faults(name: str, j: cad.Joint, size: cad.V3) -> str
+fails { cad.ShapeError, cad.StlError, check.StlError, cad.MotionError, cad.JointFault } {
+    let b = j.second().bounds()
+    let found = b.high.minus(b.low)
+    let off = found.minus(size)
+    let out = joint_faults(name, j, false)?
+    // facets take a little off a round part
+    if off.dot(off) > 0.05 * 0.05 { out.push("$name: its size is ${found.x} x ${found.y} x ${found.z}") }
+    out
+}
+// hinges reach over the bed by the round eye, and over the pin by half of it
+test "the case of the docs folds" { assert example_faults("case", case()?, cad.v3(40.0, 40.1, 8.2))? == "" }
+test "the cabinet of the docs opens" { assert example_faults("cabinet", cabinet()?, cad.v3(30.0, 51.36, 6.72))? == "" }
+test "the battery door of the docs snaps shut" { assert example_faults("battery door", battery_door()?, cad.v3(27.2, 8.78, 6.0))? == "" }
+test "the cap of the docs snaps on" { assert example_faults("cap", cap()?, cad.v3(25.4, 25.4, 13.6))? == "" }
+test "the wall mount of the docs slides" { assert example_faults("wall mount", wall_mount()?, cad.v3(32.2, 40.0, 5.0))? == "" }
+test "the bolted door of the docs locks" { assert example_faults("bolted door", bolted_door()?, cad.v3(22.95, 13.4, 9.0))? == "" }
+test "the lamp of the docs swings" { assert example_faults("lamp", lamp()?, cad.v3(10.0, 10.0, 34.0))? == "" }
+test "the jar of the docs locks" { assert example_faults("jar", jar()?, cad.v3(38.12, 38.12, 12.0))? == "" }
+
+test "the blocks of the docs have room for what goes in" {
+    // each pocket from above, and how much of its block is gone
+    for (name, block, whole, gone) in [
+        // 6.7 mm of a round hole of 4.02 mm
+        ("insert", insert_block()?, 4800.0f64, 85.0f64),
+        // a slot of 7.3 x 3.5 mm, 6.15 mm down and 2.11 mm more to its corner, and 4 mm of a hole of 4.32 mm
+        ("nut", nut_block()?, 4200.0, 244.5),
+        // a round seat of 22.22 x 7 mm, 2.5 mm of a hole of 18.5 mm, and a small bevel
+        ("bearing", wheel_mount()?, 14250.0, 3386.0),
+    ] {
+        let cut = whole - block.volume()
+        assert flaws(block)? == "" && (cut - gone).abs() < 0.01 * gone && block.bounds().low.z == 0.0
+    }
+}

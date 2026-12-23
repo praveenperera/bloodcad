@@ -87,8 +87,9 @@ test "flanks follow a string that unwinds from the base circle" {
 /// How much more or less volume than the exact gear a mesh may have for its facets
 fn gear_slack(s: Solid) -> f64 { 0.01 * s.area() }
 
-test "gears have the volume of the involute formula" {
-    for (teeth, shift) in [(24u64, 0.0f64), (12, 0.0), (12, 0.3), (41, 0.0), (60, -0.4), (106, 0.0), (200, 0.0)] {
+/// Whether gears have the volume of the involute formula, for each number of teeth and shift
+fn gears_fill(sizes: [(u64, f64)]) fails { GearError, ShapeError } {
+    for (teeth, shift) in sizes {
         let z = teeth.to_f64()
         let gear = external_gear(GearSpec { teeth, module_size: 2.0, shift }, 5.0)?
         let area = gear_whole_area(gear.geometry)
@@ -96,12 +97,17 @@ test "gears have the volume of the involute formula" {
         assert gear.solid.volume() < 5.0 * area && gear.solid.volume() > 5.0 * area - gear_slack(gear.solid)
         assert sound(gear.solid) && gear.solid.euler() == 2 && near(gear.solid.bounds().high.x, z + 2.0 + 2.0 * shift, 0.01)
     }
-    // a finer tolerance comes closer to the involute
+}
+test "gears have the volume of the involute formula" { gears_fill([(24, 0.0), (12, 0.0), (12, 0.3), (41, 0.0)])? }
+test "gears with up to 200 teeth have the volume of the involute formula" { gears_fill([(200, 0.0)])? }
+test "gears with 60 and 106 teeth have the volume of the involute formula" { gears_fill([(60, -0.4), (106, 0.0)])? }
+test "a finer tolerance comes closer to the involute" {
     let tolerance = Tolerance.new(0.0002, 1.0)?
     let fine = external_gear(GearSpec { teeth: 12, module_size: 2.0, shift: 0.3 }, 5.0, .{ bore: .Some(6.0), tolerance })?
     let exact = gear_whole_area(fine.geometry)
     assert near(fine.solid.volume() / (5.0 * (exact - 9.0 * std.f64.PI)), 1.0, 5e-5) && fine.solid.euler() == 0
-
+}
+test "rings have the volume of the involute formula" {
     for (teeth, shift) in [(39u64, 0.0f64), (40, 0.2), (60, 0.0)] {
         let z = teeth.to_f64()
         let ring = internal_gear(GearSpec { teeth, module_size: 2.0, shift }, 4.0, .{ wall: .Some(5.0) })?
@@ -302,7 +308,7 @@ test "a planetary train comes as parts that keep their backlash" {
         let train = PlanetarySpec { module_size: 1.0, sun_teeth: 18, planet_teeth, lean }
         let made = planetary_gear(PlanetaryGearOptions { train, thickness: 5.0, backlash: 0.2, planet_bore: .Some(5.0) })?
         let tree = made.assembly("gearbox")?
-        assert tree.names() == ["gearbox", "sun", "planet-1", "planet-2", "planet-3", "ring"] && made.warnings.is_empty()
+        assert tree.names() == ["gearbox", "gearbox-sun", "gearbox-planet-1", "gearbox-planet-2", "gearbox-planet-3", "gearbox-ring"] && made.warnings.is_empty()
         tree.check_clearance(0.17, [])?
         let fits = tree.part_fits(0.5)?
         // three planets each meet the sun and the ring
