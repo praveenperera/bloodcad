@@ -12,6 +12,10 @@ struct Target {
 
 /// Steps that one triangle may take. Most need less than ten
 const MOST_CUTS: u64 = 200_000
+/// The same for each triangle of the target, as one may lie over all of them
+const MOST_CUTS_EACH: u64 = 20
+
+fn Target.most_cuts(g: Target) -> u64 { std.num.max(MOST_CUTS, MOST_CUTS_EACH * g.triangles.len()) }
 
 /// The largest squared distance from the target, or a place that is too far away
 @derive(Copy) enum Reach { Within(f64), TooFar(V3) }
@@ -63,12 +67,6 @@ fn Target.below(g: Target, p: V3, normal: V3, within: f64, mut stack: Vec<u64>) 
     out
 }
 
-/// A piece of an old triangle
-///
-/// All of it is close to one new triangle when its corners are, because the distance to a flat triangle
-/// has no peak between them
-@derive(Copy) struct OldPiece { at: [V3; 3], from: u64 }
-
 /// The largest squared distance of a corner from a triangle
 fn farthest_corner(piece: [V3; 3], on: [V3; 3]) -> f64 {
     point_gap2(piece[0], on[0], on[1], on[2]).max(point_gap2(piece[1], on[0], on[1], on[2])).max(point_gap2(piece[2], on[0], on[1], on[2]))
@@ -97,13 +95,6 @@ fn cut_triangle(t: [V3; 3], on: V3, normal: V3, mut behind: Vec<[V3; 3]>, mut fr
         front.push(base)
         front.push(rest)
     }
-}
-
-/// The parts of a triangle on both sides of a plane, at most three
-fn cut_both(t: [V3; 3], on: V3, normal: V3, mut out: Vec<[V3; 3]>) {
-    let front: Vec<[V3; 3]> = []
-    cut_triangle(t, on, normal, mut out, mut front)
-    for part in front { out.push(part) }
 }
 
 fn longest_side(t: [V3; 3]) -> f64 { t[1].minus(t[0]).len().max(t[2].minus(t[1]).len()).max(t[0].minus(t[2]).len()) }

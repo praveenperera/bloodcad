@@ -172,6 +172,98 @@ test "a distance as large as the solid does not compare every triangle with ever
     assert sound(f.solid) && f.solid.triangle_count() < 300 && f.farthest < 2.5 && f.solid.volume() > ball.volume() * 0.8
 }
 
+/// How long all edges together are that turn by at least this many degrees
+fn length_of_edges(s: Solid, turn: f64) -> f64 {
+    let sum: f64 = 0.0
+    for h in 0..s.corners.len() {
+        if s.leads(h) && s.normal(h / 3).unit().dot(s.normal(s.pair[h] / 3).unit()) <= std.f64.cos(turn * std.f64.PI / 180.0) { sum += s.side_length(h) }
+    }
+    sum
+}
+
+test "sharp edges between curved or rough faces stay, however small the triangles are" {
+    let fine = Tolerance.new(0.01, 2.0)?
+    // two balls that meet at 90 degrees, as from a file, where nothing but triangles is known
+    let lens = intersect(sphere(10.0, .{ at: v3(0.0, 0.0, -7.07), tolerance: fine })?, sphere(10.0, .{ at: v3(0.0, 0.0, 7.07), tolerance: fine })?)?.to_mesh().to_solid()?
+    let rim = std.f64.TAU * std.f64.sqrt(100.0 - 7.07 * 7.07)
+    assert near(length_of_edges(lens, 60.0), rim, 0.1)
+    let f = lens.with_fewer_triangles(0.2)?
+    assert f.solid.triangle_count() < lens.triangle_count() / 50
+    std.test.assert_eq("${length_of_edges(f.solid, 60.0)} of $rim mm", near(length_of_edges(f.solid, 60.0), rim, 0.5), true)
+    // a block of which no point is where it should be
+    let block = finely_cut(box(10.0, 8.0, 6.0)?, 4)?
+    let r: f64 = 0.5
+    let points: Vec<V3> = []
+    for p in block.points() {
+        let d: Vec<f64> = []
+        for _ in 0..3 {
+            r = std.f64.sin(r * 1234.5 + 0.7).abs() * 43.7
+            r -= std.f64.floor(r)
+            d.push((r - 0.5) * 0.04)
+        }
+        points.push(p.plus(v3(d[0], d[1], d[2])))
+    }
+    let rough = Mesh.new(points, block.corners().to_vec())?.to_solid()?
+    let g = rough.with_fewer_triangles(0.3)?
+    assert g.solid.triangle_count() < 60
+    std.test.assert_eq("${length_of_edges(g.solid, 60.0)} of 96 mm", near(length_of_edges(g.solid, 60.0), 96.0, 1.0), true)
+}
+
+/// A flat block whose top and bottom are a grid of this many squares each way
+fn flat_grid(n: u64, size: f64) -> Solid fails { ShapeError } {
+    let places: Vec<[V3; 3]> = []
+    let place: Vec<f64> = [size * i.to_f64() / n.to_f64() for i in 0..=n]
+    for i in 0..n {
+        let (x, near) = (place[i], place[i + 1])
+        for j in 0..n {
+            let (y, far) = (place[j], place[j + 1])
+            places.push([v3(x, y, 5.0), v3(near, y, 5.0), v3(near, far, 5.0)])
+            places.push([v3(x, y, 5.0), v3(near, far, 5.0), v3(x, far, 5.0)])
+            places.push([v3(x, y, 0.0), v3(near, far, 0.0), v3(near, y, 0.0)])
+            places.push([v3(x, y, 0.0), v3(x, far, 0.0), v3(near, far, 0.0)])
+        }
+        for (p, q) in [(v3(x, 0.0, 0.0), v3(near, 0.0, 0.0)), (v3(near, size, 0.0), v3(x, size, 0.0)), (v3(0.0, near, 0.0), v3(0.0, x, 0.0)), (v3(size, x, 0.0), v3(size, near, 0.0))] {
+            let up = v3(0.0, 0.0, 5.0)
+            places.push([p, q, q.plus(up)])
+            places.push([p, q.plus(up), p.plus(up)])
+        }
+    }
+    let mesh = (try Mesh.from_places(places)).ok()
+    let .Some(mesh) = mesh else { fail .Degenerate }
+    mesh.clone().to_solid()?
+}
+
+test "a regular grid goes away in a short time, and leaves no pile of pieces" {
+    let grid = flat_grid(64, 100.0)?
+    assert grid.triangle_count() == 16896
+    let ground = Ground.new(grid, 0.05, 30.0)
+    let t = Thinning.new(ground, ground.corners_of_creases(), Vec.filled(grid.triangle_count(), false))
+    t.run(ground)
+    assert t.solid(ground).triangle_count() == 12
+    let most: u64 = 0
+    for list in t.pieces {
+        let own: Map<u64, u64> = Map.new()
+        for p in list { own.insert(p.from, (own.lookup(p.from) ?? 0) + 1); most = std.num.max(most, own.lookup(p.from) ?? 0) }
+    }
+    // one new triangle needs one piece at most of each old one
+    assert most == 1
+}
+
+test "one triangle over tens of thousands is close to all of them" {
+    let ground = Ground.new(flat_grid(170, 100.0)?, 0.05, 30.0)
+    let found = ground.judge(box(100.0, 100.0, 5.0, .Corner(ORIGIN))?)
+    std.test.assert_eq("too far", found.far_off.len(), 0)
+    assert found.crossings.len() == 0 && found.farthest < 1e-9
+}
+
+test "a round face of long, thin triangles does not compare every one with every other" {
+    // the boxes around the triangles of both ends all lie over each other
+    let rod = cylinder(10.0, 10.0, .{ tolerance: Tolerance.new(0.001, 0.75)? })?
+    assert rod.triangle_count() == 1916
+    let f = rod.with_fewer_triangles(1.0)?
+    assert sound(f.solid) && f.farthest <= 1.0 && f.solid.triangle_count() < 120
+}
+
 test "a distance or an angle out of range is refused" {
     let block = box(1.0, 1.0, 1.0)?
     for within in [0.0f64, -1.0, 0.00009, 10.1, std.f64.NAN, std.f64.INFINITY] { assert (try block.with_fewer_triangles(within)).err() == .Some(.BadDistance) }

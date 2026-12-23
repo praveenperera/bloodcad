@@ -51,7 +51,7 @@ test "a place that stays too far keeps its points, and nothing is refused" {
 
 test "a gap between two close bodies stays at least half as wide" {
     provide { std.tasks.PoolTasks } {
-        // the first seeds where the gap closed too far when only opposite faces counted
-        for seed in [141u64, 2934, 0, 1, 2, 3, 4, 5] { std.test.assert_eq("gaps", gap_fault(seed) ?? "", "") }
+        // of the first 3,000 seeds, those where the gap closes too far when only opposite faces count
+        for seed in [141u64, 1908, 2934] { std.test.assert_eq("gaps", gap_fault(seed) ?? "", "") }
     }
 }

@@ -14,8 +14,8 @@ namespace cad
 
 /// How `Solid.with_fewer_triangles` treats edges
 @derive(Copy) pub struct FewerOptions {
-    /// An edge that turns by at least this many degrees stays, unless the faces beside it are narrower than
-    /// the allowed distance. Raise it for a rough scan
+    /// An edge that turns by at least this many degrees stays. Where the faces beside it are narrower than the
+    /// allowed distance, the surface around it has to turn too, up to twice that distance away. Noise does not
     pub sharp: f64 = 30.0
 }
 

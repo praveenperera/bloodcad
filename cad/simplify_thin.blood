@@ -10,8 +10,18 @@ namespace cad
 /// thousands, and every move beside it has to look at all of them
 const MOST_AROUND: u64 = 40
 
+/// A convex piece of an old triangle, by its corners in order
+///
+/// All of it is close to one new triangle when its corners are, because the distance to a flat triangle
+/// has no peak between them
+struct OldPiece { at: Vec<V3>, from: u64 }
+
 /// A point that may go. The heap hands out the greatest first
 @derive(Copy, Eq, Ord) struct Offer { gain: f64, point: u64, round: u64 }
+
+/// What a square millimeter costs, to choose between moves that keep the shape alike. Far below the cost of those that
+/// do not
+const EVEN: f64 = 1e-9
 
 /// A mesh that loses its points one by one, by moving a point onto a neighbor
 ///
@@ -85,7 +95,7 @@ fn Thinning.new(g: Ground, pinned: [bool], careful: [bool]) -> Thinning {
             points: s.points.clone(), corners: s.corners.clone(), pair: s.pair.clone(), face: s.faces.of.clone(), gone: Vec.filled(count, false),
             speck: SPECK, level: LEVEL,
         },
-        pieces: Vec.from_fn<Vec<OldPiece>>(count) { t => [OldPiece { at: s.triangle(t), from: t }] },
+        pieces: Vec.from_fn<Vec<OldPiece>>(count) { t => [OldPiece { at: s.triangle(t).to_vec(), from: t }] },
         split: Vec.filled(count, 1),
         crease: g.crease.clone(), bends: Map.new(), pinned: [p for p in pinned], careful: [c for c in careful], side, costs, round: Vec.filled(s.points.len(), 0), origin,
         heap: std.BinaryHeap.new(),
@@ -117,14 +127,17 @@ fn Thinning.offer(mut t: Thinning, p: u64) {
     if t.pinned[p] { return }
     let ways = t.ways(p)
     if ways.len() == 0 { return }
-    t.heap.push(Offer { gain: -t.cost_along(ways[0]), point: p, round: t.round[p] })
+    // where many moves cost the same, as inside a flat face, one point would swallow all others in turn and carry
+    // ever more pieces along. So those that stand for the smallest area go first
+    let area = t.costs[p].xx + t.costs[p].yy + t.costs[p].zz
+    t.heap.push(Offer { gain: -t.cost_along(ways[0]) - EVEN * area, point: p, round: t.round[p] })
 }
 
 fn Thinning.cost_along(t: Thinning, h: u64) -> f64 {
     let goal = t.shop.at(after(h))
     let step = goal.minus(t.shop.at(h))
     // among moves that cost nothing, as inside a flat face, a short one makes better triangles
-    t.costs[t.shop.corners[h]].at(goal.minus(t.origin)) + 1e-9 * step.dot(step)
+    t.costs[t.shop.corners[h]].at(goal.minus(t.origin)) + EVEN * step.dot(step)
 }
 
 /// The sides along which a point may move, cheapest first
@@ -268,8 +281,7 @@ fn Thinning.placed(t: Thinning, g: Ground, fan: [u64], fresh: [Facet]) -> Option
     let all: Vec<(u64, u64, u64)> = []
     for n in 0..fan.len() { for i in 0..t.pieces[fan[n] / 3].len() { all.push((t.pieces[fan[n] / 3][i].from, n, i)) } }
     all.sort()
-    let work: Vec<([V3; 3], u64)> = []
-    let parts: Vec<[V3; 3]> = []
+    let work: Vec<(Vec<V3>, u64)> = []
     let at: u64 = 0
     while at < all.len() {
         let from = all[at].0
@@ -280,32 +292,42 @@ fn Thinning.placed(t: Thinning, g: Ground, fan: [u64], fresh: [Facet]) -> Option
         let guess = if all[at].1 < 2 { 0 } else { all[at].1 - 2 }
         // an old triangle that was cut before often fits as a whole again, and then its pieces are not needed
         if end > at + 1 && fits(g.solid.triangle(from), g.old.normals[from], fresh, room, guess) is .On(on) {
-            out[on].push(OldPiece { at: g.solid.triangle(from), from })
+            out[on].push(OldPiece { at: g.solid.triangle(from).to_vec(), from })
             at = end
             continue
         }
-        // cutting pieces again and again would leave more of them each time. When all of them are here, the whole
-        // triangle takes their place
+        // when all of them are here, the whole triangle takes their place
         let whole = end - at == t.split[from]
         for n in at..(if whole { at + 1 } else { end }) {
             guess = if all[n].1 < 2 { 0 } else { all[n].1 - 2 }
-            work.push((if whole { g.solid.triangle(from) } else { t.pieces[fan[all[n].1] / 3][all[n].2].at }, 1))
+            work.push((if whole { g.solid.triangle(from).to_vec() } else { t.pieces[fan[all[n].1] / 3][all[n].2].at.clone() }, 1))
             while work.try_pop() is .Some((piece, cut)) {
                 match fits(piece, g.old.normals[from], fresh, room, guess) {
-                    .On(on) => out[on].push(OldPiece { at: piece, from })
+                    .On(on) => {
+                        if out[on].len() > 0 && out[on][out[on].len() - 1].from == from {
+                            // cutting pieces again and again would leave more of them each time. The hull of two is
+                            // as close to the new triangle as both are, and it is a part of the old triangle too
+                            let last = out[on].len() - 1
+                            let points = out[on][last].at.clone()
+                            for p in piece { points.push(p) }
+                            out[on][last] = OldPiece { at: hull_of(points, g.old.normals[from]), from }
+                        } else { out[on].push(OldPiece { at: piece, from }) }
+                    }
                     .TooFar => return .None
                     .Across => {
                         let c = cut
-                        parts.clear()
-                        while c < fresh.len() && parts.len() < 2 {
+                        let is_cut = false
+                        while c < fresh.len() && !is_cut {
                             // the edge between this new triangle and the one before
                             let way = fresh[c].at[2].minus(fresh[c].at[0]).cross(fresh[c].normal.plus(fresh[c - 1].normal)).unit()
-                            parts.clear()
-                            cut_both(piece, fresh[c].at[0], way, mut parts)
                             c += 1
+                            if cut_outline(piece, fresh[c - 1].at[0], way) is .Some((behind, front)) {
+                                work.push((behind, c))
+                                work.push((front, c))
+                                is_cut = true
+                            }
                         }
-                        if parts.len() < 2 { return .None }
-                        for part in parts { work.push((part, c)) }
+                        if !is_cut { return .None }
                     }
                 }
             }
@@ -320,18 +342,65 @@ fn Thinning.placed(t: Thinning, g: Ground, fan: [u64], fresh: [Facet]) -> Option
 /// `Across` when every corner is close to some triangle, but no triangle to all of them
 @derive(Copy) enum Fitting { On(u64), Across, TooFar }
 
-fn fits(piece: [V3; 3], normal: V3, fresh: [Facet], room: f64, guess: u64) -> Fitting {
-    let close: [bool; 3] = [false, false, false]
+fn fits(piece: [V3], normal: V3, fresh: [Facet], room: f64, guess: u64) -> Fitting {
+    let close: Vec<bool> = Vec.filled(piece.len(), false)
     for n in 0..fresh.len() {
         let i = (guess + n) % fresh.len()
         if !are_alike(normal, fresh[i].normal) { continue }
         let all = true
-        for c in 0..3 {
+        for c in 0..piece.len() {
             if point_gap2(piece[c], fresh[i].at[0], fresh[i].at[1], fresh[i].at[2]) <= room * room { close[c] = true } else { all = false }
         }
         if all { return .On(i) }
     }
-    if close[0] && close[1] && close[2] { .Across } else { .TooFar }
+    if close.any({ c => !c }) { .TooFar } else { .Across }
+}
+
+/// The parts of a flat outline behind and in front of a plane. Absent when the plane does not cut it
+fn cut_outline(outline: [V3], on: V3, normal: V3) -> Option<(Vec<V3>, Vec<V3>)> {
+    let high = [p.minus(on).dot(normal) for p in outline]
+    if !high.any({ h => h > JOIN }) || !high.any({ h => h < -JOIN }) { return .None }
+    let (behind, front): (Vec<V3>, Vec<V3>) = ([], [])
+    for i in 0..outline.len() {
+        let k = (i + 1) % outline.len()
+        if high[i] <= 0.0 { behind.push(outline[i]) }
+        if high[i] >= 0.0 { front.push(outline[i]) }
+        if high[i] * high[k] < 0.0 {
+            let p = outline[i].plus(outline[k].minus(outline[i]).times(high[i] / (high[i] - high[k])))
+            behind.push(p)
+            front.push(p)
+        }
+    }
+    .Some((behind, front))
+}
+
+/// The outline of the smallest convex shape around points of a plane
+fn hull_of(points: Vec<V3>, normal: V3) -> Vec<V3> {
+    // the view from the side that shows the most of it. A sliver has no normal, and is seen along its shortest side
+    let away = if normal.dot(normal) > 0.0 { v3(normal.x.abs(), normal.y.abs(), normal.z.abs()) } else {
+        let size = Bounds.of(points).size()
+        v3(-size.x, -size.y, -size.z)
+    }
+    let seen: fn(V3) -> (f64, f64) = if away.x >= away.y && away.x >= away.z { { p => (p.y, p.z) } } else if away.y >= away.z { { p => (p.x, p.z) } } else { { p => (p.x, p.y) } }
+    let keyed: Vec<((f64, f64), V3)> = [(seen(p), p) for p in points]
+    keyed.sort_by { a, b => if a.0.0 < b.0.0 || a.0.0 == b.0.0 && a.0.1 < b.0.1 { .Less } else if a.0 == b.0 { .Equal } else { .Greater } }
+    let out: Vec<((f64, f64), V3)> = []
+    let bends_left: fn((f64, f64), (f64, f64), (f64, f64)) -> bool = { a, b, c =>
+        let (x, y) = (c.0 - a.0, c.1 - a.1)
+        // a corner that stands out by less than the kernel can tell is none
+        x * (b.1 - a.1) - y * (b.0 - a.0) < -JOIN * (x * x + y * y).sqrt()
+    }
+    for turn in 0..2 {
+        let first = out.len()
+        for n in 0..keyed.len() {
+            let next = keyed[if turn == 0 { n } else { keyed.len() - 1 - n }]
+            while out.len() >= first + 2 && !bends_left(out[out.len() - 2].0, out[out.len() - 1].0, next.0) { out.truncate(out.len() - 1) }
+            out.push(next)
+        }
+        // it starts the other half
+        out.truncate(out.len() - 1)
+    }
+    [p.1 for p in out]
 }
 
 /// The new solid
@@ -375,13 +444,13 @@ fn Ground.judge(g: Ground, new: Solid) -> Judged {
     let farthest: f64 = 0.0
     let known: f64 = 0.0
     for i in 0..facets.len() {
-        match g.old.reach_of(facets[i].at, target.normals[i], g.within, MOST_CUTS, mut known, mut stack) {
+        match g.old.reach_of(facets[i].at, target.normals[i], g.within, g.old.most_cuts(), mut known, mut stack) {
             .Within(far) => { farthest = farthest.max(far) }
             .TooFar(place) => far_off.push(place)
         }
     }
     for t in 0..g.room.len() {
-        match target.reach_of(g.old.triangles[t], g.old.normals[t], g.room[t], MOST_CUTS, mut known, mut stack) {
+        match target.reach_of(g.old.triangles[t], g.old.normals[t], g.room[t], target.most_cuts(), mut known, mut stack) {
             .Within(far) => { farthest = farthest.max(far) }
             .TooFar(place) => far_off.push(place)
         }

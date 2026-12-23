@@ -35,11 +35,47 @@ fn Ground.new(s: Solid, within: f64, sharp: f64) -> Ground {
 }
 
 /// How many triangles around one the search for the other side looks at, unless they are all very close to it. With
-/// a large distance on a dense mesh, every triangle would be compared with all others otherwise
+/// a large distance on a dense mesh, every triangle would be compared with all others otherwise. The surface then
+/// moves less than it may
 const MOST_SEEN: u64 = 3000
 
-/// A part of the tree that is still to be looked at, closest first
-@derive(Copy, Eq, Ord) struct Ahead { near: f64, node: u64 }
+/// How many triangles on each side of an edge tell its turn. Enough to even out noise
+const MOST_BESIDE: u64 = 200
+/// How much of the turn has to be there on both sides, as the surface may bend back beside an edge
+const SHARP_BESIDE: f64 = 0.8
+
+/// What is still to be looked at, closest first: a node of the tree, a triangle that is at least this far away, or one
+/// that is exactly this far away
+@derive(Copy, Eq, Ord) enum Next { Node(u64), AtLeast(u64), Exactly(u64) }
+@derive(Copy, Eq, Ord) struct Ahead { near: f64, what: Next }
+
+/// Between which numbers the normals below each node lie, by x, y and z. Slivers do not count
+fn Target.leanings(o: Target) -> Vec<Bounds> {
+    let nodes = o.tree.nodes
+    let none = Bounds { low: v3(1.0, 1.0, 1.0), high: v3(-1.0, -1.0, -1.0) }
+    let out: Vec<Bounds> = Vec.filled(nodes.len(), none)
+    // both halves of a node come after it
+    for n in 0..nodes.len() {
+        let i = nodes.len() - 1 - n
+        out[i] = match nodes[i].kind {
+            .Branch { right } => out[i + 1].join(out[right])
+            .Leaf { first, count } => {
+                let all = none
+                for k in first..(first + count) {
+                    let n = o.normals[o.tree.order[k]]
+                    if n.dot(n) > 0.0 { all = all.join(Bounds { low: n, high: n }) }
+                }
+                all
+            }
+        }
+    }
+    out
+}
+
+/// The least product of a vector with all others in a box
+fn Bounds.least_dot(b: Bounds, v: V3) -> f64 {
+    (b.low.x * v.x).min(b.high.x * v.x) + (b.low.y * v.y).min(b.high.y * v.y) + (b.low.z * v.z).min(b.high.z * v.z)
+}
 
 /// A quarter of the way to the nearest face on the other side of a wall or a gap, and at most `within`
 ///
@@ -48,18 +84,23 @@ const MOST_SEEN: u64 = 3000
 fn Solid.room_beside(s: Solid, old: Target, within: f64) -> Vec<f64> {
     let tree = old.tree
     let normals = old.normals
+    let leanings = old.leanings()
     let stack: Vec<u64> = []
     let out: Vec<f64> = Vec.with_capacity<f64>(normals.len())
     let ahead: std.BinaryHeap<Ahead> = std.BinaryHeap.new()
+    let latest: Vec<u64> = []
+    // square to the longest side of each triangle, within its plane
+    let across: Vec<V3> = [longest_way(old.triangles[t]).cross(normals[t]).unit() for t in 0..normals.len()]
     for t in 0..normals.len() {
         let own = s.triangle(t)
         let least = 4.0 * within
         if normals[t].dot(normals[t]) > 0.0 {
             let box = tree.boxes[t]
-            let enough = 8.0 * box.size().len()
+            // long triangles have thousands of others beside them at any distance
+            let enough = std.f64.min(8.0 * box.size().len(), within / 4.0)
             let seen: u64 = 0
             ahead.clear()
-            ahead.push(Ahead { near: 0.0, node: 0 })
+            ahead.push(Ahead { near: 0.0, what: .Node(0) })
             while ahead.pop() is .Some(next) {
                 let reached = -next.near
                 if reached >= least { break }
@@ -68,23 +109,38 @@ fn Solid.room_beside(s: Solid, old: Target, within: f64) -> Vec<f64> {
                     least = reached
                     break
                 }
-                match tree.nodes[next.node].kind {
-                    .Branch { right } => { for k in [next.node + 1, right] {
-                        let gap2 = tree.nodes[k].bounds.gap2(box)
-                        if gap2 < least * least { ahead.push(Ahead { near: -gap2.sqrt(), node: k }) }
+                let node = match next.what {
+                    .Node(n) => n
+                    .AtLeast(other) => {
+                        let gap = triangle_gap2(own, old.triangles[other]).sqrt()
+                        if gap >= least { continue }
+                        if normals[other].dot(normals[t]) <= OPPOSED { least = gap } else { ahead.push(Ahead { near: -gap, what: .Exactly(other) }) }
+                        continue
+                    }
+                    .Exactly(other) => {
+                        // this look costs far more than the others
+                        seen += 10
+                        if old.are_apart(t, other, reached, mut latest, mut stack) { least = reached }
+                        continue
+                    }
+                }
+                match tree.nodes[node].kind {
+                    .Branch { right } => { for k in [node + 1, right] {
+                        if leanings[k].least_dot(normals[t]) > SIDEWAYS { continue }
+                        let b = tree.nodes[k].bounds
+                        // the box around a long triangle is close to much that the triangle is far from
+                        let gap = b.gap2(box).sqrt().max(b.gap_along(own, normals[t])).max(b.gap_along(own, across[t]))
+                        if gap < least { ahead.push(Ahead { near: -gap, what: .Node(k) }) }
                     } }
                     .Leaf { first, count } => { for k in first..(first + count) {
                         let other = tree.order[k]
                         seen += 1
                         let turn = normals[other].dot(normals[t])
                         if turn > SIDEWAYS || normals[other].dot(normals[other]) == 0.0 || tree.boxes[other].gap2(box) >= least * least { continue }
-                        let gap = triangle_gap2(own, s.triangle(other)).sqrt()
-                        if gap >= least { continue }
-                        if turn <= OPPOSED { least = gap } else {
-                            // this look costs far more than the others
-                            seen += 10
-                            if old.are_apart(t, other, gap, mut stack) { least = gap }
-                        }
+                        // measuring the distance takes far longer than a look along the directions of both
+                        let gap = tree.boxes[other].gap2(box).sqrt()
+                        for way in [normals[t], across[t], normals[other], across[other]] { gap = gap.max(gap_along(own, old.triangles[other], way)) }
+                        if gap < least { ahead.push(Ahead { near: -gap, what: .AtLeast(other) }) }
                     } }
                 }
             }
@@ -94,11 +150,33 @@ fn Solid.room_beside(s: Solid, old: Target, within: f64) -> Vec<f64> {
     out
 }
 
+fn longest_way(t: [V3; 3]) -> V3 {
+    let best = t[1].minus(t[0])
+    for way in [t[2].minus(t[1]), t[0].minus(t[2])] { if way.dot(way) > best.dot(best) { best = way } }
+    best
+}
+
+/// How far two triangles are apart in one direction of length 1, or less than zero
+fn gap_along(a: [V3; 3], b: [V3; 3], way: V3) -> f64 {
+    let (p, q, r) = (a[0].dot(way), a[1].dot(way), a[2].dot(way))
+    let (x, y, z) = (b[0].dot(way), b[1].dot(way), b[2].dot(way))
+    (x.min(y).min(z) - p.max(q).max(r)).max(p.min(q).min(r) - x.max(y).max(z))
+}
+
+/// How far a box and a triangle are apart in one direction of length 1, or less than zero
+fn Bounds.gap_along(b: Bounds, t: [V3; 3], way: V3) -> f64 {
+    let (p, q, r) = (t[0].dot(way), t[1].dot(way), t[2].dot(way))
+    (b.least_dot(way) - p.max(q).max(r)).max(p.min(q).min(r) + b.least_dot(way.times(-1.0)))
+}
+
 /// Whether there is a wall or a gap between two triangles that are `gap` apart, and not only an edge or a groove
 ///
 /// Looks halfway between them. Next to an edge of 90 degrees that place is nearer to the surface than 0.36 times
 /// the gap, and in the middle of a wall it is half the gap away
-fn Target.are_apart(o: Target, t: u64, u: u64, gap: f64, mut stack: Vec<u64>) -> bool {
+///
+/// `latest` has the triangles that settled this before. One of them mostly does so again, which saves the way
+/// through the tree. That is long where the boxes of thin triangles all overlap
+fn Target.are_apart(o: Target, t: u64, u: u64, gap: f64, mut latest: Vec<u64>, mut stack: Vec<u64>) -> bool {
     if gap <= SPECK { return false }
     let (p, q) = (o.triangles[t], o.triangles[u])
     let (a, b, c, d) = close_middles(p, q, gap)
@@ -109,13 +187,28 @@ fn Target.are_apart(o: Target, t: u64, u: u64, gap: f64, mut stack: Vec<u64>) ->
         let middle = x.plus(y).times(0.5)
         let free = 0.4 * x.minus(y).len()
         if x.minus(y).len() > 1.5 * gap { continue }
-        if !o.has_any_within(middle, free, mut stack) { return true }
+        let is_near = false
+        for n in 0..latest.len() {
+            let q = o.triangles[latest[n]]
+            if point_gap2(middle, q[0], q[1], q[2]) < free * free {
+                latest.swap(0, n)
+                is_near = true
+                break
+            }
+        }
+        if is_near { continue }
+        let .Some(found) = o.any_within(middle, free, mut stack) else { return true }
+        if latest.len() < LATEST { latest.push(found) } else { latest[LATEST - 1] = found }
+        latest.swap(0, latest.len() - 1)
     }
     false
 }
 
-/// Whether any triangle is closer than `reach` to a place
-fn Target.has_any_within(o: Target, place: V3, reach: f64, mut stack: Vec<u64>) -> bool {
+/// How many triangles the search remembers
+const LATEST: u64 = 16
+
+/// Any triangle that is closer than `reach` to a place
+fn Target.any_within(o: Target, place: V3, reach: f64, mut stack: Vec<u64>) -> Option<u64> {
     let at = Bounds.of([place])
     stack.clear()
     stack.push(0)
@@ -125,7 +218,7 @@ fn Target.has_any_within(o: Target, place: V3, reach: f64, mut stack: Vec<u64>) 
         match node.kind {
             .Leaf { first, count } => { for k in first..(first + count) {
                 let t = o.triangles[o.tree.order[k]]
-                if point_gap2(place, t[0], t[1], t[2]) < reach * reach { return true }
+                if point_gap2(place, t[0], t[1], t[2]) < reach * reach { return .Some(o.tree.order[k]) }
             } }
             .Branch { right } => {
                 // the closer half mostly has one already
@@ -135,7 +228,7 @@ fn Target.has_any_within(o: Target, place: V3, reach: f64, mut stack: Vec<u64>) 
             }
         }
     }
-    false
+    .None
 }
 
 /// The closest points of two triangles, and the middles of all places that are about as close, as along an edge
@@ -160,14 +253,49 @@ fn Solid.creases(s: Solid, normals: [V3], within: f64, sharp: f64) -> Vec<bool> 
     let facing = s.directions(normals)
     let width = s.face_widths(facing)
     let most = sharp * std.f64.PI / 180.0
+    let seen: Vec<u64> = Vec.filled(s.triangle_count(), s.corners.len())
     Vec.from_fn<bool>(s.corners.len()) { h =>
         let (a, b) = (h / 3, s.pair[h] / 3)
         let turn = std.f64.atan2(facing[a].cross(facing[b]).len(), facing[a].dot(facing[b]))
         let wide = width[a].max(width[b])
         // a chord of this width that turns by this much at its end is this far from its arc. A face that
         // is farther from any arc than allowed was not a facet of a curve, but flat on purpose
-        turn >= most && wide >= within || wide * turn / 8.0 > within || s.is_named_border(a, b, turn)
+        turn >= most && (wide >= within || s.turn_beside(h, normals, 2.0 * within, mut seen) >= SHARP_BESIDE * most) || wide * turn / 8.0 > within || s.is_named_border(a, b, turn)
     }
+}
+
+/// The turn between what lies on both sides of an edge, up to `reach` away from it
+///
+/// On a dense surface no face beside an edge is wide, and on a rough one single triangles turn sharply everywhere.
+/// The averages of both sides differ at a real edge only
+fn Solid.turn_beside(s: Solid, h: u64, normals: [V3], reach: f64, mut seen: Vec<u64>) -> f64 {
+    let middle = s.corner(h).plus(s.corner(after(h))).times(0.5)
+    // from the edge into the first side, the same for both
+    let apart = normals[h / 3].plus(normals[s.pair[h] / 3]).cross(s.corner(after(h)).minus(s.corner(h)))
+    let sides: [V3; 2] = [v3(0.0, 0.0, 0.0), v3(0.0, 0.0, 0.0)]
+    let members: Vec<u64> = []
+    for n in 0..2 {
+        let start = if n == 0 { h / 3 } else { s.pair[h] / 3 }
+        let away = if n == 0 { apart } else { apart.times(-1.0) }
+        members.clear()
+        members.push(start)
+        seen[start] = h
+        let at: u64 = 0
+        while at < members.len() && at < MOST_BESIDE {
+            let t = members[at]
+            at += 1
+            sides[n] = sides[n].plus(s.normal(t))
+            for k in (3 * t)..(3 * t + 3) {
+                let next = s.pair[k] / 3
+                if seen[next] == h { continue }
+                seen[next] = h
+                let p = s.triangle(next)
+                let way = p[0].plus(p[1]).plus(p[2]).times(1.0 / 3.0).minus(middle)
+                if way.dot(away) > 0.0 && way.len() < reach { members.push(next) }
+            }
+        }
+    }
+    std.f64.atan2(sides[0].cross(sides[1]).len(), sides[0].dot(sides[1]))
 }
 
 /// Whether the border between two triangles parts two faces that somebody named, and not only an angle
@@ -179,7 +307,7 @@ fn Solid.is_named_border(s: Solid, a: u64, b: u64, turn: f64) -> bool {
     turn < SMOOTH * std.f64.PI / 180.0 || s.faces.surfaces[f.index].is_round() || s.faces.surfaces[g.index].is_round()
 }
 
-fn Surface.is_round(s: Surface) -> bool { match s { .Flat { .. } | .Free => false, _ => true } }
+fn Surface.is_round(s: Surface) -> bool { match s { .Flat { .. } | .Free | .Unknown { .. } => false, _ => true } }
 
 /// The normals, with that of the neighbor across the longest side for a sliver
 fn Solid.directions(s: Solid, normals: [V3]) -> Vec<V3> {
