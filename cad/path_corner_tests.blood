@@ -1,0 +1,54 @@
+namespace cad
+
+fn plate(width: f64, height: f64) -> Drawing fails { ShapeError } { Loop.rectangle(width, height)?.drawing()? }
+fn disc(radius: f64, x: f64, y: f64) -> Drawing fails { ShapeError } { Loop.circle(radius)?.moved(Affine2.shift(x, y))?.drawing()? }
+
+test "corners are rounded, beveled and opened up" {
+    let pi = std.f64.PI
+    let d = plate(10.0, 6.0)?
+    assert near(d.fillet(2.0)?.area(), 60.0 - (4.0 - pi) * 4.0, 1e-10)
+    assert near(d.chamfer(2.0)?.area(), 60.0 - 8.0, 1e-10)
+    // the fillets use up both short edges
+    assert near(d.fillet(3.0)?.area(), 60.0 - (4.0 - pi) * 9.0, 1e-9)
+    assert d.fillet(3.0)?.profiles()[0].loops()[0].curves().len() == 4
+    let one = d.cut_corners_where(.Round(2.0)) { c => c.at.x > 0.0 && c.at.y > 0.0 }?
+    assert near(one.area(), 60.0 - (4.0 - pi), 1e-10)
+    // each corner gains the half circle that bulges beyond the triangle
+    assert near(d.cut_corners(.Dogbone(1.0))?.area(), 60.0 + 4.0 * (pi / 2.0 - 1.0), 1e-9)
+    // a triangle keeps its area less r² (1 / tan(a/2) - (pi - a) / 2) per corner, which adds up to this
+    let t = Loop.polygon([v2(0.0, 0.0), v2(4.0, 0.0), v2(0.0, 3.0)])?.drawing()?
+    assert near(t.fillet(0.5)?.area(), 6.0 - 0.25 * (6.0 - pi), 1e-10)
+    assert (try d.fillet(3.1)).err() == .Some(DrawingError.CornerTooLarge)
+    assert (try d.fillet(0.0)).err() == .Some(DrawingError.BadSize)
+    assert (try d.fillet(std.f64.NAN)).err() == .Some(DrawingError.BadSize)
+    assert (try disc(1.0, 0.0, 0.0)?.fillet(0.1)).err() == .Some(DrawingError.NoCorner)
+}
+
+test "fillets touch arcs and splines on both sides" {
+    // a half disc: the center of the fillet is r above the line and R - r from the middle
+    let p = Path.start(v2(5.0, 0.0))?
+    p.arc_through(v2(0.0, 5.0), v2(-5.0, 0.0))?
+    let d = Path.close(move p)?.drawing()?
+    let smooth = d.fillet(1.0)?
+    let x = (16.0f64 - 1.0).sqrt()
+    let l = smooth.profiles()[0].loops()[0]
+    assert l.curves().len() == 4 && smooth.profiles()[0].corners().len() == 0
+    assert near(l.nearest(v2(x, 1.0)).distance, 1.0, 1e-9)
+    // area of the half disc less what lies outside of the two fillets
+    let angle = std.f64.atan2(1.0, x)
+    let lost = 25.0 * angle / 2.0 - x / 2.0 - (std.f64.HALF_PI + angle) / 2.0
+    assert near(smooth.area(), 12.5 * std.f64.PI - 2.0 * lost, 1e-9)
+    let p = Path.start(v2(0.0, 0.0))?
+    p.line_to(v2(6.0, 0.0))?
+    p.cubic_to(v2(6.0, 4.0), v2(2.0, 5.0), v2(0.0, 4.0))?
+    p.cut_corner(.Round(0.7))?
+    assert p.curves().len() == 3
+    let bend = p.curves()[1]
+    assert bend.heading(0.0).minus(p.curves()[0].heading(1.0)).len() < 1e-9
+    assert bend.heading(1.0).minus(p.curves()[2].heading(0.0)).len() < 1e-9
+    let whole = Path.close_cut(move p, .Bevel(0.2))?
+    assert whole.curves().len() == 5
+    let p = Path.start(v2(0.0, 0.0))?
+    p.line_to(v2(1.0, 0.0))?
+    assert (try p.cut_corner(.Round(0.1))).err() == .Some(DrawingError.NoCorner)
+}

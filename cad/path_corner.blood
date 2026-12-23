@@ -1,0 +1,166 @@
+namespace cad
+
+/// What replaces a corner
+@derive(Copy) pub enum CornerCut {
+    /// An arc of this radius that touches both edges
+    Round(f64)
+    /// A straight edge between the points where an arc of this radius would touch
+    Bevel(f64)
+    /// An arc of this radius that bulges through the corner, so that a square corner fits inside
+    Dogbone(f64)
+}
+
+/// A corner of an outline, for choosing some of them
+@derive(Copy) pub struct Corner {
+    pub at: V2
+    /// Change of direction in degrees. Positive corners point out of the material, also at holes
+    pub turn: f64
+    /// Whether the corner belongs to a hole
+    pub in_hole: bool
+}
+
+/// Where a cut corner leaves the first curve and joins the second, and what lies between
+@derive(Copy) struct Trim { s: f64, t: f64, bridge: Curve }
+
+/// Whether two curves run into each other without a corner
+fn no_corner(a: V2, b: V2) -> bool { a.cross(b).abs() <= 1e-7 && a.dot(b) > 0.0 }
+
+/// Finds the cut for the corner where `c` ends and `d` starts
+fn Curve.cut_corner(c: Curve, d: Curve, cut: CornerCut) -> Trim fails { DrawingError } {
+    let r = match cut { .Round(r) => r, .Bevel(r) => r, .Dogbone(r) => r }
+    if !(r > MEET && r <= REACH) { fail .BadSize }
+    let into = c.heading(1.0)
+    let out = d.heading(0.0)
+    let left = into.cross(out) > 0.0
+    if cut is .Dogbone(_) {
+        // the center lies one radius away from the corner, halfway between the edges
+        let way = out.minus(into)
+        let center = c.to_point().plus(way.times(r / way.len()))
+        let start = c.to_point().minus(center)
+        let ring = Curve.Arc { from: c.to_point(), to: c.to_point(), center, u: start, v: start.left(), start: 0.0, sweep: std.f64.TAU }
+        let s: Option<f64> = .None
+        let t: Option<f64> = .None
+        for m in c.meeting(ring).points { if m.s < 1.0 - 1e-9 && m.s > (s ?? 0.0) { s = .Some(m.s) } }
+        for m in d.meeting(ring).points { if m.s > 1e-9 && m.s < (t ?? 1.0) { t = .Some(m.s) } }
+        let .Some(s) = s else { fail .CornerTooLarge }
+        let .Some(t) = t else { fail .CornerTooLarge }
+        return Trim { s, t, bridge: circle_arc(c.at(s), d.at(t), center, !left) }
+    }
+    // the center is one radius away from both curves. Start at the corner and let the radius grow
+    let side: f64 = if left { 1.0 } else { -1.0 }
+    let s = 1.0
+    let t = 0.0
+    let steps: u64 = 32
+    for i in 1..=steps {
+        let k = side * r * i.to_f64() / steps.to_f64()
+        for _ in 0..12 {
+            let hs = c.heading(s)
+            let ht = d.heading(t)
+            let gap = c.raw(s).plus(hs.left().times(k)).minus(d.raw(t)).minus(ht.left().times(k))
+            let ds = c.velocity(s).times(1.0 - k * c.curvature(s))
+            let dt = d.velocity(t).times(1.0 - k * d.curvature(t))
+            let w = ds.cross(dt)
+            // the radius reached the center of a bend, where no arc can touch
+            if w.abs() <= 1e-12 * c.velocity(s).len() * d.velocity(t).len() { fail .CornerTooLarge }
+            let a = gap.cross(dt) / w
+            let b = gap.cross(ds) / w
+            s -= a
+            t -= b
+            if !(s > -1.0 && s < 2.0 && t > -1.0 && t < 2.0) { fail .CornerTooLarge }
+            if a.abs() + b.abs() < 1e-15 { break }
+        }
+        if 1.0 - k * c.curvature(s) <= 0.0 || 1.0 - k * d.curvature(t) <= 0.0 { fail .CornerTooLarge }
+        let near = 1e-9
+        if s < -near || t > 1.0 + near || s > 1.0 + near || t < -near { fail .CornerTooLarge }
+    }
+    s = s.max(0.0).min(1.0)
+    t = t.max(0.0).min(1.0)
+    let from = c.at(s)
+    let to = d.at(t)
+    let center = c.raw(s).plus(c.heading(s).left().times(side * r))
+    let other = d.raw(t).plus(d.heading(t).left().times(side * r))
+    if center.minus(other).len() > 1e-7 { fail .CornerTooLarge }
+    if from.minus(to).len() <= MEET { fail .BadSize }
+    Trim { s, t, bridge: if cut is .Round(_) { circle_arc(from, to, center, !left) } else { Curve.Line { from, to } } }
+}
+
+/// Replaces the corner between the last two curves
+///
+/// Draw both edges first, then cut the corner between them
+pub fn Path.cut_corner(mut p: Path, cut: CornerCut) fails { DrawingError } {
+    let n = p.curves.len()
+    if n < 2 { fail .NoCorner }
+    let c = p.curves[n - 2]
+    let d = p.curves[n - 1]
+    if no_corner(c.heading(1.0), d.heading(0.0)) { fail .NoCorner }
+    let trim = c.cut_corner(d, cut)?
+    // what is left of an edge may be nothing
+    p.curves.truncate(n - 2)
+    if trim.s > 1e-9 { p.curves.push(c.piece(0.0, trim.s)) } else { if n == 2 { p.first = trim.bridge.from_point() } }
+    p.curves.push(trim.bridge)
+    if trim.t < 1.0 - 1e-9 { p.curves.push(d.piece(trim.t, 1.0)) }
+}
+
+/// Closes the chain like `close` and replaces the corner at the start
+pub fn Path.close_cut(move p: Path, cut: CornerCut) -> Loop fails { DrawingError } {
+    let first = p.first
+    let l = shaped(try Path.close(move p))?
+    let n = l.curves.len()
+    let start = l.curves[0].from_point()
+    if start.minus(first).len() > JOIN || no_corner(l.curves[n - 1].heading(1.0), l.curves[0].heading(0.0)) { fail .NoCorner }
+    l.cut_at([.Some(cut)])?
+}
+
+/// Replaces corners. Entry `i` is for the corner where curve `i` starts, and missing entries keep theirs
+fn Loop.cut_at(l: Loop, cuts: [Option<CornerCut>]) -> Loop fails { DrawingError } {
+    let n = l.curves.len()
+    let low: Vec<f64> = Vec.filled(n, 0.0)
+    let high: Vec<f64> = Vec.filled(n, 1.0)
+    let bridges: Vec<Option<Curve>> = Vec.filled(n, .None)
+    for i in 0..cuts.len() {
+        let .Some(cut) = cuts[i] else { continue }
+        let before = (i + n - 1) % n
+        let trim = l.curves[before].cut_corner(l.curves[i], cut)?
+        high[before] = trim.s
+        low[i] = trim.t
+        bridges[i] = .Some(trim.bridge)
+    }
+    let out: Vec<Curve> = []
+    for i in 0..n {
+        if bridges[i] is .Some(b) { out.push(b) }
+        let c = l.curves[i]
+        // both cuts together may use up an edge, but not more than that
+        if low[i] >= high[i] {
+            if (low[i] - high[i]) * c.length() > MEET { fail .CornerTooLarge }
+            continue
+        }
+        if (high[i] - low[i]) * c.length() > MEET { out.push(c.piece(low[i], high[i])) }
+    }
+    // where an edge is gone, its neighbors take over the exact same point
+    for i in 0..out.len() {
+        let k = (i + 1) % out.len()
+        if out[i].to_point().minus(out[k].from_point()).len() > 0.0 {
+            out[k] = out[k].pinned(out[i].to_point(), out[k].to_point())
+        }
+    }
+    Loop { curves: tidy_curves(out) }
+}
+
+fn Loop.corner(l: Loop, i: u64, in_hole: bool) -> Option<Corner> {
+    let n = l.curves.len()
+    let a = l.curves[(i + n - 1) % n].heading(1.0)
+    let b = l.curves[i].heading(0.0)
+    if no_corner(a, b) { return .None }
+    .Some(Corner { at: l.curves[i].from_point(), turn: std.f64.atan2(a.cross(b), a.dot(b)) * 180.0 / std.f64.PI, in_hole })
+}
+
+/// The corners of the outline and the holes, without joints that run on smoothly
+pub fn Profile.corners(p: Profile) -> Vec<Corner> {
+    let out: Vec<Corner> = []
+    for k in 0..p.loops.len() {
+        for i in 0..p.loops[k].curves.len() {
+            if p.loops[k].corner(i, k > 0) is .Some(c) { out.push(c) }
+        }
+    }
+    out
+}

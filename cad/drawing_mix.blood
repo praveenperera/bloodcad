@@ -1,0 +1,370 @@
+namespace cad
+
+/// Which points of two operands stay
+@derive(Copy, Eq) enum Mix { Join, Cut, Common }
+
+fn Mix.keeps(m: Mix, first: i64, second: i64) -> bool {
+    match m {
+        .Join => first != 0 || second != 0
+        .Cut => first != 0 && second == 0
+        .Common => first != 0 && second != 0
+    }
+}
+
+/// A curve with the change of the winding number of both operands from its right to its left
+@derive(Copy) struct Strand { curve: Curve, first: i64, second: i64 }
+
+/// A strand between two numbered points
+@derive(Copy) struct Link { curve: Curve, from: u64, to: u64, first: i64, second: i64 }
+
+fn Loop.strands(l: Loop, first: i64, second: i64, mut out: Vec<Strand>) {
+    for c in l.curves { out.push(Strand { curve: c, first, second }) }
+}
+
+/// Outlines around everything that `mix` keeps
+///
+/// Cuts all curves where they meet, finds out what lies on both sides of every piece, and joins the
+/// pieces between inside and outside. The inside of each loop is on its left
+fn mix_strands(strands: [Strand], mix: Mix) -> Vec<Loop> fails { DrawingError } {
+    let links = link_strands(cut_strands(strands))
+    let boxes = [l.curve.bounds() for l in links]
+    let kept: Vec<Link> = []
+    for i in 0..links.len() {
+        let l = links[i]
+        let (first, second) = winding_right_of(links, boxes, i)?
+        let right = mix.keeps(first, second)
+        let left = mix.keeps(first + l.first, second + l.second)
+        if left == right { continue }
+        kept.push(if left { l } else { Link { curve: l.curve.reversed(), from: l.to, to: l.from, ..l } })
+    }
+    chain_links(kept)?
+}
+
+/// Cuts every strand where it meets another one
+fn cut_strands(strands: [Strand]) -> Vec<Strand> {
+    let boxes = [s.curve.bounds() for s in strands]
+    let places: Vec<Vec<f64>> = Vec.from_fn<Vec<f64>>(strands.len()) { i => [] }
+    let order = Vec.from_fn<u64>(strands.len()) { i => i }
+    order.sort_by { a, b => by_size(boxes[a].low.x, boxes[b].low.x) }
+    for i in 0..order.len() {
+        let a = order[i]
+        // a Bezier with a loop crosses itself, and halves of a loop do not
+        if strands[a].curve is .Bezier { .. } { for t in strands[a].curve.self_crossing() { places[a].push(t) } }
+        for j in (i + 1)..order.len() {
+            let b = order[j]
+            if boxes[b].low.x > boxes[a].high.x + MEET { break }
+            if !boxes[a].comes_within(boxes[b], MEET) { continue }
+            let m = strands[a].curve.meeting(strands[b].curve)
+            for p in m.points {
+                places[a].push(p.s)
+                places[b].push(p.t)
+            }
+        }
+    }
+    // a cut on one curve also has to cut every curve that runs through the same point
+    let cuts: Vec<V2> = []
+    for i in 0..strands.len() { for t in places[i] { cuts.push(strands[i].curve.at(t)) } }
+    cuts.sort_by { a, b => by_size(a.x, b.x) }
+    let out: Vec<Strand> = []
+    for i in 0..strands.len() {
+        let c = strands[i].curve
+        let k = first_at_least(cuts, boxes[i].low.x - MEET)
+        while k < cuts.len() && cuts[k].x <= boxes[i].high.x + MEET {
+            let p = cuts[k]
+            k += 1
+            if p.y < boxes[i].low.y - MEET || p.y > boxes[i].high.y + MEET { continue }
+            let known = false
+            for t in places[i] { if c.at(t).minus(p).len() <= 1e-12 { known = true } }
+            if known { continue }
+            let on = c.nearest(p)
+            if on.distance <= MEET { places[i].push(on.t) }
+        }
+        for piece in c.split(places[i]) { out.push(Strand { curve: piece, ..strands[i] }) }
+    }
+    out
+}
+
+fn first_at_least(points: [V2], x: f64) -> u64 {
+    let low: u64 = 0
+    let high = points.len()
+    while low < high {
+        let mid = (low + high) / 2
+        if points[mid].x < x { low = mid + 1 } else { high = mid }
+    }
+    low
+}
+
+/// The two places where a Bezier passes through one point, if it does
+fn Curve.self_crossing(c: Curve) -> Vec<f64> {
+    let .Bezier { from, a, b, to } = c else { return [] }
+    // from the start, the curve is 3 p t + 3 q t² + r t³. Equal points at s and t leave two
+    // equations for s + t and s² + st + t²
+    let p = a.minus(from)
+    let q = b.minus(a).minus(p)
+    let r = to.minus(b).minus(b.minus(a)).minus(q)
+    let k = q.cross(r)
+    if k == 0.0 { return [] }
+    let sum = -p.cross(r) / k
+    let squares = 3.0 * p.cross(q) / k
+    let product = sum * sum - squares
+    let d = sum * sum - 4.0 * product
+    if d <= 0.0 { return [] }
+    let s = 0.5 * (sum - d.sqrt())
+    let t = 0.5 * (sum + d.sqrt())
+    // the middle keeps both halves of the loop apart
+    if s > 0.0 && t < 1.0 { [s, 0.5 * (s + t), t] } else { [] }
+}
+
+/// Numbers the ends so that points within `MEET` are one, and joins pieces that coincide
+fn link_strands(strands: [Strand]) -> Vec<Link> {
+    let ends: Vec<V2> = []
+    for s in strands {
+        ends.push(s.curve.from_point())
+        ends.push(s.curve.to_point())
+    }
+    let parent = Vec.from_fn<u64>(ends.len()) { i => i }
+    let order = Vec.from_fn<u64>(ends.len()) { i => i }
+    order.sort_by { a, b => by_size(ends[a].x, ends[b].x) }
+    for i in 0..order.len() {
+        let j = i + 1
+        while j < order.len() && ends[order[j]].x - ends[order[i]].x <= MEET {
+            if ends[order[i]].minus(ends[order[j]]).len() <= MEET {
+                let a = top_of(mut parent, order[i])
+                let b = top_of(mut parent, order[j])
+                // the lower number stays, as original corners come before computed ones
+                if a < b { parent[b] = a } else { parent[a] = b }
+            }
+            j += 1
+        }
+    }
+    let links: Vec<Link> = []
+    let known: Map<(u64, u64), Vec<u64>> = Map.new()
+    for i in 0..strands.len() {
+        let from = top_of(mut parent, 2 * i)
+        let to = top_of(mut parent, 2 * i + 1)
+        let s = strands[i]
+        if from == to && s.curve.length() <= 8.0 * MEET { continue }
+        let c = s.curve.pinned(ends[from], ends[to])
+        let key = if from < to { (from, to) } else { (to, from) }
+        let twin: Option<u64> = .None
+        let others = known.lookup(key) ?? []
+        for k in others { if links[k].curve.lies_along(c) { twin = .Some(k) } }
+        if twin is .Some(k) {
+            let on = links[k].curve.nearest(c.at(0.5))
+            let same = links[k].curve.heading(on.t).dot(c.heading(0.5)) > 0.0
+            links[k].first += if same { s.first } else { -s.first }
+            links[k].second += if same { s.second } else { -s.second }
+            continue
+        }
+        others.push(links.len())
+        known.insert(key, others)
+        links.push(Link { curve: c, from, to, first: s.first, second: s.second })
+    }
+    // opposite sides of the same line cancel out
+    [l for l in links if l.first != 0 || l.second != 0]
+}
+
+fn top_of(mut parent: Vec<u64>, i: u64) -> u64 {
+    let k = i
+    while parent[k] != k {
+        parent[k] = parent[parent[k]]
+        k = parent[k]
+    }
+    k
+}
+
+/// Whether two pieces between the same points are the same way
+fn Curve.lies_along(c: Curve, d: Curve) -> bool {
+    for t in [0.5f64, 0.25, 0.75] { if c.nearest(d.at(t)).distance > 2.0 * MEET { return false } }
+    true
+}
+
+/// How often both operands wind around the points just right of the middle of a link
+///
+/// Counts what a ray from there crosses. A ray that passes close to an end of a curve or nearly along
+/// one could miscount, so several rays compete and the clearest wins
+fn winding_right_of(links: [Link], boxes: [Bounds2], i: u64) -> (i64, i64) fails { DrawingError } {
+    let l = links[i]
+    let best = 0.0
+    let answer: (i64, i64) = (0, 0)
+    for t in [0.5f64, 0.37, 0.71, 0.13, 0.9] {
+        let o = l.curve.at(t)
+        let side = l.curve.heading(t).left().times(-1.0)
+        for lean in [0.0f64, 0.6, -0.6] {
+            let d = side.times(std.f64.cos(lean)).plus(side.left().times(std.f64.sin(lean)))
+            let clear: f64 = 1.0
+            let first: i64 = 0
+            let second: i64 = 0
+            for k in 0..links.len() {
+                if clear <= best { break }
+                if !boxes[k].lies_ahead(o, d) { continue }
+                let c = links[k].curve
+                for u in c.passes(o, d) {
+                    let along = d.dot(c.raw(u).minus(o))
+                    if k == i && along.abs() <= 1e-7 { continue }
+                    let slope = d.cross(c.heading(u))
+                    // how far the ray stays from everything that could change the count
+                    let margin = slope.abs().min(along.abs() / (100.0 * MEET))
+                    let ends = c.from_point().minus(c.raw(u)).len().min(c.to_point().minus(c.raw(u)).len())
+                    margin = margin.min(ends / (100.0 * MEET))
+                    clear = clear.min(margin)
+                    if along > 0.0 {
+                        first += if slope > 0.0 { links[k].first } else { -links[k].first }
+                        second += if slope > 0.0 { links[k].second } else { -links[k].second }
+                    }
+                }
+            }
+            if clear > best {
+                best = clear
+                answer = (first, second)
+            }
+            if best > 0.2 { return answer }
+        }
+    }
+    if best < 1e-3 { fail .Unclear }
+    answer
+}
+
+/// Whether a ray can reach the box, with some room to spare
+fn Bounds2.lies_ahead(b: Bounds2, o: V2, d: V2) -> bool {
+    let near = -MEET
+    let far = std.f64.INFINITY
+    for (low, high, from, way) in [(b.low.x, b.high.x, o.x, d.x), (b.low.y, b.high.y, o.y, d.y)] {
+        if way.abs() < 1e-12 {
+            if from < low - MEET || from > high + MEET { return false }
+            continue
+        }
+        let a = (low - MEET - from) / way
+        let c = (high + MEET - from) / way
+        near = near.max(a.min(c))
+        far = far.min(a.max(c))
+    }
+    near <= far
+}
+
+/// Joins links to loops
+fn chain_links(links: [Link]) -> Vec<Loop> fails { DrawingError } {
+    if links.len() == 0 { fail .Nothing }
+    let next: Map<u64, u64> = Map.new()
+    let arrivals: Set<u64> = Set.new()
+    for i in 0..links.len() {
+        // two ways on from one point mean that the result touches itself there
+        if next.contains(links[i].from) { fail .Touching }
+        if !arrivals.insert(links[i].to) { fail .Touching }
+        next.insert(links[i].from, i)
+    }
+    let used = Vec.filled(links.len(), false)
+    let loops: Vec<Loop> = []
+    for i in 0..links.len() {
+        if used[i] { continue }
+        let curves: Vec<Curve> = []
+        let k = i
+        loop {
+            used[k] = true
+            curves.push(links[k].curve)
+            let .Some(after) = next.lookup(links[k].to) else { fail .Unclear }
+            if after == i { break }
+            // a way into the middle of another loop would never come back
+            if used[after] { fail .Unclear }
+            k = after
+        }
+        loops.push(Loop { curves: tidy_curves(curves) })
+    }
+    loops
+}
+
+/// Joins neighbors that are parts of one line or one circle
+fn tidy_curves(curves: [Curve]) -> Vec<Curve> {
+    let out: Vec<Curve> = []
+    for c in curves {
+        let joined: Option<Curve> = if out.len() > 0 { out[out.len() - 1].followed_by(c) } else { .None }
+        if joined is .Some(j) { out[out.len() - 1] = j } else { out.push(c) }
+    }
+    while out.len() > 2 {
+        let .Some(j) = out[out.len() - 1].followed_by(out[0]) else { break }
+        out[0] = j
+        out.truncate(out.len() - 1)
+    }
+    out
+}
+
+/// One curve for two, if the second carries on where the first ends
+fn Curve.followed_by(c: Curve, d: Curve) -> Option<Curve> {
+    if c is .Line { from, to } && d is .Line { to: end, .. } {
+        let whole = end.minus(from)
+        let n = whole.len()
+        if n <= JOIN { return .None }
+        let e = whole.times(1.0 / n)
+        let along = e.dot(to.minus(from))
+        if e.cross(to.minus(from)).abs() <= 1e-9 && along > 0.0 && along < n { return .Some(Curve.Line { from, to: end }) }
+    }
+    if c is .Arc { from, to: joint, center, u, v, start, sweep, .. } && d is .Arc { to, center: q, u: u2, v: v2, start: s2, sweep: w2, .. } {
+        let same_way = u.cross(v) * sweep * u2.cross(v2) * w2 > 0.0
+        let same = center.minus(q).len() <= 1e-9 && if is_round(u, v) && is_round(u2, v2) {
+            // a circle looks the same from every start, and both ends meet in one point
+            (u.len() - u2.len()).abs() <= 1e-9 && c.heading(1.0).dot(d.heading(0.0)) > 0.0
+        } else { u.minus(u2).len() + v.minus(v2).len() <= 1e-9 && (start + sweep - s2).abs() <= 1e-6 }
+        if same && same_way && sweep.abs() + w2.abs() < std.f64.TAU - 0.1 && joint.minus(to).len() > 0.0 {
+            return .Some(Curve.Arc { from, to, center, u, v, start, sweep: sweep + if sweep > 0.0 { w2.abs() } else { -w2.abs() } })
+        }
+    }
+    .None
+}
+
+/// Sorts loops into outlines with their holes. Outlines run counterclockwise and holes clockwise
+fn gather_profiles(loops: [Loop]) -> Vec<Profile> fails { DrawingError } {
+    let outlines: Vec<(f64, u64)> = []
+    for i in 0..loops.len() { if loops[i].area() > 0.0 { outlines.push((loops[i].area(), i)) } }
+    // the smallest outline around a hole is the one it belongs to
+    outlines.sort_by { a, b => by_size(a.0, b.0) }
+    let holes: Vec<Vec<Loop>> = Vec.from_fn<Vec<Loop>>(outlines.len()) { i => [] }
+    for h in loops {
+        if h.area() > 0.0 { continue }
+        let home: Option<u64> = .None
+        for k in 0..outlines.len() {
+            if loops[outlines[k].1].winds_around(h.curves[0].at(0.5))? != 0 {
+                home = .Some(k)
+                break
+            }
+        }
+        let .Some(k) = home else { fail .Unclear }
+        holes[k].push(h.clone())
+    }
+    let out: Vec<Profile> = []
+    // in the order in which the outlines were found, which follows the operands
+    for i in 0..loops.len() {
+        for k in 0..outlines.len() {
+            if outlines[k].1 == i { out.push(shaped(try Profile.with_holes(loops[i], holes[k]))?) }
+        }
+    }
+    out
+}
+
+/// How often the loop runs around a point, counterclockwise. Fails for a point too close to the loop
+fn Loop.winds_around(l: Loop, p: V2) -> i64 fails { DrawingError } {
+    let best = 0.0
+    let answer: i64 = 0
+    for angle in [0.3f64, 1.4, 2.9, 3.7, 4.4, 5.6] {
+        let d = v2(std.f64.cos(angle), std.f64.sin(angle))
+        let clear: f64 = 1.0
+        let count: i64 = 0
+        for c in l.curves {
+            if !c.bounds().lies_ahead(p, d) { continue }
+            for u in c.passes(p, d) {
+                let at = c.raw(u)
+                let along = d.dot(at.minus(p))
+                let slope = d.cross(c.heading(u))
+                let ends = c.from_point().minus(at).len().min(c.to_point().minus(at).len())
+                clear = clear.min(slope.abs()).min(along.abs() / (100.0 * MEET)).min(ends / (100.0 * MEET))
+                if along > 0.0 { count += if slope > 0.0 { 1 } else { -1 } }
+            }
+        }
+        if clear > best {
+            best = clear
+            answer = count
+        }
+        if best > 0.2 { return answer }
+    }
+    if best < 1e-3 { fail .Unclear }
+    answer
+}
