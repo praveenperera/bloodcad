@@ -131,11 +131,10 @@ fn s_channel(length: f64, across: f64) -> Vec<cad.Solid> fails { cad.ShapeError 
     let radius = (length * length + across * across) / (4.0 * across)
     let degrees = std.f64.asin(length / 2.0 / radius) * 180.0 / std.f64.PI
     let ring = cad.Loop.circle(5.0)?.moved(cad.Affine2.shift(radius, 0.0))?
-    // each arc goes on for a degree at both ends, so that the pieces reach into each other
-    let bend = cad.revolve(cad.Profile.new(ring)?, degrees + 2.0)?
+    let bend = cad.revolve(cad.Profile.new(ring)?, degrees)?
     [
-        bend.moved(cad.Affine.turn_z(-91.0).then(cad.Affine.shift(cad.v3(0.0, radius, 0.0))))?,
-        bend.moved(cad.Affine.turn_z(89.0).then(cad.Affine.shift(cad.v3(length, across - radius, 0.0))))?,
+        bend.moved(cad.Affine.turn_z(-90.0).then(cad.Affine.shift(cad.v3(0.0, radius, 0.0))))?,
+        bend.moved(cad.Affine.turn_z(90.0).then(cad.Affine.shift(cad.v3(length, across - radius, 0.0))))?,
     ]
 }
 
