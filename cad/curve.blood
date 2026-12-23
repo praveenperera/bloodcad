@@ -371,23 +371,118 @@ fn Curve.near_places(c: Curve, p: V2) -> Vec<f64> {
                 return [t for t in curve_arc_places(start, sweep, angle) if t > 0.0 && t < 1.0]
             }
             let out: Vec<f64> = []
-            let steps: u64 = 32
-            let last = c.velocity(0.0).dot(c.raw(0.0).minus(p))
-            for i in 1..=steps {
-                let high = i.to_f64() / steps.to_f64()
-                let next = c.velocity(high).dot(c.raw(high).minus(p))
-                if last <= 0.0 && next >= 0.0 {
-                    let low = (i - 1).to_f64() / steps.to_f64()
+            for r in c.near_ranges(p) {
+                let (low, high) = r
+                if low < high {
                     for _ in 0..52 {
                         let mid = 0.5 * (low + high)
                         if c.velocity(mid).dot(c.raw(mid).minus(p)) > 0.0 { high = mid } else { low = mid }
                     }
-                    out.push(0.5 * (low + high))
                 }
-                last = next
+                out.push(0.5 * (low + high))
             }
             out
         }
+    }
+}
+
+/// Ranges of a Bezier or an elliptical arc in which the distance to `p` stops falling exactly once
+///
+/// The velocity times the way from `p` is a polynomial of the fifth degree on a Bezier. On an ellipse it
+/// is one of the fourth degree in the tangent of half the angle
+fn Curve.near_ranges(c: Curve, p: V2) -> Vec<(f64, f64)> {
+    let out: Vec<(f64, f64)> = []
+    match c {
+        .Bezier { from, a, b, to } => {
+            let w = [from.minus(p), a.minus(p), b.minus(p), to.minus(p)]
+            let d = [a.minus(from), b.minus(a), to.minus(b)]
+            curve_rises([
+                w[0].dot(d[0])
+                (2.0 * w[0].dot(d[1]) + 3.0 * w[1].dot(d[0])) / 5.0
+                (w[0].dot(d[2]) + 6.0 * w[1].dot(d[1]) + 3.0 * w[2].dot(d[0])) / 10.0
+                (3.0 * w[1].dot(d[2]) + 6.0 * w[2].dot(d[1]) + w[3].dot(d[0])) / 10.0
+                (3.0 * w[2].dot(d[2]) + 2.0 * w[3].dot(d[1])) / 5.0
+                w[3].dot(d[2])
+            ], mut out)
+            out
+        }
+        .Arc { center, u, v, start, sweep, .. } => {
+            // the tangent of half the angle needs pieces well below half a turn
+            let pieces = std.f64.ceil(sweep.abs() / 1.6).max(1.0)
+            let turn = sweep / pieces
+            let end = std.f64.tan(turn / 2.0)
+            let w = center.minus(p)
+            for i in 0..pieces.to_u64() {
+                let (s, k) = std.f64.sin_cos(start + turn * i.to_f64())
+                let x = u.times(k).plus(v.times(s))
+                let y = v.times(k).minus(u.times(s))
+                let (wx, wy, xy, more) = (w.dot(x), w.dot(y), x.dot(y), y.dot(y) - x.dot(x))
+                // powers of the tangent, from 0 at the start of the piece to 1 at its end
+                let a1 = (2.0 * more - 2.0 * wx) * end
+                let a2 = -6.0 * xy * end * end
+                let a3 = (-2.0 * more - 2.0 * wx) * end * end * end
+                let a4 = (xy - wy) * end * end * end * end
+                let a0 = wy + xy
+                let way = if sweep < 0.0 { -1.0 } else { 1.0 }
+                let found: Vec<(f64, f64)> = []
+                curve_rises([
+                    way * a0
+                    way * (a0 + a1 / 5.0)
+                    way * (a0 + a1 * 0.4 + a2 / 10.0)
+                    way * (a0 + a1 * 0.6 + a2 * 0.3 + a3 / 10.0)
+                    way * (a0 + a1 * 0.8 + a2 * 0.6 + a3 * 0.4 + a4 / 5.0)
+                    way * (a0 + a1 + a2 + a3 + a4)
+                ], mut found)
+                for r in found {
+                    let low = 2.0 * std.f64.atan(end * r.0) / turn
+                    let high = 2.0 * std.f64.atan(end * r.1) / turn
+                    out.push(((i.to_f64() + low) / pieces, (i.to_f64() + high) / pieces))
+                }
+            }
+            out
+        }
+        .Line { .. } => []
+    }
+}
+
+/// Ranges between 0 and 1 in which a polynomial rises through zero exactly once, by its control values
+///
+/// It has at most as many zeros in a range as its control values there change their sign, and exactly
+/// one if they change once. So no two zeros can hide in one range, however close they are
+fn curve_rises(values: [f64; 6], mut out: Vec<(f64, f64)>) {
+    let stack: Vec<([f64; 6], f64, f64)> = [(values, 0.0, 1.0)]
+    while stack.try_pop() is .Some(top) {
+        let (b, low, high) = top
+        let changes: u64 = 0
+        let last: f64 = 0.0
+        let first: f64 = 0.0
+        for x in b {
+            if x == 0.0 { continue }
+            if last == 0.0 { first = x } else if (last > 0.0) != (x > 0.0) { changes += 1 }
+            last = x
+        }
+        // a zero right between two ranges belongs to neither
+        if b[5] == 0.0 { out.push((high, high)) }
+        if changes == 0 || changes == 1 && first > 0.0 { continue }
+        if changes == 1 && b[0] != 0.0 && b[5] != 0.0 {
+            out.push((low, high))
+            continue
+        }
+        let mid = 0.5 * (low + high)
+        if high - low < 1e-10 {
+            // zeros this close together are one place
+            out.push((mid, mid))
+            continue
+        }
+        let left = b
+        let right = b
+        for i in 1..6 {
+            left[i - 1] = right[0]
+            for k in 0..(6 - i) { right[k] = 0.5 * (right[k] + right[k + 1]) }
+        }
+        left[5] = right[0]
+        stack.push((left, low, mid))
+        stack.push((right, mid, high))
     }
 }
 

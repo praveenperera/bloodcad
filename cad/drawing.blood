@@ -143,7 +143,9 @@ pub fn Drawing.side_of(d: Drawing, at: V2) -> PointSide {
 pub fn Drawing.distance(d: Drawing, other: Drawing) -> f64 {
     let first = d.loops()
     let second = other.loops()
-    if d.side_of(second[0].curves[0].at(0.0)) != .Outside || other.side_of(first[0].curves[0].at(0.0)) != .Outside { return 0.0 }
+    // outlines that do not meet lie inside or outside as a whole, but each of them for itself
+    for l in second { if d.side_of(l.curves[0].at(0.0)) != .Outside { return 0.0 } }
+    for l in first { if other.side_of(l.curves[0].at(0.0)) != .Outside { return 0.0 } }
     let best = std.f64.INFINITY
     for a in first {
         for b in second {

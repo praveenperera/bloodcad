@@ -80,6 +80,12 @@ test "loose loops find their holes" {
     assert near(five.area(), 5.0 * 5.0 * inner * std.f64.sin(36.0 * std.f64.PI / 180.0), 1e-9)
     assert near(drawing_plate(2.0, 2.0)?.distance(drawing_disc(1.0, 5.0, 0.0)?), 3.0, 1e-9)
     assert drawing_plate(2.0, 2.0)?.distance(drawing_disc(1.0, 1.0, 0.0)?) == 0.0
+    // a disc inside the plate counts wherever it comes in the list
+    let apart = drawing_disc(1.0, 20.0, 0.0)?.join(drawing_disc(1.0, 0.0, 0.0)?)?
+    let around = drawing_plate(6.0, 6.0)?
+    assert apart.distance(around) == 0.0 && around.distance(apart) == 0.0
+    // a disc in the window of a frame lies apart from it
+    assert near(around.cut(drawing_plate(5.0, 5.0)?)?.distance(drawing_disc(1.0, 0.0, 0.0)?), 1.5, 1e-9)
 }
 
 /// A small generator, so that every seed gives its own shapes

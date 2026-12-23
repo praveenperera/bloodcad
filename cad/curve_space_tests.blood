@@ -23,6 +23,11 @@ test "wires have the lengths, points and directions of their formulas" {
     let turn = Wire.tangent_arc(v3(0.0, 0.0, 0.0), Z_AXIS, v3(2.0, 0.0, 2.0))?
     assert near(turn.length(), pi, 1e-12) && curve_close(turn.tangent(1.0)?.vector(), 1.0, 0.0, 0.0, 1e-9)
     assert (try Wire.helix(0.0, 5.0, 3.0)).err() == .Some(ShapeError.Degenerate)
+    // a tiny part of one turn is still a curve
+    let start = Wire.helix(1e6, 1e-4, 1.0)?
+    assert start.curves().len() == 1 && near(start.length(), 1e-4, 1e-12) && near(start.last_place().z, 1e-4, 1e-15)
+    // more points than any curve may have are refused, and not left out
+    assert (try Wire.circle(500.0)?.points(Tolerance.new(0.00002, 8.0)?)).err() == .Some(ShapeError.TooFine)
     assert (try Wire.arc_through(ORIGIN, v3(1.0, 0.0, 0.0), v3(2.0, 0.0, 0.0))).err() == .Some(ShapeError.StraightArc)
     assert (try screw.at(1.5)).err() == .Some(ShapeError.OutOfReach)
 }

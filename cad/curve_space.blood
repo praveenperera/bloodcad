@@ -199,7 +199,7 @@ pub fn Wire.helix(pitch: f64, height: f64, radius: f64, left_handed: bool = fals
     let rise = plane.normal().vector().times(pitch / std.f64.TAU)
     let curves: Vec<SpaceCurve> = []
     // one curve per turn, so that every one of them gets enough facets
-    let count = std.f64.ceil(turns - 1e-9).to_u64()
+    let count = std.f64.ceil(turns - 1e-9).max(1.0).to_u64()
     let from = options.at.plus(u)
     for i in 0..count {
         let start = std.f64.TAU * i.to_f64()
@@ -386,7 +386,7 @@ pub fn Wire.points(w: Wire, tolerance: Tolerance = Tolerance.standard()) -> Vec<
     let out: Vec<V3> = out.to_vec()
     for c in w.curves {
         let n = c.facets(tolerance)
-        if out.len() + n > MOST_TRIANGLES { fail .TooFine }
+        if n > MOST_POINTS || out.len() + n > MOST_TRIANGLES { fail .TooFine }
         for i in 1..=n { out.push(c.at(i.to_f64() / n.to_f64())) }
     }
     out
