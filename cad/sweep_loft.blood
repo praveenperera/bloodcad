@@ -85,7 +85,7 @@ fn matched_regions(sections: [Section], walls: [Vec<LoftWalls>], tolerance: Tole
 
 /// How many steps `ruled_rows` takes from one ring to the next
 fn ruled_steps(outline: [u64], low: [V3], high: [V3], tolerance: Tolerance) -> u64 fails { ShapeError } {
-    let wanted = twist_steps(ring_twist(outline, low, high), tolerance)
+    let wanted = twist_steps(outline, low, high, tolerance)
     if !(wanted <= MOST_POINTS.to_f64()) { fail .TooFine }
     wanted.to_u64()
 }
@@ -149,7 +149,7 @@ fn SmoothWalls.rows(w: SmoothWalls, outline: [u64], tolerance: Tolerance) -> Vec
         let most: f64 = 0.0
         for b in w.bends { most = most.max(b[k].len()).max(b[k + 1].len()) }
         let pieces = std.f64.ceil(h * (most / (8.0 * tolerance.chord)).sqrt() - 1e-9)
-            .max(twist_steps(ring_twist(outline, w.rings[k], w.rings[k + 1]), tolerance))
+            .max(twist_steps(outline, w.rings[k], w.rings[k + 1], tolerance))
         if !(pieces <= MOST_POINTS.to_f64()) { fail .Shape(.TooFine) }
         let steps = if pieces >= 1.0 { pieces.to_u64() } else { 1 }
         for j in 1..steps { out.push(w.ring(k, j.to_f64() / steps.to_f64())) }
