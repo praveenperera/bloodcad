@@ -72,15 +72,16 @@ unchanged. Where both solids end in the same plane, the blend ends flush with it
 ## Walls that the exact way refuses
 
 `shell`, `hollow`, `shell_around`, and `offset` put the old faces back together, and fail
-with `TooLarge` or `Tangled` where that does not work, as for a pipe with a slanted branch.
+with `TooLarge` or `Tangled` where that does not work, as for a pipe that goes from a circle to
+a long oval.
 `any_shell`, `any_hollow`, `any_shell_around`, and `any_offset` take the same arguments.
 They try the exact way first, and then build the new faces on a grid. They also do so if no
-file can hold the exact result, or if the exact way could take a minute or more, as for a
-pipe that goes from a circle to a long oval. The result says which way it was:
+file can hold the exact result, or if the exact way could take a minute or more. The result
+says which way it was:
 
 ```blood
-// a pipe with a slanted branch, open at the top, with a wall of 1.2 mm
-let made = cad.any_shell(pipes, pipes.faces_at([cad.v3(0.0, 0.0, 40.0)])?, 1.2)?
+// a wall of 2.4 mm around a pipe from a circle to an oval, open at both ends
+let made = cad.any_shell_around(pipe, pipe.faces_at([cad.ORIGIN, cad.v3(0.0, 0.0, 40.0)])?, 2.4)?
 let note = match made.way {
     .Exact => "exact"
     .Grid { cell, error, left_out } => "cells of $cell mm, off by up to $error mm, missing: $left_out mm"
@@ -101,7 +102,7 @@ let note = match made.way {
 - **The cells** are a quarter of the thickness, or up to half of it for a large part, and
   smaller for a thick wall on a small part. Give another size after the tolerance, half of
   the thickness at most:
-  `cad.any_shell(pipes, open, 1.2, cad.Tolerance.standard(), .Some(0.2))`
+  `cad.any_shell_around(pipe, open, 2.4, cad.Tolerance.standard(), .Some(0.4))`
 - **`left_out`** tells how far the narrow parts that are missing reach from the new faces,
   or 0 if nothing more than a cell away is missing. A slit or a narrow end of a hollow gets
   filled if no ball with a radius of one cell fits, so the wall is thicker there. A thin

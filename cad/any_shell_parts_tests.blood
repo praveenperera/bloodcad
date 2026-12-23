@@ -37,12 +37,15 @@ test "a shell and an offset of a pipe with a slanted branch" {
     provide { std.tasks.PoolTasks } {
         let s = slanted_branch(0.0)?
         let open = s.faces_at([v3(0.0, 0.0, 40.0)])?
-        assert (try shell(s, open, 1.2)) is .Err(.TooLarge) && (try offset(s, -1.2)) is .Err(.TooLarge)
-        let wall = any_shell(s, open, 1.2)?
         // the hollow also has a small round where the two rods meet
-        assert is_good(wall, 0.3) && near(wall.solid.volume(), s.volume() - slanted_branch(1.2)?.volume(), 0.01 * wall.solid.volume())
-        let less = any_offset(s, -1.2)?
+        let room = s.volume() - shell(s, open, 1.2)?.volume()
+        assert near(room, slanted_branch(1.2)?.volume(), 30.0) && any_shell(s, open, 1.2)?.way is .Exact
+        let wall = s.layer_on_grid(open.others(s)?, .Wall, 1.2, .None)?
+        assert is_good(wall, 0.3) && near(wall.solid.volume(), s.volume() - room, 0.01 * wall.solid.volume())
+        // the shrunk part ends 1.2 mm below the open top
+        let less = s.layer_on_grid(every_face(s), .Shrunk, 1.2, .None)?
         assert is_good(less, 0.3) && near(less.solid.bounds().low.z, 1.2, 0.1) && near(less.solid.bounds().high.z, 40.15, 0.15)
+        assert near(less.solid.volume(), offset(s, -1.2)?.volume(), 0.01 * less.solid.volume())
     }
 }
 

@@ -24,21 +24,24 @@ test "a post on a plate gets a blend around its foot" {
     }
 }
 
-test "a pipe with a slanted branch gets a wall from a grid" {
+test "a pipe from a circle to an oval gets a wall from a grid" {
     provide { std.tasks.PoolTasks } {
-        let coarse = cad.Tolerance.new(0.05, 15.0)?
-        let arm = cad.cylinder(6.0, 30.0, .{ tolerance: coarse })?.moved(cad.Affine.turn_x(40.0).then(cad.Affine.shift(cad.v3(0.0, 0.0, 15.0))))?
-        let pipes = cad.union(cad.cylinder(8.0, 40.0, .{ tolerance: coarse })?, arm)?
-        // a pipe with a slanted branch, open at the top, with a wall of 1.2 mm
-        let made = cad.any_shell(pipes, pipes.faces_at([cad.v3(0.0, 0.0, 40.0)])?, 1.2)?
+        let stops = [
+            cad.SweepStop { profile: cad.Profile.new(cad.Loop.circle(12.0)?)?, at: 0.0 },
+            cad.SweepStop { profile: cad.Profile.new(cad.Loop.ellipse(7.0, 22.0)?)?, at: 1.0 },
+        ]
+        let up = cad.Wire.line(cad.ORIGIN, cad.v3(0.0, 0.0, 40.0))?
+        let pipe = cad.sweep_between(stops, up, .{ up: cad.Y_AXIS, tolerance: cad.Tolerance.new(0.1, 15.0)? }, .Straight)?
+        // a wall of 2.4 mm around a pipe from a circle to an oval, open at both ends
+        let made = cad.any_shell_around(pipe, pipe.faces_at([cad.ORIGIN, cad.v3(0.0, 0.0, 40.0)])?, 2.4)?
         let note = match made.way {
             .Exact => "exact"
             .Grid { cell, error, left_out } => "cells of $cell mm, off by up to $error mm, missing: $left_out mm"
         }
         // made.solid is the part
-        assert note.starts_with("cells of 0.3 mm") && note.ends_with("missing: 0.0 mm")
-        // it is open at the top, and its outside is the old one
-        assert made.solid.shell_count() == 1 && (made.solid.bounds().high.z - pipes.bounds().high.z).abs() < 1e-6
-        assert made.solid.volume() < 0.35 * pipes.volume()
+        assert note.starts_with("cells of 0.59") && note.ends_with("missing: 0.0 mm")
+        // it ends with the pipe, and the same count as in the tests of the library gives its volume
+        assert made.solid.shell_count() == 1 && made.solid.bounds().high.z < 40.1 && made.solid.bounds().low.z > -0.1
+        assert (made.solid.volume() - 9021.0).abs() < 100.0
     }
 }

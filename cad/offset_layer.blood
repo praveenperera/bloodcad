@@ -12,6 +12,8 @@ namespace cad
     Shrunk
     /// The layer alone
     Plate
+    /// The layer alone, for another Boolean. One in the material may come out of the solid on the other side
+    Tool
 }
 
 /// A proven result, and whether a file can hold it
@@ -68,8 +70,16 @@ fn Layer.made_once(l: Layer, what: LayerUse, mut is_slow: bool) -> Tidied fails 
     let layer = joined_parts(pieces, l.most_joined(sum)?)?
     let s = l.solid
     match what {
-        .Plate => l.tidied(core(try added_up(layer)?.settled())?)?
-        .Around => l.tidied(l.without_crumbs(core(try cut(added_up(layer)?, s))?))?
+        .Plate | .Tool => {
+            let made = core(try added_up(layer)?.settled())?
+            l.stays(made, what == .Tool)?
+            l.tidied(made)?
+        }
+        .Around => {
+            let made = l.without_crumbs(core(try cut(added_up(layer)?, s))?)
+            l.stays(made, false)?
+            l.tidied(made)?
+        }
         .Wall => {
             // the hollow shows whether the wall has its thickness everywhere
             let room = l.without_crumbs(without_parts(s, layer)?)
@@ -239,36 +249,4 @@ fn Solid.is_thin(s: Solid, radius: f64) -> bool {
         if fits { return false }
     }
     true
-}
-
-/// Proves that every corner of a result that is not on the old surface lies at the right distance from it
-fn Layer.holds(l: Layer, made: Solid) fails { FeatureError } {
-    let s = l.solid
-    let slack = l.slack()
-    // smooth faces meet in a corner point that is a little farther away than their planes
-    let most = l.depth * 1.04 + slack
-    let tree = s.tree(0.0)
-    let stack: Vec<u64> = []
-    let found: Vec<u64> = []
-    // where the layer ends beside an open face, it has no wall further on
-    let ends: Vec<(V3, V3)> = []
-    for h in 0..s.corners.len() { if l.kept[h / 3] && !l.kept[s.pair[h] / 3] { ends.push((s.corner(h), s.corner(after(h)))) } }
-    for p in made.points {
-        found.clear()
-        tree.collect(Bounds { low: p, high: p }.grown(most), mut stack, mut found)
-        let gap = std.f64.INFINITY
-        let bare = std.f64.INFINITY
-        for t in found {
-            let d = point_gap2(p, s.corner(3 * t), s.corner(3 * t + 1), s.corner(3 * t + 2)).sqrt()
-            if l.kept[t] { gap = gap.min(d) } else { bare = bare.min(d) }
-        }
-        // the hollow may end anywhere on an open face
-        if bare < 1e-5 { continue }
-        if gap < l.depth - slack || gap > most {
-            let edge = false
-            // facets beside the end lean a little, so they can be somewhat closer than the end itself
-            for e in ends { if edge_gap2(p, p, e.0, e.1).sqrt() <= 1.05 * gap + slack { edge = true } }
-            if !edge { fail .TooLarge }
-        }
-    }
 }
