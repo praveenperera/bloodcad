@@ -1,7 +1,7 @@
 namespace stress
 
-/// Opens the letters by 0.8 and 1.1 mm and compares those with thin strokes. Each test takes some of the
-/// letters, as slow machines stop a test after 30 s
+/// Opens the letters by 0.8 and 1.1 mm and compares those with thin strokes, which are those that `Drawing.widths`
+/// measures below 1.6 and 2.2 mm. Each test takes some of the letters, as slow machines stop a test after 30 s
 fn strokes_hold(letters: str, thin: [str]) -> bool needs { std.sys.Fs, std.tasks.Tasks }
 fails { std.sys.IoError, cad.FontError, cad.TextError, cad.ShapeError } {
     let t = stroke_campaign(read_font("Inter-Bold-subset.ttf")?, letters, [0.8, 1.1])?
@@ -11,18 +11,30 @@ fails { std.sys.IoError, cad.FontError, cad.TextError, cad.ShapeError } {
 }
 
 test "opening the letters A to L finds their thin strokes" {
-    let thin = ["A by 1.1", "B by 1.1", "D by 1.1", "E by 1.1", "F by 1.1", "G by 1.1", "H by 1.1", "J by 1.1", "L by 1.1"]
+    let thin = [
+        "A by 1.1", "B by 0.8", "B by 1.1", "C by 1.1", "D by 1.1", "E by 1.1",
+        "F by 1.1", "G by 1.1", "H by 1.1", "J by 1.1", "K by 1.1", "L by 1.1",
+    ]
     provide { std.sys.Host, std.tasks.PoolTasks } { assert strokes_hold("A B C D E F G H I J K L", thin)? }
 }
 test "opening the letters M to X finds their thin strokes" {
-    let thin = ["M by 1.1", "N by 1.1", "P by 1.1", "Q by 1.1", "R by 1.1", "S by 1.1", "T by 1.1", "W by 1.1"]
+    let thin = [
+        "M by 1.1", "N by 1.1", "O by 1.1", "P by 1.1", "Q by 1.1", "R by 1.1",
+        "S by 1.1", "T by 1.1", "U by 1.1", "V by 1.1", "W by 1.1", "X by 1.1",
+    ]
     provide { std.sys.Host, std.tasks.PoolTasks } { assert strokes_hold("M N O P Q R S T U V W X", thin)? }
 }
 test "opening the letters Y and Z and the digits up to 3 finds their thin strokes" {
-    let thin = ["Z by 1.1", "0 by 1.1", "1 by 1.1", "2 by 1.1", "3 by 1.1"]
+    let thin = [
+        "Y by 1.1", "Z by 1.1", "0 by 1.1", "1 by 1.1",
+        "2 by 1.1", "3 by 0.8", "3 by 1.1",
+    ]
     provide { std.sys.Host, std.tasks.PoolTasks } { assert strokes_hold("Y Z 0 1 2 3", thin)? }
 }
 test "opening the digits from 4 finds their thin strokes" {
-    let thin = ["4 by 1.1", "5 by 0.8", "5 by 1.1", "6 by 0.8", "6 by 1.1", "7 by 1.1", "8 by 1.1", "9 by 0.8", "9 by 1.1"]
+    let thin = [
+        "4 by 1.1", "5 by 0.8", "5 by 1.1", "6 by 0.8", "6 by 1.1",
+        "7 by 1.1", "8 by 0.8", "8 by 1.1", "9 by 0.8", "9 by 1.1",
+    ]
     provide { std.sys.Host, std.tasks.PoolTasks } { assert strokes_hold("4 5 6 7 8 9", thin)? }
 }

@@ -37,6 +37,7 @@ fn stroke_letter(d: cad.Drawing, name: str, distances: [f64]) -> StrokeTally {
 fn StrokeTally.open_letter(mut t: StrokeTally, d: cad.Drawing, far: f64, narrow: f64, name: str) fails { cad.DrawingError } {
     let thin = d.thin_parts(2.0 * far)?
     if thin.len() > 0 { t.thin.push(name.clone()) }
+    if thin.len() > 0 && narrow > 2.0 * far + 0.03 { t.faults.push("$name: thin parts are found, but no stroke is under $narrow mm") }
     if thin.len() == 0 && narrow < 2.0 * far - 0.03 { t.faults.push("$name: a stroke of $narrow mm is not found") }
     let small = match (try d.offset(-far)) { .Ok(s) => s, .Err(.Nothing) => { return }, .Err(e) => fail e }
     let wide = small.offset(far)?

@@ -138,8 +138,8 @@ outlines met in a single corner.
 
 `stress strokes` opens the capitals and digits of a bold font: it shrinks each
 letter by 20 distances up to 1.97 mm, grows it again and takes the result away
-from the letter. All 720 cases come out right, and every stroke that
-`Drawing.widths` measures as too thin is found. In 63 cases two parts that are cut
+from the letter. All 720 cases come out right, and `Drawing.thin_parts` finds
+something exactly where `Drawing.widths` measures a stroke that is too thin. In 63 cases two parts that are cut
 off meet in a corner of the letter, so `cut` refuses them and `cut_parts` returns
 them one by one.
 
