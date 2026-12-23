@@ -128,7 +128,8 @@ fn read_threemf(foreign: str, name: str) -> Found needs { std.sys.Fs } fails { R
     if file.parts.len() != 1 { fail Refused { reason: "${file.parts.len()} parts" } }
     let part = file.parts[0]
     let color = match part.color { .Some(c) => "${c[0]} ${c[1]} ${c[2]} ${c[3]}", .None => "none" }
-    bodies(part.mesh)?.value("name", .Text(part.name.clone())).value("color", .Text(color))
+    let material = match part.material { .Some(m) => m.clone(), .None => "none" }
+    bodies(part.mesh)?.value("name", .Text(part.name.clone())).value("color", .Text(color)).value("material", .Text(material))
 }
 
 /// Every profile, extruded by 2

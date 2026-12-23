@@ -94,7 +94,8 @@ export default {
     () => importOBJ(file("bad-face.obj"))),
   "read-3mf": builds(() => ({
     parts: { "body-1": scale(plate(), 25.4) },
-    values: { name: text(LABEL), color: text(COLOR.join(" ")) },
+    // brepjs writes a list of colors, which has no names in 3MF
+    values: { name: text(LABEL), color: text(COLOR.join(" ")), material: text("none") },
   }), { chord: FOREIGN_CHORD * 25.4 }),
   "read-3mf-cut-short": refuses(/\.BadArchive$/, /3MF archive/, () => importThreeMF(file("cut-short.3mf"))),
   "svg-path": single(() => up(wire(unwrap(importSVGPathD(PATH))))),
