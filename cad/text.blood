@@ -1,0 +1,341 @@
+namespace cad
+
+/// Why a text cannot become a shape
+@derive(Copy, Eq, std.Show) pub enum TextError {
+    /// A size outside 0.5 to 2000 mm, or a line spacing outside 0.1 to 10
+    BadSize
+    /// A letter that lies farther than 8000 mm from the origin
+    TooLarge
+    /// The font has no glyph for a character. `Font.has` tells beforehand
+    Missing { character: u32 }
+    /// A tab or another character that controls instead of drawing. Only line breaks work
+    Control { character: u32 }
+    /// A letter that changes with its neighbors or stacks on them, or runs from right to left
+    NeedsShaping { character: u32 }
+    /// Nothing but spaces
+    Blank
+    /// More than 10,000 characters, or more than 500,000 points around all letters. A coarser tolerance
+    /// needs fewer points
+    TooLong
+    /// Letters that overlap each other in one group of more than 10,000 points
+    TooComplex
+}
+
+/// Which part of each line stands at the start position
+@derive(Copy, Eq) pub enum TextAlign { Left, Center, Right }
+
+/// How to set a text. The defaults are those of brepjs
+@derive(Copy) pub struct TextOptions {
+    /// Size of the letters in mm, as the height of a line without gaps. Capitals reach about 0.7 of it
+    pub size: f64 = 16.0
+    /// Where the baseline of the first line starts, or its middle or end, as `align` says
+    pub start: V2 = V2 { x: 0.0, y: 0.0 }
+    pub align: TextAlign = .Left
+    /// From one baseline to the next, as a multiple of what the font asks for
+    pub line_spacing: f64 = 1.0
+    /// How closely lines follow the curves of the letters
+    ///
+    /// The points then go to a grid of 0.00006 mm, which turns very short facets a little more. A gap
+    /// below 0.0001 mm is refused as `TooFine`, and so is a curve that needs more than 10,000 facets.
+    /// Bends within 0.0005 mm stay corners
+    pub tolerance: Tolerance = Tolerance.standard()
+}
+
+/// The size of a text in mm
+@derive(Copy) pub struct TextMetrics {
+    /// The widest line, with the free space around its letters
+    pub width: f64
+    /// From the top of the first line to the bottom of the last, for any letters
+    pub height: f64
+    /// From the first baseline to the top of the first line
+    pub ascender: f64
+    /// From the last baseline to the bottom of the last line. It is negative
+    pub descender: f64
+}
+
+/// The filled area of a text: outlines with holes that neither touch nor overlap
+pub struct TextOutline { priv profiles: Vec<Profile> }
+
+/// Most characters in one text
+const MOST_TEXT_CHARACTERS: u64 = 10_000
+
+/// One mm for a font unit at a size
+fn Font.scale(f: Font, size: f64) -> f64 fails { TextError } {
+    if !(size >= 0.5 && size <= 2000.0) { fail .BadSize }
+    size / f.units.to_f64()
+}
+
+/// A glyph with its place on the line, in font units
+@derive(Copy) struct SetGlyph { glyph: u64, x: i64 }
+
+/// One line of glyphs, in font units
+struct SetLine { glyphs: Vec<SetGlyph>, width: i64 }
+
+/// Whether letters of this script join, stack or run from right to left, or the character is an accent on its own
+fn text_needs_shaping(c: u32) -> bool {
+    c >= 0x0300 && c <= 0x036f || c >= 0x0590 && c <= 0x109f || c >= 0x1780 && c <= 0x18af || c >= 0x1ab0 && c <= 0x1aff
+        || c >= 0x1dc0 && c <= 0x1dff || c == 0x200d || c >= 0x202a && c <= 0x202e || c >= 0x20d0 && c <= 0x20ff
+        || c >= 0xa800 && c <= 0xabff || c >= 0xfb1d && c <= 0xfdff || c >= 0xfe00 && c <= 0xfe2f || c >= 0xfe70 && c <= 0xfeff
+        || c >= 0x10800 && c <= 0x11fff || c >= 0x1e800 && c <= 0x1efff
+}
+
+fn Font.set(f: Font, text: str) -> Vec<SetLine> fails { FontError, TextError } {
+    let lines: Vec<SetLine> = [SetLine { glyphs: [], width: 0 }]
+    let count: u64 = 0
+    // files from Windows break lines with two characters
+    for c in text.replace("\r\n", "\n").chars() {
+        count += 1
+        if count > MOST_TEXT_CHARACTERS { fail .TooLong }
+        if c == 10 {
+            lines.push(SetLine { glyphs: [], width: 0 })
+            continue
+        }
+        if c < 32 || c >= 0x7f && c < 0xa0 { fail .Control { character: c } }
+        if text_needs_shaping(c) { fail .NeedsShaping { character: c } }
+        let glyph = f.glyph(c)?
+        if glyph == 0 { fail .Missing { character: c } }
+        let last = lines.len() - 1
+        let line = lines[last].glyphs.len()
+        if line > 0 { lines[last].width += f.kerning(lines[last].glyphs[line - 1].glyph, glyph)? }
+        let x = lines[last].width
+        lines[last].glyphs.push(SetGlyph { glyph, x })
+        lines[last].width += f.advance(glyph)?.to_i64()
+    }
+    lines
+}
+
+fn text_line_step(m: FontMetrics, spacing: f64) -> f64 fails { TextError } {
+    if !(spacing >= 0.1 && spacing <= 10.0) { fail .BadSize }
+    m.line_height * spacing
+}
+
+/// Measures a text without drawing it. brepjs calls this `textMetrics`
+pub fn Font.measure(f: Font, text: str, size: f64 = 1.0, line_spacing: f64 = 1.0) -> TextMetrics fails { FontError, TextError } {
+    let scale = f.scale(size)?
+    let m = f.metrics(size)?
+    let step = text_line_step(m, line_spacing)?
+    let lines = f.set(text)?
+    let widest: i64 = lines[0].width
+    for l in lines { widest = std.num.max(widest, l.width) }
+    TextMetrics {
+        width: widest.to_f64() * scale
+        height: m.ascender - m.descender + step * (lines.len() - 1).to_f64()
+        ascender: m.ascender
+        descender: m.descender
+    }
+}
+
+/// Draws a text in the sketch plane. brepjs calls this `drawText`, `textBlueprints` or `sketchText`
+///
+/// Letters read along x. Kerning is applied. A letter with holes keeps them, and letters or parts of
+/// letters that overlap become one area. Parts that only touch in a point come 0.004 mm apart. A line
+/// break starts a new line below
+pub fn Font.draw(f: Font, text: str, options: TextOptions = TextOptions {}) -> TextOutline fails { FontError, TextError, ShapeError } {
+    let scale = f.scale(options.size)?
+    let step = text_line_step(f.metrics(options.size)?, options.line_spacing)?
+    let groups = TextGroups { groups: [], points: 0 }
+    let drawn: Map<u64, Vec<GlyphContour>> = Map.new()
+    let lines = f.set(text)?
+    for i in 0..lines.len() {
+        let shift = match options.align { .Left => 0.0, .Center => -0.5, .Right => -1.0 }
+        let origin = options.start.plus(v2(shift * lines[i].width.to_f64() * scale, -step * i.to_f64()))
+        for g in lines[i].glyphs {
+            if !drawn.contains(g.glyph) { drawn.insert(g.glyph, f.contours(g.glyph)?) }
+            let at = Affine2 { x: v2(scale, 0.0), y: v2(0.0, scale), origin: origin.plus(v2(g.x.to_f64() * scale, 0.0)) }
+            if drawn.get_view(g.glyph) is .Some(contours) { for c in contours.view_of() { groups.add(c.spots(at, options.tolerance)?)? } }
+        }
+    }
+    let profiles: Vec<Profile> = []
+    for g in groups.groups { profiles.append_move(text_filled_area(g.contours.clone())?) }
+    if profiles.is_empty() { fail .Blank }
+    TextOutline { profiles }
+}
+
+/// Contours whose boxes overlap, so that they have to be filled together
+struct TextGroup { low: Spot, high: Spot, contours: Vec<Vec<Spot>> }
+
+struct TextGroups { groups: Vec<TextGroup>, points: u64 }
+
+fn TextGroups.add(mut g: TextGroups, move spots: Vec<Spot>) fails { TextError } {
+    if spots.len() < 3 { return }
+    g.points += spots.len()
+    if g.points > MOST_TEXT_POINTS { fail .TooLong }
+    let made = TextGroup { low: spots[0], high: spots[0], contours: [] }
+    for s in spots {
+        made.low = made.low.low(s)
+        made.high = made.high.high(s)
+    }
+    made.contours.push(spots)
+    // a larger box can reach more groups, so start over after each merge
+    let i: u64 = 0
+    while i < g.groups.len() {
+        let o = g.groups[i]
+        if o.low.x > made.high.x || o.high.x < made.low.x || o.low.y > made.high.y || o.high.y < made.low.y {
+            i += 1
+            continue
+        }
+        let near = g.groups.swap_remove(i) ?? TextGroup { low: made.low, high: made.high, contours: [] }
+        let TextGroup { low, high, contours } = move near
+        made.low = made.low.low(low)
+        made.high = made.high.high(high)
+        for c in made.contours { contours.push(c.clone()) }
+        made.contours = contours
+        i = 0
+    }
+    g.groups.push(made)
+}
+
+/// Most points around all letters of one text
+const MOST_TEXT_POINTS: u64 = 500_000
+
+fn GlyphStroke.end(s: GlyphStroke) -> V2 { match s { .Line { to } => to, .Quadratic { to, .. } => to, .Cubic { to, .. } => to } }
+
+/// Places a contour on the plane and turns its curves into lines
+fn GlyphContour.spots(c: GlyphContour, at: Affine2, tolerance: Tolerance) -> Vec<Spot> fails { TextError, ShapeError } {
+    let start = at.point(c.start)
+    let spots: Vec<Spot> = [Spot.on_grid(start)?]
+    let from = start
+    for s in c.strokes {
+        let to = at.point(s.end())
+        let (a, b) = match s {
+            .Line { .. } => (from, to)
+            .Quadratic { pull, .. } => {
+                // the same curve as a cubic one
+                let p = at.point(pull)
+                (from.plus(p.times(2.0)).times(1.0 / 3.0), to.plus(p.times(2.0)).times(1.0 / 3.0))
+            }
+            .Cubic { first, second, .. } => (at.point(first), at.point(second))
+        }
+        let curve = TextCurve { from, a, b, to }
+        let n: u64 = if s is .Line { .. } { 1 } else { curve.facets(tolerance)? }
+        for k in 1..=n { spots.push(Spot.on_grid(if k == n { to } else { curve.at(k.to_f64() / n.to_f64()) })?) }
+        from = to
+    }
+    spots.dedup()
+    spots
+}
+
+/// A cubic Bezier curve
+@derive(Copy) struct TextCurve { from: V2, a: V2, b: V2, to: V2 }
+
+fn TextCurve.at(c: TextCurve, t: f64) -> V2 {
+    let u = 1.0 - t
+    c.from.times(u * u * u).plus(c.a.times(3.0 * u * u * t)).plus(c.b.times(3.0 * u * t * t)).plus(c.to.times(t * t * t))
+}
+
+/// How far a point may move to reach the grid, in mm. This is a little more than half a diagonal step
+const TEXT_ROUNDING: f64 = 0.00005
+/// The smallest gap that points on the grid can keep, in mm
+const LEAST_TEXT_CHORD: f64 = 0.0001
+/// Facets shorter than this, in mm, are a corner. The grid would turn them more than the curve does
+const TEXT_CORNER: f64 = 0.0005
+
+fn TextCurve.facets(c: TextCurve, tolerance: Tolerance) -> u64 fails { ShapeError } {
+    if tolerance.chord < LEAST_TEXT_CHORD { fail .TooFine }
+    // a facet lies within an eighth of the largest second derivative times its share of the curve squared
+    let bend = c.from.minus(c.a.times(2.0)).plus(c.b).len().max(c.a.minus(c.b.times(2.0)).plus(c.to).len())
+    let wanted = std.f64.ceil((0.75 * bend / (tolerance.chord - TEXT_ROUNDING)).sqrt())
+    if !(wanted <= MOST_POINTS.to_f64()) { fail .TooFine }
+    let n: u64 = std.num.max(wanted.to_u64(), 1)
+    let most_turn = tolerance.step * (1.0 + 1e-9)
+    let too_few: u64 = 0
+    while c.sharpest_turn(n) > most_turn {
+        if n == MOST_POINTS { fail .TooFine }
+        too_few = n
+        n = std.num.min(n + n / 4 + 1, MOST_POINTS)
+    }
+    // the last step may have gone too far, and an outline has a limit on all its points together
+    while too_few > 0 && n - too_few > 1 {
+        let half = (too_few + n) / 2
+        if c.sharpest_turn(half) > most_turn { too_few = half } else { n = half }
+    }
+    n
+}
+
+/// The largest turn from one facet to the next, counting half a facet at both ends
+///
+/// Turns between facets shorter than `TEXT_CORNER` do not count, because a curve that comes to a point
+/// turns there at once with any number of facets
+fn TextCurve.sharpest_turn(c: TextCurve, n: u64) -> f64 {
+    let sharpest: f64 = 0.0
+    let start = if c.a.minus(c.from).len() > JOIN { c.a } else { c.b }
+    let end = if c.to.minus(c.b).len() > JOIN { c.b } else { c.a }
+    let heading = start.minus(c.from)
+    let from = c.from
+    let before: f64 = 0.0
+    for k in 1..=n {
+        let to = c.at(k.to_f64() / n.to_f64())
+        let step = to.minus(from)
+        let length = step.len()
+        if before.max(length) >= TEXT_CORNER {
+            let turn = std.f64.atan2(heading.cross(step), heading.dot(step)).abs()
+            sharpest = sharpest.max(if k == 1 { 2.0 * turn } else { turn })
+        }
+        heading = step
+        before = length
+        from = to
+    }
+    if before < TEXT_CORNER { return sharpest }
+    let last = c.to.minus(end)
+    sharpest.max(2.0 * std.f64.atan2(heading.cross(last), heading.dot(last)).abs())
+}
+
+/// The areas, each an outline with its holes. Use them for `revolve`, `loft` and other sweeps
+pub fn TextOutline.profiles(t: TextOutline) -> [Profile] { t.profiles }
+
+/// The filled area in mm2
+pub fn TextOutline.area(t: TextOutline) -> f64 {
+    let sum: f64 = 0.0
+    for p in t.profiles { sum += p.area() }
+    sum
+}
+
+/// The lowest and the highest corner of the box around the ink
+pub fn TextOutline.bounds(t: TextOutline) -> (V2, V2) {
+    let low = v2(std.f64.INFINITY, std.f64.INFINITY)
+    let high = v2(std.f64.NEG_INFINITY, std.f64.NEG_INFINITY)
+    for p in t.profiles {
+        // holes lie within the outline, which has straight edges
+        for c in p.loops[0].curves {
+            let at = c.from_point()
+            low = v2(low.x.min(at.x), low.y.min(at.y))
+            high = v2(high.x.max(at.x), high.y.max(at.y))
+        }
+    }
+    (low, high)
+}
+
+/// Moves, turns, mirrors or stretches the text
+pub fn TextOutline.moved(t: TextOutline, m: Affine2) -> TextOutline fails { ShapeError } {
+    let profiles: Vec<Profile> = []
+    for p in t.profiles { profiles.push(p.moved(m)?) }
+    TextOutline { profiles }
+}
+
+/// Moves the text so that the middle of the ink lies at a point
+pub fn TextOutline.centered(t: TextOutline, at: V2 = V2 { x: 0.0, y: 0.0 }) -> TextOutline fails { ShapeError } {
+    let (low, high) = t.bounds()
+    let by = at.minus(low.plus(high).times(0.5))
+    t.moved(Affine2.shift(by.x, by.y))?
+}
+
+/// Raises the letters from the x-y plane to `height`, which may be negative
+///
+/// The result is one solid with a surface for each area, ready for `union` with a part or `cut` from
+/// one. To label another face, move it there with `Affine.onto`. Let the letters reach into the part a
+/// little, and out of the face for `cut`
+pub fn TextOutline.extrude(t: TextOutline, height: f64) -> Solid fails { ShapeError } {
+    let points: Vec<V3> = []
+    let corners: Vec<u64> = []
+    let pair: Vec<u64> = []
+    // the areas keep apart from each other, so their walls do too
+    for p in t.profiles {
+        let part = cad.extrude(p, height)?
+        let (first_point, first_side) = (points.len(), corners.len())
+        for at in part.points { points.push(at) }
+        for c in part.corners { corners.push(first_point + c) }
+        for h in part.pair { pair.push(first_side + h) }
+        if corners.len() / 3 > MOST_TRIANGLES { fail .TooFine }
+    }
+    Solid { points, corners, pair }
+}

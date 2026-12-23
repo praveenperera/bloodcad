@@ -1,0 +1,270 @@
+namespace cad
+
+// contours of letters may overlap, touch and cross themselves. The filled area is where they wind
+// around a point at least once, as in every program that shows text. Points lie on a grid of whole
+// numbers, so that every question about sides has an exact answer
+
+/// Grid steps per mm. 0.06 micron keeps places apart in an STL file up to 1 m from the origin
+const TEXT_GRID: f64 = 16384.0
+/// The farthest from the origin that letters may reach, in mm, so that products fit in 64 bits
+const TEXT_REACH: f64 = 8000.0
+/// Edges in one group of overlapping letters
+const MOST_TEXT_EDGES: u64 = 40_000
+/// Half the gap that opens where parts of letters touch in a point, in grid steps. Both make 0.004 mm
+const TEXT_GAP: f64 = 32.0
+/// Areas thinner than this come from rounding, in grid steps. It is 0.001 mm
+const TEXT_THREAD: f64 = 16.0
+
+/// A place on the grid
+@derive(Copy, Eq, std.Hash) struct Spot { x: i64, y: i64 }
+
+fn Spot.on_grid(p: V2) -> Spot fails { TextError } {
+    if !(p.x.abs() <= TEXT_REACH && p.y.abs() <= TEXT_REACH) { fail .TooLarge }
+    Spot { x: std.f64.round(p.x * TEXT_GRID).to_i64(), y: std.f64.round(p.y * TEXT_GRID).to_i64() }
+}
+fn Spot.place(s: Spot) -> V2 { v2(s.x.to_f64() / TEXT_GRID, s.y.to_f64() / TEXT_GRID) }
+fn Spot.minus(a: Spot, b: Spot) -> Spot { Spot { x: a.x - b.x, y: a.y - b.y } }
+fn Spot.cross(a: Spot, b: Spot) -> i64 { a.x * b.y - a.y * b.x }
+fn Spot.dot(a: Spot, b: Spot) -> i64 { a.x * b.x + a.y * b.y }
+fn Spot.low(a: Spot, b: Spot) -> Spot { Spot { x: std.num.min(a.x, b.x), y: std.num.min(a.y, b.y) } }
+fn Spot.high(a: Spot, b: Spot) -> Spot { Spot { x: std.num.max(a.x, b.x), y: std.num.max(a.y, b.y) } }
+fn Spot.vector(a: Spot) -> V2 { v2(a.x.to_f64(), a.y.to_f64()) }
+
+/// A line between two spots, `from` left of or below `to`. The area on its left is `winding` higher than on its right
+@derive(Copy) struct TextEdge { from: Spot, to: Spot, winding: i64 }
+
+/// Joins edges between the same spots. Edges that cancel each other out disappear
+struct TextEdges { all: Vec<TextEdge>, known: Map<(Spot, Spot), u64> }
+
+fn TextEdges.new() -> TextEdges { TextEdges { all: [], known: Map.new() } }
+
+fn TextEdges.add(mut e: TextEdges, a: Spot, b: Spot, winding: i64) {
+    if a == b { return }
+    let ordered = a.x < b.x || a.x == b.x && a.y < b.y
+    let edge = if ordered { TextEdge { from: a, to: b, winding } } else { TextEdge { from: b, to: a, winding: -winding } }
+    let key = (edge.from, edge.to)
+    if e.known.lookup(key) is .Some(i) { e.all[i].winding += edge.winding } else {
+        e.known.insert(key, e.all.len())
+        e.all.push(edge)
+    }
+}
+
+/// Edges from left to right, without those that have the same winding on both sides
+fn TextEdges.sorted(move e: TextEdges) -> Vec<TextEdge> {
+    let TextEdges { all, .. } = move e
+    all.retain { x => x.winding != 0 }
+    all.sort_by { a, b => a.from.x.cmp(b.from.x) }
+    all
+}
+
+/// Whether `p` lies on the edge between its ends
+fn TextEdge.holds(e: TextEdge, p: Spot) -> bool {
+    let along = e.to.minus(e.from)
+    let at = p.minus(e.from)
+    along.cross(at) == 0 && at.dot(along) > 0 && at.dot(along) < along.dot(along)
+}
+
+/// The spots where two edges have to be split, for the first and the second
+fn text_cuts(e: TextEdge, f: TextEdge) -> (Vec<Spot>, Vec<Spot>) {
+    let first = [p for p in [f.from, f.to] if e.holds(p)]
+    let second = [p for p in [e.from, e.to] if f.holds(p)]
+    if !first.is_empty() || !second.is_empty() { return (first, second) }
+    let (d, g) = (e.to.minus(e.from), f.to.minus(f.from))
+    let (a, b) = (d.cross(f.from.minus(e.from)), d.cross(f.to.minus(e.from)))
+    let (c, h) = (g.cross(e.from.minus(f.from)), g.cross(e.to.minus(f.from)))
+    if !((a < 0 && b > 0 || a > 0 && b < 0) && (c < 0 && h > 0 || c > 0 && h < 0)) { return ([], []) }
+    let t = c.to_f64() / (c.to_f64() - h.to_f64())
+    let step = d.vector().times(t)
+    let p = Spot { x: e.from.x + std.f64.round(step.x).to_i64(), y: e.from.y + std.f64.round(step.y).to_i64() }
+    // rounding may land on an end, and that edge then stays whole
+    ([p for _ in 0..1 if p != e.from && p != e.to], [p for _ in 0..1 if p != f.from && p != f.to])
+}
+
+/// Splits edges until they meet only at their ends
+///
+/// Rounding a crossing to the grid bends both edges a little, which can make new crossings, so it repeats
+fn text_untangled(move edges: Vec<TextEdge>) -> Vec<TextEdge> fails { TextError } {
+    for _ in 0..100 {
+        if edges.len() > MOST_TEXT_EDGES { fail .TooComplex }
+        let cuts: Vec<Vec<Spot>> = Vec.filled(edges.len(), [])
+        let found: u64 = 0
+        for i in 0..edges.len() {
+            let e = edges[i]
+            let (low, high) = (e.from.low(e.to).y, e.from.high(e.to).y)
+            for k in (i + 1)..edges.len() {
+                let f = edges[k]
+                if f.from.x > e.to.x { break }
+                if f.from.low(f.to).y > high || f.from.high(f.to).y < low { continue }
+                let (first, second) = text_cuts(e, f)
+                found += first.len() + second.len()
+                for p in first { cuts[i].push(p) }
+                for p in second { cuts[k].push(p) }
+            }
+            if found > 4 * MOST_TEXT_EDGES { fail .TooComplex }
+        }
+        if found == 0 { return edges }
+        let next = TextEdges.new()
+        for i in 0..edges.len() {
+            let e = edges[i]
+            let along = e.to.minus(e.from)
+            cuts[i].sort_by { p, q => p.minus(e.from).dot(along).cmp(q.minus(e.from).dot(along)) }
+            let from = e.from
+            for p in cuts[i] {
+                next.add(from, p, e.winding)
+                from = p
+            }
+            next.add(from, e.to, e.winding)
+        }
+        edges = TextEdges.sorted(move next)
+    }
+    fail .TooComplex
+}
+
+/// A side of the filled area, which lies on its left
+@derive(Copy) struct TextSide { from: Spot, to: Spot }
+
+/// Keeps the edges with filled area on exactly one side
+fn text_filled_sides(edges: [TextEdge]) -> Vec<TextSide> {
+    let sides: Vec<TextSide> = []
+    for i in 0..edges.len() {
+        let e = edges[i]
+        // the middle of the edge in half steps stays exact
+        let m = Spot { x: e.from.x + e.to.x, y: e.from.y + e.to.y }
+        let beyond: i64 = 0
+        for k in 0..edges.len() {
+            let f = edges[k]
+            if k == i || 2 * f.to.x < m.x { continue }
+            let up = f.to.y > f.from.y
+            let (low, high) = if up { (f.from, f.to) } else { (f.to, f.from) }
+            // a level edge never counts, and a spot belongs to the edge above it
+            if m.y < 2 * low.y || m.y >= 2 * high.y { continue }
+            let at = Spot { x: m.x - 2 * low.x, y: m.y - 2 * low.y }
+            if high.minus(low).cross(at) > 0 { beyond += if up { f.winding } else { -f.winding } }
+        }
+        // `beyond` belongs to the side that the search ran towards. Edges run to the right, or straight up
+        let rising = e.to.y > e.from.y
+        let (left, right) = if rising { (beyond + e.winding, beyond) } else { (beyond, beyond - e.winding) }
+        if left != 0 && right == 0 { sides.push(TextSide { from: e.from, to: e.to }) }
+        if left == 0 && right != 0 { sides.push(TextSide { from: e.to, to: e.from }) }
+    }
+    sides
+}
+
+/// Orders directions clockwise from `back`, with `back` itself last
+fn text_clockwise_from(back: Spot, d: Spot) -> u64 {
+    let c = back.cross(d)
+    if c < 0 { 0 } else if c > 0 { 2 } else if back.dot(d) < 0 { 1 } else { 3 }
+}
+
+/// Whether the ways out and back lie within one grid step of each other as far as the shorter one goes
+///
+/// Rounding leaves such hooks behind. Their walls lie on each other for a printer and for the core
+fn is_text_hook(back: Spot, out: Spot) -> bool {
+    back.dot(out) > 0 && back.cross(out).to_f64().abs() < back.vector().len().max(out.vector().len())
+}
+
+/// A closed chain of spots with filled area on the left. `changed` tells that a spot moved or went away
+struct TextRing { spots: Vec<Spot>, changed: bool }
+
+/// Chains the sides so that each ring stays within one piece of the filled area
+///
+/// Where several pieces of area touch in one spot, every ring steps back from it. A solid with an
+/// edge that four walls share would not be closed
+fn text_rings(move sides: Vec<TextSide>) -> Vec<TextRing> fails { TextError } {
+    sides.sort_by { a, b => a.from.x.cmp(b.from.x).then(a.from.y.cmp(b.from.y)) }
+    // the first side that leaves each spot. The others follow it
+    let leaving: Map<Spot, u64> = Map.new()
+    for i in 0..sides.len() { if i == 0 || sides[i].from != sides[i - 1].from { leaving.insert(sides[i].from, i) } }
+    let used = Vec.filled(sides.len(), false)
+    let rings: Vec<TextRing> = []
+    for first in 0..sides.len() {
+        if used[first] { continue }
+        let ring = TextRing { spots: [], changed: false }
+        let i = first
+        loop {
+            used[i] = true
+            let at = sides[i].to
+            let back = sides[i].from.minus(at)
+            let .Some(start) = leaving.lookup(at) else { fail .TooComplex }
+            let next = start
+            let end = start + 1
+            while end < sides.len() && sides[end].from == at { end += 1 }
+            for k in start..end {
+                let (d, best) = (sides[k].to.minus(at), sides[next].to.minus(at))
+                let (turn, least) = (text_clockwise_from(back, d), text_clockwise_from(back, best))
+                if turn < least || turn == least && best.cross(d) > 0 { next = k }
+            }
+            let out = sides[next].to.minus(at)
+            if end - start > 1 {
+                ring.changed = true
+                ring.spots.push(text_stepped_back(at, back, out))
+            } else if is_text_hook(back, out) { ring.changed = true } else if back.cross(out) != 0 { ring.spots.push(at) }
+            i = next
+            if i == first { break }
+            if used[i] { fail .TooComplex }
+        }
+        rings.push(ring)
+    }
+    rings
+}
+
+/// Moves a corner into the filled wedge between the ways out and back
+fn text_stepped_back(at: Spot, back: Spot, out: Spot) -> Spot {
+    let (o, b) = (out.vector(), back.vector())
+    let half = std.f64.rem_euclid(std.f64.atan2(o.cross(b), o.dot(b)), std.f64.TAU) / 2.0
+    let (s, c) = std.f64.sin_cos(half)
+    let u = o.times(TEXT_GAP / o.len())
+    Spot { x: at.x + std.f64.round(u.x * c - u.y * s).to_i64(), y: at.y + std.f64.round(u.x * s + u.y * c).to_i64() }
+}
+
+/// Twice the area in grid steps, negative for a hole. Measuring from a corner keeps the sum in range
+fn TextRing.twice_area(r: TextRing) -> f64 {
+    let sum: f64 = 0.0
+    let o = r.spots[0]
+    for i in 1..r.spots.len() - 1 { sum += r.spots[i].minus(o).cross(r.spots[i + 1].minus(o)).to_f64() }
+    sum
+}
+fn TextRing.length(r: TextRing) -> f64 {
+    let sum: f64 = 0.0
+    for i in 0..r.spots.len() { sum += r.spots[(i + 1) % r.spots.len()].minus(r.spots[i]).vector().len() }
+    sum
+}
+
+/// The outlines and holes of the filled area, which neither cross nor touch
+fn text_separate_rings(move contours: Vec<Vec<Spot>>) -> Vec<TextRing> fails { TextError } {
+    // stepping back from one spot, or cutting off a hook, can run into a side that is very close, so fill again
+    // until nothing changes
+    for _ in 0..8 {
+        let edges = TextEdges.new()
+        for c in contours { for i in 0..c.len() { edges.add(c[i], c[(i + 1) % c.len()], 1) } }
+        let rings = text_rings(text_filled_sides(text_untangled(TextEdges.sorted(move edges))?))?
+        if !rings.any({ r => r.changed }) { return rings }
+        contours = [r.spots.clone() for r in rings]
+    }
+    fail .TooComplex
+}
+
+/// The filled area of contours as profiles, each an outline with its holes
+fn text_filled_area(move contours: Vec<Vec<Spot>>) -> Vec<Profile> fails { TextError, ShapeError } {
+    let rings = text_separate_rings(move contours)?
+    let outer: Vec<(f64, Vec<V2>)> = []
+    let holes: Vec<Vec<V2>> = []
+    for r in rings {
+        if r.spots.len() < 3 { continue }
+        let area = r.twice_area()
+        // a ring of this area and length is about this wide
+        if area.abs() <= TEXT_THREAD * r.length() { continue }
+        let points = [s.place() for s in r.spots]
+        if area > 0.0 { outer.push((area, points)) } else { holes.push(points) }
+    }
+    // the smallest outline around a hole is the one it belongs to
+    outer.sort_by { a, b => if a.0 < b.0 { Ordering.Less } else if a.0 > b.0 { Ordering.Greater } else { Ordering.Equal } }
+    let inside: Vec<Vec<Loop>> = [[] for _ in outer]
+    for h in holes {
+        let .Some(home) = outer.find_index { o => encloses(o.1, h[0]) } else { fail .TooComplex }
+        inside[home].push(Loop.polygon(h)?)
+    }
+    let all: Vec<Profile> = []
+    for i in 0..outer.len() { all.push(Profile.with_holes(Loop.polygon(outer[i].1)?, inside[i])?) }
+    all
+}

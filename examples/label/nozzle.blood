@@ -1,0 +1,129 @@
+namespace label
+
+/// Cells of the picture along one line of the nozzle
+const CELLS: i64 = 8
+/// The share of an area that corners may lose
+const MOST_LOST: f64 = 0.1
+
+/// What becomes of an outline when a round nozzle draws it
+///
+/// The line reaches every place where a circle as wide as the line fits
+@derive(Copy) struct Legibility {
+    /// Letters and parts of letters that stay whole
+    strokes_hold: bool
+    /// Holes and gaps that stay open
+    gaps_hold: bool
+}
+
+/// A picture of an outline with a free border
+struct Picture { filled: Vec<bool>, width: i64, height: i64 }
+
+/// Tells whether a line of a width in mm can draw the letters of an outline and the gaps in them
+///
+/// The picture has cells of an eighth of the line, so a stroke needs up to an eighth more to pass
+fn legibility(outline: cad.TextOutline, line: f64) -> Legibility {
+    let ink = Picture.of(outline, line / CELLS.to_f64())
+    let outlines = outline.profiles().len()
+    let holes: u64 = 0
+    for p in outline.profiles() { holes += p.loops().len() - 1 }
+    let paper = ink.inverted()
+    // the paper around the letters is one more area
+    Legibility { strokes_hold: ink.survives(outlines, ink.count()), gaps_hold: paper.survives(holes + 1, ink.count()) }
+}
+
+/// Fills the cells whose middle lies inside. The border is two lines wide
+fn Picture.of(outline: cad.TextOutline, cell: f64) -> Picture {
+    let (low, high) = outline.bounds()
+    let border = 2 * CELLS
+    let width = std.f64.ceil((high.x - low.x) / cell).to_i64() + 2 * border
+    let height = std.f64.ceil((high.y - low.y) / cell).to_i64() + 2 * border
+    let filled = Vec.filled((width * height).to_u64(), false)
+    for row in 0..height {
+        let y = low.y + ((row - border).to_f64() + 0.5) * cell
+        let crossings: Vec<f64> = []
+        for p in outline.profiles() {
+            for l in p.loops() {
+                // the curves of a text are straight already
+                for c in l.curves() {
+                    let (a, b) = (c.from_point(), c.to_point())
+                    if (a.y > y) != (b.y > y) { crossings.push(a.x + (b.x - a.x) * (y - a.y) / (b.y - a.y)) }
+                }
+            }
+        }
+        crossings.sort_by { a, b => if a < b { Ordering.Less } else if a > b { Ordering.Greater } else { Ordering.Equal } }
+        for k in 0..(crossings.len() / 2) {
+            let from = std.f64.ceil((crossings[2 * k] - low.x) / cell - 0.5).to_i64() + border
+            let to = std.f64.ceil((crossings[2 * k + 1] - low.x) / cell - 0.5).to_i64() + border
+            for x in from..to { filled[(row * width + x).to_u64()] = true }
+        }
+    }
+    Picture { filled, width, height }
+}
+
+fn Picture.inverted(p: Picture) -> Picture { Picture { filled: [!x for x in p.filled], width: p.width, height: p.height } }
+
+fn Picture.count(p: Picture) -> u64 {
+    let n: u64 = 0
+    for x in p.filled { if x { n += 1 } }
+    n
+}
+
+/// Whether the filled cells keep their number of areas, and nearly all of their size, for a round line
+fn Picture.survives(p: Picture, areas: u64, whole: u64) -> bool {
+    let middles = p.eroded()
+    // where the middle of the line can go, the line fills everything around it
+    let drawn = middles.inverted().eroded().inverted()
+    let lost = p.count() - drawn.count()
+    middles.areas() == areas && lost.to_f64() <= MOST_LOST * whole.to_f64()
+}
+
+/// Keeps the cells that have a filled circle as wide as the line around them. Beyond the picture nothing changes
+fn Picture.eroded(p: Picture) -> Picture {
+    let r = CELLS / 2
+    let filled = p.filled.clone()
+    for y in 0..p.height {
+        for x in 0..p.width {
+            if p.filled[(y * p.width + x).to_u64()] { continue }
+            // an empty cell empties the circle around it, but most lie among other empty ones
+            if p.is_inner(x, y) { continue }
+            for dy in -r..=r {
+                for dx in -r..=r {
+                    let (u, v) = (x + dx, y + dy)
+                    if dx * dx + dy * dy <= r * r && u >= 0 && v >= 0 && u < p.width && v < p.height { filled[(v * p.width + u).to_u64()] = false }
+                }
+            }
+        }
+    }
+    Picture { filled, width: p.width, height: p.height }
+}
+
+/// Whether the four neighbors of a cell are empty like the cell itself
+fn Picture.is_inner(p: Picture, x: i64, y: i64) -> bool {
+    for (u, v) in [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)] {
+        if u >= 0 && v >= 0 && u < p.width && v < p.height && p.filled[(v * p.width + u).to_u64()] { return false }
+    }
+    true
+}
+
+/// How many separate areas the filled cells form
+fn Picture.areas(p: Picture) -> u64 {
+    let seen = p.inverted().filled
+    let n: u64 = 0
+    for first in 0..seen.len() {
+        if seen[first] { continue }
+        n += 1
+        let open: Vec<u64> = [first]
+        seen[first] = true
+        while open.try_pop() is .Some(i) {
+            let (x, y) = (i.to_i64() % p.width, i.to_i64() / p.width)
+            for (u, v) in [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)] {
+                if u < 0 || v < 0 || u >= p.width || v >= p.height { continue }
+                let k = (v * p.width + u).to_u64()
+                if seen[k] { continue }
+                seen[k] = true
+                open.push(k)
+            }
+        }
+    }
+    n
+}

@@ -1,3 +1,150 @@
 namespace cases
 
-fn text_projection() -> Report { Report.new("text-projection") }
+/// Text in the two test fonts, and outlines of faces
+fn text_projection() -> Report needs { std.sys.Fs } fails { std.sys.IoError } {
+    let r = Report.new("text-projection")
+    let truetype = std.sys.Fs.read("fonts/inter/Inter-Bold-subset.ttf")?
+    let cff = std.sys.Fs.read("fonts/inter/Inter-Bold-subset.otf")?
+    r.case("letters", try letters(truetype, "Bold & 8é", 16.0))
+    r.case("cff-letters", try letters(cff, "B8é5", 16.0))
+    r.case("small-letters", try letters(truetype, "Bg", 1.0))
+    r.case("large-letters", try letters(cff, "8é", 400.0, 0.1))
+    r.case("raised-letters", try raised_letters(truetype))
+    r.case("engraved-letters", try engraved_letters(cff))
+    r.case("letters-on-a-plane", try letters_on_a_plane(truetype))
+    r.case("metrics", try metrics(truetype))
+    r.case("fonts-by-name", try fonts_by_name(truetype, cff))
+    r.case("unknown-font", try unknown_font(truetype))
+    r.case("text-in-an-unknown-font", try text_in_an_unknown_font(truetype))
+    r.case("data-that-is-no-font", try data_that_is_no_font())
+    r.case("cut-off-font", try cut_off_font(truetype))
+    r.case("letter-that-the-font-lacks", try letters(truetype, "A漢", 16.0))
+    r.case("letters-without-size", try letters(truetype, "A", 0.0))
+    r.case("outline-of-a-face", try outline_of_a_face())
+    r.case("outline-of-a-tilted-face", try outline_of_a_tilted_face())
+    r.case("outline-beside-the-face", try outline_beside_the_face())
+    r
+}
+
+fn font(data: Vec<u8>) -> cad.Font fails { Refused } { need(try cad.Font.parse(data.clone()))? }
+
+/// Draws text, which can fail in three ways, so the refusals that the cases expect are named here
+fn text(font: cad.Font, words: str, options: cad.TextOptions = cad.TextOptions {}) -> cad.TextOutline fails { Refused } {
+    try { font.draw(words, options)? } catch {
+        cad.TextError.Missing { character } => fail Refused { reason: "no glyph for $character" }
+        cad.TextError.BadSize => fail Refused { reason: "BadSize" }
+        _ => fail Refused { reason: "another reason" }
+    }
+}
+
+fn letters(data: Vec<u8>, words: str, size: f64, chord: f64 = 0.01) -> Found fails { Refused } {
+    let tolerance = need(try cad.Tolerance.new(chord, 8.0))?
+    let t = text(font(data)?, words, .{ size, start: cad.v2(3.0, -2.0), tolerance })?
+    one(need(try t.extrude(size / 8.0))?)?
+}
+
+/// Letters on a sketch plane that reach from the plane to `height`
+fn letters_on(t: cad.TextOutline, plane: cad.Plane, height: f64) -> cad.Solid fails { Refused } {
+    moved(need(try t.extrude(height))?, cad.Affine.onto(plane))?
+}
+
+fn sheet() -> cad.Solid fails { Refused } { need(try cad.box(50.0, 20.0, 3.0))? }
+
+fn raised_letters(data: Vec<u8>) -> Found fails { Refused } {
+    let t = text(font(data)?, "Bold 8", .{ size: 12.0, start: cad.v2(4.0, 6.0) })?
+    let top = need(try cad.Plane.named(.Xy, 3.0))?
+    one(need(try cad.union(sheet()?, letters_on(t, top, 0.8)?))?)?
+}
+fn engraved_letters(data: Vec<u8>) -> Found fails { Refused } {
+    let t = text(font(data)?, "B8é5", .{ size: 12.0, start: cad.v2(4.0, 6.0) })?
+    let floor = need(try cad.Plane.named(.Xy, 2.4))?
+    one(need(try cad.cut(sheet()?, letters_on(t, floor, 5.0)?))?)?
+}
+fn letters_on_a_plane(data: Vec<u8>) -> Found fails { Refused } {
+    let t = text(font(data)?, "L8", .{ size: 10.0, start: cad.v2(1.0, 2.0) })?
+    one(letters_on(t, need(try cad.Plane.named(.Xz, 5.0))?, 2.0)?)?
+}
+
+fn metrics(data: Vec<u8>) -> Found fails { Refused } {
+    let f = font(data)?
+    let found = Found.new()
+    for (name, size) in [("one", 1.0f64), ("ten", 10.0)] {
+        let m = need(try f.metrics(size))?
+        let t = try { f.measure("Bold 8", size)? } catch { _ => fail Refused { reason: "no measurement" } }
+        found = found.value("$name-font-ascender", .Length(m.ascender)).value("$name-font-descender", .Length(m.descender))
+            .value("$name-line", .Length(m.line_height)).value("$name-units", .Count(m.units_per_em.to_i64()))
+            .value("$name-width", .Length(t.width)).value("$name-height", .Length(t.height))
+            .value("$name-ascender", .Length(t.ascender)).value("$name-descender", .Length(t.descender))
+    }
+    found
+}
+
+/// The width of a letter tells the two fonts apart, because one of them has no H
+fn fonts_by_name(truetype: Vec<u8>, cff: Vec<u8>) -> Found fails { Refused } {
+    let fonts = cad.Fonts.new()
+    need(try fonts.set_fallback(cff.clone()))?
+    let fallback = need(try need(try fonts.font())?.has(72))?
+    need(try fonts.load(truetype.clone(), "label"))?
+    // the first font also becomes the default, and a second one under the same name is ignored
+    let first = need(try need(try fonts.font())?.has(72))?
+    need(try fonts.load(cff.clone(), "label"))?
+    let kept = need(try need(try fonts.font("label"))?.has(72))?
+    need(try fonts.load(cff.clone(), "label", true))?
+    let replaced = need(try need(try fonts.font("label"))?.has(72))?
+    Found.new().value("fallback-has-h", .Flag(fallback)).value("default-has-h", .Flag(first))
+        .value("kept-has-h", .Flag(kept)).value("replaced-has-h", .Flag(replaced))
+}
+
+fn unknown_font(data: Vec<u8>) -> Found fails { Refused } {
+    let fonts = cad.Fonts.new()
+    need(try fonts.load(data.clone(), "label"))?
+    let m = need(try need(try fonts.font("other"))?.metrics())?
+    Found.new().value("line", .Length(m.line_height))
+}
+fn text_in_an_unknown_font(data: Vec<u8>) -> Found fails { Refused } {
+    let fonts = cad.Fonts.new()
+    need(try fonts.load(data.clone(), "label"))?
+    let other = try { text(fonts.font("other")?, "L")? } catch {
+        cad.FontError.NotLoaded => fail Refused { reason: "NotLoaded" }
+        _ => fail Refused { reason: "another reason" }
+    }
+    one(need(try other.extrude(1.0))?)?
+}
+fn data_that_is_no_font() -> Found fails { Refused } {
+    need(try cad.Font.parse(std.bytes.of_str("not a font at all")))?
+    Found.new()
+}
+fn cut_off_font(data: Vec<u8>) -> Found fails { Refused } {
+    need(try cad.Font.parse(data[..5000].to_vec()))?
+    Found.new()
+}
+
+/// An L with a round hole in its base, as in the cases of brepjs
+fn holed_ell() -> cad.Solid fails { Refused } {
+    let ell = lines([cad.v2(0.0, 0.0), cad.v2(30.0, 0.0), cad.v2(30.0, 5.0), cad.v2(5.0, 5.0), cad.v2(5.0, 20.0), cad.v2(0.0, 20.0)])?
+    let hole = need(try cad.cylinder(2.0, 20.0, .{ at: cad.v3(20.0, -5.0, 6.0), axis: cad.Y_AXIS }))?
+    need(try cad.cut(prism(ell, 12.0)?, hole))?
+}
+
+fn face_outline(s: cad.Solid, at: cad.V3) -> cad.FaceOutline fails { Refused } {
+    try { s.face_outline_at(at)? } catch {
+        cad.FaceOutlineError.NoFace => fail Refused { reason: "NoFace" }
+        _ => fail Refused { reason: "another reason" }
+    }
+}
+/// Measures an outline without its place, which both libraries choose freely
+fn outline_of(move found: Found, name: str, s: cad.Solid, at: cad.V3) -> Found fails { Refused } {
+    let slab = prism(face_outline(s, at)?.outline(), 2.0)?
+    let size = slab.volume() / 2.0
+    found.value("$name-area", .Area(size)).value("$name-length", .Length((slab.area() - 2.0 * size) / 2.0))
+}
+fn outline_of_a_face() -> Found fails { Refused } {
+    let s = holed_ell()?
+    // the end shaped like an L, and the face with the hole, whose outline leaves the hole out
+    outline_of(outline_of(Found.new(), "end", s, cad.v3(2.0, 2.0, 12.0))?, "base", s, cad.v3(10.0, 5.0, 6.0))?
+}
+fn outline_of_a_tilted_face() -> Found fails { Refused } {
+    let turn = cad.Affine.turn_x(35.0).then(cad.Affine.turn_z(20.0))
+    outline_of(Found.new(), "end", moved(holed_ell()?, turn)?, turn.point(cad.v3(2.0, 2.0, 12.0)))?
+}
+fn outline_beside_the_face() -> Found fails { Refused } { outline_of(Found.new(), "end", holed_ell()?, cad.v3(10.0, 10.0, 12.0))? }

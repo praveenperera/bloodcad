@@ -1,0 +1,159 @@
+namespace cad
+
+/// The filled area of straight contours in mm
+fn text_filled(contours: [Vec<(f64, f64)>]) -> Vec<Profile> fails { TextError, ShapeError } {
+    let spots: Vec<Vec<Spot>> = []
+    for c in contours {
+        let ring: Vec<Spot> = []
+        for (x, y) in c { ring.push(Spot.on_grid(v2(x, y))?) }
+        spots.push(ring)
+    }
+    text_filled_area(move spots)?
+}
+
+/// A square around a center, clockwise for a negative size
+fn text_square_at(x: f64, y: f64, size: f64) -> Vec<(f64, f64)> {
+    let (h, k) = (size.abs() / 2.0, size / 2.0)
+    [(x - h, y - k), (x + h, y - k), (x + h, y + k), (x - h, y + k)]
+}
+
+fn text_area_of(profiles: [Profile]) -> f64 {
+    let sum: f64 = 0.0
+    for p in profiles { sum += p.area() }
+    sum
+}
+fn text_holes_of(profiles: [Profile]) -> u64 {
+    let sum: u64 = 0
+    for p in profiles { sum += p.loops.len() - 1 }
+    sum
+}
+
+test "contours that overlap, touch and cross fill the right area" {
+    // a corner that steps back by 0.002 tilts the two sides at it, which are up to 10 long
+    let gap: f64 = 0.03
+    let star: Vec<(f64, f64)> = []
+    for i in 0..5 {
+        let (s, c) = sin_cos_degrees(144.0 * i.to_f64())
+        star.push((10.0 * c, 10.0 * s))
+    }
+    // contours, their area, how many outlines and holes, and the room for the area
+    let cases: [(str, Vec<Vec<(f64, f64)>>, f64, u64, u64, f64)] = [
+        ("overlap", [text_square_at(0.0, 0.0, 10.0), text_square_at(5.0, 5.0, 10.0)], 175.0, 1, 0, 0.0),
+        ("the same twice", [text_square_at(0.0, 0.0, 10.0), text_square_at(0.0, 0.0, 10.0)], 100.0, 1, 0, 0.0),
+        ("a shared side", [text_square_at(0.0, 0.0, 10.0), text_square_at(10.0, 0.0, 10.0)], 200.0, 1, 0, 0.0),
+        ("half a shared side", [text_square_at(0.0, 0.0, 10.0), text_square_at(10.0, 5.0, 10.0)], 200.0, 1, 0, 0.0),
+        ("a hole", [text_square_at(0.0, 0.0, 10.0), text_square_at(1.0, 1.0, -4.0)], 84.0, 1, 1, 0.0),
+        ("the other way around", [text_square_at(0.0, 0.0, -10.0), text_square_at(1.0, 1.0, 4.0)], 84.0, 1, 1, 0.0),
+        ("a square within, in the same direction", [text_square_at(0.0, 0.0, 10.0), text_square_at(1.0, 1.0, 4.0)], 100.0, 1, 0, 0.0),
+        ("an island in a hole", [text_square_at(0.0, 0.0, 10.0), text_square_at(0.0, 0.0, -6.0), text_square_at(0.0, 0.0, 2.0)], 68.0, 2, 1, 0.0),
+        ("a hole in an island", [text_square_at(0.0, 0.0, 10.0), text_square_at(0.0, 0.0, -8.0), text_square_at(0.0, 0.0, 6.0), text_square_at(0.0, 0.0, -2.0)], 68.0, 2, 2, 0.0),
+        ("a corner on a corner", [text_square_at(0.0, 0.0, 10.0), text_square_at(10.0, 10.0, 10.0)], 200.0, 2, 0, gap),
+        // where a hole touches, a slit opens it
+        ("a hole that touches the outline", [text_square_at(0.0, 0.0, 10.0), [(5.0, 0.0), (0.0, -2.0), (-3.0, 0.0), (0.0, 2.0)]], 84.0, 1, 0, gap),
+        ("holes that touch", [text_square_at(0.0, 0.0, 10.0), text_square_at(-1.0, -1.0, -2.0), text_square_at(1.0, 1.0, -2.0)], 92.0, 1, 1, gap),
+        ("a bow tie", [[(0.0, 0.0), (10.0, 10.0), (10.0, 0.0), (0.0, 10.0)]], 50.0, 2, 0, gap),
+        // five long lines, with the middle filled as well
+        ("a star", [star], 100.0 * 5.0 * 0.587785252292 * 0.381966011250, 1, 0, 1e-2),
+        ("a line there and back", [[(0.0, 0.0), (10.0, 3.0), (5.0, 1.5)]], 0.0, 0, 0, 0.0),
+        ("a thread", [[(0.0, 0.0), (10.0, 0.0), (10.0, 0.0005), (0.0, 0.0005)]], 0.0, 0, 0, 0.0),
+        ("a thread on a square", [text_square_at(0.0, 0.0, 10.0), [(0.0, 0.0), (20.0, 0.0), (0.0, 0.0)]], 100.0, 1, 0, 0.0),
+        ("far away", [text_square_at(7990.0, -7990.0, 10.0), text_square_at(7995.0, -7985.0, 10.0)], 175.0, 1, 0, 0.0),
+    ]
+    for (_, contours, area, outlines, holes, room) in cases {
+        let got = text_filled(contours)?
+        let sum = text_area_of(got)
+        assert near(sum, area, room + 1e-6) && got.len() == outlines && text_holes_of(got) == holes
+        // touching areas stay apart, so that every edge of a solid has two walls
+        for p in got { assert sound(extrude(p, 1.0)?) }
+    }
+}
+
+/// How often straight contours run around a point, from the angles that their sides take up
+fn text_turns_around(contours: [Vec<(f64, f64)>], p: V2) -> i64 {
+    let sum: f64 = 0.0
+    for c in contours {
+        for i in 0..c.len() {
+            let a = v2(c[i].0, c[i].1).minus(p)
+            let b = v2(c[(i + 1) % c.len()].0, c[(i + 1) % c.len()].1).minus(p)
+            sum += std.f64.atan2(a.cross(b), a.dot(b))
+        }
+    }
+    std.f64.round(sum / std.f64.TAU).to_i64()
+}
+
+fn text_corners_of(l: Loop) -> Vec<V2> { [c.from_point() for c in l.curves] }
+
+/// Whether a point lies in the area, and its distance from the nearest side
+fn font_position_in(profiles: [Profile], p: V2) -> (bool, f64) {
+    let (inside, gap): (bool, f64) = (false, std.f64.INFINITY)
+    for profile in profiles {
+        for l in profile.loops {
+            let points = text_corners_of(l)
+            // an outline and each of its holes swap the side
+            if encloses(points, p) { inside = !inside }
+            for i in 0..points.len() { gap = gap.min(segment_gap(p, points[i], points[(i + 1) % points.len()])) }
+        }
+    }
+    (inside, gap)
+}
+
+test "hooks smaller than the grid are cut off" {
+    // the side goes up past the corner and comes back by 6 steps, almost on top of itself. Such walls
+    // look folded to the core. This one is from a real letter
+    let hook = [(97878.0f64, -10416.0f64), (97950.0, -7310.0), (97950.0, -7316.0), (110000.0, -7400.0), (110000.0, -10416.0)]
+    for turned in [false, true] {
+        let ring: Vec<(f64, f64)> = []
+        for (x, y) in hook { ring.push(if turned { (-x / TEXT_GRID, y / TEXT_GRID) } else { (x / TEXT_GRID, y / TEXT_GRID) }) }
+        let got = text_filled([ring])?
+        assert got.len() == 1 && got[0].loops[0].curves.len() == 4
+        let s = extrude(got[0], 1.0)?
+        assert sound(s) && near(s.volume(), text_area_of(got), 1e-9) && near(text_area_of(got), 0.1376886, 1e-6)
+    }
+}
+
+test "random tangles are filled where they wind around a point" {
+    let dice: u64 = 7
+    let (compared, several): (u64, u64) = (0, 0)
+    for round in 0..120 {
+        let contours: Vec<Vec<(f64, f64)>> = []
+        for _ in 0..(1 + round % 3) {
+            let ring: Vec<(f64, f64)> = []
+            for _ in 0..(3 + round % 8) {
+                dice = next_dice(dice)
+                // every other tangle has whole numbers, so that sides and corners often meet
+                let (x, y) = ((dice >> 20 & 0xffff).to_f64(), (dice >> 40 & 0xffff).to_f64())
+                ring.push(if round % 2 == 0 { (std.f64.floor(x / 8192.0), std.f64.floor(y / 8192.0)) } else { (x / 8192.0, y / 8192.0) })
+            }
+            contours.push(ring)
+        }
+        let got = text_filled(contours)?
+        if got.len() > 1 { several += 1 }
+        for p in got { assert sound(extrude(p, 1.0)?) }
+        for _ in 0..60 {
+            dice = next_dice(dice)
+            let p = v2((dice >> 20 & 0xffff).to_f64() / 8192.0, (dice >> 40 & 0xffff).to_f64() / 8192.0)
+            let (inside, gap) = font_position_in(got, p)
+            // where areas touch they step back by 0.002, and rounding moves sides by far less
+            if gap < 0.005 { continue }
+            compared += 1
+            assert inside == (text_turns_around(contours, p) != 0)
+        }
+    }
+    assert compared > 6000 && several > 20
+}
+
+test "a crowd of crossing lines is refused in time" {
+    let ring: Vec<(f64, f64)> = []
+    for i in 0..700 {
+        let (s, c) = sin_cos_degrees(179.0 * i.to_f64())
+        let r = 100.0 + 0.01 * i.to_f64()
+        ring.push((r * c, r * s))
+    }
+    assert text_too_tangled(ring)?
+}
+fn text_too_tangled(ring: Vec<(f64, f64)>) -> bool fails { TextError, ShapeError } {
+    try {
+        text_filled([ring.clone()])?
+        false
+    } catch { TextError.TooComplex => true, _ => ? }
+}

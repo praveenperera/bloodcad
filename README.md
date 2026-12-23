@@ -129,10 +129,13 @@ To read 3MF or SVG files, add `bloodcad/files` in the same way and run
 | `view/` | Draws pictures of parts |
 | `examples/bracket/` | The part above |
 | `examples/bassinet/` | A doll bassinet on two leg frames, with checked fits |
+| `examples/label/` | A raised and an engraved sign that a 0.4 mm nozzle can draw |
+| `fonts/inter/` | A small font for the example and the tests, under its own license |
 | `docs/models.md` | How to make a model |
 | `docs/printing.md` | The printable files |
 | `docs/design.md` | How the library is built, for contributors |
 | `docs/mechanisms.md` | Assemblies, mates and gears, with an example |
+| `docs/text.md` | Labels: sizes, fonts and what is refused |
 | `docs/kernel.md` | How far to trust the kernel: evidence, limits and speed |
 | `docs/orcaslicer.md` | What stays when you change a part you already set up in OrcaSlicer |
 | `docs/parity.md` | What works compared with brepjs, and how to add a check |
@@ -145,6 +148,8 @@ To read 3MF or SVG files, add `bloodcad/files` in the same way and run
   with rules such as lengths and angles
 - Extrude, loft between similar sections, and revolve by any angle
 - Boxes, cylinders, cones, spheres, rings and ellipsoids
+- Raised and engraved text from TTF and OTF fonts, with kerning, several lines
+  and alignment
 - Union, cut and intersection, also with faces that lie on each other
 - Move, turn, mirror, scale and stretch
 - Chamfer or round one straight edge at a time

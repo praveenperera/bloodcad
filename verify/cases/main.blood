@@ -6,7 +6,7 @@ fn save_all(folder: str, foreign: str) needs { std.sys.Fs } fails { std.sys.IoEr
     solids().save(folder)?
     topology().save(folder)?
     io(foreign).save(folder)?
-    text_projection().save(folder)?
+    text_projection()?.save(folder)?
     implicit().save(folder)?
     mechanisms().save(folder)?
     csg_history().save(folder)?
