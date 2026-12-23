@@ -3,66 +3,61 @@ namespace cad
 test "pipes along bends have the volume that Pappus gives" {
     let tube = Profile.with_holes(Loop.circle(2.0)?, [Loop.circle(1.5)?])?
     let fine = Tolerance.new(0.0005, 3.0)?
-    let path = Spine.start(v3(0.0, 0.0, 0.0))?
-    path.line_to(v3(10.0, 0.0, 0.0))?
-    path.arc_through(v3(10.0 + 6.0 * 0.5f64.sqrt(), 6.0 - 6.0 * 0.5f64.sqrt(), 0.0), v3(16.0, 6.0, 0.0))?
-    path.line_to(v3(16.0, 6.0, 0.0).plus(v3(0.0, 4.0, 0.0)))?
+    let bend = Wire.arc_through(v3(10.0, 0.0, 0.0), v3(10.0 + 6.0 * 0.5f64.sqrt(), 6.0 - 6.0 * 0.5f64.sqrt(), 0.0), v3(16.0, 6.0, 0.0))?
+    let path = Wire.joined([Wire.line(ORIGIN, v3(10.0, 0.0, 0.0))?, bend, Wire.line(v3(16.0, 6.0, 0.0), v3(16.0, 10.0, 0.0))?])?
     let pipe = sweep(tube, path, .{ tolerance: fine })?
     let length = 14.0 + 3.0 * std.f64.PI
-    assert near(path.length(fine)?, length, 1e-3)
+    assert near(path.length(), length, 1e-3)
     assert near(pipe.volume(), std.f64.PI * 1.75 * length, 0.15) && sound(pipe) && pipe.euler() == 0
     assert near(pipe.bounds().high.x, 18.0, 1e-3) && near(pipe.bounds().high.z, 2.0, 1e-9)
 }
 
 test "sharp corners are mitered and closed paths have no ends" {
     let bar = Profile.new(Loop.rectangle(2.0, 1.0)?)?
-    let ell = sweep(bar, Spine.polyline([v3(0.0, 0.0, 0.0), v3(10.0, 0.0, 0.0), v3(10.0, 8.0, 0.0)])?)?
+    let ell = sweep(bar, Wire.lines([v3(0.0, 0.0, 0.0), v3(10.0, 0.0, 0.0), v3(10.0, 8.0, 0.0)])?)?
     // the miter keeps area times the length of the middle line
     assert near(ell.volume(), 36.0, 1e-9) && near(ell.bounds().high.x, 11.0, 1e-9) && ell.triangle_count() == 20
-    let frame = sweep(bar, Spine.polyline([v3(0.0, 0.0, 0.0), v3(10.0, 0.0, 0.0), v3(10.0, 8.0, 0.0), v3(0.0, 8.0, 0.0)], true)?)?
+    let frame = sweep(bar, Wire.lines([v3(0.0, 0.0, 0.0), v3(10.0, 0.0, 0.0), v3(10.0, 8.0, 0.0), v3(0.0, 8.0, 0.0), v3(0.0, 0.0, 0.0)])?)?
     assert near(frame.volume(), 72.0, 1e-9) && frame.euler() == 0 && sound(frame)
     assert near(frame.bounds().low.x, -1.0, 1e-9) && near(frame.bounds().size().z, 1.0, 1e-9)
     // a closed path out of plane, where the profile has to turn a little to meet its start
-    let loop_path = Spine.through([v3(10.0, 0.0, 0.0), v3(0.0, 10.0, 3.0), v3(-10.0, 0.0, 0.0), v3(0.0, -10.0, 3.0)], true)?
+    let loop_path = Wire.through([v3(10.0, 0.0, 0.0), v3(0.0, 10.0, 3.0), v3(-10.0, 0.0, 0.0), v3(0.0, -10.0, 3.0)], true)?
     let ring = sweep(bar, loop_path)?
-    assert ring.euler() == 0 && sound(ring) && near(ring.volume(), 2.0 * loop_path.length()?, 0.2)
+    assert ring.euler() == 0 && sound(ring) && near(ring.volume(), 2.0 * loop_path.length(), 0.2)
 }
 
 test "sweeps along a helix, with a frame that points up or at a guide" {
     let wire = Profile.new(Loop.circle(1.0)?)?
-    let coil = Spine.helix(8.0, 5.0, 12.0)?
+    let coil = Wire.helix(5.0, 12.0, 8.0)?
     let spring = sweep(wire, coil, .{ frame: .Upright(Z_AXIS) })?
     let way = 2.4 * std.f64.hypot(16.0 * std.f64.PI, 5.0)
-    assert near(coil.length()?, way, 0.1) && near(spring.volume(), std.f64.PI * way, 3.0) && sound(spring)
+    assert near(coil.length(), way, 0.1) && near(spring.volume(), std.f64.PI * way, 3.0) && sound(spring)
     assert near(spring.bounds().high.x, 9.0, 0.01)
     // sketch x points at the axis, so a flat strip faces it all the way around
     let strip = Profile.new(Loop.rectangle(0.5, 2.0)?)?
-    let axis = Spine.polyline([v3(0.0, 0.0, 0.0), v3(0.0, 0.0, 12.0)])?
+    let axis = Wire.lines([v3(0.0, 0.0, 0.0), v3(0.0, 0.0, 12.0)])?
     let band = sweep(strip, coil, .{ frame: .Toward(axis) })?
     assert near(band.bounds().high.x, 8.25, 0.01) && sound(band)
-    let left = sweep(strip, Spine.helix(8.0, 5.0, 12.0, .{ left_handed: true })?, .{ frame: .Bending, tolerance: Tolerance.new(0.0005, 2.0)? })?
+    let left = sweep(strip, Wire.helix(5.0, 12.0, 8.0, true)?, .{ frame: .Bending, tolerance: Tolerance.new(0.0005, 2.0)? })?
     assert sound(left)
     assert (left.volume() - way).abs() <= 0.1
 }
 
 test "sweeps refuse tight bends, paths that turn back and open seams" {
     let wide = Profile.new(Loop.circle(3.0)?)?
-    let tight = Spine.start(ORIGIN)?
-    tight.arc_through(v3(1.0, 1.0, 0.0), v3(0.0, 2.0, 0.0))?
+    let tight = Wire.arc_through(ORIGIN, v3(1.0, 1.0, 0.0), v3(0.0, 2.0, 0.0))?
     assert declined(try sweep(wide, tight)) == .Some(.Tangled)
-    assert declined(try sweep(wide, Spine.polyline([ORIGIN, v3(9.0, 0.0, 0.0), v3(1.0, 0.0, 0.0)])?)) == .Some(.BadPath)
-    assert declined(try Spine.polyline([ORIGIN, ORIGIN])) == .Some(.BadPath)
-    assert declined(try Spine.polyline([ORIGIN])) == .Some(.BadPath)
-    let ring = Spine.polyline([ORIGIN, v3(20.0, 0.0, 0.0), v3(0.0, 20.0, 0.0)], true)?
+    assert declined(try sweep(wide, Wire.lines([ORIGIN, v3(9.0, 0.0, 0.0), v3(1.0, 0.0, 0.0)])?)) == .Some(.BadPath)
+    let ring = Wire.lines([ORIGIN, v3(20.0, 0.0, 0.0), v3(0.0, 20.0, 0.0), ORIGIN])?
     let bar = Profile.new(Loop.rectangle(2.0, 1.0)?)?
     assert declined(try sweep(bar, ring, .{ twist: 90.0 })) == .Some(.BadAngle)
     // a pipe that crosses its own way
-    let eight = Spine.polyline([ORIGIN, v3(20.0, 0.0, 0.0), v3(20.0, 10.0, 0.0), v3(10.0, 10.0, 0.0), v3(10.0, -10.0, 0.0)])?
+    let eight = Wire.lines([ORIGIN, v3(20.0, 0.0, 0.0), v3(20.0, 10.0, 0.0), v3(10.0, 10.0, 0.0), v3(10.0, -10.0, 0.0)])?
     assert declined(try sweep(bar, eight)) == .Some(.Tangled)
 }
 
 test "sweeps change their profile and twist on the way" {
-    let path = Spine.polyline([ORIGIN, v3(0.0, 0.0, 12.0)])?
+    let path = Wire.lines([ORIGIN, v3(0.0, 0.0, 12.0)])?
     let square = Profile.new(Loop.rectangle(6.0, 6.0)?)?
     let cone = sweep(square, path, .{ end_scale: 0.5 })?
     assert near(cone.volume(), 4.0 * (36.0 + 9.0 + 18.0), 1e-9)
@@ -92,7 +87,7 @@ fn farthest_off(s: Solid, points: [V3]) -> f64 {
 test "walls that turn stay within the tolerance" {
     let fine = Tolerance.new(0.01, 5.0)?
     let wide = Profile.new(Loop.rectangle(100.0, 60.0)?)?
-    let path = Spine.polyline([ORIGIN, v3(0.0, 0.0, 20.0)])?
+    let path = Wire.lines([ORIGIN, v3(0.0, 0.0, 20.0)])?
     let stops = [SweepStop { profile: wide.clone(), at: 0.0 }, SweepStop { profile: wide.clone(), at: 1.0 }]
     let screwed: Vec<V3> = []
     for i in 0..23 { for x in [-37.0f64, 0.0, 20.0] {
@@ -116,8 +111,7 @@ test "walls that turn stay within the tolerance" {
 }
 
 test "a part placed on a path stands along it" {
-    let path = Spine.start(v3(10.0, 0.0, 0.0))?
-    path.arc_through(v3(0.0, 10.0, 0.0), v3(-10.0, 0.0, 0.0))?
+    let path = Wire.arc_through(v3(10.0, 0.0, 0.0), v3(0.0, 10.0, 0.0), v3(-10.0, 0.0, 0.0))?
     let pin = cylinder(1.0, 4.0)?.placed_along(path, 0.5)?
     // at the top of the half circle the path runs along -x
     assert near(pin.bounds().low.x, -4.0, 1e-3) && near(pin.bounds().high.x, 0.0, 1e-3) && near(pin.bounds().high.y, 11.0, 1e-3)

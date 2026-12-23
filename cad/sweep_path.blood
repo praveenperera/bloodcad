@@ -9,7 +9,7 @@ pub enum SweepFrame {
     /// Keeps sketch y as close to a fixed direction as the path allows
     Upright(Direction)
     /// Keeps sketch x pointing at a second path, at the same share of the way along both
-    Toward(Spine)
+    Toward(Wire)
 }
 
 /// What `sweep` does along the path
@@ -29,16 +29,16 @@ pub struct SweepOptions {
 ///
 /// Sharp corners of the path get a miter. A closed path gives a ring without ends, and needs an end
 /// scale of 1. A bend that is tighter than the profile is wide fails with `Tangled`
-pub fn sweep(profile: Profile, path: Spine, options: SweepOptions = SweepOptions {}) -> Solid fails { FeatureError } {
+pub fn sweep(profile: Profile, path: Wire, options: SweepOptions = SweepOptions {}) -> Solid fails { FeatureError } {
     let o = options
     if !(o.end_scale > 0.0 && o.end_scale <= 1e3) { fail .BadSize }
     if !(o.twist.abs() <= 360_000.0) { fail .BadAngle }
-    if path.closed && o.end_scale != 1.0 { fail .BadSize }
+    if path.is_closed() && o.end_scale != 1.0 { fail .BadSize }
     let largest = o.end_scale.max(1.0)
     let fine = o.tolerance.shrunk(largest)
     let reach = core(try profile.region(fine))?.reach() * largest
     let stops = refined(path.stations(reach, o.tolerance)?, o.twist * std.f64.PI / 180.0, reach, o)
-    let frames = sweep_frames(stops, path.closed, o.frame, o.up, o.tolerance)?
+    let frames = sweep_frames(stops, path.is_closed(), o.frame, o.up, o.tolerance)?
     // an edge across the profile bulges when neighboring frames turn against each other
     let spin: f64 = 0.0
     for i in 1..frames.len() {
@@ -50,12 +50,12 @@ pub fn sweep(profile: Profile, path: Spine, options: SweepOptions = SweepOptions
     let flat = core(try profile.region_with(facets))?
     let rings = Rings { outline: flat.outline(), places: [] }
     for i in 0..stops.len() {
-        if path.closed && i + 1 == stops.len() { break }
+        if path.is_closed() && i + 1 == stops.len() { break }
         let size = 1.0 + (o.end_scale - 1.0) * o.law.at(stops[i].share)
         let turn = Affine.turn_z(o.twist * stops[i].share).then(Affine.scale(size, size, 1.0))
         rings.places.push(mitered(flat.placed(turn.then(frames[i])), stops[i], frames[i].z))
     }
-    if path.closed {
+    if path.is_closed() {
         // the profile has to arrive the way it left
         let last = frames.len() - 1
         let slip = o.twist - 360.0 * (o.twist / 360.0).round()
@@ -182,10 +182,10 @@ pub struct SweepStop { pub profile: Profile, pub at: f64 }
 ///
 /// The stops have to rise from 0 to 1. Outlines join as in `loft_shaped`: straight between stops when
 /// `ruled`, otherwise smoothly through all of them. `end_scale` and `law` have no use here
-pub fn sweep_between(stops: [SweepStop], path: Spine, options: SweepOptions = SweepOptions {}, ruled: bool = false) -> Solid
+pub fn sweep_between(stops: [SweepStop], path: Wire, options: SweepOptions = SweepOptions {}, ruled: bool = false) -> Solid
 fails { FeatureError } {
     let o = options
-    if stops.len() < 2 || path.closed { fail .Mismatch }
+    if stops.len() < 2 || path.is_closed() { fail .Mismatch }
     if stops[0].at != 0.0 || stops[stops.len() - 1].at != 1.0 { fail .Mismatch }
     for i in 1..stops.len() { if !(stops[i].at > stops[i - 1].at) { fail .Mismatch } }
     if !(o.twist.abs() <= 360_000.0) { fail .BadAngle }
@@ -243,10 +243,10 @@ fails { FeatureError } {
 ///
 /// Its z axis then follows the path, turned as `Steady` turns a profile. brepjs calls this
 /// `positionOnCurve`
-pub fn Solid.placed_along(s: Solid, path: Spine, share: f64, up: Direction = Z_AXIS) -> Solid fails { FeatureError } {
+pub fn Solid.placed_along(s: Solid, path: Wire, share: f64, up: Direction = Z_AXIS) -> Solid fails { FeatureError } {
     if !(share >= 0.0 && share <= 1.0) { fail .Mismatch }
     let line = path.stations(0.0, Tolerance { chord: 0.001, step: 0.02 })?
-    let frames = sweep_frames(line, path.closed, .Steady, up, Tolerance.standard())?
+    let frames = sweep_frames(line, path.is_closed(), .Steady, up, Tolerance.standard())?
     let i: u64 = 0
     while i + 2 < line.len() && line[i + 1].share <= share { i += 1 }
     let t = (share - line[i].share) / (line[i + 1].share - line[i].share)

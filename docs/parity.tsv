@@ -571,7 +571,7 @@ solids	printing	complexExtrude	operations/sweepFns	done	cad.extrude_shaped	case:
 solids	printing	guidedSweep	operations/sweepFns	partial	cad.sweep; cad.SweepFrame	cad.sweeps along a helix, with a frame that points up or at a guide	one guide turns the outline, and does not scale it; more guides are missing
 solids	printing	multiSectionSweep	operations/sweepFns	done	cad.sweep_between; cad.SweepStop	case:solids/sweep-between-two-sections; cad.sweeps change their profile and twist on the way; cad.walls that turn stay within the tolerance	
 solids	printing	supportExtrude	operations/sweepFns	missing			an outline cannot follow the normals of a surface
-solids	printing	sweep	operations/sweepFns	done	cad.sweep; cad.Spine	case:solids/sweep-around-a-bend; cad.pipes along bends have the volume that Pappus gives; cad.sweeps refuse tight bends, paths that turn back and open seams	the outline is given flat and starts on the path; corners are mitered
+solids	printing	sweep	operations/sweepFns	done	cad.sweep; cad.Wire	case:solids/sweep-around-a-bend; cad.pipes along bends have the volume that Pappus gives; cad.sweeps refuse tight bends, paths that turn back and open seams	the outline is given flat and starts on the path; corners are mitered
 solids	printing	twistExtrude	operations/sweepFns	done	cad.extrude_shaped	case:solids/extrude-with-a-twist	
 solids	printing	SweepSectionConfig{location wire}	operations/sweepFns	done	cad.SweepStop	case:solids/sweep-between-two-sections	
 solids	printing	ThreadOptions{crest depth height inward lefthand pitch radius sectionsPerTurn toothHalfWidth}	operations/threadFns	done	cad.thread_ridge; cad.RidgeOptions	case:solids/thread-ridge; cad.ridges join a rod	a tolerance replaces sectionsPerTurn

@@ -56,7 +56,7 @@ an opening can fail with `Tangled`. Another thickness or radius helps.
 - `loft_shaped` joins outlines with different edges, straight or smooth, and can
   start or end in a point. It takes no rails, and no faces to leave in a given
   direction
-- `sweep` follows a `Spine` of lines, arcs, curves or a helix. `sweep_between`
+- `sweep` follows a `Wire` of lines, arcs, curves or a helix. `sweep_between`
   changes the outline on the way. Sharp bends are mitered, never rounded
 - Walls that twist are cut into facets within the tolerance. Only the quick `loft`
   leaves two flat triangles between two edges that turn against each other

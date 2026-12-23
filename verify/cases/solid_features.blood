@@ -226,10 +226,9 @@ fn feature_extrude_aslant() -> Found fails { Refused } {
     one(need(try cad.extrude_section(section(tee()?, 0.0)?, cad.v3(1.0, 0.5, 2.0)))?)?
 }
 fn feature_sweep_around_a_bend() -> Found fails { Refused } {
-    let path = need(try cad.Spine.start(cad.ORIGIN))?
-    need(try path.line_to(cad.v3(0.0, 0.0, 5.0)))?
-    need(try path.arc_through(cad.v3(3.0 - 3.0 * 0.5f64.sqrt(), 0.0, 5.0 + 3.0 * 0.5f64.sqrt()), cad.v3(3.0, 0.0, 8.0)))?
-    need(try path.line_to(cad.v3(7.0, 0.0, 8.0)))?
+    let bend = need(try cad.Wire.arc_through(cad.v3(0.0, 0.0, 5.0), cad.v3(3.0 - 3.0 * 0.5f64.sqrt(), 0.0, 5.0 + 3.0 * 0.5f64.sqrt()), cad.v3(3.0, 0.0, 8.0)))?
+    let up = need(try cad.Wire.line(cad.ORIGIN, cad.v3(0.0, 0.0, 5.0)))?
+    let path = need(try cad.Wire.joined([up, bend, need(try cad.Wire.line(cad.v3(3.0, 0.0, 8.0), cad.v3(7.0, 0.0, 8.0)))?]))?
     one(need(try cad.sweep(outline(square(-0.5, 0.5)?)?, path))?)?
 }
 fn feature_loft_to_a_point() -> Found fails { Refused } {
@@ -276,7 +275,7 @@ fn feature_thread_ridge() -> Found fails { Refused } {
     one(need(try cad.thread_ridge(4.0, 1.5, 4.5, .{ depth: .Some(0.8), half_width: .Some(0.6), crest: 0.1 }))?)?
 }
 fn feature_sweep_between_two_sections() -> Found fails { Refused } {
-    let path = need(try cad.Spine.polyline([cad.ORIGIN, cad.v3(0.0, 0.0, 5.0)]))?
+    let path = need(try cad.Wire.lines([cad.ORIGIN, cad.v3(0.0, 0.0, 5.0)]))?
     let stops: Vec<cad.SweepStop> = [cad.SweepStop { profile: outline(square(-1.0, 1.0)?)?, at: 0.0 }, cad.SweepStop { profile: outline(square(-0.5, 0.5)?)?, at: 1.0 }]
     one(need(try cad.sweep_between(stops, path, cad.SweepOptions {}, true))?)?
 }
