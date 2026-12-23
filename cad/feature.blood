@@ -143,11 +143,16 @@ fn Solid.standing_over(s: Solid, place: Affine, radius: f64, low: f64, tolerance
 
 /// A sketch plane on the flat face with the highest middle, or on a chosen one
 ///
+/// The floor of a hole or pocket does not count, and neither does a facet of a round side, so a cylinder that lies on its
+/// side has only its two ends. Fails with `NotFlat`
+/// when no face is flat, and when the two highest lie in different planes, such as those two ends or both sides of a roof.
+/// Choose the face then
+///
 /// The origin is the middle of the face. On a level top, sketch x and y follow world x and y. On a level
 /// underside sketch x does, and y runs the other way, as seen from below. On any other face sketch y
 /// points up the face, and x to the right seen from outside
 pub fn Solid.sketch_plane(s: Solid, face: Option<ChosenFaces> = .None) -> Plane fails { FeatureError } {
-    let on: Vec<u64> = if face is .Some(f) { core(try f.triangles_on(s))?.to_vec() } else { s.highest_face() }
+    let on: Vec<u64> = if face is .Some(f) { core(try f.triangles_on(s))?.to_vec() } else { s.highest_face()? }
     // a sliver knows its own direction badly
     let widest = on[0]
     for t in on { if s.normal(t).len() > (1.0 + 1e-9) * s.normal(widest).len() { widest = t } }
@@ -156,7 +161,7 @@ pub fn Solid.sketch_plane(s: Solid, face: Option<ChosenFaces> = .None) -> Plane 
     let middle = ORIGIN
     let area: f64 = 0.0
     for t in on {
-        for h in (3 * t)..(3 * t + 3) { if s.corner(h).minus(through).dot(normal).abs() > 1e-4 { fail .NotFlat } }
+        for h in (3 * t)..(3 * t + 3) { if s.corner(h).minus(through).dot(normal).abs() > FLAT_ENOUGH { fail .NotFlat } }
         let n = s.normal(t).dot(normal)
         // a face on the same plane that looks the other way is another face
         if n < 0.0 { fail .NotFlat }
@@ -172,13 +177,20 @@ pub fn Solid.sketch_plane(s: Solid, face: Option<ChosenFaces> = .None) -> Plane 
 }
 
 /// The connected flat face whose middle is highest
-fn Solid.highest_face(s: Solid) -> Vec<u64> {
+fn Solid.highest_face(s: Solid) -> Vec<u64> fails { FeatureError } {
+    let known = if s.face_numbers().any({ f => s.faces.surfaces[f.index] is .Unknown { .. } }) { core(try s.with_surfaces_found())? } else { s.clone() }
+    let planes = known.flat_planes()
     let seen: Vec<bool> = Vec.filled(s.triangle_count(), false)
     let best: Vec<u64> = []
+    let best_plane: Option<FlatPlane> = .None
     let top = -std.f64.INFINITY
+    // whether another plane has a face as high as the best one
+    let unclear = false
     for t in 0..s.triangle_count() {
+        let .Some(plane) = planes[known.faces.of[t].index] else { continue }
         if seen[t] { continue }
-        let face = s.flat_face_at(t, mut seen)
+        let face = known.flat_face_over(t, planes, mut seen)
+        if s.is_walled_in(face, plane) { continue }
         let sum: f64 = 0.0
         let area: f64 = 0.0
         for k in face {
@@ -186,12 +198,54 @@ fn Solid.highest_face(s: Solid) -> Vec<u64> {
             area += n
             sum += n * (s.corner(3 * k).z + s.corner(3 * k + 1).z + s.corner(3 * k + 2).z) / 3.0
         }
-        if sum / area > top + 1e-9 {
-            top = sum / area
+        let height = sum / area
+        if best.is_empty() || height > top + FLAT_ENOUGH {
+            unclear = false
+        } else if height < top - FLAT_ENOUGH {
+            continue
+        } else if best_plane is .Some(other) && !plane.is_same(other) {
+            unclear = true
+        }
+        if best.is_empty() || height > top + 1e-9 {
+            top = height
             best = face
+            best_plane = .Some(plane)
         }
     }
+    if best.is_empty() || unclear { fail .NotFlat }
     best
+}
+
+/// A corner this far from a plane still lies on it, in mm
+const FLAT_ENOUGH: f64 = 1e-4
+
+/// The plane of a flat face, with the side that it looks to
+@derive(Copy) struct FlatPlane { through: V3, normal: V3 }
+
+fn FlatPlane.height_of(p: FlatPlane, at: V3) -> f64 { at.minus(p.through).dot(p.normal) }
+
+fn FlatPlane.is_same(p: FlatPlane, other: FlatPlane) -> bool {
+    p.normal.dot(other.normal) > 1.0 - 1e-6 && p.height_of(other.through).abs() <= FLAT_ENOUGH
+}
+
+/// The plane of each face, by its number. A round face has none, even if some of its facets could pass for one
+fn Solid.flat_planes(s: Solid) -> Vec<Option<FlatPlane>> {
+    // a sliver knows its own direction badly
+    let widest: Vec<Option<u64>> = Vec.filled(s.face_count(), Option<u64>.None)
+    for t in 0..s.triangle_count() {
+        let f = s.faces.of[t].index
+        if !(s.faces.surfaces[f] is .Flat { .. } | .Free | .Unknown { .. }) { continue }
+        if widest[f] is .Some(w) && s.normal(w).len() >= s.normal(t).len() { continue }
+        widest[f] = .Some(t)
+    }
+    let planes: Vec<Option<FlatPlane>> = [if w is .Some(t) { Option.Some(FlatPlane { through: s.corner(3 * t), normal: s.normal(t).unit() }) } else { .None } for w in widest]
+    // the surface of any other shape does not tell whether it is flat
+    for t in 0..s.triangle_count() {
+        let f = s.faces.of[t].index
+        let .Some(plane) = planes[f] else { continue }
+        for h in (3 * t)..(3 * t + 3) { if plane.height_of(s.corner(h)).abs() > FLAT_ENOUGH { planes[f] = .None; break } }
+    }
+    planes
 }
 
 /// The connected triangles in the plane of triangle `t`
@@ -207,7 +261,41 @@ fn Solid.flat_face_at(s: Solid, t: u64, mut seen: Vec<bool>) -> Vec<u64> {
         for h in (3 * k)..(3 * k + 3) {
             let o = s.pair[h] / 3
             if seen[o] || s.normal(o).unit().dot(normal) < 1.0 - 1e-6 { continue }
-            if s.corner(before(s.pair[h])).minus(from).dot(normal).abs() > 1e-4 { continue }
+            if s.corner(before(s.pair[h])).minus(from).dot(normal).abs() > FLAT_ENOUGH { continue }
+            seen[o] = true
+            out.push(o)
+        }
+    }
+    out
+}
+
+/// Whether the solid rises all around a flat face, as around the floor of a hole
+fn Solid.is_walled_in(s: Solid, face: [u64], plane: FlatPlane) -> bool {
+    let own: Set<u64> = Set.new()
+    for t in face { own.insert(t) }
+    for t in face {
+        for h in (3 * t)..(3 * t + 3) {
+            let across = s.pair[h]
+            if !own.contains(across / 3) && plane.height_of(s.corner(before(across))) <= SPECK { return false }
+        }
+    }
+    true
+}
+
+/// The connected triangles in the plane of triangle `t`, over all known flat faces that go on there
+fn Solid.flat_face_over(s: Solid, t: u64, planes: [Option<FlatPlane>], mut seen: Vec<bool>) -> Vec<u64> {
+    let out: Vec<u64> = [t]
+    let next: u64 = 0
+    seen[t] = true
+    let .Some(plane) = planes[s.faces.of[t].index] else { return out }
+    while next < out.len() {
+        let k = out[next]
+        next += 1
+        for h in (3 * k)..(3 * k + 3) {
+            let o = s.pair[h] / 3
+            if seen[o] { continue }
+            let .Some(theirs) = planes[s.faces.of[o].index] else { continue }
+            if s.faces.of[o] != s.faces.of[t] && !plane.is_same(theirs) { continue }
             seen[o] = true
             out.push(o)
         }
@@ -217,7 +305,7 @@ fn Solid.flat_face_at(s: Solid, t: u64, mut seen: Vec<bool>) -> Vec<u64> {
 
 /// Cuts a profile into a flat face, by default the one whose middle is highest
 ///
-/// The sketch origin sits on the middle of the face, see `Solid.sketch_plane`
+/// The sketch origin sits on the middle of the face. `Solid.sketch_plane` tells which face that is, and when it fails
 pub fn pocket(s: Solid, profile: Profile, depth: f64, face: Option<ChosenFaces> = .None, tolerance: Tolerance = Tolerance.standard())
 -> Solid fails { FeatureError } {
     if !(depth > SPECK && depth <= REACH) { fail .BadSize }
@@ -233,7 +321,7 @@ fn face_tool(profile: Profile, a: f64, b: f64, tolerance: Tolerance) -> Solid fa
     core(try loft([Section.at_height(profile.clone(), a.min(b)), Section.at_height(profile.clone(), a.max(b))], tolerance))?
 }
 
-/// Raises a profile from a flat face, by default the one whose middle is highest
+/// Raises a profile from a flat face, by default the one whose middle is highest. `Solid.sketch_plane` tells when that fails
 pub fn boss(s: Solid, profile: Profile, height: f64, face: Option<ChosenFaces> = .None, tolerance: Tolerance = Tolerance.standard())
 -> Solid fails { FeatureError } {
     if !(height > SPECK && height <= REACH) { fail .BadSize }
