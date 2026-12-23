@@ -324,3 +324,16 @@ test "a loft cannot end on its own start" {
     // all but the last step is a part
     assert sound(stops[0].loft(stops[1..6])?)
 }
+
+test "holes in a sheet widen or narrow with the taper of its walls" {
+    let frame = drawing_plate(30.0, 20.0)?.cut(drawing_plate(6.0, 6.0)?)?
+    let lean = std.f64.tan(std.f64.PI / 18.0)
+    for (taper, way) in [(10.0f64, 1.0f64), (-10.0, -1.0)] {
+        // every wall leans into the material, or out of it, so the hole does the opposite of the outline
+        let s = sheet_at(frame, 0.0)?.extrude_shaped(-5.0, .{ taper })?
+        let k = 2.0 * way * lean
+        let (outside, hole) = (3000.0 - 25.0 * 25.0 * k + 125.0 / 3.0 * k * k, 180.0 + 25.0 * 6.0 * k + 125.0 / 3.0 * k * k)
+        // corners stay sharp
+        assert sound(s) && near(s.volume(), outside - hole, 1e-6) && near(s.bounds().low.z, -5.0, 1e-9)
+    }
+}

@@ -82,7 +82,8 @@ meets another one.
 
 - `Drawing.extrude` goes up from the x-y plane
 - `Drawing.on(plane)` gives a `Sheet`, which has `extrude`, `extrude_by` for a
-  slanted way, `extrude_shaped` for a twist, a taper or another size at the end,
+  slanted way, `extrude_shaped` for a twist, a taper or another size at the end
+  (with a taper, the holes get wider where the outline gets smaller),
   `revolve` and `loft` to other sheets. [features.md](features.md) shows a loft
   from a flat nozzle to a round hose
 - `Solid.sheet` gives the outline of flat faces, for a lip or a pocket that
