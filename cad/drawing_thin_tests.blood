@@ -1,0 +1,72 @@
+namespace cad
+
+fn thin_plate(x: f64, y: f64, width: f64, height: f64) -> Drawing fails { ShapeError } {
+    Loop.rectangle(width, height)?.moved(Affine2.shift(x, y))?.drawing()?
+}
+
+fn thin_area(parts: [Drawing]) -> f64 {
+    let sum: f64 = 0.0
+    for p in parts { sum += p.area() }
+    sum
+}
+
+test "strokes that are too thin are found and corners are not" {
+    let pi = std.f64.PI
+    // two plates of 10 x 10 with a bridge of 4 x 0.8 between them
+    let bridge = Drawing.join_all([thin_plate(-7.0, 0.0, 10.0, 10.0)?, thin_plate(7.0, 0.0, 10.0, 10.0)?, thin_plate(0.0, 0.0, 6.0, 0.8)?])?
+    assert bridge.thin_parts(0.8)?.len() == 0 && bridge.thin_parts(0.7)?.len() == 0
+    let found = bridge.thin_parts(1.0)?
+    // a disc of 1 mm sinks into both ends. Its radius is half a slack below 0.5
+    let r = 0.4995
+    let lens = r * r * std.f64.asin(0.4 / r) - 0.4 * (r * r - 0.16).sqrt()
+    assert found.len() == 1 && near(found[0].area(), 4.0 * 0.8 - 2.0 * lens, 1e-6)
+    assert found[0].bounds().center().len() < 1e-9
+    // plain plates have eight thin corners, but no thin stroke
+    assert thin_plate(0.0, 0.0, 10.0, 6.0)?.thin_parts(2.0)?.len() == 0
+    // a whisker with a free end, a thin wall around a hole, and a dot
+    let whisker = thin_plate(0.0, 0.0, 10.0, 10.0)?.join(thin_plate(6.0, 0.0, 4.0, 0.5)?)?.thin_parts(0.8)?
+    assert whisker.len() == 1 && near(whisker[0].bounds().high().x, 8.0, 1e-9)
+    let wall = Loop.circle(10.0)?.drawing()?.cut(Loop.circle(3.0)?.moved(Affine2.shift(6.6, 0.0))?.drawing()?)?.thin_parts(0.8)?
+    assert wall.len() == 1 && wall[0].side_of(v2(9.8, 0.0)) == .Inside && wall[0].side_of(v2(-9.0, 0.0)) == .Outside
+    let dots = Drawing.join_all([thin_plate(0.0, 0.0, 3.0, 3.0)?, Loop.circle(0.3)?.moved(Affine2.shift(5.0, 0.0))?.drawing()?])?.thin_parts(1.0)?
+    assert dots.len() == 1 && near(dots[0].area(), 0.09 * pi, 1e-9)
+    // nothing is wide enough
+    assert near(thin_area(bridge.thin_parts(50.0)?), bridge.area(), 1e-9)
+    // of two wedges only the one that is sharper than 30 degrees has a thin tip
+    for (half, count) in [(1.0f64, 1u64), (4.0, 0)] {
+        assert Loop.polygon([v2(0.0, 0.0), v2(10.0, -half), v2(10.0, half)])?.drawing()?.thin_parts(0.5)?.len() == count
+    }
+    for bad in [0.0f64, -1.0, std.f64.NAN, 1e-3] { assert (try bridge.thin_parts(bad)).err() == .Some(DrawingError.BadSize) }
+}
+
+test "parts that meet in a point come on their own" {
+    // a bar across the middle of a rhombus leaves two triangles, and a rhombus on its corner four
+    let rhombus = Loop.polygon([v2(5.0, 0.0), v2(0.0, 5.0), v2(-5.0, 0.0), v2(0.0, -5.0)])?.drawing()?
+    let square = thin_plate(0.0, 0.0, 5.0, 5.0)?
+    assert rhombus.cut_parts(thin_plate(0.0, 0.0, 20.0, 1.0)?)?.len() == 2
+    let four = rhombus.cut_parts(square)?
+    assert (try rhombus.cut(square)).err() == .Some(DrawingError.Touching)
+    assert four.len() == 4
+    for p in four { assert near(p.area(), 25.0 / 4.0, 1e-9) && sound(p.extrude(1.0)?) }
+    // two discs that touch the sides of a plate leave its corners and the middle between them
+    let two = Drawing.join_all([Loop.circle(1.0)?.moved(Affine2.shift(-1.5, 0.0))?.drawing()?, Loop.circle(1.0)?.moved(Affine2.shift(1.5, 0.0))?.drawing()?])?
+    let holes = thin_plate(0.0, 0.0, 5.0, 2.0)?.cut_parts(two)?
+    assert holes.len() == 5 && near(thin_area(holes), 10.0 - 2.0 * std.f64.PI, 1e-9)
+    assert rhombus.cut_parts(rhombus)?.len() == 0 && near(thin_area(rhombus.cut_parts(square.moved(Affine2.shift(50.0, 0.0))?)?), 50.0, 1e-9)
+}
+
+test "an opened drawing can be cut from its own" {
+    // the upper half of an X whose corners are nearly straight, as fonts have them
+    let x = Loop.polygon([
+        v2(3.254883, 0.0), v2(4.979004, 2.513672), v2(5.241272, 2.912476), v2(5.458801, 3.260254), v2(5.631592, 3.557007),
+        v2(6.09082, 4.398926), v2(6.321472, 3.965881), v2(6.546021, 3.552979), v2(6.715637, 3.258484), v2(6.929138, 2.912048),
+        v2(7.186523, 2.513672), v2(8.854248, 0.0), v2(11.770752, 0.0), v2(7.524902, 6.21167), v2(4.721191, 6.13916), v2(0.410889, 0.0),
+    ])?.drawing()?
+    for w in [0.3f64, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0] {
+        let wide = x.offset(-w)?.offset(w)?
+        // opening never adds anything
+        assert near(thin_area(x.cut_parts(wide)?), x.area() - wide.area(), 1e-4)
+        // its strokes are 2.3 mm wide
+        assert x.thin_parts(2.0 * w)?.len() == 0
+    }
+}

@@ -43,7 +43,7 @@ test "a drawing can do with lines and arcs" {
         for l in arcs.loops() {
             for i in 0..l.curves().len() {
                 let c = l.curves()[i]
-                assert c.kind() == .Circle && e.distance_to_edge(c.at(0.5)) <= fit && e.distance_to_edge(c.at(0.3)) <= fit
+                assert c.kind() == .Circle && e.edge_gap(c.at(0.5)) <= fit && e.edge_gap(c.at(0.3)) <= fit
                 // no corner between two arcs
                 assert c.heading(1.0).minus(l.curves()[(i + 1) % l.curves().len()].heading(0.0)).len() < 1e-6
             }
@@ -67,10 +67,4 @@ test "a drawing can do with lines and arcs" {
     let tight = Loop.ellipse(5.0, 3.0)?.drawing()?.cut(Loop.polygon(corners)?.drawing()?)?
     assert (try tight.as_arcs(0.3)).err() == .Some(DrawingError.Touching)
     assert near(tight.as_arcs(0.00002)?.area(), tight.area(), 0.001)
-}
-
-fn Drawing.distance_to_edge(d: Drawing, p: V2) -> f64 {
-    let far = std.f64.INFINITY
-    for l in d.loops() { far = far.min(l.nearest(p).distance) }
-    far
 }

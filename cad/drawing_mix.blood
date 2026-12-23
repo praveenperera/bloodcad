@@ -24,8 +24,8 @@ fn Loop.strands(l: Loop, first: i64, second: i64, mut out: Vec<Strand>) {
 /// Outlines around everything that `mix` keeps
 ///
 /// Cuts all curves where they meet, finds out what lies on both sides of every piece, and joins the
-/// pieces between inside and outside. The inside of each loop is on its left
-fn mix_strands(strands: [Strand], mix: Mix) -> Vec<Loop> fails { DrawingError } {
+/// pieces between inside and outside. The inside of each loop is on its left. See `chain_links` for `split`
+fn mix_strands(strands: [Strand], mix: Mix, split: bool = false) -> Vec<Loop> fails { DrawingError } {
     let links = link_strands(cut_strands(strands))
     let boxes = [l.curve.bounds() for l in links]
     let kept: Vec<Link> = []
@@ -37,7 +37,7 @@ fn mix_strands(strands: [Strand], mix: Mix) -> Vec<Loop> fails { DrawingError } 
         if left == right { continue }
         kept.push(if left { l } else { Link { curve: l.curve.reversed(), from: l.to, to: l.from, ..l } })
     }
-    chain_links(kept)?
+    chain_links(kept, split)?
 }
 
 /// Cuts every strand where it meets another one
@@ -253,16 +253,19 @@ fn Bounds2.lies_ahead(b: Bounds2, o: V2, d: V2) -> bool {
     near <= far
 }
 
-/// Joins links to loops
-fn chain_links(links: [Link]) -> Vec<Loop> fails { DrawingError } {
+/// Joins links to loops. The material of each loop is on its left
+///
+/// Several ways on from one point mean that the result touches itself there. That fails, unless `split` asks
+/// for loops that stay with the material on their own side of the point
+fn chain_links(links: [Link], split: bool = false) -> Vec<Loop> fails { DrawingError } {
     if links.len() == 0 { fail .Nothing }
-    let next: Map<u64, u64> = Map.new()
+    let next: Map<u64, Vec<u64>> = Map.new()
     let arrivals: Set<u64> = Set.new()
     for i in 0..links.len() {
-        // two ways on from one point mean that the result touches itself there
-        if next.contains(links[i].from) { fail .Touching }
-        if !arrivals.insert(links[i].to) { fail .Touching }
-        next.insert(links[i].from, i)
+        let ways = next.lookup(links[i].from) ?? []
+        if !split && (ways.len() > 0 || !arrivals.insert(links[i].to)) { fail .Touching }
+        ways.push(i)
+        next.insert(links[i].from, ways)
     }
     let used = Vec.filled(links.len(), false)
     let loops: Vec<Loop> = []
@@ -273,15 +276,60 @@ fn chain_links(links: [Link]) -> Vec<Loop> fails { DrawingError } {
         loop {
             used[k] = true
             curves.push(links[k].curve)
-            let .Some(after) = next.lookup(links[k].to) else { fail .Unclear }
-            if after == i { break }
+            let ways = next.lookup(links[k].to) ?? []
+            let curves_on: Vec<Curve> = [links[w].curve for w in ways]
+            let .Some(after) = links[k].curve.leftmost(curves_on) else { fail .Unclear }
+            if ways[after] == i { break }
             // a way into the middle of another loop would never come back
-            if used[after] { fail .Unclear }
-            k = after
+            if used[ways[after]] { fail .Unclear }
+            k = ways[after]
         }
-        loops.push(Loop { curves: tidy_curves(curves) })
+        let l = Loop { curves }
+        if l.is_sliver() { continue }
+        loops.push(Loop { curves: tidy_curves(l.curves) })
     }
+    if loops.len() == 0 { fail .Nothing }
     loops
+}
+
+/// Which of the curves that start where this one ends turns farthest to the left
+///
+/// Curves can leave in the same direction and part later, so places a little way along them decide
+fn Curve.leftmost(c: Curve, ways: [Curve]) -> Option<u64> {
+    if ways.len() < 2 { return if ways.len() == 1 { .Some(0) } else { .None } }
+    let short = c.length()
+    for w in ways { short = short.min(w.length()) }
+    let back = c.at(1.0 - 0.3 * short / c.length()).minus(c.to_point())
+    let best: Option<u64> = .None
+    let least = std.f64.INFINITY
+    for i in 0..ways.len() {
+        let on = ways[i].at(0.3 * short / ways[i].length()).minus(ways[i].from_point())
+        // clockwise from the way back, across the material
+        let turn = -std.f64.atan2(back.cross(on), back.dot(on))
+        if turn < 0.0 { turn += std.f64.TAU }
+        if turn < least {
+            least = turn
+            best = .Some(i)
+        }
+    }
+    best
+}
+
+/// Whether both sides of the loop are the same line, up to what joining points moves them
+///
+/// Two curves that part slowly, like a corner that is nearly straight and the arc that rounds it, leave such
+/// a strip between them. Tidying could turn it inside out
+fn Loop.is_sliver(l: Loop) -> bool {
+    if l.area().abs() > MEET * l.length() { return false }
+    for i in 0..l.curves.len() {
+        for t in [0.25f64, 0.5, 0.75] {
+            let p = l.curves[i].at(t)
+            let near = false
+            for k in 0..l.curves.len() { if k != i && l.curves[k].nearest(p).distance <= 2.0 * MEET { near = true } }
+            if !near { return false }
+        }
+    }
+    true
 }
 
 /// A curve with the joints that are gone from it

@@ -1,0 +1,69 @@
+namespace cad
+
+/// How much a stroke may be thinner than asked for, in mm. One of exactly that width passes
+const THIN_SLACK: f64 = 1e-3
+
+/// Edges face each other when they run against each other up to this angle, in degrees
+///
+/// The tip of every corner is thin. Only corners sharper than this count
+const THIN_CORNER: f64 = 30.0
+
+/// What is left of a drawing without the other, with every separate part on its own
+///
+/// `Drawing.cut` fails with `Touching` where two parts meet in a point, as they make no solid together. Here
+/// each part is a drawing of its own. Empty when nothing is left
+pub fn Drawing.cut_parts(d: Drawing, other: Drawing) -> Vec<Drawing> fails { DrawingError } {
+    let strands: Vec<Strand> = []
+    for l in d.loops() { l.strands(1, 0, mut strands) }
+    for l in other.loops() { l.strands(0, 1, mut strands) }
+    if strands.len() > MOST_POINTS { fail .Shape(.TooFine) }
+    let loops = match (try mix_strands(strands, .Cut, true)) {
+        .Ok(loops) => loops
+        .Err(.Nothing) => { return [] }
+        .Err(e) => fail e
+    }
+    [p.drawing() for p in gather_profiles(loops)?]
+}
+
+/// The parts of a drawing that are thinner than `width`, such as strokes that a printer leaves out
+///
+/// No disc of that width fits into them. The rounding of corners does not count, unless the corner is sharper
+/// than 30 degrees. Strokes up to 0.001 mm thinner than `width` pass. Curves become arcs within 0.0001 mm.
+/// Empty when every stroke is wide enough
+pub fn Drawing.thin_parts(d: Drawing, width: f64) -> Vec<Drawing> fails { DrawingError } {
+    if !(width >= 10.0 * THIN_SLACK && width <= REACH) { fail .BadSize }
+    // the offset follows arcs exactly, so what is left lies between edges and not beside a fitted curve
+    let own = d.as_arcs(OFFSET_FIT)?
+    let far = (width - THIN_SLACK) / 2.0
+    let wide = match (try own.offset(-far)) {
+        .Ok(small) => small.offset(far)?
+        .Err(.Nothing) => { return [p.drawing() for p in own.profiles] }
+        .Err(e) => fail e
+    }
+    let out: Vec<Drawing> = []
+    for part in own.cut_parts(wide)? {
+        if part.has_facing_edges(own, wide) { out.push(part.clone()) }
+    }
+    out
+}
+
+/// Whether two edges that the part has from `whole`, and not from what was cut away, face each other
+fn Drawing.has_facing_edges(d: Drawing, whole: Drawing, cut: Drawing) -> bool {
+    let ways: Vec<V2> = []
+    for l in d.loops() {
+        for c in l.curves {
+            // beside a corner that is nearly straight, both are closer than points can be told apart
+            if whole.edge_gap(c.at(0.5)) < cut.edge_gap(c.at(0.5)) { for t in [0.0f64, 0.25, 0.5, 0.75, 1.0] { ways.push(c.heading(t)) } }
+        }
+    }
+    let least = -std.f64.cos(THIN_CORNER * std.f64.PI / 180.0)
+    for a in ways { for b in ways { if a.dot(b) < least { return true } } }
+    false
+}
+
+/// The distance from a point to the nearest edge
+fn Drawing.edge_gap(d: Drawing, p: V2) -> f64 {
+    let near = std.f64.INFINITY
+    for l in d.loops() { near = near.min(l.nearest(p).distance) }
+    near
+}
