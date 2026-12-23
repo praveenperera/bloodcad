@@ -35,14 +35,20 @@ const badge = [
   body("dot", "badge.dot.stl", block([8, -2, 3], [12, 2, 4]), { slot: 4, color: "#1E90FF" }),
   body("rest", "badge.rest.stl", block([-14, -2, 3], [-10, 2, 4])),
 ];
+// the last two triangles of a block are its left side, and the two at 2 its top
+const striped = { ...body("dice", "dice.stl", block([-5, -5, 0], [5, 5, 10]), white), faces: [
+  { material: red, first: 2, count: 2 }, { material: { slot: 4, color: "#1E90FF" }, first: 10, count: 2 },
+] };
 const parts = [
   { id: "badge", bodies: badge, print_transform: at(0, 30, 0), assembly_transform: still },
   { ...body("knob", "knob.stl", block([-6, -6, 0], [6, 6, 12]), red), print_transform: at(0, -30, 0), assembly_transform: at(0, 0, 4) },
   // a filament without a color
   { ...body("foot", "foot.stl", block([-8, -8, 0], [8, 8, 2]), { slot: 2 }), print_transform: still, assembly_transform: at(0, 0, -2) },
   { ...body("spare", "spare.stl", block([-4, -4, 0], [4, 4, 2])), print_transform: at(40, 0, 0), assembly_transform: at(60, 0, 0) },
+  // one body with sides in other filaments
+  { ...striped, print_transform: at(-40, 0, 0), assembly_transform: at(-60, 0, 0) },
 ];
 writeFileSync(join(folder, "parts.json"), JSON.stringify({
   format: "printable-parts", version: 1, unit: "mm", model: "badge", bed_mm: { width: 256, depth: 256 }, parts,
-  plates: [{ number: 1, name: "badge", parts: ["badge", "knob"] }, { number: 2, name: "feet", parts: ["foot", "spare"] }],
+  plates: [{ number: 1, name: "badge", parts: ["badge", "knob"] }, { number: 2, name: "feet", parts: ["foot", "spare", "dice"] }],
 }, null, 2));

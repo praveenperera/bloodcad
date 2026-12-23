@@ -31,16 +31,87 @@ priv fn cut(text: str) -> str { if text.len() <= 64 { text.clone() } else { "${t
 pub fn PartId.text(id: PartId) -> str { id.text.clone() }
 
 /// Material in one piece of a part, such as raised letters in another color
-pub struct Body { priv id: PartId, priv mesh: Mesh, priv material: Option<Material> }
+pub struct Body { priv id: PartId, priv mesh: Mesh, priv material: Option<Material>, priv faces: Vec<Faces> }
+
+/// Triangles next to each other in the list of a mesh that have another filament than the body
+struct Faces { material: Material, first: u64, count: u64 }
 
 /// `mesh` lies where it belongs in the part. Without a material, OrcaSlicer uses the filament of the part
-pub fn Body.new(move id: PartId, move mesh: Mesh, move material: Option<Material> = .None) -> Body { Body { id, mesh, material } }
+pub fn Body.new(move id: PartId, move mesh: Mesh, move material: Option<Material> = .None) -> Body { Body { id, mesh, material, faces: [] } }
+
+/// A body from a solid with colors, each of which needs a filament with the same color in `filaments`
+///
+/// The color of the whole solid gives the filament of the body, and faces with a color of their own have
+/// another one. Where the solid has no color, every face needs one, and the body has the filament of the
+/// largest area. The triangles of the mesh are sorted by their filament
+pub fn Body.painted(move id: PartId, shape: cad.Painted, filaments: [Material]) -> Body fails { Error } {
+    let name = "body \"${id.text}\""
+    let solid = shape.solid()
+    let (at, c) = (solid.points(), solid.corners())
+    let colors = shape.triangle_colors()
+    // the numbers of the triangles for each filament in the list
+    let sorted: Vec<Vec<u64>> = [[] for _ in filaments]
+    let areas: Vec<f64> = [0.0 for _ in filaments]
+    for t in 0..colors.len() {
+        let .Some(color) = colors[t] else { fail problem(.BadMaterial, name, "some of its faces have no color, and the solid has none either") }
+        let i = filament_of(color, filaments, name)?
+        sorted[i].push(t)
+        areas[i] += at[c[3 * t + 1]].minus(at[c[3 * t]]).cross(at[c[3 * t + 2]].minus(at[c[3 * t]])).len()
+    }
+    let main: u64 = 0
+    match shape.color() {
+        .Some(color) => { main = filament_of(color, filaments, name)? }
+        .None => { for i in 0..sorted.len() { if areas[i] > areas[main] { main = i } } }
+    }
+    let triangles: Vec<[u32; 3]> = []
+    for t in sorted[main] { triangles.push([c[3 * t].to_u32(), c[3 * t + 1].to_u32(), c[3 * t + 2].to_u32()]) }
+    let faces: Vec<Faces> = []
+    for i in 0..sorted.len() {
+        if i == main || sorted[i].is_empty() { continue }
+        faces.push(Faces { material: filaments[i].clone(), first: triangles.len(), count: sorted[i].len() })
+        for t in sorted[i] { triangles.push([c[3 * t].to_u32(), c[3 * t + 1].to_u32(), c[3 * t + 2].to_u32()]) }
+    }
+    let points: Vec<Point> = [Point { x: p.x, y: p.y, z: p.z } for p in at]
+    let read = traced(points, triangles) catch { Error { kind, reason, .. } => fail problem(kind, name, reason) }
+    Body.faced(id, read, .Some(filaments[main].clone()), faces)?
+}
+/// The place in the list of the filament with a color
+priv fn filament_of(color: cad.Color, filaments: [Material], name: str) -> u64 fails { Error } {
+    for i in 0..filaments.len() { if filaments[i].color == .Some(color) { return i } }
+    fail problem(.BadMaterial, name, "it has faces in ${color.to_hex()}, and no filament in the list has this color")
+}
+/// Checks the faces, whose numbers count all triangles that the mesh was made from
+fn Body.faced(move id: PartId, move read: Traced, move material: Option<Material>, faces: [Faces]) -> Body fails { Error } {
+    let name = "body \"${id.text}\""
+    let Traced { mesh, kept, of } = move read
+    let found: Vec<Faces> = []
+    let end: u64 = 0
+    let at: u64 = 0
+    for f in faces {
+        if f.count == 0 || f.first < end || f.first > of || f.count > of - f.first { fail problem(.BadMaterial, name, "its lists of faces are empty, out of order or longer than its mesh") }
+        end = f.first + f.count
+        while at < kept.len() && kept[at] < f.first { at += 1 }
+        let first = at
+        while at < kept.len() && kept[at] < end { at += 1 }
+        if at > first { found.push(Faces { material: f.material.clone(), first, count: at - first }) }
+    }
+    // the 3MF standard wants a color for the whole object once a triangle has one
+    let bare = !(material is .Some(m) && m.color.is_some()) || found.any { f => f.material.color.is_none() }
+    if !found.is_empty() && bare { fail problem(.BadMaterial, name, "a body with several filaments needs a color for each") }
+    Body { id, mesh, material, faces: found }
+}
 /// The id, which is unique in the part
 pub fn Body.id(b: Body) -> str { b.id.text.clone() }
 /// The mesh, at its place in the part
 pub fn Body.mesh(b: Body) -> view Mesh { b.mesh }
 /// The filament, if it has a slot
 pub fn Body.material(b: Body) -> Option<Material> { b.material.clone() }
+/// The filament of each triangle of the mesh: that of its face, or that of the body
+pub fn Body.triangle_materials(b: Body) -> Vec<Option<Material>> {
+    let out: Vec<Option<Material>> = Vec.filled(b.mesh.triangles.len(), b.material.clone())
+    for f in b.faces { for t in f.first..f.first + f.count { out[t] = .Some(f.material.clone()) } }
+    out
+}
 
 /// One or more bodies that print as one object, with a place on their plate and one in the finished object
 pub struct Part { priv id: PartId, priv bodies: Vec<Body>, priv on_plate: Pose, priv in_assembly: Pose }
@@ -54,7 +125,7 @@ const SLACK: f64 = 0.001
 /// and move sideways. `in_assembly` puts it in its place in the finished object. Keep the meaning of the
 /// mesh's origin when sizes change, since slicers use it to exchange a mesh in a saved project
 pub fn Part.new(move id: PartId, move mesh: Mesh, on_plate: Pose, in_assembly: Pose, move material: Option<Material> = .None) -> Part fails { Error } {
-    let bodies: Vec<Body> = [Body { id: id.clone(), mesh, material }]
+    let bodies: Vec<Body> = [Body.new(id.clone(), mesh, material)]
     Part.of_bodies(id, bodies, on_plate, in_assembly)?
 }
 

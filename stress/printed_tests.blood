@@ -58,8 +58,8 @@ test "the parts of a gear train reach the files of `print` with their names and 
     }
 }
 
-fn colored_body(id: str, s: cad.Solid, slot: u64, name: str, color: str) -> print.Body fails { print.Error } {
-    print.Body.new(print.PartId.new(id)?, printed_mesh(s)?, .Some(print.Material.new(slot, .Some(name.clone()), .Some(print.Color.new(color)?))?))
+fn colored_body(id: str, s: cad.Solid, slot: u64, name: str, color: str) -> print.Body fails { print.Error, cad.InspectError } {
+    print.Body.new(print.PartId.new(id)?, printed_mesh(s)?, .Some(print.Material.new(slot, .Some(name.clone()), .Some(cad.Color.hex(color)?))?))
 }
 
 test "letters in a second color reach a 3MF file and come back with their filament" {
@@ -89,12 +89,55 @@ test "letters in a second color reach a 3MF file and come back with their filame
                 let is_text = i % 2 == 1
                 assert p.slot == (if is_text { .Some(3) } else { .Some(1) })
                 assert p.material == (if is_text { .Some("Red & gloss") } else { .Some("White") })
-                assert p.color is .Some(c) && c == (if is_text { [192u8, 16, 32, 255] } else { [255u8, 255, 255, 255] })
+                assert p.color is .Some(c) && c == (if is_text { cad.Color { red: 192, green: 16, blue: 32 } } else { cad.Color { red: 255, green: 255, blue: 255 } })
                 let volume: f64 = 0.0
                 for s in p.mesh.to_solids()? { volume += s.volume() }
                 let want = if is_text { inlay.volume() } else if i == 0 { whole - inlay.volume() } else { whole }
                 assert (volume - want).abs() < 0.01
             }
+        }
+    }
+}
+
+/// The area that shows a color, in mm2
+fn area_in(p: cad.Painted, color: cad.Color) -> f64 {
+    let (s, colors) = (p.solid(), p.triangle_colors())
+    let (at, c) = (s.points(), s.corners())
+    let sum: f64 = 0.0
+    for t in 0..colors.len() {
+        if colors[t] == .Some(color) { sum += at[c[3 * t + 1]].minus(at[c[3 * t]]).cross(at[c[3 * t + 2]].minus(at[c[3 * t]])).len() / 2.0 }
+    }
+    sum
+}
+
+test "a part with colored faces keeps them from the model to a 3MF file and back" {
+    let (white, red, blue) = (cad.Color.hex("#FFFFFF")?, cad.Color.hex("#C01020")?, cad.Color.hex("#1E90FF")?)
+    provide { std.sys.Host } {
+        let font = cad.Font.parse(std.sys.Fs.read("fonts/inter/Inter-Bold-subset.ttf")?)?
+        let letters = font.draw("Blood", .{ size: 12.0, align: .Center })?.centered()?.extrude(2.0)?.moved(cad.Affine.shift(cad.v3(0.0, 0.0, 3.0)))?
+        let plate = cad.box(60.0, 20.0, 4.0)?.moved(cad.Affine.shift(cad.v3(-30.0, -10.0, 0.0)))?
+        let drill = cad.cylinder(3.0, 10.0)?.moved(cad.Affine.shift(cad.v3(25.0, 0.0, -1.0)))?
+        // red letters stand on a white plate, and the wall of a hole through it is blue
+        let sign = plate.painted().with_color(white).union(letters.painted().with_color(red))?.cut(drill.painted().with_color(blue))?
+        let wanted = [area_in(sign, white), area_in(sign, red), area_in(sign, blue)]
+        // the facets of the hole are inside a circle of 3 mm
+        assert (wanted[2] - 2.0 * std.f64.PI * 3.0 * 4.0).abs() < 0.2 && wanted[1] > 100.0
+        let filaments: Vec<print.Material> = [
+            print.Material.new(1, .Some("White"), .Some(white))?, print.Material.new(2, .Some("Red"), .Some(red))?, print.Material.new(5, .None, .Some(blue))?,
+        ]
+        let body = print.Body.painted(print.PartId.new("sign")?, sign, filaments)?
+        let part = print.Part.of_bodies(print.PartId.new("sign")?, [body], print.Pose.turned_z(33.0)?, print.STILL)?
+        let project = print.Project.new("signs", print.Bed.new(256.0, 256.0)?, [print.Plate.new("a", [part])?])?
+        let folder = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let _ = print.save(folder.path(), project.parts_files()?)?
+        // through a folder and all of its files
+        for f in print.read_project("${folder.path()}/parts.json")?.threemf_files()? {
+            let back = files.read_threemf(f.bytes())?
+            assert back.parts.len() == 1 && back.parts[0].slot == .Some(1) && back.parts[0].material == .Some("White")
+            let painted = back.parts[0].painted()?
+            assert painted.len() == 1 && (painted[0].solid().volume() - sign.solid().volume()).abs() < 0.01
+            for (i, color) in [(0u64, white), (1, red), (2, blue)] { assert (area_in(painted[0], color) - wanted[i]).abs() < 0.01 }
         }
     }
 }

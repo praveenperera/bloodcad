@@ -30,7 +30,8 @@ pub fn File.bytes(f: File) -> [u8] { f.bytes.view_of() }
 /// named by its id, and the middle of a plate is the middle of the bed. The same project gives the same bytes
 ///
 /// Filament slots go where OrcaSlicer reads them, for each body. Colors and names go into the list of
-/// materials that the 3MF standard gives, for other programs
+/// materials that the 3MF standard gives, for other programs. Faces with a filament of their own have it in
+/// both ways in `<id>.3mf`, and only in the standard one in the other files
 pub fn Project.threemf_files(p: Project) -> Vec<File> fails { Error } {
     let files: Vec<File> = [p.project_file()?]
     for i in 0..p.plates.len() {
@@ -38,7 +39,7 @@ pub fn Project.threemf_files(p: Project) -> Vec<File> fails { Error } {
         let items = std.bytes.Bytes.new()
         let names = open_names()
         let count = p.first_number()
-        let _ = p.push_plate(p.plates[i], p.middle(0, 0)?, mut count, mut model, mut items, mut names)?
+        let _ = p.push_plate(p.plates[i], p.middle(0, 0)?, false, mut count, mut model, mut items, mut names)?
         files.push(package("plate-${i + 1}.3mf", closed_model(move model, items), closed_names(move names))?)
     }
     files.push(p.assembly_file()?)
@@ -77,7 +78,7 @@ priv fn Project.project_file(p: Project) -> File fails { Error } {
     while columns * columns < p.plates.len() { columns += 1 }
     for i in 0..p.plates.len() {
         let plate = p.plates[i]
-        let objects = p.push_plate(plate, p.middle(i % columns, i / columns)?, mut count, mut model, mut items, mut names)?
+        let objects = p.push_plate(plate, p.middle(i % columns, i / columns)?, true, mut count, mut model, mut items, mut names)?
         plates.push_str(" <plate>\n  <metadata key=\"plater_id\" value=\"${i + 1}\"/>\n  <metadata key=\"plater_name\" value=\"${escaped(plate.name)}\"/>\n")
         for object in objects {
             plates.push_str("  <model_instance>\n   <metadata key=\"object_id\" value=\"$object\"/>\n   <metadata key=\"instance_id\" value=\"0\"/>\n  </model_instance>\n")
@@ -92,7 +93,7 @@ priv fn escaped(text: str) -> str {
 }
 
 /// Adds the parts of a plate as separate objects and gives their numbers
-priv fn Project.push_plate(p: Project, plate: Plate, middle: Pose, mut count: u64, mut model: std.bytes.Bytes, mut items: std.bytes.Bytes, mut names: std.bytes.Bytes) -> Vec<u64> fails { Error } {
+priv fn Project.push_plate(p: Project, plate: Plate, middle: Pose, for_orca: bool, mut count: u64, mut model: std.bytes.Bytes, mut items: std.bytes.Bytes, mut names: std.bytes.Bytes) -> Vec<u64> fails { Error } {
     let objects: Vec<u64> = []
     for part in plate.parts {
         let alone = part.bodies.len() == 1
@@ -100,7 +101,7 @@ priv fn Project.push_plate(p: Project, plate: Plate, middle: Pose, mut count: u6
         let around: Option<Box3> = if alone { .None } else { .Some(box_of(placed_corners(part, STILL))) }
         for body in part.bodies {
             count += 1
-            p.push_mesh(mut model, count, if alone { part.id.text } else { body.id.text }, body, around)
+            p.push_mesh(mut model, count, if alone { part.id.text } else { body.id.text }, body, around, for_orca)
         }
         if !alone {
             count += 1
@@ -133,7 +134,7 @@ priv fn Project.assembly_file(p: Project) -> File fails { Error } {
             for body in part.bodies {
                 count += 1
                 let name = if part.bodies.len() == 1 { "${part.id.text}" } else { "${part.id.text}-${body.id.text}" }
-                p.push_mesh(mut model, count, name, body, .None)
+                p.push_mesh(mut model, count, name, body, .None, false)
                 push_component(mut components, count, part.in_assembly)
                 push_body_name(mut part_names, count, name, slot_mark("   ", body))
             }
@@ -158,17 +159,34 @@ const PALETTE: u64 = 1
 /// The number before the one of the first object
 priv fn Project.first_number(p: Project) -> u64 { if p.colored() is .Some(_) { PALETTE } else { 0 } }
 /// The filaments with a color, which the 3MF standard asks for
-priv fn Project.colored(p: Project) -> Option<Vec<(Material, Color)>> {
-    let out: Vec<(Material, Color)> = []
+priv fn Project.colored(p: Project) -> Option<Vec<(Material, cad.Color)>> {
+    let out: Vec<(Material, cad.Color)> = []
     for m in p.filaments { if m.color is .Some(c) { out.push((m.clone(), c)) } }
     if out.len() == 0 { .None } else { .Some(out) }
 }
 /// Names the material of a body in the list, if it is there
 priv fn Project.material_mark(p: Project, b: Body) -> str {
-    if b.material is .Some(m) && p.colored() is .Some(all) {
-        for i in 0..all.len() { if all[i].0.slot == m.slot { return " pid=\"$PALETTE\" pindex=\"$i\"" } }
-    }
-    ""
+    if b.material is .Some(m) && p.palette_place(m) is .Some(i) { " pid=\"$PALETTE\" pindex=\"$i\"" } else { "" }
+}
+priv fn Project.palette_place(p: Project, m: Material) -> Option<u64> {
+    let all = p.colored() ?? []
+    for i in 0..all.len() { if all[i].0.slot == m.slot { return .Some(i) } }
+    .None
+}
+/// What marks a triangle whose filament is not that of its body
+///
+/// The standard has no place for slots, so OrcaSlicer looks for its brush strokes in an attribute of its own
+priv fn Project.face_mark(p: Project, m: Material, for_orca: bool) -> str {
+    let place = if p.palette_place(m) is .Some(i) { " pid=\"$PALETTE\" p1=\"$i\"" } else { "" }
+    if for_orca { "$place paint_color=\"${brush(m.slot)}\"" } else { place }
+}
+/// A triangle painted all over with one filament, as OrcaSlicer writes it: two bits for "not divided", and the
+/// slot in the other two or, from 3 on, in further digits ahead of them
+priv fn brush(slot: u64) -> str {
+    let digits = "0123456789ABCDEF"
+    if slot < 3 { return digits[4 * slot..4 * slot + 1].clone() }
+    let rest = slot - 3
+    if rest < 15 { "${digits[rest..rest + 1]}C" } else { "${digits[rest - 15..rest - 14]}FC" }
 }
 /// The line for the filament slot of a body, which OrcaSlicer calls its extruder
 priv fn slot_mark(indent: str, b: Body) -> str {
@@ -182,7 +200,7 @@ priv fn Project.open_model(p: Project, marks: str) -> std.bytes.Bytes {
     out.push_str(" <metadata name=\"Application\">BloodCAD</metadata>\n$marks <resources>\n")
     if p.colored() is .Some(all) {
         out.push_str("  <basematerials id=\"$PALETTE\">\n")
-        for (m, color) in all { out.push_str("   <base name=\"${escaped(m.name ?? "slot ${m.slot}")}\" displaycolor=\"${color.text()}\"/>\n") }
+        for (m, color) in all { out.push_str("   <base name=\"${escaped(m.name ?? "slot ${m.slot}")}\" displaycolor=\"${color.to_hex()}\"/>\n") }
         out.push_str("  </basematerials>\n")
     }
     out
@@ -203,7 +221,7 @@ priv fn close_group(mut out: std.bytes.Bytes) { out.push_str("   </components>\n
 /// OrcaSlicer keeps the middle of each body in place when it reloads a changed file. `around` is the box of
 /// all bodies of the part. Its corners go in as points without a triangle, so that the bodies have one
 /// middle and stay together
-priv fn Project.push_mesh(p: Project, mut out: std.bytes.Bytes, number: u64, id: str, body: Body, around: Option<Box3>) {
+priv fn Project.push_mesh(p: Project, mut out: std.bytes.Bytes, number: u64, id: str, body: Body, around: Option<Box3>, for_orca: bool) {
     // ids have no characters that XML would need to escape
     out.push_str("  <object id=\"$number\" type=\"model\" name=\"$id\"${p.material_mark(body)}>\n   <mesh>\n    <vertices>\n")
     let line = ""
@@ -221,14 +239,18 @@ priv fn Project.push_mesh(p: Project, mut out: std.bytes.Bytes, number: u64, id:
         out.push_str(line)
     }
     out.push_str("    </vertices>\n    <triangles>\n")
-    for t in body.mesh.triangles {
+    let marks: Vec<str> = [p.face_mark(f.material, for_orca) for f in body.faces]
+    let next: u64 = 0
+    for i in 0..body.mesh.triangles.len() {
+        let t = body.mesh.triangles[i]
+        if next < marks.len() && i == body.faces[next].first + body.faces[next].count { next += 1 }
         out.push_str("     <triangle v1=\"")
         out.push_u64(t[0].to_u64())
         out.push_str("\" v2=\"")
         out.push_u64(t[1].to_u64())
         out.push_str("\" v3=\"")
         out.push_u64(t[2].to_u64())
-        out.push_str("\"/>\n")
+        out.push_str(if next < marks.len() && i >= body.faces[next].first { "\"${marks[next]}/>\n" } else { "\"/>\n" })
     }
     out.push_str("    </triangles>\n   </mesh>\n  </object>\n")
 }

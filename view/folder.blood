@@ -9,11 +9,13 @@ namespace view
     mesh: Option<str>
     sha256: Option<str>
     material: Option<MaterialFile>
+    faces: Option<Vec<FacesFile>>
     bodies: Option<Vec<BodyFile>>
     print_transform: Vec<f64>
     assembly_transform: Vec<f64>
 }
-@derive(std.Json) struct BodyFile { id: str, mesh: str, sha256: str, material: Option<MaterialFile> }
+@derive(std.Json) struct BodyFile { id: str, mesh: str, sha256: str, material: Option<MaterialFile>, faces: Option<Vec<FacesFile>> }
+@derive(std.Json) struct FacesFile { material: MaterialFile, first: u64, count: u64 }
 @derive(std.Json) struct MaterialFile { color: Option<str> }
 @derive(std.Json) struct PlateFile { number: u64, name: str, parts: Vec<str> }
 
@@ -37,8 +39,17 @@ fails { std.sys.IoError, NamedMeshError, FolderError, std.Malformed, std.json.Ba
             let name = if p.bodies.is_some() { "${p.id}-${b.id}" } else { p.id.clone() }
             let bytes = std.sys.Fs.read(std.path.join(folder, b.mesh))?
             if hex(std.crypto.sha256(bytes)) != b.sha256 { fail FolderError.ChangedMesh { name } }
-            let color: Option<Color> = if b.material is .Some(m) && m.color is .Some(c) { .Some(color_of(c) ?? fail FolderError.NotParts) } else { .None }
-            bodies.push(Loaded { mesh: named(name, try Mesh.from_stl(bytes))?, name, color })
+            let color: Option<Color> = if b.material is .Some(m) { m.shown()? } else { .None }
+            let mesh = named(name, try Mesh.from_stl(bytes))?
+            let faces: Vec<FaceColor> = []
+            // the numbers count the triangles of the file, so the mesh must have kept them all
+            let count = mesh.triangle_count()
+            if b.faces.is_some() && 3 * count != named(name, try stl_points(bytes))?.len() { fail FolderError.BadFaces { name } }
+            for f in b.faces ?? [] {
+                if f.first > count || f.count > count - f.first { fail FolderError.BadFaces { name } }
+                if f.material.shown()? is .Some(c) { faces.push(FaceColor { first: f.first, count: f.count, color: c }) }
+            }
+            bodies.push(Loaded { mesh, name, color, faces })
         }
         items.push(Item { id: p.id.clone(), bodies, on_bed: p.print_transform.clone(), assembled: p.assembly_transform.clone() })
     }
@@ -47,10 +58,14 @@ fails { std.sys.IoError, NamedMeshError, FolderError, std.Malformed, std.json.Ba
 
 fn PartFile.body_files(p: PartFile) -> Vec<BodyFile> fails { FolderError } {
     match (p.mesh, p.sha256, p.bodies) {
-        (.Some(mesh), .Some(sha256), .None) => [BodyFile { id: p.id.clone(), mesh: mesh.clone(), sha256: sha256.clone(), material: p.material.clone() }]
+        (.Some(mesh), .Some(sha256), .None) => [BodyFile { id: p.id.clone(), mesh: mesh.clone(), sha256: sha256.clone(), material: p.material.clone(), faces: p.faces.clone() }]
         (.None, .None, .Some(list)) => if list.len() > 0 { list.clone() } else { fail FolderError.NotParts }
         _ => fail FolderError.NotParts
     }
+}
+
+fn MaterialFile.shown(m: MaterialFile) -> Option<Color> fails { FolderError } {
+    if m.color is .Some(c) { .Some(color_of(c) ?? fail FolderError.NotParts) } else { .None }
 }
 
 /// Reads a color such as `#1E90FF`
@@ -67,7 +82,7 @@ fn color_of(text: str) -> Option<Color> {
 }
 
 fn Item.placed(i: Item, by: [f64]) -> Vec<Loaded> fails { NamedMeshError } {
-    [Loaded { name: b.name.clone(), mesh: named(b.name, try b.mesh.placed(by))?, color: b.color } for b in i.bodies]
+    [Loaded { name: b.name.clone(), mesh: named(b.name, try b.mesh.placed(by))?, color: b.color, faces: b.faces.clone() } for b in i.bodies]
 }
 
 fn PartSet.assembled(s: PartSet) -> Vec<Loaded> fails { NamedMeshError } {

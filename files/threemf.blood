@@ -15,14 +15,21 @@ pub struct ThreeMfPart {
     pub name: str
     /// Which object of the build it belongs to, from 0. An object may have several meshes
     pub object: u64
-    /// The color of most triangles as red, green, blue and opacity from 0 to 255
-    pub color: Option<[u8; 4]>
+    /// The color of the largest area. How much light goes through is left out
+    pub color: Option<cad.Color>
     /// The name of its material, if its color comes from a list that has names
     pub material: Option<str>
     /// The number of its filament, from 1, if a slicer of the Orca and Bambu family can read one
     pub slot: Option<u64>
     pub mesh: cad.Mesh
+    // one for each triangle of the mesh
+    priv colors: Vec<Option<cad.Color>>
 }
+
+/// The bodies of a part with the colors of their faces, split as in `cad.Mesh.to_solids`
+///
+/// Strokes that someone painted in a slicer are not read
+pub fn ThreeMfPart.painted(p: ThreeMfPart) -> Vec<cad.Painted> fails { cad.ImportError } { p.mesh.to_painted(p.colors)? }
 
 /// Most placed objects and components
 const THREEMF_PLACED: u64 = 100_000
@@ -36,7 +43,9 @@ const THREEMF_KNOWN: [str; 3] = [
 ]
 
 /// A mesh or a list of other objects, in millimeters
-enum ThreeMfShape { Surface { points: Vec<cad.V3>, corners: Vec<u64>, colors: Map<(u64, u64), u64> }, Group(Vec<ThreeMfRef>) }
+enum ThreeMfShape { Surface { points: Vec<cad.V3>, corners: Vec<u64>, paints: ThreeMfPaints }, Group(Vec<ThreeMfRef>) }
+/// The places in color lists that triangles name, and which of them each triangle has. 0 is none
+struct ThreeMfPaints { places: Vec<(u64, u64)>, of: Vec<u32> }
 struct ThreeMfObject { name: str, solid: bool, shape: ThreeMfShape }
 /// An object by its file and number, with its place
 struct ThreeMfRef { file: str, id: u64, place: cad.Affine, line: u64 }
@@ -47,7 +56,7 @@ struct ThreeMfModel {
     items: Vec<ThreeMfRef>
     palettes: Map<u64, Vec<ThreeMfPaint>>
 }
-struct ThreeMfPaint { name: str, color: [u8; 4] }
+struct ThreeMfPaint { name: str, color: cad.Color }
 
 /// Reads a 3MF file: units, names, colors, filament slots and the place of every object
 ///
@@ -157,8 +166,8 @@ fn threemf_place(text: str, line: u64) -> cad.Affine fails { cad.ImportError } {
     m
 }
 
-/// A color such as `#1E90FF` or `#1E90FF80`
-fn threemf_color(text: str, line: u64) -> [u8; 4] fails { cad.ImportError } {
+/// A color such as `#1E90FF` or `#1E90FF80`, where the last two digits say how solid it looks
+fn threemf_color(text: str, line: u64) -> cad.Color fails { cad.ImportError } {
     let raw = std.bytes.of_str(text.trim())
     if raw.len() != 7 && raw.len() != 9 || raw[0] != '#' { fail .BadSyntax(line) }
     let out: [u8; 4] = [255; 4]
@@ -166,7 +175,7 @@ fn threemf_color(text: str, line: u64) -> [u8; 4] fails { cad.ImportError } {
         let n = try { std.num.parse_u64_radix(text.trim()[(1 + 2 * i)..(3 + 2 * i)], 16)? } catch { _ => fail .BadSyntax(line) }
         out[i] = n.to_u8()
     }
-    out
+    cad.Color { red: out[0], green: out[1], blue: out[2] }
 }
 
 /// Fails when the file requires an extension that the reader does not know
@@ -192,7 +201,8 @@ fn ThreeMfModel.read(data: [u8], path: str) -> ThreeMfModel fails { cad.ImportEr
     let base: Option<(u64, u64)> = .None
     let points: Vec<cad.V3> = []
     let corners: Vec<u64> = []
-    let colors: Map<(u64, u64), u64> = Map.new()
+    let paints = ThreeMfPaints { places: [], of: [] }
+    let known: Map<(u64, u64), u32> = Map.new()
     let refs: Vec<ThreeMfRef> = []
     let palette: u64 = 0
     let found = false
@@ -205,13 +215,14 @@ fn ThreeMfModel.read(data: [u8], path: str) -> ThreeMfModel fails { cad.ImportEr
                     if corners.len() > 0 && refs.len() > 0 { fail .BadSyntax(w.line) }
                     for c in corners { if c >= points.len() { fail .Missing(w.line) } }
                     let shape: ThreeMfShape = if refs.len() > 0 { .Group(refs.clone()) } else {
-                        .Surface { points: points.clone(), corners: corners.clone(), colors: colors.clone() }
+                        .Surface { points: points.clone(), corners: corners.clone(), paints: paints.clone() }
                     }
                     if m.objects.contains(id) { fail .BadSyntax(w.line) }
                     m.objects.insert(id, ThreeMfObject { name: name.clone(), solid, shape: move shape })
                     points.clear()
                     corners.clear()
-                    colors = Map.new()
+                    paints = ThreeMfPaints { places: [], of: [] }
+                    known = Map.new()
                     refs.clear()
                     id = 0
                 }
@@ -241,7 +252,16 @@ fn ThreeMfModel.read(data: [u8], path: str) -> ThreeMfModel fails { cad.ImportEr
                 }
                 .None => base
             }
-            if color is .Some(c) { colors.insert(c, (colors.lookup(c) ?? 0) + 1) }
+            let of: u32 = 0
+            if color is .Some(c) {
+                of = known.lookup(c) ?? 0
+                if of == 0 {
+                    paints.places.push(c)
+                    of = paints.places.len().to_u32()
+                    known.insert(c, of)
+                }
+            }
+            paints.of.push(of)
         } else if w.inside(["vertices", "vertex"]) {
             if points.len() == 3 * cad.IMPORT_TRIANGLES { fail .TooMany(3 * cad.IMPORT_TRIANGLES) }
             points.push(cad.v3(w.number(t, "x")?, w.number(t, "y")?, w.number(t, "z")?).times(scale))
@@ -270,7 +290,7 @@ fn ThreeMfModel.read(data: [u8], path: str) -> ThreeMfModel fails { cad.ImportEr
             m.palettes.insert(palette, [])
         } else if w.inside(["colorgroup", "color"]) || w.inside(["basematerials", "base"]) {
             let text = w.text(t, if w.open[depth - 1] == "base" { "displaycolor" } else { "color" })
-            let color: [u8; 4] = match text { .Some(text) => threemf_color(text, w.line)?, .None => [0, 0, 0, 255] }
+            let color = match text { .Some(text) => threemf_color(text, w.line)?, .None => cad.Color { red: 0, green: 0, blue: 0 } }
             let all = m.palettes.lookup(palette) ?? []
             all.push(ThreeMfPaint { name: (w.text(t, "name") ?? "").trim(), color })
             m.palettes.insert(palette, all)
@@ -281,7 +301,9 @@ fn ThreeMfModel.read(data: [u8], path: str) -> ThreeMfModel fails { cad.ImportEr
 }
 
 /// Names and filaments that slicers of the Orca and Bambu family keep in a file of their own
-struct ThreeMfNames { objects: Map<u64, ThreeMfLabel>, parts: Map<u64, ThreeMfRole> }
+///
+/// `parts` has the object and the mesh in it, since two objects may use one mesh in different filaments
+struct ThreeMfNames { objects: Map<u64, ThreeMfLabel>, parts: Map<(u64, u64), ThreeMfRole> }
 struct ThreeMfLabel { name: str, slot: Option<u64> }
 struct ThreeMfRole { label: ThreeMfLabel, solid: bool }
 
@@ -289,7 +311,7 @@ fn threemf_names(data: [u8]) -> ThreeMfNames fails { cad.ImportError } {
     let names = ThreeMfNames { objects: Map.new(), parts: Map.new() }
     let w = XmlWalk.new(data)
     let object: Option<u64> = .None
-    let part: Option<u64> = .None
+    let part: Option<(u64, u64)> = .None
     loop {
         let t = match w.next()? { .Open(t) => t, .Close => continue, .End => break }
         if w.inside(["config", "object"]) {
@@ -297,7 +319,7 @@ fn threemf_names(data: [u8]) -> ThreeMfNames fails { cad.ImportError } {
             if object is .Some(o) { names.objects.insert(o, ThreeMfLabel { name: "", slot: .None }) }
         }
         if w.inside(["object", "part"]) {
-            part = w.count(t, "id")?
+            part = match (object, w.count(t, "id")?) { (.Some(o), .Some(p)) => Option.Some((o, p)), _ => .None }
             let solid = (w.text(t, "subtype") ?? "normal_part") == "normal_part"
             if part is .Some(p) { names.parts.insert(p, ThreeMfRole { label: ThreeMfLabel { name: "", slot: .None }, solid }) }
         }
@@ -324,6 +346,16 @@ struct ThreeMfBuild {
     models: Map<str, ThreeMfModel>, names: ThreeMfNames, out: ThreeMf, placed: u64, triangles: u64
     /// The objects around the one being placed
     open: Vec<(str, u64)>
+}
+
+/// What the names say about a mesh in the objects that are open, where the nearest one counts
+fn ThreeMfBuild.role(b: ThreeMfBuild, id: u64) -> Option<ThreeMfRole> {
+    // a mesh that is an object by itself has its own number for both
+    if b.names.parts.lookup((id, id)) is .Some(role) { return .Some(role) }
+    for i in 0..b.open.len() {
+        if b.names.parts.lookup((b.open[b.open.len() - 1 - i].1, id)) is .Some(role) { return .Some(role) }
+    }
+    .None
 }
 
 /// The build items, or every mesh as it is when there are none
@@ -358,10 +390,10 @@ fn ThreeMfBuild.place(mut b: ThreeMfBuild, r: ThreeMfRef, around: cad.Affine, ob
             for c in all { b.place(c, at, object, label)? }
             b.open.truncate(b.open.len() - 1)
         }
-        .Surface { points, corners, colors } => {
+        .Surface { points, corners, paints } => {
             let solid = o.solid
             let slot = if whole.slot is .Some(_) { whole.slot } else { outer.slot }
-            if b.names.parts.get_view(r.id) is .Some(role) {
+            if b.role(r.id) is .Some(role) {
                 if name.is_empty() { name = role.label.name.clone() }
                 if role.label.slot is .Some(_) { slot = role.label.slot }
                 if !role.solid { solid = false }
@@ -375,16 +407,25 @@ fn ThreeMfBuild.place(mut b: ThreeMfBuild, r: ThreeMfRef, around: cad.Affine, ob
             if b.triangles > cad.IMPORT_TRIANGLES { fail .TooMany(cad.IMPORT_TRIANGLES) }
             let mirrored = at.mirrors()
             let places: Vec<[cad.V3; 3]> = []
+            // a place that no list has gives no color
+            let found: Vec<Option<ThreeMfPaint>> = [threemf_paint(model.palettes, at) for at in paints.places]
+            let colors: Vec<Option<cad.Color>> = []
+            let areas: Vec<f64> = Vec.filled(found.len() + 1, 0.0f64)
             for t in 0..(corners.len() / 3) {
                 // only triangles are limited over all placements, so a point without one must cost nothing
                 let (p, q, s) = (at.point(points[corners[3 * t]]), at.point(points[corners[3 * t + 1]]), at.point(points[corners[3 * t + 2]]))
+                // the mesh leaves such a triangle out, and the colors have to match it
+                if threemf_same(p, q) || threemf_same(q, s) || threemf_same(s, p) { continue }
                 places.push(if mirrored { [p, s, q] } else { [p, q, s] })
+                let of = paints.of[t].to_u64()
+                areas[of] += q.minus(p).cross(s.minus(p)).len()
+                colors.push(if of > 0 && found[of - 1] is .Some(x) { .Some(x.color) } else { .None })
             }
-            let paint = threemf_most(model.palettes, colors)
+            let paint = threemf_most(found, areas)
             let material: Option<str> = if paint is .Some(p) && !p.name.is_empty() { .Some(p.name.clone()) } else { .None }
-            let color: Option<[u8; 4]> = if paint is .Some(p) { .Some(p.color) } else { .None }
+            let color: Option<cad.Color> = if paint is .Some(p) { .Some(p.color) } else { .None }
             match (try cad.import_mesh(places)) {
-                .Ok(mesh) => { b.out.parts.push(ThreeMfPart { name, object, color, material, slot, mesh: move mesh }) }
+                .Ok(mesh) => { b.out.parts.push(ThreeMfPart { name, object, color, material, slot, mesh: move mesh, colors }) }
                 .Err(e) => {
                     if e != cad.ImportError.Empty { fail e }
                     b.out.skipped += 1
@@ -394,22 +435,33 @@ fn ThreeMfBuild.place(mut b: ThreeMfBuild, r: ThreeMfRef, around: cad.Affine, ob
     }
 }
 
-/// The color of most triangles, with a name of its own if it has one
-fn threemf_most(palettes: Map<u64, Vec<ThreeMfPaint>>, colors: Map<(u64, u64), u64>) -> Option<ThreeMfPaint> {
+fn threemf_same(a: cad.V3, b: cad.V3) -> bool { a.x == b.x && a.y == b.y && a.z == b.z }
+
+fn threemf_paint(palettes: Map<u64, Vec<ThreeMfPaint>>, at: (u64, u64)) -> Option<ThreeMfPaint> {
+    let .Some(all) = palettes.get_view(at.0) else { return .None }
+    if at.1 < all.len() { .Some(all[at.1].clone()) } else { .None }
+}
+
+/// The color of the largest area, with the name that most of it has. `areas` starts with the part without a color
+fn threemf_most(paints: [Option<ThreeMfPaint>], areas: [f64]) -> Option<ThreeMfPaint> {
+    // two entries may hold one color, and two of these may have one name
+    let colors: Map<(u8, u8, u8), f64> = Map.new()
+    let names: Map<(u8, u8, u8, str), f64> = Map.new()
+    for i in 0..paints.len() {
+        let .Some(ThreeMfPaint { name, color: c }) = paints[i].clone() else { continue }
+        let key = (c.red, c.green, c.blue)
+        colors.insert(key, (colors.lookup(key) ?? 0.0) + areas[i + 1])
+        let named = (c.red, c.green, c.blue, name)
+        names.insert(named.clone(), (names.lookup(named) ?? 0.0) + areas[i + 1])
+    }
     let best: Option<ThreeMfPaint> = .None
-    let most: u64 = 0
-    let sums: Map<u64, u64> = Map.new()
-    for key in colors.keys_view() {
-        let .Some(all) = palettes.get_view(key.0) else { continue }
-        if key.1 >= all.len() { continue }
-        let c = all[key.1].color
-        let code = c[0].to_u64() << 24 | c[1].to_u64() << 16 | c[2].to_u64() << 8 | c[3].to_u64()
-        // two entries may hold one color
-        let n = (sums.lookup(code) ?? 0) + (colors.lookup(key) ?? 0)
-        sums.insert(code, n)
-        if n > most {
+    let most = (0.0f64, 0.0f64)
+    for x in paints {
+        let .Some(ThreeMfPaint { name, color: c }) = x.clone() else { continue }
+        let n = (colors.lookup((c.red, c.green, c.blue)) ?? 0.0, names.lookup((c.red, c.green, c.blue, name)) ?? 0.0)
+        if n.0 > most.0 || n.0 == most.0 && n.1 > most.1 {
             most = n
-            best = .Some(all[key.1].clone())
+            best = x.clone()
         }
     }
     best

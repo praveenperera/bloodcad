@@ -52,14 +52,13 @@ test "units, names, turns and nested components put every part in place" {
     assert near(c.volume(), 6.0 * k * k * k, 1e-6) && near(c.bounds().low.y, -k, 1e-9)
 }
 
-test "the color of most triangles is the color of the part" {
+test "the color of the largest area is the color of the part" {
     let brick = mesh_xml(cad.box(1.0, 1.0, 1.0)?)
     let painted = brick.replace("v1=\"0\"", "pid=\"7\" p1=\"1\" v1=\"0\"")
     let resources = "<basematerials id=\"5\"><base name=\"x\" displaycolor=\"#102030\"/></basematerials><m:colorgroup id=\"7\"><m:color color=\"#FF0000\"/><m:color color=\"#00FF0080\"/></m:colorgroup><object id=\"1\" pid=\"5\" pindex=\"0\">$painted</object><object id=\"2\" pid=\"7\" pindex=\"1\">$brick</object><object id=\"3\">$brick</object>"
     let r = threemf(model_xml(resources, "<item objectid=\"1\"/><item objectid=\"2\"/><item objectid=\"3\"/>"))?
-    let none: [u8; 4] = [1, 1, 1, 1]
-    assert (r.parts[0].color ?? none) == [16, 32, 48, 255]
-    assert (r.parts[1].color ?? none) == [0, 255, 0, 128]
+    assert r.parts[0].color == .Some(cad.Color { red: 16, green: 32, blue: 48 })
+    assert r.parts[1].color == .Some(cad.Color { red: 0, green: 255, blue: 0 })
     assert r.parts[2].color is .None
     // only the first list has names
     assert r.parts[0].material == .Some("x") && r.parts[1].material is .None && r.parts[0].slot is .None
@@ -150,7 +149,7 @@ test "a triangle without a color of its own has the one of its object" {
     let brick = mesh_xml(cad.box(1.0, 1.0, 1.0)?).replace("<triangle ", "<triangle pid=\"7\" ")
     let colors = "<m:colorgroup id=\"7\"><m:color color=\"#FF0000\"/><m:color color=\"#00FF00\"/></m:colorgroup>"
     let r = threemf(model_xml("$colors<object id=\"1\" pid=\"7\" pindex=\"1\">$brick</object><object id=\"2\">$brick</object>", "<item objectid=\"1\"/><item objectid=\"2\"/>"))?
-    assert r.parts[0].color is .Some(c) && c[0] == 0 && c[1] == 255
+    assert r.parts[0].color == .Some(cad.Color { red: 0, green: 255, blue: 0 })
     assert r.parts[1].color is .None
 }
 
@@ -167,4 +166,26 @@ test "an object without triangles is skipped, and points without one cost nothin
     for _ in 0..2000 { items.push("<item objectid=\"1\"/>") }
     let crowd = threemf(model_xml("<object id=\"1\">$shifted</object>", items))?
     assert crowd.parts.len() == 2000 && crowd.parts[1999].mesh.triangle_count() == 12
+}
+
+test "one mesh in two objects has the filament that each of them gives it" {
+    let brick = mesh_xml(cad.box(1.0, 1.0, 1.0)?)
+    let group = "<components><component objectid=\"1\"/><component objectid=\"2\" transform=\"1 0 0 0 1 0 0 0 1 5 0 0\"/></components>"
+    let model = model_xml("<object id=\"1\">$brick</object><object id=\"2\">$brick</object><object id=\"3\">$group</object><object id=\"4\">$group</object>",
+        "<item objectid=\"3\"/><item objectid=\"4\"/>")
+    let part = "<part id=\"1\" subtype=\"normal_part\"><metadata key=\"extruder\" value="
+    assert slots(model, "<object id=\"3\">$part\"2\"/></part></object><object id=\"4\">$part\"3\"/></part></object>")? == [.Some(2), .None, .Some(3), .None]
+}
+
+test "the name of a material is that of the largest area, also when two have one color" {
+    // six sides of two triangles: five in white PLA, and the last one half in white PETG
+    let brick = mesh_xml(cad.box(1.0, 1.0, 1.0)?)
+    let last = brick.rfind("<triangle ") ?? 0
+    let painted = "${brick[0..last]}<triangle pid=\"5\" p1=\"1\" ${brick[(last + 10)..brick.len()]}"
+    let list = "<basematerials id=\"5\"><base name=\"PLA\" displaycolor=\"#FFFFFF\"/><base name=\"PETG\" displaycolor=\"#FFFFFF\"/></basematerials>"
+    let r = threemf(model_xml("$list<object id=\"1\" pid=\"5\" pindex=\"0\">$painted</object>", "<item objectid=\"1\"/>"))?
+    assert r.parts[0].material == .Some("PLA") && r.parts[0].color == .Some(cad.Color { red: 255, green: 255, blue: 255 })
+    // both look the same, so the solid has one color as a whole
+    let whole = r.parts[0].painted()?
+    assert whole.len() == 1 && whole[0].color() == r.parts[0].color
 }

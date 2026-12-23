@@ -16,7 +16,7 @@ for file in box plate-1 plate-2 assembly; do cmp "$work/box/$file.3mf" "$work/pa
 # parts with several bodies and filaments, written by a program of another language
 verify/node_modules/.bin/node verify/filaments.ts "$work/badge"
 ./build/pack "$work/badge/parts.json" "$work/badge-files"
-check "$work/badge/parts.json" "$work/badge-files" badge.plate=2400 badge.mark=100 badge.dot=16 badge.rest=16 knob=1728 foot=512 spare=128
+check "$work/badge/parts.json" "$work/badge-files" badge.plate=2400 badge.mark=100 badge.dot=16 badge.rest=16 knob=1728 foot=512 spare=128 dice=1000
 # the check must see a body in the wrong filament
 sed 's/"slot": 4/"slot": 2/' "$work/badge/parts.json" > "$work/badge/wrong.json"
 if (check "$work/badge/wrong.json" "$work/badge-files") > "$work/wrong"; then echo "FAIL missed a wrong filament"; exit 1; fi

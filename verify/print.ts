@@ -8,8 +8,9 @@ import { measure, placed, read3mf, readStl, type Mesh, type ThreeMf, type ThreeM
 const [partsPath, folder, ...known] = process.argv.slice(2);
 if (!partsPath || !folder) throw new Error("usage: node print.ts PARTS_JSON FOLDER [PART=VOLUME...]");
 type Material = { slot: number; name?: string; color?: string };
-type Body = { id: string; mesh: string; sha256: string; material?: Material };
-type Part = { id: string; mesh?: string; sha256?: string; material?: Material; bodies?: Body[]; print_transform: number[]; assembly_transform: number[] };
+type Faces = { material: Material; first: number; count: number };
+type Body = { id: string; mesh: string; sha256: string; material?: Material; faces?: Faces[] };
+type Part = { id: string; mesh?: string; sha256?: string; material?: Material; faces?: Faces[]; bodies?: Body[]; print_transform: number[]; assembly_transform: number[] };
 const source: { model?: string; bed_mm: { width: number; depth: number }; parts: Part[]; plates: { number: number; name: string; parts: string[] }[] } = JSON.parse(readFileSync(partsPath, "utf8"));
 const middle = [source.bed_mm.width / 2, source.bed_mm.depth / 2, 0];
 
@@ -21,14 +22,14 @@ const show = (box: number[]) => box.map((x) => +x.toFixed(3)).join(" ");
 type Known = Body & { key: string; stl: Mesh };
 /** Every body of a part, with the triangles of its STL file */
 const bodies = new Map(source.parts.map((part): [string, Known[]] => {
-  const list = part.bodies ?? [{ id: part.id, mesh: part.mesh!, sha256: part.sha256!, material: part.material }];
+  const list = part.bodies ?? [{ id: part.id, mesh: part.mesh!, sha256: part.sha256!, material: part.material, faces: part.faces }];
   return [part.id, list.map((body) => {
     const path = join(dirname(partsPath), body.mesh);
     check(createHash("sha256").update(readFileSync(path)).digest("hex") === body.sha256, `${body.mesh} has the stated hash`);
     return { ...body, key: list.length === 1 ? part.id : `${part.id}.${body.id}`, stl: readStl(path) };
   })];
 }));
-const materials = [...bodies.values()].flat().flatMap(({ material }) => (material ? [material] : []));
+const materials = [...bodies.values()].flat().flatMap(({ material, faces = [] }) => [...(material ? [material] : []), ...faces.map((f) => f.material)]);
 const highest = Math.max(1, ...materials.map(({ slot }) => slot));
 const part = (id: string) => source.parts.find((p) => p.id === id)!;
 const volume = new Map(known.map((entry) => { const [id, value] = entry.split("="); return [id, Number(value)]; }));
@@ -45,34 +46,41 @@ function checkFile(what: string, file: ThreeMf) {
   check(file.unit === "millimeter", `${what}: its unit is the millimeter`);
   check(file.metadata.get("Application") === "BloodCAD" && !/Bambu|Orca|Prusa|Slic3r/i.test(all.replaceAll(/<metadata name="orca_published\w*">/g, "")), `${what}: claims no other program`);
 }
-/** Compares one mesh of a file with the STL file and the color that it came from */
-function checkBody(what: string, { mesh, material }: ThreeMfObject, { key, stl, material: wanted }: Known) {
+// what OrcaSlicer 2.5.4 writes on a triangle that the brush filled, for slots 1 to 32
+const brushes = ["4", "8", ..."0123456789ABCDE".split("").map((x) => `${x}C`), ..."0123456789ABCDE".split("").map((x) => `${x}FC`)];
+/** Compares one mesh of a file with the STL file and the colors that it came from */
+function checkBody(what: string, { mesh, material, faces: marked }: ThreeMfObject, { key, stl, material: wanted, faces = [] }: Known, forOrca = false) {
   if (!mesh) return check(false, `${what}: ${key} has a mesh`);
   const [got, want] = [measure(mesh), measure(stl)];
   check(got.bad === 0 && mesh.triangles.length === stl.triangles.length, `${what}: ${key} has ${mesh.triangles.length} triangles, each edge joins two`);
   check(corners(mesh) === corners(stl) && near(got.volume, want.volume), `${what}: ${key} has every triangle of its STL file, ${got.volume.toFixed(4)} mm3 in ${show(got.box)}`);
   if (volume.has(key)) check(near(got.volume, volume.get(key)!), `${what}: ${key} has the exact volume ${volume.get(key)}`);
-  const color = wanted?.color;
-  check(color ? material?.color.toUpperCase() === color.toUpperCase() && unescaped(material.name) === (wanted.name ?? `slot ${wanted.slot}`) : !material, `${what}: ${key} has ${material ? `the material ${material.name} in ${material.color}` : "no color"}`);
+  const shows = (got: { name: string; color: string } | undefined, want?: Material) =>
+    want?.color ? got?.color.toUpperCase() === want.color.toUpperCase() && unescaped(got.name) === (want.name ?? `slot ${want.slot}`) : !got;
+  const inFaces = faces.flatMap(({ material, first, count }) => Array.from({ length: count }, (_, i) => [first + i, material] as const));
+  if (faces.length || marked.size) check(marked.size === inFaces.length && inFaces.every(([t, want]) => shows(marked.get(t)?.material, want) && marked.get(t)?.brush === (forOrca ? brushes[want.slot - 1] : undefined)), `${what}: ${key} has ${marked.size} triangles in ${faces.map((f) => f.material.color).join(", ")}${forOrca ? ", also for OrcaSlicer" : ""}`);
+  check(shows(material, wanted), `${what}: ${key} has ${material ? `the material ${material.name} in ${material.color}` : "no color"}`);
 }
-/** Requires the names and filaments in the list that OrcaSlicer reads, for the object and for its parts. 0 is no filament */
+/** Requires the names and filaments in the list that OrcaSlicer reads, for the object and for its parts, by the numbers of their meshes. 0 is no filament */
 function checkMarks(what: string, file: ThreeMf, id: string, wanted: [string, number][]) {
+  const object = file.objects.get(id)!;
+  const meshes = object.mesh ? [id] : object.components.map((c) => c.id);
   const text = file.parts.get("Metadata/model_settings.config") ?? "";
   const entry = text.split("<object ").find((o) => o.startsWith(`id="${id}">`)) ?? "";
-  const got = entry.split("<part ").map((part) => ["name", "extruder"].map((key) => [...part.matchAll(new RegExp(`key="${key}" value="([^"]*)"`, "g"))].map((m) => m[1]).join()));
+  const got = entry.split("<part ").map((part, i) => [i === 0 || part.startsWith(`id="${meshes[i - 1]}" `) ? "" : "another mesh as ", ...["name", "extruder"].map((key) => [...part.matchAll(new RegExp(`key="${key}" value="([^"]*)"`, "g"))].map((m) => m[1]).join())]).map(([other, name, slot]) => [other + name, slot]);
   check(JSON.stringify(got) === JSON.stringify(wanted.map(([name, slot]) => [name, slot ? `${slot}` : ""])), `${what}: OrcaSlicer reads ${got.map(([name, slot]) => (slot ? `${name} in filament ${slot}` : name)).join(", ")}`);
 }
 const slot = ({ material }: Known) => material?.slot ?? 0;
 
 /** Checks the parts of one plate, whose front left corner is at a place in the file */
-function checkPlate(what: string, file: ThreeMf, items: ThreeMf["items"], parts: string[], corner: number[]) {
+function checkPlate(what: string, file: ThreeMf, items: ThreeMf["items"], parts: string[], corner: number[], forOrca = false) {
   check(items.map((item) => file.objects.get(item.id)!.name).join() === parts.join(), `${what}: holds ${parts.join(", ")} in this order`);
   for (const item of items) {
     const object = file.objects.get(item.id)!, { name, components } = object, made = bodies.get(name)!;
     // an object is the mesh itself, or stands for its bodies, which must not move against each other
     const found = object.mesh ? [object] : components.map((c) => file.objects.get(c.id)!);
     check(made.length === 1 ? !!object.mesh : found.map((b) => b.name).join() === made.map((b) => b.id).join() && components.every((c) => same(c.transform, still, 0)), `${what}: ${name} is made of ${made.map((b) => b.id).join(", ")}`);
-    made.forEach((body, i) => found[i] && checkBody(what, found[i], body));
+    made.forEach((body, i) => found[i] && checkBody(what, found[i], body, forOrca));
     // OrcaSlicer puts the middle of all points of a body where it was before a reload
     if (made.length > 1) check(new Set(found.map((b) => extent(b.mesh!.points).join())).size === 1, `${what}: the bodies of ${name} have one middle, so a reload keeps them together`);
     const want = part(name).print_transform.map((x, i) => (i < 9 ? x : x + middle[i - 9] + corner[i - 9]));
@@ -104,7 +112,7 @@ check(project.items.length === source.parts.length && project.objects.size === c
 const columns = Math.ceil(Math.sqrt(source.plates.length));
 for (const [i, plate] of source.plates.entries()) {
   const corner = [(i % columns) * 1.2 * source.bed_mm.width, -Math.floor(i / columns) * 1.2 * source.bed_mm.depth, 0];
-  checkPlate(`${all}, plate ${plate.number}`, project, project.items.filter((item) => listed[i]?.objects.includes(item.id)), plate.parts, corner);
+  checkPlate(`${all}, plate ${plate.number}`, project, project.items.filter((item) => listed[i]?.objects.includes(item.id)), plate.parts, corner, true);
 }
 
 for (const plate of source.plates) {

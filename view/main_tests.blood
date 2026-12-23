@@ -123,6 +123,23 @@ test "bodies of one part are drawn apart, each in the color of its filament" {
         let blue = Part.with_color(Part.new("left", all[0].mesh.clone())?, rgb(30, 144, 255))
         let d = Sheet.with_views(Sheet.new("left", [blue]), [.Top]).draw()?
         assert d.color_at(0, at(5.0, 5.0, 10.0)) == shaded(rgb(30, 144, 255), brightness(at(0.0, 0.0, 1.0)))
+        // the last two triangles of the first cube, which are one of its sides, have a filament of their own
+        let place = "\"color\": \"#1e90FF\"}"
+        let red = "$place, \"faces\": [{\"material\": {\"slot\": 3, \"color\": \"#C01020\"}, \"first\": 10, \"count\": 2}]"
+        std.sys.Fs.write("parts.json", std.bytes.of_str("${list[0..from]}\"bodies\": ${bodies.replace(place, red)}, ${list[to..]}"))?
+        let striped = load(Request.parse([".", "-o", "a.png"])?)?.0
+        let Loaded { mesh, faces, .. } = striped[0].clone()
+        assert faces.len() == 1 && striped[1].faces.is_empty()
+        let side = mesh.normal(10)
+        let part = Part.with_color(Part.new("left", mesh)?, rgb(30, 144, 255)).with_face_color(faces[0].first, faces[0].count, faces[0].color)
+        let seen = Sheet.with_views(Sheet.new("left", [part]), [.Top, .Front, .Back, .Left, .Right]).draw()?
+        let middles = [at(5.0, 5.0, 10.0), at(5.0, 0.0, 5.0), at(5.0, 10.0, 5.0), at(0.0, 5.0, 5.0), at(10.0, 5.0, 5.0)]
+        let found = 0u64
+        for i in 0..5u64 { if seen.color_at(i, middles[i]).is_red() { found += 1 } }
+        assert found == 1 && side.len() > 0.0
+        std.sys.Fs.write("parts.json", std.bytes.of_str("${list[0..from]}\"bodies\": ${bodies.replace(place, red.replace("\"count\": 2", "\"count\": 3"))}, ${list[to..]}"))?
+        let outside = try { let _ = load(Request.parse([".", "-o", "a.png"])?)?; "" } catch { FolderError.BadFaces { name } => name, _ => ? }
+        assert outside == "one-left"
         std.sys.Fs.write("parts.json", std.bytes.of_str("${list[0..from]}\"bodies\": ${bodies.replace("#1e90FF", "blue")}, ${list[to..]}"))?
         let refused = try { let _ = load(Request.parse([".", "-o", "a.png"])?)?; false } catch { FolderError.NotParts => true, _ => ? }
         assert refused

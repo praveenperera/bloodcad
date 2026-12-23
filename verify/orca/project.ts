@@ -12,6 +12,8 @@ export type Part = {
   low: Point; high: Point;
   /** Number of painted triangles by kind of paint. A partly painted triangle counts whole */
   paint: Record<string, number>;
+  /** The brush strokes of each filament with the lowest and highest corner of the triangles that have them */
+  strokes: Map<string, { low: Point; high: Point }>;
 };
 export type Item = { name: string; plate: number; settings: Settings; filament: number; parts: Part[] };
 export type Project = { items: Item[]; plates: number };
@@ -34,8 +36,8 @@ export function filaments(config: string): Map<string, { object: number; parts: 
 }
 const identity = move(0, 0, 0);
 
-/** Corners, and the kind of every painted triangle */
-type Mesh = { points: Point[]; painted: string[] };
+/** Corners, the kind of every painted triangle, and the corners of those in each filament */
+type Mesh = { points: Point[]; painted: string[]; strokes: Map<string, Point[]> };
 
 function meshes(xml: string): Map<string, Mesh> {
   return new Map([...xml.matchAll(/<object ([^>]*)>([\s\S]*?)<\/object>/g)].map(([, head, body]) => {
@@ -43,7 +45,12 @@ function meshes(xml: string): Map<string, Mesh> {
     // points without a triangle have no place in the print
     const used = new Set([...body.matchAll(/<triangle ([^>]*)>/g)].flatMap(([, tag]) => { const a = attributes(tag); return [+a.v1, +a.v2, +a.v3]; }));
     const painted = [...body.matchAll(/<triangle [^>]*>/g)].flatMap(([tag]) => Object.keys(attributes(tag)).filter((key) => key.startsWith("paint_")));
-    return [attributes(head).id, { points: points.filter((_, i) => used.has(i)), painted }];
+    const strokes = new Map<string, Point[]>();
+    for (const [, tag] of body.matchAll(/<triangle ([^>]*)>/g)) {
+      const a = attributes(tag);
+      if (a.paint_color) strokes.set(a.paint_color, [...(strokes.get(a.paint_color) ?? []), ...[a.v1, a.v2, a.v3].map((v) => points[+v])]);
+    }
+    return [attributes(head).id, { points: points.filter((_, i) => used.has(i)), painted, strokes }];
   }));
 }
 
@@ -87,11 +94,11 @@ export function readProject(path: string): Project {
       const { id: partId, subtype } = attributes(head), all = metadata(inner);
       const component = components.get(id)!.find((c) => c.objectid === partId)!;
       const local = component.transform?.split(" ").map(Number) ?? identity;
-      const { points, painted } = mesh(component["p:path"].replace(/^\//, ""), partId);
-      const placed = points.map((p) => apply(transform, apply(local, p)).map((x, axis) => x - shift[axis]) as unknown as Point);
+      const { points, painted, strokes } = mesh(component["p:path"].replace(/^\//, ""), partId);
+      const place = (p: Point) => apply(transform, apply(local, p)).map((x, axis) => x - shift[axis]) as unknown as Point;
       const paint: Record<string, number> = {};
       for (const kind of painted) paint[kind] = (paint[kind] ?? 0) + 1;
-      return { name: all.name, kind: subtype, settings: settingsOnly(all), filament: Number(all.extruder ?? 0), ...bounds(placed), paint };
+      return { name: all.name, kind: subtype, settings: settingsOnly(all), filament: Number(all.extruder ?? 0), ...bounds(points.map(place)), paint, strokes: new Map([...strokes].map(([brush, list]) => [brush, bounds(list.map(place))])) };
     });
     return { name: own.name, plate, settings: settingsOnly(own), filament: Number(own.extruder ?? 0), parts };
   });

@@ -1,7 +1,7 @@
 namespace print
 
 /// Reads a binary STL file, which lists positions in millimeters
-priv fn read_stl(bytes: [u8]) -> Mesh fails { Error } {
+priv fn read_stl(bytes: [u8]) -> Traced fails { Error } {
     let input = std.bytes.Reader.new(bytes)
     let .Some(_) = input.skip(80) else { fail problem(.BadMesh, "mesh", "it is too short for an STL file") }
     let .Some(count) = input.u32_le() else { fail problem(.BadMesh, "mesh", "it is too short for an STL file") }
@@ -19,7 +19,7 @@ priv fn read_stl(bytes: [u8]) -> Mesh fails { Error } {
         }
         triangles.push([3 * t, 3 * t + 1, 3 * t + 2])
     }
-    Mesh.new(points, triangles)?
+    traced(points, triangles)?
 }
 priv fn number_at(bytes: [u8], at: u64) -> f64 { std.f32.from_bits(std.bytes.load_u32_le(bytes, at)).to_f64() }
 

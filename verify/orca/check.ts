@@ -4,7 +4,7 @@
 import { execFile } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import { apply, read3mf, readZip, type Mesh, type Point } from "../threemf.ts";
+import { apply, read3mf, readZip, type Mesh, type Point, type ThreeMfObject } from "../threemf.ts";
 import { bounds, filaments, readProject, type Project, type Settings } from "./project.ts";
 import { move, writePortable, zip, type Item } from "./write.ts";
 
@@ -51,7 +51,7 @@ const text = (p: Point) => p.map((x) => +x.toFixed(3)).join(" x ");
 const near = (a: Point, b: Point) => a.every((x, i) => Math.abs(x - b[i]) < 0.01);
 
 /** A part as it stands in a file: its name, its filament and the corners of the box around it */
-type Box = { name: string; low: Point; high: Point; filament?: number; bodies?: Box[] };
+type Box = { name: string; low: Point; high: Point; filament?: number; strokes?: Map<string, Pick<Box, "low" | "high">>; bodies?: Box[] };
 
 /** Reads the parts that a portable file puts on the bed */
 function readParts(path: string): Box[] {
@@ -64,11 +64,16 @@ function readParts(path: string): Box[] {
     if (!object?.name) throw new Error(`${basename(path)}: object ${id} needs a name`);
     const place = (mesh: Mesh, local = move(0, 0, 0)) => [...new Set(mesh.triangles.flat())].map((i) => apply(transform, apply(local, mesh.points[i])));
     const filament = chosen.get(id)?.object;
-    if (object.mesh) return { name: object.name, filament, ...bounds(place(object.mesh)) };
+    // the box around the triangles of each brush
+    const strokes = ({ mesh, faces }: ThreeMfObject, local?: Item["transform"]) => {
+      const brushes = [...new Set([...faces.values()].flatMap(({ brush }) => brush ?? []))];
+      return new Map(brushes.map((brush) => [brush, bounds(place({ ...mesh!, triangles: mesh!.triangles.filter((_, i) => faces.get(i)?.brush === brush) }, local))]));
+    };
+    if (object.mesh) return { name: object.name, filament, strokes: strokes(object), ...bounds(place(object.mesh)) };
     const bodies = object.components.map(({ id: inner, transform: local }, i): Box => {
       const body = objects.get(inner);
       if (!body?.mesh) throw new Error(`${basename(path)}: ${object.name} has a component without a mesh`);
-      return { name: body.name, filament: chosen.get(id)?.parts[i], ...bounds(place(body.mesh, local)) };
+      return { name: body.name, filament: chosen.get(id)?.parts[i], strokes: strokes(body, local), ...bounds(place(body.mesh, local)) };
     });
     return { name: object.name, filament, bodies, ...bounds(bodies.flatMap(({ low, high }) => [low, high])) };
   });
@@ -79,7 +84,7 @@ function partProblems(wanted: Box[], { items, plates }: Project): string[] {
   const problems: string[] = [], left = [...items];
   const spots = new Set(wanted.map(({ low }) => `${Math.floor(low[0] / pitch)},${Math.floor(low[1] / pitch)}`));
   if (plates !== spots.size) problems.push(`${plates} plates, expected ${spots.size}`);
-  for (const { name, low, high, filament, bodies } of wanted) {
+  for (const { name, low, high, filament, strokes, bodies } of wanted) {
     const at = left.findIndex((item) => item.name === name);
     if (at < 0) { problems.push(`${name} is missing`); continue; }
     const [item] = left.splice(at, 1);
@@ -88,7 +93,7 @@ function partProblems(wanted: Box[], { items, plates }: Project): string[] {
     // OrcaSlicer gives the first filament to an object that names none
     if (item.filament !== (filament || 1)) problems.push(`${name} has filament ${item.filament}, expected ${filament || 1}`);
     if (made.length !== (bodies?.length ?? 1)) { problems.push(`${name} has ${made.length} bodies, expected ${bodies?.length ?? 1}`); continue; }
-    (bodies ?? [{ name, low, high }]).forEach((body, i) => {
+    (bodies ?? [{ name, low, high, strokes }] as Box[]).forEach((body, i) => {
       const part = made[i], label = bodies ? `${name}, ${body.name}` : name;
       const size = body.high.map((x, axis) => x - body.low[axis]) as unknown as Point, got = part.high.map((x, axis) => x - part.low[axis]) as unknown as Point;
       const place = body.low.map((x, axis) => x - corner[axis]) as unknown as Point;
@@ -96,6 +101,12 @@ function partProblems(wanted: Box[], { items, plates }: Project): string[] {
       if (bodies && part.filament !== (body.filament ?? 0)) problems.push(`${label} has filament ${part.filament}, expected ${body.filament ?? 0}`);
       if (!near(got, size)) problems.push(`${label} is ${text(got)} mm, expected ${text(size)} mm`);
       else if (!near(part.low, place)) problems.push(`${label} starts at ${text(part.low)} on its plate, expected ${text(place)}`);
+      const brushes = body.strokes ?? new Map<string, Pick<Box, "low" | "high">>();
+      for (const brush of new Set([...brushes.keys(), ...part.strokes.keys()])) {
+        const [want, got] = [brushes.get(brush), part.strokes.get(brush)];
+        const spot = want && [want.low, want.high].map((p) => p.map((x, axis) => x - corner[axis]) as unknown as Point);
+        if (!spot || !got || !near(got.low, spot[0]) || !near(got.high, spot[1])) problems.push(`${label} has the paint ${brush} ${got ? `from ${text(got.low)} to ${text(got.high)}` : "nowhere"}, expected ${spot ? `from ${text(spot[0])} to ${text(spot[1])}` : "nowhere"}`);
+      }
     });
   }
   return [...problems, ...left.map(({ name }) => `${name} is not in the file`)];

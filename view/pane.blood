@@ -208,7 +208,7 @@ fn Pane.draw(pane: Pane, s: Scene) -> Drawn {
         for t in 0..p.mesh.triangle_count() {
             // marks keep their color, whatever way they face
             let (base, least) = match p.paint[t] {
-                .Plain => (s.color(i), 0.0f64)
+                .Plain => (p.own[t] ?? s.color(i), 0.0f64)
                 .Overhang => (HANGING, 0.75f64)
                 .Chosen => (CHOSEN, 0.75f64)
             }

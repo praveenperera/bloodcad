@@ -1,11 +1,11 @@
 import {
-  box, compound, cylinder, drawEllipse, drawingToSketchOnPlane, drawRoundedRectangle, exportSTL, extrude, face, getBounds, importDXF, importOBJ, importSTL, importSVG,
+  box, compound, cylinder, drawEllipse, drawingToSketchOnPlane, drawRoundedRectangle, exportSTL, exportThreeMF, extrude, face, getBounds, importDXF, importOBJ, importSTL, importSVG,
   importSVGPathD, importThreeMF, measureVolume, mesh, rotate, scale, sketchExtrude, translate, unwrap,
 } from "brepjs/quick";
 import { builds, meshOf, refuses, refusesAlone, single, type Cases } from "../harness.ts";
 import { count, text } from "../measure.ts";
 import { COLOR, DRAWING, FOREIGN_CHORD, foreignFiles, LABEL, PATH, plate, wall } from "../foreign.ts";
-import { apply, parse3mf } from "../threemf.ts";
+import { apply, parse3mf, parseZip, tags } from "../threemf.ts";
 import { exact, readStl, type Triangle, type Vec } from "../mesh.ts";
 
 const extruded = (drawing: any, height: number): any => sketchExtrude(drawingToSketchOnPlane(drawing, "XY") as any, height);
@@ -31,6 +31,26 @@ function read3mf(bytes: Buffer): Triangle[] {
     return own.map((t) => t.map((p) => apply(transform, p)) as Triangle);
   };
   return items.flatMap(place);
+}
+/** The area in each material of a 3MF file with one mesh, whoever wrote it */
+function paintedAreas(bytes: Buffer): Map<string, number> {
+  const areas = new Map<string, number>(), names: string[] = [], points: Vec[] = [];
+  let whole = "";
+  for (const { name, attributes: a, open } of tags(parseZip(bytes, "the file").get("3D/3dmodel.model")!.toString())) {
+    if (!open) continue;
+    // brepjs adds the opacity to a color
+    if (name === "base") names.push(`${a.name} ${a.displaycolor!.slice(0, 7).toUpperCase()}`);
+    if (name === "object") whole = names[Number(a.pindex)] ?? "none";
+    if (name === "vertex") points.push([Number(a.x), Number(a.y), Number(a.z)]);
+    if (name === "triangle") {
+      const [p, q, r] = [a.v1, a.v2, a.v3].map((v) => points[Number(v)]!) as Triangle;
+      const [u, v] = [q, r].map((to) => to.map((x, i) => x - p[i]!)) as [Vec, Vec];
+      const area = Math.hypot(u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]) / 2;
+      const key = a.p1 === undefined ? whole : names[Number(a.p1)]!;
+      areas.set(key, (areas.get(key) ?? 0) + area);
+    }
+  }
+  return areas;
 }
 /** Checks a file with a reader of its own and with the import of brepjs, which must make a solid of the same size */
 const bothWays = (read: (bytes: Buffer) => Triangle[], load: (file: Blob) => Promise<any>, shape: any) => async (bytes: Buffer) => {
@@ -75,6 +95,20 @@ export default {
   // the finished object stands in the middle of a bed of 100 by 100 mm. brepjs cannot open the file itself,
   // because it does not read compressed archives
   "threemf": builds(() => ({ files: { "assembly.3mf": meshOf(read3mf, translate(boss(), [38, 55, -2])) } })),
+  "threemf-colors": builds(async () => {
+    const made = mesh(box(4, 5, 6));
+    const inks = { black: { name: "Black & matte", displayColor: [0, 0, 0, 1] }, red: { name: "Red PLA", displayColor: [1, 0, 0, 1] }, blue: { name: "Blue PLA", displayColor: [0, 0, 1, 1] } } as const;
+    // the top is red and the side at x = 4 is blue
+    const on = (group: { start: number; count: number }, axis: number, at: number) =>
+      Array.from(made.triangles.slice(group.start, group.start + group.count)).every((v) => Math.abs(made.vertices[3 * v + axis]! - at) < 1e-9);
+    const materials = new Map(made.faceGroups.map((g) => [g.faceId, on(g, 2, 6) ? inks.red : on(g, 0, 4) ? inks.blue : inks.black]));
+    const want = paintedAreas(Buffer.from(exportThreeMF(made, { materials: materials as any })));
+    return { files: { "assembly.3mf": (bytes) => {
+      const got = paintedAreas(bytes);
+      if (want.size !== 3) return [`needs three materials from brepjs, which gave ${want.size}`];
+      return [...new Set([...want.keys(), ...got.keys()])].flatMap((key) => Math.abs((got.get(key) ?? 0) - (want.get(key) ?? 0)) < 1e-6 ? [] : [`has ${got.get(key)} mm2 in ${key} in place of ${want.get(key)}`]);
+    } } };
+  }),
   "mesh": builds(() => {
     const { normals, triangles } = mesh(box(2, 4, 6, { centered: true }));
     // every corner of a triangle of a box has the normal of its side
@@ -94,8 +128,8 @@ export default {
     () => importOBJ(file("bad-face.obj"))),
   "read-3mf": builds(() => ({
     parts: { "body-1": scale(plate(), 25.4) },
-    // brepjs writes a list of colors, which has no names in 3MF
-    values: { name: text(LABEL), color: text(COLOR.join(" ")), material: text("none") },
+    // brepjs writes a list of colors, which has no names in 3MF. The last number is opacity, which is not read
+    values: { name: text(LABEL), color: text(COLOR.slice(0, 3).join(" ")), material: text("none") },
   }), { chord: FOREIGN_CHORD * 25.4 }),
   "read-3mf-cut-short": refuses(/\.BadArchive$/, /3MF archive/, () => importThreeMF(file("cut-short.3mf"))),
   "svg-path": single(() => up(wire(unwrap(importSVGPathD(PATH))))),

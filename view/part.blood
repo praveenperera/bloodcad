@@ -16,7 +16,7 @@ namespace view
 /// A named mesh as it appears in a picture
 ///
 /// A part is either closed and faces outward, or it is known to be flawed and every picture says so
-pub struct Part { priv name: str, priv color: Option<Color>, priv mesh: Mesh, priv look: Look, priv flawed: bool, priv overhang: Option<Overhang>, priv shells: Shells, priv cavities: Vec<Cavity>, priv paint: Vec<Paint> }
+pub struct Part { priv name: str, priv color: Option<Color>, priv own: Vec<Option<Color>>, priv mesh: Mesh, priv look: Look, priv flawed: bool, priv overhang: Option<Overhang>, priv shells: Shells, priv cavities: Vec<Cavity>, priv paint: Vec<Paint> }
 
 /// A part from a closed surface that faces outward. Anything else is refused
 pub fn Part.new(name: str, move mesh: Mesh) -> Part fails { MeshError } {
@@ -34,7 +34,7 @@ pub fn Part.flawed(name: str, move mesh: Mesh) -> Part {
     let shells = mesh.shells()
     let flawed = mesh.open_edges() > 0 || mesh.volume() <= 0.0 || shells.inward().is_some()
     let cavities: Vec<Cavity> = if flawed { [] } else { shells.cavities() }
-    Part { name: name.clone(), color: .None, mesh, look: .Solid, flawed, overhang: .None, shells, cavities, paint }
+    Part { name: name.clone(), color: .None, own: Vec.filled(mesh.triangle_count(), .None), mesh, look: .Solid, flawed, overhang: .None, shells, cavities, paint }
 }
 
 pub fn Part.name(p: Part) -> str { p.name.clone() }
@@ -42,6 +42,13 @@ pub fn Part.extent(p: Part) -> Extent { p.mesh.extent() }
 
 /// The same part in a color of its own. Without one, the place in the picture decides
 pub fn Part.with_color(move p: Part, color: Color) -> Part { Part { color: .Some(color), ..p } }
+
+/// The same part with another color on `count` triangles from `first` on, in the order of the mesh
+pub fn Part.with_face_color(move p: Part, first: u64, count: u64, color: Color) -> Part {
+    let own = p.own.clone()
+    for t in 0..own.len() { if t >= first && t - first < count { own[t] = .Some(color) } }
+    Part { own, ..p }
+}
 
 /// The same part drawn see-through
 pub fn Part.see_through(move p: Part) -> Part { Part { look: .SeeThrough, ..p } }

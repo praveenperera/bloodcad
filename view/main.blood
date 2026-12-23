@@ -34,6 +34,7 @@ const USAGE: str = "usage: view PART.stl [PART.stl ...] -o OUT.png [options]
     NoSuchPlate { number: u64 }
     MissingPart { name: str }
     BadPlace { name: str }
+    BadFaces { name: str }
 }
 
 /// Where a cut goes, before the size of the parts is known
@@ -200,7 +201,9 @@ fn file_name(path: str) -> str {
 }
 
 /// A named mesh before it is known to be a sound part
-struct Loaded { name: str, mesh: Mesh, color: Option<Color> }
+struct Loaded { name: str, mesh: Mesh, color: Option<Color>, faces: Vec<FaceColor> }
+/// Triangles next to each other in a mesh that have a color of their own
+@derive(Copy) struct FaceColor { first: u64, count: u64, color: Color }
 
 fn load(r: Request) -> (Vec<Loaded>, str, Option<Bed>) needs { std.sys.Fs }
 fails { std.sys.IoError, NamedMeshError, FolderError, UsageError, std.Malformed, std.json.Bad } {
@@ -212,7 +215,7 @@ fails { std.sys.IoError, NamedMeshError, FolderError, UsageError, std.Malformed,
                 let name = if whole.len() > 4 { "${whole[0..(whole.len() - 4)]}" } else { "$whole" }
                 for l in list { if l.name == name { fail UsageError.SameName { name } } }
                 let bytes = std.sys.Fs.read(path)?
-                list.push(Loaded { mesh: named(name, try Mesh.from_stl(bytes))?, name, color: .None })
+                list.push(Loaded { mesh: named(name, try Mesh.from_stl(bytes))?, name, color: .None, faces: [] })
             }
             let title = std.text.join([file_name(p) for p in paths], ", ")
             (list, title, .None)
@@ -248,9 +251,10 @@ fails { std.sys.IoError, NamedMeshError, FolderError, UsageError, SheetError, st
     }
     let parts: Vec<Part> = []
     for l in move loaded {
-        let Loaded { name, mesh, color } = move l
+        let Loaded { name, mesh, color, faces } = move l
         let part = if r.flawed { Part.flawed(name, move mesh) } else { named(name, try Part.new(name, move mesh))? }
         if color is .Some(c) { part = Part.with_color(move part, c) }
+        for f in faces { part = Part.with_face_color(move part, f.first, f.count, f.color) }
         if r.overhangs is .Some(limit) { part = Part.with_overhangs(move part, limit) }
         let glass = match r.glass {
             .Nothing => false
@@ -335,6 +339,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } {
         UsageError.NoSuchPart { name } => complain("view: no part is named $name", 2)
         UsageError.SameName { name } => complain("view: two files are named $name", 2)
         FolderError.NotParts => complain("view: parts.json is not a version 1 list of printable parts in mm", 1)
+        FolderError.BadFaces { name } => complain("view: the faces that parts.json lists for $name are not in its mesh", 1)
         FolderError.ChangedMesh { name } => complain("view: the mesh of $name is not the one that parts.json describes", 1)
         FolderError.NoSuchPlate { number } => complain("view: there is no plate $number", 1)
         FolderError.MissingPart { name } => complain("view: a plate names $name, which is not a part", 1)

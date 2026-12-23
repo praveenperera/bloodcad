@@ -84,8 +84,8 @@ first filament in OrcaSlicer. A part may consist of several bodies, each with it
 slot, such as a sign with letters in another color:
 
 ```blood
-let white = print.Material.new(1, .Some("White PLA"), .Some(print.Color.new("#F0F0F0")?))?
-let red = print.Material.new(2, .Some("Red PLA"), .Some(print.Color.new("#C01020")?))?
+let white = print.Material.new(1, .Some("White PLA"), .Some(cad.Color.hex("#F0F0F0")?))?
+let red = print.Material.new(2, .Some("Red PLA"), .Some(cad.Color.hex("#C01020")?))?
 let bodies: Vec<print.Body> = [
     print.Body.new(print.PartId.new("plate")?, plate, .Some(white)),
     print.Body.new(print.PartId.new("letters")?, letters, .Some(red)),
@@ -102,6 +102,22 @@ let sign = print.Part.of_bodies(print.PartId.new("sign")?, bodies, print.STILL, 
   or `Project.new` refuses it with `BadMaterial`.
 - A body without a material prints with the filament of its object, which is the first
   one if nobody changes it.
+
+Faces of one body can have other filaments than the rest. Color a solid as
+[inspect.md](inspect.md) shows, and give `Body.painted` a filament for each of its colors:
+
+```blood
+let sign = solid.painted().with_color(cad.Color.hex("#F0F0F0")?).with_face_color(top, cad.Color.hex("#C01020")?)?
+let body = print.Body.painted(print.PartId.new("sign")?, sign, [white, red])?
+```
+
+- A color without a filament in the list is refused with `BadMaterial`. So is a face
+  without any color, unless the solid has one as a whole.
+- `box.3mf` has the colors of faces as if you had painted them in OrcaSlicer, and in the
+  way of the 3MF standard. `plate-1.3mf` and `assembly.3mf` have only the second one,
+  so that they stay plain 3MF, and OrcaSlicer shows no colors on their faces.
+- OrcaSlicer decides how deep a painted face goes. Make letters a body of their own if
+  their depth matters.
 
 OrcaSlicer reads the slots of parts and bodies from all of the files, and adds filaments
 until the highest slot exists. It keeps the filaments and colors that you have, and
@@ -157,8 +173,12 @@ build/pack my-parts/parts.json out/box
   exactly one.
 - `material` is optional: `{ "slot": 2, "name": "Red PLA", "color": "#C01020" }`,
   where `name` and `color` may be left out.
-- A part of several bodies has `bodies` in place of `mesh`, `sha256` and `material`.
-  Each body has an `id`, `mesh`, `sha256` and maybe a `material`:
+- `faces` is optional, for triangles with another filament than the rest of the mesh:
+  `[{ "material": { "slot": 3, "color": "#1E90FF" }, "first": 120, "count": 40 }]`. These
+  are 40 triangles from number 120 on, counted from 0 as the STL file lists them. The
+  entries go up and do not overlap. With `faces`, every material needs a `color`.
+- A part of several bodies has `bodies` in place of `mesh`, `sha256`, `material` and
+  `faces`. Each body has an `id`, `mesh`, `sha256`, and maybe a `material` and `faces`:
 
   ```json
   "bodies": [
@@ -169,8 +189,9 @@ build/pack my-parts/parts.json out/box
 - Other fields are skipped. Sizes and volumes are measured from the mesh.
 
 One project may have 36 plates, 1,000 parts and 5,000,000 triangles, with
-2,000,000 in one mesh, and a part may have 1,000 bodies. `Project.parts_files` writes such a folder from Blood, and
-`print.read_project` reads one.
+2,000,000 in one mesh, and a part may have 1,000 bodies. `parts.json` may have 4,000,000
+bytes. `Project.parts_files` writes such a folder from Blood, or fails if it would be
+larger. `print.read_project` reads one.
 
 ## Revisions
 

@@ -13,6 +13,7 @@ fn io(foreign: str) -> Report needs { std.sys.Fs } {
     r.case("stl-text", try stl_text())
     r.case("obj", try obj())
     r.case("threemf", try threemf())
+    r.case("threemf-colors", try threemf_colors())
     r.case("mesh", try mesh_of_a_box())
     r.case("read-stl", try read_stl(foreign, "two-bodies.stl"))
     r.case("read-stl-text", try read_stl(foreign, "two-bodies-text.stl"))
@@ -74,14 +75,9 @@ fn obj() -> Found fails { Refused } {
 fn printed<T>(move got: Result<T, print.Error>) -> T fails { Refused } {
     match move got { .Ok(made) => made, .Err(e) => fail Refused { reason: e.message() } }
 }
-fn threemf() -> Found fails { Refused } {
-    // a part prints from z = 0
-    let s = shifted(boss()?, 0.0, 0.0, -2.0)?
-    let points = [print.Point { x: p.x, y: p.y, z: p.z } for p in s.points()]
-    let c = s.corners()
-    let triangles = Vec.from_fn<[u32; 3]>(s.triangle_count()) { t => [c[3 * t].to_u32(), c[3 * t + 1].to_u32(), c[3 * t + 2].to_u32()] }
-    let mesh = printed(try print.Mesh.new(points, triangles))?
-    let part = printed(try print.Part.new(printed(try print.PartId.new("boss"))?, mesh, print.STILL, print.STILL))?
+/// The finished object of a project with one body
+fn assembly_of(move body: print.Body) -> Found fails { Refused } {
+    let part = printed(try print.Part.of_bodies(printed(try print.PartId.new("part"))?, [body], print.STILL, print.STILL))?
     let plate = printed(try print.Plate.new("all", [part]))?
     let project = printed(try print.Project.new("project", printed(try print.Bed.new(100.0, 100.0))?, [plate]))?
     let found = Found.new()
@@ -89,6 +85,32 @@ fn threemf() -> Found fails { Refused } {
         if f.path() == "assembly.3mf" { found = found.file("assembly.3mf", f.bytes().to_vec()) }
     }
     found
+}
+/// A box with a red top and a blue side at the high end of x
+fn threemf_colors() -> Found fails { Refused } {
+    let s = need(try cad.box(4.0, 5.0, 6.0))?
+    let filaments: Vec<print.Material> = []
+    let colors: Vec<cad.Color> = []
+    for (name, color) in [("Black & matte", "#000000"), ("Red PLA", "#FF0000"), ("Blue PLA", "#0000FF")] {
+        colors.push(need(try cad.Color.hex(color))?)
+        filaments.push(printed(try print.Material.new(filaments.len() + 1, .Some(name.clone()), .Some(colors[colors.len() - 1])))?)
+    }
+    let faces = need(try s.topology())?
+    let shape = s.painted().with_color(colors[0])
+    for (way, color) in [(cad.Z_AXIS, colors[1]), (cad.X_AXIS, colors[2])] {
+        let face = need(try faces.find_face(cad.face_finder().facing(way)))?
+        shape = need(try shape.with_face_color(face.chosen(), color))?
+    }
+    assembly_of(printed(try print.Body.painted(printed(try print.PartId.new("box"))?, shape, filaments))?)?
+}
+fn threemf() -> Found fails { Refused } {
+    // a part prints from z = 0
+    let s = shifted(boss()?, 0.0, 0.0, -2.0)?
+    let points = [print.Point { x: p.x, y: p.y, z: p.z } for p in s.points()]
+    let c = s.corners()
+    let triangles = Vec.from_fn<[u32; 3]>(s.triangle_count()) { t => [c[3 * t].to_u32(), c[3 * t + 1].to_u32(), c[3 * t + 2].to_u32()] }
+    let mesh = printed(try print.Mesh.new(points, triangles))?
+    assembly_of(print.Body.new(printed(try print.PartId.new("boss"))?, mesh))?
 }
 fn mesh_of_a_box() -> Found fails { Refused } {
     let s = block(2.0, 4.0, 6.0)?
@@ -127,7 +149,7 @@ fn read_threemf(foreign: str, name: str) -> Found needs { std.sys.Fs } fails { R
     let file = need(try files.read_threemf(opened(foreign, name)?))?
     if file.parts.len() != 1 { fail Refused { reason: "${file.parts.len()} parts" } }
     let part = file.parts[0]
-    let color = match part.color { .Some(c) => "${c[0]} ${c[1]} ${c[2]} ${c[3]}", .None => "none" }
+    let color = match part.color { .Some(c) => "${c.red} ${c.green} ${c.blue}", .None => "none" }
     let material = match part.material { .Some(m) => m.clone(), .None => "none" }
     bodies(part.mesh)?.value("name", .Text(part.name.clone())).value("color", .Text(color)).value("material", .Text(material))
 }
