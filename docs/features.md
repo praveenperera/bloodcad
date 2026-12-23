@@ -184,9 +184,13 @@ hook that is too narrow for its wire (`TightBend`).
   more of those
 - A Y has three arms that end in one place, where a ball joins them. For a soft Y
   the branches leave that place in the direction of the inlet and bend away
+- `rounded_branched_pipe` rounds the crotches outside with a radius, and the passage with one
+  that is larger by the wall. So the wall goes around them evenly, but it gets a little
+  thinner where a round reaches an open end. Use longer arms there. It takes a few
+  seconds and works on several threads, as a [blend](fields.md#smooth-joins) does
 
-Refused: an arm that starts in a narrower one (`TooLarge`), and one that does not
-reach the others (`Missed`).
+Refused: an arm that starts in a narrower one, and rounds that leave less than four
+fifths of the wall (`TooLarge`), and an arm that does not reach the others (`Missed`).
 
 ## Screws
 

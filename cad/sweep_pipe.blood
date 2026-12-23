@@ -56,6 +56,37 @@ pub fn branched_pipe(arms: [PipeArm], options: PipeOptions) -> Solid fails { Fea
     opened(join_checked(parts.outsides)?, join_checked(parts.insides)?)?
 }
 
+/// How much of the wall has to stay where a crotch is rounded
+const PIPE_WALL_LEFT: f64 = 0.8
+
+/// The same with rounded crotches, as if a ball of `radius` had been pressed along them from outside
+///
+/// The passage gets rounds that are wider by the wall, so the wall goes around the crotch as thick as it is
+/// elsewhere. A little of it is lost where the rounds of several arms meet, and more where a round
+/// reaches the open end of an arm. The rounds come from a grid, as in `blend`
+///
+/// Fails like `branched_pipe`, and with `TooLarge` if less than four fifths of the wall stay somewhere.
+/// Longer arms or a smaller radius help
+pub fn rounded_branched_pipe(arms: [PipeArm], radius: f64, options: PipeOptions) -> Solid
+needs { std.tasks.Tasks } fails { FeatureError, ImplicitError } {
+    if !(radius > SPECK && radius <= REACH) { fail FeatureError.BadSize }
+    let parts = pipe_parts(arms, options)?
+    let outside = blend_row(parts.outsides, parts.balls, radius)?
+    let made = opened(outside, blend_row(parts.insides, parts.balls, radius + options.wall)?)?
+    // it can only refuse an angle, and the usual one is right
+    let thinnest = made.thinnest_wall() catch { _ => fail FeatureError.BadAngle }
+    if thinnest is .Some(least) && least.size < PIPE_WALL_LEFT * options.wall { fail FeatureError.TooLarge }
+    made
+}
+
+/// Joins solids one after another, with blends. The balls take part in the first step, since their seams
+/// are no crotches
+fn blend_row(solids: [Solid], balls: u64, radius: f64) -> Solid needs { std.tasks.Tasks } fails { FeatureError, ImplicitError } {
+    let whole = join_checked(solids[0..=balls])?
+    for i in (balls + 1)..solids.len() { whole = blend(whole, solids[i], radius)? }
+    whole
+}
+
 /// Cuts the passage out of the outside, and proves that there is one of each
 fn opened(outside: Solid, inside: Solid) -> Solid fails { FeatureError } {
     // passages that do not meet would be pipes of their own
@@ -65,8 +96,8 @@ fn opened(outside: Solid, inside: Solid) -> Solid fails { FeatureError } {
     made
 }
 
-/// The full outsides and passages, balls first
-struct PipeParts { outsides: Vec<Solid>, insides: Vec<Solid> }
+/// The full outsides and passages, with as many balls first
+struct PipeParts { outsides: Vec<Solid>, insides: Vec<Solid>, balls: u64 }
 
 fn pipe_parts(arms: [PipeArm], options: PipeOptions) -> PipeParts fails { FeatureError } {
     let (wall, tolerance) = (options.wall, options.tolerance)
@@ -113,7 +144,7 @@ fn pipe_parts(arms: [PipeArm], options: PipeOptions) -> PipeParts fails { Featur
         outsides.push(sweep(core(try disc(a.bore / 2.0 + wall))?, a.path, .{ tolerance })?)
         insides.push(sweep(core(try disc(a.bore / 2.0))?, a.longer(ends[i], wall.min(1.0))?, .{ tolerance })?)
     }
-    PipeParts { outsides, insides }
+    PipeParts { outsides, insides, balls: balls.len() }
 }
 
 fn disc(radius: f64) -> Profile fails { ShapeError } { Profile.new(Loop.circle(radius)?)? }
