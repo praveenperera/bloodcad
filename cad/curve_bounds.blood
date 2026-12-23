@@ -1,7 +1,14 @@
 namespace cad
 
 /// A box along the sketch axes. It always holds at least one point
-@derive(Copy) pub struct Bounds2 { priv low: V2, priv high: V2 }
+///
+/// Every package may read the corners. Only `around` and `of` make a box, so none is empty or inside out
+@derive(Copy) pub struct Bounds2 {
+    /// The corner with the lowest coordinates
+    priv low: V2
+    /// The corner with the highest coordinates
+    priv high: V2
+}
 
 /// The box that holds nothing but one point
 pub fn Bounds2.around(p: V2) -> Bounds2 { Bounds2 { low: p, high: p } }
@@ -23,10 +30,6 @@ pub fn Bounds2.with(b: Bounds2, p: V2) -> Bounds2 {
 /// The box around both
 pub fn Bounds2.join(a: Bounds2, b: Bounds2) -> Bounds2 { a.with(b.low).with(b.high) }
 
-/// The corner with the lowest coordinates
-pub fn Bounds2.low(b: Bounds2) -> V2 { b.low }
-/// The corner with the highest coordinates
-pub fn Bounds2.high(b: Bounds2) -> V2 { b.high }
 /// The middle of the box
 pub fn Bounds2.center(b: Bounds2) -> V2 { b.low.plus(b.high).times(0.5) }
 /// Size along x

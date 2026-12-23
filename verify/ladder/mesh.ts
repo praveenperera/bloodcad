@@ -626,7 +626,7 @@ export function startsOf(t: Triangles): Start[] {
   const z = (i: number) => points[i][2], floor = points.reduce((low, p) => Math.min(low, p[2]), Infinity);
   const beside: number[][] = points.map(() => []);
   faces.forEach((face, f) => face.forEach((a) => beside[a].push(f)));
-  const found: Start[] = [], taken = new Set<number>();
+  const found: Start[] = [], started = new Set<number>();
   const acrossOf = (places: Vec[]) => Math.max(...Array.from({ length: 36 }, (_, k) => {
     const x = Math.cos((k * Math.PI) / 36), y = Math.sin((k * Math.PI) / 36);
     let least = Infinity, most = -Infinity;
@@ -663,7 +663,7 @@ export function startsOf(t: Triangles): Start[] {
       turning += cross(down, up)[2];
     }
     if (turning <= 0) return;
-    for (const i of own) taken.add(i);
+    for (const i of own) started.add(i);
     // a layer is 0.4 mm wide, and what starts narrower than that is no patch
     const across = acrossOf([...own].map((i) => points[i])), along = alongOf(own), what = across <= 0.4 ? "point" : flat > 0.4 * along ? "patch" : "edge";
     found.push({ what, height: from - floor, length: what === "edge" ? along : across, at: points[first] });
@@ -687,7 +687,7 @@ export function startsOf(t: Triangles): Start[] {
   for (const pool of pools) lowest(pool, Infinity);
 
   // what goes on from a start that is found already is held by it, as far as a layer may reach
-  const started = new Set(taken), outs = faces.map(([a, b, c]) => cross(sub(points[b], points[a]), sub(points[c], points[a])));
+  const outs = faces.map(([a, b, c]) => cross(sub(points[b], points[a]), sub(points[c], points[a])));
   // most parts have no other underside than the one on the bed
   if (!outs.some((out, f) => out[2] < -1e-3 * length(out) && faces[f].some((i) => z(i) > floor + DENT))) return found.sort((a, b) => a.height - b.height);
   const level = outs.map((out, f) => -out[2] > length(out) * LEVEL_FACE && faces[f].some((i) => z(i) > floor + DENT) && !faces[f].every((i) => started.has(i))), sides = new Map<string, number>();
@@ -716,7 +716,6 @@ export function startsOf(t: Triangles): Start[] {
     const across = acrossOf([...loose, ...[...corners].map((i) => points[i]).filter(closeTo(loose, 2 * REACH))]);
     // rounding leaves tiny faces that lean any way
     if (across <= 0.4) continue;
-    for (const i of corners) taken.add(i);
     const area = [...own].reduce((sum, f) => sum - outs[f][2] / 2, 0), what = area > 0.4 * along ? "patch" : "edge";
     found.push({ what, height: low[2] - floor, length: what === "edge" ? along : across, at: low });
   }
@@ -725,8 +724,11 @@ export function startsOf(t: Triangles): Start[] {
   const next = new Map<number, number[]>();
   for (const [key, f] of sides) {
     const [a, b] = key.split(" ").map(Number), other = sides.get(`${b} ${a}`), way = sub(points[b], points[a]);
-    if (a > b || other === undefined || (taken.has(a) && taken.has(b)) || z(a) < floor + DENT || Math.abs(way[2]) > LEVEL * Math.hypot(way[0], way[1])) continue;
-    if ([f, other].some((k) => level[k] || outs[k][2] >= 0) || rise(f, a, b) <= 0 || rise(other, b, a) <= 0) continue;
+    if (a > b || other === undefined || (started.has(a) && started.has(b)) || z(a) < floor + DENT || Math.abs(way[2]) > LEVEL * Math.hypot(way[0], way[1])) continue;
+    if (level[f] || level[other] || rise(f, a, b) <= 0 || rise(other, b, a) <= 0) continue;
+    // one side may stand upright or face up, like that of a leaning blade. Above the bottom of a groove there is only air
+    const apex = faces[other].find((i) => i !== a && i !== b)!;
+    if (Math.min(outs[f][2], outs[other][2]) >= 0 || dot(outs[f], sub(points[apex], points[a])) >= 0) continue;
     for (const [from, to] of [[a, b], [b, a]]) next.set(from, [...(next.get(from) ?? []), to]);
   }
   const walked = new Set<number>();

@@ -114,7 +114,7 @@ fn Surface.outward_beside(s: Surface, p: V3) -> Option<V3> {
             let from = p.minus(axis.through)
             (from.minus(squared(from, axis.direction.v).unit().times(ring_radius)), hollow)
         }
-        .Free => return .None
+        .Free | .Unknown { .. } => return .None
     }
     if out.len() < 1e-9 { .None } else { .Some(out.unit().times(if hollow { -1.0 } else { 1.0 })) }
 }

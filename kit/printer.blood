@@ -79,6 +79,10 @@ pub fn Printer.hole(p: Printer, diameter: f64) -> f64 { diameter + p.hole }
 /// The height and the width of the step that `relief` in `PartOptions` cuts around the first layer
 pub fn Printer.first_layer(p: Printer) -> (f64, f64) { (p.layer, p.relief) }
 
+/// The least room below something in which a layer may fit, in mm. A profile has only the height of the first layer, so
+/// the usual one counts too when it is thinner
+fn Printer.thin_layer(p: Printer) -> f64 { p.layer.min(DEFAULT_LAYER) }
+
 /// The space that it can print in
 pub fn Printer.bed(p: Printer) -> Bed { p.bed }
 /// Its width, depth and height

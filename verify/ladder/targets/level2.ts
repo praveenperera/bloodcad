@@ -48,7 +48,7 @@ export const level2: Target[] = [
       line("box walls along x", [-45, 0, 20], [45, 0, 20], [2, 76, 2], 0.05, "box"), line("box walls along y", [0, -35, 20], [0, 35, 20], [2, 56, 2], 0.05, "box"), line("box floor", [5, 5, -5], [5, 5, 45], [2], 0.05, "box", FLAT, 5),
       line("rim along x", [-45, 0, 37], [45, 0, 37], [1.6, 72.4, 1.6], 0.05, "lid"), line("rim along y", [0, -35, 37], [0, 35, 37], [1.6, 52.4, 1.6], 0.05, "lid"), line("lid plate", [5, 5, 30], [5, 5, 45], [2.4], 0.05, "lid", FLAT, 10),
       gap("rim to wall", ["box", "lid"], [0.12, 0.25], "The drawn gap is 0.2 mm. Flat pieces in the corners may cost up to 0.05 mm on each part, and more than 0.25 mm would rattle.", { lid: shift(0, 0, 1) }),
-      free("lid lifts off", [["box", "lid"]], 0.04, 10, (t) => ({ lid: shift(0, 0, 0.05 + 8 * t) }), "It starts 0.05 mm above the rim, because the closed lid touches the box. 0.04 mm leaves room for rounding in the file."),
+      free("lid lifts off", [["box", "lid"]], 0.04, 10, (t) => ({ lid: shift(0, 0, 0.05 + 8 * t) }), "It starts 0.05 mm above the rim, because the closed lid lies on the walls and has nowhere to drop. 0.04 mm leaves room for rounding in the file."),
       blocked("lid stays in place", ["box", "lid"], 5, {
         ...SIDEWAYS((x, y) => (t) => ({ lid: shift(0.5 * x * t, 0.5 * y * t, 0.05) }), "0.5 mm"), "0.2 mm down": (t) => ({ lid: shift(0, 0, -0.2 * t) }),
       }, "The gap is 0.2 mm, so 0.5 mm sideways always meets the wall. The closed lid rests on the box, so 0.2 mm down does too."),
@@ -129,7 +129,7 @@ export const level2: Target[] = [
   {
     id: "scalloped-knob", level: 2, title: "Knob with finger grooves",
     ask: "A turning knob for a shaft with one flat side. It has twelve shallow grooves around it for grip and a beveled top edge.",
-    sizes: ["36 mm across, 14 mm tall", "Twelve grooves over the full height, each part of a circle with a 4 mm radius centered 19.5 mm from the axis", "Top edge of the 36 mm round beveled 1.5 mm at 45°", "Shaft hole from below, 10 mm deep, 6.2 mm across, with a flat side 1.6 mm from the axis"],
+    sizes: ["36 mm across, 14 mm tall", "Twelve grooves over the full height, each part of a circle with a 4 mm radius centered 19.5 mm from the axis", "Top edge of the 36 mm round beveled 1.5 mm at 45°", "Shaft hole from below, 10 mm deep with a flat end, 6.2 mm across, with a flat side 1.6 mm from the axis"],
     placement: "Axis along z through x = y = 0, underside at z = 0. One groove is centered on the +x axis and the flat side of the hole faces +x.",
     does: "Turns a 6 mm shaft with a 4.5 mm flat without slipping.",
     files: ["part"],
@@ -153,7 +153,7 @@ export const level2: Target[] = [
   {
     id: "hose-adapter", level: 2, title: "Adapter between two hoses",
     ask: "A straight connector that joins a wide hose to a narrow one. Each end has three barbs that let the hose slide on and hold it there. A collar in the middle stops both hoses.",
-    sizes: ["56 mm long", "Wide end, z = 0 to 24: three barbs of 8 mm, each growing from 19 to 21 mm across toward the collar", "Collar, z = 24 to 32: from 21 to 29 mm across in the first 4 mm, then 29 mm for 4 mm", "Narrow end, z = 32 to 56: three barbs of 8 mm, each shrinking from 15 to 13 mm across away from the collar", "Bore 15 mm across up to z = 28, narrowing evenly to 9 mm at z = 33, then 9 mm to the end"],
+    sizes: ["56 mm long", "Wide end, z = 0 to 24: three barbs of 8 mm, each growing evenly from 19 to 21 mm across toward the collar", "Collar, z = 24 to 32: growing evenly from 21 to 29 mm across in the first 4 mm, then 29 mm for 4 mm", "Narrow end, z = 32 to 56: three barbs of 8 mm, each shrinking evenly from 15 to 13 mm across away from the collar", "Bore 15 mm across up to z = 28, narrowing evenly to 9 mm at z = 33, then 9 mm to the end"],
     placement: "Axis along z through x = y = 0, wide end at z = 0.",
     does: "Water flows through without a leak. No wall is thinner than 2 mm.",
     files: ["part"],

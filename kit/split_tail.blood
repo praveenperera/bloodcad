@@ -123,7 +123,7 @@ fn Shaft.thin_place(s: Shaft, x: f64, start: f64, stop: f64, wall: f64, under: [
     for k in split_evenly(2.0 * s.neck, wall / 2.0) { above.push((cad.v2(x + s.neck * (2.0 * k - 1.0), away), cad.v2(0.0, 1.0))) }
 
     for (starts, walls) in [(below, under), (above, over)] {
-        let near = [w.clone() for w in walls if w.box.high().x > x - s.low - wall && w.box.low().x < x + s.low + wall]
+        let near = [w.clone() for w in walls if w.box.high.x > x - s.low - wall && w.box.low.x < x + s.low + wall]
         let is_slot = starts[0].0.y < 0.0
         let top = stretches_along(near, cad.v2(x, -away))
         for (on, way) in starts {
@@ -170,7 +170,7 @@ fn split_evenly(length: f64, step: f64) -> Vec<f64> {
 fn stretches_along(walls: [Wall], at: cad.V2) -> Vec<(f64, f64)> {
     let cuts: Vec<f64> = []
     for w in walls {
-        if w.box.low().x > at.x || w.box.high().x < at.x { continue }
+        if w.box.low.x > at.x || w.box.high.x < at.x { continue }
         // the triangle as seen along the line. Both triangles of an edge judge it the same way, so none is
         // counted twice or missed
         let met = false

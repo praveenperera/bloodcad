@@ -130,7 +130,7 @@ fn Solid.surfaces_on(s: Solid, levels: [Level]) -> Vec<Surface> {
         out.push(if first[f] is .Some(t) {
             let l = levels[t]
             if old is .Flat { .. } && flat[f] { Surface.Flat { through: l.normal.times(l.height), outward: Direction { v: l.normal } } }
-                else if even[f] { old.grown(l.height - level_of(s, t, 0.0).height) } else { Surface.Free }
+                else if even[f] || old is .Unknown { .. } { old.grown(l.height - level_of(s, t, 0.0).height) } else { Surface.Free }
         } else { old })
     }
     out

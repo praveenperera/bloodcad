@@ -27,15 +27,16 @@ test "a lid is told to touch, overlap or keep its distance" {
     }
 }
 
-test "a table is told to print upside down" {
-    let part = cad.box(60.0, 40.0, 4.0, .Corner(cad.v3(0.0, 0.0, 26.0)))?
-    for (x, y) in [(0.0f64, 0.0f64), (54.0, 0.0), (0.0, 34.0), (54.0, 34.0)] {
-        part = cad.union(part, cad.box(6.0, 6.0, 26.0, .Corner(cad.v3(x, y, 0.0)))?)?
+test "a table prints on its top, and says why" {
+    let part = cad.box(40.0, 40.0, 4.0, .Corner(cad.v3(-20.0, -20.0, 20.0)))?
+    for (x, y) in [(-20.0f64, -20.0f64), (14.0, -20.0), (-20.0, 14.0), (14.0, 14.0)] {
+        part = cad.union(part, cad.box(6.0, 6.0, 20.0, .Corner(cad.v3(x, y, 0.0)))?)?
     }
     let ways = part.print_directions(.{ loads: [cad.Z_AXIS] })?
     let best = ways.best()
     let ready = part.moved(best.lay)?
     let reason = ways.why()
+    assert best.up.vector().z < -0.999 && ready.overhang(45.0)? == 0.0
+    assert (ready.bed_contact() - 1600.0).abs() < 1e-6 && ready.bounds().low.z.abs() < 1e-9
     std.test.assert_eq("why", reason, "Turn the part so that (0, 0, -1) points up. Of 6 directions, 1 needs no support.")
-    assert ready.overhang(50.0)? == 0.0 && (ready.bed_contact() - 2400.0).abs() < 1e-6
 }

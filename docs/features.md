@@ -65,12 +65,77 @@ an opening can fail with `Tangled`. Another thickness or radius helps.
 ## Sweeps
 
 - `extrude_shaped` twists, tapers and scales, up and down from the sketch.
-  [Sheets](drawings.md) go up along any way and turn around any axis in their plane
+  [Sheets](drawings.md) go up along any way and turn around any axis in their plane.
+  The twist goes over the whole height, `back` included, and starts at the lower end. So
+  this blade has turned by 11.25 degrees at z = 0:
+
+```blood
+/// A blade that turns by 45 degrees between z = -5 and z = 15
+fn blade() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
+    let bar = cad.Profile.new(cad.Loop.rectangle(20.0, 2.0)?)?
+    cad.extrude_shaped(bar, 15.0, .{ back: 5.0, twist: 45.0 })?
+}
+```
+
+- `loft` joins outlines with the same edges at different heights. That is the short way to a block with slanted sides:
+
+```blood
+/// A cover of 60 x 40 mm at its foot and 50 x 30 mm at its top, 12 mm high
+fn slanted_block() -> cad.Solid fails { cad.ShapeError } {
+    let foot = cad.Profile.new(cad.Loop.rectangle(60.0, 40.0)?)?
+    let top = cad.Profile.new(cad.Loop.rectangle(50.0, 30.0)?)?
+    cad.loft([cad.Section.at_height(foot, 0.0), cad.Section.at_height(top, 12.0)])?
+}
+```
+
+Edge joins edge, so a wall stays even from a circle to a rounded rectangle too, if both are drawn with the same edges:
+
+```blood
+/// A duct 60 mm high from a round end, 50 mm wide, to one of 80 x 40 mm. Its wall is 2 mm at every height
+fn duct() -> cad.Solid fails { cad.ShapeError } {
+    let sections: Vec<cad.Section> = []
+    // a radius just under half the width makes a circle that still has the eight edges of the other end
+    for (width, depth, radius, z) in [(50.0f64, 50.0f64, 24.99f64, 0.0f64), (80.0, 40.0, 4.0, 60.0)] {
+        let outside = cad.Loop.rounded_rectangle(width, depth, radius)?
+        let inside = cad.Loop.rounded_rectangle(width - 4.0, depth - 4.0, radius - 2.0)?
+        sections.push(cad.Section.at_height(cad.Profile.with_holes(outside, [inside])?, z))
+    }
+    cad.loft(sections)?
+}
+```
+
+The 2 mm are measured level. Square to a slanted wall it is thinner, here 1.9 mm.
+
 - `loft_shaped` joins outlines with different edges, straight or smooth, and can
   start or end in a point. It takes no rails, and no faces to leave in a given
-  direction
+  direction. It joins unlike outlines by their share of the way around, so a wall between
+  them can be uneven, such as 1.96 to 2.22 mm in place of 2 mm, or be refused with `Tangled`.
+  Use `loft` where the wall counts
 - `sweep` follows a `Wire` of lines, arcs, curves or a helix. `sweep_between`
-  changes the outline on the way. Sharp bends are mitered, never rounded
+  changes the outline on the way. Sharp bends are mitered, never rounded. The origin of
+  the outline lies on the path. `Wire.joined` takes the pieces in order, each starting where
+  the last one ends, and `up` says which way sketch y points:
+
+```blood
+/// A pull handle 102 mm long and 35 mm high, of one flat bar with round corners. The bar is 14 mm wide and 6 mm thick
+fn handle() -> cad.Solid fails { cad.ShapeError, cad.DrawingError, cad.FeatureError } {
+    // the way of the middle of the bar: up, around, along x, around and down
+    let (left, top) = (cad.v3(-48.0, 0.0, 20.0), cad.v3(-36.0, 0.0, 32.0))
+    let (right, end) = (cad.v3(36.0, 0.0, 32.0), cad.v3(48.0, 0.0, 20.0))
+    let way = cad.Wire.joined([
+        cad.Wire.line(cad.v3(-48.0, 0.0, 0.0), left)?,
+        // leaves the leg upward, and arrives level
+        cad.Wire.tangent_arc(left, cad.Z_AXIS, top)?,
+        cad.Wire.line(top, right)?,
+        cad.Wire.tangent_arc(right, cad.X_AXIS, end)?,
+        cad.Wire.line(end, cad.v3(48.0, 0.0, 0.0))?,
+    ])?
+    // sketch y points along `up`, so the 14 mm lie across the handle
+    let bar = cad.Profile.new(cad.Loop.rounded_rectangle(6.0, 14.0, 2.0)?)?
+    cad.sweep(bar, way, .{ up: cad.Y_AXIS })?
+}
+```
+
 - Walls that twist, grow or bend, also all at once, are cut into facets within the
   tolerance
 - `threaded_rod` and `thread_cutter` make a screw and the tool that cuts its nut.
@@ -112,8 +177,8 @@ fn plate() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
 - `join_all`, `cut_all`, `boolean_steps`, and `check_boolean`, which names doubts
   before a Boolean
 - `solid.halved`, `split_by`, `section` and `bodies`
-- `hull`, `minkowski` with a convex tool, `polyhedron`, `roof` and
-  `straight_skeleton`
+- `hull` around solids, `hull_points` around the corners of a block with flat sides at any slant,
+  `minkowski` with a convex tool, `polyhedron`, `roof` and `straight_skeleton`
 - `resize` to a size in mm
 
 ## Accuracy
@@ -130,7 +195,13 @@ A curved wall can come out slightly thinner than asked, since the facets of its 
 inside of the curve. A tube cut from two cylinders lost up to 0.0096 mm with the default and
 0.0019 mm with `Tolerance.new(0.002, 4.0)`. `shell` measures from the facets, and boxes with
 rounded edges lost less than 0.001 mm. After `fillet` and `shell` on another shape, 0.018 mm
-was seen.
+was seen. In a bend, the facets of a swept passage reach a little into the wall on the inner
+side: 0.006 mm for a passage of 10 mm in a bend of 20 mm.
+
+A surface that curves both ways, such as a ball, can be off by twice the tolerance: a ball of 20 mm was
+0.019 mm off with the default. Where three rounds meet in a corner, `fillet` can miss the ball there by about 2.5 times the
+tolerance: 0.022 mm with the default, and 0.005 mm with `Tolerance.new(0.002, 4.0)`.
+[recipes.md](recipes.md#compare-a-curved-surface-with-its-true-shape) shows how to measure that.
 
 A step that starts from facets follows those facets, not the curve they stand for, so
 the errors add up. After a `fillet` and a `shell` the inside can be 0.01 mm off from the

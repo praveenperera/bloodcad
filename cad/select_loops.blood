@@ -1,7 +1,7 @@
 namespace cad
 
 /// What a finder asks of a walk around a face
-enum LoopRule { EdgeCount(u64), Length { size: f64, slack: f64 }, Around(FaceFinder), Any(Vec<LoopFinder>), Not(LoopFinder) }
+enum LoopRule { EdgeCount(u64), Length { size: f64, slack: f64 }, Around(FaceFinder), Among(Vec<FaceLoop>), Any(Vec<LoopFinder>), Not(LoopFinder) }
 
 /// A description of the walks around faces. Every call narrows it, so all conditions have to hold
 ///
@@ -22,22 +22,28 @@ pub fn LoopFinder.with_edge_count(move f: LoopFinder, count: u64) -> LoopFinder 
 pub fn LoopFinder.with_length(move f: LoopFinder, size: f64, slack: f64 = 1e-3) -> LoopFinder { f.with(.Length { size, slack }) }
 /// Walks around a face that fits `face`
 pub fn LoopFinder.around(move f: LoopFinder, move face: FaceFinder) -> LoopFinder { f.with(.Around(face)) }
+/// Walks from a list. Those of another solid fail with `Foreign`
+pub fn LoopFinder.among(move f: LoopFinder, loops: [FaceLoop]) -> LoopFinder { f.with(.Among(loops.to_vec())) }
 /// Walks that fit at least one of the finders
 pub fn LoopFinder.any_of(move f: LoopFinder, move others: Vec<LoopFinder>) -> LoopFinder { f.with(.Any(others)) }
 /// Walks that do not fit `other`
 pub fn LoopFinder.not(move f: LoopFinder, move other: LoopFinder) -> LoopFinder { f.with(.Not(other)) }
 
-fn LoopFinder.check(f: LoopFinder) fails { InspectError } {
+fn LoopFinder.check(f: LoopFinder, t: Topology) fails { InspectError } {
     for rule in f.rules {
         match rule {
             .EdgeCount(_) => {}
             .Length { size, slack } => { if !finder_size(size) || !finder_size(slack) { fail .BadNumber } }
-            .Around(face) => { face.check()? }
+            .Around(face) => { face.check(t)? }
+            .Among(list) => {
+                if list.len() == 0 { fail .Empty }
+                for x in list { t.own_loop(x)? }
+            }
             .Any(others) => {
                 if others.len() == 0 { fail .Empty }
-                for o in others { o.check()? }
+                for o in others { o.check(t)? }
             }
-            .Not(other) => { other.check()? }
+            .Not(other) => { other.check(t)? }
         }
     }
 }
@@ -48,6 +54,7 @@ fn Topology.loop_fits(t: Topology, l: FaceLoop, finder: LoopFinder) -> bool fail
             .EdgeCount(count) => l.edges.len() == count
             .Length { size, slack } => (l.length - size).abs() <= slack
             .Around(face) => t.face_fits(t.faces[l.face], face)?
+            .Among(list) => list.any { x => x.side == l.side }
             .Any(others) => {
                 let any = false
                 for o in others { if !any { any = t.loop_fits(l, o)? } }
@@ -69,10 +76,13 @@ pub fn Topology.loops(t: Topology) -> Vec<FaceLoop> {
 }
 
 /// The walks that fit, as none, one or many
-pub fn Topology.find_loops(t: Topology, finder: LoopFinder) -> Found<FaceLoop> fails { InspectError } {
-    finder.check()?
+pub fn Topology.find_loops(t: Topology, finder: LoopFinder) -> Found<FaceLoop> fails { InspectError } { t.find_loops_where(finder, { _l => true })? }
+
+/// The walks that fit and also pass a test of your own. brepjs calls this `when`
+pub fn Topology.find_loops_where(t: Topology, finder: LoopFinder, keep: (FaceLoop) -> bool) -> Found<FaceLoop> fails { InspectError } {
+    finder.check(t)?
     let out: Vec<FaceLoop> = []
-    for l in t.loops() { if t.loop_fits(l, finder)? { out.push(l.clone()) } }
+    for l in t.loops() { if t.loop_fits(l, finder)? && keep(l) { out.push(l.clone()) } }
     gathered(out)
 }
 
@@ -81,7 +91,7 @@ pub fn Topology.find_loops(t: Topology, finder: LoopFinder) -> Found<FaceLoop> f
 /// With `holes` off, only the outside is taken. brepjs calls that `removeHolesFromFace`. The walk along
 /// a round edge becomes short straight lines
 pub fn Topology.profile_of(t: Topology, f: Face, holes: bool = true) -> (Profile, Plane) fails { InspectError } {
-    let .Flat(outward) = f.kind else { fail .NotFlat }
+    let .Flat { outward, .. } = f.surface else { fail .NotFlat }
     let (outer, inner) = t.ranked_outlines(f)?
     let Ok(plane) = try Plane.facing(f.center, outward) else { fail .BadNumber }
     let rim = [plane.to_local(p) for p in outer.points]
@@ -101,22 +111,29 @@ pub fn Topology.profile_of(t: Topology, f: Face, holes: bool = true) -> (Profile
 /// Whether a face fits. brepjs calls this `shouldKeep`
 pub fn Topology.face_matches(t: Topology, f: Face, finder: FaceFinder) -> bool fails { InspectError } {
     t.own_face(f)?
-    finder.check()?
+    finder.check(t)?
     t.face_fits(f, finder)?
 }
 
 /// Whether an edge fits
 pub fn Topology.edge_matches(t: Topology, e: Edge, finder: EdgeFinder) -> bool fails { InspectError } {
     t.own_edge(e)?
-    finder.check()?
+    finder.check(t)?
     t.edge_fits(e, finder)?
 }
 
 /// Whether a corner fits
 pub fn Topology.vertex_matches(t: Topology, v: Vertex, finder: VertexFinder) -> bool fails { InspectError } {
     t.own_vertex(v)?
-    finder.check()?
+    finder.check(t)?
     t.vertex_fits(v, finder)?
+}
+
+/// Whether a walk around a face fits
+pub fn Topology.loop_matches(t: Topology, l: FaceLoop, finder: LoopFinder) -> bool fails { InspectError } {
+    t.own_loop(l)?
+    finder.check(t)?
+    t.loop_fits(l, finder)?
 }
 
 /// How strongly a face bends at a point, in 1/mm. Both are 0 on a flat face
@@ -136,12 +153,12 @@ pub fn Curvature.gaussian(c: Curvature) -> f64 { c.most * c.least }
 
 /// How strongly a face bends at its point closest to `p`. brepjs calls this `measureCurvatureAt`
 ///
-/// It comes from the surface that the facets follow, so it needs a flat face, a cylinder, a cone or a
-/// sphere. Any other face fails with `UnknownCurve`, and so does the tip of a cone
+/// It comes from the surface that the facets follow, so it needs a flat face, a cylinder, a cone, a
+/// sphere or a torus. Any other face fails with `UnknownCurve`, and so does the tip of a cone
 pub fn Topology.curvature_at(t: Topology, f: Face, p: V3) -> Curvature fails { InspectError } {
     let at = t.nearest_on(f, p)?
-    match f.kind {
-        .Flat(_) => Curvature { most: 0.0, least: 0.0 }
+    match f.surface {
+        .Flat { .. } => Curvature { most: 0.0, least: 0.0 }
         .Cylinder { radius, hollow, .. } => Curvature { most: bend_of(radius, hollow), least: 0.0 }
         .Sphere { radius, hollow, .. } => Curvature { most: bend_of(radius, hollow), least: bend_of(radius, hollow) }
         .Cone { axis, degrees, hollow } => {
@@ -151,7 +168,18 @@ pub fn Topology.curvature_at(t: Topology, f: Face, p: V3) -> Curvature fails { I
             let (s, c) = sin_cos_degrees(degrees)
             Curvature { most: bend_of(along * s / c / c, hollow), least: 0.0 }
         }
-        .Smooth => { fail .UnknownCurve }
+        .Torus { axis, ring_radius, tube_radius, hollow } => {
+            // around the axis it bends by how far the tube faces away from the axis at this point
+            let from = at.minus(axis.through)
+            let away = squared(from, axis.direction.vector())
+            let ring = away.unit().times(ring_radius)
+            let out = from.minus(ring)
+            if !(away.len() > 1e-6) || !(out.len() > 1e-6) { fail .UnknownCurve }
+            let around = out.unit().dot(away.unit()) / away.len() * (if hollow { -1.0 } else { 1.0 })
+            let across = bend_of(tube_radius, hollow)
+            if around.abs() > across.abs() { Curvature { most: around, least: across } } else { Curvature { most: across, least: around } }
+        }
+        .Free | .Unknown { .. } => { fail .UnknownCurve }
     }
 }
 

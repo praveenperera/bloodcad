@@ -106,3 +106,33 @@ test "a gearbox on its plate, a rack and two free gears" {
     turns_freely(small, tight, mesh) catch { cad.MotionError.TooClose { .. } | cad.MotionError.Collision { .. } => { refused = true }, _ => ? }
     assert refused
 }
+
+/// Gears with 18 and 30 teeth of module 2, 8 mm thick, each in its place. The smaller one turns around the z axis
+fn gear_pair() -> (cad.Solid, cad.Solid) fails { cad.GearError, cad.ShapeError } {
+    // 0.1 mm off each flank of both gears leaves 0.2 mm on each side of a tooth
+    let spec = cad.GearSpec { teeth: 18, module_size: 2.0, flank_thinning: 0.1 }
+    let small = cad.external_gear(spec, 8.0, .{ bore: .Some(6.0) })?
+    let large = cad.external_gear(cad.GearSpec { teeth: 30, ..spec }, 8.0, .{ bore: .Some(8.0) })?
+    // 48 mm from axis to axis, and turned so that a tooth stands in a space
+    let mesh = cad.mesh_gears(small.geometry, large.geometry, 8.0)?
+    (small.solid, large.solid.moved(mesh.place.map())?)
+}
+
+test "a pair of gears with the gap that its thinning gives" {
+    let (small, large) = gear_pair()?
+    let box = large.bounds()
+    // 30 teeth and one module at each end, as wide as the axes are apart from the middle
+    assert ((box.low.y + box.high.y) / 2.0).abs() < 0.2 && (box.high.y - 32.0).abs() < 0.2
+    // the gap along the pitch circle times the cosine of the pressure angle. Facets only widen it
+    let wider = cad.closest_points(small, large).distance - 0.2 * cad.sin_cos_degrees(20.0).1
+    assert wider > 0.0 && wider < 0.01
+
+    // teeth that lean by 30 degrees come closer by the cosine of that too
+    let spec = cad.GearSpec { teeth: 18, module_size: 2.0, flank_thinning: 0.1, lean: .Helical { degrees: 30.0, hand: .Right } }
+    let first = cad.external_gear(spec, 8.0)?
+    let second = cad.external_gear(cad.GearSpec { teeth: 30, lean: .Helical { degrees: 30.0, hand: .Left }, ..spec }, 8.0)?
+    let place = cad.mesh_gears(first.geometry, second.geometry, 8.0)?.place
+    let closest = cad.closest_points(first.solid, second.solid.moved(place.map())?).distance
+    let leaning = closest - 0.2 * cad.sin_cos_degrees(20.0).1 * cad.sin_cos_degrees(30.0).1
+    assert leaning > 0.0 && leaning < 0.01
+}

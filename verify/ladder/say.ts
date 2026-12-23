@@ -48,4 +48,7 @@ export const starts = (file = "part", allowed: (Fact & { kind: "starts" })["allo
 export const bed = (area: number, why: string, file = "part"): Fact => ({ kind: "bed", id: id("bed", file), file, area, why });
 export const gap = (name: string, between: [string, string], range: Range, why: string, pose?: Pose): Fact => ({ kind: "gap", id: id("gap", name), between, range, why, pose });
 export const free = (name: string, pairs: [string, string][], atLeast: number, steps: number, motion: Motion, why: string): Fact => ({ kind: "free", id: id("free", name), pairs, atLeast, motion, steps, why });
+const CLIMB = "A loose piece lies on the next one, so gravity closes the gaps between them. It must not have to climb while the parts move. 0.05 mm covers flat pieces.";
+/** Movements that still work after each loose piece has sunk onto the next one. By default, down is where the parts stand */
+export const sunk = (name: string, order: [string, string[]][], steps: number, motion: Motion, why = CLIMB, down: Vec = [0, 0, -1], climb = 0.05): Fact => ({ kind: "sunk", id: id("sunk", name), order, down, climb, motion, steps, why });
 export const blocked = (name: string, between: [string, string], steps: number, motions: Record<string, Motion>, why: string): Fact => ({ kind: "blocked", id: id("blocked", name), between, motions, steps, why });

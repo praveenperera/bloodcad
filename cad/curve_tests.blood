@@ -14,7 +14,7 @@ test "a curve knows its points, length, box and nearest place" {
     assert near(half.length(), 2.0 * std.f64.PI, 1e-12)
     assert path_close(half.at(0.5), 0.0, 2.0, 1e-12) && path_close(half.heading(0.5), 1.0, 0.0, 1e-12)
     let b = half.bounds()
-    assert path_close(b.low(), -2.0, 0.0, 1e-12) && path_close(b.high(), 2.0, 2.0, 1e-12)
+    assert path_close(b.low, -2.0, 0.0, 1e-12) && path_close(b.high, 2.0, 2.0, 1e-12)
     let on = half.nearest(v2(3.0, 3.0))
     assert near(on.distance, 18.0f64.sqrt() - 2.0, 1e-12) && path_close(on.at, 2.0f64.sqrt(), 2.0f64.sqrt(), 1e-12)
     assert half.holds(v2(1.2, 1.6)) && !half.holds(v2(1.2, 1.6001)) && !half.holds(v2(0.0, -2.0))
@@ -22,7 +22,7 @@ test "a curve knows its points, length, box and nearest place" {
     assert near(half.nearest(v2(1.0, -5.0)).distance, 26.0f64.sqrt(), 1e-12)
     // y = x² from -1 to 1 as a Bezier
     let bowl = Curve.Bezier { from: v2(-1.0, 1.0), a: v2(-1.0 / 3.0, -1.0 / 3.0), b: v2(1.0 / 3.0, -1.0 / 3.0), to: v2(1.0, 1.0) }
-    assert path_close(bowl.at(0.75), 0.5, 0.25, 1e-12) && near(bowl.bounds().low().y, 0.0, 1e-12)
+    assert path_close(bowl.at(0.75), 0.5, 0.25, 1e-12) && near(bowl.bounds().low.y, 0.0, 1e-12)
     let five = 5.0f64.sqrt()
     assert near(bowl.length(), five + std.f64.ln(2.0 + five) / 2.0, 1e-10)
     // the parabola comes closest to (0, 1) at x² = 1/2
@@ -188,7 +188,7 @@ test "curves that all but touch still have a distance" {
         assert near(line.gap(.Line { from: v2(0.0, h), to: v2(1.0, h) }), h, 1e-12)
         // from the side, a circle comes as close as its lowest point
         let round = Curve.arc_through(v2(-0.5, 2.0 + h), v2(0.5, h), v2(1.5, 2.0 + h))?
-        let low = round.bounds().low().y
+        let low = round.bounds().low.y
         assert near(line.gap(round), low.max(0.0), 1e-7)
     }
     assert line.gap(.Line { from: v2(0.5, -1.0), to: v2(0.7, 1.0) }) == 0.0

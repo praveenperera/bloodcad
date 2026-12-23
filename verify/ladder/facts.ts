@@ -4,7 +4,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { gapBetween } from "./gap.ts";
 import { bedArea, boundsOf, hangingArea, isRound, moved, readStl, sectionOf, sharpLength, solidOf, startsOf, thinnestWall, thinShare, volumeOf, type Solid, type Start, type Tree, type Triangles } from "./mesh.ts";
-import { add, cross, dot, scale, STILL, then, turn, unit, type Move, type Vec } from "./vec.ts";
+import { add, cross, dot, scale, shift, STILL, then, turn, unit, type Move, type Vec } from "./vec.ts";
 
 export type Axis = "x" | "y" | "z";
 export type Range = readonly [least: number, most: number];
@@ -64,12 +64,18 @@ export type Fact = { id: string; why: string } & (
   /** The area that may hang more than `degrees` from upright when printed */
   | { kind: "overhang"; file: string; degrees: number; area: number }
   /** No layer starts in the air when printed, except at these places. Heights count from the bed, and a length is the most allowed */
-  | { kind: "starts"; file: string; allowed: { what: Start["what"]; count: number; height: Range; length: number }[] }
+  | { kind: "starts"; file: string; allowed: ({ count: number; height: Range } & ({ what: "point" } | { what: "edge" | "patch"; length: number }))[] }
   | { kind: "bed"; file: string; area: number }
   /** The smallest distance between two pieces that stand still */
   | { kind: "gap"; between: [string, string]; range: Range; pose?: Pose }
   /** Pieces keep this distance during a whole movement */
   | { kind: "free"; pairs: [string, string][]; atLeast: number; motion: Motion; steps: number }
+  /**
+   * Still moves after gravity has closed the gaps. At each point of the movement, every loose piece in turn sinks along
+   * `down` until it lies on one of the pieces named with it. A piece that lies higher at one point than at another
+   * would have to climb there, and more than `climb` jams
+   */
+  | { kind: "sunk"; order: [piece: string, onto: string[]][]; down: Vec; climb: number; motion: Motion; steps: number }
   /** Pieces run into each other at some point of each movement */
   | { kind: "blocked"; between: [string, string]; motions: Record<string, Motion>; steps: number }
 );
@@ -90,6 +96,8 @@ export type Target = {
   files: string[];
   /** The direction that points up in the printer. Without an entry it is +z */
   up?: Record<string, Vec>;
+  /** Where a file needs supports in the printer. `overhang` and `starts` say what the others may do without */
+  supports?: Record<string, string>;
   /** Names for bodies, by a point in their material */
   pieces?: Record<string, { file: string; at: Vec }>;
   /** Pieces that may be delivered at any angle: the checker first looks for the turn with the most room */
@@ -157,6 +165,9 @@ const FAR_OUT = 1000;
 
 /** The most distance worth measuring, since every clearance in the ladder is smaller */
 const FAR = 5;
+
+/** Pieces that lie on each other stay this far apart, because the measure cannot tell touching from overlapping */
+const FILM = 0.02;
 
 export type Effort = {
   /** Surface points for each search for thin places */
@@ -345,7 +356,7 @@ export function check(target: Target, delivery: Delivery, effort: Effort = QUICK
         const users: (Start | undefined)[] = allowed.map(() => undefined);
         // whoever holds an allowance makes room if another one fits it too, so their order does not matter
         const allow = (s: Start, asked: Set<number>): boolean => allowed.some((a, i) => {
-          if (asked.has(i) || a.what !== s.what || !within(s.height, a.height) || s.length > a.length) return false;
+          if (asked.has(i) || a.what !== s.what || !within(s.height, a.height) || (a.what !== "point" && s.length > a.length)) return false;
           asked.add(i);
           const user = users[i];
           if (user && !allow(user, asked)) return false;
@@ -376,6 +387,45 @@ export function check(target: Target, delivery: Delivery, effort: Effort = QUICK
           if (room < least.room) least = { room, time: i / steps, pair };
         }
         return say(least.room >= fact.atLeast, `${n(least.room)} between ${least.pair.join(" and ")} at ${n(least.time * 100)}% of the way`);
+      }
+      case "sunk": {
+        const steps = fact.steps * effort.finer, rests = new Map<string, { sunk: number; onto: string; time: number }[]>();
+        for (let i = 0; i <= steps; i++) {
+          const time = i / steps, start = fact.motion(time), pose: Record<string, Move> = { ...start };
+          for (const [name, onto] of fact.order) {
+            const room = (sunk: number) => {
+              pose[name] = then(start[name] ?? STILL, shift(...scale(fact.down, sunk)));
+              return onto.reduce((least, other) => { const room = gap([name, other], pose, least.room); return room < least.room ? { room, other } : least; }, { room: FAR, other: "nothing" });
+            };
+            let sunk = 0, now = room(0);
+            // flat pieces may touch from above once the piece below has dropped, and part again right away
+            while (now.room < FILM && sunk < 5 * FILM) now = room((sunk += FILM / 4));
+            if (now.room < FILM) return say(false, `${name} touches ${now.other} at ${n(time * 100)}% of the way, before it sinks`);
+            // how much of each step brings it closer. On a slope that is only a part
+            let closing = 1;
+            while (sunk < FAR) {
+              // no piece gets closer to another by more than it moves, so the room at both ends of a step has to cover all of it.
+              // Past a wall it goes on in small steps
+              const safe = (at: number) => Math.max(at - FILM, FILM / 4);
+              const step = (2 * safe(now.room)) / (1 + closing), there = room(sunk + step);
+              const met = there.room < 0.9 * FILM && there.room < now.room;
+              // a longer step that meets something would end too high
+              if (step > 1.0001 * safe(now.room) && (met || step > safe(now.room) + safe(there.room))) { closing = 1; continue; }
+              if (met) { now = there; break; }
+              closing = Math.min(1, Math.max(0, (now.room - there.room) / step));
+              sunk += step;
+              now = there;
+            }
+            if (sunk >= FAR) return say(false, `${name} sinks by ${FAR} mm or more at ${n(time * 100)}% of the way`);
+            room(sunk);
+            rests.set(name, [...(rests.get(name) ?? []), { sunk, onto: now.other, time }]);
+          }
+        }
+        const climbs = [...rests].map(([name, all]) => {
+          const low = all.reduce((a, b) => (b.sunk > a.sunk ? b : a)), high = all.reduce((a, b) => (b.sunk < a.sunk ? b : a));
+          return { name, low, high, by: low.sunk - high.sunk };
+        });
+        return say(climbs.every((c) => c.by <= fact.climb), climbs.map(({ name, low, high, by }) => by <= fact.climb ? `${name} sinks ${n(low.sunk)} onto ${low.onto}` : `${name} sinks ${n(low.sunk)} onto ${low.onto}, but only ${n(high.sunk)} onto ${high.onto} at ${n(high.time * 100)}% of the way`).join(", "));
       }
       case "blocked": {
         const steps = fact.steps * effort.finer;
@@ -434,6 +484,7 @@ export function wanted(fact: Fact): string {
     case "bed": return `at least ${n(fact.area)} mm² of ${fact.file} on the bed`;
     case "gap": return `${range(fact.range)} mm between ${fact.between.join(" and ")}${fact.pose ? " in this position" : ""}`;
     case "free": return `at least ${n(fact.atLeast)} mm between ${fact.pairs.map((p) => p.join(" and ")).join(", ")} all the way`;
+    case "sunk": return `after ${fact.order.map(([name, onto]) => `${name} has sunk onto ${onto.join(" or ")}`).join(", ")} along ${list(fact.down)}, no piece has to climb by more than ${n(fact.climb)} mm all the way`;
     case "blocked": return `${fact.between.join(" and ")} stop each other: ${Object.keys(fact.motions).join(", ")}`;
   }
 }

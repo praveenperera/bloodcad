@@ -1,7 +1,6 @@
 # Selecting, measuring, checking and repairing
 
-A solid is a closed mesh of triangles. `Solid.topology` groups them into the
-faces, edges and corners that a person sees:
+`Solid.topology` finds the faces, edges and corners that a person sees:
 
 ```blood
 let t = part.topology()?
@@ -10,42 +9,59 @@ let rims = t.find_edges(cad.edge_finder().round().beside(cad.face_finder().cylin
 let opened = part.choose_faces(top.triangles())?
 ```
 
-## How triangles become faces
+## Where faces come from
+
+A part that was built with this package knows the surface behind each triangle. Triangles that
+touch and lie on one and the same surface are one face, with the exact axis and radius. How fine
+the facets are makes no difference, and a polygon with 40 sides has 40 flat faces, as it was drawn.
+
+A file has triangles only. The same goes for `hull`, `roof`, threads, fields and sweeps along a
+path. There the faces are fitted to the triangles:
 
 1. Neighboring triangles in one plane, to within 0.0001 mm, are one flat patch.
    That is wide enough for the rounding of an STL file.
 2. Patches that meet at a turn of up to 15 degrees and have a similar breadth are
-   facets of one round face. `part.topology(bend)` takes another angle.
-3. Four or more facets that fit a cylinder or a cone get that kind, with axis and
-   radius. Eight or more can be a sphere, or `Smooth` if they fit nothing simple,
+   facets of one round face. For a coarser file, take a wider angle:
+   `part.with_faces_by_angle(20.0)?.topology()`.
+3. Four or more facets that fit a cylinder or a cone get that surface, with axis and
+   radius. Eight or more can be a sphere, or `Free` if they fit nothing simple,
    such as a ring. Fewer facets stay flat faces, so a hexagon is a hexagon.
 4. A flat face that runs smoothly into a rounded edge stays a face of its own.
-5. The border between two faces is one edge up to the next corner. A corner is
-   where three borders meet, or where one turns by more than 30 degrees.
+
+`face.is_exact()` tells which of both it is. A cut or a union keeps it for each face, so a hole drilled into an
+imported part is exact.
+
+The border between two faces is one edge up to the next corner. A corner is where three
+borders meet, or where one turns by more than 30 degrees and the surfaces do not explain it.
 
 A round face has no seam. So a cylinder has 3 faces, 2 edges and no corner, where
 exact kernels count a third edge along its side.
 
 ## What a face holds
 
-`find_faces`, `find_face` and `Topology.faces` give a `Face`. `kind()` says what it is:
+`find_faces`, `find_face` and `Topology.faces` give a `Face`. `surface()` says what it is:
 
-| `face.kind()` | Holds |
+| `face.surface()` | Holds |
 | --- | --- |
-| `.Flat` | `outward`, the direction it faces |
+| `.Flat` | `outward`, the direction it faces, and `through`, a point of its plane |
 | `.Cylinder` | `axis`, `radius`, and `hollow`, which is true for a hole and false for a pin |
 | `.Cone` | `axis` from the tip into the cone, `degrees` between the axis and the side, and `hollow` |
 | `.Sphere` | `center`, `radius` and `hollow` |
-| `.Smooth` | Nothing. The face is round and none of the above |
+| `.Torus` | `axis`, `ring_radius`, `tube_radius` and `hollow`, as at a rounded rim |
+| `.Free` | Nothing. The face is round and none of the above |
+
+This is the `Surface` that `Solid.surface` gives for the number of a face too. A face never has the last kind, `.Unknown`,
+which stands for triangles that no face was fitted to yet. `face.number()` is its number, for a color or a detail on it,
+and `face_finder().numbered(cad.START_FACE)` finds the face that a sweep started from.
 
 A rounded corner or half of a hole is a `Cylinder` too, with the radius of its arc. The `degrees` of a countersink are half of
 the angle that its screw is sold by: 45 for a screw head of 90 degrees.
 
-`area()` and `center()` work for every kind. `outward()` is the mean direction, and `None` for a face that closes around
+`area()` and `center()` work for every surface. `outward()` is the mean direction, and `None` for a face that closes around
 itself, such as the side of a whole pin.
 
 The areas and lengths are those of the facets. Radius, axis and the direction of a
-cylinder, cone or sphere are those of the surface that the facets follow.
+cylinder, cone, sphere or torus are those of the surface that the facets follow.
 
 An `Axis` has the point `through` that it goes through and its `direction`. `direction.vector()` gives that as a `V3`
 of length 1. The point can lie anywhere along the axis, also outside of the part, except for a cone, where it is the tip.
@@ -59,17 +75,20 @@ A finder is a description. Every call narrows it, and `not`, `or`, `and` and
 | --- | --- |
 | `face_finder()` | `find_faces`, `find_face`, `find_faces_where`, `sorted_faces`, `first_face` |
 | `edge_finder()` | `find_edges`, `find_edge`, `find_edges_where`, `sorted_edges`, `first_edge` |
-| `vertex_finder()` | `find_vertices`, `find_vertex`, `nearest_vertex` |
-| `loop_finder()` | `find_loops` |
+| `vertex_finder()` | `find_vertices`, `find_vertex`, `find_vertices_where`, `nearest_vertex` |
+| `loop_finder()` | `find_loops`, `find_loops_where` |
 | `corner_finder()` | `Loop.find_corners`, for the corners of a sketch |
+
+`face_matches`, `edge_matches`, `vertex_matches` and `loop_matches` test a single one that you have.
 
 A search gives `None`, `One` or `Many`, never the first of several. `one()` fails
 with `NotFound` or `Several`. `first_face` and `first_edge` need an order, such as
-`Largest`.
+`Largest`. `with_radius` and `with_area` take what is within 0.001 of the number. Give another slack after it, such as
+`with_radius(4.0, 0.02)`.
 
-Faces and edges belong to the solid they were found on. Used on another one they
-fail with `Foreign`, so search again after each change. So do those from another
-`bend`, which numbers the faces in another way.
+Faces, edges, corners and loops belong to the solid they were found on. Used on another one they
+fail with `Foreign`, so search again after each change. So do those of the same
+triangles when they fall into other faces, as after `with_faces_by_angle`. A color changes no face.
 
 ## Measuring
 
@@ -78,7 +97,7 @@ An exported file is measured like any other solid: `cad.read_stl(bytes)?.to_soli
 compares a file with the numbers that were asked for.
 
 - `Solid.bounds()` has the corners `low` and `high`, and `size()`. All three are a `V3` with `x`, `y` and `z`. The
-  box of a drawing has its corners as calls: `drawing.bounds().low()`
+  box of a drawing has `low` and `high` too, as a `V2`, and `width()` and `height()` in place of `size()`
 - `Solid.volume_props`, `parts_volume_props`: volume, center, inertia and weight
 - `Solid.surface_props`, `Topology.linear_props`, `Solid.main_box`
 - `closest_points(a, b)`, and `DistanceQuery` for many questions about one part. The result has the
@@ -113,9 +132,10 @@ of its own too:
   across to a face that is parallel to within 30 degrees. The answer is exact for the
   triangles, not sampled. A knife edge sharper than 30 degrees has a thickness of 0.
   `thinnest` gives the edge and the thinnest wall between other faces apart.
-  Where the way leads out through a steeper face, nothing is measured
+  Where the way leads out through a steeper face, nothing is measured. Between two edges it is not either, so
+  `closest_points` of two passages can be [a little less](recipes.md#measure-a-part)
 - `bed_fit`, `bed_contact`, `first_layer_area`, `section_area`, `overhang`,
-  `overhang_places`, `support_volume`, `bodies`, `self_crossing`
+  `overhang_places`, `support_volume`, `air_starts`, `bodies`, `self_crossing`
 
 `self_crossing` finds everything that Booleans and `Mesh.to_solid` refuse with
 `Tangled`. It also finds surfaces that cross only along edges, such as two boxes with
@@ -149,6 +169,7 @@ choose by your own rule from `ways.all()`:
 | `contact` | Area on the bed, as `bed_contact` |
 | `overhang`, `places` | Area that `overhang` counts, and where, largest place first |
 | `support` | Volume straight below the overhangs, as `support_volume` |
+| `starts` | Where the part starts in the air, as `air_starts`. `steep_starts()` counts those with `is_steep()` |
 | `height` | Height of the part |
 | `margin`, `lean` | How far the center of gravity lies inside of the outline around the contact, in mm, and how far the part can lean before it falls. Of several bodies, the one that falls first |
 | `fit` | Whether it fits the printer. `lay` includes a turn on the bed when only that makes it fit |
@@ -162,25 +183,27 @@ good as the best of those left:
 2. It can lean by 5 degrees without falling over
 3. It has the contact that `PrintRules.least_first_layer` asks for
 4. `LeastSupport`, within 1% of the volume of the part
-5. `AlongLayers`, within 5 degrees, when you named loads
-6. `MostContact`, within 10%
-7. `Lowest`
+5. `FewestStarts`: the fewest places that start in the air and count as no overhang, or as one up to 1 mm²
+6. `AlongLayers`, within 5 degrees, when you named loads
+7. `MostContact`, within 10%
+8. `Lowest`
 
-`goals` puts what matters most to you first among steps 4 to 7. When nothing passes step 2
+`goals` puts what matters most to you first among steps 4 to 8. When nothing passes step 2
 or 3, those stay that come closest, and `why` says so. When several are left, the present
-way wins. If it is not among them, steps 4 to 7 decide once more, with 1% of the room for
+way wins. If it is not among them, steps 4 to 8 decide once more, with 1% of the room for
 what is about as good.
 
 `ways.clearly_better()` gives the best way only when turning the part is worth it: the present
 way does not fit, stand or hold on, or at least half of the support goes, and that is 10% of
-the volume of the part or more. It also gives the present way when
-the part fits only after a turn on the bed. The [kit](models.md#checks) shows it as a tip.
+the volume of the part or more, or nothing starts in the air any more. It also gives the present way when
+the part fits only after a turn on the bed. `ways.clear_gain()` names the reason. The
+[kit](models.md#checks) shows both as a tip.
 
 `ways.with_contact({ way => … })` chooses once more by your own measure of the contact, such as
 that of a narrower first layer. Give `None` for a way that cannot be printed,
 but not for the present one.
 
-What it does not know:
+What the choice does not know:
 
 - **Strength.** The angle to a load is geometry, not a number for how much a part holds.
   Name the stress inside the part: the load on a shelf bends its bracket along both legs,
@@ -193,7 +216,29 @@ What it does not know:
 
 Nothing was printed to test the order. The numbers agree with a separate computation on
 30,000 random parts, half of them rounded as in a file, and `support` on 22,000 of them. A
-part of 370,000 triangles takes about 3 seconds, and a rough scan of 400,000 about 9.
+part of 370,000 triangles takes about 5 seconds, and a rough scan of 400,000 about 15.
+
+## What starts in the air
+
+An edge or a point that starts in the air is no overhang when its sides are steep: the bar of
+a chain link, or a cone on its tip under an arm. It still needs support or a bridge, and
+slicers do not warn about it. `Solid.air_starts(degrees)` lists such places, the longest
+first. Each `AirStart` says where it is (`box`), how far it reaches (`length`), how much air is
+below it (`gap`) and whether it is `free` or grows out of the part at an end. `overhang` is the
+area that `Solid.overhang` counts there, as for a level patch. Up to 1 mm² of it is a speck that slicers
+leave without support, so `is_steep()` is still true.
+
+It finds every piece that grows by a layer before it joins something lower. Of edges held at
+an end it finds those where one layer reaches more than 2 mm over air. Only the stretch with
+air below it counts, so an edge over two pockets in a plate is two places. It leaves out what
+starts less than a layer above the bed or the part below, edges beside an overhang above 1 mm², and
+edges that their own layer joins to a wall beside them.
+
+In 8,000 random parts, all pieces agree with those that begin in a cut right above each low
+point. A comparison of neighboring layers found 5 edges held at an end that the search missed:
+they rise and fall by about a layer, a little steeper than its limit. For 40,000 edges over
+random blocks, the length and the room of each stretch agree with those of the blocks. A block that holds the
+side of an edge over less than 0.25 mm can be missed, and then two places are told as one.
 
 ## Repair
 

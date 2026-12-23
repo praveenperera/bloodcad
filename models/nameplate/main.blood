@@ -38,7 +38,7 @@ layer Build: kit.Builder {
             cad.FontError.NotAFont => fail kit.no_shape("letters", "the file is not a TTF or OTF font")
             _ => ?
         }
-        let (low, high) = (words.bounds().low(), words.bounds().high())
+        let (low, high) = (words.bounds().low, words.bounds().high)
         let outline = cad.Loop.rounded_rectangle(high.x - low.x + 2.0 * MARGIN, high.y - low.y + 2.0 * MARGIN, 3.0)?
         let plate = cad.extrude(cad.Profile.new(outline)?, THICK)?
         // the letters begin or end 1 mm away from the face of the plate, so that no skin stays between them
