@@ -2,45 +2,45 @@
 
 ## Method
 
-The Booleans follow Julian Smith, "Towards robust inexact geometric computation"
-(2009). They only ask on which side of a line or a plane a corner lies. Each
-answer is exact: floats decide the clear cases, and sums without rounding
-(Shewchuk, 1997) the close ones. So no two answers contradict each other, and the
-result is closed and does not cross itself, but for the last rounding of places.
+Booleans follow Julian Smith, "Towards robust inexact geometric computation"
+(2009). They only test which side of a line or plane a vertex lies on. Each
+predicate's answer is exact: floats decide clear cases, and exact expansion arithmetic
+(Shewchuk, 1997) decides close ones. No two answers can contradict each other, so the
+result stays closed and non-self-intersecting, up to final coordinate rounding.
 
-Faces that lie on each other have no line where they meet. Before the questions,
-the points of the first solid therefore move by 0.000001 mm along their
-normals, outward for a union and inward for the others. Faces that are flush up to
-rounding then lie clearly on one side of each other. The places in the result come
-from the solid as it was.
+Coplanar faces have no intersection line. Before evaluating predicates,
+vertices of the first solid therefore shift by 0.000001 mm along their
+normals—outward for union, inward for cut and intersection. Faces that are flush up to
+rounding then lie cleanly on one side of each other, while output coordinates still come
+from the original solid.
 
-A corner in which blocks come together from all sides has no direction that is outward
-for all of its faces. If the result is damaged there, the kernel tries again with that
-corner held still, and then moved the other way.
+A vertex where blocks meet from all sides has no single direction that points outward
+for every incident face. If the result is damaged there, the kernel retries with that
+vertex held fixed, and then shifted the opposite way.
 
-A cleaning step then removes specks and slivers below 0.00002 mm. Where pieces of
-a flat face overlap, it keeps their outline, cuts it where it crosses itself and
-fills it again. Cleaning can damage a wall that is about as thin as a speck. The
-kernel notices, and cleans again with a speck of 0.000002 mm and then 0.0000002
+A cleanup pass then removes specks and slivers below 0.00002 mm. Where pieces of
+a flat face overlap, it extracts their outline, splits self-intersections, and
+retriangulates. Cleanup can damage a wall roughly as thin as a speck; when the
+kernel detects that, it retries with a speck threshold of 0.000002 mm and then 0.0000002
 mm.
 
 ## Faces that should meet
 
-`1.1 + 0.6` and `1.7` differ in the last digit, so a post can miss the block below
-it by 0.0000000000000002 mm. Because of the move above, faces closer than 0.000001
-mm count as meeting in all three operations, turned or not. It does not matter by
-which sums their places came about, or which solid comes first.
+`1.1 + 0.6` and `1.7` differ in the last bit, so a post can miss the block beneath
+it by 0.0000000000000002 mm. Because of the perturbation above, faces closer than 0.000001
+mm count as meeting in all three operations, rotated or not, regardless of how
+their coordinates were computed or which solid comes first.
 
-A wider gap stays a gap. The result is then right for the numbers given, but may
-not be what you meant: a union of two bodies, or a hole with a floor too thin to
-see. Ask when a part must come out as one body:
+Any wider gap stays a gap. The result is then exact for the input numbers, though it may
+not match what you intended: a union of two separate bodies, or a hole with an invisible skin
+across its floor. Check when a part must come out as one body:
 
-- `union(base, post)?.shell_count()` counts the separate surfaces
-- `fit(base, post)` returns `Apart { gap }` with the gap in mm when they do not
-  meet, `Overlaps`, or `Unclear` for plain contact
+- `union(base, post)?.shell_count()` counts separate shells
+- `fit(base, post)` returns `Apart { gap }` (in mm) when they do not
+  meet, `Overlaps`, or `Unclear` for bare contact
 
-To be safe, let parts that you join overlap a little, and let a tool reach out of
-the face it opens.
+To be safe, overlap parts slightly before joining them, and extend cutting tools past
+the faces they open.
 
 ## Booleans
 
@@ -73,43 +73,41 @@ surface under the number of another face.
 | `scale` | Tiny and huge shapes, and shapes far from the origin | 6,000 | 0 | 0 | 0 | 0 |
 | `corner` | Blocks that meet in one corner from all sides, against others that miss them by almost nothing | 6,000 | 0 | 2 | 21 | 0 |
 
-**Too thin for a file.** STL and 3MF files have 32-bit numbers, with steps up to
-0.00006 mm within one meter of the origin. Rounding to them can close a thin wall,
-gap or wedge, and a slicer then loses it or fills the wrong side. So `to_stl` and
-`print` refuse a surface that lies on itself:
+**Too thin for a file.** STL and 3MF files store 32-bit floats, with rounding steps up to
+0.00006 mm within one meter of the origin. Rounding can collapse a thin wall,
+gap, or wedge, causing a slicer to drop it or fill the wrong side. `to_stl` and
+`print` therefore refuse a surface that collapses onto itself:
 
-- Two triangles fold onto each other at the edge that they share
-- Two faces lie on each other back to back in places that are together more than
-  0.01 mm wide. They need not be neighbors
-- Rounding can turn a triangle lower than 0.00003 mm any way. Such a needle can
-  look like a fold in a sound part, so it only counts if the surface also comes
-  that close to itself, again over more than 0.01 mm
+- Two triangles fold onto each other across a shared edge
+- Two opposing faces lie back to back over regions totaling more than
+  0.01 mm wide, even if they are not neighbors
+- Rounding can flip a triangle with a minimum height below 0.00003 mm in any direction. Because such a
+  sliver can look like a fold in a valid part, it counts only if the surface also comes
+  that close to itself over more than 0.01 mm
 
-A wedge below 0.1 degrees can pass or not, depending on its triangles. Most of the
-refused results are a `cut` of a shape and its almost equal copy, which leaves a film. `check` finds folds by the same rule in its own code.
+A wedge sharper than 0.1 degrees may pass or fail depending on its triangulation. Most
+refused results come from cutting a shape with an almost identical copy, which leaves a thin film. `check` detects folds by the same rule in its own code.
 
-`check` also finds a wall without thickness between two surfaces, such as a cavity that
-reaches the outer face of a part, and names its place. Two bodies that touch look the same
-at the faces themselves. So it looks a little farther: nothing on both sides is such a
-wall, and material on both sides is contact, which is fine. Where other bodies cover a
-part of such a wall, the rest still counts. Two bodies that touch and are both thinner
-than about 0.0001 mm are taken for a wall without thickness too.
+`check` also detects zero-thickness walls between two surfaces (such as a cavity
+reaching an outer face) and reports their location. Touching bodies look identical
+at the surface itself, so `check` probes slightly further: empty space on both sides is a
+zero-thickness wall, while material on both sides is benign contact. Where other bodies cover
+part of such a wall, the uncovered portion still counts. Two touching bodies that are both thinner
+than about 0.0001 mm are also flagged as a zero-thickness wall.
 
 **A damaged result is an error, not a solid.** After each operation the kernel
-looks for triangles that pass through each other or fold back onto a neighbor,
-and fails with `Tangled` if cleaning with a finer speck does not help. It also
-refuses a skin: two faces that look opposite ways and lie less than 0.000001 mm apart,
-over a width of 0.01 mm or more. A skin hardly changes the volume, so only a search
-finds it. The tip of a wedge is as thin, but its sides go on to where they are farther
-apart, so it passes.
+checks for triangles that intersect each other or fold back onto a neighbor,
+failing with `Tangled` if retrying cleanup with a finer speck does not fix it. It also
+refuses a skin: two opposing faces less than 0.000001 mm apart
+over a width of 0.01 mm or more. A skin barely affects volume, so only an explicit search
+catches it. A wedge tip is equally thin, but its sides diverge, so it passes.
 
-**Parts made in many steps.** Two Booleans can be right one by one and still
-leave a flaw where the third one ends on their faces. `stress arrays` makes such
-parts: pockets, posts, ribs and holes that end on faces of earlier steps, in any
-order, one by one or joined first, straight or turned. Their positions are
-computed in three ways that differ in the last bits. Volume, area and the number of
-closed surfaces come from a grid of cells, without the kernel. This is
-`stress arrays all 1 10000`:
+**Multi-step parts.** Individual Booleans can succeed and still
+leave a flaw when a third operation lands on their faces. `stress arrays` tests such
+parts: pockets, posts, ribs, and holes ending flush with earlier faces, in any
+order, sequentially or pre-unioned, axis-aligned or rotated, with coordinates
+computed three different ways to vary trailing bits. Volume, surface area, and closed-shell count
+are checked independently on a voxel grid. Results for `stress arrays all 1 10000`:
 
 | Family | What | Steps | Parts | Wrong | Refused |
 | --- | --- | ---: | ---: | ---: | ---: |
