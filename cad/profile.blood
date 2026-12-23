@@ -161,12 +161,13 @@ fn arc_between(center: Point, from: Point, to: Point, counterclockwise: bool) ->
     round_arc(center, std.f64.hypot(a.x, a.y), std.f64.atan2(a.y, a.x), sweep)
 }
 
-/// Closes the path with a straight line
+/// Closes the path with a straight line, unless it already ends where it started
 pub fn Path.close(move p: Path) -> Profile {
     let from = p.end()
     let to = p.start
     let Path { curves, .. } = move p
-    curves.push(.Line { from, to })
+    // the bridge joins curves whose ends are this close
+    if curves.is_empty() || std.f64.hypot(to.x - from.x, to.y - from.y) > 1e-7 { curves.push(.Line { from, to }) }
     Profile { curves }
 }
 

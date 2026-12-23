@@ -93,6 +93,8 @@ void finite(const double* values, size_t count);
 inline void finite(std::initializer_list<double> values) { finite(values.begin(), values.size()); }
 /// Refuses anything but a finite number above zero
 void positive(double value, const char* name);
+/// Refuses anything but a finite length above the 1e-7 mm that Open CASCADE treats as one point
+void length(double value, const char* name);
 
 /// Reads a plane from its origin, x direction and normal
 gp_Ax3 read_plane(const double* plane, size_t doubles);

@@ -25,9 +25,10 @@ test "a box has its parts and shares its edges" {
         assert uses.len() == 2 && uses[0] != uses[1]
         let twin = k.box(1.0, 2.0, 3.0)?
         assert !k.is_same(box, twin)? && k.is_same(box, box.solid())?
-        // a moved instance is another shape, and moving it back gives the first one again
+        // every move is a step of its own, even one that ends in the same place
         let there = k.translate(box, at(1.0, 0.0, 0.0))?
-        assert !k.is_same(box, there)?
+        assert !k.is_same(box, there)? && !k.is_same(there, k.translate(box, at(1.0, 0.0, 0.0))?)?
+        assert !k.is_same(box, k.translate(there, at(-1.0, 0.0, 0.0))?)?
     }
 }
 

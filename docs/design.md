@@ -87,7 +87,8 @@ one as `Released`. An operation that makes helper shapes runs in
   wrong, such as `Direction`, `Plane`, `Matrix` and `Turn`. Their constructors
   fail with `GeometryError`.
 - Sizes and positions are plain numbers. The bridge refuses those that are not
-  finite, or not above zero where they must be, as `BadInput`.
+  finite, not above zero where they must be, or too short for Open CASCADE, as
+  `BadInput`. `finite`, `positive` and `length` in `internal.h` do this.
 - A failure is never an empty result or a default value.
 
 | brepjs kind | `ErrorKind` |

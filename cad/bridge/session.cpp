@@ -4,6 +4,7 @@
 
 #include <Message.hxx>
 #include <Message_Messenger.hxx>
+#include <Precision.hxx>
 #include <Standard_Version.hxx>
 #include <TopExp.hxx>
 #include <TopTools_IndexedMapOfShape.hxx>
@@ -76,6 +77,11 @@ void finite(const double* values, size_t count) {
 
 void positive(double value, const char* name) {
     if (!std::isfinite(value) || !(value > 0)) refuse(BC_BAD_INPUT, std::string(name) + " must be a number above zero");
+}
+
+void length(double value, const char* name) {
+    positive(value, name);
+    if (value <= Precision::Confusion()) refuse(BC_BAD_INPUT, std::string(name) + " must be longer than 1e-7 mm");
 }
 
 gp_Ax3 read_plane(const double* p, size_t doubles) {

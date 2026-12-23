@@ -58,11 +58,12 @@ priv fn compare(k: Kernel, a: u64, b: u64, oriented: i32) -> bool needs { Native
     check(TopologyNative.same(k.session, a, b, oriented, mut same), "compare shapes")?
     same != 0
 }
-/// Tells whether two handles name one part in one place, whatever its orientation
+/// Tells whether two handles name one part that was placed by the same steps, whatever its orientation
 ///
-/// Two boxes of one size are not the same, and neither is a copy
+/// Two boxes of one size are not the same, and neither is a copy. Each move is a step of its own, so two instances
+/// moved to one place are not the same, and neither is a shape that was moved away and back
 pub fn Kernel.is_same<A, B>(k: Kernel, a: Shape<A>, b: Shape<B>) -> bool needs { Native } fails { KernelError } { compare(k, a.id, b.id, 0)? }
-/// Tells whether two handles name one part in one place with one orientation
+/// Tells whether `is_same` holds and the orientations agree
 pub fn Kernel.is_equal<A, B>(k: Kernel, a: Shape<A>, b: Shape<B>) -> bool needs { Native } fails { KernelError } { compare(k, a.id, b.id, 1)? }
 /// A number that agrees for all shapes that `is_same` accepts. It changes from run to run
 pub fn Kernel.hash<K>(k: Kernel, shape: Shape<K>) -> u64 needs { Native } fails { KernelError } {

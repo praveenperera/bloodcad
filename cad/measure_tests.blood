@@ -13,6 +13,9 @@ test "gaps, bounds and volumes, and shapes that have none" {
         let nothing = k.intersect(a, far)?
         assert k.volume(nothing)? == 0.0
         assert refusal(try k.bounds(nothing)) == .Some(.Empty) && refusal(try k.distance(a, nothing)) == .Some(.Empty)
+        let hollow = k.shells(k.cut(a, k.box(1.0, 1.0, 1.0, .Center(at(1.0, 1.0, 1.0)))?)?)?
+        assert hollow.len() == 2 && near(k.volume(hollow[0])? + k.volume(hollow[1])?, 7.0, 1e-9)
+        assert near(k.volume(hollow[0])?.min(k.volume(hollow[1])?), -1.0, 1e-9)
         assert refusal(try k.volume(k.faces(a)?[0])) == .Some(.WrongKind)
     }
 }

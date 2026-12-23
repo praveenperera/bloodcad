@@ -10,6 +10,7 @@ test "primitives have their exact volume" {
         assert near(k.volume(k.cylinder(2.0, 5.0)?)?, 20.0 * PI, 1e-9)
         assert near(k.volume(k.cone(3.0, 0.0, 4.0)?)?, 12.0 * PI, 1e-9)
         assert near(k.volume(k.cone(2.0, 1.0, 3.0)?)?, 7.0 * PI, 1e-9)
+        assert near(k.volume(k.cone(5.0, 5.00000001, 1.0)?)?, 25.0 * PI, 1e-6)
         assert near(k.volume(k.sphere(3.0)?)?, 36.0 * PI, 1e-9)
         assert near(k.volume(k.torus(5.0, 1.0)?)?, 10.0 * PI * PI, 1e-6)
         assert near(k.volume(k.ellipsoid(1.0, 2.0, 3.0)?)?, 8.0 * PI, 1e-5)
@@ -52,6 +53,8 @@ test "sizes that make no solid are refused" {
         let k = Kernel.open()?
         defer Kernel.close(move k)
         assert why(try k.box(0.0, 1.0, 1.0)) == "box: the x size must be a number above zero"
+        assert why(try k.box(1e-8, 1.0, 1.0)) == "box: the x size must be longer than 1e-7 mm"
+        assert refusal(try k.sphere(1e-8)) == .Some(.BadInput) && refusal(try k.cone(1e-8, 0.0, 1.0)) == .Some(.BadInput)
         assert refusal(try k.box(1.0, 1.0, 1.0, .Center(at(0.0 / 0.0, 0.0, 0.0)))) == .Some(.BadInput)
         assert refusal(try k.cylinder(-1.0, 1.0)) == .Some(.BadInput) && refusal(try k.cone(0.0, 0.0, 1.0)) == .Some(.BadInput)
         assert refusal(try k.cylinder(1.0, 1.0, .{ at: at(std.f64.INFINITY, 0.0, 0.0) })) == .Some(.BadInput)

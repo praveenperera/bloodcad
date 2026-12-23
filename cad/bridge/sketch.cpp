@@ -18,7 +18,11 @@ TopoDS_Edge edge(const double* c, const gp_Ax3& plane, const TopoDS_Vertex& from
     const auto point = [&](double x, double y) {
         return plane.Location().Translated(gp_Vec(plane.XDirection()) * x + gp_Vec(plane.YDirection()) * y);
     };
-    if (c[0] == 0) return BRepBuilderAPI_MakeEdge(from, to);
+    if (c[0] == 0) {
+        BRepBuilderAPI_MakeEdge line(from, to);
+        if (!line.IsDone()) refuse(BC_BAD_INPUT, "a line needs two different points");
+        return line.Edge();
+    }
     const gp_Vec major = gp_Vec(plane.XDirection()) * c[7] + gp_Vec(plane.YDirection()) * c[8];
     // a clockwise parameter is a counterclockwise one seen from behind the plane
     const gp_Dir normal = c[9] < 0 ? plane.Direction().Reversed() : plane.Direction();
