@@ -79,3 +79,22 @@ test "a lid with a given thread sits free on its neck" {
     let gap = cad.closest_points(neck, lid).distance
     assert gap > 0.3 && gap < 0.6 && neck.shell_count() == 1 && lid.shell_count() == 1
 }
+
+/// A cover of 60 x 40 mm at its foot and 50 x 30 mm at its top, 12 mm high
+fn slanted_block() -> cad.Solid fails { cad.ShapeError } {
+    let foot = cad.Profile.new(cad.Loop.rectangle(60.0, 40.0)?)?
+    let top = cad.Profile.new(cad.Loop.rectangle(50.0, 30.0)?)?
+    cad.loft([cad.Section.at_height(foot, 0.0), cad.Section.at_height(top, 12.0)])?
+}
+
+test "a block with slanted sides, from two outlines and from its corners" {
+    let made = slanted_block()?
+    // the prismoid formula: the foot, four times the middle and the top
+    let volume = 12.0 / 6.0 * (60.0 * 40.0 + 4.0 * 55.0 * 35.0 + 50.0 * 30.0)
+    assert (made.volume() - volume).abs() < 1e-6
+    let corners: Vec<cad.V3> = []
+    for (x, y, z) in [(30.0f64, 20.0f64, 0.0f64), (25.0, 15.0, 12.0)] {
+        for (a, b) in [(x, y), (-x, y), (x, -y), (-x, -y)] { corners.push(cad.v3(a, b, z)) }
+    }
+    assert (cad.hull_points(corners)?.volume() - volume).abs() < 1e-6
+}

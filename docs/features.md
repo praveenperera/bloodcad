@@ -66,6 +66,17 @@ an opening can fail with `Tangled`. Another thickness or radius helps.
 
 - `extrude_shaped` twists, tapers and scales, up and down from the sketch.
   [Sheets](drawings.md) go up along any way and turn around any axis in their plane
+- `loft` joins outlines with the same edges at different heights. That is the short way to a block with slanted sides:
+
+```blood
+/// A cover of 60 x 40 mm at its foot and 50 x 30 mm at its top, 12 mm high
+fn slanted_block() -> cad.Solid fails { cad.ShapeError } {
+    let foot = cad.Profile.new(cad.Loop.rectangle(60.0, 40.0)?)?
+    let top = cad.Profile.new(cad.Loop.rectangle(50.0, 30.0)?)?
+    cad.loft([cad.Section.at_height(foot, 0.0), cad.Section.at_height(top, 12.0)])?
+}
+```
+
 - `loft_shaped` joins outlines with different edges, straight or smooth, and can
   start or end in a point. It takes no rails, and no faces to leave in a given
   direction
@@ -112,8 +123,8 @@ fn plate() -> cad.Solid fails { cad.ShapeError, cad.FeatureError } {
 - `join_all`, `cut_all`, `boolean_steps`, and `check_boolean`, which names doubts
   before a Boolean
 - `solid.halved`, `split_by`, `section` and `bodies`
-- `hull`, `minkowski` with a convex tool, `polyhedron`, `roof` and
-  `straight_skeleton`
+- `hull` around solids, `hull_points` around the corners of a block with flat sides at any slant,
+  `minkowski` with a convex tool, `polyhedron`, `roof` and `straight_skeleton`
 - `resize` to a size in mm
 
 ## Accuracy
