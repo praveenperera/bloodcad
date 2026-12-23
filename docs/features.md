@@ -205,7 +205,8 @@ tolerance: 0.022 mm with the default, and 0.005 mm with `Tolerance.new(0.002, 4.
 its facets. That works for rods, cones, balls and rings, and for a `fillet` along a straight edge
 between flat faces, around the rim of a rod or hole, and at a corner of a block. A bowl with
 rounded edges and a 2 mm wall has its inside exactly in place, and the wall is 1.995 mm in the
-middle of its facets.
+middle of its facets. A pointed cone that grows gets a ball around its tip, and one that shrinks
+keeps a sharp tip.
 
 Behind a round in an inner corner the facets grow with the radius. A 1.2 mm wall behind a 2 mm round
 has its inside at 3.2 mm, so its facets stray 1.6 times as far, up to 0.016 mm.
