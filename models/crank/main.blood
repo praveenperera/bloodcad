@@ -95,12 +95,14 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } fails { std
     provide { std.tasks.PoolTasks, Build } { kit.run<Crank>(std.os.args())? }
 }
 
-test "the crank turns all around, and jams when its rails are so high that the rod sinks onto them" {
-    provide { std.tasks.PoolTasks, Build } {
-        assert kit.make<Crank>([])?.passed()
-        // the rod sinks by the play below the disc and its own, so it ends 0.8 mm lower than it is modeled
-        let high = kit.make<Crank>(["rail=6.4"])?
-        let faults = [c.clone() for c in high.checks() if c.outcome == .Failed]
-        assert faults.len() == 1 && std.text.join(faults[0].parts, " ") == "rod base" && faults[0].measured == .Some(0.4)
+test "the rod joins the crank to the slider at every angle" {
+    let c = Crank { throw: 15.0, rod: 50.0, rail: 5.6, play: 0.4 }
+    // the slider goes back and forth by twice the throw
+    assert c.reach(0.0) == 65.0 && c.reach(180.0) == 35.0
+    for degrees in [0.0f64, 37.0, 90.0, 180.0, 271.0] {
+        let there = c.rod_at(degrees)
+        let (sin, cos) = cad.sin_cos_degrees(degrees)
+        assert there.point(cad.v3(15.0, 0.0, 0.0)).minus(cad.v3(15.0 * cos, 15.0 * sin, 0.0)).len() < 1e-9
+        assert there.point(cad.v3(65.0, 0.0, 0.0)).minus(cad.v3(c.reach(degrees), 0.0, 0.0)).len() < 1e-9
     }
 }
