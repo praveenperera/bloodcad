@@ -60,6 +60,9 @@ same. Where both solids end in the same plane, the blend ends flush with it.
 - **Other edges stay as they are.** Inner corners of one solid alone get no blend.
   Where the seam runs into such a corner, the blend stops with a small flat end. To
   avoid that, blend the parts of that solid first, and then the next one onto it
+- **Edges of the filling** are rounded by up to a cell, as everywhere on a grid. That is where it
+  ends flush with a face, and where the seam crosses a sharp edge. The ridge there can get small
+  teeth. Smaller cells make them smaller
 - **Ends that are almost in one plane** can lose or gain up to half a cell at the end
   of the blend, but never beyond the outer size of the part
 - Solids whose surfaces do not meet are refused, as `ImplicitError.Apart`. Use

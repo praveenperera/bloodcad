@@ -564,3 +564,30 @@ test "a grid keeps every body or refuses it, and leaves no crumbs" {
         assert turned.voxel_offset(-1.5, cell)?.shell_count() == 1
     }
 }
+
+test "a crumb that was left out stays out when distances are measured again" {
+    provide { std.tasks.PoolTasks } {
+        let main = Implicit.sphere(2.0)?.moved(Affine.shift(v3(4.0, 4.0, 4.0)))?
+        // two balls share a lens that is thinner than a cell
+        let low = Implicit.sphere(2.0)?.moved(Affine.shift(v3(11.5, 2.2, 4.0)))?
+        let high = Implicit.sphere(2.0)?.moved(Affine.shift(v3(11.5, 5.8, 4.0)))?
+        let grid = VoxelGrid.over(Bounds { low: v3(1.5, 1.5, 1.5), high: v3(15.5, 7.5, 7.5) }, Sampling.cell(1.0)?)?
+        let f = main.union(low.intersect(high)).sampled_on(grid)?
+        assert f.to_solid()?.shell_count() == 1
+        f.measure()?
+        assert f.to_solid()?.shell_count() == 1
+        f.offset(0.5)?
+        assert f.to_solid()?.shell_count() == 1
+    }
+}
+
+test "a small tool that only touches the part is no lost body" {
+    provide { std.tasks.PoolTasks } {
+        let part = box(8.0, 8.0, 8.0)?
+        let made = voxel_cut(part, box(0.7, 0.7, 0.7, .Corner(v3(8.0, 4.0, 4.0)))?, Sampling.cell(0.5)?)?
+        assert (made.volume() / 512.0 - 1.0).abs() < 0.02
+        // it counts as soon as it reaches in
+        let inside = try voxel_cut(part, box(0.7, 0.7, 0.7, .Corner(v3(7.5, 4.0, 4.0)))?, Sampling.cell(0.5)?)
+        assert inside.err() == .Some(.TooThin)
+    }
+}

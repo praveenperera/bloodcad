@@ -216,7 +216,13 @@ struct Slab { points: Vec<V3>, corners: Vec<u64>, tangled: bool }
 /// and the ones in a cell are chosen apart. Loose crumbs and closed pockets below half the volume of a cell
 /// are left out. Fails when nothing is left or when material reaches the rim
 /// of the grid
-pub fn Field.to_solid(f: Field) -> Solid needs { std.tasks.Tasks } fails { ImplicitError } {
+pub fn Field.to_solid(f: Field) -> Solid needs { std.tasks.Tasks } fails { ImplicitError } { f.surface()?.solid }
+
+/// The solid of a field. It is `trimmed` if crumbs or pockets were left out, whose places still have the
+/// sign of the other side in the field
+struct FieldSurface { solid: Solid, trimmed: bool }
+
+fn Field.surface(f: Field) -> FieldSurface needs { std.tasks.Tasks } fails { ImplicitError } {
     if f.at_rim(0.0f32) { fail .LeavesGrid }
     let g = f.grid
     let layers = Vec.from_fn<u64>(g.z) { z => z }
@@ -233,22 +239,22 @@ pub fn Field.to_solid(f: Field) -> Solid needs { std.tasks.Tasks } fails { Impli
         for p in s.points { points.push(p) }
         for c in s.corners { corners.push(c) }
     }
-    drop_crumbs(mut points, mut corners, CRUMB * g.cell * g.cell * g.cell)
+    let trimmed = drop_crumbs(mut points, mut corners, CRUMB * g.cell * g.cell * g.cell)
     if corners.len() == 0 { fail .Nothing }
     // `Solid.from_triangles` would search for all this again, which takes most of the time for a lattice
     let pair = voxel_pairs(points.len(), corners)
     let s = Solid.from_sides(points, corners, move pair)
     if !(s.volume() > 0.0) { fail .Tangled }
-    s
+    FieldSurface { solid: s, trimmed }
 }
 
 /// Removes separate surfaces around less than `least` mm³: crumbs that came loose from a sharp corner, and
-/// pockets that closed between two walls
-fn drop_crumbs(mut points: Vec<V3>, mut corners: Vec<u64>, least: f64) {
+/// pockets that closed between two walls. Tells whether there were any
+fn drop_crumbs(mut points: Vec<V3>, mut corners: Vec<u64>, least: f64) -> bool {
     let (root, volume) = surfaces_apart(points, corners)
     let small = false
     for p in 0..points.len() { if root[p].to_u64() == p && volume[p].abs() < least { small = true } }
-    if !small { return }
+    if !small { return false }
     let kept: Vec<V3> = []
     let number: Vec<u64> = Vec.filled(points.len(), 0)
     for p in 0..points.len() {
@@ -260,6 +266,7 @@ fn drop_crumbs(mut points: Vec<V3>, mut corners: Vec<u64>, least: f64) {
     for c in corners { if volume[root[c].to_u64()].abs() >= least { rest.push(number[c]) } }
     points = move kept
     corners = move rest
+    true
 }
 
 /// Finds the other side of every edge

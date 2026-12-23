@@ -234,7 +234,13 @@ pub fn Field.measure(mut f: Field) needs { std.tasks.Tasks } fails { ImplicitErr
 
 /// The distance to the surface at every place, measured from its triangles
 fn Field.measured(f: Field) -> Vec<f32> needs { std.tasks.Tasks } fails { ImplicitError } {
-    let far = f.to_solid()?.distances_on(f.grid)
+    let FieldSurface { solid, trimmed } = f.surface()?
+    if trimmed {
+        // the signs of the field would bring back what was left out
+        let facets = solid.facets().weighed()
+        return solid.signed_on(facets, f.grid, facets.hits_along(f.grid, 0))
+    }
+    let far = solid.distances_on(f.grid)
     let row = f.grid.x
     // the sign stays as it is, as it says which side of the surface a place is on
     std.tasks.par_for_chunks_mut(mut far, row, { i, mut out =>

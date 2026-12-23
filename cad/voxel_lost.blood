@@ -80,6 +80,8 @@ fn root_of(mut root: Vec<u32>, p: u64) -> u64 {
 /// Whether a separate body or cavity near a box is too small for the cells. Flat scraps of a broken mesh do
 /// not count, and neither does a shell inside of the material of another one. Needs `weighed`
 fn Facets.has_speck(f: Facets, points: [V3], corners: [u64], cell: f64, within: Bounds) -> bool {
+    // what only touches the box from outside does not matter in it
+    let near = within.grown(-LEVEL)
     let (root, volume) = surfaces_apart(points, corners)
     let small = LEAST_BODY * cell * cell * cell
     let looked: Vec<bool> = Vec.filled(points.len(), false)
@@ -88,7 +90,7 @@ fn Facets.has_speck(f: Facets, points: [V3], corners: [u64], cell: f64, within: 
         let (a, b, c) = (points[corners[3 * t]], points[corners[3 * t + 1]], points[corners[3 * t + 2]])
         let k = root[corners[3 * t]].to_u64()
         let size = volume[k].abs()
-        if looked[k] || size >= small || size < 1e-3 * small || !within.touches(Bounds.of([a, b, c])) { continue }
+        if looked[k] || size >= small || size < 1e-3 * small || !near.touches(Bounds.of([a, b, c])) { continue }
         let n = b.minus(a).cross(c.minus(a))
         if n.len() == 0.0 { continue }
         looked[k] = true
