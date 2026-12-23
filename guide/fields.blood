@@ -1,0 +1,290 @@
+namespace guide
+
+/// A line for each field that has a name, up to so many bytes. A name such as `wall` is in more than twenty types
+const MOST_LINES: u64 = 5000
+
+/// A public field of a struct, or a case of an enum
+struct Item {
+    /// The field as the source has it, such as `depth: Option<f64> = .None`
+    text: str
+    /// Its comment in one line
+    note: str
+}
+/// An item, and where its type is in the list of calls
+struct Held { type: u64, item: Item }
+
+fn Item.name(i: Item) -> str { i.text[0..i.text.skip_bytes(0, { b => is_in_name(b) })].clone() }
+fn is_in_name(b: u8) -> bool { is_of_type(b) || b == '_' }
+
+/// What stands between the braces of a type
+fn Call.body(c: Call) -> str {
+    let text = c.text.trim_end()
+    let start = place(text, "{") ?? return ""
+    text[start + 1..if text.ends_with("}") { text.len() - 1 } else { text.len() }].clone()
+}
+/// The lines of a comment as one. The last sentence of a paragraph has no full stop there
+fn in_one_line(lines: [str]) -> str {
+    let out = ""
+    for line in lines {
+        if line.is_empty() { if !out.is_empty() && !out.ends_with(".") { out.push(".") }; continue }
+        if !out.is_empty() { out.push(" ") }
+        out.push(tidy(line))
+    }
+    without_end(out, ".")
+}
+/// The public fields of a struct, or the cases of an enum
+fn Call.items(c: Call) -> Vec<Item> {
+    let out: Vec<Item> = []
+    if !(c.kind is .Struct | .Enum) { return out }
+    let (note, open): (Vec<str>, str) = ([], "")
+    // a comment inside of the braces of a case is about the part that follows it
+    let inner: Vec<str> = []
+    for line in c.body().lines() {
+        let own = tidy(line)
+        if own.starts_with("///") {
+            let said = without_start(without_start(own, "///"), " ")
+            if open.is_empty() { note.push(said) } else { inner.push(said) }
+            continue
+        }
+        own = tidy(before(own, "//"))
+        if own.is_empty() { continue }
+        if !inner.is_empty() { note.push(""); note.push("`${before(own, ":")}`: ${in_one_line(inner)}."); inner.clear() }
+        // a case can go on for several lines
+        let comma = if open.is_empty() || open.ends_with("{") || open.ends_with(",") || own.starts_with("}") { "" } else { "," }
+        open = tidy("$open$comma $own")
+        if open.count("{") > open.count("}") || open.count("(") > open.count(")") { continue }
+        for piece in pieces(open) {
+            if !piece.is_empty() && !piece.starts_with("priv ") { out.push(Item { text: without_start(piece, "pub "), note: in_one_line(note) }) }
+        }
+        note.clear()
+        open = ""
+    }
+    out
+}
+
+/// Whether a text of a package names a type
+fn Call.is_named_in(c: Call, text: str, space: str) -> bool {
+    let name = c.last_name()
+    let at: u64 = 0
+    while place(text, name, at) is .Some(start) {
+        at = start + name.len()
+        if (start > 0 && is_in_name(text.byte(start - 1))) || (at < text.len() && is_in_name(text.byte(at))) { continue }
+        // a case of an enum can have the name of a type
+        if start == 0 || text.byte(start - 1) != '.' { if space == c.space { return true }; continue }
+        let front = "${c.space}."
+        if start >= front.len() && text.matches_at(start - front.len(), front) { return true }
+    }
+    false
+}
+/// The functions that take a type, without its own methods
+fn Guide.takers(g: Guide, type: u64) -> Vec<str> {
+    let own = "${g.calls[type].name}."
+    [c.name.clone() for c in g.calls if c.kind == .Fn && !c.name.starts_with(own) && g.calls[type].is_named_in(before(before(c.text, ") -> "), " fails {"), c.space)]
+}
+/// What a model does with a type: the functions that take it, or the fields that hold it, or the functions that give it
+fn Guide.uses(g: Guide, type: u64) -> str {
+    let takers = g.takers(type)
+    if !takers.is_empty() { return "Taken by: ${some_of(takers)}\n" }
+    let holders: Vec<str> = []
+    for i in 0..g.calls.len() {
+        if i == type || !(g.calls[i].kind is .Struct | .Enum) || !g.calls[type].is_named_in(g.calls[i].text, g.calls[i].space) { continue }
+        for item in g.calls[i].items() {
+            if !g.calls[type].is_named_in(item.text, g.calls[i].space) { continue }
+            let own = g.takers(i)
+            holders.push("${g.calls[i].name}.${item.name()}${if own.is_empty() { "" } else { " for ${some_of(own)}" }}")
+        }
+    }
+    if !holders.is_empty() { return "Goes into: ${some_of(holders)}\n" }
+    let last = g.calls[type].last_name()
+    let givers = [c.name.clone() for c in g.calls if c.kind == .Fn && gives(c.text, last)]
+    if givers.is_empty() { "" } else { "Given by: ${some_of(givers)}\n" }
+}
+fn some_of(names: [str]) -> str {
+    let shown = [n.clone() for n in names[0..std.num.min(names.len(), 6)]]
+    "${std.text.join(shown, ", ")}${if names.len() > 6 { " and ${names.len() - 6} more" } else { "" }}"
+}
+
+/// Every field and case of this name, also as a part of a case such as `radius` of `Countersink { radius: f64, degrees: f64 }`
+fn Guide.held_as(g: Guide, name: str) -> Vec<Held> {
+    let out: Vec<Held> = []
+    for i in 0..g.calls.len() {
+        // most types do not have it, and need no closer look
+        if g.calls[i].space == "check" || !g.calls[i].text.contains(name) { continue }
+        for item in g.calls[i].items() {
+            let parts = place(item.text, "{")
+            let is_part = g.calls[i].kind == .Enum && parts is .Some(at) && pieces(item.text[at + 1..item.text.len()]).any({ p => p.starts_with("$name:") })
+            if item.name() == name || is_part { out.push(Held { type: i, item: item.clone() }) }
+        }
+    }
+    out
+}
+
+/// The answer about a field or a case with its type in front, such as `kit.PartOptions.most_reach`, also without the package
+fn Guide.field_named(g: Guide, asked: str) -> Option<str> {
+    let q = field_asked(asked) ?? return .None
+    if !q.contains(".") { return .None }
+    let last = after_last(q, ".")
+    let type = without_end(q, ".$last")
+    if after_last(type, ".").is_empty() || !is_large(after_last(type, ".").byte(0)) { return .None }
+    let place = g.type_named(type) ?? return .None
+    for item in g.calls[place].items() { if item.name() == last { return .Some(g.field(Held { type: place, item: item.clone() })) } }
+    .None
+}
+fn Guide.type_named(g: Guide, name: str) -> Option<u64> {
+    if g.by_name.lookup(name) is .Some(i) { return .Some(i) }
+    for space in SPACES { if g.by_name.lookup("$space.$name") is .Some(i) { return .Some(i) } }
+    .None
+}
+/// A name as a program writes it, such as `most_reach:` or `.Countersink`, without what is around it
+fn field_asked(asked: str) -> Option<str> {
+    let q = without_end(if asked.starts_with(".") { asked[1..asked.len()].clone() } else { asked.clone() }, ":")
+    if q.is_empty() || !is_letter(q.byte(0)) || !all_of(q, { b => is_of_call(b) }) || q.ends_with(".") { .None } else { .Some(q) }
+}
+
+/// All about one field
+fn Guide.field(g: Guide, h: Held) -> str {
+    let c = g.calls[h.type].clone()
+    let name = h.item.name()
+    let out = "${c.name}.${h.item.text}\n${if h.item.note.is_empty() { "" } else { "  ${h.item.note}\n" }}"
+    out.push("${if c.kind == .Enum { "A case" } else { "A field" }} of ${c.name}${if c.doc.is_empty() { "" } else { ": ${c.summary()}" }}\n${g.uses(h.type)}")
+    // a short name is a word of the text too, and only code has it with a sign beside it
+    let code = if c.kind == .Enum { ".$name" } else if name.contains("_") { name } else { "$name:" }
+    let points = [if s.is_overview() { 0.0f64 } else { count_of(s.text, code).to_f64() } for s in g.pages.sections]
+    let best = best_of(points, 2)
+    if !best.is_empty() { out.push("In the guides: ${g.command} ${std.text.join([g.pages.sections[k].name.clone() for k in best], " ")}\n") }
+    out
+}
+
+/// All fields and cases of a name without a type, in so many bytes: the whole answer about a single one, or a line for each
+fn Guide.fields_called(g: Guide, asked: str, room: u64) -> Option<str> {
+    let q = field_asked(asked) ?? return .None
+    let name = after_last(q, ".")
+    let all = g.held_as(name)
+    if all.is_empty() { return .None }
+    if all.len() == 1 {
+        let one = g.field(all[0])
+        if one.len() <= room { return .Some(one) }
+    }
+    // what a function takes comes before what one gives, and `cad` before the other packages
+    let points: Vec<f64> = []
+    for h in all {
+        let c = g.calls[h.type]
+        let space: u64 = 0
+        while space < SPACES.len() && SPACES[space] != c.space { space += 1 }
+        let use = g.uses(h.type)
+        // an option is what somebody writes, and an error or a result is only read
+        let last = g.calls[h.type].last_name()
+        let is_option = last.ends_with("Options") || last.ends_with("Spec")
+        let weight: f64 = if last.ends_with("Error") { 0.0 } else if is_option { 30.0 } else if use.starts_with("Taken") { 20.0 } else if use.contains(" for ") { 10.0 } else { 1.0 }
+        points.push(weight + (SPACES.len() - space).to_f64() / 10.0 + if h.item.name() == name { 5.0 } else { 0.0 })
+    }
+    let type = without_end(q, ".$name")
+    let out = "${if type != q && g.type_named(type) is .Some(i) { "${g.calls[i].name} has no `$name`. " } else { "" }}${all.len()} types have `$name`:\n"
+    let left: u64 = all.len()
+    for i in best_of(points, all.len()) {
+        let line = g.field_line(all[i])
+        if out.len() + line.len() + 100 > room { break }
+        out.push(line)
+        left -= 1
+    }
+    if left == all.len() { return .None }
+    if left > 0 { out.push("  and $left more. With its type in front, a field is a topic too: ${g.topic("PartOptions.brim")}\n") }
+    .Some(out)
+}
+fn Guide.field_line(g: Guide, h: Held) -> str {
+    let said = before(h.item.note, ". ")
+    "  ${g.calls[h.type].name}.${h.item.text}${if said.is_empty() { "" } else { "  // $said" }}\n"
+}
+
+// ---- names that nothing has
+
+/// Words of other programs for the same thing, and the word of BloodCAD
+const SAME: [(str, str); 8] = [("min", "least"), ("minimum", "least"), ("smallest", "least"), ("max", "most"), ("maximum", "most"), ("largest", "most"), ("num", "count"), ("thick", "thickness")]
+
+/// The words of a name in small letters: `min_wall` and `LoftOptions` have two each
+fn parts_of_name(name: str) -> Vec<str> {
+    let spaced = ""
+    for i in 0..name.len() {
+        if is_large(name.byte(i)) && i > 0 && !is_large(name.byte(i - 1)) { spaced.push(" ") }
+        spaced.push(if is_in_name(name.byte(i)) && name.byte(i) != '_' { name[i..i + 1] } else { " " })
+    }
+    let out: Vec<str> = []
+    for word in tidy(std.text.ascii_lower_str(spaced)).split(" ") {
+        let own = stem(word)
+        for (other, ours) in SAME { if own == other { own = ours.clone() } }
+        if !own.is_empty() { out.push(own) }
+    }
+    out
+}
+fn count_in(words: [str], counts: |str| -> bool) -> f64 {
+    let sum = 0.0f64
+    for w in words { if counts(w) { sum += 1.0 } }
+    sum
+}
+/// Whether one letter is missing, added or wrong, or two are swapped
+fn is_one_off(a: str, b: str) -> bool {
+    if a == b || a.len() < 4 || a.len() > b.len() + 1 || b.len() > a.len() + 1 { return false }
+    let shorter = std.num.min(a.len(), b.len())
+    let front: u64 = 0
+    while front < shorter && a.byte(front) == b.byte(front) { front += 1 }
+    let back: u64 = 0
+    while back < shorter - front && a.byte(a.len() - 1 - back) == b.byte(b.len() - 1 - back) { back += 1 }
+    let (left, right) = (a.len() - front - back, b.len() - front - back)
+    if left <= 1 && right <= 1 { return true }
+    left == 2 && right == 2 && a.byte(front) == b.byte(front + 1) && a.byte(front + 1) == b.byte(front)
+}
+
+/// A name of something, the topic that leads to it, and what it is
+struct Name { own: str, full: str, line: str, note: str }
+
+fn Guide.names(g: Guide) -> Vec<Name> {
+    let out: Vec<Name> = []
+    for c in g.calls {
+        out.push(Name { own: c.last_name(), full: c.name.clone(), line: "  ${g.topic(c.name)}   ${c.summary()}\n", note: c.summary() })
+        for item in c.items() {
+            let full = "${c.name}.${item.name()}"
+            out.push(Name { own: item.name(), full: full.clone(), line: "  ${g.topic(full)}   ${if item.note.is_empty() { item.text.clone() } else { before(item.note, ". ") }}\n", note: item.note.clone() })
+        }
+    }
+    out
+}
+
+/// What somebody may have meant by a name that nothing has. A single name that is one letter off comes with its answer
+fn Guide.nearest_names(g: Guide, q: str) -> str {
+    let names = g.names()
+    let last = after_last(q, ".")
+    let near: Vec<str> = []
+    for n in names {
+        let found = if !q.contains(".") { if is_one_off(q, n.own) { n.own.clone() } else { continue } }
+            else if is_one_off(q, n.full) || is_one_off(q, without_start(n.full, "${before(n.full, ".")}.")) { n.full.clone() } else { continue }
+        if !near.contains(found) { near.push(found) }
+    }
+    if near.len() == 1 && g.answer(near[0]) is .Some(answer) { return " The nearest name is ${near[0]}:\n$answer" }
+    let asked = parts_of_name(last)
+    // a package says nothing about the name
+    let front = if q.byte(0) == '.' || !is_large(after_last(without_end(q, ".$last"), ".").byte(0)) { "" } else { without_end(q, last) }
+    let points: Vec<f64> = []
+    for n in names {
+        let (own, note) = (parts_of_name(n.own), words_of(n.note))
+        let shared = count_in(asked, { w => own.contains(w) })
+        let told = count_in(asked, { w => !own.contains(w) && has(note, w) })
+        let sum = 4.0 * shared / std.num.max(asked.len(), own.len()).to_f64() + if shared + told >= asked.len().to_f64() { told / asked.len().to_f64() } else { 0.0 }
+        sum += 2.0 * alike(bare(last), bare(n.own)) + if is_one_off(last, n.own) { 4.0 } else { 0.0 }
+        // with a type in front, its own fields are the likely ones
+        if sum > 0.0 && front.len() > 1 && (n.full.starts_with(front) || n.full.contains(".$front")) { sum += 1.0 }
+        // an error is seldom what somebody wants to write
+        if place(n.full, "Error.").is_some() { sum -= 1.0 }
+        points.push(if sum < 0.7 { 0.0 } else { sum })
+    }
+    // one line for a name that several types have
+    let (out, had): (str, Vec<str>) = ("", [])
+    for i in best_of(points, 30) {
+        let n = names[i]
+        if had.contains(n.own) || had.len() == 6 { continue }
+        had.push(n.own.clone())
+        let count: u64 = 0
+        for other in names { if other.own == n.own { count += 1 } }
+        out.push(if count == 1 || (front.len() > 1 && n.full.contains(front)) { n.line.clone() } else { "  ${g.topic(n.own)}   $count have this name, such as ${n.full}\n" })
+    }
+    if out.is_empty() { "" } else { " The nearest names:\n$out" }
+}

@@ -9,7 +9,7 @@ files that OrcaSlicer opens.
 
    ```sh
    scripts/guide.sh snap fit                         # a task
-   scripts/guide.sh cad.shell cad.thread_ridge       # calls, with all their options
+   scripts/guide.sh cad.shell most_reach             # calls with their options, or one
    scripts/guide.sh 'FAIL overlap'                   # an error, or a whole message in quotes
    scripts/guide.sh models.md#fits                   # a section that a page or an answer names
    ```
