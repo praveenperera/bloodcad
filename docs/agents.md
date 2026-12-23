@@ -225,7 +225,7 @@ with a star, the rest is up to you.
 | --- | --- |
 | Walls | At least 0.8 mm, which is two lines. 1.2 mm or more if they carry a load |
 | Floors and lids | At least 0.8 mm |
-| Overhangs * | Up to 50° from upright prints without supports, and so do short bridges and small holes on their side: [recipes.md](recipes.md#is-this-overhang-fine). Else turn the part, or bevel the underside at 45° |
+| Overhangs * | Up to 50° from upright prints without supports, and so do short bridges and round holes on their side up to about 8 mm, although `check` warns about them: [recipes.md](recipes.md#is-this-overhang-fine). Else turn the part, or bevel the underside at 45° |
 | Gaps between parts * | `printer.gap(.Sliding)` and other fits give the size, and `clearance` checks it: [models.md](models.md#fits) |
 | Round holes | Come out a little small. `printer.hole(8.0)` gives the size to model for an upright hole of 8 mm |
 | Letters | Strokes and gaps of at least 0.4 mm: [text.md](text.md#sizes) |
@@ -327,6 +327,9 @@ mkdir -p build
 blood build mybox.main --dev -o build/mybox
 build/mybox export --out out/mybox
 ```
+
+An error in one package stops the builds of all others in the workspace. So finish a part, or take it out of
+`workspace.blood`, before you build the next one.
 
 ## Known limits
 

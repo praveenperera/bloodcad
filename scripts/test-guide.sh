@@ -72,7 +72,7 @@ done
 if build/check nofile.stl 2> refused; then echo "FAIL took a file that is not there"; exit 1; fi
 grep -qx 'check: cannot read nofile.stl' refused
 
-# every function in the guide makes a solid of the volume worked out by hand:
+# every function in the guide makes a solid of the volume worked out by hand, except for one that measures a file:
 # a wedge of 90 mm from 2 to 20 mm high, a plate of 30 x 50 with a round hole of 9 mm and a slot of 4.5 mm,
 # a rounded box of 60 x 40 x 30 without its inside, a rounded plate with 28 holes, and one with a hole and its cone
 cp -r models/starter models/guide
@@ -89,6 +89,14 @@ test "guide hanger" { assert volume_near(hanger()?, 4164.0) }
 test "guide soft_box" { assert volume_near(soft_box()?, 11987.6) }
 test "guide perforated" { assert volume_near(perforated()?, 10309.5) }
 test "guide countersunk" { assert volume_near(countersunk()?, 4385.8) }
+test "guide hole_spacing" {
+    provide { std.sys.MemFs } {
+        let plate = cad.box(40.0, 20.0, 3.0)?
+        for x in [8.0f64, 29.5] { plate = cad.drill(plate, .{ at: cad.v3(x, 10.0, 0.0), radius: 2.5 })? }
+        std.sys.Fs.write("plate.stl", plate.to_stl()?)?
+        assert (hole_spacing("plate.stl")? - 21.5).abs() < 1e-4
+    }
+}
 END
 } > models/guide/main.blood
 for name in $(sed -n 's/^fn \([a-z_]*\).*/\1/p' "$work/functions"); do

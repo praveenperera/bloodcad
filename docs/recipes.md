@@ -51,20 +51,36 @@ size: 109.6 x 18.95 x 25 mm, from (-54.8, -9.475, 0) to (54.8, 9.475, 25)
 ```
 
 A second file adds the distance between both. The files in `parts/` lie the way they print, so export two parts in
-their places before you compare them, or measure in a test, as [models.md](models.md#test) shows. The program is short,
-so copy it when you need other numbers from a file. [inspect.md](inspect.md#measuring) lists what can be measured.
+their places before you compare them, or measure in a test, as [models.md](models.md#test) shows. For other numbers, a
+program of your own reads the file. [inspect.md](inspect.md#measuring) lists what can be measured:
+
+```blood
+/// How far apart the axes of the two upright holes of 5 mm are, in a file that `export` wrote
+fn hole_spacing(path: str) -> f64
+needs { std.sys.Fs } fails { std.sys.IoError, cad.ImportError, cad.ShapeError, cad.InspectError } {
+    let part = cad.read_stl(std.sys.Fs.read(path)?)?.to_solid()?
+    let holes = part.topology()?.find_faces(cad.face_finder().cylinder().with_radius(2.5))?.all()?
+    let places: Vec<cad.V2> = []
+    for hole in holes {
+        // `through` is any point on the axis, so its height says nothing about an upright hole
+        if hole.kind() is .Cylinder { axis, hollow: true, .. } { places.push(cad.v2(axis.through.x, axis.through.y)) }
+    }
+    assert places.len() == 2
+    places[0].minus(places[1]).len()
+}
+```
 
 A wall counts where two faces are within 30 degrees of parallel. So the check says `a sharp edge` where they meet, as
 at the tip of a wedge or in the corner of a letter. That hides the thinnest wall elsewhere, so look at a cut then.
 
 ## Is this overhang fine?
 
-`kit` warns when more than 1 mm² of a part faces down within 40 degrees of level, since it cannot know what holds it.
+`kit` warns, and names the place with the part turned the way it prints, when more than 1 mm² of it faces down within 40 degrees of level, since it cannot know what holds it.
 These usually print without supports. They are common rules for PLA and a 0.4 mm nozzle, not tests of this project:
 
 | What hangs | Supports |
 | --- | --- |
-| The top of a round hole that lies on its side, up to about 10 mm wide | None. It sags a little, so give a screw 0.2 mm more room |
+| The top of a round hole that lies on its side, up to about 8 mm wide | None. It sags a little, so give a screw 0.2 mm more room |
 | A ledge up to 1 mm wide | None |
 | A flat roof held at both ends, up to about 20 mm long | None, it is a bridge. Its underside is rough |
 | A flat roof held at one side, or a wide one in the middle of nowhere | Yes, or turn the part, or bevel it at 45 degrees |

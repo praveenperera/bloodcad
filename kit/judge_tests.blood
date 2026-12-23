@@ -55,7 +55,7 @@ test "each fault of a single part is found with its measured value" {
         twice = cad.cut(twice, block(10.0, 10.0, 10.0, cad.v3(10.0, 0.0, 10.0))?)?
         let holed = Design.new(Printer.unmeasured())
         let _ = holed.part("holed", twice)?
-        std.test.assert_eq("hollows", found(holed)?[0].text, "sealed, so nobody sees them and no support can leave. They have 1000 mm3 inside 10 x 10 x 10 mm around (10, 0, 10); 40 mm3 inside 2 x 4 x 5 mm around (-10, 0, 10)")
+        std.test.assert_eq("hollows", found(holed)?[0].text, "sealed, so nobody sees them and no support can leave. They have 1000 mm3 inside 10 x 10 x 10 mm around (10, 0, 10); 40 mm3 inside 2 x 4 x 5 mm around (-10, 0, 10), with the part turned the way it prints")
 
         // a sealed hollow only warns, and its ceiling hangs over
         let hollow = Design.new(Printer.unmeasured())
