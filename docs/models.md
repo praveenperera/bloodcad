@@ -476,6 +476,23 @@ Parts that rest on each other have a gap of zero. Pass `pull` to lift the second
 leaving it inside the gap, such as 2 mm up for a 4 mm deep lip. In a slanted slot, pull along the slot:
 `cad.Affine.turn_x(20.0).vector(cad.v3(0.0, 0.0, 2.0))`.
 
+`rests_on` checks that they do rest on each other:
+
+```blood
+// a shelf that lies on its bracket. A rib of the bracket keeps it in place
+let bracket = cad.union(block(60.0, 40.0, 20.0, 0.0)?, block(40.0, 4.0, 30.0, 0.0)?)?
+let shelf = cad.cut(block(60.0, 80.0, 6.0, 20.0)?, block(40.4, 4.4, 8.0, 19.0)?)?
+let bracket = design.part("bracket", bracket)?
+let shelf = design.part("shelf", shelf)?
+design.rests_on(shelf, bracket)?
+design.clearance(bracket, shelf, .Gap(0.2), .{ pull: cad.v3(0.0, 0.0, 2.0) })?
+```
+
+It slides the first part down until it meets the second one, and fails if that takes more than 0.05 mm. Another limit is
+`within`, and `down` takes another direction, as for a hook on a wall. Only these two parts count, and whether
+the upper one would tip over there does not. `.Gap(0.0)` is refused, because it would let the parts overlap slightly and
+would not notice a gap.
+
 **Press fits** may overlap. With `.Press`, or a negative gap such as `.Gap(-0.05)`, two parts may share material up to
 the requested depth, plus `within`. Every other pair of parts still must not overlap. Depth is
 measured straight across the shared material from twelve points on each of its triangles. That is exact where flat walls
@@ -711,6 +728,7 @@ are checked before that rounding.
 | `body-width` | The narrowest wall, rib or stroke of each body, in mm, seen from above in cuts between its flat faces, and near both ends where walls lean. Pointed ends and thin floors do not count. OrcaSlicer may leave out thinner ones without a message, see [orcaslicer.md](orcaslicer.md#several-filaments) | 0.5, and 0.55 for one that starts on the bed, or `least_width` | **only warns**, but fails below `least_width` |
 | `overlap` | Material that two parts share in the finished object, in mm³. Also that of two bodies of one part. For pressed parts, how deep they overlap, in mm | 0, or what the model says | fails |
 | `clearance` | A gap that you asked for, in mm. An overlap counts below zero | the gap ± `within` | fails |
+| `rests-on` | How far a part may still go down until it meets the one that it [rests on](#fits), in mm | `within`, 0.05 | fails |
 | `fill` | Material of a split part that none of its pieces and pins has, in mm³ | the gaps of its joints | fails |
 | `slide` | Material in the way of a dovetail while it slides in, in mm³ | 0 | fails |
 | `movement` | The smallest gap between parts of a [movement](#parts-that-move), in mm, to within 0.05. For parts that meet, how deep they go into each other | `gap`, or no contact | fails |

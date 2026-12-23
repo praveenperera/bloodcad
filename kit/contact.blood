@@ -152,7 +152,7 @@ fn Design.measure(d: Design, c: Clearance) -> Check fails { cad.ShapeError } {
         }
         .Stuck => 0.0
     }
-    let hint = if gap == 0.0 && !c.is_pressed() { ". They touch. If they should rest on each other, give `pull` in the clearance" } else { "" }
+    let hint = if gap == 0.0 && !c.is_pressed() { ". They touch. If they should rest on each other, give `pull` in the clearance, and ask `rests_on` whether they do" } else { "" }
     let check = c.check(names, gap, "$wanted$pulled$hint")
     if check.outcome == .Failed && gap > 0.0 {
         // two parts can be closer in another place than the one that was meant

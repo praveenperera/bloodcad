@@ -205,3 +205,26 @@ test "a table gets supports and a pole a brim" {
         std.test.assert_eq("warnings", std.text.join(warned, ", "), "table-two: overhang, pole-two: foot")
     }
 }
+
+test "a shelf rests on its bracket" {
+    provide { std.tasks.PoolTasks, BuildShelf } { assert kit.faults<Shelf>([]) == [] }
+}
+struct Shelf {}
+impl kit.Model for Shelf {
+    fn id() -> str { "shelf" }
+    fn about() -> str { "the example of a part that lies on another one" }
+    fn sizes(mut d: kit.Dimensions) -> Shelf { Shelf {} }
+}
+layer BuildShelf: kit.Builder {
+    fn build(chosen: kit.Chosen, printer: kit.Printer) -> kit.Design fails { kit.Error, cad.ShapeError } {
+        let design = kit.Design.new(printer)
+        // a shelf that lies on its bracket. A rib of the bracket keeps it in place
+        let bracket = cad.union(block(60.0, 40.0, 20.0, 0.0)?, block(40.0, 4.0, 30.0, 0.0)?)?
+        let shelf = cad.cut(block(60.0, 80.0, 6.0, 20.0)?, block(40.4, 4.4, 8.0, 19.0)?)?
+        let bracket = design.part("bracket", bracket)?
+        let shelf = design.part("shelf", shelf)?
+        design.rests_on(shelf, bracket)?
+        design.clearance(bracket, shelf, .Gap(0.2), .{ pull: cad.v3(0.0, 0.0, 2.0) })?
+        design
+    }
+}
