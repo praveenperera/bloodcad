@@ -4,6 +4,8 @@ namespace cad
 @derive(Copy, Eq, std.Show) pub enum ImplicitError {
     /// The kernel refused a Boolean between a solid and one from a grid
     Shape(ShapeError)
+    /// The exact way that goes first refused for a reason that a grid does not change
+    Feature(FeatureError)
     /// Two solids whose surfaces do not meet, so there is no seam to blend
     Apart
     /// A size, radius, distance or factor that is not a number, not above zero or beyond `REACH`

@@ -1,0 +1,181 @@
+namespace cad
+
+fn refused_with(r: Result<Walled, ImplicitError>) -> Option<ImplicitError> { match r { .Ok(_) => .None, .Err(e) => .Some(e) } }
+
+/// Two rods through each other, like a pipe with a branch. The exact way refuses all walls in it
+fn crossing_rods() -> Solid fails { ShapeError } {
+    let coarse = Tolerance.new(0.05, 15.0)?
+    union(cylinder(8.0, 30.0, .{ centered: true, tolerance: coarse })?.moved(Affine.turn_x(90.0))?, cylinder(6.0, 18.0, .{ tolerance: coarse })?)?
+}
+
+/// Whether a wall came out whole, and as exact as it says
+fn wall_holds(w: Walled, shells: u64, most: f64) -> bool {
+    let .Grid { error, .. } = w.way else { return false }
+    sound(w.solid) && !w.solid.is_tangled() && w.solid.shell_count() == shells && error <= most
+}
+
+/// How much the volume of a wall from the grid differs from the exact one, as a part of it
+fn wall_differs(s: Solid, kept: [bool], what: LayerUse, depth: f64) -> f64
+needs { std.tasks.Tasks } fails { ShapeError, FeatureError, ImplicitError } {
+    let exact = Layer.checked(s, kept.to_vec(), if what == .Around || what == .Grown { 1.0 } else { -1.0 }, depth, Tolerance.standard())?.made_into(what)?
+    let made = s.layer_on_grid(kept, what, depth, .None)?
+    let .Grid { cell, error, .. } = made.way else { return 1.0 }
+    if !sound(made.solid) || made.solid.is_tangled() || error > cell || made.solid.shell_count() != exact.shell_count() { return 1.0 }
+    (made.solid.volume() / exact.volume() - 1.0).abs()
+}
+
+/// The largest difference between the distance to a solid that points should have and the one they have,
+/// among those farther than `from` from it
+fn wall_off(s: Solid, made: Solid, depth: f64, from: f64) -> f64 {
+    let f = s.facets()
+    let stack: Vec<(f64, u64)> = []
+    let most = 0.0
+    for p in made.points {
+        let gap = f.nearest2(p, 1e9, mut stack).sqrt()
+        if gap > from { most = most.max((gap - depth).abs()) }
+    }
+    most
+}
+
+test "a wall in crossing rods comes from a grid and keeps its thickness" {
+    provide { std.tasks.PoolTasks } {
+        let s = crossing_rods()?
+        assert declined(try hollow(s, 1.2)) == .Some(.TooLarge)
+        let made = any_hollow(s, 1.2)?
+        assert wall_holds(made, 2, 0.2)
+        let .Grid { cell, error, .. } = made.way else { assert false; return }
+        assert near(cell, 0.3, 1e-12)
+        assert wall_off(s, made.solid, 1.2, 1e-6) <= error + 1e-6
+        // the outside is the old surface itself
+        assert made.solid.bounds().low.minus(s.bounds().low).len() + made.solid.bounds().high.minus(s.bounds().high).len() < 1e-9
+    }
+}
+
+/// The flat faces at the very top
+fn top_of(s: Solid) -> ChosenFaces fails { ShapeError } {
+    let high = s.bounds().high.z
+    let out: Vec<u64> = []
+    for t in 0..s.triangle_count() { if s.triangle(t)[0].z + s.triangle(t)[1].z + s.triangle(t)[2].z > 3.0 * high - 1e-6 { out.push(t) } }
+    s.choose_faces(out)?
+}
+
+test "an open wall in crossing rods" {
+    provide { std.tasks.PoolTasks } {
+        let s = crossing_rods()?
+        let made = any_shell(s, top_of(s)?, 1.2)?
+        assert wall_holds(made, 1, 0.2) && made.solid.euler() == 2
+        // the rim is a flat ring between the rod and its hollow
+        let rim = made.solid.section(Plane.named(.Xy, 17.9)?)?.drawing()
+        assert rim.loops().len() == 2 && near(rim.area(), std.f64.PI * (36.0 - 4.8 * 4.8), 0.6)
+    }
+}
+
+test "crossing rods grow and shrink" {
+    provide { std.tasks.PoolTasks } {
+        let s = crossing_rods()?
+        let more = any_offset(s, 1.2)?
+        assert wall_holds(more, 1, 0.3) && near(more.solid.bounds().high.z, 19.2, 1e-3)
+        assert wall_off(s, more.solid, 1.2, 0.0) <= 0.3
+        let less = any_offset(s, -1.2)?
+        assert wall_holds(less, 1, 0.2) && near(less.solid.bounds().high.z, 16.8, 1e-3)
+    }
+}
+
+test "a wall around crossing rods ends in line with the open face" {
+    provide { std.tasks.PoolTasks } {
+        let s = crossing_rods()?
+        let made = s.layer_on_grid(top_of(s)?.others(s)?, .Around, 1.2, .None)?
+        assert wall_holds(made, 1, 0.3) && made.solid.euler() == 2 && near(made.solid.bounds().high.z, 18.0, 0.02)
+        let rim = made.solid.section(Plane.named(.Xy, 17.5)?)?.drawing()
+        assert rim.loops().len() == 2 && near(rim.area(), std.f64.PI * (7.2 * 7.2 - 36.0), 0.6)
+    }
+}
+
+test "the exact way goes first" {
+    provide { std.tasks.PoolTasks } {
+        let b = box(20.0, 10.0, 8.0)?
+        let cup = any_shell(b, sides_facing(b, UP)?, 1.0)?
+        assert cup.way is .Exact && near(cup.solid.volume(), 1600.0 - 18.0 * 8.0 * 7.0, 1e-6)
+        assert any_hollow(b, 1.0)?.way is .Exact && any_offset(b, 1.0)?.way is .Exact
+        assert any_shell_around(b, sides_facing(b, UP)?, 1.0)?.way is .Exact
+        assert any_offset(b, 0.0)?.solid.volume() == b.volume()
+    }
+}
+
+test "walls that no way can build are refused" {
+    provide { std.tasks.PoolTasks } {
+        let b = box(20.0, 10.0, 8.0)?
+        let top = sides_facing(b, UP)?
+        assert refused_with(try any_hollow(b, 4.5)) == .Some(.Nothing)
+        assert refused_with(try any_offset(b, -5.0)) == .Some(.Nothing)
+        assert refused_with(try any_shell(b, top, 0.0)) == .Some(.Feature(.BadSize))
+        assert refused_with(try any_hollow(b, std.f64.NAN)) == .Some(.Feature(.BadSize))
+        assert refused_with(try any_shell(cube(3.0, 0.0, 0.0, 0.0)?, top, 1.0)) == .Some(.Feature(.Shape(.WrongSolid)))
+        // two cells have to fit into the wall
+        assert refused_with(try any_hollow(crossing_rods()?, 1.2, Tolerance.standard(), .Some(0.61))) == .Some(.BadSampling)
+        let all: Vec<bool> = Vec.filled(b.triangle_count(), true)
+        assert refused_with(try b.layer_on_grid(all, .Wall, 0.02, .None)) == .Some(.TooManySamples)
+        assert refused_with(try b.layer_on_grid(all, .Wall, 0.01, .None)) == .Some(.BadSampling)
+    }
+}
+
+/// A block whose sides lean out to one side and in on the others, so that the top meets them at all angles
+fn leaning_block() -> Solid fails { FeatureError } {
+    hull_points([v3(0.0, 0.0, 0.0), v3(20.0, 0.0, 0.0), v3(20.0, 16.0, 0.0), v3(0.0, 16.0, 0.0),
+        v3(-5.0, 3.0, 10.0), v3(14.0, 3.0, 10.0), v3(14.0, 19.0, 10.0), v3(-5.0, 19.0, 10.0)])?
+}
+
+test "both ways agree at open faces that meet the walls at any angle" {
+    provide { std.tasks.PoolTasks } {
+        let s = leaning_block()?
+        let kept = sides_facing(s, UP)?.others(s)?
+        assert wall_differs(s, kept, .Wall, 1.2)? < 0.005
+        assert wall_differs(s, kept, .Around, 1.2)? < 0.01
+    }
+}
+
+test "both ways agree at open faces that go on smoothly into the walls" {
+    provide { std.tasks.PoolTasks } {
+        let b = centered(16.0, 14.0, 10.0)?
+        let s = fillet(b, every_edge(b)?, 2.0)?
+        assert wall_differs(s, sides_facing(s, UP)?.others(s)?, .Wall, 1.2)? < 0.005
+    }
+}
+
+test "both ways agree at an open face in an inner corner" {
+    provide { std.tasks.PoolTasks } {
+        let step = union(box(20.0, 10.0, 6.0)?, box(8.0, 10.0, 14.0)?)?
+        let tread: Vec<u64> = []
+        for t in 0..step.triangle_count() { if step.normal(t).unit().z > 0.9 && step.corner(3 * t).z < 7.0 { tread.push(t) } }
+        let kept = step.choose_faces(tread)?.others(step)?
+        assert wall_differs(step, kept, .Wall, 1.2)? < 0.005
+        assert wall_differs(step, kept, .Around, 1.2)? < 0.01
+    }
+}
+
+test "both ways agree on offsets" {
+    provide { std.tasks.PoolTasks } {
+        let step = union(box(20.0, 10.0, 6.0)?, box(8.0, 10.0, 14.0)?)?
+        let all: Vec<bool> = Vec.filled(step.triangle_count(), true)
+        assert wall_differs(step, all, .Grown, 1.2)? < 0.005
+        assert wall_differs(step, all, .Shrunk, 1.2)? < 0.005
+        assert wall_differs(step, all, .Wall, 1.2)? < 0.005
+    }
+}
+
+test "the narrow end of a hollow is filled and reported" {
+    provide { std.tasks.PoolTasks } {
+        // the hollow of a wedge runs out into an edge of 11 degrees
+        let s = hull_points([v3(0.0, 0.0, 0.0), v3(50.0, 0.0, 0.0), v3(0.0, 16.0, 0.0), v3(50.0, 16.0, 0.0), v3(0.0, 0.0, 10.0), v3(0.0, 16.0, 10.0)])?
+        let kept: Vec<bool> = Vec.filled(s.triangle_count(), true)
+        let made = s.layer_on_grid(kept, .Wall, 1.2, .None)?
+        let .Grid { cell, error, filled } = made.way else { assert false; return }
+        assert filled && error > 0.05 && error < 1.1 * cell && sound(made.solid) && made.solid.shell_count() == 2
+        // the wall is thicker there, and nowhere thinner than the grid is off elsewhere
+        let exact = hollow(s, 1.2)?
+        assert made.solid.volume() > exact.volume() && made.solid.volume() < 1.02 * exact.volume()
+        let plain = crossing_rods()?
+        let clear = any_hollow(plain, 1.2)?
+        assert clear.way is .Grid { filled: false, .. }
+    }
+}
