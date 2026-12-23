@@ -335,3 +335,15 @@ pub fn interferences(parts: [Solid], clearance: f64 = 0.0) -> Found<Clash> fails
     }
     gathered(out)
 }
+
+/// Combines separate solids without cutting their faces, refusing contact or uncertain gaps
+pub fn Solid.group(first: Solid, rest: [Solid]) -> Solid fails { ShapeError } {
+    let parts: Vec<Solid> = [first.clone()]
+    for next in rest {
+        for part in parts {
+            let .Apart(_) = fit(part, next) else { fail .Tangled }
+        }
+        parts.push(next.clone())
+    }
+    sketch_gather(parts)
+}

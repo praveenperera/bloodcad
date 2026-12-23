@@ -175,3 +175,14 @@ On a 16-core desktop processor with other work running, in a release build:
 | 24,000 stress pairs with their judge, on all cores | 25 s |
 
 Tested on Linux x86-64 only.
+
+## Separate parts and imported transforms
+
+Use `Solid.group(first, rest)` to keep the triangles of separate parts in one
+solid. Each pair must have a proven gap. Contact, overlap or an uncertain gap
+returns `Tangled`. Use a union to join overlapping parts.
+
+`Affine.from_columns(x, y, z, origin)` rejects nonfinite components and flat
+maps. `columns()` returns the same four vectors in order. `V2.is_finite()` and
+`V3.is_finite()` check the components without applying the modeling limits.
+The independent checker exposes STL triangles in file order with `Mesh.triangles()`.
