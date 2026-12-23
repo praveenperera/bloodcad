@@ -29,6 +29,17 @@ fn lift() -> cad.GearDrive fails { cad.GearError, cad.ShapeError, cad.MotionErro
     drive
 }
 
+/// A worm that turns a wheel with 24 teeth once in 24 turns, from the sizes of a table: module 2 and 20 degrees in the
+/// plane of the wheel, and a worm of 20 mm. The axes are 34 mm apart
+fn slow_turn() -> cad.WormDrive fails { cad.GearError, cad.ShapeError, cad.MotionError } {
+    let worm = cad.worm_drive(.{
+        wheel_teeth: 24, module_size: 2.0, plane: .Transverse, worm_diameter: 20.0, worm_length: 36.0, wheel_thickness: 10.0,
+        flank_thinning: 0.1, wheel_bore: .Some(5.0), worm_bore: .Some(8.0),
+    })?
+    worm.drive.check(0.15)?
+    worm
+}
+
 /// Sun, three planets and ring of a gearbox that prints in one go, from the sizes on a drawing: 12 mm thick, 74 mm wide,
 /// module 1.25 across the axis, tips 1 module and roots 1.25 modules from the pitch circles
 fn gears_in_one() -> cad.Solid fails { cad.GearError, cad.ShapeError } {
@@ -163,6 +174,16 @@ test "a pair of gears with the gap that its thinning gives" {
     let closest = cad.closest_points(first.solid, second.solid.moved(place.map())?).distance
     let leaning = closest - 0.2 * cad.sin_cos_degrees(20.0).1 * cad.sin_cos_degrees(30.0).1
     assert leaning > 0.0 && leaning < 0.01
+}
+
+test "a worm drive from the sizes of a table" {
+    let worm = slow_turn()?
+    // module x teeth is the wheel, and a tooth is one module high above it
+    let middle = worm.drive.place.point(cad.v3(0.0, 0.0, 18.0))
+    assert (middle.x - 34.0).abs() < 1e-9 && middle.y.abs() < 1e-9 && (middle.z - 5.0).abs() < 1e-9
+    assert (worm.reduction() - 24.0).abs() < 1e-9
+    let (wheel, thread) = (worm.drive.first.bounds().size(), worm.drive.second.bounds().size())
+    assert (wheel.y - 52.0).abs() < 0.02 && (wheel.z - 10.0).abs() < 1e-9 && (thread.z - 36.0).abs() < 1e-9 && (thread.x - 24.0).abs() < 0.1
 }
 
 test "a gearbox from the sizes on a drawing" {

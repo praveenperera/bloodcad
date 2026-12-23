@@ -247,6 +247,9 @@ fn lift() -> cad.GearDrive fails { cad.GearError, cad.ShapeError, cad.MotionErro
   ratio. `shift` helps a small gear with few teeth
 - A gear that is wider than 45 degrees has a `base` below its teeth. A slimmer one
   stands on its teeth
+- `worm_drive` measures the module and the pressure angle square to the teeth, as all gears do. Tables of
+  worm drives give both in the plane of the wheel: take `plane: .Transverse` for them. The axes are then half of
+  module x teeth and half of `worm_diameter` apart
 - The threads of a worm hang over by about 70 degrees. `worm_halves` cuts it along
   its axis, to glue or clamp on a shaft. Only the narrow flat above the shaft has to
   bridge a gap
@@ -258,6 +261,19 @@ fn lift() -> cad.GearDrive fails { cad.GearError, cad.ShapeError, cad.MotionErro
   and `print_parts` keeps the gears where they belong
 - `PlanetaryGear.motion` moves a whole train by one tooth, with your own parts if you
   add them
+
+```blood
+/// A worm that turns a wheel with 24 teeth once in 24 turns, from the sizes of a table: module 2 and 20 degrees in the
+/// plane of the wheel, and a worm of 20 mm. The axes are 34 mm apart
+fn slow_turn() -> cad.WormDrive fails { cad.GearError, cad.ShapeError, cad.MotionError } {
+    let worm = cad.worm_drive(.{
+        wheel_teeth: 24, module_size: 2.0, plane: .Transverse, worm_diameter: 20.0, worm_length: 36.0, wheel_thickness: 10.0,
+        flank_thinning: 0.1, wheel_bore: .Some(5.0), worm_bore: .Some(8.0),
+    })?
+    worm.drive.check(0.15)?
+    worm
+}
+```
 
 ## Motion
 
