@@ -13,7 +13,7 @@ fn drive_flaws(parts: [Solid]) -> str fails { ShapeError } {
     let out = ""
     for s in parts {
         if s.bounds().low.z.abs() > 1e-9 || s.bed_contact() < 1.0 { out.push("not on the bed. ") }
-        if s.shell_count() != 1 || s.is_tangled() { out.push("not one clean piece. ") }
+        if s.shell_count() != 1 || s.self_crossing() is .Some(_) { out.push("not one clean piece. ") }
         let hanging = s.overhang(44.5)?
         if hanging > 1e-6 { out.push("$hanging mm2 hang over. ") }
     }
@@ -149,7 +149,7 @@ test "a worm prints in two halves without support" {
     let hanging = 0.0
     let volume = 0.0
     for h in halves {
-        assert h.bounds().low.z.abs() < 1e-9 && h.shell_count() == 1 && !h.is_tangled()
+        assert h.bounds().low.z.abs() < 1e-9 && h.shell_count() == 1 && h.self_crossing() is .None
         hanging += h.overhang(44.0)?
         volume += h.volume()
     }

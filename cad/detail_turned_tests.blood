@@ -53,7 +53,7 @@ test "a block on a barrel, a waist and a ring has its exact volume and an even d
                 .Turned { axis, curve, off } => { assert near(curve.nearest(axis.seen(corner)).distance, 0.8, 1e-6) && near(off, height, 1e-9) }
                 _ => { assert false }
             }
-            assert sound(solid) && !solid.is_tangled() && solid.shell_count() == 1 && solid.euler() == part.euler() && worst_miss_of(solid, face) < 0.0045
+            assert sound(solid) && solid.self_crossing() is .None && solid.shell_count() == 1 && solid.euler() == part.euler() && worst_miss_of(solid, face) < 0.0045
         }
     }
 }
@@ -88,7 +88,7 @@ test "a drawing goes on over all smooth faces of a vase" {
     let on = vase.skin_at(v3(0.0, -24.0, 21.0), Z_AXIS)?
     let stripe = Profile.new(Loop.rectangle(3.0, 20.0)?)?
     for s in [vase.raised([stripe.clone()], on, 0.7)?, vase.engraved([stripe.clone()], on, 0.7)?] {
-        assert sound(s) && !s.is_tangled() && s.shell_count() == 1 && s.euler() == vase.euler()
+        assert sound(s) && s.self_crossing() is .None && s.shell_count() == 1 && s.euler() == vase.euler()
         assert s.surface(START_FACE.behind(vase)) is .Some(.Free)
     }
     // on the lower curve alone, the floor knows its curve
@@ -146,7 +146,7 @@ test "a slot goes through the wall of a hollow barrel" {
     let on = part.skin_at(v3(0.0, -33.0, 0.0), Z_AXIS)?
     let open = part.pierced([detail_block(6.0, 10.0)?], on)?
     // one more hole through the wall, on top of the one along the axis
-    assert sound(open) && !open.is_tangled() && open.euler() == part.euler() - 2 && open.shell_count() == part.shell_count()
+    assert sound(open) && open.self_crossing() is .None && open.euler() == part.euler() - 2 && open.shell_count() == part.shell_count()
     assert near(part.volume() - open.volume(), turned_space(-6.0, 6.0 / 33.0, -5.0 / 39.0, 5.0 / 39.0, 36.5, 39.0), 60.0 * 0.03)
 }
 
@@ -157,7 +157,7 @@ fn turned_grips(part: Solid, ring: f64, radius: f64, side: f64, at: f64) -> bool
     let on = part.skin_at(v3(at, 0.0, 0.0), Z_AXIS)?
     for pattern in [GripPattern.Straight, .Diagonal(-40.0), .Diamond(30.0)] {
         let g = part.gripped(on, .{ pattern, pitch: 4.0, depth: 0.7, length: 10.0 })?
-        if !(sound(g.solid) && !g.solid.is_tangled() && g.solid.shell_count() == 1 && g.solid.euler() == part.euler()) { return false }
+        if !(sound(g.solid) && g.solid.self_crossing() is .None && g.solid.shell_count() == 1 && g.solid.euler() == part.euler()) { return false }
         let (least, most) = (100.0f64, 0.0f64)
         for p in detail_corners(g.solid, START_FACE.behind(part)) {
             let deep = side * (radius - std.f64.hypot(detail_radius(p) - ring, p.z))

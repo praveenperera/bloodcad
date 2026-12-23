@@ -11,7 +11,7 @@ pub struct Inlay { pub body: Solid, pub inlay: Solid }
 /// A lip that holds an inlay in the body, `width` wider all around than the drawing
 ///
 /// It begins `below` mm under the surface and goes down to the floor
-@derive(Copy, Eq) pub struct InlayLip { pub width: f64, pub below: f64 }
+@derive(Copy, Eq, std.Show) pub struct InlayLip { pub width: f64, pub below: f64 }
 
 /// The tools for the area that shows and for its lip
 struct InlayTools { upper: DetailTool, lower: Option<DetailTool> }
@@ -337,7 +337,7 @@ fn PartBelow.check_inlay(u: PartBelow, inlay: Solid) fails { DetailError } {
 /// The part of the space between two heights over the patch that a drawing covers, with straight sides
 fn DetailPatch.column(p: DetailPatch, drawing: Drawing, plane: Plane, low: f64, high: f64, tolerance: Tolerance) -> DetailTool fails { DetailError, ShapeError } {
     let slab = p.swept(low, high)?
-    if slab.is_tangled() { fail .TooDeep(slab.self_crossing() ?? p.points[0]) }
+    if slab.self_crossing() is .Some(at) { fail .TooDeep(at) }
     let (from, to) = (std.f64.INFINITY, std.f64.NEG_INFINITY)
     for q in slab.points {
         let height = q.minus(plane.origin()).dot(plane.normal().vector())

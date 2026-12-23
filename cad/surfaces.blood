@@ -1,0 +1,36 @@
+namespace cad
+
+/// The surfaces of a mesh as solids of their own, to find the body that a cavity belongs to
+struct Pieces { of: Vec<Solid>, volumes: Vec<f64>, boxes: Vec<Bounds>, by_size: Vec<u64>, trees: Map<u64, BoxTree>, homes: Map<u64, Option<u64>> }
+
+/// `shell` numbers the surface of each triangle, as `shells_of` does
+fn Pieces.new(all: Solid, shell: [u64], count: u64) -> Pieces {
+    let of = all.split_shells(shell, count)
+    let volumes = [p.volume() for p in of]
+    let by_size = [i for i in 0..count if volumes[i] > 0.0]
+    by_size.sort_by { a, b => if volumes[a] < volumes[b] { Ordering.Less } else if volumes[a] > volumes[b] { Ordering.Greater } else { a.cmp(b) } }
+    let boxes = [p.bounds() for p in of]
+    Pieces { of, volumes, boxes, by_size, trees: Map.new(), homes: Map.new() }
+}
+
+/// The body that a surface belongs to, by the number of its outside. `None` for one that faces inward with no body
+/// around it
+///
+/// A cavity belongs to the innermost body around it, which is the smallest one
+fn Pieces.home(mut p: Pieces, i: u64) -> Option<u64> {
+    if p.volumes[i] > 0.0 { return .Some(i) }
+    if p.homes.lookup(i) is .Some(known) { return known }
+    let home = p.innermost(i)
+    p.homes.insert(i, home)
+    home
+}
+
+/// The smallest body around a surface that faces inward
+fn Pieces.innermost(mut p: Pieces, i: u64) -> Option<u64> {
+    for o in p.by_size {
+        if !p.boxes[o].holds(p.boxes[i]) { continue }
+        if !p.trees.contains(o) { p.trees.insert(o, p.of[o].tree(0.0)) }
+        if p.trees.get_view(o) is .Some(tree) && p.of[o].turns_around_by(tree, p.of[i]) > 0 { return .Some(o) }
+    }
+    .None
+}

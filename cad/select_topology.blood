@@ -187,6 +187,11 @@ pub struct FaceLoop {
     priv face: u64
 }
 
+/// Its size, since it can have thousands of points
+impl std.Show for FaceLoop {
+    fn show(o: FaceLoop, mut s: str) { s.push("FaceLoop(${o.points.len()} points, ${o.length} mm)") }
+}
+
 /// Whether two values are the same walk of equal solids that fall into the same faces
 pub fn FaceLoop.same(a: FaceLoop, b: FaceLoop) -> bool { a.of == b.of && a.side == b.side }
 

@@ -4,7 +4,7 @@ namespace cad
 ///
 /// The checks are geometry and rules of thumb. Material, speed and cooling also matter, so print a small
 /// piece first when a detail is close to a limit
-@derive(Copy) pub struct Nozzle { priv line: f64, priv layer: f64 }
+@derive(Copy, std.Show) pub struct Nozzle { priv line: f64, priv layer: f64 }
 
 /// A line from 0.05 to 5 mm wide, and layers of 0.01 mm up to the width of the line
 pub fn Nozzle.new(line: f64, layer: f64) -> Nozzle fails { DetailError } {
@@ -12,11 +12,20 @@ pub fn Nozzle.new(line: f64, layer: f64) -> Nozzle fails { DetailError } {
     Nozzle { line, layer }
 }
 
-/// The most common setting: a line of 0.4 mm in layers of 0.2 mm
-pub fn Nozzle.standard() -> Nozzle { Nozzle { line: 0.4, layer: 0.2 } }
+/// The most common setting, for a nozzle of 0.4 mm: layers of 0.2 mm, and the outer line of 0.45 mm that OrcaSlicer draws
+/// unless a profile says otherwise
+pub fn Nozzle.standard() -> Nozzle { Nozzle { line: 0.45, layer: 0.2 } }
+
+/// The least width of a stroke or a standing wall in mm, a ninth more than the line. It is 0.5 for `Nozzle.standard`
+///
+/// With "Classic" walls, which most profiles choose, OrcaSlicer prints nothing where a stroke is not wider than the outer
+/// line, and says nothing about it
+pub fn Nozzle.least_stroke(n: Nozzle) -> f64 { n.line * 10.0 / 9.0 }
+/// The same for one that starts on the bed, as the first layer often has wider lines. It is 0.55 for `Nozzle.standard`
+pub fn Nozzle.least_stroke_on_bed(n: Nozzle) -> f64 { n.line * 11.0 / 9.0 }
 
 /// How the face with a detail lies while it prints
-@derive(Copy, Eq) pub enum PrintedFace {
+@derive(Copy, Eq, std.Show) pub enum PrintedFace {
     /// It looks up, so the detail is built from whole layers
     Up
     /// It stands upright, as around a knob, so the detail sticks out sideways
@@ -24,7 +33,7 @@ pub fn Nozzle.standard() -> Nozzle { Nozzle { line: 0.4, layer: 0.2 } }
 }
 
 /// What becomes of a raised or engraved area with straight walls
-@derive(Copy, Eq) pub struct ReliefPrint {
+@derive(Copy, Eq, std.Show) pub struct ReliefPrint {
     /// At least two layers on a face that looks up, or half a line on an upright one
     pub depth_shows: bool
     /// The lower side of the letters, or the upper side of engraved ones, hangs in the air by up to two lines.
@@ -42,7 +51,7 @@ pub fn Nozzle.relief(n: Nozzle, depth: f64, face: PrintedFace) -> ReliefPrint {
 }
 
 /// What becomes of a grip on a part that prints with its axis upright
-@derive(Copy) pub struct GripPrint {
+@derive(Copy, std.Show) pub struct GripPrint {
     /// From the crests to the bottoms of the grooves, after a round line has rounded both, in mm. Zero when
     /// the line is too wide for the pattern
     pub depth_left: f64
@@ -64,7 +73,7 @@ pub fn Nozzle.grip(n: Nozzle, grip: Grip) -> GripPrint {
 }
 
 /// What becomes of a texture
-@derive(Copy) pub struct TexturePrint {
+@derive(Copy, std.Show) pub struct TexturePrint {
     /// How much of the ups and downs is left after a round line has rounded them, from 0 to 1. A wave as long
     /// as two lines has nothing left
     pub detail_left: f64
@@ -225,8 +234,8 @@ const NOZZLE_MOST_LOST: f64 = 0.1
 /// What becomes of an outline when a round nozzle draws it
 ///
 /// The line reaches every place where a circle as wide as the line fits
-pub struct Legibility {
-    /// Letters and parts of letters stay whole. They lose tips of two lines at most
+@derive(std.Show) pub struct Legibility {
+    /// Every stroke has `Nozzle.least_stroke`, and letters and parts of letters stay whole. They lose tips of two lines at most
     pub strokes_hold: bool
     /// Holes and gaps stay open. Slits and notches fill up by five lines at most
     pub gaps_hold: bool
@@ -240,8 +249,8 @@ pub struct Legibility {
 /// Every area, hole and gap has to stay whole and apart from the others. The line rounds corners, so a tip may
 /// lose two lines of its length, and a notch five. All corners together may lose a tenth of the area
 ///
-/// It looks at a picture with cells of an eighth of the line, so a stroke needs up to an eighth more to
-/// pass. On an upright face the layers are finer than that, so there it asks for a little too much. Fails
+/// It looks at a picture with cells of a ninth of the least stroke, so gaps of that width always stay open, and those
+/// below the line close. On an upright face the layers are finer than that, so there it asks for a little too much. Fails
 /// with `TooFine` when the drawing is too large for the picture, or has too many lines for `Drawing.widths`
 pub fn Nozzle.legibility(n: Nozzle, drawing: Drawing) -> Legibility fails { DetailError, ShapeError } {
     let loops: Vec<NozzleLoop> = []
@@ -253,8 +262,12 @@ pub fn Nozzle.legibility(n: Nozzle, drawing: Drawing) -> Legibility fails { Deta
             inked = false
         }
     }
-    let picture = NozzlePicture.of(move loops, n.line / NOZZLE_CELLS.to_f64())?
-    Legibility { strokes_hold: picture.survives(true), gaps_hold: picture.survives(false), widths: drawing.widths()? }
+    // the round line is a cell narrower, since it can miss up to one between two edges
+    let picture = NozzlePicture.of(move loops, n.least_stroke() / (NOZZLE_CELLS + 1).to_f64())?
+    let widths = drawing.widths()?
+    // sizes such as 0.5 have no exact number, so a hair less also passes
+    let wide = widths.thinnest_stroke.width >= n.least_stroke() - LEVEL
+    Legibility { strokes_hold: wide && picture.survives(true), gaps_hold: picture.survives(false), widths }
 }
 
 /// A closed line, and whether ink or paper lies right inside of it

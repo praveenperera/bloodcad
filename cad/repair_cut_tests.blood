@@ -1,0 +1,202 @@
+namespace cad
+
+/// The plane at a height, with what lies above it in front
+fn level(z: f64) -> Plane fails { ShapeError } { Plane.named(.Xy, z)? }
+
+/// A mesh without the triangles whose middle fits
+fn torn(s: Solid, gone: fn(V3) -> bool) -> Mesh fails { ShapeError } {
+    let skip = [t for t in 0..s.triangle_count() if gone(s.corner(3 * t).plus(s.corner(3 * t + 1)).plus(s.corner(3 * t + 2)).times(1.0 / 3.0))]
+    repair_input(s, skip, [])?
+}
+
+/// A dome like a scan of a figure, whose open bottom goes up and down between 1 and 4 mm
+fn scanned_dome() -> (Solid, Mesh) fails { ShapeError } {
+    let dome = ellipsoid(20.0, 16.0, 30.0)?
+    let open = torn(dome, { p => p.z < 2.5 + 1.5 * std.f64.sin(9.0 * std.f64.atan2(p.y, p.x)) })?
+    (dome, open)
+}
+
+test "a scan with a ragged bottom gets a flat one, and keeps its surface" {
+    let (dome, open) = scanned_dome()?
+    // as it is, the bottom has too many corners or leaves its volume open
+    assert (try open.repair()).err() == .Some(InspectError.HoleTooLarge)
+    let r = open.repair(.{ cut: .Some(level(6.0)?) })?
+    let wanted = dome.halved(level(6.0)?)?.front ?? dome.clone()
+    let .Some(face) = r.report.cut else { assert false; return }
+    assert whole(r) && r.solid.shell_count() == 1 && near(r.solid.bounds().low.z, 6.0, 1e-12) && !r.report.is_unchanged()
+    assert near(r.solid.volume(), wanted.volume(), 1e-6) && near(face.area, dome.section_area(6.0)?, 1e-6)
+    assert face.open_holes == 0 && r.report.holes.len() == 0 && r.report.volume_doubt == 0.0
+    // every corner above the cut is one of the scan
+    let known: Set<(i64, i64, i64)> = Set.new()
+    for p in dome.points() { known.insert(((p.x * 1e6).round().to_i64(), (p.y * 1e6).round().to_i64(), (p.z * 1e6).round().to_i64())) }
+    for p in r.solid.points() { assert p.z == 6.0 || known.contains(((p.x * 1e6).round().to_i64(), (p.y * 1e6).round().to_i64(), (p.z * 1e6).round().to_i64())) }
+}
+
+test "a hole across the cut closes above it, and counts" {
+    let block = cut(box(20.0, 20.0, 20.0)?, box(4.0, 40.0, 4.0, .Center(v3(10.0, 10.0, 14.0)))?)?
+    let dome = ellipsoid(20.0, 16.0, 30.0)?
+    // about 7 mm wide, on the side of the dome
+    let hurt = torn(dome, { p => p.z < 3.0 || p.minus(v3(19.6, 0.0, 6.0)).len() < 3.0 })?
+    let r = hurt.repair(.{ cut: .Some(level(6.0)?) })?
+    let wanted = dome.halved(level(6.0)?)?.front ?? dome.clone()
+    let .Some(face) = r.report.cut else { assert false; return }
+    assert whole(r) && face.open_holes == 1 && r.report.holes.len() == 1 && near(r.solid.bounds().low.z, 6.0, 1e-12)
+    // the covers are flat, so a little of the round wall is missing
+    assert r.solid.volume() < wanted.volume() && r.solid.volume() > 0.998 * wanted.volume()
+    // a wide one still needs leave
+    assert (try hurt.repair(.{ cut: .Some(level(6.0)?), largest_hole: 1.0 })).err() == .Some(InspectError.HoleTooLarge)
+    // a sound solid is cut like `halved` does it, also through a tunnel
+    for z in [5.0f64, 14.0] {
+        let r = block.to_mesh().repair(.{ cut: .Some(level(z)?) })?
+        let .Some(same) = block.halved(level(z)?)?.front else { assert false; return }
+        assert whole(r) && near(r.solid.volume(), same.volume(), 1e-9) && near(r.solid.area(), same.area(), 1e-9) && r.solid.bodies().len() == same.bodies().len()
+    }
+}
+
+test "walls around a hollow, and walls inside of those, get their own faces" {
+    // three pipes in each other, whose feet are torn off at different heights
+    let rings: Vec<Solid> = []
+    for (out, foot) in [(20.0f64, 0.0f64), (12.0, 0.5), (4.0, 1.0)] {
+        rings.push(cut(cylinder(out, 20.0, .{ at: v3(0.0, 0.0, foot) })?, cylinder(out - 3.0, 50.0, .{ at: v3(0.0, 0.0, -10.0) })?)?)
+    }
+    let all = rings[0].group([rings[1].clone(), rings[2].clone()])?
+    let open = torn(all, { p => p.z < 1.5 })?
+    let r = open.repair(.{ cut: .Some(level(5.0)?) })?
+    let wanted = all.halved(level(5.0)?)?.front ?? all.clone()
+    let .Some(face) = r.report.cut else { assert false; return }
+    assert whole(r) && r.solid.bodies().len() == 3 && near(r.solid.volume(), wanted.volume(), 1e-6) && near(face.area, all.section_area(5.0)?, 1e-6)
+}
+
+test "surfaces that are inside out are cut like any other" {
+    let block = box(20.0, 20.0, 20.0)?
+    // a wall with a hollow, a block beside it, and one in the hollow
+    let ring = cut(block, box(16.0, 16.0, 30.0, .Center(v3(10.0, 10.0, 10.0)))?)?
+    let set = ring.group([box(4.0, 4.0, 20.0, .Corner(v3(30.0, 0.0, 0.0)))?, box(4.0, 4.0, 20.0, .Corner(v3(8.0, 8.0, 0.0)))?])?
+    let base = level(10.0)?
+    for (s, turned, area) in [(block, 1u64, 400.0f64), (set.clone(), 1, 176.0), (set.clone(), 2, 176.0), (set.clone(), 3, 176.0)] {
+        let corners: Vec<u64> = s.corners().to_vec()
+        for t in 0..(corners.len() / 3) {
+            let x = s.triangle(t)[0].x
+            // everything, only the block beside the others, or only the one in the hollow
+            let mine = turned == 1 || turned == 2 && x >= 30.0 || turned == 3 && s.triangle(t).all({ p => p.x > 7.0 && p.x < 13.0 })
+            if mine { corners.swap(3 * t, 3 * t + 1) }
+        }
+        let r = Mesh.new(s.points().to_vec(), move corners)?.repair(.{ cut: .Some(base) })?
+        assert whole(r) && near(r.solid.volume(), 10.0 * area, 1e-9) && r.report.cut is .Some(face) && near(face.area, area, 1e-9) && r.report.flipped > 0
+    }
+}
+
+test "the cut face of bodies that overlap counts once" {
+    let (one, two) = (box(4.0, 4.0, 4.0)?, box(3.0, 3.0, 4.0, .Corner(v3(2.0, 1.0, 0.0)))?)
+    let places: Vec<[V3; 3]> = [one.triangle(t) for t in 0..12]
+    for t in 0..12 { places.push(two.triangle(t)) }
+    let r = Mesh.from_places(places)?.repair(.{ cut: .Some(level(2.0)?) })?
+    // 16 and 9 mm2 share 6
+    assert whole(r) && near(r.solid.volume(), 38.0, 1e-9) && r.report.cut is .Some(c) && near(c.area, 19.0, 1e-9) && c.open_holes == 0
+}
+
+test "a cut turns nothing over that it does not touch" {
+    let good = box(10.0, 10.0, 20.0)?
+    let plate = box(20.0, 20.0, 2.0, .Center(v3(40.0, 0.0, 1.0)))?
+    let hollow = cut(box(6.0, 6.0, 6.0, .Center(v3(80.0, 0.0, 9.0)))?, box(4.0, 4.0, 4.0, .Center(v3(80.0, 0.0, 9.0)))?)?
+    for turned in [false, true] {
+        let places: Vec<[V3; 3]> = []
+        for (s, over) in [(good.clone(), false), (plate.clone(), true), (hollow.clone(), turned)] {
+            for t in 0..s.triangle_count() { let c = s.triangle(t); places.push(if over { [c[1], c[0], c[2]] } else { c }) }
+        }
+        let r = Mesh.from_places(places)?.repair(.{ cut: .Some(level(1.0)?) })?
+        assert whole(r) && near(r.solid.volume(), 1900.0 + 400.0 + 152.0, 1e-9) && r.report.cut is .Some(c) && near(c.area, 500.0, 1e-9)
+    }
+}
+
+test "many walls around hollows are cut in one go" {
+    let pipe = cut(box(4.0, 4.0, 6.0)?, box(2.0, 2.0, 9.0)?)?
+    let places: Vec<[V3; 3]> = []
+    for i in 0..400 {
+        let by = v3(5.0 * (i % 20).to_f64(), 5.0 * (i / 20).to_f64(), 0.0)
+        for t in 0..pipe.triangle_count() { let c = pipe.triangle(t); places.push([c[0].plus(by), c[1].plus(by), c[2].plus(by)]) }
+    }
+    let r = Mesh.from_places(places)?.repair(.{ cut: .Some(level(1.0)?) })?
+    assert whole(r) && r.solid.bodies().len() == 400 && r.report.cut is .Some(c) && near(c.area, 4800.0, 1e-6)
+}
+
+test "what lies below the cut as a whole stops nothing" {
+    let s = box(10.0, 10.0, 10.0, .Center(v3(0.0, 0.0, 5.0)))?
+    let places: Vec<[V3; 3]> = [s.triangle(t) for t in 0..12]
+    // a band with one twist has one side only
+    let ends: Vec<(V3, V3)> = []
+    for i in 0..12 {
+        let (turn, lean) = (i.to_f64() * std.f64.PI / 6.0, i.to_f64() * std.f64.PI / 12.0)
+        let (x, y) = (std.f64.cos(turn), std.f64.sin(turn))
+        let (out, up) = (std.f64.cos(lean), std.f64.sin(lean))
+        ends.push((v3((4.0 + out) * x, (4.0 + out) * y, -5.0 + up), v3((4.0 - out) * x, (4.0 - out) * y, -5.0 - up)))
+    }
+    for i in 0..12 {
+        let (a, b) = ends[i]
+        let (c, d) = if i == 11 { (ends[0].1, ends[0].0) } else { ends[i + 1] }
+        places.push([a, b, c])
+        places.push([b, d, c])
+    }
+    let m = Mesh.from_places(places)?
+    assert (try m.repair()).err() == .Some(InspectError.OneSided)
+    let r = m.repair(.{ cut: .Some(level(1.0)?) })?
+    assert whole(r) && near(r.solid.volume(), 900.0, 1e-9)
+}
+
+test "a cut along a face, beside the mesh and with another direction" {
+    let s = box(10.0, 10.0, 10.0)?
+    let step = union(s, box(4.0, 4.0, 6.0, .Corner(v3(3.0, 3.0, -6.0)))?)?
+    // the underside of the block lies in the plane, with the foot below it
+    let r = step.to_mesh().repair(.{ cut: .Some(level(0.0)?) })?
+    assert whole(r) && near(r.solid.volume(), 1000.0, 1e-9) && near(r.solid.area(), 600.0, 1e-9)
+    // points a hair beside the plane move onto it instead of leaving slivers
+    let r = step.to_mesh().repair(.{ cut: .Some(level(5e-4)?) })?
+    assert whole(r) && near(r.solid.volume(), 999.95, 1e-6)
+    assert (try s.to_mesh().repair(.{ cut: .Some(level(0.0)?) })).err() == .Some(InspectError.Missed)
+    let stepped = step.to_mesh()
+    for (z, error) in [(-7.0f64, InspectError.Missed), (10.0, .Nothing), (11.0, .Nothing)] {
+        std.test.assert_eq("$z", (try stepped.repair(.{ cut: .Some(level(z)?) })).err(), .Some(error))
+    }
+    // turned triangles face alike before the cut, and any plane will do
+    let by = Affine.turn_x(33.0).then(Affine.turn_z(12.0)).then(Affine.shift(v3(3.0, -40.0, 7.0)))
+    let (_, open) = scanned_dome()?
+    let straight = open.repair(.{ cut: .Some(level(6.0)?) })?.solid
+    let points = [by.point(p) for p in open.points()]
+    let corners = open.corners().to_vec()
+    for t in [0u64, 5, 90] { corners.swap(3 * t, 3 * t + 1) }
+    let r = Mesh.new(points, corners)?.repair(.{ cut: .Some(level(6.0)?.moved(by)?) })?
+    assert whole(r) && near(r.solid.volume(), straight.volume(), 1e-6)
+}
+
+test "random triangles become a solid or fail, with and without a cut" {
+    let ball = centered(3.0, 2.4, 2.8)?
+    let seed: u64 = 7
+    let made: u64 = 0
+    for _ in 0..200 {
+        let points = ball.points().to_vec()
+        let corners: Vec<u64> = []
+        // some triangles are lost, and some are turned over
+        for t in 0..ball.triangle_count() {
+            let luck = random_below(mut seed, 12)
+            if luck == 0 { continue }
+            let k = ball.corners()[(3 * t)..(3 * t + 3)]
+            for c in (if luck == 1 { [k[1], k[0], k[2]] } else { [k[0], k[1], k[2]] }) { corners.push(c) }
+        }
+        // and others go anywhere
+        for _ in 0..random_below(mut seed, 6) { for _ in 0..3 { corners.push(random_below(mut seed, points.len())) } }
+        let m = Mesh.new(move points, move corners)?
+        let cuts: [Option<Plane>] = [.None, .Some(level(0.3 * random_below(mut seed, 4).to_f64())?)]
+        for cut in cuts {
+            if (try m.repair(.{ cut, largest_doubt: std.f64.INFINITY })).ok() is .Some(r) {
+                assert r.solid.volume() > 0.0 && r.solid.self_crossing() is .None && !(r.report.cut is .Some(face) && !(face.area > 0.0))
+                made += 1
+            }
+        }
+    }
+    assert made > 100
+}
+
+fn random_below(mut seed: u64, n: u64) -> u64 {
+    seed = (seed * 1103515245 + 12345) % 2147483648
+    seed / 65536 % n
+}

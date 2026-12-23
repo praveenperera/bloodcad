@@ -8,8 +8,8 @@ const LEAST_CELL: f64 = 0.01
 const CELLS_PER_WALL: f64 = 2.0
 
 /// How finely a shape is sampled, and how much empty space goes around it
-@derive(Copy) pub struct Sampling { priv detail: SamplingDetail, priv padding: u64 }
-@derive(Copy) enum SamplingDetail { Cell(f64), Across(u64) }
+@derive(Copy, std.Show) pub struct Sampling { priv detail: SamplingDetail, priv padding: u64 }
+@derive(Copy, std.Show) enum SamplingDetail { Cell(f64), Across(u64) }
 
 /// Cells of one size in mm. Edges are rounded by up to 0.9 of a cell, and walls need two cells
 ///
@@ -35,7 +35,7 @@ pub fn Sampling.padded(s: Sampling, cells: u64) -> Sampling fails { ImplicitErro
 }
 
 /// The places at which shapes are sampled. Fields on the same grid can be combined
-@derive(Copy) pub struct VoxelGrid { priv first: V3, priv cell: f64, priv x: u64, priv y: u64, priv z: u64 }
+@derive(Copy, std.Show) pub struct VoxelGrid { priv first: V3, priv cell: f64, priv x: u64, priv y: u64, priv z: u64 }
 
 /// Covers a box and the padding around it
 ///

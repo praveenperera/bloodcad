@@ -1,7 +1,7 @@
 namespace kit
 
 /// A plane that cuts a part in two, and what lines both sides up again
-pub struct Seam {
+@derive(std.Show) pub struct Seam {
     /// The sides go together along its normal, or along `slide` of `Dovetails`
     pub at: cad.Plane
     pub joint: Joint = .Flat
@@ -49,7 +49,7 @@ pub struct Seam {
 }
 
 /// How the pieces of a split part print
-pub struct SplitOptions {
+@derive(std.Show) pub struct SplitOptions {
     /// For all pieces. `print` and `bed` count for those that `prints` leaves out
     pub part: PartOptions = PartOptions {}
     /// How each piece turns to print, in the order of the pieces

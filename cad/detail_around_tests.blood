@@ -53,7 +53,7 @@ fn around_fits(part: Solid, at: V3, curve: AroundCurve, bumps: (u64, u64), ends:
     for up in [true, false] {
         let o = TextureOptions { span: .Around(bumps.0), height, relief: 0.8, cell: 0.5, tolerance: Tolerance.new(0.01, 8.0)? }
         let t = if up { part.raised_texture(map, on.skin, o)? } else { part.engraved_texture(map, on.skin, o)? }
-        good = good && sound(t.solid) && !t.solid.is_tangled() && t.solid.shell_count() == 1 && t.solid.euler() == part.euler()
+        good = good && sound(t.solid) && t.solid.self_crossing() is .None && t.solid.shell_count() == 1 && t.solid.euler() == part.euler()
         let wanted = curve.space(0.5 * height) { x, y =>
             let h = around_bump(bumps.0.to_f64() * x, bumps.1.to_f64() * y)
             if up { t.margin + h * (0.8 - t.margin) } else { h * (0.8 - t.margin) - 0.8 }
@@ -149,7 +149,7 @@ test "a patch of texture runs out to the surface" {
         let on = part.skin_at(v3(0.0, -20.0, 0.0), up)?
         let o = TextureOptions { span: .Width(12.0), height: 12.0, relief: 1.0, fade: 3.0 }
         let t = part.raised_texture(high, on, o)?
-        assert sound(t.solid) && !t.solid.is_tangled() && t.solid.euler() == part.euler()
+        assert sound(t.solid) && t.solid.self_crossing() is .None && t.solid.euler() == part.euler()
         // a pyramid without its top: 144 mm2 below, 36 mm2 above
         let rise = 1.0 - t.margin
         assert near(t.solid.volume() - part.volume(), 144.0 * t.margin + rise * (144.0 + 36.0 + 72.0) / 3.0, 144.0 * 0.03)
@@ -214,7 +214,7 @@ test "a hole gets a texture from end to end, also upside down" {
     for up in [Z_AXIS, Z_AXIS.reversed()] {
         let on = part.whole_skin_at(v3(0.0, -14.0, 10.0), up)?
         let t = part.engraved_texture(map, on.skin, .{ span: .Around(10), height: on.length, relief: 0.9, low: .Open, high: .Open })?
-        assert sound(t.solid) && !t.solid.is_tangled() && t.solid.shell_count() == part.shell_count() && t.solid.euler() == part.euler()
+        assert sound(t.solid) && t.solid.self_crossing() is .None && t.solid.shell_count() == part.shell_count() && t.solid.euler() == part.euler()
         volumes.push(part.volume() - t.solid.volume())
     }
     // the ramp is the same from both ends of a barrel that is even

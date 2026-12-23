@@ -1,7 +1,7 @@
 namespace cad
 
 /// Most corners of a hole that does not lie in one plane
-const HOLE_CORNERS: u64 = 200
+const HOLE_CORNERS: u64 = 800
 
 /// An open border. The points run so that a cover over the hole has them counterclockwise from outside.
 /// `sides[i]` is the open side that runs from the point after `ids[i]` back to it
@@ -19,6 +19,7 @@ fn RepairBench.fill_holes(mut b: RepairBench, widest: f64) fails { InspectError 
     let order: Vec<(f64, u64)> = [(-rims[i].turn.len(), i) for i in 0..rims.len()]
     order.sort_by { x, y => by_key(x, y) }
     let shapes: Vec<HoleShape> = []
+    let taken = b.rim_edges(rims)
     for o in order {
         if done[o.1] { continue }
         done[o.1] = true
@@ -50,8 +51,9 @@ fn RepairBench.fill_holes(mut b: RepairBench, widest: f64) fails { InspectError 
             b.cover_flat(loops, normal)
         } else {
             if rim.ids.len() > HOLE_CORNERS { fail .HoleTooLarge }
-            b.cover_bent(rim.ids)
+            b.cover_bent(rim.ids, taken)
         }
+        for h in before_corners..b.corners.len() { taken.insert(edge_key(b.corners, h)) }
         let volume_doubt = b.cover_doubt(rim, sides, before_corners, flat)
         let area: f64 = 0.0
         for t in (before_corners / 3)..(b.corners.len() / 3) {
@@ -62,15 +64,21 @@ fn RepairBench.fill_holes(mut b: RepairBench, widest: f64) fails { InspectError 
     }
     let between = b.tunnel_doubt(shapes)
     for i in 0..shapes.len() { b.report.holes[first_hole + i].volume_doubt += between[i] }
+    b.mark_covers()
 }
 
 /// Follows the open sides around each hole
+///
+/// A side at an edge with others that has no partner is no hole, but one surface too many. A hole that ends there cannot be told
+/// from it
 fn RepairBench.hole_rims(b: RepairBench) -> Vec<HoleRim> fails { InspectError } {
     let partner = b.partners()?
+    let open: Vec<bool> = Vec.filled(b.corners.len(), false)
+    for h in b.open_sides() { open[h] = true }
     let rims: Vec<HoleRim> = []
     let seen: Vec<bool> = Vec.filled(b.corners.len(), false)
     for start in 0..b.corners.len() {
-        if seen[start] || partner[start] is .Some(_) { continue }
+        if seen[start] || !open[start] { continue }
         let walk: Vec<RimStep> = []
         let h = start
         loop {
@@ -85,7 +93,7 @@ fn RepairBench.hole_rims(b: RepairBench) -> Vec<HoleRim> fails { InspectError } 
             }
             h = k
             if h == start { break }
-            if seen[h] { fail .BranchingEdge }
+            if seen[h] || !open[h] { fail .BranchingEdge }
         }
         for steps in simple_loops(walk) { rims.push(b.rim_of(steps)?) }
     }
@@ -164,8 +172,19 @@ fn RepairBench.cover_flat(mut b: RepairBench, loops: [Vec<u64>], normal: V3) {
 /// 0.00002 mm at the edge of a large part
 const FLAT_COVER: f64 = 1e-4
 
+/// The edges between points of any rim
+fn RepairBench.rim_edges(b: RepairBench, rims: [HoleRim]) -> Set<(u64, u64)> {
+    let on_rim: Vec<bool> = Vec.filled(b.points.len(), false)
+    for r in rims { for i in r.ids { on_rim[i] = true } }
+    let out: Set<(u64, u64)> = Set.new()
+    for h in 0..b.corners.len() {
+        if on_rim[b.corners[h]] && on_rim[b.corners[after(h)]] { out.insert(edge_key(b.corners, h)) }
+    }
+    out
+}
+
 /// Covers a bent rim with the fewest flat triangles, and among those covers with the least area
-fn RepairBench.cover_bent(mut b: RepairBench, ids: [u64]) {
+fn RepairBench.cover_bent(mut b: RepairBench, ids: [u64], taken: Set<(u64, u64)>) {
     let n = ids.len()
     // cost[i * n + k] is the least area of a cover over corners i to k, flat counts its flat triangles, and
     // split is the corner it uses
@@ -176,9 +195,12 @@ fn RepairBench.cover_bent(mut b: RepairBench, ids: [u64]) {
         for i in 0..(n - span) {
             let k = i + span
             let best: f64 = std.f64.INFINITY
-            let fewest = n
+            let fewest = u64.MAX
             let p = b.points[ids[i]]
             let q = b.points[ids[k]]
+            // on an edge that is there already the cover would touch the mesh. That is worse than any flat triangle
+            let key = if ids[i] < ids[k] { (ids[i], ids[k]) } else { (ids[k], ids[i]) }
+            let doubled = if taken.contains(key) { n } else { 0 }
             for j in (i + 1)..k {
                 let r = b.points[ids[j]]
                 let area = r.minus(p).cross(q.minus(p)).len()
@@ -193,7 +215,7 @@ fn RepairBench.cover_bent(mut b: RepairBench, ids: [u64]) {
                 }
             }
             cost[i * n + k] = best
-            flat[i * n + k] = fewest
+            flat[i * n + k] = fewest + doubled
         }
     }
     let open: Vec<(u64, u64)> = [(0u64, n - 1)]

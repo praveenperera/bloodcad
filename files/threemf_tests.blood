@@ -40,6 +40,7 @@ test "units, names, turns and nested components put every part in place" {
     // the item turns the pair by 90 degrees around z and lifts it
     let r = threemf(model_xml(resources, "<item objectid=\"1\"/><item objectid=\"2\" transform=\"0 1 0 -1 0 0 0 0 1 0 0 5\"/>", "inch"))?
     assert r.parts.len() == 3 && r.skipped == 0
+    std.test.assert_eq("shown", std.text.show(r.parts[0]), "ThreeMfPart(a & b, object 0, 12 triangles)")
     assert r.parts[0].name == "a & b" && r.parts[0].object == 0 && r.parts[2].object == 1
     let k = 25.4
     let first = only_solid(r.parts[0])?

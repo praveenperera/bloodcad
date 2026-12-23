@@ -198,6 +198,7 @@ fn attempt(chosen: Chosen, printer: Printer) -> Attempt needs { Builder } {
         cad.InspectError.CrossesItself => .Stopped(told(cad.InspectError.CrossesItself))
         cad.InspectError.NoContact => .Stopped(told(cad.InspectError.NoContact))
         cad.InspectError.Nothing => .Stopped(told(cad.InspectError.Nothing))
+        cad.InspectError.Missed => .Stopped(told(cad.InspectError.Missed))
         cad.InspectError.Misfacing => .Stopped(told(cad.InspectError.Misfacing))
         cad.InspectError.UnknownCurve => .Stopped(told(cad.InspectError.UnknownCurve))
         cad.InspectError.TooThin => .Stopped(told(cad.InspectError.TooThin))

@@ -61,7 +61,7 @@ fn wrong_frames(first: u64, last: u64, on_grid: bool) -> Vec<str> {
         let n = frame_net(mut dice, on_grid)
         match (try cad.frame(n.points, n.bars, .Each(n.radii.clone()), .{ tolerance: (try cad.Tolerance.new(0.05, 15.0)).ok() ?? cad.Tolerance.standard() })) {
             .Ok(s) => {
-                if s.is_tangled() || (try s.to_stl()) is .Err(_) { wrong.push("$seed cannot be written") }
+                if s.self_crossing() is .Some(_) || (try s.to_stl()) is .Err(_) { wrong.push("$seed cannot be written") }
                 else if s.shell_count() == 0 || !n.holds(s, mut dice) { wrong.push("$seed is wrong") }
             }
             // a bar on a grid can pass another point

@@ -8,7 +8,7 @@ fn nozzle_holds(n: Nozzle, d: Drawing) -> (bool, bool) fails { DetailError, Shap
 
 test "strokes and gaps hold from the width of the line on" {
     let n = Nozzle.standard()
-    for (width, holds) in [(0.35f64, false), (0.47, true), (2.0, true)] {
+    for (width, holds) in [(0.4f64, false), (0.5, true), (2.0, true)] {
         let bar = detail_block(width, 5.0)?.drawing()
         assert nozzle_holds(n, bar)? == (holds, true) && near(n.legibility(bar)?.widths.thinnest_stroke.width, width, 1e-3)
         // two blocks with a gap of that width
@@ -18,6 +18,9 @@ test "strokes and gaps hold from the width of the line on" {
         let w = n.legibility(pair)?.widths
         assert near(w.widest_stroke.width, 3.0, 0.01) && near((w.narrowest_gap ?? w.widest_stroke).width, width, 1e-3)
     }
+    // a line fits into 0.47 mm, but a slicer needs more to print it
+    assert nozzle_holds(n, detail_block(0.47, 5.0)?.drawing())? == (false, true)
+    assert near(n.least_stroke(), 0.5, 1e-9) && near(n.least_stroke_on_bed(), 0.55, 1e-9)
     // a finer nozzle draws the thin bar too
     assert Nozzle.new(0.25, 0.1)?.legibility(detail_block(0.35, 5.0)?.drawing())?.strokes_hold
     // round shapes count as well as straight ones: a ring of 0.3 mm around a hole
@@ -40,9 +43,9 @@ test "the depth of a detail counts in layers on top and in lines on the side" {
     assert n.relief(0.4, .Up) == ReliefPrint { depth_shows: true, ledges_hold: true }
     assert n.relief(0.3, .Up) == ReliefPrint { depth_shows: false, ledges_hold: true }
     assert n.relief(3.0, .Up).ledges_hold
-    assert n.relief(0.2, .Upright) == ReliefPrint { depth_shows: true, ledges_hold: true }
-    assert n.relief(0.15, .Upright) == ReliefPrint { depth_shows: false, ledges_hold: true }
-    assert n.relief(0.8, .Upright).ledges_hold && !n.relief(0.9, .Upright).ledges_hold
+    assert n.relief(0.225, .Upright) == ReliefPrint { depth_shows: true, ledges_hold: true }
+    assert n.relief(0.2, .Upright) == ReliefPrint { depth_shows: false, ledges_hold: true }
+    assert n.relief(0.9, .Upright).ledges_hold && !n.relief(1.0, .Upright).ledges_hold
 }
 
 test "a grip loses the tips that a round line cannot fill" {
@@ -54,7 +57,7 @@ test "a grip loses the tips that a round line cannot fill" {
     // a wedge 1.98 mm wide and 0.57 deep, with sides 1.144 times as long as half of its width
     let full = 0.6 - common.crest
     let half = 0.5 * common.pitch
-    assert near(p.depth_left, full - 0.4 * ((half * half + full * full).sqrt() / half - 1.0), 1e-9) && p.holds
+    assert near(p.depth_left, full - 0.45 * ((half * half + full * full).sqrt() / half - 1.0), 1e-9) && p.holds
     // 12 rows fill the band, so the pyramids and the ends rise by the depth over 1.67 mm
     assert near(p.overhang, std.f64.atan(full * 12.0 / 20.0) * 180.0 / std.f64.PI, 0.05)
     // too fine, too deep for the pitch, too steep for a print without support
@@ -116,12 +119,17 @@ test "the lean of a cone counts as overhang" {
     assert t.overhang > 46.0 && !n.texture(t, .Upright).holds
 }
 
-test "bold letters hold from 7 mm on" {
+test "bold capitals hold from 9 mm on, and small letters from 11 mm" {
     provide { std.sys.Host } {
         let f = inter_font()?
-        for size in [7.0f64, 25.0] {
+        for size in [9.0f64, 25.0] {
             for text in ["ABCDEFGHIJKLM", "NOPQRSTUVWXYZ", "0123456789"] { assert nozzle_holds(Nozzle.standard(), f.draw(text, .{ size })?)? == (true, true) }
         }
+        for (size, holds) in [(9.0f64, false), (11.0, true)] {
+            assert nozzle_holds(Nozzle.standard(), f.draw("abcdefghijklmnopqrstuvwxyz", .{ size })?)? == (holds, true)
+        }
+        // the thinnest stroke has 0.47 mm here, so a line fits into it, but a slicer needs more
+        assert nozzle_holds(Nozzle.standard(), f.draw("BloodCAD", .{ size: 8.0 })?)? == (false, true)
         assert !Nozzle.standard().legibility(f.draw("BloodCAD", .{ size: 3.0 })?)?.strokes_hold
     }
 }

@@ -3,7 +3,7 @@ namespace cad
 /// A straight map of space: a move, turn, mirror, scale, stretch, shear or several of them
 ///
 /// `Solid.moved` refuses a map that flattens the solid or moves it out of reach
-@derive(Copy) pub struct Affine { pub x: V3, pub y: V3, pub z: V3, pub origin: V3 }
+@derive(Copy, std.Show) pub struct Affine { pub x: V3, pub y: V3, pub z: V3, pub origin: V3 }
 
 /// Leaves everything in place
 pub fn Affine.identity() -> Affine { Affine.shift(ORIGIN) }
@@ -94,7 +94,7 @@ fn Affine.flattens(m: Affine) -> bool {
 }
 
 /// A straight map of the sketch plane, `v -> x v.x + y v.y + origin`
-@derive(Copy) pub struct Affine2 { pub x: V2, pub y: V2, pub origin: V2 }
+@derive(Copy, std.Show) pub struct Affine2 { pub x: V2, pub y: V2, pub origin: V2 }
 
 /// Moves without turning
 pub fn Affine2.shift(x: f64, y: f64) -> Affine2 { Affine2 { x: v2(1.0, 0.0), y: v2(0.0, 1.0), origin: v2(x, y) } }

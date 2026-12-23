@@ -75,3 +75,27 @@ test "a Boolean does not refuse a skin that one of its solids brought along" {
     let less = cut(pair, box(1.0, 1.0, 1.0)?.moved(Affine.shift(v3(-2.0, -2.0, 0.0)))?)?
     assert near(pair.volume() - less.volume(), 1.0, 1e-9) && less.has_skin()
 }
+
+test "a face with a crowd of long triangles does not slow the search down" {
+    // a tall prism whose ends are fans of 25,000 needles, each around one point
+    let sides: u64 = 25_000
+    let points: Vec<V3> = [v3(0.0, 0.0, 0.0), v3(0.0, 0.0, 3000.0)]
+    for z in [0.0f64, 3000.0] { for i in 0..sides {
+        let (sin, cos) = sin_cos_degrees(360.0 * i.to_f64() / sides.to_f64())
+        points.push(v3(1000.0 * cos, 1000.0 * sin, z))
+    } }
+    let corners: Vec<u64> = []
+    for i in 0..sides {
+        let (a, b) = (2 + i, 2 + (i + 1) % sides)
+        for c in [0u64, b, a, 1, a + sides, b + sides, a, b, b + sides, a, b + sides, a + sides] { corners.push(c) }
+    }
+    let s = Solid.from_triangles(points, corners)?
+    assert s.self_crossing() is .None
+    let facets = [facet_of(s.triangle(t)) for t in 0..s.triangle_count()]
+    let tree = BoxTree.new([Bounds.of([f.at[0], f.at[1], f.at[2]]) for f in facets])
+    let long = LongWalk { visits: 0, done: 0, groups: [] }
+    let asked: u64 = 0
+    let _ = tree.any_meeting_unless({ i, j => long.skips(facets, tree, i, j) }, { _, _ => asked += 1; false })
+    // a ball asks for about nine
+    std.test.assert_eq("pairs for each triangle: ${asked / s.triangle_count()}", asked < 12 * s.triangle_count(), true)
+}

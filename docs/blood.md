@@ -14,7 +14,7 @@ What tripped up people writing their first parts in Blood 0.0.19. `blood guide l
 | `use of moved value` | A solid passed into a list or a consuming call is moved. Pass a clone instead: `cad.cut_all(block, [first.clone(), second])` |
 | `wall.size is not bound` after `is .Some(wall)` | The binding lives only in that expression. For later lines, write `let .Some(wall) = part.thinnest_wall()? else { return }` |
 | A value is gone after `dbg` | `dbg` moves lists and structs and returns them: `let parts = dbg(parts)`. Numbers are copied |
-| `no impl of std.Show` from `dbg` | Most `cad` types cannot be shown directly. Print a field: `dbg(closest.distance)` |
+| `no impl of std.Show` from `dbg` | `Solid`, `Mesh` and other whole shapes cannot be shown, nor can results that hold one. Print a field: `dbg(repaired.report)` |
 | `rejected view_escapes` | A temporary value in the middle of a chain is dropped at its end. Bind it first: `let made = kit.make<Sizes>([])?`, then `made.checks()` |
 | `a place this arm binds is used as a value but never raised` | `catch { e => ... }` works only when the step fails with one error type. For several, match them by type as `soft_box` in [agents.md](agents.md#way-of-working) does |
 | `no method` on a method that you wrote for `cad.Solid` | Methods can only be added in the type's own package. Write a free function: `fn hollowed(part: cad.Solid)` |

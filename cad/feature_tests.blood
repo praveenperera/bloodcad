@@ -167,3 +167,29 @@ test "heights make a relief" {
     assert near(ramp.volume(), 80.0, 1e-9)
     assert declined(try relief([[0.0, 1.0], [0.0]])) == .Some(.Mismatch)
 }
+
+test "a section that only follows the triangles is the one of a cut" {
+    let ring = torus(6.0, 1.7)?
+    let holed = cut(centered(20.0, 14.0, 8.0)?, cylinder(3.0, 30.0, .{ at: v3(2.0, 1.0, -15.0) })?)?
+    let hollow = cut(sphere(7.0)?, sphere(5.5, .{ at: v3(0.4, 0.2, 0.0) })?)?
+    let twisted = extrude(Profile.new(Loop.rounded_rectangle(12.0, 5.0, 1.5)?)?, 14.0)?.moved(Affine.turn_x(33.0).then(Affine.turn_z(17.0)))?
+    let apart = join_all([ring.clone(), sphere(2.0)?, cube(2.0, 0.0, 0.0, 9.0)?])?
+    let plain = 0u64
+    for s in [ring, holed, hollow, twisted, apart] {
+        for i in 0..40 {
+            let turn = i.to_f64()
+            let normal = Direction.new(v3((turn * 1.7).sin(), (turn * 2.3).cos(), (turn * 0.9).sin() + 0.2))?
+            let on = Plane.facing(s.bounds().center().plus(normal.vector().times(0.31 * (turn - 20.0))), normal)?
+            let whole = try s.cut_section(on)
+            let fast = s.plain_section(on)
+            if whole is .Ok(sheet) && fast is .Some(d) {
+                plain += 1
+                assert near(d.area(), sheet.drawing().area(), 1e-6 * (1.0 + d.area())) && d.profiles().len() == sheet.drawing().profiles().len()
+                let (a, b) = (d.bounds(), sheet.drawing().bounds())
+                assert near(a.low.x, b.low.x, 1e-6) && near(a.high.y, b.high.y, 1e-6)
+            }
+            assert !(whole is .Err(_) && fast is .Some(_))
+        }
+    }
+    assert plain > 120
+}

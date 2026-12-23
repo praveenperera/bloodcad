@@ -13,6 +13,11 @@ pub struct Face {
     priv mean: V3
 }
 
+/// What it is and where, since numbers of triangles tell nobody anything
+impl std.Show for Face {
+    fn show(f: Face, mut s: str) { s.push("Face(${f.surface}, ${f.area} mm2 around ${f.center})") }
+}
+
 /// Whether two values are the same face of equal solids that fall into the same faces
 pub fn Face.same(a: Face, b: Face) -> bool { a.of == b.of && a.id == b.id }
 /// The surface that the triangles follow. A part that was built knows it exactly

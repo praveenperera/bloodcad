@@ -1,7 +1,7 @@
 namespace cad
 
 /// The widening at the mouth of a drilled hole
-@derive(Copy) pub enum HoleMouth {
+@derive(Copy, std.Show) pub enum HoleMouth {
     Plain
     /// A flat step for the head of a cap screw
     Counterbore { radius: f64, depth: f64 }
@@ -10,7 +10,7 @@ namespace cad
 }
 
 /// Where and how deep to drill
-@derive(Copy) pub struct DrillOptions {
+@derive(Copy, std.Show) pub struct DrillOptions {
     /// The place of the mouth. Without a depth, any point on the axis of the hole
     pub at: V3
     /// The direction in which the drill moves. A hole from the top of a part runs along `Z_AXIS.reversed()`
@@ -244,7 +244,7 @@ pub fn boss(s: Solid, profile: Profile, height: f64, face: Option<ChosenFaces> =
 }
 
 /// Heights on a grid as a solid block, such as a landscape or a picture in relief
-@derive(Copy) pub struct ReliefOptions {
+@derive(Copy, std.Show) pub struct ReliefOptions {
     /// Size along x. One mm per column when left out
     pub width: Option<f64> = .None
     /// Size along y. One mm per row when left out

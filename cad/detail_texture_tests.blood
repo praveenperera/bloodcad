@@ -43,7 +43,7 @@ test "a texture has the height of its map on a flat face" {
     }
     // half of the map is high. The top row of the map lies at the upper end, and the left column on the left
     let corner = part.raised_texture(texture_map(20, 10) { x, y => if x < 0.5 && y < 0.5 { 1.0 } else { 0.0 } }?, top, .{ span: .Width(20.0), height: 10.0, relief: 1.01, cell: 0.5 })?.solid
-    assert sound(corner) && !corner.is_tangled() && corner.shell_count() == 1
+    assert sound(corner) && corner.self_crossing() is .None && corner.shell_count() == 1
     for (x, y, inside) in [(10.0f64, 13.0f64, true), (20.0, 13.0, false), (10.0, 7.0, false), (20.0, 7.0, false)] { assert (corner.winding_at(v3(x, y, 5.9)) > 0.5) == inside }
     // the flank blends over one number of the map, so the middle of the step stays in place
     assert near(corner.volume() - part.volume(), 200.0 * 0.01 + 50.0, 0.3)
@@ -78,7 +78,7 @@ test "a texture goes around a cylinder and closes" {
         for up in [true, false] {
             let o = TextureOptions { span: .Around(20), height: 12.0, relief: 0.7, cell: 0.4 }
             let t = if up { s.raised_texture(wave, on, o)? } else { s.engraved_texture(wave, on, o)? }
-            assert sound(t.solid) && !t.solid.is_tangled() && t.solid.shell_count() == 1 && t.solid.euler() == s.euler()
+            assert sound(t.solid) && t.solid.self_crossing() is .None && t.solid.shell_count() == 1 && t.solid.euler() == s.euler()
             assert near(std.f64.TAU * 12.0 / t.cell.x, std.f64.round(std.f64.TAU * 12.0 / t.cell.x), 1e-9) && t.cell.x <= 0.4
             // the mean of the wave, which is half of the relief above the margin
             let mean = t.margin + 0.5 * (0.7 - t.margin)
@@ -107,7 +107,7 @@ test "a patch of texture lies on a cylinder and a cone at any angle" {
             for raise in [true, false] {
                 let o = TextureOptions { span: .Width(12.0), height: 12.0, relief: 0.8, cell: 0.4 }
                 let t = if raise { part.raised_texture(bumps, on, o)? } else { part.engraved_texture(bumps, on, o)? }
-                assert sound(t.solid) && !t.solid.is_tangled() && t.solid.shell_count() == 1 && t.solid.euler() == 2
+                assert sound(t.solid) && t.solid.self_crossing() is .None && t.solid.shell_count() == 1 && t.solid.euler() == 2
                 assert near((t.solid.volume() - part.volume()).abs(), 144.0 * (t.margin + 0.5 * (0.8 - t.margin)), 144.0 * 0.03)
             }
         }

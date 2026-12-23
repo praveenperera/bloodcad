@@ -1,7 +1,7 @@
 namespace cad
 
 /// Faces that hang and share corners, on a part that stands on the bed
-@derive(Copy) pub struct OverhangPlace {
+@derive(Copy, std.Show) pub struct OverhangPlace {
     /// Area in mm2
     pub area: f64
     pub box: Bounds
