@@ -97,20 +97,24 @@ through itself, the repair fails.
 
 The cover of a hole is a guess. `volume_doubt` in the report says how far apart the
 volumes are that fit the hole: every way to span the points of its rim, the faces
-around it drawn on until they meet, and a tube to another hole that faces it. When
-all holes together leave open more than 1% of the volume, the repair fails with
-`UncertainVolume`. `RepairOptions.largest_doubt` changes that share, and
+around it drawn on until they meet, and a tube to another hole. When all holes together
+leave open more than 1% of the volume, the repair fails with `UncertainVolume`. `RepairOptions.largest_doubt` changes that share, and
 `std.f64.INFINITY` always gives the solid with its report.
 
 A missing triangle, a missing face between parallel walls and a small hole in a round
-wall pass. A box without two triangles over an edge, a lost corner and the lost wall of
-a bore are refused.
+wall pass. A box without two triangles over an edge, a lost corner, the lost tip of a cone
+and the lost wall of a bore are refused.
 
-12,000 good solids lost some triangles and were repaired. After one or two lost triangles
-each result had the right volume within its doubt or was refused. After losing all
-triangles around one point, none was off by more than 1% without being refused. After
-losing a larger patch, 5 of 3,000 were off by 9% without a word, each with about half of
-its triangles gone. What stood on a missing face, such as a pin, leaves no trace either.
+The check would rather refuse too much. Tapered walls without their flat end are refused,
+as they may have run on to a tip. So are some parts with a hole on each of two sides, as
+a bore may have joined them. Raise `largest_doubt` when you know that the end was flat.
+
+12,000 good solids lost some triangles and were repaired. None that came back without
+being refused was off by more than 1%. Of those that lost two triangles, one in eight was
+refused although the repair was right.
+
+Some losses leave no trace in what remains. A pin that stood on a missing face is gone
+without a word, and a ring with more than half of its length missing becomes a curved bar.
 So look at `holes` in the report when a file had wide ones.
 
 ## Colors

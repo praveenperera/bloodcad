@@ -1,8 +1,9 @@
 namespace cad
 
 /// Main directions of the planes around a hole with less weight than this share of all say nothing about where
-/// the planes meet. Walls that lean by less than about 8 degrees count as parallel
-const PLANE_SHARE: f64 = 0.02
+/// the planes meet. Walls that lean by less than about 0.2 degrees count as parallel, as the rounding of a
+/// file turns small triangles by that much
+const PLANE_SHARE: f64 = 0.00001
 
 /// How far apart the volumes are that different covers of a hole give
 ///
@@ -19,7 +20,7 @@ fn RepairBench.cover_doubt(b: RepairBench, rim: HoleRim, sides: [u64], first: u6
         low = low.min(least)
         high = high.max(most)
     }
-    if b.meeting_point(sides, o, rim.box.size().len()) is .Some(tip) {
+    if b.meeting_point(sides, o) is .Some(tip) {
         let fan: f64 = 0.0
         // a cover runs along an open side the other way
         for h in sides { fan += wedge(o, b.at(after(h)), b.at(h), tip) }
@@ -71,8 +72,8 @@ fn RepairBench.cover_range(b: RepairBench, ids: [u64], o: V3) -> (f64, f64) {
 /// Where the faces around a hole meet when they are drawn on across it, as close to all of them as possible
 ///
 /// Along a direction that all faces share, as between parallel walls, it stays at `o`. `None` when they
-/// meet farther away than the hole is wide, or on the side that they come from
-fn RepairBench.meeting_point(b: RepairBench, sides: [u64], o: V3, width: f64) -> Option<V3> {
+/// meet on the side that they come from
+fn RepairBench.meeting_point(b: RepairBench, sides: [u64], o: V3) -> Option<V3> {
     let planes = Moments.zero()
     let right = ORIGIN
     let total: f64 = 0.0
@@ -86,7 +87,6 @@ fn RepairBench.meeting_point(b: RepairBench, sides: [u64], o: V3, width: f64) ->
     }
     let tip = o
     for m in planes.main_axes() { if m.value > PLANE_SHARE * total { tip = tip.plus(m.axis.times(m.axis.dot(right) / m.value)) } }
-    if tip.minus(o).len() > width { return .None }
     for h in sides {
         let away = b.at(after(h)).minus(b.at(h)).unit().cross(b.normal_at(h))
         if tip.minus(b.at(h)).dot(away) < -FACE_FLAT { return .None }
@@ -120,34 +120,38 @@ fn RepairBench.tunnel_doubt(b: RepairBench, holes: [HoleShape]) -> Vec<f64> {
 }
 
 /// The volume of a tube between two holes, or 0 when none can lead from one to the other
+///
+/// The holes may differ in size, as the ends of a tapered bore do, and need not look straight at each other
 fn RepairBench.tunnel_volume(b: RepairBench, p: HoleShape, q: HoleShape) -> f64 {
     let way = q.middle.minus(p.middle)
     let length = way.len()
     let (first, last) = (p.area.len(), q.area.len())
-    if length == 0.0 || first.min(last) * TUBE_TAPER < first.max(last) || first == 0.0 { return 0.0 }
+    if length == 0.0 || first == 0.0 || last == 0.0 { return 0.0 }
     let along = way.times(1.0 / length)
     // the covers look at each other or away from each other
     let (leave, arrive) = (p.area.dot(along) / first, -q.area.dot(along) / last)
     if !(leave > TUBE_LEAN && arrive > TUBE_LEAN || leave < -TUBE_LEAN && arrive < -TUBE_LEAN) { return 0.0 }
     if !b.leads_on(p, along) || !b.leads_on(q, along.times(-1.0)) { return 0.0 }
-    let (a, z) = (first * leave.abs(), last * arrive.abs())
-    length * (a + z + (a * z).sqrt()) / 3.0
+    // a tube that bends keeps its full width, and a straight one that leans is smaller than this
+    length * (first + last + (first * last).sqrt()) / 3.0
 }
 
-/// How many times larger one end of a tube may be than the other
-const TUBE_TAPER: f64 = 4.0
+/// The least cosine between a tube and the direction of the holes at its ends. Holes in one plane have none
+const TUBE_LEAN: f64 = 0.01
 
-/// The least cosine between a tube and the direction of the holes at its ends
-const TUBE_LEAN: f64 = 0.5
-
-/// Whether a tube along `way` leads away from most of the faces around a hole, and not back over them
+/// Whether a tube along `way` leads on from the faces around a hole, and not back over them
 ///
-/// A lost triangle at the edge of a box has two sides at the walls, and they are always longer than its third
+/// It takes the mean over the rim, which is 0 for a rim within one flat face, however the tube leans. A lost
+/// triangle at the edge of a box has two sides at the walls, which lead back
 fn RepairBench.leads_on(b: RepairBench, hole: HoleShape, way: V3) -> bool {
-    let (on, back): (f64, f64) = (0.0, 0.0)
+    let (on, length): (f64, f64) = (0.0, 0.0)
     for h in hole.sides {
         let side = b.at(after(h)).minus(b.at(h))
-        if way.dot(side.unit().cross(b.normal_at(h))) > -0.01 { on += side.len() } else { back += side.len() }
+        on += way.dot(side.cross(b.normal_at(h)))
+        length += side.len()
     }
-    on > back
+    on > -TUBE_BACK * length
 }
+
+/// How far a tube may lead back over the faces around a hole, as the mean cosine
+const TUBE_BACK: f64 = 0.1
