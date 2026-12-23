@@ -15,6 +15,14 @@ test "faces, edges and corners print what they are and where, without their list
     std.test.assert_eq("loop", block.loops().filter({ l => shown(l) == "FaceLoop(4 points, 100.0 mm)" }).len(), 2u64)
 }
 
+test "a feature and a surface out of a file print in a few words" {
+    let plate = read_back(drill(box(20.0, 20.0, 5.0)?, .{ at: v3(10.0, 10.0, 0.0), radius: 2.0 })?)?
+    let hole = plate.topology()?.find_feature(feature_finder().hole())?
+    std.test.assert_eq("feature", shown(hole), "Feature(1: hole, 4 mm, through, 5 mm long, at (10, 10, 5) along -z)")
+    assert shown(hole.kind()).starts_with("FeatureKind.Hole { radius: 2.0")
+    assert shown(plate.find_surfaces()?[0].clone()).starts_with("FoundSurface(Sureness.Sure Surface.Cylinder { axis")
+}
+
 test "options and results print their fields" {
     std.test.assert_eq("room", shown(PrintRoom { width: 250.0, depth: 210.0, height: 220.0 }), "PrintRoom { width: 250.0, depth: 210.0, height: 220.0 }")
     let apart = fit(cube(1.0, 0.0, 0.0, 0.0)?, cube(1.0, 3.0, 0.0, 0.0)?)
