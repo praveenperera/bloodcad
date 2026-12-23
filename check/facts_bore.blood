@@ -23,20 +23,24 @@ fn together(all: [One]) -> Found {
 /// A place on an outline, the way out from it, and how many degrees around the middle it stands for
 @derive(Copy) struct Rim { x: f64, y: f64, nx: f64, ny: f64, degrees: f64 }
 
-/// Places all along an outline, close enough that nothing which a printer shows fits between them. `within` is the
-/// tolerance, which decides how close to a sharp corner it looks
-fn Outline.rim(o: Outline, within: f64) -> Vec<Rim> {
+/// The most places that a round outline is looked at, which is one for each 0.8 mm of a circle of 1 m
+const MOST_PLACES: f64 = 4000.0
+
+/// Places all along an outline, less than 0.8 mm apart. `within` is the tolerance, which decides how close to a sharp
+/// corner it looks. A piece of a circle of `arc` degrees gets at least eight of them
+fn Outline.rim(o: Outline, within: f64, arc: f64) -> Vec<Rim> {
+    let least = (8.0 * 360.0 / arc).max(48.0)
     let out: Vec<Rim> = []
     match o {
         .Circle { across } => {
-            let n = (across * 4.0).max(48.0).min(240.0).round()
+            let n = (across * 4.0).max(least).min(MOST_PLACES).round()
             for k in 0..n.to_u64() {
                 let (s, c) = std.f64.sin_cos((k.to_f64() + 0.5) / n * 2.0 * std.f64.PI)
                 out.push(Rim { x: c * across / 2.0, y: s * across / 2.0, nx: c, ny: s, degrees: 0.0 })
             }
         }
         .Ellipse { wide, high, grown } => {
-            let n = ((wide + high) * 2.0).max(48.0).min(240.0).round()
+            let n = ((wide + high) * 2.0).max(least).min(MOST_PLACES).round()
             for k in 0..n.to_u64() {
                 let (s, c) = std.f64.sin_cos((k.to_f64() + 0.5) / n * 2.0 * std.f64.PI)
                 let (nx, ny) = (c * high, s * wide)
@@ -45,7 +49,7 @@ fn Outline.rim(o: Outline, within: f64) -> Vec<Rim> {
             }
         }
         .Rectangle { wide, high, corner } => {
-            let step = ((wide + high) / 60.0).max(0.4).min(1.5)
+            let step = ((wide + high) / 60.0).max(0.4).min(0.8)
             for k in 0..4u64 {
                 // each side with the corner after it, turned by a quarter from the last
                 let (long, off) = if k % 2 == 0 { (high, wide / 2.0) } else { (wide, high / 2.0) }
@@ -66,7 +70,7 @@ fn Outline.rim(o: Outline, within: f64) -> Vec<Rim> {
             for k in 0..6u64 {
                 let (s, c) = std.f64.sin_cos(k.to_f64() * std.f64.PI / 3.0)
                 let long = across / 3.0f64.sqrt()
-                for t in stops(long, (across / 12.0).max(0.4).min(1.5), 3.0 * within) { out.push(Rim { x: c * across / 2.0 - s * t, y: s * across / 2.0 + c * t, nx: c, ny: s, degrees: 0.0 }) }
+                for t in stops(long, (across / 12.0).max(0.4).min(0.8), 3.0 * within) { out.push(Rim { x: c * across / 2.0 - s * t, y: s * across / 2.0 + c * t, nx: c, ny: s, degrees: 0.0 }) }
             }
         }
     }
@@ -91,7 +95,7 @@ fn stops(long: f64, step: f64, close: f64) -> Vec<f64> {
 }
 
 /// The wall of a hole or a post that is looked for on one line
-struct Bore { hole: bool, outline: Outline, end: Option<f64>, flat: bool, through: bool, arc: f64, within: f64, rim: Vec<Rim> }
+struct Bore { hole: bool, outline: Outline, end: Option<f64>, flat: bool, through: bool, ring: bool, arc: f64, within: f64, rim: Vec<Rim> }
 
 fn Bore.name(b: Bore) -> str { if b.hole { "hole" } else { "post" } }
 
@@ -162,7 +166,7 @@ fn Bore.enough(b: Bore, seen: Seen) -> bool {
     if b.arc >= 360.0 { return seen.count == b.rim.len() }
     let most: f64 = 0.0
     for r in b.rim { most = most.max(r.degrees) }
-    seen.degrees >= b.arc - 2.0 * most
+    seen.count > 0 && seen.degrees >= (b.arc - 2.0 * most).max(b.arc / 2.0)
 }
 
 fn Bore.at_place(b: Bore, s: Shape, f: Frame, range: Option<Range>, pinned: bool) -> One {
@@ -204,9 +208,15 @@ fn Bore.at_place(b: Bore, s: Shape, f: Frame, range: Option<Range>, pinned: bool
     if range is .Some(r) {
         for (to, wish) in [(r.from > r.to, r.from), (r.from < r.to, r.to)] {
             if !std.f64.is_finite(wish) { continue }
-            if !b.ends_at(s, f, range, walls, seen, up, wish, to) && !b.goes_over(walls, seen, wish, to) { return .Wrong("${b.name()} at ${f.show(f.at)}: its wall goes from ${b.ends(seen, r.from > r.to)} to ${b.ends(seen, r.from < r.to)}, not from ${b.told(range)}. (With `out` as an end, any end is right)") }
+            if b.goes_over(walls, seen, wish, to) { continue }
+            // beyond the first end that is met, a part of the wall may go on
+            let all = b.reach(seen, to)
+            let first = if to { all.from } else { all.to }
+            if b.broken(seen, to) && (wish - first).abs() > near { return .Wrong("${b.name()} at ${f.show(f.at)}: its wall goes all the way around only ${if to { "up" } else { "down" }} to ${brief(first)}, not ${brief(wish)}, and ends in a step there. (With `out` as an end, any end is right)") }
+            if !b.ends_at(s, f, range, walls, seen, up, wish, to) { return .Wrong("${b.name()} at ${f.show(f.at)}: its wall goes from ${b.ends(seen, r.from > r.to)} to ${b.ends(seen, r.from < r.to)}, not from ${b.told(range)}. (With `out` as an end, any end is right)") }
         }
     }
+    if b.hole && !b.ring && b.arc >= 360.0 { if b.filled(s, f, range, seen, up) is .Some(p) { return .Wrong("the hole at ${f.show(f.at)} is not empty, there is material at ${p.show_brief()}. (A groove around something is a `ring`)") } }
     if b.through { if b.blocked(s, f) is .Some(p) { return .Wrong("the hole at ${f.show(f.at)} does not go through, there is material at ${p.show_brief()}") } }
     if b.flat && range is .Some(r) { if b.uneven(s, f, up, r) is .Some(why) { return .Wrong("${b.name()} at ${f.show(f.at)}: $why") } }
     if pinned { return .Right("at ${f.show(f.at)}") }
@@ -234,6 +244,27 @@ fn Bore.reach(b: Bore, seen: Seen, upper: bool) -> Span {
 fn Bore.ends(b: Bore, seen: Seen, upper: bool) -> str {
     let r = b.reach(seen, upper)
     if r.long() < 0.02 { brief((r.from + r.to) / 2.0) } else { "${brief(r.from)}..${brief(r.to)}" }
+}
+
+/// Whether the end of the wall jumps somewhere between two places next to each other. A slope or a curve goes on at
+/// least half as steep on one side, and a step does not
+fn Bore.broken(b: Bore, seen: Seen, upper: bool) -> bool {
+    let near = b.within + SPECK
+    let ends: Vec<f64> = []
+    for k in 0..seen.count { if seen.walls[(seen.from + k) % b.rim.len()] is .Some(w) { ends.push(if upper { w.to } else { w.from }) } }
+    let n = ends.len()
+    let closed = n == b.rim.len()
+    if n < 2 { return false }
+    let jumps = if closed { n } else { n - 1 }
+    let by = [ends[(k + 1) % n] - ends[k] for k in 0..jumps]
+    for k in 0..jumps {
+        if by[k].abs() <= 4.0 * near { continue }
+        let beside: f64 = 0.0
+        if closed || k > 0 { let x = by[(k + jumps - 1) % jumps]; if x * by[k] > 0.0 { beside = beside.max(x.abs()) } }
+        if closed || k + 1 < jumps { let x = by[(k + 1) % jumps]; if x * by[k] > 0.0 { beside = beside.max(x.abs()) } }
+        if by[k].abs() > 2.0 * beside + 4.0 * near { return true }
+    }
+    false
 }
 
 /// Whether the wall ends at a height. Where the part ends in a slope or a curve, the height lies between the
@@ -277,21 +308,40 @@ fn Bore.goes_over(b: Bore, walls: [Vec<Span>], seen: Seen, wish: f64, upper: boo
         && b.seen(walls, if upper { wish + step } else { wish - step }).degrees > seen.degrees + 10.0
 }
 
-/// Lines inside of the outline, from its middle outward
+/// How much of the first width is left at the narrowest place
+fn Bore.narrow(b: Bore) -> f64 { if b.end is .Some(end) && b.outline is .Circle { across } { (end / across).min(1.0) } else { 1.0 } }
+
+/// Lines inside of the outline, from its middle outward to right beside the wall
 fn Bore.inner(b: Bore, f: Frame) -> Vec<Point> {
     let out: Vec<Point> = [f.at]
-    for k in 0..12u64 {
-        let r = b.rim[k * b.rim.len() / 12]
-        out.push(f.at.along(f.u, r.x * 0.5).along(f.v, r.y * 0.5))
-    }
+    let near = b.within + SPECK
+    for (count, share) in [(12u64, 0.5f64), (24, 0.85)] { for k in 0..count {
+        let r = b.rim[k * b.rim.len() / count]
+        let long = (r.x * r.x + r.y * r.y).sqrt() * b.narrow()
+        let by = share.min(1.0 - 2.0 * near / long).max(0.0) * b.narrow()
+        out.push(f.at.along(f.u, r.x * by).along(f.v, r.y * by))
+    } }
     out
+}
+
+/// Material inside of a hole, between the heights at which all of its wall is there
+fn Bore.filled(b: Bore, s: Shape, f: Frame, range: Option<Range>, seen: Seen, up: f64) -> Option<Point> {
+    let near = b.within + SPECK
+    let (low, high) = (b.reach(seen, false).to, b.reach(seen, true).from)
+    if range is .Some(r) { low = low.max(r.low()); high = high.min(r.high()) }
+    low += near
+    high -= near
+    if low > high { low = up; high = up }
+    for p in b.inner(f) { for m in s.material(p, f.way) { if m.to > low && m.from < high { return .Some(p.along(f.way, (m.from.max(low) + m.to.min(high)) / 2.0)) } } }
+    .None
 }
 
 /// The first material in the way of a hole
 fn Bore.blocked(b: Bore, s: Shape, f: Frame) -> Option<Point> {
     let near = b.within + SPECK
     let lines = b.inner(f)
-    for r in b.rim { lines.push(f.at.along(f.u, r.x - r.nx * near).along(f.v, r.y - r.ny * near)) }
+    let by = b.narrow()
+    for r in b.rim { lines.push(f.at.along(f.u, r.x * by - r.nx * near).along(f.v, r.y * by - r.ny * near)) }
     for p in lines { for m in s.material(p, f.way) { return .Some(p.along(f.way, (m.from + m.to) / 2.0)) } }
     .None
 }
@@ -407,7 +457,7 @@ fn Shape.edge(s: Shape, shape: EdgeShape, angle: f64, p: Point, within: f64) -> 
     let measured = if n.far < 0.02 { "is sharp" } else { "has its surface ${brief(n.far)} mm away, as with a radius of ${brief(as_round)} or a bevel of ${brief(as_bevel)}" }
     let wish = match shape { .Round(r) => r * (1.0 / sin - 1.0), .Bevel(c) => c * cos, .Sharp => 0.0 }
     if (n.far - wish).abs() > near { return .Wrong("the edge $there $measured") }
-    if shape is .Sharp { return .Right("$there") }
+    if shape is .Sharp { return s.corner(angle, p, near) }
     if n.far < 1e-6 { return .Wrong("the edge $there $measured") }
     // the direction of the edge is the one along which everything lies where it should
     let d = n.at.minus(p).unit()
@@ -440,6 +490,25 @@ fn Shape.edge(s: Shape, shape: EdgeShape, angle: f64, p: Point, within: f64) -> 
     }
     if best.0 <= near { return .Right("$there, ${brief(n.far)} mm inside of the corner") }
     .Wrong("the edge $there has another shape. The surface should go through ${best.1.show_brief()}, and is ${brief(best.0)} mm away there")
+}
+
+/// Whether two faces meet at a place with this angle between them. A flat or evenly curved face has no edge there
+fn Shape.corner(s: Shape, angle: f64, p: Point, near: f64) -> One {
+    let there = "at ${p.show_brief()}"
+    let faces = [f for f in s.around(p, near) if f.width() > 0.0]
+    let sharpest: f64 = 180.0
+    let nearest: Option<f64> = .None
+    for i in 0..faces.len() { for j in (i + 1)..faces.len() {
+        let between = 180.0 - apart(faces[i].normal(), faces[j].normal())
+        sharpest = sharpest.min(between)
+        let off = (between - angle).abs()
+        if off > TURN_WITHIN + 1e-3 && off < 15.0 { off = (off - s.bend(faces[i]) - s.bend(faces[j])).max(0.0) }
+        let closer = if nearest is .Some(x) { off < x } else { true }
+        if closer { nearest = .Some(off) }
+    } }
+    if nearest is .Some(off) && off <= TURN_WITHIN + 1e-3 { return .Right(there) }
+    if sharpest > 150.0 { return .Wrong("there is no edge $there, the surface goes on without a corner") }
+    .Wrong("the faces $there meet at ${brief(sharpest)} degrees, not ${brief(angle)}")
 }
 
 /// Whether the surface goes through a place, and faces the right way

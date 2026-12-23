@@ -29,6 +29,6 @@ wall min 2.3 from -40 -40 0.2 to 44.8 40 80
 cut x 46 area 1898 to 1936 outlines 1 holes 5
 post ellipse 44 14 grown 14 along x at 0 45 from 45 to 49 within 0.2
 hole ellipse 44 14 along x at 0 45 from out to 49
-hole ellipse 44 14 grown 5.4 along x at 0 45 from 47.4 to 49
+hole ellipse 44 14 grown 5.4 along x at 0 45 from 47.4 to 49 ring
 post ellipse 44 14 grown 3 along x at 0 45 from 47.4 to 49
 hole d 4.4 along x at +-31.6 45, 0 61.6, 0 28.4 from 45 to 49

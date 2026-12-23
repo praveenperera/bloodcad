@@ -117,6 +117,12 @@ fn Model.measure(m: Model, a: Asked) -> Found {
         let .Some(own) = m.names.lookup(n) else { return wrong("the body `$n` was not found, so nothing can be said about it") }
         for i in own { if m.health[i].skins.all.is_empty() { return wrong("$n has open edges, so nothing can be measured on it") } }
     }
+    let moves: Vec<Vec<Move>> = match a.fact {
+        .Gap { when, .. } => [when.clone()]
+        .Free { ways, when, .. } | .Stopped { ways, when, .. } => { let all = ways.clone(); all.push(when.clone()); all }
+        _ => []
+    }
+    for v in moves { if m.moved_twice(v) is .Some(why) { return wrong(why) } }
     match a.fact {
         .Gap { pairs, room, when } => return m.gap(pairs, room, when)
         .Free { ways, least, against, when } => {
@@ -153,8 +159,8 @@ fn Model.measure(m: Model, a: Asked) -> Found {
         .Size { size, within } => s.size(ORIGIN, size, within, false)
         .Places { solid, at } => { for p in at { all.push(s.place(solid, p)) }; together(all) }
         .Stretch { solid, lines, within } => { for l in lines { all.push(s.stretch(solid, l, within)) }; together(all) }
-        .Bore { hole, outline, end, lines, flat, through, arc, within } => {
-            let b = Bore { hole, outline, end, flat, through, arc, within, rim: outline.rim(within) }
+        .Bore { hole, outline, end, lines, flat, through, ring, arc, within } => {
+            let b = Bore { hole, outline, end, flat, through, ring, arc, within, rim: outline.rim(within, arc) }
             for l in lines {
                 if l.ranges.is_empty() { all.push(b.at_place(s, l.frame, .None, l.pinned)) }
                 for r in l.ranges { all.push(b.at_place(s, l.frame, .Some(r), false)) }
@@ -163,7 +169,9 @@ fn Model.measure(m: Model, a: Asked) -> Found {
         }
         .Wall { thick, at } => { for p in at { all.push(s.wall(thick, p)) }; together(all) }
         .Walls { least, low, high } => {
-            if s.thinnest(least - SPECK, low, high) is .Some((x, p)) { return wrong("a wall is only ${brief(x)} mm thick at ${p.show_brief()}") }
+            let t = s.thinnest(least - SPECK, low, high)
+            if t.looked == 0 { return wrong("no surface lies from ${low.show_brief()} to ${high.show_brief()}, so there is no wall to measure") }
+            if t.least is .Some((x, p)) { return wrong("a wall is only ${brief(x)} mm thick at ${p.show_brief()}") }
             right("no wall is thinner than ${brief(least)} mm")
         }
         .Face { at, within } => { for t in at { all.push(s.face(t, within)) }; together(all) }

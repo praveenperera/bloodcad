@@ -76,7 +76,7 @@ enum Fact {
     Places { solid: bool, at: Vec<Point> }
     Stretch { solid: bool, lines: Vec<Line>, within: f64 }
     /// `end` is the width at the second end of a hole that widens. `arc` has the degrees that have to be there
-    Bore { hole: bool, outline: Outline, end: Option<f64>, lines: Vec<Line>, flat: bool, through: bool, arc: f64, within: f64 }
+    Bore { hole: bool, outline: Outline, end: Option<f64>, lines: Vec<Line>, flat: bool, through: bool, ring: bool, arc: f64, within: f64 }
     Wall { thick: Limit, at: Vec<Point> }
     Walls { least: f64, low: Point, high: Point }
     Face { at: Vec<Target>, within: f64 }
@@ -240,7 +240,11 @@ fn Words.clauses(mut w: Words, kind: Kind) -> Clauses fails { BadFact } {
                 if count == 0 || count > 10000 { fail w.bad_at(at, "a line repeats from 1 to 10000 times") }
                 if w.skip("step") {
                     let place = w.place()
-                    let step: Vec<f64> = [n.value for n in w.numbers("the step")?]
+                    let step: Vec<f64> = []
+                    for n in w.numbers("the step")? {
+                        if n.both { fail w.bad_at(place, "a step goes one way, without `+-`. Write a second line for the other way") }
+                        step.push(n.value)
+                    }
                     c.repeats.push(.Row { count, step, place })
                 } else {
                     let place = w.place()
@@ -252,7 +256,7 @@ fn Words.clauses(mut w: Words, kind: Kind) -> Clauses fails { BadFact } {
             }
             "within" => { c.within = .Some(w.margin()?) }
             "area" => { c.area = .Some(w.rough("the area")?) }
-            "flat" | "through" | "left" => { c.marks.push(word.clone()) }
+            "flat" | "through" | "ring" | "left" => { c.marks.push(word.clone()) }
             "outlines" | "holes" | "starts" => { c.numbers.push((word.clone(), w.count("the number of $word")?.to_f64())) }
             "grown" | "turned" | "lean" => { c.numbers.push((word.clone(), w.plain("the number after `$word`")?)) }
             _ => { c.numbers.push((word.clone(), w.above_zero("the number after `$word`")?)) }
@@ -377,6 +381,12 @@ fn Clauses.spots(c: Clauses, w: Words) -> Vec<Target> fails { BadFact } {
     out
 }
 
+/// A range from a place to the same place would hold wherever the surface is
+fn Words.with_length(w: Words, r: Range, place: u64) -> Range fails { BadFact } {
+    if (r.to - r.from).abs() < 1e-6 { fail w.bad_at(place, "the start and the end are the same height") }
+    r
+}
+
 /// Lines through the places, along an axis or a direction
 fn Clauses.lines(c: Clauses, w: Words) -> Vec<Line> fails { BadFact } {
     if c.at.is_empty() { fail w.bad("here comes `at` with a place") }
@@ -400,7 +410,7 @@ fn Clauses.lines(c: Clauses, w: Words) -> Vec<Line> fails { BadFact } {
                     if !(flat.len() > 1e-6) { fail w.bad_at(p.place, "`wide` has to point to the side of the axis") }
                     side = flat.unit()
                 }
-                let ranges: Vec<Range> = [Range { from: r.from[0].value, to: r.to[0].value } for r in c.ranges]
+                let ranges: Vec<Range> = [w.with_length(Range { from: r.from[0].value, to: r.to[0].value }, r.place)? for r in c.ranges]
                 let frame = Frame { at: mirrored(place, s), way: to, u: side, v: to.cross(side) }
                 for m in moves { out.push(Line { frame: frame.after(m), ranges: ranges.clone(), pinned: ranges.is_empty() }) }
             }
@@ -426,7 +436,7 @@ fn Clauses.lines(c: Clauses, w: Words) -> Vec<Line> fails { BadFact } {
                 // the outside is on the side that the number is on
                 let mirror = a.both || b.both
                 let side = if mirror { s[own] } else { 1.0 }
-                ranges.push(Range { from: a.on_side(side), to: b.on_side(side) })
+                ranges.push(w.with_length(Range { from: a.on_side(side), to: b.on_side(side) }, r.place)?)
             }
             let frame = Frame { at, way: axis_vector(own), u: axis_vector(i), v: axis_vector(j) }
             for m in moves { out.push(Line { frame: frame.after(m), ranges: ranges.clone(), pinned: false }) }
@@ -541,8 +551,11 @@ fn Words.subject(mut w: Words, known: [str]) -> Subject fails { BadFact } {
 /// The movements of some parts at once, for every mix of signs. Each part turns and then goes straight
 fn Words.ways(mut w: Words, known: [str]) -> Vec<Vec<Move>> fails { BadFact } {
     let all: Vec<Vec<Move>> = [[]]
+    let moved: Set<str> = Set.new()
     loop {
+        let at = w.place()
         let part = w.subject(known)?
+        for n in part.names { if !moved.insert(n.clone()) { fail w.bad_at(at, "`$n` moves twice here. One part has one `turn` and one `slide`, and it turns first") } }
         let turns: Vec<Travel> = [Travel { at: ORIGIN, axis: axis_vector(2), degrees: 0.0, slide: ORIGIN }]
         let (turned, slid) = (false, false)
         loop {
@@ -624,13 +637,15 @@ fn Tail.length(t: Tail, w: Words, usual: f64) -> f64 fails { BadFact } {
 struct BadFacts { all: Vec<BadFact> }
 
 /// How the lines below a heading are read
-struct Reader { names: Vec<str>, heading: Option<BadFact>, used: bool, about: Vec<Subject>, length: f64, facts: Vec<Asked> }
+///
+/// `apart` counts the parts and the bodies that lines name, which are what moves and what `gap all` compares
+struct Reader { names: Vec<str>, apart: u64, heading: Option<BadFact>, used: bool, about: Vec<Subject>, length: f64, facts: Vec<Asked> }
 
 /// Reads all lines. `parts` are the parts that there are, and `bodies` the names of bodies in them
 fn read_facts(text: str, parts: [str], bodies: [str]) -> Vec<Asked> fails { BadFacts } {
     let names = parts.to_vec()
     for b in bodies { names.push(b.clone()) }
-    let r = Reader { names, heading: .None, used: false, about: if parts.len() == 1 { [Subject { names: parts.to_vec() }] } else { [] }, length: LENGTH_WITHIN, facts: [] }
+    let r = Reader { names, apart: parts.len(), heading: .None, used: false, about: if parts.len() == 1 { [Subject { names: parts.to_vec() }] } else { [] }, length: LENGTH_WITHIN, facts: [] }
     let bad: Vec<BadFact> = []
     let line: u64 = 0
     for t in text.split("\n") {
@@ -679,6 +694,7 @@ fn Reader.line(mut r: Reader, text: str, line: u64) fails { BadFact } {
             w.done()?
             r.add(w, .Body { name: own.clone(), at: place })?
             r.names.push(own)
+            r.apart += 1
         }
         "gap" | "free" | "stopped" => {
             let fact = r.between(mut w, kind)?
@@ -708,9 +724,10 @@ fn Reader.between(r: Reader, mut w: Words, kind: Kind) -> Fact fails { BadFact }
     if r.names.len() < 2 { fail w.bad_at(0, "`${kind.name}` needs two parts, and there is only ${r.names[0]}. Bodies that print in one piece get names with `body`") }
     if kind.name == "gap" {
         let pairs: Vec<(Subject, Subject)> = []
-        let all = w.skip("all")
-        if !all {
-            let at = w.place()
+        let at = w.place()
+        if w.skip("all") {
+            if r.apart < 2 { fail w.bad_at(at, "`all` compares parts, and there is only one. Its bodies need their names here") }
+        } else {
             let a = w.subject(r.names)?
             let b = w.subject(r.names)?
             for n in b.names { if a.names.contains(n) { fail w.bad_at(at, "`$n` stands on both sides") } }
@@ -726,7 +743,8 @@ fn Reader.between(r: Reader, mut w: Words, kind: Kind) -> Fact fails { BadFact }
     for m in ways[0] { for n in m.part.names { if t.against.contains(n) { fail w.bad_at(0, "`$n` cannot move against itself") } } }
     if kind.name == "free" { return .Free { ways, least: t.least, against: t.against, when: t.when } }
     if t.after is .Some(x) { w.limits_only(x, t.within)? } else if t.within.is_some() { fail w.bad_at(0, "`within` is the tolerance of `after`, which is not here") }
-    let after: Option<Limit> = if t.after is .Some(x) { .Some(x.limit(t.length(w, TURN_WITHIN)?)) } else { .None }
+    let usual = if ways[0][0].travel.degrees != 0.0 { TURN_WITHIN } else { r.length }
+    let after: Option<Limit> = if t.after is .Some(x) { .Some(x.limit(t.length(w, usual)?)) } else { .None }
     .Stopped { ways, after, against: t.against, when: t.when }
 }
 
@@ -786,8 +804,9 @@ fn Words.single(mut w: Words, kind: Kind, usual: f64) -> Fact fails { BadFact } 
             let by = c.number("grown") ?? 0.0
             let .Some(grown) = outline.grown(by) else { fail w.bad_at(at, "nothing is left of this outline") }
             let arc = c.number("arc") ?? 360.0
+            if c.has("ring") && c.has("through") { fail w.bad_at(at, "a `ring` has something in its middle, so it is not `through`") }
             if arc > 360.0 { fail w.bad_at(at, "an arc has at most 360 degrees") }
-            .Bore { hole: kind.name == "hole", outline: grown, end: if end is .Some(e) { .Some(e + 2.0 * by) } else { .None }, lines: placed, flat: c.has("flat"), through: c.has("through"), arc, within: c.length(w, usual)? }
+            .Bore { hole: kind.name == "hole", outline: grown, end: if end is .Some(e) { .Some(e + 2.0 * by) } else { .None }, lines: placed, flat: c.has("flat"), through: c.has("through"), ring: c.has("ring"), arc, within: c.length(w, usual)? }
         }
         "wall" => {
             let at = w.place()
@@ -837,9 +856,13 @@ fn Words.single(mut w: Words, kind: Kind, usual: f64) -> Fact fails { BadFact } 
                 reach = .Some((u, v))
             }
             if c.area.is_none() && c.numbers.is_empty() && reach.is_none() { fail w.bad("here comes at least one of `area`, `outlines`, `holes` and `from`") }
-
-            let area: Option<Limit> = if c.area is .Some(r) { .Some(r.limit_share(if c.within is .Some(.Share(s)) { .Some(.Share(s)) } else { .None })) } else { .None }
-            .Cut { axis, at, area, outlines: whole_number(c.number("outlines")), holes: whole_number(c.number("holes")), reach, within: if c.within is .Some(.Length(x)) { x } else { usual } }
+            // a share is for the area. mm are for how far the cut reaches, and mm2 for the area if there is no reach
+            let nears = if c.area is .Some(.About(_)) { true } else { false }
+            let for_area = match c.within { .None => false, .Some(.Share(_)) => true, .Some(.Length(_)) => reach.is_none() }
+            if for_area && !nears { fail w.bad_at(0, "`within` finds nothing here that it could be the tolerance of. It takes % for `area MM2`, and mm for `from`") }
+            let area: Option<Limit> = if c.area is .Some(r) { .Some(r.limit_share(if for_area { c.within } else { .None })) } else { .None }
+            let within = if !for_area && c.within is .Some(.Length(x)) { x } else { usual }
+            .Cut { axis, at, area, outlines: whole_number(c.number("outlines")), holes: whole_number(c.number("holes")), reach, within }
         }
         "farthest" | "nearest" => {
             let radius = w.radius()?
@@ -852,7 +875,14 @@ fn Words.single(mut w: Words, kind: Kind, usual: f64) -> Fact fails { BadFact } 
             let (.Some(rise), .Some(wide)) = (c.number("rise"), c.width(w)?) else { fail w.bad("a thread has `rise` with the mm for each turn and `wide` with the width of its ridge") }
             let starts = (c.number("starts") ?? 1.0).to_u64()
             if starts == 0 { fail w.bad_at(0, "a thread has at least one start") }
-            .Thread { radius, rise, wide, lines: c.ranged(w)?, turns: c.number("turns"), left: c.has("left"), starts, within: c.length(w, usual)? }
+            let (lines, turns, within) = (c.ranged(w)?, c.number("turns"), c.length(w, usual)?)
+            // a flat ring lies on the way of a ridge for as long as this
+            let least = (rise / 4.0).max(4.0 * (within + SPECK))
+            for l in lines { for r in l.ranges {
+                let climb = if turns is .Some(n) { n * rise } else { r.high() - r.low() - wide - rise / 3.0 }
+                if climb < least - 1e-6 { fail w.bad_at(0, if turns.is_some() { "so few turns cannot be told from a flat ring. It takes at least ${brief(least / rise)}" } else { "a ridge cannot be told from a flat ring on so short a way. From start to end it takes at least ${brief(least + wide + rise / 3.0)} mm" }) }
+            } }
+            .Thread { radius, rise, wide, lines, turns, left: c.has("left"), starts, within }
         }
         _ => if kind.name == "teeth" {
             let count = w.count("the number of teeth")?

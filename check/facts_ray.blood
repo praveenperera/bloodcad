@@ -235,9 +235,13 @@ fn Shape.wall_below(s: Shape, p: Point, out: Point, most: f64) -> Option<f64> {
     .None
 }
 
-/// The thinnest wall between two corners of space and where it is, when it is thinner than `most`
-fn Shape.thinnest(s: Shape, most: f64, low: Point, high: Point) -> Option<(f64, Point)> {
+/// The thinnest wall and where it is, and at how many places it was measured
+struct Thinnest { least: Option<(f64, Point)>, looked: u64 }
+
+/// The thinnest wall between two corners of space, when it is thinner than `most`
+fn Shape.thinnest(s: Shape, most: f64, low: Point, high: Point) -> Thinnest {
     let best: Option<(f64, Point)> = .None
+    let looked: u64 = 0
     let areas: Vec<f64> = []
     let whole: f64 = 0.0
     for m in s.solids { for t in m.tree.triangles { let a = t.at[1].minus(t.at[0]).cross(t.at[2].minus(t.at[0])).len(); areas.push(a); whole += a } }
@@ -264,9 +268,10 @@ fn Shape.thinnest(s: Shape, most: f64, low: Point, high: Point) -> Option<(f64, 
         let out = t.normal()
         for p in places {
             if !boxes_meet(p, p, low, high) { continue }
+            looked += 1
             let limit = if best is .Some(b) { b.0 } else { most }
             if s.wall_below(p, out, limit) is .Some(x) && x < limit { best = .Some((x, p.along(out, -x / 2.0))) }
         }
     } }
-    best
+    Thinnest { least: best, looked }
 }

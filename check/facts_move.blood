@@ -248,6 +248,16 @@ fn Couple.meeting(mut c: Couple, m: Model, share: f64, limit: f64) -> Meeting {
     }
 }
 
+/// A body that two of these moves would move, as one that has a name of its own and the part that it is in
+fn Model.moved_twice(m: Model, moves: [Move]) -> Option<str> {
+    let by: Vec<Option<str>> = Vec.filled(m.solids.len(), .None)
+    for v in moves { for i in m.parts_of(v.part) {
+        if by[i] is .Some(other) { return .Some("`${v.part.name()}` and `$other` have a body in common, so it would move twice") }
+        by[i] = .Some(v.part.name())
+    } }
+    .None
+}
+
 /// The place that `when` gives to each solid
 fn Model.places(m: Model, when: [Move]) -> Vec<Place> {
     let out: Vec<Place> = Vec.filled(m.solids.len(), AS_IT_IS)
