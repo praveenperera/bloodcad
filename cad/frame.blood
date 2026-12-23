@@ -27,7 +27,7 @@ namespace cad
     /// The balls are too small to cover the ends of the bars at this point. A tenth more than the radius of the
     /// thickest one is enough, or a little more with coarse facets
     SmallBall { point: u64, least: f64 }
-    /// No bars lead from the first point to this one, so there would be several bodies. Allow that with `apart`
+    /// This point is not in one body with the first one. Join them with bars, or allow several bodies with `apart`
     Apart { point: u64 }
     /// Trimming cut off a piece at this place, so there would be several bodies. Allow that with `apart`
     CutOff { at: V3 }
@@ -89,11 +89,12 @@ pub fn rod_lean(from: V3, to: V3) -> f64 fails { ShapeError } {
 pub fn frame(points: [V3], bars: [(u64, u64)], radius: BarRadius, options: FrameOptions = FrameOptions {}) -> Solid
 fails { FrameError } {
     let plan = FramePlan.new(points, bars, radius)?
-    if !options.apart { plan.check_joined()? }
     let made = match (try join_all(plan.pieces(options.ball, options.tolerance)?)) {
         .Ok(s) => s
         .Err(e) => { fail .Shape(if e is .Shape(own) { own } else { ShapeError.Tangled }) }
     }
+    // bars without a common point may still cross, which only the solid shows
+    if !options.apart && !plan.is_linked() { plan.check_joined(made)? }
     let .Some(room) = options.trim else { return made }
     let trimmed = match (try intersect(made, room)) {
         .Ok(s) => s
@@ -153,22 +154,57 @@ fn FramePlan.new(points: [V3], bars: [(u64, u64)], radius: BarRadius) -> FramePl
     FramePlan { points: points.to_vec(), bars: out }
 }
 
-/// Refuses a frame that falls apart
-fn FramePlan.check_joined(f: FramePlan) fails { FrameError } {
+/// Whether bars lead from the first point to all others
+fn FramePlan.is_linked(f: FramePlan) -> bool {
     let beside: Vec<Vec<u64>> = Vec.from_fn<Vec<u64>>(f.points.len()) { _ => [] }
     for b in f.bars { beside[b.from].push(b.to); beside[b.to].push(b.from) }
     let reached: Vec<bool> = Vec.filled(f.points.len(), false)
     reached[0] = true
     let work: Vec<u64> = [0]
     while work.try_pop() is .Some(p) { for k in beside[p] { if !reached[k] { reached[k] = true; work.push(k) } } }
-    for i in 0..reached.len() { if !reached[i] { fail .Apart { point: i } } }
+    !reached.contains(false)
 }
+
+/// Refuses a joined frame in several bodies
+fn FramePlan.check_joined(f: FramePlan, made: Solid) fails { FrameError } {
+    let bodies = made.bodies()
+    if bodies.len() == 1 { return }
+    for b in bodies { if b.contains(f.points[0]) {
+        for i in 1..f.points.len() { if !b.contains(f.points[i]) { fail .Apart { point: i } } }
+    } }
+}
+
+/// The ball around a point
+@derive(Copy) struct FrameBall {
+    size: f64
+    /// The radius that its facets nowhere cut into
+    inner: f64
+}
+
+/// The balls of all points, each large enough for its thickest bar
+fn FramePlan.balls(f: FramePlan, ball: Option<f64>, tolerance: Tolerance) -> Vec<FrameBall> fails { FrameError } {
+    let thickest: Vec<f64> = Vec.filled(f.points.len(), 0.0)
+    for b in f.bars { for p in [b.from, b.to] { thickest[p] = thickest[p].max(b.radius) } }
+    let out: Vec<FrameBall> = []
+    for p in 0..thickest.len() {
+        let r = thickest[p]
+        // facets are closest to the middle between their corners, along both ways around the ball
+        let flat = std.f64.cos(std.f64.PI / tolerance.facets(ball ?? (FRAME_BALL * r), std.f64.TAU).to_f64())
+        let size = ball ?? (FRAME_BALL * r / (flat * flat))
+        let least = LEAST_BALL * r / (flat * flat)
+        if !(size >= least && size <= REACH) { fail .SmallBall { point: p, least } }
+        out.push(FrameBall { size, inner: size * flat * flat })
+    }
+    out
+}
+
+/// How far from its middle a ball covers a bar in full width
+fn FrameBall.covers(b: FrameBall, radius: f64) -> f64 { (b.inner * b.inner - radius * radius).sqrt() }
 
 /// The balls and bars, with those that are close together in space also close in the list. So the joins of
 /// neighbors stay small for as long as they can
 fn FramePlan.pieces(f: FramePlan, ball: Option<f64>, tolerance: Tolerance) -> Vec<Solid> fails { FrameError } {
-    let thickest: Vec<f64> = Vec.filled(f.points.len(), 0.0)
-    for b in f.bars { for p in [b.from, b.to] { thickest[p] = thickest[p].max(b.radius) } }
+    let balls = f.balls(ball, tolerance)?
     let order = BoxTree.new([Bounds { low: p, high: p } for p in f.points]).order
     let rank: Vec<u64> = Vec.filled(order.len(), 0)
     for i in 0..order.len() { rank[order[i]] = i }
@@ -179,20 +215,14 @@ fn FramePlan.pieces(f: FramePlan, ball: Option<f64>, tolerance: Tolerance) -> Ve
     }
     let out: Vec<Solid> = []
     for p in order {
-        let r = thickest[p]
-        // facets are closest to the middle between their corners, along both ways around the ball
-        let flat = std.f64.cos(std.f64.PI / tolerance.facets(ball ?? (FRAME_BALL * r), std.f64.TAU).to_f64())
-        let size = ball ?? (FRAME_BALL * r / (flat * flat))
-        let least = LEAST_BALL * r / (flat * flat)
-        if !(size >= least && size <= REACH) { fail .SmallBall { point: p, least } }
-        out.push(shaped(try sphere(size, .{ at: f.points[p], axis: shaped(try Direction.new(BALL_TILT))?, tolerance }))?)
+        out.push(shaped(try sphere(balls[p].size, .{ at: f.points[p], axis: shaped(try Direction.new(BALL_TILT))?, tolerance }))?)
         for i in starting[p] {
             let b = f.bars[i]
             let (from, to) = (f.points[b.from], f.points[b.to])
             let way = to.minus(from)
             let start = way.unit().times(BAR_START * b.radius)
-            // the balls alone cover a bar that is shorter than this
-            if way.len() < b.radius { continue }
+            // what is longer than this is also longer than both starts
+            if way.len() <= balls[b.from].covers(b.radius) + balls[b.to].covers(b.radius) { continue }
             out.push(shaped(try rod(from.plus(start), to.minus(start), b.radius, tolerance))?)
         }
     }

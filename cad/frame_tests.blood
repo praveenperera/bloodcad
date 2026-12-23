@@ -48,7 +48,7 @@ test "each bar can have its own radius, and the balls follow" {
 }
 
 test "bars that cross without a point join there" {
-    let s = frame([v3(-5.0, 0.0, 0.0), v3(5.0, 0.0, 0.0), v3(0.0, -5.0, 0.0), v3(0.0, 5.0, 0.0)], [(0, 1), (2, 3)], .Even(1.0), .{ apart: true })?
+    let s = frame([v3(-5.0, 0.0, 0.0), v3(5.0, 0.0, 0.0), v3(0.0, -5.0, 0.0), v3(0.0, 5.0, 0.0)], [(0, 1), (2, 3)], .Even(1.0))?
     assert sound(s) && s.shell_count() == 1 && s.contains(ORIGIN)
 }
 
@@ -98,6 +98,19 @@ test "errors name the bar or the point" {
 test "points closer than a bar is thick share their balls" {
     let s = frame([ORIGIN, v3(0.7, 0.0, 0.0), v3(10.0, 0.0, 0.0)], [(0, 1), (1, 2)], .Even(1.0))?
     assert sound(s) && s.shell_count() == 1 && near(s.bounds().low.x, -1.15, 0.01)
+}
+
+test "a short bar keeps its width between small balls" {
+    // from bars that the balls cover to ones that show between them
+    for ball in [1.06f64, 1.08, 1.15] { for step in 1..24u64 {
+        let long = 0.06 * step.to_f64()
+        let s = frame([ORIGIN, v3(long, 0.0, 0.0)], [(0, 1)], .Even(1.0), .{ ball: .Some(ball) })?
+        assert sound(s) && s.shell_count() == 1
+        for i in 0..=8u64 { for turn in 0..12u64 {
+            let a = 0.5 * turn.to_f64()
+            assert s.contains(v3(long * i.to_f64() / 8.0, 0.985 * std.f64.cos(a), 0.985 * std.f64.sin(a)))
+        } }
+    } }
 }
 
 test "a lattice of some hundred bars is one body" {
