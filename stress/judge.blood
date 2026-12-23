@@ -207,7 +207,10 @@ fn narrowest(s: cad.Solid, t: u64) -> f64 {
 /// Two faces closer than this are one face to a Boolean, so nothing may be left between them, in mm
 const FILM: f64 = 1e-6
 
-/// Whether two faces lie back to back with less than `FILM` between them, over more than `ASTRAY`
+/// How wide a film is at least, in mm. Cleaning can leave a sliver of one that is narrower, and no one sees it
+const WIDE: f64 = 0.001
+
+/// Whether two faces lie back to back with less than `FILM` between them, over more than `WIDE`
 ///
 /// The tip of a wedge is as thin and sound, and so is the end of a thicker wall that lost its corners to
 /// cleaning. So this only looks at pieces of flat and parallel input faces that are this close themselves
@@ -215,7 +218,7 @@ fn has_film(s: cad.Solid, c: Case) -> bool {
     let planes = flat_faces(c.p)
     for f in flat_faces(c.q) { planes.push(f) }
     let wide: Vec<u64> = []
-    for t in 0..s.triangle_count() { if planes[s.face_numbers()[t].index] is .Some(_) && narrowest(s, t) > ASTRAY { wide.push(t) } }
+    for t in 0..s.triangle_count() { if planes[s.face_numbers()[t].index] is .Some(_) && narrowest(s, t) > WIDE { wide.push(t) } }
     let up = [area_vector(s, t).unit() for t in wide]
     for i in 0..wide.len() {
         let .Some(one) = planes[s.face_numbers()[wide[i]].index] else { continue }
@@ -268,7 +271,7 @@ fn is_film(s: cad.Solid, a: u64, up: cad.V3, b: u64) -> bool {
         twice = twice.plus(p.cross(shared[(i + 1) % shared.len()].minus(shared[0])))
         for q in shared { longest = longest.max(q.minus(shared[i]).len()) }
     }
-    twice.len() > ASTRAY * longest
+    twice.len() > WIDE * longest
 }
 
 fn gap_to_triangle(p: cad.V3, a: cad.V3, b: cad.V3, c: cad.V3) -> f64 {

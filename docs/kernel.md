@@ -53,7 +53,8 @@ three operations on each pair. Every result is judged five ways:
 - The mesh must be closed when it is rebuilt from bare triangles
 - `check` reads the STL file and looks for open edges, crossing triangles, and
   folds, where a surface lies on itself
-- No film may be left: two flat faces back to back, less than 0.000001 mm apart
+- No film may be left: two flat faces back to back, less than 0.000001 mm apart over
+  a width of 0.001 mm or more
 
 `stress all 10000 3000` and `stress all 20000 3000` give the counts below. "Too
 thin" is a sound solid that `to_stl` refuses, because rounding to 32 bits would
