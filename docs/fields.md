@@ -164,6 +164,7 @@ running, in a release build:
 | Grow it by 2 mm | 623,000 | 0.5 to 1.4 s |
 | Repair it with a triangle missing | 588,000 | 4 to 5 s |
 
-A blend of 3 mm around a post of radius 6 takes 0.1 s with 0.3 mm cells, and 0.3 s
-with 0.15 mm. Its grid spans the place where the bounds of both solids overlap, so
-a small radius between two large parts can need larger cells.
+A blend of 3 mm around a post of radius 6 takes 0.6 s of processor time with 0.3 mm
+cells, and 4 s with 0.15 mm. All cores share most of it. Its grid spans the
+place where the bounds of both solids overlap, so a small radius between two large
+parts can need larger cells.
