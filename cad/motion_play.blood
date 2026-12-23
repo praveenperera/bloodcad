@@ -40,20 +40,23 @@ pub fn play_of(part: Solid, others: [(str, Solid)], going: PartMove) -> Play fai
     if going is .Slide { .. } { for (_, other) in others { best.travel = best.travel.max(part.way_past(other, going)) } }
     for (name, other) in others {
         // what is behind the part, or so far that another one stops it first, is in nobody's way
-        let reach = best.travel.min(part.way_past(other, going))
+        let past = part.way_past(other, going)
+        let reach = best.travel.min(past)
         if !(reach > PLAY_START) { continue }
-        let motion = Motion.new(0.0, reach)?.with_part("part", part, [going])?.with_part("other", other, [])?
-        let hits = motion.collisions() catch {
+        let hits = Motion.new(0.0, reach)?.with_part("part", part, [going])?.with_part("other", other, [])?.collisions() catch {
             MotionError.Unproven { value, .. } => fail MotionError.Unproven { first: "part", second: name.clone(), value }
             _ => ?
         }
         if hits.is_empty() { continue }
         let first = if hits[0].value > PLAY_START { hits[0].value } else { 0.0 }
+        // a stop shows when the part is a little way into it, which can be further than the best one so far
+        let motion = Motion.new(0.0, past)?.with_part("part", part, [going])?.with_part("other", other, [])?
         let stop = motion.pushes(part, other, going, first, hits[0].place) catch {
-            MotionError.Unproven { value, .. } => fail MotionError.Unproven { first: "part", second: name.clone(), value }
+            // the part never gets there
+            MotionError.Unproven { value, .. } => { if value > best.travel { continue }; fail MotionError.Unproven { first: "part", second: name.clone(), value } }
             _ => ?
         }
-        if stop is .Some((travel, place)) { best = Play { travel, stop: .Some(PlayStop { part: name.clone(), place }) } }
+        if stop is .Some((travel, place)) && travel < best.travel { best = Play { travel, stop: .Some(PlayStop { part: name.clone(), place }) } }
     }
     best
 }

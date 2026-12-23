@@ -93,3 +93,13 @@ test "the widest ball is as wide as a wall, and stays inside" {
     assert step.widest_ball(0.6) is .None
     assert step.widest_ball(0.0, 0.3) is .Some(some) && near(some.radius, 0.3, 1e-6)
 }
+
+test "the nearest of two stops counts, whichever is named first" {
+    let slider = rest_box((0.0, 20.0), (0.0, 20.0), (0.0, 5.0))?
+    let near_one = rest_box((29.99, 32.0), (0.0, 5.0), (0.0, 5.0))?
+    let far_one = rest_box((30.0, 32.0), (10.0, 15.0), (0.0, 5.0))?
+    for others in [[("near", near_one.clone()), ("far", far_one.clone())], [("far", far_one.clone()), ("near", near_one.clone())]] {
+        let run = play_of(slider, others, .Slide { along: X_AXIS, ratio: 1.0 })?
+        assert run.stop is .Some(s) && s.part == "near" && near(run.travel, 9.99, 0.001)
+    }
+}

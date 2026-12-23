@@ -426,7 +426,7 @@ let _ = design.part("spinner", spinner()?, .{ bodies: 2, body_gap: .Gap(0.3) })?
 - Every body has to start on the bed, or on a support that you can still reach
 - `export` writes them as one file, `parts/spinner.stl`, and they keep their places in the slicer
 
-To ask for the exact gap of two bodies, name each with a point inside of it, where the part goes in the finished object:
+To ask for the exact gap of two bodies, name each with a point well inside of it, where the part goes in the finished object:
 
 ```blood
 let hinge = design.part("hinge", cad.union(left, right)?, .{ bodies: 2 })?

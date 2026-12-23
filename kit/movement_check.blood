@@ -38,7 +38,7 @@ enum Resting {
     Refused(str)
 }
 
-fn Mover.is_named(b: Mover, name: PartName) -> bool { b.id == name.id && (if name.body is .Some(at) { holds_point(b.solid, at) } else { true }) }
+fn Mover.is_named(b: Mover, name: PartName) -> bool { b.id == name.id && (if name.body is .Some(at) { b.solid.contains(at) } else { true }) }
 
 /// Every body on its own, standing still
 fn loose_bodies(pieces: [Piece]) -> Vec<Mover> {

@@ -113,3 +113,17 @@ test "the gap between two bodies of one part is measured, and stays a gap" {
         assert refusal_of(try design.clearance(left, right, .Press)).contains("a press fit is between whole parts")
     }
 }
+
+test "a point names a body only well inside of it, where the numbers of the file cannot move it out" {
+    provide { std.tasks.PoolTasks } {
+        let design = Design.new(Printer.unmeasured())
+        let pair = design.part("pair", cad.union(walls((0.0, 10.1234555), (0.0, 10.0), (0.0, 5.0))?, walls((11.0, 20.0), (0.0, 10.0), (0.0, 5.0))?)?, .{ bodies: 2 })?
+        let right = pair.body_at(cad.v3(15.0, 5.0, 1.0))
+        for x in [10.1244553f64, 10.1234555, 10.123] {
+            assert refusal_of(try design.clearance(pair.body_at(cad.v3(x, 5.0, 1.0)), right, .Gap(0.8765))).contains("0 bodies of pair have the point")
+        }
+        design.clearance(pair.body_at(cad.v3(10.122, 5.0, 1.0)), right, .Gap(0.8765))?
+        let gaps = of_kind(checks_of(design)?, .Clearance)
+        assert gaps.len() == 1 && gaps[0].outcome == .Passed && gaps[0].parts.len() == 2
+    }
+}

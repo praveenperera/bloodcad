@@ -46,7 +46,7 @@ pub struct PartName { priv id: str, priv body: Option<cad.V3> = .None }
 
 /// One body of a part that prints in place, such as a leaf of a hinge, for a `Movement`
 ///
-/// `inside` is a point in that body, where the part goes in the finished object
+/// `inside` is a point 0.001 mm or deeper in that body, where the part goes in the finished object
 pub fn PartName.body_at(p: PartName, inside: cad.V3) -> PartName { PartName { id: p.id.clone(), body: .Some(inside) } }
 
 /// A part, already turned the way it prints

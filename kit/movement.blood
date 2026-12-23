@@ -126,7 +126,7 @@ pub fn Design.moves(mut d: Design, m: Movement) fails { Error } {
         for p in d.pieces { if p.id == n.id {
             // two points can be in the same body, which then has two ways to go
             for b in p.placed.bodies() {
-                let ways = [f.name.told() for f in m.followers if f.name.id == n.id && f.name.body.is_some() && holds_point(b, f.name.body ?? at)]
+                let ways = [f.name.told() for f in m.followers if f.name.id == n.id && f.name.body.is_some() && b.contains(f.name.body ?? at)]
                 if ways.len() > 1 { fail problem(.BadModel, m.id, "${ways[0]} and ${ways[1]} are the same body, and it moves in two ways. Give all its moves at once") }
             }
         } }
@@ -139,7 +139,7 @@ fn Design.misnamed(d: Design, n: PartName) -> Option<str> {
     if !d.has(n.id) { return .Some("the design has no part \"${n.id}\"") }
     let .Some(at) = n.body else { return .None }
     let found: u64 = 0
-    for p in d.pieces { if p.id == n.id { for b in p.placed.bodies() { if holds_point(b, at) { found += 1 } } } }
+    for p in d.pieces { if p.id == n.id { for b in p.placed.bodies() { if b.contains(at) && b.distance_to(at) >= WELL_INSIDE { found += 1 } } } }
     if found == 1 { return .None }
     .Some("$found bodies of ${n.id} have the point (${plain(at.x)}, ${plain(at.y)}, ${plain(at.z)}) in them. Give a point well inside of one body, where the part goes in the finished object")
 }
@@ -150,5 +150,6 @@ fn PartName.is_like(a: PartName, b: PartName) -> bool {
 }
 fn PartName.told(p: PartName) -> str { if p.body is .Some(at) { "${p.id} at (${plain(at.x)}, ${plain(at.y)}, ${plain(at.z)})" } else { p.id.clone() } }
 
-/// Whether a point is in a body, or as good as on its surface
-fn holds_point(body: cad.Solid, at: cad.V3) -> bool { body.contains(at) || body.distance_to(at) < 0.001 }
+/// How deep in a body the point that names it has to be, in mm. The numbers of the file move the surface by less, so it is in the
+/// same body there
+const WELL_INSIDE: f64 = 0.001
