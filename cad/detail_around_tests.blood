@@ -217,8 +217,15 @@ test "cells join where the map is flat and stay where it is not" {
     let top = part.skin_at(v3(30.0, 30.0, 5.0), Y_AXIS)?
     let o = TextureOptions { span: .Width(48.0), height: 48.0, relief: 1.0 }
     let t = part.raised_texture(texture_map(120, 120) { x, y => if std.f64.hypot(x - 0.3, y - 0.3) < 0.1 { 1.0 } else { 0.0 } }?, top, o)?
-    // all cells would be 28,800 triangles
-    assert t.triangles < 2_500 && t.triangles > 300
+    // all cells would be 28,800 triangles. What is left mostly follows the round step
+    let (edge, total): (u64, u64) = (0, 0)
+    for k in 0..t.solid.triangle_count() {
+        if t.solid.faces.of[k] != END_FACE.behind(part) { continue }
+        total += 1
+        let m = triangle_middle(t.solid.triangle(k))
+        if (std.f64.hypot(m.x - 20.4, m.y - 39.6) - 4.8).abs() < 0.8 { edge += 1 }
+    }
+    assert total == t.triangles && edge > 120 && total - edge < 100
     // a disk of 4.8 mm, and the margin everywhere else
     assert near(t.solid.volume() - part.volume(), 48.0 * 48.0 * 0.01 + std.f64.PI * 4.8 * 4.8 * 0.99, 1.0)
     // a coarser tolerance needs less
@@ -268,7 +275,7 @@ test "joined cells stay within the chord of all their points" {
 test "an open texture is refused over a cavity and a hole, but not over the ends of a part" {
     let drum = cylinder(10.0, 20.0)?
     let on = drum.skin_at(v3(10.0, 0.0, 10.0), Z_AXIS)?
-    let flat = texture_map(2, 2) { x, y => 0.0 }?
+    let flat = texture_map(2, 2) { _, _ => 0.0 }?
     let o = TextureOptions { span: .Around(1), height: 20.0, relief: 1.5, cell: 0.8, low: .Open, high: .Open }
     assert drum.engraved_texture(flat, on, o)?.solid.euler() == 2
     // a bubble below the surface, a hole through it, a bore that leaves less wall than the depth, a notch in the rim, and

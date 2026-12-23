@@ -87,23 +87,23 @@ fn FlatVerdict.probe(mut v: FlatVerdict, t: cad.Texture, on: cad.Skin, size: cad
 
 /// The texture on a part, or the reason in words
 fn texture_made(part: cad.Solid, map: cad.HeightMap, on: cad.Skin, o: cad.TextureOptions, up: bool) -> Result<cad.Texture, str> {
-    .Err(try {
-        return .Ok(if up { part.raised_texture(map, on, o)? } else { part.engraved_texture(map, on, o)? })
+    try {
+        .Ok(if up { part.raised_texture(map, on, o)? } else { part.engraved_texture(map, on, o)? })
     } catch {
-        cad.DetailError.OverlapsItself(p) => "OverlapsItself at $p"
-        cad.DetailError.TooDeep(p) => "TooDeep at $p"
-        cad.DetailError.OffFace(p) => "OffFace at $p"
-        cad.DetailError.Blocked(p) => "Blocked at $p"
-        cad.DetailError.TooSteep(p) => "TooSteep at $p"
-        cad.DetailError.TooFine => "TooFine"
-        cad.DetailError.BadDepth => "BadDepth"
-        cad.DetailError.BadTexture => "BadTexture"
-        cad.DetailError.NoDirection => "NoDirection"
-        cad.ShapeError.Open => "Open"
-        cad.ShapeError.Tangled => "Tangled"
-        cad.ShapeError.Folded => "Folded"
-        _ => "another error"
-    })
+        cad.DetailError.OverlapsItself(p) => return .Err("OverlapsItself at $p")
+        cad.DetailError.TooDeep(p) => return .Err("TooDeep at $p")
+        cad.DetailError.OffFace(p) => return .Err("OffFace at $p")
+        cad.DetailError.Blocked(p) => return .Err("Blocked at $p")
+        cad.DetailError.TooSteep(p) => return .Err("TooSteep at $p")
+        cad.DetailError.TooFine => return .Err("TooFine")
+        cad.DetailError.BadDepth => return .Err("BadDepth")
+        cad.DetailError.BadTexture => return .Err("BadTexture")
+        cad.DetailError.NoDirection => return .Err("NoDirection")
+        cad.ShapeError.Open => return .Err("Open")
+        cad.ShapeError.Tangled => return .Err("Tangled")
+        cad.ShapeError.Folded => return .Err("Folded")
+        _ => return .Err("another error")
+    }
 }
 
 fn texture_fault(why: str, what: str) -> FlatVerdict {

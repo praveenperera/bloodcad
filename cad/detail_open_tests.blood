@@ -29,7 +29,7 @@ test "an open texture does not go through a wall that runs out" {
         let cup = revolve(Profile.new(side.close()?)?)?
         let on = cup.whole_skin_at(v3(10.0, 0.0, 9.0), Z_AXIS)?
         let o = TextureOptions { span: .Around(6), height: on.length, relief: 1.5, cell: 0.8, low: .Open, high: .Open }
-        assert texture_error(cup, texture_map(2, 2) { x, y => 0.0 }?, on.skin, o, false)? == "OffFace"
+        assert texture_error(cup, texture_map(2, 2) { _, _ => 0.0 }?, on.skin, o, false)? == "OffFace"
         assert texture_error(cup, open_dents(0.8, 0.95)?, on.skin, o, false)? == "OffFace"
         // next to the floor the wall is thick enough. Without a rim, even the margin would lower the cup
         assert texture_error(cup, open_dents(-0.1, 0.3)?, on.skin, o, false)? == if top < 10.0 { "fine" } else { "OffFace" }
@@ -37,7 +37,7 @@ test "an open texture does not go through a wall that runs out" {
 }
 
 test "an open texture does not lower the rim of a funnel with flat sides" {
-    let flat = texture_map(2, 2) { x, y => 0.0 }?
+    let flat = texture_map(2, 2) { _, _ => 0.0 }?
     // the hollow leans by 46 degrees and leaves 0.2 mm of the rim
     let side = Path.start(v2(0.0, 0.0))?
     for p in [v2(20.0, 0.0), v2(20.0, 20.0), v2(19.8, 20.0), v2(1.0, 2.0), v2(0.0, 2.0)] { side.line_to(p)? }
@@ -63,13 +63,13 @@ test "an open texture does not lower the rim of a funnel with flat sides" {
 test "a texture goes over the ends of a wide drum" {
     let drum = cylinder(100.0, 10.0)?
     let on = drum.whole_skin_at(v3(100.0, 0.0, 5.0), Z_AXIS)?
-    let t = drum.engraved_texture(texture_map(2, 2) { x, y => 0.0 }?, on.skin, .{ span: .Around(1), height: 10.0, relief: 0.2, cell: 1.0, low: .Open, high: .Open })?
+    let t = drum.engraved_texture(texture_map(2, 2) { _, _ => 0.0 }?, on.skin, .{ span: .Around(1), height: 10.0, relief: 0.2, cell: 1.0, low: .Open, high: .Open })?
     assert sound(t.solid) && near(drum.volume() - t.solid.volume(), 0.2 * 10.0 * std.f64.TAU * 100.0, 30.0)
 }
 
 test "a texture covers a ball whichever way its facets lie" {
     let ball = sphere(8.0)?
-    let flat = texture_map(2, 2) { x, y => 1.0 }?
+    let flat = texture_map(2, 2) { _, _ => 1.0 }?
     for up in [Direction.new(v3(1.0, 1.0, 1.0))?, Direction.new(v3(0.05, 0.0, 1.0))?] {
         let at = level_to(v3(0.0, 1.0, 0.0), up.v) ?? X_AXIS.v
         let on = ball.whole_skin_at(at.times(8.0), up)?
@@ -103,7 +103,7 @@ test "a skin does not close where a ring was cut" {
     let on = part.whole_skin_at(v3(24.0, 0.0, 0.0), Z_AXIS)?
     // half of the ring is above the middle, and the rest reaches down to z = -3 on both sides
     assert all > 31.0 && on.length > 0.5 * all + 6.0 && on.length < 0.5 * all + 7.5
-    assert texture_error(part, texture_map(2, 2) { x, y => 0.0 }?, on.skin, .{ span: .Around(8), height: on.length, relief: 0.6, cell: 0.8, low: .Open, high: .Open }, false)? == "fine"
+    assert texture_error(part, texture_map(2, 2) { _, _ => 0.0 }?, on.skin, .{ span: .Around(8), height: on.length, relief: 0.6, cell: 0.8, low: .Open, high: .Open }, false)? == "fine"
 }
 
 test "an open texture ends before the tip of a steep cone" {
