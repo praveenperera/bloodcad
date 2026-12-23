@@ -308,7 +308,7 @@ fn Laid.check_lying(l: Laid, there: cad.Solid, printer: Printer, mut checks: Vec
         (.None, _) => (.Some(SMALL_OVERHANG), " and may need supports, also for a short bridge. `print` turns the part another way up, and `supports` turns them on in the 3MF file")
     }
     let fine = if most is .Some(limit) { hanging <= limit } else { true }
-    let hold = if p.most_reach.is_some() || !fine { p.whole.overhang_reach(OVERHANG_DEGREES)? } else { Option<cad.OverhangHold>.None }
+    let hold = if p.most_reach.is_some() || !fine { p.whole.overhang_reach(OVERHANG_DEGREES, printer.thin_layer())? } else { Option<cad.OverhangHold>.None }
     checks.push(Check {
         kind: .Overhang, outcome: if fine { .Passed } else if p.most_overhang.is_some() { .Failed } else { .Warned },
         parts: name, measured: .Some(hanging), at_least: .None, at_most: most, unit: "mm2",
