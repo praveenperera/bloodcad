@@ -1,6 +1,6 @@
 import type { Motion, Pose, Target } from "../facts.ts";
 import { disk, gearArea, hexagon, ringOpening, sum, toothAngle } from "../hand.ts";
-import { FLAT, at, bed, blocked, bodies, bounds, free, gap, holes, line, overhang, points, posts, section, starts, sunk, teeth, thin, thread, tunnels, volume, wall } from "../say.ts";
+import { FLAT, at, bed, blocked, bodies, bounds, free, gap, holes, line, overhang, points, posts, ridge, section, starts, sunk, teeth, thin, tunnels, volume, wall } from "../say.ts";
 import { shift, then, turn, type Vec } from "../vec.ts";
 
 const X: Vec = [1, 0, 0], Z: Vec = [0, 0, 1];
@@ -43,6 +43,8 @@ const CUP = (r: number) => ball(r, [10, 40, 70]);
 const LID = (r: number) => ball(r, [-15, -30]);
 const ball = (r: number, belows: number[]) => belows.flatMap((below) => [0, 60, 120, 180, 240, 300].map((a) => around(r * Math.cos((below * Math.PI) / 180), a, 30 - r * Math.sin((below * Math.PI) / 180))));
 /** A screw ridge of three turns: 2 mm wide at one radius and 0.6 mm at the other */
+/** The ridge that the ball mount's post and ring share */
+const TWIST = { pitch: 3, turns: 3, foot: 2, crest: 0.6 };
 const SCREW = (root: number, crest: number) => 3 * 2 * Math.PI * ((root + crest) / 2) * 1.3 * 1.2;
 
 const ROOTS = "This covers curves cut into flat pieces and the rounding at the tooth roots, which the request leaves open.";
@@ -188,7 +190,7 @@ export const level5: Target[] = [
   {
     id: "ball-mount", level: 5, title: "Ball mount with a clamping ring",
     ask: "A mount for a small camera or lamp: a ball on a stem that tilts in any direction in a cup, and a ring that screws onto the cup and clamps the ball where I want it.",
-    sizes: ["Foot 50 mm across and 6 mm thick, with three screw holes 4.5 mm across, evenly spaced on a circle 40 mm across", "Cup on a post 27.6 mm across that ends at z = 30. The hollow in it is half a ball with a 10.2 mm radius", "Ball 20 mm across with its middle at z = 30, on a stem 8 mm across that ends at z = 60", "Right-hand thread on the post between z = 17 and 30: 3 mm rise per turn, 3 turns, 1.2 mm tall. The ridge is 2 mm wide at its foot and 0.6 mm at its crest", "Ring 40 mm across, from z = 17 to 38. Inside, it is 30.6 mm across up to z = 31, with a matching ridge that points inward. It has the same shape and also 3 turns", "Above that, the inside of the ring follows the ball at a distance of 0.3 mm up to z = 36, and goes straight up from there"],
+    sizes: ["Foot 50 mm across and 6 mm thick, with three screw holes 4.5 mm across, evenly spaced on a circle 40 mm across", "Cup on a post 27.6 mm across that ends at z = 30. The hollow in it is half a ball with a 10.2 mm radius", "Ball 20 mm across with its middle at z = 30, on a stem 8 mm across that ends at z = 60", "Right-hand thread on the post between z = 17 and 30: 3 mm rise per turn, 3 turns, 1.2 mm tall. The ridge has straight sides and is 2 mm wide at its foot and 0.6 mm at its crest. Each end may run out over the last sixth of a turn", "Ring 40 mm across, from z = 17 to 38. Inside, it is 30.6 mm across up to z = 31, with a matching ridge that points inward. It has the same shape and also 3 turns", "Above that, the inside of the ring follows the ball at a distance of 0.3 mm up to z = 36, and goes straight up from there"],
     placement: "Axis along z through x = y = 0, foot on z = 0, stem upright, one screw hole on the +x axis. The thread may start at any angle.",
     does: "With the ring loose the ball tilts by 20° to any side. Less than half a turn clamps it. The ring holds the ball, and the thread holds the ring.",
     files: ["base", "ball", "ring"], up: { ring: [0, 0, -1] },
@@ -201,7 +203,7 @@ export const level5: Target[] = [
       volume(disk(20) * 21 - disk(15.3) * 14 - sum(1, 6, 1000, (z) => Math.PI * (10.3 ** 2 - z * z)) - Math.PI * (10.3 ** 2 - 36) * 2 + SCREW(15.3, 14.1), "ring", 0.02, "2% covers curves cut into flat pieces, and thread ends that stop short or run out slowly."),
       holes("screw holes", 4.5, "z", [0, 120, 240].flatMap((a) => [0.2, 1, 5, 5.8].map((z) => around(20, a, z))), "base"), posts("foot", 50, "z", [[0, 0, 3]], "base"), line("foot thickness", [23.5, 0, -5], [23.5, 0, 40], [6], 0.05, "base", FLAT, 5),
       posts("bare post", 27.6, "z", [[0, 0, 7], [0, 0, 15]], "base"), { ...posts("post", 27.6, "z", [[0, 0, 19.5], [0, 0, 23], [0, 0, 27]], "base"), air: 15.15, why: RIDGE },
-      thread("base", 14.4, 3, 1.3, 20.85, 26.15), thread("ring", 14.7, 3, 1.3, 22.35, 27.65),
+      ...ridge("base", { ...TWIST, radius: 13.8, tall: 1.2 }, 17, 30), ...ridge("ring", { ...TWIST, radius: 15.3, tall: -1.2 }, 17, 31),
       points("round cup", CUP(10.4), CUP(10), "The points lie 0.2 mm on either side of the hollow, more than flat pieces cost.", "base"),
       points("round ball", [...CUP(9.8), ...LID(9.8)], [...CUP(10.2), ...LID(10.2)], "The points lie 0.2 mm on either side of the ball, more than flat pieces cost.", "ball"), posts("stem", 8, "z", [[0, 0, 42], [0, 0, 59]], "ball"),
       posts("ring outside", 40, "z", [[0, 0, 18], [0, 0, 37]], "ring"), { ...holes("ring inside", 30.6, "z", [[0, 0, 17.5], [0, 0, 24], [0, 0, 30.5]], "ring"), air: 13.95, why: RIDGE }, holes("opening of the ring", 2 * Math.sqrt(10.3 ** 2 - 36), "z", [[0, 0, 37], [0, 0, 37.8]], "ring"),

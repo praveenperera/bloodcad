@@ -115,8 +115,7 @@ fn hose_elbow() -> Vec<Piece> fails { cad.ShapeError, cad.DrawingError, cad.Feat
     let pipe = cad.shell_around(channel, channel.faces_at([cad.ORIGIN, cad.v3(45.0, 0.0, 45.0)])?, 2.4)?
 
     let neck = cad.union(cad.cylinder(14.4, 22.0, .{ at: cad.v3(0.0, 0.0, -22.0) })?, cad.cylinder(18.0, 3.0, .{ at: cad.v3(0.0, 0.0, -3.0) })?)?
-    let ridge = cad.thread_ridge(14.4, 3.0, 12.0, .{ depth: .Some(1.2), half_width: .Some(1.0), crest: 0.4 })?
-    neck = cad.union(neck, ridge.moved(cad.Affine.shift(cad.v3(0.0, 0.0, -19.0)))?)?
+    neck = cad.union(neck, screw_ridge(.{ wall: 14.4, pitch: 3.0, from: -19.0, turns: 4.0, tall: 1.2, foot: 2.0, crest: 0.8 })?)?
     neck = cad.cut(neck, cad.cylinder(12.0, 24.0, .{ at: cad.v3(0.0, 0.0, -23.0) })?)?
 
     let oval = cad.Loop.ellipse(22.0, 7.0)?.drawing()?

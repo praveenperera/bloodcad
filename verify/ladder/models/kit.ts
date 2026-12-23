@@ -59,7 +59,8 @@ export function lathe(points: [number, number][]): Shape {
 /** A screw thread on the outside of `radius`, or pointing inward from it. `root` and `crest` are the widths of the ridge at its foot and top */
 export const ridge = (o: { radius: number; pitch: number; height: number; depth: number; root: number; crest: number; inward?: boolean; from: number }): Shape =>
   slide(unwrap(brep.thread({
-    radius: o.radius, pitch: o.pitch, height: o.height, depth: o.depth, toothHalfWidth: o.root / 2, crest: o.crest / 2, inward: o.inward ?? false,
+    // brepjs measures the foot 0.3 mm inside the wall, where the slanted sides are further apart
+    radius: o.radius, pitch: o.pitch, height: o.height, depth: o.depth, toothHalfWidth: o.root / 2 + (((o.root - o.crest) / 2) * 0.3) / o.depth, crest: o.crest / 2, inward: o.inward ?? false,
     // brepjs joins the sections with straight pieces, so there have to be enough to stay within 0.045 mm of the curve
     sectionsPerTurn: Math.ceil(Math.PI / Math.acos(1 - 0.045 / o.radius)),
   })), 0, 0, o.from);

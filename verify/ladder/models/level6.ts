@@ -42,9 +42,9 @@ function wall(from: number, to: number, outer: number, inner: number, radius?: n
   }), { ruled: false }));
 }
 
-type Elbow = { outside?: (bend: number, around: number) => Vec; bend?: (bend: number) => number; deep?: number; hand?: 1 | -1; turns?: number; tall?: number; crest?: number };
+type Elbow = { outside?: (bend: number, around: number) => Vec; bend?: (bend: number) => number; deep?: number; hand?: 1 | -1; turns?: number; tall?: number; crest?: number; gap?: [from: number, to: number] };
 /** The elbow from its formula. Every ring has its places at the same shares of the way around, so that the rings join */
-const elbow = ({ outside, bend = (x) => x, deep = 1.6, hand = 1, turns: wound = 4, tall: height = 1.2, crest = 0.8 }: Elbow): Formula => ({
+const elbow = ({ outside, bend = (x) => x, deep = 1.6, hand = 1, turns: wound = 4, tall: height = 1.2, crest = 0.8, gap = [0, 0] }: Elbow): Formula => ({
   mesh: (off) => {
     // the flange is the largest oval, 36 mm from its middle to its end
     const count = 4 * Math.ceil((PI * sqrt(36 / (8 * off))) / 2), turns = Math.ceil(90 / spanOf(55, off)), net = new Net();
@@ -57,7 +57,7 @@ const elbow = ({ outside, bend = (x) => x, deep = 1.6, hand = 1, turns: wound = 
     const lines = Array.from({ length: count }, (_, i): Vec[] => {
       const degrees = (360 * i) / count, bumps = [0, 1, 2, 3, 4].flatMap((turn) => {
         const way = 360 * turn + (hand > 0 ? degrees : 360 - degrees), tall = height * Math.max(0, Math.min(1, way / 10, (360 * wound - way) / 10));
-        return tall ? [[-1, 0], [-crest / 2, tall], [crest / 2, tall], [1, 0]].map(([z, up]) => [14.4 + up, -13 - 1.5 * wound + way / 120 + z]) : [];
+        return tall && !(way > gap[0] && way < gap[1]) ? [[-1, 0], [-crest / 2, tall], [crest / 2, tall], [1, 0]].map(([z, up]) => [14.4 + up, -13 - 1.5 * wound + way / 120 + z]) : [];
       });
       const c = -sin(degrees * RAD), s = cos(degrees * RAD);
       return [[14.4, -22], ...bumps, [14.4, -3]].map(([r, z]): Vec => [r * c, r * s, z]);
@@ -213,18 +213,19 @@ export const level6 = {
       "hole missing": { what: "one lug has no hole", caughtBy: ["tunnels: middle", "holes: holes for the stays"] },
     },
   }),
-  "hose-elbow": model<"plain ellipse" | "shallow groove" | "left-hand thread" | "short thread" | "low thread" | "late change">({
+  "hose-elbow": model<"plain ellipse" | "shallow groove" | "left-hand thread" | "short thread" | "low thread" | "gap in the thread" | "late change">({
     build: (flaw) => {
       // an ellipse whose width and height are 4.8 mm larger lies closer than that beside its ends
       const larger = (bend: number, around: number): Vec => { const t = 2 * PI * around, u = 45 + (14.4 - bend / 18) * sin(t); return [45 - u * cos(bend * RAD), (14.4 + bend / 9) * cos(t), u * sin(bend * RAD)]; };
-      return { part: elbow(flaw === "plain ellipse" ? { outside: larger } : flaw === "late change" ? { bend: (at) => (at * at) / 90 } : flaw === "shallow groove" ? { deep: 1.2 } : flaw === "left-hand thread" ? { hand: -1 } : flaw === "short thread" ? { turns: 3 } : flaw === "low thread" ? { tall: 0.7, crest: 1.3 } : {}) };
+      return { part: elbow(flaw === "plain ellipse" ? { outside: larger } : flaw === "late change" ? { bend: (at) => (at * at) / 90 } : flaw === "shallow groove" ? { deep: 1.2 } : flaw === "left-hand thread" ? { hand: -1 } : flaw === "short thread" ? { turns: 3 } : flaw === "low thread" ? { tall: 0.7, crest: 1.3 } : flaw === "gap in the thread" ? { gap: [422, 466] } : {}) };
     },
     flaws: {
       "plain ellipse": { what: "the outside is an ellipse too, so the wall gets thin beside the ends of the oval", caughtBy: ["points: wall of the bend", "wall: part"] },
       "shallow groove": { what: "the groove is 0.4 mm too shallow", caughtBy: ["points: groove for the seal"] },
-      "left-hand thread": { what: "the thread turns the other way", caughtBy: ["thread: part at *"] },
-      "short thread": { what: "the thread has three turns instead of four, in the middle of its place", caughtBy: ["thread: part at *"] },
-      "low thread": { what: "the ridge of the thread is too low and too wide at its crest", caughtBy: ["thread: part at 15.4 mm"] },
+      "left-hand thread": { what: "the thread turns the other way", caughtBy: ["thread: part *"] },
+      "short thread": { what: "the thread has three turns instead of four, in the middle of its place", caughtBy: ["thread: part *"] },
+      "gap in the thread": { what: "the ridge of the thread is missing for an eighth of a turn", caughtBy: ["thread: part *"] },
+      "low thread": { what: "the ridge of the thread is too low and too wide at its crest", caughtBy: ["thread: part near its crest"] },
       "late change": { what: "the channel changes its shape late in the bend instead of evenly", caughtBy: ["volume: part", "points: wall of the bend"] },
     },
   }),

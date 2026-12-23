@@ -116,11 +116,11 @@ const winding = (hand: 1 | -1): Triangles => {
 };
 // the numbers of each corner move on by one or two places, which keeps a right-hand ridge right-handed
 const alongAxis = (mesh: Triangles, places: number, by: Vec): Triangles => mesh.map((_, i) => mesh[i - (i % 3) + (((i % 3) - places + 3) % 3)] + by[i % 3]);
-const wrong = (mesh: Triangles, axis: "x" | "y" | "z", at: Vec, high = 6) => failures(target(["part.stl"], [{ kind: "thread", file: "part.stl", axis, at, radius: 5, pitch: 2, width: 1, low: 1, high, tolerance: 0.02, id: "thread", why: "" }]), file("winding", mesh));
+const wrong = (mesh: Triangles, axis: "x" | "y" | "z", at: Vec, climb = 5.9) => failures(target(["part.stl"], [{ kind: "thread", file: "part.stl", axis, at, radius: 5, pitch: 2, width: 1, low: 0, high: 7, climb, tolerance: 0.02, id: "thread", why: "" }]), file("winding", mesh));
 const along = [["z", 0], ["x", 1], ["y", 2]] as const;
 say(along.every(([axis, places]) => wrong(alongAxis(winding(1), places, [7, -3, 11]), axis, [7, -3, 11]) === ""), "a right-hand ridge is found around a line along each axis");
 say(along.every(([axis, places]) => wrong(alongAxis(winding(-1), places, [7, -3, 11]), axis, [7, -3, 11]) === "thread" && wrong(alongAxis(winding(1), places, [7, -3, 11]), axis, [7.5, -2.5, 11.5]) === "thread"), "a left-hand ridge is refused, and so is a line beside the middle");
-say(wrong(winding(1), "z", [0, 0, 0], 6.5) === "" && wrong(winding(1), "z", [0, 0, 0], 7.2) === "thread", "a ridge that ends too early is refused");
+say(wrong(winding(1), "z", [0, 0, 0], 6.2) === "thread", "a ridge that ends too early is refused");
 say(failures(plate, file("frame", frame())) === "", "the frame passes its facts");
 say(failures(plate, file("open", frame().slice(9))) === "closed", "a missing triangle is an open mesh");
 say(failures(plate, file("aside", moved(frame(), shift(0.5, 0, 0)))) === "bounds: part, line: across", "a part of the right size in the wrong place fails");
