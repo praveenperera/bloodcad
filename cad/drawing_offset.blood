@@ -1,7 +1,7 @@
 namespace cad
 
 /// How an offset goes around a corner
-@derive(Copy, Eq) pub enum CornerJoin {
+@derive(Copy, Eq, std.Show) pub enum CornerJoin {
     /// An arc around the corner
     Round
     /// A straight cut
@@ -82,18 +82,26 @@ fn band_strands(edges: [Curve], w: f64, side: f64, join: CornerJoin, mut out: Ve
             .Round => { out.push(Strand { curve: circle_arc(e.q, f.p, corner, side > 0.0), first: 0, second: -into }) }
             .Bevel => { drawing_line(e.q, f.p, -into, mut out) }
             .Miter => {
-                let a = e.q.minus(corner)
-                let b = f.p.minus(corner)
-                let k = w * w + a.dot(b)
-                // the tip is 1 / cos of half the turn away
-                let tip = if k > 0.0 { a.plus(b).times(w * w / k) } else { v2(REACH, REACH) }
-                if tip.len() > 4.0 * w { drawing_line(e.q, f.p, -into, mut out) } else {
-                    drawing_line(e.q, corner.plus(tip), -into, mut out)
-                    drawing_line(corner.plus(tip), f.p, -into, mut out)
-                }
+                if miter_tip(e.curve.heading(1.0), f.curve.heading(0.0)) is .Some(tip) {
+                    let at = corner.plus(tip.times(side * w))
+                    drawing_line(e.q, at, -into, mut out)
+                    drawing_line(at, f.p, -into, mut out)
+                } else { drawing_line(e.q, f.p, -into, mut out) }
             }
         }
     }
+}
+
+/// Where the lines to the left of a corner at the origin meet, both at distance one. None when that is
+/// over four away
+fn miter_tip(before: V2, after: V2) -> Option<V2> {
+    let (a, b) = (before.left(), after.left())
+    let middle = a.dot(b)
+    if middle <= -1.0 + 1e-9 { return .None }
+    // the tip is 1 / cos of half the turn away
+    let tip = a.plus(b).times(1.0 / (1.0 + middle))
+    // corners at the limit may not change their kind from one distance to the next
+    if tip.len() <= 4.0 + JOIN { .Some(tip) } else { .None }
 }
 
 /// Positive where the way from one edge into the next turns left, and negative where it turns right

@@ -170,3 +170,13 @@ test "offsets have the areas of Steiner's formula" {
     let e = Loop.ellipse(5.0, 3.0)?
     assert near(e.drawing()?.offset(1.0)?.area(), e.area() + e.length() + pi, 0.004)
 }
+
+test "discs that hardly overlap have no distance" {
+    for (r, deep) in [(1.0f64, 1.5e-5f64), (50.0, 5e-6), (500.0, 1.5e-5), (500.0, 3e-5), (2000.0, 3e-5), (500.0, 0.0), (50.0, 0.01)] {
+        let a = Loop.circle(r)?.moved(Affine2.turn(20.0))?.drawing()?
+        let b = Loop.circle(r)?.moved(Affine2.turn(31.0))?
+        assert a.distance(b.moved(Affine2.shift(2.0 * r - deep, 0.0))?.drawing()?) == 0.0
+        // what is left between them counts from where a solid could show it
+        assert near(a.distance(b.moved(Affine2.shift(2.0 * r + 0.001, 0.0))?.drawing()?), 0.001, 1e-7 * r.max(1.0))
+    }
+}

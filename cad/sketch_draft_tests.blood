@@ -1,0 +1,137 @@
+namespace cad
+
+/// The volume of a hole with leaning walls, from the areas of the offset outlines at many depths
+fn draft_volume(d: Drawing, depth: f64, lean: f64, join: CornerJoin) -> f64 fails { DrawingError } {
+    // Simpson's rule on 60 steps
+    let n: u64 = 60
+    let sum: f64 = 0.0
+    for i in 0..=n {
+        let w = depth * lean * i.to_f64() / n.to_f64()
+        let area = if i == 0 { d.area() } else { d.offset(-w, join)?.area() }
+        sum += area * if i == 0 || i == n { 1.0 } else if i % 2 == 1 { 4.0 } else { 2.0 }
+    }
+    sum * depth / (3.0 * n.to_f64())
+}
+
+/// Punches the drawing 4 mm deep with walls that lean by 15 degrees, and compares with the offsets
+fn draft_check(d: Drawing) fails { DrawingError, ShapeError } {
+    let lean = std.f64.tan(15.0 * std.f64.PI / 180.0)
+    let block = centered(60.0, 60.0, 10.0)?
+    let tolerance = Tolerance.new(0.002, 4.0)?
+    for join in [CornerJoin.Round, CornerJoin.Bevel, CornerJoin.Miter] {
+        let part = block.punch(d.on(Plane.named(.Xy, 5.0)?), .{ depth: .Some(4.0), draft: 15.0, join, tolerance })?
+        assert sound(part) && !part.is_tangled()
+        // facets of curved walls stay within the tolerance
+        let far = 0.002 * d.edge_length()
+        assert (36000.0 - part.volume() - draft_volume(d, 4.0, lean, join)?).abs() < 4.0 * far + 1e-6
+        // the floor is the offset outline
+        let on_floor: f64 = 0.0
+        for t in 0..part.triangle_count() {
+            let p = part.corner(3 * t)
+            if (p.z - 1.0).abs() < 1e-9 && part.normal(t).unit().z > 0.999999 { on_floor += part.normal(t).len() / 2.0 }
+        }
+        assert (on_floor - d.offset(-4.0 * lean, join)?.area()).abs() < far + 1e-6
+    }
+}
+
+test "walls that lean stand on the offset outline at every depth" {
+    let plain = drawing_plate(12.0, 8.0)?
+    draft_check(plain)?
+    // corners between lines and arcs, pointing out and in
+    draft_check(plain.join(drawing_disc(4.0, 6.0, 1.0)?)?)?
+    draft_check(plain.cut(drawing_disc(2.0, 6.0, 0.0)?)?)?
+    draft_check(drawing_disc(5.0, 0.0, 0.0)?.join(drawing_disc(4.0, 6.0, 1.0)?)?)?
+}
+
+test "leaning walls end where rounded corners run out" {
+    let plain = drawing_plate(12.0, 8.0)?
+    // an L, whose inner corner opens
+    draft_check(plain.join(drawing_plate(5.0, 20.0)?.moved(Affine2.shift(-3.5, 6.0))?)?)?
+    // rounded corners of 0.5 mm end on the way down
+    draft_check(plain.fillet(0.5)?)?
+    // a post in a pocket, and curves that are no arcs
+    draft_check(plain.cut(drawing_disc(1.0, 1.0, 0.5)?)?)?
+    draft_check(Loop.ellipse(7.0, 4.0)?.drawing()?)?
+}
+
+test "the walls of a round hole make a cone" {
+    let hole = drawing_disc(5.0, 0.0, 0.0)?.on(Plane.named(.Xy, 2.0)?)
+    let part = centered(20.0, 20.0, 4.0)?.punch(hole, .{ depth: .Some(3.0), draft: 45.0, tolerance: Tolerance.new(0.0005, 1.0)? })?
+    // a cone from radius 5 to radius 2 over 3 mm
+    assert sound(part) && (1600.0 - part.volume() - 39.0 * std.f64.PI).abs() < 0.03
+}
+
+/// How a pocket of the drawing in a block of 40 x 40 x 10 mm is refused
+fn draft_refusal(d: Drawing, depth: f64, draft: f64) -> Option<DrawingError> fails { ShapeError } {
+    (try centered(40.0, 40.0, 10.0)?.punch(d.on(Plane.named(.Xy, 5.0)?), .{ depth: .Some(depth), draft })).err()
+}
+
+test "holes that close or come apart on the way down are refused" {
+    // 45 degrees take one mm from each side per mm of depth
+    assert draft_refusal(drawing_disc(3.0, 0.0, 0.0)?, 2.9, 45.0)? == .None
+    assert draft_refusal(drawing_disc(3.0, 0.0, 0.0)?, 3.1, 45.0)? == .Some(.Nothing)
+    assert draft_refusal(drawing_plate(12.0, 4.0)?, 1.9, 45.0)? == .None
+    assert draft_refusal(drawing_plate(12.0, 4.0)?, 2.1, 45.0)? == .Some(.Nothing)
+    // an arm of 2 mm beside a wide pocket
+    let arm = drawing_plate(8.0, 8.0)?.join(drawing_plate(8.0, 2.0)?.moved(Affine2.shift(6.0, 0.0))?)?
+    assert draft_refusal(arm, 0.9, 45.0)? == .None
+    assert draft_refusal(arm, 1.1, 45.0)? == .Some(.Nothing)
+    // two wide parts with a neck of 2 mm between them
+    let neck = arm.join(drawing_plate(8.0, 8.0)?.moved(Affine2.shift(14.0, 0.0))?)?.moved(Affine2.shift(-7.0, 0.0))?
+    assert draft_refusal(neck, 0.9, 45.0)? == .None
+    assert draft_refusal(neck, 1.1, 45.0)? != .None
+    let waist = drawing_disc(4.0, -3.5, 0.0)?.join(drawing_disc(4.0, 3.5, 0.0)?)?
+    assert draft_refusal(waist, 1.9, 45.0)? == .None
+    assert draft_refusal(waist, 2.1, 45.0)? == .Some(.Touching)
+    // a post 2 mm from the wall
+    let post = drawing_plate(12.0, 12.0)?.cut(drawing_disc(2.0, 2.0, 0.0)?)?
+    assert draft_refusal(post, 0.95, 45.0)? == .None
+    assert draft_refusal(post, 1.05, 45.0)? == .Some(.Touching)
+}
+
+test "a miter at its limit is the same at every distance" {
+    // the way into the disc turns back so far that the tip is exactly four offsets away
+    let d = drawing_disc(2.0, 1.75, 0.0)?.join(drawing_plate(4.0, 6.0)?.moved(Affine2.shift(-2.0, 0.0))?)?
+    // two tips instead of two straight cuts. For w = 1 each adds a kite of tan a without a triangle of
+    // sin a cos a, where cos a is 1 / 4
+    let more = 2.0 * 15.0f64.sqrt() * 15.0 / 16.0
+    for i in 1..=40 {
+        let w = 0.005 * i.to_f64()
+        assert ((d.offset(-w, .Bevel)?.area() - d.offset(-w, .Miter)?.area()) / (w * w) - more).abs() < 1e-4
+    }
+}
+
+/// What two circles of radius 5 and 3 share when their centers are 8 mm less `overlap` apart, as a drawing
+fn draft_lens(overlap: f64) -> Drawing fails { DrawingError, ShapeError } { drawing_disc(5.0, 0.0, 0.0)?.common(drawing_disc(3.0, 8.0 - overlap, 0.0)?)? }
+
+test "creases that bend fast get levels even where the walls hardly lean" {
+    let part = centered(20.0, 20.0, 4.0)?.punch(draft_lens(0.003)?.on(Plane.named(.Xy, 2.0)?),
+        .{ depth: .Some(1.0), draft: std.f64.atan(0.001) * 180.0 / std.f64.PI, tolerance: Tolerance.new(0.00002, 0.1)? })?
+    assert sound(part)
+    // the tips of the lens halfway down
+    let want = draft_lens(0.003)?.offset(-0.0005)?.bounds().high().y
+    let slab = intersect(part, centered(20.0, 20.0, 1.0)?.moved(Affine.shift(v3(0.0, 0.0, 1.0)))?)?
+    let far: f64 = 0.0
+    for p in slab.points() { if (p.z - 1.5).abs() < 1e-9 && p.y < 1.0 { far = far.max(p.y) } }
+    assert (far - want).abs() < 0.00004
+}
+
+test "walls that hardly lean keep the depth of their hole" {
+    for draft in [0.0001f64, 0.01, 1.0] {
+        let part = centered(20.0, 20.0, 10.0)?.punch(drawing_plate(8.0, 8.0)?.on(Plane.named(.Xy, 5.0)?), .{ depth: .Some(4.0), draft })?
+        // a frustum with this side at the bottom
+        let side = 8.0 - 8.0 * std.f64.tan(draft * std.f64.PI / 180.0)
+        assert sound(part) && (4000.0 - part.volume() - 4.0 / 3.0 * (64.0 + 8.0 * side + side * side)).abs() < 1e-6
+    }
+}
+
+test "a hole between two arcs keeps an inside" {
+    let lens = draft_lens(0.01)?
+    let part = centered(20.0, 20.0, 4.0)?.punch(lens.on(Plane.named(.Xy, 2.0)?), .{ depth: .Some(1.0), draft: 0.14323915 })?
+    let taken = 1600.0 - part.volume()
+    assert sound(part) && taken > 0.0 && taken < lens.area()
+    // finer facets give the volume between the outlines
+    let part = centered(20.0, 20.0, 4.0)?.punch(lens.on(Plane.named(.Xy, 2.0)?), .{ depth: .Some(1.0), draft: 0.14323915, tolerance: Tolerance.new(0.00002, 0.1)? })?
+    let want = draft_volume(lens, 1.0, std.f64.tan(0.14323915 * std.f64.PI / 180.0), .Round)?
+    assert (1600.0 - part.volume() - want).abs() < 0.00004 * lens.edge_length()
+}

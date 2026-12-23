@@ -68,7 +68,9 @@ meets another one.
 - `Solid.sheet` gives the outline of flat faces, for a lip or a pocket that
   follows them. `Sheet.fitted` stretches a drawing over a face
 - `Solid.punch` cuts a sheet into a solid, all the way or to a depth, and with
-  walls that lean
+  walls that lean. With a `draft` the hole gets narrower on the way down, and at
+  each depth it is its outline offset inward. `join` says how such walls go
+  around corners that point into the hole
 
 ## Limits
 
@@ -76,11 +78,14 @@ meets another one.
   within 0.0001 mm. Lines and circles stay exact
 - Outlines that meet in a single corner fail with `Touching`, because the solid
   would hang together along a line
-- Points closer than 0.00002 mm become one. Strips thinner than about 0.01 mm
+- Points closer than 0.00002 mm become one. Strips thinner than about 0.0001 mm
   can be refused, as facets on both sides would cross
 - A sheet is always flat, and a drawing cannot follow a curved face
 - `Sheet.loft` needs the same number of outlines, holes and edges in every
-  sheet. A draft in `punch` works for corners between lines and for smooth joints
+  sheet
+- A hole with leaning walls may not close up, come apart or reach a post on its
+  way down. Such holes fail with `Nothing` or `Touching`. Beveled and mitered
+  corners can also fail with `Unclear` once a short wall beside them has ended
 - Curves through points are exact at every point. There is no smoothing of noisy
   points
 

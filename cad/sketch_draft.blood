@@ -1,0 +1,435 @@
+namespace cad
+
+/// The line or circle that carries one wall of a hole whose walls lean, at every depth
+///
+/// The inside of the hole lies to the left. At depth zero the walls stand on the outline, and further
+/// down on the outline offset by `w`
+@derive(Copy) enum Rail {
+    /// Moves to the left by `speed` times the offset
+    Line { at: V2, way: V2, speed: f64 }
+    /// Shrinks by the offset when it runs counterclockwise, and grows by it otherwise
+    Arc { center: V2, radius: f64, ccw: bool }
+}
+
+/// Where a rail starts
+@derive(Copy) enum RailEnd {
+    /// Moves straight, from `at` by `by` times the offset
+    Slides { at: V2, by: V2 }
+    /// Where it crosses the rail before it
+    Crosses
+}
+
+/// The walls at one offset. A rail whose wall has run out is no longer alive
+struct Pose { w: f64, live: Vec<bool>, joints: Vec<RailEnd>, starts: Vec<V2>, spans: Vec<f64> }
+
+/// Angles below this are no corner
+const DRAFT_SMOOTH: f64 = 1e-7
+/// A wall that is shorter than this at the place where something ends is the one that ended, in mm
+const DRAFT_ENDED: f64 = 1e-6
+
+fn Rail.radius(r: Rail, w: f64) -> f64 {
+    match r { .Arc { radius, ccw, .. } => if ccw { radius - w } else { radius + w }, .Line { .. } => 0.0 }
+}
+
+fn Rail.heading(r: Rail, p: V2) -> V2 {
+    match r {
+        .Line { way, .. } => way
+        .Arc { center, ccw, .. } => p.minus(center).left().times(if ccw { 1.0 } else { -1.0 })
+    }
+}
+
+/// The place where the way turns left from rail `a` into rail `b`. There is at most one
+///
+/// Booleans join points that are `MEET` apart, so an edge can miss its neighbor by as much. Rails that
+/// close count as touching
+fn Rail.crossing(a: Rail, b: Rail, w: f64) -> Option<V2> {
+    let places: Vec<V2> = []
+    match (a, b) {
+        (.Line { at: p, way: d, speed: s }, .Line { at: q, way: e, speed: t }) => {
+            let k = d.cross(e)
+            if k <= 1e-12 { return .None }
+            let from = p.plus(d.left().times(s * w))
+            places.push(from.plus(d.times(q.plus(e.left().times(t * w)).minus(from).cross(e) / k)))
+        }
+        (.Arc { center: m, .. }, .Arc { center: n, .. }) => {
+            let d = n.minus(m)
+            let (r, s) = (a.radius(w), b.radius(w))
+            let far = d.len()
+            if far <= JOIN { return .None }
+            let x = (far * far + r * r - s * s) / (2.0 * far)
+            let y = r * r - x * x
+            let e = d.times(1.0 / far)
+            if y < 0.0 {
+                let miss = (far - r - s).max((r - s).abs() - far)
+                return if miss <= 2.0 * MEET { .Some(m.plus(e.times(if x > 0.0 { r } else { -r }))) } else { .None }
+            }
+            for side in [y.sqrt(), -y.sqrt()] { places.push(m.plus(e.times(x)).plus(e.left().times(side))) }
+        }
+        _ => {
+            let (line, round) = if a is .Line { .. } { (a, b) } else { (b, a) }
+            if line is .Line { at, way, speed } && round is .Arc { center, .. } {
+                let from = at.plus(way.left().times(speed * w))
+                let to = center.minus(from)
+                let r = round.radius(w)
+                let far = way.cross(to).abs()
+                let y = r * r - far * far
+                if y < 0.0 { return if far - r <= 2.0 * MEET { .Some(from.plus(way.times(way.dot(to)))) } else { .None } }
+                for side in [y.sqrt(), -y.sqrt()] { places.push(from.plus(way.times(way.dot(to) + side))) }
+            }
+        }
+    }
+    let best = places[0]
+    for p in places { if a.heading(p).cross(b.heading(p)) > a.heading(best).cross(b.heading(best)) { best = p } }
+    if a.heading(best).cross(b.heading(best)) >= 0.0 { .Some(best) } else { .None }
+}
+
+/// The rails of a closed loop out of lines and circular arcs, and where they stand at the start
+fn draft_rails(curves: [Curve], join: CornerJoin, mut rails: Vec<Rail>) -> Pose {
+    let first = Pose { w: 0.0, live: [], joints: [], starts: [], spans: [] }
+    let n = curves.len()
+    for i in 0..n {
+        let before = curves[(i + n - 1) % n]
+        let c = curves[i]
+        let corner = c.from_point()
+        let (h, k) = (before.heading(1.0), c.heading(0.0))
+        let (a, b) = (h.left(), k.left())
+        let joint = RailEnd.Slides { at: corner, by: b }
+        if b.minus(a).len() > DRAFT_SMOOTH {
+            if drawing_corner_turn(before, c) > 0.0 { joint = .Crosses } else {
+                // the walls beside a corner that points into the hole part, and others fill the gap
+                let middle = a.dot(b)
+                let tip = if join == .Miter { miter_tip(h, k) } else { Option<V2>.None }
+                match (join, tip) {
+                    (.Round, _) => {
+                        rails.push(.Arc { center: corner, radius: 0.0, ccw: false })
+                        first.add(.Slides { at: corner, by: a }, corner, std.f64.atan2(b.cross(a), middle).abs())
+                    }
+                    (.Miter, .Some(tip)) => {
+                        rails.push(.Line { at: corner, way: h, speed: 1.0 })
+                        first.add(.Slides { at: corner, by: a }, corner, 0.0)
+                        rails.push(.Line { at: corner, way: k, speed: 1.0 })
+                        first.add(.Slides { at: corner, by: tip }, corner, 0.0)
+                    }
+                    _ => {
+                        let way = b.minus(a).times(1.0 / b.minus(a).len())
+                        rails.push(.Line { at: corner, way, speed: a.dot(way.left()) })
+                        first.add(.Slides { at: corner, by: a }, corner, 0.0)
+                    }
+                }
+            }
+        }
+        match c {
+            .Arc { center, u, v, sweep, .. } => {
+                rails.push(.Arc { center, radius: u.len(), ccw: u.cross(v) * sweep > 0.0 })
+                first.add(joint, corner, sweep.abs())
+            }
+            _ => {
+                rails.push(.Line { at: corner, way: k, speed: 1.0 })
+                first.add(joint, corner, c.to_point().minus(corner).len())
+            }
+        }
+    }
+    first
+}
+
+fn Pose.add(mut p: Pose, joint: RailEnd, start: V2, span: f64) {
+    p.live.push(true)
+    p.joints.push(joint)
+    p.starts.push(start)
+    p.spans.push(span)
+}
+
+/// The next rail from `i` that is alive, or `i` itself
+fn Pose.from(p: Pose, i: u64) -> u64 {
+    let n = p.live.len()
+    for k in 0..n { if p.live[(i + k) % n] { return (i + k) % n } }
+    i
+}
+
+/// Where rail `i` starts, or where its wall ended
+fn Pose.place(p: Pose, i: u64) -> V2 { p.starts[p.from(i)] }
+
+/// The walls further down. None when one of them has run out before
+fn Pose.at(p: Pose, rails: [Rail], w: f64) -> Option<Pose> {
+    let next = Pose { w, live: p.live.clone(), joints: p.joints.clone(), starts: p.starts.clone(), spans: p.spans.clone() }
+    let n = rails.len()
+    let last = n
+    for i in 0..n { if p.live[i] { last = i } }
+    for i in 0..n {
+        if !p.live[i] { continue }
+        next.starts[i] = match p.joints[i] {
+            .Slides { at, by } => at.plus(by.times(w))
+            .Crosses => {
+                let .Some(at) = rails[last].crossing(rails[i], w) else { return .None }
+                at
+            }
+        }
+        last = i
+    }
+    for i in 0..n {
+        if !p.live[i] { continue }
+        let from = next.starts[i]
+        let to = next.place(i + 1)
+        match rails[i] {
+            .Line { way, .. } => { next.spans[i] = way.dot(to.minus(from)) }
+            .Arc { center, ccw, .. } => {
+                if rails[i].radius(w) <= 0.0 { return .None }
+                let (a, b) = (from.minus(center), to.minus(center))
+                let turn = std.f64.atan2(a.cross(b), a.dot(b)) * if ccw { 1.0 } else { -1.0 }
+                // of all angles that lead there, the one closest to that of the wall above
+                next.spans[i] = turn + std.f64.TAU * std.f64.round((p.spans[i] - turn) / std.f64.TAU)
+            }
+        }
+        if !(next.spans[i] > 0.0) { return .None }
+    }
+    .Some(next)
+}
+
+/// Whether nothing takes away from the wall further down, as in the gap at a corner
+fn Pose.grows(p: Pose, rails: [Rail], i: u64) -> bool {
+    if p.joints[i] is .Slides { by: a, .. } && p.joints[p.from(i + 1)] is .Slides { by: b, .. } {
+        match rails[i] { .Line { way, .. } => way.dot(b.minus(a)) >= 0.0, .Arc { ccw, .. } => !ccw }
+    } else { false }
+}
+
+/// The walls after the ones that ran out here are gone. Fails when nothing or no clear outline is left
+fn Pose.pruned(p: Pose, rails: [Rail], join: CornerJoin) -> Pose fails { DrawingError } {
+    let q = Pose { w: p.w, live: p.live.clone(), joints: p.joints.clone(), starts: p.starts.clone(), spans: p.spans.clone() }
+    let gone: Vec<u64> = []
+    for i in 0..rails.len() {
+        if !p.live[i] { continue }
+        let size = if rails[i] is .Line { .. } { p.spans[i] } else { p.spans[i] * rails[i].radius(p.w) }
+        if size <= DRAFT_ENDED && !p.grows(rails, i) { gone.push(i) }
+    }
+    for i in gone { q.live[i] = false }
+    if gone.len() == 0 {
+        // the last walls may close up like the two sides of a lens, which is over before their length is
+        let left: f64 = 0.0
+        for i in 0..rails.len() { if p.live[i] { left += if rails[i] is .Line { .. } { p.spans[i] } else { p.spans[i] * rails[i].radius(p.w) } } }
+        if left <= 100.0 * SPECK { fail .Nothing }
+        fail .Unclear
+    }
+    if !q.live.any({ l => l }) { fail .Nothing }
+    for i in gone { q.joints[q.from(i)] = .Crosses }
+    // where the walls beside it only touch at this very depth, rounding may keep them apart
+    for more in [0.0f64, 1e-12, 1e-9] { if q.at(rails, p.w + more) is .Some(found) { return found.clone() } }
+    // round corners keep every wall as far from the outline as the others, so the hole closes up here.
+    // Other corners can leave a step beside them
+    if join == .Round { fail .Nothing }
+    fail .Unclear
+}
+
+/// How finely the walls are built
+///
+/// Two levels are one when their offsets differ by `same` or less, as walls between them would be no
+/// longer than `SPECK` along their slope
+@derive(Copy) struct DraftFit { chord: f64, same: f64 }
+
+/// Adds the walls at the offset of `b`, and as many between them and the last ones as the bent edges
+/// between walls need
+fn draft_steps(rails: [Rail], b: Pose, fit: DraftFit, mut out: Vec<Pose>) fails { DrawingError } {
+    let stack: Vec<Pose> = [b.clone()]
+    while stack.try_pop() is .Some(next) {
+        let a = out[out.len() - 1].clone()
+        if next.w - a.w > 4.0 * fit.same && a.at(rails, 0.5 * (a.w + next.w)) is .Some(middle) {
+            let far: f64 = 0.0
+            for i in 0..rails.len() {
+                if a.live[i] { far = far.max(middle.starts[i].minus(a.starts[i].plus(next.place(i)).times(0.5)).len()) }
+            }
+            if far > fit.chord / 2.0 {
+                stack.push(next)
+                stack.push(middle)
+                continue
+            }
+        }
+        // the first walls stay at the top
+        if next.w - a.w <= fit.same {
+            // an arm with parallel sides closes up everywhere at once
+            for i in 0..rails.len() { if a.live[i] && a.starts[i].minus(next.place(i)).len() > fit.chord { fail .Nothing } }
+            out[out.len() - 1] = Pose { w: if out.len() == 1 { 0.0 } else { next.w }, ..next }
+        } else { out.push(next) }
+    }
+}
+
+/// The walls of a loop down to the offset `depth`, from top to bottom
+fn draft_walls(rails: [Rail], move first: Pose, depth: f64, join: CornerJoin, fit: DraftFit) -> Vec<Pose> fails { DrawingError } {
+    let now = first.clone()
+    let out: Vec<Pose> = [first]
+    // every round either goes a step down or ends a wall
+    for _ in 0..(rails.len() + 64) {
+        if now.w >= depth { return out }
+        // a wall that turns by more than half a circle in one step could not be followed
+        let to = if depth - now.w < depth / 15.0 { depth } else { now.w + depth / 16.0 }
+        if now.at(rails, to) is .Some(p) {
+            now = p.clone()
+            // straight walls need no points in between
+            if to < depth { continue }
+        } else {
+            let low = now.w
+            let high = to
+            let ended: Option<Pose> = .None
+            for _ in 0..100 {
+                let w = 0.5 * (low + high)
+                if w <= low || w >= high { break }
+                if now.at(rails, w) is .Some(p) {
+                    low = w
+                    ended = .Some(p.clone())
+                } else { high = w }
+            }
+            let last = ended ?? now.clone()
+            now = last.pruned(rails, join)?
+        }
+        draft_steps(rails, now, fit, mut out)?
+    }
+    fail .Unclear
+}
+
+/// The body that a hole with leaning walls takes away, below the x-y plane
+///
+/// At the depth `z` it is the outline offset inward by `z` times `lean`
+fn Profile.drafted(p: Profile, depth: f64, lean: f64, join: CornerJoin, tolerance: Tolerance) -> Solid fails { DrawingError } {
+    let all: Vec<Vec<Pose>> = []
+    let tracks: Vec<Vec<Rail>> = []
+    let levels: Vec<f64> = []
+    let fit = DraftFit { chord: tolerance.chord, same: SPECK * lean / (1.0 + lean * lean).sqrt() }
+    for l in p.loops {
+        let curves: Vec<Curve> = []
+        for c in l.curves { for a in drawing_shaped(try c.as_arcs(OFFSET_FIT.max(tolerance.chord / 10.0)))? { curves.push(a) } }
+        let rails: Vec<Rail> = []
+        let first = draft_rails(curves, join, mut rails)
+        let walls = draft_walls(rails, move first, depth * lean, join, fit)?
+        for q in walls { levels.push(q.w) }
+        all.push(walls)
+        tracks.push(rails)
+    }
+    // all loops need their points at the same depths
+    levels.sort_by { a, b => curve_order(a, b) }
+    let kept: Vec<f64> = []
+    for w in levels { if kept.len() == 0 || w - kept[kept.len() - 1] > fit.same { kept.push(w) } }
+    kept[kept.len() - 1] = depth * lean
+    // walls that come closer than the chord can cross as facets, although they stay apart
+    for times in FACET_TIMES {
+        let made: Option<Solid> = try { .Some(draft_solid(tracks, all, kept, lean, fit, tolerance, times)?) } catch { e => match e {
+            .Touching => .None
+            _ => if times == 1 { fail e } else { .None }
+        } }
+        let .Some(s) = move made else { continue }
+        return s
+    }
+    fail .Touching
+}
+
+/// The walls of all loops at all levels, closed at the top and bottom
+fn draft_solid(tracks: [Vec<Rail>], all: [Vec<Pose>], levels: [f64], lean: f64, fit: DraftFit, tolerance: Tolerance, times: u64) -> Solid fails { DrawingError } {
+    let soup = Soup { points: [], corners: [] }
+    let floors: Vec<Vec<Vec<u64>>> = Vec.from_fn<Vec<Vec<u64>>>(levels.len()) { _ => [] }
+    for k in 0..all.len() {
+        let counts = draft_facets(tracks[k], all[k], tolerance, times)
+        draft_mesh(tracks[k], all[k], levels, lean, fit, counts, mut soup, mut floors)?
+    }
+    for i in 0..levels.len() {
+        // a loop that meets itself or another one has come apart into several, or has closed up
+        let flat: Vec<Vec<V2>> = [[v2(soup.points[id].x, soup.points[id].y) for id in l] for l in floors[i]]
+        let area = try { Region.new(move flat)? } catch { e => match e {
+            .SelfCrossing | .StrayHole => fail .Touching
+            _ => fail .Shape(e)
+        } }
+        if i > 0 && i + 1 < levels.len() { continue }
+        let ids: Vec<u64> = []
+        for l in floors[i] { for id in l { ids.push(id) } }
+        let cap = area.triangles()
+        for t in 0..(cap.len() / 3) {
+            let (a, b, c) = (ids[cap[3 * t]], ids[cap[3 * t + 1]], ids[cap[3 * t + 2]])
+            if i == 0 { soup.triangle(a, b, c) } else { soup.triangle(c, b, a) }
+        }
+    }
+    let Soup { points, corners } = move soup
+    let s = drawing_shaped(try Solid.from_triangles(move points, move corners))?
+    // walls that ran through each other on the way and apart again
+    if s.is_tangled() { fail .Touching }
+    s
+}
+
+/// The facets of every wall, the same at all levels
+fn draft_facets(rails: [Rail], walls: [Pose], tolerance: Tolerance, times: u64) -> Vec<u64> {
+    let counts: Vec<u64> = Vec.filled(rails.len(), 1)
+    let few = false
+    for q in walls {
+        let live: u64 = 0
+        for i in 0..rails.len() {
+            if !q.live[i] { continue }
+            live += 1
+            let r = rails[i].radius(q.w)
+            if rails[i] is .Arc { .. } && r > JOIN { counts[i] = std.num.max(counts[i], tolerance.facets(r, q.spans[i])) }
+        }
+        if live < 3 { few = true }
+    }
+    for i in 0..rails.len() {
+        if rails[i] is .Line { .. } { continue }
+        // the last one or two walls of a loop still need three points
+        counts[i] = std.num.max(counts[i], if few { 3 } else { 1 }) * times
+    }
+    counts
+}
+
+/// Adds the walls of one loop, and its points at every level
+fn draft_mesh(rails: [Rail], walls: [Pose], levels: [f64], lean: f64, fit: DraftFit, counts: [u64], mut soup: Soup, mut floors: Vec<Vec<Vec<u64>>>) fails { DrawingError } {
+    let sum: u64 = 0
+    for n in counts { sum += n }
+    if sum > MOST_POINTS || 2 * sum * levels.len() > MOST_TRIANGLES { fail .Shape(.TooFine) }
+    let above: Vec<u64> = []
+    let at: u64 = 0
+    for k in 0..levels.len() {
+        while at + 1 < walls.len() && walls[at + 1].w <= levels[k] + fit.same { at += 1 }
+        let pose = if (walls[at].w - levels[k]).abs() <= fit.same { walls[at].clone() } else {
+            let .Some(q) = walls[at].at(rails, levels[k]) else { fail .Unclear }
+            q
+        }
+        // one number per facet of every rail, where facets without length repeat the number
+        let here: Vec<u64> = []
+        let loop_ids: Vec<u64> = []
+        let height = -levels[k] / lean
+        let gone: Vec<bool> = []
+        for i in 0..rails.len() {
+            let size = if rails[i] is .Line { .. } { pose.spans[i] } else { pose.spans[i] * rails[i].radius(pose.w) }
+            gone.push(!pose.live[i] || size <= SPECK)
+        }
+        if gone.all({ g => g }) { fail .Nothing }
+        for i in 0..rails.len() {
+            for j in 0..counts[i] {
+                if gone[i] {
+                    // filled in below, with the start of the next wall
+                    here.push(MOST_TRIANGLES * 4)
+                    continue
+                }
+                let q = if j == 0 { pose.starts[i] } else {
+                    match rails[i] {
+                        .Line { way, .. } => pose.starts[i].plus(way.times(pose.spans[i] * j.to_f64() / counts[i].to_f64()))
+                        .Arc { center, ccw, .. } => {
+                            let turn = pose.spans[i] * j.to_f64() / counts[i].to_f64() * if ccw { 1.0 } else { -1.0 }
+                            let (s, c) = std.f64.sin_cos(turn)
+                            let u = pose.starts[i].minus(center)
+                            center.plus(u.times(c)).plus(u.left().times(s))
+                        }
+                    }
+                }
+                here.push(soup.points.len())
+                loop_ids.push(soup.points.len())
+                soup.points.push(v3(q.x, q.y, height))
+            }
+        }
+        let n = here.len()
+        let next = loop_ids[0]
+        for back in 0..n {
+            let i = n - 1 - back
+            if here[i] == MOST_TRIANGLES * 4 { here[i] = next } else { next = here[i] }
+        }
+        for i in 0..n {
+            if k == 0 { break }
+            let j = (i + 1) % n
+            soup.quad(here[i], here[j], above[j], above[i])
+        }
+        above = here
+        floors[k].push(loop_ids)
+    }
+}

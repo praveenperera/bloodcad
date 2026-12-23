@@ -135,3 +135,62 @@ test "no sampled points of two curves are closer than their distance" (seed: u64
         assert near(pair[1].gap(pair[0]), gap, 1e-6)
     }
 }
+
+/// The smallest distance from places on `c` to `d`, on a grid that gets finer around the best place
+fn sampled_gap(c: Curve, d: Curve) -> f64 {
+    let best = std.f64.INFINITY
+    let at: f64 = 0.5
+    let step: f64 = 0.0005
+    for _ in 0..3 {
+        let around = at
+        for k in 0..=2000 {
+            let t = (around + step * (k.to_f64() - 1000.0)).max(0.0).min(1.0)
+            let far = d.nearest(c.at(t)).distance
+            if far < best { best = far; at = t }
+        }
+        step /= 500.0
+    }
+    best
+}
+
+test "the distance of two curves is not mistaken for a place where they are only close" {
+    // stepping from curve to curve from 17 starts ended up to 0.003 mm too far away for each pair
+    let pairs = [
+        [v2(1.7277, 3.6047), v2(-18.6743, 12.231), v2(3.9707, 27.7424), v2(-7.0184, -5.9728), v2(-2.7838, 5.5864), v2(36.4925, -15.2838), v2(3.4251, 28.8089), v2(-0.5754, -8.0459)],
+        [v2(6.0272, 4.8343), v2(46.0159, 31.6349), v2(46.8003, -21.2744), v2(3.7086, -8.4958), v2(-0.218, -0.6297), v2(45.6792, 35.3774), v2(-10.8978, -32.0766), v2(4.4504, 7.1146)],
+        [v2(-8.836, 6.4874), v2(56.0874, -46.4867), v2(39.7813, 40.821), v2(-7.6093, 0.5261), v2(5.3264, -7.6002), v2(53.0113, -35.7214), v2(-19.4137, 16.9835), v2(1.4326, -8.4619)],
+    ]
+    for p in pairs {
+        let c = Curve.bezier(p[0], p[1], p[2], p[3])?
+        let d = Curve.bezier(p[4], p[5], p[6], p[7])?
+        let gap = c.gap(d)
+        assert gap > 0.1 && near(gap, sampled_gap(c, d), 1e-5) && near(d.gap(c), gap, 1e-5)
+    }
+    // curves side by side are equally far apart everywhere
+    let (a, b) = (Loop.circle(20.0)?.curves()[0], Loop.circle(19.5)?.curves()[0])
+    assert near(a.gap(b), 0.5, 1e-9) && near(b.gap(a), 0.5, 1e-9)
+}
+
+test "the loop of a curve that crosses itself counts for the distance" {
+    let c = Curve.bezier(v2(0.0, 0.0), v2(20.0, 10.0), v2(-18.0, 10.0), v2(3.0, 0.0))?
+    let up = Curve.Line { from: v2(-9.0, 9.0), to: v2(9.0, 9.0) }
+    for turn in [0.0f64, 37.0, 111.0, 290.0] {
+        let m = Affine2.turn(turn)
+        let (a, b) = (c.moved(m), up.moved(m))
+        // the highest place is halfway up between the middle points
+        assert near(a.gap(b), 9.0 - 7.5, 1e-6) && near(b.gap(a), sampled_gap(b, a), 1e-6)
+    }
+}
+
+test "curves that all but touch still have a distance" {
+    let line = Curve.Line { from: v2(0.0, 0.0), to: v2(1.0, 0.0) }
+    for h in [1e-5f64, 1.9e-5, 3e-7] {
+        assert near(line.gap(.Line { from: v2(0.0, h), to: v2(1.0, h) }), h, 1e-12)
+        // from the side, a circle comes as close as its lowest point
+        let round = Curve.arc_through(v2(-0.5, 2.0 + h), v2(0.5, h), v2(1.5, 2.0 + h))?
+        let low = round.bounds().low().y
+        assert near(line.gap(round), low.max(0.0), 1e-7)
+    }
+    assert line.gap(.Line { from: v2(0.5, -1.0), to: v2(0.7, 1.0) }) == 0.0
+    assert line.gap(line) == 0.0
+}

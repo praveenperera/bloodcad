@@ -1,9 +1,10 @@
 namespace stress
 
 /// Drawings that once ran forever, gave a wrong area or side, were refused without need, or left a flat triangle
-const FLAT_FIXED: [(Flat, u64); 14] = [
+const FLAT_FIXED: [(Flat, u64); 18] = [
     (.Grid, 8), (.Grid, 19), (.Grid, 54), (.Grid, 59), (.Turned, 1), (.Turned, 59), (.Flush, 33), (.Flush, 1005),
     (.Flush, 1029), (.Flush, 1039), (.Flush, 1092), (.Flush, 1157), (.Flush, 5328), (.Walls, 68),
+    (.Flush, 32622), (.Flush, 32755), (.Bent, 30730), (.Bent, 31013),
 ]
 
 test "drawings that went wrong before stay right" {
@@ -21,3 +22,27 @@ test "hard drawings keep their area, their sides and give clean solids" {
         assert own.samples > 350 && own.solids > 40
     }
 }
+
+/// Pockets with leaning walls that once had a wrong bottom or were refused without need
+const POCKETS_FIXED: [(Flat, u64); 8] = [
+    (.Grid, 163), (.Grid, 471), (.Grid, 878), (.Grid, 51148), (.Flush, 914), (.Flush, 50063), (.Flush, 50967), (.Bent, 51029),
+]
+
+test "pockets with leaning walls that went wrong before stay right" {
+    for f in POCKETS_FIXED { assert pocket_judge(f.0, f.1).faults == [] }
+    // these two were refused although nothing closes
+    assert pocket_judge(.Flush, 50063).solids == 1 && pocket_judge(.Flush, 50967).solids == 1
+}
+
+/// The test runs per family, as slow machines stop a test after 30 s
+fn pockets_hold(name: str, family: Flat) -> bool {
+    let own = flat_campaign(name, family, 1, 6, .Pockets)
+    own.faults == [] && own.solids >= 2
+}
+
+test "pockets with leaning walls have the volume of their offset outlines, on a grid" { assert pockets_hold("grid", .Grid) }
+test "pockets with leaning walls have the volume of their offset outlines, turned" { assert pockets_hold("turned", .Turned) }
+test "pockets with leaning walls have the volume of their offset outlines, flush" { assert pockets_hold("flush", .Flush) }
+test "pockets with leaning walls have the volume of their offset outlines, thin walls" { assert pockets_hold("walls", .Walls) }
+test "pockets with leaning walls have the volume of their offset outlines, many sizes" { assert pockets_hold("sizes", .Sizes) }
+test "pockets with leaning walls have the volume of their offset outlines, bent" { assert pockets_hold("bent", .Bent) }

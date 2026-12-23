@@ -33,10 +33,15 @@ fn Drawing.checked(move profiles: Vec<Profile>) -> Drawing fails { DrawingError 
 
 /// The outlines as they become faces of a solid. Fails where facets of different profiles meet
 fn Drawing.regions(d: Drawing, tolerance: Tolerance) -> Vec<Region> fails { ShapeError } {
+    let facets = [p.facets(tolerance) for p in d.profiles]
+    facets_apart({ => loops_meet(d.loops()) }, { times => try d.regions_with(facets, times) })?
+}
+
+fn Drawing.regions_with(d: Drawing, facets: [Vec<Vec<u64>>], times: u64) -> Vec<Region> fails { ShapeError } {
     let out: Vec<Region> = []
     let loops: Vec<Vec<V2>> = []
-    for p in d.profiles {
-        let r = p.region(tolerance)?
+    for i in 0..facets.len() {
+        let r = d.profiles[i].region_with(d.profiles[i].finer(facets[i], times))?
         for l in r.loops { loops.push(l.clone()) }
         out.push(move r)
     }
@@ -122,7 +127,9 @@ pub fn Drawing.side_of(d: Drawing, at: V2) -> PointSide {
     .Outside
 }
 
-/// The smallest distance between the outlines of two drawings. Zero when they overlap
+/// The smallest distance between the outlines of two drawings
+///
+/// Zero when they overlap or touch. Outlines within 0.00002 mm of each other touch, as everywhere else
 pub fn Drawing.distance(d: Drawing, other: Drawing) -> f64 {
     let first = d.loops()
     let second = other.loops()
@@ -137,7 +144,7 @@ pub fn Drawing.distance(d: Drawing, other: Drawing) -> f64 {
             }
         }
     }
-    best
+    if best <= MEET { 0.0 } else { best }
 }
 
 fn Drawing.mixed(d: Drawing, others: [Drawing], mix: Mix) -> Drawing fails { DrawingError } {
