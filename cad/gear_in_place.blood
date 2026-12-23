@@ -1,0 +1,85 @@
+namespace cad
+
+/// A planetary set that prints in one piece, already together
+@derive(Copy) pub struct PlanetarySetSpec {
+    /// The sizes of the teeth. They have to be `Teeth.Herringbone`, up to 45 degrees. Only such teeth keep the
+    /// gears from falling out, and they hang over by no more than their lean
+    pub train: PlanetarySpec
+    pub thickness: f64
+    /// The gap between teeth that must not fuse, in mm. Most printers need 0.2 to 0.4
+    pub gap: f64 = 0.3
+    /// The material outside the pitch circle of the ring in mm, or two modules
+    pub ring_wall: Option<f64> = .None
+    /// The diameters of the holes
+    pub sun_bore: Option<f64> = .None
+    pub planet_bore: Option<f64> = .None
+    pub tolerance: Tolerance = Tolerance.standard()
+}
+
+/// A planetary set that prints in place, with all gears flat on the bed
+pub struct PlanetarySet {
+    pub train: PlanetaryGear
+    /// The smallest gap between two gears in mm
+    pub gap: f64
+    /// How far a planet or the sun can move along its axis until the teeth stop it, in mm
+    pub play: f64
+}
+
+/// A sun, its planets and a ring with room to print side by side
+///
+/// Print it flat, with the axes upright. The first layer must not spread into the gaps, so turn on the correction for
+/// that in the slicer if the gears stick
+pub fn print_in_place_planetary(spec: PlanetarySetSpec) -> PlanetarySet fails { GearError, ShapeError } {
+    let train = spec.train
+    let .Herringbone { degrees, .. } = train.lean else { fail GearError.FallsOut }
+    if !(degrees > 0.0 && degrees <= 45.0) { fail GearError.BadHelix }
+    let m = gear_positive(train.module_size, .BadModule)?
+    if !(spec.gap >= JOINT_OPEN && spec.gap <= REACH) { fail GearError.BadBacklash }
+    if !(train.pressure_angle > 0.0 && train.pressure_angle < 90.0) { fail GearError.BadPressureAngle }
+    // facets of winding teeth may stand out from both flanks by the tolerance. The gap is square to the flanks,
+    // and the backlash runs along the pitch circle
+    let backlash = (spec.gap + 2.0 * spec.tolerance.chord) / (std.f64.cos(gear_radians(train.pressure_angle)) * std.f64.cos(gear_radians(degrees)))
+    let made = planetary_gear(PlanetaryGearOptions {
+        train, thickness: spec.thickness, clearance: (spec.gap / m).max(0.25), backlash,
+        ring_shift: train.sun_shift + 2.0 * train.planet_shift, ring_wall: spec.ring_wall,
+        sun_bore: spec.sun_bore, planet_bore: spec.planet_bore, tolerance: spec.tolerance,
+    })?
+    let between = 2.0 * made.layout.center_distance() * std.f64.sin(std.f64.PI / train.planets.to_f64())
+    if between < 2.0 * made.planet.geometry.tip_radius() + spec.gap { fail GearError.PlanetsCollide }
+    PlanetarySet { train: made, gap: spec.gap, play: backlash / std.f64.tan(gear_radians(degrees)) }
+}
+
+/// The gears as seen by somebody who sits on the planet carrier, while the sun turns by one tooth
+///
+/// The planets then only turn around themselves, and the ring turns too. All gears meet as they do in use. The parts
+/// are `sun`, `planet-1` and so on, and `ring`
+pub fn PlanetaryGear.motion(g: PlanetaryGear) -> Motion fails { ShapeError, MotionError } {
+    let spec = g.layout.spec()
+    let sun = spec.sun_teeth.to_f64()
+    let m = Motion.new(0.0, 360.0 / sun)?.with_part("sun", g.sun.solid, [.Turn { around: Axis {}, ratio: 1.0 }])?
+    let places = g.layout.planet_placements()
+    for i in 0..places.len() {
+        let around = Axis { through: places[i].center, direction: Z_AXIS }
+        m = m.with_part("planet-${i + 1}", g.planet.solid.moved(places[i].placement.map())?, [.Turn { around, ratio: -sun / spec.planet_teeth.to_f64() }])?
+    }
+    let ring = g.ring.solid.moved(g.ring_placement.map())?
+    m.with_part("ring", ring, [.Turn { around: Axis {}, ratio: -sun / g.layout.ring_teeth().to_f64() }])?
+}
+
+/// Proves that the gears keep their gap while they turn, and that the teeth hold the sun and the planets in the ring
+pub fn PlanetarySet.check(s: PlanetarySet) fails { ShapeError, MotionError, JointFault } {
+    s.train.motion()?.check_clearance(s.gap - 1e-6, s.gap / 10.0)?
+    let place = s.train.layout.planet_placements()[0].placement
+    let planet = s.train.planet.solid.moved(place.map())?
+    let ring = s.train.ring.solid.moved(s.train.ring_placement.map())?
+    // a little more than the play, as teeth that only touch are not held yet
+    let pull = [PartMove.Slide { along: Z_AXIS, ratio: 1.0 }]
+    for i in 0..2u64 {
+        let (inner, outer) = if i == 0 { (s.train.sun.solid.clone(), planet.clone()) } else { (planet.clone(), ring.clone()) }
+        let m = Motion.new(0.0, 1.1 * s.play)?.with_part("inner", inner, pull)?.with_part("outer", outer, [])?
+        if !(m.check()? is .Collides(_)) { fail JointFault.Slips { hold: i } }
+    }
+}
+
+/// The train as named parts in their places, which all stand on the bed. Keep them there when you print
+pub fn PlanetarySet.assembly(s: PlanetarySet, name: str) -> AssemblyNode fails { AssemblyError } { s.train.assembly(name)? }

@@ -18,7 +18,7 @@ fails { cad.GearError, cad.ShapeError, cad.AssemblyError, cad.ClearanceError, ca
     let under = cad.Plane.facing(cad.ORIGIN, cad.Z_AXIS.reversed())?
     let mates = tree.mates().fix("plate")?
     for name in ["sun", "planet-1", "planet-2", "planet-3", "ring"] {
-        mates = mates.add_mate("plate", name, .Distance { pair: .PlanePlane { stays: top, moves: under }, gap: 0.4 })?
+        mates = mates.add_mate("plate", "gearbox-$name", .Distance { pair: .PlanePlane { stays: top, moves: under }, gap: 0.4 })?
     }
     let whole = tree.posed(mates.solve_assembly()?)?
     whole.check_clearance(0.2, [])?
@@ -103,6 +103,45 @@ teeth touch on average. `planetary_gear` makes a whole train.
   it. A ring with fewer than about 8 teeth more than its gear collides anyway,
   which `check_clearance` finds
 - The stress of a loaded train is an estimate for teeth without undercut
+
+### Racks, bevel gears and worms
+
+These come as a `GearDrive`: two parts, the place of the second one, how it follows
+the first, and `check`, which moves them past each other by a whole tooth.
+
+```blood
+/// A motor gear that lifts a rack, with 0.2 mm between the teeth along the rack
+fn lift() -> cad.GearDrive fails { cad.GearError, cad.ShapeError, cad.MotionError } {
+    let gear = cad.external_gear(cad.GearSpec { teeth: 14, module_size: 2.0, flank_thinning: 0.1 }, 8.0, .{ bore: .Some(5.0) })?
+    let drive = cad.mesh_rack(gear, cad.gear_rack(cad.RackSpec { teeth: 20, module_size: 2.0, flank_thinning: 0.1 }, 8.0)?)?
+    drive.check(0.15)?
+    drive
+}
+```
+
+| Function | Makes | Prints |
+| --- | --- | --- |
+| `gear_rack`, `mesh_rack` | A straight, helical or herringbone rack for a gear | Lying, teeth sideways. No support up to a lean of 45 degrees |
+| `bevel_gears` | Two gears whose axes meet at 10 to 170 degrees | On the wide end, no support |
+| `worm_drive` | A worm with 1 or more starts and its wheel | The wheel lying, no support. The worm needs support, `worm_halves` do not |
+| `print_in_place_planetary` | A sun, planets and ring that print together | Flat, no support |
+
+- Racks set end to end go on without a gap
+- The teeth of bevel gears get smaller towards the tip of the cone, and so does the
+  gap between them. The flanks are involutes on a sphere, so they turn evenly at any
+  ratio. `shift` helps a small gear with few teeth
+- A gear that is wider than 45 degrees has a `base` below its teeth. A slimmer one
+  stands on its teeth
+- The threads of a worm hang over by about 70 degrees. `worm_halves` cuts it along
+  its axis, to glue or clamp on a shaft. Only the narrow flat above the shaft has to
+  bridge a gap
+- The wheel of a worm is a helical gear, so the teeth touch in points. That is fine
+  for light loads, and wears faster than a wheel that wraps around the worm
+- A set that prints in place needs herringbone teeth, which keep the gears from
+  falling out. `gap` is the smallest gap between the teeth. The set tells how far the
+  gears can `play` along their axes. `check` proves the gap and that nothing falls out
+- `PlanetaryGear.motion` moves a whole train by one tooth, with your own parts if you
+  add them
 
 ## Motion
 

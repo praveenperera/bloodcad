@@ -241,8 +241,8 @@ values go into a file for `--printer`: [printers.md](printers.md).
 | Lattices, infill inside a wall, smooth blends between shapes, offsets of difficult solids | [fields.md](fields.md) |
 | Sizes, wall thickness, gaps and distances in numbers, picking faces and edges, repair, colors | [inspect.md](inspect.md) |
 | Letters and signs | [text.md](text.md), `models/nameplate/` |
-| Gears, and mates that place parts | [mechanisms.md](mechanisms.md), `examples/bassinet/` |
 | Hinges, snap fits, slides, latches, ball joints, and pockets for nuts, inserts and bearings | [joints.md](joints.md) |
+| Gears, racks and worms, mates that place parts, and parts that move | [mechanisms.md](mechanisms.md), `examples/bassinet/` |
 | Logos and parts from SVG, DXF, STL, OBJ or 3MF files | [README](../README.md#print) |
 | Pictures: other sides, cuts, zoom, marks | [pictures.md](pictures.md) |
 | What is in the exported folder | [printing.md](printing.md) |

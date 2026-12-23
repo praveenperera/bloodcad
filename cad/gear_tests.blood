@@ -302,7 +302,7 @@ test "a planetary train comes as parts that keep their backlash" {
         let train = PlanetarySpec { module_size: 1.0, sun_teeth: 18, planet_teeth, lean }
         let made = planetary_gear(PlanetaryGearOptions { train, thickness: 5.0, backlash: 0.2, planet_bore: .Some(5.0) })?
         let tree = made.assembly("gearbox")?
-        assert tree.names() == ["gearbox", "sun", "planet-1", "planet-2", "planet-3", "ring"] && made.warnings.is_empty()
+        assert tree.names() == ["gearbox", "gearbox-sun", "gearbox-planet-1", "gearbox-planet-2", "gearbox-planet-3", "gearbox-ring"] && made.warnings.is_empty()
         tree.check_clearance(0.17, [])?
         let fits = tree.part_fits(0.5)?
         // three planets each meet the sun and the ring

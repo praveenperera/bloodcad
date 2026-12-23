@@ -107,14 +107,14 @@ fn gear_train_found(train: cad.PlanetaryGear, trim: TrainTrim) -> Found fails { 
     let last = "planet-${train.layout.spec().planets}"
     for p in need(try need(try train.assembly("train"))?.placed_parts())? {
         let high = p.solid.bounds().high.z
-        if p.name == "sun" { found = found.part(p.name, need(try cad.union(p.solid, collar(trim.sun.0, trim.sun.1, high, cad.ORIGIN)?))?)? }
-        if p.name == "ring" {
+        if p.name == "train-sun" { found = found.part("sun", need(try cad.union(p.solid, collar(trim.sun.0, trim.sun.1, high, cad.ORIGIN)?))?)? }
+        if p.name == "train-ring" {
             let whole = need(try cad.union(p.solid, collar(trim.ring.0, trim.ring.1, high, cad.ORIGIN)?))?
-            found = found.part(p.name, need(try cad.cut(whole, need(try cad.cylinder(trim.hole, 3.0 * high, .{ centered: true }))?))?)?
+            found = found.part("ring", need(try cad.cut(whole, need(try cad.cylinder(trim.hole, 3.0 * high, .{ centered: true }))?))?)?
         }
-        if p.name == last {
+        if p.name == "train-$last" {
             let places = train.layout.planet_placements()
-            found = found.part(p.name, need(try cad.union(p.solid, collar(trim.planet.0, trim.planet.1, high, places[places.len() - 1].center)?))?)?
+            found = found.part(last, need(try cad.union(p.solid, collar(trim.planet.0, trim.planet.1, high, places[places.len() - 1].center)?))?)?
         }
     }
     found

@@ -18,7 +18,7 @@ namespace cad
     BadClearance
     /// A tip cut below 0 modules
     BadTipCut
-    /// A thinning that is not finite, or a backlash below 0
+    /// A thinning that is not finite, a backlash below 0, or a gap below 0.2 mm in a set that prints in place
     BadBacklash
     /// A thickness that is not above 0
     BadThickness
@@ -34,6 +34,12 @@ namespace cad
     ClosedRoot
     /// The undercuts on both sides of a tooth meet, so it would fall off
     CutOffTooth
+    /// A worm that is not above 0 mm long or wide, or too thin for its threads
+    BadWorm
+    /// Axes that do not lean to each other by 10 to 170 degrees, or a wheel that would be nearly flat
+    BadShaftAngle
+    /// Bevel teeth that are not above 0 mm long, or longer than half the way to the tip of the cone
+    BadFace
     /// Nothing is left of the involute, because the outer circle lies inside the base circle or the undercut
     NoFlank
     /// The bore would cut into the teeth
@@ -46,6 +52,8 @@ namespace cad
     Mismatch
     /// Two rings, or a ring with too few teeth for the gear inside
     NoMesh
+    /// A planetary set that prints in place without `Teeth.Herringbone`, whose gears would fall out
+    FallsOut
     /// Twice the teeth of sun and planet do not divide evenly among the planets
     UnevenPlanets
     /// The tips of neighboring planets touch

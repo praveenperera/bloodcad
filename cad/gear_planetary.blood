@@ -209,14 +209,17 @@ pub fn planetary_gear(options: PlanetaryGearOptions) -> PlanetaryGear fails { Ge
     PlanetaryGear { sun, planet, ring, ring_placement, layout, sun_contact, ring_contact, stress, warnings }
 }
 
-/// The train as named parts in their places: `sun`, `planet-1` and so on, and `ring`
+/// The train as named parts in their places
+///
+/// The names of the parts start with that of the train, such as `slow-sun`, `slow-planet-1` and `slow-ring`, so that
+/// several trains go into one assembly
 pub fn PlanetaryGear.assembly(g: PlanetaryGear, name: str) -> AssemblyNode fails { AssemblyError } {
-    let tree = AssemblyNode.new(name)?.add_child(AssemblyNode.new("sun")?.with_shape(g.sun.solid.clone()))?
+    let tree = AssemblyNode.new(name)?.add_child(AssemblyNode.new("$name-sun")?.with_shape(g.sun.solid.clone()))?
     let places = g.layout.planet_placements()
     for i in 0..places.len() {
-        tree = tree.add_child(AssemblyNode.new("planet-${i + 1}")?.with_shape(g.planet.solid.clone()).with_placement(places[i].placement))?
+        tree = tree.add_child(AssemblyNode.new("$name-planet-${i + 1}")?.with_shape(g.planet.solid.clone()).with_placement(places[i].placement))?
     }
-    tree.add_child(AssemblyNode.new("ring")?.with_shape(g.ring.solid.clone()).with_placement(g.ring_placement))?
+    tree.add_child(AssemblyNode.new("$name-ring")?.with_shape(g.ring.solid.clone()).with_placement(g.ring_placement))?
 }
 
 /// Lewis bending with the fillet factor of Dolan and Broghamer, 0.85 of it for the hollow fillet of a ring

@@ -74,3 +74,78 @@ fn thin_bore_flaws(size: f64) -> Vec<str> fails { cad.StlError, check.StlError, 
 test "gears of 3 mm with 0.4 mm around the bore make clean files" { assert thin_bore_flaws(3.0)? == [] }
 test "gears of 30 mm with 0.4 mm around the bore make clean files" { assert thin_bore_flaws(30.0)? == [] }
 test "gears of 390 mm with 0.4 mm around the bore make clean files" { assert thin_bore_flaws(390.0)? == [] }
+
+/// What is wrong with the files of these parts, which are checked the way they print
+fn drive_part_flaws(name: str, parts: [cad.Solid]) -> str fails { cad.StlError, check.StlError } {
+    let out = ""
+    for s in parts {
+        let found = flaws(s)?
+        if found != "" { out.push("$name: $found. ") }
+        if s.bounds().low.z.abs() > 1e-4 { out.push("$name: off the bed. ") }
+    }
+    out
+}
+
+/// A tolerance that suits a gear of this module
+fn drive_tolerance(module_size: f64) -> cad.Tolerance fails { cad.ShapeError } { cad.Tolerance.new((module_size / 100.0).min(0.05), 12.0)? }
+
+test "racks from 1 to 400 mm make clean files" {
+    let bad = ""
+    for (teeth, module_size) in [(2u64, 0.2f64), (11, 1.0), (32, 4.0)] {
+        for i in 0..LEANS.len() {
+            let r = cad.gear_rack(cad.RackSpec { teeth, module_size, lean: LEANS[i], body: .Some(0.4) }, 4.0 * module_size)?
+            bad.push(drive_part_flaws("module $module_size, lean $i", [r.solid])?)
+        }
+    }
+    assert bad == ""
+}
+
+fn bevel_flaws(module_size: f64) -> str fails { cad.StlError, check.StlError, cad.ShapeError, cad.GearError } {
+    let bad = ""
+    for (teeth, mate_teeth, shaft_angle) in [(5u64, 5u64, 90.0f64), (12, 40, 90.0), (17, 24, 45.0), (20, 25, 130.0)] {
+        for base in [0.0f64, 0.8] {
+            let spec = cad.BevelSpec { teeth, mate_teeth, shaft_angle, module_size, face: 3.0 * module_size.min(teeth.to_f64() / 10.0 * module_size), base: .Some(base), tolerance: drive_tolerance(module_size)? }
+            let d = cad.bevel_gears(spec)?.drive
+            bad.push(drive_part_flaws("module $module_size, $teeth to $mate_teeth at $shaft_angle, base $base", [d.first, d.second])?)
+        }
+    }
+    bad
+}
+test "bevel gears with a module of 0.3 mm make clean files" { assert bevel_flaws(0.3)? == "" }
+test "bevel gears with a module of 2 mm make clean files" { assert bevel_flaws(2.0)? == "" }
+test "bevel gears with a module of 9 mm make clean files" { assert bevel_flaws(9.0)? == "" }
+
+fn worm_flaws(module_size: f64, worm_diameter: f64) -> str fails { cad.StlError, check.StlError, cad.ShapeError, cad.GearError } {
+    let bad = ""
+    for (starts, hand) in [(1u64, cad.GearHand.Right), (2, .Left), (4, .Right)] {
+        // 0.4 mm are left between the hole and the threads
+        let bore = worm_diameter - 2.5 * module_size - 0.8
+        let w = cad.worm_drive(cad.WormSpec {
+            wheel_teeth: 24, starts, hand, module_size, worm_diameter, worm_length: 1.5 * worm_diameter, wheel_thickness: 4.0 * module_size,
+            worm_bore: .Some(bore), tolerance: drive_tolerance(module_size)?,
+        })?
+        bad.push(drive_part_flaws("$starts starts, module $module_size", [w.drive.first, w.drive.second])?)
+        let slim = cad.worm_drive(cad.WormSpec {
+            wheel_teeth: 24, starts, hand, module_size, worm_diameter, worm_length: 1.5 * worm_diameter, wheel_thickness: 4.0 * module_size,
+            worm_bore: .Some(0.8 * bore), tolerance: drive_tolerance(module_size)?,
+        })?
+        let halves = slim.worm_halves()?
+        bad.push(drive_part_flaws("halves with $starts starts, module $module_size", [halves[0].clone(), halves[1].clone()])?)
+    }
+    bad
+}
+test "worms of 4 mm make clean files" { assert worm_flaws(0.4, 4.0)? == "" }
+test "worms of 20 mm make clean files" { assert worm_flaws(1.5, 20.0)? == "" }
+test "worms of 200 mm make clean files" { assert worm_flaws(12.0, 200.0)? == "" }
+
+fn set_flaws(module_size: f64, thickness: f64, gap: f64) -> str fails { cad.StlError, check.StlError, cad.ShapeError, cad.GearError } {
+    let bad = ""
+    for (sun_teeth, planet_teeth, planets, degrees) in [(9u64, 9u64, 3u64, 20.0f64), (12, 18, 4, 45.0)] {
+        let train = cad.PlanetarySpec { module_size, sun_teeth, planet_teeth, planets, lean: .Herringbone { degrees, hand: .Right } }
+        let s = cad.print_in_place_planetary(cad.PlanetarySetSpec { train, thickness, gap, tolerance: drive_tolerance(module_size)? })?.train
+        bad.push(drive_part_flaws("set of module $module_size, $sun_teeth and $planet_teeth", [s.sun.solid, s.planet.solid, s.ring.solid])?)
+    }
+    bad
+}
+test "planetary sets of 40 mm that print in place make clean files" { assert set_flaws(1.0, 5.0, 0.2)? == "" }
+test "planetary sets of 250 mm that print in place make clean files" { assert set_flaws(5.0, 20.0, 0.4)? == "" }

@@ -1,0 +1,104 @@
+namespace cad
+
+/// The teeth of a rack, a gear that is straight
+///
+/// It runs with every gear of the same module, pressure angle and lean, whatever its number of teeth and shift
+@derive(Copy) pub struct RackSpec {
+    pub teeth: u64
+    /// The same as that of the gear, as are the next three
+    pub module_size: f64
+    /// In degrees
+    pub pressure_angle: f64 = 20.0
+    pub lean: Teeth = .Straight
+    /// The extra depth of the root in modules
+    pub clearance: f64 = 0.25
+    /// The millimeters taken off each flank along the rack
+    pub flank_thinning: f64 = 0.0
+    /// The material behind the root in mm, or two modules
+    pub body: Option<f64> = .None
+}
+
+/// A rack along the y axis from y = 0 that stands on z = 0, with teeth that point to -x
+///
+/// It ends in the middle of a space between two teeth, so racks set end to end go on without a gap. The tips of
+/// its teeth are at x = -module, and the line at x = 0 rolls on the pitch circle of a gear without shift
+pub struct Rack { pub solid: Solid, priv spec: RackSpec, priv helix: f64, priv thickness: f64 }
+
+/// The size that the rack was made from
+pub fn Rack.spec(r: Rack) -> RackSpec { r.spec }
+/// The distance from one tooth to the next in mm
+pub fn RackSpec.tooth_pitch(r: RackSpec) -> f64 fails { GearError } {
+    std.f64.PI * gear_positive(r.module_size, .BadModule)? / std.f64.cos(r.lean.helix()?)
+}
+
+/// A rack for gears of this thickness. Up to a lean of 45 degrees, it prints without support
+pub fn gear_rack(spec: RackSpec, thickness: f64) -> Rack fails { GearError, ShapeError } {
+    if spec.teeth < 2 { fail GearError.TooFewTeeth }
+    let pitch = spec.tooth_pitch()?
+    if !(pitch * spec.teeth.to_f64() <= REACH) { fail ShapeError.OutOfReach }
+    if spec.teeth > MOST_POINTS / 4 { fail ShapeError.TooFine }
+    if !(spec.pressure_angle > 0.0 && spec.pressure_angle < 90.0) { fail GearError.BadPressureAngle }
+    if !(spec.clearance >= 0.0 && std.f64.is_finite(spec.clearance)) { fail GearError.BadClearance }
+    if !std.f64.is_finite(spec.flank_thinning) { fail GearError.BadBacklash }
+    let _ = gear_positive(thickness, .BadThickness)?
+    let m = spec.module_size
+    let body = gear_positive(spec.body ?? 2.0 * m, .BadWall)?
+    let helix = spec.lean.helix()?
+    // leaning teeth are wider in a level cut
+    let slope = std.f64.tan(gear_radians(spec.pressure_angle)) / std.f64.cos(helix)
+    let root = m * (1.0 + spec.clearance)
+    let half = pitch / 4.0 - spec.flank_thinning
+    if !(half - m * slope > SPECK) { fail GearError.PointedTooth }
+    if !(half + root * slope < pitch / 2.0 - SPECK) { fail GearError.ClosedRoot }
+    let length = pitch * spec.teeth.to_f64()
+
+    let turns_back = spec.lean is .Herringbone { .. }
+    let drift = (if turns_back { thickness / 2.0 } else { thickness }) * std.f64.tan(helix)
+    // leaning teeth move along the rack with the height, so it is made longer and cut to its length
+    let before = if drift > 0.0 { std.f64.ceil(drift / pitch) + 1.0 } else { 0.0 }
+    let after = if drift < 0.0 { std.f64.ceil(-drift / pitch) + 1.0 } else { 0.0 }
+    if !((before + after) * 4.0 <= MOST_POINTS.to_f64()) { fail ShapeError.TooFine }
+    let (from, to) = (-before * pitch, length + after * pitch)
+    let corners: Vec<V2> = [v2(root + body, from), v2(root + body, to), v2(root, to)]
+    let count = spec.teeth + (before + after).to_u64()
+    for i in 0..count {
+        let middle = to - (i.to_f64() + 0.5) * pitch
+        corners.push(v2(root, middle + half + root * slope))
+        corners.push(v2(-m, middle + half - m * slope))
+        corners.push(v2(-m, middle - half + m * slope))
+        corners.push(v2(root, middle - half - root * slope))
+    }
+    corners.push(v2(root, from))
+    let profile = Profile.new(Loop.polygon(corners)?)?
+    if helix == 0.0 { return Rack { solid: extrude(profile, thickness)?, spec, helix, thickness } }
+
+    let sections: Vec<Section> = if turns_back { [profile.drifted(0.0, 0.0), profile.drifted(drift, thickness / 2.0), profile.drifted(0.0, thickness)] } else { [profile.drifted(0.0, 0.0), profile.drifted(drift, thickness)] }
+    let keep = box(2.0 * m + root + body, length, thickness + 2.0, .Corner(v3(-1.5 * m, 0.0, -1.0)))?
+    Rack { solid: intersect(loft(sections)?, keep)?, spec, helix, thickness }
+}
+
+fn Profile.drifted(p: Profile, along: f64, z: f64) -> Section { Section { profile: p.clone(), place: Affine.shift(v3(0.0, along, z)) } }
+
+/// Puts a rack beside a gear, with a space near the middle of the rack around the tooth on the x axis
+///
+/// The play between the teeth is what both sizes take off with `flank_thinning`. The rack slides along y
+pub fn mesh_rack(gear: Gear, rack: Rack) -> GearDrive fails { GearError } {
+    let (g, a, b) = (gear.geometry, gear.geometry.spec(), rack.spec)
+    if g.kind == .Internal { fail .NoMesh }
+    let turns_back = a.lean is .Herringbone { .. }
+    if a.module_size != b.module_size || a.pressure_angle != b.pressure_angle || g.helix != rack.helix || turns_back != (b.lean is .Herringbone { .. }) { fail .Mismatch }
+    // the teeth of both turn back at half their height
+    if turns_back && (gear.solid.bounds().high.z - rack.thickness).abs() > SPECK { fail .Mismatch }
+    let pitch = b.tooth_pitch()?
+    let (sine, tangent) = (std.f64.sin(g.angle), std.f64.tan(g.angle))
+    let approach = ((1.0 - a.shift) * a.module_size / sine).min(g.base * (tangent - std.f64.tan(g.flank_start)))
+    let recess = g.base * (std.f64.tan(g.flank_end) - tangent)
+    let middle = (b.teeth / 2).to_f64() * pitch
+    GearDrive {
+        first: gear.solid.clone(), second: rack.solid.clone(),
+        place: Placement { map: Affine.shift(v3(g.pitch + a.shift * a.module_size, -middle, 0.0)) },
+        follow: .Slide { along: Y_AXIS, ratio: gear_radians(g.pitch) },
+        tooth: 360.0 / a.teeth.to_f64(),
+        contact: (approach + recess).max(0.0) / g.base_pitch() + g.overlap(rack.thickness),
+    }
+}
