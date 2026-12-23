@@ -17,16 +17,21 @@ build/mybox export --out out/mybox
 ```
 
 ```
+printer: no profile, so its bed, fits and allowances are defaults. Nobody has measured them on your printer
 mybox
   part base: 60 x 40 x 25 mm, 13632.0 mm3, plate 1
   part lid: 60 x 40 x 6 mm, 12717.4 mm3, plate 1
-  ok   clearance base, lid: 0.2 mm (must be 0.18 to 0.22)
+  ok   clearance base, lid: 0.2 mm (must be 0.18 to 0.22), sliding
   17 of 17 checks passed
 wrote out/mybox/mybox.3mf
 ...
 ```
 
 Open `out/mybox/mybox.3mf` in OrcaSlicer. [printing.md](printing.md) describes every file.
+
+Look at the pictures first. `pictures/assembled.png` shows the finished object, `pictures/plate-1.png` a plate on its bed,
+and `pictures/parts/base.png` one part the way it prints, with a cut through it. Overhangs that the check counts are
+orange. [pictures.md](pictures.md) says how to read them.
 
 The first build takes about ten seconds, and later ones a few. To change a size, no rebuild is needed:
 
@@ -49,6 +54,7 @@ the place of the old one.
 | --- | --- |
 | `--file VALUES.json` | Takes values from a file. The command line wins over it |
 | `--variant NAME` | Only this variant of the file |
+| `--printer PROFILE.json` | Takes fits, allowances and the bed of your printer, as [printers.md](printers.md) describes |
 | `--json` | Prints a report for programs in place of text |
 
 The exit status is 0 when all is well, 1 when a check failed or a file could not be written, and 2 when a
@@ -62,7 +68,7 @@ This is all of `models/starter/main.blood`, without its test:
 namespace starter
 
 /// A box with a lid that drops in
-@derive(Copy) struct Sizes { width: f64, depth: f64, height: f64, wall: f64, gap: f64 }
+@derive(Copy) struct Sizes { width: f64, depth: f64, height: f64, wall: f64, fit: kit.Fit }
 
 /// How deep the lid reaches into the box
 const LIP: f64 = 4.0
@@ -78,23 +84,25 @@ impl kit.Model for Sizes {
             depth: d.length("depth", .{ default: 40.0, min: 20.0, max: 125.0, about: "outside, from front to back" }),
             height: d.length("height", .{ default: 25.0, min: 10.0, max: 200.0, about: "outside, without the lid" }),
             wall: d.length("wall", .{ default: 2.0, min: 0.8, max: 5.0, about: "thickness of the walls, the floor and the lid" }),
-            gap: d.length("gap", .{ default: 0.2, min: 0.05, max: 1.0, about: "space between lid and box on every side" }),
+            fit: d.fit("fit", .{ default: .Sliding, about: "how tight the lid sits in the box" }),
         }
     }
 
-    fn build(s: Sizes) -> kit.Design fails { kit.Error, cad.ShapeError } {
+    fn build(s: Sizes, printer: kit.Printer) -> kit.Design fails { kit.Error, cad.ShapeError } {
         let (w, d, h, t) = (s.width, s.depth, s.height, s.wall)
+        // on every side, as the printer in use needs it
+        let gap = printer.gap(s.fit)
         let base = cad.cut(block(w, d, h, 0.0)?, block(w - 2.0 * t, d - 2.0 * t, h, t)?)?
         // the lip reaches a little into the plate, so that both become one body
-        let lip = block(w - 2.0 * (t + s.gap), d - 2.0 * (t + s.gap), LIP + t / 2.0, h - LIP)?
+        let lip = block(w - 2.0 * (t + gap), d - 2.0 * (t + gap), LIP + t / 2.0, h - LIP)?
         let lid = cad.union(block(w, d, t, h)?, lip)?
 
-        let design = kit.Design.new()
+        let design = kit.Design.new(printer)
         let base = design.part("base", base)?
         // modeled where it goes, and printed upside down
         let lid = design.part("lid", lid, .{ print: cad.Affine.turn_x(180.0) })?
         // the lid rests on the box, so the gap beside the lip shows after lifting it a little
-        design.clearance(base, lid, s.gap, .{ pull: cad.v3(0.0, 0.0, LIP / 2.0) })?
+        design.clearance(base, lid, s.fit, .{ pull: cad.v3(0.0, 0.0, LIP / 2.0) })?
         design
     }
 }
@@ -177,6 +185,7 @@ let solved = sketch.solve() catch { e => fail kit.no_shape("sketch", "$e") }
 | `d.angle(name, .{ default, min, max, about })` | `f64` in degrees | `45`, `45deg` |
 | `d.count(name, .{ default, min, max, about })` | `u64` | `4` |
 | `d.switch(name, .{ default, about })` | `bool` | `on`, `off`, `true`, `false` |
+| `d.fit(name, .{ default, about })` | `kit.Fit` | `press`, `snug`, `sliding`, `loose` |
 
 `build` only sees values inside their ranges. An unknown name, a wrong unit or a value outside the range is
 refused, and one run lists all of them:
@@ -207,25 +216,66 @@ twice, call `part` twice with the same solid, two ids, and a `place` for each. T
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `plate` | `1` | The number of the plate. Do not leave out a number |
+| `plate` | where there is room | `.Some(2)` keeps the part on plate 2. Do not leave out a number |
 | `print` | no turn | Turns the part the way it prints. It then drops onto the bed by itself |
 | `place` | no move | Moves the part to its place in the finished object, for a part that is modeled somewhere else, or used twice |
-| `spot` | in rows | `.Some(cad.v2(x, y))` puts the origin of the part there, from the middle of the bed |
+| `spot` | where there is room | `.Some(cad.v2(x, y))` puts the origin of the part there, from the middle of the bed. It is on plate 1 without a `plate` |
 | `bodies` | `1` | How many separate bodies the part has |
 | `least_contact` | `10.0` | The least area on the bed in mm² |
 | `most_overhang` | none | The largest overhang in mm². With this, more of it fails. Without, more than 1 mm² warns |
+| `relief` | `.No` | `.ByPrinter` makes the first layer narrower, by as much as the printer needs. `.By(0.2)` gives the number |
 
 `print` and `place` take a `cad.Affine` that turns and moves. Both start from the part as you modeled it, and neither
 changes the other. A mirrored part is a new solid: `solid.moved(cad.Affine.mirror(plane))`.
 
-`kit.Design.new()` takes a bed of 256 x 256 mm and 256 mm high. For another printer, use
-`kit.Design.new(kit.Bed.new(220.0, 220.0, 250.0)?)`.
+Parts spread over as few plates as the program finds, with 5 mm between them. They keep the order of the model, and
+turn by 90 degrees or trade places only when that saves a plate. So the last part of a model is the last one in the files
+too, unless an earlier plate takes it and that saves one. It is a good layout, not always the best one, and it
+sees every part as a rectangle.
+`kit.Design.new(printer)` takes the printer that `build` gets, with its bed. A bed of another size goes into the
+[printer profile](printers.md).
 
-`design.clearance(first, second, gap, options)` asks for a gap, measured as the shortest distance between the two
-parts in the finished object. Parts that rest on each other have a gap of zero there. Then give `pull`, a move
-that takes the second part off its seat but leaves it in the gap, such as 2 mm up for a lip that is 4 mm deep. In a
-slot that leans, pull along the slot: `cad.Affine.turn_x(20.0).vector(cad.v3(0.0, 0.0, 2.0))`.
-`within` is how far the gap may be off, 0.02 mm by default. Facets of curves need that much.
+## Fits
+
+`design.clearance(first, second, fit, options)` asks for a gap, measured as the shortest distance between the two parts
+in the finished object. `fit` is `.Press`, `.Snug`, `.Sliding` or `.Loose`, and the printer has the number for it. A gap
+that must not depend on the printer is `.Gap(0.5)`, in millimeters.
+
+The check does not make the gap. Ask the printer for the same number when you model the parts:
+
+| Call | Gives |
+| --- | --- |
+| `printer.gap(.Sliding)` | The gap on one side, so a peg is twice this narrower than its hole |
+| `printer.hole(8.0)` | The diameter to model for an upright round hole of 8 mm, since holes print too small |
+
+```blood
+// a pin of 8 mm that slides in an upright hole
+let bore = printer.hole(8.0 + 2.0 * printer.gap(.Sliding))
+let plate = cad.cut(block(20.0, 20.0, 10.0, 0.0)?, cad.cylinder(bore / 2.0, 12.0, .{ at: cad.v3(0.0, 0.0, -1.0) })?)?
+let plate = design.part("plate", plate)?
+let pin = design.part("pin", cad.cylinder(4.0, 10.0)?)?
+design.clearance(plate, pin, .Sliding, .{ hole: true })?
+```
+
+| Option of `clearance` | Default | Meaning |
+| --- | --- | --- |
+| `pull` | no move | Moves the second part before measuring. See below |
+| `within` | `0.02` | How far the gap may be off, in mm. Facets of curves need that much |
+| `hole` | `false` | The gap is in a hole from `printer.hole`, so half of the hole allowance comes on top |
+
+Parts that rest on each other have a gap of zero. Then give `pull`, a move that takes the second part off its seat but
+leaves it in the gap, such as 2 mm up for a lip that is 4 mm deep. In a slot that leans, pull along the slot:
+`cad.Affine.turn_x(20.0).vector(cad.v3(0.0, 0.0, 2.0))`.
+
+**Press fits** may overlap. With `.Press`, or a gap below zero such as `.Gap(-0.05)`, two parts may share material as
+deep as the gap says and no deeper, plus `within`. Every other pair of parts still must not overlap. The depth is
+measured straight across the shared material from twelve places on each of its triangles. That is exact where flat walls
+face each other and close for round ones. In a corner where two pressed walls meet, the parts overlap a little deeper
+than the number says. It says nothing about the force that you need, or whether the part cracks.
+
+`relief: .ByPrinter` in the options of a part makes its first layer narrower, since it spreads on the bed. The step goes
+around the outline and around every hole. The fits are measured after that, and a place that is too narrow for it is
+refused. Leave it out if your slicer does the same. The pictures leave the step out, since it is too small to see.
 
 ## Checks
 
@@ -239,15 +289,15 @@ at the parts as the files hold them, where every point is rounded by about 0.000
 | `bodies` | Separate bodies in a part | `bodies` | fails |
 | `bed` | How far the part sticks out of the printer's space, in mm | 0 | fails |
 | `contact` | Area on the bed in mm² | at least `least_contact` | fails |
-| `overlap` | Material that two parts share in the finished object, in mm³ | 0 | fails |
-| `clearance` | A gap that you asked for, in mm | `gap` ± `within` | fails |
+| `overlap` | Material that two parts share in the finished object, in mm³. For pressed parts, how deep they overlap, in mm | 0, or what the model says | fails |
+| `clearance` | A gap that you asked for, in mm. An overlap counts below zero | the gap ± `within` | fails |
 | `plate-gap` | Gap between the closest parts on a plate, in mm | at least 1 | **only warns**, but fails if they touch |
 | `hollows` | Sealed hollows in a part | 0 | **only warns** |
 | `overhang` | Area above the bed that faces down within 40 degrees of level, in mm² | 1 | **only warns**, but fails above `most_overhang` |
 
 `overlap` looks at every pair of parts, without being asked. Contact is fine, and so is an overlap less than 0.001 mm
 deep. Parts that touch on several sides, such as a peg that fills its hole, fail without a number, since contact
-cannot be told from a thin overlap there. Leave a gap.
+cannot be told from a thin overlap there. Leave a gap, or ask for a press fit.
 
 A failed check names the parts, the measured value and the limit, and says where on the part it is. Places on a single part
 count from the origin of the part as it lies on the bed, before it moves to its spot:
@@ -265,7 +315,7 @@ are optional. Values are numbers, `true`, `false`, or text with a unit:
 
 ```json
 {
-  "dimensions": { "gap": 0.25 },
+  "dimensions": { "fit": "loose" },
   "variants": {
     "small": { "width": 40, "depth": 30 },
     "large": { "width": 120, "depth": 80, "wall": "2.5 mm" }
@@ -290,16 +340,18 @@ file names in each.
   "version": 1,
   "model": "mybox",
   "result": "passed",
+  "printer": { "name": null, "values": [{ "name": "fits_mm.sliding", "value": 0.2, "from": "default" }] },
   "variants": [
     {
       "name": null,
       "result": "passed",
       "dimensions": [{ "name": "width", "value": 60.0, "unit": "mm", "is_default": true }],
-      "parts": [{ "id": "base", "plate": 1, "size_mm": [60.0, 40.0, 25.0], "volume_mm3": 13632.0, "triangles": 28 }],
+      "parts": [{ "id": "base", "plate": 1, "size_mm": [60.0, 40.0, 25.0], "volume_mm3": 13632.0, "triangles": 28, "first_layer_relief_mm": null }],
       "checks": [
         {
           "check": "clearance", "outcome": "passed", "parts": ["base", "lid"],
-          "measured": 0.2, "at_least": 0.18, "at_most": 0.22, "unit": "mm", "text": "wanted 0.2 mm, ..."
+          "measured": 0.2, "at_least": 0.18, "at_most": 0.22, "unit": "mm",
+          "fit": "sliding", "text": "wanted 0.2 mm for a sliding fit, ..."
         }
       ]
     }
@@ -310,7 +362,9 @@ file names in each.
 - `result` is `passed`, `failed` when a check failed, or `refused`. A refused run has no `variants`, but `problems` with
   a `kind`, a `subject` such as the dimension, and a `reason`.
 - `outcome` is `passed`, `warning` or `failed`. `measured` is null when there is no number.
-- `name` is null when the values come from no variant.
+- `name` of a variant is null when the values come from no variant.
+- `printer` lists every value of the printer, `from` a `profile` or a `default` that nobody has measured. `fit` is null
+  for a clearance in millimeters.
 
 ## Revisions
 
@@ -318,9 +372,14 @@ file names in each.
   name of its file and its place in the list, so another order would give a part the settings of another one. `export`
   refuses it for a folder with an earlier version. `part-order.json` remembers every part that the folder ever had,
   since a project that you saved long ago still has the settings of a part that is gone.
-- Add new parts last, on the last plate. The same goes for a part that a switch turns on.
-- Rows are laid out again when a plate gets another part or a part gets another size. Give every part on the plate a
-  `spot` if they must stay where they are, for example beside a part that a switch turns on.
+- Add new parts last. They go on the last plate, or on a new one behind it. The same goes for a part that a switch turns
+  on. Give it a `plate` behind all others if the files must stay in order without it, also when it could fill a gap on
+  an earlier plate.
+- An export into the same folder keeps every part where it was while it has room there, also when another layout would
+  need fewer plates. A part that has grown too much finds another place on its plate, and if there is none, the plates are
+  laid out again with the same parts on each. When a plate cannot hold its parts any more, the export is refused. Then
+  write to another folder.
+- Give a part a `spot` if it must stay in its place whatever happens to the others.
 - `export` deletes nothing. The file of a part that is gone stays in `parts/`, and `export` lists it as left over from
   an earlier run. Do not print it. The projects and `parts.json` no longer have the part.
 - Keep the origin of a part in the same place on it, since that is where a reload puts it.
@@ -329,7 +388,8 @@ file names in each.
 
 ## Test
 
-`kit.make` builds and checks a model in a test. The starter ends with one:
+`kit.make` builds and checks a model in a test, for a printer with default values. `kit.make<Sizes>(values, printer)` takes
+another one, from `kit.Printer.parse(text)?`. The starter ends with one:
 
 ```blood
 test "the box and its lid have exact volumes and fit" {
@@ -352,7 +412,7 @@ Put this repository into a folder of your workspace, name the packages in `works
 to it:
 
 ```blood
-Workspace { members: ["mybox", "bloodcad/cad", "bloodcad/check", "bloodcad/print", "bloodcad/kit"] }
+Workspace { members: ["mybox", "bloodcad/cad", "bloodcad/check", "bloodcad/print", "bloodcad/view", "bloodcad/kit"] }
 ```
 
 In `mybox/package.blood`, the paths become `../bloodcad/cad` and `../bloodcad/kit`. Run `blood pkg lock` once, since
@@ -361,7 +421,7 @@ In `mybox/package.blood`, the paths become `../bloodcad/cad` and `../bloodcad/ki
 ## Limits
 
 - The checks look at shapes. They know nothing about strength, wall thickness, or whether a gap fits after printing.
+  For that, measure your printer with [the calibration plate](printers.md).
 - Dimensions are numbers and switches. There are none for text or for a choice from a list.
-- A press fit that overlaps on purpose is refused.
-- Rows of parts are simple. Use `spot` to nest parts closer.
-- There are no pictures of the parts yet.
+- The layout puts no part inside the outline of another one. Use `spot` to nest parts closer.
+- A check that fails leaves no pictures, since nothing is written then.

@@ -1,11 +1,11 @@
 namespace kit
 
 /// How two parts sit in relation to each other
-@derive(Copy) enum Meeting {
+enum Meeting {
     /// Proven apart. Zero means that they rest on each other
     Apart { gap: f64 }
     /// They share `volume`, inside of a box
-    Shares { volume: f64, space: cad.Bounds }
+    Shares { volume: f64, space: cad.Bounds, shared: cad.Solid }
     /// They touch, and moving one by `TOUCH` in no direction frees it
     Stuck
 }
@@ -17,7 +17,7 @@ fn meeting(a: cad.Solid, b: cad.Solid) -> Meeting fails { cad.ShapeError } {
     if shared is .Some(s) && s.volume() > TOUCH * s.area() / 2.0 {
         // a move of `TOUCH` frees nothing that is longer than it along the move, and such a shape holds at most
         // `TOUCH` times half of its surface. This saves many slow comparisons of round parts
-        return .Shares { volume: s.volume(), space: s.bounds() }
+        return .Shares { volume: s.volume(), space: s.bounds(), shared: s.clone() }
     }
     // parts that come free after such a small move cannot overlap by more than that
     for z in [1.0f64, -1.0, 0.0] { for x in [0.0f64, 1.0, -1.0] { for y in [0.0f64, 1.0, -1.0] {
@@ -25,7 +25,7 @@ fn meeting(a: cad.Solid, b: cad.Solid) -> Meeting fails { cad.ShapeError } {
         if way.len() == 0.0 { continue }
         if cad.fit(a, b.moved(cad.Affine.shift(way.unit().times(TOUCH)))?) is .Apart(_) { return .Apart(0.0) }
     } } }
-    if shared is .Some(s) { .Shares { volume: s.volume(), space: s.bounds() } } else { .Stuck }
+    if shared is .Some(s) { .Shares { volume: s.volume(), space: s.bounds(), shared: s.clone() } } else { .Stuck }
 }
 
 /// The distance between two boxes along the axis where it is largest, below zero when they meet
@@ -37,7 +37,7 @@ fn box_gap(a: cad.Bounds, b: cad.Bounds) -> f64 {
 /// Two parts that share material, or may do so
 fn shared(kind: CheckKind, move names: Vec<str>, m: Meeting, place: str) -> Check {
     let (measured, text) = match m {
-        .Shares { volume, space } => {
+        .Shares { volume, space, .. } => {
             (Option<f64>.Some(settled(volume)), "of shared material $place, ${inside(space)}")
         }
         _ => (Option<f64>.None, "they touch on several sides $place, so an overlap cannot be ruled out. Leave a gap between them")
@@ -46,16 +46,14 @@ fn shared(kind: CheckKind, move names: Vec<str>, m: Meeting, place: str) -> Chec
 }
 
 /// Compares the parts on one plate, and tells about the closest two
-fn check_plate(parts: [Piece], spots: [cad.V2], mut checks: Vec<Check>) fails { cad.ShapeError } {
+fn check_plate(parts: [Laid], solids: [cad.Solid], mut checks: Vec<Check>) fails { cad.ShapeError } {
     if parts.len() < 2 { return }
-    let solids: Vec<cad.Solid> = []
-    for i in 0..parts.len() { solids.push(parts[i].lying.moved(cad.Affine.shift(cad.v3(spots[i].x, spots[i].y, 0.0)))?) }
     let boxes = [s.bounds() for s in solids]
     let least = std.f64.INFINITY
     let closest: Vec<str> = []
     for i in 0..parts.len() { for j in (i + 1)..parts.len() {
         if box_gap(boxes[i], boxes[j]) >= least { continue }
-        let names: Vec<str> = [parts[i].id.clone(), parts[j].id.clone()]
+        let names: Vec<str> = [parts[i].piece.id.clone(), parts[j].piece.id.clone()]
         match meeting(solids[i], solids[j])? {
             .Apart(gap) => {
                 if gap < least {
@@ -66,7 +64,7 @@ fn check_plate(parts: [Piece], spots: [cad.V2], mut checks: Vec<Check>) fails { 
             other => {
                 least = 0.0
                 closest = []
-                checks.push(shared(.PlateGap, names, other, "on plate ${parts[i].plate}"))
+                checks.push(shared(.PlateGap, names, other, "on plate ${parts[i].spot.plate}. Without `plate` or `spot`, a part goes where there is room"))
             }
         }
     } }
@@ -74,7 +72,7 @@ fn check_plate(parts: [Piece], spots: [cad.V2], mut checks: Vec<Check>) fails { 
     checks.push(Check {
         kind: .PlateGap, outcome: if settled(least) >= LEAST_PLATE_GAP { .Passed } else if least > TOUCH { .Warned } else { .Failed },
         parts: closest, measured: .Some(settled(least)), at_least: .Some(LEAST_PLATE_GAP), at_most: .None, unit: "mm",
-        text: "between the two closest parts on plate ${parts[0].plate}. They may stick together when they are too close",
+        text: "between the two closest parts on plate ${parts[0].spot.plate}. They may stick together when they are too close",
     })
 }
 
@@ -86,15 +84,81 @@ fn Design.check_overlaps(d: Design, mut checks: Vec<Check>) fails { cad.ShapeErr
         if box_gap(boxes[i], boxes[j]) > 0.0 { continue }
         let m = meeting(d.pieces[i].placed, d.pieces[j].placed)?
         if m is .Apart(_) { continue }
+        if d.pressed(i, j) is .Some(c) {
+            let deep = m.depth()
+            let most = c.within - c.gap
+            if tidy(deep) <= tidy(most) { continue }
+            good = false
+            checks.push(Check {
+                kind: .Overlap, outcome: .Failed, parts: [d.pieces[i].id.clone(), d.pieces[j].id.clone()], measured: .Some(tidy(deep)),
+                at_least: .None, at_most: .Some(tidy(most)), unit: "mm", text: "deep in the finished object, more than these pressed parts may overlap",
+            })
+            continue
+        }
         good = false
         checks.push(shared(.Overlap, [d.pieces[i].id.clone(), d.pieces[j].id.clone()], m, "in the finished object"))
     } }
     if good && d.pieces.len() > 1 {
         checks.push(Check {
             kind: .Overlap, outcome: .Passed, parts: [p.id.clone() for p in d.pieces], measured: .Some(0.0), at_least: .None, at_most: .Some(0.0),
-            unit: "mm3", text: "no two parts share material in the finished object",
+            unit: "mm3", text: "no two parts share material in the finished object, except for pressed ones",
         })
     }
+}
+
+/// The clearance of two parts that are meant to overlap
+fn Design.pressed(d: Design, i: u64, j: u64) -> Option<Clearance> {
+    let (a, b) = (d.pieces[i].id.clone(), d.pieces[j].id.clone())
+    for c in d.clearances {
+        if c.is_pressed() && (c.first == a && c.second == b || c.first == b && c.second == a) { return .Some(c.clone()) }
+    }
+    .None
+}
+
+/// How deep two parts reach into each other, zero for parts that only touch
+///
+/// It is the widest ball in the shared material that touches one of twelve places on each triangle. Where walls
+/// overlap, the material is a thin skin and the ball is as wide as the skin. Where one part sits inside of the
+/// other, the ball is large. In a corner where two pressed walls meet, a ball between those places would be wider
+/// than the skin of both walls, by 17 percent at a right angle. No limit for the walls could allow for that, so
+/// such places are not searched
+fn Meeting.depth(m: Meeting) -> f64 {
+    let .Shares { shared, .. } = m else { return 0.0 }
+    let points = shared.points()
+    let corners = shared.corners()
+    let size = shared.bounds().size()
+    // no ball inside is wider than the narrowest side of the box
+    let most = size.x.min(size.y).min(size.z) / 2.0
+    let radius: f64 = 0.0
+    for t in 0..(corners.len() / 3) {
+        let (a, b, c) = (points[corners[3 * t]], points[corners[3 * t + 1]], points[corners[3 * t + 2]])
+        let across = b.minus(a).cross(c.minus(a))
+        if across.len() == 0.0 { continue }
+        let inward = across.unit().times(-1.0)
+        // the corners of a triangle hold no ball, but the middle of a face can be on the edge of two triangles
+        for i in 0..5u64 { for j in 0..(5 - i) {
+            let k = 4 - i - j
+            if i == 4 || j == 4 || k == 4 { continue }
+            let p = a.times(i.to_f64() / 4.0).plus(b.times(j.to_f64() / 4.0)).plus(c.times(k.to_f64() / 4.0))
+            // balls that touch the surface in one place lie inside each other, so a wider one is worth a search
+            if !holds_ball(shared, p, inward, radius + LEAST_STEP) { continue }
+            let (low, high) = (radius + LEAST_STEP, most)
+            if holds_ball(shared, p, inward, high) { low = high }
+            while high - low > LEAST_STEP {
+                let half = (low + high) / 2.0
+                if holds_ball(shared, p, inward, half) { low = half } else { high = half }
+            }
+            radius = low
+        } }
+    }
+    2.0 * radius
+}
+
+/// How exact the radius of the widest ball is, in mm
+const LEAST_STEP: f64 = 1e-7
+
+fn holds_ball(s: cad.Solid, at: cad.V3, inward: cad.V3, radius: f64) -> bool {
+    s.distance_to(at.plus(inward.times(radius))) >= radius * (1.0 - 1e-9) - 1e-9
 }
 
 /// Measures a gap that the model asked for
@@ -104,20 +168,40 @@ fn Design.measure(d: Design, c: Clearance) -> Check fails { cad.ShapeError } {
     let names: Vec<str> = [c.first.clone(), c.second.clone()]
     let (low, high) = (tidy(c.gap - c.within), tidy(c.gap + c.within))
     let pulled = if c.pull.len() > 0.0 { ", with the second part moved by (${plain(c.pull.x)}, ${plain(c.pull.y)}, ${plain(c.pull.z)})" } else { "" }
-    let gap = match meeting(sides[0], others[0])? {
+    let wanted = c.told()
+    let m = meeting(sides[0], others[0])?
+    let gap = match m {
         .Apart(gap) => tidy(gap)
         .Shares { space, .. } => {
+            if c.is_pressed() { return c.check(names, tidy(-m.depth()), "$wanted$pulled") }
             // shared material is no gap at all, wherever its surfaces are
             return Check {
                 kind: .Clearance, outcome: .Failed, parts: names, measured: .Some(0.0), at_least: .Some(low), at_most: .Some(high), unit: "mm",
-                text: "wanted ${plain(c.gap)} mm$pulled. They overlap there, ${inside(space)}",
+                text: "$wanted$pulled. They overlap there, ${inside(space)}", fit: c.class(),
             }
         }
         .Stuck => 0.0
     }
-    let hint = if gap == 0.0 { ". They touch. If they should rest on each other, give `pull` in the clearance" } else { "" }
+    let hint = if gap == 0.0 && !c.is_pressed() { ". They touch. If they should rest on each other, give `pull` in the clearance" } else { "" }
+    c.check(names, gap, "$wanted$pulled$hint")
+}
+
+fn Clearance.check(c: Clearance, move names: Vec<str>, gap: f64, move text: str) -> Check {
+    let (low, high) = (tidy(c.gap - c.within), tidy(c.gap + c.within))
     Check {
-        kind: .Clearance, outcome: if gap >= low && gap <= high { .Passed } else { .Failed }, parts: names,
-        measured: .Some(gap), at_least: .Some(low), at_most: .Some(high), unit: "mm", text: "wanted ${plain(c.gap)} mm$pulled$hint",
+        kind: .Clearance, outcome: if gap >= low && gap <= high { .Passed } else { .Failed }, parts: names, fit: c.class(),
+        measured: .Some(gap), at_least: .Some(low), at_most: .Some(high), unit: "mm", text,
     }
+}
+
+/// The class of the fit, unless the model asked for a number
+fn Clearance.class(c: Clearance) -> Option<Fit> { if c.fit is .Gap(_) { .None } else { .Some(c.fit) } }
+
+/// The wanted gap and where it comes from
+fn Clearance.told(c: Clearance) -> str {
+    let gap = c.gap - c.allowance
+    let size = if gap < 0.0 { "an overlap of ${plain(-gap)} mm" } else { "${plain(gap)} mm" }
+    let class = if c.class() is .Some(fit) { " for a ${fit.name()} fit" } else { "" }
+    let hole = if c.allowance != 0.0 { ", and ${plain(c.allowance)} mm for a hole that prints too small" } else { "" }
+    "wanted $size$class$hole"
 }

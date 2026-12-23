@@ -3,7 +3,10 @@ namespace kit
 @derive(std.Json) struct ListFile { format: str, version: u64, model: str, about: str, dimensions: Vec<SpecEntry> }
 @derive(std.Json) struct SpecEntry { name: str, unit: str, default: std.json.Value, min: Option<f64>, max: Option<f64>, about: str }
 
-@derive(std.Json) struct ReportFile { format: str, version: u64, model: str, result: str, variants: Vec<MadeEntry> }
+@derive(std.Json) struct ReportFile { format: str, version: u64, model: str, result: str, printer: PrinterEntry, variants: Vec<MadeEntry> }
+/// Where the numbers of the fits and allowances come from
+@derive(std.Json) struct PrinterEntry { name: Option<str>, values: Vec<SettingEntry> }
+@derive(std.Json) struct SettingEntry { name: str, value: f64, from: str }
 @derive(std.Json) struct MadeEntry {
     /// Null when there is only one set of values
     name: Option<str>
@@ -13,7 +16,7 @@ namespace kit
     checks: Vec<CheckEntry>
 }
 @derive(std.Json) struct ValueEntry { name: str, value: std.json.Value, unit: str, is_default: bool }
-@derive(std.Json) struct PartEntry { id: str, plate: u64, size_mm: Vec<f64>, volume_mm3: f64, triangles: u64 }
+@derive(std.Json) struct PartEntry { id: str, plate: u64, size_mm: Vec<f64>, volume_mm3: f64, triangles: u64, first_layer_relief_mm: Option<f64> }
 @derive(std.Json) struct CheckEntry {
     check: str
     outcome: str
@@ -22,6 +25,7 @@ namespace kit
     at_least: Option<f64>
     at_most: Option<f64>
     unit: str
+    fit: Option<str>
     text: str
 }
 
@@ -35,6 +39,7 @@ fn Value.to_json(v: Value) -> std.json.Value {
         .Number(x) => std.json.Value.from_f64(x)
         .Whole(n) => std.json.Value.from_u64(n)
         .OnOff(on) => std.json.Value.Bool { value: on }
+        .Fits(fit) => std.json.Value.Str { value: fit.name() }
     }
 }
 
@@ -44,7 +49,7 @@ fn Declared.list_json<M: Model>(d: Declared) -> str {
         let (min, max) = match s.range {
             .Number { min, max, .. } => (Option.Some(min), Option.Some(max))
             .Whole { min, max, .. } => (Option.Some(min.to_f64()), Option.Some(max.to_f64()))
-            .OnOff { .. } => (Option<f64>.None, Option<f64>.None)
+            .OnOff { .. } | .Fits { .. } => (Option<f64>.None, Option<f64>.None)
         }
         entries.push(SpecEntry { name: s.name.clone(), unit: s.range.unit(), default: s.range.default().to_json(), min, max, about: s.about.clone() })
     }
@@ -67,7 +72,7 @@ fn report_json(id: str, all: [Made]) -> str {
         good = good && m.passed()
         variants.push(m.entry())
     }
-    let file = ReportFile { format: REPORT.clone(), version: 1, model: id.clone(), result: result(good), variants }
+    let file = ReportFile { format: REPORT.clone(), version: 1, model: id.clone(), result: result(good), printer: all[0].printer.entry(), variants }
     "${std.json.encode_pretty(file)}\n"
 }
 
@@ -83,14 +88,23 @@ fn Made.entry(m: Made) -> MadeEntry {
     for c in m.checks() {
         checks.push(CheckEntry {
             check: c.kind.name(), outcome: match c.outcome { .Passed => "passed", .Warned => "warning", .Failed => "failed" }, parts: c.parts.clone(),
-            measured: rounded(c.measured), at_least: rounded(c.at_least), at_most: rounded(c.at_most), unit: c.unit.clone(), text: c.text.clone(),
+            measured: rounded(c.measured), at_least: rounded(c.at_least), at_most: rounded(c.at_most), unit: c.unit.clone(),
+            fit: if c.fit is .Some(fit) { .Some(fit.name()) } else { .None }, text: c.text.clone(),
         })
     }
     let parts = [
-        PartEntry { id: p.id.clone(), plate: p.plate, size_mm: [tidy(p.size.x), tidy(p.size.y), tidy(p.size.z)], volume_mm3: tidy(p.volume), triangles: p.triangles }
+        PartEntry { id: p.id.clone(), plate: p.plate, size_mm: [tidy(p.size.x), tidy(p.size.y), tidy(p.size.z)], volume_mm3: tidy(p.volume), triangles: p.triangles, first_layer_relief_mm: p.relief }
         for p in m.parts()
     ]
     MadeEntry { name: m.variant.clone(), result: result(m.passed()), dimensions, parts, checks }
+}
+
+fn Printer.entry(p: Printer) -> PrinterEntry {
+    let values = [
+        SettingEntry { name: v.0.clone(), value: tidy(v.1), from: if p.given.contains(v.0) { "profile" } else { "default" } }
+        for v in p.values()
+    ]
+    PrinterEntry { name: p.name.clone(), values }
 }
 
 fn refusal_json(id: str, all: [Error]) -> str {
@@ -106,13 +120,13 @@ fn Check.line(c: Check) -> str {
     let limit = if c.at_least is .Some(low) {
         if c.at_most is .Some(high) { if low == high { " (must be ${plain(low)})" } else { " (must be ${plain(low)} to ${plain(high)})" } } else { " (must be at least ${plain(low)})" }
     } else if c.at_most is .Some(high) { " (must be at most ${plain(high)})" } else { "" }
-    "  $mark ${c.kind.name()} ${std.text.join(c.parts, ", ")}:$measured$limit${if c.outcome == .Passed { "" } else { " ${c.text}" }}\n"
+    "  $mark ${c.kind.name()} ${std.text.join(c.parts, ", ")}:$measured$limit${if c.fit is .Some(fit) { ", ${fit.name()}" } else { "" }}${if c.outcome == .Passed { "" } else { " ${c.text}" }}\n"
 }
 
 /// The parts, the gaps, and what is wrong. `--json` has every check
 fn Made.text(m: Made, id: str) -> str {
     let out = if m.variant is .Some(name) { "$id, variant $name\n" } else { "$id\n" }
-    for p in m.parts() { out.push("  part ${p.id}: ${plain(p.size.x)} x ${plain(p.size.y)} x ${plain(p.size.z)} mm, ${std.text.fmt_f64_fixed(p.volume, 1)} mm3, plate ${p.plate}\n") }
+    for p in m.parts() { out.push("  part ${p.id}: ${plain(p.size.x)} x ${plain(p.size.y)} x ${plain(p.size.z)} mm, ${std.text.fmt_f64_fixed(p.volume, 1)} mm3, plate ${p.plate}${if p.relief is .Some(by) { ", first layer ${plain(by)} mm narrower on each side" } else { "" }}\n") }
     let passed: u64 = 0
     for c in m.checks() {
         if c.outcome == .Passed { passed += 1 }

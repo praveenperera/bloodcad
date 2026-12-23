@@ -32,9 +32,14 @@ profiles.
 not hide in the other. `stress/` tries the Booleans and drawings on random hard
 cases and the gears at many sizes.
 
-`kit/` joins `cad`, `check` and `print` behind one command, as [models.md](models.md) says. It has no geometry of its
-own. `cad` knows nothing about it. Everything that `export` writes comes from `files` in `kit/run.blood`, which is
-also the place for more kinds of files, such as pictures.
+`kit/` joins `cad`, `check`, `print` and `view` behind one command, as [models.md](models.md) says. Its only geometry
+is the relief of the first layer. `cad` knows nothing about it. Everything that `export` writes comes from `files` in `kit/run.blood`, which is
+also the place for more kinds of files. `kit/pictures.blood` draws the pictures with `view`.
+
+Numbers that depend on a printer have one owner, `kit/printer.blood`: the bed, the gap of each fit and the allowances.
+`Model.build` gets it, and it remembers which values came from a profile, so a report cannot pass a default off as
+measured. A `Clearance` with a gap of zero or less, or of the class `Press`, is a pressed pair. Only such a pair may
+share material, and `kit/contact.blood` measures how deep.
 
 All files of the package share one namespace. Start the names of free helper
 functions and constants with the area's word, or make them methods of a type

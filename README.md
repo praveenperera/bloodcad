@@ -67,6 +67,9 @@ build/mybox export width=80 --out out/mybox
 No file is written unless every part is closed, lies on the bed, overlaps no other part and has the clearance
 that the model asks for. See [docs/models.md](docs/models.md).
 
+How tight parts sit depends on the printer. Models ask for a kind of fit, such as sliding, and a profile of your
+printer turns it into millimeters. [docs/printers.md](docs/printers.md) says how to measure yours with one small print.
+
 ## Look
 
 The command `view` draws six views of a part in one PNG file, with rulers, a cut
@@ -125,6 +128,7 @@ To read 3MF or SVG files, add `bloodcad/files` in the same way and run
 | `print/` | Writes named parts as 3MF files |
 | `kit/` | Dimensions, parts and checks of a model behind one command |
 | `models/starter/` | A box with a lid, to copy for a new model |
+| `models/calibration/` | A plate that measures the fits and allowances of a printer |
 | `stress/` | Tries the Booleans and drawings on random hard shapes, and gears of many sizes |
 | `view/` | Draws pictures of parts |
 | `examples/bracket/` | The part above |
@@ -132,6 +136,7 @@ To read 3MF or SVG files, add `bloodcad/files` in the same way and run
 | `examples/label/` | A raised and an engraved sign that a 0.4 mm nozzle can draw |
 | `fonts/inter/` | A small font for the example and the tests, under its own license |
 | `docs/models.md` | How to make a model |
+| `docs/printers.md` | Fits, allowances and how to measure a printer |
 | `docs/printing.md` | The printable files |
 | `docs/design.md` | How the library is built, for contributors |
 | `docs/drawings.md` | Curves, drawings and what to make of them, with an example |
