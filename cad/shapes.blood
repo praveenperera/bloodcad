@@ -232,7 +232,11 @@ fn ShapeNet.claim(net: ShapeNet, points: [V3], ideas: [Surface], seed: u64, mut 
     for idea in ideas {
         let .Some(growth) = net.grow(points, idea, seed, free, mut tired) else { continue }
         if best is .Some(b) && b.growth.members.len() >= growth.members.len() { continue }
-        let .Some(proof) = net.proof(points, growth) else { continue }
+        let .Some(proof) = net.proof(points, growth) else {
+            // every start on it would come to the same end
+            for i in growth.members { tired[i] = tired[i].saturating_add(1) }
+            continue
+        }
         best = .Some(ShapeClaim { growth, proof })
     }
     if move best is .Some(b) {
