@@ -188,6 +188,7 @@ To read 3MF, SVG or PNG files, add `bloodcad/files` in the same way and run
 - Move, turn, mirror, scale and stretch
 - Faces that keep their number and exact surface through all of the above
 - Round and chamfer edges, rims and corners, hollow out, offset, thicken, draft
+- Walls and offsets of parts that the exact way refuses, on a grid, with the error in mm
 - Holes, pockets, bosses, patterns, hulls, roofs, and threads with clearance. See
   [docs/features.md](docs/features.md)
 - Faces, edges and corners, found by direction, place, size, kind and neighbors

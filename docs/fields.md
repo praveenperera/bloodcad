@@ -69,6 +69,41 @@ same. Where both solids end in the same plane, the blend ends flush with it.
 - Solids whose surfaces do not meet are refused, as `ImplicitError.Apart`. Use
   `fillet` for plain edges, as it is exact and makes fewer triangles
 
+## Walls that the exact way refuses
+
+`shell`, `hollow`, `shell_around` and `offset` put the old faces back together, and fail
+with `TooLarge` or `Tangled` where that does not work. `any_shell`, `any_hollow`,
+`any_shell_around` and `any_offset` take the same arguments. They try the exact way
+first, and then build the new faces on a grid. The result says which way it was:
+
+```blood
+// a pipe with a branch, open at the top, with a wall of 1.2 mm
+let made = cad.any_shell(pipes, pipes.faces_at([cad.v3(0.0, 0.0, 18.0)])?, 1.2)?
+let note = match made.way {
+    .Exact => "exact"
+    .Grid { cell, error, filled } => "cells of $cell mm, off by up to $error mm, narrow ends filled: $filled"
+}
+// made.solid is the part
+```
+
+- **Old faces stay exact.** For a wall inside the surface that is the whole outside,
+  and for a wall around it the inside. Only the new faces come from the grid. For
+  `any_offset` that is the whole surface
+- **`error`** is the largest distance of a new face from its right place, measured at
+  every corner and in the middle of every triangle. It is usually below half a cell, and
+  largest along edges, which come out rounded
+- **The cells** are a quarter of the thickness, or up to half of it for a large part.
+  Give another size as the last argument, half of the thickness at most
+- **`filled`** is true where the hollow has a slit or a narrow end in which no ball with a
+  radius of one cell fits. It gets left out, so the wall is thicker there and never
+  thinner. An open face that would stay closed for that reason is refused, as
+  `ImplicitError.TooThin`. Smaller cells help with both
+- **The end of a wall around a part** lies in the plane of the open face, up to a
+  twentieth of a cell short of it. Its outer edge can be off by up to a cell where it
+  does not run along the grid
+- **Volume**, against the exact way for 20 parts with walls of 1.2 and 2.5 mm: within
+  0.7 %, and 1 % where narrow ends got filled
+
 ## How exact it is
 
 Smaller cells bring the volume closer to the formula. Half the cell leaves about
@@ -166,6 +201,9 @@ running, in a release build:
 | Hollow it | 1,141,000 | 0.5 to 1.6 s |
 | Grow it by 2 mm | 623,000 | 0.5 to 1.4 s |
 | Repair it with a triangle missing | 588,000 | 4 to 5 s |
+
+Two crossing cylinders of 20 x 50 x 35 mm take 2 to 5 s of processor time for a wall of
+1.2 mm with cells of 0.3 mm.
 
 A blend of 3 mm around a post of radius 6 takes 0.6 s of processor time with 0.3 mm
 cells, and 4 s with 0.15 mm. All cores share most of it. Its grid spans the

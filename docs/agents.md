@@ -272,7 +272,7 @@ values go into a file for `--printer`: [printers.md](printers.md).
 | Outlines with arcs, holes, offsets, rounded corners, patterns | [drawings.md](drawings.md) |
 | Rounded and beveled edges, hollow parts, holes for screws, threads, slanted sides, ducts that change shape, sweeps, lofts, patterns | [features.md](features.md) |
 | Smooth surfaces through points: grips, dishes, lampshades, scans | [freeform.md](freeform.md) |
-| Lattices, infill inside a wall, smooth joins between solids, offsets of difficult solids | [fields.md](fields.md) |
+| Lattices, infill inside a wall, smooth joins between solids, walls and offsets that `shell` and `offset` refuse | [fields.md](fields.md) |
 | Sizes, wall thickness, gaps and distances in numbers, picking faces and edges, repair, a scan with too many triangles, colors | [inspect.md](inspect.md) |
 | Letters and signs | [text.md](text.md), `models/nameplate/` |
 | Hinges, snap fits, slides, latches, ball joints, lids with threads, and pockets for nuts, inserts and bearings | [joints.md](joints.md) |
@@ -304,11 +304,13 @@ A refused step or a failed check writes no file. Do not work around it by droppi
 | `DrawingError.Unclear` | Edges of a drawing lie almost on each other. Move or resize one by 0.01 mm or more |
 | `FeatureError.Backwards` | The axis of a hole leaves the part at `at`. Reverse it. From the top, a hole runs along `cad.Z_AXIS.reversed()` |
 | `FeatureError.Buried` | The point `at` of a hole lies inside the part, or the axis runs along the surface there. Put `at` on the surface where the drill enters |
-| `FeatureError.TooLarge` | The rounding, chamfer or wall does not fit on the faces around it, or the part is thin there. Make it smaller |
+| `FeatureError.TooLarge` | The rounding, chamfer or wall does not fit on the faces around it, or the part is thin there. Make it smaller. If the size of a wall or an offset is right, call `any_shell`, `any_hollow`, `any_shell_around` or `any_offset` instead, with the same arguments. `Walled.way` in the answer says how exact it is: [fields.md](fields.md#walls-that-the-exact-way-refuses) |
 | `FeatureError.BadEdge` | These edges cannot be worked on together. Do the inner edges first, use one radius per corner, and see [features.md](features.md#edges) |
 | `FreeformError.X` | A smooth surface folds, crosses itself or bends too tightly for its wall. The message names the place, and see [freeform.md](freeform.md#what-is-refused) |
 | `DetailError.X` | A text, grip or texture does not fit on its face. See [surface-detail.md](surface-detail.md#what-is-refused) |
 | `ImplicitError.Apart` | `blend` needs two solids that overlap or touch. Let them reach into each other |
+| `ImplicitError.TooThin` | From `any_shell`, an open face is too narrow for the cells of the grid. Pass smaller ones as the last argument, or a thinner wall |
+| `ImplicitError.Feature(X)` | The exact way failed with `FeatureError.X`, and a grid does not help. See the row of X |
 | `ImplicitError.TooManySamples` | The grid gets too large. Pass larger cells, or work on a smaller piece |
 | `JointError.TooSmall`, `JointError.TooLarge` | The message names the size of the joint, and the least or most that works |
 | `JointError.TooMuchStrain` | The snap fit would break. Make its beam longer or thinner, or let it grip less |
@@ -397,6 +399,8 @@ the message `matched no files`. So finish a part, or take it out of
 - `fillet` and `chamfer` refuse corners between curved faces, and corners where edges of
   different sizes meet. [features.md](features.md) lists the limits of each feature.
   `blend` rounds the seam between any two solids, see [fields.md](fields.md#smooth-joins).
+- `shell` and `offset` refuse some parts, such as pipes with branches. `any_shell` and
+  `any_offset` build those on a grid and say how far off they are.
 - The checks look at shapes. They know nothing about strength or whether a fit works after
   printing. `check` prints the thinnest wall, as `cad.Solid.thinnest` finds it, but does not judge it.
 - Nothing made with BloodCAD has been printed yet.
