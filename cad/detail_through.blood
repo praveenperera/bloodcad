@@ -1,0 +1,139 @@
+namespace cad
+
+/// The depth of the first look below the surface, in mm. Each further one goes twice as deep
+const FIRST_LOOK: f64 = 2.0
+/// The share of the way to the axis or the center that a hole may go
+const MOST_OF_RADIUS: f64 = 0.98
+/// The farthest that a tool goes on behind the wall, in mm
+const BEHIND_WALL: f64 = 1.0
+
+/// Cuts a drawing through the wall below a surface, such as a slot into a tube
+///
+/// The hole has the size of the drawing on the surface and goes in square to it. So it gets narrower on the
+/// way into a tube, and wider from a hole outwards. Each area of the drawing ends in the first space behind
+/// its wall, and leaves what comes after. The walls of the hole get the numbers of `Solid.engraved`.
+/// An area with a hole in it leaves a loose piece
+///
+/// Fails with `TooDeep` when there is material as far as the axis, where a hole would meet itself. Use `cut`
+/// with an `extrude` for a hole across a whole part
+pub fn Solid.pierced(s: Solid, drawing: [Profile], on: Skin, tolerance: Tolerance = Tolerance.standard()) -> Solid
+fails { DetailError, ShapeError } {
+    let crest = on.sag + tolerance.chord + DETAIL_REACH
+    // a shallow cut tells whether the whole drawing lies on the face
+    let foot = on.tool(drawing, -crest, crest, tolerance)?
+    let _ = foot.engrave(s)?
+    on.check_way(s, foot)?
+    let parts: Vec<Solid> = []
+    for p in drawing { parts.push(on.wrap(p, -s.wall_below(p, on, crest, tolerance)?, crest, tolerance)?) }
+    let tool = DetailTool.of(parts)?
+    let left = tool.engrave(s, false)?
+    if left.area_of_faces(faces_behind(tool.lows, s)) > DETAIL_SPOT { fail .Blocked(tool.spot(tool.lows, s, true)) }
+    left
+}
+
+/// The depth at which one area of a drawing has left the wall and met nothing else
+fn Solid.wall_below(s: Solid, area: Profile, on: Skin, crest: f64, tolerance: Tolerance) -> f64 fails { DetailError, ShapeError } {
+    let middle = on.place(area.loops[0].bounds().center())
+    let most = on.deepest(s, area, tolerance)?
+    let look = FIRST_LOOK.min(most)
+    loop {
+        let shared = DetailTool.of([on.wrap(area, -look, crest, tolerance)?])?.shared(s)?
+        // the end of the wall, and the nearest material behind it
+        let (end, next, place) = (0.0f64, look, middle)
+        for body in shared.bodies() {
+            let (low, high) = (std.f64.INFINITY, std.f64.NEG_INFINITY)
+            let top = middle
+            for t in 0..body.triangle_count() {
+                let (least, most) = on.base.heights(body.triangle(t), low)
+                low = low.min(least)
+                if most > high { top = triangle_middle(body.triangle(t)) }
+                high = high.max(most)
+            }
+            if high >= -(on.sag + SPECK) {
+                end = end.max(-low)
+            } else if -high < next {
+                next = -high
+                place = top
+            }
+        }
+        if next - end >= 2.0 * crest && end < look - crest { return end + ((next - end) / 2.0).min(BEHIND_WALL) }
+        if next < look { fail .Blocked(place) }
+        if look >= most { fail .TooDeep(middle) }
+        look = (2.0 * look).min(most)
+    }
+}
+
+/// How deep a drawing can go at most: past the whole part, or nearly to the axis
+fn Skin.deepest(k: Skin, s: Solid, area: Profile, tolerance: Tolerance) -> f64 fails { DetailError, ShapeError } {
+    let past: f64 = 0.0
+    for p in s.points { past = past.max(-k.base.height_of(p)) }
+    past += 2.0 * BEHIND_WALL
+    match k.base {
+        .Ball(ball) => if ball.side > 0.0 { MOST_OF_RADIUS * ball.radius } else { past }
+        .Unrolls(.Cylinder { radius, side, .. }) => if side > 0.0 { MOST_OF_RADIUS * radius } else { past }
+        .Unrolls(.Cone { sin, cos, side, .. }) => {
+            if side < 0.0 { return past }
+            let .Unrolls(shape) = k.base else { return past }
+            let least = std.f64.INFINITY
+            for l in area.region(tolerance)?.loops {
+                for i in 0..l.len() { least = least.min(nearest_to_origin(shape.unrolled(l[i]), shape.unrolled(l[(i + 1) % l.len()])).len()) }
+            }
+            MOST_OF_RADIUS * least * sin / cos
+        }
+        .Unrolls(.Flat { .. }) => past
+    }
+}
+
+/// The least and the greatest height of a triangle over the surface
+///
+/// The distance from the surface away from its axis is a convex function, so the farthest place is a corner,
+/// but the nearest one can lie anywhere. Without a chance to get below `known`, only the corners count
+fn SkinBase.heights(k: SkinBase, t: [V3; 3], known: f64) -> (f64, f64) {
+    let (low, high) = (std.f64.INFINITY, std.f64.NEG_INFINITY)
+    for p in t {
+        let h = k.height_of(p)
+        low = low.min(h)
+        high = high.max(h)
+    }
+    match k {
+        .Unrolls(.Flat { .. }) => (low, high)
+        .Ball(ball) => {
+            let near_center = point_gap2(ball.center, t[0], t[1], t[2]).sqrt() - ball.radius
+            if ball.side > 0.0 { (near_center, high) } else { (low, -near_center) }
+        }
+        .Unrolls(.Cylinder { at, up, radius, side, .. }) => {
+            let flat = [p.minus(up.times(p.minus(at).dot(up))) for p in t]
+            let near_axis = point_gap2(at, flat[0], flat[1], flat[2]).sqrt() - radius
+            if side > 0.0 { (near_axis, high) } else { (low, -near_axis) }
+        }
+        .Unrolls(.Cone { side, .. }) => {
+            // no place of the triangle is farther from a corner than its longest side
+            let long = t[1].minus(t[0]).len().max(t[2].minus(t[1]).len()).max(t[0].minus(t[2]).len())
+            if side > 0.0 && low - long >= known { return (low, high) }
+            let least = side * lowest_place(k, t, side)
+            if side > 0.0 { (least, high) } else { (low, least) }
+        }
+    }
+}
+
+/// The least distance of a triangle from the surface away from its axis, by thirds in both directions
+fn lowest_place(k: SkinBase, t: [V3; 3], side: f64) -> f64 {
+    least_between { along => lowest_in_row(k, space_blend(t[0], t[1], along), space_blend(t[0], t[2], along), side) }
+}
+
+fn lowest_in_row(k: SkinBase, a: V3, b: V3, side: f64) -> f64 { least_between { x => side * k.height_of(space_blend(a, b, x)) } }
+
+fn space_blend(a: V3, b: V3, share: f64) -> V3 { a.times(1.0 - share).plus(b.times(share)) }
+
+/// The least value between 0 and 1 of a function that falls and then rises
+fn least_between(f: |f64| -> f64) -> f64 {
+    let (low, high) = (0.0f64, 1.0f64)
+    let best = f(0.0).min(f(1.0))
+    for _ in 0..40 {
+        let (a, b) = (low + (high - low) / 3.0, high - (high - low) / 3.0)
+        let (at_a, at_b) = (f(a), f(b))
+        best = best.min(at_a).min(at_b)
+        if at_a < at_b { high = b } else { low = a }
+    }
+    best
+}

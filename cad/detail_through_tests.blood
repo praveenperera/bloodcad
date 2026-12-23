@@ -1,0 +1,83 @@
+namespace cad
+
+/// A tube of 4 mm around 15 mm, and a place on its outside or inside
+fn slotted_tube() -> Solid fails { ShapeError } {
+    cut(cylinder(15.0, 30.0, .{ tolerance: DETAIL_FINE })?, cylinder(11.0, 40.0, .{ at: v3(0.0, 0.0, -5.0), tolerance: DETAIL_FINE })?)?
+}
+
+test "a slot through a tube takes one wall and has its exact volume" {
+    let tube = slotted_tube()?
+    // from outside and from inside. Through 4 mm the slot changes its width with the radius
+    for (at, radius) in [(v3(0.0, -15.0, 15.0), 15.0f64), (v3(0.0, -11.0, 15.0), 11.0)] {
+        let s = tube.pierced([detail_block(12.0, 5.0)?], tube.skin_at(at, Z_AXIS)?, DETAIL_FINE)?
+        assert near(tube.volume() - s.volume(), 5.0 * 12.0 / radius * (15.0 * 15.0 - 11.0 * 11.0) / 2.0, 60.0 * 0.0022)
+        // a tube with a hole in its wall has two handles
+        assert s.shell_count() == 1 && s.euler() == -2 && sound(s) && !s.is_tangled()
+    }
+}
+
+test "a hole through a hollow ball has its exact volume" {
+    let shell = cut(sphere(12.0, .{ tolerance: BALL_FINE })?, sphere(9.0, .{ tolerance: BALL_FINE })?)?
+    let a = shell.pierced([Profile.new(Loop.circle(3.0)?)?], shell.skin_at(v3(0.0, -12.0, 0.0), Z_AXIS)?, BALL_FINE)?
+    // a cone of a quarter of a radian from the center
+    let angle = std.f64.TAU * (1.0 - std.f64.cos(0.25))
+    assert near(shell.volume() - a.volume(), ball_shell(angle, 9.0, 12.0), 28.0 * 0.0088) && a.euler() == 2 && sound(a)
+}
+
+test "a hole through a funnel and a plate leaves one part with one more handle" {
+    let round = [Profile.new(Loop.circle(3.0)?)?]
+    let funnel = cut(cone(20.0, 10.0, 24.0, .{ tolerance: DETAIL_FINE })?, cylinder(8.0, 30.0, .{ at: v3(0.0, 0.0, -2.0), tolerance: DETAIL_FINE })?)?
+    let b = funnel.pierced(round, funnel.skin_at(v3(0.0, -15.0, 12.0), Z_AXIS)?, DETAIL_FINE)?
+    assert b.shell_count() == 1 && b.euler() == -2 && sound(b) && !b.is_tangled()
+    let plate = box(20.0, 20.0, 3.0)?
+    let c = plate.pierced(round, plate.skin_at(v3(10.0, 10.0, 3.0), Y_AXIS)?, DETAIL_FINE)?
+    assert near(plate.volume() - c.volume(), 27.0 * std.f64.PI, 0.05) && c.euler() == 0
+}
+
+/// Why no hole goes through, or "fine"
+fn pierce_error(s: Solid, on: Skin, drawing: Profile) -> (str, V3) fails { DetailError, ShapeError } {
+    try {
+        s.pierced([drawing.clone()], on)?
+        ("fine", ORIGIN)
+    } catch {
+        DetailError.TooDeep(p) => ("TooDeep", p)
+        DetailError.Blocked(p) => ("Blocked", p)
+        DetailError.OffFace(p) => ("OffFace", p)
+        DetailError.OverlapsItself(p) => ("OverlapsItself", p)
+        _ => ?
+    }
+}
+
+test "a hole ends in the space behind the wall and leaves the core" {
+    // a core of 6 mm in the tube, 5 mm behind its wall
+    let tube = slotted_tube()?
+    let ends = cylinder(12.0, 2.0)?
+    let part = union(union(tube, cylinder(6.0, 30.0)?)?, ends)?
+    let on = part.skin_at(v3(15.0, 0.0, 15.0), Z_AXIS)?
+    let s = part.pierced([detail_block(6.0, 5.0)?], on, DETAIL_FINE)?
+    assert near(part.volume() - s.volume(), 30.0 / 15.0 * 52.0, 0.1) && s.shell_count() == 1
+    // a core that leaves 0.03 mm, and one that fills the tube
+    let tight = union(union(tube, cylinder(10.97, 30.0, .{ tolerance: DETAIL_FINE })?)?, ends)?
+    let (why, place) = pierce_error(tight, on, detail_block(6.0, 5.0)?)?
+    assert why == "Blocked" && near(detail_radius(place), 10.97, 0.01) && place.x > 0.0
+    let rod = cylinder(15.0, 30.0)?
+    let (full, at) = pierce_error(rod, rod.skin_at(v3(15.0, 0.0, 15.0), Z_AXIS)?, detail_block(6.0, 5.0)?)?
+    assert full == "TooDeep" && near(at.x, 15.0, 1e-9)
+}
+
+test "a hole that runs off the face or around the part is refused with the place" {
+    let tube = slotted_tube()?
+    let on = tube.skin_at(v3(15.0, 0.0, 15.0), Z_AXIS)?
+    assert pierce_error(tube, on, detail_block(6.0, 28.0)?)?.0 == "fine"
+    let (why, place) = pierce_error(tube, on, detail_block(6.0, 28.0)?.moved(Affine2.shift(0.0, 2.0))?)?
+    assert why == "OffFace" && place.z > 29.0 && near(detail_radius(place), 15.0, 0.1)
+    let (turns, far) = pierce_error(tube, on, detail_block(95.0, 2.0)?)?
+    assert turns == "OverlapsItself" && far.x < -14.9
+}
+
+test "a square hole inside of a tube does not hide how thick the wall is in its middle" {
+    // the flat inner face is 5 mm from the axis in its middle, and farther at its ends
+    let part = cut(cylinder(10.0, 20.0)?, box(10.0, 10.0, 30.0, .Center(v3(0.0, 0.0, 10.0)))?)?
+    let s = part.pierced([detail_block(16.0, 4.0)?], part.skin_at(v3(10.0, 0.0, 10.0), Z_AXIS)?)?
+    assert s.shell_count() == 1 && s.euler() == -2 && sound(s)
+}

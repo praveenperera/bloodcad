@@ -1,0 +1,78 @@
+namespace cad
+
+/// The farthest that a wire lies from where the drawing says, at many places
+fn wire_miss(w: Wire, wanted: |f64| -> V3) -> f64 fails { ShapeError } {
+    let most: f64 = 0.0
+    for i in 0..101 {
+        let share = i.to_f64() / 100.0
+        let p = w.at(share)?
+        // the wire may run a little faster or slower than the curve
+        let nearest = std.f64.INFINITY
+        for j in 0..21 { nearest = nearest.min(p.minus(wanted(share + (j.to_f64() - 10.0) * 1e-5)).len()) }
+        most = most.max(nearest)
+    }
+    most
+}
+
+test "a straight line on a cylinder becomes a helix, a circle or a straight line" {
+    let part = cylinder(10.0, 40.0)?
+    let on = part.skin_at(v3(0.0, -10.0, 5.0), Z_AXIS)?
+    // one and a half turns that rise by 30 mm
+    let turns = 1.5 * std.f64.TAU
+    let climb = Path.start(v2(0.0, 0.0))?
+    climb.line_to(v2(10.0 * turns, 30.0))?
+    let helix = climb.on_skin(on)?
+    assert near(helix.length(), std.f64.hypot(10.0 * turns, 30.0), 1e-3)
+    let miss = wire_miss(helix) { t => v3(10.0 * std.f64.sin(turns * t), -10.0 * std.f64.cos(turns * t), 5.0 + 30.0 * t) }?
+    assert miss < 2e-4
+    let frame = Loop.rectangle(20.0, 4.0)?.on_skin(on)?
+    assert frame.is_closed() && near(frame.length(), 48.0, 1e-3)
+    for p in frame.points()? { assert near(detail_radius(p), 10.0, 0.011) && near((p.z - 5.0).abs(), 2.0, 2.0 + 1e-9) }
+}
+
+test "a wire on a cone and on a ball lies on the face" {
+    let slope = cone(20.0, 10.0, 24.0)?.skin_at(v3(0.0, -15.0, 12.0), Z_AXIS)?
+    let ring = Loop.circle(4.0)?.on_skin(slope)?
+    // the tip lies 48 above the base, and the side leans by 5 to 12
+    for c in ring.curves() { for t in [0.0f64, 0.3, 0.6] { let p = c.at(t); assert near(detail_radius(p), (48.0 - p.z) * 5.0 / 12.0, 2e-4) } }
+    assert near(ring.length(), 8.0 * std.f64.PI, 1e-3)
+    let round = sphere(10.0)?.skin_at(v3(0.0, -10.0, 0.0), Z_AXIS)?
+    let circle = Loop.circle(4.0)?.on_skin(round)?
+    // a circle around the place is one of the ball, a little shorter than that of the drawing
+    assert circle.is_closed() && near(circle.length(), std.f64.TAU * 10.0 * std.f64.sin(0.4), 1e-3)
+    for c in circle.curves() { for t in [0.0f64, 0.3, 0.6] { assert near(c.at(t).y, -10.0 * std.f64.cos(0.4), 2e-4) } }
+}
+
+test "a wire on a flat face keeps its exact curves" {
+    let on = box(20.0, 20.0, 3.0)?.skin_at(v3(10.0, 10.0, 3.0), Y_AXIS)?
+    let ring = Loop.circle(4.0)?.on_skin(on)?
+    assert near(ring.length(), 8.0 * std.f64.PI, 1e-9) && ring.first_place().minus(v3(14.0, 10.0, 3.0)).len() < 1e-9
+    assert ring.curves()[0] is .Turn { .. }
+}
+
+test "a wire over the tip of a cone or too far around a ball is refused" {
+    let slope = cone(20.0, 0.0, 20.0)?.skin_at(v3(0.0, -10.0, 10.0), Z_AXIS)?
+    let to_tip = 200.0f64.sqrt()
+    let over = Path.start(v2(0.0, 0.0))?
+    over.line_to(v2(0.0, to_tip))?
+    let deep = try { over.on_skin(slope)?; ORIGIN } catch { DetailError.TooDeep(p) => p, _ => ? }
+    assert near(deep.z, 20.0, 0.01)
+    let across = Path.start(v2(-5.0, to_tip + 3.0))?
+    across.line_to(v2(5.0, to_tip + 3.0))?
+    assert try { across.on_skin(slope)?; false } catch { DetailError.OverlapsItself(_) => true, _ => ? }
+    let far = Path.start(v2(0.0, 0.0))?
+    far.line_to(v2(12.0, 0.0))?
+    assert try { far.on_skin(sphere(10.0)?.skin_at(v3(0.0, -10.0, 0.0), Z_AXIS)?)?; false } catch { DetailError.TooSteep(_) => true, _ => ? }
+}
+
+test "a rod follows a wire on a face" {
+    // a rib along a helix, half sunk into the part
+    let part = cylinder(10.0, 30.0)?
+    let climb = Path.start(v2(-15.0, -8.0))?
+    climb.line_to(v2(15.0, 8.0))?
+    let way = climb.on_skin(part.skin_at(v3(0.0, -10.0, 15.0), Z_AXIS)?)?
+    let rod = sweep(Profile.new(Loop.circle(1.0)?)?, way)?
+    assert near(rod.volume(), 34.0 * std.f64.PI, 0.6) && sound(rod)
+    let ribbed = union(part, rod)?
+    assert ribbed.volume() > part.volume() + 40.0 && sound(ribbed) && ribbed.shell_count() == 1
+}

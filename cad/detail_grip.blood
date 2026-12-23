@@ -190,7 +190,8 @@ fn GripNet.new(o: GripOptions, grooves: u64, least: u64, radius: f64, step: f64)
 /// checked for holes and steps below it
 pub fn Solid.gripped(s: Solid, on: Skin, options: GripOptions, tolerance: Tolerance = Tolerance.standard()) -> Grip
 fails { DetailError, ShapeError } {
-    let (radius, turn) = match on.shape {
+    let shape = on.unrolling()?
+    let (radius, turn) = match shape {
         .Flat { .. } => fail .CannotClose
         .Cylinder { radius, turn, .. } => (radius, turn)
         .Cone { start, sin, turn, .. } => (start * sin, turn)
@@ -203,7 +204,7 @@ fails { DetailError, ShapeError } {
     if !(count >= LEAST_GROOVES.to_f64()) { fail .BadPitch }
     if !(count <= MOST_POINTS.to_f64()) { fail DetailError.TooFine }
     let grooves = count.to_u64()
-    let ends = [on.shape.radius_at(v2(0.0, on.shape.middle() + side * o.length), 0.0) for side in [-0.5f64, 0.5]]
+    let ends = [shape.radius_at(v2(0.0, shape.middle() + side * o.length), 0.0) for side in [-0.5f64, 0.5]]
     let (narrow, widest) = (ends[0].min(ends[1]), ends[0].max(ends[1]))
     let step = (2.0 * std.f64.acos((1.0 - tolerance.chord / widest).max(-1.0))).min(tolerance.step)
     // a triangle reaches over one point around and over the turn between two rows, together a step at most
@@ -216,7 +217,7 @@ fails { DetailError, ShapeError } {
     if whole { on.check_way(s, tool)? }
     let pitch = std.f64.TAU * radius / count
     let narrowest = pitch * narrow / radius
-    let overhang = on.shape.overhang(solid, START_FACE.behind(s))
+    let overhang = shape.overhang(solid, START_FACE.behind(s))
     Grip { solid, grooves, pitch, narrowest_pitch: narrowest, depth: o.depth, crest, degrees: net.degrees, overhang }
 }
 
@@ -244,7 +245,7 @@ fn SkinShape.middle(k: SkinShape) -> f64 { if k is .Cone { start, .. } { start }
 
 /// The space between the floor of the grip and a smooth surface over the part
 fn GripNet.tool(n: GripNet, on: Skin, crest: f64, depth: f64, chord: f64) -> DetailTool fails { DetailError, ShapeError } {
-    let k = on.shape
+    let k = on.unrolling()?
     let last = n.rows.len() - 1
     let turn = std.f64.TAU / n.around.to_f64()
     let soup = Soup { points: [], corners: [] }
@@ -252,7 +253,7 @@ fn GripNet.tool(n: GripNet, on: Skin, crest: f64, depth: f64, chord: f64) -> Det
     let (thinnest, widest) = (std.f64.INFINITY, 0.0f64)
     for j in 0..n.rows.len() {
         let along = k.middle() + n.rows[j]
-        if k is .Cone { .. } && !(along > LEAST_SKIN_RADIUS) { fail .TooDeep }
+        if k is .Cone { .. } && !(along > LEAST_SKIN_RADIUS) { fail .TooDeep(k.spot(v2(0.0, k.middle()))) }
         for h in [0.0f64, -depth] {
             thinnest = thinnest.min(k.radius_at(v2(0.0, along), h))
             widest = widest.max(k.radius_at(v2(0.0, along), h))
@@ -262,11 +263,11 @@ fn GripNet.tool(n: GripNet, on: Skin, crest: f64, depth: f64, chord: f64) -> Det
             soup.points.push(k.place(turn * i.to_f64() + n.turns[j], along, height))
         }
     }
-    if !(thinnest > LEAST_SKIN_RADIUS) { fail .TooDeep }
+    if !(thinnest > LEAST_SKIN_RADIUS) { fail .TooDeep(k.spot(v2(0.0, k.middle()))) }
     // the facets of the outer surface sag towards the part, and those of a hole towards the axis. The rings
     // of the lid can be turned by half a point against each other
     let over = on.sag + widest * (1.0 - std.f64.cos(0.75 * turn)) + chord + DETAIL_REACH
-    if !(k.radius_at(v2(0.0, k.middle() + n.rows[0]), over) > LEAST_SKIN_RADIUS && k.radius_at(v2(0.0, k.middle() + n.rows[last]), over) > LEAST_SKIN_RADIUS) { fail .TooDeep }
+    if !(k.radius_at(v2(0.0, k.middle() + n.rows[0]), over) > LEAST_SKIN_RADIUS && k.radius_at(v2(0.0, k.middle() + n.rows[last]), over) > LEAST_SKIN_RADIUS) { fail .TooDeep(k.spot(v2(0.0, k.middle()))) }
     // the ends lean by 45 degrees, so no step stays where the band begins
     let lid = soup.points.len()
     for (j, y) in [(0u64, n.rows[0] - crest - over), (last, n.rows[last] + crest + over)] {

@@ -4,7 +4,7 @@ fn refusal(name: str, size: f64) -> str needs { std.sys.Fs } fails { KnobError, 
     try {
         knob(load_font()?, name, size)?
         "none"
-    } catch { KnobError.Unreadable => "small", cad.DetailError.OverlapsItself => "long", cad.DetailError.OffFace => "high", _ => ? }
+    } catch { KnobError.Unreadable => "small", cad.DetailError.OverlapsItself(_) => "long", cad.DetailError.OffFace(_) => "high", _ => ? }
 }
 
 test "the knob is one clean body with a grip, a name and a hole for the shaft" {
