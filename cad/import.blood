@@ -130,7 +130,12 @@ fn same_corner(a: V3, b: V3) -> bool { a.x == b.x && a.y == b.y && a.z == b.z }
 ///
 /// Points at one place are one point, so nothing says which sides of an edge belong together when two
 /// bodies share only that edge. Such a mesh fails with `Open`
-pub fn Mesh.to_solids(m: Mesh) -> Vec<Solid> fails { ImportError } {
+pub fn Mesh.to_solids(m: Mesh) -> Vec<Solid> fails { ImportError } { [move b.solid for b in m.bodies()?] }
+
+/// A body, and the triangles of the mesh that it came from, in the order of its own
+struct MeshBody { solid: Solid, triangles: Vec<u64> }
+
+fn Mesh.bodies(m: Mesh) -> Vec<MeshBody> fails { ImportError } {
     let points = m.points()
     let corners = m.corners()
     if corners.len() == 0 { fail .Empty }
@@ -150,26 +155,29 @@ pub fn Mesh.to_solids(m: Mesh) -> Vec<Solid> fails { ImportError } {
     let by_size = outer.clone()
     by_size.sort_by { a, b => if volumes[a] < volumes[b] { Ordering.Less } else if volumes[a] > volumes[b] { Ordering.Greater } else { a.cmp(b) } }
     let home: Vec<u64> = Vec.from_fn<u64>(count) { i => i }
+    let trees: Map<u64, BoxTree> = Map.new()
     for i in 0..count {
         if volumes[i] > 0.0 { continue }
-        let p = pieces[i].points[0]
         let best = count
         for o in by_size {
-            if !boxes[o].holds(boxes[i]) || pieces[o].winding_at(p) <= 0.5 { continue }
-            best = o
-            break
+            if !boxes[o].holds(boxes[i]) { continue }
+            if !trees.contains(o) { trees.insert(o, pieces[o].tree(0.0)) }
+            if trees.get_view(o) is .Some(tree) && pieces[o].turns_around_by(tree, pieces[i]) > 0 {
+                best = o
+                break
+            }
         }
         if best == count { fail .Shape(.InsideOut) }
         home[i] = best
     }
     let mine: Vec<Vec<u64>> = Vec.from_fn<Vec<u64>>(count) { _ => [] }
     for t in 0..shell.len() { mine[home[shell[t]]].push(t) }
-    let out: Vec<Solid> = []
+    let out: Vec<MeshBody> = []
     for o in outer {
-        let body = Solid.part_of(all, mine[o])
+        let solid = Solid.part_of(all, mine[o])
         let surface = [shell[t] for t in mine[o]]
-        if body.crosses_itself(surface) { fail .CrossesItself }
-        out.push(move body)
+        if solid.crosses_itself(surface) { fail .CrossesItself }
+        out.push(MeshBody { solid, triangles: mine[o].clone() })
     }
     out
 }
@@ -233,11 +241,14 @@ fn Solid.part_of(s: Solid, triangles: [u64]) -> Solid {
 /// `surface` numbers the outside and the cavities, for each triangle. Where two of them lie on each other,
 /// the wall between them has no thickness. One surface may touch itself, as the gap there may be what
 /// has no thickness. Crossings less deep than a speck do not count. Far out along an axis the steps
-/// of 32-bit coordinates are coarser that way and do not count either, unlike in `Solid.is_tangled`
+/// of 32-bit coordinates are coarser that way and do not count either, unlike in `Solid.is_tangled`.
+/// Each pair has the steps of its own corners, so a far end does not hide a fault near the origin
 fn Solid.crosses_itself(s: Solid, surface: [u64]) -> bool {
-    let b = s.bounds()
-    let blur = v3(b.low.x.abs().max(b.high.x.abs()), b.low.y.abs().max(b.high.y.abs()), b.low.z.abs().max(b.high.z.abs())).times(1.0 / 8_388_608.0)
-    let tree = s.tree(SPECK.max(blur.x).max(blur.y).max(blur.z))
+    let steps = Vec.from_fn<V3>(s.triangle_count()) { t => steps_at([s.corner(3 * t), s.corner(3 * t + 1), s.corner(3 * t + 2)]) }
+    // two boxes that grow by their own steps meet wherever the coarser one counts
+    let tree = BoxTree.new(Vec.from_fn<Bounds>(s.triangle_count()) { t =>
+        Bounds.of([s.corner(3 * t), s.corner(3 * t + 1), s.corner(3 * t + 2)]).grown(SPECK.max(steps[t].x).max(steps[t].y).max(steps[t].z))
+    })
     let stack: Vec<u64> = []
     let near: Vec<u64> = []
     for t in 0..s.triangle_count() {
@@ -247,6 +258,7 @@ fn Solid.crosses_itself(s: Solid, surface: [u64]) -> bool {
         for f in near {
             if f == t { continue }
             let q = [s.corner(3 * f), s.corner(3 * f + 1), s.corner(3 * f + 2)]
+            let blur = coarser(steps[t], steps[f])
             if runs_through(p, q, blur) || surface[f] != surface[t] && lies_on(p, q, blur) { return true }
         }
         for h in (3 * t)..(3 * t + 3) {
@@ -254,11 +266,22 @@ fn Solid.crosses_itself(s: Solid, surface: [u64]) -> bool {
             // the far corner of the neighbor lies on this triangle, facing the other way
             let n = p[1].minus(p[0]).cross(p[2].minus(p[0]))
             let tip = s.corner(before(g))
+            let blur = coarser(steps[t], steps[g / 3])
             if n.dot(s.normal(g / 3)) < 0.0 && tip.minus(p[0]).dot(n).abs() <= least_depth(blur, n) { return true }
         }
     }
     false
 }
+
+/// The largest step between 32-bit numbers along each axis at some corners
+fn steps_at(corners: [V3; 3]) -> V3 {
+    let far = v3(0.0, 0.0, 0.0)
+    for p in corners { far = coarser(far, v3(p.x.abs(), p.y.abs(), p.z.abs())) }
+    // a 32-bit number has 23 bits after the first
+    far.times(1.0 / 8_388_608.0)
+}
+
+fn coarser(a: V3, b: V3) -> V3 { v3(a.x.max(b.x), a.y.max(b.y), a.z.max(b.z)) }
 
 /// The least depth along `n` that counts, times the length of `n`. `blur` is the rounding along each axis,
 /// and the three hardly ever add up in full

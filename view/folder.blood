@@ -3,11 +3,24 @@ namespace view
 /// The fields of `parts.json` that a picture needs, as docs/printing.md describes them
 @derive(std.Json) struct PartList { format: str, version: u64, unit: str, model: Option<str>, bed_mm: BedFile, parts: Vec<PartFile>, plates: Vec<PlateFile> }
 @derive(Copy, std.Json) struct BedFile { width: f64, depth: f64 }
-@derive(std.Json) struct PartFile { id: str, mesh: str, sha256: str, print_transform: Vec<f64>, assembly_transform: Vec<f64> }
+// a part has either a mesh of its own, or bodies
+@derive(std.Json) struct PartFile {
+    id: str
+    mesh: Option<str>
+    sha256: Option<str>
+    material: Option<MaterialFile>
+    faces: Option<Vec<FacesFile>>
+    bodies: Option<Vec<BodyFile>>
+    print_transform: Vec<f64>
+    assembly_transform: Vec<f64>
+}
+@derive(std.Json) struct BodyFile { id: str, mesh: str, sha256: str, material: Option<MaterialFile>, faces: Option<Vec<FacesFile>> }
+@derive(std.Json) struct FacesFile { material: MaterialFile, first: u64, count: u64 }
+@derive(std.Json) struct MaterialFile { color: Option<str> }
 @derive(std.Json) struct PlateFile { number: u64, name: str, parts: Vec<str> }
 
 /// A part of a folder with its two places, both known to keep its shape
-struct Item { id: str, mesh: Mesh, on_bed: Vec<f64>, assembled: Vec<f64> }
+struct Item { id: str, bodies: Vec<Loaded>, on_bed: Vec<f64>, assembled: Vec<f64> }
 
 struct PartSet { model: str, bed: Bed, items: Vec<Item>, plates: Vec<PlateFile> }
 
@@ -20,16 +33,81 @@ fails { std.sys.IoError, NamedMeshError, FolderError, std.Malformed, std.json.Ba
     if !sound { fail FolderError.NotParts }
     let items: Vec<Item> = []
     for p in list.parts {
-        let bytes = std.sys.Fs.read(std.path.join(folder, p.mesh))?
-        if hex(std.crypto.sha256(bytes)) != p.sha256 { fail FolderError.ChangedMesh { name: p.id.clone() } }
         if !is_rigid(p.print_transform) || !is_rigid(p.assembly_transform) { fail FolderError.BadPlace { name: p.id.clone() } }
-        items.push(Item { id: p.id.clone(), mesh: named(p.id, try Mesh.from_stl(bytes))?, on_bed: p.print_transform.clone(), assembled: p.assembly_transform.clone() })
+        let bodies: Vec<Loaded> = []
+        for b in p.body_files()? {
+            let name = if p.bodies.is_some() { "${p.id}.${b.id}" } else { p.id.clone() }
+            let bytes = std.sys.Fs.read(std.path.join(folder, b.mesh))?
+            if hex(std.crypto.sha256(bytes)) != b.sha256 { fail FolderError.ChangedMesh { name } }
+            let color: Option<Color> = if b.material is .Some(m) { m.shown()? } else { .None }
+            let mesh = named(name, try Mesh.from_stl(bytes))?
+            let faces: Vec<FaceColor> = []
+            if b.faces is .Some(list) {
+                // the numbers count the triangles of the file, and the mesh leaves out those without a size
+                let points = named(name, try stl_points(bytes))?
+                let (end, t, left): (u64, u64, u64) = (0, 0, 0)
+                for f in list {
+                    if f.first < end || f.first > points.len() / 3 || f.count > points.len() / 3 - f.first { fail FolderError.BadFaces { name } }
+                    while t < f.first {
+                        if has_size(points, t) { left += 1 }
+                        t += 1
+                    }
+                    let first = left
+                    end = f.first + f.count
+                    while t < end {
+                        if has_size(points, t) { left += 1 }
+                        t += 1
+                    }
+                    if f.material.shown()? is .Some(c) { faces.push(FaceColor { first, count: left - first, color: c }) }
+                }
+            }
+            bodies.push(Loaded { mesh, name, owner: if p.bodies.is_some() { .Some(p.id.clone()) } else { .None }, color, faces })
+        }
+        items.push(Item { id: p.id.clone(), bodies, on_bed: p.print_transform.clone(), assembled: p.assembly_transform.clone() })
     }
     PartSet { model: list.model ?? "project", bed: Bed.new(list.bed_mm.width, list.bed_mm.depth), items, plates: list.plates.clone() }
 }
 
+/// Whether a triangle has three corners, or else `Mesh.from_triangles` leaves it out
+fn has_size(points: [Point], t: u64) -> bool {
+    let (a, b, c) = (points[3 * t], points[3 * t + 1], points[3 * t + 2])
+    !(same_place(a, b) || same_place(b, c) || same_place(c, a))
+}
+fn same_place(a: Point, b: Point) -> bool { a.x == b.x && a.y == b.y && a.z == b.z }
+
+fn PartFile.body_files(p: PartFile) -> Vec<BodyFile> fails { FolderError } {
+    match (p.mesh, p.sha256, p.bodies) {
+        (.Some(mesh), .Some(sha256), .None) => [BodyFile { id: p.id.clone(), mesh: mesh.clone(), sha256: sha256.clone(), material: p.material.clone(), faces: p.faces.clone() }]
+        (.None, .None, .Some(list)) => if list.len() > 0 { list.clone() } else { fail FolderError.NotParts }
+        _ => fail FolderError.NotParts
+    }
+}
+
+fn MaterialFile.shown(m: MaterialFile) -> Option<Color> fails { FolderError } {
+    if m.color is .Some(c) { .Some(color_of(c) ?? fail FolderError.NotParts) } else { .None }
+}
+
+/// Reads a color such as `#1E90FF`
+fn color_of(text: str) -> Option<Color> {
+    let raw = std.bytes.of_str(text)
+    if raw.len() != 7 || raw[0] != '#' { return .None }
+    let parts: [u8; 3] = [0u8; 3]
+    for i in 1..7 {
+        let b = raw[i]
+        let digit = if b >= '0' && b <= '9' { b - '0' } else if b >= 'a' && b <= 'f' { b - 'a' + 10 } else if b >= 'A' && b <= 'F' { b - 'A' + 10 } else { return .None }
+        parts[(i - 1) / 2] = parts[(i - 1) / 2] << 4 | digit
+    }
+    .Some(rgb(parts[0], parts[1], parts[2]))
+}
+
+fn Item.placed(i: Item, by: [f64]) -> Vec<Loaded> fails { NamedMeshError } {
+    [Loaded { name: b.name.clone(), owner: b.owner.clone(), mesh: named(b.name, try b.mesh.placed(by))?, color: b.color, faces: b.faces.clone() } for b in i.bodies]
+}
+
 fn PartSet.assembled(s: PartSet) -> Vec<Loaded> fails { NamedMeshError } {
-    [Loaded { name: i.id.clone(), mesh: named(i.id, try i.mesh.placed(i.assembled))? } for i in s.items]
+    let list: Vec<Loaded> = []
+    for i in s.items { for b in move i.placed(i.assembled)? { list.push(b) } }
+    list
 }
 
 fn PartSet.on_plate(s: PartSet, number: u64) -> Vec<Loaded> fails { NamedMeshError, FolderError } {
@@ -38,7 +116,7 @@ fn PartSet.on_plate(s: PartSet, number: u64) -> Vec<Loaded> fails { NamedMeshErr
         if plate.number != number { continue }
         for id in plate.parts {
             let before = list.len()
-            for i in s.items { if i.id == id { list.push(Loaded { name: id.clone(), mesh: named(id, try i.mesh.placed(i.on_bed))? }) } }
+            for i in s.items { if i.id == id { for b in move i.placed(i.on_bed)? { list.push(b) } } }
             if list.len() == before { fail FolderError.MissingPart { name: id.clone() } }
         }
     }

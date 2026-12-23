@@ -10,11 +10,12 @@ All of this was tried in OrcaSlicer 2.5.4.
 ## Steps
 
 1. Open the 3MF file in OrcaSlicer and choose your printer, filament and
-   process. [printing.md](printing.md) shows how to write one.
+   process. If the file has several filaments, choose the filament and color of
+   each added one, too. [printing.md](printing.md) shows how to write one.
 2. Set up the parts, and save the project in the same folder as the 3MF file,
    under another name.
 3. Change the program and run it again. Keep the name of the 3MF file and the
-   order of the parts in it. Add new parts at the end.
+   order of the parts and of their bodies in it. Add new parts at the end.
 4. Open the project, right-click an empty spot of the plate and choose
    **Reload All**. This updates every part on every plate.
 5. Look at modifier blocks and painted areas, fix them, slice, and look at the
@@ -30,8 +31,12 @@ and all parts from it are updated.
 | --- | --- | --- |
 | Walls, infill and support settings of a part | Kept | Kept |
 | Name and position on the plate | Kept | Kept |
+| Filament that you chose for a part or a body | Kept | Not tried |
+| Place of the bodies of one part against each other | Kept in files from `print` | Not tried |
 | Modifier block and its settings | Kept, same spot on the plate | Kept, same spot on the plate |
 | Where the changed part grows | From its middle, both ways | From its own origin, as in your program |
+| Colors of faces that your program gave | Taken from the changed file | Not tried |
+| Colors that you painted in OrcaSlicer | Lost | Not tried |
 | Painted supports and seam | Lost | Lost |
 | Painted supports and seam, with "keep painting" on | Partly kept, may be misplaced | Partly kept, may be misplaced |
 
@@ -42,12 +47,28 @@ and all parts from it are updated.
 - **Lost paint gives no message.** Supports stay switched on, but supports that
   only go where you painted disappear. The bracket went from 1,339 mm³ of
   support to none.
+- **Filament slots in the changed file are ignored.** Your project keeps the slots that
+  it has. To take new ones from the file, open the file as a new project.
+- **Bodies of one part stay together only in files that `print` wrote.** OrcaSlicer keeps
+  the middle of each body where it was. We made the plate of a badge 10 mm longer on one
+  side, and the letters ended 5 mm off. `print` therefore gives each body two more points,
+  at the corners of the box around the whole part. No triangle uses them. All bodies then
+  have one middle, and in the same test every letter kept its place on the plate. The
+  G-code is the same with and without these points. Look at an inlay after a reload all
+  the same, above all if your project came from another program.
+- **A new body is not added, without a message.** If a body is gone, OrcaSlicer says
+  "Unable to reload" and keeps the old one. In both cases, delete the part and add it
+  again from the new file.
+- **Colors of faces follow your program, not your brush.** We painted the top of a cube
+  with another filament, made the cube larger and reloaded. The top had the filament
+  from the file again, and the other sides kept theirs.
 - **"Keep painted feature after mesh change"** is in Preferences, under
   experimental features, and is off by default. With it on, 83% of the painted
   support area on the bracket was left, 5 mm away from where it belonged. On a
   round knob that went from 128 to 1,024 triangles, 28% of the painted seam was
   left. On a larger part whose wall moved 5 mm, 2% of the support area and none
-  of the seam were left.
+  of the seam were left. Leave it off if your program colors faces: with it on, a cube
+  that went from 20 to 32 mm lost the colors of all its faces.
 - **A renamed part** keeps its settings and its old name in the list. Only the
   shape inside takes the new name.
 - **Changing the order of the parts silently puts one part's shape under another
@@ -59,6 +80,26 @@ and all parts from it are updated.
 has a modifier block, open the object in the list and right-click the part
 inside it. The new file must hold only one part, or OrcaSlicer says "Unable to
 replace with more than one volume".
+
+## Several filaments
+
+We loaded one filament and opened files with slots up to 4.
+
+- OrcaSlicer added filaments up to the highest slot, and every part and body had the
+  slot from the file. The filament and color that were there before stayed. The added
+  ones had the same preset and one color, so choose them yourself.
+- A project file needs a mark for this, or OrcaSlicer moves every body to the first
+  filament when the others are missing. `print` writes this mark only for slots above 1.
+  It lists as many colors as there are slots. OrcaSlicer counts them and does not use
+  them.
+- Colors in the way of the 3MF standard, beside the slots, changed nothing. OrcaSlicer
+  uses the slots.
+- Faces with a filament of their own were read as painted, each with the right
+  filament. OrcaSlicer has this in an attribute of its own on each triangle, and `print`
+  writes it only in the file with all plates.
+
+From its source, but not tried: on a printer with one nozzle and without a unit that
+changes filament, slicing may ask you to assign the added filaments first.
 
 ## Opening files
 
@@ -90,9 +131,9 @@ the G-code. The larger part and the file with two plates were a doll bassinet.
 
 `verify/orca/check.sh` repeats what works without a window. It needs Docker and
 downloads about 500 MB the first time. It opens and slices sample files with the
-real app, and checks names, sizes, positions, plates, settings, a modifier block
-and paint. It also makes sure that a wrong size, a missing part and a lost setting
-are caught. Give it your own files to check those instead:
+real app, and checks names, sizes, positions, filament slots, colors of faces, plates,
+settings, a modifier block and paint. It also makes sure that a wrong size, a wrong slot,
+a missing part and a lost setting are caught. Give it your own files to check those instead:
 
 ```sh
 verify/orca/check.sh
@@ -102,7 +143,8 @@ verify/orca/check.sh part.3mf
 The check uses a 256 mm bed, so it refuses files made for a larger one.
 
 Reload and replace exist only in the window, so the table above was tested by hand
-and has to be tested again for another version.
+and has to be tested again for another version. The slots were tested the same way, with
+one filament loaded, and with other slots and another face color put into the saved project.
 
-Not tested: other versions, Windows and macOS, painted colors, height ranges,
-several copies of one object, and cut objects. Nothing was printed.
+Not tested: other versions, Windows and macOS, height ranges, several copies of one
+object, and cut objects. Nothing was printed.

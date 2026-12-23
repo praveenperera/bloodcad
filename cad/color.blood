@@ -57,6 +57,32 @@ pub fn Solid.painted(s: Solid) -> Painted {
     Painted { solid: s.clone(), base: .None, paints: [Paint { color: .None, tags: [] }], paint_of: Vec.filled(s.triangle_count(), 0u64), notes: [], unsure: 0.0 }
 }
 
+/// Splits a mesh into bodies as `to_solids` does. `colors` has one for each triangle of the mesh
+///
+/// A body whose triangles all have one color has it as a whole
+pub fn Mesh.to_painted(m: Mesh, colors: [Option<Color>]) -> Vec<Painted> fails { ImportError } requires colors.len() == m.triangle_count() {
+    let out: Vec<Painted> = []
+    for b in move m.bodies()? {
+        let p = b.solid.painted()
+        let first = colors[b.triangles[0]]
+        if b.triangles.all({ t => colors[t] == first }) { p.base = first } else {
+            let known: Map<(u8, u8, u8), u64> = Map.new()
+            for i in 0..b.triangles.len() {
+                let .Some(c) = colors[b.triangles[i]] else { continue }
+                let key = (c.red, c.green, c.blue)
+                let id = known.lookup(key) ?? p.paints.len()
+                if id == p.paints.len() {
+                    p.paints.push(Paint { color: .Some(c), tags: [] })
+                    known.insert(key, id)
+                }
+                p.paint_of[i] = id
+            }
+        }
+        out.push(p)
+    }
+    out
+}
+
 /// The solid without its colors
 pub fn Painted.solid(p: Painted) -> Solid { p.solid.clone() }
 /// The color of the whole solid, if it has one. brepjs calls this `getShapeColor`

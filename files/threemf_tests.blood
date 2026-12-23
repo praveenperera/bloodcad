@@ -52,15 +52,16 @@ test "units, names, turns and nested components put every part in place" {
     assert near(c.volume(), 6.0 * k * k * k, 1e-6) && near(c.bounds().low.y, -k, 1e-9)
 }
 
-test "the color of most triangles is the color of the part" {
+test "the color of the largest area is the color of the part" {
     let brick = mesh_xml(cad.box(1.0, 1.0, 1.0)?)
     let painted = brick.replace("v1=\"0\"", "pid=\"7\" p1=\"1\" v1=\"0\"")
     let resources = "<basematerials id=\"5\"><base name=\"x\" displaycolor=\"#102030\"/></basematerials><m:colorgroup id=\"7\"><m:color color=\"#FF0000\"/><m:color color=\"#00FF0080\"/></m:colorgroup><object id=\"1\" pid=\"5\" pindex=\"0\">$painted</object><object id=\"2\" pid=\"7\" pindex=\"1\">$brick</object><object id=\"3\">$brick</object>"
     let r = threemf(model_xml(resources, "<item objectid=\"1\"/><item objectid=\"2\"/><item objectid=\"3\"/>"))?
-    let none: [u8; 4] = [1, 1, 1, 1]
-    assert (r.parts[0].color ?? none) == [16, 32, 48, 255]
-    assert (r.parts[1].color ?? none) == [0, 255, 0, 128]
+    assert r.parts[0].color == .Some(cad.Color { red: 16, green: 32, blue: 48 })
+    assert r.parts[1].color == .Some(cad.Color { red: 0, green: 255, blue: 0 })
     assert r.parts[2].color is .None
+    // only the first list has names
+    assert r.parts[0].material == .Some("x") && r.parts[1].material is .None && r.parts[0].slot is .None
 }
 
 test "slicer projects with a file per mesh, names of their own and modifiers are read" {
@@ -71,6 +72,24 @@ test "slicer projects with a file per mesh, names of their own and modifiers are
     let r = read_threemf(archive_of([("3D/3dmodel.model", outer), ("3D/Objects/a.model", inner), ("Metadata/model_settings.config", config)])?)?
     assert r.parts.len() == 1 && r.skipped == 1 && r.parts[0].name == "body"
     assert near(only_solid(r.parts[0])?.bounds().low.z, 2.0, 1e-12)
+}
+
+fn slots(model: str, config: str) -> Vec<Option<u64>> fails { zip.Error, cad.ImportError } {
+    let file = read_threemf(archive_of([("3D/3dmodel.model", model.clone()), ("Metadata/model_settings.config", "<config>$config</config>")])?)?
+    [p.slot for p in file.parts]
+}
+
+test "the filament of a body comes from the body, its object or the group around it" {
+    let brick = mesh_xml(cad.box(1.0, 1.0, 1.0)?)
+    let model = model_xml("<object id=\"1\">$brick</object><object id=\"2\">$brick</object><object id=\"3\">$brick</object><object id=\"4\"><components><component objectid=\"1\"/><component objectid=\"2\"/><component objectid=\"3\"/></components></object>",
+        "<item objectid=\"4\"/><item objectid=\"3\"/>")
+    let whole = "<metadata key=\"extruder\" value=\"3\"/>"
+    let parts = "<part id=\"1\" subtype=\"normal_part\"><metadata key=\"extruder\" value=\"2\"/><metadata key=\"name\" value=\"a\"/></part><part id=\"2\"><metadata key=\"extruder\" value=\"0\"/></part>"
+    // 0 is how a slicer writes that a body follows its object
+    assert slots(model, "<object id=\"4\">$whole$parts</object>")? == [.Some(2), .Some(3), .Some(3), .None]
+    assert slots(model, "<object id=\"4\">$parts</object><object id=\"3\">$whole</object>")? == [.Some(2), .None, .None, .Some(3)]
+    let words = archive_of([("3D/3dmodel.model", model), ("Metadata/model_settings.config", "<config><object id=\"4\"><metadata key=\"extruder\" value=\"two\"/></object></config>")])?
+    assert (try read_threemf(words)).err() is .Some(.BadNumber(_))
 }
 
 test "a 3MF without build items gives every mesh" {
@@ -104,6 +123,37 @@ test "damaged and hostile 3MF files are refused" {
     assert threemf_refused(model_xml(bomb, "<item objectid=\"11\"/>"))? == .Some(cad.ImportError.TooMany(100_000))
 }
 
+test "names and slots have a limit, since every placed mesh repeats them" {
+    let brick = mesh_xml(cad.box(1.0, 1.0, 1.0)?)
+    let (most, more) = (std.text.repeat("n", 1000), std.text.repeat("n", 1001))
+    let item = "<item objectid=\"1\"/>"
+    let list = "<basematerials id=\"5\"><base name=\"NAME\" displaycolor=\"#102030\"/></basematerials><object id=\"1\" name=\"LABEL\" pid=\"5\" pindex=\"0\">$brick</object>"
+    let r = threemf(model_xml(list.replace("NAME", most).replace("LABEL", most), item))?
+    assert r.parts[0].material == .Some(most.clone()) && r.parts[0].name == most
+    for (a, b) in [(more.clone(), most.clone()), (most.clone(), more.clone())] {
+        assert threemf_refused(model_xml(list.replace("NAME", a).replace("LABEL", b), item))? == .Some(cad.ImportError.TooLong { bytes: 1001, most: 1000 })
+    }
+    let model = model_xml("<object id=\"1\">$brick</object>", item)
+    let mark = "<object id=\"1\"><metadata key=\"KEY\" value=\"VALUE\"/></object>"
+    assert slots(model, mark.replace("KEY", "extruder").replace("VALUE", "32"))? == [.Some(32)]
+    for (key, value, slot) in [("extruder", "33", true), ("name", more.clone(), false)] {
+        let marked = archive_of([("3D/3dmodel.model", model.clone()), ("Metadata/model_settings.config", "<config>${mark.replace("KEY", key).replace("VALUE", value)}</config>")])?
+        let e = (try read_threemf(marked)).err()
+        assert if slot { e is .Some(.BadNumber(_)) } else { e == .Some(cad.ImportError.TooLong { bytes: 1001, most: 1000 }) }
+    }
+    assert (try read_threemf(archive_of([("3D/3dmodel.model", model), (more, "")])?)).err() == .Some(cad.ImportError.BadArchive)
+}
+
+test "a long color list is read in one go" {
+    let brick = mesh_xml(cad.box(1.0, 1.0, 1.0)?)
+    let list = "<basematerials id=\"5\">"
+    // copying the list for each entry would take minutes
+    for i in 0..200_000u64 { list.push("<base name=\"m$i\" displaycolor=\"#102030\"/>") }
+    list.push("</basematerials><basematerials id=\"6\"><base name=\"last\" displaycolor=\"#405060\"/></basematerials>")
+    let r = threemf(model_xml("$list<object id=\"1\" pid=\"5\" pindex=\"199999\">$brick</object><object id=\"2\" pid=\"6\" pindex=\"0\">$brick</object>", "<item objectid=\"1\"/><item objectid=\"2\"/>"))?
+    assert [p.material.clone() for p in r.parts] == [.Some("m199999"), .Some("last")]
+}
+
 test "damaged archives are refused" {
     let good = archive_of([("3D/3dmodel.model", model_xml("", ""))])?
     assert (try read_threemf(good[0..(good.len() - 10)])).err() == .Some(cad.ImportError.BadArchive)
@@ -130,7 +180,7 @@ test "a triangle without a color of its own has the one of its object" {
     let brick = mesh_xml(cad.box(1.0, 1.0, 1.0)?).replace("<triangle ", "<triangle pid=\"7\" ")
     let colors = "<m:colorgroup id=\"7\"><m:color color=\"#FF0000\"/><m:color color=\"#00FF00\"/></m:colorgroup>"
     let r = threemf(model_xml("$colors<object id=\"1\" pid=\"7\" pindex=\"1\">$brick</object><object id=\"2\">$brick</object>", "<item objectid=\"1\"/><item objectid=\"2\"/>"))?
-    assert r.parts[0].color is .Some(c) && c[0] == 0 && c[1] == 255
+    assert r.parts[0].color == .Some(cad.Color { red: 0, green: 255, blue: 0 })
     assert r.parts[1].color is .None
 }
 
@@ -147,4 +197,32 @@ test "an object without triangles is skipped, and points without one cost nothin
     for _ in 0..2000 { items.push("<item objectid=\"1\"/>") }
     let crowd = threemf(model_xml("<object id=\"1\">$shifted</object>", items))?
     assert crowd.parts.len() == 2000 && crowd.parts[1999].mesh.triangle_count() == 12
+}
+
+test "one mesh in two objects has the filament that each of them gives it" {
+    let brick = mesh_xml(cad.box(1.0, 1.0, 1.0)?)
+    let group = "<components><component objectid=\"1\"/><component objectid=\"2\" transform=\"1 0 0 0 1 0 0 0 1 5 0 0\"/></components>"
+    let model = model_xml("<object id=\"1\">$brick</object><object id=\"2\">$brick</object><object id=\"3\">$group</object><object id=\"4\">$group</object>",
+        "<item objectid=\"3\"/><item objectid=\"4\"/>")
+    let part = "<part id=\"1\" subtype=\"normal_part\"><metadata key=\"extruder\" value="
+    assert slots(model, "<object id=\"3\">$part\"2\"/></part></object><object id=\"4\">$part\"3\"/></part></object>")? == [.Some(2), .None, .Some(3), .None]
+    // the first mesh is also printed by itself
+    let alone = model_xml("<object id=\"1\">$brick</object><object id=\"2\">$brick</object><object id=\"3\">$group</object>", "<item objectid=\"1\"/><item objectid=\"3\"/>")
+    let own = "<object id=\"1\"><metadata key=\"extruder\" value=\"4\"/>$part\"2\"/></part></object>"
+    assert slots(alone, "$own<object id=\"3\">$part\"3\"/></part></object>")? == [.Some(4), .Some(3), .None]
+    assert slots(alone, own)? == [.Some(4), .None, .None]
+    assert slots(alone, "<object id=\"1\">$part\"2\"/></part></object>")? == [.Some(2), .None, .None]
+}
+
+test "the name of a material is that of the largest area, also when two have one color" {
+    // six sides of two triangles: five in white PLA, and the last one half in white PETG
+    let brick = mesh_xml(cad.box(1.0, 1.0, 1.0)?)
+    let last = brick.rfind("<triangle ") ?? 0
+    let painted = "${brick[0..last]}<triangle pid=\"5\" p1=\"1\" ${brick[(last + 10)..brick.len()]}"
+    let list = "<basematerials id=\"5\"><base name=\"PLA\" displaycolor=\"#FFFFFF\"/><base name=\"PETG\" displaycolor=\"#FFFFFF\"/></basematerials>"
+    let r = threemf(model_xml("$list<object id=\"1\" pid=\"5\" pindex=\"0\">$painted</object>", "<item objectid=\"1\"/>"))?
+    assert r.parts[0].material == .Some("PLA") && r.parts[0].color == .Some(cad.Color { red: 255, green: 255, blue: 255 })
+    // both look the same, so the solid has one color as a whole
+    let whole = r.parts[0].painted()?
+    assert whole.len() == 1 && whole[0].color() == r.parts[0].color
 }

@@ -1,8 +1,8 @@
 # Printable files
 
 The package `print` turns named parts into 3MF files for OrcaSlicer and other
-slicers. It is written in Blood alone and does not depend on `cad`, so any
-program that makes meshes can use it, from Blood or through a folder of files.
+slicers. Any program that makes meshes can use it, from Blood or through a folder
+of files. It uses `cad` only to see whether bodies of one part overlap.
 
 ## The files
 
@@ -19,7 +19,8 @@ it and give it its own walls. Units are millimeters.
 
 OrcaSlicer opens `box.3mf` as a new project, and the file asks it to change no
 printer, filament or process setting. Slice it there and save it under a name of
-your own.
+your own. Parts with a filament slot above 1 add filaments, as
+[Several filaments](#several-filaments) says.
 
 OrcaSlicer spaces plates by the width of its own bed. `box.3mf` therefore fits
 printers whose bed has the size given in the project. For any other bed, use the
@@ -71,8 +72,65 @@ Blood's `zip` package.
   second puts the part in the finished object. A `Pose` only turns and moves.
 - `Project.new` refuses an id that is used twice and a part that hangs over the
   bed. It does not look for parts that overlap on a plate.
+- `Part.new` takes a `Material` as its last argument, and `Part.of_bodies` makes a
+  part of several bodies. See below.
 - A `print.Error` has a `kind` to match on, the part or file as its `subject`,
   and a `reason`.
+
+## Several filaments
+
+A `Material` is a filament slot, with a name and a color if you like. Slot 1 is the
+first filament in OrcaSlicer. A part may consist of several bodies, each with its own
+slot, such as a sign with letters in another color:
+
+```blood
+let white = print.Material.new(1, .Some("White PLA"), .Some(cad.Color.hex("#F0F0F0")?))?
+let red = print.Material.new(2, .Some("Red PLA"), .Some(cad.Color.hex("#C01020")?))?
+let bodies: Vec<print.Body> = [
+    print.Body.new(print.PartId.new("plate")?, plate, .Some(white)),
+    print.Body.new(print.PartId.new("letters")?, letters, .Some(red)),
+]
+let sign = print.Part.of_bodies(print.PartId.new("sign")?, bodies, print.STILL, print.STILL)?
+```
+
+- The bodies stay together as one object. Each mesh lies where it belongs in the
+  part, and the lowest one stands at z = 0.
+- Bodies may touch, and must not overlap. For an inlay, cut its shape out of the
+  other body. A shared space thicker than 0.001 mm is refused with the kind
+  `Overlap` and its volume. So are bodies that touch in a way that leaves this open.
+- Comparing bodies that lie inside or around each other takes time: 200 round inlays in
+  one plate take about ten seconds. Bodies that would take over a minute or so are refused
+  with `TooLarge`.
+- Slots go from 1 to 32. A slot has the same name and color everywhere in a project,
+  or `Project.new` refuses it with `BadMaterial`.
+- A body without a material prints with the filament of its object, which is the first
+  one if nobody changes it.
+
+Faces of one body can have other filaments than the rest. Color a solid as
+[inspect.md](inspect.md) shows, and give `Body.painted` a filament for each of its colors:
+
+```blood
+let sign = solid.painted().with_color(cad.Color.hex("#F0F0F0")?).with_face_color(top, cad.Color.hex("#C01020")?)?
+let body = print.Body.painted(print.PartId.new("sign")?, sign, [white, red])?
+```
+
+- A color without a filament in the list is refused with `BadMaterial`. So is a face
+  without any color, unless the solid has one as a whole.
+- `box.3mf` has the colors of faces as if you had painted them in OrcaSlicer, and in the
+  way of the 3MF standard. `plate-1.3mf` and `assembly.3mf` have only the second one,
+  so that they stay plain 3MF, and OrcaSlicer shows no colors on their faces.
+- OrcaSlicer decides how deep a painted face goes. Make letters a body of their own if
+  their depth matters.
+
+OrcaSlicer reads the slots of parts and bodies from all of the files, and adds filaments
+until the highest slot exists. It keeps the filaments and colors that you have, and
+does not take those of the file. **After you open `box.3mf`, look at the list
+of filaments, and choose the filament and the color of every added one.** They all start
+as the same filament in the same color.
+
+Names and colors are in the files the way the 3MF standard describes, as base
+materials. A material without a color is not listed there. A project without materials
+gives the same files as before there were any.
 
 ## From another program
 
@@ -116,11 +174,27 @@ build/pack my-parts/parts.json out/box
   directions go, and then the move.
 - `plates` alone says where a part is. Plates count from 1, and each part is on
   exactly one.
+- `material` is optional: `{ "slot": 2, "name": "Red PLA", "color": "#C01020" }`,
+  where `name` and `color` may be left out.
+- `faces` is optional, for triangles with another filament than the rest of the mesh:
+  `[{ "material": { "slot": 3, "color": "#1E90FF" }, "first": 120, "count": 40 }]`. These
+  are 40 triangles from number 120 on, counted from 0 as the STL file lists them. The
+  entries go up and do not overlap. With `faces`, every material needs a `color`.
+- A part of several bodies has `bodies` in place of `mesh`, `sha256`, `material` and
+  `faces`. Each body has an `id`, `mesh`, `sha256`, and maybe a `material` and `faces`:
+
+  ```json
+  "bodies": [
+    { "id": "plate", "mesh": "parts/sign.plate.stl", "sha256": "...", "material": { "slot": 1 } },
+    { "id": "letters", "mesh": "parts/sign.letters.stl", "sha256": "...", "material": { "slot": 2 } }
+  ]
+  ```
 - Other fields are skipped. Sizes and volumes are measured from the mesh.
 
 One project may have 36 plates, 1,000 parts and 5,000,000 triangles, with
-2,000,000 in one part. `Project.parts_files` writes such a folder from Blood, and
-`print.read_project` reads one.
+2,000,000 in one mesh, and a part may have 1,000 bodies. `parts.json` may have 4,000,000
+bytes. `Project.parts_files` writes such a folder from Blood, or fails if it would be
+larger. `print.read_project` reads one.
 
 ## Revisions
 

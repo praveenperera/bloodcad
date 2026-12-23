@@ -164,6 +164,24 @@ fn Scene.is_cut_by(s: Scene, c: Cut) -> bool {
     s.parts.any({ p => p.is_cut_by(c, slack) })
 }
 
+/// The lowest height of each part, where the bodies of one part count as a whole
+fn Scene.lowest(s: Scene) -> Vec<(str, f64)> {
+    let list: Vec<(str, f64)> = []
+    let places: Map<str, u64> = Map.new()
+    for p in s.parts {
+        let low = p.extent().low.z
+        if p.owner is .Some(owner) {
+            if places.lookup(owner) is .Some(i) {
+                list[i].1 = list[i].1.min(low)
+                continue
+            }
+            places.insert(owner.clone(), list.len())
+            list.push((owner.clone(), low))
+        } else { list.push((p.name.clone(), low)) }
+    }
+    list
+}
+
 fn Scene.problems(s: Scene) -> Vec<str> {
     let list = [p.fault() for p in s.parts if p.flawed]
     for i in 0..s.overlaps.len() {
@@ -174,10 +192,9 @@ fn Scene.problems(s: Scene) -> Vec<str> {
         let e = s.solid_extent
         let (x, y) = (b.width / 2.0 + s.extent.rounding(at(1.0, 0.0, 0.0)), b.depth / 2.0 + s.extent.rounding(at(0.0, 1.0, 0.0)))
         if e.low.x < -x || e.high.x > x || e.low.y < -y || e.high.y > y { list.push("the parts run off the bed") }
-        for p in s.parts {
-            let low = p.extent().low.z
-            if low > OFF_BED { list.push("${p.name} floats ${short(low)} mm above the bed") }
-            if low < -OFF_BED { list.push("${p.name} reaches ${short(-low)} mm below the bed") }
+        for (name, low) in s.lowest() {
+            if low > OFF_BED { list.push("$name floats ${short(low)} mm above the bed") }
+            if low < -OFF_BED { list.push("$name reaches ${short(-low)} mm below the bed") }
         }
     }
     list

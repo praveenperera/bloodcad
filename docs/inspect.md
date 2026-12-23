@@ -125,7 +125,9 @@ So look at `holes` in the report when a file had wide ones.
 
 `Solid.painted()` gives a solid that carries colors and tags on its faces.
 `Painted.moved`, `union`, `cut` and `intersect` keep them, and a cut face looks like
-the tool. `triangle_colors` gives one color per triangle for a file writer.
+the tool. `triangle_colors` gives one color per triangle for a file writer. `print.Body.painted`
+takes such a solid to 3MF, and `painted` on a part of `files.read_threemf` gives one
+back.
 
 The result has the color of the first part as a whole, and faces without any color take
 it. When the first part has none, its faces stay without one.

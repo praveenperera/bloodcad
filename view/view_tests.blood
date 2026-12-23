@@ -333,6 +333,14 @@ test "a part that is not on the bed is named" {
         assert d.problems.len() == if words == "" { 0 } else { 1 }
         for p in d.problems { assert p == words }
     }
+    // a body on top of another one of its part does not float, unless the whole part does
+    for (low, words) in [(0.0f64, ""), (3.0, "sign floats 3 mm above the bed")] {
+        let base = block(at(0.0, 0.0, low), at(10.0, 10.0, low + 4.0)).part("sign.base")?
+        let mark = block(at(2.0, 2.0, low + 4.0), at(6.0, 6.0, low + 5.0)).part("sign.mark")?
+        let bodies: Vec<Part> = [mark.with_owner("sign"), base.with_owner("sign")]
+        let d = Sheet.on_bed(Sheet.with_views(Sheet.new("plate", bodies), [.Front]), bed).draw()?
+        assert std.text.join(d.problems, "; ") == words
+    }
 }
 
 test "a cut through the air between two bodies is refused, and the usual cut finds a body" {

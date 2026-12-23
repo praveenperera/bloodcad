@@ -53,7 +53,12 @@ pub struct Mesh { priv points: Vec<Point>, priv triangles: Vec<[u32; 3]> }
 /// Points at the same position become one, so a producer may repeat them along sharp edges. Points that
 /// differ stay apart, since moving them would hide a gap. A triangle with two corners in one position
 /// covers nothing and is left out, and the edges beside it still have to meet
-pub fn Mesh.new(points: [Point], triangles: [[u32; 3]]) -> Mesh fails { Error } {
+pub fn Mesh.new(points: [Point], triangles: [[u32; 3]]) -> Mesh fails { Error } { traced(points, triangles)?.mesh }
+
+/// A mesh with the numbers of the triangles that are left in it, out of the `of` that it was made from
+struct Traced { mesh: Mesh, kept: Vec<u64>, of: u64 }
+
+priv fn traced(points: [Point], triangles: [[u32; 3]]) -> Traced fails { Error } {
     if triangles.len() > MAX_TRIANGLES || points.len() > 3 * MAX_TRIANGLES {
         fail problem(.TooLarge, "mesh", "it has more than $MAX_TRIANGLES triangles")
     }
@@ -63,7 +68,8 @@ pub fn Mesh.new(points: [Point], triangles: [[u32; 3]]) -> Mesh fails { Error } 
         }
     }
     let rounded: Vec<Point> = [single(points[i], i)? for i in 0..points.len()]
-    let mesh = joined(rounded, triangles)
+    let kept: Vec<u64> = []
+    let mesh = joined(rounded, triangles, mut kept)
     if mesh.triangles.len() == 0 { fail problem(.BadMesh, "mesh", "it has no triangles") }
     for t in mesh.triangles {
         // single precision differences and products are exact in double precision, so zero means flat
@@ -73,7 +79,7 @@ pub fn Mesh.new(points: [Point], triangles: [[u32; 3]]) -> Mesh fails { Error } 
         }
     }
     check_shells(mesh, shells(mesh)?)?
-    mesh
+    Traced { mesh, kept, of: triangles.len() }
 }
 
 priv fn single(p: Point, at: u64) -> Point fails { Error } {
@@ -88,7 +94,7 @@ priv fn single(p: Point, at: u64) -> Point fails { Error } {
 @derive(Copy, Eq, Ord) struct Spot { xy: u64, z_place: u64 }
 
 /// Gives equal positions one number, in the order in which the triangles use them
-priv fn joined(points: [Point], triangles: [[u32; 3]]) -> Mesh {
+priv fn joined(points: [Point], triangles: [[u32; 3]], mut kept: Vec<u64>) -> Mesh {
     let spots: Vec<Spot> = []
     for i in 0..points.len() {
         let p = points[i]
@@ -104,9 +110,11 @@ priv fn joined(points: [Point], triangles: [[u32; 3]]) -> Mesh {
     let unused = std.u32.MAX
     let numbers: Vec<u32> = [unused for _ in 0..points.len()]
     let mesh = Mesh { points: [], triangles: [] }
-    for t in triangles {
+    for k in 0..triangles.len() {
+        let t = triangles[k]
         let c = [same[t[0].to_u64()], same[t[1].to_u64()], same[t[2].to_u64()]]
         if c[0] == c[1] || c[1] == c[2] || c[2] == c[0] { continue }
+        kept.push(k)
         for i in c {
             if numbers[i] == unused {
                 numbers[i] = mesh.points.len().to_u32()

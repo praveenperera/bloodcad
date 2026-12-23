@@ -4,18 +4,26 @@ import { inflateRawSync } from "node:zlib";
 
 export type Point = [number, number, number];
 export type Mesh = { points: Point[]; triangles: [number, number, number][] };
+export type Material = { name: string; color: string };
+/** Triangles that name a base material of their own, or carry the brush strokes of OrcaSlicer, by their number */
+export type Faces = Map<number, { material?: Material; brush?: string }>;
+/** An object, with the base material that it names */
+export type ThreeMfObject = { name: string; material?: Material; mesh?: Mesh; faces: Faces; components: { id: string; transform: number[] }[] };
 export type ThreeMf = {
   names: string[];
   parts: Map<string, string>;
   unit?: string;
   metadata: Map<string, string>;
-  objects: Map<string, { name: string; mesh?: Mesh; components: { id: string; transform: number[] }[] }>;
+  /** The base materials of each list, by its number */
+  materials: Map<string, Material[]>;
+  objects: Map<string, ThreeMfObject>;
   items: { id: string; transform: number[] }[];
 };
 
 /** Reads every entry of a ZIP archive, by the list at its end */
 export const readZip = (path: string): Map<string, Buffer> => parseZip(readFileSync(path), path);
-function parseZip(data: Buffer, path: string): Map<string, Buffer> {
+/** Reads every entry of a ZIP archive from memory. `path` is for messages */
+export function parseZip(data: Buffer, path: string): Map<string, Buffer> {
   const end = data.lastIndexOf(Buffer.from([0x50, 0x4b, 5, 6]));
   if (end < 0) throw new Error(`${path} is not a ZIP archive`);
   const entries = new Map<string, Buffer>();
@@ -79,19 +87,32 @@ export function parse3mf(data: Buffer, path: string): ThreeMf {
   if (!model) throw new Error(`${path} has no model`);
   const types = tags(text.get("[Content_Types].xml") ?? "").filter((t) => t.name === "Default" && t.open).map((t) => t.attributes.Extension);
   for (const name of entries.keys()) if (name !== "[Content_Types].xml" && !types.includes(name.split(".").pop()!)) throw new Error(`${name} has no content type`);
-  const result: ThreeMf = { names: [...entries.keys()], parts: text, metadata: new Map(), objects: new Map(), items: [] };
-  let object: { name: string; mesh?: Mesh; components: { id: string; transform: number[] }[] } | undefined;
+  const result: ThreeMf = { names: [...entries.keys()], parts: text, metadata: new Map(), materials: new Map(), objects: new Map(), items: [] };
+  let object: ThreeMfObject | undefined, list: Material[] | undefined;
   for (const { name, attributes: a, open, text } of tags(model)) {
     if (!open) continue;
     if (name === "model") result.unit = a.unit;
     if (name === "metadata") result.metadata.set(a.name, text);
+    if (name === "basematerials" || name === "object") {
+      if (result.objects.has(a.id) || result.materials.has(a.id)) throw new Error(`number ${a.id} is there twice`);
+    }
+    if (name === "basematerials") result.materials.set(a.id, (list = []));
+    if (name === "base") list!.push({ name: a.name, color: a.displaycolor });
     if (name === "object") {
-      if (result.objects.has(a.id)) throw new Error(`object ${a.id} is there twice`);
-      result.objects.set(a.id, (object = { name: a.name, components: [] }));
+      // the standard asks for a list that comes first
+      const material = a.pid === undefined ? undefined : result.materials.get(a.pid)?.[number(a.pindex)];
+      if (a.pid !== undefined && !material) throw new Error(`object ${a.id} has a material that does not exist`);
+      result.objects.set(a.id, (object = { name: a.name, material, faces: new Map(), components: [] }));
     }
     if (name === "mesh") object!.mesh = { points: [], triangles: [] };
     if (name === "vertex") object!.mesh!.points.push([a.x, a.y, a.z].map((x) => Math.fround(number(x))) as Point);
-    if (name === "triangle") object!.mesh!.triangles.push([number(a.v1), number(a.v2), number(a.v3)]);
+    if (name === "triangle") {
+      const material = a.pid === undefined ? undefined : result.materials.get(a.pid)?.[number(a.p1)];
+      // the standard wants a material for the whole object too, for the triangles without one
+      if (a.pid !== undefined && !(material && object!.material)) throw new Error(`a triangle names a material that does not exist, or its object has none`);
+      if (material || a.paint_color) object!.faces.set(object!.mesh!.triangles.length, { material, brush: a.paint_color });
+      object!.mesh!.triangles.push([number(a.v1), number(a.v2), number(a.v3)]);
+    }
     if (name === "component") object!.components.push({ id: a.objectid, transform: transform(a.transform) });
     if (name === "item") result.items.push({ id: a.objectid, transform: transform(a.transform) });
   }

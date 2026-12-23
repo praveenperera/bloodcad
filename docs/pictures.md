@@ -87,8 +87,10 @@ smaller than a hundredth of the space where both parts could meet. The volume is
 estimate.
 
 A folder with `parts.json`, as described in [printing.md](printing.md), is shown
-assembled. With `--plate 1` you see the parts of that plate on their bed, and a
-warning if they run off it, float above it or reach below it:
+assembled. Bodies of one part have names such as `sign.letters`, and a part or body
+whose filament has a color is drawn in it, and so is a face with a filament of its own.
+With `--plate 1` you see the parts of that plate on their bed, and a warning if they run
+off it, float above it or reach below it. The bodies of a part count as a whole here:
 
 ```sh
 build/view out/bassinet-170 --plate 2 --overhangs -o plate.png
@@ -121,7 +123,7 @@ std.sys.Fs.write_atomic("tray.png", drawing.picture.to_png())?
 
 - `Mesh.from_solid`, `Mesh.from_stl` and `Mesh.from_triangles` read a shape.
 - `Part.new` refuses an open or inverted mesh, and `Part.flawed` takes any.
-  `see_through`, `with_overhangs` and `with_face` change how it is drawn.
+  `with_color`, `see_through`, `with_overhangs` and `with_face` change how it is drawn.
 - `Sheet.new` has the usual six views. `with_views`, `with_width`, `with_point`, `zoomed` and
   `on_bed` change it.
 - A `Drawing` has the `picture`, the `problems` in words, the `overlaps` with their

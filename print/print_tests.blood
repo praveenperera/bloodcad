@@ -351,9 +351,310 @@ test "a broken parts.json is refused with the place of the problem" {
 
 test "a broken STL file is refused" {
     let good = block(10.0, 10.0, 10.0)?.to_stl()
-    assert read_stl(good)?.volume() == 1000.0
+    assert read_stl(good)?.mesh.volume() == 1000.0
     assert said(try read_stl(good[0..83])) == "mesh: it is too short for an STL file"
     assert said(try read_stl(good[0..good.len() - 1])) == "mesh: its length does not fit the 12 triangles that it states"
     let text = "solid box".repeat(20)
     assert said(try read_stl(std.bytes.of_str(text))).ends_with("Text STL files are not supported")
+}
+
+/// A block between two corners as a body
+fn piece(id: str, low: Point, high: Point, slot: u64) -> Body fails { Error } {
+    Body.new(PartId.new(id)?, Mesh.new(corners(low, high), faces())?, .Some(Material.new(slot)?))
+}
+/// A plate of 40 x 20 x 5 mm with a bar on or in it
+fn badge(low: f64, high: f64) -> Result<Part, Error> {
+    try {
+        let bodies: Vec<Body> = [piece("base", at(-20.0, -10.0, 0.0), at(20.0, 10.0, 5.0), 1)?, piece("bar", at(-15.0, -2.0, low), at(15.0, 2.0, high), 2)?]
+        Part.of_bodies(PartId.new("badge")?, bodies, STILL, STILL)?
+    }
+}
+fn text_in(f: File, name: str) -> str fails { zip.Error, std.NotFound, std.Malformed } {
+    let archive = zip.Archive.from_bytes(f.bytes())?
+    std.text.from_utf8(archive.bytes_at(need(archive.find(name))?, zip.Options {})?)?
+}
+fn need<T>(move x: Option<T>) -> T fails { std.NotFound } { match move x { .Some(v) => v, .None => fail std.NotFound {} } }
+
+test "bodies of one part may touch, and are refused when they share material" {
+    // on top, a hair inside as files round it, and far below
+    for (low, high) in [(5.0f64, 6.0f64), (5.0000001, 6.0), (4.99995, 6.0)] { assert badge(low, high) is .Ok(p) && p.bodies().len() == 2 }
+    // sunk in, flush with the top, wholly inside and through both sides
+    for (low, high, volume) in [(4.0f64, 6.0f64, "120"), (4.0, 5.0, "120"), (1.0, 2.0, "120"), (0.0, 5.0, "600")] {
+        assert said(badge(low, high)) == "part \"badge\", body \"bar\": it shares $volume mm3 with body \"base\". Cut one out of the other"
+        assert kind(badge(low, high)) == .Some(.Overlap)
+    }
+    // the lowest body counts, whichever it is
+    assert said(badge(-1.0, 0.0)) == "part \"badge\": its underside is at z = -1 mm in place of 0"
+    let none: Vec<Body> = []
+    assert said(try Part.of_bodies(PartId.new("badge")?, none, STILL, STILL)) == "part \"badge\": it has no bodies"
+    let twins: Vec<Body> = [piece("a", at(0.0, 0.0, 0.0), at(1.0, 1.0, 1.0), 1)?, piece("a", at(2.0, 0.0, 0.0), at(3.0, 1.0, 1.0), 1)?]
+    assert said(try Part.of_bodies(PartId.new("badge")?, twins, STILL, STILL)) == "part \"badge\": two of its bodies are called \"a\""
+}
+
+test "an inlay fits the hole that was cut for it, at any angle" {
+    for turn in [0.0f64, 17.0, 33.3, 45.0] {
+        let place = cad.Affine.turn_z(turn).then(cad.Affine.shift(cad.v3(31.7, 12.9, 0.0)))
+        let base = cad.box(60.0, 40.0, 4.0, .Corner(cad.v3(-30.0, -20.0, 0.0)))?.moved(place)?
+        let peg = cad.cylinder(7.0, 2.0)?.moved(cad.Affine.shift(cad.v3(5.0, 3.0, 2.0)).then(place))?
+        let bodies: Vec<Body> = [Body.new(PartId.new("base")?, mesh_of(cad.cut(base, peg)?)?), Body.new(PartId.new("peg")?, mesh_of(peg)?)]
+        let got = said(try Part.of_bodies(PartId.new("sign")?, bodies, STILL, STILL))
+        std.r#test.assert_eq("turned $turn gave $got", got == "accepted", true)
+        let full: Vec<Body> = [Body.new(PartId.new("base")?, mesh_of(base)?), Body.new(PartId.new("peg")?, mesh_of(peg)?)]
+        assert kind(try Part.of_bodies(PartId.new("sign")?, full, STILL, STILL)) == .Some(.Overlap)
+    }
+}
+
+/// A block with its lowest corner at a place
+fn brick(x: f64, y: f64, z: f64, low: cad.V3) -> cad.Solid fails { cad.ShapeError } { cad.box(x, y, z, .Corner(low))? }
+fn pair(a: cad.Solid, b: cad.Solid) -> Vec<Body> fails { Error } { [Body.new(PartId.new("a")?, mesh_of(a)?), Body.new(PartId.new("b")?, mesh_of(b)?)] }
+
+test "a deep overlap is found next to a wide and thin one" {
+    let base = brick(200.0, 200.0, 3.0, cad.v3(-100.0, -100.0, 0.0))?
+    for sunk in [0.0f64, 0.0001] {
+        let lid = brick(200.0, 200.0, 3.0, cad.v3(-100.0, -100.0, 3.0 - sunk))?
+        // alone it is as thin as the rounding, and a small peg below makes it a real overlap
+        check_apart(pair(base, lid)?)?
+        let got = try check_apart(pair(base, cad.union(lid, brick(4.0, 4.0, 3.0, cad.v3(0.0, 0.0, 1.0))?)?)?)
+        assert kind(got) == .Some(.Overlap)
+    }
+    let deep = try check_apart(pair(base, brick(200.0, 200.0, 3.0, cad.v3(-100.0, -100.0, 2.998))?)?)
+    assert kind(deep) == .Some(.Overlap)
+}
+
+test "bodies that are easy to tell apart cost little, and the work has a limit" {
+    // slanted rods, whose boxes meet
+    let place = cad.Affine.turn_x(35.0).then(cad.Affine.turn_z(30.0))
+    let rod = cad.box(1.0, 1.0, 120.0)?.moved(place)?
+    let rods: Vec<Body> = []
+    for i in 0..200u64 { rods.push(Body.new(PartId.new("rod-$i")?, mesh_of(rod.moved(cad.Affine.shift(cad.v3((i % 16).to_f64() * 3.0, (i / 16).to_f64() * 3.0, 0.0)))?)?)) }
+    check_apart(rods, 60_000)?
+    assert kind(try check_apart(rods, 10_000)) == .Some(.TooLarge)
+    // a ring around a peg has to be compared, as no plane is between them
+    let ring = cad.cut(cad.cylinder(10.0, 5.0)?, cad.cylinder(5.0, 5.0)?)?
+    let both = pair(ring, cad.cylinder(4.0, 5.0)?)?
+    check_apart(both)?
+    assert kind(try check_apart(both, 100)) == .Some(.TooLarge)
+    let wide = pair(ring, cad.cylinder(5.5, 5.0)?)?
+    assert kind(try check_apart(wide)) == .Some(.Overlap)
+}
+fn mesh_of(s: cad.Solid) -> Mesh fails { Error } {
+    let points: Vec<Point> = [at(p.x, p.y, p.z) for p in s.points()]
+    let c = s.corners()
+    let triangles: Vec<[u32; 3]> = [[c[3 * t].to_u32(), c[3 * t + 1].to_u32(), c[3 * t + 2].to_u32()] for t in 0..(c.len() / 3)]
+    Mesh.new(points, triangles)?
+}
+
+test "slots, names and colors of filaments are checked" {
+    assert cad.Color.hex("#1e90Ff")? == cad.Color { red: 0x1e, green: 0x90, blue: 0xff } && cad.Color.hex("#1e90Ff")?.to_hex() == "#1E90FF"
+    for bad in ["", "1E90FF", "#1E90F", "#1E90FFF", "#1E90FG", "red"] { assert said(try read_color(bad)) == "color \"$bad\": a color looks like #1E90FF" }
+    for bad in [0u64, 33] { assert said(try Material.new(bad)) == "slot $bad: filament slots go from 1 to 32" }
+    assert kind(try Material.new(1, .Some("a\nb"))) == .Some(.BadMaterial)
+    let white = Material.new(2, .Some("White PETG"), .Some(cad.Color.hex("#FFFFFF")?))?
+    assert white.slot() == 2 && white.name() == .Some("White PETG") && white.color() is .Some(c) && c.blue == 255
+
+    let black = Material.new(2, .Some("Black PETG"))?
+    let parts: Vec<Part> = [
+        Part.new(PartId.new("a")?, block(1.0, 1.0, 1.0)?, STILL, STILL, .Some(white))?,
+        Part.new(PartId.new("b")?, block(1.0, 1.0, 1.0)?, STILL, STILL, .Some(black))?,
+    ]
+    assert said(try Project.new("box", Bed.new(100.0, 100.0)?, [Plate.new("a", parts)?])) == "part \"b\": slot 2 has another name or color in an earlier part"
+}
+
+/// A badge of two bodies on slots 1 and 3, a plain knob, and a cap on slot 2 whose filament has no color
+fn colored() -> Project fails { Error, cad.InspectError } {
+    let black = Material.new(1, .Some("Black & matte"), .Some(cad.Color.hex("#112233")?))?
+    let red = Material.new(3, .None, .Some(cad.Color.hex("#EE2222")?))?
+    let bodies: Vec<Body> = [
+        Body.new(PartId.new("base")?, Mesh.new(corners(at(-20.0, -10.0, 0.0), at(20.0, 10.0, 5.0)), faces())?, .Some(black)),
+        Body.new(PartId.new("bar")?, Mesh.new(corners(at(-15.0, -2.0, 5.0), at(15.0, 2.0, 6.0)), faces())?, .Some(red)),
+    ]
+    let badge = Part.of_bodies(PartId.new("badge")?, bodies, Pose.moved(30.0, 0.0, 0.0)?, Pose.moved(0.0, 0.0, 7.0)?)?
+    let cap = Part.new(PartId.new("cap")?, block(8.0, 8.0, 3.0)?, STILL, STILL, .Some(Material.new(2)?))?
+    let first: Vec<Part> = [badge, part("knob", block(5.0, 5.0, 5.0)?, STILL)?]
+    let second: Vec<Part> = [cap]
+    let plates: Vec<Plate> = [Plate.new("one", first)?, Plate.new("two", second)?]
+    Project.new("set", Bed.new(256.0, 256.0)?, plates)?
+}
+
+test "filaments go into the files for OrcaSlicer and for other programs" {
+    let project = colored()?
+    let slots: Vec<u64> = [m.slot() for m in project.filaments()]
+    assert slots == [1, 2, 3]
+    let files = project.threemf_files()?
+    let model = text_in(files[0], "3D/3dmodel.model")?
+    let settings = text_in(files[0], "Metadata/model_settings.config")?
+    // only the filaments with a color are in the list of the standard, which has to have one for each
+    assert model.contains("  <basematerials id=\"1\">\n   <base name=\"Black &amp; matte\" displaycolor=\"#112233\"/>\n   <base name=\"slot 3\" displaycolor=\"#EE2222\"/>\n  </basematerials>\n")
+    assert model.contains("<object id=\"2\" type=\"model\" name=\"base\" pid=\"1\" pindex=\"0\">") && model.contains("<object id=\"3\" type=\"model\" name=\"bar\" pid=\"1\" pindex=\"1\">")
+    assert model.contains("<object id=\"4\" type=\"model\" name=\"badge\">\n   <components>\n    <component objectid=\"2\"") && model.contains("<object id=\"6\" type=\"model\" name=\"cap\">\n   <mesh>")
+    assert model.contains("<metadata name=\"orca_published_material_keys\">[{&quot;slot&quot;:2}]</metadata>") && model.contains("filament_colour = #FFFFFF;#FFFFFF;#FFFFFF\n</metadata>")
+    assert settings.contains("<object id=\"4\">\n  <metadata key=\"name\" value=\"badge\"/>\n  <part id=\"2\" subtype=\"normal_part\">\n   <metadata key=\"name\" value=\"base\"/>\n   <metadata key=\"extruder\" value=\"1\"/>\n  </part>\n  <part id=\"3\" subtype=\"normal_part\">\n   <metadata key=\"name\" value=\"bar\"/>\n   <metadata key=\"extruder\" value=\"3\"/>\n")
+    assert settings.contains("<metadata key=\"name\" value=\"cap\"/>\n  <metadata key=\"extruder\" value=\"2\"/>\n  <part id=\"6\"")
+    assert settings.contains("<metadata key=\"name\" value=\"knob\"/>\n  <part id=\"5\"")
+    // the corners of the whole part go into both of its bodies, and a part of one body stays as it is
+    let ends = "     <vertex x=\"-20.0\" y=\"-10.0\" z=\"0.0\"/>\n     <vertex x=\"20.0\" y=\"10.0\" z=\"6.0\"/>\n    </vertices>"
+    let left = model.replace(ends, "")
+    assert model.len() == left.len() + 2 * ends.len()
+    // a plate instance names the whole part and not its bodies
+    assert settings.contains("<metadata key=\"object_id\" value=\"4\"/>") && !settings.contains("<metadata key=\"object_id\" value=\"2\"/>")
+
+    let plate = text_in(files[1], "3D/3dmodel.model")?
+    assert !plate.contains("orca") && plate.contains("<basematerials id=\"1\">") && text_in(files[1], "Metadata/model_settings.config")?.contains("extruder")
+    let whole = text_in(files[3], "3D/3dmodel.model")?
+    assert whole.contains("name=\"badge.bar\" pid=\"1\" pindex=\"1\">") && whole.contains("<component objectid=\"3\" transform=\"1 0 0 0 1 0 0 0 1 0 0 7\"/>")
+
+    // one filament needs no further ones, and without a color there is no list
+    let single: Vec<Part> = [Part.new(PartId.new("cap")?, block(8.0, 8.0, 3.0)?, STILL, STILL, .Some(Material.new(1)?))?]
+    let small = Project.new("one", Bed.new(100.0, 100.0)?, [Plate.new("one", single)?])?.threemf_files()?
+    let text = text_in(small[0], "3D/3dmodel.model")?
+    assert !text.contains("basematerials") && !text.contains("material_keys") && !text.contains("filament_colour") && text.contains("<object id=\"1\" type=\"model\" name=\"cap\">")
+}
+
+test "a project without filaments gives the files that it always gave" {
+    let known: [str; 4] = [
+        "e0e22c98d513b3f3c960de08c95930730a8f90ffca69b110b8d8aa860576f8b6", "bb3912faf2bd439b593d5c42579a921c71f428dbf3e6129c08897b7e9616a1d9",
+        "5e675671f17d04507ad1788d587604398b6b52ea387e8651db6d336d0579bd39", "8961a8723e086857f165c283fe1bd826705d0dba2a0f40105065d1d846226da5",
+    ]
+    let files = sample(80.0)?.threemf_files()?
+    for i in 0..files.len() { std.r#test.assert_eq(files[i].path(), hash(files[i].bytes()), known[i].clone()) }
+}
+
+test "parts.json keeps bodies and filaments, and refuses broken ones" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let folder = t.path()
+        let project = colored()?
+        let files = project.parts_files()?
+        let paths: Vec<str> = [f.path() for f in files]
+        assert paths == ["parts/badge.base.stl", "parts/badge.bar.stl", "parts/knob.stl", "parts/cap.stl", "parts.json"]
+        let _ = save(folder, files)?
+        let list = "$folder/parts.json"
+        let back = read_project(list)?
+        let (a, b) = (project.threemf_files()?, back.threemf_files()?)
+        for i in 0..a.len() { assert a[i].bytes() == b[i].bytes() }
+        let good = std.sys.Fs.read_text(list)?
+        assert !good.contains("null")
+        let bar = "\"mesh\": \"parts/badge.bar.stl\""
+        for (from, to, want) in [
+            ("\"slot\": 2", "\"slot\": 40", "part \"cap\": slot 40: filament slots go from 1 to 32"),
+            ("#EE2222", "red", "part \"badge\", body \"bar\": color \"red\": a color looks like #1E90FF"),
+            ("\"id\": \"bar\"", "\"id\": \"base\"", "part \"badge\": two of its bodies are called \"base\""),
+            ("\"id\": \"knob\",", "\"id\": \"knob\", \"bodies\": [],", "part \"knob\": a part has either mesh and sha256, or bodies that have them"),
+            ("\"mesh\": \"parts/knob.stl\",", "", "part \"knob\": a part has either mesh and sha256, or bodies that have them"),
+            (bar, "\"mesh\": \"../bar.stl\"", "part \"badge\", body \"bar\": \"../bar.stl\" is not a plain path inside the folder of parts.json"),
+            (hash(files[1].bytes()), hash(files[0].bytes()), "part \"badge\", body \"bar\": parts/badge.bar.stl does not have the stated sha256"),
+            ("\"slot\": 3", "\"slot\": 1", "part \"badge\": slot 1 has another name or color in an earlier part"),
+        ] {
+            assert good.contains(from)
+            std.sys.Fs.write(list, std.bytes.of_str(good.replace(from, to)))?
+            let got = said(try read_project(list))
+            std.r#test.assert_eq("$from to $to gave $got", got.starts_with(want), true)
+        }
+    }
+}
+
+/// A dice of 10 mm in black, with a red top and a blue side
+fn dice() -> cad.Painted fails { cad.ShapeError, cad.InspectError } {
+    let s = cad.box(10.0, 10.0, 10.0)?
+    let faces = s.topology()?
+    let (top, side) = (faces.find_face(cad.face_finder().facing(cad.Z_AXIS))?.chosen(), faces.find_face(cad.face_finder().facing(cad.X_AXIS))?.chosen())
+    s.painted().with_color(cad.Color.hex("#112233")?).with_face_color(top, cad.Color.hex("#EE2222")?)?.with_face_color(side, cad.Color.hex("#2222EE")?)?
+}
+fn inks() -> Vec<Material> fails { Error, cad.InspectError } {
+    [Material.new(2, .Some("Black"), .Some(cad.Color.hex("#112233")?))?, Material.new(1, .Some("Red"), .Some(cad.Color.hex("#EE2222")?))?, Material.new(18, .None, .Some(cad.Color.hex("#2222EE")?))?]
+}
+fn count(text: str, word: str) -> u64 { text.split(word).len() - 1 }
+
+test "the colors of faces go into the files as filaments" {
+    let body = Body.painted(PartId.new("dice")?, dice()?, inks()?)?
+    assert body.material() is .Some(m) && m.slot() == 2
+    // the triangles on each side of the mesh have the filament of that side
+    let found: Vec<u64> = [if m is .Some(x) { x.slot() } else { 0 } for m in body.triangle_materials()]
+    for t in 0..12u64 {
+        let on = [body.mesh().points[i.to_u64()] for i in body.mesh().triangles[t]]
+        let want: u64 = if on.all({ p => p.z == 10.0 }) { 1 } else if on.all({ p => p.x == 10.0 }) { 18 } else { 2 }
+        assert found[t] == want
+    }
+    let project = Project.new("game", Bed.new(100.0, 100.0)?, [Plate.new("one", [Part.of_bodies(PartId.new("dice")?, [body], STILL, STILL)?])?])?
+    let slots: Vec<u64> = [m.slot() for m in project.filaments()]
+    assert slots == [1, 2, 18]
+    let files = project.threemf_files()?
+    let model = text_in(files[0], "3D/3dmodel.model")?
+    // one filament has a short code in OrcaSlicer, and one from 18 on a long one
+    assert model.contains("name=\"dice\" pid=\"1\" pindex=\"1\">") && count(model, "<triangle ") == 12
+    assert count(model, " pid=\"1\" p1=\"0\" paint_color=\"4\"/>") == 2 && count(model, " pid=\"1\" p1=\"2\" paint_color=\"0FC\"/>") == 2 && count(model, "paint_color") == 4
+    assert model.contains("[{&quot;slot&quot;:17}]")
+    for i in [1u64, 2] {
+        let plain = text_in(files[i], "3D/3dmodel.model")?
+        assert !plain.contains("paint_color") && count(plain, " pid=\"1\" p1=\"0\"/>") == 2 && count(plain, " pid=\"1\" p1=\"2\"/>") == 2
+    }
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let _ = save(t.path(), project.parts_files()?)?
+        let list = "${t.path()}/parts.json"
+        let back = read_project(list)?.threemf_files()?
+        for i in 0..files.len() { assert files[i].bytes() == back[i].bytes() }
+        let good = std.sys.Fs.read_text(list)?
+        let wrong = "part \"dice\": its lists of faces are empty, out of order or longer than its mesh"
+        for (from, to, want) in [
+            ("\"first\": 8", "\"first\": 11", wrong.clone()), ("\"first\": 8", "\"first\": 18446744073709551615", wrong.clone()), ("\"first\": 10", "\"first\": 9", wrong.clone()),
+            ("\"count\": 2", "\"count\": 0", wrong.clone()), ("\"count\": 2", "\"count\": 5", wrong.clone()),
+            ("\"color\": \"#EE2222\"", "\"other\": 1", "part \"dice\": a body with several filaments needs a color for each"),
+            ("\"slot\": 18", "\"slot\": 2", "part \"dice\": slot 2 has another name or color in an earlier part"),
+        ] {
+            assert good.contains(from)
+            std.sys.Fs.write(list, std.bytes.of_str(good.replace(from, to)))?
+            std.r#test.assert_eq("$from to $to", said(try read_project(list)), want.clone())
+        }
+    }
+}
+
+test "a painted body needs a filament for each color, and a color for each face" {
+    let id = PartId.new("dice")?
+    assert said(try Body.painted(id.clone(), dice()?, inks()?[0..2])) == "body \"dice\": it has faces in #2222EE, and no filament in the list has this color"
+    let s = cad.box(1.0, 1.0, 1.0)?
+    let top = s.topology()?.find_face(cad.face_finder().facing(cad.Z_AXIS))?.chosen()
+    let red = cad.Color.hex("#EE2222")?
+    assert said(try Body.painted(id.clone(), s.painted().with_face_color(top, red)?, inks()?)) == "body \"dice\": some of its faces have no color, and the solid has none either"
+    let whole = Body.painted(id.clone(), s.painted().with_color(red), inks()?)?
+    assert whole.material() is .Some(m) && m.slot() == 1 && whole.faces.is_empty()
+    // a solid without a color of its own takes the filament of the largest area
+    let rest = s.topology()?.find_face(cad.face_finder().facing(cad.X_AXIS))?.chosen()
+    let each: Vec<u64> = [t for t in 0..12u64]
+    let all = s.painted().with_face_color(s.choose_faces(each)?, red)?.with_face_color(rest, cad.Color.hex("#112233")?)?
+    let most = Body.painted(id.clone(), all, inks()?)?
+    assert most.material() is .Some(m) && m.slot() == 1 && most.faces.len() == 1 && most.faces[0].count == 2
+}
+
+test "files that read_project would refuse for their size are not written" {
+    // 1000 separate blocks per part, with the longest names
+    let long = "b".repeat(59)
+    let blocks: Vec<Body> = []
+    for i in 0..1000u64 {
+        let low = at((i % 32).to_f64() * 2.0, (i / 32).to_f64() * 2.0, 0.0)
+        blocks.push(piece("$long-$i", low, at(low.x + 1.0, low.y + 1.0, 1.0), 1)?)
+    }
+    let one = Part.of_bodies(PartId.new("a")?, blocks, STILL, STILL)?
+    let parts: Vec<Part> = [Part { id: PartId.new("${"a".repeat(60)}-$i")?, ..one.clone() } for i in 0..12u64]
+    let project = Project.new("many", Bed.new(256.0, 256.0)?, [Plate.new("one", parts)?])?
+    assert said(try project.parts_files()).starts_with("project \"many\": its parts.json would have ")
+}
+
+test "the triangles of a mesh are counted before it is read" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move t)
+        // zeros in place of twelve triangles
+        let bytes: Vec<u8> = Vec.filled(84 + 50 * 12, 0u8)
+        bytes[80] = 12
+        std.sys.Fs.write("${t.path()}/a.stl", bytes)?
+        let r = RawBody { id: "a", mesh: "a.stl", sha256: hash(bytes), material: .None, faces: .None }
+        let left: u64 = 11
+        assert said(try read_body(t.path(), r, mut left)) == "mesh: its meshes have more than 5000000 triangles" && left == 11
+        left = 12
+        assert said(try read_body(t.path(), r, mut left)) == "mesh: it has no triangles"
+        assert left == 0
+    }
 }

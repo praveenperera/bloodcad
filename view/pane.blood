@@ -171,6 +171,7 @@ const PARTS: [Color; 8] = [
 ]
 
 fn part_color(i: u64) -> Color { PARTS[i % PARTS.len()] }
+fn Scene.color(s: Scene, i: u64) -> Color { s.parts[i].color ?? part_color(i) }
 
 /// How bright a face looks that points to `n`, seen from the viewer
 fn brightness(n: Point) -> f64 {
@@ -207,7 +208,7 @@ fn Pane.draw(pane: Pane, s: Scene) -> Drawn {
         for t in 0..p.mesh.triangle_count() {
             // marks keep their color, whatever way they face
             let (base, least) = match p.paint[t] {
-                .Plain => (part_color(i), 0.0f64)
+                .Plain => (p.own[t] ?? s.color(i), 0.0f64)
                 .Overhang => (HANGING, 0.75f64)
                 .Chosen => (CHOSEN, 0.75f64)
             }
@@ -334,7 +335,7 @@ fn Pane.finish(pane: Pane, s: Scene, solid: Layer, glass: Layer, ink: Ink, color
                     let part = (owner - CUT_FACE).to_u64()
                     // hatching runs the other way in every second part
                     let along = if part % 2 == 0 { u + v } else { u + solid.height - v }
-                    c = if along % 27 < hatch { shaded(part_color(part), 0.62) } else { CUT_COLOR }
+                    c = if along % 27 < hatch { shaded(s.color(part), 0.62) } else { CUT_COLOR }
                 } else if owner >= INNER {
                     inner += 1
                     c = INSIDE

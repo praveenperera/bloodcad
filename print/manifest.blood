@@ -10,31 +10,74 @@ pub const MAX_ALL_TRIANGLES: u64 = 5_000_000
 // these list the fields of parts.json that count. A reader skips all others
 @derive(std.Json) struct RawKind { format: str, version: u64, unit: str }
 @derive(Copy, std.Json) struct RawBed { width: f64, depth: f64 }
-@derive(std.Json) struct RawPart { id: str, mesh: str, sha256: str, print_transform: Vec<f64>, assembly_transform: Vec<f64> }
+@derive(std.Json) struct RawMaterial { slot: u64, @std.Json(omit_empty) name: Option<str>, @std.Json(omit_empty) color: Option<str> }
+@derive(std.Json) struct RawBody { id: str, mesh: str, sha256: str, @std.Json(omit_empty) material: Option<RawMaterial>, @std.Json(omit_empty) faces: Option<Vec<RawFaces>> }
+// triangles of the mesh with another filament than the body, by their place in its file
+@derive(std.Json) struct RawFaces { material: RawMaterial, first: u64, count: u64 }
+// a part has either a mesh of its own, or bodies
+@derive(std.Json) struct RawPart {
+    id: str
+    @std.Json(omit_empty) mesh: Option<str>
+    @std.Json(omit_empty) sha256: Option<str>
+    @std.Json(omit_empty) material: Option<RawMaterial>
+    @std.Json(omit_empty) faces: Option<Vec<RawFaces>>
+    @std.Json(omit_empty) bodies: Option<Vec<RawBody>>
+    print_transform: Vec<f64>
+    assembly_transform: Vec<f64>
+}
 @derive(std.Json) struct RawPlate { number: u64, name: str, parts: Vec<str> }
 @derive(std.Json) struct RawProject { format: str, version: u64, model: Option<str>, unit: str, bed_mm: RawBed, parts: Vec<RawPart>, plates: Vec<RawPlate> }
 
 /// Writes `parts.json` and `parts/<id>.stl`, which `read_project` reads back as the same project
+///
+/// The bodies of a part with several ones are in `parts/<part id>.<body id>.stl`. Fails with `TooLarge` when
+/// `read_project` would refuse the files for their size
 pub fn Project.parts_files(p: Project) -> Vec<File> fails { Error } {
+    let left = MAX_ALL_TRIANGLES
     let files: Vec<File> = []
     let parts: Vec<RawPart> = []
     let plates: Vec<RawPlate> = []
     for i in 0..p.plates.len() {
         for part in p.plates[i].parts {
-            let stl = part.mesh.to_stl()
-            let mesh = "parts/${part.id.text}.stl"
+            let bodies: Vec<RawBody> = []
+            for body in part.bodies {
+                take_triangles(mut left, body.mesh.triangles.len(), "project \"${p.id}\"")?
+                let stl = body.mesh.to_stl()
+                let mesh = if part.bodies.len() == 1 { "parts/${part.id.text}.stl" } else { "parts/${part.id.text}.${body.id.text}.stl" }
+                bodies.push(RawBody { id: body.id.text.clone(), mesh: mesh.clone(), sha256: hash(stl), material: raw_material(body), faces: raw_faces(body) })
+                files.push(File.new(mesh, stl)?)
+            }
+            // a body with a name of its own needs a list, even alone
+            let plain = bodies.len() == 1 && bodies[0].id == part.id.text
             parts.push(RawPart {
-                id: part.id.text.clone(), mesh: mesh.clone(), sha256: hash(stl),
+                id: part.id.text.clone(), mesh: if plain { .Some(bodies[0].mesh.clone()) } else { .None },
+                sha256: if plain { .Some(bodies[0].sha256.clone()) } else { .None },
+                material: if plain { raw_material(part.bodies[0]) } else { .None },
+                faces: if plain { raw_faces(part.bodies[0]) } else { .None },
+                bodies: if plain { .None } else { .Some(bodies.clone()) },
                 print_transform: part.on_plate.numbers().to_vec(), assembly_transform: part.in_assembly.numbers().to_vec(),
             })
-            files.push(File.new(mesh, stl)?)
         }
         plates.push(RawPlate { number: i + 1, name: p.plates[i].name.clone(), parts: [part.id.text.clone() for part in p.plates[i].parts] })
     }
     let bed_mm = RawBed { width: p.bed.width, depth: p.bed.depth }
     let raw = RawProject { format: FORMAT.clone(), version: 1, model: .Some(p.id.clone()), unit: UNIT.clone(), bed_mm, parts, plates }
-    files.push(File.new("parts.json", std.bytes.of_str("${std.json.encode_pretty(raw)}\n"))?)
+    let text = std.bytes.of_str("${std.json.encode_pretty(raw)}\n")
+    if text.len() > MAX_MANIFEST_BYTES { fail problem(.TooLarge, "project \"${p.id}\"", "its parts.json would have ${text.len()} bytes, and at most $MAX_MANIFEST_BYTES are accepted") }
+    files.push(File.new("parts.json", text)?)
     files
+}
+/// Counts the triangles of a mesh toward the most that one `parts.json` may name
+priv fn take_triangles(mut left: u64, count: u64, subject: str) fails { Error } {
+    if count > left { fail problem(.TooLarge, subject, "its meshes have more than $MAX_ALL_TRIANGLES triangles") }
+    left -= count
+}
+priv fn raw_material(b: Body) -> Option<RawMaterial> { if b.material is .Some(m) { .Some(RawMaterial.of(m)) } else { .None } }
+fn RawMaterial.of(m: Material) -> RawMaterial {
+    RawMaterial { slot: m.slot, name: m.name.clone(), color: if m.color is .Some(c) { .Some(c.to_hex()) } else { .None } }
+}
+priv fn raw_faces(b: Body) -> Option<Vec<RawFaces>> {
+    if b.faces.is_empty() { .None } else { .Some([RawFaces { material: RawMaterial.of(f.material), first: f.first, count: f.count } for f in b.faces]) }
 }
 priv fn hash(bytes: [u8]) -> str { std.enc.hex_32(std.crypto.sha256(bytes)) }
 
@@ -62,9 +105,7 @@ pub fn read_project(path: str) -> Project needs { std.sys.Fs } fails { Error } {
         let id = PartId.new(r.id)?
         let name = "part \"${r.id}\""
         if parts.contains(r.id) { fail problem(.BadProject, name, "the id is used twice") }
-        let part = read_part(folder, id, r) catch { Error { kind, reason, .. } => fail Error { kind, subject: name, reason } }
-        if part.mesh.triangles.len() > left { fail problem(.TooLarge, path, "its meshes have more than $MAX_ALL_TRIANGLES triangles") }
-        left -= part.mesh.triangles.len()
+        let part = read_part(folder, id, r, mut left)?
         parts.insert(r.id.clone(), part)
     }
     let plates: Vec<Plate> = []
@@ -85,7 +126,26 @@ pub fn read_project(path: str) -> Project needs { std.sys.Fs } fails { Error } {
     Project.new(raw.model ?? "project", Bed.new(raw.bed_mm.width, raw.bed_mm.depth)?, plates)?
 }
 
-priv fn read_part(folder: str, move id: PartId, r: RawPart) -> Part needs { std.sys.Fs } fails { Error } {
+priv fn read_part(folder: str, move id: PartId, r: RawPart, mut left: u64) -> Part needs { std.sys.Fs } fails { Error } {
+    let name = "part \"${id.text}\""
+    let bodies: Vec<Body> = []
+    match (r.mesh, r.sha256, r.material, r.faces, r.bodies) {
+        (.Some(mesh), .Some(sha256), material, faces, .None) => {
+            let alone = RawBody { id: id.text.clone(), mesh: mesh.clone(), sha256: sha256.clone(), material: material.clone(), faces: faces.clone() }
+            bodies.push(read_body(folder, alone, mut left) catch { Error { kind, reason, .. } => fail problem(kind, name, reason) })
+        }
+        (.None, .None, .None, .None, .Some(list)) => {
+            if list.len() > MAX_BODIES { fail problem(.TooLarge, name, "there are more than $MAX_BODIES bodies") }
+            for body in list {
+                bodies.push(read_body(folder, body, mut left) catch { Error { kind, reason, .. } => fail problem(kind, "$name, body \"${cut(body.id)}\"", reason) })
+            }
+        }
+        _ => fail problem(.BadManifest, name, "a part has either mesh and sha256, or bodies that have them")
+    }
+    Part.of_bodies(id, bodies, read_pose(name, "print_transform", r.print_transform)?, read_pose(name, "assembly_transform", r.assembly_transform)?)?
+}
+
+priv fn read_body(folder: str, r: RawBody, mut left: u64) -> Body needs { std.sys.Fs } fails { Error } {
     if !is_plain_path(r.mesh) { fail problem(.BadManifest, "mesh", "\"${cut(r.mesh)}\" is not a plain path inside the folder of parts.json") }
     let path = std.path.join(folder, r.mesh)
     // a link in the folder may lead out of it
@@ -97,14 +157,32 @@ priv fn read_part(folder: str, move id: PartId, r: RawPart) -> Part needs { std.
     if hash(bytes) != r.sha256 {
         fail problem(.BadManifest, "mesh", "${r.mesh} does not have the stated sha256. The run that wrote it may have been cut short")
     }
-    Part.new(id, read_stl(bytes)?, read_pose("print_transform", r.print_transform)?, read_pose("assembly_transform", r.assembly_transform)?)?
+    // before the mesh is made, so that a long list of bodies cannot fill the memory
+    take_triangles(mut left, if bytes.len() > 84 { (bytes.len() - 84) / 50 } else { 0 }, "mesh")?
+    let material: Option<Material> = if r.material is .Some(m) { .Some(m.checked()?) } else { .None }
+    let faces: Vec<Faces> = [Faces { material: f.material.checked()?, first: f.first, count: f.count } for f in r.faces ?? []]
+    Body.faced(PartId.new(r.id)?, read_stl(bytes)?, material, faces)?
 }
 
-priv fn read_pose(field: str, numbers: [f64]) -> Pose fails { Error } {
-    if numbers.len() != 12 { fail problem(.BadPose, field, "$field has ${numbers.len()} numbers in place of 12") }
+/// The error tells which slot, color or name is wrong, as its caller only knows the body
+fn RawMaterial.checked(m: RawMaterial) -> Material fails { Error } {
+    try {
+        let color: Option<cad.Color> = match m.color { .Some(text) => .Some(read_color(text)?), .None => .None }
+        Material.new(m.slot, m.name.clone(), color)?
+    } catch { e => fail Error { reason: e.message(), ..e } }
+}
+priv fn read_color(text: str) -> cad.Color fails { Error } {
+    let subject = "color \"${cut(text)}\""
+    // the short form is for people, and other readers of the file do not expect it
+    if text.len() != 7 { fail problem(.BadMaterial, subject, "a color looks like #1E90FF") }
+    cad.Color.hex(text) catch { _ => fail problem(.BadMaterial, subject, "a color looks like #1E90FF") }
+}
+
+priv fn read_pose(name: str, field: str, numbers: [f64]) -> Pose fails { Error } {
+    if numbers.len() != 12 { fail problem(.BadPose, name, "$field has ${numbers.len()} numbers in place of 12") }
     let twelve: [f64; 12] = [0.0f64; 12]
     for i in 0..12u64 { twelve[i] = numbers[i] }
-    Pose.new(twelve) catch { Error { reason, .. } => fail problem(.BadPose, field, "$field is refused: $reason") }
+    Pose.new(twelve) catch { Error { reason, .. } => fail problem(.BadPose, name, "$field is refused: $reason") }
 }
 
 priv fn decoded<T: std.Json>(path: str, text: str) -> T fails { Error } {

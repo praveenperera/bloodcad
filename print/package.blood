@@ -1,8 +1,11 @@
 /// `print`: named printable parts on plates, written as 3MF files that slicers open
 ///
-/// It has no foreign code and does not need `cad`, so any producer of meshes can use it
+/// It has no foreign code, and takes the meshes of any producer. `cad` only compares the bodies of a part
 Package {
     name: "print"
     src: "."
-    deps: [Dep { name: "zip", source: .Blood }]
+    deps: [
+        Dep { name: "zip", source: .Blood }
+        Dep { name: "cad", source: .Path { path: "../cad" }, caps: [] }
+    ]
 }
