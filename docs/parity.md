@@ -24,20 +24,20 @@ it with every other check.
 | foundation | 16 | 8 | 32 | 0 | 0 | 56 |
 | curves-2d | 300 | 27 | 4 | 2 | 0 | 333 |
 | solids | 129 | 20 | 38 | 0 | 0 | 187 |
-| topology | 130 | 22 | 14 | 3 | 0 | 169 |
+| topology | 133 | 19 | 14 | 3 | 0 | 169 |
 | io | 11 | 6 | 3 | 13 | 0 | 33 |
 | text-projection | 14 | 1 | 1 | 0 | 0 | 16 |
 | implicit | 67 | 0 | 0 | 0 | 0 | 67 |
 | mechanisms | 24 | 0 | 0 | 0 | 0 | 24 |
 | csg-history | 2 | 0 | 1 | 0 | 0 | 3 |
-| All | 693 | 84 | 93 | 18 | 0 | 888 |
+| All | 696 | 81 | 93 | 18 | 0 | 888 |
 
 | Kind | done | partial | missing | exact-only | n/a | total |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Exports | 343 | 38 | 63 | 12 | 0 | 456 |
-| Methods | 261 | 19 | 6 | 1 | 0 | 287 |
+| Methods | 264 | 16 | 6 | 1 | 0 | 287 |
 | Option objects | 89 | 27 | 24 | 5 | 0 | 145 |
-| All | 693 | 84 | 93 | 18 | 0 | 888 |
+| All | 696 | 81 | 93 | 18 | 0 | 888 |
 
 ### Everything else
 
