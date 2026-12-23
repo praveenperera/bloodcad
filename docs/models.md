@@ -51,6 +51,7 @@ the place of the old one.
 | --- | --- |
 | `mybox list` | Shows every dimension with its default, range and meaning |
 | `mybox check [NAME=VALUE ...]` | Builds and checks. Writes nothing |
+| `mybox check --ends [NAME=VALUE ...]` | Checks each dimension at the [ends of its range](#the-ends-of-the-ranges) |
 | `mybox export --out FOLDER [NAME=VALUE ...]` | The same, and writes the files if no check failed |
 
 | Option | |
@@ -766,6 +767,41 @@ build/mybox export --file models/mybox/variants.json --out out/mybox-sizes
 
 Each variant gets a folder with its name, here `out/mybox-sizes/small/` and `out/mybox-sizes/large/`, with the same
 file names in each.
+
+## The ends of the ranges
+
+A model that works with its defaults may break at the sizes that somebody else needs. One command tries them:
+
+```sh
+build/mybox check --ends
+```
+
+```
+mybox, each dimension at the ends of its range
+  ok   as given: 23 checks passed
+  ok   width=20: 23 checks passed
+  ok   width=250: 23 checks passed
+...
+  12 builds: 12 passed
+```
+
+It moves one dimension at a time. Numbers go to their smallest and largest value, and switches, fits and choices through
+all of theirs. Texts and files stay as they are. The others keep their defaults, or what `NAME=VALUE`, `--file` and
+`--variant` give them.
+
+| Line | Meaning |
+| --- | --- |
+| `ok` | It was built, and no check complains |
+| `WARN` | A check warns, with its line below. `as above` marks a warning that the first line has too |
+| `FAIL` | A check fails, or a step gives no shape. Repair the model, or make the range smaller |
+| `no` | The model refuses the size with `kit.bad_combination`. That is an answer, so it is no failure |
+
+The exit status is 1 if there is a `FAIL`. With `--json`, the report has the format `kit-ends` and lists the `ends`, each with
+its `dimension`, `value`, `result` (`passed`, `failed` or `refused`), the `problem` if there is no object, and the `checks` that did
+not pass. The first one has no `dimension`: there, all of them have the values under `dimensions`.
+
+Two sizes that only fail together stay unseen, because six dimensions already have 64 combinations of their
+ends. Put the ones that matter, such as the widest box with the thinnest wall, into a [file with variants](#variants).
 
 ## The report
 

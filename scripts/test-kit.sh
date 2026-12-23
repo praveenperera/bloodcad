@@ -54,6 +54,12 @@ run ./mybox export --file models/mybox/variants.json --printer printer.json --ou
 check all/small/parts.json all/small base=8472 lid=6021
 check all/large/parts.json all/large base=45937.5 lid=58121
 
+# the ends of the ranges, with the lines that the guide shows
+run ./mybox check --ends > ends
+sed -n '/^mybox, each dimension/,/^```$/p' "$root/docs/models.md" | sed '$d' | grep -vx '\.\.\.' > told
+[ -s told ]
+while read -r line; do grep -qF -- "$line" ends || { cat ends; echo "FAIL the guide shows a line that did not come: $line"; exit 1; }; done < told
+
 if run ./mybox export width=300 --out bad 2> refused; then echo "FAIL took a width outside its range"; exit 1; fi
 grep -q 'width: "300" is outside its range, from 20 to 250 mm' refused
 [ ! -e bad ]
