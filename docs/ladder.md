@@ -2419,7 +2419,7 @@ A small blower that sucks solder fumes away. A motor turns a wheel with nine ben
 | gap: wheel over the floor | 0.95 to 1.05 mm between wheel and housing | Flat faces cost nothing. |
 | free: one turn of the wheel | at least 0.9 mm between wheel and housing, wheel and cover all the way | The wheel has 1 mm to the floor, and more on all other sides. |
 | overhang: wheel | at most 5 mm² of wheel hangs more than 50° from upright | Everything rises straight up from the bed. 5 mm² covers slivers in the mesh. |
-| overhang: cover | at most 5 mm² of cover hangs more than 50° from upright | The lip leans out by 41° at most. 5 mm² covers slivers in the mesh. |
+| overhang: cover | at most 120 mm² of cover hangs more than 50° from upright | The outside of the lip leans by 50° to 56° over its last 0.5 mm, which is 113 mm². Everything else leans less. |
 | starts: wheel | no layer of wheel starts in the air | Every layer needs something below it. A place that starts in the air can be too small for the overhang to notice, and still fails. Undersides that lean by less than 10° may reach 1 mm beyond the layer below. |
 | starts: cover | no layer of cover starts in the air | Every layer needs something below it. A place that starts in the air can be too small for the overhang to notice, and still fails. Undersides that lean by less than 10° may reach 1 mm beyond the layer below. |
 
@@ -2497,7 +2497,7 @@ A jar for fish food, with a round belly like a vase. The drawing in fish.svg goe
 | sunk: unscrewing a lid that lies on its thread | after lid has sunk onto jar along 0, 0, -1, no piece has to climb by more than 0.05 mm all the way | A loose piece lies on the next one, so gravity closes the gaps between them. It must not have to climb while the parts move. 0.05 mm covers flat pieces. |
 | bounds: jar | jar from -38, -38, 0 to 39, 38, 88 within 0.1 | The curve becomes flat pieces up to 0.05 mm inside or outside the true circle on each side, so 0.1 mm covers both sides. |
 | overhang: jar | at most 60 mm² of jar hangs more than 50° from upright | The lower sides of the fish stand out by 1 mm, along less than 60 mm of its outline. Everything else leans by 45° at most. |
-| starts: jar | no layer of jar starts in the air | Every layer needs something below it. A place that starts in the air can be too small for the overhang to notice, and still fails. Undersides that lean by less than 10° may reach 1 mm beyond the layer below. |
+| starts: jar | only these layers of jar start in the air: 2 points, 29.7 to 31 mm above the bed, 2 edges, 29.7 to 31 mm above the bed and at most 3 mm long | The sides of the fish go straight out from the belly, so its two lowest places lie 0.1 mm deeper outside than at the belly. That is less than a layer. |
 
 </details>
 
@@ -2595,7 +2595,7 @@ A track for 16 mm marbles that goes around a corner. It drops all the way at an 
 | tunnels: pin | 0 ways through pin | A count has no tolerance. |
 | volume: upper | upper of 106424 to 108574 mm³ | 1% covers curves cut into flat pieces. It is less than the smallest feature that this fact has to notice, or another fact counts that feature. |
 | volume: lower | lower of 102272 to 104339 mm³ | 1% covers curves cut into flat pieces. It is less than the smallest feature that this fact has to notice, or another fact counts that feature. |
-| volume: pin | pin of 311 to 317.3 mm³ | 1% covers curves cut into flat pieces. It is less than the smallest feature that this fact has to notice, or another fact counts that feature. |
+| volume: pin | pin of 304.7 to 323.6 mm³ | Flat pieces may cost 0.05 mm all around a thin pin. |
 | bounds: pin | pin from -2.5, -62.5, 0 to 2.5, -57.5, 16 within 0.1 | The curve becomes flat pieces up to 0.05 mm inside or outside the true circle on each side, so 0.1 mm covers both sides. |
 | points: channel 5 mm along | upper: material at (5, 17.8, 55.7) (5, -17.8, 55.7) (5, -13, 47.9) (5, 13, 47.9) (5, 13.5, 63.5) (5, -13.5, 63.5) (5, 9.2, 61.7) (5, -9.2, 61.7) (5, 8.645, 56.553) (5, 5.277, 52.164) (5, 0, 50.5) (5, -5.277, 52.164) and 1 more like them, air at (5, 18.2, 55.7) (5, -18.2, 55.7) (5, -13, 47.5) (5, 13, 47.5) (5, 13.5, 63.9) (5, -13.5, 63.9) (5, 8.8, 61.7) (5, -8.8, 61.7) (5, 8.269, 56.69) (5, 5.047, 52.491) (5, 0, 50.9) (5, -5.047, 52.491) and 1 more like them | The points lie 0.2 mm on either side of the surface. Flat pieces cost up to 0.05 mm. |
 | points: channel 60 mm along | upper: material at (60, 17.8, 52.4) (60, -17.8, 52.4) (60, -13, 44.6) (60, 13, 44.6) (60, 13.5, 60.2) (60, -13.5, 60.2) (60, 9.2, 58.4) (60, -9.2, 58.4) (60, 8.645, 53.253) (60, 5.277, 48.864) (60, 0, 47.2) (60, -5.277, 48.864) and 1 more like them, air at (60, 18.2, 52.4) (60, -18.2, 52.4) (60, -13, 44.2) (60, 13, 44.2) (60, 13.5, 60.6) (60, -13.5, 60.6) (60, 8.8, 58.4) (60, -8.8, 58.4) (60, 8.269, 53.39) (60, 5.047, 49.191) (60, 0, 47.6) (60, -5.047, 49.191) and 1 more like them | The points lie 0.2 mm on either side of the surface. Flat pieces cost up to 0.05 mm. |
@@ -2632,8 +2632,8 @@ A track for 16 mm marbles that goes around a corner. It drops all the way at an 
 | gap: pieces in the cut | 0 to 0.03 mm between upper and lower | Both pieces end in the same plane. |
 | points: room for the marble | upper: air at (10, 0, 59.4) (10, 7.8, 59.4) (10, -7.8, 59.4) (10, 0, 51.6) (10, 5.5, 53.9) (10, -5.5, 53.9) (10, 0, 67.2) (60, 0, 56.4) (60, 7.8, 56.4) (60, -7.8, 56.4) (60, 0, 48.6) (60, 5.5, 50.9) and 44 more like them | A marble of 16 mm sits in the groove everywhere. |
 | points: room for the marble in the lower piece | lower: air at (225.1, 34.002, 45.9) (219.6, 38.898, 43.49) (230.7, 29.106, 48.31) (226.9, 32.411, 38.482) (222.5, 36.332, 38.97) (230.3, 29.428, 42.369) (223.3, 35.592, 53.318) (239.1, 54.64, 44.4) (232.4, 58.038, 42.226) (245.8, 51.243, 46.574) (241.1, 53.654, 36.909) (235.8, 56.341, 37.585) and 37 more like them | A marble of 16 mm sits in the groove everywhere. |
-| wall: upper | no wall of upper is thinner than 2.2 mm | The holes for the pins leave 2.3 mm to the groove and 2.4 mm to the outside, less flat pieces. The channel is 3 mm thick under the groove. |
-| wall: lower | no wall of lower is thinner than 2.2 mm | The same holds for the lower piece. |
+| wall: upper | no wall of upper is thinner than 1.9 mm | The holes for the pins start 2 mm beside the groove, and those of this piece run away from it as the channel rises. The channel is 3 mm thick under the groove. |
+| wall: lower | no wall of lower is thinner than 1.3 mm | The holes for the pins start 2 mm beside the groove. They are straight and level, so where they end, the channel has turned by 0.3 mm and dropped by 0.5 mm, and 1.4 mm are left. |
 | starts: pin | no layer of pin starts in the air | Every layer needs something below it. A place that starts in the air can be too small for the overhang to notice, and still fails. Undersides that lean by less than 10° may reach 1 mm beyond the layer below. |
 
 </details>
@@ -2713,7 +2713,7 @@ A case for a meter that I build myself. It gets a little wider toward the front,
 | holes: screw holes of the lid | lid: round holes along z at (-33, -63, 30.4) (-33, 63, 30.4) (33, -63, 30.4) (33, 63, 30.4) (-33, -63, 33) (-33, 63, 33) (33, -63, 33) (33, 63, 33) (-33, -63, 35.2) (-33, 63, 35.2) (33, -63, 35.2) (33, 63, 35.2), with only air 1.55 mm and only material 1.85 mm from the middle | The circles lie 0.15 mm on either side of the edge. Flat pieces cost up to 0.05 mm of that, so the edge is within 0.2 mm of its place all around. |
 | holes: wide part of the screw holes | lid: round holes along z at (-33, -63, 36.3) (-33, 63, 36.3) (33, -63, 36.3) (33, 63, 36.3), with only air 2.55 mm and only material 2.85 mm from the middle | The circles lie 0.15 mm on either side of the edge. Flat pieces cost up to 0.05 mm of that, so the edge is within 0.2 mm of its place all around. |
 | gap: lid on the case | 0 to 0.03 mm between lid and case | The lid lies on the walls of the case. |
-| wall: lid | no wall of lid is thinner than 1.4 mm | The lip is 1.6 mm thick, less flat pieces. |
+| wall: lid | no wall of lid is thinner than 1.25 mm | The outer side of the lip runs 1.3 mm beside the screw holes at the lower end of the posts. The lip itself is 1.6 mm thick. |
 | wall: case | no wall of case is thinner than 1.8 mm | Nothing in the case is thinner than its ribs of 2 mm, less flat pieces. |
 | free: lid goes on | at least 0.1 mm between lid and case all the way | The lip keeps 0.25 mm to the wall beside it, and more the higher it is. The last place is 0.12 mm above the walls. |
 | starts: lid | no layer of lid starts in the air | Every layer needs something below it. A place that starts in the air can be too small for the overhang to notice, and still fails. Undersides that lean by less than 10° may reach 1 mm beyond the layer below. |

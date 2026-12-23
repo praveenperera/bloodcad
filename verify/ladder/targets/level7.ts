@@ -369,7 +369,7 @@ export const level7: Target[] = [
       points("blades", BLADES.flatMap((i) => [13, 18, 24, 29].flatMap((r) => [onBlade(i, r, 0.6, 14), onBlade(i, r, -0.6, 14)])).concat(BLADES.map((i) => onBlade(i, 24, 0, 22.2))), BLADES.flatMap((i) => [13, 18, 24, 29].flatMap((r) => [onBlade(i, r, 1, 14), onBlade(i, r, -1, 14)])).concat(BLADES.flatMap((i) => [onBlade(i, 24, 0, 22.6), onBlade(i, 30.2, 0, 14), onBlade(i, 11.8, 0, 14)])), "The points lie 0.2 mm on either side of both faces of each blade, and of its top and ends.", "wheel"),
       gap("wheel under the cover", ["wheel", "cover"], [1.9, 2.1], `The blades end 2 mm below the cover. ${NEAR}`), gap("wheel over the floor", ["wheel", "housing"], [0.95, 1.05], "Flat faces cost nothing."),
       free("one turn of the wheel", [["wheel", "housing"], ["wheel", "cover"]], 0.9, 36, (t) => ({ wheel: turn(Z, 360 * t) }), "The wheel has 1 mm to the floor, and more on all other sides."),
-      overhang(5, "Everything rises straight up from the bed. 5 mm² covers slivers in the mesh.", "wheel"), overhang(5, "The lip leans out by 41° at most. 5 mm² covers slivers in the mesh.", "cover"), starts("wheel"), starts("cover"),
+      overhang(5, "Everything rises straight up from the bed. 5 mm² covers slivers in the mesh.", "wheel"), overhang(120, "The outside of the lip leans by 50° to 56° over its last 0.5 mm, which is 113 mm². Everything else leans less.", "cover"), starts("wheel"), starts("cover"),
     ],
   },
   {
@@ -406,7 +406,7 @@ export const level7: Target[] = [
       free("unscrewing", [["lid", "jar"]], 0.1, 24, (t) => ({ lid: then(turn(Z, 360 * t), shift(0, 0, 8 * t)) }), "The ridges keep their 0.21 mm along the whole way."),
       blocked("lid does not pull off", ["lid", "jar"], 8, { "straight up by 2 mm": (t) => ({ lid: shift(0, 0, 2 * t) }) }, "The ridges meet after 0.6 mm."), blocked("lid cannot turn without rising", ["lid", "jar"], 8, { "a quarter turn": (t) => ({ lid: turn(Z, 90 * t) }) }, "A quarter turn needs 2 mm of rise, and the ridges leave 0.3 mm."),
       sunk("unscrewing a lid that lies on its thread", [["lid", ["jar"]]], 8, (t) => ({ lid: then(turn(Z, 180 * t), shift(0, 0, 4 * t)) })),
-      bounds([-38, -38, 0], [39, 38, 88], "jar", 0.1), overhang(60, "The lower sides of the fish stand out by 1 mm, along less than 60 mm of its outline. Everything else leans by 45° at most.", "jar"), starts("jar"),
+      bounds([-38, -38, 0], [39, 38, 88], "jar", 0.1), overhang(60, "The lower sides of the fish stand out by 1 mm, along less than 60 mm of its outline. Everything else leans by 45° at most.", "jar"), starts("jar", (["point", "edge"] as const).map((what) => ({ what, count: 2, height: [29.7, 31] as [number, number], length: 3 })), "The sides of the fish go straight out from the belly, so its two lowest places lie 0.1 mm deeper outside than at the belly. That is less than a layer."),
     ],
   },
   {
@@ -462,7 +462,7 @@ export const level7: Target[] = [
     files: ["upper", "lower", "pin"], supports: { upper: "under the channel", lower: "under the channel" },
     facts: [
       bodies(1, "upper"), bodies(1, "lower"), bodies(1, "pin"), tunnels(0, "upper"), tunnels(0, "lower"), tunnels(0, "pin"),
-      volume(trackVolume(0, HALFWAY) + postVolume(POSTS[0]) + postVolume(POSTS[1]) - 2 * disk(2.6) * 8.2, "upper"), volume(trackVolume(HALFWAY, LONG) + postVolume(POSTS[2]) + postVolume(POSTS[3]) - 2 * disk(2.6) * 8.2, "lower"), volume(disk(2.5) * 16, "pin"), bounds([-2.5, -62.5, 0], [2.5, -57.5, 16], "pin", 0.1),
+      volume(trackVolume(0, HALFWAY) + postVolume(POSTS[0]) + postVolume(POSTS[1]) - 2 * disk(2.6) * 8.2, "upper"), volume(trackVolume(HALFWAY, LONG) + postVolume(POSTS[2]) + postVolume(POSTS[3]) - 2 * disk(2.6) * 8.2, "lower"), volume(disk(2.5) * 16, "pin", 0.03, "Flat pieces may cost 0.05 mm all around a thin pin."), bounds([-2.5, -62.5, 0], [2.5, -57.5, 16], "pin", 0.1),
       ...([["upper", [5, 60, 90, 145, 165, 180, 200, 215, 227]], ["lower", [230, 243, 255, 280, 290, 305, 340, 380, 453]]] as const).flatMap(([file, ways]) => ways.map((s) => faces(`channel ${s} mm along`, TRACK_EDGE(s), file))),
       points("ends of the track", [[0.2, 13, 50], [0.2, 0, 49]], [[-0.2, 13, 50], [-0.2, 0, 49]], "The points lie 0.2 mm on either side of the end.", "upper"), points("other end of the track", [[263, 249.8, 25], [250, 249.8, 22.5]], [[263, 250.2, 25], [250, 250.2, 22.5]], "The points lie 0.2 mm on either side of the end.", "lower"),
       faces("cut of the upper piece", cutPlaces(1), "upper"), faces("cut of the lower piece", cutPlaces(-1), "lower"),
@@ -472,7 +472,7 @@ export const level7: Target[] = [
       gap("pieces in the cut", ["upper", "lower"], [0, 0.03], "Both pieces end in the same plane."),
       points("room for the marble", [], [10, 60, 110, 150, 170, 190, 210, 225].flatMap((s) => ([[0, 0], [7.8, 0], [-7.8, 0], [0, -7.8], [5.5, -5.5], [-5.5, -5.5], [0, 7.8]] as const).map(([w, h]) => inTrack(s, w, h))), "A marble of 16 mm sits in the groove everywhere.", "upper"),
       points("room for the marble in the lower piece", [], [235, 260, 290, 320, 360, 410, 445].flatMap((s) => ([[0, 0], [7.8, 0], [-7.8, 0], [0, -7.8], [5.5, -5.5], [-5.5, -5.5], [0, 7.8]] as const).map(([w, h]) => inTrack(s, w, h))), "A marble of 16 mm sits in the groove everywhere.", "lower"),
-      wall(2.2, "The holes for the pins leave 2.3 mm to the groove and 2.4 mm to the outside, less flat pieces. The channel is 3 mm thick under the groove.", undefined, "upper"), wall(2.2, "The same holds for the lower piece.", undefined, "lower"), starts("pin"),
+      wall(1.9, "The holes for the pins start 2 mm beside the groove, and those of this piece run away from it as the channel rises. The channel is 3 mm thick under the groove.", undefined, "upper"), wall(1.3, "The holes for the pins start 2 mm beside the groove. They are straight and level, so where they end, the channel has turned by 0.3 mm and dropped by 0.5 mm, and 1.4 mm are left.", undefined, "lower"), starts("pin"),
     ],
   },
   {
@@ -509,7 +509,7 @@ export const level7: Target[] = [
       faces("window", [[22, 32, 34.7, 1, 0, 0], [-22, 32, 34.7, -1, 0, 0], [0, 45, 34.7, 0, 1, 0], [0, 19, 34.7, 0, -1, 0], [22.75, 32, 36.25, 1, 0, -1], [-22.75, 32, 36.25, -1, 0, -1], [0, 45.75, 36.25, 0, 1, -1], [0, 18.25, 36.25, 0, -1, -1]].map(([x, y, z, i, j, k]): Place => [[x, y, z], unit([-i, -j, -k])]), "lid"), points("corners of the window", [[22.2, 45.2, 35], [-22.2, 45.2, 35], [22.2, 18.8, 35], [-22.2, 18.8, 35]], [[21.8, 44.8, 35], [-21.8, 44.8, 35], [21.8, 19.2, 35], [-21.8, 19.2, 35]], "The points lie 0.2 mm on either side of each corner.", "lid"), pattern("key holes", 9, "z", [34.4, 36.8], KEYS.map(([x, y]) => [x, y, 0] as Vec), "lid"),
       line("lid", [8, 50, 20], [8, 50, 50], [3], 0.05, "lid", FLAT, 14), faces("posts under the lid", BOSSES.flatMap(([x, y]) => { const a = atan2(-y, -x); return [-35, 0, 35].map((b): Place => { const c = a + b * RAD; return [[x + 4 * cos(c), y + 4 * sin(c), 30.6], [cos(c), sin(c), 0]]; }); }), "lid"), faces("ends of the posts under the lid", BOSSES.map(([x, y]): Place => [[x - 3 * Math.sign(x), y, 30.2], [0, 0, -1]]), "lid"),
       holes("screw holes of the lid", 3.4, "z", at([30.4, 33, 35.2], BOSSES), "lid"), holes("wide part of the screw holes", 6.8 - 2 * 0.7, "z", at([36.3], BOSSES), "lid"),
-      gap("lid on the case", ["lid", "case"], [0, 0.03], "The lid lies on the walls of the case."), wall(1.4, "The lip is 1.6 mm thick, less flat pieces.", undefined, "lid"), wall(1.8, "Nothing in the case is thinner than its ribs of 2 mm, less flat pieces.", undefined, "case"),
+      gap("lid on the case", ["lid", "case"], [0, 0.03], "The lid lies on the walls of the case."), wall(1.25, "The outer side of the lip runs 1.3 mm beside the screw holes at the lower end of the posts. The lip itself is 1.6 mm thick.", undefined, "lid"), wall(1.8, "Nothing in the case is thinner than its ribs of 2 mm, less flat pieces.", undefined, "case"),
       free("lid goes on", [["lid", "case"]], 0.1, 10, (t) => ({ lid: shift(0, 0, 0.12 + 6 * (1 - t)) }), "The lip keeps 0.25 mm to the wall beside it, and more the higher it is. The last place is 0.12 mm above the walls."),
       starts("lid"),
     ],
