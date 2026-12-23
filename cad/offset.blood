@@ -1,0 +1,51 @@
+namespace cad
+
+/// Moves the whole surface outward, or inward for a negative distance
+///
+/// Growing rounds outer edges and shrinking rounds inner ones, so every point of the new surface has the
+/// same distance to the old one. Fails with `TooLarge` when nothing would be left
+pub fn offset(s: Solid, distance: f64, tolerance: Tolerance = Tolerance.standard()) -> Solid fails { FeatureError } {
+    let grows = distance > 0.0
+    let l = Layer.checked(s, Vec.filled(s.triangle_count(), true), if grows { 1.0 } else { -1.0 }, distance.abs(), tolerance)?
+    let layer = join_all(l.pieces()?)?
+    let result = try { if grows { union(s, layer)? } else { cut(s, layer)? } }
+    let .Ok(made) = result else { fail .TooLarge }
+    l.holds(made)?
+    made.proven()?
+}
+
+/// Makes a plate of the given thickness out of faces, on their outside or for a negative thickness inside
+///
+/// Sharp edges between the faces are rounded on the far side
+pub fn thicken(s: Solid, faces: ChosenFaces, thickness: f64, tolerance: Tolerance = Tolerance.standard()) -> Solid
+fails { FeatureError } {
+    let kept: Vec<bool> = Vec.filled(s.triangle_count(), false)
+    for t in core(try faces.triangles_on(s))? { kept[t] = true }
+    let l = Layer.checked(s, kept.clone(), if thickness > 0.0 { 1.0 } else { -1.0 }, thickness.abs(), tolerance)?
+    // the plate stands on the faces alone: other faces do not trim it
+    let alone = Layer { skin: 0.0, ..l }
+    join_all(alone.pieces()?)?.proven()?
+}
+
+/// Moves faces along their normals by `distance`, outward for a positive one. All others move by `others`
+///
+/// The faces around them grow or shrink to meet them, and edges stay sharp. Faces that go on smoothly
+/// from a chosen one move with it. Use it for more room in a hole, or for a taller boss
+pub fn move_faces(s: Solid, faces: ChosenFaces, distance: f64, others: f64 = 0.0) -> Solid fails { FeatureError } {
+    if !(distance.abs() <= REACH && others.abs() <= REACH) || distance == 0.0 && others == 0.0 { fail .BadSize }
+    let moves: Vec<bool> = Vec.filled(s.triangle_count(), false)
+    let work = core(try faces.triangles_on(s))?.to_vec()
+    while work.try_pop() is .Some(t) {
+        if moves[t] { continue }
+        moves[t] = true
+        for h in (3 * t)..(3 * t + 3) { if s.is_smooth(h) { work.push(s.pair[h] / 3) } }
+    }
+    let levels: Vec<Level> = []
+    for t in 0..moves.len() { levels.push(level_of(s, t, if moves[t] { distance } else { others })) }
+    s.on_levels(levels)?
+}
+
+fn level_of(s: Solid, t: u64, by: f64) -> Level {
+    let n = s.normal(t).unit()
+    Level { normal: n, height: n.dot(s.corner(3 * t)) + by }
+}

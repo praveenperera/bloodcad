@@ -1,0 +1,28 @@
+namespace cad
+
+/// Tilts faces for a mold, around the line where each of them meets the neutral plane
+///
+/// The normal of `neutral` is the direction in which the mold opens. A positive angle in degrees makes
+/// the part narrower in that direction. Round faces turn into cones. Faces square to the direction
+/// cannot tilt and are refused with `BadEdge`
+pub fn draft(s: Solid, faces: ChosenFaces, neutral: Plane, degrees: f64) -> Solid fails { FeatureError } {
+    if !(degrees.abs() < 90.0) || degrees == 0.0 { fail .BadAngle }
+    let pull = neutral.normal().vector()
+    let base = neutral.origin().dot(pull)
+    let angle = degrees * std.f64.PI / 180.0
+    let levels: Vec<Level> = [level_of(s, t, 0.0) for t in 0..s.triangle_count()]
+    for t in core(try faces.triangles_on(s))? {
+        let old = levels[t]
+        let up = old.normal.dot(pull)
+        let across = old.normal.minus(pull.times(up))
+        if across.len() < 0.01 { fail .BadEdge }
+        // turn the normal towards the pull direction
+        let slope = std.f64.atan2(up, across.len()) + angle
+        if slope.abs() >= std.f64.PI / 2.0 - 0.001 { fail .BadAngle }
+        let normal = across.unit().times(std.f64.cos(slope)).plus(pull.times(std.f64.sin(slope)))
+        // a point of the old face in the neutral plane
+        let on = pull.times(base).plus(across.unit().times((old.height - up * base) / across.len()))
+        levels[t] = Level { normal, height: normal.dot(on) }
+    }
+    s.on_levels(levels)?
+}

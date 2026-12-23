@@ -1,0 +1,163 @@
+namespace cad
+
+/// Planes that a point has to reach, to find the shortest move that does it
+///
+/// Holds the sums of least squares, so planes that do not quite agree share the error
+struct PlaneFit { xx: f64, xy: f64, xz: f64, yy: f64, yz: f64, zz: f64, right: V3, seen: Vec<V3> }
+
+fn PlaneFit.new() -> PlaneFit { PlaneFit { xx: 0.0, xy: 0.0, xz: 0.0, yy: 0.0, yz: 0.0, zz: 0.0, right: ORIGIN, seen: [] } }
+
+/// Asks for a move of `height` along the unit vector `n`. Each direction counts once
+fn PlaneFit.add(mut f: PlaneFit, n: V3, height: f64) {
+    for o in f.seen { if o.dot(n) > 1.0 - 1e-10 { return } }
+    f.seen.push(n)
+    f.xx += n.x * n.x
+    f.xy += n.x * n.y
+    f.xz += n.x * n.z
+    f.yy += n.y * n.y
+    f.yz += n.y * n.z
+    f.zz += n.z * n.z
+    f.right = f.right.plus(n.times(height))
+}
+
+/// The shortest move that fits best
+fn PlaneFit.solve(f: PlaneFit) -> V3 {
+    // turns the symmetric matrix onto its axes, one pair at a time
+    let m: [f64; 9] = [f.xx, f.xy, f.xz, f.xy, f.yy, f.yz, f.xz, f.yz, f.zz]
+    let axes: [f64; 9] = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
+    for _ in 0..12 {
+        for pq in [(0u64, 1u64), (0, 2), (1, 2)] {
+            let (p, q) = pq
+            let off = m[3 * p + q]
+            if off.abs() < 1e-300 { continue }
+            let theta = (m[3 * q + q] - m[3 * p + p]) / (2.0 * off)
+            let t = (if theta < 0.0 { -1.0 } else { 1.0 }) / (theta.abs() + (theta * theta + 1.0).sqrt())
+            let c = 1.0 / (t * t + 1.0).sqrt()
+            let s = t * c
+            for k in 0..3 {
+                let a = m[3 * k + p]
+                let b = m[3 * k + q]
+                m[3 * k + p] = c * a - s * b
+                m[3 * k + q] = s * a + c * b
+            }
+            for k in 0..3 {
+                let a = m[3 * p + k]
+                let b = m[3 * q + k]
+                m[3 * p + k] = c * a - s * b
+                m[3 * q + k] = s * a + c * b
+            }
+            for k in 0..3 {
+                let a = axes[3 * k + p]
+                let b = axes[3 * k + q]
+                axes[3 * k + p] = c * a - s * b
+                axes[3 * k + q] = s * a + c * b
+            }
+        }
+    }
+    let out = ORIGIN
+    let most = m[0].max(m[4]).max(m[8])
+    for i in 0..3 {
+        // directions that no plane fixes stay where they are
+        if m[4 * i] <= 1e-5 * most { continue }
+        let axis = v3(axes[i], axes[3 + i], axes[6 + i])
+        out = out.plus(axis.times(axis.dot(f.right) / m[4 * i]))
+    }
+    out
+}
+
+/// A plane as its unit normal and its height over the origin
+@derive(Copy) struct Level { normal: V3, height: f64 }
+
+/// Moves every triangle onto its own new plane, and keeps how they are connected
+///
+/// Fails where the planes around a corner do not meet in a point, and where a face would vanish or turn over
+fn Solid.on_levels(s: Solid, levels: [Level]) -> Solid fails { FeatureError } {
+    let points = s.points.clone()
+    let done: Vec<bool> = Vec.filled(points.len(), false)
+    let size = s.bounds().size().len()
+    for h in 0..s.corners.len() {
+        let v = s.corners[h]
+        if done[v] { continue }
+        done[v] = true
+        let fit = PlaneFit.new()
+        let fan = s.fan(h)
+        for k in fan { fit.add(levels[k / 3].normal, levels[k / 3].height - levels[k / 3].normal.dot(s.points[v])) }
+        let to = s.points[v].plus(fit.solve())
+        // facets of a curved face share small errors, but flat faces have to meet
+        for k in fan { if (levels[k / 3].normal.dot(to) - levels[k / 3].height).abs() > 1e-6 * (1.0 + size) { fail .BadEdge } }
+        points[v] = to
+    }
+    let corners = s.filled_again(points, levels)?
+    let used: Vec<u64> = Vec.filled(points.len(), points.len())
+    let tidy: Vec<V3> = []
+    for c in mut corners {
+        if used[c] == points.len() {
+            used[c] = tidy.len()
+            tidy.push(points[c])
+        }
+        c = used[c]
+    }
+    match (try Solid.from_triangles(move tidy, move corners)) {
+        .Ok(made) => made.proven()?
+        .Err(e) => if e == .InsideOut { fail .TooLarge } else { fail .Shape(e) }
+    }
+}
+
+/// Cuts every flat face into new triangles, because its corners have moved against each other
+fn Solid.filled_again(s: Solid, points: [V3], levels: [Level]) -> Vec<u64> fails { FeatureError } {
+    let n = s.triangle_count()
+    let face: Vec<u64> = Vec.filled(n, n)
+    let out: Vec<u64> = []
+    for t in 0..n {
+        if face[t] != n { continue }
+        face[t] = t
+        let work: Vec<u64> = [t]
+        let sides: Vec<u64> = []
+        while work.try_pop() is .Some(u) {
+            for h in (3 * u)..(3 * u + 3) {
+                let next = s.pair[h] / 3
+                if face[next] == t { continue }
+                if levels[next].normal.dot(levels[t].normal) > 1.0 - 1e-12 && (levels[next].height - levels[t].height).abs() < 1e-9 * (1.0 + levels[t].height.abs()) && face[next] == n {
+                    face[next] = t
+                    work.push(next)
+                }
+            }
+            sides.push(u)
+        }
+        // the rim of the face, loop by loop
+        let loops: Vec<Vec<u64>> = []
+        let seen: Map<u64, bool> = Map.new()
+        for u in sides { for h in (3 * u)..(3 * u + 3) {
+            if face[s.pair[h] / 3] == t || seen.contains(h) { continue }
+            let row: Vec<u64> = []
+            let k = h
+            loop {
+                seen.insert(k, true)
+                row.push(s.corners[k])
+                k = after(k)
+                while face[s.pair[k] / 3] == t { k = after(s.pair[k]) }
+                if k == h { break }
+            }
+            loops.push(row)
+        } }
+        // the outline is the loop with the greatest area
+        let best: u64 = 0
+        let areas: Vec<f64> = []
+        for r in loops { areas.push(polygon_area(flat_loop(points, r, levels[t].normal))) }
+        for i in 0..loops.len() { if areas[i] > areas[best] { best = i } }
+        for i in 0..loops.len() { if (areas[i] > 0.0) != (i == best) { fail .TooLarge } }
+        let order: Vec<u64> = loops[best].clone()
+        let flat: Vec<Vec<V2>> = [flat_loop(points, loops[best], levels[t].normal)]
+        for i in 0..loops.len() {
+            if i == best { continue }
+            for v in loops[i] { order.push(v) }
+            flat.push(flat_loop(points, loops[i], levels[t].normal))
+        }
+        if order.len() == 3 { for v in order { out.push(v) }; continue }
+        let .Ok(area) = (try Region.new(flat)) else { fail .TooLarge }
+        for i in area.triangles() { out.push(order[i]) }
+    }
+    out
+}
+
+fn flat_loop(points: [V3], row: [u64], normal: V3) -> Vec<V2> { [drop_axis(points[v], normal) for v in row] }

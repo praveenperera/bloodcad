@@ -1,0 +1,357 @@
+namespace cad
+
+/// How far a slab goes through the surface that it grows from, so that no skin stays behind
+const SLAB_SKIN: f64 = 0.005
+/// How deep a wedge or ball reaches into the slabs beside it
+const SLAB_LAP: f64 = 0.05
+
+/// A layer of even thickness over some faces of a solid
+///
+/// `side` is 1 for a layer on the outside and -1 for one in the material
+struct Layer { solid: Solid, kept: Vec<bool>, side: f64, depth: f64, skin: f64, tolerance: Tolerance }
+
+/// What the layer is made of. Each triangle corner stands for the part of its face around the point
+struct LayerPlan {
+    /// A number for each part of a face that comes together at a point, per triangle corner
+    place: Vec<u64>
+    /// The move from the surface to the far side of the layer, per place
+    far: Vec<V3>
+    /// The move from the surface to the near side of the layer, per place
+    near: Vec<V3>
+}
+
+/// Whether the layer goes on evenly over a side, with one corner point for both faces
+fn Layer.is_joined(l: Layer, h: u64) -> bool { l.kept[h / 3] && l.kept[l.solid.pair[h] / 3] && l.solid.is_smooth(h) }
+
+/// Whether the layer opens like a fan at a sharp edge
+fn Layer.is_arc(l: Layer, h: u64) -> bool {
+    l.kept[h / 3] && l.kept[l.solid.pair[h] / 3] && !l.solid.is_smooth(h) && l.solid.bulge(h) * l.side > 0.0
+}
+
+/// Solves where the layer goes at every corner of the kept faces
+fn Layer.plan(l: Layer) -> LayerPlan {
+    let s = l.solid
+    let none = s.corners.len()
+    let out = LayerPlan { place: Vec.filled(none, none), far: [], near: [] }
+    for h in 0..none {
+        if !l.kept[h / 3] || out.place[h] != none { continue }
+        // all triangles around the point that the layer covers without a break
+        let first = h
+        let k = h
+        loop {
+            // the side before `k` in the fan is `k` itself, shared with the triangle on its right
+            if !l.is_joined(k) { first = k; break }
+            k = after(s.pair[k])
+            if k == h { break }
+        }
+        let far = PlaneFit.new()
+        let near = PlaneFit.new()
+        let open_ends = !l.is_joined(first)
+        k = first
+        loop {
+            out.place[k] = out.far.len()
+            let n = s.normal(k / 3).unit()
+            far.add(n, l.side * l.depth)
+            near.add(n, -l.side * l.skin)
+            if open_ends && !l.is_joined(before(k)) { break }
+            k = s.pair[before(k)]
+            if k == first { break }
+        }
+        if open_ends { for side in [first, before(k)] {
+            let own = s.normal(side / 3).unit()
+            let across = s.pair[side] / 3
+            let n = s.normal(across).unit()
+            // a face that goes on almost straight says nothing about where to stop
+            if n.dot(own).abs() > SAME_FACE || l.is_arc(side) { continue }
+            let height = if l.kept[across] { -l.side * l.skin } else if l.side < 0.0 { l.skin } else { 0.0 }
+            far.add(n, height)
+            near.add(n, height)
+        } }
+        out.far.push(far.solve())
+        out.near.push(near.solve())
+    }
+    out
+}
+
+/// Marks triangles that turn over before the layer reaches its full depth, as on a tight round
+fn Layer.tight(l: Layer, p: LayerPlan) -> Vec<bool> {
+    Vec.from_fn<bool>(l.solid.triangle_count()) { t => l.kept[t] && l.shrink(p, t) < 0.02 }
+}
+
+/// Area of a triangle at the far side as a share of the area it has on the surface. Below 0 it faces back
+fn Layer.shrink(l: Layer, p: LayerPlan, t: u64) -> f64 {
+    let s = l.solid
+    let a = s.corner(3 * t).plus(p.far[p.place[3 * t]])
+    let b = s.corner(3 * t + 1).plus(p.far[p.place[3 * t + 1]])
+    let c = s.corner(3 * t + 2).plus(p.far[p.place[3 * t + 2]])
+    let n = s.normal(t)
+    b.minus(a).cross(c.minus(a)).dot(n) / n.dot(n)
+}
+
+/// All pieces of the layer. They overlap, and together they cover all points near the kept faces
+fn Layer.pieces(l: Layer) -> Vec<Solid> fails { FeatureError } {
+    let s = l.solid
+    let plan = l.plan()
+    let tight = l.tight(plan)
+    let out: Vec<Solid> = []
+    let seen: Vec<bool> = [!k for k in l.kept]
+    for t in 0..seen.len() {
+        if seen[t] { continue }
+        seen[t] = true
+        let patch: Vec<u64> = [t]
+        let at: u64 = 0
+        while at < patch.len() {
+            for h in (3 * patch[at])..(3 * patch[at] + 3) {
+                let next = s.pair[h] / 3
+                if seen[next] || !l.is_joined(h) || tight[next] != tight[t] { continue }
+                seen[next] = true
+                patch.push(next)
+            }
+            at += 1
+        }
+        l.slabs(plan, patch, tight[t], mut out)?
+    }
+    l.wedges(plan, mut out)?
+    out
+}
+
+/// The closed slab over some triangles, in halves where a whole one would run into itself
+///
+/// `tight` ones turn over somewhere, so they cannot be a plain slab
+fn Layer.slabs(l: Layer, p: LayerPlan, patch: [u64], tight: bool, mut out: Vec<Solid>) fails { FeatureError } {
+    if !tight {
+        match (try l.plain_slab(p, patch)) {
+            .Ok(made) => { out.push(made); return }
+            .Err(e) => if e != .Tangled { fail e }
+        }
+    }
+    let s = l.solid
+    let ends: Vec<V3> = []
+    let base: Vec<(V3, V3, V3)> = []
+    for t in patch {
+        base.push((s.corner(3 * t), s.corner(3 * t + 1), s.corner(3 * t + 2)))
+        // a single triangle goes straight up
+        let up = s.normal(t).unit().times(l.side)
+        for h in (3 * t)..(3 * t + 3) {
+            ends.push(s.corner(h).plus(p.near[p.place[h]]))
+            ends.push(s.corner(h).plus(if patch.len() == 1 { up.times(l.depth) } else { p.far[p.place[h]] }))
+        }
+    }
+    if l.convex_piece(ends, base) is .Some(made) { out.push(made); return }
+    if patch.len() == 1 { fail .TooLarge }
+    let box = Bounds.of([l.middle(patch[0])])
+    for t in patch { box = box.with(l.middle(t)) }
+    let size = box.size()
+    let sorted = patch.to_vec()
+    sorted.sort_by { a, b =>
+        let d = l.middle(a).minus(l.middle(b))
+        let gap = if size.x >= size.y && size.x >= size.z { d.x } else if size.y >= size.z { d.y } else { d.z }
+        if gap < 0.0 { Ordering.Less } else if gap > 0.0 { Ordering.Greater } else { a.cmp(b) }
+    }
+    let half = sorted.len() / 2
+    l.slabs(p, Vec.from_fn<u64>(half) { i => sorted[i] }, tight, mut out)?
+    l.slabs(p, Vec.from_fn<u64>(sorted.len() - half) { i => sorted[half + i] }, tight, mut out)?
+}
+
+/// The hull of some points, if all of it lies within the depth of the layer from the triangles of `base`
+fn Layer.convex_piece(l: Layer, points: [V3], base: [(V3, V3, V3)]) -> Option<Solid> {
+    let .Ok(made) = (try hull_points(points)) else { return .None }
+    let most = l.depth * 1.02 + l.tolerance.chord
+    for t in 0..made.triangle_count() {
+        let (a, b, c) = (made.corner(3 * t), made.corner(3 * t + 1), made.corner(3 * t + 2))
+        for p in [a, a.plus(b).times(0.5), a.plus(b).plus(c).times(1.0 / 3.0)] {
+            let near_by = false
+            for k in base { if point_gap2(p, k.0, k.1, k.2) <= most * most { near_by = true; break } }
+            if !near_by { return .None }
+        }
+    }
+    .Some(made)
+}
+
+fn Layer.plain_slab(l: Layer, p: LayerPlan, patch: [u64]) -> Solid fails { FeatureError } {
+    let s = l.solid
+    let soup = Soup { points: [], corners: [] }
+    let inside: Vec<bool> = Vec.filled(s.triangle_count(), false)
+    for t in patch { inside[t] = true }
+    // the points of each fan of triangles, first on the near side and then on the far side
+    let ids: Map<u64, u64> = Map.new()
+    for t in patch { for h in (3 * t)..(3 * t + 3) {
+        if ids.contains(h) { continue }
+        let place = p.place[h]
+        let k = h
+        while l.is_joined(k) && inside[s.pair[k] / 3] {
+            k = after(s.pair[k])
+            if k == h { break }
+        }
+        let first = k
+        loop {
+            ids.insert(k, soup.points.len())
+            if !l.is_joined(before(k)) || !inside[s.pair[before(k)] / 3] { break }
+            k = s.pair[before(k)]
+            if k == first { break }
+        }
+        soup.points.push(s.corner(h).plus(p.near[place]))
+        soup.points.push(s.corner(h).plus(p.far[place]))
+    } }
+    let (top, bottom): (u64, u64) = if l.side > 0.0 { (1, 0) } else { (0, 1) }
+    for t in patch {
+        let id = [ids.lookup(h) ?? 0 for h in (3 * t)..(3 * t + 3)]
+        soup.triangle(id[0] + top, id[1] + top, id[2] + top)
+        soup.triangle(id[2] + bottom, id[1] + bottom, id[0] + bottom)
+        for i in 0..3 {
+            let h = 3 * t + i
+            if l.is_joined(h) && inside[s.pair[h] / 3] { continue }
+            let j = (i + 1) % 3
+            soup.quad(id[j] + top, id[i] + top, id[i] + bottom, id[j] + bottom)
+        }
+    }
+    soup.solid()?
+}
+
+fn Layer.middle(l: Layer, t: u64) -> V3 {
+    l.solid.corner(3 * t).plus(l.solid.corner(3 * t + 1)).plus(l.solid.corner(3 * t + 2)).times(1.0 / 3.0)
+}
+
+/// The rounds that join the slabs at sharp edges and corners
+fn Layer.wedges(l: Layer, p: LayerPlan, mut out: Vec<Solid>) fails { FeatureError } {
+    let s = l.solid
+    let arcs = Vec.from_fn<bool>(s.corners.len()) { h => l.is_arc(h) }
+    let work = EdgeWork { solid: s.clone(), chosen: arcs.clone(), leads: arcs.clone(), form: .Flat { left: 1.0, right: 1.0 }, tolerance: l.tolerance }
+    let facets: u64 = 1
+    for h in 0..arcs.len() {
+        if !arcs[h] { continue }
+        let n = l.tolerance.facets(l.depth, angle_between(s.normal(h / 3), s.normal(s.pair[h] / 3)))
+        if n > facets { facets = n }
+    }
+    // points where a ball has to join more than the two ends of a chain
+    let balls: Vec<u64> = []
+    for c in work.chains()? {
+        // rings along the chain, two for each side. A new row starts where the slabs beside it change
+        let rows: Vec<Vec<Vec<V3>>> = []
+        let edges: Vec<Vec<V3>> = []
+        let end: (u64, u64) = (0, 0)
+        for k in c.sides {
+            let back = s.pair[k]
+            let start = (p.place[k], p.place[after(back)])
+            if rows.len() == 0 || start != end {
+                if rows.len() > 0 { balls.push(k) }
+                rows.push([l.wedge_ring(p, k, start, s.corner(k), facets)])
+                edges.push([s.corner(k)])
+            }
+            end = (p.place[after(k)], p.place[back])
+            rows[rows.len() - 1].push(l.wedge_ring(p, k, end, s.corner(after(k)), facets))
+            edges[edges.len() - 1].push(s.corner(after(k)))
+        }
+        // a chain that comes back to its start is a ring without ends
+        let whole = c.closed && rows.len() == 1 && end == (p.place[c.sides[0]], p.place[after(s.pair[c.sides[0]])])
+        for i in 0..rows.len() { l.wedge(rows[i], edges[i], whole, mut out)? }
+        if c.closed {
+            if end != (p.place[c.sides[0]], p.place[after(s.pair[c.sides[0]])]) { balls.push(c.sides[0]) }
+        } else {
+            for h in [c.sides[0], s.pair[c.sides[c.sides.len() - 1]]] { if work.degree(h) > 1 { balls.push(h) } }
+        }
+    }
+    let done: Vec<bool> = Vec.filled(s.points.len(), false)
+    for h in balls {
+        if done[s.corners[h]] { continue }
+        done[s.corners[h]] = true
+        out.push(l.corner_ball(p, h, arcs, facets)?)
+    }
+}
+
+/// One wedge through a row of rings around the points of an edge, in halves where a whole one would run into itself
+fn Layer.wedge(l: Layer, rings: [Vec<V3>], edge: [V3], whole: bool, mut out: Vec<Solid>) fails { FeatureError } {
+    let t = EdgeTool { soup: Soup { points: [], corners: [] }, touches: [] }
+    let first = t.ring(rings[0])
+    let last = first.clone()
+    if !whole { t.cap(first, false) }
+    for i in 1..rings.len() {
+        let next = if whole && i + 1 == rings.len() { first.clone() } else { t.ring(rings[i]) }
+        t.tube(last, next)
+        last = next
+    }
+    if !whole { t.cap(last, true) }
+    match (try t.soup.solid()) {
+        .Ok(made) => out.push(made)
+        .Err(e) => {
+            if e != .Tangled { fail e }
+            let n = rings.len()
+            let all: Vec<V3> = []
+            for r in rings { for x in r { all.push(x) } }
+            let base: Vec<(V3, V3, V3)> = []
+            for i in 1..n { base.push((edge[i - 1], edge[i], edge[i])) }
+            if l.convex_piece(all, base) is .Some(made) { out.push(made); return }
+            if n == 2 { fail .TooLarge }
+            let half = n / 2
+            let front: Vec<Vec<V3>> = []
+            for i in 0..=half { front.push(rings[i].clone()) }
+            let back: Vec<Vec<V3>> = []
+            for i in half..n { back.push(rings[i].clone()) }
+            l.wedge(front, Vec.from_fn<V3>(half + 1) { i => edge[i] }, false, mut out)?
+            l.wedge(back, Vec.from_fn<V3>(n - half) { i => edge[half + i] }, false, mut out)?
+        }
+    }
+}
+
+fn angle_between(a: V3, b: V3) -> f64 { std.f64.atan2(a.cross(b).len(), a.dot(b)) }
+
+/// The section of a wedge at a point: the arc from the left slab to the right one, and back below both
+fn Layer.wedge_ring(l: Layer, p: LayerPlan, h: u64, place: (u64, u64), at: V3, facets: u64) -> Vec<V3> {
+    let s = l.solid
+    let along = s.along(h)
+    let left = p.far[place.0]
+    let right = p.far[place.1]
+    let out: Vec<V3> = [at.plus(wedge_swing(left, right, along, i, facets)) for i in 0..=facets]
+    let lap = SLAB_LAP.min(0.05 * l.depth)
+    let into_left = s.normal(h / 3).unit().cross(along).times(lap)
+    let into_right = along.cross(s.normal(s.pair[h] / 3).unit()).times(lap)
+    out.push(at.plus(right.times(0.5)).plus(into_right))
+    out.push(at.plus(into_left.plus(into_right).times(0.5)))
+    out.push(at.plus(left.times(0.5)).plus(into_left))
+    out
+}
+
+/// Steps around the edge in the plane square to it, and evenly along it
+fn wedge_swing(from: V3, to: V3, along: V3, i: u64, n: u64) -> V3 {
+    let a = from.dot(along)
+    let b = to.dot(along)
+    let t = i.to_f64() / n.to_f64()
+    swing(squared(from, along), squared(to, along), i, n, 1.0).plus(along.times(a + (b - a) * t))
+}
+
+/// Fills the corner between three or more wedges with a piece of a ball, or with a whole ball
+fn Layer.corner_ball(l: Layer, p: LayerPlan, h: u64, arcs: [bool], facets: u64) -> Solid fails { FeatureError } {
+    let s = l.solid
+    let at = s.corner(h)
+    let sides: Vec<u64> = []
+    let whole = true
+    for k in s.fan(h) {
+        if arcs[k] { sides.push(k) }
+        else if !l.is_joined(k) { whole = false }
+    }
+    let n = sides.len()
+    if !whole || n < 3 { return core(try sphere(l.depth, .{ at, tolerance: l.tolerance }))? }
+    let t = EdgeTool { soup: Soup { points: [], corners: [] }, touches: [] }
+    let ends: Vec<V3> = []
+    for k in sides { ends.push(at.plus(p.far[p.place[k]])) }
+    let touch = t.ring(ends)
+    let rows: Vec<Vec<u64>> = []
+    for i in 0..n {
+        let before = (i + n - 1) % n
+        let row: Vec<u64> = [touch[before]]
+        for k in 1..facets {
+            row.push(t.soup.points.len())
+            t.soup.points.push(at.plus(wedge_swing(p.far[p.place[sides[before]]], p.far[p.place[sides[i]]], s.along(sides[i]), k, facets)))
+        }
+        row.push(touch[i])
+        rows.push(row)
+    }
+    t.fan_patch(touch, rows, at, l.depth)
+    // the tip lies a little behind the corner, so that the piece overlaps the wedges
+    let sum = ORIGIN
+    for k in sides { sum = sum.plus(p.far[p.place[k]]) }
+    let tip = t.soup.points.len()
+    t.soup.points.push(at.minus(sum.unit().times(SLAB_LAP.min(0.05 * l.depth))))
+    for row in rows { for k in 0..facets { t.soup.triangle(tip, row[k + 1], row[k]) } }
+    t.soup.solid()?
+}

@@ -222,15 +222,25 @@ fn EdgeTool.corner_patch(mut t: EdgeTool, c: EdgeCorner, facets: u64) -> Vec<Vec
     for i in 0..n { t.soup.quad(outer[i], rings[i][facets + 2], tip, rings[(i + 1) % n][facets + 2]) }
     // from the contact before each edge to the one after it
     let arcs: Vec<Vec<u64>> = [[r[facets - k] for k in 0..=facets] for r in rings]
+    t.fan_patch(touch, arcs, c.center, c.radius)
+    rings
+}
+
+/// Fills the space between three or more rows in a circle, with a piece of a ball or flat for radius 0
+///
+/// Row `i` runs from corner `i - 1` to corner `i`
+fn EdgeTool.fan_patch(mut t: EdgeTool, touch: [u64], rows: [Vec<u64>], center: V3, radius: f64) {
+    let n = touch.len()
+    let facets = rows[0].len() - 1
     if n == 3 {
-        let right: Vec<u64> = [arcs[0][facets - k] for k in 0..=facets]
-        t.patch(arcs[1], right, arcs[2], c.center, c.radius)
-        return rings
+        let right: Vec<u64> = [rows[0][facets - k] for k in 0..=facets]
+        t.patch(rows[1], right, rows[2], center, radius)
+        return
     }
     // around a corner with more edges, triangles from the middle of the patch
     let sum = ORIGIN
-    for i in touch { sum = sum.plus(t.soup.points[i].minus(c.center)) }
-    let middle = c.center.plus(if c.radius > 0.0 { sum.unit().times(c.radius) } else { sum.times(1.0 / n.to_f64()) })
+    for i in touch { sum = sum.plus(t.soup.points[i].minus(center)) }
+    let middle = center.plus(if radius > 0.0 { sum.unit().times(radius) } else { sum.times(1.0 / n.to_f64()) })
     let hub = t.soup.points.len()
     t.soup.points.push(middle)
     let spokes: Vec<Vec<u64>> = []
@@ -238,13 +248,12 @@ fn EdgeTool.corner_patch(mut t: EdgeTool, c: EdgeCorner, facets: u64) -> Vec<Vec
         let spoke: Vec<u64> = [hub]
         for k in 1..facets {
             spoke.push(t.soup.points.len())
-            t.soup.points.push(c.center.plus(swing(middle.minus(c.center), t.soup.points[i].minus(c.center), k, facets, c.radius)))
+            t.soup.points.push(center.plus(swing(middle.minus(center), t.soup.points[i].minus(center), k, facets, radius)))
         }
         spoke.push(i)
         spokes.push(spoke)
     }
-    for i in 0..n { t.patch(spokes[(i + n - 1) % n], spokes[i], arcs[i], c.center, c.radius) }
-    rings
+    for i in 0..n { t.patch(spokes[(i + n - 1) % n], spokes[i], rows[i], center, radius) }
 }
 
 /// Cuts away or fills the chosen edges, which all bulge the same way

@@ -1,0 +1,79 @@
+namespace cad
+
+/// Hollows a solid out and leaves a wall of even thickness inside its surface
+///
+/// The `open` faces get no wall, so the hollow opens there. Fails with `TooLarge` when the wall leaves
+/// no hollow or cannot keep its thickness
+pub fn shell(s: Solid, open: ChosenFaces, thickness: f64, tolerance: Tolerance = Tolerance.standard()) -> Solid
+fails { FeatureError } {
+    let kept: Vec<bool> = Vec.filled(s.triangle_count(), true)
+    for t in core(try open.triangles_on(s))? { kept[t] = false }
+    walls(s, move kept, thickness, tolerance)?
+}
+
+/// Hollows a solid out and leaves the space inside closed
+///
+/// A printer needs a way for the powder or resin to get out, or walls that carry the top of the hollow
+pub fn hollow(s: Solid, thickness: f64, tolerance: Tolerance = Tolerance.standard()) -> Solid fails { FeatureError } {
+    walls(s, Vec.filled(s.triangle_count(), true), thickness, tolerance)?
+}
+
+/// Puts a wall of even thickness around the outside of a solid and takes the solid itself away
+///
+/// The `open` faces get no wall. The wall ends in line with them
+pub fn shell_around(s: Solid, open: ChosenFaces, thickness: f64, tolerance: Tolerance = Tolerance.standard()) -> Solid
+fails { FeatureError } {
+    let kept: Vec<bool> = Vec.filled(s.triangle_count(), true)
+    for t in core(try open.triangles_on(s))? { kept[t] = false }
+    let l = Layer.checked(s, move kept, 1.0, thickness, tolerance)?
+    core(try cut(join_all(l.pieces()?)?, s))?.proven()?
+}
+
+fn walls(s: Solid, move kept: Vec<bool>, thickness: f64, tolerance: Tolerance) -> Solid fails { FeatureError } {
+    let l = Layer.checked(s, move kept, -1.0, thickness, tolerance)?
+    let layer = join_all(l.pieces()?)?
+    // the hollow shows whether the wall has its thickness everywhere
+    let space = try cut(s, layer)
+    let .Ok(room) = space else { fail .TooLarge }
+    l.holds(room)?
+    core(try intersect(s, layer))?.proven()?
+}
+
+fn Layer.checked(s: Solid, move kept: Vec<bool>, side: f64, depth: f64, tolerance: Tolerance) -> Layer fails { FeatureError } {
+    if !(depth > 10.0 * SPECK && depth <= REACH) { fail .BadSize }
+    let any = false
+    for k in kept { if k { any = true } }
+    if !any { fail .Mismatch }
+    Layer { solid: s.clone(), kept, side, depth, skin: SLAB_SKIN.min(0.01 * depth), tolerance }
+}
+
+/// Proves that every corner of a result that is not on the old surface lies at the right distance from it
+fn Layer.holds(l: Layer, made: Solid) fails { FeatureError } {
+    let s = l.solid
+    let slack = 2.0 * l.tolerance.chord + 1e-3
+    // smooth faces meet in a corner point that is a little farther away than their planes
+    let most = l.depth * 1.04 + slack
+    let tree = s.tree(0.0)
+    let stack: Vec<u64> = []
+    let found: Vec<u64> = []
+    // where the layer ends beside an open face, it has no wall further on
+    let ends: Vec<(V3, V3)> = []
+    for h in 0..s.corners.len() { if l.kept[h / 3] && !l.kept[s.pair[h] / 3] { ends.push((s.corner(h), s.corner(after(h)))) } }
+    for p in made.points {
+        found.clear()
+        tree.collect(Bounds { low: p, high: p }.grown(most), mut stack, mut found)
+        let gap = std.f64.INFINITY
+        let bare = std.f64.INFINITY
+        for t in found {
+            let d = point_gap2(p, s.corner(3 * t), s.corner(3 * t + 1), s.corner(3 * t + 2)).sqrt()
+            if l.kept[t] { gap = gap.min(d) } else { bare = bare.min(d) }
+        }
+        // the hollow may end anywhere on an open face
+        if bare < 1e-5 { continue }
+        if gap < l.depth - slack || gap > most {
+            let edge = false
+            for e in ends { if edge_gap2(p, p, e.0, e.1).sqrt() <= gap + 1e-6 { edge = true } }
+            if !edge { fail .TooLarge }
+        }
+    }
+}
