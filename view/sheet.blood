@@ -38,7 +38,7 @@ fn Bed.corners(b: Bed) -> [Point; 4] {
 }
 
 /// Several views of the same parts, with names, sizes, rulers and marks
-pub struct Sheet { priv title: str, priv parts: Vec<Part>, priv views: Option<Vec<View>>, priv width: u64, priv spots: Vec<Point>, priv bed: Option<Bed>, priv zoom: Option<Zoom> }
+pub struct Sheet { priv title: str, priv parts: Vec<Part>, priv views: Option<Vec<View>>, priv width: u64, priv spots: Vec<Spot>, priv bed: Option<Bed>, priv zoom: Option<Zoom> }
 
 /// A sheet with six views: top, two corners, front, right and `usual_cut`, if there is one
 pub fn Sheet.new(title: str, move parts: Vec<Part>) -> Sheet {
@@ -50,7 +50,14 @@ pub fn Sheet.with_views(move s: Sheet, move views: Vec<View>) -> Sheet { Sheet {
 pub fn Sheet.with_width(move s: Sheet, width: u64) -> Sheet { Sheet { width, ..s } }
 /// Marks a place with a numbered ring that shows through everything
 pub fn Sheet.with_point(move s: Sheet, p: Point) -> Sheet {
-    s.spots.push(p)
+    let number: u64 = 1
+    for q in s.spots { if q.is_point { number += 1 } }
+    s.spots.push(Spot { at: p, name: "P$number", words: place(p), is_point: true })
+    s
+}
+/// Marks a place like `with_point`, with a name of its own, and says in the heading what is there
+pub fn Sheet.with_note(move s: Sheet, p: Point, name: str, words: str) -> Sheet {
+    s.spots.push(Spot { at: p, name: name.clone(), words: words.clone(), is_point: false })
     s
 }
 /// Draws the outline of a print bed below the parts
@@ -61,6 +68,9 @@ pub fn Sheet.zoomed(move s: Sheet, place: Point, size: f64) -> Sheet { Sheet { z
 
 /// A part of the scene to look at closely
 @derive(Copy) struct Zoom { place: Point, size: f64 }
+
+/// A marked place, with its name in the views and what the heading says about it
+struct Spot { at: Point, name: str, words: str, is_point: bool }
 
 /// A finished sheet with what was found while drawing it
 pub struct Drawing {
@@ -75,7 +85,7 @@ pub struct Drawing {
 /// Draws all views. The same sheet always gives the same picture
 pub fn Sheet.draw(s: Sheet) -> Drawing fails { SheetError } {
     if s.parts.len() == 0 { fail .NoParts }
-    for p in s.spots { if !(p.x.abs() <= FAR && p.y.abs() <= FAR && p.z.abs() <= FAR) { fail .BadPoint } }
+    for q in s.spots { if !(q.at.x.abs() <= FAR && q.at.y.abs() <= FAR && q.at.z.abs() <= FAR) { fail .BadPoint } }
     if s.width < NARROWEST || s.width > WIDEST { fail .BadWidth }
     let scene = Scene.of(s.parts, s.bed, s.spots, s.zoom)?
     let views: Vec<View> = match s.views {
@@ -131,7 +141,7 @@ pub fn Sheet.draw(s: Sheet) -> Drawing fails { SheetError } {
     Drawing { picture, panes, overlaps: scene.overlaps.clone(), problems }
 }
 
-fn Scene.of(parts: [Part], bed: Option<Bed>, spots: [Point], zoom: Option<Zoom>) -> Scene fails { SheetError } {
+fn Scene.of(parts: [Part], bed: Option<Bed>, spots: [Spot], zoom: Option<Zoom>) -> Scene fails { SheetError } {
     let first: Vec<u32> = []
     let count: u64 = 0
     let solid_extent = parts[0].extent()
@@ -155,7 +165,7 @@ fn Scene.of(parts: [Part], bed: Option<Bed>, spots: [Point], zoom: Option<Zoom>)
         if parts[i].flawed || parts[j].flawed { continue }
         if overlap(parts[i], parts[j]) is .Some(o) { overlaps.push(o) }
     } }
-    for q in spots { extent = Extent { low: extent.low.low(q), high: extent.high.high(q) } }
+    for q in spots { extent = Extent { low: extent.low.low(q.at), high: extent.high.high(q.at) } }
     Scene { parts: [p.clone() for p in parts], first, solid_extent, extent, bed, spots: spots.to_vec(), zoom, overlaps }
 }
 
@@ -218,7 +228,7 @@ fn lay_out(views: [View], s: Scene, columns: u64, width: u64, highest: u64, size
         let seen: Vec<Point> = []
         for p in s.parts { for q in p.mesh.points { seen.push(camera.see(q)) } }
         if s.bed is .Some(b) { for q in b.corners() { seen.push(camera.see(q)) } }
-        for q in s.spots { seen.push(camera.see(q)) }
+        for q in s.spots { seen.push(camera.see(q.at)) }
         if s.zoom is .Some(z) {
             let (middle, half) = (camera.see(z.place), at(z.size / 2.0, z.size / 2.0, z.size / 2.0))
             seen = [middle.minus(half), middle.plus(half)]

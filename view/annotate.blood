@@ -150,7 +150,7 @@ fn Picture.annotate(mut p: Picture, pane: Pane, s: Scene) {
         let radius = (o.size.len() * pane.scale / 2.0).max(4.0 * pane.size.to_f64()) + 3.0 * pane.size.to_f64()
         p.call_out(pane, o.middle, radius, "collision ${i + 1}", PROBLEM)
     }
-    for i in 0..s.spots.len() { p.spot(pane, s.spots[i], "P${i + 1}", SPOT) }
+    for q in s.spots { p.spot(pane, q.at, q.name, SPOT) }
 }
 
 /// A ring around a place with its name, or nothing if the place is outside the pane
@@ -213,6 +213,8 @@ fn Picture.scale_bar(mut p: Picture, pane: Pane, right: i64, bottom: i64) {
 
 /// How many things of one kind the heading names before it only counts them
 const MOST_NAMED: u64 = 8
+/// Marks that the heading explains, and the rest is counted
+const MOST_NOTES: u64 = 60
 
 /// Letters that fit in a line of the heading
 fn letters_in(width: u64, size: u64) -> u64 { (width - 28 * size) / (6 * size) }
@@ -286,7 +288,8 @@ fn Scene.heading(s: Scene, views: [View]) -> Vec<Entry> {
     }
     if hangs is .Some(h) { list.push(Entry { sample: .Some(.Flat(HANGING)), text: "overhang past ${short(h.limit)} degrees: ${short(h.area)} mm2" }) }
     if chosen > 0.0 { list.push(Entry { sample: .Some(.Flat(CHOSEN)), text: "chosen face: ${short(chosen)} mm2" }) }
-    for i in 0..s.spots.len() { list.push(Entry { sample: .Some(.Flat(SPOT)), text: "P${i + 1}: ${place(s.spots[i])}" }) }
+    for i in 0..std.num.min(s.spots.len(), MOST_NOTES) { list.push(Entry { sample: .Some(.Flat(SPOT)), text: "${s.spots[i].name}: ${s.spots[i].words}" }) }
+    if s.spots.len() > MOST_NOTES { list.push(Entry { sample: .None, text: "and ${s.spots.len() - MOST_NOTES} more marks" }) }
     list
 }
 

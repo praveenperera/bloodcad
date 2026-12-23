@@ -1,8 +1,12 @@
 namespace measure
 
-const USAGE: str = "usage: measure PART.stl [OTHER.stl] [--faces]
-  two files also give the distance between the parts, so take them from assembled/
+const USAGE: str = "usage: measure PART [OTHER] [--features] [--faces]     PART is an STL or 3MF file
+  two parts also give the distance between them, so take them from assembled/
+  --features lists the holes, slots, pockets, bosses, rounds and chamfers, with the numbers that view --features draws
   --faces lists every flat and round face with its place, direction, radius or angle"
+
+/// What to list beside the sizes
+@derive(Copy) struct Lists { features: bool, faces: bool }
 
 fn place(p: cad.V3) -> str { "(${short(p.x)}, ${short(p.y)}, ${short(p.z)})" }
 /// Up to four decimals, since a file rounds its points to about 0.00001 mm
@@ -54,6 +58,12 @@ fn listed(s: cad.Solid) -> str fails { cad.InspectError } {
     if ledges > 0 { out.push("and $ledges faces below $LEDGE mm2, between the facets of round ones\n") }
     out
 }
+/// One line for each feature. The number picks it in a program, with `numbered_feature`
+fn features(s: cad.Solid) -> str fails { cad.InspectError } {
+    let out = ""
+    for f in s.topology()?.features() { out.push("${f.number()}: ${f.in_words()}\n") }
+    if out.is_empty() { "no features\n" } else { out }
+}
 fn line(a: cad.Axis) -> str { "axis through ${place(a.through)} along ${place(a.direction.vector())}" }
 
 /// How two parts stand to each other. A distance alone cannot tell, since a part inside of another has one too
@@ -65,34 +75,47 @@ fn between(found: cad.Interference) -> str {
     }
 }
 
-/// The solid in a file, or what is wrong with it
-fn load(path: str) -> Result<cad.Solid, str> needs { std.sys.Fs } {
+/// The solids in a file with their names, or what is wrong with it
+fn load(path: str) -> Result<Vec<(str, cad.Solid)>, str> needs { std.sys.Fs } {
     let bytes = match (try std.sys.Fs.read(path)) {
         .Ok(bytes) => bytes
         .Err(std.sys.IoError { kind, .. }) => return .Err("cannot read $path: $kind")
     }
-    let mesh = match (try cad.read_stl(bytes)) {
-        .Ok(mesh) => mesh
-        .Err(e) => return .Err("$path is no STL file: $e")
+    let meshes: Vec<(str, cad.Mesh)> = if path.ends_with(".3mf") || path.ends_with(".3MF") {
+        match (try files.read_threemf(bytes)) {
+            .Ok(read) => [("$path ${p.name}", p.mesh.clone()) for p in read.parts]
+            .Err(e) => return .Err("$path is no 3MF file: $e")
+        }
+    } else {
+        match (try cad.read_stl(bytes)) {
+            .Ok(mesh) => [(path.clone(), mesh)]
+            .Err(e) => return .Err("$path is no STL file: $e")
+        }
     }
-    match (try mesh.to_solid()) {
-        .Ok(s) => .Ok(s)
-        .Err(e) => .Err("$path has no closed surface: $e")
+    let solids: Vec<(str, cad.Solid)> = []
+    for (name, mesh) in move meshes {
+        match (try mesh.to_solid()) {
+            .Ok(s) => solids.push((name, s))
+            .Err(e) => return .Err("$name has no closed surface: $e")
+        }
     }
+    .Ok(solids)
 }
 
-fn answer(paths: [str], faces: bool = false) -> Result<str, str> needs { std.sys.Fs } {
+fn answer(paths: [str], lists: Lists = Lists { features: false, faces: false }) -> Result<str, str> needs { std.sys.Fs } {
     let (out, solids): (str, Vec<cad.Solid>) = ("", [])
     for path in paths {
-        let s = match load(path) {
-            .Ok(s) => s
+        let read = match load(path) {
+            .Ok(read) => read
             .Err(what) => return .Err(what)
         }
-        match (try { "${facts(s)?}${if faces { listed(s)? } else { "" }}" }) {
-            .Ok(text) => out.push("$path\n$text")
-            .Err(e) => return .Err("$path cannot be measured: $e")
+        for (name, s) in move read {
+            match (try { "${facts(s)?}${if lists.features { features(s)? } else { "" }}${if lists.faces { listed(s)? } else { "" }}" }) {
+                .Ok(text) => out.push("$name\n$text")
+                .Err(e) => return .Err("$name cannot be measured: $e")
+            }
+            solids.push(s)
         }
-        solids.push(s)
     }
     if solids.len() == 2 {
         match (try cad.interference(solids[0], solids[1])) {
@@ -105,12 +128,12 @@ fn answer(paths: [str], faces: bool = false) -> Result<str, str> needs { std.sys
 
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError } {
     let args = std.os.args()
-    let paths = [a.clone() for a in args if a != "--faces"]
-    if paths.is_empty() || paths.len() > 2 || paths.any({ p => p.starts_with("--") }) || args.len() > paths.len() + 1 {
+    let paths = [a.clone() for a in args if a != "--faces" && a != "--features"]
+    if paths.is_empty() || paths.len() > 2 || paths.any({ p => p.starts_with("--") }) {
         std.sys.Stdio.eprintln(USAGE)
         return 2
     }
-    match answer(paths, args.len() > paths.len()) {
+    match answer(paths, Lists { features: args.contains("--features"), faces: args.contains("--faces") }) {
         .Ok(text) => {
             std.sys.Stdio.write_out(text)?
             0

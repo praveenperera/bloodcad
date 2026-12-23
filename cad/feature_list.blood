@@ -317,7 +317,8 @@ fn FeatureSearch.add_bosses(mut s: FeatureSearch, t: Topology, walls: [RoundWall
 fn FeatureSearch.add_arcs(mut s: FeatureSearch, t: Topology, walls: [RoundWall]) {
     for w in walls {
         let faces = [f for f in w.faces if s.owner[f].is_none()]
-        if faces.is_empty() { continue }
+        // a drawn curve can consist of hundreds of short arcs that run into each other
+        if faces.is_empty() || w.covered < 10.0 && faces.any({ f => s.rims.of[f].any({ r => r.smooth && !w.faces.contains(r.other) && t.faces[r.other].surface is .Cylinder { .. } }) }) { continue }
         let (low, high) = t.reach_along(faces, w.axis)
         let up = w.axis.direction.upward()
         let foot = if up.v.dot(w.axis.direction.v) > 0.0 { low } else { high }

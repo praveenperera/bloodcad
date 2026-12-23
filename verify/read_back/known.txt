@@ -1,0 +1,40 @@
+# Files whose features differ from those of the built part. scripts/test-read-back.sh compares this list.
+
+# The basket is a loft whose corners change with each level. An upright step in it has facets like the curves above and
+# below it, so nothing in the file tells it from a step of the curve
+bassinet/basket 3MF: 28 built, 4 read, 4 the same
+bassinet/basket STL: 28 built, 4 read, 4 the same
+
+# The rounds of the frame are cut by tilted planes. The built part calls them free, and the file shows that they are cylinders
+bassinet/frame-left 3MF: 28 built, 32 read, 28 the same
+bassinet/frame-left STL: 28 built, 32 read, 28 the same
+bassinet/frame-right 3MF: 28 built, 32 read, 28 the same
+bassinet/frame-right STL: 28 built, 32 read, 28 the same
+
+# Two holes end in each other, so the depth of one depends on a sliver at its rim. The same holds for the foot of a boss
+crossing-manifold/part 3MF: 8 built, 8 read, 7 the same
+crossing-manifold/part STL: 8 built, 8 read, 7 the same
+t-grip/part 3MF: 4 built, 4 read, 3 the same
+t-grip/part STL: 4 built, 4 read, 3 the same
+
+# The tips and roots of the teeth are one or two facets wide, and the arcs of the elbow and the chamfers of the knob few more
+gear-pair/large 3MF: 3 built, 1 read, 1 the same
+gear-pair/large STL: 3 built, 1 read, 1 the same
+gear-pair/small 3MF: 3 built, 1 read, 1 the same
+gear-pair/small STL: 3 built, 1 read, 1 the same
+hose-elbow/part 3MF: 14 built, 8 read, 8 the same
+hose-elbow/part STL: 14 built, 8 read, 8 the same
+scalloped-knob/part 3MF: 26 built, 20 read, 19 the same
+scalloped-knob/part STL: 26 built, 20 read, 19 the same
+
+# The sides of the letters are curves of many short lines. The built part counts each line as a flat wall
+name-tag/part 3MF: 14 built, 5 read, 5 the same
+name-tag/part STL: 14 built, 5 read, 5 the same
+
+# Bands of a scaled turned part, cut into short pieces by the scales, pass as cones
+scale-ring/part 3MF: 1 built, 22 read, 1 the same
+scale-ring/part STL: 1 built, 22 read, 1 the same
+
+# An inner round that the built part calls free. The other file of the part leaves it Unknown or finds it too
+rounded-corner/part 3MF: 5 built, 6 read, 5 the same
+vented-shell/part STL: 22 built, 23 read, 22 the same

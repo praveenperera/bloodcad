@@ -1,0 +1,13 @@
+/// `read_back`: writes the parts of docs/ladder.md as STL and 3MF files, reads them again and compares their features
+Package {
+    name: "read_back"
+    entry: "read_back.main"
+    caps: [.Fs, .Stdio, .Env]
+    deps: [
+        Dep { name: "cad", source: .Path { path: "../../cad" } }
+        Dep { name: "files", source: .Path { path: "../../files" } }
+        Dep { name: "print", source: .Path { path: "../../print" } }
+        Dep { name: "bassinet", source: .Path { path: "../../examples/bassinet" } }
+        Dep { name: "ladder", source: .Path { path: "../../models/ladder" } }
+    ]
+}

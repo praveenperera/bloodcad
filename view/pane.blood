@@ -184,7 +184,7 @@ fn shaded(c: Color, by: f64) -> Color {
 }
 
 /// What is common to all panes of a sheet
-struct Scene { parts: Vec<Part>, first: Vec<u32>, solid_extent: Extent, extent: Extent, bed: Option<Bed>, spots: Vec<Point>, zoom: Option<Zoom>, overlaps: Vec<Overlap> }
+struct Scene { parts: Vec<Part>, first: Vec<u32>, solid_extent: Extent, extent: Extent, bed: Option<Bed>, spots: Vec<Spot>, zoom: Option<Zoom>, overlaps: Vec<Overlap> }
 
 /// A drawn pane, and how many of its samples show the inner side of a surface
 struct Drawn { picture: Picture, inner: u64 }

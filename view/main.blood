@@ -13,6 +13,7 @@ const USAGE: str = "usage: view PART.stl [PART.stl ...] -o OUT.png [options]
   --zoom X,Y,Z,MM   shows only what is around a place, MM millimeters across
   --point X,Y,Z     marks a place
   --face X,Y,Z      marks the face nearest to a place
+  --features        numbers the holes, slots, rounds and the like of one STL file, and lists them
   --flawed          draws surfaces that are not closed or inside out, with the fault in red"
 
 /// Why the command line cannot be followed
@@ -25,6 +26,8 @@ const USAGE: str = "usage: view PART.stl [PART.stl ...] -o OUT.png [options]
     SameName { name: str }
     /// A cut that no view shows
     UnusedCut
+    /// Numbers of features for something other than one file
+    ManyFeatures
 }
 
 /// Why a folder with `parts.json` cannot be shown
@@ -61,6 +64,8 @@ struct Request {
     points: Vec<Point>
     faces: Vec<Point>
     flawed: bool
+    /// The file whose features get numbers
+    features: Option<str>
 }
 
 fn numbers(text: str, option: str, count: u64) -> Vec<f64> fails { UsageError } {
@@ -132,7 +137,7 @@ fn Request.parse(args: [str]) -> Request fails { UsageError } {
     let zoom: Option<Vec<f64>> = .None
     let points: Vec<Point> = []
     let faces: Vec<Point> = []
-    let flawed = false
+    let (flawed, features) = (false, false)
     let i: u64 = 0
     while i < args.len() {
         let word = args[i].clone()
@@ -140,6 +145,10 @@ fn Request.parse(args: [str]) -> Request fails { UsageError } {
         if word == "--help" || word == "-h" { fail UsageError.Help }
         if word == "--flawed" {
             flawed = true
+            continue
+        }
+        if word == "--features" {
+            features = true
             continue
         }
         if word == "--overhangs" {
@@ -188,11 +197,15 @@ fn Request.parse(args: [str]) -> Request fails { UsageError } {
         if !folder { fail UsageError.Unknown { option: "--plate" } }
         .Plate { folder: files[0].clone(), number }
     } else if folder { .Assembled(files[0].clone()) } else { .Files(files) }
+    let features: Option<str> = if !features { .None } else { match source {
+        .Files(paths) => if paths.len() == 1 { .Some(paths[0].clone()) } else { fail UsageError.ManyFeatures }
+        .Assembled(_) | .Plate { .. } => fail UsageError.ManyFeatures
+    } }
     // a cut that was asked for is shown straight on and from a corner
     if cut.is_some() && sides is .Some(list) { if !list.any({ s => s is .Cut | .Opened }) { fail UsageError.UnusedCut } }
     if sides.is_none() && cut.is_some() { sides = .Some([.Fixed(.Top), .Fixed(.Corner), .Opened, .Fixed(.Front), .Fixed(.Right), .Cut]) }
     let glass: Glass = if all_glass { .All } else if named.len() > 0 { .Named(named) } else { .Nothing }
-    Request { source, out: path, title, sides, cut, width, glass, overhangs, zoom, points, faces, flawed }
+    Request { source, out: path, title, sides, cut, width, glass, overhangs, zoom, points, faces, flawed, features }
 }
 
 fn file_name(path: str) -> str {
@@ -232,6 +245,9 @@ fails { std.sys.IoError, NamedMeshError, FolderError, UsageError, std.Malformed,
     }
 }
 
+/// A part whose surface touches itself in a way that `cad` does not read
+struct UntoldFeatures { name: str }
+
 /// A mesh that cannot be drawn, with the name of its part
 struct NamedMeshError { name: str, error: MeshError }
 
@@ -243,7 +259,7 @@ fn named<T>(name: str, move r: Result<T, MeshError>) -> T fails { NamedMeshError
 }
 
 fn run(args: [str]) needs { std.sys.Fs, std.sys.Stdio }
-fails { std.sys.IoError, NamedMeshError, FolderError, UsageError, SheetError, std.Malformed, std.json.Bad } {
+fails { std.sys.IoError, NamedMeshError, FolderError, UsageError, SheetError, UntoldFeatures, std.Malformed, std.json.Bad } {
     let r = Request.parse(args)?
     let (loaded, usual_title, bed) = load(r)?
     if r.glass is .Named(names) {
@@ -299,12 +315,22 @@ fails { std.sys.IoError, NamedMeshError, FolderError, UsageError, SheetError, st
         }
         sheet = Sheet.with_views(move sheet, move views)
     }
+    let listed = ""
+    if r.features is .Some(path) {
+        let found = features_in(std.sys.Fs.read(path)?) ?? fail UntoldFeatures { name: file_name(path) }
+        for i in 0..found.len() {
+            sheet = Sheet.with_note(move sheet, found[i].0, "${i + 1}", found[i].1)
+            listed.push("${i + 1}: ${found[i].1}\n")
+        }
+        if found.is_empty() { listed.push("no features\n") }
+    }
     for p in r.points { sheet = Sheet.with_point(move sheet, p) }
     if r.zoom is .Some(z) { sheet = Sheet.zoomed(move sheet, at(z[0], z[1], z[2]), z[3]) }
     if bed is .Some(b) { sheet = Sheet.on_bed(move sheet, b) }
     let drawing = sheet.draw()?
     std.sys.Fs.write_atomic(r.out, drawing.picture.to_png())?
     std.sys.Stdio.write_out("${r.out}: ${drawing.picture.width()} x ${drawing.picture.height()} pixels, ${drawing.panes.len()} views\n")?
+    std.sys.Stdio.write_out(listed)?
     for p in drawing.problems { std.sys.Stdio.write_out("problem: $p\n")? }
 }
 
@@ -335,6 +361,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } {
         UsageError.Help => complain(USAGE, 2)
         UsageError.Missing { option } => complain("view: $option is missing\n$USAGE", 2)
         UsageError.UnusedCut => complain("view: --cut needs cut or open among the --sides", 2)
+        UsageError.ManyFeatures => complain("view: --features needs one STL file", 2)
         UsageError.Unknown { option } => complain("view: $option does not fit here\n$USAGE", 2)
         UsageError.BadValue { option, value } => complain("view: $option cannot be $value", 2)
         UsageError.NoSuchPart { name } => complain("view: no part is named $name", 2)
@@ -346,6 +373,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } {
         FolderError.MissingPart { name } => complain("view: a plate names $name, which is not a part", 1)
         FolderError.BadPlace { name } => complain("view: $name has a transform that is not a plain move and turn", 1)
         NamedMeshError { name, error } => complain("view: $name ${why(error)}", 1)
+        UntoldFeatures { name } => complain("view: the features of $name cannot be told", 1)
         SheetError.CutMisses => complain("view: the cut does not go through the parts", 1)
         SheetError.TooManyViews => complain("view: more than twelve sides do not fit", 2)
         SheetError.TooManyTriangles => complain("view: too many triangles", 1)
