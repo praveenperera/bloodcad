@@ -241,18 +241,28 @@ function line_of(i) { return "  " command(s_name[i]) "   " s_title[i] "\n" }
 # ---- errors
 
 function row(i) { return r_key[i] "\n  " r_text[i] "\n" }
-# FeatureError.TooLarge, cad.TooLarge or TooLarge, also inside of a longer message
+# FeatureError.TooLarge, cad.TooLarge or TooLarge, also inside of a longer message. An error can hold the one that caused it, which a
+# message gives as FeatureError.Shape { 0: ShapeError.Folded }, and a program as FeatureError.Shape(.Folded)
 function error_named(q,   rest, one, out, i, type, kind, had) {
   rest = q; out = ""
   while (match(rest, /[A-Z][A-Za-z]*(Error|Fault|Failure)\.[A-Z][A-Za-z]*/)) {
     one = substr(rest, RSTART, RLENGTH); rest = substr(rest, RSTART + RLENGTH)
     if (!(one in had)) out = out error_kind(one)
     had[one] = 1
+    if (match(rest, /^ ?(\{ 0: |\()\.?[A-Z][A-Za-z]*/) && substr(rest, RLENGTH + 1, 1) != ".") {
+      one = substr(rest, 1, RLENGTH); sub(/.*[^A-Za-z]/, "", one)
+      out = out kind_alone(one)
+    }
   }
   if (out == "" && q ~ /^([a-z]+\.)?[A-Z][A-Za-z]*$/) {
     one = q; sub(/.*\./, "", one)
-    for (i = 1; i <= rows; i++) if (names_kind(r_key[i], "", one)) out = out row(i)
+    out = kind_alone(one)
   }
+  return out
+}
+function kind_alone(kind,   i, out) {
+  out = ""
+  for (i = 1; i <= rows; i++) if (names_kind(r_key[i], "", kind)) out = out row(i)
   return out
 }
 function error_kind(one,   type, kind, i, out, exact) {

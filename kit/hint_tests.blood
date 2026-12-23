@@ -4,6 +4,13 @@ test "a message leads to the errors that it names" {
     assert errors_in("a step gave no shape: cad.FeatureError.TooLarge. It works with fit at its default") == ["FeatureError.TooLarge"]
     assert errors_in("its walls cannot be measured: cad.TextError.Missing, as the font has no ? and cad.Solid is none") == ["TextError.Missing"]
     assert errors_in("the parts of cad. are fine") == []
+    // the cause inside of an error, as a program prints it
+    let loft = cad.FeatureError.Shape(cad.ShapeError.Folded)
+    assert errors_in("a step gave no shape: cad.$loft. It works with fit at its default") == ["ShapeError.Folded"]
+    let shell = cad.ImplicitError.Feature(cad.FeatureError.Shape(cad.ShapeError.InsideOut))
+    assert errors_in("a step gave no shape: cad.$shell") == ["ShapeError.InsideOut"]
+    let near = cad.DrawingError.Touching(cad.v2(1.0, 2.0))
+    assert errors_in("cad.$near and cad.TextError.Missing") == ["DrawingError.Touching", "TextError.Missing"]
 }
 
 test "a check that did not pass names the command of the guide, once for each kind" {

@@ -144,6 +144,16 @@ if (import.meta.main) {
     const { text } = await run(awks[0]!, [message]);
     if (!text.includes(advice)) problems.push(`the advice for ${message} is not found: ${text.slice(0, 200)}`);
   }
+  // an error that holds its cause, in both ways to write it. Advice for another cause would be wrong
+  for (const [message, advice, wrong] of [
+    ["a step gave no shape: cad.FeatureError.Shape { 0: ShapeError.Folded }", "out of order", "any_shell"], ["FeatureError.Shape(.Folded)", "out of order", "any_shell"],
+    ["cad.FeatureError.Shape { 0: ShapeError.InsideOut }", "any_shell", "out of order"], ["FeatureError.Shape(InsideOut)", "any_shell", "out of order"], ["FeatureError.Shape", "refused", "any_shell"],
+  ] as const) {
+    for (const awk of awks) {
+      const { text } = await run(awk, [message]);
+      if (!text.includes(advice) || text.includes(wrong)) problems.push(`${awk}: the answer for ${message} is about another cause: ${text.slice(0, 300)}`);
+    }
+  }
   const page = await run(awks[0]!, ["STEP"]);
   if (!page.text.startsWith("(step.md)")) problems.push(`the name of a page does not lead to it: ${page.text.slice(0, 200)}`);
   const none = await run(awks[0]!, ["cad.filet"]);

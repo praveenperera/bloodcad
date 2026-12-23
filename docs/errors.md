@@ -39,7 +39,7 @@ of this repository. Errors of the compiler are in [blood.md](blood.md).
 | `FeatureError.CoilsTouch` | The spring coils are too close. Make the spring longer, or use fewer turns or thinner wire, until the pitch is `least` or more |
 | `FeatureError.BadEdge` | These edges cannot be worked on together. Do the inner edges first, use one radius per corner, and see [features.md](features.md#edges) |
 | `FeatureError.Bulges` | A smooth loft or `sweep_between` swells, dips, or runs past its sections by `by` mm at the place it names. Add a section there, allow it with `bulge`, or for a sweep use `.Straight` or `.Eased` |
-| `Shape(InsideOut)` from `shell`, `hollow`, `shell_around`, or `offset` | The pieces of the wall do not fit together. Call `any_shell` or its counterpart instead |
+| `InsideOut` from `shell`, `hollow`, `shell_around`, or `offset` | The pieces of the wall do not fit together. Call `any_shell` or its counterpart instead |
 
 ## Surfaces, grids, frames and joints
 

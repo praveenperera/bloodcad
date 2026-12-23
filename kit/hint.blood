@@ -26,16 +26,28 @@ fn topics_of(checks: [Check]) -> Vec<str> {
 }
 
 /// The errors that a message names, such as `FeatureError.TooLarge` in "a step gave no shape: cad.FeatureError.TooLarge."
+///
+/// One that another error caused reads as `cad.FeatureError.Shape { 0: ShapeError.Folded }`. The cause says what to do
 fn errors_in(message: str) -> Vec<str> {
     let out: Vec<str> = []
+    // whether the last error is open, so that its cause can follow
+    let is_open = false
     for word in message.split(" ") {
-        if !word.starts_with("cad.") { continue }
-        let end: u64 = 4
-        while end < word.len() && is_of_name(word.byte(end)) { end += 1 }
-        // a stop at the end belongs to the sentence
-        while word.byte(end - 1) == '.' { end -= 1 }
-        if end > 4 && word[4..end].contains(".") { out.push(word[4..end].clone()) }
+        if word == "{" || word == "0:" { continue }
+        let is_new = word.starts_with("cad.")
+        let name = error_name(if is_new { word[4..word.len()].clone() } else { word.clone() })
+        if is_new && name.contains(".") { out.push(name) }
+        else if is_open && name.contains(".") && name.byte(0) <= 'Z' { out[out.len() - 1] = name }
+        else { is_open = false; continue }
+        is_open = true
     }
     out
+}
+/// The letters and stops at the start of a word, without the stop of a sentence
+fn error_name(word: str) -> str {
+    let end: u64 = 0
+    while end < word.len() && is_of_name(word.byte(end)) { end += 1 }
+    while end > 0 && word.byte(end - 1) == '.' { end -= 1 }
+    word[0..end].clone()
 }
 fn is_of_name(b: u8) -> bool { b == '.' || (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') }
