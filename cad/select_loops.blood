@@ -63,7 +63,8 @@ fn Topology.loop_fits(t: Topology, l: FaceLoop, finder: LoopFinder) -> bool fail
 /// The walks around all faces. A solid without edges, such as a sphere, has none
 pub fn Topology.loops(t: Topology) -> Vec<FaceLoop> {
     let out: Vec<FaceLoop> = []
-    for f in t.faces { t.walk_around(f, mut out) }
+    let map = t.border_map()
+    for f in t.faces { t.walk_around(f, map, mut out) }
     out
 }
 

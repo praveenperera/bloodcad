@@ -185,25 +185,30 @@ pub fn FaceLoop.edge_count(o: FaceLoop) -> u64 { o.edges.len() }
 pub fn Topology.outlines_of(t: Topology, f: Face) -> Found<FaceLoop> fails { InspectError } {
     t.own_face(f)?
     let out: Vec<FaceLoop> = []
-    t.walk_around(f, mut out)
+    t.walk_around(f, t.border_map(), mut out)
     gathered(out)
 }
 
-/// Adds the walks around a face to `out`
-fn Topology.walk_around(t: Topology, f: Face, mut out: Vec<FaceLoop>) {
-    let borders = t.solid.borders(t.face_of)
+/// The borders of all faces, and the number of the edge along each side on them
+struct BorderMap { borders: Borders, edge_of: Map<u64, u64> }
+
+fn Topology.border_map(t: Topology) -> BorderMap {
     let edge_of: Map<u64, u64> = Map.new()
     for e in t.edges {
-        if e.faces.0 != f.id && e.faces.1 != f.id { continue }
         for h in e.sides {
             edge_of.insert(h, e.id)
             edge_of.insert(t.solid.pair[h], e.id)
         }
     }
+    BorderMap { borders: t.solid.borders(t.face_of), edge_of }
+}
+
+/// Adds the walks around a face to `out`
+fn Topology.walk_around(t: Topology, f: Face, map: BorderMap, mut out: Vec<FaceLoop>) {
     let seen: Set<u64> = Set.new()
     for k in f.triangles {
         for h in (3 * k)..(3 * k + 3) {
-            if !borders.on[h] || seen.contains(h) { continue }
+            if !map.borders.on[h] || seen.contains(h) { continue }
             let points: Vec<V3> = []
             let edges: Vec<u64> = []
             let length: f64 = 0.0
@@ -212,8 +217,8 @@ fn Topology.walk_around(t: Topology, f: Face, mut out: Vec<FaceLoop>) {
                 seen.insert(g)
                 points.push(t.solid.corner(g))
                 length += t.solid.corner(after(g)).minus(t.solid.corner(g)).len()
-                edges.push(edge_of.lookup(g) ?? 0)
-                g = borders.next(t.solid, g)
+                edges.push(map.edge_of.lookup(g) ?? 0)
+                g = map.borders.next(t.solid, g)
                 if g == h { break }
             }
             out.push(FaceLoop { points, edges: sorted_once(move edges), length, face: f.id })
