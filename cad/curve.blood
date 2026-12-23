@@ -273,8 +273,7 @@ fn Curve.facets(c: Curve, tolerance: Tolerance) -> u64 {
         .Line { .. } => 1
         .Arc { u, v, sweep, .. } => {
             // `u` and `v` need not be the axes of the ellipse, so either may be shorter than its radius
-            let by_radius = tolerance.facets(longest_reach(u.dot(u), v.dot(v), u.dot(v)), sweep.abs())
-            if curve_is_round(u, v) { by_radius } else { std.num.max(by_radius, c.even_facets(tolerance)) }
+            tolerance.facets(longest_reach(u.dot(u), v.dot(v), u.dot(v)), sweep.abs())
         }
         .Bezier { .. } => c.even_facets(tolerance)
     }
@@ -354,6 +353,9 @@ pub fn Curve.nearest(c: Curve, p: V2) -> OnCurve {
     }
     best
 }
+
+/// Whether `p` lies on the curve, within 0.00002 mm
+pub fn Curve.holds(c: Curve, p: V2) -> bool { c.nearest(p).distance <= MEET }
 
 /// Places where the way to `p` stands at a right angle to the curve, and maybe others
 fn Curve.near_places(c: Curve, p: V2) -> Vec<f64> {

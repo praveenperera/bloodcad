@@ -14,8 +14,6 @@ namespace cad
     NoCorner
     /// A corner size or a distance that is not above zero
     BadSize
-    /// Fewer points or sides than the shape needs, or more than fit in a profile
-    BadCount
     /// Curves that do not start where the last one ends
     Apart
     /// Faces that do not lie in one plane

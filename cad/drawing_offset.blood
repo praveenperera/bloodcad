@@ -100,8 +100,9 @@ fn band_strands(edges: [Curve], w: f64, side: f64, join: CornerJoin, mut out: Ve
 fn drawing_corner_turn(c: Curve, d: Curve) -> f64 {
     let h = c.heading(1.0)
     let turn = h.cross(d.heading(0.0))
-    if turn.abs() > 1e-6 || h.dot(d.heading(0.0)) > 0.0 { return turn }
-    // the way turns back on itself, so the side on which the next edge leaves decides
+    if turn.abs() > 1e-2 || h.dot(d.heading(0.0)) > 0.0 { return turn }
+    // the way turns back on itself. Joined points can tilt an edge by more than such a turn, so the side
+    // on which the next edge leaves decides
     let r = 0.1 * c.length().min(d.length())
     h.cross(d.at(r / d.length()).minus(c.at(1.0 - r / c.length())))
 }

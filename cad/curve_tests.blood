@@ -17,6 +17,7 @@ test "a curve knows its points, length, box and nearest place" {
     assert path_close(b.low(), -2.0, 0.0, 1e-12) && path_close(b.high(), 2.0, 2.0, 1e-12)
     let on = half.nearest(v2(3.0, 3.0))
     assert near(on.distance, 18.0f64.sqrt() - 2.0, 1e-12) && path_close(on.at, 2.0f64.sqrt(), 2.0f64.sqrt(), 1e-12)
+    assert half.holds(v2(1.2, 1.6)) && !half.holds(v2(1.2, 1.6001)) && !half.holds(v2(0.0, -2.0))
     // below the arc the ends are nearest
     assert near(half.nearest(v2(1.0, -5.0)).distance, 26.0f64.sqrt(), 1e-12)
     // y = x² from -1 to 1 as a Bezier
