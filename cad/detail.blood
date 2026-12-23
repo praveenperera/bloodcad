@@ -10,6 +10,9 @@ namespace cad
     /// A sphere, a torus or a face without a known surface, which no flat drawing can wrap without
     /// stretching. `Solid.raised_along` and `Solid.engraved_along` project onto these
     CannotUnroll
+    /// The edge of a face winds back and forth across the line on the far side where
+    /// `Solid.unrolled_outline_at` cuts the face open. Another place moves that line
+    AcrossCut
     /// An upright direction that points straight out of the surface, or the tip of a cone
     NoDirection
     /// A height or depth of 0.00002 mm or less, or one that is not a number

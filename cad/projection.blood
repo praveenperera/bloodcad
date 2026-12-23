@@ -25,7 +25,7 @@ pub fn FaceOutline.outline(f: FaceOutline) -> view Loop { f.outline }
 ///
 /// The drawing starts from the point of the plane nearest to the world origin, and its x direction is
 /// that of `Plane.facing`. A curved surface consists of flat facets here, so a place on one gives the
-/// outline of its facet
+/// outline of its facet. `Solid.unrolled_outline_at` unrolls a whole cylinder or cone
 pub fn Solid.face_outline_at(s: Solid, at: V3) -> FaceOutline fails { FaceOutlineError, ShapeError } {
     let near: Vec<u64> = []
     for t in 0..s.triangle_count() {

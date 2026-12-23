@@ -22,6 +22,7 @@ fn text_projection() -> Report needs { std.sys.Fs } fails { std.sys.IoError } {
     r.case("letters-without-size", try letters(truetype, "A", 0.0))
     r.case("outline-of-a-face", try outline_of_a_face())
     r.case("outline-of-a-tilted-face", try outline_of_a_tilted_face())
+    r.case("outline-of-a-round-face", try outline_of_a_round_face())
     r.case("outline-beside-the-face", try outline_beside_the_face())
     r
 }
@@ -146,5 +147,11 @@ fn outline_of_a_face() -> Found fails { Refused } {
 fn outline_of_a_tilted_face() -> Found fails { Refused } {
     let turn = cad.Affine.turn_x(35.0).then(cad.Affine.turn_z(20.0))
     outline_of(Found.new(), "end", moved(holed_ell()?, turn)?, turn.point(cad.v3(2.0, 2.0, 12.0)))?
+}
+fn outline_of_a_round_face() -> Found fails { Refused } {
+    let corner = need(try cad.box(20.0, 20.0, 40.0, .Center(cad.v3(10.0, 10.0, 0.0))))?
+    let part = need(try cad.cut(need(try cad.cylinder(10.0, 20.0))?, corner))?
+    let side = try { part.unrolled_outline_at(cad.v3(-10.0, 0.0, 10.0), cad.Z_AXIS)? } catch { _ => fail Refused { reason: "another reason" } }
+    Found.new().value("side-area", .Area(side.outline().area()))
 }
 fn outline_beside_the_face() -> Found fails { Refused } { outline_of(Found.new(), "end", holed_ell()?, cad.v3(10.0, 10.0, 12.0))? }

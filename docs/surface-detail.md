@@ -50,6 +50,23 @@ Where the surface leans, the drawing gets longer by `longest_stretch` at most, a
 the detail gets thinner. `least_depth` is its smallest thickness square to the surface.
 A stretch above 1.25 is refused, unless you allow more.
 
+## Drawings that follow the edge
+
+`Solid.unrolled_outline_at` unrolls the outer edge of a round face into a flat drawing
+with true lengths. Change the drawing and put it back, for a border or a frame:
+
+```blood
+let side = part.unrolled_outline_at(cad.v3(0.0, -10.0, 8.0), cad.Z_AXIS)?
+let border = side.outline().to_owned().drawing()?.offset(-1.0)?
+let frame = border.cut(border.offset(-1.5)?)?
+let framed = part.raised(frame.profiles(), side.skin(), 0.5)?
+```
+
+A face that goes all the way around is cut open on the far side of the part. A whole
+cylinder gives a rectangle, and a whole cone a slice of a disk. Openings in the face
+are left out, as they are in `face_outline_at` for flat faces. Round edges come as
+short straight lines between the points of the part.
+
 ## Grips
 
 `Solid.gripped` cuts grooves into a band around a cylinder or a cone, such as a knob,
@@ -110,6 +127,7 @@ The first is geometry. The others are rules of thumb, which no print has tested 
 | `Blocked` | More material lies over the place, and the cut would hit it |
 | `TooSteep` | The surface leans too much for a projection |
 | `CannotUnroll` | A ball, a ring or a free shape. Project instead |
+| `AcrossCut` | The edge of a face winds back and forth across the line where it is cut open. Another place moves that line |
 | `CannotClose` | A grip on a flat face |
 | `BadPitch`, `BadBand`, `BadLean` | Fewer than 6 grooves, run-outs longer than the band, or a lean outside 5 to 85 degrees |
 | `NoFace`, `NoDirection` | The place is not on one face, or "up" points out of it |
