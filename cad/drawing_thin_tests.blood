@@ -45,7 +45,7 @@ test "parts that meet in a point come on their own" {
     let square = thin_plate(0.0, 0.0, 5.0, 5.0)?
     assert rhombus.cut_parts(thin_plate(0.0, 0.0, 20.0, 1.0)?)?.len() == 2
     let four = rhombus.cut_parts(square)?
-    assert (try rhombus.cut(square)).err() == .Some(DrawingError.Touching)
+    assert (try rhombus.cut(square)) is .Err(.Touching(_))
     assert four.len() == 4
     for p in four { assert near(p.area(), 25.0 / 4.0, 1e-9) && sound(p.extrude(1.0)?) }
     // two discs that touch the sides of a plate leave its corners and the middle between them
@@ -69,4 +69,23 @@ test "an opened drawing can be cut from its own" {
         // its strokes are 2.3 mm wide
         assert x.thin_parts(2.0 * w)?.len() == 0
     }
+}
+
+/// The place that a refusal names
+fn refused_at(e: Option<DrawingError>) -> Option<V2> {
+    match e { .Some(.Touching(at)) => .Some(at), .Some(.Unclear(at)) => .Some(at), _ => .None }
+}
+
+test "a refusal says where the outlines meet" {
+    let a = thin_plate(0.0, 0.0, 4.0, 2.0)?
+    let .Some(p) = refused_at((try a.join(thin_plate(4.0, 2.0, 4.0, 2.0)?)).err()) else { assert false; return }
+    assert p.minus(v2(2.0, 1.0)).len() <= MEET
+    let .Some(p) = refused_at((try Drawing.from_loops([Loop.circle(50.0)?, Loop.circle(1.0)?.moved(Affine2.shift(49.0, 0.0))?])).err()) else { assert false; return }
+    assert p.minus(v2(50.0, 0.0)).len() < 0.01
+    // the floor of a waist whose walls have passed each other ends where the round corners cross
+    let waist = Drawing.join_all([thin_plate(-5.0, 0.0, 6.0, 6.0)?, thin_plate(5.0, 0.0, 6.0, 6.0)?, thin_plate(0.0, 0.0, 6.0, 2.0)?])?
+    let block = extrude(Profile.new(Loop.rectangle(30.0, 20.0)?)?, 10.0)?
+    let top = Plane.named(.Xy, 10.0)?
+    let .Some(p) = refused_at((try block.punch(waist.on(top), .{ depth: .Some(2.0), draft: 45.0 })).err()) else { assert false; return }
+    assert near(p.x.abs(), 2.0 + 3.0f64.sqrt(), 0.01) && p.y.abs() < 0.01
 }

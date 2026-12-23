@@ -94,7 +94,7 @@ fn FlatVerdict.took(mut v: FlatVerdict, name: str, move got: Result<cad.Drawing,
             match e {
                 .Nothing => {}
                 // a corner on a corner has no single outline
-                .Touching => v.refused.push(name.clone())
+                .Touching(_) => v.refused.push(name.clone())
                 _ => {
                     v.refused.push(name.clone())
                     v.faults.push("$name fails with ${std.text.show(e)}")
@@ -142,7 +142,7 @@ fn flat_judge(family: Flat, seed: u64) -> FlatVerdict {
         .Ok(pair) => pair
         .Err(e) => {
             // outlines that only touch at a corner make no drawing
-            if e != .Touching { v.faults.push("the shapes fail with ${std.text.show(e)}") }
+            if !(e is .Touching(_)) { v.faults.push("the shapes fail with ${std.text.show(e)}") }
             return v
         }
     }

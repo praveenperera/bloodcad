@@ -55,9 +55,9 @@ test "edges on each other join, vanish or are refused" {
     assert near(round.join(turned)?.area(), 9.0 * std.f64.PI, 1e-9)
     assert (try round.cut(turned)).err() == .Some(DrawingError.Nothing)
     // corner on corner, and circles that touch
-    assert (try a.join(a.moved(Affine2.shift(4.0, 2.0))?)).err() == .Some(DrawingError.Touching)
-    assert (try round.join(drawing_disc(2.0, 5.0, 0.0)?)).err() == .Some(DrawingError.Touching)
-    assert (try round.cut(drawing_disc(1.0, 2.0, 0.0)?)).err() == .Some(DrawingError.Touching)
+    assert (try a.join(a.moved(Affine2.shift(4.0, 2.0))?)) is .Err(.Touching(_))
+    assert (try round.join(drawing_disc(2.0, 5.0, 0.0)?)) is .Err(.Touching(_))
+    assert (try round.cut(drawing_disc(1.0, 2.0, 0.0)?)) is .Err(.Touching(_))
 }
 
 test "loose loops find their holes" {
@@ -190,13 +190,13 @@ test "loose loops may lie closer than the chord" {
     let hole = Loop.circle(1.0)?.moved(Affine2.turn(2.0))?
     for x in [49.0001f64, 49.0] {
         let out = hole.moved(Affine2.shift(x, 0.0))?
-        assert (try Drawing.from_loops([Loop.circle(50.0)?, out])).err() == .Some(DrawingError.Touching)
+        assert (try Drawing.from_loops([Loop.circle(50.0)?, out])) is .Err(.Touching(_))
     }
     // also halfway between two corners of the facets, where those stay apart
     for (far, apart) in [(9.999f64, false), (10.0, false), (10.0001, true)] {
         let beside = Loop.circle(5.0)?.moved(Affine2.shift(toward(3.0).x * far, toward(3.0).y * far))?
         let made = try Drawing.from_loops([Loop.circle(5.0)?, beside])
-        if apart { assert made?.profiles().len() == 2 } else { assert made.err() == .Some(DrawingError.Touching) }
+        if apart { assert made?.profiles().len() == 2 } else { assert made is .Err(.Touching(_)) }
     }
 }
 

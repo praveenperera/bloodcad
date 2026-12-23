@@ -82,11 +82,11 @@ test "holes that close or come apart on the way down are refused" {
     assert draft_refusal(neck, 1.1, 45.0)? != .None
     let waist = drawing_disc(4.0, -3.5, 0.0)?.join(drawing_disc(4.0, 3.5, 0.0)?)?
     assert draft_refusal(waist, 1.9, 45.0)? == .None
-    assert draft_refusal(waist, 2.1, 45.0)? == .Some(.Touching)
+    assert draft_refusal(waist, 2.1, 45.0)? is .Some(.Touching(_))
     // a post 2 mm from the wall
     let post = drawing_plate(12.0, 12.0)?.cut(drawing_disc(2.0, 2.0, 0.0)?)?
     assert draft_refusal(post, 0.95, 45.0)? == .None
-    assert draft_refusal(post, 1.05, 45.0)? == .Some(.Touching)
+    assert draft_refusal(post, 1.05, 45.0)? is .Some(.Touching(_))
 }
 
 test "a miter at its limit is the same at every distance" {

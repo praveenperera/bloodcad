@@ -65,6 +65,6 @@ test "a drawing can do with lines and arcs" {
     let corners: Vec<V2> = []
     for i in 0u64..18 { let way = toward(20.0 * i.to_f64()); corners.push(v2(4.9999 * way.x, 2.99994 * way.y)) }
     let tight = Loop.ellipse(5.0, 3.0)?.drawing()?.cut(Loop.polygon(corners)?.drawing()?)?
-    assert (try tight.as_arcs(0.3)).err() == .Some(DrawingError.Touching)
+    assert (try tight.as_arcs(0.3)) is .Err(.Touching(_))
     assert near(tight.as_arcs(0.00002)?.area(), tight.area(), 0.001)
 }

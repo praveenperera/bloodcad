@@ -220,7 +220,7 @@ fn winding_right_of(links: [Link], boxes: [Bounds2], i: u64) -> (i64, i64) fails
             if best > 0.2 { return answer }
         }
     }
-    if best < 1e-3 { fail .Unclear }
+    if best < 1e-3 { fail .Unclear(l.curve.at(0.5)) }
     answer
 }
 
@@ -263,7 +263,10 @@ fn chain_links(links: [Link], split: bool = false) -> Vec<Loop> fails { DrawingE
     let arrivals: Set<u64> = Set.new()
     for i in 0..links.len() {
         let ways = next.lookup(links[i].from) ?? []
-        if !split && (ways.len() > 0 || !arrivals.insert(links[i].to)) { fail .Touching }
+        if !split {
+            if ways.len() > 0 { fail .Touching(links[i].curve.from_point()) }
+            if !arrivals.insert(links[i].to) { fail .Touching(links[i].curve.to_point()) }
+        }
         ways.push(i)
         next.insert(links[i].from, ways)
     }
@@ -278,10 +281,10 @@ fn chain_links(links: [Link], split: bool = false) -> Vec<Loop> fails { DrawingE
             curves.push(links[k].curve)
             let ways = next.lookup(links[k].to) ?? []
             let curves_on: Vec<Curve> = [links[w].curve for w in ways]
-            let .Some(after) = links[k].curve.leftmost(curves_on) else { fail .Unclear }
+            let .Some(after) = links[k].curve.leftmost(curves_on) else { fail .Unclear(links[k].curve.to_point()) }
             if ways[after] == i { break }
             // a way into the middle of another loop would never come back
-            if used[ways[after]] { fail .Unclear }
+            if used[ways[after]] { fail .Unclear(links[k].curve.to_point()) }
             k = ways[after]
         }
         let l = Loop { curves }
@@ -401,7 +404,7 @@ fn gather_profiles(loops: [Loop]) -> Vec<Profile> fails { DrawingError } {
                 break
             }
         }
-        let .Some(k) = home else { fail .Unclear }
+        let .Some(k) = home else { fail .Unclear(h.curves[0].at(0.5)) }
         holes[k].push(h.clone())
     }
     let out: Vec<Profile> = []
@@ -439,6 +442,6 @@ fn Loop.winds_around(l: Loop, p: V2) -> i64 fails { DrawingError } {
         }
         if best > 0.2 { return answer }
     }
-    if best < 1e-3 { fail .Unclear }
+    if best < 1e-3 { fail .Unclear(p) }
     answer
 }
