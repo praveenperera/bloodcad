@@ -19,7 +19,7 @@ if ! is_ready; then
     touch "$built/start"
     cp -r guide "$built/workspace/guide"
     echo 'Workspace { members: ["guide"] }' > "$built/workspace/workspace.blood"
-    said=$(root=$PWD; cd "$built/workspace" && . "$root/scripts/env.sh" && blood build guide.main --dev -o ../new --db ../db 2>&1) || {
+    said=$(root=$PWD; cd "$built/workspace" && . "$root/scripts/env.sh" && blood build guide.main --dev -o ../new --db ../db 2>&1 9>&-) || {
       echo "$said" >&2
       echo "guide: could not build the lookup. The guides themselves are in $PWD/docs, and docs/start.md tells how to install the compiler" >&2
       exit 2
