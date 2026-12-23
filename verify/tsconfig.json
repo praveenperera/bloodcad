@@ -3,5 +3,5 @@
     "noEmit": true, "strict": true, "module": "nodenext", "target": "es2023", "skipLibCheck": true, "types": ["node"],
     "allowImportingTsExtensions": true, "erasableSyntaxOnly": true
   },
-  "include": ["*.ts", "cases/*.ts"]
+  "include": ["*.ts", "cases/*.ts", "orca/*.ts"]
 }

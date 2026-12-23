@@ -87,8 +87,11 @@ depend on `cad` by path. `examples/bracket/package.blood` shows the dependency.
 | `examples/bassinet/` | A doll bassinet on two leg frames, with checked fits |
 | `docs/design.md` | How the library is built, for contributors |
 | `docs/kernel.md` | How far to trust the kernel: evidence, limits and speed |
+| `docs/orcaslicer.md` | What stays when you change a part you already set up in OrcaSlicer |
 | `docs/parity.md` | What works compared with brepjs, and how to add a check |
 | `verify/` | Builds the bassinet and small models in brepjs too, and compares them |
+||||||| 7f0ed2e
+| `verify/` | Compares the bassinet with measurements from brepjs |
 
 ## What it does
 
