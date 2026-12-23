@@ -1,0 +1,10 @@
+/// `label`: a sign with raised letters and one with engraved letters, both checked before they are written
+Package {
+    name: "label"
+    version: "0.1.0"
+    entry: "label.main"
+    deps: [
+        Dep { name: "cad", source: .Path { path: "../../cad" }, caps: [] }
+        Dep { name: "check", source: .Path { path: "../../check" }, caps: [.Fs, .Stdio, .Env, .Scheduler] }
+    ]
+}
