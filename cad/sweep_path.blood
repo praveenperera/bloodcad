@@ -22,6 +22,9 @@ pub struct SweepOptions {
     pub size: SweepSize = .Same
     /// Leaves only a wall, for ducts and hoses
     pub wall: SweepWall = .Solid
+    /// How far the `.Smooth` walls of `sweep_between` may leave the range of its outlines, in mm, before any size or
+    /// twist comes on top
+    pub bulge: f64 = LOFT_BULGE
     pub tolerance: Tolerance = Tolerance.standard()
 }
 
@@ -51,7 +54,8 @@ pub struct SweepStop { pub profile: Profile, pub at: f64 }
 
 /// How a profile changes between two stops of `sweep_between`
 @derive(Copy, Eq) pub enum SweepChange {
-    /// On smooth curves through the outlines of all stops, which can swing past them
+    /// On smooth curves through the outlines of all stops. Fails with `Bulges` where they swing past them by more than
+    /// `bulge`
     Smooth
     /// Straight from stop to stop, with a crease at each
     Straight
@@ -68,6 +72,7 @@ fails { FeatureError } {
     if path.is_closed() { fail .Mismatch }
     let way = [s.at for s in stops]
     check_shares(way)?
+    if !(options.bulge >= 0.0) { fail .BadSize }
     let flat: Vec<Section> = [Section.at_height(s.profile.clone(), 0.0) for s in stops]
     let laws = options.size.laws()?
     let outline = matched_outline(flat, way, change, options.tolerance.shrunk(laws.most()))?
@@ -75,11 +80,16 @@ fails { FeatureError } {
     // the largest size decides how many facets a curve needs, and a wall around the outside makes it larger
     let size = laws.most() + (if options.wall is .Outside(w) && w > 0.0 && w <= REACH { w / outline.reach } else { 0.0 })
     if size > 1.0 { outline = matched_outline(flat, way, change, options.tolerance.shrunk(size))? }
+    if outline.bulge(options.bulge) is .Some((share, by)) {
+        let at = core(try path.at(share))?
+        fail .Bulges { x: at.x, y: at.y, z: at.z, by }
+    }
     outline.swept(path, options)?
 }
 
 fn matched_outline(flat: [Section], way: [f64], change: SweepChange, tolerance: Tolerance) -> SweepOutline fails { FeatureError } {
-    let (outline, rows, flats) = matched_rings(flat, tolerance)?
+    let (turned, walls) = turned_sections(flat)?
+    let (outline, rows, flats) = matched_rings(turned, walls, tolerance)?
     SweepOutline.between(outline, flats, rows, way, change, tolerance)?
 }
 
@@ -144,6 +154,20 @@ fails { FeatureError } {
         outline: outline.to_vec(), first: flats[0].clone(), last: flats[flats.len() - 1].clone(), way: way.to_vec(), rows: rows.to_vec(), bends,
         change, motion, extra, reach,
     }
+}
+
+/// Where smooth walls swing past the outlines of the stops by more than allowed, as a share of the way, and by how much
+fn SweepOutline.bulge(s: SweepOutline, allowed: f64) -> Option<(f64, f64)> {
+    if s.change != .Smooth { return .None }
+    // the height tells the share of the way, and rises evenly
+    let rings = [[v3(p.x, p.y, s.way[k]) for p in s.rows[k]] for k in 0..s.rows.len()]
+    let walls = SmoothWalls { rings, at: s.way.clone(), bends: s.bends.clone() }
+    let tips: Vec<bool> = Vec.filled(s.rows.len(), false)
+    let normals: Vec<V3> = Vec.filled(s.rows.len(), v3(0.0, 0.0, 1.0))
+    let reach = LoftReach.new(s.outline, walls.rings, tips, normals, [])
+    for k in 0..(walls.rings.len() - 1) { reach.look(walls.poles(k), false, allowed) }
+    let worst = reach.beyond(allowed)?
+    .Some((std.f64.clamp(worst.at.z, 0.0, 1.0), worst.by))
 }
 
 fn SweepOutline.at(s: SweepOutline, share: f64) -> Vec<V3> {

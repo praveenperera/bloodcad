@@ -28,6 +28,8 @@ pub fn V2.dot(a: V2, b: V2) -> f64 { a.x * b.x + a.y * b.y }
 pub fn V2.cross(a: V2, b: V2) -> f64 { a.x * b.y - a.y * b.x }
 /// The distance from the origin
 pub fn V2.len(a: V2) -> f64 { std.f64.hypot(a.x, a.y) }
+/// How far apart two points are
+pub fn V2.distance_to(a: V2, b: V2) -> f64 { a.minus(b).len() }
 /// The vector turned a quarter turn counterclockwise
 pub fn V2.left(a: V2) -> V2 { v2(-a.y, a.x) }
 /// Whether both parts are numbers within `REACH`
@@ -47,6 +49,8 @@ pub fn V3.cross(a: V3, b: V3) -> V3 {
 }
 /// The distance from the origin
 pub fn V3.len(a: V3) -> f64 { a.dot(a).sqrt() }
+/// How far apart two points are
+pub fn V3.distance_to(a: V3, b: V3) -> f64 { a.minus(b).len() }
 /// Whether all parts are numbers within `REACH`
 pub fn V3.in_reach(a: V3) -> bool { a.x.abs() <= REACH && a.y.abs() <= REACH && a.z.abs() <= REACH }
 /// The vector with length one, or zero for a zero vector. `Direction` refuses zero instead

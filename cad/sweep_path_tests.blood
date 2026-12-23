@@ -76,6 +76,18 @@ test "sweeps change their profile and twist on the way" {
     assert near(sweep_between(near_by, path, .{}, .Straight)?.volume(), 432.0, 1e-9)
 }
 
+test "a smooth sweep that swings past its outlines is refused at that place" {
+    let path = Wire.lines([ORIGIN, v3(0.0, 0.0, 12.0)])?
+    let (wide, small) = (Profile.new(Loop.rectangle(6.0, 6.0)?)?, Profile.new(Loop.rectangle(3.0, 3.0)?)?)
+    let stops = [SweepStop { profile: wide.clone(), at: 0.0 }, SweepStop { profile: wide, at: 0.5 }, SweepStop { profile: small, at: 1.0 }]
+    // half the width follows 3 + 1.5 t - 3 t^2, and the corners move by the root of 2 more
+    let .Some(FeatureError.Bulges { x, z, by, .. }) = declined(try sweep_between(stops, path)) else { assert false; return }
+    assert near(by, 0.1875 * 2.0f64.sqrt(), 1e-4) && near(z, 3.0, 0.1) && x == 0.0
+    let allowed = sweep_between(stops, path, .{ bulge: 0.27 })?
+    assert near(allowed.bounds().high.x, 3.1875, 0.01) && sound(allowed)
+    assert near(sweep_between(stops, path, .{}, .Eased)?.bounds().high.x, 3.0, 1e-9)
+}
+
 /// The farthest that points of an exact surface lie from the triangles of a solid
 fn farthest_off(s: Solid, points: [V3]) -> f64 {
     let most: f64 = 0.0

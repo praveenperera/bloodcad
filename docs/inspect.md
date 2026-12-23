@@ -90,6 +90,34 @@ Faces, edges, corners and loops belong to the solid they were found on. Used on 
 fail with `Foreign`, so search again after each change. So do those of the same
 triangles when they fall into other faces, as after `with_faces_by_angle`. A color changes no face.
 
+## Names
+
+A face, and the number of a face, belong to one solid. A name leads to a face after an edit, and when the program runs again
+with other sizes:
+
+```blood
+let plate = cad.box(60.0, 40.0, 4.0)?.named("plate")?
+let boss = cad.cylinder(6.0, 14.0, .{ at: cad.v3(20.0, 20.0, 2.0) })?.named("boss")?
+let part = cad.union(plate, boss)?
+let foot = part.named_edges(cad.feature("boss").side(0, 1), cad.feature("plate").end())?
+let round = cad.fillet(part, foot, 2.0)?.with_new_faces_named("foot", part)?
+let seat = round.named_surface(cad.feature("boss").end())?
+```
+
+`cad.feature("boss")` stands for all faces of the boss. `start()`, `end()` and `side(n, of)` are the parts of a sweep or primitive:
+the bottom, the top and one wall out of so many. A box has the walls front, right, back and left, and a cylinder has one.
+
+| Call | Gives | Take it to |
+| --- | --- | --- |
+| `named_surface(name)` | The exact plane, cylinder or other surface, however many pieces are left of it | Place and measure: sketch planes, distances, the axis of a hole |
+| `choose_named(name)` | The triangles of the feature, in any number of pieces | Change or color: shells, drafts, tags |
+| `named_face(name)` | One `Face`, and only when it is whole | Rely on the face being in one piece and not a part of a larger one |
+| `named_edges(a, b)` | The edges where two named faces meet | `fillet` and `chamfer` |
+| `face_finder().named(name)` | A rule for a search, beside others such as `flat()` | Find one of several copies |
+
+A name leads to its face or to a `cad.FaceNameError`, such as `Gone` when a cut took the face away. [design.md](design.md#names-for-features)
+lists what becomes of names in each step.
+
 ## Measuring
 
 An exported file is measured like any other solid: `cad.read_stl(bytes)?.to_solid()?` gives it.
@@ -105,6 +133,9 @@ compares a file with the numbers that were asked for.
   surfaces meet
 - `interference` and `interferences`: whether parts are clear of each other, closer
   than a clearance, touching or overlapping
+
+`solid.widest_ball()` gives the widest ball inside of a solid, with its `center` and `radius`. For what `intersect` says that two
+parts share, it tells how deep they reach into each other, and where.
 
 `interference(a, b, clearance)` has four answers, and fails with `cad.InspectError`. Each answer carries what belongs to it:
 
@@ -340,6 +371,9 @@ back.
 
 The result has the color of the first part as a whole, and faces without any color take
 it. When the first part has none, its faces stay without one.
+
+A tag is a [name](#names) of the solid: `faces_tagged` also finds the features that `Solid.named` named, and
+`named_surface` takes a tag.
 
 Colors hang on the [face numbers](design.md#names-that-survive-an-edit) of the solid,
 and one face has one color. When only a part of a face gets a color, that part gets a

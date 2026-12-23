@@ -1,0 +1,296 @@
+namespace cad
+
+/// The surface between the outlines before its guides pull it, with the column of each guide
+struct LoftPull {
+    net: FreeNet, columns: Vec<f64>, closed: bool, guides: Vec<LoftGuide>, own: Vec<u64>
+    /// By how much each guide misses each row. The outlines stay as they are, so the guide gives way
+    off: Vec<Vec<V3>>
+    /// How much faster than the loft allows each column moves away at the first and at the last row
+    early: Option<Vec<V3>>, late: Option<Vec<V3>>
+}
+
+fn LoftPull.base(p: LoftPull, span: u64, t: f64, column: u64) -> V3 {
+    let q = [p.net.poles[(3 * span + k) * p.net.along + 3 * column].at for k in 0..4]
+    let s = 1.0 - t
+    q[0].times(s * s * s).plus(q[1].times(3.0 * s * s * t)).plus(q[2].times(3.0 * s * t * t)).plus(q[3].times(t * t * t))
+}
+
+/// The place on a guide that the surface goes through, at a share of the way from one row to the next
+fn LoftPull.lead(p: LoftPull, guide: u64, span: u64, t: f64) -> V3 {
+    let v = p.net.stops_up[span] + (p.net.stops_up[span + 1] - p.net.stops_up[span]) * t
+    p.guides[guide].curve.at(v).minus(p.off[guide][span].times(1.0 - t)).minus(p.off[guide][span + 1].times(t))
+}
+
+/// How far each guide lies from the surface that it pulls
+fn LoftPull.miss(p: LoftPull, span: u64, t: f64) -> Vec<V3> { [p.lead(k, span, t).minus(p.base(span, t, p.own[k])) for k in 0..p.guides.len()] }
+
+/// What the guides have at their own columns, spread smoothly over all
+fn LoftPull.spread(p: LoftPull, values: [V3]) -> Vec<V3> {
+    let places = [p.columns[j] for j in p.own]
+    free_between(places, values, p.columns, p.closed)
+}
+
+/// The row at a share of the way from one outline to the next, pulled by the guides
+fn LoftPull.row(p: LoftPull, span: u64, t: f64) -> Vec<V3> {
+    let moved = p.spread(p.miss(span, t))
+    if span == 0 && p.early is .Some(e) { for j in 0..moved.len() { moved[j] = moved[j].minus(e[j].times(t * (1.0 - t) * (1.0 - t))) } }
+    if span + 2 == p.net.stops_up.len() && p.late is .Some(e) { for j in 0..moved.len() { moved[j] = moved[j].plus(e[j].times(t * t * (1.0 - t))) } }
+    [p.base(span, t, j).plus(moved[j]) for j in 0..p.columns.len()]
+}
+
+/// For each column how much a guide has a say there: 1 on the guide, 0 halfway to the next one
+fn LoftPull.say(p: LoftPull) -> Vec<f64> {
+    let places = [p.columns[j] for j in p.own]
+    free_say(places, p.columns, p.closed)
+}
+
+/// How fast each column leaves the first row of a step, or arrives at its last one, before the guides pull
+fn LoftPull.ways(p: LoftPull, span: u64, arrives: bool) -> Vec<V3> {
+    let row = (3 * span + if arrives { 2 } else { 0 }) * p.net.along
+    [p.net.poles[row + p.net.along + 3 * j].at.minus(p.net.poles[row + 3 * j].at).times(3.0) for j in 0..p.columns.len()]
+}
+
+/// How much faster each column moves than it should beside an outline, where the direction was asked for
+///
+/// `rates` is how fast each guide pulls away there. Only close to a guide the loft turns with it
+fn LoftPull.excess(p: LoftPull, rates: [V3]) -> Vec<V3> {
+    let say = p.say()
+    let all = p.spread(rates)
+    [all[j].times(1.0 - say[j]) for j in 0..all.len()]
+}
+
+/// The same at a tip, where all columns start from one point
+///
+/// There they have to turn together, or some would cross. So each guide turns and stretches the way of its own
+/// column, and between two guides the angle and the stretch change smoothly. At a tip that has to be level a guide may
+/// end a little steep, and takes only its own column along
+fn LoftPull.excess_at_tip(p: LoftPull, rates: [V3], ways: [V3], tip: V3, is_level: bool) -> Vec<V3> fails { FreeformError } {
+    let n = ways.len()
+    let normal = ORIGIN
+    for j in 0..n { normal = normal.plus(ways[j].cross(ways[(j + 1) % n])) }
+    normal = normal.unit()
+    let flat: Vec<V3> = [w.minus(normal.times(w.dot(normal))) for w in ways]
+    // the angle in x and the logarithm of the stretch in y
+    let turns: Vec<V3> = [{
+        let (from, rate) = (flat[p.own[k]], rates[k])
+        let to = from.plus(rate.minus(normal.times(rate.dot(normal))))
+        v3(from.cross(to).dot(normal).atan2(from.dot(to)), (to.len().max(SPECK) / from.len()).ln(), 0.0)
+    } for k in 0..rates.len()]
+    let turned = p.spread(turns)
+    let angle = free_angles(flat, normal)
+    let goal = flat.clone()
+    for k in 0..p.own.len() {
+        let first = p.own[k]
+        let last = if k + 1 < p.own.len() { p.own[k + 1] } else { p.own[0] + n }
+        let stretch = [angle[j % n] + turned[j % n].x + (if j < n { 0.0 } else { angle[n] }) for j in first..=last]
+        // guides that arrive in another order than they pass the outline
+        if !(stretch[last - first] > stretch[0]) { fail .Crosses { x: tip.x, y: tip.y, z: tip.z } }
+        let places = [p.columns[j % n] + (if j < n { 0.0 } else { 1.0 }) for j in first..=last]
+        let ordered = free_ordered(stretch, places)
+        for j in first..last {
+            let own = j % n
+            goal[own] = free_turned(flat[own], normal, ordered[j - first] - angle[own] - (if j < n { 0.0 } else { angle[n] })).times(turned[own].y.exp())
+        }
+    }
+    let (all, say) = (p.spread(rates), p.say())
+    [flat[j].plus(all[j]).minus(goal[j]).minus(normal.times(all[j].dot(normal) * if is_level { say[j] } else { 1.0 })) for j in 0..n]
+}
+
+/// A step from an end that is short enough to tell how fast something changes there
+const LOFT_BRINK: f64 = 1e-3
+
+/// The same rows with more between them, moved so that the surface follows the guides
+///
+/// Each guide pulls its own column, and what lies between two guides moves by a smooth mean of both
+fn LoftPlan.guided(p: LoftPlan, marks: LoftMarks) -> LoftPlan fails { FreeformError } {
+    let net = p.surface()?.net
+    let columns = p.columns.at.len()
+    let spans = p.rows.len() - 1
+    let all: Vec<LoftGuide> = marks.guides.clone()
+    // counted from the first column, as the columns are
+    for g in mut all { g.u = marks.place(g.u, p.closed) }
+    all.sort_by_key { g => g.u }
+    let guides: Vec<LoftGuide> = []
+    let own: Vec<u64> = []
+    let off: Vec<Vec<V3>> = []
+    for g in mut all {
+        let at: (f64, u64) = (std.f64.INFINITY, 0)
+        for j in 0..columns { if (p.columns.at[j] - g.u).abs() < at.0 { at = ((p.columns.at[j] - g.u).abs(), j) } }
+        let missed = [g.curve.along(g.passes[i]).minus(p.rows[i][at.1]) for i in 0..=spans]
+        let stops = [LoftStop { u: net.stops_up[i], share: g.passes[i], before: 0.0, after: 0.0 } for i in 0..=spans]
+        g.curve.stops = free_onward(move stops, Vec.filled(spans + 1, false), false)
+        if own.len() > 0 && own[own.len() - 1] == at.1 {
+            // two guides in one place are one guide, or they contradict each other
+            if guides[guides.len() - 1].curve.parting(g.curve) is .Some(q) { fail .Astray { x: q.x, y: q.y, z: q.z } }
+            continue
+        }
+        own.push(at.1)
+        off.push(missed)
+        guides.push(g.clone())
+    }
+    let steps = LoftRows.first(guides, net.stops_up)
+    let pull = LoftPull { net, columns: p.columns.at.clone(), closed: p.closed, guides, own, off, early: .None, late: .None }
+    let h = LOFT_BRINK
+    // a pull is 0 at the outlines themselves
+    if p.start is .Some(_) || p.has_tip(0) {
+        let (one, two) = (pull.miss(0, h), pull.miss(0, 2.0 * h))
+        let rates = [one[k].times(4.0).minus(two[k]).times(0.5 / h) for k in 0..one.len()]
+        pull.early = .Some(if p.has_tip(0) { pull.excess_at_tip(rates, pull.ways(0, false), p.rows[0][0], p.start is .Some(_))? } else { pull.excess(rates) })
+    }
+    if p.end is .Some(_) || p.has_tip(spans) {
+        let (one, two) = (pull.miss(spans - 1, 1.0 - h), pull.miss(spans - 1, 1.0 - 2.0 * h))
+        let rates = [two[k].minus(one[k].times(4.0)).times(0.5 / h) for k in 0..one.len()]
+        pull.late = .Some(if p.has_tip(spans) { pull.excess_at_tip(rates, pull.ways(spans - 1, true), p.rows[spans][0], p.end is .Some(_))? } else { pull.excess(rates) })
+    }
+    for _ in 0..12 {
+        // the outlines themselves stay as they are
+        let rows = [if s.1 == 0.0 { p.rows[s.0].clone() } else { pull.row(s.0, s.1) } for s in steps.at]
+        rows.push(p.rows[spans].clone())
+        let n = rows.len()
+        // the way in and out, by the parabola through three rows close to the end
+        let slopes: Vec<Option<Vec<V3>>> = []
+        for (span, from, to, size) in [(0u64, 0.0f64, 1.0f64, steps.size(0)), (spans - 1, 1.0, -1.0, steps.size(n - 2))] {
+            let (one, two) = (pull.row(span, from + to * h), pull.row(span, from + to * 2.0 * h))
+            let edge = if to > 0.0 { p.rows[0] } else { p.rows[spans] }
+            let step = free_mean_gap(if to > 0.0 { rows[1] } else { rows[n - 2] }, edge)
+            if !(step > SPECK) { fail .Doubled }
+            let speed = [one[j].times(4.0).minus(two[j]).minus(edge[j].times(3.0)).times(to * size / (2.0 * h * step)) for j in 0..columns]
+            slopes.push(.Some(speed))
+        }
+        let ring_rows = [steps.row_of(r) for r in p.ring_rows]
+        let made = LoftPlan { rows, start: slopes[0].clone(), end: slopes[1].clone(), columns: p.columns.clone(), closed: p.closed, ring_rows }
+        let coarse = steps.coarse(made.surface()?.net, pull)
+        let more: u64 = 0
+        for c in coarse { if c { more += 1 } }
+        if more == 0 { return made }
+        if n + more > MOST_LOFT_ROWS { break }
+        steps = steps.split(coarse)
+    }
+    fail .TooFine
+}
+
+/// Where two curves that pass the outlines in the same places lie apart between them
+fn LoftRing.parting(r: LoftRing, other: LoftRing) -> Option<V3> {
+    // a small bump is a curve of its own, so look at places within each curve of both
+    let stops: Vec<f64> = [0.0, 1.0]
+    for j in r.joints { stops.push(r.u_of(j)) }
+    for j in other.joints { stops.push(other.u_of(j)) }
+    stops.sort_by_key { s => s }
+    for k in 1..stops.len() { for i in 0u64..=32 {
+        let v = std.f64.clamp(stops[k - 1] + (stops[k] - stops[k - 1]) * i.to_f64() / 32.0, 0.0, 1.0)
+        let (p, q) = (r.at(v), other.at(v))
+        if q.minus(p).len() > LOFT_TOUCH { return .Some(q) }
+    } }
+    .None
+}
+
+/// Whether a row is a single point
+fn LoftPlan.has_tip(p: LoftPlan, row: u64) -> bool {
+    for q in p.rows[row] { if q.minus(p.rows[row][0]).len() > 0.0 { return false } }
+    true
+}
+
+/// Rows that guides may ask for
+const MOST_LOFT_ROWS: u64 = 1024
+
+/// The rows of a guided loft but the last one: the outline before each, and the share of the way to the next outline
+struct LoftRows { at: Vec<(u64, f64)> }
+
+/// The first rows: at every joint of a guide, and between those where they are far apart
+fn LoftRows.first(guides: [LoftGuide], stops: [f64]) -> LoftRows {
+    let out = LoftRows { at: [] }
+    for span in 0..(stops.len() - 1) {
+        let fixed: Vec<f64> = [0.0, 1.0]
+        for g in guides { for j in g.curve.joints {
+            let t = (g.curve.u_of(j) - stops[span]) / (stops[span + 1] - stops[span])
+            let near = std.f64.INFINITY
+            for f in fixed { near = near.min((f - t).abs()) }
+            if t > 0.0 && t < 1.0 && near > LOFT_SLIVER { fixed.push(t) }
+        } }
+        fixed.sort_by_key { f => f }
+        for i in 0..(fixed.len() - 1) {
+            let size = fixed[i + 1] - fixed[i]
+            let n = std.f64.ceil(8.0 * size - 1e-9).to_u64()
+            for k in 0..n { out.at.push((span, fixed[i] + size * k.to_f64() / n.to_f64())) }
+        }
+    }
+    out
+}
+
+/// Where the step after a row ends
+fn LoftRows.stop(r: LoftRows, i: u64) -> f64 { if i + 1 < r.at.len() && r.at[i + 1].0 == r.at[i].0 { r.at[i + 1].1 } else { 1.0 } }
+
+fn LoftRows.size(r: LoftRows, i: u64) -> f64 { r.stop(i) - r.at[i].1 }
+
+/// The row on which an outline lies
+fn LoftRows.row_of(r: LoftRows, outline: u64) -> u64 {
+    for i in 0..r.at.len() { if r.at[i].0 == outline { return i } }
+    r.at.len()
+}
+
+/// The steps in which the surface leaves a guide
+fn LoftRows.coarse(r: LoftRows, net: FreeNet, pull: LoftPull) -> Vec<bool> {
+    let out = Vec.filled(r.at.len(), false)
+    for i in 0..r.at.len() { for g in 0..pull.guides.len() {
+        if out[i] { continue }
+        let q = [net.poles[(3 * i + k) * net.along + 3 * pull.own[g]].at for k in 0..4]
+        let (span, from) = r.at[i]
+        let line = [pull.lead(g, span, from + r.size(i) * k.to_f64() / 32.0) for k in 0..=32]
+        if free_piece_gap(q, line) > LOFT_HOLD { out[i] = true }
+    } }
+    out
+}
+
+/// The same rows with one more in the middle of each marked step
+fn LoftRows.split(r: LoftRows, coarse: [bool]) -> LoftRows {
+    let out = LoftRows { at: [] }
+    for i in 0..r.at.len() {
+        out.at.push(r.at[i])
+        if coarse[i] { out.at.push((r.at[i].0, r.at[i].1 + 0.5 * r.size(i))) }
+    }
+    out
+}
+
+/// For each place how much the values at `places` have a say: 1 there, and falling to 0 halfway to the next one or at
+/// the end of an open line
+fn free_say(places: [f64], at: [f64], closed: bool) -> Vec<f64> {
+    let n = places.len()
+    [{
+        let x = if closed && u < places[0] { u + 1.0 } else { u }
+        let i: u64 = 0
+        while i + 1 < n && places[i + 1] <= x { i += 1 }
+        let before = if x >= places[i] { places[i] } else { -places[0] }
+        let after = if x < places[i] { places[i] } else if i + 1 < n { places[i + 1] } else if closed { places[0] + 1.0 } else { 2.0 - places[i] }
+        // the last place of an open line has nothing after it
+        let (_, c) = sin_cos_degrees(if x == places[i] { 0.0 } else { 180.0 * (x - before) / (after - before) })
+        c * c
+    } for u in at]
+}
+
+/// Values between places that have their own, smooth all along
+///
+/// One value holds everywhere. Beyond the first and the last place of an open line it goes on straight
+fn free_between(places: [f64], values: [V3], at: [f64], closed: bool) -> Vec<V3> {
+    let n = places.len()
+    if n == 1 { return Vec.filled(at.len(), values[0]) }
+    let (stops, all): (Vec<f64>, Vec<V3>) = (places.to_vec(), values.to_vec())
+    if closed {
+        stops.push(places[0] + 1.0)
+        all.push(values[0])
+    }
+    let step = [stops[i + 1] - stops[i] for i in 0..(stops.len() - 1)]
+    let slopes = if closed && n == 2 { Vec.filled(3, ORIGIN) } else { slopes_over(step, all, closed) }
+    [{
+        let x = if closed && u < stops[0] { u + 1.0 } else { u }
+        if x <= stops[0] { all[0].plus(slopes[0].times(x - stops[0])) }
+        else if x >= stops[stops.len() - 1] { all[all.len() - 1].plus(slopes[all.len() - 1].times(x - stops[stops.len() - 1])) }
+        else {
+            let i: u64 = 0
+            while stops[i + 1] < x { i += 1 }
+            let t = (x - stops[i]) / step[i]
+            let (t2, t3) = (t * t, t * t * t)
+            all[i].times(2.0 * t3 - 3.0 * t2 + 1.0).plus(all[i + 1].times(3.0 * t2 - 2.0 * t3))
+                .plus(slopes[i].times(step[i] * (t3 - 2.0 * t2 + t))).plus(slopes[i + 1].times(step[i] * (t3 - t2)))
+        }
+    } for u in at]
+}

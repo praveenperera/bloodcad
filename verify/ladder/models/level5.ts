@@ -66,15 +66,15 @@ export const level5 = {
     },
     flaws: { fused: { what: "the ends of the links are too thick, so they touch", caughtBy: ["clean", "volume: link1", "volume: link2", "volume: link3", "volume: link4", "volume: link5", "volume: link6", "volume: link7", "points: shape of the links", "gap: link1 to link2", "gap: link2 to link3", "gap: link3 to link4", "gap: link4 to link5", "gap: link5 to link6", "gap: link6 to link7", "free: links bend"] }, "open link": { what: "one link has a gap", caughtBy: ["starts: part", "tunnels: link3", "volume: link3", "points: shape of the links"] } },
   }),
-  "ball-mount": model<"wide opening" | "ball fused" | "uneven holes" | "narrow hole">({
+  "ball-mount": model<"wide opening" | "ball fused" | "uneven holes" | "narrow hole" | "short thread">({
     build: (flaw) => {
       const screw = { pitch: 3, height: 9, depth: 1.2, root: 2, crest: 0.6 };
-      const foot = cut(join(rod(25, 6), rod(13.8, 30), ridge({ ...screw, radius: 13.8, from: 19 })), ball(flaw === "ball fused" ? 10 : 10.2, [0, 0, 30]), ...(flaw === "uneven holes" ? [30, 90, 150] : [0, 120, 240]).map((a) => spin(rod(2.25, 8, [20, 0, -1]), a)));
+      const foot = cut(join(rod(25, 6), rod(13.8, 30), ridge({ ...screw, radius: 13.8, ...(flaw === "short thread" ? { from: 20.5, height: 6 } : { from: 19 }) })), ball(flaw === "ball fused" ? 10 : 10.2, [0, 0, 30]), ...(flaw === "uneven holes" ? [30, 90, 150] : [0, 120, 240]).map((a) => spin(rod(2.25, 8, [20, 0, -1]), a)));
       const opening = flaw === "wide opening" ? 10.6 : Math.sqrt(10.3 ** 2 - 36);
       const collar = cut(rod(20, 21, [0, 0, 17]), rod(15.3, 15, [0, 0, 16]), ball(10.3, [0, 0, 30]), rod(opening, 10, [0, 0, 30]));
       return { base: flaw === "narrow hole" ? join(foot, lip(2.25, [20, 0, 0])) : foot, ball: join(ball(10, [0, 0, 30]), rod(4, 30, [0, 0, 30])), ring: join(collar, ridge({ ...screw, radius: 15.3, inward: true, from: 20.5 })) };
     },
-    flaws: { "narrow hole": { what: "a screw hole is too narrow at the underside", caughtBy: ["holes: screw holes"] }, "uneven holes": { what: "the screw holes are all on one side", caughtBy: ["holes: screw holes"] }, "wide opening": { what: "the ring is open wider than the ball", caughtBy: ["volume: ring", "holes: opening of the ring", "points: ring follows the ball", "gap: ball in ring", "blocked: ring holds the ball", "blocked: ring clamps the ball"] }, "ball fused": { what: "the cup is as small as the ball", caughtBy: ["points: round cup", "gap: ball in cup", "sunk: ball tilts under the ring", "free: ball tilts"] } },
+    flaws: { "short thread": { what: "the thread of the post has two turns", caughtBy: ["thread: base *"] }, "narrow hole": { what: "a screw hole is too narrow at the underside", caughtBy: ["holes: screw holes"] }, "uneven holes": { what: "the screw holes are all on one side", caughtBy: ["holes: screw holes"] }, "wide opening": { what: "the ring is open wider than the ball", caughtBy: ["volume: ring", "holes: opening of the ring", "points: ring follows the ball", "gap: ball in ring", "blocked: ring holds the ball", "blocked: ring clamps the ball"] }, "ball fused": { what: "the cup is as small as the ball", caughtBy: ["points: round cup", "gap: ball in cup", "sunk: ball tilts under the ring", "free: ball tilts"] } },
   }),
   "crossing-manifold": model<"leak" | "low arch" | "blocked branch" | "narrow channels">({
     build: (flaw) => {

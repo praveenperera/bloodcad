@@ -1,0 +1,304 @@
+namespace cad
+
+/// Turns whose fits differ by less than this share are as good as each other
+const AS_GOOD: f64 = 1e-6
+/// Places within this share of the way around count as one
+const SAME_SHARE: f64 = 1e-6
+/// A start this close to the drawn one, as a share of the way around, differs from it only by rounding
+const EXACT_SHARE: f64 = 1e-9
+/// How many starts are tried around an outline before the best ones are refined
+const START_TRIES: u64 = 360
+
+/// Samples one loop of every section, with as many facets as given or more, by the same number of points, so that point `i` of one joins point `i` of the next
+///
+/// `walls` tells how neighbors join. Those that join by the share of the way around are turned so that their walls are
+/// as short as possible, and every corner of one gets a point on all others
+fn matched_loops(loops: [Loop], move facets: Vec<Vec<u64>>, walls: [LoftWalls], places: [Affine]) -> Vec<Vec<V2>> {
+    // neighbors that are alike need as many facets as the roundest of them
+    let first: Vec<u64> = [0]
+    for k in 1..loops.len() { first.push(if walls[k - 1] == .Edges { first[k - 1] } else { k }) }
+    for k in 1..loops.len() { if first[k] != k {
+        for i in 0..facets[k].len() { if facets[k][i] > facets[first[k]][i] { facets[first[k]][i] = facets[k][i] } }
+    } }
+    let rings = [loops[k].sample(facets[first[k]]) for k in 0..loops.len()]
+    if first[loops.len() - 1] == 0 { return rings }
+    // where each point lies on the way that all rings share, from 0 to 1
+    let at: Vec<Vec<f64>> = [shares_of(rings[0])]
+    for k in 1..loops.len() {
+        if first[k] != k {
+            at.push(at[k - 1].clone())
+            continue
+        }
+        let own = shares_of(rings[k])
+        let before = shares_of(rings[k - 1])
+        let carry = carried(places[k], places[k - 1])
+        let last = [places[k - 1].vector(v3(p.x, p.y, 0.0)) for p in rings[k - 1]]
+        let next = [carry.vector(v3(p.x, p.y, 0.0)) for p in rings[k]]
+        let turn = best_start(last, next, places[k - 1].normal())
+        at.push([shared_place(before, at[k - 1], fraction(s + turn)) for s in own])
+    }
+    let all: Vec<f64> = []
+    for ring in at { for x in ring { all.push(x) } }
+    all.sort_by { a, b => if a < b { Ordering.Less } else if a > b { Ordering.Greater } else { Ordering.Equal } }
+    let stops: Vec<f64> = []
+    // stops closer than this would leave slivers
+    for x in all { if stops.len() == 0 || x > stops[stops.len() - 1] + SAME_SHARE { stops.push(x) } }
+    if stops[stops.len() - 1] > stops[0] + 1.0 - SAME_SHARE { stops.truncate(stops.len() - 1) }
+    [walk_polygon(rings[k], at[k], stops) for k in 0..loops.len()]
+}
+
+/// Whether lines join lines and arcs join arcs. A circle has four arcs, which must not join four sides
+fn same_edges(a: Loop, b: Loop) -> bool { a.curves.len() == b.curves.len() && turned_edges_fit(a, b, 0) }
+
+/// The same when edge `turn` of the second loop joins edge 0 of the first
+fn turned_edges_fit(a: Loop, b: Loop, turn: u64) -> bool {
+    let n = a.curves.len()
+    for i in 0..n { if (a.curves[i] is .Line { .. }) != (b.curves[(i + turn) % n] is .Line { .. }) { return false } }
+    true
+}
+
+/// The direction square to the sketch plane, on the side from which loops run counterclockwise
+fn Affine.normal(m: Affine) -> V3 { m.x.cross(m.y).unit() }
+
+/// Takes vectors of one sketch plane into space, tilted by the shortest way so that the plane lies along the other one
+fn carried(place: Affine, onto: Affine) -> Affine {
+    let (a, b) = (place.normal(), onto.normal())
+    let c = a.dot(b)
+    // there is no shortest way to turn a plane over
+    if c < -0.999 { return place }
+    let w = a.cross(b)
+    Affine { x: tilted_vector(place.x, w, c), y: tilted_vector(place.y, w, c), z: b, origin: onto.origin }
+}
+
+/// Turns `v` around `w` by the angle whose sine is the length of `w` and whose cosine is `c`
+fn tilted_vector(v: V3, w: V3, c: f64) -> V3 { v.plus(w.cross(v)).plus(w.cross(w.cross(v)).times(1.0 / (1.0 + c))) }
+
+fn fraction(x: f64) -> f64 { x - std.f64.floor(x) }
+
+/// How far around the polygon each corner lies, from 0 to 1
+fn shares_of(points: [V2]) -> Vec<f64> {
+    let sums: Vec<f64> = [0.0]
+    let n = points.len()
+    let total: f64 = 0.0
+    for i in 0..n {
+        total += points[(i + 1) % n].minus(points[i]).len()
+        if i + 1 < n { sums.push(total) }
+    }
+    [s / total for s in sums]
+}
+
+/// The last of rising numbers that is not above `x`, or none if all are
+fn last_up_to(rising: [f64], x: f64) -> Option<u64> {
+    let (low, high) = (0u64, rising.len())
+    while low < high {
+        let middle = (low + high) / 2
+        if rising[middle] <= x { low = middle + 1 } else { high = middle }
+    }
+    if low == 0 { .None } else { .Some(low - 1) }
+}
+
+/// Turns a share of a ring into a place on the shared way, from the shares and places of its corners
+fn shared_place(shares: [f64], at: [f64], share: f64) -> f64 {
+    let n = shares.len()
+    let i = last_up_to(shares, share) ?? 0
+    let (end, after) = if i + 1 < n { (shares[i + 1], at[i + 1]) } else { (1.0f64, at[0]) }
+    // the places rise as well, but for one step across the start of the way
+    let step = fraction(after - at[i])
+    let t = std.f64.clamp((share - shares[i]) / (end - shares[i]), 0.0, 1.0)
+    fraction(at[i] + step * t)
+}
+
+/// Points of a ring at rising places on the shared way, from the places of its corners
+fn walk_polygon(points: [V2], at: [f64], stops: [f64]) -> Vec<V2> {
+    let count = stops.len()
+    // every corner belongs to the stop below it. One just below the start of the way belongs to the first stop
+    let corner_at: Vec<Option<u64>> = Vec.filled(count, .None)
+    for i in 0..points.len() {
+        let j = last_up_to(stops, at[i]) ?? 0
+        if at[i] > stops[j] + 2.0 * SAME_SHARE { j = 0 }
+        corner_at[j] = .Some(i)
+    }
+    let corners: Vec<(u64, u64)> = []
+    for j in 0..count { if corner_at[j] is .Some(i) { corners.push((j, i)) } }
+    let out: Vec<V2> = Vec.filled(count, points[0])
+    for k in 0..corners.len() {
+        let (from, to) = (corners[k], corners[(k + 1) % corners.len()])
+        // a corner stays exact
+        out[from.0] = points[from.1]
+        let whole = fraction(stops[to.0] - stops[from.0])
+        let j = (from.0 + 1) % count
+        while j != to.0 {
+            out[j] = points[from.1].plus(points[to.1].minus(points[from.1]).times(fraction(stops[j] - stops[from.0]) / whole))
+            j = (j + 1) % count
+        }
+    }
+    out
+}
+
+/// A closed polygon around its middle, with its first and second integral over the share of the way
+struct WayAround { points: Vec<V3>, shares: Vec<f64>, sums: Vec<V3>, sums_twice: Vec<V3> }
+
+fn WayAround.new(corners: [V3]) -> WayAround {
+    let n = corners.len()
+    let steps = [corners[(i + 1) % n].minus(corners[i]).len() for i in 0..n]
+    let total: f64 = 0.0
+    for s in steps { total += s }
+    let (middle, gone) = (ORIGIN, 0.0f64)
+    let shares: Vec<f64> = []
+    for i in 0..n {
+        shares.push(gone / total)
+        gone += steps[i]
+        middle = middle.plus(corners[i].plus(corners[(i + 1) % n]).times(0.5 * steps[i] / total))
+    }
+    shares.push(1.0)
+    let points = [p.minus(middle) for p in corners]
+    points.push(points[0])
+    let sums: Vec<V3> = [ORIGIN]
+    let sums_twice: Vec<V3> = [ORIGIN]
+    for i in 0..n {
+        let h = shares[i + 1] - shares[i]
+        sums_twice.push(sums_twice[i].plus(sums[i].times(h)).plus(points[i].times(h * h / 3.0)).plus(points[i + 1].times(h * h / 6.0)))
+        sums.push(sums[i].plus(points[i].plus(points[i + 1]).times(0.5 * h)))
+    }
+    WayAround { points, shares, sums, sums_twice }
+}
+
+/// The first and second integral from the start up to `share`, which may lie one round further
+fn WayAround.sums_at(w: WayAround, share: f64) -> (V3, V3) {
+    let round = std.f64.floor(share)
+    let s = share - round
+    let i = std.num.min(last_up_to(w.shares, s) ?? 0, w.points.len() - 2)
+    let (h, t) = (w.shares[i + 1] - w.shares[i], s - w.shares[i])
+    // two corners on one spot have no step between them
+    let slope = if h > 0.0 { w.points[i + 1].minus(w.points[i]).times(1.0 / h) } else { ORIGIN }
+    let once = w.sums[i].plus(w.points[i].times(t)).plus(slope.times(0.5 * t * t))
+    let twice = w.sums_twice[i].plus(w.sums[i].times(t)).plus(w.points[i].times(0.5 * t * t)).plus(slope.times(t * t * t / 6.0))
+    // the first integral ends where it began, so each round adds the same to the second
+    (once, twice.plus(w.sums_twice[w.sums_twice.len() - 1].times(round)))
+}
+
+/// How well `b` fits `a` when it starts at this share of it, and how that changes with the share
+///
+/// The fit is the mean of the products of points that meet. It is highest where the mean square of their distances is
+/// lowest, wherever and however large both are
+fn WayAround.fit(a: WayAround, b: WayAround, start: f64) -> (f64, f64) {
+    let (fit, change) = (0.0f64, 0.0f64)
+    let last = a.sums_at(start)
+    for j in 0..(b.points.len() - 1) {
+        let h = b.shares[j + 1] - b.shares[j]
+        let next = a.sums_at(start + b.shares[j + 1])
+        if h > 0.0 {
+            let slope = b.points[j + 1].minus(b.points[j]).times(1.0 / h)
+            change -= slope.dot(next.0.minus(last.0))
+            fit -= slope.dot(next.1.minus(last.1))
+        }
+        last = next
+    }
+    (fit, change)
+}
+
+/// The share of the first polygon where the second one has to start for the shortest walls between them
+///
+/// If several are as good, the second turns counterclockwise around `up`, so that equal outlines side by side turn the same way
+fn best_start(first: [V3], second: [V3], up: V3) -> f64 {
+    let (a, b) = (WayAround.new(first), WayAround.new(second))
+    let tries = [a.fit(b, i.to_f64() / START_TRIES.to_f64()) for i in 0..START_TRIES]
+    let best: Option<(f64, f64, f64)> = .None
+    for i in 0..START_TRIES {
+        // a best place lies where the fit stops rising
+        if !(tries[i].1 >= 0.0 && tries[(i + 1) % START_TRIES].1 < 0.0) { continue }
+        let (low, high) = (i.to_f64() / START_TRIES.to_f64(), (i + 1).to_f64() / START_TRIES.to_f64())
+        for _ in 0..48 {
+            let middle = 0.5 * (low + high)
+            if a.fit(b, middle).1 >= 0.0 { low = middle } else { high = middle }
+        }
+        let fit = a.fit(b, low).0
+        let turned = turn_from(a.sums_at(low + 0.25).0.minus(a.sums_at(low).0), b.sums_at(0.25).0, up)
+        best = .Some(better_turn(best, (low, fit, turned)))
+    }
+    let .Some(found) = best else { return 0.0 }
+    // one that fits as it was drawn starts exactly there
+    if found.0.min(1.0 - found.0) < EXACT_SHARE { 0.0 } else { found.0 }
+}
+
+/// The better of two turns, each with its fit and its angle
+fn better_turn(best: Option<(f64, f64, f64)>, next: (f64, f64, f64)) -> (f64, f64, f64) {
+    let .Some(b) = best else { return next }
+    let same = AS_GOOD * (b.1.abs() + next.1.abs())
+    if next.1 > b.1 + same || next.1 >= b.1 - same && next.2 > b.2 { next } else { b }
+}
+
+/// The angle around `up` from one direction to another, above -180 degrees and up to 180
+fn turn_from(a: V3, b: V3, up: V3) -> f64 { std.f64.atan2(a.cross(b).dot(up), a.dot(b)) }
+
+/// Which of the second places goes with each of the first, so that the sum of the squared distances is smallest
+///
+/// The choice does not change when all places of one side move or grow together. `open` tells which pairs are allowed.
+/// Returns none if they do not come out even
+fn pair_up(a: [V3], b: [V3], open: (u64, u64) -> bool) -> Option<Vec<u64>> {
+    let n = a.len()
+    if b.len() != n { return .None }
+    // around their middles, as places far from the origin would leave no digits for the distances
+    let (a, b) = (around_middle(a), around_middle(b))
+    let far: f64 = 1.0
+    for p in a { far = far.max(p.len()) }
+    let wide: f64 = 1.0
+    for q in b { wide = wide.max(q.len()) }
+    // more than all allowed pairs together can save
+    let barred = 4.0 * far * wide * (n + 1).to_f64()
+    let cost: Vec<f64> = []
+    for i in 0..n { for j in 0..n { cost.push(if open(i, j) { -a[i].dot(b[j]) } else { barred }) } }
+    // the Hungarian method: rows join one by one along the cheapest chain of changes. Place 0 stands for none
+    let row_price: Vec<f64> = Vec.filled(n + 1, 0.0)
+    let column_price: Vec<f64> = Vec.filled(n + 1, 0.0)
+    let row_of: Vec<u64> = Vec.filled(n + 1, 0)
+    for i in 1..=n {
+        row_of[0] = i
+        let column: u64 = 0
+        let least: Vec<f64> = Vec.filled(n + 1, std.f64.INFINITY)
+        let came_from: Vec<u64> = Vec.filled(n + 1, 0)
+        let done: Vec<bool> = Vec.filled(n + 1, false)
+        while row_of[column] != 0 {
+            done[column] = true
+            let row = row_of[column]
+            let step = std.f64.INFINITY
+            let next: u64 = 0
+            for j in 1..=n {
+                if done[j] { continue }
+                let over = cost[(row - 1) * n + j - 1] - row_price[row] - column_price[j]
+                if over < least[j] {
+                    least[j] = over
+                    came_from[j] = column
+                }
+                if least[j] < step {
+                    step = least[j]
+                    next = j
+                }
+            }
+            for j in 0..=n {
+                if done[j] {
+                    row_price[row_of[j]] += step
+                    column_price[j] -= step
+                } else { least[j] -= step }
+            }
+            column = next
+        }
+        while column != 0 {
+            let from = came_from[column]
+            row_of[column] = row_of[from]
+            column = from
+        }
+    }
+    let out: Vec<u64> = Vec.filled(n, 0)
+    for j in 1..=n {
+        if !open(row_of[j] - 1, j - 1) { return .None }
+        out[row_of[j] - 1] = j - 1
+    }
+    .Some(out)
+}
+
+fn around_middle(places: [V3]) -> Vec<V3> {
+    let middle = ORIGIN
+    for p in places { middle = middle.plus(p.times(1.0 / places.len().to_f64())) }
+    [p.minus(middle) for p in places]
+}

@@ -42,3 +42,10 @@ function toothed(teeth: number, module: number, wider: number, below: number, ab
   const half = (r: number) => PI / (2 * teeth) + wider / (2 * pitch) + involute(pitch) - involute(r);
   return disk(root) + teeth * sum(root, tip, 4000, (r) => 2 * r * half(r));
 }
+/** The area of all places that `inside` says yes to, by small squares between two corners */
+export function areaOf(inside: (x: number, y: number) => boolean, [fromX, fromY]: readonly [number, number], [toX, toY]: readonly [number, number], step = 0.05): number {
+  let count = 0;
+  const across = Math.round((toX - fromX) / step), up = Math.round((toY - fromY) / step);
+  for (let i = 0; i < across; i++) for (let j = 0; j < up; j++) if (inside(fromX + (i + 0.5) * step, fromY + (j + 0.5) * step)) count++;
+  return count * step * step;
+}

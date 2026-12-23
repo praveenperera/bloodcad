@@ -63,7 +63,7 @@ test "each fault of a single part is found with its measured value" {
         let all = found(hollow)?
         assert all.len() == 2 && is_fault(all[0], .Hollows, .Warned, 1.0) && is_fault(all[1], .Overhang, .Warned, 100.0)
         std.test.assert_eq("warnings", tally(checks_of(hollow)?), "6 passed, 2 warnings")
-        std.test.assert_eq("good", tally(checks_of(d)?), "8 checks passed")
+        std.test.assert_eq("good", tally(checks_of(d)?), "10 checks passed")
 
         // 300 mm wide, so 22 mm hang over each side. 300 mm high, so 44 mm are over the top
         let wide = fault(block(300.0, 10.0, 10.0, cad.ORIGIN)?, .{})?
@@ -231,8 +231,8 @@ test "surfaces that fold or touch are found in the triangles of the file" {
         let d = Design.new(Printer.unmeasured())
         let _ = d.part("touching", loose_pair(cad.v3(10.0, 10.0, 0.0))?, .{ bodies: 2 })?
         let all = found(d)?
-        assert all.len() == 1 && all[0].kind == .Closed && all[0].outcome == .Failed && all[0].measured.is_none()
-        assert all[0].text.contains("joins 4 triangles in place of 2")
+        assert all.len() == 3 && all[0].kind == .Closed && all[0].outcome == .Failed && all[0].measured.is_none()
+        assert all[0].text.contains("joins 4 triangles in place of 2") && is_fault(all[1], .BodyGap, .Failed, 0.0) && is_fault(all[2], .FirstLayer, .Warned, 0.0)
     }
 }
 

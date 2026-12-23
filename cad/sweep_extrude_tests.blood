@@ -114,6 +114,28 @@ test "lofts join different outlines, end in tips and run smoothly" {
     let smooth = loft_shaped(waist, .{ ruled: false, tolerance: Tolerance.new(0.0005, 8.0)? })?
     assert near(smooth.volume(), 4.0 * 10.0 * (4.0 + 4.0 / 3.0 + 0.2), 0.05) && sound(smooth)
     assert declined(try loft_shaped([Section.at_height(square.clone(), 0.0)])) == .Some(.Mismatch)
+    // radii 2, 2 and 0 at 0, 5 and 5 + sqrt(29) along the sides are a parabola that is 0.2235 wider at 2.5
+    let cap = [Section.at_height(disc.clone(), 0.0), Section.at_height(disc.clone(), 5.0)]
+    let .Some(FeatureError.Bulges { x, y, by, .. }) = declined(try loft_shaped(cap, .{ ruled: false, end_point: .Some(v3(0.0, 0.0, 10.0)) })) else { assert false; return }
+    assert near(by, 0.2235, 0.001) && near((x * x + y * y).sqrt(), 2.0 + by, 1e-9)
+    assert near(loft_shaped(cap, .{ ruled: false, end_point: .Some(v3(0.0, 0.0, 10.0)), bulge: 0.3 })?.bounds().high.x, 2.2235, 0.01)
+    // over the last section and back down to it, and to the side while the sections shrink
+    let flat = [Section.at_height(Profile.new(Loop.circle(100.0)?)?, 0.0), Section.at_height(Profile.new(Loop.circle(40.0)?)?, 40.0), Section.at_height(Profile.new(Loop.circle(5.0)?)?, 41.0)]
+    let .Some(FeatureError.Bulges { z, by, .. }) = declined(try loft_shaped(flat, .{ ruled: false })) else { assert false; return }
+    assert near(z - 41.0, by, 1e-9) && by > 1.0 && by < 1.1
+    let aside = [Section { profile: Profile.new(Loop.circle(r)?)?, place: Affine.shift(v3(x, 0.0, z)) } for (r, x, z) in [(60.0f64, 0.0f64, 0.0f64), (40.0, 20.0, 40.0), (5.0, 35.0, 80.0)]]
+    let .Some(FeatureError.Bulges { x, by, .. }) = declined(try loft_shaped(aside, .{ ruled: false })) else { assert false; return }
+    assert near(x - 60.0, by, 0.05) && by > 2.0 && by < 2.2
+    // a swell of 0.19 mm on sections of 20 m, close beside the first one
+    let steep: Vec<Section> = []
+    let z: f64 = 0.0
+    for (half, before) in [(10000.0f64, 10000.0f64), (8020.0, 10000.0), (2000.0, 8020.0)] {
+        // the corners of one section and the next are 20000 mm apart
+        if half != before { z += (4e8 - 2.0 * (before - half) * (before - half)).sqrt() }
+        steep.push(Section.at_height(Profile.new(Loop.rectangle(2.0 * half, 2.0 * half)?)?, z))
+    }
+    let .Some(FeatureError.Bulges { by, .. }) = declined(try loft_shaped(steep, .{ ruled: false })) else { assert false; return }
+    assert by > 0.19 && by < 0.4
     let holed = Profile.with_holes(Loop.rectangle(6.0, 6.0)?, [Loop.circle(1.0)?])?
     assert declined(try loft_shaped([Section.at_height(square.clone(), 0.0), Section.at_height(holed, 5.0)])) == .Some(.Mismatch)
 }
@@ -129,4 +151,21 @@ test "a thin strip shrinks and joins sections as it does in a plain extrusion" {
     assert sound(joined) && near(joined.volume(), plain, 0.01 * plain)
     // between two steps of a twist the walls bulge by more than the strip is thick
     assert (try extrude_shaped(strip, 10.0, .{ twist: 90.0 })).err() == .Some(FeatureError.Tangled)
+}
+
+test "a hose joins a rounded rectangle with the hole around it, whichever is below" {
+    let nozzle = Profile.with_holes(Loop.rounded_rectangle(60.0, 30.0, 4.0)?, [Loop.rounded_rectangle(56.0, 26.0, 2.0)?])?
+    let hose = Profile.with_holes(Loop.circle(17.5)?, [Loop.circle(15.5)?])?
+    let up = loft_shaped([Section.at_height(nozzle.clone(), 0.0), Section.at_height(hose.clone(), 40.0)])?
+    let down = loft_shaped([Section.at_height(hose.clone(), 0.0), Section.at_height(nozzle.clone(), 40.0)])?
+    // drawings find the same walls, but for the places of their facets
+    let sheet = Loop.rounded_rectangle(60.0, 30.0, 4.0)?.drawing()?.cut(Loop.rounded_rectangle(56.0, 26.0, 2.0)?.drawing()?)?.on(Plane.named(.Xy)?)
+    let other = Loop.circle(17.5)?.drawing()?.cut(Loop.circle(15.5)?.drawing()?)?.on(Plane.named(.Xy, 40.0)?)
+    let joined = sheet.loft([other])?
+    // between 40 mm of the walls at both ends, which have 340.6 and 207.3 mm2
+    assert up.euler() == 0 && sound(up) && up.volume() > 40.0 * 207.3 && up.volume() < 40.0 * 340.6
+    assert near(down.volume(), up.volume(), 1e-6) && near(joined.volume(), up.volume(), 1.0)
+    // the walls stay about 2 mm thick
+    let .Some(wall) = up.thinnest()?.wall else { assert false; return }
+    assert wall.size > 1.5 && wall.size < 2.0
 }

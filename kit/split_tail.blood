@@ -47,7 +47,7 @@ fn Cutter.place_tails(mut c: Cutter, id: str, t: Touch, front: cad.Solid, back: 
 /// `bar` is the slot without a beginning. It may cross material that the tail never has to pass, such as the
 /// near side of a frame when the slot is in the far side
 fn slot_start(id: str, back: cad.Solid, bar: cad.Solid) -> f64 fails { Error, cad.ShapeError } {
-    let stretches = [(b.bounds().low.y, b.bounds().high.y) for b in bodies_of(id, cad.intersect(back, bar)?)?]
+    let stretches = [(b.bounds().low.y, b.bounds().high.y) for b in bodies_of(cad.intersect(back, bar)?)]
     stretches.sort_by { a, b => if a.1 > b.1 { Ordering.Less } else if a.1 < b.1 { Ordering.Greater } else { Ordering.Equal } }
     let (start, end) = stretches[0]
     for (from, to) in stretches {

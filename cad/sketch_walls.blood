@@ -1,0 +1,183 @@
+namespace cad
+
+/// Edges join each other only if they fit at least this well, measured by how well shares of the way around fit
+const EDGES_FIT: f64 = 0.5
+
+/// How the walls of a loft run from one outline to the next
+@derive(Copy, Eq) enum LoftWalls {
+    /// From edge to edge, the first to the first
+    Edges
+    /// From each point to the one at the same share of the way around
+    Shares
+}
+
+/// The next outline of a loft, started where it goes with the one before
+struct Joined {
+    next: Loop
+    walls: LoftWalls
+    /// How far the walls turn on their way, counterclockwise around the normal of the first outline, in radians
+    turn: f64
+}
+
+/// Two outlines with their points brought together, by sums over the way around
+@derive(Copy) struct Match {
+    /// The mean product of points that meet
+    along: f64
+    /// The same with the second outline turned back by a quarter
+    across: f64
+    /// The mean squares of the points of both
+    sizes: (f64, f64)
+}
+
+/// 1 for outlines that differ only in size, less the more they turn or differ
+fn Match.worth(m: Match) -> f64 { m.along / (m.sizes.0 * m.sizes.1).sqrt() }
+
+fn Loop.joined_to(next: Loop, own: Affine, before: Loop, place: Affine) -> Joined {
+    let (carry, up) = (carried(own, place), place.normal())
+    let by_edges = next.started_beside(carry, before, place)
+    let a = [place.vector(v3(p.x, p.y, 0.0)) for p in before.rough()]
+    if by_edges is .Some(l) {
+        let b = [carry.vector(v3(p.x, p.y, 0.0)) for p in l.rough()]
+        let m = edges_match(a, b, up)
+        let round = before.round().is_some() && next.round().is_some()
+        if round || m.worth() >= EDGES_FIT * shares_match(a, b, up).worth() {
+            return Joined { next: l, walls: .Edges, turn: std.f64.atan2(m.across, m.along) }
+        }
+    }
+    let b = [carry.vector(v3(p.x, p.y, 0.0)) for p in next.rough()]
+    let m = shares_match(a, b, up)
+    Joined { next: next.clone(), walls: .Shares, turn: std.f64.atan2(m.across, m.along) }
+}
+
+/// Few points, enough to tell how outlines lie to each other
+fn Loop.rough(l: Loop) -> Vec<V2> {
+    let facets = [if c.kind() is .Line { 1u64 } else { 16 } for c in l.curves]
+    l.sample(facets)
+}
+
+/// The match of outlines whose points meet by their numbers
+fn edges_match(a: [V3], b: [V3], up: V3) -> Match {
+    let n = a.len()
+    let (steps, others) = ([a[(i + 1) % n].minus(a[i]).len() for i in 0..n], [b[(i + 1) % n].minus(b[i]).len() for i in 0..n])
+    let (round, other_round) = (0.0f64, 0.0f64)
+    for i in 0..n {
+        round += steps[i]
+        other_round += others[i]
+    }
+    // each edge counts by its mean share of both ways
+    let weights = [0.5 * (steps[i] / round + others[i] / other_round) for i in 0..n]
+    let (from, to) = (around_mean(a, weights), around_mean(b, weights))
+    let m = Match { along: 0.0, across: 0.0, sizes: (0.0, 0.0) }
+    for i in 0..n {
+        let (p, q, r, s) = (from[i], from[(i + 1) % n], to[i], to[(i + 1) % n])
+        let w = weights[i] / 6.0
+        m.along += w * (2.0 * (p.dot(r) + q.dot(s)) + p.dot(s) + q.dot(r))
+        m.across += w * up.dot(p.cross(r).plus(q.cross(s)).times(2.0).plus(p.cross(s)).plus(q.cross(r)))
+        m.sizes = (m.sizes.0 + 2.0 * w * (p.dot(p) + q.dot(q) + p.dot(q)), m.sizes.1 + 2.0 * w * (r.dot(r) + s.dot(s) + r.dot(s)))
+    }
+    m
+}
+
+/// The corners of a polygon seen from the mean of its edges
+fn around_mean(corners: [V3], weights: [f64]) -> Vec<V3> {
+    let n = corners.len()
+    let mean = ORIGIN
+    for i in 0..n { mean = mean.plus(corners[i].plus(corners[(i + 1) % n]).times(0.5 * weights[i])) }
+    [p.minus(mean) for p in corners]
+}
+
+/// The match of outlines that join by the share of the way around, from the start that fits best
+fn shares_match(a: [V3], b: [V3], up: V3) -> Match {
+    let start = best_start(a, b, up)
+    let (first, second) = (WayAround.new(a), WayAround.new(b))
+    // the product with these is the one across
+    let turned = [p.cross(up) for p in b]
+    let back = WayAround.new(turned)
+    Match {
+        along: first.fit(second, start).0
+        across: first.fit(back, start).0
+        sizes: (first.fit(first, 0.0).0, second.fit(second, 0.0).0)
+    }
+}
+
+/// Starts every loop of a chain where it fits best to the one before, and tells how the walls run between them
+///
+/// Circles and ellipses have no corners of their own. They start where they go with their neighbors
+fn turned_chain(loops: [Loop], places: [Affine]) -> (Vec<Loop>, Vec<LoftWalls>) {
+    let out: Vec<Loop> = loops.to_vec()
+    let walls: Vec<LoftWalls> = Vec.filled(loops.len() - 1, .Edges)
+    let anchor: u64 = 0
+    for k in 0..loops.len() {
+        if loops[k].round() is .None {
+            anchor = k
+            break
+        }
+    }
+    for k in (anchor + 1)..loops.len() {
+        let j = loops[k].joined_to(places[k], out[k - 1], places[k - 1])
+        out[k] = j.next.clone()
+        walls[k - 1] = j.walls
+    }
+    for back in 0..anchor {
+        let k = anchor - 1 - back
+        let j = loops[k].joined_to(places[k], out[k + 1], places[k + 1])
+        out[k] = j.next.clone()
+        walls[k] = j.walls
+    }
+    (out, walls)
+}
+
+/// Starts every outline and hole of the sections where it fits best to the one before, and tells how the walls of
+/// each run from section to section
+///
+/// This is the only place where a loft or sweep decides from which corner an outline runs. Loops join in the order in
+/// which they are given
+fn turned_sections(sections: [Section]) -> (Vec<Section>, Vec<Vec<LoftWalls>>) fails { FeatureError } {
+    if sections.is_empty() { fail .Mismatch }
+    let loops = sections[0].profile.loops.len()
+    for s in sections {
+        if !(s.stretch() > 0.0 && s.stretch() <= REACH && s.place.origin.in_reach()) { fail .BadSize }
+        if s.profile.loops.len() != loops { fail .Mismatch }
+    }
+    let places = [s.place for s in sections]
+    let chains: Vec<Vec<Loop>> = []
+    let walls: Vec<Vec<LoftWalls>> = []
+    for l in 0..loops {
+        let chain = [s.profile.loops[l].clone() for s in sections]
+        let (turned, between) = turned_chain(chain, places)
+        chains.push(turned)
+        walls.push(between)
+    }
+    ([Section { profile: Profile { loops: [c[k].clone() for c in chains] }, place: places[k] } for k in 0..sections.len()], walls)
+}
+
+/// Which corner of the second outline goes with the first corner of the first one, when they follow each other all the
+/// way around, for the shortest walls. `fits` tells which are allowed
+///
+/// If several are as good, the second turns counterclockwise around `up`
+fn best_corner(first: [V3], second: [V3], up: V3, fits: (u64) -> bool) -> Option<u64> {
+    let (from, to) = (around_middle(first), around_middle(second))
+    let n = from.len()
+    let best: Option<(f64, f64, f64)> = .None
+    for turn in 0..n {
+        if !fits(turn) { continue }
+        let fit: f64 = 0.0
+        for i in 0..n { fit += from[i].dot(to[(i + turn) % n]) }
+        best = .Some(better_turn(best, (turn.to_f64(), fit, turn_from(from[0], to[turn], up))))
+    }
+    .Some(best?.0.to_u64())
+}
+
+/// The same loop, started so that its edges go with those of the loop beside it. None if they are not of the same kinds
+fn Loop.started_beside(next: Loop, carry: Affine, before: Loop, place: Affine) -> Option<Loop> {
+    let n = next.curves.len()
+    if next.round() is .Some(r) {
+        // outlines with as many edges as the circle, but no arcs, join by the share of the way around
+        return if same_edges(before, next) || before.round().is_some() { next.round_beside(r, carry, before, place) } else { .None }
+    }
+    if before.curves.len() != n { return .None }
+    let from = [place.vector(v3(c.from_point().x, c.from_point().y, 0.0)) for c in before.curves]
+    let to = [carry.vector(v3(c.from_point().x, c.from_point().y, 0.0)) for c in next.curves]
+    let turn = best_corner(from, to, place.normal(), { t => turned_edges_fit(before, next, t) })?
+    .Some(Loop { curves: [next.curves[(i + turn) % n] for i in 0..n] })
+}

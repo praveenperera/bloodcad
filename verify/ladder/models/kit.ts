@@ -2,13 +2,14 @@
 import * as brep from "brepjs/quick";
 import type { Triangles } from "../mesh.ts";
 import type { Vec } from "../vec.ts";
+import { isFormula, type Formula } from "./formula.ts";
 
 export type Shape = any;
 const { unwrap } = brep;
 
 /** A reference model: one shape, or several loose ones, for each file of its target */
 export type Model<Flaw extends string = string> = {
-  build: (flaw?: Flaw) => Record<string, Shape | Shape[]>;
+  build: (flaw?: Flaw) => Record<string, Shape | Formula | Shape[]>;
   /** The mesh of the reference and the wrong versions, if the usual one would have too many triangles */
   fine?: Fineness;
   /** A mesh as coarse as the checker has to accept, for shapes where another one shows more than the usual */
@@ -58,7 +59,8 @@ export function lathe(points: [number, number][]): Shape {
 /** A screw thread on the outside of `radius`, or pointing inward from it. `root` and `crest` are the widths of the ridge at its foot and top */
 export const ridge = (o: { radius: number; pitch: number; height: number; depth: number; root: number; crest: number; inward?: boolean; from: number }): Shape =>
   slide(unwrap(brep.thread({
-    radius: o.radius, pitch: o.pitch, height: o.height, depth: o.depth, toothHalfWidth: o.root / 2, crest: o.crest / 2, inward: o.inward ?? false,
+    // brepjs measures the foot 0.3 mm inside the wall, where the slanted sides are further apart
+    radius: o.radius, pitch: o.pitch, height: o.height, depth: o.depth, toothHalfWidth: o.root / 2 + (((o.root - o.crest) / 2) * 0.3) / o.depth, crest: o.crest / 2, inward: o.inward ?? false,
     // brepjs joins the sections with straight pieces, so there have to be enough to stay within 0.045 mm of the curve
     sectionsPerTurn: Math.ceil(Math.PI / Math.acos(1 - 0.045 / o.radius)),
   })), 0, 0, o.from);
@@ -76,7 +78,9 @@ export const FINE: Fineness = { off: 0.02, turn: 0.15 };
 export const COARSE: Fineness = { off: 0.1, turn: 1.5 };
 
 /** The kernel keeps the finest mesh it ever made of a shape, so a coarser one needs a new shape */
-export function trianglesOf(shapes: Shape | Shape[], { off, turn }: Fineness = FINE): Triangles {
+export function trianglesOf(shapes: Shape | Formula | Shape[], { off, turn }: Fineness = FINE): Triangles {
+  // the kernel stays within half of `off`, and so does a formula
+  if (isFormula(shapes)) return shapes.mesh(off / 2);
   const meshes = (Array.isArray(shapes) ? shapes : [shapes]).map((s) => brep.mesh(s, { tolerance: off, angularTolerance: turn, cache: false }));
   const out = new Float64Array(meshes.reduce((sum, m) => sum + m.triangles.length * 3, 0));
   let at = 0;

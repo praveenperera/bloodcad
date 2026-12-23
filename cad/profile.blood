@@ -24,6 +24,9 @@ pub fn Profile.with_holes(outline: Loop, holes: [Loop]) -> Profile fails { Shape
 /// The outline, followed by the holes
 pub fn Profile.loops(p: Profile) -> [Loop] { p.loops }
 
+/// The same outline with its holes filled. brepjs calls this `fill`
+pub fn Profile.without_holes(p: Profile) -> Profile { Profile { loops: [p.loops[0].clone()] } }
+
 /// Exact area
 pub fn Profile.area(p: Profile) -> f64 {
     let sum = 0.0

@@ -57,6 +57,9 @@ namespace cad
     ///
     /// The pitch has to be `least` or more. A greater length without a load, fewer turns or thinner wire do that
     CoilsTouch { pitch: f64, least: f64 }
+    /// A smooth loft swells, dips or swings past its sections here, by so many mm. Add a section there, or allow it
+    /// with `bulge`. For a sweep it is the place on the path, seen before any size or twist
+    Bulges { x: f64, y: f64, z: f64, by: f64 }
 }
 
 /// Turns a refusal of the core into one of this area

@@ -110,7 +110,7 @@ fn crossing_manifold() -> Vec<Piece> fails { cad.ShapeError } {
     let branch = s_channel(40.0, 16.0)?
     let climb = s_channel(30.0, 12.5)?
     let mirror = cad.Affine.mirror(cad.Plane.named(.Xz)?)
-    let front = cad.Affine.onto(cad.Plane.new(cad.v3(-12.0, -30.0, 10.0), cad.Y_AXIS, cad.X_AXIS)?)
+    let front = cad.Affine.onto(cad.Plane.named(.Yz)?.at(cad.v3(-12.0, -30.0, 10.0))?)
     for piece in branch {
         let up = piece.moved(cad.Affine.shift(cad.v3(0.0, 0.0, 10.0)))?
         channels.push(up.moved(mirror)?)
