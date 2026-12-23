@@ -2,7 +2,7 @@ namespace cad
 
 /// How far a face may be off the bed and still count as lying on it, in mm. A file rounds the points of a large
 /// part by up to 0.00003 mm, and turning the part takes that along
-const ON_BED: f64 = 1e-4
+pub const ON_BED: f64 = 1e-4
 /// A slope counts as steep enough when it is this close to the limit, in degrees. So rounding does not make half
 /// of a slope of exactly the limit hang
 const SLOPE_SLACK: f64 = 0.008
