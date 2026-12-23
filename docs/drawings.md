@@ -89,8 +89,20 @@ meets another one.
   follows them. `Sheet.fitted` stretches a drawing over a face
 - `Solid.punch` cuts a sheet into a solid, all the way or to a depth, and with
   walls that lean. With a `draft` the hole gets narrower on the way down, and at
-  each depth it is its outline offset inward. `join` says how such walls go
-  around corners that point into the hole
+  each depth it is its outline offset inward. A negative `draft` makes it wider,
+  as for the slot below. `join` says how walls that part at a corner go around
+  it: `.Miter` keeps it sharp
+
+```blood
+/// A plate of 40 x 30 x 8 mm with a slot along x, 8 mm wide at the top and 5 mm deep. Its walls lean out by 15 degrees
+fn slotted() -> cad.Solid fails { cad.ShapeError, cad.DrawingError } {
+    let plate = cad.box(40.0, 30.0, 8.0, .Center(cad.v3(0.0, 0.0, 4.0)))?
+    let top = cad.Plane.named(.Xy, 8.0)?
+    // longer than the plate, so that the slot is open at both ends
+    let slot = cad.Loop.rectangle(50.0, 8.0)?.drawing()?.on(top)
+    plate.punch(slot, .{ depth: .Some(5.0), draft: -15.0, join: .Miter })?
+}
+```
 
 ## Limits
 
@@ -112,7 +124,8 @@ meets another one.
   holes in each as in the one it goes to. Bodies that would run through each
   other between two sheets fail with `Tangled`
 - A hole with leaning walls may not close up, come apart or reach a post on its
-  way down. Such holes fail with `Nothing` or `Touching`. Beveled and mitered
+  way down. One that gets wider may not use up a post or the material between
+  its arms. Such holes fail with `Nothing` or `Touching`. Beveled and mitered
   corners can also fail with `Unclear` once a short wall beside them has ended
 - `Curve.gap` is within a ten-millionth of the shorter curve's length
 - `near_points` makes corners round, takes up to 10,000 points and does not leave

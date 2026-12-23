@@ -26,6 +26,16 @@ const bent = () => draw([0, 0]).lineTo([9, 0]).lineTo([8, 3]).lineTo([3, 4]).lin
 const two = () => at(6, 3, 6, 3.5), one = () => bent().fuse(round(2, 8, 2));
 const holed = () => at(6, 4, 5, 1).cut(round(1, 5.5, 1));
 const on = (d: Drawing, plane: any, origin: any = 0) => d.sketchOnPlane(plane, origin) as any;
+/** Brepjs has no leaning walls for corners at arcs, so its side adds up the outlines at 41 depths by Simpson's rule */
+const leaning = (side: 1 | -1) => builds(() => {
+  const hole = at(4, 3, 0, 0).fuse(round(1.2, 2, 0)).cut(round(0.6, -2, 0)), lean = side * Math.tan(Math.PI / 18), steps = 40;
+  let sum = 0;
+  for (let i = 0; i <= steps; i++) {
+    const outline = i === 0 ? hole : hole.offset(1.5 * lean * i / steps);
+    sum += unwrap(measureVolume(sketchExtrude(on(outline, "XY"), 1))) * (i === 0 || i === steps ? 1 : i % 2 === 1 ? 4 : 2);
+  }
+  return { values: { removed: volume(sum * 1.5 / (3 * steps)) } };
+}, { loose: { Volume: 0.006, why: "the facets of the curved walls are within 0.0005 mm" } });
 const unit = (v: number[]) => v.map((x) => x / Math.hypot(...v));
 /** Length, ends, middle and direction of an edge or wire */
 const wire = (name: string, e: any) => ({
@@ -219,6 +229,9 @@ export default {
     ...wire("bezier", unwrap(bezier([[0, 0, 0], [1, 2, 0], [3, 2, 4], [5, 0, 1]]))),
     ...wire("ellipse", unwrap(ellipseArc(4, 2, 30, 120, { at: [1, 0, 0], axis: [0, 1, 0], xDir: [1, 0, 0] }))),
     "circle-length": length(curveLength(circle(2, { at: [1, 1, 1], axis: [0, 1, 0] }))),
+    // where a circle starts when only its axis is given
+    ...Object.fromEntries(([[1, 0, 0], [0, 1, 0], [0, 0, 1], [-1, 0, 0], [0, -1, 0], [0, 0, -1], [1, 1, 1], [-3, 1, 2], [2, -3, -1]] as [number, number, number][])
+      .map((axis, i) => [`circle-start-${i}`, point(curveStartPoint(circle(2, { axis })) as any)])),
   } }), { loose: { Length: 3e-4, why: "brepjs measures the Bezier 0.0002 mm short of a sum over 200,000 chords" } }),
   "join": builds(flat(() => one().fuse(two()))),
   "cut": builds(flat(() => one().cut(two()))),
@@ -310,20 +323,13 @@ export default {
     const by = 1.5 * Math.tan(Math.PI / 18), hole = at(3, 2, 1, 0.5).fuse(round(1, 2.5, 0.5));
     return unwrap(cut(box(10, 8, 4, { centered: true }), sketchLoft(on(hole, "XY", 2), [on(hole.offset(-by), "XY", 0.5)], { ruled: true } as any)));
   }),
-  // brepjs has no leaning walls for corners at arcs, so its side adds up the outlines at 41 depths by Simpson's rule
-  "punch-draft-arcs": builds(() => {
-    const hole = at(4, 3, 0, 0).fuse(round(1.2, 2, 0)).cut(round(0.6, -2, 0)), lean = Math.tan(Math.PI / 18), steps = 40;
-    let sum = 0;
-    for (let i = 0; i <= steps; i++) {
-      const outline = i === 0 ? hole : hole.offset(-1.5 * lean * i / steps);
-      sum += unwrap(measureVolume(sketchExtrude(on(outline, "XY"), 1))) * (i === 0 || i === steps ? 1 : i % 2 === 1 ? 4 : 2);
-    }
-    return { values: { removed: volume(sum * 1.5 / (3 * steps)) } };
-  }, { loose: { Volume: 0.006, why: "the facets of the curved walls are within 0.0005 mm" } }),
+  "punch-draft-arcs": leaning(-1),
+  "punch-wider-arcs": leaning(1),
   "punch-draft-closed": refuses(/\.Nothing$/, /./, () => unwrap(measureVolume(sketchExtrude(on(at(6, 1, 0, 0).offset(-2 * Math.tan(Math.PI / 9)), "XY"), 1)))),
-  "punch-that-widens": refusesAlone(/\.BadAngle\b/, "this is a gap: `draft` cannot make a hole wider on its way down, as a dovetail needs", () => {
-    const hole = at(3, 2, 1, 0.5).fuse(round(1, 2.5, 0.5));
-    return cut(box(10, 8, 4, { centered: true }), sketchLoft(on(hole, "XY", 2), [on(hole.offset(1.5 * Math.tan(Math.PI / 18)), "XY", 0.5)], { ruled: true } as any));
+  "punch-that-widens": single(() => {
+    const by = 1.5 * Math.tan(Math.PI / 18), down = (top: Drawing, bottom: Drawing) => sketchLoft(on(top, "XY", 2), [on(bottom, "XY", 0.5)], { ruled: true } as any);
+    const slot = down(at(3, 2, 1, 0.5), at(3 + 2 * by, 2 + 2 * by, 1, 0.5)), cone = down(round(0.5, 1, 3), round(0.5 + by, 1, 3));
+    return unwrap(cut(unwrap(cut(box(10, 8, 4, { centered: true }), slot)), cone));
   }),
   "punch-nothing": refusesAlone(/\.Nothing$/, "nothing lies below the sheet, and brepjs returns the block without a hole",
     () => cut(box(10, 8, 4, { centered: true }), sketchExtrude(on(at(3, 2, 0, 0), "XY", -9), -1))),
