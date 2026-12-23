@@ -1,6 +1,7 @@
 {
   "compilerOptions": {
-    "noEmit": true, "strict": true, "module": "nodenext", "target": "es2022", "skipLibCheck": true, "types": ["node"]
+    "noEmit": true, "strict": true, "module": "nodenext", "target": "es2023", "skipLibCheck": true, "types": ["node"],
+    "allowImportingTsExtensions": true, "erasableSyntaxOnly": true
   },
-  "include": ["*.ts"]
+  "include": ["*.ts", "cases/*.ts"]
 }

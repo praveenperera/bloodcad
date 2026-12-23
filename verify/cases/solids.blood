@@ -1,0 +1,136 @@
+namespace cases
+
+/// Primitives, extrusions, revolutions, lofts, booleans and edges
+fn solids() -> Report {
+    let r = Report.new("solids")
+    r.case("extrude-down", try extrude_down())
+    r.case("extrude-sideways", try extrude_sideways())
+    r.case("box-from-its-corner", try box_from_its_corner())
+    r.case("box-around-a-point", try box_around_a_point())
+    r.case("cylinder", try cylinder())
+    r.case("leaning-cylinder", try leaning_cylinder())
+    r.case("cone", try cone())
+    r.case("leaning-cone", try leaning_cone())
+    r.case("sphere", try sphere())
+    r.case("torus", try torus())
+    r.case("ellipsoid", try ellipsoid())
+    r.case("revolve", try revolve())
+    r.case("revolve-partly", try revolve_partly())
+    r.case("fuse", try fuse())
+    r.case("cut", try cut())
+    r.case("intersect", try intersect())
+    r.case("cut-through-hole", try cut_through_hole())
+    r.case("cut-out-a-cavity", try cut_out_a_cavity())
+    r.case("fuse-several", try fuse_several())
+    r.case("cut-several", try cut_several())
+    r.case("straight-loft", try straight_loft())
+    r.case("round-loft", try round_loft())
+    r.case("chamfer-one-edge", try chamfer_one_edge())
+    r.case("fillet-one-edge", try fillet_one_edge())
+    r.case("polyhedron", try polyhedron())
+    r.case("extrude-by-nothing", try extrude_by_nothing())
+    r.case("loft-one-section", try loft_one_section())
+    r.case("sphere-without-radius", try sphere_without_radius())
+    r.case("cylinder-with-a-negative-height", try cylinder_with_a_negative_height())
+    r.case("cone-without-radius", try cone_without_radius())
+    r.case("thick-torus", try thick_torus())
+    r.case("ellipsoid-without-depth", try ellipsoid_without_depth())
+    r.case("nothing-in-common", try nothing_in_common())
+    r.case("cut-everything", try cut_everything())
+    r.case("fillet-too-large", try fillet_too_large())
+    r
+}
+
+fn tee() -> cad.Loop fails { Refused } {
+    lines([cad.v2(0.0, 0.0), cad.v2(4.0, 0.0), cad.v2(4.0, 1.0), cad.v2(1.0, 1.0), cad.v2(1.0, 3.0), cad.v2(0.0, 3.0)])?
+}
+fn upright() -> cad.Solid fails { Refused } { prism(tee()?, 2.0)? }
+fn rod(radius: f64, height: f64) -> cad.Solid fails { Refused } { need(try cad.cylinder(radius, height))? }
+
+fn extrude_down() -> Found fails { Refused } { one(shifted(prism(tee()?, -2.0)?, 0.0, 0.0, 1.0)?)? }
+fn extrude_sideways() -> Found fails { Refused } {
+    one(moved(upright()?, cad.Affine.onto(need(try cad.Plane.named(.Yz, 3.0))?))?)?
+}
+fn box_from_its_corner() -> Found fails { Refused } { one(need(try cad.box(1.0, 2.0, 3.0))?)? }
+fn box_around_a_point() -> Found fails { Refused } { one(need(try cad.box(1.0, 2.0, 3.0, .Center(cad.v3(5.0, 6.0, 7.0))))?)? }
+fn cylinder() -> Found fails { Refused } { one(rod(2.0, 5.0)?)? }
+fn leaning_cylinder() -> Found fails { Refused } {
+    one(need(try cad.cylinder(2.0, 5.0, .{ at: cad.v3(1.0, 2.0, 3.0), axis: direction(1.0, 2.0, 2.0)?, centered: true }))?)?
+}
+fn cone() -> Found fails { Refused } { one(need(try cad.cone(3.0, 0.0, 4.0))?)? }
+fn leaning_cone() -> Found fails { Refused } {
+    one(need(try cad.cone(2.0, 1.0, 4.0, .{ at: cad.v3(1.0, 2.0, 3.0), axis: direction(0.0, 1.0, 1.0)?, centered: true }))?)?
+}
+fn sphere() -> Found fails { Refused } { one(need(try cad.sphere(3.0, .{ at: cad.v3(1.0, 2.0, 3.0) }))?)? }
+fn torus() -> Found fails { Refused } { one(need(try cad.torus(5.0, 1.0, .{ at: cad.v3(1.0, 2.0, 3.0), axis: cad.X_AXIS }))?)? }
+fn ellipsoid() -> Found fails { Refused } { one(need(try cad.ellipsoid(1.0, 2.0, 3.0, cad.v3(1.0, 2.0, 3.0)))?)? }
+fn turned(points: [cad.V2], degrees: f64) -> Found fails { Refused } {
+    one(need(try cad.revolve(need(try cad.Profile.new(lines(points)?))?, degrees))?)?
+}
+fn revolve() -> Found fails { Refused } { turned([cad.v2(2.0, 0.0), cad.v2(5.0, 0.0), cad.v2(4.0, 3.0)], 360.0)? }
+fn revolve_partly() -> Found fails { Refused } { turned([cad.v2(2.0, 0.0), cad.v2(5.0, 0.0), cad.v2(4.0, 3.0)], 150.0)? }
+
+fn crossed() -> (cad.Solid, cad.Solid) fails { Refused } {
+    let a = block(4.0, 4.0, 4.0)?
+    let b = moved(a, cad.Affine.turn_z(45.0).then(cad.Affine.shift(cad.v3(2.0, 0.0, 1.0))))?
+    (a, b)
+}
+fn fuse() -> Found fails { Refused } {
+    let (a, b) = crossed()?
+    one(need(try cad.union(a, b))?)?
+}
+fn cut() -> Found fails { Refused } {
+    let (a, b) = crossed()?
+    one(need(try cad.cut(a, b))?)?
+}
+fn intersect() -> Found fails { Refused } {
+    let (a, b) = crossed()?
+    one(need(try cad.intersect(a, b))?)?
+}
+fn cut_through_hole() -> Found fails { Refused } {
+    let hole = shifted(prism(need(try cad.Loop.ellipse(2.0, 1.0))?, 10.0)?, 0.0, 0.0, -5.0)?
+    one(need(try cad.cut(block(6.0, 6.0, 2.0)?, hole))?)?
+}
+fn cut_out_a_cavity() -> Found fails { Refused } {
+    one(need(try cad.cut(block(6.0, 5.0, 4.0)?, need(try cad.sphere(1.0, .{ at: cad.v3(1.0, 0.5, 0.0) }))?))?)?
+}
+fn fuse_several() -> Found fails { Refused } {
+    let all = block(3.0, 1.0, 1.0)?
+    for x in [2.0f64, 4.0, 6.0] { all = need(try cad.union(all, shifted(block(3.0, 1.0, 1.0)?, x, x / 4.0, 0.0)?))? }
+    one(all)?
+}
+fn cut_several() -> Found fails { Refused } {
+    let left = block(8.0, 3.0, 2.0)?
+    for x in [-2.0f64, 0.0, 2.0] { left = need(try cad.cut(left, shifted(rod(0.5, 9.0)?, x, 0.0, -4.5)?))? }
+    one(left)?
+}
+fn section(outline: cad.Loop, z: f64) -> cad.Section fails { Refused } { cad.Section.at_height(need(try cad.Profile.new(outline))?, z) }
+fn square(low: f64, high: f64) -> cad.Loop fails { Refused } { lines([cad.v2(low, low), cad.v2(high, low), cad.v2(high, high), cad.v2(low, high)])? }
+fn straight_loft() -> Found fails { Refused } {
+    one(need(try cad.loft([section(square(0.0, 4.0)?, 0.0)?, section(square(1.0, 3.0)?, 3.0)?]))?)?
+}
+fn round_loft() -> Found fails { Refused } {
+    let low = need(try cad.Loop.circle(4.0))?
+    let high = need(try cad.Loop.circle(2.0))?
+    one(need(try cad.loft([section(low, 0.0)?, section(high, 3.0)?]))?)?
+}
+fn chamfer_one_edge() -> Found fails { Refused } { one(need(try cad.chamfer_edge(block(6.0, 4.0, 2.0)?, cad.v3(3.0, 0.0, 1.0), 0.5))?)? }
+fn fillet_one_edge() -> Found fails { Refused } {
+    one(need(try cad.fillet_edge(block(6.0, 4.0, 2.0)?, cad.v3(3.0, 0.0, 1.0), 0.5))?)?
+}
+fn polyhedron() -> Found fails { Refused } {
+    let points: Vec<cad.V3> = [cad.v3(1.0, 0.0, 0.0), cad.v3(5.0, 1.0, 0.0), cad.v3(2.0, 4.0, 0.0), cad.v3(2.0, 1.0, 3.0)]
+    one(need(try need(try cad.Mesh.new(points, [0, 2, 1, 0, 1, 3, 1, 2, 3, 2, 0, 3]))?.to_solid())?)?
+}
+fn extrude_by_nothing() -> Found fails { Refused } { one(prism(tee()?, 0.0)?)? }
+fn loft_one_section() -> Found fails { Refused } { one(need(try cad.loft([section(tee()?, 0.0)?]))?)? }
+fn sphere_without_radius() -> Found fails { Refused } { one(need(try cad.sphere(0.0))?)? }
+fn cylinder_with_a_negative_height() -> Found fails { Refused } { one(rod(1.0, -2.0)?)? }
+fn cone_without_radius() -> Found fails { Refused } { one(need(try cad.cone(0.0, 0.0, 1.0))?)? }
+fn thick_torus() -> Found fails { Refused } { one(need(try cad.torus(1.0, 2.0))?)? }
+fn ellipsoid_without_depth() -> Found fails { Refused } { one(need(try cad.ellipsoid(1.0, 2.0, 0.0))?)? }
+fn nothing_in_common() -> Found fails { Refused } { one(need(try cad.intersect(block(1.0, 1.0, 1.0)?, shifted(block(1.0, 1.0, 1.0)?, 5.0, 0.0, 0.0)?))?)? }
+fn cut_everything() -> Found fails { Refused } { one(need(try cad.cut(block(1.0, 1.0, 1.0)?, block(2.0, 2.0, 2.0)?))?)? }
+fn fillet_too_large() -> Found fails { Refused } {
+    one(need(try cad.fillet_edge(block(6.0, 4.0, 2.0)?, cad.v3(3.0, 0.0, 1.0), 3.0))?)?
+}

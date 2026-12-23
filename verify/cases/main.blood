@@ -1,0 +1,24 @@
+namespace cases
+
+fn save_all(folder: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    foundation().save(folder)?
+    curves_2d().save(folder)?
+    solids().save(folder)?
+    topology().save(folder)?
+    io().save(folder)?
+    text_projection().save(folder)?
+    implicit().save(folder)?
+    mechanisms().save(folder)?
+    csg_history().save(folder)?
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } {
+    let args = std.os.args()
+    if args.len() != 1 {
+        std.sys.Stdio.eprintln("usage: cases FOLDER")
+        return 2
+    }
+    if (try save_all(args[0])).is_ok() { return 0 }
+    std.sys.Stdio.eprintln("error: could not save the cases in ${args[0]}")
+    1
+}
