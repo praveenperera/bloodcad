@@ -34,3 +34,24 @@ test "holes that cross by less than a facet can show are refused by a finer swee
     assert extrude(p, 1.0)?.euler() == -2
     assert (try extrude(p, 1.0, Tolerance.new(0.00002, 1.0)?)).err() == .Some(ShapeError.SelfCrossing)
 }
+
+test "strips thinner than the chord get enough facets" {
+    // what a circle leaves above a line at 0.004 mm below its top is a crescent of 2/3 of width times height
+    let disc = Loop.circle(2.0)?.drawing()?
+    let half = (4.0f64 - 1.996 * 1.996).sqrt()
+    let cap = disc.cut(Loop.rectangle(10.0, 10.0)?.moved(Affine2.shift(0.0, -3.004))?.drawing()?)?
+    let area = 4.0 * std.f64.asin(half / 2.0) - 1.996 * half
+    assert (cap.area() - area).abs() < 1e-9 && (area - 0.004 * half * 4.0 / 3.0).abs() < 1e-5
+    // the facets only have to stay within 0.01 mm
+    let part = cap.extrude(1.0)?
+    assert sound(part) && part.volume() > 0.7 * area && part.volume() < area
+    // two profiles with 0.003 mm between them, where facets that turn by 8 degrees reach across
+    let ring = Loop.circle(5.0)?.drawing()?.cut(Loop.circle(4.0)?.drawing()?)?
+    let inner = Loop.circle(3.997)?.drawing()?
+    let both = ring.join(inner.moved(Affine2.turn(3.0))?)?
+    let tight = both.extrude(1.0)?
+    assert sound(tight) && tight.shell_count() == 2
+    assert (tight.volume() - both.area()).abs() < 0.01 * both.edge_length()
+    // real crossings are still found
+    assert (try Profile.with_holes(Loop.circle(2.0)?, [Loop.circle(1.0)?.moved(Affine2.shift(1.0001, 0.0))?])).err() == .Some(ShapeError.SelfCrossing)
+}

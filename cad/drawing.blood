@@ -33,10 +33,15 @@ fn Drawing.checked(move profiles: Vec<Profile>) -> Drawing fails { DrawingError 
 
 /// The outlines as they become faces of a solid. Fails where facets of different profiles meet
 fn Drawing.regions(d: Drawing, tolerance: Tolerance) -> Vec<Region> fails { ShapeError } {
+    let facets = [p.facets(tolerance) for p in d.profiles]
+    facets_apart({ times => try d.regions_with(facets, times) })?
+}
+
+fn Drawing.regions_with(d: Drawing, facets: [Vec<Vec<u64>>], times: u64) -> Vec<Region> fails { ShapeError } {
     let out: Vec<Region> = []
     let loops: Vec<Vec<V2>> = []
-    for p in d.profiles {
-        let r = p.region(tolerance)?
+    for i in 0..facets.len() {
+        let r = d.profiles[i].region_with(facets[i], times)?
         for l in r.loops { loops.push(l.clone()) }
         out.push(move r)
     }

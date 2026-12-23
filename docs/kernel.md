@@ -66,15 +66,15 @@ per pair by summing angles, and lets `check` read the file of every solid. This 
 | --- | --- | ---: | ---: |
 | `grid` | Blocks and round bars on a common grid | 3,000 | 0 |
 | `turned` | The same, turned so nothing is exact | 3,000 | 0 |
-| `flush` | Shared edges that miss by 1e-10 to 0.1 mm | 3,000 | 5 |
+| `flush` | Shared edges that miss by 1e-10 to 0.1 mm | 3,000 | 3 |
 | `walls` | Frames with walls from 0.4 to 0.6 mm | 3,000 | 0 |
 | `sizes` | Large and small shapes in one drawing | 3,000 | 1 |
-| `bent` | Ellipses, dented polygons and smooth curves | 3,000 | 2 |
+| `bent` | Ellipses, dented polygons and smooth curves | 3,000 | 0 |
 
-In all 8 a step failed with an error, though a result exists. Most have a strip or
-an arc far thinner than a printer can show. No area and no point was wrong, and no
-solid was damaged. Besides these, 748 results were refused because outlines met in a
-single corner.
+In all 4 a step failed with an error, though a result exists. They have strips of
+0.00002 mm, or arcs of 0.002 mm on a part of 400 mm. No area and no point was
+wrong, and no solid was damaged. Besides these, 744 results were refused because
+outlines met in a single corner.
 
 `stress pockets` cuts one drawing of each pair into a block with walls that lean
 by 1 to 40 degrees. It compares the volume with the offsets of the drawing at 40
@@ -100,8 +100,9 @@ nothing to compare with.
   fails with `SelfCrossing`
 - **Flat ellipses** turn faster than the tolerance says at their two tips. The
   chord holds everywhere
-- **A drawing with a strip thinner than about 0.01 mm** can be refused with
-  `SelfCrossing`, as the facets on both sides would cross
+- **A strip between curves thinner than the chord** gets up to 32 times as many
+  facets as the tolerance asks for, which is enough down to about 0.0001 mm. Below
+  that it can be refused with `SelfCrossing`
 - **`loft`** needs the same number of edges in every section and refuses
   sections in the wrong order. A loft twisted until its walls pass through each
   other fails with `Tangled`

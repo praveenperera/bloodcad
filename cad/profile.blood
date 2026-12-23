@@ -2,9 +2,10 @@ namespace cad
 
 /// An outline with holes. The outline runs counterclockwise and holes clockwise
 ///
-/// The loops do not cross or touch when curves are cut into facets by the standard tolerance. Curves
-/// that come closer than its 0.01 mm chord can still cross. A sweep looks again with its own
-/// tolerance, and fails with `SelfCrossing` instead of building a damaged solid
+/// The loops do not cross or touch when curves are cut into facets by the standard tolerance. Where such
+/// facets cross, up to 32 times as many are tried, so thin strips between curves work. Curves that cross
+/// by less than the 0.01 mm chord can still pass. A sweep looks again with its own tolerance, and fails
+/// with `SelfCrossing` instead of building a damaged solid
 pub struct Profile { priv loops: Vec<Loop> }
 
 /// The area inside an outline
@@ -47,14 +48,37 @@ pub fn Profile.inset(p: Profile, distance: f64) -> Profile fails { ShapeError } 
 fn Profile.facets(p: Profile, tolerance: Tolerance) -> Vec<Vec<u64>> { [l.facets(tolerance) for l in p.loops] }
 
 fn Profile.region(p: Profile, tolerance: Tolerance) -> Region fails { ShapeError } {
-    p.region_with(p.facets(tolerance))?
+    let facets = p.facets(tolerance)
+    facets_apart({ times => try p.region_with(facets, times) })?
 }
 
-fn Profile.region_with(p: Profile, facets: [Vec<u64>]) -> Region fails { ShapeError } {
+/// `times` as many facets on every curve as `facets` says
+fn Profile.region_with(p: Profile, facets: [Vec<u64>], times: u64) -> Region fails { ShapeError } {
     let count: u64 = 0
-    for l in facets { for n in l { count += n } }
+    let finer: Vec<Vec<u64>> = []
+    for i in 0..facets.len() {
+        let own = [if p.loops[i].curves[k].kind() is .Line { facets[i][k] } else { facets[i][k] * times } for k in 0..facets[i].len()]
+        for n in own { count += n }
+        finer.push(own)
+    }
     if count > MOST_POINTS { fail .TooFine }
     let loops: Vec<Vec<V2>> = []
-    for i in 0..p.loops.len() { loops.push(p.loops[i].sample(facets[i])) }
+    for i in 0..p.loops.len() { loops.push(p.loops[i].sample(finer[i])) }
     Region.new(move loops)?
+}
+
+/// Builds with more and more facets until they stay apart, as those of a strip thinner than the chord cross
+fn facets_apart<T>(build: u64 -> Result<T, ShapeError>) -> T fails { ShapeError } {
+    let first: Option<ShapeError> = .None
+    for times in [1u64, 2, 4, 8, 16, 32] {
+        match build(times) {
+            .Ok(made) => { return made }
+            .Err(e) => {
+                let e = first ?? e
+                if e != .SelfCrossing && e != .StrayHole { fail e }
+                first = .Some(e)
+            }
+        }
+    }
+    fail first ?? .SelfCrossing
 }

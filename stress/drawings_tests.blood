@@ -1,9 +1,10 @@
 namespace stress
 
 /// Drawings that once ran forever, gave a wrong area or side, were refused without need, or left a flat triangle
-const FLAT_FIXED: [(Flat, u64); 14] = [
+const FLAT_FIXED: [(Flat, u64); 18] = [
     (.Grid, 8), (.Grid, 19), (.Grid, 54), (.Grid, 59), (.Turned, 1), (.Turned, 59), (.Flush, 33), (.Flush, 1005),
     (.Flush, 1029), (.Flush, 1039), (.Flush, 1092), (.Flush, 1157), (.Flush, 5328), (.Walls, 68),
+    (.Flush, 32622), (.Flush, 32755), (.Bent, 30730), (.Bent, 31013),
 ]
 
 test "drawings that went wrong before stay right" {
