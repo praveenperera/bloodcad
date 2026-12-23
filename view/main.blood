@@ -141,13 +141,18 @@ fn Request.parse(args: [str]) -> Request fails { UsageError } {
         i += 1
         if word == "--help" || word == "-h" { fail UsageError.Help }
         if word == "--flawed" {
+            if equals.is_some() { fail UsageError.Unknown { option: args[i - 1].clone() } }
             flawed = true
             continue
         }
         if word == "--overhangs" {
             // the angle may be left out, since 45 degrees is what most printers manage
             let angle: f64 = 45.0
-            if i < args.len() && (try std.num.parse_f64(args[i])) is .Ok(x) {
+            if equals is .Some(at) {
+                let value = "${args[i - 1][(at + 1)..args[i - 1].len()]}"
+                angle = std.num.parse_f64(value) ?? -1.0
+                if !(angle >= 0.0 && angle <= 90.0) { fail UsageError.BadValue { option: word, value } }
+            } else if i < args.len() && (try std.num.parse_f64(args[i])) is .Ok(x) {
                 if !(x >= 0.0 && x <= 90.0) { fail UsageError.BadValue { option: word, value: args[i].clone() } }
                 angle = x
                 i += 1
