@@ -276,9 +276,10 @@ The function has to be smooth. `sweep` takes the wire like any other one, so a t
   where a round reaches an open end; use longer arms there. Each junction gets a
   `fillet`, exact to the tolerance. Between two pipes of the same width, and with
   larger rounds on arms leaning 30 degrees or more, a fillet does not fit and it uses
-  a [blend](fields.md#smooth-joins) instead, which stays within about 0.02 mm of the exact round up to a
-  12 mm radius, and within a hundredth of larger radii. A blend takes a few seconds and
-  uses multiple threads
+  a [blend](fields.md#smooth-joins) instead, which stays within about 0.04 mm of the exact round up to a
+  12 mm radius, and within a hundredth of larger radii. Only the tip in the narrow side of a slanted arm is
+  further off, as a ball of that radius does not fit there: 0.7 mm for a 10 mm round on an arm at 45 degrees.
+  A blend takes a few seconds and uses multiple threads
 
 Refused: an arm starting in a narrower one, or rounds leaving less than four
 fifths of the wall (`TooLarge`); an arm that does not reach the others (`Missed`); and an
