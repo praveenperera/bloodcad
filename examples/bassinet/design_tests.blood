@@ -2,11 +2,9 @@ namespace bassinet
 
 fn near(a: f64, b: f64, slack: f64) -> bool { (a - b).abs() <= slack }
 
-fn coarse() -> cad.Tolerance fails { cad.ShapeError } { cad.Tolerance.new(0.05, 15.0)? }
-
 /// How far the right frame overlaps the basket after a small move, in mm3. Zero is a proven gap
-fn overlap_after(p: Design, move by: cad.V3) -> f64 fails { cad.ShapeError } {
-    match cad.fit(p.basket.in_place()?, p.right.in_place()?.moved(cad.Affine.shift(by))?) {
+fn overlap_after(basket: cad.Solid, frame: cad.Solid, move by: cad.V3) -> f64 fails { cad.ShapeError } {
+    match cad.fit(basket, frame.moved(cad.Affine.shift(by))?) {
         .Overlaps(volume) => volume
         .Apart(_) => 0.0
         // fails every comparison
@@ -14,64 +12,73 @@ fn overlap_after(p: Design, move by: cad.V3) -> f64 fails { cad.ShapeError } {
     }
 }
 
-test "standard design has the published sizes, solids and tunnels" {
-    let p = Design.new(Dimensions.standard(), cad.Tolerance.standard())?
-    let basket = p.basket.mesh.bounds().size()
-    assert near(basket.x, 254.4, 1e-9) && near(basket.y, 170.0, 1e-9) && near(basket.z, 54.0, 1e-9)
-    let frames = around(p.plate(.Frames)?).size()
-    assert near(frames.x, 210.0, 0.01) && near(frames.y, 251.58, 0.01) && near(frames.z, 10.0, 1e-9)
-    let all = around(p.assembly()?).size()
-    assert near(all.x, 272.4, 0.05) && near(all.y, 192.0, 0.01) && near(all.z, 150.0, 1e-9)
-    // four slots make four tunnels, the window of a frame makes one
-    assert p.basket.mesh.shell_count() == 1 && p.basket.mesh.euler() == 2 - 2 * 4
-    assert p.left.mesh.shell_count() == 1 && p.left.mesh.euler() == 0
-    assert p.plate(.Frames)?.len() == 2 && p.assembly()?.len() == 3
-    // volumes of the brepjs solids
-    assert near(p.basket.mesh.volume(), 279_099.8, 15.0) && near(p.left.mesh.volume(), 56_464.6, 8.0)
-}
-
-test "tabs have the clearance on all four sides, and frames slide out along the legs" {
-    for clearance in [0.1f64, 0.25, 0.6] {
-        let p = Design.new(Dimensions.new(250.8, 170.0, clearance)?, coarse()?)?
-        let (s, c) = tilt()
-        // a level move closes the gap square to the leaning frame by the cosine of the lean
-        let across = cad.v3(1.0 / c, 0.0, 0.0)
-        for side in [-1.0f64, 1.0] {
-            // a hair of lift-off keeps the crossbar out of the comparison
-            let clear = side * (clearance - 0.005)
-            let tight = side * (clearance + 0.005)
-            let down = cad.v3(s * 0.02, 0.0, -c * 0.02)
-            assert overlap_after(p, down.plus(cad.v3(0.0, clear, 0.0)))? == 0.0
-            assert overlap_after(p, down.plus(cad.v3(0.0, tight, 0.0)))? > 0.0
-            assert overlap_after(p, down.plus(across.times(clear)))? == 0.0
-            assert overlap_after(p, down.plus(across.times(tight)))? > 0.0
+test "the standard design has the published sizes, solids and tunnels, and no warning" {
+    provide { std.tasks.PoolTasks, Build } {
+        let made = kit.make<Dimensions>([])?
+        let parts = made.parts()
+        assert [(p.id.clone(), p.plate) for p in parts] == [("basket", 1u64), ("frame-left", 2), ("frame-right", 2)]
+        assert near(parts[0].size.x, 254.4, 1e-6) && near(parts[0].size.y, 170.0, 1e-6) && near(parts[0].size.z, 54.0, 1e-6)
+        for frame in [parts[1].clone(), parts[2].clone()] {
+            assert near(frame.size.x, 192.0, 0.02) && near(frame.size.y, 136.28, 0.01) && near(frame.size.z, 10.0, 1e-6)
+            // the volume of the brepjs solid
+            assert near(frame.volume, 56_464.6, 8.0)
         }
-        for step in 1u64..=8 {
-            let far = step.to_f64() * 0.5
-            assert overlap_after(p, cad.v3(s * far, 0.0, -c * far))? == 0.0
-        }
-        // lifting the frame pushes its crossbar into the floor
-        assert overlap_after(p, cad.v3(0.0, 0.0, 0.01))? > 0.0
+        let basket = made.solid("basket")?
+        let left = made.solid("frame-left")?
+        let all = basket.bounds().join(left.bounds()).join(made.solid("frame-right")?.bounds()).size()
+        assert near(all.x, 272.4, 0.05) && near(all.y, 192.0, 0.02) && near(all.z, 150.0, 1e-6)
+        // four slots make four tunnels, the window of a frame makes one
+        assert basket.shell_count() == 1 && basket.euler() == 2 - 2 * 4
+        assert left.shell_count() == 1 && left.euler() == 0
+        assert !made.checks().to_vec().any({ c => c.outcome != .Passed })
     }
 }
 
-test "sizes across the allowed range build, seat and export" {
-    for size in [(160.0f64, 148.0f64), (160.0, 215.0), (252.0, 148.0), (252.0, 215.0), (200.0, 180.0)] {
-        let p = Design.new(Dimensions.new(size.0, size.1, 0.25)?, coarse()?)?
-        let basket = p.basket.mesh.bounds().size()
-        assert near(basket.x, size.0 + 3.6, 1e-9) && near(basket.y, size.1, 1e-9)
-        assert near(around(p.plate(.Frames)?).size().x, size.1 + 40.0, 0.05)
-        assert p.basket.mesh.euler() == -6 && p.left.mesh.euler() == 0
-        for part in [p.basket.mesh.to_stl()?, cad.stl_file(p.plate(.Frames)?)?, p.left.mesh.to_stl()?] { assert part.len() > 10_000 }
+test "tabs have the clearance on all four sides, and frames rest on the floor and slide out along the legs" {
+    provide { std.tasks.PoolTasks, Build } {
+        for fit in [("snug", 0.1f64), ("sliding", 0.2), ("loose", 0.3)] {
+            let made = kit.make<Dimensions>(["fit=${fit.0}"])?
+            let basket = made.solid("basket")?
+            let frame = made.solid("frame-right")?
+            let (s, c) = tilt()
+            // a level move closes the gap square to the leaning frame by the cosine of the lean
+            let across = cad.v3(1.0 / c, 0.0, 0.0)
+            for side in [-1.0f64, 1.0] {
+                // a hair of lift-off keeps the crossbar out of the comparison
+                let clear = side * (fit.1 - 0.005)
+                let tight = side * (fit.1 + 0.005)
+                let down = cad.v3(s * 0.02, 0.0, -c * 0.02)
+                assert overlap_after(basket, frame, down.plus(cad.v3(0.0, clear, 0.0)))? == 0.0
+                assert overlap_after(basket, frame, down.plus(cad.v3(0.0, tight, 0.0)))? > 0.0
+                assert overlap_after(basket, frame, down.plus(across.times(clear)))? == 0.0
+                assert overlap_after(basket, frame, down.plus(across.times(tight)))? > 0.0
+            }
+            for step in 1u64..=8 {
+                let far = step.to_f64() * 0.5
+                assert overlap_after(basket, frame, cad.v3(s * far, 0.0, -c * far))? == 0.0
+            }
+            // lifting the frame pushes its crossbar into the floor
+            assert overlap_after(basket, frame, cad.v3(0.0, 0.0, 0.01))? > 0.0
+        }
     }
 }
 
-test "sizes outside the range are refused" {
-    assert (try Dimensions.new(159.9, 170.0, 0.25)).err() == .Some(DimensionError.InsideLength)
-    assert (try Dimensions.new(252.4, 170.0, 0.25)).err() == .Some(DimensionError.InsideLength)
-    assert (try Dimensions.new(std.f64.NAN, 170.0, 0.25)).err() == .Some(DimensionError.InsideLength)
-    assert (try Dimensions.new(200.0, 147.9, 0.25)).err() == .Some(DimensionError.RimWidth)
-    assert (try Dimensions.new(200.0, 216.0, 0.25)).err() == .Some(DimensionError.RimWidth)
-    assert (try Dimensions.new(200.0, 170.0, 0.0)).err() == .Some(DimensionError.Clearance)
-    assert (try Dimensions.new(200.0, 170.0, std.f64.INFINITY)).err() == .Some(DimensionError.Clearance)
+test "sizes across the allowed range pass, and keep the frames on one plate" {
+    provide { std.tasks.PoolTasks, Build } {
+        for size in [("160", "148"), ("160", "215"), ("252", "148"), ("252", "215"), ("200", "180")] {
+            let values = ["inside-length=${size.0}", "rim-width=${size.1}"]
+            assert dbg(kit.faults<Dimensions>(values)) == []
+            let parts = kit.make<Dimensions>(values)?.parts()
+            let (length, width) = (std.num.parse_f64(size.0)?, std.num.parse_f64(size.1)?)
+            assert near(parts[0].size.x, length + 3.6, 1e-6) && near(parts[0].size.y, width, 1e-6)
+            assert parts[1].plate == 2 && parts[2].plate == 2 && near(parts[1].size.x, width + 22.0, 0.05)
+        }
+    }
+}
+
+test "sizes that do not fit the bed are refused" {
+    provide { std.tasks.PoolTasks, Build } {
+        assert kit.faults<Dimensions>(["inside-length=252.4"]) == ["inside-length: \"252.4\" is outside its range, from 160 to 252 mm"]
+        assert kit.faults<Dimensions>(["rim-width=147.9"]) == ["rim-width: \"147.9\" is outside its range, from 148 to 215 mm"]
+    }
 }

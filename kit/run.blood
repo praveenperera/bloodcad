@@ -30,14 +30,14 @@ fn obey<M: Model>(move command: Command, json: bool) -> u8 needs { std.sys.Stdio
 fails { Error, Problems, std.sys.IoError } {
     let declared = Declared.of<M>()?
     if !is_name(M.id()) { fail problem(.BadModel, quoted(M.id()), "the id of a model has lowercase letters, digits and single dashes, and starts with a letter") }
-    let (values, folder) = match move command {
+    let (values, folder, fresh) = match move command {
         .List => {
             std.sys.Stdio.write_out(if json { declared.list_json<M>() } else { declared.list_text<M>() })?
             return 0
         }
-        .Check { values } => (values, Option<str>.None)
+        .Check { values } => (values, Option<str>.None, false)
         .Ends { values } => return try_ends<M>(declared, values, json)?
-        .Export { folder, values } => (values, Option<str>.Some(folder))
+        .Export { folder, values, fresh } => (values, Option<str>.Some(folder), fresh)
     }
     let sheet = if values.file is .Some(path) { Sheet.read(path)? } else { NO_SHEET }
     let printer = if values.printer is .Some(path) { Printer.read(path)? } else { Printer.unmeasured() }
@@ -47,7 +47,7 @@ fails { Error, Problems, std.sys.IoError } {
     // every variant is built and checked before the first file is written
     for choice in choices {
         // parts stay on the plates of the files that this run replaces
-        let before = if folder is .Some(folder) { earlier_order(folder_of(folder, choice.variant))? } else { Order.of([]) }
+        let before = if !fresh && folder is .Some(folder) { earlier_order(folder_of(folder, choice.variant))? } else { Order.of([]) }
         all.push(make_choice<M>(declared, choice, printer, files, before.parts) catch { Error { kind, subject, reason } => fail in_variant(Error { kind, subject, reason }, choice.variant) })
     }
     if !json { std.sys.Stdio.write_out(printer.line())? }
@@ -55,7 +55,7 @@ fails { Error, Problems, std.sys.IoError } {
     let good = !all.any { m => !m.passed() }
     if !good {
         std.sys.Stdio.eprintln(if folder.is_some() { "failed, so no file was written" } else { "failed" })
-    } else if folder is .Some(folder) { export(M.id(), all, folder)? }
+    } else if folder is .Some(folder) { export(M.id(), all, folder, fresh)? }
     // last, since a refusal to write is a report of its own, and a reader expects only one
     if json { std.sys.Stdio.write_out(report_json(M.id(), all))? }
     if good && folder.is_some() && declared.has_ends() { std.sys.Stdio.eprintln("tip: `check --ends` checks each dimension at the ends of its range") }
@@ -70,12 +70,14 @@ fn in_variant(e: Error, variant: Option<str>) -> Error {
 }
 
 /// Writes each variant into a folder of its own, or the only set of values into `folder` itself
-fn export(id: str, all: [Made], folder: str) needs { std.sys.Stdio, std.sys.Fs, std.tasks.Tasks } fails { Error } {
+///
+/// `fresh` starts a new order of the parts, and takes away the files of parts that are gone
+fn export(id: str, all: [Made], folder: str, fresh: bool) needs { std.sys.Stdio, std.sys.Fs, std.tasks.Tasks } fails { Error } {
     let work: Vec<(str, Vec<print.File>, Vec<str>)> = []
     for m in all {
         let .Good { project, .. } = m.verdict else { fail problem(.BadModel, id, "it did not pass its checks") }
         let to = folder_of(folder, m.variant)
-        let order = check_order(to, listed(m.pieces))?
+        let order = if fresh { Order.of(listed(m.pieces)) } else { check_order(to, listed(m.pieces))? }
         let (out, notes) = files(id, m, project) catch {
             Error { kind, subject, reason } => fail Error { kind, subject, reason }
             print.Error { kind, subject, reason } => fail from_print(print.Error { kind, subject, reason })
@@ -87,13 +89,14 @@ fn export(id: str, all: [Made], folder: str) needs { std.sys.Stdio, std.sys.Fs, 
     }
     let done: Vec<str> = []
     for (to, files, notes) in work {
-        let saved = print.save(to, files) catch { print.Error { kind, subject, reason } => {
+        let saved = print.save(to, files, if fresh { .Remove } else { .Keep }) catch { print.Error { kind, subject, reason } => {
             let before = if done.is_empty() { "" } else { ". ${std.text.join(done, ", ")} already has the new files, so export again" }
             fail from_print(print.Error { kind, subject, reason: "$reason$before" })
         } }
         done.push(to.clone())
         for path in saved.written { std.sys.Stdio.eprintln("wrote $to/$path") }
         for path in saved.unchanged { std.sys.Stdio.eprintln("unchanged $to/$path") }
+        for path in saved.removed { std.sys.Stdio.eprintln("removed $to/$path") }
         for path in saved.leftover { std.sys.Stdio.eprintln("left over from an earlier run: $to/$path") }
         for note in notes { std.sys.Stdio.eprintln("look at $to/$note") }
     }
@@ -133,7 +136,7 @@ fn check_order(folder: str, move now: Vec<OrderedPart>) -> Order needs { std.sys
     let now = Order.of(now)
     let before = earlier_order(folder)?
     if !goes_with(before.parts, now.parts) {
-        fail problem(.OrderChanged, folder, "its files have or had ${before.list()}, and this version lists ${now.list()}. OrcaSlicer would give a part the settings of another one after a reload. Keep the order and add new parts at the end, or write to another folder")
+        fail problem(.OrderChanged, folder, "its files have or had ${before.list()}, and this version lists ${now.list()}. OrcaSlicer would give a part the settings of another one after a reload. Keep the order and add new parts at the end. Or, if no OrcaSlicer project uses these files, as with those of a starter that you turned into your own part, export with --fresh, which replaces them all")
     }
     for i in now.parts.len()..before.parts.len() { now.parts.push(before.parts[i].clone()) }
     now

@@ -15,7 +15,7 @@ fn better_prints(pieces: [Laid], checks: [Check], printer: Printer) -> Vec<Optio
     let asked: Vec<u64> = []
     for i in 0..pieces.len() {
         let id = pieces[i].piece.id
-        if checks.any({ c => c.outcome != .Passed && (c.kind == .Overhang || c.kind == .MidAir || c.kind == .Contact || c.kind == .Bed) && c.parts.contains(id) }) { asked.push(i) }
+        if checks.any({ c => c.outcome != .Passed && (c.kind == .Overhang || c.kind == .Reach || c.kind == .MidAir || c.kind == .Contact || c.kind == .Bed) && c.parts.contains(id) }) { asked.push(i) }
     }
     let out: Vec<Option<BetterPrint>> = [.None for _ in pieces]
     let found = std.tasks.par_map(asked, { i => try pieces[i].piece.better_print(printer) })

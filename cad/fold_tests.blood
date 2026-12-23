@@ -84,8 +84,24 @@ test "a plate too thin for a file is refused, also when no neighbors fold" {
     // a straight rim stands square to both faces, so only a look at the faces themselves can tell
     let straight = plate(0.000015, 0.0)?
     for h in 0..straight.pair.len() { assert !are_folded(straight.triangle(h / 3), straight.triangle(straight.pair[h] / 3), SPECK) }
-    for lean in [0.0f64, 0.00003] {
+    for lean in [0.0f64, 0.00003, 0.003] {
         assert (try plate(0.000015, lean)?.to_stl()).err() == .Some(StlError.FoldedTriangles)
         assert (try plate(0.0001, lean)?.to_stl()).is_ok()
     }
+}
+
+test "a sliver along a sharp edge that is open is no fold" {
+    // the sliver is 0.000037 mm high, so its far side is less than 0.00002 mm from the plane of the bottom
+    let (sin, cos) = sin_cos_degrees(31.0)
+    let points: Vec<V3> = []
+    for y in [0.0f64, 5.0] { for p in [(0.0f64, 0.0f64), (10.0, 0.0), (10.0, 7.0), (0.000037 * cos, 0.000037 * sin)] { points.push(v3(p.0, y, p.1)) } }
+    let corners: Vec<u64> = [0, 1, 2, 0, 2, 3, 6, 5, 4, 7, 6, 4]
+    for i in 0..4u64 {
+        let j = (i + 1) % 4
+        for c in [j, i, i + 4, j, i + 4, j + 4] { corners.push(c) }
+    }
+    let wedge = Mesh.new(points, corners)?.to_solid()?
+    let is_close = [h for h in 0..wedge.pair.len() if are_folded(wedge.triangle(h / 3), wedge.triangle(wedge.pair[h] / 3), SPECK)]
+    assert is_close.len() > 0
+    assert (try wedge.to_stl()).is_ok()
 }

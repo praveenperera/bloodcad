@@ -5,20 +5,23 @@ import { execFile } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { apply, read3mf, readZip, type Mesh, type Point, type ThreeMfObject } from "../threemf.ts";
-import { filamentIn, leftOut, readObjects, type Layer, type Placed } from "./gcode.ts";
+import { filamentIn, leftOut, readObjects, type Findings, type Layer, type Placed } from "./gcode.ts";
 import { bounds, filaments, objectSettings, readProject, type Item as Opened, type Project, type Settings } from "./project.ts";
 import { move, writePortable, zip, type Item } from "./write.ts";
 
-const bed = 256;
-// the app places plates this far apart
-const pitch = bed * 1.2;
+// width, depth and height of the bed. check.sh passes on another one
+const bed = (process.env.BED ?? "256x256x256").split("x").map(Number);
+if (bed.length !== 3 || !bed.every((mm) => mm >= 20 && mm <= 5000)) throw new Error(`the bed is ${process.env.BED}, where three sizes from 20 to 5000 mm belong, as in a printer profile, such as 256x256x256`);
+const [width, depth, height] = bed;
+// the app places plates this far apart, to the right and to the back
+const pitch = [width * 1.2, depth * 1.2];
 const folder = mkdtempSync("/tmp/check-");
 
 // own settings instead of the ones that OrcaSlicer ships. No skirt or brim, so parts may fill the bed
 const machine = join(folder, "machine.json"), process_ = join(folder, "process.json");
 writeFileSync(machine, JSON.stringify({
   type: "machine", name: "check printer", from: "User", instantiation: "true", version: "2.5.4.0", printer_technology: "FFF",
-  printable_area: [`0x0`, `${bed}x0`, `${bed}x${bed}`, `0x${bed}`], printable_height: `${bed}`, nozzle_diameter: ["0.4"], use_relative_e_distances: "0",
+  printable_area: [`0x0`, `${width}x0`, `${width}x${depth}`, `0x${depth}`], printable_height: `${height}`, nozzle_diameter: ["0.4"], use_relative_e_distances: "0",
 }));
 writeFileSync(process_, JSON.stringify({
   type: "process", name: "check", from: "User", instantiation: "true", version: "2.5.4.0", compatible_printers: ["check printer"],
@@ -38,7 +41,9 @@ const spools = (count: number) => Array.from({ length: count }, (_, i) => {
   return path;
 }).join(";");
 
-type Slice = { path: string; project: Project; support: number; innerWall: number; warnings: string[]; objects: () => Map<number, Layer[]>[]; gcode: (plate: number) => string };
+/** What OrcaSlicer says about a plate: grams, layers, and seconds with its own slow speeds */
+type Plate = { weight: number; layer_count: number; time: number };
+type Slice = { path: string; project: Project; plates: Plate[]; support: number; innerWall: number; warnings: string[]; objects: () => Map<number, Layer[]>[]; gcode: (plate: number) => string };
 
 /** Opens a file in OrcaSlicer, slices every plate and reads the project that it exports */
 async function slice(path: string, options: string[] = []): Promise<Slice> {
@@ -59,7 +64,7 @@ async function slice(path: string, options: string[] = []): Promise<Slice> {
   const gcode = (plate: number) => readFileSync(join(out, `plate_${plate + 1}.gcode`), "utf8");
   const objects = () => plates.map((_, i) => readObjects(gcode(i)));
   const { warnings = [] }: { warnings?: { text: string }[] } = JSON.parse(readFileSync(result, "utf8"));
-  return { path: exported, project, objects, gcode, warnings: warnings.map(({ text }) => text), support: sum(/^Support/), innerWall: sum(/^Inner wall$/) };
+  return { path: exported, project, plates, objects, gcode, warnings: warnings.map(({ text }) => text), support: sum(/^Support/), innerWall: sum(/^Inner wall$/) };
 }
 
 /** What an object has for a setting, its own or that of the whole project */
@@ -128,30 +133,39 @@ function placedObjects(path: string): { plate: number; name?: string; bodies: Pl
       paint: [...new Set([...faces.values()].flatMap(({ brush }) => brush === undefined ? [] : [slotOf(brush)]))], triangles: mesh.triangles.map((t) => t.map((i) => apply(transform, apply(local, mesh.points[i])))),
     }));
     const { low } = bounds(bodies.flatMap(({ triangles }) => triangles.flat()));
-    return { name, corner: [0, 1].map((axis) => Math.floor(low[axis] / pitch)), bodies };
+    return { name, corner: [0, 1].map((axis) => Math.floor(low[axis] / pitch[axis])), bodies };
   });
   // plates go along rows, from the back to the front
   const corners = [...new Set(all.map(({ corner: [x, y] }) => `${-y},${x}`))].map((c) => c.split(",").map(Number)).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
   return all.map(({ name, corner: [x, y], bodies }) => ({
     name,
     plate: corners.findIndex((c) => c[0] === -y && c[1] === x),
-    bodies: bodies.map((body) => ({ ...body, triangles: body.triangles.map((t) => t.map(([px, py, pz]): Point => [px - x * pitch, py - y * pitch, pz])) })),
+    bodies: bodies.map((body) => ({ ...body, triangles: body.triangles.map((t) => t.map(([px, py, pz]): Point => [px - x * pitch[0], py - y * pitch[1], pz])) })),
   }));
 }
 
-/** Slices a file with as many filaments as it needs, and lists the bodies that theirs leaves out */
-async function slotProblems(path: string): Promise<string[]> {
+/** Slices a file with as many filaments as it needs, and finds the bodies that theirs leaves out */
+async function slotFindings(path: string): Promise<Findings> {
   const placed = placedObjects(path), count = Math.max(...placed.flatMap(({ bodies }) => bodies.flatMap(({ slot, paint }) => [slot, ...paint])));
   const { project, objects } = await slice(path, ["--load-settings", `${machine};${filled}`, "--load-filaments", spools(count), "--arrange", "0"]);
-  return objects().flatMap((printed, i) => {
+  const found = objects().flatMap((printed, i) => {
     // the G-code numbers the objects of a plate in the order of the file. An object that names no plate has 0
     const wanted = placed.filter(({ plate }) => plate === i), opened = project.items.filter(({ plate }) => (plate || i + 1) === i + 1);
     const names = (list: { name?: string }[]) => list.map(({ name = "an object without a name" }) => name).join(", ");
     // OrcaSlicer makes up a name for an object without one
     if (wanted.length !== opened.length || wanted.some(({ name }, k) => name !== undefined && name !== opened[k].name)) throw new Error(`plate ${i + 1} has ${names(opened)}, expected ${names(wanted)}`);
-    return wanted.flatMap(({ bodies }, k) => leftOut(bodies, printed.get(k) ?? [], chosen(project, opened[k], "raft_layers") > 0));
+    return wanted.map(({ bodies }, k) => leftOut(bodies, printed.get(k) ?? [], chosen(project, opened[k], "raft_layers") > 0));
   });
+  return { problems: found.flatMap(({ problems }) => problems), notes: found.flatMap(({ notes }) => notes) };
 }
+/** The same for a file in which nothing is worth a note */
+const slotProblems = async (path: string): Promise<string[]> => { const { problems, notes } = await slotFindings(path); return [...problems, ...notes]; };
+
+/** Plastic, layers and time of each plate, in words */
+const plateLines = (plates: Plate[]): string[] => plates.map(({ weight, layer_count, time }, i) => {
+  const minutes = Math.round(time / 60);
+  return `plate ${i + 1}: ${weight.toFixed(1)} g of PLA in ${layer_count} layers, ${Math.floor(minutes / 60)} h ${minutes % 60} min at made-up slow speeds, with 2 walls and 15% infill`;
+});
 
 const text = (p: Point) => p.map((x) => +x.toFixed(3)).join(" x ");
 const near = (a: Point, b: Point) => a.every((x, i) => Math.abs(x - b[i]) < 0.01);
@@ -179,7 +193,7 @@ function readParts(path: string): Box[] {
 /** Lists every way in which a project differs from the parts that a file should hold */
 function partProblems(wanted: Box[], { items, plates }: Project): string[] {
   const problems: string[] = [], left = [...items];
-  const spots = new Set(wanted.map(({ low }) => `${Math.floor(low[0] / pitch)},${Math.floor(low[1] / pitch)}`));
+  const spots = new Set(wanted.map(({ low }) => `${Math.floor(low[0] / pitch[0])},${Math.floor(low[1] / pitch[1])}`));
   if (plates !== spots.size) problems.push(`${plates} plates, expected ${spots.size}`);
   for (const [i, { name: given, low, high, filament, strokes, bodies }] of wanted.entries()) {
     // both list the objects in the same order, which is all there is to go by without a name
@@ -188,7 +202,7 @@ function partProblems(wanted: Box[], { items, plates }: Project): string[] {
     if (at < 0) { problems.push(`${name} is missing`); continue; }
     const [item] = left.splice(at, 1);
     const made = item.parts.filter(({ kind }) => kind === "normal_part");
-    const corner: Point = [Math.floor(low[0] / pitch) * pitch, Math.floor(low[1] / pitch) * pitch, 0];
+    const corner: Point = [Math.floor(low[0] / pitch[0]) * pitch[0], Math.floor(low[1] / pitch[1]) * pitch[1], 0];
     // OrcaSlicer gives the first filament to an object that names none
     if (item.filament !== (filament || 1)) problems.push(`${name} has filament ${item.filament}, expected ${filament || 1}`);
     if (made.length !== (bodies?.length ?? 1)) { problems.push(`${name} has ${made.length} bodies, expected ${bodies?.length ?? 1}`); continue; }
@@ -433,25 +447,31 @@ if (given.length) {
     const opened = open(path);
     // the check that waits for it tells why it failed, unless that stops earlier
     opened.catch(() => {});
+    const slivers: string[] = [];
     // both slice the file, so they run at the same time
     await Promise.all([
       check(`${name}: every part has its name, size, place and filament, and slices`, async () => {
         const { project } = await opened;
         return [...partProblems(readParts(path), project), ...settingProblems(askedFor(path, project), project)];
       }),
-      check(`${name}: every body is printed in its filament, with "Classic" walls`, () => slotProblems(path)),
+      check(`${name}: every body is printed in its filament, with "Classic" walls`, async () => {
+        const { problems, notes } = await slotFindings(path);
+        slivers.push(...notes);
+        return problems;
+      }),
     ]);
-    const notes = await opened.then(advice, () => []);
-    for (const note of [...notes, ...typeless(path)]) console.log(`note ${name}: ${note}`);
+    const [notes, plates] = await opened.then((sliced) => [advice(sliced), plateLines(sliced.plates)], () => [[], []]);
+    for (const plate of plates) console.log(`     ${name}: ${plate}`);
+    for (const note of [...notes, ...slivers, ...typeless(path)]) console.log(`note ${name}: ${note}`);
   }
 } else {
   const plain = open(write("plain", sample));
   await Promise.all([
     check("portable file: names, sizes and places of three parts are kept", async () => partProblems(sampleParts, (await plain).project)),
     check("portable file with two plates: opens on both", async () => {
-      const parts = [sample[0], { ...sample[2], transform: move(70 + pitch, 128, 0) }];
+      const parts = [sample[0], { ...sample[2], transform: move(70 + pitch[0], 128, 0) }];
       const { project } = await open(write("plates", parts, twoPlates));
-      return [...partProblems([sampleParts[0], { ...sampleParts[2], low: [55 + pitch, 118, 0], high: [85 + pitch, 138, 10] }], project),
+      return [...partProblems([sampleParts[0], { ...sampleParts[2], low: [55 + pitch[0], 118, 0], high: [85 + pitch[0], 138, 10] }], project),
         ...project.items.filter(({ plate }, i) => plate !== i + 1).map(({ name, plate }) => `${name} is on plate ${plate}`)];
     }),
     check("portable file with filaments: every part and body has its own", async () => partProblems(coloredParts, (await open(colored(3))).project)),

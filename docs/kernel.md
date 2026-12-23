@@ -113,12 +113,12 @@ surface under the number of another face.
 gap, or wedge, causing a slicer to drop it or fill the wrong side. `to_stl` and
 `print` therefore refuse a surface that collapses onto itself:
 
-- Two triangles fold onto each other across a shared edge
+- Two triangles fold onto each other across a shared edge, and both are more than 0.01 mm high
 - Two opposing faces lie back to back over a place more than 0.01 mm wide, even if they are not neighbors. A place may
   consist of many triangles beside each other. Narrow places with a gap between them do not add up
-- Rounding can flip a triangle with a minimum height below 0.00003 mm in any direction. Because such a
-  sliver can look like a fold in a valid part, it counts only if the surface also comes
-  that close to itself over more than 0.01 mm
+- A lower triangle can look like a fold in a valid part. Rounding can flip one below 0.00003 mm in any
+  direction, and a sliver along a sharp edge is close to its neighbor however far the edge is open. So these count only
+  if the surface also comes that close to itself over more than 0.01 mm
 
 A wedge sharper than 0.1 degrees may pass or fail depending on its triangulation. Nearly all
 refused results come from cutting a shape with a copy that is turned by less than 0.01 degrees. What is left really is a

@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 again=$(mktemp -d)
 trap 'rm -rf "$again"' EXIT
 for width in 160 170; do
-  ./build/bassinet "$again/$width" --rim-width "$width"
+  ./build/bassinet export "rim-width=$width" --out "$again/$width"
   diff -qr "out/bassinet-$width" "$again/$width"
 done
 verify/node_modules/.bin/node --input-type=module - "$again" <<'JS'

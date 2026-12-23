@@ -1,0 +1,93 @@
+namespace cad
+
+fn slab_of(x: (f64, f64), y: (f64, f64), z: (f64, f64)) -> Solid fails { ShapeError } { box(x.1 - x.0, y.1 - y.0, z.1 - z.0, .Corner(v3(x.0, y.0, z.0)))? }
+/// How far the overhangs reach, -1 when nothing holds one and 0 when nothing hangs
+fn hangs_out(s: Solid) -> f64 fails { ShapeError } {
+    match s.overhang_reach(40.0)? {
+        .Some(.Reaches { far, .. }) => far
+        .Some(.Loose { .. }) => -1.0
+        .None => 0.0
+    }
+}
+/// At most what is true, and less by at most half a percent and the step of the search
+fn is_near(found: f64, truth: f64) -> bool { found <= truth + 1e-9 && found >= truth * 0.995 - 0.011 }
+
+test "a ledge reaches as far as it is wide, and a bridge half as far as it is long" {
+    let post = slab_of((0.0, 20.0), (0.0, 20.0), (0.0, 30.0))?
+    assert hangs_out(post)? == 0.0
+    for (wide, long) in [(3.0f64, 20.0f64), (3.0, 200.0), (12.0, 20.0)] {
+        // the ledge is on one side, and a longer one than the post hangs over its ends too
+        let ledge = union(slab_of((0.0, 20.0), (0.0, long), (0.0, 30.0))?, slab_of((0.0, 20.0 + wide), (0.0, long), (25.0, 30.0))?)?
+        assert is_near(hangs_out(ledge)?, wide)
+        let gate = cut(slab_of((0.0, 40.0 + wide), (0.0, long), (0.0, 30.0))?, slab_of((20.0, 20.0 + wide), (-1.0, long + 1.0), (-1.0, 25.0))?)?
+        assert is_near(hangs_out(gate)?, wide / 2.0)
+    }
+    // the corner of a plate on a post is the farthest
+    let table = union(post, slab_of((-5.0, 25.0), (-5.0, 25.0), (28.0, 32.0))?)?
+    assert is_near(hangs_out(table)?, 50.0f64.sqrt())
+    // a round hole on its side hangs from 40 degrees on each side of its top
+    let tunnel = cut(slab_of((-20.0, 20.0), (0.0, 20.0), (0.0, 40.0))?, cylinder(10.0, 30.0, .{ at: v3(0.0, -5.0, 20.0), axis: Y_AXIS })?)?
+    assert (hangs_out(tunnel)? - 10.0 * sin_cos_degrees(40.0).0).abs() < 0.4
+    // a round hole that ends in a flat roof is held all around
+    let blind = cut(slab_of((-20.0, 20.0), (-20.0, 20.0), (0.0, 20.0))?, cylinder(8.0, 11.0, .{ at: v3(0.0, 0.0, -1.0) })?)?
+    assert (hangs_out(blind)? - 8.0).abs() < 0.06
+}
+
+test "what lies on a round side is held by the bed, and what starts in the air by nothing" {
+    // a rod that lies down touches the bed along an edge, or with a facet
+    let rod = cylinder(10.0, 30.0, .{ at: v3(0.0, 0.0, 10.0), axis: Y_AXIS })?
+    let low = rod.bounds().low.z
+    let lying = rod.moved(Affine.shift(v3(0.0, 0.0, -low)))?
+    assert (hangs_out(lying)? - 10.0 * sin_cos_degrees(40.0).0).abs() < 0.7
+    // a ball touches it at a corner
+    let ball = sphere(20.0)?
+    assert (hangs_out(ball.moved(Affine.shift(v3(0.0, 0.0, -ball.bounds().low.z)))?)? - 20.0 * sin_cos_degrees(40.0).0).abs() < 1.0
+    // a hook whose tip comes down again from its arm
+    let post = slab_of((0.0, 10.0), (0.0, 10.0), (0.0, 40.0))?
+    let arm = union(post, slab_of((0.0, 40.0), (0.0, 10.0), (35.0, 40.0))?)?
+    assert is_near(hangs_out(arm)?, 30.0)
+    let tip = union(arm, slab_of((35.0, 40.0), (0.0, 10.0), (20.0, 40.0))?)?
+    assert hangs_out(tip)? == -1.0 && tip.overhang_reach(40.0)? is .Some(.Loose { .. })
+    // specks do not count
+    assert hangs_out(union(post, slab_of((0.0, 10.05), (0.0, 10.0), (35.0, 40.0))?)?)? == 0.0
+    assert (try tip.overhang_reach(91.0)) is .Err(_)
+}
+
+/// Two walls 20 mm apart with a roof between them, whose lower side has these heights at the first wall, in the middle and at the other
+fn roofed(first: f64, middle: f64, other: f64) -> Solid fails { ShapeError } {
+    let outline = Loop.polygon([v2(0.0, 0.0), v2(10.0, 0.0), v2(10.0, first), v2(20.0, middle), v2(30.0, other), v2(30.0, 0.0), v2(40.0, 0.0), v2(40.0, 40.0), v2(0.0, 40.0)])?
+    extrude(Profile.new(outline), 10.0)?.moved(Affine.turn_x(90.0))?
+}
+
+test "a wall that starts in the air itself holds nothing" {
+    let post = slab_of((0.0, 30.0), (0.0, 30.0), (0.0, 40.0))?
+    let arm = union(post, slab_of((0.0, 60.0), (0.0, 30.0), (35.0, 40.0))?)?
+    assert is_near(hangs_out(arm)?, 30.0)
+    // a wedge below the end of the arm, which comes down to an edge or to a narrow face 20 mm above the bed
+    let sharp: Vec<V2> = [v2(50.0, 36.0), v2(60.0, 20.0), v2(60.0, 36.0)]
+    let blunt: Vec<V2> = [v2(50.0, 36.0), v2(59.98, 20.0), v2(60.0, 20.0), v2(60.0, 36.0)]
+    for outline in [sharp, blunt] {
+        let wedge = extrude(Profile.new(Loop.polygon(outline)?)?, 30.0)?.moved(Affine.turn_x(90.0).then(Affine.shift(v3(0.0, 30.0, 0.0))))?
+        // up to where the wedge meets the arm
+        assert is_near(hangs_out(union(arm, wedge)?)?, 20.625)
+    }
+    let leg = union(arm, slab_of((55.0, 60.0), (0.0, 30.0), (0.0, 36.0))?)?
+    assert is_near(hangs_out(leg)?, 12.5)
+    // the ceiling of a closed room stands on its floor
+    let room = cut(slab_of((0.0, 30.0), (0.0, 60.0), (0.0, 30.0))?, slab_of((5.0, 25.0), (5.0, 55.0), (5.0, 25.0))?)?
+    assert is_near(hangs_out(room)?, 10.0)
+}
+
+test "a wall holds only what is printed after it" {
+    // a roof that sags starts in the air at its lowest edge, and one that rises to the middle does not
+    let sags = roofed(20.0, 15.0, 20.0)?
+    assert sags.overhang_reach(40.0)? is .Some(.Loose { at }) && (at.z - 15.0).abs() < 1e-9 && (at.x - 20.0).abs() < 1e-9
+    assert is_near(hangs_out(roofed(15.0, 20.0, 15.0)?)?, 10.0) && is_near(hangs_out(roofed(20.0, 20.0, 20.0)?)?, 10.0)
+    // a slope grows out of its lower wall alone, until it is one layer below the top of the other
+    assert is_near(hangs_out(roofed(15.0, 17.5, 20.0)?)?, 19.2)
+    // less than a layer of sag is still the same layer
+    assert is_near(hangs_out(roofed(20.0, 19.9, 20.0)?)?, 10.0)
+    // so does a ledge that slopes down to its rim
+    let rim = Loop.polygon([v2(0.0, 0.0), v2(10.0, 0.0), v2(10.0, 20.0), v2(18.0, 17.0), v2(18.0, 30.0), v2(0.0, 30.0)])?
+    assert hangs_out(extrude(Profile.new(rim), 10.0)?.moved(Affine.turn_x(90.0))?)? == -1.0
+}
