@@ -1,0 +1,97 @@
+namespace ladder
+
+/// `snap-cover`: arms with hooks that click through two slots
+fn snap_cover() -> Vec<Piece> fails { cad.ShapeError } {
+    let frame = cad.box(60.0, 30.0, 8.0, .Center(cad.v3(0.0, 0.0, 4.0)))?
+    let cover = cad.box(60.0, 30.0, 3.0, .Center(cad.v3(0.0, 0.0, 9.7)))?
+    // from the side, up into the plate. The hook has a flat top, 2 mm upright and a slant back to the arm
+    let arm = upright([
+        cad.v2(18.0, -4.2), cad.v2(20.0, -4.2), cad.v2(21.5, -2.2), cad.v2(21.5, -0.2),
+        cad.v2(20.0, -0.2), cad.v2(20.0, 9.0), cad.v2(18.0, 9.0),
+    ], 8.0)?
+    let slot = cad.box(20.3 - 16.2, 8.6, 10.0, .Center(cad.v3((16.2 + 20.3) / 2.0, 0.0, 4.0)))?
+    for turn in [0.0f64, 180.0] {
+        let place = cad.Affine.turn_z(turn)
+        frame = cad.cut(frame, slot.moved(place)?)?
+        cover = cad.union(cover, arm.moved(place)?)?
+    }
+    [Piece { name: "frame", solids: [frame] }, Piece { name: "cover", solids: [cover] }]
+}
+
+/// `ribbed-cover`: slanted walls with a grid of ribs under the top
+fn ribbed_cover() -> Vec<Piece> fails { cad.ShapeError } {
+    let (height, top, wall, rib) = (32.0f64, 2.4f64, 2.0f64, 1.6f64)
+    let body = tapered(0.0, 0.0, height)?
+    // the ribs are left standing when the inside is taken out. It starts below the open bottom
+    let room = tapered(wall, -1.0, height - top)?
+    let low = height - top - 6.0
+    room = cad.cut(room, cad.box(200.0, rib, 50.0, .Corner(cad.v3(-100.0, -rib / 2.0, low)))?)?
+    for x in [-25.0f64, 0.0, 25.0] {
+        room = cad.cut(room, cad.box(rib, 200.0, 50.0, .Corner(cad.v3(x - rib / 2.0, -100.0, low)))?)?
+    }
+    [Piece { name: "part", solids: [cad.cut(body, room)?] }]
+}
+
+/// The slanted block of `ribbed_cover`, `less` smaller on every side, between two heights
+fn tapered(less: f64, low: f64, high: f64) -> cad.Solid fails { cad.ShapeError } {
+    let sections: Vec<cad.Section> = []
+    for z in [low, high] {
+        // 60 x 40 mm from the middle at the bottom, and 6 mm less at a height of 32 mm
+        let inward = 6.0 * z / 32.0 + less
+        let outline = cad.Loop.rectangle(2.0 * (60.0 - inward), 2.0 * (40.0 - inward))?
+        sections.push(cad.Section.at_height(cad.Profile.new(outline)?, z))
+    }
+    cad.loft(sections)?
+}
+
+/// `pin-hinge`: two leaves that turn around a loose pin along y, 6 mm above the table
+fn pin_hinge() -> Vec<Piece> fails { cad.ShapeError } {
+    let leaves: Vec<cad.Solid> = []
+    for side in [-1.0f64, 1.0] {
+        let leaf = along_x(side, 6.5, 36.0, -30.0, 30.0)?
+        for i in 0..5u64 {
+            // the left leaf has the first, third and fifth barrel section
+            if (i % 2 == 0) != (side < 0.0) { continue }
+            let y = (i.to_f64() - 2.0) * 12.1 - 5.8
+            leaf = cad.union(leaf, along_x(side, 0.0, 10.0, y, y + 11.6)?)?
+            leaf = cad.union(leaf, rod(6.0, y, y + 11.6)?)?
+        }
+        leaf = cad.cut(leaf, rod(2.7, -40.0, 40.0)?)?
+        for y in [-18.0f64, 18.0] {
+            leaf = cad.cut(leaf, cad.cylinder(2.25, 6.0, .{ at: cad.v3(side * 22.0, y, -1.0) })?)?
+        }
+        leaves.push(leaf)
+    }
+    let pin = cad.union(rod(2.5, -30.0, 31.0)?, rod(4.5, 30.2, 32.2)?)?
+    [
+        Piece { name: "left", solids: [leaves[0].clone()] },
+        Piece { name: "right", solids: [leaves[1].clone()] },
+        Piece { name: "pin", solids: [pin] },
+    ]
+}
+
+/// A piece of a 4 mm thick leaf, from `near` to `far` of the pin on one side
+fn along_x(side: f64, near: f64, far: f64, front: f64, back: f64) -> cad.Solid fails { cad.ShapeError } {
+    let low = if side < 0.0 { -far } else { near }
+    cad.box(far - near, back - front, 4.0, .Corner(cad.v3(low, front, 0.0)))?
+}
+
+/// A round bar around the axis of the pin
+fn rod(radius: f64, front: f64, back: f64) -> cad.Solid fails { cad.ShapeError } {
+    cad.cylinder(radius, back - front, .{ at: cad.v3(0.0, front, 6.0), axis: cad.Y_AXIS })?
+}
+
+/// `gear-pair`: 18 against 30 teeth
+fn gear_pair() -> Vec<Piece> fails { cad.ShapeError, cad.GearError } {
+    // each tooth is 0.15 mm thinner, half of it on either flank
+    let spec = cad.GearSpec { teeth: 18, module_size: 2.0, flank_thinning: 0.075 }
+    let small = cad.external_gear(spec, 10.0, .{ bore: .Some(6.0) })?
+    let large = cad.external_gear(cad.GearSpec { teeth: 30, ..spec }, 10.0, .{ bore: .Some(8.0) })?
+    let place = cad.mesh_gears(small.geometry, large.geometry, 10.0)?.place
+    [Piece { name: "small", solids: [small.solid.clone()] }, Piece { name: "large", solids: [large.solid.moved(place.map())?] }]
+}
+
+/// An outline in the x-z plane, raised to `width` around y = 0
+fn upright(points: [cad.V2], width: f64) -> cad.Solid fails { cad.ShapeError } {
+    cad.Loop.polygon(points)?.drawing()?.on(cad.Plane.named(.Xz, -width / 2.0)?).extrude(width)?
+}

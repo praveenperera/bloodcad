@@ -1,0 +1,109 @@
+namespace ladder
+
+/// `printed-hinge`: five barrel sections that turn on cones hidden between them
+fn printed_hinge() -> Vec<Piece> fails { cad.ShapeError } {
+    let (length, gap) = (7.6f64, 0.5f64)
+    let leaves: Vec<cad.Solid> = []
+    for side in [-1.0f64, 1.0] {
+        let low = if side < 0.0 { -34.0 } else { 5.5 }
+        leaves.push(cad.box(28.5, 40.0, 4.0, .Corner(cad.v3(low, -20.0, 0.0)))?)
+    }
+    for i in 0..5u64 {
+        let (leaf, side) = if i % 2 == 0 { (0u64, -1.0f64) } else { (1u64, 1.0f64) }
+        let y = (i.to_f64() - 2.0) * (length + gap)
+        let link = cad.box(6.0, length, 4.0, .Center(cad.v3(side * 3.0, y, 2.0)))?
+        let barrel = cad.cylinder(5.0, length, .{ at: cad.v3(0.0, y, 5.0), axis: cad.Y_AXIS, centered: true })?
+        let section = cad.union(barrel, link)?
+        // the left leaf has the cones, and the right one the hollows, which keep the gap by lying further back
+        for end in [-1.0f64, 1.0] {
+            if leaf == 1 {
+                section = cad.cut(section, hinge_cone(y + end * length / 2.0, -end)?)?
+            } else if i.to_f64() + end >= 0.0 && i.to_f64() + end <= 4.0 {
+                section = cad.union(section, hinge_cone(y + end * length / 2.0, end)?)?
+            }
+        }
+        leaves[leaf] = cad.union(leaves[leaf], section)?
+    }
+    [Piece { name: "part", solids: leaves }]
+}
+
+/// The cone of `printed_hinge` with its foot at `y`, pointing along y or against it. Behind the foot goes on a
+/// short bar, so that the cone and its hollow reach through the end of the barrel
+fn hinge_cone(y: f64, way: f64) -> cad.Solid fails { cad.ShapeError } {
+    let axis = if way > 0.0 { cad.Y_AXIS } else { cad.Y_AXIS.reversed() }
+    // the radius and the way along the axis
+    let half = cad.Loop.polygon([
+        cad.v2(0.0, -0.25), cad.v2(3.5, -0.25), cad.v2(3.5, 0.0), cad.v2(1.0, 2.5), cad.v2(0.0, 2.5),
+    ])?
+    let place = cad.Plane.facing(cad.v3(0.0, y, 5.0), axis)?
+    cad.revolve(cad.Profile.new(half)?)?.moved(cad.Affine.onto(place))?
+}
+
+/// `duct-transition`: a rectangle that changes into a circle, with a hole that does the same
+fn duct_transition() -> Vec<Piece> fails { cad.ShapeError } {
+    let (square, round) = (duct_square()?, duct_round()?)
+    let sections = [
+        cad.Section.at_height(square.clone(), 0.0), cad.Section.at_height(square, 10.0),
+        cad.Section.at_height(round.clone(), 80.0), cad.Section.at_height(round, 100.0),
+    ]
+    [Piece { name: "part", solids: [cad.loft(sections)?] }]
+}
+
+fn duct_square() -> cad.Profile fails { cad.ShapeError } {
+    cad.Profile.with_holes(cad.Loop.rounded_rectangle(80.0, 40.0, 4.0)?, [cad.Loop.rounded_rectangle(76.0, 36.0, 2.0)?])?
+}
+
+fn duct_round() -> cad.Profile fails { cad.ShapeError } {
+    let across = cad.Affine2.shift(20.0, 0.0)
+    cad.Profile.with_holes(eight_arcs(25.0)?.moved(across)?, [eight_arcs(23.0)?.moved(across)?])?
+}
+
+/// A circle out of eight arcs, one for each straight side and each corner of `Loop.rounded_rectangle`
+fn eight_arcs(radius: f64) -> cad.Loop fails { cad.ShapeError } {
+    // a side becomes a short arc, so that each corner keeps most of its quarter
+    let half_side = 10.0f64
+    let path = cad.Path.start(on_circle(radius, -90.0 - half_side))?
+    for quarter in 0..4u64 {
+        let turn = -90.0 + 90.0 * quarter.to_f64()
+        path.arc_through(on_circle(radius, turn), on_circle(radius, turn + half_side))?
+        path.arc_through(on_circle(radius, turn + 45.0), on_circle(radius, turn + 90.0 - half_side))?
+    }
+    path.close()?
+}
+
+fn on_circle(radius: f64, degrees: f64) -> cad.V2 {
+    let angle = degrees * std.f64.PI / 180.0
+    cad.v2(radius * std.f64.cos(angle), radius * std.f64.sin(angle))
+}
+
+/// `split-wrist-rest`: two halves with keys that widen like the pieces of a puzzle
+fn wrist_rest() -> Vec<Piece> fails { cad.ShapeError } {
+    let height = 18.0f64
+    // seen from the end, with sketch x along y and sketch y up
+    let outline = cad.Path.start(cad.v2(-35.0, 0.0))?
+    outline.line_to(cad.v2(35.0, 0.0))?
+    outline.line_to(cad.v2(35.0, height - 3.0))?
+    outline.tangent_arc_to(cad.v2(32.0, height))?
+    outline.line_to(cad.v2(-27.0, height))?
+    outline.tangent_arc_to(cad.v2(-35.0, height - 8.0))?
+    let bar = outline.close()?.drawing()?
+    let left = bar.on(cad.Plane.named(.Yz, -220.0)?).extrude(220.0)?
+    let right = bar.on(cad.Plane.named(.Yz, 0.15)?).extrude(220.0 - 0.15)?
+    for y in [-18.0f64, 18.0] {
+        left = cad.union(left, cad.extrude(cad.Profile.new(wrist_key(y, 0.0)?)?, height)?)?
+        right = cad.cut(right, cad.extrude(cad.Profile.new(wrist_key(y, 0.15)?)?, height)?)?
+    }
+    [Piece { name: "left", solids: [left] }, Piece { name: "right", solids: [right] }]
+}
+
+/// One key of `wrist_rest` from above, `room` larger on every side. It starts inside the left half
+fn wrist_key(y: f64, room: f64) -> cad.Loop fails { cad.ShapeError } {
+    let (from, to) = (-5.0f64, 14.0f64)
+    cad.Loop.polygon([
+        cad.v2(from, y - key_half(from)), cad.v2(to, y - key_half(to)),
+        cad.v2(to, y + key_half(to)), cad.v2(from, y + key_half(from)),
+    ])?.inset(-room)?
+}
+
+/// Half the width of a key at a distance from the split
+fn key_half(x: f64) -> f64 { 6.0 + 3.0 * x / 14.0 }

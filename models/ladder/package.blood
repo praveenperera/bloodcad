@@ -1,0 +1,6 @@
+/// `ladder`: harder parts of docs/ladder.md, made with BloodCAD
+Package {
+    name: "ladder"
+    entry: "ladder.main"
+    deps: [Dep { name: "cad", source: .Path { path: "../../cad" }, caps: [] }]
+}

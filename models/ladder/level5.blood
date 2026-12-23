@@ -1,0 +1,153 @@
+namespace ladder
+
+/// `planetary-gearbox`: arrow-shaped teeth on five gears that are made in their places
+fn planetary_gearbox() -> Vec<Piece> fails { cad.ShapeError, cad.GearError } {
+    // from corner to corner the hexagon is wider than its 8 mm between flat sides
+    let hexagon = cad.Loop.polysides(4.0 / std.f64.cos(std.f64.PI / 6.0), 6)?
+    let sun = arrow_gear([gear_outline(18, .External)?, hexagon], 10.0)?
+    let planet = arrow_gear([gear_outline(15, .External)?], -10.0 * 18.0 / 15.0)?
+    planet = cad.cut(planet, cad.cylinder(2.5, 14.0, .{ at: cad.v3(0.0, 0.0, -1.0) })?)?
+    let hollow = gear_outline(48, .Internal)?
+    let ring = cad.cut(cad.cylinder(37.0, 12.0)?, arrow_gear([hollow], -10.0 * 18.0 / 48.0)?)?
+    let gears: Vec<cad.Solid> = [ring, sun]
+    for i in 0..3u64 {
+        // rolling around the sun turns a planet by the teeth that it passes
+        let around = 120.0 * i.to_f64()
+        let turned = planet.moved(cad.Affine.turn_z(around * 18.0 / 15.0).then(cad.Affine.shift(cad.v3(20.625, 0.0, 0.0))))?
+        gears.push(turned.moved(cad.Affine.turn_z(around))?)
+    }
+    [Piece { name: "part", solids: gears }]
+}
+
+/// The teeth of a straight gear. The sizes in the request count across the axis, but those of a `GearSpec` with
+/// teeth that lean count square to them. So `arrow_gear` turns a straight outline
+fn gear_outline(teeth: u64, kind: cad.GearKind) -> cad.Loop fails { cad.ShapeError, cad.GearError } {
+    cad.gear_geometry(cad.GearSpec { teeth, module_size: 1.25, flank_thinning: 0.125 }, kind)?.outline()?
+}
+
+/// A gear 12 mm thick out of an outline and its holes. The outline turns up to the middle and back again,
+/// the holes stay as they are
+fn arrow_gear(loops: [cad.Loop], degrees: f64) -> cad.Solid fails { cad.ShapeError } {
+    let sections: Vec<cad.Section> = []
+    let steps: u64 = 6
+    for i in 0..=steps {
+        let up = i.to_f64() / steps.to_f64()
+        let turn = degrees * (1.0 - std.f64.abs(2.0 * up - 1.0))
+        let place = cad.Affine.turn_z(turn).then(cad.Affine.shift(cad.v3(0.0, 0.0, 12.0 * up)))
+        sections.push(cad.Section { profile: cad.Profile.new(loops[0])?, place })
+    }
+    let gear = cad.loft(sections)?
+    for hole in loops[1..] {
+        let tool = cad.extrude(cad.Profile.new(hole)?, 14.0)?
+        gear = cad.cut(gear, tool.moved(cad.Affine.shift(cad.v3(0.0, 0.0, -1.0)))?)?
+    }
+    gear
+}
+
+/// `twisted-impeller`: seven blades that turn by 35 degrees on their way up
+fn twisted_impeller() -> Vec<Piece> fails { cad.ShapeError } {
+    let sections: Vec<cad.Section> = []
+    // `loft` has one flat step from section to section, so a wide blade needs many
+    let steps: u64 = 140
+    // from inside the hub to 33 mm from the axis
+    let foot = cad.Loop.polygon([cad.v2(7.0, -1.0), cad.v2(33.0, -1.0), cad.v2(33.0, 1.0), cad.v2(7.0, 1.0)])?
+    for i in 0..=steps {
+        let up = i.to_f64() / steps.to_f64()
+        let place = cad.Affine.turn_z(35.0 * up).then(cad.Affine.shift(cad.v3(0.0, 0.0, 3.0 + 18.0 * up)))
+        sections.push(cad.Section { profile: cad.Profile.new(foot)?, place })
+    }
+    let blade = cad.loft(sections)?
+    let wheel = cad.union(cad.cylinder(35.0, 3.0)?, cad.cylinder(9.0, 23.0)?)?
+    for i in 0..7u64 { wheel = cad.union(wheel, blade.moved(cad.Affine.turn_z(360.0 * i.to_f64() / 7.0))?)? }
+    [Piece { name: "part", solids: [cad.cut(wheel, cad.cylinder(2.5, 25.0, .{ at: cad.v3(0.0, 0.0, -1.0) })?)?] }]
+}
+
+/// `printed-chain`: links that lean to one side and the other in turn
+fn printed_chain() -> Vec<Piece> fails { cad.ShapeError } {
+    let hole = cad.Loop.rounded_rectangle(24.0, 12.0, 6.0)?
+    let shape = cad.Profile.with_holes(cad.Loop.rounded_rectangle(32.0, 20.0, 10.0)?, [hole])?
+    let flat = cad.extrude(shape, 4.0)?.moved(cad.Affine.shift(cad.v3(0.0, 0.0, -2.0)))?
+    let bed = cad.box(400.0, 60.0, 20.0, .Center(cad.v3(0.0, 0.0, -10.0)))?
+    let links: Vec<cad.Solid> = []
+    for i in 0..7u64 {
+        let lean = if i % 2 == 0 { 45.0 } else { -45.0 }
+        let place = cad.Affine.turn_x(lean).then(cad.Affine.shift(cad.v3(22.5 * (i.to_f64() - 3.0), 0.0, 7.5)))
+        links.push(cad.cut(flat.moved(place)?, bed)?)
+    }
+    [Piece { name: "part", solids: links }]
+}
+
+/// `crossing-manifold`: a channel that splits, and one that arches over it
+fn crossing_manifold() -> Vec<Piece> fails { cad.ShapeError } {
+    let block = cad.box(80.0, 60.0, 30.0, .Center(cad.v3(0.0, 0.0, 15.0)))?
+    let inlet = cad.cylinder(5.0, 40.0, .{ at: cad.v3(-40.0, 0.0, 10.0), axis: cad.X_AXIS })?
+    let channels: Vec<cad.Solid> = [inlet]
+    let branch = s_channel(40.0, 16.0)?
+    let climb = s_channel(30.0, 12.5)?
+    let mirror = cad.Affine.mirror(cad.Plane.named(.Xz)?)
+    let front = cad.Affine.onto(cad.Plane.new(cad.v3(-12.0, -30.0, 10.0), cad.Y_AXIS, cad.X_AXIS)?)
+    for piece in branch {
+        let up = piece.moved(cad.Affine.shift(cad.v3(0.0, 0.0, 10.0)))?
+        channels.push(up.moved(mirror)?)
+        channels.push(up)
+    }
+    for piece in climb {
+        let rising = piece.moved(front)?
+        channels.push(rising.moved(mirror)?)
+        channels.push(rising)
+    }
+    for c in channels { block = cad.cut(block, c)? }
+    [Piece { name: "part", solids: [block] }]
+}
+
+/// A round channel, 10 mm across, along an S of two equal arcs. It leaves the origin along x and ends at
+/// (`length`, `across`), along x again
+fn s_channel(length: f64, across: f64) -> Vec<cad.Solid> fails { cad.ShapeError } {
+    let radius = (length * length + across * across) / (4.0 * across)
+    let degrees = std.f64.asin(length / 2.0 / radius) * 180.0 / std.f64.PI
+    let ring = cad.Loop.circle(5.0)?.moved(cad.Affine2.shift(radius, 0.0))?
+    // each arc goes on for a degree at both ends, so that the pieces reach into each other
+    let bend = cad.revolve(cad.Profile.new(ring)?, degrees + 2.0)?
+    [
+        bend.moved(cad.Affine.turn_z(-91.0).then(cad.Affine.shift(cad.v3(0.0, radius, 0.0))))?,
+        bend.moved(cad.Affine.turn_z(89.0).then(cad.Affine.shift(cad.v3(length, across - radius, 0.0))))?,
+    ]
+}
+
+/// `crank-slider`: a base with rails, a crank, a rod and a slider
+fn crank_slider() -> Vec<Piece> fails { cad.ShapeError } {
+    let base = cad.union(cad.box(140.0, 50.0, 5.0, .Corner(cad.v3(-30.0, -25.0, 0.0)))?, cad.cylinder(4.0, 11.4)?)?
+    // seen along x, from the plate up. The rail starts inside the plate, so that the two join
+    let rail = [
+        cad.v2(10.3, 4.0), cad.v2(14.3, 4.0), cad.v2(14.3, 11.4), cad.v2(8.3, 11.4), cad.v2(8.3, 10.0), cad.v2(10.3, 8.0),
+    ]
+    let one = along(rail, 24.0, 90.0)?
+    base = cad.union(cad.union(base, one)?, one.moved(cad.Affine.mirror(cad.Plane.named(.Xz)?))?)?
+
+    let crank = cad.union(cad.cylinder(20.0, 6.0, .{ at: cad.v3(0.0, 0.0, 5.4) })?, crank_pin(15.0)?)?
+    crank = cad.cut(crank, cad.cylinder(4.2, 10.0, .{ at: cad.v3(0.0, 0.0, 4.0) })?)?
+
+    let hole = cad.Loop.circle(3.2)?
+    let shape = cad.Profile.with_holes(cad.Loop.rounded_rectangle(62.0, 12.0, 6.0)?, [
+        hole.moved(cad.Affine2.shift(-25.0, 0.0))?, hole.moved(cad.Affine2.shift(25.0, 0.0))?,
+    ])?
+    let rod = cad.extrude(shape, 5.0)?.moved(cad.Affine.shift(cad.v3(40.0, 0.0, 11.8)))?
+
+    let shoe = [
+        cad.v2(-10.0, 5.4), cad.v2(10.0, 5.4), cad.v2(10.0, 7.7), cad.v2(8.0, 9.7),
+        cad.v2(8.0, 11.4), cad.v2(-8.0, 11.4), cad.v2(-8.0, 9.7), cad.v2(-10.0, 7.7),
+    ]
+    let slider = cad.union(along(shoe, 53.0, 77.0)?, crank_pin(65.0)?)?
+    [
+        Piece { name: "base", solids: [base] }, Piece { name: "crank", solids: [crank] },
+        Piece { name: "rod", solids: [rod] }, Piece { name: "slider", solids: [slider] },
+    ]
+}
+
+/// A pin for the rod of `crank_slider`. It starts inside the part that carries it
+fn crank_pin(x: f64) -> cad.Solid fails { cad.ShapeError } { cad.cylinder(3.0, 9.2, .{ at: cad.v3(x, 0.0, 8.0) })? }
+
+/// An outline in the y-z plane, drawn out along x
+fn along(points: [cad.V2], from: f64, to: f64) -> cad.Solid fails { cad.ShapeError } {
+    cad.Loop.polygon(points)?.drawing()?.on(cad.Plane.named(.Yz, from)?).extrude(to - from)?
+}
