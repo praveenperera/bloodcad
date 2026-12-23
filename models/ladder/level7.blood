@@ -271,23 +271,24 @@ fn marble_track() -> Vec<Piece> fails { cad.ShapeError, cad.DrawingError, cad.Fe
 }
 
 /// `meter-case`: a thin case with leaning walls, crossing ribs and rounded inside corners, and its lid
-fn meter_case() -> Vec<Piece> fails { cad.ShapeError, cad.DrawingError, cad.FeatureError, cad.InspectError } {
+fn meter_case() -> Vec<Piece> needs { std.tasks.Tasks } fails { cad.ShapeError, cad.DrawingError, cad.FeatureError, cad.ImplicitError } {
     let posts = grid([-33.0f64, 33.0], [-63.0f64, 63.0])
-    let outline = cad.Profile.new(meter_outline(14.0)?)?
-    let block = cad.extrude_shaped(outline, 34.0, .{ taper: -3.0 })?
+    let block = cad.extrude_shaped(cad.Profile.new(meter_outline(14.0)?)?, 34.0, .{ taper: -3.0 })?
     block = cad.fillet(block, block.edges_at([cad.v3(40.0, 0.0, 0.0)])?, 6.0)?
-    let ribs = cad.join_all([
-        cad.box(100.0, 2.0, 11.0, .Center(cad.v3(0.0, -20.0, 6.5)))?, cad.box(100.0, 2.0, 11.0, .Center(cad.v3(0.0, 20.0, 6.5)))?,
-        cad.box(2.0, 40.0, 11.0, .Center(cad.v3(0.0, 0.0, 6.5)))?,
-    ])?
-    let room = cad.cut(meter_room(posts)?, ribs)?
-    // edges that stick out of the room are inside corners of the case. With those at the ends of the ribs' tops, `fillet`
-    // leaves edges as thin as 0.06 mm
-    let shapes = room.topology()?
-    let tops = cad.edge_finder().on_plane(cad.Plane.named(.Xy, 12.0)?)
-    let corners = shapes.find_edges(cad.edge_finder().convex().within(cad.v3(-60.0, -23.0, 0.0), cad.v3(60.0, 23.0, 12.0)).not(move tops))?.all()?
-    room = cad.fillet(room, shapes.pick_edges(corners)?, 2.0)?
-    let case = cad.cut(block, room)?
+    let case = cad.shell(block, block.faces_at([cad.v3(0.0, 0.0, 34.0)])?, 2.4)?
+    let room = cad.cut(block, case)?
+
+    let ribs = rectangle_at(-50.0, -21.0, 100.0, 2.0)?.join(rectangle_at(-50.0, 19.0, 100.0, 2.0)?)?.join(rectangle_at(-1.0, -20.0, 2.0, 40.0)?)?
+    ribs = ribs.cut_corners_where(.Round(2.0), { c => c.turn < 0.0 })?
+    // the natural call is `union` and one `fillet`, but that one fails with `TooLarge` where a post stands on the round
+    // between floor and wall
+    case = cad.blend(case, cad.intersect(ribs.on(cad.Plane.named(.Xy, 1.2)?).extrude(10.8)?, block)?, 2.0)?
+    for p in posts {
+        let post = disk(4.0)?.moved(p)?.on(cad.Plane.named(.Xy, 1.2)?).extrude(28.8)?
+        case = cad.blend(case, cad.intersect(post, block)?, 2.0)?
+    }
+    // the round on top of the posts would be in the way of the lid
+    case = cad.cut(case, cad.intersect(room, cad.box(100.0, 160.0, 5.0, .Corner(cad.v3(-50.0, -80.0, 30.0)))?)?)?
     case = cad.cut(case, disk(1.45)?.copies(posts)?.on(cad.Plane.named(.Xy, 8.0)?).extrude(23.0)?)?
     for y in [-12.0f64, -6.0, 0.0, 6.0, 12.0] {
         for x in [-45.0f64, 45.0] { case = cad.cut(case, cad.box(30.0, 2.5, 17.0, .Center(cad.v3(x, y, 7.5)))?)? }
@@ -298,37 +299,6 @@ fn meter_case() -> Vec<Piece> fails { cad.ShapeError, cad.DrawingError, cad.Feat
 
 /// Everything within some distance of a rectangle of 52 x 112 mm
 fn meter_outline(distance: f64) -> cad.Loop fails { cad.ShapeError } { cad.Loop.rounded_rectangle(52.0 + 2.0 * distance, 112.0 + 2.0 * distance, distance)? }
-
-/// The room inside `meter_case` without its ribs, up to 10 mm above the case
-///
-/// The natural calls are `shell`, `union` with the posts, and a `fillet` of 2 mm. But `shell` takes 20 s for walls that
-/// lean around round corners, and `fillet` fails with `TooLarge` where a post stands on the round between floor and wall.
-/// So the room is made of level cuts, with the rounds of the posts in every cut
-fn meter_room(posts: [cad.Affine2]) -> cad.Solid fails { cad.ShapeError, cad.DrawingError, cad.FeatureError } {
-    let (sine, cosine) = cad.sin_cos_degrees(3.0)
-    let lean = sine / cosine
-    let cuts: Vec<cad.Sheet> = []
-    for i in 0..=16u64 {
-        // the round between back and wall has its middle at z = 6 and ends where the wall begins to lean
-        let (out, down) = cad.sin_cos_degrees(87.0 * i.to_f64() / 16.0)
-        let z = 6.0 - 3.6 * down
-        let foot = std.f64.max(4.4 - z, 0.0)
-        let post = 6.0 - std.f64.sqrt(std.f64.max(4.0 - foot * foot, 0.0))
-        cuts.push(meter_cut(14.0 + 6.0 * lean - 6.0 / cosine + 3.6 * out, posts, post)?.on(cad.Plane.named(.Xy, z)?))
-    }
-    let wall = 14.0 - 2.4 / cosine
-    cuts.push(meter_cut(wall + 30.0 * lean, posts, 4.0)?.on(cad.Plane.named(.Xy, 30.0)?))
-    let above = [cad.Section.at_height(cad.Profile.new(meter_outline(wall + z * lean)?)?, z) for z in [30.0f64, 44.0]]
-    cad.union(cuts[0].loft(cuts[1..].to_vec())?, cad.loft(above)?)?
-}
-
-/// A level cut through the room of `meter_case`, with rounds of 2 mm between the posts and the walls
-///
-/// `Drawing.fillet` fails with `CornerTooLarge`, because the round is longer than the short piece of arc beside a post.
-/// Moving the outline in and out again gives the same round
-fn meter_cut(distance: f64, posts: [cad.Affine2], post: f64) -> cad.Drawing fails { cad.ShapeError, cad.DrawingError } {
-    meter_outline(distance)?.drawing()?.cut(disk(post)?.copies(posts)?)?.offset(-2.0)?.offset(2.0)?
-}
 
 /// The lid of `meter_case`, with the outline that the case has at its open front
 fn meter_lid(posts: [cad.Affine2]) -> cad.Solid fails { cad.ShapeError, cad.DrawingError, cad.FeatureError } {
