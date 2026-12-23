@@ -207,3 +207,41 @@ test "a triangle doubled back to back keeps one side" {
     assert r.report.copies == 1 && r.report.holes.len() == 0 && r.report.dropped.len() == 0
     assert r.solid.triangle_count() == 12 && near(r.solid.volume(), 64.0, 1e-2) && sound(r.solid)
 }
+
+test "a patch doubled back to back on exact corners keeps one side" {
+    let s = box(4.0, 6.0, 8.0)?
+    for doubled in [1u64, 2, 6] {
+        let places = [s.triangle(t) for t in 0..12]
+        for t in 0..doubled { places.push([places[t][0], places[t][2], places[t][1]]) }
+        let r = Mesh.from_places(places)?.repair()?
+        assert r.report.copies == doubled && r.report.holes.len() == 0
+        assert r.solid.triangle_count() == 12 && near(r.solid.volume(), 192.0, 1e-9) && sound(r.solid)
+    }
+}
+
+test "bodies that share a face keep both sides of it" {
+    let a = box(4.0, 4.0, 4.0, .Corner(ORIGIN))?
+    let places = [a.triangle(t) for t in 0..12]
+    // the mirror image has the same triangles on the common face
+    for t in 0..12 {
+        let m = [v3(8.0 - p.x, p.y, p.z) for p in a.triangle(t)]
+        places.push([m[0], m[2], m[1]])
+    }
+    let r = Mesh.from_places(places)?.repair()?
+    assert r.report.copies == 0 && r.solid.bodies().len() == 2 && near(r.solid.volume(), 128.0, 1e-9)
+}
+
+test "touching bodies with a hole beside the contact are refused" {
+    let a = box(4.0, 4.0, 4.0, .Corner(ORIGIN))?
+    let places: Vec<[V3; 3]> = []
+    let gone = false
+    for t in 0..12 {
+        let own = a.triangle(t)
+        // one triangle that has an edge on the contact at x = 4, but does not lie in it
+        let at_rim = [p for p in own if p.x == 4.0].len() == 2
+        if at_rim && !gone { gone = true } else { places.push(own) }
+        let m = [v3(8.0 - p.x, p.y, p.z) for p in own]
+        places.push([m[0], m[2], m[1]])
+    }
+    assert (try Mesh.from_places(places)?.repair()).err() == .Some(InspectError.BranchingEdge)
+}

@@ -136,6 +136,7 @@ pub fn Mesh.repair(m: Mesh, options: RepairOptions = RepairOptions {}) -> Repair
     bench.drop_useless()
     bench.split_open(options.weld)
     bench.drop_useless()
+    if bench.report.welded + bench.report.split_edges > 0 { bench.drop_backs() }
     if bench.corners.len() == 0 { fail .Nothing }
     bench.face_alike()?
     bench.fill_holes(options.largest_hole)?
@@ -199,21 +200,53 @@ fn RepairBench.drop_useless(mut b: RepairBench) {
     if keep.contains(false) { b.keep(keep) }
 }
 
-/// Drops one of two triangles that lie back to back and touch no other
+/// Drops one of two triangles that lie back to back, where a file has a triangle twice
 ///
-/// Such a pair closes on itself, so neither would be welded to its neighbors. Bodies that touch share
-/// triangles too, but there more than two meet at every edge
+/// Bodies that touch share triangles in the same way, and each brings its own neighbors, so an even number
+/// of other triangles meets at every edge. A triangle that is there twice leaves an odd number. A hole at the
+/// rim of the contact does too, and `partners` refuses that mesh with or without this step. A pair
+/// without any neighbor closes on itself, and one of it goes too
 fn RepairBench.drop_backs(mut b: RepairBench) {
-    let around = edge_sides(b.corners)
+    let first: Map<(u64, u64, u64), u64> = Map.new()
+    let pairs: Vec<(u64, u64)> = []
+    for t in 0..(b.corners.len() / 3) {
+        let ids = sorted_once([b.corners[3 * t], b.corners[3 * t + 1], b.corners[3 * t + 2]])
+        if ids.len() < 3 { continue }
+        let key = (ids[0], ids[1], ids[2])
+        // equal ones that face the same way are gone already
+        if first.lookup(key) is .Some(u) { pairs.push((u, t)) } else { first.insert(key, t) }
+    }
+    if pairs.len() == 0 { return }
+    let count: Map<(u64, u64), u64> = Map.new()
+    for h in 0..b.corners.len() {
+        let key = edge_key(b.corners, h)
+        count.insert(key, (count.lookup(key) ?? 0) + 1)
+    }
     let keep: Vec<bool> = Vec.filled(b.corners.len() / 3, true)
-    for t in 0..keep.len() {
-        let others: Vec<u64> = []
-        for h in (3 * t)..(3 * t + 3) {
-            for g in around.lookup(edge_key(b.corners, h)) ?? [] { if g / 3 != t { others.push(g / 3) } }
+    // in a patch of doubled triangles only those at its rim stand out, so go on until none does
+    loop {
+        let rest: Vec<(u64, u64)> = []
+        for (u, t) in pairs {
+            let odd: u64 = 0
+            let others: u64 = 0
+            for h in (3 * t)..(3 * t + 3) {
+                let more = (count.lookup(edge_key(b.corners, h)) ?? 2) - 2
+                others += more
+                odd += more % 2
+            }
+            if odd == 0 && others > 0 {
+                rest.push((u, t))
+                continue
+            }
+            keep[t] = false
+            b.report.copies += 1
+            for h in (3 * t)..(3 * t + 3) {
+                let key = edge_key(b.corners, h)
+                count.insert(key, (count.lookup(key) ?? 1) - 1)
+            }
         }
-        if others.len() != 3 || others[0] != others[1] || others[1] != others[2] || others[0] > t { continue }
-        keep[t] = false
-        b.report.copies += 1
+        if rest.len() == pairs.len() { break }
+        pairs = move rest
     }
     if keep.contains(false) { b.keep(keep) }
 }
@@ -529,9 +562,11 @@ fn Solid.with_bodies_joined(move s: Solid, mut report: RepairReport) -> Solid fa
 ///
 /// It merges triangles in one plane and points along a straight edge, and drops surfaces thinner than
 /// a speck of 0.00002 mm. Booleans do this on their own. An imported solid can hold many triangles in
-/// one flat face. Fails with `Nothing` when the whole solid is that thin
+/// one flat face. Fails with `Nothing` when the whole solid is that thin, and with `CrossesItself` when a
+/// contact is too close to tidy up
 pub fn Solid.simplified(s: Solid) -> Solid fails { InspectError } {
     let .Some(clean) = s.cleaned([]) else { fail .Nothing }
     let Marked { solid, .. } = move clean
+    if solid.is_tangled() { fail .CrossesItself }
     solid
 }

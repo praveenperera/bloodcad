@@ -90,9 +90,11 @@ It closes holes up to 10 mm wide and drops only pieces without volume, unless
 `RepairOptions` say otherwise. If the result would still be open, inside out or pass
 through itself, the repair fails.
 
-2,000 solids with shaken points, turned, doubled and up to two missing triangles
-were repaired. All but one came back closed and with the right volume, judged by
-`check`. The last one, a box without two of its twelve triangles, was refused.
+12,000 solids with shaken points, turned, doubled and up to two missing triangles were
+repaired and judged by `check`. Two were refused, both boxes without two of their twelve
+triangles. A third box like that came back closed, but with 17% less volume, because a
+cover over a corner cannot know what was there. All others got the right volume. So look
+at `holes` in the report when a file had wide ones.
 
 ## Colors
 
